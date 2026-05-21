@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — Billing Controller v3.8
+ * glulando.de — Billing Controller v3.9
+ * v3.9 21.05.2026: FIX doppelte IPN-Verarbeitung (doppelte Reaktivierungs-/
+ *       Welcome-Mails). Die Dedup-Pruefung in digistore24Webhook() verglich
+ *       die JSON-Spalte audit_log.old_value per gebundenem STRING
+ *       (old_value = ?). MySQL wertet den Parameter als JSON-Skalar statt als
+ *       Objekt -> der Vergleich matchte NIE -> jeder DS24-Retry lief erneut
+ *       durch. Jetzt Dedup ueber JSON_EXTRACT(order_id) + JSON_EXTRACT(event).
  * v3.8 20.05.2026: + WpPluginPaymentService-Hook (WP-Plugin-Verkauf via DS24)
  *       in handleDigistorePayment (zwischen Kurs/Bundle und Founders) und
  *       handleDigistoreRefund (zwischen Course-Refund und Plan-Refund).
@@ -206,7 +212,9 @@ class BillingController
         $data = $_POST; $ipnPassword = getenv('DIGISTORE_IPN_PASSWORD') ?: '';
         if (!$this->verifyDigistoreSignature($data, $ipnPassword)) { Response::error('Ungültige Signatur.', 403); return; }
         $event = $data['event'] ?? ''; $orderId = $data['order_id'] ?? '';
-        if (!empty($orderId)) { $existing=$this->db->query("SELECT id FROM audit_log WHERE action='digistore24_ipn' AND old_value=?",[json_encode(['order_id'=>$orderId,'event'=>$event])]); if (!empty($existing)) { Response::success(['message'=>'Already processed.']); return; } }
+        // v3.9: Dedup ueber JSON_EXTRACT (audit_log.old_value ist JSON-Spalte —
+        // String-Vergleich old_value=? matchte nie, DS24-Retries liefen doppelt).
+        if (!empty($orderId)) { $existing=$this->db->query("SELECT id FROM audit_log WHERE action='digistore24_ipn' AND JSON_UNQUOTE(JSON_EXTRACT(old_value,'$.order_id'))=? AND JSON_UNQUOTE(JSON_EXTRACT(old_value,'$.event'))=? LIMIT 1",[(string)$orderId,(string)$event]); if (!empty($existing)) { Response::success(['message'=>'Already processed.']); return; } }
         switch ($event) {
             case 'payment': case 'subscription_payment': $this->handleDigistorePayment($data); break;
             case 'subscription_created': case 'subscription.created': $this->handleDigistoreSubscriptionCreated($data); break;
