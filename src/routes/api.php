@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Route Loader v10.21 (Lite)
+ * glulando.de — Route Loader v10.22 (Lite)
+ * v10.22 21.05.2026: + routes-space-webhook.php (DS24-IPN fuer kostenpflichtige
+ *         Spaces: POST /api/webhooks/digistore -> SpaceDigistoreController).
+ *         Behebt HTTP 404 beim DS24-Verbindungstest + fehlende Freischaltung.
  * v10.21 21.05.2026: + routes-wp-plugin-member.php (eingeloggter Kaeufer:
  *         eigene Plugin-Lizenzen + Download "Meine Plugins").
  * v10.20 20.05.2026: + routes-wp-plugin-affiliate.php (One-Click Affiliate
@@ -38,6 +41,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-unsubscribe.php')($router);
     (require $dir . '/routes-testimonials.php')($router);
     (require $dir . '/routes-space-thanks.php')($router);
+    (require $dir . '/routes-space-webhook.php')($router); // v10.22
     (require $dir . '/routes-course-thanks.php')($router);
     (require $dir . '/routes-feature-thanks.php')($router);
     (require $dir . '/routes-community-slots-thanks.php')($router);
