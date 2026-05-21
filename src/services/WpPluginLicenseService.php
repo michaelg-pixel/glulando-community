@@ -1,7 +1,15 @@
 <?php
 /**
- * glulando.de — WP-Plugin License Service v1.7 (21.05.2026)
+ * glulando.de — WP-Plugin License Service v1.8 (21.05.2026)
  *
+ * v1.8 (21.05.2026): createTrial() + createSingleLicense() geben jetzt
+ *   'email_sent' (bool) im Erfolgs-Result zurueck. Vorher wurde der
+ *   Rueckgabewert von sendTrialEmail()/sendLicenseEmail() ignoriert ->
+ *   bei Mailjet-Ablehnung (Absender nicht verifiziert, Key-Problem) wurde
+ *   die Lizenz als voller Erfolg gemeldet, OHNE dass jemand merkte, dass
+ *   keine Mail rausging. Jetzt kann der Aufrufer (Trial-UI/IPN) warnen.
+ *   email_sent=true bedeutet: Mailjet hat den Versand akzeptiert (nicht,
+ *   dass die Mail im Posteingang landete — Spam/Filter bleibt moeglich).
  * v1.7 (21.05.2026): + Download-Button in License-, Bundle- und Trial-Mail.
  *   - Zeigt lizenzgebundenen .zip-Download-Link (?k=license_key) NUR an,
  *     wenn fuer das Plugin eine zip_path hinterlegt ist.
@@ -98,7 +106,7 @@ class WpPluginLicenseService
         $supportLink  = $this->buildSupportLink($plugin->support_space_id ?? null);
         $downloadLink = $this->buildDownloadLink((int)$plugin->id, $plugin->zip_path ?? null, $licenseKey);
 
-        $this->sendLicenseEmail($email, (string)$plugin->name, (string)$plugin->slug,
+        $emailSent = $this->sendLicenseEmail($email, (string)$plugin->name, (string)$plugin->slug,
             $licenseKey, (string)($plugin->current_version ?? '1.0.0'),
             (string)($ipnData['address_first_name'] ?? ''), $supportLink, $downloadLink);
 
@@ -111,7 +119,8 @@ class WpPluginLicenseService
         catch (\Throwable $e) { error_log("[WpPluginLicense] Affiliate-Profile-Fehler: " . $e->getMessage()); }
 
         return ['success' => true, 'license_key' => $licenseKey,
-                'license_id' => (int)$licenseId, 'was_new' => true];
+                'license_id' => (int)$licenseId, 'was_new' => true,
+                'email_sent' => $emailSent];
     }
 
     private function createBundleLicenses(object $bundle, array $itemIds, string $email,
@@ -253,14 +262,15 @@ class WpPluginLicenseService
         $supportLink  = $this->buildSupportLink($plugin->support_space_id ?? null);
         $downloadLink = $this->buildDownloadLink((int)$plugin->id, $plugin->zip_path ?? null, $licenseKey);
 
-        $this->sendTrialEmail($email, (string)$plugin->name, (string)$plugin->slug,
+        $emailSent = $this->sendTrialEmail($email, (string)$plugin->name, (string)$plugin->slug,
             $licenseKey, (string)($plugin->current_version ?? '1.0.0'), $expiresAt,
             $supportLink, $downloadLink);
 
         // Trial bekommt KEINE Onboarding-Sequence und KEIN Affiliate-Profil
 
         return ['success' => true, 'license_key' => $licenseKey,
-                'license_id' => (int)$licenseId, 'expires_at' => $expiresAt];
+                'license_id' => (int)$licenseId, 'expires_at' => $expiresAt,
+                'email_sent' => $emailSent];
     }
 
     public function refundByOrderId(string $orderId): bool
