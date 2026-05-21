@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando.de — Member Digistore24 Webhook Controller v3.7
+ * glulando.de — Member Digistore24 Webhook Controller v3.8
+ * v3.8 21.05.2026: CORE-FIX enrollCommunityMember() — legt jetzt tatsaechlich
+ *       eine user_community_memberships-Zeile an (vorher wurde nur der User-
+ *       Account erstellt/aktiviert, NIE die Mitgliedschaft -> Zugang zur
+ *       bezahlten Community blieb gesperrt). Zusaetzlich: Kaeufer wird zuerst
+ *       im Webapp-Tenant, sonst GLOBAL per E-Mail gesucht (Cross-Tenant-Kauf:
+ *       Mitglied aus Community A kauft Zugang zu Community B -> kein Duplikat-
+ *       User mehr, sondern bestehender Account bekommt die Mitgliedschaft).
  * v3.7 17.05.2026: + Recurring-Subscription-Tracking via CourseSubscriptionService:
  *       - subscription_payment ruft recordPayment() -> setzt next_billing_at
  *       - rebilling_cancelled / subscription_cancelled -> cancelSubscription()
@@ -248,6 +255,7 @@ class MemberDigistoreController
 
     /**
      * v3.4: Community-Member-Anlage nach DS24-Kauf (Lite Pay-First-Flow).
+     * v3.8: Kaeufer global matchen (Cross-Tenant) + Mitgliedschaft tatsaechlich anlegen.
      */
     private function enrollCommunityMember(string $email, string $firstName, string $lastName, string $orderId, int $webappId): void
     {
@@ -255,7 +263,14 @@ class MemberDigistoreController
         if (!$webapp) return;
         $tenantId = (int)$webapp->tenant_id;
 
+        // v3.8: Kaeufer zuerst im Webapp-Tenant suchen, sonst GLOBAL per E-Mail.
+        // Cross-Tenant-Kauf: ein Mitglied aus Community A kauft Zugang zu
+        // Community B in einem anderen Tenant -> KEIN Duplikat-User anlegen,
+        // sondern dem bestehenden Account die Mitgliedschaft geben.
         $user = $this->db->queryOne("SELECT * FROM users WHERE email = ? AND tenant_id = ?", [$email, $tenantId]);
+        if (!$user) {
+            $user = $this->db->queryOne("SELECT * FROM users WHERE email = ? ORDER BY id ASC LIMIT 1", [$email]);
+        }
         $tempPassword = null;
         $isNewUser = false;
 
@@ -275,8 +290,23 @@ class MemberDigistoreController
             $this->db->execute("UPDATE users SET status = 'active' WHERE id = ? AND status != 'active'", [$user->id]);
         }
 
+        // v3.8 CORE-FIX: Community-Mitgliedschaft tatsaechlich anlegen.
+        // Vorher wurde nur der User-Account erstellt/aktiviert, aber NIE eine
+        // Zeile in user_community_memberships -> Zugang blieb gesperrt trotz Kauf.
+        $existingMembership = $this->db->queryOne(
+            "SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ?",
+            [$user->id, $webappId]
+        );
+        if (!$existingMembership) {
+            $this->db->insert(
+                "INSERT INTO user_community_memberships (user_id, webapp_id, role, joined_at) VALUES (?, ?, 'member', NOW())",
+                [$user->id, $webappId]
+            );
+            $this->db->execute("UPDATE webapps SET members_count = members_count + 1 WHERE id = ?", [$webappId]);
+        }
+
         $this->sendCommunityWelcomeMail($user, $webapp, $tempPassword, $isNewUser);
-        error_log("[MemberDS24] Community-Access: User {$user->id}, Webapp {$webappId}, Order {$orderId}" . ($isNewUser ? ' [NEW]' : ' [REACTIVATED]'));
+        error_log("[MemberDS24] Community-Access: User {$user->id}, Webapp {$webappId}, Order {$orderId}" . ($isNewUser ? ' [NEW]' : ' [EXISTING]'));
     }
 
     private function handleCreditPurchase(object $pkg, string $email, int $webappId, string $orderId, string $firstName, string $lastName): void
