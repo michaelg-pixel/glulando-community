@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — Cross-Community Funnel Controller v1.2
+ * glulando.de — Cross-Community Funnel Controller v1.3
+ * v1.3 21.05.2026: Paid-Join — buy_url traegt jetzt ?u={userId} mit, damit
+ *      die /join-Salespage die Identitaet des eingeloggten Members an den
+ *      DS24-Checkout (custom=cjoin_{uid}) weiterreichen kann. Folge: IPN
+ *      ordnet den Kauf dem BESTEHENDEN Account zu -> keine neuen
+ *      Zugangsdaten, kein Doppel-Account. Siehe JoinController v1.8 +
+ *      MemberDigistoreController.
  * v1.2 18.05.2026: SECURITY — joinRecommended() + joinAll() respektieren
  *      jetzt visibility='paid'. Vorher konnten Member \u{00fc}ber das
  *      Discover-Overlay (/api/v1/cross-community/join/{wid}) kostenpflichtige
@@ -248,6 +254,7 @@ class CrossCommunityFunnelController
 
     /** POST /api/v1/cross-community/join/{webappId}
      *  v1.2: SECURITY — paid Communities blockieren + buy_url zurueckgeben.
+     *  v1.3: buy_url traegt ?u={userId} -> Identitaet bis zum DS24-Checkout.
      */
     public function joinRecommended(array $params = []): void
     {
@@ -262,16 +269,18 @@ class CrossCommunityFunnelController
 
         $lang = $this->getWebappLang((int)($GLOBALS['webapp_id'] ?? 0));
 
-        /* v1.2: Paid-Community? -> kein Auto-Join, sondern Buy-URL zurueck */
+        /* v1.2: Paid-Community? -> kein Auto-Join, sondern Buy-URL zurueck
+           v1.3: buy_url um ?u={userId} ergaenzen */
         $paid = $this->isPaidCommunity($wid);
         if ($paid['paid']) {
+            $buyUrl = $paid['buy_url'] . '?u=' . $userId;
             Response::error(self::t($lang, 'paid_required'), 402, [
                 'paid_community'  => true,
                 'webapp_id'       => $wid,
                 'name'            => $paid['name'],
                 'price_eur'       => $paid['price_eur'],
                 'payment_type'    => $paid['payment_type'],
-                'buy_url'         => $paid['buy_url'],
+                'buy_url'         => $buyUrl,
             ]);
             return;
         }
@@ -292,6 +301,7 @@ class CrossCommunityFunnelController
 
     /** POST /api/v1/cross-community/join-all
      *  v1.2: SECURITY — paid Communities werden \u{00fc}bersprungen.
+     *  v1.3: skipped_paid.buy_url traegt ?u={userId}.
      */
     public function joinAll(array $params = []): void
     {
@@ -316,7 +326,7 @@ class CrossCommunityFunnelController
                 $skippedPaid[] = [
                     'webapp_id' => $wid,
                     'name'      => $r->name,
-                    'buy_url'   => 'https://' . $r->subdomain . '.glulando.de/join',
+                    'buy_url'   => 'https://' . $r->subdomain . '.glulando.de/join?u=' . $userId,
                 ];
                 continue;
             }
