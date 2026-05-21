@@ -1,7 +1,13 @@
 <?php
 /**
- * glulando.de — Community Access Payment Handler v1.4
+ * glulando.de — Community Access Payment Handler v1.5
  *
+ * v1.5 21.05.2026: Plattform-Produkt-VORRANG. activateFromDs24() bricht jetzt
+ *       SOFORT ab (return false), wenn die Produkt-ID gleichzeitig ein
+ *       Plattform-/Plan-/Founders-/Addon-Produkt ist (platform_features oder
+ *       platform_settings). Damit greift bei einer Produkt-ID-Kollision der
+ *       korrekte Plattform-Pfad in BillingController statt versehentlich einen
+ *       Cross-Tenant-Doppel-Account anzulegen. Siehe isPlatformProduct().
  * v1.4 21.05.2026: FIX — activateFromDs24() legte NIE einen
  *       user_community_memberships-Eintrag an -> gekaufte Community erschien
  *       nicht im Dashboard ("kein Zugang"). Jetzt via ensureCommunityMembership().
@@ -36,6 +42,16 @@ class CommunityAccessPaymentHandler
         $productId = trim((string)($data['product_id'] ?? ''));
         $email     = strtolower(trim((string)($data['email'] ?? '')));
         if ($productId === '' || $email === '') return false;
+
+        // v1.5: Plattform-Produkt-VORRANG. Ist die Produkt-ID gleichzeitig ein
+        // Plattform-/Plan-/Founders-/Addon-Produkt, darf hier KEIN Community-Join
+        // (und schon gar kein Cross-Tenant-Doppel-Account) entstehen. Wir geben
+        // false zurueck, sodass BillingController den korrekten Plattform-Pfad
+        // (Founders/Platform-Feature/Addon/Plan) nimmt.
+        if ($this->isPlatformProduct($productId)) {
+            error_log("[CommunityAccess] Produkt {$productId} ist Plattform-/Plan-Produkt -> Community-Join uebersprungen (Plattform-Pfad hat Vorrang)");
+            return false;
+        }
 
         $row = $this->resolveWebapp($productId);
         if (!$row) return false;
@@ -115,6 +131,7 @@ class CommunityAccessPaymentHandler
         $productId = trim((string)($data['product_id'] ?? ''));
         $email     = strtolower(trim((string)($data['email'] ?? '')));
         if ($productId === '' || $email === '') return false;
+        if ($this->isPlatformProduct($productId)) return false; // v1.5
 
         $row = $this->resolveWebapp($productId);
         if (!$row) return false;
@@ -144,6 +161,7 @@ class CommunityAccessPaymentHandler
         $productId = trim((string)($data['product_id'] ?? ''));
         $email     = strtolower(trim((string)($data['email'] ?? '')));
         if ($productId === '' || $email === '') return false;
+        if ($this->isPlatformProduct($productId)) return false; // v1.5
 
         $row = $this->resolveWebapp($productId);
         if (!$row) return false;
@@ -163,6 +181,49 @@ class CommunityAccessPaymentHandler
 
         error_log("[CommunityAccess] REFUND User {$user->id} suspended (Webapp {$row->id})");
         return true;
+    }
+
+    /**
+     * v1.5: Erkennt, ob eine Produkt-ID ein Plattform-/Plan-/Founders-/Addon-
+     * Produkt ist (Single-Source-of-Truth: platform_features + platform_settings).
+     * Diese duerfen NIE als Community-Join verarbeitet werden.
+     */
+    private function isPlatformProduct(string $productId): bool
+    {
+        if ($productId === '') return false;
+
+        // 1. Platform-Feature-Produkte
+        $feat = $this->db->queryOne(
+            "SELECT 1 AS x FROM platform_features
+             WHERE digistore_product_id = ? OR digistore_product_id_upgrade = ? LIMIT 1",
+            [$productId, $productId]
+        );
+        if ($feat) return true;
+
+        // 2. Plan-/Founders-/Addon-Produkte aus platform_settings
+        $rows = $this->db->query(
+            "SELECT `key`, `value` FROM platform_settings
+             WHERE `key` = 'founders_deal_digistore_product_id'
+                OR `key` LIKE 'digistore_product_%'
+                OR `key` = 'lite_addon_community_slots_map'
+                OR `key` = 'lite_addon_community_product_ids'"
+        );
+        foreach ($rows as $r) {
+            $v = (string)($r->value ?? '');
+            if ($v === '') continue;
+
+            if ($r->key === 'lite_addon_community_slots_map') {
+                $map = json_decode($v, true);
+                if (is_array($map) && isset($map[$productId])) return true;
+            } elseif ($r->key === 'lite_addon_community_product_ids') {
+                $ids = array_filter(array_map('trim', explode(',', $v)));
+                if (in_array($productId, $ids, true)) return true;
+            } elseif ($v === $productId) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
