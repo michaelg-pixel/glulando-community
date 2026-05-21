@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando.de — ContentCalendarSeedingService v1.0 (LITE)
+ * glulando.de — ContentCalendarSeedingService v1.1 (LITE)
+ * v1.1 21.05.2026: FIX Admin-Aufloesung fuer Additional Communities. Die
+ *      Admin-Abfrage nutzte users.tenant_id = webapp.tenant_id — bei einer
+ *      2. Community desselben Admins (tenant_type='additional') hat der Owner
+ *      einen anderen tenant_id -> Abfrage leer -> 'no_admin' -> KEIN Content
+ *      wurde geseedet (kein Coach, keine 30 Posts). Fix: zuerst ueber
+ *      tenants.owner_user_id aufloesen, Fallback bleibt die alte Logik.
+ * v1.0:
  * Erstellt beim Admin-Signup:
  *   1. EINEN KI-Coach in fake_community_members (separater Eintrag, specialty=NULL)
  *      Name + Geschlecht werden via KI passend zur Nische generiert.
@@ -64,13 +71,23 @@ class ContentCalendarSeedingService
             return ['created' => 0, 'requested' => 0, 'errors' => ['lock_failed']];
         }
 
-        // Admin-User holen (Author der scheduled_posts)
+        // v1.1: Admin-User holen — zuerst ueber tenants.owner_user_id (funktioniert
+        // auch fuer Additional Communities), Fallback = alte tenant_id-Logik.
         $adminRow = $db->queryOne(
             "SELECT u.id, u.first_name, u.name FROM users u
-             JOIN webapps w ON w.tenant_id = u.tenant_id
-             WHERE w.id = ? AND u.role IN ('admin','superadmin') LIMIT 1",
+             JOIN tenants t ON t.owner_user_id = u.id
+             JOIN webapps w ON w.tenant_id = t.id
+             WHERE w.id = ? LIMIT 1",
             [$newWebappId]
         );
+        if (!$adminRow) {
+            $adminRow = $db->queryOne(
+                "SELECT u.id, u.first_name, u.name FROM users u
+                 JOIN webapps w ON w.tenant_id = u.tenant_id
+                 WHERE w.id = ? AND u.role IN ('admin','superadmin') LIMIT 1",
+                [$newWebappId]
+            );
+        }
         if (!$adminRow) {
             self::unlock($db, $newWebappId);
             return ['created' => 0, 'requested' => 0, 'errors' => ['no_admin']];
