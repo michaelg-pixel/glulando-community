@@ -1,13 +1,14 @@
 <?php
 /**
  * glulando.de — Member Digistore24 Webhook Controller v3.8
- * v3.8 21.05.2026: CORE-FIX enrollCommunityMember() — legt jetzt tatsaechlich
- *       eine user_community_memberships-Zeile an (vorher wurde nur der User-
- *       Account erstellt/aktiviert, NIE die Mitgliedschaft -> Zugang zur
- *       bezahlten Community blieb gesperrt). Zusaetzlich: Kaeufer wird zuerst
- *       im Webapp-Tenant, sonst GLOBAL per E-Mail gesucht (Cross-Tenant-Kauf:
- *       Mitglied aus Community A kauft Zugang zu Community B -> kein Duplikat-
- *       User mehr, sondern bestehender Account bekommt die Mitgliedschaft).
+ * v3.8 21.05.2026: Cross-Community Paid-Join fuer BESTEHENDE Member:
+ *       - custom=cjoin_{userId} -> linkExistingMemberToCommunity(): ordnet
+ *         den Kauf dem vorhandenen Account zu, setzt user_community_memberships,
+ *         versendet KEINE Zugangsdaten-Mail (kein Doppel-Account).
+ *       - enrollCommunityMember() legt jetzt ebenfalls den fehlenden
+ *         user_community_memberships-Eintrag an (ensureCommunityMembership),
+ *         damit die gekaufte Community auch im Pay-First-Flow im Dashboard
+ *         erscheint. Siehe JoinController v1.8 + CrossCommunityFunnelController v1.3.
  * v3.7 17.05.2026: + Recurring-Subscription-Tracking via CourseSubscriptionService:
  *       - subscription_payment ruft recordPayment() -> setzt next_billing_at
  *       - rebilling_cancelled / subscription_cancelled -> cancelSubscription()
@@ -127,6 +128,17 @@ class MemberDigistoreController
         if (empty($email) || empty($productId)) return;
 
         $custom = $data['custom'] ?? '';
+
+        // v3.8: Cross-Community Paid-Join eines BESTEHENDEN Members.
+        // custom=cjoin_{userId} -> Kauf dem vorhandenen Account zuordnen,
+        // Membership setzen, KEINE neuen Zugangsdaten versenden.
+        if (str_starts_with($custom, 'cjoin_')) {
+            $cjoinUid = (int)substr($custom, 6);
+            if ($cjoinUid > 0 && $this->linkExistingMemberToCommunity($cjoinUid, $webappId, $orderId)) {
+                return;
+            }
+            // Fallback (User nicht gefunden) -> normaler Community-Enroll-Pfad unten
+        }
 
         if (str_starts_with($custom, 'lp_')) {
             if (LearningPathPaymentHandler::handleDigistorePayment($data, $webappId)) return;
@@ -255,7 +267,8 @@ class MemberDigistoreController
 
     /**
      * v3.4: Community-Member-Anlage nach DS24-Kauf (Lite Pay-First-Flow).
-     * v3.8: Kaeufer global matchen (Cross-Tenant) + Mitgliedschaft tatsaechlich anlegen.
+     * v3.8: + ensureCommunityMembership() — Membership-Eintrag wird jetzt
+     *       angelegt, damit die Community im Dashboard erscheint.
      */
     private function enrollCommunityMember(string $email, string $firstName, string $lastName, string $orderId, int $webappId): void
     {
@@ -263,14 +276,7 @@ class MemberDigistoreController
         if (!$webapp) return;
         $tenantId = (int)$webapp->tenant_id;
 
-        // v3.8: Kaeufer zuerst im Webapp-Tenant suchen, sonst GLOBAL per E-Mail.
-        // Cross-Tenant-Kauf: ein Mitglied aus Community A kauft Zugang zu
-        // Community B in einem anderen Tenant -> KEIN Duplikat-User anlegen,
-        // sondern dem bestehenden Account die Mitgliedschaft geben.
         $user = $this->db->queryOne("SELECT * FROM users WHERE email = ? AND tenant_id = ?", [$email, $tenantId]);
-        if (!$user) {
-            $user = $this->db->queryOne("SELECT * FROM users WHERE email = ? ORDER BY id ASC LIMIT 1", [$email]);
-        }
         $tempPassword = null;
         $isNewUser = false;
 
@@ -290,23 +296,40 @@ class MemberDigistoreController
             $this->db->execute("UPDATE users SET status = 'active' WHERE id = ? AND status != 'active'", [$user->id]);
         }
 
-        // v3.8 CORE-FIX: Community-Mitgliedschaft tatsaechlich anlegen.
-        // Vorher wurde nur der User-Account erstellt/aktiviert, aber NIE eine
-        // Zeile in user_community_memberships -> Zugang blieb gesperrt trotz Kauf.
-        $existingMembership = $this->db->queryOne(
-            "SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ?",
-            [$user->id, $webappId]
-        );
-        if (!$existingMembership) {
-            $this->db->insert(
-                "INSERT INTO user_community_memberships (user_id, webapp_id, role, joined_at) VALUES (?, ?, 'member', NOW())",
-                [$user->id, $webappId]
-            );
-            $this->db->execute("UPDATE webapps SET members_count = members_count + 1 WHERE id = ?", [$webappId]);
-        }
-
+        $this->ensureCommunityMembership((int)$user->id, $webappId); // v3.8
         $this->sendCommunityWelcomeMail($user, $webapp, $tempPassword, $isNewUser);
-        error_log("[MemberDS24] Community-Access: User {$user->id}, Webapp {$webappId}, Order {$orderId}" . ($isNewUser ? ' [NEW]' : ' [EXISTING]'));
+        error_log("[MemberDS24] Community-Access: User {$user->id}, Webapp {$webappId}, Order {$orderId}" . ($isNewUser ? ' [NEW]' : ' [REACTIVATED]'));
+    }
+
+    /**
+     * v3.8: Verknuepft einen BESTEHENDEN, eingeloggten Member mit einer
+     * gekauften Community (Cross-Community Paid-Join via custom=cjoin_{uid}).
+     * Setzt nur die Membership + reaktiviert ggf. den Account-Status.
+     * Versendet bewusst KEINE Zugangsdaten-Mail (User hat bereits ein Konto).
+     */
+    private function linkExistingMemberToCommunity(int $userId, int $webappId, string $orderId): bool
+    {
+        $user = $this->db->queryOne("SELECT id FROM users WHERE id = ?", [$userId]);
+        if (!$user) return false;
+
+        $this->ensureCommunityMembership((int)$user->id, $webappId);
+        $this->db->execute("UPDATE users SET status = 'active' WHERE id = ? AND status != 'active'", [$user->id]);
+
+        try { DigistoreTrackingService::confirmDelivery($orderId, $webappId); } catch (\Throwable $e) {}
+        error_log("[MemberDS24] cjoin: User {$userId} mit Webapp {$webappId} verknuepft (Order {$orderId}) — keine Zugangsdaten-Mail");
+        return true;
+    }
+
+    /**
+     * v3.8: Stellt sicher, dass ein user_community_memberships-Eintrag fuer
+     * (user, webapp) existiert. Inkrementiert members_count beim Neuanlegen.
+     */
+    private function ensureCommunityMembership(int $userId, int $webappId): void
+    {
+        $ex = $this->db->queryOne("SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ?", [$userId, $webappId]);
+        if ($ex) return;
+        $this->db->insert("INSERT INTO user_community_memberships (user_id, webapp_id, role, joined_at) VALUES (?, ?, 'member', NOW())", [$userId, $webappId]);
+        $this->db->execute("UPDATE webapps SET members_count = members_count + 1 WHERE id = ?", [$webappId]);
     }
 
     private function handleCreditPurchase(object $pkg, string $email, int $webappId, string $orderId, string $firstName, string $lastName): void
