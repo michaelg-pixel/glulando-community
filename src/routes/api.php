@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Route Loader v10.22 (Lite)
+ * glulando.de — Route Loader v10.23 (Lite)
+ * v10.23 21.05.2026: + routes-member-spaces-ext.php (POST /spaces/{id}/checkout,
+ *         /redeem-points, GET /spaces/{id}/preview). Behebt HTTP 404 beim
+ *         Freischalten kostenpflichtiger Spaces (Paywall-Checkout).
  * v10.22 21.05.2026: + routes-space-webhook.php (DS24-IPN fuer kostenpflichtige
  *         Spaces: POST /api/webhooks/digistore -> SpaceDigistoreController).
  *         Behebt HTTP 404 beim DS24-Verbindungstest + fehlende Freischaltung.
@@ -58,6 +61,7 @@ return function (\Glulando\Core\Router $router) {
 
     // === MEMBER ===
     (require $dir . '/routes-member.php')($router);
+    (require $dir . '/routes-member-spaces-ext.php')($router); // v10.23
     (require $dir . '/routes-member-upload.php')($router);
     (require $dir . '/routes-member-actions.php')($router);
     (require $dir . '/routes-rewards-batch4.php')($router);
