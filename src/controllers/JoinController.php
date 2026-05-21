@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando.de — Join Page Controller v1.7 (LITE)
+ * glulando.de — Join Page Controller v1.8 (LITE)
+ * v1.8 21.05.2026: Cross-Community Paid-Join — wenn ein bereits
+ *       eingeloggter Member ueber das Discover-Overlay auf eine
+ *       kostenpflichtige Community geleitet wird, traegt die buy_url
+ *       jetzt ?u={userId}. Dieser Controller reicht die ID als
+ *       DS24-Checkout-Parameter custom=cjoin_{userId} weiter, damit der
+ *       IPN den Kauf dem BESTEHENDEN Account zuordnet (keine neuen
+ *       Zugangsdaten, kein Doppel-Account). Siehe MemberDigistoreController.
  * v1.7 18.05.2026: Bug 2 — nutzt jetzt PaidCommunityCheckService statt
  *       direkter webapp_access_settings-Query. Damit werden auch
  *       Communities erkannt die nur in webapps.* als paid markiert sind
@@ -29,6 +36,9 @@ class JoinController
         $host = $_SERVER['HTTP_HOST'] ?? '';
         $subdomain = explode('.', $host)[0] ?? '';
 
+        // v1.8: optionale Member-ID (eingeloggter Member aus Discover-Overlay)
+        $memberUid = (int)($_GET['u'] ?? 0);
+
         $webapp = $this->db->queryOne(
             "SELECT w.id, w.name, w.subdomain, w.description, w.niche,
                     w.logo_url, w.primary_color, w.emoji,
@@ -53,7 +63,7 @@ class JoinController
 
         // Danke-State (DS24 Thank-You-URL)
         if (!empty($_GET['danke']) || !empty($_GET['paid'])) {
-            $this->renderThankYou($name, $color, $logo, $emoji, $subdomain, $legal);
+            $this->renderThankYou($name, $color, $logo, $emoji, $subdomain, $legal, $memberUid);
             return;
         }
 
@@ -78,10 +88,17 @@ class JoinController
         if ($isPaid) {
             if (!empty($check['digistore_product_id'])) {
                 $btnUrl = 'https://www.digistore24.com/product/' . urlencode((string)$check['digistore_product_id']);
+                // v1.8: Identitaet des eingeloggten Members an DS24 durchreichen
+                if ($memberUid > 0) {
+                    $btnUrl .= '?custom=' . urlencode('cjoin_' . $memberUid);
+                }
             } elseif (!empty($check['stripe_price_id'])) {
                 // Stripe-Checkout — wenn Stripe-Route nicht existiert, bleibt
                 // der Buy-Button auf /register und der Register-Gate blockt.
                 $btnUrl = '/api/v1/checkout/stripe/' . urlencode((string)$check['stripe_price_id']);
+                if ($memberUid > 0) {
+                    $btnUrl .= '?u=' . $memberUid;
+                }
             }
             if ($check['price_eur'] !== null) {
                 $suffix = $check['payment_type'] === 'one_time' ? ' einmalig' : '/Monat';
@@ -162,11 +179,15 @@ class JoinController
         echo '</body></html>';
     }
 
-    private function renderThankYou(string $name, string $color, string $logo, string $emoji, string $subdomain, array $legal): void
+    private function renderThankYou(string $name, string $color, string $logo, string $emoji, string $subdomain, array $legal, int $memberUid = 0): void
     {
         $e = fn($s) => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
         $logoHtml = $this->logoHtml($logo, $color, $emoji, $name);
         $loginUrl = "https://" . $e($subdomain) . ".glulando.de/login";
+
+        // v1.8: Bestehender, eingeloggter Member -> kein Zugangsdaten-Hinweis,
+        // sondern direkter Weg zurueck ins Dashboard.
+        $isExistingMember = $memberUid > 0;
 
         header('Content-Type: text/html; charset=UTF-8');
         echo $this->htmlHead($name, $color, "Vielen Dank \u{2014} " . $e($name), 'Dein Kauf wurde erfolgreich abgeschlossen.', null, true);
@@ -175,7 +196,11 @@ class JoinController
         echo '<div class="success">' . "\u{2705}" . '</div>';
         echo '<h1>Vielen Dank f&uuml;r deinen Kauf!</h1>';
         echo '<p class="desc">Willkommen bei <strong>' . $e($name) . '</strong>. Deine Bestellung wurde erfolgreich verarbeitet.</p>';
-        echo '<div class="info-box">' . "\u{1F4E7}" . ' Du erh&auml;ltst innerhalb weniger Minuten eine E-Mail mit deinen <strong>Zugangsdaten</strong>. Bitte pr&uuml;fe auch deinen Spam-Ordner.</div>';
+        if ($isExistingMember) {
+            echo '<div class="info-box">' . "\u{2705}" . ' Die Community wurde deinem bestehenden Konto freigeschaltet. Du findest sie ab sofort in deinem Dashboard \u{2014} kein neuer Login n&ouml;tig.</div>';
+        } else {
+            echo '<div class="info-box">' . "\u{1F4E7}" . ' Du erh&auml;ltst innerhalb weniger Minuten eine E-Mail mit deinen <strong>Zugangsdaten</strong>. Bitte pr&uuml;fe auch deinen Spam-Ordner.</div>';
+        }
         echo '<a href="' . $loginUrl . '" class="btn">Zur Community ' . "\u{2192}" . '</a>';
         echo '<div class="ds24-hint">' . "\u{1F512}" . ' Abbuchung erfolgt durch digistore24.com (Reseller). Bei Fragen zur Abrechnung: support@digistore24.com</div>';
         echo '<p class="foot">Powered by <a href="https://glulando.de">glulando</a></p>';
