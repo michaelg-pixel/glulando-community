@@ -1,18 +1,21 @@
 /**
- * glulando — Admin Courses: Ressourcen-Patch v1.1 (Lite, Option A + B)
+ * glulando — Admin Courses: Ressourcen-Patch v1.3 (Lite, Option A + B + Delete)
  *
  * Haengt einen Ressourcen-Block (KI-Checklisten/Guides) unter die Kursliste der
  * Kurse-Admin-Seite (/admin/courses). Diese Library ist genau das, woraus
  * KI-Experten im Feed verlinken DUERFEN (AntiHallucinationGuard) — ohne
  * Eintraege bleibt sie leer und Experten posten reinen Wissens-Content.
  *
+ * v1.3 (2026-05-21): + Loeschen (Muelleimer pro Karte). FIX Upload-Auth:
+ *      nutzt jetzt API.base + Bearer State.token (Projekt-Standard), nicht Cookie.
  * v1.1 (2026-05-21): + manueller PDF-Upload (Option B), Button + Modal.
  *
  * Backend (bereits fertig):
- *   GET  /api/v1/resources                 -> publicList()
- *   POST /api/v1/admin/resources/generate  -> adminGenerate() (ResourceLibraryService)
- *   POST /api/v1/admin/resources/upload    -> upload() (PDF, max 20 MB)
- *   GET  /resources/{id}                    -> view() (HTML/PDF)
+ *   GET    /api/v1/resources                 -> publicList()
+ *   POST   /api/v1/admin/resources/generate  -> adminGenerate()
+ *   POST   /api/v1/admin/resources/upload    -> upload() (PDF, max 20 MB)
+ *   DELETE /api/v1/admin/resources/{id}       -> deleteResource()
+ *   GET    /resources/{id}                     -> view() (HTML/PDF)
  *
  * Verdrahtung: defensiver Inject (Observer + Intervall), ueberlebt Re-Renders.
  * HINWEIS: Kurse-Seite ist hinter dem video_courses-Add-On — der Block
@@ -29,16 +32,6 @@
     function onCoursesPage() {
         const cur = (window.Router && Router.current) || location.pathname;
         return cur === '/admin/courses';
-    }
-
-    function authHeaders() {
-        const h = {};
-        try {
-            const t = (typeof State !== 'undefined' && (State.token || State.jwt))
-                || localStorage.getItem('jwt') || localStorage.getItem('token') || localStorage.getItem('access_token');
-            if (t) h['Authorization'] = 'Bearer ' + t;
-        } catch (e) { /* ignore */ }
-        return h;
     }
 
     function inject() {
@@ -86,6 +79,9 @@
             return;
         }
         host.innerHTML = `<div style="display:grid;gap:8px">${items.map(renderCard).join('')}</div>`;
+        host.querySelectorAll('.res-del').forEach(b => {
+            b.onclick = () => deleteResource(parseInt(b.dataset.id, 10));
+        });
     }
 
     function renderCard(r) {
@@ -96,12 +92,27 @@
         const desc = r.description ? String(r.description) : '';
         return `<div class="card"><div class="card-body" style="padding:12px 14px;display:flex;align-items:center;gap:12px;flex-wrap:wrap">
             <div style="font-size:22px;flex-shrink:0;width:38px;height:38px;display:flex;align-items:center;justify-content:center;background:var(--primary-soft,#eef2ff);border-radius:9px">${H.esc(icon)}</div>
-            <div style="flex:1;min-width:160px">
+            <div style="flex:1;min-width:140px">
                 <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><strong style="font-size:14px">${H.esc(r.title)}</strong>${ai}</div>
                 ${desc ? `<p class="text-xs text-muted" style="margin:2px 0 0;line-height:1.4">${H.esc(desc.slice(0, 120))}${desc.length > 120 ? '…' : ''}</p>` : ''}
             </div>
-            <a href="/resources/${r.id}" target="_blank" rel="noopener" class="btn btn-ghost" style="padding:6px 12px;flex-shrink:0">Ansehen ↗</a>
+            <div style="display:flex;gap:6px;flex-shrink:0">
+                <a href="/resources/${r.id}" target="_blank" rel="noopener" class="btn btn-ghost" style="padding:6px 12px">Ansehen ↗</a>
+                <button class="btn btn-ghost res-del" data-id="${r.id}" style="padding:6px 10px" title="Löschen">🗑️</button>
+            </div>
         </div></div>`;
+    }
+
+    async function deleteResource(id) {
+        if (!id) return;
+        if (!confirm('Diese Ressource wirklich löschen?')) return;
+        try {
+            await API.delete('/admin/resources/' + id);
+            Toast.success('Gelöscht');
+            loadInline();
+        } catch (e) {
+            Toast.error('Löschen fehlgeschlagen');
+        }
     }
 
     function modalShell(innerHtml) {
@@ -187,14 +198,16 @@
             btn.innerHTML = '⏳ Lädt hoch…';
             let ok = false;
             try {
-                const r = await fetch('/api/v1/admin/resources/upload', {
+                // Projekt-Standard für Multipart-Uploads: API.base + Bearer-Token
+                // (KEIN Content-Type setzen — Browser setzt multipart-boundary)
+                const r = await fetch(API.base + '/admin/resources/upload', {
                     method: 'POST',
-                    credentials: 'include',
-                    headers: authHeaders(),   // KEIN Content-Type setzen — Browser setzt multipart-boundary
+                    headers: { 'Authorization': 'Bearer ' + State.token },
                     body: fd
                 });
-                const j = await r.json().catch(() => ({}));
-                ok = r.ok && j && j.success !== false;
+                let d = {};
+                try { d = await r.json(); } catch (_) { d = {}; }
+                ok = r.ok && d && d.data && typeof d.data.id !== 'undefined';
             } catch (e) { /* Fehlerzweig unten */ }
 
             if (ok) {
