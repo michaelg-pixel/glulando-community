@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — Community Spaces Controller v3.7
+ * glulando.de — Community Spaces Controller v3.8
+ * v3.8: FIX — access_type='credits' (Punkte-Eintausch) ist nicht mehr automatisch
+ *       frei. memberList setzt has_access nur bei vorhandener (nicht-free) Mitglied-
+ *       schaft, memberFeed legt KEINEN Gratis-Auto-Join mehr fuer credits an und
+ *       liefert 403 bis der Member den Space per Punkten freischaltet
+ *       (POST /spaces/{id}/redeem-points). my_membership/isMember ignorieren
+ *       Gratis-Auto-Joins auch fuer credits.
  * v3.7: SICHERHEIT — Zugriffspruefung fuer paid-Spaces ignoriert jetzt
  *       Gratis-Auto-Join-Mitgliedschaften (payment_type='free'). Verhindert,
  *       dass Alt-Member nach Umstellung free->paid weiterhin Zugang behalten.
@@ -106,7 +112,9 @@ class SpacesController
         $this->db->execute("UPDATE community_spaces SET " . implode(', ', $fields) . " WHERE id = ?", $vals);
         // v3.7: Wechsel free/credits/drip/invite -> paid: Gratis-Auto-Join-Mitgliedschaften
         // entfernen, sonst behalten Alt-Member kostenlosen Zugang zum jetzt bezahlten Space.
-        if ($accessChanged && ($d['access_type'] ?? '') === 'paid' && $space->access_type !== 'paid') {
+        // v3.8: Auch beim Wechsel auf credits Gratis-Auto-Joins entfernen, damit das
+        // Punkte-Gate sofort greift (Alt-Member muessen neu per Punkten freischalten).
+        if ($accessChanged && in_array($d['access_type'] ?? '', ['paid','credits'], true) && !in_array($space->access_type, ['paid','credits'], true)) {
             $this->db->execute("DELETE FROM community_space_members WHERE space_id = ? AND payment_type = 'free'", [$id]);
         }
         Response::success(null, 'Space aktualisiert.');
@@ -150,7 +158,7 @@ class SpacesController
                     (SELECT COUNT(*) FROM community_space_members WHERE space_id = s.id AND payment_status = 'active') as member_count,
                     (SELECT COUNT(*) FROM posts WHERE space_id = s.id AND moderation_status = 'approved') as post_count,
                     (SELECT COUNT(*) FROM posts WHERE space_id = s.id AND created_at > DATE_SUB(NOW(), INTERVAL 7 DAY) AND moderation_status = 'approved') as recent_posts,
-                    (SELECT id FROM community_space_members WHERE space_id = s.id AND user_id = ? AND payment_status = 'active' AND (s.access_type <> 'paid' OR payment_type <> 'free')) as my_membership
+                    (SELECT id FROM community_space_members WHERE space_id = s.id AND user_id = ? AND payment_status = 'active' AND (s.access_type NOT IN ('paid','credits') OR payment_type <> 'free')) as my_membership
              FROM community_spaces s WHERE s.webapp_id = ? AND s.status = 'active' ORDER BY s.sort_order ASC",
             [$user->sub, $webapp->id]
         );
@@ -158,7 +166,8 @@ class SpacesController
         $daysSince = $memberSince ? (int)((time() - strtotime($memberSince->created_at)) / 86400) : 0;
         foreach ($spaces as &$s) {
             $s->has_access = false;
-            if ($s->access_type === 'free' || $s->access_type === 'credits') $s->has_access = true;
+            // v3.8: credits ist NICHT mehr automatisch frei — Zugang erst nach Punkte-Eintausch (my_membership).
+            if ($s->access_type === 'free') $s->has_access = true;
             elseif ($s->my_membership) $s->has_access = true;
             elseif ($s->access_type === 'drip' && $daysSince >= $s->drip_days) $s->has_access = true;
             $s->teaser_benefits = $s->teaser_benefits ? json_decode($s->teaser_benefits, true) : [];
@@ -182,7 +191,7 @@ class SpacesController
     }
 
     public function memberJoin(array $params): void
-    { [$user, $webapp] = $this->auth(); $id = (int)($params['id'] ?? 0); $d = $this->json(); $space = $this->db->queryOne("SELECT * FROM community_spaces WHERE id = ? AND webapp_id = ? AND status = 'active'", [$id, $webapp->id]); if (!$space) Response::error('Space nicht gefunden.', 404); $exists = $this->db->queryOne("SELECT id FROM community_space_members WHERE space_id = ? AND user_id = ? AND payment_status = 'active'", [$id, $user->sub]); if ($exists) { Response::success(null, 'Bereits Mitglied.'); return; } if ($space->access_type === 'invite') { $code = trim($d['invite_code'] ?? ''); if ($code !== $space->invite_code) Response::error('Ungueltiger Einladungscode.', 403); } if ($space->access_type === 'drip') { $ms = $this->db->queryOne("SELECT created_at FROM users WHERE id = ?", [$user->sub]); $days = $ms ? (int)((time() - strtotime($ms->created_at)) / 86400) : 0; if ($days < $space->drip_days) Response::error("Freischaltung nach {$space->drip_days} Tagen.", 403); } if ($space->access_type === 'paid') Response::error('Bitte nutze den Checkout.', 403); $this->db->insert("INSERT INTO community_space_members (space_id, user_id, expires_at) VALUES (?, ?, ?)", [$id, $user->sub, null]); Response::success(null, 'Willkommen im Space!'); }
+    { [$user, $webapp] = $this->auth(); $id = (int)($params['id'] ?? 0); $d = $this->json(); $space = $this->db->queryOne("SELECT * FROM community_spaces WHERE id = ? AND webapp_id = ? AND status = 'active'", [$id, $webapp->id]); if (!$space) Response::error('Space nicht gefunden.', 404); $exists = $this->db->queryOne("SELECT id FROM community_space_members WHERE space_id = ? AND user_id = ? AND payment_status = 'active'", [$id, $user->sub]); if ($exists) { Response::success(null, 'Bereits Mitglied.'); return; } if ($space->access_type === 'invite') { $code = trim($d['invite_code'] ?? ''); if ($code !== $space->invite_code) Response::error('Ungueltiger Einladungscode.', 403); } if ($space->access_type === 'drip') { $ms = $this->db->queryOne("SELECT created_at FROM users WHERE id = ?", [$user->sub]); $days = $ms ? (int)((time() - strtotime($ms->created_at)) / 86400) : 0; if ($days < $space->drip_days) Response::error("Freischaltung nach {$space->drip_days} Tagen.", 403); } if ($space->access_type === 'paid') Response::error('Bitte nutze den Checkout.', 403); if ($space->access_type === 'credits') Response::error('Bitte schalte den Space mit Punkten frei.', 403); $this->db->insert("INSERT INTO community_space_members (space_id, user_id, expires_at) VALUES (?, ?, ?)", [$id, $user->sub, null]); Response::success(null, 'Willkommen im Space!'); }
 
     public function memberFeed(array $params): void
     {
@@ -195,9 +204,10 @@ class SpacesController
         $isTenant = $this->db->queryOne("SELECT id FROM users WHERE id = ? AND tenant_id = (SELECT tenant_id FROM webapps WHERE id = ?)", [$user->sub, $spaceWebappId]);
         $isCommunityMember = $this->db->queryOne("SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ?", [$user->sub, $spaceWebappId]);
         if (!$isTenant && !$isCommunityMember) { Response::error('Kein Zugang.', 403); return; }
-        // v3.7: Bei paid-Spaces zaehlt eine Gratis-Auto-Join-Mitgliedschaft (payment_type='free') NICHT als Zugang.
-        $isMember = $this->db->queryOne("SELECT id FROM community_space_members WHERE space_id = ? AND user_id = ? AND payment_status = 'active' AND (? <> 'paid' OR payment_type <> 'free')", [$id, $user->sub, $space->access_type]);
-        if (!$isMember && ($space->access_type === 'free' || $space->access_type === 'credits')) {
+        // v3.7/v3.8: Bei paid- und credits-Spaces zaehlt eine Gratis-Auto-Join-Mitgliedschaft (payment_type='free') NICHT als Zugang.
+        $isMember = $this->db->queryOne("SELECT id FROM community_space_members WHERE space_id = ? AND user_id = ? AND payment_status = 'active' AND (? NOT IN ('paid','credits') OR payment_type <> 'free')", [$id, $user->sub, $space->access_type]);
+        // v3.8: Nur fuer free wird automatisch beigetreten. credits erfordert Punkte-Eintausch (POST /spaces/{id}/redeem-points).
+        if (!$isMember && $space->access_type === 'free') {
             $this->db->insert("INSERT INTO community_space_members (space_id, user_id) VALUES (?, ?)", [$id, $user->sub]);
         } elseif (!$isMember) { Response::error('Kein Zugang.', 403); return; }
         $userRole = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$user->sub]);
