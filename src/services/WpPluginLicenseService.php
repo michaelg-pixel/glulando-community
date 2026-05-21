@@ -1,24 +1,20 @@
 <?php
 /**
- * glulando.de — WP-Plugin License Service v1.8 (21.05.2026)
+ * glulando.de — WP-Plugin License Service v1.9 (21.05.2026)
  *
- * v1.8 (21.05.2026): createTrial() + createSingleLicense() geben jetzt
- *   'email_sent' (bool) im Erfolgs-Result zurueck. Vorher wurde der
- *   Rueckgabewert von sendTrialEmail()/sendLicenseEmail() ignoriert ->
- *   bei Mailjet-Ablehnung (Absender nicht verifiziert, Key-Problem) wurde
- *   die Lizenz als voller Erfolg gemeldet, OHNE dass jemand merkte, dass
- *   keine Mail rausging. Jetzt kann der Aufrufer (Trial-UI/IPN) warnen.
- *   email_sent=true bedeutet: Mailjet hat den Versand akzeptiert (nicht,
- *   dass die Mail im Posteingang landete — Spam/Filter bleibt moeglich).
+ * v1.9 (21.05.2026):
+ *   - FIX Umlaute/Sonderzeichen in allen Mail-Texten: \u2014, \u2192, \u00e4
+ *     standen OHNE geschweifte Klammern -> PHP gab sie als Literal-Text aus
+ *     (z.B. "Direkt-Download \u2014 funktioniert"). Jetzt \u{2014} usw.
+ *     ASCII-Ersatz ("Laeuft", "Gefaellt", "fuer", "hinzufuegen",
+ *     "eigenstaendig") -> echte Umlaute via \u{00e4}/\u{00fc}.
+ *   - Trial-Mail "Jetzt Vollversion sichern" verlinkt jetzt auf den
+ *     DS24-Checkout des Plugins (digistore24.com/product/{ds24_product_id}),
+ *     Fallback auf /plugin/{slug} wenn keine Produkt-ID hinterlegt.
+ * v1.8 (21.05.2026): createTrial()/createSingleLicense() liefern 'email_sent'.
  * v1.7 (21.05.2026): + Download-Button in License-, Bundle- und Trial-Mail.
- *   - Zeigt lizenzgebundenen .zip-Download-Link (?k=license_key) NUR an,
- *     wenn fuer das Plugin eine zip_path hinterlegt ist.
- *   - Download-Endpoint: GET /api/v1/wp-plugin/download/{id}?k={key}
- * v1.6 (20.05.2026): + Auto-Affiliate-Profil bei License-Create
- *   - getOrCreateProfile() wird nach Onboarding-Schedule aufgerufen
- *   - share_token verfuegbar fuer One-Click Affiliate-Signup
+ * v1.6 (20.05.2026): + Auto-Affiliate-Profil bei License-Create.
  * v1.5: + Onboarding-Sequence Hook
- * v1.4.1 Bugfix: \u{1F4AC} in double-quoted Segment
  * v1.4: + Support-Space-Link in allen 3 Mail-Varianten
  * v1.3: + Bundle-Support
  * v1.2: + createTrial() + sendTrialEmail()
@@ -216,7 +212,8 @@ class WpPluginLicenseService
         }
 
         $plugin = $this->db->queryOne(
-            "SELECT id, slug, name, current_version, is_bundle, support_space_id, zip_path
+            "SELECT id, slug, name, current_version, is_bundle, support_space_id,
+                    zip_path, ds24_product_id
                FROM wp_plugins WHERE id = ?",
             [$pluginId]
         );
@@ -261,10 +258,11 @@ class WpPluginLicenseService
         $expiresAt = date('Y-m-d H:i:s', strtotime('+7 days'));
         $supportLink  = $this->buildSupportLink($plugin->support_space_id ?? null);
         $downloadLink = $this->buildDownloadLink((int)$plugin->id, $plugin->zip_path ?? null, $licenseKey);
+        $upgradeUrl   = $this->buildUpgradeUrl($plugin->ds24_product_id ?? null, (string)$plugin->slug);
 
         $emailSent = $this->sendTrialEmail($email, (string)$plugin->name, (string)$plugin->slug,
             $licenseKey, (string)($plugin->current_version ?? '1.0.0'), $expiresAt,
-            $supportLink, $downloadLink);
+            $supportLink, $downloadLink, $upgradeUrl);
 
         // Trial bekommt KEINE Onboarding-Sequence und KEIN Affiliate-Profil
 
@@ -319,6 +317,19 @@ class WpPluginLicenseService
              . '?k=' . urlencode($licenseKey);
     }
 
+    /**
+     * v1.9: Upgrade-/Vollversion-Link. Bevorzugt den DS24-Checkout des Plugins
+     *       (digistore24.com/product/{id}), Fallback auf die Plugin-Landingpage.
+     */
+    private function buildUpgradeUrl(?string $ds24ProductId, string $slug): string
+    {
+        $pid = trim((string)($ds24ProductId ?? ''));
+        if ($pid !== '') {
+            return 'https://www.digistore24.com/product/' . rawurlencode($pid);
+        }
+        return 'https://glulando.de/plugin/' . rawurlencode($slug);
+    }
+
     private function renderSupportBlock(?string $url): string
     {
         if (!$url) return '';
@@ -343,7 +354,7 @@ class WpPluginLicenseService
         return "<div style='text-align:center;margin:22px 0'>"
              . "<a href='{$urlEsc}' style='display:inline-block;background:#1E40AF;color:#fff;text-decoration:none;font-weight:700;font-size:15px;padding:13px 28px;border-radius:8px'>"
              . "\u{2B07} Plugin herunterladen (.zip)</a>"
-             . "<div style='font-size:11px;color:#94a3b8;margin-top:8px'>Direkt-Download \u2014 funktioniert nur mit deiner aktiven Lizenz.</div>"
+             . "<div style='font-size:11px;color:#94a3b8;margin-top:8px'>Direkt-Download \u{2014} funktioniert nur mit deiner aktiven Lizenz.</div>"
              . "</div>";
     }
 
@@ -377,7 +388,7 @@ class WpPluginLicenseService
             $nameEsc   = htmlspecialchars($nameRaw, ENT_QUOTES, 'UTF-8');
             $pluginEsc = htmlspecialchars($pluginName, ENT_QUOTES, 'UTF-8');
             $keyEsc    = htmlspecialchars($licenseKey, ENT_QUOTES, 'UTF-8');
-            $subject = "\u{1F511} Deine Lizenz fuer " . str_replace(["\r","\n"], '', $pluginName);
+            $subject = "\u{1F511} Deine Lizenz f\u{00fc}r " . str_replace(["\r","\n"], '', $pluginName);
             $supportBlock  = $this->renderSupportBlock($supportLink);
             $downloadBlock = $this->renderDownloadBlock($downloadLink);
 
@@ -387,12 +398,12 @@ class WpPluginLicenseService
                 . "<tr><td style='background:#1E40AF;padding:20px 24px;color:#fff;font-size:20px;font-weight:700'>glulando</td></tr>"
                 . "<tr><td style='padding:32px 24px;font-size:15px;line-height:1.6;color:#475569'>"
                 . "<h1 style='margin:0 0 16px;font-size:22px;color:#1e293b'>{$pluginEsc}</h1>"
-                . "<p>Hallo {$nameEsc}, vielen Dank fuer deinen Kauf!</p>"
+                . "<p>Hallo {$nameEsc}, vielen Dank f\u{00fc}r deinen Kauf!</p>"
                 . "<div style='background:#f8fafc;border:2px solid #1E40AF;border-radius:8px;padding:16px;margin:20px 0;text-align:center'>"
                 . "<div style='font-size:11px;color:#94a3b8;text-transform:uppercase'>Dein Lizenz-Key</div>"
                 . "<code style='font-size:18px;font-weight:700;color:#1e293b;font-family:monospace'>{$keyEsc}</code></div>"
                 . $downloadBlock
-                . "<p style='font-size:13px;color:#64748b'>WordPress \u2192 Plugins \u2192 Neu hinzufuegen \u2192 Plugin hochladen \u2192 .zip ausw\u00e4hlen. Danach Lizenz-Key in den Plugin-Einstellungen eintragen.</p>"
+                . "<p style='font-size:13px;color:#64748b'>WordPress \u{2192} Plugins \u{2192} Neu hinzuf\u{00fc}gen \u{2192} Plugin hochladen \u{2192} .zip ausw\u{00e4}hlen. Danach Lizenz-Key in den Plugin-Einstellungen eintragen.</p>"
                 . $supportBlock
                 . "<p style='font-size:13px;color:#64748b'>Bei technischen Problemen: <a href='mailto:support@glulando.de'>support@glulando.de</a></p>"
                 . "</td></tr></table></td></tr></table></body></html>";
@@ -414,7 +425,7 @@ class WpPluginLicenseService
             $nameEsc    = htmlspecialchars($nameRaw, ENT_QUOTES, 'UTF-8');
             $bundleEsc  = htmlspecialchars($bundleName, ENT_QUOTES, 'UTF-8');
             $count      = count($licenses);
-            $subject    = "\u{1F389} {$count} Lizenzen \u2014 " . str_replace(["\r","\n"], '', $bundleName);
+            $subject    = "\u{1F389} {$count} Lizenzen \u{2014} " . str_replace(["\r","\n"], '', $bundleName);
 
             $rows = '';
             $hasAnySupport = false;
@@ -441,7 +452,7 @@ class WpPluginLicenseService
             }
 
             $supportHint = $hasAnySupport
-                ? "<p style='font-size:13px;color:#64748b;margin-top:14px'>\u{1F4AC} <strong>Fragen?</strong> Jedes Plugin hat einen eigenen Q&amp;A-Bereich \u2014 klicke auf den Link rechts neben dem Plugin-Namen.</p>"
+                ? "<p style='font-size:13px;color:#64748b;margin-top:14px'>\u{1F4AC} <strong>Fragen?</strong> Jedes Plugin hat einen eigenen Q&amp;A-Bereich \u{2014} klicke auf den Link rechts neben dem Plugin-Namen.</p>"
                 : '';
 
             $html = "<!DOCTYPE html><html><body style='margin:0;background:#f4f4f5;font-family:sans-serif;'>"
@@ -450,9 +461,9 @@ class WpPluginLicenseService
                 . "<tr><td style='background:#8b5cf6;padding:20px 24px;color:#fff;font-size:20px;font-weight:700'>\u{1F389} {$bundleEsc}</td></tr>"
                 . "<tr><td style='padding:32px 24px;font-size:15px;line-height:1.6;color:#475569'>"
                 . "<p>Hallo {$nameEsc},</p>"
-                . "<p>vielen Dank fuer deinen Bundle-Kauf! Du erh\u00e4ltst <strong>{$count} Lizenzen</strong> \u2014 .zip-Download und Key je Plugin:</p>"
+                . "<p>vielen Dank f\u{00fc}r deinen Bundle-Kauf! Du erh\u{00e4}ltst <strong>{$count} Lizenzen</strong> \u{2014} .zip-Download und Key je Plugin:</p>"
                 . "<div style='margin:18px 0'>{$rows}</div>"
-                . "<p style='font-size:13px;color:#64748b'>WordPress \u2192 Plugins \u2192 hochladen \u2192 Key eintragen. Jede Lizenz funktioniert eigenstaendig.</p>"
+                . "<p style='font-size:13px;color:#64748b'>WordPress \u{2192} Plugins \u{2192} hochladen \u{2192} Key eintragen. Jede Lizenz funktioniert eigenst\u{00e4}ndig.</p>"
                 . $supportHint
                 . "<p style='font-size:13px;color:#64748b;margin-top:14px'>Bei technischen Problemen: <a href='mailto:support@glulando.de'>support@glulando.de</a></p>"
                 . "</td></tr></table></td></tr></table></body></html>";
@@ -466,7 +477,8 @@ class WpPluginLicenseService
 
     private function sendTrialEmail(string $email, string $pluginName, string $pluginSlug,
                                      string $licenseKey, string $version, string $expiresAt,
-                                     ?string $supportLink = null, ?string $downloadLink = null): bool
+                                     ?string $supportLink = null, ?string $downloadLink = null,
+                                     ?string $upgradeUrl = null): bool
     {
         try {
             $ms = new \Glulando\Services\MailService();
@@ -479,6 +491,9 @@ class WpPluginLicenseService
             $supportBlock  = $this->renderSupportBlock($supportLink);
             $downloadBlock = $this->renderDownloadBlock($downloadLink);
 
+            $upgrade    = $upgradeUrl ?: ('https://glulando.de/plugin/' . $pluginSlug);
+            $upgradeEsc = htmlspecialchars($upgrade, ENT_QUOTES, 'UTF-8');
+
             $html = "<!DOCTYPE html><html><body style='margin:0;background:#f4f4f5;font-family:sans-serif;'>"
                 . "<table width='100%' style='background:#f4f4f5;padding:32px 16px'><tr><td align='center'>"
                 . "<table width='560' style='background:#fff;border-radius:8px;overflow:hidden'>"
@@ -490,9 +505,9 @@ class WpPluginLicenseService
                 . "<code style='font-size:18px;font-weight:700;color:#1e293b;font-family:monospace'>{$keyEsc}</code></div>"
                 . $downloadBlock
                 . "<p style='background:#fef3c7;border-left:3px solid #f59e0b;padding:10px 14px;font-size:14px;color:#92400e'>"
-                . "\u{23F0} <strong>Laeuft ab:</strong> {$expiresFmt}</p>"
+                . "\u{23F0} <strong>L\u{00e4}uft ab:</strong> {$expiresFmt}</p>"
                 . $supportBlock
-                . "<p style='font-size:14px'>Gefaellt es dir? <a href='https://glulando.de/plugin/{$pluginSlug}' style='color:#10b981;font-weight:600'>Jetzt Vollversion sichern \u{2192}</a></p>"
+                . "<p style='font-size:14px'>Gef\u{00e4}llt es dir? <a href='{$upgradeEsc}' style='color:#10b981;font-weight:600'>Jetzt Vollversion sichern \u{2192}</a></p>"
                 . "</td></tr></table></td></tr></table></body></html>";
 
             return $ms->send($email, 'Hallo', $subject, $html);
