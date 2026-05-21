@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Community Spaces Controller v3.6
+ * glulando.de — Community Spaces Controller v3.7
+ * v3.7: SICHERHEIT — Zugriffspruefung fuer paid-Spaces ignoriert jetzt
+ *       Gratis-Auto-Join-Mitgliedschaften (payment_type='free'). Verhindert,
+ *       dass Alt-Member nach Umstellung free->paid weiterhin Zugang behalten.
+ *       + adminUpdate loescht beim Wechsel auf paid bestehende free-Memberships.
  * v3.6: memberFeed liefert event-Metadaten (Datum/Ort/RSVP-Counts/my_rsvp) an Frontend
  * v3.5: + space_type Feld (feed/announcement/event/qa/poll/gallery/marketplace/resources/course)
  * v3.4: Bugfix — DS24-Validation in adminUpdate nur wenn pricing-relevante Felder im Body
@@ -22,7 +26,7 @@ class SpacesController
 
     public function __construct() { $this->db = Database::getInstance(); }
 
-    // \xE2\x95\x90\xE2\x95\x90 ADMIN \xE2\x95\x90\xE2\x95\x90
+    // === ADMIN ===
     public function adminList(array $params): void
     {
         [, $webapp] = $this->auth();
@@ -100,6 +104,11 @@ class SpacesController
         if (empty($fields)) Response::error('Keine Aenderungen.', 422);
         $vals[] = $id;
         $this->db->execute("UPDATE community_spaces SET " . implode(', ', $fields) . " WHERE id = ?", $vals);
+        // v3.7: Wechsel free/credits/drip/invite -> paid: Gratis-Auto-Join-Mitgliedschaften
+        // entfernen, sonst behalten Alt-Member kostenlosen Zugang zum jetzt bezahlten Space.
+        if ($accessChanged && ($d['access_type'] ?? '') === 'paid' && $space->access_type !== 'paid') {
+            $this->db->execute("DELETE FROM community_space_members WHERE space_id = ? AND payment_type = 'free'", [$id]);
+        }
         Response::success(null, 'Space aktualisiert.');
     }
 
@@ -131,7 +140,7 @@ class SpacesController
         Response::success(null, $action === 'approve' ? 'Post freigegeben.' : 'Post abgelehnt.');
     }
 
-    // \xE2\x95\x90\xE2\x95\x90 MEMBER \xE2\x95\x90\xE2\x95\x90
+    // === MEMBER ===
 
     public function memberList(array $params): void
     {
@@ -141,7 +150,7 @@ class SpacesController
                     (SELECT COUNT(*) FROM community_space_members WHERE space_id = s.id AND payment_status = 'active') as member_count,
                     (SELECT COUNT(*) FROM posts WHERE space_id = s.id AND moderation_status = 'approved') as post_count,
                     (SELECT COUNT(*) FROM posts WHERE space_id = s.id AND created_at > DATE_SUB(NOW(), INTERVAL 7 DAY) AND moderation_status = 'approved') as recent_posts,
-                    (SELECT id FROM community_space_members WHERE space_id = s.id AND user_id = ? AND payment_status = 'active') as my_membership
+                    (SELECT id FROM community_space_members WHERE space_id = s.id AND user_id = ? AND payment_status = 'active' AND (s.access_type <> 'paid' OR payment_type <> 'free')) as my_membership
              FROM community_spaces s WHERE s.webapp_id = ? AND s.status = 'active' ORDER BY s.sort_order ASC",
             [$user->sub, $webapp->id]
         );
@@ -186,7 +195,8 @@ class SpacesController
         $isTenant = $this->db->queryOne("SELECT id FROM users WHERE id = ? AND tenant_id = (SELECT tenant_id FROM webapps WHERE id = ?)", [$user->sub, $spaceWebappId]);
         $isCommunityMember = $this->db->queryOne("SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ?", [$user->sub, $spaceWebappId]);
         if (!$isTenant && !$isCommunityMember) { Response::error('Kein Zugang.', 403); return; }
-        $isMember = $this->db->queryOne("SELECT id FROM community_space_members WHERE space_id = ? AND user_id = ? AND payment_status = 'active'", [$id, $user->sub]);
+        // v3.7: Bei paid-Spaces zaehlt eine Gratis-Auto-Join-Mitgliedschaft (payment_type='free') NICHT als Zugang.
+        $isMember = $this->db->queryOne("SELECT id FROM community_space_members WHERE space_id = ? AND user_id = ? AND payment_status = 'active' AND (? <> 'paid' OR payment_type <> 'free')", [$id, $user->sub, $space->access_type]);
         if (!$isMember && ($space->access_type === 'free' || $space->access_type === 'credits')) {
             $this->db->insert("INSERT INTO community_space_members (space_id, user_id) VALUES (?, ?)", [$id, $user->sub]);
         } elseif (!$isMember) { Response::error('Kein Zugang.', 403); return; }
