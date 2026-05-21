@@ -1,6 +1,15 @@
 <?php
 /**
- * glulando.de - KiExpertSeedingService v1.7 (LITE)
+ * glulando.de - KiExpertSeedingService v1.8 (LITE)
+ * v1.8 21.05.2026: FIX KI-Experten antworteten bei frisch provisionierten
+ *       Communities NICHT auf Member-Fragen. Ursache: community_ai_config.enabled
+ *       hat DB-Default 0 und wurde von KEINEM Seeding-Pfad gesetzt. Der
+ *       expert-post-reply-runner verarbeitet aber nur Webapps mit enabled=1.
+ *       Folge: Experten existierten, blieben aber stumm bis jemand die
+ *       Community-KI manuell im Admin-UI aktivierte. Fix: bei created>0 wird
+ *       community_ai_config-Zeile sichergestellt (INSERT IGNORE) und
+ *       enabled=1 + auto_comment=1 gesetzt. Garantie: Experten geseedet ->
+ *       Antworten an. Betraf alle neuen Kaeufer-Communities.
  * v1.7 21.05.2026: SECURITY - platform_ai_fallback_blocked wird jetzt auf
  *       ALLEN Abschluss-Pfaden gesetzt, nicht nur bei Seeding-Erfolg.
  *       Vorher: schlug das Seeding fehl (ai_failed / created==0 / already_full),
@@ -128,6 +137,7 @@ class KiExpertSeedingService
 
         if ($created > 0) {
             self::safeLock($db, $newWebappId); // v1.7
+            self::enableCommunityAi($db, $newWebappId); // v1.8: Experten geseedet -> Antworten an
         } else {
             $db->execute(
                 "UPDATE feature_flags SET enabled = 0 WHERE webapp_id = ? AND feature = 'experts_seeded'",
@@ -138,6 +148,27 @@ class KiExpertSeedingService
 
         error_log("[ExpertSeeding] done wid={$newWebappId} created={$created}/" . count($experts) . " niche={$niche}");
         return ['created' => $created, 'requested' => count($experts), 'errors' => $errors];
+    }
+
+    /**
+     * v1.8: Aktiviert die Community-KI nach erfolgreichem Experten-Seeding.
+     * Ohne enabled=1 verarbeitet der expert-post-reply-runner die Webapp nicht
+     * und die geseedeten Experten antworten nie auf Member-Posts/-Kommentare.
+     * Idempotent + failsafe: stoert den Onboarding-Pfad nie.
+     */
+    private static function enableCommunityAi(Database $db, int $webappId): void
+    {
+        if ($webappId <= self::PLATFORM_WEBAPP_ID) return;
+        try {
+            $db->execute("INSERT IGNORE INTO community_ai_config (webapp_id) VALUES (?)", [$webappId]);
+            $db->execute(
+                "UPDATE community_ai_config SET enabled = 1, auto_comment = 1, updated_at = NOW() WHERE webapp_id = ?",
+                [$webappId]
+            );
+            error_log("[ExpertSeeding] community_ai enabled wid={$webappId}");
+        } catch (\Throwable $e) {
+            error_log("[ExpertSeeding] enable_ai_fail wid={$webappId}: " . $e->getMessage());
+        }
     }
 
     /**
