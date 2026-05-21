@@ -1,6 +1,14 @@
 <?php
 /**
- * glulando.de - KiExpertSeedingService v1.6 (LITE)
+ * glulando.de - KiExpertSeedingService v1.7 (LITE)
+ * v1.7 21.05.2026: SECURITY - platform_ai_fallback_blocked wird jetzt auf
+ *       ALLEN Abschluss-Pfaden gesetzt, nicht nur bei Seeding-Erfolg.
+ *       Vorher: schlug das Seeding fehl (ai_failed / created==0 / already_full),
+ *       blieb der Tenant dauerhaft offen auf dem SuperAdmin-Plattform-Key
+ *       und verbrauchte dessen AI-Kontingent unbemerkt. Ursache der historisch
+ *       offenen Tenants (u.a. niche_too_short-Bug vor v1.5). Der Seeding-AI-Call
+ *       laeuft immer ueber webapp_id=1 und ist vom Block NIE betroffen -> kein
+ *       Onboarding-Risiko. Neuer Helper safeLock() kapselt try/catch.
  * v1.6 19.05.2026: + LinkValidatorService-Filter in insertExpert().
  *       Broken Links (4xx/5xx/DNS-Fail) werden VOR dem DB-Insert entfernt.
  *       Timeout pro Link 2s. Bei Service-Crash bleibt das alte Verhalten
@@ -42,6 +50,7 @@ class KiExpertSeedingService
      * Seedet bis zu 10 KI-Experten in fake_community_members des frisch erstellten Tenants.
      * AI-Call ueber Plattform-Key (webapp_id=1).
      * v1.4: Atomarer Lock via feature_flags(experts_seeded) gegen Doppel-Seeding.
+     * v1.7: Block wird auf allen Abschluss-Pfaden via safeLock() gesetzt.
      *
      * @return array{created:int,requested:int,errors:array}
      */
@@ -80,22 +89,28 @@ class KiExpertSeedingService
             return ['created' => 0, 'requested' => 0, 'errors' => ['lock_failed']];
         }
 
+        // v1.7: Ab hier sind wir Seeding-Owner dieser Webapp. Jeder Abschluss-Pfad
+        // MUSS den Plattform-Fallback blocken, damit kein Tenant offen bleibt.
+
         $existing = $db->queryOne(
             "SELECT COUNT(*) AS cnt FROM fake_community_members WHERE webapp_id = ? AND specialty IS NOT NULL",
             [$newWebappId]
         );
         $freeSlots = self::MAX_EXPERTS - (int)($existing->cnt ?? 0);
         if ($freeSlots <= 0) {
+            self::safeLock($db, $newWebappId); // v1.7
             return ['created' => 0, 'requested' => 0, 'errors' => ['already_full']];
         }
 
         $experts = self::generateExpertsConfig($niche, $tone, $communityName, $freeSlots);
         if (!$experts) {
             error_log("[ExpertSeeding] ai_failed wid={$newWebappId} niche={$niche}");
+            // experts_seeded zuruecksetzen -> spaeterer Retry moeglich (Retry nutzt webapp 1)
             $db->execute(
                 "UPDATE feature_flags SET enabled = 0 WHERE webapp_id = ? AND feature = 'experts_seeded'",
                 [$newWebappId]
             );
+            self::safeLock($db, $newWebappId); // v1.7: trotzdem blocken (kein Leck)
             return ['created' => 0, 'requested' => 0, 'errors' => ['ai_failed']];
         }
 
@@ -112,20 +127,30 @@ class KiExpertSeedingService
         }
 
         if ($created > 0) {
-            try {
-                self::lockPlatformFallback($db, $newWebappId);
-            } catch (\Throwable $e) {
-                error_log("[ExpertSeeding] lock_fail wid={$newWebappId}: " . $e->getMessage());
-            }
+            self::safeLock($db, $newWebappId); // v1.7
         } else {
             $db->execute(
                 "UPDATE feature_flags SET enabled = 0 WHERE webapp_id = ? AND feature = 'experts_seeded'",
                 [$newWebappId]
             );
+            self::safeLock($db, $newWebappId); // v1.7: trotzdem blocken (kein Leck)
         }
 
         error_log("[ExpertSeeding] done wid={$newWebappId} created={$created}/" . count($experts) . " niche={$niche}");
         return ['created' => $created, 'requested' => count($experts), 'errors' => $errors];
+    }
+
+    /**
+     * v1.7: Kapselt lockPlatformFallback() failsafe (try/catch + Log).
+     * Wird auf jedem Abschluss-Pfad nach erfolgreichem Atomar-Lock aufgerufen.
+     */
+    private static function safeLock(Database $db, int $webappId): void
+    {
+        try {
+            self::lockPlatformFallback($db, $webappId);
+        } catch (\Throwable $e) {
+            error_log("[ExpertSeeding] safeLock_fail wid={$webappId}: " . $e->getMessage());
+        }
     }
 
     /**
