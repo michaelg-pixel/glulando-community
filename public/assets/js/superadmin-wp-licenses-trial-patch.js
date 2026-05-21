@@ -1,5 +1,12 @@
 /**
- * superadmin-wp-licenses-trial-patch.js v1.1 (20.05.2026)
+ * superadmin-wp-licenses-trial-patch.js v1.2 (21.05.2026)
+ *
+ * v1.2: Ehrlicher Mail-Status. Backend (WpPluginLicenseService v1.8) liefert
+ *       jetzt data.email_sent. Statt pauschalem "Mail gesendet ✓" zeigt der
+ *       Toast:
+ *         email_sent === false -> Fehler-Toast "Versand fehlgeschlagen, Mailjet pruefen"
+ *         email_sent === true  -> Erfolg + Hinweis "ggf. Spam pruefen"
+ *         undefined            -> neutral "Trial vergeben ✓"
  *
  * v1.1 Bugfixes:
  *   - BUG #1: MutationObserver mit subtree:true auf body war Performance-Killer.
@@ -102,6 +109,7 @@
   /**
    * BUG #2 Fix: Direkter fetch mit Body-Parse, damit Server-Fehler
    * (z.B. "Trial bereits vergeben") exakt angezeigt werden.
+   * v1.2: zeigt zusaetzlich den echten Mail-Versand-Status (email_sent).
    */
   async function saveTrial() {
     const pluginId = parseInt(document.getElementById('wppl-trial-plugin').value, 10);
@@ -136,7 +144,15 @@
         return;
       }
 
-      Toast.success('Trial vergeben + Mail gesendet \u2713');
+      // v1.2: ehrlicher Mail-Status statt pauschalem "Mail gesendet"
+      const data = (body && body.data) ? body.data : (body || {});
+      if (data.email_sent === false) {
+        Toast.error('Trial-Lizenz erstellt \u2014 ABER E-Mail-Versand fehlgeschlagen. Bitte Mailjet-Absender (kontakt@glulando.de) & API-Key pr\u00fcfen.');
+      } else if (data.email_sent === true) {
+        Toast.success('Trial vergeben + Mail gesendet \u2713 (nicht im Posteingang? Spam-Ordner pr\u00fcfen)');
+      } else {
+        Toast.success('Trial vergeben \u2713');
+      }
       closeModal();
 
       // Lizenz-Liste refresh: Status-Dropdown auf "all" triggert reloadLicenseTable
@@ -185,5 +201,5 @@
     }
   }, true);
 
-  console.log('[wppl-trial-patch v1.1] loaded');
+  console.log('[wppl-trial-patch v1.2] loaded');
 })();
