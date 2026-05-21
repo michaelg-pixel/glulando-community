@@ -1,5 +1,12 @@
 /**
- * member-wa-discover-paid-patch.js v1.0 (21.05.2026)
+ * member-wa-discover-paid-patch.js v1.1 (21.05.2026)
+ *
+ * v1.1: buy_url traegt jetzt ?u={userId} (aus localStorage gl_user) mit,
+ *       bevor sie geoeffnet/gesetzt wird. Die /join-Sales-Seite reicht die
+ *       ID als DS24-custom=cjoin_{uid} weiter -> der IPN ordnet den Kauf dem
+ *       BESTEHENDEN, eingeloggten Account zu (kein Doppel-Account, keine
+ *       neuen Zugangsdaten). Backend buy_url (HubController::discover) liefert
+ *       die ID noch nicht mit, daher haengen wir sie hier an.
  *
  * Macht die "Entdecken"-Community-Liste im WA-Dashboard
  * (member-dashboard-wa.js -> renderCommunities) paid-aware:
@@ -26,6 +33,23 @@ function fmtPrice(p){
     if (p == null) return '';
     try { return parseFloat(p).toFixed(2).replace('.', ',') + ' \u20AC'; }
     catch (e) { return ''; }
+}
+
+/* v1.1: aktuelle User-ID aus dem im localStorage gespeicherten gl_user */
+function currentUid(){
+    try {
+        var u = JSON.parse(localStorage.getItem('gl_user') || '{}');
+        return parseInt(u && (u.id || u.sub), 10) || 0;
+    } catch (e) { return 0; }
+}
+
+/* v1.1: ?u={uid} an die buy_url anhaengen (Identitaet bis zum DS24-Checkout) */
+function withUid(url){
+    if (!url) return url;
+    var id = currentUid();
+    if (!id) return url;
+    if (/[?&]u=/.test(url)) return url;
+    return url + (url.indexOf('?') >= 0 ? '&' : '?') + 'u=' + id;
 }
 
 function load(cb){
@@ -63,7 +87,7 @@ function enrich(){
         var price = fmtPrice(info.price_eur);
         btn.textContent = price ? ('Kaufen \u00B7 ' + price) : 'Kaufen';
         btn.style.background = '#f59e0b';
-        if (info.buy_url) btn.setAttribute('data-buy', info.buy_url);
+        if (info.buy_url) btn.setAttribute('data-buy', withUid(info.buy_url));
     });
 }
 
@@ -76,7 +100,7 @@ function onClickCapture(e){
     if (!info) return;   // nicht paid -> normaler Join laeuft durch
     e.stopImmediatePropagation();
     e.preventDefault();
-    var url = btn.getAttribute('data-buy') || info.buy_url || '';
+    var url = withUid(btn.getAttribute('data-buy') || info.buy_url || '');
     if (typeof Toast !== 'undefined') Toast.info('Diese Community ist kostenpflichtig.');
     if (url) window.open(url, '_blank', 'noopener');
 }
