@@ -1,11 +1,17 @@
 /**
- * member-wp-plugins.js v1.0 (21.05.2026)
+ * member-wp-plugins.js v1.1 (21.05.2026)
+ *
+ * v1.1 Bugfixes:
+ *   - Off-Label je Status: aktiv-ohne-Datei -> "Download bald verfuegbar",
+ *     abgelaufen/gesperrt -> "Download nicht verfuegbar" (nicht mehr irrefuehrend).
+ *   - Sidebar-Link nur fuer EINGELOGGTE Member (vorher auch fuer Gaeste sichtbar).
+ *   - API-Fehler vs. "keine Plugins" unterschieden.
  *
  * Member-Seite "Meine Plugins" (/my-plugins): zeigt dem eingeloggten Kaeufer
  * seine WP-Plugin-Lizenzen mit Lizenz-Key + Direkt-Download (.zip).
  * Backend: GET /api/v1/my/wp-plugins
  *
- * + Sidebar-Eintrag "Meine Plugins" (nur fuer Member, nicht Admin/SuperAdmin).
+ * + Sidebar-Eintrag "Meine Plugins" (nur eingeloggte Member, nicht Admin/SuperAdmin).
  *   /my-plugins ist in member-sidebar-minimal.js (alwaysShow) freigeschaltet.
  */
 (function () {
@@ -61,9 +67,16 @@
       : '<div class="mwp-thumb-ph">\uD83D\uDD0C</div>';
     var ver = p.version ? '<span>v' + esc(p.version) + '</span>' : '';
 
-    var dlBtn = p.download_url
-      ? '<a class="mwp-dl" href="' + esc(p.download_url) + '">\u2B07 Plugin herunterladen (.zip)</a>'
-      : '<span class="mwp-dl-off">Download bald verf\u00fcgbar</span>';
+    // v1.1: Off-Label je Status korrekt (kein "bald verfuegbar" bei abgelaufen/gesperrt)
+    var dlBtn;
+    if (p.download_url) {
+      dlBtn = '<a class="mwp-dl" href="' + esc(p.download_url) + '">\u2B07 Plugin herunterladen (.zip)</a>';
+    } else if (p.status === 'active') {
+      dlBtn = '<span class="mwp-dl-off">Download bald verf\u00fcgbar</span>';
+    } else {
+      dlBtn = '<span class="mwp-dl-off">Download nicht verf\u00fcgbar</span>';
+    }
+
     var supBtn = p.support_url
       ? '<a class="mwp-link" href="' + esc(p.support_url) + '">\uD83D\uDCAC Fragen &amp; Hilfe</a>'
       : '';
@@ -88,10 +101,15 @@
       '<div id="mwp-list"><div class="skeleton" style="height:120px;border-radius:14px"></div></div></div>';
 
     var list = document.getElementById('mwp-list');
-    var r;
-    try { r = await API.get('/my/wp-plugins'); } catch (e) { r = null; }
+    var r, failed = false;
+    try { r = await API.get('/my/wp-plugins'); } catch (e) { failed = true; r = null; }
     var plugins = (r && r.plugins) ? r.plugins : [];
 
+    if (failed) {
+      list.innerHTML = '<div class="mwp-empty">Konnte deine Plugins gerade nicht laden.<br>' +
+        'Bitte sp\u00e4ter erneut versuchen \u2014 den Download bekommst du auch per E-Mail.</div>';
+      return;
+    }
     if (!plugins.length) {
       list.innerHTML = '<div class="mwp-empty">Du hast noch keine Plugins.<br>' +
         'Nach einem Kauf erscheinen sie hier \u2014 und du bekommst den Download zus\u00e4tzlich per E-Mail.</div>';
@@ -111,16 +129,19 @@
   // ── Route registrieren ──────────────────────────────────────────
   if (typeof Router !== 'undefined' && Router.add) {
     Router.add('/my-plugins', PageMyWpPlugins, { auth: true });
-    console.log('[member-wp-plugins v1.0] route registered');
+    console.log('[member-wp-plugins v1.1] route registered');
   }
 
-  // ── Sidebar-Link injizieren (nur Member) ────────────────────────
+  // ── Sidebar-Link injizieren (nur eingeloggte Member) ────────────
   var PLUG_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:18px;height:18px"><path d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10z"/><path d="M8 12h8M12 8v8"/></svg>';
   var iv = setInterval(function () {
+    // v1.1: nur fuer eingeloggte Member (nicht Gast, nicht Admin/SuperAdmin)
+    if (typeof State === 'undefined' || !State.user) return;
+    var role = State.user.role || '';
+    if (role === 'admin' || role === 'superadmin') return;
+
     var nav = document.querySelector('.sidebar-nav');
     if (!nav) return;
-    var role = (typeof State !== 'undefined' && State.user && State.user.role) || '';
-    if (role === 'admin' || role === 'superadmin') return;
     if (document.getElementById('member-link-my-plugins')) return;
 
     var link = document.createElement('a');
