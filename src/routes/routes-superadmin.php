@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando - SuperAdmin Routes v18.2
+ * glulando - SuperAdmin Routes v18.3
+ * v18.3 21.05.2026: + POST /wp-plugins/{id}/upload-zip + GET /wp-plugins/{id}/download-zip
  * v18.2 20.05.2026: + POST /wp-plugins/{id}/release (Plugin-Update mit Push + Feed-Post)
  * v18.1: + GET /wp-plugins/spaces-available
  * v18.0: + WP-Plugin Trial-Endpoint
@@ -42,6 +43,7 @@ use Glulando\Controllers\WpPluginController;
 use Glulando\Controllers\WpPluginLicenseAdminController;
 use Glulando\Controllers\WpPluginTrialController;
 use Glulando\Controllers\WpPluginReleaseController;
+use Glulando\Controllers\WpPluginZipController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -201,6 +203,10 @@ return function ($router) {
 
         // v18.2: Plugin-Release mit Push + Feed-Post
         $r->post('/wp-plugins/{id}/release',             [WpPluginReleaseController::class, 'release']);
+
+        // v18.3: Plugin-.zip-Datei Upload + SuperAdmin-Test-Download
+        $r->post('/wp-plugins/{id}/upload-zip',          [WpPluginZipController::class, 'upload']);
+        $r->get('/wp-plugins/{id}/download-zip',         [WpPluginZipController::class, 'adminDownload']);
 
     }, [new AuthMiddleware(), RoleMiddleware::superadmin()]);
 };
