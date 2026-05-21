@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Join Page Controller v1.8 (LITE)
+ * glulando.de — Join Page Controller v1.9 (LITE)
+ * v1.9 21.05.2026: Danke-Seite erkennt eingeloggten Member jetzt auch via
+ *       DS24-Anhang custom=cjoin_{uid} (wenn Produkt-Setting "Bestelldaten an
+ *       Dankeseite-URL anhaengen" aktiv ist), nicht nur via ?u=. Damit zeigt
+ *       die Danke-Seite "Konto freigeschaltet" statt Zugangsdaten-Hinweis,
+ *       unabhaengig davon ob ?u= oder ?custom= ankommt.
  * v1.8 21.05.2026: Cross-Community Paid-Join — wenn ein bereits
  *       eingeloggter Member ueber das Discover-Overlay auf eine
  *       kostenpflichtige Community geleitet wird, traegt die buy_url
@@ -37,7 +42,12 @@ class JoinController
         $subdomain = explode('.', $host)[0] ?? '';
 
         // v1.8: optionale Member-ID (eingeloggter Member aus Discover-Overlay)
+        // v1.9: Fallback — DS24 haengt custom=cjoin_{uid} an die Dankeseite-URL an
         $memberUid = (int)($_GET['u'] ?? 0);
+        if ($memberUid <= 0) {
+            $cust = (string)($_GET['custom'] ?? '');
+            if (str_starts_with($cust, 'cjoin_')) $memberUid = (int)substr($cust, 6);
+        }
 
         $webapp = $this->db->queryOne(
             "SELECT w.id, w.name, w.subdomain, w.description, w.niche,
