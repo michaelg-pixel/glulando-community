@@ -1,5 +1,6 @@
 /**
- * glulando — Member Sidebar Minimal v2.6
+ * glulando — Member Sidebar Minimal v2.7
+ * v2.7: /my-plugins immer sichtbar (Meine Plugins — WP-Plugin-Downloads)
  * v2.6: /credits entfernt — Members kaufen keine Credits mehr
  * v2.5: /profile immer sichtbar (Member-Profil)
  * v2.4: /challenges, /community-faq, /peer-reviews (Community Intelligence)
@@ -18,7 +19,7 @@ const _memberMinInterval = setInterval(() => {
 
     // Immer sichtbar
     const alwaysShow = ['/dashboard', '/chat', '/messages', '/spaces', '/member/habits',
-        '/challenges', '/community-faq', '/peer-reviews', '/profile'];
+        '/challenges', '/community-faq', '/peer-reviews', '/profile', '/my-plugins'];
 
     // Feature-abhaengig (Credits entfernt — Members zahlen keine Credits)
     const featureMap = {
