@@ -1,78 +1,100 @@
 /**
- * superadmin-wp-plugins-release-patch v1.0 (20.05.2026)
+ * superadmin-wp-plugins-release-patch v1.1 (20.05.2026)
  *
- * Erweitert das Plugin-Edit-Modal um einen "Release"-Button.
- * Klick oeffnet kleines Sub-Modal mit Version + Changelog-Form.
- * POST /api/v1/superadmin/wp-plugins/{id}/release.
+ * v1.1 Komplett-Rewrite nach echtem Modal-Pattern (#wpp-modal):
+ *   - Modal ist #wpp-modal mit .hidden-Toggle (kein data-plugin-id!)
+ *   - Plugin-ID via Slug -> /superadmin/wp-plugins Lookup (wie space-patch)
+ *   - Button in .modal-footer, nur im Edit-Modus (Slug vorhanden + Titel "bearbeiten")
+ *   - Bundles ausgeschlossen
  *
- * Versendet Push an alle aktiven Lizenz-Inhaber + Auto-Feed-Post.
+ * Endpoint: POST /api/v1/superadmin/wp-plugins/{id}/release
+ *   Body { version, changelog } -> Push an Lizenz-Inhaber + Feed-Post.
  */
 (function () {
   'use strict';
 
-  function injectReleaseButton(modal) {
-    if (!modal || modal.dataset.__wppReleasePatched === '1') return;
-    modal.dataset.__wppReleasePatched = '1';
+  const BTN_ID = 'wpp-release-btn';
 
-    // Plugin-ID auslesen — Edit-Modal speichert sie meist in data-id oder hidden input
-    const pluginId = modal.dataset.pluginId ||
-                     modal.querySelector('input[name="plugin_id"]')?.value ||
-                     modal.querySelector('[data-plugin-id]')?.dataset.pluginId;
+  function esc(s) {
+    return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+  }
 
-    if (!pluginId) return; // Create-Modal (kein Plugin yet) -> kein Button
+  // Edit-Modus erkennen: Titel enthaelt "bearbeiten" + Slug ist gefuellt
+  function isEditMode() {
+    const title = document.getElementById('wpp-modal-title');
+    const slug  = document.getElementById('wpp-slug');
+    return title && slug && title.textContent.indexOf('bearbeiten') >= 0 && slug.value.trim() !== '';
+  }
 
-    // Bundle-Check: Bundle-Plugins haben keine eigene Version
-    const isBundle = modal.querySelector('input[name="is_bundle"]')?.checked;
-    if (isBundle) return;
+  async function resolvePluginId(slug) {
+    try {
+      const r = await API.get('/superadmin/wp-plugins');
+      const plugins = (r && r.plugins) ? r.plugins : [];
+      return plugins.find(p => p.slug === slug) || null;
+    } catch (e) { return null; }
+  }
 
-    // Footer-Bereich finden (verschiedene Patterns)
-    const footer = modal.querySelector('.modal-footer, [data-modal-footer], .modal-actions') ||
-                   modal.querySelector('button[type="submit"]')?.parentElement;
+  async function injectButton() {
+    const footer = document.querySelector('#wpp-modal .modal-footer');
     if (!footer) return;
+    if (document.getElementById(BTN_ID)) return;
+    if (!isEditMode()) return;
+
+    const slug = document.getElementById('wpp-slug').value.trim();
+    const plugin = await resolvePluginId(slug);
+    if (!plugin) return;
+    if (plugin.is_bundle) return; // Bundles haben keine eigene Version
+
+    // Re-Check: Modal koennte zwischenzeitlich geschlossen worden sein
+    if (document.getElementById('wpp-modal').classList.contains('hidden')) return;
+    if (document.getElementById(BTN_ID)) return;
 
     const btn = document.createElement('button');
+    btn.id = BTN_ID;
     btn.type = 'button';
-    btn.className = 'wpp-release-btn';
+    btn.className = 'btn btn-sm';
+    btn.style.cssText = 'background:#10b981;color:#fff;margin-right:auto';
     btn.innerHTML = '\u{1F680} Release';
-    btn.style.cssText = 'background:#10b981;color:#fff;border:0;border-radius:6px;padding:8px 16px;font-size:13px;font-weight:600;cursor:pointer;margin-right:8px';
-    btn.onclick = (e) => {
-      e.preventDefault();
-      openReleaseModal(parseInt(pluginId, 10), modal);
-    };
+    btn.onclick = () => openReleaseModal(plugin);
 
+    // Ganz links im Footer (margin-right:auto schiebt Rest nach rechts)
     footer.insertBefore(btn, footer.firstChild);
   }
 
-  function openReleaseModal(pluginId, parentModal) {
-    // Aktuelle Version aus Parent-Modal
-    const currentVersionInput = parentModal.querySelector('input[name="current_version"]');
-    const currentVersion = (currentVersionInput?.value || '1.0.0').trim();
-    const pluginName = parentModal.querySelector('input[name="name"]')?.value || 'Plugin';
+  function bumpPatch(version) {
+    const m = String(version || '').match(/^(\d+)\.(\d+)(?:\.(\d+))?(.*)$/);
+    if (!m) return '1.0.1';
+    return `${m[1]}.${m[2]}.${parseInt(m[3] || '0', 10) + 1}`;
+  }
+
+  function openReleaseModal(plugin) {
+    const currentVersion = (document.getElementById('wpp-version')?.value || plugin.current_version || '1.0.0').trim();
 
     const overlay = document.createElement('div');
-    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:10000;display:flex;align-items:center;justify-content:center;padding:16px';
+    overlay.id = 'wpp-release-overlay';
+    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:10050;display:flex;align-items:center;justify-content:center;padding:16px';
     overlay.innerHTML = `
-      <div style="background:#fff;border-radius:12px;max-width:520px;width:100%;max-height:90vh;overflow:auto;padding:24px">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px">
-          <h2 style="margin:0;font-size:18px;color:#1e293b">\u{1F680} Release: ${esc(pluginName)}</h2>
-          <button class="rls-close" style="background:transparent;border:0;font-size:22px;cursor:pointer;color:#94a3b8">\u00D7</button>
+      <div style="background:#fff;border-radius:12px;max-width:520px;width:100%;max-height:90vh;overflow:auto;padding:22px">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+          <h3 style="margin:0;font-size:17px;color:#1e293b">\u{1F680} Release: ${esc(plugin.name)}</h3>
+          <button class="rls-close" style="background:transparent;border:0;font-size:24px;cursor:pointer;color:#94a3b8;line-height:1">\u00D7</button>
         </div>
-        <div style="background:#eff6ff;border-left:3px solid #1E40AF;padding:10px 14px;border-radius:4px;font-size:13px;color:#1e3a8a;margin-bottom:16px;line-height:1.5">
-          \u{1F4E2} <strong>Trigger:</strong> Push an alle aktiven Lizenz-Inhaber + Auto-Feed-Post im Q&amp;A-Space.
+        <div style="background:#eff6ff;border-left:3px solid #1E40AF;padding:10px 13px;border-radius:4px;font-size:12.5px;color:#1e3a8a;margin-bottom:16px;line-height:1.5">
+          \u{1F4E2} Push an alle aktiven Lizenz-Inhaber + Auto-Feed-Post im Q&amp;A-Space.
         </div>
-        <div style="margin-bottom:14px">
-          <label style="display:block;font-size:13px;font-weight:600;color:#475569;margin-bottom:6px">Neue Version</label>
-          <input id="rls-version" type="text" value="" placeholder="z.B. 1.2.0"
+        <div style="margin-bottom:13px">
+          <label style="display:block;font-size:13px;font-weight:600;color:#475569;margin-bottom:5px">Neue Version</label>
+          <input id="rls-version" type="text" value="${esc(bumpPatch(currentVersion))}" placeholder="1.2.0"
             style="width:100%;padding:10px 12px;border:1px solid #cbd5e1;border-radius:6px;font-size:14px;box-sizing:border-box">
           <div style="font-size:12px;color:#94a3b8;margin-top:4px">Aktuell: <code>${esc(currentVersion)}</code></div>
         </div>
-        <div style="margin-bottom:14px">
-          <label style="display:block;font-size:13px;font-weight:600;color:#475569;margin-bottom:6px">Changelog (optional, max 5000 Zeichen)</label>
-          <textarea id="rls-changelog" rows="8" placeholder="\u2022 Bugfix: ...\n\u2022 Neu: ...\n\u2022 Verbesserung: ..."
-            style="width:100%;padding:10px 12px;border:1px solid #cbd5e1;border-radius:6px;font-size:14px;box-sizing:border-box;font-family:monospace;resize:vertical"></textarea>
+        <div style="margin-bottom:13px">
+          <label style="display:block;font-size:13px;font-weight:600;color:#475569;margin-bottom:5px">Changelog (optional)</label>
+          <textarea id="rls-changelog" rows="7" placeholder="\u2022 Neu: ...\n\u2022 Bugfix: ...\n\u2022 Verbesserung: ..."
+            style="width:100%;padding:10px 12px;border:1px solid #cbd5e1;border-radius:6px;font-size:13.5px;box-sizing:border-box;resize:vertical;line-height:1.5"></textarea>
         </div>
-        <div id="rls-error" style="display:none;background:#fee2e2;border-left:3px solid #dc2626;padding:10px 14px;border-radius:4px;font-size:13px;color:#991b1b;margin-bottom:14px"></div>
-        <div id="rls-result" style="display:none;background:#dcfce7;border-left:3px solid #16a34a;padding:10px 14px;border-radius:4px;font-size:13px;color:#14532d;margin-bottom:14px"></div>
+        <div id="rls-error" style="display:none;background:#fee2e2;border-left:3px solid #dc2626;padding:9px 13px;border-radius:4px;font-size:12.5px;color:#991b1b;margin-bottom:12px"></div>
+        <div id="rls-ok" style="display:none;background:#dcfce7;border-left:3px solid #16a34a;padding:9px 13px;border-radius:4px;font-size:12.5px;color:#14532d;margin-bottom:12px;line-height:1.5"></div>
         <div style="display:flex;gap:10px;justify-content:flex-end">
           <button class="rls-close" style="background:#e2e8f0;color:#475569;border:0;border-radius:6px;padding:10px 18px;font-size:13px;font-weight:600;cursor:pointer">Abbrechen</button>
           <button id="rls-submit" style="background:#10b981;color:#fff;border:0;border-radius:6px;padding:10px 18px;font-size:13px;font-weight:600;cursor:pointer">\u{1F680} Release ausl\u00f6sen</button>
@@ -81,110 +103,89 @@
     `;
     document.body.appendChild(overlay);
 
-    overlay.querySelectorAll('.rls-close').forEach(b => {
-      b.onclick = () => overlay.remove();
-    });
-    overlay.addEventListener('click', (e) => {
-      if (e.target === overlay) overlay.remove();
-    });
+    overlay.querySelectorAll('.rls-close').forEach(b => b.onclick = () => overlay.remove());
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.remove(); });
 
-    const versionInput = document.getElementById('rls-version');
-    versionInput.value = bumpPatch(currentVersion);
-    versionInput.focus();
-    versionInput.select();
+    const vIn = document.getElementById('rls-version');
+    vIn.focus(); vIn.select();
 
-    document.getElementById('rls-submit').onclick = async () => {
-      await submitRelease(pluginId, overlay, parentModal);
-    };
+    document.getElementById('rls-submit').onclick = () => submitRelease(plugin.id, overlay);
   }
 
-  function bumpPatch(version) {
-    const m = version.match(/^(\d+)\.(\d+)(?:\.(\d+))?(.*)$/);
-    if (!m) return version;
-    const major = m[1], minor = m[2], patch = parseInt(m[3] || '0', 10) + 1;
-    return `${major}.${minor}.${patch}`;
-  }
-
-  async function submitRelease(pluginId, overlay, parentModal) {
+  async function submitRelease(pluginId, overlay) {
     const version   = document.getElementById('rls-version').value.trim();
     const changelog = document.getElementById('rls-changelog').value.trim();
-    const errBox    = document.getElementById('rls-error');
-    const okBox     = document.getElementById('rls-result');
-    const btn       = document.getElementById('rls-submit');
+    const errBox = document.getElementById('rls-error');
+    const okBox  = document.getElementById('rls-ok');
+    const btn    = document.getElementById('rls-submit');
 
     errBox.style.display = 'none';
     okBox.style.display = 'none';
 
-    if (!version) { showErr(errBox, 'Version ist erforderlich'); return; }
+    if (!version) { errBox.textContent = 'Version erforderlich'; errBox.style.display = 'block'; return; }
     if (!/^\d+\.\d+(\.\d+)?(-[a-zA-Z0-9.]+)?$/.test(version)) {
-      showErr(errBox, 'Version-Format ung\u00fcltig (z.B. 1.2.0)');
+      errBox.textContent = 'Version-Format ung\u00fcltig (z.B. 1.2.0)';
+      errBox.style.display = 'block';
       return;
     }
 
     btn.disabled = true;
-    btn.innerHTML = 'Released\u2026';
+    btn.textContent = 'Released\u2026';
 
     try {
-      const token = (window.State && State.token) || localStorage.getItem('token') || '';
-      const r = await fetch('/api/v1/superadmin/wp-plugins/' + pluginId + '/release', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer ' + token,
-        },
-        body: JSON.stringify({ version, changelog }),
-      });
-      const body = await r.json().catch(() => null);
+      const r = await API.post('/superadmin/wp-plugins/' + pluginId + '/release', { version, changelog });
+      const data = r && r.data ? r.data : r;
 
-      if (!r.ok) {
-        showErr(errBox, (body && (body.message || body.error)) || 'Release fehlgeschlagen');
-        btn.disabled = false;
-        btn.innerHTML = '\u{1F680} Release ausl\u00f6sen';
-        return;
-      }
-
-      const data = body.data || body;
-      okBox.innerHTML = `\u2713 <strong>v${esc(data.version)}</strong> released.<br>
-        Push: ${data.push_sent}/${data.push_total} versendet \u2022
-        Feed-Post: ${data.post_id ? '#' + data.post_id : 'keiner (kein Q&A-Space)'}`;
+      okBox.innerHTML = `\u2713 <strong>v${esc(data.version || version)}</strong> released.<br>`
+        + `Push: ${data.push_sent ?? 0}/${data.push_total ?? 0} \u2022 `
+        + `Feed-Post: ${data.post_id ? '#' + data.post_id : 'keiner (kein Q&A-Space)'}`;
       okBox.style.display = 'block';
 
-      // Parent-Modal: aktuelle Version aktualisieren
-      const cvInput = parentModal.querySelector('input[name="current_version"]');
-      if (cvInput) cvInput.value = data.version;
+      // Version im Parent-Modal aktualisieren
+      const cv = document.getElementById('wpp-version');
+      if (cv) cv.value = data.version || version;
 
-      btn.innerHTML = '\u2713 Fertig';
+      btn.textContent = '\u2713 Fertig';
+      if (typeof Toast !== 'undefined') Toast.success('Release v' + (data.version || version) + ' ausgel\u00f6st');
       setTimeout(() => overlay.remove(), 2500);
-
-      // Plugin-Liste neu laden falls Tabelle offen
-      if (typeof window.reloadPluginsTable === 'function') {
-        try { window.reloadPluginsTable(); } catch (e) {}
-      }
     } catch (e) {
-      showErr(errBox, 'Netzwerkfehler: ' + e.message);
+      errBox.textContent = (e && e.message) || 'Release fehlgeschlagen';
+      errBox.style.display = 'block';
       btn.disabled = false;
       btn.innerHTML = '\u{1F680} Release ausl\u00f6sen';
     }
   }
 
-  function showErr(el, msg) {
-    el.textContent = msg;
-    el.style.display = 'block';
+  // ── Modal-Open beobachten (#wpp-modal .hidden-Toggle) ────────────
+  function watchModal() {
+    const modal = document.getElementById('wpp-modal');
+    if (!modal) return false;
+
+    new MutationObserver(() => {
+      if (modal.classList.contains('hidden')) return;
+      // Slug-Input braucht evtl. Moment bis gefuellt (openEdit ist async)
+      setTimeout(injectButton, 250);
+    }).observe(modal, { attributes: true, attributeFilter: ['class'] });
+    return true;
   }
 
-  function esc(s) {
-    return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+  function init() {
+    if (watchModal()) return;
+    let tries = 0;
+    const t = setInterval(() => {
+      if (watchModal() || ++tries > 50) clearInterval(t);
+    }, 200);
   }
 
-  // ── Modal-Detection ─────────────────────────────────────────────
-  const observer = new MutationObserver(() => {
-    // Sucht nach Plugin-Edit-Modals (verschiedene Patterns)
-    document.querySelectorAll('.wp-plugin-modal, [data-modal="wp-plugin"], .modal.wp-plugin-edit').forEach(m => {
-      if (m.classList.contains('hidden') || m.style.display === 'none') return;
-      injectReleaseButton(m);
-    });
-  });
-  observer.observe(document.body, { childList: true, subtree: true, attributeFilter: ['class', 'style'] });
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+  // SPA-Navigation: bei Klick auf Links neu prüfen
+  document.addEventListener('click', (e) => {
+    if (e.target.closest && e.target.closest('a[data-link]')) setTimeout(init, 300);
+  }, true);
 
-  console.log('[wp-plugins-release-patch v1.0] loaded');
+  console.log('[wp-plugins-release-patch v1.1] loaded');
 })();
