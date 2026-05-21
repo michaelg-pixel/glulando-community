@@ -1,5 +1,7 @@
 /**
- * superadmin-wp-plugins-zip-patch.js v1.0 (21.05.2026)
+ * superadmin-wp-plugins-zip-patch.js v1.1 (21.05.2026)
+ *
+ * v1.1: Limit auf 90 MB (Headroom unter Cloudflares 100-MB-Cap).
  *
  * Ergaenzt den WP-Plugin-Manager um den Upload der eigentlichen Plugin-.zip.
  * Entkoppelt vom Haupt-File: haengt einen "Datei (.zip)"-Button an jede
@@ -15,6 +17,7 @@
   if (window.__wppZipPatch) return;
   window.__wppZipPatch = true;
 
+  var MAX_MB = 90;
   var apiBase = function () { return (typeof API !== 'undefined' && API.base) ? API.base : '/api/v1'; };
   var token = function () { return (typeof State !== 'undefined' && State.token) ? State.token : ''; };
   var esc = function (s) {
@@ -48,7 +51,7 @@
         '<div class="modal-body" style="display:flex;flex-direction:column;gap:14px">' +
           '<div id="wpp-zip-status" class="text-sm text-muted">Status wird geladen\u2026</div>' +
           '<div class="form-group" style="margin:0">' +
-            '<label class="form-label">.zip-Datei ausw\u00e4hlen (max. 64 MB)</label>' +
+            '<label class="form-label">.zip-Datei ausw\u00e4hlen (max. ' + MAX_MB + ' MB)</label>' +
             '<input type="file" id="wpp-zip-file" accept=".zip,application/zip" class="form-input" style="padding:8px">' +
           '</div>' +
           '<div id="wpp-zip-links" style="display:none;flex-direction:column;gap:10px"></div>' +
@@ -79,7 +82,7 @@
           '<button class="btn btn-secondary btn-sm" id="wpp-zip-copy">\uD83D\uDCCB</button>' +
         '</div>' +
         '<div class="text-sm text-muted" style="font-size:11px;margin-top:6px;line-height:1.4">' +
-          '<code>LIZENZSCHLUESSEL</code> durch den Lizenz-Key des K\u00e4ufers ersetzen. Der Link l\u00e4dt nur bei aktiver Lizenz.' +
+          '<code>LIZENZSCHLUESSEL</code> durch den Lizenz-Key des K\u00e4ufers ersetzen. Der Link l\u00e4dt nur bei aktiver Lizenz. (Wird automatisch in die Kauf-Mail eingesetzt.)' +
         '</div>' +
       '</div>' +
       '<button class="btn btn-ghost btn-sm" id="wpp-zip-test" style="align-self:flex-start">\u2B07 Eigener Test-Download</button>';
@@ -128,7 +131,7 @@
     var file = fileInput.files && fileInput.files[0];
     if (!file) { toastErr('Bitte eine .zip-Datei w\u00e4hlen'); return; }
     if (!/\.zip$/i.test(file.name)) { toastErr('Nur .zip-Dateien erlaubt'); return; }
-    if (file.size > 64 * 1024 * 1024) { toastErr('Datei zu gro\u00df (max. 64 MB)'); return; }
+    if (file.size > MAX_MB * 1024 * 1024) { toastErr('Datei zu gro\u00df (max. ' + MAX_MB + ' MB)'); return; }
 
     var btn = document.getElementById('wpp-zip-upload');
     btn.disabled = true; btn.textContent = 'L\u00e4dt hoch\u2026';
@@ -144,7 +147,9 @@
       });
       var data = null; try { data = await res.json(); } catch (e) {}
       if (!res.ok) {
-        toastErr((data && (data.message || data.error)) || ('Upload fehlgeschlagen (HTTP ' + res.status + ')'));
+        var msg = (data && (data.message || data.error)) || ('Upload fehlgeschlagen (HTTP ' + res.status + ')');
+        if (res.status === 413) msg = 'Datei zu gro\u00df \u2014 Cloudflare/Server blockiert ab ca. 100 MB.';
+        toastErr(msg);
         return;
       }
       toastOk('Plugin-Datei hochgeladen \u2713');
@@ -200,5 +205,5 @@
   mo.observe(document.body, { childList: true, subtree: true });
   injectButtons();
 
-  console.log('[sa-wp-plugins-zip v1.0] ready');
+  console.log('[sa-wp-plugins-zip v1.1] ready');
 })();
