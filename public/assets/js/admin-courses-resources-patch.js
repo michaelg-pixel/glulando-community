@@ -1,25 +1,26 @@
 /**
- * glulando — Admin Courses: Ressourcen-Patch v1.3 (Lite, Option A + B + Delete)
+ * glulando — Admin Courses: Ressourcen-Patch v1.4 (Lite, Option A + B + Delete)
  *
- * Haengt einen Ressourcen-Block (KI-Checklisten/Guides) unter die Kursliste der
+ * Haengt einen Ressourcen-Block (KI-Checklisten/Guides) ans Ende der
  * Kurse-Admin-Seite (/admin/courses). Diese Library ist genau das, woraus
- * KI-Experten im Feed verlinken DUERFEN (AntiHallucinationGuard) — ohne
- * Eintraege bleibt sie leer und Experten posten reinen Wissens-Content.
+ * KI-Experten im Feed verlinken DUERFEN (AntiHallucinationGuard).
  *
- * v1.3 (2026-05-21): + Loeschen (Muelleimer pro Karte). FIX Upload-Auth:
- *      nutzt jetzt API.base + Bearer State.token (Projekt-Standard), nicht Cookie.
- * v1.1 (2026-05-21): + manueller PDF-Upload (Option B), Button + Modal.
+ * v1.4 (2026-05-22): FIX Block erschien nicht — admin-courses.js rendert in 2
+ *      Schritten (Skeleton -> Feature-Check -> render()) und ersetzt el.innerHTML
+ *      bei jedem render()/Loeschen komplett. Anker daher robust am Seiten-
+ *      Container (max-width:980px) statt #c-list; Block wird ans Ende gehaengt
+ *      und nach jedem Re-Render erneut injiziert (Observer + Intervall).
+ * v1.3: + Loeschen, FIX Upload-Auth (API.base + Bearer).
  *
- * Backend (bereits fertig):
+ * Backend (fertig):
  *   GET    /api/v1/resources                 -> publicList()
  *   POST   /api/v1/admin/resources/generate  -> adminGenerate()
  *   POST   /api/v1/admin/resources/upload    -> upload() (PDF, max 20 MB)
  *   DELETE /api/v1/admin/resources/{id}       -> deleteResource()
  *   GET    /resources/{id}                     -> view() (HTML/PDF)
  *
- * Verdrahtung: defensiver Inject (Observer + Intervall), ueberlebt Re-Renders.
  * HINWEIS: Kurse-Seite ist hinter dem video_courses-Add-On — der Block
- * erscheint daher nur wenn das Kurs-Modul aktiv ist (Kursliste #c-list da).
+ * erscheint nur wenn das Kurs-Modul aktiv ist (Seiten-Container vorhanden).
  * Mobile-optimiert.
  */
 (function () {
@@ -34,11 +35,25 @@
         return cur === '/admin/courses';
     }
 
+    // Stabiler Anker: der Seiten-Container der Kurse-Seite (enthaelt h1 "Videokurse").
+    function findContainer() {
+        // 1) ueber die Kursliste (sicherster Treffer, wenn Feature aktiv)
+        const cl = document.getElementById('c-list');
+        if (cl && cl.parentNode) return cl.parentNode;
+        // 2) Fallback: Container mit dem +Neuer-Kurs-Button
+        const add = document.getElementById('c-add');
+        if (add) {
+            const box = add.closest('div[style*="max-width"]');
+            if (box) return box;
+        }
+        return null;
+    }
+
     function inject() {
         if (!onCoursesPage()) return;
-        const list = document.getElementById('c-list');     // nur wenn Kurs-Modul aktiv
-        if (!list || !list.parentNode) return;
-        if (document.getElementById(SEC_ID)) return;
+        if (document.getElementById(SEC_ID)) return;     // schon da -> nichts tun
+        const container = findContainer();
+        if (!container) return;                          // Feature evtl. nicht aktiv / noch Skeleton
 
         const sec = document.createElement('div');
         sec.id = SEC_ID;
@@ -55,7 +70,7 @@
                 </div>
             </div>
             <div id="res-inline"><div class="skeleton" style="height:80px"></div></div>`;
-        list.parentNode.insertBefore(sec, list.nextSibling);
+        container.appendChild(sec);
 
         const gen = document.getElementById('res-gen-open');
         if (gen) gen.onclick = openGenModal;
@@ -226,7 +241,7 @@
         inject();
         const obs = new MutationObserver(function () { inject(); });
         obs.observe(document.body, { childList: true, subtree: true });
-        setInterval(inject, 1500);
+        setInterval(inject, 1200);
     }
 
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
