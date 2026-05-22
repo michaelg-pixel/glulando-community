@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Application Entry Point v3.24
+ * glulando.de — Application Entry Point v3.25
+ * v3.25 22.05.2026: + Public Dispatch fuer /resources/{id} (PDF/HTML-Vorschau,
+ *         is_public=1). Route war im Router registriert, wurde aber fuer
+ *         Nicht-/api/-Pfade nie dispatcht -> fiel in SPA-Fallback (app.php)
+ *         -> rote "Seite nicht gefunden". Analog zu /danke/-Bloecken.
  * v3.24 20.05.2026: + Public Dispatch fuer /plugin/danke/{slug} (DS24
  *         Thank-You-URL fuer WordPress-Plugin-Kaeufe).
  * v3.23 18.05.2026: + Public Dispatch fuer /danke/slots/{pack} (DS24
@@ -325,6 +329,12 @@ if (preg_match('#^/danke/slots/[0-9]+$#i', $requestPath)) {
 
 // v3.24: Public Danke-Seite nach DS24-WP-Plugin-Kauf
 if (preg_match('#^/plugin/danke/[a-z0-9][a-z0-9\-_]*$#i', $requestPath)) {
+    $router->dispatch($method, $uri); exit;
+}
+
+// v3.25: Public Resource-Vorschau (PDF/HTML, is_public=1).
+// Ohne diesen Block faellt /resources/{id} in den SPA-Fallback (rote 404).
+if (preg_match('#^/resources/[0-9]+$#', $requestPath)) {
     $router->dispatch($method, $uri); exit;
 }
 
