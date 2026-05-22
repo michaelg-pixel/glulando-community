@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — Space Auto-Post Service v1.5
+ * glulando.de — Space Auto-Post Service v1.6
+ * v1.6 (2026-05-22): + AdvertLabelEnforcer::enforce() nach PostContentSanitizer
+ *      als deterministischer Werbe-Label-Backstop (UWG §5a Abs. 4). Vorher
+ *      haftete die Kennzeichnung allein an AiComplianceTextRules (Prompt);
+ *      der AntiHallucinationGuard erlaubt KI-Experten aber das Verlinken
+ *      echter Affiliate-Produkte — fremde Links koennten so ungelabelt
+ *      durchrutschen. Jetzt analog CommunityAutoPostController v7.9.
  * v1.5 (2026-05-22): + PostContentSanitizer::clean() auf dem generierten Text
  *      (deterministische 2. Schicht). Entfernt halluzinierte Platzhalter-Links
  *      wie "[Link zum Kurs]", die der AntiHallucinationGuard (Prompt) zwar
@@ -285,6 +291,9 @@ class SpaceAutoPostService
             if (!$text) return null;
             // v1.5: Deterministische 2. Schicht — halluzinierte Platzhalter-Links raus.
             $text = PostContentSanitizer::clean($text);
+            // v1.6: Werbe-Label-Backstop (UWG §5a Abs. 4) — deterministisch, idempotent.
+            // Faengt echte Affiliate-Links ab, die AntiHallucinationGuard erlaubt.
+            $text = AdvertLabelEnforcer::enforce($text);
             return mb_substr($text, 0, 1200);
         } catch (\Throwable $e) {
             error_log("[SpaceAutoPost] AI err: " . $e->getMessage());
