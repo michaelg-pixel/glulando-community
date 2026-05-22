@@ -1,6 +1,10 @@
 <?php
 /**
- * processAutoReplyQueue v3.7 — Targeted Expert Replies
+ * processAutoReplyQueue v3.8 — Targeted Expert Replies
+ * v3.8 (2026-05-22): GUARD — KI antwortet NIE auf einen KI-Kommentar. Wenn der
+ *      Quell-Kommentar selbst von einem KI stammt (fake_member_id gesetzt ODER
+ *      is_ai_reply=1), wird der Queue-Eintrag uebersprungen. Sicherheitsnetz fuer
+ *      alle Pfade die comment_auto_reply_queue befuellen.
  * v3.7 (2026-05-10): Bei target_fake_member_id != NULL antwortet GENAU dieser
  *      Fake-Experte (TargetedExpertReplyService). User wird ueber den Reply
  *      benachrichtigt wie bei einem Coach-Reply.
@@ -14,7 +18,7 @@ function processAutoReplyQueueV3(\Glulando\Core\Database $db): void
 {
     $pending = $db->query(
         "SELECT q.*, c.content as comment_content, c.post_id, c.user_id as comment_user_id,
-                c.fake_member_id, c.display_name_override,
+                c.fake_member_id, c.is_ai_reply, c.display_name_override,
                 u.name as author_name, u.first_name as author_first_name, p.content as post_content
          FROM comment_auto_reply_queue q
          JOIN comments c ON c.id = q.comment_id
@@ -32,6 +36,12 @@ function processAutoReplyQueueV3(\Glulando\Core\Database $db): void
     foreach ($pending as $item) {
         $affected = $db->execute("UPDATE comment_auto_reply_queue SET status = 'processing' WHERE id = ? AND status = 'pending'", [$item->id]);
         if (!$affected) { $skip++; continue; }
+
+        // v3.8: KI antwortet NIE auf KI. Quell-Kommentar von Fake-Member/KI -> skip.
+        if (!empty($item->fake_member_id) || (int)($item->is_ai_reply ?? 0) === 1) {
+            $db->execute("UPDATE comment_auto_reply_queue SET status = 'skipped', processed_at = NOW() WHERE id = ?", [$item->id]);
+            $skip++; continue;
+        }
 
         try {
             $existingReply = $db->queryOne("SELECT id FROM comments WHERE parent_id = ? AND is_ai_reply = 1 LIMIT 1", [$item->comment_id]);
