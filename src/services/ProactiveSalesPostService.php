@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Proactive Sales Post Service v1.5
+ * glulando.de — Proactive Sales Post Service v1.6
+ * v1.6 (2026-05-22): + AdvertLabelEnforcer::enforce() als deterministischer
+ *      Backstop vor dem Post-Insert. Vorher haftete die Werbekennzeichnung
+ *      allein an AiComplianceTextRules (Prompt) — und der CTA-Link wird
+ *      programmatisch angehaengt, bekam also nie ein Label. Jetzt analog
+ *      CommunityAutoPostController v7.9 / FakeMemberExpertReplyService v3.13.
  * v1.5 (2026-05-09): + AiComplianceTextRules am Ende des System-Prompts.
  *      EU KI-VO Art. 50 + UWG: KI-Identitaetsklarstellung,
  *      Werbekennzeichnung, vorsichtige Preisaussagen.
@@ -222,6 +227,10 @@ class ProactiveSalesPostService
             if (!str_contains($content, $checkoutUrl)) {
                 $content .= "\n\n\xF0\x9F\x91\x89 {$checkoutUrl}";
             }
+
+            // v1.6: Werbe-Label-Backstop (UWG §5a Abs. 4) — deterministisch, idempotent.
+            // Greift auch fuer den programmatisch angehaengten CTA-Link oben.
+            $content = AdvertLabelEnforcer::enforce($content);
 
             $metadata = json_encode(['type' => 'proactive_sales', 'pattern' => $pattern['type'], 'course_id' => $courseId]);
             $postId = $this->db->insert(
