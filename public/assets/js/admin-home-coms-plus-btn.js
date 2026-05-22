@@ -1,5 +1,7 @@
 /**
- * glulando — Admin Home Communities Plus Button v6 (Desktop-only + Sync)
+ * glulando — Admin Home Communities Plus Button v7 (Desktop-only + Sync)
+ * v7 22.05.2026:
+ *  - +3-Link auf korrekte DS24-Produkt-ID 598945 korrigiert (war 690165).
  * v6 22.05.2026:
  *  - Upsell-Packs auf +3 / +5 reduziert (+10 entfernt).
  *  - +5-Link auf korrekte DS24-Produkt-ID 676609 korrigiert (war 690166).
@@ -21,7 +23,7 @@
 
 /* DS24-Produkt-IDs aus platform_settings.lite_addon_community_slots_map */
 var DS24_PACKS = [
-    { slots: 3, productId: '690165', popular: false },
+    { slots: 3, productId: '598945', popular: false },
     { slots: 5, productId: '676609', popular: true  }
 ];
 var DS24_BASE = 'https://www.digistore24.com/product/';
