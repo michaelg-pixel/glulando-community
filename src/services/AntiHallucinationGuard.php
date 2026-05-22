@@ -1,7 +1,15 @@
 <?php
 /**
- * glulando.de — AntiHallucinationGuard v1.1
+ * glulando.de — AntiHallucinationGuard v1.2
  *
+ * v1.2 22.05.2026: Lueckenschluss gegen Platzhalter & erfundene Namen.
+ *   - libraryBlock + emptyLibraryBlock: explizites Verbot von Platzhalter-Tokens
+ *     wie "[Link zum Kurs]", "[Link]", "(Link)", "-> [Link]", "[hier klicken]".
+ *   - Verbot, Kurs-/Produkt-/Markennamen zu ERFINDEN. Kurse/Produkte duerfen NUR
+ *     mit dem exakt unten gelisteten Titel erwaehnt werden. Existiert nichts:
+ *     gar keinen Kurs/kein Produkt erwaehnen.
+ *   Hintergrund: KI-Experte postete "KI-Content Masterclass von [Link zum Kurs]"
+ *   — ein nicht existierender Kurs mit totem Platzhalter-Link.
  * v1.1 19.05.2026: Stufe-3 Smart-Rotation.
  *   - loadResources() sortiert nach least-recently-linked (last_linked_at ASC)
  *     damit die KI bevorzugt SELTEN verlinkte Resources sieht.
@@ -120,7 +128,9 @@ class AntiHallucinationGuard
                  . "Erfinde NIEMALS Downloads, Templates, Checklisten, PDFs, Vorlagen, Bonusmaterial,\n"
                  . "\"meine kostenlose Anleitung\" o.\u{00e4}. Verlinke ausschliesslich auf die unten\n"
                  . "gelisteten REAL EXISTIERENDEN Inhalte. Wenn nichts thematisch passt: schreibe\n"
-                 . "reinen Wissens-/Erfahrungs-Content OHNE Link und OHNE CTA auf ein Asset.\n\n";
+                 . "reinen Wissens-/Erfahrungs-Content OHNE Link und OHNE CTA auf ein Asset.\n"
+                 . "Erfinde NIEMALS Kurs-, Produkt- oder Markennamen. Erwaehne einen Kurs oder ein\n"
+                 . "Produkt NUR mit dem exakt unten gelisteten Titel — kein einziger anderer Name.\n\n";
 
             if (!empty($r['pdfs'])) {
                 $out .= "ECHTE RESOURCES (Reihenfolge: zuerst selten/nie verlinkte - bevorzuge diese!):\n";
@@ -155,8 +165,11 @@ class AntiHallucinationGuard
             }
 
             $out .= "VERBOTEN: Phrasen wie \"lade meine Checkliste\", \"hier mein Template\",\n"
-                  . "\"Link im Profil\", \"DM mir fuer die PDF\", \"in meiner Bio\", oder ein generisches\n"
-                  . "\"\u{2192} [Link]\" ohne dass dieser Link OBEN gelistet ist.\n";
+                  . "\"Link im Profil\", \"DM mir fuer die PDF\", \"in meiner Bio\".\n"
+                  . "VERBOTEN sind ausserdem JEGLICHE Platzhalter statt eines echten Links, z.B.\n"
+                  . "\"[Link zum Kurs]\", \"[Link]\", \"(Link)\", \"[hier klicken]\", \"[hier]\",\n"
+                  . "\"\u{2192} [Link]\", \"{link}\" oder \"[URL]\". Schreibe entweder GENAU einen der\n"
+                  . "oben gelisteten echten Links — oder gar keinen Link und keinen Klick-CTA.\n";
             return $out;
         }
 
@@ -164,7 +177,9 @@ class AntiHallucinationGuard
         $out = "\n\n## ANTI-HALLUCINATION RULE (MANDATORY)\n"
              . "NEVER invent downloads, templates, checklists, PDFs, bonus material, \"my free guide\"\n"
              . "etc. Only link to the REAL items listed below. If nothing fits thematically:\n"
-             . "write pure knowledge/experience content WITHOUT a link and WITHOUT any asset CTA.\n\n";
+             . "write pure knowledge/experience content WITHOUT a link and WITHOUT any asset CTA.\n"
+             . "NEVER invent course, product or brand names. Mention a course/product ONLY with the\n"
+             . "exact title listed below — no other name.\n\n";
         if (!empty($r['pdfs'])) {
             $out .= "REAL RESOURCES (order: rarely/never linked first - prefer these!):\n";
             foreach ($r['pdfs'] as $p) {
@@ -183,7 +198,9 @@ class AntiHallucinationGuard
             $out .= "\n";
         }
         $out .= "FORBIDDEN phrases: \"download my checklist\", \"my template\", \"DM me for the PDF\",\n"
-              . "\"link in bio\" or any generic link not listed above.\n";
+              . "\"link in bio\". ALSO FORBIDDEN: any placeholder instead of a real link, e.g.\n"
+              . "\"[link to course]\", \"[Link]\", \"(link)\", \"[click here]\", \"-> [Link]\", \"{link}\".\n"
+              . "Use exactly one of the real links above, or no link/CTA at all.\n";
         return $out;
     }
 
@@ -194,13 +211,18 @@ class AntiHallucinationGuard
                  . "Es gibt derzeit KEINE freigegebenen Downloads, Kurse oder Affiliate-Produkte in\n"
                  . "dieser Community. Erfinde NIEMALS Templates, Checklisten, PDFs, Vorlagen,\n"
                  . "Bonusmaterial oder \"meine kostenlose Anleitung\".\n"
+                 . "Erwaehne KEINEN Kurs, KEIN Produkt und KEINEN Markennamen — es existiert nichts\n"
+                 . "davon. Erfinde insbesondere keine Kursnamen wie \"...-Masterclass\".\n"
                  . "Schreibe ausschliesslich reinen Wissens-/Erfahrungs-Content OHNE Link,\n"
-                 . "OHNE CTA auf ein Asset und OHNE Phrasen wie \"Link im Profil\" oder \"DM mir\".\n";
+                 . "OHNE CTA auf ein Asset und OHNE Phrasen wie \"Link im Profil\" oder \"DM mir\".\n"
+                 . "VERBOTEN sind auch Platzhalter wie \"[Link zum Kurs]\", \"[Link]\", \"(Link)\" oder\n"
+                 . "\"[hier klicken]\" — schreibe gar keinen Link und keinen Klick-CTA.\n";
         }
         return "\n\n## ANTI-HALLUCINATION RULE (MANDATORY)\n"
              . "There are currently NO published downloads, courses or affiliate products in this\n"
              . "community. NEVER invent templates, checklists, PDFs, bonus material or \"my free\n"
-             . "guide\". Write pure knowledge/experience content only \u{2014} no link, no asset CTA,\n"
-             . "no \"link in bio\" or \"DM me\" phrases.\n";
+             . "guide\". Do NOT mention any course, product or brand name — none exist (no invented\n"
+             . "\"...Masterclass\" either). Write pure knowledge/experience content only \u{2014} no link,\n"
+             . "no asset CTA, no \"link in bio\"/\"DM me\", and no placeholders like \"[link to course]\".\n";
     }
 }
