@@ -1,10 +1,17 @@
 /**
- * glulando — Admin Courses: Ressourcen-Patch v1.4 (Lite, Option A + B + Delete)
+ * glulando — Admin Courses: Ressourcen-Patch v1.5 (Lite, Option A + B + Delete)
  *
  * Haengt einen Ressourcen-Block (KI-Checklisten/Guides) ans Ende der
  * Kurse-Admin-Seite (/admin/courses). Diese Library ist genau das, woraus
  * KI-Experten im Feed verlinken DUERFEN (AntiHallucinationGuard).
  *
+ * v1.5 (2026-05-22): FIX Generieren-Modal blieb haengen. Die KI-Generierung
+ *      laeuft 1 Call/Resource und kann das Cloudflare-100s-Limit ueberschreiten
+ *      -> res.json() im API-Client failt -> Modal blieb offen + Fehler-Toast,
+ *      obwohl das Backend die Resources fertig erstellte. Loesung: Modal SOFORT
+ *      schliessen, Generierung im Hintergrund, neue Resources via Polling
+ *      nachladen (Sicherheitsnetz ~90s). Backend laeuft dank ignore_user_abort
+ *      auch bei Client-Timeout sauber durch.
  * v1.4 (2026-05-22): FIX Block erschien nicht — admin-courses.js rendert in 2
  *      Schritten (Skeleton -> Feature-Check -> render()) und ersetzt el.innerHTML
  *      bei jedem render()/Loeschen komplett. Anker daher robust am Seiten-
@@ -159,24 +166,29 @@
             </div>`);
         document.getElementById('resm-cancel').onclick = () => m.remove();
 
-        document.getElementById('resm-go').onclick = async () => {
+        document.getElementById('resm-go').onclick = () => {
             const niche = document.getElementById('resm-niche').value.trim();
             const count = parseInt(document.getElementById('resm-count').value, 10) || 3;
-            const btn = document.getElementById('resm-go');
-            btn.disabled = true;
-            btn.innerHTML = '⏳ KI arbeitet… (~20s)';
-            let res = null;
-            try { res = await API.post('/admin/resources/generate', { niche, count }); }
-            catch (e) { /* Fehlerzweig unten */ }
-            if (res && typeof res.count !== 'undefined') {
-                Toast.success(res.count + ' Ressourcen erstellt');
-                m.remove();
+
+            // v1.5: Generierung dauert lange (1 KI-Call je Resource) und kann das
+            // Cloudflare-100s-Limit reissen. Modal SOFORT schliessen, im Hintergrund
+            // laufen lassen, neue Resources per Polling nachladen. So haengt nichts.
+            m.remove();
+            Toast.info('🤖 KI erstellt ' + count + ' Ressource(n) im Hintergrund… (~' + (count * 15) + 's)');
+
+            let done = false;
+            API.post('/admin/resources/generate', { niche, count }).then(res => {
+                done = true;
+                if (res && typeof res.count !== 'undefined') Toast.success(res.count + ' Ressourcen erstellt');
                 loadInline();
-            } else {
-                btn.disabled = false;
-                btn.innerHTML = '✨ Erstellen';
-                Toast.error('Erstellung fehlgeschlagen');
-            }
+            }).catch(() => { /* Polling unten faengt das Ergebnis ab */ });
+
+            // Sicherheitsnetz: alle 6s nachladen, bis fertig oder ~90s vorbei
+            let polls = 0;
+            const iv = setInterval(() => {
+                loadInline();
+                if (done || ++polls >= 15) clearInterval(iv);
+            }, 6000);
         };
     }
 
