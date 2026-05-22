@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando.de — Application Entry Point v3.25
+ * glulando.de — Application Entry Point v3.26
+ * v3.26 22.05.2026: + Tenant-Subdomain Dispatch fuer /legal/{type}
+ *         (impressum|datenschutz|agb|widerrufsbelehrung) via
+ *         LegalPageController (SSR, tenant-eigene legal_pages + globaler
+ *         Fallback). Plattform-Hosts werden weiterhin oben ueber $legalMap
+ *         (statische Views) bedient. Fix: Footer-Links der Join-/Public-Pages
+ *         zeigten auf /legal/{type}; auf Subdomains fiel das in den
+ *         SPA-Fallback (app.php) -> Redirect /login. Betrifft alle Boxen.
  * v3.25 22.05.2026: + Public Dispatch fuer /resources/{id} (PDF/HTML-Vorschau,
  *         is_public=1). Route war im Router registriert, wurde aber fuer
  *         Nicht-/api/-Pfade nie dispatcht -> fiel in SPA-Fallback (app.php)
@@ -256,6 +263,19 @@ $tenant->handle($params);
 
 if ($requestPath === '/verify-email') {
     require __DIR__ . '/views/verify-email.php'; exit;
+}
+
+// ══════════════════════════════════════════════════════════════════
+// v3.26: LEGAL PAGES auf TENANT-SUBDOMAINS (SSR)
+// Plattform-Hosts wurden oben via $legalMap (statische Views) bedient und
+// haben bereits exit gemacht. Hier greifen nur Tenant-Subdomains: tenant-
+// eigene Rechtstexte aus legal_pages (Fallback: globale Plattform-Texte).
+// webapp_id ist nach Tenant-Resolution gesetzt. Ohne diesen Block fiel
+// /legal/{type} in den SPA-Fallback (app.php) -> Redirect /login.
+// ══════════════════════════════════════════════════════════════════
+if (preg_match('#^/legal/(impressum|datenschutz|agb|widerrufsbelehrung)$#', $requestPath, $lMatch)) {
+    try { (new \Glulando\Controllers\LegalPageController())->show(['type' => $lMatch[1]]); exit; }
+    catch (\Throwable $e) { error_log('[Legal SSR] ' . $e->getMessage()); }
 }
 
 // SEO Public Landing Pages
