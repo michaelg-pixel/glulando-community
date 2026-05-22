@@ -1,5 +1,9 @@
 /**
- * glulando — Admin Home Communities Plus Button v5 (Desktop-only + Sync)
+ * glulando — Admin Home Communities Plus Button v6 (Desktop-only + Sync)
+ * v6 22.05.2026:
+ *  - Upsell-Packs auf +3 / +5 reduziert (+10 entfernt).
+ *  - +5-Link auf korrekte DS24-Produkt-ID 676609 korrigiert (war 690166).
+ *  - IDs decken sich nun mit platform_settings.lite_addon_community_slots_map.
  * v5 18.05.2026:
  *  - injectPlusBtn() skippt jetzt bei innerWidth <= 768. Damit ist auf
  *    Mobile NUR noch der .ahc-mob-add Button (aus admin-home-community-
@@ -17,9 +21,8 @@
 
 /* DS24-Produkt-IDs aus platform_settings.lite_addon_community_slots_map */
 var DS24_PACKS = [
-    { slots: 3,  productId: '690165', popular: false },
-    { slots: 5,  productId: '690166', popular: true  },
-    { slots: 10, productId: '690168', popular: false }
+    { slots: 3, productId: '690165', popular: false },
+    { slots: 5, productId: '676609', popular: true  }
 ];
 var DS24_BASE = 'https://www.digistore24.com/product/';
 
