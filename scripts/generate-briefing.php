@@ -12,6 +12,14 @@
  *   - midday:   IMMER Push (Tagesueberblick zur Mittagszeit ist wichtig, auch wenn Admin arbeitet)
  *   - evening:  IMMER Push (Tages-Zusammenfassung, auch wenn Admin gerade aktiv)
  *
+ * v1.3 (2026-05-22): push_sent wird NICHT mehr blind auf 1 gesetzt. Bisher wurde
+ *   das Flag "auch bei 0 gesendeten" gesetzt -> ein Admin OHNE gueltiges Push-Abo
+ *   bekam nie ein Briefing, ohne dass es auffiel (push_sent=1 maskierte den
+ *   Fehlversand). Neu: Flag nur, wenn (a) wirklich >=1 Push rausging ODER (b) der
+ *   Admin gar kein Abo hat (nichts zuzustellen -> kein Endlos-Retry). Bei
+ *   vorhandenem Abo + 0 gesendet (transienter Fehler) bleibt push_sent=0 -> der
+ *   naechste Lauf holt nach. Abgelaufene Abos heilen sich selbst, da
+ *   sendToSubscriptions() expired Subscriptions automatisch loescht.
  * v1.2 (2026-05-02): Anti-Halluzination-Regel fuer Affiliate-Chancen verschaerft.
  * v1.1 (2026-05-02): + AffiliateGapAnalyzer (nur morning) — schlaegt fehlende
  * Affiliate-Produkte vor, wenn Community-Themen unbeantwortet bleiben.
@@ -173,11 +181,25 @@ function sendBriefingPush(Database $db, PushService $push, ?object $admin, int $
     $sent   = $result['sent'] ?? 0;
     echo "[Push] Admin {$adminId}: {$sent} Push(es) gesendet.\n";
 
-    // Flag setzen (auch bei 0, damit wir nicht endlos nachsenden)
-    $db->execute(
-        "UPDATE admin_daily_briefings SET push_sent = 1 WHERE webapp_id = ? AND briefing_date = ? AND briefing_type = ?",
-        [$wid, date('Y-m-d'), $type]
-    );
+    // FIX v1.3: push_sent nur setzen, wenn wirklich gesendet ODER der Admin gar
+    // kein Abo hat (sonst Endlos-Nachsenden). Bei vorhandenem Abo + 0 gesendet
+    // (transienter Fehler) Flag auf 0 lassen -> naechster Lauf versucht erneut.
+    $hasSub = (int)(($db->queryOne(
+        "SELECT COUNT(*) AS c FROM push_subscriptions WHERE user_id = ? AND webapp_id = ?",
+        [$adminId, $wid]
+    )->c) ?? 0);
+
+    if ($sent > 0 || $hasSub === 0) {
+        $db->execute(
+            "UPDATE admin_daily_briefings SET push_sent = 1 WHERE webapp_id = ? AND briefing_date = ? AND briefing_type = ?",
+            [$wid, date('Y-m-d'), $type]
+        );
+        if ($sent === 0 && $hasSub === 0) {
+            echo "[Push] Admin {$adminId} hat kein Push-Abo — als erledigt markiert (kein Retry).\n";
+        }
+    } else {
+        echo "[Push] Admin {$adminId}: 0 gesendet trotz {$hasSub} Abo(s) — push_sent bleibt 0 (Retry naechster Lauf).\n";
+    }
 }
 
 /* ── Daten sammeln ───────────────────────────────────────────── */
