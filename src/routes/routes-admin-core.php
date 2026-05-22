@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando — Admin Core Routes v3.6 (LITE Phase 3.5)
+ * glulando — Admin Core Routes v3.7 (LITE Phase 3.5)
+ * v3.7 22.05.2026: + GET /domains (CustomDomainController::index) — Liste der Custom
+ *       Domains pro WebApp. Route fehlte (Controller hatte index() ohne GET-Route).
  * v3.6 06.05.2026: + GET /setup-status (AdminSetupStatusController) — Admin-Home Setup-Check
  *       (AI-Key, DS24-ID, Affiliate-Produkte, Branding, Rechtstexte, AVV).
  * v3.5 04.05.2026: + Welcome-Popup Routes (WelcomePopupController) — einmaliges,
@@ -177,6 +179,8 @@ return function ($r) {
     $r->post('/upload/media',       [UploadController::class,           'uploadMedia']);
     $r->post('/upload/bunny-video', [AdminBunnyUploadController::class, 'uploadVideo']);
 
+    // v3.7: GET /domains (Liste) — static VOR /domains/{id} Wildcard-Routen
+    $r->get('/domains', [CustomDomainController::class, 'index']);
     $r->post('/domains', [CustomDomainController::class, 'create']);
     $r->patch('/domains/{id}', [CustomDomainController::class, 'update']);
     $r->delete('/domains/{id}', [CustomDomainController::class, 'delete']);
