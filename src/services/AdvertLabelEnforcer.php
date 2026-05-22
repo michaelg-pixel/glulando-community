@@ -1,9 +1,15 @@
 <?php
 /**
- * glulando.de — AdvertLabelEnforcer v1.0
+ * glulando.de — AdvertLabelEnforcer v1.1
  *
  * Garantiert, dass JEDER ausgehende KI-Text mit Promo-/Affiliate-Link das
  * gesetzlich vorgeschriebene Werbe-Label " (Werbung)" direkt hinter dem Link traegt.
+ *
+ * v1.1 (22.05.2026): + PostContentSanitizer::clean() als ALLERERSTER Schritt
+ *   (vor dem http-Early-Return), damit Platzhalter-Link-Tokens wie
+ *   "[Link zum Kurs]" auch dann entfernt werden, wenn der Text gar keinen
+ *   echten http-Link enthaelt. Greift dadurch fuer alle enforce()-Aufrufer
+ *   (Coach-Replies, KI-Experten, Mentions, AutoPost).
  *
  * Rechtsgrundlage: UWG §5a Abs. 4 (Schleichwerbungs-Verbot)
  * Anwendung: Coach-Replies, KI-Experten-Antworten, @-Mention-Replies, Auto-Posts.
@@ -28,7 +34,7 @@ class AdvertLabelEnforcer
 
     /**
      * Haengt " (Werbung)" (oder Sprach-aequivalent) hinter jeden Link, der noch
-     * keine Werbe-Kennzeichnung hat.
+     * keine Werbe-Kennzeichnung hat. Entfernt zuvor halluzinierte Platzhalter-Links.
      *
      * @param string $text   AI-Output
      * @param string $lang   'de' (default) oder 'en'
@@ -36,6 +42,9 @@ class AdvertLabelEnforcer
      */
     public static function enforce(string $text, string $lang = 'de'): string
     {
+        // v1.1: Halluzinierte Platzhalter-/Fake-Links zuerst raus (auch ohne http).
+        $text = PostContentSanitizer::clean($text);
+
         if ($text === '' || mb_strpos($text, 'http') === false) return $text;
 
         $label = $lang === 'en' ? ' (Ad)' : ' (Werbung)';
