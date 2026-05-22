@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Push Controller v2.7 (Lite)
+ * glulando.de — Push Controller v2.8 (Lite)
+ * v2.8: broadcast() Entitlement-Gate. Nicht-Kaeufer des Upgrades
+ *       'unlimited_push_notifications' (DS24 676607) duerfen pro Tag nur
+ *       lite_free_push_per_day Broadcasts senden (platform_settings, Default 3).
+ *       Kaeufer (FeatureService::hasPurchased) senden unbegrenzt. Limit-Antwort:
+ *       HTTP 200 {sent:0,failed:0,blocked:true,upgrade_required:true,...}.
  * v2.7: generateImage uebergibt $watermark=true an ImageService — Push-Bilder
  *       bekommen jetzt automatisch das Roboter-Badge "KI generiert".
  * v2.6: generateImage gibt $imgService->lastError an Frontend zurueck (Diagnose).
@@ -16,12 +21,18 @@ namespace Glulando\Controllers;
 
 use Glulando\Services\PushService;
 use Glulando\Services\ImageService;
+use Glulando\Services\FeatureService;
 use Glulando\Core\Database;
 use Glulando\Core\Response;
 
 class PushController
 {
     private PushService $push;
+
+    /** DS24-Upgrade-Feature fuer unbegrenzte Push-Nachrichten */
+    private const UNLIMITED_FEATURE = 'unlimited_push_notifications';
+    /** Default-Tageslimit fuer Nicht-Kaeufer (ueberschreibbar via platform_settings) */
+    private const FREE_PUSH_PER_DAY = 3;
 
     public function __construct()
     {
@@ -33,6 +44,68 @@ class PushController
         $user = $GLOBALS['auth_user'] ?? null;
         if ($user) return (int)($user->sub ?? $user->id ?? 0);
         return 0;
+    }
+
+    private function resolveTenantId(): int
+    {
+        $u = $GLOBALS['auth_user'] ?? null;
+        $tid = (int)($u->tid ?? 0);
+        if ($tid > 0) return $tid;
+        $uid = $this->authUserId();
+        if ($uid > 0) {
+            $row = Database::getInstance()->queryOne("SELECT tenant_id FROM users WHERE id = ?", [$uid]);
+            if ($row) return (int)$row->tenant_id;
+        }
+        return 0;
+    }
+
+    /**
+     * v2.8: Prueft, ob der Tenant das Broadcast-Tageslimit erreicht hat.
+     * Gibt null zurueck wenn erlaubt, sonst ein Block-Array fuer die JSON-Antwort.
+     */
+    private function broadcastLimitBlock(int $webappId): ?array
+    {
+        $tenantId = $this->resolveTenantId();
+
+        // Upgrade gekauft / freigeschaltet -> unbegrenzt (deckt SuperAdmin + Flag + Purchase ab)
+        if ($tenantId > 0 && (new FeatureService())->hasPurchased($tenantId, self::UNLIMITED_FEATURE)) {
+            return null;
+        }
+
+        $db = Database::getInstance();
+        $limRow = $db->queryOne("SELECT `value` FROM platform_settings WHERE `key` = 'lite_free_push_per_day' LIMIT 1");
+        $limit = ($limRow && $limRow->value !== '' && $limRow->value !== null)
+            ? max(0, (int)$limRow->value)
+            : self::FREE_PUSH_PER_DAY;
+
+        $used = (int)($db->queryOne(
+            "SELECT COUNT(*) AS c FROM push_send_log
+             WHERE webapp_id = ? AND target_type = 'broadcast' AND created_at >= CURDATE()",
+            [$webappId]
+        )->c ?? 0);
+
+        if ($used < $limit) return null;
+
+        $checkout = null;
+        $feat = $db->queryOne(
+            "SELECT digistore_product_id FROM platform_features WHERE feature_key = ? LIMIT 1",
+            [self::UNLIMITED_FEATURE]
+        );
+        if ($feat && !empty($feat->digistore_product_id)) {
+            $checkout = "https://www.digistore24.com/product/{$feat->digistore_product_id}";
+        }
+
+        return [
+            'sent'             => 0,
+            'failed'           => 0,
+            'blocked'          => true,
+            'upgrade_required' => true,
+            'feature'          => self::UNLIMITED_FEATURE,
+            'limit'            => $limit,
+            'used'             => $used,
+            'message'          => "Tageslimit erreicht ({$used}/{$limit} heute). Schalte unbegrenzte Push-Nachrichten frei.",
+            'upgrade_url'      => $checkout,
+        ];
     }
 
     private function resolveIcon(int $webappId): string
@@ -180,6 +253,11 @@ class PushController
         $webappId = $GLOBALS['webapp_id'] ?? 0;
         $userId   = $this->authUserId();
         if (!$webappId) { http_response_code(400); echo json_encode(['error' => 'Keine WebApp']); return; }
+
+        // v2.8: Entitlement-Gate — Tageslimit fuer Nicht-Kaeufer
+        $block = $this->broadcastLimitBlock((int)$webappId);
+        if ($block !== null) { echo json_encode($block); return; }
+
         $data    = json_decode(file_get_contents('php://input'), true) ?? [];
         $payload = $this->buildPayload($data, [], $webappId);
         $logId = $this->logSendStart($webappId, $userId, 'broadcast', $payload);
