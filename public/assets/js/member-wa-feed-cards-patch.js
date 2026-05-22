@@ -1,5 +1,8 @@
 /**
- * member-wa-feed-cards-patch.js v6.3 (Lite)
+ * member-wa-feed-cards-patch.js v6.4 (Lite)
+ * v6.4: KI-Badge FIX — loadAiLabels() schickt jetzt die aktuell offene webapp_id
+ *       mit (?webapp_id=). Vorher kam in der Multi-Community-Ansicht die Label-Liste
+ *       der Betrachter-Webapp → KI-Posts unter Coach-/Admin-UID bekamen kein Badge.
  * v6.3: Credits entfernt — keine Cr.-Anzeige mehr in Bild/Video-Buttons; Credit-Check bypass
  * v6.2: + inline KI-Badge VOR Coach-Badge (EU AI Act Art. 50)
  *       Lädt /community/ai-labels einmalig, rendert Badge direkt im Card-Header.
@@ -25,12 +28,14 @@ function formatTime(dateStr){
 
 function isAdm(){return State.user&&(State.user.role==='admin'||State.user.role==='superadmin');}
 
-/* v6.2: einmaliger Lookup der KI-Post-IDs (Posts mit is_ai_generated=1 unter Admin-UID) */
+/* v6.2: einmaliger Lookup der KI-Post-IDs (Posts mit is_ai_generated=1 unter Admin-UID)
+   v6.4: webapp_id der aktuell offenen Community mitschicken */
 async function loadAiLabels(force){
  if(_aiLabelsFetched&&!force)return;
  try{
   if(typeof API==='undefined'||typeof API.get!=='function')return;
-  var d=await API.get('/community/ai-labels');
+  var lurl='/community/ai-labels';if(_activeWid)lurl+='?webapp_id='+_activeWid;
+  var d=await API.get(lurl);
   var data=d?.data||d;
   if(data&&Array.isArray(data.aiPostIds)){
    _aiPostIds=new Set(data.aiPostIds.map(function(x){return parseInt(x,10);}));
