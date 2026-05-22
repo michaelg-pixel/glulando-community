@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Space Auto-Post Service v1.4
+ * glulando.de — Space Auto-Post Service v1.5
+ * v1.5 (2026-05-22): + PostContentSanitizer::clean() auf dem generierten Text
+ *      (deterministische 2. Schicht). Entfernt halluzinierte Platzhalter-Links
+ *      wie "[Link zum Kurs]", die der AntiHallucinationGuard (Prompt) zwar
+ *      verbietet, ein LLM aber gelegentlich trotzdem erzeugt.
  * v1.4 (2026-05-22): + AntiHallucinationGuard im System-Prompt — KI-Experten
  *      duerfen NUR echte pdf_resources/courses/affiliate-products verlinken,
  *      niemals Templates/Checklisten/PDFs erfinden. Bei leerer Library:
@@ -279,6 +283,8 @@ class SpaceAutoPostService
             );
             $text = trim($result['content'] ?? '');
             if (!$text) return null;
+            // v1.5: Deterministische 2. Schicht — halluzinierte Platzhalter-Links raus.
+            $text = PostContentSanitizer::clean($text);
             return mb_substr($text, 0, 1200);
         } catch (\Throwable $e) {
             error_log("[SpaceAutoPost] AI err: " . $e->getMessage());
