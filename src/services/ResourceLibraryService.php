@@ -1,7 +1,18 @@
 <?php
 /**
- * glulando.de — ResourceLibraryService v1.2
+ * glulando.de — ResourceLibraryService v1.3
  *
+ * v1.3 22.05.2026: Qualitaets-Upgrade der KI-Resources.
+ *      1) aiBrainstormTitles(): description verspricht KEINE Seitenzahlen/
+ *         Umfangsangaben mehr ("ca. 10-15 Seiten") -> Anspruch passt zur
+ *         Lieferung. Nur noch Nutzen/Ergebnis in 1-2 Saetzen.
+ *      2) aiGenerateContent(): items sind jetzt {point, detail} mit 2-4
+ *         erklaerenden Saetzen statt reiner Stichpunkte; 5-7 sections mit
+ *         Abschnitts-Intro; max_tokens 2000 -> 4000. Ergebnis: echter
+ *         Fliesstext-Guide (~4-6 Seiten) statt 2-Seiten-Bullet-Liste.
+ *      3) renderHtml(): rendert point (fett) + detail (Absatz) + Abschnitts-
+ *         Intro. Backward-kompatibel: alte String-Items werden weiter als
+ *         einfache Bullets gerendert.
  * v1.2 19.05.2026: + Stufe-2 seedSpotlightPosts() — erstellt 3 scheduled_posts
  *      die echte Resources verlinken (verteilt auf Tag 4/11/18). KI generiert
  *      pro Resource einen kurzen Spotlight-Text. Resource-ID/URL ist HART
@@ -250,6 +261,10 @@ class ResourceLibraryService
         $niche = trim($niche) ?: 'allgemein';
         $sys = "Du bist Content-Stratege fuer Online-Communities. Erstelle exakt {$count} hochwertige PDF-Resource-Ideen fuer Nische \"{$niche}\".\n"
              . "Jede Idee: konkret umsetzbar (Checkliste, Vorlage, 7-Schritte-Plan, Spickzettel, Mini-Guide), eigenstaendig wertvoll.\n"
+             . "Die 'description' ist 1-2 Saetze und beschreibt NUR den Nutzen bzw. das Ergebnis fuer den Leser.\n"
+             . "STRENG VERBOTEN in 'description': Seitenzahlen oder Umfangsangaben jeder Art "
+             . "(z.B. 'ca. 10-15 Seiten', 'umfangreicher Guide mit X Seiten', 'auf 20 Seiten'). "
+             . "Verspreche keinen Umfang den du nicht kennst.\n"
              . "Antworte als JSON-Array: [{\"title\":\"...\",\"description\":\"...\",\"icon\":\"\u{1f4cb}\"}, ...]. NUR JSON.";
         try {
             $ai = new AiService();
@@ -268,13 +283,19 @@ class ResourceLibraryService
 
     private function aiGenerateContent(int $webappId, string $title, string $description): ?array
     {
-        $sys = "Du erstellst hochwertige PDF-Inhalte. Titel: \"{$title}\". Beschreibung: \"{$description}\".\n"
-             . "JSON-Struktur: {\"intro\":\"1-2 Saetze\",\"sections\":[{\"heading\":\"...\",\"items\":[\"...\"]}],\"outro\":\"1 Satz\"}.\n"
-             . "Regeln: 3-5 sections, 4-7 items je section, items kurz/konkret, KEINE Floskeln, Duzen, deutsch. NUR JSON.";
+        $sys = "Du erstellst einen hochwertigen, AUSFUEHRLICHEN PDF-Guide. Titel: \"{$title}\". Beschreibung: \"{$description}\".\n"
+             . "JSON-Struktur:\n"
+             . "{\"intro\":\"2-4 Saetze Einleitung die das Versprechen des Guides setzt\","
+             . "\"sections\":[{\"heading\":\"Abschnitts-Titel\",\"intro\":\"1-2 Saetze die den Abschnitt einleiten\","
+             . "\"items\":[{\"point\":\"kurze, praegnante Aussage\",\"detail\":\"2-4 Saetze die KONKRET erklaeren WIE und WARUM, mit einem Beispiel oder einer konkreten Zahl/Handlung\"}]}],"
+             . "\"outro\":\"2-3 Saetze Fazit plus konkreter naechster Schritt\"}.\n"
+             . "REGELN: 5-7 sections. 4-6 items je section. JEDES item MUSS ein 'detail' mit 2-4 erklaerenden Saetzen haben "
+             . "— ein reiner Stichpunkt ohne detail ist NICHT erlaubt. Konkret und umsetzbar, mit Beispielen statt Floskeln. "
+             . "Duzen. Deutsch. NUR JSON, kein Text drumherum.";
         try {
             $ai = new AiService();
             $model = $ai->resolveModel($webappId, 'coaching');
-            $r = $ai->chat($sys, [['role' => 'user', 'content' => "Generiere den Inhalt."]], $model, $webappId, 0.6, 2000);
+            $r = $ai->chat($sys, [['role' => 'user', 'content' => "Generiere den vollstaendigen, ausfuehrlichen Inhalt."]], $model, $webappId, 0.6, 4000);
             $text = trim($r['content'] ?? '');
             $text = preg_replace('/^```(?:json)?|```$/m', '', $text);
             $data = json_decode($text, true);
@@ -297,11 +318,22 @@ class ResourceLibraryService
         $sectionsHtml = '';
         foreach (($data['sections'] ?? []) as $i => $sec) {
             $h = htmlspecialchars((string)($sec['heading'] ?? ''), ENT_QUOTES, 'UTF-8');
+            $secIntro = htmlspecialchars((string)($sec['intro'] ?? ''), ENT_QUOTES, 'UTF-8');
             $items = '';
             foreach (($sec['items'] ?? []) as $item) {
-                $items .= '<li>' . htmlspecialchars((string)$item, ENT_QUOTES, 'UTF-8') . '</li>';
+                if (is_array($item)) {
+                    // v1.3: strukturierte Items {point, detail}
+                    $point  = htmlspecialchars((string)($item['point'] ?? ''), ENT_QUOTES, 'UTF-8');
+                    $detail = htmlspecialchars((string)($item['detail'] ?? ''), ENT_QUOTES, 'UTF-8');
+                    $items .= '<li><span class="pt">' . $point . '</span>'
+                            . ($detail !== '' ? '<p class="dt">' . $detail . '</p>' : '') . '</li>';
+                } else {
+                    // Backward-kompatibel: alte String-Items
+                    $items .= '<li><span class="pt">' . htmlspecialchars((string)$item, ENT_QUOTES, 'UTF-8') . '</span></li>';
+                }
             }
-            $sectionsHtml .= "<section class=\"sec\"><h2><span class=\"num\">" . ($i + 1) . "</span>{$h}</h2><ul>{$items}</ul></section>";
+            $secIntroHtml = $secIntro !== '' ? "<p class=\"sec-intro\">{$secIntro}</p>" : '';
+            $sectionsHtml .= "<section class=\"sec\"><h2><span class=\"num\">" . ($i + 1) . "</span>{$h}</h2>{$secIntroHtml}<ul>{$items}</ul></section>";
         }
         return <<<HTML
 <!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>{$t}</title>
@@ -315,13 +347,16 @@ body{font-family:-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-ser
 h1{font-size:26px;color:#1e293b;margin-bottom:6px;font-weight:700;letter-spacing:-0.3px}
 .subtitle{font-size:14px;color:#64748b;margin-bottom:24px}
 .intro{background:linear-gradient(135deg,#eef2ff 0%,#faf5ff 100%);padding:16px 20px;border-radius:10px;border-left:4px solid #6366f1;margin-bottom:28px;font-size:13.5px;color:#334155}
-.sec{margin-bottom:22px;page-break-inside:avoid}
-.sec h2{font-size:15px;color:#1e293b;margin-bottom:10px;display:flex;align-items:center;gap:10px;font-weight:700}
+.sec{margin-bottom:26px;page-break-inside:avoid}
+.sec h2{font-size:15px;color:#1e293b;margin-bottom:8px;display:flex;align-items:center;gap:10px;font-weight:700}
 .sec h2 .num{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;background:#6366f1;color:#fff;border-radius:50%;font-size:12px;font-weight:700;flex-shrink:0}
+.sec-intro{margin:0 0 12px 34px;color:#64748b;font-size:12.5px;font-style:italic;line-height:1.5}
 .sec ul{list-style:none;padding-left:34px}
-.sec li{position:relative;padding:6px 0 6px 22px;color:#334155;font-size:13px;border-bottom:1px solid #f1f5f9}
+.sec li{position:relative;padding:9px 0 9px 22px;color:#334155;font-size:13px;border-bottom:1px solid #f1f5f9}
 .sec li:last-child{border-bottom:none}
-.sec li::before{content:"";position:absolute;left:0;top:13px;width:11px;height:11px;border:2px solid #cbd5e1;border-radius:3px;background:#fff}
+.sec li::before{content:"";position:absolute;left:0;top:14px;width:11px;height:11px;border:2px solid #cbd5e1;border-radius:3px;background:#fff}
+.sec .pt{font-weight:600;color:#1e293b;display:block}
+.sec .dt{margin-top:4px;color:#475569;font-size:12.5px;line-height:1.55}
 .outro{margin-top:28px;padding:14px 18px;background:#f1f5f9;border-radius:8px;font-size:12.5px;color:#475569;font-style:italic}
 .foot{margin-top:32px;padding-top:14px;border-top:1px solid #e2e8f0;font-size:10.5px;color:#94a3b8;text-align:center}
 .ai-badge{display:inline-block;padding:2px 8px;background:#dbeafe;color:#1e40af;border-radius:4px;font-size:10px;font-weight:600;margin-left:6px}
