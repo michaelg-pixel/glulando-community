@@ -1,10 +1,6 @@
 <?php
 /**
  * glulando.de — Custom Domain Controller
- * v2.0 22.05.2026: SSL/vhost/reload laufen jetzt ueber EIN Root-Wrapper-Script
- *      (scripts/gl-custom-domain.sh, via sudoers nur dieses Script erlaubt).
- *      Kein direktes "sudo nginx"/"sudo acme.sh" und kein file_put_contents nach
- *      /etc/nginx mehr (php-user hat dort keine Rechte).
  * FIX 07.03.2026: Router v2.3 compat (array $params)
  */
 
@@ -15,9 +11,6 @@ use Glulando\Core\Response;
 
 class CustomDomainController
 {
-    /** Root-Wrapper-Script (siehe scripts/gl-custom-domain.sh). php-user darf via sudoers NUR dieses Script. */
-    private const WRAPPER = '/usr/local/bin/gl-custom-domain.sh';
-
     private Database $db;
 
     public function __construct()
@@ -77,7 +70,7 @@ class CustomDomainController
 
         $this->db->query("UPDATE custom_domains SET verified = 1, verified_at = NOW(), ssl_status = 'pending' WHERE id = ?", [$id]);
         $sslResult = $this->provisionSsl($domain->domain, $webappId);
-        $this->db->query("UPDATE custom_domains SET ssl_status = ? WHERE id = ?", [$sslResult['success'] ? 'active' : 'failed', $id]);
+        if ($sslResult['success']) { $this->db->query("UPDATE custom_domains SET ssl_status = 'active' WHERE id = ?", [$id]); }
 
         Response::success(['verified' => true, 'ssl_status' => $sslResult['success'] ? 'active' : 'pending',
             'message' => $sslResult['success'] ? 'Domain verifiziert und SSL aktiv!' : 'Domain verifiziert. SSL wird ausgestellt.']);
@@ -127,7 +120,8 @@ class CustomDomainController
         $domain = $this->db->query("SELECT * FROM custom_domains WHERE id = ? AND webapp_id = ?", [$id, $webappId]);
         if (empty($domain)) { Response::error('Domain nicht gefunden.', 404); return; }
         $domain = $domain[0];
-        if ($domain->verified || $domain->ssl_status === 'active') { $this->revokeSsl($domain->domain); }
+        if ($domain->ssl_status === 'active') { $this->revokeSsl($domain->domain); }
+        $this->removeNginxVhost($domain->domain);
         $this->db->query("DELETE FROM custom_domains WHERE id = ?", [$id]);
         Response::success(['message' => "Domain '{$domain->domain}' entfernt."]);
     }
@@ -185,17 +179,36 @@ class CustomDomainController
 
     private function provisionSsl(string $domain, int $webappId): array
     {
-        $out = shell_exec('sudo ' . self::WRAPPER . ' issue ' . escapeshellarg($domain) . ' ' . escapeshellarg((string)$webappId) . ' 2>&1');
-        if ($out !== null && str_contains($out, 'OK ssl active')) {
-            return ['success' => true, 'message' => 'SSL aktiv.'];
-        }
-        error_log('[CustomDomain] SSL issue failed for ' . $domain . ': ' . trim((string)$out));
-        return ['success' => false, 'message' => 'SSL konnte nicht ausgestellt werden.'];
+        $d = escapeshellarg($domain);
+        shell_exec("sudo /root/.acme.sh/acme.sh --issue -d {$d} --webroot /home/glulando/htdocs/glulando.de/public --keylength 2048 2>&1");
+        $certPath = "/root/.acme.sh/{$domain}_ecc/fullchain.cer";
+        $keyPath = "/root/.acme.sh/{$domain}_ecc/{$domain}.key";
+        if (!file_exists($certPath)) { $certPath = "/root/.acme.sh/{$domain}/fullchain.cer"; $keyPath = "/root/.acme.sh/{$domain}/{$domain}.key"; }
+        if (!file_exists($certPath)) return ['success' => false, 'message' => 'SSL konnte nicht ausgestellt werden.'];
+        $this->generateNginxVhost($domain, $certPath, $keyPath, $webappId);
+        shell_exec("sudo nginx -t 2>&1 && sudo systemctl reload nginx 2>&1");
+        return ['success' => true, 'message' => 'SSL aktiv.'];
+    }
+
+    private function generateNginxVhost(string $domain, string $certPath, string $keyPath, int $webappId): void
+    {
+        $vhost = "server {\n    listen 80;\n    server_name {$domain};\n    return 301 https://\$host\$request_uri;\n}\nserver {\n    listen 443 ssl http2;\n    server_name {$domain};\n    ssl_certificate {$certPath};\n    ssl_certificate_key {$keyPath};\n    ssl_protocols TLSv1.2 TLSv1.3;\n    root /home/glulando/htdocs/glulando.de/public;\n    index index.php;\n    location / { try_files \$uri \$uri/ /index.php?\$query_string; }\n    location ~ \\.php\$ { include fastcgi_params; fastcgi_pass unix:/var/run/php/php8.5-fpm.sock; fastcgi_param SCRIPT_FILENAME \$document_root\$fastcgi_script_name; fastcgi_param HTTP_X_CUSTOM_DOMAIN {$domain}; fastcgi_param HTTP_X_WEBAPP_ID {$webappId}; }\n    location ^~ /.well-known/acme-challenge/ { root /home/glulando/htdocs/glulando.de/public; }\n}\n";
+        $filename = str_replace(['/', '\\', '..'], '', $domain);
+        file_put_contents("/etc/nginx/sites-enabled/custom_{$filename}.conf", $vhost);
+    }
+
+    private function removeNginxVhost(string $domain): void
+    {
+        $filename = str_replace(['/', '\\', '..'], '', $domain);
+        $path = "/etc/nginx/sites-enabled/custom_{$filename}.conf";
+        if (file_exists($path)) { unlink($path); shell_exec("sudo nginx -t 2>&1 && sudo systemctl reload nginx 2>&1"); }
     }
 
     private function revokeSsl(string $domain): void
     {
-        shell_exec('sudo ' . self::WRAPPER . ' revoke ' . escapeshellarg($domain) . ' 2>&1');
+        $d = escapeshellarg($domain);
+        shell_exec("sudo /root/.acme.sh/acme.sh --revoke -d {$d} 2>&1");
+        shell_exec("sudo /root/.acme.sh/acme.sh --remove -d {$d} 2>&1");
     }
 
     private function extractSubdomain(string $domain): string
