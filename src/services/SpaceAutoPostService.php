@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — Space Auto-Post Service v1.3
+ * glulando.de — Space Auto-Post Service v1.4
+ * v1.4 (2026-05-22): + AntiHallucinationGuard im System-Prompt — KI-Experten
+ *      duerfen NUR echte pdf_resources/courses/affiliate-products verlinken,
+ *      niemals Templates/Checklisten/PDFs erfinden. Bei leerer Library:
+ *      reiner Wissens-Content ohne CTA. Steht als letzte Anweisung im Prompt
+ *      (Recency). + ResourceUsageTracker::track() nach Insert (Smart-Rotation
+ *      greift jetzt auch fuer Space-Posts) — analog CommunityAutoPostController.
  * v1.3 (2026-05-10): + Coach-Dedup: Wenn admin heute bereits als KI gepostet hat
  *      (via CommunityAutoPostController) und mode='mix', wird stattdessen ein
  *      KI-Experte gewaehlt → kein doppelter Coach-Post mehr.
@@ -120,6 +126,14 @@ class SpaceAutoPostService
                     [$fakeMemberId]
                 );
             } catch (\Throwable $e) {}
+        }
+
+        // v1.4: Resource-Usage-Tracking (Smart-Rotation) — wenn der Post einen
+        // /resources/{id} Link enthaelt, last_linked_at + link_count updaten,
+        // damit AntiHallucinationGuard beim naechsten Call andere Resources zeigt.
+        if ($postId) {
+            try { ResourceUsageTracker::track((int)$cfg->webapp_id, (string)$content); }
+            catch (\Throwable $e) { error_log("[SpaceAutoPost] usage-track: " . $e->getMessage()); }
         }
 
         return (int)$postId;
@@ -248,6 +262,13 @@ class SpaceAutoPostService
             $coachName = $persona['coach_name'] ?? '';
             $sys .= AiComplianceTextRules::block('auto_post', $coachName, true);
         } catch (\Throwable $e) { error_log("[SpaceAutoPost] ComplianceRules: " . $e->getMessage()); }
+
+        // v1.4: AntiHallucinationGuard — KI-Experte darf NUR echte Resources/Kurse/
+        // Affiliates verlinken, niemals PDFs/Templates/Checklisten erfinden. Bei leerer
+        // Library: reiner Wissens-Content ohne CTA. Als ALLERLETZTE Anweisung (Recency).
+        try {
+            $sys .= AntiHallucinationGuard::block((int)$cfg->webapp_id, true);
+        } catch (\Throwable $e) { error_log("[SpaceAutoPost] AntiHalluc: " . $e->getMessage()); }
 
         try {
             $model  = $this->ai->resolveModel((int)$cfg->webapp_id, 'coaching');
