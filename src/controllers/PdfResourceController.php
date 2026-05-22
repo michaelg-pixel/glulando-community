@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — PDF Resource Controller v2.2
+ * glulando.de — PDF Resource Controller v2.3
+ * v2.3 (2026-05-22): adminGenerate() — Default-count 5 -> 3 (= UI-Default;
+ *      verhindert dass bei fehlendem count-Body 5 statt 3 erstellt werden).
+ *      + ignore_user_abort(true) + set_time_limit(300): Langlaeufer (1 KI-Call
+ *      je Resource) laeuft auch bei Client-Timeout (Cloudflare 100s) sauber
+ *      durch -> alle angeforderten Resources werden fertig.
  * v2.2 (2026-05-21): + deleteResource() — Admin loescht Resource (Datei + Zeile,
  *      Path-Traversal-geschuetzt, verwaiste Perks aufgeraeumt, Cache geleert).
  * v2.1 (2026-05-21): + upload() — manueller PDF-Upload durch Admin. Speichert
@@ -166,8 +171,14 @@ class PdfResourceController
         $role = strtolower((string)($user->role ?? ''));
         if (!in_array($role, ['admin','superadmin'], true)) Response::error('Forbidden', 403);
 
+        // v2.3: Langlaeufer absichern — 1 KI-Call je Resource kann zusammen mehr
+        // als das Cloudflare-100s-Limit dauern. Bei Client-Disconnect soll die
+        // Generierung trotzdem sauber durchlaufen (Frontend pollt das Ergebnis).
+        @ignore_user_abort(true);
+        @set_time_limit(300);
+
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
-        $count = max(1, min(10, (int)($input['count'] ?? 5)));
+        $count = max(1, min(10, (int)($input['count'] ?? 3)));   // v2.3: Default 3 = UI-Default
         $niche = trim((string)($input['niche'] ?? ''));
         if ($niche === '') {
             $w = $this->db->queryOne("SELECT niche FROM webapps WHERE id = ?", [$webapp->id]);
