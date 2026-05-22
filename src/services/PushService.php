@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — PushService v2.4
+ * glulando.de — PushService v2.5
+ * v2.5: + send() Backward-Compat-Wrapper. Aeltere Aufrufer (bubble-enhanced-cron.php:
+ *        Habit-Reminder, Scheduled Messages, Weekly Reports) rufen weiterhin
+ *        $push->send($userId,$webappId,$body,$title,$url). Diese Methode existierte
+ *        seit dem v2.x-Refactor (sendToUser/sendToWebApp) nicht mehr -> "undefined
+ *        method", vom try/catch der Cron-Runner still geschluckt -> kein Versand.
+ *        send() mappt jetzt auf sendToUser(). Additiv, aendert nichts Bestehendes.
  * v2.4: + optional $trigger Parameter -> respektiert user notification_preferences
  *        (Lite §8: Member kann pro Trigger-Typ Push aus/anschalten).
  *        Backwards compatible: ohne $trigger werden ALLE Pushes versendet wie bisher.
@@ -158,6 +164,23 @@ class PushService
             [$userId, $endpoint]
         );
         return true;
+    }
+
+    /**
+     * v2.5: Backward-Compat-Wrapper fuer alte Aufrufer.
+     * Signatur bewusst wie vor dem Refactor: send(userId, webappId, body, title, url).
+     * Achtung: $body kommt VOR $title (so rufen die Cron-Runner es auf).
+     *
+     * @param string|null $trigger optional, siehe sendToUser().
+     */
+    public function send(int $userId, int $webappId, string $body, string $title = 'Benachrichtigung', ?string $url = null, ?string $trigger = null): array
+    {
+        $payload = [
+            'title' => $title,
+            'body'  => $body,
+            'url'   => $url ?: '/dashboard',
+        ];
+        return $this->sendToUser($userId, $webappId, $payload, $trigger);
     }
 
     /**
