@@ -1,5 +1,10 @@
 /**
- * glulando — Admin Home Communities Plus Button v7 (Desktop-only + Sync)
+ * glulando — Admin Home Communities Plus Button v8 (Desktop-only + Sync)
+ * v8 22.05.2026:
+ *  - Upsell-Headline zeigt echte Gesamtnutzung inkl. Basis-Community
+ *    (Lifetime = 1 inkl.): usedTotal = used+1, totalSlots = purchased+1.
+ *    Vorher wurden nur Zusatz-Slots gezaehlt -> "0 von 3" obwohl 1 genutzt.
+ *  - Support-Mail auf kontakt@glulando.de.
  * v7 22.05.2026:
  *  - +3-Link auf korrekte DS24-Produkt-ID 598945 korrigiert (war 690165).
  * v6 22.05.2026:
@@ -104,8 +109,12 @@ function injectPlusBtn(){
 function showUpsellHint(quota){
     if (document.getElementById('gl-upsell-hint-modal')) return;
 
-    var purchased = parseInt(quota && quota.purchased || 0);
-    var used = parseInt(quota && quota.used || 0);
+    /* +1 = Basis-Community (im Lifetime-Deal inklusive). Die Quota zaehlt nur
+       Zusatz-Slots; die Hauptcommunity wird hier mitgerechnet, damit die echte
+       Gesamtnutzung erscheint (z.B. "1 von 1"). */
+    var usedTotal  = parseInt(quota && quota.used || 0) + 1;
+    var totalSlots = parseInt(quota && quota.purchased || 0) + 1;
+    if (totalSlots < usedTotal) totalSlots = usedTotal;
 
     var packsHtml = DS24_PACKS.map(function(p){
         var url = DS24_BASE + p.productId;
@@ -140,10 +149,10 @@ function showUpsellHint(quota){
         +   '</div>'
         +   '<div class="modal-body" style="padding:16px 18px">'
         +     '<div style="text-align:center;padding:6px 0 14px">'
-        +       '<div style="font-size:14px;color:var(--text-muted);line-height:1.55">Du nutzt aktuell <strong>' + used + '</strong> von <strong>' + purchased + '</strong> Slots.<br>W\u00e4hle ein Paket f\u00fcr weitere Communities:</div>'
+        +       '<div style="font-size:14px;color:var(--text-muted);line-height:1.55">Du nutzt aktuell <strong>' + usedTotal + '</strong> von <strong>' + totalSlots + '</strong> Slots.<br>W\u00e4hle ein Paket f\u00fcr weitere Communities:</div>'
         +     '</div>'
         +     '<div style="display:flex;flex-direction:column;gap:10px">' + packsHtml + '</div>'
-        +     '<div style="margin-top:14px;font-size:11px;color:var(--text-muted);text-align:center;line-height:1.5">Mehr Slots ben\u00f6tigt? <a href="mailto:kontakt@michael-gluska.de" style="color:#1E40AF">Direkt anfragen \u2197</a></div>'
+        +     '<div style="margin-top:14px;font-size:11px;color:var(--text-muted);text-align:center;line-height:1.5">Mehr Slots ben\u00f6tigt? <a href="mailto:kontakt@glulando.de" style="color:#1E40AF">Direkt anfragen \u2197</a></div>'
         +   '</div>'
         + '</div>';
     document.body.appendChild(modal);
