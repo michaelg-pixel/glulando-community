@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — SeoAdminController v2.1
+ * glulando.de — SeoAdminController v2.2
  *
  * SuperAdmin-Steuerzentrale für das SEO-Leadgen-System:
  *   - Ratgeber-Seiten: Keywords/YouTube einwerfen → generieren → Liste
@@ -8,6 +8,7 @@
  *   - Freebie-Kurse: ECHTE Kurse der eigenen Community (webapp_id=1)
  *   - AutoPilot: Voll-Auto-Steuerung (Not-Aus, Fokus-Silos, Tageslimit)
  *
+ * v2.2 23.05.2026: publishPage pingt Google Indexing-API (best-effort).
  * v2.1 23.05.2026: + autopilotGet/autopilotSave (Voll-Auto-Schalter).
  * v2.0 23.05.2026: courses() liest aus `courses` (webapp 1) statt Bibliothek.
  *
@@ -20,6 +21,7 @@ use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\SeoGeneratorService;
 use Glulando\Services\KeywordDataService;
+use Glulando\Services\SeoIndexingService;
 
 class SeoAdminController
 {
@@ -104,6 +106,8 @@ class SeoAdminController
             Response::error('Generierung fehlgeschlagen: ' . implode(', ', $res['reasons'] ?? []), 422);
             return;
         }
+        // Ging die Seite direkt live? → Google anpingen (best-effort).
+        if (($res['status'] ?? '') === 'live') $this->pingGoogle($id);
         Response::success($res, 'Seite generiert (' . $res['status'] . ')');
     }
 
@@ -115,6 +119,7 @@ class SeoAdminController
         if (!$pg) { Response::error('Seite nicht gefunden', 404); return; }
         if (empty($pg->content_md)) { Response::error('Seite hat noch keinen Inhalt — erst generieren.', 422); return; }
         $this->db->execute("UPDATE seo_pages SET status='live' WHERE id=?", [$id]);
+        $this->pingGoogle($id);
         Response::success(['id' => $id], 'Seite veröffentlicht');
     }
 
@@ -214,6 +219,19 @@ class SeoAdminController
     }
 
     // ─────────────────────────── Helper ───────────────────────────
+
+    /** Best-effort Google-Ping für eine live Seite (no-op ohne Service-Account). */
+    private function pingGoogle(int $pageId): void
+    {
+        try {
+            $p = $this->db->queryOne("SELECT silo, slug FROM seo_pages WHERE id=?", [$pageId]);
+            if (!$p || empty($p->slug)) return;
+            $url = 'https://glulando.de/ratgeber/' . rawurlencode($p->silo) . '/' . rawurlencode($p->slug);
+            SeoIndexingService::pingUrl($url);
+        } catch (\Throwable $e) {
+            error_log('[SeoAdmin] pingGoogle p#' . $pageId . ': ' . $e->getMessage());
+        }
+    }
 
     private function slugify(string $text): string
     {
