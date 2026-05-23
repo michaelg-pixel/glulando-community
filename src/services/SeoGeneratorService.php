@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — SeoGeneratorService v1.5
+ * glulando.de — SeoGeneratorService v1.6
  * Generiert eine Ratgeber-Seite (seo_pages) aus Keyword (+ optional YouTube-Video):
  *   0. Falls kein Video gesetzt: passendes aus seo_youtube_pool ziehen (Auto-Match)
  *   1. Content via Gemini (aus Transkript ODER Keyword) → strukturiertes JSON
@@ -10,11 +10,17 @@
  *   5. Passenden Freebie-Videokurs aus Bibliothek zuordnen (zusätzlich zum PDF)
  *   6. PDF-Freebie (Lead-Magnet) generieren → freebie_ref setzen
  *
+ * v1.6 23.05.2026: BUGFIXES.
+ *   - Wortzählung UTF-8-sicher (\p{L}+) statt str_word_count() — letzteres
+ *     unterzählt deutsche Umlaut-Wörter → gute Artikel fielen als "zu kurz" durch.
+ *   - MIN_WORDS 800→900 (konsistent mit Prompt + Master-Plan).
+ *   - injectInternalLinks injiziert IMMER mind. den Pillar-Link (kein
+ *     stiller Return mehr) → keine Live-Seite mehr mit 0 internen Links.
+ *   - maxOutputTokens 8192→16384 (Pillar-Artikel wurden sonst abgeschnitten
+ *     → ungültiges JSON → Generierung scheiterte).
+ *   - meta_title/meta_desc im UPDATE null-safe (PHP-Deprecation vermieden).
  * v1.5 23.05.2026: + YouTube-Pool-Auto-Match via SeoYoutubeMatchService.
- *                    Zieht das thematisch passende EIGENE Video (Transkript-
- *                    Quelle + Embed), falls youtube_url leer. Fail-silent.
- * v1.4 23.05.2026: + PDF-Freebie-Generierung via SeoPdfFreebieService
- *                    (setzt seo_pages.freebie_ref, fail-silent).
+ * v1.4 23.05.2026: + PDF-Freebie-Generierung via SeoPdfFreebieService.
  * v1.3 23.05.2026: + Freebie-Kurs-Matching via SeoFreebieMatchService.
  * v1.2 23.05.2026: + Aktuelles Jahr (date('Y')) dynamisch im Prompt.
  * v1.1 23.05.2026: + Stil-Verankerung (Direkt/Story ohne Hype, YMYL-sicher).
@@ -34,7 +40,7 @@ class SeoGeneratorService
 
     private const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/models/';
     private const GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-flash-latest'];
-    private const MIN_WORDS = 800;
+    private const MIN_WORDS = 900;
     private const MIN_INTERNAL_LINKS = 3;
 
     public function __construct(int $webappId = 1)
@@ -116,7 +122,7 @@ class SeoGeneratorService
                     meta_title=?, meta_desc=?, quality_score=?, status=? WHERE id=?",
                 [
                     mb_substr($data['h1'], 0, 255), $slug, $md, $hash, $imagePath, mb_substr($imageAlt, 0, 255),
-                    mb_substr($data['meta_title'], 0, 255), mb_substr($data['meta_desc'], 0, 320),
+                    mb_substr((string)($data['meta_title'] ?? ''), 0, 255), mb_substr((string)($data['meta_desc'] ?? ''), 0, 320),
                     $score, $status, $pageId
                 ]
             );
@@ -175,7 +181,7 @@ class SeoGeneratorService
             'contents' => [['parts' => [['text' => $user]]]],
             'generationConfig' => [
                 'temperature' => 0.7,
-                'maxOutputTokens' => 8192,
+                'maxOutputTokens' => 16384,
                 'responseMimeType' => 'application/json',
             ],
         ];
@@ -305,7 +311,7 @@ class SeoGeneratorService
     private function injectInternalLinks(object $page, string $md): string
     {
         $links = [];
-        // Pillar (Silo-Hub)
+        // Pillar (Silo-Hub) — wird IMMER gesetzt.
         $links[] = "- [Übersicht: {$page->silo}](/ratgeber/{$page->silo}/)";
         // 2-3 Geschwister im selben Silo (bereits live oder draft)
         $siblings = $this->db->query(
@@ -318,7 +324,9 @@ class SeoGeneratorService
             $label = $s->h1 ?: $s->keyword;
             $links[] = "- [{$label}](/ratgeber/{$page->silo}/{$s->slug})";
         }
-        if (count($links) < 2) return $md; // zu wenig Kontext → Render-Layer ergänzt später
+        // Immer mind. den Pillar-Link anhängen (kein stiller Return mehr).
+        // Bei dünnem Silo (wenige Geschwister) bleibt der Pillar als Minimum —
+        // weitere Querverlinkungen ergänzt der Render-Layer beim Anzeigen.
         return $md . "\n\n## Verwandte Artikel\n" . implode("\n", $links) . "\n";
     }
 
@@ -333,7 +341,7 @@ class SeoGeneratorService
         $plain = mb_strtolower(strip_tags($md));
         $kw = mb_strtolower($keyword);
 
-        $words = str_word_count(strip_tags($md));
+        $words = $this->countWords($md);
         if ($words < self::MIN_WORDS) { $reasons[] = "Zu kurz ({$words} Wörter)"; $score -= 30; }
 
         if (!str_contains(mb_strtolower($h1), $kw)) { $reasons[] = 'Keyword nicht in H1'; $score -= 20; }
@@ -357,6 +365,13 @@ class SeoGeneratorService
 
         $passed = ($score >= 70 && $words >= self::MIN_WORDS && !$dup);
         return [$passed, max(0, $score), $reasons];
+    }
+
+    /** UTF-8-sichere Wortzählung (str_word_count zählt deutsche Umlaute falsch). */
+    private function countWords(string $md): int
+    {
+        $plain = strip_tags($md);
+        return preg_match_all('/\p{L}+/u', $plain, $m) ? count($m[0]) : 0;
     }
 
     // ─── Helpers ─────────────────────────────────────────────────────────────
