@@ -1,11 +1,16 @@
 <?php
 /**
- * glulando.de — SeoKeywordDiscoveryService v1.0
+ * glulando.de — SeoKeywordDiscoveryService v1.1
  *
  * Findet automatisch verwandte deutsche Longtail-Keywords zu einem Seed
  * (Silo-Pillar) über DataForSEO "Keywords For Keywords" (Google Ads).
  * Filtert nach Mindestvolumen, verwirft Duplikate, legt neue Keywords als
  * seo_pages (status=keyword_ready) im Silo an.
+ *
+ * v1.1 23.05.2026: Competition-Härtung. Fällt der String LOW/MEDIUM/HIGH weg,
+ *       wird competition_index (0-100) als Fallback auf 0-1 normalisiert, damit
+ *       der MAX_COMPETITION-Filter auch dann greift. Mapping case-insensitiv.
+ * v1.0: Initial.
  *
  * Auth: .env DATAFORSEO_LOGIN + DATAFORSEO_PASSWORD (sonst no-op).
  * Location DE = 2276, Sprache "de".
@@ -71,12 +76,11 @@ class SeoKeywordDiscoveryService
 
             $kw  = trim((string)($idea['keyword'] ?? ''));
             $vol = (int)($idea['search_volume'] ?? 0);
-            $comp = $idea['competition'] ?? null;
-            if (is_string($comp)) $comp = ['LOW'=>0.25,'MEDIUM'=>0.5,'HIGH'=>0.85][$comp] ?? null;
+            $comp = $this->normalizeCompetition($idea);
 
             if ($kw === '' || mb_strlen($kw) > 200) { $skipped++; continue; }
             if ($vol < self::MIN_VOLUME) { $skipped++; continue; }
-            if ($comp !== null && (float)$comp > self::MAX_COMPETITION) { $skipped++; continue; }
+            if ($comp !== null && $comp > self::MAX_COMPETITION) { $skipped++; continue; }
 
             $slug = $this->slugify($kw);
             if ($slug === '' || isset($existing[$slug])) { $skipped++; continue; }
@@ -84,13 +88,42 @@ class SeoKeywordDiscoveryService
             $this->db->execute(
                 "INSERT INTO seo_pages (silo, slug, keyword, search_volume, competition, status)
                  VALUES (?,?,?,?,?, 'keyword_ready')",
-                [$silo, $slug, $kw, $vol, $comp !== null ? round((float)$comp, 2) : null]
+                [$silo, $slug, $kw, $vol, $comp !== null ? round($comp, 2) : null]
             );
             $existing[$slug] = true;
             $created++;
         }
 
         return ['found' => $found, 'created' => $created, 'skipped' => $skipped];
+    }
+
+    /**
+     * Normalisiert die Konkurrenz auf 0..1.
+     *  - String LOW/MEDIUM/HIGH (case-insensitiv) → fester Wert
+     *  - numerisches competition (0..1) → direkt
+     *  - Fallback competition_index (0..100) → /100
+     * @return float|null  null wenn keine Angabe vorhanden.
+     */
+    private function normalizeCompetition(array $idea): ?float
+    {
+        $comp = $idea['competition'] ?? null;
+
+        if (is_string($comp)) {
+            $map = ['LOW' => 0.25, 'MEDIUM' => 0.5, 'HIGH' => 0.85];
+            $comp = $map[strtoupper(trim($comp))] ?? null;
+        } elseif (is_numeric($comp)) {
+            $comp = (float)$comp;
+        } else {
+            $comp = null;
+        }
+
+        // Fallback: competition_index (0..100), wenn kein verwertbarer String/Float.
+        if ($comp === null && isset($idea['competition_index']) && is_numeric($idea['competition_index'])) {
+            $ci = (float)$idea['competition_index'];
+            if ($ci > 0) $comp = max(0.0, min(1.0, $ci / 100));
+        }
+
+        return $comp;
     }
 
     // ─── DataForSEO Keyword-Ideas ─────────────────────────────────────────────
