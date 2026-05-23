@@ -1,17 +1,13 @@
 <?php
 /**
- * glulando.de — SeoLeadController v1.0
- *
- * Conversion-Hebel der Ratgeber-Seiten: PDF/Videokurs gegen E-Mail,
- * DSGVO-konform via Double-Opt-in. Komplett ISOLIERT vom Signup-DOI
- * (DoubleOptinService/users) — eigene Tabelle `seo_leads`, eigener Token.
+ * glulando.de — SeoLeadController v1.1
+ * v1.1 23.05.2026: Confirm liefert ZUSÄTZLICH den passenden Freebie-Videokurs
+ *       (seo_pages.freebie_course_id -> seo_freebie_courses) neben dem KI-PDF.
+ * v1.0: Lead-Opt-in + DOI-Confirm + Freebie-Auslieferung (isoliert vom Signup-DOI).
  *
  * Routen (Router, host-agnostisch — Aufruf von glulando.de):
- *   POST /api/seo-lead          → optin()  (JSON {email,name?,page_id?})
- *   GET  /api/seo-lead/confirm  → confirm() (?token=… → HTML-Erfolgsseite)
- *
- * Flow: Opt-in → DOI-Mail (Bestätigungslink) → Klick bestätigt →
- *       Freebie freigeschaltet + Autoresponder-Subscribe + Community-CTA.
+ *   POST /api/seo-lead          → optin()
+ *   GET  /api/seo-lead/confirm  → confirm()  (?token=… → HTML-Erfolgsseite)
  */
 
 namespace Glulando\Controllers;
@@ -19,6 +15,7 @@ namespace Glulando\Controllers;
 use Glulando\Core\Database;
 use Glulando\Services\MailService;
 use Glulando\Services\AutoresponderService;
+use Glulando\Services\SeoFreebieMatchService;
 
 class SeoLeadController
 {
@@ -113,7 +110,17 @@ class SeoLeadController
             catch (\Throwable $e) { error_log('[SeoLead] subscribe failed: ' . $e->getMessage()); }
         }
 
-        $this->renderSuccess($lead);
+        // Passenden Freebie-Videokurs der Seite laden (zusätzlich zum PDF)
+        $course = null;
+        if (!empty($lead->seo_page_id)) {
+            $pg = $this->db->queryOne("SELECT freebie_course_id FROM seo_pages WHERE id = ?", [$lead->seo_page_id]);
+            if ($pg && !empty($pg->freebie_course_id)) {
+                try { $course = (new SeoFreebieMatchService())->getCourse((int)$pg->freebie_course_id); }
+                catch (\Throwable $e) { error_log('[SeoLead] getCourse failed: ' . $e->getMessage()); }
+            }
+        }
+
+        $this->renderSuccess($lead, $course);
     }
 
     // ───────────────────────── Mail ─────────────────────────
@@ -150,24 +157,32 @@ class SeoLeadController
 
     // ───────────────────────── Views ─────────────────────────
 
-    private function renderSuccess(object $lead): void
+    private function renderSuccess(object $lead, ?object $course = null): void
     {
         $e = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
+
         $freebieBtn = '';
         if (!empty($lead->freebie_ref)) {
             $label = ($lead->freebie_type === 'video_course') ? 'Zum Videokurs →' : 'PDF herunterladen ↓';
             $target = (strpos((string)$lead->freebie_ref, 'http') === 0 || $lead->freebie_type === 'video_course') ? ' target="_blank" rel="noopener"' : '';
             $freebieBtn = '<a href="' . $e($lead->freebie_ref) . '" class="btn"' . $target . '>' . $label . '</a>';
         }
-        $communityUrl = 'https://community.glulando.de/register?email=' . rawurlencode($lead->email);
 
-        $title = 'Bestätigt — dein Freebie ist freigeschaltet';
-        echo $this->head($title);
+        $courseBtn = '';
+        if ($course && !empty($course->access_url)) {
+            $courseBtn = '<a href="' . $e($course->access_url) . '" class="btn" target="_blank" rel="noopener">🎁 Gratis-Videokurs: ' . $e($course->title) . '</a>';
+        }
+
+        $communityUrl = 'https://community.glulando.de/register?email=' . rawurlencode($lead->email);
+        $hasFreebie = $freebieBtn !== '' || $courseBtn !== '';
+
+        echo $this->head('Bestätigt — deine Inhalte sind freigeschaltet');
         echo '<body><div class="card">';
         echo '<div class="ok">✓</div>';
         echo '<h1>Geschafft!</h1>';
-        echo '<p class="desc">Deine E-Mail ist bestätigt. ' . ($freebieBtn ? 'Hol dir jetzt dein kostenloses Praxis-Paket:' : 'Willkommen — schön, dass du dabei bist.') . '</p>';
+        echo '<p class="desc">Deine E-Mail ist bestätigt. ' . ($hasFreebie ? 'Hol dir jetzt deine kostenlosen Inhalte:' : 'Willkommen — schön, dass du dabei bist.') . '</p>';
         echo $freebieBtn;
+        echo $courseBtn;
         echo '<a href="' . $e($communityUrl) . '" class="btn btn-2">Jetzt der Community beitreten</a>';
         echo '<p class="foot">Powered by <a href="https://glulando.de">glulando</a></p>';
         echo '</div></body></html>';
