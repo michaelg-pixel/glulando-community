@@ -1,11 +1,16 @@
 <?php
 /**
- * glulando.de — SeoAdminController v1.0
+ * glulando.de — SeoAdminController v2.0
  *
  * SuperAdmin-Steuerzentrale für das SEO-Leadgen-System:
- *   - Ratgeber-Seiten: Keywords/YouTube-Links einwerfen → generieren → Liste
+ *   - Ratgeber-Seiten: Keywords/YouTube einwerfen → generieren → Liste
  *   - DataForSEO: Suchvolumen/Konkurrenz pro Silo ziehen
- *   - Freebie-Kurs-Bibliothek (CRUD) → KI matcht passenden Kurs je Seite
+ *   - Freebie-Kurse: ECHTE Kurse der eigenen Community (webapp_id=1) statt
+ *     separater Bibliothek. Struktur wird unter community.glulando.de/admin/
+ *     courses gepflegt; die KI matcht je Seite den passenden Kurs.
+ *
+ * v2.0 23.05.2026: courses() liest aus `courses` (webapp 1) statt
+ *     seo_freebie_courses. Bibliothek-CRUD entfernt.
  *
  * Alle Endpoints unter /api/v1/superadmin/seo (Auth + Superadmin-Rolle).
  */
@@ -19,6 +24,7 @@ use Glulando\Services\KeywordDataService;
 
 class SeoAdminController
 {
+    private const PLATFORM_WEBAPP_ID = 1;
     private Database $db;
     public function __construct() { $this->db = Database::getInstance(); }
 
@@ -34,12 +40,13 @@ class SeoAdminController
         if ($status !== '') { $where[] = 'p.status = ?'; $args[] = $status; }
         $w = $where ? ('WHERE ' . implode(' AND ', $where)) : '';
 
+        // Freebie-Kurs-Titel kommt jetzt aus der echten courses-Tabelle
         $rows = $this->db->query(
             "SELECT p.id, p.silo, p.slug, p.keyword, p.status, p.quality_score,
                     p.search_volume, p.competition, p.freebie_course_id,
                     p.image_path, p.updated_at, c.title AS course_title
              FROM seo_pages p
-             LEFT JOIN seo_freebie_courses c ON c.id = p.freebie_course_id
+             LEFT JOIN courses c ON c.id = p.freebie_course_id AND c.webapp_id = " . self::PLATFORM_WEBAPP_ID . "
              {$w} ORDER BY p.updated_at DESC LIMIT 300",
             $args
         );
@@ -90,9 +97,11 @@ class SeoAdminController
     /** POST /pages/{id}/generate — Seite synchron generieren (Gemini + fal + Gate). */
     public function generate(array $params): void
     {
+        @set_time_limit(300);
+        @ignore_user_abort(true);
         $id = (int)($params['id'] ?? 0);
         if (!$id) { Response::error('ID fehlt', 400); return; }
-        $res = (new SeoGeneratorService(1))->generatePage($id);
+        $res = (new SeoGeneratorService(self::PLATFORM_WEBAPP_ID))->generatePage($id);
         if (empty($res['ok'])) {
             Response::error('Generierung fehlgeschlagen: ' . implode(', ', $res['reasons'] ?? []), 422);
             return;
@@ -116,12 +125,14 @@ class SeoAdminController
     {
         $id = (int)($params['id'] ?? 0);
         $this->db->execute("DELETE FROM seo_pages WHERE id=?", [$id]);
+        @unlink(__DIR__ . '/../../public/uploads/seo/' . $id . '.jpg');
         Response::success(['id' => $id], 'Seite gelöscht');
     }
 
     /** POST /enrich — DataForSEO Suchvolumen/Konkurrenz für ein Silo ziehen. Body {silo}. */
     public function enrich(): void
     {
+        @set_time_limit(120);
         $in = json_decode(file_get_contents('php://input'), true) ?: [];
         $silo = $this->slugify(trim($in['silo'] ?? ''));
         if ($silo === '') { Response::error('Silo nötig.', 400); return; }
@@ -134,85 +145,35 @@ class SeoAdminController
         Response::success(['updated' => $n], "{$n} Keywords aktualisiert");
     }
 
-    // ─────────────────────────── Freebie-Kurse ───────────────────────────
+    // ───────────────────── Freebie-Kurse (echte Community-Kurse) ─────────────────────
 
-    /** GET /courses */
+    /**
+     * GET /courses — Freebie-Kurse = echte Kurse der EIGENEN Community.
+     * Quelle: courses WHERE webapp_id = 1 (Plattform-Community, Michaels Account
+     * kontakt@michael-gluska.de). Read-only: Struktur wird unter
+     * community.glulando.de/admin/courses gepflegt. Die KI matcht je
+     * Ratgeber-Seite den passenden Kurs (SeoFreebieMatchService).
+     */
     public function courses(): void
     {
         $rows = $this->db->query(
-            "SELECT id, title, description, access_url, silo, keywords, thumbnail, active, created_at
-             FROM seo_freebie_courses ORDER BY id DESC"
+            "SELECT id, title, slug, description, category, status
+             FROM courses
+             WHERE webapp_id = ? AND status IN ('draft','published')
+             ORDER BY status = 'published' DESC, id DESC LIMIT 200",
+            [self::PLATFORM_WEBAPP_ID]
         );
-        Response::success(['courses' => $rows ?: []]);
-    }
-
-    /** POST /courses — Body {title, access_url, description?, silo?, keywords?, thumbnail?} */
-    public function createCourse(): void
-    {
-        $in = json_decode(file_get_contents('php://input'), true) ?: [];
-        $title = trim($in['title'] ?? '');
-        $url   = trim($in['access_url'] ?? '');
-        if ($title === '' || $url === '') { Response::error('Titel und Link sind Pflicht.', 400); return; }
-        if (!filter_var($url, FILTER_VALIDATE_URL)) { Response::error('Ungültiger Link.', 400); return; }
-
-        $this->db->execute(
-            "INSERT INTO seo_freebie_courses (title, description, access_url, silo, keywords, thumbnail, active)
-             VALUES (?,?,?,?,?,?,1)",
-            [
-                mb_substr($title, 0, 200),
-                mb_substr(trim($in['description'] ?? ''), 0, 500) ?: null,
-                mb_substr($url, 0, 500),
-                $this->slugify(trim($in['silo'] ?? '')) ?: null,
-                mb_substr(trim($in['keywords'] ?? ''), 0, 500) ?: null,
-                mb_substr(trim($in['thumbnail'] ?? ''), 0, 500) ?: null,
-            ]
-        );
-        Response::success(['id' => (int)$this->db->lastInsertId()], 'Freebie-Kurs angelegt');
-    }
-
-    /** PATCH /courses/{id} */
-    public function updateCourse(array $params): void
-    {
-        $id = (int)($params['id'] ?? 0);
-        $cur = $this->db->queryOne("SELECT * FROM seo_freebie_courses WHERE id=?", [$id]);
-        if (!$cur) { Response::error('Kurs nicht gefunden', 404); return; }
-        $in = json_decode(file_get_contents('php://input'), true) ?: [];
-
-        $title = isset($in['title']) ? mb_substr(trim($in['title']), 0, 200) : $cur->title;
-        $url   = isset($in['access_url']) ? mb_substr(trim($in['access_url']), 0, 500) : $cur->access_url;
-        if ($title === '' || $url === '') { Response::error('Titel und Link sind Pflicht.', 400); return; }
-
-        $this->db->execute(
-            "UPDATE seo_freebie_courses SET title=?, description=?, access_url=?, silo=?, keywords=?, thumbnail=? WHERE id=?",
-            [
-                $title,
-                isset($in['description']) ? (mb_substr(trim($in['description']), 0, 500) ?: null) : $cur->description,
-                $url,
-                isset($in['silo']) ? ($this->slugify(trim($in['silo'])) ?: null) : $cur->silo,
-                isset($in['keywords']) ? (mb_substr(trim($in['keywords']), 0, 500) ?: null) : $cur->keywords,
-                isset($in['thumbnail']) ? (mb_substr(trim($in['thumbnail']), 0, 500) ?: null) : $cur->thumbnail,
-                $id,
-            ]
-        );
-        Response::success(['id' => $id], 'Kurs gespeichert');
-    }
-
-    /** PATCH /courses/{id}/toggle */
-    public function toggleCourse(array $params): void
-    {
-        $id = (int)($params['id'] ?? 0);
-        $this->db->execute("UPDATE seo_freebie_courses SET active = 1 - active WHERE id=?", [$id]);
-        Response::success(['id' => $id], 'Status geändert');
-    }
-
-    /** DELETE /courses/{id} */
-    public function deleteCourse(array $params): void
-    {
-        $id = (int)($params['id'] ?? 0);
-        // Verknüpfung an Seiten lösen, damit kein toter Verweis bleibt
-        $this->db->execute("UPDATE seo_pages SET freebie_course_id=NULL WHERE freebie_course_id=?", [$id]);
-        $this->db->execute("DELETE FROM seo_freebie_courses WHERE id=?", [$id]);
-        Response::success(['id' => $id], 'Kurs gelöscht');
+        $courses = array_map(fn($r) => [
+            'id'          => (int)$r->id,
+            'title'       => $r->title ?? ('Kurs #' . $r->id),
+            'access_url'  => 'https://community.glulando.de/courses/' . ($r->slug ?: $r->id),
+            'silo'        => null,
+            'keywords'    => trim(($r->category ?? '') . ' ' . ($r->title ?? '')),
+            'description' => $r->description ? mb_substr(strip_tags($r->description), 0, 200) : null,
+            'active'      => $r->status === 'published' ? 1 : 0,
+            'readonly'    => true,
+        ], $rows ?: []);
+        Response::success(['courses' => $courses]);
     }
 
     // ─────────────────────────── Helper ───────────────────────────
