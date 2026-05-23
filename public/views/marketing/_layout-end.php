@@ -1,4 +1,4 @@
-<?php /** Marketing Layout End v2.3 — Footer + Social + Cookie-Banner + Scripts + KI-VO Disclosure */ ?>
+<?php /** Marketing Layout End v2.4 — + Ratgeber-Link im Footer (Ressourcen) */ ?>
 <footer style="background:var(--surface);border-top:1px solid var(--border);padding:60px 0 28px">
   <div class="container">
     <div class="grid grid-4" style="gap:40px;margin-bottom:48px">
@@ -32,6 +32,7 @@
       <div>
         <div style="font-weight:700;margin-bottom:14px;font-size:14px">Ressourcen</div>
         <div style="display:flex;flex-direction:column;gap:10px;color:var(--mute);font-size:14px">
+          <a href="/ratgeber/">Ratgeber</a>
           <a href="/partner">Partner-Programm</a>
           <a href="https://community.glulando.de/register">Community beitreten</a>
           <a href="https://app.glulando.de/login">Login</a>
