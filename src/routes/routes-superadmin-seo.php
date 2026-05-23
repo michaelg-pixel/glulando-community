@@ -1,13 +1,9 @@
 <?php
 /**
- * glulando.de — SuperAdmin SEO Routes v2.0
- * v2.0 23.05.2026: Freebie-Kurse sind jetzt read-only (echte Community-Kurse,
- *     webapp 1) — Course-CRUD-Endpoints entfernt. Nur noch GET /seo/courses.
+ * glulando.de — SuperAdmin SEO Routes v2.1
+ * v2.1 23.05.2026: + AutoPilot GET/PATCH /seo/autopilot (Voll-Auto-Schalter).
+ * v2.0 23.05.2026: Freebie-Kurse read-only (echte Community-Kurse, webapp 1).
  * Steuerung des SEO-Leadgen-Systems (Auth + Superadmin-Rolle).
- *   Seiten:        GET/POST /seo/pages, POST /seo/pages/{id}/generate,
- *                  PATCH /seo/pages/{id}/publish, DELETE /seo/pages/{id}
- *   DataForSEO:    POST /seo/enrich
- *   Freebie-Kurse: GET /seo/courses (read-only aus eigener Community)
  */
 
 use Glulando\Controllers\SeoAdminController;
@@ -25,6 +21,10 @@ return function ($router) {
 
         // DataForSEO
         $r->post('/enrich', [SeoAdminController::class, 'enrich']);
+
+        // AutoPilot (Voll-Auto)
+        $r->get('/autopilot', [SeoAdminController::class, 'autopilotGet']);
+        $r->patch('/autopilot', [SeoAdminController::class, 'autopilotSave']);
 
         // Freebie-Kurse (read-only — echte Kurse der eigenen Community)
         $r->get('/courses', [SeoAdminController::class, 'courses']);
