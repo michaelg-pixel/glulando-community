@@ -1,0 +1,212 @@
+<?php
+/**
+ * glulando.de — SeoLeadController v1.0
+ *
+ * Conversion-Hebel der Ratgeber-Seiten: PDF/Videokurs gegen E-Mail,
+ * DSGVO-konform via Double-Opt-in. Komplett ISOLIERT vom Signup-DOI
+ * (DoubleOptinService/users) — eigene Tabelle `seo_leads`, eigener Token.
+ *
+ * Routen (Router, host-agnostisch — Aufruf von glulando.de):
+ *   POST /api/seo-lead          → optin()  (JSON {email,name?,page_id?})
+ *   GET  /api/seo-lead/confirm  → confirm() (?token=… → HTML-Erfolgsseite)
+ *
+ * Flow: Opt-in → DOI-Mail (Bestätigungslink) → Klick bestätigt →
+ *       Freebie freigeschaltet + Autoresponder-Subscribe + Community-CTA.
+ */
+
+namespace Glulando\Controllers;
+
+use Glulando\Core\Database;
+use Glulando\Services\MailService;
+use Glulando\Services\AutoresponderService;
+
+class SeoLeadController
+{
+    private Database $db;
+    private const SEO_WEBAPP_ID = 1;         // Glulando-Community (glulando.de)
+    private const TOKEN_TTL_HOURS = 48;
+    private const RATE_LIMIT = 5;            // pro IP / Stunde
+
+    public function __construct() { $this->db = Database::getInstance(); }
+
+    /** POST /api/seo-lead — Opt-in entgegennehmen, DOI-Mail senden. */
+    public function optin(): void
+    {
+        header('Content-Type: application/json; charset=UTF-8');
+
+        $in = json_decode(file_get_contents('php://input'), true) ?: [];
+        // Honeypot: echte Nutzer lassen das Feld leer
+        if (!empty($in['company'])) { echo json_encode(['success' => true]); return; }
+
+        $email = strtolower(trim((string)($in['email'] ?? '')));
+        $name  = trim((string)($in['name'] ?? ''));
+        $name  = $name !== '' ? mb_substr($name, 0, 120) : '';
+        $pageId = (int)($in['page_id'] ?? 0);
+
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            echo json_encode(['success' => false, 'message' => 'Bitte gib eine gültige E-Mail-Adresse ein.']);
+            return;
+        }
+
+        $ip = $_SERVER['REMOTE_ADDR'] ?? '';
+        $ua = mb_substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 255);
+
+        // Rate-Limit pro IP
+        if ($ip !== '') {
+            $rl = $this->db->queryOne(
+                "SELECT COUNT(*) AS c FROM seo_leads WHERE ip = ? AND created_at > DATE_SUB(NOW(), INTERVAL 1 HOUR)",
+                [$ip]
+            );
+            if ($rl && (int)$rl->c >= self::RATE_LIMIT) {
+                echo json_encode(['success' => false, 'message' => 'Zu viele Anfragen. Bitte versuche es später erneut.']);
+                return;
+            }
+        }
+
+        // Zugehörige Ratgeber-Seite (für Freebie-Kontext)
+        $page = null;
+        if ($pageId > 0) {
+            $page = $this->db->queryOne(
+                "SELECT id, silo, slug, h1, freebie_type, freebie_ref FROM seo_pages WHERE id = ? AND status = 'live'",
+                [$pageId]
+            );
+        }
+
+        $token = bin2hex(random_bytes(20)); // 40 Zeichen
+        $this->db->insert(
+            "INSERT INTO seo_leads (email, name, seo_page_id, silo, slug, freebie_type, freebie_ref, doi_token, ip, user_agent)
+             VALUES (?,?,?,?,?,?,?,?,?,?)",
+            [
+                $email, $name ?: null,
+                $page->id ?? null, $page->silo ?? null, $page->slug ?? null,
+                $page->freebie_type ?? 'pdf', $page->freebie_ref ?? null,
+                $token, $ip ?: null, $ua ?: null,
+            ]
+        );
+
+        $this->sendDoiMail($email, $name ?: 'Hallo', $token, $page->h1 ?? null);
+
+        // Generische Erfolgsmeldung — keine Account-Enumeration
+        echo json_encode(['success' => true, 'message' => 'Fast geschafft! Bitte bestätige die E-Mail in deinem Postfach.']);
+    }
+
+    /** GET /api/seo-lead/confirm?token=… — bestätigen + Freebie ausliefern. */
+    public function confirm(): void
+    {
+        $token = preg_replace('/[^a-f0-9]/', '', (string)($_GET['token'] ?? ''));
+        $lead = strlen($token) === 40
+            ? $this->db->queryOne("SELECT * FROM seo_leads WHERE doi_token = ?", [$token])
+            : null;
+
+        if (!$lead) { $this->renderError('Dieser Bestätigungslink ist ungültig.'); return; }
+
+        // Ablauf prüfen (nur wenn noch nicht bestätigt)
+        if (empty($lead->confirmed_at)) {
+            $age = time() - strtotime($lead->created_at);
+            if ($age > self::TOKEN_TTL_HOURS * 3600) {
+                $this->renderError('Dieser Bestätigungslink ist abgelaufen. Fordere das Freebie bitte erneut an.');
+                return;
+            }
+            $this->db->execute("UPDATE seo_leads SET confirmed_at = NOW() WHERE id = ?", [$lead->id]);
+            $name = $lead->name ?: 'Hallo';
+            try { (new AutoresponderService())->subscribe(self::SEO_WEBAPP_ID, $lead->email, $name); }
+            catch (\Throwable $e) { error_log('[SeoLead] subscribe failed: ' . $e->getMessage()); }
+        }
+
+        $this->renderSuccess($lead);
+    }
+
+    // ───────────────────────── Mail ─────────────────────────
+
+    private function sendDoiMail(string $email, string $name, string $token, ?string $pageTitle): void
+    {
+        $confirmUrl = 'https://glulando.de/api/seo-lead/confirm?token=' . $token;
+        $topic = $pageTitle ? (' zum Thema „' . htmlspecialchars($pageTitle, ENT_QUOTES) . '"') : '';
+        $body = "<p>Hallo " . htmlspecialchars($name, ENT_QUOTES) . ",</p>"
+              . "<p>fast geschafft! Bestätige kurz deine E-Mail-Adresse mit einem Klick — "
+              . "danach schalten wir dir dein kostenloses Praxis-Paket{$topic} sofort frei.</p>"
+              . "<table role='presentation' cellspacing='0' cellpadding='0' style='margin:24px 0;'><tr>"
+              . "<td style='background-color:#a48530;border-radius:8px;padding:14px 28px;'>"
+              . "<a href='{$confirmUrl}' style='color:#fff;text-decoration:none;font-weight:700;font-size:16px;'>Jetzt bestätigen &amp; Freebie sichern</a>"
+              . "</td></tr></table>"
+              . "<p style='color:#64748b;font-size:13px;'>Der Link ist 48 Stunden gültig. "
+              . "Falls du das nicht angefordert hast, ignoriere diese E-Mail einfach.</p>"
+              . "<p style='color:#94a3b8;font-size:12px;'>Impressum: https://glulando.de/legal/impressum</p>";
+
+        $html = "<!DOCTYPE html><html><head><meta charset='utf-8'></head>"
+              . "<body style='margin:0;padding:0;background:#f4f4f5;font-family:-apple-system,sans-serif;'>"
+              . "<table role='presentation' width='100%' cellpadding='0' cellspacing='0' style='background:#f4f4f5;padding:32px 16px;'><tr><td align='center'>"
+              . "<table role='presentation' width='560' cellpadding='0' cellspacing='0' style='background:#fff;border-radius:8px;overflow:hidden;'>"
+              . "<tr><td style='background:#0f0f0f;padding:20px 24px;'><span style='color:#e8c97a;font-size:20px;font-weight:700;'>glulando</span></td></tr>"
+              . "<tr><td style='padding:32px 24px;font-size:15px;line-height:1.6;color:#475569;'>{$body}</td></tr>"
+              . "</table></td></tr></table></body></html>";
+
+        try {
+            (new MailService())->send($email, $name, 'Bitte bestätige deine E-Mail-Adresse', $html);
+        } catch (\Throwable $e) {
+            error_log('[SeoLead] DOI mail failed: ' . $e->getMessage());
+        }
+    }
+
+    // ───────────────────────── Views ─────────────────────────
+
+    private function renderSuccess(object $lead): void
+    {
+        $e = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
+        $freebieBtn = '';
+        if (!empty($lead->freebie_ref)) {
+            $label = ($lead->freebie_type === 'video_course') ? 'Zum Videokurs →' : 'PDF herunterladen ↓';
+            $target = (strpos((string)$lead->freebie_ref, 'http') === 0 || $lead->freebie_type === 'video_course') ? ' target="_blank" rel="noopener"' : '';
+            $freebieBtn = '<a href="' . $e($lead->freebie_ref) . '" class="btn"' . $target . '>' . $label . '</a>';
+        }
+        $communityUrl = 'https://community.glulando.de/register?email=' . rawurlencode($lead->email);
+
+        $title = 'Bestätigt — dein Freebie ist freigeschaltet';
+        echo $this->head($title);
+        echo '<body><div class="card">';
+        echo '<div class="ok">✓</div>';
+        echo '<h1>Geschafft!</h1>';
+        echo '<p class="desc">Deine E-Mail ist bestätigt. ' . ($freebieBtn ? 'Hol dir jetzt dein kostenloses Praxis-Paket:' : 'Willkommen — schön, dass du dabei bist.') . '</p>';
+        echo $freebieBtn;
+        echo '<a href="' . $e($communityUrl) . '" class="btn btn-2">Jetzt der Community beitreten</a>';
+        echo '<p class="foot">Powered by <a href="https://glulando.de">glulando</a></p>';
+        echo '</div></body></html>';
+    }
+
+    private function renderError(string $msg): void
+    {
+        echo $this->head('Bestätigung fehlgeschlagen');
+        echo '<body><div class="card">';
+        echo '<div class="ok" style="color:#ef4444">!</div>';
+        echo '<h1>Hoppla</h1>';
+        echo '<p class="desc">' . htmlspecialchars($msg, ENT_QUOTES, 'UTF-8') . '</p>';
+        echo '<a href="https://glulando.de/ratgeber/" class="btn">Zur Ratgeber-Übersicht</a>';
+        echo '<p class="foot">Powered by <a href="https://glulando.de">glulando</a></p>';
+        echo '</div></body></html>';
+    }
+
+    private function head(string $title): string
+    {
+        $t = htmlspecialchars($title, ENT_QUOTES, 'UTF-8');
+        if (!headers_sent()) header('Content-Type: text/html; charset=UTF-8');
+        return <<<HTML
+<!DOCTYPE html><html lang="de"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>{$t}</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,'Inter',sans-serif;background:#0F172A;color:#E2E8F0;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:24px}
+.card{background:#1E293B;border-radius:24px;padding:40px 32px;max-width:420px;width:100%;text-align:center;box-shadow:0 25px 60px rgba(0,0,0,.4)}
+.ok{font-size:54px;line-height:1;color:#10b981;font-weight:800;margin-bottom:8px}
+h1{font-size:22px;font-weight:800;margin-bottom:10px}
+.desc{font-size:14.5px;color:#94A3B8;line-height:1.6;margin-bottom:22px}
+.btn{display:block;width:100%;padding:15px;background:#a48530;color:#fff;font-size:16px;font-weight:700;border-radius:14px;text-decoration:none;margin-bottom:12px;transition:transform .15s,opacity .15s}
+.btn:hover{opacity:.92;transform:translateY(-1px)}
+.btn-2{background:transparent;border:1.5px solid #334155;color:#E2E8F0}
+.foot{margin-top:10px;font-size:12px;color:#475569}
+.foot a{color:#a48530;text-decoration:none}
+@media(max-width:480px){.card{padding:28px 20px;border-radius:20px}h1{font-size:19px}}
+</style></head>
+HTML;
+    }
+}
