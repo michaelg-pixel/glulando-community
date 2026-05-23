@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — SeoIndexingService v1.0
+ * glulando.de — SeoIndexingService v1.1
  *
  * Meldet neue/aktualisierte Ratgeber-URLs an Google (schnellere Indexierung).
  *   1. Google Indexing-API (URL_UPDATED) — wenn Service-Account-JSON in
@@ -9,6 +9,11 @@
  *
  * Ohne Konfiguration: kompletter no-op (kein Fehler). Sitemap allein reicht
  * für Indexierung, der Ping beschleunigt nur.
+ *
+ * v1.1 23.05.2026: + mintToken($scope) — oeffentlicher OAuth-Token-Helper fuer
+ *      DENSELBEN Service-Account, damit der SeoHealthCheckService die Search-
+ *      Console-API (Scope webmasters.readonly) nutzen kann, ohne den JWT-Code
+ *      zu duplizieren. accessToken() nimmt jetzt einen Scope-Parameter.
  *
  * Hinweis: Die Indexing-API ist offiziell für JobPosting/BroadcastEvent
  * gedacht, funktioniert in der Praxis aber breit als Crawl-Beschleuniger.
@@ -55,6 +60,18 @@ class SeoIndexingService
         return true;
     }
 
+    /**
+     * Mintet ein OAuth-Access-Token fuer den konfigurierten Service-Account
+     * mit einem beliebigen Scope (z.B. webmasters.readonly).
+     * @return string|null  null wenn SA nicht konfiguriert / Fehler.
+     */
+    public static function mintToken(string $scope): ?string
+    {
+        $sa = self::loadServiceAccount();
+        if (!$sa) return null;
+        return self::accessToken($sa, $scope);
+    }
+
     // ─── Service-Account / OAuth ──────────────────────────────────────────────
 
     private static function loadServiceAccount(): ?array
@@ -73,13 +90,13 @@ class SeoIndexingService
         return $json;
     }
 
-    private static function accessToken(array $sa): ?string
+    private static function accessToken(array $sa, string $scope = self::SCOPE): ?string
     {
         $now = time();
         $header = self::b64url(json_encode(['alg' => 'RS256', 'typ' => 'JWT']));
         $claim = self::b64url(json_encode([
             'iss'   => $sa['client_email'],
-            'scope' => self::SCOPE,
+            'scope' => $scope,
             'aud'   => self::TOKEN_URL,
             'iat'   => $now,
             'exp'   => $now + 3600,
