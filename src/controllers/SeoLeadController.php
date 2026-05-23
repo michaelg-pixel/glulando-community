@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — SeoLeadController v1.2
+ * glulando.de — SeoLeadController v1.3
+ * v1.3 23.05.2026: Confirm armt die Nurture-Strecke — bei DOI-Bestaetigung
+ *       wird nurture_step=0 + nurture_next_at=NOW()+3 Tage gesetzt. Der
+ *       SeoNurtureRunner (daily) versendet danach bis zu 10 Mails alle 3 Tage,
+ *       jede mit Community-CTA. Stop bei converted_to_user_id oder Abmeldung.
  * v1.2 23.05.2026: Community-Button auf der Confirm-Erfolgsseite haengt jetzt
  *       &src=seo_lead an die /register-URL (Funnel-Brücke + Attribution).
  *       Lead wird NICHT automatisch Member — der aufklaerende, getrackte
@@ -109,7 +113,11 @@ class SeoLeadController
                 $this->renderError('Dieser Bestätigungslink ist abgelaufen. Fordere das Freebie bitte erneut an.');
                 return;
             }
-            $this->db->execute("UPDATE seo_leads SET confirmed_at = NOW() WHERE id = ?", [$lead->id]);
+            // v1.3: confirmen + Nurture-Strecke armen (erste Mail in 3 Tagen).
+            $this->db->execute(
+                "UPDATE seo_leads SET confirmed_at = NOW(), nurture_step = 0, nurture_next_at = DATE_ADD(NOW(), INTERVAL 3 DAY) WHERE id = ?",
+                [$lead->id]
+            );
             $name = $lead->name ?: 'Hallo';
             try { (new AutoresponderService())->subscribe(self::SEO_WEBAPP_ID, $lead->email, $name); }
             catch (\Throwable $e) { error_log('[SeoLead] subscribe failed: ' . $e->getMessage()); }
