@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Email Verify Controller v1.1
+ * glulando.de — Email Verify Controller v1.2
+ * v1.2 23.05.2026: + SEO-Lead Conversion-Tracking. Wenn die verifizierte
+ *        E-Mail einem offenen seo_leads-Eintrag entspricht, wird
+ *        converted_to_user_id gesetzt (rein statistisch, fail-silent,
+ *        keine rechtliche Funktion). Schliesst die Funnel-Brücke
+ *        Ratgeber-Lead -> bewusster /register-Consent -> Member.
  * v1.1: + Mailjet Contact-List Sync nach erfolgreichem Double-Opt-in
  *        (Member landet automatisch in Liste "Glulando" / ID 10583213)
  *
@@ -77,6 +82,11 @@ class EmailVerifyController
         } catch (\Throwable $e) {
             error_log('[EmailVerify] Mailjet contact-list sync failed u#' . $fullUser->id . ': ' . $e->getMessage());
         }
+
+        // v1.2: SEO-Lead Conversion-Tracking — rein statistisch, fail-silent.
+        // Verknuepft einen offenen Ratgeber-Lead mit dem jetzt verifizierten
+        // Member. Keine rechtliche Funktion (Consent kam ueber /register).
+        $this->trackSeoLeadConversion((string)$fullUser->email, (int)$fullUser->id);
 
         $accessToken = $this->auth->createAccessToken($fullUser);
         $refreshToken = $this->auth->createRefreshToken((int)$fullUser->id);
@@ -180,6 +190,25 @@ class EmailVerifyController
     }
 
     // ═══ PRIVATE ═══
+
+    /**
+     * v1.2: Setzt converted_to_user_id im passenden offenen Lead.
+     * Nur statistisch — keine Datenverarbeitung ueber das hinaus, was
+     * der Member ueber /register bereits bewusst eingewilligt hat.
+     */
+    private function trackSeoLeadConversion(string $email, int $userId): void
+    {
+        if ($email === '' || $userId <= 0) return;
+        try {
+            $this->db->execute(
+                "UPDATE seo_leads SET converted_to_user_id = ?
+                 WHERE email = ? AND converted_to_user_id IS NULL",
+                [$userId, strtolower($email)]
+            );
+        } catch (\Throwable $e) {
+            error_log('[EmailVerify] SEO-Lead conversion tracking failed u#' . $userId . ': ' . $e->getMessage());
+        }
+    }
 
     private function trackReferral(int $userId, int $webappId): void
     {
