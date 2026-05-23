@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KI-Einkommen Rechner – was bringt dir KI in Euro? | Glulando</title>
+<meta name="description" content="Berechne, wie viel Zeit und Geld dir KI bei wiederkehrenden Aufgaben spart. Realistischer ROI statt leerer Versprechen. Kostenlos, ohne Anmeldung.">
+<link rel="canonical" href="https://glulando.de/tools/ki-einkommen-rechner.html">
+<meta property="og:type" content="website">
+<meta property="og:title" content="KI-Einkommen Rechner – Glulando">
+<meta property="og:description" content="Wie viel Euro bringt dir KI durch gesparte Zeit? Jetzt realistisch berechnen.">
+<meta property="og:url" content="https://glulando.de/tools/ki-einkommen-rechner.html">
+<meta property="og:image" content="https://glulando.de/assets/og/ki-einkommen-rechner.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+:root{--gold:#c9a227;--gold-d:#a48530;--ink:#141310;--ink2:#3a372f;--bg:#fafaf7;--surface:#fff;--border:#e8e4d8;--mute:#7a7567;--r:16px}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);line-height:1.5;padding:18px}
+.wrap{max-width:560px;margin:0 auto}
+.head{text-align:center;margin-bottom:20px}
+.head h1{font-size:clamp(1.3rem,4vw,1.7rem);letter-spacing:-.01em}
+.head p{color:var(--mute);font-size:14px;margin-top:6px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:20px;box-shadow:0 2px 12px rgba(20,19,16,.04)}
+.field{margin-bottom:18px}
+.field label{display:flex;justify-content:space-between;align-items:baseline;font-size:14px;font-weight:600;margin-bottom:8px}
+.field label .val{color:var(--gold-d);font-weight:800;font-size:15px}
+.field input[type=number]{width:100%;padding:12px 14px;border:1px solid var(--border);border-radius:12px;font-size:16px;background:var(--bg);color:var(--ink)}
+.field input[type=number]:focus{outline:none;border-color:var(--gold);box-shadow:0 0 0 3px rgba(201,162,39,.18)}
+input[type=range]{width:100%;-webkit-appearance:none;height:6px;border-radius:6px;background:var(--border);outline:none;margin-top:4px}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;border-radius:50%;background:var(--gold);cursor:pointer;border:3px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.2)}
+input[type=range]::-moz-range-thumb{width:22px;height:22px;border-radius:50%;background:var(--gold);cursor:pointer;border:3px solid #fff}
+.result{background:var(--ink);color:#fff;border-radius:var(--r);padding:24px 20px;text-align:center;margin-top:4px}
+.result .lbl{font-size:13px;color:rgba(255,255,255,.7);text-transform:uppercase;letter-spacing:.04em}
+.result .big{font-size:clamp(2rem,8vw,2.8rem);font-weight:900;color:var(--gold);margin:6px 0 2px;letter-spacing:-.02em}
+.result .sub{font-size:13px;color:rgba(255,255,255,.6)}
+.breakdown{display:grid;grid-template-columns:1fr 1fr 1fr;gap:1px;background:var(--border);border-radius:12px;overflow:hidden;margin-top:16px}
+.breakdown div{background:var(--surface);padding:14px 8px;text-align:center}
+.breakdown .k{font-size:11px;color:var(--mute);text-transform:uppercase;letter-spacing:.03em}
+.breakdown .v{font-size:16px;font-weight:800;margin-top:4px}
+.note{font-size:12px;color:var(--mute);margin-top:14px;line-height:1.55;text-align:center}
+.cta{display:block;text-align:center;margin-top:18px;padding:14px;background:var(--gold);color:var(--ink);font-weight:800;font-size:15px;border-radius:12px;text-decoration:none}
+.brand{text-align:center;font-size:11px;color:var(--mute);margin-top:16px}
+.brand a{color:var(--gold-d);text-decoration:none}
+@media(max-width:420px){.breakdown{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <h1>KI-Einkommen Rechner</h1>
+    <p>Wie viel Euro bringt dir KI durch gesparte Zeit – realistisch gerechnet.</p>
+  </div>
+  <div class="card">
+    <div class="field">
+      <label for="tasks">Aufgaben pro Monat <span class="val" id="tasksV">20</span></label>
+      <input type="number" id="tasks" min="1" step="5" value="20" inputmode="numeric">
+    </div>
+    <div class="field">
+      <label for="mins">Minuten pro Aufgabe (ohne KI) <span class="val" id="minsV">30 Min</span></label>
+      <input type="number" id="mins" min="1" step="5" value="30" inputmode="numeric">
+    </div>
+    <div class="field">
+      <label for="save">Zeitersparnis durch KI <span class="val" id="saveV">60 %</span></label>
+      <input type="range" id="save" min="10" max="90" step="5" value="60">
+    </div>
+    <div class="field">
+      <label for="worth">Dein Stundenwert <span class="val" id="worthV">30 €</span></label>
+      <input type="number" id="worth" min="0" step="5" value="30" inputmode="numeric">
+    </div>
+
+    <div class="result">
+      <div class="lbl">Geldwert gesparte Zeit / Monat</div>
+      <div class="big" id="value">0 €</div>
+      <div class="sub" id="valueSub">entspricht 0 Std, die du anders nutzen kannst</div>
+    </div>
+
+    <div class="breakdown">
+      <div><div class="k">Gespart/Monat</div><div class="v" id="hsaved">0 Std</div></div>
+      <div><div class="k">Wert/Jahr</div><div class="v" id="yval">0 €</div></div>
+      <div><div class="k">Stundenwert</div><div class="v" id="hworth">0 €</div></div>
+    </div>
+
+    <p class="note">Der Geldwert zeigt, was deine gesparte Zeit wert ist (Zeit × Stundenwert) – kein garantiertes Zusatzeinkommen. Ob daraus echtes Geld wird, hängt davon ab, wie du die freie Zeit einsetzt. KI-Tool-Kosten sind nicht abgezogen.</p>
+
+    <a class="cta" href="https://community.glulando.de/register?topic=geld-verdienen-mit-ki" target="_top">Mit KI Geld verdienen – Community beitreten →</a>
+  </div>
+  <div class="brand">Kostenloses Tool von <a href="https://glulando.de/" target="_top">Glulando</a></div>
+</div>
+<script>
+(function(){
+  var $=function(id){return document.getElementById(id);};
+  var f=new Intl.NumberFormat('de-DE',{maximumFractionDigits:0});
+  var f1=new Intl.NumberFormat('de-DE',{maximumFractionDigits:1});
+  var els={tasks:$('tasks'),mins:$('mins'),save:$('save'),worth:$('worth')};
+  function eur(n){return f.format(Math.round(n))+' \u20AC';}
+  function calc(){
+    var tasks=Math.max(0,+els.tasks.value||0);
+    var mins=Math.max(0,+els.mins.value||0);
+    var save=+els.save.value;
+    var worth=Math.max(0,+els.worth.value||0);
+    var savedMin=tasks*mins*(save/100);
+    var savedH=savedMin/60;
+    var val=savedH*worth;
+    $('tasksV').textContent=f.format(tasks);
+    $('minsV').textContent=mins+' Min';
+    $('saveV').textContent=save+' %';
+    $('worthV').textContent=eur(worth);
+    $('value').textContent=eur(val);
+    $('valueSub').textContent='entspricht '+f1.format(savedH)+' Std, die du anders nutzen kannst';
+    $('hsaved').textContent=f1.format(savedH)+' Std';
+    $('yval').textContent=eur(val*12);
+    $('hworth').textContent=eur(worth);
+  }
+  Object.keys(els).forEach(function(k){els[k].addEventListener('input',calc);});
+  calc();
+})();
+</script>
+</body>
+</html>
