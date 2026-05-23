@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — Ratgeber-Seite (SSR) v1.6
+ * glulando.de — Ratgeber-Seite (SSR) v1.7
+ * v1.7 23.05.2026: BUGFIXES (Bug-Check).
+ *       - ratgeber_inline(): Link-URL wurde doppelt escaped (htmlspecialchars
+ *         im Callback, obwohl $s bereits escaped war) -> externe Links mit &
+ *         brachen. Inneres htmlspecialchars entfernt.
+ *       - JSON-LD: + JSON_HEX_TAG in allen 3 Schema-Bloecken -> kein
+ *         Ausbruch aus <script> falls ein Feld zufaellig "<" / "</script>" enthaelt.
  * v1.6 23.05.2026: MOBIL-FIX. Listen (* **Label:** Wert) wurden durch
  *       display:flex als anonymes Flex-Item in eine enge 2. Spalte gequetscht.
  *       Jetzt Block-Layout + absolut positioniertes Icon -> Text fliesst sauber,
@@ -93,11 +99,13 @@ function ratgeber_inline(string $s): string {
     $s = htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
     // **bold**
     $s = preg_replace('/\*\*(.+?)\*\*/', '<strong>$1</strong>', $s);
-    // [text](url)
+    // [text](url) — $url ist durch das obige htmlspecialchars bereits
+    // attribut-sicher escaped (& -> &amp;, " -> &quot;). KEIN erneutes
+    // Escapen hier (sonst Doppel-Escaping -> kaputte externe Links).
     $s = preg_replace_callback('/\[([^\]]+)\]\(([^)]+)\)/', function($m){
         $url = $m[2];
         $rel = (strpos($url, '/') === 0) ? '' : ' rel="noopener"';
-        return '<a href="' . htmlspecialchars($url, ENT_QUOTES) . '"' . $rel . '>' . $m[1] . '</a>';
+        return '<a href="' . $url . '"' . $rel . '>' . $m[1] . '</a>';
     }, $s);
     return $s;
 }
@@ -163,7 +171,7 @@ require __DIR__ . '/marketing/_layout-start.php';
     'author' => ['@type' => 'Person', 'name' => 'Michael Gluska', 'url' => 'https://glulando.de/ueber-uns'],
     'publisher' => ['@type' => 'Organization', 'name' => 'Glulando', 'url' => 'https://glulando.de'],
     'mainEntityOfPage' => $canonical,
-], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?></script>
+], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) ?></script>
 <script type="application/ld+json"><?= json_encode([
     '@context' => 'https://schema.org',
     '@type' => 'BreadcrumbList',
@@ -173,7 +181,7 @@ require __DIR__ . '/marketing/_layout-start.php';
         ['@type'=>'ListItem','position'=>3,'name'=>$siloLabel,'item'=>'https://glulando.de/ratgeber/'.rawurlencode($silo).'/'],
         ['@type'=>'ListItem','position'=>4,'name'=>$h1,'item'=>$canonical],
     ],
-], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?></script>
+], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) ?></script>
 <?php if ($faqItems): ?>
 <script type="application/ld+json"><?= json_encode([
     '@context' => 'https://schema.org',
@@ -182,7 +190,7 @@ require __DIR__ . '/marketing/_layout-start.php';
         '@type'=>'Question','name'=>$f['q'],
         'acceptedAnswer'=>['@type'=>'Answer','text'=>$f['a']],
     ], $faqItems),
-], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?></script>
+], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) ?></script>
 <?php endif; ?>
 
 <style>
