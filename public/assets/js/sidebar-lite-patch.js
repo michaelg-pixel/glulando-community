@@ -1,5 +1,10 @@
 /**
- * glulando — Sidebar Lite Patch v2.11 (12.05.2026)
+ * glulando — Sidebar Lite Patch v2.12 (23.05.2026)
+ * v2.12: + SuperAdmin-Link "SEO-Ratgeber" (/superadmin/seo) in INHALT-Sektion,
+ *        kanonisch im Nav-Builder. Fix: Link fehlte im mobilen Menue, weil er
+ *        zuvor nur per superadmin-sidebar-seo-patch.js (Observer) nachinjiziert
+ *        wurde und der Rebuild ihn auf Mobile wegrace'te. Jetzt fest in der
+ *        Quelle -> Desktop + Mobile identisch. Version-Bump erzwingt Rebuild.
  * v2.11: + SuperAdmin-Link "Angebote / Features" (/superadmin/features) zwischen
  *        "Plans & Billing" und "AI-Fallback". Version-Bump damit BUILT_HASH greift.
  * v2.10: BUGFIX — icon('video') returnt "flex"-Strings, durch Emoji ersetzt fuer
@@ -13,7 +18,7 @@
 
     var REBUILD_GUARD = false;
     var BUILT_HASH = '';
-    var BUILT_FLAG = 'data-lite-built-v211';
+    var BUILT_FLAG = 'data-lite-built-v212';
 
     var LITE_MEMBER_HREFS = [
         '/dashboard', '/feed', '/support', '/profile', '/rewards', '/courses',
@@ -62,6 +67,7 @@
                 lnk('/superadmin/partners', 'share', 'Affiliate-Pool') +
                 '<div class="sidebar-section"><span>' + icon('video') + ' INHALT</span></div>' +
                 lnk('/superadmin/tutorial-videos', 'video', 'Tutorials') +
+                lnkEmoji('/superadmin/seo', '\u{1F4C8}', 'SEO-Ratgeber') +
                 lnk('/superadmin/support', 'headset', 'Support-Inbox') +
                 '<div class="sidebar-section"><span>' + icon('settings') + ' SYSTEM</span></div>' +
                 lnk('/superadmin/settings', 'settings', 'System');
@@ -114,7 +120,7 @@
         if (!nav) return;
         var html = buildHtml();
         if (!html) return;
-        var hash = 'v211_' + html.length;
+        var hash = 'v212_' + html.length;
         if (BUILT_HASH === hash && nav.getAttribute(BUILT_FLAG) === '1') {
             cleanupMemberLeaks();
             return;
@@ -124,7 +130,8 @@
             nav.innerHTML = html;
             ['data-lite-built','data-lite-built-v23','data-lite-built-v24',
              'data-lite-built-v25','data-lite-built-v26','data-lite-built-v27',
-             'data-lite-built-v28','data-lite-built-v29','data-lite-built-v210']
+             'data-lite-built-v28','data-lite-built-v29','data-lite-built-v210',
+             'data-lite-built-v211']
                 .forEach(function(a){ nav.removeAttribute(a); });
             nav.setAttribute(BUILT_FLAG, '1');
             BUILT_HASH = hash;
@@ -163,7 +170,7 @@
         Router.resolve = async function () {
             var nav = document.querySelector('.sidebar-nav');
             if (nav) {
-                ['data-lite-built-v211','data-lite-built-v210','data-lite-built-v29','data-lite-built-v28',
+                ['data-lite-built-v212','data-lite-built-v211','data-lite-built-v210','data-lite-built-v29','data-lite-built-v28',
                  'data-lite-built','data-lite-built-v23','data-lite-built-v24',
                  'data-lite-built-v25','data-lite-built-v26','data-lite-built-v27']
                     .forEach(function(a){ nav.removeAttribute(a); });
@@ -197,7 +204,7 @@
     window.addEventListener('popstate', function () {
         var nav = document.querySelector('.sidebar-nav');
         if (nav) {
-            ['data-lite-built-v211','data-lite-built-v210','data-lite-built-v29','data-lite-built-v28',
+            ['data-lite-built-v212','data-lite-built-v211','data-lite-built-v210','data-lite-built-v29','data-lite-built-v28',
              'data-lite-built','data-lite-built-v23','data-lite-built-v24',
              'data-lite-built-v25','data-lite-built-v26','data-lite-built-v27']
                 .forEach(function(a){ nav.removeAttribute(a); });
@@ -206,5 +213,5 @@
         setTimeout(rebuildSidebar, 50);
     });
 
-    console.log('[Sidebar-Lite] v2.11 \u2014 + SuperAdmin Angebote/Features');
+    console.log('[Sidebar-Lite] v2.12 \u2014 + SuperAdmin SEO-Ratgeber (Mobile-Parity)');
 })();
