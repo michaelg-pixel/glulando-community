@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — SeoLeadController v1.3
+ * glulando.de — SeoLeadController v1.4
+ * v1.4 23.05.2026: Freebie-Button-Label richtet sich nach der tatsaechlichen
+ *       Dateiendung von freebie_ref: .pdf → "PDF herunterladen ↓",
+ *       .html/.htm → "Anleitung öffnen ↓" (HTML-Fallback ohne wkhtmltopdf),
+ *       video_course → "Zum Videokurs →". Behebt irrefuehrendes "PDF"-Label.
  * v1.3 23.05.2026: Confirm armt die Nurture-Strecke — bei DOI-Bestaetigung
  *       wird nurture_step=0 + nurture_next_at=NOW()+3 Tage gesetzt. Der
  *       SeoNurtureRunner (daily) versendet danach bis zu 10 Mails alle 3 Tage,
@@ -176,9 +180,17 @@ class SeoLeadController
 
         $freebieBtn = '';
         if (!empty($lead->freebie_ref)) {
-            $label = ($lead->freebie_type === 'video_course') ? 'Zum Videokurs →' : 'PDF herunterladen ↓';
-            $target = (strpos((string)$lead->freebie_ref, 'http') === 0 || $lead->freebie_type === 'video_course') ? ' target="_blank" rel="noopener"' : '';
-            $freebieBtn = '<a href="' . $e($lead->freebie_ref) . '" class="btn"' . $target . '>' . $label . '</a>';
+            $ref = (string)$lead->freebie_ref;
+            // v1.4: Label nach echtem Typ/Endung — kein irrefuehrendes "PDF" bei HTML-Fallback.
+            if ($lead->freebie_type === 'video_course') {
+                $label = 'Zum Videokurs →';
+            } elseif (preg_match('/\.html?(\?|$)/i', $ref)) {
+                $label = 'Anleitung öffnen ↓';
+            } else {
+                $label = 'PDF herunterladen ↓';
+            }
+            $target = (strpos($ref, 'http') === 0 || $lead->freebie_type === 'video_course') ? ' target="_blank" rel="noopener"' : '';
+            $freebieBtn = '<a href="' . $e($ref) . '" class="btn"' . $target . '>' . $label . '</a>';
         }
 
         $courseBtn = '';
