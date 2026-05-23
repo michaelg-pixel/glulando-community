@@ -1,6 +1,7 @@
 <?php
 /**
- * Marketing Layout Start v4.1 — Register-Button im Header entfernt
+ * Marketing Layout Start v4.2 — + Ratgeber-Link in Top-Navigation
+ * v4.2: Nav-Link "Ratgeber" (/ratgeber/) neben Partner ergaenzt (SEO-Hub).
  * v4.1: Header-CTA "Kostenlos beitreten" raus (community.glulando.de/register), nur noch Login.
  * v4.0: Mega-Menu auf 8 Lite-Features reduziert (2 Spalten statt 4).
  */
@@ -156,6 +157,7 @@ ul.checks li::before{content:"✓";flex-shrink:0;width:18px;height:18px;border-r
       <a href="/ki-coach" class="nav-link <?= $activeNav==='ki-coach'?'active':'' ?>">KI-Coach</a>
       <a href="/preise" class="nav-link <?= $activeNav==='pricing'?'active':'' ?>">Preise</a>
       <a href="/demo" class="nav-link <?= $activeNav==='demo'?'active':'' ?>">Demo</a>
+      <a href="/ratgeber/" class="nav-link <?= $activeNav==='ratgeber'?'active':'' ?>">Ratgeber</a>
       <a href="/partner" class="nav-link">Partner</a>
     </div>
     <div class="nav-cta">
