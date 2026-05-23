@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Route Loader v10.24 (Lite)
+ * glulando.de — Route Loader v10.25 (Lite)
+ * v10.25 23.05.2026: + routes-superadmin-seo.php (SEO-Leadgen-Steuerung:
+ *         Seiten/Generierung/DataForSEO + Freebie-Kurs-CRUD, Superadmin).
  * v10.24 23.05.2026: + routes-seo-lead.php (public Conversion-Funnel der
  *         Ratgeber-Seiten: POST /api/seo-lead Opt-in + GET /api/seo-lead/confirm
  *         DOI-Bestätigung -> Freebie). Isoliert vom Signup-DOI.
@@ -111,6 +113,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-admin-link-validator.php')($router);
     (require $dir . '/routes-superadmin.php')($router);
     (require $dir . '/routes-superadmin-platform-courses.php')($router);
+    (require $dir . '/routes-superadmin-seo.php')($router); // v10.25
 
     // === UPLOADS ===
     (require $dir . '/routes-avatar.php')($router);
