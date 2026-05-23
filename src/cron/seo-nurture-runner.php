@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — SEO-Lead Nurture-Runner v1.0 (23.05.2026)
+ * glulando.de — SEO-Lead Nurture-Runner v1.1 (23.05.2026)
  *
  * Versendet die Vertrauens-/Nurture-Mailstrecke an bestaetigte SEO-Leads:
  *   - alle 3 Tage 1 Mail, max. 10 Schritte
@@ -11,15 +11,19 @@
  *        nurture_next_at = NOW()+3 Tage, nurture_step = 0.
  *
  * Stop-Bedingungen: step >= 10, converted_to_user_id gesetzt (Lead wurde
- *        Member), oder Abmeldung (MailService prueft isUnsubscribed selbst).
+ *        Member), oder Abmeldung (explizit geprueft → nurture_next_at=NULL).
  *
- * Aufruf: daily aus src/cron/run.php → runSeoNurture()
+ * v1.1: + expliziter Unsub-Check (Abgemeldete sauber beenden statt taeglich
+ *         neu zu versuchen). + Name im Body HTML-escaped. + naechster Termin
+ *         DB-seitig (NOW()) statt PHP-date() → keine TZ-Differenz zum Confirm.
  *
- * MailService::send() uebernimmt Unsub-Check, Legal-Footer, List-Unsubscribe.
+ * Aufruf: daily aus src/cron/run.php (via seo-autopilot-runner.php) → runSeoNurture()
+ * MailService::send() uebernimmt zusaetzlich Unsub-Check, Legal-Footer, List-Unsubscribe.
  */
 
 use Glulando\Core\Database;
 use Glulando\Services\MailService;
+use Glulando\Services\UnsubscribeService;
 
 function runSeoNurture(): void
 {
@@ -41,9 +45,16 @@ function runSeoNurture(): void
         if (empty($leads)) { return; }
 
         $mail = new MailService();
-        $sent = 0; $skipped = 0;
+        $sent = 0; $skipped = 0; $stopped = 0;
 
         foreach ($leads as $l) {
+            // Abgemeldete sauber beenden (statt taeglich erfolglos zu retryen).
+            if (UnsubscribeService::isUnsubscribed($l->email)) {
+                $db->execute("UPDATE seo_leads SET nurture_next_at = NULL WHERE id = ?", [$l->id]);
+                $stopped++;
+                continue;
+            }
+
             $step = (int)$l->nurture_step + 1;
             $silo = $l->silo ?: 'default';
 
@@ -69,8 +80,8 @@ function runSeoNurture(): void
                 continue;
             }
 
-            $name    = $l->name ?: 'Hallo';
-            $subject = seoNurtureVars($tpl->subject, $name);
+            $name     = $l->name ?: 'Hallo';
+            $subject  = seoNurtureVars($tpl->subject, $name);
             $bodyHtml = seoNurtureRenderBody($tpl->body_md, $name, (string)$l->email);
 
             $ok = false;
@@ -81,15 +92,14 @@ function runSeoNurture(): void
             }
 
             if ($ok) {
-                $next = $step >= 10 ? null : date('Y-m-d H:i:s', time() + 3 * 86400);
-                $db->execute(
-                    "UPDATE seo_leads SET nurture_step = ?, nurture_next_at = ? WHERE id = ?",
-                    [$step, $next, $l->id]
-                );
+                if ($step >= 10) {
+                    $db->execute("UPDATE seo_leads SET nurture_step = ?, nurture_next_at = NULL WHERE id = ?", [$step, $l->id]);
+                } else {
+                    $db->execute("UPDATE seo_leads SET nurture_step = ?, nurture_next_at = DATE_ADD(NOW(), INTERVAL 3 DAY) WHERE id = ?", [$step, $l->id]);
+                }
                 $sent++;
             } else {
-                // Versand fehlgeschlagen ODER abgemeldet → in 1 Tag erneut (Step bleibt).
-                // Abgemeldete laufen so still aus (send() liefert dauerhaft false), kein Spam.
+                // Transienter Fehler (z.B. Mailjet down) → in 1 Tag erneut, Step bleibt.
                 $db->execute(
                     "UPDATE seo_leads SET nurture_next_at = DATE_ADD(NOW(), INTERVAL 1 DAY) WHERE id = ?",
                     [$l->id]
@@ -98,15 +108,15 @@ function runSeoNurture(): void
             }
         }
 
-        if ($sent > 0 || $skipped > 0) {
-            echo "  SEO-Nurture: {$sent} gesendet, {$skipped} verschoben\n";
+        if ($sent > 0 || $skipped > 0 || $stopped > 0) {
+            echo "  SEO-Nurture: {$sent} gesendet, {$skipped} verschoben, {$stopped} beendet\n";
         }
     } catch (\Throwable $e) {
         echo '  SEO-Nurture Error: ' . $e->getMessage() . "\n";
     }
 }
 
-/** Platzhalter ersetzen ({{name}}). */
+/** Platzhalter ersetzen ({{name}} / {name}). */
 function seoNurtureVars(string $text, string $name): string
 {
     return str_replace(['{{name}}', '{name}'], $name, $text);
@@ -115,12 +125,12 @@ function seoNurtureVars(string $text, string $name): string
 /**
  * Minimaler Markdown→HTML-Renderer fuer admin-verfasste Inhalte + Community-CTA.
  * Unterstuetzt: Absaetze (Leerzeile), **fett**, [text](url), Zeilenumbruch.
- * Inhalt ist vertrauenswuerdig (SuperAdmin), daher kein Escaping des Markups,
- * aber {{name}} wird vorher ersetzt.
+ * body_md ist vertrauenswuerdig (SuperAdmin) → Markup bleibt. Der {{name}}-Wert
+ * stammt aus User-Input und wird daher VOR dem Einsetzen HTML-escaped.
  */
 function seoNurtureRenderBody(string $md, string $name, string $email): string
 {
-    $md = seoNurtureVars($md, $name);
+    $md = seoNurtureVars($md, htmlspecialchars($name, ENT_QUOTES, 'UTF-8'));
 
     $blocks = preg_split('/\n\s*\n/', trim($md));
     $html = '';
