@@ -1,11 +1,14 @@
 <?php
 /**
- * glulando.de — SeoGeneratorService v1.0
+ * glulando.de — SeoGeneratorService v1.1
  * Generiert eine Ratgeber-Seite (seo_pages) aus Keyword (+ optional YouTube-Video):
  *   1. Content via Gemini (aus Transkript ODER Keyword) → strukturiertes JSON
  *   2. Titelbild via fal.ai Flux schnell → public/uploads/seo/{id}.jpg
  *   3. Interne Silo-Links injizieren (Pillar + Geschwister)
  *   4. Quality-Gate → status=live (bestanden) oder draft (durchgefallen)
+ *
+ * v1.1 23.05.2026: + Stil-Verankerung im System-Prompt (Direkt/Story ohne Hype, YMYL-sicher).
+ *                  + Robusteres fal.ai-Response-Parsing (images[] auf mehreren Pfaden).
  *
  * Eigenständig — wird von Cron/SuperAdmin angestoßen. Berührt keinen Altcode.
  * webappId default 1 = Michaels primäre Community (Plattform-Keys, nicht geblockt).
@@ -121,7 +124,7 @@ class SeoGeneratorService
             'systemInstruction' => ['parts' => [['text' => $system]]],
             'contents' => [['parts' => [['text' => $user]]]],
             'generationConfig' => [
-                'temperature' => 0.6,
+                'temperature' => 0.7,
                 'maxOutputTokens' => 8192,
                 'responseMimeType' => 'application/json',
             ],
@@ -162,25 +165,39 @@ class SeoGeneratorService
         return $data;
     }
 
+    /**
+     * System-Prompt v1.1 — Direkt/Story-Stil OHNE Hype (YMYL-sicher).
+     * Identisch über alle Seiten → später Context-Caching möglich.
+     */
     private function systemPrompt(): string
     {
-        // Identisch über alle Seiten → später Context-Caching möglich.
-        return "Du bist ein erfahrener deutscher SEO-Redakteur für seriöse Ratgeber zum Thema "
-            . "Online Geld verdienen (DACH-Markt). Schreibe hochwertigen, einzigartigen Content.\n\n"
-            . "REGELN:\n"
-            . "- Mindestens 900 Wörter, einzigartig, sachlich, vertrauenswürdig (YMYL).\n"
-            . "- KEINE 'schnell reich werden'-Versprechen. Realistische, ehrliche Zahlen.\n"
-            . "- Das Ziel-Keyword MUSS in der H1 und im ersten Absatz (Intro) vorkommen.\n"
-            . "- Saubere Gliederung: H1 (1x), dann mehrere H2/H3. Markdown-Format.\n"
-            . "- Mindestens eine echte Vergleichstabelle ODER Beispielrechnung (Markdown-Tabelle).\n"
-            . "- Deutsche Sprache, Du-Ansprache, mobil-lesbar (kurze Absätze).\n\n"
+        return "Du bist ein erfahrener deutscher Online-Marketing-Redakteur. Du schreibst seriöse, "
+            . "hochwertige Ratgeber zum Thema Online Geld verdienen (DACH-Markt).\n\n"
+            . "SCHREIBSTIL (verbindlich):\n"
+            . "- Direkte, persönliche Du-Ansprache. Sprich den Leser an wie ein erfahrener Mentor, der "
+            . "es ehrlich meint — nicht wie ein Verkäufer.\n"
+            . "- Storytelling-Einstieg: Beginne mit dem Problem/der Situation des Lesers ('Du kennst das "
+            . "vielleicht…'), nicht mit einer trockenen Definition.\n"
+            . "- Klare, kurze Sätze. Konkrete Beispiele und Zahlen statt Floskeln.\n"
+            . "- Spannungsbogen: Problem → warum die meisten scheitern → konkreter Weg → realistische Erwartung.\n"
+            . "- Aktiv, lebendig, motivierend — aber bodenständig und glaubwürdig.\n\n"
+            . "ABSOLUTE TABUS (sonst Google-Abstrafung in dieser Nische):\n"
+            . "- KEINE 'schnell reich werden'-, 'mühelos', 'garantiert', 'über Nacht'-Versprechen.\n"
+            . "- KEINE unrealistischen Einkommenszahlen. Immer ehrlich: Aufwand, Zeit, Risiko benennen.\n"
+            . "- Kein reißerischer Hype, keine Übertreibungen, keine leeren Marketing-Phrasen.\n\n"
+            . "QUALITÄT & SEO:\n"
+            . "- Mindestens 900 Wörter, einzigartig, vertrauenswürdig (YMYL).\n"
+            . "- Das Ziel-Keyword MUSS in der H1 und im ersten Absatz (Intro) natürlich vorkommen.\n"
+            . "- Saubere Gliederung: H1 (genau 1x), dann mehrere H2/H3. Markdown-Format.\n"
+            . "- Mindestens eine echte Vergleichstabelle ODER Beispielrechnung (Markdown-Tabelle mit |).\n"
+            . "- Mobil-lesbar: kurze Absätze (2-4 Sätze), Zwischenüberschriften, gelegentlich Aufzählungen.\n\n"
             . "Antworte AUSSCHLIESSLICH mit gültigem JSON in genau dieser Struktur:\n"
             . "{\n"
             . "  \"h1\": \"...\",\n"
             . "  \"meta_title\": \"max 60 Zeichen, Keyword vorne\",\n"
-            . "  \"meta_desc\": \"max 155 Zeichen, mit Keyword\",\n"
+            . "  \"meta_desc\": \"max 155 Zeichen, mit Keyword, neugierig machend\",\n"
             . "  \"content_md\": \"vollständiger Markdown-Artikel ab H1\",\n"
-            . "  \"image_prompt\": \"englischer Prompt für ein passendes Titelbild, kein Text im Bild\",\n"
+            . "  \"image_prompt\": \"englischer Prompt für ein passendes Titelbild, modern, clean, kein Text im Bild\",\n"
             . "  \"image_alt\": \"deutscher Alt-Text fürs Bild\",\n"
             . "  \"faq\": [{\"q\":\"Frage\",\"a\":\"Antwort\"}, ...4 Stück]\n"
             . "}";
@@ -190,28 +207,46 @@ class SeoGeneratorService
 
     private function generateImage(int $pageId, array $data): array
     {
+        $alt = $data['image_alt'] ?? '';
         $falKey = IntegrationKeyHelper::getKeySafe('fal', $this->webappId);
-        if ($falKey === '') return [null, $data['image_alt'] ?? ''];
+        if ($falKey === '') { error_log("[SeoGen] Kein fal-Key p#{$pageId}"); return [null, $alt]; }
 
         $prompt = $data['image_prompt'] ?? ('clean modern illustration about ' . ($data['h1'] ?? 'online income'));
         try {
             $fal = new FalAiService($falKey, 90);
             $res = $fal->generateImage($prompt, ['model' => 'fal-ai/flux/schnell', 'size' => 'landscape_16_9']);
-            $url = $res['data']['images'][0]['url'] ?? '';
-            if (!$res['success'] || $url === '') return [null, $data['image_alt'] ?? ''];
+
+            if (empty($res['success'])) {
+                error_log("[SeoGen] fal-Fehler p#{$pageId}: " . ($res['error'] ?? 'unbekannt'));
+                return [null, $alt];
+            }
+
+            // Robustes Auslesen — URL kann auf mehreren Pfaden liegen
+            $d = $res['data'] ?? [];
+            $url = $d['images'][0]['url']
+                ?? $d['image']['url']
+                ?? $d['images'][0]
+                ?? ($d['output'][0] ?? '')
+                ?? '';
+            if (!is_string($url) || $url === '') {
+                error_log("[SeoGen] fal: keine URL in Response p#{$pageId}: " . json_encode(array_keys($d)));
+                return [null, $alt];
+            }
 
             $bytes = @file_get_contents($url);
-            if ($bytes === false) return [null, $data['image_alt'] ?? ''];
+            if ($bytes === false) { error_log("[SeoGen] Bild-Download fehl p#{$pageId}"); return [null, $alt]; }
 
             $dir = __DIR__ . '/../../public/uploads/seo';
             if (!is_dir($dir)) @mkdir($dir, 0775, true);
-            $file = "{$dir}/{$pageId}.jpg";
-            if (@file_put_contents($file, $bytes) === false) return [null, $data['image_alt'] ?? ''];
+            if (!is_writable($dir)) { error_log("[SeoGen] Ordner nicht beschreibbar: {$dir}"); return [null, $alt]; }
 
-            return ["/uploads/seo/{$pageId}.jpg", $data['image_alt'] ?? ''];
+            $file = "{$dir}/{$pageId}.jpg";
+            if (@file_put_contents($file, $bytes) === false) { error_log("[SeoGen] Schreiben fehl p#{$pageId}"); return [null, $alt]; }
+
+            return ["/uploads/seo/{$pageId}.jpg", $alt];
         } catch (\Throwable $e) {
-            error_log("[SeoGen] Bild fehlgeschlagen p#{$pageId}: " . $e->getMessage());
-            return [null, $data['image_alt'] ?? ''];
+            error_log("[SeoGen] Bild-Ausnahme p#{$pageId}: " . $e->getMessage());
+            return [null, $alt];
         }
     }
 
