@@ -1,11 +1,14 @@
 <?php
 /**
- * glulando.de — SeoAutoPilotService v1.0
+ * glulando.de — SeoAutoPilotService v1.1
  *
  * Voll-automatischer SEO-Motor (täglicher Cron). Pro Lauf:
  *   1. Discovery: zu wenig Keyword-Vorrat im Silo? → DataForSEO holt Longtails
  *   2. Generierung: bis zu N keyword_ready-Seiten generieren (Gemini + Bild)
  *   3. Auto-Publish: Quality-Gate entscheidet live/draft (im Generator)
+ *   4. Google-Ping je live-Seite (best-effort, no-op ohne Service-Account)
+ *
+ * v1.1 23.05.2026: + Google Indexing-Ping je live-Seite.
  *
  * SICHERUNGEN (Master-Plan §8 — Penalty-Schutz):
  *   - Not-Aus: platform_settings seo_autopilot_enabled = 'false' → kompletter Stopp
@@ -74,7 +77,7 @@ class SeoAutoPilotService
             $gen = new SeoGeneratorService(self::PLATFORM_WEBAPP_ID);
             $placeholders = implode(',', array_fill(0, count($silos), '?'));
             $pending = $this->db->query(
-                "SELECT id, silo FROM seo_pages
+                "SELECT id, silo, slug FROM seo_pages
                  WHERE status = 'keyword_ready' AND silo IN ({$placeholders})
                  ORDER BY (search_volume IS NULL), search_volume DESC, id ASC
                  LIMIT {$perDay}",
@@ -92,7 +95,12 @@ class SeoAutoPilotService
                         $this->db->execute("UPDATE seo_pages SET status = 'draft' WHERE id = ?", [$p->id]);
                         $status = 'draft';
                     }
-                    if ($status === 'live') $out['live']++; else $out['draft']++;
+                    if ($status === 'live') {
+                        $out['live']++;
+                        $this->pingGoogle((int)$p->id);
+                    } else {
+                        $out['draft']++;
+                    }
                     $out['silos'][$p->silo] = ($out['silos'][$p->silo] ?? 0) + 1;
                 } catch (\Throwable $e) {
                     error_log('[SeoAutoPilot] generate p#' . $p->id . ': ' . $e->getMessage());
@@ -107,6 +115,18 @@ class SeoAutoPilotService
     }
 
     // ─── Helpers ──────────────────────────────────────────────────────────────
+
+    private function pingGoogle(int $pageId): void
+    {
+        try {
+            $p = $this->db->queryOne("SELECT silo, slug FROM seo_pages WHERE id=?", [$pageId]);
+            if (!$p || empty($p->slug)) return;
+            $url = 'https://glulando.de/ratgeber/' . rawurlencode($p->silo) . '/' . rawurlencode($p->slug);
+            SeoIndexingService::pingUrl($url);
+        } catch (\Throwable $e) {
+            error_log('[SeoAutoPilot] pingGoogle p#' . $pageId . ': ' . $e->getMessage());
+        }
+    }
 
     private function countReady(string $silo): int
     {
