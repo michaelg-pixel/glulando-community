@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Ratgeber-Seite (SSR) v1.1
+ * glulando.de — Ratgeber-Seite (SSR) v1.2
+ * v1.2 23.05.2026: Silo-aware Community-CTA -> community.glulando.de/register
+ *       als warmer Direkt-CTA VOR dem Freebie-Opt-in. Dunkles Banner, mobil.
  * v1.1 23.05.2026: Toter #lead-CTA -> echtes Opt-in-Formular (PDF/Videokurs
  *       gegen E-Mail, DOI). POST /api/seo-lead, Honeypot, Inline-JS, mobil.
  * v1.0: Initial — rendert eine seo_pages-Zeile im Marketing-Design.
@@ -108,6 +110,17 @@ $leadSub        = $freebieIsVideo
     ? 'Trag deine E-Mail ein — du bekommst den passenden Videokurs sofort freigeschaltet. Kein Spam.'
     : 'Trag deine E-Mail ein — du bekommst die passende Schritt-für-Schritt-Anleitung als PDF, kostenlos. Kein Spam.';
 
+// Silo-aware Community-CTA (warmer Direkt-Weg -> Registrierung)
+$commMap = [
+    'online-geld-verdienen'   => ['Online-Geld-verdienen-Community', 'Tausch dich mit Leuten aus, die online Geld verdienen — KI-Experten posten täglich neue Methoden.'],
+    'geld-verdienen-mit-ki'   => ['KI-Business-Community', 'Tools, Prompts und Praxis rund ums Geldverdienen mit KI — täglich neuer Input.'],
+    'passives-einkommen'      => ['Passives-Einkommen-Community', 'Lern von anderen, die sich passive Einkommensströme aufbauen — konkret, ohne leere Versprechen.'],
+    'nebenjob'                => ['Nebenverdienst-Community', 'Seriöse Nebenjobs und Austausch mit Leuten, die nebenbei online dazuverdienen.'],
+    'affiliate-marketing'     => ['Affiliate-Marketing-Community', 'Die Community teilt täglich, was beim Affiliate wirklich funktioniert.'],
+    'online-business-starten' => ['Online-Business-Community', 'Bau dein Online-Business mit Gleichgesinnten auf — Schritt für Schritt.'],
+];
+$cm = $commMap[$silo] ?? ['Glulando Community', 'Werde Teil der Community und verdiene online Geld — mit KI-Unterstützung und echtem Austausch.'];
+
 // ── Meta für Layout ──────────────────────────────────────────────────────
 $meta = [
     'title'       => $page->meta_title ?: $h1,
@@ -182,6 +195,15 @@ require __DIR__ . '/marketing/_layout-start.php';
 .rg-authorbox .av{width:56px;height:56px;border-radius:50%;background:var(--gold);color:var(--ink);display:grid;place-items:center;font-weight:900;font-size:22px;flex-shrink:0}
 .rg-authorbox .name{font-weight:700;color:var(--ink);font-size:15px}
 .rg-authorbox .bio{font-size:13.5px;color:var(--mute);margin-top:3px;line-height:1.5}
+/* Community-CTA (warmer Direkt-Weg) */
+.rg-comm{display:flex;gap:18px;align-items:center;background:var(--ink);border-radius:var(--r);padding:24px;margin:36px 0;color:#fff}
+.rg-comm .ico{flex-shrink:0;width:48px;height:48px;border-radius:14px;background:var(--gold);color:var(--ink);display:grid;place-items:center;font-size:24px}
+.rg-comm .txt{flex:1;min-width:0}
+.rg-comm .txt b{display:block;font-size:1.15rem;margin-bottom:4px;color:#fff}
+.rg-comm .txt span{font-size:14px;color:rgba(255,255,255,.78);line-height:1.5}
+.rg-comm a.rg-comm-btn{flex-shrink:0;padding:13px 22px;background:var(--gold);color:var(--ink);font-weight:800;font-size:15px;border-radius:12px;white-space:nowrap;text-decoration:none;transition:transform .15s}
+.rg-comm a.rg-comm-btn:hover{transform:translateY(-1px)}
+@media(max-width:560px){.rg-comm{flex-direction:column;text-align:center;padding:22px}.rg-comm a.rg-comm-btn{width:100%}}
 /* Lead-Opt-in */
 .rg-lead{background:linear-gradient(135deg,var(--gold-bg),#fff);border:1px solid var(--gold);border-radius:var(--r);padding:28px 24px;margin:40px 0;scroll-margin-top:80px}
 .rg-lead h3{font-size:1.35rem;margin-bottom:8px}
@@ -236,6 +258,16 @@ require __DIR__ . '/marketing/_layout-start.php';
       <div class="bio">Gründer von Glulando und seit über 11 Jahren im Online-Marketing. Schreibt über seriöse Wege, online Geld zu verdienen — ohne leere Versprechen.</div>
     </div>
   </aside>
+
+  <!-- Community-CTA (warmer Traffic -> Direkt-Registrierung) -->
+  <section class="rg-comm">
+    <div class="ico" aria-hidden="true">👥</div>
+    <div class="txt">
+      <b><?= htmlspecialchars($cm[0]) ?></b>
+      <span><?= htmlspecialchars($cm[1]) ?></span>
+    </div>
+    <a class="rg-comm-btn" href="https://community.glulando.de/register?topic=<?= htmlspecialchars($silo) ?>">Jetzt beitreten →</a>
+  </section>
 
   <!-- Lead-Opt-in (Conversion-Hebel, DOI) -->
   <section id="lead" class="rg-lead">
