@@ -1,16 +1,15 @@
 <?php
 /**
- * glulando.de — SeoAdminController v2.0
+ * glulando.de — SeoAdminController v2.1
  *
  * SuperAdmin-Steuerzentrale für das SEO-Leadgen-System:
  *   - Ratgeber-Seiten: Keywords/YouTube einwerfen → generieren → Liste
  *   - DataForSEO: Suchvolumen/Konkurrenz pro Silo ziehen
- *   - Freebie-Kurse: ECHTE Kurse der eigenen Community (webapp_id=1) statt
- *     separater Bibliothek. Struktur wird unter community.glulando.de/admin/
- *     courses gepflegt; die KI matcht je Seite den passenden Kurs.
+ *   - Freebie-Kurse: ECHTE Kurse der eigenen Community (webapp_id=1)
+ *   - AutoPilot: Voll-Auto-Steuerung (Not-Aus, Fokus-Silos, Tageslimit)
  *
- * v2.0 23.05.2026: courses() liest aus `courses` (webapp 1) statt
- *     seo_freebie_courses. Bibliothek-CRUD entfernt.
+ * v2.1 23.05.2026: + autopilotGet/autopilotSave (Voll-Auto-Schalter).
+ * v2.0 23.05.2026: courses() liest aus `courses` (webapp 1) statt Bibliothek.
  *
  * Alle Endpoints unter /api/v1/superadmin/seo (Auth + Superadmin-Rolle).
  */
@@ -40,7 +39,6 @@ class SeoAdminController
         if ($status !== '') { $where[] = 'p.status = ?'; $args[] = $status; }
         $w = $where ? ('WHERE ' . implode(' AND ', $where)) : '';
 
-        // Freebie-Kurs-Titel kommt jetzt aus der echten courses-Tabelle
         $rows = $this->db->query(
             "SELECT p.id, p.silo, p.slug, p.keyword, p.status, p.quality_score,
                     p.search_volume, p.competition, p.freebie_course_id,
@@ -149,10 +147,7 @@ class SeoAdminController
 
     /**
      * GET /courses — Freebie-Kurse = echte Kurse der EIGENEN Community.
-     * Quelle: courses WHERE webapp_id = 1 (Plattform-Community, Michaels Account
-     * kontakt@michael-gluska.de). Read-only: Struktur wird unter
-     * community.glulando.de/admin/courses gepflegt. Die KI matcht je
-     * Ratgeber-Seite den passenden Kurs (SeoFreebieMatchService).
+     * Quelle: courses WHERE webapp_id = 1. Read-only (Pflege im Kurse-Bereich).
      */
     public function courses(): void
     {
@@ -174,6 +169,48 @@ class SeoAdminController
             'readonly'    => true,
         ], $rows ?: []);
         Response::success(['courses' => $courses]);
+    }
+
+    // ───────────────────── AutoPilot (Voll-Auto) ─────────────────────
+
+    private const AP_KEYS = [
+        'seo_autopilot_enabled', 'seo_autopilot_silos',
+        'seo_autopilot_pages_per_day', 'seo_autopilot_publish', 'seo_autopilot_seeds',
+    ];
+
+    /** GET /autopilot — aktuelle AutoPilot-Einstellungen + DataForSEO-Status. */
+    public function autopilotGet(): void
+    {
+        $cfg = [];
+        foreach (self::AP_KEYS as $k) {
+            $r = $this->db->queryOne("SELECT `value` FROM platform_settings WHERE `key`=?", [$k]);
+            $cfg[$k] = $r->value ?? null;
+        }
+        $login = getenv('DATAFORSEO_LOGIN'); $pass = getenv('DATAFORSEO_PASSWORD');
+        $cfg['dataforseo_configured'] = $login !== false && $login !== '' && $pass !== false && $pass !== '';
+        Response::success(['config' => $cfg]);
+    }
+
+    /** PATCH /autopilot — AutoPilot-Einstellungen speichern (Not-Aus etc.). */
+    public function autopilotSave(): void
+    {
+        $in = json_decode(file_get_contents('php://input'), true) ?: [];
+        $map = [
+            'seo_autopilot_enabled'       => fn($v) => $v ? 'true' : 'false',
+            'seo_autopilot_publish'       => fn($v) => $v ? 'true' : 'false',
+            'seo_autopilot_silos'         => fn($v) => mb_substr(trim((string)$v), 0, 500),
+            'seo_autopilot_pages_per_day' => fn($v) => (string)max(1, min(100, (int)$v)),
+        ];
+        foreach ($map as $key => $norm) {
+            if (!array_key_exists($key, $in)) continue;
+            $val = $norm($in[$key]);
+            $this->db->execute(
+                "INSERT INTO platform_settings (`key`,`value`) VALUES (?,?)
+                 ON DUPLICATE KEY UPDATE `value`=VALUES(`value`)",
+                [$key, $val]
+            );
+        }
+        $this->autopilotGet();
     }
 
     // ─────────────────────────── Helper ───────────────────────────
