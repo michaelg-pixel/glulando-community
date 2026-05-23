@@ -1,0 +1,125 @@
+<?php
+/**
+ * glulando.de — SeoAutoPilotService v1.0
+ *
+ * Voll-automatischer SEO-Motor (täglicher Cron). Pro Lauf:
+ *   1. Discovery: zu wenig Keyword-Vorrat im Silo? → DataForSEO holt Longtails
+ *   2. Generierung: bis zu N keyword_ready-Seiten generieren (Gemini + Bild)
+ *   3. Auto-Publish: Quality-Gate entscheidet live/draft (im Generator)
+ *
+ * SICHERUNGEN (Master-Plan §8 — Penalty-Schutz):
+ *   - Not-Aus: platform_settings seo_autopilot_enabled = 'false' → kompletter Stopp
+ *   - Tages-Limit: seo_autopilot_pages_per_day (Default 8) — kein Massen-Dump
+ *   - Fokus: seo_autopilot_silos (CSV) — nur diese Silos, nicht alle parallel
+ *   - Publish-Schalter: seo_autopilot_publish ('false' → alles bleibt Entwurf)
+ *   - File-Lock: kein Parallel-Lauf (daily + lazy könnten überlappen)
+ *   - DataForSEO fehlt → Discovery wird übersprungen, Generierung läuft mit Vorrat
+ *
+ * Steuerung über platform_settings (vom SuperAdmin-Tab editierbar):
+ *   seo_autopilot_enabled       'true'|'false'
+ *   seo_autopilot_silos         'silo1,silo2'
+ *   seo_autopilot_pages_per_day '8'
+ *   seo_autopilot_publish       'true'|'false'
+ *   seo_autopilot_seeds         JSON {silo: "seed keyword"}
+ */
+
+namespace Glulando\Services;
+
+use Glulando\Core\Database;
+
+class SeoAutoPilotService
+{
+    private const PLATFORM_WEBAPP_ID = 1;
+    private const MIN_READY_BUFFER = 10; // Vorrat-Schwelle pro Silo → sonst Discovery
+    private const LOCK = 'glulando_seo_autopilot.lock';
+
+    private Database $db;
+
+    public function __construct() { $this->db = Database::getInstance(); }
+
+    /** @return array Zusammenfassung des Laufs (für Cron-Log). */
+    public function run(): array
+    {
+        $out = ['enabled' => false, 'discovered' => 0, 'generated' => 0, 'live' => 0, 'draft' => 0, 'silos' => []];
+
+        if ($this->setting('seo_autopilot_enabled') !== 'true') return $out;
+        $out['enabled'] = true;
+
+        // Parallel-Schutz
+        $lockFile = sys_get_temp_dir() . '/' . self::LOCK;
+        $fp = @fopen($lockFile, 'c');
+        if (!$fp || !flock($fp, LOCK_EX | LOCK_NB)) { if ($fp) fclose($fp); return $out; }
+
+        try {
+            $silos = array_filter(array_map('trim', explode(',', (string)$this->setting('seo_autopilot_silos'))));
+            $perDay = max(1, (int)$this->setting('seo_autopilot_pages_per_day', '8'));
+            $doPublish = $this->setting('seo_autopilot_publish', 'true') !== 'false';
+            $seeds = json_decode((string)$this->setting('seo_autopilot_seeds', '{}'), true) ?: [];
+
+            if (empty($silos)) return $out;
+
+            // 1) Discovery — nur wenn Vorrat im Silo zu dünn (spart DataForSEO-Calls)
+            $discovery = new SeoKeywordDiscoveryService();
+            if ($discovery->isConfigured()) {
+                foreach ($silos as $silo) {
+                    $ready = $this->countReady($silo);
+                    if ($ready >= self::MIN_READY_BUFFER) continue;
+                    $seed = (string)($seeds[$silo] ?? str_replace('-', ' ', $silo));
+                    $r = $discovery->discoverForSilo($silo, $seed, 30);
+                    $out['discovered'] += $r['created'];
+                }
+            }
+
+            // 2) Generierung — Tages-Limit über alle Fokus-Silos, ältester Vorrat zuerst
+            $gen = new SeoGeneratorService(self::PLATFORM_WEBAPP_ID);
+            $placeholders = implode(',', array_fill(0, count($silos), '?'));
+            $pending = $this->db->query(
+                "SELECT id, silo FROM seo_pages
+                 WHERE status = 'keyword_ready' AND silo IN ({$placeholders})
+                 ORDER BY (search_volume IS NULL), search_volume DESC, id ASC
+                 LIMIT {$perDay}",
+                array_values($silos)
+            );
+
+            foreach (($pending ?: []) as $p) {
+                try {
+                    $res = $gen->generatePage((int)$p->id);
+                    $out['generated']++;
+                    $status = $res['status'] ?? 'draft';
+
+                    // Publish-Schalter: wenn aus, alles auf Entwurf zurückhalten
+                    if ($status === 'live' && !$doPublish) {
+                        $this->db->execute("UPDATE seo_pages SET status = 'draft' WHERE id = ?", [$p->id]);
+                        $status = 'draft';
+                    }
+                    if ($status === 'live') $out['live']++; else $out['draft']++;
+                    $out['silos'][$p->silo] = ($out['silos'][$p->silo] ?? 0) + 1;
+                } catch (\Throwable $e) {
+                    error_log('[SeoAutoPilot] generate p#' . $p->id . ': ' . $e->getMessage());
+                }
+            }
+
+            return $out;
+        } finally {
+            flock($fp, LOCK_UN);
+            fclose($fp);
+        }
+    }
+
+    // ─── Helpers ──────────────────────────────────────────────────────────────
+
+    private function countReady(string $silo): int
+    {
+        $r = $this->db->queryOne(
+            "SELECT COUNT(*) AS c FROM seo_pages WHERE silo = ? AND status = 'keyword_ready'",
+            [$silo]
+        );
+        return (int)($r->c ?? 0);
+    }
+
+    private function setting(string $key, string $default = ''): string
+    {
+        $r = $this->db->queryOne("SELECT `value` FROM platform_settings WHERE `key` = ?", [$key]);
+        return $r && $r->value !== null ? (string)$r->value : $default;
+    }
+}
