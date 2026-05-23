@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — SeoLeadController v1.1
+ * glulando.de — SeoLeadController v1.2
+ * v1.2 23.05.2026: Community-Button auf der Confirm-Erfolgsseite haengt jetzt
+ *       &src=seo_lead an die /register-URL (Funnel-Brücke + Attribution).
+ *       Lead wird NICHT automatisch Member — der aufklaerende, getrackte
+ *       KI-Consent-Flow auf /register bleibt Pflicht (DSGVO Art.7/9, EU AI Act
+ *       Art.50). E-Mail wird nur vorbefuellt (weniger Reibung).
  * v1.1 23.05.2026: Confirm liefert ZUSÄTZLICH den passenden Freebie-Videokurs
  *       (seo_pages.freebie_course_id -> seo_freebie_courses) neben dem KI-PDF.
  * v1.0: Lead-Opt-in + DOI-Confirm + Freebie-Auslieferung (isoliert vom Signup-DOI).
@@ -173,7 +178,9 @@ class SeoLeadController
             $courseBtn = '<a href="' . $e($course->access_url) . '" class="btn" target="_blank" rel="noopener">🎁 Gratis-Videokurs: ' . $e($course->title) . '</a>';
         }
 
-        $communityUrl = 'https://community.glulando.de/register?email=' . rawurlencode($lead->email);
+        // v1.2: Funnel-Brücke — E-Mail vorbefüllen + Quelle markieren.
+        // KI-Consent wird auf /register weiterhin aktiv abgefragt + getrackt.
+        $communityUrl = 'https://community.glulando.de/register?email=' . rawurlencode($lead->email) . '&src=seo_lead';
         $hasFreebie = $freebieBtn !== '' || $courseBtn !== '';
 
         echo $this->head('Bestätigt — deine Inhalte sind freigeschaltet');
