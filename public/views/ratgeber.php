@@ -1,13 +1,11 @@
 <?php
 /**
- * glulando.de — Ratgeber-Seite (SSR) v1.0
- * Rendert eine seo_pages-Zeile im Marketing-Design (gleiche Layout-Includes
- * wie home.php). Wird von public/index.php dispatcht bei /ratgeber/{silo}/{slug}.
+ * glulando.de — Ratgeber-Seite (SSR) v1.1
+ * v1.1 23.05.2026: Toter #lead-CTA -> echtes Opt-in-Formular (PDF/Videokurs
+ *       gegen E-Mail, DOI). POST /api/seo-lead, Honeypot, Inline-JS, mobil.
+ * v1.0: Initial — rendert eine seo_pages-Zeile im Marketing-Design.
  *
  * Erwartet im Scope: $page (object aus seo_pages, status=live)
- *
- * Enthält: H1, Intro, Markdown-Content, Titelbild, Autorenbox (E-E-A-T),
- * Breadcrumbs, FAQ-Schema, Article-Schema, interne Links (im content_md).
  */
 
 $silo   = $page->silo;
@@ -103,6 +101,13 @@ if (preg_match('/## Häufige Fragen(.+)$/su', $page->content_md, $fm)) {
 
 $bodyHtml = ratgeber_md($page->content_md);
 
+// Freebie-Label fürs Formular
+$freebieIsVideo = ($page->freebie_type ?? 'pdf') === 'video_course';
+$leadHeadline   = $freebieIsVideo ? 'Hol dir den kostenlosen Videokurs' : 'Hol dir das kostenlose PDF';
+$leadSub        = $freebieIsVideo
+    ? 'Trag deine E-Mail ein — du bekommst den passenden Videokurs sofort freigeschaltet. Kein Spam.'
+    : 'Trag deine E-Mail ein — du bekommst die passende Schritt-für-Schritt-Anleitung als PDF, kostenlos. Kein Spam.';
+
 // ── Meta für Layout ──────────────────────────────────────────────────────
 $meta = [
     'title'       => $page->meta_title ?: $h1,
@@ -177,10 +182,22 @@ require __DIR__ . '/marketing/_layout-start.php';
 .rg-authorbox .av{width:56px;height:56px;border-radius:50%;background:var(--gold);color:var(--ink);display:grid;place-items:center;font-weight:900;font-size:22px;flex-shrink:0}
 .rg-authorbox .name{font-weight:700;color:var(--ink);font-size:15px}
 .rg-authorbox .bio{font-size:13.5px;color:var(--mute);margin-top:3px;line-height:1.5}
-.rg-cta{background:linear-gradient(135deg,var(--gold-bg),#fff);border:1px solid var(--gold);border-radius:var(--r);padding:28px 24px;text-align:center;margin:40px 0}
-.rg-cta h3{font-size:1.3rem;margin-bottom:8px}
-.rg-cta p{color:var(--mute);font-size:14.5px;margin-bottom:18px}
-@media(max-width:560px){.rg-body{font-size:16px}.rg-authorbox{flex-direction:column;text-align:center}}
+/* Lead-Opt-in */
+.rg-lead{background:linear-gradient(135deg,var(--gold-bg),#fff);border:1px solid var(--gold);border-radius:var(--r);padding:28px 24px;margin:40px 0;scroll-margin-top:80px}
+.rg-lead h3{font-size:1.35rem;margin-bottom:8px}
+.rg-lead>p{color:var(--mute);font-size:14.5px;margin-bottom:18px;line-height:1.55}
+.rg-lead-form{display:flex;gap:10px}
+.rg-hp{position:absolute;left:-9999px;width:1px;height:1px;opacity:0}
+.rg-lead-form input[type=email]{flex:1;min-width:0;padding:14px 16px;border:1px solid var(--border);border-radius:12px;font-size:16px;background:#fff;color:var(--ink)}
+.rg-lead-form input[type=email]:focus{outline:none;border-color:var(--gold);box-shadow:0 0 0 3px var(--gold-bg)}
+.rg-lead-form button{padding:14px 22px;background:var(--gold);color:var(--ink);font-weight:800;font-size:15px;border:none;border-radius:12px;cursor:pointer;white-space:nowrap;transition:opacity .15s,transform .15s}
+.rg-lead-form button:hover{opacity:.92;transform:translateY(-1px)}
+.rg-lead-form button:disabled{opacity:.6;cursor:default;transform:none}
+.rg-lead-msg{margin-top:12px;font-size:14px;font-weight:600}
+.rg-lead-msg.ok{color:#1f7a4d}.rg-lead-msg.err{color:#c0392b}
+.rg-lead-legal{margin-top:12px;font-size:12px;color:var(--mute);line-height:1.5}
+.rg-lead-legal a{color:#a48530}
+@media(max-width:560px){.rg-body{font-size:16px}.rg-authorbox{flex-direction:column;text-align:center}.rg-lead-form{flex-direction:column}.rg-lead-form button{width:100%}}
 </style>
 
 <article class="rg-wrap">
@@ -220,12 +237,46 @@ require __DIR__ . '/marketing/_layout-start.php';
     </div>
   </aside>
 
-  <!-- Lead-CTA (Funnel-Eingang) -->
-  <div class="rg-cta">
-    <h3>Hol dir das kostenlose Praxis-Paket</h3>
-    <p>Tritt unserer Community bei und sichere dir die passende Anleitung als PDF — kostenlos.</p>
-    <a href="/ratgeber/<?= htmlspecialchars($silo) ?>/<?= htmlspecialchars($slug) ?>#lead" class="btn btn-primary">Jetzt kostenlos sichern</a>
-  </div>
+  <!-- Lead-Opt-in (Conversion-Hebel, DOI) -->
+  <section id="lead" class="rg-lead">
+    <h3><?= htmlspecialchars($leadHeadline) ?></h3>
+    <p><?= htmlspecialchars($leadSub) ?></p>
+    <div class="rg-lead-form" id="rgForm">
+      <input type="text" class="rg-hp" id="rgHp" name="company" tabindex="-1" autocomplete="off" aria-hidden="true">
+      <input type="email" id="rgEmail" placeholder="deine@email.de" inputmode="email" autocomplete="email" aria-label="E-Mail-Adresse">
+      <button type="button" id="rgSubmit">Gratis sichern</button>
+    </div>
+    <div id="rgMsg" class="rg-lead-msg" role="status" aria-live="polite"></div>
+    <p class="rg-lead-legal">Mit dem Absenden bestätigst du den Erhalt der E-Mail und stimmst unserer
+      <a href="/legal/datenschutz">Datenschutzerklärung</a> zu. Double-Opt-in, jederzeit abbestellbar.</p>
+  </section>
 </article>
+
+<script>
+(function(){
+  var btn=document.getElementById('rgSubmit'),em=document.getElementById('rgEmail'),
+      msg=document.getElementById('rgMsg'),hp=document.getElementById('rgHp'),frm=document.getElementById('rgForm'),
+      lg=document.querySelector('.rg-lead-legal');
+  if(!btn)return;
+  function show(t,ok){msg.textContent=t;msg.className='rg-lead-msg '+(ok?'ok':'err');}
+  function submit(){
+    var email=(em.value||'').trim();
+    if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){show('Bitte gib eine gültige E-Mail-Adresse ein.',false);em.focus();return;}
+    btn.disabled=true;btn.textContent='Senden…';
+    fetch('/api/seo-lead',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({email:email,company:hp.value,page_id:<?= (int)$page->id ?>})})
+      .then(function(r){return r.json();})
+      .then(function(d){
+        if(d&&d.success){
+          frm.style.display='none';if(lg)lg.style.display='none';
+          show('✓ Fast geschafft! Prüfe dein Postfach und bestätige die E-Mail — danach ist dein Freebie freigeschaltet.',true);
+        }else{show((d&&d.message)||'Etwas ist schiefgelaufen. Bitte erneut versuchen.',false);btn.disabled=false;btn.textContent='Gratis sichern';}
+      })
+      .catch(function(){show('Verbindungsfehler. Bitte erneut versuchen.',false);btn.disabled=false;btn.textContent='Gratis sichern';});
+  }
+  btn.addEventListener('click',submit);
+  em.addEventListener('keydown',function(e){if(e.key==='Enter')submit();});
+})();
+</script>
 
 <?php require __DIR__ . '/marketing/_layout-end.php'; ?>
