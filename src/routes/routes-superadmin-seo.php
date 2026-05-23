@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — SuperAdmin SEO Routes v2.1
+ * glulando.de — SuperAdmin SEO Routes v2.2
+ * v2.2 23.05.2026: + YouTube-Pool GET/POST/DELETE /seo/youtube-pool.
  * v2.1 23.05.2026: + AutoPilot GET/PATCH /seo/autopilot (Voll-Auto-Schalter).
  * v2.0 23.05.2026: Freebie-Kurse read-only (echte Community-Kurse, webapp 1).
  * Steuerung des SEO-Leadgen-Systems (Auth + Superadmin-Rolle).
@@ -28,5 +29,11 @@ return function ($router) {
 
         // Freebie-Kurse (read-only — echte Kurse der eigenen Community)
         $r->get('/courses', [SeoAdminController::class, 'courses']);
+
+        // YouTube-Pool (eigene Videos → Auto-Match bei Generierung)
+        // Static-Pfade VOR Wildcard {id}
+        $r->get('/youtube-pool', [SeoAdminController::class, 'youtubePoolList']);
+        $r->post('/youtube-pool', [SeoAdminController::class, 'youtubePoolAdd']);
+        $r->delete('/youtube-pool/{id}', [SeoAdminController::class, 'youtubePoolDelete']);
     }, [new AuthMiddleware(), RoleMiddleware::superadmin()]);
 };
