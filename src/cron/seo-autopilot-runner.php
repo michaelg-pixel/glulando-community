@@ -11,9 +11,9 @@
  *      UNABHAENGIG vom AutoPilot-Not-Aus (Aufruf vor dem enabled-Check).
  */
 
-require_once __DIR__ . '/seo-nurture-runner.php';
-
 use Glulando\Services\SeoAutoPilotService;
+
+require_once __DIR__ . '/seo-nurture-runner.php';
 
 function runSeoAutoPilot(): void
 {
