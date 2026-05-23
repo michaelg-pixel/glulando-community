@@ -1,14 +1,16 @@
 <?php
 /**
- * glulando.de — SeoGeneratorService v1.1
+ * glulando.de — SeoGeneratorService v1.2
  * Generiert eine Ratgeber-Seite (seo_pages) aus Keyword (+ optional YouTube-Video):
  *   1. Content via Gemini (aus Transkript ODER Keyword) → strukturiertes JSON
  *   2. Titelbild via fal.ai Flux schnell → public/uploads/seo/{id}.jpg
  *   3. Interne Silo-Links injizieren (Pillar + Geschwister)
  *   4. Quality-Gate → status=live (bestanden) oder draft (durchgefallen)
  *
- * v1.1 23.05.2026: + Stil-Verankerung im System-Prompt (Direkt/Story ohne Hype, YMYL-sicher).
- *                  + Robusteres fal.ai-Response-Parsing (images[] auf mehreren Pfaden).
+ * v1.2 23.05.2026: + Aktuelles Jahr (date('Y')) dynamisch im Prompt — verhindert
+ *                    veraltete Jahreszahlen ("2023") in H1/Content.
+ * v1.1 23.05.2026: + Stil-Verankerung (Direkt/Story ohne Hype, YMYL-sicher).
+ *                  + Robusteres fal.ai-Response-Parsing.
  *
  * Eigenständig — wird von Cron/SuperAdmin angestoßen. Berührt keinen Altcode.
  * webappId default 1 = Michaels primäre Community (Plattform-Keys, nicht geblockt).
@@ -112,8 +114,11 @@ class SeoGeneratorService
     private function generateContent(string $keyword, string $context): array
     {
         $key = IntegrationKeyHelper::getKey('gemini', $this->webappId);
+        $year = date('Y');
         $system = $this->systemPrompt();
-        $user = "Ziel-Keyword: \"{$keyword}\"\n";
+        $user = "Aktuelles Jahr: {$year}. Verwende AUSSCHLIESSLICH {$year} (oder neuer) "
+              . "wenn eine Jahreszahl genannt wird. NIEMALS ältere Jahre wie 2023/2024.\n\n"
+              . "Ziel-Keyword: \"{$keyword}\"\n";
         if ($context !== '') {
             $user .= "\nNutze folgendes Video-Transkript als inhaltliche Grundlage (umschreiben, NICHT kopieren):\n"
                    . mb_substr($context, 0, 12000) . "\n";
@@ -166,7 +171,7 @@ class SeoGeneratorService
     }
 
     /**
-     * System-Prompt v1.1 — Direkt/Story-Stil OHNE Hype (YMYL-sicher).
+     * System-Prompt — Direkt/Story-Stil OHNE Hype (YMYL-sicher).
      * Identisch über alle Seiten → später Context-Caching möglich.
      */
     private function systemPrompt(): string
