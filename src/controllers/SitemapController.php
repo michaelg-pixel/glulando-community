@@ -1,14 +1,18 @@
 <?php
 /**
- * glulando.de — SitemapController v1.0
+ * glulando.de — SitemapController v1.1
  *
  * Dynamische XML-Sitemap + robots.txt für die SEO-Ratgeber-Seiten.
  * Kein statisches File — wird live aus seo_pages (status=live) gerendert,
  * Cloudflare cached das Ergebnis. Wird aus public/index.php dispatcht
  * (nur Marketing-Host glulando.de).
  *
- *   GET /sitemap.xml   → alle live Ratgeber-Seiten + Silo-Hubs + Kern-Seiten
+ *   GET /sitemap.xml   → alle live Ratgeber-Seiten + Silo-Hubs + Kern-Seiten + Tools
  *   GET /robots.txt    → erlaubt alles, verweist auf Sitemap
+ *
+ * v1.1 23.05.2026: + Gratis-Tools (public/tools/*.html) per glob automatisch
+ *       in die Sitemap. Neue Tool-Dateien erscheinen ohne Code-Änderung.
+ *       Macht die Tools zu auffindbaren, eigenständigen Linkmagnet-Seiten.
  *
  * Bei jedem Publish einer Seite ist sie sofort in der Sitemap (kein Rebuild).
  * Google Indexing-API-Ping läuft separat (SeoIndexingService, optional).
@@ -64,6 +68,22 @@ class SitemapController
                 'freq' => 'monthly',
                 'mod'  => $p->updated_at,
             ];
+        }
+
+        // Gratis-Tools (statische Linkmagnet-Seiten unter public/tools/)
+        // Automatisch per glob — neue Tool-Dateien sind ohne Code-Änderung drin.
+        $toolDir = __DIR__ . '/../../public/tools';
+        if (is_dir($toolDir)) {
+            $toolFiles = glob($toolDir . '/*.html') ?: [];
+            sort($toolFiles);
+            foreach ($toolFiles as $tf) {
+                $urls[] = [
+                    'loc'  => self::BASE . '/tools/' . rawurlencode(basename($tf)),
+                    'pri'  => '0.5',
+                    'freq' => 'monthly',
+                    'mod'  => date('Y-m-d', (int)@filemtime($tf)),
+                ];
+            }
         }
 
         $out = '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
