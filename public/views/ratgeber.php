@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — Ratgeber-Seite (SSR) v1.5
+ * glulando.de — Ratgeber-Seite (SSR) v1.6
+ * v1.6 23.05.2026: MOBIL-FIX. Listen (* **Label:** Wert) wurden durch
+ *       display:flex als anonymes Flex-Item in eine enge 2. Spalte gequetscht.
+ *       Jetzt Block-Layout + absolut positioniertes Icon -> Text fliesst sauber,
+ *       haengender Einzug, voll lesbar auf schmalen Screens. + overflow-wrap
+ *       gegen lange dt. Woerter. + schmaleres Padding auf Mobile (mehr Breite).
+ *       Wirkt automatisch auf alle (auch zukuenftigen) Ratgeber-Seiten.
  * v1.5 23.05.2026: Community-CTA-Banner -> lebendige Feed-Preview (Social Proof:
  *       Live-Status + 2 Posts + Fade + CTA). Ausgelagert nach
  *       marketing/_community-feed.php (silo-aware). KI-Posts m. Pflicht-Badge.
@@ -190,15 +196,19 @@ require __DIR__ . '/marketing/_layout-start.php';
 .rg-author-mini{display:flex;align-items:center;gap:8px}
 .rg-author-mini .av{width:30px;height:30px;border-radius:50%;background:var(--gold);color:var(--ink);display:grid;place-items:center;font-weight:900;font-size:13px}
 .rg-cover{width:100%;border-radius:var(--r);border:1px solid var(--border);margin:8px 0 28px;aspect-ratio:16/9;object-fit:cover}
-.rg-body{font-size:17px;line-height:1.75;color:var(--ink-2)}
+.rg-body{font-size:17px;line-height:1.75;color:var(--ink-2);overflow-wrap:break-word}
 .rg-body h2{font-size:1.5rem;margin:36px 0 12px;scroll-margin-top:80px}
 .rg-body h3{font-size:1.2rem;margin:26px 0 8px;scroll-margin-top:80px}
 .rg-body p{margin:0 0 16px}
 .rg-body a{color:#a48530;text-decoration:underline;text-underline-offset:2px}
 .rg-body a:hover{color:#8a6a1f}
-.rg-ul{margin:0 0 18px;padding-left:0;list-style:none;display:flex;flex-direction:column;gap:9px}
-.rg-ul li{display:flex;gap:10px;align-items:flex-start;font-size:16px;color:var(--ink-2)}
-.rg-ul li::before{content:"✓";flex-shrink:0;width:20px;height:20px;border-radius:50%;background:var(--gold);color:var(--ink);font-weight:900;font-size:11px;display:grid;place-items:center;margin-top:4px}
+/* Listen: Block-Layout + absolut positioniertes Icon -> Text fliesst als
+   zusammenhaengender Block mit haengendem Einzug. Kein Flex-Quetschen mehr,
+   "Label: Wert"-Eintraege bleiben auf Mobile voll lesbar. */
+.rg-ul{margin:0 0 18px;padding-left:0;list-style:none;display:flex;flex-direction:column;gap:10px}
+.rg-ul li{position:relative;padding-left:30px;font-size:16px;line-height:1.6;color:var(--ink-2)}
+.rg-ul li::before{content:"✓";position:absolute;left:0;top:2px;width:20px;height:20px;border-radius:50%;background:var(--gold);color:var(--ink);font-weight:900;font-size:11px;display:grid;place-items:center}
+.rg-ul li strong{color:var(--ink)}
 .rg-tablewrap{overflow-x:auto;margin:0 0 24px;border:1px solid var(--border);border-radius:var(--r)}
 .rg-table{width:100%;border-collapse:collapse;font-size:15px;min-width:480px}
 .rg-table th{background:var(--gold-bg);color:var(--ink);text-align:left;padding:12px 14px;font-weight:700;border-bottom:2px solid var(--gold)}
@@ -226,7 +236,16 @@ require __DIR__ . '/marketing/_layout-start.php';
 .rg-lead-msg.ok{color:#1f7a4d}.rg-lead-msg.err{color:#c0392b}
 .rg-lead-legal{margin-top:12px;font-size:12px;color:var(--mute);line-height:1.5}
 .rg-lead-legal a{color:#a48530}
-@media(max-width:560px){.rg-body{font-size:16px}.rg-authorbox{flex-direction:column;text-align:center}.rg-lead-form{flex-direction:column}.rg-lead-form button{width:100%}}
+@media(max-width:560px){
+  .rg-wrap{padding:0 18px}
+  .rg-body{font-size:16px}
+  .rg-body h2{font-size:1.35rem;margin:30px 0 10px}
+  .rg-body h3{font-size:1.12rem}
+  .rg-authorbox{flex-direction:column;text-align:center}
+  .rg-lead{padding:24px 18px}
+  .rg-lead-form{flex-direction:column}
+  .rg-lead-form button{width:100%}
+}
 </style>
 
 <article class="rg-wrap">
