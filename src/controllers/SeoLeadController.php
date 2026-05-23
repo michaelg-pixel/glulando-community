@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — SeoLeadController v1.4
+ * glulando.de — SeoLeadController v1.5
+ * v1.5 23.05.2026: Beim DOI-Confirm wird das Freebie (PDF/HTML bzw. Videokurs)
+ *       ZUSAETZLICH per Mail im Hintergrund ausgeliefert (sendFreebieMail).
+ *       Grund: Member klickt auf der Erfolgsseite oft sofort "Community
+ *       beitreten" weiter und haette das PDF sonst nie im Postfach. Mail feuert
+ *       nur beim ERSTEN Confirm (im not-confirmed-Block) → kein Doppelversand
+ *       bei wiederholtem Link-Klick. Neue Mail-Helfer mailShell()/mailButton().
  * v1.4 23.05.2026: Freebie-Button-Label richtet sich nach der tatsaechlichen
  *       Dateiendung von freebie_ref: .pdf → "PDF herunterladen ↓",
  *       .html/.htm → "Anleitung öffnen ↓" (HTML-Fallback ohne wkhtmltopdf),
@@ -110,6 +116,17 @@ class SeoLeadController
 
         if (!$lead) { $this->renderError('Dieser Bestätigungslink ist ungültig.'); return; }
 
+        // Passenden Freebie-Videokurs der Seite laden (zusätzlich zum PDF).
+        // v1.5: vor den Confirm-Block gezogen, damit die Freebie-Mail ihn nutzen kann.
+        $course = null;
+        if (!empty($lead->seo_page_id)) {
+            $pg = $this->db->queryOne("SELECT freebie_course_id FROM seo_pages WHERE id = ?", [$lead->seo_page_id]);
+            if ($pg && !empty($pg->freebie_course_id)) {
+                try { $course = (new SeoFreebieMatchService())->getCourse((int)$pg->freebie_course_id); }
+                catch (\Throwable $e) { error_log('[SeoLead] getCourse failed: ' . $e->getMessage()); }
+            }
+        }
+
         // Ablauf prüfen (nur wenn noch nicht bestätigt)
         if (empty($lead->confirmed_at)) {
             $age = time() - strtotime($lead->created_at);
@@ -125,16 +142,11 @@ class SeoLeadController
             $name = $lead->name ?: 'Hallo';
             try { (new AutoresponderService())->subscribe(self::SEO_WEBAPP_ID, $lead->email, $name); }
             catch (\Throwable $e) { error_log('[SeoLead] subscribe failed: ' . $e->getMessage()); }
-        }
 
-        // Passenden Freebie-Videokurs der Seite laden (zusätzlich zum PDF)
-        $course = null;
-        if (!empty($lead->seo_page_id)) {
-            $pg = $this->db->queryOne("SELECT freebie_course_id FROM seo_pages WHERE id = ?", [$lead->seo_page_id]);
-            if ($pg && !empty($pg->freebie_course_id)) {
-                try { $course = (new SeoFreebieMatchService())->getCourse((int)$pg->freebie_course_id); }
-                catch (\Throwable $e) { error_log('[SeoLead] getCourse failed: ' . $e->getMessage()); }
-            }
+            // v1.5: Freebie zusätzlich per Mail im Hintergrund ausliefern — nur beim
+            // ERSTEN Confirm, damit Member es auch bei sofortigem Weiterklick erhält.
+            try { $this->sendFreebieMail($lead, $course); }
+            catch (\Throwable $e) { error_log('[SeoLead] freebie mail failed: ' . $e->getMessage()); }
         }
 
         $this->renderSuccess($lead, $course);
@@ -149,27 +161,77 @@ class SeoLeadController
         $body = "<p>Hallo " . htmlspecialchars($name, ENT_QUOTES) . ",</p>"
               . "<p>fast geschafft! Bestätige kurz deine E-Mail-Adresse mit einem Klick — "
               . "danach schalten wir dir dein kostenloses Praxis-Paket{$topic} sofort frei.</p>"
-              . "<table role='presentation' cellspacing='0' cellpadding='0' style='margin:24px 0;'><tr>"
-              . "<td style='background-color:#a48530;border-radius:8px;padding:14px 28px;'>"
-              . "<a href='{$confirmUrl}' style='color:#fff;text-decoration:none;font-weight:700;font-size:16px;'>Jetzt bestätigen &amp; Freebie sichern</a>"
-              . "</td></tr></table>"
+              . $this->mailButton($confirmUrl, 'Jetzt bestätigen &amp; Freebie sichern')
               . "<p style='color:#64748b;font-size:13px;'>Der Link ist 48 Stunden gültig. "
               . "Falls du das nicht angefordert hast, ignoriere diese E-Mail einfach.</p>"
               . "<p style='color:#94a3b8;font-size:12px;'>Impressum: https://glulando.de/legal/impressum</p>";
 
-        $html = "<!DOCTYPE html><html><head><meta charset='utf-8'></head>"
-              . "<body style='margin:0;padding:0;background:#f4f4f5;font-family:-apple-system,sans-serif;'>"
-              . "<table role='presentation' width='100%' cellpadding='0' cellspacing='0' style='background:#f4f4f5;padding:32px 16px;'><tr><td align='center'>"
-              . "<table role='presentation' width='560' cellpadding='0' cellspacing='0' style='background:#fff;border-radius:8px;overflow:hidden;'>"
-              . "<tr><td style='background:#0f0f0f;padding:20px 24px;'><span style='color:#e8c97a;font-size:20px;font-weight:700;'>glulando</span></td></tr>"
-              . "<tr><td style='padding:32px 24px;font-size:15px;line-height:1.6;color:#475569;'>{$body}</td></tr>"
-              . "</table></td></tr></table></body></html>";
-
         try {
-            (new MailService())->send($email, $name, 'Bitte bestätige deine E-Mail-Adresse', $html);
+            (new MailService())->send($email, $name, 'Bitte bestätige deine E-Mail-Adresse', $this->mailShell($body));
         } catch (\Throwable $e) {
             error_log('[SeoLead] DOI mail failed: ' . $e->getMessage());
         }
+    }
+
+    /** v1.5: Liefert das versprochene Freebie per Mail (PDF/HTML + optional Videokurs). */
+    private function sendFreebieMail(object $lead, ?object $course = null): void
+    {
+        $e   = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
+        $ref = trim((string)($lead->freebie_ref ?? ''));
+        $hasPdf    = $ref !== '';
+        $hasCourse = $course && !empty($course->access_url);
+        if (!$hasPdf && !$hasCourse) { return; } // nichts auszuliefern → keine Mail
+
+        $name = $lead->name ?: 'Hallo';
+        $buttons = '';
+
+        if ($hasPdf) {
+            $url = strpos($ref, 'http') === 0 ? $ref : 'https://glulando.de/' . ltrim($ref, '/');
+            if ($lead->freebie_type === 'video_course') {
+                $label = 'Zum Videokurs →';
+            } elseif (preg_match('/\.html?(\?|$)/i', $ref)) {
+                $label = 'Anleitung öffnen ↓';
+            } else {
+                $label = 'PDF herunterladen ↓';
+            }
+            $buttons .= $this->mailButton($url, $label);
+        }
+        if ($hasCourse) {
+            $buttons .= $this->mailButton((string)$course->access_url, '🎁 Gratis-Videokurs: ' . $e($course->title));
+        }
+
+        $communityUrl = 'https://community.glulando.de/register?email=' . rawurlencode($lead->email) . '&src=seo_lead';
+        $buttons .= $this->mailButton($communityUrl, 'Jetzt der Community beitreten', false);
+
+        $body = "<p>Hallo " . $e($name) . ",</p>"
+              . "<p>wie versprochen — hier ist dein kostenloses Praxis-Paket. Lade es dir herunter und leg direkt los:</p>"
+              . $buttons
+              . "<p style='color:#64748b;font-size:13px;margin-top:18px;'>Tipp: In unserer Community bekommst du Schritt-für-Schritt-Hilfe und alle weiteren Vorlagen.</p>"
+              . "<p style='color:#94a3b8;font-size:12px;'>Abmelden jederzeit per Link in unseren Mails · Impressum: https://glulando.de/legal/impressum</p>";
+
+        (new MailService())->send($lead->email, $name, 'Dein kostenloses Paket ist da 🎁', $this->mailShell($body));
+    }
+
+    /** Einheitlicher CTA-Button für Mails. $label darf bereits escapte HTML-Entities enthalten. */
+    private function mailButton(string $url, string $label, bool $primary = true): string
+    {
+        $bg = $primary ? '#a48530' : '#334155';
+        return "<table role='presentation' cellspacing='0' cellpadding='0' style='margin:12px 0;'><tr>"
+             . "<td style='background-color:{$bg};border-radius:8px;padding:13px 26px;'>"
+             . "<a href='" . htmlspecialchars($url, ENT_QUOTES) . "' style='color:#fff;text-decoration:none;font-weight:700;font-size:15px;'>{$label}</a>"
+             . "</td></tr></table>";
+    }
+
+    /** Einheitlicher HTML-Rahmen (Header + Card) für alle SEO-Lead-Mails. */
+    private function mailShell(string $body): string
+    {
+        return "<!DOCTYPE html><html><head><meta charset='utf-8'></head>"
+             . "<body style='margin:0;padding:0;background:#f4f4f5;font-family:-apple-system,sans-serif;'>"
+             . "<table role='presentation' width='100%' cellpadding='0' cellspacing='0' style='background:#f4f4f5;padding:32px 16px;'><tr><td align='center'>"
+             . "<table role='presentation' width='560' cellpadding='0' cellspacing='0' style='background:#fff;border-radius:8px;overflow:hidden;'>"
+             . "<tr><td style='background:#0f0f0f;padding:20px 24px;'><span style='color:#e8c97a;font-size:20px;font-weight:700;'>glulando</span></td></tr>"
+             . "<tr><td style='padding:32px 24px;font-size:15px;line-height:1.6;color:#475569;'>{$body}</td></tr>"
+             . "</table></td></tr></table></body></html>";
     }
 
     // ───────────────────────── Views ─────────────────────────
@@ -207,7 +269,7 @@ class SeoLeadController
         echo '<body><div class="card">';
         echo '<div class="ok">✓</div>';
         echo '<h1>Geschafft!</h1>';
-        echo '<p class="desc">Deine E-Mail ist bestätigt. ' . ($hasFreebie ? 'Hol dir jetzt deine kostenlosen Inhalte:' : 'Willkommen — schön, dass du dabei bist.') . '</p>';
+        echo '<p class="desc">Deine E-Mail ist bestätigt. ' . ($hasFreebie ? 'Hol dir jetzt deine kostenlosen Inhalte — sie sind auch unterwegs in dein Postfach:' : 'Willkommen — schön, dass du dabei bist.') . '</p>';
         echo $freebieBtn;
         echo $courseBtn;
         echo '<a href="' . $e($communityUrl) . '" class="btn btn-2">Jetzt der Community beitreten</a>';
