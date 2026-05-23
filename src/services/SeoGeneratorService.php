@@ -1,13 +1,17 @@
 <?php
 /**
- * glulando.de — SeoGeneratorService v1.3
+ * glulando.de — SeoGeneratorService v1.4
  * Generiert eine Ratgeber-Seite (seo_pages) aus Keyword (+ optional YouTube-Video):
  *   1. Content via Gemini (aus Transkript ODER Keyword) → strukturiertes JSON
  *   2. Titelbild via fal.ai Flux schnell → public/uploads/seo/{id}.jpg
  *   3. Interne Silo-Links injizieren (Pillar + Geschwister)
  *   4. Quality-Gate → status=live (bestanden) oder draft (durchgefallen)
  *   5. Passenden Freebie-Videokurs aus Bibliothek zuordnen (zusätzlich zum PDF)
+ *   6. PDF-Freebie (Lead-Magnet) generieren → freebie_ref setzen
  *
+ * v1.4 23.05.2026: + PDF-Freebie-Generierung via SeoPdfFreebieService
+ *                    (setzt seo_pages.freebie_ref, fail-silent — Seite bleibt
+ *                    auch ohne Freebie live).
  * v1.3 23.05.2026: + Freebie-Kurs-Matching via SeoFreebieMatchService
  *                    (setzt seo_pages.freebie_course_id automatisch).
  * v1.2 23.05.2026: + Aktuelles Jahr (date('Y')) dynamisch im Prompt.
@@ -108,6 +112,23 @@ class SeoGeneratorService
                 $this->db->execute("UPDATE seo_pages SET freebie_course_id=? WHERE id=?", [$cid, $pageId]);
             } catch (\Throwable $e) {
                 error_log("[SeoGen] Freebie-Match fehl p#{$pageId}: " . $e->getMessage());
+            }
+
+            // 10. PDF-Freebie (Lead-Magnet) generieren — nur wenn noch keins gesetzt
+            //     und Freebie-Typ pdf. Fail-silent: Seite bleibt auch ohne live.
+            if (empty($page->freebie_ref) && ($page->freebie_type ?? 'pdf') === 'pdf') {
+                try {
+                    $ref = (new SeoPdfFreebieService($this->webappId))
+                        ->generateForPage($pageId, $page->keyword, $data['h1']);
+                    if ($ref) {
+                        $this->db->execute(
+                            "UPDATE seo_pages SET freebie_ref=?, freebie_type='pdf' WHERE id=?",
+                            [$ref, $pageId]
+                        );
+                    }
+                } catch (\Throwable $e) {
+                    error_log("[SeoGen] Freebie-PDF fehl p#{$pageId}: " . $e->getMessage());
+                }
             }
 
             return ['ok' => true, 'status' => $status, 'score' => $score, 'reasons' => $reasons];
