@@ -1,9 +1,9 @@
 /**
- * superadmin-seo.js — v3.0
- * SuperAdmin SEO-Ratgeber. NEU v3.0: Voll-Auto AutoPilot-Karte ganz oben
- * (Not-Aus-Schalter, Fokus-Silos, Seiten/Tag, Publish-Schalter, DataForSEO-
- * Status). Cron (daily) findet dann selbst Keywords, generiert + published.
- * Manuelles Anlegen/Generieren bleibt als Override erhalten.
+ * superadmin-seo.js — v3.1
+ * v3.1 23.05.2026: + YouTube-Video-Pool-Karte. Michael wirft eigene Video-Links
+ *   rein; der Generator matcht je Seite automatisch (SeoYoutubeMatchService).
+ *   Titel werden serverseitig via oEmbed geladen.
+ * v3.0: Voll-Auto AutoPilot-Karte (Not-Aus, Fokus-Silos, Seiten/Tag, Publish).
  *
  * Freebie-Kurse = echte Community-Kurse (read-only); KI matcht je Seite.
  */
@@ -53,6 +53,27 @@ async function PageSuperAdminSeo(_, el) {
       <button class="btn btn-primary" id="seo-add">${icon('plus')} Keywords anlegen</button>
       <button class="btn btn-secondary" id="seo-enrich">📊 DataForSEO-Volumen ziehen</button>
     </div>
+  </div></div>
+
+  <div class="card mb-6"><div class="card-body">
+    <h3 class="font-semibold mb-1">📺 YouTube-Video-Pool <span class="text-sm text-muted" id="yt-count"></span></h3>
+    <p class="text-sm text-muted mb-3">Wirf hier deine <strong>eigenen</strong> Video-Links rein (einer pro Zeile). Die KI wählt je Ratgeber-Seite automatisch das passendste Video — als Transkript-Quelle <strong>und</strong> Embed. Titel werden automatisch geladen.</p>
+    <div class="flex gap-3 flex-wrap" style="align-items:flex-end">
+      <div class="form-group" style="margin:0;max-width:220px">
+        <label class="form-label">Silo (optional)</label>
+        <input class="form-input" id="yt-silo" placeholder="leer = für alle Silos">
+      </div>
+      <div class="form-group" style="margin:0;flex:1;min-width:160px">
+        <label class="form-label">Stichwörter (optional, fürs Matching)</label>
+        <input class="form-input" id="yt-tags" placeholder="z.B. etf sparplan dividenden">
+      </div>
+    </div>
+    <div class="form-group">
+      <label class="form-label">YouTube-Links — einer pro Zeile</label>
+      <textarea class="form-input" id="yt-links" rows="4" placeholder="https://youtu.be/abc123&#10;https://www.youtube.com/watch?v=xyz789"></textarea>
+    </div>
+    <button class="btn btn-primary" id="yt-add">${icon('plus')} In Pool aufnehmen</button>
+    <div id="yt-list" class="mt-3"><div class="skeleton" style="height:60px;border-radius:12px"></div></div>
   </div></div>
 
   <div class="card mb-6"><div class="card-body">
@@ -106,6 +127,35 @@ async function PageSuperAdminSeo(_, el) {
     const r = await API.patch('/superadmin/seo/autopilot', body);
     e.target.disabled = false;
     if (r) { Toast.success('AutoPilot gespeichert'); loadAutopilot(); }
+  };
+
+  // ── YouTube-Pool ──
+  async function loadYoutubePool() {
+    const d = await API.get('/superadmin/seo/youtube-pool');
+    const vids = d?.videos || [];
+    document.getElementById('yt-count').textContent = vids.length ? `· ${vids.length} Videos` : '';
+    const box = document.getElementById('yt-list');
+    if (!vids.length) { box.innerHTML = '<p class="text-sm text-muted">Noch keine Videos im Pool.</p>'; return; }
+    box.innerHTML = vids.map(v => `
+      <div class="card" style="margin-bottom:8px"><div class="card-body" style="display:flex;align-items:center;gap:10px;padding:10px 12px">
+        <div style="flex:1;min-width:0">
+          <div class="font-semibold text-sm truncate">${H.esc(v.title || v.video_id)}</div>
+          <div class="text-sm text-muted truncate">${v.silo ? '[' + H.esc(v.silo) + '] ' : ''}${v.tags ? H.esc(v.tags) + ' · ' : ''}${v.used_count || 0}× genutzt</div>
+        </div>
+        <a class="btn btn-secondary btn-sm" href="${H.esc(v.url)}" target="_blank" rel="noopener" title="Video öffnen">↗</a>
+        <button class="btn btn-danger btn-sm yt-del" data-id="${v.id}">${icon('close')}</button>
+      </div></div>`).join('');
+    box.querySelectorAll('.yt-del').forEach(b => b.onclick = async () => {
+      if (confirm('Video aus Pool entfernen?')) { await API.del('/superadmin/seo/youtube-pool/' + b.dataset.id); loadYoutubePool(); }
+    });
+  }
+  document.getElementById('yt-add').onclick = async (e) => {
+    const links = document.getElementById('yt-links').value.trim();
+    if (!links) { Toast.error('Mindestens ein Link'); return; }
+    e.target.disabled = true; const old = e.target.innerHTML; e.target.innerHTML = '<span class="spinner-sm"></span> Lade Titel…';
+    const r = await API.post('/superadmin/seo/youtube-pool', { links, silo: val('yt-silo'), tags: val('yt-tags') });
+    e.target.disabled = false; e.target.innerHTML = old;
+    if (r) { Toast.success(`${r.added} hinzugefügt, ${r.skipped} doppelt, ${r.failed} ungültig`); document.getElementById('yt-links').value = ''; loadYoutubePool(); }
   };
 
   // ── Freebie-Kurse (read-only) ──
@@ -192,6 +242,7 @@ async function PageSuperAdminSeo(_, el) {
   document.getElementById('seo-filter').onchange = loadPages;
 
   loadAutopilot();
+  loadYoutubePool();
   loadCourses();
   loadPages();
 }
