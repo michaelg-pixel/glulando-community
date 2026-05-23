@@ -1,34 +1,58 @@
 /**
- * superadmin-seo.js — v2.0
- * SuperAdmin SEO-Ratgeber: Keywords/YouTube anlegen → KI generiert Seiten,
- * DataForSEO-Volumen ziehen. Freebie-Kurse = ECHTE Kurse deiner Community
- * (community.glulando.de/admin/courses) — read-only Anzeige; die KI wählt je
- * Seite automatisch den passenden Kurs (zusätzlich zum generierten PDF).
+ * superadmin-seo.js — v3.0
+ * SuperAdmin SEO-Ratgeber. NEU v3.0: Voll-Auto AutoPilot-Karte ganz oben
+ * (Not-Aus-Schalter, Fokus-Silos, Seiten/Tag, Publish-Schalter, DataForSEO-
+ * Status). Cron (daily) findet dann selbst Keywords, generiert + published.
+ * Manuelles Anlegen/Generieren bleibt als Override erhalten.
  *
- * v2.0 23.05.2026: Kurs-CRUD entfernt. Panel zeigt die Community-Kurse, die
- *     dem Matcher zur Verfügung stehen. Pflege erfolgt im Kurse-Bereich.
+ * Freebie-Kurse = echte Community-Kurse (read-only); KI matcht je Seite.
  */
 async function PageSuperAdminSeo(_, el) {
   Layout.setTitle('SEO-Ratgeber');
   el.innerHTML = `
   <h1 class="page-title" style="margin:0 0 4px">SEO-Ratgeber</h1>
-  <p class="text-sm text-muted mb-6">Keywords einwerfen → KI generiert Ratgeber-Seiten. Als Freebie bietet die KI je Seite automatisch das passende PDF <strong>plus</strong> den passenden Kurs aus deiner Community an.</p>
+  <p class="text-sm text-muted mb-6">Voll-Auto: Der AutoPilot findet nachts selbst Keywords (DataForSEO), generiert Seiten und veröffentlicht sie. Als Freebie bietet jede Seite das passende PDF <strong>plus</strong> den passenden Kurs aus deiner Community.</p>
+
+  <div class="card mb-6" id="ap-card"><div class="card-body">
+    <div class="flex justify-between items-center mb-1 flex-wrap gap-2">
+      <h3 class="font-semibold" style="margin:0">🤖 AutoPilot (Voll-Auto)</h3>
+      <label class="switch" style="display:flex;align-items:center;gap:8px;cursor:pointer">
+        <input type="checkbox" id="ap-enabled"> <span id="ap-state" class="text-sm font-semibold">aus</span>
+      </label>
+    </div>
+    <p class="text-sm text-muted mb-3">Läuft täglich. Beginnt konservativ mit wenigen Seiten — erst ranken lassen, dann hochdrehen (Penalty-Schutz).</p>
+    <div id="ap-dfs-warn"></div>
+    <div class="form-group">
+      <label class="form-label">Fokus-Silos (kommagetrennt) — <span class="text-muted">erst 1-2 dominieren</span></label>
+      <input class="form-input" id="ap-silos" placeholder="online-geld-verdienen,geld-verdienen-mit-ki">
+    </div>
+    <div class="flex gap-3 flex-wrap" style="align-items:flex-end">
+      <div class="form-group" style="margin:0;max-width:160px">
+        <label class="form-label">Seiten / Tag</label>
+        <input class="form-input" id="ap-perday" type="number" min="1" max="100" value="8">
+      </div>
+      <label style="display:flex;align-items:center;gap:8px;cursor:pointer;padding-bottom:10px">
+        <input type="checkbox" id="ap-publish" checked> <span class="text-sm">Automatisch veröffentlichen</span>
+      </label>
+      <button class="btn btn-primary" id="ap-save" style="margin-bottom:2px">Speichern</button>
+    </div>
+    <p class="text-sm text-muted mt-1">Ohne „Automatisch veröffentlichen" landen generierte Seiten als Entwurf — du gibst manuell frei.</p>
+  </div></div>
 
   <div class="card mb-6"><div class="card-body">
-    <h3 class="font-semibold mb-3">${icon('plus')} Seiten anlegen & generieren</h3>
+    <h3 class="font-semibold mb-3">${icon('plus')} Manuell anlegen & generieren</h3>
     <div class="form-group">
       <label class="form-label">Silo</label>
       <input class="form-input" id="seo-silo" placeholder="z.B. online-geld-verdienen">
     </div>
     <div class="form-group">
       <label class="form-label">Keywords — eins pro Zeile, optional <code>keyword | youtube-url</code></label>
-      <textarea class="form-input" id="seo-kw" rows="5" placeholder="online geld verdienen ohne startkapital&#10;nebenbei geld verdienen | https://youtu.be/xyz"></textarea>
+      <textarea class="form-input" id="seo-kw" rows="4" placeholder="online geld verdienen ohne startkapital&#10;nebenbei geld verdienen | https://youtu.be/xyz"></textarea>
     </div>
     <div class="flex gap-2 flex-wrap">
       <button class="btn btn-primary" id="seo-add">${icon('plus')} Keywords anlegen</button>
       <button class="btn btn-secondary" id="seo-enrich">📊 DataForSEO-Volumen ziehen</button>
     </div>
-    <p class="text-sm text-muted mt-2">Generieren dauert pro Seite ~1 Min (Gemini + Bild). Geht über den Button in der Seitenliste.</p>
   </div></div>
 
   <div class="card mb-6"><div class="card-body">
@@ -36,7 +60,7 @@ async function PageSuperAdminSeo(_, el) {
       <h3 class="font-semibold" style="margin:0">🎁 Freebie-Kurse aus deiner Community</h3>
       <a class="btn btn-secondary btn-sm" href="https://community.glulando.de/admin/courses" target="_blank" rel="noopener">${icon('settings')} Kurse verwalten</a>
     </div>
-    <p class="text-sm text-muted mb-3">Diese Kurse stehen dem Matcher zur Verfügung. Die KI wählt je Ratgeber-Seite den thematisch passendsten aus. Neue Kurse legst du wie gewohnt im Kurse-Bereich an.</p>
+    <p class="text-sm text-muted mb-3">Die KI wählt je Ratgeber-Seite den passendsten Kurs. Neue Kurse legst du im Kurse-Bereich an.</p>
     <div id="fc-list"><div class="skeleton" style="height:80px;border-radius:12px"></div></div>
   </div></div>
 
@@ -51,13 +75,46 @@ async function PageSuperAdminSeo(_, el) {
 
   const val = id => document.getElementById(id).value.trim();
 
-  // ── Freebie-Kurse (read-only Anzeige der Community-Kurse) ──
+  // ── AutoPilot ──
+  async function loadAutopilot() {
+    const d = await API.get('/superadmin/seo/autopilot');
+    const c = d?.config || {};
+    const on = c.seo_autopilot_enabled === 'true';
+    document.getElementById('ap-enabled').checked = on;
+    document.getElementById('ap-state').textContent = on ? 'AN' : 'aus';
+    document.getElementById('ap-state').style.color = on ? '#10B981' : 'var(--mute,#888)';
+    document.getElementById('ap-silos').value = c.seo_autopilot_silos || '';
+    document.getElementById('ap-perday').value = c.seo_autopilot_pages_per_day || '8';
+    document.getElementById('ap-publish').checked = c.seo_autopilot_publish !== 'false';
+    const warn = document.getElementById('ap-dfs-warn');
+    warn.innerHTML = c.dataforseo_configured
+      ? ''
+      : '<div style="background:#FEF3C7;border:1px solid #FCD34D;color:#92400E;border-radius:8px;padding:10px 12px;margin-bottom:12px;font-size:13px">⚠️ DataForSEO nicht konfiguriert — der AutoPilot kann keine neuen Keywords finden. Trage <code>DATAFORSEO_LOGIN</code> und <code>DATAFORSEO_PASSWORD</code> in die <code>.env</code> ein. Generiert wird trotzdem aus bereits angelegten Keywords.</div>';
+  }
+  document.getElementById('ap-enabled').onchange = (e) => {
+    document.getElementById('ap-state').textContent = e.target.checked ? 'AN' : 'aus';
+    document.getElementById('ap-state').style.color = e.target.checked ? '#10B981' : 'var(--mute,#888)';
+  };
+  document.getElementById('ap-save').onclick = async (e) => {
+    e.target.disabled = true;
+    const body = {
+      seo_autopilot_enabled: document.getElementById('ap-enabled').checked,
+      seo_autopilot_silos: val('ap-silos'),
+      seo_autopilot_pages_per_day: parseInt(document.getElementById('ap-perday').value) || 8,
+      seo_autopilot_publish: document.getElementById('ap-publish').checked,
+    };
+    const r = await API.patch('/superadmin/seo/autopilot', body);
+    e.target.disabled = false;
+    if (r) { Toast.success('AutoPilot gespeichert'); loadAutopilot(); }
+  };
+
+  // ── Freebie-Kurse (read-only) ──
   async function loadCourses() {
     const d = await API.get('/superadmin/seo/courses');
     const courses = d?.courses || [];
     const box = document.getElementById('fc-list');
     if (!courses.length) {
-      box.innerHTML = '<p class="text-sm text-muted">Noch keine Kurse in deiner Community. Lege welche unter <a href="https://community.glulando.de/admin/courses" target="_blank" rel="noopener">Kurse verwalten</a> an — die KI ordnet sie dann automatisch passenden Seiten zu.</p>';
+      box.innerHTML = '<p class="text-sm text-muted">Noch keine Kurse. Lege welche unter <a href="https://community.glulando.de/admin/courses" target="_blank" rel="noopener">Kurse verwalten</a> an.</p>';
       return;
     }
     box.innerHTML = courses.map(c => `
@@ -104,7 +161,7 @@ async function PageSuperAdminSeo(_, el) {
       filter.value = silo;
     }
     const pages = d?.pages || [];
-    if (!pages.length) { list.innerHTML = '<p class="text-sm text-muted">Keine Seiten. Oben Keywords anlegen → dann generieren.</p>'; return; }
+    if (!pages.length) { list.innerHTML = '<p class="text-sm text-muted">Keine Seiten. AutoPilot anschalten oder oben manuell Keywords anlegen.</p>'; return; }
     list.innerHTML = pages.map(renderPage).join('');
     list.querySelectorAll('.sp-gen').forEach(b => b.onclick = () => genPage(b));
     list.querySelectorAll('.sp-pub').forEach(b => b.onclick = async () => { const r = await API.patch(`/superadmin/seo/pages/${b.dataset.id}/publish`); if (r) { Toast.success('Veröffentlicht'); loadPages(); } });
@@ -134,6 +191,7 @@ async function PageSuperAdminSeo(_, el) {
   };
   document.getElementById('seo-filter').onchange = loadPages;
 
+  loadAutopilot();
   loadCourses();
   loadPages();
 }
