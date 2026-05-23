@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Cron Runner v6.7
+ * glulando.de — Cron Runner v6.8
+ * v6.8 23.05.2026: + runSeoAutoPilot() (daily) — Voll-Auto SEO-Leadgen:
+ *      DataForSEO-Keyword-Discovery + Gemini-Generierung + Auto-Publish.
+ *      Sicherungen im SeoAutoPilotService (Not-Aus seo_autopilot_enabled,
+ *      Tageslimit, Fokus-Silos, Publish-Schalter, File-Lock). Default aus.
  * v6.7 21.05.2026: + runExpertPostReplies() (minutely) — KI-Experten
  *      beantworten Member-POSTS. Schliesst Luecke: bisher reagierte nur die
  *      comment_auto_reply_queue (Kommentare), Member-Posts (z.B. "Wie fange
@@ -79,6 +83,7 @@ require_once __DIR__ . '/ai-label-backfill.php';
 require_once __DIR__ . '/dsgvo-auto-delete-runner.php';
 require_once __DIR__ . '/space-autopost-runner.php';
 require_once __DIR__ . '/expert-post-reply-runner.php';
+require_once __DIR__ . '/seo-autopilot-runner.php';
 
 use Glulando\Core\Database;
 
@@ -161,6 +166,7 @@ if ($mode === 'daily') {
     runApiBudgetTracker();
     runApiAutoApply();
     runDsgvoAutoDelete();
+    runSeoAutoPilot();
     $cleaned = $db->execute("DELETE FROM comment_auto_reply_queue WHERE created_at < DATE_SUB(NOW(), INTERVAL 7 DAY) AND status IN ('done','skipped','failed')");
     echo "  Auto-Reply Queue: {$cleaned} alte Eintraege\n";
     $bClean = $db->execute("DELETE FROM behavioral_notifications_sent WHERE sent_at < DATE_SUB(NOW(), INTERVAL 90 DAY)");
