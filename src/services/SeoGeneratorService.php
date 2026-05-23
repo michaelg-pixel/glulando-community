@@ -1,7 +1,8 @@
 <?php
 /**
- * glulando.de — SeoGeneratorService v1.4
+ * glulando.de — SeoGeneratorService v1.5
  * Generiert eine Ratgeber-Seite (seo_pages) aus Keyword (+ optional YouTube-Video):
+ *   0. Falls kein Video gesetzt: passendes aus seo_youtube_pool ziehen (Auto-Match)
  *   1. Content via Gemini (aus Transkript ODER Keyword) → strukturiertes JSON
  *   2. Titelbild via fal.ai Flux schnell → public/uploads/seo/{id}.jpg
  *   3. Interne Silo-Links injizieren (Pillar + Geschwister)
@@ -9,11 +10,12 @@
  *   5. Passenden Freebie-Videokurs aus Bibliothek zuordnen (zusätzlich zum PDF)
  *   6. PDF-Freebie (Lead-Magnet) generieren → freebie_ref setzen
  *
+ * v1.5 23.05.2026: + YouTube-Pool-Auto-Match via SeoYoutubeMatchService.
+ *                    Zieht das thematisch passende EIGENE Video (Transkript-
+ *                    Quelle + Embed), falls youtube_url leer. Fail-silent.
  * v1.4 23.05.2026: + PDF-Freebie-Generierung via SeoPdfFreebieService
- *                    (setzt seo_pages.freebie_ref, fail-silent — Seite bleibt
- *                    auch ohne Freebie live).
- * v1.3 23.05.2026: + Freebie-Kurs-Matching via SeoFreebieMatchService
- *                    (setzt seo_pages.freebie_course_id automatisch).
+ *                    (setzt seo_pages.freebie_ref, fail-silent).
+ * v1.3 23.05.2026: + Freebie-Kurs-Matching via SeoFreebieMatchService.
  * v1.2 23.05.2026: + Aktuelles Jahr (date('Y')) dynamisch im Prompt.
  * v1.1 23.05.2026: + Stil-Verankerung (Direkt/Story ohne Hype, YMYL-sicher).
  *
@@ -51,6 +53,19 @@ class SeoGeneratorService
         if (!$page) return ['ok' => false, 'status' => 'error', 'score' => 0, 'reasons' => ['Seite nicht gefunden']];
 
         try {
+            // 0. Kein Video manuell gesetzt? → passendes aus dem Pool ziehen.
+            if (empty($page->youtube_url)) {
+                try {
+                    $vurl = (new SeoYoutubeMatchService())->matchForPage($page->silo, $page->keyword);
+                    if ($vurl) {
+                        $this->db->execute("UPDATE seo_pages SET youtube_url=? WHERE id=?", [$vurl, $pageId]);
+                        $page->youtube_url = $vurl;
+                    }
+                } catch (\Throwable $e) {
+                    error_log("[SeoGen] YT-Match fehl p#{$pageId}: " . $e->getMessage());
+                }
+            }
+
             // 1. Content-Quelle: Video-Transkript oder reines Keyword
             $context = '';
             if (!empty($page->youtube_url)) {
