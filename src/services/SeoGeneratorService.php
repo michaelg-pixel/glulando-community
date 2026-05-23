@@ -1,16 +1,17 @@
 <?php
 /**
- * glulando.de — SeoGeneratorService v1.2
+ * glulando.de — SeoGeneratorService v1.3
  * Generiert eine Ratgeber-Seite (seo_pages) aus Keyword (+ optional YouTube-Video):
  *   1. Content via Gemini (aus Transkript ODER Keyword) → strukturiertes JSON
  *   2. Titelbild via fal.ai Flux schnell → public/uploads/seo/{id}.jpg
  *   3. Interne Silo-Links injizieren (Pillar + Geschwister)
  *   4. Quality-Gate → status=live (bestanden) oder draft (durchgefallen)
+ *   5. Passenden Freebie-Videokurs aus Bibliothek zuordnen (zusätzlich zum PDF)
  *
- * v1.2 23.05.2026: + Aktuelles Jahr (date('Y')) dynamisch im Prompt — verhindert
- *                    veraltete Jahreszahlen ("2023") in H1/Content.
+ * v1.3 23.05.2026: + Freebie-Kurs-Matching via SeoFreebieMatchService
+ *                    (setzt seo_pages.freebie_course_id automatisch).
+ * v1.2 23.05.2026: + Aktuelles Jahr (date('Y')) dynamisch im Prompt.
  * v1.1 23.05.2026: + Stil-Verankerung (Direkt/Story ohne Hype, YMYL-sicher).
- *                  + Robusteres fal.ai-Response-Parsing.
  *
  * Eigenständig — wird von Cron/SuperAdmin angestoßen. Berührt keinen Altcode.
  * webappId default 1 = Michaels primäre Community (Plattform-Keys, nicht geblockt).
@@ -100,6 +101,14 @@ class SeoGeneratorService
                     $score, $status, $pageId
                 ]
             );
+
+            // 9. Passenden Freebie-Videokurs aus Bibliothek zuordnen (zusätzlich zum PDF)
+            try {
+                $cid = (new SeoFreebieMatchService())->matchForPage($page->silo, $page->keyword);
+                $this->db->execute("UPDATE seo_pages SET freebie_course_id=? WHERE id=?", [$cid, $pageId]);
+            } catch (\Throwable $e) {
+                error_log("[SeoGen] Freebie-Match fehl p#{$pageId}: " . $e->getMessage());
+            }
 
             return ['ok' => true, 'status' => $status, 'score' => $score, 'reasons' => $reasons];
 
