@@ -1,14 +1,18 @@
 /**
- * superadmin-seo.js — v1.0
+ * superadmin-seo.js — v2.0
  * SuperAdmin SEO-Ratgeber: Keywords/YouTube anlegen → KI generiert Seiten,
- * DataForSEO-Volumen ziehen, Freebie-Kurs-Bibliothek (CRUD). Die KI ordnet
- * jeder Seite automatisch den passenden Freebie-Kurs zu (zusätzlich zum PDF).
+ * DataForSEO-Volumen ziehen. Freebie-Kurse = ECHTE Kurse deiner Community
+ * (community.glulando.de/admin/courses) — read-only Anzeige; die KI wählt je
+ * Seite automatisch den passenden Kurs (zusätzlich zum generierten PDF).
+ *
+ * v2.0 23.05.2026: Kurs-CRUD entfernt. Panel zeigt die Community-Kurse, die
+ *     dem Matcher zur Verfügung stehen. Pflege erfolgt im Kurse-Bereich.
  */
 async function PageSuperAdminSeo(_, el) {
   Layout.setTitle('SEO-Ratgeber');
   el.innerHTML = `
   <h1 class="page-title" style="margin:0 0 4px">SEO-Ratgeber</h1>
-  <p class="text-sm text-muted mb-6">Keywords einwerfen → KI generiert Ratgeber-Seiten. Freebie-Kurse pflegen — die KI wählt je Seite automatisch den passenden Kurs (zusätzlich zum generierten PDF).</p>
+  <p class="text-sm text-muted mb-6">Keywords einwerfen → KI generiert Ratgeber-Seiten. Als Freebie bietet die KI je Seite automatisch das passende PDF <strong>plus</strong> den passenden Kurs aus deiner Community an.</p>
 
   <div class="card mb-6"><div class="card-body">
     <h3 class="font-semibold mb-3">${icon('plus')} Seiten anlegen & generieren</h3>
@@ -28,18 +32,11 @@ async function PageSuperAdminSeo(_, el) {
   </div></div>
 
   <div class="card mb-6"><div class="card-body">
-    <div class="flex justify-between items-center mb-3">
-      <h3 class="font-semibold" style="margin:0">🎁 Freebie-Kurse</h3>
-      <button class="btn btn-secondary btn-sm" id="fc-toggle">${icon('plus')} Kurs</button>
+    <div class="flex justify-between items-center mb-3 flex-wrap gap-2">
+      <h3 class="font-semibold" style="margin:0">🎁 Freebie-Kurse aus deiner Community</h3>
+      <a class="btn btn-secondary btn-sm" href="https://community.glulando.de/admin/courses" target="_blank" rel="noopener">${icon('settings')} Kurse verwalten</a>
     </div>
-    <div id="fc-form" class="hidden" style="background:var(--surface,#f8fafc);border:1px solid var(--border,#e5e7eb);border-radius:10px;padding:14px;margin-bottom:14px;display:flex;flex-direction:column;gap:10px;">
-      <input class="form-input" id="fc-title" placeholder="Titel *">
-      <input class="form-input" id="fc-url" placeholder="Zugangs-Link * (https://...)">
-      <input class="form-input" id="fc-silo" placeholder="Silo (optional) — z.B. passives-einkommen">
-      <input class="form-input" id="fc-keywords" placeholder="Keywords fürs Matching (z.B. etf, dividenden, sparplan)">
-      <input class="form-input" id="fc-desc" placeholder="Kurzbeschreibung (optional)">
-      <div class="flex gap-2"><button class="btn btn-primary btn-sm" id="fc-save">Speichern</button><button class="btn btn-ghost btn-sm" id="fc-cancel">Abbrechen</button></div>
-    </div>
+    <p class="text-sm text-muted mb-3">Diese Kurse stehen dem Matcher zur Verfügung. Die KI wählt je Ratgeber-Seite den thematisch passendsten aus. Neue Kurse legst du wie gewohnt im Kurse-Bereich an.</p>
     <div id="fc-list"><div class="skeleton" style="height:80px;border-radius:12px"></div></div>
   </div></div>
 
@@ -52,48 +49,27 @@ async function PageSuperAdminSeo(_, el) {
   </div></div>
   `;
 
-  let courses = [], editCourseId = null;
   const val = id => document.getElementById(id).value.trim();
 
-  // ── Freebie-Kurse ──
+  // ── Freebie-Kurse (read-only Anzeige der Community-Kurse) ──
   async function loadCourses() {
     const d = await API.get('/superadmin/seo/courses');
-    courses = d?.courses || [];
+    const courses = d?.courses || [];
     const box = document.getElementById('fc-list');
-    if (!courses.length) { box.innerHTML = '<p class="text-sm text-muted">Noch keine Freebie-Kurse. Leg welche an — die KI ordnet sie passenden Seiten zu.</p>'; return; }
+    if (!courses.length) {
+      box.innerHTML = '<p class="text-sm text-muted">Noch keine Kurse in deiner Community. Lege welche unter <a href="https://community.glulando.de/admin/courses" target="_blank" rel="noopener">Kurse verwalten</a> an — die KI ordnet sie dann automatisch passenden Seiten zu.</p>';
+      return;
+    }
     box.innerHTML = courses.map(c => `
       <div class="card" style="margin-bottom:8px;border-left:4px solid ${c.active == 1 ? '#10B981' : '#D1D5DB'}">
         <div class="card-body" style="display:flex;align-items:center;gap:10px;padding:12px 14px">
           <div style="flex:1;min-width:0">
-            <div class="font-semibold text-sm">${H.esc(c.title)}</div>
-            <div class="text-sm text-muted truncate">${c.silo ? '[' + H.esc(c.silo) + '] ' : ''}${H.esc(c.keywords || '')}</div>
+            <div class="font-semibold text-sm truncate">${H.esc(c.title)}</div>
+            <div class="text-sm text-muted truncate">${c.description ? H.esc(c.description) : H.esc(c.keywords || '')}</div>
           </div>
-          <button class="btn btn-secondary btn-sm fc-tg" data-id="${c.id}" title="${c.active == 1 ? 'Deaktivieren' : 'Aktivieren'}">${c.active == 1 ? icon('eyeOff') : icon('eye')}</button>
-          <button class="btn btn-secondary btn-sm fc-ed" data-id="${c.id}">${icon('settings')}</button>
-          <button class="btn btn-danger btn-sm fc-del" data-id="${c.id}">${icon('close')}</button>
+          <span class="badge ${c.active == 1 ? 'badge-success' : 'badge-neutral'}" style="font-size:11px">${c.active == 1 ? 'Live' : 'Entwurf'}</span>
+          <a class="btn btn-secondary btn-sm" href="${H.esc(c.access_url)}" target="_blank" rel="noopener" title="Kurs öffnen">↗</a>
         </div></div>`).join('');
-    box.querySelectorAll('.fc-tg').forEach(b => b.onclick = async () => { await API.patch(`/superadmin/seo/courses/${b.dataset.id}/toggle`); loadCourses(); });
-    box.querySelectorAll('.fc-del').forEach(b => b.onclick = async () => { if (confirm('Kurs löschen? Verknüpfung an Seiten wird gelöst.')) { await API.del(`/superadmin/seo/courses/${b.dataset.id}`); loadCourses(); } });
-    box.querySelectorAll('.fc-ed').forEach(b => b.onclick = () => editCourse(b.dataset.id));
-  }
-
-  function editCourse(id) {
-    const c = courses.find(x => x.id == id); if (!c) return;
-    editCourseId = c.id;
-    document.getElementById('fc-title').value = c.title || '';
-    document.getElementById('fc-url').value = c.access_url || '';
-    document.getElementById('fc-silo').value = c.silo || '';
-    document.getElementById('fc-keywords').value = c.keywords || '';
-    document.getElementById('fc-desc').value = c.description || '';
-    document.getElementById('fc-form').classList.remove('hidden');
-  }
-  function resetCourseForm() { editCourseId = null; ['fc-title', 'fc-url', 'fc-silo', 'fc-keywords', 'fc-desc'].forEach(i => document.getElementById(i).value = ''); }
-
-  async function saveCourse() {
-    const body = { title: val('fc-title'), access_url: val('fc-url'), silo: val('fc-silo'), keywords: val('fc-keywords'), description: val('fc-desc') };
-    if (!body.title || !body.access_url) { Toast.error('Titel und Link sind Pflicht'); return; }
-    const res = editCourseId ? await API.patch(`/superadmin/seo/courses/${editCourseId}`, body) : await API.post('/superadmin/seo/courses', body);
-    if (res) { Toast.success('Gespeichert'); document.getElementById('fc-form').classList.add('hidden'); resetCourseForm(); loadCourses(); }
   }
 
   // ── Seiten ──
@@ -156,9 +132,6 @@ async function PageSuperAdminSeo(_, el) {
     e.target.disabled = true; const r = await API.post('/superadmin/seo/enrich', { silo }); e.target.disabled = false;
     if (r) { Toast.success(`${r.updated} Keywords mit Volumen`); loadPages(); }
   };
-  document.getElementById('fc-toggle').onclick = () => { resetCourseForm(); document.getElementById('fc-form').classList.toggle('hidden'); };
-  document.getElementById('fc-cancel').onclick = () => { resetCourseForm(); document.getElementById('fc-form').classList.add('hidden'); };
-  document.getElementById('fc-save').onclick = saveCourse;
   document.getElementById('seo-filter').onchange = loadPages;
 
   loadCourses();
