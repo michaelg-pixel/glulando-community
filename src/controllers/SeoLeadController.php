@@ -1,27 +1,21 @@
 <?php
 /**
- * glulando.de — SeoLeadController v1.5
+ * glulando.de — SeoLeadController v1.6
+ * v1.6 23.05.2026: Danke-Seite — (a) conversion-starker Community-Block (.cbox
+ *       mit 3 Nutzen-Punkten + Gold-CTA "Jetzt kostenlos beitreten →") statt
+ *       blassem Outline-Button; (b) Footer mit Impressum + Datenschutz auf
+ *       Erfolgs- UND Fehlerseite (footer()-Helfer). Greift besonders, wenn die
+ *       Seite (noch) kein Freebie hat — dann ist die Community die Hauptaktion.
  * v1.5 23.05.2026: Beim DOI-Confirm wird das Freebie (PDF/HTML bzw. Videokurs)
  *       ZUSAETZLICH per Mail im Hintergrund ausgeliefert (sendFreebieMail).
- *       Grund: Member klickt auf der Erfolgsseite oft sofort "Community
- *       beitreten" weiter und haette das PDF sonst nie im Postfach. Mail feuert
- *       nur beim ERSTEN Confirm (im not-confirmed-Block) → kein Doppelversand
- *       bei wiederholtem Link-Klick. Neue Mail-Helfer mailShell()/mailButton().
- * v1.4 23.05.2026: Freebie-Button-Label richtet sich nach der tatsaechlichen
- *       Dateiendung von freebie_ref: .pdf → "PDF herunterladen ↓",
- *       .html/.htm → "Anleitung öffnen ↓" (HTML-Fallback ohne wkhtmltopdf),
- *       video_course → "Zum Videokurs →". Behebt irrefuehrendes "PDF"-Label.
- * v1.3 23.05.2026: Confirm armt die Nurture-Strecke — bei DOI-Bestaetigung
- *       wird nurture_step=0 + nurture_next_at=NOW()+3 Tage gesetzt. Der
- *       SeoNurtureRunner (daily) versendet danach bis zu 10 Mails alle 3 Tage,
- *       jede mit Community-CTA. Stop bei converted_to_user_id oder Abmeldung.
- * v1.2 23.05.2026: Community-Button auf der Confirm-Erfolgsseite haengt jetzt
- *       &src=seo_lead an die /register-URL (Funnel-Brücke + Attribution).
- *       Lead wird NICHT automatisch Member — der aufklaerende, getrackte
- *       KI-Consent-Flow auf /register bleibt Pflicht (DSGVO Art.7/9, EU AI Act
- *       Art.50). E-Mail wird nur vorbefuellt (weniger Reibung).
- * v1.1 23.05.2026: Confirm liefert ZUSÄTZLICH den passenden Freebie-Videokurs
- *       (seo_pages.freebie_course_id -> seo_freebie_courses) neben dem KI-PDF.
+ *       Mail feuert nur beim ERSTEN Confirm → kein Doppelversand. Mail-Helfer
+ *       mailShell()/mailButton().
+ * v1.4 23.05.2026: Freebie-Button-Label nach echter Dateiendung von freebie_ref.
+ * v1.3 23.05.2026: Confirm armt die Nurture-Strecke (nurture_step/next_at).
+ * v1.2 23.05.2026: Community-Button hängt &src=seo_lead an /register (Attribution).
+ *       Lead wird NICHT automatisch Member — KI-Consent-Flow auf /register bleibt
+ *       Pflicht (DSGVO Art.7/9, EU AI Act Art.50). E-Mail nur vorbefüllt.
+ * v1.1 23.05.2026: Confirm liefert ZUSÄTZLICH den passenden Freebie-Videokurs.
  * v1.0: Lead-Opt-in + DOI-Confirm + Freebie-Auslieferung (isoliert vom Signup-DOI).
  *
  * Routen (Router, host-agnostisch — Aufruf von glulando.de):
@@ -269,11 +263,22 @@ class SeoLeadController
         echo '<body><div class="card">';
         echo '<div class="ok">✓</div>';
         echo '<h1>Geschafft!</h1>';
-        echo '<p class="desc">Deine E-Mail ist bestätigt. ' . ($hasFreebie ? 'Hol dir jetzt deine kostenlosen Inhalte — sie sind auch unterwegs in dein Postfach:' : 'Willkommen — schön, dass du dabei bist.') . '</p>';
+        echo '<p class="desc">Deine E-Mail ist bestätigt' . ($hasFreebie ? ' — deine Inhalte sind auch per Mail unterwegs. Hol sie dir direkt:' : '. Willkommen!') . '</p>';
         echo $freebieBtn;
         echo $courseBtn;
-        echo '<a href="' . $e($communityUrl) . '" class="btn btn-2">Jetzt der Community beitreten</a>';
-        echo '<p class="foot">Powered by <a href="https://glulando.de">glulando</a></p>';
+
+        // v1.6: Conversion-starker Community-Block — wird zur Hauptaktion, wenn kein Freebie da ist.
+        echo '<div class="cbox">';
+        echo '<div class="cbox-h">🚀 Dein nächster Schritt</div>';
+        echo '<ul class="cbox-l">';
+        echo '<li>Persönliche Hilfe von KI-Experten — rund um die Uhr</li>';
+        echo '<li>Praxis-Tipps, Vorlagen & Tools laufend neu</li>';
+        echo '<li>Austausch mit Gleichgesinnten — 100% kostenlos</li>';
+        echo '</ul>';
+        echo '<a href="' . $e($communityUrl) . '" class="btn cbox-btn">Jetzt kostenlos beitreten →</a>';
+        echo '</div>';
+
+        echo $this->footer();
         echo '</div></body></html>';
     }
 
@@ -285,8 +290,17 @@ class SeoLeadController
         echo '<h1>Hoppla</h1>';
         echo '<p class="desc">' . htmlspecialchars($msg, ENT_QUOTES, 'UTF-8') . '</p>';
         echo '<a href="https://glulando.de/ratgeber/" class="btn">Zur Ratgeber-Übersicht</a>';
-        echo '<p class="foot">Powered by <a href="https://glulando.de">glulando</a></p>';
+        echo $this->footer();
         echo '</div></body></html>';
+    }
+
+    /** v1.6: Einheitlicher Footer mit Pflicht-Rechtslinks. */
+    private function footer(): string
+    {
+        return '<p class="foot">'
+             . '<a href="https://glulando.de/legal/impressum">Impressum</a> · '
+             . '<a href="https://glulando.de/legal/datenschutz">Datenschutz</a><br>'
+             . 'Powered by <a href="https://glulando.de">glulando</a></p>';
     }
 
     private function head(string $title): string
@@ -307,7 +321,13 @@ h1{font-size:22px;font-weight:800;margin-bottom:10px}
 .btn{display:block;width:100%;padding:15px;background:#a48530;color:#fff;font-size:16px;font-weight:700;border-radius:14px;text-decoration:none;margin-bottom:12px;transition:transform .15s,opacity .15s}
 .btn:hover{opacity:.92;transform:translateY(-1px)}
 .btn-2{background:transparent;border:1.5px solid #334155;color:#E2E8F0}
-.foot{margin-top:10px;font-size:12px;color:#475569}
+.cbox{background:linear-gradient(135deg,#16233b,#1b2a44);border:1px solid #2d3f5e;border-radius:18px;padding:20px 18px 18px;margin:4px 0 14px;text-align:left}
+.cbox-h{font-size:15.5px;font-weight:800;color:#fff;text-align:center;margin-bottom:12px}
+.cbox-l{list-style:none;margin-bottom:16px}
+.cbox-l li{font-size:13px;color:#cbd5e1;line-height:1.45;padding:5px 0 5px 24px;position:relative}
+.cbox-l li::before{content:"✓";position:absolute;left:0;top:5px;color:#10b981;font-weight:800}
+.cbox-btn{margin-bottom:0;box-shadow:0 6px 18px rgba(164,133,48,.35)}
+.foot{margin-top:14px;font-size:12px;color:#475569;line-height:1.8}
 .foot a{color:#a48530;text-decoration:none}
 @media(max-width:480px){.card{padding:28px 20px;border-radius:20px}h1{font-size:19px}}
 </style></head>
