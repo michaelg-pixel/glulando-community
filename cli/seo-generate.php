@@ -1,10 +1,15 @@
 <?php
 /**
- * glulando.de — SEO-Generator Test-CLI v1.0
+ * glulando.de — SEO-Generator Test-CLI v1.1
  *
  * Testet den SeoGeneratorService End-to-End mit EINEM Keyword.
  * Erzeugt (oder nutzt) eine seo_pages-Zeile, generiert Content + Bild,
  * laesst sie durchs Quality-Gate laufen und zeigt das Ergebnis.
+ *
+ * v1.1 23.05.2026: putenv() ergaenzt — src/config/database.php nutzt getenv(),
+ *       nicht $_ENV. Ohne putenv() fiel DB_USER auf Default 'root' zurueck
+ *       → "Access denied for user 'root'". Jetzt werden .env-Werte korrekt
+ *       fuer getenv() verfuegbar gemacht.
  *
  * AUFRUF (auf VPS, als CLI):
  *   cd /home/glulando/htdocs/glulando.de
@@ -32,7 +37,10 @@ if (file_exists($envFile)) {
     foreach (file($envFile, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) as $line) {
         if (strpos(trim($line), '#') === 0 || !str_contains($line, '=')) continue;
         [$k, $v] = explode('=', $line, 2);
-        $_ENV[trim($k)] = trim($v, " \t\n\r\0\x0B\"'");
+        $k = trim($k);
+        $v = trim($v, " \t\n\r\0\x0B\"'");
+        $_ENV[$k] = $v;
+        putenv("{$k}={$v}"); // wichtig: src/config/database.php liest via getenv()
     }
 }
 
@@ -44,7 +52,7 @@ $db = Database::getInstance();
 $webappId = isset($args['webapp-id']) ? (int)$args['webapp-id'] : 1;
 
 echo "================================================\n";
-echo "  SEO-Generator Test-CLI v1.0\n";
+echo "  SEO-Generator Test-CLI v1.1\n";
 echo "  " . date('Y-m-d H:i:s') . "\n";
 echo "================================================\n\n";
 
