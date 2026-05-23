@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Affiliate Einnahmen Rechner – wie viel ist möglich? | Glulando</title>
+<meta name="description" content="Berechne aus Besuchern, Klickrate, Conversion und Provision deine möglichen Affiliate-Einnahmen pro Monat. Kostenlos, ohne Anmeldung.">
+<link rel="canonical" href="https://glulando.de/tools/affiliate-einnahmen-rechner.html">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Affiliate Einnahmen Rechner – Glulando">
+<meta property="og:description" content="Wie viel kannst du mit Affiliate-Marketing verdienen? Realistisch berechnen statt raten.">
+<meta property="og:url" content="https://glulando.de/tools/affiliate-einnahmen-rechner.html">
+<meta property="og:image" content="https://glulando.de/assets/og/affiliate-einnahmen-rechner.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+:root{--gold:#c9a227;--gold-d:#a48530;--ink:#141310;--ink2:#3a372f;--bg:#fafaf7;--surface:#fff;--border:#e8e4d8;--mute:#7a7567;--r:16px}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);line-height:1.5;padding:18px}
+.wrap{max-width:560px;margin:0 auto}
+.head{text-align:center;margin-bottom:20px}
+.head h1{font-size:clamp(1.3rem,4vw,1.7rem);letter-spacing:-.01em}
+.head p{color:var(--mute);font-size:14px;margin-top:6px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:20px;box-shadow:0 2px 12px rgba(20,19,16,.04)}
+.field{margin-bottom:18px}
+.field label{display:flex;justify-content:space-between;align-items:baseline;font-size:14px;font-weight:600;margin-bottom:8px}
+.field label .val{color:var(--gold-d);font-weight:800;font-size:15px}
+.field input[type=number]{width:100%;padding:12px 14px;border:1px solid var(--border);border-radius:12px;font-size:16px;background:var(--bg);color:var(--ink)}
+.field input[type=number]:focus{outline:none;border-color:var(--gold);box-shadow:0 0 0 3px rgba(201,162,39,.18)}
+input[type=range]{width:100%;-webkit-appearance:none;height:6px;border-radius:6px;background:var(--border);outline:none;margin-top:4px}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;border-radius:50%;background:var(--gold);cursor:pointer;border:3px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.2)}
+input[type=range]::-moz-range-thumb{width:22px;height:22px;border-radius:50%;background:var(--gold);cursor:pointer;border:3px solid #fff}
+.result{background:var(--ink);color:#fff;border-radius:var(--r);padding:24px 20px;text-align:center;margin-top:4px}
+.result .lbl{font-size:13px;color:rgba(255,255,255,.7);text-transform:uppercase;letter-spacing:.04em}
+.result .big{font-size:clamp(2rem,8vw,2.8rem);font-weight:900;color:var(--gold);margin:6px 0 2px;letter-spacing:-.02em}
+.result .sub{font-size:13px;color:rgba(255,255,255,.6)}
+.breakdown{display:grid;grid-template-columns:1fr 1fr 1fr;gap:1px;background:var(--border);border-radius:12px;overflow:hidden;margin-top:16px}
+.breakdown div{background:var(--surface);padding:14px 8px;text-align:center}
+.breakdown .k{font-size:11px;color:var(--mute);text-transform:uppercase;letter-spacing:.03em}
+.breakdown .v{font-size:16px;font-weight:800;margin-top:4px}
+.note{font-size:12px;color:var(--mute);margin-top:14px;line-height:1.55;text-align:center}
+.cta{display:block;text-align:center;margin-top:18px;padding:14px;background:var(--gold);color:var(--ink);font-weight:800;font-size:15px;border-radius:12px;text-decoration:none}
+.brand{text-align:center;font-size:11px;color:var(--mute);margin-top:16px}
+.brand a{color:var(--gold-d);text-decoration:none}
+@media(max-width:420px){.breakdown{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <h1>Affiliate Einnahmen Rechner</h1>
+    <p>Wie viel ist mit Affiliate-Marketing realistisch drin?</p>
+  </div>
+  <div class="card">
+    <div class="field">
+      <label for="visitors">Besucher pro Monat <span class="val" id="visitorsV">1.000</span></label>
+      <input type="number" id="visitors" min="0" step="100" value="1000" inputmode="numeric">
+    </div>
+    <div class="field">
+      <label for="ctr">Klicken auf deinen Link <span class="val" id="ctrV">5 %</span></label>
+      <input type="range" id="ctr" min="1" max="30" step="1" value="5">
+    </div>
+    <div class="field">
+      <label for="conv">Davon kaufen (Conversion) <span class="val" id="convV">3 %</span></label>
+      <input type="range" id="conv" min="1" max="15" step="1" value="3">
+    </div>
+    <div class="field">
+      <label for="comm">Provision pro Verkauf <span class="val" id="commV">40 €</span></label>
+      <input type="number" id="comm" min="0" step="5" value="40" inputmode="numeric">
+    </div>
+
+    <div class="result">
+      <div class="lbl">Mögliche Einnahmen / Monat</div>
+      <div class="big" id="month">0 €</div>
+      <div class="sub" id="monthSub">aus 0 Verkäufen pro Monat</div>
+    </div>
+
+    <div class="breakdown">
+      <div><div class="k">Klicks/Monat</div><div class="v" id="clicks">0</div></div>
+      <div><div class="k">Verkäufe/Monat</div><div class="v" id="sales">0</div></div>
+      <div><div class="k">Pro Jahr</div><div class="v" id="year">0 €</div></div>
+    </div>
+
+    <p class="note">Modellrechnung mit deinen eigenen Annahmen – kein garantiertes Einkommen. Reale Klick- und Conversion-Raten schwanken stark je nach Nische, Produkt und Traffic-Qualität. Setze lieber konservative Werte an.</p>
+
+    <a class="cta" href="https://community.glulando.de/register?topic=affiliate-marketing" target="_top">Affiliate richtig aufziehen – Community beitreten →</a>
+  </div>
+  <div class="brand">Kostenloses Tool von <a href="https://glulando.de/" target="_top">Glulando</a></div>
+</div>
+<script>
+(function(){
+  var $=function(id){return document.getElementById(id);};
+  var f=new Intl.NumberFormat('de-DE',{maximumFractionDigits:0});
+  var f1=new Intl.NumberFormat('de-DE',{maximumFractionDigits:1});
+  var els={visitors:$('visitors'),ctr:$('ctr'),conv:$('conv'),comm:$('comm')};
+  function eur(n){return f.format(Math.round(n))+' \u20AC';}
+  function calc(){
+    var v=Math.max(0,+els.visitors.value||0);
+    var ctr=+els.ctr.value;
+    var conv=+els.conv.value;
+    var comm=Math.max(0,+els.comm.value||0);
+    var clicks=v*(ctr/100);
+    var sales=clicks*(conv/100);
+    var month=sales*comm;
+    $('visitorsV').textContent=f.format(v);
+    $('ctrV').textContent=ctr+' %';
+    $('convV').textContent=conv+' %';
+    $('commV').textContent=eur(comm);
+    $('month').textContent=eur(month);
+    $('monthSub').textContent='aus '+f1.format(sales)+' Verkäufen pro Monat';
+    $('clicks').textContent=f.format(Math.round(clicks));
+    $('sales').textContent=f1.format(sales);
+    $('year').textContent=eur(month*12);
+  }
+  Object.keys(els).forEach(function(k){els[k].addEventListener('input',calc);});
+  calc();
+})();
+</script>
+</body>
+</html>
