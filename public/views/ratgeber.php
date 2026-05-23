@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Ratgeber-Seite (SSR) v1.2
+ * glulando.de — Ratgeber-Seite (SSR) v1.3
+ * v1.3 23.05.2026: + Tool-Block (iframe auf /tools/{tool_key}.html), lazy-load,
+ *       file_exists-Schutz, basename gegen Path-Traversal. Rendert nur wenn
+ *       seo_pages.tool_key gesetzt UND Datei existiert. Platz: nach Body, vor Autorenbox.
  * v1.2 23.05.2026: Silo-aware Community-CTA -> community.glulando.de/register
  *       als warmer Direkt-CTA VOR dem Freebie-Opt-in. Dunkles Banner, mobil.
  * v1.1 23.05.2026: Toter #lead-CTA -> echtes Opt-in-Formular (PDF/Videokurs
@@ -121,6 +124,12 @@ $commMap = [
 ];
 $cm = $commMap[$silo] ?? ['Glulando Community', 'Werde Teil der Community und verdiene online Geld — mit KI-Unterstützung und echtem Austausch.'];
 
+// Tool-Einbettung (v1.3): nur wenn tool_key gesetzt + statische Datei existiert
+$toolKey  = trim($page->tool_key ?? '');
+$toolKey  = $toolKey ? basename($toolKey) : '';
+$toolFile = $toolKey ? (__DIR__ . '/../tools/' . $toolKey . '.html') : '';
+$hasTool  = ($toolKey !== '' && is_file($toolFile));
+
 // ── Meta für Layout ──────────────────────────────────────────────────────
 $meta = [
     'title'       => $page->meta_title ?: $h1,
@@ -191,6 +200,9 @@ require __DIR__ . '/marketing/_layout-start.php';
 .rg-table th{background:var(--gold-bg);color:var(--ink);text-align:left;padding:12px 14px;font-weight:700;border-bottom:2px solid var(--gold)}
 .rg-table td{padding:11px 14px;border-bottom:1px solid var(--border);color:var(--ink-2)}
 .rg-table tr:last-child td{border-bottom:0}
+.rg-tool{margin:36px 0}
+.rg-tool h2{font-size:1.5rem;margin:0 0 14px;scroll-margin-top:80px}
+.rg-tool iframe{display:block;width:100%;border:1px solid var(--border);border-radius:var(--r);background:#fff;height:880px;max-height:92vh}
 .rg-authorbox{display:flex;gap:16px;align-items:center;background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:20px;margin:40px 0}
 .rg-authorbox .av{width:56px;height:56px;border-radius:50%;background:var(--gold);color:var(--ink);display:grid;place-items:center;font-weight:900;font-size:22px;flex-shrink:0}
 .rg-authorbox .name{font-weight:700;color:var(--ink);font-size:15px}
@@ -249,6 +261,14 @@ require __DIR__ . '/marketing/_layout-start.php';
   <div class="rg-body">
     <?= $bodyHtml ?>
   </div>
+
+  <?php if ($hasTool): ?>
+  <!-- Interaktives Tool (Linkmagnet, iframe auf statische Tool-Schablone) -->
+  <section class="rg-tool" aria-label="Interaktives Tool">
+    <h2>Jetzt selbst berechnen</h2>
+    <iframe src="/tools/<?= htmlspecialchars($toolKey) ?>.html" loading="lazy" title="Interaktives Tool zum Thema <?= htmlspecialchars($h1) ?>"></iframe>
+  </section>
+  <?php endif; ?>
 
   <!-- Autorenbox (E-E-A-T) -->
   <aside class="rg-authorbox">
