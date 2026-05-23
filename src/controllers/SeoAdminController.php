@@ -1,13 +1,17 @@
 <?php
 /**
- * glulando.de — SeoAdminController v2.2
+ * glulando.de — SeoAdminController v2.3
  *
  * SuperAdmin-Steuerzentrale für das SEO-Leadgen-System:
  *   - Ratgeber-Seiten: Keywords/YouTube einwerfen → generieren → Liste
  *   - DataForSEO: Suchvolumen/Konkurrenz pro Silo ziehen
  *   - Freebie-Kurse: ECHTE Kurse der eigenen Community (webapp_id=1)
+ *   - YouTube-Pool: eigene Video-Links sammeln → Auto-Match bei Generierung
  *   - AutoPilot: Voll-Auto-Steuerung (Not-Aus, Fokus-Silos, Tageslimit)
  *
+ * v2.3 23.05.2026: + YouTube-Pool (youtubePool* — Liste/Bulk-Add/Delete).
+ *                    Michael wirft eigene Video-Links in den Pool, der Generator
+ *                    matcht pro Seite automatisch (SeoYoutubeMatchService).
  * v2.2 23.05.2026: publishPage pingt Google Indexing-API (best-effort).
  * v2.1 23.05.2026: + autopilotGet/autopilotSave (Voll-Auto-Schalter).
  * v2.0 23.05.2026: courses() liest aus `courses` (webapp 1) statt Bibliothek.
@@ -22,6 +26,7 @@ use Glulando\Core\Response;
 use Glulando\Services\SeoGeneratorService;
 use Glulando\Services\KeywordDataService;
 use Glulando\Services\SeoIndexingService;
+use Glulando\Services\SeoYoutubeMatchService;
 
 class SeoAdminController
 {
@@ -174,6 +179,44 @@ class SeoAdminController
             'readonly'    => true,
         ], $rows ?: []);
         Response::success(['courses' => $courses]);
+    }
+
+    // ───────────────────── YouTube-Pool (eigene Videos) ─────────────────────
+
+    /** GET /youtube-pool — Pool-Liste. */
+    public function youtubePoolList(): void
+    {
+        $rows = (new SeoYoutubeMatchService())->listAll();
+        Response::success(['videos' => $rows]);
+    }
+
+    /**
+     * POST /youtube-pool — Liste roher Links aufnehmen (Bulk).
+     * Body: { links: "url1\nurl2…" | [..], silo?: string, tags?: string }
+     * Titel werden via YouTube-oEmbed geholt (kein API-Key).
+     */
+    public function youtubePoolAdd(): void
+    {
+        @set_time_limit(120);
+        $in = json_decode(file_get_contents('php://input'), true) ?: [];
+        $links = $in['links'] ?? '';
+        if ((is_string($links) && trim($links) === '') || (is_array($links) && !$links)) {
+            Response::error('Mindestens ein YouTube-Link nötig.', 400);
+            return;
+        }
+        $silo = isset($in['silo']) ? $this->slugify(trim((string)$in['silo'])) : null;
+        $tags = isset($in['tags']) ? trim((string)$in['tags']) : null;
+        $res = (new SeoYoutubeMatchService())->addBulk($links, $silo ?: null, $tags ?: null);
+        Response::success($res, "{$res['added']} hinzugefügt, {$res['skipped']} doppelt, {$res['failed']} ungültig");
+    }
+
+    /** DELETE /youtube-pool/{id} */
+    public function youtubePoolDelete(array $params): void
+    {
+        $id = (int)($params['id'] ?? 0);
+        if (!$id) { Response::error('ID fehlt', 400); return; }
+        (new SeoYoutubeMatchService())->delete($id);
+        Response::success(['id' => $id], 'Video entfernt');
     }
 
     // ───────────────────── AutoPilot (Voll-Auto) ─────────────────────
