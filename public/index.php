@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Application Entry Point v3.26
+ * glulando.de — Application Entry Point v3.27
+ * v3.27 23.05.2026: + SEO-Ratgeber Dispatch fuer /ratgeber/ , /ratgeber/{silo}/
+ *         und /ratgeber/{silo}/{slug} via RatgeberController (SSR, nur
+ *         glulando.de-Host, status='live'). Delegiert komplett an den
+ *         Controller — keine Logik in index.php. Liegt im Marketing-Host-
+ *         Block, daher vor Tenant-Resolution. Programmatic-SEO-Leadgen.
  * v3.26 22.05.2026: + Tenant-Subdomain Dispatch fuer /legal/{type}
  *         (impressum|datenschutz|agb|widerrufsbelehrung) via
  *         LegalPageController (SSR, tenant-eigene legal_pages + globaler
@@ -227,6 +232,27 @@ if (($host === 'glulando.de' || $host === 'www.glulando.de')
         if (!empty($_GET[$utm])) $target .= '&' . $utm . '=' . urlencode((string)$_GET[$utm]);
     }
     header('Location: ' . $target, true, 302); exit;
+}
+
+// ══════════════════════════════════════════════════════════════════
+// v3.27 — SEO-RATGEBER (Programmatic SEO, nur Marketing-Domain glulando.de)
+// /ratgeber/ , /ratgeber/{silo}/ , /ratgeber/{silo}/{slug}
+// Delegiert komplett an RatgeberController (SSR, nur status='live').
+// Liegt im Marketing-Host-Block (host-fest), daher vor Tenant-Resolution.
+// ══════════════════════════════════════════════════════════════════
+if ($host === 'glulando.de' || $host === 'www.glulando.de') {
+    if ($path === '/ratgeber' || $path === '/ratgeber/') {
+        try { (new \Glulando\Controllers\RatgeberController())->index(); exit; }
+        catch (\Throwable $e) { error_log('[Ratgeber index] ' . $e->getMessage()); }
+    }
+    if (preg_match('#^/ratgeber/([a-z0-9][a-z0-9\-]{1,80})/([a-z0-9][a-z0-9\-]{1,180})$#i', $path, $rgM)) {
+        try { (new \Glulando\Controllers\RatgeberController())->page(strtolower($rgM[1]), strtolower($rgM[2])); exit; }
+        catch (\Throwable $e) { error_log('[Ratgeber page] ' . $e->getMessage()); }
+    }
+    if (preg_match('#^/ratgeber/([a-z0-9][a-z0-9\-]{1,80})/?$#i', $path, $rgS)) {
+        try { (new \Glulando\Controllers\RatgeberController())->silo(strtolower($rgS[1])); exit; }
+        catch (\Throwable $e) { error_log('[Ratgeber silo] ' . $e->getMessage()); }
+    }
 }
 
 // MARKETING-PAGES auf glulando.de
