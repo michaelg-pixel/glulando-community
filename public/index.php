@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Application Entry Point v3.27
+ * glulando.de — Application Entry Point v3.28
+ * v3.28 23.05.2026: + /sitemap.xml und /robots.txt Dispatch via
+ *         SitemapController (dynamisch aus seo_pages status='live'). Liegt im
+ *         Marketing-Host-Block (glulando.de), direkt vor dem Ratgeber-Block.
+ *         Sitemap enthaelt Kern-Seiten + Silo-Hubs + alle live Ratgeber-Seiten.
  * v3.27 23.05.2026: + SEO-Ratgeber Dispatch fuer /ratgeber/ , /ratgeber/{silo}/
  *         und /ratgeber/{silo}/{slug} via RatgeberController (SSR, nur
  *         glulando.de-Host, status='live'). Delegiert komplett an den
@@ -235,12 +239,20 @@ if (($host === 'glulando.de' || $host === 'www.glulando.de')
 }
 
 // ══════════════════════════════════════════════════════════════════
-// v3.27 — SEO-RATGEBER (Programmatic SEO, nur Marketing-Domain glulando.de)
-// /ratgeber/ , /ratgeber/{silo}/ , /ratgeber/{silo}/{slug}
-// Delegiert komplett an RatgeberController (SSR, nur status='live').
+// v3.27/v3.28 — SEO-RATGEBER + SITEMAP (nur Marketing-Domain glulando.de)
+// /sitemap.xml , /robots.txt , /ratgeber/ , /ratgeber/{silo}/ ,
+// /ratgeber/{silo}/{slug}. Delegiert komplett an Controller (SSR).
 // Liegt im Marketing-Host-Block (host-fest), daher vor Tenant-Resolution.
 // ══════════════════════════════════════════════════════════════════
 if ($host === 'glulando.de' || $host === 'www.glulando.de') {
+    if ($path === '/sitemap.xml') {
+        try { (new \Glulando\Controllers\SitemapController())->xml(); exit; }
+        catch (\Throwable $e) { error_log('[Sitemap] ' . $e->getMessage()); }
+    }
+    if ($path === '/robots.txt') {
+        try { (new \Glulando\Controllers\SitemapController())->robots(); exit; }
+        catch (\Throwable $e) { error_log('[Robots] ' . $e->getMessage()); }
+    }
     if ($path === '/ratgeber' || $path === '/ratgeber/') {
         try { (new \Glulando\Controllers\RatgeberController())->index(); exit; }
         catch (\Throwable $e) { error_log('[Ratgeber index] ' . $e->getMessage()); }
