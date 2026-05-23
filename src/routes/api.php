@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Route Loader v10.23 (Lite)
+ * glulando.de — Route Loader v10.24 (Lite)
+ * v10.24 23.05.2026: + routes-seo-lead.php (public Conversion-Funnel der
+ *         Ratgeber-Seiten: POST /api/seo-lead Opt-in + GET /api/seo-lead/confirm
+ *         DOI-Bestätigung -> Freebie). Isoliert vom Signup-DOI.
  * v10.23 21.05.2026: + routes-member-spaces-ext.php (POST /spaces/{id}/checkout,
  *         /redeem-points, GET /spaces/{id}/preview). Behebt HTTP 404 beim
  *         Freischalten kostenpflichtiger Spaces (Paywall-Checkout).
@@ -53,6 +56,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-wp-plugin-affiliate.php')($router); // v10.20
     (require $dir . '/routes-certificate-public.php')($router);
     (require $dir . '/routes-resources.php')($router);
+    (require $dir . '/routes-seo-lead.php')($router); // v10.24
 
     // === STATISCHE POST-ROUTEN ===
     (require $dir . '/routes-post-boost.php')($router);
