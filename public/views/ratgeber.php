@@ -1,9 +1,11 @@
 <?php
 /**
- * glulando.de — Ratgeber-Seite (SSR) v1.3
+ * glulando.de — Ratgeber-Seite (SSR) v1.4
+ * v1.4 23.05.2026: + Silo-Default-Tool-Map. Seite ohne tool_key bekommt
+ *       automatisch das Tool ihres Silos (file_exists-geschützt). tool_key
+ *       bleibt Override. -> Tools erscheinen automatisch, sobald Datei existiert.
  * v1.3 23.05.2026: + Tool-Block (iframe auf /tools/{tool_key}.html), lazy-load,
- *       file_exists-Schutz, basename gegen Path-Traversal. Rendert nur wenn
- *       seo_pages.tool_key gesetzt UND Datei existiert. Platz: nach Body, vor Autorenbox.
+ *       file_exists-Schutz, basename gegen Path-Traversal.
  * v1.2 23.05.2026: Silo-aware Community-CTA -> community.glulando.de/register
  *       als warmer Direkt-CTA VOR dem Freebie-Opt-in. Dunkles Banner, mobil.
  * v1.1 23.05.2026: Toter #lead-CTA -> echtes Opt-in-Formular (PDF/Videokurs
@@ -124,8 +126,18 @@ $commMap = [
 ];
 $cm = $commMap[$silo] ?? ['Glulando Community', 'Werde Teil der Community und verdiene online Geld — mit KI-Unterstützung und echtem Austausch.'];
 
-// Tool-Einbettung (v1.3): nur wenn tool_key gesetzt + statische Datei existiert
-$toolKey  = trim($page->tool_key ?? '');
+// Tool-Einbettung (v1.4): tool_key (Override) ODER Silo-Default-Tool.
+// file_exists-Schutz: fehlt die Tool-Datei, wird nichts gerendert.
+$siloToolMap = [
+    'online-geld-verdienen'   => 'nebenverdienst-rechner',
+    'geld-verdienen-mit-ki'   => 'ki-einkommen-rechner',
+    'passives-einkommen'      => 'passiv-einkommen-rechner',
+    'nebenjob'                => 'nebenverdienst-rechner',
+    'affiliate-marketing'     => 'affiliate-einnahmen-rechner',
+    'online-business-starten' => 'business-potenzial-rechner',
+];
+$toolKey = trim($page->tool_key ?? '');
+if ($toolKey === '') { $toolKey = $siloToolMap[$silo] ?? ''; }
 $toolKey  = $toolKey ? basename($toolKey) : '';
 $toolFile = $toolKey ? (__DIR__ . '/../tools/' . $toolKey . '.html') : '';
 $hasTool  = ($toolKey !== '' && is_file($toolFile));
