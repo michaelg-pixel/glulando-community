@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — SeoAdminController v2.3
+ * glulando.de — SeoAdminController v2.4
  *
  * SuperAdmin-Steuerzentrale für das SEO-Leadgen-System:
  *   - Ratgeber-Seiten: Keywords/YouTube einwerfen → generieren → Liste
@@ -9,6 +9,8 @@
  *   - YouTube-Pool: eigene Video-Links sammeln → Auto-Match bei Generierung
  *   - AutoPilot: Voll-Auto-Steuerung (Not-Aus, Fokus-Silos, Tageslimit)
  *
+ * v2.4 24.05.2026: pingGoogle pingt jetzt auch Pillar-Seiten (page_type=pillar,
+ *                    slug leer) über die Silo-Root-URL /ratgeber/{silo}/.
  * v2.3 23.05.2026: + YouTube-Pool (youtubePool* — Liste/Bulk-Add/Delete).
  *                    Michael wirft eigene Video-Links in den Pool, der Generator
  *                    matcht pro Seite automatisch (SeoYoutubeMatchService).
@@ -263,13 +265,22 @@ class SeoAdminController
 
     // ─────────────────────────── Helper ───────────────────────────
 
-    /** Best-effort Google-Ping für eine live Seite (no-op ohne Service-Account). */
+    /**
+     * Best-effort Google-Ping für eine live Seite (no-op ohne Service-Account).
+     * Pillar (page_type='pillar', leerer slug) → Silo-Root-URL /ratgeber/{silo}/.
+     * Longtail → /ratgeber/{silo}/{slug}.
+     */
     private function pingGoogle(int $pageId): void
     {
         try {
-            $p = $this->db->queryOne("SELECT silo, slug FROM seo_pages WHERE id=?", [$pageId]);
-            if (!$p || empty($p->slug)) return;
-            $url = 'https://glulando.de/ratgeber/' . rawurlencode($p->silo) . '/' . rawurlencode($p->slug);
+            $p = $this->db->queryOne("SELECT silo, slug, page_type FROM seo_pages WHERE id=?", [$pageId]);
+            if (!$p || empty($p->silo)) return;
+            $isPillar = (($p->page_type ?? 'standard') === 'pillar');
+            $url = 'https://glulando.de/ratgeber/' . rawurlencode($p->silo) . '/';
+            if (!$isPillar) {
+                if (empty($p->slug)) return;
+                $url .= rawurlencode($p->slug);
+            }
             SeoIndexingService::pingUrl($url);
         } catch (\Throwable $e) {
             error_log('[SeoAdmin] pingGoogle p#' . $pageId . ': ' . $e->getMessage());
