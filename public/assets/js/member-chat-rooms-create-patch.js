@@ -1,5 +1,7 @@
 /**
- * member-chat-rooms-create-patch.js v1.2
+ * member-chat-rooms-create-patch.js v1.3
+ * v1.3: Header umbenannt → "💬 Neuer Gruppen-Chat" (klarer Chat-Kontext,
+ *       Abgrenzung zu Community-Spaces). Chat-Rooms bleiben bestehen.
  * v1.2: GUARD — Default-Sichtbarkeit auf Öffentlich gesetzt + entfernt fremde
  *       Composer-Chips (Umfrage/Countdown/Video-Link/Geplant), die globale
  *       Composer-Observer ins Gruppen-Modal injizieren. Scoped MutationObserver
@@ -60,6 +62,10 @@ window.showCreateGroupModal = async function(){
   applyVisibilityDefault();
   stripStrayComposerChips();
   installModalGuardObserver();
+
+  /* v1.3: Header umbenennen → klarer Chat-Kontext */
+  var cgHead = document.querySelector('#cg-modal .cg-head h3');
+  if(cgHead) cgHead.innerHTML = '&#128172; Neuer Gruppen-Chat';
 
   /* 1. Remove credits display */
   body.querySelectorAll('div').forEach(function(d){
