@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — SuperAdmin SEO Routes v2.3
+ * glulando.de — SuperAdmin SEO Routes v2.4
+ * v2.4 24.05.2026: + GET /seo/rankings/status (GSC-Anbindungs-Status fuers Badge).
  * v2.3 24.05.2026: + GET /seo/rankings (SeoRankingAdminController) — echte
  *      Search-Console-Ranking-Auswertung (Woche/Monat/Jahr).
  * v2.2 23.05.2026: + YouTube-Pool GET/POST/DELETE /seo/youtube-pool.
@@ -31,6 +32,8 @@ return function ($router) {
         $r->patch('/autopilot', [SeoAdminController::class, 'autopilotSave']);
 
         // Rankings — echte Search-Console-Auswertung (Woche/Monat/Jahr)
+        // Static-Pfad /rankings/status VOR /rankings (kein Konflikt, aber sauber)
+        $r->get('/rankings/status', [SeoRankingAdminController::class, 'status']);
         $r->get('/rankings', [SeoRankingAdminController::class, 'rankings']);
 
         // Freebie-Kurse (read-only — echte Kurse der eigenen Community)
