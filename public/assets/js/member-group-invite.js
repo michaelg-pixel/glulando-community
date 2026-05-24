@@ -1,5 +1,6 @@
 /**
- * member-group-invite.js v1.3
+ * member-group-invite.js v1.4
+ * v1.4: Kein "In Gruppe einladen" fuer Coach (data-role admin/superadmin) — unsinnig + fuehrte auf kaputte Seite
  * v1.3: Fix — Fake Members (>=900000) koennen nicht eingeladen werden, Hinweis statt Button
  * v1.2: Show for all (caused "User nicht gefunden" for fakes)
  * v1.1: Bug-Fixes
@@ -30,10 +31,12 @@ window.showMemberProfile = async function(uid){
 
     var isFake = parseInt(uid) >= 900000;
 
-    if(isFake){
-        /* Fake Members: kein Invite-Button, nur dezenter Hinweis */
-        return;
-    }
+    /* Fake Members: kein Invite-Button */
+    if(isFake) return;
+
+    /* v1.4: Coach (admin/superadmin) NICHT in Gruppe einladbar */
+    var roleAttr = modal.getAttribute('data-role') || '';
+    if(roleAttr === 'admin' || roleAttr === 'superadmin') return;
 
     /* Echte Members: Invite-Button */
     var dmBtn = document.getElementById('mp-dm-btn');
