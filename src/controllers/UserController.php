@@ -1,7 +1,10 @@
 <?php
 /**
- * glulando.de — User Controller v1.6
- * v1.6: publicProfile() — Coach-Avatar bevorzugen (user.avatar_url kann veraltet/tot sein)
+ * glulando.de — User Controller v1.7
+ * v1.7: publicProfile() — user.avatar_url (via /admin/settings gepflegt) bevorzugen;
+ *       coach_avatar_url nur Fallback. (v1.6 bevorzugte coach_avatar_url, das blockierte
+ *       aber den Settings-Upload, da die alte coach_avatar-Datei tot war.)
+ * v1.6: publicProfile() — Coach-Avatar bevorzugen (revertiert in v1.7)
  * v1.5: publicProfile() — Cross-Community-Support + Coach-Bio aus webapps
  * v1.4: + getProfile() / updateProfile() mit phone-Feld fuer KI-Telefonie
  * v1.3: + searchMembers() — combined real + fake member search
@@ -154,8 +157,9 @@ class UserController
                 if ($coach->coach_display_name) $displayName = $coach->coach_display_name;
                 if ($coach->coach_bio) $bio = $coach->coach_bio;
                 if ($coach->coach_headline) $headline = $coach->coach_headline;
-                // v1.6: Coach-Avatar BEVORZUGEN — user.avatar_url kann veraltet/tot sein
-                if ($coach->coach_avatar_url) {
+                // v1.7: user.avatar_url bevorzugen (wird ueber /admin/settings gepflegt),
+                //       coach_avatar_url nur Fallback wenn user noch kein Bild hat.
+                if ($coach->coach_avatar_url && empty($user->avatar_url)) {
                     $user->avatar_url = $coach->coach_avatar_url;
                 }
                 $credentials = json_decode($coach->coach_credentials ?: '[]', true) ?? [];
