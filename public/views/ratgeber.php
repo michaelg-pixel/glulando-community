@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Ratgeber-Seite (SSR) v1.8
+ * glulando.de — Ratgeber-Seite (SSR) v1.9
+ * v1.9 24.05.2026: + Bonus-Videokurs-Vorschau (Thumbnail + Titel) in der
+ *       Opt-in-Box, wenn ein passender Freebie-Kurs gematcht ist
+ *       (freebie_course_id). Visueller Conversion-Hebel. Conditional +
+ *       mobil-safe; ohne Match bleibt die Box unveraendert.
  * v1.8 24.05.2026: + KI-Transparenzhinweis (EU AI Act Art. 50 Abs. 4) als
  *       dezenter Block direkt nach dem Artikel-Text. Greift automatisch auf
  *       allen (auch zukuenftigen) Ratgeber-Seiten. Neutral formuliert
@@ -136,6 +140,14 @@ $leadSub        = $freebieIsVideo
     ? 'Trag deine E-Mail ein — du bekommst den passenden Videokurs sofort freigeschaltet. Kein Spam.'
     : 'Trag deine E-Mail ein — du bekommst die passende Schritt-für-Schritt-Anleitung als PDF, kostenlos. Kein Spam.';
 
+// Bonus-Videokurs-Vorschau (visueller Conversion-Hebel) — nur wenn ein
+// passender Freebie-Kurs gematcht wurde. Fail-silent: ohne Match kein Block.
+$bonusCourse = null;
+if (!empty($page->freebie_course_id)) {
+    try { $bonusCourse = (new \Glulando\Services\SeoFreebieMatchService())->getCourse((int)$page->freebie_course_id); }
+    catch (\Throwable $e) { $bonusCourse = null; }
+}
+
 // Tool-Einbettung (v1.4): tool_key (Override) ODER Silo-Default-Tool.
 // file_exists-Schutz: fehlt die Tool-Datei, wird nichts gerendert.
 $siloToolMap = [
@@ -250,6 +262,14 @@ require __DIR__ . '/marketing/_layout-start.php';
 .rg-lead-msg.ok{color:#1f7a4d}.rg-lead-msg.err{color:#c0392b}
 .rg-lead-legal{margin-top:12px;font-size:12px;color:var(--mute);line-height:1.5}
 .rg-lead-legal a{color:#a48530}
+/* Bonus-Kurs-Vorschau in der Opt-in-Box (visueller Hebel) */
+.rg-bonus{display:flex;gap:13px;align-items:center;background:#fff;border:1px solid var(--gold);border-radius:14px;padding:11px;margin:0 0 18px}
+.rg-bonus-img{width:104px;height:66px;border-radius:10px;object-fit:cover;flex-shrink:0;border:1px solid var(--border)}
+.rg-bonus-txt{display:flex;flex-direction:column;gap:3px;min-width:0}
+.rg-bonus-tag{font-size:11px;font-weight:800;color:#a48530;text-transform:uppercase;letter-spacing:.4px}
+.rg-bonus-title{font-size:15px;font-weight:800;color:var(--ink);line-height:1.25;overflow-wrap:break-word}
+.rg-bonus-sub{font-size:12.5px;color:var(--mute);line-height:1.4}
+@media(max-width:560px){.rg-bonus-img{width:84px;height:58px}}
 @media(max-width:560px){
   .rg-wrap{padding:0 18px}
   .rg-body{font-size:16px}
@@ -317,6 +337,18 @@ require __DIR__ . '/marketing/_layout-start.php';
   <section id="lead" class="rg-lead">
     <h3><?= htmlspecialchars($leadHeadline) ?></h3>
     <p><?= htmlspecialchars($leadSub) ?></p>
+    <?php if ($bonusCourse): ?>
+    <div class="rg-bonus">
+      <?php if (!empty($bonusCourse->thumbnail)): ?>
+      <img class="rg-bonus-img" src="<?= htmlspecialchars($bonusCourse->thumbnail) ?>" alt="<?= htmlspecialchars($bonusCourse->title) ?>" loading="lazy">
+      <?php endif; ?>
+      <div class="rg-bonus-txt">
+        <span class="rg-bonus-tag">🎁 Gratis-Bonus dazu</span>
+        <span class="rg-bonus-title"><?= htmlspecialchars($bonusCourse->title) ?></span>
+        <span class="rg-bonus-sub">Kompletter Videokurs — sofort nach Bestätigung freigeschaltet</span>
+      </div>
+    </div>
+    <?php endif; ?>
     <div class="rg-lead-form" id="rgForm">
       <input type="text" class="rg-hp" id="rgHp" name="company" tabindex="-1" autocomplete="off" aria-hidden="true">
       <input type="email" id="rgEmail" placeholder="deine@email.de" inputmode="email" autocomplete="email" aria-label="E-Mail-Adresse">
