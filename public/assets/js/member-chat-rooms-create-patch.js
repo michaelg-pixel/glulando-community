@@ -1,13 +1,12 @@
 /**
- * member-chat-rooms-create-patch.js v1.3
- * v1.3: Header umbenannt → "💬 Neuer Gruppen-Chat" (klarer Chat-Kontext,
- *       Abgrenzung zu Community-Spaces). Chat-Rooms bleiben bestehen.
- * v1.2: GUARD — Default-Sichtbarkeit auf Öffentlich gesetzt + entfernt fremde
- *       Composer-Chips (Umfrage/Countdown/Video-Link/Geplant), die globale
- *       Composer-Observer ins Gruppen-Modal injizieren. Scoped MutationObserver
- *       nur auf #cg-modal, disconnect beim Schliessen → kein Body-Loop.
+ * member-chat-rooms-create-patch.js v1.4
+ * v1.4: BUGFIX — Endlos-Observer entfernt (verursachte Remove/Re-Inject-Loop
+ *       mit composer-extras/poll-Observern). Quell-Guard sitzt jetzt in
+ *       member-wa-composer-extras.js v2.9. Hier nur noch: einmaliges Aufräumen
+ *       (Safety), Default-Sichtbarkeit Öffentlich, Header-Rename.
+ * v1.3: Header umbenannt → "💬 Neuer Gruppen-Chat"
+ * v1.2: Default-Sichtbarkeit Öffentlich + (entfernter) Guard-Observer
  * v1.1: Fix avatar upload — use /upload/image instead of /avatar/upload
- *       to prevent overwriting user's personal avatar
  * v1.0: Remove credits, invite link, dashboard redirect
  * Loads AFTER member-chat-rooms-create.js
  */
@@ -17,38 +16,23 @@
 var _origShow = window.showCreateGroupModal;
 if(!_origShow) return;
 
-/* ── GUARD: Default Öffentlich ── */
+/* ── Default Öffentlich ── */
 function applyVisibilityDefault(){
  var pub = document.getElementById('cg-vis-public');
  var sec = document.getElementById('cg-vis-secret');
  if(pub && sec){ pub.classList.add('active'); sec.classList.remove('active'); }
 }
 
-/* ── GUARD: fremde Composer-Chips aus dem Modal entfernen ── */
+/* ── Einmaliges Aufräumen (Safety; Quell-Guard in composer-extras v2.9) ── */
 function stripStrayComposerChips(){
  var modal = document.getElementById('cg-modal');
  if(!modal) return;
- /* composer-extras Buttons (Video-Link / Geplant) */
  modal.querySelectorAll('.wce-btn').forEach(function(b){ b.remove(); });
- /* Text-basiert (Umfrage/Countdown/...), aber NIE modal-eigene cg-* Buttons */
  modal.querySelectorAll('button').forEach(function(b){
   if(b.id && b.id.indexOf('cg-') === 0) return;
   var t = (b.textContent || '').replace(/[^\wäöüÄÖÜß]/g, '');
   if(/^(VideoLink|Umfrage|Countdown|Geplant)$/i.test(t)) b.remove();
  });
-}
-
-var _cgGuardObs = null;
-function installModalGuardObserver(){
- var modal = document.getElementById('cg-modal');
- if(!modal) return;
- if(_cgGuardObs){ _cgGuardObs.disconnect(); _cgGuardObs = null; }
- _cgGuardObs = new MutationObserver(function(){
-  if(!document.getElementById('cg-modal')){ _cgGuardObs.disconnect(); _cgGuardObs = null; return; }
-  stripStrayComposerChips();
- });
- /* scoped nur aufs Modal — kein document.body-Loop */
- _cgGuardObs.observe(modal, { childList:true, subtree:true });
 }
 
 window.showCreateGroupModal = async function(){
@@ -58,10 +42,9 @@ window.showCreateGroupModal = async function(){
   var body = document.querySelector('#cg-modal .cg-body, #cg-modal-wrap .cg-body');
   if(!body) return;
 
-  /* 0. GUARD: Default Öffentlich + Fremd-Chips entfernen + Observer */
+  /* 0. Default Öffentlich + einmaliges Aufräumen (KEIN Observer → kein Loop) */
   applyVisibilityDefault();
   stripStrayComposerChips();
-  installModalGuardObserver();
 
   /* v1.3: Header umbenennen → klarer Chat-Kontext */
   var cgHead = document.querySelector('#cg-modal .cg-head h3');
@@ -159,7 +142,6 @@ window.showCreateGroupModal = async function(){
    try{
     var res = await API.post('/chat-rooms', payload);
     if(res?.room_id){
-     if(_cgGuardObs){ _cgGuardObs.disconnect(); _cgGuardObs = null; }
      var wrap = document.getElementById('cg-modal-wrap');
      if(wrap) wrap.remove();
      document.querySelectorAll('[id^="cg-modal"]').forEach(function(el){el.remove();});
