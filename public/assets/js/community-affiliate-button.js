@@ -1,9 +1,12 @@
 /**
- * community-affiliate-button.js v1.4 (Hotfix Endlos-Loop)
+ * community-affiliate-button.js v1.5 (Mobile Layout Fix)
+ * v1.5: FIX — Karte war horizontale 3-Spalten-Flexbox (Bild|Text|Button).
+ *       Der CTA-Button (white-space:nowrap, flex-shrink:0) trug den vollen
+ *       Produktnamen, wurde zu breit, quetschte die Textspalte auf ~0 und
+ *       ueberlappte Badge + Titel (unleserlich auf Mobile).
+ *       Jetzt: Bild+Text in einer Zeile, CTA-Button darunter auf voller
+ *       Breite (mobil-first, kein Overlap). Label darf umbrechen.
  * v1.4: HOTFIX — data-post-id auf Banner umbenannt zu data-aff-pid.
- *       v1.3 hatte einen rekursiven MutationObserver-Loop: der Banner selbst
- *       trug data-post-id, der Observer scannte ihn als "neuer Post" und
- *       rendert immer mehr Banner ineinander → Browser-Freeze.
  * v1.3: Dedup-Schutz (verursachte Loop, siehe v1.4).
  * v1.2: UWG §5a Werbe-Kennzeichnung.
  * v1.1: Bulk-Meta-Endpoint /api/v1/community/affiliate-feed-meta.
@@ -53,22 +56,24 @@ function buildButton(productData, ctx) {
     /* v1.4: eigenes Attribut — NICHT data-post-id (sonst Observer-Loop) */
     if (ctx.postId)    box.setAttribute('data-aff-pid', String(ctx.postId));
     if (ctx.commentId) box.setAttribute('data-aff-cid', String(ctx.commentId));
-    box.style.cssText = 'margin:10px 12px 6px;padding:14px 16px 10px;background:linear-gradient(135deg,#10b981,#059669);border-radius:14px;color:#fff;box-shadow:0 4px 14px rgba(16,185,129,.25)';
+    box.style.cssText = 'margin:10px 12px 6px;padding:14px 16px 12px;background:linear-gradient(135deg,#10b981,#059669);border-radius:14px;color:#fff;box-shadow:0 4px 14px rgba(16,185,129,.25)';
     box.innerHTML =
-        '<div style="display:flex;align-items:center;gap:12px">' +
+        /* Zeile 1: Bild + Badge/Titel/Preis */
+        '<div style="display:flex;align-items:center;gap:10px">' +
             img +
             '<div style="flex:1;min-width:0">' +
-                '<div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;opacity:.95;margin-bottom:3px;background:rgba(0,0,0,.18);display:inline-block;padding:2px 7px;border-radius:4px">' + adLabel + '</div>' +
-                '<div style="font-weight:700;font-size:14px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + escHtml(productData.name) + '</div>' +
+                '<div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;opacity:.95;margin-bottom:4px;background:rgba(0,0,0,.18);display:inline-block;padding:2px 7px;border-radius:4px">' + adLabel + '</div>' +
+                '<div style="font-weight:700;font-size:14px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + escHtml(productData.name) + '</div>' +
                 (priceTxt ? '<div style="font-size:12px;opacity:.85;margin-top:2px">' + priceTxt + '</div>' : '') +
             '</div>' +
-            '<a href="' + escAttr(href) + '" target="_blank" rel="sponsored noopener nofollow" ' +
-               'style="background:#fff;color:#059669;padding:10px 16px;border-radius:10px;text-decoration:none;font-weight:700;font-size:13px;white-space:nowrap;flex-shrink:0;box-shadow:0 2px 6px rgba(0,0,0,.1);transition:transform .15s" ' +
-               'onmouseover="this.style.transform=\'scale(1.05)\'" onmouseout="this.style.transform=\'scale(1)\'">' +
-               escHtml(btnLabel) + ' \u2192' +
-            '</a>' +
         '</div>' +
-        '<div style="font-size:10.5px;line-height:1.4;opacity:.85;margin-top:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,.18)">\u2139\uFE0F ' + escHtml(disclosure) + '</div>';
+        /* Zeile 2: CTA-Button volle Breite, darf umbrechen */
+        '<a href="' + escAttr(href) + '" target="_blank" rel="sponsored noopener nofollow" ' +
+           'style="display:block;text-align:center;background:#fff;color:#059669;padding:12px 16px;border-radius:10px;text-decoration:none;font-weight:700;font-size:13.5px;line-height:1.25;margin-top:12px;box-shadow:0 2px 6px rgba(0,0,0,.12)">' +
+           escHtml(btnLabel) + ' \u2192' +
+        '</a>' +
+        /* Zeile 3: Pflicht-Disclosure */
+        '<div style="font-size:10.5px;line-height:1.4;opacity:.85;margin-top:10px;padding-top:8px;border-top:1px solid rgba(255,255,255,.18)">\u2139\uFE0F ' + escHtml(disclosure) + '</div>';
     return box;
 }
 
@@ -106,7 +111,7 @@ function injectIntoPosts() {
             commentId: cid
         });
         btn.style.margin = '8px 0 4px';
-        btn.style.padding = '10px 12px 8px';
+        btn.style.padding = '12px 12px 10px';
         el.appendChild(btn);
     });
 }
