@@ -1,6 +1,17 @@
 <?php
 /**
- * Poll Post Controller v1.3
+ * Poll Post Controller v1.4
+ * v1.4: FIX getWebApp() — loeste die Webapp ueber users.tenant_id (LIMIT 1) auf.
+ *       Bei Communities deren Member einen ANDEREN Home-tenant_id haben als die
+ *       Webapp (Additional Communities / geteilter Tenant, z.B. yoga333: Webapp
+ *       89/tenant 91, Member aber tenant_id 1) lieferte das die FALSCHE Webapp
+ *       (1 statt 89). Folge: get() verglich post.webapp_id(89) != webapp.id(1)
+ *       -> 403 -> Frontend cachte d.options=undefined als false -> Umfragen
+ *       wurden NIE gerendert, obwohl korrekt in posts.metadata.poll gespeichert.
+ *       Fix: $GLOBALS['webapp_id'] (von TenantMiddleware aus der Subdomain
+ *       gesetzt, autoritativ — wie DashboardFeedController) als Primaerquelle,
+ *       Fallback active_webapp_id, dann alte tenant-Aufloesung. Tenant-Isolation
+ *       bleibt erhalten, da get()/vote() weiterhin post.webapp_id == webapp.id pruefen.
  * v1.3: get() — wenn kein Poll am Post: 200 + {has_poll:false} statt 404
  *       → stoppt Console-Spam beim Feed-Scan (Frontend prüft d.options und cached)
  *       Backward-compatible: Frontend-Check `if (!d || !d.options)` greift weiter
@@ -228,8 +239,26 @@ class PollPostController
         return $u;
     }
 
+    /**
+     * v1.4: Webapp aus dem AKTUELLEN Community-Kontext aufloesen, nicht aus dem
+     * Home-tenant des Users. $GLOBALS['webapp_id'] wird von TenantMiddleware aus
+     * der Subdomain gesetzt und ist autoritativ (gleiche Quelle wie der Feed in
+     * DashboardFeedController). Verhindert das Fehl-Mapping bei Membern deren
+     * tenant_id nicht der Webapp entspricht. Tenant-Isolation bleibt erhalten,
+     * weil get()/vote()/set()/remove() post.webapp_id gegen webapp.id pruefen.
+     */
     private function getWebApp(object $user): object
     {
+        $wid = (int)($GLOBALS['webapp_id'] ?? 0);
+        if (!$wid) {
+            $row = $this->db->queryOne("SELECT active_webapp_id FROM users WHERE id = ?", [$user->sub]);
+            if ($row && $row->active_webapp_id) $wid = (int)$row->active_webapp_id;
+        }
+        if ($wid) {
+            $w = $this->db->queryOne("SELECT id, tenant_id FROM webapps WHERE id = ? AND status = 'active'", [$wid]);
+            if ($w) return $w;
+        }
+        // Fallback: alte tenant-basierte Aufloesung
         $w = $this->db->queryOne(
             "SELECT w.id, w.tenant_id FROM webapps w
              JOIN users u ON u.tenant_id = w.tenant_id
