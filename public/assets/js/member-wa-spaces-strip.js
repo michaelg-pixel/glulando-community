@@ -1,6 +1,8 @@
 /**
- * member-wa-spaces-strip.js v2.1
- * v2.1: decodeIcon mappt Lucide-Namen (z.B. "BookMarked","book") auf Emojis statt sie als Text zu rendern (Fix "kMar"-Anzeige). Fallback 📁.
+ * member-wa-spaces-strip.js v2.2
+ * v2.2: getWid() nimmt die in der Liste MARKIERTE Community (sonst erste joined, sonst gl_last_community).
+ *       So zeigt der Strip immer Spaces — auch ohne vorher eine Community geoeffnet zu haben.
+ * v2.1: decodeIcon mappt Lucide-Namen ("BookMarked","book"...) auf Emojis (Fix "kMar"-Anzeige). Fallback 📁.
  * v2.0: Strip OBEN im .wa-list verankert (zwischen Filter + Items) statt fixed unten.
  * v1.1: Hash-Check, Click-Retry-Loop, Resize-Refresh
  * Mobile-only: Horizontale Spaces-Bar. Tap = Section 'channels' + Item-Click.
@@ -24,7 +26,17 @@ var LUCIDE={
 
 function isMobile(){return window.innerWidth<=768;}
 function onDash(){return location.pathname==='/dashboard';}
-function getWid(){try{return localStorage.getItem('gl_last_community')||null;}catch(e){return null;}}
+/* Webapp-Kontext: markierte Community in der Liste > erste joined > zuletzt geoeffnete */
+function getWid(){
+ try{
+  var act=document.querySelector('#wa-items .wa-it.active[data-id^="com-"]')
+        ||document.querySelector('#wa-items .wa-com-joined[data-id^="com-"]')
+        ||document.querySelector('#wa-items .wa-it[data-id^="com-"]');
+  if(act&&act.dataset.id) return act.dataset.id.replace('com-','');
+ }catch(e){}
+ try{return localStorage.getItem('gl_last_community')||null;}catch(e){}
+ return null;
+}
 function ctOpen(){return !!document.querySelector('.wa-shell.wa-show-ct');}
 function isSuper(){return typeof State!=='undefined'&&State.user&&State.user.role==='superadmin';}
 
@@ -33,9 +45,9 @@ function injectCSS(){
  var s=document.createElement('style');s.id='wa-strip-css';
  s.textContent=[
   '@media(max-width:768px){',
-  '#'+BAR+'{display:none;background:#fff;border-bottom:1px solid #e9edef;padding:8px 8px 6px;overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;scrollbar-width:none;scroll-snap-type:x proximity;flex-shrink:0}',
+  '#'+BAR+'{display:none;background:#fff;border-bottom:1px solid #e9edef;padding:8px 0 6px;overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;scrollbar-width:none;scroll-snap-type:x proximity;flex-shrink:0}',
   '#'+BAR+'::-webkit-scrollbar{display:none}',
-  '#'+BAR+'.show{display:flex;gap:4px}',
+  '#'+BAR+'.show{display:flex;gap:4px;padding-left:8px;padding-right:8px}',
   '.wa-strip-it{flex:0 0 auto;display:flex;flex-direction:column;align-items:center;gap:3px;width:62px;cursor:pointer;scroll-snap-align:start;-webkit-tap-highlight-color:transparent;padding:2px 0}',
   '.wa-strip-av{width:46px;height:46px;border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:20px;background:#f0f2f5;overflow:hidden;border:2px solid transparent;transition:border-color .15s;flex-shrink:0}',
   '.wa-strip-av img{width:100%;height:100%;object-fit:cover;border-radius:12px}',
@@ -100,7 +112,7 @@ function hide(bar){
 
 function buildHash(){
  var path=location.pathname;
- return path+'|'+CACHE.map(function(s){
+ return getWid()+'|'+path+'|'+CACHE.map(function(s){
   return s.id+':'+(s.name||'')+':'+(s.image_url||'')+':'+(s.icon||'')+':'+(s.has_access?1:0);
  }).join(',');
 }
