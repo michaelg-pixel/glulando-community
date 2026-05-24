@@ -1,7 +1,7 @@
 /**
- * member-wa-spaces-strip.js v2.0
+ * member-wa-spaces-strip.js v2.1
+ * v2.1: decodeIcon mappt Lucide-Namen (z.B. "BookMarked","book") auf Emojis statt sie als Text zu rendern (Fix "kMar"-Anzeige). Fallback 📁.
  * v2.0: Strip OBEN im .wa-list verankert (zwischen Filter + Items) statt fixed unten.
- *       Behebt Overlap mit Plus-Menue ("Neue Gruppe"/"Neuer Beitrag") auf Mobile.
  * v1.1: Hash-Check, Click-Retry-Loop, Resize-Refresh
  * Mobile-only: Horizontale Spaces-Bar. Tap = Section 'channels' + Item-Click.
  * Sichtbar nur auf /dashboard, wenn Spaces vorhanden und kein Chat/Space-Feed offen.
@@ -12,6 +12,15 @@ if(typeof API==='undefined'||typeof Router==='undefined') return;
 
 var BAR='wa-spaces-strip', POLL=1500, COOL=20000;
 var TS=0, CACHE=[], LAST_W=null, LAST_HASH='';
+
+/* Lucide-Icon-Namen → Emoji (Spaces speichern teils Lucide-Namen statt Emojis) */
+var LUCIDE={
+ MessageCircle:'\uD83D\uDCAC',Megaphone:'\uD83D\uDCE2',Calendar:'\uD83D\uDCC5',
+ GraduationCap:'\uD83C\uDF93',HelpCircle:'\u2753',BarChart3:'\uD83D\uDCCA',
+ Image:'\uD83D\uDDBC\uFE0F',ShoppingBag:'\uD83D\uDECD\uFE0F',BookMarked:'\uD83D\uDCD1',
+ Book:'\uD83D\uDCDA',book:'\uD83D\uDCDA',Users:'\uD83D\uDC65',Star:'\u2B50',
+ Heart:'\u2764\uFE0F',Folder:'\uD83D\uDCC1',Bookmark:'\uD83D\uDD16',Pin:'\uD83D\uDCCC'
+};
 
 function isMobile(){return window.innerWidth<=768;}
 function onDash(){return location.pathname==='/dashboard';}
@@ -46,7 +55,6 @@ function ensureBar(){
  var items=document.getElementById('wa-items');
  if(!list||!items){ if(b) b.remove(); return null; }
  if(b){
-  /* falls noch nicht (oder falsch) platziert → korrekt vor #wa-items einhaengen */
   if(b.parentNode!==list || b.nextSibling!==items){ list.insertBefore(b,items); }
   return b;
  }
@@ -75,8 +83,14 @@ function esc(s){
  });
 }
 function decodeIcon(s){
- var d=document.createElement('div');d.innerHTML=String(s||'&#128172;');
- return d.textContent||'?';
+ s=String(s==null?'':s).trim();
+ if(!s) return '\uD83D\uDCAC';
+ if(LUCIDE[s]) return LUCIDE[s];
+ /* HTML-Entity (z.B. &#128172;) dekodieren */
+ if(s.charAt(0)==='&'){var d=document.createElement('div');d.innerHTML=s;return d.textContent||'\uD83D\uDCC1';}
+ /* reiner ASCII-Wortname (unbekanntes Lucide-Icon) → Fallback statt kaputter Text */
+ if(/^[A-Za-z][A-Za-z0-9 _-]*$/.test(s)) return '\uD83D\uDCC1';
+ return s; /* echtes Emoji */
 }
 
 function hide(bar){
@@ -114,7 +128,6 @@ function render(){
  if(!isMobile()||!onDash()||ctOpen()||isSuper()||!CACHE.length){
   hide(bar);return;
  }
- /* Hash-Check: nur neu rendern wenn sich was \u00e4ndert (Scroll-Position bleibt) */
  var newHash=buildHash();
  if(newHash===LAST_HASH && bar.classList.contains('show')) return;
  LAST_HASH=newHash;
@@ -158,7 +171,6 @@ setInterval(function(){
  refresh(force);
 },POLL);
 
-/* Resize: sofort reagieren statt auf n\u00e4chsten Polling-Tick warten */
 var _rsT=null;
 window.addEventListener('resize',function(){
  if(_rsT) clearTimeout(_rsT);
