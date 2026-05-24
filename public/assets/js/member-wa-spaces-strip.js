@@ -1,8 +1,9 @@
 /**
- * member-wa-spaces-strip.js v1.1
- * v1.1: Hash-Check (kein Re-Render bei jedem Tick), Click-Retry-Loop, Resize-Refresh
- * Mobile-only: Horizontale Spaces-Bar oberhalb der Bottom-Tabs.
- * Tap = Section 'channels' + Item-Click (gleiche Logik wie wa-rail).
+ * member-wa-spaces-strip.js v2.0
+ * v2.0: Strip OBEN im .wa-list verankert (zwischen Filter + Items) statt fixed unten.
+ *       Behebt Overlap mit Plus-Menue ("Neue Gruppe"/"Neuer Beitrag") auf Mobile.
+ * v1.1: Hash-Check, Click-Retry-Loop, Resize-Refresh
+ * Mobile-only: Horizontale Spaces-Bar. Tap = Section 'channels' + Item-Click.
  * Sichtbar nur auf /dashboard, wenn Spaces vorhanden und kein Chat/Space-Feed offen.
  */
 (function(){
@@ -23,26 +24,34 @@ function injectCSS(){
  var s=document.createElement('style');s.id='wa-strip-css';
  s.textContent=[
   '@media(max-width:768px){',
-  '#'+BAR+'{position:fixed;left:0;right:0;bottom:calc(56px + env(safe-area-inset-bottom,0px));z-index:55;background:#fff;border-top:1px solid #e9edef;padding:8px 0 6px;display:none;overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;scrollbar-width:none;scroll-snap-type:x proximity}',
+  '#'+BAR+'{display:none;background:#fff;border-bottom:1px solid #e9edef;padding:8px 8px 6px;overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;scrollbar-width:none;scroll-snap-type:x proximity;flex-shrink:0}',
   '#'+BAR+'::-webkit-scrollbar{display:none}',
-  '#'+BAR+'.show{display:flex;gap:4px;padding-left:8px;padding-right:8px}',
+  '#'+BAR+'.show{display:flex;gap:4px}',
   '.wa-strip-it{flex:0 0 auto;display:flex;flex-direction:column;align-items:center;gap:3px;width:62px;cursor:pointer;scroll-snap-align:start;-webkit-tap-highlight-color:transparent;padding:2px 0}',
   '.wa-strip-av{width:46px;height:46px;border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:20px;background:#f0f2f5;overflow:hidden;border:2px solid transparent;transition:border-color .15s;flex-shrink:0}',
   '.wa-strip-av img{width:100%;height:100%;object-fit:cover;border-radius:12px}',
   '.wa-strip-it.active .wa-strip-av{border-color:#00a884}',
   '.wa-strip-nm{font-size:11px;color:#54656f;text-align:center;width:62px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.2}',
   '.wa-strip-it.active .wa-strip-nm{color:#00a884;font-weight:600}',
-  'body.wa-strip-on .wa-items{padding-bottom:160px!important}',
-  '}'
+  '}',
+  '@media(min-width:769px){#'+BAR+'{display:none!important}}'
  ].join('');
  document.head.appendChild(s);
 }
 
+/* Strip OBEN im List-Panel verankern: in .wa-list, direkt vor #wa-items. */
 function ensureBar(){
  var b=document.getElementById(BAR);
- if(b) return b;
+ var list=document.querySelector('.wa-list');
+ var items=document.getElementById('wa-items');
+ if(!list||!items){ if(b) b.remove(); return null; }
+ if(b){
+  /* falls noch nicht (oder falsch) platziert → korrekt vor #wa-items einhaengen */
+  if(b.parentNode!==list || b.nextSibling!==items){ list.insertBefore(b,items); }
+  return b;
+ }
  b=document.createElement('div');b.id=BAR;
- document.body.appendChild(b);
+ list.insertBefore(b,items);
  return b;
 }
 
@@ -72,7 +81,6 @@ function decodeIcon(s){
 
 function hide(bar){
  if(bar) bar.classList.remove('show');
- document.body.classList.remove('wa-strip-on');
  LAST_HASH='';
 }
 
@@ -102,6 +110,7 @@ function gotoSpace(sid){
 
 function render(){
  var bar=ensureBar();
+ if(!bar) return;
  if(!isMobile()||!onDash()||ctOpen()||isSuper()||!CACHE.length){
   hide(bar);return;
  }
@@ -126,7 +135,6 @@ function render(){
  }).join('');
  bar.innerHTML=html;
  bar.classList.add('show');
- document.body.classList.add('wa-strip-on');
  bar.querySelectorAll('.wa-strip-it').forEach(function(el){
   el.addEventListener('click',function(){
    var sid=el.dataset.sid;if(!sid) return;
@@ -136,8 +144,7 @@ function render(){
 }
 
 async function refresh(force){
- var bar=document.getElementById(BAR);
- if(!isMobile()||!onDash()||isSuper()){ hide(bar); return; }
+ if(!isMobile()||!onDash()||isSuper()){ hide(document.getElementById(BAR)); return; }
  await fetchSpaces(force);
  render();
 }
