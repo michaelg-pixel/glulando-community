@@ -1,9 +1,13 @@
 <?php
 /**
- * glulando.de — SEO-optimierte Public Landing Page v1.0
+ * glulando.de — SEO-optimierte Public Landing Page v1.1
  * Standalone HTML — KEIN SPA-Overhead (kein scripts.json, kein app.css)
  * Nur body_html + SEO Meta + minimales JS fuer Countdown/Counter/Optin
- * 
+ *
+ * v1.1 24.05.2026: + KI-Transparenzhinweis (EU AI Act Art. 50), nur wenn
+ *      landing_pages.ai_generated = 1. Dezenter, zentrierter Footer-Block.
+ *      Default 0 -> Salespages bleiben unberuehrt (Admin-Toggle steuert).
+ *
  * Variables: $page (object), $seoMeta (string), $baseUrl (string)
  */
 $title = htmlspecialchars($page->meta_title ?: $page->title ?: 'Willkommen', ENT_QUOTES);
@@ -13,6 +17,7 @@ $font  = $page->font_family ?: 'Inter';
 $css   = $page->custom_css ?? '';
 $slug  = $page->slug;
 $hasOptin = !empty($page->optin_enabled);
+$aiGen    = !empty($page->ai_generated);
 $favicon = '';
 if (!empty($GLOBALS['webapp_id'])) {
     $db = \Glulando\Core\Database::getInstance();
@@ -42,6 +47,7 @@ img{max-width:100%;height:auto}a{color:inherit}
 .gl-optin button:hover{opacity:.9}
 .gl-optin .note{font-size:12px;opacity:.55;margin-top:8px}
 .gl-toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#10b981;color:#fff;padding:12px 24px;border-radius:10px;font-weight:600;font-size:14px;z-index:9999;display:none}
+.gl-aihint{max-width:680px;margin:0 auto;padding:18px 20px 32px;text-align:center;font-size:12px;line-height:1.5;opacity:.5}
 </style>
 <?php if ($css): ?><style><?= $css ?></style><?php endif; ?>
 </head>
@@ -59,6 +65,10 @@ img{max-width:100%;height:auto}a{color:inherit}
 <p class="note">&#128274; Kein Spam. Jederzeit abmeldbar.</p>
 </div>
 </div>
+<?php endif; ?>
+<?php if ($aiGen): ?>
+<!-- KI-Transparenzhinweis (EU AI Act Art. 50) — nur wenn ai_generated=1 -->
+<p class="gl-aihint">Hinweis: Die Inhalte dieser Seite wurden mithilfe von Künstlicher Intelligenz erstellt.</p>
 <?php endif; ?>
 <div class="gl-toast" id="gl-toast"></div>
 <script>
