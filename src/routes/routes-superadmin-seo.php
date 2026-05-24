@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — SuperAdmin SEO Routes v2.2
+ * glulando.de — SuperAdmin SEO Routes v2.3
+ * v2.3 24.05.2026: + GET /seo/rankings (SeoRankingAdminController) — echte
+ *      Search-Console-Ranking-Auswertung (Woche/Monat/Jahr).
  * v2.2 23.05.2026: + YouTube-Pool GET/POST/DELETE /seo/youtube-pool.
  * v2.1 23.05.2026: + AutoPilot GET/PATCH /seo/autopilot (Voll-Auto-Schalter).
  * v2.0 23.05.2026: Freebie-Kurse read-only (echte Community-Kurse, webapp 1).
@@ -8,6 +10,7 @@
  */
 
 use Glulando\Controllers\SeoAdminController;
+use Glulando\Controllers\SeoRankingAdminController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -26,6 +29,9 @@ return function ($router) {
         // AutoPilot (Voll-Auto)
         $r->get('/autopilot', [SeoAdminController::class, 'autopilotGet']);
         $r->patch('/autopilot', [SeoAdminController::class, 'autopilotSave']);
+
+        // Rankings — echte Search-Console-Auswertung (Woche/Monat/Jahr)
+        $r->get('/rankings', [SeoRankingAdminController::class, 'rankings']);
 
         // Freebie-Kurse (read-only — echte Kurse der eigenen Community)
         $r->get('/courses', [SeoAdminController::class, 'courses']);
