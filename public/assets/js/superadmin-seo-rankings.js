@@ -1,5 +1,5 @@
 /**
- * superadmin-seo-rankings.js — v1.0 (24.05.2026)
+ * superadmin-seo-rankings.js — v1.1 (24.05.2026)
  *
  * SuperAdmin-Seite "SEO-Rankings": echte Search-Console-Auswertung der
  * /ratgeber/-Seiten. Zeitraum Woche/Monat/Jahr, Kennzahlen mit Trend zur
@@ -7,6 +7,11 @@
  *
  * Daten kommen aus GET /api/v1/superadmin/seo/rankings?period=…
  * (SeoRankingAdminController → Tabelle seo_rankings, befuellt vom Daily-Cron).
+ *
+ * v1.1 24.05.2026: + GSC-Anbindungs-Badge (gruen/gelb/rot) ganz oben — zeigt,
+ *      ob Search Console verbunden ist, sodass der leere Zustand als "warten"
+ *      (verbunden, noch keine Daten) vs. "kaputt" (Service-Account fehlt)
+ *      erkennbar ist. Quelle: GET /seo/rankings/status.
  *
  * Eigene Route /superadmin/seo-rankings (Patch-File, kein Eingriff in
  * superadmin-seo.js). Mobil-optimiert: Card-Rows statt Tabelle.
@@ -18,6 +23,8 @@ async function PageSuperAdminSeoRankings(_, el) {
   el.innerHTML = `
   <h1 class="page-title" style="margin:0 0 4px">SEO-Rankings</h1>
   <p class="text-sm text-muted mb-4">Echte Google-Daten deiner Ratgeber-Seiten: Position, Klicks und Impressionen pro Keyword. Quelle: Search Console (taeglich aktualisiert).</p>
+
+  <div id="rk-status" class="mb-4"></div>
 
   <div class="flex gap-2 mb-4" id="rk-period" role="tablist">
     <button class="btn btn-secondary btn-sm" data-p="week">Woche</button>
@@ -41,6 +48,39 @@ async function PageSuperAdminSeoRankings(_, el) {
   // ── Helfer ──
   const fmt = n => (n == null ? '–' : new Intl.NumberFormat('de-DE').format(n));
   const esc = s => (window.H && H.esc) ? H.esc(s) : String(s ?? '');
+
+  // GSC-Anbindungs-Badge: beantwortet "warten vs. kaputt".
+  async function statusBadge() {
+    const box = document.getElementById('rk-status');
+    if (!box) return;
+    let s;
+    try { s = await API.get('/superadmin/seo/rankings/status'); } catch (e) { s = null; }
+    if (!s) { box.innerHTML = ''; return; }
+
+    let color, bg, icon, title, hint;
+    if (!s.env_present) {
+      color = '#B91C1C'; bg = '#FEF2F2'; icon = '🔴';
+      title = 'Search Console nicht verbunden';
+      hint = 'In der <code>.env</code> fehlt <code>GOOGLE_INDEXING_SA_JSON</code>. Ohne den Service-Account werden nie Ranking-Daten geladen — der leere Zustand bleibt dann dauerhaft.';
+    } else if (!s.auth_ok) {
+      color = '#B45309'; bg = '#FFFBEB'; icon = '🟡';
+      title = 'Service-Account hinterlegt, aber Authentifizierung fehlgeschlagen';
+      hint = 'Pruefe das JSON und ob der Service-Account in der Search Console fuer <strong>' + esc(s.site_url) + '</strong> als Nutzer freigegeben ist.';
+    } else {
+      color = '#047857'; bg = '#ECFDF5'; icon = '🟢';
+      title = 'Search Console verbunden';
+      hint = s.last_snapshot
+        ? ('Property <strong>' + esc(s.site_url) + '</strong> · letzter Abgleich ' + esc(s.last_snapshot) + ' · ' + fmt(s.rows || 0) + ' Datenpunkte.')
+        : ('Property <strong>' + esc(s.site_url) + '</strong> · noch keine Daten — das ist nach Veroeffentlichung normal (Tage bis Wochen). Du wartest nur auf Google.');
+    }
+    box.innerHTML = `<div style="display:flex;gap:10px;align-items:flex-start;background:${bg};border:1px solid ${color}33;border-radius:10px;padding:10px 12px">
+      <span style="font-size:16px;line-height:1.3">${icon}</span>
+      <div style="min-width:0">
+        <div style="font-weight:600;color:${color};font-size:14px">${title}</div>
+        <div class="text-sm text-muted" style="margin-top:2px">${hint}</div>
+      </div>
+    </div>`;
+  }
 
   // Trend-Chip. goodUp=true → groesser ist besser. forPosition → kleiner ist besser.
   function trend(delta, opts = {}) {
@@ -151,6 +191,7 @@ async function PageSuperAdminSeoRankings(_, el) {
     `;
   }
 
+  statusBadge();
   load();
 }
 
