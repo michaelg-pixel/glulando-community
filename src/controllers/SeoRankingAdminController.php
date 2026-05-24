@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — SeoRankingAdminController v1.0 (24.05.2026)
+ * glulando.de — SeoRankingAdminController v1.1 (24.05.2026)
  *
  * Auswertung der echten Search-Console-Rankings (Tabelle seo_rankings, befuellt
  * vom GscRankingService im Daily-Cron). Liefert pro Zeitraum (Woche/Monat/Jahr):
@@ -12,6 +12,10 @@
  *
  * Endpoint: GET /api/v1/superadmin/seo/rankings?period=week|month|year
  * (Auth + Superadmin, wie restliche SEO-Admin-Endpoints).
+ *
+ * v1.1 24.05.2026: GROUP-BY-Fix — page_id/silo/slug in GROUP BY aufgenommen
+ *      (ONLY_FULL_GROUP_BY ist aktiv; sind pro URL konstant, Gruppierung
+ *      unveraendert). Vorher: SQL-Error 1055.
  *
  * Bewusst eigener Controller (statt SeoAdminController aufzublaehen).
  */
@@ -97,7 +101,7 @@ class SeoRankingAdminController
              FROM seo_rankings r
              LEFT JOIN seo_pages p ON p.id = r.page_id
              WHERE r.snapshot_date >= ?
-             GROUP BY r.url, r.keyword
+             GROUP BY r.url, r.keyword, r.page_id, p.silo, p.slug
              ORDER BY impressions DESC, clicks DESC
              LIMIT 200",
             [$curFrom]
@@ -119,7 +123,7 @@ class SeoRankingAdminController
         $out = [];
         foreach (($cur ?: []) as $r) {
             $pp = $prevMap[$r->url . '|' . $r->keyword] ?? null;
-            // Positions-Delta: negativ = verbessert (nach oben). +/- gedreht fuer Anzeige.
+            // Positions-Delta: prev - cur. >0 = verbessert (in der Suche nach oben).
             $posDelta = $pp ? round($pp['position'] - (float)$r->position, 1) : null;
             $out[] = [
                 'keyword'     => $r->keyword,
