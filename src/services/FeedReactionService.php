@@ -1,6 +1,15 @@
 <?php
 /**
- * glulando.de — Feed Reaction Service v1.1
+ * glulando.de — Feed Reaction Service v1.2
+ * v1.2 (2026-05-24): FIX "KI antwortet auf KI". getUnreactedPosts() filterte
+ *      nur p.user_id != adminId. KI-Coach-Posts via Tageskalender/Autopilot
+ *      werden aber als user_id=1 (superadmin) erstellt, der FeedReaction-Admin
+ *      ist user_id=18 → Filter griff nicht → Coach kommentierte eigene
+ *      KI-Posts (Screenshot-Bug). Jetzt zusaetzlich
+ *      AND p.is_ai_generated = 0 AND p.fake_member_id IS NULL →
+ *      reagiert nur noch auf ECHTE Member-Posts. Gleiche Regel wie
+ *      FakeMemberCronService v5.6. (Verifiziert: kein Post hat
+ *      is_ai_generated=NULL, Filter sperrt echte Posts nicht aus.)
  * v1.1 (2026-05-11): FIX is_ai_reply=1 wird gesetzt → KI-Badge erscheint im
  *      Frontend + EU AI Act Art. 50 Transparenz erfüllt. Vorher fehlte das
  *      Flag, dadurch sahen KI-Kommentare aus wie echte Admin-Posts.
@@ -10,6 +19,7 @@
  * Regeln:
  *   - Max 5 Reaktionen pro Tag (konfigurierbar)
  *   - Nie auf eigene Admin-Posts reagieren
+ *   - Nie auf KI-generierte Posts reagieren (Coach + Experten) → v1.2
  *   - Nie 2x auf den gleichen Post
  *   - Priorisierung: Neue Members > Meilensteine > Fragen > Normal
  *   - Ton: authentisch, kurz, im Coach-Stil
@@ -99,6 +109,7 @@ class FeedReactionService
 
     /**
      * Unreagierte Posts holen, priorisiert.
+     * v1.2: Nur ECHTE Member-Posts (is_ai_generated=0, kein Fake-Member).
      */
     private function getUnreactedPosts(int $wid, int $adminId, int $limit): array
     {
@@ -117,6 +128,8 @@ class FeedReactionService
              JOIN users u ON u.id = p.user_id
              WHERE p.webapp_id = ?
              AND p.user_id != ?
+             AND p.is_ai_generated = 0
+             AND p.fake_member_id IS NULL
              AND p.created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR)
              AND p.id NOT IN (SELECT post_id FROM agent_feed_reactions WHERE webapp_id = ?)
              AND LENGTH(p.content) > 20
