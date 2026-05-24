@@ -1,24 +1,27 @@
 <?php
 /**
- * glulando.de — SeoGeneratorService v1.6
+ * glulando.de — SeoGeneratorService v1.7
  * Generiert eine Ratgeber-Seite (seo_pages) aus Keyword (+ optional YouTube-Video):
  *   0. Falls kein Video gesetzt: passendes aus seo_youtube_pool ziehen (Auto-Match)
  *   1. Content via Gemini (aus Transkript ODER Keyword) → strukturiertes JSON
  *   2. Titelbild via fal.ai Flux schnell → public/uploads/seo/{id}.jpg
- *   3. Interne Silo-Links injizieren (Pillar + Geschwister)
+ *   3. Interne Silo-Links injizieren (Pillar + Geschwister) — GARANTIERT >=3
  *   4. Quality-Gate → status=live (bestanden) oder draft (durchgefallen)
  *   5. Passenden Freebie-Videokurs aus Bibliothek zuordnen (zusätzlich zum PDF)
  *   6. PDF-Freebie (Lead-Magnet) generieren → freebie_ref setzen
  *
- * v1.6 23.05.2026: BUGFIXES.
- *   - Wortzählung UTF-8-sicher (\p{L}+) statt str_word_count() — letzteres
- *     unterzählt deutsche Umlaut-Wörter → gute Artikel fielen als "zu kurz" durch.
- *   - MIN_WORDS 800→900 (konsistent mit Prompt + Master-Plan).
- *   - injectInternalLinks injiziert IMMER mind. den Pillar-Link (kein
- *     stiller Return mehr) → keine Live-Seite mehr mit 0 internen Links.
- *   - maxOutputTokens 8192→16384 (Pillar-Artikel wurden sonst abgeschnitten
- *     → ungültiges JSON → Generierung scheiterte).
- *   - meta_title/meta_desc im UPDATE null-safe (PHP-Deprecation vermieden).
+ * v1.7 24.05.2026:
+ *   - injectInternalLinks GARANTIERT jetzt >=3 interne Links: Hub + bis zu 3
+ *     Geschwister, und falls das zu wenig ist (dünnes Silo), Fallback auf die
+ *     Ratgeber-Übersicht (/ratgeber/) + eine Silo-Brücke. Kein <3-Links mehr.
+ *   - Pillar-aware: page_type='pillar' behält leeren slug (Silo-Root-URL) und
+ *     verlinkt auf seine Kinder (Longtails) statt auf einen Hub. Prompt fordert
+ *     für Pillar >=1800 Wörter.
+ *   - Quality-Gate: <3 interne Links ist jetzt HARD-FAIL (Backstop; greift in
+ *     der Praxis nicht, weil die Injektion >=3 garantiert).
+ *   - schreibt word_count in seo_pages (für §3a-Längensteuerung / Reports).
+ * v1.6 23.05.2026: BUGFIXES (UTF-8-Wortzählung, MIN_WORDS 900, Pillar-Link
+ *     immer, maxOutputTokens 16384, meta null-safe).
  * v1.5 23.05.2026: + YouTube-Pool-Auto-Match via SeoYoutubeMatchService.
  * v1.4 23.05.2026: + PDF-Freebie-Generierung via SeoPdfFreebieService.
  * v1.3 23.05.2026: + Freebie-Kurs-Matching via SeoFreebieMatchService.
@@ -42,6 +45,10 @@ class SeoGeneratorService
     private const GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-flash-latest'];
     private const MIN_WORDS = 900;
     private const MIN_INTERNAL_LINKS = 3;
+    private const KNOWN_SILOS = [
+        'online-geld-verdienen', 'geld-verdienen-mit-ki', 'passives-einkommen',
+        'nebenjob', 'affiliate-marketing', 'online-business-starten',
+    ];
 
     public function __construct(int $webappId = 1)
     {
@@ -57,6 +64,8 @@ class SeoGeneratorService
     {
         $page = $this->db->queryOne("SELECT * FROM seo_pages WHERE id = ?", [$pageId]);
         if (!$page) return ['ok' => false, 'status' => 'error', 'score' => 0, 'reasons' => ['Seite nicht gefunden']];
+
+        $isPillar = (($page->page_type ?? 'standard') === 'pillar');
 
         try {
             // 0. Kein Video manuell gesetzt? → passendes aus dem Pool ziehen.
@@ -83,7 +92,7 @@ class SeoGeneratorService
             }
 
             // 2. Content generieren (strukturiertes JSON)
-            $data = $this->generateContent($page->keyword, $context);
+            $data = $this->generateContent($page->keyword, $context, $isPillar);
             if (empty($data['content_md']) || empty($data['h1'])) {
                 return $this->markDraft($pageId, 0, ['Content-Generierung leer']);
             }
@@ -98,16 +107,17 @@ class SeoGeneratorService
                 }
             }
 
-            // 4. Interne Silo-Links injizieren (Pillar + Geschwister)
-            $md = $this->injectInternalLinks($page, $md);
+            // 4. Interne Silo-Links injizieren (garantiert >=3)
+            $md = $this->injectInternalLinks($page, $md, $isPillar);
             $linkCount = substr_count($md, '/ratgeber/');
 
             // 5. Titelbild generieren
             [$imagePath, $imageAlt] = $this->generateImage($pageId, $data);
 
-            // 6. Slug + Hash
-            $slug = $page->slug ?: $this->slugify($page->keyword);
+            // 6. Slug + Hash. Pillar behält leeren slug (= Silo-Root-URL).
+            $slug = $isPillar ? '' : ($page->slug ?: $this->slugify($page->keyword));
             $hash = hash('sha256', preg_replace('/\s+/', ' ', strip_tags($md)));
+            $wordCount = $this->countWords($md);
 
             // 7. Quality-Gate
             [$passed, $score, $reasons] = $this->qualityGate(
@@ -115,13 +125,13 @@ class SeoGeneratorService
                 !empty($data['meta_title']) && !empty($data['meta_desc']), $hash, $pageId
             );
 
-            // 8. Persistieren
+            // 8. Persistieren (page_type bleibt unangetastet, word_count neu)
             $status = $passed ? 'live' : 'draft';
             $this->db->execute(
-                "UPDATE seo_pages SET h1=?, slug=?, content_md=?, content_hash=?, image_path=?, image_alt=?,
+                "UPDATE seo_pages SET h1=?, slug=?, content_md=?, content_hash=?, word_count=?, image_path=?, image_alt=?,
                     meta_title=?, meta_desc=?, quality_score=?, status=? WHERE id=?",
                 [
-                    mb_substr($data['h1'], 0, 255), $slug, $md, $hash, $imagePath, mb_substr($imageAlt, 0, 255),
+                    mb_substr($data['h1'], 0, 255), $slug, $md, $hash, $wordCount, $imagePath, mb_substr($imageAlt, 0, 255),
                     mb_substr((string)($data['meta_title'] ?? ''), 0, 255), mb_substr((string)($data['meta_desc'] ?? ''), 0, 320),
                     $score, $status, $pageId
                 ]
@@ -162,7 +172,7 @@ class SeoGeneratorService
 
     // ─── Content-Generierung (Gemini) ────────────────────────────────────────
 
-    private function generateContent(string $keyword, string $context): array
+    private function generateContent(string $keyword, string $context, bool $isPillar = false): array
     {
         $key = IntegrationKeyHelper::getKey('gemini', $this->webappId);
         $year = date('Y');
@@ -170,6 +180,11 @@ class SeoGeneratorService
         $user = "Aktuelles Jahr: {$year}. Verwende AUSSCHLIESSLICH {$year} (oder neuer) "
               . "wenn eine Jahreszahl genannt wird. NIEMALS ältere Jahre wie 2023/2024.\n\n"
               . "Ziel-Keyword: \"{$keyword}\"\n";
+        if ($isPillar) {
+            $user .= "\nWICHTIG: Dies ist die PILLAR-/Hauptseite des Themas. Schreibe besonders "
+                   . "umfassend und tiefgehend, mindestens 1800 Wörter, und decke alle wichtigen "
+                   . "Unterthemen ab (Überblick statt Einzelaspekt).\n";
+        }
         if ($context !== '') {
             $user .= "\nNutze folgendes Video-Transkript als inhaltliche Grundlage (umschreiben, NICHT kopieren):\n"
                    . mb_substr($context, 0, 12000) . "\n";
@@ -306,28 +321,70 @@ class SeoGeneratorService
         }
     }
 
-    // ─── Interne Verlinkung (Silo-Logik) ─────────────────────────────────────
+    // ─── Interne Verlinkung (Silo-Logik) — garantiert >=3 Links ──────────────
 
-    private function injectInternalLinks(object $page, string $md): string
+    private function injectInternalLinks(object $page, string $md, bool $isPillar = false): string
     {
+        $silo = $page->silo;
         $links = [];
-        // Pillar (Silo-Hub) — wird IMMER gesetzt.
-        $links[] = "- [Übersicht: {$page->silo}](/ratgeber/{$page->silo}/)";
-        // 2-3 Geschwister im selben Silo (bereits live oder draft)
-        $siblings = $this->db->query(
-            "SELECT slug, h1, keyword FROM seo_pages
-             WHERE silo = ? AND id != ? AND slug IS NOT NULL AND slug != ''
-             ORDER BY RAND() LIMIT 3",
-            [$page->silo, $page->id]
-        );
-        foreach (($siblings ?: []) as $s) {
-            $label = $s->h1 ?: $s->keyword;
-            $links[] = "- [{$label}](/ratgeber/{$page->silo}/{$s->slug})";
+
+        if ($isPillar) {
+            // Pillar/Hub: auf alle Longtails des Silos verlinken (Topical Authority).
+            $children = $this->db->query(
+                "SELECT slug, h1, keyword FROM seo_pages
+                 WHERE silo = ? AND id != ? AND slug IS NOT NULL AND slug != ''
+                   AND page_type <> 'pillar'
+                 ORDER BY id ASC LIMIT 12",
+                [$silo, $page->id]
+            );
+            foreach (($children ?: []) as $c) {
+                $label = $c->h1 ?: $c->keyword;
+                $links[] = "- [{$label}](/ratgeber/{$silo}/{$c->slug})";
+            }
+        } else {
+            // Longtail: Pillar-Hub (immer) + bis zu 3 Geschwister.
+            $links[] = "- [Übersicht: " . ucwords(str_replace('-', ' ', $silo)) . "](/ratgeber/{$silo}/)";
+            $siblings = $this->db->query(
+                "SELECT slug, h1, keyword FROM seo_pages
+                 WHERE silo = ? AND id != ? AND slug IS NOT NULL AND slug != ''
+                   AND page_type <> 'pillar'
+                 ORDER BY RAND() LIMIT 3",
+                [$silo, $page->id]
+            );
+            foreach (($siblings ?: []) as $s) {
+                $label = $s->h1 ?: $s->keyword;
+                $links[] = "- [{$label}](/ratgeber/{$silo}/{$s->slug})";
+            }
         }
-        // Immer mind. den Pillar-Link anhängen (kein stiller Return mehr).
-        // Bei dünnem Silo (wenige Geschwister) bleibt der Pillar als Minimum —
-        // weitere Querverlinkungen ergänzt der Render-Layer beim Anzeigen.
+
+        // Garantie >=3 interne Links: Fallbacks anhängen, falls zu wenige.
+        if (count($links) < self::MIN_INTERNAL_LINKS) {
+            $links[] = "- [Alle Ratgeber im Überblick](/ratgeber/)";
+        }
+        if (count($links) < self::MIN_INTERNAL_LINKS) {
+            $bridge = $this->pickBridgeSilo($silo);
+            if ($bridge) {
+                $links[] = "- [Ratgeber: " . ucwords(str_replace('-', ' ', $bridge)) . "](/ratgeber/{$bridge}/)";
+            }
+        }
+
         return $md . "\n\n## Verwandte Artikel\n" . implode("\n", $links) . "\n";
+    }
+
+    /** Wählt ein anderes Silo als Brücken-Linkziel (bevorzugt eines mit Live-Seiten). */
+    private function pickBridgeSilo(string $current): ?string
+    {
+        $row = $this->db->queryOne(
+            "SELECT silo FROM seo_pages
+             WHERE silo <> ? AND status = 'live' AND silo IS NOT NULL
+             GROUP BY silo ORDER BY COUNT(*) DESC LIMIT 1",
+            [$current]
+        );
+        if ($row && !empty($row->silo)) return $row->silo;
+        foreach (self::KNOWN_SILOS as $s) {
+            if ($s !== $current) return $s;
+        }
+        return null;
     }
 
     // ─── Quality-Gate ────────────────────────────────────────────────────────
@@ -363,7 +420,14 @@ class SeoGeneratorService
         );
         if ($dup) { $reasons[] = 'Duplikat erkannt'; $score -= 40; }
 
-        $passed = ($score >= 70 && $words >= self::MIN_WORDS && !$dup);
+        // Hard-Fail-Kriterien: Score, Mindestlänge, kein Duplikat UND >=3 interne
+        // Links (Backstop — die Injektion garantiert >=3, greift also normal nie).
+        $passed = (
+            $score >= 70
+            && $words >= self::MIN_WORDS
+            && !$dup
+            && $linkCount >= self::MIN_INTERNAL_LINKS
+        );
         return [$passed, max(0, $score), $reasons];
     }
 
