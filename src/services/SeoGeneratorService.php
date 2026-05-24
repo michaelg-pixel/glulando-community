@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — SeoGeneratorService v1.7
+ * glulando.de — SeoGeneratorService v1.8
  * Generiert eine Ratgeber-Seite (seo_pages) aus Keyword (+ optional YouTube-Video):
  *   0. Falls kein Video gesetzt: passendes aus seo_youtube_pool ziehen (Auto-Match)
  *   1. Content via Gemini (aus Transkript ODER Keyword) → strukturiertes JSON
@@ -10,6 +10,11 @@
  *   5. Passenden Freebie-Videokurs aus Bibliothek zuordnen (zusätzlich zum PDF)
  *   6. PDF-Freebie (Lead-Magnet) generieren → freebie_ref setzen
  *
+ * v1.8 24.05.2026:
+ *   - Pillar bevorzugt jetzt page_type='top' (Hub-Ebene) bei der internen
+ *     Verlinkung → gezielte Link-Kaskade statt Streuung. Reines ORDER-BY-Tuning;
+ *     identisches Verhalten wenn (noch) keine 'top'-Seiten existieren (Fallback
+ *     auf id ASC wie bisher). Kein Eingriff in Longtail-/Geschwister-Logik.
  * v1.7 24.05.2026:
  *   - injectInternalLinks GARANTIERT jetzt >=3 interne Links: Hub + bis zu 3
  *     Geschwister, und falls das zu wenig ist (dünnes Silo), Fallback auf die
@@ -329,12 +334,14 @@ class SeoGeneratorService
         $links = [];
 
         if ($isPillar) {
-            // Pillar/Hub: auf alle Longtails des Silos verlinken (Topical Authority).
+            // Pillar/Hub: bevorzugt die 'top'-Hub-Seiten, dann weitere Longtails
+            // (Topical Authority, gezielte Link-Kaskade statt blinder Streuung).
+            // ORDER BY priorisiert page_type='top'; ohne 'top'-Seiten = wie bisher (id ASC).
             $children = $this->db->query(
                 "SELECT slug, h1, keyword FROM seo_pages
                  WHERE silo = ? AND id != ? AND slug IS NOT NULL AND slug != ''
                    AND page_type <> 'pillar'
-                 ORDER BY id ASC LIMIT 12",
+                 ORDER BY (page_type = 'top') DESC, id ASC LIMIT 12",
                 [$silo, $page->id]
             );
             foreach (($children ?: []) as $c) {
