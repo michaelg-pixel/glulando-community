@@ -1,9 +1,9 @@
 /**
- * glulando \u2014 Member Profile Coach Patch v1.0
- * Erweitert showMemberProfile() um Coach-spezifische Felder:
- * - Headline unter dem Namen
- * - Credentials als Badges
- * - Social Links
+ * glulando \u2014 Member Profile Coach Patch v1.1
+ * v1.1: Avatar onerror-Fallback (toter user.avatar_url) + generische CTAs
+ *       (Nachricht/In Gruppe einladen) fuer Coach (admin/superadmin) raus.
+ *       data-role am Modal markiert, damit group-invite den Coach erkennt.
+ * v1.0: Erweitert showMemberProfile() um Coach-Felder (Headline, Credentials, Social)
  * Patch l\u00e4dt nach member-profile.js
  */
 (function(){
@@ -35,8 +35,9 @@ window.showMemberProfile = async function(uid){
             return;
         }
 
+        // v1.1: Avatar mit onerror-Fallback (falls avatar_url tot/404 ist)
         var avH = p.avatar_url
-            ? '<img class="mp-modal-av" src="' + H.esc(p.avatar_url) + '">'
+            ? '<img class="mp-modal-av" src="' + H.esc(p.avatar_url) + '" onerror="this.outerHTML=\'<div class=&quot;mp-modal-av-ph&quot;>&#128100;</div>\'">'
             : '<div class="mp-modal-av-ph">&#128100;</div>';
 
         var rl = {admin:'Coach', member:'Mitglied', free:'Mitglied', superadmin:'Coach'};
@@ -107,10 +108,12 @@ window.showMemberProfile = async function(uid){
             ? '<div class="mp-modal-since">' + (isCoach ? 'Coach' : 'Mitglied') + ' seit ' + since + '</div>'
             : '';
 
-        // DM Button (nicht f\u00fcr Fake Members)
-        var dmH = isFake ? '' : '<button class="mp-modal-dm" id="mp-dm-btn">&#128172; Nachricht</button>';
+        // v1.1: DM-Button NICHT fuer Fake Members UND NICHT fuer Coach
+        //       (Coach-Kontakt laeuft ueber den dedizierten Voucher-DM-Flow)
+        var dmH = (isFake || isCoach) ? '' : '<button class="mp-modal-dm" id="mp-dm-btn">&#128172; Nachricht</button>';
 
-        ov.querySelector('.mp-modal').innerHTML = '<button class="mp-modal-close">&times;</button>'
+        var modal = ov.querySelector('.mp-modal');
+        modal.innerHTML = '<button class="mp-modal-close">&times;</button>'
             + avH
             + '<div class="mp-modal-name">' + H.esc(p.name) + '</div>'
             + roleH
@@ -122,8 +125,11 @@ window.showMemberProfile = async function(uid){
             + sinceH
             + dmH;
 
-        ov.querySelector('.mp-modal-close').onclick = function(){ ov.remove(); };
-        if(!isFake){
+        // v1.1: Rolle am Modal markieren -> group-invite blendet Invite fuer Coach aus
+        modal.setAttribute('data-role', p.role || 'member');
+
+        modal.querySelector('.mp-modal-close').onclick = function(){ ov.remove(); };
+        if(!isFake && !isCoach){
             document.getElementById('mp-dm-btn')?.addEventListener('click', async function(){
                 ov.remove();
                 try { await API.post('/chat-rooms/dm/' + uid); } catch(e){}
