@@ -1,5 +1,9 @@
 /**
- * member-wa-composer-extras.js v2.8
+ * member-wa-composer-extras.js v2.9
+ * v2.9 (24.05.2026): GUARD — injiziert keine Composer-Buttons mehr in fremde
+ *       Modals (z.B. "Neuer Gruppen-Chat" #cg-modal-wrap). Vorher wurde das
+ *       Bild-Upload-Input des Modals (cg-av-file) als Anker missbraucht →
+ *       Video-Link/Geplant (+ angehängte Umfrage) leakten ins Modal.
  * v2.8 (11.05.2026): CROSS-COMMUNITY-FIX — Schedule-Body bekommt jetzt webapp_id
  *       aus localStorage.gl_last_community. Damit landet der geplante Post in der
  *       aktiv angezeigten Community, nicht in der Heim-Webapp des Tenants.
@@ -7,7 +11,7 @@
  */
 (function(){
 'use strict';
-console.log('[wce] v2.8 loading...');
+console.log('[wce] v2.9 loading...');
 
 var _embedUrl = null;
 
@@ -213,12 +217,18 @@ function makeStyledBtn(emoji, label, title, cls, handler){
     return b;
 }
 
+/* v2.9: Elemente in fremden Modals (z.B. Gruppen-Chat) ignorieren */
+function inForeignModal(el){
+    return !!(el && el.closest && el.closest('#cg-modal-wrap, #cg-modal'));
+}
+
 function findUploadElement(acceptKeyword){
     var inputs = document.querySelectorAll('input[type="file"]');
     for(var i=0; i<inputs.length; i++){
         var inp = inputs[i];
         var accept = (inp.accept||'').toLowerCase();
         if(accept.indexOf(acceptKeyword) < 0) continue;
+        if(inForeignModal(inp)) continue; /* v2.9: nicht im Gruppen-Chat-Modal */
         var wrapper = inp.closest('label') || inp.closest('button') || inp.parentElement;
         if(wrapper && wrapper.offsetParent && !wrapper.classList.contains('wce-btn')) return wrapper;
     }
@@ -231,6 +241,7 @@ function findVisibleByText(text){
         var el = els[i];
         if(!el.offsetParent) continue;
         if(el.classList && el.classList.contains('wce-btn')) continue;
+        if(inForeignModal(el)) continue; /* v2.9 */
         var txt = (el.textContent||'').replace(/[^\wäöüÄÖÜß]/g,'').trim();
         if(txt === text) return el;
     }
@@ -249,6 +260,8 @@ function tryInject(taId, sendId){
     if(!bildEl || !bildEl.parentNode){
         return false;
     }
+    /* v2.9 GUARD: niemals in fremde Modals injizieren (Endlos-Loop-Schutz) */
+    if(inForeignModal(bildEl)) return false;
 
     document.querySelectorAll('.wce-btn').forEach(function(b){ b.remove(); });
 
@@ -350,13 +363,13 @@ setInterval(function(){
     }
 }, 500);
 
-console.log('[wce] v2.8 ready');
+console.log('[wce] v2.9 ready');
 
 window.wceDebug = function(){
     var bildUpload = findUploadElement('image');
     var videoUpload = findUploadElement('video');
     return {
-        version: '2.8',
+        version: '2.9',
         currentWebappId: currentWebappId(),
         wfcTa: !!document.getElementById('wfc-ta'),
         wfcSend: !!document.getElementById('wfc-send'),
