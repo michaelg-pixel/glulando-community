@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Ratgeber-Seite (SSR) v1.7
+ * glulando.de — Ratgeber-Seite (SSR) v1.8
+ * v1.8 24.05.2026: + KI-Transparenzhinweis (EU AI Act Art. 50 Abs. 4) als
+ *       dezenter Block direkt nach dem Artikel-Text. Greift automatisch auf
+ *       allen (auch zukuenftigen) Ratgeber-Seiten. Neutral formuliert
+ *       (keine "redaktionell geprueft"-Aussage). Mobil-safe, var(--mute).
  * v1.7 23.05.2026: BUGFIXES (Bug-Check).
  *       - ratgeber_inline(): Link-URL wurde doppelt escaped (htmlspecialchars
  *         im Callback, obwohl $s bereits escaped war) -> externe Links mit &
@@ -222,6 +226,8 @@ require __DIR__ . '/marketing/_layout-start.php';
 .rg-table th{background:var(--gold-bg);color:var(--ink);text-align:left;padding:12px 14px;font-weight:700;border-bottom:2px solid var(--gold)}
 .rg-table td{padding:11px 14px;border-bottom:1px solid var(--border);color:var(--ink-2)}
 .rg-table tr:last-child td{border-bottom:0}
+/* KI-Transparenzhinweis (EU AI Act Art. 50) — dezent, dem Inhalt zugeordnet */
+.rg-aihint{font-size:12.5px;line-height:1.5;color:var(--mute);margin:22px 0 0;padding-top:14px;border-top:1px solid var(--border)}
 .rg-tool{margin:36px 0}
 .rg-tool h2{font-size:1.5rem;margin:0 0 14px;scroll-margin-top:80px}
 .rg-tool iframe{display:block;width:100%;border:1px solid var(--border);border-radius:var(--r);background:#fff;height:880px;max-height:92vh}
@@ -283,6 +289,9 @@ require __DIR__ . '/marketing/_layout-start.php';
   <div class="rg-body">
     <?= $bodyHtml ?>
   </div>
+
+  <!-- KI-Transparenzhinweis (EU AI Act Art. 50 Abs. 4) -->
+  <p class="rg-aihint">Hinweis: Die Inhalte dieser Seite wurden mithilfe von Künstlicher Intelligenz erstellt.</p>
 
   <?php if ($hasTool): ?>
   <!-- Interaktives Tool (Linkmagnet, iframe auf statische Tool-Schablone) -->
