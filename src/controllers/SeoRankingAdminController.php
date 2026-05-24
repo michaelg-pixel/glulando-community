@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — SeoRankingAdminController v1.1 (24.05.2026)
+ * glulando.de — SeoRankingAdminController v1.2 (24.05.2026)
  *
  * Auswertung der echten Search-Console-Rankings (Tabelle seo_rankings, befuellt
  * vom GscRankingService im Daily-Cron). Liefert pro Zeitraum (Woche/Monat/Jahr):
@@ -9,10 +9,16 @@
  *   - Tages-Serie (fuer Verlaufs-Chart)
  *   - Keyword-Tabelle (welche Seite rankt mit welchem Keyword, Position, Klicks)
  *     mit Positions-/Klick-Delta gegenueber der Vorperiode
+ *   - status(): GSC-Anbindungs-Status (verbunden / nicht konfiguriert) fuer ein
+ *     Badge auf der Rankings-Seite — unterscheidet "warten" von "kaputt".
  *
  * Endpoint: GET /api/v1/superadmin/seo/rankings?period=week|month|year
+ *           GET /api/v1/superadmin/seo/rankings/status
  * (Auth + Superadmin, wie restliche SEO-Admin-Endpoints).
  *
+ * v1.2 24.05.2026: + status() — meldet, ob der Google-Service-Account (env
+ *      GOOGLE_INDEXING_SA_JSON) hinterlegt ist UND ob ein Token mintbar ist
+ *      (echter Auth-Test), plus GSC-Property + letzter Snapshot. Keine Secrets.
  * v1.1 24.05.2026: GROUP-BY-Fix — page_id/silo/slug in GROUP BY aufgenommen
  *      (ONLY_FULL_GROUP_BY ist aktiv; sind pro URL konstant, Gruppierung
  *      unveraendert). Vorher: SQL-Error 1055.
@@ -24,6 +30,7 @@ namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
+use Glulando\Services\SeoIndexingService;
 
 class SeoRankingAdminController
 {
@@ -49,6 +56,31 @@ class SeoRankingAdminController
             'totals_prev' => $this->totals($prevFrom, $prevTo),
             'series'      => $this->series($curFrom),
             'keywords'    => $this->keywords($curFrom, $prevFrom, $prevTo),
+        ]);
+    }
+
+    /**
+     * GET /rankings/status — Anbindungs-Status fuer das Badge.
+     * env_present: Service-Account-JSON in .env hinterlegt.
+     * auth_ok:     Token liess sich tatsaechlich minten (echte Authentifizierung).
+     * Keine Secrets im Response.
+     */
+    public function status(): void
+    {
+        $envPresent = trim((string)getenv('GOOGLE_INDEXING_SA_JSON')) !== '';
+        $authOk = false;
+        if ($envPresent) {
+            $authOk = SeoIndexingService::mintToken(
+                'https://www.googleapis.com/auth/webmasters.readonly'
+            ) !== null;
+        }
+        $r = $this->db->queryOne("SELECT MAX(snapshot_date) d, COUNT(*) c FROM seo_rankings");
+        Response::success([
+            'env_present'   => $envPresent,
+            'auth_ok'       => $authOk,
+            'site_url'      => getenv('GSC_SITE_URL') ?: 'sc-domain:glulando.de',
+            'last_snapshot' => $r->d ?? null,
+            'rows'          => (int)($r->c ?? 0),
         ]);
     }
 
