@@ -1,16 +1,20 @@
 <?php
 /**
- * glulando.de — RatgeberController v1.0
+ * glulando.de — RatgeberController v1.1
  *
  * SSR-Controller für SEO-Ratgeber-Seiten unter glulando.de/ratgeber/...
  * Eigenständig — wird aus public/index.php via preg_match dispatcht.
  *
  * Routen (host = glulando.de):
  *   /ratgeber/                       → Übersicht aller Silos (Hub)
- *   /ratgeber/{silo}/                → Silo-Pillar (alle Longtails des Silos)
+ *   /ratgeber/{silo}/                → Silo-Pillar (Pillar-Langtext + Longtails)
  *   /ratgeber/{silo}/{slug}          → einzelne Longtail-Seite
  *
  * Nur status='live' wird ausgeliefert (Entwürfe bleiben unsichtbar).
+ *
+ * v1.1 24.05.2026: silo() lädt optionale Pillar-Seite (page_type='pillar',
+ *      slug='') separat und schließt sie aus der Longtail-Liste aus.
+ * v1.0: Initial.
  */
 
 namespace Glulando\Controllers;
@@ -44,17 +48,30 @@ class RatgeberController
     /** Silo-Pillar / Übersicht: /ratgeber/{silo}/ */
     public function silo(string $silo): void
     {
-        $pages = $this->db->query(
-            "SELECT slug, h1, keyword, meta_desc FROM seo_pages
-             WHERE silo = ? AND status = 'live' ORDER BY id ASC",
+        // Optionale Pillar-Seite (Langtext-Hub) — separat, NICHT in der Liste.
+        $pillar = $this->db->queryOne(
+            "SELECT * FROM seo_pages
+             WHERE silo = ? AND page_type = 'pillar' AND status = 'live' LIMIT 1",
             [$silo]
         );
-        if (empty($pages)) { $this->notFound(); return; }
+
+        // Longtails (Pillar ausgeschlossen).
+        $pages = $this->db->query(
+            "SELECT slug, h1, keyword, meta_desc FROM seo_pages
+             WHERE silo = ? AND status = 'live' AND page_type <> 'pillar'
+               AND slug IS NOT NULL AND slug != ''
+             ORDER BY id ASC",
+            [$silo]
+        );
+
+        // Weder Pillar noch Longtails → Seite existiert (noch) nicht.
+        if (empty($pages) && !$pillar) { $this->notFound(); return; }
 
         header('Content-Type: text/html; charset=UTF-8');
         header('Cache-Control: public, max-age=300, s-maxage=600');
         $siloVar = $silo;
-        $pagesVar = $pages;
+        $pagesVar = $pages ?: [];
+        $pillarVar = $pillar ?: null;
         require __DIR__ . '/../../public/views/ratgeber-silo.php';
     }
 
@@ -63,7 +80,7 @@ class RatgeberController
     {
         $silos = $this->db->query(
             "SELECT silo, COUNT(*) AS cnt FROM seo_pages
-             WHERE status = 'live' GROUP BY silo ORDER BY silo ASC"
+             WHERE status = 'live' AND page_type <> 'pillar' GROUP BY silo ORDER BY silo ASC"
         );
 
         header('Content-Type: text/html; charset=UTF-8');
