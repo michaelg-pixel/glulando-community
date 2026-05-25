@@ -1,11 +1,12 @@
 /**
- * admin-home-smart-actions.js v5.2 LITE
- * v5.2: Bugfix — Karten-Buttons reagierten nicht (Listener gingen durch
- *   Chat-Re-Render verloren). Jetzt globale Event-Delegation auf document
- *   (capture), ueberlebt Re-Render + laeuft vor konkurrierenden Handlern.
+ * admin-home-smart-actions.js v5.3 LITE
+ * v5.3: Phase 2 — Push-Karten senden jetzt ECHT (GlPush.broadcast) mit
+ *   Sicherheitsabfrage (= Admin-Freigabe). Post-Karten weiterhin Composer-
+ *   Uebergabe (Label setzt der Post-Flow). Push geht an alle Abonnenten
+ *   (Push-System kennt keine Segmentierung).
+ * v5.2: Karten-Buttons via document-Delegation (ueberleben Re-Render)
  * v5.1: Auto-Run bei aktivem Toggle, Karten-Ersatz, body-Observer raus
- * v5.0: Verkaufs-Tiefenanalyse fuer Lite (Lite-Daten, Vorschlags-Karten,
- *   Freigabe, Credits/Mood raus, EU AI Act konform)
+ * v5.0: Verkaufs-Tiefenanalyse fuer Lite (EU AI Act konform)
  * Admin-only. Mobile-first. Max 300 Zeilen.
  */
 (function(){
@@ -46,7 +47,7 @@ function injectToggle(){
                 ? '&#9889; Verkaufs-Analyse AN \u2014 ich werte deine Community-Daten aus'
                 : '&#128202; Standard-Modus \u2014 normaler Chat');
         }
-        _ranPath = location.pathname; // verhindert Doppel-Lauf durch Auto-Run
+        _ranPath = location.pathname;
         if(now) runSalesAnalysis();
     });
     bar.appendChild(btn);
@@ -85,7 +86,9 @@ function buildSalesPrompt(ctx){
 
     L.push('',
         'Gib 2-4 Aktionen zurueck, die direkt mehr Affiliate-/Produkt-Umsatz bringen.',
-        'Pro Aktion: zielgruppe (welche Member), grund (welche Zahl), und einen FERTIGEN deutschen Text.',
+        'Bei typ=push: titel = Push-Titel (max 60 Zeichen), text = Push-Nachricht (max 180 Zeichen).',
+        'Bei typ=post: text = fertiger Feed-Beitrag.',
+        'grund = welche Zahl loest das aus, zielgruppe = welche Member.',
         'Realistische Versprechen, kein "schnell reich". Keine Hochpreis-Pushes an Notlagen.',
         '',
         'ANTWORTE NUR MIT JSON, kein Markdown, kein Fliesstext:',
@@ -105,13 +108,43 @@ if(!window._saClickBound){
         var card = (go || skip).closest('.sa-card');
         if(!card) return;
         if(skip){ card.remove(); return; }
+
         var ta = card.querySelector('.sa-text');
         var txt = ta ? ta.value.trim() : '';
         if(!txt) return;
+
+        /* PUSH: echt senden mit Freigabe-Abfrage */
+        if(go.dataset.typ === 'push'){
+            if(typeof GlPush === 'undefined' || !GlPush.broadcast){
+                try { localStorage.setItem('gl_composer_draft', txt); } catch(_){}
+                Router.navigate('/admin/push');
+                return;
+            }
+            var title = (card.querySelector('.sa-title')?.textContent || 'Neuigkeit').trim().slice(0,60);
+            if(!confirm('Push an ALLE Abonnenten senden?\n\n\u201e' + title + '\u201c')) return;
+            go.disabled = true; go.textContent = 'Sende...';
+            GlPush.broadcast({ title: title, body: txt.slice(0,180), url: '/dashboard' })
+                .then(function(r){
+                    if(r && r.sent > 0){
+                        if(typeof Toast !== 'undefined') Toast.success(r.sent + ' Push gesendet!');
+                        card.remove();
+                    } else {
+                        if(typeof Toast !== 'undefined') Toast.error('Keine Abonnenten erreicht');
+                        go.disabled = false; go.innerHTML = '&#9989; Freigeben &amp; senden';
+                    }
+                })
+                .catch(function(){
+                    if(typeof Toast !== 'undefined') Toast.error('Fehler beim Senden');
+                    go.disabled = false; go.innerHTML = '&#9989; Freigeben &amp; senden';
+                });
+            return;
+        }
+
+        /* POST: Text in Composer uebergeben (Label setzt der Post-Flow) */
         try { if(navigator.clipboard) navigator.clipboard.writeText(txt); } catch(_){}
         try { localStorage.setItem('gl_composer_draft', txt); } catch(_){}
         if(typeof Toast !== 'undefined') Toast.show('&#9989; Text \u00fcbernommen \u2014 im Composer einf\u00fcgen &amp; senden');
-        Router.navigate(go.dataset.typ === 'push' ? '/admin/members' : '/dashboard');
+        Router.navigate('/dashboard');
     }, true);
 }
 
@@ -128,7 +161,9 @@ function renderCards(actions){
     var inner = '<div class="ah-dot"></div><div class="ah-bub" style="max-width:94%;width:100%">' +
         '<div class="sa-head">&#127919; ' + actions.length + ' Verkaufs-Chancen aus deinen Daten</div>';
     actions.forEach(function(a, i){
-        var badge = a.typ === 'push' ? '&#128276; Push' : '&#128221; Post';
+        var isPush = a.typ === 'push';
+        var badge = isPush ? '&#128276; Push' : '&#128221; Post';
+        var goLabel = isPush ? '&#9989; Freigeben &amp; senden' : '&#9989; Freigeben &amp; uebernehmen';
         inner += '<div class="sa-card" data-i="' + i + '">' +
             '<div class="sa-top"><span class="sa-badge">' + badge + '</span>' +
                 '<span class="sa-title">' + H.esc(a.titel||'Aktion') + '</span></div>' +
@@ -136,11 +171,11 @@ function renderCards(actions){
             (a.zielgruppe ? '<div class="sa-tgt">&#127919; ' + H.esc(a.zielgruppe) + '</div>' : '') +
             '<textarea class="sa-text" rows="3">' + H.esc(a.text||'') + '</textarea>' +
             '<div class="sa-btns">' +
-                '<button type="button" class="sa-go" data-typ="' + (a.typ||'post') + '">&#9989; Freigeben &amp; uebernehmen</button>' +
+                '<button type="button" class="sa-go" data-typ="' + (a.typ||'post') + '">' + goLabel + '</button>' +
                 '<button type="button" class="sa-skip">Verwerfen</button>' +
             '</div></div>';
     });
-    inner += '<div class="sa-note">&#128274; Nur du siehst diese Analyse. Freigegebene Beitr\u00e4ge erscheinen mit \u201eKI-generiert\u201c-Label im Feed.</div></div>';
+    inner += '<div class="sa-note">&#128274; Nur du siehst diese Analyse. Push geht an alle Abonnenten. Feed-Beitr\u00e4ge erscheinen mit \u201eKI-generiert\u201c-Label.</div></div>';
     wrap.innerHTML = inner;
     msgs.appendChild(wrap);
     msgs.scrollTop = msgs.scrollHeight;
@@ -205,7 +240,7 @@ css.textContent = [
     '.sa-text:focus{outline:none;border-color:#6366f1;background:#fff}',
     '.sa-btns{display:flex;gap:6px;margin-top:8px}',
     '.sa-go{flex:1;padding:8px;border-radius:8px;border:none;background:#22c55e;color:#fff;font-size:12px;font-weight:600;cursor:pointer}',
-    '.sa-go:hover{background:#16a34a}',
+    '.sa-go:hover{background:#16a34a}.sa-go:disabled{opacity:.6;cursor:wait}',
     '.sa-skip{padding:8px 14px;border-radius:8px;border:1px solid #e2e8f0;background:#fff;color:#64748b;font-size:12px;cursor:pointer}',
     '.sa-skip:hover{background:#f1f5f9}',
     '.sa-note{font-size:10px;color:#94a3b8;margin-top:8px;line-height:1.5}',
