@@ -1,16 +1,16 @@
 /**
- * glulando — Sidebar Lite Patch v2.12 (23.05.2026)
- * v2.12: + SuperAdmin-Link "SEO-Ratgeber" (/superadmin/seo) in INHALT-Sektion,
- *        kanonisch im Nav-Builder. Fix: Link fehlte im mobilen Menue, weil er
- *        zuvor nur per superadmin-sidebar-seo-patch.js (Observer) nachinjiziert
- *        wurde und der Rebuild ihn auf Mobile wegrace'te. Jetzt fest in der
- *        Quelle -> Desktop + Mobile identisch. Version-Bump erzwingt Rebuild.
- * v2.11: + SuperAdmin-Link "Angebote / Features" (/superadmin/features) zwischen
- *        "Plans & Billing" und "AI-Fallback". Version-Bump damit BUILT_HASH greift.
- * v2.10: BUGFIX — icon('video') returnt "flex"-Strings, durch Emoji ersetzt fuer
- *        Videokurse-Link (admin + member). Wrappt Emoji-Icons im gleichen
- *        Span-Style wie andere Lite-Patches damit Layout konsistent.
- * v2.9: + Admin: Link "Videokurse" (/admin/courses)
+ * glulando — Sidebar Lite Patch v2.13 (25.05.2026)
+ * v2.13: Videokurse-Link (admin /admin/courses + member /courses) jetzt
+ *        feature-gegated: erscheint nur, wenn der Tenant Zugriff auf
+ *        'video_courses' hat (PlanCheck → /api/v1/admin/plan/features, das
+ *        serverseitig SuperAdmin/Lifetime/Flags/Plan-Defaults beruecksichtigt).
+ *        Loest den separaten Inject-Patch admin-sidebar-courses-link.js ab
+ *        (entfernt) und beendet das Race zwischen beiden. Zugriff wird einmal
+ *        async aufgeloest + gecacht; danach Rebuild. Unsicher → Link nicht zeigen.
+ * v2.12: + SuperAdmin-Link "SEO-Ratgeber" (Mobile-Parity)
+ * v2.11: + SuperAdmin-Link "Angebote / Features"
+ * v2.10: BUGFIX icon('video') → Emoji
+ * v2.9: + Admin: Link "Videokurse"
  * v2.8: + Admin & Member: Punkte/Rewards-Links
  */
 (function () {
@@ -18,14 +18,32 @@
 
     var REBUILD_GUARD = false;
     var BUILT_HASH = '';
-    var BUILT_FLAG = 'data-lite-built-v212';
+    var BUILT_FLAG = 'data-lite-built-v213';
+
+    // Feature-Gate Videokurse: null=unbekannt, true/false=aufgeloest
+    var COURSES_ACCESS = null;
+    var COURSES_RESOLVING = false;
 
     var LITE_MEMBER_HREFS = [
         '/dashboard', '/feed', '/support', '/profile', '/rewards', '/courses',
         '/legal/impressum', '/legal/datenschutz', '/legal/agb'
     ];
 
-    // Sauberer Emoji-Wrap (ersetzt fehlerhaftes icon('video'))
+    function resolveCoursesAccess() {
+        if (COURSES_ACCESS !== null || COURSES_RESOLVING) return;
+        if (typeof State !== 'undefined' && State.user && State.user.role === 'superadmin') {
+            COURSES_ACCESS = true; return;
+        }
+        if (!window.PlanCheck || !PlanCheck.isEnabled) return; // admin-plan.js noch nicht da
+        COURSES_RESOLVING = true;
+        PlanCheck.isEnabled('video_courses').then(function (ok) {
+            COURSES_ACCESS = !!ok;
+            COURSES_RESOLVING = false;
+            BUILT_HASH = ''; // Rebuild erzwingen
+            rebuildSidebar();
+        }).catch(function () { COURSES_RESOLVING = false; });
+    }
+
     function emoji(e) {
         return '<span style="font-size:16px;line-height:1;width:18px;display:inline-block;text-align:center">' + e + '</span>';
     }
@@ -34,10 +52,13 @@
         if (typeof State === 'undefined' || !State.user) return '';
         if (typeof icon !== 'function') return '';
 
+        resolveCoursesAccess();
+
         var role = State.user.role || 'member';
         var isSuperAdmin = role === 'superadmin';
         var isAdmin = role === 'admin' || isSuperAdmin;
         var cur = (window.Router && Router.current) || location.pathname;
+        var showCourses = COURSES_ACCESS === true; // nur bei bestaetigtem Zugriff
 
         var isOnAdminPath = cur.indexOf('/admin') === 0 && cur.indexOf('/superadmin') !== 0;
 
@@ -46,7 +67,6 @@
             return '<a href="' + href + '" data-link class="' + (active ? 'active' : '') + '">' + icon(ico) + ' ' + label + '</a>';
         }
 
-        // Emoji-Variante fuer Icons die icon()-Funktion nicht sauber rendert
         function lnkEmoji(href, e, label) {
             var active = cur === href || (href.length > 1 && cur.indexOf(href) === 0 && (cur.length === href.length || cur.charAt(href.length) === '/'));
             return '<a href="' + href + '" data-link class="' + (active ? 'active' : '') + '" style="display:flex;align-items:center;gap:10px">' + emoji(e) + '<span>' + label + '</span></a>';
@@ -77,7 +97,7 @@
                 lnk('/admin', 'chart', 'Dashboard') +
                 lnk('/admin/members', 'users', 'Mitglieder') +
                 lnk('/admin/community/calendar', 'calendar', 'Auto-Post-Kalender') +
-                lnkEmoji('/admin/courses', '\u{1F3AC}', 'Videokurse') +
+                (showCourses ? lnkEmoji('/admin/courses', '\u{1F3AC}', 'Videokurse') : '') +
                 lnk('/admin/push', 'bell', 'Push-Nachrichten') +
                 lnk('/admin/gamification', 'star', 'Punkte & Rewards') +
                 lnk('/admin/branding', 'target', 'Branding') +
@@ -91,7 +111,7 @@
         }
         return lnk('/dashboard', 'home', 'Dashboard') +
             lnk('/feed', 'users', 'Community') +
-            lnkEmoji('/courses', '\u{1F3AC}', 'Kurse') +
+            (showCourses ? lnkEmoji('/courses', '\u{1F3AC}', 'Kurse') : '') +
             lnk('/rewards', 'star', 'Meine Punkte') +
             lnk('/support', 'support', 'Support') +
             lnk('/profile', 'settings', 'Profil') +
@@ -104,11 +124,16 @@
         if (role === 'admin' || role === 'superadmin') return;
         var nav = document.querySelector('.sidebar-nav');
         if (!nav) return;
+        var allowed = LITE_MEMBER_HREFS.slice();
+        if (COURSES_ACCESS !== true) {
+            // /courses nur erlaubt wenn Zugriff bestaetigt
+            allowed = allowed.filter(function (h) { return h !== '/courses'; });
+        }
         var links = nav.querySelectorAll('a[data-link]');
         for (var i = 0; i < links.length; i++) {
             var href = links[i].getAttribute('href');
             if (!href) continue;
-            if (LITE_MEMBER_HREFS.indexOf(href) === -1) {
+            if (allowed.indexOf(href) === -1) {
                 links[i].parentNode && links[i].parentNode.removeChild(links[i]);
             }
         }
@@ -120,7 +145,7 @@
         if (!nav) return;
         var html = buildHtml();
         if (!html) return;
-        var hash = 'v212_' + html.length;
+        var hash = 'v213_' + (COURSES_ACCESS === true ? 'c1' : 'c0') + '_' + html.length;
         if (BUILT_HASH === hash && nav.getAttribute(BUILT_FLAG) === '1') {
             cleanupMemberLeaks();
             return;
@@ -131,7 +156,7 @@
             ['data-lite-built','data-lite-built-v23','data-lite-built-v24',
              'data-lite-built-v25','data-lite-built-v26','data-lite-built-v27',
              'data-lite-built-v28','data-lite-built-v29','data-lite-built-v210',
-             'data-lite-built-v211']
+             'data-lite-built-v211','data-lite-built-v212']
                 .forEach(function(a){ nav.removeAttribute(a); });
             nav.setAttribute(BUILT_FLAG, '1');
             BUILT_HASH = hash;
@@ -161,6 +186,14 @@
         bodyObserver.observe(document.body, { childList: true, subtree: true });
     }
 
+    function clearBuiltFlags(nav) {
+        if (!nav) return;
+        ['data-lite-built-v213','data-lite-built-v212','data-lite-built-v211','data-lite-built-v210','data-lite-built-v29','data-lite-built-v28',
+         'data-lite-built','data-lite-built-v23','data-lite-built-v24',
+         'data-lite-built-v25','data-lite-built-v26','data-lite-built-v27']
+            .forEach(function(a){ nav.removeAttribute(a); });
+    }
+
     function hookRouter() {
         if (typeof Router === 'undefined' || !Router.resolve) {
             setTimeout(hookRouter, 50);
@@ -168,13 +201,7 @@
         }
         var origResolve = Router.resolve.bind(Router);
         Router.resolve = async function () {
-            var nav = document.querySelector('.sidebar-nav');
-            if (nav) {
-                ['data-lite-built-v212','data-lite-built-v211','data-lite-built-v210','data-lite-built-v29','data-lite-built-v28',
-                 'data-lite-built','data-lite-built-v23','data-lite-built-v24',
-                 'data-lite-built-v25','data-lite-built-v26','data-lite-built-v27']
-                    .forEach(function(a){ nav.removeAttribute(a); });
-            }
+            clearBuiltFlags(document.querySelector('.sidebar-nav'));
             BUILT_HASH = '';
             var result = await origResolve();
             setTimeout(rebuildSidebar, 0);
@@ -202,16 +229,10 @@
     }
 
     window.addEventListener('popstate', function () {
-        var nav = document.querySelector('.sidebar-nav');
-        if (nav) {
-            ['data-lite-built-v212','data-lite-built-v211','data-lite-built-v210','data-lite-built-v29','data-lite-built-v28',
-             'data-lite-built','data-lite-built-v23','data-lite-built-v24',
-             'data-lite-built-v25','data-lite-built-v26','data-lite-built-v27']
-                .forEach(function(a){ nav.removeAttribute(a); });
-        }
+        clearBuiltFlags(document.querySelector('.sidebar-nav'));
         BUILT_HASH = '';
         setTimeout(rebuildSidebar, 50);
     });
 
-    console.log('[Sidebar-Lite] v2.12 \u2014 + SuperAdmin SEO-Ratgeber (Mobile-Parity)');
+    console.log('[Sidebar-Lite] v2.13 \u2014 Videokurse-Link feature-gegated');
 })();
