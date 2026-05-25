@@ -1,9 +1,9 @@
 /**
- * admin-home-smart-actions.js v5.1 LITE
- * v5.1: Bugfix
- *   - Auto-Run wenn Toggle beim Laden bereits AN (war: wirkte tot)
- *   - Karten-Block ersetzt sich (ID sa-result) statt zu stapeln
- *   - body-subtree MutationObserver durch sauberes Pfad-Intervall ersetzt
+ * admin-home-smart-actions.js v5.2 LITE
+ * v5.2: Bugfix — Karten-Buttons reagierten nicht (Listener gingen durch
+ *   Chat-Re-Render verloren). Jetzt globale Event-Delegation auf document
+ *   (capture), ueberlebt Re-Render + laeuft vor konkurrierenden Handlern.
+ * v5.1: Auto-Run bei aktivem Toggle, Karten-Ersatz, body-Observer raus
  * v5.0: Verkaufs-Tiefenanalyse fuer Lite (Lite-Daten, Vorschlags-Karten,
  *   Freigabe, Credits/Mood raus, EU AI Act konform)
  * Admin-only. Mobile-first. Max 300 Zeilen.
@@ -93,6 +93,28 @@ function buildSalesPrompt(ctx){
     return L.join('\n');
 }
 
+/* ── Globale Button-Delegation (einmalig, ueberlebt Re-Render) ── */
+if(!window._saClickBound){
+    window._saClickBound = true;
+    document.addEventListener('click', function(e){
+        var go = e.target.closest('.sa-go');
+        var skip = e.target.closest('.sa-skip');
+        if(!go && !skip) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        var card = (go || skip).closest('.sa-card');
+        if(!card) return;
+        if(skip){ card.remove(); return; }
+        var ta = card.querySelector('.sa-text');
+        var txt = ta ? ta.value.trim() : '';
+        if(!txt) return;
+        try { if(navigator.clipboard) navigator.clipboard.writeText(txt); } catch(_){}
+        try { localStorage.setItem('gl_composer_draft', txt); } catch(_){}
+        if(typeof Toast !== 'undefined') Toast.show('&#9989; Text \u00fcbernommen \u2014 im Composer einf\u00fcgen &amp; senden');
+        Router.navigate(go.dataset.typ === 'push' ? '/admin/members' : '/dashboard');
+    }, true);
+}
+
 /* ── Vorschlags-Karten rendern (ersetzt vorherigen Block) ── */
 function renderCards(actions){
     var msgs = document.getElementById('ah-msgs');
@@ -114,30 +136,14 @@ function renderCards(actions){
             (a.zielgruppe ? '<div class="sa-tgt">&#127919; ' + H.esc(a.zielgruppe) + '</div>' : '') +
             '<textarea class="sa-text" rows="3">' + H.esc(a.text||'') + '</textarea>' +
             '<div class="sa-btns">' +
-                '<button class="sa-go" data-typ="' + (a.typ||'post') + '">&#9989; Freigeben &amp; uebernehmen</button>' +
-                '<button class="sa-skip">Verwerfen</button>' +
+                '<button type="button" class="sa-go" data-typ="' + (a.typ||'post') + '">&#9989; Freigeben &amp; uebernehmen</button>' +
+                '<button type="button" class="sa-skip">Verwerfen</button>' +
             '</div></div>';
     });
     inner += '<div class="sa-note">&#128274; Nur du siehst diese Analyse. Freigegebene Beitr\u00e4ge erscheinen mit \u201eKI-generiert\u201c-Label im Feed.</div></div>';
     wrap.innerHTML = inner;
     msgs.appendChild(wrap);
     msgs.scrollTop = msgs.scrollHeight;
-
-    wrap.querySelectorAll('.sa-skip').forEach(function(b){
-        b.addEventListener('click', function(){ b.closest('.sa-card').remove(); });
-    });
-    wrap.querySelectorAll('.sa-go').forEach(function(b){
-        b.addEventListener('click', function(){
-            var card = b.closest('.sa-card');
-            var txt = card.querySelector('.sa-text').value.trim();
-            if(!txt) return;
-            try { if(navigator.clipboard) navigator.clipboard.writeText(txt); } catch(e){}
-            try { localStorage.setItem('gl_composer_draft', txt); } catch(e){}
-            if(typeof Toast !== 'undefined') Toast.show('&#9989; Text \u00fcbernommen \u2014 im Composer einf\u00fcgen &amp; senden');
-            if(b.dataset.typ === 'push') Router.navigate('/admin/members');
-            else Router.navigate('/dashboard');
-        });
-    });
 }
 
 /* ── Hauptlauf ── */
