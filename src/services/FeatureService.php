@@ -1,33 +1,30 @@
 <?php
 /**
- * glulando.de - Feature Service v1.8
+ * glulando.de - Feature Service v1.9
+ *
+ * v1.9: LIFETIME-LIVE-ZUGRIFF. Wer "lifetime_future_upgrades" (DS24 693091)
+ *       gekauft hat (tenants.lifetime_upgrades=1), bekommt JEDES non-meta
+ *       Feature automatisch freigeschaltet, sobald dessen available_from
+ *       erreicht ist - live berechnet, ohne erneuten Sync/Cron:
+ *         - hasPurchased(): Lifetime-Bypass (Gate/Routen-Guard).
+ *         - getAdminFeatureView(): Lifetime-Features als enabled (kein Kaufbutton).
+ *       Behebt: syncLifetimeForTenant() lief nur EINMAL beim Kauf und verpasste
+ *       spaeter gelaunchte Features (z.B. course_templates_pack, courses).
+ *       syncLifetimeForTenant() bleibt als Flag-Backfill erhalten (UI-Konsistenz).
  *
  * v1.8: hasPurchased() erweitert um drei Bypaesse (verhindert Geister-Paywalls):
  *         1) SuperAdmin-Tenant (id=1) hat Vollzugriff (Plattform-Eigentuemer).
  *         2) Feature ist isFreeForAll -> automatisch freigeschaltet.
  *         3) feature_flags.enabled=1 fuer eine Webapp des Tenants -> freigeschaltet.
- *       feature_purchases bleibt als Fallback (Audit/IPN-Pfad). Behebt Fall:
- *       video_courses (kein Preis, keine DS24-ID, kein purchases-Eintrag) wurde
- *       trotz v1.7-UI-Logik im Gate als nicht-gekauft behandelt.
+ *       feature_purchases bleibt als Fallback (Audit/IPN-Pfad).
  *
  * v1.7: NEUE REGEL "frei wenn nicht monetarisiert".
- *       Features OHNE digistore_product_id UND OHNE price_eur (und is_meta=0,
- *       nicht in der Zukunft) werden als frei behandelt:
- *         - getAdminFeatureView liefert enabled=true zurueck.
- *         - isFreeForAll(feature_key) als Public-Helper fuer Routen-Guards.
- *       Sobald der SuperAdmin Preis ODER ID setzt, kippt das Feature
- *       automatisch in den "Upsell"-Modus.
- *
- * v1.6: getAdminFeatureView - Platform-Feature-Kaufbuttons werden jetzt mit
- *       Affiliate-ID des Users angereichert (users.referral_digistore_id).
- *
- * v1.5: FIX getAdminFeatureView - Zukunfts-Features mit Digistore-Link
- *       werden jetzt AUSGELIEFERT (inkl. price_eur + checkout_url).
- *
- * v1.4: + Purchase-Hook fuer sales_agent ruft SalesAgentActivationService auf.
- * v1.3: + backfillPastLaunches() - aktiviert Features deren Cohort bereits live ist.
- * v1.2: + rolloutLaunch() aktiviert Features auch fuer SuperAdmin-Webapps (tenant_id=1).
- * v1.1: getAdminFeatureView - enabled Features werden auch pre-launch zurueckgegeben.
+ * v1.6: Platform-Feature-Kaufbuttons mit Affiliate-ID des Users angereichert.
+ * v1.5: Zukunfts-Features mit Digistore-Link werden ausgeliefert.
+ * v1.4: + Purchase-Hook fuer sales_agent.
+ * v1.3: + backfillPastLaunches().
+ * v1.2: + rolloutLaunch() aktiviert Features auch fuer SuperAdmin-Webapps.
+ * v1.1: getAdminFeatureView - enabled Features auch pre-launch.
  */
 
 namespace Glulando\Services;
@@ -70,9 +67,19 @@ class FeatureService
     }
 
     /**
+     * v1.9: Hat der Tenant das Lifetime-Upgrade (zukuenftige Features) gekauft?
+     */
+    public function tenantHasLifetime(int $tenantId): bool
+    {
+        $r = $this->db->queryOne(
+            "SELECT lifetime_upgrades FROM tenants WHERE id = ? LIMIT 1",
+            [$tenantId]
+        );
+        return $r && (int)($r->lifetime_upgrades ?? 0) === 1;
+    }
+
+    /**
      * v1.7: "Frei verfuegbar"-Check fuer ein einzelnes Feature.
-     * Frei wenn: keine digistore_product_id + kein price_eur + is_meta=0
-     *            + available_from leer/in der Vergangenheit.
      */
     public function isFreeForAll(string $featureKey): bool
     {
@@ -89,6 +96,17 @@ class FeatureService
         $availFrom  = !empty($f->available_from) ? substr((string)$f->available_from, 0, 10) : null;
         $isFuture   = $availFrom && $availFrom > date('Y-m-d');
         return !$hasProduct && !$hasPrice && !$isMeta && !$isFuture;
+    }
+
+    /**
+     * v1.9: Greift Lifetime fuer dieses (geladene) Feature? non-meta + bereits live.
+     */
+    private function lifetimeCoversRow(object $f): bool
+    {
+        if ((int)($f->is_meta ?? 0) === 1) return false;
+        $availFrom = !empty($f->available_from) ? substr((string)$f->available_from, 0, 10) : null;
+        $isFuture  = $availFrom && $availFrom > date('Y-m-d');
+        return !$isFuture;
     }
 
     public function getMatrixForWebapp(int $webappId, int $tenantId): array
@@ -111,7 +129,8 @@ class FeatureService
     }
 
     /**
-     * v1.8: Zugriffspruefung mit drei Bypaessen vor dem feature_purchases-Check.
+     * v1.9: Zugriffspruefung. Reihenfolge: SuperAdmin -> Free -> Lifetime ->
+     *       feature_flags -> feature_purchases.
      */
     public function hasPurchased(int $tenantId, string $featureKey): bool
     {
@@ -121,8 +140,13 @@ class FeatureService
         // 2) Feature ist "frei wenn nicht monetarisiert" (v1.7-Regel)
         if ($this->isFreeForAll($featureKey)) return true;
 
-        // 3) feature_flags ist die kanonische Aktivierungs-Quelle
-        //    (gesetzt durch IPN, Lifetime-Grant, SuperAdmin-Rollout, manuell)
+        // 3) v1.9: Lifetime-Tenant -> jedes non-meta Feature, sobald es live ist
+        if ($this->tenantHasLifetime($tenantId)) {
+            $f = $this->getFeature($featureKey);
+            if ($f && $this->lifetimeCoversRow($f)) return true;
+        }
+
+        // 4) feature_flags ist die kanonische Aktivierungs-Quelle
         $flagRow = $this->db->queryOne(
             "SELECT 1 AS ok FROM feature_flags ff
              JOIN webapps w ON w.id = ff.webapp_id
@@ -132,7 +156,7 @@ class FeatureService
         );
         if ($flagRow) return true;
 
-        // 4) Fallback: feature_purchases (Audit-Trail bei direktem IPN)
+        // 5) Fallback: feature_purchases (Audit-Trail bei direktem IPN)
         $r = $this->db->queryOne(
             "SELECT COUNT(*) AS n FROM feature_purchases
              WHERE tenant_id = ? AND feature_key = ? AND status = 'paid'",
@@ -224,6 +248,10 @@ class FeatureService
         $this->syncLifetimeForTenant($tenantId);
     }
 
+    /**
+     * Flag-Backfill fuer UI-Konsistenz. Live-Zugriff laeuft zusaetzlich ueber
+     * hasPurchased()/getAdminFeatureView() (v1.9), unabhaengig von diesem Sync.
+     */
     public function syncLifetimeForTenant(int $tenantId): int
     {
         $webapps = $this->db->query(
@@ -359,27 +387,31 @@ class FeatureService
     }
 
     /**
-     * v1.7: Liefert fuer einen Admin-User alle relevanten Features.
-     *  - Features OHNE Produkt-ID UND ohne Preis (is_meta=0, nicht zukuenftig)
-     *    werden als enabled=true zurueckgegeben (Regel "frei wenn nicht monetarisiert").
+     * v1.9: Admin-Feature-View.
+     *  - Frei verfuegbar / Lifetime-abgedeckt -> enabled=true (kein Kaufbutton).
      *  - Features mit Produkt-ID/Preis sind Upsells und bekommen Kaufbutton.
      *  - Zukunfts-Features ohne Produkt werden ausgeblendet.
      */
     public function getAdminFeatureView(int $webappId, int $tenantId, ?int $userId = null): array
     {
-        $matrix = $this->getMatrixForWebapp($webappId, $tenantId);
-        $today  = date('Y-m-d');
-        $out    = [];
+        $matrix      = $this->getMatrixForWebapp($webappId, $tenantId);
+        $today       = date('Y-m-d');
+        $hasLifetime = $this->tenantHasLifetime($tenantId);
+        $out         = [];
 
         foreach ($matrix as $m) {
             $isEnabled     = (int)$m->enabled === 1;
+            $isMeta        = (int)($m->is_meta ?? 0) === 1;
             $availFrom     = $m->available_from ? substr((string)$m->available_from, 0, 10) : null;
             $isFuture      = $availFrom && $availFrom > $today;
             $isPurchasable = !empty($m->digistore_product_id);
             $isFree        = $this->isFreeForAllRow($m);
 
-            // v1.7: Frei verfuegbar → behandeln als aktiv (egal was feature_flags sagt)
+            // v1.7: Frei verfuegbar → behandeln als aktiv
             if ($isFree) $isEnabled = true;
+
+            // v1.9: Lifetime → jedes non-meta Feature aktiv, sobald live
+            if ($hasLifetime && !$isMeta && !$isFuture) $isEnabled = true;
 
             // Zukunfts-Features ohne irgendwas zu tun: ausblenden
             if ($isFuture && !$isEnabled && !$isPurchasable) continue;
