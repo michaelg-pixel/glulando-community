@@ -1,9 +1,9 @@
 /**
- * admin-home-smart-actions.js v5.3 LITE
- * v5.3: Phase 2 — Push-Karten senden jetzt ECHT (GlPush.broadcast) mit
- *   Sicherheitsabfrage (= Admin-Freigabe). Post-Karten weiterhin Composer-
- *   Uebergabe (Label setzt der Post-Flow). Push geht an alle Abonnenten
- *   (Push-System kennt keine Segmentierung).
+ * admin-home-smart-actions.js v5.4 LITE
+ * v5.4: Segmentierung — Push-Aktionen tragen ein Segment (all|active|inactive|
+ *   ghost). Karte zeigt Zielgruppe, Versand via GlPush.broadcast({segment}).
+ *   Backend: PushController v2.9 -> PushService::sendToSegment (last_login_at).
+ * v5.3: Push-Karten senden echt (GlPush.broadcast) mit Freigabe-Abfrage
  * v5.2: Karten-Buttons via document-Delegation (ueberleben Re-Render)
  * v5.1: Auto-Run bei aktivem Toggle, Karten-Ersatz, body-Observer raus
  * v5.0: Verkaufs-Tiefenanalyse fuer Lite (EU AI Act konform)
@@ -15,6 +15,14 @@
 var STORAGE_KEY = 'gl_ki_analyse_on';
 var _busy = false;
 var _ranPath = '';
+
+var SEG_LABELS = {
+    all:      'alle Abonnenten',
+    active:   'aktive Member (Login < 7 Tage)',
+    inactive: 'inaktive Member (Login > 7 Tage)',
+    ghost:    'Member, die nie eingeloggt waren'
+};
+function segOk(s){ return SEG_LABELS.hasOwnProperty(s); }
 
 function isAnalyseOn(){ return localStorage.getItem(STORAGE_KEY) === '1'; }
 function setAnalyse(on){ localStorage.setItem(STORAGE_KEY, on ? '1' : '0'); }
@@ -86,13 +94,15 @@ function buildSalesPrompt(ctx){
 
     L.push('',
         'Gib 2-4 Aktionen zurueck, die direkt mehr Affiliate-/Produkt-Umsatz bringen.',
-        'Bei typ=push: titel = Push-Titel (max 60 Zeichen), text = Push-Nachricht (max 180 Zeichen).',
-        'Bei typ=post: text = fertiger Feed-Beitrag.',
-        'grund = welche Zahl loest das aus, zielgruppe = welche Member.',
+        'Bei typ=push: titel = Push-Titel (max 60 Zeichen), text = Push-Nachricht (max 180 Zeichen),',
+        '  segment = Zielgruppe: "inactive" (Abspringer zurueckholen), "active" (Aktive zu Kauf anregen),',
+        '  "ghost" (nie eingeloggte aktivieren) oder "all" (alle). Waehle passend zum Grund.',
+        'Bei typ=post: text = fertiger Feed-Beitrag (kein segment noetig).',
+        'grund = welche Zahl loest das aus, zielgruppe = Klartext-Beschreibung.',
         'Realistische Versprechen, kein "schnell reich". Keine Hochpreis-Pushes an Notlagen.',
         '',
         'ANTWORTE NUR MIT JSON, kein Markdown, kein Fliesstext:',
-        '[{"titel":"...","typ":"post|push","zielgruppe":"...","grund":"...","text":"..."}]');
+        '[{"titel":"...","typ":"post|push","segment":"all|active|inactive|ghost","zielgruppe":"...","grund":"...","text":"..."}]');
     return L.join('\n');
 }
 
@@ -113,23 +123,30 @@ if(!window._saClickBound){
         var txt = ta ? ta.value.trim() : '';
         if(!txt) return;
 
-        /* PUSH: echt senden mit Freigabe-Abfrage */
+        /* PUSH: echt senden an Segment, mit Freigabe-Abfrage */
         if(go.dataset.typ === 'push'){
+            var seg = go.dataset.seg || 'all';
+            if(!segOk(seg)) seg = 'all';
             if(typeof GlPush === 'undefined' || !GlPush.broadcast){
                 try { localStorage.setItem('gl_composer_draft', txt); } catch(_){}
                 Router.navigate('/admin/push');
                 return;
             }
             var title = (card.querySelector('.sa-title')?.textContent || 'Neuigkeit').trim().slice(0,60);
-            if(!confirm('Push an ALLE Abonnenten senden?\n\n\u201e' + title + '\u201c')) return;
+            if(!confirm('Push an ' + SEG_LABELS[seg] + ' senden?\n\n\u201e' + title + '\u201c')) return;
             go.disabled = true; go.textContent = 'Sende...';
-            GlPush.broadcast({ title: title, body: txt.slice(0,180), url: '/dashboard' })
+            GlPush.broadcast({ title: title, body: txt.slice(0,180), url: '/dashboard', segment: seg })
                 .then(function(r){
+                    if(r && r.upgrade_required){
+                        if(typeof Toast !== 'undefined') Toast.error(r.message || 'Tageslimit erreicht');
+                        go.disabled = false; go.innerHTML = '&#9989; Freigeben &amp; senden';
+                        return;
+                    }
                     if(r && r.sent > 0){
                         if(typeof Toast !== 'undefined') Toast.success(r.sent + ' Push gesendet!');
                         card.remove();
                     } else {
-                        if(typeof Toast !== 'undefined') Toast.error('Keine Abonnenten erreicht');
+                        if(typeof Toast !== 'undefined') Toast.error('Keine passenden Abonnenten erreicht');
                         go.disabled = false; go.innerHTML = '&#9989; Freigeben &amp; senden';
                     }
                 })
@@ -162,20 +179,22 @@ function renderCards(actions){
         '<div class="sa-head">&#127919; ' + actions.length + ' Verkaufs-Chancen aus deinen Daten</div>';
     actions.forEach(function(a, i){
         var isPush = a.typ === 'push';
+        var seg = (isPush && segOk(a.segment)) ? a.segment : 'all';
         var badge = isPush ? '&#128276; Push' : '&#128221; Post';
         var goLabel = isPush ? '&#9989; Freigeben &amp; senden' : '&#9989; Freigeben &amp; uebernehmen';
         inner += '<div class="sa-card" data-i="' + i + '">' +
             '<div class="sa-top"><span class="sa-badge">' + badge + '</span>' +
                 '<span class="sa-title">' + H.esc(a.titel||'Aktion') + '</span></div>' +
             (a.grund ? '<div class="sa-why">' + H.esc(a.grund) + '</div>' : '') +
-            (a.zielgruppe ? '<div class="sa-tgt">&#127919; ' + H.esc(a.zielgruppe) + '</div>' : '') +
+            (isPush ? '<div class="sa-seg">&#128226; Empf\u00e4nger: ' + H.esc(SEG_LABELS[seg]) + '</div>'
+                    : (a.zielgruppe ? '<div class="sa-tgt">&#127919; ' + H.esc(a.zielgruppe) + '</div>' : '')) +
             '<textarea class="sa-text" rows="3">' + H.esc(a.text||'') + '</textarea>' +
             '<div class="sa-btns">' +
-                '<button type="button" class="sa-go" data-typ="' + (a.typ||'post') + '">' + goLabel + '</button>' +
+                '<button type="button" class="sa-go" data-typ="' + (a.typ||'post') + '" data-seg="' + seg + '">' + goLabel + '</button>' +
                 '<button type="button" class="sa-skip">Verwerfen</button>' +
             '</div></div>';
     });
-    inner += '<div class="sa-note">&#128274; Nur du siehst diese Analyse. Push geht an alle Abonnenten. Feed-Beitr\u00e4ge erscheinen mit \u201eKI-generiert\u201c-Label.</div></div>';
+    inner += '<div class="sa-note">&#128274; Nur du siehst diese Analyse. Push geht nur an die gew\u00e4hlte Zielgruppe. Feed-Beitr\u00e4ge erscheinen mit \u201eKI-generiert\u201c-Label.</div></div>';
     wrap.innerHTML = inner;
     msgs.appendChild(wrap);
     msgs.scrollTop = msgs.scrollHeight;
@@ -236,6 +255,7 @@ css.textContent = [
     '.sa-title{font-size:13px;font-weight:700;color:#1e293b}',
     '.sa-why{font-size:11px;color:#64748b;line-height:1.5;margin:2px 0}',
     '.sa-tgt{font-size:11px;color:#0ea5e9;font-weight:600;margin:2px 0}',
+    '.sa-seg{font-size:11px;color:#d97706;font-weight:600;margin:2px 0;background:#fffbeb;border:1px solid #fde68a;border-radius:6px;padding:3px 8px;display:inline-block}',
     '.sa-text{width:100%;border:1px solid #e2e8f0;border-radius:8px;padding:8px;font-size:12px;line-height:1.5;resize:vertical;margin-top:6px;font-family:inherit;color:#1e293b;background:#f8fafc}',
     '.sa-text:focus{outline:none;border-color:#6366f1;background:#fff}',
     '.sa-btns{display:flex;gap:6px;margin-top:8px}',
