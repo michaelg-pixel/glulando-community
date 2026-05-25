@@ -1,18 +1,32 @@
 /**
- * superadmin-tutorial-videos.js — v1.2
+ * superadmin-tutorial-videos.js — v1.3
  * SuperAdmin kann pro Admin-Seite ein Tutorial-Video (Vimeo/Bunny) hinterlegen.
  * Admins sehen es als ausklappbares Banner oben auf der jeweiligen Seite.
  * Members sehen es NIE.
  * v1.1: Banner standardmäßig zugeklappt mit Erklärvideo-Hinweis
  * v1.2: Echtes Lazy Loading — iframe wird erst beim Öffnen injiziert.
  *       + preload=false (Bunny) / preload=0 (Vimeo) → spart Bandwidth.
+ * v1.3: Mobile-Optimierung der Video-Karte — Thumbnail+Text+Buttons stacken
+ *       sauber, Buttons rücken auf Mobile in eigene Reihe (kein Überlappen mehr).
  */
 
 // ── SuperAdmin: Tutorial-Videos Verwaltungs-Seite ───────────────────────────
 async function PageSuperAdminTutorialVideos(_, el) {
     Layout.setTitle('Tutorial Videos');
     el.innerHTML = `
-        <div class="flex justify-between items-center mb-6">
+        <style>
+            .tv-vid-body{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start;}
+            .tv-vid-thumb{width:120px;height:68px;flex-shrink:0;border-radius:8px;overflow:hidden;background:#111;display:flex;align-items:center;justify-content:center;}
+            .tv-vid-info{flex:1;min-width:0;}
+            .tv-vid-actions{display:flex;gap:8px;flex-shrink:0;}
+            @media (max-width:640px){
+                .tv-vid-thumb{width:96px;height:54px;}
+                .tv-vid-actions{width:100%;justify-content:flex-end;border-top:1px solid var(--border,#E5E7EB);padding-top:12px;}
+                .tv-add-row{flex-direction:column;align-items:stretch;gap:12px;}
+                .tv-add-row .btn{width:100%;}
+            }
+        </style>
+        <div class="flex justify-between items-center mb-6 tv-add-row">
             <div>
                 <h1 class="page-title" style="margin:0">Tutorial Videos</h1>
                 <p class="text-sm text-muted mt-1">Füge lehrreiche Videos zu Admin-Seiten hinzu — nur sichtbar für Admins, nicht für deren Kunden.</p>
@@ -117,11 +131,11 @@ async function PageSuperAdminTutorialVideos(_, el) {
                 <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px;">
                     ${withoutVideos.map(p => `
                         <div class="card" style="padding:14px 16px;display:flex;align-items:center;justify-content:space-between;gap:8px;">
-                            <div>
+                            <div style="min-width:0;">
                                 <div class="font-semibold text-sm">${H.esc(p.page_label)}</div>
                                 <div class="text-sm" style="color:var(--text-muted,#6B7280);font-size:12px;">${H.esc(p.page_key)}</div>
                             </div>
-                            <button class="btn btn-secondary btn-sm tv-quick-add" data-key="${H.esc(p.page_key)}">${icon('plus')}</button>
+                            <button class="btn btn-secondary btn-sm tv-quick-add" data-key="${H.esc(p.page_key)}" style="flex-shrink:0;">${icon('plus')}</button>
                         </div>
                     `).join('')}
                 </div>
@@ -153,21 +167,21 @@ async function PageSuperAdminTutorialVideos(_, el) {
 
         return `
         <div class="card" style="border-left:4px solid ${v.is_active ? '#10B981' : '#D1D5DB'};">
-            <div class="card-body" style="display:flex;align-items:flex-start;gap:16px;">
-                <div style="width:120px;height:68px;flex-shrink:0;border-radius:8px;overflow:hidden;background:#111;display:flex;align-items:center;justify-content:center;">
+            <div class="card-body tv-vid-body">
+                <div class="tv-vid-thumb">
                     ${getThumbnail(v)}
                 </div>
-                <div style="flex:1;min-width:0;">
+                <div class="tv-vid-info">
                     <div class="flex items-center gap-2 flex-wrap mb-1">
                         <span class="font-semibold">${H.esc(p.page_label)}</span>
-                        <span class="text-sm text-muted">${H.esc(p.page_key)}</span>
                         ${typeBadge} ${activeBadge}
                     </div>
+                    <div class="text-sm text-muted mb-1" style="font-size:12px;word-break:break-all;">${H.esc(p.page_key)}</div>
                     ${v.title ? `<div class="text-sm font-semibold mb-1">${H.esc(v.title)}</div>` : ''}
                     ${v.description ? `<div class="text-sm text-muted truncate">${H.esc(v.description)}</div>` : ''}
                     <div class="text-sm text-muted mt-1" style="font-size:11px;">Video-ID: ${H.esc(v.video_id)}</div>
                 </div>
-                <div class="flex gap-2" style="flex-shrink:0;">
+                <div class="tv-vid-actions">
                     <button class="btn btn-secondary btn-sm tv-toggle" data-id="${v.id}" title="${v.is_active ? 'Deaktivieren' : 'Aktivieren'}">
                         ${v.is_active ? icon('eyeOff') : icon('eye')}
                     </button>
