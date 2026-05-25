@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — RatgeberController v1.1
+ * glulando.de — RatgeberController v1.2
  *
  * SSR-Controller für SEO-Ratgeber-Seiten unter glulando.de/ratgeber/...
  * Eigenständig — wird aus public/index.php via preg_match dispatcht.
@@ -12,6 +12,12 @@
  *
  * Nur status='live' wird ausgeliefert (Entwürfe bleiben unsichtbar).
  *
+ * v1.2 25.05.2026: + fixInternalLinks(). Interne Ratgeber-Links im content_md
+ *      werden vor dem Rendern gegen den aktuellen live-Bestand geprueft.
+ *      Tote Longtail-Links (Ziel nicht mehr live, z.B. nach Dedup/Aufraeumen)
+ *      werden auf den Silo-Hub umgebogen; ist auch der Silo leer, bleibt nur
+ *      der Linktext. Verhindert 404-Links nach Keyword-Bereinigung. Greift
+ *      automatisch auf allen (auch zukuenftigen) Seiten.
  * v1.1 24.05.2026: silo() lädt optionale Pillar-Seite (page_type='pillar',
  *      slug='') separat und schließt sie aus der Longtail-Liste aus.
  * v1.0: Initial.
@@ -39,6 +45,8 @@ class RatgeberController
         );
         if (!$page || empty($page->content_md)) { $this->notFound(); return; }
 
+        $page->content_md = $this->fixInternalLinks($page->content_md);
+
         header('Content-Type: text/html; charset=UTF-8');
         header('Cache-Control: public, max-age=300, s-maxage=600');
         header('Vary: Accept-Encoding');
@@ -54,6 +62,9 @@ class RatgeberController
              WHERE silo = ? AND page_type = 'pillar' AND status = 'live' LIMIT 1",
             [$silo]
         );
+        if ($pillar && !empty($pillar->content_md)) {
+            $pillar->content_md = $this->fixInternalLinks($pillar->content_md);
+        }
 
         // Longtails (Pillar ausgeschlossen).
         $pages = $this->db->query(
@@ -87,6 +98,44 @@ class RatgeberController
         header('Cache-Control: public, max-age=300, s-maxage=600');
         $silosVar = $silos ?: [];
         require __DIR__ . '/../../public/views/ratgeber-index.php';
+    }
+
+    /**
+     * Neutralisiert tote interne Ratgeber-Links im content_md.
+     *  - Longtail-Link auf live-Seite  → unverändert
+     *  - Ziel nicht live, Silo-Hub aber erreichbar → auf /ratgeber/{silo}/
+     *  - Silo komplett ohne live-Content → nur Linktext (kein <a>)
+     * Externe Links und Anker bleiben unberührt.
+     */
+    private function fixInternalLinks(string $md): string
+    {
+        if ($md === '' || strpos($md, '/ratgeber/') === false) return $md;
+
+        // live-Ziele einmal laden: Longtail-Set (silo/slug) + Silos mit live-Content.
+        $liveSet = [];   // "silo/slug" => true
+        $liveSilos = []; // "silo" => true (Hub erreichbar)
+        foreach ($this->db->query("SELECT silo, slug FROM seo_pages WHERE status = 'live'") ?: [] as $r) {
+            $liveSilos[$r->silo] = true;
+            if ($r->slug !== null && $r->slug !== '') $liveSet[$r->silo . '/' . $r->slug] = true;
+        }
+
+        return preg_replace_callback(
+            '#\[([^\]]+)\]\(/ratgeber/([a-z0-9\-]+)/([a-z0-9\-]*)\)#i',
+            function ($m) use ($liveSet, $liveSilos) {
+                $text = $m[1];
+                $s    = strtolower($m[2]);
+                $slug = strtolower($m[3]);
+                // Longtail-Link auf live-Seite → unverändert lassen
+                if ($slug !== '' && isset($liveSet[$s . '/' . $slug])) return $m[0];
+                // Reiner Silo-Hub-Link (kein slug) auf erreichbaren Hub → behalten
+                if ($slug === '' && isset($liveSilos[$s])) return $m[0];
+                // Ziel tot, aber Silo-Hub erreichbar → auf Hub umbiegen
+                if (isset($liveSilos[$s])) return '[' . $text . '](/ratgeber/' . $s . '/)';
+                // Silo komplett leer → nur Linktext behalten
+                return $text;
+            },
+            $md
+        );
     }
 
     private function notFound(): void
