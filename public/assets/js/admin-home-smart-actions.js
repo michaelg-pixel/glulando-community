@@ -1,7 +1,10 @@
 /**
- * admin-home-smart-actions.js v5.6 LITE
- * v5.6: Anleitung-Intro ueber den Karten (Admin weiss sofort was zu tun ist):
- *   Text anpassen -> Freigeben, Push vs Post erklaert, Hinweis aufs Nachfragen.
+ * admin-home-smart-actions.js v5.7 LITE
+ * v5.7: BUGFIX Doppel-Toast. API.request zeigt bei !res.ok bereits selbst einen
+ *   Fehler-Toast + gibt null zurueck. Post-Zweig zeigte dann nochmal einen Toast.
+ *   Jetzt: Erfolg = r.post (data.data wird von API ausgepackt), Fehler-Toast nur
+ *   noch wenn r ein Objekt ist (also kein bereits getoasteter API-Fehler).
+ * v5.6: Anleitung-Intro ueber den Karten (Admin weiss sofort was zu tun ist).
  * v5.5: Post-Karten erstellen den Feed-Beitrag DIREKT (API.post /posts mit
  *   is_ai_generated:true), bleiben auf Home, Erfolgs-Toast. Kein Seitenwechsel
  *   mehr. Backend: PostController v4.14 setzt das Pflicht-Label "KI-generiert".
@@ -162,18 +165,18 @@ if(!window._saClickBound){
             return;
         }
 
-        /* POST: direkt im Feed erstellen, mit KI-Label, auf Home bleiben */
+        /* POST: direkt im Feed erstellen, mit KI-Label, auf Home bleiben.
+           API.post packt data.data aus -> Erfolg = r.post vorhanden.
+           Bei Fehler hat API.request bereits selbst einen Toast gezeigt + null
+           zurueckgegeben -> hier KEIN zweiter Toast (sonst doppelt). */
         go.disabled = true; go.textContent = 'Poste...';
         API.post('/posts', { content: txt, is_ai_generated: true })
             .then(function(r){
-                var post = r && (r.post || (r.data && r.data.post));
-                var ok = post || (r && r.success === true);
-                var failed = r && (r.error || r.success === false);
-                if(ok && !failed){
+                if(r && r.post){
                     if(typeof Toast !== 'undefined') Toast.success('\u2705 Beitrag ver\u00f6ffentlicht (mit KI-Label)');
                     card.remove();
                 } else {
-                    if(typeof Toast !== 'undefined') Toast.error((r && (r.error || r.message)) || 'Beitrag konnte nicht erstellt werden');
+                    if(r && typeof Toast !== 'undefined') Toast.error('Beitrag konnte nicht erstellt werden');
                     go.disabled = false; go.innerHTML = '&#9989; Freigeben &amp; ver\u00f6ffentlichen';
                 }
             })
