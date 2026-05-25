@@ -1,25 +1,25 @@
 <?php
 /**
- * glulando.de — PlanGuard Middleware
- * Kaskadierende Feature-Prüfung: SuperAdmin → Admin → Plan-Defaults
+ * glulando.de — PlanGuard Middleware v1.1
+ * Kaskadierende Feature-Prüfung: SuperAdmin → Lifetime → Admin → Plan-Defaults
  *
  * Prüfreihenfolge:
- * 1. platform_settings → Feature global erlaubt? (SuperAdmin)
- * 2. feature_flags (pro WebApp überschrieben?) → ja = nutzen
- * 3. plan_feature_defaults (Plan-basierter Default) → Fallback
+ * 1. SuperAdmin → alles erlaubt
+ * 2. Lifetime-Tenant (tenants.lifetime_upgrades=1) → alles erlaubt (v1.1)
+ * 3. platform_settings → Feature global erlaubt?
+ * 4. feature_flags (pro WebApp überschrieben?) → ja = nutzen
+ * 5. plan_feature_defaults (Plan-basierter Default) → Fallback
+ *
+ * v1.1: Lifetime-Bypass in checkFeature(), check() und getAllFeatures().
+ *       Synchron zu FeatureService v1.9: wer das DS24-Lifetime-Upgrade gekauft
+ *       hat, bekommt jedes Feature freigeschaltet (auch erst spaeter gelaunchte
+ *       wie video_courses), ohne einmaligen Sync. Haelt das plan-basierte
+ *       System (PlanController/PlanCheck-Frontend) konsistent mit FeatureService.
  *
  * Verwendung in Routes:
- *   $router->post('/api/v1/admin/webinars', [...], [
- *       new AuthMiddleware(),
- *       RoleMiddleware::admin(),
- *       PlanGuard::feature('webinars')
- *   ]);
- *
- * Oder mit Factory:
- *   PlanGuard::feature('voice_clone')
- *   PlanGuard::feature('webinars')     // prüft auch Limit (max 1 im Free)
- *   PlanGuard::memberAccess()           // prüft ob Admin Free-Members erlaubt
- *   PlanGuard::publicPages('webinar')   // prüft ob öffentliche Seiten erlaubt
+ *   PlanGuard::feature('video_courses')
+ *   PlanGuard::memberAccess()
+ *   PlanGuard::publicPages('webinar')
  */
 
 namespace Glulando\Middleware;
@@ -42,31 +42,38 @@ class PlanGuard
 
     // ─── Factory Methods ─────────────────────────────────────────
 
-    /**
-     * Prüft ob ein Feature im aktuellen Plan verfügbar ist
-     * Berücksichtigt: platform_settings → feature_flags → plan_feature_defaults
-     */
     public static function feature(string $feature): self
     {
         return new self($feature, 'feature');
     }
 
-    /**
-     * Prüft ob der Admin Free-Member-Zugang aktiviert hat
-     * UND ob der SuperAdmin es erlaubt
-     */
     public static function memberAccess(): self
     {
         return new self('member_access', 'member_access');
     }
 
-    /**
-     * Prüft ob öffentliche Seiten (Webinar/VSL/Landing) erlaubt sind
-     * Kaskade: SuperAdmin → Admin
-     */
     public static function publicPages(string $pageType = 'any'): self
     {
         return new self('public_pages', 'public_pages', $pageType);
+    }
+
+    // ─── Lifetime-Helper (v1.1) ──────────────────────────────────
+
+    /** @var array<int,bool> request-lokaler Cache je webappId */
+    private static array $lifetimeCache = [];
+
+    public static function tenantHasLifetime(Database $db, int $webappId): bool
+    {
+        if (array_key_exists($webappId, self::$lifetimeCache)) {
+            return self::$lifetimeCache[$webappId];
+        }
+        $r = $db->queryOne(
+            "SELECT t.lifetime_upgrades
+             FROM webapps w JOIN tenants t ON t.id = w.tenant_id
+             WHERE w.id = ? LIMIT 1",
+            [$webappId]
+        );
+        return self::$lifetimeCache[$webappId] = ($r && (int)($r->lifetime_upgrades ?? 0) === 1);
     }
 
     // ─── Main Handler ────────────────────────────────────────────
@@ -97,7 +104,6 @@ class PlanGuard
 
     private function checkFeature(Database $db, int $webappId): bool
     {
-        // 1. WebApp-Plan ermitteln
         $webapp = $db->queryOne(
             "SELECT billing_plan, member_limit FROM webapps WHERE id = ?",
             [$webappId]
@@ -110,24 +116,29 @@ class PlanGuard
 
         $plan = $webapp->billing_plan;
 
-        // SuperAdmin hat immer Zugriff (Tenant 0)
+        // SuperAdmin hat immer Zugriff
         $user = $GLOBALS['auth_user'] ?? null;
         if ($user && ($user->role ?? '') === 'superadmin') {
             return true;
         }
 
-        // 2. SuperAdmin platform_settings prüfen
+        // v1.1: Lifetime-Tenant → alles erlaubt (auch spaeter gelaunchte Features)
+        if (self::tenantHasLifetime($db, $webappId)) {
+            return true;
+        }
+
+        // platform_settings prüfen
         if (!$this->checkPlatformConfig($db, $plan)) {
             return false;
         }
 
-        // 3. Individuelle feature_flags (SuperAdmin-Override pro WebApp)
+        // Individuelle feature_flags (SuperAdmin-Override pro WebApp)
         $flag = $db->queryOne(
             "SELECT enabled, `limit` FROM feature_flags WHERE webapp_id = ? AND feature = ?",
             [$webappId, $this->feature]
         );
 
-        // 4. Fallback: plan_feature_defaults
+        // Fallback: plan_feature_defaults
         if (!$flag) {
             $flag = $db->queryOne(
                 "SELECT enabled, `limit` FROM plan_feature_defaults WHERE plan = ? AND feature = ?",
@@ -135,7 +146,6 @@ class PlanGuard
             );
         }
 
-        // Feature nicht gefunden oder deaktiviert
         if (!$flag || !$flag->enabled) {
             $requiredPlan = self::getRequiredPlan($this->feature);
             Response::json([
@@ -149,7 +159,7 @@ class PlanGuard
             return false;
         }
 
-        // 5. Limit prüfen (z.B. max 1 Webinar im Free-Plan)
+        // Limit prüfen
         if ($flag->limit !== null && $this->isCountableFeature($this->feature)) {
             $count = $this->getCurrentCount($db, $webappId, $this->feature);
             if ($count >= $flag->limit) {
@@ -173,7 +183,6 @@ class PlanGuard
 
     private function checkPlatformConfig(Database $db, string $plan): bool
     {
-        // Free-Plan global deaktiviert?
         if ($plan === 'free') {
             $freeEnabled = $db->queryOne(
                 "SELECT `value` FROM platform_settings WHERE `key` = 'free_plan_enabled'"
@@ -195,7 +204,6 @@ class PlanGuard
 
     private function checkMemberAccess(Database $db, int $webappId): bool
     {
-        // 1. SuperAdmin: Member-Free-Zugang global erlaubt?
         $globalAllowed = $db->queryOne(
             "SELECT `value` FROM platform_settings WHERE `key` = 'admin_member_free_access_allowed'"
         );
@@ -208,7 +216,6 @@ class PlanGuard
             return false;
         }
 
-        // 2. Admin: Hat Free-Members aktiviert?
         $access = $db->queryOne(
             "SELECT free_member_enabled, registration_mode FROM webapp_access_settings WHERE webapp_id = ?",
             [$webappId]
@@ -230,7 +237,6 @@ class PlanGuard
 
     private function checkPublicPages(Database $db, int $webappId): bool
     {
-        // 1. SuperAdmin: Öffentliche Seiten global erlaubt?
         $globalAllowed = $db->queryOne(
             "SELECT `value` FROM platform_settings WHERE `key` = 'public_pages_allowed'"
         );
@@ -243,7 +249,6 @@ class PlanGuard
             return false;
         }
 
-        // 2. Admin: Spezifische Seitentypen aktiviert?
         if ($this->pageType && $this->pageType !== 'any') {
             $access = $db->queryOne(
                 "SELECT public_webinar_pages, public_vsl_pages, public_landing_pages, public_register_page
@@ -304,7 +309,6 @@ class PlanGuard
     private static function getRequiredPlan(string $feature): string
     {
         $map = [
-            // Free (mit Limit)
             'community_feed'     => 'free',
             'video_courses'      => 'free',
             'webinars'           => 'free',
@@ -314,9 +318,7 @@ class PlanGuard
             'ai_agent'           => 'free',
             'onboarding_flow'    => 'free',
             'gamification'       => 'free',
-            // Starter
             'email_automation'   => 'starter',
-            // Pro
             'smart_booking'      => 'pro',
             'contentflow'        => 'pro',
             'smart_crm'          => 'pro',
@@ -327,7 +329,6 @@ class PlanGuard
             'buddy_system'       => 'pro',
             'affiliate_system'   => 'pro',
             'advanced_analytics' => 'pro',
-            // Business / Enterprise
             'auto_pilot'         => 'business',
             'white_label'        => 'business',
         ];
@@ -373,10 +374,6 @@ class PlanGuard
 
     // ─── Statische Hilfsmethoden (für Controller-Nutzung) ────────
 
-    /**
-     * Prüft Feature direkt im Controller (ohne Middleware)
-     * Gibt ['allowed' => bool, 'error' => ...] zurück
-     */
     public static function check(string $feature, int $webappId): array
     {
         $db = Database::getInstance();
@@ -396,13 +393,16 @@ class PlanGuard
             return ['allowed' => true];
         }
 
-        // Individueller Flag
+        // v1.1: Lifetime-Tenant = immer erlaubt
+        if (self::tenantHasLifetime($db, $webappId)) {
+            return ['allowed' => true];
+        }
+
         $flag = $db->queryOne(
             "SELECT enabled, `limit` FROM feature_flags WHERE webapp_id = ? AND feature = ?",
             [$webappId, $feature]
         );
 
-        // Fallback: Plan-Default
         if (!$flag) {
             $flag = $db->queryOne(
                 "SELECT enabled, `limit` FROM plan_feature_defaults WHERE plan = ? AND feature = ?",
@@ -426,6 +426,7 @@ class PlanGuard
     /**
      * Gibt alle Features mit Status für eine WebApp zurück
      * Für den /admin/plan/features Endpoint
+     * v1.1: Lifetime-Tenants → alle Features enabled=true
      */
     public static function getAllFeatures(int $webappId): array
     {
@@ -439,14 +440,13 @@ class PlanGuard
         if (!$webapp) return [];
 
         $plan = $webapp->billing_plan;
+        $hasLifetime = self::tenantHasLifetime($db, $webappId);
 
-        // Alle Plan-Defaults laden
         $defaults = $db->query(
             "SELECT feature, enabled, `limit` FROM plan_feature_defaults WHERE plan = ?",
             [$plan]
         );
 
-        // Individuelle Overrides laden
         $overrides = $db->query(
             "SELECT feature, enabled, `limit` FROM feature_flags WHERE webapp_id = ?",
             [$webappId]
@@ -460,10 +460,12 @@ class PlanGuard
         $features = [];
         foreach ($defaults as $d) {
             $override = $overrideMap[$d->feature] ?? null;
+            $enabled = $override ? (bool) $override->enabled : (bool) $d->enabled;
+            if ($hasLifetime) $enabled = true; // v1.1
             $features[] = [
                 'feature' => $d->feature,
-                'enabled' => $override ? (bool) $override->enabled : (bool) $d->enabled,
-                'limit' => $override ? $override->limit : $d->limit,
+                'enabled' => $enabled,
+                'limit' => $hasLifetime ? null : ($override ? $override->limit : $d->limit),
                 'overridden' => $override !== null,
                 'required_plan' => self::getRequiredPlan($d->feature),
                 'name' => self::getFeatureDisplayName($d->feature),
