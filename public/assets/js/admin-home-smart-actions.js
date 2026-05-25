@@ -1,12 +1,11 @@
 /**
- * admin-home-smart-actions.js v5.0 LITE
- * v5.0: Verkaufs-Tiefenanalyse fuer Lite
- *   - Tote Endpoints raus (courses/funnels/webinars/quizzes/landing-pages)
- *   - Datenbasis: /admin/dashboard + /admin/home-insights (beide Lite-sicher)
- *   - Output: konkrete VERKAUFS-AKTIONEN als Karten mit "Freigeben"-Button
- *   - Credit-Texte entfernt (Lite hat kein Credit-System)
- *   - Keine Emotions-/Stimmungsanalyse (EU AI Act Art. 5)
- *   - Freigabe laeuft ueber bestehenden Post-Flow -> KI-Label wird dort gesetzt
+ * admin-home-smart-actions.js v5.1 LITE
+ * v5.1: Bugfix
+ *   - Auto-Run wenn Toggle beim Laden bereits AN (war: wirkte tot)
+ *   - Karten-Block ersetzt sich (ID sa-result) statt zu stapeln
+ *   - body-subtree MutationObserver durch sauberes Pfad-Intervall ersetzt
+ * v5.0: Verkaufs-Tiefenanalyse fuer Lite (Lite-Daten, Vorschlags-Karten,
+ *   Freigabe, Credits/Mood raus, EU AI Act konform)
  * Admin-only. Mobile-first. Max 300 Zeilen.
  */
 (function(){
@@ -14,6 +13,7 @@
 
 var STORAGE_KEY = 'gl_ki_analyse_on';
 var _busy = false;
+var _ranPath = '';
 
 function isAnalyseOn(){ return localStorage.getItem(STORAGE_KEY) === '1'; }
 function setAnalyse(on){ localStorage.setItem(STORAGE_KEY, on ? '1' : '0'); }
@@ -46,6 +46,7 @@ function injectToggle(){
                 ? '&#9889; Verkaufs-Analyse AN \u2014 ich werte deine Community-Daten aus'
                 : '&#128202; Standard-Modus \u2014 normaler Chat');
         }
+        _ranPath = location.pathname; // verhindert Doppel-Lauf durch Auto-Run
         if(now) runSalesAnalysis();
     });
     bar.appendChild(btn);
@@ -92,12 +93,16 @@ function buildSalesPrompt(ctx){
     return L.join('\n');
 }
 
-/* ── Vorschlags-Karten rendern ── */
+/* ── Vorschlags-Karten rendern (ersetzt vorherigen Block) ── */
 function renderCards(actions){
     var msgs = document.getElementById('ah-msgs');
     if(!msgs) return;
+    var old = document.getElementById('sa-result');
+    if(old) old.remove();
+
     var wrap = document.createElement('div');
     wrap.className = 'ah-msg ah-msg-ai';
+    wrap.id = 'sa-result';
     var inner = '<div class="ah-dot"></div><div class="ah-bub" style="max-width:94%;width:100%">' +
         '<div class="sa-head">&#127919; ' + actions.length + ' Verkaufs-Chancen aus deinen Daten</div>';
     actions.forEach(function(a, i){
@@ -203,9 +208,14 @@ css.textContent = [
 if(document.getElementById('ah-smart-css')) document.getElementById('ah-smart-css').remove();
 document.head.appendChild(css);
 
-/* ── Init ── */
-var _obs = new MutationObserver(function(){ if(isHome()) injectToggle(); });
-_obs.observe(document.body, {childList:true, subtree:true});
-setTimeout(function(){ if(isHome()) injectToggle(); }, 500);
+/* ── Init: Pfad-Intervall statt body-Observer ── */
+setInterval(function(){
+    if(!isHome()){ _ranPath = ''; return; }
+    injectToggle();
+    if(isAnalyseOn() && _ranPath !== location.pathname && document.getElementById('ah-msgs')){
+        _ranPath = location.pathname;
+        setTimeout(runSalesAnalysis, 1500);
+    }
+}, 600);
 
 })();
