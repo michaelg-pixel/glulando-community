@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Cron Runner v6.8
+ * glulando.de — Cron Runner v6.9
+ * v6.9 25.05.2026: + runEmailSequenceQueue() (hourly) + runEmailSequenceTriggers()
+ *      (daily) — EmailSequenceService war gebaut, aber nie im Cron verdrahtet.
+ *      Aktiviert die Willkommens-Serie (registration) fuer neue Member/SEO-Leads.
+ *      Auto-Stopp bei Engagement via condition_check=still_inactive im Service.
  * v6.8 23.05.2026: + runSeoAutoPilot() (daily) — Voll-Auto SEO-Leadgen:
  *      DataForSEO-Keyword-Discovery + Gemini-Generierung + Auto-Publish.
  *      Sicherungen im SeoAutoPilotService (Not-Aus seo_autopilot_enabled,
@@ -84,6 +88,7 @@ require_once __DIR__ . '/dsgvo-auto-delete-runner.php';
 require_once __DIR__ . '/space-autopost-runner.php';
 require_once __DIR__ . '/expert-post-reply-runner.php';
 require_once __DIR__ . '/seo-autopilot-runner.php';
+require_once __DIR__ . '/email-sequence-runner.php';
 
 use Glulando\Core\Database;
 
@@ -149,6 +154,7 @@ if ($mode === 'hourly') {
     runProactiveSalesPosts();
     runGroupInviteFollowUps();
     runApiSpikeCheck();
+    runEmailSequenceQueue();
 }
 
 if ($mode === 'daily') {
@@ -167,6 +173,7 @@ if ($mode === 'daily') {
     runApiAutoApply();
     runDsgvoAutoDelete();
     runSeoAutoPilot();
+    runEmailSequenceTriggers();
     $cleaned = $db->execute("DELETE FROM comment_auto_reply_queue WHERE created_at < DATE_SUB(NOW(), INTERVAL 7 DAY) AND status IN ('done','skipped','failed')");
     echo "  Auto-Reply Queue: {$cleaned} alte Eintraege\n";
     $bClean = $db->execute("DELETE FROM behavioral_notifications_sent WHERE sent_at < DATE_SUB(NOW(), INTERVAL 90 DAY)");
