@@ -1,6 +1,15 @@
 /**
- * community-poll-render.js v2.4 (17.05.2026)
+ * community-poll-render.js v2.5 (25.05.2026)
  *
+ * v2.5: WA-FEED FIX — Member-Feed (member-wa-feed-cards-patch.js) rendert Cards
+ *       mit .wfc-* Klassen. Der Anker-Selektor kannte nur alte Layouts
+ *       (.wa-meta/.cf-card-*/.post-actions) -> in der wfc-Card kein Treffer ->
+ *       Poll-Box landete im appendChild-Fallback bzw. wurde nicht zuverlaessig
+ *       platziert. Zudem fehlte (anders als community-counter-render v2.1) ein
+ *       MutationObserver -> dynamisch nachgeladene Cards wurden von den festen
+ *       Timeouts teils verpasst. Fix: .wfc-stats als ersten Anker (Box sitzt
+ *       sauber zwischen Body und Reaktions-Zeile) + MutationObserver auf neue
+ *       [data-post-id]-Cards (debounced, fuegt nur .poll-box ein -> kein Loop).
  * v2.4: CSS-Variablen für Farb-Theming. Backend liefert data.color (purple|blue|
  *       green|pink|orange|teal). Inline-Style auf .poll-box überschreibt CSS-Vars.
  *       Defaults bleiben lila → abwärtskompatibel.
@@ -60,7 +69,7 @@ if (!document.getElementById('app-pollr-css')) {
     document.head.appendChild(s);
 }
 
-console.log('[poll-render] v2.4 loaded');
+console.log('[poll-render] v2.5 loaded');
 
 function isDarkContext(node){ return !!(node && node.closest && node.closest('.wa-bubble-wrap')); }
 function pct(part, total){ if (!total) return 0; return Math.round((part / total) * 100); }
@@ -153,7 +162,10 @@ function renderInto(card, postId, data){
         });
     }
 
-    var anchor = card.querySelector('.wa-meta')
+    // v2.5: .wfc-stats zuerst -> Box sitzt zwischen Body und Reaktions-Zeile
+    // im Member-WA-Feed. Danach die alten Layouts (Detail-View / cf-cards).
+    var anchor = card.querySelector('.wfc-stats')
+              || card.querySelector('.wa-meta')
               || card.querySelector('.wa-reactions')
               || card.querySelector('.cf-card-stats')
               || card.querySelector('.cf-card-actions')
@@ -249,6 +261,34 @@ setTimeout(function(){ scan(true); }, 600);
 setTimeout(function(){ scan(true); }, 1800);
 setTimeout(function(){ scan(true); }, 3500);
 
+/* v2.5: MutationObserver — der Member-WA-Feed (wfc-card) rendert Cards
+   dynamisch nach. Die festen Timeouts oben verpassen das teilweise (z.B. nach
+   "Mehr laden" oder Space-Wechsel). Beobachtet neue [data-post-id]-Cards und
+   loest einen debounced scan aus. Fuegt selbst nur .poll-box ein (kein
+   [data-post-id]) -> keine Endlosschleife. Gleiches Muster wie counter-render. */
+(function mountMO(){
+    if (typeof MutationObserver === 'undefined') return;
+    if (!document.body) { setTimeout(mountMO, 150); return; }
+    var scheduled = false;
+    var mo = new MutationObserver(function(muts){
+        if (scheduled) return;
+        for (var i = 0; i < muts.length; i++) {
+            var nodes = muts[i].addedNodes;
+            for (var j = 0; j < nodes.length; j++) {
+                var n = nodes[j];
+                if (n.nodeType !== 1) continue;
+                if ((n.matches && n.matches('[data-post-id]')) ||
+                    (n.querySelector && n.querySelector('[data-post-id]'))) {
+                    scheduled = true;
+                    setTimeout(function(){ scheduled = false; scan(true); }, 150);
+                    return;
+                }
+            }
+        }
+    });
+    mo.observe(document.body, { childList: true, subtree: true });
+})();
+
 var _lastPath = location.pathname;
 setInterval(function(){
     if (location.pathname === _lastPath) return;
@@ -278,5 +318,5 @@ setInterval(function(){
     });
 }, 20000);
 
-console.log('[poll-render] v2.4 ready');
+console.log('[poll-render] v2.5 ready');
 })();
