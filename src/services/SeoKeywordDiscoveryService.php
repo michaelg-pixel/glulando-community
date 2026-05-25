@@ -1,12 +1,20 @@
 <?php
 /**
- * glulando.de — SeoKeywordDiscoveryService v1.1
+ * glulando.de — SeoKeywordDiscoveryService v1.2
  *
  * Findet automatisch verwandte deutsche Longtail-Keywords zu einem Seed
  * (Silo-Pillar) über DataForSEO "Keywords For Keywords" (Google Ads).
  * Filtert nach Mindestvolumen, verwirft Duplikate, legt neue Keywords als
  * seo_pages (status=keyword_ready) im Silo an.
  *
+ * v1.2 25.05.2026: PERMUTATIONS-DEDUP. DataForSEO liefert massenhaft
+ *       Wortumstellungen desselben Suchbegriffs ("online geld verdienen",
+ *       "geld online verdienen", "geld verdienen mit online" …) mit
+ *       identischer Suchintention. Diese fuehren zu Keyword-Kannibalisierung
+ *       und Thin/Duplicate-Content (YMYL-Penalty-Risiko). Neuer Wort-
+ *       Fingerprint (lowercased, Umlaute normalisiert, Fuellwoerter raus,
+ *       Woerter sortiert) erkennt Permutationen und legt pro Wort-Set nur
+ *       EINE Seite an. Greift gegen bestehende UND neu gefundene Keywords.
  * v1.1 23.05.2026: Competition-Härtung. Fällt der String LOW/MEDIUM/HIGH weg,
  *       wird competition_index (0-100) als Fallback auf 0-1 normalisiert, damit
  *       der MAX_COMPETITION-Filter auch dann greift. Mapping case-insensitiv.
@@ -30,6 +38,12 @@ class SeoKeywordDiscoveryService
 
     private const MIN_VOLUME = 50;        // unter diesem Volumen: verwerfen
     private const MAX_COMPETITION = 0.92; // extrem umkämpfte Keywords meiden
+
+    // Fuellwoerter, die fuer die Permutations-Erkennung ignoriert werden.
+    private const STOPWORDS = [
+        'mit','bei','zum','zur','im','am','in','und','von','der','die','das',
+        'ein','eine','fuer','auf','zu','des','dem','an','als','aus','um',
+    ];
 
     private string $login;
     private string $password;
@@ -64,10 +78,14 @@ class SeoKeywordDiscoveryService
         $found = count($ideas);
         if ($found === 0) return ['found' => 0, 'created' => 0, 'skipped' => 0];
 
-        // bestehende Slugs im Silo (Duplikat-Schutz)
-        $existing = [];
-        foreach ($this->db->query("SELECT slug FROM seo_pages WHERE silo = ?", [$silo]) ?: [] as $r) {
-            $existing[$r->slug] = true;
+        // Bestehende Slugs + Wort-Fingerprints im Silo laden
+        // (Duplikat- UND Permutations-Schutz).
+        $existing = [];   // slug => true
+        $existingFp = []; // fingerprint => true
+        foreach ($this->db->query("SELECT slug, keyword FROM seo_pages WHERE silo = ?", [$silo]) ?: [] as $r) {
+            if ($r->slug !== null && $r->slug !== '') $existing[$r->slug] = true;
+            $fp = $this->fingerprint((string)$r->keyword);
+            if ($fp !== '') $existingFp[$fp] = true;
         }
 
         $created = 0; $skipped = 0;
@@ -85,16 +103,43 @@ class SeoKeywordDiscoveryService
             $slug = $this->slugify($kw);
             if ($slug === '' || isset($existing[$slug])) { $skipped++; continue; }
 
+            // Permutations-Schutz: gleiches Wort-Set (Reihenfolge + Fuellwoerter
+            // egal) -> bereits abgedeckt -> skip. Verhindert Kannibalisierung.
+            $fp = $this->fingerprint($kw);
+            if ($fp === '' || isset($existingFp[$fp])) { $skipped++; continue; }
+
             $this->db->execute(
                 "INSERT INTO seo_pages (silo, slug, keyword, search_volume, competition, status)
                  VALUES (?,?,?,?,?, 'keyword_ready')",
                 [$silo, $slug, $kw, $vol, $comp !== null ? round($comp, 2) : null]
             );
             $existing[$slug] = true;
+            $existingFp[$fp] = true;
             $created++;
         }
 
         return ['found' => $found, 'created' => $created, 'skipped' => $skipped];
+    }
+
+    /**
+     * Wort-Fingerprint zur Permutations-Erkennung.
+     * Schritte: lowercase -> Umlaute normalisieren -> Sonderzeichen raus ->
+     * Fuellwoerter entfernen -> Woerter alphabetisch sortieren -> joinen.
+     * Beispiel: "online geld verdienen", "geld online verdienen" und
+     * "geld verdienen mit online" ergeben alle "geld online verdienen"
+     * -> als Duplikat erkannt.
+     */
+    private function fingerprint(string $kw): string
+    {
+        $kw = mb_strtolower(trim($kw));
+        $kw = strtr($kw, ['ä' => 'ae', 'ö' => 'oe', 'ü' => 'ue', 'ß' => 'ss']);
+        $kw = preg_replace('/[^a-z0-9\s]+/', ' ', $kw);
+        $words = array_filter(
+            preg_split('/\s+/', $kw) ?: [],
+            fn($w) => $w !== '' && !in_array($w, self::STOPWORDS, true)
+        );
+        sort($words);
+        return implode(' ', $words);
     }
 
     /**
