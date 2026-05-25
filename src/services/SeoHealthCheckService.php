@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — SeoHealthCheckService v1.0 (23.05.2026)
+ * glulando.de — SeoHealthCheckService v1.1 (25.05.2026)
  *
  * Master-Plan §8/§9: Indexierungs-Verifikation + gesundheits-gekoppelter Ramp-up.
  *
@@ -13,13 +13,26 @@
  *        Quote >= 70 %  → hochfahren (+~25 %, gedeckelt)
  *        Quote <  40 %  → drosseln (-50 %) + Warn-Mail an SuperAdmin
  *        dazwischen     → halten
+ *   4. NEU (v1.1): Silo-Status pruefen + Benachrichtigung:
+ *        - Silo ausgereizt (Vorrat 0 + Discovery findet nichts mehr)
+ *          → einmalige Mail "Silo fertig, naechstes freigeben"
+ *        - Silo indexiert gut (Quote >= UP) + ausgereizt
+ *          → Empfehlung zur Ausweitung in derselben Mail
+ *      Reiner Hinweis — KEINE automatische Silo-Ausweitung (Penalty-Schutz:
+ *      die Ausweitungs-Entscheidung bleibt beim Menschen). Anti-Spam: pro Silo
+ *      nur 1 Mail (Marker in platform_settings: seo_silo_notified_{silo}).
+ *
+ * v1.1 25.05.2026: + checkSiloStatus()/notifySiloExhausted() (s.o.).
+ * v1.0 23.05.2026: Initial.
  *
  * Auth: SELBER Service-Account wie Indexing-API (GOOGLE_INDEXING_SA_JSON),
  *       benoetigt zusaetzlich Scope webmasters.readonly + als Nutzer in der
  *       Search-Console-Property hinterlegt.
  * Property: .env GSC_SITE_URL (Default 'sc-domain:glulando.de').
  *
- * OHNE SA-Konfig: kompletter no-op. Bis dahin bleibt pages_per_day manuell.
+ * OHNE SA-Konfig: Index-Pruefung + Ramp = no-op. Silo-Status-Check (4) laeuft
+ * TROTZDEM, da er nur DB-Vorrat + optional Discovery nutzt — so bekommst du die
+ * "Silo voll"-Mail auch ohne Search-Console-Anbindung.
  */
 
 namespace Glulando\Services;
@@ -48,7 +61,12 @@ class SeoHealthCheckService
         $out = ['enabled' => false, 'checked' => 0, 'indexed' => 0, 'ratio' => null, 'per_day' => null, 'action' => 'noop'];
 
         $token = SeoIndexingService::mintToken(self::SCOPE);
-        if (!$token) return $out; // SA nicht konfiguriert → still no-op
+        if (!$token) {
+            // SA nicht konfiguriert → Index-Pruefung/Ramp aus. Silo-Status trotzdem
+            // pruefen (nutzt nur DB-Vorrat) → "Silo voll"-Mail funktioniert auch so.
+            $this->checkSiloStatus(null);
+            return $out;
+        }
         $out['enabled'] = true;
 
         $site = getenv('GSC_SITE_URL') ?: 'sc-domain:glulando.de';
@@ -91,7 +109,11 @@ class SeoHealthCheckService
         $total = (int)($mature->total ?? 0);
         $idx   = (int)($mature->idx ?? 0);
 
-        if ($total < self::MIN_SAMPLE) return $out; // zu wenig Daten → nicht regeln
+        if ($total < self::MIN_SAMPLE) {
+            // zu wenig Daten fuer Ramp → trotzdem Silo-Status pruefen
+            $this->checkSiloStatus(null);
+            return $out;
+        }
         $ratio = $idx / $total;
         $out['ratio'] = round($ratio, 2);
 
@@ -119,7 +141,107 @@ class SeoHealthCheckService
         }
         $out['per_day'] = $new;
 
+        // 4) Silo-Status (Ausgereizt-Meldung) — Quote als Reife-Signal mitgeben
+        $this->checkSiloStatus($ratio);
+
         return $out;
+    }
+
+    // ─── Silo-Status: "ausgereizt" erkennen + einmalig melden (v1.1) ──────────
+
+    /**
+     * Prueft je Fokus-Silo, ob es ausgereizt ist (kein keyword_ready-Vorrat mehr
+     * UND Discovery findet keine neuen Longtails). Wenn ja: einmalige Hinweis-
+     * Mail an den SuperAdmin. KEINE automatische Ausweitung — der Mensch
+     * entscheidet, ob das naechste Silo freigegeben wird (Penalty-Schutz).
+     *
+     * @param float|null $indexRatio Index-Quote (falls bekannt) fuer die Empfehlung.
+     */
+    private function checkSiloStatus(?float $indexRatio): void
+    {
+        $silos = array_filter(array_map('trim', explode(',', (string)$this->setting('seo_autopilot_silos'))));
+        if (empty($silos)) return;
+
+        $discovery = null;
+        try { $discovery = new SeoKeywordDiscoveryService(); } catch (\Throwable $e) { $discovery = null; }
+        $seeds = json_decode((string)$this->setting('seo_autopilot_seeds', '{}'), true) ?: [];
+
+        foreach ($silos as $silo) {
+            // Schon gemeldet? (Anti-Spam-Marker) → ueberspringen.
+            if ($this->setting('seo_silo_notified_' . $silo) === '1') continue;
+
+            // Noch Vorrat da? → nicht ausgereizt.
+            $ready = (int)($this->db->queryOne(
+                "SELECT COUNT(*) AS c FROM seo_pages WHERE silo = ? AND status = 'keyword_ready'", [$silo]
+            )->c ?? 0);
+            if ($ready > 0) continue;
+
+            // Discovery probieren: findet sie noch neue Longtails? Dann NICHT ausgereizt.
+            if ($discovery && $discovery->isConfigured()) {
+                $seed = (string)($seeds[$silo] ?? str_replace('-', ' ', $silo));
+                try {
+                    $r = $discovery->discoverForSilo($silo, $seed, 30);
+                    if (($r['created'] ?? 0) > 0) continue; // hat aufgefuellt → läuft weiter
+                } catch (\Throwable $e) {
+                    error_log('[SeoHealth] Discovery-Probe ' . $silo . ': ' . $e->getMessage());
+                    continue; // im Zweifel nicht melden
+                }
+            }
+
+            // Ausgereizt: Vorrat 0 + Discovery liefert nichts mehr.
+            $liveCount = (int)($this->db->queryOne(
+                "SELECT COUNT(*) AS c FROM seo_pages WHERE silo = ? AND status = 'live'", [$silo]
+            )->c ?? 0);
+
+            $this->notifySiloExhausted($silo, $liveCount, $indexRatio);
+            $this->setSetting('seo_silo_notified_' . $silo, '1'); // nur 1x melden
+        }
+    }
+
+    private function notifySiloExhausted(string $silo, int $liveCount, ?float $indexRatio): void
+    {
+        try {
+            $label = ucwords(str_replace('-', ' ', $silo));
+            $rec = '';
+            if ($indexRatio !== null) {
+                $pct = round($indexRatio * 100);
+                if ($indexRatio >= self::RATIO_UP) {
+                    $rec = "<p style='color:#1f7a4d;'><strong>Indexierung gut ({$pct}%)</strong> — gutes Signal. "
+                         . "Wenn die Search Console erste Rankings zeigt, kannst du jetzt das naechste Silo "
+                         . "in den AutoPilot-Fokus aufnehmen.</p>";
+                } else {
+                    $rec = "<p>Aktuelle Index-Quote: <strong>{$pct}%</strong>. Erst weiter ausweiten, "
+                         . "wenn diese stabil ueber 70% liegt und erste Rankings sichtbar sind.</p>";
+                }
+            } else {
+                $rec = "<p>Pruefe in der Google Search Console, ob die Seiten indexiert sind und erste "
+                     . "Rankings zeigen. Erst dann das naechste Silo freigeben.</p>";
+            }
+
+            $html = "<p>Das Silo <strong>{$label}</strong> ist <strong>ausgereizt</strong>: "
+                  . "{$liveCount} Seiten sind live, es gibt keinen Keyword-Vorrat mehr und die "
+                  . "Discovery findet keine neuen Longtails (alle echten Longtails &le;3000 Vol abgedeckt).</p>"
+                  . $rec
+                  . "<p><strong>Naechster Schritt (manuell, 1 Eintrag):</strong> Im SEO-Tab unter "
+                  . "&bdquo;AutoPilot&ldquo; das naechste Silo zur Fokus-Liste hinzufuegen "
+                  . "(z.B. <code>geld-verdienen-mit-ki</code>) und speichern. Der AutoPilot baut es dann automatisch auf.</p>"
+                  . "<p style='color:#94a3b8;font-size:12px;'>Diese Mail kommt pro Silo nur einmal. "
+                  . "Impressum: https://glulando.de/legal/impressum</p>";
+
+            $emails = array_filter(array_map('trim', explode(',', (string)$this->setting('platform_admin_emails', ''))));
+            if (empty($emails)) {
+                $fallback = getenv('SUPERADMIN_EMAIL') ?: '';
+                if ($fallback !== '') $emails = [$fallback];
+            }
+            if (empty($emails)) { error_log('[SeoHealth] keine Admin-Mail fuer Silo-Hinweis'); return; }
+
+            $mail = new MailService();
+            foreach ($emails as $to) {
+                $mail->sendRaw($to, 'SuperAdmin', "SEO: Silo \"{$label}\" ausgereizt — naechstes freigeben?", $html, 1);
+            }
+        } catch (\Throwable $e) {
+            error_log('[SeoHealth] notifySiloExhausted ' . $silo . ': ' . $e->getMessage());
+        }
     }
 
     // ─── Search Console URL-Inspection ────────────────────────────────────────
