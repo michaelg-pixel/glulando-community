@@ -1,23 +1,24 @@
 <?php
 /**
- * glulando.de — SeoKeywordDiscoveryService v1.2
+ * glulando.de — SeoKeywordDiscoveryService v1.3
  *
  * Findet automatisch verwandte deutsche Longtail-Keywords zu einem Seed
  * (Silo-Pillar) über DataForSEO "Keywords For Keywords" (Google Ads).
- * Filtert nach Mindestvolumen, verwirft Duplikate, legt neue Keywords als
- * seo_pages (status=keyword_ready) im Silo an.
+ * Filtert nach Volumen-Fenster + Konkurrenz, verwirft Duplikate/Permutationen,
+ * legt neue Keywords als seo_pages (status=keyword_ready) im Silo an.
  *
- * v1.2 25.05.2026: PERMUTATIONS-DEDUP. DataForSEO liefert massenhaft
- *       Wortumstellungen desselben Suchbegriffs ("online geld verdienen",
- *       "geld online verdienen", "geld verdienen mit online" …) mit
- *       identischer Suchintention. Diese fuehren zu Keyword-Kannibalisierung
- *       und Thin/Duplicate-Content (YMYL-Penalty-Risiko). Neuer Wort-
- *       Fingerprint (lowercased, Umlaute normalisiert, Fuellwoerter raus,
- *       Woerter sortiert) erkennt Permutationen und legt pro Wort-Set nur
- *       EINE Seite an. Greift gegen bestehende UND neu gefundene Keywords.
- * v1.1 23.05.2026: Competition-Härtung. Fällt der String LOW/MEDIUM/HIGH weg,
- *       wird competition_index (0-100) als Fallback auf 0-1 normalisiert, damit
- *       der MAX_COMPETITION-Filter auch dann greift. Mapping case-insensitiv.
+ * v1.3 25.05.2026: VOLUMEN-OBERGRENZE (MAX_VOLUME=3000). Der AutoPilot
+ *       generiert nach Volumen absteigend -> ohne Cap gingen ausgerechnet die
+ *       Head-Terms (z.B. "geld verdienen schnell" 12100, "online geld verdienen
+ *       seriös" 4400) zuerst live. Die sind extrem umkämpft (comp 0.85) und fuer
+ *       eine neue Domain praktisch nicht rankbar. Echte Longtails liegen
+ *       typischerweise unter ~3000 Vol bei niedrigerer Konkurrenz. Head-Terms
+ *       werden jetzt gar nicht erst als keyword_ready angelegt; das grosse
+ *       Haupt-Keyword deckt ohnehin die Pillar ab. -> Discovery liefert nur noch
+ *       echte Longtails. Cap als Konstante zentral justierbar.
+ * v1.2 25.05.2026: PERMUTATIONS-DEDUP via Wort-Fingerprint (verhindert
+ *       Keyword-Kannibalisierung durch Wortumstellungen).
+ * v1.1 23.05.2026: Competition-Härtung (competition_index-Fallback).
  * v1.0: Initial.
  *
  * Auth: .env DATAFORSEO_LOGIN + DATAFORSEO_PASSWORD (sonst no-op).
@@ -37,6 +38,7 @@ class SeoKeywordDiscoveryService
     private const LANG_DE = 'de';
 
     private const MIN_VOLUME = 50;        // unter diesem Volumen: verwerfen
+    private const MAX_VOLUME = 3000;      // darüber = Head-Term (zu umkämpft, kein Longtail) -> verwerfen
     private const MAX_COMPETITION = 0.92; // extrem umkämpfte Keywords meiden
 
     // Fuellwoerter, die fuer die Permutations-Erkennung ignoriert werden.
@@ -97,7 +99,8 @@ class SeoKeywordDiscoveryService
             $comp = $this->normalizeCompetition($idea);
 
             if ($kw === '' || mb_strlen($kw) > 200) { $skipped++; continue; }
-            if ($vol < self::MIN_VOLUME) { $skipped++; continue; }
+            // Volumen-Fenster: zu klein ODER Head-Term (zu gross) -> verwerfen.
+            if ($vol < self::MIN_VOLUME || $vol > self::MAX_VOLUME) { $skipped++; continue; }
             if ($comp !== null && $comp > self::MAX_COMPETITION) { $skipped++; continue; }
 
             $slug = $this->slugify($kw);
