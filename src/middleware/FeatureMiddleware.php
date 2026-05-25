@@ -1,10 +1,17 @@
 <?php
 /**
- * glulando.de — Feature Middleware v1.0
+ * glulando.de — Feature Middleware v1.1
  *
  * Schuetzt Admin-API-Routes gegen URL-Hack. Prueft bei jedem Request,
  * ob die angesprochene Route zu einem gated Feature gehoert und ob
- * dieses Feature fuer den aktuellen Webapp freigeschaltet ist.
+ * dieses Feature fuer den aktuellen Tenant freigeschaltet ist.
+ *
+ * v1.1: Zugriff wird jetzt ueber FeatureService::hasPurchased() geprueft
+ *       statt direktem feature_flags-Lookup. Dadurch greifen alle Bypaesse
+ *       zentral: SuperAdmin, "frei wenn nicht monetarisiert" (v1.7) und
+ *       Lifetime-Tenants (v1.9, jedes non-meta Feature sobald live).
+ *       Behebt: Lifetime-Kaeufer wurden bei neu gelaunchten Features
+ *       trotz Anspruch per 403 gesperrt.
  *
  * Wirft 403 mit strukturierten Feature-Infos (feature_key, label, checkout_url),
  * damit das Frontend bei Bedarf ein Upgrade-Modal einblenden kann.
@@ -20,6 +27,7 @@ namespace Glulando\Middleware;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
+use Glulando\Services\FeatureService;
 
 class FeatureMiddleware
 {
@@ -54,13 +62,17 @@ class FeatureMiddleware
         '/admin/launch'           => 'launch_content',
         '/admin/coach-profile'    => 'premium_coach_profile',
         '/admin/coach-avatar'     => 'premium_coach_profile',
+        '/admin/courses'          => 'video_courses',
+        '/admin/course'           => 'video_courses',
     ];
 
     private Database $db;
+    private FeatureService $features;
 
     public function __construct()
     {
         $this->db = Database::getInstance();
+        $this->features = new FeatureService();
     }
 
     public function handle(array &$params): bool
@@ -79,17 +91,12 @@ class FeatureMiddleware
         // Keine Sperre fuer diesen Pfad → durchlassen
         if (!$featureKey) return true;
 
-        $webappId = $this->resolveWebappId($user);
-        if (!$webappId) return true; // Kein Webapp, kein Check moeglich
+        $tenantId = $this->resolveTenantId($user);
+        if (!$tenantId) return true; // Kein Tenant, kein Check moeglich
 
-        // Feature-Status pruefen
-        $flag = $this->db->queryOne(
-            "SELECT enabled FROM feature_flags WHERE webapp_id = ? AND feature = ?",
-            [$webappId, $featureKey]
-        );
-
-        if ($flag && (int)$flag->enabled === 1) {
-            return true; // Freigeschaltet
+        // v1.1: Zentraler Zugriffscheck (SuperAdmin/Free/Lifetime/Flags/Purchases)
+        if ($this->features->hasPurchased($tenantId, $featureKey)) {
+            return true;
         }
 
         // GESPERRT — strukturierte 403 mit Kauf-Info
@@ -130,23 +137,24 @@ class FeatureMiddleware
     }
 
     /**
-     * Webapp-ID aus dem Request-Kontext holen:
-     *  1. $GLOBALS['webapp_id'] (von TenantMiddleware gesetzt)
-     *  2. Fallback: erste aktive Webapp des Tenants
+     * Tenant-ID aus dem Request-Kontext holen:
+     *  1. JWT-Payload (user.tid)
+     *  2. Fallback: ueber webapp_id → tenant_id
      */
-    private function resolveWebappId($user): int
+    private function resolveTenantId($user): int
     {
-        $webappId = (int)($GLOBALS['webapp_id'] ?? 0);
-        if ($webappId > 0) return $webappId;
-
         $tid = $user->tid ?? (is_array($user) ? ($user['tid'] ?? 0) : 0);
-        if (!$tid) return 0;
+        if ($tid) return (int)$tid;
 
-        $wa = $this->db->queryOne(
-            "SELECT id FROM webapps WHERE tenant_id = ? AND status = 'active' LIMIT 1",
-            [(int)$tid]
-        );
-        return $wa ? (int)$wa->id : 0;
+        $webappId = (int)($GLOBALS['webapp_id'] ?? 0);
+        if ($webappId > 0) {
+            $wa = $this->db->queryOne(
+                "SELECT tenant_id FROM webapps WHERE id = ? LIMIT 1",
+                [$webappId]
+            );
+            if ($wa) return (int)$wa->tenant_id;
+        }
+        return 0;
     }
 
     /**
