@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Push Controller v2.8 (Lite)
+ * glulando.de — Push Controller v2.9 (Lite)
+ * v2.9: broadcast() liest optional 'segment' (all|active|inactive|ghost) und
+ *       sendet via PushService::sendToSegment. 'all' = unveraendert sendToWebApp.
  * v2.8: broadcast() Entitlement-Gate. Nicht-Kaeufer des Upgrades
  *       'unlimited_push_notifications' (DS24 676607) duerfen pro Tag nur
  *       lite_free_push_per_day Broadcasts senden (platform_settings, Default 3).
@@ -260,9 +262,18 @@ class PushController
 
         $data    = json_decode(file_get_contents('php://input'), true) ?? [];
         $payload = $this->buildPayload($data, [], $webappId);
+
+        // v2.9: optionales Member-Segment
+        $segment = $data['segment'] ?? 'all';
+        if (!in_array($segment, ['all', 'active', 'inactive', 'ghost'], true)) $segment = 'all';
+
         $logId = $this->logSendStart($webappId, $userId, 'broadcast', $payload);
         if ($logId) $payload['send_log_id'] = $logId;
-        $result = $this->push->sendToWebApp($webappId, $payload, 'admin_pushes');
+
+        $result = ($segment === 'all')
+            ? $this->push->sendToWebApp($webappId, $payload, 'admin_pushes')
+            : $this->push->sendToSegment($webappId, $payload, 'admin_pushes', $segment);
+
         $this->logSendComplete($logId, $result);
         $result['send_log_id'] = $logId;
         echo json_encode($result);
