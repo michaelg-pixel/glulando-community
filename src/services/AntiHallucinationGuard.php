@@ -1,7 +1,11 @@
 <?php
 /**
- * glulando.de — AntiHallucinationGuard v1.2
+ * glulando.de — AntiHallucinationGuard v1.3
  *
+ * v1.3 25.05.2026: + "MAX. EINE Resource pro Post"-Regel in libraryBlock (DE+EN).
+ *   Die KI verlinkte mehrere Resources in einem Post; Prompt-Regel reduziert das
+ *   an der Quelle. Harte Durchsetzung erfolgt zusaetzlich in
+ *   AdvertLabelEnforcer::limitResourceLinks() (deterministischer Backstop).
  * v1.2 22.05.2026: Lueckenschluss gegen Platzhalter & erfundene Namen.
  *   - libraryBlock + emptyLibraryBlock: explizites Verbot von Platzhalter-Tokens
  *     wie "[Link zum Kurs]", "[Link]", "(Link)", "-> [Link]", "[hier klicken]".
@@ -141,7 +145,9 @@ class AntiHallucinationGuard
                     $out .= "- \"" . $p->title . "\"{$desc}\n";
                     $out .= "  Link: {$base}/resources/{$p->id}\n";
                 }
-                $out .= "Wenn du eine Resource erw\u{00e4}hnst: nutze GENAU den obigen Link, nichts anderes.\n\n";
+                $out .= "Wenn du eine Resource erw\u{00e4}hnst: nutze GENAU den obigen Link, nichts anderes.\n"
+                      . "Verlinke MAXIMAL EINE Resource pro Post — und nur wenn sie thematisch wirklich\n"
+                      . "passt. Lieber GAR KEINE Resource verlinken als zwei. Nie mehrere Links stapeln.\n\n";
             }
 
             if (!empty($r['courses'])) {
@@ -185,7 +191,8 @@ class AntiHallucinationGuard
             foreach ($r['pdfs'] as $p) {
                 $out .= "- \"" . $p->title . "\"\n  Link: {$base}/resources/{$p->id}\n";
             }
-            $out .= "\n";
+            $out .= "Link AT MOST ONE resource per post — and only if it truly fits.\n"
+                  . "Better link NO resource than two. Never stack multiple links.\n\n";
         }
         if (!empty($r['courses'])) {
             $out .= "REAL COURSES:\n";
