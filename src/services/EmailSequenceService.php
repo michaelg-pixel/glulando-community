@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Email Sequence Service v1.0
+ * glulando.de — Email Sequence Service v1.1
+ * v1.1 25.05.2026: still_inactive zaehlt jetzt Posts ODER Kommentare als
+ *   "aktiv" (vorher nur Posts). Damit stoppt die Willkommens-Serie sobald der
+ *   Lead in der Community aktiv wird (postet ODER kommentiert).
+ *
  * Trigger-basierte automatische Email-Serien.
  *
  * Trigger-Typen:
@@ -175,7 +179,15 @@ class EmailSequenceService
             return !$this->db->queryOne("SELECT id FROM course_enrollments WHERE user_id = ? AND course_id = ?", [$uid, $cid]);
         }
         if ($condition === 'still_inactive') {
-            return !$this->db->queryOne("SELECT id FROM posts WHERE user_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 3 DAY)", [$uid]);
+            // v1.1: aktiv = Post ODER Kommentar in den letzten 3 Tagen.
+            // true  = noch inaktiv -> Mail senden
+            // false = aktiv geworden -> Step (und Folge-Nudges) ueberspringen
+            $active = $this->db->queryOne(
+                "SELECT 1 AS x FROM posts WHERE user_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 3 DAY)
+                 UNION SELECT 1 FROM comments WHERE user_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 3 DAY) LIMIT 1",
+                [$uid, $uid]
+            );
+            return !$active;
         }
         return true;
     }
@@ -190,8 +202,8 @@ class EmailSequenceService
         return match ($trigger) {
             'registration' => ['name' => 'Willkommen', 'steps' => [
                 ['delay' => 1, 'subject' => 'Willkommen bei ' . ($wa->name ?? 'uns') . ', {name}!', 'body' => "<p>Hey {name},</p><p>schoen dass du dabei bist! Ich bin {$coach} und freue mich dich zu begleiten.</p><p>Schau dich in der Community um und stell dich gerne vor.</p>", 'cta_url' => '/dashboard', 'cta_text' => 'Zur Community'],
-                ['delay' => 48, 'subject' => '{name}, hast du schon reingeschaut?', 'body' => "<p>Hey {name},</p><p>ich wollte kurz nachfragen ob du dich schon umgeschaut hast. Die Community ist der beste Ort um Fragen zu stellen.</p>", 'cta_url' => '/dashboard', 'cta_text' => 'Jetzt starten'],
-                ['delay' => 120, 'subject' => 'Dein naechster Schritt, {name}', 'body' => "<p>Hey {name},</p><p>viele starten mit unserem beliebtesten Kurs. Schau mal rein!</p>", 'cta_url' => '/courses', 'cta_text' => 'Kurse entdecken'],
+                ['delay' => 48, 'subject' => '{name}, hast du schon reingeschaut?', 'body' => "<p>Hey {name},</p><p>ich wollte kurz nachfragen ob du dich schon umgeschaut hast. Die Community ist der beste Ort um Fragen zu stellen.</p>", 'cta_url' => '/dashboard', 'cta_text' => 'Jetzt starten', 'condition' => 'still_inactive'],
+                ['delay' => 120, 'subject' => 'Dein naechster Schritt, {name}', 'body' => "<p>Hey {name},</p><p>viele starten mit unserem beliebtesten Kurs. Schau mal rein!</p>", 'cta_url' => '/courses', 'cta_text' => 'Kurse entdecken', 'condition' => 'still_inactive'],
             ]],
             'course_complete' => ['name' => 'Nach Kurs: ' . ($course->title ?? 'Kurs'), 'steps' => [
                 ['delay' => 24, 'subject' => 'Glueckwunsch {name}! Kurs abgeschlossen!', 'body' => "<p>Hey {name},</p><p>du hast \"{$course->title}\" abgeschlossen — stark! Was war dein groesster Aha-Moment?</p>", 'cta_url' => '/dashboard', 'cta_text' => 'Community besuchen'],
