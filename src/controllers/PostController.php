@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Post Controller v4.13
+ * glulando.de — Post Controller v4.14
+ * v4.14 (2026-05-25): create() akzeptiert is_ai_generated (nur Admins). Ermoeglicht
+ *      Ein-Klick-Posten aus der Verkaufs-Analyse mit Pflicht-Label "KI-generiert"
+ *      (EU AI Act Art. 50). Member koennen das Flag nicht setzen (immer 0).
  * v4.13 (2026-05-18): feed() — Events aus Event-Spaces werden jetzt auch im
  *      Hauptfeed angezeigt (zusaetzlich zum Event-Space). Vorher: harter Filter
  *      p.space_id IS NULL hat alle Event-Posts (z.B. space_id=34) versteckt.
@@ -308,6 +311,8 @@ class PostController
 
         if ($spaceId) { $guard = new PremiumContentGuard(); $q = $guard->check($webapp->id, $spaceId, $content, $mediaUrl); if (!$q['pass']) { Response::error($q['feedback'], 422); return; } }
         $linkedType = in_array($input['linked_type'] ?? '', ['course','webinar','vsl','coaching']) ? $input['linked_type'] : null; $linkedId = $linkedType ? ((int)($input['linked_id'] ?? 0) ?: null) : null;
+        // v4.14: is_ai_generated nur fuer Admins setzbar (EU AI Act Art. 50 Pflicht-Label)
+        $isAiGenerated = ($isAdmin && !empty($input['is_ai_generated'])) ? 1 : 0;
         $metadataJson = null;
         $metaArr = [];
         if ($isAdmin) {
@@ -318,7 +323,7 @@ class PostController
             if ($eventMeta) $metaArr = array_merge($metaArr, $eventMeta);
         }
         if (!empty($metaArr)) $metadataJson = json_encode($metaArr, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-        $postId = $this->db->insert("INSERT INTO posts (webapp_id, user_id, space_id, content, media_url, media_type, image_url, likes_count, comments_count, is_pinned, linked_type, linked_id, metadata, created_at, last_activity_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, NOW(), NOW())", [$webapp->id, $user->sub, $spaceId, $content ?: null, $mediaUrl, $mediaType, $imageUrl, $linkedType, $linkedId, $metadataJson]); $creditsUsed = 0; try { $credits = new CreditService(); if (!empty($imageUrl)) { $cost = $credits->getCost('post_image_upload', $webapp->id); if ($credits->webappHasCredits($webapp->id, $cost)) { $credits->deductWebapp($webapp->id, 'post_image_upload', "Post #{$postId}"); $creditsUsed += $cost; } } if ($mediaType === 'video' && !empty($mediaUrl)) { $cost = $credits->getCost('post_video_upload', $webapp->id); if ($credits->webappHasCredits($webapp->id, $cost)) { $credits->deductWebapp($webapp->id, 'post_video_upload', "Post #{$postId}"); $creditsUsed += $cost; } } } catch (\Throwable $e) {} try { if (!empty($content)) MemberActivityHooks::onPostCreated($user->sub, $webapp->id, $content, (int)$postId); } catch (\Throwable $e) {}
+        $postId = $this->db->insert("INSERT INTO posts (webapp_id, user_id, space_id, content, media_url, media_type, image_url, likes_count, comments_count, is_pinned, linked_type, linked_id, metadata, is_ai_generated, created_at, last_activity_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, NOW(), NOW())", [$webapp->id, $user->sub, $spaceId, $content ?: null, $mediaUrl, $mediaType, $imageUrl, $linkedType, $linkedId, $metadataJson, $isAiGenerated]); $creditsUsed = 0; try { $credits = new CreditService(); if (!empty($imageUrl)) { $cost = $credits->getCost('post_image_upload', $webapp->id); if ($credits->webappHasCredits($webapp->id, $cost)) { $credits->deductWebapp($webapp->id, 'post_image_upload', "Post #{$postId}"); $creditsUsed += $cost; } } if ($mediaType === 'video' && !empty($mediaUrl)) { $cost = $credits->getCost('post_video_upload', $webapp->id); if ($credits->webappHasCredits($webapp->id, $cost)) { $credits->deductWebapp($webapp->id, 'post_video_upload', "Post #{$postId}"); $creditsUsed += $cost; } } } catch (\Throwable $e) {} try { if (!empty($content)) MemberActivityHooks::onPostCreated($user->sub, $webapp->id, $content, (int)$postId); } catch (\Throwable $e) {}
         try { if (!empty($content)) (new SpaceAutoReplyService())->handleNewPost($postId, $webapp->id, $user->sub); } catch (\Throwable $e) {}
         $post = $this->db->queryOne("SELECT p.*, COALESCE(p.display_name_override, u.name) as author_name, COALESCE(p.avatar_url_override, u.avatar_url) as author_avatar, u.role as author_role FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = ?", [$postId]);
         $isFounder = $this->isFounder((int)$user->sub, $webapp);
