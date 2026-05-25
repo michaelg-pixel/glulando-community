@@ -1,5 +1,7 @@
 /**
- * admin-home-smart-actions.js v5.5 LITE
+ * admin-home-smart-actions.js v5.6 LITE
+ * v5.6: Anleitung-Intro ueber den Karten (Admin weiss sofort was zu tun ist):
+ *   Text anpassen -> Freigeben, Push vs Post erklaert, Hinweis aufs Nachfragen.
  * v5.5: Post-Karten erstellen den Feed-Beitrag DIREKT (API.post /posts mit
  *   is_ai_generated:true), bleiben auf Home, Erfolgs-Toast. Kein Seitenwechsel
  *   mehr. Backend: PostController v4.14 setzt das Pflicht-Label "KI-generiert".
@@ -193,7 +195,10 @@ function renderCards(actions){
     wrap.className = 'ah-msg ah-msg-ai';
     wrap.id = 'sa-result';
     var inner = '<div class="ah-dot"></div><div class="ah-bub" style="max-width:94%;width:100%">' +
-        '<div class="sa-head">&#127919; ' + actions.length + ' Verkaufs-Chancen aus deinen Daten</div>';
+        '<div class="sa-head">&#127919; ' + actions.length + ' Verkaufs-Chancen aus deinen Daten</div>' +
+        '<div class="sa-intro">&#128161; <b>So nutzt du das:</b> Vorschlag-Text antippen &amp; anpassen, dann <b>Freigeben</b>.<br>' +
+        '&#128226; <b>Push</b> = Benachrichtigung an die gew\u00e4hlte Gruppe \u00b7 &#128221; <b>Post</b> = Beitrag im Feed (mit KI-Label).<br>' +
+        'Nicht passend? \u2192 <b>Verwerfen</b>. Mehr Ideen? Frag mich einfach unten im Chat.</div>';
     actions.forEach(function(a, i){
         var isPush = a.typ === 'push';
         var seg = (isPush && segOk(a.segment)) ? a.segment : 'all';
@@ -246,7 +251,7 @@ async function runSalesAnalysis(){
         if(actions && actions.length) renderCards(actions);
         else {
             var d = document.createElement('div'); d.className = 'ah-msg ah-msg-ai';
-            d.innerHTML = '<div class="ah-dot"></div><div class="ah-bub">Noch zu wenig Aktivit\u00e4t f\u00fcr belastbare Vorschl\u00e4ge. Sobald mehr Member aktiv sind, liefere ich konkrete Verkaufs-Chancen.</div>';
+            d.innerHTML = '<div class="ah-dot"></div><div class="ah-bub">Noch zu wenig Aktivit\u00e4t f\u00fcr belastbare Vorschl\u00e4ge. Sobald mehr Member aktiv sind, liefere ich konkrete Verkaufs-Chancen. Du kannst mich auch direkt fragen, z.B. \u201eSchreib mir einen Post f\u00fcr neue Member\u201c.</div>';
             msgs.appendChild(d);
         }
     } catch(err){
@@ -266,6 +271,8 @@ css.textContent = [
     '.ah-at-on{background:linear-gradient(135deg,#eef2ff,#e0e7ff);border-color:#6366f1;color:#4f46e5}',
     '.ah-at-ico{font-size:14px;line-height:1}.ah-at-label{line-height:1}',
     '.sa-head{font-weight:700;font-size:13px;margin-bottom:8px;color:#1e293b}',
+    '.sa-intro{font-size:11px;color:#475569;background:#f1f5f9;border-radius:8px;padding:8px 10px;margin-bottom:10px;line-height:1.7}',
+    '.sa-intro b{color:#1e293b}',
     '.sa-card{border:1px solid #e2e8f0;border-radius:10px;padding:10px;margin-bottom:8px;background:#fff}',
     '.sa-top{display:flex;align-items:center;gap:6px;margin-bottom:4px}',
     '.sa-badge{font-size:10px;font-weight:700;padding:2px 8px;border-radius:10px;background:#eef2ff;color:#4f46e5;flex-shrink:0}',
