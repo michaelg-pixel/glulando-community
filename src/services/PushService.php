@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — PushService v2.5
+ * glulando.de — PushService v2.6
+ * v2.6: + sendToSegment() — Broadcast an Member-Segment (all|active|inactive|ghost)
+ *        via JOIN users.last_login_at. Additiv, aendert sendToWebApp nicht.
  * v2.5: + send() Backward-Compat-Wrapper. Aeltere Aufrufer (bubble-enhanced-cron.php:
  *        Habit-Reminder, Scheduled Messages, Weekly Reports) rufen weiterhin
  *        $push->send($userId,$webappId,$body,$title,$url). Diese Methode existierte
@@ -224,6 +226,43 @@ class PushService
         $skipped = $totalSubs - count($subs);
 
         $result = $this->sendToSubscriptions($subs, $payload);
+        if ($skipped > 0) $result['skipped'] = $skipped;
+        return $result;
+    }
+
+    /**
+     * v2.6: Broadcast an ein Member-Segment.
+     * $segment: 'all' | 'active' (Login <=7d) | 'inactive' (Login >7d) | 'ghost' (nie eingeloggt).
+     * Filtert ueber users.last_login_at; respektiert zusaetzlich User-Preferences via $trigger.
+     */
+    public function sendToSegment(int $webappId, array $payload, ?string $trigger, string $segment = 'all'): array
+    {
+        $payload = $this->injectIcon($webappId, $payload);
+        $payload = $this->normalizeUmlauts($payload);
+
+        $cond = '';
+        if ($segment === 'inactive') {
+            $cond = " AND u.last_login_at IS NOT NULL AND u.last_login_at < (NOW() - INTERVAL 7 DAY)";
+        } elseif ($segment === 'active') {
+            $cond = " AND u.last_login_at >= (NOW() - INTERVAL 7 DAY)";
+        } elseif ($segment === 'ghost') {
+            $cond = " AND u.last_login_at IS NULL";
+        }
+        // 'all' (oder unbekannt) -> kein Zusatzfilter
+
+        $subs = $this->db->query(
+            "SELECT ps.* FROM push_subscriptions ps
+             JOIN users u ON u.id = ps.user_id
+             WHERE ps.webapp_id = ? AND u.status = 'active'" . $cond,
+            [$webappId]
+        );
+
+        $totalSubs = count($subs);
+        $subs = $this->filterByPreferences($subs, $trigger);
+        $skipped = $totalSubs - count($subs);
+
+        $result = $this->sendToSubscriptions($subs, $payload);
+        $result['segment'] = $segment;
         if ($skipped > 0) $result['skipped'] = $skipped;
         return $result;
     }
