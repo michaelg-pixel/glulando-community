@@ -1,6 +1,11 @@
 <?php
 /**
  * glulando.de — Autoresponder Service
+ * FIX 25.05.2026: subscribeMailjetList() sendet keine "Properties" (firstname/
+ *   lastname) mehr. Mailjet antwortete mit "Property not defined" (global), weil
+ *   diese Felder im Account nicht als Contact Metadata angelegt sind -> ganzer
+ *   Batch schlug fehl, Kontakt landete NICHT in der Liste. "Name" reicht.
+ *   (Gleicher Fix wie MailjetContactService v1.2.)
  * UPDATE 20.03.2026: + Quentn, CleverReach, Mailgun, rapidmail via AutoresponderExtProviders
  *
  * Unterstützte Anbieter (via email_provider in webapp_api_configs):
@@ -228,7 +233,13 @@ class AutoresponderService
     private function subscribeMailjetList(string $apiKey, string $apiSecret, string $listId, string $email, string $first, string $last): bool
     {
         if (empty($apiSecret)) return false;
-        $data = ['Action' => 'addnoforce', 'Contacts' => [['Email' => $email, 'Name' => trim("{$first} {$last}"), 'Properties' => ['firstname' => $first, 'lastname' => $last]]]];
+        // FIX 25.05.2026: KEINE "Properties" senden. firstname/lastname sind im
+        // Mailjet-Account nicht als Contact Metadata angelegt -> "Property not
+        // defined" -> ganzer Batch schlaegt fehl. "Name" (Standard-Feld) reicht.
+        $contact = ['Email' => $email];
+        $name = trim("{$first} {$last}");
+        if ($name !== '') $contact['Name'] = $name;
+        $data = ['Action' => 'addnoforce', 'Contacts' => [$contact]];
         $r = $this->httpPost("https://api.mailjet.com/v3/REST/contactslist/{$listId}/managemanycontacts", $data, ['Content-Type: application/json'], $apiKey . ':' . $apiSecret);
         return in_array($r['code'], [200, 201]);
     }
