@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — SeoGeneratorService v1.8
+ * glulando.de — SeoGeneratorService v1.9
  * Generiert eine Ratgeber-Seite (seo_pages) aus Keyword (+ optional YouTube-Video):
  *   0. Falls kein Video gesetzt: passendes aus seo_youtube_pool ziehen (Auto-Match)
  *   1. Content via Gemini (aus Transkript ODER Keyword) → strukturiertes JSON
@@ -10,28 +10,26 @@
  *   5. Passenden Freebie-Videokurs aus Bibliothek zuordnen (zusätzlich zum PDF)
  *   6. PDF-Freebie (Lead-Magnet) generieren → freebie_ref setzen
  *
+ * v1.9 25.05.2026:
+ *   - Pillar bekommt KEINEN statischen "Verwandte Artikel"-Block mit Links zu
+ *     eigenen Kindern mehr. Grund: Die Silo-View rendert die Kinder-Longtails
+ *     ohnehin dynamisch als Karten-Grid (immer live-aktuell). Ein eingefrorener
+ *     Block zeigte nach Keyword-Dedup/Aufräumen auf tote/gedraftete Seiten.
+ *     Pillar erhält stattdessen 3 stabile Silo-Brücken-Links (andere Silos) →
+ *     Quality-Gate (>=3 Links) bleibt erfüllt, ohne kannibalisierende Selbst-
+ *     /Permutationslinks. Longtails unverändert (Hub + Geschwister), werden
+ *     beim Rendern via RatgeberController::fixInternalLinks() live-gefiltert.
  * v1.8 24.05.2026:
- *   - Pillar bevorzugt jetzt page_type='top' (Hub-Ebene) bei der internen
- *     Verlinkung → gezielte Link-Kaskade statt Streuung. Reines ORDER-BY-Tuning;
- *     identisches Verhalten wenn (noch) keine 'top'-Seiten existieren (Fallback
- *     auf id ASC wie bisher). Kein Eingriff in Longtail-/Geschwister-Logik.
+ *   - Pillar bevorzugt page_type='top' bei interner Verlinkung (Link-Kaskade).
  * v1.7 24.05.2026:
- *   - injectInternalLinks GARANTIERT jetzt >=3 interne Links: Hub + bis zu 3
- *     Geschwister, und falls das zu wenig ist (dünnes Silo), Fallback auf die
- *     Ratgeber-Übersicht (/ratgeber/) + eine Silo-Brücke. Kein <3-Links mehr.
- *   - Pillar-aware: page_type='pillar' behält leeren slug (Silo-Root-URL) und
- *     verlinkt auf seine Kinder (Longtails) statt auf einen Hub. Prompt fordert
- *     für Pillar >=1800 Wörter.
- *   - Quality-Gate: <3 interne Links ist jetzt HARD-FAIL (Backstop; greift in
- *     der Praxis nicht, weil die Injektion >=3 garantiert).
- *   - schreibt word_count in seo_pages (für §3a-Längensteuerung / Reports).
- * v1.6 23.05.2026: BUGFIXES (UTF-8-Wortzählung, MIN_WORDS 900, Pillar-Link
- *     immer, maxOutputTokens 16384, meta null-safe).
- * v1.5 23.05.2026: + YouTube-Pool-Auto-Match via SeoYoutubeMatchService.
- * v1.4 23.05.2026: + PDF-Freebie-Generierung via SeoPdfFreebieService.
- * v1.3 23.05.2026: + Freebie-Kurs-Matching via SeoFreebieMatchService.
- * v1.2 23.05.2026: + Aktuelles Jahr (date('Y')) dynamisch im Prompt.
- * v1.1 23.05.2026: + Stil-Verankerung (Direkt/Story ohne Hype, YMYL-sicher).
+ *   - injectInternalLinks GARANTIERT >=3 interne Links. Pillar-aware (leerer slug).
+ *   - Quality-Gate: <3 interne Links Hard-Fail. word_count persistiert.
+ * v1.6 23.05.2026: BUGFIXES (UTF-8-Wortzählung, MIN_WORDS 900, maxOutputTokens 16384).
+ * v1.5 23.05.2026: + YouTube-Pool-Auto-Match.
+ * v1.4 23.05.2026: + PDF-Freebie-Generierung.
+ * v1.3 23.05.2026: + Freebie-Kurs-Matching.
+ * v1.2 23.05.2026: + Aktuelles Jahr dynamisch im Prompt.
+ * v1.1 23.05.2026: + Stil-Verankerung (YMYL-sicher).
  *
  * Eigenständig — wird von Cron/SuperAdmin angestoßen. Berührt keinen Altcode.
  * webappId default 1 = Michaels primäre Community (Plattform-Keys, nicht geblockt).
@@ -334,20 +332,36 @@ class SeoGeneratorService
         $links = [];
 
         if ($isPillar) {
-            // Pillar/Hub: bevorzugt die 'top'-Hub-Seiten, dann weitere Longtails
-            // (Topical Authority, gezielte Link-Kaskade statt blinder Streuung).
-            // ORDER BY priorisiert page_type='top'; ohne 'top'-Seiten = wie bisher (id ASC).
-            $children = $this->db->query(
-                "SELECT slug, h1, keyword FROM seo_pages
-                 WHERE silo = ? AND id != ? AND slug IS NOT NULL AND slug != ''
-                   AND page_type <> 'pillar'
-                 ORDER BY (page_type = 'top') DESC, id ASC LIMIT 12",
-                [$silo, $page->id]
-            );
-            foreach (($children ?: []) as $c) {
-                $label = $c->h1 ?: $c->keyword;
-                $links[] = "- [{$label}](/ratgeber/{$silo}/{$c->slug})";
+            // Pillar/Hub: KEINE statischen Links zu eigenen Kindern. Die Silo-View
+            // rendert die Kinder-Longtails dynamisch als Karten-Grid (immer live).
+            // Stattdessen 3 STABILE Silo-Brücken-Links (andere Silos) -> erfüllt das
+            // Quality-Gate (>=3 Links) dauerhaft, ohne dass Dedup/Aufräumen je tote
+            // Links im Pillar-Text erzeugt. Bevorzugt Silos mit Live-Seiten.
+            $others = $this->db->query(
+                "SELECT silo, COUNT(*) AS n FROM seo_pages
+                 WHERE silo <> ? AND status='live' AND silo IS NOT NULL
+                 GROUP BY silo ORDER BY n DESC LIMIT 3",
+                [$silo]
+            ) ?: [];
+            foreach ($others as $o) {
+                $label = ucwords(str_replace('-', ' ', $o->silo));
+                $links[] = "- [Ratgeber: {$label}](/ratgeber/{$o->silo}/)";
             }
+            // Auffüllen aus KNOWN_SILOS, falls noch keine anderen Silos live sind.
+            if (count($links) < self::MIN_INTERNAL_LINKS) {
+                foreach (self::KNOWN_SILOS as $s) {
+                    if ($s === $silo) continue;
+                    $label = ucwords(str_replace('-', ' ', $s));
+                    $entry = "- [Ratgeber: {$label}](/ratgeber/{$s}/)";
+                    if (!in_array($entry, $links, true)) $links[] = $entry;
+                    if (count($links) >= self::MIN_INTERNAL_LINKS) break;
+                }
+            }
+            // Letzter Fallback: Übersicht (zählt als interner /ratgeber/-Link).
+            if (count($links) < self::MIN_INTERNAL_LINKS) {
+                $links[] = "- [Alle Ratgeber im Überblick](/ratgeber/)";
+            }
+            return $md . "\n\n## Weitere Themen\n" . implode("\n", $links) . "\n";
         } else {
             // Longtail: Pillar-Hub (immer) + bis zu 3 Geschwister.
             $links[] = "- [Übersicht: " . ucwords(str_replace('-', ' ', $silo)) . "](/ratgeber/{$silo}/)";
