@@ -1,5 +1,8 @@
 /**
- * admin-home-smart-actions.js v5.4 LITE
+ * admin-home-smart-actions.js v5.5 LITE
+ * v5.5: Post-Karten erstellen den Feed-Beitrag DIREKT (API.post /posts mit
+ *   is_ai_generated:true), bleiben auf Home, Erfolgs-Toast. Kein Seitenwechsel
+ *   mehr. Backend: PostController v4.14 setzt das Pflicht-Label "KI-generiert".
  * v5.4: Segmentierung — Push-Aktionen tragen ein Segment (all|active|inactive|
  *   ghost). Karte zeigt Zielgruppe, Versand via GlPush.broadcast({segment}).
  *   Backend: PushController v2.9 -> PushService::sendToSegment (last_login_at).
@@ -157,11 +160,25 @@ if(!window._saClickBound){
             return;
         }
 
-        /* POST: Text in Composer uebergeben (Label setzt der Post-Flow) */
-        try { if(navigator.clipboard) navigator.clipboard.writeText(txt); } catch(_){}
-        try { localStorage.setItem('gl_composer_draft', txt); } catch(_){}
-        if(typeof Toast !== 'undefined') Toast.show('&#9989; Text \u00fcbernommen \u2014 im Composer einf\u00fcgen &amp; senden');
-        Router.navigate('/dashboard');
+        /* POST: direkt im Feed erstellen, mit KI-Label, auf Home bleiben */
+        go.disabled = true; go.textContent = 'Poste...';
+        API.post('/posts', { content: txt, is_ai_generated: true })
+            .then(function(r){
+                var post = r && (r.post || (r.data && r.data.post));
+                var ok = post || (r && r.success === true);
+                var failed = r && (r.error || r.success === false);
+                if(ok && !failed){
+                    if(typeof Toast !== 'undefined') Toast.success('\u2705 Beitrag ver\u00f6ffentlicht (mit KI-Label)');
+                    card.remove();
+                } else {
+                    if(typeof Toast !== 'undefined') Toast.error((r && (r.error || r.message)) || 'Beitrag konnte nicht erstellt werden');
+                    go.disabled = false; go.innerHTML = '&#9989; Freigeben &amp; ver\u00f6ffentlichen';
+                }
+            })
+            .catch(function(){
+                if(typeof Toast !== 'undefined') Toast.error('Fehler beim Ver\u00f6ffentlichen');
+                go.disabled = false; go.innerHTML = '&#9989; Freigeben &amp; ver\u00f6ffentlichen';
+            });
     }, true);
 }
 
@@ -181,7 +198,7 @@ function renderCards(actions){
         var isPush = a.typ === 'push';
         var seg = (isPush && segOk(a.segment)) ? a.segment : 'all';
         var badge = isPush ? '&#128276; Push' : '&#128221; Post';
-        var goLabel = isPush ? '&#9989; Freigeben &amp; senden' : '&#9989; Freigeben &amp; uebernehmen';
+        var goLabel = isPush ? '&#9989; Freigeben &amp; senden' : '&#9989; Freigeben &amp; ver\u00f6ffentlichen';
         inner += '<div class="sa-card" data-i="' + i + '">' +
             '<div class="sa-top"><span class="sa-badge">' + badge + '</span>' +
                 '<span class="sa-title">' + H.esc(a.titel||'Aktion') + '</span></div>' +
