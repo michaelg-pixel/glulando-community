@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Ratgeber-Seite (SSR) v1.9
+ * glulando.de — Ratgeber-Seite (SSR) v2.0
+ * v2.0 25.05.2026: + YouTube-Embed. Wenn seo_pages.youtube_url gesetzt ist,
+ *       wird das Video nach dem Artikeltext (vor dem Tool) als lazy-load
+ *       iframe ausgegeben. Privacy-Mode (youtube-nocookie.com) fuer DACH-DSGVO,
+ *       responsive 16:9, mobil-safe. Conditional: ohne youtube_url kein Block.
+ *       Schliesst die Luecke ggue. Master-Plan §3 (Embed war nicht umgesetzt).
  * v1.9 24.05.2026: + Bonus-Videokurs-Vorschau (Thumbnail + Titel) in der
  *       Opt-in-Box, wenn ein passender Freebie-Kurs gematcht ist
  *       (freebie_course_id). Visueller Conversion-Hebel. Conditional +
@@ -148,6 +153,14 @@ if (!empty($page->freebie_course_id)) {
     catch (\Throwable $e) { $bonusCourse = null; }
 }
 
+// YouTube-Embed (v2.0): nur wenn youtube_url gesetzt. 11-stellige Video-ID aus
+// allen gaengigen URL-Formen extrahieren. Ohne Treffer kein Embed.
+$ytId = '';
+if (!empty($page->youtube_url)
+    && preg_match('~(?:v=|youtu\.be/|embed/|shorts/|live/)([A-Za-z0-9_-]{11})~', $page->youtube_url, $ym)) {
+    $ytId = $ym[1];
+}
+
 // Tool-Einbettung (v1.4): tool_key (Override) ODER Silo-Default-Tool.
 // file_exists-Schutz: fehlt die Tool-Datei, wird nichts gerendert.
 $siloToolMap = [
@@ -240,6 +253,11 @@ require __DIR__ . '/marketing/_layout-start.php';
 .rg-table tr:last-child td{border-bottom:0}
 /* KI-Transparenzhinweis (EU AI Act Art. 50) — dezent, dem Inhalt zugeordnet */
 .rg-aihint{font-size:12.5px;line-height:1.5;color:var(--mute);margin:22px 0 0;padding-top:14px;border-top:1px solid var(--border)}
+/* YouTube-Embed (v2.0): responsive 16:9, lazy, mobil-safe */
+.rg-video{margin:36px 0}
+.rg-video h2{font-size:1.5rem;margin:0 0 14px;scroll-margin-top:80px}
+.rg-video-frame{position:relative;width:100%;aspect-ratio:16/9;border-radius:var(--r);overflow:hidden;border:1px solid var(--border);background:#000}
+.rg-video-frame iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
 .rg-tool{margin:36px 0}
 .rg-tool h2{font-size:1.5rem;margin:0 0 14px;scroll-margin-top:80px}
 .rg-tool iframe{display:block;width:100%;border:1px solid var(--border);border-radius:var(--r);background:#fff;height:880px;max-height:92vh}
@@ -312,6 +330,19 @@ require __DIR__ . '/marketing/_layout-start.php';
 
   <!-- KI-Transparenzhinweis (EU AI Act Art. 50 Abs. 4) -->
   <p class="rg-aihint">Hinweis: Die Inhalte dieser Seite wurden mithilfe von Künstlicher Intelligenz erstellt.</p>
+
+  <?php if ($ytId): ?>
+  <!-- YouTube-Embed (lazy, Privacy-Mode youtube-nocookie für DACH-DSGVO) -->
+  <section class="rg-video" aria-label="Video zum Thema">
+    <h2>Video zum Thema</h2>
+    <div class="rg-video-frame">
+      <iframe src="https://www.youtube-nocookie.com/embed/<?= htmlspecialchars($ytId) ?>"
+              title="Video: <?= htmlspecialchars($h1) ?>" loading="lazy"
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+              referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+    </div>
+  </section>
+  <?php endif; ?>
 
   <?php if ($hasTool): ?>
   <!-- Interaktives Tool (Linkmagnet, iframe auf statische Tool-Schablone) -->
