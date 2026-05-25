@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — RatgeberController v1.2
+ * glulando.de — RatgeberController v1.3
  *
  * SSR-Controller für SEO-Ratgeber-Seiten unter glulando.de/ratgeber/...
  * Eigenständig — wird aus public/index.php via preg_match dispatcht.
@@ -12,14 +12,16 @@
  *
  * Nur status='live' wird ausgeliefert (Entwürfe bleiben unsichtbar).
  *
- * v1.2 25.05.2026: + fixInternalLinks(). Interne Ratgeber-Links im content_md
- *      werden vor dem Rendern gegen den aktuellen live-Bestand geprueft.
- *      Tote Longtail-Links (Ziel nicht mehr live, z.B. nach Dedup/Aufraeumen)
- *      werden auf den Silo-Hub umgebogen; ist auch der Silo leer, bleibt nur
- *      der Linktext. Verhindert 404-Links nach Keyword-Bereinigung. Greift
- *      automatisch auf allen (auch zukuenftigen) Seiten.
- * v1.1 24.05.2026: silo() lädt optionale Pillar-Seite (page_type='pillar',
- *      slug='') separat und schließt sie aus der Longtail-Liste aus.
+ * v1.3 25.05.2026: fixInternalLinks() gehärtet.
+ *      - Tote Longtail-Links (Ziel nicht live) → nur noch LINKTEXT (kein <a>),
+ *        nicht mehr auf den Hub umgebogen. Verhindert, dass ein alter
+ *        "Verwandte Artikel"-Block zu vielen identischen Hub-Links kollabiert.
+ *      - SELF-Links (Seite verlinkt auf sich selbst, z.B. Permutation in der
+ *        eigenen Liste) → ebenfalls nur Linktext. Dafür kennt die Methode jetzt
+ *        den eigenen silo/slug ($currentKey).
+ *      - Echte Silo-Hub-Links (kein slug) auf erreichbaren Hub bleiben erhalten.
+ * v1.2 25.05.2026: + fixInternalLinks() (tote Links nach Dedup abfangen).
+ * v1.1 24.05.2026: silo() lädt optionale Pillar-Seite separat.
  * v1.0: Initial.
  */
 
@@ -45,7 +47,7 @@ class RatgeberController
         );
         if (!$page || empty($page->content_md)) { $this->notFound(); return; }
 
-        $page->content_md = $this->fixInternalLinks($page->content_md);
+        $page->content_md = $this->fixInternalLinks($page->content_md, $silo . '/' . $slug);
 
         header('Content-Type: text/html; charset=UTF-8');
         header('Cache-Control: public, max-age=300, s-maxage=600');
@@ -63,7 +65,8 @@ class RatgeberController
             [$silo]
         );
         if ($pillar && !empty($pillar->content_md)) {
-            $pillar->content_md = $this->fixInternalLinks($pillar->content_md);
+            // Pillar hat leeren slug → eigener Key = "{silo}/" (für Self-Link-Check).
+            $pillar->content_md = $this->fixInternalLinks($pillar->content_md, $silo . '/');
         }
 
         // Longtails (Pillar ausgeschlossen).
@@ -101,13 +104,16 @@ class RatgeberController
     }
 
     /**
-     * Neutralisiert tote interne Ratgeber-Links im content_md.
-     *  - Longtail-Link auf live-Seite  → unverändert
-     *  - Ziel nicht live, Silo-Hub aber erreichbar → auf /ratgeber/{silo}/
-     *  - Silo komplett ohne live-Content → nur Linktext (kein <a>)
+     * Neutralisiert problematische interne Ratgeber-Links im content_md.
+     *  - Longtail-Link auf live-Seite (nicht self) → unverändert
+     *  - echter Silo-Hub-Link (kein slug) auf erreichbaren Hub → unverändert
+     *  - Self-Link (zeigt auf die gerade gerenderte Seite) → nur Linktext
+     *  - totes Ziel (nicht live) → nur Linktext
      * Externe Links und Anker bleiben unberührt.
+     *
+     * @param string $currentKey  "silo/slug" der aktuellen Seite (Pillar: "silo/")
      */
-    private function fixInternalLinks(string $md): string
+    private function fixInternalLinks(string $md, string $currentKey = ''): string
     {
         if ($md === '' || strpos($md, '/ratgeber/') === false) return $md;
 
@@ -121,18 +127,21 @@ class RatgeberController
 
         return preg_replace_callback(
             '#\[([^\]]+)\]\(/ratgeber/([a-z0-9\-]+)/([a-z0-9\-]*)\)#i',
-            function ($m) use ($liveSet, $liveSilos) {
+            function ($m) use ($liveSet, $liveSilos, $currentKey) {
                 $text = $m[1];
                 $s    = strtolower($m[2]);
                 $slug = strtolower($m[3]);
-                // Longtail-Link auf live-Seite → unverändert lassen
-                if ($slug !== '' && isset($liveSet[$s . '/' . $slug])) return $m[0];
-                // Reiner Silo-Hub-Link (kein slug) auf erreichbaren Hub → behalten
-                if ($slug === '' && isset($liveSilos[$s])) return $m[0];
-                // Ziel tot, aber Silo-Hub erreichbar → auf Hub umbiegen
-                if (isset($liveSilos[$s])) return '[' . $text . '](/ratgeber/' . $s . '/)';
-                // Silo komplett leer → nur Linktext behalten
-                return $text;
+                $key  = $s . '/' . $slug;
+
+                // Self-Link (zeigt auf die aktuelle Seite) → nur Text.
+                if ($key === $currentKey) return $text;
+
+                if ($slug !== '') {
+                    // Longtail-Link: nur behalten, wenn Ziel live ist; sonst nur Text.
+                    return isset($liveSet[$key]) ? $m[0] : $text;
+                }
+                // Silo-Hub-Link (kein slug): behalten, wenn Hub live-Content hat; sonst Text.
+                return isset($liveSilos[$s]) ? $m[0] : $text;
             },
             $md
         );
