@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — SeoAutoPilotService v1.1
+ * glulando.de — SeoAutoPilotService v1.2
  *
  * Voll-automatischer SEO-Motor (täglicher Cron). Pro Lauf:
  *   1. Discovery: zu wenig Keyword-Vorrat im Silo? → DataForSEO holt Longtails
@@ -9,18 +9,24 @@
  *   4. Google-Ping je live-Seite (best-effort, no-op ohne Service-Account)
  *
  * v1.1 23.05.2026: + Google Indexing-Ping je live-Seite.
+ * v1.2 26.05.2026: Generierung respektiert jetzt die Reihenfolge der Fokus-Silos
+ *   (CSV = Priorität). Erstes Silo wird zuerst komplett abgearbeitet, bevor das
+ *   nächste drankommt (FIELD-Ordering). Vorher: round-robin nach Suchvolumen über
+ *   alle Fokus-Silos → widersprach der Fokus-Regel (Master-Plan §8, "ein Silo
+ *   dominieren statt mehrere halb bespielen"). Innerhalb eines Silos weiterhin
+ *   nach Volumen absteigend.
  *
  * SICHERUNGEN (Master-Plan §8 — Penalty-Schutz):
  *   - Not-Aus: platform_settings seo_autopilot_enabled = 'false' → kompletter Stopp
  *   - Tages-Limit: seo_autopilot_pages_per_day (Default 8) — kein Massen-Dump
- *   - Fokus: seo_autopilot_silos (CSV) — nur diese Silos, nicht alle parallel
+ *   - Fokus: seo_autopilot_silos (CSV) — nur diese Silos, in dieser Reihenfolge
  *   - Publish-Schalter: seo_autopilot_publish ('false' → alles bleibt Entwurf)
  *   - File-Lock: kein Parallel-Lauf (daily + lazy könnten überlappen)
  *   - DataForSEO fehlt → Discovery wird übersprungen, Generierung läuft mit Vorrat
  *
  * Steuerung über platform_settings (vom SuperAdmin-Tab editierbar):
  *   seo_autopilot_enabled       'true'|'false'
- *   seo_autopilot_silos         'silo1,silo2'
+ *   seo_autopilot_silos         'silo1,silo2'  (Reihenfolge = Priorität)
  *   seo_autopilot_pages_per_day '8'
  *   seo_autopilot_publish       'true'|'false'
  *   seo_autopilot_seeds         JSON {silo: "seed keyword"}
@@ -54,7 +60,7 @@ class SeoAutoPilotService
         if (!$fp || !flock($fp, LOCK_EX | LOCK_NB)) { if ($fp) fclose($fp); return $out; }
 
         try {
-            $silos = array_filter(array_map('trim', explode(',', (string)$this->setting('seo_autopilot_silos'))));
+            $silos = array_values(array_filter(array_map('trim', explode(',', (string)$this->setting('seo_autopilot_silos')))));
             $perDay = max(1, (int)$this->setting('seo_autopilot_pages_per_day', '8'));
             $doPublish = $this->setting('seo_autopilot_publish', 'true') !== 'false';
             $seeds = json_decode((string)$this->setting('seo_autopilot_seeds', '{}'), true) ?: [];
@@ -73,17 +79,20 @@ class SeoAutoPilotService
                 }
             }
 
-            // 2) Generierung — Tages-Limit über alle Fokus-Silos, ältester Vorrat zuerst
-            $gen = new SeoGeneratorService(self::PLATFORM_WEBAPP_ID);
+            // 2) Generierung — Tages-Limit über alle Fokus-Silos.
+            //    Priorität = Reihenfolge im CSV (FIELD): erstes Silo zuerst komplett
+            //    abarbeiten, dann nächstes. Innerhalb eines Silos: Volumen absteigend.
             $placeholders = implode(',', array_fill(0, count($silos), '?'));
+            $fieldArgs    = implode(',', array_fill(0, count($silos), '?'));
             $pending = $this->db->query(
                 "SELECT id, silo, slug FROM seo_pages
                  WHERE status = 'keyword_ready' AND silo IN ({$placeholders})
-                 ORDER BY (search_volume IS NULL), search_volume DESC, id ASC
+                 ORDER BY FIELD(silo, {$fieldArgs}), (search_volume IS NULL), search_volume DESC, id ASC
                  LIMIT {$perDay}",
-                array_values($silos)
+                array_merge($silos, $silos)
             );
 
+            $gen = new SeoGeneratorService(self::PLATFORM_WEBAPP_ID);
             foreach (($pending ?: []) as $p) {
                 try {
                     $res = $gen->generatePage((int)$p->id);
