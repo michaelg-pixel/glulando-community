@@ -1,6 +1,16 @@
 /**
- * community-poll-render.js v2.5 (25.05.2026)
+ * community-poll-render.js v2.6 (26.05.2026)
  *
+ * v2.6: RACE-FIX — Umfrage wurde im Composer angehaengt (Toast "angehaengt"),
+ *       erschien aber nie im Feed/Space. Ursache: member-wa-feed-cards-patch
+ *       sendPost() ruft loadCards() (Feed-Reload) SOFORT nach API.post('/posts'),
+ *       der Poll-Hook (admin-poll-post-btn) setzt die Umfrage aber erst DANACH
+ *       asynchron via /set. Der Render-Scan fragt waehrend des Reloads
+ *       GET /polls/{id} -> noch keine Umfrage -> _cache[pid]=false (STICKY) ->
+ *       Post wird dauerhaft uebersprungen, auch nachdem /set durchlief.
+ *       Fix: oeffentliche window.GLPollRender.refresh(pid) (loescht false-Cache +
+ *       rendert gezielt, mit Retries). admin-poll-post-btn ruft sie nach
+ *       erfolgreichem /set auf. Kein UI-Eingriff, kein Loop.
  * v2.5: WA-FEED FIX — Member-Feed (member-wa-feed-cards-patch.js) rendert Cards
  *       mit .wfc-* Klassen. Der Anker-Selektor kannte nur alte Layouts
  *       (.wa-meta/.cf-card-*/.post-actions) -> in der wfc-Card kein Treffer ->
@@ -69,7 +79,7 @@ if (!document.getElementById('app-pollr-css')) {
     document.head.appendChild(s);
 }
 
-console.log('[poll-render] v2.5 loaded');
+console.log('[poll-render] v2.6 loaded');
 
 function isDarkContext(node){ return !!(node && node.closest && node.closest('.wa-bubble-wrap')); }
 function pct(part, total){ if (!total) return 0; return Math.round((part / total) * 100); }
@@ -239,6 +249,26 @@ function scan(eager){
     return processed;
 }
 
+/* v2.6: Gezielter Refresh nach dem nachtraeglichen /set (Race-Fix).
+   Loescht den (ggf. sticky-falschen) false-Cache und rendert den einen Post,
+   mit Retries falls die Card waehrend eines Feed-Reloads noch nicht im DOM ist.
+   No-op sobald eine Poll-Box existiert -> kein Flackern, keine Schleife. */
+function refreshPost(pid){
+    pid = parseInt(pid, 10); if (!pid) return;
+    function go(){
+        var card = document.querySelector('[data-post-id="'+pid+'"]');
+        if (!card) return;
+        if (card.querySelector('.poll-box[data-post-id="'+pid+'"]')) return; // schon gerendert
+        delete _cache[pid]; delete _checking[pid];
+        loadAndRender(card, pid);
+    }
+    go();
+    setTimeout(go, 400);
+    setTimeout(go, 1200);
+    setTimeout(go, 2500);
+}
+window.GLPollRender = { refresh: refreshPost };
+
 (function hookAPI(){
     if (typeof API === 'undefined' || !API.get) { setTimeout(hookAPI, 200); return; }
     if (API._pollScanHooked) return;
@@ -318,5 +348,5 @@ setInterval(function(){
     });
 }, 20000);
 
-console.log('[poll-render] v2.5 ready');
+console.log('[poll-render] v2.6 ready');
 })();
