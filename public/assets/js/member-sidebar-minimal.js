@@ -1,5 +1,8 @@
 /**
- * glulando — Member Sidebar Minimal v2.7
+ * glulando — Member Sidebar Minimal v2.8
+ * v2.8: /feed, /support, /rewards in alwaysShow — bei Push-Deeplink (/posts/:id)
+ *       ist State.features noch nicht geladen, dadurch wurden die Lite-Core-Links
+ *       faelschlich versteckt → leerer Burger-Drawer. Lite-Core ist immer sichtbar.
  * v2.7: /my-plugins immer sichtbar (Meine Plugins — WP-Plugin-Downloads)
  * v2.6: /credits entfernt — Members kaufen keine Credits mehr
  * v2.5: /profile immer sichtbar (Member-Profil)
@@ -17,21 +20,19 @@ const _memberMinInterval = setInterval(() => {
     const role = typeof State !== 'undefined' && State.user?.role;
     if (!role || role === 'admin' || role === 'superadmin') return;
 
-    // Immer sichtbar
-    const alwaysShow = ['/dashboard', '/chat', '/messages', '/spaces', '/member/habits',
-        '/challenges', '/community-faq', '/peer-reviews', '/profile', '/my-plugins'];
+    // Immer sichtbar (Lite-Core + Community-Features)
+    const alwaysShow = ['/dashboard', '/feed', '/chat', '/messages', '/spaces', '/support',
+        '/rewards', '/member/habits', '/challenges', '/community-faq', '/peer-reviews',
+        '/profile', '/my-plugins'];
 
     // Feature-abhaengig (Credits entfernt — Members zahlen keine Credits)
     const featureMap = {
-        '/feed':           'community',
         '/courses':        'courses',
         '/webinars':       'webinars',
         '/content':        'contentflow',
         '/crm':            'smart_crm',
         '/affiliate':      'affiliate',
         '/booking':        'smart_booking',
-        '/support':        'member_support',
-        '/rewards':        'gamification',
         '/coaching':       'coaching_1on1',
         '/group-coaching': 'group_coaching',
     };
