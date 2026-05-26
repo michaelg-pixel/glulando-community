@@ -1,6 +1,8 @@
 /**
- * member-wa-space-composer-extras.js v1.0
- * Bringt Video-Link + Umfrage in den Space-Composer (#sf-composer).
+ * member-wa-space-composer-extras.js v1.1
+ * v1.1 (26.05.2026): Video-UPLOAD (#sf-vid) wird im Space-Composer entfernt.
+ *      Admin darf KEINE Videos hochladen, nur Video-LINK hinterlegen.
+ * v1.0: Bringt Video-Link + Umfrage in den Space-Composer (#sf-composer).
  *  - Video-Link: eigener Embed-Dialog, haengt media_url nur im Space an /posts.
  *  - Umfrage: dieser Button traegt .wce-btn[data-wce-pos=left] -> der bestehende
  *    admin-poll-post-btn.js-Observer haengt seinen Umfrage-Button automatisch
@@ -56,11 +58,14 @@ function showDialog(){
  setTimeout(function(){inp.focus();},50);
 }
 
-/* Video-Link-Button in den Space-Composer einhaengen (dient zugleich als
-   wce-Anker fuer admin-poll-post-btn.js -> Umfrage). */
+/* Video-Link-Button einhaengen + Video-UPLOAD entfernen.
+   Der Button dient zugleich als wce-Anker fuer admin-poll-post-btn.js (Umfrage). */
 function injectAnchor(){
  var comp=document.getElementById('sf-composer');
  if(!comp||comp.style.display==='none')return;
+ /* Video-Upload dauerhaft entfernen (nur Link erlaubt) */
+ var vid=comp.querySelector('#sf-vid');
+ if(vid){var lbl=vid.closest('label');(lbl||vid).remove();}
  var btns=comp.querySelector('.wfc-comp-btns');if(!btns)return;
  if(comp.querySelector('#scv-vbtn'))return;
  var b=document.createElement('button');
@@ -92,5 +97,5 @@ setInterval(function(){
  if(_embed){var c=document.getElementById('sf-composer');if(!c||c.style.display==='none')_embed=null;}
 },600);
 
-console.log('[scv] v1.0 ready');
+console.log('[scv] v1.1 ready');
 })();
