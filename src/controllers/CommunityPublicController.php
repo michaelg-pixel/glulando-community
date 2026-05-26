@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — CommunityPublicController v1.0
+ * glulando.de — CommunityPublicController v1.1
  *
  * SSR öffentliches Community-Schaufenster unter glulando.de/c/{tenant}/...
  * Eigenständig — wird aus public/index.php via preg_match dispatcht (Marketing-
@@ -18,6 +18,8 @@
  *      starten leere/junge Communities sicher auf noindex.
  *
  * webapp_id=1 (Michaels eigene Community) ist komplett ausgenommen.
+ *
+ * v1.1 26.05.2026: slugify() — sinnlose No-Op-preg_replace-Zeile entfernt (Bug-Check).
  */
 
 namespace Glulando\Controllers;
@@ -123,7 +125,6 @@ class CommunityPublicController
         $s = mb_strtolower(strip_tags($text));
         $s = strtr($s, ['ä'=>'ae','ö'=>'oe','ü'=>'ue','ß'=>'ss']);
         $s = trim(preg_replace('/[^a-z0-9]+/', '-', $s), '-');
-        $s = preg_replace('/(-[^-]+)/', '$1', $s); // no-op safe
         return substr($s, 0, 60) ?: 'beitrag';
     }
 
