@@ -1,23 +1,20 @@
 <?php
 /**
- * Poll Post Controller v1.4
- * v1.4: FIX getWebApp() — loeste die Webapp ueber users.tenant_id (LIMIT 1) auf.
- *       Bei Communities deren Member einen ANDEREN Home-tenant_id haben als die
- *       Webapp (Additional Communities / geteilter Tenant, z.B. yoga333: Webapp
- *       89/tenant 91, Member aber tenant_id 1) lieferte das die FALSCHE Webapp
- *       (1 statt 89). Folge: get() verglich post.webapp_id(89) != webapp.id(1)
- *       -> 403 -> Frontend cachte d.options=undefined als false -> Umfragen
- *       wurden NIE gerendert, obwohl korrekt in posts.metadata.poll gespeichert.
- *       Fix: $GLOBALS['webapp_id'] (von TenantMiddleware aus der Subdomain
- *       gesetzt, autoritativ — wie DashboardFeedController) als Primaerquelle,
- *       Fallback active_webapp_id, dann alte tenant-Aufloesung. Tenant-Isolation
- *       bleibt erhalten, da get()/vote() weiterhin post.webapp_id == webapp.id pruefen.
- * v1.3: get() — wenn kein Poll am Post: 200 + {has_poll:false} statt 404
- *       → stoppt Console-Spam beim Feed-Scan (Frontend prüft d.options und cached)
- *       Backward-compatible: Frontend-Check `if (!d || !d.options)` greift weiter
- * v1.2: color-Feld für Umfragen (whitelist purple|blue|green|pink|orange|teal),
- *       Default purple, abwärtskompatibel (alte Polls ohne color rendern lila).
- * v1.1: BUGFIX — Tenant-Isolation in get() und vote() (Cross-Tenant Lese-/Vote-Schutz)
+ * Poll Post Controller v1.5
+ * v1.5 (26.05.2026): CROSS-COMMUNITY-FIX (analog ScheduledPostController v3.3).
+ *       set()/get()/vote()/remove() loesten die Webapp ueber $GLOBALS['webapp_id']
+ *       (= Subdomain-Webapp) auf und verglichen post.webapp_id dagegen. Beim
+ *       Posten in eine ANDERE als die Subdomain-Webapp (z.B. Space-Post in
+ *       gl_last_community=90 auf community.glulando.de) schlug der Vergleich fehl
+ *       -> 403 beim Anhaengen (set) UND beim Rendern (get). Folge: Umfragen im
+ *       Space erschienen nie. Fix: Zugriff POST-BASIERT pruefen (assertPostAccess):
+ *       superadmin immer, sonst Tenant-Owner ODER Community-Member der
+ *       post.webapp_id. Tenant-Isolation bleibt erhalten (Member fremder
+ *       Communities erhalten weiterhin 403). getWebApp() entfaellt.
+ * v1.4: $GLOBALS['webapp_id'] als Primaerquelle (ersetzt durch v1.5).
+ * v1.3: get() — kein Poll am Post: 200 + {has_poll:false} statt 404.
+ * v1.2: color-Feld (whitelist purple|blue|green|pink|orange|teal), Default purple.
+ * v1.1: BUGFIX — Tenant-Isolation in get() und vote().
  * v1.0: Speichert Umfrage-Daten in posts.metadata.poll, Votes in post_poll_votes
  */
 
@@ -38,21 +35,16 @@ class PollPostController
     /**
      * GET /api/v1/community/polls/{id}
      * Liefert Poll-Daten + Vote-Counts + my_vote + color
-     * v1.3: Statt 404 bei "keine Umfrage" wird 200 + {has_poll:false} zurückgegeben,
-     *       um Console- und Server-Log-Spam beim Feed-Scan zu vermeiden.
      */
     public function get(array $params = []): void
     {
         $user = $this->getAuthUser();
-        $webapp = $this->getWebApp($user);
         $postId = (int)($params['id'] ?? 0);
         $post = $this->db->queryOne(
             "SELECT id, webapp_id, metadata FROM posts WHERE id = ?", [$postId]
         );
         if (!$post) { Response::success(['has_poll' => false]); return; }
-        if ((int)$post->webapp_id !== (int)$webapp->id) {
-            Response::error('Kein Zugang.', 403); return;
-        }
+        $this->assertPostAccess($user, $post);
 
         $meta = $post->metadata ? json_decode($post->metadata, true) : [];
         if (empty($meta['poll'])) { Response::success(['has_poll' => false]); return; }
@@ -78,7 +70,6 @@ class PollPostController
         $total = array_sum($counts);
         $expired = !empty($poll['expires_at']) && strtotime($poll['expires_at']) < time();
 
-        // v1.2: color zurückgeben (Default 'purple' falls nicht gesetzt)
         $color = (isset($poll['color']) && in_array($poll['color'], self::ALLOWED_COLORS, true))
             ? $poll['color'] : 'purple';
 
@@ -101,7 +92,6 @@ class PollPostController
     public function vote(array $params = []): void
     {
         $user = $this->getAuthUser();
-        $webapp = $this->getWebApp($user);
         $postId = (int)($params['id'] ?? 0);
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
         $optIdx = isset($input['option_idx']) ? (int)$input['option_idx'] : -1;
@@ -110,9 +100,7 @@ class PollPostController
             "SELECT id, webapp_id, metadata FROM posts WHERE id = ?", [$postId]
         );
         if (!$post) { Response::error('Post nicht gefunden.', 404); return; }
-        if ((int)$post->webapp_id !== (int)$webapp->id) {
-            Response::error('Kein Zugang.', 403); return;
-        }
+        $this->assertPostAccess($user, $post);
 
         $meta = $post->metadata ? json_decode($post->metadata, true) : [];
         $poll = $meta['poll'] ?? null;
@@ -159,20 +147,18 @@ class PollPostController
     {
         $user = $this->getAuthUser();
         $this->requireAdmin($user);
-        $webapp = $this->getWebApp($user);
         $postId = (int)($params['id'] ?? 0);
 
         $post = $this->db->queryOne(
             "SELECT id, webapp_id, metadata FROM posts WHERE id = ?", [$postId]
         );
         if (!$post) { Response::error('Post nicht gefunden.', 404); return; }
-        if ((int)$post->webapp_id !== (int)$webapp->id) { Response::error('Kein Zugang.', 403); return; }
+        $this->assertPostAccess($user, $post);
 
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
         $question = trim($input['question'] ?? '');
         $options = $input['options'] ?? [];
         $expiresAt = trim($input['expires_at'] ?? '');
-        // v1.2: color (whitelisted, Default 'purple')
         $colorRaw = trim((string)($input['color'] ?? 'purple'));
         $color = in_array($colorRaw, self::ALLOWED_COLORS, true) ? $colorRaw : 'purple';
 
@@ -215,14 +201,13 @@ class PollPostController
     {
         $user = $this->getAuthUser();
         $this->requireAdmin($user);
-        $webapp = $this->getWebApp($user);
         $postId = (int)($params['id'] ?? 0);
 
         $post = $this->db->queryOne(
             "SELECT id, webapp_id, metadata FROM posts WHERE id = ?", [$postId]
         );
         if (!$post) { Response::error('Post nicht gefunden.', 404); return; }
-        if ((int)$post->webapp_id !== (int)$webapp->id) { Response::error('Kein Zugang.', 403); return; }
+        $this->assertPostAccess($user, $post);
 
         $meta = $post->metadata ? json_decode($post->metadata, true) : [];
         unset($meta['poll']);
@@ -240,33 +225,27 @@ class PollPostController
     }
 
     /**
-     * v1.4: Webapp aus dem AKTUELLEN Community-Kontext aufloesen, nicht aus dem
-     * Home-tenant des Users. $GLOBALS['webapp_id'] wird von TenantMiddleware aus
-     * der Subdomain gesetzt und ist autoritativ (gleiche Quelle wie der Feed in
-     * DashboardFeedController). Verhindert das Fehl-Mapping bei Membern deren
-     * tenant_id nicht der Webapp entspricht. Tenant-Isolation bleibt erhalten,
-     * weil get()/vote()/set()/remove() post.webapp_id gegen webapp.id pruefen.
+     * v1.5: Post-basierte Zugriffspruefung (ersetzt getWebApp + starren
+     * webapp_id-Vergleich). Erlaubt Zugriff wenn: superadmin (global), ODER
+     * Tenant-Owner der post.webapp_id, ODER Community-Member der post.webapp_id.
+     * Wahrt Tenant-Isolation: Member fremder Communities -> 403.
      */
-    private function getWebApp(object $user): object
+    private function assertPostAccess(object $user, object $post): void
     {
-        $wid = (int)($GLOBALS['webapp_id'] ?? 0);
-        if (!$wid) {
-            $row = $this->db->queryOne("SELECT active_webapp_id FROM users WHERE id = ?", [$user->sub]);
-            if ($row && $row->active_webapp_id) $wid = (int)$row->active_webapp_id;
-        }
-        if ($wid) {
-            $w = $this->db->queryOne("SELECT id, tenant_id FROM webapps WHERE id = ? AND status = 'active'", [$wid]);
-            if ($w) return $w;
-        }
-        // Fallback: alte tenant-basierte Aufloesung
-        $w = $this->db->queryOne(
-            "SELECT w.id, w.tenant_id FROM webapps w
-             JOIN users u ON u.tenant_id = w.tenant_id
-             WHERE u.id = ? AND w.status = 'active' LIMIT 1",
-            [$user->sub]
+        $uid = (int)$user->sub;
+        $roleRow = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$uid]);
+        if (($roleRow->role ?? '') === 'superadmin') return;
+
+        $wid = (int)$post->webapp_id;
+        $ok = $this->db->queryOne(
+            "SELECT 1 AS ok FROM webapps w
+             WHERE w.id = ? AND w.status = 'active' AND (
+                EXISTS (SELECT 1 FROM users u WHERE u.id = ? AND u.tenant_id = w.tenant_id)
+                OR EXISTS (SELECT 1 FROM user_community_memberships m WHERE m.user_id = ? AND m.webapp_id = w.id)
+             ) LIMIT 1",
+            [$wid, $uid, $uid]
         );
-        if (!$w) { Response::error('Keine aktive WebApp.', 404); exit; }
-        return $w;
+        if (!$ok) { Response::error('Kein Zugang.', 403); exit; }
     }
 
     private function requireAdmin(object $user): void
