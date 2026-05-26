@@ -1,5 +1,9 @@
 /**
- * admin-poll-post-btn.js v1.4
+ * admin-poll-post-btn.js v1.5
+ * v1.5: RACE-FIX — nach erfolgreichem /set window.GLPollRender.refresh(postId)
+ *       aufrufen. Der Feed wird in sendPost() oft SCHON neu geladen bevor /set
+ *       durchlaeuft -> poll-render cached has_poll:false (sticky) -> Umfrage
+ *       erschien nie. refresh() loescht den false-Cache + rendert gezielt nach.
  * v1.4: Farb-Picker im Modal (6 Presets), color in _pending + set()-Payload
  * v1.3: BUGFIX — Post-ID direkt aus POST-Response (res.post.id) statt Umweg
  * v1.2: Hook-Resilienz fuer await API.post
@@ -207,6 +211,9 @@ function attachPoll(postId, poll){
         }
         if (typeof Toast !== 'undefined') Toast.info('📊 Umfrage angehängt');
         markBtnActive(false);
+        // v1.5: Race-Fix — Feed wurde ggf. SCHON vor diesem /set neu geladen und
+        // hat den Post mit has_poll:false gecached. Render gezielt nachziehen.
+        try { if (window.GLPollRender && window.GLPollRender.refresh) window.GLPollRender.refresh(postId); } catch(e){}
     }).catch(function(){
         if (typeof Toast !== 'undefined') Toast.error('Umfrage-Fehler');
         markBtnActive(false);
@@ -279,5 +286,5 @@ setInterval(function(){
     }
 }, 600);
 
-console.log('[app-poll] v1.4 ready');
+console.log('[app-poll] v1.5 ready');
 })();
