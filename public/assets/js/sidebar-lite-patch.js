@@ -1,12 +1,11 @@
 /**
- * glulando — Sidebar Lite Patch v2.13 (25.05.2026)
- * v2.13: Videokurse-Link (admin /admin/courses + member /courses) jetzt
- *        feature-gegated: erscheint nur, wenn der Tenant Zugriff auf
- *        'video_courses' hat (PlanCheck → /api/v1/admin/plan/features, das
- *        serverseitig SuperAdmin/Lifetime/Flags/Plan-Defaults beruecksichtigt).
- *        Loest den separaten Inject-Patch admin-sidebar-courses-link.js ab
- *        (entfernt) und beendet das Race zwischen beiden. Zugriff wird einmal
- *        async aufgeloest + gecacht; danach Rebuild. Unsicher → Link nicht zeigen.
+ * glulando — Sidebar Lite Patch v2.14 (26.05.2026)
+ * v2.14: cleanupMemberLeaks entfernte die injizierten Spaces-Links (/spaces/:id
+ *        aus community-spaces-sidebar-icons.js) → "SPACES"-Sektion blieb leer im
+ *        Burger-Drawer. Jetzt: /spaces + /spaces/:id + alle Links innerhalb einer
+ *        .csi-section sind geschuetzt und werden nie entfernt. /spaces in
+ *        LITE_MEMBER_HREFS aufgenommen.
+ * v2.13: Videokurse-Link feature-gegated (PlanCheck video_courses).
  * v2.12: + SuperAdmin-Link "SEO-Ratgeber" (Mobile-Parity)
  * v2.11: + SuperAdmin-Link "Angebote / Features"
  * v2.10: BUGFIX icon('video') → Emoji
@@ -25,7 +24,7 @@
     var COURSES_RESOLVING = false;
 
     var LITE_MEMBER_HREFS = [
-        '/dashboard', '/feed', '/support', '/profile', '/rewards', '/courses',
+        '/dashboard', '/feed', '/spaces', '/support', '/profile', '/rewards', '/courses',
         '/legal/impressum', '/legal/datenschutz', '/legal/agb'
     ];
 
@@ -133,6 +132,9 @@
         for (var i = 0; i < links.length; i++) {
             var href = links[i].getAttribute('href');
             if (!href) continue;
+            // Injizierte Spaces-Links (community-spaces-sidebar-icons.js) schuetzen
+            if (href === '/spaces' || href.indexOf('/spaces/') === 0) continue;
+            if (links[i].closest && links[i].closest('.csi-section')) continue;
             if (allowed.indexOf(href) === -1) {
                 links[i].parentNode && links[i].parentNode.removeChild(links[i]);
             }
@@ -234,5 +236,5 @@
         setTimeout(rebuildSidebar, 50);
     });
 
-    console.log('[Sidebar-Lite] v2.13 \u2014 Videokurse-Link feature-gegated');
+    console.log('[Sidebar-Lite] v2.14 \u2014 Spaces-Links im Drawer geschuetzt');
 })();
