@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — CommunityPublicController v1.1
+ * glulando.de — CommunityPublicController v1.2
  *
  * SSR öffentliches Community-Schaufenster unter glulando.de/c/{tenant}/...
  * Eigenständig — wird aus public/index.php via preg_match dispatcht (Marketing-
@@ -11,15 +11,18 @@
  *   /c/{tenant}              → Community-Hub (Beschreibung + öffentliche Posts)
  *   /c/{tenant}/{id}-{slug}  → einzelner Post (read-only) + Soft-Wall
  *
- * Sichtbarkeit (zwei Ebenen):
- *   1. Tenant: status='active' + visibility='public' + is_discoverable=1 (Opt-in)
+ * Sichtbarkeit:
+ *   1. Tenant: status='active' + visibility='public' (kein Opt-in-Toggle —
+ *      öffentliche Communities sollen gefunden werden). secret/paid bleiben außen.
  *   2. Google-Index: webapps.public_indexable steuert robots (Schwellen-Cron).
  *      public_indexable=0 → noindex,follow (Mensch liest, Google nicht). Damit
  *      starten leere/junge Communities sicher auf noindex.
  *
  * webapp_id=1 (Michaels eigene Community) ist komplett ausgenommen.
  *
- * v1.1 26.05.2026: slugify() — sinnlose No-Op-preg_replace-Zeile entfernt (Bug-Check).
+ * v1.2 26.05.2026: is_discoverable als Voraussetzung entfernt — öffentliche
+ *      Communities (visibility='public') sind automatisch Schaufenster.
+ * v1.1 26.05.2026: slugify() — sinnlose No-Op-Zeile entfernt (Bug-Check).
  */
 
 namespace Glulando\Controllers;
@@ -100,8 +103,8 @@ class CommunityPublicController
     }
 
     /**
-     * Lädt eine öffentlich freigegebene Community per Subdomain.
-     * Liefert null wenn: nicht gefunden / nicht active / nicht public-opt-in /
+     * Lädt eine öffentliche Community per Subdomain.
+     * Liefert null wenn: nicht gefunden / nicht active / nicht visibility=public /
      * webapp_id=1 (ausgenommen).
      */
     private function loadPublicWebapp(string $tenant): ?object
@@ -113,7 +116,7 @@ class CommunityPublicController
                     public_indexable, members_count
              FROM webapps
              WHERE subdomain = ? AND status = 'active' AND visibility = 'public'
-               AND is_discoverable = 1 AND id <> ? LIMIT 1",
+               AND id <> ? LIMIT 1",
             [$tenant, self::EXCLUDED_WEBAPP_ID]
         );
         return $wa ?: null;
