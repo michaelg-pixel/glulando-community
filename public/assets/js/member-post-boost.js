@@ -1,6 +1,10 @@
 /**
- * member-post-boost.js v1.0
+ * member-post-boost.js v1.1
  * Post-Boost UI: zeigt Button im eigenen Post + goldenes Highlight bei aktiven Boosts.
+ *
+ * v1.1 (2026-05-26): Boot-Race-Fix - clearInterval erst NACH erfolgreichem init().
+ *      Vorher: clearInterval feuerte sobald State.user existierte, init() brach
+ *      aber bei noch fehlender role ab -> Badge blieb weg bis manuellem Refresh.
  *
  * Flow:
  *  1. Member loest Boost-Reward ein (200 P) → user_perks.post_boost_voucher angelegt
@@ -228,10 +232,11 @@ function init(){
     }
 }
 
+// v1.1: erst clearen wenn init() erfolgreich gebootet hat + auf role warten
 var bootInt = setInterval(function(){
-    if(typeof State!=='undefined' && State.user){
-        clearInterval(bootInt);
+    if(typeof State!=='undefined' && State.user && State.user.role){
         init();
+        if(booted) clearInterval(bootInt);
     }
 }, 500);
 
