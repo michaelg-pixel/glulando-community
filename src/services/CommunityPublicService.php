@@ -1,24 +1,27 @@
 <?php
 /**
- * glulando.de — CommunityPublicService v1.0
+ * glulando.de — CommunityPublicService v1.1
  *
  * Zentraler Service für den Public Community Layer. EIN Eingriffspunkt statt
  * Eingriff in den fragilen Auto-Post-Code. Wird täglich via LazyCronService
  * (task 'community_public_sync') aufgerufen.
  *
  * Zwei Aufgaben:
- *   1. syncPublicPosts() — substanzielle KI-Posts in public-opt-in Communities
- *      auf is_public=1 setzen (Quality-Gate: Mindestlänge) + public_slug ziehen.
- *      DSGVO-sicher: nur KI-Posts (keine echte Person). Member-Posts bleiben
- *      privat (Opt-in = Phase 2).
+ *   1. syncPublicPosts() — substanzielle KI-Posts in öffentlichen Communities
+ *      (visibility='public') auf is_public=1 setzen (Quality-Gate: Mindestlänge)
+ *      + public_slug ziehen. DSGVO-sicher: nur KI-Posts. Member-Posts = Phase 2.
  *   2. evaluateThresholds() — Aktivitäts-Schwelle pro Community. Erst wenn eine
  *      Community "lebendig" ist (genug öffentlicher Content UND ein echtes
  *      Lebenszeichen) wird public_indexable=1 gesetzt → Google darf indexieren.
  *      Leere/reine Hüllen bleiben noindex (Schutz vor Thin-Content-Penalty).
  *
+ * Kein Opt-in-Toggle: öffentliche Communities (visibility='public') sind
+ * automatisch Schaufenster — der Admin will gefunden werden.
  * webapp_id=1 (Michaels eigene Community) ist überall ausgenommen.
  *
- * Schwellenwerte sind Konstanten — bei Bedarf justierbar (aggressiver/konservativer).
+ * Schwellenwerte sind Konstanten — bei Bedarf justierbar.
+ *
+ * v1.1 26.05.2026: is_discoverable als Bedingung entfernt (kein Opt-in mehr).
  */
 
 namespace Glulando\Services;
@@ -57,7 +60,7 @@ class CommunityPublicService
     }
 
     /**
-     * Substanzielle KI-Posts in freigegebenen Communities öffentlich machen
+     * Substanzielle KI-Posts in öffentlichen Communities öffentlich machen
      * + public_slug nachziehen. Idempotent.
      */
     private function syncPublicPosts(): int
@@ -73,7 +76,6 @@ class CommunityPublicService
                AND CHAR_LENGTH(p.content) >= ?
                AND w.status = 'active'
                AND w.visibility = 'public'
-               AND w.is_discoverable = 1
                AND w.id <> ?",
             [self::MIN_CONTENT_LEN, self::EXCLUDED_WEBAPP_ID]
         );
@@ -100,7 +102,7 @@ class CommunityPublicService
         $cands = $this->db->query(
             "SELECT id, members_count FROM webapps
              WHERE status = 'active' AND visibility = 'public'
-               AND is_discoverable = 1 AND public_indexable = 0 AND id <> ?",
+               AND public_indexable = 0 AND id <> ?",
             [self::EXCLUDED_WEBAPP_ID]
         ) ?: [];
 
