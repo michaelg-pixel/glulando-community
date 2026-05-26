@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — Application Entry Point v3.28
+ * glulando.de — Application Entry Point v3.29
+ * v3.29 26.05.2026: + Public Community Layer Dispatch fuer /c/{tenant} und
+ *         /c/{tenant}/{id}-{slug} via CommunityPublicController (SSR, nur
+ *         glulando.de-Host, oeffentliches read-only Schaufenster der Tenant-
+ *         Communities). Liegt im Marketing-Host-Block, daher vor Tenant-
+ *         Resolution — analog zum Ratgeber-Block. Indexierung wird pro
+ *         Community ueber webapps.public_indexable (robots) gesteuert.
  * v3.28 23.05.2026: + /sitemap.xml und /robots.txt Dispatch via
  *         SitemapController (dynamisch aus seo_pages status='live'). Liegt im
  *         Marketing-Host-Block (glulando.de), direkt vor dem Ratgeber-Block.
@@ -264,6 +270,26 @@ if ($host === 'glulando.de' || $host === 'www.glulando.de') {
     if (preg_match('#^/ratgeber/([a-z0-9][a-z0-9\-]{1,80})/?$#i', $path, $rgS)) {
         try { (new \Glulando\Controllers\RatgeberController())->silo(strtolower($rgS[1])); exit; }
         catch (\Throwable $e) { error_log('[Ratgeber silo] ' . $e->getMessage()); }
+    }
+}
+
+// ══════════════════════════════════════════════════════════════════
+// v3.29 — PUBLIC COMMUNITY LAYER (nur Marketing-Domain glulando.de)
+// /c/{tenant}              → Community-Hub (SSR, read-only)
+// /c/{tenant}/{id}-{slug}  → einzelner oeffentlicher Post (SSR, Soft-Wall)
+// Delegiert komplett an CommunityPublicController. Liegt im Marketing-Host-
+// Block (host-fest), daher vor Tenant-Resolution — analog Ratgeber. Post-
+// Regex (mit /{id}) zuerst, dann Hub. Indexierung pro Community via
+// webapps.public_indexable (robots) gesteuert.
+// ══════════════════════════════════════════════════════════════════
+if ($host === 'glulando.de' || $host === 'www.glulando.de') {
+    if (preg_match('#^/c/([a-z0-9][a-z0-9\-]{1,100})/([0-9]+)(?:-[a-z0-9\-]*)?$#i', $path, $cM)) {
+        try { (new \Glulando\Controllers\CommunityPublicController())->post(strtolower($cM[1]), (int)$cM[2]); exit; }
+        catch (\Throwable $e) { error_log('[CommunityPublic post] ' . $e->getMessage()); }
+    }
+    if (preg_match('#^/c/([a-z0-9][a-z0-9\-]{1,100})/?$#i', $path, $cS)) {
+        try { (new \Glulando\Controllers\CommunityPublicController())->hub(strtolower($cS[1])); exit; }
+        catch (\Throwable $e) { error_log('[CommunityPublic hub] ' . $e->getMessage()); }
     }
 }
 
