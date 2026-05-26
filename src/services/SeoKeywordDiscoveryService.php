@@ -1,12 +1,19 @@
 <?php
 /**
- * glulando.de — SeoKeywordDiscoveryService v1.3
+ * glulando.de — SeoKeywordDiscoveryService v1.4
  *
  * Findet automatisch verwandte deutsche Longtail-Keywords zu einem Seed
  * (Silo-Pillar) über DataForSEO "Keywords For Keywords" (Google Ads).
  * Filtert nach Volumen-Fenster + Konkurrenz, verwirft Duplikate/Permutationen,
  * legt neue Keywords als seo_pages (status=keyword_ready) im Silo an.
  *
+ * v1.4 26.05.2026: GLOBALE DEDUP. Vorher wurde nur gegen das eigene Silo
+ *       dedupliziert -> ein Longtail, der bereits in einem ANDEREN Silo in der
+ *       Liste stand, wurde trotzdem nochmal angelegt (Cross-Silo-Kannibalisierung
+ *       + doppelte Seiten). Jetzt: Existenz-Check über ALLE Silos. Es wird nur
+ *       angelegt, was nirgends in seo_pages existiert (per Slug UND Wort-
+ *       Fingerprint). So holt die Discovery wirklich nur, was noch nicht in der
+ *       Liste ist.
  * v1.3 25.05.2026: VOLUMEN-OBERGRENZE (MAX_VOLUME=3000). Der AutoPilot
  *       generiert nach Volumen absteigend -> ohne Cap gingen ausgerechnet die
  *       Head-Terms (z.B. "geld verdienen schnell" 12100, "online geld verdienen
@@ -24,7 +31,8 @@
  * Auth: .env DATAFORSEO_LOGIN + DATAFORSEO_PASSWORD (sonst no-op).
  * Location DE = 2276, Sprache "de".
  *
- * Wird vom SeoAutoPilotService (Cron) genutzt — kein direkter UI-Aufruf nötig.
+ * Wird vom SeoAutoPilotService (Cron) UND vom SeoAdminController (UI-Button
+ * "Longtails finden") genutzt.
  */
 
 namespace Glulando\Services;
@@ -65,6 +73,8 @@ class SeoKeywordDiscoveryService
 
     /**
      * Findet neue Longtails für ein Silo und legt sie als keyword_ready an.
+     * Dedup ist GLOBAL: bereits irgendwo in seo_pages vorhandene Keywords
+     * (per Slug oder Wort-Fingerprint) werden nicht erneut angelegt.
      * @param  string $silo       z.B. "online-geld-verdienen"
      * @param  string $seedKeyword Pillar-Keyword als Saat
      * @param  int    $maxNew     Obergrenze neu anzulegender Keywords
@@ -80,11 +90,11 @@ class SeoKeywordDiscoveryService
         $found = count($ideas);
         if ($found === 0) return ['found' => 0, 'created' => 0, 'skipped' => 0];
 
-        // Bestehende Slugs + Wort-Fingerprints im Silo laden
-        // (Duplikat- UND Permutations-Schutz).
+        // Bestehende Slugs + Wort-Fingerprints GLOBAL laden (alle Silos) —
+        // Duplikat- UND Permutations-Schutz über die gesamte Liste.
         $existing = [];   // slug => true
         $existingFp = []; // fingerprint => true
-        foreach ($this->db->query("SELECT slug, keyword FROM seo_pages WHERE silo = ?", [$silo]) ?: [] as $r) {
+        foreach ($this->db->query("SELECT slug, keyword FROM seo_pages") ?: [] as $r) {
             if ($r->slug !== null && $r->slug !== '') $existing[$r->slug] = true;
             $fp = $this->fingerprint((string)$r->keyword);
             if ($fp !== '') $existingFp[$fp] = true;
@@ -104,10 +114,11 @@ class SeoKeywordDiscoveryService
             if ($comp !== null && $comp > self::MAX_COMPETITION) { $skipped++; continue; }
 
             $slug = $this->slugify($kw);
+            // Bereits irgendwo in der Liste (Slug)? -> skip.
             if ($slug === '' || isset($existing[$slug])) { $skipped++; continue; }
 
             // Permutations-Schutz: gleiches Wort-Set (Reihenfolge + Fuellwoerter
-            // egal) -> bereits abgedeckt -> skip. Verhindert Kannibalisierung.
+            // egal) bereits irgendwo vorhanden -> skip. Verhindert Kannibalisierung.
             $fp = $this->fingerprint($kw);
             if ($fp === '' || isset($existingFp[$fp])) { $skipped++; continue; }
 
