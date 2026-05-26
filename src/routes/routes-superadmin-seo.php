@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — SuperAdmin SEO Routes v2.4
+ * glulando.de — SuperAdmin SEO Routes v2.5
+ * v2.5 26.05.2026: + POST /seo/discover (Seed -> DataForSEO Longtail-Discovery in der UI).
  * v2.4 24.05.2026: + GET /seo/rankings/status (GSC-Anbindungs-Status fuers Badge).
  * v2.3 24.05.2026: + GET /seo/rankings (SeoRankingAdminController) — echte
  *      Search-Console-Ranking-Auswertung (Woche/Monat/Jahr).
@@ -25,7 +26,8 @@ return function ($router) {
         $r->delete('/pages/{id}', [SeoAdminController::class, 'deletePage']);
 
         // DataForSEO
-        $r->post('/enrich', [SeoAdminController::class, 'enrich']);
+        $r->post('/enrich', [SeoAdminController::class, 'enrich']);     // Volumen für bestehende Keywords
+        $r->post('/discover', [SeoAdminController::class, 'discover']); // Seed -> neue Longtails finden
 
         // AutoPilot (Voll-Auto)
         $r->get('/autopilot', [SeoAdminController::class, 'autopilotGet']);
