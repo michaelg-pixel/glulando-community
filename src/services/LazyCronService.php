@@ -1,16 +1,20 @@
 <?php
 /**
- * glulando.de — LazyCronService v1.0
+ * glulando.de — LazyCronService v1.1
  *
  * Selbst-laufender Cron OHNE Server-Konfiguration.
  * Wird via register_shutdown_function() bei jedem PHP-Request getriggert,
  * laeuft NACH dem Response (blockt nicht), nutzt DB-Lock gegen parallele Ausfuehrung.
  *
  * Tasks:
- * - catalog_enrichment: KI-Felder fuer product_catalog (alle 5 Min)
- * - gc_lifecycle:        Group-Coaching Auto-Transitions (alle 2 Min)
+ * - catalog_enrichment:     KI-Felder fuer product_catalog (alle 5 Min)
+ * - gc_lifecycle:           Group-Coaching Auto-Transitions (alle 2 Min)
+ * - community_public_sync:  Public Community Layer — KI-Posts oeffentlich +
+ *                           Aktivitaets-Schwelle public_indexable (taeglich)
  *
  * Lock-Mechanismus: platform_settings mit Key "cron_lock_{task}" und Expiry.
+ *
+ * v1.1 26.05.2026: + community_public_sync (taeglich) via CommunityPublicService.
  */
 
 namespace Glulando\Services;
@@ -21,8 +25,9 @@ class LazyCronService
 {
     private const TASKS = [
         // task_name => intervall in Sekunden
-        'catalog_enrichment' => 300,  // 5 Min
-        'gc_lifecycle'       => 120,  // 2 Min
+        'catalog_enrichment'    => 300,    // 5 Min
+        'gc_lifecycle'          => 120,    // 2 Min
+        'community_public_sync' => 86400,  // 1x taeglich
     ];
     private const LOCK_TTL = 240;  // 4 Min — laenger als laengster Task
 
@@ -186,6 +191,9 @@ class LazyCronService
                 break;
             case 'gc_lifecycle':
                 (new GroupCoachingLiveService())->processReminders();
+                break;
+            case 'community_public_sync':
+                (new CommunityPublicService())->run();
                 break;
         }
     }
