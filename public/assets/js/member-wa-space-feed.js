@@ -1,5 +1,6 @@
 /**
- * member-wa-space-feed.js v1.2
+ * member-wa-space-feed.js v1.3
+ * v1.3: Header-Avatar mappt Lucide-Icon-Keys (z.B. "calendar") auf SVG via Icons[] statt Roh-Text
  * v1.2: 4 Hooks fuer GLEventUI (Space-Open, Composer-Toggle, Post-Body-Enrich, Card-Enrich)
  * v1.1: Reactions, Kommentare, Bookmark, Delete \u2014 nutzt shared community-helpers
  * v1.0: Card layout, correct API endpoints, composer
@@ -19,6 +20,15 @@ function waitPatch(){
 }
 waitPatch();
 
+function spaceAvatar(s,col){
+ if(s.image_url)return '<img src="'+H.esc(s.image_url)+'" style="width:40px;height:40px;border-radius:12px;object-fit:cover">';
+ var ic=s.icon||'';
+ if(ic&&typeof Icons!=='undefined'&&Icons[ic]){
+  return '<span class="icon" style="width:22px;height:22px;display:inline-flex;color:'+col+'">'+Icons[ic]+'</span>';
+ }
+ return ic||'&#128172;';
+}
+
 function openSpaceFeed(item){
  _spaceCtx=item;_composerOpen=false;_mediaUrl=null;_mediaType=null;
  _page=1;_hasMore=true;_loading=false;
@@ -26,7 +36,7 @@ function openSpaceFeed(item){
  var ct=document.getElementById('wa-ct');if(!ct)return;
  var w=document.getElementById('wa-welcome');if(w)w.style.display='none';
  var s=item.raw||{},col=s.color||'#6366F1';
- var avH=s.image_url?'<img src="'+H.esc(s.image_url)+'" style="width:40px;height:40px;border-radius:12px;object-fit:cover">':(s.icon||'&#128172;');
+ var avH=spaceAvatar(s,col);
  var u=State.user,uAv=u?.avatar_url?'<img src="'+H.esc(u.avatar_url)+'">':H.initials(u);
 
  ct.innerHTML='<div class="wa-ct-head"><button class="wa-back" id="wa-back-btn">&#8592;</button>'+
