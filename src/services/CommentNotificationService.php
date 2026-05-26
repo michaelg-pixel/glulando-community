@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — CommentNotificationService v1.1 (Lite)
+ * glulando.de — CommentNotificationService v1.2 (Lite)
+ * v1.2: Push deep-link auf /dashboard?openPost={id} (Query-Param) statt
+ *       /dashboard#post-{id} (Hash). Der Hash hatte keinen Handler -> der
+ *       Post oeffnete nie, die alte App-Shell ("Burger-Menue") erschien.
+ *       community-wa-open-post-from-url.js liest ?openPost und oeffnet den
+ *       Post-Detail in der WA-Shell. In-App-Notification-Link bleibt
+ *       unveraendert (eigener Klick-Pfad).
  * v1.1: Pushes laufen mit Trigger 'replies' -> respektieren User-Push-Preferences.
  * v1.0: Sends in-app notification + push when someone comments on your post
  *       or replies to your comment. Works for real users, fake members, and coach AI.
@@ -82,10 +88,11 @@ class CommentNotificationService
         try {
             $push = new PushService();
             // v1.1: Trigger 'replies' -> User-Preferences werden respektiert
+            // v1.2: openPost-Query-Param -> WA-Shell oeffnet Post-Detail direkt
             $push->sendToUser($userId, $wid, [
                 'title' => $title,
                 'body' => $body,
-                'data' => ['url' => "/dashboard#post-{$postId}", 'type' => 'comment'],
+                'data' => ['url' => "/dashboard?openPost={$postId}", 'type' => 'comment'],
                 'tag' => "comment-{$postId}",
             ], 'replies');
         } catch (\Throwable $e) {}
