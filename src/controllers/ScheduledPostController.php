@@ -1,6 +1,16 @@
 <?php
 /**
- * glulando.de — Scheduled Post Controller v3.4
+ * glulando.de — Scheduled Post Controller v3.5
+ * v3.5 (26.05.2026): + Dead-CTA-Guard. buildPublishMetadata() bereinigt jetzt
+ *      $sp->content VOR dem Publish: enthaelt der Text eine CTA-Phrase
+ *      ("Klicke hier", "Link in Bio" etc.) OHNE dass ein echter Link gesetzt
+ *      ist (kein cta_url, kein linked_id, kein countdown), wird der betroffene
+ *      Satz entfernt. Verhindert "verirrte" KI-/Seed-Posts wie
+ *      "...Klicke hier fuer Empfehlungen" ohne Button (Post 1715, Yoga).
+ *      Greift in BEIDEN Publish-Pfaden (run.php::publishScheduledPosts + publishNow),
+ *      weil $sp ein Objekt ist und buildPublishMetadata() in beiden VOR dem
+ *      content-INSERT aufgerufen wird -> Mutation wirkt im aufrufenden Scope.
+ *      Defensiv: faellt der Text zu kurz aus, bleibt das Original erhalten.
  * v3.4 (11.05.2026): + KI-Seeding-Support
  *   - index(): liefert is_ai_generated, seeding_source, display_name_override,
  *     avatar_url_override, fake_member_id im Calendar-Response (Frontend nutzt
@@ -41,6 +51,13 @@ class ScheduledPostController
     private const VALID_BANNER_COLORS = ['green','blue','purple','red','orange','dark'];
     private const PAST_TOLERANCE_SEC = 7200;
     private const MAX_SCARCITY_HOURS = 720;
+
+    /* v3.5: CTA-Phrasen, die ohne echten Link sinnlos sind (Kleinschreibung). */
+    private const DEAD_CTA_PHRASES = [
+        'klicke hier', 'klick hier', 'hier klicken', 'klicke auf den link',
+        'klick auf den link', 'klicke auf den button', 'link in bio',
+        'link in der bio', 'link in der beschreibung', 'link unten',
+    ];
 
     public function __construct() { $this->db = Database::getInstance(); }
 
@@ -328,6 +345,7 @@ class ScheduledPostController
         $sp = $this->db->queryOne("SELECT * FROM scheduled_posts WHERE id = ? AND webapp_id = ? AND user_id = ? AND status IN ('draft','scheduled')", [$id, $webapp->id, $user->sub]);
         if (!$sp) Response::error('Nicht gefunden oder bereits veroeffentlicht.', 404);
 
+        // v3.5: buildPublishMetadata bereinigt $sp->content (Dead-CTA-Guard) als Seiteneffekt.
         $metadataJson = self::buildPublishMetadata($sp);
         $linkedTypeOut = !empty($sp->cta_url) ? null : $sp->linked_type;
         $linkedIdOut = !empty($sp->cta_url) ? null : $sp->linked_id;
@@ -357,9 +375,62 @@ class ScheduledPostController
         return in_array($mt, self::VALID_MEDIA_TYPES, true) ? $mt : 'none';
     }
 
-    /* v3.2: scarcity expires_at jetzt UTC (gmdate) */
+    /**
+     * v3.5: Dead-CTA-Guard. Entfernt Saetze mit CTA-Phrasen ("Klicke hier" etc.),
+     * wenn der Post KEINEN echten Link besitzt (kein cta_url, kein linked_id,
+     * kein countdown). Konservativ: nur ganze Saetze mit Phrase, und nur wenn
+     * danach noch genug Text uebrig bleibt — sonst Original behalten.
+     */
+    private static function hasRealLink(object $sp): bool
+    {
+        if (!empty($sp->cta_url)) return true;
+        if (!empty($sp->countdown_target)) return true;
+        if (!empty($sp->linked_type) && !empty($sp->linked_id)) return true;
+        return false;
+    }
+
+    private static function stripDeadCta(string $content, object $sp): string
+    {
+        $content = trim($content);
+        if ($content === '' || self::hasRealLink($sp)) return $content;
+
+        $lower = mb_strtolower($content);
+        $hasPhrase = false;
+        foreach (self::DEAD_CTA_PHRASES as $ph) {
+            if (mb_strpos($lower, $ph) !== false) { $hasPhrase = true; break; }
+        }
+        if (!$hasPhrase) return $content;
+
+        // In Saetze splitten (an . ! ? gefolgt von Whitespace) und Phrasen-Saetze entfernen.
+        $sentences = preg_split('/(?<=[.!?])\s+/u', $content) ?: [$content];
+        $kept = [];
+        foreach ($sentences as $s) {
+            $sl = mb_strtolower($s);
+            $drop = false;
+            foreach (self::DEAD_CTA_PHRASES as $ph) {
+                if (mb_strpos($sl, $ph) !== false) { $drop = true; break; }
+            }
+            if (!$drop) $kept[] = $s;
+        }
+        $cleaned = trim(implode(' ', $kept));
+
+        // Defensiv: nicht verstuemmeln. Zu kurz -> Original behalten.
+        if (mb_strlen($cleaned) < 15) return $content;
+        return $cleaned;
+    }
+
+    /* v3.2: scarcity expires_at jetzt UTC (gmdate)
+       v3.5: bereinigt $sp->content (Dead-CTA-Guard) als Seiteneffekt — wirkt in
+             beiden Publish-Pfaden (publishNow + run.php::publishScheduledPosts),
+             da $sp ein Objekt ist und diese Methode in beiden VOR dem
+             content-INSERT aufgerufen wird. */
     public static function buildPublishMetadata(object $sp): ?string
     {
+        // v3.5: Dead-CTA-Guard zuerst — mutiert $sp->content im aufrufenden Scope.
+        if (isset($sp->content)) {
+            $sp->content = self::stripDeadCta((string)$sp->content, $sp);
+        }
+
         $meta = [];
         $text = $sp->scarcity_text ?? null; $hours = isset($sp->scarcity_hours) ? (int)$sp->scarcity_hours : 0;
         if ($text && $hours > 0) {
