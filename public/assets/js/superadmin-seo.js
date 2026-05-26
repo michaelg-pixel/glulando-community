@@ -1,5 +1,9 @@
 /**
- * superadmin-seo.js — v3.1
+ * superadmin-seo.js — v3.2
+ * v3.2 26.05.2026: + Button „Longtails finden" im Manuell-Block. Ruft die
+ *   DataForSEO-Discovery (POST /seo/discover) mit EINEM Seed auf → legt bis zu
+ *   30 verwandte Longtails automatisch als „bereit" an. Seed = erste Zeile der
+ *   Keyword-Box, sonst aus Silo abgeleitet. Spart manuelles Eintippen.
  * v3.1 23.05.2026: + YouTube-Video-Pool-Karte. Michael wirft eigene Video-Links
  *   rein; der Generator matcht je Seite automatisch (SeoYoutubeMatchService).
  *   Titel werden serverseitig via oEmbed geladen.
@@ -51,8 +55,10 @@ async function PageSuperAdminSeo(_, el) {
     </div>
     <div class="flex gap-2 flex-wrap">
       <button class="btn btn-primary" id="seo-add">${icon('plus')} Keywords anlegen</button>
+      <button class="btn btn-secondary" id="seo-discover">🔎 Longtails finden</button>
       <button class="btn btn-secondary" id="seo-enrich">📊 DataForSEO-Volumen ziehen</button>
     </div>
+    <p class="text-sm text-muted mt-2">🔎 <strong>Longtails finden:</strong> DataForSEO sucht aus einem Seed automatisch verwandte Longtails und legt sie als „bereit" an. Seed = erste Keyword-Zeile, sonst aus dem Silo abgeleitet. So musst du nicht jedes Keyword selbst eintippen.</p>
   </div></div>
 
   <div class="card mb-6"><div class="card-body">
@@ -233,6 +239,16 @@ async function PageSuperAdminSeo(_, el) {
     if (!items.length) { Toast.error('Mindestens ein Keyword'); return; }
     const res = await API.post('/superadmin/seo/pages', { silo, items });
     if (res) { Toast.success(`${res.created} angelegt, ${res.skipped} übersprungen`); document.getElementById('seo-kw').value = ''; loadPages(); }
+  };
+  document.getElementById('seo-discover').onclick = async (e) => {
+    const silo = val('seo-silo'); if (!silo) { Toast.error('Silo angeben'); return; }
+    // Seed = erste nicht-leere Keyword-Zeile (ohne YouTube-Teil), sonst aus Silo abgeleitet.
+    const firstLine = (document.getElementById('seo-kw').value.split('\n').map(l => l.trim()).filter(Boolean)[0] || '').split('|')[0].trim();
+    const seed = firstLine || silo.replace(/-/g, ' ');
+    e.target.disabled = true; const old = e.target.innerHTML; e.target.innerHTML = '<span class="spinner-sm"></span> Suche…';
+    const r = await API.post('/superadmin/seo/discover', { silo, seed });
+    e.target.disabled = false; e.target.innerHTML = old;
+    if (r) { Toast.success(`${r.created} neue Longtails (${r.found} gefunden, ${r.skipped} verworfen)`); loadPages(); }
   };
   document.getElementById('seo-enrich').onclick = async (e) => {
     const silo = val('seo-silo'); if (!silo) { Toast.error('Silo angeben'); return; }
