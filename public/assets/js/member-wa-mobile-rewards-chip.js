@@ -1,5 +1,9 @@
 /**
- * member-wa-mobile-rewards-chip.js v2.3
+ * member-wa-mobile-rewards-chip.js v2.4
+ * v2.4 (2026-05-26): Boot-Race-Fix - clearInterval erst NACH erfolgreichem init()
+ *      + auf State.user.role warten. Vorher erschien der Punkte-Chip erst nach
+ *      manuellem Refresh, weil der Boot-Loop sofort clearte aber init() bei noch
+ *      fehlender role abbrach.
  * v2.3 (2026-05-11): POLL_MS 60s -> 20s (schnelleres Balance-Update nach
  *      Post/Comment). + window event listener 'gulu:points-changed' fuer
  *      sofortiges Refresh wenn member-points-toast.js einen Punkte-Toast zeigt.
@@ -310,10 +314,11 @@ function init(){
     });
 }
 
+// v2.4: erst clearen wenn init() erfolgreich gebootet hat + auf role warten
 var bootInt = setInterval(function(){
-    if(typeof State!=='undefined' && State.user){
-        clearInterval(bootInt);
+    if(typeof State!=='undefined' && State.user && State.user.role){
         init();
+        if(booted) clearInterval(bootInt);
     }
 }, 500);
 
