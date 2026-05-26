@@ -1,14 +1,19 @@
 <?php
 /**
- * glulando.de — SeoAdminController v2.4
+ * glulando.de — SeoAdminController v2.5
  *
  * SuperAdmin-Steuerzentrale für das SEO-Leadgen-System:
  *   - Ratgeber-Seiten: Keywords/YouTube einwerfen → generieren → Liste
- *   - DataForSEO: Suchvolumen/Konkurrenz pro Silo ziehen
+ *   - DataForSEO: Suchvolumen/Konkurrenz pro Silo ziehen (enrich)
+ *   - DataForSEO: aus EINEM Seed automatisch Longtails finden (discover)
  *   - Freebie-Kurse: ECHTE Kurse der eigenen Community (webapp_id=1)
  *   - YouTube-Pool: eigene Video-Links sammeln → Auto-Match bei Generierung
  *   - AutoPilot: Voll-Auto-Steuerung (Not-Aus, Fokus-Silos, Tageslimit)
  *
+ * v2.5 26.05.2026: + discover() — exponiert SeoKeywordDiscoveryService in der UI.
+ *                    Michael gibt EIN Seed-Keyword an, DataForSEO liefert bis zu
+ *                    30 verwandte Longtails (gefiltert + dedupliziert), die als
+ *                    keyword_ready angelegt werden. Bisher konnte das nur der Cron.
  * v2.4 24.05.2026: pingGoogle pingt jetzt auch Pillar-Seiten (page_type=pillar,
  *                    slug leer) über die Silo-Root-URL /ratgeber/{silo}/.
  * v2.3 23.05.2026: + YouTube-Pool (youtubePool* — Liste/Bulk-Add/Delete).
@@ -27,6 +32,7 @@ use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\SeoGeneratorService;
 use Glulando\Services\KeywordDataService;
+use Glulando\Services\SeoKeywordDiscoveryService;
 use Glulando\Services\SeoIndexingService;
 use Glulando\Services\SeoYoutubeMatchService;
 
@@ -153,6 +159,36 @@ class SeoAdminController
         }
         $n = $svc->enrichSilo($silo);
         Response::success(['updated' => $n], "{$n} Keywords aktualisiert");
+    }
+
+    /**
+     * POST /discover — aus EINEM Seed automatisch verwandte Longtails finden
+     * (DataForSEO keywords_for_keywords) und als keyword_ready im Silo anlegen.
+     * Body: { silo, seed?, max? }. Ohne seed → aus Silo abgeleitet (Bindestriche
+     * zu Leerzeichen). Filtert Volumen/Konkurrenz + Permutations-Dedup im Service.
+     */
+    public function discover(): void
+    {
+        @set_time_limit(120);
+        @ignore_user_abort(true);
+        $in = json_decode(file_get_contents('php://input'), true) ?: [];
+        $silo = $this->slugify(trim($in['silo'] ?? ''));
+        if ($silo === '') { Response::error('Silo nötig.', 400); return; }
+        $seed = trim((string)($in['seed'] ?? ''));
+        if ($seed === '') $seed = str_replace('-', ' ', $silo);
+        $max = (int)($in['max'] ?? 30);
+        $max = max(5, min(50, $max));
+
+        $svc = new SeoKeywordDiscoveryService();
+        if (!$svc->isConfigured()) {
+            Response::error('DataForSEO nicht konfiguriert (DATAFORSEO_LOGIN/PASSWORD in .env).', 400);
+            return;
+        }
+        $r = $svc->discoverForSilo($silo, $seed, $max);
+        Response::success(
+            $r,
+            "{$r['created']} neue Longtails angelegt ({$r['found']} gefunden, {$r['skipped']} verworfen)"
+        );
     }
 
     // ───────────────────── Freebie-Kurse (echte Community-Kurse) ─────────────────────
