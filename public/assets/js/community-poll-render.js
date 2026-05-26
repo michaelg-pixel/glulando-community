@@ -1,28 +1,21 @@
 /**
- * community-poll-render.js v2.6 (26.05.2026)
+ * community-poll-render.js v2.7 (26.05.2026)
  *
- * v2.6: RACE-FIX — Umfrage wurde im Composer angehaengt (Toast "angehaengt"),
- *       erschien aber nie im Feed/Space. Ursache: member-wa-feed-cards-patch
- *       sendPost() ruft loadCards() (Feed-Reload) SOFORT nach API.post('/posts'),
- *       der Poll-Hook (admin-poll-post-btn) setzt die Umfrage aber erst DANACH
- *       asynchron via /set. Der Render-Scan fragt waehrend des Reloads
- *       GET /polls/{id} -> noch keine Umfrage -> _cache[pid]=false (STICKY) ->
- *       Post wird dauerhaft uebersprungen, auch nachdem /set durchlief.
- *       Fix: oeffentliche window.GLPollRender.refresh(pid) (loescht false-Cache +
- *       rendert gezielt, mit Retries). admin-poll-post-btn ruft sie nach
- *       erfolgreichem /set auf. Kein UI-Eingriff, kein Loop.
- * v2.5: WA-FEED FIX — Member-Feed (member-wa-feed-cards-patch.js) rendert Cards
- *       mit .wfc-* Klassen. Der Anker-Selektor kannte nur alte Layouts
- *       (.wa-meta/.cf-card-*/.post-actions) -> in der wfc-Card kein Treffer ->
- *       Poll-Box landete im appendChild-Fallback bzw. wurde nicht zuverlaessig
- *       platziert. Zudem fehlte (anders als community-counter-render v2.1) ein
- *       MutationObserver -> dynamisch nachgeladene Cards wurden von den festen
- *       Timeouts teils verpasst. Fix: .wfc-stats als ersten Anker (Box sitzt
- *       sauber zwischen Body und Reaktions-Zeile) + MutationObserver auf neue
- *       [data-post-id]-Cards (debounced, fuegt nur .poll-box ein -> kein Loop).
- * v2.4: CSS-Variablen für Farb-Theming. Backend liefert data.color (purple|blue|
- *       green|pink|orange|teal). Inline-Style auf .poll-box überschreibt CSS-Vars.
- *       Defaults bleiben lila → abwärtskompatibel.
+ * v2.7: STICKY-FALSE-FIX (Kernursache "Umfrage erscheint nie"). Bisher setzte
+ *       EIN einziger Fehlschlag von GET /polls/{id} (Race mit /set, Timing,
+ *       kurzzeitiger Auth/Netz, Space-Feed-Reload) _cache[pid]=false DAUERHAFT
+ *       -> der Post wurde nie wieder geprueft, auch nachdem die Umfrage laengst
+ *       in der DB stand. Folge: Autopost-Polls UND manuell angehaengte Polls
+ *       blieben unsichtbar.
+ *       Fix: Fehlschlag zaehlt nur als Miss (_miss[pid]); erst nach MISS_MAX (6)
+ *       Versuchen gilt "kein Poll" als endgueltig (_cache=false). Der periodische
+ *       Scan laeuft jetzt EAGER (3s) und zieht Misses aktiv nach -> Race heilt
+ *       sich selbst in wenigen Sekunden, unabhaengig vom Feed/Pfad.
+ *       Zusaetzlich: API.get-Hook feuert nun auch bei /spaces/{id}/feed
+ *       (Space-Feed laedt nicht ueber /feed) -> sofortiger Scan im Space.
+ * v2.6: window.GLPollRender.refresh(pid) gegen Race nach nachtraeglichem /set.
+ * v2.5: WA-FEED FIX — .wfc-stats als Anker + MutationObserver auf neue Cards.
+ * v2.4: CSS-Variablen für Farb-Theming (data.color, Default lila).
  * v2.3: Fix Duplikate-Rendering
  * v2.2: API.get-Hook + globaler scan(document)
  *
@@ -33,8 +26,10 @@
 (function(){
 'use strict';
 
-var _cache = {};
+var _cache = {};     // pid -> Poll-Objekt | false (endgueltig kein Poll)
 var _checking = {};
+var _miss = {};      // v2.7: pid -> Anzahl Fehlschlaege (vor endgueltigem false)
+var MISS_MAX = 6;    // v2.7: so oft retryen bevor "kein Poll" feststeht (~18s bei 3s-Scan)
 var _ioObserved = new WeakSet();
 var _io = null;
 
@@ -79,7 +74,7 @@ if (!document.getElementById('app-pollr-css')) {
     document.head.appendChild(s);
 }
 
-console.log('[poll-render] v2.6 loaded');
+console.log('[poll-render] v2.7 loaded');
 
 function isDarkContext(node){ return !!(node && node.closest && node.closest('.wa-bubble-wrap')); }
 function pct(part, total){ if (!total) return 0; return Math.round((part / total) * 100); }
@@ -184,6 +179,8 @@ function renderInto(card, postId, data){
     else card.appendChild(box);
 }
 
+/* v2.7: Fehlschlag = Miss (zaehlen), NICHT sofort sticky-false. Erst nach
+   MISS_MAX gilt "kein Poll" endgueltig -> Race/Timing heilt sich von selbst. */
 function loadAndRender(card, postId){
     if (_cache[postId] && _cache[postId] !== false) { renderInto(card, postId, _cache[postId]); return; }
     if (_cache[postId] === false || _checking[postId]) return;
@@ -191,12 +188,18 @@ function loadAndRender(card, postId){
     _checking[postId] = true;
     API.get('/community/polls/'+postId).then(function(d){
         delete _checking[postId];
-        if (!d || !d.options) { _cache[postId] = false; return; }
+        if (!d || !d.options) {
+            _miss[postId] = (_miss[postId] || 0) + 1;
+            if (_miss[postId] >= MISS_MAX) _cache[postId] = false;
+            return;
+        }
+        delete _miss[postId];
         _cache[postId] = d;
         renderInto(card, postId, d);
     }).catch(function(){
         delete _checking[postId];
-        _cache[postId] = false;
+        _miss[postId] = (_miss[postId] || 0) + 1;
+        if (_miss[postId] >= MISS_MAX) _cache[postId] = false;
     });
 }
 
@@ -250,16 +253,15 @@ function scan(eager){
 }
 
 /* v2.6: Gezielter Refresh nach dem nachtraeglichen /set (Race-Fix).
-   Loescht den (ggf. sticky-falschen) false-Cache und rendert den einen Post,
-   mit Retries falls die Card waehrend eines Feed-Reloads noch nicht im DOM ist.
-   No-op sobald eine Poll-Box existiert -> kein Flackern, keine Schleife. */
+   Loescht Cache/Miss und rendert den einen Post, mit Retries falls die Card
+   waehrend eines Feed-Reloads noch nicht im DOM ist. No-op sobald Box da. */
 function refreshPost(pid){
     pid = parseInt(pid, 10); if (!pid) return;
     function go(){
         var card = document.querySelector('[data-post-id="'+pid+'"]');
         if (!card) return;
         if (card.querySelector('.poll-box[data-post-id="'+pid+'"]')) return; // schon gerendert
-        delete _cache[pid]; delete _checking[pid];
+        delete _cache[pid]; delete _checking[pid]; delete _miss[pid];
         loadAndRender(card, pid);
     }
     go();
@@ -276,7 +278,13 @@ window.GLPollRender = { refresh: refreshPost };
     var orig = API.get.bind(API);
     API.get = function(path){
         var p = orig.apply(null, arguments);
-        if (typeof path === 'string' && (path.indexOf('/feed') === 0 || /^\/posts\/\d+$/.test(path))) {
+        // v2.7: auch Space-Feed (/spaces/{id}/feed) triggert einen Scan
+        var isFeedLike = typeof path === 'string' && (
+            path.indexOf('/feed') === 0 ||
+            /^\/posts\/\d+$/.test(path) ||
+            (path.indexOf('/spaces/') === 0 && path.indexOf('/feed') !== -1)
+        );
+        if (isFeedLike) {
             Promise.resolve(p).then(function(){
                 setTimeout(function(){ scan(true); }, 50);
                 setTimeout(function(){ scan(true); }, 400);
@@ -291,11 +299,9 @@ setTimeout(function(){ scan(true); }, 600);
 setTimeout(function(){ scan(true); }, 1800);
 setTimeout(function(){ scan(true); }, 3500);
 
-/* v2.5: MutationObserver — der Member-WA-Feed (wfc-card) rendert Cards
-   dynamisch nach. Die festen Timeouts oben verpassen das teilweise (z.B. nach
-   "Mehr laden" oder Space-Wechsel). Beobachtet neue [data-post-id]-Cards und
-   loest einen debounced scan aus. Fuegt selbst nur .poll-box ein (kein
-   [data-post-id]) -> keine Endlosschleife. Gleiches Muster wie counter-render. */
+/* v2.5: MutationObserver — Feeds (wfc/cf/space) rendern Cards dynamisch nach.
+   Beobachtet neue [data-post-id]-Cards (debounced) und loest scan(true) aus.
+   Fuegt selbst nur .poll-box ein -> keine Endlosschleife. */
 (function mountMO(){
     if (typeof MutationObserver === 'undefined') return;
     if (!document.body) { setTimeout(mountMO, 150); return; }
@@ -323,12 +329,14 @@ var _lastPath = location.pathname;
 setInterval(function(){
     if (location.pathname === _lastPath) return;
     _lastPath = location.pathname;
-    _cache = {}; _checking = {}; _ioObserved = new WeakSet();
+    _cache = {}; _checking = {}; _miss = {}; _ioObserved = new WeakSet();
     setTimeout(function(){ scan(true); }, 500);
     setTimeout(function(){ scan(true); }, 1500);
 }, 800);
 
-setInterval(function(){ scan(false); }, 3000);
+/* v2.7: periodischer Scan jetzt EAGER -> zieht Misses (Race) aktiv nach,
+   bis Poll erscheint oder MISS_MAX erreicht ist. Danach Ruhe (false/Box). */
+setInterval(function(){ scan(true); }, 3000);
 
 setInterval(function(){
     if (!isAdmin()) return;
@@ -348,5 +356,5 @@ setInterval(function(){
     });
 }, 20000);
 
-console.log('[poll-render] v2.6 ready');
+console.log('[poll-render] v2.7 ready');
 })();
