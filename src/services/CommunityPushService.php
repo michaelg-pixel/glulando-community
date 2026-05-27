@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — CommunityPushService v1.4 (Lite)
+ * glulando.de — CommunityPushService v1.5 (Lite)
+ * v1.5: KONSISTENZ-FIX. hasUnlimitedPush() nutzt jetzt FeatureService::hasPurchased()
+ *       statt eines direkten feature_flags-Querys. Damit heben — wie bei den
+ *       manuellen Broadcasts (PushController) — auch Lifetime-Tenants, der
+ *       SuperAdmin-Tenant und feature_purchases-Eintraege das Auto-Post-Limit auf.
+ *       Vorher waren diese Kaeufer bei Auto-Posts faelschlich weiter gedrosselt.
+ *       tenant_id wird aus webapp_id aufgeloest, Ergebnis pro wid gecacht.
  * v1.4: Typo-Fix "Pinke" -> "Punkte" in Push-Title und -Body (Gamification).
  * v1.3: Feature-Gate fuer Upsell 'unlimited_push_notifications' (DS24 Produkt
  *       690169). Wenn aktiv -> alreadyPushedToday() liefert false, d.h. das
@@ -221,22 +227,28 @@ class CommunityPushService
     // ═══ Helpers ═══
 
     /**
-     * v1.3: Prueft ob das Webapp das Upsell-Feature 'unlimited_push_notifications'
-     *       (DS24 Produkt 690169) aktiv hat. Ergebnis wird pro Service-Instance
-     *       gecacht (1 Query pro webapp_id, nicht pro Member).
+     * v1.5: Prueft ob das Webapp das Upsell-Feature 'unlimited_push_notifications'
+     *       freigeschaltet hat. Nutzt FeatureService::hasPurchased() (identisch zu
+     *       PushController) — deckt feature_flags + Lifetime + SuperAdmin +
+     *       feature_purchases ab. tenant_id wird aus webapp_id aufgeloest,
+     *       Ergebnis pro Service-Instance je wid gecacht.
      */
     private function hasUnlimitedPush(int $wid): bool
     {
         if ($wid <= 0) return false;
         if (array_key_exists($wid, $this->unlimitedCache)) return $this->unlimitedCache[$wid];
-        $r = $this->db->queryOne(
-            "SELECT 1 AS x FROM feature_flags
-             WHERE webapp_id = ? AND feature = 'unlimited_push_notifications'
-               AND enabled = 1 AND (expires_at IS NULL OR expires_at > NOW())
-             LIMIT 1",
-            [$wid]
-        );
-        return $this->unlimitedCache[$wid] = (bool)$r;
+
+        $row = $this->db->queryOne("SELECT tenant_id FROM webapps WHERE id = ? LIMIT 1", [$wid]);
+        $tenantId = $row ? (int)($row->tenant_id ?? 0) : 0;
+        if ($tenantId <= 0) return $this->unlimitedCache[$wid] = false;
+
+        try {
+            $unlimited = (new FeatureService())->hasPurchased($tenantId, 'unlimited_push_notifications');
+        } catch (\Throwable $e) {
+            error_log('[CommunityPushService] hasUnlimitedPush failed: ' . $e->getMessage());
+            $unlimited = false;
+        }
+        return $this->unlimitedCache[$wid] = $unlimited;
     }
 
     private function alreadyPushedToday(int $wid, int $userId, string $type): bool
