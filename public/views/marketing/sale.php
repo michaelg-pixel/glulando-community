@@ -2,7 +2,9 @@
 /**
  * /sale — Sales-Page (Post-Launch, KI-Verkaufsmaschine Positionierung)
  * Fokus: Affiliates + Vendoren, NICHT Community.
- * Keine 14-Tage-Garantie. 599 EUR Lifetime. v1.2 (+ roter Launch-Countdown-Banner)
+ * Keine 14-Tage-Garantie. 599 EUR Lifetime.
+ * v1.3: Nav+Footer ausgeblendet (nur auf dieser Seite, per CSS), Mini-Footer (Impressum/Datenschutz/AGB),
+ *       anonymer Pageview-Tracking-Beacon. v1.2: roter Launch-Countdown-Banner.
  */
 $meta=[
   'title'=>'Glulando &mdash; Die KI-Verkaufsmaschine. Verkauft digitale Produkte 24/7.',
@@ -14,6 +16,15 @@ require __DIR__.'/_layout-start.php';
 $ds24Url = 'https://www.digistore24.com/product/693089';
 ?>
 <style>
+/* Nav + Standard-Footer NUR auf dieser Seite ausblenden (kein Eingriff in shared Layouts) */
+.nav{display:none!important}
+footer:not(.sale-mini-footer){display:none!important}
+.sale-mini-footer{background:var(--surface);border-top:1px solid var(--border);padding:28px 0}
+.sale-mini-footer .mf{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;font-size:13px;color:var(--mute)}
+.sale-mini-footer .mf a{color:var(--mute);transition:color .15s}
+.sale-mini-footer .mf a:hover{color:var(--ink)}
+.sale-mini-footer .mf-links{display:flex;gap:20px;flex-wrap:wrap}
+@media(max-width:560px){.sale-mini-footer .mf{justify-content:center;text-align:center}}
 .sale-cd{background:linear-gradient(135deg,#dc2626,#b91c1c);color:#fff;text-align:center;padding:11px 16px;font-size:14px;font-weight:600;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;justify-content:center;line-height:1.3}
 .sale-cd b{font-weight:800}
 .sale-cd .cd-timer{display:inline-flex;gap:6px;font-variant-numeric:tabular-nums}
@@ -312,6 +323,28 @@ $ds24Url = 'https://www.digistore24.com/product/693089';
   <div class="p">599&euro; Lifetime<small>einmalig &middot; kein Abo</small></div>
   <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary">Sichern &rarr;</a>
 </div>
+
+<!-- MINI-FOOTER (nur Rechtliches) -->
+<footer class="sale-mini-footer">
+  <div class="container">
+    <div class="mf">
+      <div>&copy; <?= date('Y') ?> Glulando</div>
+      <div class="mf-links">
+        <a href="/legal/impressum">Impressum</a>
+        <a href="/legal/datenschutz">Datenschutz</a>
+        <a href="/legal/agb">AGB</a>
+      </div>
+    </div>
+  </div>
+</footer>
+
+<!-- Anonymer Pageview-Tracker (aggregiert, kein Cookie) -->
+<script>
+(function(){try{
+  var ref='';try{ref=document.referrer?new URL(document.referrer).hostname:''}catch(e){}
+  fetch('/api/v1/track/pageview',{method:'POST',headers:{'Content-Type':'application/json'},keepalive:true,body:JSON.stringify({page:'sale',ref:ref})}).catch(function(){});
+}catch(e){}})();
+</script>
 
 <?php require __DIR__.'/_exit-popup.php'; ?>
 <?php require __DIR__.'/_layout-end.php'; ?>
