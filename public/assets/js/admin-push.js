@@ -1,5 +1,10 @@
 /**
- * glulando — Admin Push Notifications UI v2.4 (Lite)
+ * glulando — Admin Push Notifications UI v2.5 (Lite)
+ * v2.5: Limit-Banner + Upgrade-CTA. Nicht-Kaeufer von 'unlimited_push_notifications'
+ *        sehen oben einen Hinweis (Rest-Kontingent heute) mit DS24-Checkout-CTA.
+ *        Beim Senden bei erreichtem Tageslimit (broadcast -> upgrade_required)
+ *        klare Block-Meldung + CTA. Kaeufer sehen keinen Banner (unbegrenzt).
+ *        Nach Kauf schaltet der DS24-IPN das Feature automatisch frei.
  * v2.4: KI-Bild-Fehlermeldung zeigt jetzt echte API-Diagnose (z.B. "Fal.ai: 401")
  *        statt generischem "KI-Bild Fehler" — Backend liefert lastError in json.message.
  * v2.3: Push-URLs auf /dashboard — echte Community mit Kommentaren.
@@ -12,6 +17,7 @@
 async function PageAdminPush(_, el) {
     Layout.setTitle('Push-Nachrichten');
     let pushImageUrl = '';
+    let pushUpgradeUrl = '/admin/upgrade';
     let activeTab = 'send';
 
     el.innerHTML = `
@@ -48,6 +54,16 @@ async function PageAdminPush(_, el) {
       .pn-tip + .pn-tip{margin-top:8px;}
       .pn-trend{display:flex;gap:3px;align-items:flex-end;height:50px;margin-top:8px;}
       .pn-bar{flex:1;background:linear-gradient(180deg,#8b5cf6,#6366f1);border-radius:3px 3px 0 0;min-height:3px;}
+      .pn-upg{border-radius:11px;padding:12px 14px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;}
+      .pn-upg-info{background:rgba(99,102,241,.08);border:1px solid rgba(99,102,241,.25);}
+      .pn-upg-warn{background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.4);}
+      .pn-upg-txt{flex:1;min-width:200px;font-size:13px;color:#1f2937;line-height:1.45;}
+      .pn-upg-txt b{color:#111;}
+      .pn-upg-cta{flex-shrink:0;display:inline-block;padding:9px 16px;border-radius:8px;font-size:13px;font-weight:700;color:#fff;text-decoration:none;background:linear-gradient(135deg,#6366f1,#8b5cf6);box-shadow:0 2px 8px rgba(99,102,241,.3);white-space:nowrap;}
+      .pn-upg-cta:hover{filter:brightness(1.06);}
+      #pn-limit-banner:empty{display:none;}
+      #pn-limit-banner{margin-bottom:14px;}
+      @media(max-width:560px){.pn-upg-cta{width:100%;text-align:center;}}
     </style>
 
     <div class="pn-wrap">
@@ -55,6 +71,8 @@ async function PageAdminPush(_, el) {
         <h1 class="page-title" style="margin:0">Push-Nachrichten</h1>
         <div id="pn-subs-badge" class="badge badge-neutral">Lade...</div>
       </div>
+
+      <div id="pn-limit-banner"></div>
 
       <div class="pn-tabs" role="tablist">
         <button class="pn-tab active" data-tab="send" role="tab">✉️ Senden</button>
@@ -67,6 +85,7 @@ async function PageAdminPush(_, el) {
 
     renderSendTab();
     loadSubsBadge();
+    loadLimitStatus();
 
     el.querySelectorAll('.pn-tab').forEach(t => t.addEventListener('click', () => {
         activeTab = t.dataset.tab;
@@ -86,6 +105,33 @@ async function PageAdminPush(_, el) {
                 b.className = 'badge ' + (n > 0 ? 'badge-success' : 'badge-warning');
             }
         } catch(e){}
+    }
+
+    // v2.5: Limit-/Upgrade-Status laden (nur Nicht-Kaeufer sehen Banner)
+    async function loadLimitStatus() {
+        const box = document.getElementById('pn-limit-banner');
+        if (!box) return;
+        try {
+            const token = typeof State !== 'undefined' ? State.token : localStorage.getItem('gl_token');
+            const res = await fetch('/api/v1/admin/push/limit-status', { headers:{'Authorization':'Bearer '+token} });
+            const s = await res.json();
+            if (s && s.upgrade_url) pushUpgradeUrl = s.upgrade_url;
+            if (!s || s.purchased) { box.innerHTML = ''; return; }   // Käufer: unbegrenzt, kein Banner
+            renderLimitBanner(s.used || 0, s.limit || 0, s.remaining || 0);
+        } catch(e){ box.innerHTML = ''; }
+    }
+
+    function renderLimitBanner(used, limit, remaining) {
+        const box = document.getElementById('pn-limit-banner');
+        if (!box) return;
+        const reached = remaining <= 0;
+        const txt = reached
+            ? `🔒 <b>Tageslimit erreicht</b> (${used}/${limit} heute). Schalte <b>unbegrenzte Push-Nachrichten</b> frei und sende ohne Limit.`
+            : `Du kannst heute noch <b>${remaining} von ${limit}</b> Push-Nachricht${limit===1?'':'en'} senden. Für unbegrenztes Senden:`;
+        box.innerHTML = `<div class="pn-upg ${reached?'pn-upg-warn':'pn-upg-info'}">
+            <div class="pn-upg-txt">${txt}</div>
+            <a class="pn-upg-cta" href="${pushUpgradeUrl}" target="_blank" rel="noopener">⚡ Jetzt freischalten</a>
+        </div>`;
     }
 
     function renderSendTab() {
@@ -270,9 +316,19 @@ async function PageAdminPush(_, el) {
                 if (target === 'self') result = await GlPush.testPush(payload);
                 else { if (!confirm('Push an ALLE Abonnenten senden?')){btn.disabled=false;btn.textContent='Senden';return;} result = await GlPush.broadcast(payload); }
                 resultEl.style.display = 'block';
-                if (result.sent > 0) {
+                if (result.upgrade_required) {
+                    // v2.5: Tageslimit erreicht — Block-Meldung + Upgrade-CTA
+                    const url = result.upgrade_url || pushUpgradeUrl;
+                    resultEl.innerHTML = `<div class="pn-upg pn-upg-warn">
+                        <div class="pn-upg-txt">🔒 ${escapeHtml(result.message || 'Tageslimit für Push-Nachrichten erreicht.')}</div>
+                        <a class="pn-upg-cta" href="${url}" target="_blank" rel="noopener">⚡ Unbegrenzt freischalten</a>
+                    </div>`;
+                    Toast.error('Push-Limit erreicht');
+                    renderLimitBanner(result.used || 0, result.limit || 0, 0);
+                } else if (result.sent > 0) {
                     resultEl.innerHTML = `<div class="pn-tip" style="border-left-color:#22c55e;background:rgba(34,197,94,.08);">✓ ${result.sent} Push gesendet${result.failed?', '+result.failed+' fehlgeschlagen':''}</div>`;
                     Toast.success(result.sent + ' Push gesendet!');
+                    if (target !== 'self') loadLimitStatus();
                 } else {
                     resultEl.innerHTML = `<div class="pn-tip" style="border-left-color:#f59e0b;background:rgba(245,158,11,.08);">${result.failed?result.failed+' fehlgeschlagen':'Keine Abonnenten'}</div>`;
                     Toast.error('Keine Push gesendet');
