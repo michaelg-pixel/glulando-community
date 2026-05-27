@@ -1,13 +1,20 @@
 <?php
 /**
- * ProductCatalogController.php v2.4
- * + chartData: UNION product_recommendations + product_user_purchases
+ * ProductCatalogController.php v2.5
+ * v2.5 (2026-05-27): + validateUrls() — purchase_url/affiliate_promo_url werden
+ *      beim Speichern auf Erreichbarkeit geprueft (LinkValidatorService).
+ *      Nur sicher kaputte Links (4xx/5xx/DNS) werden abgelehnt, Timeouts
+ *      ('unknown') durchgelassen. Verhindert tote Produkt-Links (z.B. interne
+ *      /produkt/-Routen die es in Lite nicht gibt) bevor die KI sie pitcht.
+ *      Failsafe: Validator-Crash blockiert das Speichern nie.
+ * v2.4: + chartData: UNION product_recommendations + product_user_purchases
  */
 
 namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
+use Glulando\Services\LinkValidatorService;
 
 class ProductCatalogController
 {
@@ -27,6 +34,34 @@ class ProductCatalogController
             "INSERT INTO `product_catalog` ($colStr) VALUES ($placeholders)",
             array_values($data)
         );
+    }
+
+    /**
+     * v2.5: Prueft purchase_url + affiliate_promo_url auf Erreichbarkeit.
+     * Nur sicher kaputte Links (4xx/5xx/DNS) werden abgelehnt; Timeouts
+     * ('unknown') werden durchgelassen (im Zweifel den Admin entscheiden lassen).
+     * Validator-Crash darf das Speichern NIE blockieren -> failsafe.
+     *
+     * @return ?string Fehlermeldung oder null wenn alles ok.
+     */
+    private function validateUrls(array $input): ?string
+    {
+        $fields = ['purchase_url' => 'Kauf-Link', 'affiliate_promo_url' => 'Affiliate-Link'];
+        foreach ($fields as $field => $label) {
+            if (!array_key_exists($field, $input)) continue;
+            $url = trim((string) ($input[$field] ?? ''));
+            if ($url === '') continue;
+            try {
+                $r = LinkValidatorService::check($url, 4);
+                if (($r['status'] ?? '') === LinkValidatorService::STATUS_BROKEN) {
+                    $code = (int) ($r['http_code'] ?? 0);
+                    return "{$label} ist nicht erreichbar" . ($code ? " (HTTP {$code})" : '') . ": {$url}";
+                }
+            } catch (\Throwable $e) {
+                error_log("[ProductCatalog] url_check_skipped: " . $e->getMessage());
+            }
+        }
+        return null;
     }
 
     public function index(array $params = []): void
@@ -108,6 +143,8 @@ class ProductCatalogController
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
         if (empty($input['name'])) { Response::error('Name ist erforderlich.', 422); return; }
 
+        if ($err = $this->validateUrls($input)) { Response::error($err, 422); return; }
+
         $id = $this->insertProduct([
             'webapp_id'           => $wid,
             'name'                => $input['name'],
@@ -153,6 +190,8 @@ class ProductCatalogController
             [$id, $wid]
         );
         if (!$exists) { Response::error('Produkt nicht gefunden.', 404); return; }
+
+        if ($err = $this->validateUrls($input)) { Response::error($err, 422); return; }
 
         $allowed = [
             'name','description','image_url','price_eur','billing_type','billing_interval',
