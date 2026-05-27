@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando - SuperAdmin Routes v18.3
+ * glulando - SuperAdmin Routes v18.4
+ * v18.4 27.05.2026: + GET /sale-stats (Pageview-Zahlen der /sale-Seite fuers Dashboard-Widget)
  * v18.3 21.05.2026: + POST /wp-plugins/{id}/upload-zip + GET /wp-plugins/{id}/download-zip
  * v18.2 20.05.2026: + POST /wp-plugins/{id}/release (Plugin-Update mit Push + Feed-Post)
  * v18.1: + GET /wp-plugins/spaces-available
@@ -52,6 +53,25 @@ return function ($router) {
     $router->group('/api/v1/superadmin', function ($r) {
         $r->get('/dashboard', [SuperAdminController::class, 'dashboard']);
         $r->get('/search', [SuperAdminController::class, 'globalSearch']);
+
+        // Pageview-Zahlen der /sale-Marketing-Seite (Quelle: marketing_page_views)
+        $r->get('/sale-stats', function () {
+            $db = \Glulando\Core\Database::getInstance();
+            $tot = $db->queryOne("SELECT COALESCE(SUM(views),0) AS v FROM marketing_page_views WHERE page='sale'");
+            $tod = $db->queryOne("SELECT COALESCE(views,0) AS v FROM marketing_page_views WHERE page='sale' AND day=CURDATE()");
+            $w   = $db->queryOne("SELECT COALESCE(SUM(views),0) AS v FROM marketing_page_views WHERE page='sale' AND day >= DATE_SUB(CURDATE(), INTERVAL 6 DAY)");
+            $rows = $db->query("SELECT day, views FROM marketing_page_views WHERE page='sale' AND day >= DATE_SUB(CURDATE(), INTERVAL 6 DAY) ORDER BY day ASC");
+            $last7 = [];
+            foreach (($rows ?: []) as $row) {
+                $last7[] = ['day' => (string)$row->day, 'views' => (int)$row->views];
+            }
+            \Glulando\Core\Response::success([
+                'total'  => $tot ? (int)$tot->v : 0,
+                'today'  => $tod ? (int)$tod->v : 0,
+                'week'   => $w ? (int)$w->v : 0,
+                'last7'  => $last7,
+            ]);
+        });
 
         $r->get('/tenants', [SuperAdminController::class, 'tenants']);
         $r->post('/tenants', [SuperAdminController::class, 'createTenant']);
