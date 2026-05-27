@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — Space Auto-Reply Service v3.5
+ * glulando.de — Space Auto-Reply Service v3.6
+ * v3.6 (2026-05-27): KI-Coach-Reply (Standard-Pfad, Admin antwortet) laeuft nicht
+ *      mehr unter dem Klarnamen. Beide comment-INSERTs setzen jetzt
+ *      display_name_override = "KI-Assistent von {Vorname}". fake_member_id bleibt
+ *      NULL -> "Coach"-Badge + is_ai_reply=1 ("KI"-Badge) = KI-Coach. Avatar bleibt
+ *      Coach-Foto (Override NULL). Notification nutzt denselben Namen. Analog
+ *      autoreply-queue v3.9.
  * v3.5 (2026-05-11): isDepthRequest erkennt "strategie/plan/brauche hilfe" →
  *      Member die eine Strategie anfragen bekommen echte Step-by-Step-Antwort
  *      statt zufaelligem 280-Zeichen-Reply.
@@ -145,16 +151,22 @@ class SpaceAutoReplyService
         $reply   = $genResult['reply'];
         $product = $genResult['product'] ?? null;
 
+        // v3.6: KI-Coach-Identitaet statt Klarname. fake_member_id bleibt NULL
+        // -> "Coach"-Badge + is_ai_reply=1 ("KI"-Badge) = KI-Coach. Avatar bleibt
+        // Coach-Foto (Override NULL -> COALESCE faellt auf users.avatar_url).
+        $coachFirst = trim(($adminUser->first_name ?? '') ?: ($adminUser->name ?? '')) ?: 'Coach';
+        $aiCoachName = 'KI-Assistent von ' . $coachFirst;
+
         $commentId = 0;
         if ($item->source_type === 'comment' && $item->comment_id) {
             $commentId = $this->db->insert(
-                "INSERT INTO comments (post_id, user_id, parent_id, content, is_ai_reply, created_at) VALUES (?, ?, ?, ?, 1, NOW())",
-                [$item->post_id, $adminUser->id, $item->comment_id, $reply]
+                "INSERT INTO comments (post_id, user_id, parent_id, content, display_name_override, is_ai_reply, created_at) VALUES (?, ?, ?, ?, ?, 1, NOW())",
+                [$item->post_id, $adminUser->id, $item->comment_id, $reply, $aiCoachName]
             );
         } else {
             $commentId = $this->db->insert(
-                "INSERT INTO comments (post_id, user_id, content, is_ai_reply, created_at) VALUES (?, ?, ?, 1, NOW())",
-                [$item->post_id, $adminUser->id, $reply]
+                "INSERT INTO comments (post_id, user_id, content, display_name_override, is_ai_reply, created_at) VALUES (?, ?, ?, ?, 1, NOW())",
+                [$item->post_id, $adminUser->id, $reply, $aiCoachName]
             );
         }
         $this->db->execute("UPDATE posts SET comments_count = comments_count + 1, last_activity_at = NOW() WHERE id = ?", [$item->post_id]);
@@ -168,8 +180,7 @@ class SpaceAutoReplyService
         }
 
         if ($commentId) {
-            $coachName = $adminUser->name ?? 'Coach';
-            try { (new CommentNotificationService())->notify($item->post_id, $commentId, $coachName, (int)$adminUser->id); } catch (\Throwable $e) {}
+            try { (new CommentNotificationService())->notify($item->post_id, $commentId, $aiCoachName, (int)$adminUser->id); } catch (\Throwable $e) {}
         }
         return true;
     }
