@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando — Push Notification Routes v2.5
+ * glulando — Push Notification Routes v2.6
+ * v2.6: + /admin/push/limit-status (PushLimitController) — Frontend-Hinweis +
+ *        Upgrade-CTA fuer Nicht-Kaeufer von 'unlimited_push_notifications'.
  * v2.5: + per-trigger preferences (Lite)
  * v2.4: + analytics + track-open/track-click (public, called from SW)
  * v2.3: + Push-only registration endpoint (no auth required)
@@ -9,6 +11,7 @@
  */
 
 use Glulando\Controllers\PushController;
+use Glulando\Controllers\PushLimitController;
 use Glulando\Controllers\PushFunnelController;
 use Glulando\Controllers\PushRegisterController;
 use Glulando\Controllers\PushPreferencesController;
@@ -39,6 +42,7 @@ return function ($router) {
         $r->post('/test', [PushController::class, 'testPush']);
         $r->post('/broadcast', [PushController::class, 'broadcast']);
         $r->get('/stats', [PushController::class, 'stats']);
+        $r->get('/limit-status', [PushLimitController::class, 'status']);
         $r->get('/analytics', [PushController::class, 'analytics']);
         $r->post('/generate-image', [PushController::class, 'generateImage']);
 
