@@ -1,12 +1,28 @@
 <?php
 /**
- * glulando.de — Growth Features Cron Runner v1.0
- * Wird von run.php eingebunden.
+ * glulando.de — Growth Features Cron Runner v1.1
+ * Wird von run.php / cron-Entrypoints eingebunden.
  *
- * minutely: runFunnelAutopilotQueue()
- * hourly:   runEmailSequenceQueue()
- * daily:    runWinback(), runEmailSequenceTriggers(), runChallenges()
- * weekly:   runAffiliateRecruiter()
+ * v1.1 (27.05.2026): runEmailSequenceQueue() + runEmailSequenceTriggers()
+ *      ENTFERNT. Diese zwei Funktionen wurden mit run.php v6.9 (25.05.2026)
+ *      zusaetzlich in src/cron/email-sequence-runner.php deklariert, das von
+ *      run.php geladen wird. Da run.php in JEDEM Cron-Entrypoint zuerst
+ *      eingebunden wird und growth-features-runner.php danach, fuehrte die
+ *      doppelte Funktionsdeklaration zu einem Fatal Error
+ *      ("Cannot redeclare function runEmailSequenceQueue()") beim require
+ *      dieser Datei. Folge: ALLE nachfolgenden Jobs (minutely/hourly/daily)
+ *      ab dem growth-features-Load liefen nicht mehr — u.a. Boost-Cleanup,
+ *      Bulk-Avatar, Event-Reminder, Cross-Community, Launch-Mails,
+ *      Winback, Challenges, MailRateLimit-Cleanup, UserAccessExpiry.
+ *      Fix: email-sequence-runner.php ist jetzt alleinige Quelle der beiden
+ *      Email-Funktionen (identische Implementierung). Hier nur noch die
+ *      growth-spezifischen Runner.
+ *
+ * Aufrufer (nach Fix):
+ *   minutely: runFunnelAutopilotQueue()
+ *   daily:    runWinback(), runChallenges()
+ *   weekly:   runAffiliateRecruiter()
+ *   (runEmailSequenceQueue/Triggers kommen aus email-sequence-runner.php)
  */
 
 function runFunnelAutopilotQueue(): void
@@ -18,15 +34,6 @@ function runFunnelAutopilotQueue(): void
     } catch (\Throwable $e) { echo "  Funnel-Autopilot Error: " . $e->getMessage() . "\n"; }
 }
 
-function runEmailSequenceQueue(): void
-{
-    try {
-        $svc = new \Glulando\Services\EmailSequenceService();
-        $stats = $svc->processQueue();
-        if ($stats['sent'] > 0 || $stats['failed'] > 0) echo "  Email-Sequenz: {$stats['sent']} sent, {$stats['completed']} done, {$stats['failed']} fail\n";
-    } catch (\Throwable $e) { echo "  Email-Sequenz Error: " . $e->getMessage() . "\n"; }
-}
-
 function runWinback(): void
 {
     try {
@@ -35,15 +42,6 @@ function runWinback(): void
         $total = $stats['push'] + $stats['dm'] + $stats['coupon'] + $stats['call'];
         if ($total > 0) echo "  Winback: {$stats['push']}push {$stats['dm']}dm {$stats['coupon']}coupon {$stats['call']}call ({$stats['skipped']} skip)\n";
     } catch (\Throwable $e) { echo "  Winback Error: " . $e->getMessage() . "\n"; }
-}
-
-function runEmailSequenceTriggers(): void
-{
-    try {
-        $svc = new \Glulando\Services\EmailSequenceService();
-        $stats = $svc->detectTriggers();
-        if ($stats['enrolled'] > 0) echo "  Email-Trigger: {$stats['enrolled']} enrolled, {$stats['skipped']} skipped\n";
-    } catch (\Throwable $e) { echo "  Email-Trigger Error: " . $e->getMessage() . "\n"; }
 }
 
 function runChallenges(): void
