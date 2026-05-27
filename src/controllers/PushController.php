@@ -1,11 +1,16 @@
 <?php
 /**
- * glulando.de — Push Controller v2.9 (Lite)
+ * glulando.de — Push Controller v3.0 (Lite)
+ * v3.0: Free-Tageslimit fuer manuelle Broadcasts von 3 auf 1 gesenkt
+ *       (FREE_PUSH_PER_DAY=1). Nicht-Kaeufer duerfen nur noch 1 Broadcast/Tag.
+ *       Erst der Kauf des Upsells 'unlimited_push_notifications' hebt das Limit
+ *       auf (FeatureService::hasPurchased). Override via platform_settings
+ *       'lite_free_push_per_day' weiterhin moeglich.
  * v2.9: broadcast() liest optional 'segment' (all|active|inactive|ghost) und
  *       sendet via PushService::sendToSegment. 'all' = unveraendert sendToWebApp.
  * v2.8: broadcast() Entitlement-Gate. Nicht-Kaeufer des Upgrades
  *       'unlimited_push_notifications' (DS24 676607) duerfen pro Tag nur
- *       lite_free_push_per_day Broadcasts senden (platform_settings, Default 3).
+ *       lite_free_push_per_day Broadcasts senden (platform_settings, Default 1).
  *       Kaeufer (FeatureService::hasPurchased) senden unbegrenzt. Limit-Antwort:
  *       HTTP 200 {sent:0,failed:0,blocked:true,upgrade_required:true,...}.
  * v2.7: generateImage uebergibt $watermark=true an ImageService — Push-Bilder
@@ -34,7 +39,7 @@ class PushController
     /** DS24-Upgrade-Feature fuer unbegrenzte Push-Nachrichten */
     private const UNLIMITED_FEATURE = 'unlimited_push_notifications';
     /** Default-Tageslimit fuer Nicht-Kaeufer (ueberschreibbar via platform_settings) */
-    private const FREE_PUSH_PER_DAY = 3;
+    private const FREE_PUSH_PER_DAY = 1;
 
     public function __construct()
     {
