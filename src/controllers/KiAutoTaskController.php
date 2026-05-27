@@ -1,9 +1,14 @@
 <?php
 /**
- * KiAutoTaskController v1.1
- * v1.1: Push-Tasks (push_inactive, push_welcome) werden automatisch ausgeführt
- *       und nicht mehr als pending auf /admin/home angezeigt.
- *       Die KI handelt eigenständig — Admin sieht nur Berichte/Analysen/Vorschläge.
+ * KiAutoTaskController v1.2
+ * v1.2 (2026-05-27): FIX EU AI Act Art. 50 Compliance.
+ *      executeCreatePost() schrieb Posts ohne is_ai_generated=1 und ohne
+ *      Marker (fake_member_id/display_name_override/metadata) - fiel durch
+ *      alle 3 ai-label-backfill-Regeln. Fix: INSERT setzt jetzt
+ *      is_ai_generated=1 + metadata.type='ki_auto_task'. Optional KI-Expert
+ *      als sichtbaren Autor (analog AutopilotService v1.1), Fallback Coach
+ *      mit is_ai_generated=1 -> Badge wird trotzdem gerendert.
+ * v1.1: Push-Tasks werden automatisch ausgeführt (kein Admin-Approval).
  */
 
 namespace Glulando\Controllers;
@@ -16,7 +21,6 @@ class KiAutoTaskController
 {
     private Database $db;
 
-    /** Task-Typen die automatisch ausgeführt werden (kein Admin-Approval nötig) */
     private const AUTO_EXECUTE_TYPES = ['push_inactive', 'push_welcome'];
 
     public function __construct()
@@ -24,16 +28,13 @@ class KiAutoTaskController
         $this->db = Database::getInstance();
     }
 
-    /** GET /admin/ki-tasks — Alle pending Tasks (ohne Push-Tasks, die laufen automatisch) */
     public function list(array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'] ?? null;
         if (!$wid) { Response::error('Keine WebApp.', 404); return; }
 
-        // Auto-Execute: Pending Push-Tasks sofort ausführen
         $this->autoExecutePushTasks($wid);
 
-        // Nur nicht-Push-Tasks als pending anzeigen
         $tasks = $this->db->query(
             "SELECT t.*, u.name as target_name, u.first_name as target_first_name, u.email as target_email
              FROM ki_auto_tasks t
@@ -64,10 +65,6 @@ class KiAutoTaskController
         Response::success(['tasks' => $result, 'pending_count' => count(array_filter($result, fn($t) => $t['status'] === 'pending'))]);
     }
 
-    /**
-     * Auto-Execute: Alle pending Push-Tasks sofort ausführen
-     * Die KI handelt eigenständig — Push-Nachrichten brauchen kein Admin-Approval.
-     */
     private function autoExecutePushTasks(int $wid): void
     {
         $pushTasks = $this->db->query(
@@ -95,7 +92,6 @@ class KiAutoTaskController
         }
     }
 
-    /** POST /admin/ki-tasks/{id}/approve — Einzeln bestätigen + sofort ausführen */
     public function approve(array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'] ?? null;
@@ -120,7 +116,6 @@ class KiAutoTaskController
         Response::success(['task_id' => $id, 'status' => $newStatus, 'result' => $result['message']]);
     }
 
-    /** POST /admin/ki-tasks/approve-all — Alle pending bestätigen + ausführen */
     public function approveAll(array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'] ?? null;
@@ -143,7 +138,6 @@ class KiAutoTaskController
         Response::success(['executed' => count($results), 'results' => $results]);
     }
 
-    /** POST /admin/ki-tasks/{id}/reject */
     public function reject(array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'] ?? null;
@@ -154,7 +148,6 @@ class KiAutoTaskController
         Response::success(['task_id' => $id, 'status' => 'rejected']);
     }
 
-    /** GET /admin/ki-tasks/history — Erledigte Tasks */
     public function history(array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'] ?? null;
@@ -211,6 +204,10 @@ class KiAutoTaskController
             : ['success' => false, 'message' => "Push fehlgeschlagen — User hat keine Push-Subscription."];
     }
 
+    /**
+     * v1.2: EU AI Act Art. 50 - is_ai_generated=1 + KI-Expert als Autor.
+     * Vorher liefen KI-Auto-Posts ohne Marker unter Coach-Account ohne Badge.
+     */
     private function executeCreatePost(int $wid, array $payload): array
     {
         $text    = $payload['post_text'] ?? '';
@@ -229,10 +226,25 @@ class KiAutoTaskController
             $spaceId = (int)($space->id ?? 0);
         }
 
+        // v1.2: KI-Expert als sichtbaren Autor (analog AutopilotService v1.1).
+        // Fallback (kein Experte) -> Post unter Coach-Account, aber is_ai_generated=1.
+        $expert = $this->db->queryOne(
+            "SELECT id, display_name, avatar_url FROM fake_community_members
+             WHERE webapp_id = ? AND is_active = 1 AND is_ai_agent = 1
+             ORDER BY RAND() LIMIT 1",
+            [$wid]
+        );
+        $fakeMemberId   = $expert ? (int)$expert->id : null;
+        $nameOverride   = $expert ? $expert->display_name : null;
+        $avatarOverride = $expert ? ($expert->avatar_url ?: null) : null;
+        $metadata       = json_encode(['type' => 'ki_auto_task'], JSON_UNESCAPED_UNICODE);
+
         $this->db->insert(
-            "INSERT INTO posts (webapp_id, user_id, space_id, content, type, created_at)
-             VALUES (?, ?, ?, ?, 'text', NOW())",
-            [$wid, $authorId, $spaceId ?: null, $text]
+            "INSERT INTO posts (webapp_id, user_id, space_id, content, type, is_ai_generated,
+                                fake_member_id, display_name_override, avatar_url_override,
+                                metadata, created_at, last_activity_at)
+             VALUES (?, ?, ?, ?, 'text', 1, ?, ?, ?, ?, NOW(), NOW())",
+            [$wid, $authorId, $spaceId ?: null, $text, $fakeMemberId, $nameOverride, $avatarOverride, $metadata]
         );
 
         return ['success' => true, 'message' => "Post erstellt in Space #{$spaceId}: " . mb_substr($text, 0, 80) . '...'];
