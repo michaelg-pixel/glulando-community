@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando.de — Community AutoPost Controller v8.5 (LITE Phase 3.6)
+ * glulando.de — Community AutoPost Controller v8.6 (LITE Phase 3.6)
+ * v8.6 (2026-05-27): FIX KI-Auto-Posts liefen unter dem ECHTEN Coach-Account
+ *      (user_id des Admins, Klarname + echtes Foto). insertPost() setzte nie
+ *      fake_member_id / display_name_override / avatar_url_override. Fix:
+ *      pickAiAuthor() waehlt einen aktiven KI-Experten (fake_community_member)
+ *      als sichtbaren Autor; Prompt-Identitaet + INSERT nutzen ihn. Fallback
+ *      auf Admin nur wenn KEIN KI-Experte existiert (Verhalten wie vorher).
+ *      Betraf bei webapp 1 ~143 Posts -> bei Kaeufer-Communities verhindert.
  * v8.5 (2026-05-21): FIX Additional Communities. getAdminUserId() und die
  *      Coach-Namen-Abfrage in generatePostContent() loesten den Admin ueber
  *      users.tenant_id = webapp.tenant_id auf. Bei Additional Communities
@@ -310,6 +317,12 @@ class CommunityAutoPostController
         }
         $coachName = trim(($adminRow->first_name ?? '') ?: ($adminRow->name ?? 'Coach'));
 
+        // v8.6: KI-Auto-Post erscheint unter einem KI-Experten, NICHT unter dem
+        // echten Coach-Account. Identitaet fuer Prompt + Author fuer insertPost.
+        $author     = $this->pickAiAuthor($wid);
+        $authorName = $author['name'] ?? $coachName;
+        $authorRole = $author ? 'erfahrenes Mitglied dieser Community' : 'Coach dieser Community';
+
         $useCourses     = (int)($cfg?->autopost_use_courses ?? 0) && AiSellingComplianceGuard::canReferenceOwnProducts($wid) ? 1 : 0;
         $useProducts    = (int)($cfg?->autopost_use_products ?? 0) && AiSellingComplianceGuard::canReferenceOwnProducts($wid) ? 1 : 0;
         $allowAffiliate = (int)($cfg?->autopost_allow_affiliate ?? 0) && AiSellingComplianceGuard::canEnrichWithAffiliate($wid) ? 1 : 0;
@@ -319,7 +332,7 @@ class CommunityAutoPostController
         $affiliateBlock = $allowAffiliate ? $this->buildAffiliateBlock($wid) : '';
         $pollInsight    = $allowPolls ? $this->buildPollInsightBlock($wid) : '';
 
-        $sys  = "Du bist {$coachName}, Coach dieser Community. Schreibe einen authentischen Community-Post auf Deutsch.";
+        $sys  = "Du bist {$authorName}, {$authorRole}. Schreibe einen authentischen Community-Post auf Deutsch.";
         $sys .= "\n\nKAMPAGNEN-MODUS: {$campDesc}";
         $sys .= "\nTONALITAET: {$tone}";
         $sys .= "\nTHEMA: {$topics}";
@@ -357,7 +370,7 @@ class CommunityAutoPostController
         }
 
         try { $sys .= AntiHallucinationGuard::block($wid, true); } catch (\Throwable $e) {}
-        try { $sys .= AiComplianceTextRules::block('auto_post', $coachName, true); } catch (\Throwable $e) {}
+        try { $sys .= AiComplianceTextRules::block('auto_post', $authorName, true); } catch (\Throwable $e) {}
 
         try {
             $ai     = new AiService();
@@ -405,6 +418,7 @@ class CommunityAutoPostController
                 'affiliate_button_label' => $affiliateBtnLabel,
                 'poll'                   => $poll,
                 'is_challenge'           => $isChall,
+                'author'                 => $author,
             ];
         } catch (\Throwable $e) {
             error_log("[AutoPost] AI Error wid={$wid}: " . $e->getMessage());
@@ -539,6 +553,14 @@ class CommunityAutoPostController
         $metadata = ['type' => 'autopost'];
         if (!empty($result['poll'])) $metadata['poll'] = $result['poll'];
 
+        // v8.6: Sichtbarer Autor = KI-Experte (fake_community_member), nicht der
+        // echte Coach. user_id bleibt der technische Owner (FK), Anzeige kommt
+        // aus den Override-Spalten — identisch zum bestehenden KI-Post-Muster.
+        $author         = $result['author'] ?? null;
+        $fakeMemberId   = $author['id']     ?? null;
+        $nameOverride   = $author['name']   ?? null;
+        $avatarOverride = $author['avatar'] ?? null;
+
         if (!empty($result['affiliate_id'])) {
             $aff = $this->db->queryOne(
                 "SELECT name, valid_until, affiliate_promo_url FROM product_catalog
@@ -563,9 +585,9 @@ class CommunityAutoPostController
         }
 
         $postId = $this->db->insert(
-            "INSERT INTO posts (webapp_id, user_id, content, media_url, media_type, likes_count, comments_count, is_pinned, is_ai_generated, linked_type, linked_id, metadata, created_at, last_activity_at)
-             VALUES (?,?,?,NULL,'none',0,0,0,1,?,?,?,NOW(),NOW())",
-            [$wid, $userId, $result['content'], $linkedType, $linkedId, json_encode($metadata, JSON_UNESCAPED_UNICODE)]
+            "INSERT INTO posts (webapp_id, user_id, content, media_url, media_type, likes_count, comments_count, is_pinned, is_ai_generated, linked_type, linked_id, metadata, fake_member_id, display_name_override, avatar_url_override, created_at, last_activity_at)
+             VALUES (?,?,?,NULL,'none',0,0,0,1,?,?,?,?,?,?,NOW(),NOW())",
+            [$wid, $userId, $result['content'], $linkedType, $linkedId, json_encode($metadata, JSON_UNESCAPED_UNICODE), $fakeMemberId, $nameOverride, $avatarOverride]
         );
         if (!empty($result['is_challenge']) && $postId) {
             try { ChallengeEvaluatorService::forceTrackChallenge($wid, $postId); }
@@ -574,6 +596,26 @@ class CommunityAutoPostController
         // v8.4: Resource-Usage-Tracking (Stufe 3 Smart-Rotation)
         ResourceUsageTracker::track($wid, (string)$result['content']);
         return (int)$postId;
+    }
+
+    /**
+     * v8.6: Waehlt einen aktiven KI-Experten als sichtbaren Autor des Auto-Posts.
+     * Gibt [id, name, avatar] zurueck oder null (dann Fallback auf Coach-Account).
+     */
+    private function pickAiAuthor(int $wid): ?array
+    {
+        $row = $this->db->queryOne(
+            "SELECT id, display_name, avatar_url FROM fake_community_members
+             WHERE webapp_id = ? AND is_active = 1 AND is_ai_agent = 1
+             ORDER BY RAND() LIMIT 1",
+            [$wid]
+        );
+        if (!$row || empty($row->display_name)) return null;
+        return [
+            'id'     => (int)$row->id,
+            'name'   => $row->display_name,
+            'avatar' => $row->avatar_url ?: null,
+        ];
     }
 
     private function getAdminUserId(int $wid): int
