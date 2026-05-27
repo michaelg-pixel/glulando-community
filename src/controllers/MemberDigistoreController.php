@@ -1,6 +1,14 @@
 <?php
 /**
- * glulando.de — Member Digistore24 Webhook Controller v3.8
+ * glulando.de — Member Digistore24 Webhook Controller v3.9
+ * v3.9 27.05.2026: FIX HTTP 500 bei JEDER Member-IPN (auch DS24-Connection-Test):
+ *       audit_log.old_value ist eine JSON-Spalte. Der unbedingte Dedup-INSERT
+ *       am Ende schrieb den rohen Dedup-Key (z.B. "payment:123:688674") hinein
+ *       — kein gueltiges JSON -> MySQL-Error 3140 "Invalid JSON text" ->
+ *       uncaught Exception -> HTTP 500. DS24 brach jede IPN ab.
+ *       Fix: old_value = json_encode($dedupKey) beim INSERT,
+ *            Dedup-Vergleich via old_value->>'$' = ? (entquoteter Skalar).
+ *       Keine Schema-Aenderung, keine Migration noetig.
  * v3.8 21.05.2026: Cross-Community Paid-Join fuer BESTEHENDE Member:
  *       - custom=cjoin_{userId} -> linkExistingMemberToCommunity(): ordnet
  *         den Kauf dem vorhandenen Account zu, setzt user_community_memberships,
@@ -79,7 +87,8 @@ class MemberDigistoreController
 
         $dedupKey = "{$event}:{$orderId}:{$productId}";
         if ($orderId) {
-            $dup = $this->db->queryOne("SELECT id FROM audit_log WHERE action = 'member_ds24_ipn' AND entity_id = ? AND old_value = ?", [$webappId, $dedupKey]);
+            // v3.9: old_value ist JSON -> entquoteter Skalar-Vergleich
+            $dup = $this->db->queryOne("SELECT id FROM audit_log WHERE action = 'member_ds24_ipn' AND entity_id = ? AND old_value->>'$' = ?", [$webappId, $dedupKey]);
             if ($dup) { Response::success(['message' => 'Already processed']); return; }
         }
 
@@ -111,9 +120,10 @@ class MemberDigistoreController
             }
         }
 
+        // v3.9: old_value ist JSON-Spalte -> Dedup-Key JSON-kodieren (sonst MySQL 3140 -> 500)
         $this->db->insert(
             "INSERT INTO audit_log (admin_user_id, action, entity_type, entity_id, old_value, new_value, ip_address) VALUES (0, 'member_ds24_ipn', 'order', ?, ?, ?, ?)",
-            [$webappId, $dedupKey, json_encode(['event'=>$event,'product_id'=>$productId,'email'=>$email,'upsell'=>$isUpgrade]), $_SERVER['REMOTE_ADDR'] ?? '']
+            [$webappId, json_encode($dedupKey), json_encode(['event'=>$event,'product_id'=>$productId,'email'=>$email,'upsell'=>$isUpgrade]), $_SERVER['REMOTE_ADDR'] ?? '']
         );
         Response::success(['message' => 'OK']);
     }
