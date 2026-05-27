@@ -1,6 +1,14 @@
 <?php
 /**
- * processAutoReplyQueue v3.8 — Targeted Expert Replies
+ * processAutoReplyQueue v3.9 — Targeted Expert Replies
+ * v3.9 (2026-05-27): KI-Coach-Reply laeuft nicht mehr unter dem Klarnamen des
+ *      Coaches. Standard-Pfad (Admin antwortet) setzt jetzt display_name_override
+ *      = "KI-Assistent von {Vorname}". fake_member_id bleibt NULL -> author_role
+ *      = users.role ('admin') -> "Coach"-Badge bleibt, zusammen mit is_ai_reply=1
+ *      ("KI"-Badge) ergibt das sichtbar einen KI-Coach. Avatar bleibt das
+ *      Coach-Foto (Override NULL -> COALESCE faellt auf users.avatar_url zurueck).
+ *      Notifications nutzen denselben Namen. Verhindert, dass KI-Antworten wie
+ *      echte Coach-Antworten unter Klarname + Foto erscheinen.
  * v3.8 (2026-05-22): GUARD — KI antwortet NIE auf einen KI-Kommentar. Wenn der
  *      Quell-Kommentar selbst von einem KI stammt (fake_member_id gesetzt ODER
  *      is_ai_reply=1), wird der Queue-Eintrag uebersprungen. Sicherheitsnetz fuer
@@ -103,15 +111,19 @@ function processAutoReplyQueueV3(\Glulando\Core\Database $db): void
             $adminId = \Glulando\Controllers\CommunityAiController::getAdminId($item->webapp_id);
             if (!$adminId) { $db->execute("UPDATE comment_auto_reply_queue SET status = 'skipped', processed_at = NOW() WHERE id = ?", [$item->id]); $skip++; continue; }
 
-            $newCommentId = $db->insert("INSERT INTO comments (post_id, user_id, parent_id, content, is_ai_reply, created_at) VALUES (?, ?, ?, ?, 1, NOW())", [$item->post_id, $adminId, $item->comment_id, $reply]);
+            // v3.9: KI-Coach-Identitaet statt Klarname. Antwort laeuft weiter ueber
+            // den Admin-Account (fake_member_id NULL -> "Coach"-Badge + is_ai_reply=1
+            // -> "KI"-Badge = KI-Coach). Avatar bleibt Coach-Foto (Override NULL).
+            $coachFirst = trim(($item->author_first_name ?? '') ?: ($item->author_name ?? '')) ?: 'Coach';
+            $aiCoachName = 'KI-Assistent von ' . $coachFirst;
+
+            $newCommentId = $db->insert("INSERT INTO comments (post_id, user_id, parent_id, content, display_name_override, is_ai_reply, created_at) VALUES (?, ?, ?, ?, ?, 1, NOW())", [$item->post_id, $adminId, $item->comment_id, $reply, $aiCoachName]);
             $db->execute("UPDATE posts SET comments_count = comments_count + 1, last_activity_at = NOW() WHERE id = ?", [$item->post_id]);
 
-            if (!$isFake) { notifyMemberOfReply($db, $item->webapp_id, (int)$item->comment_user_id, $adminId, (int)$item->post_id, $reply); }
+            if (!$isFake) { notifyMemberOfReply($db, $item->webapp_id, (int)$item->comment_user_id, $adminId, (int)$item->post_id, $reply, $aiCoachName); }
 
             try {
-                $adminUser = $db->queryOne("SELECT name FROM users WHERE id = ?", [$adminId]);
-                $coachName = $adminUser->name ?? 'Coach';
-                (new \Glulando\Services\CommentNotificationService())->notify((int)$item->post_id, $newCommentId, $coachName, $adminId);
+                (new \Glulando\Services\CommentNotificationService())->notify((int)$item->post_id, $newCommentId, $aiCoachName, $adminId);
             } catch (\Throwable $e) {}
 
             $db->execute("UPDATE comment_auto_reply_queue SET status = 'done', processed_at = NOW() WHERE id = ?", [$item->id]);
