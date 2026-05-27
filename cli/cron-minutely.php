@@ -1,6 +1,14 @@
 <?php
 /**
- * glulando.de — Cron: Minutely v1.8
+ * glulando.de — Cron: Minutely v1.9
+ * v1.9 (27.05.2026): EventReminders-Block ENTFERNT. runEventReminders() ist
+ *         bereits in src/cron/run.php (v6.2, inline) deklariert UND wird dort
+ *         im minutely-Block aufgerufen. Das zusaetzliche require von
+ *         event-reminders-runner.php (das dieselbe Funktion deklariert) fuehrte
+ *         zu "Cannot redeclare function runEventReminders()" → Fatal → alle
+ *         nachfolgenden Jobs (u.a. Boost-Cleanup) liefen nicht. run.php
+ *         uebernimmt die Event-Reminder bereits; hier daher kein eigenes
+ *         require/Aufruf mehr noetig (war redundant).
  * v1.8: + BoostCleanup (abgelaufene Post-Boosts is_pinned=0 / boost_until=NULL)
  * v1.7: + EventReminders (60min/15min/start Push fuer RSVP=going)
  * v1.6: FIX — register() entfernt (existierte nicht, crashte den gesamten Cron)
@@ -39,9 +47,8 @@ runFunnelAutopilotQueue();
 require_once __DIR__ . '/../src/cron/bulk-avatar-runner.php';
 runBulkAvatarQueue();
 
-// v1.7: Event-Reminder Pushes (60min / 15min / Start)
-require_once __DIR__ . '/../src/cron/event-reminders-runner.php';
-runEventReminders();
+// v1.7: Event-Reminder Pushes laufen bereits in run.php (minutely-Block) —
+//        kein separates require/Aufruf mehr (Redeclare-Fix v1.9).
 
 // v1.8: Boost-Cleanup (abgelaufene Post-Boosts wieder einsortieren)
 require_once __DIR__ . '/../src/cron/boost-cleanup-runner.php';
