@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — AiComplianceTextRules v1.0
+ * glulando.de — AiComplianceTextRules v1.1
  *
  * Zentrale Pflicht-Regeln fuer KI-generierten Text in der Community.
  * Wird ans Ende JEDES System-Prompts gehaengt, der einen Reply, Comment,
@@ -11,10 +11,20 @@
  *   - EU KI-VO Art. 50 (Transparenzpflicht KI-Inhalte)
  *   - UWG (Schleichwerbungs-Verbot, Werbekennzeichnung)
  *
- * Drei Regeln:
- *   1. IDENTITAET    — KI darf sich nicht als echter Mensch ausgeben.
- *   2. WERBUNG       — Affiliate-/Produktlinks immer mit "(Werbung)".
- *   3. PREISAUSSAGEN — Keine absoluten "kostenlos!"-Behauptungen.
+ * Sechs Regeln:
+ *   1. IDENTITAET     — KI darf sich nicht als echter Mensch ausgeben.
+ *   2. WERBUNG        — Affiliate-/Produktlinks immer mit "(Werbung)".
+ *   3. PREISAUSSAGEN  — Keine absoluten "kostenlos!"-Behauptungen.
+ *   4. KEINE MANIPULATION — keine Fake-Verknappung / Druck.
+ *   5. ANTWORTQUALITAET — Frage zuerst & direkt beantworten, keine
+ *      Gegenfrage, kein Themen-Drift ins Spezialgebiet, nichts erfinden.
+ *   6. ANGEBOTE NUR AUF NACHFRAGE — Produkt/Preis/Link nur wenn der Member
+ *      ausdruecklich danach fragt.
+ *
+ * v1.1 (2026-05-27): + Regel 5 (Antwortqualitaet) + Regel 6 (Angebote nur
+ *      auf Nachfrage). Behebt: Experten antworten am Thema vorbei und pitchen
+ *      ungefragt Produkte mit ggf. toten Links.
+ * v1.0: Initiale Version (Regeln 1-4).
  *
  * Idempotent — kein State, nur Text-Block. AiSellingComplianceGuard
  * wird NICHT ersetzt, sondern ergaenzt.
@@ -68,7 +78,16 @@ class AiComplianceTextRules
              . "\n4. KEINE MANIPULATION (EU KI-VO Art. 5):\n"
              . "   - Keine kuenstliche Verknappung erfinden (\"nur noch 2 Plaetze!\" wenn nicht real).\n"
              . "   - Kein Druck-/Angst-Aufbau (\"sonst verpasst du es fuer immer\").\n"
-             . "   - Keine Empfehlungen an offensichtlich Schutzbeduerftige (Minderjaehrige, Notlagen).\n";
+             . "   - Keine Empfehlungen an offensichtlich Schutzbeduerftige (Minderjaehrige, Notlagen).\n"
+             . "\n5. ANTWORTQUALITAET (Frage zuerst beantworten):\n"
+             . "   - Beantworte die KONKRETE Frage des Members zuerst und direkt.\n"
+             . "   - Stelle KEINE Gegenfrage statt einer Antwort (kein \"Was hast du genau im Kopf?\").\n"
+             . "   - Liegt die Frage ausserhalb deines Fachgebiets: gib trotzdem eine ehrliche, hilfreiche Kurzantwort oder verweise sachlich — verdrehe die Frage NICHT in dein Spezialthema.\n"
+             . "   - Erfinde keine Schritte, Fakten oder Quellen. Bei Unsicherheit sage das ehrlich.\n"
+             . "\n6. ANGEBOTE NUR AUF NACHFRAGE:\n"
+             . "   - Nenne ein Produkt, einen Preis oder einen Link NUR, wenn der Member ausdruecklich nach einer Empfehlung, einem Produkt oder einem Preis fragt.\n"
+             . "   - Sonst: KEIN Produkt, KEIN Link, KEINE Werbung — beantworte einfach die Frage.\n"
+             . "   - Haenge NIE ein Angebot an, das thematisch nicht zur Frage passt.\n";
     }
 
     private static function blockEN(string $personaType, string $coachName): string
@@ -101,6 +120,15 @@ class AiComplianceTextRules
              . "\n4. NO MANIPULATION (EU AI Act Art. 5):\n"
              . "   - No fake scarcity (\"only 2 spots left!\" when not true).\n"
              . "   - No pressure or fear tactics.\n"
-             . "   - No recommendations to obviously vulnerable people (minors, distress).\n";
+             . "   - No recommendations to obviously vulnerable people (minors, distress).\n"
+             . "\n5. ANSWER QUALITY (answer the question first):\n"
+             . "   - Answer the member's concrete question first and directly.\n"
+             . "   - Do NOT respond with a counter-question instead of an answer.\n"
+             . "   - If the question is outside your specialty: still give an honest, helpful short answer — do NOT twist it into your own topic.\n"
+             . "   - Do not invent steps, facts or sources. If unsure, say so honestly.\n"
+             . "\n6. OFFERS ONLY ON REQUEST:\n"
+             . "   - Mention a product, price or link ONLY if the member explicitly asks for a recommendation, product or price.\n"
+             . "   - Otherwise: no product, no link, no ad — just answer the question.\n"
+             . "   - Never attach an offer that doesn't match the question.\n";
     }
 }
