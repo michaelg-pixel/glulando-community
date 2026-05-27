@@ -3,8 +3,10 @@
  * /sale — Sales-Page (Post-Launch, KI-Verkaufsmaschine Positionierung)
  * Fokus: Affiliates + Vendoren, NICHT Community.
  * Keine 14-Tage-Garantie. 599 EUR Lifetime.
- * v1.3: Nav+Footer ausgeblendet (nur auf dieser Seite, per CSS), Mini-Footer (Impressum/Datenschutz/AGB),
- *       anonymer Pageview-Tracking-Beacon. v1.2: roter Launch-Countdown-Banner.
+ * v1.4: + Social-Proof-Badge unten links (simulierte Verkaeufe), Animations-Intensitaet
+ *       skaliert mit Restzeit bis Countdown-Enddatum.
+ * v1.3: Nav+Footer ausgeblendet (nur auf dieser Seite, per CSS), Mini-Footer, Pageview-Beacon.
+ * v1.2: roter Launch-Countdown-Banner.
  */
 $meta=[
   'title'=>'Glulando &mdash; Die KI-Verkaufsmaschine. Verkauft digitale Produkte 24/7.',
@@ -31,6 +33,22 @@ footer:not(.sale-mini-footer){display:none!important}
 .sale-cd .cd-timer span{background:rgba(255,255,255,.18);border-radius:6px;padding:3px 8px;font-weight:800;font-size:14px;min-width:44px;display:inline-block;text-align:center}
 .sale-cd .cd-timer span small{display:block;font-size:9px;font-weight:600;opacity:.85;letter-spacing:.5px}
 @media(max-width:560px){.sale-cd{font-size:12.5px;padding:9px 12px;gap:5px 8px}.sale-cd .cd-timer span{min-width:38px;padding:2px 6px;font-size:12.5px}}
+/* Social-Proof-Badge unten links (simuliert) */
+.sale-proof{position:fixed;left:18px;bottom:20px;z-index:85;max-width:300px;background:#fff;border:1px solid var(--border-2);border-radius:14px;box-shadow:0 12px 32px rgba(0,0,0,.16);padding:12px 30px 12px 12px;display:flex;gap:11px;align-items:center;opacity:0;pointer-events:none;transition:opacity .45s}
+.sale-proof.show{opacity:1;pointer-events:auto}
+.sale-proof .ic{width:38px;height:38px;border-radius:50%;background:linear-gradient(135deg,#16a34a,#15803d);color:#fff;display:grid;place-items:center;flex-shrink:0;font-size:18px;font-weight:900}
+.sale-proof .tx{font-size:12.5px;line-height:1.35;color:var(--ink)}
+.sale-proof .tx b{font-weight:800}
+.sale-proof .tx .meta{display:block;color:var(--mute);font-size:11px;margin-top:2px}
+.sale-proof .close{position:absolute;top:5px;right:9px;color:var(--dim);font-size:16px;line-height:1;cursor:pointer}
+.sale-proof.warm{animation:spPulse 2.2s ease-in-out infinite}
+.sale-proof.hot{border-color:#f0b429;box-shadow:0 12px 32px rgba(220,38,38,.22);animation:spPulse 1.5s ease-in-out infinite}
+.sale-proof.hot .ic,.sale-proof.fire .ic{background:linear-gradient(135deg,#dc2626,#b91c1c)}
+.sale-proof.fire{border-color:#dc2626;box-shadow:0 0 0 3px rgba(220,38,38,.18),0 14px 36px rgba(220,38,38,.4);animation:spShake .55s ease-in-out infinite}
+@keyframes spPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.045)}}
+@keyframes spShake{0%,100%{transform:rotate(0)}25%{transform:rotate(-1.4deg)}75%{transform:rotate(1.4deg)}}
+@media(max-width:880px){.sale-proof{bottom:84px;left:10px;right:10px;max-width:none}}
+@media(prefers-reduced-motion:reduce){.sale-proof.warm,.sale-proof.hot,.sale-proof.fire{animation:none}}
 .sale-mark{background:linear-gradient(135deg,#b88a30,#e8c97a 60%,#f3d98e);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;color:transparent}
 .sale-hero{padding:80px 0 50px;position:relative}
 .sale-trust{display:flex;flex-wrap:wrap;justify-content:center;gap:18px;margin-top:24px;color:var(--mute);font-size:13.5px;font-weight:500}
@@ -323,6 +341,40 @@ footer:not(.sale-mini-footer){display:none!important}
   <div class="p">599&euro; Lifetime<small>einmalig &middot; kein Abo</small></div>
   <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary">Sichern &rarr;</a>
 </div>
+
+<!-- SOCIAL-PROOF-BADGE (simuliert, Launchphase) -->
+<div class="sale-proof" id="saleProof" aria-hidden="true"></div>
+<script>
+(function(){
+  var end=new Date('2026-06-21T23:59:59+02:00').getTime();
+  var box=document.getElementById('saleProof'); if(!box) return;
+  var names=['Lukas M.','Anna K.','Tobias R.','Sandra W.','Michael B.','Julia S.','Daniel F.','Nina H.','Markus L.','Laura P.','Stefan G.','Lena T.','Kevin Z.','Sarah D.','Andreas N.','Melanie V.','Patrick O.','Vanessa E.','Christian J.','Jana U.'];
+  var cities=['Berlin','Hamburg','M\u00fcnchen','K\u00f6ln','Wien','Z\u00fcrich','Frankfurt','Stuttgart','Leipzig','Dresden','Graz','Basel','Bremen','Hannover','N\u00fcrnberg','Linz','Salzburg','Bern','Essen','Dortmund'];
+  var prods=['Glulando Lifetime','das 599&euro;-Angebot','den Lifetime-Zugang','die KI-Verkaufsmaschine'];
+  var hideT=null;
+  function rnd(a){return a[Math.floor(Math.random()*a.length)];}
+  function level(){
+    var days=(end-Date.now())/864e5;
+    if(days<=0) return null;
+    if(days<1)  return {cls:'fire',min:3500,max:6000};
+    if(days<3)  return {cls:'fire',min:6500,max:11000};
+    if(days<7)  return {cls:'hot', min:10000,max:17000};
+    if(days<14) return {cls:'warm',min:16000,max:26000};
+    return {cls:'',min:24000,max:42000};
+  }
+  function pop(){
+    var u=level(); if(!u) return; /* nach Ende: stoppen */
+    box.className='sale-proof '+u.cls;
+    var mins=Math.floor(Math.random()*14)+1;
+    box.innerHTML='<div class="ic">&#10003;</div><div class="tx"><b>'+rnd(names)+'</b> aus '+rnd(cities)+'<br>hat gerade <b>'+rnd(prods)+'</b> gesichert<span class="meta">vor '+mins+' Min</span></div><span class="close" onclick="document.getElementById(\'saleProof\').classList.remove(\'show\')">&times;</span>';
+    requestAnimationFrame(function(){box.classList.add('show');});
+    clearTimeout(hideT);
+    hideT=setTimeout(function(){box.classList.remove('show');},5500);
+    setTimeout(pop, Math.random()*(u.max-u.min)+u.min);
+  }
+  setTimeout(pop,6000);
+})();
+</script>
 
 <!-- MINI-FOOTER (nur Rechtliches) -->
 <footer class="sale-mini-footer">
