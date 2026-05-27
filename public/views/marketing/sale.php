@@ -2,7 +2,7 @@
 /**
  * /sale — Sales-Page (Post-Launch, KI-Verkaufsmaschine Positionierung)
  * Fokus: Affiliates + Vendoren, NICHT Community.
- * Keine 14-Tage-Garantie. 599 EUR Lifetime. v1.1 (Encoding-Fix: HTML-Entities)
+ * Keine 14-Tage-Garantie. 599 EUR Lifetime. v1.2 (+ roter Launch-Countdown-Banner)
  */
 $meta=[
   'title'=>'Glulando &mdash; Die KI-Verkaufsmaschine. Verkauft digitale Produkte 24/7.',
@@ -14,6 +14,12 @@ require __DIR__.'/_layout-start.php';
 $ds24Url = 'https://www.digistore24.com/product/693089';
 ?>
 <style>
+.sale-cd{background:linear-gradient(135deg,#dc2626,#b91c1c);color:#fff;text-align:center;padding:11px 16px;font-size:14px;font-weight:600;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;justify-content:center;line-height:1.3}
+.sale-cd b{font-weight:800}
+.sale-cd .cd-timer{display:inline-flex;gap:6px;font-variant-numeric:tabular-nums}
+.sale-cd .cd-timer span{background:rgba(255,255,255,.18);border-radius:6px;padding:3px 8px;font-weight:800;font-size:14px;min-width:44px;display:inline-block;text-align:center}
+.sale-cd .cd-timer span small{display:block;font-size:9px;font-weight:600;opacity:.85;letter-spacing:.5px}
+@media(max-width:560px){.sale-cd{font-size:12.5px;padding:9px 12px;gap:5px 8px}.sale-cd .cd-timer span{min-width:38px;padding:2px 6px;font-size:12.5px}}
 .sale-mark{background:linear-gradient(135deg,#b88a30,#e8c97a 60%,#f3d98e);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;color:transparent}
 .sale-hero{padding:80px 0 50px;position:relative}
 .sale-trust{display:flex;flex-wrap:wrap;justify-content:center;gap:18px;margin-top:24px;color:var(--mute);font-size:13.5px;font-weight:500}
@@ -69,6 +75,27 @@ $ds24Url = 'https://www.digistore24.com/product/693089';
 @media(min-width:880px){.sale-sticky{display:none}}
 @media(max-width:560px){.sale-hero{padding:48px 0 30px}.sale-pricebox{padding:32px 22px}.sale-pricebox .price{font-size:56px}}
 </style>
+
+<!-- LAUNCH-COUNTDOWN -->
+<div class="sale-cd" id="saleCd">
+  <span>&#128293; <b>Launch-Angebot</b> endet am <b>21.06.2026, 23:59 Uhr</b> &mdash; danach 997&euro; j&auml;hrlich</span>
+  <span class="cd-timer" id="cdTimer"></span>
+</div>
+<script>
+(function(){
+  var end=new Date('2026-06-21T23:59:59+02:00').getTime();
+  var t=document.getElementById('cdTimer'),b=document.getElementById('saleCd');
+  function pad(n){return n<10?'0'+n:n;}
+  function tick(){
+    var d=end-Date.now();
+    if(d<=0){b.innerHTML='<span>&#128293; <b>Launch-Angebot beendet</b> &mdash; jetzt 997&euro; j\u00e4hrlich</span>';return;}
+    var dd=Math.floor(d/864e5),hh=Math.floor(d%864e5/36e5),mm=Math.floor(d%36e5/6e4),ss=Math.floor(d%6e4/1e3);
+    t.innerHTML='<span>'+dd+'<small>TAGE</small></span><span>'+pad(hh)+'<small>STD</small></span><span>'+pad(mm)+'<small>MIN</small></span><span>'+pad(ss)+'<small>SEK</small></span>';
+    setTimeout(tick,1000);
+  }
+  tick();
+})();
+</script>
 
 <!-- HERO -->
 <section class="sale-hero">
