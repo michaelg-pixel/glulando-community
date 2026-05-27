@@ -1,6 +1,16 @@
 <?php
 /**
- * glulando.de — Member Digistore24 Webhook Controller v3.9
+ * glulando.de — Member Digistore24 Webhook Controller v4.0
+ * v4.0 27.05.2026: FIX Doppel-Accounts bei Community-Paid-Join ohne cjoin.
+ *       enrollCommunityMember() suchte den User per Email NUR im Community-
+ *       Tenant. Der zentrale Member-Account liegt aber im Plattform-Tenant
+ *       (webapp_id=1) -> nicht gefunden -> tenant-lokale Dublette (#84/#86/#88).
+ *       Fix: Account per Email im Plattform-Tenant (bevorzugt) + Community-
+ *       Tenant suchen; Neuanlage im Plattform-Tenant (zentraler Hub-Account,
+ *       Cross-Tenant-Membership). Zugangsdaten-Mail nur bei NEU-Anlage.
+ *       Bestehender zentraler Account -> nur Membership, keine Mail.
+ *       Sauberer Pfad bleibt cjoin (linkExistingMemberToCommunity, v3.8).
+ *       Keine Schema-Aenderung, keine Migration noetig.
  * v3.9 27.05.2026: FIX HTTP 500 bei JEDER Member-IPN (auch DS24-Connection-Test):
  *       audit_log.old_value ist eine JSON-Spalte. Der unbedingte Dedup-INSERT
  *       am Ende schrieb den rohen Dedup-Key (z.B. "payment:123:688674") hinein
@@ -279,14 +289,26 @@ class MemberDigistoreController
      * v3.4: Community-Member-Anlage nach DS24-Kauf (Lite Pay-First-Flow).
      * v3.8: + ensureCommunityMembership() — Membership-Eintrag wird jetzt
      *       angelegt, damit die Community im Dashboard erscheint.
+     * v4.0: Zentrale Member leben im Plattform-Tenant und treten Communities per
+     *       Cross-Tenant-Membership bei. Bestehenden Account per Email finden
+     *       (Plattform-Tenant bevorzugt, dann Community-Tenant), statt eine
+     *       tenant-lokale Dublette anzulegen. Neuanlage im Plattform-Tenant.
+     *       Zugangsdaten-Mail nur bei NEU-Anlage; bestehender Account -> nur
+     *       Membership (kein Doppel-Account, keine Mail).
      */
     private function enrollCommunityMember(string $email, string $firstName, string $lastName, string $orderId, int $webappId): void
     {
         $webapp = $this->db->queryOne("SELECT tenant_id, subdomain, name FROM webapps WHERE id = ?", [$webappId]);
         if (!$webapp) return;
-        $tenantId = (int)$webapp->tenant_id;
+        $communityTenantId = (int)$webapp->tenant_id;
+        $platformTenantId = $this->platformTenantId();
 
-        $user = $this->db->queryOne("SELECT * FROM users WHERE email = ? AND tenant_id = ?", [$email, $tenantId]);
+        // v4.0: Account per Email finden — Plattform-Tenant (zentraler Hub) zuerst,
+        // sonst Community-Tenant (Alt-/Standalone-Faelle). Verhindert Dubletten.
+        $user = $this->db->queryOne(
+            "SELECT * FROM users WHERE email = ? AND tenant_id IN (?, ?) ORDER BY (tenant_id = ?) DESC, id ASC LIMIT 1",
+            [$email, $platformTenantId, $communityTenantId, $platformTenantId]
+        );
         $tempPassword = null;
         $isNewUser = false;
 
@@ -295,9 +317,10 @@ class MemberDigistoreController
             $tempPassword = $this->generatePassword();
             $fullName = trim("{$firstName} {$lastName}") ?: 'Neues Mitglied';
 
+            // v4.0: Neuanlage im Plattform-Tenant -> zentraler Account, erscheint im Hub.
             $userId = $this->db->insert(
                 "INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, signup_source_type, signup_source_id, email_verified_at, created_at) VALUES (?, ?, ?, ?, ?, ?, 'member', 'member', 'active', 'digistore24', ?, NOW(), NOW())",
-                [$tenantId, $email, password_hash($tempPassword, PASSWORD_ARGON2ID), $fullName, $firstName, $lastName, $orderId]
+                [$platformTenantId, $email, password_hash($tempPassword, PASSWORD_ARGON2ID), $fullName, $firstName, $lastName, $orderId]
             );
             $user = (object)['id' => $userId, 'email' => $email, 'name' => $fullName];
 
@@ -307,8 +330,15 @@ class MemberDigistoreController
         }
 
         $this->ensureCommunityMembership((int)$user->id, $webappId); // v3.8
-        $this->sendCommunityWelcomeMail($user, $webapp, $tempPassword, $isNewUser);
-        error_log("[MemberDS24] Community-Access: User {$user->id}, Webapp {$webappId}, Order {$orderId}" . ($isNewUser ? ' [NEW]' : ' [REACTIVATED]'));
+
+        // v4.0: Zugangsdaten-Mail nur bei NEU angelegtem Account; bestehender
+        // zentraler Account hat bereits Login -> keine Mail, kein Doppel-Account.
+        if ($isNewUser) {
+            $central = $this->db->queryOne("SELECT subdomain FROM webapps WHERE id = 1");
+            $loginWebapp = (object)['subdomain' => ($central->subdomain ?? 'community'), 'name' => $webapp->name];
+            $this->sendCommunityWelcomeMail($user, $loginWebapp, $tempPassword, true);
+        }
+        error_log("[MemberDS24] Community-Access: User {$user->id}, Webapp {$webappId}, Order {$orderId}" . ($isNewUser ? ' [NEW@platform]' : ' [LINKED-existing]'));
     }
 
     /**
@@ -340,6 +370,16 @@ class MemberDigistoreController
         if ($ex) return;
         $this->db->insert("INSERT INTO user_community_memberships (user_id, webapp_id, role, joined_at) VALUES (?, ?, 'member', NOW())", [$userId, $webappId]);
         $this->db->execute("UPDATE webapps SET members_count = members_count + 1 WHERE id = ?", [$webappId]);
+    }
+
+    /**
+     * v4.0: Plattform-/Hub-Tenant (zentrale Member-Accounts). Standard = Tenant
+     * der Plattform-Community (webapp_id=1). Fallback 1.
+     */
+    private function platformTenantId(): int
+    {
+        $row = $this->db->queryOne("SELECT tenant_id FROM webapps WHERE id = 1");
+        return $row ? (int)$row->tenant_id : 1;
     }
 
     private function handleCreditPurchase(object $pkg, string $email, int $webappId, string $orderId, string $firstName, string $lastName): void
