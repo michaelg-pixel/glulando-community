@@ -1,6 +1,10 @@
 <?php
 /**
- * CommunityWidgetController v1.9
+ * CommunityWidgetController v1.10
+ * v1.10: wMyPoints - korrekte Level-Schwellen statt $level * 100.
+ *        Vorher: next_level_xp = level * 100 -> bei Level 1 = 100. Aber wer 365 XP
+ *        hat und noch Level 1 ist (< 500), sah "365 / 100" -> unlogisch.
+ *        Jetzt: Schwellen aus GamificationService::LEVELS (500/1500/4000/10000).
  * v1.9: wNextEvents - laufende Events bleiben jetzt sichtbar bis starts_at + duration.
  *       Vorher: Event verschwand exakt zum Startzeitpunkt aus dem Widget. Default-
  *       Dauer 60 Min wenn duration_min nicht gesetzt ist (sonst kippt Termin
@@ -26,6 +30,19 @@ use Glulando\Services\WidgetService;
 class CommunityWidgetController
 {
     private Database $db;
+
+    /**
+     * Level-Schwellen (synced mit GamificationService::LEVELS).
+     * Wert = XP-Anforderung um NAECHSTES Level zu erreichen.
+     * Level 5 = Endlevel, deshalb Schwelle = Endlevel-Minimum.
+     */
+    private const LEVEL_NEXT_XP = [
+        1 => 500,    // Einsteiger -> Content Creator
+        2 => 1500,   // Content Creator -> Digitaler Unternehmer
+        3 => 4000,   // Digitaler Unternehmer -> Online-Profi
+        4 => 10000,  // Online-Profi -> Business-Veteran
+        5 => 10000,  // Business-Veteran (Endlevel)
+    ];
 
     /** Widget-Katalog (single source of truth) */
     private static function catalogItems(): array
@@ -202,12 +219,29 @@ class CommunityWidgetController
         return ['top' => array_map(fn($r) => ['id' => (int)$r->id, 'name' => $r->first_name ?: ($r->name ?? '?'), 'avatar' => $r->avatar_url, 'xp' => (int)$r->xp_total, 'level' => (int)($r->level ?? 1)], $rows)];
     }
 
+    /**
+     * v1.10: korrekte Level-Schwellen statt $level * 100.
+     * Synced mit GamificationService::LEVELS:
+     *   L1: 0,  L2: 500,  L3: 1500,  L4: 4000,  L5: 10000 (Endlevel)
+     */
     private function wMyPoints(int $wid, int $uid): array
     {
         $g = $this->db->queryOne("SELECT xp_total, xp_this_week, level, level_name, streak_days FROM user_gamification WHERE user_id = ? AND webapp_id = ?", [$uid, $wid]);
-        if (!$g) return ['xp_total' => 0, 'xp_this_week' => 0, 'level' => 1, 'level_name' => 'Einsteiger', 'streak_days' => 0, 'next_level_xp' => 100];
+        if (!$g) {
+            return ['xp_total' => 0, 'xp_this_week' => 0, 'level' => 1, 'level_name' => 'Einsteiger', 'streak_days' => 0, 'next_level_xp' => 500];
+        }
         $level = (int)($g->level ?? 1);
-        return ['xp_total' => (int)$g->xp_total, 'xp_this_week' => (int)$g->xp_this_week, 'level' => $level, 'level_name' => $g->level_name ?: 'Einsteiger', 'streak_days' => (int)$g->streak_days, 'next_level_xp' => $level * 100];
+        if ($level < 1) $level = 1;
+        if ($level > 5) $level = 5;
+        $nextXp = self::LEVEL_NEXT_XP[$level] ?? 10000;
+        return [
+            'xp_total'      => (int)$g->xp_total,
+            'xp_this_week'  => (int)$g->xp_this_week,
+            'level'         => $level,
+            'level_name'    => $g->level_name ?: 'Einsteiger',
+            'streak_days'   => (int)$g->streak_days,
+            'next_level_xp' => $nextXp,
+        ];
     }
 
     private function wOnlineNow(int $wid, int $limit): array
