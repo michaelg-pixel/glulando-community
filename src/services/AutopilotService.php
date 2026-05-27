@@ -1,24 +1,18 @@
 <?php
 /**
- * glulando.de — Autopilot Service v1.0
- * Admin uebergibt: "Kuemmere dich um alles."
- * Bubble managed autonom mit Budget-Limit + taeglichem Report.
- *
- * Was Autopilot kann:
- *   - Feed-Posts erstellen (aus RAG, im Coach-Stil)
- *   - Member-Fragen beantworten (via Bubble)
- *   - Push senden (Nudges, Streak, Inaktivitaet)
- *   - Feed-Reactions (Kommentare als Coach)
- *   - Neue Members begrüssen
- *   - Buddy-Matching
- *   - Produkt-Empfehlungen
- *
- * Was Autopilot NIE macht:
- *   - Preise aendern
- *   - Kurse/Produkte loeschen oder veroeffentlichen
- *   - Broadcasts an alle Members
- *   - Members sperren/loeschen
- *   - Geld-Transaktionen ausloesen
+ * glulando.de — Autopilot Service v1.1
+ * v1.1 (2026-05-27): FIX EU AI Act Art. 50 Compliance.
+ *      createFeedPost() lief unter dem ECHTEN Coach-Account ohne KI-Badge:
+ *      - is_ai_generated war 0
+ *      - fake_member_id / display_name_override / avatar_url_override NULL
+ *      - metadata NULL -> ai-label-backfill konnte Post nicht erkennen
+ *      Fix: pickAiAuthor() waehlt aktiven KI-Experten als sichtbaren Autor
+ *      (analog CommunityAutoPostController v8.6). INSERT setzt is_ai_generated=1
+ *      + KI-Author + metadata.type='autopilot_feed'. Fallback auf Coach-Account
+ *      nur wenn KEIN KI-Experte existiert (Verhalten dann wie vorher, aber
+ *      mit is_ai_generated=1 -> Badge wird trotzdem gerendert).
+ * v1.0: Admin uebergibt: "Kuemmere dich um alles." Bubble managed autonom
+ *       mit Budget-Limit + taeglichem Report.
  */
 
 namespace Glulando\Services;
@@ -38,13 +32,11 @@ class AutopilotService
         $this->credits = new CreditService();
     }
 
-    /** Config laden */
     public function getConfig(int $wid): ?object
     {
         return $this->db->queryOne("SELECT * FROM autopilot_config WHERE webapp_id = ?", [$wid]);
     }
 
-    /** Config erstellen/updaten */
     public function saveConfig(int $wid, array $data): void
     {
         $existing = $this->getConfig($wid);
@@ -61,11 +53,10 @@ class AutopilotService
             }
         } else {
             $this->db->insert("INSERT INTO autopilot_config (webapp_id) VALUES (?)", [$wid]);
-            if (!empty($data)) $this->saveConfig($wid, $data); // Recurse to update
+            if (!empty($data)) $this->saveConfig($wid, $data);
         }
     }
 
-    /** Budget pruefen: Credits heute noch verfuegbar? */
     public function budgetAvailable(int $wid, int $needed = 1): bool
     {
         $config = $this->getConfig($wid);
@@ -86,7 +77,6 @@ class AutopilotService
         return $dayOk && $weekOk;
     }
 
-    /** Aktion loggen */
     public function logAction(int $wid, string $type, ?int $userId, string $desc, int $credits = 0): void
     {
         $this->db->insert(
@@ -98,13 +88,13 @@ class AutopilotService
     /**
      * Cron: Autopilot-Feed-Post erstellen (aus RAG).
      * Max X pro Woche laut Config.
+     * v1.1: is_ai_generated=1 + KI-Expert-Author + metadata.type='autopilot_feed'.
      */
     public function createFeedPost(int $wid, string $coachName): ?int
     {
         $config = $this->getConfig($wid);
         if (!$config || !$config->enabled || !$config->feed_posts_enabled) return null;
 
-        // Wochenlimit pruefen
         $weekPosts = $this->db->queryOne(
             "SELECT COUNT(*) as cnt FROM autopilot_log WHERE webapp_id = ? AND action_type = 'feed_post' AND created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)",
             [$wid]
@@ -113,7 +103,6 @@ class AutopilotService
 
         if (!$this->budgetAvailable($wid, 2)) return null;
 
-        // RAG-Chunks fuer Inspiration
         $chunks = $this->db->query(
             "SELECT kc.chunk_text, ks.title FROM knowledge_chunks kc JOIN knowledge_sources ks ON ks.id = kc.source_id WHERE kc.webapp_id = ? AND ks.status = 'active' ORDER BY RAND() LIMIT 3",
             [$wid]
@@ -121,7 +110,13 @@ class AutopilotService
         if (empty($chunks)) return null;
 
         $chunkText = implode("\n\n", array_map(fn($c) => $c->chunk_text, $chunks));
-        $prompt = "Du bist {$coachName}. Erstelle einen kurzen, wertvollen Community-Post (max 150 Woerter) basierend auf diesem Wissen. Der Post soll einen konkreten Tipp oder eine Erkenntnis teilen. Im du/dein Stil. Kein Titel, nur den Post-Text. Am Ende eine Frage an die Community.\n\nWISSEN:\n" . mb_substr($chunkText, 0, 2000);
+
+        // v1.1: KI-Expert als sichtbaren Autor waehlen (analog CommunityAutoPost v8.6)
+        $author     = $this->pickAiAuthor($wid);
+        $authorName = $author['name'] ?? $coachName;
+        $authorRole = $author ? 'erfahrenes Mitglied dieser Community' : 'Coach dieser Community';
+
+        $prompt = "Du bist {$authorName}, {$authorRole}. Erstelle einen kurzen, wertvollen Community-Post (max 150 Woerter) basierend auf diesem Wissen. Der Post soll einen konkreten Tipp oder eine Erkenntnis teilen. Im du/dein Stil. Kein Titel, nur den Post-Text. Am Ende eine Frage an die Community.\n\nWISSEN:\n" . mb_substr($chunkText, 0, 2000);
 
         try {
             $model = $this->ai->resolveModel($wid, 'coaching');
@@ -132,9 +127,16 @@ class AutopilotService
             $adminId = $this->getAdminId($wid);
             if (!$adminId) return null;
 
+            // v1.1: EU AI Act Art. 50 - is_ai_generated=1 + Author-Override + Metadata
+            $fakeMemberId   = $author['id']     ?? null;
+            $nameOverride   = $author['name']   ?? null;
+            $avatarOverride = $author['avatar'] ?? null;
+            $metadata       = json_encode(['type' => 'autopilot_feed'], JSON_UNESCAPED_UNICODE);
+
             $postId = $this->db->insert(
-                "INSERT INTO posts (webapp_id, user_id, content, likes_count, comments_count, is_pinned, created_at) VALUES (?, ?, ?, 0, 0, 0, NOW())",
-                [$wid, $adminId, $text]
+                "INSERT INTO posts (webapp_id, user_id, content, is_ai_generated, fake_member_id, display_name_override, avatar_url_override, metadata, likes_count, comments_count, is_pinned, created_at, last_activity_at)
+                 VALUES (?, ?, ?, 1, ?, ?, ?, ?, 0, 0, 0, NOW(), NOW())",
+                [$wid, $adminId, $text, $fakeMemberId, $nameOverride, $avatarOverride, $metadata]
             );
 
             $this->deductCredits($wid, 2, 'Autopilot Feed-Post');
@@ -148,8 +150,25 @@ class AutopilotService
     }
 
     /**
-     * Taeaglicher Report: Was hat der Autopilot heute gemacht?
+     * v1.1: Waehlt aktiven KI-Experten als sichtbaren Autor (analog
+     * CommunityAutoPostController v8.6). Gibt [id,name,avatar] oder null.
      */
+    private function pickAiAuthor(int $wid): ?array
+    {
+        $row = $this->db->queryOne(
+            "SELECT id, display_name, avatar_url FROM fake_community_members
+             WHERE webapp_id = ? AND is_active = 1 AND is_ai_agent = 1
+             ORDER BY RAND() LIMIT 1",
+            [$wid]
+        );
+        if (!$row || empty($row->display_name)) return null;
+        return [
+            'id'     => (int)$row->id,
+            'name'   => $row->display_name,
+            'avatar' => $row->avatar_url ?: null,
+        ];
+    }
+
     public function generateDailyReport(int $wid, string $coachName): ?array
     {
         $config = $this->getConfig($wid);
@@ -188,7 +207,6 @@ class AutopilotService
         return ['title' => $title, 'body' => $body, 'credits_used' => $totalCredits, 'actions' => $actions];
     }
 
-    /** Admin-ID der WebApp */
     private function getAdminId(int $wid): ?int
     {
         $admin = $this->db->queryOne(
