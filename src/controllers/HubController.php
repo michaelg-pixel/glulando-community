@@ -1,6 +1,16 @@
 <?php
 /**
- * glulando — Hub Controller v2.0
+ * glulando — Hub Controller v2.1
+ * v2.1 27.05.2026: FIX Doppel-Account bei Paid-Community-Join aus der
+ *       "Entdecken"-Liste. discover() baute buy_url als .../join OHNE
+ *       ?u={userId}. Die Member-Identitaet wurde erst im Frontend
+ *       (member-wa-discover-paid-patch withUid) aus localStorage.gl_user
+ *       angehaengt — fehlte das (frischer Tab, Token-Auth, geleerter
+ *       Storage), ging /join ohne ?u= -> DS24-Checkout ohne
+ *       custom=cjoin_{uid} -> IPN legt tenant-lokale Dublette an statt den
+ *       bestehenden Account zu verknuepfen. Fix: ?u={userId} jetzt
+ *       serverseitig an buy_url (userId hier garantiert > 0). Frontend
+ *       withUid bleibt als Fallback (dedupliziert ?u= selbst).
  * v2.0 21.05.2026: SECURITY — join() blockiert jetzt kostenpflichtige
  *       Communities (visibility='paid' o. webapp_access_settings). Vorher
  *       konnten Member ueber den "Entdecken"-Tab (POST /api/v1/hub/join/{id})
@@ -188,6 +198,8 @@ class HubController
     }
 
     /**
+     * v2.1: buy_url traegt ?u={userId} (serverseitig) — Identitaet bis zum
+     *       DS24-Checkout, unabhaengig von localStorage.
      * v2.0: + visibility/join_price_eur/digistore_product_id selektiert und
      *       pro Community is_paid/price_eur/buy_url berechnet (Frontend rendert
      *       "Kaufen"-Button statt "Beitreten").
@@ -260,12 +272,14 @@ class HubController
         // 4. Merge ohne Duplikate, Cluster zuerst + Paid-Flags annotieren
         $seen = [];
         $merged = [];
-        $annotate = function ($c) {
+        $annotate = function ($c) use ($userId) {
             $isPaid = (($c->visibility ?? '') === 'paid' && !empty($c->digistore_product_id));
             $c->is_paid = $isPaid;
             $c->price_eur = ($isPaid && $c->join_price_eur !== null) ? (float)$c->join_price_eur : null;
             $c->payment_type = $c->payment_type ?? 'one_time';
-            $c->buy_url = $isPaid ? ('https://' . $c->subdomain . '.glulando.de/join') : null;
+            // v2.1: ?u={userId} serverseitig anhaengen -> /join reicht es als
+            // DS24-custom=cjoin_{uid} weiter (kein Doppel-Account).
+            $c->buy_url = $isPaid ? ('https://' . $c->subdomain . '.glulando.de/join?u=' . $userId) : null;
             return $c;
         };
         foreach ($clusterComs as $c) {
