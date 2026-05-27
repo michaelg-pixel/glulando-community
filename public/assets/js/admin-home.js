@@ -1,5 +1,10 @@
 /**
- * glulando — Admin Home v4.3 — Skool/Facebook Box Layout
+ * glulando — Admin Home v4.4 — Skool/Facebook Box Layout
+ * v4.4: PERF FIX — /admin/home rendert ~2s zu spaet (Navigation "folgt dem
+ *       Link" verzoegert). Ursache: blockierendes `await BubbleAgent.loadCoach()`
+ *       VOR el.innerHTML. In Lite ist das Bubble-System raus -> Call haengt/
+ *       laeuft ins Timeout. Loesung: sofort mit Default/Cache-Name rendern,
+ *       Coach-Name asynchron (nicht blockierend) nachziehen.
  * v4.3: FIX — Communities-Sidebar zeigt logo_url als <img> statt nur Initialen-Buchstabe
  * v4.2: FIX BUG-F Cleanup-Interval 300→1000ms (3x weniger CPU)
  * v4.1: BUG-1 Umsatz, BUG-2 SpeechRecognition, BUG-4 CustomEvent
@@ -15,11 +20,9 @@ var HOME_CTX='AKTUELLE SEITE: Admin-Startseite (KI-Home Dashboard) unter /admin/
 
 Router.add('/admin/home',async function(_,el){
  Layout.setTitle('Admin Dashboard');
- var cn='KI-Assistent';
- if(typeof BubbleAgent!=='undefined'){
-  if(!BubbleAgent.initialized){await BubbleAgent.loadCoach();BubbleAgent.initialized=true;}
-  if(BubbleAgent.coach?.name)cn=BubbleAgent.coach.name;
- }
+ // v4.4: NICHT mehr blockierend auf loadCoach() warten (blockierte Render ~2s).
+ // Sofort mit Default- oder bereits gecachtem Coach-Namen rendern.
+ var cn=(typeof BubbleAgent!=='undefined'&&BubbleAgent.coach&&BubbleAgent.coach.name)?BubbleAgent.coach.name:'KI-Assistent';
  var chips=[{l:'Starten',m:'Was kann ich alles machen?'},{l:'Kurs erstellen',m:'Kurs erstellen'},{l:'Member einladen',m:'Member einladen'},{l:'Funnel bauen',m:'Funnel erstellen'},{l:'Analytics',m:'Analytics anzeigen'}];
  el.style.cssText='padding:0!important;margin:0!important;overflow-y:auto!important;background:#f0f2f5!important;';
 
@@ -61,6 +64,15 @@ Router.add('/admin/home',async function(_,el){
  '</div>';
 
  injectCSS();bindEvents();hideBubble();loadDashData();loadCommunities();
+
+ // v4.4: Coach-Name asynchron nachziehen, OHNE das Rendering zu blockieren.
+ if(typeof BubbleAgent!=='undefined'&&!BubbleAgent.initialized&&BubbleAgent.loadCoach){
+  Promise.resolve().then(function(){return BubbleAgent.loadCoach();}).then(function(){
+   BubbleAgent.initialized=true;
+   var t=document.getElementById('ah-title');
+   if(t&&BubbleAgent.coach&&BubbleAgent.coach.name)t.textContent=BubbleAgent.coach.name;
+  }).catch(function(){});
+ }
 },{auth:true,admin:true});
 
 function injectCSS(){
