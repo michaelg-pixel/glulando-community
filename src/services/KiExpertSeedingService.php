@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando.de - KiExpertSeedingService v1.8 (LITE)
+ * glulando.de - KiExpertSeedingService v1.9 (LITE)
+ * v1.9 27.05.2026: + Antwort-Verhalten fest im generierten expertise_prompt
+ *       verankert (Seed-Prompt-Regel + Fallback-Default): Experte beantwortet
+ *       Member-Fragen ZUERST direkt/konkret, hilft auch bei angrenzenden Themen,
+ *       stellt keine Gegenfragen statt Antworten, erfindet nichts. Doppelter
+ *       Boden zu AiComplianceTextRules-Regel 5 (Runtime-Override) -> robuste
+ *       Persona auch falls der Override je umgangen wird. Behebt Themen-Drift
+ *       eng getrimmter Experten (Demo: "step by step" -> Selbstliebe-Antwort).
  * v1.8 21.05.2026: FIX KI-Experten antworteten bei frisch provisionierten
  *       Communities NICHT auf Member-Fragen. Ursache: community_ai_config.enabled
  *       hat DB-Default 0 und wurde von KEINEM Seeding-Pfad gesetzt. Der
@@ -243,7 +250,8 @@ class KiExpertSeedingService
               . "- ca. 40% mit can_generate_images=1 (visuelle Themen)\n"
               . "- WICHTIG: resource_links nur ECHTE, ERREICHBARE URLs - keine erfundenen Domains!\n"
               . "  Nutze nur etablierte deutsche Seiten (z.B. wikipedia.org, bekannte Magazine, Behoerden).\n"
-              . "  Im Zweifel weniger Links angeben als erfundene.\n\n"
+              . "  Im Zweifel weniger Links angeben als erfundene.\n"
+              . "- VERHALTEN: Jeder expertise_prompt MUSS festlegen, dass der Experte Member-Fragen ZUERST direkt und konkret beantwortet, auch bei angrenzenden Themen hilft, KEINE Gegenfragen statt einer Antwort stellt und nichts erfindet (keine erfundenen Produkte/Preise/Links).\n\n"
               . "JSON-Array mit genau {$count} Objekten, jedes:\n"
               . '{"display_name":"Vor Nachname","specialty":"max 40 Zeichen","bio":"max 120 Zeichen","expertise_prompt":"800-1500 Zeichen Rolle/Frameworks/Verhalten","trigger_keywords":["10-15 deutsche keywords kleingeschrieben"],"frameworks":["3-5 Methoden"],"resource_links":[{"title":"Titel","url":"https://...","description":"kurz"}],"specialty_topics":["5-8 Unterthemen"],"preferred_time":"morning|afternoon|evening","can_generate_images":0}';
 
@@ -273,7 +281,7 @@ class KiExpertSeedingService
         $bio = trim(mb_substr($e['bio'] ?? "Experte fuer {$spec}", 0, 500));
         $prompt = trim(mb_substr($e['expertise_prompt'] ?? '', 0, 2000));
         if (!$prompt) {
-            $prompt = "Du bist {$name}, Experte fuer {$spec}. Beantworte Member-Fragen praxisnah. Max 300 Zeichen. Deutsch.";
+            $prompt = "Du bist {$name}, Experte fuer {$spec}. Beantworte Member-Fragen ZUERST direkt und konkret - auch bei angrenzenden Themen. Stelle keine Gegenfragen statt zu antworten, erfinde nichts. Max 300 Zeichen. Deutsch.";
         }
 
         $kw = is_array($e['trigger_keywords'] ?? null)
