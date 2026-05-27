@@ -8,6 +8,9 @@
  *      als sichtbaren Autor; Prompt-Identitaet + INSERT nutzen ihn. Fallback
  *      auf Admin nur wenn KEIN KI-Experte existiert (Verhalten wie vorher).
  *      Betraf bei webapp 1 ~143 Posts -> bei Kaeufer-Communities verhindert.
+ *      Ausserdem: generate() (geplante Posts) speichert is_ai_generated + den
+ *      KI-Autor in scheduled_posts -> beide Publish-Pfade (publishNow +
+ *      run.php::publishScheduledPosts) zeigen den Experten statt des Admins.
  * v8.5 (2026-05-21): FIX Additional Communities. getAdminUserId() und die
  *      Coach-Namen-Abfrage in generatePostContent() loesten den Admin ueber
  *      users.tenant_id = webapp.tenant_id auf. Bei Additional Communities
@@ -209,9 +212,13 @@ class CommunityAutoPostController
             $result = $this->generatePostContent($wid, $cfg);
             if (!$result) continue;
             $schedAt = date('Y-m-d H:i:s', $dayStart + $winStart + ($i * $interval));
+            // v8.6: KI-Autor mitspeichern, damit beide Publish-Pfade
+            // (publishNow + run.php::publishScheduledPosts) den Experten statt
+            // des Admins als sichtbaren Autor uebernehmen.
+            $spAuthor = $result['author'] ?? null;
             $spId = $this->db->insert(
-                "INSERT INTO scheduled_posts (webapp_id, user_id, content, media_url, media_type, status, scheduled_at, recurrence) VALUES (?,?,?,NULL,'none','scheduled',?,'none')",
-                [$wid, $userId, $result['content'], $schedAt]
+                "INSERT INTO scheduled_posts (webapp_id, user_id, content, media_url, media_type, status, scheduled_at, recurrence, is_ai_generated, fake_member_id, display_name_override, avatar_url_override) VALUES (?,?,?,NULL,'none','scheduled',?,'none',1,?,?,?)",
+                [$wid, $userId, $result['content'], $schedAt, $spAuthor['id'] ?? null, $spAuthor['name'] ?? null, $spAuthor['avatar'] ?? null]
             );
             $posts[] = ['id' => $spId, 'content' => $result['content'], 'scheduled_at' => $schedAt];
             // v8.4: Track-Usage auch fuer scheduled_posts (Stufe 3)
