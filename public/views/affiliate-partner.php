@@ -1,4 +1,5 @@
 <?php
+// v3.15: Hauptprodukt-Box (Lifetime 599€) im Provisionen-Abschnitt entfernt.
 // v3.14: Counter auf 31.05.26 10 Uhr, Upsells 1-3 entfernt, Story entfernt, Webinar-Termine angepasst, PDF-Button hinzugefügt.
 // v3.13: Vimeo-Video im Hero auf 1192964568 aktualisiert.
 // v3.12: Badge auf "ACHTUNG: Großer Software Launch 31.05.-21.06.2026" geändert + FAQ entfernt.
@@ -205,9 +206,6 @@ function unlockGate(){try{localStorage.setItem('magnodesign_unlocked','1');}catc
   <span class="sec-lbl">Deine Provisionen</span>
   <h2>Hauptprodukt &mdash; 30% Provision.</h2>
   <p class="lead"><strong style="color:#e8c97a">30% auf das Hauptprodukt</strong> direkt im DS24-Checkout-Flow:</p>
-  <div class="upsells">
-    <div class="upsell main"><div class="upsell-l"><b>Hauptprodukt &mdash; Glulando Lifetime Zugang</b><span>Setup + Plattform-Zugang Verkaufspreis 599&euro;</span></div><div class="upsell-r"><span class="vk">599&euro;</span><strong>179,70&euro;</strong><em>einmalig</em></div></div>
-  </div>
   <div class="upsell-sum">Maximum pro K&auml;ufer<b>477,00&euro;</b><small>inkl. aller Upsells &middot; 30% Provision</small></div>
 </div>
 
