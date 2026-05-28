@@ -1,6 +1,16 @@
 <?php
 /**
- * glulando — Community List Controller v2.10
+ * glulando — Community List Controller v2.11
+ * v2.11 28.05.2026: SLOT-GATE in create(). Bisher legte create() (Endpoint
+ *       POST /admin/communities, genutzt vom grossen "+"-Modal) JEDE Community
+ *       als neuen tenant_type='primary' an — OHNE addon_communities_available
+ *       zu dekrementieren und OHNE parent_tenant_id. Folge: Der Slot-Banner
+ *       zaehlte nie herunter und es entstanden mehrere primary-Tenants pro
+ *       Owner. Fix: Besitzt der User bereits eine primary-Community, ist die
+ *       neue eine ZUSATZ-Community -> atomarer Slot-Decrement (race-safe,
+ *       Rollback im catch), tenant_type='additional' + parent_tenant_id.
+ *       Bei available<1 -> 402 (Frontend zeigt Kauf-Dialog). Die allererste
+ *       Community (kein primary vorhanden) bleibt gratis. SuperAdmin unberuehrt.
  * v2.10 18.05.2026: Bug-Fix updateVisibility() — bei Wechsel auf 'paid'
  *       OHNE Payment-IDs (weder im Request noch in der DB) wird jetzt mit
  *       422 abgelehnt statt einen kaputten Half-Paid-State zu erzeugen
@@ -225,8 +235,57 @@ class CommunityListController
             }
         }
 
+        // v2.11: SLOT-GATE — Besitzt der User bereits eine primary-Community,
+        // ist die neue eine ZUSATZ-Community und kostet einen Add-on-Slot.
+        // Die allererste Community (kein primary vorhanden) bleibt gratis.
+        $role = $this->getDbRole($userId);
+        $isSuper = ($role === 'superadmin');
+        $primaryTenant = null;
+        $isAddon = false;
+        if (!$isSuper) {
+            $primaryTenant = $this->db->queryOne(
+                "SELECT id, addon_communities_available FROM tenants
+                 WHERE owner_user_id = ? AND tenant_type = 'primary' ORDER BY id ASC LIMIT 1",
+                [$userId]
+            );
+            if ($primaryTenant) {
+                $isAddon = true;
+                if ((int)$primaryTenant->addon_communities_available < 1) {
+                    Response::error("Keine freien Community-Slots. Bitte erst einen Slot \u{00fc}ber Digistore24 erwerben.", 402);
+                    return;
+                }
+            }
+        }
+
+        // v2.11: Atomarer Slot-Decrement VOR dem Insert (race-safe). Rollback im catch.
+        if ($isAddon) {
+            $affected = $this->db->execute(
+                "UPDATE tenants SET addon_communities_available = addon_communities_available - 1
+                 WHERE id = ? AND addon_communities_available > 0",
+                [(int)$primaryTenant->id]
+            );
+            if ((int)$affected !== 1) {
+                Response::error('Slot konnte nicht reserviert werden (bitte erneut versuchen).', 409);
+                return;
+            }
+        }
+
         try {
-            $tenantId = $this->db->insert("INSERT INTO tenants (owner_user_id, name, subdomain, status, plan, created_at) VALUES (?, ?, ?, 'active', 'starter', NOW())", [$userId, $name, $subdomain]);
+            // v2.11: Zusatz-Community als 'additional' + parent_tenant_id anlegen,
+            // damit quota()->used korrekt zaehlt und der Banner herunterzaehlt.
+            if ($isAddon) {
+                $tenantId = $this->db->insert(
+                    "INSERT INTO tenants (owner_user_id, name, subdomain, status, plan, tenant_type, parent_tenant_id, created_at)
+                     VALUES (?, ?, ?, 'active', 'starter', 'additional', ?, NOW())",
+                    [$userId, $name, $subdomain, (int)$primaryTenant->id]
+                );
+            } else {
+                $tenantId = $this->db->insert(
+                    "INSERT INTO tenants (owner_user_id, name, subdomain, status, plan, created_at)
+                     VALUES (?, ?, ?, 'active', 'starter', NOW())",
+                    [$userId, $name, $subdomain]
+                );
+            }
             $webappId = $this->db->insert(
                 "INSERT INTO webapps (tenant_id, name, emoji, subdomain, niche, logo_url, primary_color, secondary_color, accent_color, visibility, is_discoverable, join_type, join_price_eur, stripe_price_id, digistore_product_id, payment_type, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', NOW())",
                 [$tenantId, $name, trim($d['emoji'] ?? '') ?: null, $subdomain, $niche, $d['logo_url'] ?? null, $d['primary_color'] ?? '#0d9488', $d['secondary_color'] ?? '#64748b', $d['accent_color'] ?? '#f59e0b', $visibility, $vf['is_discoverable'], $vf['join_type'], $joinPrice, $stripePriceId, $digistoreProductId, $paymentType]
@@ -287,7 +346,20 @@ class CommunityListController
                 ];
             }
             Response::success($responseData, 'Community erstellt!', 201);
-        } catch (\Throwable $e) { Response::error('Fehler: ' . $e->getMessage(), 500); }
+        } catch (\Throwable $e) {
+            // v2.11: Slot zurueckbuchen bei Fehler.
+            if ($isAddon && $primaryTenant) {
+                try {
+                    $this->db->execute(
+                        "UPDATE tenants SET addon_communities_available = addon_communities_available + 1 WHERE id = ?",
+                        [(int)$primaryTenant->id]
+                    );
+                } catch (\Throwable $e2) {
+                    error_log("[CommunityCreate] Slot-Rollback failed: " . $e2->getMessage());
+                }
+            }
+            Response::error('Fehler: ' . $e->getMessage(), 500);
+        }
     }
 
     /** v2.10: Bei paid ohne IDs (weder Request noch DB) -> 422 Sackgasse-Schutz */
@@ -388,8 +460,22 @@ class CommunityListController
         }
 
         try {
+            // v2.11: Beim Loeschen einer Zusatz-Community den Slot zurueckbuchen,
+            // damit der Admin ihn erneut verwenden kann.
+            $tRow = $this->db->queryOne(
+                "SELECT tenant_type, parent_tenant_id FROM tenants WHERE id = ?",
+                [(int)$webapp->tenant_id]
+            );
+            if ($tRow && ($tRow->tenant_type ?? '') === 'additional' && !empty($tRow->parent_tenant_id)) {
+                $this->db->execute(
+                    "UPDATE tenants SET addon_communities_available = addon_communities_available + 1 WHERE id = ?",
+                    [(int)$tRow->parent_tenant_id]
+                );
+            }
+
             $this->autoDeprovisionBunny($id);
             $this->db->execute("UPDATE webapps SET status = 'deleted' WHERE id = ?", [$id]);
+            $this->db->execute("UPDATE tenants SET status = 'deleted' WHERE id = ?", [(int)$webapp->tenant_id]);
             $this->db->execute("DELETE FROM user_community_memberships WHERE webapp_id = ?", [$id]);
 
             $u = $this->db->queryOne("SELECT active_webapp_id FROM users WHERE id = ?", [$userId]);
