@@ -1,6 +1,12 @@
 /**
- * member-course-detail-redirect-to-learn-patch.js v1.1
+ * member-course-detail-redirect-to-learn-patch.js v1.2
  *
+ * v1.2: BUGFIX Navigation. Router besitzt KEIN Router.go() -- nur
+ *       Router.navigate(). Alle Aufrufe von Router.go() liefen ins Leere,
+ *       wodurch der "Zurueck"-Button (und Enroll/Access-Redirects) auf den
+ *       Fallback window.history.back() fielen. In einem frisch geoeffneten
+ *       Vorschau-Tab (window.open) ist die History leer -> kaputte/leere
+ *       Seite statt Kursuebersicht. Fix: durchgaengig Router.navigate().
  * v1.1: Fullscreen-Overlay Sales-View
  *   - Sales-View wird als #cr-sales-overlay direkt an body angehaengt
  *   - CSS versteckt ALLE direkten body-children ausser dem Overlay
@@ -38,6 +44,16 @@
         return String(s || '').replace(/[&<>"']/g, function (c) {
             return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
         });
+    }
+
+    // Einheitliche SPA-Navigation. Router kennt nur navigate(); go() existiert nicht.
+    function goTo(path) {
+        if (typeof Router !== 'undefined' && typeof Router.navigate === 'function') {
+            Router.navigate(path);
+            return;
+        }
+        if (window.history.length > 1) { window.history.back(); return; }
+        window.location.href = path;
     }
 
     function applyOverlay() {
@@ -96,7 +112,7 @@
 
         var access = await hasPlayerAccess(encSlug);
         if (access) {
-            Router.go('/courses/' + encSlug + '/learn');
+            goTo('/courses/' + encSlug + '/learn');
             return;
         }
 
@@ -193,18 +209,16 @@
         var back = document.getElementById('ce-back');
         if (back) back.onclick = function () {
             removeOverlay();
-            if (typeof Router !== 'undefined' && Router.go) { Router.go('/courses'); return; }
-            if (window.history.length > 1) { window.history.back(); return; }
-            window.location.href = '/courses';
+            goTo('/courses');
         };
 
-        // Legal-Links: nutze Router.go statt voller Reload, falls verfuegbar
+        // Legal-Links: nutze Router.navigate statt voller Reload, falls verfuegbar
         ov.querySelectorAll('a[data-link]').forEach(function (a) {
             a.addEventListener('click', function (ev) {
-                if (typeof Router !== 'undefined' && Router.go) {
+                if (typeof Router !== 'undefined' && typeof Router.navigate === 'function') {
                     ev.preventDefault();
                     removeOverlay();
-                    Router.go(a.getAttribute('href'));
+                    Router.navigate(a.getAttribute('href'));
                 }
             });
         });
@@ -217,7 +231,7 @@
                 var r = await API.post('/courses/' + encSlug + '/enroll');
                 if (r) {
                     try { Toast.success('✓ Kurs freigeschaltet'); } catch (e) {}
-                    setTimeout(function () { removeOverlay(); Router.go('/courses/' + encSlug + '/learn'); }, 400);
+                    setTimeout(function () { removeOverlay(); goTo('/courses/' + encSlug + '/learn'); }, 400);
                     return;
                 }
             } catch (e) {}
