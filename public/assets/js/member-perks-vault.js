@@ -1,5 +1,8 @@
 /**
- * member-perks-vault.js v1.1
+ * member-perks-vault.js v1.2
+ * v1.2: FIX leerer Tresor — referral_boost/multiplier zaehlten zu hasAnyVaultItem(),
+ *       hatten aber keine Render-Sektion -> Modal blieb leer. Neue Sektion
+ *       "Aktive Boosts" + 48h-Hinweis (Referral-Punkte nach Aktivitaets-Pruefung).
  * v1.1: PDF-Download via fetch+Blob (statt window.open) — JWT-Auth via Header
  * v1.0: "Mein Tresor" — Bottom-Sheet mit allen einloesbaren / nutzbaren Perks
  *
@@ -56,6 +59,8 @@ function injectCSS(){
         '.m-pv-card-info{flex:1;min-width:0}',
         '.m-pv-card-title{font-size:14px;font-weight:600;margin-bottom:2px}',
         '.m-pv-card-sub{font-size:12px;color:#667781}',
+        '.m-pv-note{font-size:12px;color:#667781;background:#f7f8fa;border-radius:8px;',
+        'padding:8px 10px;margin:-2px 0 8px;line-height:1.5}',
         '.m-pv-btn{padding:7px 13px;border-radius:8px;border:none;cursor:pointer;',
         'font-size:12px;font-weight:600;font-family:inherit;background:#00a884;color:#fff;',
         'flex-shrink:0}',
@@ -114,6 +119,14 @@ function escHtml(s){
     return String(s||'').replace(/[&<>"']/g, function(c){
         return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
     });
+}
+
+function daysLeftLabel(expiresAt){
+    if(!expiresAt) return '';
+    var ms = new Date(String(expiresAt).replace(' ','T')) - Date.now();
+    if(isNaN(ms)) return '';
+    var d = Math.max(0, Math.ceil(ms / 86400000));
+    return 'Noch ' + d + ' Tag' + (d===1?'':'e') + ' aktiv';
 }
 
 // ─── PDF-Download via fetch+Blob (mit Bearer-Token aus State) ──
@@ -202,6 +215,35 @@ function render(){
         html += '</div>';
     }
 
+    // v1.2: Aktive Boosts (referral_boost / multiplier) — vorher nicht gerendert
+    var boosts = perks.filter(function(p){
+        return ['referral_boost','multiplier'].indexOf(p.perk_type) !== -1;
+    });
+    if(boosts.length){
+        html += '<div class="m-pv-sec"><h3>Aktive Boosts</h3>';
+        boosts.forEach(function(b){
+            var meta = b.meta || {};
+            var isRef = b.perk_type === 'referral_boost';
+            var factor = b.perk_value || (meta.factor ? meta.factor + 'x' : '2x');
+            var title = meta.title || (isRef ? 'Referral-Boost' : 'Punkte-Boost');
+            var dl = daysLeftLabel(b.expires_at);
+            var base = isRef ? (factor + ' Punkte pro erfolgreicher Einladung') : (factor + ' Punkte auf alle Aktionen');
+            var sub = base + (dl ? ' \u00b7 ' + dl : '');
+            html += '<div class="m-pv-card">' +
+                    '<div class="m-pv-card-ico" style="background:linear-gradient(135deg,#10B981,#059669)">\u{1F680}</div>' +
+                    '<div class="m-pv-card-info">' +
+                    '<div class="m-pv-card-title">' + escHtml(title) + '</div>' +
+                    '<div class="m-pv-card-sub">' + escHtml(sub) + '</div>' +
+                    '</div>' +
+                    '<span style="font-size:12px;color:#00a884;font-weight:600;white-space:nowrap;padding:0 4px">\u2713 Aktiv</span>' +
+                    '</div>';
+            if(isRef){
+                html += '<div class="m-pv-note">\u23F3 Referral-Punkte werden gutgeschrieben, sobald dein eingeladenes Mitglied aktiv ist \u2014 das kann <strong>bis zu 48 Stunden</strong> dauern.</div>';
+            }
+        });
+        html += '</div>';
+    }
+
     var codes = perks.filter(function(p){ return p.perk_type==='coaching_discount' && p.perk_value; });
     if(codes.length){
         html += '<div class="m-pv-sec"><h3>Rabatt-Codes</h3>';
@@ -240,6 +282,14 @@ function render(){
                     '</div></div>';
         });
         html += '</div>';
+    }
+
+    // Fallback: hasAnyVaultItem() true, aber nichts gerendert -> Empty-State zeigen
+    if(html === ''){
+        body.innerHTML =
+            '<div class="m-pv-empty"><div class="m-pv-empty-ico">\u{1F381}</div>' +
+            '<div>Hier landen deine Belohnungen sobald du welche eingeloest hast.</div></div>';
+        return;
     }
 
     body.innerHTML = html;
