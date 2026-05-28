@@ -1,30 +1,47 @@
 /**
- * admin-composer-extras.js v5.10
- * v5.10 (19.05.2026): Robustness-Fixes
- *  - Toast-Hook triggert nur wenn echter Post in den letzten 5 Sek erstellt
- *    wurde (_lastCreatedAt Timestamp). Verhindert false-positives wenn ein
- *    anderer Patch ebenfalls "Gepostet" als Toast-Text verwendet.
- *  - Bei API.post-Fehler (r === null) wird _cdTarget genullt, damit der
- *    naechste erfolgreiche Post nicht ungewollt mit Stale-Countdown landet.
- *  - _lastCreatedAt wird nach jedem Toast-Trigger zurueckgesetzt (verhindert
- *    Doppel-Trigger bei Race-Condition mit nachfolgenden "Gepostet"-Toasts).
- * v5.9: Countdown-Setzung nutzt echte Post-ID aus POST /posts-Response
- *       (Fix: gepinnte Member-Posts triggerten 403)
- * v5.8: + Banner-Farbauswahl im Countdown-Panel (6 Presets, default green)
- * v5.7: Counter-Lite — Werte (total:sold) werden inline im Token gespeichert
- * v5.6: CTA wird als Post-Metadata gesendet
- * v5.5: CTA-Panel responsive: Desktop 2-spaltig, mobil untereinander.
- * v5.4: + Zweiter optionaler CTA-Button (fuer Bestandskunden-Link).
- * v5.3: + CTA expiry date + expired text in countdown panel
+ * admin-composer-extras.js v5.11
+ * v5.11 (28.05.2026): CTA-Redesign
+ *  - Zweiter Button (Gruenderkunden/Bestandskunden) aus der UI entfernt.
+ *    cta_founder_* wird nicht mehr gesendet (Backend-Feld bleibt, Rollback-safe).
+ *  - NEU: Design-Auswahl fuer den CTA-Button (8 Presets, mobil-optimiert).
+ *    Sendet cta_primary_style. Render-Klassen existieren bereits in
+ *    community-cta-render.js (style-classic..neon). Backend buildCtaMetadata
+ *    wurde um style-Whitelist erweitert.
+ * v5.10 (19.05.2026): Robustness-Fixes (Toast-Hook Timestamp-Korrelation,
+ *    Stale-State-Cleanup bei API-Fehler, Anti-Doppel-Trigger).
+ * v5.9: Countdown nutzt echte Post-ID aus POST /posts-Response.
+ * v5.8: + Banner-Farbauswahl im Countdown-Panel.
+ * v5.7: Counter-Lite — Werte inline im Token.
+ * v5.6: CTA als Post-Metadata.
  */
 (function(){
 'use strict';
 
 var _cdTarget=null,_cdLabel='',_cdEmoji='\ud83d\ude80',_cdUrl='',_cdCtaExp='',_cdExpText='',_cdBannerColor='green';
-var _ctaUrl='',_ctaText='Jetzt sichern';
-var _cta2Url='',_cta2Text='Bestandskunden';
+var _ctaUrl='',_ctaText='Jetzt sichern',_ctaStyle='classic';
 var _lastCreatedPostId=0;  /* v5.9: ID des zuletzt erstellten Posts via API.post-Hook */
 var _lastCreatedAt=0;      /* v5.10: Timestamp fuer Trigger-Korrelation (Anti-False-Positive) */
+
+/* v5.11: Button-Design-Presets (synchron mit community-cta-render.js style-*) */
+var CTA_STYLES=[
+ ['classic','Classic','linear-gradient(135deg,var(--primary,#1a9e7a),#0d6b52)','#fff'],
+ ['sunset','Sunset','linear-gradient(135deg,#f97316,#ef4444)','#fff'],
+ ['purple','Pulse \u2728','linear-gradient(135deg,#7c3aed,#ec4899)','#fff'],
+ ['gold','Gold','linear-gradient(135deg,#f59e0b,#fbbf24,#f59e0b)','#fff'],
+ ['dark','Dark','#111827','#fff'],
+ ['outline','Outline','#ffffff','var(--primary,#1a9e7a)'],
+ ['fire','Fire \u2728','linear-gradient(110deg,#dc2626,#f97316,#fbbf24)','#fff'],
+ ['neon','Neon \u2728','#0f172a','#06b6d4']
+];
+function ctaStyleChips(){
+ return CTA_STYLES.map(function(s){
+  var isOutline=s[0]==='outline';
+  var extra=isOutline?'border:2px solid '+s[3]+';text-shadow:none;':'';
+  var sel=s[0]==='classic'?' sel':'';
+  return '<button type="button" class="ace-style-chip'+sel+'" data-style="'+s[0]+'" '+
+   'style="background:'+s[2]+';color:'+s[3]+';'+extra+'">'+s[1]+'</button>';
+ }).join('');
+}
 
 if(!document.getElementById('ace-css')){
  var s=document.createElement('style');s.id='ace-css';
@@ -42,10 +59,13 @@ if(!document.getElementById('ace-css')){
   '.ace-live-bar{height:6px;background:rgba(255,255,255,.1);border-radius:3px;margin:6px 0;overflow:hidden}'+
   '.ace-live-fill{height:100%;border-radius:3px;background:linear-gradient(90deg,#6366f1,#8b5cf6);transition:width .3s}'+
   '.ace-hint{font-size:11px;color:#9ca3af;margin-top:2px;margin-bottom:6px}'+
-  '.ace-cta-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}'+
-  '.ace-cta-col{min-width:0;padding:10px;background:#fff;border:1px solid #eef0f4;border-radius:8px}'+
+  '.ace-cta-col{min-width:0}'+
+  '.ace-style-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:2px 0 4px}'+
+  '.ace-style-chip{height:40px;border-radius:8px;border:2px solid transparent;cursor:pointer;font-size:10px;font-weight:700;font-family:inherit;display:flex;align-items:center;justify-content:center;text-align:center;padding:2px;overflow:hidden;line-height:1.1;text-shadow:0 1px 2px rgba(0,0,0,.3);transition:transform .12s}'+
+  '.ace-style-chip:active{transform:scale(.95)}'+
+  '.ace-style-chip.sel{border-color:#1f2937;box-shadow:0 0 0 2px #fff inset,0 2px 6px rgba(0,0,0,.18)}'+
   '.ace-cd-preview{height:8px;border-radius:4px;margin:2px 0 8px}'+
-  '@media(max-width:720px){.ace-cta-grid{grid-template-columns:1fr;gap:10px}.ace-cta-col{padding:8px}}'+
+  '@media(max-width:380px){.ace-style-grid{grid-template-columns:repeat(2,1fr)}}'+
   '@media(max-width:480px){.ace-row{flex-direction:column}}';
  document.head.appendChild(s);
 }
@@ -166,64 +186,60 @@ document.addEventListener('click',function(e){
  };
 });
 
-/* CTA button - Panel oeffnen/schliessen */
+/* CTA button - Panel oeffnen/schliessen (v5.11: ein Button + Design-Auswahl) */
 document.addEventListener('click',function(e){
  if(!e.target.closest('#wfc-cta-btn'))return;
  e.preventDefault();e.stopPropagation();
  var comp=document.getElementById('wfc-composer');if(!comp)return;
  var ex=comp.querySelector('.ace-cta-panel');var btn=document.getElementById('wfc-cta-btn');
- if(ex){ex.remove();if(btn)btn.style.background='';_ctaUrl='';_cta2Url='';return;}
+ if(ex){ex.remove();if(btn)btn.style.background='';_ctaUrl='';_ctaStyle='classic';return;}
  if(btn)btn.style.background='rgba(0,168,132,.08)';
- _ctaText='Jetzt sichern';_ctaUrl='';_cta2Text='Bestandskunden';_cta2Url='';
+ _ctaText='Jetzt sichern';_ctaUrl='';_ctaStyle='classic';
  var p=document.createElement('div');p.className='ace-panel ace-cta-panel';
  p.innerHTML=
-  '<div class="ace-cta-grid">'+
-   '<div class="ace-cta-col">'+
-    '<div class="ace-subhead">\ud83c\udfaf Prim\u00e4rer Button</div>'+
-    '<label>CTA-Link URL</label>'+
-    '<input type="url" class="ace-cta-u" placeholder="https://example.com/angebot">'+
-    '<label>Button-Text</label>'+
-    '<input type="text" class="ace-cta-t" value="Jetzt sichern" maxlength="40">'+
-   '</div>'+
-   '<div class="ace-cta-col">'+
-    '<div class="ace-subhead">\ud83d\udc8e Zweiter Button (nur Gr\u00fcnderkunden)</div>'+
-    '<div class="ace-hint">Nur f\u00fcr fr\u00fche Kunden sichtbar. Server-seitig abgesichert.</div>'+
-    '<label>CTA-Link URL (optional)</label>'+
-    '<input type="url" class="ace-cta-u2" placeholder="https://example.com/upgrade">'+
-    '<label>Button-Text</label>'+
-    '<input type="text" class="ace-cta-t2" value="Bestandskunden" maxlength="40">'+
-   '</div>'+
-  '</div>'+
-  '<div class="ace-hint" style="margin-top:8px">Leer lassen = nur ein Button wird gezeigt.</div>';
+  '<div class="ace-cta-col">'+
+   '<div class="ace-subhead">\ud83c\udfaf CTA-Button</div>'+
+   '<label>CTA-Link URL</label>'+
+   '<input type="url" class="ace-cta-u" placeholder="https://example.com/angebot">'+
+   '<label>Button-Text</label>'+
+   '<input type="text" class="ace-cta-t" value="Jetzt sichern" maxlength="40">'+
+   '<label>Button-Design</label>'+
+   '<div class="ace-style-grid">'+ctaStyleChips()+'</div>'+
+   '<div class="ace-hint">\u2728 = animiert. Leer lassen = kein Button.</div>'+
+  '</div>';
  var tb=comp.querySelector('.wfc-comp-toolbar');
  if(tb)comp.insertBefore(p,tb);else comp.appendChild(p);
  p.querySelector('.ace-cta-u').oninput=function(){_ctaUrl=this.value.trim();};
  p.querySelector('.ace-cta-t').oninput=function(){_ctaText=this.value.trim()||'Jetzt sichern';};
- p.querySelector('.ace-cta-u2').oninput=function(){_cta2Url=this.value.trim();};
- p.querySelector('.ace-cta-t2').oninput=function(){_cta2Text=this.value.trim()||'Bestandskunden';};
+ p.querySelectorAll('.ace-style-chip').forEach(function(ch){
+  ch.addEventListener('click',function(ev){
+   ev.preventDefault();ev.stopPropagation();
+   p.querySelectorAll('.ace-style-chip').forEach(function(x){x.classList.remove('sel');});
+   ch.classList.add('sel');
+   _ctaStyle=ch.dataset.style||'classic';
+  });
+ });
 });
 
-/* v5.6/v5.9/v5.10: CTA via API-Metadata + Post-ID-Tracking + Stale-State-Cleanup */
+/* v5.11: CTA via API-Metadata (nur primaerer Button + Style) */
 (function hookAPI(){
  if(typeof API==='undefined'||!API.post){setTimeout(hookAPI,200);return;}
  if(API._aceCtaHooked)return;API._aceCtaHooked=true;
  var _orig=API.post.bind(API);
  API.post=function(path,body,opts){
   var isCreatePost=(path==='/posts'||path==='posts');
-  if(isCreatePost&&(_ctaUrl||_cta2Url)){
+  if(isCreatePost&&_ctaUrl){
    body=body||{};
-   if(_ctaUrl){body.cta_primary_url=_ctaUrl;body.cta_primary_text=_ctaText||'Jetzt sichern';}
-   if(_cta2Url){body.cta_founder_url=_cta2Url;body.cta_founder_text=_cta2Text||'Bestandskunden';}
+   body.cta_primary_url=_ctaUrl;
+   body.cta_primary_text=_ctaText||'Jetzt sichern';
+   body.cta_primary_style=_ctaStyle||'classic';
   }
   var p=_orig(path,body,opts);
   if(isCreatePost){
-   /* v5.9/v5.10: Post-ID + Timestamp aus Response merken. Response-Form:
-      {post:{id:X,...},credits_used:N} ODER {data:{post:{id:X,...},...}}.
-      Bei Fehler returnt API.post null -> CD-State clearen damit der naechste
-      Post nicht mit veralteten Countdown-Daten landet. */
+   /* v5.9/v5.10: Post-ID + Timestamp aus Response merken (fuer Countdown).
+      Bei Fehler returnt API.post null -> CD-State clearen. */
    Promise.resolve(p).then(function(r){
     if(r===null||r===undefined){
-     /* v5.10: Post fehlgeschlagen -> Stale-State verhindern */
      _cdTarget=null;_lastCreatedPostId=0;_lastCreatedAt=0;
      return;
     }
@@ -238,9 +254,9 @@ document.addEventListener('click',function(e){
     _cdTarget=null;_lastCreatedPostId=0;_lastCreatedAt=0;
    });
   }
-  if(isCreatePost&&(_ctaUrl||_cta2Url)){
+  if(isCreatePost&&_ctaUrl){
    Promise.resolve(p).finally(function(){
-    _ctaUrl='';_cta2Url='';
+    _ctaUrl='';_ctaStyle='classic';
     var pp=document.querySelector('.ace-cta-panel');if(pp)pp.remove();
     var btn=document.getElementById('wfc-cta-btn');if(btn)btn.style.background='';
    });
@@ -275,7 +291,7 @@ var _th=false;
   if(!_cdTarget||typeof m!=='string'||m.indexOf('Gepostet')===-1)return;
 
   /* v5.10: Anti-False-Positive — nur triggern wenn echter Post in letzten 5 Sek
-     erstellt wurde. Schuetzt vor anderen "Gepostet"-Toasts ohne Post-Creation. */
+     erstellt wurde. */
   if(!_lastCreatedAt||(Date.now()-_lastCreatedAt)>5000)return;
 
   var t=_cdTarget,l=_cdLabel,em=_cdEmoji,u=_cdUrl,ce=_cdCtaExp,et=_cdExpText,bc=_cdBannerColor;
@@ -290,17 +306,13 @@ var _th=false;
   var pp=document.querySelector('.ace-cd-panel');if(pp)pp.remove();
   var cdBtn=document.getElementById('wfc-cd-btn');if(cdBtn)cdBtn.style.background='';
 
-  /* v5.9: Echte Post-ID aus API.post-Hook nutzen (gepinnte Member-Posts
-     wuerden sonst zuerst im Feed sortiert und triggerten 403). */
   setTimeout(function(){
    var pid=_lastCreatedPostId;
-   /* v5.10: Trigger nach Verbrauch zuruecksetzen (verhindert Doppel-Trigger) */
    _lastCreatedPostId=0;_lastCreatedAt=0;
    if(pid){
     _applyCountdown(pid,t,l,em,u,ce,et,bc);
     return;
    }
-   /* Fallback: Hook hat keine ID geliefert -> Feed mit is_mine-Filter abfragen */
    API.get('/feed?limit=10').then(function(r){
     var ps=r?.posts||[];
     var mine=null;
