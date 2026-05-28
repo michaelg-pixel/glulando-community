@@ -1,13 +1,12 @@
 /**
- * glulando.de - Admin Courses Billing Patch v1.0
+ * glulando.de - Admin Courses Billing Patch v1.1
  *
- * Ergaenzt im Kurs-Editor einen "Abrechnung"-Button + Modal:
+ * Stellt das Abrechnungs-Modal pro Kurs bereit:
  *   Einmalig / Monatlich / Jaehrlich / Lifetime
  *
- * Funktioniert mit beliebiger Editor-DOM-Struktur durch:
- *  - URL-Watcher (Hash + History)
- *  - DOM-Mutation-Observer
- *  - Floating-Button rechts unten als Fallback
+ * v1.1: Schwebenden FAB ENTFERNT. Aufruf jetzt ueber Header-Button im
+ *       Kurs-Editor (admin-course-editor.js) via window.glOpenCourseBilling(id).
+ *       Modal-Logik + Public-API unveraendert.
  *
  * API:
  *  GET  /api/v1/admin/courses/{id}/billing
@@ -35,11 +34,6 @@
     const s = document.createElement('style');
     s.id = 'gl-cbilling-style';
     s.textContent = `
-      #gl-cbilling-fab{position:fixed;right:16px;bottom:88px;z-index:9998;
-        background:#7c3aed;color:#fff;border:none;border-radius:999px;
-        padding:10px 16px;font-weight:600;font-size:14px;cursor:pointer;
-        box-shadow:0 4px 16px rgba(0,0,0,.25);display:none;align-items:center;gap:6px}
-      #gl-cbilling-fab:hover{background:#6d28d9}
       #gl-cbilling-overlay{position:fixed;inset:0;z-index:10000;
         background:rgba(0,0,0,.5);display:none;align-items:flex-end;
         justify-content:center;padding:0}
@@ -177,59 +171,7 @@
     }
   }
 
-  // ───────── Floating-Button bei Course-Edit ─────────
-  function detectCourseId() {
-    const h = location.hash + location.pathname;
-    // Patterns: #/admin/courses/edit/123, /admin/courses/123/edit, ?course=123
-    let m = h.match(/courses?\/(?:edit\/)?(\d+)(?:\/edit)?(?:[^\d]|$)/);
-    if (m) return { kind: 'course', id: m[1] };
-    m = h.match(/bundles?\/(?:edit\/)?(\d+)(?:\/edit)?(?:[^\d]|$)/);
-    if (m) return { kind: 'bundle', id: m[1] };
-    // Fallback: data-course-id auf sichtbarem Element
-    const el = document.querySelector('[data-course-id]');
-    if (el) return { kind: 'course', id: el.getAttribute('data-course-id') };
-    return null;
-  }
-
-  function ensureFab() {
-    if (document.getElementById('gl-cbilling-fab')) return document.getElementById('gl-cbilling-fab');
-    injectStyle();
-    const b = document.createElement('button');
-    b.id = 'gl-cbilling-fab';
-    b.textContent = '💳 Abrechnung';
-    b.onclick = () => {
-      const ctx = detectCourseId();
-      if (!ctx) { alert('Kein Kurs erkannt. Öffne den Kurs-Editor.'); return; }
-      openModal(ctx.kind, ctx.id);
-    };
-    document.body.appendChild(b);
-    return b;
-  }
-
-  function updateFabVisibility() {
-    const fab = ensureFab();
-    const ctx = detectCourseId();
-    const path = (location.hash + location.pathname).toLowerCase();
-    const onCourses = path.includes('cours') || path.includes('bundle');
-    fab.style.display = (ctx && onCourses) ? 'inline-flex' : 'none';
-  }
-
-  // Public API for editor-integration
+  // Public API — wird vom Kurs-Editor-Header-Button aufgerufen
   window.glOpenCourseBilling = (id) => openModal('course', id);
   window.glOpenBundleBilling = (id) => openModal('bundle', id);
-
-  function init() {
-    updateFabVisibility();
-    window.addEventListener('hashchange', updateFabVisibility);
-    window.addEventListener('popstate', updateFabVisibility);
-    // Mutations beobachten (SPA renderings)
-    const mo = new MutationObserver(() => updateFabVisibility());
-    mo.observe(document.body, { childList: true, subtree: true });
-  }
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', init);
-  } else {
-    init();
-  }
 })();
