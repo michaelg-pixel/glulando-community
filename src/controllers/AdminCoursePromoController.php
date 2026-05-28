@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Admin Course Promo Controller v1.1
+ * glulando.de — Admin Course Promo Controller v1.2
+ * v1.2: FIX promoteCourse/promoteBundle landeten im ersten Space (oft QA/Event)
+ *       und waren dort im Hauptfeed unsichtbar. Ohne expliziten space_id jetzt
+ *       space_id=NULL (Hauptfeed) — identisch zum KI-Experten-Post.
  * v1.1: + promoteCourseByExpert / promoteBundleByExpert
  *       (KI-Experte erstellt organischen Empfehlungs-Post)
  * v1.0: Promote als Admin-Post
@@ -134,13 +137,10 @@ class AdminCoursePromoController
     // ─────────────────────────────────────────────
     private function createPost(int $wid, int $uid, string $content, string $linkedType, int $linkedId, ?int $spaceId, string $imageUrl): int
     {
-        if ($spaceId === null) {
-            $row = $this->db->queryOne(
-                "SELECT id FROM community_spaces WHERE webapp_id = ? AND IFNULL(is_archived, 0) = 0 ORDER BY id ASC LIMIT 1",
-                [$wid]
-            );
-            $spaceId = $row ? (int)$row->id : null;
-        } else {
+        // Expliziter Space wird validiert. Ohne Space => Hauptfeed (space_id NULL),
+        // identisch zum KI-Experten-Post. NICHT mehr blind den ersten Space waehlen
+        // (war oft QA/Event und im Hauptfeed unsichtbar).
+        if ($spaceId !== null) {
             $check = $this->db->queryOne(
                 "SELECT id FROM community_spaces WHERE id = ? AND webapp_id = ?",
                 [$spaceId, $wid]
@@ -151,8 +151,8 @@ class AdminCoursePromoController
         return (int)$this->db->insert(
             "INSERT INTO posts
                 (webapp_id, space_id, user_id, content, media_url, media_type, image_url,
-                 linked_type, linked_id, is_ai_generated, moderation_status, created_at)
-             VALUES (?, ?, ?, ?, NULL, 'none', ?, ?, ?, 0, 'approved', NOW())",
+                 linked_type, linked_id, is_ai_generated, moderation_status, created_at, last_activity_at)
+             VALUES (?, ?, ?, ?, NULL, 'none', ?, ?, ?, 0, 'approved', NOW(), NOW())",
             [$wid, $spaceId, $uid, $content, ($imageUrl ?: null), $linkedType, $linkedId]
         );
     }
