@@ -1,5 +1,9 @@
 /**
- * glulando — Admin Home Addon-Community Banner v4
+ * glulando — Admin Home Addon-Community Banner v5
+ * v5 28.05.2026: CTA-Button "Jetzt anlegen" aus Banner entfernt. Neue
+ *      Communities werden ausschlie\u00dflich \u00fcber das Plus-Symbol in der
+ *      Communities-Card angelegt. Banner zeigt nur noch Info + Dismiss.
+ *      openModal/glAddonBanner.openCreate bleiben (Plus-Symbol nutzt sie).
  * v4 05.05.2026: Kein Confirm-Dialog nach Anlegen. Stattdessen Liste
  *      auf /admin/home neu laden via window.__ahcReload (admin-home-
  *      communities.js). Neue Community erscheint direkt in der \u00dcbersicht.
@@ -48,8 +52,8 @@
         }
 
         const text = available === 1
-            ? `Du hast 1 freien Community-Slot!`
-            : `Du hast ${available} freie Community-Slots!`;
+            ? `Du hast 1 freien Community-Slot! Neue Community \u00fcber das + Symbol anlegen.`
+            : `Du hast ${available} freie Community-Slots! Neue Community \u00fcber das + Symbol anlegen.`;
 
         if (host) {
             const tEl = host.querySelector('[data-addon-text]');
@@ -75,15 +79,11 @@
                 <span style="font-size:18px;">\u2795</span>
                 <span data-addon-text>${text}</span>
             </span>
-            <button id="gl-addon-cta" type="button" style="background:#92400e;color:#fff;border:none;padding:6px 14px;border-radius:6px;font-weight:600;cursor:pointer;font-size:12px;">
-                Jetzt anlegen \u2192
-            </button>
             <button id="gl-addon-dismiss" type="button" title="Vorerst ausblenden" style="background:none;border:none;color:#78350f;cursor:pointer;font-size:18px;line-height:1;padding:0 4px;opacity:.6;">\u2715</button>
         `;
         document.body.insertBefore(div, document.body.firstChild);
         document.body.style.paddingTop = BANNER_HEIGHT + 'px';
 
-        document.getElementById('gl-addon-cta').addEventListener('click', openModal);
         document.getElementById('gl-addon-dismiss').addEventListener('click', () => {
             sessionStorage.setItem('gl_addon_banner_dismissed', '1');
             div.remove();
@@ -232,5 +232,5 @@
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
     else boot();
 
-    console.log('[gl-addon-banner v4] Loaded');
+    console.log('[gl-addon-banner v5] Loaded');
 })();
