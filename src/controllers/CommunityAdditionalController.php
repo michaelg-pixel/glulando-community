@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Community Additional Controller v1.6
+ * glulando.de — Community Additional Controller v1.7
+ *
+ * v1.7 28.05.2026: quota() children-Query filtert jetzt status != 'deleted'.
+ *      Sonst zaehlte eine geloeschte Zusatz-Community (CommunityListController::
+ *      delete() setzt tenants.status='deleted' + bucht Slot zurueck) weiterhin
+ *      als 'used' -> Upsell-Anzeige "X von Y" inkonsistent mit available.
  *
  * v1.6 21.05.2026: + ensureAiConfig() — legt community_ai_config beim Anlegen
  *      an und setzt enabled=1 + auto_comment=1 + autopost_enabled=1. Vorher
@@ -60,7 +65,7 @@ class CommunityAdditionalController
             );
             $children = $row ? $this->db->query(
                 "SELECT id, name, subdomain, status, created_at FROM tenants
-                 WHERE owner_user_id = ? AND tenant_type = 'additional'
+                 WHERE owner_user_id = ? AND tenant_type = 'additional' AND status != 'deleted'
                  ORDER BY created_at DESC",
                 [(int)($auth->sub ?? 0)]
             ) : [];
@@ -82,7 +87,7 @@ class CommunityAdditionalController
 
         $children = $this->db->query(
             "SELECT id, name, subdomain, status, created_at
-             FROM tenants WHERE parent_tenant_id = ? ORDER BY created_at DESC",
+             FROM tenants WHERE parent_tenant_id = ? AND status != 'deleted' ORDER BY created_at DESC",
             [$ctx['tenant_id']]
         );
 
