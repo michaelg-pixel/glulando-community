@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Member Course Controller v1.3
+ * glulando.de — Member Course Controller v1.4
+ * v1.4: Admin/Owner-Vorschau. Admins & Superadmins koennen Kurse ihres
+ *       eigenen Tenants im Player ansehen OHNE Enrollment/Kauf — sonst
+ *       landete der Admin bei der eigenen Vorschau auf der Verkaufs-/
+ *       Enroll-Zwischenseite (403). Bei Vorschau gelten alle Module als
+ *       freigeschaltet (enrolledAt in ferner Vergangenheit).
  * v1.3: BUGFIX Collation-Mismatch — CAST(v.id AS CHAR) erzeugt String
  *       mit Connection-Default-Collation (utf8mb4_0900_ai_ci), aber
  *       course_progress.video_id ist utf8mb4_general_ci.
@@ -42,9 +47,10 @@ class MemberCourseController
             [$uid, $wid]
         );
 
+        $isAdmin = $this->isAdmin();
         foreach ($courses as $c) {
-            $c->has_access = !empty($c->enrollment_id);
-            $c->progress_pct = $c->has_access ? $this->calcProgress((int)$c->id, $uid) : 0;
+            $c->has_access = !empty($c->enrollment_id) || $isAdmin;
+            $c->progress_pct = !empty($c->enrollment_id) ? $this->calcProgress((int)$c->id, $uid) : 0;
         }
 
         $bundles = $this->db->query(
@@ -77,7 +83,7 @@ class MemberCourseController
              WHERE course_id = ? AND user_id = ? AND status = 'active'",
             [$course->id, $uid]
         );
-        $course->has_access = $enrollment !== null;
+        $course->has_access = $enrollment !== null || $this->isAdmin();
 
         $modules = $this->db->query(
             "SELECT id, title, sort_order,
@@ -119,7 +125,17 @@ class MemberCourseController
              WHERE course_id = ? AND user_id = ? AND status = 'active'",
             [$course->id, $uid]
         );
-        if (!$enrollment) { Response::error('Kein Zugriff. Bitte erst kaufen.', 403); return; }
+
+        // v1.4: Admin/Owner-Vorschau ohne Enrollment. Sonst 403.
+        $isAdminPreview = false;
+        if (!$enrollment) {
+            if ($this->isAdmin()) {
+                $isAdminPreview = true;
+            } else {
+                Response::error('Kein Zugriff. Bitte erst kaufen.', 403);
+                return;
+            }
+        }
 
         // v1.2: fixed_unlock_date mitladen
         $modules = $this->db->query(
@@ -142,12 +158,16 @@ class MemberCourseController
             [$uid, $course->id, $course->id]
         );
 
-        $enrolledAt = strtotime((string)$enrollment->enrolled_at);
+        // v1.4: Bei Admin-Vorschau enrolledAt weit in der Vergangenheit ->
+        //       alle Module sofort entsperrt.
+        $enrolledAt = $isAdminPreview
+            ? (time() - 315360000) // ~10 Jahre
+            : strtotime((string)$enrollment->enrolled_at);
         $now = time();
 
         $prevModuleUnlockedAt = $enrolledAt;
         foreach ($modules as $m) {
-            $unlockAt = $this->moduleUnlockTimestamp($m, $enrolledAt, $prevModuleUnlockedAt);
+            $unlockAt = $isAdminPreview ? $enrolledAt : $this->moduleUnlockTimestamp($m, $enrolledAt, $prevModuleUnlockedAt);
             $m->unlocked  = $unlockAt <= $now;
             $m->unlock_at = $unlockAt > $now ? date('c', $unlockAt) : null;
             $m->lessons   = [];
@@ -155,7 +175,7 @@ class MemberCourseController
 
             foreach ($lessons as $l) {
                 if ((int)$l->module_id !== (int)$m->id) continue;
-                $lessonUnlock = $unlockAt + ((int)$l->drip_days * 86400);
+                $lessonUnlock = $isAdminPreview ? $unlockAt : ($unlockAt + ((int)$l->drip_days * 86400));
                 $l->unlocked  = $m->unlocked && $lessonUnlock <= $now;
                 $l->unlock_at = $lessonUnlock > $now ? date('c', $lessonUnlock) : null;
                 $l->completed = !empty($l->completed);
@@ -163,13 +183,14 @@ class MemberCourseController
             }
         }
 
-        $progressPct = $this->calcProgress((int)$course->id, $uid);
+        $progressPct = $isAdminPreview ? 0 : $this->calcProgress((int)$course->id, $uid);
 
         Response::success([
-            'course'       => $course,
-            'modules'      => $modules,
-            'enrolled_at'  => $enrollment->enrolled_at,
-            'progress_pct' => $progressPct,
+            'course'         => $course,
+            'modules'        => $modules,
+            'enrolled_at'    => $isAdminPreview ? null : $enrollment->enrolled_at,
+            'progress_pct'   => $progressPct,
+            'admin_preview'  => $isAdminPreview,
         ]);
     }
 
@@ -325,5 +346,17 @@ class MemberCourseController
         $id = (int)$id;
         if ($id <= 0) { Response::error('Auth fehlt', 401); exit; }
         return $id;
+    }
+
+    /**
+     * v1.4: Ist der eingeloggte User Admin/Superadmin dieses Tenants?
+     * Rolle wird aus dem Auth-User gelesen (Objekt oder Array).
+     */
+    private function isAdmin(): bool
+    {
+        $u = $GLOBALS['auth_user'] ?? null;
+        if (!$u) return false;
+        $role = $u->role ?? (is_array($u) ? ($u['role'] ?? '') : '');
+        return in_array((string)$role, ['admin', 'superadmin'], true);
     }
 }
