@@ -1,5 +1,7 @@
 /**
- * glulando SPA — Member Referral v2.2
+ * glulando SPA — Member Referral v2.3
+ * v2.3: + 48h-Hinweis (Punkte werden nach Aktivitaets-Pruefung des geworbenen
+ *        Mitglieds gutgeschrieben, kann bis zu 48 Std. dauern)
  * v2.2: + Reward-Vorschau-Karte (zeigt Top-Rewards aus dem Shop, einlösbar mit Punkten)
  * v2.1: "Punkte" statt XP/Credits, verschärfter Hinweistext
  * v2.0: + KI-Textgenerator, QR-Code, WhatsApp/Share-Buttons
@@ -110,6 +112,10 @@ async function PageMemberReferral(_, el) {
             <div style="text-align:center;padding:12px;"><div style="font-size:28px;margin-bottom:6px;">2&#xFE0F;&#x20E3;</div><div class="font-semibold mb-1">Freund tritt bei</div><div class="text-sm text-muted">Dein Freund registriert sich und wird aktives Mitglied</div></div>
             <div style="text-align:center;padding:12px;"><div style="font-size:28px;margin-bottom:6px;">3&#xFE0F;&#x20E3;</div><div class="font-semibold mb-1">Punkte einl&ouml;sen</div><div class="text-sm text-muted">Du bekommst ${pts} Punkte &mdash; einl&ouml;sbar im Rewards-Shop</div></div>
         </div>
+        <div style="margin-top:14px;padding:10px 12px;background:var(--bg-secondary);border-radius:8px;font-size:13px;color:var(--text-muted);display:flex;gap:8px;align-items:flex-start;">
+            <span style="font-size:16px;line-height:1.2;">&#x23F3;</span>
+            <span>Zum Schutz vor Missbrauch pr&uuml;fen wir jede Einladung. Deine Punkte werden gutgeschrieben, sobald dein eingeladenes Mitglied aktiv ist &mdash; das kann <strong>bis zu 48 Stunden</strong> dauern.</span>
+        </div>
     </div></div>
 
     ${data.recent_rewards?.length ? `
@@ -121,7 +127,7 @@ async function PageMemberReferral(_, el) {
                 <td class="text-sm">${H.formatDate(r.created_at)}</td>
                 <td>${H.esc(r.referred_name || 'Unbekannt')}</td>
                 <td style="text-align:right;font-weight:700;">&#x2B50; ${r.credits_granted}</td>
-                <td><span class="badge badge-${r.status === 'granted' ? 'success' : r.status === 'blocked' ? 'danger' : 'warning'}">${r.status === 'granted' ? '&#x2705; Gutgeschrieben' : r.status === 'blocked' ? '&#x274C; Abgelehnt' : '&#x23F3; Wird gepr&uuml;ft'}</span></td>
+                <td><span class="badge badge-${r.status === 'granted' ? 'success' : r.status === 'blocked' ? 'danger' : 'warning'}">${r.status === 'granted' ? '&#x2705; Gutgeschrieben' : r.status === 'blocked' ? '&#x274C; Abgelehnt' : '&#x23F3; Wird gepr&uuml;ft (bis 48 Std.)'}</span></td>
             </tr>`).join('')}</tbody>
         </table></div>
     </div></div>` : ''}`;
