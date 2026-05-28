@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Cron: Daily v1.4
+ * glulando.de — Cron: Daily v1.5
+ * v1.5 28.05.2026: + runReferralRewards — Backfill referral_settings (fehlte bei
+ *       auto-provisionierten Tenants) + ReferralFraudService::cronProcessPending()
+ *       (48h Anti-Fraud-Grant war nie verdrahtet -> Referral-Punkte kamen nie an).
  * v1.4 20.05.2026: + UserAccessExpiryRunner — sperrt Pay-First-Member
  *       deren Abo-Periode abgelaufen ist (users.paid_access_until < NOW()).
  * v1.3 03.05.2026: + MailRateLimitCleanup (Lite-Schutz)
@@ -39,3 +42,7 @@ runMailRateLimitCleanup();
 // v1.4: Abgelaufene Pay-First-Community-Member sperren
 require_once __DIR__ . '/../src/cron/user-access-expiry-runner.php';
 runUserAccessExpiry();
+
+// v1.5: Referral-Settings-Backfill + 48h Anti-Fraud-Reward-Grant
+require_once __DIR__ . '/../src/cron/referral-reward-runner.php';
+runReferralRewards();
