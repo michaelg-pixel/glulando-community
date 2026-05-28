@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — Push Controller v3.0 (Lite)
+ * glulando.de — Push Controller v3.1 (Lite)
+ * v3.1: FIX — makeAbsolute() prüfte case-sensitiv auf 'http://'/'https://'.
+ *       Eingaben wie 'HTTPS://eBay.de' (Großschreibung / führende Leerzeichen)
+ *       rutschten durch -> wurden als relativ behandelt -> Base-URL wurde
+ *       vorangeklebt (community.glulando.deHTTPS://eBay.de). Jetzt: trim +
+ *       case-insensitive Protokoll-Check + Schema-Lowercase. Relative Pfade
+ *       bekommen sicher einen führenden Slash.
  * v3.0: Free-Tageslimit fuer manuelle Broadcasts von 3 auf 1 gesenkt
  *       (FREE_PUSH_PER_DAY=1). Nicht-Kaeufer duerfen nur noch 1 Broadcast/Tag.
  *       Erst der Kauf des Upsells 'unlimited_push_notifications' hebt das Limit
@@ -137,9 +143,25 @@ class PushController
         return 'https://glulando.de';
     }
 
+    /**
+     * v3.1: Macht eine eingegebene Ziel-URL absolut.
+     * - trimmt Whitespace
+     * - erkennt externe http(s)-URLs case-insensitiv und normalisiert das Schema klein
+     *   (verhindert dass 'HTTPS://...' faelschlich als relativer Pfad gilt)
+     * - relative Pfade bekommen einen fuehrenden Slash + Base-URL des Tenants
+     */
     private function makeAbsolute(string $url, int $webappId): string
     {
-        if (str_starts_with($url, 'http://') || str_starts_with($url, 'https://')) return $url;
+        $url = trim($url);
+        if ($url === '') return $this->resolveBaseUrl($webappId) . '/';
+
+        // Externe absolute URL (case-insensitive), Schema klein schreiben
+        if (preg_match('#^\s*(https?)://#i', $url, $m)) {
+            return strtolower($m[1]) . '://' . substr($url, strlen($m[0]));
+        }
+
+        // Relativer Pfad -> fuehrenden Slash sicherstellen
+        if ($url[0] !== '/') $url = '/' . $url;
         return $this->resolveBaseUrl($webappId) . $url;
     }
 
