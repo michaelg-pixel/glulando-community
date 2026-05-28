@@ -1,5 +1,9 @@
 /**
- * boot-stubs.js v1.2
+ * boot-stubs.js v1.3
+ * v1.3: Router.go als Alias fuer Router.navigate (Core hat nur navigate(),
+ *       viele Patches rufen aber Router.go() -> liefen ins Leere/auf
+ *       window.history.back(): u.a. Kurs-Sales "Zurueck"-Button fuehrte
+ *       in frischen Vorschau-Tabs zu kaputter Seite. Jetzt einheitlich.
  * v1.2: Universeller 404-Schutz + /admin/home Placeholder
  * v1.1: Placeholder-Routen fuer spaet ladende Scripts
  * v1.0: Sichere No-Op Stubs
@@ -9,6 +13,16 @@ if (typeof initAdminTutorialBanner === 'undefined') {
 }
 
 (function(){
+
+/* Router.go als Alias auf Router.navigate (dynamischer Lookup, damit immer
+   die aktuell ueberschriebene navigate-Variante genutzt wird). Definiert nur,
+   falls Core kein eigenes Router.go besitzt. */
+if (typeof Router !== 'undefined' && typeof Router.go !== 'function') {
+    Router.go = function(path, replace){
+        if (typeof Router.navigate === 'function') return Router.navigate(path, replace);
+        location.href = path;
+    };
+}
 
 /* Placeholder-Routen: Zeigen Lade-Spinner statt 404-Flash.
    Die echten Handler ueberschreiben diese automatisch via Router.add(). */
