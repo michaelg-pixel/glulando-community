@@ -1,5 +1,7 @@
 /**
- * glulando — Admin Course Editor v1.2
+ * glulando — Admin Course Editor v1.3
+ * v1.3: + "Abrechnung"-Button im Header (ruft window.glOpenCourseBilling).
+ *       Ersetzt den schwebenden FAB aus admin-courses-billing-patch.js.
  * v1.2: Fix "← Übersicht"-Link — nutzt jetzt Router.go() statt Hash-Anchor.
  *       Hash-Anchor (#/admin/courses) hängte nur an URL, triggerte kein Routing.
  * v1.1: + fixed_date Datums-Picker (drip_type='fixed_date')
@@ -53,7 +55,10 @@ Router.add('/admin/courses/{id}/edit', async function PageAdminCourseEditor(para
                         ${modules.reduce((s, m) => s + (m.lessons?.length || 0), 0)} Lektionen
                     </p>
                 </div>
-                <button class="btn btn-primary" id="mod-add" style="padding:10px 16px">＋ Neues Modul</button>
+                <div style="display:flex;gap:8px;flex-wrap:wrap">
+                    <button class="btn btn-ghost" id="ce-billing" style="padding:10px 14px">💳 Abrechnung</button>
+                    <button class="btn btn-primary" id="mod-add" style="padding:10px 16px">＋ Neues Modul</button>
+                </div>
             </div>
             <div id="mod-list">
                 ${modules.length === 0 ? `
@@ -70,6 +75,12 @@ Router.add('/admin/courses/{id}/edit', async function PageAdminCourseEditor(para
         if (backBtn) backBtn.onclick = () => Router.go('/admin/courses');
 
         document.getElementById('mod-add').onclick = () => openModuleModal();
+
+        const billBtn = document.getElementById('ce-billing');
+        if (billBtn) billBtn.onclick = () => {
+            if (typeof window.glOpenCourseBilling === 'function') window.glOpenCourseBilling(courseId);
+            else Toast.error('Abrechnung wird noch geladen …');
+        };
 
         el.querySelectorAll('.mod-edit').forEach(b => b.onclick = e => {
             const id = parseInt(e.currentTarget.dataset.id);
