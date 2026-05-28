@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Post Controller v4.14
+ * glulando.de — Post Controller v4.15
+ * v4.15 (2026-05-28): buildCtaMetadata() akzeptiert cta_primary_style (Whitelist:
+ *      classic/sunset/purple/gold/dark/outline/fire/neon). Wird als metadata.cta.style
+ *      gespeichert und von resolveCta() (v4.3) ans Frontend gereicht. Zweiter
+ *      (Founder-)Button bleibt server-seitig unterstuetzt, wird aber von der neuen
+ *      Composer-UI (v5.11) nicht mehr gesendet.
  * v4.14 (2026-05-25): create() akzeptiert is_ai_generated (nur Admins). Ermoeglicht
  *      Ein-Klick-Posten aus der Verkaufs-Analyse mit Pflicht-Label "KI-generiert"
  *      (EU AI Act Art. 50). Member koennen das Flag nicht setzen (immer 0).
@@ -48,6 +53,7 @@ class PostController
     private Database $db;
     private const FEED_LIMIT = 20;
     private const MAX_CONTENT_LENGTH = 5000;
+    private const CTA_STYLES = ['classic','sunset','purple','gold','dark','outline','fire','neon'];
     private const LINKED_FALLBACK_URL = [
         'course'   => '/courses/',
         'webinar'  => '/webinars/',
@@ -127,6 +133,11 @@ class PostController
         }
         if ($fu && filter_var($fu, FILTER_VALIDATE_URL) && preg_match('#^https?://#i', $fu)) {
             $cta['founder'] = ['url' => mb_substr($fu, 0, 500), 'text' => mb_substr($ft ?: 'Bestandskunden', 0, 80)];
+        }
+        // v4.15: Button-Design (Whitelist gegen Injection; nur wenn primaerer Button gesetzt)
+        if (!empty($cta['primary'])) {
+            $st = trim((string)($input['cta_primary_style'] ?? ''));
+            if (in_array($st, self::CTA_STYLES, true)) $cta['style'] = $st;
         }
         return $cta ? ['cta' => $cta] : null;
     }
