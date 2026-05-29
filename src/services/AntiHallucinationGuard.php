@@ -1,7 +1,15 @@
 <?php
 /**
- * glulando.de — AntiHallucinationGuard v1.3
+ * glulando.de — AntiHallucinationGuard v1.4
  *
+ * v1.4 29.05.2026: + LINK-FORMAT-Regel in libraryBlock (DE+EN). Verbietet
+ *   Links in Klammern "(https://...)" — die KI hat Werbe-Links gerne wie
+ *   Quellenangaben in runde Klammern gesetzt, das schliessende ")" landete
+ *   im href -> toter Link -> Login-Redirect. Frontend-Linkify (community-
+ *   helpers v3.10) strippt jetzt zwar unbalancierte Klammern, aber Defense
+ *   in Depth: Quelle (Prompt) sauber halten ist robuster. Greift fuer alle
+ *   KI-Prompts die diesen Guard einbinden (AutoPost, AutoReply, AiCuration,
+ *   ProactiveAgent, KiExpertCoursePromo etc.).
  * v1.3 25.05.2026: + "MAX. EINE Resource pro Post"-Regel in libraryBlock (DE+EN).
  *   Die KI verlinkte mehrere Resources in einem Post; Prompt-Regel reduziert das
  *   an der Quelle. Harte Durchsetzung erfolgt zusaetzlich in
@@ -12,14 +20,7 @@
  *   - Verbot, Kurs-/Produkt-/Markennamen zu ERFINDEN. Kurse/Produkte duerfen NUR
  *     mit dem exakt unten gelisteten Titel erwaehnt werden. Existiert nichts:
  *     gar keinen Kurs/kein Produkt erwaehnen.
- *   Hintergrund: KI-Experte postete "KI-Content Masterclass von [Link zum Kurs]"
- *   — ein nicht existierender Kurs mit totem Platzhalter-Link.
- * v1.1 19.05.2026: Stufe-3 Smart-Rotation.
- *   - loadResources() sortiert nach least-recently-linked (last_linked_at ASC)
- *     damit die KI bevorzugt SELTEN verlinkte Resources sieht.
- *   - + recordUsageInText() regex-scannt einen generierten Text auf
- *     /resources/{id} und updated last_linked_at + link_count.
- *     Wird von Post-/Kommentar-Save-Hooks aufgerufen.
+ * v1.1 19.05.2026: Stufe-3 Smart-Rotation (least-recently-linked first).
  * v1.0: Pflicht-Block fuer System-Prompts, Liste echter Resources/Courses/Affiliates.
  */
 
@@ -48,8 +49,6 @@ class AntiHallucinationGuard
 
     /**
      * Stufe 3: Sortierung nach last_linked_at (NULL first, dann ASC).
-     * → Resources die nie verlinkt wurden gewinnen, dann die laengst zurueck
-     *   verlinkten. Resources die gerade benutzt wurden, wandern nach unten.
      */
     public static function loadResources(int $webappId): array
     {
@@ -91,11 +90,7 @@ class AntiHallucinationGuard
     }
 
     /**
-     * Stufe 3: Scannt einen Text (Post-Content, Kommentar) nach /resources/{id}
-     * Links und updated last_linked_at + link_count auf den getroffenen Resources.
-     * Idempotent: kann beliebig oft aufgerufen werden.
-     *
-     * @return int Anzahl der aktualisierten Resources
+     * Scannt einen Text nach /resources/{id} Links und updated last_linked_at + link_count.
      */
     public static function recordUsageInText(int $webappId, string $text): int
     {
@@ -115,13 +110,45 @@ class AntiHallucinationGuard
                  WHERE id IN ({$placeholders}) AND webapp_id = ?",
                 $params
             );
-            // Cache invalidieren damit neue Sortierung beim naechsten Call greift
             self::clearCache($webappId);
             return count($ids);
         } catch (\Throwable $e) {
             error_log("[AntiHalluc] recordUsageInText err wid={$webappId}: " . $e->getMessage());
             return 0;
         }
+    }
+
+    /**
+     * v1.4: Link-Format-Regel — sprachneutral, wird in DE+EN angehaengt.
+     */
+    private static function linkFormatRuleDE(): string
+    {
+        return "\n## LINK-FORMAT (PFLICHT)\n"
+             . "Setze Links NIEMALS in runde, eckige oder geschweifte Klammern. NICHT erlaubt:\n"
+             . "  \"(https://...)\", \"[https://...]\", \"{https://...}\", \"(Link: https://...)\".\n"
+             . "Grund: schliessende Klammern werden faelschlich als Teil des Links interpretiert.\n"
+             . "ERLAUBT sind nur diese drei Muster:\n"
+             . "  1. Link am Satzende, durch Doppelpunkt eingeleitet:\n"
+             . "     \"Hol dir die Checkliste hier: https://example.de/resources/2\"\n"
+             . "  2. Link auf eigener Zeile nach Doppelpunkt:\n"
+             . "     \"Mehr dazu:\\nhttps://example.de/resources/2\"\n"
+             . "  3. Link mit Leerzeichen davor und nach dem Link (kein Satzzeichen direkt davor/danach).\n"
+             . "Direkt VOR dem Link: Leerzeichen oder Zeilenumbruch. Direkt NACH dem Link: Leerzeichen,\n"
+             . "Zeilenumbruch oder Satzende (. ! ?). KEIN \")\" \"]\" \"}\" direkt nach dem Link.\n";
+    }
+
+    private static function linkFormatRuleEN(): string
+    {
+        return "\n## LINK FORMAT (MANDATORY)\n"
+             . "NEVER wrap links in round, square or curly brackets. NOT allowed:\n"
+             . "  \"(https://...)\", \"[https://...]\", \"{https://...}\", \"(Link: https://...)\".\n"
+             . "Reason: trailing brackets get parsed as part of the URL.\n"
+             . "ALLOWED patterns only:\n"
+             . "  1. Link at end of sentence after a colon: \"Get it here: https://example.com/resources/2\"\n"
+             . "  2. Link on its own line: \"More:\\nhttps://example.com/resources/2\"\n"
+             . "  3. Link with spaces before and after.\n"
+             . "Before the link: space or newline. After the link: space, newline or sentence end (. ! ?).\n"
+             . "NEVER \")\" \"]\" \"}\" directly after the URL.\n";
     }
 
     private static function libraryBlock(array $r, bool $isDE): string
@@ -176,6 +203,9 @@ class AntiHallucinationGuard
                   . "\"[Link zum Kurs]\", \"[Link]\", \"(Link)\", \"[hier klicken]\", \"[hier]\",\n"
                   . "\"\u{2192} [Link]\", \"{link}\" oder \"[URL]\". Schreibe entweder GENAU einen der\n"
                   . "oben gelisteten echten Links — oder gar keinen Link und keinen Klick-CTA.\n";
+
+            // v1.4: Link-Format-Regel zusaetzlich anhaengen
+            $out .= self::linkFormatRuleDE();
             return $out;
         }
 
@@ -208,6 +238,9 @@ class AntiHallucinationGuard
               . "\"link in bio\". ALSO FORBIDDEN: any placeholder instead of a real link, e.g.\n"
               . "\"[link to course]\", \"[Link]\", \"(link)\", \"[click here]\", \"-> [Link]\", \"{link}\".\n"
               . "Use exactly one of the real links above, or no link/CTA at all.\n";
+
+        // v1.4: append link-format rule
+        $out .= self::linkFormatRuleEN();
         return $out;
     }
 
