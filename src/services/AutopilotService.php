@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Autopilot Service v1.1
+ * glulando.de — Autopilot Service v1.2
+ * v1.2 (2026-05-29): + AiPostQualityFilter::passes() vor INSERT in
+ *      createFeedPost(). Blockt KI-Posts ohne Substanz wie inhaltsleere
+ *      Marketing-Header. Greift fuer den 9/13/17-Uhr Autopilot-Lauf.
  * v1.1 (2026-05-27): FIX EU AI Act Art. 50 Compliance.
  *      createFeedPost() lief unter dem ECHTEN Coach-Account ohne KI-Badge:
  *      - is_ai_generated war 0
@@ -89,6 +92,7 @@ class AutopilotService
      * Cron: Autopilot-Feed-Post erstellen (aus RAG).
      * Max X pro Woche laut Config.
      * v1.1: is_ai_generated=1 + KI-Expert-Author + metadata.type='autopilot_feed'.
+     * v1.2: + AiPostQualityFilter vor INSERT.
      */
     public function createFeedPost(int $wid, string $coachName): ?int
     {
@@ -123,6 +127,11 @@ class AutopilotService
             $result = $this->ai->chat($prompt, [['role' => 'user', 'content' => 'Erstelle den Post.']], $model, $wid, 0.8, 400);
             $text = trim($result['content'] ?? '');
             if (empty($text) || mb_strlen($text) < 30) return null;
+
+            // v1.2: Quality-Filter blockt Marketing-Floskel-Header.
+            if (!AiPostQualityFilter::passes($text, 'AutopilotFeed')) {
+                return null;
+            }
 
             $adminId = $this->getAdminId($wid);
             if (!$adminId) return null;
