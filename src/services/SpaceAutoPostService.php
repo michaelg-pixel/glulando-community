@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Space Auto-Post Service v1.6
+ * glulando.de — Space Auto-Post Service v1.7
+ * v1.7 (2026-05-29): + AiPostQualityFilter::passes() vor Return in
+ *      generateContent(). Blockt KI-Posts ohne Substanz (z.B. inhaltsleere
+ *      Marketing-Header). Greift fuer alle Space-Auto-Posts.
  * v1.6 (2026-05-22): + AdvertLabelEnforcer::enforce() nach PostContentSanitizer
  *      als deterministischer Werbe-Label-Backstop (UWG §5a Abs. 4). Vorher
  *      haftete die Kennzeichnung allein an AiComplianceTextRules (Prompt);
@@ -294,7 +297,12 @@ class SpaceAutoPostService
             // v1.6: Werbe-Label-Backstop (UWG §5a Abs. 4) — deterministisch, idempotent.
             // Faengt echte Affiliate-Links ab, die AntiHallucinationGuard erlaubt.
             $text = AdvertLabelEnforcer::enforce($text);
-            return mb_substr($text, 0, 1200);
+            $text = mb_substr($text, 0, 1200);
+            // v1.7: Quality-Filter blockt inhaltsleere Marketing-Header-Posts.
+            if (!AiPostQualityFilter::passes($text, 'SpaceAutoPost')) {
+                return null;
+            }
+            return $text;
         } catch (\Throwable $e) {
             error_log("[SpaceAutoPost] AI err: " . $e->getMessage());
             return null;
