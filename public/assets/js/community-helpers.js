@@ -1,5 +1,10 @@
 /**
- * glulando — Community Helpers v3.9
+ * glulando — Community Helpers v3.10
+ * v3.10: FIX — URL-Linkify zog unbalancierte schliessende Klammern ")", "]", "}"
+ *        mit in den href. KI schreibt Werbe-Links meist als "(https://.../resources/2)" —
+ *        href wurde "/resources/2)" -> Server-Regex #^/resources/[0-9]+$# matcht nicht
+ *        -> SPA-Fallback -> Login-Redirect. Loop behandelt auch gemischte Trails wie "(URL).".
+ *        Balancierte Klammern (z.B. Wikipedia-Style "/wiki/Foo_(bar)") bleiben Teil der URL.
  * v3.9: FIX — URL-Linkify zog nachgestellte Satzzeichen (.,;:!?) mit in den href.
  *       KI schrieb "…/resources/17. (Werbung)" -> href wurde "/resources/17."
  *       -> Server-Regex #^/resources/[0-9]+$# matcht nicht -> SPA-404 ("Nirwana").
@@ -62,12 +67,28 @@ function renderContent(text, authorRole) {
     } else {
         s = s.replace(/\[button:([^\]|]+)\|([^\]]+)\]/g, '$1');
     }
-    // v3.9: Linkify per Callback — nachgestellte Satzzeichen (.,;:!?) bleiben Text,
-    // wandern NICHT in den href. Sonst wurde aus "…/resources/17." ein toter Link.
+    // v3.10: Linkify per Callback — strippt Satzzeichen UND unbalancierte schliessende
+    // Klammern ")", "]", "}" vom Ende. Loop laeuft bis nix mehr zu tun ist (deckt
+    // gemischte Faelle wie "(URL)." ab). Balancierte Klammern bleiben in der URL.
     s = s.replace(/(https?:\/\/[^\s<"']+)/g, function (url) {
         var trail = '';
-        var m = url.match(/[.,;:!?]+$/);
-        if (m) { trail = m[0]; url = url.slice(0, url.length - trail.length); }
+        var pairs = [[')','('], [']','['], ['}','{']];
+        var changed = true;
+        while (changed) {
+            changed = false;
+            // 1) Trailing-Satzzeichen
+            var m = url.match(/[.,;:!?]+$/);
+            if (m) { trail = m[0] + trail; url = url.slice(0, url.length - m[0].length); changed = true; }
+            // 2) Unbalancierte schliessende Klammern (mehr close als open)
+            for (var i = 0; i < pairs.length; i++) {
+                var close = pairs[i][0], open = pairs[i][1];
+                if (url.length && url.charAt(url.length - 1) === close) {
+                    var opens  = (url.split(open).length  - 1);
+                    var closes = (url.split(close).length - 1);
+                    if (closes > opens) { trail = close + trail; url = url.slice(0, -1); changed = true; }
+                }
+            }
+        }
         return '<a href="' + url + '" target="_blank" rel="noopener" style="color:var(--primary);text-decoration:underline;word-break:break-all">' + url + '</a>' + trail;
     });
     s = s.replace(/#(\w{2,30})/g, '<span class="hashtag" style="color:var(--primary);cursor:pointer;font-weight:600" data-tag="$1">#$1</span>');
