@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Community AutoPost Controller v8.6 (LITE Phase 3.6)
+ * glulando.de — Community AutoPost Controller v8.7 (LITE Phase 3.6)
+ * v8.7 (2026-05-29): + AiPostQualityFilter::passes() vor Return in
+ *      generatePostContent(). Blockt KI-Posts ohne Substanz
+ *      ("Hier sind die besten Affiliate-Produkte..." ohne Folge-Inhalt).
+ *      Letzte Schicht VOR insertPost - rejected Posts werden gar nicht erst
+ *      veroeffentlicht. Greift fuer alle drei Pfade: testNow, generate, cronAutoPost.
  * v8.6 (2026-05-27): FIX KI-Auto-Posts liefen unter dem ECHTEN Coach-Account
  *      (user_id des Admins, Klarname + echtes Foto). insertPost() setzte nie
  *      fake_member_id / display_name_override / avatar_url_override. Fix:
@@ -61,6 +66,7 @@ use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\AdvertLabelEnforcer;
 use Glulando\Services\AiComplianceTextRules;
+use Glulando\Services\AiPostQualityFilter;
 use Glulando\Services\AiSellingComplianceGuard;
 use Glulando\Services\AiService;
 use Glulando\Services\AiErrorHelper;
@@ -272,7 +278,7 @@ class CommunityAutoPostController
                 $cfg  = $db->queryOne("SELECT * FROM community_ai_config WHERE webapp_id = ?", [$wid]);
                 $result = $ctrl->generatePostContent($wid, $cfg);
                 if (!$result) {
-                    self::logCronError($db, $wid, 'AI-Generierung lieferte kein Ergebnis (AI-Key pruefen)');
+                    self::logCronError($db, $wid, 'AI-Generierung lieferte kein Ergebnis (AI-Key pruefen oder Quality-Filter)');
                     continue;
                 }
                 $userId = $ctrl->getAdminUserId($wid);
@@ -417,6 +423,12 @@ class CommunityAutoPostController
             }
 
             $text = AdvertLabelEnforcer::enforce($text);
+
+            // v8.7: Quality-Filter als letzte Schicht vor Insert.
+            // Blockt inhaltsleere Marketing-Header-Posts ("Hier sind die besten...").
+            if (!AiPostQualityFilter::passes($text, 'CommunityAutoPost')) {
+                return null;
+            }
 
             return [
                 'content'                => $text,
