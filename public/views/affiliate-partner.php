@@ -1,4 +1,5 @@
 <?php
+// v3.16: Bonus-Box "Software gratis ab 3 Verkäufen" über Launch-Zeitplan eingefügt.
 // v3.15: Hauptprodukt-Box (Lifetime 599€) im Provisionen-Abschnitt entfernt.
 // v3.14: Counter auf 31.05.26 10 Uhr, Upsells 1-3 entfernt, Story entfernt, Webinar-Termine angepasst, PDF-Button hinzugefügt.
 // v3.13: Vimeo-Video im Hero auf 1192964568 aktualisiert.
@@ -77,6 +78,15 @@ h1 .h1-lead{display:block;font-size:clamp(14px,3.4vw,18px);color:#e8c97a;font-we
 .upsell-sum{background:#e8c97a12;border:1px solid #e8c97a40;border-radius:12px;padding:16px 18px;text-align:center;font-size:13.5px;color:#f0ede8;font-weight:600}
 .upsell-sum b{color:#e8c97a;font-size:22px;display:block;margin-top:4px;letter-spacing:-.5px}
 .upsell-sum small{display:block;color:#888;font-size:11px;font-weight:500;margin-top:4px;text-transform:uppercase;letter-spacing:.5px}
+.bonus-box{position:relative;background:linear-gradient(135deg,#e8c97a28,#e8c97a05);border:2px solid #e8c97a;border-radius:16px;padding:24px 20px;margin-bottom:14px;text-align:center;overflow:hidden;animation:bonusGlow 2.6s ease-in-out infinite}
+@keyframes bonusGlow{0%,100%{box-shadow:0 0 0 0 #e8c97a30,0 8px 32px -8px #e8c97a60}50%{box-shadow:0 0 0 6px #e8c97a18,0 14px 48px -4px #e8c97aa8}}
+.bonus-box::before{content:"";position:absolute;top:-50%;left:-50%;width:200%;height:200%;background:radial-gradient(circle at center,#e8c97a18 0%,transparent 55%);pointer-events:none;animation:bonusShine 6s linear infinite;z-index:0}
+@keyframes bonusShine{0%{transform:rotate(0deg)}100%{transform:rotate(360deg)}}
+.bonus-badge{position:relative;display:inline-block;background:#e8c97a;color:#0f0f0f;font-size:11px;font-weight:900;letter-spacing:1.2px;padding:6px 12px;border-radius:20px;margin-bottom:14px;text-transform:uppercase;z-index:1}
+.bonus-title{position:relative;font-size:clamp(20px,4.8vw,26px);font-weight:900;line-height:1.2;color:#f0ede8;margin-bottom:10px;letter-spacing:-.3px;z-index:1}
+.bonus-title span{color:#e8c97a}
+.bonus-text{position:relative;font-size:14px;color:#d4d4d4;line-height:1.6;max-width:480px;margin:0 auto;z-index:1}
+.bonus-text b{color:#e8c97a;font-weight:800}
 .gen{background:#161616;border:1px solid #2e2e2e;border-radius:18px;padding:24px 22px;margin-bottom:24px;scroll-margin-top:20px}
 .gen h2{font-size:22px;font-weight:900;margin-bottom:4px}
 .gen .hint{font-size:13px;color:#b4b4b4;margin-bottom:18px}
@@ -207,6 +217,15 @@ function unlockGate(){try{localStorage.setItem('magnodesign_unlocked','1');}catc
   <h2>Hauptprodukt &mdash; 30% Provision.</h2>
   <p class="lead"><strong style="color:#e8c97a">30% auf das Hauptprodukt</strong> direkt im DS24-Checkout-Flow:</p>
   <div class="upsell-sum">Maximum pro K&auml;ufer<b>477,00&euro;</b><small>inkl. aller Upsells &middot; 30% Provision</small></div>
+</div>
+
+<div class="sec">
+  <span class="sec-lbl">Affiliate-Bonus</span>
+  <div class="bonus-box">
+    <span class="bonus-badge">&#127873; Bonus f&uuml;r Affiliates</span>
+    <h3 class="bonus-title">Ab <span>3 Verk&auml;ufen</span> bekommst du die Software <span>geschenkt</span>.</h3>
+    <p class="bonus-text">Sobald du mindestens <b>3 K&auml;ufer</b> &uuml;ber deinen Affiliate-Link vermittelt hast, schicken wir dir einen pers&ouml;nlichen <b>Gutschein-Code</b> &mdash; und du bekommst Glulando <b>komplett gratis</b> dazu. Lifetime-Zugang inklusive.</p>
+  </div>
 </div>
 
 <div class="sec">
