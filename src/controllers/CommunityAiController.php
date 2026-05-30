@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Community AI Controller v3.0
+ * glulando.de — Community AI Controller v3.1
+ * v3.1 (2026-05-30): + CommunityEventContextService in buildAiReply + buildAiComment.
+ *      Bei Event-/Termin-Fragen werden ECHTE kommende Events aus dem Kalender in
+ *      den Prompt gegeben → keine Termin-Halluzination mehr ("kein Event" /
+ *      falsches Datum). Greift im KI-Coach-Standardpfad (autoreply-queue v4.0).
  * v3.0 (2026-05-30): FIX fehlender Parent-Kommentar-Kontext. buildAiReply nimmt
  *      jetzt optional $commentId entgegen. Ist gesetzt UND der Kommentar hat ein
  *      parent_id, wird der Parent-Kommentar als "VORHERIGER BEITRAG" in den
@@ -31,6 +35,7 @@ use Glulando\Services\SpaceAiConfigService;
 use Glulando\Services\CourseRecommendationContext;
 use Glulando\Services\OfferContextHelper;
 use Glulando\Services\AiComplianceTextRules;
+use Glulando\Services\CommunityEventContextService;
 
 class CommunityAiController
 {
@@ -250,6 +255,21 @@ class CommunityAiController
              . "Erfinde KEINE neue Liste und keine neuen Schritte.";
     }
 
+    /**
+     * v3.1: Event-Block — echte Kalenderdaten bei Event-/Termin-Fragen.
+     * Liefert '' wenn die Frage nichts mit Events zu tun hat.
+     */
+    private static function getEventContext(int $webappId, string $question): string
+    {
+        try {
+            if (!CommunityEventContextService::isEventQuestion($question)) return '';
+            return (new CommunityEventContextService())->buildEventBlock($webappId);
+        } catch (\Throwable $e) {
+            error_log("[CommunityAi] EventContext: " . $e->getMessage());
+            return '';
+        }
+    }
+
     /** v2.9: Zaehlt bestehende KI-Kommentare auf einem Post (Top-Level). */
     private static function aiCommentCount(int $postId): int
     {
@@ -289,6 +309,9 @@ class CommunityAiController
         }
 
         try { $sys .= OfferContextHelper::getOfferBlock($webappId); } catch (\Throwable $e) {}
+
+        // v3.1: Echte Eventtermine bei Event-/Termin-Fragen (gegen Halluzination)
+        $sys .= self::getEventContext($webappId, $commentContent);
 
         if ($cfg->recommend_products ?? true) {
             try { $sys .= CourseRecommendationContext::getFullProductContext($webappId); } catch (\Throwable $e) {}
@@ -360,6 +383,9 @@ class CommunityAiController
         }
 
         try { $sys .= OfferContextHelper::getOfferBlock($webappId); } catch (\Throwable $e) {}
+
+        // v3.1: Echte Eventtermine bei Event-/Termin-Posts (gegen Halluzination)
+        $sys .= self::getEventContext($webappId, (string)$post->content);
 
         if ($cfg->recommend_products ?? true) {
             try { $sys .= CourseRecommendationContext::getFullProductContext($webappId); } catch (\Throwable $e) {}
