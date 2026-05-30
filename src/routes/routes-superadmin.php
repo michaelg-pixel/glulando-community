@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando - SuperAdmin Routes v18.6
+ * glulando - SuperAdmin Routes v18.7
+ * v18.7 30.05.2026: + GET /member-logins/{userId} (Detail-Nachweis: alle Logins
+ *      eines Users + DS24-Order-Daten, MemberLoginLogController::detail).
  * v18.6 30.05.2026: + GET /member-logins (Login-Nachweis Mitgliederbereich,
  *      MemberLoginLogController). Quelle: member_login_log.
  * v18.5 30.05.2026: + GET /wp-plugins/promotable-webapps (eigene Communities
@@ -79,8 +81,10 @@ return function ($router) {
             ]);
         });
 
-        // v18.6: Login-Nachweis Mitgliederbereich (glulando.de/mitglied)
+        // v18.6/18.7: Login-Nachweis Mitgliederbereich (glulando.de/mitglied)
+        // Static-Liste VOR der {userId}-Detail-Route registrieren.
         $r->get('/member-logins', [MemberLoginLogController::class, 'index']);
+        $r->get('/member-logins/{userId}', [MemberLoginLogController::class, 'detail']);
 
         $r->get('/tenants', [SuperAdminController::class, 'tenants']);
         $r->post('/tenants', [SuperAdminController::class, 'createTenant']);
