@@ -1,5 +1,7 @@
 /**
- * glulando SPA — Core Application v2.10 — + Affiliate-Partner in SuperAdmin-Sidebar
+ * glulando SPA — Core Application v2.11 — + Login-Nachweis in SuperAdmin-Sidebar
+ * FIX v2.11 30.05.2026:
+ * - SuperAdmin Sidebar: "Login-Nachweis" direkt nach "Kunden" (Mitgliederbereich-Logins)
  * FIX v2.10 21.04.2026:
  * - SuperAdmin Sidebar: "Affiliate-Partner" direkt nach "Kunden" (ohne Wrapper, nativ)
  * FIX v2.9 07.03.2026:
@@ -441,6 +443,7 @@ const Layout = {
                 <div class="sidebar-section"><span>${icon('zap')} PLATTFORM</span></div>
                 ${nav('/superadmin','chart','Dashboard')}
                 ${nav('/superadmin/tenants','users','Kunden')}
+                ${nav('/superadmin/member-logins','eye','Login-Nachweis')}
                 ${nav('/superadmin/partners','share','Affiliate-Partner')}
                 ${nav('/superadmin/contracts','file','Vertraege')}
                 ${nav('/superadmin/revenue','dollar','Revenue')}
