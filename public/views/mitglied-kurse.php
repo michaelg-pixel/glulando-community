@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Mitgliederbereich: Kursliste (SSR) v1.2
+ * glulando.de — Mitgliederbereich: Kursliste (SSR) v1.3
+ * v1.3: Thumbnail object-fit:contain statt cover — Produktbox wird komplett
+ *       ohne Anschnitt gezeigt (aspect-ratio 4/3, gepolsterte Flaeche).
  * v1.2: + "Weitere Kurse"-Sektion ($moreCourses) — Upsell-Karten mit Preis,
  *       Button fuehrt zur Verkaufsseite (/mitglied/kurs/{slug}/info). Sektion
  *       blendet sich aus, wenn leer.
@@ -35,8 +37,8 @@ h1{font-size:22px;padding:22px 0 4px}
 @media(min-width:560px){.grid{grid-template-columns:1fr 1fr}}
 .card{background:var(--surf);border:1px solid var(--border);border-radius:var(--r);overflow:hidden;display:flex;flex-direction:column;transition:border-color .15s}
 .card:hover{border-color:var(--pc)}
-.thumb{width:100%;aspect-ratio:16/9;object-fit:cover;background:#eef0f4}
-.thumb.ph{display:grid;place-items:center;color:#94a3b8;font-size:28px}
+.thumb{width:100%;aspect-ratio:4/3;object-fit:contain;background:#eef0f4;padding:8px}
+.thumb.ph{display:grid;place-items:center;color:#94a3b8;font-size:28px;padding:0}
 .cbody{padding:15px 16px;display:flex;flex-direction:column;flex:1}
 .ctitle{font-weight:700;font-size:16px;margin-bottom:5px}
 .cmeta{font-size:12.5px;color:var(--mute);margin-bottom:12px}
