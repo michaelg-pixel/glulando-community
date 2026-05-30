@@ -1,7 +1,10 @@
 <?php
 /**
- * WpPluginController v1.6 (30.05.2026)
+ * WpPluginController v1.7 (30.05.2026)
  *
+ * v1.7 (30.05.2026):
+ *   - + promote_end_at (Zeitfenster-Ende). Nach Ablauf bewerben KI-Experten
+ *     das Plugin nicht mehr. Schreibbar/lesbar/validiert analog start_at.
  * v1.6 (30.05.2026):
  *   - + Promote-Felder (promote_enabled, promote_start_at, promote_webapp_ids)
  *     schreibbar via update() + lesbar via normalize(). Steuert, ob/ab wann/in
@@ -121,7 +124,7 @@ class WpPluginController
         foreach (['slug','name','description','current_version',
                   'ds24_product_id','linked_course_id','support_space_id',
                   'status','cover_url','thank_you_text',
-                  'promote_enabled','promote_start_at'] as $f) {
+                  'promote_enabled','promote_start_at','promote_end_at'] as $f) {
             if (array_key_exists($f, $data)) {
                 $set[] = "$f = ?";
                 $vals[] = $payload[$f];
@@ -377,6 +380,24 @@ class WpPluginController
             }
         }
 
+        // v1.7: Promote-Ende (Zeitfenster)
+        $promoteEndAt = null;
+        if (array_key_exists('promote_end_at', $data)) {
+            $raw = $data['promote_end_at'];
+            if ($raw === null || $raw === '') {
+                $promoteEndAt = null;
+            } else {
+                $ts = strtotime((string)$raw);
+                if ($ts === false) return ['promote_end_at ungueltiges Datum', []];
+                $promoteEndAt = date('Y-m-d H:i:s', $ts);
+            }
+        }
+        // Plausibilitaet: Ende muss nach Start liegen
+        if ($promoteStartAt !== null && $promoteEndAt !== null
+            && strtotime($promoteEndAt) <= strtotime($promoteStartAt)) {
+            return ['Promote-Ende muss nach dem Start liegen', []];
+        }
+
         $promoteWebappIds = null;
         if (array_key_exists('promote_webapp_ids', $data) && $data['promote_webapp_ids'] !== null) {
             $raw = $data['promote_webapp_ids'];
@@ -445,6 +466,7 @@ class WpPluginController
             'thank_you_text'     => $thankYou,
             'promote_enabled'    => $promoteEnabled,
             'promote_start_at'   => $promoteStartAt,
+            'promote_end_at'     => $promoteEndAt,
             'promote_webapp_ids' => $promoteWebappIds,
             'is_bundle'          => $isBundle,
             'bundled_plugin_ids' => $bundleIds,
@@ -506,6 +528,7 @@ class WpPluginController
             'status'              => $row->status,
             'promote_enabled'     => isset($row->promote_enabled) ? (bool)$row->promote_enabled : false,
             'promote_start_at'    => $row->promote_start_at ?? null,
+            'promote_end_at'      => $row->promote_end_at ?? null,
             'promote_webapp_ids'  => $promoteWebappIds,
             'promote_last_run_at' => $row->promote_last_run_at ?? null,
             'is_bundle'           => isset($row->is_bundle) ? (bool)$row->is_bundle : false,
