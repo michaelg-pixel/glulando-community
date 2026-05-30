@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando.de — Email Sequence Service v1.1
+ * glulando.de — Email Sequence Service v1.2
+ * v1.2 30.05.2026: + manual-Trigger mit trigger_config.audience='member_no_community'
+ *   -> schreibt DS24-Mitglieder-Kaeufer (course_enrollments, webapp_id=1) ein,
+ *   die NICHT in einer echten Community registriert sind. + condition_check
+ *   'not_registered_community' stoppt die Serie sobald der Kaeufer einer echten
+ *   Community beitritt (user_community_memberships, webapp_id<>1) ODER sich
+ *   eingeloggt hat (users.last_login_at gesetzt). Nutzt die fixe 12-Mail-Serie
+ *   (4 Wochen, 3 Content-Mails/Woche, Thema "online Geld verdienen mit ...").
  * v1.1 25.05.2026: still_inactive zaehlt jetzt Posts ODER Kommentare als
  *   "aktiv" (vorher nur Posts). Damit stoppt die Willkommens-Serie sobald der
  *   Lead in der Community aktiv wird (postet ODER kommentiert).
@@ -13,6 +20,7 @@
  * - course_stalled:    Motivation bei 20-80% Fortschritt + 5 Tage Pause
  * - workshop_no_buy:   Follow-up nach Workshop ohne Kauf
  * - inactivity:        Winback-Emails (ergaenzt WinbackService)
+ * - manual (audience): Mitglieder-Nurture (member_no_community)
  *
  * Cron: hourly — processQueue()
  * Cron: daily  — detectTriggers()
@@ -90,7 +98,13 @@ class EmailSequenceService
 
             // Condition-Check (z.B. "not_enrolled:5" = nur senden wenn nicht in Kurs 5)
             if ($step->condition_check && !$this->checkCondition($step->condition_check, (int)$enrollment->user_id, (int)$enrollment->webapp_id)) {
-                // Condition nicht erfuellt → Step ueberspringen, naechsten planen
+                // Condition nicht erfuellt -> bei Stopp-Conditions Sequenz beenden (converted),
+                // sonst nur Step ueberspringen.
+                if (in_array($step->condition_check, ['still_inactive', 'not_registered_community'], true)) {
+                    $this->db->execute("UPDATE email_sequence_enrollments SET status = 'converted', completed_at = NOW() WHERE id = ?", [$enrollment->id]);
+                    $stats['completed']++;
+                    continue;
+                }
                 $this->advanceStep($enrollment, $nextStepNum);
                 $stats['completed']++;
                 continue;
@@ -156,6 +170,26 @@ class EmailSequenceService
             'workshop_no_buy' => array_map(fn($r) => (int)$r->user_id, $this->db->query(
                 "SELECT p.user_id FROM group_coaching_participants p JOIN group_coaching_rooms r ON p.room_id = r.id WHERE r.webapp_id = ? AND r.status = 'ended' AND r.ended_at > DATE_SUB(NOW(), INTERVAL 2 DAY) AND r.target_course_id IS NOT NULL AND p.user_id NOT IN (SELECT ce.user_id FROM course_enrollments ce WHERE ce.course_id = r.target_course_id)", [$wid]) ?: []),
 
+            // v1.2: Mitglieder-Nurture. DS24-Kurs-Kaeufer auf webapp_id=1, die NICHT
+            // in einer echten Community registriert sind und sich noch nicht eingeloggt
+            // haben. Kauf liegt 1h-7d zurueck (Puffer fuer Welcome-Mail + Login).
+            'manual' => (($cfg['audience'] ?? '') === 'member_no_community')
+                ? array_map(fn($r) => (int)$r->user_id, $this->db->query(
+                    "SELECT DISTINCT ce.user_id
+                       FROM course_enrollments ce
+                       JOIN users u ON u.id = ce.user_id
+                      WHERE ce.webapp_id = 1
+                        AND ce.created_at > DATE_SUB(NOW(), INTERVAL 7 DAY)
+                        AND ce.created_at < DATE_SUB(NOW(), INTERVAL 1 HOUR)
+                        AND u.last_login_at IS NULL
+                        AND u.email IS NOT NULL AND u.email <> ''
+                        AND u.status = 'active'
+                        AND NOT EXISTS (
+                            SELECT 1 FROM user_community_memberships m
+                             WHERE m.user_id = ce.user_id AND m.webapp_id <> 1
+                        )", []) ?: [])
+                : [],
+
             default => [],
         };
     }
@@ -188,6 +222,18 @@ class EmailSequenceService
                 [$uid, $uid]
             );
             return !$active;
+        }
+        if ($condition === 'not_registered_community') {
+            // v1.2: Stopp-Signal (beides). registriert = Beitritt zu echter Community
+            // (membership webapp_id<>1) ODER eingeloggt (last_login_at gesetzt).
+            // true  = noch NICHT registriert -> Mail senden
+            // false = registriert/aktiv -> Serie beenden
+            $registered = $this->db->queryOne(
+                "SELECT 1 AS x FROM user_community_memberships WHERE user_id = ? AND webapp_id <> 1
+                 UNION SELECT 1 FROM users WHERE id = ? AND last_login_at IS NOT NULL LIMIT 1",
+                [$uid, $uid]
+            );
+            return !$registered;
         }
         return true;
     }
