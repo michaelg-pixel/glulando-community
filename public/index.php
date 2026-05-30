@@ -1,0 +1,513 @@
+<?php
+/**
+ * glulando.de — Application Entry Point v3.33
+ * v3.33 30.05.2026: + Mitglied-Passwort-Reset (SSR): GET/POST
+ *         /mitglied/passwort-vergessen (forgotPage/doForgot) + GET/POST
+ *         /mitglied/reset (resetPage/doReset). Eingefuegt im Mitglied-Block
+ *         VOR der allgemeinen GET /mitglied-Route. Exakte Pfade, keine
+ *         Kollision mit /mitglied/kurs/{slug}-Regex. Nutzt bestehende
+ *         password_resets-Tabelle + MailService. Reset-Link -> /mitglied/reset.
+ * v3.32 30.05.2026: + Route /mitglied/kurs/{slug}/info (courseInfo,
+ *         Mini-Verkaufsseite fuer noch nicht gekaufte Kurse) — eingefuegt
+ *         VOR der Player-Route /kurs/{slug}, damit der Player-Regex den
+ *         /info-Pfad nicht schluckt (spezifisch vor allgemein).
+ * v3.31 30.05.2026: + Mitglied-Fortschritt POST /mitglied/lektion/{id}/complete
+ *         (markLesson, JSON) ergaenzt — vor Player-Route. Cookie-JWT-Auth.
+ * v3.30 30.05.2026: + Mitgliederbereich Dispatch fuer /mitglied/* via
+ *         PlatformMemberAreaController (SSR, nur glulando.de-Host). Tenant-
+ *         loser Login + Kursliste + Player fuer DS24-Marktplatz-Kaeufer ohne
+ *         Community. Liegt im Marketing-Host-Block, daher vor Tenant-
+ *         Resolution — analog Ratgeber/Community-Layer. Routen-Reihenfolge:
+ *         Player (/kurs/{slug}) vor /kurse vor /logout vor POST /login vor
+ *         GET /mitglied. Eigener Cookie-JWT (gl_member), noindex.
+ * v3.29 26.05.2026: + Public Community Layer Dispatch fuer /c/{tenant} und
+ *         /c/{tenant}/{id}-{slug} via CommunityPublicController (SSR, nur
+ *         glulando.de-Host, oeffentliches read-only Schaufenster der Tenant-
+ *         Communities). Liegt im Marketing-Host-Block, daher vor Tenant-
+ *         Resolution — analog zum Ratgeber-Block. Indexierung wird pro
+ *         Community ueber webapps.public_indexable (robots) gesteuert.
+ * v3.28 23.05.2026: + /sitemap.xml und /robots.txt Dispatch via
+ *         SitemapController (dynamisch aus seo_pages status='live'). Liegt im
+ *         Marketing-Host-Block (glulando.de), direkt vor dem Ratgeber-Block.
+ *         Sitemap enthaelt Kern-Seiten + Silo-Hubs + alle live Ratgeber-Seiten.
+ * v3.27 23.05.2026: + SEO-Ratgeber Dispatch fuer /ratgeber/ , /ratgeber/{silo}/
+ *         und /ratgeber/{silo}/{slug} via RatgeberController (SSR, nur
+ *         glulando.de-Host, status='live'). Delegiert komplett an den
+ *         Controller — keine Logik in index.php. Liegt im Marketing-Host-
+ *         Block, daher vor Tenant-Resolution. Programmatic-SEO-Leadgen.
+ * v3.26 22.05.2026: + Tenant-Subdomain Dispatch fuer /legal/{type}
+ *         (impressum|datenschutz|agb|widerrufsbelehrung) via
+ *         LegalPageController (SSR, tenant-eigene legal_pages + globaler
+ *         Fallback). Plattform-Hosts werden weiterhin oben ueber $legalMap
+ *         (statische Views) bedient. Fix: Footer-Links der Join-/Public-Pages
+ *         zeigten auf /legal/{type}; auf Subdomains fiel das in den
+ *         SPA-Fallback (app.php) -> Redirect /login. Betrifft alle Boxen.
+ * v3.25 22.05.2026: + Public Dispatch fuer /resources/{id} (PDF/HTML-Vorschau,
+ *         is_public=1). Route war im Router registriert, wurde aber fuer
+ *         Nicht-/api/-Pfade nie dispatcht -> fiel in SPA-Fallback (app.php)
+ *         -> rote "Seite nicht gefunden". Analog zu /danke/-Bloecken.
+ * v3.24 20.05.2026: + Public Dispatch fuer /plugin/danke/{slug} (DS24
+ *         Thank-You-URL fuer WordPress-Plugin-Kaeufe).
+ * v3.23 18.05.2026: + Public Dispatch fuer /danke/slots/{pack} (DS24
+ *         Thank-You-URL fuer Community-Slot-Pakete — Produkte
+ *         690165/690166/690168). Analog zu /danke/space/, /danke/feature/
+ *         und /kurs/danke/. Vorher fiel /danke/slots/5 in den SPA-Fallback
+ *         (app.php), der ohne Auth zur /login weiterleitete.
+ * v3.22 17.05.2026: + /sale Marketing-Route (KI-Verkaufsmaschine Sales-Page,
+ *         post-launch, einmal 599€). Ergänzt in $marketingMap.
+ * v3.21 13.05.2026: + Public Dispatch fuer /kurs/danke/{slug} (DS24
+ *         Thank-You-URL fuer Kurs- und Bundle-Kaeufe, analog zu
+ *         /danke/space/ und /danke/feature/).
+ * v3.20 12.05.2026: + /legal/widerrufsbelehrung im legalMap.
+ * v3.19 12.05.2026: + Public Dispatch fuer /danke/feature/{feature_key}.
+ * v3.18 12.05.2026: + /testimonials Public Page (Marketing-Domain only).
+ * v3.17 10.05.2026: + /ref/{code} host-agnostischer Affiliate-Klick-Redirect.
+ * v3.16 09.05.2026: + Public Dispatch fuer /danke/space/{slug}.
+ * v3.15 05.05.2026: + /unsubscribe Standalone-Endpoint.
+ * v3.14: FIX Legal-Pages Tenant-Routing.
+ * v3.13: Lite Cleanup — /signup ist nur auf app.glulando.de gültig.
+ */
+
+// GLOBALER ERROR HANDLER
+set_error_handler(function($errno, $errstr, $errfile, $errline) {
+    $msg = date('Y-m-d H:i:s') . " ERROR [{$errno}]: {$errstr} in {$errfile}:{$errline}\n";
+    file_put_contents(__DIR__ . '/../storage/logs/php-error.log', $msg, FILE_APPEND);
+});
+
+set_exception_handler(function($e) {
+    $msg = date('Y-m-d H:i:s') . " EXCEPTION: " . $e->getMessage() . " in " . $e->getFile() . ":" . $e->getLine() . "\n" . $e->getTraceAsString() . "\n";
+    file_put_contents(__DIR__ . '/../storage/logs/php-error.log', $msg, FILE_APPEND);
+    if (!headers_sent()) {
+        http_response_code(500);
+        header('Content-Type: application/json');
+    }
+    echo json_encode(['success' => false, 'message' => 'Serverfehler: ' . $e->getMessage()]);
+});
+
+require_once __DIR__ . '/../vendor/autoload.php';
+
+// ══════════════════════════════════════════════════════════════════
+// LAZY-CRON HOOK
+// ══════════════════════════════════════════════════════════════════
+register_shutdown_function(function() {
+    try {
+        if (function_exists('fastcgi_finish_request')) {
+            @fastcgi_finish_request();
+        }
+        \Glulando\Services\LazyCronService::tickIfDue();
+    } catch (\Throwable $e) {
+        error_log('[LazyCron Hook] ' . $e->getMessage());
+    }
+});
+
+if (file_exists(__DIR__ . '/../.env')) {
+    $envLines = file(__DIR__ . '/../.env', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+    foreach ($envLines as $line) {
+        if (str_starts_with(trim($line), '#')) continue;
+        if (str_contains($line, '=')) putenv(trim($line));
+    }
+}
+
+date_default_timezone_set('Europe/Berlin');
+
+if (getenv('APP_DEBUG') === 'true') {
+    error_reporting(E_ALL); ini_set('display_errors', '1');
+} else {
+    error_reporting(E_ALL); ini_set('display_errors', '0'); ini_set('log_errors', '1');
+    ini_set('error_log', __DIR__ . '/../storage/logs/php-error.log');
+}
+
+$params = [];
+$cors = new \Glulando\Middleware\CorsMiddleware();
+$cors->handle($params);
+
+$uri = $_SERVER['REQUEST_URI'] ?? '/';
+$requestPath = parse_url($uri, PHP_URL_PATH);
+
+// ── /uploads/ Passthrough ─────────────────────────────────────────
+if (str_starts_with($requestPath, '/uploads/')) {
+    $filePath = __DIR__ . $requestPath;
+    $realBase = realpath(__DIR__) . DIRECTORY_SEPARATOR . 'uploads';
+    $realFile = realpath($filePath);
+    if ($realFile && str_starts_with($realFile, $realBase) && is_file($realFile)) {
+        $ext = strtolower(pathinfo($realFile, PATHINFO_EXTENSION));
+        $mimes = ['jpg'=>'image/jpeg','jpeg'=>'image/jpeg','png'=>'image/png','gif'=>'image/gif','webp'=>'image/webp','mp3'=>'audio/mpeg','ogg'=>'audio/ogg','wav'=>'audio/wav','mp4'=>'video/mp4','mov'=>'video/quicktime','webm'=>'video/webm','m4v'=>'video/x-m4v','pdf'=>'application/pdf'];
+        $mime = $mimes[$ext] ?? 'application/octet-stream';
+        header('Content-Type: ' . $mime);
+        header('Content-Length: ' . filesize($realFile));
+        header('Cache-Control: public, max-age=2592000');
+        header('X-Content-Type-Options: nosniff');
+        readfile($realFile);
+        exit;
+    }
+    http_response_code(404); exit;
+}
+
+// ══════════════════════════════════════════════════════════════════
+// UNSUBSCRIBE Standalone
+// ══════════════════════════════════════════════════════════════════
+if ($requestPath === '/unsubscribe') {
+    (new \Glulando\Controllers\UnsubscribeController())->show([]);
+    exit;
+}
+
+// LEGAL PAGES — Plattform-Default-HTMLs NUR auf Plattform-Hosts.
+$_legalHost = strtolower($_SERVER['HTTP_HOST'] ?? '');
+if (str_contains($_legalHost, ':')) { $_legalHost = explode(':', $_legalHost)[0]; }
+$_platformHosts = ['glulando.de', 'www.glulando.de', 'app.glulando.de', 'community.glulando.de'];
+$legalMap = [
+    '/legal/impressum'         => 'legal-impressum.php',
+    '/legal/datenschutz'       => 'legal-datenschutz.php',
+    '/legal/agb'               => 'legal-agb.php',
+    '/legal/widerrufsbelehrung'=> 'legal-widerrufsbelehrung.php',
+];
+if (in_array($_legalHost, $_platformHosts, true) && isset($legalMap[$requestPath])) {
+    require __DIR__ . '/views/' . $legalMap[$requestPath]; exit;
+}
+
+// SUBDOMAIN-ROUTING
+$host = strtolower($_SERVER['HTTP_HOST'] ?? '');
+$path = $requestPath;
+if (str_contains($host, ':')) { $host = explode(':', $host)[0]; }
+
+// ══════════════════════════════════════════════════════════════════
+// REFERRAL CLICK (host-agnostisch)
+// ══════════════════════════════════════════════════════════════════
+if (preg_match('#^/ref/([a-zA-Z0-9_\-]{3,100})$#', $path, $refMatch)) {
+    try {
+        (new \Glulando\Controllers\AffiliateController())->trackClick($refMatch[1]);
+    } catch (\Throwable $e) {
+        error_log('[Referral] trackClick failed for "' . $refMatch[1] . '": ' . $e->getMessage());
+        header('Location: https://' . $host . '/register?ref=' . urlencode($refMatch[1]), true, 302);
+    }
+    exit;
+}
+
+// ══════════════════════════════════════════════════════════════════
+// HTML-WARTUNGSMODUS — NUR für Marketing-Domain (glulando.de)
+// ══════════════════════════════════════════════════════════════════
+if (($host === 'glulando.de' || $host === 'www.glulando.de')
+    && !str_starts_with($path, '/api/')
+    && !str_starts_with($path, '/uploads/')) {
+    try {
+        $db = \Glulando\Core\Database::getInstance();
+        $m = $db->queryOne("SELECT `value` FROM platform_settings WHERE `key` = 'maintenance_mode'");
+        if ($m && $m->value === 'true') {
+            require __DIR__ . '/views/maintenance.php';
+            exit;
+        }
+    } catch (\Throwable $e) {
+        error_log('[Maintenance Check] ' . $e->getMessage());
+    }
+}
+
+if (($host === 'glulando.de' || $host === 'www.glulando.de') && str_starts_with($path, '/admin')) {
+    header('Location: https://app.glulando.de' . $uri, true, 301); exit;
+}
+if (($host === 'glulando.de' || $host === 'www.glulando.de') && str_starts_with($path, '/superadmin')) {
+    header('Location: https://app.glulando.de' . $uri, true, 301); exit;
+}
+if (($host === 'glulando.de' || $host === 'www.glulando.de') && str_starts_with($path, '/dashboard')) {
+    header('Location: https://community.glulando.de' . $uri, true, 301); exit;
+}
+if (($host === 'glulando.de' || $host === 'www.glulando.de') && $path === '/login') {
+    header('Location: https://app.glulando.de/login', true, 301); exit;
+}
+if ($host === 'app.glulando.de' && ($path === '/' || $path === '')) {
+    header('Location: /login', true, 302); exit;
+}
+if ($host === 'app.glulando.de' && $path === '/admin/login') {
+    header('Location: /login', true, 301); exit;
+}
+if ($host === 'app.glulando.de' && in_array($path, ['/admin/signup', '/signup'])) {
+    require __DIR__ . '/views/admin-signup.php'; exit;
+}
+
+// ══════════════════════════════════════════════════════════════════
+// LITE: /signup ist nur auf app.glulando.de gültig.
+// ══════════════════════════════════════════════════════════════════
+if ($host !== 'app.glulando.de' && in_array($path, ['/signup', '/admin/signup'])) {
+    header('Location: https://app.glulando.de/signup', true, 301); exit;
+}
+
+// PARTNER PAGE
+if (($host === 'glulando.de' || $host === 'www.glulando.de') && $path === '/partner') {
+    require __DIR__ . '/views/affiliate-partner.php'; exit;
+}
+if (($host === 'glulando.de' || $host === 'www.glulando.de') && $path === '/magnodesign') {
+    $magnodesignMode = true;
+    $magnodesignDs24Link = 'https://www.digistore24.com/signup/685858,ERWYJyW2dM/Magnodesign';
+    $magnodesignPartnerName = 'Magnodesign';
+    require __DIR__ . '/views/affiliate-partner.php'; exit;
+}
+
+// ══════════════════════════════════════════════════════════════════
+// v3.18 — TESTIMONIALS Public Page (nur Marketing-Domain glulando.de)
+// ══════════════════════════════════════════════════════════════════
+if (($host === 'glulando.de' || $host === 'www.glulando.de') && $path === '/testimonials') {
+    require __DIR__ . '/views/testimonials.php'; exit;
+}
+
+// PARTNER REFERRAL
+if (($host === 'glulando.de' || $host === 'www.glulando.de')
+    && preg_match('#^/r/([a-zA-Z0-9_\-]{3,100})$#', $path, $rMatch)) {
+    $dsid = (new \Glulando\Services\PartnerReferralService())->validateAndTrackClick($rMatch[1]);
+    if (!$dsid) { header('Location: https://glulando.de/', true, 302); exit; }
+    $isAdminFlow = !empty($_GET['a']) || !empty($_GET['admin']);
+    $target = $isAdminFlow
+        ? 'https://app.glulando.de/signup?ref=' . urlencode($dsid)
+        : 'https://community.glulando.de/register?ref=' . urlencode($dsid);
+    foreach (['utm_source','utm_medium','utm_campaign'] as $utm) {
+        if (!empty($_GET[$utm])) $target .= '&' . $utm . '=' . urlencode((string)$_GET[$utm]);
+    }
+    header('Location: ' . $target, true, 302); exit;
+}
+
+// ══════════════════════════════════════════════════════════════════
+// v3.27/v3.28 — SEO-RATGEBER + SITEMAP (nur Marketing-Domain glulando.de)
+// /sitemap.xml , /robots.txt , /ratgeber/ , /ratgeber/{silo}/ ,
+// /ratgeber/{silo}/{slug}. Delegiert komplett an Controller (SSR).
+// Liegt im Marketing-Host-Block (host-fest), daher vor Tenant-Resolution.
+// ══════════════════════════════════════════════════════════════════
+if ($host === 'glulando.de' || $host === 'www.glulando.de') {
+    if ($path === '/sitemap.xml') {
+        try { (new \Glulando\Controllers\SitemapController())->xml(); exit; }
+        catch (\Throwable $e) { error_log('[Sitemap] ' . $e->getMessage()); }
+    }
+    if ($path === '/robots.txt') {
+        try { (new \Glulando\Controllers\SitemapController())->robots(); exit; }
+        catch (\Throwable $e) { error_log('[Robots] ' . $e->getMessage()); }
+    }
+    if ($path === '/ratgeber' || $path === '/ratgeber/') {
+        try { (new \Glulando\Controllers\RatgeberController())->index(); exit; }
+        catch (\Throwable $e) { error_log('[Ratgeber index] ' . $e->getMessage()); }
+    }
+    if (preg_match('#^/ratgeber/([a-z0-9][a-z0-9\-]{1,80})/([a-z0-9][a-z0-9\-]{1,180})$#i', $path, $rgM)) {
+        try { (new \Glulando\Controllers\RatgeberController())->page(strtolower($rgM[1]), strtolower($rgM[2])); exit; }
+        catch (\Throwable $e) { error_log('[Ratgeber page] ' . $e->getMessage()); }
+    }
+    if (preg_match('#^/ratgeber/([a-z0-9][a-z0-9\-]{1,80})/?$#i', $path, $rgS)) {
+        try { (new \Glulando\Controllers\RatgeberController())->silo(strtolower($rgS[1])); exit; }
+        catch (\Throwable $e) { error_log('[Ratgeber silo] ' . $e->getMessage()); }
+    }
+}
+
+// ══════════════════════════════════════════════════════════════════
+// v3.29 — PUBLIC COMMUNITY LAYER (nur Marketing-Domain glulando.de)
+// /c/{tenant}              → Community-Hub (SSR, read-only)
+// /c/{tenant}/{id}-{slug}  → einzelner oeffentlicher Post (SSR, Soft-Wall)
+// Delegiert komplett an CommunityPublicController. Liegt im Marketing-Host-
+// Block (host-fest), daher vor Tenant-Resolution — analog Ratgeber. Post-
+// Regex (mit /{id}) zuerst, dann Hub. Indexierung pro Community via
+// webapps.public_indexable (robots) gesteuert.
+// ══════════════════════════════════════════════════════════════════
+if ($host === 'glulando.de' || $host === 'www.glulando.de') {
+    if (preg_match('#^/c/([a-z0-9][a-z0-9\-]{1,100})/([0-9]+)(?:-[a-z0-9\-]*)?$#i', $path, $cM)) {
+        try { (new \Glulando\Controllers\CommunityPublicController())->post(strtolower($cM[1]), (int)$cM[2]); exit; }
+        catch (\Throwable $e) { error_log('[CommunityPublic post] ' . $e->getMessage()); }
+    }
+    if (preg_match('#^/c/([a-z0-9][a-z0-9\-]{1,100})/?$#i', $path, $cS)) {
+        try { (new \Glulando\Controllers\CommunityPublicController())->hub(strtolower($cS[1])); exit; }
+        catch (\Throwable $e) { error_log('[CommunityPublic hub] ' . $e->getMessage()); }
+    }
+}
+
+// ══════════════════════════════════════════════════════════════════
+// v3.30–v3.33 — MITGLIEDERBEREICH (nur Marketing-Domain glulando.de)
+// Tenant-loser Login + Kursbereich fuer DS24-Marktplatz-Kaeufer ohne
+// Community. Delegiert komplett an PlatformMemberAreaController (SSR).
+// Liegt im Marketing-Host-Block (host-fest), daher vor Tenant-Resolution.
+// Reihenfolge: lektion/{id}/complete (POST) -> Verkaufsseite (/kurs/{slug}/info)
+// -> Player (/kurs/{slug}) -> /kurse -> /logout -> Passwort-Reset (exakt) ->
+// POST /login -> GET /mitglied (spezifisch vor allgemein).
+// ══════════════════════════════════════════════════════════════════
+if ($host === 'glulando.de' || $host === 'www.glulando.de') {
+    if (preg_match('#^/mitglied/lektion/([0-9]+)/complete$#', $path, $mL)
+        && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+        try { (new \Glulando\Controllers\PlatformMemberAreaController())->markLesson((int)$mL[1]); exit; }
+        catch (\Throwable $e) { error_log('[Mitglied markLesson] ' . $e->getMessage()); }
+    }
+    if (preg_match('#^/mitglied/kurs/([a-z0-9][a-z0-9\-]{0,200})/info$#i', $path, $mI)) {
+        try { (new \Glulando\Controllers\PlatformMemberAreaController())->courseInfo(strtolower($mI[1])); exit; }
+        catch (\Throwable $e) { error_log('[Mitglied courseInfo] ' . $e->getMessage()); }
+    }
+    if (preg_match('#^/mitglied/kurs/([a-z0-9][a-z0-9\-]{0,200})$#i', $path, $mK)) {
+        try { (new \Glulando\Controllers\PlatformMemberAreaController())->coursePlayer(strtolower($mK[1])); exit; }
+        catch (\Throwable $e) { error_log('[Mitglied player] ' . $e->getMessage()); }
+    }
+    if ($path === '/mitglied/kurse') {
+        try { (new \Glulando\Controllers\PlatformMemberAreaController())->courseList(); exit; }
+        catch (\Throwable $e) { error_log('[Mitglied kurse] ' . $e->getMessage()); }
+    }
+    if ($path === '/mitglied/logout') {
+        try { (new \Glulando\Controllers\PlatformMemberAreaController())->logout(); exit; }
+        catch (\Throwable $e) { error_log('[Mitglied logout] ' . $e->getMessage()); }
+    }
+    // v3.33: Passwort vergessen (exakte Pfade, vor POST /login + GET /mitglied)
+    if ($path === '/mitglied/passwort-vergessen') {
+        try {
+            $ctrl = new \Glulando\Controllers\PlatformMemberAreaController();
+            if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') { $ctrl->doForgot(); }
+            else { $ctrl->forgotPage(); }
+            exit;
+        } catch (\Throwable $e) { error_log('[Mitglied forgot] ' . $e->getMessage()); }
+    }
+    if ($path === '/mitglied/reset') {
+        try {
+            $ctrl = new \Glulando\Controllers\PlatformMemberAreaController();
+            if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') { $ctrl->doReset(); }
+            else { $ctrl->resetPage(); }
+            exit;
+        } catch (\Throwable $e) { error_log('[Mitglied reset] ' . $e->getMessage()); }
+    }
+    if ($path === '/mitglied/login' && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+        try { (new \Glulando\Controllers\PlatformMemberAreaController())->doLogin(); exit; }
+        catch (\Throwable $e) { error_log('[Mitglied login] ' . $e->getMessage()); }
+    }
+    if ($path === '/mitglied' || $path === '/mitglied/' || $path === '/mitglied/login') {
+        try { (new \Glulando\Controllers\PlatformMemberAreaController())->loginPage(); exit; }
+        catch (\Throwable $e) { error_log('[Mitglied login-page] ' . $e->getMessage()); }
+    }
+}
+
+// MARKETING-PAGES auf glulando.de
+if ($host === 'glulando.de' || $host === 'www.glulando.de') {
+    $marketingMap = [
+        '/'         => 'home.php',
+        '/features' => 'features.php',
+        '/preise'   => 'pricing.php',
+        '/ki-coach' => 'ki-coach.php',
+        '/demo'     => 'demo.php',
+        '/sale'     => 'sale.php',
+    ];
+    if (isset($marketingMap[$path])) {
+        header('Cache-Control: public, max-age=300, s-maxage=600');
+        header('Vary: Accept-Encoding');
+        require __DIR__ . '/views/marketing/' . $marketingMap[$path];
+        exit;
+    }
+    if ($path === '/founders') {
+        header('Location: https://glulando.de/', true, 301); exit;
+    }
+    if (preg_match('#^/features/([a-z0-9][a-z0-9\-]{1,80})$#i', $path, $fMatch)) {
+        header('Cache-Control: public, max-age=300, s-maxage=600');
+        header('Vary: Accept-Encoding');
+        $GLOBALS['feature_slug'] = strtolower($fMatch[1]);
+        require __DIR__ . '/views/marketing/feature.php';
+        exit;
+    }
+}
+
+// Tenant Resolution
+$tenant = new \Glulando\Middleware\TenantMiddleware();
+$tenant->handle($params);
+
+if ($requestPath === '/verify-email') {
+    require __DIR__ . '/views/verify-email.php'; exit;
+}
+
+// ══════════════════════════════════════════════════════════════════
+// v3.26: LEGAL PAGES auf TENANT-SUBDOMAINS (SSR)
+// Plattform-Hosts wurden oben via $legalMap (statische Views) bedient und
+// haben bereits exit gemacht. Hier greifen nur Tenant-Subdomains: tenant-
+// eigene Rechtstexte aus legal_pages (Fallback: globale Plattform-Texte).
+// webapp_id ist nach Tenant-Resolution gesetzt. Ohne diesen Block fiel
+// /legal/{type} in den SPA-Fallback (app.php) -> Redirect /login.
+// ══════════════════════════════════════════════════════════════════
+if (preg_match('#^/legal/(impressum|datenschutz|agb|widerrufsbelehrung)$#', $requestPath, $lMatch)) {
+    try { (new \Glulando\Controllers\LegalPageController())->show(['type' => $lMatch[1]]); exit; }
+    catch (\Throwable $e) { error_log('[Legal SSR] ' . $e->getMessage()); }
+}
+
+// SEO Public Landing Pages
+if (preg_match('#^/p/([a-z0-9][a-z0-9\-]*)$#i', $requestPath, $slugMatch)) {
+    try {
+        $db = \Glulando\Core\Database::getInstance();
+        $wid = $GLOBALS['webapp_id'] ?? 0;
+        $page = $db->queryOne("SELECT * FROM landing_pages WHERE slug = ? AND webapp_id = ? AND status = 'published'", [$slugMatch[1], $wid]);
+        if ($page && !empty($page->body_html)) {
+            $db->execute("UPDATE landing_pages SET view_count = view_count + 1 WHERE id = ?", [$page->id]);
+            $protocol = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+            $baseUrl = $protocol . '://' . ($_SERVER['HTTP_HOST'] ?? 'glulando.de');
+            $seoMeta = \Glulando\Services\SeoService::landingPageMeta($page, $baseUrl);
+            header('Content-Type: text/html; charset=UTF-8');
+            header('Cache-Control: public, max-age=300, s-maxage=600');
+            header('Vary: Accept-Encoding');
+            require __DIR__ . '/views/seo-page.php'; exit;
+        }
+    } catch (\Throwable $e) { error_log("SEO page error: " . $e->getMessage()); }
+}
+
+// SSR Webinar
+if (preg_match('#^/w/([a-z0-9][a-z0-9\-]*)(/.*)?$#i', $requestPath, $wMatch)) {
+    try {
+        $slug = $wMatch[1]; $sub = trim($wMatch[2] ?? '', '/');
+        $db = \Glulando\Core\Database::getInstance();
+        $wid = $GLOBALS['webapp_id'] ?? 0;
+        $webinar = $db->queryOne("SELECT w.*, wa.subdomain FROM webinars w JOIN webapps wa ON wa.id = w.webapp_id WHERE w.slug = ? AND w.webapp_id = ? AND w.status != 'ended' LIMIT 1", [$slug, $wid]);
+        if ($webinar) {
+            $ctrl = new \Glulando\Controllers\WebinarLandingController();
+            if ($sub === 'live') (new \Glulando\Controllers\WebinarFunnelController())->live($slug);
+            elseif ($sub === 'replay') (new \Glulando\Controllers\WebinarFunnelController())->replay($slug);
+            elseif ($sub === 'danke') (new \Glulando\Controllers\WebinarFunnelController())->danke($slug);
+            else $ctrl->page($slug);
+            exit;
+        }
+    } catch (\Throwable $e) { error_log("Webinar SSR error: " . $e->getMessage()); }
+}
+
+if ($requestPath === '/join') {
+    try { (new \Glulando\Controllers\JoinController())->show([]); exit; }
+    catch (\Throwable $e) { error_log("Join page error: " . $e->getMessage()); }
+}
+
+// Router (API only)
+$router = new \Glulando\Core\Router();
+$registerRoutes = require __DIR__ . '/../src/routes/api.php';
+$registerRoutes($router);
+
+$method = $_SERVER['REQUEST_METHOD'];
+
+// Public Danke-Seite nach DS24-Space-Kauf
+if (preg_match('#^/danke/space/[a-z0-9][a-z0-9\-_]*$#i', $requestPath)) {
+    $router->dispatch($method, $uri); exit;
+}
+
+// v3.19: Public Danke-Seite nach DS24-Feature-Kauf
+if (preg_match('#^/danke/feature/[a-z0-9][a-z0-9\-_]*$#i', $requestPath)) {
+    $router->dispatch($method, $uri); exit;
+}
+
+// v3.21: Public Danke-Seite nach DS24-Kurs- oder Bundle-Kauf
+if (preg_match('#^/kurs/danke/[a-z0-9][a-z0-9\-_]*$#i', $requestPath)) {
+    $router->dispatch($method, $uri); exit;
+}
+
+// v3.23: Public Danke-Seite nach DS24-Community-Slot-Paket-Kauf
+if (preg_match('#^/danke/slots/[0-9]+$#i', $requestPath)) {
+    $router->dispatch($method, $uri); exit;
+}
+
+// v3.24: Public Danke-Seite nach DS24-WP-Plugin-Kauf
+if (preg_match('#^/plugin/danke/[a-z0-9][a-z0-9\-_]*$#i', $requestPath)) {
+    $router->dispatch($method, $uri); exit;
+}
+
+// v3.25: Public Resource-Vorschau (PDF/HTML, is_public=1).
+// Ohne diesen Block faellt /resources/{id} in den SPA-Fallback (rote 404).
+if (preg_match('#^/resources/[0-9]+$#', $requestPath)) {
+    $router->dispatch($method, $uri); exit;
+}
+
+if (str_starts_with($uri, '/api/')) {
+    $router->dispatch($method, $uri); exit;
+}
+
+// Static Assets
+$ext = pathinfo($requestPath, PATHINFO_EXTENSION);
+if (in_array($ext, ['css','js','png','jpg','jpeg','svg','ico','woff2','woff','ttf','map'])) {
+    return false;
+}
+
+// SPA Fallback
+require __DIR__ . '/views/app.php';
