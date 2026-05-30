@@ -1,17 +1,16 @@
 <?php
 /**
- * glulando.de — PlatformMemberAreaController v1.3 (2026-05-30)
+ * glulando.de — PlatformMemberAreaController v1.4 (2026-05-30)
  *
  * Tenant-loser Mitgliederbereich auf der Hauptdomain glulando.de fuer
  * DS24-Marktplatz-Kaeufer, die KEINE Community wollen. Konsumiert die
  * bestehenden Kurse aus `courses` (webapp_id=1) + native Module/Lektionen.
  *
- * v1.3: + Refresh-Mechanismus. Access-Cookie (gl_member) lebt 1h. Zusaetzlich
- *       Refresh-Token (refresh_tokens-Tabelle) im Cookie gl_member_refresh
- *       (7 Tage). currentUser() stellt bei abgelaufenem Access-Token via
- *       gueltigem Refresh-Token transparent einen neuen aus (Token-Rotation:
- *       alter Refresh wird revoked). logout() revoked Refresh + loescht beide
- *       Cookies.
+ * v1.4: + "Weitere Kurse" (Upsell): courseList() laedt zusaetzlich alle
+ *       published Kurse auf webapp_id=1, die der User noch NICHT hat, als
+ *       $moreCourses. + courseInfo($slug): Mini-Verkaufsseite (sales_headline,
+ *       sales_bullets, Preis, DS24-Checkout-Button). Bereits gekauft -> Player.
+ * v1.3: + Refresh-Mechanismus (gl_member_refresh, Token-Rotation).
  * v1.2: + markLesson() — Fortschritt speichern via Cookie-JWT.
  * v1.1: Bug-Check — email_verified_at-Check vereinfacht; exit nach redirect().
  * v1.0: Initial
@@ -20,8 +19,9 @@
  *   GET  /mitglied                       -> Login-Seite
  *   POST /mitglied/login                 -> Login verarbeiten (Cookie-JWT)
  *   GET  /mitglied/logout                -> Logout
- *   GET  /mitglied/kurse                 -> gekaufte Kurse des Users
- *   GET  /mitglied/kurs/{slug}           -> Lektions-Player
+ *   GET  /mitglied/kurse                 -> gekaufte + weitere Kurse
+ *   GET  /mitglied/kurs/{slug}           -> Lektions-Player (nur gekauft)
+ *   GET  /mitglied/kurs/{slug}/info      -> Verkaufsseite (nur nicht-gekauft)
  *   POST /mitglied/lektion/{id}/complete -> Fortschritt speichern (JSON)
  *
  * Auth: System ist JWT (HS256). SSR schickt keinen Bearer-Header wie die SPA,
@@ -53,7 +53,6 @@ class PlatformMemberAreaController
     // ── Routing-Einstieg ───────────────────────────────────────────
     public function loginPage(): void
     {
-        // Bereits eingeloggt -> direkt zur Kursliste
         if ($this->currentUser()) { $this->redirect('/mitglied/kurse'); return; }
         $this->view('mitglied-login', ['error' => '']);
     }
@@ -78,7 +77,6 @@ class PlatformMemberAreaController
             $this->view('mitglied-login', ['error' => 'Ung&uuml;ltige Anmeldedaten.']);
             return;
         }
-        // email_verified_at NULL = noch nicht bestaetigt
         if ($user->email_verified_at === null) {
             $this->view('mitglied-login', ['error' => 'Bitte best&auml;tige zuerst deine E-Mail-Adresse.']);
             return;
@@ -117,14 +115,32 @@ class PlatformMemberAreaController
              ORDER BY e.enrolled_at DESC",
             [$uid, self::MASTER_WEBAPP_ID]
         );
-
         foreach ($courses as $c) {
             $c->progress_pct = $this->calcProgress((int)$c->id, $uid);
         }
 
+        // v1.4: "Weitere Kurse" — published auf Master-Webapp, die der User
+        // noch NICHT aktiv enrolled hat. Nur mit hinterlegtem DS24-Produkt
+        // (sonst kein Kauf moeglich). Leer -> Sektion blendet sich aus.
+        $moreCourses = $this->db->query(
+            "SELECT c.id, c.title, c.slug, c.sales_headline, c.thumbnail_url,
+                    c.price, c.digistore_product_id,
+                    (SELECT COUNT(*) FROM course_videos WHERE course_id = c.id) AS lesson_count
+             FROM courses c
+             WHERE c.webapp_id = ? AND c.status = 'published'
+               AND c.digistore_product_id IS NOT NULL AND c.digistore_product_id != ''
+               AND NOT EXISTS (
+                 SELECT 1 FROM course_enrollments e
+                 WHERE e.course_id = c.id AND e.user_id = ? AND e.status = 'active'
+               )
+             ORDER BY c.sort_order ASC, c.created_at DESC",
+            [self::MASTER_WEBAPP_ID, $uid]
+        );
+
         $this->view('mitglied-kurse', [
-            'user'    => $user,
-            'courses' => $courses,
+            'user'        => $user,
+            'courses'     => $courses,
+            'moreCourses' => $moreCourses,
         ]);
     }
 
@@ -148,8 +164,8 @@ class PlatformMemberAreaController
             [$course->id, $uid]
         );
         if (!$enrollment) {
-            // Kein Zugriff -> zurueck zur Liste (Kauf laeuft ueber DS24, nicht hier)
-            $this->redirect('/mitglied/kurse');
+            // Kein Zugriff -> Verkaufsseite statt Player
+            $this->redirect('/mitglied/kurs/' . rawurlencode($slug) . '/info');
             return;
         }
 
@@ -200,10 +216,62 @@ class PlatformMemberAreaController
     }
 
     /**
+     * v1.4: Mini-Verkaufsseite fuer einen noch nicht gekauften Kurs.
+     * Bereits gekauft -> direkt in den Player. Ohne DS24-Produkt -> Liste.
+     */
+    public function courseInfo(string $slug): void
+    {
+        $user = $this->currentUser();
+        if (!$user) { $this->redirect('/mitglied'); return; }
+        $uid = (int)$user->sub;
+        $slug = trim($slug);
+
+        $course = $this->db->queryOne(
+            "SELECT id, title, slug, description, sales_headline, sales_bullets,
+                    thumbnail_url, price, digistore_product_id
+             FROM courses WHERE webapp_id = ? AND slug = ? AND status = 'published'",
+            [self::MASTER_WEBAPP_ID, $slug]
+        );
+        if (!$course) { $this->notFound(); return; }
+
+        // Schon gekauft? -> Player
+        $owned = $this->db->queryOne(
+            "SELECT id FROM course_enrollments
+             WHERE course_id = ? AND user_id = ? AND status = 'active' LIMIT 1",
+            [$course->id, $uid]
+        );
+        if ($owned) { $this->redirect('/mitglied/kurs/' . rawurlencode($slug)); return; }
+
+        // Ohne DS24-Produkt nicht kaufbar -> zurueck zur Liste
+        if (empty($course->digistore_product_id)) { $this->redirect('/mitglied/kurse'); return; }
+
+        $lessonCount = $this->db->queryOne(
+            "SELECT COUNT(*) AS n FROM course_videos WHERE course_id = ?",
+            [$course->id]
+        );
+
+        // Bullets koennen JSON-Array oder Text sein
+        $bullets = [];
+        if (!empty($course->sales_bullets)) {
+            $decoded = json_decode((string)$course->sales_bullets, true);
+            if (is_array($decoded)) {
+                $bullets = array_values(array_filter(array_map('strval', $decoded)));
+            }
+        }
+
+        $checkoutUrl = 'https://www.digistore24.com/product/' . rawurlencode((string)$course->digistore_product_id);
+
+        $this->view('mitglied-kurs-info', [
+            'user'         => $user,
+            'course'       => $course,
+            'lesson_count' => (int)($lessonCount->n ?? 0),
+            'bullets'      => $bullets,
+            'checkout_url' => $checkoutUrl,
+        ]);
+    }
+
+    /**
      * v1.2: Fortschritt speichern. POST /mitglied/lektion/{id}/complete
-     * Body (JSON oder Form): completed = 1|0 (default 1). Antwort: JSON.
-     * Auth via Cookie-JWT. Zugriff nur wenn User aktiv im Kurs der Lektion
-     * enrolled ist (webapp_id=1).
      */
     public function markLesson(int $lessonId): void
     {
@@ -214,7 +282,6 @@ class PlatformMemberAreaController
         $uid = (int)$user->sub;
         if ($lessonId <= 0) { http_response_code(400); echo json_encode(['ok' => false, 'error' => 'bad_id']); return; }
 
-        // Lektion + zugehoeriger Kurs (auf Master-Webapp) + aktives Enrollment pruefen
         $lesson = $this->db->queryOne(
             "SELECT v.id, v.course_id
              FROM course_videos v
@@ -231,7 +298,6 @@ class PlatformMemberAreaController
         $courseId  = (int)$lesson->course_id;
         $videoIdStr = (string)$lessonId;
 
-        // completed-Flag aus Body lesen (JSON oder Form), default 1
         $raw = file_get_contents('php://input');
         $body = $raw ? (json_decode($raw, true) ?: []) : [];
         $completed = array_key_exists('completed', $body)
@@ -262,10 +328,7 @@ class PlatformMemberAreaController
             }
         } else {
             if ($existing) {
-                $this->db->execute(
-                    "DELETE FROM course_progress WHERE id = ?",
-                    [(int)$existing->id]
-                );
+                $this->db->execute("DELETE FROM course_progress WHERE id = ?", [(int)$existing->id]);
             }
         }
 
@@ -278,11 +341,6 @@ class PlatformMemberAreaController
 
     // ── Helpers ────────────────────────────────────────────────────
 
-    /**
-     * v1.3: Liefert den eingeloggten User (JWT-Payload, ->sub/->tid/->role).
-     * Reihenfolge: gueltiger Access-Cookie -> direkt. Sonst gueltiger Refresh-
-     * Cookie -> neuen Access-Token ausstellen + Token-Rotation. Sonst null.
-     */
     private function currentUser(): ?object
     {
         $token = $_COOKIE[self::COOKIE] ?? '';
@@ -293,11 +351,6 @@ class PlatformMemberAreaController
         return $this->tryRefresh();
     }
 
-    /**
-     * v1.3: Access-Token via gueltigem Refresh-Cookie erneuern (Rotation).
-     * Cookies werden vor jeglichem Body-Output gesetzt (currentUser() laeuft
-     * am Anfang jeder Methode), daher headers-safe.
-     */
     private function tryRefresh(): ?object
     {
         $rt = $_COOKIE[self::RCOOKIE] ?? '';
@@ -309,12 +362,10 @@ class PlatformMemberAreaController
         $user = $this->auth->getUserById((int)$rec->user_id);
         if (!$user) { $this->auth->revokeRefreshToken($rt); $this->clearRefreshCookie(); return null; }
 
-        // Sicherheit: nur Master-Tenant-User zulassen
         if ((int)$user->tenant_id !== $this->masterTenantId()) {
             $this->auth->revokeRefreshToken($rt); $this->clearRefreshCookie(); return null;
         }
 
-        // Token-Rotation: alten revoken, neuen ausstellen
         $this->auth->revokeRefreshToken($rt);
         $newRefresh = $this->auth->createRefreshTokenWithTtl((int)$user->id, self::REFRESH_TTL);
         $this->setRefreshCookie($newRefresh);
