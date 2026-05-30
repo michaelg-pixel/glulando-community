@@ -1,8 +1,10 @@
 <?php
 /**
- * glulando.de — Mitgliederbereich: Kursliste (SSR) v1.0
+ * glulando.de — Mitgliederbereich: Kursliste (SSR) v1.1
+ * v1.1: Conversion-optimierter Community-Bonus-Block (konkrete Nutzen:
+ *       Gratis-Kurse, Tools, Insider-Infos, KI-Coach; Gratis-Betonung; CTA).
+ * v1.0: Initial
  * Erwartet im Scope: $user (JWT-Payload, ->sub), $courses (array)
- * Zeigt gekaufte Kurse + Community-Bonus-Banner (opt-in).
  */
 $courses = $courses ?? [];
 function mb_esc(?string $s): string { return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); }
@@ -41,10 +43,16 @@ h1{font-size:22px;padding:22px 0 4px}
 .cbtn{display:block;text-align:center;background:var(--pc);color:#fff;font-weight:700;font-size:14.5px;padding:11px;border-radius:10px}
 .cbtn:hover{background:#4338ca}
 .empty{background:var(--surf);border:1px dashed var(--border);border-radius:var(--r);padding:32px 20px;text-align:center;color:var(--mute)}
-.bonus{background:linear-gradient(135deg,#4f46e5,#7c3aed);color:#fff;border-radius:var(--r);padding:20px;margin:24px 0}
-.bonus h2{font-size:1.15rem;color:#fff;margin-bottom:5px}
-.bonus p{color:rgba(255,255,255,.9);font-size:13.5px;margin-bottom:14px}
-.bonus a{display:inline-block;background:#fff;color:var(--pc);font-weight:800;font-size:14px;padding:11px 20px;border-radius:10px}
+.bonus{background:linear-gradient(135deg,#4f46e5,#7c3aed);color:#fff;border-radius:var(--r);padding:22px;margin:24px 0;box-shadow:0 10px 30px rgba(79,70,229,.25)}
+.bonus .tag{display:inline-block;background:rgba(255,255,255,.18);color:#fff;font-size:11px;font-weight:800;letter-spacing:.5px;text-transform:uppercase;padding:4px 10px;border-radius:20px;margin-bottom:10px}
+.bonus h2{font-size:1.32rem;color:#fff;margin-bottom:6px;line-height:1.25}
+.bonus .sub{color:rgba(255,255,255,.92);font-size:14px;margin-bottom:14px}
+.bonus ul{list-style:none;margin:0 0 16px;display:grid;gap:9px}
+.bonus li{display:flex;align-items:flex-start;gap:9px;font-size:14px;color:#fff;line-height:1.4}
+.bonus li .ck{flex-shrink:0;font-weight:900;color:#a7f3d0}
+.bonus a{display:block;text-align:center;background:#fff;color:var(--pc);font-weight:800;font-size:15.5px;padding:14px 20px;border-radius:11px}
+.bonus a:hover{background:#f1f1ff}
+.bonus .micro{text-align:center;font-size:12px;color:rgba(255,255,255,.8);margin-top:10px}
 .foot{text-align:center;color:var(--mute);font-size:12.5px;padding:24px 0 32px}
 .foot a{color:var(--pc);font-weight:700}
 </style>
@@ -89,9 +97,18 @@ h1{font-size:22px;padding:22px 0 4px}
   <?php endif; ?>
 
   <section class="bonus">
-    <h2>&#127881; Bonus: Tritt der KI-Community bei</h2>
-    <p>Tausche dich mit anderen aus, stelle Fragen und hol dir t&auml;glich neue Impulse &mdash; kostenlos und freiwillig.</p>
-    <a href="https://community.glulando.de/register">Community ansehen</a>
+    <span class="tag">&#127873; Gratis-Bonus inklusive</span>
+    <h2>Hol dir deinen kostenlosen Community-Zugang</h2>
+    <p class="sub">Als K&auml;ufer schaltest du zus&auml;tzlich unsere KI-Community frei &mdash; randvoll mit Extras, die dich schneller ans Ziel bringen. 0 &euro;, jederzeit k&uuml;ndbar.</p>
+    <ul>
+      <li><span class="ck">&#10003;</span><span><strong>Gratis-Kurse &amp; Trainings</strong>, die es nur in der Community gibt</span></li>
+      <li><span class="ck">&#10003;</span><span><strong>Praktische Tools &amp; Rechner</strong> zum sofort Anwenden</span></li>
+      <li><span class="ck">&#10003;</span><span><strong>Insider-Infos &amp; neue Strategien</strong> noch vor allen anderen</span></li>
+      <li><span class="ck">&#10003;</span><span><strong>Dein KI-Coach 24/7</strong> &mdash; beantwortet jede Frage sofort</span></li>
+      <li><span class="ck">&#10003;</span><span><strong>Austausch mit Gleichgesinnten</strong>, die dasselbe Ziel haben</span></li>
+    </ul>
+    <a href="https://community.glulando.de/register">Jetzt kostenlos freischalten &rarr;</a>
+    <p class="micro">Keine Kosten &middot; kein Risiko &middot; in 30 Sekunden dabei</p>
   </section>
 
   <footer class="foot">&copy; Glulando &middot; <a href="/legal/impressum">Impressum</a> &middot; <a href="/legal/datenschutz">Datenschutz</a></footer>
