@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — FakeMemberExpertReplyService v3.14 (LITE Phase 3.5)
+ * glulando.de — FakeMemberExpertReplyService v3.15 (LITE Phase 3.5)
+ * v3.15 (2026-05-30): + CommunityEventContextService - bei Event-/Termin-Fragen
+ *      werden ECHTE kommende Events aus dem Kalender in den Prompt gegeben.
+ *      Verhindert Termin-Halluzination ("naechstes Event am X" / "kein Event").
  * v3.14 (2026-05-11): FIX is_ai_reply=1 wird beim INSERT gesetzt → konsistent
  *      mit autoreply-queue-v3.php + EU AI Act Art. 50 (Transparenz).
  * v3.13 (2026-05-09): + AdvertLabelEnforcer auf finalem Reply (UWG §5a Abs. 4).
@@ -331,6 +334,13 @@ class FakeMemberExpertReplyService
         if (!empty($enforcedContext['context_block'])) {
             $sys .= "\n\n" . $enforcedContext['context_block'];
         }
+
+        // v3.15: Event-/Termin-Fragen — echte Kalenderdaten in den Prompt geben.
+        try {
+            if (CommunityEventContextService::isEventQuestion((string)$question->content)) {
+                $sys .= (new CommunityEventContextService())->buildEventBlock($wid);
+            }
+        } catch (\Throwable $e) { error_log("[ExpertAgent] EventContext: " . $e->getMessage()); }
 
         try { $sys .= OfferContextHelper::getOfferBlock($wid); } catch (\Throwable $e) {}
 
