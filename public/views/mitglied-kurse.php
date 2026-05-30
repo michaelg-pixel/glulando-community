@@ -1,12 +1,15 @@
 <?php
 /**
- * glulando.de — Mitgliederbereich: Kursliste (SSR) v1.1
- * v1.1: Conversion-optimierter Community-Bonus-Block (konkrete Nutzen:
- *       Gratis-Kurse, Tools, Insider-Infos, KI-Coach; Gratis-Betonung; CTA).
+ * glulando.de — Mitgliederbereich: Kursliste (SSR) v1.2
+ * v1.2: + "Weitere Kurse"-Sektion ($moreCourses) — Upsell-Karten mit Preis,
+ *       Button fuehrt zur Verkaufsseite (/mitglied/kurs/{slug}/info). Sektion
+ *       blendet sich aus, wenn leer.
+ * v1.1: Conversion-optimierter Community-Bonus-Block.
  * v1.0: Initial
- * Erwartet im Scope: $user (JWT-Payload, ->sub), $courses (array)
+ * Erwartet im Scope: $user, $courses (array), $moreCourses (array)
  */
 $courses = $courses ?? [];
+$moreCourses = $moreCourses ?? [];
 function mb_esc(?string $s): string { return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); }
 ?><!DOCTYPE html>
 <html lang="de">
@@ -43,6 +46,13 @@ h1{font-size:22px;padding:22px 0 4px}
 .cbtn{display:block;text-align:center;background:var(--pc);color:#fff;font-weight:700;font-size:14.5px;padding:11px;border-radius:10px}
 .cbtn:hover{background:#4338ca}
 .empty{background:var(--surf);border:1px dashed var(--border);border-radius:var(--r);padding:32px 20px;text-align:center;color:var(--mute)}
+.sec-h{font-size:18px;font-weight:800;margin:30px 0 4px}
+.sec-sub{font-size:13.5px;color:var(--mute);margin-bottom:16px}
+.price-row{margin-top:auto;display:flex;align-items:baseline;gap:6px;margin-bottom:10px}
+.price-row .p{font-size:19px;font-weight:900;color:var(--ink)}
+.price-row .pn{font-size:12px;color:var(--mute)}
+.cbtn.alt{background:#fff;color:var(--pc);border:1.5px solid var(--pc)}
+.cbtn.alt:hover{background:#f1f1ff}
 .bonus{background:linear-gradient(135deg,#4f46e5,#7c3aed);color:#fff;border-radius:var(--r);padding:22px;margin:24px 0;box-shadow:0 10px 30px rgba(79,70,229,.25)}
 .bonus .tag{display:inline-block;background:rgba(255,255,255,.18);color:#fff;font-size:11px;font-weight:800;letter-spacing:.5px;text-transform:uppercase;padding:4px 10px;border-radius:20px;margin-bottom:10px}
 .bonus h2{font-size:1.32rem;color:#fff;margin-bottom:6px;line-height:1.25}
@@ -90,6 +100,32 @@ h1{font-size:22px;padding:22px 0 4px}
             <div class="bar"><i style="width:<?= $pct ?>%"></i></div>
             <div class="cpct"><?= $pct ?>% abgeschlossen</div>
             <a class="cbtn" href="/mitglied/kurs/<?= rawurlencode((string)$c->slug) ?>"><?= $pct > 0 ? 'Weiterlernen' : 'Starten' ?></a>
+          </div>
+        </div>
+      <?php endforeach; ?>
+    </div>
+  <?php endif; ?>
+
+  <?php if (!empty($moreCourses)): ?>
+    <h2 class="sec-h">Weitere Kurse f&uuml;r dich</h2>
+    <p class="sec-sub">Bau auf deinem Wissen auf &mdash; diese Kurse passen perfekt dazu.</p>
+    <div class="grid">
+      <?php foreach ($moreCourses as $m): ?>
+        <?php $priceFmt = number_format((float)($m->price ?? 0), 2, ',', '.'); ?>
+        <div class="card">
+          <?php if (!empty($m->thumbnail_url)): ?>
+            <img class="thumb" src="<?= mb_esc($m->thumbnail_url) ?>" alt="" loading="lazy">
+          <?php else: ?>
+            <div class="thumb ph">&#127891;</div>
+          <?php endif; ?>
+          <div class="cbody">
+            <div class="ctitle"><?= mb_esc($m->title) ?></div>
+            <div class="cmeta"><?= (int)($m->lesson_count ?? 0) ?> Lektionen</div>
+            <div class="price-row">
+              <span class="p"><?= $priceFmt ?>&nbsp;&euro;</span>
+              <span class="pn">einmalig</span>
+            </div>
+            <a class="cbtn alt" href="/mitglied/kurs/<?= rawurlencode((string)$m->slug) ?>/info">Mehr erfahren</a>
           </div>
         </div>
       <?php endforeach; ?>
