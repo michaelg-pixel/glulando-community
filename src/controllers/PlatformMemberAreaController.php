@@ -1,14 +1,18 @@
 <?php
 /**
- * glulando.de — PlatformMemberAreaController v1.2 (2026-05-30)
+ * glulando.de — PlatformMemberAreaController v1.3 (2026-05-30)
  *
  * Tenant-loser Mitgliederbereich auf der Hauptdomain glulando.de fuer
  * DS24-Marktplatz-Kaeufer, die KEINE Community wollen. Konsumiert die
  * bestehenden Kurse aus `courses` (webapp_id=1) + native Module/Lektionen.
  *
- * v1.2: + markLesson() — Fortschritt speichern via Cookie-JWT (eigener
- *       JSON-Endpoint, da SSR keinen SPA-Bearer-Header hat). Zugriff nur
- *       wenn User aktiv enrolled. toggle: completed an/aus.
+ * v1.3: + Refresh-Mechanismus. Access-Cookie (gl_member) lebt 1h. Zusaetzlich
+ *       Refresh-Token (refresh_tokens-Tabelle) im Cookie gl_member_refresh
+ *       (7 Tage). currentUser() stellt bei abgelaufenem Access-Token via
+ *       gueltigem Refresh-Token transparent einen neuen aus (Token-Rotation:
+ *       alter Refresh wird revoked). logout() revoked Refresh + loescht beide
+ *       Cookies.
+ * v1.2: + markLesson() — Fortschritt speichern via Cookie-JWT.
  * v1.1: Bug-Check — email_verified_at-Check vereinfacht; exit nach redirect().
  * v1.0: Initial
  *
@@ -22,8 +26,8 @@
  *
  * Auth: System ist JWT (HS256). SSR schickt keinen Bearer-Header wie die SPA,
  * darum wird der Access-JWT zusaetzlich als httpOnly-Cookie `gl_member`
- * (path=/, domain=.glulando.de) gesetzt und hier validiert.
- * Kontext fest auf Master-Webapp (ID 1).
+ * (path=/, domain=.glulando.de) gesetzt und hier validiert. Refresh ueber
+ * gl_member_refresh (refresh_tokens-Tabelle). Kontext fest auf Master-Webapp.
  */
 
 namespace Glulando\Controllers;
@@ -36,7 +40,9 @@ class PlatformMemberAreaController
     private Database $db;
     private Auth $auth;
     private const MASTER_WEBAPP_ID = 1;
-    private const COOKIE = 'gl_member';
+    private const COOKIE  = 'gl_member';
+    private const RCOOKIE = 'gl_member_refresh';
+    private const REFRESH_TTL = 604800; // 7 Tage
 
     public function __construct()
     {
@@ -80,14 +86,18 @@ class PlatformMemberAreaController
 
         $this->db->execute("UPDATE users SET last_login_at = NOW() WHERE id = ?", [$user->id]);
 
-        $jwt = $this->auth->createAccessToken($user);
-        $this->setCookie($jwt);
+        $this->setCookie($this->auth->createAccessToken($user));
+        $refresh = $this->auth->createRefreshTokenWithTtl((int)$user->id, self::REFRESH_TTL);
+        $this->setRefreshCookie($refresh);
         $this->redirect('/mitglied/kurse');
     }
 
     public function logout(): void
     {
+        $rt = $_COOKIE[self::RCOOKIE] ?? '';
+        if ($rt !== '') { try { $this->auth->revokeRefreshToken($rt); } catch (\Throwable $e) {} }
         $this->clearCookie();
+        $this->clearRefreshCookie();
         $this->redirect('/mitglied');
     }
 
@@ -267,13 +277,52 @@ class PlatformMemberAreaController
     }
 
     // ── Helpers ────────────────────────────────────────────────────
+
+    /**
+     * v1.3: Liefert den eingeloggten User (JWT-Payload, ->sub/->tid/->role).
+     * Reihenfolge: gueltiger Access-Cookie -> direkt. Sonst gueltiger Refresh-
+     * Cookie -> neuen Access-Token ausstellen + Token-Rotation. Sonst null.
+     */
     private function currentUser(): ?object
     {
         $token = $_COOKIE[self::COOKIE] ?? '';
-        if ($token === '') return null;
-        $payload = $this->auth->validateAccessToken($token);
-        if (!$payload || empty($payload->sub)) return null;
-        return $payload; // ->sub, ->tid, ->role
+        if ($token !== '') {
+            $payload = $this->auth->validateAccessToken($token);
+            if ($payload && !empty($payload->sub)) return $payload;
+        }
+        return $this->tryRefresh();
+    }
+
+    /**
+     * v1.3: Access-Token via gueltigem Refresh-Cookie erneuern (Rotation).
+     * Cookies werden vor jeglichem Body-Output gesetzt (currentUser() laeuft
+     * am Anfang jeder Methode), daher headers-safe.
+     */
+    private function tryRefresh(): ?object
+    {
+        $rt = $_COOKIE[self::RCOOKIE] ?? '';
+        if ($rt === '') return null;
+
+        $rec = $this->auth->validateRefreshToken($rt);
+        if (!$rec) { $this->clearRefreshCookie(); return null; }
+
+        $user = $this->auth->getUserById((int)$rec->user_id);
+        if (!$user) { $this->auth->revokeRefreshToken($rt); $this->clearRefreshCookie(); return null; }
+
+        // Sicherheit: nur Master-Tenant-User zulassen
+        if ((int)$user->tenant_id !== $this->masterTenantId()) {
+            $this->auth->revokeRefreshToken($rt); $this->clearRefreshCookie(); return null;
+        }
+
+        // Token-Rotation: alten revoken, neuen ausstellen
+        $this->auth->revokeRefreshToken($rt);
+        $newRefresh = $this->auth->createRefreshTokenWithTtl((int)$user->id, self::REFRESH_TTL);
+        $this->setRefreshCookie($newRefresh);
+
+        $access = $this->auth->createAccessToken($user);
+        $this->setCookie($access);
+
+        return $this->auth->validateAccessToken($access);
     }
 
     private function masterTenantId(): int
@@ -327,6 +376,30 @@ class PlatformMemberAreaController
     private function clearCookie(): void
     {
         setcookie(self::COOKIE, '', [
+            'expires'  => time() - 3600,
+            'path'     => '/',
+            'domain'   => '.glulando.de',
+            'secure'   => true,
+            'httponly' => true,
+            'samesite' => 'Lax',
+        ]);
+    }
+
+    private function setRefreshCookie(string $token): void
+    {
+        setcookie(self::RCOOKIE, $token, [
+            'expires'  => time() + self::REFRESH_TTL,
+            'path'     => '/',
+            'domain'   => '.glulando.de',
+            'secure'   => true,
+            'httponly' => true,
+            'samesite' => 'Lax',
+        ]);
+    }
+
+    private function clearRefreshCookie(): void
+    {
+        setcookie(self::RCOOKIE, '', [
             'expires'  => time() - 3600,
             'path'     => '/',
             'domain'   => '.glulando.de',
