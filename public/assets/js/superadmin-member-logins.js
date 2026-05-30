@@ -1,14 +1,17 @@
 /**
- * glulando — SuperAdmin Login-Nachweis v1.0 (IIFE)
+ * glulando — SuperAdmin Login-Nachweis v1.1 (IIFE)
  *
  * Zeigt, WANN sich Kaeufer im Mitgliederbereich (glulando.de/mitglied)
  * eingeloggt haben. Quelle: GET /superadmin/member-logins.
+ * v1.1: Eintraege klickbar -> Detail-Modal mit vollstaendiger Login-Historie
+ *       + DS24-Bestelldaten (course_enrollments) als Nachweis.
+ *       Quelle Detail: GET /superadmin/member-logins/{userId}.
  * Mobil-optimiert: Tabelle auf Desktop, Karten auf < 768px.
  *
  * Route: /superadmin/member-logins  (auth + superadmin)
  */
 (function () {
-    console.log('[sa-member-logins v1.0] Loading…');
+    console.log('[sa-member-logins v1.1] Loading…');
 
     const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
@@ -50,24 +53,108 @@
     }
 
     function rowDesktop(r) {
-        return `<tr>
+        return `<tr class="ml-row" data-uid="${esc(r.user_id)}" style="cursor:pointer;">
             <td class="font-semibold">${esc(name(r))}</td>
             <td class="text-sm">${esc(r.email || '—')}</td>
             <td class="text-sm" title="${esc(fmtAbs(r.logged_in_at))}">${esc(fmtAbs(r.logged_in_at))}</td>
             <td class="text-sm text-muted">${esc(relTime(r.logged_in_at))}</td>
             <td class="text-sm text-muted">${esc(r.ip_address || '—')}</td>
+            <td class="text-sm" style="color:var(--primary,#1e40af);">Details →</td>
         </tr>`;
     }
 
     function cardMobile(r) {
-        return `<div class="ml-card">
+        return `<div class="ml-card ml-row" data-uid="${esc(r.user_id)}" style="cursor:pointer;">
             <div class="ml-card-top">
                 <div class="ml-name">${esc(name(r))}</div>
                 <div class="ml-rel">${esc(relTime(r.logged_in_at))}</div>
             </div>
             <div class="ml-email">${esc(r.email || '—')}</div>
             <div class="ml-meta">🕒 ${esc(fmtAbs(r.logged_in_at))}${r.ip_address ? ' · 🌐 ' + esc(r.ip_address) : ''}</div>
+            <div class="ml-meta" style="color:var(--primary,#1e40af);margin-top:4px;">Details ansehen →</div>
         </div>`;
+    }
+
+    // ── Detail-Modal ────────────────────────────────────────────────
+    function sourceLabel(s) {
+        return ({ digistore24: 'Digistore24', stripe: 'Stripe', manual: 'Manuell', funnel: 'Funnel', points: 'Punkte', free: 'Gratis' })[s] || (s || '—');
+    }
+
+    function orderRow(o) {
+        return `<tr>
+            <td class="text-sm font-semibold">${esc(o.order_id || '—')}</td>
+            <td class="text-sm">${esc(sourceLabel(o.source))}</td>
+            <td class="text-sm">${esc(o.course_title || '—')}</td>
+            <td class="text-sm text-muted">${esc(fmtAbs(o.enrolled_at))}</td>
+            <td class="text-sm">${o.status === 'active' ? '✅ aktiv' : '⛔ ' + esc(o.status || '—')}</td>
+        </tr>`;
+    }
+
+    function loginRow(l) {
+        return `<tr>
+            <td class="text-sm">${esc(fmtAbs(l.logged_in_at))}</td>
+            <td class="text-sm text-muted">${esc(l.ip_address || '—')}</td>
+            <td class="text-sm text-muted" style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc(l.user_agent || '')}">${esc(l.user_agent || '—')}</td>
+        </tr>`;
+    }
+
+    function closeModal() {
+        const m = document.getElementById('ml-modal');
+        if (m) m.remove();
+    }
+
+    async function openDetail(uid) {
+        // Overlay sofort mit Skeleton
+        closeModal();
+        const ov = document.createElement('div');
+        ov.id = 'ml-modal';
+        ov.className = 'ml-overlay';
+        ov.innerHTML = `<div class="ml-modal"><div class="ml-modal-head"><h3>Login-Nachweis</h3><button class="ml-x" id="ml-close">✕</button></div><div class="ml-modal-body"><div class="skeleton" style="height:200px"></div></div></div>`;
+        document.body.appendChild(ov);
+        ov.addEventListener('click', (e) => { if (e.target === ov) closeModal(); });
+        document.getElementById('ml-close')?.addEventListener('click', closeModal);
+
+        let d;
+        try { d = await API.get('/superadmin/member-logins/' + encodeURIComponent(uid)); }
+        catch (e) {
+            const body = ov.querySelector('.ml-modal-body');
+            if (body) body.innerHTML = `<div class="empty-state"><div class="icon">⚠️</div><h3>Fehler</h3><div class="text-sm text-muted">${esc(e?.message || e)}</div></div>`;
+            return;
+        }
+
+        const u = d.user || {};
+        const sum = d.summary || {};
+        const logins = d.logins || [];
+        const orders = d.orders || [];
+        const fullName = ((u.first_name || '') + ' ' + (u.last_name || '')).trim() || '—';
+
+        const body = ov.querySelector('.ml-modal-body');
+        if (!body) return;
+        body.innerHTML = `
+            <div class="ml-detail-grid">
+                <div><span class="lbl">Name</span><span class="val">${esc(fullName)}${u.deleted ? ' <em style="color:#b91c1c;">(gelöscht)</em>' : ''}</span></div>
+                <div><span class="lbl">E-Mail</span><span class="val">${esc(u.email || '—')}</span></div>
+                <div><span class="lbl">User-ID</span><span class="val">#${esc(u.id)}</span></div>
+                <div><span class="lbl">Registriert</span><span class="val">${esc(fmtAbs(u.created_at))}</span></div>
+                <div><span class="lbl">Logins gesamt</span><span class="val">${sum.total_logins ?? 0}</span></div>
+                <div><span class="lbl">Erster Login</span><span class="val">${esc(fmtAbs(sum.first_login))}</span></div>
+                <div><span class="lbl">Letzter Login</span><span class="val">${esc(fmtAbs(sum.last_login))}</span></div>
+            </div>
+
+            <h4 class="ml-sec">🛒 Bestellungen / Kurs-Zugänge (DS24-Nachweis)</h4>
+            ${orders.length === 0
+                ? `<div class="text-sm text-muted" style="padding:8px 0;">Keine Bestellungen verknüpft.</div>`
+                : `<div class="table-wrap"><table><thead><tr><th>Bestell-Nr.</th><th>Quelle</th><th>Kurs</th><th>Datum</th><th>Status</th></tr></thead><tbody>${orders.map(orderRow).join('')}</tbody></table></div>`
+            }
+
+            <h4 class="ml-sec">🕒 Login-Historie (${logins.length})</h4>
+            ${logins.length === 0
+                ? `<div class="text-sm text-muted" style="padding:8px 0;">Keine Logins erfasst.</div>`
+                : `<div class="table-wrap" style="max-height:260px;overflow-y:auto;"><table><thead><tr><th>Zeitpunkt</th><th>IP</th><th>Gerät</th></tr></thead><tbody>${logins.map(loginRow).join('')}</tbody></table></div>`
+            }
+
+            <div class="ml-note" style="margin-top:14px;">🔒 Dieser Nachweis (Login-Zeitpunkte + Bestelldaten) belegt die tatsächliche Nutzung. Bei einem Digistore24-Dispute manuell im DS24-Dashboard hochladen.</div>
+        `;
     }
 
     async function render(area) {
@@ -106,7 +193,7 @@
             : `
             <div class="ml-desktop">
                 <div class="card"><div class="table-wrap"><table>
-                    <thead><tr><th>Name</th><th>E-Mail</th><th>Login-Zeitpunkt</th><th>Wann</th><th>IP</th></tr></thead>
+                    <thead><tr><th>Name</th><th>E-Mail</th><th>Login-Zeitpunkt</th><th>Wann</th><th>IP</th><th></th></tr></thead>
                     <tbody>${logins.map(rowDesktop).join('')}</tbody>
                 </table></div></div>
             </div>
@@ -129,6 +216,14 @@
         });
         document.getElementById('ml-prev')?.addEventListener('click', () => { if (state.page > 1) { state.page--; render(area); } });
         document.getElementById('ml-next')?.addEventListener('click', () => { state.page++; render(area); });
+
+        // Zeilen/Karten klickbar -> Detail
+        area.querySelectorAll('.ml-row').forEach(el => {
+            el.addEventListener('click', () => {
+                const uid = el.getAttribute('data-uid');
+                if (uid) openDetail(uid);
+            });
+        });
     }
 
     async function PageSAMemberLogins(_, el) {
@@ -138,6 +233,7 @@
             .ml-kpi > div{background:var(--bg-secondary);border-radius:10px;padding:10px 12px;}
             .ml-kpi .lbl{font-size:11px;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.3px;}
             .ml-kpi .val{font-size:20px;font-weight:700;margin-top:2px;}
+            .ml-row:hover{background:var(--bg-secondary,#f8fafc);}
             .ml-mobile{display:none;}
             .ml-card{background:var(--bg-primary,#fff);border:1px solid var(--border,#e5e7eb);border-radius:12px;padding:12px 14px;margin-bottom:8px;}
             .ml-card-top{display:flex;justify-content:space-between;align-items:center;gap:8px;}
@@ -147,10 +243,24 @@
             .ml-meta{font-size:12px;color:var(--text-muted);margin-top:6px;}
             .ml-pager{display:flex;align-items:center;justify-content:center;gap:14px;margin-top:14px;}
             .ml-note{font-size:11px;color:var(--text-muted);margin-top:14px;padding:8px 10px;background:var(--bg-secondary);border-radius:6px;border-left:3px solid var(--primary,#1e40af);}
+            /* Modal */
+            .ml-overlay{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:9999;display:flex;align-items:flex-start;justify-content:center;padding:24px 12px;overflow-y:auto;}
+            .ml-modal{background:var(--bg-primary,#fff);border-radius:14px;max-width:680px;width:100%;box-shadow:0 20px 60px rgba(0,0,0,.3);margin:auto;}
+            .ml-modal-head{display:flex;justify-content:space-between;align-items:center;padding:16px 18px;border-bottom:1px solid var(--border,#e5e7eb);position:sticky;top:0;background:var(--bg-primary,#fff);border-radius:14px 14px 0 0;}
+            .ml-modal-head h3{margin:0;font-size:17px;}
+            .ml-x{background:var(--bg-secondary,#f1f5f9);border:none;width:32px;height:32px;border-radius:8px;cursor:pointer;font-size:15px;color:var(--text-muted);}
+            .ml-modal-body{padding:16px 18px;}
+            .ml-detail-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px 16px;margin-bottom:8px;}
+            .ml-detail-grid > div{display:flex;flex-direction:column;}
+            .ml-detail-grid .lbl{font-size:11px;color:var(--text-muted);text-transform:uppercase;letter-spacing:.3px;}
+            .ml-detail-grid .val{font-size:14px;font-weight:600;word-break:break-word;}
+            .ml-sec{font-size:14px;margin:18px 0 8px;}
             @media (max-width:768px){
                 .ml-kpi{grid-template-columns:repeat(2,1fr);}
                 .ml-desktop{display:none;}
                 .ml-mobile{display:block;}
+                .ml-detail-grid{grid-template-columns:1fr;}
+                .ml-modal{border-radius:12px;}
             }
         </style>
         <h1 class="page-title">👁️ Login-Nachweis <span style="font-size:11px;color:#999;font-weight:normal;">Mitgliederbereich</span></h1>
@@ -161,8 +271,8 @@
 
     if (typeof Router !== 'undefined') {
         Router.add('/superadmin/member-logins', PageSAMemberLogins, { auth: true, superadmin: true });
-        console.log('[sa-member-logins v1.0] Route registered');
+        console.log('[sa-member-logins v1.1] Route registered');
     } else {
-        console.error('[sa-member-logins v1.0] Router not available!');
+        console.error('[sa-member-logins v1.1] Router not available!');
     }
 })();
