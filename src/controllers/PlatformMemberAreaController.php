@@ -1,22 +1,24 @@
 <?php
 /**
- * glulando.de — PlatformMemberAreaController v1.1 (2026-05-30)
+ * glulando.de — PlatformMemberAreaController v1.2 (2026-05-30)
  *
  * Tenant-loser Mitgliederbereich auf der Hauptdomain glulando.de fuer
  * DS24-Marktplatz-Kaeufer, die KEINE Community wollen. Konsumiert die
  * bestehenden Kurse aus `courses` (webapp_id=1) + native Module/Lektionen.
  *
- * v1.1: Bug-Check — email_verified_at-Check vereinfacht (war doppelt
- *       verschachtelt); exit nach jedem redirect() (sonst laeuft Code nach
- *       dem Location-Header weiter).
+ * v1.2: + markLesson() — Fortschritt speichern via Cookie-JWT (eigener
+ *       JSON-Endpoint, da SSR keinen SPA-Bearer-Header hat). Zugriff nur
+ *       wenn User aktiv enrolled. toggle: completed an/aus.
+ * v1.1: Bug-Check — email_verified_at-Check vereinfacht; exit nach redirect().
  * v1.0: Initial
  *
  * Routen (host-fest glulando.de, SSR — Dispatch in index.php):
- *   GET  /mitglied              -> Login-Seite
- *   POST /mitglied/login        -> Login verarbeiten (Cookie-JWT)
- *   GET  /mitglied/logout       -> Logout
- *   GET  /mitglied/kurse        -> gekaufte Kurse des Users
- *   GET  /mitglied/kurs/{slug}  -> Lektions-Player
+ *   GET  /mitglied                       -> Login-Seite
+ *   POST /mitglied/login                 -> Login verarbeiten (Cookie-JWT)
+ *   GET  /mitglied/logout                -> Logout
+ *   GET  /mitglied/kurse                 -> gekaufte Kurse des Users
+ *   GET  /mitglied/kurs/{slug}           -> Lektions-Player
+ *   POST /mitglied/lektion/{id}/complete -> Fortschritt speichern (JSON)
  *
  * Auth: System ist JWT (HS256). SSR schickt keinen Bearer-Header wie die SPA,
  * darum wird der Access-JWT zusaetzlich als httpOnly-Cookie `gl_member`
@@ -184,6 +186,83 @@ class PlatformMemberAreaController
             'course'       => $course,
             'modules'      => $modules,
             'progress_pct' => $this->calcProgress((int)$course->id, $uid),
+        ]);
+    }
+
+    /**
+     * v1.2: Fortschritt speichern. POST /mitglied/lektion/{id}/complete
+     * Body (JSON oder Form): completed = 1|0 (default 1). Antwort: JSON.
+     * Auth via Cookie-JWT. Zugriff nur wenn User aktiv im Kurs der Lektion
+     * enrolled ist (webapp_id=1).
+     */
+    public function markLesson(int $lessonId): void
+    {
+        header('Content-Type: application/json; charset=utf-8');
+
+        $user = $this->currentUser();
+        if (!$user) { http_response_code(401); echo json_encode(['ok' => false, 'error' => 'auth']); return; }
+        $uid = (int)$user->sub;
+        if ($lessonId <= 0) { http_response_code(400); echo json_encode(['ok' => false, 'error' => 'bad_id']); return; }
+
+        // Lektion + zugehoeriger Kurs (auf Master-Webapp) + aktives Enrollment pruefen
+        $lesson = $this->db->queryOne(
+            "SELECT v.id, v.course_id
+             FROM course_videos v
+             JOIN courses c ON c.id = v.course_id
+             WHERE v.id = ? AND c.webapp_id = ?
+               AND EXISTS (
+                 SELECT 1 FROM course_enrollments e
+                 WHERE e.course_id = v.course_id AND e.user_id = ? AND e.status = 'active'
+               ) LIMIT 1",
+            [$lessonId, self::MASTER_WEBAPP_ID, $uid]
+        );
+        if (!$lesson) { http_response_code(403); echo json_encode(['ok' => false, 'error' => 'no_access']); return; }
+
+        $courseId  = (int)$lesson->course_id;
+        $videoIdStr = (string)$lessonId;
+
+        // completed-Flag aus Body lesen (JSON oder Form), default 1
+        $raw = file_get_contents('php://input');
+        $body = $raw ? (json_decode($raw, true) ?: []) : [];
+        $completed = array_key_exists('completed', $body)
+            ? (int)!!$body['completed']
+            : (array_key_exists('completed', $_POST) ? (int)!!$_POST['completed'] : 1);
+
+        $existing = $this->db->queryOne(
+            "SELECT id FROM course_progress
+             WHERE user_id = ? AND course_id = ? AND video_id = ?",
+            [$uid, $courseId, $videoIdStr]
+        );
+
+        if ($completed === 1) {
+            if ($existing) {
+                $this->db->execute(
+                    "UPDATE course_progress
+                     SET completed = 1, completed_at = NOW(), progress_percent = 100
+                     WHERE id = ?",
+                    [(int)$existing->id]
+                );
+            } else {
+                $this->db->execute(
+                    "INSERT INTO course_progress
+                        (user_id, course_id, video_id, completed, completed_at, progress_percent)
+                     VALUES (?, ?, ?, 1, NOW(), 100)",
+                    [$uid, $courseId, $videoIdStr]
+                );
+            }
+        } else {
+            if ($existing) {
+                $this->db->execute(
+                    "DELETE FROM course_progress WHERE id = ?",
+                    [(int)$existing->id]
+                );
+            }
+        }
+
+        echo json_encode([
+            'ok'           => true,
+            'completed'    => $completed === 1,
+            'progress_pct' => $this->calcProgress($courseId, $uid),
         ]);
     }
 
