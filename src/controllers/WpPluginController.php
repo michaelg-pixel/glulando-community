@@ -1,7 +1,13 @@
 <?php
 /**
- * WpPluginController v1.5 (21.05.2026)
+ * WpPluginController v1.6 (30.05.2026)
  *
+ * v1.6 (30.05.2026):
+ *   - + Promote-Felder (promote_enabled, promote_start_at, promote_webapp_ids)
+ *     schreibbar via update() + lesbar via normalize(). Steuert, ob/ab wann/in
+ *     welchen Communities KI-Experten das Plugin organisch bewerben (Drafts).
+ *   - + promotableWebapps() Endpoint: Liste der eigenen aktiven Communities
+ *     (tenant_id=1 / Plattform) zur Auswahl im UI.
  * v1.5 (21.05.2026):
  *   - normalize() exponiert zip-Status (has_zip, zip_filename, zip_size,
  *     zip_uploaded_at) fuer den .zip-Upload-Patch. zip_path bleibt intern.
@@ -114,7 +120,8 @@ class WpPluginController
         $set = []; $vals = [];
         foreach (['slug','name','description','current_version',
                   'ds24_product_id','linked_course_id','support_space_id',
-                  'status','cover_url','thank_you_text'] as $f) {
+                  'status','cover_url','thank_you_text',
+                  'promote_enabled','promote_start_at'] as $f) {
             if (array_key_exists($f, $data)) {
                 $set[] = "$f = ?";
                 $vals[] = $payload[$f];
@@ -132,6 +139,11 @@ class WpPluginController
             $set[] = "bundled_plugin_ids = ?";
             $vals[] = $payload['bundled_plugin_ids'] !== null
                 ? json_encode($payload['bundled_plugin_ids']) : null;
+        }
+        if (array_key_exists('promote_webapp_ids', $data)) {
+            $set[] = "promote_webapp_ids = ?";
+            $vals[] = $payload['promote_webapp_ids'] !== null
+                ? json_encode($payload['promote_webapp_ids']) : null;
         }
 
         if (empty($set)) {
@@ -219,6 +231,29 @@ class WpPluginController
             'icon'       => $r->icon,
         ], $rows);
         Response::success(['spaces' => $spaces]);
+    }
+
+    /**
+     * v1.6: Eigene Communities (Plattform-Tenant) zur Promote-Auswahl.
+     * Nur Communities, die dem Plattform-Tenant (id=1) gehoeren — also DEINE.
+     */
+    public function promotableWebapps(): void
+    {
+        $rows = $this->db->query(
+            "SELECT w.id, w.name, w.subdomain, w.niche
+               FROM webapps w
+              WHERE w.status = 'active'
+                AND w.tenant_id = ?
+           ORDER BY w.id ASC LIMIT 100",
+            [self::PLATFORM_WEBAPP_ID]
+        );
+        $webapps = array_map(fn($r) => [
+            'id'        => (int)$r->id,
+            'name'      => $r->name,
+            'subdomain' => $r->subdomain,
+            'niche'     => $r->niche ?? null,
+        ], $rows);
+        Response::success(['webapps' => $webapps]);
     }
 
     public function generateCover(array $params): void
@@ -324,6 +359,48 @@ class WpPluginController
             elseif (strlen($thankYou) > 5000) return ['thank_you_text zu lang', []];
         }
 
+        // v1.6: Promote-Gating
+        $promoteEnabled = null;
+        if (array_key_exists('promote_enabled', $data)) {
+            $promoteEnabled = !empty($data['promote_enabled']) ? 1 : 0;
+        }
+
+        $promoteStartAt = null;
+        if (array_key_exists('promote_start_at', $data)) {
+            $raw = $data['promote_start_at'];
+            if ($raw === null || $raw === '') {
+                $promoteStartAt = null;
+            } else {
+                $ts = strtotime((string)$raw);
+                if ($ts === false) return ['promote_start_at ungueltiges Datum', []];
+                $promoteStartAt = date('Y-m-d H:i:s', $ts);
+            }
+        }
+
+        $promoteWebappIds = null;
+        if (array_key_exists('promote_webapp_ids', $data) && $data['promote_webapp_ids'] !== null) {
+            $raw = $data['promote_webapp_ids'];
+            if (is_string($raw)) $raw = json_decode($raw, true);
+            if (!is_array($raw)) return ['promote_webapp_ids muss Array sein', []];
+            $promoteWebappIds = [];
+            foreach ($raw as $wid) {
+                $wid = (int)$wid;
+                if ($wid <= 0) continue;
+                if (!in_array($wid, $promoteWebappIds, true)) $promoteWebappIds[] = $wid;
+            }
+            if (!empty($promoteWebappIds)) {
+                $placeholders = implode(',', array_fill(0, count($promoteWebappIds), '?'));
+                // Nur eigene Communities (Plattform-Tenant) erlaubt
+                $valid = $this->db->query(
+                    "SELECT id FROM webapps WHERE id IN ($placeholders) AND tenant_id = ?",
+                    array_merge($promoteWebappIds, [self::PLATFORM_WEBAPP_ID])
+                );
+                if (count($valid) !== count($promoteWebappIds)) {
+                    return ['Mindestens eine Community gehoert nicht zur Plattform (nur eigene erlaubt)', []];
+                }
+            }
+        }
+
         // Bundle-Logik
         $isBundle = !empty($data['is_bundle']);
         $bundleIds = null;
@@ -366,6 +443,9 @@ class WpPluginController
             'status'             => $status,
             'cover_url'          => $coverUrl,
             'thank_you_text'     => $thankYou,
+            'promote_enabled'    => $promoteEnabled,
+            'promote_start_at'   => $promoteStartAt,
+            'promote_webapp_ids' => $promoteWebappIds,
             'is_bundle'          => $isBundle,
             'bundled_plugin_ids' => $bundleIds,
         ]];
@@ -398,6 +478,17 @@ class WpPluginController
             }
         }
 
+        $promoteWebappIds = [];
+        if (!empty($row->promote_webapp_ids)) {
+            $decoded = json_decode((string)$row->promote_webapp_ids, true);
+            if (is_array($decoded)) {
+                foreach ($decoded as $wid) {
+                    $wid = (int)$wid;
+                    if ($wid > 0) $promoteWebappIds[] = $wid;
+                }
+            }
+        }
+
         return [
             'id'                  => (int)$row->id,
             'slug'                => $row->slug,
@@ -413,6 +504,10 @@ class WpPluginController
             'cover_url'           => $row->cover_url ?? null,
             'thank_you_text'      => $row->thank_you_text ?? null,
             'status'              => $row->status,
+            'promote_enabled'     => isset($row->promote_enabled) ? (bool)$row->promote_enabled : false,
+            'promote_start_at'    => $row->promote_start_at ?? null,
+            'promote_webapp_ids'  => $promoteWebappIds,
+            'promote_last_run_at' => $row->promote_last_run_at ?? null,
             'is_bundle'           => isset($row->is_bundle) ? (bool)$row->is_bundle : false,
             'bundled_plugin_ids'  => $bundleIds,
             'bundle_items'        => $bundleItems,
