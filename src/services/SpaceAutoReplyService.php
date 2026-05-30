@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Space Auto-Reply Service v3.6
+ * glulando.de — Space Auto-Reply Service v3.7
+ * v3.7 (2026-05-30): + CommunityEventContextService - bei Event-/Termin-Fragen
+ *      bekommt der KI-Coach echte Kalenderdaten in den Prompt. Verhindert
+ *      Termin-Halluzination ("kein Event" / falsches Datum).
  * v3.6 (2026-05-27): KI-Coach-Reply (Standard-Pfad, Admin antwortet) laeuft nicht
  *      mehr unter dem Klarnamen. Beide comment-INSERTs setzen jetzt
  *      display_name_override = "KI-Assistent von {Vorname}". fake_member_id bleibt
@@ -269,6 +272,13 @@ class SpaceAutoReplyService
             $maxTokens = 220;
         }
 
+        // v3.7: Event-Frage? Dann mehr Platz fuer die echte Terminliste.
+        $isEvent = CommunityEventContextService::isEventQuestion($content);
+        if ($isEvent && $maxChars < self::MAX_REPLY_CHARS_WITH_PRODUCT) {
+            $maxChars  = self::MAX_REPLY_CHARS_WITH_PRODUCT;
+            $maxTokens = max($maxTokens, 450);
+        }
+
         $sys = "Du bist '{$personaName}' in der Community '{$spaceName}'. Stil: {$style}";
         if ($spaceDesc) $sys .= " | Thema: {$spaceDesc}";
         if ($customPrompt) $sys .= "\nAdmin-Vorgabe: {$customPrompt}";
@@ -283,7 +293,7 @@ class SpaceAutoReplyService
         $sys .= "\n- Erfinde NIE Produkte, Preise oder Links die NICHT in der Angebotsliste stehen.";
         $sys .= "\n- Wenn du einen Link nennst: IMMER vollstaendigen URL + direkt dahinter \" (Werbung)\".";
 
-        if (!$isDepth) {
+        if (!$isDepth && !$isEvent) {
             $sys .= "\n\nBEISPIELE:\n- \"Guter Punkt! Bei mir hats geholfen, erstmal klein anzufangen.\"";
             $sys .= "\n- \"Spannend \xF0\x9F\x91\x80 Welche Nische hast du dir ausgeguckt?\"";
             if ($authorName) {
@@ -295,6 +305,12 @@ class SpaceAutoReplyService
         $sys .= $this->buildReferralHint($webappId, $authorId);
 
         try { $sys .= OfferContextHelper::getOfferBlock($webappId); } catch (\Throwable $e) {}
+
+        // v3.7: Echte Eventtermine in den Prompt — gegen Termin-Halluzination.
+        if ($isEvent) {
+            try { $sys .= (new CommunityEventContextService())->buildEventBlock($webappId); }
+            catch (\Throwable $e) { error_log("[SpaceAutoReply] EventContext: " . $e->getMessage()); }
+        }
 
         $sys .= GlulandoKnowledgeBase::getGlobalGuardBlock();
 
