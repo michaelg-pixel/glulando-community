@@ -1,14 +1,21 @@
 <?php
 /**
- * glulando.de — WpPluginPromoteService v1.2 (30.05.2026)
+ * glulando.de — WpPluginPromoteService v1.3 (30.05.2026)
+ *
+ * v1.3:
+ *   - Zeitfenster-Ende: promote_end_at. Nach Ablauf wird nicht mehr beworben.
+ *   - Keyword-Relevanz-Check (isRelevant): Plugin-Name+Beschreibung vs.
+ *     Community-Nische. Bei 0 Wort-Ueberschneidung -> Draft uebersprungen
+ *     (weiche Sicherung gegen Fehlzuordnung, z.B. Finanz-Plugin in Yoga).
+ *     Greift nur im Cron-Lauf (force=false). Manueller Button (force=true)
+ *     ueberspringt auch diesen Check.
  *
  * v1.2:
  *   - Promote-Gating: ein Plugin wird nur beworben wenn
  *       promote_enabled=1 UND (promote_start_at IS NULL OR <= NOW())
  *       UND webapp_id in promote_webapp_ids (JSON-Array).
  *   - runDuePromotions(): Cron-Einstieg, legt DRAFTS an (Freigabe durch Admin).
- *   - createDraft() prueft das Gating ebenfalls (force=true ueberspringt es,
- *     z.B. fuer manuellen SuperAdmin-Button).
+ *   - createDraft() prueft das Gating ebenfalls (force=true ueberspringt es).
  *
  * v1.1 Bugfix:
  *   - community_spaces hat KEIN is_active / position. Korrekte Spalten:
@@ -35,17 +42,18 @@ class WpPluginPromoteService
 
     /**
      * Cron-Einstieg: alle freigeschalteten, faelligen Plugins durchgehen
-     * und je erlaubter Community einen Draft anlegen.
+     * und je erlaubter & relevanter Community einen Draft anlegen.
      * Anti-Spam: pro Plugin max. 1 Lauf alle 7 Tage (promote_last_run_at).
      */
     public function runDuePromotions(int $minDaysBetweenRuns = 7): array
     {
         $plugins = $this->db->query(
-            "SELECT id, promote_webapp_ids, promote_last_run_at
+            "SELECT id, name, description, promote_webapp_ids, promote_last_run_at
                FROM wp_plugins
               WHERE promote_enabled = 1
                 AND status != 'disabled'
                 AND (promote_start_at IS NULL OR promote_start_at <= NOW())
+                AND (promote_end_at IS NULL OR promote_end_at >= NOW())
                 AND (promote_last_run_at IS NULL
                      OR promote_last_run_at <= DATE_SUB(NOW(), INTERVAL ? DAY))",
             [$minDaysBetweenRuns]
@@ -53,11 +61,18 @@ class WpPluginPromoteService
 
         $created = 0;
         $skipped = 0;
+        $irrelevant = 0;
         foreach ($plugins as $p) {
             $webappIds = $this->parseWebappIds($p->promote_webapp_ids);
             if (empty($webappIds)) { $skipped++; continue; }
 
             foreach ($webappIds as $wid) {
+                // Weiche Relevanz-Sicherung vor der teuren KI-Generierung
+                if (!$this->isRelevant($p, (int)$wid)) {
+                    $irrelevant++;
+                    error_log("[WpPluginPromote] Plugin #{$p->id} nicht relevant fuer webapp {$wid} - uebersprungen");
+                    continue;
+                }
                 $res = $this->createDraft((int)$wid, (int)$p->id, null, null, true);
                 if (!empty($res['success'])) $created++; else $skipped++;
             }
@@ -69,11 +84,11 @@ class WpPluginPromoteService
         }
 
         return ['success' => true, 'drafts_created' => $created, 'skipped' => $skipped,
-                'plugins_processed' => count($plugins)];
+                'irrelevant' => $irrelevant, 'plugins_processed' => count($plugins)];
     }
 
     /**
-     * @param bool $force true = Gating ueberspringen (manueller Button)
+     * @param bool $force true = Gating + Relevanz ueberspringen (manueller Button)
      */
     public function createDraft(int $webappId, int $pluginId, ?int $expertId = null, ?int $spaceId = null, bool $force = false): array
     {
@@ -83,7 +98,7 @@ class WpPluginPromoteService
 
         $plugin = $this->db->queryOne(
             "SELECT id, slug, name, description, cover_url, is_bundle, linked_course_id, ds24_product_id,
-                    promote_enabled, promote_start_at, promote_webapp_ids
+                    promote_enabled, promote_start_at, promote_end_at, promote_webapp_ids
                FROM wp_plugins WHERE id = ? AND status != 'disabled'",
             [$pluginId]
         );
@@ -166,15 +181,66 @@ class WpPluginPromoteService
         ];
     }
 
-    /** Prueft Gating: enabled + Startdatum + webapp_ids-Whitelist */
+    /** Prueft Gating: enabled + Zeitfenster (start/end) + webapp_ids-Whitelist */
     private function isEligible(object $plugin, int $webappId): bool
     {
         if ((int)($plugin->promote_enabled ?? 0) !== 1) return false;
-        if (!empty($plugin->promote_start_at) && strtotime((string)$plugin->promote_start_at) > time()) {
+        $now = time();
+        if (!empty($plugin->promote_start_at) && strtotime((string)$plugin->promote_start_at) > $now) {
+            return false;
+        }
+        if (!empty($plugin->promote_end_at) && strtotime((string)$plugin->promote_end_at) < $now) {
             return false;
         }
         $allowed = $this->parseWebappIds($plugin->promote_webapp_ids ?? null);
         return in_array($webappId, $allowed, true);
+    }
+
+    /**
+     * Weicher Keyword-Relevanz-Check: Plugin-Name+Beschreibung vs.
+     * Community-Nische+Name. Mind. 1 gemeinsames bedeutsames Wort (>=4 Zeichen).
+     * Wenn die Community keine Nische gesetzt hat -> immer relevant (kein Filter).
+     */
+    private function isRelevant(object $plugin, int $webappId): bool
+    {
+        $webapp = $this->db->queryOne(
+            "SELECT niche, name FROM webapps WHERE id = ?",
+            [$webappId]
+        );
+        if (!$webapp) return false;
+
+        $nicheText = trim((string)($webapp->niche ?? '') . ' ' . (string)($webapp->name ?? ''));
+        if ($nicheText === '') return true; // keine Nische -> nicht filtern
+
+        $pluginText = (string)($plugin->name ?? '') . ' ' . (string)($plugin->description ?? '');
+
+        $nicheWords  = $this->keywords($nicheText);
+        $pluginWords = $this->keywords($pluginText);
+        if (empty($nicheWords) || empty($pluginWords)) return true; // zu wenig Signal -> nicht filtern
+
+        foreach ($pluginWords as $w) {
+            if (in_array($w, $nicheWords, true)) return true;
+        }
+        return false;
+    }
+
+    /** Normalisiert Text zu bedeutsamen Wortstaemmen (>=4 Zeichen, ohne Stopwords) */
+    private function keywords(string $text): array
+    {
+        $text = mb_strtolower($text);
+        $text = str_replace(['ä','ö','ü','ß'], ['a','o','u','ss'], $text);
+        $text = preg_replace('/[^a-z0-9 ]+/', ' ', $text);
+        $parts = preg_split('/\s+/', (string)$text, -1, PREG_SPLIT_NO_EMPTY);
+
+        $stop = ['und','oder','der','die','das','fuer','mit','von','dein','deine','plugin',
+                 'wordpress','community','online','tool','app','pro','best','beste'];
+        $out = [];
+        foreach ($parts as $p) {
+            if (mb_strlen($p) < 4) continue;
+            if (in_array($p, $stop, true)) continue;
+            $out[] = $p;
+        }
+        return array_values(array_unique($out));
     }
 
     /** JSON-Array oder CSV → int[] */
