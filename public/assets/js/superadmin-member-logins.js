@@ -1,8 +1,10 @@
 /**
- * glulando — SuperAdmin Login-Nachweis v1.1 (IIFE)
+ * glulando — SuperAdmin Login-Nachweis v1.2 (IIFE)
  *
  * Zeigt, WANN sich Kaeufer im Mitgliederbereich (glulando.de/mitglied)
  * eingeloggt haben. Quelle: GET /superadmin/member-logins.
+ * v1.2: Export im Detail-Modal — "Als PDF / Drucken" (Print-Layout, mobil =
+ *       Als PDF speichern) + "Text kopieren" als DS24-Dispute-Nachweis.
  * v1.1: Eintraege klickbar -> Detail-Modal mit vollstaendiger Login-Historie
  *       + DS24-Bestelldaten (course_enrollments) als Nachweis.
  *       Quelle Detail: GET /superadmin/member-logins/{userId}.
@@ -11,7 +13,7 @@
  * Route: /superadmin/member-logins  (auth + superadmin)
  */
 (function () {
-    console.log('[sa-member-logins v1.1] Loading…');
+    console.log('[sa-member-logins v1.2] Loading…');
 
     const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
@@ -44,6 +46,7 @@
     };
 
     let state = { page: 1, search: '' };
+    let currentDetail = null; // zuletzt geladene Detail-Daten (fuer Export)
 
     async function fetchData() {
         const qs = [];
@@ -103,8 +106,122 @@
         if (m) m.remove();
     }
 
+    // ── Export: Plain-Text-Nachweis ─────────────────────────────────
+    function buildText(d) {
+        const u = d.user || {}, sum = d.summary || {};
+        const fullName = ((u.first_name || '') + ' ' + (u.last_name || '')).trim() || '—';
+        const lines = [];
+        lines.push('LOGIN-NACHWEIS — Glulando Mitgliederbereich');
+        lines.push('Erstellt am: ' + fmtAbs(new Date().toISOString()));
+        lines.push('========================================');
+        lines.push('Name:            ' + fullName + (u.deleted ? ' (Account geloescht)' : ''));
+        lines.push('E-Mail:          ' + (u.email || '—'));
+        lines.push('User-ID:         #' + (u.id ?? '—'));
+        lines.push('Registriert:     ' + fmtAbs(u.created_at));
+        lines.push('Logins gesamt:   ' + (sum.total_logins ?? 0));
+        lines.push('Erster Login:    ' + fmtAbs(sum.first_login));
+        lines.push('Letzter Login:   ' + fmtAbs(sum.last_login));
+        lines.push('');
+        lines.push('BESTELLUNGEN / KURS-ZUGAENGE');
+        lines.push('----------------------------------------');
+        const orders = d.orders || [];
+        if (!orders.length) lines.push('(keine Bestellungen verknuepft)');
+        orders.forEach(o => {
+            lines.push('Bestell-Nr. ' + (o.order_id || '—') + ' | ' + sourceLabel(o.source) + ' | ' + (o.course_title || '—') + ' | ' + fmtAbs(o.enrolled_at) + ' | ' + (o.status || '—'));
+        });
+        lines.push('');
+        lines.push('LOGIN-HISTORIE');
+        lines.push('----------------------------------------');
+        const logins = d.logins || [];
+        if (!logins.length) lines.push('(keine Logins erfasst)');
+        logins.forEach(l => {
+            lines.push(fmtAbs(l.logged_in_at) + ' | IP ' + (l.ip_address || '—') + ' | ' + (l.user_agent || '—'));
+        });
+        return lines.join('\n');
+    }
+
+    async function copyText() {
+        if (!currentDetail) return;
+        const txt = buildText(currentDetail);
+        try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                await navigator.clipboard.writeText(txt);
+            } else {
+                const ta = document.createElement('textarea');
+                ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0';
+                document.body.appendChild(ta); ta.select();
+                document.execCommand('copy'); ta.remove();
+            }
+            if (typeof Toast !== 'undefined' && Toast.success) Toast.success('Nachweis kopiert');
+            else alert('Nachweis in Zwischenablage kopiert');
+        } catch (e) {
+            if (typeof Toast !== 'undefined' && Toast.error) Toast.error('Kopieren fehlgeschlagen');
+        }
+    }
+
+    // ── Export: Druck/PDF (eigenes Fenster, sauberes Layout) ────────
+    function printPdf() {
+        if (!currentDetail) return;
+        const d = currentDetail;
+        const u = d.user || {}, sum = d.summary || {};
+        const fullName = ((u.first_name || '') + ' ' + (u.last_name || '')).trim() || '—';
+        const orders = d.orders || [];
+        const logins = d.logins || [];
+
+        const orderRows = orders.length
+            ? orders.map(o => `<tr><td>${esc(o.order_id || '—')}</td><td>${esc(sourceLabel(o.source))}</td><td>${esc(o.course_title || '—')}</td><td>${esc(fmtAbs(o.enrolled_at))}</td><td>${esc(o.status || '—')}</td></tr>`).join('')
+            : `<tr><td colspan="5" style="color:#888;">Keine Bestellungen verknüpft</td></tr>`;
+        const loginRows = logins.length
+            ? logins.map(l => `<tr><td>${esc(fmtAbs(l.logged_in_at))}</td><td>${esc(l.ip_address || '—')}</td><td>${esc(l.user_agent || '—')}</td></tr>`).join('')
+            : `<tr><td colspan="3" style="color:#888;">Keine Logins erfasst</td></tr>`;
+
+        const html = `<!DOCTYPE html><html lang="de"><head><meta charset="utf-8">
+        <title>Login-Nachweis ${esc(u.email || u.id)}</title>
+        <style>
+            *{box-sizing:border-box;}
+            body{font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#1a1a1a;margin:32px;font-size:13px;}
+            h1{font-size:19px;margin:0 0 2px;}
+            .sub{color:#666;font-size:12px;margin-bottom:18px;}
+            h2{font-size:14px;margin:22px 0 8px;border-bottom:2px solid #1e40af;padding-bottom:4px;}
+            table{width:100%;border-collapse:collapse;margin-top:6px;}
+            th,td{border:1px solid #ddd;padding:6px 8px;text-align:left;font-size:12px;word-break:break-word;}
+            th{background:#f1f5f9;}
+            .meta{display:grid;grid-template-columns:1fr 1fr;gap:4px 24px;}
+            .meta div{padding:3px 0;border-bottom:1px dotted #eee;}
+            .meta b{display:inline-block;min-width:130px;color:#555;font-weight:600;}
+            .foot{margin-top:24px;font-size:11px;color:#777;border-top:1px solid #ddd;padding-top:8px;}
+            @media print{body{margin:12mm;}}
+        </style></head><body>
+        <h1>Login-Nachweis — Glulando Mitgliederbereich</h1>
+        <div class="sub">Erstellt am ${esc(fmtAbs(new Date().toISOString()))} · glulando.de/mitglied</div>
+        <div class="meta">
+            <div><b>Name</b>${esc(fullName)}${u.deleted ? ' (gelöscht)' : ''}</div>
+            <div><b>E-Mail</b>${esc(u.email || '—')}</div>
+            <div><b>User-ID</b>#${esc(u.id)}</div>
+            <div><b>Registriert</b>${esc(fmtAbs(u.created_at))}</div>
+            <div><b>Logins gesamt</b>${sum.total_logins ?? 0}</div>
+            <div><b>Erster Login</b>${esc(fmtAbs(sum.first_login))}</div>
+            <div><b>Letzter Login</b>${esc(fmtAbs(sum.last_login))}</div>
+        </div>
+        <h2>Bestellungen / Kurs-Zugänge (Digistore24)</h2>
+        <table><thead><tr><th>Bestell-Nr.</th><th>Quelle</th><th>Kurs</th><th>Datum</th><th>Status</th></tr></thead><tbody>${orderRows}</tbody></table>
+        <h2>Login-Historie (${logins.length})</h2>
+        <table><thead><tr><th>Zeitpunkt</th><th>IP-Adresse</th><th>Gerät / Browser</th></tr></thead><tbody>${loginRows}</tbody></table>
+        <div class="foot">Dieser Nachweis dokumentiert die tatsächliche Nutzung des erworbenen Zugangs. Login-Zeitpunkte und IP-Adressen werden gemäß Art. 6 Abs. 1 lit. f DSGVO zum Zweck des Kauf- und Nutzungsnachweises gespeichert.</div>
+        <script>window.onload=function(){setTimeout(function(){window.print();},300);};<\/script>
+        </body></html>`;
+
+        const w = window.open('', '_blank');
+        if (!w) {
+            if (typeof Toast !== 'undefined' && Toast.error) Toast.error('Popup blockiert — bitte erlauben');
+            else alert('Popup blockiert. Bitte Popups für diese Seite erlauben.');
+            return;
+        }
+        w.document.open(); w.document.write(html); w.document.close();
+    }
+
     async function openDetail(uid) {
-        // Overlay sofort mit Skeleton
+        currentDetail = null;
         closeModal();
         const ov = document.createElement('div');
         ov.id = 'ml-modal';
@@ -121,6 +238,7 @@
             if (body) body.innerHTML = `<div class="empty-state"><div class="icon">⚠️</div><h3>Fehler</h3><div class="text-sm text-muted">${esc(e?.message || e)}</div></div>`;
             return;
         }
+        currentDetail = d;
 
         const u = d.user || {};
         const sum = d.summary || {};
@@ -131,6 +249,11 @@
         const body = ov.querySelector('.ml-modal-body');
         if (!body) return;
         body.innerHTML = `
+            <div class="ml-export-bar">
+                <button class="btn btn-primary btn-sm" id="ml-pdf">📄 Als PDF / Drucken</button>
+                <button class="btn btn-ghost btn-sm" id="ml-copy">📋 Text kopieren</button>
+            </div>
+
             <div class="ml-detail-grid">
                 <div><span class="lbl">Name</span><span class="val">${esc(fullName)}${u.deleted ? ' <em style="color:#b91c1c;">(gelöscht)</em>' : ''}</span></div>
                 <div><span class="lbl">E-Mail</span><span class="val">${esc(u.email || '—')}</span></div>
@@ -155,6 +278,9 @@
 
             <div class="ml-note" style="margin-top:14px;">🔒 Dieser Nachweis (Login-Zeitpunkte + Bestelldaten) belegt die tatsächliche Nutzung. Bei einem Digistore24-Dispute manuell im DS24-Dashboard hochladen.</div>
         `;
+
+        document.getElementById('ml-pdf')?.addEventListener('click', printPdf);
+        document.getElementById('ml-copy')?.addEventListener('click', copyText);
     }
 
     async function render(area) {
@@ -246,10 +372,11 @@
             /* Modal */
             .ml-overlay{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:9999;display:flex;align-items:flex-start;justify-content:center;padding:24px 12px;overflow-y:auto;}
             .ml-modal{background:var(--bg-primary,#fff);border-radius:14px;max-width:680px;width:100%;box-shadow:0 20px 60px rgba(0,0,0,.3);margin:auto;}
-            .ml-modal-head{display:flex;justify-content:space-between;align-items:center;padding:16px 18px;border-bottom:1px solid var(--border,#e5e7eb);position:sticky;top:0;background:var(--bg-primary,#fff);border-radius:14px 14px 0 0;}
+            .ml-modal-head{display:flex;justify-content:space-between;align-items:center;padding:16px 18px;border-bottom:1px solid var(--border,#e5e7eb);position:sticky;top:0;background:var(--bg-primary,#fff);border-radius:14px 14px 0 0;z-index:2;}
             .ml-modal-head h3{margin:0;font-size:17px;}
             .ml-x{background:var(--bg-secondary,#f1f5f9);border:none;width:32px;height:32px;border-radius:8px;cursor:pointer;font-size:15px;color:var(--text-muted);}
             .ml-modal-body{padding:16px 18px;}
+            .ml-export-bar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;}
             .ml-detail-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px 16px;margin-bottom:8px;}
             .ml-detail-grid > div{display:flex;flex-direction:column;}
             .ml-detail-grid .lbl{font-size:11px;color:var(--text-muted);text-transform:uppercase;letter-spacing:.3px;}
@@ -261,6 +388,7 @@
                 .ml-mobile{display:block;}
                 .ml-detail-grid{grid-template-columns:1fr;}
                 .ml-modal{border-radius:12px;}
+                .ml-export-bar .btn{flex:1;}
             }
         </style>
         <h1 class="page-title">👁️ Login-Nachweis <span style="font-size:11px;color:#999;font-weight:normal;">Mitgliederbereich</span></h1>
@@ -271,8 +399,8 @@
 
     if (typeof Router !== 'undefined') {
         Router.add('/superadmin/member-logins', PageSAMemberLogins, { auth: true, superadmin: true });
-        console.log('[sa-member-logins v1.1] Route registered');
+        console.log('[sa-member-logins v1.2] Route registered');
     } else {
-        console.error('[sa-member-logins v1.1] Router not available!');
+        console.error('[sa-member-logins v1.2] Router not available!');
     }
 })();
