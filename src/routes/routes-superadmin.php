@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando - SuperAdmin Routes v18.4
+ * glulando - SuperAdmin Routes v18.5
+ * v18.5 30.05.2026: + GET /wp-plugins/promotable-webapps (eigene Communities
+ *      zur Promote-Auswahl). Promote-Felder werden via bestehendem PATCH
+ *      /wp-plugins/{id} gespeichert (WpPluginController v1.6).
  * v18.4 27.05.2026: + GET /sale-stats (Pageview-Zahlen der /sale-Seite fuers Dashboard-Widget)
  * v18.3 21.05.2026: + POST /wp-plugins/{id}/upload-zip + GET /wp-plugins/{id}/download-zip
  * v18.2 20.05.2026: + POST /wp-plugins/{id}/release (Plugin-Update mit Push + Feed-Post)
@@ -215,6 +218,9 @@ return function ($router) {
 
         // v18.1: Support-Spaces fuer Plugin-Verknuepfung
         $r->get('/wp-plugins/spaces-available',          [WpPluginController::class, 'availableSpaces']);
+
+        // v18.5: Eigene Communities zur Promote-Auswahl
+        $r->get('/wp-plugins/promotable-webapps',        [WpPluginController::class, 'promotableWebapps']);
 
         $r->get('/wp-plugins/{id}',                      [WpPluginController::class, 'show']);
         $r->patch('/wp-plugins/{id}',                    [WpPluginController::class, 'update']);
