@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Course Thank You Controller v1.2
+ * glulando.de — Course Thank You Controller v1.3
  *
  * Oeffentliche Dankesseite nach DS24-Kauf eines Kurses/Bundles.
  *  - URL: /kurs/danke/{slug}?token={token}
@@ -8,6 +8,12 @@
  *  - Generiert JWT fuer Auto-Login + leitet auf Player weiter.
  *  - Rendert HTML-Seite mit Pflicht-Hinweis "Abbuchung durch Digistore24 GmbH".
  *
+ * v1.3 (Mai 2026): BUGFIX makeJwt() — bekam ein Array, Auth::createAccessToken()
+ *                  erwartet aber ein User-Objekt (->id/->tenant_id/->role). JWT-
+ *                  Erzeugung schlug fehl -> Auto-Login kaputt, User sah faelschlich
+ *                  "Link abgelaufen". Fix: User-SELECT um tenant_id+role erweitert,
+ *                  Objekt direkt an createAccessToken uebergeben. Toter
+ *                  generateAccessToken-Pfad entfernt (Methode existiert nicht).
  * v1.2 (Mai 2026): Status-Filter 'published' entfernt — auch Draft-Kurse zeigbar,
  *                  damit Admin seine Thank-You-URL testen kann (Inhalt der Page
  *                  ist nur Titel+Thumbnail+Login-CTA, kein Risiko).
@@ -49,8 +55,11 @@ class CourseThankYouController
             );
 
             if ($tokenRow && strtotime((string)$tokenRow->expires_at) > time()) {
+                // v1.3: tenant_id + role mitladen — Auth::createAccessToken()
+                // erwartet ein vollstaendiges User-Objekt (->id/->tenant_id/->role).
                 $user = $this->db->queryOne(
-                    "SELECT id, email, first_name, last_name, name FROM users WHERE id = ?",
+                    "SELECT id, email, first_name, last_name, name, tenant_id, role
+                     FROM users WHERE id = ?",
                     [(int)$tokenRow->user_id]
                 );
                 if ($user) {
@@ -114,22 +123,15 @@ class CourseThankYouController
         return (string)($row->subdomain ?? 'app');
     }
 
+    /**
+     * v1.3: Erwartet ein User-Objekt (nicht Array). Auth::createAccessToken()
+     * liest ->id/->tenant_id/->role. Vorher wurde ein Array uebergeben ->
+     * Fatal/leerer Token -> Auto-Login kaputt.
+     */
     private function makeJwt(object $user): ?string
     {
         try {
-            $auth = new Auth();
-            $payload = [
-                'sub'   => (int)$user->id,
-                'id'    => (int)$user->id,
-                'email' => (string)$user->email,
-                'role'  => 'member',
-            ];
-            if (method_exists($auth, 'generateAccessToken')) {
-                return $auth->generateAccessToken($payload);
-            }
-            if (method_exists($auth, 'createAccessToken')) {
-                return $auth->createAccessToken($payload);
-            }
+            return (new Auth())->createAccessToken($user);
         } catch (\Throwable $e) {
             error_log('[CourseThankYou] JWT-Erzeugung fehlgeschlagen: ' . $e->getMessage());
         }
