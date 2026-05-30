@@ -1,6 +1,14 @@
 <?php
 /**
- * glulando.de — WpPluginPromoteService v1.1 (20.05.2026)
+ * glulando.de — WpPluginPromoteService v1.2 (30.05.2026)
+ *
+ * v1.2:
+ *   - Promote-Gating: ein Plugin wird nur beworben wenn
+ *       promote_enabled=1 UND (promote_start_at IS NULL OR <= NOW())
+ *       UND webapp_id in promote_webapp_ids (JSON-Array).
+ *   - runDuePromotions(): Cron-Einstieg, legt DRAFTS an (Freigabe durch Admin).
+ *   - createDraft() prueft das Gating ebenfalls (force=true ueberspringt es,
+ *     z.B. fuer manuellen SuperAdmin-Button).
  *
  * v1.1 Bugfix:
  *   - community_spaces hat KEIN is_active / position. Korrekte Spalten:
@@ -25,18 +33,65 @@ class WpPluginPromoteService
         $this->ai = new AiService();
     }
 
-    public function createDraft(int $webappId, int $pluginId, ?int $expertId = null, ?int $spaceId = null): array
+    /**
+     * Cron-Einstieg: alle freigeschalteten, faelligen Plugins durchgehen
+     * und je erlaubter Community einen Draft anlegen.
+     * Anti-Spam: pro Plugin max. 1 Lauf alle 7 Tage (promote_last_run_at).
+     */
+    public function runDuePromotions(int $minDaysBetweenRuns = 7): array
+    {
+        $plugins = $this->db->query(
+            "SELECT id, promote_webapp_ids, promote_last_run_at
+               FROM wp_plugins
+              WHERE promote_enabled = 1
+                AND status != 'disabled'
+                AND (promote_start_at IS NULL OR promote_start_at <= NOW())
+                AND (promote_last_run_at IS NULL
+                     OR promote_last_run_at <= DATE_SUB(NOW(), INTERVAL ? DAY))",
+            [$minDaysBetweenRuns]
+        );
+
+        $created = 0;
+        $skipped = 0;
+        foreach ($plugins as $p) {
+            $webappIds = $this->parseWebappIds($p->promote_webapp_ids);
+            if (empty($webappIds)) { $skipped++; continue; }
+
+            foreach ($webappIds as $wid) {
+                $res = $this->createDraft((int)$wid, (int)$p->id, null, null, true);
+                if (!empty($res['success'])) $created++; else $skipped++;
+            }
+
+            $this->db->execute(
+                "UPDATE wp_plugins SET promote_last_run_at = NOW() WHERE id = ?",
+                [(int)$p->id]
+            );
+        }
+
+        return ['success' => true, 'drafts_created' => $created, 'skipped' => $skipped,
+                'plugins_processed' => count($plugins)];
+    }
+
+    /**
+     * @param bool $force true = Gating ueberspringen (manueller Button)
+     */
+    public function createDraft(int $webappId, int $pluginId, ?int $expertId = null, ?int $spaceId = null, bool $force = false): array
     {
         if ($webappId <= 0 || $pluginId <= 0) {
             return ['success' => false, 'error' => 'webapp/plugin fehlt'];
         }
 
         $plugin = $this->db->queryOne(
-            "SELECT id, slug, name, description, cover_url, is_bundle, linked_course_id, ds24_product_id
+            "SELECT id, slug, name, description, cover_url, is_bundle, linked_course_id, ds24_product_id,
+                    promote_enabled, promote_start_at, promote_webapp_ids
                FROM wp_plugins WHERE id = ? AND status != 'disabled'",
             [$pluginId]
         );
         if (!$plugin) return ['success' => false, 'error' => 'Plugin nicht gefunden oder deaktiviert'];
+
+        if (!$force && !$this->isEligible($plugin, $webappId)) {
+            return ['success' => false, 'error' => 'Plugin fuer diese Community nicht freigeschaltet'];
+        }
 
         $tenant = $this->db->queryOne(
             "SELECT t.ds24_affiliate_id, w.niche, w.name AS community_name
@@ -109,6 +164,26 @@ class WpPluginPromoteService
             ],
             'has_affiliate_id' => $refId !== '',
         ];
+    }
+
+    /** Prueft Gating: enabled + Startdatum + webapp_ids-Whitelist */
+    private function isEligible(object $plugin, int $webappId): bool
+    {
+        if ((int)($plugin->promote_enabled ?? 0) !== 1) return false;
+        if (!empty($plugin->promote_start_at) && strtotime((string)$plugin->promote_start_at) > time()) {
+            return false;
+        }
+        $allowed = $this->parseWebappIds($plugin->promote_webapp_ids ?? null);
+        return in_array($webappId, $allowed, true);
+    }
+
+    /** JSON-Array oder CSV → int[] */
+    private function parseWebappIds($raw): array
+    {
+        if ($raw === null || $raw === '') return [];
+        $decoded = is_array($raw) ? $raw : json_decode((string)$raw, true);
+        if (!is_array($decoded)) return [];
+        return array_values(array_filter(array_map('intval', $decoded), fn($v) => $v > 0));
     }
 
     public function listAvailablePlugins(int $webappId): array
