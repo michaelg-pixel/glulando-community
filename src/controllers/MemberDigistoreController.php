@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Member Digistore24 Webhook Controller v4.0
+ * glulando.de — Member Digistore24 Webhook Controller v4.1
+ * v4.1 30.05.2026: + Mitgliederbereich-Login-URL fuer Master-Webapp-Kurse.
+ *       sendAccessEmail() zeigt bei Kursen auf webapp_id=1 (Michaels eigene
+ *       Kurse, DS24-Marktplatz-Kaeufer ohne Community) auf
+ *       https://glulando.de/mitglied statt auf die Subdomain-/login. Andere
+ *       Tenants unveraendert (eigene Subdomain). Keine Schema-Aenderung.
  * v4.0 27.05.2026: FIX Doppel-Accounts bei Community-Paid-Join ohne cjoin.
  *       enrollCommunityMember() suchte den User per Email NUR im Community-
  *       Tenant. Der zentrale Member-Account liegt aber im Plattform-Tenant
@@ -27,12 +32,7 @@
  *         user_community_memberships-Eintrag an (ensureCommunityMembership),
  *         damit die gekaufte Community auch im Pay-First-Flow im Dashboard
  *         erscheint. Siehe JoinController v1.8 + CrossCommunityFunnelController v1.3.
- * v3.7 17.05.2026: + Recurring-Subscription-Tracking via CourseSubscriptionService:
- *       - subscription_payment ruft recordPayment() -> setzt next_billing_at
- *       - rebilling_cancelled / subscription_cancelled -> cancelSubscription()
- *       - payment_missed -> markPastDue()
- *       Zugang laeuft bis next_billing_at, dann Cron expireOverdue() revoked.
- *       Backwards-kompatibel: bestehende one_time-Kaeufe unveraendert.
+ * v3.7 17.05.2026: + Recurring-Subscription-Tracking via CourseSubscriptionService.
  * v3.6 16.05.2026: Fix sendCommunityWelcomeMail + sendCommunityRefundMail.
  * v3.5 05.05.2026: handleRefund sendet Refund-Mail via sendCommunityRefundMail().
  * v3.4: + Community-Access-Match (Lite Pay-First-Flow)
@@ -63,6 +63,7 @@ use Glulando\Helpers\DigistoreCheckoutHelper;
 class MemberDigistoreController
 {
     private Database $db;
+    private const MASTER_WEBAPP_ID = 1;
 
     public function __construct()
     {
@@ -281,7 +282,7 @@ class MemberDigistoreController
         }
 
         if ($course) { (new ProductDeliveryService())->enrollCourse((int)$user->id, (int)$course->id, $webappId, 'digistore24', $orderId); }
-        $this->sendAccessEmail($user, $webapp, $course, $tempPassword, $isNewUser);
+        $this->sendAccessEmail($user, $webapp, $course, $tempPassword, $isNewUser, $webappId);
         error_log("[MemberDS24] Zugang: User {$user->id}, Kurs " . ($course->id ?? 'mapping') . ", Webapp {$webappId}");
     }
 
@@ -469,14 +470,25 @@ class MemberDigistoreController
         }
     }
 
-    private function sendAccessEmail(object $user, object $webapp, ?object $course, ?string $tempPassword, bool $isNew): void
+    /**
+     * v4.1: Login-URL haengt vom Kontext ab:
+     *  - Master-Webapp-Kurs (webapp_id=1, Michaels eigene Kurse / DS24-
+     *    Marktplatz ohne Community) -> https://glulando.de/mitglied
+     *  - Sonst (Tenant-Community-Kurs) -> https://{subdomain}.glulando.de/login
+     */
+    private function sendAccessEmail(object $user, object $webapp, ?object $course, ?string $tempPassword, bool $isNew, int $webappId = 0): void
     {
-        $host = ($webapp->subdomain ?? 'app') . '.glulando.de';
+        if ($webappId === self::MASTER_WEBAPP_ID) {
+            $loginUrl = 'https://glulando.de/mitglied';
+        } else {
+            $host = ($webapp->subdomain ?? 'app') . '.glulando.de';
+            $loginUrl = "https://{$host}/login";
+        }
         $courseName = $course->title ?? ($webapp->name ?? 'Mitgliederbereich');
         $subject = $isNew ? "Dein Zugang zu: {$courseName}" : "Neuer Kurs freigeschaltet: {$courseName}";
         $body = $isNew && $tempPassword
-            ? "Hallo {$user->name},\n\nwillkommen! Dein Zugang wurde freigeschaltet.\n\nLogin: https://{$host}/login\nE-Mail: {$user->email}\nPasswort: {$tempPassword}\n\nBitte aendere dein Passwort nach dem ersten Login.\n\n{$webapp->name}"
-            : "Hallo {$user->name},\n\ndein Zugang zum Kurs \"{$courseName}\" wurde freigeschaltet!\n\nLogin: https://{$host}/login\n\n{$webapp->name}";
+            ? "Hallo {$user->name},\n\nwillkommen! Dein Zugang wurde freigeschaltet.\n\nLogin: {$loginUrl}\nE-Mail: {$user->email}\nPasswort: {$tempPassword}\n\nBitte aendere dein Passwort nach dem ersten Login.\n\n{$webapp->name}"
+            : "Hallo {$user->name},\n\ndein Zugang zum Kurs \"{$courseName}\" wurde freigeschaltet!\n\nLogin: {$loginUrl}\n\n{$webapp->name}";
         try { (new MailService())->send($user->email, $subject, $body); } catch (\Throwable $e) { error_log("[MemberDS24] Mail-Fehler: " . $e->getMessage()); }
     }
 
