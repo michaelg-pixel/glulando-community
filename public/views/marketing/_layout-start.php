@@ -1,6 +1,7 @@
 <?php
 /**
- * Marketing Layout Start v4.2 — + Ratgeber-Link in Top-Navigation
+ * Marketing Layout Start v4.3 — + Mitglieder-Link in Top-Navigation
+ * v4.3: Nav-Link "Mitglieder" (/mitglied) neben Partner ergaenzt (Kurs-Login fuer DS24-Marktplatz-Kaeufer). Mobil via .nav-links.open automatisch sichtbar.
  * v4.2: Nav-Link "Ratgeber" (/ratgeber/) neben Partner ergaenzt (SEO-Hub).
  * v4.1: Header-CTA "Kostenlos beitreten" raus (community.glulando.de/register), nur noch Login.
  * v4.0: Mega-Menu auf 8 Lite-Features reduziert (2 Spalten statt 4).
@@ -159,6 +160,7 @@ ul.checks li::before{content:"✓";flex-shrink:0;width:18px;height:18px;border-r
       <a href="/demo" class="nav-link <?= $activeNav==='demo'?'active':'' ?>">Demo</a>
       <a href="/ratgeber/" class="nav-link <?= $activeNav==='ratgeber'?'active':'' ?>">Ratgeber</a>
       <a href="/partner" class="nav-link">Partner</a>
+      <a href="/mitglied" class="nav-link <?= $activeNav==='mitglied'?'active':'' ?>">Mitglieder</a>
     </div>
     <div class="nav-cta">
       <a href="https://app.glulando.de/login" class="btn btn-ghost">Login</a>
