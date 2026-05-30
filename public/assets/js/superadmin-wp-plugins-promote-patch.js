@@ -1,17 +1,20 @@
 /**
- * superadmin-wp-plugins-promote-patch.js v1.0 (30.05.2026)
+ * superadmin-wp-plugins-promote-patch.js v1.1 (30.05.2026)
+ *
+ * v1.1: + Zeitfenster-Ende (promote_end_at). Start + Ende = echtes Fenster.
  *
  * Erweitert das Plugin-Modal um die Promote-Steuerung:
  *   - An/Aus: sollen KI-Experten dieses Plugin bewerben?
- *   - Startdatum: ab wann (leer = sofort)
+ *   - Zeitfenster: ab wann (start) bis wann (end, leer = unbegrenzt)
  *   - Community-Auswahl: NUR eigene Communities (Plattform-Tenant)
  *
  * Der Cron (run.php daily -> runWpPluginPromote) legt dann DRAFTS in den
- * gewaehlten Communities an. Du gibst sie frei. Default: alles aus.
+ * gewaehlten Communities an (mit Keyword-Relevanz-Check). Du gibst sie frei.
+ * Default: alles aus.
  *
  * Strikter API-Hook (gleiches Muster wie space-patch):
  *   - Nur CRUD-Pfade /superadmin/wp-plugins(/{id})
- *   - Injiziert promote_enabled, promote_start_at, promote_webapp_ids
+ *   - Injiziert promote_enabled, promote_start_at, promote_end_at, promote_webapp_ids
  */
 
 (function () {
@@ -30,13 +33,10 @@
   }
 
   function findAnchor() {
-    // Nach Support-Space-Section (wenn space-patch geladen)
     const space = document.getElementById('wpp-space-section');
     if (space) return space;
-    // Fallback: nach Bundle-Section
     const bundle = document.getElementById('wpp-bundle-section');
     if (bundle) return bundle;
-    // Fallback: nach Plans-formGroup
     const plansList = document.querySelector('#wpp-modal #wpp-plans-list');
     if (plansList) {
       const fg = plansList.closest('.form-group');
@@ -61,13 +61,23 @@
       <div style="color:#166534;font-size:12.5px;margin-bottom:12px;line-height:1.5">
         Wenn aktiv, erstellen KI-Experten in den gew\u00e4hlten Communities organische
         Posts als <strong>Entwurf</strong> \u2014 du gibst sie frei. Max. 1 Lauf pro Plugin/Woche.
+        Ein automatischer Themen-Check verhindert unpassende Posts.
       </div>
       <div id="wpp-promote-body" style="display:none">
-        <label class="form-label" style="font-weight:600;font-size:13px;display:block;margin-bottom:4px">
-          Ab wann bewerben? <span style="font-weight:400;color:#64748b">(leer = sofort)</span>
-        </label>
-        <input type="datetime-local" id="wpp-promote-start" class="form-input"
-               style="width:100%;font-size:14px;margin-bottom:12px">
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+          <div style="flex:1;min-width:140px">
+            <label class="form-label" style="font-weight:600;font-size:13px;display:block;margin-bottom:4px">
+              Ab wann? <span style="font-weight:400;color:#64748b">(leer = sofort)</span>
+            </label>
+            <input type="datetime-local" id="wpp-promote-start" class="form-input" style="width:100%;font-size:14px">
+          </div>
+          <div style="flex:1;min-width:140px">
+            <label class="form-label" style="font-weight:600;font-size:13px;display:block;margin-bottom:4px">
+              Bis wann? <span style="font-weight:400;color:#64748b">(leer = unbegrenzt)</span>
+            </label>
+            <input type="datetime-local" id="wpp-promote-end" class="form-input" style="width:100%;font-size:14px">
+          </div>
+        </div>
         <label class="form-label" style="font-weight:600;font-size:13px;display:block;margin-bottom:6px">
           In welchen Communities?
         </label>
@@ -84,6 +94,10 @@
       document.getElementById('wpp-promote-body').style.display = chk.checked ? 'block' : 'none';
       updateHint();
     };
+    const endInput = document.getElementById('wpp-promote-end');
+    const startInput = document.getElementById('wpp-promote-start');
+    if (endInput) endInput.onchange = updateHint;
+    if (startInput) startInput.onchange = updateHint;
 
     await populateWebapps();
     return true;
@@ -122,14 +136,21 @@
     const hint = document.getElementById('wpp-promote-hint');
     const chk = document.getElementById('wpp-promote-enabled');
     if (!hint || !chk) return;
-    if (chk.checked && getSelectedWids().length === 0) {
-      hint.textContent = '\u26a0\ufe0f Aktiv, aber keine Community gew\u00e4hlt \u2014 es passiert nichts.';
-    } else {
-      hint.textContent = '';
+    if (!chk.checked) { hint.textContent = ''; return; }
+
+    const start = document.getElementById('wpp-promote-start');
+    const end = document.getElementById('wpp-promote-end');
+    if (start && end && start.value && end.value && end.value <= start.value) {
+      hint.textContent = '\u26a0\ufe0f Das Ende muss nach dem Start liegen.';
+      return;
     }
+    if (getSelectedWids().length === 0) {
+      hint.textContent = '\u26a0\ufe0f Aktiv, aber keine Community gew\u00e4hlt \u2014 es passiert nichts.';
+      return;
+    }
+    hint.textContent = '';
   }
 
-  // datetime-local braucht "YYYY-MM-DDTHH:MM"; DB liefert "YYYY-MM-DD HH:MM:SS"
   function toLocalInput(dbVal) {
     if (!dbVal) return '';
     const s = String(dbVal).replace(' ', 'T');
@@ -159,9 +180,12 @@
             && document.getElementById(SECTION_ID)) {
           const chk = document.getElementById('wpp-promote-enabled');
           const start = document.getElementById('wpp-promote-start');
-          body.promote_enabled = chk && chk.checked ? 1 : 0;
-          body.promote_start_at = (chk && chk.checked && start) ? fromLocalInput(start.value) : null;
-          body.promote_webapp_ids = (chk && chk.checked) ? getSelectedWids() : [];
+          const end = document.getElementById('wpp-promote-end');
+          const on = chk && chk.checked;
+          body.promote_enabled = on ? 1 : 0;
+          body.promote_start_at = (on && start) ? fromLocalInput(start.value) : null;
+          body.promote_end_at = (on && end) ? fromLocalInput(end.value) : null;
+          body.promote_webapp_ids = on ? getSelectedWids() : [];
         }
         return orig(path, body);
       };
@@ -184,18 +208,23 @@
     const title = document.getElementById('wpp-modal-title');
     const chk = document.getElementById('wpp-promote-enabled');
     const start = document.getElementById('wpp-promote-start');
+    const end = document.getElementById('wpp-promote-end');
     const body = document.getElementById('wpp-promote-body');
     if (!title || !chk) return;
 
-    if (title.textContent.indexOf('bearbeiten') < 0) {
+    const reset = () => {
       chk.checked = false;
       if (body) body.style.display = 'none';
       if (start) start.value = '';
+      if (end) end.value = '';
+    };
+
+    if (title.textContent.indexOf('bearbeiten') < 0) {
+      reset();
       await populateWebapps([]);
       return;
     }
 
-    // Edit: warte auf Slug
     let attempts = 0;
     const waitForSlug = () => new Promise((resolve) => {
       const tick = () => {
@@ -208,7 +237,7 @@
     });
 
     const slug = await waitForSlug();
-    if (!slug) { await populateWebapps([]); return; }
+    if (!slug) { reset(); await populateWebapps([]); return; }
 
     try {
       const r = await API.get('/superadmin/wp-plugins');
@@ -218,14 +247,14 @@
         chk.checked = true;
         if (body) body.style.display = 'block';
         if (start) start.value = toLocalInput(cur.promote_start_at);
+        if (end) end.value = toLocalInput(cur.promote_end_at);
         await populateWebapps(cur.promote_webapp_ids || []);
       } else {
-        chk.checked = false;
-        if (body) body.style.display = 'none';
-        if (start) start.value = '';
+        reset();
         await populateWebapps([]);
       }
     } catch (e) {
+      reset();
       await populateWebapps([]);
     }
   }
@@ -253,5 +282,5 @@
     }
   }, true);
 
-  console.log('[wpp-promote-patch v1.0] loaded');
+  console.log('[wpp-promote-patch v1.1] loaded');
 })();
