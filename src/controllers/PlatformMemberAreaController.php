@@ -1,11 +1,14 @@
 <?php
 /**
- * glulando.de — PlatformMemberAreaController v1.4 (2026-05-30)
+ * glulando.de — PlatformMemberAreaController v1.5 (2026-05-30)
  *
  * Tenant-loser Mitgliederbereich auf der Hauptdomain glulando.de fuer
  * DS24-Marktplatz-Kaeufer, die KEINE Community wollen. Konsumiert die
  * bestehenden Kurse aus `courses` (webapp_id=1) + native Module/Lektionen.
  *
+ * v1.5: + Login-Nachweis. Jeder erfolgreiche Login schreibt einen Eintrag in
+ *       `member_login_log` (user_id, email, ip, ua, zeit). Sichtbar im
+ *       SuperAdmin-Dashboard. logLogin() fehlertolerant (Login bricht nie ab).
  * v1.4: + "Weitere Kurse" (Upsell): courseList() laedt zusaetzlich alle
  *       published Kurse auf webapp_id=1, die der User noch NICHT hat, als
  *       $moreCourses. + courseInfo($slug): Mini-Verkaufsseite (sales_headline,
@@ -83,6 +86,7 @@ class PlatformMemberAreaController
         }
 
         $this->db->execute("UPDATE users SET last_login_at = NOW() WHERE id = ?", [$user->id]);
+        $this->logLogin($user);
 
         $this->setCookie($this->auth->createAccessToken($user));
         $refresh = $this->auth->createRefreshTokenWithTtl((int)$user->id, self::REFRESH_TTL);
@@ -340,6 +344,32 @@ class PlatformMemberAreaController
     }
 
     // ── Helpers ────────────────────────────────────────────────────
+
+    /**
+     * v1.5: Login-Nachweis. Fehlertolerant — ein DB-Problem darf den Login
+     * niemals blockieren.
+     */
+    private function logLogin(object $user): void
+    {
+        try {
+            $ip = $_SERVER['HTTP_CF_CONNECTING_IP']
+                ?? $_SERVER['HTTP_X_FORWARDED_FOR']
+                ?? $_SERVER['REMOTE_ADDR']
+                ?? null;
+            if ($ip !== null) { $ip = substr(trim(explode(',', $ip)[0]), 0, 45); }
+            $ua = isset($_SERVER['HTTP_USER_AGENT'])
+                ? substr((string)$_SERVER['HTTP_USER_AGENT'], 0, 255)
+                : null;
+
+            $this->db->execute(
+                "INSERT INTO member_login_log (user_id, email, ip_address, user_agent)
+                 VALUES (?, ?, ?, ?)",
+                [(int)$user->id, (string)$user->email, $ip, $ua]
+            );
+        } catch (\Throwable $e) {
+            // bewusst geschluckt
+        }
+    }
 
     private function currentUser(): ?object
     {
