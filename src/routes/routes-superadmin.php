@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando - SuperAdmin Routes v18.5
+ * glulando - SuperAdmin Routes v18.6
+ * v18.6 30.05.2026: + GET /member-logins (Login-Nachweis Mitgliederbereich,
+ *      MemberLoginLogController). Quelle: member_login_log.
  * v18.5 30.05.2026: + GET /wp-plugins/promotable-webapps (eigene Communities
  *      zur Promote-Auswahl). Promote-Felder werden via bestehendem PATCH
  *      /wp-plugins/{id} gespeichert (WpPluginController v1.6).
@@ -43,6 +45,7 @@ use Glulando\Controllers\FeatureLaunchController;
 use Glulando\Controllers\PartnerReferralMapController;
 use Glulando\Controllers\SuperAdminTenantPanelController;
 use Glulando\Controllers\SuperAdminPartnerController;
+use Glulando\Controllers\MemberLoginLogController;
 use Glulando\Controllers\WpPluginController;
 use Glulando\Controllers\WpPluginLicenseAdminController;
 use Glulando\Controllers\WpPluginTrialController;
@@ -75,6 +78,9 @@ return function ($router) {
                 'last7'  => $last7,
             ]);
         });
+
+        // v18.6: Login-Nachweis Mitgliederbereich (glulando.de/mitglied)
+        $r->get('/member-logins', [MemberLoginLogController::class, 'index']);
 
         $r->get('/tenants', [SuperAdminController::class, 'tenants']);
         $r->post('/tenants', [SuperAdminController::class, 'createTenant']);
