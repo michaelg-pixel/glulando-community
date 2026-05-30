@@ -1,0 +1,282 @@
+<?php
+/**
+ * glulando.de — PlatformMemberAreaController v1.0 (2026-05-30)
+ *
+ * Tenant-loser Mitgliederbereich auf der Hauptdomain glulando.de fuer
+ * DS24-Marktplatz-Kaeufer, die KEINE Community wollen. Konsumiert die
+ * bestehenden Kurse aus `courses` (webapp_id=1) + native Module/Lektionen.
+ *
+ * Routen (host-fest glulando.de, SSR — Dispatch in index.php):
+ *   GET  /mitglied              -> Login-Seite
+ *   POST /mitglied/login        -> Login verarbeiten (Cookie-JWT)
+ *   GET  /mitglied/logout       -> Logout
+ *   GET  /mitglied/kurse        -> gekaufte Kurse des Users
+ *   GET  /mitglied/kurs/{slug}  -> Lektions-Player
+ *
+ * Auth: System ist JWT (HS256). SSR schickt keinen Bearer-Header wie die SPA,
+ * darum wird der Access-JWT zusaetzlich als httpOnly-Cookie `gl_member`
+ * (path=/, domain=.glulando.de) gesetzt und hier validiert.
+ * Kontext fest auf Master-Webapp (ID 1).
+ */
+
+namespace Glulando\Controllers;
+
+use Glulando\Core\Auth;
+use Glulando\Core\Database;
+
+class PlatformMemberAreaController
+{
+    private Database $db;
+    private Auth $auth;
+    private const MASTER_WEBAPP_ID = 1;
+    private const COOKIE = 'gl_member';
+
+    public function __construct()
+    {
+        $this->db   = Database::getInstance();
+        $this->auth = new Auth();
+    }
+
+    // ── Routing-Einstieg ───────────────────────────────────────────
+    public function loginPage(): void
+    {
+        // Bereits eingeloggt -> direkt zur Kursliste
+        if ($this->currentUser()) { $this->redirect('/mitglied/kurse'); return; }
+        $error = '';
+        $this->view('mitglied-login', ['error' => $error]);
+    }
+
+    public function doLogin(): void
+    {
+        $email = strtolower(trim((string)($_POST['email'] ?? '')));
+        $pass  = (string)($_POST['password'] ?? '');
+
+        if ($email === '' || $pass === '') {
+            $this->view('mitglied-login', ['error' => 'Bitte E-Mail und Passwort eingeben.']);
+            return;
+        }
+
+        $tenantId = $this->masterTenantId();
+        $user = $this->db->queryOne(
+            "SELECT * FROM users WHERE email = ? AND tenant_id = ? LIMIT 1",
+            [$email, $tenantId]
+        );
+
+        if (!$user || empty($user->password) || !$this->auth->verifyPassword($pass, $user->password)) {
+            $this->view('mitglied-login', ['error' => 'Ung&uuml;ltige Anmeldedaten.']);
+            return;
+        }
+        if (!empty($user->email_verified_at) === false && $user->email_verified_at === null) {
+            // email_verified_at NULL = noch nicht bestaetigt
+            $this->view('mitglied-login', ['error' => 'Bitte best&auml;tige zuerst deine E-Mail-Adresse.']);
+            return;
+        }
+
+        $this->db->execute("UPDATE users SET last_login_at = NOW() WHERE id = ?", [$user->id]);
+
+        $jwt = $this->auth->createAccessToken($user);
+        $this->setCookie($jwt);
+        $this->redirect('/mitglied/kurse');
+    }
+
+    public function logout(): void
+    {
+        $this->clearCookie();
+        $this->redirect('/mitglied');
+    }
+
+    public function courseList(): void
+    {
+        $user = $this->currentUser();
+        if (!$user) { $this->redirect('/mitglied'); return; }
+        $uid = (int)$user->sub;
+
+        $courses = $this->db->query(
+            "SELECT c.id, c.title, c.slug, c.description, c.thumbnail_url,
+                    (SELECT COUNT(*) FROM course_videos WHERE course_id = c.id) AS lesson_count,
+                    e.enrolled_at
+             FROM course_enrollments e
+             JOIN courses c ON c.id = e.course_id
+             WHERE e.user_id = ? AND e.status = 'active' AND c.webapp_id = ?
+             ORDER BY e.enrolled_at DESC",
+            [$uid, self::MASTER_WEBAPP_ID]
+        );
+
+        foreach ($courses as $c) {
+            $c->progress_pct = $this->calcProgress((int)$c->id, $uid);
+        }
+
+        $this->view('mitglied-kurse', [
+            'user'    => $user,
+            'courses' => $courses,
+        ]);
+    }
+
+    public function coursePlayer(string $slug): void
+    {
+        $user = $this->currentUser();
+        if (!$user) { $this->redirect('/mitglied'); return; }
+        $uid = (int)$user->sub;
+        $slug = trim($slug);
+
+        $course = $this->db->queryOne(
+            "SELECT id, title, slug, description, thumbnail_url
+             FROM courses WHERE webapp_id = ? AND slug = ? AND status = 'published'",
+            [self::MASTER_WEBAPP_ID, $slug]
+        );
+        if (!$course) { $this->notFound(); return; }
+
+        $enrollment = $this->db->queryOne(
+            "SELECT id, enrolled_at FROM course_enrollments
+             WHERE course_id = ? AND user_id = ? AND status = 'active'",
+            [$course->id, $uid]
+        );
+        if (!$enrollment) {
+            // Kein Zugriff -> zurueck zur Liste (Kauf laeuft ueber DS24, nicht hier)
+            $this->redirect('/mitglied/kurse');
+            return;
+        }
+
+        $modules = $this->db->query(
+            "SELECT id, title, description, sort_order, drip_type, drip_days, fixed_unlock_date
+             FROM course_modules WHERE course_id = ? ORDER BY sort_order ASC, id ASC",
+            [$course->id]
+        );
+
+        // COLLATE-Fix wie in MemberCourseController: video_id ist utf8mb4_general_ci
+        $lessons = $this->db->query(
+            "SELECT v.id, v.module_id, v.title, v.description, v.video_url,
+                    v.thumbnail_url, v.sort_order, v.is_free_preview, v.drip_days,
+                    v.duration_seconds,
+                    (SELECT 1 FROM course_progress
+                     WHERE video_id = CAST(v.id AS CHAR) COLLATE utf8mb4_general_ci
+                       AND user_id = ? AND course_id = ? AND completed = 1 LIMIT 1) AS completed
+             FROM course_videos v
+             WHERE v.course_id = ? ORDER BY v.sort_order ASC, v.id ASC",
+            [$uid, $course->id, $course->id]
+        );
+
+        $enrolledAt = strtotime((string)$enrollment->enrolled_at);
+        $now = time();
+        $prevUnlock = $enrolledAt;
+        foreach ($modules as $m) {
+            $unlockAt = $this->moduleUnlock($m, $enrolledAt, $prevUnlock);
+            $m->unlocked  = $unlockAt <= $now;
+            $m->unlock_at = $unlockAt > $now ? date('c', $unlockAt) : null;
+            $m->lessons   = [];
+            $prevUnlock = $unlockAt;
+            foreach ($lessons as $l) {
+                if ((int)$l->module_id !== (int)$m->id) continue;
+                $lUnlock = $unlockAt + ((int)$l->drip_days * 86400);
+                $l->unlocked  = $m->unlocked && $lUnlock <= $now;
+                $l->unlock_at = $lUnlock > $now ? date('c', $lUnlock) : null;
+                $l->completed = !empty($l->completed);
+                $m->lessons[] = $l;
+            }
+        }
+
+        $this->view('mitglied-kurs', [
+            'user'         => $user,
+            'course'       => $course,
+            'modules'      => $modules,
+            'progress_pct' => $this->calcProgress((int)$course->id, $uid),
+        ]);
+    }
+
+    // ── Helpers ────────────────────────────────────────────────────
+    private function currentUser(): ?object
+    {
+        $token = $_COOKIE[self::COOKIE] ?? '';
+        if ($token === '') return null;
+        $payload = $this->auth->validateAccessToken($token);
+        if (!$payload || empty($payload->sub)) return null;
+        return $payload; // ->sub, ->tid, ->role
+    }
+
+    private function masterTenantId(): int
+    {
+        $row = $this->db->queryOne(
+            "SELECT tenant_id FROM webapps WHERE id = ?",
+            [self::MASTER_WEBAPP_ID]
+        );
+        return (int)($row->tenant_id ?? 1);
+    }
+
+    private function calcProgress(int $courseId, int $uid): int
+    {
+        $total = $this->db->queryOne("SELECT COUNT(*) AS n FROM course_videos WHERE course_id = ?", [$courseId]);
+        $totalN = (int)($total->n ?? 0);
+        if ($totalN === 0) return 0;
+        $done = $this->db->queryOne(
+            "SELECT COUNT(*) AS n FROM course_progress
+             WHERE user_id = ? AND course_id = ? AND completed = 1",
+            [$uid, $courseId]
+        );
+        return (int)round((int)($done->n ?? 0) / $totalN * 100);
+    }
+
+    private function moduleUnlock(object $m, int $enrolledAt, int $prevUnlock): int
+    {
+        $days = (int)($m->drip_days ?? 0);
+        switch ($m->drip_type ?? 'immediate') {
+            case 'days_after_enrollment': return $enrolledAt + $days * 86400;
+            case 'days_after_previous':   return $prevUnlock + $days * 86400;
+            case 'fixed_date':
+                $fixed = $m->fixed_unlock_date ?? null;
+                if ($fixed) { $ts = strtotime((string)$fixed); if ($ts !== false) return $ts; }
+                return $enrolledAt;
+            default: return $enrolledAt;
+        }
+    }
+
+    private function setCookie(string $jwt): void
+    {
+        setcookie(self::COOKIE, $jwt, [
+            'expires'  => time() + 3600,
+            'path'     => '/',
+            'domain'   => '.glulando.de',
+            'secure'   => true,
+            'httponly' => true,
+            'samesite' => 'Lax',
+        ]);
+    }
+
+    private function clearCookie(): void
+    {
+        setcookie(self::COOKIE, '', [
+            'expires'  => time() - 3600,
+            'path'     => '/',
+            'domain'   => '.glulando.de',
+            'secure'   => true,
+            'httponly' => true,
+            'samesite' => 'Lax',
+        ]);
+    }
+
+    private function view(string $name, array $data = []): void
+    {
+        extract($data, EXTR_SKIP);
+        http_response_code(200);
+        header('Content-Type: text/html; charset=utf-8');
+        header('X-Robots-Tag: noindex, nofollow');
+        require __DIR__ . '/../../public/views/' . $name . '.php';
+    }
+
+    private function redirect(string $to): void
+    {
+        header('Location: https://glulando.de' . $to, true, 302);
+    }
+
+    private function notFound(): void
+    {
+        http_response_code(404);
+        header('Content-Type: text/html; charset=utf-8');
+        echo "<!DOCTYPE html><html lang='de'><head><meta charset='UTF-8'>"
+           . "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+           . "<title>Nicht gefunden</title></head><body style='font-family:sans-serif;"
+           . "text-align:center;padding:60px 20px;color:#1e293b'>"
+           . "<h1 style='font-size:22px'>Kurs nicht gefunden</h1>"
+           . "<p style='color:#64748b'><a href='/mitglied/kurse' style='color:#4f46e5'>"
+           . "&larr; Zu deinen Kursen</a></p></body></html>";
+    }
+}
