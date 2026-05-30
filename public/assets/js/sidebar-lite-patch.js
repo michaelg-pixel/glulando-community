@@ -1,5 +1,10 @@
 /**
- * glulando — Sidebar Lite Patch v2.14 (26.05.2026)
+ * glulando — Sidebar Lite Patch v2.15 (30.05.2026)
+ * v2.15: + SuperAdmin-Link "Login-Nachweis" (/superadmin/member-logins) nach
+ *        "Kunden". Dieser Patch baut die .sidebar-nav komplett neu (last-write-
+ *        wins ueber app.js), daher MUSS der Link hier stehen, sonst erscheint
+ *        er weder Desktop noch im Mobile-Drawer (superadmin-mobile-sidebar-fix
+ *        nutzt dieselbe native Nav).
  * v2.14: cleanupMemberLeaks entfernte die injizierten Spaces-Links (/spaces/:id
  *        aus community-spaces-sidebar-icons.js) → "SPACES"-Sektion blieb leer im
  *        Burger-Drawer. Jetzt: /spaces + /spaces/:id + alle Links innerhalb einer
@@ -80,6 +85,7 @@
             return '<div class="sidebar-section"><span>' + icon('zap') + ' PLATTFORM</span></div>' +
                 lnk('/superadmin', 'chart', 'Dashboard') +
                 lnk('/superadmin/tenants', 'users', 'Kunden') +
+                lnk('/superadmin/member-logins', 'eye', 'Login-Nachweis') +
                 lnk('/superadmin/finance', 'dollar', 'Plans & Billing') +
                 lnk('/superadmin/features', 'settings', 'Angebote / Features') +
                 lnk('/superadmin/providers', 'plug', 'AI-Fallback') +
@@ -236,5 +242,5 @@
         setTimeout(rebuildSidebar, 50);
     });
 
-    console.log('[Sidebar-Lite] v2.14 \u2014 Spaces-Links im Drawer geschuetzt');
+    console.log('[Sidebar-Lite] v2.15 \u2014 + Login-Nachweis-Link');
 })();
