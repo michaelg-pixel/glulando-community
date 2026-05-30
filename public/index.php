@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Application Entry Point v3.31
+ * glulando.de — Application Entry Point v3.32
+ * v3.32 30.05.2026: + Route /mitglied/kurs/{slug}/info (courseInfo,
+ *         Mini-Verkaufsseite fuer noch nicht gekaufte Kurse) — eingefuegt
+ *         VOR der Player-Route /kurs/{slug}, damit der Player-Regex den
+ *         /info-Pfad nicht schluckt (spezifisch vor allgemein).
  * v3.31 30.05.2026: + Mitglied-Fortschritt POST /mitglied/lektion/{id}/complete
  *         (markLesson, JSON) ergaenzt — vor Player-Route. Cookie-JWT-Auth.
  * v3.30 30.05.2026: + Mitgliederbereich Dispatch fuer /mitglied/* via
@@ -303,18 +307,23 @@ if ($host === 'glulando.de' || $host === 'www.glulando.de') {
 }
 
 // ══════════════════════════════════════════════════════════════════
-// v3.30/v3.31 — MITGLIEDERBEREICH (nur Marketing-Domain glulando.de)
+// v3.30/v3.31/v3.32 — MITGLIEDERBEREICH (nur Marketing-Domain glulando.de)
 // Tenant-loser Login + Kursbereich fuer DS24-Marktplatz-Kaeufer ohne
 // Community. Delegiert komplett an PlatformMemberAreaController (SSR).
 // Liegt im Marketing-Host-Block (host-fest), daher vor Tenant-Resolution.
-// Reihenfolge: lektion/{id}/complete (POST) -> Player (/kurs/{slug}) ->
-// /kurse -> /logout -> POST /login -> GET /mitglied (spezifisch vor allgemein).
+// Reihenfolge: lektion/{id}/complete (POST) -> Verkaufsseite (/kurs/{slug}/info)
+// -> Player (/kurs/{slug}) -> /kurse -> /logout -> POST /login ->
+// GET /mitglied (spezifisch vor allgemein).
 // ══════════════════════════════════════════════════════════════════
 if ($host === 'glulando.de' || $host === 'www.glulando.de') {
     if (preg_match('#^/mitglied/lektion/([0-9]+)/complete$#', $path, $mL)
         && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         try { (new \Glulando\Controllers\PlatformMemberAreaController())->markLesson((int)$mL[1]); exit; }
         catch (\Throwable $e) { error_log('[Mitglied markLesson] ' . $e->getMessage()); }
+    }
+    if (preg_match('#^/mitglied/kurs/([a-z0-9][a-z0-9\-]{0,200})/info$#i', $path, $mI)) {
+        try { (new \Glulando\Controllers\PlatformMemberAreaController())->courseInfo(strtolower($mI[1])); exit; }
+        catch (\Throwable $e) { error_log('[Mitglied courseInfo] ' . $e->getMessage()); }
     }
     if (preg_match('#^/mitglied/kurs/([a-z0-9][a-z0-9\-]{0,200})$#i', $path, $mK)) {
         try { (new \Glulando\Controllers\PlatformMemberAreaController())->coursePlayer(strtolower($mK[1])); exit; }
