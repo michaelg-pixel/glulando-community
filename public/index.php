@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando.de — Application Entry Point v3.29
+ * glulando.de — Application Entry Point v3.30
+ * v3.30 30.05.2026: + Mitgliederbereich Dispatch fuer /mitglied/* via
+ *         PlatformMemberAreaController (SSR, nur glulando.de-Host). Tenant-
+ *         loser Login + Kursliste + Player fuer DS24-Marktplatz-Kaeufer ohne
+ *         Community. Liegt im Marketing-Host-Block, daher vor Tenant-
+ *         Resolution — analog Ratgeber/Community-Layer. Routen-Reihenfolge:
+ *         Player (/kurs/{slug}) vor /kurse vor /logout vor POST /login vor
+ *         GET /mitglied. Eigener Cookie-JWT (gl_member), noindex.
  * v3.29 26.05.2026: + Public Community Layer Dispatch fuer /c/{tenant} und
  *         /c/{tenant}/{id}-{slug} via CommunityPublicController (SSR, nur
  *         glulando.de-Host, oeffentliches read-only Schaufenster der Tenant-
@@ -290,6 +297,37 @@ if ($host === 'glulando.de' || $host === 'www.glulando.de') {
     if (preg_match('#^/c/([a-z0-9][a-z0-9\-]{1,100})/?$#i', $path, $cS)) {
         try { (new \Glulando\Controllers\CommunityPublicController())->hub(strtolower($cS[1])); exit; }
         catch (\Throwable $e) { error_log('[CommunityPublic hub] ' . $e->getMessage()); }
+    }
+}
+
+// ══════════════════════════════════════════════════════════════════
+// v3.30 — MITGLIEDERBEREICH (nur Marketing-Domain glulando.de)
+// Tenant-loser Login + Kursbereich fuer DS24-Marktplatz-Kaeufer ohne
+// Community. Delegiert komplett an PlatformMemberAreaController (SSR).
+// Liegt im Marketing-Host-Block (host-fest), daher vor Tenant-Resolution.
+// Reihenfolge: Player (/kurs/{slug}) zuerst, dann /kurse, /logout, POST
+// /login, zuletzt GET /mitglied (sonst greift die kuerzere Route zuerst).
+// ══════════════════════════════════════════════════════════════════
+if ($host === 'glulando.de' || $host === 'www.glulando.de') {
+    if (preg_match('#^/mitglied/kurs/([a-z0-9][a-z0-9\-]{0,200})$#i', $path, $mK)) {
+        try { (new \Glulando\Controllers\PlatformMemberAreaController())->coursePlayer(strtolower($mK[1])); exit; }
+        catch (\Throwable $e) { error_log('[Mitglied player] ' . $e->getMessage()); }
+    }
+    if ($path === '/mitglied/kurse') {
+        try { (new \Glulando\Controllers\PlatformMemberAreaController())->courseList(); exit; }
+        catch (\Throwable $e) { error_log('[Mitglied kurse] ' . $e->getMessage()); }
+    }
+    if ($path === '/mitglied/logout') {
+        try { (new \Glulando\Controllers\PlatformMemberAreaController())->logout(); exit; }
+        catch (\Throwable $e) { error_log('[Mitglied logout] ' . $e->getMessage()); }
+    }
+    if ($path === '/mitglied/login' && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+        try { (new \Glulando\Controllers\PlatformMemberAreaController())->doLogin(); exit; }
+        catch (\Throwable $e) { error_log('[Mitglied login] ' . $e->getMessage()); }
+    }
+    if ($path === '/mitglied' || $path === '/mitglied/' || $path === '/mitglied/login') {
+        try { (new \Glulando\Controllers\PlatformMemberAreaController())->loginPage(); exit; }
+        catch (\Throwable $e) { error_log('[Mitglied login-page] ' . $e->getMessage()); }
     }
 }
 
