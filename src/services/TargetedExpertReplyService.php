@@ -1,7 +1,10 @@
 <?php
 /**
- * glulando.de — TargetedExpertReplyService v1.1
+ * glulando.de — TargetedExpertReplyService v1.2
  *
+ * v1.2 (2026-05-30): + CommunityEventContextService. Bei Event-/Termin-Fragen
+ *      (auch per @-Mention) bekommt der Experte echte Kalenderdaten -> keine
+ *      Termin-Halluzination.
  * v1.1 (2026-05-30): FIX fehlender Kontext bei Reply auf Kommentar. Wenn der
  *      User auf einen bestehenden Kommentar antwortet (parent_id gesetzt) und
  *      sich darauf bezieht ("erklaer mir step 3"), wurde bisher NUR der
@@ -71,6 +74,13 @@ class TargetedExpertReplyService
         try {
             $sys .= OfferContextHelper::getOfferBlock($webappId);
         } catch (\Throwable $e) {}
+
+        // v1.2: Echte Eventtermine bei Event-/Termin-Fragen (gegen Halluzination).
+        try {
+            if (CommunityEventContextService::isEventQuestion((string)$comment->content)) {
+                $sys .= (new CommunityEventContextService())->buildEventBlock($webappId);
+            }
+        } catch (\Throwable $e) { error_log("[TargetedExpertReply] EventContext: " . $e->getMessage()); }
 
         try {
             $personaType = ($agent->agent_role === 'coach' || $agent->agent_role === 'main_coach') ? 'coach' : 'expert';
