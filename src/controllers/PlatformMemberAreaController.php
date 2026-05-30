@@ -1,10 +1,15 @@
 <?php
 /**
- * glulando.de — PlatformMemberAreaController v1.0 (2026-05-30)
+ * glulando.de — PlatformMemberAreaController v1.1 (2026-05-30)
  *
  * Tenant-loser Mitgliederbereich auf der Hauptdomain glulando.de fuer
  * DS24-Marktplatz-Kaeufer, die KEINE Community wollen. Konsumiert die
  * bestehenden Kurse aus `courses` (webapp_id=1) + native Module/Lektionen.
+ *
+ * v1.1: Bug-Check — email_verified_at-Check vereinfacht (war doppelt
+ *       verschachtelt); exit nach jedem redirect() (sonst laeuft Code nach
+ *       dem Location-Header weiter).
+ * v1.0: Initial
  *
  * Routen (host-fest glulando.de, SSR — Dispatch in index.php):
  *   GET  /mitglied              -> Login-Seite
@@ -42,8 +47,7 @@ class PlatformMemberAreaController
     {
         // Bereits eingeloggt -> direkt zur Kursliste
         if ($this->currentUser()) { $this->redirect('/mitglied/kurse'); return; }
-        $error = '';
-        $this->view('mitglied-login', ['error' => $error]);
+        $this->view('mitglied-login', ['error' => '']);
     }
 
     public function doLogin(): void
@@ -66,8 +70,8 @@ class PlatformMemberAreaController
             $this->view('mitglied-login', ['error' => 'Ung&uuml;ltige Anmeldedaten.']);
             return;
         }
-        if (!empty($user->email_verified_at) === false && $user->email_verified_at === null) {
-            // email_verified_at NULL = noch nicht bestaetigt
+        // email_verified_at NULL = noch nicht bestaetigt
+        if ($user->email_verified_at === null) {
             $this->view('mitglied-login', ['error' => 'Bitte best&auml;tige zuerst deine E-Mail-Adresse.']);
             return;
         }
@@ -265,6 +269,7 @@ class PlatformMemberAreaController
     private function redirect(string $to): void
     {
         header('Location: https://glulando.de' . $to, true, 302);
+        exit;
     }
 
     private function notFound(): void
