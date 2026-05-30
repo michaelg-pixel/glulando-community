@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Course Payment Service v1.0
+ * glulando.de — Course Payment Service v1.1
  *
  * Behandelt Digistore24-Kaeufe von Videokursen + Bundles:
  *  - Resolved Produkt-ID gegen courses.digistore_product_id und
@@ -9,6 +9,12 @@
  *  - Schreibt course_enrollments (bei Bundle: pro enthaltenem Kurs einen)
  *  - Generiert Auto-Login-Token (course_access_tokens)
  *  - Versendet Welcome-Email via Mailjet mit Link zur Dankesseite
+ *
+ * v1.1: Master-Webapp (1) = tenant-loser Mitgliederbereich auf der
+ *       Hauptdomain. Welcome-Mail verlinkt dann auf
+ *       https://glulando.de/mitglied (Login mit E-Mail + Temp-Passwort
+ *       aus der Mail) statt auf die Subdomain-Dankesseite. Alle anderen
+ *       Tenants: unveraendert Subdomain-Dankesseite mit Auto-Login-Token.
  *
  * Refund: setzt enrollment.status = 'revoked' fuer betroffene Käufe.
  */
@@ -19,6 +25,7 @@ use Glulando\Core\Database;
 class CoursePaymentService
 {
     private Database $db;
+    private const MASTER_WEBAPP_ID = 1;
 
     public function __construct() { $this->db = Database::getInstance(); }
 
@@ -218,9 +225,20 @@ class CoursePaymentService
             $ms = new MailService();
             if (!$ms->isConfigured()) { error_log('[CoursePayment] Mailjet nicht konfiguriert'); return; }
 
-            $subdomain = $this->getSubdomain($resolved['webapp_id']);
-            $base = "https://{$subdomain}.glulando.de";
-            $thankUrl = "{$base}/kurs/danke/" . urlencode($resolved['slug']) . "?token={$token}";
+            // v1.1: Master-Webapp (1) = tenant-loser Mitgliederbereich auf der
+            // Hauptdomain. Link fuehrt zur Login-Seite; der User meldet sich mit
+            // E-Mail + Temp-Passwort (siehe $pwBlock) an und landet auf
+            // /mitglied/kurse. Andere Tenants: Subdomain-Dankesseite mit
+            // Auto-Login-Token wie bisher.
+            if ($resolved['webapp_id'] === self::MASTER_WEBAPP_ID) {
+                $thankUrl = "https://glulando.de/mitglied";
+                $ctaLabel = "\u{1F680} Jetzt einloggen &amp; starten";
+            } else {
+                $subdomain = $this->getSubdomain($resolved['webapp_id']);
+                $base = "https://{$subdomain}.glulando.de";
+                $thankUrl = "{$base}/kurs/danke/" . urlencode($resolved['slug']) . "?token={$token}";
+                $ctaLabel = "\u{1F680} Jetzt zum Kurs";
+            }
 
             $name = trim(($user->first_name ?? '') . ' ' . ($user->last_name ?? '')) ?: 'Hallo';
             $tempPw = $user->_temp_password ?? null;
@@ -247,7 +265,7 @@ class CoursePaymentService
 
     <table cellspacing='0' cellpadding='0' style='margin:24px 0;'><tr>
       <td style='background:#4f46e5;border-radius:8px;padding:14px 28px;'>
-        <a href='{$thankUrl}' style='color:#fff;text-decoration:none;font-weight:600;font-size:16px;'>\u{1F680} Jetzt zum Kurs</a>
+        <a href='{$thankUrl}' style='color:#fff;text-decoration:none;font-weight:600;font-size:16px;'>{$ctaLabel}</a>
       </td>
     </tr></table>
 
