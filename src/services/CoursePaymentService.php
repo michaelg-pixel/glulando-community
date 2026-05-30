@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Course Payment Service v1.1
+ * glulando.de — Course Payment Service v1.2
  *
  * Behandelt Digistore24-Kaeufe von Videokursen + Bundles:
  *  - Resolved Produkt-ID gegen courses.digistore_product_id und
@@ -10,6 +10,11 @@
  *  - Generiert Auto-Login-Token (course_access_tokens)
  *  - Versendet Welcome-Email via Mailjet mit Link zur Dankesseite
  *
+ * v1.2: Neu angelegte Kaeufer bekommen email_verified_at = NOW() +
+ *       signup_source_type = 'digistore24'. Ein DS24-Kauf belegt eine
+ *       echte E-Mail -> Verify ist redundant. Ohne dies wuerde der
+ *       /mitglied-Login (verlangt email_verified_at) den frischen
+ *       Kaeufer trotz korrekter Welcome-Mail abweisen.
  * v1.1: Master-Webapp (1) = tenant-loser Mitgliederbereich auf der
  *       Hauptdomain. Welcome-Mail verlinkt dann auf
  *       https://glulando.de/mitglied (Login mit E-Mail + Temp-Passwort
@@ -176,9 +181,13 @@ class CoursePaymentService
         $name  = trim("{$first} {$last}") ?: 'Kursteilnehmer';
         $tempPw = bin2hex(random_bytes(8));
 
+        // v1.2: email_verified_at = NOW() (DS24-Kauf belegt echte E-Mail) +
+        // signup_source_type = 'digistore24'. Sonst sperrt der /mitglied-Login
+        // den frischen Kaeufer (verlangt email_verified_at != NULL).
         $userId = $this->db->insert(
-            "INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, status, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, 'member', 'active', NOW())",
+            "INSERT INTO users (tenant_id, email, password, name, first_name, last_name,
+                                role, status, email_verified_at, signup_source_type, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, 'member', 'active', NOW(), 'digistore24', NOW())",
             [(int)$tenantRow->tenant_id, $email, password_hash($tempPw, PASSWORD_ARGON2ID), $name, $first, $last]
         );
 
