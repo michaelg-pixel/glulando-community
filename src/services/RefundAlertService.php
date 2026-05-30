@@ -1,12 +1,14 @@
 <?php
 /**
- * glulando.de — RefundAlertService v1.0 (2026-05-30)
+ * glulando.de — RefundAlertService v1.0.1 (2026-05-30)
  *
  * Schickt bei einem Digistore24 Refund/Chargeback eine SOFORT-Warnmail an
  * Michael (platform_admin_emails) — inkl. Login-Nachweis des Kaeufers
  * (Anzahl Logins, erster/letzter Login) als Argumentationshilfe fuer den
  * DS24-Dispute. Reine interne Benachrichtigung: direkter Mailjet-Versand,
  * OHNE Unsubscribe-Footer/Check (das ist keine Marketing-Mail).
+ *
+ * v1.0.1: Fix — '\u2014' stand in einfachen Quotes (Literal statt Gedankenstrich).
  *
  * Aufruf aus BillingController::handleDigistoreRefund() — ganz am Anfang,
  * fehlertolerant in try/catch (darf die Refund-Verarbeitung nie brechen).
@@ -67,9 +69,7 @@ class RefundAlertService
                 ? "<p style='margin:12px 0 0;font-size:13px;color:#047857;'>\u{2705} Der Kunde hat sich nachweislich eingeloggt und die Leistung genutzt \u{2014} starkes Argument fuer den Dispute.</p>"
                 : "";
 
-            $detailUrl = $loginInfo['user_id']
-                ? "https://community.glulando.de/superadmin/member-logins"
-                : "https://community.glulando.de/superadmin/member-logins";
+            $detailUrl = "https://community.glulando.de/superadmin/member-logins";
 
             $html = "<!DOCTYPE html><html lang='de'><head><meta charset='utf-8'></head>"
                 . "<body style='margin:0;padding:0;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,sans-serif;'>"
@@ -104,7 +104,8 @@ class RefundAlertService
      */
     private static function loginProof(Database $db, string $email): array
     {
-        $out = ['found' => false, 'user_id' => null, 'total' => 0, 'first' => '\u2014', 'last' => '\u2014'];
+        $dash = "\u{2014}";
+        $out = ['found' => false, 'user_id' => null, 'total' => 0, 'first' => $dash, 'last' => $dash];
         if ($email === '') return $out;
 
         $u = $db->queryOne("SELECT id FROM users WHERE email = ? LIMIT 1", [$email]);
@@ -137,7 +138,7 @@ class RefundAlertService
 
     private static function fmt($iso): string
     {
-        if (!$iso) return '\u2014';
+        if (!$iso) return "\u{2014}";
         $ts = strtotime((string)$iso);
         return $ts ? date('d.m.Y H:i', $ts) : (string)$iso;
     }
