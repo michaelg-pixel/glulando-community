@@ -1,0 +1,671 @@
+<?php
+/**
+ * glulando.de — PlatformMemberAreaController v1.6 (2026-05-30)
+ *
+ * Tenant-loser Mitgliederbereich auf der Hauptdomain glulando.de fuer
+ * DS24-Marktplatz-Kaeufer, die KEINE Community wollen. Konsumiert die
+ * bestehenden Kurse aus `courses` (webapp_id=1) + native Module/Lektionen.
+ *
+ * v1.6: + Passwort-vergessen-Flow (SSR, eigene Seiten unter /mitglied):
+ *       forgotPage/doForgot (E-Mail anfordern) + resetPage/doReset (neues
+ *       Passwort setzen). Nutzt die BESTEHENDE `password_resets`-Tabelle +
+ *       MailService (Template password_reset, Fallback eigenes HTML). Token:
+ *       random_bytes(32) -> sha256 in DB, Klartext im Link. Rate-Limit + TTL
+ *       aus config/auth.php. Reset-Link zeigt auf /mitglied/reset. Antwort
+ *       immer neutral (keine Account-Enumeration). Master-Tenant-Kontext.
+ * v1.5: + Login-Nachweis (member_login_log), fehlertolerant.
+ * v1.4: + "Weitere Kurse" (Upsell) + courseInfo() Mini-Verkaufsseite.
+ * v1.3: + Refresh-Mechanismus (gl_member_refresh, Token-Rotation).
+ * v1.2: + markLesson() — Fortschritt speichern via Cookie-JWT.
+ * v1.1: Bug-Check — email_verified_at-Check vereinfacht; exit nach redirect().
+ * v1.0: Initial
+ *
+ * Routen (host-fest glulando.de, SSR — Dispatch in index.php):
+ *   GET  /mitglied                       -> Login-Seite
+ *   POST /mitglied/login                 -> Login verarbeiten (Cookie-JWT)
+ *   GET  /mitglied/logout                -> Logout
+ *   GET  /mitglied/passwort-vergessen    -> Reset anfordern (Formular)
+ *   POST /mitglied/passwort-vergessen    -> Reset-Mail versenden
+ *   GET  /mitglied/reset                 -> Neues Passwort (Formular, ?token&email)
+ *   POST /mitglied/reset                 -> Neues Passwort speichern
+ *   GET  /mitglied/kurse                 -> gekaufte + weitere Kurse
+ *   GET  /mitglied/kurs/{slug}           -> Lektions-Player (nur gekauft)
+ *   GET  /mitglied/kurs/{slug}/info      -> Verkaufsseite (nur nicht-gekauft)
+ *   POST /mitglied/lektion/{id}/complete -> Fortschritt speichern (JSON)
+ *
+ * Auth: System ist JWT (HS256). SSR schickt keinen Bearer-Header wie die SPA,
+ * darum wird der Access-JWT zusaetzlich als httpOnly-Cookie `gl_member`
+ * (path=/, domain=.glulando.de) gesetzt und hier validiert. Refresh ueber
+ * gl_member_refresh (refresh_tokens-Tabelle). Kontext fest auf Master-Webapp.
+ */
+
+namespace Glulando\Controllers;
+
+use Glulando\Core\Auth;
+use Glulando\Core\Database;
+use Glulando\Services\MailService;
+
+class PlatformMemberAreaController
+{
+    private Database $db;
+    private Auth $auth;
+    private const MASTER_WEBAPP_ID = 1;
+    private const COOKIE  = 'gl_member';
+    private const RCOOKIE = 'gl_member_refresh';
+    private const REFRESH_TTL = 604800; // 7 Tage
+
+    public function __construct()
+    {
+        $this->db   = Database::getInstance();
+        $this->auth = new Auth();
+    }
+
+    // ── Routing-Einstieg ───────────────────────────────────────────
+    public function loginPage(): void
+    {
+        if ($this->currentUser()) { $this->redirect('/mitglied/kurse'); return; }
+        $this->view('mitglied-login', ['error' => '']);
+    }
+
+    public function doLogin(): void
+    {
+        $email = strtolower(trim((string)($_POST['email'] ?? '')));
+        $pass  = (string)($_POST['password'] ?? '');
+
+        if ($email === '' || $pass === '') {
+            $this->view('mitglied-login', ['error' => 'Bitte E-Mail und Passwort eingeben.']);
+            return;
+        }
+
+        $tenantId = $this->masterTenantId();
+        $user = $this->db->queryOne(
+            "SELECT * FROM users WHERE email = ? AND tenant_id = ? LIMIT 1",
+            [$email, $tenantId]
+        );
+
+        if (!$user || empty($user->password) || !$this->auth->verifyPassword($pass, $user->password)) {
+            $this->view('mitglied-login', ['error' => 'Ung&uuml;ltige Anmeldedaten.']);
+            return;
+        }
+        if ($user->email_verified_at === null) {
+            $this->view('mitglied-login', ['error' => 'Bitte best&auml;tige zuerst deine E-Mail-Adresse.']);
+            return;
+        }
+
+        $this->db->execute("UPDATE users SET last_login_at = NOW() WHERE id = ?", [$user->id]);
+        $this->logLogin($user);
+
+        $this->setCookie($this->auth->createAccessToken($user));
+        $refresh = $this->auth->createRefreshTokenWithTtl((int)$user->id, self::REFRESH_TTL);
+        $this->setRefreshCookie($refresh);
+        $this->redirect('/mitglied/kurse');
+    }
+
+    public function logout(): void
+    {
+        $rt = $_COOKIE[self::RCOOKIE] ?? '';
+        if ($rt !== '') { try { $this->auth->revokeRefreshToken($rt); } catch (\Throwable $e) {} }
+        $this->clearCookie();
+        $this->clearRefreshCookie();
+        $this->redirect('/mitglied');
+    }
+
+    // ── Passwort vergessen (v1.6) ──────────────────────────────────
+
+    /** GET /mitglied/passwort-vergessen — Formular */
+    public function forgotPage(): void
+    {
+        $this->view('mitglied-passwort-vergessen', ['error' => '', 'sent' => false]);
+    }
+
+    /**
+     * POST /mitglied/passwort-vergessen — Reset-Mail versenden.
+     * Antwort immer neutral (keine Account-Enumeration). Token = sha256 in DB.
+     */
+    public function doForgot(): void
+    {
+        $email = strtolower(trim((string)($_POST['email'] ?? '')));
+
+        if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            $this->view('mitglied-passwort-vergessen', ['error' => 'Bitte gib eine g&uuml;ltige E-Mail-Adresse ein.', 'sent' => false]);
+            return;
+        }
+
+        $neutral = 'Falls ein Konto mit dieser E-Mail existiert, haben wir dir einen Link zum Zur&uuml;cksetzen geschickt. Bitte pr&uuml;fe dein Postfach (auch Spam).';
+
+        $tenantId = $this->masterTenantId();
+        $user = $this->db->queryOne(
+            "SELECT id, email, name, first_name FROM users WHERE email = ? AND tenant_id = ? LIMIT 1",
+            [$email, $tenantId]
+        );
+        if (!$user) {
+            $this->view('mitglied-passwort-vergessen', ['error' => '', 'sent' => true, 'sentMsg' => $neutral]);
+            return;
+        }
+
+        $config = require __DIR__ . '/../config/auth.php';
+        $rc = $config['password_reset'] ?? ['ttl' => 3600, 'rate_limit' => 3, 'rate_window' => 3600];
+
+        $recent = $this->db->queryOne(
+            "SELECT COUNT(*) AS cnt FROM password_resets
+             WHERE user_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL ? SECOND)",
+            [(int)$user->id, (int)$rc['rate_window']]
+        );
+        if ($recent && (int)$recent->cnt >= (int)$rc['rate_limit']) {
+            // Neutral bleiben — kein Hinweis auf Existenz, nur Hinweis auf Limit.
+            $this->view('mitglied-passwort-vergessen', [
+                'error' => 'Zu viele Anfragen. Bitte versuche es sp&auml;ter erneut.',
+                'sent'  => false,
+            ]);
+            return;
+        }
+
+        $token       = bin2hex(random_bytes(32));
+        $hashedToken = hash('sha256', $token);
+        $expiresAt   = date('Y-m-d H:i:s', time() + (int)$rc['ttl']);
+
+        $this->db->execute("UPDATE password_resets SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL", [(int)$user->id]);
+        $this->db->insert(
+            "INSERT INTO password_resets (user_id, tenant_id, token, expires_at) VALUES (?, ?, ?, ?)",
+            [(int)$user->id, $tenantId, $hashedToken, $expiresAt]
+        );
+
+        $resetUrl = 'https://glulando.de/mitglied/reset?token=' . $token . '&email=' . urlencode($email);
+        $name = $user->first_name ?: ($user->name ?: 'Nutzer');
+
+        try {
+            $mail = new MailService();
+            $sent = $mail->sendPasswordReset($email, $name, $resetUrl, self::MASTER_WEBAPP_ID);
+            if (!$sent && $mail->isConfigured()) {
+                $mail->send($email, $name, "Passwort zur\xC3\xBCcksetzen \xE2\x80\x94 glulando", $this->buildResetEmailHtml($name, $resetUrl));
+            }
+        } catch (\Throwable $e) {
+            error_log('[Mitglied doForgot] Mail failed: ' . $e->getMessage());
+        }
+
+        $this->view('mitglied-passwort-vergessen', ['error' => '', 'sent' => true, 'sentMsg' => $neutral]);
+    }
+
+    /** GET /mitglied/reset — Formular fuer neues Passwort */
+    public function resetPage(): void
+    {
+        $token = (string)($_GET['token'] ?? '');
+        $email = strtolower(trim((string)($_GET['email'] ?? '')));
+
+        if ($token === '' || $email === '') {
+            $this->view('mitglied-reset', ['error' => 'Ung&uuml;ltiger Link. Bitte fordere einen neuen an.', 'token' => '', 'email' => '', 'done' => false]);
+            return;
+        }
+        $this->view('mitglied-reset', ['error' => '', 'token' => $token, 'email' => $email, 'done' => false]);
+    }
+
+    /** POST /mitglied/reset — neues Passwort speichern */
+    public function doReset(): void
+    {
+        $token   = (string)($_POST['token'] ?? '');
+        $email   = strtolower(trim((string)($_POST['email'] ?? '')));
+        $pass    = (string)($_POST['password'] ?? '');
+        $confirm = (string)($_POST['password_confirmation'] ?? '');
+
+        $render = function (string $err) use ($token, $email) {
+            $this->view('mitglied-reset', ['error' => $err, 'token' => $token, 'email' => $email, 'done' => false]);
+        };
+
+        if ($token === '' || $email === '') { $render('Ung&uuml;ltiger Link. Bitte fordere einen neuen an.'); return; }
+        if (strlen($pass) < 8) { $render('Passwort muss mindestens 8 Zeichen lang sein.'); return; }
+        if ($pass !== $confirm) { $render('Die Passw&ouml;rter stimmen nicht &uuml;berein.'); return; }
+
+        $hashedToken = hash('sha256', $token);
+        $record = $this->db->queryOne(
+            "SELECT pr.id, pr.user_id
+             FROM password_resets pr
+             JOIN users u ON u.id = pr.user_id
+             WHERE pr.token = ? AND u.email = ? AND pr.used_at IS NULL AND pr.expires_at > NOW()
+             LIMIT 1",
+            [$hashedToken, $email]
+        );
+        if (!$record) { $render('Der Link ist ung&uuml;ltig oder abgelaufen. Bitte fordere einen neuen an.'); return; }
+
+        $this->db->execute("UPDATE users SET password = ? WHERE id = ?", [$this->auth->hashPassword($pass), (int)$record->user_id]);
+        $this->db->execute("UPDATE password_resets SET used_at = NOW() WHERE id = ?", [(int)$record->id]);
+        try { $this->auth->revokeAllUserTokens((int)$record->user_id); } catch (\Throwable $e) { error_log('[Mitglied doReset] revoke failed: ' . $e->getMessage()); }
+
+        $this->view('mitglied-reset', ['error' => '', 'token' => '', 'email' => '', 'done' => true]);
+    }
+
+    public function courseList(): void
+    {
+        $user = $this->currentUser();
+        if (!$user) { $this->redirect('/mitglied'); return; }
+        $uid = (int)$user->sub;
+
+        $courses = $this->db->query(
+            "SELECT c.id, c.title, c.slug, c.description, c.thumbnail_url,
+                    (SELECT COUNT(*) FROM course_videos WHERE course_id = c.id) AS lesson_count,
+                    e.enrolled_at
+             FROM course_enrollments e
+             JOIN courses c ON c.id = e.course_id
+             WHERE e.user_id = ? AND e.status = 'active' AND c.webapp_id = ?
+             ORDER BY e.enrolled_at DESC",
+            [$uid, self::MASTER_WEBAPP_ID]
+        );
+        foreach ($courses as $c) {
+            $c->progress_pct = $this->calcProgress((int)$c->id, $uid);
+        }
+
+        // v1.4: "Weitere Kurse" — published auf Master-Webapp, die der User
+        // noch NICHT aktiv enrolled hat. Nur mit hinterlegtem DS24-Produkt
+        // (sonst kein Kauf moeglich). Leer -> Sektion blendet sich aus.
+        $moreCourses = $this->db->query(
+            "SELECT c.id, c.title, c.slug, c.sales_headline, c.thumbnail_url,
+                    c.price, c.digistore_product_id,
+                    (SELECT COUNT(*) FROM course_videos WHERE course_id = c.id) AS lesson_count
+             FROM courses c
+             WHERE c.webapp_id = ? AND c.status = 'published'
+               AND c.digistore_product_id IS NOT NULL AND c.digistore_product_id != ''
+               AND NOT EXISTS (
+                 SELECT 1 FROM course_enrollments e
+                 WHERE e.course_id = c.id AND e.user_id = ? AND e.status = 'active'
+               )
+             ORDER BY c.sort_order ASC, c.created_at DESC",
+            [self::MASTER_WEBAPP_ID, $uid]
+        );
+
+        $this->view('mitglied-kurse', [
+            'user'        => $user,
+            'courses'     => $courses,
+            'moreCourses' => $moreCourses,
+        ]);
+    }
+
+    public function coursePlayer(string $slug): void
+    {
+        $user = $this->currentUser();
+        if (!$user) { $this->redirect('/mitglied'); return; }
+        $uid = (int)$user->sub;
+        $slug = trim($slug);
+
+        $course = $this->db->queryOne(
+            "SELECT id, title, slug, description, thumbnail_url
+             FROM courses WHERE webapp_id = ? AND slug = ? AND status = 'published'",
+            [self::MASTER_WEBAPP_ID, $slug]
+        );
+        if (!$course) { $this->notFound(); return; }
+
+        $enrollment = $this->db->queryOne(
+            "SELECT id, enrolled_at FROM course_enrollments
+             WHERE course_id = ? AND user_id = ? AND status = 'active'",
+            [$course->id, $uid]
+        );
+        if (!$enrollment) {
+            // Kein Zugriff -> Verkaufsseite statt Player
+            $this->redirect('/mitglied/kurs/' . rawurlencode($slug) . '/info');
+            return;
+        }
+
+        $modules = $this->db->query(
+            "SELECT id, title, description, sort_order, drip_type, drip_days, fixed_unlock_date
+             FROM course_modules WHERE course_id = ? ORDER BY sort_order ASC, id ASC",
+            [$course->id]
+        );
+
+        // COLLATE-Fix wie in MemberCourseController: video_id ist utf8mb4_general_ci
+        $lessons = $this->db->query(
+            "SELECT v.id, v.module_id, v.title, v.description, v.video_url,
+                    v.thumbnail_url, v.sort_order, v.is_free_preview, v.drip_days,
+                    v.duration_seconds,
+                    (SELECT 1 FROM course_progress
+                     WHERE video_id = CAST(v.id AS CHAR) COLLATE utf8mb4_general_ci
+                       AND user_id = ? AND course_id = ? AND completed = 1 LIMIT 1) AS completed
+             FROM course_videos v
+             WHERE v.course_id = ? ORDER BY v.sort_order ASC, v.id ASC",
+            [$uid, $course->id, $course->id]
+        );
+
+        $enrolledAt = strtotime((string)$enrollment->enrolled_at);
+        $now = time();
+        $prevUnlock = $enrolledAt;
+        foreach ($modules as $m) {
+            $unlockAt = $this->moduleUnlock($m, $enrolledAt, $prevUnlock);
+            $m->unlocked  = $unlockAt <= $now;
+            $m->unlock_at = $unlockAt > $now ? date('c', $unlockAt) : null;
+            $m->lessons   = [];
+            $prevUnlock = $unlockAt;
+            foreach ($lessons as $l) {
+                if ((int)$l->module_id !== (int)$m->id) continue;
+                $lUnlock = $unlockAt + ((int)$l->drip_days * 86400);
+                $l->unlocked  = $m->unlocked && $lUnlock <= $now;
+                $l->unlock_at = $lUnlock > $now ? date('c', $lUnlock) : null;
+                $l->completed = !empty($l->completed);
+                $m->lessons[] = $l;
+            }
+        }
+
+        $this->view('mitglied-kurs', [
+            'user'         => $user,
+            'course'       => $course,
+            'modules'      => $modules,
+            'progress_pct' => $this->calcProgress((int)$course->id, $uid),
+        ]);
+    }
+
+    /**
+     * v1.4: Mini-Verkaufsseite fuer einen noch nicht gekauften Kurs.
+     * Bereits gekauft -> direkt in den Player. Ohne DS24-Produkt -> Liste.
+     */
+    public function courseInfo(string $slug): void
+    {
+        $user = $this->currentUser();
+        if (!$user) { $this->redirect('/mitglied'); return; }
+        $uid = (int)$user->sub;
+        $slug = trim($slug);
+
+        $course = $this->db->queryOne(
+            "SELECT id, title, slug, description, sales_headline, sales_bullets,
+                    thumbnail_url, price, digistore_product_id
+             FROM courses WHERE webapp_id = ? AND slug = ? AND status = 'published'",
+            [self::MASTER_WEBAPP_ID, $slug]
+        );
+        if (!$course) { $this->notFound(); return; }
+
+        // Schon gekauft? -> Player
+        $owned = $this->db->queryOne(
+            "SELECT id FROM course_enrollments
+             WHERE course_id = ? AND user_id = ? AND status = 'active' LIMIT 1",
+            [$course->id, $uid]
+        );
+        if ($owned) { $this->redirect('/mitglied/kurs/' . rawurlencode($slug)); return; }
+
+        // Ohne DS24-Produkt nicht kaufbar -> zurueck zur Liste
+        if (empty($course->digistore_product_id)) { $this->redirect('/mitglied/kurse'); return; }
+
+        $lessonCount = $this->db->queryOne(
+            "SELECT COUNT(*) AS n FROM course_videos WHERE course_id = ?",
+            [$course->id]
+        );
+
+        // Bullets koennen JSON-Array oder Text sein
+        $bullets = [];
+        if (!empty($course->sales_bullets)) {
+            $decoded = json_decode((string)$course->sales_bullets, true);
+            if (is_array($decoded)) {
+                $bullets = array_values(array_filter(array_map('strval', $decoded)));
+            }
+        }
+
+        $checkoutUrl = 'https://www.digistore24.com/product/' . rawurlencode((string)$course->digistore_product_id);
+
+        $this->view('mitglied-kurs-info', [
+            'user'         => $user,
+            'course'       => $course,
+            'lesson_count' => (int)($lessonCount->n ?? 0),
+            'bullets'      => $bullets,
+            'checkout_url' => $checkoutUrl,
+        ]);
+    }
+
+    /**
+     * v1.2: Fortschritt speichern. POST /mitglied/lektion/{id}/complete
+     */
+    public function markLesson(int $lessonId): void
+    {
+        header('Content-Type: application/json; charset=utf-8');
+
+        $user = $this->currentUser();
+        if (!$user) { http_response_code(401); echo json_encode(['ok' => false, 'error' => 'auth']); return; }
+        $uid = (int)$user->sub;
+        if ($lessonId <= 0) { http_response_code(400); echo json_encode(['ok' => false, 'error' => 'bad_id']); return; }
+
+        $lesson = $this->db->queryOne(
+            "SELECT v.id, v.course_id
+             FROM course_videos v
+             JOIN courses c ON c.id = v.course_id
+             WHERE v.id = ? AND c.webapp_id = ?
+               AND EXISTS (
+                 SELECT 1 FROM course_enrollments e
+                 WHERE e.course_id = v.course_id AND e.user_id = ? AND e.status = 'active'
+               ) LIMIT 1",
+            [$lessonId, self::MASTER_WEBAPP_ID, $uid]
+        );
+        if (!$lesson) { http_response_code(403); echo json_encode(['ok' => false, 'error' => 'no_access']); return; }
+
+        $courseId  = (int)$lesson->course_id;
+        $videoIdStr = (string)$lessonId;
+
+        $raw = file_get_contents('php://input');
+        $body = $raw ? (json_decode($raw, true) ?: []) : [];
+        $completed = array_key_exists('completed', $body)
+            ? (int)!!$body['completed']
+            : (array_key_exists('completed', $_POST) ? (int)!!$_POST['completed'] : 1);
+
+        $existing = $this->db->queryOne(
+            "SELECT id FROM course_progress
+             WHERE user_id = ? AND course_id = ? AND video_id = ?",
+            [$uid, $courseId, $videoIdStr]
+        );
+
+        if ($completed === 1) {
+            if ($existing) {
+                $this->db->execute(
+                    "UPDATE course_progress
+                     SET completed = 1, completed_at = NOW(), progress_percent = 100
+                     WHERE id = ?",
+                    [(int)$existing->id]
+                );
+            } else {
+                $this->db->execute(
+                    "INSERT INTO course_progress
+                        (user_id, course_id, video_id, completed, completed_at, progress_percent)
+                     VALUES (?, ?, ?, 1, NOW(), 100)",
+                    [$uid, $courseId, $videoIdStr]
+                );
+            }
+        } else {
+            if ($existing) {
+                $this->db->execute("DELETE FROM course_progress WHERE id = ?", [(int)$existing->id]);
+            }
+        }
+
+        echo json_encode([
+            'ok'           => true,
+            'completed'    => $completed === 1,
+            'progress_pct' => $this->calcProgress($courseId, $uid),
+        ]);
+    }
+
+    // ── Helpers ────────────────────────────────────────────────────
+
+    /**
+     * v1.5: Login-Nachweis. Fehlertolerant — ein DB-Problem darf den Login
+     * niemals blockieren.
+     */
+    private function logLogin(object $user): void
+    {
+        try {
+            $ip = $_SERVER['HTTP_CF_CONNECTING_IP']
+                ?? $_SERVER['HTTP_X_FORWARDED_FOR']
+                ?? $_SERVER['REMOTE_ADDR']
+                ?? null;
+            if ($ip !== null) { $ip = substr(trim(explode(',', $ip)[0]), 0, 45); }
+            $ua = isset($_SERVER['HTTP_USER_AGENT'])
+                ? substr((string)$_SERVER['HTTP_USER_AGENT'], 0, 255)
+                : null;
+
+            $this->db->execute(
+                "INSERT INTO member_login_log (user_id, email, ip_address, user_agent)
+                 VALUES (?, ?, ?, ?)",
+                [(int)$user->id, (string)$user->email, $ip, $ua]
+            );
+        } catch (\Throwable $e) {
+            // bewusst geschluckt
+        }
+    }
+
+    private function currentUser(): ?object
+    {
+        $token = $_COOKIE[self::COOKIE] ?? '';
+        if ($token !== '') {
+            $payload = $this->auth->validateAccessToken($token);
+            if ($payload && !empty($payload->sub)) return $payload;
+        }
+        return $this->tryRefresh();
+    }
+
+    private function tryRefresh(): ?object
+    {
+        $rt = $_COOKIE[self::RCOOKIE] ?? '';
+        if ($rt === '') return null;
+
+        $rec = $this->auth->validateRefreshToken($rt);
+        if (!$rec) { $this->clearRefreshCookie(); return null; }
+
+        $user = $this->auth->getUserById((int)$rec->user_id);
+        if (!$user) { $this->auth->revokeRefreshToken($rt); $this->clearRefreshCookie(); return null; }
+
+        if ((int)$user->tenant_id !== $this->masterTenantId()) {
+            $this->auth->revokeRefreshToken($rt); $this->clearRefreshCookie(); return null;
+        }
+
+        $this->auth->revokeRefreshToken($rt);
+        $newRefresh = $this->auth->createRefreshTokenWithTtl((int)$user->id, self::REFRESH_TTL);
+        $this->setRefreshCookie($newRefresh);
+
+        $access = $this->auth->createAccessToken($user);
+        $this->setCookie($access);
+
+        return $this->auth->validateAccessToken($access);
+    }
+
+    private function masterTenantId(): int
+    {
+        $row = $this->db->queryOne(
+            "SELECT tenant_id FROM webapps WHERE id = ?",
+            [self::MASTER_WEBAPP_ID]
+        );
+        return (int)($row->tenant_id ?? 1);
+    }
+
+    private function calcProgress(int $courseId, int $uid): int
+    {
+        $total = $this->db->queryOne("SELECT COUNT(*) AS n FROM course_videos WHERE course_id = ?", [$courseId]);
+        $totalN = (int)($total->n ?? 0);
+        if ($totalN === 0) return 0;
+        $done = $this->db->queryOne(
+            "SELECT COUNT(*) AS n FROM course_progress
+             WHERE user_id = ? AND course_id = ? AND completed = 1",
+            [$uid, $courseId]
+        );
+        return (int)round((int)($done->n ?? 0) / $totalN * 100);
+    }
+
+    private function moduleUnlock(object $m, int $enrolledAt, int $prevUnlock): int
+    {
+        $days = (int)($m->drip_days ?? 0);
+        switch ($m->drip_type ?? 'immediate') {
+            case 'days_after_enrollment': return $enrolledAt + $days * 86400;
+            case 'days_after_previous':   return $prevUnlock + $days * 86400;
+            case 'fixed_date':
+                $fixed = $m->fixed_unlock_date ?? null;
+                if ($fixed) { $ts = strtotime((string)$fixed); if ($ts !== false) return $ts; }
+                return $enrolledAt;
+            default: return $enrolledAt;
+        }
+    }
+
+    /**
+     * v1.6: Fallback-HTML fuer die Reset-Mail (wenn Template password_reset
+     * fehlt). Eigenes Markup, da MailService::buildEmailHtml private ist.
+     */
+    private function buildResetEmailHtml(string $userName, string $resetUrl): string
+    {
+        return "<!DOCTYPE html><html><head><meta charset='utf-8'></head>"
+             . "<body style='margin:0;padding:0;background-color:#fafaf7;font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;'>"
+             . "<table role='presentation' width='100%' cellspacing='0' cellpadding='0' style='background-color:#fafaf7;padding:32px 16px;'><tr><td align='center'>"
+             . "<table role='presentation' width='560' cellspacing='0' cellpadding='0' style='background-color:#ffffff;border-radius:12px;overflow:hidden;'>"
+             . "<tr><td style='background-color:#4f46e5;padding:20px 24px;'><span style='color:#ffffff;font-size:20px;font-weight:800;'>glulando</span></td></tr>"
+             . "<tr><td style='padding:32px 24px;'>"
+             . "<h1 style='margin:0 0 16px;font-size:22px;color:#15151a;'>Passwort zur\xC3\xBCcksetzen</h1>"
+             . "<div style='font-size:15px;line-height:1.6;color:#475569;'><p>Hallo {$userName},</p>"
+             . "<p>du hast eine Anfrage zum Zur\xC3\xBCcksetzen deines Passworts f\xC3\xBCr deinen Mitgliederbereich gestellt. Klicke auf den Button, um ein neues Passwort zu w\xC3\xA4hlen.</p></div>"
+             . "<table role='presentation' cellspacing='0' cellpadding='0' style='margin:24px auto;'><tr><td style='background-color:#4f46e5;border-radius:8px;padding:14px 28px;'>"
+             . "<a href='{$resetUrl}' style='color:#ffffff;text-decoration:none;font-weight:700;font-size:16px;'>Neues Passwort w\xC3\xA4hlen</a></td></tr></table>"
+             . "<div style='font-size:13px;line-height:1.5;color:#94a3b8;'><p>Dieser Link ist <strong>1 Stunde</strong> g\xC3\xBCltig. Falls du das nicht warst, kannst du diese E-Mail ignorieren.</p>"
+             . "<p style='word-break:break-all;'>URL: {$resetUrl}</p></div></td></tr></table></td></tr></table></body></html>";
+    }
+
+    private function setCookie(string $jwt): void
+    {
+        setcookie(self::COOKIE, $jwt, [
+            'expires'  => time() + 3600,
+            'path'     => '/',
+            'domain'   => '.glulando.de',
+            'secure'   => true,
+            'httponly' => true,
+            'samesite' => 'Lax',
+        ]);
+    }
+
+    private function clearCookie(): void
+    {
+        setcookie(self::COOKIE, '', [
+            'expires'  => time() - 3600,
+            'path'     => '/',
+            'domain'   => '.glulando.de',
+            'secure'   => true,
+            'httponly' => true,
+            'samesite' => 'Lax',
+        ]);
+    }
+
+    private function setRefreshCookie(string $token): void
+    {
+        setcookie(self::RCOOKIE, $token, [
+            'expires'  => time() + self::REFRESH_TTL,
+            'path'     => '/',
+            'domain'   => '.glulando.de',
+            'secure'   => true,
+            'httponly' => true,
+            'samesite' => 'Lax',
+        ]);
+    }
+
+    private function clearRefreshCookie(): void
+    {
+        setcookie(self::RCOOKIE, '', [
+            'expires'  => time() - 3600,
+            'path'     => '/',
+            'domain'   => '.glulando.de',
+            'secure'   => true,
+            'httponly' => true,
+            'samesite' => 'Lax',
+        ]);
+    }
+
+    private function view(string $name, array $data = []): void
+    {
+        extract($data, EXTR_SKIP);
+        http_response_code(200);
+        header('Content-Type: text/html; charset=utf-8');
+        header('X-Robots-Tag: noindex, nofollow');
+        require __DIR__ . '/../../public/views/' . $name . '.php';
+    }
+
+    private function redirect(string $to): void
+    {
+        header('Location: https://glulando.de' . $to, true, 302);
+        exit;
+    }
+
+    private function notFound(): void
+    {
+        http_response_code(404);
+        header('Content-Type: text/html; charset=utf-8');
+        echo "<!DOCTYPE html><html lang='de'><head><meta charset='UTF-8'>"
+           . "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+           . "<title>Nicht gefunden</title></head><body style='font-family:sans-serif;"
+           . "text-align:center;padding:60px 20px;color:#1e293b'>"
+           . "<h1 style='font-size:22px'>Kurs nicht gefunden</h1>"
+           . "<p style='color:#64748b'><a href='/mitglied/kurse' style='color:#4f46e5'>"
+           . "&larr; Zu deinen Kursen</a></p></body></html>";
+    }
+}
