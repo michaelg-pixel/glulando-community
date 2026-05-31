@@ -13,16 +13,56 @@
  *   3) TTL prüfen (created_at + 48h) — abgelaufen → Hinweis
  *   4) Bereits verifiziert → freundlicher Hinweis (idempotent)
  *   5) Sonst: verified_at + status='verified' setzen, Token entwerten
- *   6) HTML-Seite rendern (mobile-first, Leadtabo-Design)
+ *   6) Tenant + Sandbox anlegen, Zugangs-Mail senden
+ *   7) HTML-Seite rendern (mobile-first, Leadtabo-Design)
  *
- * Version: 1.0
+ * Version: 1.1
  */
 
 require_once __DIR__ . '/lib/config.php';
 require_once __DIR__ . '/lib/db.php';
+require_once __DIR__ . '/lib/tenant.php';
 
 use Leadtabo\Config;
 use Leadtabo\Db;
+use Leadtabo\TenantService;
+
+/**
+ * Sendet die Sandbox-Zugangsdaten per Mail (best effort, wirft nie).
+ * Nutzt Glulando MailService::sendRaw mit eigenem Leadtabo-Text.
+ */
+function lt_send_access_mail(string $email, string $company, string $slug, string $password): void
+{
+    try {
+        $mail = new \Glulando\Services\MailService();
+        if (!$mail->isConfigured()) {
+            error_log('[Leadtabo verify] Mailjet nicht konfiguriert — Zugangs-Mail übersprungen');
+            return;
+        }
+        $loginUrl = Config::APP_URL . '/login.php';
+        $safeName = htmlspecialchars($company ?: 'dein Unternehmen');
+        $body = "<p>Hallo {$safeName},</p>"
+              . "<p>deine Leadtabo-Sandbox ist fertig! Du kannst dich ab sofort einloggen "
+              . "und dein KI-Vertriebssystem testen.</p>"
+              . "<table style='background:#f1f5f9;border-radius:8px;padding:14px 18px;margin:16px 0;'>"
+              . "<tr><td style='font-size:14px;color:#475569;'>"
+              . "<strong>Zugang:</strong> <a href='{$loginUrl}'>{$loginUrl}</a><br>"
+              . "<strong>E-Mail:</strong> " . htmlspecialchars($email) . "<br>"
+              . "<strong>Passwort:</strong> <code>" . htmlspecialchars($password) . "</code>"
+              . "</td></tr></table>"
+              . "<p style='color:#64748b;font-size:13px;'>Bitte ändere dein Passwort nach dem "
+              . "ersten Login. Deine Sandbox-Adresse: <strong>{$slug}</strong>.</p>";
+        $html = "<!DOCTYPE html><html><head><meta charset='utf-8'></head><body style='font-family:sans-serif;'>"
+              . "<h2 style='color:#0f0f0f;'>Deine Sandbox ist bereit \u{1F389}</h2>{$body}"
+              . "<p style='font-size:12px;color:#94a3b8;margin-top:24px;'>"
+              . "<a href='https://glulando.de/legal/impressum'>Impressum</a> &middot; "
+              . "<a href='https://glulando.de/legal/datenschutz'>Datenschutz</a><br>"
+              . "Leadtabo \u{2014} ein Produkt von Glulando</p></body></html>";
+        $mail->sendRaw($email, $company, 'Deine Leadtabo-Sandbox ist bereit', $html);
+    } catch (\Throwable $e) {
+        error_log('[Leadtabo verify] access mail: ' . $e->getMessage());
+    }
+}
 
 // ── State-Maschine: ein Status, eine Anzeige ────────────────────────
 // 'ok' | 'already' | 'expired' | 'invalid' | 'error'
@@ -42,7 +82,8 @@ if (preg_match('/^[a-f0-9]{64}$/i', $token)) {
             // INTERVAL akzeptiert keinen zuverlässigen Bind-Parameter.
             $ttl = (int) Config::DOI_TOKEN_TTL_HOURS;
             $lead = Db::queryOne(
-                "SELECT id, company_name, status, verified_at, created_at,
+                "SELECT id, email, company_name, niche, website_url, founder_slot,
+                        status, verified_at, created_at,
                         (created_at < (NOW() - INTERVAL {$ttl} HOUR)) AS expired
                  FROM leadtabo_leads WHERE verify_token = ? LIMIT 1",
                 [$token]
@@ -72,6 +113,17 @@ if (preg_match('/^[a-f0-9]{64}$/i', $token)) {
                     );
                     $state = 'ok';
                     Db::audit('lead.verified', [], null, (int)$lead->id);
+
+                    // ── 6) Tenant + Sandbox anlegen, Zugangs-Mail ───
+                    $tenant = TenantService::createFromLead($lead);
+                    if ($tenant && $tenant['created'] && !empty($tenant['plain_password'])) {
+                        lt_send_access_mail(
+                            (string)$lead->email,
+                            (string)($lead->company_name ?? ''),
+                            $tenant['slug'],
+                            $tenant['plain_password']
+                        );
+                    }
                 }
             }
         }
