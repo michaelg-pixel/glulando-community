@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — SuperAdmin WP-Plugin Controller v1.1 (31.05.2026)
+ * glulando.de — SuperAdmin WP-Plugin Controller v1.2 (31.05.2026)
  *
  * Verwaltet die Plugin-Verteilung: Upload neuer Versionen, Staged Rollout,
  * Health-Statistiken (WP/PHP-Version-Verteilung), Notice-Push ans Plugin-Dashboard.
@@ -17,6 +17,14 @@
  *   POST   /api/v1/superadmin/wp-plugins/notices                Neue Notice anlegen
  *   PATCH  /api/v1/superadmin/wp-plugins/notices/{nid}          Notice aendern/aktivieren/deaktivieren
  *   DELETE /api/v1/superadmin/wp-plugins/notices/{nid}          Notice loeschen
+ *
+ * v1.2 (31.05.2026)
+ *   - FIX Storage-Pfad: war hardcoded /var/www/glulando/storage (Hostinger
+ *     hat andere Pfade -> @mkdir scheiterte). Jetzt relativ zum Repo
+ *     (dirname(__DIR__, 2) . '/storage/wp-plugins'), konsistent mit
+ *     storage/logs/ und storage/rag/. Override via ENV WP_PLUGIN_STORAGE_DIR.
+ *     Das Verzeichnis liegt OUTSIDE web-root (public/), kein HTTP-Zugriff -
+ *     Downloads laufen ausschliesslich ueber das signierte Token.
  *
  * v1.1 (31.05.2026)
  *   - BUGFIX: created_by wurde aus $_SESSION['user_id'] gelesen, das aber im
@@ -36,12 +44,24 @@ class SuperAdminWpPluginController
 {
     private Database $db;
 
-    /** Wo ZIPs persistiert werden. Absoluter Pfad ausserhalb des web-roots. */
-    private const STORAGE_DIR = '/var/www/glulando/storage/wp-plugins';
-
     public function __construct()
     {
         $this->db = Database::getInstance();
+    }
+
+    /**
+     * Storage-Verzeichnis fuer Plugin-ZIPs.
+     * Liegt OUTSIDE public/ - kein direkter HTTP-Zugriff, Downloads nur via Token.
+     * Override per ENV WP_PLUGIN_STORAGE_DIR moeglich (z.B. fuer externen Mount).
+     */
+    private function storageDir(): string
+    {
+        $env = getenv('WP_PLUGIN_STORAGE_DIR');
+        if ($env && trim((string)$env) !== '') {
+            return rtrim((string)$env, '/');
+        }
+        // src/controllers/ -> dirname x2 = Repo-Root, dann /storage/wp-plugins
+        return dirname(__DIR__, 2) . '/storage/wp-plugins';
     }
 
     // ================================================================
@@ -205,9 +225,17 @@ class SuperAdminWpPluginController
         );
         if ($exists) { Response::error('Diese Version existiert bereits.', 409); return; }
 
-        $dir = self::STORAGE_DIR . '/' . $plugin->slug;
+        // Stamm-Verzeichnis + Plugin-Unterverzeichnis sicherstellen
+        $baseDir = $this->storageDir();
+        if (!is_dir($baseDir) && !@mkdir($baseDir, 0775, true) && !is_dir($baseDir)) {
+            error_log('[SA-WpPlugin] Storage-Stamm nicht anlegbar: ' . $baseDir);
+            Response::error('Storage-Verzeichnis konnte nicht angelegt werden. Bitte storage/wp-plugins manuell anlegen und schreibbar machen.', 500);
+            return;
+        }
+        $dir = $baseDir . '/' . $plugin->slug;
         if (!is_dir($dir) && !@mkdir($dir, 0775, true) && !is_dir($dir)) {
-            Response::error('Storage-Verzeichnis konnte nicht angelegt werden.', 500);
+            error_log('[SA-WpPlugin] Plugin-Verzeichnis nicht anlegbar: ' . $dir);
+            Response::error('Plugin-Storage-Verzeichnis konnte nicht angelegt werden.', 500);
             return;
         }
 
@@ -392,6 +420,8 @@ class SuperAdminWpPluginController
             'by_wp'     => $byWp,
             'by_php'    => $byPhp,
             'by_plugin' => $byPlugin,
+            'storage_dir' => $this->storageDir(),
+            'storage_ok'  => is_dir($this->storageDir()) && is_writable($this->storageDir()),
         ]);
     }
 
