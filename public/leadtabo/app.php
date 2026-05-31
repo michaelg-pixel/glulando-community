@@ -4,9 +4,9 @@
  * Path: public/leadtabo/app.php
  *
  * Geschützt: nur eingeloggte Owner (Auth::requireLogin).
- * Zeigt Sandbox-Cockpit mit Tenant-Status + Feature-Platzhaltern.
+ * Zeigt Sandbox-Cockpit mit Tenant-Status + Werkzeuge.
  *
- * Version: 1.1
+ * Version: 1.2 — KI-Assistent + Lead-CRM aktiv verlinkt
  */
 
 require_once __DIR__ . '/lib/config.php';
@@ -66,6 +66,8 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-s
 .tile h4{font-size:15px;margin-bottom:4px}
 .tile p{font-size:13px;color:rgba(255,255,255,.55)}
 .tile .soon{position:absolute;top:12px;right:12px;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;padding:3px 8px;border-radius:100px;background:rgba(255,255,255,.08);color:rgba(255,255,255,.55)}
+a.tile{transition:border-color .15s,transform .1s}
+a.tile:hover{border-color:rgba(0,212,168,.4);transform:translateY(-2px)}
 .cta-row{margin:28px 0 48px;padding:22px;background:linear-gradient(135deg,rgba(0,212,168,.1) 0%,rgba(0,212,168,.04) 100%);border:1px solid rgba(0,212,168,.25);border-radius:16px;text-align:center}
 .cta-row h3{font-size:18px;margin-bottom:6px}
 .cta-row p{font-size:14px;color:rgba(255,255,255,.6);margin-bottom:16px}
@@ -110,18 +112,16 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-s
 
     <div class="section-h">Deine Werkzeuge</div>
     <div class="grid">
-        <div class="tile">
-            <span class="soon">bald</span>
+        <a class="tile" href="/leadtabo/qualify.php?s=<?= urlencode($tenant->slug) ?>" target="_blank" rel="noopener" style="text-decoration:none;color:inherit">
             <div class="ico">🤖</div>
             <h4>KI-Vorqualifizierung</h4>
-            <p>Qualifiziert Anfragen rund um die Uhr — im Design deiner Website.</p>
-        </div>
-        <div class="tile">
-            <span class="soon">bald</span>
+            <p>Dein Assistent ist live — hier testen oder auf deiner Website einbinden.</p>
+        </a>
+        <a class="tile" href="/leadtabo/crm.php" style="text-decoration:none;color:inherit">
             <div class="ico">📋</div>
             <h4>Lead-CRM</h4>
-            <p>Alle Anfragen, Status und Notizen an einem Ort.</p>
-        </div>
+            <p>Alle qualifizierten Anfragen mit Score und Pipeline.</p>
+        </a>
         <div class="tile">
             <span class="soon">bald</span>
             <div class="ico">📅</div>
