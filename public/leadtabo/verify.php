@@ -14,18 +14,21 @@
  *   4) Bereits verifiziert → freundlicher Hinweis (idempotent)
  *   5) Sonst: verified_at + status='verified' setzen, Token entwerten
  *   6) Tenant + Sandbox anlegen, Zugangs-Mail senden
- *   7) HTML-Seite rendern (mobile-first, Leadtabo-Design)
+ *   7) HTML-Seite rendern (mobile-first)
+ *   8) Hintergrund-Crawl der Kundenwebsite (nach Output)
  *
- * Version: 1.1
+ * Version: 1.2
  */
 
 require_once __DIR__ . '/lib/config.php';
 require_once __DIR__ . '/lib/db.php';
 require_once __DIR__ . '/lib/tenant.php';
+require_once __DIR__ . '/lib/crawler.php';
 
 use Leadtabo\Config;
 use Leadtabo\Db;
 use Leadtabo\TenantService;
+use Leadtabo\Crawler;
 
 /**
  * Sendet die Sandbox-Zugangsdaten per Mail (best effort, wirft nie).
@@ -55,8 +58,8 @@ function lt_send_access_mail(string $email, string $company, string $slug, strin
         $html = "<!DOCTYPE html><html><head><meta charset='utf-8'></head><body style='font-family:sans-serif;'>"
               . "<h2 style='color:#0f0f0f;'>Deine Sandbox ist bereit \u{1F389}</h2>{$body}"
               . "<p style='font-size:12px;color:#94a3b8;margin-top:24px;'>"
-              . "<a href='https://glulando.de/legal/impressum'>Impressum</a> &middot; "
-              . "<a href='https://glulando.de/legal/datenschutz'>Datenschutz</a><br>"
+              . "<a href='https://glulando.de/leadtabo/legal.php?p=impressum'>Impressum</a> &middot; "
+              . "<a href='https://glulando.de/leadtabo/legal.php?p=datenschutz'>Datenschutz</a><br>"
               . "Leadtabo \u{2014} ein Produkt von Glulando</p></body></html>";
         $mail->sendRaw($email, $company, 'Deine Leadtabo-Sandbox ist bereit', $html);
     } catch (\Throwable $e) {
@@ -123,6 +126,13 @@ if (preg_match('/^[a-f0-9]{64}$/i', $token)) {
                             $tenant['slug'],
                             $tenant['plain_password']
                         );
+                    }
+                    // Crawl nach dem Seiten-Output ausführen (siehe Dateiende)
+                    if ($tenant && !empty($tenant['tenant_id'])) {
+                        $GLOBALS['lt_crawl'] = [
+                            'tenant_id' => (int)$tenant['tenant_id'],
+                            'url'       => (string)($lead->website_url ?? ''),
+                        ];
                     }
                 }
             }
@@ -202,9 +212,23 @@ p{color:rgba(255,255,255,.72);font-size:16px;margin-bottom:28px}
         <a href="/leadtabo/" class="btn btn-primary">Erneut eintragen</a>
     <?php endif; ?>
     <div class="foot">
-        <a href="/legal/impressum">Impressum</a> · <a href="/legal/datenschutz">Datenschutz</a><br>
+        <a href="/leadtabo/legal.php?p=impressum">Impressum</a> · <a href="/leadtabo/legal.php?p=datenschutz">Datenschutz</a><br>
         Leadtabo — ein Produkt von Glulando
     </div>
 </div>
 </body>
 </html>
+<?php
+// ── Hintergrund-Crawl: Response zuerst raus, dann Website analysieren ──
+if (!empty($GLOBALS['lt_crawl']['tenant_id']) && !empty($GLOBALS['lt_crawl']['url'])) {
+    if (function_exists('fastcgi_finish_request')) {
+        fastcgi_finish_request(); // Browser bekommt die Seite sofort
+    }
+    @ignore_user_abort(true);
+    @set_time_limit(60);
+    try {
+        Crawler::run($GLOBALS['lt_crawl']['tenant_id'], $GLOBALS['lt_crawl']['url']);
+    } catch (\Throwable $e) {
+        error_log('[Leadtabo verify] crawl: ' . $e->getMessage());
+    }
+}
