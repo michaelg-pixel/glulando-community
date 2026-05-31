@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — SpaceNotificationService v1.1
+ * glulando.de — SpaceNotificationService v1.2
+ * v1.2: FIX — Push-Ziel-URL /spaces/{id} fuehrte in der SPA auf
+ *        "Seite nicht gefunden" (Route existiert nicht). Korrekte
+ *        Deep-Link-URL ist /dashboard?openSpace={id} (siehe
+ *        community-wa-open-space-from-url.js). Teaser analog.
+ *        Dedup-Marker fuer Teaser bleibt via action_url-Suffix erhalten.
  * v1.1: Bugfix — Unicode UTF-8 Bytes statt kaputter Escape-Sequenzen
  * v1.0: Push fuer Space-Posts (Paid + Free + Teaser Upsell)
  */
@@ -13,6 +18,11 @@ class SpaceNotificationService
     private Database $db;
 
     public function __construct() { $this->db = Database::getInstance(); }
+
+    private function spaceUrl(int $spaceId): string
+    {
+        return '/dashboard?openSpace=' . $spaceId;
+    }
 
     public function onNewSpacePost(int $postId, int $webappId, int $spaceId): array
     {
@@ -48,6 +58,7 @@ class SpaceNotificationService
         $iconUrl = $this->resolvePushIcon($wid);
         $isPaid = in_array($space->access_type, ['paid', 'credits']);
         $hasVideo = ($post->media_type ?? '') === 'video';
+        $targetUrl = $this->spaceUrl($spaceId);
 
         // v1.1: UTF-8 Bytes statt kaputter Escapes
         $videoTag = $hasVideo ? " \xF0\x9F\x8E\xAC" : '';
@@ -62,7 +73,7 @@ class SpaceNotificationService
         $payload = [
             'title' => $v['t'], 'body' => $v['b'], 'icon' => $iconUrl,
             'badge' => '/assets/img/icon-72.png', 'tag' => 'space-' . $spaceId,
-            'renotify' => true, 'data' => ['url' => '/spaces/' . $spaceId],
+            'renotify' => true, 'data' => ['url' => $targetUrl],
             'actions' => [
                 ['action' => 'open', 'title' => 'Ansehen'],
                 ['action' => 'later', 'title' => "Sp\xC3\xA4ter"],
@@ -85,7 +96,7 @@ class SpaceNotificationService
 
             $this->db->insert(
                 "INSERT INTO agent_push_queue (webapp_id, user_id, push_type, title, body, action_url, scheduled_at, status, sent_at) VALUES (?, ?, 'space_post', ?, ?, ?, NOW(), 'sent', NOW())",
-                [$wid, $m->user_id, $v['t'], $v['b'], '/spaces/' . $spaceId]
+                [$wid, $m->user_id, $v['t'], $v['b'], $targetUrl]
             );
         }
         return $sent;
@@ -93,9 +104,11 @@ class SpaceNotificationService
 
     private function pushTeaserToNonMembers(int $wid, int $spaceId, object $space): int
     {
+        // Dedup-Marker behaelt eindeutigen Suffix, Deep-Link zeigt aber auf gueltige Route.
+        $dedupUrl = $this->spaceUrl($spaceId) . '&teaser=1';
         $recentTeaser = $this->db->queryOne(
             "SELECT id FROM agent_push_queue WHERE webapp_id = ? AND push_type = 'space_teaser' AND action_url = ? AND created_at > DATE_SUB(NOW(), INTERVAL 7 DAY) LIMIT 1",
-            [$wid, '/spaces/' . $spaceId . '/preview']
+            [$wid, $dedupUrl]
         );
         if ($recentTeaser) return 0;
 
@@ -114,7 +127,7 @@ class SpaceNotificationService
             'title' => "\xF0\x9F\x92\x8E Exklusiv: {$space->name}",
             'body' => "Neuer Premium-Content verf\xC3\xBCgbar. Ab {$priceLabel} dabei sein!",
             'icon' => $iconUrl, 'tag' => 'space-teaser-' . $spaceId,
-            'data' => ['url' => '/spaces/' . $spaceId . '/preview'],
+            'data' => ['url' => $this->spaceUrl($spaceId)],
             'actions' => [
                 ['action' => 'open', 'title' => 'Reinschauen'],
                 ['action' => 'later', 'title' => "Sp\xC3\xA4ter"],
@@ -132,7 +145,7 @@ class SpaceNotificationService
         if ($sent > 0) {
             $this->db->insert(
                 "INSERT INTO agent_push_queue (webapp_id, user_id, push_type, title, body, action_url, scheduled_at, status, sent_at) VALUES (?, 0, 'space_teaser', ?, ?, ?, NOW(), 'sent', NOW())",
-                [$wid, $payload['title'], $payload['body'], '/spaces/' . $spaceId . '/preview']
+                [$wid, $payload['title'], $payload['body'], $dedupUrl]
             );
         }
         return $sent;
