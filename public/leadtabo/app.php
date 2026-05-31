@@ -6,7 +6,7 @@
  * Geschützt: nur eingeloggte Owner (Auth::requireLogin).
  * Zeigt Sandbox-Cockpit mit Tenant-Status + Werkzeuge.
  *
- * Version: 1.2 — KI-Assistent + Lead-CRM aktiv verlinkt
+ * Version: 1.3 — KI-Assistent-Kachel führt zur Einbau-Anleitung (embed.php)
  */
 
 require_once __DIR__ . '/lib/config.php';
@@ -112,10 +112,10 @@ a.tile:hover{border-color:rgba(0,212,168,.4);transform:translateY(-2px)}
 
     <div class="section-h">Deine Werkzeuge</div>
     <div class="grid">
-        <a class="tile" href="/leadtabo/qualify.php?s=<?= urlencode($tenant->slug) ?>" target="_blank" rel="noopener" style="text-decoration:none;color:inherit">
+        <a class="tile" href="/leadtabo/embed.php" style="text-decoration:none;color:inherit">
             <div class="ico">🤖</div>
             <h4>KI-Vorqualifizierung</h4>
-            <p>Dein Assistent ist live — hier testen oder auf deiner Website einbinden.</p>
+            <p>Dein Assistent ist live — auf deiner Website einbinden oder testen.</p>
         </a>
         <a class="tile" href="/leadtabo/crm.php" style="text-decoration:none;color:inherit">
             <div class="ico">📋</div>
