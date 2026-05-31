@@ -6,7 +6,7 @@
  * Geschützt: nur eingeloggte Owner (Auth::requireLogin).
  * Zeigt Sandbox-Cockpit mit Tenant-Status + Feature-Platzhaltern.
  *
- * Version: 1.0
+ * Version: 1.1
  */
 
 require_once __DIR__ . '/lib/config.php';
@@ -102,6 +102,10 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-s
         <div class="info-row"><span class="k">Branche</span><span class="v"><?= htmlspecialchars($nicheLabel) ?></span></div>
         <div class="info-row"><span class="k">Website</span><span class="v"><?= htmlspecialchars($tenant->website_url) ?></span></div>
         <div class="info-row"><span class="k">Konto</span><span class="v"><?= htmlspecialchars($tenant->owner_email) ?></span></div>
+    </div>
+
+    <div style="margin:-12px 0 0;text-align:right">
+        <a href="/leadtabo/password.php" style="color:rgba(255,255,255,.45);font-size:13px;text-decoration:none">Passwort ändern →</a>
     </div>
 
     <div class="section-h">Deine Werkzeuge</div>
