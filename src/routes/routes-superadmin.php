@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando - SuperAdmin Routes v16.5
+ * glulando - SuperAdmin Routes v16.6
+ * v16.6: + SuperAdmin WP-Plugin Verwaltung (Health, Versionen, Notices, Staged Rollout)
  * v16.5: + POST /features/test-mail (temporaer — Testmail Bestaetigungsmail)
  * v16.4: + DELETE /billing/transactions/{id}
  * v16.3: + GET /contracts/{id}/pdf
@@ -33,6 +34,7 @@ use Glulando\Controllers\FeatureLaunchController;
 use Glulando\Controllers\PartnerReferralMapController;
 use Glulando\Controllers\SuperAdminTenantPanelController;
 use Glulando\Controllers\SuperAdminPartnerController;
+use Glulando\Controllers\SuperAdminWpPluginController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -63,7 +65,7 @@ return function ($router) {
         // v13: Partner-Referral-Map
         $r->get('/partner-referrals', [PartnerReferralMapController::class, 'map']);
 
-        // v16+: Partner Management — static routes VOR {id} Wildcard
+        // v16+: Partner Management - static routes VOR {id} Wildcard
         $r->get('/partners/stats', [SuperAdminPartnerController::class, 'stats']);
         $r->get('/partners/export.csv', [SuperAdminPartnerController::class, 'exportCsv']);
         $r->get('/partners', [SuperAdminPartnerController::class, 'index']);
@@ -72,12 +74,25 @@ return function ($router) {
         $r->patch('/partners/{id}', [SuperAdminPartnerController::class, 'update']);
         $r->delete('/partners/{id}', [SuperAdminPartnerController::class, 'destroy']);
 
+        // v16.6: WP-Plugins - static routes VOR {id} Wildcards
+        $r->get('/wp-plugins/health', [SuperAdminWpPluginController::class, 'health']);
+        $r->get('/wp-plugins/notices', [SuperAdminWpPluginController::class, 'noticesIndex']);
+        $r->post('/wp-plugins/notices', [SuperAdminWpPluginController::class, 'noticesCreate']);
+        $r->patch('/wp-plugins/notices/{nid}', [SuperAdminWpPluginController::class, 'noticesUpdate']);
+        $r->delete('/wp-plugins/notices/{nid}', [SuperAdminWpPluginController::class, 'noticesDelete']);
+        $r->get('/wp-plugins', [SuperAdminWpPluginController::class, 'index']);
+        $r->get('/wp-plugins/{id}', [SuperAdminWpPluginController::class, 'show']);
+        $r->patch('/wp-plugins/{id}', [SuperAdminWpPluginController::class, 'update']);
+        $r->post('/wp-plugins/{id}/versions', [SuperAdminWpPluginController::class, 'uploadVersion']);
+        $r->patch('/wp-plugins/{id}/versions/{vid}', [SuperAdminWpPluginController::class, 'updateVersion']);
+        $r->delete('/wp-plugins/{id}/versions/{vid}', [SuperAdminWpPluginController::class, 'deleteVersion']);
+
         // WebApps (Legacy)
         $r->get('/webapps', [SuperAdminController::class, 'webapps']);
         $r->get('/webapps/{id}/features', [SuperAdminController::class, 'webappFeatures']);
         $r->patch('/webapps/{id}/features', [SuperAdminController::class, 'toggleFeature']);
 
-        // Platform Features — static routes VOR {id} Wildcards
+        // Platform Features - static routes VOR {id} Wildcards
         $r->post('/features/test-mail', [PlatformFeatureController::class, 'testMail']);
         $r->get('/features/catalog', [PlatformFeatureController::class, 'catalog']);
         $r->patch('/features/catalog', [PlatformFeatureController::class, 'updateCatalog']);
@@ -88,7 +103,7 @@ return function ($router) {
         $r->post('/features/webapp/{id}/backfill', [FeatureLaunchController::class, 'backfill']);
         $r->get('/features/launch/{cohort}', [FeatureLaunchController::class, 'preview']);
 
-        // Contracts & Credits — static routes VOR {id} Wildcards
+        // Contracts & Credits - static routes VOR {id} Wildcards
         $r->get('/contracts', [SuperAdminController::class, 'contracts']);
         $r->post('/contracts/remind', [SuperAdminController::class, 'remindContracts']);
         $r->get('/contracts/{id}/pdf', [SuperAdminContractPdfController::class, 'export']);
@@ -163,7 +178,7 @@ return function ($router) {
         $r->post('/support/tickets/{id}/messages', [SupportController::class, 'saSendMessage']);
         $r->get('/support/stats', [SupportController::class, 'saStats']);
 
-        // Tutorial Videos — static routes VOR {id} Wildcard
+        // Tutorial Videos - static routes VOR {id} Wildcard
         $r->get('/tutorial-videos', [TutorialVideoController::class, 'index']);
         $r->post('/tutorial-videos/upload', [TutorialVideoController::class, 'uploadToBunny']);
         $r->post('/tutorial-videos', [TutorialVideoController::class, 'upsert']);
