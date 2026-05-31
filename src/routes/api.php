@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Route Loader v8.6
+ * glulando.de — Route Loader v8.7
+ * v8.7: + routes-wp-plugin.php (WP-Plugin Lizenz + DS24-Webhook + Update-Server)
  * v8.6: + routes-gc-meeting.php (Meeting + RSVP Endpoints für Group Coaching)
  * v8.5: + routes-launches-public.php (Public Unsubscribe-Endpoint fuer Launch-Mails)
  * v8.4: + routes-marketing.php (Founders-Waitlist + Launch-Notify)
@@ -16,6 +17,7 @@ return function (\Glulando\Core\Router $router) {
     $dir = __DIR__;
 
     (require $dir . '/routes-public.php')($router);
+    (require $dir . '/routes-wp-plugin.php')($router);
     (require $dir . '/routes-launches-public.php')($router);
     (require $dir . '/routes-marketing.php')($router);
     (require $dir . '/routes-partner-ref.php')($router);
