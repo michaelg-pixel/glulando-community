@@ -7,7 +7,7 @@
  * Lädt Foundation via lib/db.php (Bootstrap-Fallback).
  * Form-POST → /leadtabo/register.php (PRG → ?status=...).
  *
- * Version: 1.0
+ * Version: 1.1 — DSGVO Cookie-Consent (UTM erst nach Einwilligung)
  */
 
 require_once __DIR__ . '/lib/config.php';
@@ -16,14 +16,14 @@ require_once __DIR__ . '/lib/db.php';
 use Leadtabo\Config;
 use Leadtabo\Db;
 
-// ── UTM-Tracking (Cookies, 7 Tage) ──────────────────────────────────
-if (!empty($_GET['utm_campaign'])) {
-    $opt = ['expires' => time() + 86400 * 7, 'path' => '/', 'samesite' => 'Lax'];
-    setcookie('lt_utm_campaign', substr($_GET['utm_campaign'], 0, 128), $opt);
-    setcookie('lt_utm_source',   substr($_GET['utm_source'] ?? 'meta', 0, 64), $opt);
-    setcookie('lt_utm_medium',   substr($_GET['utm_medium'] ?? 'ad', 0, 64), $opt);
-    if (!empty($_GET['variant'])) setcookie('lt_ad_variant', substr($_GET['variant'], 0, 64), $opt);
-}
+// ── UTM aus URL lesen (NICHT als Cookie setzen — DSGVO: erst nach
+//    Consent, das übernimmt clientseitig der Cookie-Banner per JS) ──
+$urlUtm = [
+    'campaign' => substr((string)($_GET['utm_campaign'] ?? ''), 0, 128),
+    'source'   => substr((string)($_GET['utm_source'] ?? ''), 0, 64),
+    'medium'   => substr((string)($_GET['utm_medium'] ?? ''), 0, 64),
+    'variant'  => substr((string)($_GET['variant'] ?? ''), 0, 64),
+];
 
 // ── Frühvogel-Counter (dynamisch aus DB, Fallback statisch) ─────────
 $founderTotal = Config::FOUNDER_SLOTS_TOTAL;
@@ -284,10 +284,42 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-s
 
 <footer class="footer">
     <div class="container">
-        <a href="/legal/impressum">Impressum</a> · <a href="/legal/datenschutz">Datenschutz</a> · <a href="/legal/agb">AGB</a><br><br>
+        <a href="/leadtabo/legal.php?p=impressum">Impressum</a> · <a href="/leadtabo/legal.php?p=datenschutz">Datenschutz</a> · <a href="/leadtabo/legal.php?p=agb">AGB</a><br><br>
         Leadtabo — ein Produkt von Glulando · © <?= date('Y') ?>
     </div>
 </footer>
+
+<!-- Cookie-Consent (DSGVO opt-in) -->
+<div id="ltCookie" style="display:none;position:fixed;left:16px;right:16px;bottom:16px;z-index:1100;max-width:560px;margin:0 auto;background:#15151e;border:1px solid rgba(255,255,255,.12);border-radius:14px;padding:18px 20px;box-shadow:0 12px 40px rgba(0,0,0,.5)">
+    <div style="font-size:14px;color:rgba(255,255,255,.8);margin-bottom:14px">
+        Wir verwenden nur technisch notwendige Cookies. Optionale Cookies zur Messung unserer Werbung (Kampagnen-Herkunft) setzen wir nur mit deiner Einwilligung. Mehr in der <a href="/leadtabo/legal.php?p=datenschutz" style="color:#00d4a8;text-decoration:none">Datenschutzerklärung</a>.
+    </div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <button onclick="ltCookieConsent(true)" style="flex:1;min-width:130px;padding:11px;background:linear-gradient(135deg,#00d4a8,#00b894);border:none;border-radius:9px;color:#0a0a0f;font-weight:700;font-size:14px;cursor:pointer">Alle akzeptieren</button>
+        <button onclick="ltCookieConsent(false)" style="flex:1;min-width:130px;padding:11px;background:transparent;border:1px solid rgba(255,255,255,.18);border-radius:9px;color:rgba(255,255,255,.7);font-weight:600;font-size:14px;cursor:pointer">Nur notwendige</button>
+    </div>
+</div>
+<script>
+(function(){
+  var URLUTM = <?= json_encode($urlUtm, JSON_UNESCAPED_UNICODE) ?>;
+  function getConsent(){try{return localStorage.getItem('lt_consent')}catch(e){return null}}
+  function setCookie(n,v){if(!v)return;document.cookie=n+'='+encodeURIComponent(v)+';path=/;max-age='+(60*60*24*7)+';SameSite=Lax'+(location.protocol==='https:'?';Secure':'')}
+  function applyTracking(){
+    if(URLUTM.campaign)setCookie('lt_utm_campaign',URLUTM.campaign);
+    if(URLUTM.source)setCookie('lt_utm_source',URLUTM.source);
+    if(URLUTM.medium)setCookie('lt_utm_medium',URLUTM.medium);
+    if(URLUTM.variant)setCookie('lt_ad_variant',URLUTM.variant);
+  }
+  window.ltCookieConsent=function(accept){
+    try{localStorage.setItem('lt_consent',accept?'all':'necessary')}catch(e){}
+    if(accept)applyTracking();
+    var el=document.getElementById('ltCookie');if(el)el.style.display='none';
+  };
+  var c=getConsent();
+  if(c==='all'){applyTracking();}
+  else if(c!=='necessary'){var el=document.getElementById('ltCookie');if(el)el.style.display='block';}
+})();
+</script>
 
 </body>
 </html>
