@@ -1,12 +1,16 @@
 <?php
 /**
- * glulando.de — CommentNotificationService v1.2 (Lite)
+ * glulando.de — CommentNotificationService v1.3 (Lite)
+ * v1.3: In-App-Notification-Link ebenfalls auf /dashboard?openPost={id}
+ *       umgestellt (war noch /dashboard#post-{id}). Der Hash hatte keinen
+ *       Handler -> Klick im Notification-Center oeffnete den Post nicht.
+ *       Push war bereits v1.2 korrekt; jetzt In-App + Push konsistent.
+ *       Dedup-Link in createNotification analog angepasst.
  * v1.2: Push deep-link auf /dashboard?openPost={id} (Query-Param) statt
  *       /dashboard#post-{id} (Hash). Der Hash hatte keinen Handler -> der
  *       Post oeffnete nie, die alte App-Shell ("Burger-Menue") erschien.
  *       community-wa-open-post-from-url.js liest ?openPost und oeffnet den
- *       Post-Detail in der WA-Shell. In-App-Notification-Link bleibt
- *       unveraendert (eigener Klick-Pfad).
+ *       Post-Detail in der WA-Shell.
  * v1.1: Pushes laufen mit Trigger 'replies' -> respektieren User-Push-Preferences.
  * v1.0: Sends in-app notification + push when someone comments on your post
  *       or replies to your comment. Works for real users, fake members, and coach AI.
@@ -70,16 +74,19 @@ class CommentNotificationService
 
     private function createNotification(int $userId, int $wid, string $type, string $message, int $postId): void
     {
+        // v1.3: gueltiger Deep-Link statt Hash
+        $link = "/dashboard?openPost={$postId}";
+
         // Deduplicate: don't send same type for same post within 5 min
         $recent = $this->db->queryOne(
             "SELECT id FROM notifications WHERE user_id = ? AND type = ? AND link = ? AND created_at > DATE_SUB(NOW(), INTERVAL 5 MINUTE)",
-            [$userId, $type, "/dashboard#post-{$postId}"]
+            [$userId, $type, $link]
         );
         if ($recent) return;
 
         $this->db->insert(
             "INSERT INTO notifications (user_id, webapp_id, type, title, message, link, is_read, created_at) VALUES (?, ?, ?, ?, ?, ?, 0, NOW())",
-            [$userId, $wid, $type, $type === 'comment_on_post' ? 'Neuer Kommentar' : 'Neue Antwort', $message, "/dashboard#post-{$postId}"]
+            [$userId, $wid, $type, $type === 'comment_on_post' ? 'Neuer Kommentar' : 'Neue Antwort', $message, $link]
         );
     }
 
