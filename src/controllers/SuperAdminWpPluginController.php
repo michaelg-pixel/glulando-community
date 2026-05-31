@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — SuperAdmin WP-Plugin Controller v1.0 (31.05.2026)
+ * glulando.de — SuperAdmin WP-Plugin Controller v1.1 (31.05.2026)
  *
  * Verwaltet die Plugin-Verteilung: Upload neuer Versionen, Staged Rollout,
  * Health-Statistiken (WP/PHP-Version-Verteilung), Notice-Push ans Plugin-Dashboard.
@@ -17,6 +17,14 @@
  *   POST   /api/v1/superadmin/wp-plugins/notices                Neue Notice anlegen
  *   PATCH  /api/v1/superadmin/wp-plugins/notices/{nid}          Notice aendern/aktivieren/deaktivieren
  *   DELETE /api/v1/superadmin/wp-plugins/notices/{nid}          Notice loeschen
+ *
+ * v1.1 (31.05.2026)
+ *   - BUGFIX: created_by wurde aus $_SESSION['user_id'] gelesen, das aber im
+ *     glulando-Backend nicht existiert. Korrekter Zugriff: $GLOBALS['auth_user']->sub
+ *     (gesetzt von AuthMiddleware).
+ *   - + audit_log Eintraege fuer uploadVersion, updateVersion, deleteVersion,
+ *     update(plugin), noticesCreate/Update/Delete - damit nachverfolgt werden
+ *     kann, wer wann was ausgerollt hat.
  */
 
 namespace Glulando\Controllers;
@@ -72,7 +80,6 @@ class SuperAdminWpPluginController
             [$id]
         );
 
-        // Aktuelle Versionsverteilung (welche Plugin-Versionen laufen wo?)
         $versionDistribution = $this->db->query(
             "SELECT plugin_version, COUNT(*) AS installs
                FROM wp_plugin_installations
@@ -82,7 +89,6 @@ class SuperAdminWpPluginController
             [$id]
         );
 
-        // WP-/PHP-Verteilung fuer dieses Plugin
         $wpDist = $this->db->query(
             "SELECT wp_version, COUNT(*) AS installs
                FROM wp_plugin_installations
@@ -98,7 +104,6 @@ class SuperAdminWpPluginController
             [$id]
         );
 
-        // Letzte 50 Check-Events
         $recentChecks = $this->db->query(
             "SELECT lc.checked_at, lc.domain, lc.plugin_version, lc.wp_version, lc.php_version, lc.result
                FROM wp_plugin_license_checks lc
@@ -108,7 +113,6 @@ class SuperAdminWpPluginController
             [$id]
         );
 
-        // Download-Statistik letzte 30 Tage
         $downloads = $this->db->queryOne(
             "SELECT COUNT(*) AS total,
                     COUNT(DISTINCT license_key) AS unique_licenses
@@ -160,6 +164,7 @@ class SuperAdminWpPluginController
 
         $vals[] = $id;
         $this->db->execute("UPDATE wp_plugins SET " . implode(', ', $updates) . " WHERE id = ?", $vals);
+        $this->logAudit('wp_plugin_update', 'wp_plugin', $id, ['changed' => array_keys($data)]);
         Response::success(['message' => 'Plugin aktualisiert.']);
     }
 
@@ -194,14 +199,12 @@ class SuperAdminWpPluginController
             return;
         }
 
-        // Existiert die Version schon?
         $exists = $this->db->queryOne(
             "SELECT id FROM wp_plugin_versions WHERE plugin_id = ? AND version = ?",
             [$id, $version]
         );
         if ($exists) { Response::error('Diese Version existiert bereits.', 409); return; }
 
-        // Ablage-Verzeichnis sicherstellen
         $dir = self::STORAGE_DIR . '/' . $plugin->slug;
         if (!is_dir($dir) && !@mkdir($dir, 0775, true) && !is_dir($dir)) {
             Response::error('Storage-Verzeichnis konnte nicht angelegt werden.', 500);
@@ -219,7 +222,6 @@ class SuperAdminWpPluginController
         $size   = (int)@filesize($targetFile);
         $sha256 = hash_file('sha256', $targetFile);
 
-        // Version anlegen
         $newId = $this->db->insert(
             "INSERT INTO wp_plugin_versions
                 (plugin_id, version, changelog, file_path, file_size, sha256,
@@ -231,7 +233,6 @@ class SuperAdminWpPluginController
              $minWp ?: null, $minPhp ?: null]
         );
 
-        // Plugin-Stamm-Eintrag aktualisieren (Default-Anzeige)
         $this->db->execute(
             "UPDATE wp_plugins
                 SET current_version = ?, zip_path = ?, zip_filename = ?, zip_size = ?,
@@ -239,6 +240,12 @@ class SuperAdminWpPluginController
               WHERE id = ?",
             [$version, $targetFile, basename($targetFile), $size, $changelog, $id]
         );
+
+        $this->logAudit('wp_plugin_version_upload', 'wp_plugin_version', $newId, [
+            'plugin_id' => $id, 'plugin_slug' => $plugin->slug, 'version' => $version,
+            'file_size' => $size, 'sha256' => $sha256,
+            'rollout_phase' => $rolloutPhase, 'rollout_percent' => $rolloutPct,
+        ]);
 
         Response::success([
             'message' => 'Version angelegt.',
@@ -255,7 +262,7 @@ class SuperAdminWpPluginController
         $vid = (int)($params['vid'] ?? 0);
 
         $row = $this->db->queryOne(
-            "SELECT id FROM wp_plugin_versions WHERE id = ? AND plugin_id = ?",
+            "SELECT id, version, rollout_phase, rollout_percent FROM wp_plugin_versions WHERE id = ? AND plugin_id = ?",
             [$vid, $id]
         );
         if (!$row) { Response::error('Version nicht gefunden.', 404); return; }
@@ -265,7 +272,6 @@ class SuperAdminWpPluginController
 
         if (isset($data['rollout_phase']) && in_array($data['rollout_phase'], ['paused','staged','full'], true)) {
             $updates[] = 'rollout_phase = ?'; $vals[] = $data['rollout_phase'];
-            // Bei Wechsel auf staged: rollout_started_at setzen, wenn leer
             if ($data['rollout_phase'] === 'staged') {
                 $updates[] = 'rollout_started_at = COALESCE(rollout_started_at, NOW())';
             }
@@ -297,6 +303,12 @@ class SuperAdminWpPluginController
             "UPDATE wp_plugin_versions SET " . implode(', ', $updates) . " WHERE id = ?",
             $vals
         );
+
+        $this->logAudit('wp_plugin_version_update', 'wp_plugin_version', $vid, [
+            'plugin_id' => $id, 'version' => $row->version, 'changed' => array_keys($data),
+            'old' => ['rollout_phase' => $row->rollout_phase, 'rollout_percent' => $row->rollout_percent],
+            'new' => array_intersect_key($data, array_flip(['rollout_phase','rollout_percent','is_stable'])),
+        ]);
         Response::success(['message' => 'Version aktualisiert.']);
     }
 
@@ -319,11 +331,14 @@ class SuperAdminWpPluginController
             return;
         }
 
-        // Datei loeschen (best effort)
         if (!empty($row->file_path) && is_file($row->file_path)) {
             @unlink($row->file_path);
         }
         $this->db->execute("DELETE FROM wp_plugin_versions WHERE id = ?", [$vid]);
+
+        $this->logAudit('wp_plugin_version_delete', 'wp_plugin_version', $vid, [
+            'plugin_id' => $id, 'version' => $row->version, 'file_path' => $row->file_path,
+        ]);
         Response::success(['message' => 'Version geloescht.']);
     }
 
@@ -363,7 +378,6 @@ class SuperAdminWpPluginController
               WHERE last_seen_at > NOW() - INTERVAL 30 DAY"
         );
 
-        // Stale installations (>30 Tage nicht gesehen)
         $stale = $this->db->queryOne(
             "SELECT COUNT(*) AS cnt FROM wp_plugin_installations
               WHERE last_seen_at <= NOW() - INTERVAL 30 DAY"
@@ -423,9 +437,12 @@ class SuperAdminWpPluginController
                  starts_at, expires_at, active, created_by)
              VALUES (?, ?, ?, ?, ?, ?, ?, COALESCE(?, NOW()), ?, 1, ?)",
             [$pluginId, $targetVer, $title, $message, $level, $ctaLabel, $ctaUrl,
-             $startsAt, $expiresAt, $_SESSION['user_id'] ?? null]
+             $startsAt, $expiresAt, $this->currentUserId()]
         );
 
+        $this->logAudit('wp_plugin_notice_create', 'wp_plugin_notice', $newId, [
+            'title' => $title, 'level' => $level, 'plugin_id' => $pluginId,
+        ]);
         Response::success(['message' => 'Notice erstellt.', 'id' => $newId]);
     }
 
@@ -460,6 +477,10 @@ class SuperAdminWpPluginController
 
         $vals[] = $nid;
         $this->db->execute("UPDATE wp_plugin_notices SET " . implode(', ', $updates) . " WHERE id = ?", $vals);
+
+        $this->logAudit('wp_plugin_notice_update', 'wp_plugin_notice', $nid, [
+            'changed' => array_keys($data),
+        ]);
         Response::success(['message' => 'Notice aktualisiert.']);
     }
 
@@ -467,6 +488,42 @@ class SuperAdminWpPluginController
     {
         $nid = (int)($params['nid'] ?? 0);
         $this->db->execute("DELETE FROM wp_plugin_notices WHERE id = ?", [$nid]);
+        $this->logAudit('wp_plugin_notice_delete', 'wp_plugin_notice', $nid, []);
         Response::success(['message' => 'Notice geloescht.']);
+    }
+
+    // ================================================================
+    // INTERNAL HELPERS
+    // ================================================================
+
+    /**
+     * Aktuelle User-ID aus dem von AuthMiddleware injizierten Payload holen.
+     * Tolerant gegen Objekt vs. Array, da das Auth-Pattern variabel ist.
+     */
+    private function currentUserId(): ?int
+    {
+        $u = $GLOBALS['auth_user'] ?? null;
+        if (!$u) return null;
+        if (is_object($u)) {
+            return (int)($u->sub ?? $u->id ?? 0) ?: null;
+        }
+        if (is_array($u)) {
+            return (int)($u['sub'] ?? $u['id'] ?? 0) ?: null;
+        }
+        return null;
+    }
+
+    private function logAudit(string $action, string $entityType, int $entityId, array $data = []): void
+    {
+        $adminId = $this->currentUserId() ?? 0;
+        try {
+            $this->db->insert(
+                "INSERT INTO audit_log (admin_user_id, action, entity_type, entity_id, new_value, ip_address, created_at)
+                 VALUES (?, ?, ?, ?, ?, ?, NOW())",
+                [$adminId, $action, $entityType, $entityId, json_encode($data), $_SERVER['REMOTE_ADDR'] ?? '']
+            );
+        } catch (\Throwable $e) {
+            error_log('[SA-WpPlugin] Audit fail: ' . $e->getMessage());
+        }
     }
 }
