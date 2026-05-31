@@ -7,7 +7,7 @@
  *   A) Direkter Link + QR-Code  (kein Code-Zugriff nötig — Wix/Jimdo/etc.)
  *   B) Code-Snippet als Chat-Bubble (für Websites mit Code-Zugriff)
  *
- * Version: 1.1 — Link-Weg + QR-Code für Kunden ohne Code-Zugriff
+ * Version: 1.2 — QR-Lib lokal (assets/qrious.min.js, kein externes CDN)
  */
 
 require_once __DIR__ . '/lib/config.php';
@@ -126,9 +126,9 @@ h1{font-size:24px;font-weight:800;letter-spacing:-.5px;margin:28px 0 6px}
 
 <div class="foot">Leadtabo — ein Produkt von Glulando</div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/qrious/4.0.2/qrious.min.js"></script>
+<script src="/leadtabo/assets/qrious.min.js"></script>
 <script>
-// QR-Code clientseitig rendern (kein Datenabfluss an Dritte)
+// QR-Code clientseitig rendern (lokale Lib, kein Datenabfluss an Dritte)
 (function(){
   var url = <?= json_encode($publicUrl, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
   try {
