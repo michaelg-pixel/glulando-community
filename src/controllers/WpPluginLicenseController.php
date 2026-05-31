@@ -1,25 +1,25 @@
 <?php
 /**
- * glulando.de — WP-Plugin License Controller v1.1 (31.05.2026)
+ * glulando.de — WP-Plugin License Controller v1.2 (31.05.2026)
  *
- * Server-Gegenstueck zur Plugin-Boilerplate (license-check.php v1.1+).
+ * Server-Gegenstueck zur Plugin-Boilerplate (license-check.php v1.2+).
  * Bedient die Tabellen wp_plugins / wp_plugin_licenses / wp_plugin_versions /
- * wp_plugin_license_checks / wp_plugin_downloads.
+ * wp_plugin_license_checks / wp_plugin_downloads / wp_plugin_installations /
+ * wp_plugin_notices.
  *
- * Endpoints (alle public, kein Auth-Token — Plugin authentifiziert sich per Lizenz-Key):
- *   POST /api/v1/wp-plugin/verify                  - Lizenzpruefung
- *   POST /api/v1/wp-plugin/check-update            - Update-Pruefung (Plugin fragt Server)
+ * Endpoints (alle public, kein Auth-Token - Plugin authentifiziert sich per Lizenz-Key):
+ *   POST /api/v1/wp-plugin/verify                  - Lizenzpruefung + Health-Daten
+ *   POST /api/v1/wp-plugin/check-update            - Update-Pruefung mit Staged Rollout
  *   GET  /api/v1/wp-plugin/download                - ZIP-Download mit signiertem Token
  *   POST /api/v1/webhooks/digistore24/wp-plugin    - DS24-Kauf/Refund (eigener Shop)
  *
- * Unterschied zum Member-Webhook: KEIN webapp/tenant-Kontext. Plugin-Kaeufe sind
- * global (eigener Shop). Plugin-Zuordnung ueber wp_plugins.ds24_product_id;
- * Plan kommt aus wp_plugins.plans (Mapping product_id->plan, Fallback 'pro').
- *
  * Versionen:
- *   v1.1 (31.05.2026) - + check-update, + download (HMAC-Token, 10min TTL),
- *                       + Logging in wp_plugin_downloads, + Trial-Fallback im verify
- *                       (status='active' + plan='trial' wird ausgeliefert).
+ *   v1.2 (31.05.2026) - + Health-Tracking (wp/php/mysql/multisite/locale)
+ *                       + UPSERT wp_plugin_installations beim verify
+ *                       + Staged Rollout in check-update (deterministischer Hash)
+ *                       + active Notices (wp_plugin_notices) + Kompatibilitaets-
+ *                       Warnungen werden im verify-Response mitgesendet.
+ *   v1.1 (31.05.2026) - + check-update, + download (HMAC-Token, 10min TTL).
  *   v1.0 (25.05.2026) - Erstfassung Verify + DS24-Webhook.
  */
 
@@ -39,6 +39,9 @@ class WpPluginLicenseController
     /** platform_settings-Key fuer das HMAC-Geheimnis (wird bei Bedarf automatisch erzeugt). */
     private const SECRET_KEY = 'wp_plugin_download_secret';
 
+    /** Staged Rollout: Dauer in Stunden bis 100%. */
+    private const ROLLOUT_FULL_HOURS = 48;
+
     public function __construct()
     {
         $this->db = Database::getInstance();
@@ -46,8 +49,11 @@ class WpPluginLicenseController
 
     // ================================================================
     // VERIFY  -  POST /api/v1/wp-plugin/verify
-    // Body (JSON): { license_key, domain, plugin_slug, plugin_version }
-    // Antwort:     { data: { valid, status, plan } }
+    // Body (JSON): { license_key, domain, plugin_slug, plugin_version,
+    //                wp_version?, php_version?, mysql_version?,
+    //                multisite?, locale? }
+    // Antwort:     { data: { valid, status, plan,
+    //                         compatibility_notice?, notices? } }
     // ================================================================
     public function verify(array $params = []): void
     {
@@ -57,26 +63,33 @@ class WpPluginLicenseController
         $slug    = trim((string)($body['plugin_slug'] ?? ''));
         $version = substr(trim((string)($body['plugin_version'] ?? '')), 0, 20);
 
-        if ($key === '') { $this->respondVerify(false, 'invalid', '', $key, $domain, $version); return; }
+        // Health-Daten (alle optional, alte Plugins senden sie noch nicht)
+        $wpVer    = substr(trim((string)($body['wp_version']    ?? '')), 0, 20);
+        $phpVer   = substr(trim((string)($body['php_version']   ?? '')), 0, 20);
+        $mysqlVer = substr(trim((string)($body['mysql_version'] ?? '')), 0, 40);
+        $multi    = !empty($body['multisite']) ? 1 : 0;
+        $locale   = substr(trim((string)($body['locale']        ?? '')), 0, 20);
+
+        if ($key === '') { $this->respondVerify(false, 'invalid', '', $key, $domain, $version, $wpVer, $phpVer, $mysqlVer, $multi, $locale); return; }
 
         $lic = $this->db->queryOne("SELECT * FROM wp_plugin_licenses WHERE license_key = ?", [$key]);
-        if (!$lic) { $this->respondVerify(false, 'invalid', '', $key, $domain, $version); return; }
+        if (!$lic) { $this->respondVerify(false, 'invalid', '', $key, $domain, $version, $wpVer, $phpVer, $mysqlVer, $multi, $locale); return; }
 
         // Plugin-Zuordnung pruefen (Key von Plugin A darf nicht in Plugin B laufen)
         $plugin = $this->db->queryOne("SELECT id, slug, plans FROM wp_plugins WHERE id = ?", [(int)$lic->plugin_id]);
         if ($slug !== '' && $plugin && strcasecmp($plugin->slug, $slug) !== 0) {
-            $this->respondVerify(false, 'invalid', '', $key, $domain, $version);
+            $this->respondVerify(false, 'invalid', '', $key, $domain, $version, $wpVer, $phpVer, $mysqlVer, $multi, $locale);
             return;
         }
 
         // Status / Ablauf
         if ($lic->status !== 'active') {
-            $this->respondVerify(false, (string)$lic->status, (string)($lic->plan ?? ''), $key, $domain, $version);
+            $this->respondVerify(false, (string)$lic->status, (string)($lic->plan ?? ''), $key, $domain, $version, $wpVer, $phpVer, $mysqlVer, $multi, $locale);
             return;
         }
         if (!empty($lic->expires_at) && strtotime($lic->expires_at) < time()) {
             $this->db->execute("UPDATE wp_plugin_licenses SET status = 'expired' WHERE id = ?", [(int)$lic->id]);
-            $this->respondVerify(false, 'expired', (string)($lic->plan ?? ''), $key, $domain, $version);
+            $this->respondVerify(false, 'expired', (string)($lic->plan ?? ''), $key, $domain, $version, $wpVer, $phpVer, $mysqlVer, $multi, $locale);
             return;
         }
 
@@ -85,7 +98,7 @@ class WpPluginLicenseController
         if (!is_array($domains)) $domains = [];
         if ($domain !== '' && !in_array($domain, $domains, true)) {
             if (count($domains) >= (int)$lic->max_domains) {
-                $this->respondVerify(false, 'domain_limit', (string)($lic->plan ?? ''), $key, $domain, $version, 'invalid');
+                $this->respondVerify(false, 'domain_limit', (string)($lic->plan ?? ''), $key, $domain, $version, $wpVer, $phpVer, $mysqlVer, $multi, $locale, 'invalid');
                 return;
             }
             $domains[] = $domain;
@@ -97,13 +110,34 @@ class WpPluginLicenseController
             "UPDATE wp_plugin_licenses SET last_check_at = NOW(), activated_at = COALESCE(activated_at, NOW()) WHERE id = ?",
             [(int)$lic->id]
         );
+
+        // Installations-Upsert (aktueller Stand pro Domain)
+        if ($plugin && $domain !== '') {
+            $this->upsertInstallation((int)$plugin->id, $key, $domain, $version, $wpVer, $phpVer, $mysqlVer, $multi, $locale);
+        }
+
         $plan = (string)($lic->plan ?? '') !== '' ? (string)$lic->plan : 'pro';
-        $this->respondVerify(true, 'active', $plan, $key, $domain, $version);
+
+        // Kompatibilitaets-Notice + aktive Notices fuer dieses Plugin
+        $extras = [];
+        if ($plugin) {
+            $compat = $this->buildCompatibilityNotice((int)$plugin->id, $wpVer, $phpVer);
+            if ($compat !== '') $extras['compatibility_notice'] = $compat;
+            $notices = $this->fetchActiveNotices((int)$plugin->id, $version);
+            if (!empty($notices)) $extras['notices'] = $notices;
+        }
+
+        $this->respondVerify(true, 'active', $plan, $key, $domain, $version, $wpVer, $phpVer, $mysqlVer, $multi, $locale, null, $extras);
     }
 
     /** Einheitliche Antwort + Logging in wp_plugin_license_checks. */
-    private function respondVerify(bool $valid, string $status, string $plan, string $key, string $domain, string $version, ?string $resultOverride = null): void
-    {
+    private function respondVerify(
+        bool $valid, string $status, string $plan,
+        string $key, string $domain, string $version,
+        string $wpVer = '', string $phpVer = '', string $mysqlVer = '',
+        int $multi = 0, string $locale = '',
+        ?string $resultOverride = null, array $extras = []
+    ): void {
         $result = $resultOverride ?? match ($status) {
             'active'   => 'valid',
             'expired'  => 'expired',
@@ -113,24 +147,115 @@ class WpPluginLicenseController
         };
         try {
             $this->db->insert(
-                "INSERT INTO wp_plugin_license_checks (license_key, domain, ip, plugin_version, result) VALUES (?, ?, ?, ?, ?)",
-                [$key, $domain, $_SERVER['REMOTE_ADDR'] ?? null, $version, $result]
+                "INSERT INTO wp_plugin_license_checks
+                    (license_key, domain, ip, plugin_version, wp_version, php_version, mysql_version, multisite, locale, result)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [$key, $domain, $_SERVER['REMOTE_ADDR'] ?? null, $version,
+                 $wpVer ?: null, $phpVer ?: null, $mysqlVer ?: null, $multi, $locale ?: null, $result]
             );
         } catch (\Throwable $e) {
             error_log('[WpPluginVerify] Log-Fehler: ' . $e->getMessage());
         }
-        Response::success(['valid' => $valid, 'status' => $status, 'plan' => $plan]);
+        Response::success(array_merge(['valid' => $valid, 'status' => $status, 'plan' => $plan], $extras));
+    }
+
+    /** UPSERT in wp_plugin_installations - eine Zeile pro Domain pro Plugin. */
+    private function upsertInstallation(
+        int $pluginId, string $key, string $domain, string $version,
+        string $wpVer, string $phpVer, string $mysqlVer, int $multi, string $locale
+    ): void {
+        try {
+            $this->db->execute(
+                "INSERT INTO wp_plugin_installations
+                    (plugin_id, license_key, domain, plugin_version, wp_version, php_version, mysql_version, multisite, locale)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 ON DUPLICATE KEY UPDATE
+                    license_key    = VALUES(license_key),
+                    plugin_version = VALUES(plugin_version),
+                    wp_version     = VALUES(wp_version),
+                    php_version    = VALUES(php_version),
+                    mysql_version  = VALUES(mysql_version),
+                    multisite      = VALUES(multisite),
+                    locale         = VALUES(locale),
+                    last_seen_at   = CURRENT_TIMESTAMP",
+                [$pluginId, $key, $domain, $version ?: null,
+                 $wpVer ?: null, $phpVer ?: null, $mysqlVer ?: null, $multi, $locale ?: null]
+            );
+        } catch (\Throwable $e) {
+            error_log('[WpPluginVerify] Installations-Upsert-Fehler: ' . $e->getMessage());
+        }
+    }
+
+    /** Baut eine deutsche Kompatibilitaets-Warnung, wenn das naechste Release WP/PHP des Kunden droppt. */
+    private function buildCompatibilityNotice(int $pluginId, string $wpVer, string $phpVer): string
+    {
+        if ($wpVer === '' && $phpVer === '') return '';
+        $latest = $this->db->queryOne(
+            "SELECT min_wp_version, min_php_version FROM wp_plugin_versions
+             WHERE plugin_id = ? AND is_stable = 1
+             ORDER BY released_at DESC, id DESC LIMIT 1",
+            [$pluginId]
+        );
+        if (!$latest) return '';
+        $warnings = [];
+        if ($wpVer !== '' && !empty($latest->min_wp_version) && version_compare($wpVer, (string)$latest->min_wp_version, '<')) {
+            $warnings[] = "Deine WordPress-Version {$wpVer} ist aelter als die minimal unterstuetzte Version {$latest->min_wp_version}. Bitte WordPress aktualisieren.";
+        }
+        if ($phpVer !== '' && !empty($latest->min_php_version) && version_compare($phpVer, (string)$latest->min_php_version, '<')) {
+            $warnings[] = "Deine PHP-Version {$phpVer} ist aelter als die minimal unterstuetzte Version {$latest->min_php_version}. Bitte den Hoster um ein PHP-Upgrade bitten.";
+        }
+        return implode(' ', $warnings);
+    }
+
+    /** Holt aktive Notices fuer das Plugin (alle Notices ODER plugin-spezifische, ggf. Version-gefiltert). */
+    private function fetchActiveNotices(int $pluginId, string $currentVersion): array
+    {
+        try {
+            $rows = $this->db->query(
+                "SELECT id, title, message, level, cta_label, cta_url, target_versions
+                 FROM wp_plugin_notices
+                 WHERE active = 1
+                   AND (plugin_id = ? OR plugin_id IS NULL)
+                   AND (starts_at IS NULL OR starts_at <= NOW())
+                   AND (expires_at IS NULL OR expires_at > NOW())
+                 ORDER BY created_at DESC
+                 LIMIT 5",
+                [$pluginId]
+            );
+        } catch (\Throwable $e) {
+            error_log('[WpPluginVerify] Notice-Lookup Fehler: ' . $e->getMessage());
+            return [];
+        }
+        $out = [];
+        foreach ((array)$rows as $r) {
+            // Version-Filter clientseitig
+            if (!empty($r->target_versions)) {
+                $list = json_decode((string)$r->target_versions, true);
+                if (is_array($list) && !in_array($currentVersion, $list, true)) continue;
+            }
+            $out[] = [
+                'id'        => (int)$r->id,
+                'title'     => (string)$r->title,
+                'message'   => (string)$r->message,
+                'level'     => (string)$r->level,
+                'cta_label' => (string)($r->cta_label ?? ''),
+                'cta_url'   => (string)($r->cta_url ?? ''),
+            ];
+        }
+        return $out;
     }
 
     // ================================================================
     // CHECK-UPDATE  -  POST /api/v1/wp-plugin/check-update
     // Body (JSON): { license_key, plugin_slug, current_version }
     // Antwort: { data: { has_update, new_version, download_url, package_size,
-    //                    changelog, released_at, requires_wp, requires_php } }
+    //                    changelog, released_at, requires_wp, requires_php,
+    //                    sha256? } }
     //
-    // Hinweis: Wenn keine gueltige Lizenz vorliegt, antworten wir NICHT mit Fehler,
-    // sondern mit has_update=false. Das verhindert, dass abgelaufene Lizenzen
-    // mit WP-Update-Notices nerven; die "Lizenz abgelaufen"-Notice kommt vom verify.
+    // Staged Rollout: Phase 'paused' = niemand bekommt Update.
+    //                 Phase 'staged' = % der Lizenzen, deterministisch per
+    //                                  Hash(license_key + version).
+    //                 Phase 'full'   = alle.
     // ================================================================
     public function checkUpdate(array $params = []): void
     {
@@ -150,9 +275,11 @@ class WpPluginLicenseController
             return;
         }
 
-        // Neueste stabile Version aus wp_plugin_versions; Fallback auf wp_plugins.current_version
+        // Neueste stabile Version aus wp_plugin_versions
         $latest = $this->db->queryOne(
-            "SELECT version, changelog, file_path, min_wp_version, min_php_version, released_at
+            "SELECT version, changelog, file_path, file_size, sha256,
+                    min_wp_version, min_php_version, released_at,
+                    rollout_phase, rollout_percent, rollout_started_at
              FROM wp_plugin_versions
              WHERE plugin_id = ? AND is_stable = 1
              ORDER BY released_at DESC, id DESC LIMIT 1",
@@ -165,9 +292,19 @@ class WpPluginLicenseController
             return;
         }
 
+        // Staged-Rollout-Gate
+        if ($latest && !$this->isInRollout($key, $latest)) {
+            Response::success(['has_update' => false]);
+            return;
+        }
+
         // Datei-Pfad ermitteln (Version-Tabelle hat Vorrang, sonst Plugin-Stammeintrag)
         $filePath = $latest->file_path ?? $plugin->zip_path ?? null;
-        $size     = is_string($filePath) && is_file($filePath) ? (int)@filesize($filePath) : (int)($plugin->zip_size ?? 0);
+        $size     = (int)($latest->file_size ?? 0);
+        if ($size === 0 && is_string($filePath) && is_file($filePath)) {
+            $size = (int)@filesize($filePath);
+        }
+        if ($size === 0) $size = (int)($plugin->zip_size ?? 0);
 
         $token   = $this->makeDownloadToken($key, $slug, $newVersion);
         $baseUrl = $this->buildBaseUrl();
@@ -181,7 +318,30 @@ class WpPluginLicenseController
             'released_at'   => (string)($latest->released_at ?? $plugin->version_released_at ?? ''),
             'requires_wp'   => (string)($latest->min_wp_version ?? ''),
             'requires_php'  => (string)($latest->min_php_version ?? ''),
+            'sha256'        => (string)($latest->sha256 ?? ''),
         ]);
+    }
+
+    /**
+     * Entscheidet, ob die Lizenz das Update sehen darf (Staged Rollout).
+     * Deterministisch: gleicher Lizenz-Key + gleiche Version -> gleiches Bucket.
+     * Bucket 0-99 wird aus dem Hash gezogen; aktuelles Rollout-% kommt aus dem
+     * Verlauf seit rollout_started_at (Phase 'staged' nur).
+     */
+    private function isInRollout(string $key, object $version): bool
+    {
+        $phase = (string)($version->rollout_phase ?? 'full');
+        if ($phase === 'full')   return true;
+        if ($phase === 'paused') return false;
+
+        // staged: aktuelles Limit-Prozent berechnen
+        $cap = (int)($version->rollout_percent ?? 100);
+        if ($cap <= 0)  return false;
+        if ($cap >= 100) return true;
+
+        // Bucket aus Lizenz+Version (deterministisch, 0..99)
+        $bucket = (int)(hexdec(substr(md5($key . '|' . (string)$version->version), 0, 8)) % 100);
+        return $bucket < $cap;
     }
 
     /** Pruefung, ob die Lizenz zum Plugin gehoert UND aktiv ist (ohne neuen Domain-Eintrag). */
@@ -198,7 +358,6 @@ class WpPluginLicenseController
 
     // ================================================================
     // DOWNLOAD  -  GET /api/v1/wp-plugin/download?token=XXX
-    // Streamt das ZIP. Token = base64url(json) . '.' . hmac.
     // ================================================================
     public function download(array $params = []): void
     {
@@ -213,12 +372,10 @@ class WpPluginLicenseController
         $plugin = $this->db->queryOne("SELECT * FROM wp_plugins WHERE slug = ?", [$slug]);
         if (!$plugin) { http_response_code(404); echo 'Plugin not found.'; return; }
 
-        // Lizenz erneut pruefen (Token allein reicht nicht — Lizenz koennte zwischenzeitlich refunded sein)
         if (!$this->isLicenseUsableForUpdate($key, (int)$plugin->id)) {
             http_response_code(403); echo 'License not valid.'; return;
         }
 
-        // Datei-Pfad: erst Versionseintrag, dann Plugin-Stamm
         $row = $this->db->queryOne(
             "SELECT file_path FROM wp_plugin_versions WHERE plugin_id = ? AND version = ? ORDER BY id DESC LIMIT 1",
             [(int)$plugin->id, $version]
@@ -229,7 +386,6 @@ class WpPluginLicenseController
             http_response_code(404); echo 'Package missing.'; return;
         }
 
-        // Logging
         try {
             $this->db->insert(
                 "INSERT INTO wp_plugin_downloads (license_key, plugin_id, version, ip) VALUES (?, ?, ?, ?)",
@@ -239,13 +395,10 @@ class WpPluginLicenseController
             error_log('[WpPluginDownload] Log-Fehler: ' . $e->getMessage());
         }
 
-        // Streamen
         $filename = (string)($plugin->zip_filename ?? ($slug . '-' . $version . '.zip'));
-        // Sicherheit: nur ASCII-Dateiname im Header
         $safeName = preg_replace('/[^A-Za-z0-9._-]/', '_', $filename);
         if ($safeName === '') $safeName = $slug . '.zip';
 
-        // Output-Buffer leeren, falls aktiv
         while (ob_get_level() > 0) { ob_end_clean(); }
 
         header('Content-Type: application/zip');
@@ -272,7 +425,6 @@ class WpPluginLicenseController
         return $body . '.' . $sig;
     }
 
-    /** Liefert das entschluesselte Payload bei gueltiger Signatur + nicht abgelaufenem TTL. */
     private function verifyDownloadToken(string $token): ?array
     {
         if ($token === '' || !str_contains($token, '.')) return null;
@@ -285,7 +437,6 @@ class WpPluginLicenseController
         return $data;
     }
 
-    /** Holt das HMAC-Geheimnis aus platform_settings, erzeugt es bei Bedarf. */
     private function getDownloadSecret(): string
     {
         static $cached = null;
@@ -296,7 +447,6 @@ class WpPluginLicenseController
         } catch (\Throwable $e) {
             error_log('[WpPlugin] Secret-Lookup Fehler: ' . $e->getMessage());
         }
-        // Generieren + persistieren
         try {
             $new = bin2hex(random_bytes(32));
             $this->db->execute(
@@ -399,7 +549,6 @@ class WpPluginLicenseController
         error_log("[WpPluginDS24] Lizenz #{$lic->id} auf 'refunded' gesetzt (Order {$orderId})");
     }
 
-    /** Plan aus wp_plugins.plans (Mapping product_id->plan), sonst 'pro'. */
     private function mapPlan(object $plugin, string $productId): string
     {
         $plans = json_decode((string)($plugin->plans ?? ''), true);
@@ -455,11 +604,6 @@ class WpPluginLicenseController
         }
     }
 
-    /**
-     * Globale DS24-IPN-Signaturpruefung (sha1, wie MemberDigistoreController).
-     * Passphrase aus ENV DIGISTORE_IPN_PASSWORD oder platform_settings.digistore_ipn_password.
-     * Ohne Passphrase: WARN + durchlassen (Setup-Phase) - analog Member-Webhook.
-     */
     private function verifyIpn(array $data): bool
     {
         $ipnPassword = getenv('DIGISTORE_IPN_PASSWORD') ?: '';
