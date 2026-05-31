@@ -1,0 +1,4 @@
+# Defense in depth: Falls Apache jemals storage/ ausliefert,
+# blockiere alles. ZIPs werden ausschliesslich ueber den
+# signierten Download-Endpoint /api/v1/wp-plugin/download geliefert.
+Require all denied
