@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — CommunityPushService v1.5 (Lite)
+ * glulando.de — CommunityPushService v1.6 (Lite)
+ * v1.6: FIX — Reaction-Push linkte auf /dashboard#post-{id}. Der Hash hat
+ *       KEINEN Handler in der WA-Shell -> Post oeffnete nie. Korrekt ist
+ *       /dashboard?openPost={id} (community-wa-open-post-from-url.js).
  * v1.5: KONSISTENZ-FIX. hasUnlimitedPush() nutzt jetzt FeatureService::hasPurchased()
  *       statt eines direkten feature_flags-Querys. Damit heben — wie bei den
  *       manuellen Broadcasts (PushController) — auch Lifetime-Tenants, der
@@ -91,10 +94,11 @@ class CommunityPushService
                 if ($this->alreadyPushedToday($wid, (int)$m->user_id, 'coach_post')) continue;
                 try {
                     // v1.2: Trigger 'auto_posts' -> User-Preferences werden respektiert
+                    // v1.6: Deep-Link auf den konkreten Post statt nur /dashboard
                     $r = $this->push->sendToUser($m->user_id, $wid, [
                         'title' => $v['t'], 'body' => $v['b'], 'icon' => $icon,
                         'tag' => 'coach-post-' . $p->id,
-                        'data' => ['url' => '/dashboard'],
+                        'data' => ['url' => '/dashboard?openPost=' . (int)$p->id],
                         'actions' => [['action' => 'open', 'title' => 'Ansehen'], ['action' => 'later', 'title' => "Sp\xC3\xA4ter"]],
                     ], 'auto_posts');
                     if (($r['sent'] ?? 0) > 0) $total++;
@@ -187,12 +191,13 @@ class CommunityPushService
 
             try {
                 // v1.2: Reactions sind Reply-naehe -> Trigger 'replies'
+                // v1.6: FIX Deep-Link /dashboard?openPost={id} (Hash hatte keinen Handler)
                 $r = $this->push->sendToUser($uid, $wid, [
                     'title' => "{$emoji} Neue Reaktion",
                     'body' => $body,
                     'icon' => $this->getIcon($wid),
                     'tag' => 'reaction-' . $g['post_id'],
-                    'data' => ['url' => "/dashboard#post-{$g['post_id']}"],
+                    'data' => ['url' => '/dashboard?openPost=' . $g['post_id']],
                 ], 'replies');
                 if (($r['sent'] ?? 0) > 0) $total++;
             } catch (\Throwable $e) {}
