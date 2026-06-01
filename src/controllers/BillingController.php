@@ -1,6 +1,14 @@
 <?php
 /**
- * glulando.de — Billing Controller v3.10
+ * glulando.de — Billing Controller v3.11
+ * v3.11 01.06.2026: + Slot-Abo Zahlungsausfall-Banner.
+ *       - DS24-Event 'on_payment_missed'/'payment_missed' fuer Slot-Produkte
+ *         (lite_addon_community_slots_map) setzt tenants.slot_payment_missed=1
+ *         + slot_payment_missed_at + slot_payment_order_id. Banner im Admin-
+ *         Dashboard liest dieses Flag (kein Zugang wird gesperrt — nur Hinweis).
+ *       - Erfolgreiche Slot-Zahlung (handleAddonCommunityPurchase) loescht das
+ *         Flag wieder (slot_payment_missed=0). Damit verschwindet das Banner
+ *         automatisch nach Nachzahlung.
  * v3.10 30.05.2026: + RefundAlertService-Hook als ERSTE Zeile in
  *       handleDigistoreRefund() — Sofort-Warnmail an platform_admin_emails
  *       mit Login-Nachweis des Kaeufers (DS24-Dispute-Hilfe). Fehlertolerant.
@@ -222,6 +230,8 @@ class BillingController
             case 'payment': case 'subscription_payment': $this->handleDigistorePayment($data); break;
             case 'subscription_created': case 'subscription.created': $this->handleDigistoreSubscriptionCreated($data); break;
             case 'subscription_cancelled': case 'subscription.cancelled': $this->handleDigistoreSubscriptionCancelled($data); break;
+            // v3.11: Zahlungsausfall bei wiederkehrender Zahlung (Slot-Abo) -> Banner-Flag
+            case 'on_payment_missed': case 'payment_missed': $this->handleSlotPaymentMissed($data); break;
             case 'refund': case 'chargeback': $this->handleDigistoreRefund($data); break;
         }
 
@@ -399,25 +409,77 @@ class BillingController
             return;
         }
 
-        $this->db->execute(
-            "UPDATE tenants
-             SET addon_communities_available = addon_communities_available + ?,
-                 addon_communities_purchased = addon_communities_purchased + ?
-             WHERE id = ?",
-            [$slots, $slots, (int)$row->tenant_id]
-        );
+        // v3.11: Bei der ersten Zahlung Slots gutschreiben. Bei wiederkehrender
+        // Jahres-Zahlung (subscription_payment) NICHT erneut gutschreiben — die
+        // Slots bleiben bestehen, es wird nur das Zahlungsausfall-Flag geloescht.
+        $event = (string)($data['event'] ?? '');
+        $isRebill = ($event === 'subscription_payment');
+
+        if (!$isRebill) {
+            $this->db->execute(
+                "UPDATE tenants
+                 SET addon_communities_available = addon_communities_available + ?,
+                     addon_communities_purchased = addon_communities_purchased + ?,
+                     slot_payment_missed = 0, slot_payment_missed_at = NULL, slot_payment_order_id = NULL
+                 WHERE id = ?",
+                [$slots, $slots, (int)$row->tenant_id]
+            );
+            $this->sendAddonCreditMail($email, (string)($row->first_name ?? ''), (string)$row->subdomain, $slots);
+            error_log("[Billing] Addon-Upsell OK: Tenant {$row->tenant_id} (+{$slots} slots) Order {$orderId}");
+        } else {
+            // Wiederkehrende Zahlung: nur Banner-Flag zuruecksetzen (Reaktivierung).
+            $this->db->execute(
+                "UPDATE tenants
+                 SET slot_payment_missed = 0, slot_payment_missed_at = NULL, slot_payment_order_id = NULL
+                 WHERE id = ?",
+                [(int)$row->tenant_id]
+            );
+            error_log("[Billing] Addon-Rebill OK: Tenant {$row->tenant_id} Zahlung wieder aktiv (Order {$orderId})");
+        }
 
         $this->db->insert(
             "INSERT INTO audit_log (admin_user_id, action, entity_type, entity_id, new_value, ip_address, created_at)
              VALUES (0, 'addon_community_credited', 'tenant', ?, ?, ?, NOW())",
             [(int)$row->tenant_id, json_encode([
-                'email'=>$email,'order_id'=>$orderId,'product_id'=>$productId,'amount'=>$amount,'slots'=>$slots,
+                'email'=>$email,'order_id'=>$orderId,'product_id'=>$productId,'amount'=>$amount,'slots'=>$slots,'rebill'=>$isRebill,
             ]), $_SERVER['REMOTE_ADDR'] ?? '']
         );
+    }
 
-        $this->sendAddonCreditMail($email, (string)($row->first_name ?? ''), (string)$row->subdomain, $slots);
+    /**
+     * v3.11: DS24 'on_payment_missed' fuer ein Slot-Abo. Setzt nur das Banner-
+     * Flag auf dem Primary-Tenant des Kaeufers — KEIN Zugang wird gesperrt.
+     * Greift ausschliesslich fuer Slot-Produkte (lite_addon_community_slots_map);
+     * andere Produkte (Plan/Space/Kurs) ignorieren wir hier bewusst.
+     */
+    private function handleSlotPaymentMissed(array $data): void
+    {
+        $email     = strtolower(trim($data['email'] ?? ''));
+        $productId = (string)($data['product_id'] ?? '');
+        $orderId   = (string)($data['order_id']   ?? '');
+        if ($email === '' || $productId === '') return;
+        if (!$this->isAddonCommunityProduct($productId)) return;
 
-        error_log("[Billing] Addon-Upsell OK: Tenant {$row->tenant_id} (+{$slots} slots) Order {$orderId}");
+        $row = $this->db->queryOne(
+            "SELECT t.id AS tenant_id
+             FROM users u
+             JOIN tenants t ON t.owner_user_id = u.id AND t.tenant_type = 'primary'
+             WHERE u.email = ? AND u.role IN ('admin','superadmin')
+             LIMIT 1",
+            [$email]
+        );
+        if (!$row) {
+            error_log("[Billing] Slot-PaymentMissed: Owner {$email} nicht gefunden (Order {$orderId})");
+            return;
+        }
+
+        $this->db->execute(
+            "UPDATE tenants
+             SET slot_payment_missed = 1, slot_payment_missed_at = NOW(), slot_payment_order_id = ?
+             WHERE id = ?",
+            [$orderId !== '' ? $orderId : null, (int)$row->tenant_id]
+        );
+        error_log("[Billing] Slot-PaymentMissed: Banner-Flag gesetzt fuer Tenant {$row->tenant_id} (Order {$orderId})");
     }
 
     private function logAddonPending(string $email, string $orderId, string $productId, float $amount, int $slots, array $data): void
