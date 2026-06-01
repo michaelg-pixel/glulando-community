@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando.de — Member Digistore24 Webhook Controller v4.1
+ * glulando.de — Member Digistore24 Webhook Controller v4.2
+ * v4.2 01.06.2026: + Direkt-zum-Kurs nach Kauf. Bei Kurs-Kauf wird jetzt ein
+ *       course_access_token (7 Tage) erzeugt und die Zugangs-Mail zeigt auf die
+ *       Danke-/Auto-Login-Seite /kurs/danke/{slug}?token=... (statt nur /login).
+ *       Tenant-Kurs -> Subdomain-Danke-Seite -> Player in der Community.
+ *       Master-Webapp-Kurs (webapp_id=1) -> glulando.de-Danke-Seite.
+ *       Mail-Link = Backup; der primaere Weg ist die DS24-Thank-You-URL mit
+ *       order_id-Fallback (CourseThankYouController v1.4). Kein neues Schema.
  * v4.1 30.05.2026: + Mitgliederbereich-Login-URL fuer Master-Webapp-Kurse.
  *       sendAccessEmail() zeigt bei Kursen auf webapp_id=1 (Michaels eigene
  *       Kurse, DS24-Marktplatz-Kaeufer ohne Community) auf
@@ -187,7 +194,7 @@ class MemberDigistoreController
         if ($tier && str_starts_with($custom, 'course_')) {
             $courseId = (int)substr($custom, 7);
             $course = $this->db->queryOne(
-                "SELECT id, title, access_level FROM courses WHERE id = ? AND webapp_id = ? AND status = 'published'",
+                "SELECT id, title, slug, access_level FROM courses WHERE id = ? AND webapp_id = ? AND status = 'published'",
                 [$courseId, $webappId]
             );
             if ($course) {
@@ -198,7 +205,7 @@ class MemberDigistoreController
             error_log("[MemberDS24] Tier-Kauf: Kurs #{$courseId} nicht gefunden fuer Webapp {$webappId}");
         }
 
-        $course = $this->db->queryOne("SELECT id, title, access_level FROM courses WHERE webapp_id = ? AND digistore_product_id = ? AND status = 'published'", [$webappId, $productId]);
+        $course = $this->db->queryOne("SELECT id, title, slug, access_level FROM courses WHERE webapp_id = ? AND digistore_product_id = ? AND status = 'published'", [$webappId, $productId]);
         $mapping = null;
         if (!$course) { $mapping = $this->db->queryOne("SELECT * FROM digistore_product_mappings WHERE webapp_id = ? AND digistore_product_id = ? AND active = 1", [$webappId, $productId]); }
 
@@ -282,8 +289,53 @@ class MemberDigistoreController
         }
 
         if ($course) { (new ProductDeliveryService())->enrollCourse((int)$user->id, (int)$course->id, $webappId, 'digistore24', $orderId); }
-        $this->sendAccessEmail($user, $webapp, $course, $tempPassword, $isNewUser, $webappId);
+
+        // v4.2: Bei Kurs-Kauf Auto-Login-Token erzeugen -> Mail-Link fuehrt direkt
+        // auf die Danke-/Player-Seite (Backup zur DS24-Thank-You-URL).
+        $thankYouUrl = null;
+        if ($course && !empty($course->slug)) {
+            $token = $this->createCourseAccessToken((int)$user->id, (int)$course->id);
+            if ($token !== null) {
+                $thankYouUrl = $this->buildCourseThankYouUrl($webapp, (string)$course->slug, $token, $webappId);
+            }
+        }
+
+        $this->sendAccessEmail($user, $webapp, $course, $tempPassword, $isNewUser, $webappId, $thankYouUrl);
         error_log("[MemberDS24] Zugang: User {$user->id}, Kurs " . ($course->id ?? 'mapping') . ", Webapp {$webappId}");
+    }
+
+    /**
+     * v4.2: Erzeugt einen einmaligen Auto-Login-Token (7 Tage) fuer den
+     * Kurs-Direkteinstieg ueber CourseThankYouController. Fehlertolerant —
+     * ein Token-Problem darf den Enroll-/IPN-Flow niemals abbrechen.
+     */
+    private function createCourseAccessToken(int $userId, int $courseId): ?string
+    {
+        if ($userId <= 0 || $courseId <= 0) return null;
+        try {
+            $token = bin2hex(random_bytes(32));
+            $this->db->insert(
+                "INSERT INTO course_access_tokens (token, user_id, course_id, expires_at, created_at)
+                 VALUES (?, ?, ?, DATE_ADD(NOW(), INTERVAL 7 DAY), NOW())",
+                [$token, $userId, $courseId]
+            );
+            return $token;
+        } catch (\Throwable $e) {
+            error_log('[MemberDS24] course_access_token Fehler: ' . $e->getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * v4.2: Baut die Danke-/Auto-Login-URL. Tenant-Kurs -> Subdomain (Player in
+     * der Community); Master-Webapp-Kurs (webapp_id=1) -> glulando.de.
+     */
+    private function buildCourseThankYouUrl(object $webapp, string $slug, string $token, int $webappId): string
+    {
+        $host = $webappId === self::MASTER_WEBAPP_ID
+            ? 'glulando.de'
+            : (($webapp->subdomain ?? 'app') . '.glulando.de');
+        return "https://{$host}/kurs/danke/" . rawurlencode($slug) . '?token=' . urlencode($token);
     }
 
     /**
@@ -475,8 +527,11 @@ class MemberDigistoreController
      *  - Master-Webapp-Kurs (webapp_id=1, Michaels eigene Kurse / DS24-
      *    Marktplatz ohne Community) -> https://glulando.de/mitglied
      *  - Sonst (Tenant-Community-Kurs) -> https://{subdomain}.glulando.de/login
+     * v4.2: + $thankYouUrl. Wenn gesetzt (Kurs-Kauf mit Auto-Login-Token), zeigt
+     *       der primaere CTA-Link direkt auf die Danke-/Player-Seite. Login-Daten
+     *       bleiben als Fallback in der Mail.
      */
-    private function sendAccessEmail(object $user, object $webapp, ?object $course, ?string $tempPassword, bool $isNew, int $webappId = 0): void
+    private function sendAccessEmail(object $user, object $webapp, ?object $course, ?string $tempPassword, bool $isNew, int $webappId = 0, ?string $thankYouUrl = null): void
     {
         if ($webappId === self::MASTER_WEBAPP_ID) {
             $loginUrl = 'https://glulando.de/mitglied';
@@ -484,11 +539,21 @@ class MemberDigistoreController
             $host = ($webapp->subdomain ?? 'app') . '.glulando.de';
             $loginUrl = "https://{$host}/login";
         }
+        // v4.2: Direkt-Link bevorzugt (Auto-Login in den Kurs).
+        $primaryUrl = $thankYouUrl ?: $loginUrl;
         $courseName = $course->title ?? ($webapp->name ?? 'Mitgliederbereich');
         $subject = $isNew ? "Dein Zugang zu: {$courseName}" : "Neuer Kurs freigeschaltet: {$courseName}";
-        $body = $isNew && $tempPassword
-            ? "Hallo {$user->name},\n\nwillkommen! Dein Zugang wurde freigeschaltet.\n\nLogin: {$loginUrl}\nE-Mail: {$user->email}\nPasswort: {$tempPassword}\n\nBitte aendere dein Passwort nach dem ersten Login.\n\n{$webapp->name}"
-            : "Hallo {$user->name},\n\ndein Zugang zum Kurs \"{$courseName}\" wurde freigeschaltet!\n\nLogin: {$loginUrl}\n\n{$webapp->name}";
+
+        if ($isNew && $tempPassword) {
+            $body = "Hallo {$user->name},\n\nwillkommen! Dein Zugang wurde freigeschaltet.\n\n"
+                  . "\u{2192} Direkt zum Kurs: {$primaryUrl}\n\n"
+                  . "Falls du dich sp\u{00e4}ter erneut anmelden m\u{00f6}chtest:\n"
+                  . "Login: {$loginUrl}\nE-Mail: {$user->email}\nPasswort: {$tempPassword}\n\n"
+                  . "Bitte aendere dein Passwort nach dem ersten Login.\n\n{$webapp->name}";
+        } else {
+            $body = "Hallo {$user->name},\n\ndein Zugang zum Kurs \"{$courseName}\" wurde freigeschaltet!\n\n"
+                  . "\u{2192} Direkt zum Kurs: {$primaryUrl}\n\n{$webapp->name}";
+        }
         try { (new MailService())->send($user->email, $subject, $body); } catch (\Throwable $e) { error_log("[MemberDS24] Mail-Fehler: " . $e->getMessage()); }
     }
 
