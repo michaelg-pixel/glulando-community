@@ -1,5 +1,7 @@
 <?php
 // legal-datenschutz.php — DSGVO-konforme Datenschutzerklaerung fuer Glulando Lite
+// v2.3 (2026-06-01): + Abschnitt "Lizenzvalidierung WordPress-Plugins" (Verify-Endpoint
+//   uebertraegt Key + Domain + Slug/Version; serverseitig IP; Art.6 b/f; Logs 90 Tage)
 // v2.2 (2026-05-09): Stand-Datum angeglichen auf Mai 2026 (Konsistenz mit AGB v2.1)
 // v2.1: AVV-Section verschaerft — DPAs der KI-Anbieter sind via Online-Akzeptanz
 //       der Commercial Terms automatisch aktiv (Anthropic, OpenAI, Google Paid)
@@ -46,7 +48,7 @@ footer a{margin:0 4px}
 <div class="hero">
   <div class="badge">Rechtliches</div>
   <h1>Datenschutzerkl&auml;rung</h1>
-  <p style="font-size:14px;color:#888">Gem&auml;&szlig; DSGVO (EU) 2016/679 &mdash; Stand: Mai 2026</p>
+  <p style="font-size:14px;color:#888">Gem&auml;&szlig; DSGVO (EU) 2016/679 &mdash; Stand: Juni 2026</p>
 </div>
 
 <div class="card">
@@ -64,6 +66,7 @@ footer a{margin:0 4px}
     <li><strong>Affiliate-Daten:</strong> Digistore24-ID, Niche, Wunsch-Subdomain</li>
     <li><strong>Zahlungsdaten:</strong> werden ausschlie&szlig;lich von Digistore24 verarbeitet &mdash; wir erhalten keine Zahlungsrohdaten</li>
     <li><strong>KI-Eingaben:</strong> Texte/Bilder, die der Nutzer an die KI sendet (z.B. Support-Chat)</li>
+    <li><strong>Lizenzdaten (WordPress-Plugins):</strong> Lizenzschl&uuml;ssel, Domain der Installation, Plugin-Slug und -Version</li>
     <li><strong>Nutzungsdaten:</strong> Seitenaufrufe, Interaktionen innerhalb der Plattform</li>
     <li><strong>Server-Logfiles:</strong> IP-Adresse (anonymisiert nach 7 Tagen), Zeitstempel, Browsertyp</li>
   </ul>
@@ -96,6 +99,21 @@ footer a{margin:0 4px}
 </div>
 
 <div class="card">
+  <h2>Lizenzvalidierung WordPress-Plugins</h2>
+  <p>Beim Einsatz unserer &uuml;ber Digistore24 vertriebenen WordPress-Plugins &uuml;bertr&auml;gt das jeweilige Plugin zur Aktivierung und in regelm&auml;&szlig;igen Abst&auml;nden folgende Daten an unseren Server (Endpoint <code>https://glulando.de/api/v1/wp-plugin/verify</code>):</p>
+  <ul>
+    <li><strong>Lizenzschl&uuml;ssel</strong></li>
+    <li><strong>Domain</strong> der WordPress-Installation (Hostname, ohne &bdquo;www&ldquo;)</li>
+    <li><strong>Plugin-Kennung</strong> (Slug) und <strong>Plugin-Version</strong></li>
+  </ul>
+  <p>Technisch bedingt verarbeitet unser Server beim Aufruf zudem die <strong>IP-Adresse</strong> des anfragenden Systems.</p>
+  <p><strong>Zweck:</strong> Pr&uuml;fung der G&uuml;ltigkeit der Lizenz, Durchsetzung des Domain-Limits, Bereitstellung von Updates/Support sowie Missbrauchs- und Betrugspr&auml;vention.<br>
+  <strong>Rechtsgrundlage:</strong> Vertragserf&uuml;llung (Art. 6 Abs. 1 lit. b DSGVO) sowie berechtigtes Interesse an der Durchsetzung der Lizenzbedingungen (Art. 6 Abs. 1 lit. f DSGVO).<br>
+  <strong>Empf&auml;nger:</strong> Verantwortlicher (Michael Gluska). Eine Weitergabe an Dritte erfolgt nicht.<br>
+  <strong>Speicherdauer:</strong> Lizenz-Stammdaten f&uuml;r die Dauer der Lizenz, Validierungs-Logs maximal 90 Tage.</p>
+</div>
+
+<div class="card">
   <h2>Cookies</h2>
   <p>Wir verwenden ausschlie&szlig;lich <strong>technisch notwendige Cookies</strong> (Session-Token, CSRF-Schutz). Es werden keine Tracking- oder Werbe-Cookies gesetzt. Eine Einwilligung ist f&uuml;r den Betrieb der Plattform nicht erforderlich (&sect; 25 Abs. 2 TDDDG).</p>
 </div>
@@ -108,6 +126,7 @@ footer a{margin:0 4px}
     <li>Server-Logs: 7 Tage, danach automatische L&ouml;schung</li>
     <li>Affiliate-Daten: solange das Partnerprogramm aktiv ist</li>
     <li>KI-Chat-Verl&auml;ufe: 30 Tage zur Qualit&auml;tssicherung, danach automatisierte L&ouml;schung</li>
+    <li>Lizenz-Validierungs-Logs: max. 90 Tage</li>
     <li>OpenAI API-Eingaben: max. 30 Tage bei OpenAI gespeichert (gem&auml;&szlig; OpenAI DPA)</li>
   </ul>
 </div>
