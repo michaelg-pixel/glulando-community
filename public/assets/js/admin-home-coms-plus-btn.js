@@ -1,5 +1,11 @@
 /**
- * glulando — Admin Home Communities Plus Button v8 (Desktop-only + Sync)
+ * glulando — Admin Home Communities Plus Button v9 (Desktop-only + Sync)
+ * v9 01.06.2026:
+ *  - Buy-Links haengen jetzt ?tenant={subdomain} an (aus location.hostname).
+ *    Damit weiss die DS24-Danke-Seite, aus welcher Community gekauft wurde,
+ *    und leitet den Admin zurueck in SEIN Dashboard + zeigt seine Footer-
+ *    Links. DS24-Thank-You-URL muss #custom_tenant# als Param erhalten:
+ *    https://glulando.de/danke/slots/3?tenant=#custom_tenant#
  * v8 22.05.2026:
  *  - Upsell-Headline zeigt echte Gesamtnutzung inkl. Basis-Community
  *    (Lifetime = 1 inkl.): usedTotal = used+1, totalSlots = purchased+1.
@@ -32,6 +38,25 @@ var DS24_PACKS = [
     { slots: 5, productId: '676609', popular: true  }
 ];
 var DS24_BASE = 'https://www.digistore24.com/product/';
+
+/* v9: aktuelle Tenant-Subdomain aus dem Host ableiten (z.B.
+   "meinecommunity.glulando.de" -> "meinecommunity"). Plattform-Hosts
+   (app/community/www/glulando.de) liefern keinen gueltigen Tenant. */
+function currentTenant(){
+    var h = (location.hostname || '').toLowerCase();
+    var m = h.match(/^([a-z0-9][a-z0-9\-]*)\.glulando\.de$/);
+    if(!m) return '';
+    var sub = m[1];
+    if(['app','community','www'].indexOf(sub) !== -1) return '';
+    return sub;
+}
+
+function packUrl(productId){
+    var url = DS24_BASE + productId;
+    var t = currentTenant();
+    if(t) url += '?tenant=' + encodeURIComponent(t);
+    return url;
+}
 
 function openFullCreate(){
     if(typeof window.__ahcOpenCreate !== 'function'){
@@ -117,7 +142,7 @@ function showUpsellHint(quota){
     if (totalSlots < usedTotal) totalSlots = usedTotal;
 
     var packsHtml = DS24_PACKS.map(function(p){
-        var url = DS24_BASE + p.productId;
+        var url = packUrl(p.productId);
         var badge = p.popular
             ? '<span style="position:absolute;top:-8px;right:10px;background:#ef4444;color:#fff;font-size:9px;font-weight:700;padding:3px 7px;border-radius:8px;letter-spacing:.3px">BELIEBT</span>'
             : '';
