@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Course Thanks Routes v1.1
+ * glulando.de — Course Thanks Routes v1.2
  *
  * Oeffentliche Dankesseite nach DS24-Kauf eines Kurses oder Bundles.
  * URL: https://{subdomain}.glulando.de/kurs/danke/{slug}?token={token}
@@ -9,17 +9,19 @@
  * ein Auto-Login-JWT generiert und in der CTA-URL mitgeschickt. Bei
  * ungueltigem/abgelaufenem Token zeigt die Seite den Login-Hinweis.
  *
- * v1.1: + POST /kurs/consent — DSGVO-Einwilligung des Kaeufers (AGB,
- *       Datenschutz, KI-Pflicht; Marketing/Push optional) wird erfasst,
- *       BEVOR er in den Kurs/die Community gelangt. User-Identitaet wird
- *       serverseitig erneut ueber token bzw. order_id+course_id validiert
- *       (f, nicht aus Client-Angaben). Keine Auth-Middleware noetig.
+ * v1.2: Consent-POST unter /api/v1/kurs/consent registriert (statt
+ *       /kurs/consent). Grund: index.php dispatcht Nicht-API-Pfade nur ueber
+ *       explizit gelistete Bloecke; /api/-Pfade laufen generisch durch.
+ *       So kein Eingriff in die index.php-Routing-Kaskade noetig.
+ * v1.1: + Consent-Endpoint (DSGVO-Einwilligung des Kaeufers).
  *
- * Keine Auth-Middleware - oeffentlich (das ist eine Bestaetigungsseite).
+ * Keine Auth-Middleware - oeffentlich (Bestaetigungsseite + Consent-Erfassung;
+ * User-Identitaet wird im Controller ueber token bzw. order_id+course_id
+ * validiert, nicht ueber Auth-Session).
  */
 use Glulando\Controllers\CourseThankYouController;
 
 return function ($router) {
-    $router->post('/kurs/consent', [CourseThankYouController::class, 'acceptConsent']);
+    $router->post('/api/v1/kurs/consent', [CourseThankYouController::class, 'acceptConsent']);
     $router->get('/kurs/danke/{slug}', [CourseThankYouController::class, 'show']);
 };
