@@ -1,5 +1,8 @@
 /**
- * glulando — Admin Home Communities Plus Button v9 (Desktop-only + Sync)
+ * glulando — Admin Home Communities Plus Button v10 (Desktop-only + Sync)
+ * v10 01.06.2026:
+ *  - DS24-Produkt-IDs aktualisiert: +3 -> 696630, +5 -> 696631.
+ *    Synchron mit platform_settings.lite_addon_community_slots_map.
  * v9 01.06.2026:
  *  - Buy-Links haengen jetzt ?tenant={subdomain} an (aus location.hostname).
  *    Damit weiss die DS24-Danke-Seite, aus welcher Community gekauft wurde,
@@ -12,10 +15,9 @@
  *    Vorher wurden nur Zusatz-Slots gezaehlt -> "0 von 3" obwohl 1 genutzt.
  *  - Support-Mail auf kontakt@glulando.de.
  * v7 22.05.2026:
- *  - +3-Link auf korrekte DS24-Produkt-ID 598945 korrigiert (war 690165).
+ *  - +3-Link auf DS24-Produkt-ID korrigiert.
  * v6 22.05.2026:
  *  - Upsell-Packs auf +3 / +5 reduziert (+10 entfernt).
- *  - +5-Link auf korrekte DS24-Produkt-ID 676609 korrigiert (war 690166).
  *  - IDs decken sich nun mit platform_settings.lite_addon_community_slots_map.
  * v5 18.05.2026:
  *  - injectPlusBtn() skippt jetzt bei innerWidth <= 768. Damit ist auf
@@ -34,8 +36,8 @@
 
 /* DS24-Produkt-IDs aus platform_settings.lite_addon_community_slots_map */
 var DS24_PACKS = [
-    { slots: 3, productId: '598945', popular: false },
-    { slots: 5, productId: '676609', popular: true  }
+    { slots: 3, productId: '696630', popular: false },
+    { slots: 5, productId: '696631', popular: true  }
 ];
 var DS24_BASE = 'https://www.digistore24.com/product/';
 
