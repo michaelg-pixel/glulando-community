@@ -1,5 +1,7 @@
 <?php
 // legal-widerrufsbelehrung.php — Widerrufsbelehrung gem. EU-VRRL / § 312g BGB
+// v1.1 (2026-06-01): + Plugin-Download-Fall beim vorzeitigen Erloeschen (§356 V BGB),
+//                     Muster-Formular um "Bereitstellung digitaler Inhalte" ergaenzt
 // v1.0 (2026-05-12): Statische Plattform-Default-Seite, analog zu legal-agb.php
 //                     Inhalt synchronisiert mit legal_pages.webapp_id=NULL v2.0
 ?>
@@ -44,7 +46,7 @@ footer a:hover{color:#e8c97a;text-decoration:underline}
 <div class="hero">
   <div class="badge">Rechtliches</div>
   <h1>Widerrufsbelehrung</h1>
-  <p style="font-size:14px;color:#888">Stand: Mai 2026 &mdash; gem. EU-VRRL / &sect; 312g BGB</p>
+  <p style="font-size:14px;color:#888">Stand: Juni 2026 &mdash; gem. EU-VRRL / &sect; 312g BGB</p>
 </div>
 
 <div class="card">
@@ -75,6 +77,7 @@ footer a:hover{color:#e8c97a;text-decoration:underline}
   <p>a) ausdr&uuml;cklich zugestimmt haben, dass wir mit der Ausf&uuml;hrung des Vertrags vor Ablauf der Widerrufsfrist beginnen, und</p>
   <p>b) Ihre Kenntnis davon best&auml;tigt haben, dass Sie durch Ihre Zustimmung mit Beginn der Ausf&uuml;hrung des Vertrags Ihr Widerrufsrecht verlieren.</p>
   <p>Konkret betrifft dies das <strong>automatisierte Provisioning Ihrer Community-Subdomain</strong>: Mit Best&auml;tigung des Setup-Formulars stimmen Sie ausdr&uuml;cklich zu, dass wir sofort mit der Bereitstellung Ihrer Community beginnen (Subdomain-Setup, KI-Branding-Generierung, Seeding der KI-Experten, Erstellung des Auto-Post-Kalenders). Mit dieser Zustimmung verlieren Sie Ihr Widerrufsrecht gem&auml;&szlig; &sect; 356 Abs. 5 BGB.</p>
+  <p>Beim Kauf von <strong>WordPress-Plugins, die als Download bereitgestellt werden</strong>, gilt dies entsprechend: Mit dem Abruf bzw. der Bereitstellung des Plugin-Downloads vor Ablauf der Widerrufsfrist stimmen Sie ausdr&uuml;cklich zu, dass wir mit der Ausf&uuml;hrung des Vertrags beginnen, und best&auml;tigen, dass Sie dadurch Ihr Widerrufsrecht verlieren (&sect; 356 Abs. 5 BGB).</p>
 </div>
 
 <div class="card">
@@ -91,7 +94,7 @@ footer a:hover{color:#e8c97a;text-decoration:underline}
   12679 Berlin<br>
   E-Mail: <a href="mailto:kontakt@glulando.de">kontakt@glulando.de</a></p>
   <div class="form-fields">
-    <p>Hiermit widerrufe(n) ich/wir (*) den von mir/uns (*) abgeschlossenen Vertrag &uuml;ber die Erbringung der folgenden Dienstleistung: _______________</p>
+    <p>Hiermit widerrufe(n) ich/wir (*) den von mir/uns (*) abgeschlossenen Vertrag &uuml;ber die Erbringung der folgenden Dienstleistung / die Bereitstellung der folgenden digitalen Inhalte: _______________</p>
     <p>Bestellt am (*)/erhalten am (*): _______________</p>
     <p>Name des/der Verbraucher(s): _______________</p>
     <p>Anschrift des/der Verbraucher(s): _______________</p>
