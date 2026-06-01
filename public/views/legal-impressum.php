@@ -1,5 +1,8 @@
 <?php
-// legal-impressum.php — Impressum gemaess § 5 TMG
+// legal-impressum.php — Impressum gemaess § 5 DDG
+// v1.2 (2026-06-01): OS-Plattform-Link entfernt (EU-OS-Plattform zum 20.07.2025
+//   abgeschaltet -> fortbestehender Verweis abmahnbar, § 5 UWG). TMG -> DDG
+//   (Digitale-Dienste-Gesetz, gilt seit Mai 2024).
 // v1.1 (2026-05-09): + Stand-Datum (Konsistenz mit AGB v2.1 + Datenschutz v2.2)
 ?>
 <!DOCTYPE html>
@@ -40,7 +43,7 @@ footer a{margin:0 4px}
 <div class="hero">
   <div class="badge">Rechtliches</div>
   <h1>Impressum</h1>
-  <p style="font-size:14px;color:#888">Angaben gem&auml;&szlig; &sect; 5 TMG &mdash; Stand: Mai 2026</p>
+  <p style="font-size:14px;color:#888">Angaben gem&auml;&szlig; &sect; 5 DDG (Digitale-Dienste-Gesetz) &mdash; Stand: Juni 2026</p>
 </div>
 
 <div class="card">
@@ -64,7 +67,7 @@ footer a{margin:0 4px}
 
 <div class="card">
   <h2>Haftung f&uuml;r Inhalte</h2>
-  <p>Als Diensteanbieter sind wir gem&auml;&szlig; &sect; 7 Abs. 1 TMG f&uuml;r eigene Inhalte auf diesen Seiten nach den allgemeinen Gesetzen verantwortlich. Nach &sect;&sect; 8 bis 10 TMG sind wir als Diensteanbieter jedoch nicht verpflichtet, &uuml;bermittelte oder gespeicherte fremde Informationen zu &uuml;berwachen.</p>
+  <p>Als Diensteanbieter sind wir gem&auml;&szlig; &sect; 7 Abs. 1 DDG f&uuml;r eigene Inhalte auf diesen Seiten nach den allgemeinen Gesetzen verantwortlich. Nach &sect;&sect; 8 bis 10 DDG sind wir als Diensteanbieter jedoch nicht verpflichtet, &uuml;bermittelte oder gespeicherte fremde Informationen zu &uuml;berwachen.</p>
   <p>Bei Bekanntwerden von Rechtsverletzungen werden wir derartige Inhalte umgehend entfernen.</p>
 </div>
 
@@ -74,9 +77,8 @@ footer a{margin:0 4px}
 </div>
 
 <div class="card">
-  <h2>Streitschlichtung</h2>
-  <p>Die Europ&auml;ische Kommission stellt eine Plattform zur Online-Streitbeilegung (OS) bereit: <a href="https://ec.europa.eu/consumers/odr" target="_blank" rel="noopener">https://ec.europa.eu/consumers/odr</a></p>
-  <p>Wir sind nicht bereit oder verpflichtet, an Streitbeilegungsverfahren vor einer Verbraucherschlichtungsstelle teilzunehmen.</p>
+  <h2>Verbraucherstreitbeilegung</h2>
+  <p>Wir sind nicht bereit oder verpflichtet, an Streitbeilegungsverfahren vor einer Verbraucherschlichtungsstelle teilzunehmen (&sect; 36 VSBG).</p>
 </div>
 
 <div class="card">
