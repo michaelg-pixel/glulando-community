@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Community Additional Controller v1.7
+ * glulando.de — Community Additional Controller v1.8
+ *
+ * v1.8 01.06.2026: quota() liefert zusaetzlich slot_payment_missed (+ _at,
+ *      order_id) aus dem Primary-Tenant. Das Admin-Dashboard-Banner liest
+ *      dieses Flag und zeigt bei Slot-Abo-Zahlungsausfall einen Hinweis mit
+ *      DS24-Zahlungslink. Kein Zugang wird gesperrt (reines Reminder-Banner).
  *
  * v1.7 28.05.2026: quota() children-Query filtert jetzt status != 'deleted'.
  *      Sonst zaehlte eine geloeschte Zusatz-Community (CommunityListController::
@@ -70,14 +75,15 @@ class CommunityAdditionalController
                 [(int)($auth->sub ?? 0)]
             ) : [];
             Response::success([
-                'available'        => 999,
-                'purchased'        => 999,
-                'used'             => count($children),
-                'unlimited'        => true,
-                'parent_tenant_id' => $row ? (int)$row->tenant_id : 1,
-                'parent_subdomain' => $row->subdomain ?? '',
-                'parent_name'      => $row->name ?? 'Master',
-                'children'         => $children,
+                'available'           => 999,
+                'purchased'           => 999,
+                'used'                => count($children),
+                'unlimited'           => true,
+                'parent_tenant_id'    => $row ? (int)$row->tenant_id : 1,
+                'parent_subdomain'    => $row->subdomain ?? '',
+                'parent_name'         => $row->name ?? 'Master',
+                'slot_payment_missed' => false,
+                'children'            => $children,
             ]);
             return;
         }
@@ -92,14 +98,17 @@ class CommunityAdditionalController
         );
 
         Response::success([
-            'available'        => (int)$ctx['available'],
-            'purchased'        => (int)$ctx['purchased'],
-            'used'             => count($children),
-            'unlimited'        => false,
-            'parent_tenant_id' => (int)$ctx['tenant_id'],
-            'parent_subdomain' => (string)$ctx['subdomain'],
-            'parent_name'      => (string)$ctx['name'],
-            'children'         => $children,
+            'available'             => (int)$ctx['available'],
+            'purchased'             => (int)$ctx['purchased'],
+            'used'                  => count($children),
+            'unlimited'             => false,
+            'parent_tenant_id'      => (int)$ctx['tenant_id'],
+            'parent_subdomain'      => (string)$ctx['subdomain'],
+            'parent_name'           => (string)$ctx['name'],
+            // v1.8: Banner-Flag fuer Slot-Abo-Zahlungsausfall.
+            'slot_payment_missed'   => (bool)$ctx['slot_payment_missed'],
+            'slot_payment_order_id' => (string)$ctx['slot_payment_order_id'],
+            'children'              => $children,
         ]);
     }
 
@@ -358,7 +367,8 @@ class CommunityAdditionalController
 
         $row = $this->db->queryOne(
             "SELECT t.id AS tenant_id, t.owner_user_id, t.name, t.subdomain, t.tenant_type,
-                    t.addon_communities_available, t.addon_communities_purchased
+                    t.addon_communities_available, t.addon_communities_purchased,
+                    t.slot_payment_missed, t.slot_payment_missed_at, t.slot_payment_order_id
              FROM tenants t
              WHERE t.owner_user_id = ? AND t.tenant_type = 'primary' LIMIT 1",
             [$userId]
@@ -366,12 +376,14 @@ class CommunityAdditionalController
         if (!$row) return null;
 
         return [
-            'tenant_id'      => (int)$row->tenant_id,
-            'owner_user_id'  => (int)$row->owner_user_id,
-            'name'           => (string)$row->name,
-            'subdomain'      => (string)$row->subdomain,
-            'available'      => (int)$row->addon_communities_available,
-            'purchased'      => (int)$row->addon_communities_purchased,
+            'tenant_id'             => (int)$row->tenant_id,
+            'owner_user_id'         => (int)$row->owner_user_id,
+            'name'                  => (string)$row->name,
+            'subdomain'             => (string)$row->subdomain,
+            'available'             => (int)$row->addon_communities_available,
+            'purchased'             => (int)$row->addon_communities_purchased,
+            'slot_payment_missed'   => (int)($row->slot_payment_missed ?? 0),
+            'slot_payment_order_id' => (string)($row->slot_payment_order_id ?? ''),
         ];
     }
 
