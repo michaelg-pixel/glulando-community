@@ -1,8 +1,10 @@
 <?php
 /**
- * glulando.de — Öffentlicher Community-Post (SSR) v1.0
- * Erwartet im Scope: $wa (webapp), $post (object), $related (array), $robots (string)
+ * glulando.de — Öffentlicher Community-Post (SSR) v1.1
+ * Erwartet im Scope: $wa (webapp), $post (object), $related (array),
+ *   $robots (string), $legal (array<{label,url}>)
  * Read-only Einzelpost + Soft-Wall (Kommentieren nur nach Beitritt).
+ * v1.1 01.06.2026: Rechtslinks pro Community im Footer.
  */
 use Glulando\Controllers\CommunityPublicController as CPC;
 
@@ -11,6 +13,7 @@ $base    = 'https://glulando.de/c/' . rawurlencode($wa->subdomain);
 $joinUrl = 'https://' . $wa->subdomain . '.glulando.de/register';
 $name    = $wa->name ?: $wa->subdomain;
 $who     = $post->display_name_override ?: 'Community';
+$legal   = $legal ?? [];
 
 if (!function_exists('cpub_posturl')) {
     function cpub_posturl(string $base, object $p): string {
@@ -99,6 +102,9 @@ img{max-width:100%;display:block}a{color:inherit;text-decoration:none}
 .rel a:hover{border-color:var(--pc)}
 .foot{text-align:center;color:var(--mute);font-size:12.5px;padding:24px 0 32px;border-top:1px solid var(--border);margin-top:8px}
 .foot a{color:var(--pc);font-weight:700}
+.legal{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 14px;margin-bottom:14px}
+.legal a{color:var(--mute);font-weight:600;font-size:12.5px}
+.legal a:hover{color:var(--pc)}
 </style>
 </head>
 <body>
@@ -149,7 +155,16 @@ img{max-width:100%;display:block}a{color:inherit;text-decoration:none}
   </section>
   <?php endif; ?>
 
-  <footer class="foot">Diese Community läuft auf <a href="https://glulando.de/">Glulando</a> — erstelle deine eigene KI-Community.</footer>
+  <footer class="foot">
+    <?php if ($legal): ?>
+    <nav class="legal" aria-label="Rechtliches">
+      <?php foreach ($legal as $l): ?>
+        <a href="<?= htmlspecialchars($l['url']) ?>" rel="nofollow"><?= htmlspecialchars($l['label']) ?></a>
+      <?php endforeach; ?>
+    </nav>
+    <?php endif; ?>
+    Diese Community läuft auf <a href="https://glulando.de/">Glulando</a> — erstelle deine eigene KI-Community.
+  </footer>
 </main>
 </body>
 </html>
