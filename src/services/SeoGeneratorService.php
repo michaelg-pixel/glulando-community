@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — SeoGeneratorService v1.9
+ * glulando.de — SeoGeneratorService v2.0
  * Generiert eine Ratgeber-Seite (seo_pages) aus Keyword (+ optional YouTube-Video):
  *   0. Falls kein Video gesetzt: passendes aus seo_youtube_pool ziehen (Auto-Match)
  *   1. Content via Gemini (aus Transkript ODER Keyword) → strukturiertes JSON
@@ -10,6 +10,13 @@
  *   5. Passenden Freebie-Videokurs aus Bibliothek zuordnen (zusätzlich zum PDF)
  *   6. PDF-Freebie (Lead-Magnet) generieren → freebie_ref setzen
  *
+ * v2.0 01.06.2026:
+ *   - Einstiegs-Floskel "Du kennst das vielleicht…" aus dem System-Prompt
+ *     entfernt. Sie war als Beispiel angegeben und wurde vom LLM fast immer
+ *     1:1 übernommen → alle Ratgeber-Seiten starteten identisch. Jetzt:
+ *     Anweisung für einen variantenreichen, themenspezifischen Einstieg
+ *     (Szene/Frage/Zahl/Mini-Story) mit ausdrücklichem Verbot von
+ *     Standard-Floskeln.
  * v1.9 25.05.2026:
  *   - Pillar bekommt KEINEN statischen "Verwandte Artikel"-Block mit Links zu
  *     eigenen Kindern mehr. Grund: Die Silo-View rendert die Kinder-Longtails
@@ -192,13 +199,15 @@ class SeoGeneratorService
             $user .= "\nNutze folgendes Video-Transkript als inhaltliche Grundlage (umschreiben, NICHT kopieren):\n"
                    . mb_substr($context, 0, 12000) . "\n";
         }
+        $user .= "\nFinde für diesen Artikel einen eigenen, zum Keyword passenden Einstieg. "
+               . "Wiederhole KEINE Standard-Floskel.\n";
         $user .= "\nErstelle jetzt die Ratgeber-Seite als JSON.";
 
         $payload = [
             'systemInstruction' => ['parts' => [['text' => $system]]],
             'contents' => [['parts' => [['text' => $user]]]],
             'generationConfig' => [
-                'temperature' => 0.7,
+                'temperature' => 0.85,
                 'maxOutputTokens' => 16384,
                 'responseMimeType' => 'application/json',
             ],
@@ -250,8 +259,12 @@ class SeoGeneratorService
             . "SCHREIBSTIL (verbindlich):\n"
             . "- Direkte, persönliche Du-Ansprache. Sprich den Leser an wie ein erfahrener Mentor, der "
             . "es ehrlich meint — nicht wie ein Verkäufer.\n"
-            . "- Storytelling-Einstieg: Beginne mit dem Problem/der Situation des Lesers ('Du kennst das "
-            . "vielleicht…'), nicht mit einer trockenen Definition.\n"
+            . "- Einstieg: Steige individuell und zum konkreten Thema passend ein — z.B. mit einer kurzen "
+            . "Szene, einer überraschenden Zahl, einer konkreten Frage oder einer Mini-Geschichte. Jeder "
+            . "Artikel soll einen ANDEREN, eigenständigen Einstieg haben.\n"
+            . "- WICHTIG: Beginne NICHT mit Standard-Floskeln wie \"Du kennst das vielleicht\", "
+            . "\"Stell dir vor\", \"Hast du dich schon mal gefragt\" oder ähnlichen austauschbaren "
+            . "Phrasen. Kein trockener Definitions-Einstieg.\n"
             . "- Klare, kurze Sätze. Konkrete Beispiele und Zahlen statt Floskeln.\n"
             . "- Spannungsbogen: Problem → warum die meisten scheitern → konkreter Weg → realistische Erwartung.\n"
             . "- Aktiv, lebendig, motivierend — aber bodenständig und glaubwürdig.\n\n"
