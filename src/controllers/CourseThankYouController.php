@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Course Thank You Controller v1.4
+ * glulando.de — Course Thank You Controller v1.5
  *
  * Oeffentliche Dankesseite nach DS24-Kauf eines Kurses/Bundles.
  *  - URL: /kurs/danke/{slug}?token={token}  (Mail-Backup mit echtem Token)
@@ -9,23 +9,26 @@
  *  - Generiert JWT fuer Auto-Login + leitet auf Player weiter.
  *  - Rendert HTML-Seite mit Pflicht-Hinweis "Abbuchung durch Digistore24 GmbH".
  *
+ * v1.5 (Jun 2026): + DSGVO-Consent-Gate. Hat der (per Token/order_id sicher
+ *                  identifizierte) Kaeufer noch kein tos_accepted_at, zeigt die
+ *                  Seite ZUERST ein Einwilligungs-Formular (AGB, Datenschutz,
+ *                  KI = Pflicht; Marketing/Push optional) mit DS24-Hinweis +
+ *                  Widerruf-Link. Erst nach POST /kurs/consent (acceptConsent)
+ *                  wird consent_log + tos_accepted_at geschrieben, die
+ *                  Community-Membership angelegt und der Auto-Login in den Kurs
+ *                  freigegeben. User-Identitaet wird im POST erneut serverseitig
+ *                  ueber token bzw. order_id+course_id validiert (faelschungs-
+ *                  sicher). Consent-Muster 1:1 wie AuthController::register.
  * v1.4 (Jun 2026): + order_id-Fallback. DS24 haengt beim Redirect order_id an
  *                  die Thank-You-URL an, kennt aber unser course_access_token
  *                  nicht. Ohne gueltiges Token wird der User jetzt ueber
  *                  course_enrollments (order_id + course_id) gefunden und der
  *                  Auto-Login-JWT direkt erzeugt -> Kaeufer landet auch beim
- *                  ersten Redirect (ohne Token) direkt im Player. Mail-Link mit
- *                  echtem Token bleibt als Backup (MemberDigistoreController).
- * v1.3 (Mai 2026): BUGFIX makeJwt() — bekam ein Array, Auth::createAccessToken()
- *                  erwartet aber ein User-Objekt (->id/->tenant_id/->role). JWT-
- *                  Erzeugung schlug fehl -> Auto-Login kaputt, User sah faelschlich
- *                  "Link abgelaufen". Fix: User-SELECT um tenant_id+role erweitert,
- *                  Objekt direkt an createAccessToken uebergeben. Toter
- *                  generateAccessToken-Pfad entfernt (Methode existiert nicht).
- * v1.2 (Mai 2026): Status-Filter 'published' entfernt — auch Draft-Kurse zeigbar,
- *                  damit Admin seine Thank-You-URL testen kann (Inhalt der Page
- *                  ist nur Titel+Thumbnail+Login-CTA, kein Risiko).
- * v1.1 (Mai 2026): Thumbnail des Kurses wird oben angezeigt (wenn vorhanden).
+ *                  ersten Redirect (ohne Token) direkt im Player.
+ * v1.3 (Mai 2026): BUGFIX makeJwt() — User-Objekt statt Array an
+ *                  Auth::createAccessToken() (->id/->tenant_id/->role).
+ * v1.2 (Mai 2026): Status-Filter 'published' entfernt — auch Draft-Kurse zeigbar.
+ * v1.1 (Mai 2026): Thumbnail des Kurses wird oben angezeigt.
  *
  * Nicht via JSON-API — gibt direkt HTML zurueck.
  */
@@ -33,6 +36,7 @@ namespace Glulando\Controllers;
 
 use Glulando\Core\Auth;
 use Glulando\Core\Database;
+use Glulando\Core\Response;
 
 class CourseThankYouController
 {
@@ -54,42 +58,48 @@ class CourseThankYouController
 
         $autoLoginJwt = null;
         $user = null;
+        $tokenForConsent = '';
 
-        // 1. Bevorzugt: echtes Token (Mail-Backup-Link)
+        // 1. Bevorzugt: echtes Token (Mail-Backup-Link). Token NICHT sofort als
+        // used markieren — erst nach evtl. Consent. Sonst waere es nach Anzeige
+        // verbraucht, bevor der Consent-POST erfolgt.
         if ($token !== '') {
             $tokenRow = $this->db->queryOne(
                 "SELECT token, user_id, course_id, bundle_id, expires_at, used_at
                  FROM course_access_tokens WHERE token = ? LIMIT 1",
                 [$token]
             );
-
-            if ($tokenRow && strtotime((string)$tokenRow->expires_at) > time()) {
-                // v1.3: tenant_id + role mitladen — Auth::createAccessToken()
-                // erwartet ein vollstaendiges User-Objekt (->id/->tenant_id/->role).
+            if ($tokenRow && $tokenRow->used_at === null && strtotime((string)$tokenRow->expires_at) > time()) {
                 $user = $this->db->queryOne(
-                    "SELECT id, email, first_name, last_name, name, tenant_id, role
+                    "SELECT id, email, first_name, last_name, name, tenant_id, role, tos_accepted_at
                      FROM users WHERE id = ?",
                     [(int)$tokenRow->user_id]
                 );
-                if ($user) {
-                    $this->db->execute(
-                        "UPDATE course_access_tokens SET used_at = NOW() WHERE token = ? AND used_at IS NULL",
-                        [$token]
-                    );
-                    $autoLoginJwt = $this->makeJwt($user);
-                }
+                if ($user) $tokenForConsent = $token;
             }
         }
 
-        // 2. v1.4: Fallback ueber order_id (DS24-Redirect ohne Token). Nur fuer
-        // Kurse — Bundle-Enrollments laufen ueber course_enrollments je Kurs,
-        // hier reicht der spaetere Mail-Link. User muss ein aktives Enrollment
-        // mit dieser order_id auf diesem Kurs haben (verhindert Fremdzugriff).
+        // 2. v1.4: Fallback ueber order_id (DS24-Redirect ohne Token). Nur Kurse.
         if (!$user && $orderId !== '' && $courseOrBundle['kind'] === 'course') {
             $user = $this->findUserByOrder($orderId, (int)$courseOrBundle['id']);
-            if ($user) {
-                $autoLoginJwt = $this->makeJwt($user);
+        }
+
+        // 3. v1.5: Consent-Gate. User identifiziert, aber noch keine Einwilligung
+        // -> Consent-Formular zeigen statt Auto-Login.
+        if ($user && empty($user->tos_accepted_at)) {
+            $this->renderConsent($courseOrBundle, $user, $tokenForConsent, $orderId);
+            return;
+        }
+
+        // 4. Consent vorhanden (oder Bestandskunde) -> Auto-Login freigeben.
+        if ($user) {
+            if ($tokenForConsent !== '') {
+                $this->db->execute(
+                    "UPDATE course_access_tokens SET used_at = NOW() WHERE token = ? AND used_at IS NULL",
+                    [$tokenForConsent]
+                );
             }
+            $autoLoginJwt = $this->makeJwt($user);
         }
 
         $playerUrl = $this->buildPlayerUrl($courseOrBundle, $autoLoginJwt);
@@ -97,14 +107,132 @@ class CourseThankYouController
     }
 
     /**
-     * v1.4: Findet den frisch enrollten User ueber die DS24-order_id und den
-     * Kurs. Liefert ein vollstaendiges User-Objekt fuer createAccessToken().
+     * v1.5: POST /kurs/consent — Einwilligung erfassen, dann Auto-Login freigeben.
+     * Erwartet: slug, (token ODER order_id), tos, privacy, ai (Pflicht),
+     * marketing/push (optional). User-Identitaet wird serverseitig erneut
+     * validiert — niemals aus Client-Feldern uebernommen.
+     */
+    public function acceptConsent(array $params): void
+    {
+        $in = json_decode(file_get_contents('php://input'), true) ?: [];
+        $slug    = (string)($in['slug'] ?? '');
+        $token   = (string)($in['token'] ?? '');
+        $orderId = trim((string)($in['order_id'] ?? ''));
+
+        $entity = $this->loadEntity($slug);
+        if (!$entity || $entity['kind'] !== 'course') { Response::error('Kurs nicht gefunden', 404); return; }
+
+        // Pflicht-Einwilligungen
+        if (empty($in['tos']) || empty($in['privacy']) || empty($in['ai'])) {
+            Response::error('Bitte akzeptiere AGB, Datenschutz und den KI-Hinweis.', 422);
+            return;
+        }
+
+        // User sicher aufloesen (Token bevorzugt, sonst order_id+course)
+        $user = null;
+        $usedToken = '';
+        if ($token !== '') {
+            $tokenRow = $this->db->queryOne(
+                "SELECT token, user_id, expires_at, used_at FROM course_access_tokens WHERE token = ? LIMIT 1",
+                [$token]
+            );
+            if ($tokenRow && $tokenRow->used_at === null && strtotime((string)$tokenRow->expires_at) > time()) {
+                $user = $this->db->queryOne(
+                    "SELECT id, email, first_name, last_name, name, tenant_id, role FROM users WHERE id = ?",
+                    [(int)$tokenRow->user_id]
+                );
+                $usedToken = $token;
+            }
+        }
+        if (!$user && $orderId !== '') {
+            $user = $this->findUserByOrder($orderId, (int)$entity['id']);
+        }
+        if (!$user) { Response::error('Sitzung ungueltig. Bitte oeffne den Link aus deiner E-Mail erneut.', 403); return; }
+
+        $uid = (int)$user->id;
+        $tid = (int)$user->tenant_id;
+        $ip  = $this->clientIp();
+        $ua  = mb_substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 500);
+
+        // Consent schreiben — Muster 1:1 wie AuthController::register
+        $this->logConsent($uid, $tid, 'tos', '1.0', $ip, $ua);
+        $this->logConsent($uid, $tid, 'datenschutz', '1.0', $ip, $ua);
+        $this->logConsent($uid, $tid, 'ai_disclosure', '1.0', $ip, $ua);
+        $this->logConsent($uid, $tid, 'ai_profiling', '1.0', $ip, $ua);
+        if (!empty($in['marketing'])) $this->logConsent($uid, $tid, 'marketing_email', '1.0', $ip, $ua);
+        if (!empty($in['push']))      $this->logConsent($uid, $tid, 'push', '1.0', $ip, $ua);
+
+        $this->db->execute(
+            "UPDATE users SET tos_accepted_at = NOW(), registration_ip = COALESCE(registration_ip, ?) WHERE id = ?",
+            [$ip, $uid]
+        );
+
+        // Community-Membership sicherstellen (Kurs-Webapp)
+        $this->ensureMembership($uid, (int)$entity['webapp_id']);
+
+        // Token verbrauchen, Auto-Login-JWT erzeugen, Player-URL zurueck
+        if ($usedToken !== '') {
+            $this->db->execute("UPDATE course_access_tokens SET used_at = NOW() WHERE token = ? AND used_at IS NULL", [$usedToken]);
+        }
+        $jwt = $this->makeJwt($user);
+        $playerUrl = $this->buildPlayerUrl($entity, $jwt);
+
+        Response::success(['redirect' => $playerUrl], 'Einwilligung gespeichert');
+    }
+
+    /** v1.5: consent_log-Eintrag (idempotent ist nicht noetig — Audit-Trail). */
+    private function logConsent(int $uid, int $tid, string $type, string $version, ?string $ip, ?string $ua): void
+    {
+        try {
+            $this->db->insert(
+                "INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent)
+                 VALUES (?, ?, ?, ?, 'accepted', ?, ?)",
+                [$uid, $tid, $type, $version, $ip, $ua]
+            );
+        } catch (\Throwable $e) {
+            error_log('[CourseThankYou] consent_log Fehler (' . $type . '): ' . $e->getMessage());
+        }
+    }
+
+    /** v1.5: Community-Membership anlegen falls fehlt (Kurs-Webapp). */
+    private function ensureMembership(int $uid, int $webappId): void
+    {
+        if ($uid <= 0 || $webappId <= 0) return;
+        try {
+            $ex = $this->db->queryOne(
+                "SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ?",
+                [$uid, $webappId]
+            );
+            if ($ex) return;
+            $this->db->insert(
+                "INSERT INTO user_community_memberships (user_id, webapp_id, role, joined_at) VALUES (?, ?, 'member', NOW())",
+                [$uid, $webappId]
+            );
+            $this->db->execute("UPDATE webapps SET members_count = members_count + 1 WHERE id = ?", [$webappId]);
+        } catch (\Throwable $e) {
+            error_log('[CourseThankYou] ensureMembership Fehler: ' . $e->getMessage());
+        }
+    }
+
+    private function clientIp(): ?string
+    {
+        $ip = $_SERVER['HTTP_CF_CONNECTING_IP']
+            ?? $_SERVER['HTTP_X_FORWARDED_FOR']
+            ?? $_SERVER['REMOTE_ADDR']
+            ?? null;
+        if ($ip !== null) $ip = substr(trim(explode(',', $ip)[0]), 0, 45);
+        return $ip;
+    }
+
+    /**
+     * v1.4: Findet den frisch enrollten User ueber die DS24-order_id und Kurs.
+     * v1.5: + tos_accepted_at fuer das Consent-Gate.
      */
     private function findUserByOrder(string $orderId, int $courseId): ?object
     {
         if ($orderId === '' || $courseId <= 0) return null;
         return $this->db->queryOne(
-            "SELECT u.id, u.email, u.first_name, u.last_name, u.name, u.tenant_id, u.role
+            "SELECT u.id, u.email, u.first_name, u.last_name, u.name, u.tenant_id, u.role, u.tos_accepted_at
              FROM course_enrollments e
              JOIN users u ON u.id = e.user_id
              WHERE e.order_id = ? AND e.course_id = ? AND e.status = 'active'
@@ -117,7 +245,6 @@ class CourseThankYouController
     {
         if ($slug === '') return null;
 
-        // 1. Kurs (Status-Filter entfernt v1.2 — auch Draft erlaubt für Admin-Test)
         $course = $this->db->queryOne(
             "SELECT id, title, slug, thumbnail_url, webapp_id, 'course' AS kind
              FROM courses WHERE slug = ? LIMIT 1",
@@ -130,11 +257,11 @@ class CourseThankYouController
                 'title'     => (string)$course->title,
                 'slug'      => (string)$course->slug,
                 'thumbnail' => (string)($course->thumbnail_url ?? ''),
+                'webapp_id' => (int)$course->webapp_id,
                 'subdomain' => $this->getSubdomain((int)$course->webapp_id),
             ];
         }
 
-        // 2. Bundle
         $bundle = $this->db->queryOne(
             "SELECT id, name AS title, slug, webapp_id, 'bundle' AS kind
              FROM course_bundles WHERE slug = ? LIMIT 1",
@@ -147,6 +274,7 @@ class CourseThankYouController
                 'title'     => (string)$bundle->title,
                 'slug'      => (string)$bundle->slug,
                 'thumbnail' => '',
+                'webapp_id' => (int)$bundle->webapp_id,
                 'subdomain' => $this->getSubdomain((int)$bundle->webapp_id),
             ];
         }
@@ -160,11 +288,6 @@ class CourseThankYouController
         return (string)($row->subdomain ?? 'app');
     }
 
-    /**
-     * v1.3: Erwartet ein User-Objekt (nicht Array). Auth::createAccessToken()
-     * liest ->id/->tenant_id/->role. Vorher wurde ein Array uebergeben ->
-     * Fatal/leerer Token -> Auto-Login kaputt.
-     */
     private function makeJwt(object $user): ?string
     {
         try {
@@ -184,6 +307,114 @@ class CourseThankYouController
         $url = $base . '/' . $hash;
         if ($jwt) $url .= (str_contains($url, '?') ? '&' : '?') . 'token=' . urlencode($jwt);
         return $url;
+    }
+
+    /**
+     * v1.5: Consent-Formular. Wird angezeigt, wenn der Kaeufer identifiziert ist,
+     * aber noch keine Einwilligung gegeben hat. Mobile-first.
+     */
+    private function renderConsent(array $entity, object $user, string $token, string $orderId): void
+    {
+        $title  = htmlspecialchars($entity['title']);
+        $slug   = htmlspecialchars($entity['slug']);
+        $tokenJs = htmlspecialchars($token, ENT_QUOTES);
+        $orderJs = htmlspecialchars($orderId, ENT_QUOTES);
+        $sub    = htmlspecialchars($entity['subdomain']);
+        $agbUrl = "https://{$sub}.glulando.de/legal/agb";
+        $dsUrl  = "https://{$sub}.glulando.de/legal/datenschutz";
+        $wrUrl  = "https://{$sub}.glulando.de/legal/widerrufsbelehrung";
+
+        http_response_code(200);
+        header('Content-Type: text/html; charset=utf-8');
+        header('X-Robots-Tag: noindex, nofollow');
+
+        echo "<!DOCTYPE html>
+<html lang='de'>
+<head>
+<meta charset='UTF-8'>
+<meta name='viewport' content='width=device-width,initial-scale=1'>
+<meta name='robots' content='noindex,nofollow'>
+<title>Fast geschafft &mdash; {$title}</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:0;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#1e293b}
+.wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px}
+.card{background:#fff;border-radius:14px;max-width:520px;width:100%;padding:26px 22px;box-shadow:0 10px 40px rgba(0,0,0,.08)}
+h1{margin:0 0 4px;font-size:21px;text-align:center}
+.sub{margin:0 0 18px;font-size:14px;color:#475569;text-align:center}
+.title-box{background:#f0fdf4;border:1px solid #86efac;border-radius:10px;padding:12px 16px;margin:0 0 18px;text-align:center}
+.title-box small{display:block;font-size:11px;color:#16a34a;font-weight:700;text-transform:uppercase;letter-spacing:.5px;margin-bottom:3px}
+.title-box strong{font-size:16px;color:#0f172a}
+.err{display:none;background:#fef2f2;border:1px solid #fecaca;color:#dc2626;border-radius:8px;padding:8px 12px;font-size:13px;margin-bottom:12px}
+label.cs{display:flex;align-items:flex-start;gap:10px;cursor:pointer;font-size:13.5px;line-height:1.5;color:#374151;margin-bottom:12px}
+label.cs input{width:18px;height:18px;margin-top:1px;flex-shrink:0;accent-color:#4f46e5}
+.ai-box{background:linear-gradient(135deg,#faf5ff,#f5f3ff);border:1px solid #ddd6fe;border-radius:10px;padding:12px;margin-bottom:12px}
+.ai-box .h{font-size:12px;font-weight:600;color:#6d28d9;margin-bottom:6px}
+.ai-box .d{font-size:11px;color:#6b7280;line-height:1.5;margin-bottom:8px}
+a{color:#4f46e5;font-weight:500;text-decoration:underline}
+.cta{display:block;width:100%;border:none;background:#4f46e5;color:#fff;font-weight:600;font-size:16px;padding:14px;border-radius:10px;margin-top:8px;cursor:pointer}
+.cta:disabled{opacity:.6;cursor:default}
+.ds24{background:#fef9ec;border:1px solid #fcd34d;border-radius:8px;padding:10px 12px;margin:14px 0 0;font-size:12px;color:#78350f;text-align:center}
+</style>
+</head>
+<body>
+<div class='wrap'>
+  <div class='card'>
+    <h1>Fast geschafft!</h1>
+    <p class='sub'>Bitte bestaetige kurz, dann geht es direkt zu deinem Kurs.</p>
+    <div class='title-box'><small>Dein Kurs</small><strong>&#127891; {$title}</strong></div>
+    <div class='err' id='err'></div>
+
+    <label class='cs'><input type='checkbox' id='c-tos'>
+      <span>Ich akzeptiere die <a href='{$agbUrl}' target='_blank'>AGB</a>. *</span></label>
+    <label class='cs'><input type='checkbox' id='c-privacy'>
+      <span>Ich habe die <a href='{$dsUrl}' target='_blank'>Datenschutzerkl&auml;rung</a> gelesen und stimme zu. *</span></label>
+
+    <div class='ai-box'>
+      <div class='h'>&#129302; KI-betriebene Community</div>
+      <div class='d'>Posts, Kommentare und Antworten werden &uuml;berwiegend durch KI-Experten und einen KI-Coach erzeugt &mdash; das sind keine echten Personen. Alle KI-Inhalte sind mit &#8222;&#129302; KI&#8220; gekennzeichnet (EU AI Act Art. 50).</div>
+      <label class='cs' style='margin-bottom:0'><input type='checkbox' id='c-ai'>
+        <span>Ich verstehe, dass diese Community KI-betrieben ist, und willige in die KI-gest&uuml;tzte Interaktion ein. *</span></label>
+    </div>
+
+    <label class='cs'><input type='checkbox' id='c-marketing'>
+      <span>&#128231; Ja, ich m&ouml;chte News und Angebote per E-Mail erhalten. <span style='color:#94a3b8;font-size:11px'>(optional)</span></span></label>
+    <label class='cs'><input type='checkbox' id='c-push'>
+      <span>&#128276; Push-Benachrichtigungen aktivieren. <span style='color:#94a3b8;font-size:11px'>(optional)</span></span></label>
+
+    <button class='cta' id='go'>Akzeptieren &amp; zum Kurs &rarr;</button>
+
+    <div class='ds24'>&#128179; Abbuchung erfolgt durch <strong>Digistore24 GmbH</strong> &middot; <a href='{$wrUrl}' target='_blank' style='color:#78350f'>Widerrufsbelehrung</a></div>
+  </div>
+</div>
+<script>
+(function(){
+  var btn=document.getElementById('go'), err=document.getElementById('err');
+  btn.addEventListener('click', async function(){
+    err.style.display='none';
+    if(!document.getElementById('c-tos').checked || !document.getElementById('c-privacy').checked || !document.getElementById('c-ai').checked){
+      err.textContent='Bitte akzeptiere AGB, Datenschutz und den KI-Hinweis.'; err.style.display='block'; return;
+    }
+    btn.disabled=true; btn.textContent='Wird gespeichert\u2026';
+    try{
+      var res=await fetch('/kurs/consent',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'include',
+        body:JSON.stringify({slug:'{$slug}',token:'{$tokenJs}',order_id:'{$orderJs}',
+          tos:true,privacy:true,ai:true,
+          marketing:document.getElementById('c-marketing').checked,
+          push:document.getElementById('c-push').checked})});
+      var data=await res.json();
+      if(res.ok && data && data.data && data.data.redirect){ location.href=data.data.redirect; return; }
+      err.textContent=(data && data.message) ? data.message : 'Fehler. Bitte erneut versuchen.'; err.style.display='block';
+      btn.disabled=false; btn.textContent='Akzeptieren & zum Kurs \u2192';
+    }catch(e){
+      err.textContent='Netzwerkfehler \u2014 bitte erneut versuchen.'; err.style.display='block';
+      btn.disabled=false; btn.textContent='Akzeptieren & zum Kurs \u2192';
+    }
+  });
+})();
+</script>
+</body>
+</html>";
     }
 
     private function renderPage(array $entity, ?object $user, string $playerUrl, bool $autoLogin): void
