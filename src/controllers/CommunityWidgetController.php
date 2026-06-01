@@ -1,21 +1,16 @@
 <?php
 /**
- * CommunityWidgetController v1.10
+ * CommunityWidgetController v1.11
+ * v1.11: + Widget-Typ 'video' (YouTube, Vimeo, Bunny.net, Wistia).
+ *        Admin fuegt Video-Link ein -> wVideo() baut embed_url + provider.
+ *        Frontend rendert iframe in der Sidebar.
  * v1.10: wMyPoints - korrekte Level-Schwellen statt $level * 100.
- *        Vorher: next_level_xp = level * 100 -> bei Level 1 = 100. Aber wer 365 XP
- *        hat und noch Level 1 ist (< 500), sah "365 / 100" -> unlogisch.
- *        Jetzt: Schwellen aus GamificationService::LEVELS (500/1500/4000/10000).
- * v1.9: wNextEvents - laufende Events bleiben jetzt sichtbar bis starts_at + duration.
- *       Vorher: Event verschwand exakt zum Startzeitpunkt aus dem Widget. Default-
- *       Dauer 60 Min wenn duration_min nicht gesetzt ist (sonst kippt Termin
- *       sofort bei Beginn raus).
- * v1.8: next_events liefert image + post_url damit Widget Bild + Klick-zum-Post anzeigt
- * v1.7: next_events liefert formatiertes 'date'-Feld (Frontend-Renderer erwartet e.date)
- * v1.6: next_events Widget liest Events aus posts.metadata.event (statt leerem Array)
- * v1.5: + 5 neue Widget-Typen (paid_spaces_cta, bestsellers, deal_of_the_day,
- *       recommendation_carousel, trending_posts) via WidgetService.
- *       + Click-Tracking-Endpoint (/community/widgets/click).
- * v1.4: FIX - private static catalog() umbenannt zu catalogItems() (Methoden-Konflikt).
+ * v1.9: wNextEvents - laufende Events bleiben sichtbar bis starts_at + duration.
+ * v1.8: next_events liefert image + post_url.
+ * v1.7: next_events liefert formatiertes 'date'-Feld.
+ * v1.6: next_events liest Events aus posts.metadata.event.
+ * v1.5: + 5 neue Widget-Typen via WidgetService + Click-Tracking.
+ * v1.4: catalog() -> catalogItems() (Methoden-Konflikt).
  * v1.3: Umlaute + about_admin via Widget-Config editierbar.
  * v1.2: Fix wOnlineNow.
  * v1.1: + ?webapp_id=X Query-Param-Override fuer Member.
@@ -59,6 +54,7 @@ class CommunityWidgetController
             'paid_spaces_cta'        => ['label' => "Premium-Spaces",                  'icon' => "\u{1F451}", 'desc' => 'Eigene Paid-Spaces pushen'],
             'trending_posts'         => ['label' => 'Trending Posts',                  'icon' => "\u{1F4C8}", 'desc' => 'Top 3 der letzten 7 Tage'],
             'next_events'            => ['label' => "N\u{00E4}chste Events",           'icon' => "\u{1F4C5}", 'desc' => 'Kommende Termine'],
+            'video'                  => ['label' => 'Video',                           'icon' => "\u{1F3AC}", 'desc' => 'YouTube, Vimeo, Bunny, Wistia'],
         ];
     }
 
@@ -182,6 +178,7 @@ class CommunityWidgetController
             case 'online_now':               return $this->wOnlineNow($wid, (int)($cfg['limit'] ?? 8));
             case 'recommendation':           return $this->wRecommendation($wid, $cfg);
             case 'next_events':              return $this->wNextEvents($wid, (int)($cfg['limit'] ?? 5));
+            case 'video':                    return $this->wVideo($cfg);
             case 'bestsellers':              return WidgetService::bestsellers($this->db, $wid);
             case 'deal_of_the_day':          return WidgetService::dealOfTheDay($this->db, $wid, $cfg);
             case 'recommendation_carousel':  return WidgetService::recommendationCarousel($this->db, $wid);
@@ -281,6 +278,52 @@ class CommunityWidgetController
         }
         if (!$p) return null;
         return ['id' => (int)$p->id, 'name' => $p->name, 'description' => $p->description, 'image' => $p->image_url, 'price' => (float)$p->price_eur, 'currency' => $p->currency ?: 'eur', 'url' => $p->url];
+    }
+
+    /**
+     * v1.11: Video-Widget. Admin gibt einen Link ein (YouTube, Vimeo, Bunny.net,
+     * Wistia). Provider wird erkannt, embed_url fuer iframe gebaut. Liefert null
+     * wenn kein gueltiger Link erkannt wird -> Widget wird ausgeblendet.
+     */
+    private function wVideo(array $cfg): ?array
+    {
+        $url = trim((string)($cfg['url'] ?? ''));
+        if ($url === '') return null;
+        $parsed = self::buildVideoEmbed($url);
+        if ($parsed === null) return null;
+        $title = trim((string)($cfg['title'] ?? ''));
+        return [
+            'provider'  => $parsed['provider'],
+            'embed_url' => $parsed['embed_url'],
+            'url'       => $url,
+            'title'     => $title !== '' ? mb_substr($title, 0, 120) : null,
+        ];
+    }
+
+    /**
+     * Erkennt Provider + baut Embed-URL.
+     * Unterstuetzt: YouTube, Vimeo, Bunny.net (iframe.mediadelivery.net), Wistia.
+     * @return array{provider:string,embed_url:string}|null
+     */
+    private static function buildVideoEmbed(string $url): ?array
+    {
+        // YouTube: youtu.be/ID, youtube.com/watch?v=ID, /embed/ID, /shorts/ID
+        if (preg_match('~(?:youtube\.com/(?:watch\?[^"]*?v=|embed/|shorts/)|youtu\.be/)([A-Za-z0-9_-]{6,})~i', $url, $m)) {
+            return ['provider' => 'youtube', 'embed_url' => 'https://www.youtube.com/embed/' . $m[1]];
+        }
+        // Vimeo: vimeo.com/ID oder player.vimeo.com/video/ID
+        if (preg_match('~vimeo\.com/(?:video/)?(\d+)~i', $url, $m)) {
+            return ['provider' => 'vimeo', 'embed_url' => 'https://player.vimeo.com/video/' . $m[1]];
+        }
+        // Bunny.net Stream: iframe.mediadelivery.net/play/LIB/GUID oder /embed/LIB/GUID
+        if (preg_match('~mediadelivery\.net/(?:play|embed)/(\d+)/([a-f0-9-]+)~i', $url, $m)) {
+            return ['provider' => 'bunny', 'embed_url' => 'https://iframe.mediadelivery.net/embed/' . $m[1] . '/' . $m[2]];
+        }
+        // Wistia: wistia.com/medias/ID, *.wistia.com/embed/iframe/ID, wi.st/medias/ID
+        if (preg_match('~(?:wistia\.com|wi\.st)/(?:medias|embed/(?:iframe|medias))/([A-Za-z0-9]+)~i', $url, $m)) {
+            return ['provider' => 'wistia', 'embed_url' => 'https://fast.wistia.net/embed/iframe/' . $m[1]];
+        }
+        return null;
     }
 
     /**
