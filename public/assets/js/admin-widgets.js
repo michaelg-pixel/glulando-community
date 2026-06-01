@@ -1,6 +1,8 @@
 /**
- * admin-widgets.js v1.1
- * v1.1: Umlaute korrigiert (Über/löschen/hinzufügen/geändert) + Edit-Modal pro Widget-Typ
+ * admin-widgets.js v1.2
+ * v1.2: + video-Widget editierbar (URL + optionaler Titel). Unterstuetzt
+ *       YouTube, Vimeo, Bunny.net, Wistia. Hinweis bei ungueltigem Link.
+ * v1.1: Umlaute korrigiert + Edit-Modal pro Widget-Typ
  *       - about_admin: Name, Bio, Avatar-URL, Instagram, YouTube, Website
  *       - leaderboard / online_now: Limit (Anzahl)
  *       - recommendation: Optional fixes Produkt (product_id)
@@ -119,7 +121,7 @@ async function swapPosition(id, dir){
 }
 
 function isEditable(type){
-    return ['about_admin','leaderboard','online_now','recommendation'].indexOf(type) >= 0;
+    return ['about_admin','leaderboard','online_now','recommendation','video'].indexOf(type) >= 0;
 }
 
 /* ── Edit-Modal pro Widget-Typ ──────────────────────────────── */
@@ -142,6 +144,10 @@ function openEditor(w){
     } else if(w.widget_type === 'recommendation'){
         body = numberField('Produkt-ID (optional, leer = zuf\u00E4llig rotieren)', 'product_id', cfg.product_id || '', 0, 999999) +
                '<p class="text-sm text-muted" style="margin:6px 0 0">Standard: zeigt zuf\u00E4llig wechselnd Affiliate-Produkte aus deinem Pool.</p>';
+    } else if(w.widget_type === 'video'){
+        body = field('Video-Link', 'url', cfg.url || '', 'YouTube, Vimeo, Bunny.net oder Wistia') +
+               field('Titel (optional)', 'title', cfg.title || '', 'z.B. "Willkommens-Video"') +
+               '<p class="text-sm text-muted" style="margin:6px 0 0;font-size:11px">Einfach den normalen Link der Videoseite einf\u00FCgen \u2013 z.B. https://youtu.be/... oder https://vimeo.com/... Bei ung\u00FCltigem Link wird das Widget nicht angezeigt.</p>';
     }
 
     var overlay = document.createElement('div');
@@ -238,9 +244,16 @@ async function openCatalog(){
         if(c.dataset.disabled) return;
         c.onclick = async function(){
             close();
-            await API.post('/admin/community/widgets', {widget_type: c.dataset.type});
+            var created = null;
+            try { created = await API.post('/admin/community/widgets', {widget_type: c.dataset.type}); }
+            catch(e){}
             if(typeof Toast !== 'undefined') Toast.success('Widget hinzugef\u00FCgt');
-            loadAll();
+            await loadAll();
+            // Video direkt zum Editor: ohne Link ist es leer/unsichtbar.
+            if(c.dataset.type === 'video'){
+                var fresh = _widgets.find(function(x){ return x.widget_type === 'video'; });
+                if(fresh) setTimeout(function(){ openEditor(fresh); }, 200);
+            }
         };
     });
 }
