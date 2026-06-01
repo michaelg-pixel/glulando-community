@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Push Limit Status Controller v1.0 (Lite)
+ * glulando.de — Push Limit Status Controller v1.1 (Lite)
  * Liefert dem /admin/push-Frontend den aktuellen Broadcast-Limit-Status,
  * damit Nicht-Kaeufer einen Hinweis + Upgrade-CTA sehen:
  *  - purchased : Tenant hat 'unlimited_push_notifications' (DS24 676607) frei
@@ -8,6 +8,9 @@
  *  - upgrade_url : DS24-Checkout aus platform_features (gleiche Quelle wie der
  *    Broadcast-Gate in PushController::broadcastLimitBlock -> konsistent, der
  *    DS24-IPN auf dieselbe Produkt-ID schaltet das Feature automatisch frei)
+ *  - email : v1.1 — E-Mail des eingeloggten Admins. Das Frontend zeigt damit
+ *    den Hinweis "beim Kauf DIESE E-Mail verwenden", denn der DS24-IPN matcht
+ *    den Kauf ueber die E-Mail auf den Admin-Account (sonst pending_signup).
  * Eigener schlanker Controller statt Aenderung am grossen PushController.
  */
 
@@ -34,6 +37,18 @@ class PushLimitController
         return 0;
     }
 
+    private function resolveAdminEmail(Database $db): ?string
+    {
+        $u = $GLOBALS['auth_user'] ?? null;
+        if (!empty($u->email)) return (string)$u->email;
+        $uid = (int)($u->sub ?? $u->id ?? 0);
+        if ($uid > 0) {
+            $row = $db->queryOne("SELECT email FROM users WHERE id = ?", [$uid]);
+            if ($row && !empty($row->email)) return (string)$row->email;
+        }
+        return null;
+    }
+
     private function upgradeUrl(Database $db): ?string
     {
         $feat = $db->queryOne(
@@ -56,12 +71,14 @@ class PushLimitController
             && (new FeatureService())->hasPurchased($tenantId, self::UNLIMITED_FEATURE);
 
         $upgradeUrl = $this->upgradeUrl($db);
+        $email = $this->resolveAdminEmail($db);
 
         if ($purchased) {
             echo json_encode([
                 'purchased'   => true,
                 'unlimited'   => true,
                 'upgrade_url' => $upgradeUrl,
+                'email'       => $email,
             ]);
             return;
         }
@@ -84,6 +101,7 @@ class PushLimitController
             'used'        => $used,
             'remaining'   => max(0, $limit - $used),
             'upgrade_url' => $upgradeUrl,
+            'email'       => $email,
         ]);
     }
 }
