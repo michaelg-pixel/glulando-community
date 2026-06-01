@@ -1,5 +1,10 @@
 /**
- * glulando — Admin Push Notifications UI v2.5 (Lite)
+ * glulando — Admin Push Notifications UI v2.6 (Lite)
+ * v2.6: DS24-E-Mail-Hinweis am Upgrade-CTA. Banner + Block-Meldung weisen den
+ *        Admin jetzt darauf hin, beim Kauf bei Digistore24 DIESELBE E-Mail zu
+ *        verwenden, mit der er hier eingeloggt ist — sonst matcht der IPN den
+ *        Kauf nicht auf seinen Account (landet als pending_signup). E-Mail kommt
+ *        aus dem Limit-Status (PushLimitController v1.1, Feld 'email').
  * v2.5: Limit-Banner + Upgrade-CTA. Nicht-Kaeufer von 'unlimited_push_notifications'
  *        sehen oben einen Hinweis (Rest-Kontingent heute) mit DS24-Checkout-CTA.
  *        Beim Senden bei erreichtem Tageslimit (broadcast -> upgrade_required)
@@ -18,6 +23,7 @@ async function PageAdminPush(_, el) {
     Layout.setTitle('Push-Nachrichten');
     let pushImageUrl = '';
     let pushUpgradeUrl = '/admin/upgrade';
+    let pushBuyerEmail = '';
     let activeTab = 'send';
 
     el.innerHTML = `
@@ -61,6 +67,8 @@ async function PageAdminPush(_, el) {
       .pn-upg-txt b{color:#111;}
       .pn-upg-cta{flex-shrink:0;display:inline-block;padding:9px 16px;border-radius:8px;font-size:13px;font-weight:700;color:#fff;text-decoration:none;background:linear-gradient(135deg,#6366f1,#8b5cf6);box-shadow:0 2px 8px rgba(99,102,241,.3);white-space:nowrap;}
       .pn-upg-cta:hover{filter:brightness(1.06);}
+      .pn-upg-mail{flex-basis:100%;font-size:12px;color:#6b7280;line-height:1.45;margin-top:2px;}
+      .pn-upg-mail b{color:#1f2937;}
       #pn-limit-banner:empty{display:none;}
       #pn-limit-banner{margin-bottom:14px;}
       @media(max-width:560px){.pn-upg-cta{width:100%;text-align:center;}}
@@ -107,6 +115,12 @@ async function PageAdminPush(_, el) {
         } catch(e){}
     }
 
+    // v2.6: gibt die E-Mail-Hinweiszeile zurueck (leer, wenn keine E-Mail bekannt)
+    function buyerMailHint() {
+        if (!pushBuyerEmail) return '';
+        return `<div class="pn-upg-mail">📧 Wichtig: Verwende beim Kauf bei Digistore24 unbedingt deine E-Mail <b>${escapeHtml(pushBuyerEmail)}</b> — nur dann wird das Feature automatisch deinem Konto freigeschaltet.</div>`;
+    }
+
     // v2.5: Limit-/Upgrade-Status laden (nur Nicht-Kaeufer sehen Banner)
     async function loadLimitStatus() {
         const box = document.getElementById('pn-limit-banner');
@@ -116,6 +130,7 @@ async function PageAdminPush(_, el) {
             const res = await fetch('/api/v1/admin/push/limit-status', { headers:{'Authorization':'Bearer '+token} });
             const s = await res.json();
             if (s && s.upgrade_url) pushUpgradeUrl = s.upgrade_url;
+            if (s && s.email) pushBuyerEmail = s.email;
             if (!s || s.purchased) { box.innerHTML = ''; return; }   // Käufer: unbegrenzt, kein Banner
             renderLimitBanner(s.used || 0, s.limit || 0, s.remaining || 0);
         } catch(e){ box.innerHTML = ''; }
@@ -131,6 +146,7 @@ async function PageAdminPush(_, el) {
         box.innerHTML = `<div class="pn-upg ${reached?'pn-upg-warn':'pn-upg-info'}">
             <div class="pn-upg-txt">${txt}</div>
             <a class="pn-upg-cta" href="${pushUpgradeUrl}" target="_blank" rel="noopener">⚡ Jetzt freischalten</a>
+            ${buyerMailHint()}
         </div>`;
     }
 
@@ -318,10 +334,12 @@ async function PageAdminPush(_, el) {
                 resultEl.style.display = 'block';
                 if (result.upgrade_required) {
                     // v2.5: Tageslimit erreicht — Block-Meldung + Upgrade-CTA
+                    // v2.6: + DS24-E-Mail-Hinweis
                     const url = result.upgrade_url || pushUpgradeUrl;
                     resultEl.innerHTML = `<div class="pn-upg pn-upg-warn">
                         <div class="pn-upg-txt">🔒 ${escapeHtml(result.message || 'Tageslimit für Push-Nachrichten erreicht.')}</div>
                         <a class="pn-upg-cta" href="${url}" target="_blank" rel="noopener">⚡ Unbegrenzt freischalten</a>
+                        ${buyerMailHint()}
                     </div>`;
                     Toast.error('Push-Limit erreicht');
                     renderLimitBanner(result.used || 0, result.limit || 0, 0);
