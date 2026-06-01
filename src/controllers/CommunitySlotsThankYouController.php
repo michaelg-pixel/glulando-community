@@ -1,30 +1,33 @@
 <?php
 /**
- * glulando.de — Community Slots Thank You Controller v1.1
+ * glulando.de — Community Slots Thank You Controller v2.0
  *
- * v1.1 18.05.2026: FIX Unicode-Escapes — PHP Heredoc interpretiert nur
- *      \u{XXXX} mit geschweiften Klammern (PHP 7+). \uXXXX ohne
- *      Klammern + UTF-16 Surrogate Pairs (\uD83C\uDFE2) wurden literal
- *      ausgegeben. Jetzt alle Unicode-Punkte korrekt als \u{XXXX} oder
- *      HTML-Entities.
+ * v2.0 01.06.2026: DYNAMISCH pro Admin/Community.
+ *   - Neuer Query-Param ?tenant={subdomain} (von DS24 via #custom_tenant#).
+ *     Validierung gegen webapps.subdomain (status='active'). Bei gueltigem
+ *     Tenant: CTA + Footer-Links zeigen auf {subdomain}.glulando.de
+ *     (Admin-Dashboard + tenant-eigene Rechtstexte via LegalPageController).
+ *     Ohne/ungueltigen Tenant: Fallback auf app.glulando.de + glulando.de-Footer.
+ *   - Pack-IDs auf reale DS24-Produkte aktualisiert (598945=+3, 676609=+5).
+ *     Altes +10/690168 entfernt (existiert im Lite-Plan nicht mehr).
  *
  * Oeffentliche DS24-Dankesseite nach Kauf eines Community-Slot-Pakets.
- * URL: https://glulando.de/danke/slots/{pack}
+ * URL: https://glulando.de/danke/slots/{pack}?tenant={subdomain}
  *
- * Pack-IDs (aus admin-home-coms-plus-btn.js):
- *   3   -> DS24-Produkt 690165 (+3 Communities)
- *   5   -> DS24-Produkt 690166 (+5 Communities)
- *   10  -> DS24-Produkt 690168 (+10 Communities)
+ * Pack-IDs (aus platform_settings.lite_addon_community_slots_map):
+ *   3 -> DS24-Produkt 598945 (+3 Communities)
+ *   5 -> DS24-Produkt 676609 (+5 Communities)
  */
 
 namespace Glulando\Controllers;
 
+use Glulando\Core\Database;
+
 class CommunitySlotsThankYouController
 {
     private const PACKS = [
-        '3'  => ['slots' => 3,  'label' => 'Starter-Paket',   'productId' => '690165'],
-        '5'  => ['slots' => 5,  'label' => 'Wachstums-Paket', 'productId' => '690166'],
-        '10' => ['slots' => 10, 'label' => 'Profi-Paket',     'productId' => '690168'],
+        '3' => ['slots' => 3, 'label' => 'Starter-Paket',   'productId' => '598945'],
+        '5' => ['slots' => 5, 'label' => 'Wachstums-Paket', 'productId' => '676609'],
     ];
 
     public function show(array $params): void
@@ -37,13 +40,57 @@ class CommunitySlotsThankYouController
             return;
         }
 
-        $this->renderPage($pack);
+        $this->renderPage($pack, $this->resolveTenant());
     }
 
-    private function renderPage(array $pack): void
+    /**
+     * Loest ?tenant={subdomain} gegen eine aktive webapp auf.
+     * @return array{subdomain:string,name:string}|null
+     */
+    private function resolveTenant(): ?array
+    {
+        $raw = (string)($_GET['tenant'] ?? '');
+        // DS24 liefert bei nicht-uebergebenem Custom-Param ggf. den Platzhalter
+        // selbst (#custom_tenant#) zurueck — solche Werte sind nie gueltig.
+        if ($raw === '' || !preg_match('/^[a-z0-9][a-z0-9\-]{1,99}$/i', $raw)) {
+            return null;
+        }
+        $sub = strtolower($raw);
+
+        try {
+            $row = Database::getInstance()->queryOne(
+                "SELECT subdomain, name FROM webapps WHERE subdomain = ? AND status = 'active' LIMIT 1",
+                [$sub]
+            );
+        } catch (\Throwable $e) {
+            error_log('[SlotsThankYou] tenant lookup: ' . $e->getMessage());
+            return null;
+        }
+
+        if (!$row || empty($row->subdomain)) return null;
+        return ['subdomain' => (string)$row->subdomain, 'name' => (string)($row->name ?? '')];
+    }
+
+    private function renderPage(array $pack, ?array $tenant): void
     {
         $slots = (int)$pack['slots'];
         $label = htmlspecialchars($pack['label']);
+
+        // Dynamische Ziele je nach erkanntem Tenant.
+        if ($tenant) {
+            $base       = 'https://' . $tenant['subdomain'] . '.glulando.de';
+            $dashUrl    = $base . '/admin/home';
+            $legalBase  = $base . '/legal';
+            $loginHint  = 'Logge dich wieder in deinem Admin-Dashboard ein.';
+            $comName    = $tenant['name'] !== ''
+                ? ' (<strong>' . htmlspecialchars($tenant['name']) . '</strong>)'
+                : '';
+        } else {
+            $dashUrl    = 'https://app.glulando.de/admin/home';
+            $legalBase  = 'https://glulando.de/legal';
+            $loginHint  = 'Mit deinen bekannten Zugangsdaten unter app.glulando.de/login.';
+            $comName    = '';
+        }
 
         http_response_code(200);
         header('Content-Type: text/html; charset=utf-8');
@@ -105,8 +152,8 @@ h1{margin:0 0 6px;font-size:22px;color:#0f172a}
         <small>Du erh\u{00e4}ltst in den n\u{00e4}chsten Minuten eine Email von Digistore24 mit der Kaufbest\u{00e4}tigung.</small>
       </li>
       <li>
-        <strong>\u{1F511} Ins Admin-Dashboard einloggen</strong>
-        <small>Mit deinen bekannten Zugangsdaten unter app.glulando.de/login.</small>
+        <strong>\u{1F511} Zur\u{00fc}ck ins Admin-Dashboard{$comName}</strong>
+        <small>{$loginHint}</small>
       </li>
       <li>
         <strong>\u{2795} Neue Community anlegen</strong>
@@ -115,10 +162,10 @@ h1{margin:0 0 6px;font-size:22px;color:#0f172a}
     </ol>
 
     <div class="ds24-hint">
-      \u{1F4B3} Abbuchung erfolgt durch <strong>Digistore24 GmbH</strong>
+      \u{1F4B3} Abbuchung erfolgt durch <strong>Digistore24 GmbH</strong> (digistore24.com)
     </div>
 
-    <a class="cta" href="https://app.glulando.de/admin/home">Jetzt Community anlegen \u{2192}</a>
+    <a class="cta" href="{$dashUrl}">Jetzt Community anlegen \u{2192}</a>
 
     <div class="support">
       Slots noch nicht sichtbar? Bitte 1\u{2013}2 Minuten warten und Seite neu laden. Bei Problemen: <a href="mailto:support@glulando.de">support@glulando.de</a>
@@ -126,13 +173,13 @@ h1{margin:0 0 6px;font-size:22px;color:#0f172a}
   </div>
 
   <div class="footer">
-    <a href="/legal/impressum">Impressum</a>
+    <a href="{$legalBase}/impressum">Impressum</a>
     <span class="sep">\u{00b7}</span>
-    <a href="/legal/datenschutz">Datenschutz</a>
+    <a href="{$legalBase}/datenschutz">Datenschutz</a>
     <span class="sep">\u{00b7}</span>
-    <a href="/legal/agb">AGB</a>
+    <a href="{$legalBase}/agb">AGB</a>
     <span class="sep">\u{00b7}</span>
-    <a href="/legal/widerrufsbelehrung">Widerruf</a>
+    <a href="{$legalBase}/widerrufsbelehrung">Widerruf</a>
     <div style="margin-top:8px">\u{00a9} glulando.de</div>
   </div>
 </div>
