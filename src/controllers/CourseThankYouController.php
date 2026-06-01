@@ -1,13 +1,21 @@
 <?php
 /**
- * glulando.de — Course Thank You Controller v1.3
+ * glulando.de — Course Thank You Controller v1.4
  *
  * Oeffentliche Dankesseite nach DS24-Kauf eines Kurses/Bundles.
- *  - URL: /kurs/danke/{slug}?token={token}
+ *  - URL: /kurs/danke/{slug}?token={token}  (Mail-Backup mit echtem Token)
+ *  - URL: /kurs/danke/{slug}?order_id={oid} (DS24-Redirect, ohne Token)
  *  - Token validiert gegen course_access_tokens (7 Tage gueltig, einmalig).
  *  - Generiert JWT fuer Auto-Login + leitet auf Player weiter.
  *  - Rendert HTML-Seite mit Pflicht-Hinweis "Abbuchung durch Digistore24 GmbH".
  *
+ * v1.4 (Jun 2026): + order_id-Fallback. DS24 haengt beim Redirect order_id an
+ *                  die Thank-You-URL an, kennt aber unser course_access_token
+ *                  nicht. Ohne gueltiges Token wird der User jetzt ueber
+ *                  course_enrollments (order_id + course_id) gefunden und der
+ *                  Auto-Login-JWT direkt erzeugt -> Kaeufer landet auch beim
+ *                  ersten Redirect (ohne Token) direkt im Player. Mail-Link mit
+ *                  echtem Token bleibt als Backup (MemberDigistoreController).
  * v1.3 (Mai 2026): BUGFIX makeJwt() — bekam ein Array, Auth::createAccessToken()
  *                  erwartet aber ein User-Objekt (->id/->tenant_id/->role). JWT-
  *                  Erzeugung schlug fehl -> Auto-Login kaputt, User sah faelschlich
@@ -36,6 +44,7 @@ class CourseThankYouController
     {
         $slug  = (string)($params['slug'] ?? '');
         $token = (string)($_GET['token'] ?? '');
+        $orderId = trim((string)($_GET['order_id'] ?? ''));
 
         $courseOrBundle = $this->loadEntity($slug);
         if (!$courseOrBundle) {
@@ -43,10 +52,10 @@ class CourseThankYouController
             return;
         }
 
-        $tokenRow = null;
         $autoLoginJwt = null;
         $user = null;
 
+        // 1. Bevorzugt: echtes Token (Mail-Backup-Link)
         if ($token !== '') {
             $tokenRow = $this->db->queryOne(
                 "SELECT token, user_id, course_id, bundle_id, expires_at, used_at
@@ -72,8 +81,36 @@ class CourseThankYouController
             }
         }
 
+        // 2. v1.4: Fallback ueber order_id (DS24-Redirect ohne Token). Nur fuer
+        // Kurse — Bundle-Enrollments laufen ueber course_enrollments je Kurs,
+        // hier reicht der spaetere Mail-Link. User muss ein aktives Enrollment
+        // mit dieser order_id auf diesem Kurs haben (verhindert Fremdzugriff).
+        if (!$user && $orderId !== '' && $courseOrBundle['kind'] === 'course') {
+            $user = $this->findUserByOrder($orderId, (int)$courseOrBundle['id']);
+            if ($user) {
+                $autoLoginJwt = $this->makeJwt($user);
+            }
+        }
+
         $playerUrl = $this->buildPlayerUrl($courseOrBundle, $autoLoginJwt);
         $this->renderPage($courseOrBundle, $user, $playerUrl, $autoLoginJwt !== null);
+    }
+
+    /**
+     * v1.4: Findet den frisch enrollten User ueber die DS24-order_id und den
+     * Kurs. Liefert ein vollstaendiges User-Objekt fuer createAccessToken().
+     */
+    private function findUserByOrder(string $orderId, int $courseId): ?object
+    {
+        if ($orderId === '' || $courseId <= 0) return null;
+        return $this->db->queryOne(
+            "SELECT u.id, u.email, u.first_name, u.last_name, u.name, u.tenant_id, u.role
+             FROM course_enrollments e
+             JOIN users u ON u.id = e.user_id
+             WHERE e.order_id = ? AND e.course_id = ? AND e.status = 'active'
+             ORDER BY e.id DESC LIMIT 1",
+            [$orderId, $courseId]
+        );
     }
 
     private function loadEntity(string $slug): ?array
@@ -164,7 +201,7 @@ class CourseThankYouController
             $thumbBlock = "<div class='thumb-wrap'><img src='{$thumb}' alt='' loading='lazy'></div>";
         }
 
-        $expiredHint = ($user === null && !empty($_GET['token']))
+        $expiredHint = ($user === null && (!empty($_GET['token']) || !empty($_GET['order_id'])))
             ? '<p style="margin:12px 0 0;font-size:13px;color:#dc2626;">Der Zugangs-Link ist abgelaufen oder ungueltig. Bitte melde dich mit deiner Email und dem Passwort aus der Bestaetigungsmail an.</p>'
             : '';
 
