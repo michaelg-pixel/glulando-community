@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — CommunityPublicService v1.1
+ * glulando.de — CommunityPublicService v2.0
  *
  * Zentraler Service für den Public Community Layer. EIN Eingriffspunkt statt
  * Eingriff in den fragilen Auto-Post-Code. Wird täglich via LazyCronService
@@ -8,8 +8,14 @@
  *
  * Zwei Aufgaben:
  *   1. syncPublicPosts() — substanzielle KI-Posts in öffentlichen Communities
- *      (visibility='public') auf is_public=1 setzen (Quality-Gate: Mindestlänge)
- *      + public_slug ziehen. DSGVO-sicher: nur KI-Posts. Member-Posts = Phase 2.
+ *      (visibility='public') auf is_public=1 setzen + public_slug ziehen.
+ *      DSGVO-sicher: nur KI-Posts. Member-Posts = Phase 2.
+ *      Quality-Gates (v2.0):
+ *        a) Mindestlänge (MIN_CONTENT_LEN, synchron zum AutoPost-Prompt)
+ *        b) Deckel pro Community (MAX_PUBLIC_PER_WEBAPP) — Qualitätsdichte
+ *           statt Masse, schützt Domain bei Skalierung
+ *        c) Near-Duplicate-Schutz über Communities DERSELBEN Nische
+ *           (normalisierter Content-Hash) — verhindert Scaled-Content-Muster
  *   2. evaluateThresholds() — Aktivitäts-Schwelle pro Community. Erst wenn eine
  *      Community "lebendig" ist (genug öffentlicher Content UND ein echtes
  *      Lebenszeichen) wird public_indexable=1 gesetzt → Google darf indexieren.
@@ -21,6 +27,12 @@
  *
  * Schwellenwerte sind Konstanten — bei Bedarf justierbar.
  *
+ * v2.0 01.06.2026: Skalierungs-Härtung für 100+ Kunden.
+ *   - MIN_CONTENT_LEN 80 -> 550 (synchron zum Prompt-Mindestmass v8.8).
+ *   - MAX_PUBLIC_PER_WEBAPP 200 (Deckel pro Community).
+ *   - Near-Duplicate-Check pro Nische via normalisiertem Hash.
+ *   - syncPublicPosts() von pauschalem UPDATE auf kandidatenweise Schleife
+ *     umgestellt (nötig für Deckel + Dup-Check). Idempotent, batch-begrenzt.
  * v1.1 26.05.2026: is_discoverable als Bedingung entfernt (kein Opt-in mehr).
  */
 
@@ -33,14 +45,21 @@ class CommunityPublicService
 {
     private const EXCLUDED_WEBAPP_ID = 1;
 
-    /** Quality-Gate: Mindest-Zeichen, damit ein KI-Post öffentlich wird. */
-    private const MIN_CONTENT_LEN = 80;
+    /** Quality-Gate: Mindest-Zeichen, damit ein KI-Post öffentlich wird.
+     *  v2.0: synchron zur AutoPost-Prompt-Untergrenze (850 Zeichen) mit Puffer. */
+    private const MIN_CONTENT_LEN = 550;
+
+    /** Deckel: max. öffentliche Posts pro Community (Qualitätsdichte > Masse). */
+    private const MAX_PUBLIC_PER_WEBAPP = 200;
 
     /** Schwelle: genug öffentlicher Content (nicht leer). */
     private const MIN_PUBLIC_POSTS = 10;
 
     /** Schwelle: echtes Lebenszeichen — Mitglieder ODER mind. 1 echter Post. */
     private const MIN_REAL_MEMBERS = 3;
+
+    /** Kandidaten-Limit pro Lauf (Last). */
+    private const CANDIDATE_BATCH = 500;
 
     /** Slug-Backfill pro Lauf begrenzen (Last). */
     private const SLUG_BATCH = 500;
@@ -54,21 +73,24 @@ class CommunityPublicService
 
     public function run(): array
     {
-        $slugged = $this->syncPublicPosts();
-        $indexed = $this->evaluateThresholds();
-        return ['slugged' => $slugged, 'indexed' => $indexed];
+        $published = $this->syncPublicPosts();
+        $slugged   = $this->backfillSlugs();
+        $indexed   = $this->evaluateThresholds();
+        return ['published' => $published, 'slugged' => $slugged, 'indexed' => $indexed];
     }
 
     /**
-     * Substanzielle KI-Posts in öffentlichen Communities öffentlich machen
-     * + public_slug nachziehen. Idempotent.
+     * Substanzielle KI-Posts in öffentlichen Communities öffentlich machen.
+     * Kandidatenweise (nötig für Deckel + Near-Duplicate-Check). Idempotent.
      */
     private function syncPublicPosts(): int
     {
-        $this->db->execute(
-            "UPDATE posts p
+        // Kandidaten: KI-Posts in öffentlichen, aktiven Communities, approved,
+        // lang genug, noch nicht öffentlich. webapp_id=1 ausgenommen.
+        $cands = $this->db->query(
+            "SELECT p.id, p.webapp_id, p.content, w.niche
+             FROM posts p
              JOIN webapps w ON w.id = p.webapp_id
-             SET p.is_public = 1
              WHERE p.is_public = 0
                AND p.is_ai_generated = 1
                AND p.archived_at IS NULL
@@ -76,11 +98,59 @@ class CommunityPublicService
                AND CHAR_LENGTH(p.content) >= ?
                AND w.status = 'active'
                AND w.visibility = 'public'
-               AND w.id <> ?",
+               AND w.id <> ?
+             ORDER BY p.id ASC
+             LIMIT " . self::CANDIDATE_BATCH,
             [self::MIN_CONTENT_LEN, self::EXCLUDED_WEBAPP_ID]
-        );
+        ) ?: [];
+        if (empty($cands)) return 0;
 
-        // public_slug für öffentliche Posts ohne Slug (sprechende URL + Sitemap).
+        // Deckel-Cache: aktuelle Anzahl öffentlicher Posts je Webapp (lazy).
+        $publicCounts = [];
+        // Hash-Cache je Nische: bereits öffentliche Hashes (lazy geladen).
+        $nicheHashes = [];
+
+        $published = 0;
+        foreach ($cands as $c) {
+            $wid   = (int)$c->webapp_id;
+            $niche = $this->normalizeNiche($c->niche);
+
+            // (b) Deckel pro Community.
+            if (!isset($publicCounts[$wid])) {
+                $row = $this->db->queryOne(
+                    "SELECT COUNT(*) AS c FROM posts WHERE webapp_id = ? AND is_public = 1",
+                    [$wid]
+                );
+                $publicCounts[$wid] = (int)($row->c ?? 0);
+            }
+            if ($publicCounts[$wid] >= self::MAX_PUBLIC_PER_WEBAPP) continue;
+
+            // (c) Near-Duplicate-Check über Communities derselben Nische.
+            $hash = $this->contentHash((string)$c->content);
+            if (!isset($nicheHashes[$niche])) {
+                $nicheHashes[$niche] = $this->loadNicheHashes($niche);
+            }
+            if (isset($nicheHashes[$niche][$hash])) continue; // Duplikat -> privat lassen
+
+            // Öffentlich machen + Slug direkt ziehen.
+            $slug = CommunityPublicController::slugify((string)$c->content);
+            $this->db->execute(
+                "UPDATE posts SET is_public = 1, public_slug = ? WHERE id = ? AND is_public = 0",
+                [$slug, (int)$c->id]
+            );
+            $publicCounts[$wid]++;
+            $nicheHashes[$niche][$hash] = true;
+            $published++;
+        }
+        return $published;
+    }
+
+    /**
+     * public_slug für öffentliche Posts ohne Slug nachziehen (Idempotenz-Netz
+     * für Altbestand / Posts die anderweitig is_public=1 wurden).
+     */
+    private function backfillSlugs(): int
+    {
         $rows = $this->db->query(
             "SELECT id, content FROM posts
              WHERE is_public = 1 AND (public_slug IS NULL OR public_slug = '')
@@ -91,6 +161,41 @@ class CommunityPublicService
             $this->db->execute("UPDATE posts SET public_slug = ? WHERE id = ?", [$slug, $r->id]);
         }
         return count($rows);
+    }
+
+    /**
+     * Lädt normalisierte Content-Hashes aller bereits öffentlichen Posts in
+     * Communities derselben Nische. Als Set [hash => true] für O(1)-Lookup.
+     */
+    private function loadNicheHashes(string $niche): array
+    {
+        $rows = $this->db->query(
+            "SELECT p.content FROM posts p
+             JOIN webapps w ON w.id = p.webapp_id
+             WHERE p.is_public = 1
+               AND LOWER(COALESCE(w.niche, '')) = ?",
+            [$niche]
+        ) ?: [];
+        $set = [];
+        foreach ($rows as $r) {
+            $set[$this->contentHash((string)$r->content)] = true;
+        }
+        return $set;
+    }
+
+    /** Normalisierter Content-Hash (lowercase, nur Buchstaben/Ziffern). */
+    private function contentHash(string $content): string
+    {
+        $norm = mb_strtolower($content);
+        $norm = preg_replace('/[^a-z0-9äöüß]+/u', '', $norm) ?? '';
+        return md5($norm);
+    }
+
+    /** Nische normalisieren (lowercase, leer -> '_none' als eigener Bucket). */
+    private function normalizeNiche(?string $niche): string
+    {
+        $n = mb_strtolower(trim((string)$niche));
+        return $n === '' ? '_none' : $n;
     }
 
     /**
