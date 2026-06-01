@@ -1,5 +1,9 @@
 <?php
 // legal-agb.php — Allgemeine Geschaeftsbedingungen fuer Glulando Lite
+// v2.6 (2026-06-01): + § 10b WordPress-Plugins & Software-Lizenzen (DS24-Plugin-Vertrieb,
+//   Lizenz/GPL/Deaktivierung/Widerruf bei Download). § 6 auf Lifetime korrigiert
+//   (Konsistenz mit tatsaechlichem Lite-Modell, keine monatlichen Abos mehr).
+//   § 7 + Hinweis digitale Inhalte/Download.
 // v2.4 (2026-05-09): Voice-Clone-Block entfernt (nicht im Lite-Scope)
 // v2.3 (2026-05-09): + §9 Avatar-Bilder (Art. 50(2)) explizit
 // v2.2 (2026-05-09): + neuer Abschnitt "Coach-Identitaet, Namens- und Bildverwendung"
@@ -46,7 +50,7 @@ footer a{margin:0 4px}
 <div class="hero">
   <div class="badge">Rechtliches</div>
   <h1>Allgemeine Gesch&auml;ftsbedingungen</h1>
-  <p style="font-size:14px;color:#888">Stand: Mai 2026 &mdash; Glulando, Michael Gluska, Berlin</p>
+  <p style="font-size:14px;color:#888">Stand: Juni 2026 &mdash; Glulando, Michael Gluska, Berlin</p>
 </div>
 
 <div class="card">
@@ -66,6 +70,7 @@ footer a{margin:0 4px}
     <li>KI-Support f&uuml;r Mitglieder, Member-Verwaltung, manuelle Push-Nachrichten</li>
     <li>Anbindung an Digistore24-Affiliate-Marktplatz mit eigener Affiliate-ID</li>
   </ul>
+  <p>Soweit der Anbieter zus&auml;tzlich <strong>WordPress-Plugins</strong> &uuml;ber Digistore24 anbietet, gelten erg&auml;nzend die Bestimmungen in &sect; 10b.</p>
   <p>Der Leistungsumfang richtet sich nach dem gebuchten Tarif. Der Anbieter kann den Funktionsumfang jederzeit erweitern.</p>
 </div>
 
@@ -92,13 +97,14 @@ footer a{margin:0 4px}
 </div>
 
 <div class="card">
-  <h2>&sect; 6 K&uuml;ndigung &amp; Laufzeit</h2>
-  <p>Monatliche Abonnements k&ouml;nnen zum Ende des jeweiligen Abrechnungsmonats &uuml;ber Digistore24 oder per E-Mail an <a href="mailto:kontakt@glulando.de">kontakt@glulando.de</a> gek&uuml;ndigt werden. Mit K&uuml;ndigung erlischt der Zugang zur Community-Subdomain. Das Recht zur au&szlig;erordentlichen K&uuml;ndigung aus wichtigem Grund bleibt unber&uuml;hrt.</p>
+  <h2>&sect; 6 Beendigung &amp; Account-L&ouml;schung</h2>
+  <p>Der Tarif wird als einmaliger Lifetime-Kauf abgerechnet; es fallen keine wiederkehrenden Geb&uuml;hren an, die zu k&uuml;ndigen w&auml;ren. Der Nutzer kann seinen Account jederzeit &uuml;ber die Account-Einstellungen oder per E-Mail an <a href="mailto:kontakt@glulando.de">kontakt@glulando.de</a> l&ouml;schen lassen. Mit Account-L&ouml;schung erlischt der Zugang zur Community-Subdomain. Das Recht zur au&szlig;erordentlichen K&uuml;ndigung aus wichtigem Grund bleibt unber&uuml;hrt.</p>
 </div>
 
 <div class="card">
   <h2>&sect; 7 Widerrufsrecht</h2>
   <p>Verbrauchern steht grunds&auml;tzlich ein gesetzliches Widerrufsrecht von 14 Tagen zu. Das Widerrufsrecht erlischt vorzeitig, wenn der Nutzer ausdr&uuml;cklich zugestimmt hat, dass mit der Ausf&uuml;hrung der Dienstleistung vor Ablauf der Widerrufsfrist begonnen wurde (Auto-Provisioning der Community), und er best&auml;tigt hat, dass er mit diesem Beginn sein Widerrufsrecht verliert (&sect; 356 Abs. 5 BGB).</p>
+  <p>Bei <strong>digitalen Inhalten, die als Download bereitgestellt werden</strong> (z.B. WordPress-Plugins), erlischt das Widerrufsrecht entsprechend, sobald der Nutzer der sofortigen Bereitstellung vor Ablauf der Widerrufsfrist ausdr&uuml;cklich zugestimmt und seinen daraus folgenden Verlust des Widerrufsrechts best&auml;tigt hat (&sect; 356 Abs. 5 BGB). N&auml;heres regelt die Widerrufsbelehrung.</p>
 </div>
 
 <div class="card">
@@ -149,6 +155,18 @@ footer a{margin:0 4px}
     <li>er die alleinige Verantwortung f&uuml;r alle rechtlichen Folgen aus dieser Aktivierung tr&auml;gt.</li>
   </ul>
   <p>Der Anbieter &uuml;bernimmt keine Haftung f&uuml;r Wettbewerbs- oder Aufsichtsverfahren, die aus diesem Opt-in entstehen.</p>
+</div>
+
+<div class="card">
+  <h2>&sect; 10b WordPress-Plugins &amp; Software-Lizenzen</h2>
+  <p>Soweit der Anbieter WordPress-Plugins &uuml;ber Digistore24 anbietet, gelten erg&auml;nzend folgende Bedingungen:</p>
+  <ol>
+    <li><strong>Lizenzumfang:</strong> Der Nutzer erh&auml;lt pro Kauf einen Lizenzschl&uuml;ssel (Format <code>GLPL-XXXX-&hellip;</code>). Der konkrete Lizenzumfang &mdash; Anzahl der zul&auml;ssigen Domains/Installationen, Update- und Support-Zeitraum sowie Laufzeit &mdash; richtet sich nach dem jeweiligen Produkt und wird auf der Produkt- bzw. Bestellseite ausgewiesen.</li>
+    <li><strong>Lizenzvalidierung:</strong> Das Plugin &uuml;bertr&auml;gt zur Aktivierung und in regelm&auml;&szlig;igen Abst&auml;nden (i.d.R. t&auml;glich) den Lizenzschl&uuml;ssel, die Domain der Installation sowie Plugin-Slug und -Version an den Server des Anbieters. Einzelheiten regelt die <a href="/legal/datenschutz">Datenschutzerkl&auml;rung</a>.</li>
+    <li><strong>Lizenz:</strong> WordPress-Plugins stehen, soweit sie GPL-lizenzierten Code enthalten, unter der GNU General Public License (GPL v2 oder h&ouml;her). Der Lizenzschl&uuml;ssel berechtigt zus&auml;tzlich zu Updates und Support im jeweils ausgewiesenen Umfang; er ist nicht &uuml;bertragbar und nicht zur Weitergabe an Dritte bestimmt.</li>
+    <li><strong>Deaktivierung:</strong> Der Anbieter ist berechtigt, einen Lizenzschl&uuml;ssel zu deaktivieren, wenn die Zahlung storniert oder zur&uuml;ckgebucht wurde (Refund/Chargeback), das ausgewiesene Domain-Limit &uuml;berschritten wird oder ein Versto&szlig; gegen diese AGB vorliegt. Mit Deaktivierung entfallen Updates und Support; ein bereits installiertes Plugin bleibt im Rahmen der GPL nutzbar, soweit es keine serverseitige Lizenzpr&uuml;fung als Funktionssperre enth&auml;lt.</li>
+    <li><strong>Widerruf bei digitalen Inhalten:</strong> Bei Plugins, die als Download bereitgestellt werden, erlischt das Widerrufsrecht, sobald der Nutzer ausdr&uuml;cklich zugestimmt hat, dass mit der Bereitstellung vor Ablauf der Widerrufsfrist begonnen wird, und er best&auml;tigt hat, dass er dadurch sein Widerrufsrecht verliert (&sect; 356 Abs. 5 BGB).</li>
+  </ol>
 </div>
 
 <div class="card">
