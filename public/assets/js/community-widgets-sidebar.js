@@ -1,5 +1,6 @@
 /**
- * community-widgets-sidebar.js v4.1
+ * community-widgets-sidebar.js v4.2
+ * v4.2: + Video-Widget (YouTube/Vimeo/Bunny/Wistia) als iframe (16:9 responsive).
  * v4.1: tickBoostCountdowns() Endlosschleife gestoppt.
  *       Wenn boost_expires_at NULL/ungueltig/abgelaufen war, lief jede Sekunde
  *       loadUserWidgets() + refreshAll() -> Sidebar wurde komplett neu gerendert
@@ -93,6 +94,9 @@ function injectCSS(){
         '.cw-bar{height:6px;background:#e2e8f0;border-radius:3px;overflow:hidden;margin-top:6px}',
         '.cw-bar-fill{height:100%;background:linear-gradient(90deg,#00a884,#22d3ee);transition:width .3s}',
         '.cw-rec-img{width:100%;height:auto;max-height:280px;object-fit:contain;border-radius:8px;margin-bottom:8px;background:#f8fafc;display:block}',
+        '.cw-video{position:relative;width:100%;padding-top:56.25%;border-radius:8px;overflow:hidden;background:#000}',
+        '.cw-video iframe{position:absolute;inset:0;width:100%;height:100%;border:0}',
+        '.cw-video-title{font-size:12px;font-weight:600;color:#1e293b;margin-top:8px;line-height:1.3}',
         '.cw-cta{display:block;width:100%;padding:8px;background:#00a884;color:#fff;border-radius:8px;text-align:center;text-decoration:none;font-size:12px;font-weight:600;margin-top:8px;border:none;cursor:pointer}',
         '.cw-online-dot{width:7px;height:7px;border-radius:50%;background:#22c55e;flex-shrink:0;display:inline-block;margin-right:4px}',
         '.cw-empty{text-align:center;padding:12px 10px;color:#94a3b8;font-size:11px}',
@@ -161,6 +165,7 @@ function renderCommunityWidget(w){
         case 'online_now':  body = renderOnlineNow(d); break;
         case 'recommendation': body = renderRecommendation(d); break;
         case 'next_events': body = renderNextEvents(d); break;
+        case 'video':       body = renderVideo(d); break;
         default: body = '<div class="cw-empty">' + esc(w.type) + '</div>';
     }
     return '<div class="cw-card" data-w-kind="cmty" data-w-id="' + w.id + '"' + (canEdit?' draggable="true"':'') + '>' + head + body + '</div>';
@@ -207,6 +212,14 @@ function renderRecommendation(d){
     var cta = d.url ? '<a class="cw-cta" href="'+esc(d.url)+'" target="_blank" rel="sponsored nofollow noopener">Anschauen'+(price?' &middot; '+price:'')+'</a>' : '';
     var info = d.url ? '<div class="cw-ad-disclosure-info">Affiliate-Link \u2013 wir erhalten ggf. eine Provision.</div>' : '';
     return badge + img + '<div style="font-weight:700;font-size:12px;line-height:1.3">'+esc(d.name.substring(0,60))+'</div>' + cta + info;
+}
+/* v4.2: Video-Widget. embed_url kommt serverseitig vom Provider-Parser. */
+function renderVideo(d){
+    if(!d || !d.embed_url) return '<div class="cw-empty">Kein g\u00FCltiger Video-Link</div>';
+    var allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen';
+    var iframe = '<iframe src="'+esc(d.embed_url)+'" allow="'+allow+'" allowfullscreen loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe>';
+    var title = d.title ? '<div class="cw-video-title">'+esc(d.title)+'</div>' : '';
+    return '<div class="cw-video">'+iframe+'</div>'+title;
 }
 function renderNextEvents(d){
     var ev = d.events || [];
