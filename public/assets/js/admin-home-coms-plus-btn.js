@@ -1,18 +1,21 @@
 /**
- * glulando — Admin Home Communities Plus Button v10 (Desktop-only + Sync)
+ * glulando — Admin Home Communities Plus Button v11 (Desktop-only + Sync)
+ * v11 01.06.2026:
+ *  - Buy-Link-Param von ?tenant= auf ?custom= umgestellt. DS24 reicht NUR
+ *    den Wert des Parameters `custom` an die Danke-Seite durch (Platzhalter
+ *    [CUSTOM]). DS24-Thank-You-URL daher:
+ *    https://glulando.de/danke/slots/3?tenant=[CUSTOM]
+ *    Die Danke-Seite liest weiterhin ?tenant= (von [CUSTOM] befuellt).
  * v10 01.06.2026:
  *  - DS24-Produkt-IDs aktualisiert: +3 -> 696630, +5 -> 696631.
  *    Synchron mit platform_settings.lite_addon_community_slots_map.
  * v9 01.06.2026:
- *  - Buy-Links haengen jetzt ?tenant={subdomain} an (aus location.hostname).
- *    Damit weiss die DS24-Danke-Seite, aus welcher Community gekauft wurde,
- *    und leitet den Admin zurueck in SEIN Dashboard + zeigt seine Footer-
- *    Links. DS24-Thank-You-URL muss #custom_tenant# als Param erhalten:
- *    https://glulando.de/danke/slots/3?tenant=#custom_tenant#
+ *  - Buy-Links haengen Tenant-Subdomain an (aus location.hostname). Damit
+ *    weiss die DS24-Danke-Seite, aus welcher Community gekauft wurde, und
+ *    leitet den Admin zurueck in SEIN Dashboard + zeigt seine Footer-Links.
  * v8 22.05.2026:
  *  - Upsell-Headline zeigt echte Gesamtnutzung inkl. Basis-Community
  *    (Lifetime = 1 inkl.): usedTotal = used+1, totalSlots = purchased+1.
- *    Vorher wurden nur Zusatz-Slots gezaehlt -> "0 von 3" obwohl 1 genutzt.
  *  - Support-Mail auf kontakt@glulando.de.
  * v7 22.05.2026:
  *  - +3-Link auf DS24-Produkt-ID korrigiert.
@@ -53,10 +56,13 @@ function currentTenant(){
     return sub;
 }
 
+/* v11: DS24 reicht ausschliesslich den Parameter `custom` an die Danke-Seite
+   durch (via Platzhalter [CUSTOM]). Daher heisst der Buy-Link-Param `custom`,
+   nicht `tenant`. Auf der Danke-Seite wird [CUSTOM] dann in ?tenant= gemappt. */
 function packUrl(productId){
     var url = DS24_BASE + productId;
     var t = currentTenant();
-    if(t) url += '?tenant=' + encodeURIComponent(t);
+    if(t) url += '?custom=' + encodeURIComponent(t);
     return url;
 }
 
