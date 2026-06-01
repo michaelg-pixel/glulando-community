@@ -1,9 +1,8 @@
 <?php
 /**
- * glulando.de — RatgeberController v1.3
+ * glulando.de — RatgeberController v1.4
  *
  * SSR-Controller für SEO-Ratgeber-Seiten unter glulando.de/ratgeber/...
- * Eigenständig — wird aus public/index.php via preg_match dispatcht.
  *
  * Routen (host = glulando.de):
  *   /ratgeber/                       → Übersicht aller Silos (Hub)
@@ -12,14 +11,9 @@
  *
  * Nur status='live' wird ausgeliefert (Entwürfe bleiben unsichtbar).
  *
- * v1.3 25.05.2026: fixInternalLinks() gehärtet.
- *      - Tote Longtail-Links (Ziel nicht live) → nur noch LINKTEXT (kein <a>),
- *        nicht mehr auf den Hub umgebogen. Verhindert, dass ein alter
- *        "Verwandte Artikel"-Block zu vielen identischen Hub-Links kollabiert.
- *      - SELF-Links (Seite verlinkt auf sich selbst, z.B. Permutation in der
- *        eigenen Liste) → ebenfalls nur Linktext. Dafür kennt die Methode jetzt
- *        den eigenen silo/slug ($currentKey).
- *      - Echte Silo-Hub-Links (kein slug) auf erreichbaren Hub bleiben erhalten.
+ * v1.4 01.06.2026: index() liefert zusätzlich Top-3 Longtails pro Silo
+ *      (für Card-Vorschau auf /ratgeber/ — Anti-Bounce). Eine Query, PHP-Gruppierung.
+ * v1.3 25.05.2026: fixInternalLinks() gehärtet (Self-Links + tote Longtails).
  * v1.2 25.05.2026: + fixInternalLinks() (tote Links nach Dedup abfangen).
  * v1.1 24.05.2026: silo() lädt optionale Pillar-Seite separat.
  * v1.0: Initial.
@@ -58,18 +52,15 @@ class RatgeberController
     /** Silo-Pillar / Übersicht: /ratgeber/{silo}/ */
     public function silo(string $silo): void
     {
-        // Optionale Pillar-Seite (Langtext-Hub) — separat, NICHT in der Liste.
         $pillar = $this->db->queryOne(
             "SELECT * FROM seo_pages
              WHERE silo = ? AND page_type = 'pillar' AND status = 'live' LIMIT 1",
             [$silo]
         );
         if ($pillar && !empty($pillar->content_md)) {
-            // Pillar hat leeren slug → eigener Key = "{silo}/" (für Self-Link-Check).
             $pillar->content_md = $this->fixInternalLinks($pillar->content_md, $silo . '/');
         }
 
-        // Longtails (Pillar ausgeschlossen).
         $pages = $this->db->query(
             "SELECT slug, h1, keyword, meta_desc FROM seo_pages
              WHERE silo = ? AND status = 'live' AND page_type <> 'pillar'
@@ -78,7 +69,6 @@ class RatgeberController
             [$silo]
         );
 
-        // Weder Pillar noch Longtails → Seite existiert (noch) nicht.
         if (empty($pages) && !$pillar) { $this->notFound(); return; }
 
         header('Content-Type: text/html; charset=UTF-8');
@@ -92,14 +82,35 @@ class RatgeberController
     /** Haupt-Übersicht: /ratgeber/ */
     public function index(): void
     {
+        // Silos mit Count
         $silos = $this->db->query(
             "SELECT silo, COUNT(*) AS cnt FROM seo_pages
-             WHERE status = 'live' AND page_type <> 'pillar' GROUP BY silo ORDER BY silo ASC"
+             WHERE status = 'live' AND page_type <> 'pillar'
+             GROUP BY silo ORDER BY silo ASC"
         );
+
+        // Top-3 Longtails pro Silo: eine Query, PHP-Gruppierung (vermeidet N+1)
+        $top = [];
+        $rows = $this->db->query(
+            "SELECT silo, slug, h1 FROM seo_pages
+             WHERE status = 'live' AND page_type <> 'pillar'
+               AND slug IS NOT NULL AND slug != ''
+             ORDER BY silo ASC, id ASC"
+        ) ?: [];
+        foreach ($rows as $r) {
+            if (!isset($top[$r->silo])) $top[$r->silo] = [];
+            if (count($top[$r->silo]) < 3) $top[$r->silo][] = $r;
+        }
+
+        // Gesamtzahl für Trust-Bar
+        $totalCount = 0;
+        foreach ($silos ?: [] as $s) { $totalCount += (int)$s->cnt; }
 
         header('Content-Type: text/html; charset=UTF-8');
         header('Cache-Control: public, max-age=300, s-maxage=600');
         $silosVar = $silos ?: [];
+        $topPerSiloVar = $top;
+        $totalCountVar = $totalCount;
         require __DIR__ . '/../../public/views/ratgeber-index.php';
     }
 
@@ -109,17 +120,13 @@ class RatgeberController
      *  - echter Silo-Hub-Link (kein slug) auf erreichbaren Hub → unverändert
      *  - Self-Link (zeigt auf die gerade gerenderte Seite) → nur Linktext
      *  - totes Ziel (nicht live) → nur Linktext
-     * Externe Links und Anker bleiben unberührt.
-     *
-     * @param string $currentKey  "silo/slug" der aktuellen Seite (Pillar: "silo/")
      */
     private function fixInternalLinks(string $md, string $currentKey = ''): string
     {
         if ($md === '' || strpos($md, '/ratgeber/') === false) return $md;
 
-        // live-Ziele einmal laden: Longtail-Set (silo/slug) + Silos mit live-Content.
-        $liveSet = [];   // "silo/slug" => true
-        $liveSilos = []; // "silo" => true (Hub erreichbar)
+        $liveSet = [];
+        $liveSilos = [];
         foreach ($this->db->query("SELECT silo, slug FROM seo_pages WHERE status = 'live'") ?: [] as $r) {
             $liveSilos[$r->silo] = true;
             if ($r->slug !== null && $r->slug !== '') $liveSet[$r->silo . '/' . $r->slug] = true;
@@ -133,14 +140,11 @@ class RatgeberController
                 $slug = strtolower($m[3]);
                 $key  = $s . '/' . $slug;
 
-                // Self-Link (zeigt auf die aktuelle Seite) → nur Text.
                 if ($key === $currentKey) return $text;
 
                 if ($slug !== '') {
-                    // Longtail-Link: nur behalten, wenn Ziel live ist; sonst nur Text.
                     return isset($liveSet[$key]) ? $m[0] : $text;
                 }
-                // Silo-Hub-Link (kein slug): behalten, wenn Hub live-Content hat; sonst Text.
                 return isset($liveSilos[$s]) ? $m[0] : $text;
             },
             $md
