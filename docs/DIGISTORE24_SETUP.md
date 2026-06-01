@@ -78,13 +78,15 @@ Beispiele:
 | **Webhook-URL** | *Deine URL (siehe oben)* |
 | **Auch für Folge-Zahlungen** | Nein (Standard) |
 | **Erfolgsprüfung** | *per HTTP-Code: Erwartet wird 2xx (Standard)* |
-| **IPN-Timing** | *Verzögert — ohne dass der User warten muss* |
+| **IPN-Timing** | *Eilig — sofort senden* ⚠️ siehe Hinweis unten |
 | **Aktiv** | Ja |
 | **E-Mail bei Fehlern** | *Deine E-Mail-Adresse* |
 
 4. *Speichern* → *Verbindung testen*. Wenn der Test grün ist: fertig.
 
 > 💡 Bei grünem Test wird eine Dummy-Anfrage an Glulando geschickt. Signatur wird geprüft — wenn dein IPN-Passwort in beiden Systemen identisch ist, bekommst du `HTTP 200 OK` zurück.
+
+> ⚡ **Warum IPN-Timing „Eilig / sofort"?** Bei Kurs-Käufen leitet Digistore den Käufer direkt nach dem Kauf auf deine Thank-You-URL (Schritt 5A) weiter. Damit der Käufer dort **sofort** seinen Zugang bekommt (Auto-Login direkt in den Kurs), muss der IPN-Webhook **vor** dem Browser-Redirect bei Glulando ankommen — also auf „Eilig/sofort" stehen. Bei „Verzögert" kann der Käufer die Seite öffnen, bevor sein Konto angelegt ist; er sieht dann zunächst nur den Login-Hinweis und kommt erst über den Link aus der Zugangs-Mail rein. Funktioniert beides, aber „Eilig" ist der reibungslose Weg.
 
 ---
 
@@ -112,6 +114,20 @@ Je nachdem, was du verkaufst, läuft die Verknüpfung unterschiedlich. Fünf Fä
 1. **In Digistore24:** Produkt anlegen, Produkt-ID merken — z.B. `552987`
 2. **In Glulando:** *Kurse → Kurs auswählen → Einstellungen → Digistore-Produkt-ID*: Trage `552987` ein
 3. **In Digistore24 Produkt-Editor:** *Danach-Seite → Custom Parameter*: `custom` = `course_{kurs-id}` (z.B. `course_42`)
+4. **Thank-You-URL (Danke-Seite) hinterlegen** — so kommt der Käufer direkt in den Kurs:
+   - Glulando erzeugt im Kurs-Editor automatisch die passende URL:
+     ```
+     https://DEINE-SUBDOMAIN.glulando.de/kurs/danke/{kurs-slug}
+     ```
+     (im Kurs-Editor sichtbar als **🔗 DS24 Thank-You-URL** mit Kopieren-Button)
+   - Diese URL in Digistore24 unter *Produkt-Editor → Danke-Seite → eigene URL* eintragen.
+   - **Empfohlen:** die Digistore-Order-ID anhängen, damit der Direkt-Login auch ohne Wartezeit klappt:
+     ```
+     https://DEINE-SUBDOMAIN.glulando.de/kurs/danke/{kurs-slug}?order_id={orderid}
+     ```
+     `{orderid}` ist ein Digistore-Platzhalter, den Digistore beim Redirect automatisch ersetzt.
+
+> 🔐 **Was der Käufer auf der Danke-Seite sieht:** Beim ersten Zugang bestätigt er einmalig kurz die **Einwilligungen** (AGB, Datenschutz, KI-Hinweis = Pflicht; Newsletter + Push = optional) — DSGVO-konform mit Nachweis (IP, Zeit, Version). Danach geht es per Auto-Login direkt in den Kurs und die Community. Kein separater Registrierungs-Schritt nötig — das Konto wurde durch den Kauf bereits angelegt. Zusätzlich erhält der Käufer eine **Zugangs-Mail** mit einem Direkt-Link (gültig 7 Tage) als Backup, falls er die Danke-Seite schließt.
 
 ### B) Credit-Paket verkaufen
 
@@ -189,6 +205,7 @@ Digistore24 bietet einen Test-Modus:
 | `400 Tenant nicht erkannt` | Webhook-URL falsch, Subdomain passt nicht | URL-Pfad prüfen, muss mit deiner Subdomain beginnen |
 | Member wird nicht angelegt | Produkt-ID-Mapping fehlt | Schritt 4 oder 5 noch nicht ausgeführt |
 | Upsell wird nicht freigeschaltet | Upsell-Produkt nicht gemappt | Auch für Upsells musst du das Mapping machen |
+| Käufer landet auf Danke-Seite, aber sieht nur „Login" statt Auto-Login | IPN kam noch nicht an (IPN-Timing auf „Verzögert") | IPN-Timing auf **„Eilig/sofort"** stellen (Schritt 3). Notfalls nutzt der Käufer den Direkt-Link aus der Zugangs-Mail. |
 
 ---
 
@@ -224,6 +241,9 @@ Du kannst **dasselbe IPN-Passwort für beide Webhooks** verwenden — das ist em
 
 **Muss ich für jeden Kurs einen eigenen Webhook anlegen?**
 Nein. Ein Webhook pro Community reicht. Digistore sendet für alle Produkte an dieselbe URL. Das Mapping passiert in Glulando über die Produkt-ID.
+
+**Wie kommt der Käufer nach dem Kauf in den Kurs / die Community?**
+Über die Thank-You-URL (Schritt 5A). Der Kauf legt das Konto automatisch an (per IPN), auf der Danke-Seite bestätigt der Käufer einmalig die Einwilligungen (AGB/Datenschutz/KI Pflicht, Newsletter/Push optional) und wird dann per Auto-Login direkt in den Kurs und als Community-Mitglied weitergeleitet. Ein separater Registrierungs-Schritt entfällt. Als Backup bekommt er zusätzlich eine Zugangs-Mail mit Direkt-Link (7 Tage gültig).
 
 **Was passiert bei Refund / Rückgabe?**
 Der Kurs-Zugang wird automatisch entzogen, bei Credit-Paketen werden die Credits abgezogen. Funktioniert auch für Upsells (einzeln pro Produkt-ID).
