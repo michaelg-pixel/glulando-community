@@ -1,22 +1,22 @@
 <?php
 /**
- * glulando.de — Community Slots Thank You Controller v2.0
+ * glulando.de — Community Slots Thank You Controller v2.1
  *
+ * v2.1 01.06.2026: DS24-Produkt-IDs aktualisiert (3 -> 696630, 5 -> 696631).
+ *      Synchron mit platform_settings.lite_addon_community_slots_map.
  * v2.0 01.06.2026: DYNAMISCH pro Admin/Community.
  *   - Neuer Query-Param ?tenant={subdomain} (von DS24 via #custom_tenant#).
  *     Validierung gegen webapps.subdomain (status='active'). Bei gueltigem
  *     Tenant: CTA + Footer-Links zeigen auf {subdomain}.glulando.de
  *     (Admin-Dashboard + tenant-eigene Rechtstexte via LegalPageController).
  *     Ohne/ungueltigen Tenant: Fallback auf app.glulando.de + glulando.de-Footer.
- *   - Pack-IDs auf reale DS24-Produkte aktualisiert (598945=+3, 676609=+5).
- *     Altes +10/690168 entfernt (existiert im Lite-Plan nicht mehr).
  *
  * Oeffentliche DS24-Dankesseite nach Kauf eines Community-Slot-Pakets.
  * URL: https://glulando.de/danke/slots/{pack}?tenant={subdomain}
  *
  * Pack-IDs (aus platform_settings.lite_addon_community_slots_map):
- *   3 -> DS24-Produkt 598945 (+3 Communities)
- *   5 -> DS24-Produkt 676609 (+5 Communities)
+ *   3 -> DS24-Produkt 696630 (+3 Communities)
+ *   5 -> DS24-Produkt 696631 (+5 Communities)
  */
 
 namespace Glulando\Controllers;
@@ -26,8 +26,8 @@ use Glulando\Core\Database;
 class CommunitySlotsThankYouController
 {
     private const PACKS = [
-        '3' => ['slots' => 3, 'label' => 'Starter-Paket',   'productId' => '598945'],
-        '5' => ['slots' => 5, 'label' => 'Wachstums-Paket', 'productId' => '676609'],
+        '3' => ['slots' => 3, 'label' => 'Starter-Paket',   'productId' => '696630'],
+        '5' => ['slots' => 5, 'label' => 'Wachstums-Paket', 'productId' => '696631'],
     ];
 
     public function show(array $params): void
