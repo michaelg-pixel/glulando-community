@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — CommunityPublicController v1.2
+ * glulando.de — CommunityPublicController v1.3
  *
  * SSR öffentliches Community-Schaufenster unter glulando.de/c/{tenant}/...
  * Eigenständig — wird aus public/index.php via preg_match dispatcht (Marketing-
@@ -20,6 +20,11 @@
  *
  * webapp_id=1 (Michaels eigene Community) ist komplett ausgenommen.
  *
+ * v1.3 01.06.2026: Rechtslinks (Impressum/Datenschutz/AGB/Widerrufsbelehrung)
+ *      für die jeweilige Community ermittelt und an beide Views durchgereicht
+ *      ($legal). Nur tatsächlich veröffentlichte Seiten werden verlinkt
+ *      (tenant-eigen ODER Plattform-Fallback) → keine toten Links. Ziel-URL
+ *      zeigt auf die Tenant-Subdomain, wo LegalPageController rendert.
  * v1.2 26.05.2026: is_discoverable als Voraussetzung entfernt — öffentliche
  *      Communities (visibility='public') sind automatisch Schaufenster.
  * v1.1 26.05.2026: slugify() — sinnlose No-Op-Zeile entfernt (Bug-Check).
@@ -33,6 +38,14 @@ class CommunityPublicController
 {
     /** Michaels eigene Community — nie öffentliches Schaufenster. */
     private const EXCLUDED_WEBAPP_ID = 1;
+
+    /** Rechtslinks: page_type => Anzeigelabel. Reihenfolge = Footer-Reihenfolge. */
+    private const LEGAL_TYPES = [
+        'impressum'          => 'Impressum',
+        'datenschutz'        => 'Datenschutz',
+        'agb'                => 'AGB',
+        'widerrufsbelehrung' => 'Widerruf',
+    ];
 
     private const POST_COLS =
         "id, content, image_url, media_url, media_type, is_ai_generated,
@@ -60,6 +73,7 @@ class CommunityPublicController
             [$wa->id]
         ) ?: [];
 
+        $legal  = $this->loadLegalLinks((int)$wa->id, $wa->subdomain);
         $robots = ((int)$wa->public_indexable === 1)
             ? 'index,follow,max-snippet:-1,max-image-preview:large'
             : 'noindex,follow';
@@ -92,6 +106,7 @@ class CommunityPublicController
             [$wa->id, $id]
         ) ?: [];
 
+        $legal  = $this->loadLegalLinks((int)$wa->id, $wa->subdomain);
         $robots = ((int)$wa->public_indexable === 1)
             ? 'index,follow,max-snippet:-1,max-image-preview:large'
             : 'noindex,follow';
@@ -120,6 +135,38 @@ class CommunityPublicController
             [$tenant, self::EXCLUDED_WEBAPP_ID]
         );
         return $wa ?: null;
+    }
+
+    /**
+     * Ermittelt die verfügbaren Rechtslinks für eine Community.
+     *
+     * Eine Seite gilt als verfügbar, wenn sie für die webapp_id veröffentlicht
+     * ist ODER ein veröffentlichter Plattform-Fallback (webapp_id IS NULL)
+     * existiert — exakt das Lookup-Verhalten von LegalPageController. Dadurch
+     * entstehen keine toten Footer-Links.
+     *
+     * @return list<array{label:string,url:string}>
+     */
+    private function loadLegalLinks(int $webappId, string $subdomain): array
+    {
+        $rows = $this->db->query(
+            "SELECT DISTINCT page_type FROM legal_pages
+             WHERE published = TRUE AND page_type IN (?,?,?,?)
+               AND (webapp_id = ? OR webapp_id IS NULL)",
+            array_merge(array_keys(self::LEGAL_TYPES), [$webappId])
+        ) ?: [];
+
+        $available = [];
+        foreach ($rows as $r) { $available[$r->page_type] = true; }
+
+        $base  = 'https://' . rawurlencode($subdomain) . '.glulando.de/legal/';
+        $links = [];
+        foreach (self::LEGAL_TYPES as $type => $label) {
+            if (!empty($available[$type])) {
+                $links[] = ['label' => $label, 'url' => $base . $type];
+            }
+        }
+        return $links;
     }
 
     /** Sprechender URL-Slug aus Post-Inhalt (Fallback wenn public_slug leer). */
