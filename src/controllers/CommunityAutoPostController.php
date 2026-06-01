@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando.de — Community AutoPost Controller v8.7 (LITE Phase 3.6)
+ * glulando.de — Community AutoPost Controller v8.8 (LITE Phase 3.6)
+ * v8.8 (2026-06-01): Prompt-Substanz fuer Public Community Layer. REGELN-Zeile:
+ *      Mindestlaenge 850-1200 Zeichen (~130-170 Woerter) statt nur "Max 800".
+ *      HAUPTTEIL: mind. EIN konkreter umsetzbarer Tipp/Schritt statt reinem
+ *      Motivations-Snippet. max_tokens 500->700 (Platz fuer laengere Posts).
+ *      Ziel: Auto-Posts ranking-faehig auf glulando.de/c/{tenant}/ statt
+ *      duenner Content. Nur Prompt-Text + Token-Limit geaendert, keine
+ *      Logik/Parsing/DB betroffen.
  * v8.7 (2026-05-29): + AiPostQualityFilter::passes() vor Return in
  *      generatePostContent(). Blockt KI-Posts ohne Substanz
  *      ("Hier sind die besten Affiliate-Produkte..." ohne Folge-Inhalt).
@@ -352,11 +359,11 @@ class CommunityAutoPostController
         if ($courseBlock)    $sys .= "\n\n{$courseBlock}";
         if ($affiliateBlock) $sys .= "\n\n{$affiliateBlock}";
         if ($pollInsight)    $sys .= "\n\n{$pollInsight}";
-        $sys .= "\n\nREGELN: Max 800 Zeichen. Max 2 Emojis. Duzen. NUR Post-Text, keine Ueberschrift, kein Label, keine Markdown-Sterne.";
+        $sys .= "\n\nREGELN: 850-1200 Zeichen (ca. 130-170 Woerter) — substanziell, kein Mini-Snippet. Max 2 Emojis. Duzen. NUR Post-Text, keine Ueberschrift, kein Label, keine Markdown-Sterne.";
         $sys .= "\n\nFORMAT (PFLICHT — wirkt wie ein echter Social-Media-Post):";
         $sys .= "\n1. HOOK: Starte mit 1 kurzem Satz der neugierig macht oder ein Problem benennt.";
         $sys .= "\n2. LEERZEILE (\\n\\n).";
-        $sys .= "\n3. HAUPTTEIL: 1-2 Absaetze, max. 3 Saetze pro Absatz. Trenne Absaetze mit \\n\\n.";
+        $sys .= "\n3. HAUPTTEIL: 2-3 Absaetze. Liefere mindestens EINEN konkreten, umsetzbaren Tipp oder Schritt — etwas das der Leser direkt anwenden kann, kein reines Motivations-Geschwafel. Max 3 Saetze pro Absatz, trenne Absaetze mit \\n\\n.";
         $sys .= "\n4. LEERZEILE (\\n\\n).";
         $sys .= "\n5. ABSCHLUSS: Frage an die Community ODER kurzer CTA — auf eigener Zeile.";
         $sys .= "\nKein einziger Block-Text. Lieber kurze Saetze und Atempausen.";
@@ -388,7 +395,7 @@ class CommunityAutoPostController
         try {
             $ai     = new AiService();
             $model  = $ai->resolveModel($wid, 'coaching');
-            $result = $ai->chat($sys, [['role' => 'user', 'content' => 'Schreibe den Post.']], $model, $wid, 0.85, 500);
+            $result = $ai->chat($sys, [['role' => 'user', 'content' => 'Schreibe den Post.']], $model, $wid, 0.85, 700);
             $text   = trim($result['content'] ?? '');
             if (!$text) return null;
 
