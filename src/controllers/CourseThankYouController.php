@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Course Thank You Controller v1.5
+ * glulando.de — Course Thank You Controller v1.6
  *
  * Oeffentliche Dankesseite nach DS24-Kauf eines Kurses/Bundles.
  *  - URL: /kurs/danke/{slug}?token={token}  (Mail-Backup mit echtem Token)
@@ -9,28 +9,28 @@
  *  - Generiert JWT fuer Auto-Login + leitet auf Player weiter.
  *  - Rendert HTML-Seite mit Pflicht-Hinweis "Abbuchung durch Digistore24 GmbH".
  *
+ * v1.6 (Jun 2026): Consent-POST-Endpoint auf /api/v1/kurs/consent umgestellt
+ *                  (fetch-URL im Formular angepasst). Grund: index.php dispatcht
+ *                  Nicht-API-Pfade nur ueber explizit gelistete Bloecke;
+ *                  /api/-Pfade laufen generisch durch. Kein index.php-Eingriff.
  * v1.5 (Jun 2026): + DSGVO-Consent-Gate. Hat der (per Token/order_id sicher
  *                  identifizierte) Kaeufer noch kein tos_accepted_at, zeigt die
  *                  Seite ZUERST ein Einwilligungs-Formular (AGB, Datenschutz,
  *                  KI = Pflicht; Marketing/Push optional) mit DS24-Hinweis +
- *                  Widerruf-Link. Erst nach POST /kurs/consent (acceptConsent)
- *                  wird consent_log + tos_accepted_at geschrieben, die
- *                  Community-Membership angelegt und der Auto-Login in den Kurs
- *                  freigegeben. User-Identitaet wird im POST erneut serverseitig
- *                  ueber token bzw. order_id+course_id validiert (faelschungs-
- *                  sicher). Consent-Muster 1:1 wie AuthController::register.
- * v1.4 (Jun 2026): + order_id-Fallback. DS24 haengt beim Redirect order_id an
- *                  die Thank-You-URL an, kennt aber unser course_access_token
- *                  nicht. Ohne gueltiges Token wird der User jetzt ueber
- *                  course_enrollments (order_id + course_id) gefunden und der
- *                  Auto-Login-JWT direkt erzeugt -> Kaeufer landet auch beim
- *                  ersten Redirect (ohne Token) direkt im Player.
+ *                  Widerruf-Link. Erst nach POST /api/v1/kurs/consent
+ *                  (acceptConsent) wird consent_log + tos_accepted_at
+ *                  geschrieben, die Community-Membership angelegt und der
+ *                  Auto-Login in den Kurs freigegeben. User-Identitaet wird im
+ *                  POST erneut serverseitig ueber token bzw. order_id+course_id
+ *                  validiert. Consent-Muster 1:1 wie AuthController::register.
+ * v1.4 (Jun 2026): + order_id-Fallback (DS24-Redirect ohne Token -> User ueber
+ *                  course_enrollments finden, Auto-Login direkt erzeugen).
  * v1.3 (Mai 2026): BUGFIX makeJwt() — User-Objekt statt Array an
  *                  Auth::createAccessToken() (->id/->tenant_id/->role).
  * v1.2 (Mai 2026): Status-Filter 'published' entfernt — auch Draft-Kurse zeigbar.
  * v1.1 (Mai 2026): Thumbnail des Kurses wird oben angezeigt.
  *
- * Nicht via JSON-API — gibt direkt HTML zurueck.
+ * Nicht via JSON-API — gibt direkt HTML zurueck (ausser acceptConsent: JSON).
  */
 namespace Glulando\Controllers;
 
@@ -107,10 +107,10 @@ class CourseThankYouController
     }
 
     /**
-     * v1.5: POST /kurs/consent — Einwilligung erfassen, dann Auto-Login freigeben.
-     * Erwartet: slug, (token ODER order_id), tos, privacy, ai (Pflicht),
-     * marketing/push (optional). User-Identitaet wird serverseitig erneut
-     * validiert — niemals aus Client-Feldern uebernommen.
+     * v1.5/v1.6: POST /api/v1/kurs/consent — Einwilligung erfassen, dann
+     * Auto-Login freigeben. Erwartet: slug, (token ODER order_id), tos, privacy,
+     * ai (Pflicht), marketing/push (optional). User-Identitaet wird serverseitig
+     * erneut validiert — niemals aus Client-Feldern uebernommen.
      */
     public function acceptConsent(array $params): void
     {
@@ -180,7 +180,7 @@ class CourseThankYouController
         Response::success(['redirect' => $playerUrl], 'Einwilligung gespeichert');
     }
 
-    /** v1.5: consent_log-Eintrag (idempotent ist nicht noetig — Audit-Trail). */
+    /** v1.5: consent_log-Eintrag (Audit-Trail). */
     private function logConsent(int $uid, int $tid, string $type, string $version, ?string $ip, ?string $ua): void
     {
         try {
@@ -397,7 +397,7 @@ a{color:#4f46e5;font-weight:500;text-decoration:underline}
     }
     btn.disabled=true; btn.textContent='Wird gespeichert\u2026';
     try{
-      var res=await fetch('/kurs/consent',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'include',
+      var res=await fetch('/api/v1/kurs/consent',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'include',
         body:JSON.stringify({slug:'{$slug}',token:'{$tokenJs}',order_id:'{$orderJs}',
           tos:true,privacy:true,ai:true,
           marketing:document.getElementById('c-marketing').checked,
