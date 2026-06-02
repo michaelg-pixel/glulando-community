@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Course Thank You Controller v2.7
+ * glulando.de — Course Thank You Controller v2.8
  *
  * Oeffentliche Dankesseite nach DS24-Kauf eines Kurses/Bundles.
  *  - URL: /kurs/danke/{slug}?token={token}     (Mail-Backup mit echtem Token)
@@ -10,6 +10,15 @@
  *  - Generiert JWT fuer Auto-Login + leitet weiter.
  *  - Rendert HTML-Seite mit Pflicht-Hinweis "Abbuchung durch Digistore24 GmbH".
  *
+ * v2.8 (02.06.2026): FIX endlose Warteseite beim ERNEUTEN Klick auf den Mail-
+ *                  Backup-Link. Ein bereits verbrauchtes (used_at) oder
+ *                  abgelaufenes Token liess show() keinen User mehr finden ->
+ *                  renderWaiting() reloadte endlos, obwohl Account + Consent
+ *                  laengst existierten. Jetzt loest das Token den User AUCH bei
+ *                  verbrauchtem/abgelaufenem Token auf; bei vorhandenem Consent
+ *                  -> direkter Auto-Login zum Player. tokenForConsent wird nur
+ *                  bei noch gueltigem Token gesetzt (verbrauchtes Token wird
+ *                  nicht erneut als used markiert).
  * v2.7 (02.06.2026): + Rechts-Footer (Impressum/Datenschutz/AGB/Widerruf) des
  *                  Community-Admins auf ALLEN Kauf-Seiten (Consent, Warteseite,
  *                  Danke-Seite). renderLegalFooter() laedt die published
@@ -69,19 +78,27 @@ class CourseThankYouController
 
         // 1. Bevorzugt: echtes Token (Mail-Backup-Link). Token NICHT sofort als
         // used markieren — erst nach evtl. Consent.
+        // v2.8: Token loest den User AUCH dann auf, wenn es bereits verbraucht
+        // (used_at) oder abgelaufen ist. Sonst landete jeder erneute Klick auf
+        // den Mail-Backup-Link (z.B. nach erfolgtem Kauf) auf der endlosen
+        // Warteseite ("Dein Zugang wird vorbereitet"), obwohl Account + Consent
+        // laengst existieren. tokenForConsent wird NUR bei noch gueltigem Token
+        // gesetzt (damit ein verbrauchtes Token nicht erneut als used markiert
+        // wird). Bei vorhandenem Consent -> direkter Auto-Login zum Player.
         if ($token !== '') {
             $tokenRow = $this->db->queryOne(
                 "SELECT token, user_id, course_id, bundle_id, expires_at, used_at
                  FROM course_access_tokens WHERE token = ? LIMIT 1",
                 [$token]
             );
-            if ($tokenRow && $tokenRow->used_at === null && strtotime((string)$tokenRow->expires_at) > time()) {
+            if ($tokenRow) {
                 $user = $this->db->queryOne(
                     "SELECT id, email, first_name, last_name, name, tenant_id, role, tos_accepted_at
                      FROM users WHERE id = ?",
                     [(int)$tokenRow->user_id]
                 );
-                if ($user) $tokenForConsent = $token;
+                $stillValid = ($tokenRow->used_at === null && strtotime((string)$tokenRow->expires_at) > time());
+                if ($user && $stillValid) $tokenForConsent = $token;
             }
         }
 
@@ -119,6 +136,8 @@ class CourseThankYouController
         // irrefuehrenden Login-Meldung (Neukunde hat noch kein Passwort) zeigen
         // wir eine Warteseite, die sich automatisch neu laedt, bis der IPN durch
         // ist und das Consent-Formular erscheint.
+        // v2.8: Greift nur noch bei order_id/email (Token loest den User jetzt
+        // immer auf -> kein verbrauchtes Token mehr in der Wartelogik).
         if (!$user && ($token !== '' || $orderId !== '' || $email !== '')) {
             // v2.3: Reload an diesen Kauf binden (order_id > token > email).
             $waitKey = $orderId !== '' ? $orderId : ($token !== '' ? $token : $email);
@@ -134,6 +153,8 @@ class CourseThankYouController
      * v1.5/v1.6/v1.7: POST /api/v1/kurs/consent — Einwilligung erfassen.
      * Erwartet: slug, (token ODER order_id ODER email), tos, privacy, ai (Pflicht),
      * marketing/push (optional). User-Identitaet serverseitig erneut validiert.
+     * v2.8: Token validiert User auch verbraucht/abgelaufen (gleiche Logik wie
+     *       show()); usedToken wird nur bei noch gueltigem Token gesetzt.
      */
     public function acceptConsent(array $params): void
     {
@@ -159,12 +180,13 @@ class CourseThankYouController
                 "SELECT token, user_id, expires_at, used_at FROM course_access_tokens WHERE token = ? LIMIT 1",
                 [$token]
             );
-            if ($tokenRow && $tokenRow->used_at === null && strtotime((string)$tokenRow->expires_at) > time()) {
+            if ($tokenRow) {
                 $user = $this->db->queryOne(
                     "SELECT id, email, first_name, last_name, name, tenant_id, role FROM users WHERE id = ?",
                     [(int)$tokenRow->user_id]
                 );
-                $usedToken = $token;
+                $stillValid = ($tokenRow->used_at === null && strtotime((string)$tokenRow->expires_at) > time());
+                if ($user && $stillValid) $usedToken = $token;
             }
         }
         if (!$user && $orderId !== '') {
