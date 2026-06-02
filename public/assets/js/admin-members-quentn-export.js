@@ -1,5 +1,7 @@
 /**
- * glulando — Admin Members: Quentn-Export Patch v1.0
+ * glulando — Admin Members: Quentn-Export Patch v1.1
+ * v1.1: Wrappt window.PageAdminMembers (statt Hash-Polling) — Router nutzt
+ *       Router.navigate + Page-Funktionen, kein location.hash.
  * Fuegt neben dem CSV-Export einen "Zu Quentn"-Button hinzu.
  * - Exportiert nur noch nicht exportierte Leads (Backend: quentn_exported_at IS NULL)
  * - Tag pro Export waehlbar (laedt Quentn-Terms)
@@ -99,24 +101,39 @@
         exportBtn.parentNode.insertBefore(b, exportBtn);
     }
 
-    // Button nach Render der Members-Seite einklinken (Polling, da SPA)
-    function watch() {
+    // Button nach Render einklinken — mit Retry, da renderTable async ist
+    function injectWithRetry() {
         var tries = 0;
         var iv = setInterval(function () {
-            if (location.hash.indexOf('/admin/members') === -1) { clearInterval(iv); return; }
-            if (document.getElementById('export-btn')) { injectButton(); }
-            if (++tries > 40) clearInterval(iv);
-        }, 250);
+            if (document.getElementById('export-btn')) {
+                injectButton();
+                clearInterval(iv);
+            }
+            if (++tries > 30) clearInterval(iv);
+        }, 200);
     }
 
-    if (typeof Router !== 'undefined' && Router.onRoute) {
-        // Falls ein Route-Hook existiert
+    // window.PageAdminMembers wrappen (Router ruft diese Funktion bei Navigation)
+    function wrap() {
+        if (typeof window.PageAdminMembers !== 'function' || window.PageAdminMembers.__qxWrapped) return false;
+        var orig = window.PageAdminMembers;
+        window.PageAdminMembers = async function () {
+            var r = await orig.apply(this, arguments);
+            injectWithRetry();
+            return r;
+        };
+        window.PageAdminMembers.__qxWrapped = true;
+        // Falls Router bereits auf der Members-Seite ist (Patch laedt spaeter): sofort versuchen
+        if (document.getElementById('export-btn')) injectButton();
+        return true;
     }
-    window.addEventListener('hashchange', function () {
-        if (location.hash.indexOf('/admin/members') !== -1) watch();
-    });
-    if (location.hash.indexOf('/admin/members') !== -1) watch();
-    document.addEventListener('DOMContentLoaded', function () {
-        if (location.hash.indexOf('/admin/members') !== -1) watch();
-    });
+
+    // admin-members-v2.js definiert PageAdminMembers synchron beim Laden.
+    // Falls noch nicht da, kurz warten.
+    if (!wrap()) {
+        var t = 0;
+        var w = setInterval(function () {
+            if (wrap() || ++t > 50) clearInterval(w);
+        }, 100);
+    }
 })();
