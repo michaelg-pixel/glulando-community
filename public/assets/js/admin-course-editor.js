@@ -1,5 +1,8 @@
 /**
- * glulando — Admin Course Editor v1.3
+ * glulando — Admin Course Editor v1.4
+ * v1.4: + Datei-Anhang pro Lektion (PDF, max 20 MB). Nutzt vorhandenen
+ *       /admin/resources/upload-Endpoint, speichert resource_id + resource_name
+ *       an der Lektion. Member laden die Datei via /resources/{id}. Mobile-optimiert.
  * v1.3: + "Abrechnung"-Button im Header (ruft window.glOpenCourseBilling).
  *       Ersetzt den schwebenden FAB aus admin-courses-billing-patch.js.
  * v1.2: Fix "← Übersicht"-Link — nutzt jetzt Router.go() statt Hash-Anchor.
@@ -153,10 +156,11 @@ Router.add('/admin/courses/{id}/edit', async function PageAdminCourseEditor(para
     function renderLesson(l, moduleId, num) {
         const previewBadge = l.is_free_preview == 1 ? ' <span style="background:var(--success);color:#fff;padding:1px 6px;border-radius:8px;font-size:10px">Vorschau</span>' : '';
         const dripBadge = l.drip_days > 0 ? ` <span style="background:var(--bg-secondary);padding:1px 6px;border-radius:8px;font-size:10px">+${l.drip_days}T</span>` : '';
+        const fileBadge = l.resource_id ? ' <span style="background:#dbeafe;color:#1e40af;padding:1px 6px;border-radius:8px;font-size:10px">📎 Datei</span>' : '';
         return `<div style="display:flex;align-items:center;gap:8px;padding:8px;background:var(--bg-secondary);border-radius:6px">
             <span style="font-size:13px;color:var(--text-muted);min-width:24px">${num}.</span>
             <div style="flex:1;font-size:13px;line-height:1.3;min-width:0">
-                <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${H.esc(l.title)}${previewBadge}${dripBadge}</div>
+                <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${H.esc(l.title)}${previewBadge}${dripBadge}${fileBadge}</div>
                 ${l.video_url ? `<div class="text-xs text-muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">🎬 ${H.esc(l.video_url.slice(0, 50))}…</div>` : ''}
             </div>
             <button class="btn btn-ghost les-edit" data-id="${l.id}" data-module="${moduleId}" style="padding:4px 6px;font-size:11px">✏️</button>
@@ -230,6 +234,10 @@ Router.add('/admin/courses/{id}/edit', async function PageAdminCourseEditor(para
 
     function openLessonModal(moduleId, lesson = null) {
         const isEdit = !!lesson;
+        // v1.4: aktueller Datei-Status der Lektion (resource_id + Name)
+        let resId   = lesson?.resource_id ? parseInt(lesson.resource_id) : 0;
+        let resName = lesson?.resource_name || '';
+
         const m = makeModal(`
             <h3 style="margin:0 0 12px">${isEdit ? '✏️ Lektion bearbeiten' : '＋ Neue Lektion'}</h3>
             <div class="form-group"><label class="form-label">Titel *</label>
@@ -240,6 +248,16 @@ Router.add('/admin/courses/{id}/edit', async function PageAdminCourseEditor(para
                 <textarea class="form-textarea" id="lm-desc" rows="3">${H.esc(lesson?.description || '')}</textarea></div>
             <div class="form-group"><label class="form-label">Thumbnail-URL</label>
                 <input class="form-input" id="lm-thumb" value="${H.esc(lesson?.thumbnail_url || '')}" placeholder="https://..."></div>
+            <div class="form-group">
+                <label class="form-label">Datei zum Download <span class="text-xs text-muted">(PDF, max. 20 MB — optional)</span></label>
+                <div id="lm-file-current" style="display:${resId ? 'flex' : 'none'};align-items:center;gap:8px;padding:8px 10px;background:var(--bg-secondary);border-radius:6px;margin-bottom:8px;flex-wrap:wrap">
+                    <span style="font-size:13px;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">📎 ${H.esc(resName || 'Datei angehängt')}</span>
+                    <a id="lm-file-view" href="/resources/${resId}" target="_blank" rel="noopener" class="btn btn-ghost" style="padding:4px 10px;font-size:12px">Ansehen ↗</a>
+                    <button type="button" id="lm-file-remove" class="btn btn-ghost" style="padding:4px 10px;font-size:12px">Entfernen</button>
+                </div>
+                <input class="form-input" type="file" id="lm-file" accept="application/pdf,.pdf">
+                <p class="text-xs text-muted" style="margin:4px 0 0">Mitglieder können die Datei in dieser Lektion herunterladen.</p>
+            </div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
                 <div class="form-group">
                     <label class="form-label">Tage nach Modul-Start</label>
@@ -257,19 +275,67 @@ Router.add('/admin/courses/{id}/edit', async function PageAdminCourseEditor(para
                 <button class="btn btn-ghost" id="lm-cancel" style="flex:1;min-width:100px">Abbrechen</button>
             </div>
         `);
+
+        // v1.4: vorhandene Datei entfernen (loescht nur die Verknuepfung an der Lektion)
+        const removeBtn = document.getElementById('lm-file-remove');
+        if (removeBtn) removeBtn.onclick = () => {
+            resId = 0; resName = '';
+            document.getElementById('lm-file-current').style.display = 'none';
+        };
+
         document.getElementById('lm-cancel').onclick = () => m.remove();
         document.getElementById('lm-save').onclick = async () => {
+            const title = document.getElementById('lm-title').value.trim();
+            if (!title) { Toast.error('Titel erforderlich'); return; }
+
+            const btn = document.getElementById('lm-save');
+            btn.disabled = true; btn.textContent = '⏳ Speichern...';
+
+            // v1.4: Falls neue Datei gewaehlt -> erst hochladen (vorhandenes
+            // Resource-System), dann resource_id/-name an die Lektion haengen.
+            const fileInput = document.getElementById('lm-file');
+            const f = fileInput && fileInput.files && fileInput.files[0];
+            if (f) {
+                if (!/\.pdf$/i.test(f.name)) { Toast.error('Nur PDF-Dateien erlaubt'); btn.disabled = false; btn.textContent = '💾 Speichern'; return; }
+                if (f.size > 20 * 1024 * 1024) { Toast.error('Datei zu groß (max. 20 MB)'); btn.disabled = false; btn.textContent = '💾 Speichern'; return; }
+                btn.textContent = '⏳ Datei lädt…';
+                try {
+                    const fd = new FormData();
+                    fd.append('file', f);
+                    fd.append('title', title);
+                    const up = await fetch(API.base + '/admin/resources/upload', {
+                        method: 'POST',
+                        headers: { 'Authorization': 'Bearer ' + State.token },
+                        body: fd
+                    });
+                    let d = {};
+                    try { d = await up.json(); } catch (_) { d = {}; }
+                    if (up.ok && d && d.data && typeof d.data.id !== 'undefined') {
+                        resId = parseInt(d.data.id);
+                        resName = (d.data.title || f.name);
+                    } else {
+                        Toast.error('Datei-Upload fehlgeschlagen');
+                        btn.disabled = false; btn.textContent = '💾 Speichern';
+                        return;
+                    }
+                } catch (e) {
+                    Toast.error('Datei-Upload fehlgeschlagen');
+                    btn.disabled = false; btn.textContent = '💾 Speichern';
+                    return;
+                }
+            }
+
             const payload = {
-                title: document.getElementById('lm-title').value.trim(),
+                title: title,
                 video_url: document.getElementById('lm-url').value.trim(),
                 description: document.getElementById('lm-desc').value.trim(),
                 thumbnail_url: document.getElementById('lm-thumb').value.trim(),
                 drip_days: parseInt(document.getElementById('lm-drip').value) || 0,
                 is_free_preview: document.getElementById('lm-preview').checked ? 1 : 0,
+                resource_id: resId || null,
+                resource_name: resId ? resName : null,
             };
-            if (!payload.title) { Toast.error('Titel erforderlich'); return; }
-            const btn = document.getElementById('lm-save');
-            btn.disabled = true; btn.textContent = '⏳ Speichern...';
+            btn.textContent = '⏳ Speichern...';
             const res = isEdit
                 ? await API.patch(`/admin/courses/lessons/${lesson.id}`, payload)
                 : await API.post(`/admin/courses/modules/${moduleId}/lessons`, payload);
