@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Course Thank You Controller v2.1
+ * glulando.de — Course Thank You Controller v2.2
  *
  * Oeffentliche Dankesseite nach DS24-Kauf eines Kurses/Bundles.
  *  - URL: /kurs/danke/{slug}?token={token}     (Mail-Backup mit echtem Token)
@@ -10,30 +10,19 @@
  *  - Generiert JWT fuer Auto-Login + leitet auf Player weiter.
  *  - Rendert HTML-Seite mit Pflicht-Hinweis "Abbuchung durch Digistore24 GmbH".
  *
+ * v2.2 (Jun 2026): IPN-Race-Warteseite. Wenn der DS24-Browser-Redirect schneller
+ *                  ist als der IPN-Webhook (Account/Enrollment noch nicht da),
+ *                  wird KEINE Login-Meldung mehr gezeigt (Neukunde hat noch kein
+ *                  Passwort) — stattdessen eine freundliche Warteseite, die sich
+ *                  automatisch neu laedt, bis der IPN durch ist und das Consent-
+ *                  Formular erscheint. Nach ~25s erscheint ein Support-Hinweis.
  * v2.1 (Jun 2026): acceptConsent setzt tos_accepted_at ZUERST und idempotent
- *                  (COALESCE), bevor consent_log geschrieben wird. Vorher konnte
- *                  ein Fehler NACH dem Logging dazu fuehren, dass consent_log
- *                  voll war, tos_accepted_at aber NULL blieb -> User landete bei
- *                  jedem erneuten Aufruf wieder im Consent-/Login-Loop
- *                  ("Zugangs-Link abgelaufen"). Reihenfolge umgestellt, der
- *                  kritische Flag-Write passiert jetzt garantiert zuerst.
+ *                  (COALESCE), bevor consent_log geschrieben wird.
  * v2.0 (Jun 2026): buildPlayerUrl baut ECHTEN Pfad (/courses/slug/learn?token=)
- *                  statt Hash (#/courses/...). Frontend nutzt History-Routing
- *                  -> Hash-URL landete auf "/" -> Login-Redirect. Token wird
- *                  vom neuen course-token-pickup.js als Session aufgenommen.
- * v1.9 (Jun 2026): liest DS24-Parameter buyer_email (unverschluesselt, wenn
- *                  "Bestelldaten anhaengen" aktiv) -> Email-Fallback greift
- *                  sofort ohne [CUSTOMER_EMAIL]-Platzhalter.
- * v1.8 (Jun 2026): + Retry in findUserByOrder gegen Race Condition. DS24-Redirect
- *                  kommt oft Sekunden VOR dem IPN; jetzt bis 4x mit 700ms Pause
- *                  geprueft (max ~2.8s), bevor "Link ungueltig" erscheint.
- * v1.7 (Jun 2026): + Email-Fallback (race-fest, sekundaer). Wenn der DS24-Redirect schneller
- *                  ist als der IPN-Webhook, existiert die order_id im Enrollment
- *                  noch nicht -> "Link ungueltig". Loesung: zusaetzlich ueber
- *                  ?email={email}+course_id aufloesen. Sicher, weil ein AKTIVES
- *                  Enrollment fuer genau diesen Kurs vorausgesetzt wird (kein
- *                  Fremdzugriff moeglich). DS24-Thank-You-URL haengt nun auch
- *                  &email=[EMAIL] an.
+ *                  statt Hash (#/courses/...).
+ * v1.9 (Jun 2026): liest DS24-Parameter buyer_email (unverschluesselt).
+ * v1.8 (Jun 2026): + Retry in findUserByOrder gegen Race Condition (4x700ms).
+ * v1.7 (Jun 2026): + Email-Fallback (race-fest, sekundaer).
  * v1.6 (Jun 2026): Consent-POST-Endpoint auf /api/v1/kurs/consent umgestellt.
  * v1.5 (Jun 2026): + DSGVO-Consent-Gate (AGB, Datenschutz, KI Pflicht).
  * v1.4 (Jun 2026): + order_id-Fallback (DS24-Redirect ohne Token).
@@ -119,6 +108,17 @@ class CourseThankYouController
                 );
             }
             $autoLoginJwt = $this->makeJwt($user);
+        }
+
+        // v2.2: IPN-Race. Kein User gefunden, obwohl ein Kauf-Identifikator
+        // (order_id/email/token) vorlag -> der DS24-Redirect war schneller als
+        // der IPN-Webhook (Enrollment/Account noch nicht geschrieben). Statt der
+        // irrefuehrenden Login-Meldung (Neukunde hat noch kein Passwort) zeigen
+        // wir eine Warteseite, die sich automatisch neu laedt, bis der IPN durch
+        // ist und das Consent-Formular erscheint.
+        if (!$user && ($token !== '' || $orderId !== '' || $email !== '')) {
+            $this->renderWaiting($courseOrBundle);
+            return;
         }
 
         $playerUrl = $this->buildPlayerUrl($courseOrBundle, $autoLoginJwt);
@@ -366,6 +366,79 @@ class CourseThankYouController
     }
 
     /**
+     * v2.2: IPN-Race-Warteseite. Wird gezeigt, wenn ein Kauf-Identifikator
+     * vorlag, der Account/das Enrollment aber noch nicht geschrieben ist
+     * (DS24-Redirect schneller als IPN-Webhook). Laedt sich automatisch alle
+     * 2,5s neu (max ~25s). Sobald der IPN durch ist, greift in show() der
+     * order_id-/email-Fallback und das Consent-Formular erscheint. Mobile-first.
+     */
+    private function renderWaiting(array $entity): void
+    {
+        $title = htmlspecialchars($entity['title']);
+
+        http_response_code(200);
+        header('Content-Type: text/html; charset=utf-8');
+        header('X-Robots-Tag: noindex, nofollow');
+
+        echo "<!DOCTYPE html>
+<html lang='de'>
+<head>
+<meta charset='UTF-8'>
+<meta name='viewport' content='width=device-width,initial-scale=1'>
+<meta name='robots' content='noindex,nofollow'>
+<title>Zugang wird vorbereitet &mdash; {$title}</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:0;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#1e293b}
+.wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px}
+.card{background:#fff;border-radius:14px;max-width:460px;width:100%;padding:32px 24px;box-shadow:0 10px 40px rgba(0,0,0,.08);text-align:center}
+.spin{width:46px;height:46px;margin:0 auto 18px;border:4px solid #e2e8f0;border-top-color:#4f46e5;border-radius:50%;animation:r 1s linear infinite}
+@keyframes r{to{transform:rotate(360deg)}}
+h1{margin:0 0 8px;font-size:21px;color:#0f172a}
+p{margin:0 0 10px;font-size:15px;color:#475569;line-height:1.5}
+.title-box{background:#f0fdf4;border:1px solid #86efac;border-radius:10px;padding:12px 16px;margin:18px 0 0;text-align:center}
+.title-box small{display:block;font-size:11px;color:#16a34a;font-weight:700;text-transform:uppercase;letter-spacing:.5px;margin-bottom:3px}
+.title-box strong{font-size:16px;color:#0f172a}
+.hint{margin-top:18px;font-size:13px;color:#94a3b8}
+.late{display:none;margin-top:18px;background:#fef9ec;border:1px solid #fcd34d;border-radius:8px;padding:12px 14px;font-size:13px;color:#78350f;line-height:1.5}
+.late a{color:#78350f}
+</style>
+</head>
+<body>
+<div class='wrap'>
+  <div class='card'>
+    <div class='spin' id='spin'></div>
+    <h1>Dein Zugang wird vorbereitet&hellip;</h1>
+    <p>Deine Zahlung war erfolgreich. Wir richten gerade deinen Zugang ein &mdash; das dauert nur wenige Sekunden.</p>
+    <p><strong>Bitte schliesse diese Seite nicht.</strong> Sie aktualisiert sich automatisch.</p>
+    <div class='title-box'><small>Dein Kurs</small><strong>&#127891; {$title}</strong></div>
+    <div class='hint'>&#128179; Abbuchung erfolgt durch Digistore24 GmbH</div>
+    <div class='late' id='late'>
+      Es dauert l&auml;nger als gewohnt. Lass diese Seite einfach noch kurz offen &mdash;
+      sobald alles bereit ist, geht es automatisch weiter. Falls nach einer Minute
+      nichts passiert, pr&uuml;fe bitte deine E-Mails oder schreibe an
+      <a href='mailto:support@glulando.de'>support@glulando.de</a>.
+    </div>
+  </div>
+</div>
+<script>
+(function(){
+  var KEY='gl_thanks_tries';
+  var tries=parseInt(sessionStorage.getItem(KEY)||'0',10);
+  if(tries>=10){
+    document.getElementById('spin').style.display='none';
+    document.getElementById('late').style.display='block';
+    return;
+  }
+  sessionStorage.setItem(KEY,String(tries+1));
+  setTimeout(function(){ location.reload(); }, 2500);
+})();
+</script>
+</body>
+</html>";
+    }
+
+    /**
      * v1.5/v1.7: Consent-Formular. Mobile-first. Reicht token/order_id/email
      * an den consent-POST durch.
      */
@@ -489,10 +562,6 @@ a{color:#4f46e5;font-weight:500;text-decoration:underline}
             $thumbBlock = "<div class='thumb-wrap'><img src='{$thumb}' alt='' loading='lazy'></div>";
         }
 
-        $expiredHint = ($user === null && (!empty($_GET['token']) || !empty($_GET['order_id']) || !empty($_GET['email'])))
-            ? '<p style="margin:12px 0 0;font-size:13px;color:#dc2626;">Der Zugangs-Link ist abgelaufen oder ungueltig. Bitte melde dich mit deiner Email und dem Passwort aus der Bestaetigungsmail an.</p>'
-            : '';
-
         http_response_code(200);
         header('Content-Type: text/html; charset=utf-8');
 
@@ -549,7 +618,6 @@ h1{margin:0 0 6px;font-size:22px;color:#0f172a}
     </div>
 
     <a class='cta' href='{$ctaUrl}'>{$ctaLabel}</a>
-    {$expiredHint}
 
     <div class='support'>
       Probleme? Schreibe an <a href='mailto:support@glulando.de'>support@glulando.de</a>
