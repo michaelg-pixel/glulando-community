@@ -1,5 +1,5 @@
 /**
- * glulando — Admin Courses v1.3
+ * glulando — Admin Courses v1.4
  *
  * Verwaltung von Videokursen + Bundles fuer Admins.
  * Gating: video_courses Add-On (DS24-Produkt 75457, 777€).
@@ -9,6 +9,10 @@
  * Detail-Editor: /admin/courses/{id}/edit  → admin-course-editor.js
  * Mobile-optimiert
  *
+ * v1.4 (Jun 2026): Thank-You-URL enthält jetzt ?order_id={order_id}-Platzhalter.
+ *                  DS24 ersetzt {order_id} beim Redirect → CourseThankYouController
+ *                  findet den Käufer und gibt Auto-Login frei (statt /login).
+ *                  Gilt für neue UND bestehende Kurse/Bundles (ensureOrderParam).
  * v1.3 (Mai 2026): Cover-Thumbnail nicht mehr croppen — object-fit:contain
  *                  + heller Letterbox-BG, Höhe 140px für mehr Sichtbarkeit.
  * v1.2 (Mai 2026): Begriffe vereinheitlicht — "Editor" → "📚 Inhalte",
@@ -30,8 +34,16 @@ Router.add('/admin/courses', async function PageAdminCourses(_, el) {
         return renderUpgrade(el, status);
     }
 
-    // Helper: Auto-Thank-You-URL aus Slug bauen
-    const autoThankUrl = (slug) => slug ? `${location.protocol}//${location.host}/kurs/danke/${slug}` : '';
+    // Helper: Auto-Thank-You-URL aus Slug bauen — inkl. {order_id}-Platzhalter,
+    // damit DS24 die Bestellnummer durchreicht und der Käufer per Auto-Login
+    // direkt in den Kurs gelangt (statt auf /login zu landen).
+    const autoThankUrl = (slug) => slug ? `${location.protocol}//${location.host}/kurs/danke/${slug}?order_id={order_id}` : '';
+    // Stellt sicher, dass eine (evtl. alt gespeicherte) URL den Platzhalter hat.
+    const ensureOrderParam = (url) => {
+        if (!url) return url;
+        if (/[?&]order_id=/.test(url)) return url;
+        return url + (url.includes('?') ? '&' : '?') + 'order_id={order_id}';
+    };
 
     const render = async () => {
         el.innerHTML = '<div class="skeleton" style="height:400px"></div>';
@@ -173,7 +185,7 @@ Router.add('/admin/courses', async function PageAdminCourses(_, el) {
                 <input type="hidden" id="${inputId}" value="">
             </div>`;
         }
-        const displayUrl = customUrl && customUrl.trim() ? customUrl : auto;
+        const displayUrl = customUrl && customUrl.trim() ? ensureOrderParam(customUrl) : auto;
         return `<div class="form-group">
             <label class="form-label">📎 DS24 Thank-You-URL <span class="text-xs text-muted">(diese URL in DS24 hinterlegen)</span></label>
             <div style="display:flex;gap:6px;align-items:center;background:var(--bg-secondary);border:1px solid var(--border);border-radius:8px;padding:6px 8px">
@@ -181,7 +193,7 @@ Router.add('/admin/courses', async function PageAdminCourses(_, el) {
                     style="flex:1;border:none;background:transparent;font-size:12px;font-family:monospace;padding:4px;color:var(--text);min-width:0;outline:none">
                 <button class="btn btn-ghost ${inputId}-copy" type="button" style="padding:6px 10px;font-size:12px;white-space:nowrap;flex-shrink:0">📋 Kopieren</button>
             </div>
-            <p class="text-xs text-muted" style="margin:6px 0 0">Kopiere diese URL und trage sie in deinem DS24-Produkt unter „Thank-You-URL" ein.</p>
+            <p class="text-xs text-muted" style="margin:6px 0 0">Kopiere diese URL und trage sie in deinem DS24-Produkt unter „Thank-You-URL" ein. Den Platzhalter <code>{order_id}</code> ersetzt DS24 automatisch.</p>
             <input type="hidden" id="${inputId}" value="${H.esc(displayUrl)}">
         </div>`;
     }
