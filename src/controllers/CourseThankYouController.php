@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Course Thank You Controller v2.6
+ * glulando.de — Course Thank You Controller v2.7
  *
  * Oeffentliche Dankesseite nach DS24-Kauf eines Kurses/Bundles.
  *  - URL: /kurs/danke/{slug}?token={token}     (Mail-Backup mit echtem Token)
@@ -10,18 +10,14 @@
  *  - Generiert JWT fuer Auto-Login + leitet weiter.
  *  - Rendert HTML-Seite mit Pflicht-Hinweis "Abbuchung durch Digistore24 GmbH".
  *
- * v2.6 (02.06.2026): Redirect-Ziel fuer KURSE zurueck auf /courses/{slug}/learn
- *                  (Player). v2.5 leitete auf /courses?tab=mine — diese Route
- *                  rendert aber OHNE Community-Shell (keine Kanaele/Sidebar) und
- *                  wirkte "kaputt". Die /learn-Route ist heute beim Token-Boot
- *                  zuverlaessig: member-course-player.js registriert sie via
- *                  bootRoute()-Retry, boot-final-resolve.js v2.5 wartet auf
- *                  State.token + re-resolved, member-course-player-shell-patch.js
- *                  retryt 404. Der Zugang ist beim Redirect bereits gesetzt
- *                  (Enrollment + ensureMembership vor diesem Punkt). BUNDLES
- *                  weiter auf /courses?tab=mine (kein einzelner Slug).
- * v2.5 (Jun 2026): Redirect-Ziel nach Consent/Login von /courses/{slug}/learn
- *                  auf /courses?tab=mine umgestellt (siehe v2.6 — rueckgaengig).
+ * v2.7 (02.06.2026): + Rechts-Footer (Impressum/Datenschutz/AGB/Widerruf) des
+ *                  Community-Admins auf ALLEN Kauf-Seiten (Consent, Warteseite,
+ *                  Danke-Seite). renderLegalFooter() laedt die published
+ *                  legal_pages des Tenants (Fallback auf Plattform-Pages bei
+ *                  fehlenden Typen) und zeigt nur vorhandene Links, verlinkt auf
+ *                  https://{subdomain}.glulando.de/legal/{type}.
+ * v2.6 (02.06.2026): Redirect-Ziel fuer KURSE zurueck auf /courses/{slug}/learn.
+ * v2.5 (Jun 2026): Redirect-Ziel auf /courses?tab=mine (in v2.6 rueckgaengig).
  * v2.4 (Jun 2026): Warteseite reloadt ZEITBASIERT (max 30s) statt per Zaehler.
  * v2.3 (Jun 2026): Reload-Zaehler pro Kauf (order_id/token) statt global.
  * v2.2 (Jun 2026): IPN-Race-Warteseite (Auto-Reload statt Login-Meldung).
@@ -357,6 +353,62 @@ class CourseThankYouController
     }
 
     /**
+     * v2.7: Rechts-Footer des Community-Admins. Laedt die published legal_pages
+     * des Tenants (webapp_id), faellt fuer fehlende Typen auf die Plattform-Pages
+     * (webapp_id IS NULL) zurueck. Zeigt nur vorhandene Typen in fester Reihen-
+     * folge. Links zeigen auf https://{subdomain}.glulando.de/legal/{type}.
+     * Gibt leeren String zurueck, wenn gar keine Page existiert.
+     */
+    private function renderLegalFooter(int $webappId, string $subdomain): string
+    {
+        $order = [
+            'impressum'          => 'Impressum',
+            'datenschutz'        => 'Datenschutz',
+            'agb'                => 'AGB',
+            'widerrufsbelehrung' => 'Widerruf',
+        ];
+
+        $available = [];
+        try {
+            $rows = $this->db->query(
+                "SELECT page_type FROM legal_pages
+                 WHERE published = 1 AND (webapp_id = ? OR webapp_id IS NULL)
+                   AND page_type IN ('impressum','datenschutz','agb','widerrufsbelehrung')
+                 GROUP BY page_type",
+                [$webappId]
+            );
+            foreach (($rows ?: []) as $r) {
+                $pt = is_object($r) ? ($r->page_type ?? '') : ($r['page_type'] ?? '');
+                if ($pt !== '') $available[$pt] = true;
+            }
+        } catch (\Throwable $e) {
+            error_log('[CourseThankYou] renderLegalFooter Fehler: ' . $e->getMessage());
+            return '';
+        }
+
+        $base = 'https://' . $subdomain . '.glulando.de/legal/';
+        $links = [];
+        foreach ($order as $type => $label) {
+            if (!empty($available[$type])) {
+                $links[] = "<a href='" . htmlspecialchars($base . $type) . "' target='_blank' rel='noopener'>" . $label . '</a>';
+            }
+        }
+        if (!$links) return '';
+
+        $sep = " <span class='gl-fsep'>&middot;</span> ";
+        return "<div class='gl-legal-foot'>" . implode($sep, $links) . "</div>";
+    }
+
+    /** v2.7: Footer-CSS (einmal pro Seite, inline). */
+    private function legalFooterCss(): string
+    {
+        return ".gl-legal-foot{margin:20px auto 0;text-align:center;font-size:12px;line-height:1.8;color:#94a3b8}"
+             . ".gl-legal-foot a{color:#64748b;text-decoration:none}"
+             . ".gl-legal-foot a:hover{text-decoration:underline}"
+             . ".gl-legal-foot .gl-fsep{color:#cbd5e1;margin:0 2px}";
+    }
+
+    /**
      * v2.6: Ziel nach Consent/Login.
      *  - KURS  -> /courses/{slug}/learn (Player, Vollbild-Overlay, kein Shell noetig).
      *  - BUNDLE-> /courses?tab=mine (kein einzelner Slug -> Kursliste "Meine Kurse").
@@ -394,6 +446,8 @@ class CourseThankYouController
         // Schluessel auf sichere Zeichen reduzieren (sessionStorage-Key-Suffix).
         $keyJs = preg_replace('/[^A-Za-z0-9_\-]/', '', $waitKey);
         $keyJs = $keyJs !== '' ? $keyJs : 'default';
+        $footer = $this->renderLegalFooter((int)$entity['webapp_id'], (string)$entity['subdomain']);
+        $footerCss = $this->legalFooterCss();
 
         http_response_code(200);
         header('Content-Type: text/html; charset=utf-8');
@@ -421,6 +475,7 @@ p{margin:0 0 10px;font-size:15px;color:#475569;line-height:1.5}
 .hint{margin-top:18px;font-size:13px;color:#94a3b8}
 .late{display:none;margin-top:18px;background:#fef9ec;border:1px solid #fcd34d;border-radius:8px;padding:12px 14px;font-size:13px;color:#78350f;line-height:1.5}
 .late a{color:#78350f}
+{$footerCss}
 </style>
 </head>
 <body>
@@ -438,6 +493,7 @@ p{margin:0 0 10px;font-size:15px;color:#475569;line-height:1.5}
       nichts passiert, pr&uuml;fe bitte deine E-Mails oder schreibe an
       <a href='mailto:support@glulando.de'>support@glulando.de</a>.
     </div>
+    {$footer}
   </div>
 </div>
 <script>
@@ -477,6 +533,8 @@ p{margin:0 0 10px;font-size:15px;color:#475569;line-height:1.5}
         $agbUrl = "https://{$sub}.glulando.de/legal/agb";
         $dsUrl  = "https://{$sub}.glulando.de/legal/datenschutz";
         $wrUrl  = "https://{$sub}.glulando.de/legal/widerrufsbelehrung";
+        $footer = $this->renderLegalFooter((int)$entity['webapp_id'], (string)$entity['subdomain']);
+        $footerCss = $this->legalFooterCss();
 
         http_response_code(200);
         header('Content-Type: text/html; charset=utf-8');
@@ -509,6 +567,7 @@ a{color:#4f46e5;font-weight:500;text-decoration:underline}
 .cta{display:block;width:100%;border:none;background:#4f46e5;color:#fff;font-weight:600;font-size:16px;padding:14px;border-radius:10px;margin-top:8px;cursor:pointer}
 .cta:disabled{opacity:.6;cursor:default}
 .ds24{background:#fef9ec;border:1px solid #fcd34d;border-radius:8px;padding:10px 12px;margin:14px 0 0;font-size:12px;color:#78350f;text-align:center}
+{$footerCss}
 </style>
 </head>
 <body>
@@ -539,6 +598,7 @@ a{color:#4f46e5;font-weight:500;text-decoration:underline}
     <button class='cta' id='go'>Akzeptieren &amp; zum Kurs &rarr;</button>
 
     <div class='ds24'>&#128179; Abbuchung erfolgt durch <strong>Digistore24 GmbH</strong> &middot; <a href='{$wrUrl}' target='_blank' style='color:#78350f'>Widerrufsbelehrung</a></div>
+    {$footer}
   </div>
 </div>
 <script>
@@ -579,6 +639,8 @@ a{color:#4f46e5;font-weight:500;text-decoration:underline}
             : 'die im Kauf angegebene Email';
         $ctaLabel = $autoLogin ? 'Jetzt zum Kurs &rarr;' : 'Zum Login &rarr;';
         $ctaUrl = $autoLogin ? $playerUrl : ('https://' . htmlspecialchars($entity['subdomain']) . '.glulando.de/login');
+        $footer = $this->renderLegalFooter((int)$entity['webapp_id'], (string)$entity['subdomain']);
+        $footerCss = $this->legalFooterCss();
 
         $thumbBlock = '';
         if (!empty($entity['thumbnail'])) {
@@ -616,6 +678,7 @@ h1{margin:0 0 6px;font-size:22px;color:#0f172a}
 .cta:hover{background:#4338ca}
 .support{margin-top:20px;font-size:12px;color:#94a3b8}
 .support a{color:#64748b;text-decoration:underline}
+{$footerCss}
 @media (max-width:480px){.card{padding:20px 16px} h1{font-size:20px} .thumb-wrap{margin:-4px 0 14px}}
 </style>
 </head>
@@ -646,6 +709,7 @@ h1{margin:0 0 6px;font-size:22px;color:#0f172a}
     <div class='support'>
       Probleme? Schreibe an <a href='mailto:support@glulando.de'>support@glulando.de</a>
     </div>
+    {$footer}
   </div>
 </div>
 </body>
