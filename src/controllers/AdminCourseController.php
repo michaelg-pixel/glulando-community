@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Admin Course Controller v1.2
+ * glulando.de — Admin Course Controller v1.3
+ * v1.3: + resource_id/resource_name an Lektionen (Admin haengt PDF/Datei an Lektion).
+ *       Nutzt vorhandenes Resource-System (PdfResourceController::upload -> /resources/{id}).
  * v1.2: + fixed_unlock_date Support fuer drip_type='fixed_date'
  *       courseDetail liefert es jetzt, createModule + updateModule akzeptieren es.
  * v1.1: + courseDetail (Module + Lektionen geschachtelt) fuer Editor-UI
@@ -94,9 +96,11 @@ class AdminCourseController
             [$id]
         );
 
+        // v1.3: + resource_id/resource_name
         $lessons = $this->db->query(
             "SELECT id, module_id, title, description, video_url, thumbnail_url,
-                    sort_order, is_free_preview, drip_days, duration_seconds
+                    sort_order, is_free_preview, drip_days, duration_seconds,
+                    resource_id, resource_name
              FROM course_videos WHERE course_id = ? ORDER BY sort_order ASC, id ASC",
             [$id]
         );
@@ -269,18 +273,23 @@ class AdminCourseController
         $next = $this->db->queryOne("SELECT COALESCE(MAX(sort_order),0)+1 AS n FROM course_videos WHERE module_id = ?", [$moduleId]);
         $sortOrder = isset($in['sort_order']) ? (int)$in['sort_order'] : (int)$next->n;
 
+        // v1.3: resource_id muss eine eigene, oeffentliche Resource sein (Ownership-Check)
+        $resId   = $this->validResourceId($in['resource_id'] ?? null, $wid);
+        $resName = $resId ? mb_substr(trim((string)($in['resource_name'] ?? '')), 0, 255) : null;
+
         $id = $this->db->insert(
             "INSERT INTO course_videos
                 (course_id, module_id, title, description, video_url, thumbnail_url,
-                 sort_order, is_free_preview, drip_days)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                 sort_order, is_free_preview, drip_days, resource_id, resource_name)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             [(int)$mod->course_id, $moduleId, trim($in['title']),
              trim((string)($in['description'] ?? '')),
              trim((string)($in['video_url'] ?? '')),
              trim((string)($in['thumbnail_url'] ?? '')),
              $sortOrder,
              (int)(bool)($in['is_free_preview'] ?? false),
-             (int)($in['drip_days'] ?? 0)]
+             (int)($in['drip_days'] ?? 0),
+             $resId, $resName]
         );
         Response::success(['id' => $id], 'Lektion angelegt', 201);
     }
@@ -294,13 +303,20 @@ class AdminCourseController
 
         $in = $this->json();
         $allowed = ['title','description','video_url','thumbnail_url','sort_order',
-                    'is_free_preview','drip_days'];
+                    'is_free_preview','drip_days','resource_id','resource_name'];
         $set = []; $vals = [];
         foreach ($allowed as $k) {
             if (!array_key_exists($k, $in)) continue;
             $v = $in[$k];
             if (in_array($k, ['sort_order','drip_days'], true)) $v = (int)$v;
             elseif ($k === 'is_free_preview') $v = (int)(bool)$v;
+            elseif ($k === 'resource_id') {
+                // v1.3: 0/null/'' -> Datei entfernen; sonst Ownership pruefen
+                $v = ($v === null || $v === '' || (int)$v === 0)
+                    ? null
+                    : $this->validResourceId($v, $wid);
+            }
+            elseif ($k === 'resource_name') $v = mb_substr(trim((string)$v), 0, 255) ?: null;
             else $v = trim((string)$v);
             $set[] = "$k = ?";
             $vals[] = $v;
@@ -393,6 +409,22 @@ class AdminCourseController
     // ───────────────────────────────────────────────────────────────
     // Helpers
     // ───────────────────────────────────────────────────────────────
+    /**
+     * v1.3: Prueft, ob die resource_id zu einer oeffentlichen Resource dieser
+     * WebApp gehoert. Verhindert, dass fremde Resource-IDs an Lektionen gehaengt
+     * werden. Gibt die ID zurueck oder null.
+     */
+    private function validResourceId($v, int $wid): ?int
+    {
+        $rid = (int)$v;
+        if ($rid <= 0) return null;
+        $r = $this->db->queryOne(
+            "SELECT id FROM pdf_resources WHERE id = ? AND webapp_id = ? AND status = 'active' LIMIT 1",
+            [$rid, $wid]
+        );
+        return $r ? $rid : null;
+    }
+
     /** v1.2: ISO/HTML datetime-local Strings -> MySQL DATETIME, leer -> NULL */
     private function validDatetime($v): ?string
     {
