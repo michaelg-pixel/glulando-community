@@ -1,5 +1,9 @@
 /**
- * glulando — Member Course Player v3.6
+ * glulando — Member Course Player v3.7
+ *
+ * v3.7: Begleitmaterial-Download nutzt jetzt resource_id (Lektion-Datei aus
+ *       dem Resource-System) -> Link auf /resources/{id}. Vorher pruefte der
+ *       Player l.pdf_url/l.pdf_path, die es nicht gibt -> Download erschien nie.
  *
  * v3.6: Bugfix Fortschrittsbalken erreicht 100% wenn alle Lektionen
  *       abgeschlossen sind. Bisher wurde progress_pct blind vom Backend
@@ -264,7 +268,9 @@ async function PageCoursePlayer(params, el) {
         const mod = active.module;
         const prev = prevLesson();
         const nxt = nextLesson();
-        const hasPdf = !!(l.pdf_url || l.pdf_path);
+        // v3.7: Begleitmaterial = an die Lektion gehaengte Resource (resource_id)
+        const hasFile = !!l.resource_id;
+        const fileName = l.resource_name || 'PDF zur Lektion';
         const hasQuiz = !!l.quiz_id;
 
         return ''
@@ -274,10 +280,10 @@ async function PageCoursePlayer(params, el) {
                 + '<h1 style="margin:0 0 12px;font-size:22px;line-height:1.3;color:' + C.text + '">' + escape(l.title) + '</h1>'
                 + (l.description ? '<div style="line-height:1.65;white-space:pre-wrap;color:' + C.text + ';font-size:14px">' + escape(l.description) + '</div>' : '')
             + '</div>'
-            + (hasPdf ? '<a href="' + escape(l.pdf_url || l.pdf_path) + '" target="_blank" rel="noopener" style="display:flex;align-items:center;gap:12px;padding:14px 18px;margin-top:12px;text-decoration:none;background:' + C.card + ';border:1px solid ' + C.border + ';border-radius:10px;color:' + C.text + '">'
+            + (hasFile ? '<a href="/resources/' + encodeURIComponent(l.resource_id) + '" target="_blank" rel="noopener" style="display:flex;align-items:center;gap:12px;padding:14px 18px;margin-top:12px;text-decoration:none;background:' + C.card + ';border:1px solid ' + C.border + ';border-radius:10px;color:' + C.text + '">'
                 + '<div style="font-size:28px">📥</div>'
-                + '<div style="flex:1"><div style="font-weight:600;font-size:14px;color:' + C.text + '">Begleitmaterial herunterladen</div><div style="font-size:12px;color:' + C.muted + '">PDF zur Lektion</div></div>'
-                + '<div style="color:' + C.primary + ';font-size:13px;font-weight:600">Öffnen →</div>'
+                + '<div style="flex:1;min-width:0"><div style="font-weight:600;font-size:14px;color:' + C.text + ';overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + escape(fileName) + '</div><div style="font-size:12px;color:' + C.muted + '">Begleitmaterial herunterladen</div></div>'
+                + '<div style="color:' + C.primary + ';font-size:13px;font-weight:600;flex-shrink:0">Öffnen →</div>'
             + '</a>' : '')
             + (hasQuiz ? '<div style="display:flex;align-items:center;gap:12px;padding:14px 18px;margin-top:12px;background:' + C.card + ';border:1px solid ' + C.border + ';border-radius:10px;color:' + C.text + '">'
                 + '<div style="font-size:28px">📝</div>'
