@@ -1,24 +1,25 @@
 /**
- * boot-final-resolve.js v2.4
+ * boot-final-resolve.js v2.5
  * MUSS das LETZTE Script in scripts.json sein!
  * Re-resolved wenn:
  * 1. 404-Seite gezeigt (Route noch nicht registriert)
  * 2. Altes Dashboard gerendert (/dashboard) wegen Race Condition
- * 3. Altes Admin-Dashboard gerendert (/admin/home) wegen Race Condition  ← v2.4
+ * 3. Altes Admin-Dashboard gerendert (/admin/home) wegen Race Condition
+ * 4. Frischer Token-Login (gl_token in localStorage) aber State.token noch
+ *    nicht gesetzt -> warten bis Auth.init durch ist, dann resolve  ← v2.5
  *
- * v2.4: + isOldAdminHome() — auf /admin/home wird manchmal das alte
- *       PageAdmin aus app.js gerendert (h1 "Admin Dashboard" + .kpi-grid).
- *       Erkennen + re-resolve, damit admin-home.js Handler die neue
- *       Chat-First UI rendert. Zusaetzlich: nach jeder Router.navigate
- *       eine kurze Nachpruefung (One-Shot Retry).
+ * v2.5: + waitForTokenAndResolve(). Beim Auto-Login per ?token= (Kurs-Kauf
+ *       -> course-token-pickup.js schreibt gl_token in localStorage) setzt
+ *       app.js State.token erst ASYNCHRON (nach /users/me). Lief
+ *       boot-final-resolve frueher, war State.token noch leer -> shouldResolve()
+ *       false -> die initial gerenderte Seite (404 einer noch nicht
+ *       registrierten Route wie /courses, oder altes /dashboard) blieb stehen,
+ *       korrekte Ansicht erst nach manuellem Refresh. Jetzt: liegt ein Token im
+ *       localStorage, aber State.token fehlt und die Seite ist im Fehlzustand,
+ *       pollt das Script kurz (bis ~4s) auf State.token und resolved dann einmal.
+ * v2.4: + isOldAdminHome() + One-Shot Retry nach Navigation.
  * v2.3: + dispatch 'gl-ready' Event nach finalem Render-State.
- *       Versteckt das Loading-Overlay in app.php → kein Flash mehr
- *       von alten Login-Seiten beim ersten Page-Load.
- * v2.2: FIX Vorschau im neuen Tab (/courses/:id, /webinars/:id, /vsl/:id, /quiz/:id)
- *       Async-Pages werden jetzt doch geprueft, aber nur auf den
- *       Standard-Router-404 ("Zum Dashboard" + "Seite nicht gefunden").
- *       Controller-eigene 404-Texte ("Kurs nicht gefunden",
- *       "Webinar nicht gefunden" etc.) bleiben unangetastet.
+ * v2.2: FIX Vorschau im neuen Tab (Async-Pages nur auf Standard-Router-404).
  * v2.1: FIX Race Condition auf Kurs/Webinar/VSL-Seiten
  * v2.0: Re-resolve fuer veraltetes Dashboard
  */
@@ -70,26 +71,70 @@
         return hasOld && !hasNew;
     }
 
+    /* v2.5: "Seite ist im Fehlzustand" — egal ob Token schon da ist oder nicht. */
+    function isBadState(){
+        return is404() || isOldDashboard() || isOldAdminHome();
+    }
+
     function shouldResolve(){
-        return (is404() || isOldDashboard() || isOldAdminHome()) && !!State.token;
+        return isBadState() && !!State.token;
     }
 
     function signalReady(){
         try { document.dispatchEvent(new Event('gl-ready')); } catch(e){}
     }
 
-    if (shouldResolve()) {
-        Router.resolve().finally(signalReady);
-        return;
+    /* v2.5: Frischer Token-Login? Token liegt in localStorage (von
+       course-token-pickup.js), aber State.token ist noch nicht gesetzt, weil
+       app.js Auth.init() den User erst asynchron via /users/me laedt. Wir warten
+       kurz (Polling) bis State.token gesetzt ist und resolven dann genau einmal.
+       Greift nur, wenn die Seite tatsaechlich im Fehlzustand ist. */
+    function hasStoredToken(){
+        try {
+            var t = localStorage.getItem('gl_token');
+            return !!(t && t.length > 20);
+        } catch(e){ return false; }
     }
 
-    // Final state OK — direkt signalisieren
-    signalReady();
+    function waitForTokenAndResolve(){
+        if (typeof State === 'undefined' || typeof Router === 'undefined' || !Router.resolve) {
+            signalReady();
+            return;
+        }
+        var tries = 0;
+        var MAX = 20;        // 20 x 200ms = ~4s
+        var INTERVAL = 200;
+        (function poll(){
+            // Zustand kann sich zwischenzeitlich von selbst korrigiert haben.
+            if (!isBadState()) { signalReady(); return; }
+            if (State.token) {
+                Router.resolve().finally(signalReady);
+                return;
+            }
+            if (++tries >= MAX) { signalReady(); return; }
+            setTimeout(poll, INTERVAL);
+        })();
+    }
+
+    // --- Initialer Lauf ---
+    if (shouldResolve()) {
+        // Token schon da -> sofort resolven.
+        Router.resolve().finally(signalReady);
+    } else if (isBadState() && hasStoredToken()) {
+        // v2.5: Token im localStorage, aber State.token noch nicht gesetzt
+        // (asynchroner Auth.init beim Auto-Login). Auf Token warten, dann resolve.
+        waitForTokenAndResolve();
+    } else {
+        // Final state OK — direkt signalisieren.
+        signalReady();
+    }
 
     // Safety: nochmal nach window.load (alle Ressourcen fertig)
     window.addEventListener('load', function(){
         if (shouldResolve()) {
             Router.resolve().finally(signalReady);
+        } else if (isBadState() && hasStoredToken() && !State.token) {
+            waitForTokenAndResolve();
         } else {
             signalReady();
         }
