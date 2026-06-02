@@ -1,33 +1,27 @@
 <?php
 /**
- * glulando.de — Course Thank You Controller v1.6
+ * glulando.de — Course Thank You Controller v1.7
  *
  * Oeffentliche Dankesseite nach DS24-Kauf eines Kurses/Bundles.
- *  - URL: /kurs/danke/{slug}?token={token}  (Mail-Backup mit echtem Token)
- *  - URL: /kurs/danke/{slug}?order_id={oid} (DS24-Redirect, ohne Token)
+ *  - URL: /kurs/danke/{slug}?token={token}     (Mail-Backup mit echtem Token)
+ *  - URL: /kurs/danke/{slug}?order_id={oid}     (DS24-Redirect)
+ *  - URL: /kurs/danke/{slug}?email={email}      (DS24-Redirect, race-fester Fallback)
  *  - Token validiert gegen course_access_tokens (7 Tage gueltig, einmalig).
  *  - Generiert JWT fuer Auto-Login + leitet auf Player weiter.
  *  - Rendert HTML-Seite mit Pflicht-Hinweis "Abbuchung durch Digistore24 GmbH".
  *
- * v1.6 (Jun 2026): Consent-POST-Endpoint auf /api/v1/kurs/consent umgestellt
- *                  (fetch-URL im Formular angepasst). Grund: index.php dispatcht
- *                  Nicht-API-Pfade nur ueber explizit gelistete Bloecke;
- *                  /api/-Pfade laufen generisch durch. Kein index.php-Eingriff.
- * v1.5 (Jun 2026): + DSGVO-Consent-Gate. Hat der (per Token/order_id sicher
- *                  identifizierte) Kaeufer noch kein tos_accepted_at, zeigt die
- *                  Seite ZUERST ein Einwilligungs-Formular (AGB, Datenschutz,
- *                  KI = Pflicht; Marketing/Push optional) mit DS24-Hinweis +
- *                  Widerruf-Link. Erst nach POST /api/v1/kurs/consent
- *                  (acceptConsent) wird consent_log + tos_accepted_at
- *                  geschrieben, die Community-Membership angelegt und der
- *                  Auto-Login in den Kurs freigegeben. User-Identitaet wird im
- *                  POST erneut serverseitig ueber token bzw. order_id+course_id
- *                  validiert. Consent-Muster 1:1 wie AuthController::register.
- * v1.4 (Jun 2026): + order_id-Fallback (DS24-Redirect ohne Token -> User ueber
- *                  course_enrollments finden, Auto-Login direkt erzeugen).
- * v1.3 (Mai 2026): BUGFIX makeJwt() — User-Objekt statt Array an
- *                  Auth::createAccessToken() (->id/->tenant_id/->role).
- * v1.2 (Mai 2026): Status-Filter 'published' entfernt — auch Draft-Kurse zeigbar.
+ * v1.7 (Jun 2026): + Email-Fallback (race-fest). Wenn der DS24-Redirect schneller
+ *                  ist als der IPN-Webhook, existiert die order_id im Enrollment
+ *                  noch nicht -> "Link ungueltig". Loesung: zusaetzlich ueber
+ *                  ?email={email}+course_id aufloesen. Sicher, weil ein AKTIVES
+ *                  Enrollment fuer genau diesen Kurs vorausgesetzt wird (kein
+ *                  Fremdzugriff moeglich). DS24-Thank-You-URL haengt nun auch
+ *                  &email=[EMAIL] an.
+ * v1.6 (Jun 2026): Consent-POST-Endpoint auf /api/v1/kurs/consent umgestellt.
+ * v1.5 (Jun 2026): + DSGVO-Consent-Gate (AGB, Datenschutz, KI Pflicht).
+ * v1.4 (Jun 2026): + order_id-Fallback (DS24-Redirect ohne Token).
+ * v1.3 (Mai 2026): BUGFIX makeJwt() — User-Objekt statt Array.
+ * v1.2 (Mai 2026): Status-Filter 'published' entfernt.
  * v1.1 (Mai 2026): Thumbnail des Kurses wird oben angezeigt.
  *
  * Nicht via JSON-API — gibt direkt HTML zurueck (ausser acceptConsent: JSON).
@@ -49,6 +43,7 @@ class CourseThankYouController
         $slug  = (string)($params['slug'] ?? '');
         $token = (string)($_GET['token'] ?? '');
         $orderId = trim((string)($_GET['order_id'] ?? ''));
+        $email   = trim((string)($_GET['email'] ?? ''));
 
         $courseOrBundle = $this->loadEntity($slug);
         if (!$courseOrBundle) {
@@ -61,8 +56,7 @@ class CourseThankYouController
         $tokenForConsent = '';
 
         // 1. Bevorzugt: echtes Token (Mail-Backup-Link). Token NICHT sofort als
-        // used markieren — erst nach evtl. Consent. Sonst waere es nach Anzeige
-        // verbraucht, bevor der Consent-POST erfolgt.
+        // used markieren — erst nach evtl. Consent.
         if ($token !== '') {
             $tokenRow = $this->db->queryOne(
                 "SELECT token, user_id, course_id, bundle_id, expires_at, used_at
@@ -79,19 +73,24 @@ class CourseThankYouController
             }
         }
 
-        // 2. v1.4: Fallback ueber order_id (DS24-Redirect ohne Token). Nur Kurse.
+        // 2. v1.4: Fallback ueber order_id (DS24-Redirect). Nur Kurse.
         if (!$user && $orderId !== '' && $courseOrBundle['kind'] === 'course') {
             $user = $this->findUserByOrder($orderId, (int)$courseOrBundle['id']);
         }
 
-        // 3. v1.5: Consent-Gate. User identifiziert, aber noch keine Einwilligung
-        // -> Consent-Formular zeigen statt Auto-Login.
+        // 3. v1.7: Race-fester Email-Fallback. Wenn der Redirect schneller war als
+        // der IPN (order_id noch nicht enrolled), ueber Email+Kurs aufloesen.
+        if (!$user && $email !== '' && $courseOrBundle['kind'] === 'course') {
+            $user = $this->findUserByEmail($email, (int)$courseOrBundle['id']);
+        }
+
+        // 4. v1.5: Consent-Gate.
         if ($user && empty($user->tos_accepted_at)) {
-            $this->renderConsent($courseOrBundle, $user, $tokenForConsent, $orderId);
+            $this->renderConsent($courseOrBundle, $user, $tokenForConsent, $orderId, $email);
             return;
         }
 
-        // 4. Consent vorhanden (oder Bestandskunde) -> Auto-Login freigeben.
+        // 5. Consent vorhanden (oder Bestandskunde) -> Auto-Login freigeben.
         if ($user) {
             if ($tokenForConsent !== '') {
                 $this->db->execute(
@@ -107,10 +106,9 @@ class CourseThankYouController
     }
 
     /**
-     * v1.5/v1.6: POST /api/v1/kurs/consent — Einwilligung erfassen, dann
-     * Auto-Login freigeben. Erwartet: slug, (token ODER order_id), tos, privacy,
-     * ai (Pflicht), marketing/push (optional). User-Identitaet wird serverseitig
-     * erneut validiert — niemals aus Client-Feldern uebernommen.
+     * v1.5/v1.6/v1.7: POST /api/v1/kurs/consent — Einwilligung erfassen.
+     * Erwartet: slug, (token ODER order_id ODER email), tos, privacy, ai (Pflicht),
+     * marketing/push (optional). User-Identitaet serverseitig erneut validiert.
      */
     public function acceptConsent(array $params): void
     {
@@ -118,17 +116,17 @@ class CourseThankYouController
         $slug    = (string)($in['slug'] ?? '');
         $token   = (string)($in['token'] ?? '');
         $orderId = trim((string)($in['order_id'] ?? ''));
+        $email   = trim((string)($in['email'] ?? ''));
 
         $entity = $this->loadEntity($slug);
         if (!$entity || $entity['kind'] !== 'course') { Response::error('Kurs nicht gefunden', 404); return; }
 
-        // Pflicht-Einwilligungen
         if (empty($in['tos']) || empty($in['privacy']) || empty($in['ai'])) {
             Response::error('Bitte akzeptiere AGB, Datenschutz und den KI-Hinweis.', 422);
             return;
         }
 
-        // User sicher aufloesen (Token bevorzugt, sonst order_id+course)
+        // User sicher aufloesen: Token > order_id > email
         $user = null;
         $usedToken = '';
         if ($token !== '') {
@@ -147,6 +145,9 @@ class CourseThankYouController
         if (!$user && $orderId !== '') {
             $user = $this->findUserByOrder($orderId, (int)$entity['id']);
         }
+        if (!$user && $email !== '') {
+            $user = $this->findUserByEmail($email, (int)$entity['id']);
+        }
         if (!$user) { Response::error('Sitzung ungueltig. Bitte oeffne den Link aus deiner E-Mail erneut.', 403); return; }
 
         $uid = (int)$user->id;
@@ -154,7 +155,6 @@ class CourseThankYouController
         $ip  = $this->clientIp();
         $ua  = mb_substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 500);
 
-        // Consent schreiben — Muster 1:1 wie AuthController::register
         $this->logConsent($uid, $tid, 'tos', '1.0', $ip, $ua);
         $this->logConsent($uid, $tid, 'datenschutz', '1.0', $ip, $ua);
         $this->logConsent($uid, $tid, 'ai_disclosure', '1.0', $ip, $ua);
@@ -167,10 +167,8 @@ class CourseThankYouController
             [$ip, $uid]
         );
 
-        // Community-Membership sicherstellen (Kurs-Webapp)
         $this->ensureMembership($uid, (int)$entity['webapp_id']);
 
-        // Token verbrauchen, Auto-Login-JWT erzeugen, Player-URL zurueck
         if ($usedToken !== '') {
             $this->db->execute("UPDATE course_access_tokens SET used_at = NOW() WHERE token = ? AND used_at IS NULL", [$usedToken]);
         }
@@ -238,6 +236,26 @@ class CourseThankYouController
              WHERE e.order_id = ? AND e.course_id = ? AND e.status = 'active'
              ORDER BY e.id DESC LIMIT 1",
             [$orderId, $courseId]
+        );
+    }
+
+    /**
+     * v1.7: Race-fester Fallback ueber Kauf-Email + Kurs. Setzt ein AKTIVES
+     * Enrollment fuer genau diesen Kurs voraus -> kein Fremdzugriff moeglich.
+     * Greift, wenn der DS24-Redirect schneller war als der IPN (order_id noch
+     * nicht geschrieben), der User-Account/Enrollment aber bereits existiert.
+     */
+    private function findUserByEmail(string $email, int $courseId): ?object
+    {
+        $email = strtolower(trim($email));
+        if ($email === '' || $courseId <= 0 || !filter_var($email, FILTER_VALIDATE_EMAIL)) return null;
+        return $this->db->queryOne(
+            "SELECT u.id, u.email, u.first_name, u.last_name, u.name, u.tenant_id, u.role, u.tos_accepted_at
+             FROM course_enrollments e
+             JOIN users u ON u.id = e.user_id
+             WHERE LOWER(u.email) = ? AND e.course_id = ? AND e.status = 'active'
+             ORDER BY e.id DESC LIMIT 1",
+            [$email, $courseId]
         );
     }
 
@@ -310,15 +328,16 @@ class CourseThankYouController
     }
 
     /**
-     * v1.5: Consent-Formular. Wird angezeigt, wenn der Kaeufer identifiziert ist,
-     * aber noch keine Einwilligung gegeben hat. Mobile-first.
+     * v1.5/v1.7: Consent-Formular. Mobile-first. Reicht token/order_id/email
+     * an den consent-POST durch.
      */
-    private function renderConsent(array $entity, object $user, string $token, string $orderId): void
+    private function renderConsent(array $entity, object $user, string $token, string $orderId, string $email = ''): void
     {
         $title  = htmlspecialchars($entity['title']);
         $slug   = htmlspecialchars($entity['slug']);
         $tokenJs = htmlspecialchars($token, ENT_QUOTES);
         $orderJs = htmlspecialchars($orderId, ENT_QUOTES);
+        $emailJs = htmlspecialchars($email, ENT_QUOTES);
         $sub    = htmlspecialchars($entity['subdomain']);
         $agbUrl = "https://{$sub}.glulando.de/legal/agb";
         $dsUrl  = "https://{$sub}.glulando.de/legal/datenschutz";
@@ -398,7 +417,7 @@ a{color:#4f46e5;font-weight:500;text-decoration:underline}
     btn.disabled=true; btn.textContent='Wird gespeichert\u2026';
     try{
       var res=await fetch('/api/v1/kurs/consent',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'include',
-        body:JSON.stringify({slug:'{$slug}',token:'{$tokenJs}',order_id:'{$orderJs}',
+        body:JSON.stringify({slug:'{$slug}',token:'{$tokenJs}',order_id:'{$orderJs}',email:'{$emailJs}',
           tos:true,privacy:true,ai:true,
           marketing:document.getElementById('c-marketing').checked,
           push:document.getElementById('c-push').checked})});
@@ -432,7 +451,7 @@ a{color:#4f46e5;font-weight:500;text-decoration:underline}
             $thumbBlock = "<div class='thumb-wrap'><img src='{$thumb}' alt='' loading='lazy'></div>";
         }
 
-        $expiredHint = ($user === null && (!empty($_GET['token']) || !empty($_GET['order_id'])))
+        $expiredHint = ($user === null && (!empty($_GET['token']) || !empty($_GET['order_id']) || !empty($_GET['email'])))
             ? '<p style="margin:12px 0 0;font-size:13px;color:#dc2626;">Der Zugangs-Link ist abgelaufen oder ungueltig. Bitte melde dich mit deiner Email und dem Passwort aus der Bestaetigungsmail an.</p>'
             : '';
 
