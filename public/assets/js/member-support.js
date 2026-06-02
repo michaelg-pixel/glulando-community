@@ -1,8 +1,8 @@
 /**
- * glulando — Member Support v3.1
+ * glulando — Member Support v3.2
  * Bessere UX: Formular statt prompt(), Chat-Detail, Kategorien, mobil-optimiert
- * v3.1: FAQ-Accordion ohne H.esc (statische Texte) + ASCII-Bindestriche
- *       -> robust gegen H-Ladezeitpunkt / Encoding-Probleme
+ * v3.2: Bulletproof Load — try/catch um API-Call; Seite haengt nie mehr im
+ *       Skeleton, auch wenn /support/tickets fehlschlaegt. FAQ ohne H.esc.
  */
 
 async function PageSupportV2(_, el) {
@@ -14,10 +14,16 @@ async function PageSupportV2(_, el) {
 
     el.innerHTML = '<div id="support-root"><div class="skeleton" style="height:400px"></div></div>';
     await loadTickets();
+    // Sicherstellen, dass IMMER gerendert wird (auch wenn loadTickets nichts rendert)
+    if (currentView === 'list') renderList();
 
     async function loadTickets() {
-        const data = await API.get('/support/tickets');
-        tickets = data?.tickets || [];
+        try {
+            const data = await API.get('/support/tickets');
+            tickets = (data && data.tickets) ? data.tickets : [];
+        } catch (e) {
+            tickets = []; // Fehler ignorieren, Seite trotzdem anzeigen
+        }
         if (currentView === 'list') renderList();
     }
 
@@ -74,6 +80,7 @@ async function PageSupportV2(_, el) {
     function renderList() {
         currentView = 'list';
         const root = document.getElementById('support-root');
+        if (!root) return;
         const open = tickets.filter(t => t.status !== 'closed' && t.status !== 'resolved');
         const closed = tickets.filter(t => t.status === 'closed' || t.status === 'resolved');
 
@@ -231,7 +238,12 @@ async function PageSupportV2(_, el) {
         const root = document.getElementById('support-root');
         root.innerHTML = '<div class="skeleton" style="height:400px"></div>';
 
-        const res = await API.get(`/support/tickets/${selectedId}`);
+        let res = null;
+        try {
+            res = await API.get(`/support/tickets/${selectedId}`);
+        } catch (e) {
+            res = null;
+        }
         if (!res) { renderList(); return; }
 
         const t = res.ticket;
