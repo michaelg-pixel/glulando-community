@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Course Thank You Controller v2.2
+ * glulando.de — Course Thank You Controller v2.3
  *
  * Oeffentliche Dankesseite nach DS24-Kauf eines Kurses/Bundles.
  *  - URL: /kurs/danke/{slug}?token={token}     (Mail-Backup mit echtem Token)
@@ -10,16 +10,17 @@
  *  - Generiert JWT fuer Auto-Login + leitet auf Player weiter.
  *  - Rendert HTML-Seite mit Pflicht-Hinweis "Abbuchung durch Digistore24 GmbH".
  *
- * v2.2 (Jun 2026): IPN-Race-Warteseite. Wenn der DS24-Browser-Redirect schneller
- *                  ist als der IPN-Webhook (Account/Enrollment noch nicht da),
- *                  wird KEINE Login-Meldung mehr gezeigt (Neukunde hat noch kein
- *                  Passwort) — stattdessen eine freundliche Warteseite, die sich
- *                  automatisch neu laedt, bis der IPN durch ist und das Consent-
- *                  Formular erscheint. Nach ~25s erscheint ein Support-Hinweis.
- * v2.1 (Jun 2026): acceptConsent setzt tos_accepted_at ZUERST und idempotent
- *                  (COALESCE), bevor consent_log geschrieben wird.
- * v2.0 (Jun 2026): buildPlayerUrl baut ECHTEN Pfad (/courses/slug/learn?token=)
- *                  statt Hash (#/courses/...).
+ * v2.3 (Jun 2026): Warteseiten-Reload-Zaehler jetzt PRO Kauf (order_id/token),
+ *                  nicht mehr global. Vorher konnte ein frueherer (Test-)Kauf in
+ *                  derselben Browser-Session den sessionStorage-Zaehler auf >=10
+ *                  setzen -> die Warteseite eines NEUEN Kaufs lud nicht mehr neu
+ *                  und blieb auf "dauert laenger" stehen, obwohl der User laengst
+ *                  aufloesbar war (erst manueller Refresh zeigte das Consent-
+ *                  Formular). Schluessel ist nun an die order_id/den Token
+ *                  gebunden -> jeder Kauf zaehlt frisch.
+ * v2.2 (Jun 2026): IPN-Race-Warteseite (Auto-Reload statt Login-Meldung).
+ * v2.1 (Jun 2026): acceptConsent setzt tos_accepted_at ZUERST und idempotent.
+ * v2.0 (Jun 2026): buildPlayerUrl baut ECHTEN Pfad (/courses/slug/learn?token=).
  * v1.9 (Jun 2026): liest DS24-Parameter buyer_email (unverschluesselt).
  * v1.8 (Jun 2026): + Retry in findUserByOrder gegen Race Condition (4x700ms).
  * v1.7 (Jun 2026): + Email-Fallback (race-fest, sekundaer).
@@ -117,7 +118,9 @@ class CourseThankYouController
         // wir eine Warteseite, die sich automatisch neu laedt, bis der IPN durch
         // ist und das Consent-Formular erscheint.
         if (!$user && ($token !== '' || $orderId !== '' || $email !== '')) {
-            $this->renderWaiting($courseOrBundle);
+            // v2.3: Reload-Zaehler an diesen Kauf binden (order_id > token > email).
+            $waitKey = $orderId !== '' ? $orderId : ($token !== '' ? $token : $email);
+            $this->renderWaiting($courseOrBundle, $waitKey);
             return;
         }
 
@@ -366,15 +369,20 @@ class CourseThankYouController
     }
 
     /**
-     * v2.2: IPN-Race-Warteseite. Wird gezeigt, wenn ein Kauf-Identifikator
+     * v2.2/v2.3: IPN-Race-Warteseite. Wird gezeigt, wenn ein Kauf-Identifikator
      * vorlag, der Account/das Enrollment aber noch nicht geschrieben ist
      * (DS24-Redirect schneller als IPN-Webhook). Laedt sich automatisch alle
      * 2,5s neu (max ~25s). Sobald der IPN durch ist, greift in show() der
      * order_id-/email-Fallback und das Consent-Formular erscheint. Mobile-first.
+     * v2.3: Reload-Zaehler an $waitKey (order_id/token/email) gebunden, damit ein
+     *       frueherer Kauf in derselben Browser-Session einen neuen nicht blockiert.
      */
-    private function renderWaiting(array $entity): void
+    private function renderWaiting(array $entity, string $waitKey = ''): void
     {
         $title = htmlspecialchars($entity['title']);
+        // Schluessel auf sichere Zeichen reduzieren (sessionStorage-Key-Suffix).
+        $keyJs = preg_replace('/[^A-Za-z0-9_\-]/', '', $waitKey);
+        $keyJs = $keyJs !== '' ? $keyJs : 'default';
 
         http_response_code(200);
         header('Content-Type: text/html; charset=utf-8');
@@ -423,7 +431,7 @@ p{margin:0 0 10px;font-size:15px;color:#475569;line-height:1.5}
 </div>
 <script>
 (function(){
-  var KEY='gl_thanks_tries';
+  var KEY='gl_thanks_tries_{$keyJs}';
   var tries=parseInt(sessionStorage.getItem(KEY)||'0',10);
   if(tries>=10){
     document.getElementById('spin').style.display='none';
