@@ -1,6 +1,16 @@
 <?php
 /**
- * glulando.de — Member Digistore24 Webhook Controller v4.3
+ * glulando.de — Member Digistore24 Webhook Controller v4.4
+ * v4.4 02.06.2026: FIX Vor-/Nachname kamen leer im Admin-Dashboard an.
+ *       - extractBuyerName(): robuste Fallback-Kette ueber ALLE gaengigen
+ *         DS24-Kaeuferfeld-Namen (address_first_name, first_name,
+ *         buyer_first_name, customer_first_name, ...). Vorher wurde NUR
+ *         address_first_name/_last_name gelesen -> bei abweichender DS24-
+ *         Feldbenennung leer -> name='Kursteilnehmer', first/last leer.
+ *       - Debug-Log der kaeufer-relevanten Felder pro Payment-IPN, damit die
+ *         echten DS24-Feldnamen im Server-Log sichtbar sind, falls die Kette
+ *         doch mal nicht greift.
+ *       - handlePayment + handleCreditPurchase nutzen extractBuyerName().
  * v4.3 02.06.2026: FIX Kaeufer landeten auf /mitglied statt in der Community.
  *       - buildCourseThankYouUrl(): MASTER-Sonderfall entfernt. Die Danke-/
  *         Player-Seite zeigt jetzt fuer ALLE Tenants auf die Tenant-Subdomain
@@ -152,14 +162,63 @@ class MemberDigistoreController
         Response::success(['message' => 'OK']);
     }
 
+    /**
+     * v4.4: Liest Vor-/Nachname robust aus den moeglichen DS24-IPN-Feldern.
+     * DS24 benennt die Kaeuferfelder je nach Produkt-/IPN-Konfiguration
+     * unterschiedlich (address_*, buyer_*, customer_* oder schlicht first_name).
+     * Wir probieren die gaengigen Varianten in Prioritaets-Reihenfolge durch.
+     * Zusaetzlich Aufsplittung von 'address_name'/'buyer_name'/'name', falls nur
+     * ein vollstaendiger Name geliefert wird. Rueckgabe: [firstName, lastName].
+     */
+    private function extractBuyerName(array $data): array
+    {
+        $firstKeys = ['address_first_name', 'buyer_first_name', 'customer_first_name', 'first_name', 'firstname', 'vorname'];
+        $lastKeys  = ['address_last_name', 'buyer_last_name', 'customer_last_name', 'last_name', 'lastname', 'nachname'];
+
+        $first = '';
+        foreach ($firstKeys as $k) {
+            if (!empty($data[$k])) { $first = trim((string)$data[$k]); break; }
+        }
+        $last = '';
+        foreach ($lastKeys as $k) {
+            if (!empty($data[$k])) { $last = trim((string)$data[$k]); break; }
+        }
+
+        // Fallback: nur ein voller Name geliefert -> aufsplitten.
+        if ($first === '' && $last === '') {
+            foreach (['address_name', 'buyer_name', 'customer_name', 'name'] as $k) {
+                if (!empty($data[$k])) {
+                    $parts = preg_split('/\s+/', trim((string)$data[$k]), 2);
+                    $first = $parts[0] ?? '';
+                    $last  = $parts[1] ?? '';
+                    break;
+                }
+            }
+        }
+
+        return [$first, $last];
+    }
+
     private function handlePayment(array $data, int $webappId): void
     {
         $email = trim($data['email'] ?? '');
         $productId = $data['product_id'] ?? '';
-        $firstName = $data['address_first_name'] ?? '';
-        $lastName = $data['address_last_name'] ?? '';
+        // v4.4: Namen robust aus allen moeglichen DS24-Feldern lesen.
+        [$firstName, $lastName] = $this->extractBuyerName($data);
         $orderId = $data['order_id'] ?? '';
         if (empty($email) || empty($productId)) return;
+
+        // v4.4: Diagnose-Log — zeigt die tatsaechlich gelieferten Kaeufer-Felder
+        // im Server-Log, falls die Extraktion mal leer bleibt.
+        if ($firstName === '' && $lastName === '') {
+            $nameFields = [];
+            foreach ($data as $k => $v) {
+                if (preg_match('/(name|first|last|vorname|nachname|buyer|customer|address)/i', $k)) {
+                    $nameFields[$k] = is_scalar($v) ? (string)$v : '[non-scalar]';
+                }
+            }
+            error_log('[MemberDS24] Name leer — gelieferte Namensfelder: ' . json_encode($nameFields, JSON_UNESCAPED_UNICODE));
+        }
 
         $custom = $data['custom'] ?? '';
 
@@ -287,6 +346,15 @@ class MemberDigistoreController
 
             try { DigistoreTrackingService::confirmDelivery($orderId, $webappId); } catch (\Throwable $e) { error_log("[MemberDS24] Delivery-Confirm Fehler: " . $e->getMessage()); }
         } else {
+            // v4.4: Vorhandenen Account ggf. mit Namen nachfuellen, falls beim
+            // ersten Anlegen leer geblieben (z.B. Alt-Account ohne Namensfelder).
+            if (($firstName !== '' || $lastName !== '') && empty($user->first_name) && empty($user->last_name)) {
+                $fullName = trim("{$firstName} {$lastName}");
+                $this->db->execute(
+                    "UPDATE users SET first_name = ?, last_name = ?, name = COALESCE(NULLIF(name, ''), ?) WHERE id = ?",
+                    [$firstName, $lastName, $fullName ?: null, $user->id]
+                );
+            }
             $targetLevel = $course ? $course->access_level : ($mapping->access_level ?? 'member');
             $levelOrder = ['free' => 0, 'member' => 1, 'premium' => 2];
             if (($levelOrder[$targetLevel] ?? 1) > ($levelOrder[$user->access_level ?? 'free'] ?? 0)) {
@@ -389,6 +457,14 @@ class MemberDigistoreController
 
             try { DigistoreTrackingService::confirmDelivery($orderId, $webappId); } catch (\Throwable $e) { error_log("[MemberDS24] Delivery-Confirm Fehler: " . $e->getMessage()); }
         } else {
+            // v4.4: Namen nachfuellen falls leer.
+            if (($firstName !== '' || $lastName !== '') && empty($user->first_name) && empty($user->last_name)) {
+                $fullName = trim("{$firstName} {$lastName}");
+                $this->db->execute(
+                    "UPDATE users SET first_name = ?, last_name = ?, name = COALESCE(NULLIF(name, ''), ?) WHERE id = ?",
+                    [$firstName, $lastName, $fullName ?: null, $user->id]
+                );
+            }
             $this->db->execute("UPDATE users SET status = 'active' WHERE id = ? AND status != 'active'", [$user->id]);
         }
 
