@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Course Payment Service v1.2
+ * glulando.de — Course Payment Service v1.3
  *
  * Behandelt Digistore24-Kaeufe von Videokursen + Bundles:
  *  - Resolved Produkt-ID gegen courses.digistore_product_id und
@@ -10,16 +10,18 @@
  *  - Generiert Auto-Login-Token (course_access_tokens)
  *  - Versendet Welcome-Email via Mailjet mit Link zur Dankesseite
  *
+ * v1.3 02.06.2026: FIX Kaeufer landeten auf /mitglied statt in der Community.
+ *       sendAccessMail() nutzt jetzt fuer ALLE Tenants (auch Master webapp_id=1)
+ *       die Community-Subdomain + Danke-Seite mit Auto-Login-Token
+ *       ({subdomain}.glulando.de/kurs/danke/{slug}?token=...). Der tenant-lose
+ *       /mitglied-Bereich wird nicht mehr verlinkt. Damit greift auch der
+ *       order_id-/Token-Fallback der Danke-Seite (CourseThankYouController) und
+ *       der Kaeufer landet nach Consent direkt im Kurs-Player der Community.
+ *       Umlaute in der Mail als echte HTML-Entities (kein ASCII-Workaround).
  * v1.2: Neu angelegte Kaeufer bekommen email_verified_at = NOW() +
  *       signup_source_type = 'digistore24'. Ein DS24-Kauf belegt eine
- *       echte E-Mail -> Verify ist redundant. Ohne dies wuerde der
- *       /mitglied-Login (verlangt email_verified_at) den frischen
- *       Kaeufer trotz korrekter Welcome-Mail abweisen.
- * v1.1: Master-Webapp (1) = tenant-loser Mitgliederbereich auf der
- *       Hauptdomain. Welcome-Mail verlinkt dann auf
- *       https://glulando.de/mitglied (Login mit E-Mail + Temp-Passwort
- *       aus der Mail) statt auf die Subdomain-Dankesseite. Alle anderen
- *       Tenants: unveraendert Subdomain-Dankesseite mit Auto-Login-Token.
+ *       echte E-Mail -> Verify ist redundant.
+ * v1.1: (rueckgaengig in v1.3) Master-Webapp -> /mitglied.
  *
  * Refund: setzt enrollment.status = 'revoked' fuer betroffene Käufe.
  */
@@ -182,7 +184,7 @@ class CoursePaymentService
         $tempPw = bin2hex(random_bytes(8));
 
         // v1.2: email_verified_at = NOW() (DS24-Kauf belegt echte E-Mail) +
-        // signup_source_type = 'digistore24'. Sonst sperrt der /mitglied-Login
+        // signup_source_type = 'digistore24'. Sonst sperrt der Login
         // den frischen Kaeufer (verlangt email_verified_at != NULL).
         $userId = $this->db->insert(
             "INSERT INTO users (tenant_id, email, password, name, first_name, last_name,
@@ -234,20 +236,15 @@ class CoursePaymentService
             $ms = new MailService();
             if (!$ms->isConfigured()) { error_log('[CoursePayment] Mailjet nicht konfiguriert'); return; }
 
-            // v1.1: Master-Webapp (1) = tenant-loser Mitgliederbereich auf der
-            // Hauptdomain. Link fuehrt zur Login-Seite; der User meldet sich mit
-            // E-Mail + Temp-Passwort (siehe $pwBlock) an und landet auf
-            // /mitglied/kurse. Andere Tenants: Subdomain-Dankesseite mit
-            // Auto-Login-Token wie bisher.
-            if ($resolved['webapp_id'] === self::MASTER_WEBAPP_ID) {
-                $thankUrl = "https://glulando.de/mitglied";
-                $ctaLabel = "\u{1F680} Jetzt einloggen &amp; starten";
-            } else {
-                $subdomain = $this->getSubdomain($resolved['webapp_id']);
-                $base = "https://{$subdomain}.glulando.de";
-                $thankUrl = "{$base}/kurs/danke/" . urlencode($resolved['slug']) . "?token={$token}";
-                $ctaLabel = "\u{1F680} Jetzt zum Kurs";
-            }
+            // v1.3: IMMER Community-Subdomain + Danke-Seite mit Auto-Login-Token —
+            // auch fuer Master (webapp_id=1, subdomain 'community'). Der Kaeufer
+            // landet so nach Consent direkt im Kurs-Player der Community, nicht
+            // im tenant-losen /mitglied-Bereich.
+            $subdomain = $this->getSubdomain($resolved['webapp_id']);
+            $base = "https://{$subdomain}.glulando.de";
+            $thankUrl = "{$base}/kurs/danke/" . rawurlencode($resolved['slug']) . "?token=" . urlencode($token);
+            $ctaLabel = "\u{1F680} Jetzt zum Kurs";
+            $loginUrl = "{$base}/login";
 
             $name = trim(($user->first_name ?? '') . ' ' . ($user->last_name ?? '')) ?: 'Hallo';
             $tempPw = $user->_temp_password ?? null;
@@ -256,7 +253,10 @@ class CoursePaymentService
             $amountFmt = number_format($amount, 2, ',', '.') . ' &euro;';
             $emailEsc = htmlspecialchars((string)$user->email);
 
-            $pwBlock = $tempPw ? "<p style='margin:0 0 14px;font-size:14px;color:#475569;'><strong>Temporaeres Passwort:</strong> <code style='background:#f1f5f9;padding:3px 8px;border-radius:4px'>{$tempPw}</code><br><span style='font-size:12px;color:#94a3b8'>Bitte aendere es nach dem ersten Login.</span></p>" : '';
+            // Echte Umlaut-Entities statt ae/ue-Workaround.
+            $pwBlock = $tempPw
+                ? "<p style='margin:0 0 14px;font-size:14px;color:#475569;'><strong>Tempor&auml;res Passwort:</strong> <code style='background:#f1f5f9;padding:3px 8px;border-radius:4px'>{$tempPw}</code><br><span style='font-size:12px;color:#94a3b8'>F&uuml;r den Login mit deiner E-Mail unter <a href='{$loginUrl}' style='color:#64748b'>{$loginUrl}</a>. Bitte &auml;ndere es nach dem ersten Login.</span></p>"
+                : '';
 
             $subject = "\u{1F393} Dein Zugang zu: {$resolved['title']}";
 
@@ -268,7 +268,7 @@ class CoursePaymentService
   <tr><td style='background:#0f0f0f;padding:20px 24px;'><span style='color:#e8c97a;font-size:20px;font-weight:700;'>glulando</span></td></tr>
   <tr><td style='padding:32px 24px;'>
     <h1 style='margin:0 0 8px;font-size:22px;color:#1e293b;'>\u{1F389} Willkommen!</h1>
-    <p style='margin:0 0 16px;font-size:15px;color:#475569;'>Hallo {$name},<br>vielen Dank fuer deinen Kauf. Dein Zugang zu <strong>{$title}</strong> ist sofort aktiv.</p>
+    <p style='margin:0 0 16px;font-size:15px;color:#475569;'>Hallo {$name},<br>vielen Dank f&uuml;r deinen Kauf. Dein Zugang zu <strong>{$title}</strong> ist sofort aktiv.</p>
 
     {$pwBlock}
 
