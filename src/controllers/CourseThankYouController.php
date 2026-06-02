@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Course Thank You Controller v1.9
+ * glulando.de — Course Thank You Controller v2.0
  *
  * Oeffentliche Dankesseite nach DS24-Kauf eines Kurses/Bundles.
  *  - URL: /kurs/danke/{slug}?token={token}     (Mail-Backup mit echtem Token)
@@ -10,6 +10,10 @@
  *  - Generiert JWT fuer Auto-Login + leitet auf Player weiter.
  *  - Rendert HTML-Seite mit Pflicht-Hinweis "Abbuchung durch Digistore24 GmbH".
  *
+ * v2.0 (Jun 2026): buildPlayerUrl baut ECHTEN Pfad (/courses/slug/learn?token=)
+ *                  statt Hash (#/courses/...). Frontend nutzt History-Routing
+ *                  -> Hash-URL landete auf "/" -> Login-Redirect. Token wird
+ *                  vom neuen course-token-pickup.js als Session aufgenommen.
  * v1.9 (Jun 2026): liest DS24-Parameter buyer_email (unverschluesselt, wenn
  *                  "Bestelldaten anhaengen" aktiv) -> Email-Fallback greift
  *                  sofort ohne [CUSTOMER_EMAIL]-Platzhalter.
@@ -331,14 +335,21 @@ class CourseThankYouController
         return null;
     }
 
+    /**
+     * v2.0: Player-URL als ECHTER Pfad (History-Routing), NICHT als Hash.
+     * Das Frontend (app.js Router) arbeitet mit location.pathname — eine
+     * Hash-URL (/#/courses/...) wuerde als "/" aufgeloest -> Login-Redirect.
+     * Kurs-Player-Route: /courses/{slug}/learn. Der ?token= wird vom
+     * course-token-pickup.js aufgenommen und als Session gesetzt.
+     */
     private function buildPlayerUrl(array $entity, ?string $jwt): string
     {
         $base = "https://{$entity['subdomain']}.glulando.de";
-        $hash = $entity['kind'] === 'bundle'
-            ? "#/bundles/" . rawurlencode($entity['slug'])
-            : "#/courses/" . rawurlencode($entity['slug']) . "/learn";
-        $url = $base . '/' . $hash;
-        if ($jwt) $url .= (str_contains($url, '?') ? '&' : '?') . 'token=' . urlencode($jwt);
+        $path = $entity['kind'] === 'bundle'
+            ? "/courses"
+            : "/courses/" . rawurlencode($entity['slug']) . "/learn";
+        $url = $base . $path;
+        if ($jwt) $url .= '?token=' . urlencode($jwt);
         return $url;
     }
 
