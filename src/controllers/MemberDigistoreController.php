@@ -1,18 +1,24 @@
 <?php
 /**
- * glulando.de — Member Digistore24 Webhook Controller v4.2
+ * glulando.de — Member Digistore24 Webhook Controller v4.3
+ * v4.3 02.06.2026: FIX Kaeufer landeten auf /mitglied statt in der Community.
+ *       - buildCourseThankYouUrl(): MASTER-Sonderfall entfernt. Die Danke-/
+ *         Player-Seite zeigt jetzt fuer ALLE Tenants auf die Tenant-Subdomain
+ *         ({subdomain}.glulando.de) — bei eigenen Kursen also community.glulando.de,
+ *         bei Admin-Kursen deren Subdomain. Der tenant-lose /mitglied-Bereich
+ *         wird hier nicht mehr verlinkt.
+ *       - sendAccessEmail(): loginUrl fuer ALLE Tenants = {subdomain}/login
+ *         (kein glulando.de/mitglied mehr).
+ *       - enrollMember(): ruft jetzt ensureCommunityMembership() auf, damit der
+ *         Kurs-Kaeufer auch als Community-Mitglied gefuehrt wird (erscheint im
+ *         Feed/Dashboard) und nicht nur ein Enrollment hat.
  * v4.2 01.06.2026: + Direkt-zum-Kurs nach Kauf. Bei Kurs-Kauf wird jetzt ein
  *       course_access_token (7 Tage) erzeugt und die Zugangs-Mail zeigt auf die
  *       Danke-/Auto-Login-Seite /kurs/danke/{slug}?token=... (statt nur /login).
- *       Tenant-Kurs -> Subdomain-Danke-Seite -> Player in der Community.
- *       Master-Webapp-Kurs (webapp_id=1) -> glulando.de-Danke-Seite.
  *       Mail-Link = Backup; der primaere Weg ist die DS24-Thank-You-URL mit
- *       order_id-Fallback (CourseThankYouController v1.4). Kein neues Schema.
+ *       order_id-Fallback (CourseThankYouController). Kein neues Schema.
  * v4.1 30.05.2026: + Mitgliederbereich-Login-URL fuer Master-Webapp-Kurse.
- *       sendAccessEmail() zeigt bei Kursen auf webapp_id=1 (Michaels eigene
- *       Kurse, DS24-Marktplatz-Kaeufer ohne Community) auf
- *       https://glulando.de/mitglied statt auf die Subdomain-/login. Andere
- *       Tenants unveraendert (eigene Subdomain). Keine Schema-Aenderung.
+ *       (in v4.3 rueckgaengig gemacht — Kaeufer sollen in der Community landen.)
  * v4.0 27.05.2026: FIX Doppel-Accounts bei Community-Paid-Join ohne cjoin.
  *       enrollCommunityMember() suchte den User per Email NUR im Community-
  *       Tenant. Der zentrale Member-Account liegt aber im Plattform-Tenant
@@ -290,6 +296,10 @@ class MemberDigistoreController
 
         if ($course) { (new ProductDeliveryService())->enrollCourse((int)$user->id, (int)$course->id, $webappId, 'digistore24', $orderId); }
 
+        // v4.3: Kurs-Kaeufer auch als Community-Mitglied fuehren, damit er im
+        // Feed/Dashboard der Community erscheint (vorher nur Enrollment).
+        $this->ensureCommunityMembership((int)$user->id, $webappId);
+
         // v4.2: Bei Kurs-Kauf Auto-Login-Token erzeugen -> Mail-Link fuehrt direkt
         // auf die Danke-/Player-Seite (Backup zur DS24-Thank-You-URL).
         $thankYouUrl = null;
@@ -327,14 +337,14 @@ class MemberDigistoreController
     }
 
     /**
-     * v4.2: Baut die Danke-/Auto-Login-URL. Tenant-Kurs -> Subdomain (Player in
-     * der Community); Master-Webapp-Kurs (webapp_id=1) -> glulando.de.
+     * v4.3: Baut die Danke-/Auto-Login-URL IMMER auf die Tenant-Subdomain.
+     * Bei eigenen Kursen (webapp_id=1) -> community.glulando.de, bei Admin-
+     * Kursen -> deren Subdomain. Der Kaeufer landet so in der jeweiligen
+     * Community (Danke-Seite -> Player), nicht im tenant-losen /mitglied.
      */
     private function buildCourseThankYouUrl(object $webapp, string $slug, string $token, int $webappId): string
     {
-        $host = $webappId === self::MASTER_WEBAPP_ID
-            ? 'glulando.de'
-            : (($webapp->subdomain ?? 'app') . '.glulando.de');
+        $host = ($webapp->subdomain ?? 'app') . '.glulando.de';
         return "https://{$host}/kurs/danke/" . rawurlencode($slug) . '?token=' . urlencode($token);
     }
 
@@ -419,6 +429,7 @@ class MemberDigistoreController
      */
     private function ensureCommunityMembership(int $userId, int $webappId): void
     {
+        if ($userId <= 0 || $webappId <= 0) return;
         $ex = $this->db->queryOne("SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ?", [$userId, $webappId]);
         if ($ex) return;
         $this->db->insert("INSERT INTO user_community_memberships (user_id, webapp_id, role, joined_at) VALUES (?, ?, 'member', NOW())", [$userId, $webappId]);
@@ -523,22 +534,17 @@ class MemberDigistoreController
     }
 
     /**
-     * v4.1: Login-URL haengt vom Kontext ab:
-     *  - Master-Webapp-Kurs (webapp_id=1, Michaels eigene Kurse / DS24-
-     *    Marktplatz ohne Community) -> https://glulando.de/mitglied
-     *  - Sonst (Tenant-Community-Kurs) -> https://{subdomain}.glulando.de/login
-     * v4.2: + $thankYouUrl. Wenn gesetzt (Kurs-Kauf mit Auto-Login-Token), zeigt
-     *       der primaere CTA-Link direkt auf die Danke-/Player-Seite. Login-Daten
-     *       bleiben als Fallback in der Mail.
+     * v4.3: Login-URL fuer ALLE Tenants = {subdomain}.glulando.de/login.
+     * Kein glulando.de/mitglied-Sonderfall mehr — Kaeufer sollen in der
+     * Community des Kurs-Tenants landen (eigene Kurse: community.glulando.de,
+     * Admin-Kurse: deren Subdomain).
+     * v4.2: $thankYouUrl (Auto-Login-Token) bleibt der primaere CTA-Link;
+     *       Login-Daten als Fallback in der Mail.
      */
     private function sendAccessEmail(object $user, object $webapp, ?object $course, ?string $tempPassword, bool $isNew, int $webappId = 0, ?string $thankYouUrl = null): void
     {
-        if ($webappId === self::MASTER_WEBAPP_ID) {
-            $loginUrl = 'https://glulando.de/mitglied';
-        } else {
-            $host = ($webapp->subdomain ?? 'app') . '.glulando.de';
-            $loginUrl = "https://{$host}/login";
-        }
+        $host = ($webapp->subdomain ?? 'app') . '.glulando.de';
+        $loginUrl = "https://{$host}/login";
         // v4.2: Direkt-Link bevorzugt (Auto-Login in den Kurs).
         $primaryUrl = $thankYouUrl ?: $loginUrl;
         $courseName = $course->title ?? ($webapp->name ?? 'Mitgliederbereich');
