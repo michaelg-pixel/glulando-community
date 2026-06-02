@@ -1,8 +1,11 @@
 /**
- * glulando — Verify Email Page v1.0
+ * glulando — Verify Email Page v1.1
  * Route: /verify-email?token=...&email=...
- * Auto-verifies token via API, logs user in, redirects to /dashboard
- * 20260417-v001
+ * Auto-verifies token via API, logs user in.
+ * v1.1 (02.06.2026): Nach Aktivierung Kaeufer DIREKT in den gekauften Kurs
+ *   (Player /courses/:slug/learn) leiten. Genau 1 Kurs mit has_access -> Player.
+ *   Sonst (0 oder >1) -> /dashboard. Verhindert das kaputte Onboarding-Dashboard.
+ * 20260602-v002
  */
 
 Router.add('/verify-email', async function(_, el) {
@@ -68,8 +71,10 @@ Router.add('/verify-email', async function(_, el) {
                 'Dein Konto ist aktiviert. Du wirst gleich weitergeleitet...'
             );
 
+            // v1.1: Ziel ermitteln — gekaufter Kurs -> direkt in den Player.
+            var target = await resolvePostVerifyTarget();
             setTimeout(function() {
-                Router.navigate('/dashboard');
+                Router.navigate(target);
             }, 1800);
         } else {
             var msg = data.message || 'Best\u00e4tigung fehlgeschlagen.';
@@ -77,6 +82,19 @@ Router.add('/verify-email', async function(_, el) {
         }
     } catch(e) {
         showResult(false, 'Netzwerkfehler', 'Bitte versuche es erneut.', email);
+    }
+
+    // v1.1: Genau 1 Kurs mit Zugang -> Player. Sonst -> Dashboard.
+    async function resolvePostVerifyTarget() {
+        try {
+            var cr = await API.get('/courses');
+            var courses = (cr && cr.courses) || [];
+            var owned = courses.filter(function(c) { return c && c.has_access && c.slug; });
+            if (owned.length === 1) {
+                return '/courses/' + encodeURIComponent(owned[0].slug) + '/learn';
+            }
+        } catch (e) {}
+        return '/dashboard';
     }
 
     function showResult(ok, title, text, resendEmail) {
