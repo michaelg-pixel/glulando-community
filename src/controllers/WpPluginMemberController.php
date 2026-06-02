@@ -1,10 +1,11 @@
 <?php
 /**
- * glulando.de — WpPluginMemberController v1.0 (21.05.2026)
+ * glulando.de — WpPluginMemberController v1.1 (02.06.2026)
  *
- * Member-Endpoint: GET /api/v1/my/wp-plugins
- * Listet die WP-Plugin-Lizenzen des eingeloggten Kaeufers mit Lizenz-Key
- * und (bei aktiver Lizenz + hinterlegter .zip) einem Direkt-Download-Link.
+ * v1.1: + Bonus-Kurs. Wenn das Plugin einen linked_course_id hat und der
+ *       Kurs published ist, liefern wir course_title + course_url. Der
+ *       Member sieht so auf /my-plugins direkt, dass ein Kurs inklusive ist.
+ * v1.0: Member-Endpoint GET /api/v1/my/wp-plugins
  *
  * Matching: user_id ODER customer_email — wichtig, weil im DOI-Flow der
  * Account oft ERST NACH dem Kauf entsteht (Lizenz hat dann nur die Email).
@@ -46,9 +47,12 @@ class WpPluginMemberController
         $rows = $this->db->query(
             "SELECT l.id, l.license_key, l.plan, l.status, l.expires_at, l.purchased_at,
                     p.id AS plugin_id, p.slug, p.name, p.description, p.current_version,
-                    p.cover_url, p.zip_path, p.zip_uploaded_at, p.support_space_id
+                    p.cover_url, p.zip_path, p.zip_uploaded_at, p.support_space_id,
+                    p.linked_course_id,
+                    c.slug AS course_slug, c.title AS course_title, c.status AS course_status
                FROM wp_plugin_licenses l
                JOIN wp_plugins p ON p.id = l.plugin_id
+          LEFT JOIN courses c ON c.id = p.linked_course_id
               WHERE (l.user_id = ? OR (? <> '' AND l.customer_email = ?))
                 AND l.status IN ('active','expired','suspended')
            ORDER BY l.id DESC",
@@ -64,6 +68,15 @@ class WpPluginMemberController
                   . '?k=' . urlencode((string)$r->license_key)
                 : null;
 
+            // v1.1: Bonus-Kurs nur wenn verknuepft UND published
+            $courseUrl = null; $courseTitle = null;
+            if (!empty($r->linked_course_id)
+                && !empty($r->course_slug)
+                && (string)($r->course_status ?? '') === 'published') {
+                $courseTitle = $r->course_title;
+                $courseUrl   = self::COMMUNITY_BASE_URL . '/courses/' . rawurlencode((string)$r->course_slug);
+            }
+
             return [
                 'plugin_id'    => (int)$r->plugin_id,
                 'name'         => $r->name,
@@ -78,6 +91,8 @@ class WpPluginMemberController
                 'purchased_at' => $r->purchased_at,
                 'has_zip'      => $hasZip,
                 'download_url' => $downloadUrl,
+                'course_title' => $courseTitle,
+                'course_url'   => $courseUrl,
                 'support_url'  => !empty($r->support_space_id)
                     ? self::COMMUNITY_BASE_URL . '/spaces/' . (int)$r->support_space_id : null,
             ];
