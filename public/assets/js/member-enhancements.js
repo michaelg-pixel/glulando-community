@@ -1,31 +1,17 @@
 /**
- * glulando — Member Boot Enhancements v1.0
- * - Auto-Redirect zu /onboarding wenn nicht completed (via Router.resolve hook)
- * - Enhanced Chat mit Quick-Action Chips + Spracheingabe
+ * glulando — Member Boot Enhancements v1.1
+ * v1.1 (02.06.2026): Auto-Onboarding-Redirect ENTFERNT. In Lite ist Onboarding
+ *   deprecated (/onboarding -> /dashboard via onboarding-to-dashboard-redirect.js).
+ *   Der alte resolve-Hook erzwang bei !onboarding_completed einen Redirect auf
+ *   /onboarding -> Endlosschleife dashboard<->onboarding, Resultat: kaputtes
+ *   Onboarding-Markup unter /dashboard-URL. Hook komplett raus.
+ * - Enhanced Chat mit Quick-Action Chips + Spracheingabe (unveraendert)
  */
 
 // ═══════════════════════════════════════════════════
-// AUTO-ONBOARDING REDIRECT (via Router.resolve hook)
+// AUTO-ONBOARDING REDIRECT — DEAKTIVIERT (v1.1)
+// Onboarding ist in Lite deprecated; kein Zwangs-Redirect mehr.
 // ═══════════════════════════════════════════════════
-(function() {
-    let onboardingChecked = false;
-    const skipPaths = ['/onboarding','/login','/register','/signup','/forgot-password','/reset-password','/guest'];
-    const origResolve2 = Router.resolve.bind(Router);
-
-    Router.resolve = async function() {
-        await origResolve2();
-        const path = location.pathname;
-        if (!onboardingChecked && State.token && State.user?.role === 'member' && !skipPaths.includes(path)) {
-            onboardingChecked = true;
-            try {
-                const status = await API.get('/onboarding/status');
-                if (status && !status.completed && path !== '/onboarding') {
-                    Router.navigate('/onboarding', true);
-                }
-            } catch(e) {}
-        }
-    };
-})();
 
 // ═══════════════════════════════════════════════════
 // ENHANCED CHAT — Quick Action Chips + Credit-Anzeige + Spracheingabe
