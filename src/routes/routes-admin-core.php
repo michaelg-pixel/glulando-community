@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando — Admin Core Routes v3.6 (LITE Phase 3.5)
+ * glulando — Admin Core Routes v3.7 (LITE Phase 3.5)
+ * v3.7 02.06.2026: + Quentn-Export Routes (QuentnExportController) — status/tags/export.
+ *       Static routes /members/quentn/* VOR /members/{id} Wildcard.
  * v3.6 06.05.2026: + GET /setup-status (AdminSetupStatusController) — Admin-Home Setup-Check
  *       (AI-Key, DS24-ID, Affiliate-Produkte, Branding, Rechtstexte, AVV).
  * v3.5 04.05.2026: + Welcome-Popup Routes (WelcomePopupController) — einmaliges,
@@ -22,6 +24,7 @@ use Glulando\Controllers\AdminController;
 use Glulando\Controllers\CustomerAdminController;
 use Glulando\Controllers\AdminSettingsExtraController;
 use Glulando\Controllers\AdminMemberExtController;
+use Glulando\Controllers\QuentnExportController;
 use Glulando\Controllers\MemberDetailController;
 use Glulando\Controllers\MemberActionsController;
 use Glulando\Controllers\MemberInsightController;
@@ -97,6 +100,11 @@ return function ($r) {
     $r->get('/stats', [AdminController::class, 'platformStats']);
     $r->get('/dashboard', [CustomerAdminController::class, 'dashboard']);
     $r->get('/analytics', [CustomerAdminController::class, 'analytics']);
+
+    // v3.7: Quentn-Export — static routes VOR /members/{id} Wildcard
+    $r->get('/members/quentn/status', [QuentnExportController::class, 'status']);
+    $r->get('/members/quentn/tags', [QuentnExportController::class, 'tags']);
+    $r->post('/members/quentn/export', [QuentnExportController::class, 'export']);
 
     $r->get('/members/extended', [AdminMemberExtController::class, 'extendedList']);
     $r->get('/members/add-info', [MemberAddController::class, 'addMemberInfo']);
