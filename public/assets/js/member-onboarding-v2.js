@@ -1,5 +1,9 @@
 /**
- * glulando — Member Onboarding v3.0 (7 Verbesserungen)
+ * glulando — Member Onboarding v3.1 (7 Verbesserungen)
+ * v3.1 (02.06.2026): CSS-Fallback-Farben Light-Mode-tauglich. Frueher Dark-Theme-
+ *   Fallbacks (#E2E8F0 etc.) — unsichtbar im Light-Mode (dark-mode-kill.js).
+ *   Reine Sicherheitsnetz-Aenderung; /onboarding wird regulaer auf /courses
+ *   umgeleitet (onboarding-to-dashboard-redirect.js v2.0).
  * 1. Fortschritts-Dots  2. Admin-konfigurierbare Chips  3. Plan-Transition
  * 4. Quick-Win Action-Button  5. Reset-Möglichkeit  6. Plan-Widget (dashboard-widgets.js)
  * 7. Emotionaler Admin-Greeting vor KI-Start
@@ -39,37 +43,37 @@ Router.add('/onboarding', async function PageOnboardingV3(_, el) {
     </div>
     <style>
     .gl-ob-dots{display:flex;gap:8px;justify-content:center;margin-top:12px}
-    .gl-dot{width:10px;height:10px;border-radius:50%;background:var(--border,#334155);transition:all .3s}
+    .gl-dot{width:10px;height:10px;border-radius:50%;background:var(--border,#cbd5e1);transition:all .3s}
     .gl-dot.active{background:var(--accent,#3B82F6);transform:scale(1.2)}
     .gl-dot.done{background:var(--success,#22C55E)}
     .gl-ob-transition{text-align:center;padding:32px 16px}
-    .gl-ob-transition .gl-spinner-ring{width:40px;height:40px;border:3px solid var(--border,#334155);border-top-color:var(--accent,#3B82F6);border-radius:50%;animation:gl-spin 1s linear infinite;margin:0 auto 16px}
+    .gl-ob-transition .gl-spinner-ring{width:40px;height:40px;border:3px solid var(--border,#cbd5e1);border-top-color:var(--accent,#3B82F6);border-radius:50%;animation:gl-spin 1s linear infinite;margin:0 auto 16px}
     @keyframes gl-spin{to{transform:rotate(360deg)}}
-    .gl-ob-transition p{color:var(--text-secondary,#94A3B8);font-size:15px;margin:0}
+    .gl-ob-transition p{color:var(--text-secondary,#64748b);font-size:15px;margin:0}
     .gl-ob-action-btn{display:inline-flex;align-items:center;gap:8px;margin-top:16px;padding:12px 24px;border-radius:12px;background:var(--accent,#3B82F6);color:#fff;border:none;font-size:15px;font-weight:600;cursor:pointer;transition:all .2s}
     .gl-ob-action-btn:hover{filter:brightness(1.1);transform:translateY(-1px)}
-    .gl-ob-admin-greeting{background:var(--bg-tertiary,#1E293B);border:1px solid var(--border,#334155);border-radius:16px;padding:16px;margin:0 16px 12px;text-align:center}
-    .gl-ob-admin-greeting .gl-ag-name{font-weight:600;color:var(--text-primary,#E2E8F0);font-size:14px;margin-bottom:6px}
-    .gl-ob-admin-greeting .gl-ag-text{color:var(--text-secondary,#94A3B8);font-size:14px;line-height:1.5}
+    .gl-ob-admin-greeting{background:var(--bg-secondary,#f1f5f9);border:1px solid var(--border,#e2e8f0);border-radius:16px;padding:16px;margin:0 16px 12px;text-align:center}
+    .gl-ob-admin-greeting .gl-ag-name{font-weight:600;color:var(--text-primary,#1e293b);font-size:14px;margin-bottom:6px}
+    .gl-ob-admin-greeting .gl-ag-text{color:var(--text-secondary,#64748b);font-size:14px;line-height:1.5}
     .gl-ob-admin-greeting video{width:100%;max-width:320px;border-radius:12px;margin-top:10px}
-    .gl-onboard-header p{color:var(--text-secondary,#94A3B8)!important}
-    .gl-bmsg-ai{color:var(--text-primary,#E2E8F0)!important}
-    .gl-bmsg-ai strong,.gl-bmsg-ai b{color:#fff!important;font-weight:600}
-    .gl-bmsg-ai em{color:var(--text-secondary,#CBD5E1)!important}
+    .gl-onboard-header p{color:var(--text-secondary,#64748b)!important}
+    .gl-bmsg-ai{color:var(--text-primary,#1e293b)!important}
+    .gl-bmsg-ai strong,.gl-bmsg-ai b{color:var(--text-primary,#0f172a)!important;font-weight:600}
+    .gl-bmsg-ai em{color:var(--text-secondary,#475569)!important}
     .gl-bmsg-ai ul,.gl-bmsg-ai ol{margin:8px 0 8px 18px;padding:0}
     .gl-bmsg-ai li{margin:4px 0;line-height:1.5}
-    .gl-onboard-chip{color:var(--text-primary,#E2E8F0)!important;border-color:var(--accent,#3B82F6)!important}
+    .gl-onboard-chip{color:var(--text-primary,#1e293b)!important;border-color:var(--accent,#3B82F6)!important}
     .gl-onboard-chip:hover{background:var(--accent,#3B82F6)!important;color:#fff!important}
-    .gl-ob-or{text-align:center;color:var(--text-muted,#64748B);font-size:13px;margin:10px 0 6px;opacity:.7}
+    .gl-ob-or{text-align:center;color:var(--text-muted,#94a3b8);font-size:13px;margin:10px 0 6px;opacity:.7}
     .gl-ob-input-row{display:flex;gap:8px;padding:0 16px 12px;align-items:center}
-    .gl-ob-input-row input{flex:1;padding:12px 14px;border-radius:12px;border:1px solid var(--border,#334155);background:var(--bg-tertiary,#1E293B);color:var(--text-primary,#E2E8F0);font-size:15px;outline:none}
+    .gl-ob-input-row input{flex:1;padding:12px 14px;border-radius:12px;border:1px solid var(--border,#e2e8f0);background:var(--bg-primary,#fff);color:var(--text-primary,#1e293b);font-size:15px;outline:none}
     .gl-ob-input-row input:focus{border-color:var(--accent,#3B82F6)}
-    .gl-ob-input-row input::placeholder{color:var(--text-muted,#64748B)}
+    .gl-ob-input-row input::placeholder{color:var(--text-muted,#94a3b8)}
     .gl-ob-send{width:44px;height:44px;border-radius:50%;border:none;background:var(--accent,#3B82F6);color:#fff;font-size:18px;cursor:pointer;flex-shrink:0;display:flex;align-items:center;justify-content:center}
-    .gl-ob-mic{width:44px;height:44px;border-radius:50%;border:none;background:var(--bg-tertiary,#334155);color:var(--text-primary,#fff);font-size:18px;cursor:pointer;flex-shrink:0;display:flex;align-items:center;justify-content:center}
-    .gl-ob-mic.recording{background:#EF4444;animation:gl-pulse 1s infinite}
+    .gl-ob-mic{width:44px;height:44px;border-radius:50%;border:1px solid var(--border,#e2e8f0);background:var(--bg-secondary,#f1f5f9);color:var(--text-primary,#1e293b);font-size:18px;cursor:pointer;flex-shrink:0;display:flex;align-items:center;justify-content:center}
+    .gl-ob-mic.recording{background:#EF4444;color:#fff;animation:gl-pulse 1s infinite}
     @keyframes gl-pulse{0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,.4)}50%{box-shadow:0 0 0 10px rgba(239,68,68,0)}}
-    .gl-ob-reset{display:inline-block;margin-top:12px;font-size:13px;color:var(--text-muted,#64748B);cursor:pointer;text-decoration:underline;text-align:center;width:100%}
+    .gl-ob-reset{display:inline-block;margin-top:12px;font-size:13px;color:var(--text-muted,#94a3b8);cursor:pointer;text-decoration:underline;text-align:center;width:100%}
     .gl-ob-reset:hover{color:var(--accent,#3B82F6)}
     </style>`;
 
@@ -106,7 +110,7 @@ Router.add('/onboarding', async function PageOnboardingV3(_, el) {
     }
 
     function showLoading(text = 'Denke nach...') {
-        inter.innerHTML = `<div style="text-align:center;padding:20px"><div class="spinner-sm" style="display:inline-block;margin-right:8px"></div><span style="color:var(--text-muted,#94A3B8)">${text}</span></div>`;
+        inter.innerHTML = `<div style="text-align:center;padding:20px"><div class="spinner-sm" style="display:inline-block;margin-right:8px"></div><span style="color:var(--text-muted,#64748b)">${text}</span></div>`;
     }
 
     // V3: Verbesserung 3 — Plan-Transition mit Animation
