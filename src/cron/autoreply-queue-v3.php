@@ -1,6 +1,12 @@
 <?php
 /**
- * processAutoReplyQueue v4.0 — Targeted Expert Replies
+ * processAutoReplyQueue v4.1 — Targeted Expert Replies
+ * v4.1 (2026-06-02): FIX KI-Coach-Name. Standard-Pfad baute "KI-Assistent von
+ *      {Vorname}" faelschlich aus author_first_name/author_name -> das ist der
+ *      MEMBER (c.user_id), nicht der Admin. Ergebnis: "KI-Assistent von Markus".
+ *      Jetzt wird der Vorname ueber adminFirstName($db, $adminId) aus dem
+ *      Admin-User gezogen -> immer "KI-Assistent von {Admin}". fake_member_id
+ *      bleibt NULL, is_ai_reply=1 (Coach+KI-Badge), Avatar = Coach-Foto.
  * v4.0 (2026-05-30): Standard-Pfad reicht jetzt comment_id an buildAiReply durch,
  *      damit der Parent-Kommentar-Kontext gezogen wird (verhindert erfundene
  *      Listen bei Rueckfragen wie "erklaer step 3"). Targeted-Pfad zieht den
@@ -22,6 +28,19 @@
  * v3.4: + CommentNotificationService
  * v3.3: FIX display_name_override for fake member comments
  */
+
+/**
+ * v4.1: Vorname des Admin/Coaches dieser Webapp -> "KI-Assistent von {Admin}".
+ */
+function adminFirstName(\Glulando\Core\Database $db, int $adminId): string
+{
+    $a = $db->queryOne("SELECT first_name, name FROM users WHERE id = ?", [$adminId]);
+    if (!$a) return 'Coach';
+    $first = trim(($a->first_name ?? '') ?: '');
+    if ($first !== '') return $first;
+    $name = trim($a->name ?? '');
+    return $name !== '' ? (explode(' ', $name)[0] ?: 'Coach') : 'Coach';
+}
 
 function processAutoReplyQueueV3(\Glulando\Core\Database $db): void
 {
@@ -113,9 +132,8 @@ function processAutoReplyQueueV3(\Glulando\Core\Database $db): void
             $adminId = \Glulando\Controllers\CommunityAiController::getAdminId($item->webapp_id);
             if (!$adminId) { $db->execute("UPDATE comment_auto_reply_queue SET status = 'skipped', processed_at = NOW() WHERE id = ?", [$item->id]); $skip++; continue; }
 
-            // v3.9: KI-Coach-Identitaet statt Klarname.
-            $coachFirst = trim(($item->author_first_name ?? '') ?: ($item->author_name ?? '')) ?: 'Coach';
-            $aiCoachName = 'KI-Assistent von ' . $coachFirst;
+            // v4.1: KI-Coach-Identitaet vom ADMIN, nicht vom Member.
+            $aiCoachName = 'KI-Assistent von ' . adminFirstName($db, (int)$adminId);
 
             $newCommentId = $db->insert("INSERT INTO comments (post_id, user_id, parent_id, content, display_name_override, is_ai_reply, created_at) VALUES (?, ?, ?, ?, ?, 1, NOW())", [$item->post_id, $adminId, $item->comment_id, $reply, $aiCoachName]);
             $db->execute("UPDATE posts SET comments_count = comments_count + 1, last_activity_at = NOW() WHERE id = ?", [$item->post_id]);
