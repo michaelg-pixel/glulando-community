@@ -1,5 +1,5 @@
 /**
- * glulando — Admin Courses v1.5
+ * glulando — Admin Courses v1.6
  *
  * Verwaltung von Videokursen + Bundles fuer Admins.
  * Gating: video_courses Add-On (DS24-Produkt 75457, 777€).
@@ -9,6 +9,9 @@
  * Detail-Editor: /admin/courses/{id}/edit  → admin-course-editor.js
  * Mobile-optimiert
  *
+ * v1.6 (Jun 2026): Thank-You-URL haengt zusaetzlich &email=[EMAIL] an
+ *                  (race-fester Fallback im CourseThankYouController v1.7,
+ *                  wenn DS24-Redirect schneller ist als der IPN).
  * v1.5 (Jun 2026): FIX DS24-Platzhalter-Syntax — eckige Klammern [ORDER_ID]
  *                  statt {order_id}. DS24 ersetzt nur [ORDER_ID]; {order_id}
  *                  blieb wörtlich stehen → Käufer landete auf "Link ungültig".
@@ -41,14 +44,15 @@ Router.add('/admin/courses', async function PageAdminCourses(_, el) {
     // Helper: Auto-Thank-You-URL aus Slug bauen — inkl. [ORDER_ID]-Platzhalter,
     // damit DS24 die Bestellnummer durchreicht und der Käufer per Auto-Login
     // direkt in den Kurs gelangt (statt auf /login zu landen).
-    const autoThankUrl = (slug) => slug ? `${location.protocol}//${location.host}/kurs/danke/${slug}?order_id=[ORDER_ID]` : '';
-    // Stellt sicher, dass eine (evtl. alt gespeicherte) URL den Platzhalter hat.
-    // DS24 nutzt eckige Klammern: [ORDER_ID]. Alte {order_id}-Werte werden migriert.
+    const autoThankUrl = (slug) => slug ? `${location.protocol}//${location.host}/kurs/danke/${slug}?order_id=[ORDER_ID]&email=[EMAIL]` : '';
+    // Stellt sicher, dass eine (evtl. alt gespeicherte) URL die Platzhalter hat.
+    // DS24 nutzt eckige Klammern: [ORDER_ID]/[EMAIL]. Alte {order_id}-Werte werden migriert.
     const ensureOrderParam = (url) => {
         if (!url) return url;
         url = url.replace(/order_id=\{order_id\}/gi, 'order_id=[ORDER_ID]');
-        if (/[?&]order_id=/.test(url)) return url;
-        return url + (url.includes('?') ? '&' : '?') + 'order_id=[ORDER_ID]';
+        if (!/[?&]order_id=/.test(url)) url += (url.includes('?') ? '&' : '?') + 'order_id=[ORDER_ID]';
+        if (!/[?&]email=/.test(url)) url += '&email=[EMAIL]';
+        return url;
     };
 
     const render = async () => {
@@ -199,7 +203,7 @@ Router.add('/admin/courses', async function PageAdminCourses(_, el) {
                     style="flex:1;border:none;background:transparent;font-size:12px;font-family:monospace;padding:4px;color:var(--text);min-width:0;outline:none">
                 <button class="btn btn-ghost ${inputId}-copy" type="button" style="padding:6px 10px;font-size:12px;white-space:nowrap;flex-shrink:0">📋 Kopieren</button>
             </div>
-            <p class="text-xs text-muted" style="margin:6px 0 0">Kopiere diese URL und trage sie in deinem DS24-Produkt unter „Thank-You-URL" ein. Den Platzhalter <code>[ORDER_ID]</code> ersetzt DS24 automatisch.</p>
+            <p class="text-xs text-muted" style="margin:6px 0 0">Kopiere diese URL und trage sie in deinem DS24-Produkt unter „Thank-You-URL" ein. Die Platzhalter <code>[ORDER_ID]</code> und <code>[EMAIL]</code> ersetzt DS24 automatisch.</p>
             <input type="hidden" id="${inputId}" value="${H.esc(displayUrl)}">
         </div>`;
     }
