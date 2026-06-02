@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Course Thank You Controller v2.0
+ * glulando.de — Course Thank You Controller v2.1
  *
  * Oeffentliche Dankesseite nach DS24-Kauf eines Kurses/Bundles.
  *  - URL: /kurs/danke/{slug}?token={token}     (Mail-Backup mit echtem Token)
@@ -10,6 +10,13 @@
  *  - Generiert JWT fuer Auto-Login + leitet auf Player weiter.
  *  - Rendert HTML-Seite mit Pflicht-Hinweis "Abbuchung durch Digistore24 GmbH".
  *
+ * v2.1 (Jun 2026): acceptConsent setzt tos_accepted_at ZUERST und idempotent
+ *                  (COALESCE), bevor consent_log geschrieben wird. Vorher konnte
+ *                  ein Fehler NACH dem Logging dazu fuehren, dass consent_log
+ *                  voll war, tos_accepted_at aber NULL blieb -> User landete bei
+ *                  jedem erneuten Aufruf wieder im Consent-/Login-Loop
+ *                  ("Zugangs-Link abgelaufen"). Reihenfolge umgestellt, der
+ *                  kritische Flag-Write passiert jetzt garantiert zuerst.
  * v2.0 (Jun 2026): buildPlayerUrl baut ECHTEN Pfad (/courses/slug/learn?token=)
  *                  statt Hash (#/courses/...). Frontend nutzt History-Routing
  *                  -> Hash-URL landete auf "/" -> Login-Redirect. Token wird
@@ -168,17 +175,22 @@ class CourseThankYouController
         $ip  = $this->clientIp();
         $ua  = mb_substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 500);
 
+        // v2.1: tos_accepted_at ZUERST setzen (kritischer Flag-Write, idempotent
+        // via COALESCE). Sonst kann ein Fehler NACH dem consent_log-Schreiben
+        // dazu fuehren, dass das Log voll ist, tos_accepted_at aber NULL bleibt
+        // -> User landet bei jedem erneuten Aufruf wieder im Consent-/Login-Loop
+        // ("Zugangs-Link abgelaufen"). Reihenfolge bewusst vor logConsent.
+        $this->db->execute(
+            "UPDATE users SET tos_accepted_at = COALESCE(tos_accepted_at, NOW()), registration_ip = COALESCE(registration_ip, ?) WHERE id = ?",
+            [$ip, $uid]
+        );
+
         $this->logConsent($uid, $tid, 'tos', '1.0', $ip, $ua);
         $this->logConsent($uid, $tid, 'datenschutz', '1.0', $ip, $ua);
         $this->logConsent($uid, $tid, 'ai_disclosure', '1.0', $ip, $ua);
         $this->logConsent($uid, $tid, 'ai_profiling', '1.0', $ip, $ua);
         if (!empty($in['marketing'])) $this->logConsent($uid, $tid, 'marketing_email', '1.0', $ip, $ua);
         if (!empty($in['push']))      $this->logConsent($uid, $tid, 'push', '1.0', $ip, $ua);
-
-        $this->db->execute(
-            "UPDATE users SET tos_accepted_at = NOW(), registration_ip = COALESCE(registration_ip, ?) WHERE id = ?",
-            [$ip, $uid]
-        );
 
         $this->ensureMembership($uid, (int)$entity['webapp_id']);
 
