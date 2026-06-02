@@ -1,9 +1,38 @@
 /**
- * glulando — Admin Home Community Delete v1.2
+ * glulando — Admin Home Community Delete v1.3
+ * v1.3: System-geschuetzte Communities (is_system_protected=1) bekommen
+ *       KEINEN Trash-Button mehr (an der Quelle, statt nachtraeglich zu
+ *       entfernen — behebt Race-Condition mit system-protected.js).
  * v1.2: Fix — API.del() statt API.delete() (korrekte Methode in app.js)
  */
 (function(){
 'use strict';
+
+/* ── System-geschuetzte Communities (kein Trash-Button) ── */
+var PROTECTED = new Set();
+var protectedLoaded = false;
+
+async function loadProtected() {
+    if (protectedLoaded) return;
+    if (Array.isArray(window.__protectedWebappIds)) {
+        window.__protectedWebappIds.forEach(function(x){ PROTECTED.add(parseInt(x)); });
+    }
+    if (typeof window.API !== 'undefined' && API.get) {
+        try {
+            var data = await API.get('/admin/communities');
+            (data?.communities || []).forEach(function(c){
+                if (parseInt(c.is_system_protected) === 1) PROTECTED.add(parseInt(c.id));
+            });
+            protectedLoaded = true;
+        } catch(e){}
+    }
+}
+function isProtected(id){
+    if (Array.isArray(window.__protectedWebappIds)) {
+        window.__protectedWebappIds.forEach(function(x){ PROTECTED.add(parseInt(x)); });
+    }
+    return PROTECTED.has(parseInt(id));
+}
 
 /* ── Confirm-Dialog ── */
 function confirmDelete(name, onConfirm) {
@@ -35,6 +64,10 @@ function confirmDelete(name, onConfirm) {
 
 /* ── API-Delete + Reload ── */
 async function deleteCommunity(id, name) {
+    if (isProtected(id)) {
+        if (typeof Toast !== 'undefined') Toast.warning('System-gesch\u00fctzt: Diese Community kann nicht entfernt werden.');
+        return;
+    }
     try {
         await API.del('/admin/communities/' + id);
         if (typeof Toast !== 'undefined') Toast.success('"' + name + '" entfernt.');
@@ -52,6 +85,7 @@ async function reloadSidebar() {
         var data = await API.get('/admin/communities');
         var coms = data?.communities || [];
         var activeId = data?.active_webapp_id;
+        coms.forEach(function(c){ if (parseInt(c.is_system_protected) === 1) PROTECTED.add(parseInt(c.id)); });
         list.innerHTML = coms.map(function(c){
             var on = c.id == activeId, col = c.primary_color || '#6b7280';
             return '<div class="ask-com'+(on?' on':'')+'" data-wid="'+c.id+'" style="'+(on?'border-left-color:'+col:'')+'">'+
@@ -79,6 +113,8 @@ function patchSidebarItems() {
         if (item.querySelector('.ahcd-trash')) return;
 
         var id   = parseInt(item.dataset.wid);
+        if (isProtected(id)) return;  // v1.3: kein Trash fuer geschuetzte Communities
+
         var name = item.querySelector('[style*="font-weight:600"]')?.textContent?.trim()
                 || item.querySelector('div > div')?.textContent?.trim()
                 || 'Community';
@@ -118,6 +154,8 @@ function patchMobileSheet() {
     sheet.querySelectorAll('.ahcm-item').forEach(function(item) {
         if (item.querySelector('.ahcdm-trash')) return;
         var id   = parseInt(item.dataset.id);
+        if (isProtected(id)) return;  // v1.3: kein Trash fuer geschuetzte Communities
+
         var name = item.querySelector('.ahcm-name')?.textContent?.trim() || 'Community';
 
         var btn = document.createElement('button');
@@ -140,6 +178,7 @@ function patchMobileSheet() {
 }
 
 /* ── Watch ── */
+loadProtected();
 new MutationObserver(function(){
     if (location.pathname === '/admin/home') {
         patchSidebarItems();
