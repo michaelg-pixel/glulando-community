@@ -1,5 +1,9 @@
 /**
- * glulando — Admin Home Mobile Community Switcher v1.2
+ * glulando — Admin Home Mobile Community Switcher v1.3
+ * v1.3: renderList() setzt data-protected="1" auf .ahcm-item fuer
+ *       system-geschuetzte Communities (is_system_protected=1), damit der
+ *       Delete-Patch den Trash-Button zuverlaessig ueberspringt (inline,
+ *       kein Timing-Problem).
  * v1.2: PERFORMANCE — setInterval(400ms) + body-MO subtree:true entfernt.
  *       Stattdessen: route-aware Bootstrap mit auto-disconnect MO auf
  *       gezieltes #ask-coms-Container (oder body als Fallback nur bis
@@ -171,8 +175,9 @@ function renderList(el, communities, activeId){
     }
     el.innerHTML = communities.map(function(c){
         var on = c.id == activeId, color = c.primary_color || '#6b7280';
+        var prot = parseInt(c.is_system_protected) === 1 ? ' data-protected="1"' : '';
         var av = c.logo_url ? '<img src="'+H.esc(c.logo_url)+'">' : (c.emoji || c.name.charAt(0));
-        return '<div class="ahcm-item'+(on?' active':'')+'" data-id="'+c.id+'">' +
+        return '<div class="ahcm-item'+(on?' active':'')+'" data-id="'+c.id+'"'+prot+'>' +
             '<div class="ahcm-av" style="background:'+color+'20;color:'+color+'">'+av+'</div>' +
             '<div class="ahcm-info"><div class="ahcm-name">'+H.esc(c.name)+'</div>' +
             '<div class="ahcm-meta">'+(c.member_count||0)+' Members</div></div>' +
