@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Course Thank You Controller v1.8
+ * glulando.de — Course Thank You Controller v1.9
  *
  * Oeffentliche Dankesseite nach DS24-Kauf eines Kurses/Bundles.
  *  - URL: /kurs/danke/{slug}?token={token}     (Mail-Backup mit echtem Token)
@@ -10,6 +10,9 @@
  *  - Generiert JWT fuer Auto-Login + leitet auf Player weiter.
  *  - Rendert HTML-Seite mit Pflicht-Hinweis "Abbuchung durch Digistore24 GmbH".
  *
+ * v1.9 (Jun 2026): liest DS24-Parameter buyer_email (unverschluesselt, wenn
+ *                  "Bestelldaten anhaengen" aktiv) -> Email-Fallback greift
+ *                  sofort ohne [CUSTOMER_EMAIL]-Platzhalter.
  * v1.8 (Jun 2026): + Retry in findUserByOrder gegen Race Condition. DS24-Redirect
  *                  kommt oft Sekunden VOR dem IPN; jetzt bis 4x mit 700ms Pause
  *                  geprueft (max ~2.8s), bevor "Link ungueltig" erscheint.
@@ -46,7 +49,10 @@ class CourseThankYouController
         $slug  = (string)($params['slug'] ?? '');
         $token = (string)($_GET['token'] ?? '');
         $orderId = trim((string)($_GET['order_id'] ?? ''));
-        $email   = trim((string)($_GET['email'] ?? ''));
+        // v1.9: DS24 haengt bei aktivem "Bestelldaten anhaengen" buyer_email
+        // (unverschluesselt) an. Bevorzugt nutzen; ?email= ist Fallback fuer
+        // manuell gesetzte [CUSTOMER_EMAIL]-Platzhalter.
+        $email = trim((string)($_GET['buyer_email'] ?? $_GET['email'] ?? ''));
 
         $courseOrBundle = $this->loadEntity($slug);
         if (!$courseOrBundle) {
@@ -119,7 +125,7 @@ class CourseThankYouController
         $slug    = (string)($in['slug'] ?? '');
         $token   = (string)($in['token'] ?? '');
         $orderId = trim((string)($in['order_id'] ?? ''));
-        $email   = trim((string)($in['email'] ?? ''));
+        $email   = trim((string)($in['buyer_email'] ?? $in['email'] ?? ''));
 
         $entity = $this->loadEntity($slug);
         if (!$entity || $entity['kind'] !== 'course') { Response::error('Kurs nicht gefunden', 404); return; }
