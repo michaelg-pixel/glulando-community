@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Mail Service v2.7.1
+ * glulando.de — Mail Service v2.7.2
+ * v2.7.2: curl_close() entfernt (seit PHP 8.0 wirkungslos, seit 8.5 deprecated
+ *         -> erzeugte bei jedem Versand eine Warning im php-error.log).
  * v2.7.1: Bugfix sendAffiliateConfirmation Headline — \u{2713} muss in
  *         doppelten Anfuehrungszeichen stehen (PHP 7+ Escape-Syntax).
  * v2.7: Footer komplett ueberarbeitet (DSGVO/UWG-Compliance):
@@ -364,7 +366,7 @@ class MailService
     {
         $ch = curl_init($this->baseUrl . $endpoint);
         curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => json_encode($data), CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 15, CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_HTTPHEADER => ['Content-Type: application/json'], CURLOPT_USERPWD => "{$this->apiKey}:{$this->apiSecret}"]);
-        $body = curl_exec($ch); $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE); $error = curl_error($ch); curl_close($ch);
+        $body = curl_exec($ch); $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE); $error = curl_error($ch);
         if ($error) { error_log("MailService cURL: {$error}"); return false; }
         if ($httpCode >= 400) { $d = json_decode($body, true); error_log("MailService ({$httpCode}): " . ($d['Messages'][0]['Errors'][0]['ErrorMessage'] ?? "HTTP {$httpCode}")); return false; }
         return true;
