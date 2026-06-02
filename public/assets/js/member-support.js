@@ -1,7 +1,8 @@
 /**
- * glulando — Member Support v3.0
+ * glulando — Member Support v3.1
  * Bessere UX: Formular statt prompt(), Chat-Detail, Kategorien, mobil-optimiert
- * v3.0: FAQ als aufklappbares Accordion (mehr Fragen, mobil sauber)
+ * v3.1: FAQ-Accordion ohne H.esc (statische Texte) + ASCII-Bindestriche
+ *       -> robust gegen H-Ladezeitpunkt / Encoding-Probleme
  */
 
 async function PageSupportV2(_, el) {
@@ -21,29 +22,30 @@ async function PageSupportV2(_, el) {
     }
 
     // ─── FAQ DATA (Lite-Modell, keine Credits) ───
+    // Statische Texte (keine User-Eingaben) -> kein H.esc noetig.
     const FAQS = [
-        { q: 'Wie kontaktiere ich meinen Coach?', a: 'Im KI-Coach Chat oder direkt über einen Beitrag in der Community.' },
-        { q: 'Wo finde ich meine Kurse?', a: 'Unter "Kurse" im Menü findest du alle für dich freigeschalteten Inhalte und kannst dort weiterlernen.' },
-        { q: 'Wie sammle ich Punkte?', a: 'Durch Aktivität in der Community – Beiträge schreiben, kommentieren und reagieren. Deinen Punktestand siehst du unter "Belohnungen".' },
-        { q: 'Wofür kann ich meine Punkte einlösen?', a: 'Unter "Belohnungen" siehst du alle verfügbaren Prämien und Perks, die du mit deinen Punkten freischalten kannst.' },
-        { q: 'Wie aktiviere ich Push-Benachrichtigungen?', a: 'Unter "Profil" → Benachrichtigungen kannst du Push aktivieren und auswählen, worüber du informiert werden möchtest.' },
-        { q: 'Wie ändere ich mein Passwort?', a: 'Unter "Profil" in den Einstellungen findest du die Option zum Ändern deines Passworts.' },
-        { q: 'Wie ändere ich meine Profildaten?', a: 'Unter "Profil" kannst du Name, Avatar und weitere Angaben jederzeit anpassen.' },
-        { q: 'Wie exportiere ich meine Daten?', a: 'Unter "Profil" kannst du einen Export deiner persönlichen Daten anfordern (DSGVO).' },
-        { q: 'Wie lösche ich mein Konto?', a: 'Unter "Profil" → Konto löschen. Der Vorgang ist DSGVO-konform; nach einer kurzen Bedenkzeit werden deine Daten entfernt.' },
-        { q: 'Warum sehe ich KI-Hinweise an Beiträgen?', a: 'Inhalte unserer KI-Experten werden transparent gekennzeichnet – so erfüllen wir die Vorgaben des EU AI Act.' },
-        { q: 'Was bedeutet der Werbehinweis?', a: 'Beiträge mit Produkt- oder Affiliate-Links werden als Werbung markiert, damit alles transparent bleibt.' },
-        { q: 'Meine Frage ist nicht dabei – was tun?', a: 'Erstelle einfach oben eine neue Anfrage. Unsere KI antwortet meist sofort, bei Bedarf übernimmt das Support-Team.' }
+        { q: 'Wie kontaktiere ich meinen Coach?', a: 'Im KI-Coach Chat oder direkt ueber einen Beitrag in der Community.' },
+        { q: 'Wo finde ich meine Kurse?', a: 'Unter "Kurse" im Menue findest du alle fuer dich freigeschalteten Inhalte und kannst dort weiterlernen.' },
+        { q: 'Wie sammle ich Punkte?', a: 'Durch Aktivitaet in der Community: Beitraege schreiben, kommentieren und reagieren. Deinen Punktestand siehst du unter "Belohnungen".' },
+        { q: 'Wofuer kann ich meine Punkte einloesen?', a: 'Unter "Belohnungen" siehst du alle verfuegbaren Praemien und Perks, die du mit deinen Punkten freischalten kannst.' },
+        { q: 'Wie aktiviere ich Push-Benachrichtigungen?', a: 'Unter "Profil" - Benachrichtigungen kannst du Push aktivieren und auswaehlen, worueber du informiert werden moechtest.' },
+        { q: 'Wie aendere ich mein Passwort?', a: 'Unter "Profil" in den Einstellungen findest du die Option zum Aendern deines Passworts.' },
+        { q: 'Wie aendere ich meine Profildaten?', a: 'Unter "Profil" kannst du Name, Avatar und weitere Angaben jederzeit anpassen.' },
+        { q: 'Wie exportiere ich meine Daten?', a: 'Unter "Profil" kannst du einen Export deiner persoenlichen Daten anfordern (DSGVO).' },
+        { q: 'Wie loesche ich mein Konto?', a: 'Unter "Profil" - Konto loeschen. Der Vorgang ist DSGVO-konform; nach einer kurzen Bedenkzeit werden deine Daten entfernt.' },
+        { q: 'Warum sehe ich KI-Hinweise an Beitraegen?', a: 'Inhalte unserer KI-Experten werden transparent gekennzeichnet, so erfuellen wir die Vorgaben des EU AI Act.' },
+        { q: 'Was bedeutet der Werbehinweis?', a: 'Beitraege mit Produkt- oder Affiliate-Links werden als Werbung markiert, damit alles transparent bleibt.' },
+        { q: 'Meine Frage ist nicht dabei - was tun?', a: 'Erstelle einfach oben eine neue Anfrage. Unsere KI antwortet meist sofort, bei Bedarf uebernimmt das Support-Team.' }
     ];
 
     function faqAccordion() {
         const items = FAQS.map((f, i) => `
             <div class="faq-item" style="border-bottom:1px solid #DBEAFE;">
                 <button class="faq-q" data-faq="${i}" style="width:100%;text-align:left;background:none;border:none;cursor:pointer;padding:14px 4px;display:flex;justify-content:space-between;align-items:center;gap:10px;font-family:inherit;color:inherit;">
-                    <span class="font-semibold text-sm">${H.esc(f.q)}</span>
-                    <span class="faq-chevron text-muted" style="flex-shrink:0;transition:transform .2s;">▾</span>
+                    <span class="font-semibold text-sm">${f.q}</span>
+                    <span class="faq-chevron text-muted" style="flex-shrink:0;transition:transform .2s;">&#9662;</span>
                 </button>
-                <div class="faq-a text-sm text-muted" style="display:none;padding:0 4px 14px;line-height:1.65;">${H.esc(f.a)}</div>
+                <div class="faq-a text-sm text-muted" style="display:none;padding:0 4px 14px;line-height:1.65;">${f.a}</div>
             </div>`).join('');
 
         return `
