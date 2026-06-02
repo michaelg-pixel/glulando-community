@@ -1,7 +1,7 @@
 /**
- * glulando — Member Support v2.1
+ * glulando — Member Support v3.0
  * Bessere UX: Formular statt prompt(), Chat-Detail, Kategorien, mobil-optimiert
- * v2.1: FAQ auf Lite-Modell aktualisiert (keine Credits mehr), mehr Fragen
+ * v3.0: FAQ als aufklappbares Accordion (mehr Fragen, mobil sauber)
  */
 
 async function PageSupportV2(_, el) {
@@ -18,6 +18,54 @@ async function PageSupportV2(_, el) {
         const data = await API.get('/support/tickets');
         tickets = data?.tickets || [];
         if (currentView === 'list') renderList();
+    }
+
+    // ─── FAQ DATA (Lite-Modell, keine Credits) ───
+    const FAQS = [
+        { q: 'Wie kontaktiere ich meinen Coach?', a: 'Im KI-Coach Chat oder direkt über einen Beitrag in der Community.' },
+        { q: 'Wo finde ich meine Kurse?', a: 'Unter "Kurse" im Menü findest du alle für dich freigeschalteten Inhalte und kannst dort weiterlernen.' },
+        { q: 'Wie sammle ich Punkte?', a: 'Durch Aktivität in der Community – Beiträge schreiben, kommentieren und reagieren. Deinen Punktestand siehst du unter "Belohnungen".' },
+        { q: 'Wofür kann ich meine Punkte einlösen?', a: 'Unter "Belohnungen" siehst du alle verfügbaren Prämien und Perks, die du mit deinen Punkten freischalten kannst.' },
+        { q: 'Wie aktiviere ich Push-Benachrichtigungen?', a: 'Unter "Profil" → Benachrichtigungen kannst du Push aktivieren und auswählen, worüber du informiert werden möchtest.' },
+        { q: 'Wie ändere ich mein Passwort?', a: 'Unter "Profil" in den Einstellungen findest du die Option zum Ändern deines Passworts.' },
+        { q: 'Wie ändere ich meine Profildaten?', a: 'Unter "Profil" kannst du Name, Avatar und weitere Angaben jederzeit anpassen.' },
+        { q: 'Wie exportiere ich meine Daten?', a: 'Unter "Profil" kannst du einen Export deiner persönlichen Daten anfordern (DSGVO).' },
+        { q: 'Wie lösche ich mein Konto?', a: 'Unter "Profil" → Konto löschen. Der Vorgang ist DSGVO-konform; nach einer kurzen Bedenkzeit werden deine Daten entfernt.' },
+        { q: 'Warum sehe ich KI-Hinweise an Beiträgen?', a: 'Inhalte unserer KI-Experten werden transparent gekennzeichnet – so erfüllen wir die Vorgaben des EU AI Act.' },
+        { q: 'Was bedeutet der Werbehinweis?', a: 'Beiträge mit Produkt- oder Affiliate-Links werden als Werbung markiert, damit alles transparent bleibt.' },
+        { q: 'Meine Frage ist nicht dabei – was tun?', a: 'Erstelle einfach oben eine neue Anfrage. Unsere KI antwortet meist sofort, bei Bedarf übernimmt das Support-Team.' }
+    ];
+
+    function faqAccordion() {
+        const items = FAQS.map((f, i) => `
+            <div class="faq-item" style="border-bottom:1px solid #DBEAFE;">
+                <button class="faq-q" data-faq="${i}" style="width:100%;text-align:left;background:none;border:none;cursor:pointer;padding:14px 4px;display:flex;justify-content:space-between;align-items:center;gap:10px;font-family:inherit;color:inherit;">
+                    <span class="font-semibold text-sm">${H.esc(f.q)}</span>
+                    <span class="faq-chevron text-muted" style="flex-shrink:0;transition:transform .2s;">▾</span>
+                </button>
+                <div class="faq-a text-sm text-muted" style="display:none;padding:0 4px 14px;line-height:1.65;">${H.esc(f.a)}</div>
+            </div>`).join('');
+
+        return `
+        <div class="card mt-6" style="background:linear-gradient(135deg,#F8FAFC,#EFF6FF);border:1px solid #DBEAFE;">
+            <div style="padding:18px 20px;">
+                <h3 style="margin:0 0 6px;font-size:15px;">💡 Häufige Fragen</h3>
+                <div id="faq-list">${items}</div>
+            </div>
+        </div>`;
+    }
+
+    function bindFaq(root) {
+        root.querySelectorAll('.faq-q').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const item = btn.closest('.faq-item');
+                const ans = item.querySelector('.faq-a');
+                const chev = btn.querySelector('.faq-chevron');
+                const isOpen = ans.style.display === 'block';
+                ans.style.display = isOpen ? 'none' : 'block';
+                if (chev) chev.style.transform = isOpen ? 'rotate(0deg)' : 'rotate(180deg)';
+            });
+        });
     }
 
     // ─── LIST VIEW ───
@@ -54,26 +102,14 @@ async function PageSupportV2(_, el) {
         </div>` : ''}
         `}
 
-        <div class="card mt-6" style="background:linear-gradient(135deg,#F8FAFC,#EFF6FF);border:1px solid #DBEAFE;">
-            <div style="padding:20px 24px;">
-                <h3 style="margin:0 0 10px;font-size:15px;">💡 Häufige Fragen</h3>
-                <div class="text-sm text-muted" style="line-height:1.8;">
-                    <strong>Wie kontaktiere ich meinen Coach?</strong> → Im KI-Coach Chat oder direkt in der Community.<br>
-                    <strong>Wo finde ich meine Kurse?</strong> → Unter "Kurse" im Menü findest du alle freigeschalteten Inhalte.<br>
-                    <strong>Wie sammle ich Punkte?</strong> → Durch Aktivität in der Community (Beiträge, Kommentare, Reaktionen) unter "Belohnungen".<br>
-                    <strong>Wie aktiviere ich Push-Benachrichtigungen?</strong> → Unter "Profil" → Benachrichtigungen.<br>
-                    <strong>Wie ändere ich mein Passwort?</strong> → Unter "Profil" in den Einstellungen.<br>
-                    <strong>Wie lösche ich mein Konto?</strong> → Unter "Profil" → Konto löschen (DSGVO-konform).<br>
-                    <strong>Warum sehe ich KI-Hinweise?</strong> → Inhalte unserer KI-Experten sind transparent gekennzeichnet (EU AI Act).
-                </div>
-            </div>
-        </div>`;
+        ${faqAccordion()}`;
 
         root.querySelectorAll('.support-ticket-card').forEach(c => {
             c.addEventListener('click', () => { selectedId = parseInt(c.dataset.id); renderDetail(); });
         });
         document.getElementById('new-ticket-btn')?.addEventListener('click', renderNewForm);
         document.getElementById('new-ticket-btn2')?.addEventListener('click', renderNewForm);
+        bindFaq(root);
     }
 
     function ticketCard(t) {
