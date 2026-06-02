@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Course Thank You Controller v1.7
+ * glulando.de — Course Thank You Controller v1.8
  *
  * Oeffentliche Dankesseite nach DS24-Kauf eines Kurses/Bundles.
  *  - URL: /kurs/danke/{slug}?token={token}     (Mail-Backup mit echtem Token)
@@ -10,7 +10,10 @@
  *  - Generiert JWT fuer Auto-Login + leitet auf Player weiter.
  *  - Rendert HTML-Seite mit Pflicht-Hinweis "Abbuchung durch Digistore24 GmbH".
  *
- * v1.7 (Jun 2026): + Email-Fallback (race-fest). Wenn der DS24-Redirect schneller
+ * v1.8 (Jun 2026): + Retry in findUserByOrder gegen Race Condition. DS24-Redirect
+ *                  kommt oft Sekunden VOR dem IPN; jetzt bis 4x mit 700ms Pause
+ *                  geprueft (max ~2.8s), bevor "Link ungueltig" erscheint.
+ * v1.7 (Jun 2026): + Email-Fallback (race-fest, sekundaer). Wenn der DS24-Redirect schneller
  *                  ist als der IPN-Webhook, existiert die order_id im Enrollment
  *                  noch nicht -> "Link ungueltig". Loesung: zusaetzlich ueber
  *                  ?email={email}+course_id aufloesen. Sicher, weil ein AKTIVES
@@ -225,18 +228,24 @@ class CourseThankYouController
     /**
      * v1.4: Findet den frisch enrollten User ueber die DS24-order_id und Kurs.
      * v1.5: + tos_accepted_at fuer das Consent-Gate.
+     * v1.8: + Retry. Der DS24-Browser-Redirect kommt oft Sekunden VOR dem
+     *       IPN-Webhook, der das Enrollment schreibt. Statt sofort aufzugeben,
+     *       wird bis zu 4x mit 700ms Pause erneut geprueft (max ~2.8s).
      */
     private function findUserByOrder(string $orderId, int $courseId): ?object
     {
         if ($orderId === '' || $courseId <= 0) return null;
-        return $this->db->queryOne(
-            "SELECT u.id, u.email, u.first_name, u.last_name, u.name, u.tenant_id, u.role, u.tos_accepted_at
-             FROM course_enrollments e
-             JOIN users u ON u.id = e.user_id
-             WHERE e.order_id = ? AND e.course_id = ? AND e.status = 'active'
-             ORDER BY e.id DESC LIMIT 1",
-            [$orderId, $courseId]
-        );
+        $sql = "SELECT u.id, u.email, u.first_name, u.last_name, u.name, u.tenant_id, u.role, u.tos_accepted_at
+                FROM course_enrollments e
+                JOIN users u ON u.id = e.user_id
+                WHERE e.order_id = ? AND e.course_id = ? AND e.status = 'active'
+                ORDER BY e.id DESC LIMIT 1";
+        for ($attempt = 0; $attempt < 4; $attempt++) {
+            $row = $this->db->queryOne($sql, [$orderId, $courseId]);
+            if ($row) return $row;
+            if ($attempt < 3) usleep(700000); // 700ms warten, dann IPN erneut pruefen
+        }
+        return null;
     }
 
     /**
