@@ -1,5 +1,8 @@
 /**
- * glulando — Admin Home Community Delete v1.3
+ * glulando — Admin Home Community Delete v1.4
+ * v1.4: Mobile-Patch prueft zusaetzlich data-protected="1" (inline-Marker
+ *       aus admin-home-community-mobile.js v1.3) — timing-sicher, da das
+ *       Attribut beim Rendern gesetzt wird, bevor der MO feuert.
  * v1.3: System-geschuetzte Communities (is_system_protected=1) bekommen
  *       KEINEN Trash-Button mehr (an der Quelle, statt nachtraeglich zu
  *       entfernen — behebt Race-Condition mit system-protected.js).
@@ -153,6 +156,7 @@ function patchMobileSheet() {
     if (!sheet) return;
     sheet.querySelectorAll('.ahcm-item').forEach(function(item) {
         if (item.querySelector('.ahcdm-trash')) return;
+        if (item.dataset.protected === '1') return;  // v1.4: inline-Marker (timing-sicher)
         var id   = parseInt(item.dataset.id);
         if (isProtected(id)) return;  // v1.3: kein Trash fuer geschuetzte Communities
 
