@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Course Thank You Controller v2.3
+ * glulando.de — Course Thank You Controller v2.4
  *
  * Oeffentliche Dankesseite nach DS24-Kauf eines Kurses/Bundles.
  *  - URL: /kurs/danke/{slug}?token={token}     (Mail-Backup mit echtem Token)
@@ -10,14 +10,15 @@
  *  - Generiert JWT fuer Auto-Login + leitet auf Player weiter.
  *  - Rendert HTML-Seite mit Pflicht-Hinweis "Abbuchung durch Digistore24 GmbH".
  *
- * v2.3 (Jun 2026): Warteseiten-Reload-Zaehler jetzt PRO Kauf (order_id/token),
- *                  nicht mehr global. Vorher konnte ein frueherer (Test-)Kauf in
- *                  derselben Browser-Session den sessionStorage-Zaehler auf >=10
- *                  setzen -> die Warteseite eines NEUEN Kaufs lud nicht mehr neu
- *                  und blieb auf "dauert laenger" stehen, obwohl der User laengst
- *                  aufloesbar war (erst manueller Refresh zeigte das Consent-
- *                  Formular). Schluessel ist nun an die order_id/den Token
- *                  gebunden -> jeder Kauf zaehlt frisch.
+ * v2.4 (Jun 2026): Warteseite reloadt jetzt ZEITBASIERT (max 30s seit erstem
+ *                  Aufruf) statt per Reload-Zaehler. Der Zaehler-Ansatz konnte
+ *                  durch frueheres Testen/manuelle Reloads in derselben Browser-
+ *                  Session "festsitzen" (>=10) -> Seite lud nicht mehr neu,
+ *                  obwohl der User laengst aufloesbar war. Zeitstempel pro Kauf
+ *                  (order_id/token/email) im sessionStorage; manuelle Reloads
+ *                  zaehlen nicht hoch. Nach 30s erscheint der Support-Hinweis,
+ *                  die Seite versucht aber weiterhin alle 5s leise einen Reload.
+ * v2.3 (Jun 2026): Reload-Zaehler pro Kauf (order_id/token) statt global.
  * v2.2 (Jun 2026): IPN-Race-Warteseite (Auto-Reload statt Login-Meldung).
  * v2.1 (Jun 2026): acceptConsent setzt tos_accepted_at ZUERST und idempotent.
  * v2.0 (Jun 2026): buildPlayerUrl baut ECHTEN Pfad (/courses/slug/learn?token=).
@@ -118,7 +119,7 @@ class CourseThankYouController
         // wir eine Warteseite, die sich automatisch neu laedt, bis der IPN durch
         // ist und das Consent-Formular erscheint.
         if (!$user && ($token !== '' || $orderId !== '' || $email !== '')) {
-            // v2.3: Reload-Zaehler an diesen Kauf binden (order_id > token > email).
+            // v2.3: Reload an diesen Kauf binden (order_id > token > email).
             $waitKey = $orderId !== '' ? $orderId : ($token !== '' ? $token : $email);
             $this->renderWaiting($courseOrBundle, $waitKey);
             return;
@@ -369,13 +370,14 @@ class CourseThankYouController
     }
 
     /**
-     * v2.2/v2.3: IPN-Race-Warteseite. Wird gezeigt, wenn ein Kauf-Identifikator
-     * vorlag, der Account/das Enrollment aber noch nicht geschrieben ist
-     * (DS24-Redirect schneller als IPN-Webhook). Laedt sich automatisch alle
-     * 2,5s neu (max ~25s). Sobald der IPN durch ist, greift in show() der
-     * order_id-/email-Fallback und das Consent-Formular erscheint. Mobile-first.
-     * v2.3: Reload-Zaehler an $waitKey (order_id/token/email) gebunden, damit ein
-     *       frueherer Kauf in derselben Browser-Session einen neuen nicht blockiert.
+     * v2.2/v2.3/v2.4: IPN-Race-Warteseite. Wird gezeigt, wenn ein Kauf-
+     * Identifikator vorlag, der Account/das Enrollment aber noch nicht
+     * geschrieben ist (DS24-Redirect schneller als IPN-Webhook). Reloadt
+     * ZEITBASIERT alle 2,5s, solange < 30s seit dem ersten Aufruf vergangen
+     * sind. Sobald der IPN durch ist, greift in show() der order_id-/email-
+     * Fallback und das Consent-Formular erscheint. Mobile-first.
+     * v2.4: Zeitstempel statt Zaehler -> manuelle Reloads blockieren nicht mehr;
+     *       nach 30s Support-Hinweis, aber weiterhin leiser Reload alle 5s.
      */
     private function renderWaiting(array $entity, string $waitKey = ''): void
     {
@@ -431,15 +433,20 @@ p{margin:0 0 10px;font-size:15px;color:#475569;line-height:1.5}
 </div>
 <script>
 (function(){
-  var KEY='gl_thanks_tries_{$keyJs}';
-  var tries=parseInt(sessionStorage.getItem(KEY)||'0',10);
-  if(tries>=10){
+  // v2.4: Zeitbasiert. Startzeit pro Kauf merken; reloaden bis 30s vergangen
+  // sind (alle 2,5s), danach Support-Hinweis + leiser Reload alle 5s.
+  var KEY='gl_thanks_start_{$keyJs}';
+  var now=Date.now();
+  var start=parseInt(sessionStorage.getItem(KEY)||'0',10);
+  if(!start){ start=now; sessionStorage.setItem(KEY,String(start)); }
+  var elapsed=now-start;
+  if(elapsed<30000){
+    setTimeout(function(){ location.reload(); }, 2500);
+  } else {
     document.getElementById('spin').style.display='none';
     document.getElementById('late').style.display='block';
-    return;
+    setTimeout(function(){ location.reload(); }, 5000);
   }
-  sessionStorage.setItem(KEY,String(tries+1));
-  setTimeout(function(){ location.reload(); }, 2500);
 })();
 </script>
 </body>
