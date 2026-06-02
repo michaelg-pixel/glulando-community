@@ -1,12 +1,13 @@
 /**
- * glulando — Admin Members: Quentn-Export Patch v1.1
- * v1.1: Wrappt window.PageAdminMembers (statt Hash-Polling) — Router nutzt
- *       Router.navigate + Page-Funktionen, kein location.hash.
+ * glulando — Admin Members: Quentn-Export Patch v1.2
+ * v1.2: Wrappt den im Router gespeicherten Handler (Router.routes['/admin/members'].handler)
+ *       statt window.PageAdminMembers — der Router haelt eine eigene Referenz,
+ *       die durch window-Reassignment nicht ersetzt wird. Re-Register via Router.add
+ *       (last-write-wins), laedt nach admin-members-v2.js.
  * Fuegt neben dem CSV-Export einen "Zu Quentn"-Button hinzu.
  * - Exportiert nur noch nicht exportierte Leads (Backend: quentn_exported_at IS NULL)
  * - Tag pro Export waehlbar (laedt Quentn-Terms)
  * - Mobile-optimiertes Modal, gleicher UI-Stil wie Add-Member-Modal
- * Laedt NACH admin-members-v2.js.
  */
 (function () {
     function injectCSS() {
@@ -61,7 +62,6 @@
         document.getElementById('qx-close').addEventListener('click', close);
         modal.addEventListener('click', function (e) { if (e.target === modal) close(); });
 
-        // Tags laden (nicht blockierend)
         API.get('/admin/members/quentn/tags').then(function (res) {
             var sel = document.getElementById('qx-tag');
             if (!sel || !res || !res.tags) return;
@@ -101,7 +101,6 @@
         exportBtn.parentNode.insertBefore(b, exportBtn);
     }
 
-    // Button nach Render einklinken — mit Retry, da renderTable async ist
     function injectWithRetry() {
         var tries = 0;
         var iv = setInterval(function () {
@@ -113,27 +112,33 @@
         }, 200);
     }
 
-    // window.PageAdminMembers wrappen (Router ruft diese Funktion bei Navigation)
-    function wrap() {
-        if (typeof window.PageAdminMembers !== 'function' || window.PageAdminMembers.__qxWrapped) return false;
-        var orig = window.PageAdminMembers;
-        window.PageAdminMembers = async function () {
+    // Den im Router registrierten Handler umhuellen (nicht window.PageAdminMembers).
+    function wrapRoute() {
+        if (typeof Router === 'undefined' || !Router.routes) return false;
+        var route = Router.routes['/admin/members'];
+        if (!route || typeof route.handler !== 'function') return false;
+        if (route.handler.__qxWrapped) return true;
+
+        var orig = route.handler;
+        var wrapped = async function () {
             var r = await orig.apply(this, arguments);
             injectWithRetry();
             return r;
         };
-        window.PageAdminMembers.__qxWrapped = true;
-        // Falls Router bereits auf der Members-Seite ist (Patch laedt spaeter): sofort versuchen
+        wrapped.__qxWrapped = true;
+
+        // Re-Register (last-write-wins) mit gleichen Optionen
+        Router.add('/admin/members', wrapped, { auth: true, admin: true });
+
+        // Falls bereits auf der Seite: sofort Button injizieren
         if (document.getElementById('export-btn')) injectButton();
         return true;
     }
 
-    // admin-members-v2.js definiert PageAdminMembers synchron beim Laden.
-    // Falls noch nicht da, kurz warten.
-    if (!wrap()) {
+    if (!wrapRoute()) {
         var t = 0;
         var w = setInterval(function () {
-            if (wrap() || ++t > 50) clearInterval(w);
+            if (wrapRoute() || ++t > 80) clearInterval(w);
         }, 100);
     }
 })();
