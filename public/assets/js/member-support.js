@@ -1,6 +1,7 @@
 /**
- * glulando — Member Support v2.0
+ * glulando — Member Support v2.1
  * Bessere UX: Formular statt prompt(), Chat-Detail, Kategorien, mobil-optimiert
+ * v2.1: FAQ auf Lite-Modell aktualisiert (keine Credits mehr), mehr Fragen
  */
 
 async function PageSupportV2(_, el) {
@@ -55,11 +56,15 @@ async function PageSupportV2(_, el) {
 
         <div class="card mt-6" style="background:linear-gradient(135deg,#F8FAFC,#EFF6FF);border:1px solid #DBEAFE;">
             <div style="padding:20px 24px;">
-                <h3 style="margin:0 0 6px;font-size:15px;">💡 Häufige Fragen</h3>
+                <h3 style="margin:0 0 10px;font-size:15px;">💡 Häufige Fragen</h3>
                 <div class="text-sm text-muted" style="line-height:1.8;">
-                    <strong>Wie lade ich Credits auf?</strong> → Unter "Credits" im Menü.<br>
+                    <strong>Wie kontaktiere ich meinen Coach?</strong> → Im KI-Coach Chat oder direkt in der Community.<br>
+                    <strong>Wo finde ich meine Kurse?</strong> → Unter "Kurse" im Menü findest du alle freigeschalteten Inhalte.<br>
+                    <strong>Wie sammle ich Punkte?</strong> → Durch Aktivität in der Community (Beiträge, Kommentare, Reaktionen) unter "Belohnungen".<br>
+                    <strong>Wie aktiviere ich Push-Benachrichtigungen?</strong> → Unter "Profil" → Benachrichtigungen.<br>
                     <strong>Wie ändere ich mein Passwort?</strong> → Unter "Profil" in den Einstellungen.<br>
-                    <strong>Wie kontaktiere ich meinen Coach?</strong> → Im KI-Coach Chat.
+                    <strong>Wie lösche ich mein Konto?</strong> → Unter "Profil" → Konto löschen (DSGVO-konform).<br>
+                    <strong>Warum sehe ich KI-Hinweise?</strong> → Inhalte unserer KI-Experten sind transparent gekennzeichnet (EU AI Act).
                 </div>
             </div>
         </div>`;
@@ -122,7 +127,7 @@ async function PageSupportV2(_, el) {
 
                 <div class="form-group mb-3">
                     <label class="form-label">Betreff *</label>
-                    <input class="form-input" id="st-subject" placeholder="z.B. Video lädt nicht, Credit-Frage..." maxlength="200" autofocus>
+                    <input class="form-input" id="st-subject" placeholder="z.B. Video lädt nicht, Kurs-Frage..." maxlength="200" autofocus>
                 </div>
 
                 <div class="form-group mb-4">
