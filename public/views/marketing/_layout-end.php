@@ -1,4 +1,4 @@
-<?php /** Marketing Layout End v2.4 — + Ratgeber-Link im Footer (Ressourcen) */ ?>
+<?php /** Marketing Layout End v2.5 — + Widerrufsbelehrung im Footer (Rechtliches) */ ?>
 <footer style="background:var(--surface);border-top:1px solid var(--border);padding:60px 0 28px">
   <div class="container">
     <div class="grid grid-4" style="gap:40px;margin-bottom:48px">
@@ -44,6 +44,7 @@
           <a href="/legal/impressum">Impressum</a>
           <a href="/legal/datenschutz">Datenschutz</a>
           <a href="/legal/agb">AGB</a>
+          <a href="/legal/widerrufsbelehrung">Widerruf</a>
           <a href="#" onclick="GlCookies.show();return false">Cookie-Einstellungen</a>
         </div>
       </div>
