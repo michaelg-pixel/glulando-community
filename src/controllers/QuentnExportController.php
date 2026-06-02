@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Quentn Export Controller v1.0
+ * glulando.de — Quentn Export Controller v1.1
+ * v1.1: queryOne null-safe (Zwischenvariablen statt ->c am Ausdruck).
  * Exportiert Community-Mitglieder (users role member/free) an Quentn.
  * - Zugang aus .env: QUENTN_API_KEY, QUENTN_BASE_URL
  *   (Base-URL z.B. https://<system_id>.<server_id>.quentn.com/public/api/V1)
@@ -29,20 +30,22 @@ class QuentnExportController
         $tenantId = (int) ($GLOBALS['tenant_id'] ?? 0);
         $configured = $this->apiKey() !== '' && $this->baseUrl() !== '';
 
-        $pending = (int) ($this->db->queryOne(
+        $pRow = $this->db->queryOne(
             "SELECT COUNT(*) AS c FROM users
              WHERE tenant_id = ? AND role IN ('member','free')
                AND email IS NOT NULL AND email != ''
                AND quentn_exported_at IS NULL",
             [$tenantId]
-        )->c ?? 0);
+        );
+        $pending = (int) ($pRow->c ?? 0);
 
-        $alreadyExported = (int) ($this->db->queryOne(
+        $aRow = $this->db->queryOne(
             "SELECT COUNT(*) AS c FROM users
              WHERE tenant_id = ? AND role IN ('member','free')
                AND quentn_exported_at IS NOT NULL",
             [$tenantId]
-        )->c ?? 0);
+        );
+        $alreadyExported = (int) ($aRow->c ?? 0);
 
         Response::success([
             'configured'       => $configured,
