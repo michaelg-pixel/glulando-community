@@ -1,10 +1,11 @@
 <?php
 /**
- * glulando.de — Quentn Export Controller v1.1
+ * glulando.de — Quentn Export Controller v1.2
+ * v1.2: baseUrl() robust — entfernt trailing Punkt/Slash/Whitespace (.env-Tippfehler-Schutz).
  * v1.1: queryOne null-safe (Zwischenvariablen statt ->c am Ausdruck).
  * Exportiert Community-Mitglieder (users role member/free) an Quentn.
  * - Zugang aus .env: QUENTN_API_KEY, QUENTN_BASE_URL
- *   (Base-URL z.B. https://<system_id>.<server_id>.quentn.com/public/api/V1)
+ *   (Base-URL z.B. https://<system_id>.<server_id>.quentn.com/public/api/v1)
  * - Exportiert NUR Mitglieder mit quentn_exported_at IS NULL (idempotent).
  * - Tag pro Export waehlbar (Quentn "terms", per ID).
  * - Uebergibt E-Mail, Name, Telefon + UTM-Quelldaten.
@@ -161,7 +162,10 @@ class QuentnExportController
 
     private function baseUrl(): string
     {
-        return rtrim(trim((string) ($_ENV['QUENTN_BASE_URL'] ?? getenv('QUENTN_BASE_URL') ?: '')), '/');
+        $raw = (string) ($_ENV['QUENTN_BASE_URL'] ?? getenv('QUENTN_BASE_URL') ?: '');
+        // Entfernt fuehrende/abschliessende Whitespaces sowie trailing Punkt/Slash
+        // (schuetzt vor .env-Tippfehlern wie ".../api/v1." oder ".../api/v1/").
+        return rtrim(trim($raw), " \t\n\r\0\x0B./");
     }
 
     /** @return array{0:int,1:string} [httpCode, responseBody] */
