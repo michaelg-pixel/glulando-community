@@ -1,9 +1,13 @@
 /**
- * glulando.de - Admin Courses Billing Patch v1.1
+ * glulando.de - Admin Courses Billing Patch v1.2
  *
  * Stellt das Abrechnungs-Modal pro Kurs bereit:
  *   Einmalig / Monatlich / Jaehrlich / Lifetime
  *
+ * v1.2 (2026-06-02): FIX "Nicht autorisiert". AuthMiddleware akzeptiert nur
+ *       Authorization: Bearer-Token (kein Cookie). Modal sendete vorher nur
+ *       credentials:'include' -> 401. Jetzt authHeaders() mit State.token
+ *       (Projekt-Standard wie admin-courses-resources-patch.js).
  * v1.1: Schwebenden FAB ENTFERNT. Aufruf jetzt ueber Header-Button im
  *       Kurs-Editor (admin-course-editor.js) via window.glOpenCourseBilling(id).
  *       Modal-Logik + Public-API unveraendert.
@@ -28,6 +32,26 @@
     yearly:   'Jährlich',
     lifetime: 'Lifetime'
   };
+
+  // Projekt-Standard: Admin-API braucht Bearer-Token (AuthMiddleware liest
+  // KEIN Cookie). Token-Quellen robust abklopfen.
+  function getToken() {
+    try {
+      if (window.State && State.token) return State.token;
+      if (window.API && API.token) return API.token;
+      return localStorage.getItem('gl_access_token')
+          || localStorage.getItem('access_token')
+          || localStorage.getItem('token')
+          || '';
+    } catch (e) { return ''; }
+  }
+
+  function authHeaders(extra) {
+    const h = Object.assign({}, extra || {});
+    const t = getToken();
+    if (t) h['Authorization'] = 'Bearer ' + t;
+    return h;
+  }
 
   function injectStyle() {
     if (document.getElementById('gl-cbilling-style')) return;
@@ -95,7 +119,7 @@
       : `/api/v1/admin/courses/${id}/billing`;
 
     try {
-      const r = await fetch(url, { credentials: 'include' });
+      const r = await fetch(url, { credentials: 'include', headers: authHeaders() });
       const j = await r.json();
       if (!r.ok || !j.success) { body.innerHTML = `<div class="gl-cb-loading">${j.message||'Fehler'}</div>`; return; }
       const d = j.data;
@@ -156,7 +180,7 @@
     try {
       const r = await fetch(url, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
         credentials: 'include',
         body: JSON.stringify({ billing_type: type, billing_period_days: days })
       });
