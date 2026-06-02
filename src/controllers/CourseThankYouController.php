@@ -1,25 +1,27 @@
 <?php
 /**
- * glulando.de — Course Thank You Controller v2.5
+ * glulando.de — Course Thank You Controller v2.6
  *
  * Oeffentliche Dankesseite nach DS24-Kauf eines Kurses/Bundles.
  *  - URL: /kurs/danke/{slug}?token={token}     (Mail-Backup mit echtem Token)
  *  - URL: /kurs/danke/{slug}?order_id={oid}     (DS24-Redirect)
  *  - URL: /kurs/danke/{slug}?email={email}      (DS24-Redirect, race-fester Fallback)
  *  - Token validiert gegen course_access_tokens (7 Tage gueltig, einmalig).
- *  - Generiert JWT fuer Auto-Login + leitet auf Kursliste weiter.
+ *  - Generiert JWT fuer Auto-Login + leitet weiter.
  *  - Rendert HTML-Seite mit Pflicht-Hinweis "Abbuchung durch Digistore24 GmbH".
  *
+ * v2.6 (02.06.2026): Redirect-Ziel fuer KURSE zurueck auf /courses/{slug}/learn
+ *                  (Player). v2.5 leitete auf /courses?tab=mine — diese Route
+ *                  rendert aber OHNE Community-Shell (keine Kanaele/Sidebar) und
+ *                  wirkte "kaputt". Die /learn-Route ist heute beim Token-Boot
+ *                  zuverlaessig: member-course-player.js registriert sie via
+ *                  bootRoute()-Retry, boot-final-resolve.js v2.5 wartet auf
+ *                  State.token + re-resolved, member-course-player-shell-patch.js
+ *                  retryt 404. Der Zugang ist beim Redirect bereits gesetzt
+ *                  (Enrollment + ensureMembership vor diesem Punkt). BUNDLES
+ *                  weiter auf /courses?tab=mine (kein einzelner Slug).
  * v2.5 (Jun 2026): Redirect-Ziel nach Consent/Login von /courses/{slug}/learn
- *                  auf /courses?tab=mine (Kursliste "Meine Kurse") umgestellt.
- *                  Grund: Die /learn-Route (und /courses/:id) wird erst von
- *                  spaet ladenden JS-Patches registriert (member-course-player-
- *                  shell-patch.js etc.) — beim Token-Login-Boot ist sie beim
- *                  ersten Router-Resolve noch nicht da -> Fallback auf /dashboard
- *                  (altes Onboarding), korrekte Ansicht erst nach manuellem
- *                  Refresh. /courses ist die robusteste Kurs-Route; der Kaeufer
- *                  sieht dort sofort den Tab "Meine Kurse" mit dem gekauften Kurs
- *                  und startet per Klick. Bundles -> ebenfalls /courses?tab=mine.
+ *                  auf /courses?tab=mine umgestellt (siehe v2.6 — rueckgaengig).
  * v2.4 (Jun 2026): Warteseite reloadt ZEITBASIERT (max 30s) statt per Zaehler.
  * v2.3 (Jun 2026): Reload-Zaehler pro Kauf (order_id/token) statt global.
  * v2.2 (Jun 2026): IPN-Race-Warteseite (Auto-Reload statt Login-Meldung).
@@ -355,19 +357,24 @@ class CourseThankYouController
     }
 
     /**
-     * v2.5: Ziel nach Consent/Login = Kursliste "Meine Kurse" (/courses?tab=mine).
-     * NICHT mehr /courses/{slug}/learn — diese Route wird erst von spaet ladenden
-     * JS-Patches registriert und ist beim Token-Login-Boot noch nicht da
-     * (-> Fallback /dashboard, korrekte Ansicht erst nach Refresh). /courses ist
-     * robust; der Kaeufer sieht dort sofort den gekauften Kurs unter "Meine Kurse"
-     * und startet per Klick. ECHTER Pfad (History-Routing), kein Hash. Der ?token=
-     * wird vom course-token-pickup.js aufgenommen und als Session gesetzt.
+     * v2.6: Ziel nach Consent/Login.
+     *  - KURS  -> /courses/{slug}/learn (Player, Vollbild-Overlay, kein Shell noetig).
+     *  - BUNDLE-> /courses?tab=mine (kein einzelner Slug -> Kursliste "Meine Kurse").
+     * ECHTER Pfad (History-Routing), kein Hash. Der ?token= wird von
+     * course-token-pickup.js aufgenommen und als Session gesetzt; danach
+     * resolved boot-final-resolve.js v2.5 die Player-Route zuverlaessig.
      */
     private function buildPlayerUrl(array $entity, ?string $jwt): string
     {
         $base = "https://{$entity['subdomain']}.glulando.de";
-        $url = $base . "/courses?tab=mine";
-        if ($jwt) $url .= '&token=' . urlencode($jwt);
+        if (($entity['kind'] ?? '') === 'course' && !empty($entity['slug'])) {
+            $url = $base . '/courses/' . rawurlencode((string)$entity['slug']) . '/learn';
+            $sep = '?';
+        } else {
+            $url = $base . '/courses?tab=mine';
+            $sep = '&';
+        }
+        if ($jwt) $url .= $sep . 'token=' . urlencode($jwt);
         return $url;
     }
 
