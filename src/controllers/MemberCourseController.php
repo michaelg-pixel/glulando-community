@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Member Course Controller v1.4
+ * glulando.de — Member Course Controller v1.5
+ * v1.5: + resource_id/resource_name im Player (Datei-Download je Lektion).
  * v1.4: Admin/Owner-Vorschau. Admins & Superadmins koennen Kurse ihres
  *       eigenen Tenants im Player ansehen OHNE Enrollment/Kauf — sonst
  *       landete der Admin bei der eigenen Vorschau auf der Verkaufs-/
@@ -146,10 +147,11 @@ class MemberCourseController
 
         // v1.3: COLLATE-Fix — video_id ist utf8mb4_general_ci, CAST liefert
         //       sonst utf8mb4_0900_ai_ci -> Illegal mix of collations
+        // v1.5: + resource_id/resource_name (Datei-Download je Lektion)
         $lessons = $this->db->query(
             "SELECT v.id, v.module_id, v.title, v.description, v.video_url,
                     v.thumbnail_url, v.sort_order, v.is_free_preview, v.drip_days,
-                    v.duration_seconds,
+                    v.duration_seconds, v.resource_id, v.resource_name,
                     (SELECT 1 FROM course_progress
                      WHERE video_id = CAST(v.id AS CHAR) COLLATE utf8mb4_general_ci
                        AND user_id = ? AND course_id = ? AND completed = 1 LIMIT 1) AS completed
