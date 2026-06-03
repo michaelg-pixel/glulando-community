@@ -1,10 +1,21 @@
 <?php
 /**
- * glulando.de — AdvertLabelEnforcer v1.2
+ * glulando.de — AdvertLabelEnforcer v1.3
  *
  * Garantiert, dass JEDER ausgehende KI-Text mit Promo-/Affiliate-Link das
  * gesetzlich vorgeschriebene Werbe-Label " (Werbung)" direkt hinter dem Link traegt.
  *
+ * v1.3 (2026-06-03): + autoLinkNamedResources() — deterministischer Backstop
+ *   gegen "genannt aber nicht verlinkt". Die KI nannte trotz AntiHallucinationGuard-
+ *   Regel ("nur MIT Link erwaehnen") gelegentlich einen ECHTEN Resource-Titel in
+ *   Anfuehrungszeichen OHNE /resources/{id}-Link (z.B. Post #2051: "Mini-Guide:
+ *   Marktvalidierung in 7 Tagen" ohne Link). Folge: Member liest einen PDF-Titel
+ *   als Versprechen, kann ihn aber nicht abrufen -> toter Verweis. Fix: wenn
+ *   enforce() mit $webappId aufgerufen wird UND der Text noch KEINEN resources-Link
+ *   hat, wird der erste genannte (quotierte) echte Resource-Titel automatisch mit
+ *   seinem echten Link versehen. Laeuft VOR limitResourceLinks + Labeling, damit
+ *   der neue Link das Werbe-Label erhaelt. Titel-Quelle: AntiHallucinationGuard::
+ *   loadResources() (gecacht). Rueckwaertskompatibel: ohne $webappId unveraendert.
  * v1.2 (25.05.2026): + limitResourceLinks() — erzwingt deterministisch MAX. EINEN
  *   /resources/{id}-Link pro Post/Kommentar. Die KI listete trotz Prompt mehrere
  *   Resource-Links in einem Post (z.B. /resources/17 UND /resources/14), teils mit
@@ -25,6 +36,7 @@
  * Nutzung:
  *   $cleanText = AdvertLabelEnforcer::enforce($aiOutput);
  *   $cleanText = AdvertLabelEnforcer::enforce($aiOutput, 'en'); // -> " (Ad)"
+ *   $cleanText = AdvertLabelEnforcer::enforce($aiOutput, 'de', $webappId); // + Auto-Link
  */
 
 namespace Glulando\Services;
@@ -42,17 +54,25 @@ class AdvertLabelEnforcer
 
     /**
      * Haengt " (Werbung)" (oder Sprach-aequivalent) hinter jeden Link, der noch
-     * keine Werbe-Kennzeichnung hat. Entfernt zuvor halluzinierte Platzhalter-Links
-     * und reduziert ueberzaehlige Resource-Links auf einen.
+     * keine Werbe-Kennzeichnung hat. Entfernt zuvor halluzinierte Platzhalter-Links,
+     * verlinkt genannte echte Resources nach (v1.3) und reduziert ueberzaehlige
+     * Resource-Links auf einen.
      *
-     * @param string $text   AI-Output
-     * @param string $lang   'de' (default) oder 'en'
+     * @param string   $text     AI-Output
+     * @param string   $lang     'de' (default) oder 'en'
+     * @param int|null $webappId Wenn gesetzt: autoLinkNamedResources() aktiv.
      * @return string
      */
-    public static function enforce(string $text, string $lang = 'de'): string
+    public static function enforce(string $text, string $lang = 'de', ?int $webappId = null): string
     {
         // v1.1: Halluzinierte Platzhalter-/Fake-Links zuerst raus (auch ohne http).
         $text = PostContentSanitizer::clean($text);
+
+        // v1.3: Genannten aber unverlinkten echten Resource-Titel nachverlinken
+        // (nur wenn webappId bekannt). Muss VOR limitResourceLinks + Labeling laufen.
+        if ($webappId !== null && $webappId > 0) {
+            $text = self::autoLinkNamedResources($text, $webappId);
+        }
 
         // v1.2: Max. EIN Resource-Link pro Post — Ueberzaehlige entfernen.
         $text = self::limitResourceLinks($text, self::MAX_RESOURCE_LINKS);
@@ -89,6 +109,51 @@ class AdvertLabelEnforcer
             },
             $text
         );
+    }
+
+    /**
+     * v1.3: Sucht einen ECHTEN Resource-Titel (aus pdf_resources der Community) in
+     * Anfuehrungszeichen im Text. Ist einer genannt, aber im ganzen Text noch KEIN
+     * /resources/{id}-Link vorhanden, wird direkt hinter dem schliessenden
+     * Anfuehrungszeichen ": {base}/resources/{id}" eingefuegt. Max. EINE Resource
+     * (die erste passende). Verhindert "genannt aber nicht abrufbar".
+     *
+     * Unterstuetzte Anfuehrungszeichen: gerade ("), deutsche oeffnende (\u{201E}, \u{201C})
+     * und schliessende (\u{201C}, \u{201D}).
+     */
+    private static function autoLinkNamedResources(string $text, int $webappId): string
+    {
+        if ($text === '') return $text;
+        // Schon ein Resource-Link drin? Dann nichts tun (limitResourceLinks haelt die 1er-Grenze).
+        if (preg_match('#/resources/\d+#', $text)) return $text;
+
+        try {
+            $res = AntiHallucinationGuard::loadResources($webappId);
+        } catch (\Throwable $e) {
+            error_log('[AdvertLabel] autoLink loadResources err: ' . $e->getMessage());
+            return $text;
+        }
+        $pdfs = $res['pdfs'] ?? [];
+        $base = $res['base'] ?? '';
+        if (empty($pdfs) || $base === '') return $text;
+
+        foreach ($pdfs as $p) {
+            $title = trim((string)($p->title ?? ''));
+            $id    = (int)($p->id ?? 0);
+            if ($id <= 0 || mb_strlen($title) < 8) continue;
+
+            $q = preg_quote($title, '#');
+            // Oeffnendes Quote: " oder \u{201E} oder \u{201C} ; schliessendes: " oder \u{201C} oder \u{201D}
+            $pat = '#(["\x{201E}\x{201C}])' . $q . '(["\x{201C}\x{201D}])#u';
+            if (preg_match($pat, $text, $m, PREG_OFFSET_CAPTURE)) {
+                $matchEnd = $m[0][1] + strlen($m[0][0]); // Byte-Offset hinter dem Match
+                $link = ': ' . rtrim($base, '/') . '/resources/' . $id;
+                $out  = substr($text, 0, $matchEnd) . $link . substr($text, $matchEnd);
+                error_log('[AdvertLabel] auto-linked resource #' . $id . ' wid=' . $webappId);
+                return $out; // max. 1 Resource
+            }
+        }
+        return $text;
     }
 
     /**
