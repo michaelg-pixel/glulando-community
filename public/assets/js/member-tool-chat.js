@@ -1,14 +1,28 @@
 /**
- * glulando — Tool Generator Chat Integration v1.0
+ * glulando — Tool Generator Chat Integration v1.1
  * Erkennt [TOOL_GENERATE] Tags in Agent-Antworten,
  * ruft die Generate-API auf und zeigt Live-Vorschau im Chat.
+ * v1.1: Fallback wenn window.renderMarkdown beim Patch-Zeitpunkt noch
+ *       nicht definiert ist (verhindert "_origRenderMarkdown is not a function").
  */
 
 (function () {
     // Patch renderMarkdown to detect tool tags
     const _origRenderMarkdown = window.renderMarkdown;
 
-    window.renderMarkdown = function (text) {
+    // Sicherer Fallback: wenn das Original (noch) keine Funktion ist,
+    // einfachen Escaper verwenden statt einen TypeError zu werfen.
+    function _baseRender(text) {
+        if (typeof _origRenderMarkdown === 'function') return _origRenderMarkdown(text);
+        if (typeof window.renderMarkdown === 'function' && window.renderMarkdown !== _patched) {
+            return window.renderMarkdown(text);
+        }
+        const d = document.createElement('div');
+        d.textContent = text || '';
+        return d.innerHTML.replace(/\n/g, '<br>');
+    }
+
+    function _patched(text) {
         if (!text) return '';
 
         // Detect [TOOL_GENERATE]{"prompt":"..."}[/TOOL_GENERATE]
@@ -27,8 +41,8 @@
             }
         }
 
-        // Render rest with original markdown
-        let html = _origRenderMarkdown(text);
+        // Render rest with original markdown (oder Fallback)
+        let html = _baseRender(text);
 
         // Trigger async generation for each tool
         if (toolRequests.length > 0) {
@@ -38,7 +52,9 @@
         }
 
         return html;
-    };
+    }
+
+    window.renderMarkdown = _patched;
 
     async function generateToolInChat(req) {
         const container = document.getElementById(req.uid);
@@ -79,7 +95,6 @@
             <div style="border:1px solid var(--border,#e5e7eb);border-radius:12px;overflow:hidden;background:#fff;">
                 <div style="padding:10px 14px;background:var(--bg-secondary,#f9fafb);border-bottom:1px solid var(--border,#e5e7eb);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
                     <div style="font-weight:600;font-size:.9rem;">🛠️ ${escHtml(data.title?.substring(0, 50) || 'Tool')}</div>
-                    <div style="font-size:.75rem;color:#6b7280;">${data.credits?.used || 0} Credits</div>
                 </div>
                 <iframe sandbox="allow-scripts" srcdoc="${escAttr(data.html)}" style="width:100%;height:320px;border:none;"></iframe>
                 <div style="padding:10px 14px;display:flex;gap:8px;flex-wrap:wrap;border-top:1px solid var(--border,#e5e7eb);">
@@ -167,7 +182,6 @@
                 <div style="border:1px solid var(--border,#e5e7eb);border-radius:12px;overflow:hidden;background:#fff;">
                     <div style="padding:10px 14px;background:var(--bg-secondary,#f9fafb);border-bottom:1px solid var(--border,#e5e7eb);display:flex;justify-content:space-between;align-items:center;">
                         <div style="font-weight:600;font-size:.9rem;">🛠️ Tool (aktualisiert)</div>
-                        <div style="font-size:.75rem;color:#6b7280;">${json.data.credits?.used || 0} Credits</div>
                     </div>
                     <iframe sandbox="allow-scripts" srcdoc="${escAttr(json.data.html)}" style="width:100%;height:320px;border:none;"></iframe>
                     <div style="padding:10px 14px;display:flex;gap:8px;flex-wrap:wrap;border-top:1px solid var(--border,#e5e7eb);">
