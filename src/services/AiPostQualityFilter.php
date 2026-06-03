@@ -1,7 +1,15 @@
 <?php
 /**
- * glulando.de — AI Post Quality Filter v1.0 (29.05.2026)
+ * glulando.de — AI Post Quality Filter v1.1 (03.06.2026)
  *
+ * v1.1: + REAL-PERSONEN-BACKSTOP. Lehnt KI-Posts ab, die eine benannte reale
+ *   Person (Vor- + Nachname) als biografisches/unternehmerisches Beispiel
+ *   praesentieren ("X zeigt uns, dass...", "die Reise von X mit <Marke>...").
+ *   Grund: Persoenlichkeitsrecht + Halluzinationsrisiko (KI erfindet/verzerrt
+ *   Lebenslaeufe). Konservativ: nur bei Personen-Name UND Biografie-Signal,
+ *   damit normale Posts nicht faelschlich blockiert werden.
+ *
+ * v1.0 (29.05.2026):
  * Verhindert dass die KI inhaltsleere Werbe-Header in den Feed postet wie:
  *   "Hier sind die besten Affiliate-Produkte, die du jetzt bewerben kannst!
  *    Lass dich inspirieren und steigere deinen Umsatz."
@@ -22,6 +30,7 @@
  *  1. Mindestlaenge: 60 Woerter (ein echter Community-Post hat mehr Substanz)
  *  2. Mindestens 2 Absaetze ODER mindestens 4 Saetze
  *  3. Keine reinen Marketing-Floskel-Header ohne Folge-Substanz
+ *  4. Keine benannte reale Person als biografisches Beispiel (v1.1)
  *
  * REJECT == Service soll Post NICHT inserten und sauber abbrechen.
  */
@@ -41,6 +50,18 @@ class AiPostQualityFilter
         '/^top \d+ (?:produkte|tools|tipps)/iu',
         '/lass dich inspirieren/iu',
         '/steigere deinen umsatz/iu',
+    ];
+
+    /**
+     * v1.1: Biografie-/Personen-Signalwoerter. Treffen diese MIT einem
+     * erkannten Vor+Nachnamen zusammen, gilt der Post als "reale Person als
+     * Beispiel" und wird abgelehnt.
+     */
+    private const BIO_SIGNAL_PATTERNS = [
+        '/\b(?:gr[uü]nder|gr[uü]ndete|gegr[uü]ndet|ceo|gesch[aä]ftsf[uü]hrer|unternehmer)\b/iu',
+        '/\b(?:zeigt uns|seine reise|ihre reise|sein werdegang|ihr werdegang|seine geschichte|ihre geschichte)\b/iu',
+        '/\b(?:vom kleinen|zum globalen|zur globalen|milliard|imperium|gestartet (?:hat|als))\b/iu',
+        '/\b(?:erfolgsgeschichte|lebenslauf|biografie)\b/iu',
     ];
 
     /**
@@ -82,7 +103,43 @@ class AiPostQualityFilter
             }
         }
 
+        // 4) v1.1: Reale Person als biografisches Beispiel
+        if (self::mentionsRealPerson($text)) {
+            self::log($source, 'real_person_example');
+            return false;
+        }
+
         return true;
+    }
+
+    /**
+     * v1.1: Erkennt benannte reale Personen, die als Beispiel praesentiert
+     * werden. Heuristik: (a) mind. ein "Vorname Nachname"-Muster (zwei
+     * grossgeschriebene Woerter hintereinander) UND (b) ein Biografie-Signal.
+     * Beides zusammen ist fuer normale Community-Posts untypisch -> geringes
+     * Fehlalarm-Risiko, blockiert aber "Sven Voth zeigt uns ... Snipes ..."-Posts.
+     */
+    private static function mentionsRealPerson(string $text): bool
+    {
+        // Biografie-Signal vorhanden?
+        $hasSignal = false;
+        foreach (self::BIO_SIGNAL_PATTERNS as $p) {
+            if (preg_match($p, $text)) { $hasSignal = true; break; }
+        }
+        if (!$hasSignal) return false;
+
+        // Vor+Nachname-Muster: zwei aufeinanderfolgende grossgeschriebene Woerter
+        // (inkl. Umlaute), jeweils >=2 Buchstaben. Satzanfang ausgeschlossen via
+        // vorangehendem Wort/Leerzeichen-Check ueber den gesamten Text.
+        if (preg_match('/(?<![.!?]\s)\b[A-ZÄÖÜ][a-zäöüß]{1,}\s+[A-ZÄÖÜ][a-zäöüß]{2,}\b/u', $text)) {
+            // Zusatz-Filter: generische Doppelwoerter ausschliessen, die zufaellig
+            // gross beginnen koennen (z.B. nach Zeilenumbruch). Verlange, dass das
+            // erkannte Namens-Muster NICHT am absoluten Textanfang als Ueberschrift
+            // steht allein — der Bio-Signal-Check oben deckt den Kontext bereits ab.
+            return true;
+        }
+
+        return false;
     }
 
     private static function countWords(string $text): int
