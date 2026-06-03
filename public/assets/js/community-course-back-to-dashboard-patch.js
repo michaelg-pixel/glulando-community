@@ -1,10 +1,10 @@
 /**
- * community-course-back-to-dashboard-patch.js v1.1
+ * community-course-back-to-dashboard-patch.js v1.2
  *
  * Problem: Auf /courses/{slug}/learn und /courses/{slug} fuehrt der
- * "← Kurs"/"← Kurse"-Back-Button zur Detail-Seite bzw. zur alten /courses-
- * Uebersicht, aber NICHT zur Dashboard-Kursuebersicht (Space "Kurse"),
- * von der der User typischerweise kommt.
+ * "← Kurs"/"← Kurse"/"← Zurück"-Back-Button zur Detail-Seite bzw. zur alten
+ * /courses-Uebersicht, aber NICHT zur Dashboard-Kursuebersicht (Space
+ * "Kurse"), von der der User typischerweise kommt.
  *
  * Loesung: Per Event-Delegation alle Klicks auf "←"-Buttons abfangen, die
  * auf Course-Routes liegen, und stattdessen zu /dashboard?openSpace={id}
@@ -18,15 +18,16 @@
  * Nutzt das bestehende /dashboard?openSpace=NN-Pattern aus
  * community-wa-open-space-from-url.js v2.0.
  *
+ * v1.2: Faengt zusaetzlich den Sales-View Back-Button (button#cr-back) ab,
+ *       der kein <a> ist und daher vom href-Delegator nicht erfasst wurde.
+ *       Vorher landete "← Zurück" auf der alten /courses-Standalone-Seite.
  * v1.1: WaContent.open-Hook cacht die course-Space-ID beim Oeffnen.
- *       Vorher haengte alles am fragilen API-Lookup -> bei abweichender
- *       Response-Struktur landete der Back-Button auf /dashboard (Feed)
- *       statt in der Kursuebersicht.
  *
- * Greift nur:
+ * Greift:
  *   - Aktueller Pfad: /courses/{slug} oder /courses/{slug}/learn
- *   - Link-Text beginnt mit "←"  (= echter Back-Button, nicht z.B. Cards)
- *   - Link-Ziel: /courses oder /courses/{slug} (KEIN /learn)
+ *   - button#cr-back (Sales-View), ODER
+ *   - <a> dessen Text mit "←" beginnt und auf /courses bzw. /courses/{slug}
+ *     (KEIN /learn) zeigt.
  *
  * Falls keine Course-Space-ID auffindbar → Fallback /dashboard ohne Param.
  */
@@ -49,10 +50,7 @@
         try { sessionStorage.setItem(CACHE_KEY, String(id)); } catch (e) {}
     }
 
-    /* --- v1.1: Live-Cache via WaContent.open-Hook ---------------------------
-       Sobald ein Space mit type/space_type 'course' geoeffnet wird, merken
-       wir uns dessen ID. Das ist die Uebersicht, von der der User auf einen
-       Kurs klickt -> beim Zurueck genau dorthin. */
+    /* --- v1.1: Live-Cache via WaContent.open-Hook --------------------------- */
     function hookWaContent() {
         if (typeof WaContent === 'undefined' || !WaContent.open) {
             return setTimeout(hookWaContent, 300);
@@ -141,6 +139,16 @@
     /* Event-Delegation: Capture-Phase, damit wir VOR Router.navigate greifen */
     document.addEventListener('click', function (e) {
         if (!isOnCourseRoute()) return;
+
+        /* Sales-View Back-Button (button#cr-back, kein <a>) abfangen */
+        var crBack = e.target.closest && e.target.closest('#cr-back');
+        if (crBack) {
+            e.preventDefault();
+            e.stopPropagation();
+            try { document.body.classList.remove('gl-course-sales'); } catch (er) {}
+            navigateToDashboard();
+            return;
+        }
 
         var a = e.target.closest && e.target.closest('a[data-link],a[href^="/courses"]');
         if (!a) return;
