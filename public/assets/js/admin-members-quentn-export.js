@@ -1,5 +1,7 @@
 /**
- * glulando — Admin Members: Quentn-Export Patch v1.2
+ * glulando — Admin Members: Quentn-Export Patch v1.3
+ * v1.3: Hostname-Gate — Button NUR auf community.glulando.de (Admin-Community).
+ *       Bei allen anderen Tenant-Subdomains kein Wrap, kein Button, kein Refresh-Flackern.
  * v1.2: Wrappt den im Router gespeicherten Handler (Router.routes['/admin/members'].handler)
  *       statt window.PageAdminMembers — der Router haelt eine eigene Referenz,
  *       die durch window-Reassignment nicht ersetzt wird. Re-Register via Router.add
@@ -10,6 +12,11 @@
  * - Mobile-optimiertes Modal, gleicher UI-Stil wie Add-Member-Modal
  */
 (function () {
+    // Gate: Quentn-Export ist NUR fuer die Admin-Community (community.glulando.de).
+    // Bei allen anderen Tenant-Subdomains darf der Button nicht erscheinen.
+    var host = (location.hostname || '').toLowerCase();
+    if (host !== 'community.glulando.de') return;
+
     function injectCSS() {
         if (document.getElementById('qx-css')) return;
         var s = document.createElement('style'); s.id = 'qx-css';
