@@ -1,33 +1,30 @@
 /**
- * community-course-back-to-dashboard-patch.js v1.2
+ * community-course-back-to-dashboard-patch.js v1.3
  *
  * Problem: Auf /courses/{slug}/learn und /courses/{slug} fuehrt der
  * "← Kurs"/"← Kurse"/"← Zurück"-Back-Button zur Detail-Seite bzw. zur alten
- * /courses-Uebersicht, aber NICHT zur Dashboard-Kursuebersicht (Space
- * "Kurse"), von der der User typischerweise kommt.
+ * /courses-Standalone-Uebersicht (kaputt), aber NICHT zur Dashboard-
+ * Kursuebersicht (Space "Kurse"), von der der User typischerweise kommt.
  *
  * Loesung: Per Event-Delegation alle Klicks auf "←"-Buttons abfangen, die
  * auf Course-Routes liegen, und stattdessen zu /dashboard?openSpace={id}
  * navigieren. Die Space-ID des Kurs-Spaces wird ermittelt aus (in dieser
  * Prioritaet):
- *   1) Live-Cache: zuletzt geoeffneter course-Space (WaContent.open-Hook) –
- *      garantiert korrekt, wenn der User aus der Kurse-Uebersicht kam.
+ *   1) Live-Cache: zuletzt geoeffneter course-Space (WaContent.open-Hook).
  *   2) sessionStorage-Cache aus frueherem API-Lookup.
  *   3) Einmaliger /api/v1/spaces-Lookup (space_type==='course').
  *
  * Nutzt das bestehende /dashboard?openSpace=NN-Pattern aus
  * community-wa-open-space-from-url.js v2.0.
  *
- * v1.2: Faengt zusaetzlich den Sales-View Back-Button (button#cr-back) ab,
- *       der kein <a> ist und daher vom href-Delegator nicht erfasst wurde.
- *       Vorher landete "← Zurück" auf der alten /courses-Standalone-Seite.
+ * v1.3: Faengt BEIDE Sales-View Back-Buttons ab:
+ *         - #cr-back (member-course-detail-redesign.js)
+ *         - #ce-back (member-course-detail-redirect-to-learn-patch.js, der
+ *           aktuell die Route gewinnt, da er spaeter geladen wird)
+ *       Cleanup entfernt Overlay (#cr-sales-overlay) + Body-Classes beider
+ *       Patches. Navigation nutzt Router.navigate (Router.go existiert nicht).
+ * v1.2: #cr-back abgefangen.
  * v1.1: WaContent.open-Hook cacht die course-Space-ID beim Oeffnen.
- *
- * Greift:
- *   - Aktueller Pfad: /courses/{slug} oder /courses/{slug}/learn
- *   - button#cr-back (Sales-View), ODER
- *   - <a> dessen Text mit "←" beginnt und auf /courses bzw. /courses/{slug}
- *     (KEIN /learn) zeigt.
  *
  * Falls keine Course-Space-ID auffindbar → Fallback /dashboard ohne Param.
  */
@@ -113,11 +110,25 @@
             || (/^\/courses\/[^\/]+$/.test(href) && href.indexOf('/learn') === -1);
     }
 
+    /* Overlay + Body-Classes beider Sales-Patches entfernen */
+    function clearSalesShell() {
+        try { document.body.classList.remove('gl-course-sales'); } catch (e) {}
+        try {
+            var ov = document.getElementById('cr-sales-overlay');
+            if (ov) ov.remove();
+            var st1 = document.getElementById('cr-sales-overlay-style'); if (st1) st1.remove();
+            var st2 = document.getElementById('cr-sales-style'); if (st2) st2.remove();
+        } catch (e) {}
+        try { if (window.Layout && Layout.showShell) Layout.showShell(); } catch (e) {}
+    }
+
     function navigateToDashboard() {
+        clearSalesShell();
         function go(id) {
             var url = '/dashboard' + (id ? '?openSpace=' + id : '');
             try {
-                if (window.Router && Router.go) Router.go(url);
+                if (window.Router && typeof Router.navigate === 'function') Router.navigate(url);
+                else if (window.Router && typeof Router.go === 'function') Router.go(url);
                 else location.href = url;
             } catch (e) { location.href = url; }
         }
@@ -136,16 +147,15 @@
         }
     }
 
-    /* Event-Delegation: Capture-Phase, damit wir VOR Router.navigate greifen */
+    /* Event-Delegation: Capture-Phase, damit wir VOR Router/onclick greifen */
     document.addEventListener('click', function (e) {
         if (!isOnCourseRoute()) return;
 
-        /* Sales-View Back-Button (button#cr-back, kein <a>) abfangen */
-        var crBack = e.target.closest && e.target.closest('#cr-back');
-        if (crBack) {
+        /* Sales-View Back-Buttons (button#cr-back / #ce-back, kein <a>) abfangen */
+        var salesBack = e.target.closest && e.target.closest('#cr-back,#ce-back');
+        if (salesBack) {
             e.preventDefault();
             e.stopPropagation();
-            try { document.body.classList.remove('gl-course-sales'); } catch (er) {}
             navigateToDashboard();
             return;
         }
