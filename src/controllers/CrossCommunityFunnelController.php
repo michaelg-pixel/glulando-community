@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — Cross-Community Funnel Controller v1.3
+ * glulando.de — Cross-Community Funnel Controller v1.4
+ * v1.4 03.06.2026: ISOLATION — Empfehlungen (Discover-Overlay + Discovery-Email)
+ *      zeigen jetzt AUSSCHLIESSLICH Communities desselben Coaches an
+ *      (gleiche tenants.owner_user_id wie die Quell-Community). Member sehen
+ *      keine Communities fremder Coaches mehr und koennen ihnen nicht
+ *      beitreten. Fehlt der Quell-Owner (Edge-Case), werden keine
+ *      Empfehlungen erzeugt statt plattformweit zu streuen.
  * v1.3 21.05.2026: Paid-Join — buy_url traegt jetzt ?u={userId} mit, damit
  *      die /join-Salespage die Identitaet des eingeloggten Members an den
  *      DS24-Checkout (custom=cjoin_{uid}) weiterreichen kann. Folge: IPN
@@ -87,6 +93,21 @@ class CrossCommunityFunnelController
     }
 
     /**
+     * v1.4: Ermittelt den Coach (owner_user_id) einer Community. Wird zur
+     * Isolation der Empfehlungen genutzt: nur Communities mit demselben
+     * Owner duerfen empfohlen werden.
+     */
+    private function getOwnerForWebapp(int $wid): int
+    {
+        if (!$wid) return 0;
+        $row = $this->db->queryOne(
+            "SELECT t.owner_user_id FROM webapps w JOIN tenants t ON t.id = w.tenant_id WHERE w.id = ?",
+            [$wid]
+        );
+        return (int)($row->owner_user_id ?? 0);
+    }
+
+    /**
      * v1.2: Pr\u{00fc}ft ob eine Community paid ist + ob der User die
      * Membership-Bedingungen erf\u{00fc}llt. Liest aus webapps.* (visibility,
      * digistore_product_id) UND aus webapp_access_settings (alte Quelle) damit
@@ -133,15 +154,22 @@ class CrossCommunityFunnelController
         $wid = (int)($GLOBALS['webapp_id'] ?? 0);
         $lang = $this->getWebappLang($wid);
 
+        // v1.4: Nur Empfehlungen desselben Coaches zeigen. Bereits gespeicherte
+        // Recs werden gegen den aktuellen Owner gefiltert, damit alte
+        // (plattformweite) Recs aus der Zeit vor v1.4 nicht mehr erscheinen.
+        $ownerId = $this->getOwnerForWebapp($wid);
+
         $existing = $this->db->query(
             "SELECT r.*, w.name, w.emoji, w.logo_url, w.subdomain, w.primary_color,
                     w.description, w.niche, w.cover_image_url, w.visibility, w.join_price_eur,
                     w.members_count + COALESCE((SELECT COUNT(*) FROM fake_community_members f WHERE f.webapp_id = w.id AND f.is_active = 1), 0) as member_count
              FROM cross_community_recommendations r
              JOIN webapps w ON w.id = r.target_webapp_id
+             JOIN tenants t ON t.id = w.tenant_id
              WHERE r.user_id = ? AND r.status IN ('pending','shown') AND w.status = 'active'
+               AND t.owner_user_id = ?
              ORDER BY r.match_score DESC LIMIT 6",
-            [$userId]
+            [$userId, $ownerId]
         );
 
         if (!empty($existing)) {
@@ -159,6 +187,11 @@ class CrossCommunityFunnelController
 
     private function generateRecommendations(int $userId, int $sourceWid): array
     {
+        // v1.4: Coach (Owner) der Quell-Community ermitteln. Ohne Owner keine
+        // Empfehlungen (statt plattformweit zu streuen) -> strikte Isolation.
+        $ownerId = $this->getOwnerForWebapp($sourceWid);
+        if (!$ownerId) return [];
+
         $source = $sourceWid ? $this->db->queryOne(
             "SELECT niche, description, language FROM webapps WHERE id = ?", [$sourceWid]
         ) : null;
@@ -171,14 +204,18 @@ class CrossCommunityFunnelController
         if ($sourceWid && !in_array($sourceWid, $excludeIds)) $excludeIds[] = $sourceWid;
         $placeholders = $excludeIds ? implode(',', $excludeIds) : '0';
 
+        // v1.4: Kandidaten strikt auf Communities desselben Coaches begrenzen.
         $candidates = $this->db->query(
             "SELECT w.id, w.name, w.emoji, w.logo_url, w.subdomain, w.primary_color,
                     w.description, w.niche, w.cover_image_url, w.language, w.visibility, w.join_price_eur,
                     w.members_count + COALESCE((SELECT COUNT(*) FROM fake_community_members f WHERE f.webapp_id = w.id AND f.is_active = 1), 0) as member_count
              FROM webapps w
+             JOIN tenants t ON t.id = w.tenant_id
              WHERE w.status = 'active' AND w.is_discoverable = 1 AND w.visibility != 'secret'
+               AND t.owner_user_id = ?
                AND w.id NOT IN ({$placeholders})
-             ORDER BY w.members_count DESC LIMIT 20"
+             ORDER BY w.members_count DESC LIMIT 20",
+            [$ownerId]
         );
 
         if (empty($candidates)) return [];
@@ -255,6 +292,7 @@ class CrossCommunityFunnelController
     /** POST /api/v1/cross-community/join/{webappId}
      *  v1.2: SECURITY — paid Communities blockieren + buy_url zurueckgeben.
      *  v1.3: buy_url traegt ?u={userId} -> Identitaet bis zum DS24-Checkout.
+     *  v1.4: ISOLATION — Beitritt nur zu Communities desselben Coaches.
      */
     public function joinRecommended(array $params = []): void
     {
@@ -266,6 +304,15 @@ class CrossCommunityFunnelController
         $wa = $this->db->queryOne("SELECT id, name, visibility, subdomain FROM webapps WHERE id = ? AND status = 'active'", [$wid]);
         if (!$wa) { Response::error('Community nicht gefunden.', 404); return; }
         if (($wa->visibility ?? '') === 'secret') { Response::error('Nicht verf\u{00fc}gbar.', 403); return; }
+
+        // v1.4: Sicherstellen, dass Ziel-Community demselben Coach gehoert wie
+        // die aktuelle Community des Members. Sonst 403 (kein Cross-Coach-Join).
+        $sourceOwner = $this->getOwnerForWebapp((int)($GLOBALS['webapp_id'] ?? 0));
+        $targetOwner = $this->getOwnerForWebapp($wid);
+        if (!$sourceOwner || $sourceOwner !== $targetOwner) {
+            Response::error('Nicht verf\u{00fc}gbar.', 403);
+            return;
+        }
 
         $lang = $this->getWebappLang((int)($GLOBALS['webapp_id'] ?? 0));
 
@@ -302,18 +349,25 @@ class CrossCommunityFunnelController
     /** POST /api/v1/cross-community/join-all
      *  v1.2: SECURITY — paid Communities werden \u{00fc}bersprungen.
      *  v1.3: skipped_paid.buy_url traegt ?u={userId}.
+     *  v1.4: ISOLATION — join-all wirkt nur auf Recs desselben Coaches
+     *        (Recs werden in recommendations()/generateRecommendations()
+     *        bereits Owner-gefiltert erzeugt; hier zusaetzlich gegengeprueft).
      */
     public function joinAll(array $params = []): void
     {
         $userId = $this->getUserId();
         if (!$userId) { Response::error('Nicht authentifiziert.', 401); return; }
 
+        $sourceOwner = $this->getOwnerForWebapp((int)($GLOBALS['webapp_id'] ?? 0));
+
         $recs = $this->db->query(
             "SELECT r.target_webapp_id, w.name, w.visibility, w.digistore_product_id, w.subdomain
              FROM cross_community_recommendations r
              JOIN webapps w ON w.id = r.target_webapp_id
-             WHERE r.user_id = ? AND r.status IN ('pending','shown') AND w.status = 'active' AND w.visibility != 'secret'",
-            [$userId]
+             JOIN tenants t ON t.id = w.tenant_id
+             WHERE r.user_id = ? AND r.status IN ('pending','shown') AND w.status = 'active' AND w.visibility != 'secret'
+               AND t.owner_user_id = ?",
+            [$userId, $sourceOwner]
         );
 
         $joined = [];
@@ -358,6 +412,9 @@ class CrossCommunityFunnelController
 
     /**
      * Cron: Discovery-Email — sprachgesteuert via webapps.language
+     * v1.4: Empfehlungen sind durch generateRecommendations() bereits
+     *       Owner-isoliert; der Recs-Query filtert zusaetzlich auf den
+     *       Owner der aktiven Community.
      */
     public static function cronSendDiscoveryEmails(): void
     {
@@ -365,9 +422,11 @@ class CrossCommunityFunnelController
 
         $users = $db->query(
             "SELECT u.id, u.email, u.name, u.first_name, u.active_webapp_id,
-                    w.name as community_name, w.subdomain, w.primary_color, w.language
+                    w.name as community_name, w.subdomain, w.primary_color, w.language,
+                    t.owner_user_id
              FROM users u
              JOIN webapps w ON w.id = u.active_webapp_id
+             JOIN tenants t ON t.id = w.tenant_id
              WHERE u.role IN ('free','member')
                AND u.created_at BETWEEN DATE_SUB(NOW(), INTERVAL 6 HOUR) AND DATE_SUB(NOW(), INTERVAL 2 HOUR)
                AND u.id NOT IN (SELECT DISTINCT user_id FROM cross_community_recommendations WHERE email_sent = 1)
@@ -379,6 +438,7 @@ class CrossCommunityFunnelController
         foreach ($users as $u) {
             $uid = (int)$u->id;
             $wid = (int)($u->active_webapp_id ?? 0);
+            $ownerId = (int)($u->owner_user_id ?? 0);
             $lang = in_array($u->language ?? 'de', ['de', 'en']) ? $u->language : 'de';
 
             $ctrl = new self();
@@ -387,13 +447,16 @@ class CrossCommunityFunnelController
                 $ctrl->generateRecommendations($uid, $wid);
             }
 
+            // v1.4: Recs strikt auf Communities desselben Coaches begrenzen.
             $recs = $db->query(
                 "SELECT w.name, w.emoji, w.niche, w.subdomain
                  FROM cross_community_recommendations r
                  JOIN webapps w ON w.id = r.target_webapp_id
+                 JOIN tenants t ON t.id = w.tenant_id
                  WHERE r.user_id = ? AND r.status IN ('pending','shown') AND w.status = 'active'
+                   AND t.owner_user_id = ?
                  ORDER BY r.match_score DESC LIMIT 5",
-                [$uid]
+                [$uid, $ownerId]
             );
 
             if (empty($recs)) continue;
