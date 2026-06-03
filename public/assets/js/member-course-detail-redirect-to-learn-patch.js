@@ -1,17 +1,13 @@
 /**
- * member-course-detail-redirect-to-learn-patch.js v1.2
+ * member-course-detail-redirect-to-learn-patch.js v1.3
  *
+ * v1.3: Cover-Hintergrund transparent (statt #111). Back-Button-Ziel wird
+ *       zentral von community-course-back-to-dashboard-patch.js gesteuert
+ *       (faengt #ce-back ab → Dashboard-Kursuebersicht). Lokaler goTo(
+ *       '/courses') bleibt nur als Fallback, falls der Back-Patch fehlt.
  * v1.2: BUGFIX Navigation. Router besitzt KEIN Router.go() -- nur
- *       Router.navigate(). Alle Aufrufe von Router.go() liefen ins Leere,
- *       wodurch der "Zurueck"-Button (und Enroll/Access-Redirects) auf den
- *       Fallback window.history.back() fielen. In einem frisch geoeffneten
- *       Vorschau-Tab (window.open) ist die History leer -> kaputte/leere
- *       Seite statt Kursuebersicht. Fix: durchgaengig Router.navigate().
+ *       Router.navigate().
  * v1.1: Fullscreen-Overlay Sales-View
- *   - Sales-View wird als #cr-sales-overlay direkt an body angehaengt
- *   - CSS versteckt ALLE direkten body-children ausser dem Overlay
- *   - Funktioniert mit jedem Layout (wa-shell, layout-rail, sidebar, etc.)
- *   - Layout-Refresh: groesseres Cover, bessere Stats, sticky CTA, Mobile-first
  * v1.0: Vereinheitlichter Kurs-Eingang (Player wenn Zugang, sonst Sales)
  */
 (function () {
@@ -142,9 +138,9 @@
 
         try { Layout.setTitle(c.title); } catch (e) {}
 
-        // Cover: bei Bild contain (Sales-Cover nicht beschneiden), bei Fallback Gradient
+        // Cover: transparenter Hintergrund, object-fit:contain (kein Crop)
         var cover = c.thumbnail_url
-            ? '<div style="background:#111;display:flex;align-items:center;justify-content:center;width:100%;max-height:380px;overflow:hidden">'
+            ? '<div style="background:transparent;display:flex;align-items:center;justify-content:center;width:100%;max-height:380px;overflow:hidden">'
                 + '<img src="' + esc(c.thumbnail_url) + '" style="max-width:100%;max-height:380px;width:auto;height:auto;object-fit:contain;display:block">'
               + '</div>'
             : '<div style="aspect-ratio:16/9;background:linear-gradient(135deg,#6366f1,#8b5cf6);display:flex;align-items:center;justify-content:center;color:#fff;font-size:56px">🎓</div>';
@@ -208,6 +204,7 @@
 
         var back = document.getElementById('ce-back');
         if (back) back.onclick = function () {
+            // Fallback: Back-Patch faengt den Klick normalerweise vorher ab.
             removeOverlay();
             goTo('/courses');
         };
