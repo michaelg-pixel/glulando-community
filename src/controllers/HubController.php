@@ -1,6 +1,14 @@
 <?php
 /**
- * glulando — Hub Controller v2.1
+ * glulando — Hub Controller v2.2
+ * v2.2 03.06.2026: ISOLATION — discover() liefert NUR noch Communities aus
+ *       dem eigenen Owner-Cluster (Coach des Members). Die plattformweite
+ *       "is_discoverable=1"-Sekundaerquelle ($publicComs) wurde entfernt:
+ *       Sie zeigte JEDEM Member alle discoverable Communities FREMDER Coaches
+ *       (z.B. community1/2/3). Jetzt sieht ein Member ausschliesslich weitere
+ *       Communities SEINES Coaches. join() prueft zusaetzlich, dass die
+ *       Ziel-Community demselben Owner-Cluster angehoert (sonst 403) — sonst
+ *       koennte per ID dennoch einer fremden Community beigetreten werden.
  * v2.1 27.05.2026: FIX Doppel-Account bei Paid-Community-Join aus der
  *       "Entdecken"-Liste. discover() baute buy_url als .../join OHNE
  *       ?u={userId}. Die Member-Identitaet wurde erst im Frontend
@@ -21,15 +29,6 @@
  *       statt "Beitreten" rendern kann. Nutzt PaidCommunityCheckService
  *       (Single-Source-of-Truth, wie register() + JoinController).
  * v1.9: discover() — Tenant-Cluster-Geschwister werden bevorzugt angezeigt.
- *       Ein User der Mitglied in webapp X (Tenant T) ist, sieht im Discover-Tab
- *       jetzt automatisch alle Geschwister-Communities aus dem gleichen
- *       Owner-Cluster (primary T + alle additional Tenants mit parent_tenant_id=T),
- *       auch wenn deren is_discoverable=0 ist. Damit kann ein Admin mehrere
- *       Communities betreiben und seine Mitglieder zwischen ihnen wechseln,
- *       ohne dass die Communities plattformweit oeffentlich werden muessen.
- *       Klassisch discoverable (is_discoverable=1) Communities bleiben als
- *       Sekundaer-Quelle erhalten, Duplikate werden gefiltert. Limit erhoeht
- *       auf max. 50 (30 Cluster + 20 Public).
  * v1.8: FIX unread_count — Fake-Member-Posts zaehlen als "von anderen"
  * v1.7: secret community isolation
  * v1.6: member_count includes active fake members
@@ -78,6 +77,43 @@ class HubController
         if (!$wid) return false;
         $wa = $this->db->queryOne("SELECT visibility FROM webapps WHERE id = ?", [$wid]);
         return ($wa && ($wa->visibility ?? 'public') === 'secret');
+    }
+
+    /**
+     * v2.2: Ermittelt die Owner-Cluster-Roots des Users (aus seinen
+     * Memberships). Eine Root ist parent_tenant_id (bei additional) bzw. die
+     * eigene Tenant-id (bei primary). Damit laesst sich pruefen, ob eine
+     * Community demselben Coach gehoert.
+     */
+    private function getClusterRootIds(int $userId): array
+    {
+        $rows = $this->db->query(
+            "SELECT DISTINCT COALESCE(t.parent_tenant_id, t.id) AS root_id
+             FROM tenants t
+             JOIN webapps w ON w.tenant_id = t.id
+             JOIN user_community_memberships ucm ON ucm.webapp_id = w.id
+             WHERE ucm.user_id = ? AND w.status = 'active'",
+            [$userId]
+        );
+        $rootIds = [];
+        foreach ($rows ?: [] as $r) {
+            $rid = (int)($r->root_id ?? 0);
+            if ($rid > 0) $rootIds[] = $rid;
+        }
+        return $rootIds;
+    }
+
+    /** v2.2: Gehoert eine Community einem der Owner-Cluster des Users? */
+    private function isInUserCluster(int $wid, array $rootIds): bool
+    {
+        if (empty($rootIds)) return false;
+        $row = $this->db->queryOne(
+            "SELECT COALESCE(t.parent_tenant_id, t.id) AS root_id
+             FROM webapps w JOIN tenants t ON t.id = w.tenant_id WHERE w.id = ?",
+            [$wid]
+        );
+        $root = (int)($row->root_id ?? 0);
+        return $root > 0 && in_array($root, $rootIds, true);
     }
 
     public function channels(array $params = []): void
@@ -198,12 +234,10 @@ class HubController
     }
 
     /**
-     * v2.1: buy_url traegt ?u={userId} (serverseitig) — Identitaet bis zum
-     *       DS24-Checkout, unabhaengig von localStorage.
-     * v2.0: + visibility/join_price_eur/digistore_product_id selektiert und
-     *       pro Community is_paid/price_eur/buy_url berechnet (Frontend rendert
-     *       "Kaufen"-Button statt "Beitreten").
-     * v1.9: Tenant-Cluster-Geschwister zuerst, dann klassisch discoverable.
+     * v2.2: ISOLATION — nur noch Communities aus dem eigenen Owner-Cluster
+     *       (Coach des Members). Keine plattformweite Public-Quelle mehr.
+     * v2.1: buy_url traegt ?u={userId} (serverseitig).
+     * v2.0: + is_paid/price_eur/buy_url pro Community.
      */
     public function discover(array $params = []): void
     {
@@ -215,63 +249,39 @@ class HubController
             return;
         }
 
-        // 1. Cluster-Roots des Users ermitteln (aus seinen Memberships)
-        $clusterRows = $this->db->query(
-            "SELECT DISTINCT COALESCE(t.parent_tenant_id, t.id) AS root_id
-             FROM tenants t
-             JOIN webapps w ON w.tenant_id = t.id
-             JOIN user_community_memberships ucm ON ucm.webapp_id = w.id
-             WHERE ucm.user_id = ? AND w.status = 'active'",
-            [$userId]
-        );
-        $rootIds = [];
-        foreach ($clusterRows ?: [] as $r) {
-            $rid = (int)($r->root_id ?? 0);
-            if ($rid > 0) $rootIds[] = $rid;
+        // 1. Owner-Cluster-Roots des Users ermitteln
+        $rootIds = $this->getClusterRootIds($userId);
+
+        // v2.2: Ohne Cluster keine Empfehlungen (statt plattformweit zu streuen).
+        if (empty($rootIds)) {
+            Response::success(['communities' => []]);
+            return;
         }
 
-        // 2. Cluster-Geschwister (priorisiert, ohne is_discoverable-Filter)
-        $clusterComs = [];
-        if (!empty($rootIds)) {
-            $placeholders = implode(',', $rootIds); // alle (int), SQL-safe
-            $clusterComs = $this->db->query(
-                "SELECT w.id as webapp_id, w.name, w.emoji, w.logo_url, w.subdomain,
-                        w.primary_color, w.description, w.niche, w.cover_image_url,
-                        w.visibility, w.join_price_eur, w.digistore_product_id, w.payment_type,
-                        w.members_count + COALESCE((SELECT COUNT(*) FROM fake_community_members fcm WHERE fcm.webapp_id = w.id AND fcm.is_active = 1), 0) as member_count,
-                        1 as is_cluster_sibling
-                 FROM webapps w
-                 JOIN tenants t ON t.id = w.tenant_id
-                 WHERE w.status = 'active'
-                   AND w.visibility != 'secret'
-                   AND w.id NOT IN (SELECT ucm.webapp_id FROM user_community_memberships ucm WHERE ucm.user_id = ?)
-                   AND COALESCE(t.parent_tenant_id, t.id) IN ({$placeholders})
-                 ORDER BY w.created_at DESC
-                 LIMIT 30",
-                [$userId]
-            ) ?: [];
-        }
-
-        // 3. Klassisch discoverable Communities (Sekundaer-Quelle)
-        $publicComs = $this->db->query(
+        // 2. NUR Cluster-Geschwister desselben Coaches (kein is_discoverable-Filter
+        //    noetig — alle Communities desselben Owners sind erlaubt; secret bleibt
+        //    ausgeschlossen). Bereits beigetretene werden ausgeblendet.
+        $placeholders = implode(',', $rootIds); // alle (int), SQL-safe
+        $clusterComs = $this->db->query(
             "SELECT w.id as webapp_id, w.name, w.emoji, w.logo_url, w.subdomain,
                     w.primary_color, w.description, w.niche, w.cover_image_url,
                     w.visibility, w.join_price_eur, w.digistore_product_id, w.payment_type,
                     w.members_count + COALESCE((SELECT COUNT(*) FROM fake_community_members fcm WHERE fcm.webapp_id = w.id AND fcm.is_active = 1), 0) as member_count,
-                    0 as is_cluster_sibling
+                    1 as is_cluster_sibling
              FROM webapps w
+             JOIN tenants t ON t.id = w.tenant_id
              WHERE w.status = 'active'
-               AND w.is_discoverable = 1
                AND w.visibility != 'secret'
                AND w.id NOT IN (SELECT ucm.webapp_id FROM user_community_memberships ucm WHERE ucm.user_id = ?)
-             ORDER BY w.members_count DESC
-             LIMIT 20",
+               AND COALESCE(t.parent_tenant_id, t.id) IN ({$placeholders})
+             ORDER BY w.created_at DESC
+             LIMIT 30",
             [$userId]
         ) ?: [];
 
-        // 4. Merge ohne Duplikate, Cluster zuerst + Paid-Flags annotieren
-        $seen = [];
+        // 3. Paid-Flags annotieren
         $merged = [];
+        $seen = [];
         $annotate = function ($c) use ($userId) {
             $isPaid = (($c->visibility ?? '') === 'paid' && !empty($c->digistore_product_id));
             $c->is_paid = $isPaid;
@@ -283,10 +293,6 @@ class HubController
             return $c;
         };
         foreach ($clusterComs as $c) {
-            $wid = (int)$c->webapp_id;
-            if (!isset($seen[$wid])) { $seen[$wid] = true; $merged[] = $annotate($c); }
-        }
-        foreach ($publicComs as $c) {
             $wid = (int)$c->webapp_id;
             if (!isset($seen[$wid])) { $seen[$wid] = true; $merged[] = $annotate($c); }
         }
@@ -303,6 +309,15 @@ class HubController
         if (!$wa) { Response::error('Community nicht gefunden.', 404); return; }
         if (($wa->visibility ?? 'public') === 'secret') {
             Response::error('Diese Community ist nur per Einladung erreichbar.', 403);
+            return;
+        }
+
+        // v2.2: ISOLATION — Beitritt nur zu Communities aus dem eigenen
+        // Owner-Cluster (Coach des Members). Sonst koennte per ID dennoch einer
+        // fremden Community beigetreten werden.
+        $rootIds = $this->getClusterRootIds($userId);
+        if (!$this->isInUserCluster($wid, $rootIds)) {
+            Response::error('Diese Community ist nicht verf\u{00fc}gbar.', 403);
             return;
         }
 
