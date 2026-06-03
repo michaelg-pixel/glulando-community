@@ -1,5 +1,10 @@
 /**
- * glulando — Admin Home History v2.0
+ * glulando — Admin Home History v2.1
+ * v2.1: FIX — Verkaufs-Analyse-Prompts (interner Steuer-Text) wurden als
+ *       Chat-Nachricht im Verlauf gespeichert und beim Zurueck-Navigieren
+ *       wieder gerendert (roter "Kontext"-Block mit ANTWORTE NUR MIT JSON usw.).
+ *       Diese internen Prompts werden jetzt beim Laden des Verlaufs
+ *       herausgefiltert (Alt- und Restfaelle), egal ob user- oder ai-Rolle.
  * v2.0: Desktop UX — Hover-Delete pro Nachricht + klarer Alle-Löschen Button
  *       Swipe-to-delete weiterhin auf Mobile
  * v1.1: API.delete -> API.del
@@ -8,6 +13,17 @@
 
 var _loaded = false;
 var _rendering = false;
+
+/* Erkennt interne Steuer-Prompts (Verkaufs-Analyse u.ae.), die NICHT als
+   sichtbare Chat-Nachricht im Verlauf erscheinen duerfen. */
+function isInternalPrompt(content){
+    if(!content) return false;
+    var t = String(content);
+    return t.indexOf('ANTWORTE NUR MIT JSON') !== -1
+        || t.indexOf('Verkaufs-Stratege') !== -1
+        || t.indexOf('ECHTE DATEN:') !== -1
+        || t.indexOf('Stimmungs-/Emotionsannahmen') !== -1;
+}
 
 function renderMsg(m){
     var idAttr = m.id ? ' data-msg-id="'+m.id+'"' : '';
@@ -48,7 +64,9 @@ async function loadHistory(force){
         var existing = msgs.querySelectorAll('.ahh-entry').length;
         if(existing > 0 && !force){ _loaded = true; _rendering = false; return; }
         var welcome = msgs.querySelector('.ah-msg-ai:first-child');
-        var html = res.messages.map(renderMsg).join('');
+        /* v2.1: interne Steuer-Prompts ausfiltern, bevor gerendert wird */
+        var clean = res.messages.filter(function(m){ return !isInternalPrompt(m && m.content); });
+        var html = clean.map(renderMsg).join('');
         if(welcome){ welcome.insertAdjacentHTML('afterend', html); }
         else { msgs.innerHTML = html; }
         msgs.scrollTop = msgs.scrollHeight;
