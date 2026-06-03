@@ -1,6 +1,15 @@
 <?php
 /**
- * glulando.de — Community AutoPost Controller v8.9 (LITE Phase 3.6)
+ * glulando.de — Community AutoPost Controller v9.0 (LITE Phase 3.6)
+ * v9.0 (2026-06-03): FIX Themen-Drift. generatePostContent() zog die
+ *      Community-Nische (webapps.niche) NICHT in den Prompt — nur
+ *      autopost_topics. Bei leerem autopost_topics fiel der Prompt auf
+ *      "allgemeine Community-Themen" zurueck -> KI riet und produzierte
+ *      generischen Affiliate/Geld-Content (z.B. in einer Eltern-Community
+ *      "Top-KI-Tools fuers Affiliate-Business"). Fix: Nische wird immer
+ *      geladen und als verbindliche NISCHE-Leitplanke in den System-Prompt
+ *      gesetzt — auch wenn autopost_topics gefuellt ist (Topics praezisieren,
+ *      Nische begrenzt). Nur Prompt-Aufbau geaendert, keine DB/Parsing-Logik.
  * v8.9 (2026-06-03): enforce()-Aufruf um $wid erweitert -> AdvertLabelEnforcer
  *      v1.3 autoLinkNamedResources(): nennt die KI einen echten Resource-Titel
  *      in Anfuehrungszeichen ohne /resources/{id}-Link, wird der Link jetzt
@@ -341,6 +350,16 @@ class CommunityAutoPostController
         }
         $coachName = trim(($adminRow->first_name ?? '') ?: ($adminRow->name ?? 'Coach'));
 
+        // v9.0: Community-Nische als verbindliche Themen-Leitplanke. Verhindert
+        // Themen-Drift (z.B. Affiliate/Geld-Content in einer Eltern-Community),
+        // wenn autopost_topics leer ist. Wird IMMER gesetzt: Topics praezisieren,
+        // die Nische begrenzt den thematischen Rahmen.
+        $nicheRow = $this->db->queryOne(
+            "SELECT niche, name FROM webapps WHERE id = ? LIMIT 1", [$wid]
+        );
+        $niche = trim((string)($nicheRow->niche ?? ''));
+        $communityName = trim((string)($nicheRow->name ?? '')) ?: 'die Community';
+
         // v8.6: KI-Auto-Post erscheint unter einem KI-Experten, NICHT unter dem
         // echten Coach-Account. Identitaet fuer Prompt + Author fuer insertPost.
         $author     = $this->pickAiAuthor($wid);
@@ -356,9 +375,15 @@ class CommunityAutoPostController
         $affiliateBlock = $allowAffiliate ? $this->buildAffiliateBlock($wid) : '';
         $pollInsight    = $allowPolls ? $this->buildPollInsightBlock($wid) : '';
 
-        $sys  = "Du bist {$authorName}, {$authorRole}. Schreibe einen authentischen Community-Post auf Deutsch.";
+        $sys  = "Du bist {$authorName}, {$authorRole} in \"{$communityName}\". Schreibe einen authentischen Community-Post auf Deutsch.";
+        // v9.0: Nische zuerst — sie ist der verbindliche Rahmen, nicht optional.
+        if ($niche !== '') {
+            $sys .= "\n\nNISCHE (VERBINDLICH): Diese Community dreht sich ausschliesslich um \"{$niche}\". JEDER Post MUSS thematisch in diese Nische passen. Schreibe NIEMALS ueber fremde Themen (z.B. Geld verdienen, Affiliate-Marketing, KI-Tools), es sei denn, sie sind ein echter, natuerlicher Teil dieser Nische.";
+        }
         $sys .= "\n\nKAMPAGNEN-MODUS: {$campDesc}";
         $sys .= "\nTONALITAET: {$tone}";
+        // v9.0: Topics praezisieren innerhalb der Nische; bei leeren Topics
+        // bleibt die Nische der maßgebliche Rahmen statt "allgemeine Themen".
         $sys .= "\nTHEMA: {$topics}";
         if ($courseBlock)    $sys .= "\n\n{$courseBlock}";
         if ($affiliateBlock) $sys .= "\n\n{$affiliateBlock}";
