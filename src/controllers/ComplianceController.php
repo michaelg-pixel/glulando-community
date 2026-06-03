@@ -1,6 +1,15 @@
 <?php
 /**
- * glulando.de — Compliance Controller v1.13
+ * glulando.de — Compliance Controller v1.14
+ * v1.14 03.06.2026: SECURITY/COMPLIANCE-FIX in legalPage():
+ *   Der globale Plattform-Fallback (legal_pages.webapp_id IS NULL = Glulandos
+ *   EIGENES Impressum/AGB von Michael Gluska) wurde bisher fuer JEDE Community
+ *   ausgeliefert, sobald weder eigene noch geerbte Rechtstexte vorhanden waren.
+ *   Folge: Auf einer Kunden-Subdomain (z.B. community1.glulando.de) ohne eigene
+ *   Pages erschien Glulandos Impressum im Footer einer FREMDEN, ggf. bezahlten
+ *   Community -> Haftungs-/Abmahnrisiko (Michael haftet scheinbar als Anbieter).
+ *   Fix: globaler Fallback greift NUR noch fuer Plattform-Hosts (isPlatformWebapp).
+ *   Kunden-Tenant ohne Pages -> sauberer 404 statt fremdem Impressum.
  * v1.13 16.05.2026: SCHEMA-FIXES in exportMyData() + requestDeletion():
  *   - chat_messages: 'agent_type' → 'agent_key' (Spalte existierte nie, Export crashte mit 500)
  *   - notifications: 'body' → 'message' (Spalte heisst 'message')
@@ -70,6 +79,26 @@ class ComplianceController
         return $row ? (int)$row->webapp_id : null;
     }
 
+    /**
+     * v1.14: Prueft ob eine webapp_id zur Glulando-PLATTFORM gehoert
+     * (Owner = Plattform-Owner user_id 1). Nur fuer solche Hosts darf das
+     * globale Plattform-Impressum (webapp_id IS NULL) ausgeliefert werden.
+     * Kunden-Communities (owner_user_id != 1) duerfen NIEMALS Glulandos
+     * Impressum erben.
+     */
+    private function isPlatformWebapp(int $webappId): bool
+    {
+        if ($webappId <= 0) return true; // kein Tenant-Kontext = Plattform-Host
+        if ($webappId === self::PLATFORM_WEBAPP_ID) return true;
+        $row = $this->db->queryOne(
+            "SELECT t.owner_user_id FROM webapps w
+             JOIN tenants t ON t.id = w.tenant_id
+             WHERE w.id = ? LIMIT 1",
+            [$webappId]
+        );
+        return $row && (int)$row->owner_user_id === 1;
+    }
+
     public function legalPage(array $params): void
     {
         $type = (string)($params['type'] ?? '');
@@ -111,15 +140,21 @@ class ComplianceController
             }
         }
 
-        $result = $this->db->query(
-            "SELECT title, content, version, updated_at FROM legal_pages
-             WHERE webapp_id IS NULL AND page_type = ? AND published = TRUE",
-            [$type]
-        );
-        if (!empty($result)) {
-            $page = $result[0];
-            Response::success(['type' => $type, 'title' => $page->title, 'content' => $page->content, 'version' => $page->version, 'updated_at' => $page->updated_at, 'source_webapp_id' => null]);
-            return;
+        // v1.14: Plattform-Fallback (webapp_id IS NULL = Glulando-eigenes
+        // Impressum) NUR fuer Plattform-Hosts. Auf Kunden-Tenants wuerde sonst
+        // Michael Gluskas Impressum im Footer fremder (ggf. bezahlter)
+        // Communities erscheinen -> Haftungs-/Compliance-Risiko.
+        if ($this->isPlatformWebapp($webappId)) {
+            $result = $this->db->query(
+                "SELECT title, content, version, updated_at FROM legal_pages
+                 WHERE webapp_id IS NULL AND page_type = ? AND published = TRUE",
+                [$type]
+            );
+            if (!empty($result)) {
+                $page = $result[0];
+                Response::success(['type' => $type, 'title' => $page->title, 'content' => $page->content, 'version' => $page->version, 'updated_at' => $page->updated_at, 'source_webapp_id' => null]);
+                return;
+            }
         }
 
         Response::error('Seite nicht gefunden.', 404);
