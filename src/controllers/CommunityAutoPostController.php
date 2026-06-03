@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Community AutoPost Controller v8.8 (LITE Phase 3.6)
+ * glulando.de — Community AutoPost Controller v8.9 (LITE Phase 3.6)
+ * v8.9 (2026-06-03): enforce()-Aufruf um $wid erweitert -> AdvertLabelEnforcer
+ *      v1.3 autoLinkNamedResources(): nennt die KI einen echten Resource-Titel
+ *      in Anfuehrungszeichen ohne /resources/{id}-Link, wird der Link jetzt
+ *      automatisch nachgetragen (kein toter PDF-Verweis mehr im Feed).
  * v8.8 (2026-06-01): Prompt-Substanz fuer Public Community Layer. REGELN-Zeile:
  *      Mindestlaenge 850-1200 Zeichen (~130-170 Woerter) statt nur "Max 800".
  *      HAUPTTEIL: mind. EIN konkreter umsetzbarer Tipp/Schritt statt reinem
@@ -429,7 +433,9 @@ class CommunityAutoPostController
                 $text = trim(preg_replace('/\n?CHALLENGE:\d/i', '', $text));
             }
 
-            $text = AdvertLabelEnforcer::enforce($text);
+            // v8.9: $wid mitgeben -> AdvertLabelEnforcer v1.3 verlinkt genannte
+            // aber unverlinkte echte Resource-Titel automatisch nach.
+            $text = AdvertLabelEnforcer::enforce($text, 'de', $wid);
 
             // v8.7: Quality-Filter als letzte Schicht vor Insert.
             // Blockt inhaltsleere Marketing-Header-Posts ("Hier sind die besten...").
