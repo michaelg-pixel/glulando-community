@@ -1,9 +1,12 @@
 /**
- * member-course-detail-redesign.js v1.3
+ * member-course-detail-redesign.js v1.4
  *
+ * v1.4: Sales-View Fixes
+ *   - Cover-Hintergrund transparent (statt schwarz)
+ *   - "Zurück"-Button leitet immer auf /courses
  * v1.3: Sales-View Layout-Refinement
  *   - Body-Class + injected CSS (zuverlaessig alle Sidebar/Topbar-Varianten ausblenden)
- *   - Cover ohne Crop (object-fit: contain, schwarzer BG)
+ *   - Cover ohne Crop (object-fit: contain)
  *   - CTA direkt nach Stats (above-the-fold), nicht starr unten
  *   - Beschreibung als saubere Absaetze (\n\n -> <p>)
  *   - Footer mit Legal-Links zentriert
@@ -291,9 +294,9 @@
 
         try { Layout.setTitle(c.title); } catch(e){}
 
-        // Cover: object-fit:contain damit das gesamte Bild zu sehen ist (kein Crop)
+        // Cover: transparenter Hintergrund, object-fit:contain (kein Crop)
         const cover = c.thumbnail_url
-            ? '<div style="background:#1a1a1a;display:flex;align-items:center;justify-content:center;max-height:420px;overflow:hidden"><img src="'+esc(c.thumbnail_url)+'" style="max-width:100%;max-height:420px;width:auto;height:auto;object-fit:contain;display:block"></div>'
+            ? '<div style="background:transparent;display:flex;align-items:center;justify-content:center;max-height:420px;overflow:hidden"><img src="'+esc(c.thumbnail_url)+'" style="max-width:100%;max-height:420px;width:auto;height:auto;object-fit:contain;display:block"></div>'
             : '<div style="aspect-ratio:16/9;background:linear-gradient(135deg,#6366f1,#8b5cf6);display:flex;align-items:center;justify-content:center;color:#fff;font-size:56px">🎓</div>';
 
         const stats = (mods.length || lessonTotal)
@@ -348,7 +351,6 @@
         if (back) back.onclick = () => {
             removeSalesShell();
             if (typeof Router !== 'undefined' && Router.go) { Router.go('/courses'); return; }
-            if (window.history.length > 1) { window.history.back(); return; }
             window.location.href = '/courses';
         };
 
