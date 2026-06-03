@@ -1,5 +1,9 @@
 /**
- * glulando — Admin Home History v2.1
+ * glulando — Admin Home History v2.2
+ * v2.2: FIX — auch die JSON-ANTWORT der Verkaufs-Analyse (rohes Array mit
+ *       "typ":"push"/"post", "zielgruppe", "grund") wurde im Verlauf
+ *       gespeichert und beim Zurueck-Navigieren als roher Text-Block
+ *       gerendert. Filter erkennt jetzt zusaetzlich diese JSON-Antworten.
  * v2.1: FIX — Verkaufs-Analyse-Prompts (interner Steuer-Text) wurden als
  *       Chat-Nachricht im Verlauf gespeichert und beim Zurueck-Navigieren
  *       wieder gerendert (roter "Kontext"-Block mit ANTWORTE NUR MIT JSON usw.).
@@ -14,15 +18,23 @@
 var _loaded = false;
 var _rendering = false;
 
-/* Erkennt interne Steuer-Prompts (Verkaufs-Analyse u.ae.), die NICHT als
-   sichtbare Chat-Nachricht im Verlauf erscheinen duerfen. */
+/* Erkennt interne Steuer-Prompts UND deren rohe JSON-Antworten
+   (Verkaufs-Analyse), die NICHT als sichtbare Chat-Nachricht erscheinen
+   duerfen. Die JSON-Antwort wird von smart-actions.js in Karten gewandelt;
+   im gespeicherten Verlauf darf nur der Roh-Text nicht auftauchen. */
 function isInternalPrompt(content){
     if(!content) return false;
     var t = String(content);
-    return t.indexOf('ANTWORTE NUR MIT JSON') !== -1
+    // 1) Der Prompt selbst
+    if(t.indexOf('ANTWORTE NUR MIT JSON') !== -1
         || t.indexOf('Verkaufs-Stratege') !== -1
         || t.indexOf('ECHTE DATEN:') !== -1
-        || t.indexOf('Stimmungs-/Emotionsannahmen') !== -1;
+        || t.indexOf('Stimmungs-/Emotionsannahmen') !== -1) return true;
+    // 2) Die rohe JSON-Antwort (Aktions-Array)
+    if((t.indexOf('"typ"') !== -1 || t.indexOf('"typ":') !== -1)
+        && (t.indexOf('"zielgruppe"') !== -1 || t.indexOf('"grund"') !== -1
+            || t.indexOf('"segment"') !== -1)) return true;
+    return false;
 }
 
 function renderMsg(m){
@@ -64,7 +76,7 @@ async function loadHistory(force){
         var existing = msgs.querySelectorAll('.ahh-entry').length;
         if(existing > 0 && !force){ _loaded = true; _rendering = false; return; }
         var welcome = msgs.querySelector('.ah-msg-ai:first-child');
-        /* v2.1: interne Steuer-Prompts ausfiltern, bevor gerendert wird */
+        /* v2.1/2.2: interne Steuer-Prompts + JSON-Antworten ausfiltern */
         var clean = res.messages.filter(function(m){ return !isInternalPrompt(m && m.content); });
         var html = clean.map(renderMsg).join('');
         if(welcome){ welcome.insertAdjacentHTML('afterend', html); }
