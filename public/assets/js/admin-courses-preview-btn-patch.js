@@ -1,17 +1,21 @@
 /**
- * admin-courses-preview-btn-patch.js v1.0
+ * admin-courses-preview-btn-patch.js v2.0
  *
  * Fuegt in /admin/courses pro Kurs-Card einen 👁 Vorschau-Button hinzu,
- * der den modernen Vollbild-Player /courses/{slug}/learn in neuem Tab oeffnet.
+ * der den modernen Vollbild-Player /courses/{slug}/learn oeffnet.
  *
- * Damit der Admin direkt nach Anlegen / Update sieht wie der Kurs
- * fuer Member aussieht — ohne extra zu /courses zu wechseln und zu suchen.
+ * v2.0: Vorschau oeffnet im SELBEN Tab (statt neuem Tab) und setzt ein
+ *       Flag. Der "← Kurs"-Zurueck-Button im Player wird dadurch zu
+ *       "← Kurse" und fuehrt zurueck nach /admin/courses (statt zur
+ *       Member-Sales-Seite /courses/{slug}). Member-Flow bleibt unberuehrt.
+ * v1.0: 👁-Button, oeffnet /learn in neuem Tab.
  *
  * UX: Reihenfolge in Card-Button-Leiste: 📚 Inhalte · 👁 · ⚙️ · 🗑️
  */
 (function () {
     'use strict';
 
+    var PREVIEW_FLAG = 'gl_admin_course_preview';
     var courseSlug = {}; // id -> slug
     var lastFetch = 0;
 
@@ -22,9 +26,12 @@
             || p.indexOf('/admin/courses?') === 0 || h.indexOf('/admin/courses?') === 0;
     }
 
+    function isLearnPage() {
+        return /^\/courses\/[^\/]+\/learn$/.test(location.pathname || '');
+    }
+
     async function loadSlugs() {
         if (typeof API === 'undefined' || !API.get) return;
-        // Cache 30 Sek (vermeidet Mehrfach-Calls bei kurzen Re-Renders)
         if (Date.now() - lastFetch < 30000 && Object.keys(courseSlug).length > 0) return;
         try {
             var res = await API.get('/admin/courses');
@@ -32,6 +39,16 @@
             courses.forEach(function (c) { courseSlug[c.id] = c.slug; });
             lastFetch = Date.now();
         } catch (e) {}
+    }
+
+    function openPreview(slug) {
+        try { sessionStorage.setItem(PREVIEW_FLAG, '1'); } catch (e) {}
+        var target = '/courses/' + encodeURIComponent(slug) + '/learn';
+        if (typeof Router !== 'undefined' && Router.navigate) {
+            Router.navigate(target);
+        } else {
+            location.href = target;
+        }
     }
 
     function inject() {
@@ -50,15 +67,14 @@
             var pv = document.createElement('button');
             pv.className = 'btn btn-ghost c-preview';
             pv.type = 'button';
-            pv.title = 'Vorschau: So sieht der Kurs für Member aus (neuer Tab)';
+            pv.title = 'Vorschau: So sieht der Kurs für Member aus';
             pv.style.cssText = 'padding:6px 8px;font-size:12px';
             pv.innerHTML = '👁';
             pv.addEventListener('click', function (e) {
                 e.preventDefault();
                 e.stopPropagation();
-                window.open('/courses/' + encodeURIComponent(slug) + '/learn', '_blank', 'noopener,noreferrer');
+                openPreview(slug);
             });
-            // Position: direkt nach "📚 Inhalte"
             editBtn.insertAdjacentElement('afterend', pv);
         });
     }
@@ -69,7 +85,31 @@
         inject();
     }
 
-    // Hook auf Router.navigate (initial-Load + Navigation zur Page)
+    /* --- Player: Zurueck-Button umlenken, wenn aus Admin-Vorschau geoeffnet --- */
+    function patchBackButton() {
+        if (!isLearnPage()) return;
+        var fromAdmin = false;
+        try { fromAdmin = sessionStorage.getItem(PREVIEW_FLAG) === '1'; } catch (e) {}
+        if (!fromAdmin) return;
+
+        // Der Player rendert den Zurueck-Link als <a data-link> mit Text "← Kurs"
+        var links = document.querySelectorAll('a[data-link]');
+        links.forEach(function (a) {
+            if (a.dataset.adminBackPatched) return;
+            var txt = (a.textContent || '').trim();
+            var href = a.getAttribute('href') || '';
+            // Nur der "Kurs"-Zurueck-Link (zeigt auf /courses/{slug} ohne /learn)
+            if (txt.indexOf('Kurs') === -1) return;
+            if (!/^\/courses\/[^\/]+$/.test(href)) return;
+            a.dataset.adminBackPatched = '1';
+            a.setAttribute('href', '/admin/courses');
+            a.textContent = '← Kurse';
+            a.addEventListener('click', function () {
+                try { sessionStorage.removeItem(PREVIEW_FLAG); } catch (e) {}
+            });
+        });
+    }
+
     function hookRouter() {
         if (typeof Router === 'undefined' || !Router.navigate) return setTimeout(hookRouter, 100);
         if (Router._adminCoursesPreviewHooked) return;
@@ -84,21 +124,24 @@
                 setTimeout(refresh, 500);
                 setTimeout(refresh, 1400);
             }
+            if (typeof path === 'string' && /^\/courses\/[^\/]+\/learn$/.test(path)) {
+                setTimeout(patchBackButton, 400);
+                setTimeout(patchBackButton, 1200);
+            }
             return r;
         };
     }
 
-    // MutationObserver fuer In-Page Re-Renders (z.B. nach Loeschen, Bundle-Add)
     function observe() {
         if (!('MutationObserver' in window) || !document.body) return;
         var t = null;
         var obs = new MutationObserver(function () {
-            if (!isAdminCoursesPage()) return;
             clearTimeout(t);
             t = setTimeout(function () {
-                if (document.querySelector('.c-edit:not([data-preview-injected])')) {
+                if (isAdminCoursesPage() && document.querySelector('.c-edit:not([data-preview-injected])')) {
                     refresh();
                 }
+                if (isLearnPage()) patchBackButton();
             }, 200);
         });
         obs.observe(document.body, { childList: true, subtree: true });
@@ -109,7 +152,11 @@
         observe();
         if (isAdminCoursesPage()) {
             setTimeout(refresh, 800);
-            setTimeout(refresh, 2000); // Fallback bei langsamem API
+            setTimeout(refresh, 2000);
+        }
+        if (isLearnPage()) {
+            setTimeout(patchBackButton, 600);
+            setTimeout(patchBackButton, 1500);
         }
     }
 
