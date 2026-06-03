@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando.de — Community Additional Controller v1.8
+ * glulando.de — Community Additional Controller v1.9
+ *
+ * v1.9 03.06.2026: isSuperAdmin() erlaubt zusaetzlich Plattform-Inhaber per
+ *      UNLIMITED_USER_IDS (user id 1 + 18 = kontakt@michael-gluska.de).
+ *      Grund: id 18 hat Rolle 'admin' (nicht superadmin) und keinen
+ *      primary-Tenant von community.glulando.de -> ownerContext() fand nur
+ *      andere primary-Tenants mit available=0 -> "Keine freien Slots".
+ *      Jetzt greift der Super-Bypass (unbegrenztes Anlegen).
  *
  * v1.8 01.06.2026: quota() liefert zusaetzlich slot_payment_missed (+ _at,
  *      order_id) aus dem Primary-Tenant. Das Admin-Dashboard-Banner liest
@@ -46,6 +53,10 @@ class CommunityAdditionalController
 {
     private Database $db;
 
+    // v1.9: User-IDs mit unbegrenztem Anlegen-Recht (Plattform-Inhaber).
+    // 1 = michael.gluska@gmail.com, 18 = kontakt@michael-gluska.de
+    private const UNLIMITED_USER_IDS = [1, 18];
+
     public function __construct()
     {
         $this->db = Database::getInstance();
@@ -57,6 +68,7 @@ class CommunityAdditionalController
         if (!$auth) return false;
         if (($auth->role ?? '') === 'superadmin') return true;
         if ((int)($auth->tid ?? 0) === 1) return true;
+        if (in_array((int)($auth->sub ?? 0), self::UNLIMITED_USER_IDS, true)) return true;
         return false;
     }
 
