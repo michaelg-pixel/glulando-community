@@ -1,5 +1,10 @@
 /**
- * admin-home-smart-actions.js v5.7 LITE
+ * admin-home-smart-actions.js v5.8 LITE
+ * v5.8: FIX — Verkaufs-Analyse lief bei aktivem localStorage-Toggle bei JEDEM
+ *   Home-Besuch automatisch los und schrieb ungefragt den Analyse-Block in den
+ *   Chat (Admin musste ihn jedes Mal loeschen). Auto-Run entfernt: Analyse
+ *   startet jetzt NUR auf aktiven Toggle-Klick. Toggle ist beim Laden immer
+ *   "Standard" (Zustand wird nicht mehr aus localStorage wiederhergestellt).
  * v5.7: BUGFIX Doppel-Toast. API.request zeigt bei !res.ok bereits selbst einen
  *   Fehler-Toast + gibt null zurueck. Post-Zweig zeigte dann nochmal einen Toast.
  *   Jetzt: Erfolg = r.post (data.data wird von API ausgepackt), Fehler-Toast nur
@@ -20,9 +25,8 @@
 (function(){
 'use strict';
 
-var STORAGE_KEY = 'gl_ki_analyse_on';
 var _busy = false;
-var _ranPath = '';
+var _analyseOn = false; // Session-Zustand, NICHT mehr persistent (kein Auto-Run)
 
 var SEG_LABELS = {
     all:      'alle Abonnenten',
@@ -32,8 +36,8 @@ var SEG_LABELS = {
 };
 function segOk(s){ return SEG_LABELS.hasOwnProperty(s); }
 
-function isAnalyseOn(){ return localStorage.getItem(STORAGE_KEY) === '1'; }
-function setAnalyse(on){ localStorage.setItem(STORAGE_KEY, on ? '1' : '0'); }
+function isAnalyseOn(){ return _analyseOn; }
+function setAnalyse(on){ _analyseOn = !!on; }
 function isHome(){ return location.pathname === '/admin/home'; }
 
 /* ── Toggle (oben rechts in der Chat-Bar) ── */
@@ -60,10 +64,9 @@ function injectToggle(){
         btn.title = now ? 'Verkaufs-Tiefenanalyse aktiv' : 'Standard-Modus';
         if(typeof Toast !== 'undefined'){
             Toast.show(now
-                ? '&#9889; Verkaufs-Analyse AN \u2014 ich werte deine Community-Daten aus'
+                ? '&#9889; Verkaufs-Analyse l\u00e4uft \u2014 ich werte deine Community-Daten aus'
                 : '&#128202; Standard-Modus \u2014 normaler Chat');
         }
-        _ranPath = location.pathname;
         if(now) runSalesAnalysis();
     });
     bar.appendChild(btn);
@@ -296,14 +299,13 @@ css.textContent = [
 if(document.getElementById('ah-smart-css')) document.getElementById('ah-smart-css').remove();
 document.head.appendChild(css);
 
-/* ── Init: Pfad-Intervall statt body-Observer ── */
+/* ── Init: nur Toggle einblenden. KEIN Auto-Run mehr ──
+   v5.8: Verkaufs-Analyse lief bei aktivem localStorage-Toggle bei JEDEM
+   Home-Besuch automatisch los und schrieb ungefragt in den Chat. Jetzt
+   startet die Analyse ausschliesslich auf aktiven Klick (Toggle-Handler). */
 setInterval(function(){
-    if(!isHome()){ _ranPath = ''; return; }
+    if(!isHome()) return;
     injectToggle();
-    if(isAnalyseOn() && _ranPath !== location.pathname && document.getElementById('ah-msgs')){
-        _ranPath = location.pathname;
-        setTimeout(runSalesAnalysis, 1500);
-    }
 }, 600);
 
 })();
