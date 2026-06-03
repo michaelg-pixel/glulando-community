@@ -1,7 +1,11 @@
 <?php
 /**
- * glulando.de — Pending Feature Purchase Resolver v1.3
+ * glulando.de — Pending Feature Purchase Resolver v1.4
  *
+ * v1.4 03.06.2026: upgradePlan() setzt bei billing='lifetime' jetzt zusaetzlich
+ *       tenants.lifetime_upgrades=1 (Founders-Lifetime via pending_signup).
+ *       Vorher wurde nur lifetime_granted_at gesetzt — der Founders-Status
+ *       (lifetime_upgrades) fehlte, wenn der Kauf ueber den pending-Flow lief.
  * v1.3 04.05.2026: Tenant-Subdomain wird beim User-Lookup mitgeladen und als
  *       Login-URL (https://<subdomain>.glulando.de/admin/login) an die
  *       Aktivierungs-Mail uebergeben (vorher: hardcoded community.glulando.de).
@@ -140,6 +144,8 @@ class PendingFeaturePurchaseResolver
     /**
      * v1.2: Tenant-Plan auf den gekauften Plan upgraden + Feature-Flags syncen.
      * featureKey: 'plan_<plan>_<billing>' (z.B. plan_pro_lifetime, plan_starter_monthly)
+     * v1.4: Bei billing='lifetime' wird zusaetzlich lifetime_upgrades=1 gesetzt
+     *       (Founders-Lifetime-Status), nicht nur lifetime_granted_at.
      */
     private static function upgradePlan(
         Database $db,
@@ -174,6 +180,9 @@ class PendingFeaturePurchaseResolver
         ];
         if ($isLifetime) {
             $sets[] = 'lifetime_granted_at = NOW()';
+            $sets[] = 'lifetime_upgrades = 1';      // v1.4: Founders-Lifetime-Status
+            $sets[] = 'lifetime_order_id = ?';      // v1.4: Order fuer Refund-Bezug
+            $params[] = $orderId;
             $sets[] = 'next_billing_date = NULL';
         } else {
             $sets[] = 'next_billing_date = DATE_ADD(NOW(), INTERVAL 30 DAY)';
