@@ -1,20 +1,22 @@
 <?php
 /**
- * glulando.de — PushService v2.6
- * v2.6: + sendToSegment() — Broadcast an Member-Segment (all|active|inactive|ghost)
- *        via JOIN users.last_login_at. Additiv, aendert sendToWebApp nicht.
- * v2.5: + send() Backward-Compat-Wrapper. Aeltere Aufrufer (bubble-enhanced-cron.php:
- *        Habit-Reminder, Scheduled Messages, Weekly Reports) rufen weiterhin
- *        $push->send($userId,$webappId,$body,$title,$url). Diese Methode existierte
- *        seit dem v2.x-Refactor (sendToUser/sendToWebApp) nicht mehr -> "undefined
- *        method", vom try/catch der Cron-Runner still geschluckt -> kein Versand.
- *        send() mappt jetzt auf sendToUser(). Additiv, aendert nichts Bestehendes.
- * v2.4: + optional $trigger Parameter -> respektiert user notification_preferences
- *        (Lite §8: Member kann pro Trigger-Typ Push aus/anschalten).
- *        Backwards compatible: ohne $trigger werden ALLE Pushes versendet wie bisher.
- * v2.3: Zentrale Umlaut-Normalisierung via GermanUmlautFixer
- * v2.2: FIX — ON DUPLICATE KEY auch user_id + webapp_id updaten
- * v2.1: Auto-inject webapp push_icon_url into payloads missing 'icon'
+ * glulando.de — PushService v2.7
+ * v2.7: + sanitizeUrls() — ZENTRALER Schutz gegen kaputte Push-Deep-Links.
+ *        Laeuft in sendToSubscriptions() (einziger Punkt, durch den ALLE
+ *        Pushes gehen). Repariert automatisch:
+ *          - doppeltes Schema ("...deHTTPS://eBay.de" -> "https://eBay.de")
+ *          - grossgeschriebenes Schema ("HTTPS://" -> "https://")
+ *          - bekannte tote SPA-Routen (DEAD_ROUTES, z.B. /admin/autopilot
+ *            -> /admin/home)
+ *        Jeder Fund wird in push_url_issues protokolliert (dedupliziert,
+ *        occurrences++), damit die Quelle auffindbar bleibt. Greift fuer
+ *        data.url, url und data.actionUrls[*].
+ * v2.6: + sendToSegment() — Broadcast an Member-Segment (all|active|inactive|ghost).
+ * v2.5: + send() Backward-Compat-Wrapper.
+ * v2.4: + optional $trigger Parameter -> respektiert user notification_preferences.
+ * v2.3: Zentrale Umlaut-Normalisierung via GermanUmlautFixer.
+ * v2.2: FIX — ON DUPLICATE KEY auch user_id + webapp_id updaten.
+ * v2.1: Auto-inject webapp push_icon_url into payloads missing 'icon'.
  */
 
 namespace Glulando\Services;
@@ -30,6 +32,12 @@ class PushService
     private ?WebPush $webPush = null;
     private static array $iconCache = [];
     private static array $prefsCache = [];
+
+    /** v2.7: Bekannte tote SPA-Routen -> gueltiges Ziel. */
+    private const DEAD_ROUTES = [
+        '/admin/autopilot' => '/admin/home',
+        '/admin/content'   => '/admin/home',
+    ];
 
     public function __construct()
     {
@@ -106,6 +114,92 @@ class PushService
             }
         }
         return $payload;
+    }
+
+    /**
+     * v2.7: Repariert eine einzelne Deep-Link-URL. Gibt [fixedUrl, reasonOrNull].
+     * reason !== null => Problem gefunden + korrigiert (oder belassen, wenn nicht reparierbar).
+     */
+    private function fixUrl(?string $url): array
+    {
+        if ($url === null || $url === '') return [$url, null];
+        $orig = $url;
+
+        // 1) Doppeltes Schema: "...deHTTPS://eBay.de" / "https://a.de/x https://b.de"
+        //    -> letztes vollstaendiges http(s)://-Segment gewinnt.
+        if (preg_match_all('#https?://#i', $url, $m, PREG_OFFSET_CAPTURE) && count($m[0]) > 1) {
+            $lastPos = $m[0][count($m[0]) - 1][1];
+            $url = substr($url, $lastPos);
+            // Schema des verbleibenden Segments gleich kleinschreiben.
+            $url = preg_replace_callback('#^[A-Za-z]+://#', fn($x) => strtolower($x[0]), $url);
+            return [$url, 'double_scheme'];
+        }
+
+        // 2) Grossgeschriebenes Schema -> kleinschreiben.
+        if (preg_match('#^(HTTPS?|Https?)://#', $url)) {
+            $url = preg_replace_callback('#^[A-Za-z]+://#', fn($x) => strtolower($x[0]), $url);
+            return [$url, 'uppercase_scheme'];
+        }
+
+        // 3) Bekannte tote SPA-Routen (nur fuer relative Pfade / interne Links).
+        $path = $url;
+        $q = '';
+        $hashPos = strpos($url, '#');
+        $qPos = strpos($url, '?');
+        $cut = false;
+        if ($qPos !== false) { $path = substr($url, 0, $qPos); $q = substr($url, $qPos); $cut = true; }
+        elseif ($hashPos !== false) { $path = substr($url, 0, $hashPos); $q = substr($url, $hashPos); $cut = true; }
+        if (isset(self::DEAD_ROUTES[$path])) {
+            $url = self::DEAD_ROUTES[$path] . ($cut ? $q : '');
+            return [$url, 'dead_route'];
+        }
+
+        return [$orig, null];
+    }
+
+    /**
+     * v2.7: Sanitisiert alle URL-Felder im Payload (url, data.url, data.actionUrls[*]).
+     * Protokolliert jeden Fund in push_url_issues. Best-effort, wirft nie.
+     */
+    private function sanitizeUrls(array $payload): array
+    {
+        $title = is_string($payload['title'] ?? null) ? $payload['title'] : null;
+
+        // Top-Level url
+        if (isset($payload['url']) && is_string($payload['url'])) {
+            [$fixed, $reason] = $this->fixUrl($payload['url']);
+            if ($reason !== null) { $this->logUrlIssue($payload['url'], $fixed, $reason, $title); $payload['url'] = $fixed; }
+        }
+
+        if (isset($payload['data']) && is_array($payload['data'])) {
+            if (isset($payload['data']['url']) && is_string($payload['data']['url'])) {
+                [$fixed, $reason] = $this->fixUrl($payload['data']['url']);
+                if ($reason !== null) { $this->logUrlIssue($payload['data']['url'], $fixed, $reason, $title); $payload['data']['url'] = $fixed; }
+            }
+            if (isset($payload['data']['actionUrls']) && is_array($payload['data']['actionUrls'])) {
+                foreach ($payload['data']['actionUrls'] as $k => $v) {
+                    if (!is_string($v)) continue;
+                    [$fixed, $reason] = $this->fixUrl($v);
+                    if ($reason !== null) { $this->logUrlIssue($v, $fixed, $reason, $title); $payload['data']['actionUrls'][$k] = $fixed; }
+                }
+            }
+        }
+
+        return $payload;
+    }
+
+    private function logUrlIssue(?string $orig, ?string $fixed, string $reason, ?string $title): void
+    {
+        try {
+            $this->db->execute(
+                "INSERT INTO push_url_issues (original_url, fixed_url, reason, push_title, occurrences)
+                 VALUES (?, ?, ?, ?, 1)
+                 ON DUPLICATE KEY UPDATE occurrences = occurrences + 1, fixed_url = VALUES(fixed_url), push_title = VALUES(push_title)",
+                [mb_substr((string)$orig, 0, 500), mb_substr((string)$fixed, 0, 500), $reason, $title !== null ? mb_substr($title, 0, 255) : null]
+            );
+        } catch (\Throwable $e) {
+            error_log('[PushService] logUrlIssue: ' . $e->getMessage());
+        }
     }
 
     /**
@@ -269,6 +363,9 @@ class PushService
 
     private function sendToSubscriptions(array $subs, array $payload): array
     {
+        // v2.7: ZENTRALER URL-Schutz — laeuft fuer JEDEN Push, egal welcher Sender.
+        $payload = $this->sanitizeUrls($payload);
+
         if (empty($subs)) return ['sent' => 0, 'failed' => 0, 'errors' => []];
 
         $wp          = $this->getWebPush();
