@@ -1,21 +1,24 @@
 <?php
 /**
- * glulando.de — Legal Page SSR Controller v1.0 (LITE)
+ * glulando.de — Legal Page SSR Controller v1.1 (LITE)
  *
  * Rendert tenant-eigene Rechtstexte (Impressum / Datenschutz / AGB /
  * Widerrufsbelehrung) als HTML auf Tenant-Subdomains.
  *
- * Bugfix-Kontext: Die Footer-Links der Join-/Public-Pages zeigen auf
- * /legal/{type}. index.php liefert Legal-HTML jedoch NUR fuer Plattform-Hosts
- * (glulando.de, app., community.). Auf Tenant-Subdomains fiel /legal/{type}
- * deshalb in den SPA-Fallback (app.php) und wurde ohne Auth auf /login
- * umgeleitet. Dieser Controller schliesst die Luecke per Server-Side-Render.
+ * v1.1 03.06.2026: COMPLIANCE-FIX + Parent-Vererbung.
+ *   (1) Parent-Vererbung: 'additional'-Communities (parent_tenant_id gesetzt)
+ *       erben fehlende Rechtstexte vom Primary-Tenant desselben Kunden.
+ *       Vorher: community1 ohne eigene Pages sprang direkt zum globalen
+ *       Fallback.
+ *   (2) Globaler Fallback (webapp_id IS NULL = Glulandos EIGENES Impressum)
+ *       greift NUR noch fuer Plattform-Hosts (owner_user_id = 1). Auf einer
+ *       Kunden-Subdomain (z.B. community1.glulando.de/join) erschien sonst
+ *       Michael Gluskas Impressum im Footer einer fremden, ggf. bezahlten
+ *       Community -> Haftungs-/Abmahnrisiko. Kunden-Tenant ohne Pages zeigt
+ *       jetzt einen neutralen "noch nicht hinterlegt"-Hinweis.
  *
- * Lookup (vereinfacht ggue. ComplianceController::legalPage):
- *   1. legal_pages der eigenen webapp_id (published)
- *   2. globaler Plattform-Fallback (webapp_id IS NULL, published)
- * Owner-uebergreifender Fallback bewusst weggelassen (Lite = 1 Community
- * pro Tenant). Die JSON-API /api/v1/legal/{type} bleibt unveraendert.
+ * Die JSON-API /api/v1/legal/{type} (ComplianceController) wurde analog
+ * abgesichert (v1.14).
  */
 
 namespace Glulando\Controllers;
@@ -25,6 +28,7 @@ use Glulando\Core\Database;
 class LegalPageController
 {
     private const VALID = ['impressum', 'datenschutz', 'agb', 'widerrufsbelehrung'];
+    private const PLATFORM_OWNER_ID = 1;
 
     public function show(array $params): void
     {
@@ -45,14 +49,20 @@ class LegalPageController
             $b = $db->queryOne("SELECT primary_color FROM webapps WHERE id = ?", [$webappId]);
             if ($b && !empty($b->primary_color)) $color = $b->primary_color;
 
-            $page = $db->queryOne(
-                "SELECT title, content FROM legal_pages
-                 WHERE webapp_id = ? AND page_type = ? AND published = TRUE LIMIT 1",
-                [$webappId, $type]
-            );
+            // Kandidaten: eigene webapp_id, dann Parent (bei 'additional')
+            foreach ($this->candidateWebappIds($db, $webappId) as $wid) {
+                $page = $db->queryOne(
+                    "SELECT title, content FROM legal_pages
+                     WHERE webapp_id = ? AND page_type = ? AND published = TRUE LIMIT 1",
+                    [$wid, $type]
+                );
+                if ($page) break;
+            }
         }
 
-        if (!$page) {
+        // Globaler Plattform-Fallback NUR fuer Plattform-Hosts (owner = 1).
+        // Kunden-Tenants duerfen NIEMALS Glulandos Impressum erben.
+        if (!$page && $this->isPlatformWebapp($db, $webappId)) {
             $page = $db->queryOne(
                 "SELECT title, content FROM legal_pages
                  WHERE webapp_id IS NULL AND page_type = ? AND published = TRUE LIMIT 1",
@@ -67,6 +77,40 @@ class LegalPageController
         }
 
         $this->render($page->title ?: ucfirst($type), (string)($page->content ?? ''), $color);
+    }
+
+    /** Eigene webapp_id + (bei 'additional') eine Primary-webapp_id desselben Tenants-Baums. */
+    private function candidateWebappIds(Database $db, int $webappId): array
+    {
+        $ids = [$webappId];
+        $row = $db->queryOne(
+            "SELECT t.tenant_type, t.parent_tenant_id
+             FROM webapps w JOIN tenants t ON t.id = w.tenant_id
+             WHERE w.id = ? LIMIT 1",
+            [$webappId]
+        );
+        if ($row && ($row->tenant_type ?? null) === 'additional' && !empty($row->parent_tenant_id)) {
+            $parent = $db->queryOne(
+                "SELECT id FROM webapps WHERE tenant_id = ? AND status = 'active'
+                 ORDER BY id ASC LIMIT 1",
+                [(int)$row->parent_tenant_id]
+            );
+            if ($parent) $ids[] = (int)$parent->id;
+        }
+        return array_values(array_unique($ids));
+    }
+
+    /** True nur fuer die Glulando-Plattform selbst (Tenant-Owner = user 1). */
+    private function isPlatformWebapp(Database $db, int $webappId): bool
+    {
+        if ($webappId <= 0) return true;
+        $row = $db->queryOne(
+            "SELECT t.owner_user_id FROM webapps w
+             JOIN tenants t ON t.id = w.tenant_id
+             WHERE w.id = ? LIMIT 1",
+            [$webappId]
+        );
+        return $row && (int)$row->owner_user_id === self::PLATFORM_OWNER_ID;
     }
 
     private function render(string $title, string $contentHtml, string $color): void
