@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — AI Cover Generator Service v5.0
+ * glulando.de — AI Cover Generator Service v5.1
+ * v5.1: FIX Gemini Bild-Modell — gemini-2.5-flash-image-preview existiert nicht
+ *       mehr (404). Neue Kette: gemini-3.1-flash-image → gemini-2.5-flash-image.
+ *       Header-Auth statt ?key= Query. Besseres Error-Logging.
  * v5.0: ABWECHSLUNGSREICHE COVERS
  *       - Pro Thema: 5 verschiedene Motiv-Pools (Randomized pro Generierung)
  *       - 8 Layout-Varianten (Komposition + Typografie-Hierarchie)
@@ -17,6 +20,9 @@ class AiCoverGeneratorService
     private const FLUX_MODEL = 'fal-ai/flux/dev';
     private const REMBG      = 'fal-ai/birefnet';
     private const SMALL_SIZE = 400;
+
+    // Gemini Bild-Modelle — in Reihenfolge probieren (erstes verfuegbares gewinnt)
+    private const GEMINI_IMAGE_MODELS = ['gemini-3.1-flash-image', 'gemini-2.5-flash-image'];
 
     private static array $styles = [
         'minimal' => ['label'=>'Minimal Clean', 'tone'=>'light',
@@ -319,21 +325,41 @@ class AiCoverGeneratorService
         return trim(str_replace(['"', "\n", "\r"], [' ', ' ', ' '], $s));
     }
 
+    /**
+     * Gemini Bild-Generierung. Probiert die Modelle aus GEMINI_IMAGE_MODELS
+     * der Reihe nach durch (404/Fehler → naechstes). Header-Auth statt ?key=.
+     */
     private static function callGemini(string $key, string $prompt): ?string
     {
-        $url  = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image-preview:generateContent?key=' . urlencode($key);
-        $body = self::curlPost($url, [
-            'contents' => [['parts' => [['text' => $prompt]]]],
-        ], ['Content-Type: application/json'], 120);
+        foreach (self::GEMINI_IMAGE_MODELS as $model) {
+            $url  = 'https://generativelanguage.googleapis.com/v1beta/models/' . $model . ':generateContent';
+            $resp = self::curlPostWithCode($url, [
+                'contents' => [['parts' => [['text' => $prompt]]]],
+            ], ['Content-Type: application/json', 'x-goog-api-key: ' . $key], 120);
 
-        if ($body === null) return null;
-        $data = json_decode($body, true);
-        $parts = $data['candidates'][0]['content']['parts'] ?? [];
-        foreach ($parts as $part) {
-            $b64 = $part['inline_data']['data'] ?? $part['inlineData']['data'] ?? null;
-            if ($b64) return base64_decode($b64);
+            $body = $resp['body'];
+            $code = $resp['code'];
+
+            if ($body === null) {
+                error_log("[AiCoverGen] Gemini cURL-Fehler bei {$model}");
+                continue;
+            }
+            if ($code === 404) {
+                error_log("[AiCoverGen] Gemini Modell {$model} nicht gefunden (404) — versuche naechstes");
+                continue;
+            }
+
+            $data  = json_decode($body, true);
+            $parts = $data['candidates'][0]['content']['parts'] ?? [];
+            foreach ($parts as $part) {
+                $b64 = $part['inline_data']['data'] ?? $part['inlineData']['data'] ?? null;
+                if ($b64) {
+                    error_log("[AiCoverGen] Gemini Bild via {$model}");
+                    return base64_decode($b64);
+                }
+            }
+            error_log("[AiCoverGen] Gemini {$model} HTTP {$code}, kein Bild: " . substr($body, 0, 300));
         }
-        error_log('[AiCoverGen] Gemini Fehler: ' . substr($body, 0, 400));
         return null;
     }
 
@@ -437,6 +463,13 @@ class AiCoverGeneratorService
 
     private static function curlPost(string $url, array $payload, array $headers, int $timeout = 60): ?string
     {
+        $r = self::curlPostWithCode($url, $payload, $headers, $timeout);
+        return $r['body'];
+    }
+
+    /** Wie curlPost, gibt aber zusaetzlich HTTP-Code zurueck (fuer Modell-Fallback). */
+    private static function curlPostWithCode(string $url, array $payload, array $headers, int $timeout = 60): array
+    {
         $ch = curl_init($url);
         curl_setopt_array($ch, [
             CURLOPT_POST => true,
@@ -446,9 +479,10 @@ class AiCoverGeneratorService
             CURLOPT_CONNECTTIMEOUT => 15, CURLOPT_SSL_VERIFYPEER => true,
         ]);
         $body = curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $err  = curl_error($ch);
         curl_close($ch);
-        if ($body === false) { error_log('[AiCoverGen] cURL: ' . $err); return null; }
-        return $body;
+        if ($body === false) { error_log('[AiCoverGen] cURL: ' . $err); return ['body'=>null, 'code'=>0]; }
+        return ['body'=>$body, 'code'=>$code];
     }
 }
