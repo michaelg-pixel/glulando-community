@@ -1,13 +1,15 @@
 /**
- * admin-courses-preview-btn-patch.js v2.0
+ * admin-courses-preview-btn-patch.js v2.1
  *
  * Fuegt in /admin/courses pro Kurs-Card einen 👁 Vorschau-Button hinzu,
  * der den modernen Vollbild-Player /courses/{slug}/learn oeffnet.
  *
- * v2.0: Vorschau oeffnet im SELBEN Tab (statt neuem Tab) und setzt ein
- *       Flag. Der "← Kurs"-Zurueck-Button im Player wird dadurch zu
- *       "← Kurse" und fuehrt zurueck nach /admin/courses (statt zur
- *       Member-Sales-Seite /courses/{slug}). Member-Flow bleibt unberuehrt.
+ * v2.1: Bugfixes - Zurueck-Link nur bei Pfeil "←" matchen (nicht den
+ *       404-Link "Zur Kurs-Seite"); Flag wird beim Verlassen der
+ *       Learn-Page aufgeraeumt (verhindert falsches Zurueck-Ziel bei
+ *       spaeterem Member-Player-Aufruf).
+ * v2.0: Vorschau oeffnet im SELBEN Tab + Flag; Zurueck fuehrt nach
+ *       /admin/courses statt zur Member-Sales-Seite.
  * v1.0: 👁-Button, oeffnet /learn in neuem Tab.
  *
  * UX: Reihenfolge in Card-Button-Leiste: 📚 Inhalte · 👁 · ⚙️ · 🗑️
@@ -28,6 +30,10 @@
 
     function isLearnPage() {
         return /^\/courses\/[^\/]+\/learn$/.test(location.pathname || '');
+    }
+
+    function clearFlag() {
+        try { sessionStorage.removeItem(PREVIEW_FLAG); } catch (e) {}
     }
 
     async function loadSlugs() {
@@ -87,26 +93,23 @@
 
     /* --- Player: Zurueck-Button umlenken, wenn aus Admin-Vorschau geoeffnet --- */
     function patchBackButton() {
-        if (!isLearnPage()) return;
+        if (!isLearnPage()) { clearFlag(); return; }
         var fromAdmin = false;
         try { fromAdmin = sessionStorage.getItem(PREVIEW_FLAG) === '1'; } catch (e) {}
         if (!fromAdmin) return;
 
-        // Der Player rendert den Zurueck-Link als <a data-link> mit Text "← Kurs"
         var links = document.querySelectorAll('a[data-link]');
         links.forEach(function (a) {
             if (a.dataset.adminBackPatched) return;
             var txt = (a.textContent || '').trim();
             var href = a.getAttribute('href') || '';
-            // Nur der "Kurs"-Zurueck-Link (zeigt auf /courses/{slug} ohne /learn)
-            if (txt.indexOf('Kurs') === -1) return;
+            // Nur der Pfeil-Zurueck-Link "← Kurs" (NICHT der 404-Link "Zur Kurs-Seite")
+            if (txt.charAt(0) !== '←') return;
             if (!/^\/courses\/[^\/]+$/.test(href)) return;
             a.dataset.adminBackPatched = '1';
             a.setAttribute('href', '/admin/courses');
             a.textContent = '← Kurse';
-            a.addEventListener('click', function () {
-                try { sessionStorage.removeItem(PREVIEW_FLAG); } catch (e) {}
-            });
+            a.addEventListener('click', function () { clearFlag(); });
         });
     }
 
@@ -117,6 +120,12 @@
 
         var orig = Router.navigate.bind(Router);
         Router.navigate = function (path, replace) {
+            // Verlassen der Learn-Page (zu etwas anderem) -> Flag aufraeumen
+            if (typeof path === 'string'
+                && !/^\/courses\/[^\/]+\/learn$/.test(path)
+                && isLearnPage()) {
+                clearFlag();
+            }
             var r = orig(path, replace);
             if (typeof path === 'string'
                 && path.indexOf('/admin/courses') === 0
