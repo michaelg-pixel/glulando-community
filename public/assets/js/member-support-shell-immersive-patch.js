@@ -1,14 +1,16 @@
 /**
- * member-support-shell-immersive-patch.js v1.0 (02.06.2026)
+ * member-support-shell-immersive-patch.js v1.1 (03.06.2026)
  *
  * Blendet auf /support die Topbar (Burger-Menue + Logout) und Sidebar aus
  * (wie /profile und /my-plugins) und zeigt stattdessen einen fixen
  * "Zurueck"-Button oben links (-> /dashboard).
  *
- * Nur fuer eingeloggte Member (nicht Admin/SuperAdmin), damit die
- * Admin-/SuperAdmin-Navigation unberuehrt bleibt.
+ * Nur fuer eingeloggte Member (nicht Admin/SuperAdmin).
  *
- * Separater Patch (member-support.js bleibt unangetastet).
+ * v1.1: Fuer Admin/SuperAdmin macht der Patch jetzt GAR NICHTS mehr —
+ *       vorher rief manageShell() bei jedem 400ms-Tick exit()/showShell()
+ *       und hat die Admin-Sidebar auf /support falsch re-positioniert
+ *       (ueberlagerndes Menue). Jetzt: kein Poll, kein Shell-Eingriff fuer Admin.
  */
 (function () {
   'use strict';
@@ -73,12 +75,14 @@
   }
 
   function manageShell() {
+    // Admin/SuperAdmin: Patch ruht komplett. Kein ensureCSS, kein exit(),
+    // kein Layout.showShell() — sonst Sidebar-Ueberlagerung auf /support.
+    if (!isMember()) return;
     ensureCSS();
-    if (location.pathname === '/support' && isMember()) enter();
+    if (location.pathname === '/support') enter();
     else exit();
   }
 
   setInterval(manageShell, 400);
   window.addEventListener('popstate', manageShell);
-  ensureCSS();
 })();
