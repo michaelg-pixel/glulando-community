@@ -1,6 +1,14 @@
 <?php
 /**
- * glulando — Community List Controller v2.11
+ * glulando — Community List Controller v2.12
+ * v2.12 03.06.2026: SLOT-GATE in create() respektiert jetzt UNLIMITED_USER_IDS
+ *       (Plattform-Inhaber id 1 + 18 = kontakt@michael-gluska.de) sowie
+ *       tid=1 (Master-Tenant). Bisher galt der Slot-Gate fuer JEDEN nicht-
+ *       superadmin — daher bekam der Inhaber-Admin (Rolle 'admin', mehrere
+ *       primary-Tenants mit available=0) ueber das grosse "+"-Modal (Endpoint
+ *       POST /admin/communities) ein 402 "Keine freien Slots". Jetzt wird der
+ *       Gate uebersprungen und die Community gratis als 'additional' am
+ *       Master-Tenant angelegt — analog zu CommunityAdditionalController v1.9.
  * v2.11 28.05.2026: SLOT-GATE in create(). Bisher legte create() (Endpoint
  *       POST /admin/communities, genutzt vom grossen "+"-Modal) JEDE Community
  *       als neuen tenant_type='primary' an — OHNE addon_communities_available
@@ -41,6 +49,10 @@ class CommunityListController
 {
     private Database $db;
 
+    // v2.12: User-IDs mit unbegrenztem Anlegen-Recht (Plattform-Inhaber).
+    // 1 = michael.gluska@gmail.com, 18 = kontakt@michael-gluska.de
+    private const UNLIMITED_USER_IDS = [1, 18];
+
     public function __construct()
     {
         $this->db = Database::getInstance();
@@ -56,6 +68,19 @@ class CommunityListController
         }
         if (!empty($GLOBALS['auth_user_id'])) return (int)$GLOBALS['auth_user_id'];
         return 0;
+    }
+
+    /**
+     * v2.12: Unbegrenztes Anlegen fuer Plattform-Inhaber.
+     * Greift bei superadmin-Rolle, Master-Tenant (tid=1) oder Allowlist-User.
+     */
+    private function isUnlimited(int $userId, string $role): bool
+    {
+        if ($role === 'superadmin') return true;
+        if (in_array($userId, self::UNLIMITED_USER_IDS, true)) return true;
+        $auth = $GLOBALS['auth_user'] ?? null;
+        if ($auth && (int)($auth->tid ?? 0) === 1) return true;
+        return false;
     }
 
     private function getDbRole(int $userId): string
@@ -235,14 +260,16 @@ class CommunityListController
             }
         }
 
-        // v2.11: SLOT-GATE — Besitzt der User bereits eine primary-Community,
+        // v2.11/v2.12: SLOT-GATE — Besitzt der User bereits eine primary-Community,
         // ist die neue eine ZUSATZ-Community und kostet einen Add-on-Slot.
         // Die allererste Community (kein primary vorhanden) bleibt gratis.
+        // v2.12: Plattform-Inhaber (Allowlist / tid=1 / superadmin) sind komplett
+        // vom Slot-Gate ausgenommen (unbegrenztes Anlegen).
         $role = $this->getDbRole($userId);
-        $isSuper = ($role === 'superadmin');
+        $isUnlimited = $this->isUnlimited($userId, $role);
         $primaryTenant = null;
         $isAddon = false;
-        if (!$isSuper) {
+        if (!$isUnlimited) {
             $primaryTenant = $this->db->queryOne(
                 "SELECT id, addon_communities_available FROM tenants
                  WHERE owner_user_id = ? AND tenant_type = 'primary' ORDER BY id ASC LIMIT 1",
@@ -270,6 +297,18 @@ class CommunityListController
             }
         }
 
+        // v2.12: Fuer unbegrenzte Inhaber die neue Community als 'additional' am
+        // Master-Tenant (tid=1) anhaengen, falls vorhanden — sonst als primary.
+        $unlimitedParentId = 0;
+        if ($isUnlimited) {
+            $auth = $GLOBALS['auth_user'] ?? null;
+            $authTid = (int)($auth->tid ?? 0);
+            if ($authTid > 0) {
+                $pt = $this->db->queryOne("SELECT id FROM tenants WHERE id = ? AND status = 'active' LIMIT 1", [$authTid]);
+                if ($pt) $unlimitedParentId = (int)$pt->id;
+            }
+        }
+
         try {
             // v2.11: Zusatz-Community als 'additional' + parent_tenant_id anlegen,
             // damit quota()->used korrekt zaehlt und der Banner herunterzaehlt.
@@ -278,6 +317,12 @@ class CommunityListController
                     "INSERT INTO tenants (owner_user_id, name, subdomain, status, plan, tenant_type, parent_tenant_id, created_at)
                      VALUES (?, ?, ?, 'active', 'starter', 'additional', ?, NOW())",
                     [$userId, $name, $subdomain, (int)$primaryTenant->id]
+                );
+            } elseif ($isUnlimited && $unlimitedParentId > 0) {
+                $tenantId = $this->db->insert(
+                    "INSERT INTO tenants (owner_user_id, name, subdomain, status, plan, tenant_type, parent_tenant_id, created_at)
+                     VALUES (?, ?, ?, 'active', 'starter', 'additional', ?, NOW())",
+                    [$userId, $name, $subdomain, $unlimitedParentId]
                 );
             } else {
                 $tenantId = $this->db->insert(
