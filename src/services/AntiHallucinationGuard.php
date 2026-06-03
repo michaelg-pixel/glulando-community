@@ -1,7 +1,15 @@
 <?php
 /**
- * glulando.de — AntiHallucinationGuard v1.4
+ * glulando.de — AntiHallucinationGuard v1.5
  *
+ * v1.5 03.06.2026: Affiliate-LINKS in den Block aufgenommen (DE+EN).
+ *   Bisher wurden Affiliate-Produkte NUR mit Name + Pitch-Hint gelistet, OHNE
+ *   affiliate_promo_url. Folge: die KI nannte das Produkt korrekt, konnte aber
+ *   keinen Link setzen -> AdvertLabelEnforcer fand kein http -> KEIN Werbe-Label
+ *   -> ungekennzeichnete Affiliate-Erwaehnung (UWG §5a Abs. 4 Risiko).
+ *   loadResources() laedt jetzt affiliate_promo_url + purchase_url; libraryBlock
+ *   gibt "Link: ..." je Affiliate aus + Anweisung, GENAU diesen Link zu nutzen,
+ *   wenn das Produkt erwaehnt wird. Damit greift der Werbe-Label-Backstop.
  * v1.4 29.05.2026: + LINK-FORMAT-Regel in libraryBlock (DE+EN). Verbietet
  *   Links in Klammern "(https://...)" — die KI hat Werbe-Links gerne wie
  *   Quellenangaben in runde Klammern gesetzt, das schliessende ")" landete
@@ -77,8 +85,10 @@ class AntiHallucinationGuard
             [$webappId]
         ) ?: [];
 
+        // v1.5: affiliate_promo_url + purchase_url mitladen, damit die KI einen
+        // ECHTEN Link setzen kann (Voraussetzung fuer den Werbe-Label-Backstop).
         $affiliates = $db->query(
-            "SELECT id, name, ai_pitch_hint FROM product_catalog
+            "SELECT id, name, ai_pitch_hint, affiliate_promo_url, purchase_url FROM product_catalog
              WHERE webapp_id = ? AND active = 1 AND category = 'affiliate'
              ORDER BY priority DESC, RAND() LIMIT 10",
             [$webappId]
@@ -87,6 +97,17 @@ class AntiHallucinationGuard
         $out = ['pdfs' => $pdfs, 'courses' => $courses, 'affiliates' => $affiliates, 'base' => $base];
         self::$cache[$webappId] = $out;
         return $out;
+    }
+
+    /**
+     * Liefert die beste verfuegbare URL fuer ein Affiliate-Produkt (promo > purchase).
+     */
+    private static function affiliateUrl(object $a): string
+    {
+        $promo = trim((string)($a->affiliate_promo_url ?? ''));
+        if ($promo !== '') return $promo;
+        $purchase = trim((string)($a->purchase_url ?? ''));
+        return $purchase;
     }
 
     /**
@@ -193,8 +214,16 @@ class AntiHallucinationGuard
                         ? ' \u{2014} ' . mb_substr((string)$a->ai_pitch_hint, 0, 100)
                         : '';
                     $out .= "- \"" . $a->name . "\"{$hint}\n";
+                    // v1.5: echten Affiliate-Link mitgeben (sofern vorhanden)
+                    $url = self::affiliateUrl($a);
+                    if ($url !== '') {
+                        $out .= "  Link: {$url}\n";
+                    }
                 }
-                $out .= "\n";
+                $out .= "Wenn du ein Affiliate-Produkt empfiehlst: nutze GENAU den obigen Link und\n"
+                      . "kennzeichne die Empfehlung als Werbung. Empfiehl ein Produkt NUR MIT seinem\n"
+                      . "Link — niemals einen Produktnamen ohne den dazugehoerigen Link nennen.\n"
+                      . "Maximal EIN Affiliate-Produkt pro Post.\n\n";
             }
 
             $out .= "VERBOTEN: Phrasen wie \"lade meine Checkliste\", \"hier mein Template\",\n"
@@ -231,8 +260,13 @@ class AntiHallucinationGuard
         }
         if (!empty($r['affiliates'])) {
             $out .= "REAL AFFILIATE PRODUCTS (mark as ad!):\n";
-            foreach ($r['affiliates'] as $a) $out .= "- \"" . $a->name . "\"\n";
-            $out .= "\n";
+            foreach ($r['affiliates'] as $a) {
+                $out .= "- \"" . $a->name . "\"\n";
+                $url = self::affiliateUrl($a);
+                if ($url !== '') $out .= "  Link: {$url}\n";
+            }
+            $out .= "If you recommend an affiliate product: use EXACTLY the link above and mark it as\n"
+                  . "an ad. Only ever name a product TOGETHER with its link. Max one per post.\n\n";
         }
         $out .= "FORBIDDEN phrases: \"download my checklist\", \"my template\", \"DM me for the PDF\",\n"
               . "\"link in bio\". ALSO FORBIDDEN: any placeholder instead of a real link, e.g.\n"
