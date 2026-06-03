@@ -1,11 +1,18 @@
 <?php
 /**
- * glulando.de — Pending Feature Purchase Resolver v1.4
+ * glulando.de — Pending Feature Purchase Resolver v1.5
  *
- * v1.4 03.06.2026: upgradePlan() setzt bei billing='lifetime' jetzt zusaetzlich
- *       tenants.lifetime_upgrades=1 (Founders-Lifetime via pending_signup).
- *       Vorher wurde nur lifetime_granted_at gesetzt — der Founders-Status
- *       (lifetime_upgrades) fehlte, wenn der Kauf ueber den pending-Flow lief.
+ * v1.5 03.06.2026: BUGFIX — upgradePlan() setzt bei billing='lifetime' KEIN
+ *       tenants.lifetime_upgrades=1 mehr. Das Flag gehoert ausschliesslich zum
+ *       separaten Upsell 'lifetime_future_upgrades' (DS24 693091), das ueber
+ *       FeatureService::grantLifetime() laeuft. Der 599€-Plan (plan_pro_lifetime,
+ *       DS24 693089) ist nur ein Einmal-Zahlungsmodell und darf NICHT alle
+ *       kostenpflichtigen Upsell-Features (z.B. video_courses 487892) gratis
+ *       freischalten. lifetime_granted_at/lifetime_order_id bleiben gesetzt
+ *       (kennzeichnen das Lifetime-Billing, kein Folge-Abo) — nur das
+ *       Founders-Feature-Flag wird nicht mehr fehlerhaft gesetzt.
+ * v1.4 03.06.2026: (ZURUECKGEZOGEN) setzte faelschlich lifetime_upgrades=1 bei
+ *       Plan-Lifetime — Geister-Freischaltung aller non-meta Features.
  * v1.3 04.05.2026: Tenant-Subdomain wird beim User-Lookup mitgeladen und als
  *       Login-URL (https://<subdomain>.glulando.de/admin/login) an die
  *       Aktivierungs-Mail uebergeben (vorher: hardcoded community.glulando.de).
@@ -144,8 +151,10 @@ class PendingFeaturePurchaseResolver
     /**
      * v1.2: Tenant-Plan auf den gekauften Plan upgraden + Feature-Flags syncen.
      * featureKey: 'plan_<plan>_<billing>' (z.B. plan_pro_lifetime, plan_starter_monthly)
-     * v1.4: Bei billing='lifetime' wird zusaetzlich lifetime_upgrades=1 gesetzt
-     *       (Founders-Lifetime-Status), nicht nur lifetime_granted_at.
+     * v1.5: Bei billing='lifetime' werden NUR lifetime_granted_at + lifetime_order_id
+     *       gesetzt (Lifetime-Billing-Kennzeichnung). lifetime_upgrades bleibt
+     *       unangetastet — das Founders-Feature-Flag setzt ausschliesslich
+     *       FeatureService::grantLifetime() beim 693091-Upsell-Kauf.
      */
     private static function upgradePlan(
         Database $db,
@@ -179,9 +188,9 @@ class PendingFeaturePurchaseResolver
             'active', 'active', $orderId, $productId,
         ];
         if ($isLifetime) {
+            // v1.5: KEIN lifetime_upgrades=1 hier. Nur Billing-Kennzeichnung.
             $sets[] = 'lifetime_granted_at = NOW()';
-            $sets[] = 'lifetime_upgrades = 1';      // v1.4: Founders-Lifetime-Status
-            $sets[] = 'lifetime_order_id = ?';      // v1.4: Order fuer Refund-Bezug
+            $sets[] = 'lifetime_order_id = ?';      // Order fuer Refund-Bezug
             $params[] = $orderId;
             $sets[] = 'next_billing_date = NULL';
         } else {
