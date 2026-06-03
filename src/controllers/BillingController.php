@@ -1,6 +1,19 @@
 <?php
 /**
- * glulando.de — Billing Controller v3.11
+ * glulando.de — Billing Controller v3.12
+ * v3.12 03.06.2026: FIX Founders-Kauf (Produkt 693089) blockierte /signup.
+ *       handleFoundersLifetimePurchase() legte bei UNBEKANNTER Email sofort
+ *       einen vollstaendigen Admin-Account an (createFoundersCustomer) — mit
+ *       Platzhalter-Subdomain 'founder<time>', Plan pro, OHNE Nische / Subdomain /
+ *       DS24-Affiliate-ID. Danach scheiterte die Selbst-Registrierung unter
+ *       /signup mit "Diese E-Mail ist bereits als Admin registriert".
+ *       Jetzt: bekannter Admin-Owner -> direktes Lifetime-Upgrade (wie bisher);
+ *       unbekannte Email -> KEIN Account, sondern pending_signup-Eintrag mit
+ *       feature_key='plan_pro_lifetime' (PendingPlanPurchaseHelper). Der Kaeufer
+ *       registriert sich selbst unter /signup; PendingFeaturePurchaseResolver
+ *       loest den Kauf ein und upgradet den frischen Tenant auf Pro + Lifetime.
+ *       createFoundersCustomer() wird nicht mehr aufgerufen (Dead Code, bleibt
+ *       fuer Referenz/Notfall erhalten).
  * v3.11 01.06.2026: + Slot-Abo Zahlungsausfall-Banner.
  *       - DS24-Event 'on_payment_missed'/'payment_missed' fuer Slot-Produkte
  *         (lite_addon_community_slots_map) setzt tenants.slot_payment_missed=1
@@ -663,26 +676,40 @@ class BillingController
         error_log("[Founders] Verkauf #{$newSold} — Order {$orderId}, Email {$email}");
 
         $planConfig = $this->b2bPlans['pro'];
-        $user = $this->db->queryOne("SELECT * FROM users WHERE email = ?", [$email]);
+        // v3.12: Nur EXISTIERENDE Admin-Owner direkt upgraden. Unbekannte
+        // Kaeufer legen wir NICHT mehr als Account an (erzeugte "Founder"-
+        // Platzhalter-Tenants ohne Nische/Subdomain/DS24-ID und blockierte
+        // danach die /signup-Registrierung mit "bereits als Admin registriert").
+        // Stattdessen pending_signup -> Kaeufer registriert sich selbst unter
+        // /signup; PendingFeaturePurchaseResolver loest 'plan_pro_lifetime' ein
+        // und upgradet den frischen Tenant auf Pro + Lifetime.
+        $owner = $this->db->queryOne(
+            "SELECT t.* FROM users u
+             JOIN tenants t ON t.owner_user_id = u.id
+             WHERE u.email = ? AND u.role IN ('admin','superadmin')
+             LIMIT 1",
+            [$email]
+        );
 
-        if ($user) {
-            $tenant = $this->db->queryOne("SELECT * FROM tenants WHERE owner_user_id = ?", [$user->id]);
-            if ($tenant) {
-                $this->db->execute(
-                    "UPDATE tenants SET plan='pro', plan_billing='monthly', member_limit=?, monthly_price_eur=0,
-                     subscription_status='active', status='active', lifetime_granted_at=NOW(), lifetime_upgrades=1,
-                     digistore_order_id=?, digistore_product_id=?, lifetime_order_id=?, next_billing_date=NULL WHERE id=?",
-                    [$planConfig['limit'], $orderId, $productId, $orderId, $tenant->id]
-                );
-                $webapps = $this->db->query("SELECT id FROM webapps WHERE tenant_id = ?", [$tenant->id]);
-                foreach ($webapps as $wa) {
-                    $this->syncFeatureFlags($wa->id, 'pro');
-                    $this->db->execute("UPDATE webapps SET billing_plan='pro', billing_type='monthly', billing_price=0 WHERE id=?", [$wa->id]);
-                }
-                error_log("[Founders] Existing user {$email} → Tenant #{$tenant->id} upgraded to Pro + Lifetime");
+        if ($owner) {
+            $this->db->execute(
+                "UPDATE tenants SET plan='pro', plan_billing='monthly', member_limit=?, monthly_price_eur=0,
+                 subscription_status='active', status='active', lifetime_granted_at=NOW(), lifetime_upgrades=1,
+                 digistore_order_id=?, digistore_product_id=?, lifetime_order_id=?, next_billing_date=NULL WHERE id=?",
+                [$planConfig['limit'], $orderId, $productId, $orderId, $owner->id]
+            );
+            $webapps = $this->db->query("SELECT id FROM webapps WHERE tenant_id = ?", [$owner->id]);
+            foreach ($webapps as $wa) {
+                $this->syncFeatureFlags($wa->id, 'pro');
+                $this->db->execute("UPDATE webapps SET billing_plan='pro', billing_type='monthly', billing_price=0 WHERE id=?", [$wa->id]);
             }
+            error_log("[Founders] Existing admin {$email} → Tenant #{$owner->id} upgraded to Pro + Lifetime");
         } else {
-            $this->createFoundersCustomer($email, $firstName, $lastName, $orderId, $productId);
+            // pending_signup: feature_key='plan_pro_lifetime' (kein Account-Insert!)
+            \Glulando\Services\PendingPlanPurchaseHelper::logPending(
+                $email, $productId, $orderId, $amount, $data, 'pro', 'lifetime'
+            );
+            error_log("[Founders] Unbekannte Email {$email} → pending_signup (plan_pro_lifetime), Order {$orderId}");
         }
 
         $this->db->insert(
@@ -697,6 +724,11 @@ class BillingController
         }
     }
 
+    /**
+     * v3.12: NICHT MEHR AUFGERUFEN (Dead Code). Legte frueher bei unbekannter
+     * Email einen "Founder"-Platzhalter-Account an, was die /signup-
+     * Registrierung blockierte. Bleibt fuer Referenz/Notfall erhalten.
+     */
     private function createFoundersCustomer(string $email, string $firstName, string $lastName, string $orderId, string $productId): void
     {
         $fullName = trim("{$firstName} {$lastName}") ?: 'Founder';
