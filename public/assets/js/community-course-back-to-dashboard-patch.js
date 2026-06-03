@@ -1,5 +1,5 @@
 /**
- * community-course-back-to-dashboard-patch.js v1.0
+ * community-course-back-to-dashboard-patch.js v1.1
  *
  * Problem: Auf /courses/{slug}/learn und /courses/{slug} fuehrt der
  * "← Kurs"/"← Kurse"-Back-Button zur Detail-Seite bzw. zur alten /courses-
@@ -8,11 +8,20 @@
  *
  * Loesung: Per Event-Delegation alle Klicks auf "←"-Buttons abfangen, die
  * auf Course-Routes liegen, und stattdessen zu /dashboard?openSpace={id}
- * navigieren. Die Space-ID des Kurs-Spaces wird einmalig pro Session
- * via /api/v1/spaces ermittelt und in sessionStorage gecacht.
+ * navigieren. Die Space-ID des Kurs-Spaces wird ermittelt aus (in dieser
+ * Prioritaet):
+ *   1) Live-Cache: zuletzt geoeffneter course-Space (WaContent.open-Hook) –
+ *      garantiert korrekt, wenn der User aus der Kurse-Uebersicht kam.
+ *   2) sessionStorage-Cache aus frueherem API-Lookup.
+ *   3) Einmaliger /api/v1/spaces-Lookup (space_type==='course').
  *
  * Nutzt das bestehende /dashboard?openSpace=NN-Pattern aus
  * community-wa-open-space-from-url.js v2.0.
+ *
+ * v1.1: WaContent.open-Hook cacht die course-Space-ID beim Oeffnen.
+ *       Vorher haengte alles am fragilen API-Lookup -> bei abweichender
+ *       Response-Struktur landete der Back-Button auf /dashboard (Feed)
+ *       statt in der Kursuebersicht.
  *
  * Greift nur:
  *   - Aktueller Pfad: /courses/{slug} oder /courses/{slug}/learn
@@ -36,7 +45,31 @@
     }
 
     function setCachedId(id) {
+        if (!id || !/^\d+$/.test(String(id))) return;
         try { sessionStorage.setItem(CACHE_KEY, String(id)); } catch (e) {}
+    }
+
+    /* --- v1.1: Live-Cache via WaContent.open-Hook ---------------------------
+       Sobald ein Space mit type/space_type 'course' geoeffnet wird, merken
+       wir uns dessen ID. Das ist die Uebersicht, von der der User auf einen
+       Kurs klickt -> beim Zurueck genau dorthin. */
+    function hookWaContent() {
+        if (typeof WaContent === 'undefined' || !WaContent.open) {
+            return setTimeout(hookWaContent, 300);
+        }
+        if (WaContent.__glCourseBackHooked) return;
+        WaContent.__glCourseBackHooked = true;
+        var _prev = WaContent.open;
+        WaContent.open = function (item) {
+            try {
+                if (item && item.type === 'space') {
+                    var raw = item.raw || {};
+                    var t = raw.space_type || raw.type || '';
+                    if (t === 'course' && raw.id) setCachedId(raw.id);
+                }
+            } catch (e) {}
+            return _prev.apply(WaContent, arguments);
+        };
     }
 
     function fetchCourseSpaceId() {
@@ -123,6 +156,8 @@
         e.stopPropagation();
         navigateToDashboard();
     }, true);
+
+    hookWaContent();
 
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', preload);
