@@ -1,24 +1,25 @@
 /**
- * glulando — Member Support v3.3
+ * glulando — Member Support v3.4
  * Bessere UX: Formular statt prompt(), Chat-Detail, Kategorien, mobil-optimiert
+ * v3.4: Umlaute in SUPPORT_FAQS korrigiert (ue/ae/oe -> ü/ä/ö).
  * v3.3: FAQS vor dem ersten loadTickets()-Aufruf deklariert — behebt
  *       "Cannot access 'FAQS' before initialization" (TDZ).
  */
 
 // ─── FAQ DATA (Lite-Modell, keine Credits) — modulweit, keine TDZ ───
 const SUPPORT_FAQS = [
-    { q: 'Wie kontaktiere ich meinen Coach?', a: 'Im KI-Coach Chat oder direkt ueber einen Beitrag in der Community.' },
-    { q: 'Wo finde ich meine Kurse?', a: 'Unter "Kurse" im Menue findest du alle fuer dich freigeschalteten Inhalte und kannst dort weiterlernen.' },
-    { q: 'Wie sammle ich Punkte?', a: 'Durch Aktivitaet in der Community: Beitraege schreiben, kommentieren und reagieren. Deinen Punktestand siehst du unter "Belohnungen".' },
-    { q: 'Wofuer kann ich meine Punkte einloesen?', a: 'Unter "Belohnungen" siehst du alle verfuegbaren Praemien und Perks, die du mit deinen Punkten freischalten kannst.' },
-    { q: 'Wie aktiviere ich Push-Benachrichtigungen?', a: 'Unter "Profil" - Benachrichtigungen kannst du Push aktivieren und auswaehlen, worueber du informiert werden moechtest.' },
-    { q: 'Wie aendere ich mein Passwort?', a: 'Unter "Profil" in den Einstellungen findest du die Option zum Aendern deines Passworts.' },
-    { q: 'Wie aendere ich meine Profildaten?', a: 'Unter "Profil" kannst du Name, Avatar und weitere Angaben jederzeit anpassen.' },
-    { q: 'Wie exportiere ich meine Daten?', a: 'Unter "Profil" kannst du einen Export deiner persoenlichen Daten anfordern (DSGVO).' },
-    { q: 'Wie loesche ich mein Konto?', a: 'Unter "Profil" - Konto loeschen. Der Vorgang ist DSGVO-konform; nach einer kurzen Bedenkzeit werden deine Daten entfernt.' },
-    { q: 'Warum sehe ich KI-Hinweise an Beitraegen?', a: 'Inhalte unserer KI-Experten werden transparent gekennzeichnet, so erfuellen wir die Vorgaben des EU AI Act.' },
-    { q: 'Was bedeutet der Werbehinweis?', a: 'Beitraege mit Produkt- oder Affiliate-Links werden als Werbung markiert, damit alles transparent bleibt.' },
-    { q: 'Meine Frage ist nicht dabei - was tun?', a: 'Erstelle einfach oben eine neue Anfrage. Unsere KI antwortet meist sofort, bei Bedarf uebernimmt das Support-Team.' }
+    { q: 'Wie kontaktiere ich meinen Coach?', a: 'Im KI-Coach Chat oder direkt über einen Beitrag in der Community.' },
+    { q: 'Wo finde ich meine Kurse?', a: 'Unter "Kurse" im Menü findest du alle für dich freigeschalteten Inhalte und kannst dort weiterlernen.' },
+    { q: 'Wie sammle ich Punkte?', a: 'Durch Aktivität in der Community: Beiträge schreiben, kommentieren und reagieren. Deinen Punktestand siehst du unter "Belohnungen".' },
+    { q: 'Wofür kann ich meine Punkte einlösen?', a: 'Unter "Belohnungen" siehst du alle verfügbaren Prämien und Perks, die du mit deinen Punkten freischalten kannst.' },
+    { q: 'Wie aktiviere ich Push-Benachrichtigungen?', a: 'Unter "Profil" - Benachrichtigungen kannst du Push aktivieren und auswählen, worüber du informiert werden möchtest.' },
+    { q: 'Wie ändere ich mein Passwort?', a: 'Unter "Profil" in den Einstellungen findest du die Option zum Ändern deines Passworts.' },
+    { q: 'Wie ändere ich meine Profildaten?', a: 'Unter "Profil" kannst du Name, Avatar und weitere Angaben jederzeit anpassen.' },
+    { q: 'Wie exportiere ich meine Daten?', a: 'Unter "Profil" kannst du einen Export deiner persönlichen Daten anfordern (DSGVO).' },
+    { q: 'Wie lösche ich mein Konto?', a: 'Unter "Profil" - Konto löschen. Der Vorgang ist DSGVO-konform; nach einer kurzen Bedenkzeit werden deine Daten entfernt.' },
+    { q: 'Warum sehe ich KI-Hinweise an Beiträgen?', a: 'Inhalte unserer KI-Experten werden transparent gekennzeichnet, so erfüllen wir die Vorgaben des EU AI Act.' },
+    { q: 'Was bedeutet der Werbehinweis?', a: 'Beiträge mit Produkt- oder Affiliate-Links werden als Werbung markiert, damit alles transparent bleibt.' },
+    { q: 'Meine Frage ist nicht dabei - was tun?', a: 'Erstelle einfach oben eine neue Anfrage. Unsere KI antwortet meist sofort, bei Bedarf übernimmt das Support-Team.' }
 ];
 
 async function PageSupportV2(_, el) {
