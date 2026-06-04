@@ -1,26 +1,23 @@
 /**
- * admin-home-pc-reset-patch.js v3.0
+ * admin-home-pc-reset-patch.js v3.1
  * (Datei-Reuse.)
  *
- * FIX: Neuer Admin, der erstmals von /admin/home auf /admin/community-autopost
- *      (oder andere Admin-Seite) klickt: Seite nicht scrollbar + Inhalt nach
- *      rechts verschoben. Erst manuelles Refresh behebt es.
+ * FIX: Admin-Seite (z.B. /admin/community-autopost) beim SPA-Eintritt:
+ *      Seite nicht scrollbar + Inhalt nach rechts verschoben, links graue
+ *      Luecke, Icon-Rail eingerueckt statt ganz links. Erst Refresh behebt es.
  *
- * Ursache: Auth laedt async -> beim ersten SPA-Render fehlt body.admin-light
- *      im kritischen Frame -> dunkle 260px-Sidebar bleibt sichtbar +
- *      .main-content behaelt margin-left -> Layout verschoben + Scroll kaputt.
- *      Alle JS-Fixes sind timing-abhaengig und greifen in seltenen Faellen
- *      zu spaet.
+ * Ursache: Auth laedt async -> im kritischen Frame fehlt body.admin-light und
+ *      es bleibt zentrierendes margin/max-width vom /admin/home-Layout auf
+ *      .layout/.main-content haengen -> Layout verschoben + Scroll kaputt.
+ *      Alle reinen JS-Fixes sind timing-abhaengig und greifen teils zu spaet.
  *
- * Loesung v3.0 (TIMING-UNABHAENGIG ueber CSS):
- *  - Ein statisches <style> wird sofort beim Script-Load in den <head>
- *    gehaengt. Es haengt an html[data-gl-admin] und erzwingt das korrekte
+ * Loesung (TIMING-UNABHAENGIG ueber CSS):
+ *  - Statisches <style> sofort beim Script-Load in den <head>. Haengt an
+ *    html[data-gl-admin] und erzwingt korrektes, links-buendiges, scrollbares
  *    Layout UNABHAENGIG von body.admin-light / State.user / Render-Reihenfolge.
  *    CSS greift beim ersten Paint -> keine Race-Condition.
- *  - html[data-gl-admin] wird rein anhand der URL gesetzt (kein State noetig),
- *    sofort + bei jeder SPA-Navigation.
- *  - Zusaetzlich body.admin-light defensiv setzen (fuer alle weiteren
- *    admin-light-CSS-Regeln, Farben etc.).
+ *  - html[data-gl-admin] rein per URL gesetzt (kein State noetig), sofort +
+ *    bei jeder SPA-Navigation. Zusaetzlich body.admin-light defensiv setzen.
  *  - Mobil unkritisch (Regeln nur >768px; dort ist Off-Canvas-Sidebar gewollt).
  */
 (function(){
@@ -38,6 +35,12 @@
   ' html[data-gl-admin] .sidebar-backdrop{display:none!important}',
   // main-content darf keinen Versatz haben (Rail uebernimmt die linke Spalte).
   ' html[data-gl-admin] .main-content{margin-left:0!important}',
+  // Layout MUSS volle Fensterbreite einnehmen + links buendig (kein
+  // zentrierendes margin/max-width darf haengen bleiben -> sonst graue Luecke
+  // links + Rail eingerueckt).
+  ' html[data-gl-admin] .layout{width:100%!important;max-width:none!important;margin-left:0!important;margin-right:0!important}',
+  // Icon-Rail klebt ganz links am Fensterrand.
+  ' html[data-gl-admin] #admin-rail{margin-left:0!important;left:0!important}',
   '}',
   // Body/HTML muessen scrollen koennen (kein haengender Scroll-Lock).
   ' html[data-gl-admin],html[data-gl-admin] body{overflow-y:auto!important;height:auto!important}',
