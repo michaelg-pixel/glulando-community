@@ -1,6 +1,18 @@
 <?php
 /**
- * glulando.de — Billing Controller v3.12
+ * glulando.de — Billing Controller v3.13
+ * v3.13 04.06.2026: FIX DS24-IPN-Verzoegerung/Retry-Schuebe. Der Webhook
+ *       quittierte erst NACH der kompletten Service-Kette (Community/Space/
+ *       Course/WpPlugin/Founders) + Mailversand + Audit-Insert mit 200 OK.
+ *       Dauerte das laenger als das DS24-Timeout, wertete DS24 den IPN als
+ *       Fehlschlag und stellte ihn in die Retry-Queue -> mehrere Orders
+ *       kamen Minuten spaeter gleichzeitig an (oder gar nicht, bis ein
+ *       spaeterer IPN die Queue triggerte). Jetzt: nach Signatur- + Dedup-
+ *       Pruefung sofort 200 OK via fastcgi_finish_request(), danach laeuft
+ *       die Verarbeitung im selben FPM-Worker UNVERAENDERT weiter. Reihen-
+ *       folge/Logik identisch — nur die HTTP-Antwort wird vorgezogen. Faellt
+ *       sauber auf normales Verhalten zurueck, wenn fastcgi_finish_request
+ *       nicht verfuegbar ist (CLI/Nicht-FPM).
  * v3.12 03.06.2026: FIX Founders-Kauf (Produkt 693089) blockierte /signup.
  *       handleFoundersLifetimePurchase() legte bei UNBEKANNTER Email sofort
  *       einen vollstaendigen Admin-Account an (createFoundersCustomer) — mit
@@ -231,6 +243,37 @@ class BillingController
         }
     }
 
+    /**
+     * v3.13: Sendet die HTTP-Antwort sofort an den Client (DS24) und
+     * schliesst den Request ab, sodass die nachfolgende Verarbeitung im
+     * Hintergrund weiterlaeuft. Nutzt fastcgi_finish_request() unter
+     * PHP-FPM; faellt sauber zurueck, wenn nicht verfuegbar (dann normales
+     * Verhalten — Antwort kommt am Ende). Bricht NICHT ab und wirft nie.
+     */
+    private function flushResponseToClient(array $payload): void
+    {
+        try {
+            if (!headers_sent()) {
+                http_response_code(200);
+                header('Content-Type: application/json; charset=utf-8');
+            }
+            echo json_encode(['success' => true] + $payload);
+
+            if (function_exists('fastcgi_finish_request')) {
+                fastcgi_finish_request();
+            } else {
+                // Kein FPM: Output-Buffer leeren, damit der Client die
+                // Antwort erhaelt. Verarbeitung laeuft danach weiter.
+                if (function_exists('ob_get_level')) { while (ob_get_level() > 0) { @ob_end_flush(); } }
+                @flush();
+            }
+            // Verarbeitung soll auch laufen, wenn der Client die Verbindung trennt.
+            if (function_exists('ignore_user_abort')) { ignore_user_abort(true); }
+        } catch (\Throwable $e) {
+            error_log('[Billing] flushResponseToClient Fehler: ' . $e->getMessage());
+        }
+    }
+
     public function digistore24Webhook(): void
     {
         $data = $_POST; $ipnPassword = getenv('DIGISTORE_IPN_PASSWORD') ?: '';
@@ -239,6 +282,16 @@ class BillingController
         // v3.9: Dedup ueber JSON_EXTRACT (audit_log.old_value ist JSON-Spalte —
         // String-Vergleich old_value=? matchte nie, DS24-Retries liefen doppelt).
         if (!empty($orderId)) { $existing=$this->db->query("SELECT id FROM audit_log WHERE action='digistore24_ipn' AND JSON_UNQUOTE(JSON_EXTRACT(old_value,'$.order_id'))=? AND JSON_UNQUOTE(JSON_EXTRACT(old_value,'$.event'))=? LIMIT 1",[(string)$orderId,(string)$event]); if (!empty($existing)) { Response::success(['message'=>'Already processed.']); return; } }
+
+        // v3.13: Sofort 200 OK an DS24 senden, BEVOR die (teils langsame)
+        // Service-Kette + Mailversand laeuft. DS24 wertet IPNs, die nicht
+        // binnen weniger Sekunden mit 200 quittiert werden, als Fehlschlag
+        // und stellt sie in die Retry-Queue -> verzoegerte Zustellung in
+        // Schueben. fastcgi_finish_request() schliesst die HTTP-Antwort ab;
+        // der PHP-FPM Worker verarbeitet danach im selben Request UNVERAENDERT
+        // weiter. Reihenfolge/Logik bleiben identisch.
+        $this->flushResponseToClient(['message' => 'OK']);
+
         switch ($event) {
             case 'payment': case 'subscription_payment': $this->handleDigistorePayment($data); break;
             case 'subscription_created': case 'subscription.created': $this->handleDigistoreSubscriptionCreated($data); break;
@@ -252,7 +305,10 @@ class BillingController
         \Glulando\Services\CommunityAffiliateConversionTracker::dispatch($event, $data);
 
         $this->db->insert("INSERT INTO audit_log (admin_user_id,action,entity_type,entity_id,old_value,new_value,ip_address) VALUES (0,'digistore24_ipn','order',0,?,?,?)", [json_encode(['order_id'=>$orderId,'event'=>$event]),json_encode($data),$_SERVER['REMOTE_ADDR']??'']);
-        Response::success(['message' => 'OK']);
+        // v3.13: Antwort wurde bereits via flushResponseToClient() gesendet.
+        // Falls fastcgi_finish_request nicht verfuegbar war, ist die Ausgabe
+        // bereits geflusht — ein erneutes Response::success() wuerde nur
+        // "headers already sent" provozieren, daher hier bewusst KEIN Aufruf.
     }
 
     /**
