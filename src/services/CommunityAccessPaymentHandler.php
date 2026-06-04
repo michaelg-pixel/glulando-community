@@ -1,29 +1,23 @@
 <?php
 /**
- * glulando.de — Community Access Payment Handler v1.6
+ * glulando.de — Community Access Payment Handler v1.6.1
  *
- * v1.6 04.06.2026: 3 FIXES fuer den Pay-First-Community-Beitritt (das ist der
- *       Flow, der ueber BillingController::digistore24Webhook Schritt 0 laeuft —
- *       NICHT MemberDigistoreController).
- *       - FIX Name leer im Admin (#125 'Neues Mitglied'): extractBuyerName()
- *         liest Vor-/Nachname jetzt robust aus ALLEN gaengigen DS24-Feldnamen
- *         (address_*, buyer_*, customer_*, first_name/last_name, vorname/...),
- *         inkl. Aufsplittung eines vollen Namens. Vorher nur address_first_name.
- *       - FIX order_id fehlte (signup_source_id NULL): wird bei Neu-Anlage
- *         als signup_source_id gespeichert.
+ * v1.6.1 04.06.2026: HOTFIX — signup_source_id ist INTEGER, die DS24-order_id
+ *       ist alphanumerisch (z.B. 'JEV6WHED'). v1.6 schrieb die order_id dort
+ *       hinein -> INSERT-Fatal (SQLSTATE 1366) -> KEIN User angelegt, keine
+ *       Zugangsdaten-Mail. signup_source_id wieder ENTFERNT (wie v1.1). Die
+ *       order_id wird nicht in users gespeichert (Beleg liegt ohnehin im
+ *       audit_log + DigistoreTracking). Name-Fix + Consent-Logging bleiben.
+ * v1.6 04.06.2026: 3 FIXES fuer den Pay-First-Community-Beitritt (Flow ueber
+ *       BillingController::digistore24Webhook Schritt 0 — NICHT MemberDigistore).
+ *       - FIX Name leer ('Neues Mitglied'): extractBuyerName() liest Vor-/
+ *         Nachname robust aus ALLEN gaengigen DS24-Feldnamen.
  *       - FIX Checkboxen nicht dokumentiert: logJoinConsents() schreibt die 4
  *         /join-Pflicht-Einwilligungen (tos, datenschutz, ai_disclosure,
- *         withdrawal_waiver) ins consent_log (IP + UA + Zeitstempel) — fuer
- *         Neu-/Bestands-Account UND cjoin-Pfad. Idempotent, fehlertolerant.
- * v1.5 21.05.2026: Plattform-Produkt-VORRANG. activateFromDs24() bricht jetzt
- *       SOFORT ab (return false), wenn die Produkt-ID gleichzeitig ein
- *       Plattform-/Plan-/Founders-/Addon-Produkt ist (platform_features oder
- *       platform_settings). Siehe isPlatformProduct().
- * v1.4 21.05.2026: FIX — activateFromDs24() legte NIE einen
- *       user_community_memberships-Eintrag an -> gekaufte Community erschien
- *       nicht im Dashboard ("kein Zugang"). Jetzt via ensureCommunityMembership().
- *       + Cross-Community-Support: custom=cjoin_{uid}.
- * v1.3 20.05.2026: Fix parseAccessUntil — Fallback +1 Tag statt +30 Tage.
+ *         withdrawal_waiver) ins consent_log. Idempotent, fehlertolerant.
+ * v1.5 21.05.2026: Plattform-Produkt-VORRANG (isPlatformProduct()).
+ * v1.4 21.05.2026: + ensureCommunityMembership() + cjoin-Support.
+ * v1.3 20.05.2026: Fix parseAccessUntil — Fallback +1 Tag.
  * v1.2 20.05.2026: + cancelFromDs24Subscription().
  * v1.1 16.05.2026: Fix INSERT — signup_source_id raus.
  *
@@ -106,11 +100,11 @@ class CommunityAccessPaymentHandler
             $tempPassword = $this->generatePassword();
             $fullName = trim("{$firstName} {$lastName}") ?: 'Neues Mitglied';
 
-            // v1.6: order_id als signup_source_id mitschreiben (war vorher NULL).
+            // v1.6.1: signup_source_id ENTFERNT (Integer-Spalte, order_id ist alphanumerisch).
             $userId = $this->db->insert(
-                "INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, signup_source_type, signup_source_id, email_verified_at, created_at)
-                 VALUES (?, ?, ?, ?, ?, ?, 'member', 'member', 'active', 'digistore24', ?, NOW(), NOW())",
-                [$tenantId, $email, password_hash($tempPassword, PASSWORD_ARGON2ID), $fullName, $firstName, $lastName, ($orderId !== '' ? $orderId : null)]
+                "INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, signup_source_type, email_verified_at, created_at)
+                 VALUES (?, ?, ?, ?, ?, ?, 'member', 'member', 'active', 'digistore24', NOW(), NOW())",
+                [$tenantId, $email, password_hash($tempPassword, PASSWORD_ARGON2ID), $fullName, $firstName, $lastName]
             );
             $user = (object)['id' => $userId, 'email' => $email, 'name' => $fullName];
 
@@ -240,10 +234,7 @@ class CommunityAccessPaymentHandler
     /**
      * v1.6: Protokolliert die 4 Pflicht-Einwilligungen aus dem /join-Consent-Gate
      * ins consent_log (AGB->tos, Datenschutz->datenschutz, KI->ai_disclosure,
-     * Widerruf-Verzicht->withdrawal_waiver). Der erfolgreiche Kauf belegt, dass
-     * der Member das Consent-Gate durchlaufen hat (Buy-Button war sonst gesperrt).
-     * Idempotent (pro user+type+version nur ein 'accepted'). Vollstaendig
-     * fehlertolerant — darf den IPN-Flow nie abbrechen.
+     * Widerruf-Verzicht->withdrawal_waiver). Idempotent, fehlertolerant.
      */
     private function logJoinConsents(int $userId, ?int $tenantId): void
     {
