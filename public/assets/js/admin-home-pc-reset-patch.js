@@ -1,24 +1,25 @@
 /**
- * admin-home-pc-reset-patch.js v3.1
+ * admin-home-pc-reset-patch.js v3.2
  * (Datei-Reuse.)
  *
  * FIX: Admin-Seite (z.B. /admin/community-autopost) beim SPA-Eintritt:
- *      Seite nicht scrollbar + Inhalt nach rechts verschoben, links graue
- *      Luecke, Icon-Rail eingerueckt statt ganz links. Erst Refresh behebt es.
+ *      Das KOMPLETTE Layout (Icon-Rail + Content) sitzt als zentrierter Block
+ *      in der Fenstermitte (grauer Rand links UND rechts gleich), statt
+ *      full-width links-buendig. Erst Refresh behebt es.
  *
- * Ursache: Auth laedt async -> im kritischen Frame fehlt body.admin-light und
- *      es bleibt zentrierendes margin/max-width vom /admin/home-Layout auf
- *      .layout/.main-content haengen -> Layout verschoben + Scroll kaputt.
- *      Alle reinen JS-Fixes sind timing-abhaengig und greifen teils zu spaet.
+ * Ursache: Die /admin/home-Seite setzt eine max-width + margin:auto auf einem
+ *      ELTERN-Container (#app bzw. #page-content). Beim SPA-Wechsel bleibt das
+ *      haengen -> der gesamte .layout-Block wird mittig zentriert.
+ *      Fixes, die nur .layout/.main-content adressieren, greifen nicht, weil
+ *      der Parent (#app) begrenzt ist.
  *
- * Loesung (TIMING-UNABHAENGIG ueber CSS):
- *  - Statisches <style> sofort beim Script-Load in den <head>. Haengt an
- *    html[data-gl-admin] und erzwingt korrektes, links-buendiges, scrollbares
- *    Layout UNABHAENGIG von body.admin-light / State.user / Render-Reihenfolge.
- *    CSS greift beim ersten Paint -> keine Race-Condition.
- *  - html[data-gl-admin] rein per URL gesetzt (kein State noetig), sofort +
- *    bei jeder SPA-Navigation. Zusaetzlich body.admin-light defensiv setzen.
- *  - Mobil unkritisch (Regeln nur >768px; dort ist Off-Canvas-Sidebar gewollt).
+ * Loesung (TIMING-UNABHAENGIG):
+ *  - Statisches <style> an html[data-gl-admin]: #app, body, .layout, .main-content
+ *    full-width + kein zentrierendes margin/max-width. CSS greift beim ersten Paint.
+ *  - Zusaetzlich aktiv per JS haengende INLINE-Styles (max-width/margin) auf
+ *    #app + #page-content auf Admin-Routes entfernen (inline schlaegt CSS).
+ *  - html[data-gl-admin] rein per URL (kein State noetig), sofort + bei jeder Nav.
+ *  - Mobil unkritisch (Layout-Regeln nur >768px).
  */
 (function(){
 'use strict';
@@ -30,14 +31,16 @@
  s.id = 'gl-admin-layout-guard-css';
  s.textContent = [
   '@media(min-width:769px){',
+  // App-Root + body full-width, kein zentrierendes margin/max-width (sonst
+  // sitzt der gesamte .layout-Block mittig im Fenster).
+  ' html[data-gl-admin] #app{width:100%!important;max-width:none!important;margin:0!important}',
+  ' html[data-gl-admin] body{max-width:none!important;margin:0!important}',
   // Dunkle 260px-Default-Sidebar auf Admin-Routes hart ausblenden.
   ' html[data-gl-admin] .sidebar:not(#admin-rail){display:none!important}',
   ' html[data-gl-admin] .sidebar-backdrop{display:none!important}',
   // main-content darf keinen Versatz haben (Rail uebernimmt die linke Spalte).
   ' html[data-gl-admin] .main-content{margin-left:0!important}',
-  // Layout MUSS volle Fensterbreite einnehmen + links buendig (kein
-  // zentrierendes margin/max-width darf haengen bleiben -> sonst graue Luecke
-  // links + Rail eingerueckt).
+  // Layout MUSS volle Fensterbreite einnehmen + links buendig.
   ' html[data-gl-admin] .layout{width:100%!important;max-width:none!important;margin-left:0!important;margin-right:0!important}',
   // Icon-Rail klebt ganz links am Fensterrand.
   ' html[data-gl-admin] #admin-rail{margin-left:0!important;left:0!important}',
@@ -50,11 +53,23 @@
  (document.head || document.documentElement).appendChild(s);
 })();
 
-// ── 2. Marker + admin-light rein per URL setzen ──
+// ── 2. Marker + admin-light + haengende Inline-Styles bereinigen ──
 function isAdminRoute(){
  var p = location.pathname;
  return p === '/admin' || p.indexOf('/admin/') === 0
      || p === '/dashboard' || p.indexOf('/posts/') === 0 || p === '/profile';
+}
+
+// Entfernt zentrierende Inline-Styles (max-width/margin), die /admin/home auf
+// #app / #page-content hinterlassen koennte (inline schlaegt sonst das CSS).
+function clearCentering(elId){
+ var el = document.getElementById(elId);
+ if(!el) return;
+ var st = el.style;
+ if(st.maxWidth) st.maxWidth = '';
+ if(st.marginLeft && st.marginLeft !== '0px') st.marginLeft = '';
+ if(st.marginRight && st.marginRight !== '0px') st.marginRight = '';
+ if(st.margin && st.margin.indexOf('auto') !== -1) st.margin = '';
 }
 
 function apply(){
@@ -65,6 +80,10 @@ function apply(){
   if(b && !b.classList.contains('admin-light')) b.classList.add('admin-light');
   if(b && b.classList.contains('dark')) b.classList.remove('dark');
   if(d.classList.contains('dark')) d.classList.remove('dark');
+  if(window.innerWidth > 768){
+   clearCentering('app');
+   clearCentering('page-content');
+  }
  } else {
   d.removeAttribute('data-gl-admin');
  }
