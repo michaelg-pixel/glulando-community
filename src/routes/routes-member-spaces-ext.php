@@ -1,10 +1,13 @@
 <?php
 /**
- * glulando — Member Spaces Ext Routes v1.0
- * Ergaenzt die in routes-member.php fehlenden Space-Endpunkte:
- *   POST /spaces/{id}/checkout       — DS24-Checkout-URL fuer kostenpflichtige Spaces
- *   POST /spaces/{id}/redeem-points  — Punkte-Eintausch fuer Space-Zugang
- *   GET  /spaces/{id}/preview        — Teaser/Preview (Premium-Vorschau)
+ * glulando — Member Spaces Ext Routes v1.1
+ * v1.1 04.06.2026: + GET/POST /spaces/{id}/posts + POST /spaces/{id}/quality-check.
+ *   Diese Routen lebten bisher nur in routes-member-spaces.php, die NICHT im
+ *   api.php-Loader eingebunden ist. Der Mobile-WA-Space-Feed (Basis-Renderer in
+ *   member-wa-content.js -> loadSpacePosts) ruft GET /spaces/{id}/posts -> 404
+ *   -> "Keine Beitraege" bei Ankuendigungs-/Event-Spaces. GET /posts mappt wie
+ *   /feed auf memberFeed; POST /posts auf createSpacePost.
+ * v1.0: checkout / redeem-points / preview.
  * Gleiches /api/v1-Group + AuthMiddleware wie routes-member.php.
  * Wird in api.php (MEMBER-Block) eingebunden.
  */
@@ -18,5 +21,9 @@ return function ($router) {
         $r->post('/spaces/{id}/checkout', [SpaceCheckoutController::class, 'createCheckout']);
         $r->post('/spaces/{id}/redeem-points', [SpaceCheckoutController::class, 'redeemPoints']);
         $r->get('/spaces/{id}/preview', [SpacesController::class, 'memberPreview']);
+        // v1.1: fehlende Space-Feed-Routen (Mobile-WA Basis-Renderer ruft /posts)
+        $r->get('/spaces/{id}/posts', [SpacesController::class, 'memberFeed']);
+        $r->post('/spaces/{id}/posts', [SpacesController::class, 'createSpacePost']);
+        $r->post('/spaces/{id}/quality-check', [SpacesController::class, 'qualityPreCheck']);
     }, [new AuthMiddleware()]);
 };
