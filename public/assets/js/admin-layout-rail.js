@@ -1,5 +1,12 @@
 /**
- * admin-layout-rail.js v4.0 (LITE)
+ * admin-layout-rail.js v4.1 (LITE)
+ * v4.1 04.06.2026: FIX Layout/Scroll-Bug bei NEUEN Accounts beim Ersteintritt.
+ *                  State.user ist beim ersten SPA-Render noch null (Auth laedt async).
+ *                  Frueher returnte injectRail() hart -> admin-light fehlte ->
+ *                  dunkle .sidebar sichtbar + .main-content margin-left:260px ->
+ *                  Layout verrutscht + body-Scroll blockiert bis manuellem Refresh.
+ *                  Jetzt: Light-Mode+CSS sofort setzen, Rail-Aufbau bis State.user da
+ *                  ist verschieben (kurzes Retry-Fenster). data-lite-v -> '41'.
  * v4.0 12.05.2026: + Videokurse-Icon (/admin/courses) direkt nach Push-Nachrichten.
  *                  Ersetzt floating "Videokurse"-Button (admin-courses-fab.js → No-Op).
  *                  data-lite-v auf '40' gebumpt (erzwingt Rail-Rebuild).
@@ -119,12 +126,31 @@ function injectCSS(){
 
 function injectRail(){
  if(!isA())return;
- if(!State.user || (State.user.role !== 'admin' && State.user.role !== 'superadmin')) return;
+ // v4.1: Bei neuem Account ist State.user beim Ersteintritt noch null (Auth laedt async).
+ // Frueher: harter return -> admin-light fehlte -> dunkle .sidebar sichtbar +
+ // .main-content margin-left:260px -> Layout verrutscht + body-Scroll blockiert.
+ // Jetzt: Light-Mode + CSS sofort setzen (korrektes Layout/Scroll), Rail-Aufbau
+ // verschieben bis State.user da ist (kurzes Retry-Fenster, idempotent).
+ if(!State.user){
+  forceLight();injectCSS();
+  if(!injectRail._waiting){
+   injectRail._waiting=true;
+   var tries=0;
+   (function wait(){
+    if(!isA()){injectRail._waiting=false;return;}
+    if(State.user){injectRail._waiting=false;injectRail();return;}
+    if(++tries<60){setTimeout(wait,100);return;}
+    injectRail._waiting=false;
+   })();
+  }
+  return;
+ }
+ if(State.user.role !== 'admin' && State.user.role !== 'superadmin') return;
  forceLight();injectCSS();
  var existing = document.getElementById('admin-rail');
- if(existing && existing.getAttribute('data-lite-v') === '40'){updateActive();return;}
+ if(existing && existing.getAttribute('data-lite-v') === '41'){updateActive();return;}
  if(existing) existing.remove();
- var rail=document.createElement('div');rail.id='admin-rail';rail.setAttribute('data-lite-v','40');
+ var rail=document.createElement('div');rail.id='admin-rail';rail.setAttribute('data-lite-v','41');
  var top='<div class="ar-top">'+NAV.map(function(n){
   return '<button class="ar-btn" data-path="'+n.p+'" title="'+n.l+'"><span class="icon">'+ico(n.i)+'</span></button>';
  }).join('')+'</div>';
@@ -183,5 +209,5 @@ var poll=setInterval(function(){
 
 window.AdminRail = { inject: injectRail, remove: removeRail, update: updateActive };
 
-console.log('[AdminRail] v4.0 LITE - + Videokurse-Icon nach Push-Nachrichten');
+console.log('[AdminRail] v4.1 LITE - State.user-null-Fix (Layout/Scroll bei neuen Accounts)');
 })();
