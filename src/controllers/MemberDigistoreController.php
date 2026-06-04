@@ -1,6 +1,15 @@
 <?php
 /**
- * glulando.de — Member Digistore24 Webhook Controller v4.4
+ * glulando.de — Member Digistore24 Webhook Controller v4.5
+ * v4.5 04.06.2026: + Join-Consent-Logging. Bei kostenpflichtigem Community-
+ *       Beitritt (Pay-First-Flow) wurden die 4 Pflicht-Einwilligungen vom
+ *       /join-Consent-Gate (AGB, Datenschutz, EU-AI-Act-Disclosure, Widerruf-
+ *       Verzicht §356 BGB) bisher NICHT protokolliert. logJoinConsents()
+ *       schreibt sie jetzt beim erfolgreichen IPN ins consent_log (mit IP +
+ *       User-Agent + Zeitstempel) — fuer enrollCommunityMember() (Neu-/
+ *       Bestands-Account) UND linkExistingMemberToCommunity() (cjoin).
+ *       Der Kauf belegt das Durchlaufen des Consent-Gates (Buy-Button war
+ *       sonst gesperrt). Kein Schema-Eingriff, fehlertolerant.
  * v4.4 02.06.2026: FIX Vor-/Nachname kamen leer im Admin-Dashboard an.
  *       - extractBuyerName(): robuste Fallback-Kette ueber ALLE gaengigen
  *         DS24-Kaeuferfeld-Namen (address_first_name, first_name,
@@ -368,6 +377,9 @@ class MemberDigistoreController
         // Feed/Dashboard der Community erscheint (vorher nur Enrollment).
         $this->ensureCommunityMembership((int)$user->id, $webappId);
 
+        // v4.5: Pflicht-Einwilligungen aus dem /join-Consent-Gate protokollieren.
+        $this->logJoinConsents((int)$user->id, $webappId);
+
         // v4.2: Bei Kurs-Kauf Auto-Login-Token erzeugen -> Mail-Link fuehrt direkt
         // auf die Danke-/Player-Seite (Backup zur DS24-Thank-You-URL).
         $thankYouUrl = null;
@@ -402,6 +414,48 @@ class MemberDigistoreController
             error_log('[MemberDS24] course_access_token Fehler: ' . $e->getMessage());
             return null;
         }
+    }
+
+    /**
+     * v4.5: Protokolliert die 4 Pflicht-Einwilligungen aus dem /join-Consent-Gate
+     * ins consent_log (AGB->tos, Datenschutz->datenschutz, KI->ai_disclosure,
+     * Widerruf-Verzicht->withdrawal_waiver). Der erfolgreiche Kauf belegt, dass
+     * der Member das Consent-Gate durchlaufen hat (Buy-Button war sonst gesperrt).
+     * Idempotent: schreibt pro (user, type, version) nur einen 'accepted'-Eintrag.
+     * Vollstaendig fehlertolerant — darf den IPN-Flow nie abbrechen.
+     */
+    private function logJoinConsents(int $userId, int $webappId): void
+    {
+        if ($userId <= 0) return;
+        $webapp = $this->db->queryOne("SELECT tenant_id FROM webapps WHERE id = ?", [$webappId]);
+        $tenantId = $webapp ? (int)$webapp->tenant_id : null;
+        $ip = substr((string)($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45) ?: null;
+        $ua = substr((string)($_SERVER['HTTP_USER_AGENT'] ?? 'DS24-IPN'), 0, 500);
+
+        // [consent_type, version] — Versionen gem. aktueller Rechtsdokumente.
+        $consents = [
+            ['tos', '3.0'],
+            ['datenschutz', '3.0'],
+            ['ai_disclosure', '1.0'],
+            ['withdrawal_waiver', '2.0'],
+        ];
+
+        foreach ($consents as [$type, $version]) {
+            try {
+                $exists = $this->db->queryOne(
+                    "SELECT id FROM consent_log WHERE user_id = ? AND consent_type = ? AND version = ? AND action = 'accepted' LIMIT 1",
+                    [$userId, $type, $version]
+                );
+                if ($exists) continue;
+                $this->db->insert(
+                    "INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent, created_at) VALUES (?, ?, ?, ?, 'accepted', ?, ?, NOW())",
+                    [$userId, $tenantId, $type, $version, $ip, $ua]
+                );
+            } catch (\Throwable $e) {
+                error_log("[MemberDS24] Consent-Log Fehler ({$type}): " . $e->getMessage());
+            }
+        }
+        error_log("[MemberDS24] Join-Consents protokolliert: User {$userId}, Webapp {$webappId}");
     }
 
     /**
@@ -470,6 +524,9 @@ class MemberDigistoreController
 
         $this->ensureCommunityMembership((int)$user->id, $webappId); // v3.8
 
+        // v4.5: Pflicht-Einwilligungen aus dem /join-Consent-Gate protokollieren.
+        $this->logJoinConsents((int)$user->id, $webappId);
+
         // v4.0: Zugangsdaten-Mail nur bei NEU angelegtem Account; bestehender
         // zentraler Account hat bereits Login -> keine Mail, kein Doppel-Account.
         if ($isNewUser) {
@@ -492,6 +549,8 @@ class MemberDigistoreController
         if (!$user) return false;
 
         $this->ensureCommunityMembership((int)$user->id, $webappId);
+        // v4.5: Auch beim cjoin-Pfad die Join-Consents protokollieren.
+        $this->logJoinConsents((int)$user->id, $webappId);
         $this->db->execute("UPDATE users SET status = 'active' WHERE id = ? AND status != 'active'", [$user->id]);
 
         try { DigistoreTrackingService::confirmDelivery($orderId, $webappId); } catch (\Throwable $e) {}
