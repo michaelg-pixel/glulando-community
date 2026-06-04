@@ -1,23 +1,30 @@
 <?php
 /**
- * glulando.de — Community Access Payment Handler v1.5
+ * glulando.de — Community Access Payment Handler v1.6
  *
+ * v1.6 04.06.2026: 3 FIXES fuer den Pay-First-Community-Beitritt (das ist der
+ *       Flow, der ueber BillingController::digistore24Webhook Schritt 0 laeuft —
+ *       NICHT MemberDigistoreController).
+ *       - FIX Name leer im Admin (#125 'Neues Mitglied'): extractBuyerName()
+ *         liest Vor-/Nachname jetzt robust aus ALLEN gaengigen DS24-Feldnamen
+ *         (address_*, buyer_*, customer_*, first_name/last_name, vorname/...),
+ *         inkl. Aufsplittung eines vollen Namens. Vorher nur address_first_name.
+ *       - FIX order_id fehlte (signup_source_id NULL): wird bei Neu-Anlage
+ *         als signup_source_id gespeichert.
+ *       - FIX Checkboxen nicht dokumentiert: logJoinConsents() schreibt die 4
+ *         /join-Pflicht-Einwilligungen (tos, datenschutz, ai_disclosure,
+ *         withdrawal_waiver) ins consent_log (IP + UA + Zeitstempel) — fuer
+ *         Neu-/Bestands-Account UND cjoin-Pfad. Idempotent, fehlertolerant.
  * v1.5 21.05.2026: Plattform-Produkt-VORRANG. activateFromDs24() bricht jetzt
  *       SOFORT ab (return false), wenn die Produkt-ID gleichzeitig ein
  *       Plattform-/Plan-/Founders-/Addon-Produkt ist (platform_features oder
- *       platform_settings). Damit greift bei einer Produkt-ID-Kollision der
- *       korrekte Plattform-Pfad in BillingController statt versehentlich einen
- *       Cross-Tenant-Doppel-Account anzulegen. Siehe isPlatformProduct().
+ *       platform_settings). Siehe isPlatformProduct().
  * v1.4 21.05.2026: FIX — activateFromDs24() legte NIE einen
  *       user_community_memberships-Eintrag an -> gekaufte Community erschien
  *       nicht im Dashboard ("kein Zugang"). Jetzt via ensureCommunityMembership().
- *       + Cross-Community-Support: custom=cjoin_{uid} verknuepft den BESTEHENDEN
- *       (eingeloggten) Account statt einen Doppel-Account anzulegen.
- * v1.3 20.05.2026: Fix parseAccessUntil — Fallback +1 Tag statt +30 Tage,
- *       um nicht versehentlich zusätzliche bezahlte Zeit zu schenken,
- *       wenn DS24 next_payment_at fehlt oder in der Vergangenheit liegt.
- * v1.2 20.05.2026: + cancelFromDs24Subscription() — bei Monatsabo-Kündigung
- *       wird users.paid_access_until = next_payment_at gesetzt.
+ *       + Cross-Community-Support: custom=cjoin_{uid}.
+ * v1.3 20.05.2026: Fix parseAccessUntil — Fallback +1 Tag statt +30 Tage.
+ * v1.2 20.05.2026: + cancelFromDs24Subscription().
  * v1.1 16.05.2026: Fix INSERT — signup_source_id raus.
  *
  * Pay-First-Community-Aktivierung/Kündigung aus DS24-IPN.
@@ -43,11 +50,7 @@ class CommunityAccessPaymentHandler
         $email     = strtolower(trim((string)($data['email'] ?? '')));
         if ($productId === '' || $email === '') return false;
 
-        // v1.5: Plattform-Produkt-VORRANG. Ist die Produkt-ID gleichzeitig ein
-        // Plattform-/Plan-/Founders-/Addon-Produkt, darf hier KEIN Community-Join
-        // (und schon gar kein Cross-Tenant-Doppel-Account) entstehen. Wir geben
-        // false zurueck, sodass BillingController den korrekten Plattform-Pfad
-        // (Founders/Platform-Feature/Addon/Plan) nimmt.
+        // v1.5: Plattform-Produkt-VORRANG.
         if ($this->isPlatformProduct($productId)) {
             error_log("[CommunityAccess] Produkt {$productId} ist Plattform-/Plan-Produkt -> Community-Join uebersprungen (Plattform-Pfad hat Vorrang)");
             return false;
@@ -56,26 +59,33 @@ class CommunityAccessPaymentHandler
         $row = $this->resolveWebapp($productId);
         if (!$row) return false;
 
-        $firstName = trim((string)($data['address_first_name'] ?? ''));
-        $lastName  = trim((string)($data['address_last_name']  ?? ''));
+        // v1.6: Namen robust aus allen moeglichen DS24-Feldern lesen.
+        [$firstName, $lastName] = $this->extractBuyerName($data);
         $orderId   = (string)($data['order_id'] ?? '');
 
         $webappId  = (int)$row->id;
         $tenantId  = (int)$row->tenant_id;
 
         // v1.4: Cross-Community — eingeloggter Member kauft (custom=cjoin_{uid}).
-        // Bestehenden Account verknuepfen statt Doppel-Account anlegen.
-        // Versendet bewusst KEINE Zugangsdaten-Mail (User hat bereits ein Konto).
         $custom = (string)($data['custom'] ?? '');
         if (str_starts_with($custom, 'cjoin_')) {
             $cjoinUid = (int)substr($custom, 6);
             if ($cjoinUid > 0) {
-                $ex = $this->db->queryOne("SELECT id, email, name, status FROM users WHERE id = ?", [$cjoinUid]);
+                $ex = $this->db->queryOne("SELECT id, email, name, status, first_name, last_name FROM users WHERE id = ?", [$cjoinUid]);
                 if ($ex) {
                     if (($ex->status ?? '') !== 'active') {
                         $this->db->execute("UPDATE users SET status = 'active' WHERE id = ?", [$ex->id]);
                     }
+                    // v1.6: Namen nachfuellen, falls beim Account bislang leer.
+                    if (($firstName !== '' || $lastName !== '') && empty($ex->first_name) && empty($ex->last_name)) {
+                        $fullName = trim("{$firstName} {$lastName}");
+                        $this->db->execute(
+                            "UPDATE users SET first_name = ?, last_name = ?, name = COALESCE(NULLIF(name, ''), ?) WHERE id = ?",
+                            [$firstName, $lastName, $fullName ?: null, $ex->id]
+                        );
+                    }
                     $this->ensureCommunityMembership((int)$ex->id, $webappId);
+                    $this->logJoinConsents((int)$ex->id, $tenantId); // v1.6
                     try { DigistoreTrackingService::confirmDelivery($orderId, $webappId); } catch (\Throwable $e) {}
                     error_log("[CommunityAccess] cjoin: bestehender User {$ex->id} -> Webapp {$webappId} (Order {$orderId}) — keine neue Zugangsdaten-Mail");
                     return true;
@@ -84,7 +94,7 @@ class CommunityAccessPaymentHandler
         }
 
         $user = $this->db->queryOne(
-            "SELECT id, email, name, status FROM users WHERE email = ? AND tenant_id = ?",
+            "SELECT id, email, name, status, first_name, last_name FROM users WHERE email = ? AND tenant_id = ?",
             [$email, $tenantId]
         );
 
@@ -96,16 +106,25 @@ class CommunityAccessPaymentHandler
             $tempPassword = $this->generatePassword();
             $fullName = trim("{$firstName} {$lastName}") ?: 'Neues Mitglied';
 
+            // v1.6: order_id als signup_source_id mitschreiben (war vorher NULL).
             $userId = $this->db->insert(
-                "INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, signup_source_type, email_verified_at, created_at)
-                 VALUES (?, ?, ?, ?, ?, ?, 'member', 'member', 'active', 'digistore24', NOW(), NOW())",
-                [$tenantId, $email, password_hash($tempPassword, PASSWORD_ARGON2ID), $fullName, $firstName, $lastName]
+                "INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, signup_source_type, signup_source_id, email_verified_at, created_at)
+                 VALUES (?, ?, ?, ?, ?, ?, 'member', 'member', 'active', 'digistore24', ?, NOW(), NOW())",
+                [$tenantId, $email, password_hash($tempPassword, PASSWORD_ARGON2ID), $fullName, $firstName, $lastName, ($orderId !== '' ? $orderId : null)]
             );
             $user = (object)['id' => $userId, 'email' => $email, 'name' => $fullName];
 
             try { DigistoreTrackingService::confirmDelivery($orderId, $webappId); }
             catch (\Throwable $e) { error_log("[CommunityAccess] Delivery-Confirm Fehler: " . $e->getMessage()); }
         } else {
+            // v1.6: Namen nachfuellen falls leer (Alt-Account ohne Namensfelder).
+            if (($firstName !== '' || $lastName !== '') && empty($user->first_name) && empty($user->last_name)) {
+                $fullName = trim("{$firstName} {$lastName}");
+                $this->db->execute(
+                    "UPDATE users SET first_name = ?, last_name = ?, name = COALESCE(NULLIF(name, ''), ?) WHERE id = ?",
+                    [$firstName, $lastName, $fullName ?: null, $user->id]
+                );
+            }
             if (($user->status ?? '') !== 'active') {
                 $this->db->execute(
                     "UPDATE users SET status = 'active', paid_access_until = NULL WHERE id = ?",
@@ -116,9 +135,11 @@ class CommunityAccessPaymentHandler
             }
         }
 
-        // v1.4: Membership-Eintrag sicherstellen — sonst erscheint die
-        // gekaufte Community NICHT im Dashboard ("kein Zugang").
+        // v1.4: Membership-Eintrag sicherstellen.
         $this->ensureCommunityMembership((int)$user->id, $webappId);
+
+        // v1.6: Pflicht-Einwilligungen aus dem /join-Consent-Gate protokollieren.
+        $this->logJoinConsents((int)$user->id, $tenantId);
 
         $this->sendWelcomeMail($user, $row, $tempPassword, $isNew);
 
@@ -184,15 +205,85 @@ class CommunityAccessPaymentHandler
     }
 
     /**
+     * v1.6: Liest Vor-/Nachname robust aus den moeglichen DS24-IPN-Feldern.
+     * DS24 benennt die Kaeuferfelder je nach Produkt-/IPN-Konfiguration
+     * unterschiedlich. Rueckgabe: [firstName, lastName].
+     */
+    private function extractBuyerName(array $data): array
+    {
+        $firstKeys = ['address_first_name', 'buyer_first_name', 'customer_first_name', 'first_name', 'firstname', 'vorname'];
+        $lastKeys  = ['address_last_name', 'buyer_last_name', 'customer_last_name', 'last_name', 'lastname', 'nachname'];
+
+        $first = '';
+        foreach ($firstKeys as $k) {
+            if (!empty($data[$k])) { $first = trim((string)$data[$k]); break; }
+        }
+        $last = '';
+        foreach ($lastKeys as $k) {
+            if (!empty($data[$k])) { $last = trim((string)$data[$k]); break; }
+        }
+
+        if ($first === '' && $last === '') {
+            foreach (['address_name', 'buyer_name', 'customer_name', 'name'] as $k) {
+                if (!empty($data[$k])) {
+                    $parts = preg_split('/\s+/', trim((string)$data[$k]), 2);
+                    $first = $parts[0] ?? '';
+                    $last  = $parts[1] ?? '';
+                    break;
+                }
+            }
+        }
+
+        return [$first, $last];
+    }
+
+    /**
+     * v1.6: Protokolliert die 4 Pflicht-Einwilligungen aus dem /join-Consent-Gate
+     * ins consent_log (AGB->tos, Datenschutz->datenschutz, KI->ai_disclosure,
+     * Widerruf-Verzicht->withdrawal_waiver). Der erfolgreiche Kauf belegt, dass
+     * der Member das Consent-Gate durchlaufen hat (Buy-Button war sonst gesperrt).
+     * Idempotent (pro user+type+version nur ein 'accepted'). Vollstaendig
+     * fehlertolerant — darf den IPN-Flow nie abbrechen.
+     */
+    private function logJoinConsents(int $userId, ?int $tenantId): void
+    {
+        if ($userId <= 0) return;
+        $ip = substr((string)($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45) ?: null;
+        $ua = substr((string)($_SERVER['HTTP_USER_AGENT'] ?? 'DS24-IPN'), 0, 500);
+
+        $consents = [
+            ['tos', '3.0'],
+            ['datenschutz', '3.0'],
+            ['ai_disclosure', '1.0'],
+            ['withdrawal_waiver', '2.0'],
+        ];
+
+        foreach ($consents as [$type, $version]) {
+            try {
+                $exists = $this->db->queryOne(
+                    "SELECT id FROM consent_log WHERE user_id = ? AND consent_type = ? AND version = ? AND action = 'accepted' LIMIT 1",
+                    [$userId, $type, $version]
+                );
+                if ($exists) continue;
+                $this->db->insert(
+                    "INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent, created_at) VALUES (?, ?, ?, ?, 'accepted', ?, ?, NOW())",
+                    [$userId, $tenantId, $type, $version, $ip, $ua]
+                );
+            } catch (\Throwable $e) {
+                error_log("[CommunityAccess] Consent-Log Fehler ({$type}): " . $e->getMessage());
+            }
+        }
+        error_log("[CommunityAccess] Join-Consents protokolliert: User {$userId}");
+    }
+
+    /**
      * v1.5: Erkennt, ob eine Produkt-ID ein Plattform-/Plan-/Founders-/Addon-
      * Produkt ist (Single-Source-of-Truth: platform_features + platform_settings).
-     * Diese duerfen NIE als Community-Join verarbeitet werden.
      */
     private function isPlatformProduct(string $productId): bool
     {
         if ($productId === '') return false;
 
-        // 1. Platform-Feature-Produkte
         $feat = $this->db->queryOne(
             "SELECT 1 AS x FROM platform_features
              WHERE digistore_product_id = ? OR digistore_product_id_upgrade = ? LIMIT 1",
@@ -200,7 +291,6 @@ class CommunityAccessPaymentHandler
         );
         if ($feat) return true;
 
-        // 2. Plan-/Founders-/Addon-Produkte aus platform_settings
         $rows = $this->db->query(
             "SELECT `key`, `value` FROM platform_settings
              WHERE `key` = 'founders_deal_digistore_product_id'
@@ -247,8 +337,6 @@ class CommunityAccessPaymentHandler
 
     /**
      * v1.3: Fallback nur +1 Tag (Gnadenfrist).
-     * Wenn DS24 next_payment_at sendet UND in der Zukunft liegt → das nehmen.
-     * Sonst: knapper Default, damit kein versehentlicher Gratis-Monat entsteht.
      */
     private function parseAccessUntil(array $data): string
     {
