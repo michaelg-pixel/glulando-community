@@ -1,25 +1,19 @@
 <?php
 /**
- * glulando.de — Join Page Controller v1.9 (LITE)
- * v1.9 21.05.2026: Danke-Seite erkennt eingeloggten Member jetzt auch via
- *       DS24-Anhang custom=cjoin_{uid} (wenn Produkt-Setting "Bestelldaten an
- *       Dankeseite-URL anhaengen" aktiv ist), nicht nur via ?u=. Damit zeigt
- *       die Danke-Seite "Konto freigeschaltet" statt Zugangsdaten-Hinweis,
- *       unabhaengig davon ob ?u= oder ?custom= ankommt.
- * v1.8 21.05.2026: Cross-Community Paid-Join — wenn ein bereits
- *       eingeloggter Member ueber das Discover-Overlay auf eine
- *       kostenpflichtige Community geleitet wird, traegt die buy_url
- *       jetzt ?u={userId}. Dieser Controller reicht die ID als
- *       DS24-Checkout-Parameter custom=cjoin_{userId} weiter, damit der
- *       IPN den Kauf dem BESTEHENDEN Account zuordnet (keine neuen
- *       Zugangsdaten, kein Doppel-Account). Siehe MemberDigistoreController.
- * v1.7 18.05.2026: Bug 2 — nutzt jetzt PaidCommunityCheckService statt
- *       direkter webapp_access_settings-Query. Damit werden auch
- *       Communities erkannt die nur in webapps.* als paid markiert sind
- *       (Sync-Fallback). Stripe-Price-ID wird beruecksichtigt
- *       (vorher nur DS24). Payment-Type ('one_time' vs 'recurring')
- *       wird im Preis-Label korrekt angezeigt.
- * v1.6: Sales-Seite vereinfacht (KI-Hinweis-Banner + Member-Count entfernt).
+ * glulando.de — Join Page Controller v2.0 (LITE)
+ * v2.0 04.06.2026: PAID-CONSENT-GATE. Bei kostenpflichtiger Community werden
+ *       vor dem DS24-Buy-Button 4 Pflicht-Einwilligungen eingeholt (AGB,
+ *       Datenschutz, Widerruf §356 BGB Verzicht bei sofortiger Bereitstellung
+ *       digitaler Inhalte, EU AI Act Art.50 KI-Hinweis). Buy-Button bleibt
+ *       gesperrt bis alle 4 gesetzt sind. Reines SSR + Inline-JS, mobil.
+ *       Rechtlicher Hintergrund: Member schließt eigenen kostenpflichtigen
+ *       Vertrag mit dem Community-Admin ab und durchläuft KEIN /register-Form
+ *       (Direkt-Checkout via DS24) — daher muss die Einwilligung VOR dem
+ *       Kauf-Klick erfolgen.
+ * v1.9 21.05.2026: Danke-Seite erkennt eingeloggten Member via custom=cjoin_{uid}.
+ * v1.8 21.05.2026: Cross-Community Paid-Join — buy_url trägt ?u={userId}.
+ * v1.7 18.05.2026: PaidCommunityCheckService statt direkter Query.
+ * v1.6: Sales-Seite vereinfacht.
  * v1.5: Danke-State (?danke=1) + DS24-Reseller-Hinweis.
  * v1.4: Legal-Footer.
  * v1.3: BUGFIX webapp_branding existiert nicht.
@@ -156,6 +150,41 @@ class JoinController
         return '<div class="legal-foot">' . implode('<span class="legal-sep">&middot;</span>', $links) . '</div>';
     }
 
+    /**
+     * v2.0: Pflicht-Einwilligungen vor dem Buy-Button (nur Paid-Community).
+     * 4 Checkboxen: AGB, Datenschutz, Widerruf §356 BGB, EU AI Act Art.50.
+     * Buy-Button (#buyBtn) wird per Inline-JS erst freigeschaltet wenn alle
+     * Pflichtfelder gesetzt sind.
+     */
+    private function renderConsent(string $color, array $legal): string
+    {
+        $e = fn($s) => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
+        // Verfuegbare Legal-Seiten -> Link-URLs (Fallback auf /legal/{type})
+        $has = [];
+        foreach ($legal as $p) $has[$p['type']] = true;
+        $link = function(string $type, string $label) use ($e, $color, $has): string {
+            if (empty($has[$type])) return $e($label);
+            return '<a href="/legal/' . $e($type) . '" target="_blank" rel="noopener" style="color:' . $e($color) . ';font-weight:600">' . $e($label) . '</a>';
+        };
+
+        $row = function(string $id, string $inner) use ($e, $color): string {
+            return '<label class="cs-row"><input type="checkbox" class="cs-req" id="' . $e($id) . '" style="accent-color:' . $e($color) . '"><span>' . $inner . '</span></label>';
+        };
+
+        $h = '<div class="consent" id="consentBox">';
+        $h .= '<div class="cs-title">Vor dem Beitritt bitte best&auml;tigen</div>';
+        $h .= $row('cs-agb', 'Ich akzeptiere die ' . $link('agb', 'AGB'){'.'} . ' *');
+        $h .= $row('cs-dsg', 'Ich habe die ' . $link('datenschutz', 'Datenschutzerkl&auml;rung') . ' gelesen und stimme zu. *');
+        $h .= $row('cs-wid', 'Ich habe die ' . $link('widerrufsbelehrung', 'Widerrufsbelehrung') . ' gelesen. Mir ist bekannt, dass mein Widerrufsrecht bei sofortiger Bereitstellung digitaler Inhalte mit meiner ausdr&uuml;cklichen Zustimmung <b>erlischt</b> (&sect;356 Abs.5 BGB). *');
+        $h .= '<div class="cs-ai">';
+        $h .= '<div class="cs-ai-h">' . "\u{1F916}" . ' KI-betriebene Community</div>';
+        $h .= '<div class="cs-ai-t">Posts, Kommentare und Antworten werden &uuml;berwiegend von KI-Experten und einem KI-Coach erzeugt &mdash; das sind <b>keine echten Personen</b>. KI-Inhalte sind mit &bdquo;' . "\u{1F916}" . ' KI&ldquo; gekennzeichnet (EU AI Act Art.50).</div>';
+        $h .= '<label class="cs-row cs-row-ai"><input type="checkbox" class="cs-req" id="cs-ai" style="accent-color:' . $e($color) . '"><span>Ich verstehe, dass diese Community KI-betrieben ist, und willige in die KI-gest&uuml;tzte Interaktion ein. *</span></label>';
+        $h .= '</div>';
+        $h .= '</div>';
+        return $h;
+    }
+
     private function renderPage(string $name, string $desc, string $niche, string $color, string $logo, string $emoji, int $courses, string $btnUrl, string $subdomain, bool $isPaid, string $priceLabel, array $legal): void
     {
         $e = fn($s) => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
@@ -179,14 +208,48 @@ class JoinController
             echo '<div class="stats"><div><div class="stat-val">' . $courseLabel . '</div><div class="stat-lbl">Lerninhalte</div></div></div>';
         }
 
-        echo '<a href="' . $e($btnUrl) . '" class="btn"' . $btnTarget . '>' . $e($btnText) . '</a>';
         if ($isPaid) {
+            echo $this->renderConsent($color, $legal);
+            echo '<a href="' . $e($btnUrl) . '" class="btn btn-locked" id="buyBtn" aria-disabled="true"' . $btnTarget . '>' . $e($btnText) . '</a>';
             echo '<div class="pay-hint">' . "\u{1F512}" . ' Abbuchung erfolgt durch digistore24.com (Reseller)</div>';
+            echo $this->consentScript();
+        } else {
+            echo '<a href="' . $e($btnUrl) . '" class="btn">' . $e($btnText) . '</a>';
         }
+
         echo '<p class="foot">Powered by <a href="https://glulando.de">glulando</a></p>';
         echo '</div>';
         echo $this->renderLegalFooter($legal, $color);
         echo '</body></html>';
+    }
+
+    /** v2.0: Inline-JS — Buy-Button erst aktiv wenn alle Pflicht-Checkboxen gesetzt. */
+    private function consentScript(): string
+    {
+        return <<<JS
+<script>
+(function(){
+  var btn=document.getElementById('buyBtn');
+  if(!btn)return;
+  var reqs=Array.prototype.slice.call(document.querySelectorAll('.cs-req'));
+  var href=btn.getAttribute('href');
+  function sync(){
+    var ok=reqs.every(function(c){return c.checked;});
+    if(ok){btn.classList.remove('btn-locked');btn.setAttribute('href',href);btn.removeAttribute('aria-disabled');}
+    else{btn.classList.add('btn-locked');btn.setAttribute('href','javascript:void(0)');btn.setAttribute('aria-disabled','true');}
+  }
+  reqs.forEach(function(c){c.addEventListener('change',sync);});
+  btn.addEventListener('click',function(ev){
+    if(btn.getAttribute('aria-disabled')==='true'){
+      ev.preventDefault();
+      var box=document.getElementById('consentBox');
+      if(box){box.classList.add('cs-shake');setTimeout(function(){box.classList.remove('cs-shake');},500);}
+    }
+  });
+  sync();
+})();
+</script>
+JS;
     }
 
     private function renderThankYou(string $name, string $color, string $logo, string $emoji, string $subdomain, array $legal, int $memberUid = 0): void
@@ -249,8 +312,20 @@ h1{font-size:22px;font-weight:800;margin-bottom:8px}
 .stat-val{font-size:22px;font-weight:800}
 .stat-lbl{font-size:11px;color:#64748B;text-transform:uppercase;letter-spacing:.5px}
 .info-box{background:rgba(16,185,129,.12);border:1px solid rgba(16,185,129,.28);border-radius:12px;padding:11px 13px;margin:0 0 18px;font-size:12.5px;color:#cbd5e1;line-height:1.55;text-align:left}
+.consent{text-align:left;background:#0F172A;border:1px solid #334155;border-radius:14px;padding:16px;margin:0 0 16px}
+.cs-title{font-size:13px;font-weight:700;color:#E2E8F0;margin-bottom:12px}
+.cs-row{display:flex;align-items:flex-start;gap:10px;font-size:12.5px;line-height:1.5;color:#cbd5e1;cursor:pointer;margin-bottom:11px}
+.cs-row input{width:18px;height:18px;margin-top:1px;flex-shrink:0;cursor:pointer}
+.cs-ai{background:rgba(124,58,237,.1);border:1px solid rgba(124,58,237,.3);border-radius:10px;padding:11px;margin-top:2px}
+.cs-ai-h{font-size:12px;font-weight:700;color:#c4b5fd;margin-bottom:6px}
+.cs-ai-t{font-size:11.5px;color:#94A3B8;line-height:1.55;margin-bottom:9px}
+.cs-row-ai{margin-bottom:0}
+.cs-shake{animation:csShake .45s}
+@keyframes csShake{0%,100%{transform:translateX(0)}20%,60%{transform:translateX(-6px)}40%,80%{transform:translateX(6px)}}
 .btn{display:block;width:100%;padding:16px;background:{$e($color)};color:#fff;font-size:17px;font-weight:700;border:none;border-radius:14px;cursor:pointer;transition:transform .15s,opacity .15s;text-decoration:none}
 .btn:hover{opacity:.9;transform:translateY(-1px)}
+.btn-locked{opacity:.45;cursor:not-allowed;filter:grayscale(.3)}
+.btn-locked:hover{opacity:.45;transform:none}
 .pay-hint,.ds24-hint{margin-top:10px;font-size:11.5px;color:#94A3B8;line-height:1.5}
 .foot{margin-top:14px;font-size:12px;color:#475569}
 .foot a{color:{$e($color)};text-decoration:none}
