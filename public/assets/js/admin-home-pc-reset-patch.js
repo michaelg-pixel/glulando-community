@@ -1,19 +1,19 @@
 /**
- * admin-home-pc-reset-patch.js v3.3
+ * admin-home-pc-reset-patch.js v3.4
  * (Datei-Reuse.)
  *
- * FIX: Admin-Seite beim SPA-Eintritt verschoben/zentriert + schmaler grauer
- *      Streifen links vor der Icon-Rail. Erst Refresh behebt es.
+ * FIX: Admin-Seite beim SPA-Eintritt verschoben/zentriert + grauer Streifen
+ *      links. v3.3 nullte padding ALLSEITIG -> dadurch fiel das Top-Padding
+ *      weg und der obere Seitenbereich verschwand hinter dem fixierten Header.
  *
- * Ursache: /admin/home setzt max-width/margin:auto + ggf. padding auf einem
- *      ELTERN-Container (#app / #page-content / body). Beim SPA-Wechsel bleibt
- *      das haengen -> Layout zentriert bzw. linker Versatz.
+ * Loesung v3.4: nur LINKS/RECHTS-Versatz neutralisieren, Top-/Bottom-Padding
+ *      unangetastet lassen (Header-Abstand bleibt erhalten).
  *
- * Loesung (TIMING-UNABHAENGIG):
- *  - Statisches <style> an html[data-gl-admin]: #app, body, .layout, .main-content
- *    full-width, kein zentrierendes margin/max-width, kein padding links.
- *  - JS entfernt haengende Inline-Styles (max-width/margin/padding) auf
- *    #app + #page-content (inline schlaegt sonst CSS).
+ * Mechanik (TIMING-UNABHAENGIG):
+ *  - Statisches <style> an html[data-gl-admin]: full-width, kein zentrierendes
+ *    margin/max-width, padding-left/right:0 (NICHT top/bottom).
+ *  - JS entfernt haengende Inline-Styles (max-width/margin/padding-left) auf
+ *    #app + #page-content.
  *  - html[data-gl-admin] rein per URL, sofort + bei jeder Nav. Mobil unkritisch.
  */
 (function(){
@@ -26,17 +26,18 @@
  s.id = 'gl-admin-layout-guard-css';
  s.textContent = [
   '@media(min-width:769px){',
-  // App-Root + body full-width, kein zentrierendes margin/max-width, kein
-  // padding (sonst grauer Streifen links / Layout mittig).
-  ' html[data-gl-admin] #app{width:100%!important;max-width:none!important;margin:0!important;padding:0!important}',
-  ' html[data-gl-admin] body{max-width:none!important;margin:0!important;padding:0!important}',
+  // App-Root + body full-width, kein zentrierendes margin/max-width.
+  // WICHTIG: nur padding-left/right nullen, NICHT top/bottom (sonst rutscht
+  // der Inhalt unter den fixierten Header und der obere Teil ist weg).
+  ' html[data-gl-admin] #app{width:100%!important;max-width:none!important;margin-left:0!important;margin-right:0!important;padding-left:0!important;padding-right:0!important}',
+  ' html[data-gl-admin] body{max-width:none!important;margin-left:0!important;margin-right:0!important;padding-left:0!important;padding-right:0!important}',
   // Dunkle 260px-Default-Sidebar auf Admin-Routes hart ausblenden.
   ' html[data-gl-admin] .sidebar:not(#admin-rail){display:none!important}',
   ' html[data-gl-admin] .sidebar-backdrop{display:none!important}',
   // main-content darf keinen Versatz haben (Rail uebernimmt die linke Spalte).
   ' html[data-gl-admin] .main-content{margin-left:0!important}',
-  // Layout MUSS volle Fensterbreite einnehmen + links buendig (kein padding/margin).
-  ' html[data-gl-admin] .layout{width:100%!important;max-width:none!important;margin:0!important;padding:0!important}',
+  // Layout full-width + links buendig (nur horizontal nullen).
+  ' html[data-gl-admin] .layout{width:100%!important;max-width:none!important;margin-left:0!important;margin-right:0!important;padding-left:0!important;padding-right:0!important}',
   // Icon-Rail klebt ganz links am Fensterrand.
   ' html[data-gl-admin] #admin-rail{margin-left:0!important;left:0!important}',
   '}',
@@ -55,8 +56,8 @@ function isAdminRoute(){
      || p === '/dashboard' || p.indexOf('/posts/') === 0 || p === '/profile';
 }
 
-// Entfernt zentrierende/versetzende Inline-Styles (max-width/margin/padding),
-// die /admin/home auf #app / #page-content hinterlassen koennte.
+// Entfernt nur HORIZONTAL zentrierende/versetzende Inline-Styles
+// (max-width/margin-left/right, padding-left). Top/Bottom bleiben unberuehrt.
 function clearCentering(elId){
  var el = document.getElementById(elId);
  if(!el) return;
@@ -64,10 +65,10 @@ function clearCentering(elId){
  if(st.maxWidth) st.maxWidth = '';
  if(st.marginLeft && st.marginLeft !== '0px') st.marginLeft = '';
  if(st.marginRight && st.marginRight !== '0px') st.marginRight = '';
+ // 'margin:auto' (Kurzform) entfernen, aber nur wenn es zentriert.
  if(st.margin && st.margin.indexOf('auto') !== -1) st.margin = '';
  if(elId === 'app'){
   if(st.paddingLeft && st.paddingLeft !== '0px') st.paddingLeft = '';
-  if(st.padding) st.padding = '';
  }
 }
 
