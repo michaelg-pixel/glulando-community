@@ -1,5 +1,9 @@
 /**
- * admin-member-detail-v2.js v3.3.1 (Lite-Cleanup)
+ * admin-member-detail-v2.js v3.4 (Lite-Cleanup)
+ * v3.4:   DSGVO-Sektion an Consent-Typen des /join-Gates angeglichen:
+ *         - KI-Zeile erkennt jetzt 'ai_disclosure' ODER 'ai_profiling'
+ *         - + Widerruf-Verzicht-Zeile (withdrawal_waiver, §356 BGB)
+ *         Behebt: KI-/Widerruf-Consents aus dem Paid-Join wurden nicht angezeigt.
  * v3.3.1: Fix Token-Lookup — nutzt State.token + gl_token (Glulando-Naming)
  * v3.3:   + DSGVO-Nachweis-PDF Button
  * v3.2:   Gamification, Badges, Punkte, Kurse, E-Mail-Button raus.
@@ -187,7 +191,10 @@ function renderDetail(d,ins,ov,mid){
     var isPushU=m.email&&m.email.indexOf('push_')===0&&m.email.indexOf('@subscriber.')>0;
     var pushDate=pushC?pushC.created_at:(pushOb?pushOb.subscribed_at:(isPushU?login.registered_at:null));
     var pushIp=pushC?pushC.ip_address:(isPushU?regIp:null);
-    var aiC=consents.find(function(c){return c.consent_type==='ai_profiling'&&c.action==='accepted'});
+    // v3.4: KI-Consent kommt je nach Flow als 'ai_disclosure' (Paid-Join) oder 'ai_profiling' (Free-Register).
+    var aiC=consents.find(function(c){return (c.consent_type==='ai_disclosure'||c.consent_type==='ai_profiling')&&c.action==='accepted'});
+    // v3.4: Widerruf-Verzicht (nur Paid-Join, §356 BGB).
+    var widC=consents.find(function(c){return c.consent_type==='withdrawal_waiver'&&c.action==='accepted'});
 
     html+='<div class="amd2-sec"><p class="amd2-sh"><span>\uD83D\uDD12 DSGVO-Dokumentation</span>'+
         '<button class="amd2-btn amd2-btn-mini" id="amd2-pdf-btn" title="DSGVO-Nachweis als PDF exportieren">\uD83D\uDCC4 PDF-Nachweis</button>'+
@@ -198,9 +205,12 @@ function renderDetail(d,ins,ov,mid){
     if(consentDate){html+='<div class="amd2-dsgvo-row"><span>AGB & Datenschutz akzeptiert</span><span class="amd2-dsgvo-ok">\u2713 '+fmtDate(consentDate)+'</span></div>';
         html+='<div class="amd2-dsgvo-sub">IP: '+esc(consentIp)+' \u00b7 Version: '+esc(consentVer)+'</div>';
     }else{html+='<div class="amd2-dsgvo-row"><span>AGB & Datenschutz akzeptiert</span><span class="amd2-dsgvo-no">\u2717 Kein Nachweis</span></div>'}
-    if(aiC){html+='<div class="amd2-dsgvo-row"><span>KI-Tracking akzeptiert</span><span class="amd2-dsgvo-ok">\u2713 '+fmtDate(aiC.created_at)+'</span></div>';
+    if(aiC){html+='<div class="amd2-dsgvo-row"><span>KI-Hinweis akzeptiert</span><span class="amd2-dsgvo-ok">\u2713 '+fmtDate(aiC.created_at)+'</span></div>';
         html+='<div class="amd2-dsgvo-sub">IP: '+esc(aiC.ip_address)+' \u00b7 Version: '+esc(aiC.version)+'</div>';
-    }else{html+='<div class="amd2-dsgvo-row"><span>KI-Tracking akzeptiert</span><span class="amd2-dsgvo-no">\u2717 Nicht akzeptiert</span></div>'}
+    }else{html+='<div class="amd2-dsgvo-row"><span>KI-Hinweis akzeptiert</span><span class="amd2-dsgvo-no">\u2717 Nicht akzeptiert</span></div>'}
+    if(widC){html+='<div class="amd2-dsgvo-row"><span>Widerrufsverzicht (\u00a7356 BGB)</span><span class="amd2-dsgvo-ok">\u2713 '+fmtDate(widC.created_at)+'</span></div>';
+        html+='<div class="amd2-dsgvo-sub">IP: '+esc(widC.ip_address)+' \u00b7 Version: '+esc(widC.version)+'</div>';
+    }else{html+='<div class="amd2-dsgvo-row"><span>Widerrufsverzicht (\u00a7356 BGB)</span><span class="amd2-dsgvo-no">\u2014 Nicht erteilt</span></div>'}
     if(pushDate){html+='<div class="amd2-dsgvo-row"><span>Push-Benachrichtigungen</span><span class="amd2-dsgvo-ok">\u2713 '+fmtDate(pushDate)+'</span></div>';
         if(pushIp)html+='<div class="amd2-dsgvo-sub">IP: '+esc(pushIp)+'</div>';
     }else{html+='<div class="amd2-dsgvo-row"><span>Push-Benachrichtigungen</span><span class="amd2-dsgvo-no">\u2717 Nicht abonniert</span></div>'}
