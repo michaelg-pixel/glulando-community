@@ -1,13 +1,15 @@
 /**
- * glulando — Admin Home v4.4 — Skool/Facebook Box Layout
- * v4.4: PERF FIX — /admin/home rendert ~2s zu spaet (Navigation "folgt dem
- *       Link" verzoegert). Ursache: blockierendes `await BubbleAgent.loadCoach()`
- *       VOR el.innerHTML. In Lite ist das Bubble-System raus -> Call haengt/
- *       laeuft ins Timeout. Loesung: sofort mit Default/Cache-Name rendern,
- *       Coach-Name asynchron (nicht blockierend) nachziehen.
- * v4.3: FIX — Communities-Sidebar zeigt logo_url als <img> statt nur Initialen-Buchstabe
- * v4.2: FIX BUG-F Cleanup-Interval 300→1000ms (3x weniger CPU)
- * v4.1: BUG-1 Umsatz, BUG-2 SpeechRecognition, BUG-4 CustomEvent
+ * glulando — Admin Home v4.5 — Skool/Facebook Box Layout
+ * v4.5: LITE-CLEANUP — Credit-Markup komplett entfernt (kein Credit-System in
+ *       Lite, Geschaeftsmodell = Lifetime/Abo). Entfernt: Credits-Stat-Tile
+ *       (#as-credits), Credit-Guthaben-Box (.ask-cr-box) + zugehoeriger JS.
+ *       Stats-Grid jetzt 3 Spalten (Members/Umsatz/Online). 402-Hinweis ohne
+ *       Credit-Bezug. admin-home-lite-cleanup.js wird damit fuer diese
+ *       Elemente obsolet (schadet aber nicht, da Selektoren nicht mehr da).
+ * v4.4: PERF FIX — sofort rendern, Coach-Name asynchron nachziehen.
+ * v4.3: FIX — Communities-Sidebar zeigt logo_url als <img>.
+ * v4.2: FIX BUG-F Cleanup-Interval 300→1000ms.
+ * v4.1: BUG-1 Umsatz, BUG-2 SpeechRecognition, BUG-4 CustomEvent.
  * BACKWARD COMPAT: #ah-wrap, #ah-msgs, #ah-bar, #ah-input, #ah-send, .ah-msg, .ah-bub, .ah-chip
  */
 (function(){
@@ -29,7 +31,6 @@ Router.add('/admin/home',async function(_,el){
  el.innerHTML='<div id="ah-wrap">'+
   '<div class="ask-feed">'+
    '<div class="ask-stats" id="ask-stats">'+
-    '<div class="ask-sb" id="as-credits"><div class="ask-sv" style="color:#6366f1">--</div><div class="ask-sl">Credits</div><div class="ask-ss">Lade...</div></div>'+
     '<div class="ask-sb" id="as-members"><div class="ask-sv" style="color:#0ea5e9">--</div><div class="ask-sl">Members</div><div class="ask-ss">Lade...</div></div>'+
     '<div class="ask-sb" id="as-revenue"><div class="ask-sv" style="color:#22c55e">--</div><div class="ask-sl">Umsatz</div><div class="ask-ss">30 Tage</div></div>'+
     '<div class="ask-sb" id="as-online"><div class="ask-sv" style="color:#14b8a6">--</div><div class="ask-sl">Online</div><div class="ask-ss">aktiv</div></div>'+
@@ -59,7 +60,6 @@ Router.add('/admin/home',async function(_,el){
     '<button class="ask-qab" data-nav="/admin/funnels">Funnel starten</button>'+
     '<button class="ask-qab" data-nav="/admin/contentflow">Content planen</button>'+
    '</div></div>'+
-   '<div class="ask-box ask-cr-box"><div class="ask-cr-label">CREDIT-GUTHABEN</div><div class="ask-cr-val" id="ask-crv">--</div><div class="ask-cr-sub" id="ask-crs">Lade...</div><button class="ask-cr-btn" id="ask-cr-buy">Credits kaufen</button></div>'+
   '</div>'+
  '</div>';
 
@@ -82,7 +82,7 @@ function injectCSS(){
   '#ah-wrap{display:flex;gap:20px;padding:20px;max-width:1200px;margin:0 auto;min-height:calc(100vh - 56px)}',
   '.ask-feed{flex:1;min-width:0;display:flex;flex-direction:column;gap:16px}',
   '.ask-side{width:280px;flex-shrink:0;display:flex;flex-direction:column;gap:16px}',
-  '.ask-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}',
+  '.ask-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}',
   '.ask-sb{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:14px 10px;text-align:center;transition:all .2s;cursor:default}',
   '.ask-sb:hover{transform:translateY(-2px);box-shadow:0 4px 12px rgba(0,0,0,.06)}',
   '.ask-sv{font-size:22px;font-weight:800;line-height:1.1}',
@@ -137,15 +137,9 @@ function injectCSS(){
   '.ask-qa{display:grid;grid-template-columns:1fr 1fr;gap:6px}',
   '.ask-qab{padding:8px;border-radius:8px;border:1px solid #e2e8f0;background:#fff;font-size:12px;font-weight:600;cursor:pointer;color:#4f46e5;transition:all .15s}',
   '.ask-qab:hover{background:#eef2ff;border-color:#818cf8}',
-  '.ask-cr-box{text-align:center;padding:16px}',
-  '.ask-cr-label{font-size:10px;font-weight:700;text-transform:uppercase;color:#64748b;letter-spacing:.5px}',
-  '.ask-cr-val{font-size:28px;font-weight:800;color:#6366f1;margin:4px 0}',
-  '.ask-cr-sub{font-size:11px;color:#94a3b8;margin-bottom:10px}',
-  '.ask-cr-btn{width:100%;padding:8px;border-radius:10px;border:none;background:#00a884;color:#fff;font-size:12px;font-weight:600;cursor:pointer}',
-  '.ask-cr-btn:hover{background:#009975}',
   '@media(max-width:768px){',
   ' #ah-wrap{flex-direction:column;padding:12px;gap:12px}',
-  ' .ask-side{width:100%}.ask-stats{grid-template-columns:1fr 1fr;gap:6px}',
+  ' .ask-side{width:100%}.ask-stats{grid-template-columns:1fr 1fr 1fr;gap:6px}',
   ' .ask-sb{padding:10px 8px}.ask-sv{font-size:16px}',
   ' .ah-bub{max-width:85%}#ah-msgs{max-height:280px}',
   '}'
@@ -184,12 +178,10 @@ function bindEvents(){
     var d=document.createElement('div');d.className='ah-msg ah-msg-ai';
     d.innerHTML='<div class="ah-dot"></div><div class="ah-bub">'+html+'</div>';
     msgs.appendChild(d);
-    if(res.credits?.used>0){var ce=document.createElement('div');ce.className='ba-credit-cost';ce.innerHTML='-'+res.credits.used+' &#128142;';d.querySelector('.ah-bub')?.appendChild(ce);}
    }else{msgs.innerHTML+='<div class="ah-msg ah-msg-ai"><div class="ah-dot"></div><div class="ah-bub" style="opacity:.5">Keine Antwort.</div></div>';}
   }catch(e){
    document.getElementById('ah-typ')?.remove();
-   if(e?.status===402)msgs.innerHTML+='<div class="ah-msg ah-msg-ai"><div class="ah-dot"></div><div class="ah-bub">&#9888; Nicht genug Credits. <a href="#" onclick="Router.navigate(\'/admin/credits\');return false;">Aufladen</a></div></div>';
-   else msgs.innerHTML+='<div class="ah-msg ah-msg-ai"><div class="ah-dot"></div><div class="ah-bub" style="opacity:.5">Fehler.</div></div>';
+   msgs.innerHTML+='<div class="ah-msg ah-msg-ai"><div class="ah-dot"></div><div class="ah-bub" style="opacity:.5">Fehler.</div></div>';
   }
   msgs.scrollTop=msgs.scrollHeight;_sending=false;
  };
@@ -203,7 +195,6 @@ function bindEvents(){
  });
  document.querySelectorAll('.ah-chip').forEach(function(c){c.addEventListener('click',function(){sendMsg(c.dataset.msg);});});
  document.querySelectorAll('.ask-qab[data-nav]').forEach(function(b){b.addEventListener('click',function(){Router.navigate(b.dataset.nav);});});
- document.getElementById('ask-cr-buy')?.addEventListener('click',function(){Router.navigate('/admin/credits');});
  updateSendBtn();
 }
 
@@ -249,15 +240,11 @@ async function loadDashData(){
  try{
   var d=await API.get('/admin/dashboard');if(!d)return;
   var cr=d.credits||{},m=d.members||{};
-  var s1=document.querySelector('#as-credits .ask-sv');if(s1)s1.textContent=(cr.balance??0).toLocaleString('de-DE');
-  var s1s=document.querySelector('#as-credits .ask-ss');if(s1s)s1s.textContent=(cr.usage_30d??0)+' verbr.';
   var s2=document.querySelector('#as-members .ask-sv');if(s2)s2.textContent=m.total??0;
   var s2s=document.querySelector('#as-members .ask-ss');if(s2s)s2s.textContent='+'+(m.new_today??0)+' heute';
   var rev=((cr.purchase_30d??0)*0.09).toFixed(2);
   var s3=document.querySelector('#as-revenue .ask-sv');if(s3)s3.textContent=rev+'\u20AC';
   var s4=document.querySelector('#as-online .ask-sv');if(s4)s4.textContent=m.active_today??0;
-  var cv=document.getElementById('ask-crv');if(cv)cv.textContent=(cr.balance??0).toLocaleString('de-DE');
-  var cs=document.getElementById('ask-crs');if(cs)cs.textContent=(cr.usage_30d??0)+' verbraucht (30 Tage)';
   var total=m.total??0,active=m.active_7d??0;
   var hp=total>0?Math.min(100,Math.round(active/total*100)):0;
   var hc=hp>70?'#22c55e':hp>40?'#f59e0b':'#ef4444';
