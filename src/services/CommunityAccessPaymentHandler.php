@@ -1,20 +1,15 @@
 <?php
 /**
- * glulando.de — Community Access Payment Handler v1.6.1
+ * glulando.de — Community Access Payment Handler v1.6.2
  *
- * v1.6.1 04.06.2026: HOTFIX — signup_source_id ist INTEGER, die DS24-order_id
- *       ist alphanumerisch (z.B. 'JEV6WHED'). v1.6 schrieb die order_id dort
- *       hinein -> INSERT-Fatal (SQLSTATE 1366) -> KEIN User angelegt, keine
- *       Zugangsdaten-Mail. signup_source_id wieder ENTFERNT (wie v1.1). Die
- *       order_id wird nicht in users gespeichert (Beleg liegt ohnehin im
- *       audit_log + DigistoreTracking). Name-Fix + Consent-Logging bleiben.
- * v1.6 04.06.2026: 3 FIXES fuer den Pay-First-Community-Beitritt (Flow ueber
- *       BillingController::digistore24Webhook Schritt 0 — NICHT MemberDigistore).
- *       - FIX Name leer ('Neues Mitglied'): extractBuyerName() liest Vor-/
- *         Nachname robust aus ALLEN gaengigen DS24-Feldnamen.
- *       - FIX Checkboxen nicht dokumentiert: logJoinConsents() schreibt die 4
- *         /join-Pflicht-Einwilligungen (tos, datenschutz, ai_disclosure,
- *         withdrawal_waiver) ins consent_log. Idempotent, fehlertolerant.
+ * v1.6.2 04.06.2026: + registration_ip beim Neu-Anlegen gesetzt (IPN-Quell-IP,
+ *       d.h. DS24-Server-IP). Vorher NULL -> Feld "Registrierungs-IP" im
+ *       DSGVO-Nachweis leer. Echte Kaeufer-IP liegt nur bei DS24; die IPN-IP
+ *       dokumentiert die technische Quelle des Vorgangs.
+ * v1.6.1 04.06.2026: HOTFIX — signup_source_id ist INTEGER, DS24-order_id ist
+ *       alphanumerisch -> INSERT-Fatal -> kein User/keine Mail. Feld entfernt.
+ * v1.6 04.06.2026: Name-Fix (extractBuyerName) + Consent-Logging (logJoinConsents:
+ *       tos, datenschutz, ai_disclosure, withdrawal_waiver), idempotent.
  * v1.5 21.05.2026: Plattform-Produkt-VORRANG (isPlatformProduct()).
  * v1.4 21.05.2026: + ensureCommunityMembership() + cjoin-Support.
  * v1.3 20.05.2026: Fix parseAccessUntil — Fallback +1 Tag.
@@ -56,6 +51,8 @@ class CommunityAccessPaymentHandler
         // v1.6: Namen robust aus allen moeglichen DS24-Feldern lesen.
         [$firstName, $lastName] = $this->extractBuyerName($data);
         $orderId   = (string)($data['order_id'] ?? '');
+        // v1.6.2: IPN-Quell-IP (DS24-Server) als Registrierungs-IP dokumentieren.
+        $ipnIp     = substr((string)($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45) ?: null;
 
         $webappId  = (int)$row->id;
         $tenantId  = (int)$row->tenant_id;
@@ -100,11 +97,12 @@ class CommunityAccessPaymentHandler
             $tempPassword = $this->generatePassword();
             $fullName = trim("{$firstName} {$lastName}") ?: 'Neues Mitglied';
 
-            // v1.6.1: signup_source_id ENTFERNT (Integer-Spalte, order_id ist alphanumerisch).
+            // v1.6.1: signup_source_id ENTFERNT (Integer-Spalte, order_id alphanumerisch).
+            // v1.6.2: registration_ip = IPN-Quell-IP gesetzt.
             $userId = $this->db->insert(
-                "INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, signup_source_type, email_verified_at, created_at)
-                 VALUES (?, ?, ?, ?, ?, ?, 'member', 'member', 'active', 'digistore24', NOW(), NOW())",
-                [$tenantId, $email, password_hash($tempPassword, PASSWORD_ARGON2ID), $fullName, $firstName, $lastName]
+                "INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, signup_source_type, registration_ip, email_verified_at, created_at)
+                 VALUES (?, ?, ?, ?, ?, ?, 'member', 'member', 'active', 'digistore24', ?, NOW(), NOW())",
+                [$tenantId, $email, password_hash($tempPassword, PASSWORD_ARGON2ID), $fullName, $firstName, $lastName, $ipnIp]
             );
             $user = (object)['id' => $userId, 'email' => $email, 'name' => $fullName];
 
@@ -200,8 +198,7 @@ class CommunityAccessPaymentHandler
 
     /**
      * v1.6: Liest Vor-/Nachname robust aus den moeglichen DS24-IPN-Feldern.
-     * DS24 benennt die Kaeuferfelder je nach Produkt-/IPN-Konfiguration
-     * unterschiedlich. Rueckgabe: [firstName, lastName].
+     * Rueckgabe: [firstName, lastName].
      */
     private function extractBuyerName(array $data): array
     {
