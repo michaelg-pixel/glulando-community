@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Join Page Controller v2.0 (LITE)
+ * glulando.de — Join Page Controller v2.0.1 (LITE)
+ * v2.0.1 04.06.2026: Fix Fatal-Syntax in AGB-Consent-Zeile ({'.'}-Tippfehler).
  * v2.0 04.06.2026: PAID-CONSENT-GATE. Bei kostenpflichtiger Community werden
  *       vor dem DS24-Buy-Button 4 Pflicht-Einwilligungen eingeholt (AGB,
  *       Datenschutz, Widerruf §356 BGB Verzicht bei sofortiger Bereitstellung
@@ -159,7 +160,7 @@ class JoinController
     private function renderConsent(string $color, array $legal): string
     {
         $e = fn($s) => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
-        // Verfuegbare Legal-Seiten -> Link-URLs (Fallback auf /legal/{type})
+        // Verfuegbare Legal-Seiten -> Link-URLs (Fallback auf Klartext)
         $has = [];
         foreach ($legal as $p) $has[$p['type']] = true;
         $link = function(string $type, string $label) use ($e, $color, $has): string {
@@ -173,7 +174,7 @@ class JoinController
 
         $h = '<div class="consent" id="consentBox">';
         $h .= '<div class="cs-title">Vor dem Beitritt bitte best&auml;tigen</div>';
-        $h .= $row('cs-agb', 'Ich akzeptiere die ' . $link('agb', 'AGB'){'.'} . ' *');
+        $h .= $row('cs-agb', 'Ich akzeptiere die ' . $link('agb', 'AGB') . '. *');
         $h .= $row('cs-dsg', 'Ich habe die ' . $link('datenschutz', 'Datenschutzerkl&auml;rung') . ' gelesen und stimme zu. *');
         $h .= $row('cs-wid', 'Ich habe die ' . $link('widerrufsbelehrung', 'Widerrufsbelehrung') . ' gelesen. Mir ist bekannt, dass mein Widerrufsrecht bei sofortiger Bereitstellung digitaler Inhalte mit meiner ausdr&uuml;cklichen Zustimmung <b>erlischt</b> (&sect;356 Abs.5 BGB). *');
         $h .= '<div class="cs-ai">';
