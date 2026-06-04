@@ -1,5 +1,11 @@
 /**
- * admin-autopost-restructure.js v4.2
+ * admin-autopost-restructure.js v4.3
+ * v4.3: FIX - Layout-/Scroll-Bug beim ERSTEN SPA-Eintritt (z.B. /home -> /community-autopost).
+ *       body.ap-page wurde nur per setInterval(600ms) gesetzt -> beim Ersteintritt
+ *       rendert die Seite OHNE die Klasse, alle body.ap-page-CSS-Regeln greifen
+ *       verspaetet -> Layout verschoben + nicht scrollbar bis zum manuellen Refresh.
+ *       Loesung: syncBodyClass() synchron an Router.resolve + history.pushState +
+ *       popstate haengen, sodass ap-page SOFORT vor dem Render gesetzt ist.
  * v4.2: FIX - "Fehler: HTTP 404" Darstellungsbug beim ersten Seitenaufruf.
  *       Race-Condition zwischen diesem Patch und admin-autopost-experts-v2.js.
  *       admin-autopost-experts-v2.js rendert bereits das KI-Experten-Team
@@ -89,6 +95,36 @@ function cleanupLegacyTabs(){
  var oldExpertPanel=document.getElementById('panel-experten');
  if(oldExpertPanel) oldExpertPanel.remove();
 }
+
+// v4.3: ap-page SOFORT beim Routing setzen (vor Render), nicht erst nach setInterval.
+syncBodyClass();
+
+// Router-Hook: syncBodyClass laeuft VOR dem Seiten-Render.
+(function hookRouter(){
+ if(typeof Router==='undefined' || !Router.resolve){ setTimeout(hookRouter,80); return; }
+ if(Router._apClassHooked) return;
+ Router._apClassHooked=true;
+ var _o=Router.resolve.bind(Router);
+ Router.resolve=async function(){
+  syncBodyClass();
+  var r=await _o();
+  syncBodyClass();
+  return r;
+ };
+})();
+
+// pushState/replaceState patchen (SPA-Navigation ohne popstate).
+['pushState','replaceState'].forEach(function(m){
+ var _o=history[m];
+ if(_o && !history['_apClass_'+m]){
+  history['_apClass_'+m]=true;
+  history[m]=function(){
+   var r=_o.apply(this,arguments);
+   syncBodyClass();
+   return r;
+  };
+ }
+});
 
 setInterval(function(){
  syncBodyClass();
