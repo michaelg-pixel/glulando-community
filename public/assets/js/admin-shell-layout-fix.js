@@ -1,24 +1,27 @@
 /**
- * admin-shell-layout-fix.js v2.0 (05.06.2026)
+ * admin-shell-layout-fix.js v2.1 (05.06.2026)
  *
  * WURZEL-FIX (per DevTools verifiziert) fuer den Layout/Scroll-Bug beim
- * SPA-Wechsel /admin/home -> /admin/community-autopost.
+ * SPA-Wechsel zwischen Admin-Seiten (/home -> /community-autopost).
  *
- * BEFUND im Bug-Zustand:
- *   body { position: fixed; height: ~695px; top: -1531px (Scroll-Lock) }
- *   -> #app (3758px hoch) wird oben abgeschnitten + Dokument nicht scrollbar.
- *   margin-left/overflow waren alle korrekt -> es war NICHT das Layout, sondern
- *   ein haengender Body-Scroll-LOCK (position:fixed + top:-Npx), wie ihn
- *   Sidebar-Open / iOS-Scroll-Lock / Immersive-Reste setzen. Beim Refresh wird
- *   der Body frisch ohne Lock gebaut -> deshalb war Refresh immer ok.
+ * BEFUND (schrittweise per DevTools):
+ *  1) body war position:fixed + top:-Npx (Scroll-Lock) -> v2.0 entfernt das.
+ *  2) DANACH: body { display:flex; flex-direction:column; min-height:100vh }
+ *     inline gesetzt (Fremd-Patch, vmtl. cw*-Klassen). Ein Flex-Column-Body
+ *     macht das .layout/#app-Kind zum Flex-Item mit impliziter min-height ->
+ *     Dokument-Scroll bricht (sichtbar: schmal=scrollbar, breit=nicht,
+ *     oben abgeschnitten). app.css definiert den Body NICHT als Flex-Container,
+ *     d.h. dieser Inline-Stil ist ein Artefakt und darf auf Admin-Seiten weg.
  *
  * LOESUNG:
  *  (A) gl-admin-shell-Klasse ab Frame 1 in den .layout-Wrapper (Layout.shell-Wrap)
  *      -> horizontales Layout timing-frei korrekt.
- *  (B) unlockBody(): entfernt auf Admin-Seiten einen haengenden Body-Lock
- *      (position/top/height/overflow/width inline zuruecksetzen) + State.sidebarOpen
- *      false. Laeuft via Layout.shell-Wrap (vor Render), Router-Hook (nach Render)
- *      und kurzem Sicherheitsnetz. Idempotent.
+ *  (B) unlockBody(): neutralisiert auf Admin-Seiten einen haengenden Body-
+ *      Scroll-Lock UND einen haengenden Flex/Height-Inline-Stil
+ *      (position/top/height/overflow/display/flex-direction/min-height).
+ *      Laeuft via Layout.shell-Wrap (vor Render), Router-Hook (nach Render),
+ *      pushState-Burst (~10 Frames) und MutationObserver auf body[style].
+ *      Idempotent, nur Inline-Styles, kein Klassen-Eingriff.
  *
  * Muss NACH app.js laden.
  */
@@ -38,30 +41,41 @@ function isAdminUser(){
  }catch(e){ return false; }
 }
 
-// Haengenden Body-Scroll-Lock loesen (position:fixed/top:-Npx/height/overflow).
+var _cleaning = false;
+
+// Haengende Body-Inline-Styles neutralisieren (Scroll-Lock + Flex/Height-Artefakt).
 function unlockBody(){
  if(!isAdminPath()) return;
  var b = document.body;
  if(!b) return;
- var cs = getComputedStyle(b);
- // Nur eingreifen, wenn tatsaechlich gesperrt (vermeidet unnoetige Reflows).
- var locked = cs.position === 'fixed'
-   || b.style.position === 'fixed'
-   || b.style.top !== ''
-   || b.style.height !== ''
-   || cs.overflowY === 'hidden'
-   || b.style.overflow === 'hidden';
- if(!locked) return;
- b.style.position = '';
- b.style.top = '';
- b.style.left = '';
- b.style.right = '';
- b.style.bottom = '';
- b.style.width = '';
- b.style.height = '';
- b.style.overflow = '';
- b.style.overflowY = '';
- // Sidebar-Lock-Flag zuruecksetzen, falls Layout.openSidebar es gesetzt hat.
+ var st = b.style;
+ // Pruefen, ob ueberhaupt einer der stoerenden Inline-Styles gesetzt ist.
+ var dirty = st.position === 'fixed'
+   || st.top !== '' || st.bottom !== '' || st.left !== '' || st.right !== ''
+   || st.height !== ''
+   || st.overflow === 'hidden' || st.overflowY === 'hidden'
+   || st.display === 'flex'
+   || st.flexDirection !== ''
+   || st.minHeight !== '';
+ if(!dirty) return;
+
+ _cleaning = true;
+ // Scroll-Lock
+ st.position = '';
+ st.top = '';
+ st.left = '';
+ st.right = '';
+ st.bottom = '';
+ st.width = '';
+ st.height = '';
+ st.overflow = '';
+ st.overflowY = '';
+ // Flex/Height-Artefakt (Body ist im Original KEIN Flex-Container)
+ st.display = '';
+ st.flexDirection = '';
+ st.minHeight = '';
+ _cleaning = false;
+
  try{ if(window.State) State.sidebarOpen = false; }catch(e){}
 }
 
@@ -76,13 +90,11 @@ function wrap(){
   if(isAdminUser() && typeof html === 'string' && html.indexOf('gl-admin-shell')===-1){
    html = html.replace('<div class="layout">', '<div class="layout gl-admin-shell">');
   }
-  // Vor dem Render schon mal entsperren (haengender Lock von der Vorseite).
   unlockBody();
   return html;
  };
 }
 
-// Router-Hook: nach jedem Resolve (Render fertig) entsperren.
 function hook(){
  if(typeof Router==='undefined' || !Router.resolve){ setTimeout(hook,80); return; }
  if(Router._shellUnlockHooked) return;
@@ -100,7 +112,6 @@ wrap();
 hook();
 window.addEventListener('popstate', unlockBody);
 
-// Kurzes Sicherheitsnetz: ~10 Frames nach Navigation nachziehen.
 ['pushState','replaceState'].forEach(function(m){
  var _o = history[m];
  if(_o && !history['_shellUnlock_'+m]){
@@ -114,7 +125,16 @@ window.addEventListener('popstate', unlockBody);
  }
 });
 
+// MutationObserver: faengt einen Fremd-Patch, der body[style] SPAETER wieder setzt.
+try{
+ var mo = new MutationObserver(function(){
+  if(_cleaning) return;          // eigene Aenderung nicht re-triggern
+  if(isAdminPath()) unlockBody();
+ });
+ mo.observe(document.body, { attributes:true, attributeFilter:['style'] });
+}catch(e){}
+
 unlockBody();
 
-console.log('[AdminShellLayoutFix] v2.0 active (Body-Scroll-Lock-Unlock)');
+console.log('[AdminShellLayoutFix] v2.1 active (Body-Lock + Flex/Height-Artefakt-Unlock)');
 })();
