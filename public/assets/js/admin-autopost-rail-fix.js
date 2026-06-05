@@ -1,26 +1,13 @@
 /**
- * admin-autopost-rail-fix.js v1.2 (04.06.2026)
+ * admin-autopost-rail-fix.js v2.0 (05.06.2026)
  *
- * FIX: /admin/community-autopost - beim SPA-Eintritt (z.B. von /admin/home):
- *   (a) Icon-Rail nicht ganz links / dunkle .sidebar blitzt auf,
- *   (b) Layout horizontal versetzt,
- *   (c) oberer Bereich abgeschnitten + kein Scrollen moeglich
- *       (haengende Scroll-Position / Container oben "verschoben").
- *   Erst manuelles Refresh korrigiert alles.
- *
- * Ursache: Seite rendert in einem Frame, in dem State.user noch null ist und
- *   die Layout-Klassen/Container-Hoehe noch nicht final sind. Die Scroll-
- *   Position des inneren Containers bleibt dabei "verschoben" haengen.
- *
- * Loesung v1.2 (self-healing, hook-unabhaengig):
- *  - body.admin-light defensiv setzen (State.user-null-Frame).
- *  - AdminRail.inject() (kanonischer Pfad).
- *  - Rail VOR .main-content einsortieren (Flex-Reihenfolge).
- *  - NEU: horizontalen Versatz auf #app/.layout neutralisieren.
- *  - NEU: Scroll-Container + window nach ganz oben zuruecksetzen, damit der
- *    obere Bereich sichtbar/scrollbar ist (behebt (c)).
- *  - Settle-Fenster (~14 Frames) faengt async State + spaeten Render ab.
- *  - Idempotent, mobil unkritisch.
+ * v2.0: Layout-Wurzelursache wird jetzt strukturell in
+ *   admin-autopost-restructure.js v5.0 geloest (statisches body.ap-page CSS,
+ *   greift ab Frame 1). Dieser Patch ist daher entschlackt:
+ *   - Der aggressive Scroll-Reset (scrollTop=0 / window.scrollTo ueber 14 Frames)
+ *     ist ENTFERNT -> er verhinderte normales Scrollen kurz nach dem Eintritt.
+ *   - Bleibt nur die defensive Rail-Einsortierung (Rail VOR .main-content) +
+ *     admin-light-Absicherung als Backup zur Hook-Kette. Idempotent, mobil unkritisch.
  *
  * Laedt NACH admin-layout-rail.js + admin-rail-bot-cleanup.js.
  */
@@ -61,37 +48,16 @@ function fix(){
    layout.insertBefore(rail, mc);
   }
  }
-
- // 4) Horizontalen Versatz neutralisieren (nur Desktop).
- if(window.innerWidth > 768){
-  var app = document.getElementById('app');
-  [app, layout].forEach(function(el){
-   if(!el) return;
-   var st = el.style;
-   if(st.maxWidth) st.maxWidth = '';
-   if(st.marginLeft && st.marginLeft !== '0px') st.marginLeft = '';
-   if(st.marginRight && st.marginRight !== '0px') st.marginRight = '';
-   if(st.paddingLeft && st.paddingLeft !== '0px') st.paddingLeft = '';
-   if(st.margin && st.margin.indexOf('auto') !== -1) st.margin = '';
-  });
- }
-
- // 5) Scroll-Container + window nach ganz oben (behebt "oben abgeschnitten /
- //    kein Scrollen"). Innerer Scroll-Container ist .page-content bzw.
- //    .main-content; window deckt den Dokument-Scroll ab.
- var pc = document.getElementById('page-content');
- if(pc && pc.scrollTop !== 0) pc.scrollTop = 0;
- if(mc && mc.scrollTop !== 0) mc.scrollTop = 0;
- if(window.scrollY !== 0) window.scrollTo(0, 0);
 }
 
-// Self-healing: ~14 Frames lang nachziehen, dann stoppen (kein Dauer-Loop).
+// Self-healing: kurzes Settle-Fenster (~8 Frames), dann stoppen.
+// KEIN Scroll-Reset mehr (siehe v2.0).
 function settle(){
  if(!isAP()) return;
  var n = 0;
  (function loop(){
   fix();
-  if(++n < 14 && isAP()) requestAnimationFrame(loop);
+  if(++n < 8 && isAP()) requestAnimationFrame(loop);
  })();
 }
 
@@ -113,5 +79,5 @@ hook();
 window.addEventListener('popstate', settle);
 settle();
 
-console.log('[AutopostRailFix] v1.2 active');
+console.log('[AutopostRailFix] v2.0 active (Scroll-Reset entfernt, Layout-Fix in restructure v5.0)');
 })();
