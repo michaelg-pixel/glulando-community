@@ -1,20 +1,22 @@
 /**
- * admin-autopost-restructure.js v4.3
- * v4.3: FIX - Layout-/Scroll-Bug beim ERSTEN SPA-Eintritt (z.B. /home -> /community-autopost).
- *       body.ap-page wurde nur per setInterval(600ms) gesetzt -> beim Ersteintritt
- *       rendert die Seite OHNE die Klasse, alle body.ap-page-CSS-Regeln greifen
- *       verspaetet -> Layout verschoben + nicht scrollbar bis zum manuellen Refresh.
- *       Loesung: syncBodyClass() synchron an Router.resolve + history.pushState +
- *       popstate haengen, sodass ap-page SOFORT vor dem Render gesetzt ist.
- * v4.2: FIX - "Fehler: HTTP 404" Darstellungsbug beim ersten Seitenaufruf.
- *       Race-Condition zwischen diesem Patch und admin-autopost-experts-v2.js.
- *       admin-autopost-experts-v2.js rendert bereits das KI-Experten-Team
- *       als #ki-experts-panel. Dieser Patch versuchte zusaetzlich
- *       _loadExpertTeam (admin-expert-team.js) -> doppelter API-Call ->
- *       404-Fehler beim zweiten Render. Loesung: ensureExpertSection raus.
- * v4.1: KI-Experten-Team wurde inline als Section am Ende geladen.
- * v4.0: Tabs komplett entfernt - Konzept geaendert.
- * v3.6: Dark-Text CSS nur auf AutoPost-Seite (body.ap-page), nicht global
+ * admin-autopost-restructure.js v5.0
+ * v5.0: ROOT-CAUSE-FIX Layout/Scroll-Bug (Rail klebt nicht links, oben
+ *       abgeschnitten, kein Scrollen) beim SPA-Eintritt.
+ *       URSACHE: Das Layout-CSS fuer den Lite-Modus (.main-content{margin-left:0},
+ *       .sidebar{display:none}) lebt in einem JS-injizierten <style id="ar-css">,
+ *       das ERST beim Routing (admin-layout-rail.js) entsteht. Im allerersten
+ *       Render-Frame greift daher der app.css-Default .main-content{margin-left:260px}
+ *       + die dunkle .sidebar -> horizontaler Versatz + verdeckter/abgeschnittener
+ *       oberer Bereich. Bisherige JS-Fixes kaempften reaktiv gegen dieses Timing.
+ *       LOESUNG: Statische CSS-Regeln HIER (dieses <style> existiert ab Skript-Load,
+ *       nicht erst beim Routing) an body.ap-page gebunden. body.ap-page wird synchron
+ *       VOR dem Render gesetzt (Route-Handler + Router-Hook unten) -> korrektes
+ *       Layout ab Frame 1, voellig timing-unabhaengig von admin-light/Rail-JS.
+ * v4.3: ap-page SOFORT beim Routing setzen (Router.resolve + pushState + popstate).
+ * v4.2: FIX 404-Darstellungsbug (Race admin-autopost-experts-v2.js) - ensureExpertSection raus.
+ * v4.1: KI-Experten-Team inline als Section.
+ * v4.0: Tabs komplett entfernt.
+ * v3.6: Dark-Text CSS nur auf AutoPost-Seite (body.ap-page).
  */
 (function(){
 'use strict';
@@ -23,15 +25,25 @@ var oldCss=document.getElementById('ap-tabs-css');
 if(oldCss)oldCss.remove();
 var s=document.createElement('style');s.id='ap-tabs-css';
 s.textContent=[
- // v4.1: Tab-Bar bleibt versteckt, Fake-Members bleiben versteckt
+ /* ===== v5.0 STRUKTUR-FIX: Layout ab Frame 1 korrekt (timing-unabhaengig) ===== */
+ /* Desktop: dunkle Default-Sidebar weg, main-content nicht eingerueckt. */
+ '@media(min-width:769px){',
+ ' body.ap-page .sidebar{display:none!important}',
+ ' body.ap-page .sidebar-backdrop{display:none!important}',
+ ' body.ap-page .main-content{margin-left:0!important}',
+ '}',
+ /* Body-Scroll garantieren (kein haengendes overflow:hidden vom Immersive-Mode o.ae.). */
+ 'body.ap-page{overflow-y:auto!important}',
+ 'body.ap-page .layout{min-height:100vh;min-height:100dvh}',
+ 'body.ap-page .main-content{min-height:100vh;min-height:100dvh}',
+ /* ===== Tab-/Legacy-Strukturen versteckt ===== */
  '#ap-tab-bar{display:none!important}',
  '.ap-tabs{display:none!important}',
  '#panel-fakemembers{display:none!important}',
  'body.ap-page #fm-section{display:none!important}',
  'body.ap-page #fmcs-wrap{display:none!important}',
- // v4.2: panel-experten ausblenden falls von admin-expert-team.js spaet injiziert
  'body.ap-page #panel-experten{display:none!important}',
- // Dark-Text-Fixes fu\u0308r die AutoPost-Seite
+ /* ===== Dark-Text-Fixes fu\u0308r die AutoPost-Seite ===== */
  'body.ap-page #page-content h1,body.ap-page #page-content h2,body.ap-page #page-content h3{color:#1e293b!important}',
  'body.ap-page #page-content .page-title{color:#1e293b!important}',
  'body.ap-page #page-content .card-header h3{color:#1e293b!important}',
@@ -64,8 +76,6 @@ function syncBodyClass(){
 
 /**
  * Defensive Cleanup: alte Tab-Strukturen + alten panel-experten entfernen.
- * v4.2: panel-experten wird auch entfernt falls von admin-expert-team.js
- * spaet eingefuegt wurde - admin-autopost-experts-v2.js hat schon gerendert.
  */
 function cleanupLegacyTabs(){
  if(!isPage()) return;
@@ -90,13 +100,11 @@ function cleanupLegacyTabs(){
  var fmcsWrap=document.getElementById('fmcs-wrap');
  if(fmcsWrap) fmcsWrap.style.display='none';
 
- // v4.2: alten panel-experten entfernen falls vorhanden -
- // ki-experts-panel ist die einzige Quelle
  var oldExpertPanel=document.getElementById('panel-experten');
  if(oldExpertPanel) oldExpertPanel.remove();
 }
 
-// v4.3: ap-page SOFORT beim Routing setzen (vor Render), nicht erst nach setInterval.
+// ap-page SOFORT beim Routing setzen (vor Render).
 syncBodyClass();
 
 // Router-Hook: syncBodyClass laeuft VOR dem Seiten-Render.
