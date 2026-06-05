@@ -1,5 +1,7 @@
 /* ═══════════════════════════════════════════════════
-   sidebar-light-unified.css v1.5 (04.05.2026)
+   sidebar-light-unified.css v1.6 (05.06.2026)
+   v1.6: + .layout.gl-admin-shell Regeln (Wurzel-Fix Layout/Scroll-Bug beim
+         SPA-Wechsel zwischen Admin-Seiten - siehe Block am Dateiende).
    v1.5: SuperAdmin Sidebar-Texte explizit dunkel.
          Logo "glulando" voll sichtbar (vorher: nur "glu" orange,
          "lando" weiß auf weiß). Menü-Items, Section-Header,
@@ -285,4 +287,20 @@ html body.sa-active .sidebar-footer .font-semibold,
 html body.sa-active .sidebar-footer [style*="color:#fff"] {
     color: #1e293b !important;
     -webkit-text-fill-color: #1e293b !important;
+}
+
+/* ═══════════════════════════════════════════════════
+   v1.6 (05.06.2026) — gl-admin-shell: Layout ab Frame 1 korrekt
+   WURZEL-FIX Layout/Scroll-Bug beim SPA-Wechsel zwischen Admin-Seiten.
+   Layout.shell() baut bei jedem Routenwechsel die Shell neu; ohne diese
+   statischen Regeln galt im ersten Frame der app.css-Default
+   (.main-content{margin-left:260px} + dunkle .sidebar) -> Inhalt verschoben,
+   oben abgeschnitten, nicht scrollbar bis Refresh. Die Klasse gl-admin-shell
+   wird von admin-shell-layout-fix.js direkt im Shell-HTML gesetzt (kein Timing).
+   Nur Desktop: Mobile nutzt weiterhin das ausklappbare Menue.
+   ═══════════════════════════════════════════════════ */
+@media (min-width: 769px) {
+    html body .layout.gl-admin-shell > .sidebar { display: none !important; }
+    html body .layout.gl-admin-shell > .sidebar-backdrop { display: none !important; }
+    html body .layout.gl-admin-shell > .main-content { margin-left: 0 !important; }
 }
