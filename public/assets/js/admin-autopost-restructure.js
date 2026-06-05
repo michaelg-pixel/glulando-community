@@ -1,19 +1,15 @@
 /**
- * admin-autopost-restructure.js v5.1
- * v5.1: REVERT der schaedlichen Scroll-/Height-Overrides aus v5.0.
- *       v5.0 hatte body.ap-page{overflow-y:auto} + min-height:100vh auf
- *       .layout/.main-content gesetzt -> ZWEITE Scroll-Ebene -> genau das
- *       "oben abgeschnitten / kein Scrollen". Das Scroll-Modell wird NICHT
- *       mehr angefasst (Original .main-content scrollt). Horizontales Layout
- *       (Sidebar weg, margin-left:0) kommt jetzt timing-frei ueber
- *       .layout.gl-admin-shell (sidebar-light-unified.css + admin-shell-layout-fix.js).
- *       Hier bleiben nur: ap-page-Klasse + Dark-Text-Fixes + Legacy-Cleanup.
- * v5.0: (zurueckgenommen) statische ap-page-Layoutregeln inkl. Scroll/Height.
- * v4.3: ap-page SOFORT beim Routing setzen (Router.resolve + pushState + popstate).
- * v4.2: FIX 404-Darstellungsbug (Race admin-autopost-experts-v2.js).
- * v4.1: KI-Experten-Team inline als Section.
- * v4.0: Tabs komplett entfernt.
- * v3.6: Dark-Text CSS nur auf AutoPost-Seite (body.ap-page).
+ * admin-autopost-restructure.js v5.2
+ * v5.2: Body-Marker 'ap-page' -> 'gl-ap-page' (Konflikt mit fremder
+ *       .ap-page{position:fixed}-Regel aus ap-redesign-styles, per DevTools
+ *       verifiziert). Alle Dark-Text-Selektoren + syncBodyClass nutzen jetzt
+ *       'gl-ap-page'. Sonst unveraendert zu v5.1.
+ * v5.1: REVERT schaedliche Scroll-/Height-Overrides aus v5.0. Scroll-Modell
+ *       unangetastet. Horizontales Layout via .layout.gl-admin-shell.
+ * v5.0: (zurueckgenommen) statische Layoutregeln inkl. Scroll/Height.
+ * v4.3: Klasse SOFORT beim Routing setzen.
+ * v4.2: FIX 404-Darstellungsbug.
+ * v4.0: Tabs entfernt.
  */
 (function(){
 'use strict';
@@ -26,38 +22,38 @@ s.textContent=[
  '#ap-tab-bar{display:none!important}',
  '.ap-tabs{display:none!important}',
  '#panel-fakemembers{display:none!important}',
- 'body.ap-page #fm-section{display:none!important}',
- 'body.ap-page #fmcs-wrap{display:none!important}',
- 'body.ap-page #panel-experten{display:none!important}',
+ 'body.gl-ap-page #fm-section{display:none!important}',
+ 'body.gl-ap-page #fmcs-wrap{display:none!important}',
+ 'body.gl-ap-page #panel-experten{display:none!important}',
  /* ===== Dark-Text-Fixes fu\u0308r die AutoPost-Seite (KEINE Layout/Scroll-Regeln!) ===== */
- 'body.ap-page #page-content h1,body.ap-page #page-content h2,body.ap-page #page-content h3{color:#1e293b!important}',
- 'body.ap-page #page-content .page-title{color:#1e293b!important}',
- 'body.ap-page #page-content .card-header h3{color:#1e293b!important}',
- 'body.ap-page #page-content .card-body{color:#334155!important}',
- 'body.ap-page #page-content p{color:#334155!important}',
- 'body.ap-page #page-content label{color:#374151!important}',
- 'body.ap-page #page-content .form-label{color:#374151!important}',
- 'body.ap-page #page-content .form-input,body.ap-page #page-content .form-textarea,body.ap-page #page-content select.form-input{color:#1e293b!important}',
- 'body.ap-page #page-content .text-sm{color:#64748b!important}',
- 'body.ap-page #page-content .text-muted{color:#64748b!important}',
- 'body.ap-page #page-content strong{color:#1e293b!important}',
- 'body.ap-page #page-content div{color:#334155}',
- 'body.ap-page .ap-camp div,body.ap-page .ap-camp span{color:#334155!important}',
- 'body.ap-page .ap-mode-opt div{color:#334155!important}',
- 'body.ap-page #ap-autopilot div{color:#334155}',
- 'body.ap-page #ap-autopilot strong{color:#1e293b!important}',
- 'body.ap-page #page-content [style*="font-weight:600"]{color:#1e293b!important}',
- 'body.ap-page #page-content .btn{color:revert}',
- 'body.ap-page #page-content .btn-primary{color:#fff!important}',
- 'body.ap-page #page-content .btn-ghost{color:#64748b!important}'
+ 'body.gl-ap-page #page-content h1,body.gl-ap-page #page-content h2,body.gl-ap-page #page-content h3{color:#1e293b!important}',
+ 'body.gl-ap-page #page-content .page-title{color:#1e293b!important}',
+ 'body.gl-ap-page #page-content .card-header h3{color:#1e293b!important}',
+ 'body.gl-ap-page #page-content .card-body{color:#334155!important}',
+ 'body.gl-ap-page #page-content p{color:#334155!important}',
+ 'body.gl-ap-page #page-content label{color:#374151!important}',
+ 'body.gl-ap-page #page-content .form-label{color:#374151!important}',
+ 'body.gl-ap-page #page-content .form-input,body.gl-ap-page #page-content .form-textarea,body.gl-ap-page #page-content select.form-input{color:#1e293b!important}',
+ 'body.gl-ap-page #page-content .text-sm{color:#64748b!important}',
+ 'body.gl-ap-page #page-content .text-muted{color:#64748b!important}',
+ 'body.gl-ap-page #page-content strong{color:#1e293b!important}',
+ 'body.gl-ap-page #page-content div{color:#334155}',
+ 'body.gl-ap-page .ap-camp div,body.gl-ap-page .ap-camp span{color:#334155!important}',
+ 'body.gl-ap-page .ap-mode-opt div{color:#334155!important}',
+ 'body.gl-ap-page #ap-autopilot div{color:#334155}',
+ 'body.gl-ap-page #ap-autopilot strong{color:#1e293b!important}',
+ 'body.gl-ap-page #page-content [style*="font-weight:600"]{color:#1e293b!important}',
+ 'body.gl-ap-page #page-content .btn{color:revert}',
+ 'body.gl-ap-page #page-content .btn-primary{color:#fff!important}',
+ 'body.gl-ap-page #page-content .btn-ghost{color:#64748b!important}'
 ].join('\n');
 document.head.appendChild(s);
 
 function isPage(){return location.pathname==='/admin/community-autopost';}
 
 function syncBodyClass(){
- if(isPage()) document.body.classList.add('ap-page');
- else document.body.classList.remove('ap-page');
+ if(isPage()) document.body.classList.add('gl-ap-page');
+ else document.body.classList.remove('gl-ap-page');
 }
 
 /**
@@ -90,10 +86,9 @@ function cleanupLegacyTabs(){
  if(oldExpertPanel) oldExpertPanel.remove();
 }
 
-// ap-page SOFORT beim Routing setzen (vor Render).
+// Marker SOFORT beim Routing setzen (vor Render).
 syncBodyClass();
 
-// Router-Hook: syncBodyClass laeuft VOR dem Seiten-Render.
 (function hookRouter(){
  if(typeof Router==='undefined' || !Router.resolve){ setTimeout(hookRouter,80); return; }
  if(Router._apClassHooked) return;
@@ -107,7 +102,6 @@ syncBodyClass();
  };
 })();
 
-// pushState/replaceState patchen (SPA-Navigation ohne popstate).
 ['pushState','replaceState'].forEach(function(m){
  var _o=history[m];
  if(_o && !history['_apClass_'+m]){
