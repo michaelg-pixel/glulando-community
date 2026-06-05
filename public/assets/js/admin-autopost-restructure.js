@@ -1,19 +1,16 @@
 /**
- * admin-autopost-restructure.js v5.0
- * v5.0: ROOT-CAUSE-FIX Layout/Scroll-Bug (Rail klebt nicht links, oben
- *       abgeschnitten, kein Scrollen) beim SPA-Eintritt.
- *       URSACHE: Das Layout-CSS fuer den Lite-Modus (.main-content{margin-left:0},
- *       .sidebar{display:none}) lebt in einem JS-injizierten <style id="ar-css">,
- *       das ERST beim Routing (admin-layout-rail.js) entsteht. Im allerersten
- *       Render-Frame greift daher der app.css-Default .main-content{margin-left:260px}
- *       + die dunkle .sidebar -> horizontaler Versatz + verdeckter/abgeschnittener
- *       oberer Bereich. Bisherige JS-Fixes kaempften reaktiv gegen dieses Timing.
- *       LOESUNG: Statische CSS-Regeln HIER (dieses <style> existiert ab Skript-Load,
- *       nicht erst beim Routing) an body.ap-page gebunden. body.ap-page wird synchron
- *       VOR dem Render gesetzt (Route-Handler + Router-Hook unten) -> korrektes
- *       Layout ab Frame 1, voellig timing-unabhaengig von admin-light/Rail-JS.
+ * admin-autopost-restructure.js v5.1
+ * v5.1: REVERT der schaedlichen Scroll-/Height-Overrides aus v5.0.
+ *       v5.0 hatte body.ap-page{overflow-y:auto} + min-height:100vh auf
+ *       .layout/.main-content gesetzt -> ZWEITE Scroll-Ebene -> genau das
+ *       "oben abgeschnitten / kein Scrollen". Das Scroll-Modell wird NICHT
+ *       mehr angefasst (Original .main-content scrollt). Horizontales Layout
+ *       (Sidebar weg, margin-left:0) kommt jetzt timing-frei ueber
+ *       .layout.gl-admin-shell (sidebar-light-unified.css + admin-shell-layout-fix.js).
+ *       Hier bleiben nur: ap-page-Klasse + Dark-Text-Fixes + Legacy-Cleanup.
+ * v5.0: (zurueckgenommen) statische ap-page-Layoutregeln inkl. Scroll/Height.
  * v4.3: ap-page SOFORT beim Routing setzen (Router.resolve + pushState + popstate).
- * v4.2: FIX 404-Darstellungsbug (Race admin-autopost-experts-v2.js) - ensureExpertSection raus.
+ * v4.2: FIX 404-Darstellungsbug (Race admin-autopost-experts-v2.js).
  * v4.1: KI-Experten-Team inline als Section.
  * v4.0: Tabs komplett entfernt.
  * v3.6: Dark-Text CSS nur auf AutoPost-Seite (body.ap-page).
@@ -25,17 +22,6 @@ var oldCss=document.getElementById('ap-tabs-css');
 if(oldCss)oldCss.remove();
 var s=document.createElement('style');s.id='ap-tabs-css';
 s.textContent=[
- /* ===== v5.0 STRUKTUR-FIX: Layout ab Frame 1 korrekt (timing-unabhaengig) ===== */
- /* Desktop: dunkle Default-Sidebar weg, main-content nicht eingerueckt. */
- '@media(min-width:769px){',
- ' body.ap-page .sidebar{display:none!important}',
- ' body.ap-page .sidebar-backdrop{display:none!important}',
- ' body.ap-page .main-content{margin-left:0!important}',
- '}',
- /* Body-Scroll garantieren (kein haengendes overflow:hidden vom Immersive-Mode o.ae.). */
- 'body.ap-page{overflow-y:auto!important}',
- 'body.ap-page .layout{min-height:100vh;min-height:100dvh}',
- 'body.ap-page .main-content{min-height:100vh;min-height:100dvh}',
  /* ===== Tab-/Legacy-Strukturen versteckt ===== */
  '#ap-tab-bar{display:none!important}',
  '.ap-tabs{display:none!important}',
@@ -43,7 +29,7 @@ s.textContent=[
  'body.ap-page #fm-section{display:none!important}',
  'body.ap-page #fmcs-wrap{display:none!important}',
  'body.ap-page #panel-experten{display:none!important}',
- /* ===== Dark-Text-Fixes fu\u0308r die AutoPost-Seite ===== */
+ /* ===== Dark-Text-Fixes fu\u0308r die AutoPost-Seite (KEINE Layout/Scroll-Regeln!) ===== */
  'body.ap-page #page-content h1,body.ap-page #page-content h2,body.ap-page #page-content h3{color:#1e293b!important}',
  'body.ap-page #page-content .page-title{color:#1e293b!important}',
  'body.ap-page #page-content .card-header h3{color:#1e293b!important}',
