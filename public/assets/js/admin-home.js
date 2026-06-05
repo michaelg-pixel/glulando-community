@@ -1,5 +1,12 @@
 /**
- * glulando — Admin Home v4.5 — Skool/Facebook Box Layout
+ * glulando — Admin Home v4.6 — Skool/Facebook Box Layout
+ * v4.6: FIX Layout/Scroll-Bug beim SPA-Wechsel /admin/home -> andere Admin-Seite
+ *       (z.B. /community-autopost). Der Home-Handler setzt einen Inline-Style auf
+ *       #page-content (padding:0/overflow-y:auto/background). Dieser wurde bisher
+ *       NUR per 1000ms-Timer zurueckgesetzt -> beim schnellen Routen renderte die
+ *       Zielseite VOR dem Reset -> #page-content behielt padding:0 etc. -> Layout
+ *       verschoben, oben abgeschnitten, kein Scrollen, bis manuellem Refresh.
+ *       Fix: Cleanup SYNCHRON via Router.resolve VOR dem Render. Timer bleibt Netz.
  * v4.5: LITE-CLEANUP — Credit-Markup komplett entfernt (kein Credit-System in
  *       Lite, Geschaeftsmodell = Lifetime/Abo). Entfernt: Credits-Stat-Tile
  *       (#as-credits), Credit-Guthaben-Box (.ask-cr-box) + zugehoeriger JS.
@@ -279,15 +286,38 @@ async function loadCommunities(){
  }catch(e){el.innerHTML='<div style="opacity:.5;font-size:12px;padding:8px">Fehler beim Laden</div>';}
 }
 
-/* BUG-F FIX: 300ms → 1000ms (3x weniger CPU, Cleanup ist nicht zeitkritisch) */
+/* v4.6 FIX: #page-content-Inline-Style (padding:0/overflow/background), den der
+   /admin/home-Handler setzt, blieb beim schnellen SPA-Wechsel haengen, weil der
+   Cleanup nur per 1000ms-Timer lief -> die Zielseite (z.B. /community-autopost)
+   renderte VOR dem Reset -> Layout verschoben/oben abgeschnitten/kein Scroll
+   bis manuellem Refresh. Loesung: Cleanup SYNCHRON via Router.resolve VOR dem
+   Render der Zielseite, sobald man /admin/home verlaesst. Timer bleibt als Netz. */
+function cleanupHomeStyles(){
+ var pc=document.getElementById('page-content');if(pc)pc.style.cssText='';
+ var f=document.getElementById('ba-feature-wrap');if(f)f.style.display='';
+ var b=document.querySelector('.bubble-toggle');if(b)b.style.display='';
+}
+
+(function hookHomeCleanup(){
+ if(typeof Router==='undefined'||!Router.resolve){setTimeout(hookHomeCleanup,80);return;}
+ if(Router._homeCleanupHooked)return;
+ Router._homeCleanupHooked=true;
+ var _o=Router.resolve.bind(Router);
+ Router.resolve=async function(){
+  /* Wenn die NEUE Route nicht /admin/home ist, vorher den Home-Inline-Style
+     vom #page-content entfernen (laeuft VOR dem Render der Zielseite). */
+  if(location.pathname!=='/admin/home') cleanupHomeStyles();
+  var r=await _o();
+  if(location.pathname!=='/admin/home') cleanupHomeStyles();
+  return r;
+ };
+})();
+
+/* Sicherheitsnetz: Timer-Cleanup beibehalten (faengt Faelle ohne Router-Hook). */
 var _was=false;
 setInterval(function(){
  var on=location.pathname==='/admin/home';
- if(!on&&_was){
-  var pc=document.getElementById('page-content');if(pc)pc.style.cssText='';
-  var f=document.getElementById('ba-feature-wrap');if(f)f.style.display='';
-  var b=document.querySelector('.bubble-toggle');if(b)b.style.display='';
- }
+ if(!on&&_was) cleanupHomeStyles();
  _was=on;
 },1000);
 
