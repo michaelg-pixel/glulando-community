@@ -1,19 +1,15 @@
 /**
- * admin-community-autopost.js v2.9 (LITE Phase 3.3)
- * v2.9: FIX FOUC beim SPA-Navigieren auf /admin/community-autopost.
- *       body.ap-page wurde bisher NUR via setInterval(600ms) in
- *       admin-autopost-restructure.js gesetzt -> bis zu 600ms lang ohne
- *       Dark-Text-Override -> Seite sah beim Reinkommen kaputt aus,
- *       nach Refresh ok. Fix: Klasse direkt im Route-Handler setzen,
- *       BEVOR der Content rendert.
- * v2.8: Lite-Umbau - Kurse/Produkte/Challenges-Toggles raus, dafuer
- *       "Affiliate-Empfehlungen" rein (autopost_allow_affiliate).
- *       Hinweis-Box verlinkt auf /admin/affiliate-products.
- *       Challenge-Punkte-Card entfernt. Umfragen bleiben.
- *       Save-Payload setzt Kurse/Produkte/Challenges hart auf 0 (Lite).
- * v2.7: Credits -> Punkte (Member sammeln Punkte fuer Kurse statt Credits)
- *       + Info-Tooltips bei Umfragen/Challenges, klarere Subtitles
- * v2.6: Tabs ENTFERNT - Race-Condition mit admin-autopost-restructure.js v4.1
+ * admin-community-autopost.js v3.0 (LITE Phase 3.3)
+ * v3.0: FIX SCROLL/LAYOUT-BUG — Body-Marker 'ap-page' -> 'gl-ap-page'.
+ *       URSACHE (per DevTools verifiziert): ein fremdes <style id="ap-redesign-styles">
+ *       definiert .ap-page{position:fixed;inset:0;display:flex} (Auth/Landing-Komponente).
+ *       Unser document.body.classList.add('ap-page') traf diese Regel -> Body wurde
+ *       position:fixed -> Seite oben abgeschnitten + nicht scrollbar (nur bei breitem
+ *       Viewport sichtbar). Eigener, eindeutiger Marker 'gl-ap-page' loest den Konflikt.
+ * v2.9: FIX FOUC beim SPA-Navigieren - Klasse direkt im Route-Handler setzen.
+ * v2.8: Lite-Umbau - Affiliate-Empfehlungen rein, Kurse/Produkte/Challenges raus.
+ * v2.7: Credits -> Punkte + Info-Tooltips.
+ * v2.6: Tabs ENTFERNT.
  * Max 300 Zeilen, mobil optimiert
  */
 (function(){
@@ -31,9 +27,9 @@ var CAMPS={
 };
 
 Router.add('/admin/community-autopost', async function(_,el){
- // v2.9: Klasse SOFORT setzen, bevor Skeleton rendert -> keine FOUC mehr.
- // admin-autopost-restructure.js entfernt sie spaeter via setInterval beim Verlassen.
- document.body.classList.add('ap-page');
+ // v3.0: eigener, konfliktfreier Body-Marker (NICHT 'ap-page' - kollidiert mit
+ // fremder .ap-page{position:fixed}-Regel aus ap-redesign-styles).
+ document.body.classList.add('gl-ap-page');
  Layout.setTitle('Community AutoPost');
  el.innerHTML='<div class="skeleton" style="height:300px"></div>';
  var cfg=await API.get('/admin/community-autopost/config');
