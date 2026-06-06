@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — ChatRoomFeedController v1.1
+ * glulando.de — ChatRoomFeedController v1.2
+ * v1.2: BUGFIX "Kein Zugang." — Zugang erweitert: Gruppen-Owner (created_by)
+ *       und Admin/SuperAdmin duerfen immer lesen+posten, auch ohne Eintrag in
+ *       chat_room_members. Behebt 403 beim Posten in selbst erstellter Gruppe.
  * v1.1: Bugfix isMember — korrekte Spalte room_id, kein is_active
  * Feed-Posts innerhalb von Gruppen-Chatraeumen
  */
@@ -23,7 +26,7 @@ class ChatRoomFeedController
     {
         $user = $this->auth();
         $roomId = (int) ($params['id'] ?? 0);
-        if (!$this->isMember($user->sub, $roomId)) {
+        if (!$this->hasAccess($user->sub, $roomId)) {
             Response::error('Kein Zugang.', 403); return;
         }
 
@@ -102,7 +105,7 @@ class ChatRoomFeedController
     {
         $user = $this->auth();
         $roomId = (int) ($params['id'] ?? 0);
-        if (!$this->isMember($user->sub, $roomId)) {
+        if (!$this->hasAccess($user->sub, $roomId)) {
             Response::error('Kein Zugang.', 403); return;
         }
 
@@ -148,13 +151,32 @@ class ChatRoomFeedController
         ], 'Gepostet!', 201);
     }
 
-    private function isMember(int $userId, int $roomId): bool
+    /**
+     * Zugang: Mitglied ODER Gruppen-Ersteller (created_by) ODER Admin/SuperAdmin.
+     * Behebt 403, wenn der Owner-Eintrag in chat_room_members fehlt oder ein
+     * Admin in einer fremden Gruppe posten/lesen will.
+     */
+    private function hasAccess(int $userId, int $roomId): bool
     {
+        // 1. Direktes Mitglied?
         $m = $this->db->queryOne(
             "SELECT id FROM chat_room_members WHERE user_id = ? AND room_id = ?",
             [$userId, $roomId]
         );
-        return (bool) $m;
+        if ($m) return true;
+
+        // 2. Ersteller der Gruppe?
+        $room = $this->db->queryOne(
+            "SELECT created_by FROM chat_rooms WHERE id = ?",
+            [$roomId]
+        );
+        if ($room && (int) $room->created_by === $userId) return true;
+
+        // 3. Admin / SuperAdmin?
+        $u = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$userId]);
+        if ($u && in_array($u->role ?? '', ['admin', 'superadmin'], true)) return true;
+
+        return false;
     }
 
     private function auth(): object
