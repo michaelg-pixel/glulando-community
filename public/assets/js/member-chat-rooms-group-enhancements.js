@@ -1,20 +1,19 @@
 /**
- * member-chat-rooms-group-enhancements.js v2.0
+ * member-chat-rooms-group-enhancements.js v3.0
  * Ergänzt member-chat-rooms-create-patch.js (lädt DANACH).
  *
- * create-patch.js zeigt Invite-Link NUR bei geheimen Gruppen (!isPublic).
- * Bei öffentlichen Gruppen fehlt der teilbare Link → hier nachgereicht.
+ * 1. Öffentliche Gruppe: nach Erstellen Invite-Link via API + Share-Modal
+ *    (create-patch zeigt Link nur bei GEHEIMEN Gruppen → hier öffentliche).
+ * 2. Video-Upload-Limit: max 3 Videos pro Gruppe.
  *
- * 1. Öffentliche Gruppe: nach Erstellen Invite-Link via API holen + Share-Modal
- * 2. Video-Upload-Limit: max 3 Videos pro Gruppe
- *
- * v2.0: Redundanten Code entfernt (Credits/Router-Hack lagen schon in create-patch).
- *       Nutzt jetzt echten API-Invite-Link statt /messages/{id}.
+ * v3.0: Video-Limit korrigiert — Gruppen zeigen FEED (#wgf-vid), nicht Chat.
+ *       Zählt jetzt den Feed (/feed), Raum-ID aus WaContent._lastItem.
+ *       Funktioniert dadurch mobil UND desktop (beides läuft über WaDash-Feed).
  */
 (function(){
 'use strict';
 
-/* ── Submit-Klick abfangen: merken ob öffentlich, Name speichern ── */
+/* ════════ 1. Share-Link für öffentliche Gruppen ════════ */
 var _pending = null;
 
 document.addEventListener('click', function(e){
@@ -24,11 +23,9 @@ document.addEventListener('click', function(e){
   var name = nameEl && nameEl.value.trim();
   if(!name || name.length < 2) return;
   var isPublic = document.getElementById('cg-vis-public')?.classList.contains('active') || false;
-  // Nur öffentliche Gruppen: create-patch zeigt sonst KEIN Invite-Modal
   _pending = isPublic ? { name: name } : null;
 }, true);
 
-/* ── API.post('/chat-rooms') Antwort abfangen ── */
 var _origPost = API.post.bind(API);
 API.post = async function(path, body){
   var res = await _origPost(path, body);
@@ -37,22 +34,15 @@ API.post = async function(path, body){
       var pg = _pending; _pending = null;
       var rid = res.room_id;
       var link = res.invite_link || null;
-      // Falls API keinen Link mitliefert → separat generieren
       if(!link){
-        try{
-          var lr = await _origPost('/chat-rooms/' + rid + '/invite-link');
-          link = lr && lr.link;
-        }catch(e){}
+        try{ var lr = await _origPost('/chat-rooms/' + rid + '/invite-link'); link = lr && lr.link; }catch(e){}
       }
-      if(link){
-        setTimeout(function(){ showShareModal(link, pg.name); }, 900);
-      }
+      if(link) setTimeout(function(){ showShareModal(link, pg.name); }, 900);
     }
   }catch(ex){ console.warn('[group-enh]', ex); }
   return res;
 };
 
-/* ── Share-Modal (öffentliche Gruppen) ── */
 function showShareModal(link, groupName){
   if(document.getElementById('cg-share-wrap')) return;
   var safe = (groupName||'Gruppe').replace(/[<>"&]/g,function(c){return {'<':'&lt;','>':'&gt;','"':'&quot;','&':'&amp;'}[c];});
@@ -91,23 +81,36 @@ function showShareModal(link, groupName){
   ov.addEventListener('click', function(e){ if(e.target === ov) close(); });
 }
 
-/* ── Video-Upload-Limit (max 3 pro Chat-Raum) ── */
+/* ════════ 2. Video-Limit im Gruppen-FEED (mobil + desktop) ════════ */
 var VIDEO_MAX = 3;
+
+// Raum-ID des aktuell geöffneten Gruppen-Feeds (WaContent merkt sich _lastItem)
+function activeRoomId(){
+  try{
+    var it = (typeof WaContent !== 'undefined') && WaContent._lastItem;
+    if(it && it.type === 'room') return (it.raw && it.raw.id) || it.id;
+  }catch(e){}
+  return null;
+}
+
+// Hängt am echten Video-Input #wgf-vid im Feed-Composer (capture, VOR dem Upload-Handler)
 document.addEventListener('change', async function(e){
   var inp = e.target;
-  if(!inp || inp.type !== 'file') return;
-  if(!(inp.accept || '').toLowerCase().includes('video')) return;
+  if(!inp || inp.id !== 'wgf-vid') return;
   if(!(inp.files && inp.files[0])) return;
-  var m = location.pathname.match(/\/messages\/(\d+)/);
-  if(!m) return;
+
+  var rid = activeRoomId();
+  if(!rid) return; // ohne Raum-Kontext nicht blocken
+
   try{
-    var r = await API.get('/chat-rooms/' + m[1] + '/messages?type=video&limit=50');
-    var msgs = (r && (r.data || r.messages)) || [];
-    var count = msgs.filter(function(x){ return x.message_type === 'video'; }).length;
+    var data = await API.get('/chat-rooms/' + rid + '/feed?page=1&limit=100');
+    var posts = (data && data.posts) || [];
+    var count = posts.filter(function(p){ return p.media_type === 'video' && p.media_url; }).length;
     if(count >= VIDEO_MAX){
       inp.value = '';
       var T = window.Toast || window.safeToast;
       if(T) T.error('Maximal ' + VIDEO_MAX + ' Videos pro Gruppe erlaubt.');
+      e.stopImmediatePropagation(); // verhindert den nachfolgenden Upload-Handler
     }
   }catch(ex){ console.warn('[group-enh] Video-Check:', ex); }
 }, true);
