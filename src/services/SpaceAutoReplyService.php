@@ -1,6 +1,14 @@
 <?php
 /**
- * glulando.de — Space Auto-Reply Service v3.7
+ * glulando.de — Space Auto-Reply Service v3.8
+ * v3.8 (2026-06-07): KI-Coach kennt + verlinkt jetzt echte PDF-Resources.
+ *      1) + AntiHallucinationGuard::block() im System-Prompt -> echte
+ *         /resources/{id}-PDFs (aus /admin/courses -> pdf_resources, is_public=1)
+ *         + Kurse + Affiliates. Bisher nur GlulandoKnowledgeBase (Plattform-Wissen),
+ *         nicht die echten Community-Downloads -> KI-Coach halluzinierte Assets.
+ *      2) AdvertLabelEnforcer::enforce() mit $webappId -> v1.3/v1.4
+ *         autoLinkNamedResources(): genannter Resource-Titel ohne Link wird
+ *         automatisch verlinkt (kein toter PDF-Verweis + Werbe-Label).
  * v3.7 (2026-05-30): + CommunityEventContextService - bei Event-/Termin-Fragen
  *      bekommt der KI-Coach echte Kalenderdaten in den Prompt. Verhindert
  *      Termin-Halluzination ("kein Event" / falsches Datum).
@@ -316,6 +324,11 @@ class SpaceAutoReplyService
 
         try { $sys .= AiComplianceTextRules::block('coach', $personaName, true); } catch (\Throwable $e) {}
 
+        // v3.8: Echte PDF-Resources/Kurse/Affiliates in den Prompt geben, damit
+        // der KI-Coach echte Downloads korrekt nennt UND verlinkt (statt zu
+        // halluzinieren). Gleiche Schicht wie Auto-Post + Experten-Replies.
+        try { $sys .= AntiHallucinationGuard::block($webappId, true); } catch (\Throwable $e) { error_log("[SpaceAutoReply] AntiHalluc: " . $e->getMessage()); }
+
         if ($config->use_rag ?? false) {
             try {
                 $rag = new RagService();
@@ -339,7 +352,8 @@ class SpaceAutoReplyService
         if (empty($reply) || str_contains($reply, '[NO_REPLY]')) return null;
 
         $reply = $this->stripMarkdown($reply);
-        $reply = AdvertLabelEnforcer::enforce($reply);
+        // v3.8: $webappId mitgeben -> autoLinkNamedResources() + Werbe-Label.
+        $reply = AdvertLabelEnforcer::enforce($reply, 'de', $webappId);
 
         return ['reply' => $this->enforceCharLimit($reply, $maxChars), 'product' => $product];
     }
