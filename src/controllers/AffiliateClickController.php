@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — Affiliate Click Controller v1.2 (LITE Phase 3.5)
+ * glulando.de — Affiliate Click Controller v1.3 (LITE)
+ * v1.3: + Ds24VendorLinkTagger im track()-Redirect. Bei eigenen DS24-Produkten
+ *        wird die DS24-Affiliate-ID des WERBERS (Member-wirbt-Member) in den
+ *        redir-Link gesetzt, damit der Werber 10% Provision von DS24 erhaelt.
+ *        Greift fuer ALLE drei Redirect-Pfade (abgelaufen / Cooldown / normal),
+ *        da der Tagger einmal direkt nach dem Produkt-Load angewandt wird.
+ *        userId/wid dafuer nach oben gezogen. Fremdprodukte bleiben unveraendert.
  * v1.2: + statsOverview() Bulk-Endpoint fuer Inline-Mini-Stats auf Affiliate-
  *        Products-Page (Klicks 7T pro Produkt, 1 Query).
  *      + stats($id) erweitert um sparkline (30T daily) + top_posts/top_comments
@@ -24,6 +30,7 @@ namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
+use Glulando\Services\Ds24VendorLinkTagger;
 
 class AffiliateClickController
 {
@@ -45,8 +52,16 @@ class AffiliateClickController
         if (!$product || !$product->affiliate_promo_url) { $this->fail('Product not found'); return; }
         if (!(int)$product->active) { $this->fail('Product inactive'); return; }
 
+        $userId    = (int)($GLOBALS['auth_user']->sub ?? 0) ?: null;
+        $wid       = (int)$product->webapp_id;
+
+        // v1.3: Werber-Affiliate-ID in EIGENE DS24-Produktlinks setzen (Member-
+        // wirbt-Member -> 10% Provision via DS24). Best-effort, Fremdprodukte
+        // bleiben unveraendert. Einmal angewandt -> wirkt fuer alle Redirects.
+        $promoUrl = Ds24VendorLinkTagger::tag((string)$product->affiliate_promo_url, $userId, $wid);
+
         if (!empty($product->valid_until) && strtotime($product->valid_until) < time()) {
-            header('Location: ' . $product->affiliate_promo_url, true, 302);
+            header('Location: ' . $promoUrl, true, 302);
             exit;
         }
 
@@ -54,8 +69,6 @@ class AffiliateClickController
                      ? $_GET['source'] : 'autopost';
         $postId    = !empty($_GET['post_id'])    ? (int)$_GET['post_id']    : null;
         $commentId = !empty($_GET['comment_id']) ? (int)$_GET['comment_id'] : null;
-        $userId    = (int)($GLOBALS['auth_user']->sub ?? 0) ?: null;
-        $wid       = (int)$product->webapp_id;
 
         $ipHash = hash('sha256', ($_SERVER['REMOTE_ADDR'] ?? '') . '|' . $wid);
         $ua     = mb_substr((string)($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 255);
@@ -67,7 +80,7 @@ class AffiliateClickController
             [$wid, $productId, $ipHash]
         );
         if ($recent) {
-            $url = $this->buildTrackedUrl($product->affiliate_promo_url, 'gl_' . $wid . '_' . ($postId ?: 0) . '_' . (int)$recent->id);
+            $url = $this->buildTrackedUrl($promoUrl, 'gl_' . $wid . '_' . ($postId ?: 0) . '_' . (int)$recent->id);
             header('Location: ' . $url, true, 302);
             exit;
         }
@@ -85,7 +98,7 @@ class AffiliateClickController
             [$campaignKey, $clickId]
         );
 
-        $url = $this->buildTrackedUrl($product->affiliate_promo_url, $campaignKey);
+        $url = $this->buildTrackedUrl($promoUrl, $campaignKey);
         header('Location: ' . $url, true, 302);
         exit;
     }
