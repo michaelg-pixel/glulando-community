@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — Post Controller v4.15
+ * glulando.de — Post Controller v4.16
+ * v4.16 (2026-06-07): resolveWebApp() — webapp_id=1 (SuperAdmin-Insider) ist
+ *      kein gueltiges Post-Ziel fuer normale Member, auch wenn das Frontend
+ *      faelschlich requestedWid=1 sendet (z.B. bei Doppel-Mitgliedschaft).
+ *      Sonst landeten Post + Gamification-Punkte in der falschen Community und
+ *      waren im eigenen Dashboard unsichtbar. Nur admin/superadmin duerfen
+ *      dorthin posten. Member fallen auf die eigene Webapp zurueck.
  * v4.15 (2026-05-28): buildCtaMetadata() akzeptiert cta_primary_style (Whitelist:
  *      classic/sunset/purple/gold/dark/outline/fire/neon). Wird als metadata.cta.style
  *      gespeichert und von resolveCta() (v4.3) ans Frontend gereicht. Zweiter
@@ -67,6 +73,15 @@ class PostController
     {
         $ownWebapp = $this->getWebApp($user);
         if (!$requestedWid || $requestedWid === (int)$ownWebapp->id) return $ownWebapp;
+        // v4.16: webapp_id=1 (SuperAdmin-Insider) darf NIE Ziel eines normalen
+        // Members sein, auch wenn das Frontend faelschlich requestedWid=1 sendet
+        // (z.B. Doppel-Mitgliedschaft). Sonst landen Post + Punkte in der falschen
+        // Community und sind im eigenen Dashboard unsichtbar. Nur echte
+        // admin/superadmin duerfen dorthin posten.
+        if ($requestedWid === 1) {
+            $ur = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$user->sub]);
+            if (!in_array($ur->role ?? '', ['admin','superadmin'], true)) return $ownWebapp;
+        }
         $wa = $this->db->queryOne("SELECT id, tenant_id, founder_cutoff_date FROM webapps WHERE id = ? AND status = 'active'", [$requestedWid]);
         if (!$wa) return $ownWebapp;
         $mem = $this->db->queryOne("SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ?", [$user->sub, $requestedWid]);
