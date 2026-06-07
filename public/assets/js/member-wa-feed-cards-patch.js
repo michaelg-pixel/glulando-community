@@ -1,5 +1,10 @@
 /**
- * member-wa-feed-cards-patch.js v6.5 (Lite)
+ * member-wa-feed-cards-patch.js v6.6 (Lite)
+ * v6.6: ADMIN-DELETE im Dashboard-Feed — Loesch-Button (.delete-post) jetzt auch
+ *       fuer Admins/SuperAdmins bei FREMDEN Posts (z.B. KI-Experten-Posts unter
+ *       eigener UID, die nicht is_mine sind). Vorher nur p.is_mine. Backend
+ *       (PostController::delete v4.x) erlaubt Admin-Delete bereits → reiner
+ *       Frontend-Fix. Entspricht dem Verhalten in den Spaces.
  * v6.5: KI-Badge ROBUST-FIX (EU AI Act Art. 50) — renderCard nutzt jetzt PRIMAER
  *       p.is_ai_generated direkt aus dem /feed-Response (PostController v4.8 liefert
  *       es IMMER zuverlaessig). Der separate /community/ai-labels-Endpoint ist nur
@@ -252,7 +257,8 @@ function renderCard(p){
  }
  var link=(typeof renderSalespageBadge==='function')?renderSalespageBadge(p):'';
  var rc=p.reaction_counts||{},totalR=Object.values(rc).reduce(function(a,b){return a+b;},0),myR=p.my_reaction,cCount=p.comments_count||0;
- var acts=[];if(p.is_mine)acts.push('<button class="delete-post" data-id="'+p.id+'">&#128465;</button>');
+ /* v6.6: Admin darf JEDEN Post loeschen (nicht nur eigene) — Backend erlaubt es bereits */
+ var acts=[];if(p.is_mine||isAdm())acts.push('<button class="delete-post" data-id="'+p.id+'">&#128465;</button>');
  acts.push('<button class="bookmark-btn" data-id="'+p.id+'" style="'+(p.bookmarked_by_me?'color:#00a884':'')+'">'+(p.bookmarked_by_me?'&#128278;':'&#127991;')+'</button>');
  var rHtml=(typeof REACTIONS!=='undefined')?Object.entries(REACTIONS).map(function(e){var k=e[0],v=e[1],c=(rc[k]||0),a=myR===k;return '<button class="react-btn'+(a?' active':'')+'" data-id="'+p.id+'" data-type="'+k+'">'+v+(c?' '+c:'')+'</button>';}).join(''):'';
  return '<div class="wfc-card feed-post" data-post-id="'+p.id+'" data-author-id="'+(p.author?.id||'')+'"'+(isAi?' data-ai-generated="1"':'')+'><div class="wfc-head"><div class="wfc-av" style="background:'+avBg+'">'+avHtml+'</div><div style="flex:1;min-width:0"><div class="wfc-name">'+aName+' '+aiBadge+' '+badge+' '+pin+'</div><div class="wfc-time">'+formatTime(p.created_at)+'</div></div><div class="wfc-menu">'+acts.join('')+'</div></div><div class="wfc-body post-content" data-raw="'+H.esc(p.content)+'" data-role="'+aRole+'">'+(typeof renderContent==='function'?renderContent(p.content,aRole):H.esc(p.content||''))+'</div>'+(media?'<div class="wfc-media">'+media+'</div>':'')+link+'<div class="wfc-stats"><span>'+(totalR>0?rSummary(rc,totalR):'')+'</span><span class="comment-toggle" data-id="'+p.id+'" style="cursor:pointer">'+cCount+' Kommentar'+(cCount!==1?'e':'')+'</span></div><div class="wfc-actions">'+rHtml+'<button class="comment-toggle" data-id="'+p.id+'">&#128172; Kommentar</button></div><div class="wfc-comments comments-section" id="comments-'+p.id+'" style="display:none"></div></div>';
@@ -260,11 +266,12 @@ function renderCard(p){
 function rSummary(rc,total){if(typeof REACTIONS==='undefined')return total;return Object.entries(rc).filter(function(e){return e[1]>0;}).sort(function(a,b){return b[1]-a[1];}).slice(0,3).map(function(e){return REACTIONS[e[0]]||'';}).join('')+' '+total;}
 
 function bindCardEvents(container){
- if(typeof bindSharedPostEvents==='function')bindSharedPostEvents(container,loadCards,false);
+ /* v6.6: isAdmin an bindSharedPostEvents durchreichen (Kommentar-Delete fuer Admins) */
+ if(typeof bindSharedPostEvents==='function')bindSharedPostEvents(container,loadCards,isAdm());
  container.querySelectorAll('.comment-toggle').forEach(function(b){b.addEventListener('click',async function(){
   var id=b.dataset.id,sec=document.getElementById('comments-'+id);if(!sec)return;
   if(sec.style.display!=='none'){sec.style.display='none';return;}sec.style.display='block';
-  if(typeof loadAndRenderComments==='function')await loadAndRenderComments(id,sec,false);
+  if(typeof loadAndRenderComments==='function')await loadAndRenderComments(id,sec,isAdm());
  });});
  container.querySelectorAll('.wfc-media img').forEach(function(img){img.addEventListener('click',function(){var ov=document.createElement('div');ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;z-index:9999;cursor:zoom-out;padding:16px';ov.innerHTML='<img src="'+img.src+'" style="max-width:95%;max-height:90vh;border-radius:8px;object-fit:contain">';ov.onclick=function(){ov.remove();};document.body.appendChild(ov);});});
 }
