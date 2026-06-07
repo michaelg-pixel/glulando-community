@@ -1,10 +1,14 @@
 <?php
 /**
- * glulando.de — AdvertLabelEnforcer v1.3
+ * glulando.de — AdvertLabelEnforcer v1.4
  *
- * Garantiert, dass JEDER ausgehende KI-Text mit Promo-/Affiliate-Link das
- * gesetzlich vorgeschriebene Werbe-Label " (Werbung)" direkt hinter dem Link traegt.
- *
+ * v1.4 (2026-06-07): autoLinkNamedResources() erweitertes Matching — auch OHNE
+ *   Anführungszeichen. v1.3 matchte nur Titel in Quotes ("Titel"). Die KI schreibt
+ *   Titel jedoch häufig ohne Quotes (z.B. "Die Affiliate-Produkt-Auswahl-Checkliste
+ *   (mit Bewertungsbogen) ist ein hilfreiches Tool ..."). Lösung: nach dem
+ *   Quote-Match wird zusätzlich ein Quote-freies Match versucht (case-insensitive,
+ *   nur Titel >= 15 Zeichen für Eindeutigkeit). Der Link wird dann am Ende des
+ *   Titels eingefügt. Reihenfolge: zuerst Quote-Match (präziser), dann Bare-Match.
  * v1.3 (2026-06-03): + autoLinkNamedResources() — deterministischer Backstop
  *   gegen "genannt aber nicht verlinkt". Die KI nannte trotz AntiHallucinationGuard-
  *   Regel ("nur MIT Link erwaehnen") gelegentlich einen ECHTEN Resource-Titel in
@@ -55,7 +59,7 @@ class AdvertLabelEnforcer
     /**
      * Haengt " (Werbung)" (oder Sprach-aequivalent) hinter jeden Link, der noch
      * keine Werbe-Kennzeichnung hat. Entfernt zuvor halluzinierte Platzhalter-Links,
-     * verlinkt genannte echte Resources nach (v1.3) und reduziert ueberzaehlige
+     * verlinkt genannte echte Resources nach (v1.3/v1.4) und reduziert ueberzaehlige
      * Resource-Links auf einen.
      *
      * @param string   $text     AI-Output
@@ -68,7 +72,7 @@ class AdvertLabelEnforcer
         // v1.1: Halluzinierte Platzhalter-/Fake-Links zuerst raus (auch ohne http).
         $text = PostContentSanitizer::clean($text);
 
-        // v1.3: Genannten aber unverlinkten echten Resource-Titel nachverlinken
+        // v1.3/v1.4: Genannten aber unverlinkten echten Resource-Titel nachverlinken
         // (nur wenn webappId bekannt). Muss VOR limitResourceLinks + Labeling laufen.
         if ($webappId !== null && $webappId > 0) {
             $text = self::autoLinkNamedResources($text, $webappId);
@@ -112,19 +116,20 @@ class AdvertLabelEnforcer
     }
 
     /**
-     * v1.3: Sucht einen ECHTEN Resource-Titel (aus pdf_resources der Community) in
-     * Anfuehrungszeichen im Text. Ist einer genannt, aber im ganzen Text noch KEIN
-     * /resources/{id}-Link vorhanden, wird direkt hinter dem schliessenden
-     * Anfuehrungszeichen ": {base}/resources/{id}" eingefuegt. Max. EINE Resource
-     * (die erste passende). Verhindert "genannt aber nicht abrufbar".
+     * v1.3/v1.4: Sucht einen ECHTEN Resource-Titel im Text.
      *
-     * Unterstuetzte Anfuehrungszeichen: gerade ("), deutsche oeffnende (\u{201E}, \u{201C})
-     * und schliessende (\u{201C}, \u{201D}).
+     * Suchreihenfolge:
+     *  1. Titel in Anführungszeichen (", \u{201E}, \u{201C}/\u{201D}) — präziser Match.
+     *  2. Titel ohne Anführungszeichen (case-insensitive, nur Titel >= 15 Zeichen).
+     *     Wird nur versucht wenn kein Quote-Match gefunden wurde.
+     *
+     * Ist ein Titel gefunden und noch KEIN /resources/{id}-Link vorhanden, wird
+     * direkt hinter dem Titel ": {base}/resources/{id}" eingefügt. Max. EINE Resource.
      */
     private static function autoLinkNamedResources(string $text, int $webappId): string
     {
         if ($text === '') return $text;
-        // Schon ein Resource-Link drin? Dann nichts tun (limitResourceLinks haelt die 1er-Grenze).
+        // Schon ein Resource-Link drin? Dann nichts tun.
         if (preg_match('#/resources/\d+#', $text)) return $text;
 
         try {
@@ -142,15 +147,38 @@ class AdvertLabelEnforcer
             $id    = (int)($p->id ?? 0);
             if ($id <= 0 || mb_strlen($title) < 8) continue;
 
-            $q = preg_quote($title, '#');
+            $q    = preg_quote($title, '#');
+            $link = ': ' . rtrim($base, '/') . '/resources/' . $id;
+
+            // --- 1. Quote-Match (v1.3) ---
             // Oeffnendes Quote: " oder \u{201E} oder \u{201C} ; schliessendes: " oder \u{201C} oder \u{201D}
-            $pat = '#(["\x{201E}\x{201C}])' . $q . '(["\x{201C}\x{201D}])#u';
-            if (preg_match($pat, $text, $m, PREG_OFFSET_CAPTURE)) {
-                $matchEnd = $m[0][1] + strlen($m[0][0]); // Byte-Offset hinter dem Match
-                $link = ': ' . rtrim($base, '/') . '/resources/' . $id;
-                $out  = substr($text, 0, $matchEnd) . $link . substr($text, $matchEnd);
-                error_log('[AdvertLabel] auto-linked resource #' . $id . ' wid=' . $webappId);
-                return $out; // max. 1 Resource
+            $patQuoted = '#(["\x{201E}\x{201C}])' . $q . '(["\x{201C}\x{201D}])#u';
+            if (preg_match($patQuoted, $text, $m, PREG_OFFSET_CAPTURE)) {
+                $matchEnd = $m[0][1] + strlen($m[0][0]);
+                $out = substr($text, 0, $matchEnd) . $link . substr($text, $matchEnd);
+                error_log('[AdvertLabel] auto-linked (quoted) resource #' . $id . ' wid=' . $webappId);
+                return $out;
+            }
+
+            // --- 2. Bare-Match (v1.4) — nur für Titel >= 15 Zeichen ---
+            if (mb_strlen($title) < 15) continue;
+            $patBare = '#' . $q . '#iu';
+            if (preg_match($patBare, $text, $m, PREG_OFFSET_CAPTURE)) {
+                $matchEnd = $m[0][1] + strlen($m[0][0]);
+                // Sicherstellen dass danach kein Satzzeichen direkt auf den Titel folgt,
+                // das Teil des Titels sein könnte (Klammer schließen etc.)
+                $charAfter = mb_substr($text, mb_strlen(mb_substr($text, 0, $matchEnd)), 1);
+                if ($charAfter === ')') {
+                    // Klammer gehört zum Titel (z.B. "(mit Bewertungsbogen)") — weiter scannen
+                    // Offset hinter der schließenden Klammer suchen
+                    $closeParen = strpos($text, ')', $matchEnd);
+                    if ($closeParen !== false) {
+                        $matchEnd = $closeParen + 1;
+                    }
+                }
+                $out = substr($text, 0, $matchEnd) . $link . substr($text, $matchEnd);
+                error_log('[AdvertLabel] auto-linked (bare) resource #' . $id . ' wid=' . $webappId);
+                return $out;
             }
         }
         return $text;
