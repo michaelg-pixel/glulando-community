@@ -1,6 +1,8 @@
 <?php
 /**
- * UserWidgetController v1.6
+ * UserWidgetController v1.7
+ * v1.7: wReferral liefert ds24_affiliate_id (affiliates.digistore_vendor_id)
+ *       fuer die DS24-Provisions-Verknuepfung im Werbelink-Widget.
  * v1.6: wReferral berechnet effective_points jetzt mit Campaign-Multiplier
  *       (points_multiplier aus earn_rule) UND User-Perk additiv kombiniert -
  *       identisch zu GamificationService::award() (v1.5 Stacking).
@@ -159,6 +161,9 @@ class UserWidgetController
      *
      * Damit zeigt das Widget die echte Belohnung, die der User beim naechsten
      * Referral-Beitritt bekommt - inkl. einer ggf. aktiven Community-Campaign.
+     *
+     * v1.7: + ds24_affiliate_id (affiliates.digistore_vendor_id) fuer die
+     *       optionale DS24-Provisions-Verknuepfung im Widget.
      */
     private function wReferral(int $uid, int $wid): array
     {
@@ -191,6 +196,14 @@ class UserWidgetController
                 $code = $aff->promo_code ?? null;
             }
         }
+
+        // v1.7: DS24-Affiliate-ID separat holen (robust, unabhaengig vom Lazy-Create).
+        $ds24Row = $this->db->queryOne(
+            "SELECT digistore_vendor_id FROM affiliates WHERE user_id = ? AND webapp_id = ? LIMIT 1",
+            [$uid, $wid]
+        );
+        $ds24AffiliateId = ($ds24Row && !empty($ds24Row->digistore_vendor_id))
+            ? $ds24Row->digistore_vendor_id : null;
 
         $w = $this->db->queryOne("SELECT subdomain FROM webapps WHERE id = ?", [$wid]);
         $sub = $w->subdomain ?? null;
@@ -255,6 +268,7 @@ class UserWidgetController
             'boost_factor'        => $boostFactor,
             'boost_expires_at'    => $boostExpiresAt,
             'effective_multiplier'=> $effectiveMultiplier,
+            'ds24_affiliate_id'   => $ds24AffiliateId,
         ];
     }
 
