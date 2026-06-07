@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando — Member Routes v8.7 (Lite)
+ * glulando — Member Routes v8.8 (Lite)
+ * v8.8 07.06.2026: + GET /referral/ds24-status + POST /referral/ds24-link —
+ *      Member hinterlegt optional seine DS24-Affiliate-ID fuer echte Provision.
  * v8.7 16.05.2026: + POST /chat-rooms/{id}/pin — Toggle Pin pro Mitglied
  * v8.6 16.05.2026: + POST /privacy/delete-cancel — eingeloggte User koennen
  *      offene DSGVO-Loeschanfrage stornieren ohne Email-Token (Workaround
@@ -113,6 +115,8 @@ return function ($router) {
         // === REFERRAL & AFFILIATE ===
         $r->get('/referral/my', [ReferralController::class, 'memberDashboard']);
         $r->post('/referral/ai-text', [ReferralController::class, 'aiText']);
+        $r->get('/referral/ds24-status', [ReferralController::class, 'ds24Status']);
+        $r->post('/referral/ds24-link', [ReferralController::class, 'ds24Link']);
         $r->get('/affiliate/dashboard', [AffiliateController::class, 'dashboard']);
         $r->post('/affiliate/register', [AffiliateController::class, 'register']);
         $r->patch('/affiliate/settings', [AffiliateController::class, 'updateSettings']);
