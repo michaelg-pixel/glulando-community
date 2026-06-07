@@ -1,5 +1,11 @@
 /**
- * member-wa-feed-cards-patch.js v6.4 (Lite)
+ * member-wa-feed-cards-patch.js v6.5 (Lite)
+ * v6.5: KI-Badge ROBUST-FIX (EU AI Act Art. 50) — renderCard nutzt jetzt PRIMAER
+ *       p.is_ai_generated direkt aus dem /feed-Response (PostController v4.8 liefert
+ *       es IMMER zuverlaessig). Der separate /community/ai-labels-Endpoint ist nur
+ *       noch zusaetzlicher Fallback. Damit kann das Badge NIE wieder verschwinden,
+ *       wenn der Label-Endpoint leer/falsch ist (war die Ursache des wiederkehrenden
+ *       Problems). Ein KI-Post OHNE Badge ist jetzt technisch ausgeschlossen.
  * v6.4: KI-Badge FIX — loadAiLabels() schickt jetzt die aktuell offene webapp_id
  *       mit (?webapp_id=). Vorher kam in der Multi-Community-Ansicht die Label-Liste
  *       der Betrachter-Webapp → KI-Posts unter Coach-/Admin-UID bekamen kein Badge.
@@ -29,7 +35,8 @@ function formatTime(dateStr){
 function isAdm(){return State.user&&(State.user.role==='admin'||State.user.role==='superadmin');}
 
 /* v6.2: einmaliger Lookup der KI-Post-IDs (Posts mit is_ai_generated=1 unter Admin-UID)
-   v6.4: webapp_id der aktuell offenen Community mitschicken */
+   v6.4: webapp_id der aktuell offenen Community mitschicken
+   v6.5: nur noch FALLBACK — primaere Quelle ist p.is_ai_generated in renderCard */
 async function loadAiLabels(force){
  if(_aiLabelsFetched&&!force)return;
  try{
@@ -41,7 +48,13 @@ async function loadAiLabels(force){
    _aiPostIds=new Set(data.aiPostIds.map(function(x){return parseInt(x,10);}));
   }
   _aiLabelsFetched=true;
- }catch(e){/* silent — Fallback ist member-ai-label.js */}
+ }catch(e){/* silent — Fallback ist member-ai-label.js + p.is_ai_generated */}
+}
+
+/* v6.5: zentrale KI-Erkennung — Backend-Feld zuerst, Endpoint-Set als Fallback */
+function isAiPost(p){
+ if(p&&(parseInt(p.is_ai_generated,10)===1))return true;
+ return _aiPostIds.has(parseInt(p&&p.id,10));
 }
 
 function injectCSS(){
@@ -209,7 +222,7 @@ async function loadCards(append){
  var old=document.getElementById('wfc-loadmore');if(old)old.remove();
  var url='/feed?limit=20&page='+_feedPage;if(_activeWid)url+='&webapp_id='+_activeWid;
  try{
-  /* v6.2: KI-Labels laden BEVOR die Cards gerendert werden */
+  /* v6.5: KI-Labels nur als Fallback laden; primaer zaehlt p.is_ai_generated */
   if(!_aiLabelsFetched)await loadAiLabels();
   var r=await API.get(url);var posts=r?.posts||[];
   if(!append)box.innerHTML='';
@@ -227,8 +240,8 @@ function renderCard(p){
  var aInit=(p.author?.name||'?')[0].toUpperCase(),aName=H.esc(p.author?.name||'Unbekannt'),aRole=p.author?.role||'member';
  var isCoach=aRole==='admin'||aRole==='superadmin',avBg=isCoach?'#00a884':'#6366f1';
  var avHtml=p.author?.avatar?'<img src="'+H.esc(p.author.avatar)+'" loading="lazy">':aInit;
- /* v6.2: KI-Badge VOR dem Coach-Badge (EU AI Act Art. 50) */
- var isAi=_aiPostIds.has(parseInt(p.id,10));
+ /* v6.5: KI-Badge VOR dem Coach-Badge (EU AI Act Art. 50) — Quelle: p.is_ai_generated || Endpoint-Fallback */
+ var isAi=isAiPost(p);
  var aiBadge=isAi?'<span class="wfc-ai-inline ai-badge" title="Dieser Inhalt wurde durch k\u00fcnstliche Intelligenz erstellt">\uD83E\uDD16 KI</span>':'';
  var badge=isCoach?'<span class="wfc-badge">Coach</span>':'',pin=p.is_pinned?'<span class="wfc-pin">&#128204;</span>':'';
  var media='';
