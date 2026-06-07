@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando.de — Space Auto-Post Service v1.7
+ * glulando.de — Space Auto-Post Service v1.8
+ * v1.8 (2026-06-07): AdvertLabelEnforcer::enforce() mit $webappId aufgerufen ->
+ *      v1.3/v1.4 autoLinkNamedResources() greift jetzt auch fuer Space-Auto-Posts:
+ *      nennt ein KI-Experte einen echten Resource-Titel ohne Link, wird der
+ *      /resources/{id}-Link automatisch nachgetragen (kein toter PDF-Verweis +
+ *      Werbe-Label). Vorher ohne $webappId -> Backstop lief nicht (gleicher Bug
+ *      wie im Auto-Post bis v8.9 + Experten-Replies). Nur diese eine Zeile
+ *      geaendert, sonst identisch zu v1.7.
  * v1.7 (2026-05-29): + AiPostQualityFilter::passes() vor Return in
  *      generateContent(). Blockt KI-Posts ohne Substanz (z.B. inhaltsleere
  *      Marketing-Header). Greift fuer alle Space-Auto-Posts.
@@ -294,9 +301,10 @@ class SpaceAutoPostService
             if (!$text) return null;
             // v1.5: Deterministische 2. Schicht — halluzinierte Platzhalter-Links raus.
             $text = PostContentSanitizer::clean($text);
-            // v1.6: Werbe-Label-Backstop (UWG §5a Abs. 4) — deterministisch, idempotent.
-            // Faengt echte Affiliate-Links ab, die AntiHallucinationGuard erlaubt.
-            $text = AdvertLabelEnforcer::enforce($text);
+            // v1.6/v1.8: Werbe-Label-Backstop (UWG §5a Abs. 4) + autoLinkNamedResources.
+            // $webappId mitgeben -> genannter echter Resource-Titel ohne Link wird
+            // automatisch verlinkt (analog AdvertLabelEnforcer v1.3/v1.4).
+            $text = AdvertLabelEnforcer::enforce($text, 'de', (int)$cfg->webapp_id);
             $text = mb_substr($text, 0, 1200);
             // v1.7: Quality-Filter blockt inhaltsleere Marketing-Header-Posts.
             if (!AiPostQualityFilter::passes($text, 'SpaceAutoPost')) {
