@@ -1,5 +1,11 @@
 /**
- * member-wa-space-feed.js v1.3
+ * member-wa-space-feed.js v1.4
+ * v1.4: FIX (EU AI Act Art. 50) — KI-Badge wird jetzt DIREKT aus p.is_ai_generated
+ *       im renderCard gesetzt (analog Haupt-Feed v6.5). Vorher kam das Badge nur ueber
+ *       den fragilen DOM-Patch (member-wa-space-feed-ai-badge-patch.js) + /community/ai-labels
+ *       -> bei leerer/falscher Label-Liste fehlte das Badge. SpacesController v3.9 liefert
+ *       is_ai_generated jetzt mit. Badge VOR dem Coach-Badge, data-ai-generated="1" auf
+ *       der Card verhindert Doppel-Badge (Patch/member-ai-label.js pruefen .ai-badge).
  * v1.3: Header-Avatar mappt Lucide-Icon-Keys (z.B. "calendar") auf SVG via Icons[] statt Roh-Text
  * v1.2: 4 Hooks fuer GLEventUI (Space-Open, Composer-Toggle, Post-Body-Enrich, Card-Enrich)
  * v1.1: Reactions, Kommentare, Bookmark, Delete \u2014 nutzt shared community-helpers
@@ -170,6 +176,9 @@ function renderCard(p,uid){
  var avH=a.avatar?'<img src="'+H.esc(a.avatar)+'" loading="lazy">':(a.name||'?')[0].toUpperCase();
  var isMine=(parseInt(p.user_id)===parseInt(uid));
  var rc=p.reaction_counts||{};
+ /* v1.4: KI-Badge direkt aus is_ai_generated (EU AI Act Art. 50) — VOR dem Coach-Badge */
+ var isAi=(parseInt(p.is_ai_generated,10)===1);
+ var aiBadge=isAi?'<span class="wfc-ai-inline ai-badge" title="Dieser Inhalt wurde durch k\u00fcnstliche Intelligenz erstellt">\uD83E\uDD16 KI</span>':'';
  var badge=isCoach?'<span class="wfc-badge">Coach</span>':'';
  var pin=p.is_pinned?'<span class="wfc-pin">&#128204;</span>':'';
  var media=(typeof renderMedia==='function')?renderMedia(p):'';
@@ -179,9 +188,9 @@ function renderCard(p,uid){
  if(isMine)acts.push('<button class="delete-post" data-id="'+p.id+'" style="background:none;border:none;cursor:pointer;padding:2px;color:#8696a0;font-size:14px">&#128465;</button>');
  acts.push('<button class="bookmark-btn" data-id="'+p.id+'" style="background:none;border:none;cursor:pointer;padding:2px;color:'+(p.bookmarked_by_me?'#00a884':'#8696a0')+';font-size:14px">'+(p.bookmarked_by_me?'&#128278;':'&#127991;')+'</button>');
 
- return '<div class="wfc-card feed-post" data-post-id="'+p.id+'" data-author-id="'+(a.id||'')+'">'+
+ return '<div class="wfc-card feed-post" data-post-id="'+p.id+'" data-author-id="'+(a.id||'')+'"'+(isAi?' data-ai-generated="1"':'')+'>'+
   '<div class="wfc-head"><div class="wfc-av" style="background:'+avBg+'">'+avH+'</div>'+
-  '<div style="flex:1;min-width:0"><div class="wfc-name">'+H.esc(a.name||'Mitglied')+' '+badge+' '+pin+'</div>'+
+  '<div style="flex:1;min-width:0"><div class="wfc-name">'+H.esc(a.name||'Mitglied')+' '+aiBadge+' '+badge+' '+pin+'</div>'+
   '<div class="wfc-time">'+(typeof glTime==='function'?glTime(p.created_at):H.ago(p.created_at))+'</div></div>'+
   '<div style="display:flex;gap:2px">'+acts.join('')+'</div></div>'+
   '<div class="wfc-body post-content" data-raw="'+H.esc(p.content||'')+'" data-role="'+(a.role||'member')+'">'+(typeof renderContent==='function'?renderContent(p.content,a.role):H.esc(p.content||''))+'</div>'+
