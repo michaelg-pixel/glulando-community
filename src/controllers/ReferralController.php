@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando — ReferralController v2.0
+ * glulando — ReferralController v2.1
+ * v2.1: + ds24Status()/ds24Link() — Member hinterlegt optional seine DS24-
+ *        Affiliate-ID (affiliates.digistore_vendor_id). Nur dann erhaelt er
+ *        10% DS24-Provision auf Kaeufe seiner geworbenen Member (Ds24VendorLinkTagger).
+ *        Ohne DS24-ID: nur Punkte. Validierung identisch zum Tagger (a-z0-9_-, 3-100).
  * v2.0: + aiText() KI-Einladungstext-Generator + adminLeaderboard() mit KI-Tipp
  */
 
@@ -12,6 +16,9 @@ use Glulando\Core\Response;
 class ReferralController
 {
     private Database $db;
+
+    /** Validierungs-Norm fuer DS24-Affiliate-IDs (identisch zu Ds24VendorLinkTagger). */
+    private const DS24_ID_REGEX = '/^[a-z0-9_\-]{3,100}$/';
 
     public function __construct()
     {
@@ -204,6 +211,7 @@ class ReferralController
             'reward_per_referral' => (int) $settings->reward_credits,
             'xp_per_referral' => (int) $settings->reward_xp,
             'welcome_text' => $settings->welcome_text,
+            'ds24_affiliate_id' => $a->digistore_vendor_id ?? null,
             'recent_rewards' => $rewards,
         ]);
     }
@@ -250,5 +258,94 @@ class ReferralController
         } catch (\Throwable $e) {
             Response::success(['texts' => $fallback, 'link' => $referralLink]);
         }
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    // MEMBER: DS24-Affiliate-ID (optional, fuer echte Provision)
+    // ═══════════════════════════════════════════════════════════
+
+    /** GET /referral/ds24-status — aktuelle DS24-ID + Erklaertext */
+    public function ds24Status(array $params = []): void
+    {
+        $authUser = $GLOBALS['auth_user'] ?? null;
+        if (!$authUser) { Response::error('Nicht autorisiert', 401); return; }
+        $webappId = $GLOBALS['webapp_id'] ?? null;
+        if (!$webappId) { Response::error('WebApp-Kontext fehlt.', 400); return; }
+
+        $aff = $this->db->query(
+            "SELECT digistore_vendor_id FROM affiliates WHERE user_id = ? AND webapp_id = ?",
+            [$authUser->sub, $webappId]
+        );
+        $current = $aff[0]->digistore_vendor_id ?? null;
+
+        Response::success([
+            'ds24_affiliate_id' => $current,
+            'is_linked'         => !empty($current),
+            'info'              => 'Hinterlege deinen Digistore24-Affiliate-Namen, um zusaetzlich '
+                                 . '10% Provision auf Kaeufe deiner geworbenen Mitglieder zu erhalten. '
+                                 . 'Ohne Verknuepfung sammelst du weiterhin Punkte.',
+        ]);
+    }
+
+    /** POST /referral/ds24-link — DS24-Affiliate-ID setzen/aktualisieren/loeschen */
+    public function ds24Link(array $params = []): void
+    {
+        $authUser = $GLOBALS['auth_user'] ?? null;
+        if (!$authUser) { Response::error('Nicht autorisiert', 401); return; }
+        $userId = (int)$authUser->sub;
+        $webappId = $GLOBALS['webapp_id'] ?? null;
+        if (!$webappId) { Response::error('WebApp-Kontext fehlt.', 400); return; }
+
+        $data = json_decode(file_get_contents('php://input'), true) ?: [];
+        $raw = trim((string)($data['ds24_affiliate_id'] ?? ''));
+
+        // Leer = Verknuepfung entfernen (zurueck zu "nur Punkte").
+        if ($raw === '') {
+            $this->ensureAffiliate($userId, $webappId);
+            $this->db->query(
+                "UPDATE affiliates SET digistore_vendor_id = NULL WHERE user_id = ? AND webapp_id = ?",
+                [$userId, $webappId]
+            );
+            Response::success(['ds24_affiliate_id' => null, 'is_linked' => false, 'message' => 'Verknuepfung entfernt.']);
+            return;
+        }
+
+        // Normalisieren + validieren (identisch zu Ds24VendorLinkTagger).
+        $dsid = strtolower(preg_replace('/\s+/', '', $raw));
+        if (!preg_match(self::DS24_ID_REGEX, $dsid)) {
+            Response::error('Ungueltiger DS24-Affiliate-Name. Erlaubt: 3-100 Zeichen, nur Buchstaben, Zahlen, _ und -.', 422);
+            return;
+        }
+
+        $this->ensureAffiliate($userId, $webappId);
+        $this->db->query(
+            "UPDATE affiliates SET digistore_vendor_id = ? WHERE user_id = ? AND webapp_id = ?",
+            [$dsid, $userId, $webappId]
+        );
+
+        Response::success(['ds24_affiliate_id' => $dsid, 'is_linked' => true, 'message' => 'DS24-Affiliate-Name gespeichert.']);
+    }
+
+    /** Stellt sicher, dass ein affiliates-Eintrag existiert (legt sonst einen an). */
+    private function ensureAffiliate(int $userId, int $webappId): void
+    {
+        $ex = $this->db->query(
+            "SELECT id FROM affiliates WHERE user_id = ? AND webapp_id = ?",
+            [$userId, $webappId]
+        );
+        if (!empty($ex)) return;
+
+        $user = $this->db->query("SELECT first_name, last_name FROM users WHERE id = ?", [$userId]);
+        $baseName = strtolower(preg_replace('/[^a-z0-9]/', '', ($user[0]->first_name ?? '') . ($user[0]->last_name ?? '')));
+        $promoCode = ($baseName ?: 'ref') . rand(100, 999);
+        for ($i = 0; $i < 10; $i++) {
+            $dup = $this->db->query("SELECT id FROM affiliates WHERE promo_code = ?", [$promoCode]);
+            if (empty($dup)) break;
+            $promoCode = ($baseName ?: 'ref') . rand(1000, 9999);
+        }
+        $this->db->query(
+            "INSERT INTO affiliates (user_id, webapp_id, promo_code, status) VALUES (?, ?, ?, 'active')",
+            [$userId, $webappId, $promoCode]
+        );
     }
 }
