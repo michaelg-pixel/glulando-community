@@ -1,6 +1,17 @@
 <?php
 /**
- * glulando.de — FakeMemberMentionService v2.3
+ * glulando.de — FakeMemberMentionService v2.4
+ * v2.4 (2026-06-07): KI-Experten kennen + verlinken jetzt echte PDF-Resources
+ *      auch bei @-Mentions.
+ *      1) Toten RagService-Block ersetzt durch AntiHallucinationGuard::block()
+ *         — RagService existiert im Lite-Plan nicht mehr (kein RAG/Qdrant), der
+ *         alte try/catch fing den Fehler nur ab und lieferte nie Kontext.
+ *         AntiHallucinationGuard gibt die echten /resources/{id}-PDFs (aus
+ *         /admin/courses -> pdf_resources, is_public=1) + Kurse + Affiliates in
+ *         den Prompt.
+ *      2) AdvertLabelEnforcer::enforce() mit $wid aufgerufen -> v1.3/v1.4
+ *         autoLinkNamedResources() greift: genannter Resource-Titel ohne Link
+ *         wird automatisch verlinkt (kein toter PDF-Verweis + Werbe-Label).
  * v2.3 (2026-05-11): FIX is_ai_reply=1 wird beim INSERT gesetzt → KI-Badge im
  *      Frontend + EU AI Act Art. 50. Vorher fehlte das Flag, der DB-Trigger
  *      (cli/install-ai-flag-triggers.php) faengt es bereits ab, aber Code
@@ -77,8 +88,9 @@ class FakeMemberMentionService
                 $reply = $this->generateMentionReply($wid, $m, $c, $previousOwnComment);
                 if (!$reply) continue;
 
-                // v2.2: Werbe-Kennzeichnung garantieren — Sicherheitsnetz vor Insert.
-                $reply = AdvertLabelEnforcer::enforce($reply);
+                // v2.2/v2.4: Werbe-Kennzeichnung garantieren + echte Resource-Titel
+                // nachverlinken ($wid aktiviert autoLinkNamedResources, v1.3/v1.4).
+                $reply = AdvertLabelEnforcer::enforce($reply, 'de', $wid);
 
                 // v2.3: is_ai_reply=1 → KI-Badge im Frontend + EU AI Act Art. 50.
                 $commentId = $this->db->insert(
@@ -103,7 +115,7 @@ class FakeMemberMentionService
         return $replied;
     }
 
-    /** v2.1: Thread-Kontext + Deep-Dive-aware + RAG + OfferContext */
+    /** v2.4: Thread-Kontext + Deep-Dive-aware + AntiHallucinationGuard + OfferContext */
     private function generateMentionReply(int $wid, object $m, object $comment, ?object $previousOwnComment): ?string
     {
         $isDeep = (bool)preg_match(self::DEEP_DIVE_PATTERNS, $comment->content);
@@ -155,16 +167,12 @@ class FakeMemberMentionService
               . "\n- Erfinde NIE Produkte oder Preise die NICHT in der Liste stehen."
               . "\n- Bei jedem externen Link: direkt dahinter \" (Werbung)\" anfuegen.";
 
-        try {
-            $rag = new RagService();
-            $chunks = $rag->retrieve($wid, $comment->content);
-            if (!empty($chunks)) {
-                $sys .= "\n\n" . $rag->buildContextBlock($chunks)
-                      . "\n\nPriorisiere das Wissen aus der Datenbank oben.";
-            }
-        } catch (\Throwable $e) { error_log("[Mention] RAG: " . $e->getMessage()); }
-
         try { $sys .= OfferContextHelper::getOfferBlock($wid); } catch (\Throwable $e) {}
+
+        // v2.4: Echte PDF-Resources/Kurse/Affiliates in den Prompt geben (ersetzt
+        // den toten RagService-Block). So nennt + verlinkt der Experte echte
+        // Downloads korrekt statt zu halluzinieren. Gleiche Schicht wie Auto-Post.
+        try { $sys .= AntiHallucinationGuard::block($wid, $isDE); } catch (\Throwable $e) { error_log("[Mention] AntiHalluc: " . $e->getMessage()); }
 
         try {
             $ai = new AiService();
