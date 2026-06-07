@@ -1,7 +1,15 @@
 <?php
 /**
- * glulando.de — TargetedExpertReplyService v1.2
+ * glulando.de — TargetedExpertReplyService v1.3
  *
+ * v1.3 (2026-06-07): KI-Experten kennen + verlinken jetzt echte PDF-Resources
+ *      auch bei gezielten @-Mention-Antworten (AutoReply-Queue mit
+ *      target_fake_member_id).
+ *      1) + AntiHallucinationGuard::block() im Prompt -> echte /resources/{id}-PDFs
+ *         (aus /admin/courses -> pdf_resources, is_public=1) + Kurse + Affiliates.
+ *      2) AdvertLabelEnforcer::enforce() mit $webappId -> v1.3/v1.4
+ *         autoLinkNamedResources(): genannter Resource-Titel ohne Link wird
+ *         automatisch verlinkt (kein toter PDF-Verweis + Werbe-Label).
  * v1.2 (2026-05-30): + CommunityEventContextService. Bei Event-/Termin-Fragen
  *      (auch per @-Mention) bekommt der Experte echte Kalenderdaten -> keine
  *      Termin-Halluzination.
@@ -14,7 +22,8 @@
  * v1.0 (2026-05-10): Wird vom AutoReply-Cron-Worker aufgerufen wenn ein
  *      Queue-Eintrag 'target_fake_member_id' gesetzt hat.
  *
- * Wiederverwendet AiService + AdvertLabelEnforcer + AiComplianceTextRules.
+ * Wiederverwendet AiService + AdvertLabelEnforcer + AiComplianceTextRules
+ * + AntiHallucinationGuard.
  */
 
 namespace Glulando\Services;
@@ -87,6 +96,11 @@ class TargetedExpertReplyService
             $sys .= AiComplianceTextRules::block($personaType, '', $isDE);
         } catch (\Throwable $e) {}
 
+        // v1.3: Echte PDF-Resources/Kurse/Affiliates in den Prompt geben, damit
+        // der Experte echte Downloads korrekt nennt UND verlinkt. Gleiche Schicht
+        // wie im Auto-Post- + Expert-Reply-Pfad.
+        try { $sys .= AntiHallucinationGuard::block($webappId, $isDE); } catch (\Throwable $e) { error_log("[TargetedExpertReply] AntiHalluc: " . $e->getMessage()); }
+
         try {
             $ai = new AiService();
             $model = $ai->resolveModel($webappId, 'coaching');
@@ -109,7 +123,9 @@ class TargetedExpertReplyService
             $reply = $this->stripMarkdown($reply);
             $reply = $this->enforceCharLimit($reply, $maxChars);
 
-            try { $reply = AdvertLabelEnforcer::enforce($reply); } catch (\Throwable $e) {}
+            // v1.3: $webappId mitgeben -> autoLinkNamedResources() + Werbe-Label.
+            $lang = $isDE ? 'de' : 'en';
+            try { $reply = AdvertLabelEnforcer::enforce($reply, $lang, $webappId); } catch (\Throwable $e) {}
 
             return ['reply' => $reply, 'agent' => $agent];
         } catch (\Throwable $e) {
