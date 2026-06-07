@@ -1,6 +1,17 @@
 <?php
 /**
- * glulando.de — FakeMemberExpertReplyService v3.15 (LITE Phase 3.5)
+ * glulando.de — FakeMemberExpertReplyService v3.16 (LITE Phase 3.5)
+ * v3.16 (2026-06-07): KI-Experten kennen + verlinken jetzt echte PDF-Resources.
+ *      1) AntiHallucinationGuard::block($wid,$isDE) wird in generateExpertResponse()
+ *         in den System-Prompt gegeben — identisch zum Auto-Post-Pfad. Bisher
+ *         fehlte das komplett: Experten kannten die echten /resources/{id}-PDFs
+ *         (aus /admin/courses -> pdf_resources, is_public=1) gar nicht und konnten
+ *         sie nur zufaellig/halluziniert erwaehnen.
+ *      2) AdvertLabelEnforcer::enforce() wird mit $wid aufgerufen -> v1.3/v1.4
+ *         autoLinkNamedResources() greift: nennt ein Experte einen echten
+ *         Resource-Titel ohne Link, wird der Link automatisch nachgetragen
+ *         (kein toter PDF-Verweis mehr + Werbe-Label). Vorher ohne $wid -> Backstop
+ *         lief nicht (gleicher Bug wie im Auto-Post bis v8.9).
  * v3.15 (2026-05-30): + CommunityEventContextService - bei Event-/Termin-Fragen
  *      werden ECHTE kommende Events aus dem Kalender in den Prompt gegeben.
  *      Verhindert Termin-Halluzination ("naechstes Event am X" / "kein Event").
@@ -225,8 +236,9 @@ class FakeMemberExpertReplyService
             $reply = $this->generateExpertResponse($wid, $agent, $q, $context);
             if (!$reply) { if ($isPost) $this->db->execute("UPDATE posts SET ai_commented = 0 WHERE id = ?", [$q->post_id]); continue; }
 
-            // v3.13: Werbe-Kennzeichnung garantieren — Sicherheitsnetz vor Insert.
-            $reply = AdvertLabelEnforcer::enforce($reply);
+            // v3.13/v3.16: Werbe-Kennzeichnung garantieren + echte Resource-Titel
+            // nachverlinken ($wid aktiviert autoLinkNamedResources, v1.3/v1.4).
+            $reply = AdvertLabelEnforcer::enforce($reply, 'de', $wid);
 
             if ($creditCost > 0) { $this->deductCredits($wid, $creditCost, "KI-Experte: {$agent->display_name} ({$agent->specialty})"); }
 
@@ -361,6 +373,12 @@ class FakeMemberExpertReplyService
             $personaType = ($agent->agent_role === 'coach' || $agent->agent_role === 'main_coach') ? 'coach' : 'expert';
             $sys .= AiComplianceTextRules::block($personaType, '', $isDE);
         } catch (\Throwable $e) { error_log("[ExpertAgent] ComplianceRules: " . $e->getMessage()); }
+
+        // v3.16: Echte PDF-Resources/Kurse/Affiliates in den Prompt geben, damit
+        // KI-Experten echte Downloads korrekt nennen UND verlinken (statt zu
+        // halluzinieren oder Titel ohne Link zu nennen). Gleiche Schicht wie im
+        // Auto-Post-Pfad (CommunityAutoPostController v8.3).
+        try { $sys .= AntiHallucinationGuard::block($wid, $isDE); } catch (\Throwable $e) { error_log("[ExpertAgent] AntiHalluc: " . $e->getMessage()); }
 
         try {
             $ai = new AiService(); $model = $ai->resolveModel($wid, 'coaching');
