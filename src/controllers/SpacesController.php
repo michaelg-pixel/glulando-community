@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — Community Spaces Controller v3.8
+ * glulando.de — Community Spaces Controller v3.9
+ * v3.9: FIX (EU AI Act Art. 50) — memberFeed() liefert jetzt IMMER is_ai_generated
+ *       im Post-Item. Ursache des wiederkehrenden Problems: Space-Feed gab das Flag
+ *       NICHT aus (obwohl SELECT p.* es laed), daher konnte der Space-Card-Renderer
+ *       kein KI-Badge setzen und war allein vom fragilen /community/ai-labels-Endpoint
+ *       abhaengig. Jetzt rendert das Badge direkt aus is_ai_generated -> kann nie
+ *       wieder verschwinden.
  * v3.8: FIX — access_type='credits' (Punkte-Eintausch) ist nicht mehr automatisch
  *       frei. memberList setzt has_access nur bei vorhandener (nicht-free) Mitglied-
  *       schaft, memberFeed legt KEINEN Gratis-Auto-Join mehr fuer credits an und
@@ -234,7 +240,8 @@ class SpacesController
         $formattedPosts = array_map(function($p) use ($user, $myReactions, $reactionCounts, $isAdmin, $rsvpData) {
             $authorName = $p->display_name_override ?: ($p->first_name ? trim($p->first_name.' '.$p->last_name) : $p->name);
             $authorAvatar = $p->avatar_url_override ?: $p->avatar_url;
-            $item = ['id'=>$p->id,'user_id'=>$p->user_id,'content'=>$p->content,'image_url'=>$p->image_url,'media_url'=>$p->media_url,'media_type'=>$p->media_type,'likes_count'=>(int)$p->likes_count,'comments_count'=>(int)$p->comments_count,'is_pinned'=>(bool)$p->is_pinned,'created_at'=>$p->created_at,'is_mine'=>(int)$p->user_id===(int)$user->sub,'liked_by_me'=>isset($myReactions[$p->id]),'my_reaction'=>$myReactions[$p->id]??null,'reaction_counts'=>$reactionCounts[$p->id]??[],'author'=>['name'=>$authorName,'avatar'=>$authorAvatar,'role'=>$p->author_role,'id'=>$p->user_id]];
+            // v3.9: is_ai_generated IMMER mitliefern (EU AI Act Art. 50 — KI-Badge garantieren)
+            $item = ['id'=>$p->id,'user_id'=>$p->user_id,'content'=>$p->content,'image_url'=>$p->image_url,'media_url'=>$p->media_url,'media_type'=>$p->media_type,'likes_count'=>(int)$p->likes_count,'comments_count'=>(int)$p->comments_count,'is_pinned'=>(bool)$p->is_pinned,'is_ai_generated'=>(int)($p->is_ai_generated ?? 0),'created_at'=>$p->created_at,'is_mine'=>(int)$p->user_id===(int)$user->sub,'liked_by_me'=>isset($myReactions[$p->id]),'my_reaction'=>$myReactions[$p->id]??null,'reaction_counts'=>$reactionCounts[$p->id]??[],'author'=>['name'=>$authorName,'avatar'=>$authorAvatar,'role'=>$p->author_role,'id'=>$p->user_id]];
             if ($isAdmin) { $item['moderation_status'] = $p->moderation_status; $item['quality_score'] = $p->quality_score; }
             // v3.6: Event-Metadaten aufloesen, damit Frontend (GLEventUI.enrichCards) den Termin-Banner + RSVP-Buttons rendern kann
             $event = $this->resolveEvent($p->metadata ?? null);
