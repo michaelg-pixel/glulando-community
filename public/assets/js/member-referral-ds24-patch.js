@@ -1,5 +1,7 @@
 /**
- * glulando SPA — Werbelink DS24-Provision Patch v2.0
+ * glulando SPA — Werbelink DS24-Provision Patch v2.1
+ * v2.1: Superadmin-Ausschluss entfernt (Button erschien nicht beim Testen
+ *       der eigenen Community als SuperAdmin).
  * v2.0: Dockt am "Mein Werbelink"-Widget (my_referral) an, NICHT an einer
  *       /referral-Seite (die es im Member-Flow nicht gibt). Fuegt einen
  *       "Provision aktivieren"-Button in die Widget-Karte und oeffnet ein
@@ -180,7 +182,7 @@
 
     // Boot: Status laden, dann periodisch Buttons injizieren.
     var boot = setInterval(function () {
-        if (typeof State !== 'undefined' && State.user && State.user.role !== 'superadmin') {
+        if (typeof State !== 'undefined' && State.user) {
             clearInterval(boot);
             injectCSS();
             loadStatus(false).then(function () {
