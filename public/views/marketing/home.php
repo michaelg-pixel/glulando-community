@@ -23,21 +23,21 @@ $launchDate = '2026-06-10T20:00:00+02:00';
         <div style="font-size:12.5px;color:var(--mute);margin-top:10px;font-weight:600">10. Juni 2026 · 20:00 Uhr · Genesis-Launch</div>
       </div>
 
-      <!-- VIDEO DUMMY -->
+      <!-- HERO VIDEO -->
       <div data-reveal data-reveal-delay="3" style="max-width:720px;margin:36px auto 0">
-        <div style="border-radius:16px;overflow:hidden;box-shadow:var(--shadow-strong);background:#fff;border:1px solid var(--border-2);position:relative;aspect-ratio:16/9;cursor:pointer" onmouseover="this.querySelector('.vd-play').style.transform='scale(1.08)'" onmouseout="this.querySelector('.vd-play').style.transform=''">
-          <div style="position:absolute;inset:0;background:radial-gradient(circle at 50% 50%,var(--gold-bg-strong),transparent 65%),linear-gradient(135deg,#fafaf7,#f0ede5)"></div>
-          <div style="position:absolute;inset:0;display:grid;place-items:center">
-            <div style="text-align:center;padding:0 20px">
-              <div class="vd-play" style="width:80px;height:80px;border-radius:50%;background:var(--gold);display:grid;place-items:center;margin:0 auto 16px;box-shadow:0 16px 40px -10px rgba(232,201,122,.7);transition:transform .3s">
-                <svg width="30" height="30" viewBox="0 0 24 24" fill="#0f0f0f"><polygon points="6 3 20 12 6 21 6 3"/></svg>
-              </div>
-              <div style="font-size:17px;font-weight:700;color:var(--ink);margin-bottom:4px">Glulando in 90 Sekunden</div>
-              <div style="font-size:13px;color:var(--mute)">Demo-Video folgt vor Launch · Setup · KI-Experten · Auto-Posts</div>
-            </div>
-          </div>
-          <div style="position:absolute;top:12px;right:12px;background:rgba(15,15,15,.85);color:#fff;padding:4px 10px;border-radius:6px;font-size:11px;font-weight:700;letter-spacing:.5px;text-transform:uppercase">Bald verfügbar</div>
+        <div style="border-radius:16px;overflow:hidden;box-shadow:var(--shadow-strong);background:#0f0f0f;border:1px solid var(--border-2);position:relative;aspect-ratio:16/9">
+          <video
+            controls
+            preload="metadata"
+            playsinline
+            poster="/uploads/glulando-90s-poster.jpg"
+            style="width:100%;height:100%;display:block;object-fit:cover;background:#0f0f0f"
+            aria-label="Glulando in 90 Sekunden">
+            <source src="/uploads/glulando-90s.mp4" type="video/mp4">
+            Dein Browser unterstützt kein Video. <a href="/uploads/glulando-90s.mp4">Video herunterladen</a>.
+          </video>
         </div>
+        <div style="font-size:13px;color:var(--mute);margin-top:12px;text-align:center;font-weight:600">Glulando in 90 Sekunden · Setup · KI-Experten · Auto-Posts</div>
       </div>
     </div>
 
