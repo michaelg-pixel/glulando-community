@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando - SuperAdmin Routes v18.7
+ * glulando - SuperAdmin Routes v18.8
+ * v18.8 08.06.2026: + POST /billing/transactions/bulk-delete (mehrere
+ *      Finance-Eintraege auf einmal loeschen, SuperAdminBillingBulkController).
  * v18.7 30.05.2026: + GET /member-logins/{userId} (Detail-Nachweis: alle Logins
  *      eines Users + DS24-Order-Daten, MemberLoginLogController::detail).
  * v18.6 30.05.2026: + GET /member-logins (Login-Nachweis Mitgliederbereich,
@@ -32,6 +34,7 @@ use Glulando\Controllers\SuperAdminCreditCostController;
 use Glulando\Controllers\SuperAdminMailjetController;
 use Glulando\Controllers\SuperAdminMailStatsController;
 use Glulando\Controllers\SuperAdminBillingExtController;
+use Glulando\Controllers\SuperAdminBillingBulkController;
 use Glulando\Controllers\SuperAdminUpsellController;
 use Glulando\Controllers\CustomDomainController;
 use Glulando\Controllers\BillingController;
@@ -164,6 +167,8 @@ return function ($router) {
         $r->get('/billing/revenue', [BillingController::class, 'revenue']);
         $r->post('/billing/activate', [BillingController::class, 'manualActivate']);
         $r->get('/billing/plans', [BillingController::class, 'availablePlans']);
+        // v18.8: Bulk-Delete VOR der {id}-Wildcard-Route registrieren.
+        $r->post('/billing/transactions/bulk-delete', [SuperAdminBillingBulkController::class, 'bulkDelete']);
         $r->delete('/billing/transactions/{id}', [BillingController::class, 'deleteTransaction']);
 
         $r->get('/billing/product-mappings', [SuperAdminBillingExtController::class, 'productMappings']);
