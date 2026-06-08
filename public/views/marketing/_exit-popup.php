@@ -2,7 +2,7 @@
 /**
  * Exit-Intent Popup für /sale
  * Lockt austrittswillige User in die kostenlose Community.
- * v1.3 — kompletter Header-Titel in Gold-Gradient
+ * v1.4 — Community-Name: KI Affiliate Club
  */
 $communityUrl = 'https://community.glulando.de/register?ref=sale_exit';
 ?>
@@ -53,7 +53,7 @@ $communityUrl = 'https://community.glulando.de/register?ref=sale_exit';
     <h3 id="gxPopTitle">Bevor du gehst — <b>schau dir an, wie's funktioniert.</b></h3>
   </div>
   <div class="gx-pop-bd">
-    <p class="gx-pop-sub">Tritt der <b>Glulando-Insider-Community</b> bei. Komplett kostenlos. Du siehst die KI-Verkaufsmaschine live in Aktion — bevor du etwas kaufst.</p>
+    <p class="gx-pop-sub">Tritt dem <b>KI Affiliate Club</b> bei. Komplett kostenlos. Du siehst die KI-Verkaufsmaschine live in Aktion — bevor du etwas kaufst.</p>
     <ul class="gx-pop-list">
       <li><b>Gratis Videokurse</b> — Nischenwahl, Traffic, KI-Setup</li>
       <li><b>Insider-Strategien</b> die nirgendwo anders zu finden sind</li>
