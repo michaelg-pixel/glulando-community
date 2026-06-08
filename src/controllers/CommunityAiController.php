@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Community AI Controller v3.1
+ * glulando.de — Community AI Controller v3.2
+ * v3.2 (2026-06-08): LITE-FIX improveText() — Credit-Check + deductWebapp
+ *      entfernt. Im Lifetime/Flat-Modell gibt es keine Credits mehr; der alte
+ *      402-Check ("Nicht genug Credits") blockierte den KI-Verbessern-Button im
+ *      Member-Composer (Tenant-Community) und loeste vorne "KI-Fehler" aus.
+ *      Verhalten jetzt wie autopost: kein Credit-Gate.
  * v3.1 (2026-05-30): + CommunityEventContextService in buildAiReply + buildAiComment.
  *      Bei Event-/Termin-Fragen werden ECHTE kommende Events aus dem Kalender in
  *      den Prompt gegeben → keine Termin-Halluzination mehr ("kein Event" /
@@ -127,9 +132,7 @@ class CommunityAiController
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
         $text = trim($input['text'] ?? ''); $linkedType = $input['linked_type'] ?? null; $linkedName = $input['linked_name'] ?? null;
         if (empty($text) && empty($linkedName)) { Response::error('Text erforderlich.', 422); return; }
-        $credits = new CreditService();
-        $cost = $credits->getCost('community_post_improve', $webapp->id);
-        if (!$credits->webappHasCredits($webapp->id, $cost)) { Response::error("Nicht genug Credits ({$cost}).", 402); return; }
+        // v3.2: Kein Credit-Gate mehr (Lifetime/Flat-Modell).
         $typeLabels = ['course'=>'Videokurs','webinar'=>'Webinar','vsl'=>'VSL','coaching'=>'Group Coaching'];
         if ($linkedName && !$text) { $prompt = "Schreibe einen engagierenden Community-Post fuer meinen " . ($typeLabels[$linkedType]??$linkedType) . " \"{$linkedName}\". Neugier wecken, CTA, Hashtags. NUR Post-Text."; }
         elseif ($linkedName && $text) { $prompt = "Verbessere diesen Post fuer " . ($typeLabels[$linkedType]??$linkedType) . " \"{$linkedName}\". Klarer, engagierender, CTA+Hashtags. NUR Text:\n\n{$text}"; }
@@ -138,10 +141,9 @@ class CommunityAiController
             $ai = new AiService(); $model = $ai->resolveModel($webapp->id, 'coaching');
             $result = $ai->chat('Du bist ein Community-Experte. Authentische Posts. Duzen.', [['role'=>'user','content'=>$prompt]], $model, $webapp->id, 0.8);
             $improved = trim($result['content'] ?? '');
-        } catch (\Throwable $e) { Response::error('KI nicht verfuegbar.', 503); return; }
+        } catch (\Throwable $e) { error_log("[CommunityAi] improveText: " . $e->getMessage()); Response::error('KI nicht verfuegbar.', 503); return; }
         if (empty($improved)) { Response::error('KI konnte nichts generieren.', 500); return; }
-        try { $newBalance = $credits->deductWebapp($webapp->id, 'community_post_improve', 'KI Post-Verbesserung'); } catch (\Throwable $e) {}
-        Response::success(['improved_text'=>$improved,'credits_used'=>$cost,'balance'=>$newBalance??null], 'Text verbessert.');
+        Response::success(['improved_text'=>$improved], 'Text verbessert.');
     }
 
     public function replyToComment(array $params): void
