@@ -1,19 +1,23 @@
 <?php
 /**
- * glulando.de — SitemapController v1.2
+ * glulando.de — SitemapController v1.3
  *
  * Dynamische XML-Sitemap + robots.txt für die SEO-Ratgeber-Seiten und das
  * öffentliche Community-Schaufenster. Kein statisches File — live gerendert,
  * Cloudflare cached. Wird aus public/index.php dispatcht (nur glulando.de).
  *
  *   GET /sitemap.xml   → Ratgeber-Seiten + Silo-Hubs + Kern + Tools +
- *                        öffentliche Community-Hubs/Posts (nur indexierbare)
+ *                        öffentliche Community-Hubs (nur indexierbare)
  *   GET /robots.txt    → erlaubt alles, verweist auf Sitemap
  *
+ * v1.3 08.06.2026: Einzelne KI-Community-Posts NICHT mehr in die Sitemap.
+ *       Grund: dünner KI-Content verbrennt auf junger Low-Authority-Domain
+ *       das Crawl-Budget ("Gefunden – nicht indexiert"), Google kommt nicht
+ *       zu den hochwertigen /ratgeber/-Seiten. Nur Community-Hubs bleiben.
+ *       Einzelposts bleiben über /c/-Routing + interne Hub-Links crawlbar,
+ *       werden aber nicht aktiv zur Indexierung gepusht.
  * v1.2 26.05.2026: + Öffentliche Community-Schaufenster. Nur Communities mit
- *       public_indexable=1 (Aktivitäts-Schwelle erreicht) — sonst stünden
- *       noindex-Seiten in der Sitemap. Hub /c/{tenant} + einzelne öffentliche
- *       Posts /c/{tenant}/{id}-{slug}. visibility='public', id<>1.
+ *       public_indexable=1 (Aktivitäts-Schwelle erreicht).
  * v1.1 23.05.2026: + Gratis-Tools (public/tools/*.html) per glob automatisch.
  *
  * Bei jedem Publish einer Seite ist sie sofort in der Sitemap (kein Rebuild).
@@ -87,9 +91,12 @@ class SitemapController
             }
         }
 
-        // ── Öffentliches Community-Schaufenster (NUR indexierbare Communities) ──
-        // public_indexable=1 = Aktivitäts-Schwelle erreicht. noindex-Communities
-        // bleiben bewusst draußen, sonst Widerspruch zur robots-Direktive.
+        // ── Öffentliches Community-Schaufenster (NUR Hubs, NUR indexierbare) ──
+        // public_indexable=1 = Aktivitäts-Schwelle erreicht. Einzelne KI-Posts
+        // stehen bewusst NICHT mehr in der Sitemap (v1.3): dünner Content würde
+        // auf junger Domain das Crawl-Budget verbrennen und die Indexierung der
+        // hochwertigen /ratgeber/-Seiten verzögern. Posts bleiben über die
+        // Hub-Seiten intern verlinkt und damit für Google erreichbar.
         $pubCommunities = $this->db->query(
             "SELECT id, subdomain, public_indexable_at FROM webapps
              WHERE status = 'active' AND visibility = 'public'
@@ -103,28 +110,6 @@ class SitemapController
                 'pri'  => '0.6',
                 'freq' => 'daily',
                 'mod'  => $c->public_indexable_at,
-            ];
-        }
-
-        // Einzelne öffentliche Posts dieser Communities
-        $cPosts = $this->db->query(
-            "SELECT p.id, p.public_slug, p.content, p.created_at, w.subdomain
-             FROM posts p
-             JOIN webapps w ON w.id = p.webapp_id
-             WHERE p.is_public = 1 AND p.archived_at IS NULL
-               AND p.moderation_status = 'approved'
-               AND w.status = 'active' AND w.visibility = 'public'
-               AND w.public_indexable = 1 AND w.id <> ?
-             ORDER BY p.created_at DESC LIMIT 40000",
-            [self::EXCLUDED_WEBAPP_ID]
-        );
-        foreach (($cPosts ?: []) as $p) {
-            $slug = $p->public_slug ?: CommunityPublicController::slugify((string)$p->content);
-            $urls[] = [
-                'loc'  => self::BASE . '/c/' . rawurlencode($p->subdomain) . '/' . (int)$p->id . '-' . rawurlencode($slug),
-                'pri'  => '0.5',
-                'freq' => 'weekly',
-                'mod'  => $p->created_at,
             ];
         }
 
