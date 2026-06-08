@@ -1,5 +1,5 @@
 /**
- * admin-root-redirect-patch.js v1.0
+ * admin-root-redirect-patch.js v1.1
  *
  * BUG: Nach Login eines Admins erschien kurzzeitig (bis manuellem Refresh) die
  *      ALTE PageAdmin aus app.js — "Admin Dashboard" mit Credits-KPIs,
@@ -21,6 +21,15 @@
  *  2) Initialer Pfad /admin -> sofort umleiten.
  *  3) Erkennt die alte PageAdmin (#admin-area bzw. .kpi-grid ohne #ah-wrap)
  *     auf JEDEM Pfad und re-resolved nach /admin/home.
+ *
+ * v1.1 08.06.2026: FIX Fehlausloesung auf /superadmin/*-Seiten.
+ *      Die SuperAdmin-Finance-Seite (superadmin-finance-tabs.js v2.0) rendert
+ *      eine .kpi-grid (MRR/ARR/Umsatz/Kunden) OHNE #ah-wrap. Der Watchdog in
+ *      isOldPageAdmin() interpretierte das faelschlich als "alte PageAdmin"
+ *      und navigierte beim Reload nach /admin/home -> man landete statt auf
+ *      /superadmin/finance im Admin-Dashboard. Jetzt: Watchdog feuert nur noch
+ *      auf echten Admin-Pfaden; /superadmin/* (und alle Nicht-/admin-Pfade)
+ *      sind ausgenommen. Die .kpi-grid-Heuristik gilt nur noch fuer /admin*.
  *
  * MUSS NACH boot-final-resolve.js geladen werden (letztes Script), damit der
  * dortige Router.navigate-Hook bereits aktiv ist.
@@ -45,9 +54,21 @@
         go();
     }
 
-    // 3) Erkennt die alte PageAdmin (Credits-Dashboard) auf beliebigem Pfad.
+    /* v1.1: Watchdog NUR auf echten Admin-Pfaden. Auf /superadmin/* und allen
+       anderen Pfaden ist die alte PageAdmin nie das Ziel -> nicht eingreifen.
+       Verhindert die Fehlausloesung durch legitime .kpi-grids (z.B. Finance). */
+    function pathAllowsWatchdog(){
+        var p = location.pathname || '';
+        // /superadmin* explizit ausschliessen.
+        if (p.indexOf('/superadmin') === 0) return false;
+        // Nur auf /admin* ueberhaupt nach der alten PageAdmin suchen.
+        return p.indexOf('/admin') === 0;
+    }
+
+    // 3) Erkennt die alte PageAdmin (Credits-Dashboard) — aber nur auf /admin*.
     //    Alt: #admin-area ODER (.kpi-grid ohne #ah-wrap). Neu: #ah-wrap.
     function isOldPageAdmin(){
+        if (!pathAllowsWatchdog()) return false;
         var pc = document.getElementById('page-content');
         if (!pc) return false;
         var hasNew = pc.querySelector('#ah-wrap') !== null;
@@ -87,5 +108,5 @@
         if (tries >= 25) clearInterval(iv); // ~5s (25 x 200ms)
     }, 200);
 
-    console.log('[AdminRootRedirect] v1.0 geladen');
+    console.log('[AdminRootRedirect] v1.1 geladen');
 })();
