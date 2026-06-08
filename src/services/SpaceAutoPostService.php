@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — Space Auto-Post Service v1.8
+ * glulando.de — Space Auto-Post Service v1.9
+ * v1.9 (2026-06-08): run()-Query schliesst webapp_id=1 (SuperAdmin Insider-
+ *      Community) aus -> AND sc.webapp_id <> 1. Geschaeftsregel: webapp_id=1
+ *      wird IMMER von automatisierten Operationen ausgenommen, die auf
+ *      Tenant-Communities zielen. Bisher liefen Space-Auto-Posts auch in der
+ *      eigenen Insider-Community (Space "Templates & Tools" etc.). Nur diese
+ *      eine WHERE-Bedingung ergaenzt, sonst identisch zu v1.8.
  * v1.8 (2026-06-07): AdvertLabelEnforcer::enforce() mit $webappId aufgerufen ->
  *      v1.3/v1.4 autoLinkNamedResources() greift jetzt auch fuer Space-Auto-Posts:
  *      nennt ein KI-Experte einen echten Resource-Titel ohne Link, wird der
@@ -67,6 +73,7 @@ class SpaceAutoPostService
              FROM community_space_ai_config sc
              JOIN community_spaces s ON s.id = sc.space_id
              WHERE sc.autopost_enabled = 1
+               AND sc.webapp_id <> 1
                AND s.status = 'active'
                AND COALESCE(s.is_archived, 0) = 0"
         );
