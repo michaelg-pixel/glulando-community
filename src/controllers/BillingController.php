@@ -1,6 +1,15 @@
 <?php
 /**
- * glulando.de — Billing Controller v3.13
+ * glulando.de — Billing Controller v3.14
+ * v3.14 08.06.2026: FIX SuperAdmin/Finance zeigte bei vielen Transaktionen
+ *       0,00 € als Betrag. Ursache: DS24 liefert im IPN haeufig
+ *       amount_brutto="0.00" (v.a. Test-/Gutschein-Kaeufe) und
+ *       billing_amount/amount sind null -> revenue() rechnete 0. Jetzt:
+ *       neue Preis-Map $productPrices (Brutto-€ je DS24-Product-ID) +
+ *       Helper priceForProduct(). In revenue() greift der Map-Preis als
+ *       Fallback, wenn der IPN-Betrag <= 0 ist — fuer Einzel-Transaktionen
+ *       UND fuer die Lifetime-Revenue-Summe. IPN-Verarbeitung selbst
+ *       UNVERAENDERT (nur Anzeige-Berechnung).
  * v3.13 04.06.2026: FIX DS24-IPN-Verzoegerung/Retry-Schuebe. Der Webhook
  *       quittierte erst NACH der kompletten Service-Kette (Community/Space/
  *       Course/WpPlugin/Founders) + Mailversand + Audit-Insert mit 200 OK.
@@ -83,6 +92,20 @@ class BillingController
         'enterprise' => ['price' => 199, 'yearly' => 1990, 'limit' => 9999, 'credits' => 10000],
     ];
 
+    /**
+     * v3.14: Bekannte DS24-Brutto-Preise je Product-ID. Greift NUR als
+     * Anzeige-Fallback in revenue(), wenn der IPN keinen Betrag liefert
+     * (amount_brutto="0.00"/leer). Hier ergaenzen, sobald weitere Produkte
+     * verkauft werden. Wert = Brutto-€.
+     */
+    private array $productPrices = [
+        '693089' => 599.00, // Glulando - Haupt (Lifetime)
+        '696629' => 297.00, // Glulando JZ (Haupt-Variante)
+        '696630' => 599.00, // Glulando JZ plus 3 Communitys
+        '696631' => 749.00, // Glulando JZ plus 5 Communitys
+        '487892' => 199.00, // Glulando Kurs Member System
+    ];
+
     private array $planFeatures = [
         'starter' => [
             'community_feed' => true, 'video_courses' => true, 'webinars' => true,
@@ -111,6 +134,23 @@ class BillingController
     ];
 
     public function __construct() { $this->db = Database::getInstance(); }
+
+    /**
+     * v3.14: Ermittelt den anzuzeigenden Betrag einer Transaktion.
+     * Bevorzugt den vom IPN gelieferten Betrag; ist dieser <= 0 (z.B.
+     * DS24 schickt amount_brutto="0.00"), greift der hinterlegte
+     * Produkt-Preis aus $productPrices. Liefert 0.0, wenn beides fehlt.
+     */
+    private function priceForProduct(array $v): float
+    {
+        $ipnAmount = (float)($v['amount_brutto'] ?? $v['billing_amount'] ?? $v['amount'] ?? 0);
+        if ($ipnAmount > 0) return $ipnAmount;
+        $pid = (string)($v['product_id'] ?? '');
+        if ($pid !== '' && isset($this->productPrices[$pid])) {
+            return (float)$this->productPrices[$pid];
+        }
+        return 0.0;
+    }
 
     public function createCheckout(): void
     {
@@ -854,8 +894,8 @@ class BillingController
         $lifetime = 0.0; $uniqueCustomers = [];
         foreach ($paymentRows as $r) {
             $v = $this->decodeJson($r->new_value);
-            $amt = (float)($v['amount_brutto'] ?? $v['billing_amount'] ?? 0);
-            $lifetime += $amt;
+            // v3.14: Map-Preis-Fallback, wenn IPN keinen Betrag liefert.
+            $lifetime += $this->priceForProduct($v);
             $email = strtolower(trim((string)($v['email'] ?? '')));
             if ($email !== '') $uniqueCustomers[$email] = true;
         }
@@ -879,7 +919,8 @@ class BillingController
                 'email'       => $v['email'] ?? '',
                 'plan'        => $v['product_name'] ?? $v['product_name_intern'] ?? $event ?: '—',
                 'product_id'  => $v['product_id'] ?? '',
-                'amount'      => (float)($v['amount_brutto'] ?? $v['billing_amount'] ?? 0),
+                // v3.14: Map-Preis-Fallback, wenn IPN keinen Betrag liefert.
+                'amount'      => $this->priceForProduct($v),
                 'currency'    => $v['currency'] ?? 'EUR',
                 'status'      => $status,
                 'order_id'    => $v['order_id'] ?? '',
@@ -893,7 +934,8 @@ class BillingController
             $ev = (string)($v['event'] ?? '');
             if ($ev !== 'payment' && $ev !== 'subscription_payment') continue;
             $d = (string)$r->d;
-            $byDay[$d] = ($byDay[$d] ?? 0) + (float)($v['amount_brutto'] ?? 0);
+            // v3.14: Map-Preis-Fallback auch im 30-Tage-Chart.
+            $byDay[$d] = ($byDay[$d] ?? 0) + $this->priceForProduct($v);
         }
         $chart = [];
         for ($i = 29; $i >= 0; $i--) {
