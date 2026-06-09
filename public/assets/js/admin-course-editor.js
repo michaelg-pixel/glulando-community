@@ -1,5 +1,9 @@
 /**
- * glulando — Admin Course Editor v1.4
+ * glulando — Admin Course Editor v1.5
+ * v1.5: Video-URL-Feld akzeptiert jetzt auch Bunny-Stream-Links
+ *       (player.mediadelivery.net/play/{lib}/{guid}). Der Player wandelt sie
+ *       automatisch in die Embed-Form um (siehe member-course-player.js v3.8).
+ *       Nur Label/Placeholder-Hinweis angepasst — keine Logik-Aenderung.
  * v1.4: + Datei-Anhang pro Lektion (PDF, max 20 MB). Nutzt vorhandenen
  *       /admin/resources/upload-Endpoint, speichert resource_id + resource_name
  *       an der Lektion. Member laden die Datei via /resources/{id}. Mobile-optimiert.
@@ -242,8 +246,9 @@ Router.add('/admin/courses/{id}/edit', async function PageAdminCourseEditor(para
             <h3 style="margin:0 0 12px">${isEdit ? '✏️ Lektion bearbeiten' : '＋ Neue Lektion'}</h3>
             <div class="form-group"><label class="form-label">Titel *</label>
                 <input class="form-input" id="lm-title" value="${H.esc(lesson?.title || '')}" placeholder="z.B. Schritt 1 — Setup" maxlength="255"></div>
-            <div class="form-group"><label class="form-label">Video-URL <span class="text-xs text-muted">(YouTube/Vimeo/Loom)</span></label>
-                <input class="form-input" id="lm-url" value="${H.esc(lesson?.video_url || '')}" placeholder="https://www.youtube.com/watch?v=..."></div>
+            <div class="form-group"><label class="form-label">Video-URL <span class="text-xs text-muted">(YouTube/Vimeo/Loom/Bunny)</span></label>
+                <input class="form-input" id="lm-url" value="${H.esc(lesson?.video_url || '')}" placeholder="YouTube-Link oder Bunny: https://player.mediadelivery.net/play/...">
+                <p class="text-xs text-muted" style="margin:4px 0 0">Bunny-Stream: einfach den Link aus dem Bunny-Dashboard einfügen (player.mediadelivery.net/play/...) — wird automatisch eingebettet.</p></div>
             <div class="form-group"><label class="form-label">Beschreibung</label>
                 <textarea class="form-textarea" id="lm-desc" rows="3">${H.esc(lesson?.description || '')}</textarea></div>
             <div class="form-group"><label class="form-label">Thumbnail-URL</label>
