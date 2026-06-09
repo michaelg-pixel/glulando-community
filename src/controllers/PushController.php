@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Push Controller v3.1 (Lite)
+ * glulando.de — Push Controller v3.2 (Lite)
+ * v3.2: Free-Tageslimit-Fallback fuer manuelle Broadcasts von 1 auf 3 angehoben
+ *       (FREE_PUSH_PER_DAY=3). Nicht-Kaeufer duerfen jetzt 3 Broadcasts/Tag.
+ *       Override via platform_settings 'lite_free_push_per_day' weiterhin moeglich
+ *       (aktuell auf 3 gesetzt).
  * v3.1: FIX — makeAbsolute() prüfte case-sensitiv auf 'http://'/'https://'.
  *       Eingaben wie 'HTTPS://eBay.de' (Großschreibung / führende Leerzeichen)
  *       rutschten durch -> wurden als relativ behandelt -> Base-URL wurde
@@ -16,7 +20,7 @@
  *       sendet via PushService::sendToSegment. 'all' = unveraendert sendToWebApp.
  * v2.8: broadcast() Entitlement-Gate. Nicht-Kaeufer des Upgrades
  *       'unlimited_push_notifications' (DS24 676607) duerfen pro Tag nur
- *       lite_free_push_per_day Broadcasts senden (platform_settings, Default 1).
+ *       lite_free_push_per_day Broadcasts senden (platform_settings, Default 3).
  *       Kaeufer (FeatureService::hasPurchased) senden unbegrenzt. Limit-Antwort:
  *       HTTP 200 {sent:0,failed:0,blocked:true,upgrade_required:true,...}.
  * v2.7: generateImage uebergibt $watermark=true an ImageService — Push-Bilder
@@ -45,7 +49,7 @@ class PushController
     /** DS24-Upgrade-Feature fuer unbegrenzte Push-Nachrichten */
     private const UNLIMITED_FEATURE = 'unlimited_push_notifications';
     /** Default-Tageslimit fuer Nicht-Kaeufer (ueberschreibbar via platform_settings) */
-    private const FREE_PUSH_PER_DAY = 1;
+    private const FREE_PUSH_PER_DAY = 3;
 
     public function __construct()
     {
