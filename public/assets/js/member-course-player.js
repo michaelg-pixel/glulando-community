@@ -1,5 +1,13 @@
 /**
- * glulando — Member Course Player v3.7
+ * glulando — Member Course Player v3.8
+ *
+ * v3.8: Bunny-Stream Unterstuetzung erweitert. Bisher wurde nur die fertige
+ *       Embed-URL (iframe.mediadelivery.net) erkannt. Jetzt wird auch die
+ *       Share-/Vorschau-URL aus dem Bunny-Dashboard akzeptiert:
+ *         https://player.mediadelivery.net/play/{libraryId}/{videoGuid}
+ *       Sie wird automatisch in die korrekte Embed-URL umgewandelt:
+ *         https://iframe.mediadelivery.net/embed/{libraryId}/{videoGuid}
+ *       Admins koennen also den Link direkt aus Bunny einfuegen.
  *
  * v3.7: Begleitmaterial-Download nutzt jetzt resource_id (Lektion-Datei aus
  *       dem Resource-System) -> Link auf /resources/{id}. Vorher pruefte der
@@ -173,7 +181,20 @@ async function PageCoursePlayer(params, el) {
         if (btn) btn.disabled = false;
     }
 
-    function renderVideo(url) {
+    /* v3.8: Bunny Share-/Vorschau-URL in Embed-URL umwandeln.
+       player.mediadelivery.net/play/{lib}/{guid} -> iframe.mediadelivery.net/embed/{lib}/{guid}
+       Query-Parameter (falls vorhanden) bleiben erhalten. */
+    function normalizeVideoUrl(url) {
+        if (!url) return url;
+        const m = url.match(/player\.mediadelivery\.net\/play\/(\d+)\/([0-9a-fA-F-]+)(\?[^#]*)?/);
+        if (m) {
+            return 'https://iframe.mediadelivery.net/embed/' + m[1] + '/' + m[2] + (m[3] || '');
+        }
+        return url;
+    }
+
+    function renderVideo(rawUrl) {
+        const url = normalizeVideoUrl(rawUrl);
         const wrap = 'position:relative;width:100%;aspect-ratio:16/9;background:#000;border-radius:12px;overflow:hidden;box-shadow:0 4px 16px rgba(0,0,0,.12)';
         if (!url) return '<div style="' + wrap + ';display:flex;align-items:center;justify-content:center;color:#9ca3af;font-size:14px">📺 Kein Video verfügbar</div>';
         const ap = autoplay ? '1' : '0';
