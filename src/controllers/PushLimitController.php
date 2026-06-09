@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Push Limit Status Controller v1.1 (Lite)
+ * glulando.de — Push Limit Status Controller v1.2 (Lite)
  * Liefert dem /admin/push-Frontend den aktuellen Broadcast-Limit-Status,
  * damit Nicht-Kaeufer einen Hinweis + Upgrade-CTA sehen:
  *  - purchased : Tenant hat 'unlimited_push_notifications' (DS24 676607) frei
@@ -11,6 +11,9 @@
  *  - email : v1.1 — E-Mail des eingeloggten Admins. Das Frontend zeigt damit
  *    den Hinweis "beim Kauf DIESE E-Mail verwenden", denn der DS24-IPN matcht
  *    den Kauf ueber die E-Mail auf den Admin-Account (sonst pending_signup).
+ * v1.2: Default-Tageslimit-Fallback von 1 auf 3 angehoben (FREE_PUSH_PER_DAY=3),
+ *    konsistent mit PushController. Override via platform_settings
+ *    'lite_free_push_per_day' (aktuell auf 3 gesetzt).
  * Eigener schlanker Controller statt Aenderung am grossen PushController.
  */
 
@@ -22,7 +25,7 @@ use Glulando\Core\Database;
 class PushLimitController
 {
     private const UNLIMITED_FEATURE = 'unlimited_push_notifications';
-    private const FREE_PUSH_PER_DAY = 1;
+    private const FREE_PUSH_PER_DAY = 3;
 
     private function resolveTenantId(): int
     {
