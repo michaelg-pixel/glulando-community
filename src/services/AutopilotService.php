@@ -1,6 +1,20 @@
 <?php
 /**
- * glulando.de — Autopilot Service v1.2
+ * glulando.de — Autopilot Service v1.3
+ * v1.3 (2026-06-11): FIX Wochentag-Zeitplan. createFeedPost() pruefte NUR
+ *      feed_posts_per_week + Budget, aber NIE den Wochentag-Zeitplan aus
+ *      community_ai_config.autopost_days. Folge: Autopilot-Feed-Posts liefen
+ *      um 9/13/17 Uhr an JEDEM Tag — auch an Tagen, die der Admin im AutoPost-
+ *      Zeitplan (community-autopost UI) bewusst deaktiviert hatte (z.B. Do).
+ *      Der reguläre CommunityAutoPostController respektiert autopost_days
+ *      bereits korrekt; der Autopilot-Pfad lief parallel daran vorbei.
+ *      Fix: respectsAutopostSchedule() prueft date('N') gegen autopost_days
+ *      (gleiche Logik wie CommunityAutoPostController::cronAutoPost). Wenn
+ *      AutoPost aktiv ist und der heutige Wochentag nicht freigegeben ist,
+ *      wird kein Feed-Post erstellt. Ist community_ai_config nicht vorhanden
+ *      oder autopost_enabled=0, bleibt das alte Verhalten (Autopilot postet
+ *      nach eigener Quota) — kein Regress fuer Communities ohne AutoPost.
+ *      Nur createFeedPost() um einen frühen Guard erweitert, sonst identisch.
  * v1.2 (2026-05-29): + AiPostQualityFilter::passes() vor INSERT in
  *      createFeedPost(). Blockt KI-Posts ohne Substanz wie inhaltsleere
  *      Marketing-Header. Greift fuer den 9/13/17-Uhr Autopilot-Lauf.
@@ -89,15 +103,47 @@ class AutopilotService
     }
 
     /**
+     * v1.3: Prueft, ob heute laut AutoPost-Zeitplan (community_ai_config.
+     * autopost_days) gepostet werden darf. Gleiche Logik wie
+     * CommunityAutoPostController::cronAutoPost (date('N'): Mo=1 .. So=7).
+     *
+     * Rueckgabe:
+     *   true  -> heute erlaubt ODER AutoPost ist nicht aktiv (kein Zeitplan,
+     *            dann gilt nur die Autopilot-Quota -> altes Verhalten).
+     *   false -> AutoPost aktiv, aber heutiger Wochentag nicht freigegeben.
+     */
+    private function respectsAutopostSchedule(int $wid): bool
+    {
+        $cfg = $this->db->queryOne(
+            "SELECT autopost_enabled, autopost_days FROM community_ai_config WHERE webapp_id = ?",
+            [$wid]
+        );
+        // Kein AutoPost konfiguriert/aktiv -> Autopilot laeuft nach eigener Quota.
+        if (!$cfg || (int)$cfg->autopost_enabled !== 1) return true;
+
+        $days = array_filter(array_map('intval', explode(',', (string)($cfg->autopost_days ?: ''))));
+        // Leere Tagesliste = nie posten (defensiv: kein Tag freigegeben).
+        if (empty($days)) return false;
+
+        $today = (int)date('N'); // 1=Mo .. 7=So
+        return in_array($today, $days, true);
+    }
+
+    /**
      * Cron: Autopilot-Feed-Post erstellen (aus RAG).
      * Max X pro Woche laut Config.
      * v1.1: is_ai_generated=1 + KI-Expert-Author + metadata.type='autopilot_feed'.
      * v1.2: + AiPostQualityFilter vor INSERT.
+     * v1.3: + Wochentag-Guard gegen community_ai_config.autopost_days.
      */
     public function createFeedPost(int $wid, string $coachName): ?int
     {
         $config = $this->getConfig($wid);
         if (!$config || !$config->enabled || !$config->feed_posts_enabled) return null;
+
+        // v1.3: AutoPost-Wochentag-Zeitplan respektieren. Wenn der Admin heute
+        // bewusst deaktiviert hat (z.B. Do nicht in autopost_days), kein Post.
+        if (!$this->respectsAutopostSchedule($wid)) return null;
 
         $weekPosts = $this->db->queryOne(
             "SELECT COUNT(*) as cnt FROM autopilot_log WHERE webapp_id = ? AND action_type = 'feed_post' AND created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)",
