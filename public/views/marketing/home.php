@@ -1,26 +1,26 @@
 <?php
-$meta=['title'=>'Glulando — Die erste KI-Software, die 24/7 für dich verkauft · Launch 10. Juni 2026','description'=>'Die erste KI-Software, die 24/7 für dich verkauft. 10 KI-Experten posten, empfehlen, verkaufen — automatisch mit deiner DS24-ID. Du brauchst nur Traffic.','canonical'=>'https://glulando.de/','active'=>'home'];
+$meta=['title'=>'Glulando — Die erste KI-Software, die 24/7 für dich verkauft · Launch 21. Juni 2026','description'=>'Die erste KI-Software, die 24/7 für dich verkauft. 10 KI-Experten posten, empfehlen, verkaufen — automatisch mit deiner DS24-ID. Du brauchst nur Traffic.','canonical'=>'https://glulando.de/','active'=>'home'];
 require __DIR__.'/_layout-start.php';
-$launchDate = '2026-06-10T20:00:00+02:00';
+$launchDate = '2026-06-21T23:59:00+02:00';
 ?>
 <!-- HERO -->
 <section class="hero-sec">
   <div class="mesh"></div>
   <div class="container" style="position:relative;z-index:2">
     <div style="max-width:880px;margin:0 auto;text-align:center">
-      <span class="eyebrow" data-reveal><span class="dot"></span>Launch · 10. Juni 2026 · 20:00 Uhr</span>
+      <span class="eyebrow" data-reveal><span class="dot"></span>Launch-Angebot · bis 21. Juni 2026 · 23:59 Uhr</span>
       <h1 data-reveal data-reveal-delay="1">Die erste KI-Software, <span class="gold-shine">die 24/7 für dich verkauft.</span></h1>
       <p class="lead" data-reveal data-reveal-delay="2" style="margin:24px auto 0">10 KI-Experten posten, empfehlen, verkaufen — automatisch mit deiner DS24-ID. <strong>Du brauchst nur Traffic.</strong></p>
 
       <div data-reveal data-reveal-delay="3" id="countdownBox" class="countdown-box">
-        <div style="font-size:11px;font-weight:800;letter-spacing:1.2px;text-transform:uppercase;color:#8a6a1f;margin-bottom:10px">Launch in</div>
+        <div style="font-size:11px;font-weight:800;letter-spacing:1.2px;text-transform:uppercase;color:#8a6a1f;margin-bottom:10px">Angebot endet in</div>
         <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px">
           <div style="background:var(--gold-bg);border-radius:8px;padding:10px 4px"><strong id="cdD" style="display:block;font-size:24px;font-weight:900;color:var(--ink);font-variant-numeric:tabular-nums">00</strong><span style="font-size:10px;color:var(--mute);font-weight:600;letter-spacing:.4px;text-transform:uppercase">Tage</span></div>
           <div style="background:var(--gold-bg);border-radius:8px;padding:10px 4px"><strong id="cdH" style="display:block;font-size:24px;font-weight:900;color:var(--ink);font-variant-numeric:tabular-nums">00</strong><span style="font-size:10px;color:var(--mute);font-weight:600;letter-spacing:.4px;text-transform:uppercase">Std</span></div>
           <div style="background:var(--gold-bg);border-radius:8px;padding:10px 4px"><strong id="cdM" style="display:block;font-size:24px;font-weight:900;color:var(--ink);font-variant-numeric:tabular-nums">00</strong><span style="font-size:10px;color:var(--mute);font-weight:600;letter-spacing:.4px;text-transform:uppercase">Min</span></div>
           <div style="background:var(--gold-bg);border-radius:8px;padding:10px 4px"><strong id="cdS" style="display:block;font-size:24px;font-weight:900;color:var(--ink);font-variant-numeric:tabular-nums">00</strong><span style="font-size:10px;color:var(--mute);font-weight:600;letter-spacing:.4px;text-transform:uppercase">Sek</span></div>
         </div>
-        <div style="font-size:12.5px;color:var(--mute);margin-top:10px;font-weight:600">10. Juni 2026 · 20:00 Uhr · Genesis-Launch</div>
+        <div style="font-size:12.5px;color:var(--mute);margin-top:10px;font-weight:600">Launch-Angebot endet · 21. Juni 2026 · 23:59 Uhr</div>
       </div>
 
       <!-- HERO VIDEO -->
@@ -358,13 +358,13 @@ $launchDate = '2026-06-10T20:00:00+02:00';
   </div>
 </section>
 
-<!-- FINAL CTA — nur Launch-Hinweis -->
+<!-- FINAL CTA -->
 <section style="background:linear-gradient(135deg,var(--gold-bg),#fff);position:relative;overflow:hidden">
   <div class="mesh"></div>
   <div class="container" style="position:relative;z-index:2">
     <div style="max-width:720px;margin:0 auto;text-align:center">
-      <h2 data-reveal>Am 10. Juni 2026 — 20:00 Uhr — gehen wir live.<br><span class="gold-grad">Sei beim Launch dabei.</span></h2>
-      <p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 0">Glulando Lite startet am 10. Juni 2026 um 20:00 Uhr.</p>
+      <h2 data-reveal>Launch-Angebot endet am 21. Juni 2026 · 23:59 Uhr.<br><span class="gold-grad">Sichere dir jetzt den Zugang.</span></h2>
+      <p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 0">Glulando Lite ist nur bis zum 21. Juni 2026 um 23:59 Uhr zum Launch-Preis erhältlich.</p>
     </div>
   </div>
 </section>
@@ -375,7 +375,7 @@ $launchDate = '2026-06-10T20:00:00+02:00';
   const dEl=document.getElementById('cdD'),hEl=document.getElementById('cdH'),mEl=document.getElementById('cdM'),sEl=document.getElementById('cdS');
   function pad(n){return n<10?'0'+n:''+n}
   function tick(){
-    const diff=target-Date.now();if(diff<=0){const b=document.getElementById('countdownBox');if(b)b.innerHTML='<div style="font-size:14px;font-weight:700;color:#1a8c63;text-align:center">🚀 Launch ist live!</div>';return}
+    const diff=target-Date.now();if(diff<=0){const b=document.getElementById('countdownBox');if(b)b.innerHTML='<div style="font-size:14px;font-weight:700;color:#dc2626;text-align:center">⏰ Launch-Angebot abgelaufen!</div>';return}
     const d=Math.floor(diff/86400000),h=Math.floor((diff%86400000)/3600000),m=Math.floor((diff%3600000)/60000),s=Math.floor((diff%60000)/1000);
     dEl.textContent=pad(d);hEl.textContent=pad(h);mEl.textContent=pad(m);sEl.textContent=pad(s);
   }
