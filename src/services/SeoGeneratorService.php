@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — SeoGeneratorService v2.0
+ * glulando.de — SeoGeneratorService v2.1
  * Generiert eine Ratgeber-Seite (seo_pages) aus Keyword (+ optional YouTube-Video):
  *   0. Falls kein Video gesetzt: passendes aus seo_youtube_pool ziehen (Auto-Match)
  *   1. Content via Gemini (aus Transkript ODER Keyword) → strukturiertes JSON
@@ -10,6 +10,10 @@
  *   5. Passenden Freebie-Videokurs aus Bibliothek zuordnen (zusätzlich zum PDF)
  *   6. PDF-Freebie (Lead-Magnet) generieren → freebie_ref setzen
  *
+ * v2.1 11.06.2026:
+ *   - KI-Titelbild wird nach dem Speichern via AiImageTagger als KI-generiert
+ *     gekennzeichnet (EU KI-VO Art. 50): sichtbares Badge (oeffentliches Bild)
+ *     + maschinenlesbare IPTC-Metadaten. Fail-silent, beruehrt Bildlogik nicht.
  * v2.0 01.06.2026:
  *   - Einstiegs-Floskel "Du kennst das vielleicht…" aus dem System-Prompt
  *     entfernt. Sie war als Beispiel angegeben und wurde vom LLM fast immer
@@ -329,6 +333,14 @@ class SeoGeneratorService
 
             $file = "{$dir}/{$pageId}.jpg";
             if (@file_put_contents($file, $bytes) === false) { error_log("[SeoGen] Schreiben fehl p#{$pageId}"); return [null, $alt]; }
+
+            // EU KI-VO Art. 50: KI-Bild kennzeichnen — oeffentliches Bild, daher
+            // sichtbares Badge + maschinenlesbare IPTC-Metadaten. Fail-silent.
+            try {
+                AiImageTagger::tag($file, true);
+            } catch (\Throwable $e) {
+                error_log("[SeoGen] KI-Bild-Tag fehl p#{$pageId}: " . $e->getMessage());
+            }
 
             return ["/uploads/seo/{$pageId}.jpg", $alt];
         } catch (\Throwable $e) {
