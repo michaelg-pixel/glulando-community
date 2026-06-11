@@ -38,6 +38,12 @@ $launchDate = '2026-06-10T20:00:00+02:00';
           </video>
         </div>
         <div style="font-size:13px;color:var(--mute);margin-top:12px;text-align:center;font-weight:600">Glulando in 90 Sekunden · Setup · KI-Experten · Auto-Posts</div>
+        <!-- CTA BUTTON UNTER VIDEO -->
+        <div style="margin-top:24px;text-align:center">
+          <a href="https://page.funnelcockpit.com/gDhWPjAv8u2LHJtoa" target="_blank" rel="noopener" class="gl-hero-cta-btn">
+            🚀 Jetzt Glulando Live erleben — Klick hier
+          </a>
+        </div>
       </div>
     </div>
 
@@ -46,6 +52,12 @@ $launchDate = '2026-06-10T20:00:00+02:00';
       .gold-shine{background:linear-gradient(90deg,#b88a30 0%,#e8c97a 35%,#fffbe8 50%,#e8c97a 65%,#b88a30 100%);background-size:300% 100%;background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;color:transparent;animation:goldshine 8s ease-in-out infinite}
       @keyframes goldshine{0%,20%{background-position:150% 0}60%,100%{background-position:-50% 0}}
       @media(prefers-reduced-motion:reduce){.gold-shine{animation:none;background-position:0 0}}
+
+      .gl-hero-cta-btn{display:inline-block;background:linear-gradient(135deg,#1a8c63 0%,#10b981 100%);color:#fff;font-size:17px;font-weight:800;padding:16px 32px;border-radius:50px;text-decoration:none;box-shadow:0 8px 24px -6px rgba(16,185,129,.5);letter-spacing:-.01em;animation:gl-cta-pulse 2.4s ease-in-out infinite;transition:transform .2s,box-shadow .2s}
+      .gl-hero-cta-btn:hover{transform:translateY(-2px) scale(1.02);box-shadow:0 12px 32px -6px rgba(16,185,129,.65);animation:none}
+      @keyframes gl-cta-pulse{0%,100%{box-shadow:0 8px 24px -6px rgba(16,185,129,.5),0 0 0 0 rgba(16,185,129,.35)}60%{box-shadow:0 8px 24px -6px rgba(16,185,129,.5),0 0 0 10px rgba(16,185,129,0)}}
+      @media(prefers-reduced-motion:reduce){.gl-hero-cta-btn{animation:none}}
+      @media(max-width:560px){.gl-hero-cta-btn{font-size:15px;padding:14px 22px;border-radius:40px}}
 
       .hero-sec{padding:80px 0 40px;position:relative}
       .countdown-box{margin:36px auto 0;max-width:480px;background:#fff;border:1px solid var(--gold);border-radius:14px;padding:18px 20px;box-shadow:0 8px 24px -8px rgba(232,201,122,.5)}
