@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — ImageService v1.4
+ * glulando.de — ImageService v1.5
+ * v1.5: EU KI-VO Art. 50 — jedes generierte Bild wird am Ende von generate()
+ *       via AiImageTagger maschinenlesbar als KI-generiert markiert (IPTC-
+ *       Metadaten), UNABHAENGIG vom optionalen sichtbaren Watermark. Das
+ *       sichtbare Eck-Badge bleibt opt-in ueber $watermark. Fail-silent.
  * v1.4: + Gemini-Fallback (gemini-2.5-flash-image) als 3. Provider analog zu
  *         BrandingAutoGenService. Funktioniert wenn Fal-Tier blockiert und
  *         OpenAI-Account keinen DALL-E-Zugriff hat.
@@ -67,10 +71,20 @@ class ImageService
             return null;
         }
 
+        $fullSys = $_SERVER['DOCUMENT_ROOT'] . $localPath;
+        $ext = strtolower(pathinfo($fullSys, PATHINFO_EXTENSION)) ?: 'jpg';
+
         if ($watermark) {
-            $fullSys = $_SERVER['DOCUMENT_ROOT'] . $localPath;
-            $ext = strtolower(pathinfo($fullSys, PATHINFO_EXTENSION)) ?: 'jpg';
             $this->applyAiWatermark($fullSys, $ext);
+        }
+
+        // EU KI-VO Art. 50: maschinenlesbare KI-Kennzeichnung IMMER (Metadaten).
+        // Sichtbares Badge wurde ggf. oben schon via $watermark gesetzt -> hier
+        // kein zweites Badge, nur Metadaten. Fail-silent.
+        try {
+            AiImageTagger::tag($fullSys, false);
+        } catch (\Throwable $e) {
+            error_log("[ImageService] KI-Metadaten-Tag fehl: " . $e->getMessage());
         }
 
         $this->lastError = '';
