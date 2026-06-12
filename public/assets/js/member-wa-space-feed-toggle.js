@@ -1,14 +1,19 @@
 /**
- * member-wa-space-feed-toggle.js v1.0
- * Admin-only Toggle im Space-Composer: "Auch im Feed anzeigen".
+ * member-wa-space-feed-toggle.js v1.1
+ * v1.1 (2026-06-12): FIX — isAdmin() nutzte window.State, das ist undefined
+ *   (State ist const auf Modulebene, NICHT auf window). Dadurch war isAdmin()
+ *   immer false -> Button erschien nie (auch nicht mobil). Jetzt direkter
+ *   State-Zugriff wie admin-poll-post-btn.js. Zusaetzlich MutationObserver
+ *   wie Poll-Button fuer schnelleres Einhaengen.
+ * v1.0: Admin-only Toggle im Space-Composer: "Auch im Feed anzeigen".
+ *
  * Beim Posten in einen Space kann der Admin festlegen, dass der Beitrag
  * zusaetzlich im Hauptfeed erscheint (Post bleibt im Space sichtbar).
- *
  * Sendet show_in_feed:1 mit dem /posts-Request. Backend (PostController v4.17)
  * speichert das als metadata.show_in_feed=true und nimmt den Post in feed() auf.
  *
- * Muster identisch zu admin-poll-post-btn.js / member-wa-space-composer-extras.js:
- *  - Button als .wce-btn[data-wce-pos=left]-Nachbar im Space-Composer (#sf-composer)
+ * Muster identisch zu admin-poll-post-btn.js:
+ *  - Button als .wce-btn-Nachbar im Space-Composer (#sf-composer)
  *  - globaler /posts-Hook haengt show_in_feed nur an wenn aktiv UND space_id gesetzt
  *  - kein Backend-Schema-Change, kein Eingriff in bestehende Dateien
  *
@@ -20,8 +25,10 @@
 
 var _active = false; // Toggle-Zustand fuer den naechsten Post
 
+/* v1.1: Direkter State-Zugriff (NICHT window.State — das ist undefined).
+   Identisch zu admin-poll-post-btn.js. */
 function isAdmin(){
-  try { var r = (window.State && State.user && State.user.role) || ''; return r === 'admin' || r === 'superadmin'; }
+  try { var r = (State && State.user && State.user.role) || ''; return r === 'admin' || r === 'superadmin'; }
   catch(e){ return false; }
 }
 
@@ -64,25 +71,27 @@ function makeBtn(){
   return b;
 }
 
-/* Anker: der Space-Composer setzt einen .wce-btn[data-wce-pos=left]
-   (Video-Link-Button aus member-wa-space-composer-extras.js). */
+/* Anker im Space-Composer: bevorzugt .wfc-comp-btns (existiert immer im
+   #sf-composer mit Bild/KI-Buttons), sonst .wce-btn-Nachbar. */
 function findAnchor(comp){
-  var wce=comp.querySelector('.wce-btn[data-wce-pos="left"]');
-  if(wce&&wce.offsetParent) return wce;
   var btns=comp.querySelector('.wfc-comp-btns');
-  return btns||null;
+  if(btns) return btns;
+  var wce=comp.querySelector('.wce-btn[data-wce-pos="left"]');
+  if(wce) return wce;
+  return null;
 }
 
 function tryInject(){
   if(!isAdmin()) return;
   var comp=document.getElementById('sf-composer');
-  if(!comp||comp.style.display==='none') return;
-  var existing=comp.querySelector('button[data-gl-sft]');
-  if(existing&&existing.offsetParent) return;
+  if(!comp) return;
+  // Composer kann display:none sein (zugeklappt) — Button trotzdem einhaengen,
+  // damit er beim Aufklappen sofort da ist.
+  if(comp.querySelector('button[data-gl-sft]')) return;
   var anchor=findAnchor(comp);
   if(!anchor) return;
   var btn=makeBtn();
-  if(anchor.classList&&anchor.classList.contains('wfc-comp-btns')){
+  if(anchor.classList && anchor.classList.contains('wfc-comp-btns')){
     anchor.appendChild(btn);
   } else if(anchor.parentNode){
     anchor.parentNode.insertBefore(btn, anchor.nextSibling);
@@ -110,14 +119,20 @@ function tryInject(){
   };
 })();
 
-/* Inject + Reset bei Composer-Wechsel (setInterval-Muster, kein Body-Observer-Loop) */
+/* v1.1: MutationObserver (wie Poll-Button) fuer schnelles Einhaengen +
+   setInterval als Fallback / State-Reset bei Composer-Schliessen. */
+var _obs=new MutationObserver(function(){ tryInject(); });
+_obs.observe(document.body,{childList:true,subtree:true});
+setTimeout(tryInject,600);
+setTimeout(tryInject,1800);
+
 setInterval(function(){
   tryInject();
   if(_active){
     var c=document.getElementById('sf-composer');
-    if(!c||c.style.display==='none'){ _active=false; }
+    if(!c){ _active=false; }
   }
-},600);
+},800);
 
-console.log('[gl-sft] v1.0 ready');
+console.log('[gl-sft] v1.1 ready');
 })();
