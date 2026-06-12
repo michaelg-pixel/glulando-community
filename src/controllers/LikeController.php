@@ -1,7 +1,10 @@
 <?php
 /**
- * glulando.de — Like/Reaction Controller v2.0
- * Multi-Reactions: like, fire, lightbulb, clap, target
+ * glulando.de — Like/Reaction Controller v2.1
+ * v2.1 (2026-06-12): + MemberActivityHooks::checkPostTraction nach neuer/
+ *      gewechselter Reaktion → Post-Autor kann Traction-Bonus erhalten.
+ *      Schwellen-/Idempotenz-Logik liegt im Hook. Bei Entfernen kein Trigger.
+ * v2.0: Multi-Reactions: like, fire, lightbulb, clap, target
  *
  * Endpunkte:
  * - POST /posts/{id}/like         → Toggle Like (Compat)
@@ -12,6 +15,7 @@ namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
+use Glulando\Services\MemberActivityHooks;
 
 class LikeController
 {
@@ -74,6 +78,8 @@ class LikeController
                     "UPDATE likes SET reaction_type = ? WHERE id = ?",
                     [$type, $existing->id]
                 );
+                // v2.1: Reaktion bleibt bestehen -> Traction ggf. pruefen
+                try { MemberActivityHooks::checkPostTraction($postId); } catch (\Throwable $e) {}
                 $counts = $this->getReactionCounts($postId);
                 Response::success(['reacted' => true, 'type' => $type, 'counts' => $counts]);
             }
@@ -84,6 +90,8 @@ class LikeController
                 [$postId, $user->sub, $type]
             );
             $this->db->execute("UPDATE posts SET likes_count = likes_count + 1 WHERE id = ?", [$postId]);
+            // v2.1: Neue Reaktion -> Traction-Bonus pruefen (schwellenbasiert, idempotent)
+            try { MemberActivityHooks::checkPostTraction($postId); } catch (\Throwable $e) {}
             $counts = $this->getReactionCounts($postId);
             Response::success(['reacted' => true, 'type' => $type, 'counts' => $counts]);
         }
