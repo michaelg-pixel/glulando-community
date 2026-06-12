@@ -6,6 +6,7 @@
  * Mini-Footer mit Rechtslinks. Goldstil ueber shared CSS-Variablen aus _layout-start.
  * v1.1 12.06.2026: Video-Platzhalter ersetzt durch natives <video> /uploads/memberpilot.mp4
  *      (Klick-to-Play ueber Play-Overlay, MP4-Passthrough in index.php).
+ * v1.2 12.06.2026: Digistore24 Promocode-Script (Produkt 700807) eingebunden.
  */
 $meta = [
   'title'       => 'MemberPilot &mdash; Kompletter Kursbereich f&uuml;r WordPress &middot; geschenkt statt 199&euro;/Jahr',
@@ -229,6 +230,12 @@ footer:not(.mp-mini-footer){display:none!important}
     fetch('/api/v1/track/pageview',{method:'POST',headers:{'Content-Type':'application/json'},keepalive:true,body:JSON.stringify({page:'memberpilot',ref:ref})}).catch(function(){});
   }catch(e){}
 })();
+</script>
+
+<!-- Digistore24 Promocode (Produkt 700807) -->
+<script src="https://www.digistore24-scripts.com/service/digistore.js"></script>
+<script type="text/javascript">
+digistorePromocode( { "product_id": 700807, "adjust_domain": true } );
 </script>
 
 <?php require __DIR__.'/_layout-end.php'; ?>
