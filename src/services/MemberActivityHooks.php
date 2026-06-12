@@ -1,28 +1,20 @@
 <?php
 /**
- * glulando.de — Member Activity Hooks v2.5
+ * glulando.de — Member Activity Hooks v2.6
+ * v2.6 (2026-06-12): Traction-Bonus. checkPostTraction() vergibt dem
+ *      Post-Autor einmalig 'post_got_traction' (+20 P), sobald sein Post
+ *      genug Resonanz von ANDEREN echten Membern hat (>= TRACTION_THRESHOLD
+ *      distinct fremde Reaktionsgeber + Kommentatoren). Self-Reaktionen,
+ *      KI-/Fake-Kommentare zaehlen NICHT → kein Farming. Idempotent pro
+ *      Post via reference_id. Aufgerufen aus LikeController + CommentController.
  * v2.5 (2026-06-12): Anti-Farming — Mindestlaenge fuer Post-Punkte.
  *      onPostCreated() vergibt 'community_post'-Punkte nur noch wenn der
  *      bereinigte Text (strip_tags, getrimmt) >= MIN_POST_CHARS ist.
- *      Kurze Posts ("cool!", "toll") sind weiter erlaubt, geben aber
- *      keine Punkte mehr → verhindert Punkte-Farming durch Spam-Posts.
- *      MemberContext-Extraktion laeuft weiter fuer ALLE Posts.
- * v2.4 (2026-06-07): BadgeService komplett entfernt. Der Service schrieb in
- *      die verwaiste Tabelle member_badges und schlug bei jedem Aufruf still
- *      fehl (nicht-existente Spalten comments.webapp_id, users.webapp_id,
- *      users.referred_by_user_id; tote Tabelle member_points). Badges laufen
- *      ausschliesslich ueber AchievementService -> member_achievements,
- *      automatisch getriggert in GamificationService::award().
- *      Entfernt: checkBadges() + 3 Aufrufe + 2 awardBadge()-Calls.
- * v2.3 (2026-05-11): onDailyLogin — DS24-Tracking (slow cURL) in
- *      register_shutdown_function verschoben. Gamify-Award bleibt synchron,
- *      damit der Aufrufer (AuthController::me) den Award NICHT mehr selber
- *      via shutdown queuen muss. Vorher: gesamte Methode lief im Shutdown-
- *      Kontext, was bei manchen Requests fehlschlug (daily_login wurde
- *      nicht vergeben). Jetzt: Punkte sofort, DS24 spaeter.
+ * v2.4 (2026-06-07): BadgeService komplett entfernt.
+ * v2.3 (2026-05-11): onDailyLogin — DS24-Tracking via shutdown.
  * v2.2: + BadgeService::check() nach jeder Gamification-Aktion
  * v2.1: + onDailyLogin triggert DigistoreTrackingService::trackFirstLogin
- * v2.0: + Gamification-Integration (automatische Punktevergabe)
+ * v2.0: + Gamification-Integration
  * v1.0: Coach-Memory via MemberContextService
  */
 
@@ -34,6 +26,9 @@ class MemberActivityHooks
 {
     /** Mindestlaenge (bereinigt) damit ein Post Punkte gibt. */
     private const MIN_POST_CHARS = 80;
+
+    /** Anzahl distinct fremder Reaktionsgeber+Kommentatoren fuer Traction-Bonus. */
+    private const TRACTION_THRESHOLD = 3;
 
     private static function gamify(int $webappId, int $userId, string $actionKey, ?int $refId = null): void
     {
@@ -143,15 +138,32 @@ class MemberActivityHooks
     }
 
     /**
-     * v2.5: Traction-Bonus — wird aufgerufen wenn ein Post genug
-     * Reaktionen/Kommentare bekommt (andere fanden ihn wertvoll).
-     * Idempotent pro Post via reference_id-Check. Vergibt einmalig
-     * 'post_got_traction' an den Post-Autor.
+     * v2.6: Traction-Bonus pruefen + ggf. vergeben.
+     * Aufgerufen nach jeder neuen Reaktion/Kommentar auf einen Post.
+     * Vergibt dem Post-AUTOR einmalig +20 P, wenn sein echter Post genug
+     * Resonanz von ANDEREN echten Membern bekommt. Self-Likes/-Kommentare,
+     * KI-Replies und Fake-Member zaehlen nicht. Idempotent pro Post.
      */
-    public static function onPostTraction(int $authorId, int $webappId, int $postId): void
+    public static function checkPostTraction(int $postId): void
     {
         try {
             $db = Database::getInstance();
+
+            // Post laden — nur echte Member-Posts qualifizieren.
+            $post = $db->queryOne(
+                "SELECT id, webapp_id, user_id, is_ai_generated, fake_member_id
+                 FROM posts WHERE id = ? LIMIT 1",
+                [$postId]
+            );
+            if (!$post) return;
+            if ((int)$post->is_ai_generated === 1) return;
+            if ($post->fake_member_id !== null) return;
+
+            $authorId = (int)$post->user_id;
+            $webappId = (int)$post->webapp_id;
+            if ($authorId <= 0 || $webappId <= 0) return;
+
+            // Schon vergeben? (idempotent pro Post)
             $already = $db->queryOne(
                 "SELECT id FROM gamification_points
                  WHERE user_id = ? AND webapp_id = ?
@@ -161,9 +173,31 @@ class MemberActivityHooks
             );
             if ($already) return;
 
+            // Distinct fremde echte Reaktionsgeber (nicht der Autor).
+            $reactors = $db->queryOne(
+                "SELECT COUNT(DISTINCT l.user_id) AS c
+                 FROM likes l
+                 JOIN users u ON u.id = l.user_id
+                 WHERE l.post_id = ? AND l.user_id <> ?",
+                [$postId, $authorId]
+            );
+
+            // Distinct fremde echte Kommentatoren (kein Autor, keine KI, kein Fake).
+            $commenters = $db->queryOne(
+                "SELECT COUNT(DISTINCT c.user_id) AS c
+                 FROM comments c
+                 JOIN users u ON u.id = c.user_id
+                 WHERE c.post_id = ? AND c.user_id <> ?
+                   AND c.is_ai_reply = 0 AND c.fake_member_id IS NULL",
+                [$postId, $authorId]
+            );
+
+            $distinctPeople = (int)($reactors->c ?? 0) + (int)($commenters->c ?? 0);
+            if ($distinctPeople < self::TRACTION_THRESHOLD) return;
+
             self::gamify($webappId, $authorId, 'post_got_traction', $postId);
         } catch (\Throwable $e) {
-            error_log("MemberActivityHooks::onPostTraction Error: " . $e->getMessage());
+            error_log("MemberActivityHooks::checkPostTraction Error: " . $e->getMessage());
         }
     }
 }
