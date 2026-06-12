@@ -3,6 +3,8 @@
  * /sale — Sales-Page (Post-Launch, KI-Verkaufsmaschine Positionierung)
  * Fokus: Affiliates + Vendoren, NICHT Community.
  * Keine 14-Tage-Garantie. 599 EUR Lifetime.
+ * v1.6: Banner sticky (top:0). CTA-Buttons rot/weiss (.sale-glow ueberschreibt
+ *       btn-primary) mit rotem Glow. Preis -> "599 EUR zzgl. MwSt.".
  * v1.5: + Vimeo-Video im Hero (zwischen Subheadline + CTA), CTA-Buttons mit
  *       pulsierendem Glow (.sale-glow). prefers-reduced-motion respektiert.
  * v1.4: + Social-Proof-Badge unten links (simulierte Verkaeufe), Animations-Intensitaet
@@ -12,7 +14,7 @@
  */
 $meta=[
   'title'=>'Glulando &mdash; Die KI-Verkaufsmaschine. Verkauft digitale Produkte 24/7.',
-  'description'=>'Deine KI verkauft Affiliate- und eigene digitale Produkte rund um die Uhr - automatisch, ohne dass du online sein musst. 599 EUR einmalig, Lifetime.',
+  'description'=>'Deine KI verkauft Affiliate- und eigene digitale Produkte rund um die Uhr - automatisch, ohne dass du online sein musst. 599 EUR zzgl. MwSt., Lifetime.',
   'canonical'=>'https://glulando.de/sale',
   'active'=>'sale'
 ];
@@ -29,7 +31,7 @@ footer:not(.sale-mini-footer){display:none!important}
 .sale-mini-footer .mf a:hover{color:var(--ink)}
 .sale-mini-footer .mf-links{display:flex;gap:20px;flex-wrap:wrap}
 @media(max-width:560px){.sale-mini-footer .mf{justify-content:center;text-align:center}}
-.sale-cd{background:linear-gradient(135deg,#dc2626,#b91c1c);color:#fff;text-align:center;padding:11px 16px;font-size:14px;font-weight:600;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;justify-content:center;line-height:1.3}
+.sale-cd{position:sticky;top:0;z-index:100;background:linear-gradient(135deg,#dc2626,#b91c1c);color:#fff;text-align:center;padding:11px 16px;font-size:14px;font-weight:600;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;justify-content:center;line-height:1.3;box-shadow:0 4px 14px rgba(185,28,28,.28)}
 .sale-cd b{font-weight:800}
 .sale-cd .cd-timer{display:inline-flex;gap:6px;font-variant-numeric:tabular-nums}
 .sale-cd .cd-timer span{background:rgba(255,255,255,.18);border-radius:6px;padding:3px 8px;font-weight:800;font-size:14px;min-width:44px;display:inline-block;text-align:center}
@@ -40,11 +42,12 @@ footer:not(.sale-mini-footer){display:none!important}
 .sale-video .sv-frame{position:relative;width:100%;padding-top:56.25%;border-radius:16px;overflow:hidden;background:#000;box-shadow:0 20px 50px -16px rgba(0,0,0,.45);border:1px solid var(--border-2)}
 .sale-video .sv-frame iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
 @media(max-width:560px){.sale-video{margin-top:24px}.sale-video .sv-frame{border-radius:12px}}
-/* CTA-Glow: pulsierender goldener Schein auf Primary-CTAs */
-.sale-glow{position:relative;animation:saleGlow 2.2s ease-in-out infinite}
+/* CTA: rot mit weisser Schrift (wie Banner) + pulsierender roter Glow */
+.sale-glow{position:relative;background:linear-gradient(135deg,#dc2626,#b91c1c)!important;color:#fff!important;border:0!important;animation:saleGlow 2.2s ease-in-out infinite}
+.sale-glow:hover{background:linear-gradient(135deg,#ef4444,#dc2626)!important;color:#fff!important}
 @keyframes saleGlow{
-  0%,100%{box-shadow:0 0 0 0 rgba(232,201,122,.55),0 6px 18px rgba(184,138,48,.35);transform:translateZ(0) scale(1)}
-  50%{box-shadow:0 0 22px 6px rgba(232,201,122,.7),0 8px 26px rgba(184,138,48,.5);transform:translateZ(0) scale(1.025)}
+  0%,100%{box-shadow:0 0 0 0 rgba(220,38,38,.55),0 6px 18px rgba(185,28,28,.4);transform:translateZ(0) scale(1)}
+  50%{box-shadow:0 0 22px 6px rgba(220,38,38,.7),0 8px 26px rgba(185,28,28,.55);transform:translateZ(0) scale(1.025)}
 }
 .sale-sticky .sale-glow{animation-duration:1.8s}
 @media(prefers-reduced-motion:reduce){.sale-glow{animation:none}}
@@ -120,7 +123,7 @@ footer:not(.sale-mini-footer){display:none!important}
 @media(max-width:560px){.sale-hero{padding:48px 0 30px}.sale-pricebox{padding:32px 22px}.sale-pricebox .price{font-size:56px}}
 </style>
 
-<!-- LAUNCH-COUNTDOWN -->
+<!-- LAUNCH-COUNTDOWN (sticky top) -->
 <div class="sale-cd" id="saleCd">
   <span>&#128293; <b>Launch-Angebot</b> endet am <b>21.06.2026, 23:59 Uhr</b> &mdash; danach 997&euro; j&auml;hrlich</span>
   <span class="cd-timer" id="cdTimer"></span>
@@ -146,7 +149,7 @@ footer:not(.sale-mini-footer){display:none!important}
   <div class="mesh"></div>
   <div class="container" style="position:relative;z-index:2">
     <div style="max-width:880px;margin:0 auto;text-align:center">
-      <span class="eyebrow" data-reveal><span class="dot"></span>KI-Verkaufsmaschine &middot; Lifetime &middot; 599&euro; einmalig</span>
+      <span class="eyebrow" data-reveal><span class="dot"></span>KI-Verkaufsmaschine &middot; Lifetime &middot; 599&euro; zzgl. MwSt.</span>
       <h1 data-reveal data-reveal-delay="1">Deine KI verkauft digitale Produkte. <span class="sale-mark">24/7. Auch wenn du schl&auml;fst.</span></h1>
       <p class="lead" data-reveal data-reveal-delay="2" style="margin:24px auto 0">Glulando ist die KI-Plattform f&uuml;r <strong>Affiliates und Vendoren</strong>, die digitale Produkte automatisch verkaufen wollen &mdash; ohne Funnel-Tools, ohne t&auml;gliches Posten, ohne 30 Abos. Die KI macht den Verkauf. Du kassierst.</p>
       <div class="sale-video" data-reveal data-reveal-delay="3">
@@ -266,7 +269,7 @@ footer:not(.sale-mini-footer){display:none!important}
           <tr><td>Content-Scheduler (Buffer)</td><td>180&euro;</td><td class="yes">&check; inklusive</td></tr>
           <tr><td>KI-Abo (ChatGPT Plus)</td><td>240&euro;</td><td class="yes">&check; dein Key</td></tr>
           <tr><td>Branding-Setup (Designer)</td><td>500&euro;</td><td class="yes">&check; AI-generiert</td></tr>
-          <tr><th>Summe/Jahr</th><th>~2.696&euro;</th><th class="yes">599&euro; Lifetime</th></tr>
+          <tr><th>Summe/Jahr</th><th>~2.696&euro;</th><th class="yes">599&euro; zzgl. MwSt.</th></tr>
         </tbody>
       </table>
     </div>
@@ -306,7 +309,7 @@ footer:not(.sale-mini-footer){display:none!important}
     <div data-reveal data-reveal-delay="2">
       <div class="sale-pricebox">
         <div class="label">Vollzugang</div>
-        <div class="price">599&euro;<small>einmalig &middot; kein Abo &middot; Lifetime</small></div>
+        <div class="price">599&euro;<small>zzgl. MwSt. &middot; einmalig &middot; kein Abo &middot; Lifetime</small></div>
         <ul>
           <li>Glulando-Plattform &middot; Lifetime</li>
           <li>10 KI-Verk&auml;ufer + KI-Coach</li>
@@ -337,7 +340,7 @@ footer:not(.sale-mini-footer){display:none!important}
       <details><summary>Brauche ich eigene Produkte?</summary><p>Nein. Als Affiliate verkaufst du Digistore24-Produkte mit deiner ID &mdash; die KI sucht passende Produkte automatisch aus. Wenn du eigene Produkte hast, kannst du sie zus&auml;tzlich einbinden.</p></details>
       <details><summary>Was kostet die KI nach dem Kauf?</summary><p>Du hinterlegst deinen eigenen API-Key (Claude, OpenAI oder Gemini). Echte AI-Kosten zahlst du direkt beim Anbieter &mdash; meist 5&ndash;20&euro;/Monat. An Glulando zahlst du nach dem Kauf nichts mehr.</p></details>
       <details><summary>Wie schnell kommen die ersten Sales?</summary><p>Das h&auml;ngt vom Traffic ab. Glulando ist die Verkaufsmaschine &mdash; du brauchst Besucher (organic &uuml;ber TikTok/Instagram oder Ads). Der mitgelieferte Traffic-Blueprint zeigt beides.</p></details>
-      <details><summary>Was unterscheidet Glulando von Skool oder Circle?</summary><p>Skool und Circle sind Community-Tools &mdash; du musst posten und moderieren. Glulando ist eine Verkaufsmaschine &mdash; die KI postet und verkauft autonom. Plus: kein 99&euro;/Monat-Abo, sondern einmalig 599&euro;.</p></details>
+      <details><summary>Was unterscheidet Glulando von Skool oder Circle?</summary><p>Skool und Circle sind Community-Tools &mdash; du musst posten und moderieren. Glulando ist eine Verkaufsmaschine &mdash; die KI postet und verkauft autonom. Plus: kein 99&euro;/Monat-Abo, sondern einmalig 599&euro; zzgl. MwSt.</p></details>
       <details><summary>Ist das DSGVO-konform?</summary><p>Ja. KI-Posts sind als &bdquo;&#129302; KI&ldquo; gekennzeichnet (EU KI-VO Art. 50), Affiliate-Links als &bdquo;&#128226; Anzeige&ldquo; (UWG &sect; 5a). Server in Deutschland.</p></details>
       <details><summary>Kann ich Glulando weiterverkaufen?</summary><p>Ja, &uuml;ber das Partner-Programm. 30% Provision auf jeden Verkauf, den du vermittelst.</p></details>
     </div>
@@ -350,7 +353,7 @@ footer:not(.sale-mini-footer){display:none!important}
   <div class="container" style="position:relative;z-index:2">
     <div style="max-width:680px;margin:0 auto;text-align:center">
       <h2 data-reveal>Bereit, die KI f&uuml;r dich <span class="gold-grad">verkaufen zu lassen?</span></h2>
-      <p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 28px">599&euro; einmalig &middot; Lifetime &middot; Sofort-Zugang</p>
+      <p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 28px">599&euro; zzgl. MwSt. &middot; einmalig &middot; Lifetime &middot; Sofort-Zugang</p>
       <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary sale-glow" data-reveal data-reveal-delay="2" style="padding:18px 36px;font-size:16px">Jetzt sichern &rarr;</a>
     </div>
   </div>
@@ -358,7 +361,7 @@ footer:not(.sale-mini-footer){display:none!important}
 
 <!-- STICKY MOBILE CTA -->
 <div class="sale-sticky">
-  <div class="p">599&euro; Lifetime<small>einmalig &middot; kein Abo</small></div>
+  <div class="p">599&euro; <small>zzgl. MwSt. &middot; Lifetime, kein Abo</small></div>
   <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary sale-glow">Sichern &rarr;</a>
 </div>
 
