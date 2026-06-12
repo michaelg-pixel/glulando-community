@@ -3,6 +3,8 @@
  * /sale — Sales-Page (Post-Launch, KI-Verkaufsmaschine Positionierung)
  * Fokus: Affiliates + Vendoren, NICHT Community.
  * Keine 14-Tage-Garantie. 599 EUR Lifetime.
+ * v1.5: + Vimeo-Video im Hero (zwischen Subheadline + CTA), CTA-Buttons mit
+ *       pulsierendem Glow (.sale-glow). prefers-reduced-motion respektiert.
  * v1.4: + Social-Proof-Badge unten links (simulierte Verkaeufe), Animations-Intensitaet
  *       skaliert mit Restzeit bis Countdown-Enddatum.
  * v1.3: Nav+Footer ausgeblendet (nur auf dieser Seite, per CSS), Mini-Footer, Pageview-Beacon.
@@ -33,6 +35,19 @@ footer:not(.sale-mini-footer){display:none!important}
 .sale-cd .cd-timer span{background:rgba(255,255,255,.18);border-radius:6px;padding:3px 8px;font-weight:800;font-size:14px;min-width:44px;display:inline-block;text-align:center}
 .sale-cd .cd-timer span small{display:block;font-size:9px;font-weight:600;opacity:.85;letter-spacing:.5px}
 @media(max-width:560px){.sale-cd{font-size:12.5px;padding:9px 12px;gap:5px 8px}.sale-cd .cd-timer span{min-width:38px;padding:2px 6px;font-size:12.5px}}
+/* Hero-Video (Vimeo, responsive 16:9) */
+.sale-video{max-width:680px;margin:32px auto 0}
+.sale-video .sv-frame{position:relative;width:100%;padding-top:56.25%;border-radius:16px;overflow:hidden;background:#000;box-shadow:0 20px 50px -16px rgba(0,0,0,.45);border:1px solid var(--border-2)}
+.sale-video .sv-frame iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+@media(max-width:560px){.sale-video{margin-top:24px}.sale-video .sv-frame{border-radius:12px}}
+/* CTA-Glow: pulsierender goldener Schein auf Primary-CTAs */
+.sale-glow{position:relative;animation:saleGlow 2.2s ease-in-out infinite}
+@keyframes saleGlow{
+  0%,100%{box-shadow:0 0 0 0 rgba(232,201,122,.55),0 6px 18px rgba(184,138,48,.35);transform:translateZ(0) scale(1)}
+  50%{box-shadow:0 0 22px 6px rgba(232,201,122,.7),0 8px 26px rgba(184,138,48,.5);transform:translateZ(0) scale(1.025)}
+}
+.sale-sticky .sale-glow{animation-duration:1.8s}
+@media(prefers-reduced-motion:reduce){.sale-glow{animation:none}}
 /* Social-Proof-Badge unten links (simuliert) */
 .sale-proof{position:fixed;left:18px;bottom:20px;z-index:85;max-width:300px;background:#fff;border:1px solid var(--border-2);border-radius:14px;box-shadow:0 12px 32px rgba(0,0,0,.16);padding:12px 30px 12px 12px;display:flex;gap:11px;align-items:center;opacity:0;pointer-events:none;transition:opacity .45s}
 .sale-proof.show{opacity:1;pointer-events:auto}
@@ -134,11 +149,16 @@ footer:not(.sale-mini-footer){display:none!important}
       <span class="eyebrow" data-reveal><span class="dot"></span>KI-Verkaufsmaschine &middot; Lifetime &middot; 599&euro; einmalig</span>
       <h1 data-reveal data-reveal-delay="1">Deine KI verkauft digitale Produkte. <span class="sale-mark">24/7. Auch wenn du schl&auml;fst.</span></h1>
       <p class="lead" data-reveal data-reveal-delay="2" style="margin:24px auto 0">Glulando ist die KI-Plattform f&uuml;r <strong>Affiliates und Vendoren</strong>, die digitale Produkte automatisch verkaufen wollen &mdash; ohne Funnel-Tools, ohne t&auml;gliches Posten, ohne 30 Abos. Die KI macht den Verkauf. Du kassierst.</p>
-      <div data-reveal data-reveal-delay="3" style="margin-top:34px">
-        <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary" style="padding:18px 36px;font-size:16px">Jetzt f&uuml;r 599&euro; sichern &rarr;</a>
+      <div class="sale-video" data-reveal data-reveal-delay="3">
+        <div class="sv-frame">
+          <iframe src="https://player.vimeo.com/video/1200776038?title=0&amp;byline=0&amp;portrait=0" loading="lazy" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen title="Glulando Video"></iframe>
+        </div>
+      </div>
+      <div data-reveal data-reveal-delay="4" style="margin-top:34px">
+        <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary sale-glow" style="padding:18px 36px;font-size:16px">Jetzt f&uuml;r 599&euro; sichern &rarr;</a>
         <div style="font-size:12.5px;color:var(--mute);margin-top:10px">Einmalzahlung &uuml;ber Digistore24 &middot; Sofort-Zugang</div>
       </div>
-      <div data-reveal data-reveal-delay="4" class="sale-trust">
+      <div data-reveal data-reveal-delay="5" class="sale-trust">
         <span>Lifetime-Lizenz</span><span>Kein Abo</span><span>DSGVO-konform</span><span>Server in DE</span>
       </div>
     </div>
@@ -298,7 +318,7 @@ footer:not(.sale-mini-footer){display:none!important}
           <li><b>+ KI-Verkaufsmaschine Business System</b></li>
           <li><b>+ Traffic-Blueprint 2026</b></li>
         </ul>
-        <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary">Jetzt f&uuml;r 599&euro; sichern &rarr;</a>
+        <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary sale-glow">Jetzt f&uuml;r 599&euro; sichern &rarr;</a>
         <div class="pay-meta">&Uuml;ber Digistore24 &middot; SEPA, Kreditkarte, PayPal</div>
       </div>
     </div>
@@ -331,7 +351,7 @@ footer:not(.sale-mini-footer){display:none!important}
     <div style="max-width:680px;margin:0 auto;text-align:center">
       <h2 data-reveal>Bereit, die KI f&uuml;r dich <span class="gold-grad">verkaufen zu lassen?</span></h2>
       <p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 28px">599&euro; einmalig &middot; Lifetime &middot; Sofort-Zugang</p>
-      <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary" data-reveal data-reveal-delay="2" style="padding:18px 36px;font-size:16px">Jetzt sichern &rarr;</a>
+      <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary sale-glow" data-reveal data-reveal-delay="2" style="padding:18px 36px;font-size:16px">Jetzt sichern &rarr;</a>
     </div>
   </div>
 </section>
@@ -339,7 +359,7 @@ footer:not(.sale-mini-footer){display:none!important}
 <!-- STICKY MOBILE CTA -->
 <div class="sale-sticky">
   <div class="p">599&euro; Lifetime<small>einmalig &middot; kein Abo</small></div>
-  <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary">Sichern &rarr;</a>
+  <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary sale-glow">Sichern &rarr;</a>
 </div>
 
 <!-- SOCIAL-PROOF-BADGE (simuliert, Launchphase) -->
