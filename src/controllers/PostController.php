@@ -1,12 +1,13 @@
 <?php
 /**
  * glulando.de — Post Controller v4.17
- * v4.17 (2026-06-12): "Auch im Feed anzeigen" fuer Space-Posts.
- *      Admins koennen beim Posten in einen Space (show_in_feed=1) festlegen,
- *      dass der Beitrag zusaetzlich im Hauptfeed erscheint. Gespeichert als
- *      metadata.show_in_feed=true (kein Schema-Change). feed() zeigt diese
- *      Posts zusaetzlich (JSON_EXTRACT). Nur Admins; Member-Flag wird ignoriert.
- *      Post bleibt weiterhin im Space sichtbar (Feed + Space).
+ * v4.17 (2026-06-12): show_in_feed — Admin kann beim Posten in einen Space
+ *      festlegen, dass der Beitrag zusaetzlich im Hauptfeed erscheint (Post
+ *      bleibt im Space sichtbar). Gespeichert als metadata.show_in_feed=true.
+ *      feed()-WHERE nimmt solche Posts zusaetzlich auf (JSON_EXTRACT). Nur
+ *      Admins koennen das Flag setzen (Member: immer ignoriert). Kein
+ *      Schema-Change (metadata-JSON existiert bereits). Frontend:
+ *      member-wa-space-feed-toggle.js v1.0.
  * v4.16 (2026-06-07): resolveWebApp() — webapp_id=1 (SuperAdmin-Insider) ist
  *      kein gueltiges Post-Ziel fuer normale Member, auch wenn das Frontend
  *      faelschlich requestedWid=1 sendet (z.B. bei Doppel-Mitgliedschaft).
@@ -203,15 +204,11 @@ class PostController
         $offset = ($page - 1) * $limit;
         $search = trim($_GET['search'] ?? '');
 
-        // v4.13: Hauptfeed zeigt zusaetzlich Posts aus Event-Spaces.
+        // v4.13: Hauptfeed zeigt Posts ohne Space + Event-Space-Posts.
         // v4.17: + Space-Posts mit metadata.show_in_feed=true (Admin-Opt-in).
-        //   JSON_EXTRACT liefert NULL wenn Pfad fehlt -> wird vom Vergleich
-        //   ausgeschlossen. Literal true, kein zusaetzlicher Bind-Platzhalter.
-        $where = "p.webapp_id = ? AND ("
-            . "p.space_id IS NULL "
-            . "OR p.space_id IN (SELECT id FROM community_spaces WHERE webapp_id = ? AND space_type = 'event' AND status = 'active') "
-            . "OR JSON_EXTRACT(p.metadata, '$.show_in_feed') = true"
-            . ") AND p.chat_room_id IS NULL AND p.archived_at IS NULL";
+        //   JSON_EXTRACT auf den metadata-JSON; greift nur fuer aktiv markierte
+        //   Beitraege. Post bleibt zusaetzlich im Space sichtbar (kein Move).
+        $where = "p.webapp_id = ? AND (p.space_id IS NULL OR p.space_id IN (SELECT id FROM community_spaces WHERE webapp_id = ? AND space_type = 'event' AND status = 'active') OR JSON_EXTRACT(p.metadata, '$.show_in_feed') = true) AND p.chat_room_id IS NULL AND p.archived_at IS NULL";
         $binds = [$webapp->id, $webapp->id];
         if ($search !== '') { $where .= ' AND p.content LIKE ?'; $binds[] = '%' . $search . '%'; }
 
@@ -360,8 +357,8 @@ class PostController
             // v4.11: Event-Metadata nur fuer Admins (verhindert Bypass via Curl)
             $eventMeta = $this->buildEventMetadata($input);
             if ($eventMeta) $metaArr = array_merge($metaArr, $eventMeta);
-            // v4.17: "Auch im Feed anzeigen" — nur fuer Space-Posts sinnvoll
-            //   (Feed-Posts ohne space_id sind ohnehin im Feed). Nur Admins.
+            // v4.17: show_in_feed — nur fuer Admins, nur sinnvoll wenn in einen
+            // Space gepostet wird (Post ohne space_id ist ohnehin im Feed).
             if ($spaceId && !empty($input['show_in_feed'])) {
                 $metaArr['show_in_feed'] = true;
             }
@@ -415,7 +412,7 @@ class PostController
         $eventMeta = $this->buildEventMetadata($input);
         if ($eventMeta) { $newMeta = array_merge($newMeta, $eventMeta); $changed = true; } elseif (isset($newMeta['event'])) { unset($newMeta['event']); $changed = true; }
     }
-    // v4.17: show_in_feed-Toggle auch beim Bearbeiten umschaltbar (nur Admins)
+    // v4.17: show_in_feed via Edit umschaltbar (nur Admins)
     if ($isAdmin && array_key_exists('show_in_feed', $input)) {
         if (!empty($input['show_in_feed'])) { $newMeta['show_in_feed'] = true; $changed = true; }
         elseif (isset($newMeta['show_in_feed'])) { unset($newMeta['show_in_feed']); $changed = true; }
