@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — Member Activity Hooks v2.4
+ * glulando.de — Member Activity Hooks v2.5
+ * v2.5 (2026-06-12): Anti-Farming — Mindestlaenge fuer Post-Punkte.
+ *      onPostCreated() vergibt 'community_post'-Punkte nur noch wenn der
+ *      bereinigte Text (strip_tags, getrimmt) >= MIN_POST_CHARS ist.
+ *      Kurze Posts ("cool!", "toll") sind weiter erlaubt, geben aber
+ *      keine Punkte mehr → verhindert Punkte-Farming durch Spam-Posts.
+ *      MemberContext-Extraktion laeuft weiter fuer ALLE Posts.
  * v2.4 (2026-06-07): BadgeService komplett entfernt. Der Service schrieb in
  *      die verwaiste Tabelle member_badges und schlug bei jedem Aufruf still
  *      fehl (nicht-existente Spalten comments.webapp_id, users.webapp_id,
@@ -26,6 +32,9 @@ use Glulando\Core\Database;
 
 class MemberActivityHooks
 {
+    /** Mindestlaenge (bereinigt) damit ein Post Punkte gibt. */
+    private const MIN_POST_CHARS = 80;
+
     private static function gamify(int $webappId, int $userId, string $actionKey, ?int $refId = null): void
     {
         try {
@@ -43,6 +52,14 @@ class MemberActivityHooks
         } catch (\Throwable $e) {
             error_log("MemberActivityHooks::onPostCreated Error: " . $e->getMessage());
         }
+
+        // Anti-Farming: nur substanzielle Posts geben Punkte.
+        // Kurze Posts bleiben erlaubt, zaehlen aber nicht fuer Gamification.
+        $clean = trim(strip_tags($content));
+        if (mb_strlen($clean) < self::MIN_POST_CHARS) {
+            return;
+        }
+
         self::gamify($webappId, $userId, 'community_post', $postId);
     }
 
@@ -123,5 +140,30 @@ class MemberActivityHooks
     public static function onCoachChat(int $userId, int $webappId): void
     {
         self::gamify($webappId, $userId, 'ai_coach_chat');
+    }
+
+    /**
+     * v2.5: Traction-Bonus — wird aufgerufen wenn ein Post genug
+     * Reaktionen/Kommentare bekommt (andere fanden ihn wertvoll).
+     * Idempotent pro Post via reference_id-Check. Vergibt einmalig
+     * 'post_got_traction' an den Post-Autor.
+     */
+    public static function onPostTraction(int $authorId, int $webappId, int $postId): void
+    {
+        try {
+            $db = Database::getInstance();
+            $already = $db->queryOne(
+                "SELECT id FROM gamification_points
+                 WHERE user_id = ? AND webapp_id = ?
+                   AND reference_type = 'post_got_traction' AND reference_id = ?
+                 LIMIT 1",
+                [$authorId, $webappId, $postId]
+            );
+            if ($already) return;
+
+            self::gamify($webappId, $authorId, 'post_got_traction', $postId);
+        } catch (\Throwable $e) {
+            error_log("MemberActivityHooks::onPostTraction Error: " . $e->getMessage());
+        }
     }
 }
