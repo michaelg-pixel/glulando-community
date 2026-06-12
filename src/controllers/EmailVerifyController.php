@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando.de — Email Verify Controller v1.2
+ * glulando.de — Email Verify Controller v1.3
+ * v1.3 12.06.2026: + redirect_to. Wenn der frisch verifizierte Member eine
+ *        aktive WP-Plugin-Lizenz mit einem verknuepften, publizierten Kurs
+ *        besitzt, liefert verify-email ein redirect_to = /courses/{slug}/learn
+ *        zurueck. Die standalone Verify-Seite leitet dann direkt in den
+ *        Video-Player statt aufs Dashboard. Matching ueber user_id ODER
+ *        customer_email (DOI-Flow: Account entsteht erst nach Kauf).
+ *        Fail-silent: ohne Treffer bleibt redirect_to null -> Dashboard.
  * v1.2 23.05.2026: + SEO-Lead Conversion-Tracking. Wenn die verifizierte
  *        E-Mail einem offenen seo_leads-Eintrag entspricht, wird
  *        converted_to_user_id gesetzt (rein statistisch, fail-silent,
@@ -97,6 +104,12 @@ class EmailVerifyController
             [$fullUser->id, $user->signup_webapp_id ?? 0]
         );
 
+        // v1.3: Auto-Weiterleitung in den verknuepften Plugin-Kurs (Player).
+        $redirectTo = $this->resolvePluginCourseRedirect(
+            (int)$fullUser->id,
+            (string)$fullUser->email
+        );
+
         Response::success([
             'verified'      => true,
             'auto_login'    => true,
@@ -104,6 +117,7 @@ class EmailVerifyController
             'access_token'  => $accessToken,
             'refresh_token' => $refreshToken,
             'credits'       => (int)($credits->balance ?? 10),
+            'redirect_to'   => $redirectTo, // null => Dashboard (Standard)
             'show_push_gate' => true, // Frontend triggert Push-Opt-in Prompt
         ], 'Email best&#xE4;tigt. Willkommen!');
     }
@@ -190,6 +204,52 @@ class EmailVerifyController
     }
 
     // ═══ PRIVATE ═══
+
+    /**
+     * v1.3: Liefert den Player-Pfad des verknuepften Plugin-Kurses, wenn der
+     * Member eine aktive WP-Plugin-Lizenz hat, deren Plugin auf einen
+     * publizierten Kurs verweist. Sonst null (-> Dashboard).
+     *
+     * Matching: user_id ODER customer_email (DOI: Account entsteht oft erst
+     * nach dem Kauf, Lizenz traegt dann nur die Email).
+     *
+     * Rueckgabe ist ein relativer In-App-Pfad (/courses/{slug}/learn),
+     * NIE eine externe URL -> kein Open-Redirect-Risiko.
+     */
+    private function resolvePluginCourseRedirect(int $userId, string $email): ?string
+    {
+        $email = strtolower(trim($email));
+        if ($userId <= 0 && $email === '') return null;
+
+        try {
+            $row = $this->db->queryOne(
+                "SELECT c.slug AS course_slug
+                   FROM wp_plugin_licenses l
+                   JOIN wp_plugins p ON p.id = l.plugin_id
+                   JOIN courses c ON c.id = p.linked_course_id
+                  WHERE (l.user_id = ? OR (? <> '' AND l.customer_email = ?))
+                    AND l.status = 'active'
+                    AND (l.expires_at IS NULL OR l.expires_at >= NOW())
+                    AND p.linked_course_id IS NOT NULL
+                    AND c.status = 'published'
+                    AND c.slug IS NOT NULL AND c.slug <> ''
+                  ORDER BY l.id DESC
+                  LIMIT 1",
+                [$userId, $email, $email]
+            );
+        } catch (\Throwable $e) {
+            error_log('[EmailVerify] plugin-course redirect lookup failed u#' . $userId . ': ' . $e->getMessage());
+            return null;
+        }
+
+        if (!$row || empty($row->course_slug)) return null;
+
+        // Slug defensiv saeubern (nur erlaubte URL-Slug-Zeichen).
+        $slug = (string)$row->course_slug;
+        if (!preg_match('/^[a-z0-9][a-z0-9\-]{0,199}$/i', $slug)) return null;
+
+        return '/courses/' . rawurlencode($slug) . '/learn';
+    }
 
     /**
      * v1.2: Setzt converted_to_user_id im passenden offenen Lead.
