@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Comment Controller v2.7
+ * glulando.de — Comment Controller v2.8
+ * v2.8 (2026-06-12): + MemberActivityHooks::checkPostTraction nach Kommentar
+ *      → Post-Autor kann Traction-Bonus erhalten wenn genug echte Member
+ *      reagieren/kommentieren. Idempotent + schwellenbasiert im Hook.
  * v2.7 (2026-05-30): Antwortzeit verkuerzt. process_after nutzt jetzt SEKUNDEN
  *      statt MINUTEN. Direkte @Experten-Mention (expert_mention) -> 30s Delay
  *      (Member wartet aktiv). Normaler Auto-Reply -> konfigurierter delayMin
@@ -94,6 +97,9 @@ class CommentController
 
         try { MemberActivityHooks::onCommentCreated((int)$user->sub, $webappId, $commentId); } catch (\Throwable $e) {}
 
+        // v2.8: Traction-Bonus fuer den Post-Autor pruefen (schwellenbasiert, idempotent)
+        try { MemberActivityHooks::checkPostTraction($postId); } catch (\Throwable $e) {}
+
         $aiQueued = false;
         if (!$post->chat_room_id) {
             $aiQueued = $this->queueAutoReply($webappId, $postId, $commentId, (int)$user->sub, $content, $post->space_id);
@@ -127,7 +133,8 @@ class CommentController
      * v2.6: Sucht im Content nach @<FakeExperte> und gibt die ID zurueck.
      * Regex matched NUR das erste Wort nach @ (Twitter/Slack-Pattern). Vorher
      * war die Regex zu greedy und fing 2 Woerter ein ("JörgLehmann was"),
-     * wodurch der Lookup fehlschlug. \p{L} matched Unicode-Letter (ö, ü, ä...).
+     * wodurch der Lookup fehlschlug und target_fake_member_id NULL blieb.
+     * \p{L} matched Unicode-Letter (ö, ü, ä...).
      */
     private function findMentionedFakeMember(int $webappId, string $content): ?int
     {
