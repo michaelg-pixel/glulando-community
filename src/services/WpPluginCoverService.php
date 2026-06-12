@@ -1,21 +1,27 @@
 <?php
 /**
- * glulando.de — WP-Plugin Cover Service v1.1 (20.05.2026)
+ * glulando.de — WP-Plugin Cover Service v1.2 (12.06.2026)
  *
- * Generiert KI-3D-Produktcover fuer WordPress-Plugins im Hochformat.
- * v1.1: HELLER Style (clean & modern) + TRANSPARENTER Hintergrund (via fal.ai birefnet).
- *       DS24-Variante als PNG (statt JPG) damit Transparenz erhalten bleibt.
+ * Generiert KI-3D-Produktcover fuer WordPress-Plugins (Online-Business-Nische).
+ *
+ * v1.2 (12.06.2026):
+ *   - PROMPT ueberarbeitet: hochwertiger, business-spezifischer 3D-Box-Look
+ *     (Online-Business / Marketing / SaaS-Anmutung) statt generischer Software-Box.
+ *   - AUTO-CROP: nach Background-Removal werden transparente Raender entfernt
+ *     (Bounding-Box der sichtbaren Pixel + kleiner Sicherheitsrand). Dadurch
+ *     fuellt das Cover die Flaeche deutlich besser aus (kein leerer Platz mehr).
+ *   - DS24-Version skaliert das gecroppte Bild und laesst nur minimalen Rand.
+ *
+ * v1.1: HELLER Style (clean & modern) + TRANSPARENTER Hintergrund (fal.ai birefnet).
  *
  *  - Format: 768x1024 (3:4 Hochformat) — passt in DS24-Produktbox-Limits.
  *  - Hintergrund: transparent (via fal.ai birefnet background removal).
- *  - Style: hell, clean, premium — keine dunkle moody Atmosphaere mehr.
- *  - Provider: fal.ai Flux (primaer, ~10-20s), Gemini Imagen (fallback),
+ *  - Provider: fal.ai Flux (primaer), Gemini Imagen (fallback),
  *              OpenAI gpt-image-1 (letzter Fallback)
  *  - Nutzt AiKeyResolver mit webapp_id=1 (Platform-Keys)
- *  - set_time_limit(180) wegen langer KI-Generierungszeit
  *
  * Output:
- *  - /uploads/wp-plugin-covers/{slug}_full.png       (768x1024 transparent PNG)
+ *  - /uploads/wp-plugin-covers/{slug}_full.png       (transparent PNG, gecroppt)
  *  - /uploads/wp-plugin-covers/{slug}_ds24.png       (500x667 transparent PNG fuer DS24)
  */
 
@@ -28,6 +34,8 @@ class WpPluginCoverService
     private const REMBG      = 'fal-ai/birefnet';
     private const DS24_W = 500;
     private const DS24_H = 667;
+    // Sicherheitsrand in Prozent der Bildkante, der nach dem Auto-Crop bleibt.
+    private const CROP_PADDING_PCT = 0.03;
 
     /**
      * Generiert ein Hochformat-Cover mit transparentem Hintergrund.
@@ -106,6 +114,10 @@ class WpPluginCoverService
             @unlink($tmpPath); // Original aufraeumen
         }
 
+        // v1.2: Transparente Raender wegschneiden, damit die Box die Flaeche fuellt.
+        // Nur sinnvoll wenn das Bild tatsaechlich Transparenz hat (rembg lief).
+        self::autoCrop($fullPath);
+
         // DS24-Version (500x667 PNG mit Transparenz)
         self::createDs24Version($fullPath, $ds24Path);
 
@@ -119,7 +131,9 @@ class WpPluginCoverService
     }
 
     /**
-     * Heller, freundlicher Style — sauberer weisser Hintergrund fuer Background-Removal.
+     * v1.2: Business-spezifischer, hochwertiger 3D-Box-Prompt.
+     * Sauberer weisser Hintergrund bleibt Pflicht (fuer Background-Removal),
+     * aber die Box selbst ist groesser im Bild und premium-online-business-ig.
      */
     private static function buildPrompt(string $name, string $desc): string
     {
@@ -128,25 +142,27 @@ class WpPluginCoverService
         $n = mb_substr($n, 0, 80);
         $d = mb_substr($d, 0, 120);
 
-        $p  = "A premium 3D software product box mockup in VERTICAL PORTRAIT orientation (3:4 aspect ratio), ";
-        $p .= "professional commercial product photography for a WordPress plugin. ";
-        $p .= "IMPORTANT: The box stands isolated on a pure plain solid WHITE background — no environment, no floor, no scenery, no shadows on background. ";
-        $p .= "Just the product box centered on pure white. ";
-        $p .= "Lighting: bright clean even soft studio lighting, soft natural shadow only directly beneath the box. ";
-        $p .= "Box design: modern clean look with crisp white or soft cream base, with one bold vibrant accent color (electric blue, coral, or mint green), premium glossy finish. ";
-        $p .= "The box front cover prominently displays the exact title text: \"{$n}\" ";
-        $p .= "in large bold modern sans-serif typography, perfectly spelled, crystal clear and tack sharp, centered in upper third. ";
+        $p  = "A premium 3D software product box mockup, VERTICAL PORTRAIT orientation (3:4 aspect ratio), ";
+        $p .= "high-end commercial product photography for a professional WordPress plugin in the online-business and digital-marketing space. ";
+        // Box soll gross im Frame stehen -> weniger Leerraum nach Crop
+        $p .= "COMPOSITION: the product box is LARGE and fills most of the frame, shot slightly from the front at a subtle three-quarter angle so the spine is barely visible, giving a confident premium 3D depth. ";
+        $p .= "BACKGROUND: pure plain solid WHITE only — no environment, no floor, no props, no scenery, no background shadows. Just the box on clean white (background will be removed). ";
+        $p .= "LIGHTING: bright, clean, even soft studio light; a soft contact shadow only directly beneath the box. ";
+        // Designsprache: online-business / SaaS / conversion
+        $p .= "BOX DESIGN: modern SaaS / digital-product aesthetic — clean white or soft cream base with ONE bold vibrant accent (electric blue, emerald, coral or violet), tasteful gradient panel, premium glossy soft-touch finish, subtle spot-UV highlights, refined embossed edges. ";
+        $p .= "The front cover prominently shows the EXACT title text: \"{$n}\" ";
+        $p .= "in large bold modern sans-serif typography, perfectly spelled, crystal clear and tack sharp, in the upper third. ";
         if ($d !== '') {
             $p .= "A smaller subtitle line below reads exactly: \"{$d}\" in clean readable secondary type. ";
         }
-        $p .= "Subtle WordPress-themed graphic elements: clean minimalist icons, a small 'W' mark or stylized code brackets, integrated tastefully on the lower half. ";
-        $p .= "Design quality: award-winning premium tech product packaging, clean editorial layout, generous whitespace, magazine-cover quality. ";
-        $p .= "Premium material finishes: subtle embossed textures, refined spot UV highlights. ";
-        $p .= "TONE: BRIGHT, LIGHT, LUMINOUS, AIRY, FRIENDLY, MODERN. Avoid dark moody tones, avoid heavy shadows, avoid black backgrounds, avoid cinematic darkness. ";
-        $p .= "Photorealistic 8K rendering, ultra-sharp focus on readable typography. ";
-        $p .= "CRITICAL: (1) All visible text with perfect spelling. (2) Vertical PORTRAIT orientation, taller than wide. ";
-        $p .= "(3) Pure white background only — this image will have its background removed. ";
-        $p .= "(4) No watermarks, no fictional brand logos, no distorted elements.";
+        // Business-Motive statt generischer Code-Brackets
+        $p .= "GRAPHIC LANGUAGE: tasteful minimalist online-business motifs integrated on the lower half — a small upward growth arrow or rising bar chart, a subtle conversion/funnel icon or rocket, plus a small stylized WordPress 'W' mark. Keep it clean and uncluttered, lots of whitespace. ";
+        $p .= "STYLE: award-winning premium tech packaging, editorial magazine-cover quality, trustworthy and conversion-focused, like a top digital product on a marketplace. ";
+        $p .= "TONE: BRIGHT, LIGHT, LUMINOUS, AIRY, MODERN, PROFESSIONAL. Avoid dark moody tones, avoid heavy shadows, avoid black backgrounds, avoid cinematic darkness, avoid clutter. ";
+        $p .= "Photorealistic 8K rendering, ultra-sharp focus on perfectly readable typography. ";
+        $p .= "CRITICAL: (1) all visible text perfectly spelled. (2) VERTICAL PORTRAIT, taller than wide. ";
+        $p .= "(3) pure white background only. (4) box fills the frame (minimal empty margin around it). ";
+        $p .= "(5) no watermarks, no fictional brand logos, no distorted geometry.";
         return $p;
     }
 
@@ -220,6 +236,88 @@ class WpPluginCoverService
             ?? null;
     }
 
+    /**
+     * v1.2: Schneidet transparente Raender eines PNG weg (Bounding-Box der
+     * sichtbaren Pixel) und ueberschreibt die Datei. Laesst einen kleinen
+     * Sicherheitsrand (CROP_PADDING_PCT). Bei Fehlern bleibt die Datei
+     * unveraendert (no-op), sodass nichts kaputt geht.
+     */
+    private static function autoCrop(string $path): void
+    {
+        if (!function_exists('imagecreatefrompng') || !file_exists($path)) return;
+        try {
+            $info = @getimagesize($path);
+            // Nur PNG (mit moeglicher Transparenz) sinnvoll croppen
+            if (!$info || ($info[2] ?? null) !== IMAGETYPE_PNG) return;
+
+            $src = @imagecreatefrompng($path);
+            if (!$src) return;
+
+            $w = imagesx($src);
+            $h = imagesy($src);
+            if ($w < 4 || $h < 4) { imagedestroy($src); return; }
+
+            // Alpha-Schwelle: alles mit Alpha < ~10% gilt als transparent.
+            // GD-Alpha: 0 = voll deckend, 127 = voll transparent.
+            $alphaThreshold = 115;
+
+            $minX = $w; $minY = $h; $maxX = -1; $maxY = -1;
+
+            // Performance: max. ~600 Samples pro Achse statt jedes Pixel.
+            $stepX = max(1, (int)floor($w / 600));
+            $stepY = max(1, (int)floor($h / 600));
+
+            for ($y = 0; $y < $h; $y += $stepY) {
+                for ($x = 0; $x < $w; $x += $stepX) {
+                    $rgba = imagecolorat($src, $x, $y);
+                    $alpha = ($rgba >> 24) & 0x7F;
+                    if ($alpha < $alphaThreshold) {
+                        if ($x < $minX) $minX = $x;
+                        if ($x > $maxX) $maxX = $x;
+                        if ($y < $minY) $minY = $y;
+                        if ($y > $maxY) $maxY = $y;
+                    }
+                }
+            }
+
+            // Nichts Sichtbares gefunden -> nicht croppen (z.B. rembg lief nicht).
+            if ($maxX < 0 || $maxY < 0 || $maxX <= $minX || $maxY <= $minY) {
+                imagedestroy($src);
+                return;
+            }
+
+            // Sicherheitsrand zur Bounding-Box addieren.
+            $padX = (int)round($w * self::CROP_PADDING_PCT);
+            $padY = (int)round($h * self::CROP_PADDING_PCT);
+            $minX = max(0, $minX - $padX);
+            $minY = max(0, $minY - $padY);
+            $maxX = min($w - 1, $maxX + $padX);
+            $maxY = min($h - 1, $maxY + $padY);
+
+            $cropW = $maxX - $minX + 1;
+            $cropH = $maxY - $minY + 1;
+
+            // Wenn der Crop kaum etwas bringt (>95% der Flaeche), sparen wir uns das.
+            if ($cropW >= (int)($w * 0.97) && $cropH >= (int)($h * 0.97)) {
+                imagedestroy($src);
+                return;
+            }
+
+            $dst = imagecreatetruecolor($cropW, $cropH);
+            imagealphablending($dst, false);
+            imagesavealpha($dst, true);
+            $transparent = imagecolorallocatealpha($dst, 0, 0, 0, 127);
+            imagefilledrectangle($dst, 0, 0, $cropW, $cropH, $transparent);
+            imagecopy($dst, $src, 0, 0, $minX, $minY, $cropW, $cropH);
+
+            imagepng($dst, $path, 6);
+            imagedestroy($src);
+            imagedestroy($dst);
+        } catch (\Throwable $e) {
+            error_log('[WpPluginCover] autoCrop fehlgeschlagen: ' . $e->getMessage());
+        }
+    }
+
     /** Erzeugt DS24-Version 500x667 als PNG mit Transparenz */
     private static function createDs24Version(string $srcPath, string $dstPath): bool
     {
@@ -244,8 +342,9 @@ class WpPluginCoverService
             $transparent = imagecolorallocatealpha($dst, 0, 0, 0, 127);
             imagefilledrectangle($dst, 0, 0, self::DS24_W, self::DS24_H, $transparent);
 
-            // Source zentriert resamplen ohne croppen (Letterbox-Logik)
-            // Verhaeltnis-passend skalieren, sodass komplettes Cover sichtbar bleibt
+            // Source verhaeltnis-passend skalieren, sodass komplettes Cover sichtbar
+            // bleibt (kein Croppen). Da das Bild jetzt vor-gecroppt ist, fuellt es
+            // die DS24-Box deutlich besser aus.
             $srcRatio = $w / $h;
             $dstRatio = self::DS24_W / self::DS24_H;
             if ($srcRatio > $dstRatio) {
