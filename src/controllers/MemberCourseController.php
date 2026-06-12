@@ -1,25 +1,19 @@
 <?php
 /**
- * glulando.de — Member Course Controller v1.6
- * v1.6 12.06.2026: + Plugin-gebundene Kurse aus der oeffentlichen Kursliste
- *       ausblenden. Ein Kurs, der via wp_plugins.linked_course_id an ein
- *       Plugin gekoppelt ist, erscheint in listCourses() NUR fuer User mit
- *       aktiver Lizenz fuer dieses Plugin. Regulaere Kurse (nicht verknuepft)
- *       bleiben fuer alle sichtbar & kaufbar. getCourse()/getPlayer() bleiben
- *       ueber das Enrollment geschuetzt (kein Zugriff ohne Kauf/Lizenz).
+ * glulando.de — Member Course Controller v1.7
+ * v1.7 12.06.2026: + Direktzugriff-Guard fuer plugin-gebundene Kurse.
+ *       Ein via wp_plugins.linked_course_id gekoppelter Kurs ist NICHT
+ *       einzeln kaufbar und soll auch ueber die Direkt-URL nicht auftauchen.
+ *       getCourse()/getPlayer() liefern 404 (statt Kursdaten/Kauf-Seite),
+ *       wenn der User keine aktive Lizenz fuer das koppelnde Plugin hat
+ *       (Admins ausgenommen -> Vorschau). Schliesst die Luecke, dass die
+ *       Detailseite einem Nicht-Kaeufer den Kurs zeigen koennte.
+ * v1.6: + Plugin-gebundene Kurse aus der oeffentlichen Kursliste ausblenden.
  * v1.5: + resource_id/resource_name im Player (Datei-Download je Lektion).
- * v1.4: Admin/Owner-Vorschau. Admins & Superadmins koennen Kurse ihres
- *       eigenen Tenants im Player ansehen OHNE Enrollment/Kauf — sonst
- *       landete der Admin bei der eigenen Vorschau auf der Verkaufs-/
- *       Enroll-Zwischenseite (403). Bei Vorschau gelten alle Module als
- *       freigeschaltet (enrolledAt in ferner Vergangenheit).
- * v1.3: BUGFIX Collation-Mismatch — CAST(v.id AS CHAR) erzeugt String
- *       mit Connection-Default-Collation (utf8mb4_0900_ai_ci), aber
- *       course_progress.video_id ist utf8mb4_general_ci.
- *       Fix: COLLATE utf8mb4_general_ci im CAST.
- * v1.2: + fixed_unlock_date Support fuer drip_type='fixed_date'
- *       (Module unlock zu festem Datum statt enrollmentbezogen)
- * v1.1: BUGFIX video_id Schema + MemberActivityHooks::onVideoCompleted
+ * v1.4: Admin/Owner-Vorschau ohne Enrollment.
+ * v1.3: BUGFIX Collation-Mismatch (video_id utf8mb4_general_ci).
+ * v1.2: + fixed_unlock_date Support fuer drip_type='fixed_date'.
+ * v1.1: BUGFIX video_id Schema + MemberActivityHooks::onVideoCompleted.
  * v1.0: Initial
  */
 
@@ -109,6 +103,16 @@ class MemberCourseController
              WHERE course_id = ? AND user_id = ? AND status = 'active'",
             [$course->id, $uid]
         );
+
+        // v1.7: Plugin-gebundener Kurs ohne Lizenz/Enrollment -> 404 (nicht
+        // einzeln kaufbar, soll fuer Nicht-Kaeufer gar nicht existieren).
+        // Admins duerfen zur Vorschau durch.
+        if (!$enrollment && !$this->isAdmin()
+            && $this->isPluginGatedWithoutAccess((int)$course->id, $uid)) {
+            Response::error('Kurs nicht gefunden', 404);
+            return;
+        }
+
         $course->has_access = $enrollment !== null || $this->isAdmin();
 
         $modules = $this->db->query(
@@ -153,10 +157,15 @@ class MemberCourseController
         );
 
         // v1.4: Admin/Owner-Vorschau ohne Enrollment. Sonst 403.
+        // v1.7: Bei plugin-gebundenem Kurs ohne Lizenz -> 404 (nicht 403),
+        //       damit der Kurs fuer Nicht-Kaeufer wie nicht-existent wirkt.
         $isAdminPreview = false;
         if (!$enrollment) {
             if ($this->isAdmin()) {
                 $isAdminPreview = true;
+            } elseif ($this->isPluginGatedWithoutAccess((int)$course->id, $uid)) {
+                Response::error('Kurs nicht gefunden', 404);
+                return;
             } else {
                 Response::error('Kein Zugriff. Bitte erst kaufen.', 403);
                 return;
@@ -321,6 +330,43 @@ class MemberCourseController
     // ───────────────────────────────────────────────────────────────
     // Helpers
     // ───────────────────────────────────────────────────────────────
+
+    /**
+     * v1.7: Ist dieser Kurs an ein Plugin gekoppelt (linked_course_id) UND
+     * der User hat KEINE aktive Lizenz fuer das koppelnde Plugin?
+     * -> true: Kurs soll fuer diesen User wie nicht-existent behandelt werden.
+     * Reine SELECT-Pruefung, fail-safe (bei Fehler: false = kein Gate, damit
+     * regulaere Kurse nie faelschlich blockiert werden).
+     */
+    private function isPluginGatedWithoutAccess(int $courseId, int $uid): bool
+    {
+        if ($courseId <= 0) return false;
+        try {
+            $linked = $this->db->queryOne(
+                "SELECT 1 AS gated FROM wp_plugins
+                  WHERE linked_course_id = ? LIMIT 1",
+                [$courseId]
+            );
+            if (!$linked) return false; // nicht plugin-gebunden -> kein Gate
+
+            $hasLicense = $this->db->queryOne(
+                "SELECT 1 AS ok
+                   FROM wp_plugins p
+                   JOIN wp_plugin_licenses l ON l.plugin_id = p.id
+                  WHERE p.linked_course_id = ?
+                    AND l.user_id = ?
+                    AND l.status = 'active'
+                    AND (l.expires_at IS NULL OR l.expires_at >= NOW())
+                  LIMIT 1",
+                [$courseId, $uid]
+            );
+            return $hasLicense === null; // keine Lizenz -> gated
+        } catch (\Throwable $e) {
+            error_log('[MemberCourse] Plugin-Gate-Check-Fehler Kurs#' . $courseId . ': ' . $e->getMessage());
+            return false; // fail-safe: lieber kein Gate als regulaeren Kurs sperren
+        }
+    }
+
     private function calcProgress(int $courseId, int $uid): int
     {
         $total = $this->db->queryOne("SELECT COUNT(*) AS n FROM course_videos WHERE course_id = ?", [$courseId]);
