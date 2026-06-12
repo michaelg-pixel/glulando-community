@@ -1,7 +1,12 @@
 <?php
 /**
- * WpPluginController v1.7 (30.05.2026)
+ * WpPluginController v1.8 (12.06.2026)
  *
+ * v1.8 (12.06.2026):
+ *   - + target_webapp_id (Ziel-Community fuer DS24-Danke-Seite). Steuert,
+ *     in welche eigene Community (Subdomain) der Kaeufer nach dem Kauf
+ *     geleitet wird. NULL = Hauptcommunity (app.glulando.de). Schreibbar
+ *     via create()/update(), validiert + lesbar via normalize().
  * v1.7 (30.05.2026):
  *   - + promote_end_at (Zeitfenster-Ende). Nach Ablauf bewerben KI-Experten
  *     das Plugin nicht mehr. Schreibbar/lesbar/validiert analog start_at.
@@ -90,14 +95,16 @@ class WpPluginController
         $this->db->insert(
             "INSERT INTO wp_plugins
                 (slug, name, description, current_version,
-                 ds24_product_id, linked_course_id, support_space_id, plans,
+                 ds24_product_id, linked_course_id, support_space_id,
+                 target_webapp_id, plans,
                  cover_url, thank_you_text, status,
                  is_bundle, bundled_plugin_ids)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             [
                 $payload['slug'], $payload['name'], $payload['description'],
                 $payload['current_version'], $payload['ds24_product_id'],
                 $payload['linked_course_id'], $payload['support_space_id'],
+                $payload['target_webapp_id'],
                 $payload['plans'] !== null ? json_encode($payload['plans']) : null,
                 $payload['cover_url'], $payload['thank_you_text'], $payload['status'],
                 $payload['is_bundle'] ? 1 : 0,
@@ -123,6 +130,7 @@ class WpPluginController
         $set = []; $vals = [];
         foreach (['slug','name','description','current_version',
                   'ds24_product_id','linked_course_id','support_space_id',
+                  'target_webapp_id',
                   'status','cover_url','thank_you_text',
                   'promote_enabled','promote_start_at','promote_end_at'] as $f) {
             if (array_key_exists($f, $data)) {
@@ -239,6 +247,7 @@ class WpPluginController
     /**
      * v1.6: Eigene Communities (Plattform-Tenant) zur Promote-Auswahl.
      * Nur Communities, die dem Plattform-Tenant (id=1) gehoeren — also DEINE.
+     * v1.8: Wird auch fuer die Ziel-Community-Auswahl (target_webapp_id) genutzt.
      */
     public function promotableWebapps(): void
     {
@@ -339,6 +348,18 @@ class WpPluginController
                 [$spaceId, self::PLATFORM_WEBAPP_ID]
             );
             if (!$exists) return ['Support-Space nicht gefunden (muss in Plattform-Community sein)', []];
+        }
+
+        // v1.8: Ziel-Community-Validierung. NULL/leer = Hauptcommunity.
+        // Nur eigene Communities (Plattform-Tenant) erlaubt.
+        $targetWebappId = null;
+        if (array_key_exists('target_webapp_id', $data) && $data['target_webapp_id'] !== null && $data['target_webapp_id'] !== '') {
+            $targetWebappId = (int)$data['target_webapp_id'];
+            $exists = $this->db->queryOne(
+                "SELECT id FROM webapps WHERE id = ? AND tenant_id = ? AND status = 'active' LIMIT 1",
+                [$targetWebappId, self::PLATFORM_WEBAPP_ID]
+            );
+            if (!$exists) return ['Ziel-Community nicht gefunden (nur eigene aktive Communities erlaubt)', []];
         }
 
         $plans = null;
@@ -460,6 +481,7 @@ class WpPluginController
             'ds24_product_id'    => isset($data['ds24_product_id']) ? trim((string)$data['ds24_product_id']) ?: null : null,
             'linked_course_id'   => $courseId,
             'support_space_id'   => $spaceId,
+            'target_webapp_id'   => $targetWebappId,
             'plans'              => $plans,
             'status'             => $status,
             'cover_url'          => $coverUrl,
@@ -522,6 +544,7 @@ class WpPluginController
             'linked_course_title' => $row->linked_course_title ?? null,
             'support_space_id'    => $row->support_space_id !== null ? (int)$row->support_space_id : null,
             'support_space_name'  => $row->support_space_name ?? null,
+            'target_webapp_id'    => isset($row->target_webapp_id) && $row->target_webapp_id !== null ? (int)$row->target_webapp_id : null,
             'plans'               => $row->plans ? json_decode($row->plans, true) : null,
             'cover_url'           => $row->cover_url ?? null,
             'thank_you_text'      => $row->thank_you_text ?? null,
