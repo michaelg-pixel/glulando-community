@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando - SuperAdmin Routes v18.8
+ * glulando - SuperAdmin Routes v18.9
+ * v18.9 12.06.2026: + DELETE /wp-plugins/licenses/{id} (Lizenz komplett
+ *      loeschen, WpPluginLicenseAdminController::destroy). Static-Domain-
+ *      Route bleibt davor.
  * v18.8 08.06.2026: + POST /billing/transactions/bulk-delete (mehrere
  *      Finance-Eintraege auf einmal loeschen, SuperAdminBillingBulkController).
  * v18.7 30.05.2026: + GET /member-logins/{userId} (Detail-Nachweis: alle Logins
@@ -224,7 +227,9 @@ return function ($router) {
 
         $r->get('/wp-plugins/licenses/{id}',             [WpPluginLicenseAdminController::class, 'show']);
         $r->patch('/wp-plugins/licenses/{id}',           [WpPluginLicenseAdminController::class, 'update']);
+        // v18.9: Spezifischere /domain-Route VOR der allgemeinen {id}-Delete-Route.
         $r->delete('/wp-plugins/licenses/{id}/domain',   [WpPluginLicenseAdminController::class, 'removeDomain']);
+        $r->delete('/wp-plugins/licenses/{id}',          [WpPluginLicenseAdminController::class, 'destroy']);
 
         // Phase 1: Plugin-Katalog
         $r->get('/wp-plugins',                           [WpPluginController::class, 'index']);
