@@ -4,6 +4,8 @@
  * Ziel: 0€-Produkt ueber DS24 (Produkt 700807) als Lead-Magnet in die Glulando-Community.
  * Aufbau analog /sale: Standard-Nav per CSS ausgeblendet, eigener Logo-Header,
  * Mini-Footer mit Rechtslinks. Goldstil ueber shared CSS-Variablen aus _layout-start.
+ * v1.1 12.06.2026: Video-Platzhalter ersetzt durch natives <video> /uploads/memberpilot.mp4
+ *      (Klick-to-Play ueber Play-Overlay, MP4-Passthrough in index.php).
  */
 $meta = [
   'title'       => 'MemberPilot &mdash; Kompletter Kursbereich f&uuml;r WordPress &middot; geschenkt statt 199&euro;/Jahr',
@@ -30,12 +32,15 @@ footer:not(.mp-mini-footer){display:none!important}
 .mp-price .old{font-size:22px;color:var(--mute);text-decoration:line-through}
 .mp-price .new{font-size:clamp(44px,9vw,68px);font-weight:900;letter-spacing:-2px;line-height:1}
 .mp-price .new small{display:block;font-size:13px;font-weight:600;color:var(--mute);letter-spacing:.3px;margin-top:6px}
-/* Video-Platzhalter */
+/* Video */
 .mp-video{max-width:760px;margin:34px auto 0}
-.mp-videobox{position:relative;aspect-ratio:16/9;border-radius:var(--r);overflow:hidden;background:var(--ink);box-shadow:var(--shadow-strong);cursor:pointer;border:1px solid var(--border)}
-.mp-videobox::before{content:"";position:absolute;inset:0;background:radial-gradient(120% 120% at 50% 40%,rgba(232,201,122,.32),transparent 62%)}
+.mp-videobox{position:relative;aspect-ratio:16/9;border-radius:var(--r);overflow:hidden;background:var(--ink);box-shadow:var(--shadow-strong);border:1px solid var(--border)}
+.mp-videobox video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+.mp-vcover{position:absolute;inset:0;cursor:pointer;z-index:2;transition:opacity .25s}
+.mp-vcover::before{content:"";position:absolute;inset:0;background:radial-gradient(120% 120% at 50% 40%,rgba(232,201,122,.32),transparent 62%)}
+.mp-vcover.hide{opacity:0;pointer-events:none}
 .mp-play{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:74px;height:74px;border-radius:50%;background:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 10px 30px rgba(0,0,0,.3);transition:transform .15s}
-.mp-videobox:hover .mp-play{transform:translate(-50%,-50%) scale(1.08)}
+.mp-vcover:hover .mp-play{transform:translate(-50%,-50%) scale(1.08)}
 .mp-play::after{content:"";margin-left:5px;border-style:solid;border-width:13px 0 13px 22px;border-color:transparent transparent transparent var(--gold-2)}
 .mp-vlabel{position:absolute;left:50%;bottom:20px;transform:translateX(-50%);color:#fff;font-size:14px;font-weight:600;text-align:center;width:90%;text-shadow:0 1px 8px rgba(0,0,0,.5)}
 .mp-vcap{text-align:center;font-size:13px;color:var(--mute);margin-top:12px}
@@ -97,11 +102,17 @@ footer:not(.mp-mini-footer){display:none!important}
       <div style="font-size:12.5px;color:var(--mute);margin-top:12px">&Uuml;ber Digistore24 &middot; Sofort-Download &middot; DSGVO-konform</div>
     </div>
 
-    <!-- Video-Platzhalter: spaeter <iframe> Bunny/YouTube in .mp-videobox einsetzen -->
+    <!-- VIDEO: natives <video>, Klick-to-Play ueber Overlay. MP4-Passthrough via index.php -->
     <div class="mp-video" data-reveal data-reveal-delay="4">
-      <div class="mp-videobox" role="button" tabindex="0" aria-label="Video abspielen">
-        <div class="mp-play"></div>
-        <div class="mp-vlabel">MemberPilot in 90 Sekunden &middot; Kurse &middot; KI-Generator &middot; Design-Studio</div>
+      <div class="mp-videobox">
+        <video id="mpVideo" preload="metadata" playsinline controls
+               src="/uploads/memberpilot.mp4#t=0.1">
+          Dein Browser unterst&uuml;tzt kein Video. <a href="/uploads/memberpilot.mp4">Video herunterladen</a>.
+        </video>
+        <div class="mp-vcover" id="mpVcover">
+          <div class="mp-play"></div>
+          <div class="mp-vlabel">MemberPilot in Aktion &middot; Kurse &middot; KI-Generator &middot; Design-Studio</div>
+        </div>
       </div>
       <p class="mp-vcap">Sieh den Mitgliederbereich live in Aktion</p>
     </div>
@@ -205,12 +216,19 @@ footer:not(.mp-mini-footer){display:none!important}
   </div>
 </footer>
 
-<!-- Anonymer Pageview-Tracker (aggregiert, kein Cookie) -->
+<!-- Video Klick-to-Play + anonymer Pageview-Tracker -->
 <script>
-(function(){try{
-  var ref='';try{ref=document.referrer?new URL(document.referrer).hostname:''}catch(e){}
-  fetch('/api/v1/track/pageview',{method:'POST',headers:{'Content-Type':'application/json'},keepalive:true,body:JSON.stringify({page:'memberpilot',ref:ref})}).catch(function(){});
-}catch(e){}})();
+(function(){
+  var v=document.getElementById('mpVideo'),c=document.getElementById('mpVcover');
+  if(v&&c){
+    c.addEventListener('click',function(){c.classList.add('hide');v.play();});
+    v.addEventListener('play',function(){c.classList.add('hide');});
+  }
+  try{
+    var ref='';try{ref=document.referrer?new URL(document.referrer).hostname:''}catch(e){}
+    fetch('/api/v1/track/pageview',{method:'POST',headers:{'Content-Type':'application/json'},keepalive:true,body:JSON.stringify({page:'memberpilot',ref:ref})}).catch(function(){});
+  }catch(e){}
+})();
 </script>
 
 <?php require __DIR__.'/_layout-end.php'; ?>
