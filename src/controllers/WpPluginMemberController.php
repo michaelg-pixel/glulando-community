@@ -1,7 +1,11 @@
 <?php
 /**
- * glulando.de — WpPluginMemberController v1.1 (02.06.2026)
+ * glulando.de — WpPluginMemberController v1.2 (12.06.2026)
  *
+ * v1.2: course_url zeigt jetzt auf den Video-Player (/courses/{slug}/learn)
+ *       statt auf die Kurs-Detailseite. Konsistent mit der Auto-Weiterleitung
+ *       nach Email-Verifikation (EmailVerifyController v1.3): ein Klick auf
+ *       "Bonus-Kurs" oeffnet direkt den Player.
  * v1.1: + Bonus-Kurs. Wenn das Plugin einen linked_course_id hat und der
  *       Kurs published ist, liefern wir course_title + course_url. Der
  *       Member sieht so auf /my-plugins direkt, dass ein Kurs inklusive ist.
@@ -69,12 +73,14 @@ class WpPluginMemberController
                 : null;
 
             // v1.1: Bonus-Kurs nur wenn verknuepft UND published
+            // v1.2: Link direkt in den Player (/learn) statt Detailseite
             $courseUrl = null; $courseTitle = null;
             if (!empty($r->linked_course_id)
                 && !empty($r->course_slug)
                 && (string)($r->course_status ?? '') === 'published') {
                 $courseTitle = $r->course_title;
-                $courseUrl   = self::COMMUNITY_BASE_URL . '/courses/' . rawurlencode((string)$r->course_slug);
+                $courseUrl   = self::COMMUNITY_BASE_URL . '/courses/'
+                             . rawurlencode((string)$r->course_slug) . '/learn';
             }
 
             return [
