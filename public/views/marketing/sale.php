@@ -3,6 +3,7 @@
  * /sale — Sales-Page (Post-Launch, KI-Verkaufsmaschine Positionierung)
  * Fokus: Affiliates + Vendoren, NICHT Community.
  * Keine 14-Tage-Garantie. 599 EUR Lifetime.
+ * v1.7: Hero-CTA-Subtext -> "Einmalzahlung oder Ratenzahlung moeglich".
  * v1.6: Banner sticky (top:0). CTA-Buttons rot/weiss (.sale-glow ueberschreibt
  *       btn-primary) mit rotem Glow. Preis -> "599 EUR zzgl. MwSt.".
  * v1.5: + Vimeo-Video im Hero (zwischen Subheadline + CTA), CTA-Buttons mit
@@ -159,7 +160,7 @@ footer:not(.sale-mini-footer){display:none!important}
       </div>
       <div data-reveal data-reveal-delay="4" style="margin-top:34px">
         <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary sale-glow" style="padding:18px 36px;font-size:16px">Jetzt f&uuml;r 599&euro; sichern &rarr;</a>
-        <div style="font-size:12.5px;color:var(--mute);margin-top:10px">Einmalzahlung &uuml;ber Digistore24 &middot; Sofort-Zugang</div>
+        <div style="font-size:12.5px;color:var(--mute);margin-top:10px">Einmalzahlung oder Ratenzahlung m&ouml;glich &uuml;ber Digistore24 &middot; Sofort-Zugang</div>
       </div>
       <div data-reveal data-reveal-delay="5" class="sale-trust">
         <span>Lifetime-Lizenz</span><span>Kein Abo</span><span>DSGVO-konform</span><span>Server in DE</span>
@@ -322,7 +323,7 @@ footer:not(.sale-mini-footer){display:none!important}
           <li><b>+ Traffic-Blueprint 2026</b></li>
         </ul>
         <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary sale-glow">Jetzt f&uuml;r 599&euro; sichern &rarr;</a>
-        <div class="pay-meta">&Uuml;ber Digistore24 &middot; SEPA, Kreditkarte, PayPal</div>
+        <div class="pay-meta">&Uuml;ber Digistore24 &middot; Einmalzahlung oder Ratenzahlung &middot; SEPA, Kreditkarte, PayPal</div>
       </div>
     </div>
   </div>
@@ -338,6 +339,7 @@ footer:not(.sale-mini-footer){display:none!important}
     <div class="sale-faq" style="max-width:780px;margin:0 auto" data-reveal>
       <details><summary>Muss ich technisch begabt sein?</summary><p>Nein. Du registrierst dich, gibst deine Nische und DS24-ID ein, deine Subdomain ist 60 Sekunden sp&auml;ter live. Kein Code, kein Hosting, nichts zu installieren.</p></details>
       <details><summary>Brauche ich eigene Produkte?</summary><p>Nein. Als Affiliate verkaufst du Digistore24-Produkte mit deiner ID &mdash; die KI sucht passende Produkte automatisch aus. Wenn du eigene Produkte hast, kannst du sie zus&auml;tzlich einbinden.</p></details>
+      <details><summary>Kann ich auch in Raten zahlen?</summary><p>Ja. &Uuml;ber Digistore24 kannst du beim Checkout zwischen Einmalzahlung und Ratenzahlung w&auml;hlen &mdash; den Zugang erh&auml;ltst du in beiden F&auml;llen sofort.</p></details>
       <details><summary>Was kostet die KI nach dem Kauf?</summary><p>Du hinterlegst deinen eigenen API-Key (Claude, OpenAI oder Gemini). Echte AI-Kosten zahlst du direkt beim Anbieter &mdash; meist 5&ndash;20&euro;/Monat. An Glulando zahlst du nach dem Kauf nichts mehr.</p></details>
       <details><summary>Wie schnell kommen die ersten Sales?</summary><p>Das h&auml;ngt vom Traffic ab. Glulando ist die Verkaufsmaschine &mdash; du brauchst Besucher (organic &uuml;ber TikTok/Instagram oder Ads). Der mitgelieferte Traffic-Blueprint zeigt beides.</p></details>
       <details><summary>Was unterscheidet Glulando von Skool oder Circle?</summary><p>Skool und Circle sind Community-Tools &mdash; du musst posten und moderieren. Glulando ist eine Verkaufsmaschine &mdash; die KI postet und verkauft autonom. Plus: kein 99&euro;/Monat-Abo, sondern einmalig 599&euro; zzgl. MwSt.</p></details>
@@ -353,7 +355,7 @@ footer:not(.sale-mini-footer){display:none!important}
   <div class="container" style="position:relative;z-index:2">
     <div style="max-width:680px;margin:0 auto;text-align:center">
       <h2 data-reveal>Bereit, die KI f&uuml;r dich <span class="gold-grad">verkaufen zu lassen?</span></h2>
-      <p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 28px">599&euro; zzgl. MwSt. &middot; einmalig &middot; Lifetime &middot; Sofort-Zugang</p>
+      <p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 28px">599&euro; zzgl. MwSt. &middot; Einmalzahlung oder Ratenzahlung &middot; Lifetime &middot; Sofort-Zugang</p>
       <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary sale-glow" data-reveal data-reveal-delay="2" style="padding:18px 36px;font-size:16px">Jetzt sichern &rarr;</a>
     </div>
   </div>
