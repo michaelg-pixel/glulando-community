@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — Member Course Controller v1.5
+ * glulando.de — Member Course Controller v1.6
+ * v1.6 12.06.2026: + Plugin-gebundene Kurse aus der oeffentlichen Kursliste
+ *       ausblenden. Ein Kurs, der via wp_plugins.linked_course_id an ein
+ *       Plugin gekoppelt ist, erscheint in listCourses() NUR fuer User mit
+ *       aktiver Lizenz fuer dieses Plugin. Regulaere Kurse (nicht verknuepft)
+ *       bleiben fuer alle sichtbar & kaufbar. getCourse()/getPlayer() bleiben
+ *       ueber das Enrollment geschuetzt (kein Zugriff ohne Kauf/Lizenz).
  * v1.5: + resource_id/resource_name im Player (Datei-Download je Lektion).
  * v1.4: Admin/Owner-Vorschau. Admins & Superadmins koennen Kurse ihres
  *       eigenen Tenants im Player ansehen OHNE Enrollment/Kauf — sonst
@@ -34,6 +40,10 @@ class MemberCourseController
         $wid = $this->wid();
         $uid = $this->uid();
 
+        // v1.6: Plugin-gebundene Kurse nur fuer Lizenzinhaber sichtbar.
+        //  - Kurs NICHT in wp_plugins.linked_course_id referenziert  -> fuer alle
+        //  - Kurs referenziert + User hat aktive Lizenz dafuer        -> sichtbar
+        //  - Kurs referenziert + keine Lizenz                         -> ausgeblendet
         $courses = $this->db->query(
             "SELECT c.id, c.title, c.slug, c.description, c.sales_headline,
                     c.thumbnail_url, c.price, c.digistore_product_id,
@@ -44,8 +54,23 @@ class MemberCourseController
                      WHERE course_id = c.id AND user_id = ? AND status = 'active' LIMIT 1) AS enrollment_id
              FROM courses c
              WHERE c.webapp_id = ? AND c.status = 'published'
+               AND (
+                     c.id NOT IN (
+                         SELECT linked_course_id FROM wp_plugins
+                         WHERE linked_course_id IS NOT NULL
+                     )
+                     OR c.id IN (
+                         SELECT p.linked_course_id
+                         FROM wp_plugins p
+                         JOIN wp_plugin_licenses l ON l.plugin_id = p.id
+                         WHERE p.linked_course_id IS NOT NULL
+                           AND l.user_id = ?
+                           AND l.status = 'active'
+                           AND (l.expires_at IS NULL OR l.expires_at >= NOW())
+                     )
+                   )
              ORDER BY c.sort_order ASC, c.created_at DESC",
-            [$uid, $wid]
+            [$uid, $wid, $uid]
         );
 
         $isAdmin = $this->isAdmin();
