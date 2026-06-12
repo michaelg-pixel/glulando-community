@@ -3,6 +3,9 @@
  * /sale — Sales-Page (Post-Launch, KI-Verkaufsmaschine Positionierung)
  * Fokus: Affiliates + Vendoren, NICHT Community.
  * Keine 14-Tage-Garantie. 599 EUR Lifetime.
+ * v1.8: Hero-Video als Teaser: stummes Autoplay (~6s) -> Pause, pulsierender
+ *       Play-Overlay drauf. Klick startet mit Ton von vorn. Controls/Zeitleiste
+ *       ausgeblendet (controls=0) ueber Vimeo Player-API.
  * v1.7: Hero-CTA-Subtext -> "Einmalzahlung oder Ratenzahlung moeglich".
  * v1.6: Banner sticky (top:0). CTA-Buttons rot/weiss (.sale-glow ueberschreibt
  *       btn-primary) mit rotem Glow. Preis -> "599 EUR zzgl. MwSt.".
@@ -42,7 +45,19 @@ footer:not(.sale-mini-footer){display:none!important}
 .sale-video{max-width:680px;margin:32px auto 0}
 .sale-video .sv-frame{position:relative;width:100%;padding-top:56.25%;border-radius:16px;overflow:hidden;background:#000;box-shadow:0 20px 50px -16px rgba(0,0,0,.45);border:1px solid var(--border-2)}
 .sale-video .sv-frame iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
-@media(max-width:560px){.sale-video{margin-top:24px}.sale-video .sv-frame{border-radius:12px}}
+/* Klick-Fanger + Play-Overlay */
+.sale-video .sv-cover{position:absolute;inset:0;z-index:3;cursor:pointer;background:transparent;border:0;padding:0;display:grid;place-items:center;transition:background .3s}
+.sale-video .sv-cover.gone{opacity:0;pointer-events:none}
+.sale-video .sv-cover::before{content:"";position:absolute;inset:0;background:radial-gradient(circle at center,rgba(0,0,0,.15),rgba(0,0,0,.42));opacity:0;transition:opacity .3s}
+.sale-video .sv-cover.armed::before{opacity:1}
+.sale-video .sv-play{position:relative;width:84px;height:84px;border-radius:50%;background:linear-gradient(135deg,#dc2626,#b91c1c);display:grid;place-items:center;box-shadow:0 8px 30px rgba(185,28,28,.5);opacity:0;transform:scale(.7);transition:opacity .35s,transform .35s cubic-bezier(.16,1,.3,1)}
+.sale-video .sv-cover.armed .sv-play{opacity:1;transform:scale(1);animation:svPulse 1.8s ease-in-out infinite}
+.sale-video .sv-play svg{width:34px;height:34px;margin-left:5px;fill:#fff}
+@keyframes svPulse{0%,100%{box-shadow:0 0 0 0 rgba(220,38,38,.6),0 8px 30px rgba(185,28,28,.5)}50%{box-shadow:0 0 0 18px rgba(220,38,38,0),0 8px 30px rgba(185,28,28,.5)}}
+.sale-video .sv-hint{position:absolute;bottom:16px;left:50%;transform:translateX(-50%);color:#fff;font-size:13px;font-weight:700;letter-spacing:.3px;text-shadow:0 2px 8px rgba(0,0,0,.6);opacity:0;transition:opacity .35s;white-space:nowrap}
+.sale-video .sv-cover.armed .sv-hint{opacity:.95}
+@media(max-width:560px){.sale-video{margin-top:24px}.sale-video .sv-frame{border-radius:12px}.sale-video .sv-play{width:68px;height:68px}.sale-video .sv-play svg{width:28px;height:28px}}
+@media(prefers-reduced-motion:reduce){.sale-video .sv-cover.armed .sv-play{animation:none}}
 /* CTA: rot mit weisser Schrift (wie Banner) + pulsierender roter Glow */
 .sale-glow{position:relative;background:linear-gradient(135deg,#dc2626,#b91c1c)!important;color:#fff!important;border:0!important;animation:saleGlow 2.2s ease-in-out infinite}
 .sale-glow:hover{background:linear-gradient(135deg,#ef4444,#dc2626)!important;color:#fff!important}
@@ -155,7 +170,11 @@ footer:not(.sale-mini-footer){display:none!important}
       <p class="lead" data-reveal data-reveal-delay="2" style="margin:24px auto 0">Glulando ist die KI-Plattform f&uuml;r <strong>Affiliates und Vendoren</strong>, die digitale Produkte automatisch verkaufen wollen &mdash; ohne Funnel-Tools, ohne t&auml;gliches Posten, ohne 30 Abos. Die KI macht den Verkauf. Du kassierst.</p>
       <div class="sale-video" data-reveal data-reveal-delay="3">
         <div class="sv-frame">
-          <iframe src="https://player.vimeo.com/video/1200776038?title=0&amp;byline=0&amp;portrait=0" loading="lazy" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen title="Glulando Video"></iframe>
+          <iframe id="saleVid" src="https://player.vimeo.com/video/1200776038?title=0&amp;byline=0&amp;portrait=0&amp;controls=0&amp;muted=1&amp;autoplay=1&amp;playsinline=1&amp;dnt=1" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen title="Glulando Video"></iframe>
+          <button type="button" class="sv-cover" id="svCover" aria-label="Video mit Ton abspielen">
+            <span class="sv-play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></span>
+            <span class="sv-hint">&#128266; Tippen f&uuml;r Ton &amp; Start</span>
+          </button>
         </div>
       </div>
       <div data-reveal data-reveal-delay="4" style="margin-top:34px">
@@ -168,6 +187,43 @@ footer:not(.sale-mini-footer){display:none!important}
     </div>
   </div>
 </section>
+
+<!-- Vimeo Player-API: Teaser-Autoplay (stumm, ~6s) -> Pause + Play-Overlay; Klick -> Start mit Ton von vorn -->
+<script src="https://player.vimeo.com/api/player.js"></script>
+<script>
+(function(){
+  var iframe=document.getElementById('saleVid'), cover=document.getElementById('svCover');
+  if(!iframe || !cover || typeof Vimeo==='undefined'){ if(cover){cover.classList.add('armed');} return; }
+  var player=new Vimeo.Player(iframe), started=false, teaserDone=false;
+
+  function armOverlay(){ cover.classList.add('armed'); teaserDone=true; }
+
+  // Teaser: stumm anspielen, nach ~6s pausieren und Overlay zeigen
+  player.ready().then(function(){
+    player.setVolume(0).catch(function(){});
+    player.play().catch(function(){ armOverlay(); }); // falls Autoplay blockiert -> direkt Overlay
+    setTimeout(function(){
+      if(started) return;
+      player.pause().catch(function(){});
+      armOverlay();
+    }, 6000);
+  }).catch(function(){ armOverlay(); });
+
+  // Klick aufs Video: mit Ton von vorn starten
+  cover.addEventListener('click', function(){
+    started=true;
+    cover.classList.add('gone');
+    player.setCurrentTime(0).catch(function(){});
+    player.setVolume(1).catch(function(){});
+    player.play().catch(function(){});
+    try{
+      window.dataLayer=window.dataLayer||[];
+      window.dataLayer.push({event:'sale_video_play'});
+      if(typeof window.plausible==='function') window.plausible('sale_video_play');
+    }catch(e){}
+  });
+})();
+</script>
 
 <!-- 3 SCHRITTE -->
 <section class="subtle">
