@@ -1,7 +1,12 @@
 <?php
 /**
- * glulando.de — WP-Plugin Thank-You Controller v1.1 (20.05.2026)
+ * glulando.de — WP-Plugin Thank-You Controller v1.2 (12.06.2026)
  *
+ * v1.2 12.06.2026: Ziel-Community-Routing. Wenn das Plugin eine
+ *       target_webapp_id gesetzt hat, wird der Kaeufer zur Register-Seite
+ *       DIESER Community (eigene Subdomain) geleitet statt zur Haupt-
+ *       community (app.glulando.de). Lizenz bleibt ueber die Kauf-Email
+ *       korrekt zugeordnet, egal in welcher Community registriert wird.
  * v1.1 20.05.2026: CTA auf /register (statt /login) — DSGVO-konformer
  *       Doppel-Opt-In-Flow: Kaeufer erstellt aktiv seinen Account mit
  *       der Kauf-Email. Plus deutlicher Anleitungs-Block "So findest
@@ -27,7 +32,7 @@ class WpPluginThankYouController
 
         $plugin = $this->db->queryOne(
             "SELECT id, slug, name, description, current_version,
-                    cover_url, thank_you_text, status
+                    cover_url, thank_you_text, status, target_webapp_id
                FROM wp_plugins
               WHERE slug = ?
               LIMIT 1",
@@ -44,10 +49,27 @@ class WpPluginThankYouController
             if ($candidate) $buyerEmail = $candidate;
         }
 
-        $this->renderPage($plugin, $buyerEmail);
+        // v1.2: Ziel-Community-Subdomain aufloesen (falls gesetzt).
+        // NULL/0 -> Hauptcommunity (app.glulando.de).
+        $targetSubdomain = '';
+        if (!empty($plugin->target_webapp_id)) {
+            $wa = $this->db->queryOne(
+                "SELECT subdomain FROM webapps
+                  WHERE id = ? AND status = 'active' LIMIT 1",
+                [(int)$plugin->target_webapp_id]
+            );
+            if ($wa && !empty($wa->subdomain)) {
+                $sub = strtolower(trim((string)$wa->subdomain));
+                if (preg_match('/^[a-z0-9][a-z0-9\-]{0,99}$/', $sub)) {
+                    $targetSubdomain = $sub;
+                }
+            }
+        }
+
+        $this->renderPage($plugin, $buyerEmail, $targetSubdomain);
     }
 
-    private function renderPage(object $p, string $buyerEmail = ''): void
+    private function renderPage(object $p, string $buyerEmail = '', string $targetSubdomain = ''): void
     {
         $meta = [
             'title'       => 'Kauf erfolgreich — ' . $p->name . ' | Glulando',
@@ -69,8 +91,11 @@ class WpPluginThankYouController
             : '<div style="margin:0 auto 28px;width:280px;height:380px;background:linear-gradient(135deg,#1E3A8A,#1E40AF);border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:96px">&#128268;</div>';
 
         // Register-Flow statt Login — DSGVO-konformer Account-Aufbau.
-        // Email-Vorbefuellung wenn DS24 sie als Query-Parameter mitgibt.
-        $registerUrl = 'https://app.glulando.de/register';
+        // v1.2: Wenn Ziel-Community gesetzt -> deren Subdomain, sonst app (Haupt).
+        $registerHost = $targetSubdomain !== ''
+            ? $targetSubdomain . '.glulando.de'
+            : 'app.glulando.de';
+        $registerUrl = 'https://' . $registerHost . '/register';
         if ($buyerEmail !== '') {
             $registerUrl .= '?email=' . urlencode($buyerEmail);
         }
