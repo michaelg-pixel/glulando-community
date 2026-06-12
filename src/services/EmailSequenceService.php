@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — Email Sequence Service v1.2
+ * glulando.de — Email Sequence Service v1.3
+ * v1.3 12.06.2026: BUGFIX Versand. (1) Umlaute: subject + body werden vor dem
+ *   Senden durch GermanUmlautFixer::fix() normalisiert (ae/oe/ue/ss -> Umlaute).
+ *   Behebt "schoen/muehsam/uebernimmt" in der member_no_community-Serie.
+ *   (2) Fehlender CTA-Link: Wenn ein Step eine cta_url hat, der body_html aber
+ *   KEINEN Link (kein <a href> und kein {cta_url}-Platzhalter) enthaelt, wird
+ *   automatisch ein Button angehaengt -> behebt "Tritt jetzt bei" ohne Link.
  * v1.2 30.05.2026: + manual-Trigger mit trigger_config.audience='member_no_community'
  *   -> schreibt DS24-Mitglieder-Kaeufer (course_enrollments, webapp_id=1) ein,
  *   die NICHT in einer echten Community registriert sind. + condition_check
@@ -112,8 +118,21 @@ class EmailSequenceService
 
             // Email personalisieren + senden
             $firstName = $enrollment->first_name ?: explode(' ', $enrollment->user_name ?? '')[0] ?: 'Hey';
-            $subject = str_replace('{name}', $firstName, $step->subject);
-            $body = str_replace(['{name}', '{cta_url}', '{cta_text}'], [$firstName, $step->cta_url ?? '#', $step->cta_text ?? 'Jetzt ansehen'], $step->body_html);
+            $ctaUrl    = $step->cta_url ?? '';
+            $ctaText   = $step->cta_text ?: 'Jetzt ansehen';
+
+            $subject = str_replace('{name}', $firstName, (string)$step->subject);
+            $body    = str_replace(['{name}', '{cta_url}', '{cta_text}'], [$firstName, $ctaUrl ?: '#', $ctaText], (string)$step->body_html);
+
+            // v1.3 (1): Umlaute normalisieren (ASCII ae/oe/ue/ss -> echte Umlaute)
+            $subject = GermanUmlautFixer::fix($subject);
+            $body    = GermanUmlautFixer::fix($body);
+
+            // v1.3 (2): Fehlenden CTA-Button automatisch anhaengen, wenn cta_url
+            // gesetzt ist, der Body aber keinen Link enthaelt.
+            if ($ctaUrl !== '' && stripos($body, '<a ') === false && strpos($body, '{cta_url}') === false) {
+                $body .= $this->renderCtaButton($ctaUrl, $ctaText);
+            }
 
             try {
                 $mail = new MailService();
@@ -126,6 +145,18 @@ class EmailSequenceService
             }
         }
         return $stats;
+    }
+
+    /** v1.3: Mail-tauglicher CTA-Button (table-based, mobil-sicher). */
+    private function renderCtaButton(string $url, string $text): string
+    {
+        $url  = htmlspecialchars($url, ENT_QUOTES, 'UTF-8');
+        $text = htmlspecialchars($text, ENT_QUOTES, 'UTF-8');
+        return "<table role=\"presentation\" cellspacing=\"0\" cellpadding=\"0\" style=\"margin:24px 0;\">"
+             . "<tr><td style=\"background-color:#4f46e5;border-radius:8px;\">"
+             . "<a href=\"{$url}\" style=\"display:inline-block;padding:14px 28px;color:#ffffff;"
+             . "text-decoration:none;font-weight:600;font-size:16px;\">{$text}</a>"
+             . "</td></tr></table>";
     }
 
     /** KI generiert eine komplette Email-Sequenz fuer einen Trigger */
