@@ -1,6 +1,17 @@
 <?php
 /**
- * glulando.de — Billing Controller v3.14
+ * glulando.de — Billing Controller v3.15
+ * v3.15 12.06.2026: FIX Dedup blockierte Folge-Produkte derselben Order.
+ *       Die IPN-Deduplizierung in digistore24Webhook() pruefte nur
+ *       order_id + event. Bei einem Funnel mit mehreren Produkten in EINER
+ *       Bestellung (z.B. kostenloses Plugin + Order-Bump 27€ + Upsell-Kurs
+ *       67€) schickt DS24 ggf. mehrere IPNs mit identischer order_id UND
+ *       event='payment' — nur die product_id unterscheidet sie. Der zweite/
+ *       dritte IPN wurde faelschlich als "Already processed" verworfen, das
+ *       jeweilige Produkt also NIE freigeschaltet. Jetzt: Dedup zusaetzlich
+ *       ueber new_value.product_id. Echter DS24-Retry (gleiche product_id)
+ *       wird weiterhin korrekt dedupliziert. order_id/event-Logik sonst
+ *       UNVERAENDERT.
  * v3.14 08.06.2026: FIX SuperAdmin/Finance zeigte bei vielen Transaktionen
  *       0,00 € als Betrag. Ursache: DS24 liefert im IPN haeufig
  *       amount_brutto="0.00" (v.a. Test-/Gutschein-Kaeufe) und
@@ -319,9 +330,40 @@ class BillingController
         $data = $_POST; $ipnPassword = getenv('DIGISTORE_IPN_PASSWORD') ?: '';
         if (!$this->verifyDigistoreSignature($data, $ipnPassword)) { Response::error('Ungültige Signatur.', 403); return; }
         $event = $data['event'] ?? ''; $orderId = $data['order_id'] ?? '';
+        $productId = (string)($data['product_id'] ?? '');
         // v3.9: Dedup ueber JSON_EXTRACT (audit_log.old_value ist JSON-Spalte —
-        // String-Vergleich old_value=? matchte nie, DS24-Retries liefen doppelt).
-        if (!empty($orderId)) { $existing=$this->db->query("SELECT id FROM audit_log WHERE action='digistore24_ipn' AND JSON_UNQUOTE(JSON_EXTRACT(old_value,'$.order_id'))=? AND JSON_UNQUOTE(JSON_EXTRACT(old_value,'$.event'))=? LIMIT 1",[(string)$orderId,(string)$event]); if (!empty($existing)) { Response::success(['message'=>'Already processed.']); return; } }
+        //       String-Vergleich old_value=? matchte nie, DS24-Retries liefen doppelt).
+        // v3.15: + product_id-Bedingung. Funnel mit mehreren Produkten in EINER
+        //       Order (Plugin 0€ + Bump 27€ + Upsell-Kurs 67€) sendet IPNs mit
+        //       identischer order_id UND event='payment' — nur product_id trennt
+        //       sie. Ohne diese Bedingung wurde das 2./3. Produkt faelschlich als
+        //       "Already processed" verworfen. Echter Retry (gleiche product_id)
+        //       bleibt korrekt dedupliziert. Produkte OHNE product_id (sollte bei
+        //       payment nicht vorkommen) fallen auf das alte order_id+event-Dedup
+        //       zurueck.
+        if (!empty($orderId)) {
+            if ($productId !== '') {
+                $existing = $this->db->query(
+                    "SELECT id FROM audit_log
+                      WHERE action='digistore24_ipn'
+                        AND JSON_UNQUOTE(JSON_EXTRACT(old_value,'$.order_id'))=?
+                        AND JSON_UNQUOTE(JSON_EXTRACT(old_value,'$.event'))=?
+                        AND JSON_UNQUOTE(JSON_EXTRACT(new_value,'$.product_id'))=?
+                      LIMIT 1",
+                    [(string)$orderId, (string)$event, $productId]
+                );
+            } else {
+                $existing = $this->db->query(
+                    "SELECT id FROM audit_log
+                      WHERE action='digistore24_ipn'
+                        AND JSON_UNQUOTE(JSON_EXTRACT(old_value,'$.order_id'))=?
+                        AND JSON_UNQUOTE(JSON_EXTRACT(old_value,'$.event'))=?
+                      LIMIT 1",
+                    [(string)$orderId, (string)$event]
+                );
+            }
+            if (!empty($existing)) { Response::success(['message'=>'Already processed.']); return; }
+        }
 
         // v3.13: Sofort 200 OK an DS24 senden, BEVOR die (teils langsame)
         // Service-Kette + Mailversand laeuft. DS24 wertet IPNs, die nicht
