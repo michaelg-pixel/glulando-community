@@ -1,6 +1,15 @@
 <?php
 /**
- * glulando.de — Community AutoPost Controller v9.0 (LITE Phase 3.6)
+ * glulando.de — Community AutoPost Controller v9.1 (LITE Phase 3.6)
+ * v9.1 (2026-06-12): FIX "Nur KI-Kommentare"-Modus wurde im Cron ignoriert.
+ *      cronAutoPost() selektierte autopost_mode NICHT und erstellte daher
+ *      auch bei autopost_mode='comments' weiterhin KI-Posts. Fix: Query
+ *      laedt autopost_mode mit; Configs mit mode='comments' werden im Loop
+ *      uebersprungen (continue) -> nur Posts werden unterdrueckt, die
+ *      KI-Kommentar-Logik (SpaceAutoReplyService / comment_auto_reply_queue,
+ *      gesteuert ueber enabled + auto_reply_mode) bleibt unberuehrt.
+ *      Verhalten fuer mode='posts'/'both' exakt identisch. Nur diese zwei
+ *      Stellen geaendert, sonst identisch zu v9.0.
  * v9.0 (2026-06-03): FIX Themen-Drift. generatePostContent() zog die
  *      Community-Nische (webapps.niche) NICHT in den Prompt — nur
  *      autopost_topics. Bei leerem autopost_topics fiel der Prompt auf
@@ -260,14 +269,20 @@ class CommunityAutoPostController
     public static function cronAutoPost(): int
     {
         $db = Database::getInstance();
+        // v9.1: autopost_mode mitselektieren, damit der "Nur KI-Kommentare"-
+        // Modus (mode='comments') keine Posts mehr erzeugt.
         $configs = $db->query(
-            "SELECT webapp_id, autopost_days, autopost_time, autopost_time_end,
+            "SELECT webapp_id, autopost_mode, autopost_days, autopost_time, autopost_time_end,
                     autopost_last_run, autopost_frequency
              FROM community_ai_config WHERE autopost_enabled = 1"
         );
         $today = (int)date('N'); $now = date('H:i'); $count = 0;
 
         foreach ($configs as $row) {
+            // v9.1: "Nur KI-Kommentare" -> Cron erstellt KEINE Posts. Die
+            // KI-Kommentar-Logik laeuft unabhaengig (enabled + auto_reply_mode).
+            if (($row->autopost_mode ?? 'both') === 'comments') continue;
+
             $wid  = (int)$row->webapp_id;
             $freq = max(1, (int)($row->autopost_frequency ?: 1));
             $days = array_map('intval', explode(',', $row->autopost_days ?: '1,3,5'));
