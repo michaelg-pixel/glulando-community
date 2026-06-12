@@ -1,16 +1,19 @@
 /**
- * superadmin-wp-licenses-delete-patch.js v1.1 (12.06.2026)
+ * superadmin-wp-licenses-delete-patch.js v1.2 (12.06.2026)
  *
  * Ergaenzt im Lizenz-Detail-Modal (/superadmin/wp-plugin-licenses) einen
  * "Lizenz löschen"-Button. Beim Loeschen wird die Lizenz komplett aus der
  * DB entfernt -> das WP-Plugin verliert beim naechsten Verify-Call seine
  * Lizenz (verify => invalid, Key unbekannt) und ist nicht mehr funktionsfaehig.
  *
- * Additives Patch (kein Eingriff in die grosse Basis-Datei). Haengt den Button
- * per MutationObserver an den Modal-Footer, sobald das Detail-Modal rendert.
+ * Additives Patch (kein Eingriff in die grosse Basis-Datei).
  *
- * v1.1 Bugfix: Router.reload existiert nicht -> Router.resolve() (rendert
- *      die aktuelle Route neu). Toter hookDetailLoad-Code entfernt.
+ * v1.2 Bugfix: Button verschwand beim erneuten Oeffnen der Details.
+ *   Ursache: openLicenseDetail() ueberschreibt body.innerHTML NACH dem
+ *   API.get -> dataset.licenseId am Body wurde wieder geloescht. Fix: ID in
+ *   Modul-Variable statt am DOM speichern; Observer liest sie nach jedem
+ *   Re-Render. Button-Inject ist idempotent (existiert -> skip).
+ * v1.1: Router.resolve statt nicht-existentem Router.reload.
  *
  * DELETE /superadmin/wp-plugins/licenses/{id}  (Controller v1.2 / Routes v18.9)
  */
@@ -18,9 +21,10 @@
   'use strict';
 
   var BTN_ID = 'wppl-delete-license';
+  var currentLicenseId = null; // ueberlebt body.innerHTML-Rewrites
 
-  // Lizenz-ID zuverlaessig ermitteln: API.get einmalig wrappen, um die
-  // zuletzt geoeffnete Detail-ID am Modal-Body als dataset zu hinterlegen.
+  // API.get einmalig wrappen, um die zuletzt geoeffnete Detail-ID
+  // in einer Modul-Variable festzuhalten (NICHT am DOM).
   function hookDetailLoad() {
     if (typeof API === 'undefined' || !API.get || API.__wpplDeletePatched) return;
     API.__wpplDeletePatched = true;
@@ -28,10 +32,7 @@
     API.get = function (url) {
       if (typeof url === 'string') {
         var m = url.match(/\/superadmin\/wp-plugins\/licenses\/(\d+)(?:[?#].*)?$/);
-        if (m) {
-          var body = document.getElementById('wppl-modal-body');
-          if (body) body.dataset.licenseId = m[1];
-        }
+        if (m) currentLicenseId = m[1];
       }
       return origGet(url);
     };
@@ -42,10 +43,9 @@
     if (!save) return;
     var footer = save.parentNode;
     if (!footer || document.getElementById(BTN_ID)) return;
+    if (!currentLicenseId) return;
 
-    var body = document.getElementById('wppl-modal-body');
-    var id = (body && body.dataset) ? body.dataset.licenseId : null;
-    if (!id) return; // ID noch nicht bekannt -> Observer ruft erneut auf
+    var id = currentLicenseId;
 
     var btn = document.createElement('button');
     btn.id = BTN_ID;
@@ -60,10 +60,7 @@
           if (typeof Toast !== 'undefined') Toast.success('Lizenz gelöscht');
           var modal = document.getElementById('wppl-modal');
           if (modal) modal.classList.add('hidden');
-          // Aktuelle Route neu rendern -> Lizenz-Tabelle aktualisiert.
-          if (typeof Router !== 'undefined' && Router.resolve) {
-            Router.resolve();
-          }
+          if (typeof Router !== 'undefined' && Router.resolve) Router.resolve();
         } else {
           btn.disabled = false;
           if (typeof Toast !== 'undefined') Toast.error('Löschen fehlgeschlagen');
@@ -76,7 +73,8 @@
     footer.insertBefore(btn, footer.firstChild);
   }
 
-  // Observer: sobald der Save-Button im Modal erscheint, Button anhaengen.
+  // Observer: bei jedem Re-Render des Modal-Inhalts (Save-Button vorhanden)
+  // Button erneut anhaengen. Idempotent dank existierendem-Check.
   function watch() {
     var modal = document.getElementById('wppl-modal');
     if (!modal) return false;
@@ -90,7 +88,6 @@
   function init() {
     hookDetailLoad();
     if (!watch()) {
-      // Modal noch nicht im DOM (Route noch nicht gerendert) -> retry.
       var tries = 0;
       var iv = setInterval(function () {
         tries++;
@@ -106,5 +103,5 @@
     init();
   }
   window.addEventListener('popstate', function () { setTimeout(init, 100); });
-  console.log('[sa-wp-licenses-delete-patch v1.1] loaded');
+  console.log('[sa-wp-licenses-delete-patch v1.2] loaded');
 })();
