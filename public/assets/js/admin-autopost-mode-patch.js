@@ -1,5 +1,13 @@
 /**
- * admin-autopost-mode-patch.js v1.2
+ * admin-autopost-mode-patch.js v1.3
+ * v1.3 (2026-06-12): "Nur KI-Kommentare"/"Beides" schalten jetzt auch die
+ *      echte Kommentar-Engine scharf. Beim Speichern wird zusaetzlich ein
+ *      2. Call an /admin/community-ai/config gesendet, der auto_reply_mode
+ *      auf 'smart' setzt (nur bei mode 'comments'|'both'). Vorher war der
+ *      Modus rein kosmetisch — KI-Kommentare auf Member-Posts laufen ueber
+ *      community_ai_config.auto_reply_mode, nicht ueber autopost_comment_*.
+ *      Nicht-destruktiv: bei mode='posts' wird auto_reply_mode NICHT
+ *      angefasst (User-Einstellung unter /admin/community-ai bleibt erhalten).
  * v1.2: Fix _done guard conflict
  * v1.1: Fix double API call, preview btn hide, safer save hook
  */
@@ -171,6 +179,21 @@ function togHtml(id,label,sub,checked){
   '</label></div>';
 }
 
+// v1.3: Schaltet die echte Kommentar-Engine (community_ai_config.auto_reply_mode)
+// passend zum gewaehlten Modus scharf. Nicht-destruktiv: bei 'posts' wird die
+// bestehende User-Einstellung NICHT angefasst. Fehler hier brechen den
+// Haupt-Speichervorgang nicht ab (Best-Effort).
+async function syncCommentEngine(modeVal){
+ if(modeVal!=='comments'&&modeVal!=='both')return;
+ try{
+  await API.post('/admin/community-ai/config',{
+   enabled:1,
+   auto_comment:1,
+   auto_reply_mode:'smart'
+  });
+ }catch(e){/* Best-Effort — Haupt-Save nicht blockieren */}
+}
+
 function hookSave(){
  var saveBtn=document.getElementById('ap-save');
  if(!saveBtn||saveBtn._modeHooked)return;
@@ -200,6 +223,8 @@ function hookSave(){
   };
   try{if(origClick)await origClick.call(saveBtn);}
   finally{API.post=_orig;}
+  // v1.3: Nach dem Haupt-Save die echte Kommentar-Engine scharf schalten.
+  await syncCommentEngine(modeVal);
  };
 }
 
