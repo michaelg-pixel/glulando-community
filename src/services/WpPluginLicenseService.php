@@ -1,16 +1,17 @@
 <?php
 /**
- * glulando.de — WP-Plugin License Service v1.9 (21.05.2026)
+ * glulando.de — WP-Plugin License Service v2.0 (12.06.2026)
  *
- * v1.9 (21.05.2026):
- *   - FIX Umlaute/Sonderzeichen in allen Mail-Texten: \u2014, \u2192, \u00e4
- *     standen OHNE geschweifte Klammern -> PHP gab sie als Literal-Text aus
- *     (z.B. "Direkt-Download \u2014 funktioniert"). Jetzt \u{2014} usw.
- *     ASCII-Ersatz ("Laeuft", "Gefaellt", "fuer", "hinzufuegen",
- *     "eigenstaendig") -> echte Umlaute via \u{00e4}/\u{00fc}.
- *   - Trial-Mail "Jetzt Vollversion sichern" verlinkt jetzt auf den
- *     DS24-Checkout des Plugins (digistore24.com/product/{ds24_product_id}),
- *     Fallback auf /plugin/{slug} wenn keine Produkt-ID hinterlegt.
+ * v2.0 (12.06.2026): + Auto-Enrollment in den verknuepften Videokurs.
+ *   Wenn ein Plugin via linked_course_id auf einen publizierten Kurs
+ *   verweist, bekommt der Kaeufer beim Lizenz-Anlegen automatisch ein
+ *   course_enrollment (source='wp_plugin', status='active') — ABER nur,
+ *   wenn der User-Account zu diesem Zeitpunkt schon existiert (user_id).
+ *   Im DOI-Flow (Account entsteht erst nach Kauf) holt der
+ *   EmailVerifyController das Enrollment nach. Methode enrollLinkedCourse()
+ *   ist idempotent (kein Doppel-Enrollment) und wird von beiden Pfaden
+ *   geteilt.
+ * v1.9 (21.05.2026): FIX Umlaute/Sonderzeichen in allen Mail-Texten.
  * v1.8 (21.05.2026): createTrial()/createSingleLicense() liefern 'email_sent'.
  * v1.7 (21.05.2026): + Download-Button in License-, Bundle- und Trial-Mail.
  * v1.6 (20.05.2026): + Auto-Affiliate-Profil bei License-Create.
@@ -99,6 +100,12 @@ class WpPluginLicenseService
             return ['success' => false, 'error' => 'DB-Fehler bei Lizenz-Erstellung'];
         }
 
+        // v2.0: Auto-Enrollment in verknuepften Kurs (nur wenn User schon da).
+        if ($userId) {
+            try { $this->enrollLinkedCourse((int)$plugin->id, $userId); }
+            catch (\Throwable $e) { error_log("[WpPluginLicense] Auto-Enroll-Fehler: " . $e->getMessage()); }
+        }
+
         $supportLink  = $this->buildSupportLink($plugin->support_space_id ?? null);
         $downloadLink = $this->buildDownloadLink((int)$plugin->id, $plugin->zip_path ?? null, $licenseKey);
 
@@ -171,6 +178,12 @@ class WpPluginLicenseService
                 continue;
             }
 
+            // v2.0: Auto-Enrollment je Bundle-Item (nur wenn User schon da).
+            if ($userId) {
+                try { $this->enrollLinkedCourse((int)$item->id, $userId); }
+                catch (\Throwable $e) { error_log("[WpPluginLicense] Bundle-Auto-Enroll-Fehler ({$item->slug}): " . $e->getMessage()); }
+            }
+
             $createdLicenses[] = [
                 'plugin_name'   => (string)$item->name,
                 'plugin_slug'   => (string)$item->slug,
@@ -202,6 +215,59 @@ class WpPluginLicenseService
         return ['success' => true, 'was_new' => true, 'bundle' => true,
                 'license_keys' => array_map(fn($l) => $l['license_key'], $createdLicenses),
                 'count' => count($createdLicenses)];
+    }
+
+    /**
+     * v2.0: Legt fuer einen User ein course_enrollment des via
+     * wp_plugins.linked_course_id verknuepften Kurses an — idempotent.
+     *
+     * Bedingungen: Plugin hat linked_course_id, Kurs ist published.
+     * Doppel-Schutz: existiert bereits ein aktives Enrollment, passiert nichts.
+     * Wird von zwei Pfaden geteilt: Lizenz-Kauf (User existiert schon) und
+     * EmailVerifyController (DOI-Flow, User entsteht erst nach Kauf).
+     *
+     * @return bool true wenn ein NEUES Enrollment angelegt wurde.
+     */
+    public function enrollLinkedCourse(int $pluginId, int $userId): bool
+    {
+        if ($pluginId <= 0 || $userId <= 0) return false;
+
+        $course = $this->db->queryOne(
+            "SELECT c.id, c.webapp_id
+               FROM wp_plugins p
+               JOIN courses c ON c.id = p.linked_course_id
+              WHERE p.id = ?
+                AND p.linked_course_id IS NOT NULL
+                AND c.status = 'published'
+              LIMIT 1",
+            [$pluginId]
+        );
+        if (!$course) return false;
+
+        $courseId = (int)$course->id;
+        $webappId = (int)$course->webapp_id;
+
+        $existing = $this->db->queryOne(
+            "SELECT id FROM course_enrollments
+              WHERE course_id = ? AND user_id = ? AND status = 'active'
+              LIMIT 1",
+            [$courseId, $userId]
+        );
+        if ($existing) return false; // schon eingeschrieben -> idempotent
+
+        try {
+            $this->db->insert(
+                "INSERT INTO course_enrollments
+                    (user_id, course_id, webapp_id, source, status, enrolled_at, created_at)
+                 VALUES (?, ?, ?, 'wp_plugin', 'active', NOW(), NOW())",
+                [$userId, $courseId, $webappId]
+            );
+            error_log("[WpPluginLicense] Auto-Enroll: User {$userId} -> Kurs {$courseId} (Plugin {$pluginId})");
+            return true;
+        } catch (\Throwable $e) {
+            error_log("[WpPluginLicense] Enroll-Insert-Fehler (User {$userId}, Kurs {$courseId}): " . $e->getMessage());
+            return false;
+        }
     }
 
     public function createTrial(int $pluginId, string $email): array
@@ -265,6 +331,7 @@ class WpPluginLicenseService
             $supportLink, $downloadLink, $upgradeUrl);
 
         // Trial bekommt KEINE Onboarding-Sequence und KEIN Affiliate-Profil
+        // und KEIN Kurs-Enrollment (nur Vollkauf schaltet den Bonus-Kurs frei).
 
         return ['success' => true, 'license_key' => $licenseKey,
                 'license_id' => (int)$licenseId, 'expires_at' => $expiresAt,
