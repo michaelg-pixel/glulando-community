@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Application Entry Point v3.33
+ * glulando.de — Application Entry Point v3.34
+ * v3.34 12.06.2026: + /memberpilot Marketing-Route (MemberPilot Verschenk-
+ *         Sales-Page, WP-Plugin 0€ Lead-Magnet, DS24 700807). Ergänzt in
+ *         $marketingMap. View: views/marketing/memberpilot.php.
  * v3.33 30.05.2026: + Mitglied-Passwort-Reset (SSR): GET/POST
  *         /mitglied/passwort-vergessen (forgotPage/doForgot) + GET/POST
  *         /mitglied/reset (resetPage/doReset). Eingefuegt im Mitglied-Block
@@ -373,12 +376,13 @@ if ($host === 'glulando.de' || $host === 'www.glulando.de') {
 // MARKETING-PAGES auf glulando.de
 if ($host === 'glulando.de' || $host === 'www.glulando.de') {
     $marketingMap = [
-        '/'         => 'home.php',
-        '/features' => 'features.php',
-        '/preise'   => 'pricing.php',
-        '/ki-coach' => 'ki-coach.php',
-        '/demo'     => 'demo.php',
-        '/sale'     => 'sale.php',
+        '/'            => 'home.php',
+        '/features'    => 'features.php',
+        '/preise'      => 'pricing.php',
+        '/ki-coach'    => 'ki-coach.php',
+        '/demo'        => 'demo.php',
+        '/sale'        => 'sale.php',
+        '/memberpilot' => 'memberpilot.php',
     ];
     if (isset($marketingMap[$path])) {
         header('Cache-Control: public, max-age=300, s-maxage=600');
