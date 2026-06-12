@@ -3,6 +3,8 @@
  * /sale — Sales-Page (Post-Launch, KI-Verkaufsmaschine Positionierung)
  * Fokus: Affiliates + Vendoren, NICHT Community.
  * Keine 14-Tage-Garantie. 599 EUR Lifetime.
+ * v1.9: Countdown-Ende -> alle CTA-Buttons (.sale-cta) werden deaktiviert
+ *       (kein Klick, kein Link, Glow aus) und zeigen "Angebot beendet".
  * v1.8: Hero-Video als Teaser: stummes Autoplay (~6s) -> Pause, pulsierender
  *       Play-Overlay drauf. Klick startet mit Ton von vorn. Controls/Zeitleiste
  *       ausgeblendet (controls=0) ueber Vimeo Player-API.
@@ -67,6 +69,8 @@ footer:not(.sale-mini-footer){display:none!important}
 }
 .sale-sticky .sale-glow{animation-duration:1.8s}
 @media(prefers-reduced-motion:reduce){.sale-glow{animation:none}}
+/* Abgelaufen: CTA-Buttons deaktiviert (Glow aus, grau, kein Klick) */
+.sale-expired.sale-glow,.sale-expired.sale-glow:hover{background:linear-gradient(135deg,#9ca3af,#6b7280)!important;color:#fff!important;animation:none!important;cursor:not-allowed;pointer-events:none;box-shadow:none!important;transform:none!important;opacity:.9}
 /* Social-Proof-Badge unten links (simuliert) */
 .sale-proof{position:fixed;left:18px;bottom:20px;z-index:85;max-width:300px;background:#fff;border:1px solid var(--border-2);border-radius:14px;box-shadow:0 12px 32px rgba(0,0,0,.16);padding:12px 30px 12px 12px;display:flex;gap:11px;align-items:center;opacity:0;pointer-events:none;transition:opacity .45s}
 .sale-proof.show{opacity:1;pointer-events:auto}
@@ -148,10 +152,27 @@ footer:not(.sale-mini-footer){display:none!important}
 (function(){
   var end=new Date('2026-06-21T23:59:59+02:00').getTime();
   var t=document.getElementById('cdTimer'),b=document.getElementById('saleCd');
+  var expired=false;
   function pad(n){return n<10?'0'+n:n;}
+  function expireCtas(){
+    if(expired) return; expired=true;
+    var ctas=document.querySelectorAll('.sale-cta');
+    for(var i=0;i<ctas.length;i++){
+      var a=ctas[i];
+      a.classList.add('sale-expired');
+      a.removeAttribute('href');
+      a.setAttribute('aria-disabled','true');
+      a.setAttribute('tabindex','-1');
+      a.innerHTML=a.getAttribute('data-off')||'Angebot beendet';
+    }
+  }
   function tick(){
     var d=end-Date.now();
-    if(d<=0){b.innerHTML='<span>&#128293; <b>Launch-Angebot beendet</b> &mdash; jetzt 997&euro; j\u00e4hrlich</span>';return;}
+    if(d<=0){
+      b.innerHTML='<span>&#128293; <b>Launch-Angebot beendet</b> &mdash; jetzt 997&euro; j\u00e4hrlich</span>';
+      expireCtas();
+      return;
+    }
     var dd=Math.floor(d/864e5),hh=Math.floor(d%864e5/36e5),mm=Math.floor(d%36e5/6e4),ss=Math.floor(d%6e4/1e3);
     t.innerHTML='<span>'+dd+'<small>TAGE</small></span><span>'+pad(hh)+'<small>STD</small></span><span>'+pad(mm)+'<small>MIN</small></span><span>'+pad(ss)+'<small>SEK</small></span>';
     setTimeout(tick,1000);
@@ -178,7 +199,7 @@ footer:not(.sale-mini-footer){display:none!important}
         </div>
       </div>
       <div data-reveal data-reveal-delay="4" style="margin-top:34px">
-        <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary sale-glow" style="padding:18px 36px;font-size:16px">Jetzt f&uuml;r 599&euro; sichern &rarr;</a>
+        <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary sale-glow sale-cta" data-off="Angebot beendet" style="padding:18px 36px;font-size:16px">Jetzt f&uuml;r 599&euro; sichern &rarr;</a>
         <div style="font-size:12.5px;color:var(--mute);margin-top:10px">Einmalzahlung oder Ratenzahlung m&ouml;glich &uuml;ber Digistore24 &middot; Sofort-Zugang</div>
       </div>
       <div data-reveal data-reveal-delay="5" class="sale-trust">
@@ -378,7 +399,7 @@ footer:not(.sale-mini-footer){display:none!important}
           <li><b>+ KI-Verkaufsmaschine Business System</b></li>
           <li><b>+ Traffic-Blueprint 2026</b></li>
         </ul>
-        <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary sale-glow">Jetzt f&uuml;r 599&euro; sichern &rarr;</a>
+        <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary sale-glow sale-cta" data-off="Angebot beendet">Jetzt f&uuml;r 599&euro; sichern &rarr;</a>
         <div class="pay-meta">&Uuml;ber Digistore24 &middot; Einmalzahlung oder Ratenzahlung &middot; SEPA, Kreditkarte, PayPal</div>
       </div>
     </div>
@@ -412,7 +433,7 @@ footer:not(.sale-mini-footer){display:none!important}
     <div style="max-width:680px;margin:0 auto;text-align:center">
       <h2 data-reveal>Bereit, die KI f&uuml;r dich <span class="gold-grad">verkaufen zu lassen?</span></h2>
       <p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 28px">599&euro; zzgl. MwSt. &middot; Einmalzahlung oder Ratenzahlung &middot; Lifetime &middot; Sofort-Zugang</p>
-      <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary sale-glow" data-reveal data-reveal-delay="2" style="padding:18px 36px;font-size:16px">Jetzt sichern &rarr;</a>
+      <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary sale-glow sale-cta" data-off="Angebot beendet" data-reveal data-reveal-delay="2" style="padding:18px 36px;font-size:16px">Jetzt sichern &rarr;</a>
     </div>
   </div>
 </section>
@@ -420,7 +441,7 @@ footer:not(.sale-mini-footer){display:none!important}
 <!-- STICKY MOBILE CTA -->
 <div class="sale-sticky">
   <div class="p">599&euro; <small>zzgl. MwSt. &middot; Lifetime, kein Abo</small></div>
-  <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary sale-glow">Sichern &rarr;</a>
+  <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary sale-glow sale-cta" data-off="Vorbei">Sichern &rarr;</a>
 </div>
 
 <!-- SOCIAL-PROOF-BADGE (simuliert, Launchphase) -->
