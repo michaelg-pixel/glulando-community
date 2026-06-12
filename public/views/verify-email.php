@@ -1,8 +1,15 @@
 <?php
 /**
- * glulando — Standalone Verify Email Page v1.0
+ * glulando — Standalone Verify Email Page v1.1
  * Keine SPA, kein 500-Script-Overhead. Laedt in Millisekunden.
- * Ruft direkt /api/v1/auth/verify-email und leitet bei Erfolg zu /dashboard weiter.
+ * Ruft direkt /api/v1/auth/verify-email und leitet bei Erfolg weiter.
+ *
+ * v1.1 12.06.2026: + redirect_to-Auswertung. Wenn der verifizierte Member
+ *       eine WP-Plugin-Lizenz mit verknuepftem Kurs hat, liefert das Backend
+ *       redirect_to = /courses/{slug}/learn -> direkter Sprung in den
+ *       Video-Player statt aufs Dashboard. Nur In-App-Pfade (mit "/" Prefix,
+ *       ohne "//") werden akzeptiert -> kein Open-Redirect.
+ * v1.0: Initial.
  */
 
 // Branding aus aktuellem Tenant
@@ -46,6 +53,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 .body p{color:#64748b;font-size:14px;line-height:1.6;margin-bottom:12px}
 .body h2{font-size:20px;margin-bottom:8px;color:#1e293b}
 .credits{background:#f0fdf4;border:1.5px solid #bbf7d0;border-radius:12px;padding:14px;font-size:13px;color:#166534;margin-top:16px}
+.coursebox{background:#eef2ff;border:1.5px solid #c7d2fe;border-radius:12px;padding:14px;font-size:13px;color:#3730a3;margin-top:16px}
 .err{background:#fef2f2;border:1.5px solid #fecaca;border-radius:12px;padding:14px;font-size:13px;color:#991b1b;margin:16px 0}
 .btn{display:inline-block;background:<?= $brandColor ?>;color:#fff;border:none;border-radius:12px;padding:12px 24px;font-size:14px;font-weight:600;cursor:pointer;margin-top:8px;text-decoration:none;transition:transform .2s}
 .btn:hover{transform:translateY(-1px)}
@@ -85,6 +93,15 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
     return;
   }
 
+  // v1.1: Nur sichere In-App-Pfade erlauben (kein Open-Redirect).
+  function safeTarget(t) {
+    if (!t || typeof t !== 'string') return '/dashboard';
+    // Muss mit genau einem "/" beginnen (kein "//host", kein "http").
+    if (t.charAt(0) !== '/' || t.charAt(1) === '/') return '/dashboard';
+    if (t.indexOf('\\') !== -1) return '/dashboard';
+    return t;
+  }
+
   fetch('/api/v1/auth/verify-email', {
     method: 'POST',
     headers: {'Content-Type':'application/json'},
@@ -104,12 +121,21 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
       }
       try { localStorage.setItem('gl_reg_gate_done', '1'); } catch(e){}
 
-      hdr.innerHTML = '<div class="hdr-ico">&#127881;</div><h1>Konto aktiviert!</h1>';
-      body.innerHTML = '<h2>Willkommen bei <?= htmlspecialchars(addslashes($brandName)) ?>!</h2>' +
-        '<p>Du wirst gleich weitergeleitet&hellip;</p>' +
-        '<div class="credits">&#127873; Du hast 10 Willkommens-Credits erhalten!</div>';
+      var target = safeTarget(d.redirect_to);
+      var goesToCourse = target.indexOf('/courses/') === 0;
 
-      setTimeout(function(){ location.href = '/dashboard'; }, 1500);
+      hdr.innerHTML = '<div class="hdr-ico">&#127881;</div><h1>Konto aktiviert!</h1>';
+      var inner = '<h2>Willkommen bei <?= htmlspecialchars(addslashes($brandName)) ?>!</h2>';
+      if (goesToCourse) {
+        inner += '<p>Dein Kurs wird gestartet&hellip;</p>' +
+          '<div class="coursebox">&#127909; Dein Video-Kurs ist freigeschaltet &mdash; der Player &ouml;ffnet sich gleich.</div>';
+      } else {
+        inner += '<p>Du wirst gleich weitergeleitet&hellip;</p>' +
+          '<div class="credits">&#127873; Du hast 10 Willkommens-Credits erhalten!</div>';
+      }
+      body.innerHTML = inner;
+
+      setTimeout(function(){ location.href = target; }, 1500);
     } else {
       var msg = (res.data && res.data.message) || 'Der Bestätigungslink ist ungültig oder abgelaufen.';
       showError('Bestätigung fehlgeschlagen', msg);
