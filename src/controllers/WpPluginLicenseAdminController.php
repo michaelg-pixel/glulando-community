@@ -1,7 +1,10 @@
 <?php
 /**
- * glulando.de — WP-Plugin License Admin Controller v1.1 (20.05.2026)
+ * glulando.de — WP-Plugin License Admin Controller v1.2 (12.06.2026)
  *
+ * v1.2: + destroy() — Lizenz komplett loeschen (inkl. Verify-Check-Log).
+ *        Plugin verliert beim naechsten Verify-Call die Lizenz
+ *        (verify => 'invalid', Key unbekannt).
  * v1.1 Bugfix: removeDomain liest `domain` jetzt aus Query-String UND Body
  * (frontend API.del() unterstützt kein Body → Query-String).
  *
@@ -11,6 +14,7 @@
  *   GET    /superadmin/wp-plugins/licenses                   — Liste mit Filter
  *   GET    /superadmin/wp-plugins/licenses/{id}              — Detail incl. Check-Log
  *   PATCH  /superadmin/wp-plugins/licenses/{id}              — Status/max_domains aendern
+ *   DELETE /superadmin/wp-plugins/licenses/{id}              — Lizenz komplett loeschen
  *   DELETE /superadmin/wp-plugins/licenses/{id}/domain?domain=X — Einzelne Domain freigeben
  *   GET    /superadmin/wp-plugins/analytics                  — Dashboard-Stats
  *   GET    /superadmin/wp-plugins/checks                     — Letzte Verify-Calls (Debug)
@@ -175,6 +179,32 @@ class WpPluginLicenseAdminController
         );
 
         Response::success(['id' => $id, 'message' => 'Lizenz aktualisiert']);
+    }
+
+    /* ────────────────────────────────────────────────────────────────
+       LIZENZ KOMPLETT LÖSCHEN
+       Entfernt Lizenz + zugehoerige Verify-Checks. Plugin verliert beim
+       naechsten Verify-Call seine Lizenz (verify => 'invalid', Key unbekannt).
+       ──────────────────────────────────────────────────────────────── */
+    public function destroy(array $params): void
+    {
+        $id = (int)($params['id'] ?? 0);
+        if (!$id) { Response::error('ID fehlt', 400); return; }
+
+        $license = $this->db->queryOne(
+            "SELECT id, license_key FROM wp_plugin_licenses WHERE id = ?",
+            [$id]
+        );
+        if (!$license) { Response::error('Lizenz nicht gefunden', 404); return; }
+
+        // Verify-Check-Log derselben Lizenz mitloeschen
+        $this->db->execute(
+            "DELETE FROM wp_plugin_license_checks WHERE license_key = ?",
+            [$license->license_key]
+        );
+        $this->db->execute("DELETE FROM wp_plugin_licenses WHERE id = ?", [$id]);
+
+        Response::success(['id' => $id, 'message' => 'Lizenz gelöscht']);
     }
 
     /* ────────────────────────────────────────────────────────────────
