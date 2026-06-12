@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando.de — Email Verify Controller v1.3
+ * glulando.de — Email Verify Controller v1.4
+ * v1.4 12.06.2026: + Auto-Enrollment beim Verify. Bevor redirect_to ermittelt
+ *        wird, legt der Controller fuer JEDE aktive WP-Plugin-Lizenz des
+ *        frisch verifizierten Users (Plugin mit linked_course_id) ein
+ *        course_enrollment an — ueber die geteilte, idempotente Methode
+ *        WpPluginLicenseService::enrollLinkedCourse(). Behebt den Bug, dass
+ *        der DOI-Kaeufer zwar in den Player geleitet wurde, dort aber 403
+ *        bekam (kein Enrollment). Fail-silent.
  * v1.3 12.06.2026: + redirect_to. Wenn der frisch verifizierte Member eine
  *        aktive WP-Plugin-Lizenz mit einem verknuepften, publizierten Kurs
  *        besitzt, liefert verify-email ein redirect_to = /courses/{slug}/learn
@@ -33,6 +40,7 @@ use Glulando\Core\Response;
 use Glulando\Services\DoubleOptinService;
 use Glulando\Services\MailjetContactService;
 use Glulando\Services\ReferralFraudService;
+use Glulando\Services\WpPluginLicenseService;
 use Glulando\Helpers\AuthCookieHelper;
 
 class EmailVerifyController
@@ -94,6 +102,11 @@ class EmailVerifyController
         // Verknuepft einen offenen Ratgeber-Lead mit dem jetzt verifizierten
         // Member. Keine rechtliche Funktion (Consent kam ueber /register).
         $this->trackSeoLeadConversion((string)$fullUser->email, (int)$fullUser->id);
+
+        // v1.4: Auto-Enrollment fuer alle aktiven Plugin-Lizenzen dieses Users,
+        // deren Plugin auf einen publizierten Kurs verweist. MUSS vor dem
+        // Redirect-Lookup laufen, damit der Player-Zugriff nicht 403 gibt.
+        $this->enrollPluginCourses((int)$fullUser->id, (string)$fullUser->email);
 
         $accessToken = $this->auth->createAccessToken($fullUser);
         $refreshToken = $this->auth->createRefreshToken((int)$fullUser->id);
@@ -204,6 +217,57 @@ class EmailVerifyController
     }
 
     // ═══ PRIVATE ═══
+
+    /**
+     * v1.4: Holt fuer alle aktiven WP-Plugin-Lizenzen des Users (Matching ueber
+     * user_id ODER customer_email) ein course_enrollment des verknuepften
+     * Kurses nach. Nutzt die geteilte, idempotente Methode aus
+     * WpPluginLicenseService. Fail-silent: Verify-Login darf nie scheitern,
+     * nur weil das Enrollment hakt.
+     *
+     * Im DOI-Flow traegt die Lizenz oft nur die customer_email (User-Account
+     * entsteht erst jetzt). Daher wird die Lizenz hier zugleich an die user_id
+     * gebunden, damit kuenftige Checks (Kursliste, Player) sauber matchen.
+     */
+    private function enrollPluginCourses(int $userId, string $email): void
+    {
+        $email = strtolower(trim($email));
+        if ($userId <= 0) return;
+
+        try {
+            // Offene Lizenzen ohne user_id an diesen Account binden (DOI-Flow).
+            if ($email !== '') {
+                $this->db->execute(
+                    "UPDATE wp_plugin_licenses
+                        SET user_id = ?
+                      WHERE customer_email = ? AND user_id IS NULL",
+                    [$userId, $email]
+                );
+            }
+
+            $rows = $this->db->query(
+                "SELECT DISTINCT p.id AS plugin_id
+                   FROM wp_plugin_licenses l
+                   JOIN wp_plugins p ON p.id = l.plugin_id
+                  WHERE (l.user_id = ? OR (? <> '' AND l.customer_email = ?))
+                    AND l.status = 'active'
+                    AND (l.expires_at IS NULL OR l.expires_at >= NOW())
+                    AND p.linked_course_id IS NOT NULL",
+                [$userId, $email, $email]
+            );
+            if (empty($rows)) return;
+
+            $svc = new WpPluginLicenseService();
+            foreach ($rows as $r) {
+                try { $svc->enrollLinkedCourse((int)$r->plugin_id, $userId); }
+                catch (\Throwable $e) {
+                    error_log('[EmailVerify] enrollLinkedCourse failed plugin#' . (int)$r->plugin_id . ' u#' . $userId . ': ' . $e->getMessage());
+                }
+            }
+        } catch (\Throwable $e) {
+            error_log('[EmailVerify] plugin-course auto-enroll failed u#' . $userId . ': ' . $e->getMessage());
+        }
+    }
 
     /**
      * v1.3: Liefert den Player-Pfad des verknuepften Plugin-Kurses, wenn der
