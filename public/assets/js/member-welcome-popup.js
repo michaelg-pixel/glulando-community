@@ -1,6 +1,12 @@
 /**
- * member-welcome-popup.js v1.2 (13.06.2026)
+ * member-welcome-popup.js v1.3 (13.06.2026)
  *
+ * v1.3: KRITISCHER FIX — 'if (typeof API === undefined) return;' ganz oben
+ *       entfernt. API war beim Laden des Skripts oft noch nicht definiert
+ *       (Lade-Reihenfolge im Lite-Setup), wodurch das GESAMTE Skript sofort
+ *       abbrach, bevor der Boot-Timer startete. __memberWelcomePopupLoaded
+ *       wurde trotzdem gesetzt (am Ende) -> sah aus als laeuft es. Der
+ *       setInterval prueft ohnehin selbst auf window.API.
  * v1.2: Trigger nach bewaehrtem Muster aus member-coach-dm.js neu gebaut.
  *       Problem v1.1: das 'done'-Flag + Router-Hook konnten das Popup
  *       dauerhaft sperren, obwohl der Endpoint {show:true} lieferte. Jetzt:
@@ -18,7 +24,6 @@
  */
 (function () {
     'use strict';
-    if (typeof API === 'undefined') return;
 
     var shown = false;   // Modal bereits angezeigt -> nie doppelt
     var asked = false;   // Endpoint bereits erfolgreich gefragt
@@ -193,5 +198,5 @@
         }
     }, 600);
 
-    window.__memberWelcomePopupLoaded = '1.2';
+    window.__memberWelcomePopupLoaded = '1.3';
 })();
