@@ -1,26 +1,29 @@
 /**
- * member-welcome-popup.js v1.0 (13.06.2026)
+ * member-welcome-popup.js v1.1 (13.06.2026)
+ *
+ * v1.1: Robusteres Triggering. Statt nur EINMAL beim Boot zu pruefen, haengt
+ *       sich das Skript zusaetzlich in Router.resolve ein und prueft bei JEDER
+ *       SPA-Navigation, ob ein frisch eingeloggter Member das Popup noch sehen
+ *       muss. Behebt: beim ersten Login (direkt nach E-Mail-Verify) war
+ *       State.user beim Boot noch leer -> Popup kam nie. Mehrfachausloesung
+ *       durch Flags verhindert.
  *
  * Einmaliges Begruessungs-Video-Modal beim ersten Login eines MEMBERS
- * (role member|free). Admins/Superadmins sehen es NIE — die haben ihren
- * Videokurs im Dashboard.
+ * (role member|free). Admins/Superadmins sehen es NIE.
+ * Backend liefert show:false fuer fremde Tenants -> Popup nur in der
+ * Plattform-Community (community.glulando.de).
  *
  * Backend:  MemberWelcomePopupController
  *   GET  /api/v1/member/welcome-popup       -> { show, video }
  *   POST /api/v1/member/welcome-popup/seen  -> member_welcome_seen = 1
  * Video pflegbar: SuperAdmin -> /superadmin/tutorial-videos -> page_key='welcome_member'
- *
- * UX:
- *  - Modal mittig, ueberdeckt alles, kein X / kein Backdrop-Close / ESC blockiert
- *  - Bunny- oder Vimeo-iframe, Autoplay
- *  - CTA-Button erst aktiv wenn Video durch ist (oder nach 90s Fallback)
- *  - Klick auf CTA: markSeen -> Popup verschwindet fuer immer -> Router /feed
- *  - Mobile-optimiert (16:9, full-width)
  */
 (function () {
     'use strict';
 
-    let shown = false;
+    let shown = false;     // Modal aktuell offen / schon angezeigt
+    let checking = false;  // laufender API-Check (verhindert Doppelabfrage)
+    let done = false;      // fertig (gesehen / kein Video / fremder Tenant) -> nie mehr fragen
 
     function isMember() {
         const role = (typeof State !== 'undefined' && State.user && State.user.role) || '';
@@ -28,18 +31,27 @@
     }
 
     async function tryShow() {
-        if (shown) return;
+        if (shown || done || checking) return;
         if (!isMember()) return;
         if (!window.API || typeof window.API.get !== 'function') return;
 
+        checking = true;
         let res;
         try {
             res = await window.API.get('/member/welcome-popup');
         } catch (e) {
-            return; // still silent — naechster Page-Load probiert erneut
+            checking = false;
+            return; // still silent — naechste Navigation probiert erneut
+        }
+        checking = false;
+
+        // Server sagt definitiv "nein" (gesehen / kein Video / fremder Tenant)
+        // -> nicht weiter pollen.
+        if (!res || res.show !== true || !res.video) {
+            done = true;
+            return;
         }
 
-        if (!res || !res.show || !res.video) return;
         shown = true;
         renderModal(res.video);
     }
@@ -56,7 +68,6 @@
     }
 
     function goToFeed() {
-        // SPA-Navigation bevorzugt, sonst harter Fallback.
         try {
             if (typeof Router !== 'undefined' && typeof Router.navigate === 'function') {
                 Router.navigate('/feed');
@@ -172,6 +183,7 @@
         // CTA-Klick: als gesehen markieren -> schliessen fuer immer -> Feed
         btn.addEventListener('click', async () => {
             btn.disabled = true;
+            done = true;
             try {
                 if (window.API && typeof window.API.post === 'function') {
                     await window.API.post('/member/welcome-popup/seen', {});
@@ -184,25 +196,46 @@
         });
     }
 
-    // Boot — wartet auf State.user + API, ruft tryShow() einmalig auf
+    // --- Trigger 1: Boot-Polling (deckt normalen Login / Reload ab) ---
     function boot() {
         let tries = 0;
         const iv = setInterval(() => {
             tries++;
+            if (done || shown) { clearInterval(iv); return; }
             if (isMember() && window.API) {
                 clearInterval(iv);
                 tryShow();
                 return;
             }
-            if (tries >= 60) clearInterval(iv); // 30s max
+            if (tries >= 120) clearInterval(iv); // 60s max
         }, 500);
     }
 
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', boot);
-    } else {
-        boot();
+    // --- Trigger 2: bei JEDER SPA-Navigation erneut pruefen ---
+    // Deckt den Fall ab, dass der Login NACH dem Boot passiert (Verify-Flow):
+    // sobald der eingeloggte Member irgendwohin navigiert, greift der Check.
+    function hookRouter() {
+        if (typeof Router === 'undefined' || typeof Router.resolve !== 'function') {
+            // Router noch nicht da -> spaeter erneut versuchen
+            setTimeout(hookRouter, 500);
+            return;
+        }
+        if (Router.__mwHooked) return;
+        Router.__mwHooked = true;
+        const orig = Router.resolve;
+        Router.resolve = async function () {
+            const r = await orig.apply(this, arguments);
+            if (!done && !shown) setTimeout(tryShow, 400);
+            return r;
+        };
     }
 
-    window.__memberWelcomePopupLoaded = '1.0';
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', () => { boot(); hookRouter(); });
+    } else {
+        boot();
+        hookRouter();
+    }
+
+    window.__memberWelcomePopupLoaded = '1.1';
 })();
