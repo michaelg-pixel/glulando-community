@@ -1,20 +1,15 @@
 <?php
 /**
- * glulando.de — Email Verify Controller v1.7
- * v1.7 13.06.2026: + Autoresponder-Lead-Push nach erfolgreicher Verifikation.
- *        Wenn der Tenant in webapp_api_configs einen externen Autoresponder
- *        (Quentn/KlickTipp/Brevo/ActiveCampaign/Mailchimp/...) konfiguriert hat
- *        UND der Member bei der Registrierung das Newsletter-Opt-in gegeben hat
- *        (consent_log consent_type='marketing_email'), wird die E-Mail an den
- *        Autoresponder des Admins uebergeben. DSGVO-konform: erst NACH Double-
- *        Opt-in, und nur mit dokumentierter Marketing-Einwilligung. Fail-silent
- *        analog zum Mailjet-Sync — der Login darf nie scheitern.
+ * glulando.de — Email Verify Controller v1.6
  * v1.6 13.06.2026: Welcome-DM-Trigger ENTFERNT. Der erste Gruss laeuft jetzt
  *        ueber das Member-Welcome-Popup (MemberWelcomePopupController +
  *        member-welcome-popup.js), das beim ersten Login ein Begruessungsvideo
  *        zeigt und per CTA in den Feed leitet. Die DM war im Lite-UI nicht
  *        erreichbar. Onboarding-Mails (Tag 1/3/7/14) + 48h-Reaktivierung
  *        (Push/Mail) bleiben UNVERAENDERT — die laufen im Cron, nicht hier.
+ *        Autoresponder-Lead-Push laeuft zentral in DoubleOptinService::
+ *        confirmToken() (nur mit marketing_email-Consent), NICHT hier — sonst
+ *        Doppel-Push.
  * v1.5 13.06.2026: + Welcome-DM. (entfernt in v1.6)
  * v1.4 12.06.2026: + Auto-Enrollment beim Verify. Bevor redirect_to ermittelt
  *        wird, legt der Controller fuer JEDE aktive WP-Plugin-Lizenz des
@@ -54,7 +49,6 @@ use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\DoubleOptinService;
 use Glulando\Services\MailjetContactService;
-use Glulando\Services\AutoresponderService;
 use Glulando\Services\ReferralFraudService;
 use Glulando\Services\WpPluginLicenseService;
 use Glulando\Helpers\AuthCookieHelper;
@@ -114,16 +108,10 @@ class EmailVerifyController
             error_log('[EmailVerify] Mailjet contact-list sync failed u#' . $fullUser->id . ': ' . $e->getMessage());
         }
 
-        // v1.7: Externer Autoresponder des Admins (Quentn/KlickTipp/Brevo/...).
-        // Nur wenn (a) ein Autoresponder fuer den Tenant konfiguriert ist UND
-        // (b) der Member bei der Registrierung das Newsletter-Opt-in gegeben hat
-        // (consent_log 'marketing_email'). Fail-silent.
-        $this->pushToAutoresponder(
-            (int)($user->signup_webapp_id ?? 0),
-            (int)$fullUser->id,
-            (string)$fullUser->email,
-            trim((string)($fullUser->first_name ?? '') . ' ' . (string)($fullUser->last_name ?? ''))
-        );
+        // Hinweis: Der externe Autoresponder-Push (Quentn/KlickTipp/Brevo/...)
+        // laeuft zentral in DoubleOptinService::confirmToken() und nur mit
+        // dokumentierter marketing_email-Einwilligung. Hier NICHT erneut
+        // ausloesen -> sonst Doppel-Eintrag im Autoresponder.
 
         // v1.2: SEO-Lead Conversion-Tracking — rein statistisch, fail-silent.
         // Verknuepft einen offenen Ratgeber-Lead mit dem jetzt verifizierten
@@ -248,36 +236,6 @@ class EmailVerifyController
     }
 
     // ═══ PRIVATE ═══
-
-    /**
-     * v1.7: Uebergibt die verifizierte E-Mail an den externen Autoresponder des
-     * Tenants — aber nur, wenn der Member bei der Registrierung das Newsletter-
-     * Opt-in gegeben hat (consent_log consent_type='marketing_email'). Ist kein
-     * Autoresponder konfiguriert, liefert AutoresponderService::subscribe()
-     * selbst true zurueck (No-Op). Fail-silent: Verify-Login darf nie scheitern.
-     */
-    private function pushToAutoresponder(int $webappId, int $userId, string $email, string $name): void
-    {
-        if ($webappId <= 0 || $userId <= 0 || $email === '') return;
-
-        try {
-            // Marketing-Einwilligung pruefen (nur opt-in Leads exportieren!).
-            $hasConsent = $this->db->queryOne(
-                "SELECT 1 AS ok FROM consent_log
-                  WHERE user_id = ? AND consent_type = 'marketing_email' AND action = 'accepted'
-                  ORDER BY id DESC LIMIT 1",
-                [$userId]
-            );
-            if (!$hasConsent) return; // kein Newsletter-Opt-in -> nicht exportieren
-
-            $ok = (new AutoresponderService())->subscribe($webappId, $email, $name);
-            if (!$ok) {
-                error_log("[EmailVerify] Autoresponder subscribe returned false u#{$userId} wid={$webappId}");
-            }
-        } catch (\Throwable $e) {
-            error_log('[EmailVerify] Autoresponder push failed u#' . $userId . ': ' . $e->getMessage());
-        }
-    }
 
     /**
      * v1.4: Holt fuer alle aktiven WP-Plugin-Lizenzen des Users (Matching ueber
