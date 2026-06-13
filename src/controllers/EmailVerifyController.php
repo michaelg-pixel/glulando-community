@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Email Verify Controller v1.4
+ * glulando.de — Email Verify Controller v1.5
+ * v1.5 13.06.2026: + Welcome-DM. Nach dem Plugin-Kurs-Auto-Enrollment schickt
+ *        der KI-Coach dem frisch verifizierten Plugin-Kaeufer EINE persoenliche
+ *        Willkommens-DM (WpPluginWelcomeDmService), die seine erste
+ *        Business-Frage provoziert. Idempotent (user_perks-Marker), kein
+ *        Feed-Post, fail-silent. Nur fuer User mit aktiver Nicht-Trial-Lizenz.
  * v1.4 12.06.2026: + Auto-Enrollment beim Verify. Bevor redirect_to ermittelt
  *        wird, legt der Controller fuer JEDE aktive WP-Plugin-Lizenz des
  *        frisch verifizierten Users (Plugin mit linked_course_id) ein
@@ -41,6 +46,7 @@ use Glulando\Services\DoubleOptinService;
 use Glulando\Services\MailjetContactService;
 use Glulando\Services\ReferralFraudService;
 use Glulando\Services\WpPluginLicenseService;
+use Glulando\Services\WpPluginWelcomeDmService;
 use Glulando\Helpers\AuthCookieHelper;
 
 class EmailVerifyController
@@ -107,6 +113,18 @@ class EmailVerifyController
         // deren Plugin auf einen publizierten Kurs verweist. MUSS vor dem
         // Redirect-Lookup laufen, damit der Player-Zugriff nicht 403 gibt.
         $this->enrollPluginCourses((int)$fullUser->id, (string)$fullUser->email);
+
+        // v1.5: Welcome-DM vom KI-Coach an den Plugin-Kaeufer. Laeuft NACH dem
+        // Enrollment (User existiert + ist Member). Idempotent, kein Feed-Post,
+        // fail-silent: der Verify-Login darf hieran NIEMALS scheitern.
+        try {
+            (new WpPluginWelcomeDmService())->sendIfEligible(
+                (int)$fullUser->id,
+                (string)$fullUser->email
+            );
+        } catch (\Throwable $e) {
+            error_log('[EmailVerify] welcome-dm failed u#' . $fullUser->id . ': ' . $e->getMessage());
+        }
 
         $accessToken = $this->auth->createAccessToken($fullUser);
         $refreshToken = $this->auth->createRefreshToken((int)$fullUser->id);
