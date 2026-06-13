@@ -1,5 +1,11 @@
 /**
- * glulando — Community Post Scheduler v3.3
+ * glulando — Community Post Scheduler v3.4
+ * v3.4 (2026-06-13): MOBILE — KI-Button (#cal-ai-settings) auf Mobil wieder
+ *       sichtbar. Vorher blendete das Mobile-CSS #cal-best-time UND
+ *       #cal-ai-settings aus -> auf dem Handy gab es KEINEN Weg zu den
+ *       KI-Antwort-Einstellungen (/admin/community-ai), da diese Seite sonst
+ *       nirgends verlinkt ist. Jetzt nur noch #cal-best-time ausgeblendet;
+ *       der KI-Button bleibt (kompakt). Label "🤖 KI" -> Quereinstieg.
  * v3.3 (11.05.2026): TIMEZONE-FIX — DB-Strings (jetzt UTC nach Controller v3.2)
  *       werden ueber dbTimeToLocal() korrekt zu lokaler Berlin-Zeit konvertiert.
  *       Vorher: substring(11,16) zeigte UTC-Stunden statt Berlin-Stunden.
@@ -53,7 +59,7 @@ Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, 
   .cal-post{font-size:10px!important;padding:1px 3px!important}
   .cal-header-bar h1{font-size:18px}
   .cal-header-btns .btn{font-size:12px;padding:5px 10px;min-height:32px}
-  .cal-header-btns #cal-best-time,.cal-header-btns #cal-ai-settings{display:none}
+  .cal-header-btns #cal-best-time{display:none}
   #cal-modal-overlay{padding:0!important;align-items:flex-end!important}
   .cal-modal-inner{max-width:100%;max-height:95dvh;border-radius:16px 16px 0 0;box-shadow:0 -10px 40px rgba(0,0,0,.2)}
   .cal-modal-footer{flex-direction:column;gap:10px}
@@ -77,7 +83,7 @@ Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, 
         <h1>📅 Post-Kalender</h1>
         <div class="cal-header-btns">
             <button class="btn btn-ghost btn-sm" id="cal-best-time">⏰ Beste Zeit</button>
-            <button class="btn btn-ghost btn-sm" id="cal-ai-settings">🤖 KI</button>
+            <button class="btn btn-ghost btn-sm" id="cal-ai-settings">🤖 KI-Antworten</button>
             <button class="btn btn-primary btn-sm" id="cal-new-post">${icon('plus')} Post planen</button>
         </div>
     </div>
