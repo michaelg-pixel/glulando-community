@@ -1,13 +1,16 @@
 /**
- * admin-bulk-mail.js v1.2
- * Dritter Tab "Rundmail" auf /admin/settings/email.
+ * admin-bulk-mail.js v1.3
+ * Dritter Tab "Rundmail" auf der E-Mail-Einstellungen-Seite.
  *
- * v1.2 13.06.2026: + Spam-Indikator (live Text-Score, gruen/gelb/rot + Tipps)
- *      + KI-Texter ("Mit KI schreiben" aus Briefing / "Text verbessern").
+ * v1.3 13.06.2026: FIX Tab erschien erst nach manuellem Reload (SPA-Timing).
+ *      Einklink-Logik prueft jetzt NUR die Existenz der #email-tabs-Leiste
+ *      (statt eines festen Pfads) — greift damit zuverlaessig auch bei
+ *      SPA-Navigation, egal ueber welche URL die E-Mail-Seite geladen wird.
+ * v1.2 13.06.2026: + Spam-Indikator (live Text-Score) + KI-Texter.
  * v1.1 13.06.2026: + Test-Mail-Feld + Button.
  *
  * Reaktivierung (an alle Members) vs. Werbung (nur Newsletter-Opt-in).
- * Mobil-first. Klinkt sich per MutationObserver in #email-tabs ein.
+ * Mobil-first.
  */
 (function () {
     'use strict';
@@ -417,18 +420,24 @@
         } catch (err) { Toast.error('Konnte nicht gestoppt werden.'); }
     });
 
-    // Tab einklinken
-    var obs = new MutationObserver(function () {
-        if (location.pathname === '/admin/settings/email' && document.getElementById('email-tabs')) {
-            if (!document.querySelector('#email-tabs [data-tab="' + TAB_KEY + '"]')) injectTab();
+    // ---- Einklinken: NUR an der Existenz der #email-tabs-Leiste festgemacht ----
+    // (v1.3) Kein fester Pfad-Check mehr — so erscheint der Tab zuverlaessig
+    // auch bei SPA-Navigation, egal ueber welche URL die E-Mail-Seite laedt.
+    function tryInject() {
+        var tabs = document.getElementById('email-tabs');
+        if (tabs && !tabs.querySelector('[data-tab="' + TAB_KEY + '"]')) {
+            injectTab();
         }
-    });
+    }
+
+    var obs = new MutationObserver(tryInject);
     obs.observe(document.body, { childList: true, subtree: true });
 
-    var lastPath = '';
-    setInterval(function () {
-        if (location.pathname === _lastPathRef()) return;
-        if (location.pathname === '/admin/settings/email') setTimeout(injectTab, 250);
-    }, 400);
-    function _lastPathRef() { var p = lastPath; lastPath = location.pathname; return p; }
+    // Sicherheitsnetz: regelmaessiger Check, falls der Observer ein Render
+    // verpasst (z.B. wenn die Leiste in einem nicht beobachteten Schritt
+    // ersetzt wird). Sehr leichtgewichtig.
+    setInterval(tryInject, 600);
+
+    // Sofort einmal versuchen (falls die Seite schon geladen ist).
+    tryInject();
 })();
