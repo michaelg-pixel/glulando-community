@@ -1,6 +1,10 @@
 /**
- * member-welcome-popup.js v1.4 (13.06.2026)
+ * member-welcome-popup.js v1.5 (13.06.2026)
  *
+ * v1.5: UX — Hintergrund transparent (rgba .45 statt .92, Blur 2px) sodass
+ *       die Community durchscheint. CTA-Button wird jetzt bei 50% des Videos
+ *       freigeschaltet (Bunny/Vimeo timeupdate) statt erst am Ende. Fallback
+ *       45s. Hinweistext angepasst.
  * v1.4: FIX — Boot-Bedingung pruefte 'window.API', aber im Lite-Setup ist
  *       API nur als blanke Globale 'API' vorhanden (window.API === undefined).
  *       Dadurch wurde tryShow() nie erreicht. Jetzt durchgaengig 'API' wie
@@ -98,7 +102,7 @@
 
         overlay.innerHTML =
           '<style>' +
-            '#member-welcome-modal{position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;background:rgba(15,23,42,.92);backdrop-filter:blur(6px);padding:16px;animation:mwFade .3s ease}' +
+            '#member-welcome-modal{position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;background:rgba(15,23,42,.45);backdrop-filter:blur(2px);padding:16px;animation:mwFade .3s ease}' +
             '@keyframes mwFade{from{opacity:0}to{opacity:1}}' +
             '#member-welcome-modal .mw-card{background:#fff;border-radius:16px;max-width:880px;width:100%;max-height:96vh;overflow:hidden;box-shadow:0 25px 60px rgba(0,0,0,.4);display:flex;flex-direction:column}' +
             '#member-welcome-modal .mw-head{padding:18px 22px 12px;border-bottom:1px solid #e5e7eb}' +
@@ -129,7 +133,7 @@
               '<iframe id="mw-iframe" src="' + embed + '" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen></iframe>' +
             '</div>' +
             '<div class="mw-foot">' +
-              '<span class="mw-hint" id="mw-hint">\u23F3 Bitte schau dir das Video bis zum Ende an</span>' +
+              '<span class="mw-hint" id="mw-hint">\u23F3 Schau kurz rein \u2014 gleich kannst du loslegen</span>' +
               '<button id="mw-continue" class="mw-btn" disabled>Stell deine erste Frage im Feed \u2192</button>' +
             '</div>' +
           '</div>';
@@ -161,6 +165,12 @@
             ensureVimeoSdk(function () {
                 try {
                     var player = new window.Vimeo.Player(overlay.querySelector('#mw-iframe'));
+                    var dur = 0;
+                    player.getDuration().then(function (d) { dur = d; }).catch(function () {});
+                    player.on('timeupdate', function (data) {
+                        var d = dur || (data && data.duration) || 0;
+                        if (d > 0 && data && data.seconds >= d * 0.5) enableBtn();
+                    });
                     player.on('ended', enableBtn);
                 } catch (e) { /* Fallback uebernimmt */ }
             });
@@ -172,12 +182,16 @@
                 var d = typeof ev.data === 'string' ? (function () { try { return JSON.parse(ev.data); } catch (e) { return null; } })() : ev.data;
                 if (!d) return;
                 var evt = (d.event || d.type || '').toString().toLowerCase();
+                // Bunny/Player.js sendet timeupdate mit currentTime + duration
+                var cur = d.currentTime != null ? d.currentTime : (d.seconds != null ? d.seconds : null);
+                var dur = d.duration != null ? d.duration : null;
+                if (cur != null && dur && dur > 0 && cur >= dur * 0.5) enableBtn();
                 if (evt.indexOf('end') !== -1) enableBtn();
             });
         }
 
-        // Fallback: nach 90s freischalten
-        setTimeout(enableBtn, 90000);
+        // Fallback: nach 45s freischalten (falls keine Player-Events kommen)
+        setTimeout(enableBtn, 45000);
 
         btn.addEventListener('click', async function () {
             btn.disabled = true;
@@ -203,5 +217,5 @@
         }
     }, 600);
 
-    window.__memberWelcomePopupLoaded = '1.4';
+    window.__memberWelcomePopupLoaded = '1.5';
 })();
