@@ -1,6 +1,11 @@
 /**
- * member-welcome-popup.js v1.3 (13.06.2026)
+ * member-welcome-popup.js v1.4 (13.06.2026)
  *
+ * v1.4: FIX — Boot-Bedingung pruefte 'window.API', aber im Lite-Setup ist
+ *       API nur als blanke Globale 'API' vorhanden (window.API === undefined).
+ *       Dadurch wurde tryShow() nie erreicht. Jetzt durchgaengig 'API' wie
+ *       member-coach-dm.js. Verifiziert via Konsole: typeof window.API war
+ *       'undefined', typeof API 'object'.
  * v1.3: KRITISCHER FIX — 'if (typeof API === undefined) return;' ganz oben
  *       entfernt. API war beim Laden des Skripts oft noch nicht definiert
  *       (Lade-Reihenfolge im Lite-Setup), wodurch das GESAMTE Skript sofort
@@ -36,11 +41,11 @@
     async function tryShow() {
         if (shown || asked) return;
         if (!isMember()) return;
-        if (!window.API || typeof window.API.get !== 'function') return;
+        if (typeof API === 'undefined' || typeof API.get !== 'function') return;
 
         var res;
         try {
-            res = await window.API.get('/member/welcome-popup');
+            res = await API.get('/member/welcome-popup');
         } catch (e) {
             return; // Fehler -> beim naechsten Intervall erneut versuchen
         }
@@ -177,8 +182,8 @@
         btn.addEventListener('click', async function () {
             btn.disabled = true;
             try {
-                if (window.API && typeof window.API.post === 'function') {
-                    await window.API.post('/member/welcome-popup/seen', {});
+                if (typeof API !== 'undefined' && typeof API.post === 'function') {
+                    await API.post('/member/welcome-popup/seen', {});
                 }
             } catch (e) { /* trotzdem schliessen */ }
             document.removeEventListener('keydown', blockEsc, true);
@@ -193,10 +198,10 @@
     // ein spaeter Login (DOI-Flow) sicher erfasst wird.
     var bootInt = setInterval(function () {
         if (shown || asked) { clearInterval(bootInt); return; }
-        if (typeof State !== 'undefined' && State.user && window.API) {
+        if (typeof State !== 'undefined' && State.user && typeof API !== 'undefined') {
             tryShow();
         }
     }, 600);
 
-    window.__memberWelcomePopupLoaded = '1.3';
+    window.__memberWelcomePopupLoaded = '1.4';
 })();
