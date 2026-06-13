@@ -1,44 +1,14 @@
 /**
- * admin-settings-payment.js v1.1
+ * admin-settings-payment.js v2.0
+ * v2.0: Auto-Injektion (MutationObserver + Interval) ENTFERNT - der Payment-Tab
+ *       wird jetzt direkt von admin-settings-lite-patch.js v3.0 gerendert.
+ *       renderPaymentTab() wird global als window.GLRenderPaymentTab exponiert.
+ *       Behebt "Tab erst nach Refresh" + doppelte Tabs.
  * v1.1: Patchet auch den irrefuehrenden Integrationen-Banner
  * v1.0: Fuegt Payment-Tab (Stripe + Digistore24) in /admin/settings ein
  */
 (function(){
 'use strict';
-
-var _injected = false;
-
-function injectTab(){
-    if(_injected) return;
-    var tabs = document.getElementById('settings-tabs');
-    if(!tabs) return;
-    if(tabs.querySelector('[data-tab="payment"]')) return;
-    _injected = true;
-
-    /* v1.1: Alten "Integrationen"-Banner entfernen — Payment ist jetzt hier */
-    var banner = tabs.previousElementSibling;
-    if(banner && banner.classList.contains('card') && banner.textContent.indexOf('Integrationen') !== -1){
-        banner.remove();
-    }
-
-    var btn = document.createElement('button');
-    btn.className = 'tab';
-    btn.dataset.tab = 'payment';
-    btn.textContent = '\uD83D\uDCB3 Payment';
-    tabs.appendChild(btn);
-
-    if(location.hash === '#payment'){
-        tabs.querySelectorAll('.tab').forEach(function(t){ t.classList.remove('active'); });
-        btn.classList.add('active');
-        setTimeout(function(){ renderPaymentTab(); }, 50);
-    }
-
-    btn.addEventListener('click', function(){
-        tabs.querySelectorAll('.tab').forEach(function(t){ t.classList.remove('active'); });
-        btn.classList.add('active');
-        renderPaymentTab();
-    });
-}
 
 async function renderPaymentTab(){
     var tc = document.getElementById('tab-content');
@@ -229,21 +199,6 @@ function bindEvents(){
     });
 }
 
-/* ── Observer ── */
-var _obs = new MutationObserver(function(){
-    if(location.pathname !== '/admin/settings'){ _injected = false; return; }
-    if(document.getElementById('settings-tabs') && !document.querySelector('[data-tab="payment"]')){
-        _injected = false; injectTab();
-    }
-});
-_obs.observe(document.body, {childList:true, subtree:true});
-
-var _lp = '';
-setInterval(function(){
-    var p = location.pathname;
-    if(p === _lp) return; _lp = p;
-    if(p === '/admin/settings'){ _injected = false; setTimeout(injectTab, 200); }
-}, 400);
-
-if(location.pathname === '/admin/settings') setTimeout(injectTab, 300);
+/* Global exponieren - wird von admin-settings-lite-patch.js v3.0 aufgerufen */
+window.GLRenderPaymentTab = renderPaymentTab;
 })();
