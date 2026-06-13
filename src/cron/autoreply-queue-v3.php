@@ -1,6 +1,13 @@
 <?php
 /**
- * processAutoReplyQueue v4.3 — Community-First + Admin-Reply-Guard
+ * processAutoReplyQueue v4.4 — Community-First + Admin-Reply-Guard + Smalltalk-Heuristik
+ * v4.4 (2026-06-13): Smalltalk-Heuristik (Variante A). humanRepliedToComment()
+ *      wertet jetzt pro menschlichem Kommentar aus:
+ *      - manueller Admin/Coach-Reply (role admin/superadmin) -> zaehlt IMMER.
+ *      - Member-Reply -> zaehlt nur, wenn ReplyTriggerHelper::isSubstantialAnswer()
+ *        (laenge >= 80 + keine reine Floskel). Reiner Smalltalk ("hab das auch",
+ *        "+1", "genau") stoppt die KI NICHT -> die eigentliche Frage wird
+ *        weiterhin beantwortet. Spiegelt SpaceAutoReplyService v4.1 (Post-Pfad).
  * v4.3 (2026-06-13): Admin-Reply-Guard. Der Member-Vorrang-Check zaehlt jetzt
  *      AUCH den manuellen Admin/Coach-Reply als menschliche Antwort (vorher
  *      ueber user_id <> adminId ausgeschlossen). Hat der echte Coach persoenlich
@@ -60,23 +67,35 @@ function adminFirstName(\Glulando\Core\Database $db, int $adminId): string
 }
 
 /**
- * v4.3: Hat ein MENSCH bereits auf denselben Kommentar geantwortet? "Mensch" =
- * echter Member ODER manueller Admin/Coach-Reply, d.h. fake_member_id NULL und
- * is_ai_reply = 0, und nicht der Kommentar-Autor selbst. KI-Coach
- * (is_ai_reply=1) und KI-Experten (fake_member_id gesetzt) zaehlen NICHT.
- * Trifft zu -> KI haelt sich zurueck (Community-First + kein Doppel-Reply).
+ * v4.4: Hat ein MENSCH substanziell auf denselben Kommentar geantwortet?
+ * "Mensch" = fake_member_id NULL und is_ai_reply = 0, nicht der Kommentar-Autor.
+ * Pro Treffer:
+ *   - Admin/Coach (role admin/superadmin) -> zaehlt IMMER.
+ *   - Member -> zaehlt nur, wenn der Kommentar substanziell ist
+ *     (ReplyTriggerHelper::isSubstantialAnswer), sonst Smalltalk -> ignorieren.
+ * KI-Coach (is_ai_reply=1) und KI-Experten (fake_member_id gesetzt) zaehlen
+ * NICHT. Trifft zu -> KI haelt sich zurueck (kein Doppel-Reply, Community-First).
  */
 function humanRepliedToComment(\Glulando\Core\Database $db, int $commentId, int $authorUserId): bool
 {
-    $row = $db->queryOne(
-        "SELECT COUNT(*) AS cnt FROM comments
-         WHERE parent_id = ?
-           AND fake_member_id IS NULL
-           AND is_ai_reply = 0
-           AND user_id <> ?",
+    $rows = $db->query(
+        "SELECT c.content, u.role
+         FROM comments c
+         JOIN users u ON u.id = c.user_id
+         WHERE c.parent_id = ?
+           AND c.fake_member_id IS NULL
+           AND c.is_ai_reply = 0
+           AND c.user_id <> ?",
         [$commentId, $authorUserId]
     );
-    return ((int)($row->cnt ?? 0)) > 0;
+    if (empty($rows)) return false;
+
+    foreach ($rows as $r) {
+        $isAdmin = in_array($r->role ?? '', ['admin', 'superadmin'], true);
+        if ($isAdmin) return true; // manueller Coach-Reply -> zaehlt immer
+        if (\Glulando\Services\ReplyTriggerHelper::isSubstantialAnswer($r->content ?? '')) return true;
+    }
+    return false;
 }
 
 function processAutoReplyQueueV3(\Glulando\Core\Database $db): void
@@ -165,14 +184,14 @@ function processAutoReplyQueueV3(\Glulando\Core\Database $db): void
             $adminId = \Glulando\Controllers\CommunityAiController::getAdminId($item->webapp_id);
             if (!$adminId) { $db->execute("UPDATE comment_auto_reply_queue SET status = 'skipped', processed_at = NOW() WHERE id = ?", [$item->id]); $skip++; continue; }
 
-            // v4.3: Community-First + Admin-Reply-Guard. Hat ein Mensch (echter
-            // Member ODER manueller Coach) bereits auf denselben Kommentar
-            // geantwortet, haelt sich die KI zurueck (kein Doppel-Reply).
-            // Ausnahme: direkte Ansprache an die KI (tagged/admin_mention).
+            // v4.3/v4.4: Community-First + Admin-Reply-Guard + Smalltalk-Heuristik.
+            // Hat ein Mensch substanziell geantwortet (Coach immer, Member nur bei
+            // echtem Inhalt), haelt sich die KI zurueck. Ausnahme: direkte
+            // Ansprache an die KI (tagged/admin_mention).
             $isDirect = in_array($item->trigger_reason ?? '', ['tagged', 'admin_mention'], true);
             if (!$isDirect && humanRepliedToComment($db, (int)$item->comment_id, (int)$item->comment_user_id)) {
                 $db->execute("UPDATE comment_auto_reply_queue SET status = 'skipped', processed_at = NOW() WHERE id = ?", [$item->id]);
-                echo "    Queue #{$item->id}: SKIP -> Mensch (Member/Coach) hat bereits geantwortet\n";
+                echo "    Queue #{$item->id}: SKIP -> Mensch (Member/Coach) hat substanziell geantwortet\n";
                 $skip++; continue;
             }
 
