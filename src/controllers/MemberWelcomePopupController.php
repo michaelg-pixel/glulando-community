@@ -1,14 +1,20 @@
 <?php
 /**
- * glulando.de — MemberWelcomePopupController v1.0 (13.06.2026)
+ * glulando.de — MemberWelcomePopupController v1.1 (13.06.2026)
+ *
+ * v1.1: + Tenant-Beschraenkung. Das Begruessungsvideo erscheint AUSSCHLIESSLICH
+ *       in der Plattform-Community (tenant_id = 1, community.glulando.de) —
+ *       NICHT in den White-Label-Communities der Admin-Kunden. superadmin_
+ *       tutorial_videos ist plattformweit; ohne diese Sperre wuerde Michaels
+ *       persoenliches Video jedem Member jeder Subdomain gezeigt.
  *
  * Einmaliges Begruessungs-Video-Popup beim ersten Login eines MEMBERS
- * (nicht Admin — Admins haben den Videokurs im Dashboard). Spiegelt die
- * Mechanik des WelcomePopupController, aber strikt getrennt:
+ * (nicht Admin — Admins haben den Videokurs im Dashboard). Strikt getrennt
+ * vom Admin-WelcomePopupController:
  *   - eigener page_key 'welcome_member'
  *   - eigene Flag-Spalte users.member_welcome_seen
  *   - nur fuer role IN ('member','free')
- * Der Admin-WelcomePopupController bleibt davon voellig unberuehrt.
+ *   - nur fuer tenant_id = 1 (Plattform-Community)
  *
  * Video pflegbar im SuperAdmin unter /superadmin/tutorial-videos
  * (page_key = 'welcome_member', Bunny/Vimeo).
@@ -27,9 +33,14 @@ class MemberWelcomePopupController
 {
     private const PAGE_KEY = 'welcome_member';
 
+    // Nur in dieser Community erscheint das Begruessungsvideo (Plattform =
+    // community.glulando.de). Andere Tenants (White-Label-Kunden) NIE.
+    private const PLATFORM_TENANT_ID = 1;
+
     /**
      * Liefert das Member-Begruessungsvideo, sofern:
      *   - der eingeloggte User ein Member ist (member|free)
+     *   - der Member zur Plattform-Community gehoert (tenant_id = 1)
      *   - users.member_welcome_seen = 0
      *   - ein aktives Video mit page_key='welcome_member' existiert
      * Sonst: { video: null, show: false }.
@@ -48,13 +59,22 @@ class MemberWelcomePopupController
         $db = Database::getInstance();
 
         $user = $db->queryOne(
-            "SELECT id, member_welcome_seen FROM users WHERE id = ?",
+            "SELECT id, member_welcome_seen, tenant_id FROM users WHERE id = ?",
             [(int)$auth->sub]
         );
         if (!$user) {
             Response::success(['video' => null, 'show' => false]);
             return;
         }
+
+        // v1.1: Nur in der Plattform-Community (community.glulando.de) zeigen.
+        // Member anderer Tenants (White-Label-Kunden) bekommen das Popup NIE —
+        // und ihre member_welcome_seen-Flag bleibt unberuehrt (kein Auto-Set).
+        if ((int)$user->tenant_id !== self::PLATFORM_TENANT_ID) {
+            Response::success(['video' => null, 'show' => false]);
+            return;
+        }
+
         if ((int)$user->member_welcome_seen === 1) {
             Response::success(['video' => null, 'show' => false]);
             return;
