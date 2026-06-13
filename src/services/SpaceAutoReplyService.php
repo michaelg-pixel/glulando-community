@@ -1,6 +1,15 @@
 <?php
 /**
- * glulando.de — Space Auto-Reply Service v3.8
+ * glulando.de — Space Auto-Reply Service v3.9
+ * v3.9 (2026-06-13): Community-First-Logik.
+ *      1) Delay nicht mehr fix 2 Min, sondern randomisiert 120-240 Min
+ *         (randomDelayMinutes()). Gibt echten Membern Raum, selbst zu antworten.
+ *         Pro Space weiter ueber auto_reply_delay_minutes uebersteuerbar (>0).
+ *      2) processQueue(): Vor dem KI-Reply Pruefung realMemberHasReplied().
+ *         Hat ein ECHTER Member (kein Fake-Member, kein KI-Reply, kein Admin)
+ *         inzwischen geantwortet -> KI haelt sich zurueck (status 'skipped').
+ *         Ausnahme: Trigger war 'tagged'/'admin_mention' -> direkte Ansprache
+ *         an die KI wird IMMER beantwortet.
  * v3.8 (2026-06-07): KI-Coach kennt + verlinkt jetzt echte PDF-Resources.
  *      1) + AntiHallucinationGuard::block() im System-Prompt -> echte
  *         /resources/{id}-PDFs (aus /admin/courses -> pdf_resources, is_public=1)
@@ -43,6 +52,10 @@ class SpaceAutoReplyService
     private const MAX_REPLY_CHARS_WITH_PRODUCT = 600;
     private const MAX_REPLY_CHARS_DEPTH = 1500;
 
+    // v3.9: Community-First — KI wartet, damit echte Member zuerst antworten koennen.
+    private const DELAY_MIN_MINUTES = 120;
+    private const DELAY_MAX_MINUTES = 240;
+
     private const REPLY_STYLES = [
         'zustimmung'        => 'Stimme kurz zu oder teile eine aehnliche Erfahrung. 1 Satz reicht.',
         'gegenfrage'        => 'Stelle eine kurze Gegenfrage die zum Nachdenken anregt. Nur die Frage.',
@@ -55,6 +68,15 @@ class SpaceAutoReplyService
 
     public function __construct() { $this->db = Database::getInstance(); $this->ai = new AiService(); }
 
+    /**
+     * v3.9: Randomisierter Delay (120-240 Min). Wirkt menschlicher und gibt
+     * echten Membern Raum, selbst zu antworten.
+     */
+    private static function randomDelayMinutes(): int
+    {
+        return random_int(self::DELAY_MIN_MINUTES, self::DELAY_MAX_MINUTES);
+    }
+
     public function handleNewPost(int $postId, int $webappId, int $authorId): bool
     {
         try {
@@ -65,7 +87,8 @@ class SpaceAutoReplyService
 
             if ($post->space_id) {
                 $config = SpaceAiConfigService::getConfig($webappId, $postId);
-                $delayMin = max(1, (int)($config->auto_reply_delay_minutes ?? 2));
+                $cfgDelay = (int)($config->auto_reply_delay_minutes ?? 0);
+                $delayMin = $cfgDelay > 0 ? $cfgDelay : self::randomDelayMinutes();
             } else {
                 $cfg = $this->db->queryOne("SELECT enabled, auto_reply_mode FROM community_ai_config WHERE webapp_id = ?", [$webappId]);
                 if (!$cfg) return false;
@@ -73,7 +96,7 @@ class SpaceAutoReplyService
                     'enabled' => (bool)$cfg->enabled,
                     'auto_reply_mode' => $cfg->auto_reply_mode ?? 'smart',
                 ];
-                $delayMin = 2;
+                $delayMin = self::randomDelayMinutes();
             }
 
             if (!$config->enabled || $config->auto_reply_mode === 'off') return false;
@@ -107,6 +130,14 @@ class SpaceAutoReplyService
                 continue;
             }
 
+            // v3.9: Community-First. Hat ein echter Member inzwischen geantwortet,
+            // haelt sich die KI zurueck — ausser sie wurde direkt getaggt.
+            $isDirect = in_array($item->trigger_reason ?? '', ['tagged', 'admin_mention'], true);
+            if (!$isDirect && $this->realMemberHasReplied($item)) {
+                $this->db->execute("UPDATE comment_auto_reply_queue SET status = 'skipped', processed_at = NOW() WHERE id = ?", [$item->id]);
+                continue;
+            }
+
             try {
                 $result = $this->executeReply($item);
                 $status = $result ? 'done' : 'skipped';
@@ -118,6 +149,30 @@ class SpaceAutoReplyService
             if ($status === 'done') $processed++;
         }
         return $processed;
+    }
+
+    /**
+     * v3.9: Prueft, ob seit Erstellung der Queue ein ECHTER Member auf den
+     * Post geantwortet hat. "Echt" = kein Fake-Member (fake_member_id NULL),
+     * kein KI-Reply (is_ai_reply=0) und nicht der Admin selbst.
+     * Bei Post-Quelle zaehlen Kommentare auf den Post.
+     */
+    private function realMemberHasReplied(object $item): bool
+    {
+        $admin = $this->getAdminUser((int)$item->webapp_id);
+        $adminId = $admin->id ?? 0;
+        $authorId = (int)$item->user_id;
+
+        $row = $this->db->queryOne(
+            "SELECT COUNT(*) AS cnt FROM comments
+             WHERE post_id = ?
+               AND fake_member_id IS NULL
+               AND is_ai_reply = 0
+               AND user_id <> ?
+               AND user_id <> ?",
+            [(int)$item->post_id, (int)$adminId, $authorId]
+        );
+        return ((int)($row->cnt ?? 0)) > 0;
     }
 
     private function executeReply(object $item): bool
