@@ -1,6 +1,7 @@
 <?php
 /**
  * glulando.de — KundenAdmin Controller
+ * UPDATE 13.06.2026: + bulkMailTest — Test-/Vorschau-Mail an EINE Adresse.
  * UPDATE 13.06.2026: + Bulk-Mail (Rundmail) — bulkMailPreview/List/Create/Cancel.
  *      Reaktivierung an alle / Werbung nur an Newsletter-Opt-in (BulkMailService).
  * UPDATE 14.04.2026: FIX addMember — registration_ip, active_webapp_id, tos_accepted_at, insert()
@@ -585,6 +586,39 @@ class CustomerAdminController
             ? ($recurrence !== 'none' ? "Kampagne geplant ({$recurrence}). Erster Versand folgt automatisch." : 'Kampagne geplant. Versand erfolgt zum gewaehlten Zeitpunkt.')
             : 'Entwurf gespeichert.';
         Response::success(['id' => $id, 'recipients' => $count, 'status' => $status], $msg, 201);
+    }
+
+    /**
+     * POST /api/v1/admin/bulk-mail/test
+     * Schickt eine Test-/Vorschau-Mail an EINE Adresse. Kein DB-Eintrag,
+     * kein Member wird angeschrieben. Default-Empfaenger = E-Mail des Admins.
+     */
+    public function bulkMailTest(): void
+    {
+        $webappId = (int)$GLOBALS['webapp_id'];
+        $authUser = $GLOBALS['auth_user'] ?? null;
+        $data = json_decode(file_get_contents('php://input'), true) ?: [];
+
+        $type    = $this->normalizeCampaignType($data['campaign_type'] ?? null);
+        $subject = trim($data['subject'] ?? '');
+        $body    = trim($data['body'] ?? '');
+        $ctaText = trim($data['cta_text'] ?? '');
+        $ctaUrl  = trim($data['cta_url'] ?? '');
+        $toEmail = strtolower(trim($data['test_email'] ?? ''));
+
+        if ($subject === '' || $body === '') { Response::error('Betreff und Nachricht sind erforderlich.', 422); return; }
+
+        // Default: E-Mail des eingeloggten Admins.
+        if ($toEmail === '') {
+            $me = $this->db->queryOne("SELECT email FROM users WHERE id = ?", [(int)($authUser->sub ?? 0)]);
+            $toEmail = strtolower(trim((string)($me->email ?? '')));
+        }
+        if (!filter_var($toEmail, FILTER_VALIDATE_EMAIL)) { Response::error('Bitte eine gueltige Test-E-Mail-Adresse angeben.', 422); return; }
+
+        $ok = (new BulkMailService())->sendTest($webappId, $toEmail, $type, $subject, $body, $ctaText, $ctaUrl);
+
+        if ($ok) Response::success(['sent' => true, 'email' => $toEmail], "Test-Mail an {$toEmail} gesendet!");
+        else Response::error('Test-Mail konnte nicht gesendet werden. Pruefe die Mailjet-Konfiguration.', 500);
     }
 
     /**
