@@ -1,5 +1,9 @@
 /**
- * glulando SPA — Admin E-Mail Einstellungen v2.4
+ * glulando SPA — Admin E-Mail Einstellungen v2.5
+ * v2.5: Auto-Sync-Hinweis praezisiert — nur Members MIT Newsletter-Opt-in
+ *       werden exportiert (DSGVO-Fix in DoubleOptinService v1.3), und erst
+ *       nach Bestaetigung der E-Mail (Double-Opt-in). Vorher stand dort
+ *       faelschlich "jeder neue Member".
  * v2.4: System-Mail (Mailjet) entfernt - jetzt plattform-weit unter
  *       /superadmin/mailjet. Admins sehen nur noch Autoresponder + KI-Mail.
  * v2.3: bugfix — mailgun wieder rein, rapidmail api_secret im Payload,
@@ -93,8 +97,8 @@ async function renderAutoresponderTab(area) {
             <span class="ems-header-badge badge badge-${ar.api_key_set ? 'success' : 'neutral'}">${ar.api_key_set ? '&#10004; ' + H.esc(providerName) : '&#9711; Nicht konfiguriert'}</span>
         </div>
         <div class="alert mb-4" style="background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.2);border-radius:8px;padding:12px 16px;font-size:13px;line-height:1.5">
-            &#128260; <strong>Auto-Sync:</strong> Jeder neue Member wird automatisch in deine Liste eingetragen.<br>
-            <span class="text-muted">DSGVO: Du bist fuer die Einwilligung deiner Members verantwortlich.</span>
+            &#128260; <strong>Auto-Sync:</strong> Neue Members werden automatisch in deine Liste eingetragen &#8211; aber nur, wenn sie bei der Anmeldung den Newsletter abonniert <strong>und</strong> ihre E-Mail best&auml;tigt haben (Double-Opt-in).<br>
+            <span class="text-muted">DSGVO: Members ohne Newsletter-H&auml;kchen werden nicht &uuml;bertragen.</span>
         </div>
         <div class="form-group mb-3">
             <label class="form-label">Dein E-Mail-Anbieter *</label>
