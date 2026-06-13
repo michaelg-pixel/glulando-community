@@ -1,6 +1,12 @@
 /**
- * member-welcome-popup.js v1.5 (13.06.2026)
+ * member-welcome-popup.js v1.6 (13.06.2026)
  *
+ * v1.6: LAYOUT-FIX — 'document.body.style.overflow = hidden' entfernt. Das
+ *       stauchte das SPA-Layout (Community hinter dem transparenten Video
+ *       sah falsch aus) und liess nach Klick auf den CTA die Feed-Seite
+ *       kaputt erscheinen bis zum Refresh. Modal ueberdeckt via position:fixed
+ *       ohnehin alles. CTA-Klick entfernt jetzt ZUERST das Overlay und
+ *       navigiert DANN (seen-POST fire-and-forget, blockiert Navigation nicht).
  * v1.5: UX — Hintergrund transparent (rgba .45 statt .92, Blur 2px) sodass
  *       die Community durchscheint. CTA-Button wird jetzt bei 50% des Videos
  *       freigeschaltet (Bunny/Vimeo timeupdate) statt erst am Ende. Fallback
@@ -139,7 +145,6 @@
           '</div>';
 
         document.body.appendChild(overlay);
-        document.body.style.overflow = 'hidden';
 
         var blockEsc = function (e) { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); } };
         document.addEventListener('keydown', blockEsc, true);
@@ -195,14 +200,16 @@
 
         btn.addEventListener('click', async function () {
             btn.disabled = true;
+            // Zuerst Overlay sauber entfernen, DANN navigieren. Sonst rendert
+            // die SPA-Navigation in einen noch ueberlagerten Zustand -> Layout
+            // sieht kaputt aus bis zum Refresh.
+            document.removeEventListener('keydown', blockEsc, true);
+            overlay.remove();
             try {
                 if (typeof API !== 'undefined' && typeof API.post === 'function') {
-                    await API.post('/member/welcome-popup/seen', {});
+                    API.post('/member/welcome-popup/seen', {});
                 }
-            } catch (e) { /* trotzdem schliessen */ }
-            document.removeEventListener('keydown', blockEsc, true);
-            document.body.style.overflow = '';
-            overlay.remove();
+            } catch (e) { /* fire-and-forget, Navigation nicht blockieren */ }
             goToFeed();
         });
     }
@@ -217,5 +224,5 @@
         }
     }, 600);
 
-    window.__memberWelcomePopupLoaded = '1.5';
+    window.__memberWelcomePopupLoaded = '1.6';
 })();
