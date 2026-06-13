@@ -1,7 +1,12 @@
 <?php
 /**
- * glulando.de — WpPluginOnboardingService v1.4 (13.06.2026)
+ * glulando.de — WpPluginOnboardingService v1.5 (13.06.2026)
  *
+ * v1.5 (13.06.2026): 2 Fixes. (a) Push-Text Reaktivierung: rohes Em-Dash
+ *   durch ASCII-Bindestrich ersetzt (sicherste Push-Uebertragung ueber alle
+ *   Gateways). (b) tplDay3() Fallback-CTA: hat ein Plugin keinen
+ *   support_space_id, gab es bisher GAR KEINEN Button -> jetzt Fallback-Link
+ *   zur Community, damit der "erste Frage"-CTA nie ins Leere laeuft.
  * v1.4 (13.06.2026): + 48h-Reaktivierung. processReactivation() findet
  *   Kaeufer, deren Lizenz vor 44-52h aktiviert wurde, die aber bis jetzt
  *   KEINEN Post/Kommentar geschrieben haben (= keine Frage -> KI-Experten-
@@ -244,6 +249,11 @@ class WpPluginOnboardingService
         // im Q&A-Bereich provozieren — denn erst dann greifen die KI-Experten
         // und empfehlen passende Kurse/Produkte. Konkrete Frage-Beispiele
         // senken die Hemmschwelle, ueberhaupt zu schreiben.
+        // v1.5: Fallback-CTA wenn das Plugin keinen support_space_id hat —
+        // sonst haette die Mail GAR KEINEN Button und der CTA liefe ins Leere.
+        $cta = $supportBtn !== ''
+            ? $supportBtn
+            : "<div style='text-align:center;margin:18px 0'><a href='https://community.glulando.de/dashboard' style='display:inline-block;background:#10b981;color:#fff;text-decoration:none;font-weight:600;font-size:14px;padding:10px 20px;border-radius:6px'>\u{1F4AC} Zur Community</a></div>";
         $subject = "\u{1F680} Deine erste Frage \u2014 wir bringen dein Business voran";
         $body = "<h2 style='margin:0 0 14px;font-size:20px;color:#1e293b'>Mehr als nur ein Plugin</h2>"
             . "<p><strong>{$pluginEsc}</strong> ist erst der Anfang. In der Community helfen wir dir, "
@@ -255,7 +265,7 @@ class WpPluginOnboardingService
             . "<li>\u201eWie baue ich daraus ein echtes Business?\u201c</li>"
             . "</ul>"
             . "<p style='font-size:13.5px;color:#64748b'>Unser KI-Coach und erfahrene Mitglieder antworten dir \u2014 meist in unter einer Minute.</p>"
-            . $supportBtn
+            . $cta
             . "<p style='font-size:13px;color:#64748b'>Du kannst auch direkt auf diese Mail antworten \u2014 ich lese mit.</p>";
         $r = $this->wrap('Tag 3 - Stell deine erste Frage', '#10b981', $body);
         return ['subject' => $subject, 'html' => $r['html']];
@@ -394,7 +404,7 @@ class WpPluginOnboardingService
                 $push = new \Glulando\Services\PushService();
                 $res = $push->send(
                     $userId, $webappId,
-                    "Stell deine erste Frage zu {$pluginName} — wir helfen dir, dein Business aufzubauen.",
+                    "Stell deine erste Frage zu {$pluginName} - wir helfen dir, dein Business aufzubauen.",
                     "\u{1F4AC} Noch eine Frage offen?",
                     $spaceLink,
                     'admin_pushes'
