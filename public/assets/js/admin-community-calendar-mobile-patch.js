@@ -1,6 +1,14 @@
 /**
- * admin-community-calendar-mobile-patch.js v4.0
+ * admin-community-calendar-mobile-patch.js v4.1
  * Mobile UX fuer /admin/community-calendar
+ * v4.1 (2026-06-13): KI-Antworten-Button (#cal-ai-settings) auf Mobil sichtbar
+ *       lassen. Vorher blendete die Regel .cal-header-btns{display:none} die
+ *       GESAMTE Button-Leiste aus -> der KI-Button verschwand (FAB ersetzt nur
+ *       "Post planen", nicht den KI-Button). Jetzt: Leiste bleibt, nur
+ *       #cal-new-post + #cal-best-time werden ausgeblendet (Post planen liegt
+ *       im FAB, Beste Zeit ist Nice-to-have). #cal-ai-settings bleibt als
+ *       einziger, voll sichtbarer Button -> Zugang zu /admin/community-ai.
+ *       CSS-Style-ID gebumpt (v40 -> v41) erzwingt Neuaufbau.
  * v4.0: + FAB (Floating Action Button) statt Header-Btn
  *       + Swipe-Gesten links/rechts -> Monat wechseln
  *       + Sticky Monats-Navigation (Prev/Title/Next)
@@ -11,13 +19,16 @@
 (function(){
 'use strict';
 
-if (document.getElementById('cal-mobile-patch-css-v40')) return;
+if (document.getElementById('cal-mobile-patch-css-v41')) return;
 
 var CSS = `
 @media(max-width:768px){
  html body .cal-header-bar h1{display:none!important}
  html body .cal-header-bar{margin-bottom:8px!important}
- html body .cal-header-btns{display:none!important}
+ html body .cal-header-btns{display:flex!important;justify-content:flex-end!important;width:100%!important}
+ html body .cal-header-btns #cal-new-post,
+ html body .cal-header-btns #cal-best-time{display:none!important}
+ html body .cal-header-btns #cal-ai-settings{display:inline-flex!important;font-size:13px!important;padding:8px 14px!important;min-height:40px!important}
  html body .cal-header-bar + .card > .card-body{padding:8px 10px!important}
  html body .cal-header-bar + .card > .card-body > .flex.justify-between{
   position:sticky!important;top:0!important;z-index:10!important;
@@ -94,7 +105,7 @@ var CSS = `
 }`;
 
 var s = document.createElement('style');
-s.id = 'cal-mobile-patch-css-v40';
+s.id = 'cal-mobile-patch-css-v41';
 s.textContent = CSS;
 document.head.appendChild(s);
 
@@ -272,6 +283,6 @@ window.addEventListener('resize', function(){
     ensureFab();
 });
 
-console.log('[CalMobile] v4.0 geladen (FAB + Swipe + Sticky + Tap-Feedback + Compact)');
+console.log('[CalMobile] v4.1 geladen (KI-Antworten-Btn sichtbar + FAB + Swipe + Sticky + Compact)');
 
 })();
