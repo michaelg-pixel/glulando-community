@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Bulk Mail Service v1.0
+ * glulando.de — Bulk Mail Service v1.1
+ * v1.1 13.06.2026: + sendTest() — schickt die fertige Kampagne als Vorschau
+ *      an EINE Adresse (kein DB-Eintrag, keine Members betroffen). Nutzt
+ *      dasselbe HTML wie der echte Versand, damit der Admin sieht, wie die
+ *      Mail bei den Members ankommt.
  *
  * Versendet Rundmails an Community-Members mit eingebautem Rechts-Filter:
  *
@@ -76,6 +80,31 @@ class BulkMailService
         [$whereSql, $params] = $this->buildRecipientFilter($tenantId, $type, $inactiveDays);
         $row = $this->db->queryOne("SELECT COUNT(*) AS c FROM users u {$whereSql}", $params);
         return (int)($row->c ?? 0);
+    }
+
+    /**
+     * v1.1: Schickt eine Test-/Vorschau-Mail an EINE Adresse.
+     * Kein DB-Eintrag, kein Member wird angeschrieben. Verwendet exakt das
+     * gleiche HTML wie der echte Versand (inkl. CTA + Abmelde-Hinweis), nur
+     * mit "[TEST]"-Praefix im Betreff.
+     *
+     * @return bool true bei erfolgreichem Versand
+     */
+    public function sendTest(int $webappId, string $toEmail, string $type, string $subject, string $body, string $ctaText = '', string $ctaUrl = ''): bool
+    {
+        $webapp = $this->db->queryOne("SELECT name, primary_color FROM webapps WHERE id = ?", [$webappId]);
+        $appName = $webapp->name ?? 'Deine Community';
+        $accent  = $webapp->primary_color ?? '#1E40AF';
+
+        $type = $type === 'marketing' ? 'marketing' : 'reactivation';
+        $html = $this->buildHtml($appName, $accent, 'Test', $body, $ctaText, $ctaUrl, $webappId, 0, $type);
+
+        try {
+            return (new MailService())->send($toEmail, 'Test', '[TEST] ' . $subject, $html);
+        } catch (\Throwable $e) {
+            error_log("[BulkMail] test send failed to {$toEmail}: " . $e->getMessage());
+            return false;
+        }
     }
 
     /**
