@@ -1,13 +1,21 @@
 <?php
 /**
- * glulando.de — Space Auto-Reply Service v3.9
+ * glulando.de — Space Auto-Reply Service v4.0
+ * v4.0 (2026-06-13): Admin-Reply-Guard (Post-Pfad). Der Vorrang-Check zaehlt
+ *      jetzt AUCH den manuellen Admin/Coach-Kommentar als menschliche Antwort
+ *      (vorher ueber user_id <> adminId ausgeschlossen). Hat der echte Coach den
+ *      Post bereits persoenlich kommentiert, haelt sich der KI-Coach zurueck ->
+ *      keine Doppel-Antwort. Unterscheidung manuell vs. KI: is_ai_reply=0 +
+ *      fake_member_id NULL = Mensch (Member ODER Admin). KI-Coach
+ *      (is_ai_reply=1) und KI-Experten (fake_member_id gesetzt) zaehlen NICHT.
+ *      Funktion umbenannt: realMemberHasReplied -> humanHasReplied. Spiegelt
+ *      autoreply-queue v4.3 (Comment-Pfad).
  * v3.9 (2026-06-13): Community-First-Logik.
  *      1) Delay nicht mehr fix 2 Min, sondern randomisiert 120-240 Min
  *         (randomDelayMinutes()). Gibt echten Membern Raum, selbst zu antworten.
  *         Pro Space weiter ueber auto_reply_delay_minutes uebersteuerbar (>0).
- *      2) processQueue(): Vor dem KI-Reply Pruefung realMemberHasReplied().
- *         Hat ein ECHTER Member (kein Fake-Member, kein KI-Reply, kein Admin)
- *         inzwischen geantwortet -> KI haelt sich zurueck (status 'skipped').
+ *      2) processQueue(): Vor dem KI-Reply Pruefung. Hat ein Mensch inzwischen
+ *         geantwortet -> KI haelt sich zurueck (status 'skipped').
  *         Ausnahme: Trigger war 'tagged'/'admin_mention' -> direkte Ansprache
  *         an die KI wird IMMER beantwortet.
  * v3.8 (2026-06-07): KI-Coach kennt + verlinkt jetzt echte PDF-Resources.
@@ -130,10 +138,11 @@ class SpaceAutoReplyService
                 continue;
             }
 
-            // v3.9: Community-First. Hat ein echter Member inzwischen geantwortet,
-            // haelt sich die KI zurueck — ausser sie wurde direkt getaggt.
+            // v3.9/v4.0: Community-First + Admin-Reply-Guard. Hat ein Mensch
+            // (echter Member ODER manueller Coach) inzwischen geantwortet, haelt
+            // sich die KI zurueck — ausser sie wurde direkt getaggt.
             $isDirect = in_array($item->trigger_reason ?? '', ['tagged', 'admin_mention'], true);
-            if (!$isDirect && $this->realMemberHasReplied($item)) {
+            if (!$isDirect && $this->humanHasReplied($item)) {
                 $this->db->execute("UPDATE comment_auto_reply_queue SET status = 'skipped', processed_at = NOW() WHERE id = ?", [$item->id]);
                 continue;
             }
@@ -152,15 +161,14 @@ class SpaceAutoReplyService
     }
 
     /**
-     * v3.9: Prueft, ob seit Erstellung der Queue ein ECHTER Member auf den
-     * Post geantwortet hat. "Echt" = kein Fake-Member (fake_member_id NULL),
-     * kein KI-Reply (is_ai_reply=0) und nicht der Admin selbst.
-     * Bei Post-Quelle zaehlen Kommentare auf den Post.
+     * v4.0: Prueft, ob ein MENSCH auf den Post geantwortet hat. "Mensch" =
+     * echter Member ODER manueller Admin/Coach-Reply, d.h. fake_member_id NULL
+     * und is_ai_reply = 0, und nicht der Post-Autor selbst. KI-Coach
+     * (is_ai_reply=1) und KI-Experten (fake_member_id gesetzt) zaehlen NICHT.
+     * Trifft zu -> KI haelt sich zurueck (Community-First + kein Doppel-Reply).
      */
-    private function realMemberHasReplied(object $item): bool
+    private function humanHasReplied(object $item): bool
     {
-        $admin = $this->getAdminUser((int)$item->webapp_id);
-        $adminId = $admin->id ?? 0;
         $authorId = (int)$item->user_id;
 
         $row = $this->db->queryOne(
@@ -168,9 +176,8 @@ class SpaceAutoReplyService
              WHERE post_id = ?
                AND fake_member_id IS NULL
                AND is_ai_reply = 0
-               AND user_id <> ?
                AND user_id <> ?",
-            [(int)$item->post_id, (int)$adminId, $authorId]
+            [(int)$item->post_id, $authorId]
         );
         return ((int)($row->cnt ?? 0)) > 0;
     }
