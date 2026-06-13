@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando — Member Routes v8.8 (Lite)
+ * glulando — Member Routes v8.9 (Lite)
+ * v8.9 13.06.2026: + GET /member/welcome-popup + POST /member/welcome-popup/seen —
+ *      einmaliges Begruessungs-Video-Popup beim ersten Member-Login
+ *      (MemberWelcomePopupController, getrennt vom Admin-Welcome).
  * v8.8 07.06.2026: + GET /referral/ds24-status + POST /referral/ds24-link —
  *      Member hinterlegt optional seine DS24-Affiliate-ID fuer echte Provision.
  * v8.7 16.05.2026: + POST /chat-rooms/{id}/pin — Toggle Pin pro Mitglied
@@ -40,6 +43,7 @@ use Glulando\Controllers\UploadController;
 use Glulando\Controllers\AffiliateController;
 use Glulando\Controllers\ReferralController;
 use Glulando\Controllers\TutorialVideoController;
+use Glulando\Controllers\MemberWelcomePopupController;
 use Glulando\Controllers\GamificationController;
 use Glulando\Controllers\ProductAgentController;
 use Glulando\Controllers\CommunityAiController;
@@ -96,6 +100,10 @@ return function ($router) {
         $r->post('/dashboard/widgets', [WebAppController::class, 'addWidget']);
         $r->delete('/dashboard/widgets', [WebAppController::class, 'removeWidget']);
         $r->patch('/dashboard/widgets/reorder', [WebAppController::class, 'reorderWidgets']);
+
+        // === MEMBER WELCOME-POPUP (einmalig, erster Login) ===
+        $r->get('/member/welcome-popup', [MemberWelcomePopupController::class, 'get']);
+        $r->post('/member/welcome-popup/seen', [MemberWelcomePopupController::class, 'markSeen']);
 
         // === COMMUNITY WIDGETS (Admin-weit, rechte Sidebar im Feed) ===
         $r->get('/community/widgets', [CommunityWidgetController::class, 'memberList']);
