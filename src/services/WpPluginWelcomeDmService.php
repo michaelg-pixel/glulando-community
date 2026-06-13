@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — WpPluginWelcomeDmService v1.0 (13.06.2026)
+ * glulando.de — WpPluginWelcomeDmService v1.1 (13.06.2026)
+ *
+ * v1.1: Em-Dash im DM-Fallback-Text auf \u{2014} umgestellt (Konsistenz +
+ *       sichere Multibyte-Uebertragung). Sonst unveraendert zu v1.0.
  *
  * Schickt einem frisch verifizierten WP-Plugin-Kaeufer EINE persoenliche
  * Willkommens-DM vom KI-Coach (kein Feed-Post -> keine Feed-Flut). Ziel:
@@ -180,11 +183,11 @@ class WpPluginWelcomeDmService
 
         // Fallback ohne KI — niemals leer.
         $nicheLine = $niche !== ''
-            ? " Hier dreht sich alles um {$niche} — und ich helfe dir, dein Business aufzubauen."
+            ? " Hier dreht sich alles um {$niche} \u{2014} und ich helfe dir, dein Business aufzubauen."
             : " Ich helfe dir hier, dein Business aufzubauen.";
         return "{$hi}, schoen dass du da bist! \u{1F44B}\n\n"
              . "Danke fuer deinen Kauf.{$nicheLine} "
-             . "Das Plugin ist nur der Anfang — stell mir jederzeit deine Fragen, "
+             . "Das Plugin ist nur der Anfang \u{2014} stell mir jederzeit deine Fragen, "
              . "ich (und die Experten hier) antworten dir.\n\n"
              . "Woran arbeitest du gerade? Erzaehl mir kurz von deinem Projekt.";
     }
