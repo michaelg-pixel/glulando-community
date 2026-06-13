@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando — Admin Core Routes v3.7 (LITE Phase 3.5)
+ * glulando — Admin Core Routes v3.8 (LITE Phase 3.5)
+ * v3.8 13.06.2026: + Bulk-Mail Routes (CustomerAdminController) — Rundmail an
+ *       Members (Reaktivierung an alle / Werbung nur an Newsletter-Opt-in),
+ *       optional Inaktivitaets-Filter + Zeitplan. Static /bulk-mail/* Routes.
  * v3.7 02.06.2026: + Quentn-Export Routes (QuentnExportController) — status/tags/export.
  *       Static routes /members/quentn/* VOR /members/{id} Wildcard.
  * v3.6 06.05.2026: + GET /setup-status (AdminSetupStatusController) — Admin-Home Setup-Check
@@ -151,6 +154,13 @@ return function ($r) {
     $r->get('/settings/autoresponder', [CustomerAdminController::class, 'getAutoresponderSettings']);
     $r->patch('/settings/autoresponder', [CustomerAdminController::class, 'updateAutoresponderSettings']);
     $r->post('/settings/autoresponder/test', [CustomerAdminController::class, 'testAutoresponder']);
+
+    // v3.8: Bulk-Mail (Rundmail) — Reaktivierung an alle / Werbung nur Opt-in.
+    // Static routes; {id} Wildcard zuletzt.
+    $r->post('/bulk-mail/preview', [CustomerAdminController::class, 'bulkMailPreview']);
+    $r->get('/bulk-mail', [CustomerAdminController::class, 'bulkMailList']);
+    $r->post('/bulk-mail', [CustomerAdminController::class, 'bulkMailCreate']);
+    $r->post('/bulk-mail/{id}/cancel', [CustomerAdminController::class, 'bulkMailCancel']);
 
     $r->get('/coach-profile/avatar-styles', [CoachAvatarGenController::class, 'styles']);
     $r->post('/coach-profile/generate-avatar', [CoachAvatarGenController::class, 'generate']);
