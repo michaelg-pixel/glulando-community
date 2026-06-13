@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Space AI Config Service v1.1
+ * glulando.de — Space AI Config Service v1.2
+ * v1.2 (2026-06-13): + auto_reply_delay_minutes im Merge-Objekt durchgereicht.
+ *      Wird von SpaceAutoReplyService v3.9 (Post-Pfad) als Space-Override fuer
+ *      den Community-First-Delay genutzt. Fehlte bisher -> Override griff nie,
+ *      es lief immer der Default. Space-exklusives Feld (nur in
+ *      community_space_ai_config), daher direkt aus $space gelesen.
  * v1.1: Whitelist um autopost_*-Felder erweitert (autopost_enabled, autopost_frequency,
  *       autopost_topics, autopost_as). Wird von SpaceAutoPostService gelesen.
  *
@@ -61,6 +66,8 @@ class SpaceAiConfigService
             'ai_persona_name'    => $space->ai_persona_name ?? null,
             'rag_collection'     => $space->rag_collection ?? null,
             'welcome_message'    => $space->welcome_message ?? null,
+            // v1.2: Space-Override fuer Community-First-Delay (Post-Pfad).
+            'auto_reply_delay_minutes' => $space->auto_reply_delay_minutes ?? null,
             'space_id'           => $spaceId,
         ];
 
