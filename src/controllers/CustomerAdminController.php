@@ -1,6 +1,8 @@
 <?php
 /**
  * glulando.de — KundenAdmin Controller
+ * UPDATE 13.06.2026: + Bulk-Mail (Rundmail) — bulkMailPreview/List/Create/Cancel.
+ *      Reaktivierung an alle / Werbung nur an Newsletter-Opt-in (BulkMailService).
  * UPDATE 14.04.2026: FIX addMember — registration_ip, active_webapp_id, tos_accepted_at, insert()
  * UPDATE 05.04.2026: Razorpay-Integration — Keys + Test-Methode
  * UPDATE 30.03.2026: Security — Mailjet keys nur fuer SuperAdmin aenderbar
@@ -15,6 +17,7 @@ use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\EncryptionService;
 use Glulando\Services\AutoresponderService;
+use Glulando\Services\BulkMailService;
 use Glulando\Services\MailService;
 
 class CustomerAdminController
@@ -442,6 +445,161 @@ class CustomerAdminController
         $sent = (new MailService())->send($user->email, $firstName, $subject, $html);
         if ($sent) { $this->db->execute("INSERT INTO notifications (user_id, webapp_id, type, title, message, link, is_read, created_at) VALUES (?, ?, 'ki_notification', ?, ?, ?, 0, NOW())", [$userId, $webappId, $subject, mb_substr(strip_tags($message), 0, 120), $ctaUrl ?: '/chat']); }
         Response::success(['sent' => $sent, 'email' => $user->email], $sent ? 'KI-Benachrichtigung gesendet.' : 'E-Mail konnte nicht gesendet werden.');
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    //  BULK-MAIL (Rundmail) — Reaktivierung an alle / Werbung nur Opt-in
+    // ═══════════════════════════════════════════════════════════
+
+    /** Normalisiert + validiert den Kampagnentyp. */
+    private function normalizeCampaignType(?string $t): string
+    {
+        return $t === 'marketing' ? 'marketing' : 'reactivation';
+    }
+
+    /** Liest filter_inactive_days defensiv (null = kein Filter). */
+    private function readInactiveDays(array $data): ?int
+    {
+        if (!isset($data['inactive_days'])) return null;
+        $v = (int)$data['inactive_days'];
+        return $v > 0 ? min($v, 3650) : null;
+    }
+
+    /**
+     * POST /api/v1/admin/bulk-mail/preview
+     * Liefert die Empfaengerzahl fuer die gewaehlten Filter (ehrlicher Zaehler).
+     */
+    public function bulkMailPreview(): void
+    {
+        $tenantId = (int)$GLOBALS['tenant_id'];
+        $data = json_decode(file_get_contents('php://input'), true) ?: [];
+        $type = $this->normalizeCampaignType($data['campaign_type'] ?? null);
+        $inactiveDays = $this->readInactiveDays($data);
+
+        $svc = new BulkMailService();
+        $count = $svc->previewCount($tenantId, $type, $inactiveDays);
+
+        // Zusatzinfo: wie viele Members haben ueberhaupt Newsletter-Opt-in?
+        $optinRow = $this->db->queryOne(
+            "SELECT COUNT(DISTINCT u.id) AS c FROM users u
+              WHERE u.tenant_id = ? AND u.role IN ('member','free') AND u.status='active'
+                AND u.email_verified_at IS NOT NULL
+                AND EXISTS (SELECT 1 FROM consent_log cl WHERE cl.user_id=u.id AND cl.consent_type='marketing_email' AND cl.action='accepted')",
+            [$tenantId]
+        );
+
+        Response::success([
+            'recipients'   => $count,
+            'campaign_type'=> $type,
+            'optin_total'  => (int)($optinRow->c ?? 0),
+        ]);
+    }
+
+    /**
+     * GET /api/v1/admin/bulk-mail — letzte Kampagnen dieser Community.
+     */
+    public function bulkMailList(): void
+    {
+        $webappId = (int)$GLOBALS['webapp_id'];
+        $rows = $this->db->query(
+            "SELECT id, campaign_type, subject, status, scheduled_at, recurrence,
+                    total_recipients, sent_count, failed_count, created_at, finished_at
+               FROM bulk_mail_campaigns
+              WHERE webapp_id = ?
+              ORDER BY id DESC LIMIT 30",
+            [$webappId]
+        );
+        Response::success(['campaigns' => $rows]);
+    }
+
+    /**
+     * POST /api/v1/admin/bulk-mail
+     * Legt eine Kampagne an. send_now=true -> sofort 1. Batch senden;
+     * sonst scheduled_at + recurrence -> Cron uebernimmt.
+     */
+    public function bulkMailCreate(): void
+    {
+        $webappId = (int)$GLOBALS['webapp_id'];
+        $tenantId = (int)$GLOBALS['tenant_id'];
+        $adminId  = (int)($GLOBALS['auth_user']->sub ?? 0);
+        $data = json_decode(file_get_contents('php://input'), true) ?: [];
+
+        $type    = $this->normalizeCampaignType($data['campaign_type'] ?? null);
+        $subject = trim($data['subject'] ?? '');
+        $body    = trim($data['body'] ?? '');
+        $ctaText = trim($data['cta_text'] ?? '');
+        $ctaUrl  = trim($data['cta_url'] ?? '');
+        $inactiveDays = $this->readInactiveDays($data);
+        $sendNow = !empty($data['send_now']);
+        $scheduledAt = trim($data['scheduled_at'] ?? '');
+        $recurrence = in_array($data['recurrence'] ?? '', ['weekly','monthly'], true) ? $data['recurrence'] : 'none';
+
+        if ($subject === '' || $body === '') { Response::error('Betreff und Nachricht sind erforderlich.', 422); return; }
+
+        // Empfaengerzahl vorab ermitteln (fuer total_recipients + Leer-Schutz).
+        $svc = new BulkMailService();
+        $count = $svc->previewCount($tenantId, $type, $inactiveDays);
+        if ($count === 0) { Response::error('Mit diesen Einstellungen gibt es aktuell keine Empfaenger.', 422); return; }
+
+        // Status bestimmen.
+        $status = 'draft';
+        $schedDb = null;
+        if ($sendNow) {
+            $status = 'sending';
+        } elseif ($scheduledAt !== '') {
+            $ts = strtotime($scheduledAt);
+            if ($ts === false) { Response::error('Ungueltiges Datum.', 422); return; }
+            $schedDb = date('Y-m-d H:i:s', $ts);
+            $status = 'scheduled';
+        } elseif ($recurrence !== 'none') {
+            // Wiederholung ohne Startdatum -> ab jetzt planen.
+            $schedDb = date('Y-m-d H:i:s');
+            $status = 'scheduled';
+        }
+
+        $id = $this->db->insert(
+            "INSERT INTO bulk_mail_campaigns
+               (webapp_id, created_by, campaign_type, subject, body, cta_text, cta_url,
+                filter_inactive_days, status, scheduled_at, recurrence, total_recipients, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())",
+            [$webappId, $adminId ?: null, $type, $subject, $body, $ctaText ?: null, $ctaUrl ?: null,
+             $inactiveDays, $status, $schedDb, $recurrence, $count]
+        );
+
+        $this->logAudit('bulk_mail_created', 'bulk_mail_campaigns', null, json_encode(['type' => $type, 'recipients' => $count, 'status' => $status]));
+
+        // Sofort-Versand: ersten Batch direkt verarbeiten (fire-and-forget nach Response).
+        if ($sendNow) {
+            if (function_exists('fastcgi_finish_request')) {
+                Response::success(['id' => $id, 'recipients' => $count, 'status' => 'sending'], 'Versand gestartet — die Mails gehen jetzt raus.', 201);
+                @fastcgi_finish_request();
+                try { (new BulkMailService())->processCampaign((int)$id); } catch (\Throwable $e) { error_log("[BulkMail] immediate send failed c#{$id}: " . $e->getMessage()); }
+                return;
+            }
+            try { $stats = (new BulkMailService())->processCampaign((int)$id); } catch (\Throwable $e) { error_log("[BulkMail] immediate send failed c#{$id}: " . $e->getMessage()); $stats = ['sent'=>0]; }
+            Response::success(['id' => $id, 'recipients' => $count, 'sent' => $stats['sent'] ?? 0, 'status' => 'sending'], 'Versand gestartet.', 201);
+            return;
+        }
+
+        $msg = $status === 'scheduled'
+            ? ($recurrence !== 'none' ? "Kampagne geplant ({$recurrence}). Erster Versand folgt automatisch." : 'Kampagne geplant. Versand erfolgt zum gewaehlten Zeitpunkt.')
+            : 'Entwurf gespeichert.';
+        Response::success(['id' => $id, 'recipients' => $count, 'status' => $status], $msg, 201);
+    }
+
+    /**
+     * POST /api/v1/admin/bulk-mail/{id}/cancel
+     * Stoppt eine geplante/laufende Kampagne.
+     */
+    public function bulkMailCancel(array $params = []): void
+    {
+        $webappId = (int)$GLOBALS['webapp_id'];
+        $id = (int)($params['id'] ?? 0);
+        $c = $this->db->queryOne("SELECT id, status FROM bulk_mail_campaigns WHERE id = ? AND webapp_id = ?", [$id, $webappId]);
+        if (!$c) { Response::error('Kampagne nicht gefunden.', 404); return; }
+        if (in_array($c->status, ['sent','cancelled'], true)) { Response::error('Kampagne ist bereits abgeschlossen.', 422); return; }
+        $this->db->execute("UPDATE bulk_mail_campaigns SET status = 'cancelled', recurrence = 'none' WHERE id = ?", [$id]);
+        Response::success(['message' => 'Kampagne gestoppt.']);
     }
 
     public function analytics(): void
