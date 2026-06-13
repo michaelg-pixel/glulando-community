@@ -1,9 +1,18 @@
 <?php
 /**
- * processAutoReplyQueue v4.2 — Community-First
+ * processAutoReplyQueue v4.3 — Community-First + Admin-Reply-Guard
+ * v4.3 (2026-06-13): Admin-Reply-Guard. Der Member-Vorrang-Check zaehlt jetzt
+ *      AUCH den manuellen Admin/Coach-Reply als menschliche Antwort (vorher
+ *      ueber user_id <> adminId ausgeschlossen). Hat der echte Coach persoenlich
+ *      geantwortet, haelt sich der KI-Coach zurueck -> keine Doppel-Antwort.
+ *      Unterscheidung manuell vs. KI: is_ai_reply=0 + fake_member_id NULL =
+ *      Mensch (Member ODER Admin). KI-Coach (is_ai_reply=1) und KI-Experten
+ *      (fake_member_id gesetzt) zaehlen weiterhin NICHT. Funktion umbenannt:
+ *      realMemberRepliedToComment -> humanRepliedToComment. Stellt der Member
+ *      DANACH eine neue Frage, ist das ein neuer Kommentar mit eigenem
+ *      parent_id -> eigener Queue-Eintrag, vom Guard nicht blockiert.
  * v4.2 (2026-06-13): Member-Vorrang. Vor dem Standard-KI-Coach-Reply wird
- *      geprueft, ob ein ECHTER Member (kein Fake-Member, kein KI-Reply, nicht
- *      der Kommentar-Autor selbst) bereits auf denselben Kommentar geantwortet
+ *      geprueft, ob ein ECHTER Member bereits auf denselben Kommentar geantwortet
  *      hat (parent_id = comment_id). Falls ja -> Queue-Eintrag 'skipped', die
  *      Community hat uebernommen. Ausnahme: direkte Ansprache an die KI
  *      (target_fake_member_id gesetzt ODER trigger_reason expert_mention/
@@ -51,20 +60,21 @@ function adminFirstName(\Glulando\Core\Database $db, int $adminId): string
 }
 
 /**
- * v4.2: Hat ein ECHTER Member (kein Fake-Member, kein KI-Reply, nicht der
- * Kommentar-Autor selbst, nicht der Admin) bereits auf denselben Kommentar
- * geantwortet? Dann haelt sich die KI zurueck -> Community-First.
+ * v4.3: Hat ein MENSCH bereits auf denselben Kommentar geantwortet? "Mensch" =
+ * echter Member ODER manueller Admin/Coach-Reply, d.h. fake_member_id NULL und
+ * is_ai_reply = 0, und nicht der Kommentar-Autor selbst. KI-Coach
+ * (is_ai_reply=1) und KI-Experten (fake_member_id gesetzt) zaehlen NICHT.
+ * Trifft zu -> KI haelt sich zurueck (Community-First + kein Doppel-Reply).
  */
-function realMemberRepliedToComment(\Glulando\Core\Database $db, int $commentId, int $authorUserId, int $adminId): bool
+function humanRepliedToComment(\Glulando\Core\Database $db, int $commentId, int $authorUserId): bool
 {
     $row = $db->queryOne(
         "SELECT COUNT(*) AS cnt FROM comments
          WHERE parent_id = ?
            AND fake_member_id IS NULL
            AND is_ai_reply = 0
-           AND user_id <> ?
            AND user_id <> ?",
-        [$commentId, $authorUserId, $adminId]
+        [$commentId, $authorUserId]
     );
     return ((int)($row->cnt ?? 0)) > 0;
 }
@@ -155,13 +165,14 @@ function processAutoReplyQueueV3(\Glulando\Core\Database $db): void
             $adminId = \Glulando\Controllers\CommunityAiController::getAdminId($item->webapp_id);
             if (!$adminId) { $db->execute("UPDATE comment_auto_reply_queue SET status = 'skipped', processed_at = NOW() WHERE id = ?", [$item->id]); $skip++; continue; }
 
-            // v4.2: Community-First. Hat ein echter Member bereits auf denselben
-            // Kommentar geantwortet, haelt sich die KI zurueck. Ausnahme: direkte
-            // Ansprache an die KI (tagged/admin_mention) -> immer beantworten.
+            // v4.3: Community-First + Admin-Reply-Guard. Hat ein Mensch (echter
+            // Member ODER manueller Coach) bereits auf denselben Kommentar
+            // geantwortet, haelt sich die KI zurueck (kein Doppel-Reply).
+            // Ausnahme: direkte Ansprache an die KI (tagged/admin_mention).
             $isDirect = in_array($item->trigger_reason ?? '', ['tagged', 'admin_mention'], true);
-            if (!$isDirect && realMemberRepliedToComment($db, (int)$item->comment_id, (int)$item->comment_user_id, (int)$adminId)) {
+            if (!$isDirect && humanRepliedToComment($db, (int)$item->comment_id, (int)$item->comment_user_id)) {
                 $db->execute("UPDATE comment_auto_reply_queue SET status = 'skipped', processed_at = NOW() WHERE id = ?", [$item->id]);
-                echo "    Queue #{$item->id}: SKIP -> echter Member hat bereits geantwortet\n";
+                echo "    Queue #{$item->id}: SKIP -> Mensch (Member/Coach) hat bereits geantwortet\n";
                 $skip++; continue;
             }
 
