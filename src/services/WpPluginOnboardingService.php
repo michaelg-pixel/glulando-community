@@ -1,7 +1,13 @@
 <?php
 /**
- * glulando.de — WpPluginOnboardingService v1.3 (13.06.2026)
+ * glulando.de — WpPluginOnboardingService v1.4 (13.06.2026)
  *
+ * v1.4 (13.06.2026): + 48h-Reaktivierung. processReactivation() findet
+ *   Kaeufer, deren Lizenz vor 44-52h aktiviert wurde, die aber bis jetzt
+ *   KEINEN Post/Kommentar geschrieben haben (= keine Frage -> KI-Experten-
+ *   Verkauf startet nicht). An genau diese geht EINE Reaktivierung: Push +
+ *   Mail-Fallback. Idempotent (user_perks 'wp_reactivation_48h'). Aktive
+ *   Kaeufer bekommen NICHTS. Wird stuendlich vom Onboarding-Runner getriggert.
  * v1.3 (13.06.2026): tplDay3() geschaerft. Statt vagem "Wie laeuft's?" jetzt
  *   eine konkrete Aufforderung, die ERSTE Business-Frage im Q&A-Bereich zu
  *   stellen. Das ist der Trigger, der die KI-Experten-Verkaufslogik startet
@@ -309,5 +315,135 @@ class WpPluginOnboardingService
             . "\u{1F50C} Plugin-Katalog ansehen</a></div>";
         $r = $this->wrap('Tag 14 - Werde Affiliate', '#a855f7', $body);
         return ['subject' => $subject, 'html' => $r['html']];
+    }
+
+    /**
+     * v1.4: 48h-Reaktivierung. Findet Plugin-Kaeufer, deren Lizenz vor 44-52h
+     * aktiviert wurde, die aber bis jetzt KEINEN Post und KEINEN Kommentar
+     * geschrieben haben (= noch keine Frage gestellt -> KI-Experten-Verkauf
+     * startet nicht). An genau diese geht EINE Reaktivierung: Push (falls
+     * vorhanden) + Mail-Fallback. Idempotent ueber user_perks-Marker
+     * 'wp_reactivation_48h'. Aktive Kaeufer bekommen NICHTS (kein Spam).
+     *
+     * Wird stuendlich vom wp-plugin-onboarding-runner aufgerufen.
+     * @return array{checked:int,pushed:int,mailed:int,skipped:int}
+     */
+    public function processReactivation(int $limit = 50): array
+    {
+        $limit = max(1, min(200, (int)$limit));
+
+        // Kandidaten: aktive Nicht-Trial-Lizenz, vor 44-52h aktiviert, User
+        // existiert (an Account gebunden), noch KEINE Reaktivierung erhalten.
+        $rows = $this->db->query(
+            "SELECT l.id AS license_id, l.user_id, l.customer_email,
+                    p.name AS plugin_name, p.slug AS plugin_slug, p.support_space_id,
+                    w.id AS webapp_id
+               FROM wp_plugin_licenses l
+               JOIN wp_plugins p ON p.id = l.plugin_id
+               JOIN users u ON u.id = l.user_id
+               JOIN webapps w ON w.tenant_id = u.tenant_id AND w.status = 'active'
+              WHERE l.status = 'active'
+                AND l.plan <> 'trial'
+                AND l.user_id IS NOT NULL
+                AND l.activated_at IS NOT NULL
+                AND l.activated_at <= (NOW() - INTERVAL 44 HOUR)
+                AND l.activated_at >= (NOW() - INTERVAL 52 HOUR)
+                AND NOT EXISTS (
+                    SELECT 1 FROM user_perks up
+                     WHERE up.user_id = l.user_id AND up.webapp_id = w.id
+                       AND up.perk_type = 'wp_reactivation_48h'
+                )
+                AND NOT EXISTS (
+                    SELECT 1 FROM posts po
+                     WHERE po.user_id = l.user_id AND po.webapp_id = w.id
+                )
+                AND NOT EXISTS (
+                    SELECT 1 FROM comments co
+                     WHERE co.user_id = l.user_id
+                )
+              ORDER BY l.activated_at ASC
+              LIMIT {$limit}"
+        );
+
+        $checked = count($rows); $pushed = 0; $mailed = 0; $skipped = 0;
+        if ($checked === 0) return ['checked' => 0, 'pushed' => 0, 'mailed' => 0, 'skipped' => 0];
+
+        foreach ($rows as $r) {
+            $userId   = (int)$r->user_id;
+            $webappId = (int)$r->webapp_id;
+
+            // Marker SOFORT setzen -> nie zweimal reaktivieren (auch bei Fehler).
+            try {
+                $this->db->insert(
+                    "INSERT INTO user_perks (webapp_id, user_id, perk_type, created_at)
+                     VALUES (?, ?, 'wp_reactivation_48h', NOW())",
+                    [$webappId, $userId]
+                );
+            } catch (\Throwable $e) {
+                $skipped++;
+                continue; // Race / schon gesetzt -> ueberspringen
+            }
+
+            $pluginName = (string)$r->plugin_name;
+            $spaceLink  = $this->buildSupportLink($r->support_space_id)
+                ?: 'https://community.glulando.de/dashboard';
+
+            // 1) Push versuchen (fail-silent).
+            $didPush = false;
+            try {
+                $push = new \Glulando\Services\PushService();
+                $res = $push->send(
+                    $userId, $webappId,
+                    "Stell deine erste Frage zu {$pluginName} — wir helfen dir, dein Business aufzubauen.",
+                    "\u{1F4AC} Noch eine Frage offen?",
+                    $spaceLink,
+                    'admin_pushes'
+                );
+                $didPush = ($res['sent'] ?? 0) > 0;
+            } catch (\Throwable $e) {
+                error_log("[WpReactivation] push failed u#{$userId}: " . $e->getMessage());
+            }
+            if ($didPush) { $pushed++; continue; }
+
+            // 2) Mail-Fallback wenn kein Push zugestellt wurde.
+            if (!empty($r->customer_email)) {
+                $ok = $this->sendReactivationEmail(
+                    (string)$r->customer_email, $pluginName, $spaceLink
+                );
+                if ($ok) { $mailed++; } else { $skipped++; }
+            } else {
+                $skipped++;
+            }
+        }
+
+        return ['checked' => $checked, 'pushed' => $pushed, 'mailed' => $mailed, 'skipped' => $skipped];
+    }
+
+    /** v1.4: Reaktivierungs-Mail (Fallback wenn Push nicht zugestellt). */
+    private function sendReactivationEmail(string $email, string $pluginName, string $spaceLink): bool
+    {
+        try {
+            $ms = new \Glulando\Services\MailService();
+            if (!$ms->isConfigured()) return false;
+
+            $pluginEsc = htmlspecialchars($pluginName, ENT_QUOTES, 'UTF-8');
+            $linkEsc   = htmlspecialchars($spaceLink, ENT_QUOTES, 'UTF-8');
+            $subject   = "\u{1F4AC} Deine erste Frage bringt dich weiter";
+
+            $body = "<h2 style='margin:0 0 14px;font-size:20px;color:#1e293b'>Lass uns dein Business voranbringen</h2>"
+                . "<p>Du hast <strong>{$pluginEsc}</strong> jetzt im Einsatz \u2014 stark! "
+                . "Aber wusstest du: Die Community ist fuer mehr da als das Plugin.</p>"
+                . "<p>Hier bekommst du echte Antworten auf deine Business-Fragen \u2014 vom KI-Coach "
+                . "und erfahrenen Mitgliedern. Du musst nur fragen.</p>"
+                . "<div style='text-align:center;margin:22px 0'>"
+                . "<a href='{$linkEsc}' style='display:inline-block;background:#10b981;color:#fff;text-decoration:none;font-weight:700;font-size:15px;padding:13px 28px;border-radius:8px'>"
+                . "Jetzt erste Frage stellen \u2192</a></div>"
+                . "<p style='font-size:13px;color:#64748b'>Tipp: \u201eWoran sollte ich als N\u00e4chstes arbeiten?\u201c ist ein guter Start.</p>";
+            $r = $this->wrap('Deine erste Frage', '#10b981', $body);
+            return $ms->send($email, 'Hallo', $subject, $r['html']);
+        } catch (\Throwable $e) {
+            error_log("[WpReactivation] mail failed: " . $e->getMessage());
+            return false;
+        }
     }
 }
