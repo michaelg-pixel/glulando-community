@@ -1,6 +1,14 @@
 <?php
 /**
- * processAutoReplyQueue v4.1 — Targeted Expert Replies
+ * processAutoReplyQueue v4.2 — Community-First
+ * v4.2 (2026-06-13): Member-Vorrang. Vor dem Standard-KI-Coach-Reply wird
+ *      geprueft, ob ein ECHTER Member (kein Fake-Member, kein KI-Reply, nicht
+ *      der Kommentar-Autor selbst) bereits auf denselben Kommentar geantwortet
+ *      hat (parent_id = comment_id). Falls ja -> Queue-Eintrag 'skipped', die
+ *      Community hat uebernommen. Ausnahme: direkte Ansprache an die KI
+ *      (target_fake_member_id gesetzt ODER trigger_reason expert_mention/
+ *      tagged/admin_mention) -> wird IMMER beantwortet. Spiegelt
+ *      SpaceAutoReplyService v3.9 (Post-Pfad).
  * v4.1 (2026-06-02): FIX KI-Coach-Name. Standard-Pfad baute "KI-Assistent von
  *      {Vorname}" faelschlich aus author_first_name/author_name -> das ist der
  *      MEMBER (c.user_id), nicht der Admin. Ergebnis: "KI-Assistent von Markus".
@@ -40,6 +48,25 @@ function adminFirstName(\Glulando\Core\Database $db, int $adminId): string
     if ($first !== '') return $first;
     $name = trim($a->name ?? '');
     return $name !== '' ? (explode(' ', $name)[0] ?: 'Coach') : 'Coach';
+}
+
+/**
+ * v4.2: Hat ein ECHTER Member (kein Fake-Member, kein KI-Reply, nicht der
+ * Kommentar-Autor selbst, nicht der Admin) bereits auf denselben Kommentar
+ * geantwortet? Dann haelt sich die KI zurueck -> Community-First.
+ */
+function realMemberRepliedToComment(\Glulando\Core\Database $db, int $commentId, int $authorUserId, int $adminId): bool
+{
+    $row = $db->queryOne(
+        "SELECT COUNT(*) AS cnt FROM comments
+         WHERE parent_id = ?
+           AND fake_member_id IS NULL
+           AND is_ai_reply = 0
+           AND user_id <> ?
+           AND user_id <> ?",
+        [$commentId, $authorUserId, $adminId]
+    );
+    return ((int)($row->cnt ?? 0)) > 0;
 }
 
 function processAutoReplyQueueV3(\Glulando\Core\Database $db): void
@@ -125,12 +152,22 @@ function processAutoReplyQueueV3(\Glulando\Core\Database $db): void
             $isFake = !empty($item->fake_member_id);
             $displayName = $isFake ? ($item->display_name_override ?: 'Mitglied') : ($item->author_first_name ?: $item->author_name);
 
+            $adminId = \Glulando\Controllers\CommunityAiController::getAdminId($item->webapp_id);
+            if (!$adminId) { $db->execute("UPDATE comment_auto_reply_queue SET status = 'skipped', processed_at = NOW() WHERE id = ?", [$item->id]); $skip++; continue; }
+
+            // v4.2: Community-First. Hat ein echter Member bereits auf denselben
+            // Kommentar geantwortet, haelt sich die KI zurueck. Ausnahme: direkte
+            // Ansprache an die KI (tagged/admin_mention) -> immer beantworten.
+            $isDirect = in_array($item->trigger_reason ?? '', ['tagged', 'admin_mention'], true);
+            if (!$isDirect && realMemberRepliedToComment($db, (int)$item->comment_id, (int)$item->comment_user_id, (int)$adminId)) {
+                $db->execute("UPDATE comment_auto_reply_queue SET status = 'skipped', processed_at = NOW() WHERE id = ?", [$item->id]);
+                echo "    Queue #{$item->id}: SKIP -> echter Member hat bereits geantwortet\n";
+                $skip++; continue;
+            }
+
             // v4.0: comment_id mitgeben -> Parent-Kontext wird im Controller gezogen
             $reply = \Glulando\Controllers\CommunityAiController::buildAiReply($item->webapp_id, (int)$item->post_id, $item->post_content, $item->comment_content, $displayName, (int)$item->comment_user_id, (int)$item->comment_id);
             if (!$reply) { $db->execute("UPDATE comment_auto_reply_queue SET status = 'failed', processed_at = NOW() WHERE id = ?", [$item->id]); $fail++; continue; }
-
-            $adminId = \Glulando\Controllers\CommunityAiController::getAdminId($item->webapp_id);
-            if (!$adminId) { $db->execute("UPDATE comment_auto_reply_queue SET status = 'skipped', processed_at = NOW() WHERE id = ?", [$item->id]); $skip++; continue; }
 
             // v4.1: KI-Coach-Identitaet vom ADMIN, nicht vom Member.
             $aiCoachName = 'KI-Assistent von ' . adminFirstName($db, (int)$adminId);
