@@ -1,16 +1,17 @@
 /**
- * admin-bulk-mail.js v1.4
- * Dritter Tab "Rundmail" auf der E-Mail-Einstellungen-Seite.
+ * admin-bulk-mail.js v1.5
+ * Rundmail-Oberflaeche (Reaktivierung an alle / Werbung nur Opt-in) +
+ * Spam-Indikator + KI-Texter + Test-Mail.
  *
- * v1.4 13.06.2026: FIX Tab erschien erst nach manuellem Reload. Statt nur
- *      MutationObserver wird jetzt die globale Render-Funktion
- *      PageAdminEmailSettings umschlossen -> Tab wird nach JEDEM Render
- *      injiziert (SPA-Navigation + Reload). Observer/Intervall als Netz.
- * v1.3 13.06.2026: Einklinken ueber #email-tabs-Existenz statt Pfad.
- * v1.2 13.06.2026: + Spam-Indikator (live Text-Score) + KI-Texter.
- * v1.1 13.06.2026: + Test-Mail-Feld + Button.
+ * v1.5 13.06.2026: Render in beliebigen Container moeglich + global als
+ *      window.GlulandoBulkMail.render(container) exponiert. So kann die
+ *      LITE-Settings-Seite (/admin/settings) die Oberflaeche direkt einbinden
+ *      (siehe admin-bulk-mail-settings-card.js). Tab-Einklinken in
+ *      /admin/settings/email bleibt als Fallback erhalten.
+ * v1.4 13.06.2026: PageAdminEmailSettings-Patch (Tab erschien erst nach Reload).
+ * v1.2 13.06.2026: + Spam-Indikator + KI-Texter.
+ * v1.1 13.06.2026: + Test-Mail.
  *
- * Reaktivierung (an alle Members) vs. Werbung (nur Newsletter-Opt-in).
  * Mobil-first.
  */
 (function () {
@@ -18,6 +19,7 @@
 
     var TAB_KEY = 'bulkmail';
     var DEFAULT_TEST_EMAIL = 'michael.gluska@gmail.com';
+    var activeContainerId = 'email-tab-content'; // wird beim Render gesetzt
 
     // ---- Spam-Wortliste (DE/EN, gaengige Trigger) ----
     var SPAM_WORDS = [
@@ -43,11 +45,11 @@
         btn.addEventListener('click', function () {
             tabs.querySelectorAll('.tab').forEach(function (t) { t.classList.remove('active'); });
             btn.classList.add('active');
-            renderBulkMailTab();
+            renderBulkMailTab('email-tab-content');
         });
     }
 
-    function getArea() { return document.getElementById('email-tab-content'); }
+    function getArea() { return document.getElementById(activeContainerId); }
 
     function esc(s) {
         return String(s == null ? '' : s)
@@ -57,7 +59,9 @@
 
     function $(id) { return document.getElementById(id); }
 
-    async function renderBulkMailTab() {
+    // containerId optional; Default ist der E-Mail-Tab-Bereich.
+    async function renderBulkMailTab(containerId) {
+        if (containerId) activeContainerId = containerId;
         var area = getArea();
         if (!area) return;
         area.innerHTML = '<div class="skeleton" style="height:320px"></div>';
@@ -321,7 +325,6 @@
         var btn = mode === 'generate' ? $('bm-ai-gen') : $('bm-ai-improve');
         var orig = btn.innerHTML;
         btn.disabled = true; btn.textContent = 'KI schreibt\u2026';
-        // Auch den jeweils anderen Button sperren.
         var other = mode === 'generate' ? $('bm-ai-improve') : $('bm-ai-gen');
         if (other) other.disabled = true;
 
@@ -421,54 +424,18 @@
         } catch (err) { Toast.error('Konnte nicht gestoppt werden.'); }
     });
 
-    // ---- Einklinken: Render-Funktion der E-Mail-Seite patchen (deterministisch) ----
-    // (v1.4) Der MutationObserver allein war nicht zuverlaessig, weil die SPA
-    // den Seiteninhalt teils in einem Schritt ersetzt, den der Observer nicht
-    // sauber meldet — der Tab erschien erst nach manuellem Reload.
-    // Loesung: Wir umschliessen die globale Render-Funktion PageAdminEmailSettings.
-    // Nach JEDEM Aufruf (SPA-Navigation oder Reload) injizieren wir den Tab,
-    // sobald die Tab-Leiste im DOM ist. Observer + Intervall bleiben als Netz.
+    // ---- Global exponieren, damit andere Seiten die Oberflaeche einbinden koennen ----
+    window.GlulandoBulkMail = {
+        render: function (containerId) { renderBulkMailTab(containerId || 'email-tab-content'); }
+    };
+
+    // ---- Fallback: Tab in /admin/settings/email einklinken (falls genutzt) ----
     function tryInject() {
         var tabs = document.getElementById('email-tabs');
-        if (tabs && !tabs.querySelector('[data-tab="' + TAB_KEY + '"]')) {
-            injectTab();
-        }
+        if (tabs && !tabs.querySelector('[data-tab="' + TAB_KEY + '"]')) injectTab();
     }
-
-    // Mehrfach kurz nacheinander versuchen (deckt async-Renderschritte ab).
-    function injectBurst() {
-        tryInject();
-        [60, 180, 400, 800, 1500].forEach(function (ms) { setTimeout(tryInject, ms); });
-    }
-
-    // Globale Render-Funktion patchen, sobald sie existiert.
-    function patchPageFn() {
-        if (typeof window.PageAdminEmailSettings !== 'function') return false;
-        if (window.PageAdminEmailSettings.__bmPatched) return true;
-        var orig = window.PageAdminEmailSettings;
-        var wrapped = function () {
-            var r = orig.apply(this, arguments);
-            if (r && typeof r.then === 'function') { r.then(injectBurst); }
-            injectBurst();
-            return r;
-        };
-        wrapped.__bmPatched = true;
-        window.PageAdminEmailSettings = wrapped;
-        return true;
-    }
-
-    if (!patchPageFn()) {
-        var tries = 0;
-        var iv = setInterval(function () {
-            if (patchPageFn() || ++tries > 40) clearInterval(iv);
-        }, 150);
-    }
-
-    // Sicherheitsnetz: Observer + leichter Dauer-Check.
     var obs = new MutationObserver(tryInject);
     obs.observe(document.body, { childList: true, subtree: true });
     setInterval(tryInject, 800);
-
-    // Falls die Seite beim Laden des Skripts schon offen ist.
     tryInject();
 })();
