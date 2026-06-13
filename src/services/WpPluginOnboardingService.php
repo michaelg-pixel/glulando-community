@@ -1,7 +1,12 @@
 <?php
 /**
- * glulando.de — WpPluginOnboardingService v1.2 (20.05.2026)
+ * glulando.de — WpPluginOnboardingService v1.3 (13.06.2026)
  *
+ * v1.3 (13.06.2026): tplDay3() geschaerft. Statt vagem "Wie laeuft's?" jetzt
+ *   eine konkrete Aufforderung, die ERSTE Business-Frage im Q&A-Bereich zu
+ *   stellen. Das ist der Trigger, der die KI-Experten-Verkaufslogik startet
+ *   (erst wenn der Kaeufer fragt, empfehlen die Experten Kurse/Produkte).
+ *   Nur tplDay3() geaendert, sonst identisch zu v1.2.
  * v1.2 (20.05.2026): Day-14-Mail mit Affiliate-CTA
  *   - processPending() JOIN auf wp_plugin_affiliates fuer share_token
  *   - tplDay14() bekommt Token -> One-Click Affiliate-Signup-Link
@@ -229,14 +234,24 @@ class WpPluginOnboardingService
 
     private function tplDay3(string $pluginEsc, string $supportBtn): array
     {
-        $subject = "\u{1F4AC} Funktioniert {$pluginEsc} f\u00fcr dich?";
-        $body = "<h2 style='margin:0 0 14px;font-size:20px;color:#1e293b'>Erste Erfahrungen?</h2>"
-            . "<p>Du hast <strong>{$pluginEsc}</strong> jetzt 3 Tage in Verwendung. Wie l\u00e4uft's?</p>"
-            . "<p>Falls du eine Frage hast oder etwas h\u00e4ngt: Der Q&amp;A-Bereich ist genau daf\u00fcr da. "
-            . "KI-Coach antwortet meist in unter einer Minute, andere Power-User helfen mit.</p>"
+        // v1.3: Verkaufstrigger statt Smalltalk. Ziel: die ERSTE Business-Frage
+        // im Q&A-Bereich provozieren — denn erst dann greifen die KI-Experten
+        // und empfehlen passende Kurse/Produkte. Konkrete Frage-Beispiele
+        // senken die Hemmschwelle, ueberhaupt zu schreiben.
+        $subject = "\u{1F680} Deine erste Frage \u2014 wir bringen dein Business voran";
+        $body = "<h2 style='margin:0 0 14px;font-size:20px;color:#1e293b'>Mehr als nur ein Plugin</h2>"
+            . "<p><strong>{$pluginEsc}</strong> ist erst der Anfang. In der Community helfen wir dir, "
+            . "dein Online-Business wirklich aufzubauen \u2014 mit echten Antworten auf deine Fragen.</p>"
+            . "<p style='margin:14px 0 6px'><strong>Stell jetzt deine erste Frage.</strong> Zum Beispiel:</p>"
+            . "<ul style='padding-left:20px;line-height:1.8;margin:0 0 6px'>"
+            . "<li>\u201eWie hole ich mit {$pluginEsc} mehr Leads?\u201c</li>"
+            . "<li>\u201eWoran sollte ich als N\u00e4chstes arbeiten?\u201c</li>"
+            . "<li>\u201eWie baue ich daraus ein echtes Business?\u201c</li>"
+            . "</ul>"
+            . "<p style='font-size:13.5px;color:#64748b'>Unser KI-Coach und erfahrene Mitglieder antworten dir \u2014 meist in unter einer Minute.</p>"
             . $supportBtn
-            . "<p>Du kannst auch direkt auf diese Mail antworten \u2014 ich lese mit.</p>";
-        $r = $this->wrap('Tag 3 - Wie laeuft\'s?', '#10b981', $body);
+            . "<p style='font-size:13px;color:#64748b'>Du kannst auch direkt auf diese Mail antworten \u2014 ich lese mit.</p>";
+        $r = $this->wrap('Tag 3 - Stell deine erste Frage', '#10b981', $body);
         return ['subject' => $subject, 'html' => $r['html']];
     }
 
