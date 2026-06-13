@@ -1,16 +1,21 @@
 /**
- * admin-settings-lite-patch.js v2.0 (01.05.2026)
+ * admin-settings-lite-patch.js v3.0 (13.06.2026)
  *
- * v2.0: E-Mail-Tab raus (Mailjet ist SuperAdmin-only laut Lite-Plan §6).
- *       Tab-Bar entfernt - bei 2 Sektionen unnoetig. 2 Cards untereinander.
- * v1.0: Erstversion mit 3 Tabs.
+ * v3.0: FIX "Tabs erst nach Refresh sichtbar" + doppelte E-Mail-Tabs.
+ *       Komplett neue, eigenstaendige Tab-Seite mit 4 echten Tabs, die
+ *       SOFORT beim Rendern existieren (keine MutationObserver/Intervalle
+ *       mehr, die zeitabhaengig injizieren -> war die Race-Condition).
+ *         - Allgemein   : Community-Name + Beschreibung (+ #settings-area
+ *                         fuer admin-settings-access-mode.js Zugangsmodell-Card)
+ *         - KI-Coach    : Name + Persoenlichkeit + Basis-Prompt
+ *         - E-Mail      : ruft globale loadEmailTab() aus admin-email-settings.js
+ *         - Payment     : ruft window.GLRenderPaymentTab() aus admin-settings-payment.js
+ *       Tab-Bar = #settings-tabs, Content = #tab-content (Standard-IDs, damit
+ *       die Payment-/DS-Load-Patches ihr Panel weiter andocken koennen).
+ * v2.0/1.0: alt (2 Cards bzw. 3 Tabs) - ersetzt.
  *
- * Inhalt:
- * - Allgemein: Community-Name + Beschreibung
- * - KI-Coach: Name + Persoenlichkeit + Basis-Prompt
- * - Banner: Verweise auf /admin/integrations (API-Keys) + /admin/branding
- *
- * Router ist last-write-wins -> diese Datei MUSS nach pages.js geladen werden.
+ * Router ist last-write-wins -> diese Datei MUSS nach pages.js,
+ * admin-email-settings.js und admin-settings-payment.js geladen werden.
  */
 (function () {
     'use strict';
@@ -22,44 +27,80 @@
         setTimeout(function () { waitFor(cb, tries + 1); }, 50);
     }
 
-    async function PageAdminSettingsLite(_, el) {
+    var TABS = [
+        { key: 'general', label: '\uD83C\uDFE0 Allgemein' },
+        { key: 'ai',      label: '\uD83E\uDD16 KI-Coach' },
+        { key: 'email',   label: '\uD83D\uDCE7 E-Mail' },
+        { key: 'payment', label: '\uD83D\uDCB3 Payment' }
+    ];
+
+    function PageAdminSettingsLite(_, el) {
         Layout.setTitle('Einstellungen');
 
+        var tabsHtml = TABS.map(function (t) {
+            return '<button class="tab" data-tab="' + t.key + '">' + t.label + '</button>';
+        }).join('');
+
         el.innerHTML =
+            '<style>' +
+            '.set-tabs{display:flex;gap:4px;overflow-x:auto;-webkit-overflow-scrolling:touch;' +
+            'scrollbar-width:none;padding-bottom:2px;margin-bottom:16px;border-bottom:1px solid var(--border,#e2e8f0)}' +
+            '.set-tabs::-webkit-scrollbar{display:none}' +
+            '.set-tabs .tab{white-space:nowrap;flex-shrink:0;font-size:13px;padding:9px 14px;border:0;' +
+            'background:transparent;cursor:pointer;color:var(--text-muted,#64748b);font-weight:600;' +
+            'border-bottom:2px solid transparent;border-radius:0}' +
+            '.set-tabs .tab.active{color:var(--primary,#1E40AF);border-bottom-color:var(--primary,#1E40AF)}' +
+            '@media(max-width:600px){.set-tabs .tab{font-size:12px;padding:8px 11px}}' +
+            '</style>' +
             '<div class="flex items-center justify-between mb-4" style="flex-wrap:wrap;gap:8px">' +
             '<h1 class="page-title" style="margin:0">Einstellungen</h1>' +
             '<a href="/admin" data-link class="btn btn-ghost btn-sm">&larr; Admin-Panel</a>' +
             '</div>' +
-            '<div id="settings-area"><div class="skeleton" style="height:400px"></div></div>';
+            '<div class="set-tabs tabs" id="settings-tabs">' + tabsHtml + '</div>' +
+            '<div id="tab-content"><div class="skeleton" style="height:300px"></div></div>';
 
-        var general, ai;
-        try {
-            var results = await Promise.all([
-                API.get('/admin/settings/general').catch(function () { return {}; }),
-                API.get('/admin/settings/ai').catch(function () { return {}; })
-            ]);
-            general = results[0]; ai = results[1];
-        } catch (e) {
-            document.getElementById('settings-area').innerHTML =
-                '<div class="card"><div class="card-body" style="color:#ef4444">Fehler beim Laden: ' + H.esc(e.message || '') + '</div></div>';
-            return;
-        }
+        var tabsBar = document.getElementById('settings-tabs');
+        tabsBar.addEventListener('click', function (e) {
+            var btn = e.target.closest('.tab');
+            if (!btn) return;
+            activate(btn.dataset.tab);
+        });
 
+        // Initial: aus Hash, sonst general
+        var initial = (location.hash || '').replace('#', '');
+        if (!TABS.some(function (t) { return t.key === initial; })) initial = 'general';
+        activate(initial);
+    }
+
+    function activate(key) {
+        var bar = document.getElementById('settings-tabs');
+        if (!bar) return;
+        bar.querySelectorAll('.tab').forEach(function (t) {
+            t.classList.toggle('active', t.dataset.tab === key);
+        });
+        try { history.replaceState(null, '', location.pathname + '#' + key); } catch (e) {}
+        renderTab(key);
+    }
+
+    function renderTab(key) {
+        var tc = document.getElementById('tab-content');
+        if (!tc) return;
+        if (key === 'general') return renderGeneral(tc);
+        if (key === 'ai') return renderAi(tc);
+        if (key === 'email') return renderEmail(tc);
+        if (key === 'payment') return renderPayment(tc);
+    }
+
+    // ── Tab: Allgemein ────────────────────────────────
+    async function renderGeneral(tc) {
+        tc.innerHTML = '<div class="skeleton" style="height:240px"></div>';
+        var general = await API.get('/admin/settings/general').catch(function () { return {}; });
         var g = (general && general.general) || general || {};
-        var aiS = (ai && ai.ai_settings) || ai || {};
 
-        document.getElementById('settings-area').innerHTML =
-            // Banner
-            '<div class="card mb-4" style="border-left:3px solid var(--primary);background:var(--bg-secondary);border-radius:8px">' +
-            '<div class="card-body" style="padding:12px 16px">' +
-            '<div class="text-sm" style="line-height:1.7">' +
-            '<strong>&#128279; Verwaltung an anderen Orten:</strong><br>' +
-            '&#128273; <a href="/admin/integrations" data-link style="font-weight:600">API-Keys</a> (KI-Provider, Digistore24) &middot; ' +
-            '&#127912; <a href="/admin/branding" data-link style="font-weight:600">Branding</a> (Logo, Farben)' +
-            '</div></div></div>' +
-
-            // Allgemein
-            '<div class="card mb-4">' +
+        // #settings-area: Andockpunkt fuer admin-settings-access-mode.js (Zugangsmodell-Card)
+        tc.innerHTML =
+            '<div id="settings-area">' +
+            '<div class="card">' +
             '<div class="card-header"><h3 style="margin:0">&#127968; Allgemein</h3></div>' +
             '<div class="card-body">' +
             '<div class="form-group"><label class="form-label">Community-Name</label>' +
@@ -67,26 +108,7 @@
             '<div class="form-group"><label class="form-label">Kurzbeschreibung</label>' +
             '<textarea class="form-textarea" id="s-desc" rows="3" placeholder="Worum geht es in deiner Community?">' + H.esc(g.description || '') + '</textarea></div>' +
             '<button class="btn btn-primary" id="save-general">&#128190; Speichern</button>' +
-            '</div></div>' +
-
-            // KI-Coach
-            '<div class="card">' +
-            '<div class="card-header" style="background:linear-gradient(135deg,#1E40AF,#3B82F6);color:#fff;border-radius:12px 12px 0 0">' +
-            '<h3 style="color:#fff;margin:0">&#129302; KI-Coach</h3>' +
-            '</div>' +
-            '<div class="card-body">' +
-            '<div style="background:rgba(59,130,246,0.06);border:1px solid rgba(59,130,246,0.15);border-radius:10px;padding:12px 14px;font-size:12px;color:#475569;margin-bottom:16px;line-height:1.5">' +
-            '&#9432; Der KI-Provider ergibt sich aus deinem hinterlegten API-Key in <a href="/admin/integrations" data-link style="font-weight:600">Integrationen</a>. ' +
-            'Die 10 KI-Experten verwaltest du unter <a href="/admin/community-autopost" data-link style="font-weight:600">AutoPost</a>.' +
-            '</div>' +
-            '<div class="form-group"><label class="form-label">Coach-Name</label>' +
-            '<input class="form-input" id="s-agent-name" value="' + H.esc(aiS.agent_name || 'KI Business Coach') + '"></div>' +
-            '<div class="form-group"><label class="form-label">Coach-Pers&ouml;nlichkeit</label>' +
-            '<textarea class="form-textarea" id="s-persona" rows="4" placeholder="z.B. motivierend, direkt, fokussiert auf Umsetzung">' + H.esc(aiS.agent_persona || '') + '</textarea></div>' +
-            '<div class="form-group"><label class="form-label">Basis-Prompt</label>' +
-            '<textarea class="form-textarea" id="s-baseprompt" rows="5" placeholder="Wie soll der KI-Coach auf Mitglieder reagieren?">' + H.esc(aiS.base_prompt || '') + '</textarea></div>' +
-            '<button class="btn btn-primary" id="save-ai">&#129302; KI-Coach speichern</button>' +
-            '</div></div>';
+            '</div></div></div>';
 
         document.getElementById('save-general').addEventListener('click', async function () {
             var btn = this; btn.disabled = true;
@@ -99,6 +121,31 @@
             } catch (e) { Toast.error(e.message || 'Fehler'); }
             btn.disabled = false;
         });
+    }
+
+    // ── Tab: KI-Coach ─────────────────────────────────
+    async function renderAi(tc) {
+        tc.innerHTML = '<div class="skeleton" style="height:300px"></div>';
+        var ai = await API.get('/admin/settings/ai').catch(function () { return {}; });
+        var aiS = (ai && ai.ai_settings) || ai || {};
+
+        tc.innerHTML =
+            '<div class="card">' +
+            '<div class="card-header" style="background:linear-gradient(135deg,#1E40AF,#3B82F6);color:#fff;border-radius:12px 12px 0 0">' +
+            '<h3 style="color:#fff;margin:0">&#129302; KI-Coach</h3></div>' +
+            '<div class="card-body">' +
+            '<div style="background:rgba(59,130,246,0.06);border:1px solid rgba(59,130,246,0.15);border-radius:10px;padding:12px 14px;font-size:12px;color:#475569;margin-bottom:16px;line-height:1.5">' +
+            '&#9432; Der KI-Provider ergibt sich aus deinem API-Key in <a href="/admin/integrations" data-link style="font-weight:600">Integrationen</a>. ' +
+            'Die 10 KI-Experten verwaltest du unter <a href="/admin/community-autopost" data-link style="font-weight:600">AutoPost</a>.' +
+            '</div>' +
+            '<div class="form-group"><label class="form-label">Coach-Name</label>' +
+            '<input class="form-input" id="s-agent-name" value="' + H.esc(aiS.agent_name || 'KI Business Coach') + '"></div>' +
+            '<div class="form-group"><label class="form-label">Coach-Pers&ouml;nlichkeit</label>' +
+            '<textarea class="form-textarea" id="s-persona" rows="4" placeholder="z.B. motivierend, direkt, fokussiert auf Umsetzung">' + H.esc(aiS.agent_persona || '') + '</textarea></div>' +
+            '<div class="form-group"><label class="form-label">Basis-Prompt</label>' +
+            '<textarea class="form-textarea" id="s-baseprompt" rows="5" placeholder="Wie soll der KI-Coach auf Mitglieder reagieren?">' + H.esc(aiS.base_prompt || '') + '</textarea></div>' +
+            '<button class="btn btn-primary" id="save-ai">&#129302; KI-Coach speichern</button>' +
+            '</div></div>';
 
         document.getElementById('save-ai').addEventListener('click', async function () {
             var btn = this; btn.disabled = true;
@@ -114,8 +161,43 @@
         });
     }
 
+    // ── Tab: E-Mail ───────────────────────────────────
+    // Nutzt die globale Logik aus admin-email-settings.js (loadEmailTab),
+    // gerendert in eine eigene Sub-Tab-Struktur (Autoresponder / KI-Mail).
+    function renderEmail(tc) {
+        if (typeof loadEmailTab !== 'function') {
+            tc.innerHTML = '<div class="card"><div class="card-body" style="color:#ef4444">E-Mail-Modul nicht geladen.</div></div>';
+            return;
+        }
+        tc.innerHTML =
+            '<div class="tabs mb-4" id="email-tabs" style="display:flex;gap:4px">' +
+            '<button class="tab active" data-tab="autoresponder">&#128203; Autoresponder</button>' +
+            '<button class="tab" data-tab="ki">&#129302; KI-Mail</button>' +
+            '</div>' +
+            '<div id="email-tab-content"><div class="skeleton" style="height:300px"></div></div>';
+
+        document.getElementById('email-tabs').addEventListener('click', function (e) {
+            if (!e.target.classList.contains('tab')) return;
+            document.querySelectorAll('#email-tabs .tab').forEach(function (t) { t.classList.remove('active'); });
+            e.target.classList.add('active');
+            loadEmailTab(e.target.dataset.tab);
+        });
+        loadEmailTab('autoresponder');
+    }
+
+    // ── Tab: Payment ──────────────────────────────────
+    // Nutzt window.GLRenderPaymentTab aus admin-settings-payment.js.
+    function renderPayment(tc) {
+        if (typeof window.GLRenderPaymentTab !== 'function') {
+            tc.innerHTML = '<div class="card"><div class="card-body" style="color:#ef4444">Payment-Modul nicht geladen.</div></div>';
+            return;
+        }
+        // GLRenderPaymentTab rendert in #tab-content selbst.
+        window.GLRenderPaymentTab();
+    }
+
     waitFor(function () {
         Router.add('/admin/settings', PageAdminSettingsLite, { auth: true, admin: true });
-        console.log('[Settings-Lite] v2.0 - 2 Cards, kein Tab-Bar, kein E-Mail');
+        console.log('[Settings-Lite] v3.0 - 4 echte Tabs (Allgemein/KI-Coach/E-Mail/Payment), keine Observer-Injektion');
     });
 })();
