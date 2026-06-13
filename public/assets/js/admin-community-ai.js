@@ -1,5 +1,12 @@
 /**
- * glulando — Admin Community AI v2.1
+ * glulando — Admin Community AI v2.2
+ * v2.2 (2026-06-13): + Hinweis-Box "Community-First" in der Karte
+ *      "Automatische Antworten". Erklaert Admins das neue Auto-Reply-Verhalten:
+ *      KI wartet 2-4 Std, damit Member zuerst antworten koennen; haelt sich
+ *      zurueck wenn ein echter Member substanziell ODER der Coach manuell
+ *      antwortet; reiner Smalltalk ("hab das auch") stoppt die KI nicht;
+ *      direktes @ki/@coach wird immer beantwortet. Verhindert, dass die
+ *      Verzoegerung als Bug wahrgenommen wird.
  * v2.1 (2026-05-08): + 'smart'-Mode als erste Option und Default-Empfehlung.
  *      Smart = Fragen + Hilfegesuche (DE/EN) — der natuerliche Default.
  * v2.0 (Lite-Cleanup): RAG-Toggle/Experten-Ton entfernt, Backend-kompatibel.
@@ -55,6 +62,21 @@ Router.add('/admin/community-ai', async function PageAdminCommunityAi(_, el) {
                     <input class="form-input" type="number" id="cai-cooldown" value="${c.auto_reply_cooldown_minutes||60}" min="1" max="1440" style="width:100%"></div>
                 <div class="form-group" style="margin:0"><label class="form-label" style="font-size:13px">Max. Auto-Kommentare/Tag</label>
                     <input class="form-input" type="number" id="cai-max" value="${c.max_comments_per_day||50}" min="1" max="500" style="width:100%"></div>
+            </div>
+            <div class="gl-cai-cf-hint" style="margin-top:14px;padding:12px 14px;border-radius:10px;background:var(--bg-secondary);border:1px solid var(--border)">
+                <div style="display:flex;align-items:flex-start;gap:10px">
+                    <span style="font-size:18px;line-height:1.2;flex-shrink:0">💡</span>
+                    <div style="flex:1;min-width:0">
+                        <div class="text-sm font-semibold" style="margin-bottom:4px">So funktioniert die KI-Antwort (Community First)</div>
+                        <ul class="text-xs text-muted" style="margin:0;padding-left:16px;line-height:1.55">
+                            <li>Die KI wartet ca. <strong>2–4 Stunden</strong>, damit echte Member zuerst antworten können.</li>
+                            <li>Antwortet ein Member mit echtem Inhalt <strong>oder du selbst</strong>, hält sich die KI zurück.</li>
+                            <li>Kurzer Smalltalk („hab ich auch", „+1") stoppt die KI <strong>nicht</strong> — die Frage wird trotzdem beantwortet.</li>
+                            <li>Wird die KI direkt mit <strong>@ki</strong> oder <strong>@coach</strong> angesprochen, antwortet sie sofort.</li>
+                            <li>Antwortet niemand, springt die KI nach Ablauf der Wartezeit ein.</li>
+                        </ul>
+                    </div>
+                </div>
             </div>
         </div></div>
 
