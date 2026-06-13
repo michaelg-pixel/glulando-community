@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando — Admin Core Routes v3.9 (LITE Phase 3.5)
+ * glulando — Admin Core Routes v4.0 (LITE Phase 3.5)
+ * v4.0 13.06.2026: + POST /bulk-mail/ai-draft (BulkMailAiController::draft)
+ *       — KI-Texter (generate + improve) fuer Rundmails.
  * v3.9 13.06.2026: + POST /bulk-mail/test (CustomerAdminController::bulkMailTest)
  *       — Test-/Vorschau-Mail an EINE Adresse (Default = Admin-E-Mail).
  * v3.8 13.06.2026: + Bulk-Mail Routes (CustomerAdminController) — Rundmail an
@@ -27,6 +29,7 @@
 
 use Glulando\Controllers\AdminController;
 use Glulando\Controllers\CustomerAdminController;
+use Glulando\Controllers\BulkMailAiController;
 use Glulando\Controllers\AdminSettingsExtraController;
 use Glulando\Controllers\AdminMemberExtController;
 use Glulando\Controllers\QuentnExportController;
@@ -157,10 +160,11 @@ return function ($r) {
     $r->patch('/settings/autoresponder', [CustomerAdminController::class, 'updateAutoresponderSettings']);
     $r->post('/settings/autoresponder/test', [CustomerAdminController::class, 'testAutoresponder']);
 
-    // v3.8/v3.9: Bulk-Mail (Rundmail) — Reaktivierung an alle / Werbung nur Opt-in.
+    // v3.8/v3.9/v4.0: Bulk-Mail (Rundmail) — Reaktivierung an alle / Werbung nur Opt-in.
     // Static routes; {id} Wildcard zuletzt.
     $r->post('/bulk-mail/preview', [CustomerAdminController::class, 'bulkMailPreview']);
     $r->post('/bulk-mail/test', [CustomerAdminController::class, 'bulkMailTest']);
+    $r->post('/bulk-mail/ai-draft', [BulkMailAiController::class, 'draft']);
     $r->get('/bulk-mail', [CustomerAdminController::class, 'bulkMailList']);
     $r->post('/bulk-mail', [CustomerAdminController::class, 'bulkMailCreate']);
     $r->post('/bulk-mail/{id}/cancel', [CustomerAdminController::class, 'bulkMailCancel']);
