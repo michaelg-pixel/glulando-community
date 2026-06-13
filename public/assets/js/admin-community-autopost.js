@@ -1,5 +1,10 @@
 /**
- * admin-community-autopost.js v3.0 (LITE Phase 3.3)
+ * admin-community-autopost.js v3.1 (LITE Phase 3.3)
+ * v3.1: + Verweis-Block zu /admin/community-ai (KI-Antworten einstellen) direkt
+ *       unter der Titelzeile. /admin/community-ai war bisher nirgends in der
+ *       Navigation verlinkt -> auf Mobil nur per URL erreichbar. Beide Seiten
+ *       gehoeren thematisch zusammen (hier Auto-POSTS, dort Auto-REPLIES), daher
+ *       Quereinstieg hier. Stil analog zum Affiliate-Produkte-Hinweis.
  * v3.0: FIX SCROLL/LAYOUT-BUG — Body-Marker 'ap-page' -> 'gl-ap-page'.
  *       URSACHE (per DevTools verifiziert): ein fremdes <style id="ap-redesign-styles">
  *       definiert .ap-page{position:fixed;inset:0;display:flex} (Auth/Landing-Komponente).
@@ -60,6 +65,14 @@ Router.add('/admin/community-autopost', async function(_,el){
     '<button class="btn btn-primary btn-sm" id="ap-generate">&#9889; Posts generieren</button>'+
    '</div>'+
   '</div>'+
+  '<a href="/admin/community-ai" data-link style="display:flex;align-items:center;gap:12px;text-decoration:none;margin-bottom:16px;padding:12px 14px;border:1px solid var(--border);border-left:3px solid var(--primary);border-radius:10px;background:rgba(var(--primary-rgb,26,158,122),.06)">'+
+   '<span style="font-size:22px;flex-shrink:0">&#129302;</span>'+
+   '<div style="flex:1;min-width:0">'+
+    '<div style="font-weight:600;font-size:14px;color:var(--text)">KI-Antworten einstellen</div>'+
+    '<div class="text-sm text-muted">Wie die KI automatisch auf Kommentare deiner Member reagiert (Tonalit&auml;t, Modus, Wartezeit).</div>'+
+   '</div>'+
+   '<span style="color:var(--primary);font-size:18px;flex-shrink:0">&rsaquo;</span>'+
+  '</a>'+
   '<div class="card mb-4"><div class="card-header"><h3>Kampagnen-Modus</h3></div><div class="card-body"><input type="hidden" id="ap-camp-val" value="'+camp+'"><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px">'+campHtml+'</div></div></div>'+
   '<div class="card mb-4"><div class="card-header"><h3>Zeitplan</h3></div><div class="card-body">'+
    tog('ap-enabled','AutoPost aktivieren','KI postet vollautomatisch nach deinem Zeitplan',c.autopost_enabled)+
