@@ -1,6 +1,14 @@
 <?php
 /**
- * glulando.de — Double Opt-in Service v1.2
+ * glulando.de — Double Opt-in Service v1.3
+ * v1.3 13.06.2026: confirmToken() — Autoresponder-Push jetzt NUR mit
+ *       dokumentierter Marketing-Einwilligung (consent_log
+ *       consent_type='marketing_email'). Vorher wurde JEDER verifizierte
+ *       Member an den externen Autoresponder des Admins uebergeben, auch
+ *       ohne Newsletter-Opt-in — DSGVO-kritisch. Member ohne Opt-in landen
+ *       weiterhin in der Community, aber NICHT im Marketing-Autoresponder.
+ *       (Der separate transaktionale Mailjet-Contact-Sync im
+ *       EmailVerifyController bleibt unveraendert.)
  * v1.2 05.05.2026: sendWelcome()-Aufruf ENTFERNT (Lite-Cleanup).
  *       Begruessung erfolgt jetzt ausschliesslich ueber den Welcome-Post
  *       des KI-Coaches im Community-Feed (siehe LITE_PLAN §8).
@@ -145,10 +153,43 @@ class DoubleOptinService
 
         // v1.2: sendWelcome() entfernt — keine "10 Credits"-Mail mehr.
         //       Begruessung erfolgt durch Welcome-Post des KI-Coaches im Feed.
-        $name = $user->first_name ?: ($user->name ?: 'Nutzer');
-        try { (new AutoresponderService())->subscribe($webappId, $user->email, $name); } catch (\Throwable $e) { error_log("[DoubleOptin] Autoresponder failed u#{$user->id}: " . $e->getMessage()); }
+        //
+        // v1.3: Externer Autoresponder des Admins (Quentn/KlickTipp/Brevo/...)
+        //       NUR mit dokumentierter Newsletter-Einwilligung. Member ohne
+        //       marketing_email-Consent werden NICHT exportiert (DSGVO).
+        //       Fail-silent — die Verifikation darf nie scheitern.
+        if ($webappId > 0 && $this->hasMarketingConsent((int)$user->id)) {
+            $name = $user->first_name ?: ($user->name ?: 'Nutzer');
+            try {
+                (new AutoresponderService())->subscribe($webappId, $user->email, $name);
+            } catch (\Throwable $e) {
+                error_log("[DoubleOptin] Autoresponder failed u#{$user->id}: " . $e->getMessage());
+            }
+        }
 
         return $user;
+    }
+
+    /**
+     * v1.3: Prueft, ob der Member eine dokumentierte Marketing-Einwilligung
+     * (Newsletter-Opt-in) gegeben hat. Quelle: consent_log, gesetzt beim
+     * Register (AuthController::register, consent_type='marketing_email').
+     */
+    private function hasMarketingConsent(int $userId): bool
+    {
+        if ($userId <= 0) return false;
+        try {
+            $row = $this->db->queryOne(
+                "SELECT 1 AS ok FROM consent_log
+                  WHERE user_id = ? AND consent_type = 'marketing_email' AND action = 'accepted'
+                  ORDER BY id DESC LIMIT 1",
+                [$userId]
+            );
+            return (bool)($row->ok ?? false);
+        } catch (\Throwable $e) {
+            error_log("[DoubleOptin] consent check failed u#{$userId}: " . $e->getMessage());
+            return false; // im Zweifel NICHT exportieren
+        }
     }
 
     public static function requiresVerification(?object $user): bool
