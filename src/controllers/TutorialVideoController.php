@@ -1,6 +1,11 @@
 <?php
 /**
- * TutorialVideoController v2.5
+ * TutorialVideoController v2.6
+ * v2.6: + welcome_member-Eintrag in $ADMIN_PAGES (page_key='welcome_member').
+ *       Damit kann der SuperAdmin im Dropdown ein eigenes Begruessungsvideo
+ *       NUR fuer Member hinterlegen. Ausgespielt vom MemberWelcomePopupController
+ *       + member-welcome-popup.js (nicht ueber getForPage). Diese Datei stellt
+ *       nur die Pflege via UI bereit. Nur 1 Array-Zeile ergaenzt.
  * v2.5: + /admin/community-calendar in $ADMIN_PAGES (Auto-Post-Kalender).
  * v2.4: + /admin/affiliate-products in $ADMIN_PAGES (Affiliate-Produkte-Pflege).
  * v2.3: + $MEMBER_PAGES Whitelist (aktuell: /dashboard) — Member duerfen
@@ -47,6 +52,7 @@ class TutorialVideoController
     private static array $ADMIN_PAGES = [
         // Spezial: Einmaliges Welcome-Popup (nicht an Pfad gebunden)
         'welcome_popup'              => '🎬 Welcome-Popup (erster Login, einmalig)',
+        'welcome_member'             => '🎬 Member-Begrüßung (erster Member-Login, einmalig)',
 
         // Dashboard & Core
         '/admin/home'                => 'Admin Dashboard',
