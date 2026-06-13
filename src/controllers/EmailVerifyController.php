@@ -1,11 +1,13 @@
 <?php
 /**
- * glulando.de — Email Verify Controller v1.5
- * v1.5 13.06.2026: + Welcome-DM. Nach dem Plugin-Kurs-Auto-Enrollment schickt
- *        der KI-Coach dem frisch verifizierten Plugin-Kaeufer EINE persoenliche
- *        Willkommens-DM (WpPluginWelcomeDmService), die seine erste
- *        Business-Frage provoziert. Idempotent (user_perks-Marker), kein
- *        Feed-Post, fail-silent. Nur fuer User mit aktiver Nicht-Trial-Lizenz.
+ * glulando.de — Email Verify Controller v1.6
+ * v1.6 13.06.2026: Welcome-DM-Trigger ENTFERNT. Der erste Gruss laeuft jetzt
+ *        ueber das Member-Welcome-Popup (MemberWelcomePopupController +
+ *        member-welcome-popup.js), das beim ersten Login ein Begruessungsvideo
+ *        zeigt und per CTA in den Feed leitet. Die DM war im Lite-UI nicht
+ *        erreichbar. Onboarding-Mails (Tag 1/3/7/14) + 48h-Reaktivierung
+ *        (Push/Mail) bleiben UNVERAENDERT — die laufen im Cron, nicht hier.
+ * v1.5 13.06.2026: + Welcome-DM. (entfernt in v1.6)
  * v1.4 12.06.2026: + Auto-Enrollment beim Verify. Bevor redirect_to ermittelt
  *        wird, legt der Controller fuer JEDE aktive WP-Plugin-Lizenz des
  *        frisch verifizierten Users (Plugin mit linked_course_id) ein
@@ -46,7 +48,6 @@ use Glulando\Services\DoubleOptinService;
 use Glulando\Services\MailjetContactService;
 use Glulando\Services\ReferralFraudService;
 use Glulando\Services\WpPluginLicenseService;
-use Glulando\Services\WpPluginWelcomeDmService;
 use Glulando\Helpers\AuthCookieHelper;
 
 class EmailVerifyController
@@ -114,17 +115,9 @@ class EmailVerifyController
         // Redirect-Lookup laufen, damit der Player-Zugriff nicht 403 gibt.
         $this->enrollPluginCourses((int)$fullUser->id, (string)$fullUser->email);
 
-        // v1.5: Welcome-DM vom KI-Coach an den Plugin-Kaeufer. Laeuft NACH dem
-        // Enrollment (User existiert + ist Member). Idempotent, kein Feed-Post,
-        // fail-silent: der Verify-Login darf hieran NIEMALS scheitern.
-        try {
-            (new WpPluginWelcomeDmService())->sendIfEligible(
-                (int)$fullUser->id,
-                (string)$fullUser->email
-            );
-        } catch (\Throwable $e) {
-            error_log('[EmailVerify] welcome-dm failed u#' . $fullUser->id . ': ' . $e->getMessage());
-        }
+        // Hinweis (v1.6): Der erste Gruss an den Kaeufer laeuft NICHT mehr hier
+        // (Welcome-DM entfernt), sondern ueber das Member-Welcome-Popup beim
+        // ersten Login. Onboarding-Mails + 48h-Reaktivierung laufen im Cron.
 
         $accessToken = $this->auth->createAccessToken($fullUser);
         $refreshToken = $this->auth->createRefreshToken((int)$fullUser->id);
