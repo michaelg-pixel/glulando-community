@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando.de — Space Auto-Reply Service v4.0
+ * glulando.de — Space Auto-Reply Service v4.1
+ * v4.1 (2026-06-13): Smalltalk-Heuristik (Variante A) im Community-First-Guard.
+ *      humanHasReplied() wertet jetzt pro menschlichem Kommentar aus:
+ *      - manueller Admin/Coach-Reply -> zaehlt IMMER als Antwort.
+ *      - Member-Reply -> zaehlt nur, wenn ReplyTriggerHelper::isSubstantialAnswer()
+ *        (laenge >= 80 + keine reine Floskel). Reiner Smalltalk ("hab das auch",
+ *        "genau", "+1") stoppt die KI NICHT mehr -> die eigentliche Frage wird
+ *        weiterhin beantwortet. Spiegelt autoreply-queue v4.4 (Comment-Pfad).
  * v4.0 (2026-06-13): Admin-Reply-Guard (Post-Pfad). Der Vorrang-Check zaehlt
  *      jetzt AUCH den manuellen Admin/Coach-Kommentar als menschliche Antwort
  *      (vorher ueber user_id <> adminId ausgeschlossen). Hat der echte Coach den
@@ -138,9 +145,10 @@ class SpaceAutoReplyService
                 continue;
             }
 
-            // v3.9/v4.0: Community-First + Admin-Reply-Guard. Hat ein Mensch
-            // (echter Member ODER manueller Coach) inzwischen geantwortet, haelt
-            // sich die KI zurueck — ausser sie wurde direkt getaggt.
+            // v3.9/v4.0/v4.1: Community-First + Admin-Reply-Guard + Smalltalk-
+            // Heuristik. Hat ein Mensch substanziell geantwortet (Coach immer,
+            // Member nur bei echtem Inhalt), haelt sich die KI zurueck — ausser
+            // sie wurde direkt getaggt.
             $isDirect = in_array($item->trigger_reason ?? '', ['tagged', 'admin_mention'], true);
             if (!$isDirect && $this->humanHasReplied($item)) {
                 $this->db->execute("UPDATE comment_auto_reply_queue SET status = 'skipped', processed_at = NOW() WHERE id = ?", [$item->id]);
@@ -161,25 +169,37 @@ class SpaceAutoReplyService
     }
 
     /**
-     * v4.0: Prueft, ob ein MENSCH auf den Post geantwortet hat. "Mensch" =
-     * echter Member ODER manueller Admin/Coach-Reply, d.h. fake_member_id NULL
-     * und is_ai_reply = 0, und nicht der Post-Autor selbst. KI-Coach
-     * (is_ai_reply=1) und KI-Experten (fake_member_id gesetzt) zaehlen NICHT.
-     * Trifft zu -> KI haelt sich zurueck (Community-First + kein Doppel-Reply).
+     * v4.1: Hat ein MENSCH substanziell auf den Post geantwortet?
+     * "Mensch" = fake_member_id NULL und is_ai_reply = 0, nicht der Post-Autor.
+     * Pro Treffer:
+     *   - Admin/Coach (role admin/superadmin) -> zaehlt IMMER.
+     *   - Member -> zaehlt nur, wenn der Kommentar substanziell ist
+     *     (ReplyTriggerHelper::isSubstantialAnswer), sonst Smalltalk -> ignorieren.
+     * KI-Coach (is_ai_reply=1) und KI-Experten (fake_member_id gesetzt) zaehlen
+     * nicht. Trifft zu -> KI haelt sich zurueck.
      */
     private function humanHasReplied(object $item): bool
     {
         $authorId = (int)$item->user_id;
 
-        $row = $this->db->queryOne(
-            "SELECT COUNT(*) AS cnt FROM comments
-             WHERE post_id = ?
-               AND fake_member_id IS NULL
-               AND is_ai_reply = 0
-               AND user_id <> ?",
+        $rows = $this->db->query(
+            "SELECT c.content, u.role
+             FROM comments c
+             JOIN users u ON u.id = c.user_id
+             WHERE c.post_id = ?
+               AND c.fake_member_id IS NULL
+               AND c.is_ai_reply = 0
+               AND c.user_id <> ?",
             [(int)$item->post_id, $authorId]
         );
-        return ((int)($row->cnt ?? 0)) > 0;
+        if (empty($rows)) return false;
+
+        foreach ($rows as $r) {
+            $isAdmin = in_array($r->role ?? '', ['admin', 'superadmin'], true);
+            if ($isAdmin) return true; // manueller Coach-Reply -> zaehlt immer
+            if (ReplyTriggerHelper::isSubstantialAnswer($r->content ?? '')) return true;
+        }
+        return false;
     }
 
     private function executeReply(object $item): bool
