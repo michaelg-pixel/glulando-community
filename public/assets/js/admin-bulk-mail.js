@@ -1,6 +1,10 @@
 /**
- * admin-bulk-mail.js v1.0
+ * admin-bulk-mail.js v1.1
  * Dritter Tab "Rundmail" auf /admin/settings/email.
+ *
+ * v1.1 13.06.2026: + Test-Mail-Feld + Button ("Test an mich senden"). Schickt
+ *      die fertige Mail als Vorschau an EINE Adresse (Default vorbefuellt),
+ *      ohne eine Kampagne anzulegen oder Members zu erreichen.
  *
  * Reaktivierung (an alle Members) vs. Werbung (nur Newsletter-Opt-in).
  * Der Empfaenger-Zaehler aktualisiert sich live je nach Typ + Inaktivitaets-
@@ -15,6 +19,7 @@
 
     var TAB_KEY = 'bulkmail';
     var injected = false;
+    var DEFAULT_TEST_EMAIL = 'michael.gluska@gmail.com';
 
     function injectTab() {
         var tabs = document.getElementById('email-tabs');
@@ -102,6 +107,16 @@
                     '<input type="text" class="form-input" id="bm-cta-url" placeholder="https://\u2026"></div>' +
             '</div>' +
 
+            // Test-Mail-Block: Vorschau an EINE Adresse, kein Member betroffen.
+            '<div style="background:#f8fafc;border:1px solid rgba(0,0,0,0.07);border-radius:8px;padding:14px 16px;margin-bottom:16px">' +
+                '<div class="font-semibold mb-2" style="font-size:14px">\uD83E\uDDEA Test-Mail senden</div>' +
+                '<div class="text-sm text-muted mb-2">Schickt die Mail nur an diese eine Adresse \u2014 kein Mitglied wird angeschrieben.</div>' +
+                '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' +
+                    '<input type="email" class="form-input" id="bm-test-email" value="' + esc(DEFAULT_TEST_EMAIL) + '" placeholder="deine@email.de" style="flex:1;min-width:200px">' +
+                    '<button class="btn btn-secondary" id="bm-test-btn" type="button">An mich senden</button>' +
+                '</div>' +
+            '</div>' +
+
             '<div class="form-group mb-3">' +
                 '<label class="form-label">Versand</label>' +
                 '<select class="form-select" id="bm-schedule">' +
@@ -129,6 +144,7 @@
             document.getElementById('bm-datetime-wrap').style.display = e.target.value === 'scheduled' ? 'block' : 'none';
         });
         document.getElementById('bm-send-btn').addEventListener('click', submitCampaign);
+        document.getElementById('bm-test-btn').addEventListener('click', sendTest);
 
         updateTypeHint();
         updateCount();
@@ -185,6 +201,36 @@
         } catch (e) {
             box.innerHTML = '<span class="text-muted">Empf\u00e4nger konnten nicht berechnet werden.</span>';
         }
+    }
+
+    // Test-/Vorschau-Mail an eine einzige Adresse (kein Member betroffen).
+    async function sendTest() {
+        var type = document.getElementById('bm-type').value;
+        var subject = document.getElementById('bm-subject').value.trim();
+        var body = document.getElementById('bm-body').value.trim();
+        var ctaText = document.getElementById('bm-cta-text').value.trim();
+        var ctaUrl = document.getElementById('bm-cta-url').value.trim();
+        var testEmail = document.getElementById('bm-test-email').value.trim();
+
+        if (!subject || !body) { Toast.error('Betreff und Nachricht ausf\u00fcllen, dann testen.'); return; }
+        if (!testEmail || testEmail.indexOf('@') === -1) { Toast.error('Bitte eine g\u00fcltige E-Mail-Adresse angeben.'); return; }
+
+        var btn = document.getElementById('bm-test-btn');
+        btn.disabled = true; var orig = btn.textContent; btn.textContent = 'Sende\u2026';
+        try {
+            var res = await API.post('/admin/bulk-mail/test', {
+                campaign_type: type,
+                subject: subject,
+                body: body,
+                cta_text: ctaText,
+                cta_url: ctaUrl,
+                test_email: testEmail
+            });
+            if (res) Toast.success((res.message) || ('Test-Mail an ' + testEmail + ' gesendet!'));
+        } catch (e) {
+            Toast.error('Test-Mail konnte nicht gesendet werden.');
+        }
+        if (btn) { btn.disabled = false; btn.textContent = orig; }
     }
 
     async function submitCampaign() {
