@@ -1,7 +1,11 @@
 <?php
 /**
- * glulando.de — Unsubscribe Controller v1.1
+ * glulando.de — Unsubscribe Controller v1.2
  *
+ * v1.2 14.06.2026: Scope 'all' -> 'marketing'. Der Abmeldelink stoppt nur noch
+ *       Werbung + Reaktivierung (UWG-konform). Transaktionale System-Mails
+ *       (Passwort-Reset, Zugangsdaten, Verifizierung, Bestaetigungen) laufen
+ *       weiter. Re-Subscribe entfernt nur den 'marketing'-Scope.
  * v1.1: + handlePost() fuer RFC 8058 One-Click Unsubscribe (Mailjet/Gmail).
  *       + JS-Fix: Re-Subscribe nutzt jetzt j.message (Response::error) statt j.error.
  *
@@ -19,6 +23,9 @@ use Glulando\Services\UnsubscribeService;
 
 class UnsubscribeController
 {
+    /** Scope, den der Abmeldelink setzt: nur Werbung/Newsletter + Reaktivierung. */
+    private const UNSUB_SCOPE = 'marketing';
+
     /** GET /unsubscribe?t=... — User klickt Link im Footer. */
     public function show(array $params = []): void
     {
@@ -36,7 +43,7 @@ class UnsubscribeController
             return;
         }
 
-        UnsubscribeService::unsubscribe($email, 'all', 'email_link');
+        UnsubscribeService::unsubscribe($email, self::UNSUB_SCOPE, 'email_link');
         $this->render(true, $email, null, $token);
     }
 
@@ -47,7 +54,7 @@ class UnsubscribeController
         $email = UnsubscribeService::verifyToken($token);
 
         if ($email) {
-            UnsubscribeService::unsubscribe($email, 'all', 'one_click_post');
+            UnsubscribeService::unsubscribe($email, self::UNSUB_SCOPE, 'one_click_post');
         }
         // RFC 8058: 200 OK auch wenn Token ungueltig (kein Info-Leak fuer Crawler).
         http_response_code(200);
@@ -64,7 +71,7 @@ class UnsubscribeController
         if (!$email) {
             \Glulando\Core\Response::error('Ung&uuml;ltiger Token.', 422); return;
         }
-        UnsubscribeService::resubscribe($email, 'all');
+        UnsubscribeService::resubscribe($email, self::UNSUB_SCOPE);
         \Glulando\Core\Response::success(['email' => $email, 'resubscribed' => true]);
     }
 
@@ -89,8 +96,8 @@ class UnsubscribeController
 <div class="card">
   <div class="icon ok">&#10003;</div>
   <h1>Abmeldung best&auml;tigt</h1>
-  <p>Die E-Mail-Adresse <strong>' . $email . '</strong> wurde erfolgreich von allen Glulando-Mailings abgemeldet.</p>
-  <p class="muted">Du erh&auml;ltst keine weiteren E-Mails von uns. Falls dies ein Versehen war, kannst du die Abmeldung r&uuml;ckg&auml;ngig machen:</p>
+  <p>Die E-Mail-Adresse <strong>' . $email . '</strong> wurde erfolgreich von Werbe- und Newsletter-Mails abgemeldet.</p>
+  <p class="muted">Du erh&auml;ltst keine Werbung mehr von uns. Wichtige System-E-Mails (z.&nbsp;B. Passwort zur&uuml;cksetzen oder Bestellbest&auml;tigungen) bekommst du weiterhin. Falls die Abmeldung ein Versehen war, kannst du sie r&uuml;ckg&auml;ngig machen:</p>
   <button id="resub" data-token="' . $token . '" class="btn-secondary">Doch wieder anmelden</button>
   <div id="resub-msg" class="muted" style="margin-top:12px;"></div>
 </div>
