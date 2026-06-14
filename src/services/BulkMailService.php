@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Bulk Mail Service v1.1
+ * glulando.de — Bulk Mail Service v1.2
+ * v1.2 14.06.2026: Echter Kampagnen-Versand ruft MailService::send(..., marketing:true)
+ *      auf. Damit respektiert die Rundmail jetzt die Newsletter-Abmeldung
+ *      (scope 'marketing') — abgemeldete Members bekommen weder Werbung noch
+ *      Reaktivierung. sendTest() bleibt transaktional (false), damit die
+ *      Admin-Vorschau immer ankommt, auch wenn der Admin selbst abgemeldet ist.
  * v1.1 13.06.2026: + sendTest() — schickt die fertige Kampagne als Vorschau
  *      an EINE Adresse (kein DB-Eintrag, keine Members betroffen). Nutzt
  *      dasselbe HTML wie der echte Versand, damit der Admin sieht, wie die
@@ -19,6 +24,10 @@
  *
  * Doppelversand-Schutz: bulk_mail_recipients (UNIQUE campaign_id+user_id).
  * Nur verifizierte Members (email_verified_at IS NOT NULL) werden angemailt.
+ *
+ * Abmeldung: MailService prueft scope 'marketing' (send(..., marketing:true)).
+ * Reaktivierung gilt rechtlich ebenfalls als Werbung und wird daher bei
+ * Abmeldung mit-geblockt.
  */
 
 namespace Glulando\Services;
@@ -86,7 +95,8 @@ class BulkMailService
      * v1.1: Schickt eine Test-/Vorschau-Mail an EINE Adresse.
      * Kein DB-Eintrag, kein Member wird angeschrieben. Verwendet exakt das
      * gleiche HTML wie der echte Versand (inkl. CTA + Abmelde-Hinweis), nur
-     * mit "[TEST]"-Praefix im Betreff.
+     * mit "[TEST]"-Praefix im Betreff. Transaktional (marketing=false), damit
+     * die Vorschau auch dann ankommt, wenn der Admin selbst abgemeldet ist.
      *
      * @return bool true bei erfolgreichem Versand
      */
@@ -158,13 +168,15 @@ class BulkMailService
             $html = $this->buildHtml($appName, $accent, $firstName, (string)$c->body, (string)$c->cta_text, (string)$c->cta_url, (int)$c->webapp_id, (int)$u->id, (string)$c->campaign_type);
 
             try {
-                $ok = $mail->send($u->email, $firstName ?: 'Mitglied', (string)$c->subject, $html);
+                // marketing:true -> respektiert Newsletter-Abmeldung (Werbung + Reaktivierung).
+                $ok = $mail->send($u->email, $firstName ?: 'Mitglied', (string)$c->subject, $html, '', true);
             } catch (\Throwable $e) {
                 $ok = false;
                 error_log("[BulkMail] send failed c#{$campaignId} u#{$u->id}: " . $e->getMessage());
             }
 
             // Idempotent loggen (UNIQUE campaign+user verhindert Doppelversand).
+            // Abgemeldete -> $ok=false -> als 'failed' geloggt, werden nicht erneut versucht.
             $this->db->execute(
                 "INSERT IGNORE INTO bulk_mail_recipients (campaign_id, user_id, email, status, error) VALUES (?, ?, ?, ?, ?)",
                 [$campaignId, (int)$u->id, $u->email, $ok ? 'sent' : 'failed', $ok ? null : 'send_error']
