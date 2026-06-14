@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Space Auto-Reply Service v4.2
+ * glulando.de — Space Auto-Reply Service v4.3
+ * v4.3 (2026-06-14): Coach-First-Guard adminWroteLast(). Hat der echte Admin/
+ *      Coach den LETZTEN Beitrag im Post-Thread (manuell) geschrieben und der
+ *      Member nicht mehr reagiert, legt der KI-Coach NICHT nach. Ausnahme:
+ *      direkte @-Ansprache (tagged/admin_mention). Verhindert, dass die KI eine
+ *      Antwort an einen manuellen Coach-Beitrag anhaengt.
  * v4.2 (2026-06-14): Cross-System-Guard + Post-Coach-Restriktion.
  *      1) Post-Pfad: Der KI-Coach antwortet auf Posts nur noch bei direkter
  *         @-Ansprache (trigger_reason tagged/admin_mention). Bei all/question/
@@ -173,6 +178,14 @@ class SpaceAutoReplyService
                 continue;
             }
 
+            // v4.3: Coach-First — hat der echte Admin/Coach zuletzt (manuell)
+            // geschrieben und der Member nicht mehr reagiert, legt die KI NICHT
+            // nach. Ausnahme: direkte Ansprache an die KI (tagged/admin_mention).
+            if (!$isDirect && $this->adminWroteLast($item)) {
+                $this->db->execute("UPDATE comment_auto_reply_queue SET status = 'skipped', processed_at = NOW() WHERE id = ?", [$item->id]);
+                continue;
+            }
+
             // v3.9/v4.0/v4.1: Community-First + Admin-Reply-Guard + Smalltalk-
             // Heuristik. Hat ein Mensch substanziell geantwortet (Coach immer,
             // Member nur bei echtem Inhalt), haelt sich die KI zurueck — ausser
@@ -212,6 +225,36 @@ class SpaceAutoReplyService
             [(int)$item->post_id]
         );
         return (bool)$row;
+    }
+
+    /**
+     * v4.3: Hat der echte Admin/Coach (manuell) den LETZTEN Beitrag im Thread
+     * geschrieben? Betrachtet Post-Autor + alle Top-Level-Kommentare, sortiert
+     * nach Zeit. Ist der juengste Beitrag ein manueller Admin/Coach-Beitrag
+     * (role admin/superadmin, is_ai_reply=0, fake_member_id NULL), haelt sich
+     * die KI zurueck — der Coach hat das Gespraech uebernommen und der Member
+     * hat (noch) nicht reagiert. Kein erneutes KI-Nachlegen.
+     */
+    private function adminWroteLast(object $item): bool
+    {
+        $last = $this->db->queryOne(
+            "SELECT t.user_id, t.is_ai_reply, t.fake_member_id, u.role
+             FROM (
+                 SELECT p.user_id, 0 AS is_ai_reply, NULL AS fake_member_id, p.created_at
+                 FROM posts p WHERE p.id = ?
+                 UNION ALL
+                 SELECT c.user_id, c.is_ai_reply, c.fake_member_id, c.created_at
+                 FROM comments c WHERE c.post_id = ? AND c.parent_id IS NULL
+             ) t
+             JOIN users u ON u.id = t.user_id
+             ORDER BY t.created_at DESC, t.is_ai_reply ASC
+             LIMIT 1",
+            [(int)$item->post_id, (int)$item->post_id]
+        );
+        if (!$last) return false;
+        $isHuman = (int)($last->is_ai_reply ?? 0) === 0 && empty($last->fake_member_id);
+        $isAdmin = in_array($last->role ?? '', ['admin', 'superadmin'], true);
+        return $isHuman && $isAdmin;
     }
 
     /**
