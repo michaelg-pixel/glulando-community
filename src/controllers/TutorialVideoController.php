@@ -1,26 +1,20 @@
 <?php
 /**
- * TutorialVideoController v2.6
- * v2.6: + welcome_member-Eintrag in $ADMIN_PAGES (page_key='welcome_member').
- *       Damit kann der SuperAdmin im Dropdown ein eigenes Begruessungsvideo
- *       NUR fuer Member hinterlegen. Ausgespielt vom MemberWelcomePopupController
- *       + member-welcome-popup.js (nicht ueber getForPage). Diese Datei stellt
- *       nur die Pflege via UI bereit. Nur 1 Array-Zeile ergaenzt.
- * v2.5: + /admin/community-calendar in $ADMIN_PAGES (Auto-Post-Kalender).
- * v2.4: + /admin/affiliate-products in $ADMIN_PAGES (Affiliate-Produkte-Pflege).
- * v2.3: + $MEMBER_PAGES Whitelist (aktuell: /dashboard) — Member duerfen
- *       NUR Tutorial-Videos fuer explizit freigegebene Member-Seiten abrufen,
- *       Admin-Tutorials bleiben Admin/SuperAdmin vorbehalten.
- *       upsert() + index() akzeptieren jetzt auch Member-Pages, sodass der
- *       SuperAdmin im Dropdown ein Video pro /dashboard hinterlegen kann.
- * v2.2: + Welcome-Popup-Eintrag in $ADMIN_PAGES (page_key='welcome_popup'),
- *       damit der SuperAdmin im Dropdown ein Video fuer das einmalige
- *       Welcome-Modal beim ersten Admin-Login hinterlegen kann.
- *       Das Modal wird vom WelcomePopupController + admin-welcome-popup.js
- *       ausgespielt — diese Datei stellt nur die Pflege via UI bereit.
- * v2.1: Fix /admin -> /admin/home (reale Admin-Dashboard-Route); Alias-Fallback in getForPage
- * v2.0: + uploadToBunny() - direkter Datei-Upload zu Platform-Bunny (webapp_id=1)
- *       + erweiterte $ADMIN_PAGES Liste (~45 Seiten)
+ * TutorialVideoController v3.0
+ * v3.0: welcome_member ist jetzt TENANT-SPEZIFISCH. Pro Community kann ein
+ *       eigenes Begruessungsvideo hinterlegt werden (superadmin_tutorial_videos
+ *       .tenant_id). Aenderungen NUR fuer page_key='welcome_member':
+ *         - index() liefert je Community-Variante einen eigenen Eintrag
+ *         - upsert()/delete() beruecksichtigen tenant_id
+ *         - neue communities()-Methode liefert Community-Liste fuers Dropdown
+ *       Alle anderen Videos bleiben global (tenant_id=NULL) und unveraendert.
+ * v2.6: + welcome_member-Eintrag in $ADMIN_PAGES.
+ * v2.5: + /admin/community-calendar in $ADMIN_PAGES.
+ * v2.4: + /admin/affiliate-products in $ADMIN_PAGES.
+ * v2.3: + $MEMBER_PAGES Whitelist (aktuell: /dashboard).
+ * v2.2: + Welcome-Popup-Eintrag in $ADMIN_PAGES (page_key='welcome_popup').
+ * v2.1: Fix /admin -> /admin/home; Alias-Fallback in getForPage.
+ * v2.0: + uploadToBunny(); erweiterte $ADMIN_PAGES Liste.
  * SuperAdmin kann pro Admin-Seite ein Tutorial-Video (Vimeo/Bunny) hinterlegen.
  */
 namespace Glulando\Controllers;
@@ -34,16 +28,16 @@ class TutorialVideoController
     // Platform-WebApp fuer SuperAdmin-Bunny-Uploads (Glulando Insider Community)
     private const PLATFORM_WEBAPP_ID = 1;
 
+    // v3.0: page_key, der tenant-spezifisch behandelt wird.
+    private const TENANT_PAGE_KEY = 'welcome_member';
+
     // Alias-Mapping: Redirect-Route -> echter Ziel-Pfad.
-    // Falls Video unter Alias gespeichert wurde (Legacy), wird es bei
-    // Abfrage der Ziel-Route trotzdem gefunden und umgekehrt.
     private static array $PATH_ALIASES = [
         '/admin'      => '/admin/home',
         '/admin/home' => '/admin',
     ];
 
     // v2.3: Member-Pages-Whitelist. Member duerfen NUR diese Pages abrufen.
-    // Hier bewusst klein gehalten — nur Pages mit echtem Tutorial-Bedarf.
     private static array $MEMBER_PAGES = [
         '/dashboard' => 'Mitglieder Dashboard',
     ];
@@ -121,38 +115,91 @@ class TutorialVideoController
         return self::$ADMIN_PAGES + self::$MEMBER_PAGES;
     }
 
+    // v3.0: Community-Liste fuers Tenant-Dropdown (welcome_member).
+    public function communities(): void
+    {
+        $db = Database::getInstance();
+        $rows = $db->query(
+            "SELECT tenant_id, name, subdomain
+             FROM webapps
+             WHERE tenant_id IS NOT NULL
+             ORDER BY (tenant_id = 1) DESC, name ASC"
+        );
+
+        $list = [];
+        foreach ($rows as $r) {
+            $list[] = [
+                'tenant_id' => (int)$r->tenant_id,
+                'name'      => $r->name,
+                'subdomain' => $r->subdomain,
+            ];
+        }
+        Response::success(['communities' => $list]);
+    }
+
     // --- SuperAdmin: alle Videos + Seiten-Katalog ----------------------------
     public function index(): void
     {
         $db = Database::getInstance();
         $rows = $db->query(
-            "SELECT * FROM superadmin_tutorial_videos ORDER BY page_key ASC"
+            "SELECT * FROM superadmin_tutorial_videos ORDER BY page_key ASC, tenant_id ASC"
         );
 
+        // Globale Videos (tenant_id NULL) je page_key; welcome_member separat.
         $byPage = [];
-        foreach ($rows as $r) $byPage[$r->page_key] = $r;
+        $welcomeMemberRows = [];
+        foreach ($rows as $r) {
+            if ($r->page_key === self::TENANT_PAGE_KEY) {
+                $welcomeMemberRows[] = $r;
+            } else {
+                $byPage[$r->page_key] = $r;
+            }
+        }
 
         $pages = [];
         foreach (self::allPages() as $key => $label) {
+            if ($key === self::TENANT_PAGE_KEY) continue; // v3.0: separat unten
             $v = $byPage[$key] ?? null;
             $pages[] = [
                 'page_key'   => $key,
                 'page_label' => $label,
                 'has_video'  => $v !== null,
-                'video'      => $v ? [
-                    'id'          => (int)$v->id,
-                    'video_type'  => $v->video_type,
-                    'video_url'   => $v->video_url,
-                    'video_id'    => $v->video_id,
-                    'title'       => $v->title,
-                    'description' => $v->description,
-                    'is_active'   => (bool)$v->is_active,
-                    'updated_at'  => $v->updated_at,
-                ] : null,
+                'video'      => $v ? $this->videoArr($v) : null,
             ];
         }
 
-        Response::success(['pages' => $pages]);
+        // v3.0: welcome_member je Community als eigenen Block ausliefern.
+        $wmLabel = self::$ADMIN_PAGES[self::TENANT_PAGE_KEY] ?? 'Member-Begrüßung';
+        $welcomeMember = [];
+        foreach ($welcomeMemberRows as $r) {
+            $welcomeMember[] = array_merge(
+                ['tenant_id' => $r->tenant_id !== null ? (int)$r->tenant_id : null],
+                $this->videoArr($r)
+            );
+        }
+
+        Response::success([
+            'pages'          => $pages,
+            'welcome_member' => [
+                'page_key'   => self::TENANT_PAGE_KEY,
+                'page_label' => $wmLabel,
+                'videos'     => $welcomeMember,
+            ],
+        ]);
+    }
+
+    private function videoArr(object $v): array
+    {
+        return [
+            'id'          => (int)$v->id,
+            'video_type'  => $v->video_type,
+            'video_url'   => $v->video_url,
+            'video_id'    => $v->video_id,
+            'title'       => $v->title,
+            'description' => $v->description,
+            'is_active'   => (bool)$v->is_active,
+            'updated_at'  => $v->updated_at,
+        ];
     }
 
     // --- SuperAdmin: Datei zu Platform-Bunny hochladen -----------------------
@@ -216,7 +263,6 @@ class TutorialVideoController
         $description = trim($data['description'] ?? '');
         $isActive    = isset($data['is_active']) ? (int)(bool)$data['is_active'] : 1;
 
-        // v2.3: Akzeptiere sowohl ADMIN_PAGES als auch MEMBER_PAGES
         $allPages = self::allPages();
         if (!$pageKey || !isset($allPages[$pageKey])) {
             Response::error('Ungueltige Seite', 400); return;
@@ -228,31 +274,50 @@ class TutorialVideoController
             Response::error('Video-URL fehlt', 400); return;
         }
 
+        // v3.0: tenant_id nur fuer welcome_member; sonst global (NULL).
+        $tenantId = null;
+        if ($pageKey === self::TENANT_PAGE_KEY) {
+            $tenantId = isset($data['tenant_id']) ? (int)$data['tenant_id'] : 0;
+            if ($tenantId <= 0) {
+                Response::error('Bitte eine Community auswaehlen', 400); return;
+            }
+            $db0 = Database::getInstance();
+            $exists = $db0->queryOne(
+                "SELECT 1 FROM webapps WHERE tenant_id = ? LIMIT 1",
+                [$tenantId]
+            );
+            if (!$exists) {
+                Response::error('Unbekannte Community', 400); return;
+            }
+        }
+
         $videoId = $this->extractVideoId($videoType, $videoUrl);
         if (!$videoId) {
             Response::error('Konnte keine Video-ID aus der URL extrahieren', 400); return;
         }
 
         $db = Database::getInstance();
+
+        // v3.0: tenant-bewusstes Lookup (NULL-sicher via <=> ).
         $existing = $db->queryOne(
-            "SELECT id FROM superadmin_tutorial_videos WHERE page_key = ?",
-            [$pageKey]
+            "SELECT id FROM superadmin_tutorial_videos WHERE page_key = ? AND tenant_id <=> ?",
+            [$pageKey, $tenantId]
         );
 
         if ($existing) {
             $db->execute(
                 "UPDATE superadmin_tutorial_videos
                  SET video_type=?, video_url=?, video_id=?, title=?, description=?, is_active=?, updated_at=NOW()
-                 WHERE page_key=?",
-                [$videoType, $videoUrl, $videoId, $title ?: null, $description ?: null, $isActive, $pageKey]
+                 WHERE id=?",
+                [$videoType, $videoUrl, $videoId, $title ?: null, $description ?: null, $isActive, (int)$existing->id]
             );
             $id = (int)$existing->id;
         } else {
             $db->execute(
                 "INSERT INTO superadmin_tutorial_videos
-                 (page_key, page_label, video_type, video_url, video_id, title, description, is_active)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                [$pageKey, $allPages[$pageKey], $videoType, $videoUrl, $videoId,
+                 (page_key, tenant_id, page_label, video_type, video_url, video_id, title, description, is_active)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [$pageKey, $tenantId, $allPages[$pageKey], $videoType, $videoUrl, $videoId,
                  $title ?: null, $description ?: null, $isActive]
             );
             $id = (int)$db->lastInsertId();
@@ -262,13 +327,25 @@ class TutorialVideoController
     }
 
     // --- SuperAdmin: Video loeschen ------------------------------------------
+    // v3.0: fuer welcome_member wird tenant_id beruecksichtigt (?tenant_id=).
     public function delete(array $params): void
     {
         $pageKey = urldecode($params['page_key'] ?? '');
         if (!$pageKey) { Response::error('page_key fehlt', 400); return; }
 
         $db = Database::getInstance();
-        $db->execute("DELETE FROM superadmin_tutorial_videos WHERE page_key = ?", [$pageKey]);
+
+        if ($pageKey === self::TENANT_PAGE_KEY) {
+            $tenantId = isset($_GET['tenant_id']) ? (int)$_GET['tenant_id'] : 0;
+            if ($tenantId <= 0) { Response::error('tenant_id fehlt', 400); return; }
+            $db->execute(
+                "DELETE FROM superadmin_tutorial_videos WHERE page_key = ? AND tenant_id = ?",
+                [$pageKey, $tenantId]
+            );
+        } else {
+            $db->execute("DELETE FROM superadmin_tutorial_videos WHERE page_key = ?", [$pageKey]);
+        }
+
         Response::success(['message' => 'Video geloescht']);
     }
 
@@ -284,11 +361,8 @@ class TutorialVideoController
     }
 
     // --- Auth-User: Video fuer aktuelle Seite laden --------------------------
-    // v2.3: Member duerfen jetzt ebenfalls — aber NUR fuer Pages aus
-    //       $MEMBER_PAGES (aktuell /dashboard). Admin-Tutorials bleiben
-    //       Admins/SuperAdmins vorbehalten (z.B. /admin/legal).
-    // v2.1: Alias-Fallback. Wenn /admin angefragt aber nur /admin/home
-    //       konfiguriert ist (oder umgekehrt), wird das Video trotzdem zurueckgegeben.
+    // welcome_member wird NICHT hier ausgespielt, sondern vom
+    // MemberWelcomePopupController. getForPage bleibt fuer Admin-/Member-Pages.
     public function getForPage(): void
     {
         $pageKey = trim($_GET['page'] ?? '');
@@ -301,7 +375,6 @@ class TutorialVideoController
         $isAdmin  = in_array($role, ['admin', 'superadmin'], true);
         $isMember = $role === 'member';
 
-        // Member duerfen ausschliesslich Member-Whitelist-Pages abrufen
         if ($isMember && !isset(self::$MEMBER_PAGES[$pageKey])) {
             Response::success(['video' => null]); return;
         }
@@ -309,7 +382,6 @@ class TutorialVideoController
             Response::success(['video' => null]); return;
         }
 
-        // Lookup-Kandidaten: Original + Alias falls vorhanden
         $candidates = [$pageKey];
         if (isset(self::$PATH_ALIASES[$pageKey])) {
             $candidates[] = self::$PATH_ALIASES[$pageKey];
@@ -317,9 +389,11 @@ class TutorialVideoController
 
         $db = Database::getInstance();
         $placeholders = implode(',', array_fill(0, count($candidates), '?'));
+        // v3.0: nur globale (tenant_id IS NULL) Videos hier — welcome_member
+        // ist ausgeschlossen, da es nie ueber getForPage laeuft.
         $v = $db->queryOne(
             "SELECT * FROM superadmin_tutorial_videos
-             WHERE page_key IN ({$placeholders}) AND is_active = 1
+             WHERE page_key IN ({$placeholders}) AND is_active = 1 AND tenant_id IS NULL
              ORDER BY FIELD(page_key, {$placeholders})
              LIMIT 1",
             array_merge($candidates, $candidates)
