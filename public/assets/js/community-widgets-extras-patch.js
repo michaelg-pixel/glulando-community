@@ -1,5 +1,9 @@
 /**
- * community-widgets-extras-patch.js v1.4
+ * community-widgets-extras-patch.js v1.5
+ * v1.5: Carousel-Bild (recommendation_carousel) nicht mehr croppen.
+ *       Vorher: aspect-ratio:16/9 + object-fit:cover -> Hochformat-Produkt-
+ *       bilder (z.B. Reel-Mastery) wurden oben/unten + seitlich abgeschnitten.
+ *       Jetzt: object-fit:contain + max-height + heller Hintergrund (wie .cw-rec-img).
  * v1.4: KEIN display:none mehr auf die Card im Countdown-Tick.
  *       Wenn ends_at fehlt/0 ist oder bereits abgelaufen, zeigt der Counter
  *       "Abgelaufen" - Card bleibt sichtbar. Verhindert das jede-Sekunde-
@@ -62,9 +66,10 @@ function renderDealOfTheDay(d){
 function renderRecCarousel(d){
     var items = (d && d.items) || [];
     if(!items.length) return '<div class="cw-empty">Keine Empfehlungen</div>';
+    var imgStyle = 'width:100%;height:auto;max-height:240px;object-fit:contain;border-radius:8px;background:#f8fafc;display:block';
     var slides = items.map(function(p, i){
         var price = fmtPrice(p.price, p.currency);
-        var img = p.image ? '<img style="width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:8px" src="'+esc(p.image)+'">' : '';
+        var img = p.image ? '<img style="'+imgStyle+'" src="'+esc(p.image)+'">' : '';
         return '<div class="cw-cs-slide" data-idx="'+i+'" style="display:'+(i===0?'block':'none')+'">' +
             img +
             '<div style="font-weight:700;font-size:12px;line-height:1.3;margin-top:6px">'+esc((p.name||'').substring(0,60))+'</div>' +
