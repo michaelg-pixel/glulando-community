@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Support Controller v2.5
+ * glulando.de — Support Controller v2.6
+ * v2.6: + adminDeleteTicket: Admin kann GESCHLOSSENE Tickets endgültig löschen
+ *       (inkl. zugehöriger support_messages). Nur status='closed' erlaubt.
  * v2.5: adminTickets: Sortierung Status → Priorität → last_message_at DESC
  *       (vorher nur Prio + Datum → frische offene Tickets landeten unten)
  * v2.4: + u.role as user_role in saTickets/saShowTicket SELECTs.
@@ -230,6 +232,22 @@ class SupportController
             'unread'     => (int) ($unread[0]->cnt ?? 0),
             'pagination' => ['page' => $page, 'limit' => $limit, 'total' => (int) ($total[0]->cnt ?? 0)],
         ]);
+    }
+
+    // v2.6: Geschlossenes Ticket endgültig löschen (inkl. Nachrichten)
+    public function adminDeleteTicket(array $params = []): void
+    {
+        $id = (int) ($params['id'] ?? 0);
+        $webappId = $GLOBALS['webapp_id'];
+
+        $ticket = $this->db->query("SELECT id, status FROM support_tickets WHERE id = ? AND webapp_id = ?", [$id, $webappId]);
+        if (empty($ticket)) { Response::error('Ticket nicht gefunden.', 404); return; }
+        if ($ticket[0]->status !== 'closed') { Response::error('Nur geschlossene Tickets können gelöscht werden.', 422); return; }
+
+        $this->db->query("DELETE FROM support_messages WHERE ticket_id = ?", [$id]);
+        $this->db->query("DELETE FROM support_tickets WHERE id = ?", [$id]);
+
+        Response::success(['message' => 'Ticket gelöscht.']);
     }
 
     public function adminShowTicket(array $params = []): void
