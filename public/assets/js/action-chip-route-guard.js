@@ -1,7 +1,12 @@
 /**
- * glulando — Action Chip Route Guard v1.0
- * Fängt Klicks auf ah-action-chip / ba-action-chip ab und mappt
- * ungültige KI-Pfade auf echte Routen via Keyword-Matching.
+ * glulando — Action Chip Route Guard v1.1
+ * v1.1: FIX — Chips mit action!='navigate' (z.B. 'followup', der Default aus
+ *       admin-home-actions-multi-patch buildChips) wurden von KEINEM Handler
+ *       behandelt: Guard griff nur bei 'navigate', fix-patch nur bei
+ *       .ah-action-chip (nicht .ba-action-chip). Klick = tote Taste.
+ *       Jetzt: Nicht-navigate-Chips -> Label/Target als Chat-Nachricht senden.
+ * v1.0: Fängt Klicks auf ah-action-chip / ba-action-chip ab und mappt
+ *       ungültige KI-Pfade auf echte Routen via Keyword-Matching.
  *
  * z.B. "/admin/neuen-kurs-planen" → enthält "kurs" → /admin/courses
  */
@@ -57,6 +62,17 @@ function resolveRoute(target){
     return null;
 }
 
+/* Chat-Nachricht ins Home-Input schreiben + senden */
+function sendAsMessage(text){
+    if(!text) return;
+    var inp = document.getElementById('ah-input') || document.getElementById('ba-home-input');
+    if(inp){ inp.value = text; inp.dispatchEvent(new Event('input', {bubbles:true})); }
+    var send = document.getElementById('ah-send') || document.getElementById('ba-home-send');
+    if(send){ send.click(); return; }
+    /* Fallback: Enter simulieren */
+    if(inp) inp.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', bubbles:true}));
+}
+
 /* Capture-Phase Click-Handler — läuft VOR dem bestehenden in fix-patch */
 document.addEventListener('click', function(e){
     var chip = e.target.closest('.ah-action-chip,.ba-action-chip');
@@ -74,13 +90,16 @@ document.addEventListener('click', function(e){
             /* Unbekannter Pfad → als Chat-Nachricht senden statt 404 */
             e.stopImmediatePropagation();
             e.preventDefault();
-            var label = chip.textContent?.trim() || target;
-            var inp = document.getElementById('ah-input') || document.getElementById('ba-home-input');
-            if(inp){ inp.value = label; }
-            var send = document.getElementById('ah-send') || document.getElementById('ba-home-send');
-            if(send) send.click();
+            sendAsMessage(chip.textContent?.trim() || target);
         }
+        return;
     }
+
+    /* v1.1: Alle Nicht-navigate-Chips (followup, leer, custom) -> Chat-Nachricht.
+       Vorher fiel dieser Fall durch alle Handler -> Button ohne Wirkung. */
+    e.stopImmediatePropagation();
+    e.preventDefault();
+    sendAsMessage(target || chip.textContent?.trim());
 }, true); /* capture: true — läuft vor bubble-Handlern */
 
 window._resolveActionRoute = resolveRoute;
