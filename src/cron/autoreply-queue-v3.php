@@ -1,6 +1,11 @@
 <?php
 /**
- * processAutoReplyQueue v4.4 — Community-First + Admin-Reply-Guard + Smalltalk-Heuristik
+ * processAutoReplyQueue v4.5 — Community-First + Admin-Reply-Guard + Smalltalk + Coach-First
+ * v4.5 (2026-06-14): Coach-First-Guard adminWroteLastUnder(). Hat der echte
+ *      Admin/Coach den LETZTEN Beitrag unter dem Kommentar (manuell) geschrieben
+ *      und der Member nicht mehr reagiert, legt der KI-Coach NICHT nach.
+ *      Ausnahme: direkte @-Ansprache (tagged/admin_mention). $isDirect dafuer
+ *      vor den Guard vorgezogen. Spiegelt SpaceAutoReplyService v4.3 (Post-Pfad).
  * v4.4 (2026-06-13): Smalltalk-Heuristik (Variante A). humanRepliedToComment()
  *      wertet jetzt pro menschlichem Kommentar aus:
  *      - manueller Admin/Coach-Reply (role admin/superadmin) -> zaehlt IMMER.
@@ -64,6 +69,36 @@ function adminFirstName(\Glulando\Core\Database $db, int $adminId): string
     if ($first !== '') return $first;
     $name = trim($a->name ?? '');
     return $name !== '' ? (explode(' ', $name)[0] ?: 'Coach') : 'Coach';
+}
+
+/**
+ * v4.5: Hat der echte Admin/Coach (manuell) den LETZTEN Beitrag unter diesem
+ * Kommentar-Thread geschrieben? Betrachtet den Quell-Kommentar + alle direkten
+ * Antworten darauf (parent_id = comment_id), sortiert nach Zeit. Ist der
+ * juengste Beitrag ein manueller Admin/Coach-Beitrag (role admin/superadmin,
+ * is_ai_reply=0, fake_member_id NULL), haelt sich die KI zurueck — der Coach
+ * hat uebernommen und der Member hat (noch) nicht reagiert. Kein KI-Nachlegen.
+ */
+function adminWroteLastUnder(\Glulando\Core\Database $db, int $commentId): bool
+{
+    $last = $db->queryOne(
+        "SELECT t.user_id, t.is_ai_reply, t.fake_member_id, u.role
+         FROM (
+             SELECT c.user_id, c.is_ai_reply, c.fake_member_id, c.created_at
+             FROM comments c WHERE c.id = ?
+             UNION ALL
+             SELECT c2.user_id, c2.is_ai_reply, c2.fake_member_id, c2.created_at
+             FROM comments c2 WHERE c2.parent_id = ?
+         ) t
+         JOIN users u ON u.id = t.user_id
+         ORDER BY t.created_at DESC, t.is_ai_reply ASC
+         LIMIT 1",
+        [$commentId, $commentId]
+    );
+    if (!$last) return false;
+    $isHuman = (int)($last->is_ai_reply ?? 0) === 0 && empty($last->fake_member_id);
+    $isAdmin = in_array($last->role ?? '', ['admin', 'superadmin'], true);
+    return $isHuman && $isAdmin;
 }
 
 /**
@@ -184,11 +219,20 @@ function processAutoReplyQueueV3(\Glulando\Core\Database $db): void
             $adminId = \Glulando\Controllers\CommunityAiController::getAdminId($item->webapp_id);
             if (!$adminId) { $db->execute("UPDATE comment_auto_reply_queue SET status = 'skipped', processed_at = NOW() WHERE id = ?", [$item->id]); $skip++; continue; }
 
+            // v4.5: Coach-First — hat der echte Admin/Coach zuletzt (manuell) unter
+            // diesem Kommentar geschrieben und der Member nicht mehr reagiert, legt
+            // die KI NICHT nach. Ausnahme: direkte Ansprache (tagged/admin_mention).
+            $isDirect = in_array($item->trigger_reason ?? '', ['tagged', 'admin_mention'], true);
+            if (!$isDirect && adminWroteLastUnder($db, (int)$item->comment_id)) {
+                $db->execute("UPDATE comment_auto_reply_queue SET status = 'skipped', processed_at = NOW() WHERE id = ?", [$item->id]);
+                echo "    Queue #{$item->id}: SKIP -> Coach hat zuletzt geschrieben, Member still\n";
+                $skip++; continue;
+            }
+
             // v4.3/v4.4: Community-First + Admin-Reply-Guard + Smalltalk-Heuristik.
             // Hat ein Mensch substanziell geantwortet (Coach immer, Member nur bei
             // echtem Inhalt), haelt sich die KI zurueck. Ausnahme: direkte
             // Ansprache an die KI (tagged/admin_mention).
-            $isDirect = in_array($item->trigger_reason ?? '', ['tagged', 'admin_mention'], true);
             if (!$isDirect && humanRepliedToComment($db, (int)$item->comment_id, (int)$item->comment_user_id)) {
                 $db->execute("UPDATE comment_auto_reply_queue SET status = 'skipped', processed_at = NOW() WHERE id = ?", [$item->id]);
                 echo "    Queue #{$item->id}: SKIP -> Mensch (Member/Coach) hat substanziell geantwortet\n";
