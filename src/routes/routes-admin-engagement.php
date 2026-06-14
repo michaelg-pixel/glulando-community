@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Admin Engagement Routes v4.8
+ * glulando — Admin Engagement Routes v4.9
+ * v4.9: + DELETE /support/tickets/{id} (adminDeleteTicket) — geschlossene Tickets loeschen
  * v4.8: + POST /gamification/seed-rewards (Standard-Rewards aus Master importieren)
  * v4.7: + GET /community-autopost/analytics (AutoPostAnalyticsController stub)
  * v4.6: + POST /support/tickets/{id}/ai-suggest (KI-Antwort-Vorschlag fuer Admin)
@@ -131,6 +132,7 @@ return function ($r) {
     $r->delete('/support/canned-responses/{id}', [SupportController::class, 'deleteCannedResponse']);
     $r->get('/support/tickets/{id}', [SupportController::class, 'adminShowTicket']);
     $r->patch('/support/tickets/{id}', [SupportController::class, 'adminUpdateTicket']);
+    $r->delete('/support/tickets/{id}', [SupportController::class, 'adminDeleteTicket']); // v4.9
     $r->post('/support/tickets/{id}/messages', [SupportController::class, 'adminSendMessage']);
     $r->post('/support/tickets/{id}/escalate', [SupportController::class, 'adminEscalate']);
     $r->post('/support/tickets/{id}/voice-url', [SupportController::class, 'adminVoiceUrl']);
