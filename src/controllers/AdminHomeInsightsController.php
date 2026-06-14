@@ -1,6 +1,10 @@
 <?php
 /**
- * AdminHomeInsightsController v1.1
+ * AdminHomeInsightsController v1.2
+ * v1.2: FIX sendToUser-Aufruf (Array-Payload statt String-Argumente) — Churn-Push
+ *       ging nie raus (TypeError). + autoSendGhostWelcome() für echten Welcome-Push
+ *       an Ghost-Members (vorher nur UI-Text, kein Versand). Beide dedupliziert über
+ *       ki_auto_tasks (48h-Fenster), respektieren User-Preferences via 'admin_pushes'.
  * v1.1: FIX Tabellennamen (likes statt post_likes, funnels.total_views statt funnel_visits)
  *       + try-catch pro Insight für Fehlertoleranz
  * v1.0: Initial
@@ -33,6 +37,7 @@ class AdminHomeInsightsController
         $burnRate     = $this->getCreditBurnRate($wid);
         $insights     = $this->getProactiveInsights($wid, $tid);
         $autoPushCount = $this->autoSendPushNotifications($wid, $tid);
+        $autoPushCount += $this->autoSendGhostWelcome($wid, $tid);
 
         Response::success([
             'sparklines'      => $sparklines,
@@ -355,7 +360,7 @@ class AdminHomeInsightsController
         return $insights;
     }
 
-    /* ═══ AUTO PUSH ═══ */
+    /* ═══ AUTO PUSH: CHURN (Re-Engagement) ═══ */
 
     private function autoSendPushNotifications(int $wid, ?int $tid): int
     {
@@ -379,23 +384,82 @@ class AdminHomeInsightsController
             $push = new PushService();
             foreach ($churnMembers as $m) {
                 $firstName = $m->first_name ?: $m->name;
+                $title = 'Wir vermissen dich! 💜';
                 $body = "Hey {$firstName}, wir vermissen dich! Schau vorbei — es gibt Neues für dich.";
                 try {
-                    $result = $push->sendToUser((int)$m->id, $wid, 'Wir vermissen dich! 💜', $body, '/dashboard');
+                    // FIX v1.2: Array-Payload statt String-Argumente; Ergebnis ist Array.
+                    $result = $push->sendToUser((int)$m->id, $wid, [
+                        'title' => $title,
+                        'body'  => $body,
+                        'url'   => '/dashboard',
+                    ], 'admin_pushes');
+                    $ok = ((int)($result['sent'] ?? 0)) > 0;
                     $this->db->insert(
                         "INSERT INTO ki_auto_tasks (webapp_id, task_type, target_user_id, title, description, payload, status, priority, approved_at, executed_at, result_text, created_at)
                          VALUES (?, 'push_inactive', ?, ?, ?, ?, 'done', 5, NOW(), NOW(), ?, NOW())",
                         [$wid, (int)$m->id, "Re-Engagement Push: {$firstName}", "Auto-Push an inaktiven Member",
-                         json_encode(['push_title' => 'Wir vermissen dich! 💜', 'push_body' => $body, 'push_url' => '/dashboard']),
-                         $result ? 'Gesendet' : 'Keine Push-Subscription']
+                         json_encode(['push_title' => $title, 'push_body' => $body, 'push_url' => '/dashboard']),
+                         $ok ? 'Gesendet' : 'Keine Push-Subscription']
                     );
-                    if ($result) $sent++;
+                    if ($ok) $sent++;
                 } catch (\Throwable $e) {
                     error_log("[AutoPush] Error user {$m->id}: " . $e->getMessage());
                 }
             }
         } catch (\Throwable $e) {
             error_log("[AutoPush] Fatal: " . $e->getMessage());
+        }
+        return $sent;
+    }
+
+    /* ═══ AUTO PUSH: GHOST-MEMBER WELCOME ═══ */
+
+    private function autoSendGhostWelcome(int $wid, ?int $tid): int
+    {
+        $sent = 0;
+        try {
+            $ghosts = $this->db->query(
+                "SELECT u.id, u.first_name, u.name
+                 FROM users u
+                 WHERE u.tenant_id = ? AND u.role IN ('member','free') AND u.status = 'active'
+                   AND u.created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)
+                   AND (u.last_login_at IS NULL OR u.last_login_at <= u.created_at)
+                   AND u.id NOT IN (
+                       SELECT target_user_id FROM ki_auto_tasks
+                       WHERE webapp_id = ? AND task_type = 'push_ghost_welcome'
+                         AND created_at >= DATE_SUB(NOW(), INTERVAL 48 HOUR)
+                   )
+                 LIMIT 5", [$tid, $wid]
+            ) ?: [];
+
+            if (empty($ghosts)) return 0;
+
+            $push = new PushService();
+            foreach ($ghosts as $m) {
+                $firstName = $m->first_name ?: $m->name;
+                $title = 'Willkommen in der Community! 🎉';
+                $body = "Willkommen {$firstName}! 🎉 Logge dich ein und entdecke deine Community.";
+                try {
+                    $result = $push->sendToUser((int)$m->id, $wid, [
+                        'title' => $title,
+                        'body'  => $body,
+                        'url'   => '/dashboard',
+                    ], 'admin_pushes');
+                    $ok = ((int)($result['sent'] ?? 0)) > 0;
+                    $this->db->insert(
+                        "INSERT INTO ki_auto_tasks (webapp_id, task_type, target_user_id, title, description, payload, status, priority, approved_at, executed_at, result_text, created_at)
+                         VALUES (?, 'push_ghost_welcome', ?, ?, ?, ?, 'done', 5, NOW(), NOW(), ?, NOW())",
+                        [$wid, (int)$m->id, "Welcome Push: {$firstName}", "Auto-Push an neuen, nie aktiven Member",
+                         json_encode(['push_title' => $title, 'push_body' => $body, 'push_url' => '/dashboard']),
+                         $ok ? 'Gesendet' : 'Keine Push-Subscription']
+                    );
+                    if ($ok) $sent++;
+                } catch (\Throwable $e) {
+                    error_log("[GhostWelcome] Error user {$m->id}: " . $e->getMessage());
+                }
+            }
+        } catch (\Throwable $e) {
+            error_log("[GhostWelcome] Fatal: " . $e->getMessage());
         }
         return $sent;
     }
