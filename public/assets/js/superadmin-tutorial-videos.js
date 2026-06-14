@@ -1,14 +1,19 @@
 /**
- * superadmin-tutorial-videos.js — v1.3
+ * superadmin-tutorial-videos.js — v2.0
  * SuperAdmin kann pro Admin-Seite ein Tutorial-Video (Vimeo/Bunny) hinterlegen.
  * Admins sehen es als ausklappbares Banner oben auf der jeweiligen Seite.
  * Members sehen es NIE.
  * v1.1: Banner standardmäßig zugeklappt mit Erklärvideo-Hinweis
  * v1.2: Echtes Lazy Loading — iframe wird erst beim Öffnen injiziert.
- *       + preload=false (Bunny) / preload=0 (Vimeo) → spart Bandwidth.
- * v1.3: Mobile-Optimierung der Video-Karte — Thumbnail+Text+Buttons stacken
- *       sauber, Buttons rücken auf Mobile in eigene Reihe (kein Überlappen mehr).
+ * v1.3: Mobile-Optimierung der Video-Karte.
+ * v2.0: welcome_member (Member-Begrüßung) ist jetzt TENANT-SPEZIFISCH. Pro
+ *       Community ein eigenes Begrüßungsvideo. Neues Community-Dropdown im
+ *       Modal (nur bei page_key='welcome_member' sichtbar). welcome_member-
+ *       Videos werden als eigener Block je Community gelistet. saveVideo/
+ *       deleteVideo übergeben tenant_id. Alle anderen Videos unverändert.
  */
+
+const TV_WELCOME_MEMBER_KEY = 'welcome_member';
 
 // ── SuperAdmin: Tutorial-Videos Verwaltungs-Seite ───────────────────────────
 async function PageSuperAdminTutorialVideos(_, el) {
@@ -29,7 +34,7 @@ async function PageSuperAdminTutorialVideos(_, el) {
         <div class="flex justify-between items-center mb-6 tv-add-row">
             <div>
                 <h1 class="page-title" style="margin:0">Tutorial Videos</h1>
-                <p class="text-sm text-muted mt-1">Füge lehrreiche Videos zu Admin-Seiten hinzu — nur sichtbar für Admins, nicht für deren Kunden.</p>
+                <p class="text-sm text-muted mt-1">Füge lehrreiche Videos zu Admin-Seiten hinzu — nur sichtbar für Admins, nicht für deren Kunden. Member-Begrüßung kann je Community gesetzt werden.</p>
             </div>
             <button class="btn btn-primary" id="tv-add-btn">
                 ${icon('plus')} Video hinzufügen
@@ -49,6 +54,13 @@ async function PageSuperAdminTutorialVideos(_, el) {
                         <select class="form-input" id="tv-page-key">
                             <option value="">Seite auswählen...</option>
                         </select>
+                    </div>
+                    <div class="form-group" id="tv-tenant-group" style="display:none;">
+                        <label class="form-label">Community <span style="color:#EF4444;">*</span></label>
+                        <select class="form-input" id="tv-tenant-id">
+                            <option value="">Community auswählen...</option>
+                        </select>
+                        <div class="text-sm text-muted mt-1">Dieses Begrüßungsvideo sehen nur Mitglieder dieser Community — einmalig beim ersten Login.</div>
                     </div>
                     <div class="form-group">
                         <label class="form-label">Video-Titel (optional)</label>
@@ -95,25 +107,56 @@ async function PageSuperAdminTutorialVideos(_, el) {
     `;
 
     let allPages = [];
+    let welcomeMemberBlock = null;   // { page_key, page_label, videos:[{tenant_id,...}] }
+    let communities = null;          // lazy: [{tenant_id,name,subdomain}]
+
+    async function loadCommunities() {
+        if (communities) return communities;
+        const data = await API.get('/superadmin/tutorial-videos/communities');
+        communities = data?.communities || [];
+        return communities;
+    }
+
+    function communityName(tenantId) {
+        const c = (communities || []).find(x => x.tenant_id === tenantId);
+        return c ? c.name : ('Community #' + tenantId);
+    }
 
     async function loadVideos() {
         const data = await API.get('/superadmin/tutorial-videos');
         if (!data?.pages) return;
         allPages = data.pages;
+        welcomeMemberBlock = data.welcome_member || null;
 
+        // page_key-Dropdown: normale Pages + welcome_member separat oben
         const sel = document.getElementById('tv-page-key');
         if (sel) {
-            sel.innerHTML = '<option value="">Seite auswählen...</option>' +
-                allPages.map(p =>
-                    `<option value="${H.esc(p.page_key)}">${H.esc(p.page_label)} — ${H.esc(p.page_key)}</option>`
-                ).join('');
+            let opts = '<option value="">Seite auswählen...</option>';
+            if (welcomeMemberBlock) {
+                opts += `<option value="${TV_WELCOME_MEMBER_KEY}">${H.esc(welcomeMemberBlock.page_label)}</option>`;
+            }
+            opts += allPages.map(p =>
+                `<option value="${H.esc(p.page_key)}">${H.esc(p.page_label)} — ${H.esc(p.page_key)}</option>`
+            ).join('');
+            sel.innerHTML = opts;
         }
 
         const withVideos = allPages.filter(p => p.has_video);
         const withoutVideos = allPages.filter(p => !p.has_video);
+        const wmVideos = welcomeMemberBlock?.videos || [];
         const list = document.getElementById('tv-list');
 
         list.innerHTML = `
+            ${wmVideos.length > 0 ? `
+            <div class="mb-4">
+                <h3 class="font-semibold mb-3" style="font-size:14px;color:var(--text-muted,#6B7280);text-transform:uppercase;letter-spacing:0.05em;">
+                    🎬 Member-Begrüßung je Community (${wmVideos.length})
+                </h3>
+                <div style="display:flex;flex-direction:column;gap:12px;">
+                    ${wmVideos.map(v => renderWelcomeMemberCard(v)).join('')}
+                </div>
+            </div>` : ''}
+
             ${withVideos.length > 0 ? `
             <div class="mb-4">
                 <h3 class="font-semibold mb-3" style="font-size:14px;color:var(--text-muted,#6B7280);text-transform:uppercase;letter-spacing:0.05em;">
@@ -143,13 +186,13 @@ async function PageSuperAdminTutorialVideos(_, el) {
         `;
 
         list.querySelectorAll('.tv-delete').forEach(btn => {
-            btn.addEventListener('click', () => deleteVideo(btn.dataset.key, btn.dataset.label));
+            btn.addEventListener('click', () => deleteVideo(btn.dataset.key, btn.dataset.label, btn.dataset.tenant));
         });
         list.querySelectorAll('.tv-toggle').forEach(btn => {
             btn.addEventListener('click', () => toggleVideo(parseInt(btn.dataset.id)));
         });
         list.querySelectorAll('.tv-edit').forEach(btn => {
-            btn.addEventListener('click', () => openModal(btn.dataset.key));
+            btn.addEventListener('click', () => openModal(btn.dataset.key, btn.dataset.tenant));
         });
         list.querySelectorAll('.tv-quick-add').forEach(btn => {
             btn.addEventListener('click', () => openModal(btn.dataset.key));
@@ -157,26 +200,33 @@ async function PageSuperAdminTutorialVideos(_, el) {
     }
 
     function renderVideoCard(p) {
-        const v = p.video;
+        return renderCardInner(p.page_label, p.page_key, p.video, null);
+    }
+
+    function renderWelcomeMemberCard(v) {
+        const label = '🎬 ' + communityName(v.tenant_id);
+        return renderCardInner(label, TV_WELCOME_MEMBER_KEY, v, v.tenant_id);
+    }
+
+    function renderCardInner(label, pageKey, v, tenantId) {
         const typeBadge = v.video_type === 'vimeo'
             ? '<span class="badge" style="background:#1AB7EA;color:#fff;font-size:11px;">🎬 Vimeo</span>'
             : '<span class="badge" style="background:#FF6B35;color:#fff;font-size:11px;">🐰 Bunny</span>';
         const activeBadge = v.is_active
             ? '<span class="badge badge-success" style="font-size:11px;">Aktiv</span>'
             : '<span class="badge badge-neutral" style="font-size:11px;">Inaktiv</span>';
+        const tenantAttr = tenantId != null ? ` data-tenant="${tenantId}"` : '';
 
         return `
         <div class="card" style="border-left:4px solid ${v.is_active ? '#10B981' : '#D1D5DB'};">
             <div class="card-body tv-vid-body">
-                <div class="tv-vid-thumb">
-                    ${getThumbnail(v)}
-                </div>
+                <div class="tv-vid-thumb">${getThumbnail(v)}</div>
                 <div class="tv-vid-info">
                     <div class="flex items-center gap-2 flex-wrap mb-1">
-                        <span class="font-semibold">${H.esc(p.page_label)}</span>
+                        <span class="font-semibold">${H.esc(label)}</span>
                         ${typeBadge} ${activeBadge}
                     </div>
-                    <div class="text-sm text-muted mb-1" style="font-size:12px;word-break:break-all;">${H.esc(p.page_key)}</div>
+                    <div class="text-sm text-muted mb-1" style="font-size:12px;word-break:break-all;">${H.esc(pageKey)}</div>
                     ${v.title ? `<div class="text-sm font-semibold mb-1">${H.esc(v.title)}</div>` : ''}
                     ${v.description ? `<div class="text-sm text-muted truncate">${H.esc(v.description)}</div>` : ''}
                     <div class="text-sm text-muted mt-1" style="font-size:11px;">Video-ID: ${H.esc(v.video_id)}</div>
@@ -185,10 +235,10 @@ async function PageSuperAdminTutorialVideos(_, el) {
                     <button class="btn btn-secondary btn-sm tv-toggle" data-id="${v.id}" title="${v.is_active ? 'Deaktivieren' : 'Aktivieren'}">
                         ${v.is_active ? icon('eyeOff') : icon('eye')}
                     </button>
-                    <button class="btn btn-secondary btn-sm tv-edit" data-key="${H.esc(p.page_key)}" title="Bearbeiten">
+                    <button class="btn btn-secondary btn-sm tv-edit" data-key="${H.esc(pageKey)}"${tenantAttr} title="Bearbeiten">
                         ${icon('settings')}
                     </button>
-                    <button class="btn btn-danger btn-sm tv-delete" data-key="${H.esc(p.page_key)}" data-label="${H.esc(p.page_label)}" title="Löschen">
+                    <button class="btn btn-danger btn-sm tv-delete" data-key="${H.esc(pageKey)}" data-label="${H.esc(label)}"${tenantAttr} title="Löschen">
                         ${icon('close')}
                     </button>
                 </div>
@@ -203,7 +253,24 @@ async function PageSuperAdminTutorialVideos(_, el) {
         return `<div style="color:#fff;font-size:24px;text-align:center;">▶</div>`;
     }
 
-    function openModal(prefillPageKey = '') {
+    // tenant-Dropdown sichtbarkeit + Befüllung steuern
+    async function syncTenantGroup(pageKey, selectedTenantId) {
+        const group = document.getElementById('tv-tenant-group');
+        const tsel  = document.getElementById('tv-tenant-id');
+        if (pageKey !== TV_WELCOME_MEMBER_KEY) {
+            group.style.display = 'none';
+            return;
+        }
+        group.style.display = 'block';
+        const list = await loadCommunities();
+        tsel.innerHTML = '<option value="">Community auswählen...</option>' +
+            list.map(c => `<option value="${c.tenant_id}">${H.esc(c.name)} (${H.esc(c.subdomain)})</option>`).join('');
+        if (selectedTenantId != null && selectedTenantId !== '') {
+            tsel.value = String(selectedTenantId);
+        }
+    }
+
+    async function openModal(prefillPageKey = '', prefillTenantId = null) {
         const modal = document.getElementById('tv-modal');
         const sel = document.getElementById('tv-page-key');
         document.getElementById('tv-title').value = '';
@@ -212,20 +279,34 @@ async function PageSuperAdminTutorialVideos(_, el) {
         document.getElementById('tv-active').checked = true;
         document.getElementById('tv-type-vimeo').checked = true;
 
+        let existingVideo = null;
+
         if (prefillPageKey) {
             sel.value = prefillPageKey;
-            const page = allPages.find(p => p.page_key === prefillPageKey);
-            if (page?.has_video) {
-                const v = page.video;
-                document.getElementById('tv-title').value = v.title || '';
-                document.getElementById('tv-description').value = v.description || '';
-                document.getElementById('tv-url').value = v.video_url || '';
-                document.getElementById('tv-active').checked = v.is_active;
-                if (v.video_type === 'bunny') document.getElementById('tv-type-bunny').checked = true;
-                document.getElementById('tv-modal-title').textContent = 'Tutorial-Video bearbeiten';
+
+            if (prefillPageKey === TV_WELCOME_MEMBER_KEY) {
+                const tid = prefillTenantId != null ? parseInt(prefillTenantId) : null;
+                if (tid != null) {
+                    existingVideo = (welcomeMemberBlock?.videos || []).find(v => v.tenant_id === tid) || null;
+                }
+                await syncTenantGroup(TV_WELCOME_MEMBER_KEY, tid);
             } else {
-                document.getElementById('tv-modal-title').textContent = 'Tutorial-Video hinzufügen';
+                await syncTenantGroup(prefillPageKey, null);
+                const page = allPages.find(p => p.page_key === prefillPageKey);
+                if (page?.has_video) existingVideo = page.video;
             }
+        } else {
+            await syncTenantGroup('', null);
+        }
+
+        if (existingVideo) {
+            const v = existingVideo;
+            document.getElementById('tv-title').value = v.title || '';
+            document.getElementById('tv-description').value = v.description || '';
+            document.getElementById('tv-url').value = v.video_url || '';
+            document.getElementById('tv-active').checked = v.is_active;
+            if (v.video_type === 'bunny') document.getElementById('tv-type-bunny').checked = true;
+            document.getElementById('tv-modal-title').textContent = 'Tutorial-Video bearbeiten';
         } else {
             document.getElementById('tv-modal-title').textContent = 'Tutorial-Video hinzufügen';
         }
@@ -248,14 +329,22 @@ async function PageSuperAdminTutorialVideos(_, el) {
         if (!pageKey) { Toast.error('Bitte eine Seite auswählen'); return; }
         if (!videoUrl) { Toast.error('Bitte eine Video-URL eingeben'); return; }
 
+        const payload = {
+            page_key: pageKey, video_type: videoType,
+            video_url: videoUrl, title, description, is_active: isActive,
+        };
+
+        if (pageKey === TV_WELCOME_MEMBER_KEY) {
+            const tid = document.getElementById('tv-tenant-id').value;
+            if (!tid) { Toast.error('Bitte eine Community auswählen'); return; }
+            payload.tenant_id = parseInt(tid);
+        }
+
         const btn = document.getElementById('tv-modal-save');
         btn.disabled = true;
         btn.innerHTML = '<span class="spinner-sm"></span> Speichern...';
 
-        const res = await API.post('/superadmin/tutorial-videos', {
-            page_key: pageKey, video_type: videoType,
-            video_url: videoUrl, title, description, is_active: isActive,
-        });
+        const res = await API.post('/superadmin/tutorial-videos', payload);
 
         btn.disabled = false;
         btn.innerHTML = `${icon('video')} Speichern`;
@@ -267,9 +356,13 @@ async function PageSuperAdminTutorialVideos(_, el) {
         }
     }
 
-    async function deleteVideo(pageKey, label) {
+    async function deleteVideo(pageKey, label, tenantId) {
         if (!confirm(`Tutorial-Video für "${label}" wirklich löschen?`)) return;
-        const res = await API.del(`/superadmin/tutorial-videos/${encodeURIComponent(pageKey)}`);
+        let url = `/superadmin/tutorial-videos/${encodeURIComponent(pageKey)}`;
+        if (pageKey === TV_WELCOME_MEMBER_KEY && tenantId != null && tenantId !== '') {
+            url += `?tenant_id=${encodeURIComponent(tenantId)}`;
+        }
+        const res = await API.del(url);
         if (res) { Toast.success('Video gelöscht'); loadVideos(); }
     }
 
@@ -286,6 +379,11 @@ async function PageSuperAdminTutorialVideos(_, el) {
         if (e.target === document.getElementById('tv-modal')) closeModal();
     });
 
+    // page_key-Wechsel im Modal -> tenant-Dropdown sichtbar/verbergen
+    document.getElementById('tv-page-key').addEventListener('change', (e) => {
+        syncTenantGroup(e.target.value, null);
+    });
+
     document.querySelectorAll('input[name="tv-type"]').forEach(radio => {
         radio.addEventListener('change', () => {
             document.getElementById('tv-type-vimeo-label').style.borderColor =
@@ -299,7 +397,6 @@ async function PageSuperAdminTutorialVideos(_, el) {
 }
 
 // ── Admin-Seiten: Tutorial-Video-Banner ──────────────────────────────────────
-// v1.2: Iframe wird ERST beim Öffnen injiziert (echtes Lazy Loading).
 async function initAdminTutorialBanner(container) {
     const role = State.user?.role;
     if (!role || !['admin', 'superadmin'].includes(role)) return;
@@ -328,7 +425,6 @@ async function initAdminTutorialBanner(container) {
     const videoTitle = v.title ? H.esc(v.title) : 'Erklärvideo ansehen';
     const videoDesc  = v.description ? H.esc(v.description) : 'Hier findest du eine Schritt-für-Schritt-Erklärung zu dieser Seite.';
 
-    // Iframe-HTML wird NICHT direkt eingefügt — nur ein Platzhalter.
     banner.innerHTML = `
         <div class="tv-banner-header" style="
             display:flex;align-items:center;justify-content:space-between;
@@ -380,7 +476,6 @@ async function initAdminTutorialBanner(container) {
 
     container.insertBefore(banner, container.firstChild);
 
-    // Iframe-HTML als Funktion (wird erst bei Bedarf erzeugt)
     const buildIframeHTML = () => `
         <div style="position:relative;padding-bottom:56.25%;height:0;border-radius:8px;overflow:hidden;background:#000;">
             <iframe
@@ -396,13 +491,11 @@ async function initAdminTutorialBanner(container) {
     let iframeInjected = false;
     const host = banner.querySelector('#tv-banner-iframe-host');
 
-    // Wenn vom User früher geöffnet → sofort injizieren (Erwartung erfüllen)
     if (isOpen) {
         host.innerHTML = buildIframeHTML();
         iframeInjected = true;
     }
 
-    // Toggle
     banner.querySelector('.tv-banner-header').addEventListener('click', () => {
         const wrap    = document.getElementById('tv-banner-video-wrap');
         const btn     = document.getElementById('tv-toggle-btn');
@@ -410,7 +503,6 @@ async function initAdminTutorialBanner(container) {
         const open    = wrap.style.height === '0px' || wrap.style.height === '0' || wrap.style.height === '';
 
         if (open) {
-            // Aufklappen — iframe erst jetzt einfügen
             if (!iframeInjected) {
                 host.innerHTML = buildIframeHTML();
                 iframeInjected = true;
@@ -421,7 +513,6 @@ async function initAdminTutorialBanner(container) {
             playIco.textContent = '⏸';
             localStorage.setItem(storageKey, '1');
         } else {
-            // Zuklappen
             wrap.style.height = wrap.scrollHeight + 'px';
             requestAnimationFrame(() => { wrap.style.height = '0'; });
             btn.textContent     = '▼ Erklärvideo ansehen';
@@ -433,12 +524,10 @@ async function initAdminTutorialBanner(container) {
 
 function buildEmbedUrl(v) {
     if (v.video_type === 'vimeo') {
-        // dnt=1 + preload-Optimierung
         return `https://player.vimeo.com/video/${v.video_id}?autoplay=0&title=0&byline=0&portrait=0&dnt=1`;
     } else if (v.video_type === 'bunny') {
         const parts = v.video_id.split('/');
         if (parts.length >= 2) {
-            // preload=false → lädt Video erst beim Play, nicht beim Iframe-Load (spart Bandwidth)
             return `https://iframe.mediadelivery.net/embed/${parts[0]}/${parts[1]}?autoplay=false&preload=false`;
         }
     }
