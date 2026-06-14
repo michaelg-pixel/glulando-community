@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Community AI Controller v3.2
+ * glulando.de — Community AI Controller v3.3
+ * v3.3 (2026-06-14): FIX manuell ausgeloeste KI-Kommentare (replyToComment +
+ *      generateComment) liefen unter dem Klarnamen des Coaches
+ *      (display_name_override war NULL). Beide INSERTs setzen jetzt
+ *      "KI-Assistent von {Vorname}" via aiCoachName(). is_ai_reply bleibt 1.
+ *      Analog autoreply-queue v4.1.
  * v3.2 (2026-06-08): LITE-FIX improveText() — Credit-Check + deductWebapp
  *      entfernt. Im Lifetime/Flat-Modell gibt es keine Credits mehr; der alte
  *      402-Check ("Nicht genug Credits") blockierte den KI-Verbessern-Button im
@@ -162,9 +167,10 @@ class CommunityAiController
         $reply = self::buildAiReply($webapp->id, (int)$comment->post_id, $comment->post_content, $comment->content, $displayName, (int)$comment->user_id, $commentId);
         if (!$reply) { Response::error('KI nicht verfuegbar.', 503); return; }
         $adminId = self::getAdminId($webapp->id) ?? $user->sub;
+        $aiCoachName = self::aiCoachName($webapp->id);
         $newId = $this->db->insert(
-            "INSERT INTO comments (post_id, user_id, parent_id, content, is_ai_reply, created_at) VALUES (?, ?, ?, ?, 1, NOW())",
-            [$comment->post_id, $adminId, $commentId, $reply]
+            "INSERT INTO comments (post_id, user_id, parent_id, content, display_name_override, is_ai_reply, created_at) VALUES (?, ?, ?, ?, ?, 1, NOW())",
+            [$comment->post_id, $adminId, $commentId, $reply, $aiCoachName]
         );
         $this->db->execute("UPDATE posts SET comments_count = comments_count + 1 WHERE id = ?", [$comment->post_id]);
         Response::success(['reply'=>$reply,'comment_id'=>$newId,'parent_id'=>$commentId,'post_id'=>$comment->post_id]);
@@ -186,9 +192,10 @@ class CommunityAiController
         $comment = $this->buildAiComment($post, $webapp->id, $postId);
         if (!$comment) Response::error('KI konnte nicht generieren.', 500);
         $commenterId = self::getAdminId($webapp->id) ?? $user->sub;
+        $aiCoachName = self::aiCoachName($webapp->id);
         $this->db->insert(
-            "INSERT INTO comments (post_id, user_id, content, is_ai_reply, created_at) VALUES (?, ?, ?, 1, NOW())",
-            [$postId, $commenterId, $comment]
+            "INSERT INTO comments (post_id, user_id, content, display_name_override, is_ai_reply, created_at) VALUES (?, ?, ?, ?, 1, NOW())",
+            [$postId, $commenterId, $comment, $aiCoachName]
         );
         $this->db->execute("UPDATE posts SET comments_count = comments_count + 1, ai_commented = 1 WHERE id = ?", [$postId]);
         Response::success(['comment'=>$comment,'post_id'=>$postId]);
@@ -358,6 +365,21 @@ class CommunityAiController
             [$webappId]
         );
         return $owner ? (int)$owner->owner_user_id : null;
+    }
+
+    /**
+     * v3.3: Sichtbarer Name des KI-Coachs ("KI-Assistent von {Vorname}").
+     * Verhindert, dass manuell ausgeloeste KI-Kommentare unter dem Klarnamen
+     * des Coaches erscheinen (display_name_override war zuvor NULL). Analog
+     * autoreply-queue v4.1 / SpaceAutoReplyService v3.6.
+     */
+    private static function aiCoachName(int $webappId): string
+    {
+        $adminId = self::getAdminId($webappId);
+        if (!$adminId) return 'KI-Assistent';
+        $a = Database::getInstance()->queryOne("SELECT first_name, name FROM users WHERE id = ?", [$adminId]);
+        $first = trim((string)($a->first_name ?? '')) ?: (trim((string)($a->name ?? '')) ? explode(' ', trim((string)$a->name))[0] : '');
+        return 'KI-Assistent von ' . ($first ?: 'Coach');
     }
 
     private function buildAiComment(object $post, int $webappId, int $postId): ?string
