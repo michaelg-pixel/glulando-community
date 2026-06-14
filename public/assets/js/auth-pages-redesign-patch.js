@@ -1,11 +1,18 @@
 /**
- * glulando - Auth Pages Redesign Patch v1.3
+ * glulando - Auth Pages Redesign Patch v1.4
  *
  * Ueberschreibt PageLogin, PageForgotPassword, PageResetPassword
  * mit dem modernen Editorial-Split-Layout (konsistent zum Registration-Gate v4.0).
  * Die alte .auth-page/.auth-card CSS aus app.css wird NICHT angefasst -
  * dieser Patch nutzt eigenen Namespace .ap-* und rendert das Layout selbst.
  *
+ * v1.4 (20260614): PageResetPassword — email aus URL ist jetzt OPTIONAL.
+ *   Manche Mail-Clients/Link-Sanitizer schneiden den &email=-Parameter aus
+ *   der Reset-URL -> Seite zeigte faelschlich "Link ungueltig" obwohl Token
+ *   gueltig war. Backend (AuthController v6.9) akzeptiert Token allein bereits;
+ *   Frontend zog hier nicht nach. Jetzt: nur token wird vorausgesetzt, email
+ *   wird nur zur Anzeige genutzt (Fallback "dein Konto") und nur mitgeschickt
+ *   wenn vorhanden.
  * v1.3 (20260505): "Registrieren"-Link auf /login zeigt jetzt absolut auf
  *   https://community.glulando.de/register (kein data-link → harte Navigation).
  *   Stellt sicher dass User immer auf der zentralen Community-Registrierung
@@ -18,7 +25,7 @@
  *   - PageRegister bleibt als Fallback-Funktion erhalten, wird aber nicht mehr registriert.
  *
  * Laeuft NACH app.js + login-branding-patch.js und re-registriert nur /login, /forgot-password, /reset-password.
- * 20260505-v004
+ * 20260614-v005
  */
 (function() {
 'use strict';
@@ -277,19 +284,24 @@ window.PageResetPassword = async function(_, el) {
     injectStyles();
     const brand = await loadBrand();
     const params = new URLSearchParams(location.search);
-    const token = params.get('token'), email = params.get('email');
+    const token = params.get('token');
+    // v1.4: email optional — manche Mail-Clients schneiden &email= ab.
+    const email = (params.get('email') || '').trim();
 
-    if (!token || !email) {
+    // v1.4: Nur Token ist Pflicht. Token allein genuegt fuer Validierung (Backend v6.9).
+    if (!token) {
         const body = `<p style="color:#525252;font-size:14px;line-height:1.6;margin-bottom:18px">Dieser Link ist ungu\u0308ltig oder abgelaufen.</p>
             <a href="/forgot-password" data-link class="ap-btn" style="display:inline-block;text-align:center;text-decoration:none;box-sizing:border-box">Neuen Link anfordern</a>`;
         el.innerHTML = renderShell(brand, 'Link ungu\u0308ltig', 'Der Reset-Link ist nicht mehr gu\u0308ltig.', body, '');
         return;
     }
 
+    // v1.4: Anzeige-Label mit Fallback wenn email fehlt
+    const targetLabel = email ? esc(email) : 'dein Konto';
     const body = `
     <form id="ap-rp-form" novalidate>
         <div class="ap-err" id="ap-err"></div>
-        <p style="font-size:13px;color:#6b6b6b;margin:0 0 14px">Neues Passwort fu\u0308r <strong style="color:#0a0a0a">${esc(email)}</strong></p>
+        <p style="font-size:13px;color:#6b6b6b;margin:0 0 14px">Neues Passwort fu\u0308r <strong style="color:#0a0a0a">${targetLabel}</strong></p>
         <div class="ap-field">
             <label class="ap-label" for="ap-pw">Neues Passwort</label>
             <div class="ap-pw-wrap">
@@ -323,9 +335,12 @@ window.PageResetPassword = async function(_, el) {
         const btn = form.querySelector('button[type=submit]');
         btn.disabled = true; btn.textContent = 'Wird gespeichert\u2026';
         try {
+            // v1.4: email nur mitschicken wenn vorhanden (Backend nutzt sie nur als Defense-in-Depth)
+            const payload = { token, password: pw, password_confirmation: pw2 };
+            if (email) payload.email = email;
             const res = await fetch(API.base + '/auth/reset-password', {
                 method: 'POST', headers: {'Content-Type':'application/json'},
-                body: JSON.stringify({ token, email, password: pw, password_confirmation: pw2 })
+                body: JSON.stringify(payload)
             });
             const d = await res.json();
             if (!res.ok) {
