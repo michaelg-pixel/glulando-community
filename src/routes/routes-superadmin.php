@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando - SuperAdmin Routes v18.9
+ * glulando - SuperAdmin Routes v19.0
+ * v19.0 14.06.2026: + GET /tutorial-videos/communities (Community-Liste fuers
+ *      welcome_member Tenant-Dropdown). Static-Route VOR der {page_key}- und
+ *      {id}-Wildcards registriert.
  * v18.9 12.06.2026: + DELETE /wp-plugins/licenses/{id} (Lizenz komplett
  *      loeschen, WpPluginLicenseAdminController::destroy). Static-Domain-
  *      Route bleibt davor.
@@ -208,6 +211,9 @@ return function ($router) {
         $r->post('/support/tickets/{id}/messages', [SupportController::class, 'saSendMessage']);
         $r->get('/support/stats', [SupportController::class, 'saStats']);
 
+        // v19.0: Community-Liste fuers welcome_member Tenant-Dropdown.
+        // Static-Route VOR /tutorial-videos/{page_key} (DELETE-Wildcard).
+        $r->get('/tutorial-videos/communities', [TutorialVideoController::class, 'communities']);
         $r->get('/tutorial-videos', [TutorialVideoController::class, 'index']);
         $r->post('/tutorial-videos/upload', [TutorialVideoController::class, 'uploadToBunny']);
         $r->post('/tutorial-videos', [TutorialVideoController::class, 'upsert']);
