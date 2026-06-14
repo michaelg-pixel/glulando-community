@@ -1,5 +1,7 @@
 /**
- * glulando — Admin Support v2.6
+ * glulando — Admin Support v2.7
+ * v2.7: + Mülleimer-Button bei GESCHLOSSENEN Tickets (Desktop-Tabelle + Mobile-Karten)
+ *       — löscht Ticket endgültig via DELETE /admin/support/tickets/{id}.
  * v2.6: + Deep-Link via ?ticket={id} oeffnet direkt Detail (z.B. aus Push-Nachricht)
  * v2.5: BUGFIX Filter — Filter-Querystring wurde verworfen, renderList lud
  *       immer alle Tickets. + Filter-State persistent (selected wiederherstellen).
@@ -26,6 +28,14 @@ async function PageAdminSupport(_, el) {
         const l = { urgent:'Dringend', high:'Hoch', normal:'Normal', low:'Niedrig' };
         return `<span style="display:inline-flex;align-items:center;gap:6px;white-space:nowrap;"><span style="width:10px;height:10px;border-radius:50%;background:${c[p]||c.normal};display:inline-block;flex-shrink:0;"></span>${l[p]||'Normal'}</span>`;
     };
+
+    // v2.7: Ticket endgültig löschen (nur geschlossene Tickets)
+    async function deleteTicket(ticketId) {
+        if (!confirm('Dieses geschlossene Ticket endgültig löschen? Das kann nicht rückgängig gemacht werden.')) return;
+        const res = await API.del(`/admin/support/tickets/${ticketId}`);
+        if (res) { Toast.success('Ticket gelöscht.'); renderList(); }
+        else Toast.error('Löschen fehlgeschlagen.');
+    }
 
     async function renderList() {
         view = 'list'; detailId = null;
@@ -77,6 +87,7 @@ async function PageAdminSupport(_, el) {
                     ${tickets.length ? tickets.map(t => {
                         const catLabel = {technical:'Technisch',billing:'Abrechnung',content:'Inhalte',account:'Account',general:'Allgemein'}[t.category]||'Allgemein';
                         const name = [t.first_name,t.last_name].filter(Boolean).join(' ') || t.email || '—';
+                        const isClosed = t.status === 'closed';
                         return `<tr>
                             <td><a href="#" class="ticket-link" data-id="${t.id}" style="color:#3B82F6;font-weight:600;font-family:monospace;">TKT-${String(t.id).padStart(5,'0')}</a></td>
                             <td><div class="font-semibold text-sm">${H.esc(t.subject||'Kein Betreff')}</div><div class="text-sm text-muted">🏷 ${catLabel} · ${t.message_count||0} Antworten</div></td>
@@ -84,7 +95,7 @@ async function PageAdminSupport(_, el) {
                             <td>${priDot(t.priority)}</td>
                             <td>${stsBadge(t.status)}</td>
                             <td class="text-sm text-muted">${H.ago(t.created_at)}</td>
-                            <td><button class="btn btn-ghost btn-sm ticket-link" data-id="${t.id}">👁</button></td>
+                            <td style="white-space:nowrap;"><button class="btn btn-ghost btn-sm ticket-link" data-id="${t.id}" title="Öffnen">👁</button>${isClosed?`<button class="btn btn-ghost btn-sm ticket-del" data-id="${t.id}" title="Ticket löschen" style="color:var(--danger);">🗑</button>`:''}</td>
                         </tr>`;
                     }).join('') : `<tr><td colspan="7" style="text-align:center;padding:40px;" class="text-muted">${hasFilter ? 'Keine Tickets mit diesen Filtern' : 'Keine Tickets'}</td></tr>`}
                 </tbody>
@@ -94,11 +105,12 @@ async function PageAdminSupport(_, el) {
         <div class="mobile-only" id="ticket-cards">
             ${tickets.length ? tickets.map(t => {
                 const name = [t.first_name,t.last_name].filter(Boolean).join(' ') || t.email || '—';
+                const isClosed = t.status === 'closed';
                 return `<div class="card mb-3 ticket-link" data-id="${t.id}" style="cursor:pointer;">
                     <div class="card-body" style="padding:14px;">
                         <div class="flex justify-between items-center mb-2">
                             <span style="color:#3B82F6;font-weight:700;font-family:monospace;font-size:13px;">TKT-${String(t.id).padStart(5,'0')}</span>
-                            ${stsBadge(t.status)}
+                            <span style="display:inline-flex;align-items:center;gap:8px;">${stsBadge(t.status)}${isClosed?`<button class="btn btn-ghost btn-sm ticket-del" data-id="${t.id}" title="Ticket löschen" style="color:var(--danger);padding:2px 6px;">🗑</button>`:''}</span>
                         </div>
                         <div class="font-semibold mb-1">${H.esc(t.subject||'Kein Betreff')}</div>
                         <div class="flex justify-between items-center text-sm text-muted">
@@ -110,6 +122,12 @@ async function PageAdminSupport(_, el) {
                 </div>`;
             }).join('') : `<div class="empty-state"><div class="icon">💬</div><h3>${hasFilter ? 'Keine Tickets mit diesen Filtern' : 'Keine Tickets'}</h3></div>`}
         </div>`;
+
+        // v2.7: Delete-Buttons ZUERST verdrahten + Klick stoppen (damit Karten-Klick nicht Detail öffnet)
+        r.querySelectorAll('.ticket-del').forEach(b => b.addEventListener('click', e => {
+            e.preventDefault(); e.stopPropagation();
+            deleteTicket(parseInt(b.dataset.id));
+        }));
 
         r.querySelectorAll('.ticket-link').forEach(a => a.addEventListener('click', e => { e.preventDefault(); renderDetail(parseInt(a.dataset.id)); }));
 
@@ -172,6 +190,7 @@ async function PageAdminSupport(_, el) {
                 <div class="card mb-3" style="padding:14px;"><h4 style="margin:0 0 8px;font-size:13px;">🎯 Priorität</h4><select class="form-select" id="td-priority">${['low','normal','high','urgent'].map(p=>`<option value="${p}" ${t.priority===p?'selected':''}>${{low:'🟢 Niedrig',normal:'🔵 Normal',high:'🟠 Hoch',urgent:'🔴 Dringend'}[p]}</option>`).join('')}</select></div>
                 <div class="card mb-3" style="padding:14px;"><h4 style="margin:0 0 8px;font-size:13px;">👤 Zuweisen</h4><select class="form-select" id="td-assigned"><option value="ai" ${t.assigned_to==='ai'?'selected':''}>🤖 KI-Agent</option><option value="human" ${t.assigned_to==='human'?'selected':''}>🛡️ Mensch</option></select></div>
                 <button class="btn btn-primary btn-block mb-3" id="save-meta-btn">💾 Speichern</button>
+                ${t.status==='closed'?'<button class="btn btn-block mb-3" id="delete-ticket-btn" style="background:var(--danger);color:#fff;">🗑 Ticket löschen</button>':''}
                 <div class="card mb-3" style="padding:14px;"><h4 style="margin:0 0 8px;font-size:13px;">📋 Details</h4><table style="width:100%;font-size:12px;"><tbody><tr><td class="text-muted" style="padding:3px 0;">Erstellt:</td><td style="text-align:right;padding:3px 0;">${t.created_at?new Date(t.created_at).toLocaleString('de-DE'):''}</td></tr><tr><td class="text-muted" style="padding:3px 0;">Aktualisiert:</td><td style="text-align:right;padding:3px 0;">${t.updated_at?new Date(t.updated_at).toLocaleString('de-DE'):''}</td></tr><tr><td class="text-muted" style="padding:3px 0;">Antworten:</td><td style="text-align:right;padding:3px 0;font-weight:700;">${t.message_count||0}</td></tr></tbody></table></div>
                 <div class="card" style="padding:14px;"><h4 style="margin:0 0 8px;font-size:13px;">👤 Kunde</h4><table style="width:100%;font-size:12px;"><tbody><tr><td class="text-muted" style="padding:3px 0;">Name:</td><td style="text-align:right;padding:3px 0;">${H.esc(name)}</td></tr><tr><td class="text-muted" style="padding:3px 0;">E-Mail:</td><td style="text-align:right;padding:3px 0;word-break:break-all;">${H.esc(t.email||'')}</td></tr></tbody></table></div>
             </div>
@@ -185,6 +204,9 @@ async function PageAdminSupport(_, el) {
             const rs=await API.patch(`/admin/support/tickets/${ticketId}`,payload);
             if(rs)Toast.success('Ticket aktualisiert!');
         });
+
+        // v2.7: Löschen direkt aus Detail-Ansicht (nur bei geschlossenem Ticket)
+        document.getElementById('delete-ticket-btn')?.addEventListener('click', () => deleteTicket(ticketId));
 
         // 🤖 KI-Antwort-Vorschlag
         document.getElementById('ki-suggest-btn')?.addEventListener('click', async () => {
