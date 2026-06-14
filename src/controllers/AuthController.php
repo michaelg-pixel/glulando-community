@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Auth Controller v6.8.1 (LITE)
+ * glulando.de — Auth Controller v6.9 (LITE)
+ * v6.9 14.06.2026: resetPassword() — email-Parameter optional. Der gehashte
+ *      Reset-Token ist bereits UNIQUE und eindeutig einem User zugeordnet.
+ *      Manche Mail-Clients / Link-Sanitizer schneiden den &email=-Parameter
+ *      aus der URL -> bisher faelschlich "Link ungueltig". Token allein genuegt.
+ *      Wird email mitgeschickt, wird sie weiterhin zusaetzlich abgeglichen.
  * v6.8.1 19.05.2026: HOTFIX register() — typo $rateLimiter.record(...)
  *      auf $rateLimiter->record(...) korrigiert (entstanden in v6.8).
  * v6.8 19.05.2026: signupAdmin() — + ResourceLibraryService::seedForWebapp()
@@ -293,15 +298,24 @@ class AuthController
     {
         $input = $this->getJsonInput();
         $errors = [];
+        // v6.9 14.06.2026: email optional. Der gehashte Token ist bereits UNIQUE und
+        //   eindeutig einem User zugeordnet. Manche Mail-Clients/Link-Sanitizer
+        //   schneiden den &email=-Parameter aus der URL -> fuehrte bisher faelschlich
+        //   zu "Link ungueltig". Token allein genuegt zur Validierung.
         if (empty($input['token'])) $errors[] = 'Token ist erforderlich';
-        if (empty($input['email'])) $errors[] = 'E-Mail ist erforderlich';
         if (empty($input['password'])) $errors[] = 'Neues Passwort ist erforderlich';
         if (!empty($input['password']) && strlen($input['password']) < 8) $errors[] = 'Passwort muss mindestens 8 Zeichen lang sein';
         if (!empty($input['password']) && !empty($input['password_confirmation']) && $input['password'] !== $input['password_confirmation']) $errors[] = "Passw\xC3\xB6rter stimmen nicht \xC3\xBCberein";
         if ($errors) Response::error('Validierungsfehler', 422, $errors);
         $hashedToken = hash('sha256', $input['token']);
-        $email = strtolower(trim($input['email']));
-        $resetRecord = $this->db->queryOne("SELECT pr.*, u.email as user_email FROM password_resets pr JOIN users u ON u.id = pr.user_id WHERE pr.token = ? AND u.email = ? AND pr.used_at IS NULL AND pr.expires_at > NOW()", [$hashedToken, $email]);
+        $email = isset($input['email']) ? strtolower(trim((string)$input['email'])) : '';
+        if ($email !== '') {
+            // email mitgeschickt -> zusaetzlich abgleichen (Defense-in-Depth)
+            $resetRecord = $this->db->queryOne("SELECT pr.*, u.email as user_email FROM password_resets pr JOIN users u ON u.id = pr.user_id WHERE pr.token = ? AND u.email = ? AND pr.used_at IS NULL AND pr.expires_at > NOW()", [$hashedToken, $email]);
+        } else {
+            // Fallback: nur Token (eindeutig) -> deckt fehlenden &email=-Parameter ab
+            $resetRecord = $this->db->queryOne("SELECT pr.*, u.email as user_email FROM password_resets pr JOIN users u ON u.id = pr.user_id WHERE pr.token = ? AND pr.used_at IS NULL AND pr.expires_at > NOW()", [$hashedToken]);
+        }
         if (!$resetRecord) Response::error("Ung\xC3\xBCltiger oder abgelaufener Link. Bitte fordere einen neuen an.", 400);
         $this->db->execute("UPDATE users SET password = ? WHERE id = ?", [$this->auth->hashPassword($input['password']), $resetRecord->user_id]);
         $this->db->execute("UPDATE password_resets SET used_at = NOW() WHERE id = ?", [$resetRecord->id]);
