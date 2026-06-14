@@ -1,9 +1,12 @@
 /**
- * member-dm-quick-compose.js v1.0
+ * member-dm-quick-compose.js v1.1
  * Ersetzt den "Nachricht"-Button im Profil-Popup (member-profile.js):
  * statt Redirect auf die (kaputte) /messages-Liste oeffnet sich ein
  * kleines Compose-Popup. Beim Senden: DM-Raum anlegen -> Nachricht posten
  * -> Toast -> schliessen. Kein Redirect.
+ *
+ * v1.1: robuste uid (data-uid am Button via Wrapper), saubere Fehler-Toasts
+ *       statt throw/alert.
  *
  * Technik: delegierter Capture-Listener auf #mp-dm-btn faengt den Klick
  * VOR dem Original-Handler ab (stopImmediatePropagation), sodass
@@ -89,16 +92,20 @@ window.glOpenDmCompose=function(uid,name,avatar){
   var txt=ta.value.trim();
   if(!txt){toastErr('Nachricht ist leer.');return;}
   if(txt.length>MAX){toastErr('Max '+MAX+' Zeichen.');return;}
+  if(!uid){toastErr('Empfänger nicht erkannt.');return;}
   sending=true;btn.disabled=true;btn.innerHTML='&#8987; Senden...';
+  function reset(){sending=false;btn.disabled=false;btn.innerHTML='&#10148; Senden';}
   try{
    var r=await API.post('/chat-rooms/dm/'+uid);
-   var roomId=(r&&r.data&&r.data.room_id)||(r&&r.room_id);
-   if(!roomId)throw new Error('Kein Raum');
-   await API.post('/chat-rooms/'+roomId+'/messages',{content:txt});
+   // API.post liefert data.data||data → room_id liegt direkt vor
+   var roomId=(r&&r.room_id)||(r&&r.data&&r.data.room_id);
+   if(!roomId){reset();return;} // API.post hat bei Fehler bereits Toast gezeigt
+   var sent=await API.post('/chat-rooms/'+roomId+'/messages',{content:txt});
+   if(!sent){reset();return;} // dito
    close();
    toastOk('Nachricht gesendet');
   }catch(e){
-   sending=false;btn.disabled=false;btn.innerHTML='&#10148; Senden';
+   reset();
    toastErr('Senden fehlgeschlagen.');
   }
  }
@@ -125,14 +132,29 @@ document.addEventListener('click',function(e){
  if(uid)window.glOpenDmCompose(uid,(name||'').trim(),avatar);
 },true);
 
-/* uid-Brücke: showMemberProfile bekommt uid als Argument — wir merken sie.
-   member-profile.js setzt den Button ohne data-uid, daher hier abgreifen. */
-if(typeof window.showMemberProfile==='function'&&!window.__glSmpWrapped){
+/* uid-Brücke: showMemberProfile bekommt uid als erstes Argument.
+   Wir merken sie UND setzen sie nach dem Render direkt an den Button,
+   damit der Klick-Handler die uid zuverlässig aus dataset.uid liest. */
+(function wrapSmp(){
+ if(window.__glSmpWrapped)return;
+ if(typeof window.showMemberProfile!=='function'){
+  // showMemberProfile evtl. noch nicht definiert → kurz retry
+  return setTimeout(wrapSmp,300);
+ }
  var _orig=window.showMemberProfile;
  window.__glSmpWrapped=true;
  window.showMemberProfile=function(uid){
   window.__glLastProfileUid=uid;
-  return _orig.apply(this,arguments);
+  var ret=_orig.apply(this,arguments);
+  // Nach Render (Popup async) uid an Button heften
+  var tries=0;
+  var iv=setInterval(function(){
+   tries++;
+   var b=document.getElementById('mp-dm-btn');
+   if(b){b.dataset.uid=uid;clearInterval(iv);}
+   if(tries>20)clearInterval(iv);
+  },120);
+  return ret;
  };
-}
+})();
 })();
