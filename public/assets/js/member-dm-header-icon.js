@@ -1,10 +1,12 @@
 /**
- * member-dm-header-icon.js v1.0
+ * member-dm-header-icon.js v1.1
  * Festes Nachrichten-Icon oben rechts (im WA-Dashboard, neben Zahnrad).
  * - Klick öffnet die DM-Inbox (glOpenDmInbox aus member-dm-inbox-popup.js).
  * - Badge zeigt ungelesene DMs (/chat-rooms/unread-count, alle 15s).
  * - Hüpf-Animation, wenn eine NEUE DM reinkommt (Unread steigt).
  * Nur für Member auf /dashboard sichtbar.
+ * v1.1: Mobile Position nach links (right:114px), damit das Icon nicht mehr
+ *       den Punkte-Chip (#m-rew-chip @ right:56px, ~50px breit) überdeckt.
  */
 (function(){
 if(window.__glDmHeaderIconLoaded)return;
@@ -26,7 +28,7 @@ sty.textContent=`
 .dark #gl-dm-hdr-badge{border-color:#1e293b}
 #gl-dm-hdr.gl-bounce{animation:glDmBounce .6s ease 3}
 @keyframes glDmBounce{0%,100%{transform:translateY(0)}25%{transform:translateY(-7px)}50%{transform:translateY(0)}75%{transform:translateY(-4px)}}
-@media(max-width:768px){#gl-dm-hdr{right:96px;width:34px;height:34px}#gl-dm-hdr svg{width:18px;height:18px}}
+@media(max-width:768px){#gl-dm-hdr{right:114px;width:34px;height:34px}#gl-dm-hdr svg{width:18px;height:18px}}
 `;
 document.head.appendChild(sty);
 
