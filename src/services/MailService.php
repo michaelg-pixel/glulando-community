@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando.de — Mail Service v2.7.2
+ * glulando.de — Mail Service v2.8
+ * v2.8 14.06.2026: Unsubscribe-Check scope-aware. send() + sendMailjetTemplate()
+ *         haben neuen Param $marketing (default false). Nur Marketing-/
+ *         Newsletter-/Reaktivierungs-Mails werden bei Abmeldung geblockt
+ *         (UnsubscribeService::isUnsubscribed scope 'marketing'). Transaktionale
+ *         System-Mails (Passwort-Reset, Zugangsdaten, Verifizierung,
+ *         Bestaetigungen) laufen IMMER durch. Behebt: abgemeldete Member
+ *         konnten kein Passwort mehr zuruecksetzen / keine Bestaetigung erhalten.
  * v2.7.2: curl_close() entfernt (seit PHP 8.0 wirkungslos, seit 8.5 deprecated
  *         -> erzeugte bei jedem Versand eine Warning im php-error.log).
  * v2.7.1: Bugfix sendAffiliateConfirmation Headline — \u{2713} muss in
@@ -184,17 +191,24 @@ class MailService
 
     // ═══ RAW SEND (mit automatischem Legal-Footer + Pre-Send Unsub-Check) ═══
 
-    public function send(string $toEmail, string $toName, string $subject, string $htmlBody, string $textBody = ''): bool
+    /**
+     * @param bool $marketing  true = Werbung/Newsletter/Reaktivierung. Wird bei
+     *        Abmeldung (scope 'marketing') geblockt. false (default) = transaktionale
+     *        System-Mail, laeuft IMMER durch (Passwort-Reset, Zugangsdaten, etc.).
+     */
+    public function send(string $toEmail, string $toName, string $subject, string $htmlBody, string $textBody = '', bool $marketing = false): bool
     {
         if (!$this->isConfigured()) {
             error_log('MailService: Mailjet nicht konfiguriert');
             return false;
         }
 
-        // v2.7: Pre-Send Unsubscribe-Check (transaktionale Mails wie password_reset
-        //       koennen via Caller geprueft werden — hier global, sicherheitshalber).
-        if (UnsubscribeService::isUnsubscribed($toEmail)) {
-            error_log("MailService: skip {$toEmail} (unsubscribed)");
+        // v2.8: Unsubscribe-Check NUR fuer Marketing-/Newsletter-/Reaktivierungs-Mails.
+        //       Transaktionale System-Mails (password_reset, member_credentials,
+        //       double_optin, Bestaetigungen) duerfen/muessen weiterhin zugestellt
+        //       werden, auch wenn der Empfaenger den Newsletter abbestellt hat.
+        if ($marketing && UnsubscribeService::isUnsubscribed($toEmail, 'marketing')) {
+            error_log("MailService: skip {$toEmail} (newsletter unsubscribed)");
             return false;
         }
 
@@ -219,10 +233,13 @@ class MailService
         return $this->post('/send', $payload);
     }
 
-    public function sendMailjetTemplate(string $toEmail, string $toName, int $templateId, array $variables = [], string $subject = ''): bool
+    /**
+     * @param bool $marketing  siehe send(). Default false (transaktional).
+     */
+    public function sendMailjetTemplate(string $toEmail, string $toName, int $templateId, array $variables = [], string $subject = '', bool $marketing = false): bool
     {
         if (!$this->isConfigured()) return false;
-        if (UnsubscribeService::isUnsubscribed($toEmail)) return false;
+        if ($marketing && UnsubscribeService::isUnsubscribed($toEmail, 'marketing')) return false;
         $unsubUrl = UnsubscribeService::makeUrl($toEmail);
         $message = [
             'From' => ['Email' => $this->fromEmail, 'Name' => $this->fromName],
@@ -313,7 +330,7 @@ class MailService
     private function sendReEngagementFallback(string $toEmail, string $toName): bool
     {
         $html = $this->buildEmailHtml("Wir vermissen dich!", "<p>Hallo {$toName},</p><p>dein KI-Coach wartet darauf, mit dir weiterzumachen.</p>", "Jetzt weitermachen", "https://glulando.de/chat", $toEmail);
-        return $this->send($toEmail, $toName, "{$toName}, dein KI-Coach wartet auf dich", $html);
+        return $this->send($toEmail, $toName, "{$toName}, dein KI-Coach wartet auf dich", $html, '', true);
     }
 
     private function sendNurtureFallback(string $toEmail, string $toName, int $day, string $niche): bool
@@ -322,7 +339,7 @@ class MailService
         if (!isset($fallback[$day])) return false;
         $f = $fallback[$day];
         $html = $this->buildEmailHtml($f['headline'], "<p>Hallo {$toName},</p><p>Tag {$day} deiner Reise.</p>", $f['cta'], "https://glulando.de/chat", $toEmail);
-        return $this->send($toEmail, $toName, $f['subject'], $html);
+        return $this->send($toEmail, $toName, $f['subject'], $html, '', true);
     }
 
     // ═══ HTML BUILDER ═══
