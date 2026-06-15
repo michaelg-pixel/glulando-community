@@ -7,6 +7,7 @@
  * v1.1 12.06.2026: Video-Platzhalter ersetzt durch natives <video> /uploads/memberpilot.mp4
  *      (Klick-to-Play ueber Play-Overlay, MP4-Passthrough in index.php).
  * v1.2 12.06.2026: Digistore24 Promocode-Script (Produkt 700807) eingebunden.
+ * v1.3 15.06.2026: DS24-Compliance — "keine Folgekosten" -> "kein Abo" (Zusage dauerhaften Zugangs vermeiden).
  */
 $meta = [
   'title'       => 'MemberPilot &mdash; Kompletter Kursbereich f&uuml;r WordPress &middot; geschenkt statt 199&euro;/Jahr',
@@ -96,7 +97,7 @@ footer:not(.mp-mini-footer){display:none!important}
     <p class="lead" data-reveal data-reveal-delay="2" style="margin:22px auto 0">MemberPilot verwandelt WordPress in eine moderne Kursplattform: Videokurse, KI-Kursgenerator, Quizzes, Zertifikate und Digistore24-Anbindung. Sonst 199&nbsp;&euro;/Jahr.</p>
     <div class="mp-price" data-reveal data-reveal-delay="3">
       <span class="old">199&nbsp;&euro;/Jahr</span>
-      <span class="new">0&nbsp;&euro;<small>einmalig &middot; keine Folgekosten</small></span>
+      <span class="new">0&nbsp;&euro;<small>einmalig &middot; kein Abo</small></span>
     </div>
     <div id="holen" data-reveal data-reveal-delay="3">
       <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary" style="padding:18px 38px;font-size:16px">Jetzt kostenlos sichern &rarr;</a>
@@ -195,7 +196,7 @@ footer:not(.mp-mini-footer){display:none!important}
   <div class="container">
     <div style="max-width:640px;margin:0 auto;text-align:center">
       <h2 data-reveal>Hol dir MemberPilot &mdash; <span class="gold-grad">kostenlos.</span></h2>
-      <p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 28px">Vollst&auml;ndiges Plugin, sofort einsatzbereit, inklusive Zugang zur Glulando-Community. Keine Folgekosten. Solange die Aktion l&auml;uft, sparst du dir hunderte Euro pro Jahr &mdash; wer wartet, zahlt anderswo den vollen Preis.</p>
+      <p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 28px">Vollst&auml;ndiges Plugin, sofort einsatzbereit, inklusive Zugang zur Glulando-Community. Kein Abo. Solange die Aktion l&auml;uft, sparst du dir hunderte Euro pro Jahr &mdash; wer wartet, zahlt anderswo den vollen Preis.</p>
       <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary" data-reveal data-reveal-delay="2" style="padding:18px 38px;font-size:16px">Jetzt kostenlos sichern &rarr;</a>
       <div data-reveal data-reveal-delay="2" style="font-size:12.5px;color:var(--mute);margin-top:12px">&Uuml;ber Digistore24 &middot; Sofort-Download &middot; DSGVO-konform</div>
     </div>
