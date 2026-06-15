@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Bulk Mail AI Controller v1.0
+ * glulando.de — Bulk Mail AI Controller v1.1
  *
  * KI-Texter fuer Rundmails. Erzeugt ODER verbessert konversionsstarke
  * E-Mail-Texte (Betreff + Body) mit Gemini (Fallback-Chain im AiService).
@@ -11,9 +11,11 @@
  *
  * Antwort: { subject, body } — sauber geparst aus der KI-Ausgabe.
  *
- * Rechts-/Qualitaetsleitplanken im Prompt: kein Spam-Stil (keine
- * CAPS-Schreie, keine \u00fcbertriebenen Versprechen), DSGVO-tauglich,
- * deutscher Ton, klare Handlungsaufforderung.
+ * v1.1: Echte, veroeffentlichte Kurse der Community werden als Kontext
+ * mitgegeben. Die KI darf NUR diese echten Kursnamen verwenden und den
+ * passenden echten Kurs-Link einbauen (keine erfundenen Kurse, keine
+ * Platzhalter-Links). Gibt es keine passenden Kurse, wird auf die
+ * Community allgemein verlinkt.
  */
 
 namespace Glulando\Controllers;
@@ -50,15 +52,25 @@ class BulkMailAiController
             Response::error('Es gibt noch keinen Text zum Verbessern.', 422); return;
         }
 
-        // Community-Name fuer persoenlichen Ton.
-        $webapp = $this->db->queryOne("SELECT name FROM webapps WHERE id = ?", [$webappId]);
+        // Community-Name + Subdomain fuer persoenlichen Ton und echte Links.
+        $webapp = $this->db->queryOne(
+            "SELECT name, subdomain FROM webapps WHERE id = ?",
+            [$webappId]
+        );
         $appName = $webapp->name ?? 'unsere Community';
+        $subdomain = trim((string)($webapp->subdomain ?? ''));
+        $baseUrl = $subdomain !== ''
+            ? "https://{$subdomain}.glulando.de"
+            : "https://glulando.de";
+
+        // Echte, veroeffentlichte Kurse als Kontext (gegen Halluzination).
+        $courseContext = $this->buildCourseContext($webappId, $baseUrl);
 
         $typeBrief = $type === 'marketing'
             ? "Es ist eine WERBE-Mail (Angebot/Produkt) an Newsletter-Abonnenten. Wecke Interesse, betone den Nutzen, baue eine klare Handlungsaufforderung ein."
             : "Es ist eine REAKTIVIERUNGS-Mail an bestehende Mitglieder, die laenger nicht aktiv waren. Ziel: sie freundlich zurueck in die Community holen ('Komm zurueck'). Kein Verkaufsdruck.";
 
-        $system = $this->buildSystemPrompt($appName, $typeBrief);
+        $system = $this->buildSystemPrompt($appName, $typeBrief, $courseContext, $baseUrl);
 
         if ($mode === 'generate') {
             $userMsg = "Schreibe eine neue E-Mail.\n\nBriefing / Stichwort des Absenders:\n\"{$briefing}\"\n\n"
@@ -94,9 +106,48 @@ class BulkMailAiController
         ]);
     }
 
-    private function buildSystemPrompt(string $appName, string $typeBrief): string
+    /**
+     * Liefert einen kompakten Textblock mit echten, veroeffentlichten Kursen
+     * und ihren echten Links. Fail-silent: bei Fehler leerer Kontext.
+     */
+    private function buildCourseContext(int $webappId, string $baseUrl): string
     {
-        return "Du bist ein erfahrener deutschsprachiger E-Mail-Copywriter fuer Community- und Coaching-Marketing im DACH-Raum. "
+        try {
+            $rows = $this->db->query(
+                "SELECT title, slug FROM courses
+                 WHERE webapp_id = ? AND status = 'published'
+                   AND title IS NOT NULL AND slug IS NOT NULL
+                 ORDER BY updated_at DESC
+                 LIMIT 15",
+                [$webappId]
+            );
+        } catch (\Throwable $e) {
+            error_log('[BulkMailAi] course context failed: ' . $e->getMessage());
+            return '';
+        }
+
+        if (empty($rows)) {
+            return '';
+        }
+
+        $lines = [];
+        foreach ($rows as $r) {
+            $title = trim((string)($r->title ?? ''));
+            $slug = trim((string)($r->slug ?? ''));
+            if ($title === '' || $slug === '') continue;
+            $lines[] = "- \"{$title}\" -> {$baseUrl}/course/{$slug}";
+        }
+
+        if (empty($lines)) {
+            return '';
+        }
+
+        return implode("\n", $lines);
+    }
+
+    private function buildSystemPrompt(string $appName, string $typeBrief, string $courseContext, string $baseUrl): string
+    {
+        $prompt = "Du bist ein erfahrener deutschsprachiger E-Mail-Copywriter fuer Community- und Coaching-Marketing im DACH-Raum. "
             . "Du schreibst fuer die Community \"{$appName}\".\n\n"
             . "{$typeBrief}\n\n"
             . "REGELN fuer konversionsstarke, zustellbare E-Mails:\n"
@@ -109,7 +160,23 @@ class BulkMailAiController
             . "keine uebertriebenen Geld-/Reichtums-Versprechen, keine Woerter wie 'GRATIS!!!', '100% garantiert', 'Risikofrei'.\n"
             . "- Keine erfundenen Fakten, Zahlen oder Testimonials.\n"
             . "- Die Anrede ('Hallo ...') und der Abmelde-Hinweis werden vom System automatisch ergaenzt — schreibe sie NICHT selbst.\n"
-            . "- Verwende keinen Platzhalter wie [Name]; starte direkt mit dem Inhalt.";
+            . "- Verwende keinen Platzhalter wie [Name]; starte direkt mit dem Inhalt.\n";
+
+        if ($courseContext !== '') {
+            $prompt .= "\nVERFUEGBARE ECHTE KURSE (Name -> echter Link):\n{$courseContext}\n\n"
+                . "WICHTIG zu Kursen und Links:\n"
+                . "- Erfinde NIEMALS einen Kursnamen. Wenn du einen Kurs erwaehnst, nutze AUSSCHLIESSLICH einen Titel exakt aus der Liste oben.\n"
+                . "- Baue immer einen ECHTEN Link ein — entweder den passenden Kurs-Link aus der Liste oder, wenn kein bestimmter Kurs gemeint ist, {$baseUrl} (die Community).\n"
+                . "- Verwende NIEMALS Platzhalter wie [Link], [Link zur Community] oder [Kursname]. Schreibe die echte URL direkt in den Text.\n"
+                . "- Passt das Briefing zu keinem der Kurse, schreibe allgemein ueber die Community und verlinke {$baseUrl}.";
+        } else {
+            $prompt .= "\nWICHTIG zu Links:\n"
+                . "- Erfinde KEINE konkreten Kursnamen.\n"
+                . "- Baue immer den echten Community-Link {$baseUrl} ein.\n"
+                . "- Verwende NIEMALS Platzhalter wie [Link] oder [Link zur Community]. Schreibe die echte URL direkt in den Text.";
+        }
+
+        return $prompt;
     }
 
     /**
