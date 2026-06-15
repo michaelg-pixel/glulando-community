@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Member Course Controller v1.7
+ * glulando.de — Member Course Controller v1.8
+ * v1.8 15.06.2026: + points_unlock_cost in getCourse() (Sales-View zeigt
+ *       Punkte-Freischalt-Button) + in listCourses (Kurskarten-Badge moeglich).
  * v1.7 12.06.2026: + Direktzugriff-Guard fuer plugin-gebundene Kurse.
  *       Ein via wp_plugins.linked_course_id gekoppelter Kurs ist NICHT
  *       einzeln kaufbar und soll auch ueber die Direkt-URL nicht auftauchen.
@@ -40,7 +42,7 @@ class MemberCourseController
         //  - Kurs referenziert + keine Lizenz                         -> ausgeblendet
         $courses = $this->db->query(
             "SELECT c.id, c.title, c.slug, c.description, c.sales_headline,
-                    c.thumbnail_url, c.price, c.digistore_product_id,
+                    c.thumbnail_url, c.price, c.points_unlock_cost, c.digistore_product_id,
                     c.ds24_thankyou_url, c.created_at,
                     (SELECT COUNT(*) FROM course_modules WHERE course_id = c.id) AS module_count,
                     (SELECT COUNT(*) FROM course_videos WHERE course_id = c.id) AS lesson_count,
@@ -92,7 +94,8 @@ class MemberCourseController
 
         $course = $this->db->queryOne(
             "SELECT id, title, slug, description, sales_headline, sales_bullets,
-                    thumbnail_url, price, digistore_product_id, ds24_thankyou_url, created_at
+                    thumbnail_url, price, points_unlock_cost, digistore_product_id,
+                    ds24_thankyou_url, created_at
              FROM courses WHERE webapp_id = ? AND slug = ? AND status = 'published'",
             [$wid, $slug]
         );
@@ -114,6 +117,11 @@ class MemberCourseController
         }
 
         $course->has_access = $enrollment !== null || $this->isAdmin();
+
+        // v1.8: Punktestand des Members fuer den Freischalt-Button mitliefern,
+        // damit die Sales-View "Du hast X / benoetigt Y" anzeigen kann.
+        $course->points_unlock_cost = (int)($course->points_unlock_cost ?? 0);
+        $course->user_points = $course->points_unlock_cost > 0 ? $this->userBalance($wid, $uid) : 0;
 
         $modules = $this->db->query(
             "SELECT id, title, sort_order,
@@ -330,6 +338,24 @@ class MemberCourseController
     // ───────────────────────────────────────────────────────────────
     // Helpers
     // ───────────────────────────────────────────────────────────────
+
+    /**
+     * v1.8: Live-Punktestand des Members (gleiche Aggregation wie
+     * GamificationService::getProfile). Fail-safe -> 0 bei Fehler.
+     */
+    private function userBalance(int $wid, int $uid): int
+    {
+        try {
+            $row = $this->db->queryOne(
+                "SELECT COALESCE(SUM(CASE WHEN type IN ('earn','admin','refund') THEN points ELSE -points END), 0) AS total
+                 FROM gamification_points WHERE user_id = ? AND webapp_id = ?",
+                [$uid, $wid]
+            );
+            return (int)($row->total ?? 0);
+        } catch (\Throwable $e) {
+            return 0;
+        }
+    }
 
     /**
      * v1.7: Ist dieser Kurs an ein Plugin gekoppelt (linked_course_id) UND
