@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Member Course Routes v2.4
+ * glulando.de — Member Course Routes v2.5
+ * v2.5 15.06.2026: + POST /courses/{slug}/redeem-points (Kurs per Punkten freischalten)
  * v2.4 17.05.2026: + Platform-Course-Endpoints (globale Kurse von Plattform)
  *      GET /courses/platform           (Liste sichtbarer Platform-Kurse)
  *      GET /courses/platform/{id}      (Detail eines Platform-Kurses)
@@ -36,6 +37,7 @@ return function ($router) {
         $r->get('/courses/{slug}',           [MemberCourseController::class, 'getCourse']);
         $r->get('/courses/{slug}/player',    [MemberCourseController::class, 'getPlayer']);
         $r->post('/courses/{slug}/enroll',   [MemberCourseEnrollController::class, 'enrollFree']);
+        $r->post('/courses/{slug}/redeem-points', [MemberCourseEnrollController::class, 'redeemPoints']);
         $r->post('/courses/{slug}/certificate', [CourseCertificateController::class, 'issueForMember']);
     }, [new AuthMiddleware()]);
 };
