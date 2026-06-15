@@ -1,17 +1,22 @@
 <?php
 /**
- * glulando.de — Member Course Enroll Controller v1.0
+ * glulando.de — Member Course Enroll Controller v1.1
+ * v1.1 15.06.2026: + redeemPoints() — Kurs per Gamification-Punkten freischalten.
+ *       Prueft courses.points_unlock_cost, zieht Punkte ab (type='spend'),
+ *       legt course_enrollments mit source='points' an (dauerhaft).
+ *       Analog zu SpacePaymentService::unlockByPoints.
+ * v1.0: Self-Service Enrollment fuer GRATIS-Kurse (price = 0, kein DS24-Produkt).
  *
- * Self-Service Enrollment fuer GRATIS-Kurse (price = 0, kein DS24-Produkt).
- * Bezahlte Kurse laufen weiterhin ueber Digistore24-IPN.
- *
- * Route: POST /api/v1/courses/{slug}/enroll
+ * Routes:
+ *   POST /api/v1/courses/{slug}/enroll          (Gratis)
+ *   POST /api/v1/courses/{slug}/redeem-points   (Punkte-Eintausch)
  */
 
 namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
+use Glulando\Services\GamificationService;
 
 class MemberCourseEnrollController
 {
@@ -67,6 +72,90 @@ class MemberCourseEnrollController
         );
 
         Response::success(['enrolled' => true], 'Erfolgreich eingeschrieben');
+    }
+
+    /**
+     * v1.1: Kurs mit Gamification-Punkten freischalten.
+     * POST /api/v1/courses/{slug}/redeem-points
+     */
+    public function redeemPoints(array $params): void
+    {
+        $wid  = $this->wid();
+        $uid  = $this->uid();
+        $slug = trim((string)($params['slug'] ?? ''));
+        if ($slug === '') { Response::error('Slug fehlt', 400); return; }
+
+        $course = $this->db->queryOne(
+            "SELECT id, title, points_unlock_cost
+             FROM courses
+             WHERE webapp_id = ? AND slug = ? AND status = 'published'",
+            [$wid, $slug]
+        );
+        if (!$course) { Response::error('Kurs nicht gefunden', 404); return; }
+
+        $cost = (int)($course->points_unlock_cost ?? 0);
+        if ($cost <= 0) {
+            Response::error('Dieser Kurs ist nicht \u{00FC}ber Punkte freischaltbar.', 422);
+            return;
+        }
+
+        // Bereits aktiv eingeschrieben? -> idempotent
+        $existing = $this->db->queryOne(
+            "SELECT id, status FROM course_enrollments
+             WHERE user_id = ? AND course_id = ? LIMIT 1",
+            [$uid, (int)$course->id]
+        );
+        if ($existing && (string)$existing->status === 'active') {
+            Response::error('Du hast diesen Kurs bereits.', 409);
+            return;
+        }
+
+        // Punktestand via GamificationService (live aggregiert)
+        $gam = new GamificationService();
+        $profile = $gam->getProfile($wid, $uid);
+        $balance = (int)($profile['balance'] ?? 0);
+        if ($balance < $cost) {
+            Response::error(
+                "Nicht genug Punkte. Du hast {$balance}, ben\u{00F6}tigt werden {$cost}.",
+                402,
+                ['balance' => $balance, 'required' => $cost]
+            );
+            return;
+        }
+
+        // Punkte abziehen (type='spend')
+        $this->db->insert(
+            "INSERT INTO gamification_points
+                (webapp_id, user_id, points, type, reason, reference_type, reference_id)
+             VALUES (?, ?, ?, 'spend', ?, 'course_unlock', ?)",
+            [$wid, $uid, $cost, "Kurs freigeschaltet: {$course->title}", (int)$course->id]
+        );
+        $gam->updateLevel($wid, $uid);
+
+        // Enrollment aktivieren (dauerhaft, source='points')
+        if ($existing) {
+            $this->db->execute(
+                "UPDATE course_enrollments
+                 SET status = 'active', source = 'points', enrolled_at = NOW()
+                 WHERE id = ?",
+                [(int)$existing->id]
+            );
+        } else {
+            $this->db->execute(
+                "INSERT INTO course_enrollments
+                    (user_id, course_id, webapp_id, source, status, enrolled_at, created_at)
+                 VALUES (?, ?, ?, 'points', 'active', NOW(), NOW())",
+                [$uid, (int)$course->id, $wid]
+            );
+        }
+
+        error_log("[MemberCourseEnroll] Punkte-Eintausch: User {$uid} \u{2192} Kurs {$course->id} (-{$cost} Pkt)");
+
+        Response::success([
+            'enrolled'     => true,
+            'points_spent' => $cost,
+            'remaining'    => $balance - $cost,
+        ], 'Kurs freigeschaltet');
     }
 
     private function wid(): int
