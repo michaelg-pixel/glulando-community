@@ -1,6 +1,11 @@
 /**
- * member-course-detail-redesign.js v1.5
+ * member-course-detail-redesign.js v1.6
  *
+ * v1.6: BUGFIX Punkte-Kurs galt als gratis. Ein Kurs mit points_unlock_cost>0
+ *   ist NICHT kostenlos: isFree schliesst jetzt Punkte-Kurse aus, der grüne
+ *   "kostenlos starten"-Button wird unterdrückt, Preis-Label zeigt "Mit Punkten"
+ *   statt "Kostenlos", und der Punkte-Block ist der primäre CTA wenn kein Preis
+ *   existiert. Verhindert, dass Member den Kurs ohne Einlösen mitnehmen.
  * v1.5: + Punkte-Freischaltung (points_unlock_cost). Wenn gesetzt, zeigt die
  *   Sales-View zusaetzlich zum Kauf-Button einen "Mit X Punkten freischalten"-
  *   Button (Alternative zum Kauf). Genug Punkte -> POST /courses/{slug}/redeem-points,
@@ -293,15 +298,20 @@
         const lessonTotal = mods.reduce((s,m)=>s+(parseInt(m.lesson_count,10)||0),0);
         const price = parseFloat(c.price) || 0;
         const hasDs24 = !!(c.digistore_product_id && String(c.digistore_product_id).trim() !== '');
-        const isFree = price <= 0 && !hasDs24;
-        const checkoutUrl = hasDs24 ? 'https://www.digistore24.com/product/'+encodeURIComponent(c.digistore_product_id) : null;
-        const priceTxt = price > 0 ? price.toLocaleString('de-DE',{style:'currency',currency:'EUR'}) : 'Kostenlos';
 
-        // v1.5: Punkte-Freischaltung
+        // Punkte-Freischaltung (vor isFree, da isFree davon abhaengt)
         const pointsCost = parseInt(c.points_unlock_cost, 10) || 0;
         const userPoints = parseInt(c.user_points, 10) || 0;
         const pointsEnabled = pointsCost > 0;
         const canAfford = pointsEnabled && userPoints >= pointsCost;
+
+        // v1.6: Ein Punkte-Kurs ist NICHT gratis. Nur ohne Preis, ohne DS24 UND
+        // ohne Punkte-Kosten ist ein Kurs wirklich kostenlos.
+        const isFree = price <= 0 && !hasDs24 && !pointsEnabled;
+        const checkoutUrl = hasDs24 ? 'https://www.digistore24.com/product/'+encodeURIComponent(c.digistore_product_id) : null;
+        const priceTxt = price > 0
+            ? price.toLocaleString('de-DE',{style:'currency',currency:'EUR'})
+            : (pointsEnabled ? '⭐ Mit Punkten' : 'Kostenlos');
 
         try { Layout.setTitle(c.title); } catch(e){}
 
@@ -318,20 +328,24 @@
             : '';
 
         // Haupt-CTA (Kauf bzw. Gratis-Start)
-        let ctaBtn;
+        let ctaBtn = '';
         if (isFree) {
             ctaBtn = '<button id="cr-enroll" style="display:block;width:100%;padding:16px;background:'+C.primary+';color:#fff;border:0;border-radius:12px;font-weight:700;font-size:16px;cursor:pointer;box-shadow:0 4px 16px rgba(16,185,129,.35);font-family:inherit">🚀 Jetzt kostenlos starten</button>'
                 + '<p style="font-size:12px;color:'+C.muted+';margin:10px 0 0;text-align:center">Sofortiger Zugriff · Keine Zahlung</p>';
         } else if (checkoutUrl) {
             ctaBtn = '<a href="'+esc(checkoutUrl)+'" target="_blank" rel="noopener" style="display:block;padding:16px;background:'+C.primary+';color:#fff;border-radius:12px;text-decoration:none;font-weight:700;font-size:16px;text-align:center;box-shadow:0 4px 16px rgba(16,185,129,.35)">🎁 Jetzt kaufen →</a>'
                 + '<p style="font-size:12px;color:'+C.muted+';margin:10px 0 0;text-align:center">Sicheres Bezahlen über Digistore24</p>';
-        } else {
+        } else if (!pointsEnabled) {
+            // v1.6: Nur wenn es auch keinen Punkte-Weg gibt -> "nicht buchbar".
             ctaBtn = '<p style="color:'+C.muted+';margin:0;text-align:center;font-size:14px">Kurs derzeit nicht buchbar</p>';
         }
+        // Bei reinem Punkte-Kurs bleibt ctaBtn leer -> der Punkte-Block ist der CTA.
 
-        // v1.5: Punkte-Block (Alternative zum Kauf). Nur wenn nicht gratis.
+        // v1.6: Punkte-Block. Bei Kauf-Kurs = Alternative ("oder mit Punkten"),
+        // bei reinem Punkte-Kurs = primaerer CTA (ohne Trennlinie/Vorspann).
         let pointsBlock = '';
-        if (pointsEnabled && !isFree) {
+        if (pointsEnabled) {
+            const hasMainCta = !!ctaBtn;
             const btnStyle = 'display:block;width:100%;padding:15px;border-radius:12px;font-weight:700;font-size:15px;font-family:inherit;text-align:center;border:2px solid '+C.points+';';
             let pBtn, pHint;
             if (canAfford) {
@@ -342,8 +356,10 @@
                 pBtn = '<button disabled style="'+btnStyle+'background:#f3f0ff;color:'+C.points+';opacity:.7;cursor:not-allowed">⭐ Dir fehlen noch '+miss+' Punkte</button>';
                 pHint = 'Dein Punktestand: <strong style="color:'+C.text+'">'+userPoints+'</strong> / '+pointsCost+' Punkte';
             }
-            pointsBlock = '<div style="margin-top:14px;padding-top:14px;border-top:1px dashed '+C.border+'">'
-                + '<div style="text-align:center;font-size:11px;color:'+C.muted+';text-transform:uppercase;letter-spacing:.5px;font-weight:600;margin-bottom:10px">oder mit Punkten</div>'
+            const lead = hasMainCta
+                ? '<div style="margin-top:14px;padding-top:14px;border-top:1px dashed '+C.border+'"><div style="text-align:center;font-size:11px;color:'+C.muted+';text-transform:uppercase;letter-spacing:.5px;font-weight:600;margin-bottom:10px">oder mit Punkten</div>'
+                : '<div>';
+            pointsBlock = lead
                 + pBtn
                 + '<p style="font-size:12px;color:'+C.muted+';margin:10px 0 0;text-align:center">'+pHint+'</p>'
                 + '</div>';
