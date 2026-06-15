@@ -14,7 +14,8 @@
  *
  * Optional:
  *   --webapp=ID    Ziel-Webapp (default: 1)
- *   --share=0|1    share_with_tenant (default: 1)
+ *   --share=0|1    share_with_tenant (default: 1) — 1 = alle Tenant-Admins
+ *                  duerfen ueber diesen Bunny hochladen (Plattform-Default)
  *   --force        überschreibt bestehenden Eintrag
  */
 
@@ -136,18 +137,17 @@ if ($code === 200) {
     exit(2);
 }
 
-// BunnyService aus DB laden + verifizieren
-echo "\n--- TEST: BunnyService::fromWebApp() ---\n";
-$svc = \Glulando\Services\BunnyService::fromWebApp($webappId);
-if ($svc) {
-    echo "[OK] BunnyService kann erfolgreich aus DB geladen werden.\n";
+// Verifizieren, dass IntegrationKeyHelper den Key wieder herausgibt.
+echo "\n--- TEST: IntegrationKeyHelper ---\n";
+\Glulando\Services\IntegrationKeyHelper::clearCache();
+$check = \Glulando\Services\IntegrationKeyHelper::getKeySafe('bunny', $webappId);
+$cfg   = \Glulando\Services\IntegrationKeyHelper::getConfig('bunny', $webappId);
+if ($check !== '' && !empty($cfg['library_id'])) {
+    echo "[OK] Key + library_id ({$cfg['library_id']}) erfolgreich aus DB ladbar.\n";
 } else {
-    echo "[FEHLER] BunnyService::fromWebApp() returnt null. Cache-Problem?\n";
-    \Glulando\Services\IntegrationKeyHelper::clearCache();
-    $svc = \Glulando\Services\BunnyService::fromWebApp($webappId);
-    echo $svc ? "[OK] Nach Cache-Clear: erfolgreich.\n" : "[FEHLER] Auch nach Clear fehlgeschlagen.\n";
+    echo "[WARN] IntegrationKeyHelper liefert keinen Key/Library. Cache-Problem?\n";
 }
 
 echo "\n=== SETUP FERTIG ===\n";
 echo "Bunny.net ist jetzt für WebApp {$webappId} aktiv.\n";
-echo "Video-Renders sollten wieder funktionieren.\n";
+echo "Admins koennen Kurs-Videos jetzt direkt im Lektion-Editor hochladen.\n";
