@@ -1,5 +1,5 @@
 /**
- * member-wa-space-course-type.js v1.3
+ * member-wa-space-course-type.js v1.4
  *
  * Hooks in WaContent.open NACH member-wa-space-feed.js.
  * Wenn ein Space vom Typ "course" geöffnet wird → rendert
@@ -9,6 +9,9 @@
  *   - has_access → Router.go('/courses/{slug}/learn')  (Player existiert)
  *   - sonst      → Router.go('/courses/{slug}')        (Detail/Kauf existiert)
  *
+ * v1.4 Fix: Punkte-Kurse (points_unlock_cost > 0) zeigen "⭐ N Punkte" + lila
+ *   PUNKTE-Badge statt irrefuehrendem "KOSTENLOS". isFree schliesst Punkte-Kurse
+ *   aus. Behebt, dass Punkte-Kurse im Kurs-Space als gratis erschienen.
  * v1.3 Fixes:
  *   - Kostenlos-Badge auch bei zugänglichen freien Kursen (neben MEIN KURS)
  *   - Zurück-Pfeil führt zur Spaces-Übersicht (WaDash.switchSection 'channels')
@@ -163,24 +166,33 @@ function draw() {
 function card(c) {
     var pct = parseInt(c.progress_pct || 0, 10);
     var price = parseFloat(c.price) || 0;
-    var isFree = price <= 0;
+    var pointsCost = parseInt(c.points_unlock_cost, 10) || 0;
+    // v1.4: Punkte-Kurs ist NICHT gratis.
+    var isFree = price <= 0 && pointsCost <= 0;
     // 16:9 Cover, ganzes Bild sichtbar (kein Crop), transparenter Hintergrund.
     var thumb = c.thumbnail_url
         ? '<div style="width:100%;aspect-ratio:16/9;background:transparent;display:flex;align-items:center;justify-content:center;overflow:hidden">' +
             '<img src="' + H.esc(c.thumbnail_url) + '" loading="lazy" style="width:100%;height:100%;object-fit:contain;display:block">' +
           '</div>'
         : '<div style="width:100%;aspect-ratio:16/9;background:linear-gradient(135deg,#00a884,#0ea5e9);display:flex;align-items:center;justify-content:center;font-size:34px">🎓</div>';
-    // Badges: MEIN KURS (oben links) + KOSTENLOS (oben rechts) ggf. beide
+    // Badges: MEIN KURS (oben links) + KOSTENLOS/PUNKTE (oben rechts) ggf. beide
     var badges = '';
     if (c.has_access) {
         badges += '<span style="position:absolute;top:8px;left:8px;background:#00a884;color:#fff;padding:3px 8px;border-radius:10px;font-size:10px;font-weight:600">✓ MEIN KURS</span>';
     }
-    if (isFree) {
+    if (!c.has_access && pointsCost > 0) {
+        badges += '<span style="position:absolute;top:8px;right:8px;background:#7c3aed;color:#fff;padding:3px 8px;border-radius:10px;font-size:10px;font-weight:600">⭐ PUNKTE</span>';
+    } else if (isFree) {
         badges += '<span style="position:absolute;top:8px;right:8px;background:#0ea5e9;color:#fff;padding:3px 8px;border-radius:10px;font-size:10px;font-weight:600">KOSTENLOS</span>';
     }
-    var priceStr = isFree
-        ? '<strong style="color:#00a884;font-size:13px">Kostenlos</strong>'
-        : '<strong style="font-size:14px">' + price.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' }) + '</strong>';
+    var priceStr;
+    if (price > 0) {
+        priceStr = '<strong style="font-size:14px">' + price.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' }) + '</strong>';
+    } else if (pointsCost > 0) {
+        priceStr = '<strong style="color:#7c3aed;font-size:13px">⭐ ' + pointsCost + ' Punkte</strong>';
+    } else {
+        priceStr = '<strong style="color:#00a884;font-size:13px">Kostenlos</strong>';
+    }
 
     var foot = c.has_access
         ? '<div style="margin-top:8px">' +
