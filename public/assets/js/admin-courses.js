@@ -1,5 +1,5 @@
 /**
- * glulando — Admin Courses v1.7
+ * glulando — Admin Courses v1.8
  *
  * Verwaltung von Videokursen + Bundles fuer Admins.
  * Gating: video_courses Add-On (DS24-Produkt 75457, 777€).
@@ -9,6 +9,9 @@
  * Detail-Editor: /admin/courses/{id}/edit  → admin-course-editor.js
  * Mobile-optimiert
  *
+ * v1.8 (Jun 2026): + "Mit Punkten freischalten" (points_unlock_cost) im
+ *                  Einstellungen-Modal. 0 = aus. Member koennen den Kurs dann
+ *                  alternativ mit gesammelten Gamification-Punkten freischalten.
  * v1.7 (Jun 2026): FIX Email-Platzhalter [CUSTOMER_EMAIL] statt [EMAIL] (DS24-Syntax).
  *                  v1.6 haengte &email=[CUSTOMER_EMAIL] an
  *                  (race-fester Fallback im CourseThankYouController v1.7,
@@ -141,6 +144,9 @@ Router.add('/admin/courses', async function PageAdminCourses(_, el) {
         const statusBadge = c.status === 'published'
             ? '<span style="background:var(--success);color:#fff;padding:2px 8px;border-radius:10px;font-size:11px">● Live</span>'
             : '<span style="background:var(--bg-secondary);padding:2px 8px;border-radius:10px;font-size:11px">Entwurf</span>';
+        const pointsBadge = (parseInt(c.points_unlock_cost, 10) || 0) > 0
+            ? `<span style="background:#ede9fe;color:#7c3aed;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:600">⭐ ${parseInt(c.points_unlock_cost, 10)} Pkt</span>`
+            : '';
         const thumb = c.thumbnail_url
             ? `<img src="${H.esc(c.thumbnail_url)}" alt="" style="width:100%;height:140px;object-fit:contain;background:#f8fafc;border-radius:8px 8px 0 0;display:block">`
             : `<div style="width:100%;height:140px;background:linear-gradient(135deg,var(--primary),#8b5cf6);border-radius:8px 8px 0 0;display:flex;align-items:center;justify-content:center;font-size:32px">🎓</div>`;
@@ -149,7 +155,7 @@ Router.add('/admin/courses', async function PageAdminCourses(_, el) {
             <div class="card-body" style="padding:12px 14px">
                 <div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:6px;flex-wrap:wrap">
                     <strong style="font-size:14px;line-height:1.3">${H.esc(c.title || 'Ohne Titel')}</strong>
-                    ${statusBadge}
+                    <div style="display:flex;gap:4px;flex-wrap:wrap">${pointsBadge}${statusBadge}</div>
                 </div>
                 <div style="font-size:13px;margin-bottom:8px;color:var(--text-muted)">
                     ${c.price > 0 ? `<strong style="color:var(--text)">${formatPrice(c.price)}</strong> · ` : ''}
@@ -243,6 +249,12 @@ Router.add('/admin/courses', async function PageAdminCourses(_, el) {
                 <div class="form-group"><label class="form-label">DS24 Produkt-ID</label>
                     <input class="form-input" id="cm-ds24" value="${H.esc(item?.digistore_product_id || '')}" placeholder="z.B. 12345"></div>
             </div>
+            <div class="form-group" style="background:var(--bg-secondary);border:1px solid var(--border);border-radius:8px;padding:12px">
+                <label class="form-label" style="display:flex;align-items:center;gap:6px;margin-bottom:4px">⭐ Mit Punkten freischalten</label>
+                <p class="text-xs text-muted" style="margin:0 0 8px">Member können den Kurs alternativ mit gesammelten Punkten freischalten. <strong>0 = aus.</strong></p>
+                <input class="form-input" type="number" min="0" step="1" id="cm-points" value="${parseInt(item?.points_unlock_cost, 10) || 0}" placeholder="z.B. 500">
+                <p class="text-xs text-muted" style="margin:4px 0 0">Benötigte Punkte (z.B. 500). Zugang ist dauerhaft.</p>
+            </div>
             ${thankUrlBlock(item?.slug, item?.ds24_thankyou_url, 'cm-thank')}
             ${isEdit ? `<div class="form-group"><label class="form-label">Status</label>
                 <select class="form-input" id="cm-status">
@@ -266,6 +278,7 @@ Router.add('/admin/courses', async function PageAdminCourses(_, el) {
                 sales_bullets: bulletsArr,
                 thumbnail_url: document.getElementById('cm-thumb').value.trim(),
                 price: parseFloat(document.getElementById('cm-price').value) || 0,
+                points_unlock_cost: Math.max(0, parseInt(document.getElementById('cm-points').value, 10) || 0),
                 digistore_product_id: document.getElementById('cm-ds24').value.trim(),
                 ds24_thankyou_url: document.getElementById('cm-thank').value.trim(),
             };
