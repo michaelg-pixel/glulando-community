@@ -9,6 +9,7 @@
  * v1.2 12.06.2026: Digistore24 Promocode-Script (Produkt 700807) eingebunden.
  * v1.3 15.06.2026: DS24-Compliance — "keine Folgekosten" -> "kein Abo" (Zusage dauerhaften Zugangs vermeiden).
  * v1.4 15.06.2026: CTA-URL um Voucher-Parameter ?voucher=memberpilotraba erweitert.
+ * v1.5 15.06.2026: Exit-Intent-Popup (_exit-popup-mp.php) eingebunden -> Community-Conversion.
  */
 $meta = [
   'title'       => 'MemberPilot &mdash; Kompletter Kursbereich f&uuml;r WordPress &middot; geschenkt statt 199&euro;/Jahr',
@@ -240,4 +241,5 @@ footer:not(.mp-mini-footer){display:none!important}
 digistorePromocode( { "product_id": 700807, "adjust_domain": true } );
 </script>
 
+<?php require __DIR__.'/_exit-popup-mp.php'; ?>
 <?php require __DIR__.'/_layout-end.php'; ?>
