@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Admin Course Controller v1.3
+ * glulando.de — Admin Course Controller v1.4
+ * v1.4: + points_unlock_cost (Kurs per Gamification-Punkten freischaltbar).
+ *       0 = aus. Wird in create/update gespeichert + in listCourses/courseDetail
+ *       ausgeliefert, damit der Editor das Feld vorbelegen kann.
  * v1.3: + resource_id/resource_name an Lektionen (Admin haengt PDF/Datei an Lektion).
  *       Nutzt vorhandenes Resource-System (PdfResourceController::upload -> /resources/{id}).
  * v1.2: + fixed_unlock_date Support fuer drip_type='fixed_date'
@@ -53,7 +56,7 @@ class AdminCourseController
 
         $courses = $this->db->query(
             "SELECT id, title, slug, description, sales_headline, thumbnail_url,
-                    price, digistore_product_id, ds24_thankyou_url, status,
+                    price, points_unlock_cost, digistore_product_id, ds24_thankyou_url, status,
                     sort_order, created_at,
                     (SELECT COUNT(*) FROM course_enrollments
                      WHERE course_id = c.id AND status = 'active') AS enrollment_count,
@@ -83,7 +86,7 @@ class AdminCourseController
 
         $course = $this->db->queryOne(
             "SELECT id, title, slug, description, sales_headline, sales_bullets,
-                    thumbnail_url, price, digistore_product_id, ds24_thankyou_url,
+                    thumbnail_url, price, points_unlock_cost, digistore_product_id, ds24_thankyou_url,
                     status, created_at
              FROM courses WHERE id = ?",
             [$id]
@@ -125,9 +128,9 @@ class AdminCourseController
         $id = $this->db->insert(
             "INSERT INTO courses
                 (webapp_id, title, slug, description, sales_headline, sales_bullets,
-                 thumbnail_url, price, digistore_product_id, ds24_thankyou_url,
+                 thumbnail_url, price, points_unlock_cost, digistore_product_id, ds24_thankyou_url,
                  payment_provider, status, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'digistore', 'draft', NOW())",
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'digistore', 'draft', NOW())",
             [
                 $wid,
                 trim($in['title']),
@@ -137,6 +140,7 @@ class AdminCourseController
                 isset($in['sales_bullets']) ? json_encode($in['sales_bullets']) : null,
                 trim((string)($in['thumbnail_url'] ?? '')),
                 (float)($in['price'] ?? 0),
+                max(0, (int)($in['points_unlock_cost'] ?? 0)),
                 trim((string)($in['digistore_product_id'] ?? '')),
                 trim((string)($in['ds24_thankyou_url'] ?? '')),
             ]
@@ -153,13 +157,14 @@ class AdminCourseController
 
         $in = $this->json();
         $allowed = ['title','description','sales_headline','sales_bullets','thumbnail_url',
-                    'price','digistore_product_id','ds24_thankyou_url','status','sort_order'];
+                    'price','points_unlock_cost','digistore_product_id','ds24_thankyou_url','status','sort_order'];
         $set = []; $vals = [];
         foreach ($allowed as $k) {
             if (!array_key_exists($k, $in)) continue;
             $v = $in[$k];
             if ($k === 'sales_bullets') $v = json_encode($v);
             elseif ($k === 'price') $v = (float)$v;
+            elseif ($k === 'points_unlock_cost') $v = max(0, (int)$v);
             elseif ($k === 'sort_order') $v = (int)$v;
             elseif ($k === 'status') {
                 if (!in_array($v, ['draft','published'], true)) continue;
