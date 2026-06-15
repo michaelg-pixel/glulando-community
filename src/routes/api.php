@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Route Loader v10.26 (Lite)
+ * glulando.de — Route Loader v10.27 (Lite)
+ * v10.27 15.06.2026: + routes-admin-bunny-upload.php (Admin laedt Kurs-Videos
+ *         direkt zu Bunny hoch; TUS-Signatur-Endpoint fuer Direct-Upload).
  * v10.26 15.06.2026: + routes-video-heartbeat.php (Member meldet Watch-Sekunden
  *         pro Video -> Bunny-Traffic-Schaetzung pro Tenant; SuperAdmin-Kosten).
  * v10.25 23.05.2026: + routes-superadmin-seo.php (SEO-Leadgen-Steuerung:
@@ -110,6 +112,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-admin-affiliate-sales.php')($router);
     (require $dir . '/routes-admin-own-offers.php')($router);
     (require $dir . '/routes-admin-courses.php')($router);
+    (require $dir . '/routes-admin-bunny-upload.php')($router); // v10.27
     (require $dir . '/routes-admin-audit-pdf.php')($router);
     (require $dir . '/routes-admin-platform-support.php')($router);
     (require $dir . '/routes-admin-compliance.php')($router);
