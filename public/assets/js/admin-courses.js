@@ -1,5 +1,5 @@
 /**
- * glulando — Admin Courses v1.8
+ * glulando — Admin Courses v1.9
  *
  * Verwaltung von Videokursen + Bundles fuer Admins.
  * Gating: video_courses Add-On (DS24-Produkt 75457, 777€).
@@ -9,6 +9,10 @@
  * Detail-Editor: /admin/courses/{id}/edit  → admin-course-editor.js
  * Mobile-optimiert
  *
+ * v1.9 (Jun 2026): + Kategorien. Kurse koennen einer frei waehlbaren Kategorie
+ *                  zugeordnet werden (Feld im Einstellungen-Modal mit Vorschlags-
+ *                  Liste bereits genutzter Kategorien). Die Kursliste wird nach
+ *                  Kategorie gruppiert dargestellt; "Ohne Kategorie" am Ende.
  * v1.8 (Jun 2026): + "Mit Punkten freischalten" (points_unlock_cost) im
  *                  Einstellungen-Modal. 0 = aus. Member koennen den Kurs dann
  *                  alternativ mit gesammelten Gamification-Punkten freischalten.
@@ -59,11 +63,19 @@ Router.add('/admin/courses', async function PageAdminCourses(_, el) {
         return url;
     };
 
+    // v1.9: bereits genutzte Kategorien sammeln (für Vorschlagsliste im Modal)
+    let knownCategories = [];
+
     const render = async () => {
         el.innerHTML = '<div class="skeleton" style="height:400px"></div>';
         const res = await API.get('/admin/courses');
         const courses = res?.courses || [];
         const bundles = res?.bundles || [];
+
+        // v1.9: Kategorien einsammeln + Kurse gruppieren
+        knownCategories = [...new Set(courses
+            .map(c => (c.category || '').trim())
+            .filter(Boolean))].sort((a, b) => a.localeCompare(b, 'de'));
 
         el.innerHTML = `
         <div style="max-width:980px;margin:0 auto;padding:0 16px;">
@@ -76,11 +88,7 @@ Router.add('/admin/courses', async function PageAdminCourses(_, el) {
             </div>
 
             <div id="c-list" style="margin-bottom:32px">
-                ${courses.length === 0 ? renderEmpty('kurs') : `
-                    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px">
-                        ${courses.map(renderCourseCard).join('')}
-                    </div>
-                `}
+                ${courses.length === 0 ? renderEmpty('kurs') : renderGroupedCourses(courses)}
             </div>
 
             <div class="flex justify-between items-center mb-3" style="flex-wrap:wrap;gap:8px;margin-top:24px">
@@ -131,6 +139,41 @@ Router.add('/admin/courses', async function PageAdminCourses(_, el) {
         });
     };
 
+    // v1.9: Kurse nach Kategorie gruppiert rendern. Kurse ohne Kategorie zuletzt.
+    function renderGroupedCourses(courses) {
+        const groups = new Map();
+        for (const c of courses) {
+            const key = (c.category || '').trim();
+            if (!groups.has(key)) groups.set(key, []);
+            groups.get(key).push(c);
+        }
+        // benannte Kategorien alphabetisch, "ohne" ans Ende
+        const named = [...groups.keys()].filter(Boolean).sort((a, b) => a.localeCompare(b, 'de'));
+        const order = [...named];
+        if (groups.has('')) order.push('');
+
+        // Wenn alles in einer (leeren) Kategorie liegt → keine Überschrift, normales Grid
+        if (named.length === 0) {
+            return `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px">
+                ${courses.map(renderCourseCard).join('')}
+            </div>`;
+        }
+
+        return order.map(key => {
+            const list = groups.get(key);
+            const label = key || 'Ohne Kategorie';
+            return `<div style="margin-bottom:20px">
+                <div style="display:flex;align-items:center;gap:8px;margin:0 0 10px">
+                    <h2 style="margin:0;font-size:15px;font-weight:700">${key ? '📁 ' : '📂 '}${H.esc(label)}</h2>
+                    <span class="text-xs text-muted">${list.length}</span>
+                </div>
+                <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px">
+                    ${list.map(renderCourseCard).join('')}
+                </div>
+            </div>`;
+        }).join('');
+    }
+
     function renderEmpty(type) {
         const isCourse = type === 'kurs';
         return `<div class="card"><div class="card-body" style="text-align:center;padding:32px 16px">
@@ -163,7 +206,7 @@ Router.add('/admin/courses', async function PageAdminCourses(_, el) {
                 </div>
                 <div style="display:flex;gap:4px;flex-wrap:wrap">
                     <button class="btn btn-primary c-edit" data-id="${c.id}" style="flex:1;min-width:90px;padding:6px 8px;font-size:12px" title="Module + Lektionen bearbeiten">📚 Inhalte</button>
-                    <button class="btn btn-ghost c-meta" data-id="${c.id}" style="padding:6px 8px;font-size:12px" title="Einstellungen (Titel, Preis, Cover, DS24)">⚙️</button>
+                    <button class="btn btn-ghost c-meta" data-id="${c.id}" style="padding:6px 8px;font-size:12px" title="Einstellungen (Titel, Preis, Cover, Kategorie, DS24)">⚙️</button>
                     <button class="btn btn-ghost c-del" data-id="${c.id}" style="padding:6px 8px;font-size:12px" title="Kurs löschen">🗑️</button>
                 </div>
             </div>
@@ -231,10 +274,15 @@ Router.add('/admin/courses', async function PageAdminCourses(_, el) {
     function openCourseModal(item = null) {
         const isEdit = !!item;
         const bullets = item?.sales_bullets ? (typeof item.sales_bullets === 'string' ? JSON.parse(item.sales_bullets) : item.sales_bullets) : [];
+        // v1.9: Vorschlagsliste aus bereits genutzten Kategorien
+        const catOptions = (knownCategories || []).map(c => `<option value="${H.esc(c)}"></option>`).join('');
         const m = makeModal(`
             <h3 style="margin:0 0 12px">${isEdit ? '⚙️ Einstellungen' : '＋ Neuer Kurs'}</h3>
             <div class="form-group"><label class="form-label">Titel *</label>
                 <input class="form-input" id="cm-title" value="${H.esc(item?.title || '')}" placeholder="z.B. Online-Business für Einsteiger" maxlength="255"></div>
+            <div class="form-group"><label class="form-label">📁 Kategorie <span class="text-xs text-muted">(zum Ordnen – frei wählbar, leer = ohne)</span></label>
+                <input class="form-input" id="cm-category" list="cm-category-list" value="${H.esc(item?.category || '')}" placeholder="z.B. Marketing, Mindset, Finanzen" maxlength="100">
+                <datalist id="cm-category-list">${catOptions}</datalist></div>
             <div class="form-group"><label class="form-label">Verkaufs-Headline</label>
                 <input class="form-input" id="cm-headline" value="${H.esc(item?.sales_headline || '')}" placeholder="z.B. In 30 Tagen zum ersten Kunden" maxlength="255"></div>
             <div class="form-group"><label class="form-label">Beschreibung / Verkaufstext</label>
@@ -273,6 +321,7 @@ Router.add('/admin/courses', async function PageAdminCourses(_, el) {
             const bulletsArr = document.getElementById('cm-bullets').value.split('\n').map(s => s.trim()).filter(Boolean);
             const payload = {
                 title: document.getElementById('cm-title').value.trim(),
+                category: document.getElementById('cm-category').value.trim(),
                 sales_headline: document.getElementById('cm-headline').value.trim(),
                 description: document.getElementById('cm-desc').value.trim(),
                 sales_bullets: bulletsArr,
