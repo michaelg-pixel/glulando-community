@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Bulk Mail AI Controller v1.1
+ * glulando.de — Bulk Mail AI Controller v1.2
  *
  * KI-Texter fuer Rundmails. Erzeugt ODER verbessert konversionsstarke
  * E-Mail-Texte (Betreff + Body) mit Gemini (Fallback-Chain im AiService).
@@ -11,11 +11,14 @@
  *
  * Antwort: { subject, body } — sauber geparst aus der KI-Ausgabe.
  *
+ * v1.2: Kurs-Link-Format korrigiert auf SPA-Hash-Route
+ *       {baseUrl}/#/courses/{slug} (Plural + Hash). Vorher /course/{slug}
+ *       -> 404, weil keine gueltige SPA-Route.
  * v1.1: Echte, veroeffentlichte Kurse der Community werden als Kontext
- * mitgegeben. Die KI darf NUR diese echten Kursnamen verwenden und den
- * passenden echten Kurs-Link einbauen (keine erfundenen Kurse, keine
- * Platzhalter-Links). Gibt es keine passenden Kurse, wird auf die
- * Community allgemein verlinkt.
+ *       mitgegeben. Die KI darf NUR diese echten Kursnamen verwenden und den
+ *       passenden echten Kurs-Link einbauen (keine erfundenen Kurse, keine
+ *       Platzhalter-Links). Gibt es keine passenden Kurse, wird auf die
+ *       Community allgemein verlinkt.
  */
 
 namespace Glulando\Controllers;
@@ -109,6 +112,9 @@ class BulkMailAiController
     /**
      * Liefert einen kompakten Textblock mit echten, veroeffentlichten Kursen
      * und ihren echten Links. Fail-silent: bei Fehler leerer Kontext.
+     *
+     * Link-Format: {baseUrl}/#/courses/{slug} — entspricht der SPA-Hash-Route
+     * (siehe public/assets/js/community-course-link-slug-fix.js).
      */
     private function buildCourseContext(int $webappId, string $baseUrl): string
     {
@@ -135,7 +141,7 @@ class BulkMailAiController
             $title = trim((string)($r->title ?? ''));
             $slug = trim((string)($r->slug ?? ''));
             if ($title === '' || $slug === '') continue;
-            $lines[] = "- \"{$title}\" -> {$baseUrl}/course/{$slug}";
+            $lines[] = "- \"{$title}\" -> {$baseUrl}/#/courses/{$slug}";
         }
 
         if (empty($lines)) {
@@ -166,7 +172,8 @@ class BulkMailAiController
             $prompt .= "\nVERFUEGBARE ECHTE KURSE (Name -> echter Link):\n{$courseContext}\n\n"
                 . "WICHTIG zu Kursen und Links:\n"
                 . "- Erfinde NIEMALS einen Kursnamen. Wenn du einen Kurs erwaehnst, nutze AUSSCHLIESSLICH einen Titel exakt aus der Liste oben.\n"
-                . "- Baue immer einen ECHTEN Link ein — entweder den passenden Kurs-Link aus der Liste oder, wenn kein bestimmter Kurs gemeint ist, {$baseUrl} (die Community).\n"
+                . "- Baue immer einen ECHTEN Link ein — nutze die Kurs-Links GENAU wie oben angegeben (inkl. /#/courses/), oder, wenn kein bestimmter Kurs gemeint ist, {$baseUrl} (die Community).\n"
+                . "- Aendere die Links NICHT, kuerze sie nicht und erfinde keine neuen Pfade.\n"
                 . "- Verwende NIEMALS Platzhalter wie [Link], [Link zur Community] oder [Kursname]. Schreibe die echte URL direkt in den Text.\n"
                 . "- Passt das Briefing zu keinem der Kurse, schreibe allgemein ueber die Community und verlinke {$baseUrl}.";
         } else {
