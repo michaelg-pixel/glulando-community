@@ -1,6 +1,14 @@
 <?php
 /**
- * glulando.de — Bulk Mail Service v1.2
+ * glulando.de — Bulk Mail Service v1.3
+ * v1.3 15.06.2026: + Link-Rewrite + Signatur.
+ *      (1) Alle http(s)-Links im Nachrichtentext werden durch den Login-Link
+ *          der Community ({subdomain}.glulando.de/login) ersetzt — so landen
+ *          Members immer zuerst im Login und werden danach ins Ziel geleitet,
+ *          statt auf einer evtl. nicht erreichbaren Direkt-URL.
+ *      (2) Unter die Nachricht kommt automatisch die Signatur "LG\n{Coach}".
+ *          Coach-Name = webapps.coach_display_name (Fallback: appName).
+ *      Coach-Name + Subdomain werden 1x pro Lauf gecached (statisch je webapp).
  * v1.2 14.06.2026: Echter Kampagnen-Versand ruft MailService::send(..., marketing:true)
  *      auf. Damit respektiert die Rundmail jetzt die Newsletter-Abmeldung
  *      (scope 'marketing') — abgemeldete Members bekommen weder Werbung noch
@@ -40,6 +48,9 @@ class BulkMailService
 
     // Sicherheitslimit pro Lauf, damit ein Cron-Tick nicht ewig blockiert.
     private const BATCH_LIMIT = 200;
+
+    // Cache je webapp_id: ['login' => loginUrl, 'coach' => coachName]
+    private array $brandCache = [];
 
     public function __construct()
     {
@@ -89,6 +100,33 @@ class BulkMailService
         [$whereSql, $params] = $this->buildRecipientFilter($tenantId, $type, $inactiveDays);
         $row = $this->db->queryOne("SELECT COUNT(*) AS c FROM users u {$whereSql}", $params);
         return (int)($row->c ?? 0);
+    }
+
+    /**
+     * Liefert (gecacht) Login-URL + Coach-Name fuer eine Community.
+     *
+     * @return array{login:string,coach:string}
+     */
+    private function brand(int $webappId, string $appName): array
+    {
+        if (isset($this->brandCache[$webappId])) return $this->brandCache[$webappId];
+
+        $sub = '';
+        $coach = '';
+        try {
+            $w = $this->db->queryOne("SELECT subdomain, coach_display_name FROM webapps WHERE id = ?", [$webappId]);
+            $sub = trim((string)($w->subdomain ?? ''));
+            $coach = trim((string)($w->coach_display_name ?? ''));
+        } catch (\Throwable $e) {
+            error_log("[BulkMail] brand lookup failed w#{$webappId}: " . $e->getMessage());
+        }
+
+        $base = $sub !== '' ? "https://{$sub}.glulando.de" : "https://glulando.de";
+        $this->brandCache[$webappId] = [
+            'login' => $base . '/login',
+            'coach' => $coach !== '' ? $coach : $appName,
+        ];
+        return $this->brandCache[$webappId];
     }
 
     /**
@@ -229,17 +267,37 @@ class BulkMailService
     }
 
     /**
-     * Baut das Mail-HTML. Enthaelt Anrede, Nachricht, optionalen CTA-Button
-     * und einen Abmelde-Hinweis (Pflicht bei Rundmails).
+     * Ersetzt alle http(s)-Links im ROHTEXT durch den Login-Link der Community.
+     * Laeuft VOR htmlspecialchars/nl2br, arbeitet also auf dem reinen Text.
+     */
+    private function rewriteLinksToLogin(string $message, string $loginUrl): string
+    {
+        return preg_replace('/https?:\/\/[^\s<>"\)]+/i', $loginUrl, $message);
+    }
+
+    /**
+     * Baut das Mail-HTML. Enthaelt Anrede, Nachricht, Signatur, optionalen
+     * CTA-Button und einen Abmelde-Hinweis (Pflicht bei Rundmails).
      */
     private function buildHtml(string $appName, string $accent, string $firstName, string $message, string $ctaText, string $ctaUrl, int $webappId, int $userId, string $type): string
     {
+        $brand = $this->brand($webappId, $appName);
+        $loginUrl = $brand['login'];
+        $coachName = $brand['coach'];
+
         $safeName = htmlspecialchars($firstName ?: 'zusammen', ENT_QUOTES);
+
+        // (1) Direkt-Links im Text -> Login-Link.
+        $message = $this->rewriteLinksToLogin($message, $loginUrl);
         $body = nl2br(htmlspecialchars($message, ENT_QUOTES));
 
+        // (2) Signatur unter die Nachricht.
+        $signature = "<div style='margin-top:20px;'>LG<br>" . htmlspecialchars($coachName, ENT_QUOTES) . "</div>";
+
+        // CTA-Button: ebenfalls auf Login umleiten (statt Direkt-URL).
         $cta = '';
-        if ($ctaText !== '' && $ctaUrl !== '') {
-            $u = htmlspecialchars($ctaUrl, ENT_QUOTES);
+        if ($ctaText !== '') {
+            $u = htmlspecialchars($loginUrl, ENT_QUOTES);
             $t = htmlspecialchars($ctaText, ENT_QUOTES);
             $cta = "<table role='presentation' cellspacing='0' cellpadding='0' style='margin:24px auto;'><tr><td style='background:{$accent};border-radius:6px;padding:14px 28px;'><a href='{$u}' style='color:#fff;text-decoration:none;font-weight:600;font-size:16px;'>{$t}</a></td></tr></table>";
         }
@@ -254,7 +312,7 @@ class BulkMailService
             . "<table role='presentation' width='100%' cellspacing='0' cellpadding='0' style='background:#f4f4f5;padding:32px 16px;'><tr><td align='center'>"
             . "<table role='presentation' width='560' cellspacing='0' cellpadding='0' style='max-width:560px;background:#fff;border-radius:8px;overflow:hidden;'>"
             . "<tr><td style='background:{$accent};padding:20px 24px;'><span style='color:#fff;font-size:20px;font-weight:700;'>" . htmlspecialchars($appName, ENT_QUOTES) . "</span></td></tr>"
-            . "<tr><td style='padding:32px 24px;'><div style='font-size:15px;line-height:1.6;color:#475569;'><p>Hallo {$safeName},</p><div>{$body}</div></div>{$cta}</td></tr>"
+            . "<tr><td style='padding:32px 24px;'><div style='font-size:15px;line-height:1.6;color:#475569;'><p>Hallo {$safeName},</p><div>{$body}</div>{$signature}</div>{$cta}</td></tr>"
             . "<tr><td style='padding:16px 24px;background:#f8fafc;font-size:12px;color:#94a3b8;text-align:center;line-height:1.5;'>{$unsubNote}<br>{$appName} &mdash; Powered by glulando.de</td></tr>"
             . "</table></td></tr></table></body></html>";
     }
