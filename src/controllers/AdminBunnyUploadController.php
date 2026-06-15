@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Admin Bunny Video Upload Controller v1.0
+ * glulando.de — Admin Bunny Video Upload Controller v1.1
  *
  * Ermoeglicht Admins, Kurs-Videos direkt aus dem Lektion-Formular zu ihrem
  * Bunny-Stream hochzuladen — ohne Umweg ueber das Bunny-Dashboard.
@@ -18,6 +18,9 @@
  *
  * Der Bunny-Key + library_id kommen aus webapp_api_integrations (Provider
  * 'bunny') via IntegrationKeyHelper — inkl. Owner-/Platform-Fallback.
+ *
+ * v1.1: Tenant-Aufloesung primaer ueber owner_user_id (Admins sind Tenant-
+ *       Owner), Membership nur als Fallback.
  *
  * Route (Admin, Auth): POST /api/v1/admin/bunny/create-video
  *   Body: { "title": "Lektion 1" }
@@ -108,10 +111,27 @@ class AdminBunnyUploadController
         ]);
     }
 
-    /** Tenant des eingeloggten Admins ermitteln. */
+    /**
+     * Tenant des eingeloggten Admins ermitteln.
+     * Primaer: Admin ist Owner eines Tenants -> dessen aktive Webapp.
+     * Fallback: Token-Webapp oder juengste Community-Mitgliedschaft.
+     */
     private function resolveWebappId(object $user): int
     {
         if (!empty($user->webapp_id)) { return (int)$user->webapp_id; }
+
+        // Owner-Weg (Admins sind Tenant-Owner).
+        $row = $this->db->queryOne(
+            "SELECT w.id AS webapp_id
+             FROM tenants t
+             JOIN webapps w ON w.tenant_id = t.id
+             WHERE t.owner_user_id = ? AND w.status = 'active'
+             ORDER BY w.id ASC LIMIT 1",
+            [(int)$user->sub]
+        );
+        if ($row && (int)$row->webapp_id > 0) { return (int)$row->webapp_id; }
+
+        // Fallback: Mitgliedschaft.
         $row = $this->db->queryOne(
             "SELECT webapp_id FROM user_community_memberships
              WHERE user_id = ? ORDER BY joined_at DESC LIMIT 1",
