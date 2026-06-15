@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Member Course Enroll Controller v1.1
+ * glulando.de — Member Course Enroll Controller v1.2
+ * v1.2 15.06.2026: BUGFIX — enrollFree() lehnt jetzt Kurse mit
+ *       points_unlock_cost > 0 ab (402). Vorher galt ein Kurs mit price=0 und
+ *       ohne DS24 faelschlich als "gratis" und wurde per "kostenlos starten"
+ *       verschenkt, obwohl er Punkte kosten sollte. Ein Punkte-Kurs ist NICHT
+ *       gratis -> nur ueber redeemPoints() einloesbar.
  * v1.1 15.06.2026: + redeemPoints() — Kurs per Gamification-Punkten freischalten.
  *       Prueft courses.points_unlock_cost, zieht Punkte ab (type='spend'),
  *       legt course_enrollments mit source='points' an (dauerhaft).
@@ -32,15 +37,26 @@ class MemberCourseEnrollController
         if ($slug === '') { Response::error('Slug fehlt', 400); return; }
 
         $course = $this->db->queryOne(
-            "SELECT id, title, price, digistore_product_id
+            "SELECT id, title, price, points_unlock_cost, digistore_product_id
              FROM courses
              WHERE webapp_id = ? AND slug = ? AND status = 'published'",
             [$wid, $slug]
         );
         if (!$course) { Response::error('Kurs nicht gefunden', 404); return; }
 
-        $price = (float)$course->price;
+        $price   = (float)$course->price;
         $hasDs24 = trim((string)($course->digistore_product_id ?? '')) !== '';
+        $points  = (int)($course->points_unlock_cost ?? 0);
+
+        // v1.2: Punkte-Kurs ist NICHT gratis -> Gratis-Enrollment verweigern.
+        if ($points > 0) {
+            Response::error(
+                'Dieser Kurs wird mit Punkten freigeschaltet, nicht kostenlos.',
+                402,
+                ['requires_points' => $points]
+            );
+            return;
+        }
         if ($price > 0 || $hasDs24) {
             Response::error('Dieser Kurs ist kostenpflichtig', 402);
             return;
