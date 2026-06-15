@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Route Loader v10.25 (Lite)
+ * glulando.de — Route Loader v10.26 (Lite)
+ * v10.26 15.06.2026: + routes-video-heartbeat.php (Member meldet Watch-Sekunden
+ *         pro Video -> Bunny-Traffic-Schaetzung pro Tenant; SuperAdmin-Kosten).
  * v10.25 23.05.2026: + routes-superadmin-seo.php (SEO-Leadgen-Steuerung:
  *         Seiten/Generierung/DataForSEO + Freebie-Kurs-CRUD, Superadmin).
  * v10.24 23.05.2026: + routes-seo-lead.php (public Conversion-Funnel der
@@ -86,6 +88,7 @@ return function (\Glulando\Core\Router $router) {
 
     // === COURSES ===
     (require $dir . '/routes-courses-stub.php')($router);
+    (require $dir . '/routes-video-heartbeat.php')($router); // v10.26
 
     // === PUSH / NOTIFICATIONS ===
     (require $dir . '/routes-push.php')($router);
