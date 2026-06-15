@@ -1,6 +1,9 @@
 /**
- * glulando — Member Courses v1.1
+ * glulando — Member Courses v1.2
  *
+ * v1.2: Kurskarten zeigen "⭐ N Punkte" statt "Kostenlos", wenn der Kurs per
+ *       Gamification-Punkten freischaltbar ist (points_unlock_cost > 0).
+ *       Verhindert das irrefuehrende "KOSTENLOS"-Label auf Punkte-Kursen.
  * v1.1: Route-Pattern :slug statt {slug} (Router-Regex versteht nur :name).
  *       /bundles/{slug} matchte vorher nie -> 404 beim Bundle-Klick.
  *
@@ -81,15 +84,19 @@ Router.add('/courses', async function PageMemberCourses(_, el) {
         const isBundle = !!item._bundle;
         const hasAccess = !isBundle && item.has_access;
         const pct = item.progress_pct || 0;
+        const pointsCost = !isBundle ? (parseInt(item.points_unlock_cost, 10) || 0) : 0;
         const thumb = item.thumbnail_url
             ? `<img src="${H.esc(item.thumbnail_url)}" alt="" style="width:100%;height:140px;object-fit:cover;display:block">`
             : `<div style="width:100%;height:140px;background:linear-gradient(135deg,var(--primary),#8b5cf6);display:flex;align-items:center;justify-content:center;font-size:36px">${isBundle ? '📦' : '🎓'}</div>`;
         const badge = isBundle ? '<span style="position:absolute;top:8px;left:8px;background:#f59e0b;color:#fff;padding:3px 8px;border-radius:10px;font-size:10px;font-weight:600">BUNDLE</span>'
                     : hasAccess ? '<span style="position:absolute;top:8px;left:8px;background:var(--success);color:#fff;padding:3px 8px;border-radius:10px;font-size:10px;font-weight:600">✓ MEIN KURS</span>'
-                    : '';
+                    : (pointsCost > 0 ? '<span style="position:absolute;top:8px;left:8px;background:#7c3aed;color:#fff;padding:3px 8px;border-radius:10px;font-size:10px;font-weight:600">⭐ PUNKTE</span>' : '');
+        // v1.2: Punkte-Kurs zeigt Punkte-Kosten statt "Kostenlos".
         const priceStr = item.price > 0
             ? `<strong style="font-size:15px">${formatPrice(item.price)}</strong>`
-            : '<strong style="color:var(--success);font-size:14px">Kostenlos</strong>';
+            : (pointsCost > 0
+                ? `<strong style="color:#7c3aed;font-size:14px">⭐ ${pointsCost} Punkte</strong>`
+                : '<strong style="color:var(--success);font-size:14px">Kostenlos</strong>');
 
         return `<div class="card" style="overflow:hidden;cursor:pointer;position:relative">
             ${thumb}
