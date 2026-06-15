@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Video Heartbeat Controller v1.0
+ * glulando.de — Video Heartbeat Controller v1.1
  *
  * Zweck: Erfasst tatsaechlich angesehene Video-Sekunden pro Member/Video/Tag,
  * damit der ausgelieferte Bunny-Traffic pro Tenant (webapp_id) geschaetzt
@@ -10,6 +10,9 @@
  * tagesweise auf den Eintrag (webapp_id,user_id,video_id,watch_date).
  *
  * UTC-Konsistenz: watch_date via gmdate() (DB/Cron rechnen in UTC).
+ *
+ * v1.1: Tenant-Fallback ueber user_community_memberships (users hat KEINE
+ *       webapp_id-Spalte). Primaerweg bleibt courses.webapp_id via course_id.
  *
  * Route (Member, Auth):  POST /api/v1/video/heartbeat
  *   Body: { "video_id": "GUID", "course_id": 123, "delta_seconds": 15 }
@@ -72,7 +75,7 @@ class VideoHeartbeatController
 
     /**
      * Tenant-Zuordnung: bevorzugt ueber den Kurs (courses.webapp_id),
-     * sonst ueber den User-Datensatz.
+     * sonst ueber Token bzw. die Community-Mitgliedschaft des Users.
      */
     private function resolveWebappId(object $user, ?int $courseId): int
     {
@@ -83,10 +86,12 @@ class VideoHeartbeatController
             );
             if ($c && (int)$c->webapp_id > 0) { return (int)$c->webapp_id; }
         }
-        // Fallback: webapp_id aus dem Token (falls vorhanden) oder users-Tabelle.
+        // Fallback: webapp_id aus dem Token (falls vorhanden) ...
         if (!empty($user->webapp_id)) { return (int)$user->webapp_id; }
+        // ... oder ueber die juengste Community-Mitgliedschaft des Users.
         $u = $this->db->queryOne(
-            "SELECT webapp_id FROM users WHERE id = ? LIMIT 1",
+            "SELECT webapp_id FROM user_community_memberships
+             WHERE user_id = ? ORDER BY joined_at DESC LIMIT 1",
             [(int)$user->sub]
         );
         return $u ? (int)$u->webapp_id : 0;
