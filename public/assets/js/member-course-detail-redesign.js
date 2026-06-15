@@ -1,6 +1,10 @@
 /**
- * member-course-detail-redesign.js v1.4
+ * member-course-detail-redesign.js v1.5
  *
+ * v1.5: + Punkte-Freischaltung (points_unlock_cost). Wenn gesetzt, zeigt die
+ *   Sales-View zusaetzlich zum Kauf-Button einen "Mit X Punkten freischalten"-
+ *   Button (Alternative zum Kauf). Genug Punkte -> POST /courses/{slug}/redeem-points,
+ *   danach Reload in den Player. Zu wenig Punkte -> Button disabled + Hinweis.
  * v1.4: Sales-View Fixes
  *   - Cover-Hintergrund transparent (statt schwarz)
  *   - "Zurück"-Button leitet immer auf /courses
@@ -25,7 +29,8 @@
 
     const C = {
         bg:'#f9fafb', card:'#ffffff', text:'#111827', muted:'#6b7280',
-        border:'#e5e7eb', primary:'#10b981', primaryBg:'rgba(16,185,129,.10)'
+        border:'#e5e7eb', primary:'#10b981', primaryBg:'rgba(16,185,129,.10)',
+        points:'#7c3aed'
     };
     const AP_KEY = 'gl_course_autoplay';
     const SALES_STYLE_ID = 'cr-sales-style';
@@ -292,6 +297,12 @@
         const checkoutUrl = hasDs24 ? 'https://www.digistore24.com/product/'+encodeURIComponent(c.digistore_product_id) : null;
         const priceTxt = price > 0 ? price.toLocaleString('de-DE',{style:'currency',currency:'EUR'}) : 'Kostenlos';
 
+        // v1.5: Punkte-Freischaltung
+        const pointsCost = parseInt(c.points_unlock_cost, 10) || 0;
+        const userPoints = parseInt(c.user_points, 10) || 0;
+        const pointsEnabled = pointsCost > 0;
+        const canAfford = pointsEnabled && userPoints >= pointsCost;
+
         try { Layout.setTitle(c.title); } catch(e){}
 
         // Cover: transparenter Hintergrund, object-fit:contain (kein Crop)
@@ -306,6 +317,7 @@
                 + '</div>'
             : '';
 
+        // Haupt-CTA (Kauf bzw. Gratis-Start)
         let ctaBtn;
         if (isFree) {
             ctaBtn = '<button id="cr-enroll" style="display:block;width:100%;padding:16px;background:'+C.primary+';color:#fff;border:0;border-radius:12px;font-weight:700;font-size:16px;cursor:pointer;box-shadow:0 4px 16px rgba(16,185,129,.35);font-family:inherit">🚀 Jetzt kostenlos starten</button>'
@@ -317,9 +329,30 @@
             ctaBtn = '<p style="color:'+C.muted+';margin:0;text-align:center;font-size:14px">Kurs derzeit nicht buchbar</p>';
         }
 
+        // v1.5: Punkte-Block (Alternative zum Kauf). Nur wenn nicht gratis.
+        let pointsBlock = '';
+        if (pointsEnabled && !isFree) {
+            const btnStyle = 'display:block;width:100%;padding:15px;border-radius:12px;font-weight:700;font-size:15px;font-family:inherit;text-align:center;border:2px solid '+C.points+';';
+            let pBtn, pHint;
+            if (canAfford) {
+                pBtn = '<button id="cr-redeem" style="'+btnStyle+'background:'+C.points+';color:#fff;cursor:pointer;box-shadow:0 4px 16px rgba(124,58,237,.3)">⭐ Mit '+pointsCost+' Punkten freischalten</button>';
+                pHint = 'Dein Punktestand: <strong style="color:'+C.text+'">'+userPoints+'</strong> Punkte · Zugang dauerhaft';
+            } else {
+                const miss = pointsCost - userPoints;
+                pBtn = '<button disabled style="'+btnStyle+'background:#f3f0ff;color:'+C.points+';opacity:.7;cursor:not-allowed">⭐ Dir fehlen noch '+miss+' Punkte</button>';
+                pHint = 'Dein Punktestand: <strong style="color:'+C.text+'">'+userPoints+'</strong> / '+pointsCost+' Punkte';
+            }
+            pointsBlock = '<div style="margin-top:14px;padding-top:14px;border-top:1px dashed '+C.border+'">'
+                + '<div style="text-align:center;font-size:11px;color:'+C.muted+';text-transform:uppercase;letter-spacing:.5px;font-weight:600;margin-bottom:10px">oder mit Punkten</div>'
+                + pBtn
+                + '<p style="font-size:12px;color:'+C.muted+';margin:10px 0 0;text-align:center">'+pHint+'</p>'
+                + '</div>';
+        }
+
         const ctaBox = '<div style="padding:18px 22px;background:linear-gradient(180deg,'+C.bg+' 0%,#fff 100%);border-top:1px solid '+C.border+'">'
             + '<div style="font-size:28px;font-weight:800;color:'+C.text+';text-align:center;margin-bottom:12px;letter-spacing:-0.5px">'+esc(priceTxt)+'</div>'
             + ctaBtn
+            + pointsBlock
             + '</div>';
 
         const descHtml = c.description
@@ -370,6 +403,28 @@
             enrollBtn.disabled = false;
             enrollBtn.textContent = '🚀 Jetzt kostenlos starten';
             try { Toast.error('Konnte nicht freischalten. Bitte erneut versuchen.'); } catch(e){}
+        };
+
+        // v1.5: Punkte-Freischaltung
+        const redeemBtn = document.getElementById('cr-redeem');
+        if (redeemBtn) redeemBtn.onclick = async () => {
+            if (!confirm('Kurs für ' + pointsCost + ' Punkte dauerhaft freischalten?')) return;
+            redeemBtn.disabled = true;
+            const orig = redeemBtn.textContent;
+            redeemBtn.textContent = '⏳ Wird freigeschaltet…';
+            try {
+                const r = await API.post('/courses/' + slug + '/redeem-points');
+                if (r) {
+                    try { Toast.success('⭐ Kurs freigeschaltet!'); } catch(e){}
+                    try { window.dispatchEvent(new Event('gulu:points-changed')); } catch(e){}
+                    removeSalesShell();
+                    setTimeout(() => window.location.reload(), 400);
+                    return;
+                }
+            } catch(e){}
+            redeemBtn.disabled = false;
+            redeemBtn.textContent = orig;
+            try { Toast.error('Freischalten nicht möglich. Bitte erneut versuchen.'); } catch(e){}
         };
     }
 })();
