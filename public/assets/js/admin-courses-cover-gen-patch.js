@@ -1,9 +1,12 @@
 /**
- * glulando — admin-courses-cover-gen-patch.js v1.2 (Mai 2026)
+ * glulando — admin-courses-cover-gen-patch.js v1.3 (Juni 2026)
  *
  * Cover-Generator-UI im Kurs-Grunddaten-Modal:
  *   - 🎁 3D-Box (sofort, PHP-GD lokal) + 🎨 KI-Cover (~30s, Gemini/OpenAI/fal.ai)
  *
+ * v1.3: Vorschau-Box auf breites 16:9-Format + volle Breite umgestellt
+ *   (vorher 4/5 hochkant, max 200px → breite Cover wirkten winzig).
+ *   object-fit:contain statt cover, damit das ganze Cover sichtbar ist.
  * v1.2: FIX "Keine URL zurückgegeben"
  *   - Eigener fetch() statt API.post() → bypass des 25s-Timeouts im
  *     api-resilience-patch (KI-Cover braucht oft >30s, lief sonst in Abort+Retry).
@@ -153,8 +156,8 @@
 
             previewEl.innerHTML = `
                 <div style="padding:10px;background:var(--bg-secondary);border:1px solid var(--border);border-radius:8px">
-                    <div style="position:relative;aspect-ratio:4/5;max-width:200px;margin:0 auto 10px;border-radius:6px;overflow:hidden;background:#0f172a">
-                        <img src="${absUrl}" alt="Cover Preview" style="width:100%;height:100%;object-fit:cover;display:block">
+                    <div style="position:relative;aspect-ratio:16/9;width:100%;margin:0 auto 10px;border-radius:6px;overflow:hidden;background:#0f172a">
+                        <img src="${absUrl}" alt="Cover Preview" style="width:100%;height:100%;object-fit:contain;display:block">
                     </div>
                     <div style="text-align:center;font-size:11px;color:var(--text-muted);margin-bottom:10px">${styleLabel}</div>
                     <div style="display:flex;gap:6px;flex-wrap:wrap">
