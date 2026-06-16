@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — PDF Resource Controller v2.3
+ * glulando.de — PDF Resource Controller v2.4
+ * v2.4 (2026-06-16): auth() respektiert aktiven Community-Switcher-Kontext.
+ *      Vorher nahm auth() immer die *erste* aktive WebApp des Tenants -> beim
+ *      Community-Wechsel (TenantMiddleware setzt $GLOBALS['webapp_id'] aus
+ *      users.active_webapp_id) folgten die Ressourcen nicht und zeigten die
+ *      Stamm-Community. Jetzt wie AdminCourseController::wid(): aktiver Kontext
+ *      zuerst, alter Tenant-JOIN nur als Fallback.
  * v2.3 (2026-05-22): adminGenerate() — Default-count 5 -> 3 (= UI-Default;
  *      verhindert dass bei fehlendem count-Body 5 statt 3 erstellt werden).
  *      + ignore_user_abort(true) + set_time_limit(300): Langlaeufer (1 KI-Call
@@ -293,10 +299,27 @@ class PdfResourceController
         Response::success(['deleted' => $id], 'Geloescht.');
     }
 
+    /**
+     * v2.4: Aktiven Community-Switcher-Kontext respektieren (wie AdminCourseController).
+     * Beim Wechsel zwischen Communities setzt die TenantMiddleware $GLOBALS['webapp_id']
+     * aus users.active_webapp_id (Admin-Override). Vorher nahm auth() immer die *erste*
+     * aktive WebApp des Tenants -> Ressourcen folgten dem Switch nicht.
+     */
     private function auth(): array
     {
         $user = $GLOBALS['auth_user'] ?? null;
         if (!$user) { Response::error('Nicht autorisiert', 401); exit; }
+
+        $activeWid = (int)($GLOBALS['webapp_id'] ?? 0);
+        if ($activeWid > 0) {
+            $webapp = $this->db->queryOne(
+                "SELECT id, tenant_id FROM webapps WHERE id = ? AND status = 'active' LIMIT 1",
+                [$activeWid]
+            );
+            if ($webapp) return [$user, $webapp];
+        }
+
+        // Fallback: alte Logik (erste aktive WebApp des Tenants).
         $webapp = $this->db->queryOne(
             "SELECT w.id, w.tenant_id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1",
             [$user->sub]
