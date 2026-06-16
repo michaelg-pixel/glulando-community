@@ -1,10 +1,11 @@
 <?php
 /**
- * glulando.de — AI Cover Generator Service v5.2
- * v5.2: FIX Cover-Hänger — gemini-3.1-flash-image existiert nicht und lief
- *       JEDES Mal 120s in den cURL-Timeout, bevor gemini-2.5-flash-image
- *       (funktioniert) griff. Frontend brach vorher ab → "kein Cover".
- *       Tote Modell-Stufe entfernt, Gemini-Timeout 120→90s.
+ * glulando.de — AI Cover Generator Service v5.3
+ * v5.3: ROBUSTHEIT — Gemini 2.5 antwortet schwankend, lief teils ins Timeout
+ *       und der OpenAI-Fallback lieferte still kein Bild → "Fehlermeldung".
+ *       callGemini macht jetzt bis zu 2 Versuche pro Modell (Retry bei
+ *       Timeout/Leerantwort, 1.5s Pause). Timeout pro Versuch 90→120s.
+ * v5.2: Totes gemini-3.1-flash-image entfernt (120s Timeout pro Cover).
  * v5.1: Header-Auth statt ?key= Query. Besseres Error-Logging.
  * v5.0: ABWECHSLUNGSREICHE COVERS
  *       - Pro Thema: 5 verschiedene Motiv-Pools (Randomized pro Generierung)
@@ -25,6 +26,10 @@ class AiCoverGeneratorService
 
     // Gemini Bild-Modelle — in Reihenfolge probieren (erstes verfuegbares gewinnt)
     private const GEMINI_IMAGE_MODELS = ['gemini-2.5-flash-image'];
+
+    // v5.3: Versuche pro Gemini-Modell (faengt schwankende Antwortzeiten ab)
+    private const GEMINI_MAX_TRIES = 2;
+    private const GEMINI_TIMEOUT   = 120;
 
     private static array $styles = [
         'minimal' => ['label'=>'Minimal Clean', 'tone'=>'light',
@@ -329,38 +334,50 @@ class AiCoverGeneratorService
 
     /**
      * Gemini Bild-Generierung. Probiert die Modelle aus GEMINI_IMAGE_MODELS
-     * der Reihe nach durch (404/Fehler → naechstes). Header-Auth statt ?key=.
+     * der Reihe nach durch. Header-Auth statt ?key=.
+     * v5.3: Pro Modell bis zu GEMINI_MAX_TRIES Versuche — faengt schwankende
+     *       Antwortzeiten/Timeouts ab, bevor auf OpenAI/Flux ausgewichen wird.
      */
     private static function callGemini(string $key, string $prompt): ?string
     {
         foreach (self::GEMINI_IMAGE_MODELS as $model) {
-            $url  = 'https://generativelanguage.googleapis.com/v1beta/models/' . $model . ':generateContent';
-            $resp = self::curlPostWithCode($url, [
-                'contents' => [['parts' => [['text' => $prompt]]]],
-            ], ['Content-Type: application/json', 'x-goog-api-key: ' . $key], 90);
+            $url = 'https://generativelanguage.googleapis.com/v1beta/models/' . $model . ':generateContent';
 
-            $body = $resp['body'];
-            $code = $resp['code'];
+            for ($try = 1; $try <= self::GEMINI_MAX_TRIES; $try++) {
+                $resp = self::curlPostWithCode($url, [
+                    'contents' => [['parts' => [['text' => $prompt]]]],
+                ], ['Content-Type: application/json', 'x-goog-api-key: ' . $key], self::GEMINI_TIMEOUT);
 
-            if ($body === null) {
-                error_log("[AiCoverGen] Gemini cURL-Fehler bei {$model}");
-                continue;
-            }
-            if ($code === 404) {
-                error_log("[AiCoverGen] Gemini Modell {$model} nicht gefunden (404) — versuche naechstes");
-                continue;
-            }
+                $body = $resp['body'];
+                $code = $resp['code'];
 
-            $data  = json_decode($body, true);
-            $parts = $data['candidates'][0]['content']['parts'] ?? [];
-            foreach ($parts as $part) {
-                $b64 = $part['inline_data']['data'] ?? $part['inlineData']['data'] ?? null;
-                if ($b64) {
-                    error_log("[AiCoverGen] Gemini Bild via {$model}");
-                    return base64_decode($b64);
+                // cURL-Fehler (z.B. Timeout) → Retry, falls noch Versuche uebrig
+                if ($body === null) {
+                    error_log("[AiCoverGen] Gemini cURL-Fehler bei {$model} (Versuch {$try}/" . self::GEMINI_MAX_TRIES . ")");
+                    if ($try < self::GEMINI_MAX_TRIES) { usleep(1500000); continue; }
+                    break;
                 }
+                // Modell existiert nicht → naechstes Modell (kein Retry sinnvoll)
+                if ($code === 404) {
+                    error_log("[AiCoverGen] Gemini Modell {$model} nicht gefunden (404)");
+                    break;
+                }
+
+                $data  = json_decode($body, true);
+                $parts = $data['candidates'][0]['content']['parts'] ?? [];
+                foreach ($parts as $part) {
+                    $b64 = $part['inline_data']['data'] ?? $part['inlineData']['data'] ?? null;
+                    if ($b64) {
+                        error_log("[AiCoverGen] Gemini Bild via {$model} (Versuch {$try})");
+                        return base64_decode($b64);
+                    }
+                }
+
+                // HTTP-Antwort ohne Bild — bei 429/5xx Retry, sonst abbrechen
+                error_log("[AiCoverGen] Gemini {$model} HTTP {$code}, kein Bild (Versuch {$try}): " . substr($body, 0, 200));
+                if (($code === 429 || $code >= 500) && $try < self::GEMINI_MAX_TRIES) { usleep(1500000); continue; }
+                break;
             }
-            error_log("[AiCoverGen] Gemini {$model} HTTP {$code}, kein Bild: " . substr($body, 0, 300));
         }
         return null;
     }
