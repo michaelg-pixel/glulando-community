@@ -1,6 +1,15 @@
 <?php
 /**
- * glulando.de — Auth Middleware v2.5
+ * glulando.de — Auth Middleware v2.6
+ * v2.6 16.06.2026: MEMBER-CONTEXT-SWITCH. applyContextSwitch() greift jetzt
+ *       auch fuer Rolle 'member' (vorher nur admin/superadmin). Ein Member kann
+ *       so communityweit Inhalte (Kurse, Feed, Spaces) seiner ZWEIT-Community
+ *       sehen, wenn active_webapp_id darauf zeigt — ABER nur, wenn er dort
+ *       Mitglied ist (user_community_memberships, beliebige Rolle) und der Host
+ *       den Switch erlaubt (mayApplySwitch). Behebt: Member aus Community A auf
+ *       community.glulando.de konnte Kurse aus Community B (eigene Mitgliedschaft)
+ *       nicht oeffnen/freischalten (webapp_id blieb auf Subdomain-Default).
+ *       Sicherheit: Member-Override ist strikt membership-gated, fail-safe.
  * v2.5 16.06.2026: FIX Member-Vorschau in eigener Zweit-Community auf
  *       community.glulando.de. Bisher griff der Admin-Context-Switch
  *       (active_webapp_id -> webapp_id) auf community.glulando.de NUR auf
@@ -66,7 +75,10 @@ class AuthMiddleware
     private function applyContextSwitch($payload): void
     {
         $role = $payload->role ?? (is_array($payload) ? ($payload['role'] ?? '') : '');
-        if (!in_array($role, ['admin', 'superadmin'])) return;
+        $isStaff = in_array($role, ['admin', 'superadmin'], true);
+        $isMember = ($role === 'member');
+        // v2.6: Member zusaetzlich erlauben (membership-gated, siehe unten).
+        if (!$isStaff && !$isMember) return;
 
         $userId = $payload->id ?? $payload->sub ?? (is_array($payload) ? ($payload['id'] ?? $payload['sub'] ?? 0) : 0);
         if (!$userId) return;
@@ -81,18 +93,30 @@ class AuthMiddleware
             $webapp = $db->queryOne("SELECT id, status FROM webapps WHERE id = ? AND status = 'active'", [$overrideId]);
             if (!$webapp) return;
 
-            // Berechtigung pruefen — SuperAdmin darf alles, Admin braucht moderator-Membership
-            if ($role !== 'superadmin') {
+            // Berechtigung pruefen.
+            // - SuperAdmin: alles
+            // - Admin: braucht moderator-Membership
+            // - Member (v2.6): braucht IRGENDEINE Membership (jede Rolle) in der
+            //   Ziel-Community. Reine Mitgliedschaft genuegt fuer Lese-/Enroll-
+            //   Zugriff auf Community-Inhalte.
+            if ($role === 'superadmin') {
+                // ok
+            } elseif ($isStaff) {
                 $access = $db->queryOne(
                     "SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ? AND role = 'moderator'",
                     [(int)$userId, $overrideId]
                 );
                 if (!$access) return;
+            } else { // Member
+                $access = $db->queryOne(
+                    "SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ?",
+                    [(int)$userId, $overrideId]
+                );
+                if (!$access) return;
             }
 
-            // v2.4: Override nur wenn (a) Admin-App-Host ODER (b) Same-Owner auf Tenant-Subdomain
-            // v2.5: + (b2) community.glulando.de auf Member-Pfaden mit Owner-Check
-            if (!$this->mayApplySwitch($db, $overrideId, (int)$userId)) return;
+            // Host-Gate: wo darf der Switch greifen?
+            if (!$this->mayApplySwitch($db, $overrideId, (int)$userId, $isMember)) return;
 
             $GLOBALS['webapp_id'] = $overrideId;
 
@@ -102,14 +126,16 @@ class AuthMiddleware
     }
 
     /**
-     * v2.4/v2.5: Entscheidet ob Switch greifen darf.
+     * v2.4/v2.5/v2.6: Entscheidet ob Switch greifen darf.
      * - Reine Admin-App-Hosts (app/admin/www.glulando.de, glulando.de, localhost): immer
-     * - community.glulando.de: Admin-API-Pfade immer; Member-Pfade nur wenn der
-     *   Ziel-Webapp dem eingeloggten User gehoert (Owner-Check) — fuer Vorschau
-     *   eigener Inhalte (z.B. Course-Player) in einer eigenen Zweit-Community.
-     * - Andere Tenant-Subdomains: nur auf Admin-API-Pfaden + Same-Owner-Check
+     * - community.glulando.de:
+     *     * Staff: Admin-API-Pfade immer; Member-Pfade nur bei Owner-Check.
+     *     * Member (v2.6): erlaubt (Berechtigung wurde bereits per Membership
+     *       in applyContextSwitch geprueft).
+     * - Andere Tenant-Subdomains: nur Admin-API-Pfade + Same-Owner-Check (Staff).
+     *   Member: kein Switch (Subdomain hat Vorrang).
      */
-    private function mayApplySwitch(Database $db, int $overrideId, int $userId): bool
+    private function mayApplySwitch(Database $db, int $overrideId, int $userId, bool $isMember = false): bool
     {
         $host = strtolower(trim($_SERVER['HTTP_HOST'] ?? ''));
         if (str_contains($host, ':')) $host = explode(':', $host)[0];
@@ -123,15 +149,19 @@ class AuthMiddleware
         }
 
         // (b) community.glulando.de — Insider-Community + Admin-Hub-Hybrid.
-        //     Admin-Pfade: immer. Member-Pfade (z.B. Course-Player-Vorschau):
-        //     nur wenn der Ziel-Webapp dem eingeloggten User gehoert (Owner-Check),
-        //     damit kein Admin fremde Member-Inhalte ueber active_webapp_id oeffnet.
         if ($host === 'community.glulando.de') {
+            // v2.6: Member duerfen hier wechseln (Membership bereits geprueft).
+            if ($isMember) return true;
+            // Staff: Admin-Pfade immer, Member-Pfade nur bei Owner-Check.
             if ($this->isAdminApiPath()) return true;
             return $this->ownsWebapp($db, $overrideId, $userId);
         }
 
-        // Ab hier: nur Admin-API-Pfade erlauben Switch
+        // v2.6: Member auf fremder Tenant-Subdomain -> kein Switch (Subdomain
+        // hat Vorrang; Member arbeiten dort im Subdomain-Kontext).
+        if ($isMember) return false;
+
+        // Ab hier: nur Admin-API-Pfade erlauben Switch (Staff)
         if (!$this->isAdminApiPath()) return false;
 
         // (c) v2.4: Andere Tenant-Subdomain — Same-Owner-Check
