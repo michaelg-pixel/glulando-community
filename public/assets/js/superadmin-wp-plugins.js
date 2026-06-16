@@ -1,5 +1,10 @@
 /**
- * superadmin-wp-plugins.js v1.7 — Plan-Builder Bugfixes
+ * superadmin-wp-plugins.js v1.8 — Plan-Builder Bugfixes
+ * v1.8 (16.06.2026): - target_webapp_id direkt im save()-payload aus dem
+ *                      Ziel-Community-Dropdown (#wpp-target-webapp) lesen.
+ *                      Vorher kam der Wert nur ueber den fragilen API-Monkey-
+ *                      patch des target-patch.js — bei dem das Feld manchmal
+ *                      nicht mitgesendet wurde (Hook-Timing). Jetzt robust.
  * v1.7 (20.05.2026): - Komma als Dezimaltrenner akzeptieren (47,50 -> 47.5)
  *                    - Doppelte Plan-Namen erzeugen eindeutige Keys (pro, pro-2)
  *                    - Umlaute im Key korrekt mappen (ae/oe/ue/ss)
@@ -366,6 +371,13 @@ async function PageSuperAdminWpPlugins(_, el) {
       cover_url:        document.getElementById('wpp-cover-url').value.trim() || null,
       thank_you_text:   document.getElementById('wpp-thank-you-text').value.trim() || null,
     };
+    // v1.8: Ziel-Community direkt aus dem Patch-Dropdown lesen (robuster als
+    // der API-Monkeypatch). Nur senden, wenn das Dropdown vorhanden ist.
+    const tgtSel = document.getElementById('wpp-target-webapp');
+    if (tgtSel) {
+      const tgt = parseInt(tgtSel.value, 10);
+      payload.target_webapp_id = (tgt > 0) ? tgt : null;
+    }
     if (!payload.name) { Toast.error('Name erforderlich'); return; }
     if (!payload.slug) { Toast.error('Slug erforderlich'); return; }
 
@@ -493,9 +505,9 @@ async function PageSuperAdminWpPlugins(_, el) {
 // ── Route registrieren ─────────────────────────────────────────────
 if (typeof Router !== 'undefined' && Router.add) {
   Router.add('/superadmin/wp-plugins', PageSuperAdminWpPlugins, { auth: true, superadmin: true });
-  console.log('[sa-wp-plugins v1.7] Route registered');
+  console.log('[sa-wp-plugins v1.8] Route registered');
 } else {
-  console.error('[sa-wp-plugins v1.7] Router not available!');
+  console.error('[sa-wp-plugins v1.8] Router not available!');
 }
 
 // ── Sidebar-Link injizieren ────────────────────────────────────────
