@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — AI Cover Generator Service v5.3
+ * glulando.de — AI Cover Generator Service v5.4
+ * v5.4: BREITES FORMAT — Gemini lieferte zuletzt quadratisch (Cover-Vorschau
+ *       schmal). imageConfig.aspectRatio="16:9" erzwingt Querformat mit
+ *       grossem Szene-Hintergrund (wie die alten breiten Cover).
  * v5.3: ROBUSTHEIT — Gemini 2.5 antwortet schwankend, lief teils ins Timeout
  *       und der OpenAI-Fallback lieferte still kein Bild → "Fehlermeldung".
  *       callGemini macht jetzt bis zu 2 Versuche pro Modell (Retry bei
@@ -291,9 +294,9 @@ class AiCoverGeneratorService
         if ($transparent) {
             $p = "A premium 3D software product box mockup, isolated on pure solid plain white background (no environment, no floor, no shadow spill). ";
         } else {
-            $p = "A premium 3D software product box mockup, professional commercial product photography. "
+            $p = "A premium 3D software product box mockup, professional commercial product photography, wide landscape composition with the box positioned slightly off-center and generous surrounding scene. "
                . "The box stands upright on a " . ($isLight ? "clean bright" : "glossy reflective") . " surface. "
-               . "Background: {$s['background']}, soft blurred depth of field. "
+               . "Background: {$s['background']}, soft blurred depth of field filling the wide frame. "
                . "Lighting: {$s['lighting']}. ";
         }
 
@@ -335,6 +338,7 @@ class AiCoverGeneratorService
     /**
      * Gemini Bild-Generierung. Probiert die Modelle aus GEMINI_IMAGE_MODELS
      * der Reihe nach durch. Header-Auth statt ?key=.
+     * v5.4: imageConfig.aspectRatio="16:9" → breites Querformat.
      * v5.3: Pro Modell bis zu GEMINI_MAX_TRIES Versuche — faengt schwankende
      *       Antwortzeiten/Timeouts ab, bevor auf OpenAI/Flux ausgewichen wird.
      */
@@ -346,6 +350,9 @@ class AiCoverGeneratorService
             for ($try = 1; $try <= self::GEMINI_MAX_TRIES; $try++) {
                 $resp = self::curlPostWithCode($url, [
                     'contents' => [['parts' => [['text' => $prompt]]]],
+                    'generationConfig' => [
+                        'imageConfig' => ['aspectRatio' => '16:9'],
+                    ],
                 ], ['Content-Type: application/json', 'x-goog-api-key: ' . $key], self::GEMINI_TIMEOUT);
 
                 $body = $resp['body'];
@@ -386,7 +393,7 @@ class AiCoverGeneratorService
     {
         $body = self::curlPost('https://api.openai.com/v1/images/generations', [
             'model' => 'gpt-image-1', 'prompt' => $prompt,
-            'size' => '1024x1024', 'quality' => 'high', 'n' => 1,
+            'size' => '1536x1024', 'quality' => 'high', 'n' => 1,
         ], ['Authorization: Bearer ' . $key, 'Content-Type: application/json'], 180);
 
         if ($body === null) return null;
@@ -401,7 +408,7 @@ class AiCoverGeneratorService
     private static function callFlux(string $key, string $prompt): ?string
     {
         $body = self::curlPost('https://fal.run/' . self::FLUX_MODEL, [
-            'prompt' => $prompt, 'image_size' => 'square_hd', 'num_images' => 1,
+            'prompt' => $prompt, 'image_size' => 'landscape_16_9', 'num_images' => 1,
             'num_inference_steps' => 40, 'guidance_scale' => 5.5, 'enable_safety_checker' => true,
         ], ['Authorization: Key ' . $key, 'Content-Type: application/json'], 120);
         if ($body === null) return null;
@@ -466,14 +473,26 @@ class AiCoverGeneratorService
             };
             if (!$src) return false;
 
-            $sz = self::SMALL_SIZE;
-            $dst = imagecreatetruecolor($sz, $sz);
+            // v5.4: 16:9-Crop fuer kleine Vorschau (statt quadratisch),
+            //       damit das breite Format auch in der _sm-Version erhalten bleibt.
+            $targetW = self::SMALL_SIZE;
+            $targetH = (int)round(self::SMALL_SIZE * 9 / 16);
+            $srcRatio = $w / max(1, $h);
+            $dstRatio = 16 / 9;
+            if ($srcRatio > $dstRatio) {
+                $cropH = $h; $cropW = (int)round($h * $dstRatio);
+            } else {
+                $cropW = $w; $cropH = (int)round($w / $dstRatio);
+            }
+            $srcX = (int)(($w - $cropW) / 2);
+            $srcY = (int)(($h - $cropH) / 2);
+
+            $dst = imagecreatetruecolor($targetW, $targetH);
             if ($transparent) {
                 imagealphablending($dst, false); imagesavealpha($dst, true);
-                imagefilledrectangle($dst, 0, 0, $sz, $sz, imagecolorallocatealpha($dst, 0, 0, 0, 127));
+                imagefilledrectangle($dst, 0, 0, $targetW, $targetH, imagecolorallocatealpha($dst, 0, 0, 0, 127));
             }
-            $sqSize = min($w, $h);
-            imagecopyresampled($dst, $src, 0, 0, (int)(($w-$sqSize)/2), (int)(($h-$sqSize)/2), $sz, $sz, $sqSize, $sqSize);
+            imagecopyresampled($dst, $src, 0, 0, $srcX, $srcY, $targetW, $targetH, $cropW, $cropH);
             $ok = $transparent ? imagepng($dst, $dstPath, 6) : imagejpeg($dst, $dstPath, 88);
             imagedestroy($src); imagedestroy($dst);
             return $ok && file_exists($dstPath);
