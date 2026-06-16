@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Space Auto-Reply Service v4.3
+ * glulando.de — Space Auto-Reply Service v4.4
+ * v4.4 (2026-06-16): KI-Coach-Delay fix 60 Min (DELAY_MIN=DELAY_MAX=60). Vorher
+ *      random 120-240 Min -> Rueckfragen konnten bis 4h unbeantwortet bleiben.
+ *      Wunsch: spaetestens nach 60 Min. Betrifft den Comment-Pfad (Rueckfragen);
+ *      Posts werden weiter ueber den Post-Guard (v4.2) den Experten ueberlassen.
+ *      Pro Space weiter via auto_reply_delay_minutes (>0) uebersteuerbar.
  * v4.3 (2026-06-14): Coach-First-Guard adminWroteLast(). Hat der echte Admin/
  *      Coach den LETZTEN Beitrag im Post-Thread (manuell) geschrieben und der
  *      Member nicht mehr reagiert, legt der KI-Coach NICHT nach. Ausnahme:
@@ -82,9 +87,11 @@ class SpaceAutoReplyService
     private const MAX_REPLY_CHARS_WITH_PRODUCT = 600;
     private const MAX_REPLY_CHARS_DEPTH = 1500;
 
-    // v3.9: Community-First — KI wartet, damit echte Member zuerst antworten koennen.
-    private const DELAY_MIN_MINUTES = 120;
-    private const DELAY_MAX_MINUTES = 240;
+    // v4.4: KI-Coach-Delay fix 60 Min (MIN=MAX). Spaetestens nach 60 Min, gibt
+    // echten Membern aber 60 Min Vorlauf. Pro Space via auto_reply_delay_minutes
+    // (>0) uebersteuerbar.
+    private const DELAY_MIN_MINUTES = 60;
+    private const DELAY_MAX_MINUTES = 60;
 
     private const REPLY_STYLES = [
         'zustimmung'        => 'Stimme kurz zu oder teile eine aehnliche Erfahrung. 1 Satz reicht.',
@@ -99,8 +106,8 @@ class SpaceAutoReplyService
     public function __construct() { $this->db = Database::getInstance(); $this->ai = new AiService(); }
 
     /**
-     * v3.9: Randomisierter Delay (120-240 Min). Wirkt menschlicher und gibt
-     * echten Membern Raum, selbst zu antworten.
+     * v4.4: Delay fix 60 Min (MIN=MAX). random_int(60,60)=60 — bewusst belassen,
+     * damit die Aufruflogik unveraendert bleibt.
      */
     private static function randomDelayMinutes(): int
     {
