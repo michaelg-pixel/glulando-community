@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Admin Course Controller v1.5
+ * glulando.de — Admin Course Controller v1.6
+ * v1.6: updateLesson akzeptiert jetzt module_id (Lektion per Drag&Drop in ein
+ *       anderes Modul DESSELBEN Kurses verschieben). Ownership wird geprueft
+ *       (validTargetModule): Modul + Lektion muessen zum gleichen Kurs der
+ *       WebApp gehoeren, sonst wird der Modulwechsel ignoriert.
  * v1.5: + category (Kurse in selbst definierbare Kategorien einordnen).
  *       Wird in listCourses/courseDetail ausgeliefert + in create/update gespeichert.
  * v1.4: + points_unlock_cost (Kurs per Gamification-Punkten freischaltbar).
@@ -311,14 +315,20 @@ class AdminCourseController
         if (!$this->ownsLesson($id, $wid)) { Response::error('Lektion nicht gefunden', 404); return; }
 
         $in = $this->json();
+        // v1.6: + module_id (Lektion per Drag&Drop in anderes Modul desselben Kurses verschieben)
         $allowed = ['title','description','video_url','thumbnail_url','sort_order',
-                    'is_free_preview','drip_days','resource_id','resource_name'];
+                    'is_free_preview','drip_days','resource_id','resource_name','module_id'];
         $set = []; $vals = [];
         foreach ($allowed as $k) {
             if (!array_key_exists($k, $in)) continue;
             $v = $in[$k];
             if (in_array($k, ['sort_order','drip_days'], true)) $v = (int)$v;
             elseif ($k === 'is_free_preview') $v = (int)(bool)$v;
+            elseif ($k === 'module_id') {
+                // v1.6: Ziel-Modul muss zum selben Kurs wie die Lektion gehoeren
+                $v = $this->validTargetModule($id, $v, $wid);
+                if ($v === null) continue; // ungueltig -> Modulwechsel ignorieren
+            }
             elseif ($k === 'resource_id') {
                 // v1.3: 0/null/'' -> Datei entfernen; sonst Ownership pruefen
                 $v = ($v === null || $v === '' || (int)$v === 0)
@@ -418,6 +428,25 @@ class AdminCourseController
     // ───────────────────────────────────────────────────────────────
     // Helpers
     // ───────────────────────────────────────────────────────────────
+    /**
+     * v1.6: Prueft, ob das Ziel-Modul existiert, der WebApp gehoert und zum
+     * gleichen Kurs wie die Lektion gehoert. Gibt module_id (int) oder null zurueck.
+     */
+    private function validTargetModule(int $lessonId, $moduleId, int $wid): ?int
+    {
+        $mid = (int)$moduleId;
+        if ($mid <= 0) return null;
+        $r = $this->db->queryOne(
+            "SELECT m.id FROM course_modules m
+             JOIN courses c ON c.id = m.course_id
+             JOIN course_videos v ON v.course_id = c.id
+             WHERE m.id = ? AND v.id = ? AND c.webapp_id = ?
+             LIMIT 1",
+            [$mid, $lessonId, $wid]
+        );
+        return $r ? $mid : null;
+    }
+
     /**
      * v1.3: Prueft, ob die resource_id zu einer oeffentlichen Resource dieser
      * WebApp gehoert. Verhindert, dass fremde Resource-IDs an Lektionen gehaengt
