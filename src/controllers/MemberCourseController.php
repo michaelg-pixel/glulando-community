@@ -1,6 +1,17 @@
 <?php
 /**
- * glulando.de — Member Course Controller v1.9
+ * glulando.de — Member Course Controller v2.0
+ * v2.0 16.06.2026: CROSS-COMMUNITY-KURS-FIX. Nach dem Member-Context-Switch
+ *       (active_webapp_id, AuthMiddleware v2.6) zeigt $GLOBALS['webapp_id'] auf
+ *       die zuletzt geoeffnete Community. Kurse einer ANDEREN eigenen Community
+ *       (z.B. die 3 KI-Kurse in #1, waehrend aktiv #131) wurden dann per Slug
+ *       nicht gefunden -> 404 "Kurs nicht gefunden", obwohl ein aktives
+ *       Enrollment existiert. Fix: getCourse()/getPlayer() suchen den Kurs
+ *       zuerst in der aktiven Webapp; schlaegt das fehl, wird der Slug in den
+ *       UEBRIGEN Communities des Users gesucht (resolveCourseWid(),
+ *       strikt membership-gated). Bei Treffer wird die webapp_id fuer DIESEN
+ *       Request auf die Kurs-Community umgestellt. Kein Zugriff auf fremde
+ *       Kurse (nur eigene Memberships). Fail-safe. Additiv.
  * v1.9 16.06.2026: MULTI-COMMUNITY FIX. wid() akzeptiert jetzt optional
  *       ?webapp_id= aus dem Query — ABER nur, wenn der eingeloggte User in
  *       dieser Community Mitglied ist (user_community_memberships) ODER
@@ -95,9 +106,12 @@ class MemberCourseController
 
     public function getCourse(array $params): void
     {
-        $wid  = $this->wid();
         $uid  = $this->uid();
         $slug = trim((string)($params['slug'] ?? ''));
+        // v2.0: webapp_id fuer DIESEN Slug aufloesen (aktive Webapp zuerst,
+        // sonst andere eigene Communities des Users) -> behebt 404 nach
+        // Member-Context-Switch.
+        $wid  = $this->resolveCourseWid($slug, $uid);
 
         $course = $this->db->queryOne(
             "SELECT id, title, slug, description, sales_headline, sales_bullets,
@@ -154,9 +168,10 @@ class MemberCourseController
 
     public function getPlayer(array $params): void
     {
-        $wid  = $this->wid();
         $uid  = $this->uid();
         $slug = trim((string)($params['slug'] ?? ''));
+        // v2.0: siehe getCourse() — Slug ueber eigene Communities aufloesen.
+        $wid  = $this->resolveCourseWid($slug, $uid);
 
         $course = $this->db->queryOne(
             "SELECT id, title, slug, description, thumbnail_url
@@ -345,6 +360,65 @@ class MemberCourseController
     // ───────────────────────────────────────────────────────────────
     // Helpers
     // ───────────────────────────────────────────────────────────────
+
+    /**
+     * v2.0: webapp_id fuer einen Kurs-Slug aufloesen.
+     * Reihenfolge:
+     *   1. Aktive Webapp (wid()) — schneller Pfad, kein Verhaltenswechsel im
+     *      Normalfall.
+     *   2. Falls der Slug dort nicht als published existiert: in den UEBRIGEN
+     *      Communities des Users suchen (user_community_memberships), neueste
+     *      Membership zuerst. Nur eigene Memberships -> kein Fremdzugriff.
+     * Liefert immer eine int-webapp_id zurueck (Default = aktive Webapp), damit
+     * der nachgelagerte Kurs-Lookup unveraendert weiterlaeuft (404 bleibt 404,
+     * wenn der Slug nirgends in eigenen Communities existiert).
+     * Fail-safe: bei Fehler aktive Webapp.
+     */
+    private function resolveCourseWid(string $slug, int $uid): int
+    {
+        $active = $this->wid();
+        $slug = trim($slug);
+        if ($slug === '' || $uid <= 0) return $active;
+
+        try {
+            // 1) In aktiver Webapp vorhanden? -> nichts aendern.
+            $here = $this->db->queryOne(
+                "SELECT 1 AS ok FROM courses
+                  WHERE webapp_id = ? AND slug = ? AND status = 'published' LIMIT 1",
+                [$active, $slug]
+            );
+            if ($here) return $active;
+
+            // 2) In anderen eigenen Communities suchen (membership-gated).
+            //    Admin/Superadmin: nicht eingeschraenkt auf Memberships — aber
+            //    der Kurs muss als published existieren; wir nehmen die erste
+            //    passende Webapp. Fuer reine Member: nur Webapps mit Membership.
+            if ($this->isAdmin()) {
+                $row = $this->db->queryOne(
+                    "SELECT webapp_id FROM courses
+                      WHERE slug = ? AND status = 'published'
+                      ORDER BY (webapp_id = ?) DESC, id DESC LIMIT 1",
+                    [$slug, $active]
+                );
+                return $row ? (int)$row->webapp_id : $active;
+            }
+
+            $row = $this->db->queryOne(
+                "SELECT c.webapp_id
+                   FROM courses c
+                   JOIN user_community_memberships ucm
+                     ON ucm.webapp_id = c.webapp_id AND ucm.user_id = ?
+                  WHERE c.slug = ? AND c.status = 'published'
+                  ORDER BY ucm.joined_at DESC, c.id DESC
+                  LIMIT 1",
+                [$uid, $slug]
+            );
+            return $row ? (int)$row->webapp_id : $active;
+        } catch (\Throwable $e) {
+            error_log('[MemberCourse] resolveCourseWid-Fehler Slug "' . $slug . '": ' . $e->getMessage());
+            return $active;
+        }
+    }
 
     /**
      * v1.8: Live-Punktestand des Members (gleiche Aggregation wie
