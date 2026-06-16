@@ -1,11 +1,12 @@
 <?php
 /**
- * glulando.de — AI Cover Generator Service v5.5
- * v5.5: + Box MITTIG (Prompt: centered statt off-center).
- *       + transparentizeUrl() — macht aus einem bereits generierten Cover
- *         eine DS24-taugliche Variante: Hintergrund entfernt (fal.ai birefnet),
- *         quadratisch auf 500px (DS24-Limit 100-500px), transparentes PNG.
- *         Kein teurer Zweit-Generierungs-Call.
+ * glulando.de — AI Cover Generator Service v5.6
+ * v5.6: DS24-Variante fuellt das Feld jetzt aus — squarePng() trimmt zuerst
+ *       die transparenten Raender weg (Alpha-Bounding-Box) und skaliert die
+ *       Box dann formatfuellend (nur ~5% Sicherheitsrand) ins Quadrat.
+ *       Vorher blieb viel leerer Platz, weil das freigestellte Bild selbst
+ *       schon grosse transparente Raender hatte.
+ * v5.5: + Box MITTIG (Prompt) + transparentizeUrl() (DS24, transparent, 500px).
  * v5.4: BREITES FORMAT — imageConfig.aspectRatio="16:9" (Querformat).
  * v5.3: ROBUSTHEIT — callGemini bis zu 2 Versuche pro Modell (Retry).
  * v5.2: Totes gemini-3.1-flash-image entfernt (120s Timeout pro Cover).
@@ -309,7 +310,7 @@ class AiCoverGeneratorService
             return ['success'=>false, 'error'=>'Transparentes Bild konnte nicht geladen werden.'];
         }
 
-        // Quadratisch auf DS24-Groesse bringen, transparent
+        // Quadratisch auf DS24-Groesse bringen, transparent, formatfuellend
         $square = self::squarePng($binary, self::DS24_SIZE);
         if (!$square) {
             return ['success'=>false, 'error'=>'Quadratische Skalierung fehlgeschlagen.'];
@@ -326,8 +327,9 @@ class AiCoverGeneratorService
     }
 
     /**
-     * v5.5: Skaliert ein PNG (mit Alpha) in ein quadratisches transparentes
-     * Canvas der Kantenlaenge $size, Motiv zentriert, Seitenverhaeltnis erhalten.
+     * v5.6: Trimmt transparente Raender (Alpha-Bounding-Box) und skaliert die
+     * sichtbare Box FORMATFUELLEND in ein quadratisches transparentes Canvas
+     * (nur ~5% Sicherheitsrand). So fuellt die Box das DS24-Feld aus.
      */
     private static function squarePng(string $binary, int $size): ?string
     {
@@ -338,10 +340,41 @@ class AiCoverGeneratorService
             $sw = imagesx($src); $sh = imagesy($src);
             if ($sw < 1 || $sh < 1) { imagedestroy($src); return null; }
 
-            // In Quadrat einpassen (contain), Motiv zentriert
-            $scale = min($size / $sw, $size / $sh);
-            $nw = max(1, (int)round($sw * $scale));
-            $nh = max(1, (int)round($sh * $scale));
+            // 1) Alpha-Bounding-Box ermitteln (sichtbare Pixel, alpha < 100)
+            //    Schrittweite 2px fuer Performance bei grossen Bildern.
+            $minX = $sw; $minY = $sh; $maxX = -1; $maxY = -1;
+            $step = ($sw > 1200 || $sh > 1200) ? 3 : 2;
+            for ($y = 0; $y < $sh; $y += $step) {
+                for ($x = 0; $x < $sw; $x += $step) {
+                    $rgba = imagecolorat($src, $x, $y);
+                    $alpha = ($rgba >> 24) & 0x7F; // 0 = deckend, 127 = transparent
+                    if ($alpha < 100) {
+                        if ($x < $minX) $minX = $x;
+                        if ($x > $maxX) $maxX = $x;
+                        if ($y < $minY) $minY = $y;
+                        if ($y > $maxY) $maxY = $y;
+                    }
+                }
+            }
+            // Fallback: nichts gefunden → ganzes Bild nutzen
+            if ($maxX < 0 || $maxY < 0) {
+                $minX = 0; $minY = 0; $maxX = $sw - 1; $maxY = $sh - 1;
+            }
+            // Rand etwas grosszuegiger fassen (Step-Ungenauigkeit ausgleichen)
+            $minX = max(0, $minX - $step);
+            $minY = max(0, $minY - $step);
+            $maxX = min($sw - 1, $maxX + $step);
+            $maxY = min($sh - 1, $maxY + $step);
+
+            $cropW = max(1, $maxX - $minX + 1);
+            $cropH = max(1, $maxY - $minY + 1);
+
+            // 2) Formatfuellend ins Quadrat mit ~5% Sicherheitsrand
+            $pad   = (int)round($size * 0.05);
+            $avail = $size - 2 * $pad;
+            $scale = min($avail / $cropW, $avail / $cropH);
+            $nw = max(1, (int)round($cropW * $scale));
+            $nh = max(1, (int)round($cropH * $scale));
             $dx = (int)(($size - $nw) / 2);
             $dy = (int)(($size - $nh) / 2);
 
@@ -350,7 +383,7 @@ class AiCoverGeneratorService
             imagesavealpha($dst, true);
             imagefilledrectangle($dst, 0, 0, $size, $size, imagecolorallocatealpha($dst, 0, 0, 0, 127));
             imagealphablending($dst, true);
-            imagecopyresampled($dst, $src, $dx, $dy, 0, 0, $nw, $nh, $sw, $sh);
+            imagecopyresampled($dst, $src, $dx, $dy, $minX, $minY, $nw, $nh, $cropW, $cropH);
             imagesavealpha($dst, true);
 
             ob_start();
