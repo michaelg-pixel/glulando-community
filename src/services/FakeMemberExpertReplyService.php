@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — FakeMemberExpertReplyService v3.17 (LITE Phase 3.5)
+ * glulando.de — FakeMemberExpertReplyService v3.18 (LITE Phase 3.5)
+ * v3.18 (2026-06-16): Mindestalter fix 60 Min (MIN=MAX=60). Vorher random
+ *      60-180 -> Antwort konnte bis zu 3h dauern. Wunsch: Experten antworten
+ *      spaetestens nach 60 Min. random_int(60,60) bleibt bewusst stehen
+ *      (kein Logik-Umbau noetig). Obergrenzen (12h/24h) unveraendert.
  * v3.17 (2026-06-14): Community-First-Delay fuer KI-Experten. Bisher antworteten
  *      Experten schon ab 3 Min Alter -> wirkte unnatuerlich + gab echten Membern
  *      keinen Raum, selbst zu antworten. Jetzt randomisiertes Mindestalter pro
@@ -50,10 +54,10 @@ class FakeMemberExpertReplyService
     private const COOLDOWN_SECONDS = 600;
     private const ESCALATE_WEBAPP_IDS = [1];
 
-    // v3.17: Community-First — Experten warten, damit echte Member zuerst
-    // antworten koennen. Pro Cron-Lauf wird ein Mindestalter gewuerfelt.
+    // v3.18: Mindestalter fix 60 Min (MIN=MAX). Experten antworten spaetestens
+    // nach 60 Min, geben echten Membern aber 60 Min Vorlauf. Obergrenzen 12h/24h.
     private const MIN_AGE_MINUTES = 60;
-    private const MAX_AGE_MINUTES = 180;
+    private const MAX_AGE_MINUTES = 60;
 
     private static function userAllowedSql(): string
     {
@@ -143,8 +147,8 @@ class FakeMemberExpertReplyService
         $creditCost = (int)($cfg->expert_reply_credit_cost ?? 0);
         $maxPerMemberDay = (int)($cfg->expert_replies_max_per_member_day ?? 3);
 
-        // v3.17: Mindestalter pro Lauf wuerfeln (Community-First). Member sollen
-        // zuerst antworten koennen, bevor ein Experte einsteigt.
+        // v3.18: Mindestalter fix 60 Min. random_int(60,60)=60 — bewusst belassen,
+        // damit die Query-Logik unveraendert bleibt.
         $minAge = random_int(self::MIN_AGE_MINUTES, self::MAX_AGE_MINUTES);
 
         $todayCount = $this->db->queryOne("SELECT COUNT(*) as cnt FROM fake_member_activities WHERE webapp_id = ? AND activity_type IN ('comment','expert_analysis','strategy') AND fake_member_id IN (SELECT id FROM fake_community_members WHERE webapp_id = ? AND specialty IS NOT NULL) AND DATE(created_at) = CURDATE()", [$wid, $wid]);
