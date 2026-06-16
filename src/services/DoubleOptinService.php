@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Double Opt-in Service v1.3
+ * glulando.de — Double Opt-in Service v1.4
+ * v1.4 16.06.2026: confirmToken() versendet nach erfolgreicher Verifikation
+ *       zusaetzlich eine transaktionale Willkommens-Mail mit dynamischem
+ *       Login-Link je Community (webapps.subdomain -> {sub}.glulando.de/login).
+ *       Grund: Member kommt per DOI sofort rein, vergisst aber spaeter den
+ *       Login-Link. Fail-silent — die Verifikation darf nie scheitern.
  * v1.3 13.06.2026: confirmToken() — Autoresponder-Push jetzt NUR mit
  *       dokumentierter Marketing-Einwilligung (consent_log
  *       consent_type='marketing_email'). Vorher wurde JEDER verifizierte
@@ -154,6 +159,23 @@ class DoubleOptinService
         // v1.2: sendWelcome() entfernt — keine "10 Credits"-Mail mehr.
         //       Begruessung erfolgt durch Welcome-Post des KI-Coaches im Feed.
         //
+        // v1.4: Zusaetzliche transaktionale Willkommens-Mail mit dynamischem
+        //       Login-Link je Community (Member vergisst sonst den Login-Link).
+        //       Fail-silent — die Verifikation darf nie scheitern.
+        if ($webappId > 0) {
+            try {
+                $wa = $this->db->queryOne("SELECT name, subdomain FROM webapps WHERE id = ?", [$webappId]);
+                $cname = trim((string)($wa->name ?? '')) ?: 'Community';
+                $sub = strtolower(trim((string)($wa->subdomain ?? '')));
+                $host = ($sub === '' || $sub === 'glulando' || $sub === 'www') ? 'glulando.de' : "{$sub}.glulando.de";
+                $loginUrl = "https://{$host}/login";
+                $wname = $user->first_name ?: ($user->name ?: 'Nutzer');
+                (new MailService())->sendCommunityWelcome($user->email, $wname, $cname, $loginUrl, $webappId);
+            } catch (\Throwable $e) {
+                error_log("[DoubleOptin] welcome mail failed u#{$user->id}: " . $e->getMessage());
+            }
+        }
+
         // v1.3: Externer Autoresponder des Admins (Quentn/KlickTipp/Brevo/...)
         //       NUR mit dokumentierter Newsletter-Einwilligung. Member ohne
         //       marketing_email-Consent werden NICHT exportiert (DSGVO).
