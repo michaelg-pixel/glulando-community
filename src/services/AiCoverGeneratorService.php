@@ -1,20 +1,16 @@
 <?php
 /**
- * glulando.de — AI Cover Generator Service v5.4
- * v5.4: BREITES FORMAT — Gemini lieferte zuletzt quadratisch (Cover-Vorschau
- *       schmal). imageConfig.aspectRatio="16:9" erzwingt Querformat mit
- *       grossem Szene-Hintergrund (wie die alten breiten Cover).
- * v5.3: ROBUSTHEIT — Gemini 2.5 antwortet schwankend, lief teils ins Timeout
- *       und der OpenAI-Fallback lieferte still kein Bild → "Fehlermeldung".
- *       callGemini macht jetzt bis zu 2 Versuche pro Modell (Retry bei
- *       Timeout/Leerantwort, 1.5s Pause). Timeout pro Versuch 90→120s.
+ * glulando.de — AI Cover Generator Service v5.5
+ * v5.5: + Box MITTIG (Prompt: centered statt off-center).
+ *       + transparentizeUrl() — macht aus einem bereits generierten Cover
+ *         eine DS24-taugliche Variante: Hintergrund entfernt (fal.ai birefnet),
+ *         quadratisch auf 500px (DS24-Limit 100-500px), transparentes PNG.
+ *         Kein teurer Zweit-Generierungs-Call.
+ * v5.4: BREITES FORMAT — imageConfig.aspectRatio="16:9" (Querformat).
+ * v5.3: ROBUSTHEIT — callGemini bis zu 2 Versuche pro Modell (Retry).
  * v5.2: Totes gemini-3.1-flash-image entfernt (120s Timeout pro Cover).
  * v5.1: Header-Auth statt ?key= Query. Besseres Error-Logging.
- * v5.0: ABWECHSLUNGSREICHE COVERS
- *       - Pro Thema: 5 verschiedene Motiv-Pools (Randomized pro Generierung)
- *       - 8 Layout-Varianten (Komposition + Typografie-Hierarchie)
- *       - Zufaellige Seed-Worte fuer Varianz
- *       Resultat: 5 x 8 = 40 verschiedene Varianten pro Thema
+ * v5.0: ABWECHSLUNGSREICHE COVERS (5 Motiv-Pools x 8 Layouts pro Thema).
  * v4.1: Hell/Dunkel-Balance
  */
 
@@ -26,6 +22,7 @@ class AiCoverGeneratorService
     private const FLUX_MODEL = 'fal-ai/flux/dev';
     private const REMBG      = 'fal-ai/birefnet';
     private const SMALL_SIZE = 400;
+    private const DS24_SIZE  = 500;   // v5.5: DS24-Produktbild max. 500px Breite
 
     // Gemini Bild-Modelle — in Reihenfolge probieren (erstes verfuegbares gewinnt)
     private const GEMINI_IMAGE_MODELS = ['gemini-2.5-flash-image'];
@@ -270,6 +267,103 @@ class AiCoverGeneratorService
         return ['success'=>true, 'url'=>$paths['url'], 'url_small'=>$paths['url_small'], 'transparent'=>$transparent];
     }
 
+    /**
+     * v5.5: DS24-Variante aus einem BEREITS generierten Cover.
+     * Nimmt eine relative Cover-URL (/uploads/covers/xxx.png), entfernt den
+     * Hintergrund via fal.ai birefnet und speichert ein quadratisches,
+     * transparentes PNG (DS24-Limit: max 500px). Kein neuer Bild-Gen-Call.
+     *
+     * @return array{success:bool, url?:string, error?:string}
+     */
+    public static function transparentizeUrl(int $webappId, string $coverUrl): array
+    {
+        // Nur eigene Cover-URLs zulassen (Pfad-Sicherheit)
+        $path = parse_url($coverUrl, PHP_URL_PATH) ?: $coverUrl;
+        if (strpos($path, '/uploads/covers/') !== 0) {
+            return ['success'=>false, 'error'=>'Ungueltige Cover-URL.'];
+        }
+        $filename = basename($path);
+        if (!preg_match('/^[A-Za-z0-9_.-]+\.(png|jpg|jpeg|webp)$/i', $filename)) {
+            return ['success'=>false, 'error'=>'Ungueltiger Dateiname.'];
+        }
+        $srcPath = self::OUT_DIR . '/' . $filename;
+        if (!is_file($srcPath)) {
+            return ['success'=>false, 'error'=>'Quell-Cover nicht gefunden.'];
+        }
+
+        $keys = AiKeyResolver::resolve($webappId);
+        if (empty($keys->fal_api_key)) {
+            return ['success'=>false, 'error'=>'Fuer transparente DS24-Variante wird ein fal.ai-Key benoetigt (in Integrations hinterlegen).'];
+        }
+
+        // Oeffentliche URL des Quell-Covers an fal.ai uebergeben
+        $host   = $_SERVER['HTTP_HOST'] ?? 'glulando.de';
+        $srcUrl = 'https://' . $host . '/uploads/covers/' . $filename;
+
+        $bgRemoved = self::callRemBg($keys->fal_api_key, $srcUrl);
+        if (!$bgRemoved) {
+            return ['success'=>false, 'error'=>'Hintergrund-Entfernung fehlgeschlagen.'];
+        }
+        $binary = self::downloadBinary($bgRemoved);
+        if (!$binary) {
+            return ['success'=>false, 'error'=>'Transparentes Bild konnte nicht geladen werden.'];
+        }
+
+        // Quadratisch auf DS24-Groesse bringen, transparent
+        $square = self::squarePng($binary, self::DS24_SIZE);
+        if (!$square) {
+            return ['success'=>false, 'error'=>'Quadratische Skalierung fehlgeschlagen.'];
+        }
+
+        $base     = 'ds24_' . substr(md5($filename . microtime(true)), 0, 16);
+        $outName  = $base . '.png';
+        $outPath  = self::OUT_DIR . '/' . $outName;
+        if (file_put_contents($outPath, $square) === false) {
+            return ['success'=>false, 'error'=>'Speichern fehlgeschlagen.'];
+        }
+
+        return ['success'=>true, 'url'=>'/uploads/covers/' . $outName];
+    }
+
+    /**
+     * v5.5: Skaliert ein PNG (mit Alpha) in ein quadratisches transparentes
+     * Canvas der Kantenlaenge $size, Motiv zentriert, Seitenverhaeltnis erhalten.
+     */
+    private static function squarePng(string $binary, int $size): ?string
+    {
+        if (!function_exists('imagecreatefromstring')) return null;
+        try {
+            $src = @imagecreatefromstring($binary);
+            if (!$src) return null;
+            $sw = imagesx($src); $sh = imagesy($src);
+            if ($sw < 1 || $sh < 1) { imagedestroy($src); return null; }
+
+            // In Quadrat einpassen (contain), Motiv zentriert
+            $scale = min($size / $sw, $size / $sh);
+            $nw = max(1, (int)round($sw * $scale));
+            $nh = max(1, (int)round($sh * $scale));
+            $dx = (int)(($size - $nw) / 2);
+            $dy = (int)(($size - $nh) / 2);
+
+            $dst = imagecreatetruecolor($size, $size);
+            imagealphablending($dst, false);
+            imagesavealpha($dst, true);
+            imagefilledrectangle($dst, 0, 0, $size, $size, imagecolorallocatealpha($dst, 0, 0, 0, 127));
+            imagealphablending($dst, true);
+            imagecopyresampled($dst, $src, $dx, $dy, 0, 0, $nw, $nh, $sw, $sh);
+            imagesavealpha($dst, true);
+
+            ob_start();
+            $ok = imagepng($dst, null, 6);
+            $out = ob_get_clean();
+            imagedestroy($src); imagedestroy($dst);
+            return ($ok && $out) ? $out : null;
+        } catch (\Throwable $e) {
+            error_log('[AiCoverGen] squarePng: ' . $e->getMessage());
+            return null;
+        }
+    }
+
     private static function cleanTitle(string $s): string
     {
         $s = preg_replace('/[-_]+/', ' ', $s);
@@ -294,7 +388,8 @@ class AiCoverGeneratorService
         if ($transparent) {
             $p = "A premium 3D software product box mockup, isolated on pure solid plain white background (no environment, no floor, no shadow spill). ";
         } else {
-            $p = "A premium 3D software product box mockup, professional commercial product photography, wide landscape composition with the box positioned slightly off-center and generous surrounding scene. "
+            // v5.5: Box exakt mittig im Bild platzieren
+            $p = "A premium 3D software product box mockup, professional commercial product photography, wide landscape composition with the box CENTERED in the frame (horizontally centered), surrounded by a balanced scene on both sides. "
                . "The box stands upright on a " . ($isLight ? "clean bright" : "glossy reflective") . " surface. "
                . "Background: {$s['background']}, soft blurred depth of field filling the wide frame. "
                . "Lighting: {$s['lighting']}. ";
@@ -339,8 +434,7 @@ class AiCoverGeneratorService
      * Gemini Bild-Generierung. Probiert die Modelle aus GEMINI_IMAGE_MODELS
      * der Reihe nach durch. Header-Auth statt ?key=.
      * v5.4: imageConfig.aspectRatio="16:9" → breites Querformat.
-     * v5.3: Pro Modell bis zu GEMINI_MAX_TRIES Versuche — faengt schwankende
-     *       Antwortzeiten/Timeouts ab, bevor auf OpenAI/Flux ausgewichen wird.
+     * v5.3: Pro Modell bis zu GEMINI_MAX_TRIES Versuche.
      */
     private static function callGemini(string $key, string $prompt): ?string
     {
