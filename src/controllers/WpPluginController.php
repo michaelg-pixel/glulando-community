@@ -1,14 +1,16 @@
 <?php
 /**
- * WpPluginController v1.9 (16.06.2026)
+ * WpPluginController v2.0 (16.06.2026)
  *
+ * v2.0 (16.06.2026):
+ *   - Ziel-Community-Auswahl (target_webapp_id) zeigt jetzt nur EIGENE
+ *     Communities, erkannt am owner_user_id (Michaels beide Accounts: 1 + 18).
+ *     Kunden-Communities (fremder Owner) erscheinen nicht mehr. Konstante
+ *     OWN_OWNER_IDS. promotableWebapps() + target_webapp_id-Validierung nutzen
+ *     diesen Filter. Promote-Block bleibt auf tenant_id=1.
  * v1.9 (16.06.2026):
- *   - Ziel-Community-Auswahl (target_webapp_id) zeigt jetzt ALLE oeffentlichen
- *     Communities (visibility='public'), nicht nur die Plattform (tenant_id=1).
- *     promotableWebapps() filtert auf visibility='public' + status='active'.
- *     target_webapp_id-Validierung analog gelockert. Promote-Block
- *     (promote_webapp_ids) bleibt bewusst auf tenant_id=1 (KI-Experten posten
- *     nur in der echten Plattform-Community).
+ *   - Ziel-Community-Auswahl zeigte ALLE oeffentlichen Communities (verworfen,
+ *     da auch Kunden-Communities sichtbar waren).
  * v1.8 (12.06.2026):
  *   - + target_webapp_id (Ziel-Community fuer DS24-Danke-Seite). Steuert,
  *     in welche eigene Community (Subdomain) der Kaeufer nach dem Kauf
@@ -22,7 +24,7 @@
  *     schreibbar via update() + lesbar via normalize(). Steuert, ob/ab wann/in
  *     welchen Communities KI-Experten das Plugin organisch bewerben (Drafts).
  *   - + promotableWebapps() Endpoint: Liste der eigenen aktiven Communities
- *     (tenant_id=1 / Plattform) zur Auswahl im UI.
+ *     zur Auswahl im UI.
  * v1.5 (21.05.2026):
  *   - normalize() exponiert zip-Status (has_zip, zip_filename, zip_size,
  *     zip_uploaded_at) fuer den .zip-Upload-Patch. zip_path bleibt intern.
@@ -44,6 +46,10 @@ use Glulando\Services\WpPluginCoverService;
 class WpPluginController
 {
     private const PLATFORM_WEBAPP_ID = 1;
+
+    /** v2.0: Michaels eigene Account-IDs. Communities mit diesem owner_user_id
+     *  gelten als "eigene" und sind als Ziel-Community waehlbar. */
+    private const OWN_OWNER_IDS = [1, 18];
 
     private Database $db;
 
@@ -252,22 +258,22 @@ class WpPluginController
     }
 
     /**
-     * v1.6: Communities zur Promote-/Ziel-Auswahl.
-     * v1.9: Filtert auf ALLE oeffentlichen Communities (visibility='public'),
-     *       damit auch eigene Themen-Communities (eigener tenant_id) als
-     *       Ziel-Community nach dem Kauf waehlbar sind. Wird sowohl fuer die
-     *       Ziel-Community (target_webapp_id) als auch die Promote-Auswahl
-     *       genutzt; das eigentliche Promote-Gating bleibt serverseitig in
-     *       validate() auf tenant_id=1 beschraenkt.
+     * v1.6: Communities zur Ziel-/Promote-Auswahl.
+     * v2.0: Nur EIGENE Communities (owner_user_id IN OWN_OWNER_IDS). Damit
+     *       erscheinen Michaels Themen-Communities (z.B. digitale-produkte-
+     *       community), aber keine Kunden-Communities. Promote-Gating bleibt
+     *       serverseitig in validate() zusaetzlich auf tenant_id=1 beschraenkt.
      */
     public function promotableWebapps(): void
     {
+        $ph = implode(',', array_fill(0, count(self::OWN_OWNER_IDS), '?'));
         $rows = $this->db->query(
             "SELECT w.id, w.name, w.subdomain, w.niche
                FROM webapps w
               WHERE w.status = 'active'
-                AND w.visibility = 'public'
-           ORDER BY w.id ASC LIMIT 200"
+                AND w.owner_user_id IN ($ph)
+           ORDER BY w.id ASC LIMIT 200",
+            self::OWN_OWNER_IDS
         );
         $webapps = array_map(fn($r) => [
             'id'        => (int)$r->id,
@@ -360,16 +366,18 @@ class WpPluginController
             if (!$exists) return ['Support-Space nicht gefunden (muss in Plattform-Community sein)', []];
         }
 
-        // v1.8/v1.9: Ziel-Community-Validierung. NULL/leer = Hauptcommunity.
-        // Alle eigenen oeffentlichen Communities (visibility='public') erlaubt.
+        // v2.0: Ziel-Community-Validierung. NULL/leer = Hauptcommunity.
+        // Nur eigene Communities (owner_user_id IN OWN_OWNER_IDS) erlaubt.
         $targetWebappId = null;
         if (array_key_exists('target_webapp_id', $data) && $data['target_webapp_id'] !== null && $data['target_webapp_id'] !== '') {
             $targetWebappId = (int)$data['target_webapp_id'];
+            $ph = implode(',', array_fill(0, count(self::OWN_OWNER_IDS), '?'));
             $exists = $this->db->queryOne(
-                "SELECT id FROM webapps WHERE id = ? AND visibility = 'public' AND status = 'active' LIMIT 1",
-                [$targetWebappId]
+                "SELECT id FROM webapps
+                  WHERE id = ? AND status = 'active' AND owner_user_id IN ($ph) LIMIT 1",
+                array_merge([$targetWebappId], self::OWN_OWNER_IDS)
             );
-            if (!$exists) return ['Ziel-Community nicht gefunden (nur oeffentliche aktive Communities erlaubt)', []];
+            if (!$exists) return ['Ziel-Community nicht gefunden (nur eigene aktive Communities erlaubt)', []];
         }
 
         $plans = null;
