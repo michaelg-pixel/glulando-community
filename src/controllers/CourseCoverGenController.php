@@ -1,22 +1,22 @@
 <?php
 /**
- * glulando.de — Course Cover Generator Controller v1.0 (Mai 2026)
+ * glulando.de — Course Cover Generator Controller v1.1 (Juni 2026)
  *
  * Generiert Thumbnail-Cover für Videokurse direkt im Modal.
  * 2 Modi:
  *   - 'box'  → CourseBoxCoverService (3D-Produktbox, theme-aware, instant)
  *   - 'ai'   → AiCoverGeneratorService (Gemini/GPT-Image/Flux, ~30 Sek)
  *
- * Endpoint: POST /api/v1/admin/courses/cover-generate
- * Body:
- *   - mode: 'box' | 'ai'             (Pflicht)
- *   - title: string                   (Pflicht)
- *   - description?: string            (optional, als Kontext für AI / Subtitle für Box)
- *   - style?: string                  (nur ai: minimal|elegant|modern_tech|editorial|... random wenn leer)
- *   - topic?: string                  (nur ai: auto|business|fitness|... random wenn leer)
+ * v1.1: + transparentize() — DS24-Variante aus bereits generiertem Cover
+ *       (Hintergrund entfernt, quadratisch 500px, transparentes PNG).
  *
- * Antwort:
- *   - { url: '/uploads/covers/...', mode: 'box'|'ai', style?: '...' }
+ * Endpoints:
+ *   - POST /api/v1/admin/courses/cover-generate
+ *       Body: mode ('box'|'ai'), title, description?, style?, topic?
+ *       → { url, mode, style?|theme? }
+ *   - POST /api/v1/admin/courses/cover-transparentize
+ *       Body: url (vorher generierte Cover-URL)
+ *       → { url }  (transparentes DS24-PNG)
  *
  * Gating: nur Admins mit video_courses Add-On.
  */
@@ -97,6 +97,36 @@ class CourseCoverGenController
         } catch (\Throwable $e) {
             error_log('[CourseCoverGen] ' . $e->getMessage());
             Response::error('Cover-Generierung fehlgeschlagen: ' . $e->getMessage(), 500);
+        }
+    }
+
+    /**
+     * v1.1: Macht aus einem bereits generierten Cover eine DS24-Variante
+     * (transparenter Hintergrund, quadratisch 500px).
+     * POST /api/v1/admin/courses/cover-transparentize  Body: { url }
+     */
+    public function transparentize(array $params): void
+    {
+        $this->requireFeature();
+        $wid = $this->wid();
+        $in  = json_decode(file_get_contents('php://input'), true) ?: [];
+
+        $url = trim((string)($in['url'] ?? ''));
+        if ($url === '') {
+            Response::error('Cover-URL erforderlich', 422);
+            return;
+        }
+
+        try {
+            $result = AiCoverGeneratorService::transparentizeUrl($wid, $url);
+            if (empty($result['success']) || empty($result['url'])) {
+                Response::error('DS24-Variante fehlgeschlagen: ' . ($result['error'] ?? 'unbekannt'), 500);
+                return;
+            }
+            Response::success(['url' => $result['url']]);
+        } catch (\Throwable $e) {
+            error_log('[CourseCoverGen] transparentize: ' . $e->getMessage());
+            Response::error('DS24-Variante fehlgeschlagen: ' . $e->getMessage(), 500);
         }
     }
 
