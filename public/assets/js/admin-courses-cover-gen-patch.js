@@ -1,16 +1,19 @@
 /**
- * glulando — admin-courses-cover-gen-patch.js v1.3 (Juni 2026)
+ * glulando — admin-courses-cover-gen-patch.js v1.4 (Juni 2026)
  *
  * Cover-Generator-UI im Kurs-Grunddaten-Modal:
  *   - 🎁 3D-Box (sofort, PHP-GD lokal) + 🎨 KI-Cover (~30s, Gemini/OpenAI/fal.ai)
  *
+ * v1.4: FIX "Zeitüberschreitung nach 90s" — Backend macht jetzt bis zu
+ *   2 Gemini-Versuche (je 120s), Frontend gab aber schon nach 90s auf.
+ *   TIMEOUT_AI 90s→240s (Server-Limits sind 300s/3600s, also genug Luft).
  * v1.3: Vorschau-Box auf breites 16:9-Format + volle Breite umgestellt
  *   (vorher 4/5 hochkant, max 200px → breite Cover wirkten winzig).
  *   object-fit:contain statt cover, damit das ganze Cover sichtbar ist.
  * v1.2: FIX "Keine URL zurückgegeben"
  *   - Eigener fetch() statt API.post() → bypass des 25s-Timeouts im
  *     api-resilience-patch (KI-Cover braucht oft >30s, lief sonst in Abort+Retry).
- *   - Unterschiedliche Timeouts: 15s für 3D-Box, 90s für KI-Cover.
+ *   - Unterschiedliche Timeouts: 15s für 3D-Box, 240s für KI-Cover.
  *   - Kein automatisches Retry (verhindert doppelte teure AI-Calls).
  *   - Server-Fehlermeldung wird durchgereicht statt generisches "Keine URL".
  * v1.1: API/Toast direkt statt window.API
@@ -23,8 +26,8 @@
     if (window.__GL_COURSE_COVER_PATCH) return;
     window.__GL_COURSE_COVER_PATCH = true;
 
-    const TIMEOUT_BOX = 15000;   // 3D-Box: schnell, nur lokal
-    const TIMEOUT_AI  = 90000;   // KI-Cover: bis zu 90s warten
+    const TIMEOUT_BOX = 15000;    // 3D-Box: schnell, nur lokal
+    const TIMEOUT_AI  = 240000;   // KI-Cover: bis zu 240s (Backend: 2x Gemini je 120s)
 
     const obs = new MutationObserver((muts) => {
         for (const m of muts) {
@@ -134,7 +137,7 @@
         previewEl.style.display = 'block';
         previewEl.innerHTML = `
             <div style="padding:14px;background:var(--bg-secondary);border:1px solid var(--border);border-radius:8px;text-align:center;font-size:13px;color:var(--text-muted)">
-                ${mode === 'ai' ? '🎨 KI generiert Cover... (kann bis 90 Sek dauern)' : '🎁 3D-Box wird gerendert...'}
+                ${mode === 'ai' ? '🎨 KI generiert Cover... (kann bis zu 2 Min dauern, bitte warten)' : '🎁 3D-Box wird gerendert...'}
                 <div class="skeleton" style="height:160px;margin-top:10px;border-radius:6px"></div>
             </div>
         `;
