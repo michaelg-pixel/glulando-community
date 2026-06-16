@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Admin Course Routes v1.7
+ * glulando.de — Admin Course Routes v1.8
+ * v1.8 16.06.2026: + /cover-transparentize (DS24-Variante: transparent, 500px)
  * v1.7 17.05.2026: + Billing-Endpoints (Recurring-Abo fuer Kurse/Bundles).
  *      GET/POST /{id}/billing + /bundles/{id}/billing via
  *      AdminCourseBillingController.
@@ -26,9 +27,10 @@ return function ($router) {
         $r->get('/feature-status', [AdminCourseController::class, 'featureStatus']);
 
         // KI-Assist (v1.5) + Cover-Gen (v1.6) — vor wildcard-Routes platzieren
-        $r->post('/ai-generate',     [CourseAiAssistController::class, 'generate']);
-        $r->post('/cover-generate',  [CourseCoverGenController::class, 'generate']);
-        $r->get('/cover-options',    [CourseCoverGenController::class, 'options']);
+        $r->post('/ai-generate',          [CourseAiAssistController::class, 'generate']);
+        $r->post('/cover-generate',       [CourseCoverGenController::class, 'generate']);
+        $r->post('/cover-transparentize', [CourseCoverGenController::class, 'transparentize']);
+        $r->get('/cover-options',         [CourseCoverGenController::class, 'options']);
 
         $r->get('',                  [AdminCourseController::class, 'listCourses']);
         $r->get('/{id}/detail',      [AdminCourseController::class, 'courseDetail']);
