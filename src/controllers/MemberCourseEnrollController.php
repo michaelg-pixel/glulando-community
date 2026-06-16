@@ -1,6 +1,15 @@
 <?php
 /**
- * glulando.de — Member Course Enroll Controller v1.2
+ * glulando.de — Member Course Enroll Controller v1.3
+ * v1.3 16.06.2026: MULTI-COMMUNITY FIX. wid() akzeptiert jetzt — analog zu
+ *       MemberCourseController v1.9 — optional ?webapp_id= aus dem Query, aber
+ *       NUR wenn der eingeloggte User in dieser Community Mitglied ist
+ *       (user_community_memberships) ODER Admin/Superadmin. Sonst Fallback auf
+ *       die Subdomain-Webapp. Behebt: Member aus Community A oeffnet einen
+ *       Gratis-Kurs aus Community B (in der er Mitglied ist), klickt "kostenlos
+ *       starten" -> Enroll lief im falschen Webapp-Kontext -> 404 "Kurs nicht
+ *       gefunden" -> keine Enrollment -> kein Zugriff. Gate verhindert
+ *       zugleich Enrollment in fremde Kurse.
  * v1.2 15.06.2026: BUGFIX — enrollFree() lehnt jetzt Kurse mit
  *       points_unlock_cost > 0 ab (402). Vorher galt ein Kurs mit price=0 und
  *       ohne DS24 faelschlich als "gratis" und wurde per "kostenlos starten"
@@ -174,11 +183,60 @@ class MemberCourseEnrollController
         ], 'Kurs freigeschaltet');
     }
 
+    /**
+     * v1.3: Aktive Webapp/Community fuer Enrollment.
+     * Standard ist die Subdomain-Webapp ($GLOBALS['webapp_id']). Wird per
+     * Query ?webapp_id= eine andere Community angefragt (Member-Switcher,
+     * gleiche Subdomain), wird diese NUR akzeptiert, wenn der User dort
+     * Mitglied ist (user_community_memberships) oder Admin/Superadmin.
+     * Andernfalls Fallback auf die Subdomain-Webapp -> keine Enrollment in
+     * fremde Kurse moeglich. Spiegelt MemberCourseController::wid() (v1.9).
+     */
     private function wid(): int
     {
-        $w = (int)($GLOBALS['webapp_id'] ?? 0);
-        if ($w <= 0) { Response::error('Webapp-Kontext fehlt', 400); exit; }
-        return $w;
+        $default = (int)($GLOBALS['webapp_id'] ?? 0);
+
+        $requested = (int)($_GET['webapp_id'] ?? 0);
+        if ($requested > 0 && $requested !== $default && $this->userMayAccessWebapp($requested)) {
+            return $requested;
+        }
+
+        if ($default <= 0) { Response::error('Webapp-Kontext fehlt', 400); exit; }
+        return $default;
+    }
+
+    /**
+     * v1.3: Darf der eingeloggte User in dieser Webapp Kurse freischalten?
+     * - Admin/Superadmin: ja
+     * - sonst: nur wenn Mitglied in user_community_memberships
+     * Fail-safe -> false (kein Zugriff) bei Fehler.
+     */
+    private function userMayAccessWebapp(int $webappId): bool
+    {
+        if ($webappId <= 0) return false;
+        if ($this->isAdmin()) return true;
+        try {
+            $u = $GLOBALS['auth_user'] ?? null;
+            $uid = (int)($u->id ?? $u->sub ?? (is_array($u) ? ($u['id'] ?? $u['sub'] ?? 0) : 0));
+            if ($uid <= 0) return false;
+            $row = $this->db->queryOne(
+                "SELECT 1 AS ok FROM user_community_memberships
+                  WHERE user_id = ? AND webapp_id = ? LIMIT 1",
+                [$uid, $webappId]
+            );
+            return $row !== null;
+        } catch (\Throwable $e) {
+            error_log('[MemberCourseEnroll] Membership-Check-Fehler Webapp#' . $webappId . ': ' . $e->getMessage());
+            return false;
+        }
+    }
+
+    private function isAdmin(): bool
+    {
+        $u = $GLOBALS['auth_user'] ?? null;
+        if (!$u) return false;
+        $role = $u->role ?? (is_array($u) ? ($u['role'] ?? '') : '');
+        return in_array((string)$role, ['admin', 'superadmin'], true);
     }
 
     private function uid(): int
