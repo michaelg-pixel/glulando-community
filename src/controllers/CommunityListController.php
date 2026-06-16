@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando — Community List Controller v2.12
+ * glulando — Community List Controller v2.13
+ * v2.13 16.06.2026: switchContext() erlaubt jetzt auch Membern den
+ *       Community-Wechsel. Bisher durften nur superadmin/moderator wechseln —
+ *       ein normaler Member bekam 403, konnte also active_webapp_id nie auf
+ *       seine Zweit-Community setzen und sah dort keine Kurse. Jetzt: Member
+ *       duerfen in JEDE Community wechseln, in der sie Mitglied sind
+ *       (user_community_memberships, beliebige Rolle). Greift mit AuthMiddleware
+ *       v2.6 (Member-Context-Switch) zusammen.
  * v2.12 03.06.2026: SLOT-GATE in create() respektiert jetzt UNLIMITED_USER_IDS
  *       (Plattform-Inhaber id 1 + 18 = kontakt@michael-gluska.de) sowie
  *       tid=1 (Master-Tenant). Bisher galt der Slot-Gate fuer JEDEN nicht-
@@ -159,6 +166,15 @@ class CommunityListController
         }
     }
 
+    /**
+     * v2.13: Community-Kontext wechseln (setzt users.active_webapp_id).
+     * Berechtigung:
+     *  - superadmin: jede aktive Community
+     *  - sonst (admin ODER member): nur Communities, in denen der User
+     *    Mitglied ist (user_community_memberships, beliebige Rolle).
+     * Vorher war der Wechsel auf role='moderator' beschraenkt -> normale
+     * Member bekamen 403 und konnten ihre Zweit-Community nie aktivieren.
+     */
     public function switchContext(array $params = []): void
     {
         $userId = $this->getUserId();
@@ -170,7 +186,8 @@ class CommunityListController
         if (!$webapp) { Response::error('Community nicht gefunden.', 404); return; }
         $role = $this->getDbRole($userId);
         if ($role !== 'superadmin') {
-            $access = $this->db->queryOne("SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ? AND role = 'moderator'", [$userId, $webappId]);
+            // v2.13: Mitgliedschaft (beliebige Rolle) genuegt — nicht mehr nur moderator.
+            $access = $this->db->queryOne("SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ?", [$userId, $webappId]);
             if (!$access) { Response::error('Kein Zugriff auf diese Community.', 403); return; }
         }
         $this->db->execute("UPDATE users SET active_webapp_id = ? WHERE id = ?", [$webappId, $userId]);
