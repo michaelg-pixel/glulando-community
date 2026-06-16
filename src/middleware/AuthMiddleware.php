@@ -1,6 +1,15 @@
 <?php
 /**
- * glulando.de — Auth Middleware v2.4
+ * glulando.de — Auth Middleware v2.5
+ * v2.5 16.06.2026: FIX Member-Vorschau in eigener Zweit-Community auf
+ *       community.glulando.de. Bisher griff der Admin-Context-Switch
+ *       (active_webapp_id -> webapp_id) auf community.glulando.de NUR auf
+ *       Admin-API-Pfaden. Member-Endpoints wie /api/v1/courses/{slug}/player
+ *       liefen daher weiter unter webapp_id=1 -> Kurs einer anderen eigenen
+ *       Community (z.B. #131) wurde nicht gefunden (404, kein Player, nicht im
+ *       Space sichtbar). Jetzt: Auf community.glulando.de greift der Switch auch
+ *       auf Member-Pfaden, ABER nur wenn der Ziel-Webapp dem eingeloggten User
+ *       gehoert (Owner-Check) — kein Zugriff auf fremde Member-Inhalte.
  * v2.4 05.05.2026: + Same-Owner-Switch auf beliebigen Tenant-Subdomains.
  *       Ein Admin auf seiner eigenen Subdomain (z.B. meinecommunity.glulando.de)
  *       kann via /admin/switch-context in eine andere seiner Communities wechseln —
@@ -82,7 +91,8 @@ class AuthMiddleware
             }
 
             // v2.4: Override nur wenn (a) Admin-App-Host ODER (b) Same-Owner auf Tenant-Subdomain
-            if (!$this->mayApplySwitch($db, $overrideId)) return;
+            // v2.5: + (b2) community.glulando.de auf Member-Pfaden mit Owner-Check
+            if (!$this->mayApplySwitch($db, $overrideId, (int)$userId)) return;
 
             $GLOBALS['webapp_id'] = $overrideId;
 
@@ -92,12 +102,14 @@ class AuthMiddleware
     }
 
     /**
-     * v2.4: Entscheidet ob Switch greifen darf.
+     * v2.4/v2.5: Entscheidet ob Switch greifen darf.
      * - Reine Admin-App-Hosts (app/admin/www.glulando.de, glulando.de, localhost): immer
-     * - community.glulando.de: nur auf Admin-API-Pfaden (Hybrid-Host)
+     * - community.glulando.de: Admin-API-Pfade immer; Member-Pfade nur wenn der
+     *   Ziel-Webapp dem eingeloggten User gehoert (Owner-Check) — fuer Vorschau
+     *   eigener Inhalte (z.B. Course-Player) in einer eigenen Zweit-Community.
      * - Andere Tenant-Subdomains: nur auf Admin-API-Pfaden + Same-Owner-Check
      */
-    private function mayApplySwitch(Database $db, int $overrideId): bool
+    private function mayApplySwitch(Database $db, int $overrideId, int $userId): bool
     {
         $host = strtolower(trim($_SERVER['HTTP_HOST'] ?? ''));
         if (str_contains($host, ':')) $host = explode(':', $host)[0];
@@ -110,13 +122,17 @@ class AuthMiddleware
             return true;
         }
 
+        // (b) community.glulando.de — Insider-Community + Admin-Hub-Hybrid.
+        //     Admin-Pfade: immer. Member-Pfade (z.B. Course-Player-Vorschau):
+        //     nur wenn der Ziel-Webapp dem eingeloggten User gehoert (Owner-Check),
+        //     damit kein Admin fremde Member-Inhalte ueber active_webapp_id oeffnet.
+        if ($host === 'community.glulando.de') {
+            if ($this->isAdminApiPath()) return true;
+            return $this->ownsWebapp($db, $overrideId, $userId);
+        }
+
         // Ab hier: nur Admin-API-Pfade erlauben Switch
         if (!$this->isAdminApiPath()) return false;
-
-        // (b) community.glulando.de — Insider-Community + Admin-Hub-Hybrid
-        if ($host === 'community.glulando.de') {
-            return true;
-        }
 
         // (c) v2.4: Andere Tenant-Subdomain — Same-Owner-Check
         $currentWid = (int)($GLOBALS['webapp_id'] ?? 0);
@@ -133,6 +149,35 @@ class AuthMiddleware
         if (!$row) return false;
         $a = (int)($row->a ?? 0); $b = (int)($row->b ?? 0);
         return $a > 0 && $a === $b;
+    }
+
+    /**
+     * v2.5: Gehoert der Ziel-Webapp dem eingeloggten User?
+     * SuperAdmin (tenant owner_user_id) ODER Admin mit moderator-Membership.
+     * Fail-safe: bei Fehler false (kein Switch -> kein ungewollter Zugriff).
+     */
+    private function ownsWebapp(Database $db, int $overrideId, int $userId): bool
+    {
+        if ($overrideId <= 0 || $userId <= 0) return false;
+        try {
+            $owner = $db->queryOne(
+                "SELECT t.owner_user_id AS owner
+                 FROM webapps w JOIN tenants t ON t.id = w.tenant_id
+                 WHERE w.id = ?",
+                [$overrideId]
+            );
+            if ($owner && (int)($owner->owner ?? 0) === $userId) return true;
+
+            $mod = $db->queryOne(
+                "SELECT id FROM user_community_memberships
+                 WHERE user_id = ? AND webapp_id = ? AND role = 'moderator'",
+                [$userId, $overrideId]
+            );
+            return $mod !== null;
+        } catch (\Throwable $e) {
+            error_log('ownsWebapp check error: ' . $e->getMessage());
+            return false;
+        }
     }
 
     private function isAdminApiPath(): bool
