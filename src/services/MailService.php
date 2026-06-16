@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Mail Service v2.8
+ * glulando.de — Mail Service v2.9
+ * v2.9 16.06.2026: + sendCommunityWelcome() + sendCommunityWelcomeFallback().
+ *         Willkommens-Mail nach DOI-Bestaetigung mit dynamischem Login-Link
+ *         je Community (community_name + login_url werden vom Aufrufer
+ *         DoubleOptinService uebergeben). Transaktional — laeuft auch bei
+ *         Newsletter-Abmeldung durch (Zugangs-Erinnerung ist Service-Mail).
  * v2.8 14.06.2026: Unsubscribe-Check scope-aware. send() + sendMailjetTemplate()
  *         haben neuen Param $marketing (default false). Nur Marketing-/
  *         Newsletter-/Reaktivierungs-Mails werden bei Abmeldung geblockt
@@ -118,6 +123,18 @@ class MailService
     {
         $sent = $this->sendByType('double_optin', $toEmail, $toName, ['verify_url' => $verifyUrl], $webappId);
         if (!$sent && $this->isConfigured()) return $this->sendDoubleOptinFallback($toEmail, $toName, $verifyUrl);
+        return $sent;
+    }
+
+    /**
+     * v2.9: Willkommens-Mail nach DOI-Bestaetigung mit dynamischem Login-Link
+     *       je Community. Transaktional (laeuft auch bei Newsletter-Abmeldung).
+     *       Community-Name + Login-URL kommen vom Aufrufer (DoubleOptinService).
+     */
+    public function sendCommunityWelcome(string $toEmail, string $toName, string $communityName, string $loginUrl, ?int $webappId = null): bool
+    {
+        $sent = $this->sendByType('community_welcome', $toEmail, $toName, ['community_name' => $communityName, 'login_url' => $loginUrl], $webappId);
+        if (!$sent && $this->isConfigured()) return $this->sendCommunityWelcomeFallback($toEmail, $toName, $communityName, $loginUrl);
         return $sent;
     }
 
@@ -318,6 +335,38 @@ class MailService
               . "<p style='color:#64748b;font-size:13px;'>Der Link ist 48 Stunden g\u{00FC}ltig. "
               . "Falls du dich nicht registriert hast, kannst du diese Email ignorieren.</p>";
         $html = $this->buildEmailHtml("Email-Adresse best\u{00E4}tigen", $body, "Jetzt best\u{00E4}tigen", $verifyUrl, $toEmail);
+        return $this->send($toEmail, $toName, $subject, $html);
+    }
+
+    /**
+     * v2.9: Fallback-Willkommensmail mit dynamischem Login-Link je Community.
+     *       Wird genutzt, wenn kein DB-Template 'community_welcome' existiert.
+     */
+    private function sendCommunityWelcomeFallback(string $toEmail, string $toName, string $communityName, string $loginUrl): bool
+    {
+        $cn = htmlspecialchars($communityName, ENT_QUOTES, 'UTF-8');
+        $subject = "Dein Zugang zur {$communityName} ist da \u{1F680}";
+
+        $body = "<p style='margin:0 0 16px;'>Hallo {$toName},</p>"
+              . "<p style='margin:0 0 16px;'>willkommen in der <strong>{$cn}</strong>! Dein Zugang ist aktiv \u{2013} "
+              . "du kannst sofort loslegen.</p>"
+              . "<p style='margin:0 0 8px;'>Speichere dir deinen Login am besten direkt als Lesezeichen, "
+              . "damit du ihn jederzeit wiederfindest:</p>"
+              . "<div style='background:#f1f5f9;border-radius:8px;padding:12px 16px;margin:0 0 24px;word-break:break-all;'>"
+              . "<a href='{$loginUrl}' style='font-family:monospace;font-size:14px;color:#4f46e5;text-decoration:none;'>{$loginUrl}</a></div>"
+              . "<p style='font-weight:700;color:#1e293b;margin:0 0 10px;'>Warum sich das Reinschauen f\u{00FC}r dich lohnt:</p>"
+              . "<p style='margin:0 0 12px;'>Die Community ist deine Abk\u{00FC}rzung beim Online-Geld-verdienen:</p>"
+              . "<ul style='margin:0 0 20px;padding-left:20px;color:#475569;line-height:1.7;'>"
+              . "<li><strong>10 KI-Experten</strong> beantworten deine Fragen \u{2013} einfach posten und du bekommst praxisnahe Tipps</li>"
+              . "<li><strong>Punkte sammeln</strong> durch Einloggen, Posten und Kommentieren \u{2013} damit schaltest du Kurse frei</li>"
+              . "<li><strong>Passiv Geld verdienen</strong>, indem du Produkte weiterempfiehlst</li>"
+              . "<li><strong>Echter Austausch</strong> mit Menschen, die dasselbe Ziel haben wie du</li>"
+              . "</ul>"
+              . "<p style='margin:0 0 8px;'>Je aktiver du bist, desto mehr holst du raus \u{2013} mehr Punkte, mehr Wissen, "
+              . "mehr M\u{00F6}glichkeiten. Schau am besten gleich heute rein und sammle deine ersten Punkte.</p>";
+
+        $html = $this->buildEmailHtml("Willkommen in der {$cn}!", $body, "Jetzt einloggen", $loginUrl, $toEmail);
+        // transaktional: kein $marketing-Flag -> laeuft auch bei Abmeldung durch
         return $this->send($toEmail, $toName, $subject, $html);
     }
 
