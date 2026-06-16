@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Double Opt-in Service v1.4
+ * glulando.de — Double Opt-in Service v1.5
+ * v1.5 16.06.2026: Tote Credits-Inserts in confirmToken() entfernt
+ *       (user_credits + credit_transactions "10 Gratis-Credits"). Kein
+ *       Credits-Modell mehr in Lite. Membership, members_count und
+ *       user_intent_profiles bleiben unveraendert.
  * v1.4 16.06.2026: confirmToken() versendet nach erfolgreicher Verifikation
  *       zusaetzlich eine transaktionale Willkommens-Mail mit dynamischem
  *       Login-Link je Community (webapps.subdomain -> {sub}.glulando.de/login).
@@ -145,11 +149,10 @@ class DoubleOptinService
         $this->db->insert("INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent) VALUES (?, ?, 'tos', '1.0', 'accepted', ?, ?)", [$user->id, $user->tenant_id, $ip, $ua]);
         $this->db->insert("INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent) VALUES (?, ?, 'datenschutz', '1.0', 'accepted', ?, ?)", [$user->id, $user->tenant_id, $ip, $ua]);
 
+        // v1.5: Credits-Inserts entfernt (kein Credits-Modell in Lite).
         if ($webappId > 0) {
             $this->db->execute("INSERT IGNORE INTO user_community_memberships (user_id, webapp_id, role, joined_at) VALUES (?, ?, 'member', NOW())", [$user->id, $webappId]);
             $this->db->execute("UPDATE webapps SET members_count = members_count + 1 WHERE id = ?", [$webappId]);
-            $this->db->insert("INSERT INTO user_credits (user_id, webapp_id, balance, total_purchased, total_used) VALUES (?, ?, 10, 0, 0) ON DUPLICATE KEY UPDATE balance = balance + 10", [$user->id, $webappId]);
-            $this->db->insert("INSERT INTO credit_transactions (user_id, webapp_id, amount, type, description, balance_after, created_at) VALUES (?, ?, 10, 'launch_bonus', 'Willkommens-Bonus: 10 Gratis-Credits', 10, NOW())", [$user->id, $webappId]);
             $this->db->insert("INSERT IGNORE INTO user_intent_profiles (user_id, intent, detected_via) VALUES (?, 'explorer', 'registration')", [$user->id]);
         }
 
