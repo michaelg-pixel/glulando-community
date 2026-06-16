@@ -10,6 +10,8 @@
  * v1.3 15.06.2026: DS24-Compliance — "keine Folgekosten" -> "kein Abo" (Zusage dauerhaften Zugangs vermeiden).
  * v1.4 15.06.2026: CTA-URL um Voucher-Parameter ?voucher=memberpilotraba erweitert.
  * v1.5 15.06.2026: Exit-Intent-Popup (_exit-popup-mp.php) eingebunden -> Community-Conversion.
+ * v1.6 16.06.2026: DS24-Compliance — Community-Zugang im Final-CTA auf "fuer die Dauer der Aktion"
+ *      begrenzt (unbefristetes Dauer-Zugangsversprechen vermeiden).
  */
 $meta = [
   'title'       => 'MemberPilot &mdash; Kompletter Kursbereich f&uuml;r WordPress &middot; geschenkt statt 199&euro;/Jahr',
@@ -198,7 +200,7 @@ footer:not(.mp-mini-footer){display:none!important}
   <div class="container">
     <div style="max-width:640px;margin:0 auto;text-align:center">
       <h2 data-reveal>Hol dir MemberPilot &mdash; <span class="gold-grad">kostenlos.</span></h2>
-      <p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 28px">Vollst&auml;ndiges Plugin, sofort einsatzbereit, inklusive Zugang zur Glulando-Community. Kein Abo. Solange die Aktion l&auml;uft, sparst du dir hunderte Euro pro Jahr &mdash; wer wartet, zahlt anderswo den vollen Preis.</p>
+      <p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 28px">Vollst&auml;ndiges Plugin, sofort einsatzbereit, inklusive Zugang zur Glulando-Community f&uuml;r die Dauer der Aktion. Kein Abo. Solange die Aktion l&auml;uft, sparst du dir hunderte Euro pro Jahr &mdash; wer wartet, zahlt anderswo den vollen Preis.</p>
       <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary" data-reveal data-reveal-delay="2" style="padding:18px 38px;font-size:16px">Jetzt kostenlos sichern &rarr;</a>
       <div data-reveal data-reveal-delay="2" style="font-size:12.5px;color:var(--mute);margin-top:12px">&Uuml;ber Digistore24 &middot; Sofort-Download &middot; DSGVO-konform</div>
     </div>
