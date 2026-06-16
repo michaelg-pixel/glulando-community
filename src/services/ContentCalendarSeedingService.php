@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando.de — ContentCalendarSeedingService v1.1 (LITE)
+ * glulando.de — ContentCalendarSeedingService v1.2 (LITE)
+ * v1.2 16.06.2026: Mehr Engagement. (1) MIX auf 12 value / 18 question gedreht
+ *      (vorher 18/12) + jeder value-Post endet jetzt mit einer kurzen Mini-Frage
+ *      an die Community -> mehr Anlaesse zum Antworten. (2) Welcome-Post (Post 1)
+ *      bekommt einen klaren CTA: Member sollen ihre Fragen direkt in die
+ *      Kommentare stellen ("Frag mich oder die Experten jederzeit"). Reine
+ *      Prompt-Aenderung, keine Logikaenderung. Wirkt nur fuer NEU geseedete
+ *      Communities (Bestand hat seine 30 Posts bereits).
  * v1.1 21.05.2026: FIX Admin-Aufloesung fuer Additional Communities. Die
  *      Admin-Abfrage nutzte users.tenant_id = webapp.tenant_id — bei einer
  *      2. Community desselben Admins (tenant_type='additional') hat der Owner
@@ -18,7 +25,7 @@
  *        Woche 2: Mindset / Hindernisse
  *        Woche 3: Praxis / Tools
  *        Woche 4: Ergebnisse / Skalieren
- *      60% Mehrwert-Posts + 40% Diskussionsfragen.
+ *      v1.2: 40% Mehrwert-Posts + 60% Diskussionsfragen (engagement-first).
  *      Saisonaler Anker im Prompt (Fruehling/Sommer/Herbst/Winter).
  *      Post 1 = Welcome-Vorstellung in 5min (auto-pinned via seeding_source-Marker).
  *
@@ -216,22 +223,25 @@ class ContentCalendarSeedingService
               . "Posts 8-14 (Woche 2): Mindset, Mythen, erste Hindernisse aufdecken.\n"
               . "Posts 15-21 (Woche 3): Konkrete Praxis-Tipps, Tools, Schritt-Anleitungen.\n"
               . "Posts 22-30 (Woche 4): Ergebnisse, Skalieren, naechste Stufe, Erfolgsstories.\n\n"
-              . "MIX (60/40):\n"
-              . "- 18 'value'-Posts: Tipps, Insights, How-tos\n"
-              . "- 12 'question'-Posts: Offene Frage an Community am Ende\n\n"
+              . "MIX (40/60 — engagement-first):\n"
+              . "- 12 'value'-Posts: Tipp/Insight/How-to. WICHTIG: Jeder value-Post endet trotzdem mit EINER kurzen Mini-Frage an die Community (1 Satz), damit Member antworten.\n"
+              . "- 18 'question'-Posts: klar im Mittelpunkt steht eine offene, konkrete Frage an die Community.\n"
+              . "- Verteile die 18 Frage-Posts gleichmaessig ueber alle 4 Wochen (nicht clustern).\n\n"
               . "POST 1 (Welcome — wichtig!):\n"
               . "Beginne EXAKT mit: \"Hallo, ich bin {$coachName}, der KI-Assistent vom Coach {$adminFirstName}.\"\n"
-              . "Erklaere kurz: taegliche Impulse, Tipps, Fragen. Lade ein zur Diskussion. Type='value'. Max 600 Zeichen.\n\n"
+              . "Erklaere kurz: taegliche Impulse, Tipps, Fragen. "
+              . "ZWINGEND enthalten (eigener Satz, freundlich): dass Member jederzeit ihre eigene Frage direkt in die Kommentare schreiben koennen und dass {$coachName} sowie die Community-Experten darauf antworten. "
+              . "Schliesse mit einer einladenden Frage (z.B. woran die Member gerade arbeiten / wo sie Hilfe brauchen). Type='value'. Max 600 Zeichen.\n\n"
               . "POSTS 2-30:\n"
               . "- Ich-Form vom KI-Coach. KEIN 'Hallo'-Anfang.\n"
               . "- Direkt in den Content einsteigen\n"
               . "- Am ENDE jedes Posts eine neue Zeile mit: \"🤖 _{$coachName}, KI-Assistent von Coach {$adminFirstName}_\"\n"
+              . "- Die Mini-Frage (value) bzw. Hauptfrage (question) steht VOR der Signatur.\n"
               . "- Max 700 Zeichen TOTAL inkl. Signatur\n"
               . "- Max 2 Emojis im Hauptteil\n"
-              . "- Du-Form\n"
-              . "- Bei 'question'-Posts: konkrete Frage vor der Signatur\n\n"
+              . "- Du-Form\n\n"
               . "ANTWORT (genau 30 Objekte):\n"
-              . '[{"day":1,"type":"value","content":"..."},{"day":2,"type":"value","content":"..."},...,{"day":30,"type":"question","content":"..."}]';
+              . '[{"day":1,"type":"value","content":"..."},{"day":2,"type":"question","content":"..."},...,{"day":30,"type":"question","content":"..."}]';
 
         try {
             $data = AiServiceHelper::callJson(self::PLATFORM_WEBAPP_ID, $system, $user, 0.85);
