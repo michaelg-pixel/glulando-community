@@ -1,7 +1,14 @@
 <?php
 /**
- * WpPluginController v1.8 (12.06.2026)
+ * WpPluginController v1.9 (16.06.2026)
  *
+ * v1.9 (16.06.2026):
+ *   - Ziel-Community-Auswahl (target_webapp_id) zeigt jetzt ALLE oeffentlichen
+ *     Communities (visibility='public'), nicht nur die Plattform (tenant_id=1).
+ *     promotableWebapps() filtert auf visibility='public' + status='active'.
+ *     target_webapp_id-Validierung analog gelockert. Promote-Block
+ *     (promote_webapp_ids) bleibt bewusst auf tenant_id=1 (KI-Experten posten
+ *     nur in der echten Plattform-Community).
  * v1.8 (12.06.2026):
  *   - + target_webapp_id (Ziel-Community fuer DS24-Danke-Seite). Steuert,
  *     in welche eigene Community (Subdomain) der Kaeufer nach dem Kauf
@@ -245,9 +252,13 @@ class WpPluginController
     }
 
     /**
-     * v1.6: Eigene Communities (Plattform-Tenant) zur Promote-Auswahl.
-     * Nur Communities, die dem Plattform-Tenant (id=1) gehoeren — also DEINE.
-     * v1.8: Wird auch fuer die Ziel-Community-Auswahl (target_webapp_id) genutzt.
+     * v1.6: Communities zur Promote-/Ziel-Auswahl.
+     * v1.9: Filtert auf ALLE oeffentlichen Communities (visibility='public'),
+     *       damit auch eigene Themen-Communities (eigener tenant_id) als
+     *       Ziel-Community nach dem Kauf waehlbar sind. Wird sowohl fuer die
+     *       Ziel-Community (target_webapp_id) als auch die Promote-Auswahl
+     *       genutzt; das eigentliche Promote-Gating bleibt serverseitig in
+     *       validate() auf tenant_id=1 beschraenkt.
      */
     public function promotableWebapps(): void
     {
@@ -255,9 +266,8 @@ class WpPluginController
             "SELECT w.id, w.name, w.subdomain, w.niche
                FROM webapps w
               WHERE w.status = 'active'
-                AND w.tenant_id = ?
-           ORDER BY w.id ASC LIMIT 100",
-            [self::PLATFORM_WEBAPP_ID]
+                AND w.visibility = 'public'
+           ORDER BY w.id ASC LIMIT 200"
         );
         $webapps = array_map(fn($r) => [
             'id'        => (int)$r->id,
@@ -350,16 +360,16 @@ class WpPluginController
             if (!$exists) return ['Support-Space nicht gefunden (muss in Plattform-Community sein)', []];
         }
 
-        // v1.8: Ziel-Community-Validierung. NULL/leer = Hauptcommunity.
-        // Nur eigene Communities (Plattform-Tenant) erlaubt.
+        // v1.8/v1.9: Ziel-Community-Validierung. NULL/leer = Hauptcommunity.
+        // Alle eigenen oeffentlichen Communities (visibility='public') erlaubt.
         $targetWebappId = null;
         if (array_key_exists('target_webapp_id', $data) && $data['target_webapp_id'] !== null && $data['target_webapp_id'] !== '') {
             $targetWebappId = (int)$data['target_webapp_id'];
             $exists = $this->db->queryOne(
-                "SELECT id FROM webapps WHERE id = ? AND tenant_id = ? AND status = 'active' LIMIT 1",
-                [$targetWebappId, self::PLATFORM_WEBAPP_ID]
+                "SELECT id FROM webapps WHERE id = ? AND visibility = 'public' AND status = 'active' LIMIT 1",
+                [$targetWebappId]
             );
-            if (!$exists) return ['Ziel-Community nicht gefunden (nur eigene aktive Communities erlaubt)', []];
+            if (!$exists) return ['Ziel-Community nicht gefunden (nur oeffentliche aktive Communities erlaubt)', []];
         }
 
         $plans = null;
@@ -432,7 +442,7 @@ class WpPluginController
             }
             if (!empty($promoteWebappIds)) {
                 $placeholders = implode(',', array_fill(0, count($promoteWebappIds), '?'));
-                // Nur eigene Communities (Plattform-Tenant) erlaubt
+                // Promote nur in der echten Plattform-Community (tenant_id=1)
                 $valid = $this->db->query(
                     "SELECT id FROM webapps WHERE id IN ($placeholders) AND tenant_id = ?",
                     array_merge($promoteWebappIds, [self::PLATFORM_WEBAPP_ID])
