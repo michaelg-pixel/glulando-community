@@ -1,6 +1,14 @@
 <?php
 /**
- * glulando.de - KiExpertSeedingService v1.9 (LITE)
+ * glulando.de - KiExpertSeedingService v1.10 (LITE)
+ * v1.10 16.06.2026: FIX KI-Experten antworteten systemweit NICHT. Ursache:
+ *       community_ai_config.expert_reply_credit_cost stand auf 1 (DB-Default),
+ *       webapp_credits.balance ist im Lite-Modell aber immer 0 (kein Credit-
+ *       System). Der Credit-Guard in FakeMemberExpertReplyService::
+ *       handleExpertReplies() ("$creditCost > 0 && balance < cost -> return 0")
+ *       brach damit JEDE Experten-Antwort sofort ab. enableCommunityAi() setzt
+ *       jetzt expert_reply_credit_cost = 0 explizit (doppelter Boden zum auf 0
+ *       korrigierten DB-Default). Bestand wurde per DB-UPDATE auf 0 gesetzt.
  * v1.9 27.05.2026: + Antwort-Verhalten fest im generierten expertise_prompt
  *       verankert (Seed-Prompt-Regel + Fallback-Default): Experte beantwortet
  *       Member-Fragen ZUERST direkt/konkret, hilft auch bei angrenzenden Themen,
@@ -162,6 +170,11 @@ class KiExpertSeedingService
      * Ohne enabled=1 verarbeitet der expert-post-reply-runner die Webapp nicht
      * und die geseedeten Experten antworten nie auf Member-Posts/-Kommentare.
      * Idempotent + failsafe: stoert den Onboarding-Pfad nie.
+     * v1.10: expert_reply_credit_cost = 0 erzwingen. Lite-Modell hat KEIN
+     * Credit-System (webapp_credits.balance bleibt 0). Stand der Wert auf 1,
+     * brach der Credit-Guard in FakeMemberExpertReplyService jede Experten-
+     * Antwort ab -> Experten blieben systemweit stumm. Doppelter Boden zum
+     * DB-Default 0, falls der Default je wieder verstellt wird.
      */
     private static function enableCommunityAi(Database $db, int $webappId): void
     {
@@ -169,7 +182,7 @@ class KiExpertSeedingService
         try {
             $db->execute("INSERT IGNORE INTO community_ai_config (webapp_id) VALUES (?)", [$webappId]);
             $db->execute(
-                "UPDATE community_ai_config SET enabled = 1, auto_comment = 1, updated_at = NOW() WHERE webapp_id = ?",
+                "UPDATE community_ai_config SET enabled = 1, auto_comment = 1, expert_reply_credit_cost = 0, updated_at = NOW() WHERE webapp_id = ?",
                 [$webappId]
             );
             error_log("[ExpertSeeding] community_ai enabled wid={$webappId}");
