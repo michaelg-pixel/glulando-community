@@ -1,9 +1,11 @@
 <?php
 /**
- * glulando.de — AI Cover Generator Service v5.1
- * v5.1: FIX Gemini Bild-Modell — gemini-2.5-flash-image-preview existiert nicht
- *       mehr (404). Neue Kette: gemini-3.1-flash-image → gemini-2.5-flash-image.
- *       Header-Auth statt ?key= Query. Besseres Error-Logging.
+ * glulando.de — AI Cover Generator Service v5.2
+ * v5.2: FIX Cover-Hänger — gemini-3.1-flash-image existiert nicht und lief
+ *       JEDES Mal 120s in den cURL-Timeout, bevor gemini-2.5-flash-image
+ *       (funktioniert) griff. Frontend brach vorher ab → "kein Cover".
+ *       Tote Modell-Stufe entfernt, Gemini-Timeout 120→90s.
+ * v5.1: Header-Auth statt ?key= Query. Besseres Error-Logging.
  * v5.0: ABWECHSLUNGSREICHE COVERS
  *       - Pro Thema: 5 verschiedene Motiv-Pools (Randomized pro Generierung)
  *       - 8 Layout-Varianten (Komposition + Typografie-Hierarchie)
@@ -22,7 +24,7 @@ class AiCoverGeneratorService
     private const SMALL_SIZE = 400;
 
     // Gemini Bild-Modelle — in Reihenfolge probieren (erstes verfuegbares gewinnt)
-    private const GEMINI_IMAGE_MODELS = ['gemini-3.1-flash-image', 'gemini-2.5-flash-image'];
+    private const GEMINI_IMAGE_MODELS = ['gemini-2.5-flash-image'];
 
     private static array $styles = [
         'minimal' => ['label'=>'Minimal Clean', 'tone'=>'light',
@@ -335,7 +337,7 @@ class AiCoverGeneratorService
             $url  = 'https://generativelanguage.googleapis.com/v1beta/models/' . $model . ':generateContent';
             $resp = self::curlPostWithCode($url, [
                 'contents' => [['parts' => [['text' => $prompt]]]],
-            ], ['Content-Type: application/json', 'x-goog-api-key: ' . $key], 120);
+            ], ['Content-Type: application/json', 'x-goog-api-key: ' . $key], 90);
 
             $body = $resp['body'];
             $code = $resp['code'];
