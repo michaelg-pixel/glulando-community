@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando.de — Member Course Controller v1.8
+ * glulando.de — Member Course Controller v1.9
+ * v1.9 16.06.2026: MULTI-COMMUNITY FIX. wid() akzeptiert jetzt optional
+ *       ?webapp_id= aus dem Query — ABER nur, wenn der eingeloggte User in
+ *       dieser Community Mitglied ist (user_community_memberships) ODER
+ *       Admin/Superadmin ist. Sonst Fallback auf die Subdomain-Webapp.
+ *       Behebt: Member sieht beim Community-Wechsel (Switcher, gleiche
+ *       Subdomain) immer nur die Kurse der Subdomain-Community statt der
+ *       gewaehlten. Gate verhindert zugleich Zugriff auf fremde Kurse.
  * v1.8 15.06.2026: + points_unlock_cost in getCourse() (Sales-View zeigt
  *       Punkte-Freischalt-Button) + in listCourses (Kurskarten-Badge moeglich).
  * v1.7 12.06.2026: + Direktzugriff-Guard fuer plugin-gebundene Kurse.
@@ -431,11 +438,52 @@ class MemberCourseController
         }
     }
 
+    /**
+     * v1.9: Aktive Webapp/Community fuer Kurse.
+     * Standard ist die Subdomain-Webapp ($GLOBALS['webapp_id']). Wird per
+     * Query ?webapp_id= eine andere Community angefragt (Member-Switcher,
+     * gleiche Subdomain), wird diese NUR akzeptiert, wenn der User dort
+     * Mitglied ist (user_community_memberships) oder Admin/Superadmin.
+     * Andernfalls Fallback auf die Subdomain-Webapp -> kein Zugriff auf
+     * fremde Kurse moeglich.
+     */
     private function wid(): int
     {
-        $w = (int)($GLOBALS['webapp_id'] ?? 0);
-        if ($w <= 0) { Response::error('Webapp-Kontext fehlt', 400); exit; }
-        return $w;
+        $default = (int)($GLOBALS['webapp_id'] ?? 0);
+
+        $requested = (int)($_GET['webapp_id'] ?? 0);
+        if ($requested > 0 && $requested !== $default && $this->userMayAccessWebapp($requested)) {
+            return $requested;
+        }
+
+        if ($default <= 0) { Response::error('Webapp-Kontext fehlt', 400); exit; }
+        return $default;
+    }
+
+    /**
+     * v1.9: Darf der eingeloggte User Kurse dieser Webapp sehen?
+     * - Admin/Superadmin: ja (Vorschau)
+     * - sonst: nur wenn Mitglied in user_community_memberships
+     * Fail-safe -> false (kein Zugriff) bei Fehler.
+     */
+    private function userMayAccessWebapp(int $webappId): bool
+    {
+        if ($webappId <= 0) return false;
+        if ($this->isAdmin()) return true;
+        try {
+            $u = $GLOBALS['auth_user'] ?? null;
+            $uid = (int)($u->id ?? $u->sub ?? (is_array($u) ? ($u['id'] ?? $u['sub'] ?? 0) : 0));
+            if ($uid <= 0) return false;
+            $row = $this->db->queryOne(
+                "SELECT 1 AS ok FROM user_community_memberships
+                  WHERE user_id = ? AND webapp_id = ? LIMIT 1",
+                [$uid, $webappId]
+            );
+            return $row !== null;
+        } catch (\Throwable $e) {
+            error_log('[MemberCourse] Membership-Check-Fehler Webapp#' . $webappId . ': ' . $e->getMessage());
+            return false;
+        }
     }
 
     private function uid(): int
