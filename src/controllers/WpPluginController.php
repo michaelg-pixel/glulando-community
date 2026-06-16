@@ -1,13 +1,16 @@
 <?php
 /**
- * WpPluginController v2.0 (16.06.2026)
+ * WpPluginController v2.0.1 (16.06.2026)
  *
+ * v2.0.1 (16.06.2026):
+ *   - Bugfix: owner_user_id liegt auf `tenants`, nicht `webapps`. Beide
+ *     Filter-Queries (promotableWebapps + target_webapp_id-Validierung)
+ *     joinen jetzt tenants und filtern t.owner_user_id IN (1,18).
  * v2.0 (16.06.2026):
- *   - Ziel-Community-Auswahl (target_webapp_id) zeigt jetzt nur EIGENE
- *     Communities, erkannt am owner_user_id (Michaels beide Accounts: 1 + 18).
- *     Kunden-Communities (fremder Owner) erscheinen nicht mehr. Konstante
- *     OWN_OWNER_IDS. promotableWebapps() + target_webapp_id-Validierung nutzen
- *     diesen Filter. Promote-Block bleibt auf tenant_id=1.
+ *   - Ziel-Community-Auswahl (target_webapp_id) zeigt nur EIGENE Communities,
+ *     erkannt am owner_user_id (Michaels beide Accounts: 1 + 18). Kunden-
+ *     Communities (fremder Owner) erscheinen nicht mehr. Konstante
+ *     OWN_OWNER_IDS. Promote-Block bleibt auf tenant_id=1.
  * v1.9 (16.06.2026):
  *   - Ziel-Community-Auswahl zeigte ALLE oeffentlichen Communities (verworfen,
  *     da auch Kunden-Communities sichtbar waren).
@@ -47,8 +50,9 @@ class WpPluginController
 {
     private const PLATFORM_WEBAPP_ID = 1;
 
-    /** v2.0: Michaels eigene Account-IDs. Communities mit diesem owner_user_id
-     *  gelten als "eigene" und sind als Ziel-Community waehlbar. */
+    /** v2.0: Michaels eigene Account-IDs. Communities, deren Tenant diesem
+     *  owner_user_id gehoert, gelten als "eigene" und sind als Ziel-Community
+     *  waehlbar. owner_user_id liegt auf `tenants`. */
     private const OWN_OWNER_IDS = [1, 18];
 
     private Database $db;
@@ -259,10 +263,10 @@ class WpPluginController
 
     /**
      * v1.6: Communities zur Ziel-/Promote-Auswahl.
-     * v2.0: Nur EIGENE Communities (owner_user_id IN OWN_OWNER_IDS). Damit
-     *       erscheinen Michaels Themen-Communities (z.B. digitale-produkte-
-     *       community), aber keine Kunden-Communities. Promote-Gating bleibt
-     *       serverseitig in validate() zusaetzlich auf tenant_id=1 beschraenkt.
+     * v2.0.1: Nur EIGENE Communities (tenants.owner_user_id IN OWN_OWNER_IDS).
+     *       Damit erscheinen Michaels Themen-Communities (z.B. digitale-
+     *       produkte-community), aber keine Kunden-Communities. Promote-Gating
+     *       bleibt serverseitig in validate() zusaetzlich auf tenant_id=1.
      */
     public function promotableWebapps(): void
     {
@@ -270,8 +274,9 @@ class WpPluginController
         $rows = $this->db->query(
             "SELECT w.id, w.name, w.subdomain, w.niche
                FROM webapps w
+               JOIN tenants t ON t.id = w.tenant_id
               WHERE w.status = 'active'
-                AND w.owner_user_id IN ($ph)
+                AND t.owner_user_id IN ($ph)
            ORDER BY w.id ASC LIMIT 200",
             self::OWN_OWNER_IDS
         );
@@ -366,15 +371,17 @@ class WpPluginController
             if (!$exists) return ['Support-Space nicht gefunden (muss in Plattform-Community sein)', []];
         }
 
-        // v2.0: Ziel-Community-Validierung. NULL/leer = Hauptcommunity.
-        // Nur eigene Communities (owner_user_id IN OWN_OWNER_IDS) erlaubt.
+        // v2.0.1: Ziel-Community-Validierung. NULL/leer = Hauptcommunity.
+        // Nur eigene Communities (tenants.owner_user_id IN OWN_OWNER_IDS).
         $targetWebappId = null;
         if (array_key_exists('target_webapp_id', $data) && $data['target_webapp_id'] !== null && $data['target_webapp_id'] !== '') {
             $targetWebappId = (int)$data['target_webapp_id'];
             $ph = implode(',', array_fill(0, count(self::OWN_OWNER_IDS), '?'));
             $exists = $this->db->queryOne(
-                "SELECT id FROM webapps
-                  WHERE id = ? AND status = 'active' AND owner_user_id IN ($ph) LIMIT 1",
+                "SELECT w.id FROM webapps w
+                   JOIN tenants t ON t.id = w.tenant_id
+                  WHERE w.id = ? AND w.status = 'active'
+                    AND t.owner_user_id IN ($ph) LIMIT 1",
                 array_merge([$targetWebappId], self::OWN_OWNER_IDS)
             );
             if (!$exists) return ['Ziel-Community nicht gefunden (nur eigene aktive Communities erlaubt)', []];
