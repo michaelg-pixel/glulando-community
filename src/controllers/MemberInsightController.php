@@ -1,6 +1,7 @@
 <?php
 /**
- * MemberInsightController v4.0
+ * MemberInsightController v4.1
+ * v4.1: + push_enabled flag (zeigt ob Autopilot Mitglied via Push erreichen kann)
  * v4.0: auto_actions from behavioral_notifications_sent (unified system)
  * v3.0: auto_actions from member_engagement_log
  * v2.0: + aiPush()
@@ -45,6 +46,7 @@ class MemberInsightController
             'behavior'     => $data,
             'analysis'     => $ai,
             'auto_actions' => $auto,
+            'push_enabled' => $this->hasPushSubscription($memberId, $wid),
         ]);
     }
 
@@ -90,6 +92,18 @@ class MemberInsightController
         } else {
             Response::success(['sent' => false] + $json);
         }
+    }
+
+    /** v4.1: Hat das Mitglied eine aktive Push-Subscription? */
+    private function hasPushSubscription(int $uid, int $wid): bool
+    {
+        try {
+            $row = $this->db->queryOne(
+                "SELECT COUNT(*) as cnt FROM push_subscriptions WHERE user_id=? AND webapp_id=?",
+                [$uid, $wid]
+            );
+            return (int)($row->cnt ?? 0) > 0;
+        } catch (\Throwable $e) { return false; }
     }
 
     /** v4.0: Liest aus behavioral_notifications_sent (einziges Engagement-System) */
