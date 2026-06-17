@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando.de — Post Controller v4.17
+ * glulando.de — Post Controller v4.18
+ * v4.18 (2026-06-17): MULTI-COMMUNITY-FEED-FIX. resolveWebApp() liess die v4.16
+ *      webapp_id=1-Sperre auch fuer ECHTE Mitglieder von webapp 1 greifen
+ *      (role!=admin) -> ein Member, der per Switcher die KI-Glulando-Community
+ *      (webapp 1) waehlte, bekam weiterhin den Feed seiner Ursprungs-Community
+ *      (Fallback auf $ownWebapp). Fix: Membership-Check zuerst; die Insider-Sperre
+ *      greift nur noch, wenn der User KEIN Mitglied von webapp 1 ist (verhindert
+ *      weiterhin versehentliches Posten/Lesen bei requestedWid=1 ohne Mitgliedschaft).
  * v4.17 (2026-06-12): show_in_feed — Admin kann beim Posten in einen Space
  *      festlegen, dass der Beitrag zusaetzlich im Hauptfeed erscheint (Post
  *      bleibt im Space sichtbar). Gespeichert als metadata.show_in_feed=true.
@@ -80,18 +87,24 @@ class PostController
     {
         $ownWebapp = $this->getWebApp($user);
         if (!$requestedWid || $requestedWid === (int)$ownWebapp->id) return $ownWebapp;
-        // v4.16: webapp_id=1 (SuperAdmin-Insider) darf NIE Ziel eines normalen
-        // Members sein, auch wenn das Frontend faelschlich requestedWid=1 sendet
-        // (z.B. Doppel-Mitgliedschaft). Sonst landen Post + Punkte in der falschen
-        // Community und sind im eigenen Dashboard unsichtbar. Nur echte
-        // admin/superadmin duerfen dorthin posten.
-        if ($requestedWid === 1) {
+
+        // Ziel-Webapp muss existieren + aktiv sein.
+        $wa = $this->db->queryOne("SELECT id, tenant_id, founder_cutoff_date FROM webapps WHERE id = ? AND status = 'active'", [$requestedWid]);
+        if (!$wa) return $ownWebapp;
+
+        // Mitgliedschaft ist die zentrale Bedingung: Wer Mitglied ist, darf
+        // die Community sehen/bespielen (Multi-Community via Switcher).
+        $mem = $this->db->queryOne("SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ?", [$user->sub, $requestedWid]);
+
+        // v4.16/v4.18: webapp_id=1 (SuperAdmin-Insider) bleibt fuer NICHT-Mitglieder
+        // gesperrt — auch wenn das Frontend faelschlich requestedWid=1 sendet.
+        // ECHTE Mitglieder (z.B. Doppel-Mitgliedschaft KI-Glulando + eigene
+        // Community) duerfen jedoch rein, sonst sehen sie dort nie den Feed.
+        if ($requestedWid === 1 && !$mem) {
             $ur = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$user->sub]);
             if (!in_array($ur->role ?? '', ['admin','superadmin'], true)) return $ownWebapp;
         }
-        $wa = $this->db->queryOne("SELECT id, tenant_id, founder_cutoff_date FROM webapps WHERE id = ? AND status = 'active'", [$requestedWid]);
-        if (!$wa) return $ownWebapp;
-        $mem = $this->db->queryOne("SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ?", [$user->sub, $requestedWid]);
+
         if (!$mem) return $ownWebapp;
         return $wa;
     }
