@@ -1,31 +1,22 @@
 <?php
 /**
- * glulando.de — Email Sequence Service v1.3
- * v1.3 12.06.2026: BUGFIX Versand. (1) Umlaute: subject + body werden vor dem
- *   Senden durch GermanUmlautFixer::fix() normalisiert (ae/oe/ue/ss -> Umlaute).
- *   Behebt "schoen/muehsam/uebernimmt" in der member_no_community-Serie.
- *   (2) Fehlender CTA-Link: Wenn ein Step eine cta_url hat, der body_html aber
- *   KEINEN Link (kein <a href> und kein {cta_url}-Platzhalter) enthaelt, wird
- *   automatisch ein Button angehaengt -> behebt "Tritt jetzt bei" ohne Link.
- * v1.2 30.05.2026: + manual-Trigger mit trigger_config.audience='member_no_community'
- *   -> schreibt DS24-Mitglieder-Kaeufer (course_enrollments, webapp_id=1) ein,
- *   die NICHT in einer echten Community registriert sind. + condition_check
- *   'not_registered_community' stoppt die Serie sobald der Kaeufer einer echten
- *   Community beitritt (user_community_memberships, webapp_id<>1) ODER sich
- *   eingeloggt hat (users.last_login_at gesetzt). Nutzt die fixe 12-Mail-Serie
- *   (4 Wochen, 3 Content-Mails/Woche, Thema "online Geld verdienen mit ...").
- * v1.1 25.05.2026: still_inactive zaehlt jetzt Posts ODER Kommentare als
- *   "aktiv" (vorher nur Posts). Damit stoppt die Willkommens-Serie sobald der
- *   Lead in der Community aktiv wird (postet ODER kommentiert).
- *
- * Trigger-basierte automatische Email-Serien.
+ * glulando.de — Email Sequence Service v1.4
+ * v1.4 17.06.2026: + inactivity-Trigger. findCandidates() schreibt inaktive
+ *   Community-Mitglieder (role member/free, status active, Email vorhanden) ein,
+ *   die seit trigger_config.inactive_days (Default 14) nicht eingeloggt sind —
+ *   inkl. "nie eingeloggt" (last_login_at IS NULL). Zielgruppe: DOI-bestaetigte
+ *   Member ohne Push. Stoppt automatisch via still_inactive-Condition sobald
+ *   der Member postet/kommentiert. Schliesst admin/superadmin aus.
+ * v1.3 12.06.2026: BUGFIX Versand (Umlaute + fehlender CTA-Link).
+ * v1.2 30.05.2026: + manual-Trigger member_no_community.
+ * v1.1 25.05.2026: still_inactive zaehlt Posts ODER Kommentare als aktiv.
  *
  * Trigger-Typen:
  * - registration:      Willkommens-Serie (3 Emails)
  * - course_complete:   Upsell zum naechsten Kurs
  * - course_stalled:    Motivation bei 20-80% Fortschritt + 5 Tage Pause
  * - workshop_no_buy:   Follow-up nach Workshop ohne Kauf
- * - inactivity:        Winback-Emails (ergaenzt WinbackService)
+ * - inactivity:        Reaktivierung inaktiver Mitglieder (DOI, ohne Push)
  * - manual (audience): Mitglieder-Nurture (member_no_community)
  *
  * Cron: hourly — processQueue()
@@ -200,6 +191,21 @@ class EmailSequenceService
 
             'workshop_no_buy' => array_map(fn($r) => (int)$r->user_id, $this->db->query(
                 "SELECT p.user_id FROM group_coaching_participants p JOIN group_coaching_rooms r ON p.room_id = r.id WHERE r.webapp_id = ? AND r.status = 'ended' AND r.ended_at > DATE_SUB(NOW(), INTERVAL 2 DAY) AND r.target_course_id IS NOT NULL AND p.user_id NOT IN (SELECT ce.user_id FROM course_enrollments ce WHERE ce.course_id = r.target_course_id)", [$wid]) ?: []),
+
+            // v1.4: Reaktivierung inaktiver Mitglieder. Rolle member ODER free
+            // (free = kostenloses Mitgliedslevel), status active, Email vorhanden,
+            // seit inactive_days (Default 14) nicht eingeloggt ODER nie eingeloggt.
+            // admin/superadmin ausgeschlossen. Stopp via still_inactive-Condition.
+            'inactivity' => array_map(fn($r) => (int)$r->id, $this->db->query(
+                "SELECT u.id FROM users u
+                   JOIN webapps w ON w.tenant_id = u.tenant_id
+                  WHERE w.id = ?
+                    AND u.role IN ('member','free')
+                    AND u.status = 'active'
+                    AND u.email IS NOT NULL AND u.email <> ''
+                    AND (u.last_login_at IS NULL OR u.last_login_at < DATE_SUB(NOW(), INTERVAL ? DAY))
+                    AND u.created_at < DATE_SUB(NOW(), INTERVAL 1 HOUR)",
+                [$wid, (int)($cfg['inactive_days'] ?? 14)]) ?: []),
 
             // v1.2: Mitglieder-Nurture. DS24-Kurs-Kaeufer auf webapp_id=1, die NICHT
             // in einer echten Community registriert sind und sich noch nicht eingeloggt
