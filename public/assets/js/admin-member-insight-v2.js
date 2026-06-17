@@ -1,5 +1,6 @@
 /**
- * admin-member-insight-v2.js v2.2
+ * admin-member-insight-v2.js v2.3
+ * v2.3: Autopilot-Text ehrlich (nur Push) + Warn-State wenn keine Push-Subscription
  * v2.2: FIX — Status-Badge ber\u00fccksichtigt Login-Recency + Score kombiniert
  * v2.1: KI-Autopilot im Fokus
  */
@@ -47,6 +48,9 @@ body:not(.dark) .miv2-tg-r{background:rgba(239,68,68,.08);color:#dc2626}
 .miv2-auto{border-radius:10px;padding:14px 16px}
 body:not(.dark) .miv2-auto{background:#f0fdf4;border:1px solid #bbf7d0}
 .dark .miv2-auto{background:rgba(34,197,94,.06);border:1px solid rgba(34,197,94,.18)}
+.miv2-auto-warn{border-radius:10px;padding:14px 16px}
+body:not(.dark) .miv2-auto-warn{background:#fffbeb;border:1px solid #fde68a}
+.dark .miv2-auto-warn{background:rgba(234,179,8,.07);border:1px solid rgba(234,179,8,.22)}
 .miv2-auto-hd{display:flex;align-items:center;gap:8px;margin-bottom:10px}
 .miv2-auto-hd b{font-size:13px}
 .miv2-auto-hd span{font-size:14px}
@@ -144,6 +148,7 @@ render(d,ov,mid);
 
 function render(d,ov,mid){
 var m=d.member,beh=d.behavior,ai=d.analysis||{},auto=d.auto_actions||[];
+var pushEnabled=d.push_enabled===true;
 var t=beh.totals||{},name=m.first_name||m.name||m.email;
 var ds=daysSince(m.last_login_at);
 var score=Math.min(100,
@@ -175,7 +180,7 @@ if(ai&&ai.profile){
     html+='</div></div>';
 }
 
-html+=renderAutopilot(auto);
+html+=renderAutopilot(auto,pushEnabled);
 
 html+='<div class="miv2-manual" id="miv2-manual">'+
     '<button class="miv2-manual-link" id="miv2-manual-toggle">Manuell eingreifen</button>'+
@@ -194,12 +199,21 @@ document.getElementById('miv2-manual-toggle')?.addEventListener('click',function
 bindActions(bd,mid,name,ov);
 }
 
-function renderAutopilot(auto){
+function renderAutopilot(auto,pushEnabled){
 var icons={push:'\uD83D\uDD14',chat:'\uD83D\uDCAC',email:'\u2709\uFE0F'};
+
+// Kein Push aktiviert → Autopilot kann Mitglied nicht erreichen
+if(!pushEnabled){
+    return '<div class="miv2-sec"><p class="miv2-sh">&#9889; KI-Autopilot</p>'+
+    '<div class="miv2-auto-warn"><div class="miv2-auto-hd"><span>&#9888;&#65039;</span><b>Push nicht aktiviert</b></div>'+
+    '<p style="font-size:12px;opacity:.7;margin:0">Der Autopilot sendet automatische Erinnerungen per Push \u2013 dieses Mitglied hat Push aber nicht erlaubt und wird daher nicht erreicht. Nutze unten \u201eManuell eingreifen \u2192 E-Mail\u201c, um es trotzdem zu kontaktieren.</p>'+
+    '</div></div>';
+}
+
 if(!auto||!auto.length){
     return '<div class="miv2-sec"><p class="miv2-sh">&#9889; KI-Autopilot</p>'+
     '<div class="miv2-auto"><div class="miv2-auto-hd"><span>&#9889;</span><b>Automatisch aktiv</b></div>'+
-    '<p style="font-size:12px;opacity:.6;margin:0">Die KI \u00fcberwacht dieses Mitglied und sendet bei Bedarf automatisch Push, Chat oder E-Mail. Bisher keine Aktionen n\u00f6tig.</p>'+
+    '<p style="font-size:12px;opacity:.6;margin:0">Die KI \u00fcberwacht dieses Mitglied und sendet bei Inaktivit\u00e4t automatisch eine Push-Erinnerung. Bisher keine Aktionen n\u00f6tig.</p>'+
     '</div></div>';
 }
 var items=auto.map(function(a){
