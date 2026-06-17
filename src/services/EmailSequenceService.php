@@ -1,12 +1,15 @@
 <?php
 /**
- * glulando.de — Email Sequence Service v1.4
- * v1.4 17.06.2026: + inactivity-Trigger. findCandidates() schreibt inaktive
- *   Community-Mitglieder (role member/free, status active, Email vorhanden) ein,
- *   die seit trigger_config.inactive_days (Default 14) nicht eingeloggt sind —
- *   inkl. "nie eingeloggt" (last_login_at IS NULL). Zielgruppe: DOI-bestaetigte
- *   Member ohne Push. Stoppt automatisch via still_inactive-Condition sobald
- *   der Member postet/kommentiert. Schliesst admin/superadmin aus.
+ * glulando.de — Email Sequence Service v1.5
+ * v1.5 17.06.2026: COMPLIANCE. Pre-Send Marketing-Unsubscribe-Check in
+ *   processQueue(). sendRaw() ruft MailService::send() ohne $marketing-Flag
+ *   (= transaktional) auf, wodurch Sequenz-Mails die Newsletter-Abmeldung
+ *   ignoriert haetten. Da ALLE Sequenzen (registration/inactivity/manual/
+ *   course_*) Marketing-/Nurture-Natur sind, wird vor jedem Versand
+ *   UnsubscribeService::isUnsubscribed(email,'marketing') geprueft. Abgemeldete
+ *   Empfaenger: Enrollment -> 'completed' (kein Versand, kein erneuter Versuch).
+ * v1.4 17.06.2026: + inactivity-Trigger (role member/free, last_login NULL od.
+ *   >inactive_days, Stopp via still_inactive-Condition).
  * v1.3 12.06.2026: BUGFIX Versand (Umlaute + fehlender CTA-Link).
  * v1.2 30.05.2026: + manual-Trigger member_no_community.
  * v1.1 25.05.2026: still_inactive zaehlt Posts ODER Kommentare als aktiv.
@@ -88,6 +91,16 @@ class EmailSequenceService
 
             if (!$step) {
                 // Keine weiteren Steps → Sequenz abgeschlossen
+                $this->db->execute("UPDATE email_sequence_enrollments SET status = 'completed', completed_at = NOW() WHERE id = ?", [$enrollment->id]);
+                $stats['completed']++;
+                continue;
+            }
+
+            // v1.5: Marketing-Unsubscribe-Check. sendRaw() laeuft als transaktional
+            // (kein $marketing-Flag) und wuerde sonst die Newsletter-Abmeldung
+            // ignorieren. Alle Sequenzen sind Marketing/Nurture -> Abgemeldete
+            // nicht anschreiben, Enrollment sauber beenden.
+            if (UnsubscribeService::isUnsubscribed((string)$enrollment->email, 'marketing')) {
                 $this->db->execute("UPDATE email_sequence_enrollments SET status = 'completed', completed_at = NOW() WHERE id = ?", [$enrollment->id]);
                 $stats['completed']++;
                 continue;
