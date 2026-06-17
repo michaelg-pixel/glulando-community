@@ -1,5 +1,6 @@
 /**
- * admin-member-insight-v2.js v2.3
+ * admin-member-insight-v2.js v2.4
+ * v2.4: Push-Hinweis ehrlich — E-Mail-Nurture (DOI) laeuft unabhaengig vom Push weiter
  * v2.3: Autopilot-Text ehrlich (nur Push) + Warn-State wenn keine Push-Subscription
  * v2.2: FIX — Status-Badge ber\u00fccksichtigt Login-Recency + Score kombiniert
  * v2.1: KI-Autopilot im Fokus
@@ -49,8 +50,8 @@ body:not(.dark) .miv2-tg-r{background:rgba(239,68,68,.08);color:#dc2626}
 body:not(.dark) .miv2-auto{background:#f0fdf4;border:1px solid #bbf7d0}
 .dark .miv2-auto{background:rgba(34,197,94,.06);border:1px solid rgba(34,197,94,.18)}
 .miv2-auto-warn{border-radius:10px;padding:14px 16px}
-body:not(.dark) .miv2-auto-warn{background:#fffbeb;border:1px solid #fde68a}
-.dark .miv2-auto-warn{background:rgba(234,179,8,.07);border:1px solid rgba(234,179,8,.22)}
+body:not(.dark) .miv2-auto-warn{background:#eff6ff;border:1px solid #bfdbfe}
+.dark .miv2-auto-warn{background:rgba(59,130,246,.07);border:1px solid rgba(59,130,246,.22)}
 .miv2-auto-hd{display:flex;align-items:center;gap:8px;margin-bottom:10px}
 .miv2-auto-hd b{font-size:13px}
 .miv2-auto-hd span{font-size:14px}
@@ -202,18 +203,18 @@ bindActions(bd,mid,name,ov);
 function renderAutopilot(auto,pushEnabled){
 var icons={push:'\uD83D\uDD14',chat:'\uD83D\uDCAC',email:'\u2709\uFE0F'};
 
-// Kein Push aktiviert → Autopilot kann Mitglied nicht erreichen
+// Kein Push aktiviert → E-Mail-Nurture (DOI) laeuft trotzdem weiter
 if(!pushEnabled){
     return '<div class="miv2-sec"><p class="miv2-sh">&#9889; KI-Autopilot</p>'+
-    '<div class="miv2-auto-warn"><div class="miv2-auto-hd"><span>&#9888;&#65039;</span><b>Push nicht aktiviert</b></div>'+
-    '<p style="font-size:12px;opacity:.7;margin:0">Der Autopilot sendet automatische Erinnerungen per Push \u2013 dieses Mitglied hat Push aber nicht erlaubt und wird daher nicht erreicht. Nutze unten \u201eManuell eingreifen \u2192 E-Mail\u201c, um es trotzdem zu kontaktieren.</p>'+
+    '<div class="miv2-auto-warn"><div class="miv2-auto-hd"><span>&#9993;&#65039;</span><b>Nur per E-Mail erreichbar</b></div>'+
+    '<p style="font-size:12px;opacity:.75;margin:0">Dieses Mitglied hat Browser-Push nicht aktiviert. Automatische Push-Erinnerungen kommen daher nicht an. Da die Anmeldung per Double-Opt-In best\u00e4tigt wurde, laufen E-Mail-Sequenzen (z.B. Onboarding &amp; Reaktivierung) aber weiterhin automatisch. F\u00fcr eine pers\u00f6nliche Nachricht: unten &#8222;Manuell eingreifen &#8594; E-Mail&#8220;.</p>'+
     '</div></div>';
 }
 
 if(!auto||!auto.length){
     return '<div class="miv2-sec"><p class="miv2-sh">&#9889; KI-Autopilot</p>'+
     '<div class="miv2-auto"><div class="miv2-auto-hd"><span>&#9889;</span><b>Automatisch aktiv</b></div>'+
-    '<p style="font-size:12px;opacity:.6;margin:0">Die KI \u00fcberwacht dieses Mitglied und sendet bei Inaktivit\u00e4t automatisch eine Push-Erinnerung. Bisher keine Aktionen n\u00f6tig.</p>'+
+    '<p style="font-size:12px;opacity:.6;margin:0">Die KI \u00fcberwacht dieses Mitglied und sendet bei Inaktivit\u00e4t automatisch eine Push-Erinnerung. Zus\u00e4tzlich laufen die E-Mail-Sequenzen. Bisher keine Push-Aktion n\u00f6tig.</p>'+
     '</div></div>';
 }
 var items=auto.map(function(a){
