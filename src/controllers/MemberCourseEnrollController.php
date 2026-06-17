@@ -1,24 +1,21 @@
 <?php
 /**
- * glulando.de — Member Course Enroll Controller v1.3
- * v1.3 16.06.2026: MULTI-COMMUNITY FIX. wid() akzeptiert jetzt — analog zu
- *       MemberCourseController v1.9 — optional ?webapp_id= aus dem Query, aber
- *       NUR wenn der eingeloggte User in dieser Community Mitglied ist
- *       (user_community_memberships) ODER Admin/Superadmin. Sonst Fallback auf
- *       die Subdomain-Webapp. Behebt: Member aus Community A oeffnet einen
- *       Gratis-Kurs aus Community B (in der er Mitglied ist), klickt "kostenlos
- *       starten" -> Enroll lief im falschen Webapp-Kontext -> 404 "Kurs nicht
- *       gefunden" -> keine Enrollment -> kein Zugriff. Gate verhindert
- *       zugleich Enrollment in fremde Kurse.
- * v1.2 15.06.2026: BUGFIX — enrollFree() lehnt jetzt Kurse mit
- *       points_unlock_cost > 0 ab (402). Vorher galt ein Kurs mit price=0 und
- *       ohne DS24 faelschlich als "gratis" und wurde per "kostenlos starten"
- *       verschenkt, obwohl er Punkte kosten sollte. Ein Punkte-Kurs ist NICHT
- *       gratis -> nur ueber redeemPoints() einloesbar.
+ * glulando.de — Member Course Enroll Controller v1.4
+ * v1.4 16.06.2026: CROSS-COMMUNITY ENROLL via resolveCourseWid() — analog zu
+ *       MemberCourseController v2.0. Der Slug wird zuerst in der aktiven Webapp
+ *       gesucht; existiert er dort nicht, in den UEBRIGEN Communities des Users
+ *       (user_community_memberships, neueste zuerst; Admin: jede published).
+ *       Behebt den verbleibenden Bug: Die Sales-View eines Gratis-Kurses aus
+ *       einer Zweit-Community wurde dank v2.0 zwar angezeigt, der Enroll-POST
+ *       lief aber weiter im Subdomain-Kontext -> 404 "Kurs nicht gefunden" ->
+ *       keine Enrollment. Jetzt findet der Enroll denselben Kurs wie die
+ *       Anzeige. Unabhaengig von active_webapp_id und vom Frontend. Strikt
+ *       membership-gated (kein Fremd-Enroll), fail-safe.
+ * v1.3 16.06.2026: wid() akzeptierte optional ?webapp_id= (membership-gated).
+ *       Bleibt als Fallback fuer myCourses-aehnliche Calls erhalten, ist aber
+ *       fuer Enroll durch resolveCourseWid() ersetzt.
+ * v1.2 15.06.2026: enrollFree() lehnt Kurse mit points_unlock_cost > 0 ab (402).
  * v1.1 15.06.2026: + redeemPoints() — Kurs per Gamification-Punkten freischalten.
- *       Prueft courses.points_unlock_cost, zieht Punkte ab (type='spend'),
- *       legt course_enrollments mit source='points' an (dauerhaft).
- *       Analog zu SpacePaymentService::unlockByPoints.
  * v1.0: Self-Service Enrollment fuer GRATIS-Kurse (price = 0, kein DS24-Produkt).
  *
  * Routes:
@@ -40,10 +37,11 @@ class MemberCourseEnrollController
 
     public function enrollFree(array $params): void
     {
-        $wid  = $this->wid();
         $uid  = $this->uid();
         $slug = trim((string)($params['slug'] ?? ''));
         if ($slug === '') { Response::error('Slug fehlt', 400); return; }
+        // v1.4: Kurs-Community aufloesen (aktive Webapp -> sonst eigene Communities).
+        $wid = $this->resolveCourseWid($slug, $uid);
 
         $course = $this->db->queryOne(
             "SELECT id, title, price, points_unlock_cost, digistore_product_id
@@ -71,7 +69,7 @@ class MemberCourseEnrollController
             return;
         }
 
-        // Bereits enrolled? → idempotent, einfach success zurueck
+        // Bereits enrolled? → idempotent
         $existing = $this->db->queryOne(
             "SELECT id, status FROM course_enrollments
              WHERE user_id = ? AND course_id = ? LIMIT 1",
@@ -105,10 +103,11 @@ class MemberCourseEnrollController
      */
     public function redeemPoints(array $params): void
     {
-        $wid  = $this->wid();
         $uid  = $this->uid();
         $slug = trim((string)($params['slug'] ?? ''));
         if ($slug === '') { Response::error('Slug fehlt', 400); return; }
+        // v1.4: Kurs-Community aufloesen.
+        $wid = $this->resolveCourseWid($slug, $uid);
 
         $course = $this->db->queryOne(
             "SELECT id, title, points_unlock_cost
@@ -184,13 +183,57 @@ class MemberCourseEnrollController
     }
 
     /**
-     * v1.3: Aktive Webapp/Community fuer Enrollment.
-     * Standard ist die Subdomain-Webapp ($GLOBALS['webapp_id']). Wird per
-     * Query ?webapp_id= eine andere Community angefragt (Member-Switcher,
-     * gleiche Subdomain), wird diese NUR akzeptiert, wenn der User dort
-     * Mitglied ist (user_community_memberships) oder Admin/Superadmin.
-     * Andernfalls Fallback auf die Subdomain-Webapp -> keine Enrollment in
-     * fremde Kurse moeglich. Spiegelt MemberCourseController::wid() (v1.9).
+     * v1.4: webapp_id fuer einen Kurs-Slug aufloesen — identische Logik wie
+     * MemberCourseController::resolveCourseWid (v2.0), damit Anzeige und Enroll
+     * IMMER denselben Kurs treffen.
+     *   1. Aktive Webapp (wid()).
+     *   2. Sonst: andere eigene Communities des Users (membership-gated),
+     *      neueste Membership zuerst. Admin/Superadmin: jede published Webapp.
+     * Fail-safe -> aktive Webapp.
+     */
+    private function resolveCourseWid(string $slug, int $uid): int
+    {
+        $active = $this->wid();
+        $slug = trim($slug);
+        if ($slug === '' || $uid <= 0) return $active;
+
+        try {
+            $here = $this->db->queryOne(
+                "SELECT 1 AS ok FROM courses
+                  WHERE webapp_id = ? AND slug = ? AND status = 'published' LIMIT 1",
+                [$active, $slug]
+            );
+            if ($here) return $active;
+
+            if ($this->isAdmin()) {
+                $row = $this->db->queryOne(
+                    "SELECT webapp_id FROM courses
+                      WHERE slug = ? AND status = 'published'
+                      ORDER BY (webapp_id = ?) DESC, id DESC LIMIT 1",
+                    [$slug, $active]
+                );
+                return $row ? (int)$row->webapp_id : $active;
+            }
+
+            $row = $this->db->queryOne(
+                "SELECT c.webapp_id
+                   FROM courses c
+                   JOIN user_community_memberships ucm
+                     ON ucm.webapp_id = c.webapp_id AND ucm.user_id = ?
+                  WHERE c.slug = ? AND c.status = 'published'
+                  ORDER BY ucm.joined_at DESC, c.id DESC
+                  LIMIT 1",
+                [$uid, $slug]
+            );
+            return $row ? (int)$row->webapp_id : $active;
+        } catch (\Throwable $e) {
+            error_log('[MemberCourseEnroll] resolveCourseWid-Fehler Slug "' . $slug . '": ' . $e->getMessage());
+            return $active;
+        }
+    }
+
+    /**
+     * Aktive Webapp (Subdomain-Default oder erlaubter ?webapp_id=-Override).
      */
     private function wid(): int
     {
@@ -205,12 +248,6 @@ class MemberCourseEnrollController
         return $default;
     }
 
-    /**
-     * v1.3: Darf der eingeloggte User in dieser Webapp Kurse freischalten?
-     * - Admin/Superadmin: ja
-     * - sonst: nur wenn Mitglied in user_community_memberships
-     * Fail-safe -> false (kein Zugriff) bei Fehler.
-     */
     private function userMayAccessWebapp(int $webappId): bool
     {
         if ($webappId <= 0) return false;
