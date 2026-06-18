@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Email Sequence Service v1.5
+ * glulando.de — Email Sequence Service v1.6
+ * v1.6 18.06.2026: BUGFIX Button ohne Link. renderCtaButton() machte relative
+ *   cta_url (z.B. /community, /login) NICHT absolut — relative Links sind in
+ *   Email-Clients ungueltig und werden ignoriert (Button ohne href). Jetzt
+ *   werden fuehrende /-Pfade mit APP_URL praefixiert.
  * v1.5 17.06.2026: COMPLIANCE. Pre-Send Marketing-Unsubscribe-Check in
  *   processQueue(). sendRaw() ruft MailService::send() ohne $marketing-Flag
  *   (= transaktional) auf, wodurch Sequenz-Mails die Newsletter-Abmeldung
@@ -151,9 +155,16 @@ class EmailSequenceService
         return $stats;
     }
 
-    /** v1.3: Mail-tauglicher CTA-Button (table-based, mobil-sicher). */
+    /**
+     * v1.3: Mail-tauglicher CTA-Button (table-based, mobil-sicher).
+     * v1.6: Relative Pfade (/login) werden zu absoluter URL — relative Links
+     *       sind in Email-Clients ungueltig (Button ohne funktionierenden href).
+     */
     private function renderCtaButton(string $url, string $text): string
     {
+        if ($url !== '' && $url[0] === '/') {
+            $url = rtrim(getenv('APP_URL') ?: 'https://glulando.de', '/') . $url;
+        }
         $url  = htmlspecialchars($url, ENT_QUOTES, 'UTF-8');
         $text = htmlspecialchars($text, ENT_QUOTES, 'UTF-8');
         return "<table role=\"presentation\" cellspacing=\"0\" cellpadding=\"0\" style=\"margin:24px 0;\">"
