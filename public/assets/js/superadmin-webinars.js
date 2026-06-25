@@ -1,15 +1,16 @@
 /**
- * superadmin-webinars.js — v1.0
- * SuperAdmin-Tab "Webinare": Liste, Anlegen/Bearbeiten (Video, Slots, Moderator-
- * Bild, Warteraum-Slideshow, Wartemusik, WhatsApp-Optin, CTA), Splittest-Stats.
- * Uploads via /api/v1/upload/image (Bilder) + /api/v1/upload/media (Musik).
- * Registriert Route /superadmin/webinars.
+ * superadmin-webinars.js — v1.1
+ * SuperAdmin-Tab "Webinare": Liste, Anlegen/Bearbeiten, Splittest-Stats.
+ * v1.1 25.06.2026: Pro-Tag-Zeitpicker (eigene Slots je Wochentag, type=time),
+ *   "Tage im Voraus"-Feld (show_days_ahead), Wartemusik entfernt, Embed-Code
+ *   immer sichtbar (auch beim Bearbeiten).
+ * Uploads via /api/v1/upload/image. Registriert Route /superadmin/webinars.
  */
 async function PageSuperAdminWebinars(_, el) {
   Layout.setTitle('Webinare');
   el.innerHTML = `
   <h1 class="page-title" style="margin:0 0 4px">Webinare</h1>
-  <p class="text-sm text-muted mb-6">Evergreen-Webinare verwalten: Video, Termine, Warteraum (Moderator-Bild, Slideshow, Musik), Anmelde-Embed & Splittest.</p>
+  <p class="text-sm text-muted mb-6">Evergreen-Webinare verwalten: Video, Termine je Wochentag, Warteraum (Moderator-Bild, Slideshow), Anmelde-Embed & Splittest.</p>
 
   <div class="flex gap-2 mb-4 flex-wrap">
     <button class="btn btn-primary" id="wb-new">${icon('plus')} Neues Webinar</button>
@@ -20,8 +21,13 @@ async function PageSuperAdminWebinars(_, el) {
   <div id="wb-editor"></div>
   `;
 
+  const DAYS = [['mon','Montag'],['tue','Dienstag'],['wed','Mittwoch'],['thu','Donnerstag'],['fri','Freitag'],['sat','Samstag'],['sun','Sonntag']];
   const val = id => (document.getElementById(id)?.value || '').trim();
   const checked = id => !!document.getElementById(id)?.checked;
+
+  function embedSnippet(slug) {
+    return `<div id="gl-webinar" data-webinar="${slug}" data-variant="A"></div>\n<script src="https://community.glulando.de/assets/js/webinar-embed.js" defer><\/script>`;
+  }
 
   // ── Liste ──────────────────────────────────────────────────────
   async function loadList() {
@@ -53,6 +59,21 @@ async function PageSuperAdminWebinars(_, el) {
     });
   }
 
+  // ── Pro-Tag-Slots: aus Schedule lesen (slots{} oder alt days+times) ──
+  function readSlots(sched) {
+    const out = {};
+    DAYS.forEach(([k]) => out[k] = []);
+    if (sched && sched.slots && typeof sched.slots === 'object') {
+      DAYS.forEach(([k]) => { if (Array.isArray(sched.slots[k])) out[k] = sched.slots[k].slice(); });
+      return out;
+    }
+    // Fallback altes Format: days[] + times[] global
+    if (sched && Array.isArray(sched.days) && Array.isArray(sched.times)) {
+      sched.days.forEach(k => { if (out[k]) out[k] = sched.times.slice(); });
+    }
+    return out;
+  }
+
   // ── Editor (Anlegen/Bearbeiten) ────────────────────────────────
   async function openEditor(id) {
     let w = {};
@@ -64,12 +85,11 @@ async function PageSuperAdminWebinars(_, el) {
     try { sched = w.evergreen_schedule ? JSON.parse(w.evergreen_schedule) : {}; } catch (e) { sched = {}; }
     let slides = [];
     try { slides = w.waiting_slides ? JSON.parse(w.waiting_slides) : []; } catch (e) { slides = []; }
-    const days = sched.days || [];
-    const times = (sched.times || []).join(', ');
+
+    const slotState = readSlots(sched);
     const jitOn = !!(sched.jit && sched.jit.enabled);
     const jitInt = (sched.jit && sched.jit.interval) || 15;
-
-    const dayChk = (key, lbl) => `<label style="display:inline-flex;align-items:center;gap:4px;margin-right:10px;cursor:pointer"><input type="checkbox" class="wb-day" value="${key}" ${days.indexOf(key) > -1 ? 'checked' : ''}> ${lbl}</label>`;
+    const daysAhead = (sched.show_days_ahead != null) ? sched.show_days_ahead : 2;
 
     const ed = document.getElementById('wb-editor');
     ed.innerHTML = `
@@ -90,18 +110,25 @@ async function PageSuperAdminWebinars(_, el) {
       </div>
 
       <hr style="border:0;border-top:1px solid var(--border,#e5e7eb);margin:18px 0">
-      <h4 class="font-semibold mb-2 text-sm">📅 Termine (Evergreen-Schedule)</h4>
-      <div class="form-group"><label class="form-label">Wochentage</label><div>
-        ${dayChk('mon','Mo')}${dayChk('tue','Di')}${dayChk('wed','Mi')}${dayChk('thu','Do')}${dayChk('fri','Fr')}${dayChk('sat','Sa')}${dayChk('sun','So')}
-      </div></div>
-      <div class="flex gap-3 flex-wrap">
-        <div class="form-group" style="flex:1;min-width:200px"><label class="form-label">Uhrzeiten (kommagetrennt, HH:MM)</label>
-          <input class="form-input" id="wb-times" value="${H.esc(times)}" placeholder="18:00, 21:00"></div>
-        <div class="form-group" style="max-width:140px"><label class="form-label">JIT-Intervall (Min)</label>
+      <h4 class="font-semibold mb-1 text-sm">📅 Termine — pro Wochentag eigene Uhrzeiten</h4>
+      <p class="text-sm text-muted mb-3">Hake einen Tag an und füge beliebig viele Uhrzeiten hinzu. Die Zeiten gelten in der lokalen Zeit des Besuchers (DACH).</p>
+      <div id="wb-days"></div>
+
+      <div class="flex gap-3 flex-wrap mt-3" style="align-items:flex-end">
+        <div class="form-group" style="max-width:230px;margin:0"><label class="form-label">Termine im Voraus zeigen</label>
+          <select class="form-input" id="wb-ahead">
+            <option value="0">Nur heute</option>
+            <option value="1">Heute + morgen</option>
+            <option value="2">Heute + 2 Tage</option>
+            <option value="3">Heute + 3 Tage</option>
+            <option value="7">Ganze Woche</option>
+          </select>
+        </div>
+        <div class="form-group" style="max-width:160px;margin:0"><label class="form-label">JIT-Intervall (Min)</label>
           <input class="form-input" id="wb-jitint" type="number" min="5" value="${jitInt}"></div>
+        <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;padding-bottom:10px">
+          <input type="checkbox" id="wb-jit" ${jitOn ? 'checked' : ''}> <span class="text-sm">„Jetzt gleich" anbieten (JIT)</span></label>
       </div>
-      <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;margin-bottom:8px">
-        <input type="checkbox" id="wb-jit" ${jitOn ? 'checked' : ''}> <span class="text-sm">„Jetzt gleich"-Termin anbieten (JIT)</span></label>
 
       <hr style="border:0;border-top:1px solid var(--border,#e5e7eb);margin:18px 0">
       <h4 class="font-semibold mb-2 text-sm">🎬 Warteraum</h4>
@@ -117,11 +144,6 @@ async function PageSuperAdminWebinars(_, el) {
       <div class="form-group"><label class="form-label">Warteraum-Slideshow (Bilder)</label>
         <input type="file" accept="image/*" id="wb-slide-file" class="form-input" multiple>
         <div id="wb-slides" class="flex gap-2 flex-wrap mt-2"></div>
-      </div>
-      <div class="form-group"><label class="form-label">Wartemusik (MP3) <span class="text-muted">— lizenzfrei/GEMA-frei verwenden</span></label>
-        <input type="file" accept="audio/*" id="wb-music-file" class="form-input">
-        <input type="hidden" id="wb-music" value="${H.esc(w.waiting_music_url || '')}">
-        <div id="wb-music-prev" class="text-sm mt-1 text-muted">${w.waiting_music_url ? '🎵 ' + H.esc(w.waiting_music_url) : ''}</div>
       </div>
 
       <hr style="border:0;border-top:1px solid var(--border,#e5e7eb);margin:18px 0">
@@ -159,12 +181,76 @@ async function PageSuperAdminWebinars(_, el) {
           <input class="form-input" id="wb-cta-exp" type="number" min="0" value="${w.cta_expires_after || 0}"></div>
       </div>
 
+      ${id ? `
+      <hr style="border:0;border-top:1px solid var(--border,#e5e7eb);margin:18px 0">
+      <h4 class="font-semibold mb-2 text-sm">🔗 Embed-Code für deine Anmeldeseite</h4>
+      <p class="text-sm text-muted mb-2">Auf der Landeseite einbauen. <code>data-variant</code> (A/B) für Splittests ändern.</p>
+      <textarea class="form-input" rows="3" readonly id="wb-embed" style="font-family:monospace;font-size:12px">${H.esc(embedSnippet(w.slug || ''))}</textarea>
+      <button class="btn btn-secondary btn-sm mt-2" id="wb-copy">Code kopieren</button>
+      ` : ''}
+
       <div class="flex gap-2 mt-4">
         <button class="btn btn-primary" id="wb-save">${id ? 'Speichern' : 'Anlegen'}</button>
         <button class="btn btn-secondary" id="wb-cancel">Abbrechen</button>
       </div>
     </div></div>
     `;
+
+    // "Tage im Voraus" vorbelegen
+    const aheadSel = document.getElementById('wb-ahead');
+    if (aheadSel) {
+      const opt = Array.from(aheadSel.options).find(o => +o.value === +daysAhead);
+      aheadSel.value = opt ? String(daysAhead) : '2';
+    }
+
+    // Embed-Code kopieren (nur im Edit-Modus vorhanden)
+    const copyBtn = document.getElementById('wb-copy');
+    if (copyBtn) copyBtn.onclick = () => {
+      navigator.clipboard.writeText(document.getElementById('wb-embed').value).then(() => Toast.success('Kopiert'));
+    };
+
+    // ── Pro-Tag-Slot-Picker rendern ──
+    function renderDays() {
+      const box = document.getElementById('wb-days');
+      box.innerHTML = DAYS.map(([k, lbl]) => {
+        const on = (slotState[k] && slotState[k].length > 0);
+        const chips = (slotState[k] || []).map((t, i) =>
+          `<span class="wb-slot" style="display:inline-flex;align-items:center;gap:4px;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;padding:3px 6px;margin:2px">
+             <input type="time" class="wb-slot-time" data-day="${k}" data-i="${i}" value="${H.esc(t)}" style="border:0;background:transparent;font-size:13px;width:78px">
+             <button class="wb-slot-del" data-day="${k}" data-i="${i}" style="background:#dc2626;color:#fff;border:0;border-radius:50%;width:16px;height:16px;cursor:pointer;font-size:11px;line-height:1">×</button>
+           </span>`).join('');
+        return `<div class="wb-dayrow" style="display:flex;align-items:flex-start;gap:10px;padding:8px 0;border-bottom:1px solid var(--border,#f0f0f0);flex-wrap:wrap">
+          <label style="display:inline-flex;align-items:center;gap:6px;min-width:120px;cursor:pointer;padding-top:5px">
+            <input type="checkbox" class="wb-dayon" data-day="${k}" ${on ? 'checked' : ''}> <span class="text-sm font-semibold">${lbl}</span>
+          </label>
+          <div style="flex:1;min-width:200px;display:flex;align-items:center;flex-wrap:wrap;gap:2px">
+            ${chips || '<span class="text-sm text-muted" style="padding:4px 0">Keine Uhrzeit</span>'}
+            <button class="btn btn-secondary btn-sm wb-slot-add" data-day="${k}" style="margin-left:4px">+ Uhrzeit</button>
+          </div>
+        </div>`;
+      }).join('');
+
+      // Events
+      box.querySelectorAll('.wb-slot-add').forEach(b => b.onclick = () => {
+        const k = b.dataset.day;
+        if (!slotState[k]) slotState[k] = [];
+        slotState[k].push('18:00');
+        renderDays();
+      });
+      box.querySelectorAll('.wb-slot-del').forEach(b => b.onclick = () => {
+        const k = b.dataset.day; slotState[k].splice(+b.dataset.i, 1); renderDays();
+      });
+      box.querySelectorAll('.wb-slot-time').forEach(inp => inp.onchange = () => {
+        const k = inp.dataset.day; slotState[k][+inp.dataset.i] = inp.value;
+      });
+      box.querySelectorAll('.wb-dayon').forEach(c => c.onchange = () => {
+        const k = c.dataset.day;
+        if (c.checked) { if (!slotState[k] || !slotState[k].length) slotState[k] = ['18:00']; }
+        else { slotState[k] = []; }
+        renderDays();
+      });
+    }
+    renderDays();
 
     // Slides-State
     let slideUrls = Array.isArray(slides) ? slides.slice() : [];
@@ -188,25 +274,25 @@ async function PageSuperAdminWebinars(_, el) {
       for (const f of Array.from(e.target.files)) { const url = await uploadImage(f); if (url) slideUrls.push(url); }
       renderSlides();
     };
-    document.getElementById('wb-music-file').onchange = async (e) => {
-      const url = await uploadMedia(e.target.files[0]); if (!url) return;
-      document.getElementById('wb-music').value = url;
-      document.getElementById('wb-music-prev').innerHTML = '🎵 ' + H.esc(url);
-    };
 
     document.getElementById('wb-cancel').onclick = () => { ed.innerHTML = ''; };
     document.getElementById('wb-save').onclick = async (e) => {
       const title = val('wb-title');
       if (!title) { Toast.error('Titel fehlt'); return; }
-      const dayVals = Array.from(document.querySelectorAll('.wb-day')).filter(c => c.checked).map(c => c.value);
-      const timeVals = val('wb-times').split(',').map(s => s.trim()).filter(Boolean);
+      // Slots aufbauen (nur Tage mit Zeiten)
+      const slotsOut = {};
+      DAYS.forEach(([k]) => {
+        const list = (slotState[k] || []).filter(Boolean);
+        if (list.length) slotsOut[k] = list;
+      });
       const body = {
         title, description: val('wb-desc'), video_url: val('wb-video'),
         duration_minutes: parseInt(val('wb-dur')) || 60,
-        schedule_days: dayVals, schedule_times: timeVals,
+        schedule_slots: slotsOut,
+        show_days_ahead: parseInt(val('wb-ahead')),
         jit_enabled: checked('wb-jit'), jit_interval: parseInt(val('wb-jitint')) || 15,
         moderator_name: val('wb-modname'), moderator_image_url: val('wb-modimg'),
-        slides: slideUrls, waiting_music_url: val('wb-music'),
+        slides: slideUrls,
         chat_enabled: checked('wb-chat'), fake_viewer_count: parseInt(val('wb-viewers')) || 0,
         whatsapp_optin_url: val('wb-wa'),
         cta_text: val('wb-cta-text'), cta_timestamp: parseInt(val('wb-cta-sec')) || 0,
@@ -219,29 +305,14 @@ async function PageSuperAdminWebinars(_, el) {
       e.target.disabled = false;
       if (r) {
         Toast.success(id ? 'Gespeichert' : 'Webinar angelegt');
-        const slug = (r && r.slug) || w.slug;
-        ed.innerHTML = '';
+        const newId = id || (r && r.id);
         loadList();
-        if (!id && slug) showEmbed(slug);
+        // Editor mit frischen Daten neu laden (zeigt Embed-Code im Edit-Modus)
+        if (newId) openEditor(newId);
       }
     };
 
     document.getElementById('wb-form-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }
-
-  // ── Embed-Code anzeigen ────────────────────────────────────────
-  function showEmbed(slug) {
-    const code = `<div id="gl-webinar" data-webinar="${slug}" data-variant="A"></div>\n<script src="https://community.glulando.de/assets/js/webinar-embed.js" defer><\/script>`;
-    const ed = document.getElementById('wb-editor');
-    ed.innerHTML = `<div class="card mt-4"><div class="card-body">
-      <h3 class="font-semibold mb-2">✅ Embed-Code für deine Anmeldeseite</h3>
-      <p class="text-sm text-muted mb-2">Füge diesen Code auf deiner Landeseite ein. Ändere <code>data-variant</code> (A/B) für Splittests.</p>
-      <textarea class="form-input" rows="3" readonly style="font-family:monospace;font-size:12px">${H.esc(code)}</textarea>
-      <button class="btn btn-secondary btn-sm mt-2" id="wb-copy">Code kopieren</button>
-    </div></div>`;
-    document.getElementById('wb-copy').onclick = () => {
-      navigator.clipboard.writeText(code).then(() => Toast.success('Kopiert'));
-    };
   }
 
   // ── Splittest-Stats ────────────────────────────────────────────
@@ -307,12 +378,6 @@ async function PageSuperAdminWebinars(_, el) {
     if (!file) return '';
     const url = await uploadFile('/upload/image', file);
     if (!url) Toast.error('Bild-Upload fehlgeschlagen');
-    return url;
-  }
-  async function uploadMedia(file) {
-    if (!file) return '';
-    const url = await uploadFile('/upload/media', file);
-    if (!url) Toast.error('Musik-Upload fehlgeschlagen');
     return url;
   }
 
