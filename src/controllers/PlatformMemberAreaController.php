@@ -1,11 +1,15 @@
 <?php
 /**
- * glulando.de — PlatformMemberAreaController v1.8 (2026-06-25)
+ * glulando.de — PlatformMemberAreaController v1.9 (2026-06-25)
  *
  * Tenant-loser Mitgliederbereich auf der Hauptdomain glulando.de fuer
  * DS24-Marktplatz-Kaeufer, die KEINE Community wollen. Konsumiert die
  * bestehenden Kurse aus `courses` (webapp_id=1) + native Module/Lektionen.
  *
+ * v1.9: + To-Do-Board (persoenliches Kanban pro Kunde): todoBoard() (View),
+ *       todoCreate()/todoUpdate()/todoDelete() (JSON-CRUD). Tabelle
+ *       member_todos. 3 Spalten (offen/in_arbeit/erledigt), Drag&Drop,
+ *       optionale Kurs-Verknuepfung. + jsonBody()-Helfer.
  * v1.8: + courseOverview() — moderne Kurs-Uebersichtsseite (Hero, Fortsetzen-
  *       Karte, Modulkarten mit Fortschrittsringen, Coach-Sidebar) unter
  *       /mitglied/kurs/{slug}. Player verschiebt sich nach
@@ -516,6 +520,154 @@ class PlatformMemberAreaController
             'bullets'      => $bullets,
             'checkout_url' => $checkoutUrl,
         ]);
+    }
+
+    // ── To-Do-Board (v1.9) ─────────────────────────────────────────
+
+    /** GET /mitglied/todos — persoenliches Kanban-Board. */
+    public function todoBoard(): void
+    {
+        $user = $this->currentUser();
+        if (!$user) { $this->redirect('/mitglied'); return; }
+        $uid = (int)$user->sub;
+
+        $todos = $this->db->query(
+            "SELECT id, title, status, course_id, lesson_id, course_slug, course_title, sort_order
+             FROM member_todos
+             WHERE user_id = ? AND webapp_id = ?
+             ORDER BY sort_order ASC, id ASC",
+            [$uid, self::MASTER_WEBAPP_ID]
+        );
+
+        $cols = ['offen' => [], 'in_arbeit' => [], 'erledigt' => []];
+        foreach ($todos as $t) {
+            $key = isset($cols[$t->status]) ? $t->status : 'offen';
+            $cols[$key][] = $t;
+        }
+
+        $this->view('mitglied-todos', [
+            'user'  => $user,
+            'cols'  => $cols,
+            'coach' => $this->coachData(),
+        ]);
+    }
+
+    /** POST /mitglied/todos — neues To-Do anlegen (JSON). */
+    public function todoCreate(): void
+    {
+        header('Content-Type: application/json; charset=utf-8');
+        $user = $this->currentUser();
+        if (!$user) { http_response_code(401); echo json_encode(['ok' => false]); return; }
+        $uid = (int)$user->sub;
+
+        $body  = $this->jsonBody();
+        $title = trim((string)($body['title'] ?? ''));
+        if ($title === '') { http_response_code(400); echo json_encode(['ok' => false, 'error' => 'empty']); return; }
+        $title = mb_substr($title, 0, 300);
+
+        // Optional: Kurs-Verknuepfung (nur wenn der User darauf Zugriff hat)
+        $courseId = isset($body['course_id']) ? (int)$body['course_id'] : 0;
+        $courseSlug = null; $courseTitle = null; $lessonId = null;
+        if ($courseId > 0) {
+            $c = $this->db->queryOne(
+                "SELECT c.id, c.slug, c.title FROM courses c
+                 WHERE c.id = ? AND c.webapp_id = ? AND c.audience = ?
+                   AND EXISTS (SELECT 1 FROM course_enrollments e
+                     WHERE e.course_id = c.id AND e.user_id = ? AND e.status = 'active') LIMIT 1",
+                [$courseId, self::MASTER_WEBAPP_ID, self::AUDIENCE, $uid]
+            );
+            if ($c) {
+                $courseSlug = $c->slug; $courseTitle = $c->title;
+                $lessonId = isset($body['lesson_id']) ? (int)$body['lesson_id'] : null;
+            } else {
+                $courseId = 0;
+            }
+        }
+
+        $maxOrder = $this->db->queryOne(
+            "SELECT COALESCE(MAX(sort_order), 0) AS m FROM member_todos WHERE user_id = ? AND status = 'offen'",
+            [$uid]
+        );
+        $order = (int)($maxOrder->m ?? 0) + 1;
+
+        $newId = $this->db->insert(
+            "INSERT INTO member_todos
+                (user_id, webapp_id, title, status, course_id, lesson_id, course_slug, course_title, sort_order)
+             VALUES (?, ?, ?, 'offen', ?, ?, ?, ?, ?)",
+            [$uid, self::MASTER_WEBAPP_ID, $title, ($courseId > 0 ? $courseId : null), $lessonId, $courseSlug, $courseTitle, $order]
+        );
+
+        echo json_encode([
+            'ok' => true,
+            'todo' => [
+                'id' => (int)$newId, 'title' => $title, 'status' => 'offen',
+                'course_slug' => $courseSlug, 'course_title' => $courseTitle,
+            ],
+        ]);
+    }
+
+    /** PATCH /mitglied/todos/{id} — Status/Titel/Sortierung aendern (JSON). */
+    public function todoUpdate(int $id): void
+    {
+        header('Content-Type: application/json; charset=utf-8');
+        $user = $this->currentUser();
+        if (!$user) { http_response_code(401); echo json_encode(['ok' => false]); return; }
+        $uid = (int)$user->sub;
+        if ($id <= 0) { http_response_code(400); echo json_encode(['ok' => false]); return; }
+
+        $owned = $this->db->queryOne(
+            "SELECT id FROM member_todos WHERE id = ? AND user_id = ? LIMIT 1",
+            [$id, $uid]
+        );
+        if (!$owned) { http_response_code(403); echo json_encode(['ok' => false]); return; }
+
+        $body = $this->jsonBody();
+
+        if (array_key_exists('status', $body)) {
+            $st = (string)$body['status'];
+            if (!in_array($st, ['offen', 'in_arbeit', 'erledigt'], true)) {
+                http_response_code(400); echo json_encode(['ok' => false, 'error' => 'bad_status']); return;
+            }
+            $order = isset($body['sort_order']) ? (int)$body['sort_order'] : 0;
+            $this->db->execute(
+                "UPDATE member_todos SET status = ?, sort_order = ? WHERE id = ? AND user_id = ?",
+                [$st, $order, $id, $uid]
+            );
+        }
+
+        if (array_key_exists('title', $body)) {
+            $title = trim((string)$body['title']);
+            if ($title !== '') {
+                $this->db->execute(
+                    "UPDATE member_todos SET title = ? WHERE id = ? AND user_id = ?",
+                    [mb_substr($title, 0, 300), $id, $uid]
+                );
+            }
+        }
+
+        echo json_encode(['ok' => true]);
+    }
+
+    /** DELETE /mitglied/todos/{id} — To-Do loeschen. */
+    public function todoDelete(int $id): void
+    {
+        header('Content-Type: application/json; charset=utf-8');
+        $user = $this->currentUser();
+        if (!$user) { http_response_code(401); echo json_encode(['ok' => false]); return; }
+        $uid = (int)$user->sub;
+        if ($id <= 0) { http_response_code(400); echo json_encode(['ok' => false]); return; }
+
+        $this->db->execute("DELETE FROM member_todos WHERE id = ? AND user_id = ?", [$id, $uid]);
+        echo json_encode(['ok' => true]);
+    }
+
+    /** Liest JSON-Body (Fallback: $_POST). */
+    private function jsonBody(): array
+    {
+        $raw = file_get_contents('php://input');
+        $data = $raw ? json_decode($raw, true) : null;
+        if (is_array($data)) return $data;
+        return $_POST ?: [];
     }
 
     /**
