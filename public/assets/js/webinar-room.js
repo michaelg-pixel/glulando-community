@@ -1,12 +1,11 @@
 /**
- * glulando.de — Webinar-Room v1.2
- * v1.2 25.06.2026: Robustheit — (1) YouTube-Fallback: initStart() laeuft nach
- *      4s auch ohne onReady (Embedding-Sperre/Adblock blockiert sonst Countdown
- *      + Chats). (2) Warteraum-Chats bei grossem Vorlauf gestaffelt ab Aufruf
- *      zeigen (sofort lebendig). startInitDone-Guard gegen Doppelstart.
- * v1.1 25.06.2026: + Warteraum-Slideshow, Wartemusik (User-Geste), Fake-Chat
- *      schon im Warteraum (negative show_at_second). Slideshow/Musik enden bei
- *      Video-Start (fadeOut).
+ * glulando.de — Webinar-Room v1.3
+ * v1.3 25.06.2026: Fix YouTube-3-Sek-Schleife. Bei JIT-only/ohne feste Slot-
+ *      Zeiten gibt es keinen echten Live-Offset → Video laeuft FREI durch
+ *      (kein Resync, kein seekTo). Live-Sync-Timer nur bei echtem Slot-Start.
+ *      Resync-Schwelle 4s→30s. Anlaufzeit 12s vor erstem Sync.
+ * v1.2 25.06.2026: YouTube-Fallback initStart nach 4s; Warteraum-Chats gestaffelt.
+ * v1.1 25.06.2026: Warteraum-Slideshow, Wartemusik, Pre-Start-Chat.
  * Live-Sync (Schedule-basiert, Seek-Block), Fake-Chat-Timing, KI-Q&A,
  * Viewer-Counter, CTA-Einblendung, Join-Overlay (iOS-Autoplay-Fix).
  * YouTube ueber IFrame-API (Position-Sync + Logo-Klick-Schutz via Overlay).
@@ -25,11 +24,19 @@
   var cdOverlay = document.getElementById('glCountdown');
   var cdClock = document.getElementById('glCdClock');
   var started = false, ytPlayer = null;
+  var playStartMs = 0; // Zeitpunkt des Player-Starts (fuer Anlaufzeit)
 
   // ── Schedule: naechsten/aktuellen Slot finden ───────────────────
+  // Liefert:
+  //   { live:true, offset:N, synced:true }  → echter Slot laeuft, Position-Sync aktiv
+  //   { live:false, start:Date }            → Warteraum bis Slot-Start
+  //   { live:true, offset:0, synced:false } → kein echter Slot (JIT-only / replay /
+  //                                            kein Schedule) → Video laeuft FREI durch
   function slotInfo() {
-    if (D.mode !== 'live' || !D.schedule || !D.schedule.times || !D.schedule.days) {
-      return { live: true, offset: 0 }; // replay oder kein Schedule → frei ab 0
+    var hasTimes = D.schedule && D.schedule.times && D.schedule.times.length > 0
+                && D.schedule.days && D.schedule.days.length > 0;
+    if (D.mode !== 'live' || !hasTimes) {
+      return { live: true, offset: 0, synced: false };
     }
     var now = new Date(), best = null;
     for (var d = 0; d < 8; d++) {
@@ -40,11 +47,11 @@
         var p = D.schedule.times[i].split(':');
         var slot = new Date(chk); slot.setHours(+p[0], +p[1], 0, 0);
         var end = new Date(slot.getTime() + durSec * 1000);
-        if (now >= slot && now < end) return { live: true, offset: Math.floor((now - slot) / 1000) };
+        if (now >= slot && now < end) return { live: true, offset: Math.floor((now - slot) / 1000), synced: true };
         if (slot > now && (!best || slot < best)) best = slot;
       }
     }
-    return best ? { live: false, start: best } : { live: true, offset: 0 };
+    return best ? { live: false, start: best } : { live: true, offset: 0, synced: false };
   }
 
   // ── Countdown bis naechster Slot ────────────────────────────────
@@ -124,27 +131,19 @@
   }
 
   // ── Fake-Chat im Warteraum (negative show_at_second) ────────────
-  // Robust: Sind die Pre-Start-Chats relativ zum echten Slot-Start noch weit
-  // weg (grosser Vorlauf), werden sie gestaffelt ab Seitenaufruf gezeigt, damit
-  // der Warteraum sofort lebendig wirkt (EverWebinar-Verhalten).
   var waitingChatStarted = false;
   function startWaitingChat(start) {
     if (waitingChatStarted || !D.fakeChats) return;
     waitingChatStarted = true;
     var pre = D.fakeChats.filter(function (c) { return c.at < 0; });
     if (!pre.length) return;
-    pre.sort(function (a, b) { return a.at - b.at; }); // -180,-120,-60,-30
-
+    pre.sort(function (a, b) { return a.at - b.at; });
     var startMs = start.getTime();
     var now = Date.now();
-    // Frühester Pre-Chat relativ zum Start (z.B. -180 → 180s vor Start)
     var earliestLeadMs = Math.abs(pre[0].at) * 1000;
     var untilStart = startMs - now;
-
-    // Wenn der Start weiter weg ist als der natuerliche Vorlauf (+kleiner Puffer),
-    // staffeln wir die Pre-Chats ab jetzt ueber ~die naechsten Minuten.
     if (untilStart > earliestLeadMs + 5000) {
-      var span = Math.min(earliestLeadMs, 180000); // max 3 Min Fenster
+      var span = Math.min(earliestLeadMs, 180000);
       var n = pre.length;
       pre.forEach(function (c, i) {
         var delay = Math.round((i + 1) / (n + 1) * span);
@@ -152,50 +151,45 @@
       });
       return;
     }
-
-    // Sonst: relativ zum echten Slot-Start einplanen.
     pre.forEach(function (c) {
-      var showAt = startMs + (c.at * 1000); // at negativ → vor Start
+      var showAt = startMs + (c.at * 1000);
       var delay = showAt - Date.now();
-      if (delay < -5000) { addMsg(c.name, c.message, ''); return; }
       if (delay < 0) { addMsg(c.name, c.message, ''); return; }
       setTimeout(function () { addMsg(c.name, c.message, ''); }, delay);
     });
   }
 
   // ── Player starten ab offset ────────────────────────────────────
-  function startPlayback(offset) {
+  function startPlayback(offset, synced) {
     started = true;
+    playStartMs = Date.now();
     if (cdOverlay) cdOverlay.style.display = 'none';
     var sl = document.getElementById('glSlides'); if (sl) sl.classList.remove('on');
     fadeOutMusic();
     var wrap = document.getElementById('glVideoWrap');
     if (wrap) [].forEach.call(wrap.querySelectorAll('iframe,video'), function (el) { el.style.visibility = 'visible'; });
     if (D.videoType === 'mp4') {
-      try { video.currentTime = offset; video.play(); } catch (e) {}
-      if (D.mode === 'live') {
+      try { if (synced) video.currentTime = offset; video.play(); } catch (e) {}
+      // Seek-Sperre nur bei echtem Slot-Sync (sonst darf frei gespult werden)
+      if (D.mode === 'live' && synced) {
         video.addEventListener('seeking', function () {
-          var t = currentOffset();
-          if (Math.abs(video.currentTime - t) > 2) video.currentTime = t;
+          var inf = slotInfo();
+          if (!inf.synced) return;
+          var t = inf.offset || 0;
+          if (Math.abs(video.currentTime - t) > 30) video.currentTime = t;
         });
       }
     } else if (D.videoType === 'youtube' && ytPlayer && ytPlayer.seekTo) {
-      try { ytPlayer.seekTo(offset, true); ytPlayer.playVideo(); } catch (e) {}
+      // Nur bei echtem Slot-Sync auf Offset springen; sonst Video von vorne frei laufen lassen.
+      try { if (synced && offset > 0) ytPlayer.seekTo(offset, true); ytPlayer.playVideo(); } catch (e) {}
     } else {
-      // bunny/vimeo iframe: autoplay laeuft, Offset nicht praezise steuerbar → akzeptiert
+      // bunny/vimeo iframe: autoplay laeuft frei.
     }
     scheduleFakeChats(offset);
     scheduleCta(offset);
   }
 
-  function currentOffset() {
-    var info = slotInfo();
-    return info.live ? (info.offset || 0) : 0;
-  }
-
   // ── Start-Logik (unabhaengig vom Player-Ready) ──────────────────
-  // WICHTIG: initStart entscheidet Warteraum vs. Live und startet Chats/Countdown.
-  // Es darf NICHT vom YouTube-onReady abhaengen (Embedding kann blockiert sein).
   var startInitDone = false;
   function initStart() {
     if (startInitDone) return;
@@ -203,9 +197,9 @@
     var info = slotInfo();
     if (!info.live) { runCountdown(info.start); return; }
     if (join) {
-      join.addEventListener('click', function () { join.style.display = 'none'; startPlayback(info.offset || 0); });
+      join.addEventListener('click', function () { join.style.display = 'none'; startPlayback(info.offset || 0, !!info.synced); });
     } else {
-      startPlayback(info.offset || 0);
+      startPlayback(info.offset || 0, !!info.synced);
     }
   }
 
@@ -223,18 +217,22 @@
         });
       } catch (e) { initStart(); }
     };
-    // Fallback: Wenn die YT-API/Embedding nicht laedt, trotzdem starten
-    // (Countdown + Chats laufen unabhaengig vom Player).
+    // Fallback: Wenn die YT-API/Embedding nicht laedt, trotzdem starten.
     setTimeout(initStart, 4000);
-    // Seek-Block fuer YT im Live-Modus
+    // Pausen-Sperre (Video soll im Live-Modus nicht angehalten werden)
     function ytGuard(ev) {
       if (D.mode !== 'live' || !started) return;
       if (ev.data === YT.PlayerState.PAUSED && ytPlayer.playVideo) ytPlayer.playVideo();
     }
+    // Position-Resync NUR bei echtem Slot-Sync, mit Anlaufzeit + grosser Schwelle.
+    // (Verhindert die 3-Sek-Schleife bei JIT-only/ohne feste Zeiten.)
     setInterval(function () {
       if (D.mode !== 'live' || !started || !ytPlayer || !ytPlayer.getCurrentTime) return;
-      var want = currentOffset(), is = ytPlayer.getCurrentTime();
-      if (Math.abs(is - want) > 4) ytPlayer.seekTo(want, true);
+      if (Date.now() - playStartMs < 12000) return; // 12s Anlaufzeit
+      var inf = slotInfo();
+      if (!inf.synced) return;                       // kein echter Slot → kein Resync
+      var want = inf.offset || 0, is = ytPlayer.getCurrentTime();
+      if (Math.abs(is - want) > 30) ytPlayer.seekTo(want, true);
     }, 5000);
   } else {
     initStart();
@@ -265,7 +263,6 @@
     if (chat.classList.contains('collapsed')) openChat(); else closeChat();
   });
   if (closeBtn) closeBtn.addEventListener('click', closeChat);
-  // Desktop: Chat default offen
   if (window.innerWidth > 860 && chat) chat.classList.remove('collapsed');
 
   function addMsg(name, text, kind) {
@@ -283,10 +280,10 @@
   function scheduleFakeChats(offset) {
     if (!D.fakeChats || !msgs) return;
     D.fakeChats.forEach(function (c) {
-      if (c.at < 0) return; // Pre-Start-Chats macht startWaitingChat()
+      if (c.at < 0) return;
       var delay = (c.at - offset) * 1000;
-      if (delay < -5000) return;            // laengst vorbei → ueberspringen
-      if (delay < 0) { addMsg(c.name, c.message, ''); return; } // knapp verpasst → sofort
+      if (delay < -5000) return;
+      if (delay < 0) { addMsg(c.name, c.message, ''); return; }
       setTimeout(function () { addMsg(c.name, c.message, ''); }, delay);
     });
   }
