@@ -1,14 +1,17 @@
 /**
- * superadmin-member-courses.js v1.3
+ * superadmin-member-courses.js v1.4
  *
  * SuperAdmin-Tab "Mitglieder-Kurse" — Videokurse fuer den tenant-losen
  * Mitgliederbereich glulando.de/mitglied. Arbeitet auf der gelebten
  * courses-Tabelle (webapp_id=1, audience='mitglied') mit Modul-/Lektions-
  * Verwaltung + Cover-Generierung (3D-Box + KI-Hintergrund).
  *
+ * v1.4: Danke-Seiten-Link zeigt jetzt die ECHTE DS24-Thank-You-URL
+ *       https://glulando.de/kurs/danke/{slug} (statt /mitglied). Sie loggt den
+ *       Kaeufer per Token automatisch ein, erfasst Consent (AGB/DSGVO/KI) und
+ *       leitet in den Mitglieder-Kurs. Slug kommt aus courseDetail.
  * v1.3: + KI-Inhaltstext fuer Beschreibung + Sales-Headline (POST /ai-text).
- *       + Danke-Seiten-Link (Mitglieder-Login /mitglied) mit Copy-Button,
- *         sichtbar nur beim Bearbeiten — fuer DS24-Danke-Seite.
+ *       + Danke-Seiten-Link mit Copy-Button, sichtbar nur beim Bearbeiten.
  * v1.2: + Cover-Generierung (3D-Box sofort / KI ~30s) mit Live-Vorschau.
  * v1.1: Sidebar-Injektion auf echtes .sidebar-nav-Muster umgestellt.
  *
@@ -72,23 +75,19 @@ async function PageSuperAdminMemberCourses(_, el) {
           <div class="form-group">
             <label class="form-label">Preis (€)</label>
             <input class="form-input" id="mc-price" type="number" step="0.01" min="0" placeholder="0.00">
+            <small class="text-muted" style="font-size:11px">Netto-Preis. Auf der Verkaufsseite wird "zzgl. MwSt." angezeigt.</small>
           </div>
           <div class="form-group">
             <label class="form-label">DS24 Produkt-ID</label>
             <input class="form-input" id="mc-ds24" type="text" placeholder="z.B. 702312">
           </div>
-          <div class="form-group">
-            <label class="form-label">DS24 Thank-You-URL</label>
-            <input class="form-input" id="mc-thanks" type="url" placeholder="https://glulando.de/kurs/danke/...">
-            <small class="text-muted" style="font-size:11px">Bei Digistore24 als Weiterleitung eintragen.</small>
-          </div>
           <div class="form-group" id="mc-danke-wrap" style="display:none">
-            <label class="form-label">🔗 Danke-Seiten-Link (Mitglieder-Login)</label>
+            <label class="form-label">🔗 DS24 Danke-Seiten-URL</label>
             <div style="display:flex;gap:6px;align-items:center">
-              <input class="form-input" id="mc-danke-link" type="text" readonly value="https://glulando.de/mitglied" style="background:var(--bg-soft,#f8fafc);cursor:text">
+              <input class="form-input" id="mc-danke-link" type="text" readonly value="" style="background:var(--bg-soft,#f8fafc);cursor:text">
               <button type="button" class="btn btn-secondary btn-sm" id="mc-danke-copy" style="flex-shrink:0">📋 Kopieren</button>
             </div>
-            <small class="text-muted" style="font-size:11px">Diesen Link bei Digistore24 als Danke-Seite hinterlegen. Käufer landen direkt im Mitglieder-Login und erhalten nach Kauf automatisch Zugriff auf den Kurs.</small>
+            <small class="text-muted" style="font-size:11px">Diese URL bei Digistore24 unter "Danke-Seite / Weiterleitung" eintragen. Der Käufer wird automatisch eingeloggt, bestätigt AGB/Datenschutz/KI-Hinweis und landet direkt im gekauften Kurs.</small>
           </div>
           <div class="form-group">
             <label class="form-label">Status</label>
@@ -176,10 +175,11 @@ async function PageSuperAdminMemberCourses(_, el) {
 
   // ── Kurs anlegen/bearbeiten ────────────────────────────────
   function clearForm() {
-    ['title','category','description','headline','thumb','price','ds24','thanks'].forEach(k => {
+    ['title','category','description','headline','thumb','price','ds24'].forEach(k => {
       const f = document.getElementById('mc-' + k); if (f) f.value = '';
     });
     document.getElementById('mc-status').value = 'draft';
+    const dl = document.getElementById('mc-danke-link'); if (dl) dl.value = '';
     renderCoverPrev('');
   }
 
@@ -214,10 +214,12 @@ async function PageSuperAdminMemberCourses(_, el) {
     renderCoverPrev(c.thumbnail_url || '');
     document.getElementById('mc-price').value = c.price || '';
     document.getElementById('mc-ds24').value = c.digistore_product_id || '';
-    document.getElementById('mc-thanks').value = c.ds24_thankyou_url || '';
     document.getElementById('mc-status').value = c.status || 'draft';
+    // v1.4: Echte DS24-Danke-Seiten-URL aus dem Kurs-Slug bauen.
+    const dl = document.getElementById('mc-danke-link');
+    if (dl) dl.value = c.slug ? `https://glulando.de/kurs/danke/${c.slug}` : '';
     const dw = document.getElementById('mc-danke-wrap');
-    if (dw) dw.style.display = 'block';
+    if (dw) dw.style.display = c.slug ? 'block' : 'none';
     document.getElementById('mc-modal').classList.remove('hidden');
   }
 
@@ -230,7 +232,6 @@ async function PageSuperAdminMemberCourses(_, el) {
       thumbnail_url: document.getElementById('mc-thumb').value.trim(),
       price: parseFloat(document.getElementById('mc-price').value) || 0,
       digistore_product_id: document.getElementById('mc-ds24').value.trim(),
-      ds24_thankyou_url: document.getElementById('mc-thanks').value.trim(),
       status: document.getElementById('mc-status').value,
     };
     if (!payload.title) { Toast.error('Titel erforderlich'); return; }
@@ -394,6 +395,7 @@ async function PageSuperAdminMemberCourses(_, el) {
   document.getElementById('mc-ai-headline').onclick = (e) => genAiText('sales_headline', 'mc-headline', e.currentTarget);
   document.getElementById('mc-danke-copy').onclick = async () => {
     const link = document.getElementById('mc-danke-link').value;
+    if (!link) { Toast.error('Bitte zuerst den Kurs speichern'); return; }
     try {
       await navigator.clipboard.writeText(link);
       Toast.success('Link kopiert');
