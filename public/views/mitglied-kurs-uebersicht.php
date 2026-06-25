@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Mitgliederbereich: Kurs-Uebersicht (SSR) v1.0
+ * glulando.de — Mitgliederbereich: Kurs-Uebersicht (SSR) v1.1
+ * v1.1: + "Meine To-Dos"-Link in Topbar.
  * Erwartet im Scope: $course, $modules (je ->lessons[], ->lesson_total,
  *   ->lesson_done, ->duration_min, ->progress_pct, ->unlocked), $coach,
  *   $progress_pct, $total_lessons, $done_lessons, $next_lesson.
@@ -107,7 +108,10 @@ a{color:inherit;text-decoration:none}
 <body>
 <div class="topbar">
   <a class="brand" href="/mitglied/kurse">glulando</a>
-  <a class="logout" href="/mitglied/logout">Abmelden</a>
+  <span style="margin-left:auto;display:flex;gap:16px;align-items:center">
+    <a href="/mitglied/todos" style="font-size:13px;color:var(--mute)">Meine To-Dos</a>
+    <a class="logout" href="/mitglied/logout">Abmelden</a>
+  </span>
 </div>
 <div class="wrap">
   <nav class="crumb">
