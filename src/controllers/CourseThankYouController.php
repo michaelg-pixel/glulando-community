@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Course Thank You Controller v2.8
+ * glulando.de — Course Thank You Controller v2.9
  *
  * Oeffentliche Dankesseite nach DS24-Kauf eines Kurses/Bundles.
  *  - URL: /kurs/danke/{slug}?token={token}     (Mail-Backup mit echtem Token)
@@ -10,6 +10,15 @@
  *  - Generiert JWT fuer Auto-Login + leitet weiter.
  *  - Rendert HTML-Seite mit Pflicht-Hinweis "Abbuchung durch Digistore24 GmbH".
  *
+ * v2.9 (25.06.2026): + Mitglieder-Kurse (audience='mitglied', webapp_id=1).
+ *                  loadEntity() liefert jetzt 'audience' mit. buildPlayerUrl()
+ *                  leitet fuer Mitglieder-Kurse auf den tenant-losen
+ *                  Mitgliederbereich https://glulando.de/mitglied/kurs/{slug}/
+ *                  lernen statt auf die Community-Subdomain /courses/{slug}/learn
+ *                  (die es im /mitglied-Kontext nicht gibt). Login-Fallback in
+ *                  renderPage() ebenfalls auf https://glulando.de/mitglied.
+ *                  Damit ist /kurs/danke/{slug} die korrekte DS24-Thank-You-URL
+ *                  fuer Mitglieder-Kurse.
  * v2.8 (02.06.2026): FIX endlose Warteseite beim ERNEUTEN Klick auf den Mail-
  *                  Backup-Link. Ein bereits verbrauchtes (used_at) oder
  *                  abgelaufenes Token liess show() keinen User mehr finden ->
@@ -321,8 +330,10 @@ class CourseThankYouController
     {
         if ($slug === '') return null;
 
+        // v2.9: audience mitladen -> buildPlayerUrl unterscheidet Mitglieder-Kurs
+        // (tenant-loser /mitglied-Bereich) von Community-Kurs (Subdomain-SPA).
         $course = $this->db->queryOne(
-            "SELECT id, title, slug, thumbnail_url, webapp_id, 'course' AS kind
+            "SELECT id, title, slug, thumbnail_url, webapp_id, audience, 'course' AS kind
              FROM courses WHERE slug = ? LIMIT 1",
             [$slug]
         );
@@ -334,6 +345,7 @@ class CourseThankYouController
                 'slug'      => (string)$course->slug,
                 'thumbnail' => (string)($course->thumbnail_url ?? ''),
                 'webapp_id' => (int)$course->webapp_id,
+                'audience'  => (string)($course->audience ?? 'community'),
                 'subdomain' => $this->getSubdomain((int)$course->webapp_id),
             ];
         }
@@ -351,6 +363,7 @@ class CourseThankYouController
                 'slug'      => (string)$bundle->slug,
                 'thumbnail' => '',
                 'webapp_id' => (int)$bundle->webapp_id,
+                'audience'  => 'community',
                 'subdomain' => $this->getSubdomain((int)$bundle->webapp_id),
             ];
         }
@@ -434,12 +447,24 @@ class CourseThankYouController
      * v2.6: Ziel nach Consent/Login.
      *  - KURS  -> /courses/{slug}/learn (Player, Vollbild-Overlay, kein Shell noetig).
      *  - BUNDLE-> /courses?tab=mine (kein einzelner Slug -> Kursliste "Meine Kurse").
-     * ECHTER Pfad (History-Routing), kein Hash. Der ?token= wird von
-     * course-token-pickup.js aufgenommen und als Session gesetzt; danach
-     * resolved boot-final-resolve.js v2.5 die Player-Route zuverlaessig.
+     * v2.9: MITGLIEDER-KURS (audience='mitglied') -> tenant-loser Mitgliederbereich
+     *  auf der Hauptdomain: https://glulando.de/mitglied/kurs/{slug}/lernen. Der
+     *  ?token= wird vom Mitglied-Cookie-Login (PlatformMemberAreaController)
+     *  aufgenommen. Die Community-Subdomain-Route /courses/{slug}/learn existiert
+     *  im /mitglied-Kontext NICHT -> wuerde sonst ins Leere fuehren.
+     * ECHTER Pfad (History-Routing), kein Hash.
      */
     private function buildPlayerUrl(array $entity, ?string $jwt): string
     {
+        // v2.9: Mitglieder-Kurs -> Hauptdomain /mitglied/kurs/{slug}/lernen
+        if (($entity['kind'] ?? '') === 'course'
+            && ($entity['audience'] ?? 'community') === 'mitglied'
+            && !empty($entity['slug'])) {
+            $url = 'https://glulando.de/mitglied/kurs/' . rawurlencode((string)$entity['slug']) . '/lernen';
+            if ($jwt) $url .= '?token=' . urlencode($jwt);
+            return $url;
+        }
+
         $base = "https://{$entity['subdomain']}.glulando.de";
         if (($entity['kind'] ?? '') === 'course' && !empty($entity['slug'])) {
             $url = $base . '/courses/' . rawurlencode((string)$entity['slug']) . '/learn';
@@ -660,7 +685,12 @@ a{color:#4f46e5;font-weight:500;text-decoration:underline}
             ? '<strong>' . htmlspecialchars((string)$user->email) . '</strong>'
             : 'die im Kauf angegebene Email';
         $ctaLabel = $autoLogin ? 'Jetzt zum Kurs &rarr;' : 'Zum Login &rarr;';
-        $ctaUrl = $autoLogin ? $playerUrl : ('https://' . htmlspecialchars($entity['subdomain']) . '.glulando.de/login');
+        // v2.9: Login-Fallback fuer Mitglieder-Kurse -> Hauptdomain /mitglied,
+        // sonst Community-Subdomain /login.
+        $loginUrl = (($entity['audience'] ?? 'community') === 'mitglied')
+            ? 'https://glulando.de/mitglied'
+            : ('https://' . htmlspecialchars($entity['subdomain']) . '.glulando.de/login');
+        $ctaUrl = $autoLogin ? $playerUrl : $loginUrl;
         $footer = $this->renderLegalFooter((int)$entity['webapp_id'], (string)$entity['subdomain']);
         $footerCss = $this->legalFooterCss();
 
