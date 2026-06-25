@@ -1,8 +1,12 @@
 <?php
 /**
- * ContentRecommendPushService v2.1
- * KI-gesteuerte Kurs/Webinar-Empfehlungen via Push.
+ * ContentRecommendPushService v2.2
+ * KI-gesteuerte Kurs-Empfehlungen via Push.
  *
+ * v2.2 25.06.2026: Webinar-Empfehlungen (webinar_new + webinar_evergreen)
+ *       ENTFERNT. Webinare werden NICHT mehr automatisch an Bestandsmember
+ *       gepusht — Anmeldung laeuft ueber eigene Landeseiten/Funnel. Nur noch
+ *       Kurs-Empfehlungen (course_continue + course_new).
  * v2.1: FIX - URLs als Slug bauen statt numerischer ID.
  *       SPA-Route ist /courses/:slug; bei /courses/47 lieferte API 404.
  *       Push-Klick landete daher auf "Kurs nicht gefunden". Slug aus
@@ -66,13 +70,9 @@ class ContentRecommendPushService
              WHERE webapp_id = ? AND status = 'published'
              ORDER BY created_at DESC LIMIT 30", [$wid]
         );
-        $webinars = $this->db->query(
-            "SELECT id, title, description, scheduled_at, type FROM webinars
-             WHERE webapp_id = ? AND status IN ('upcoming','live')
-             ORDER BY created_at DESC LIMIT 20", [$wid]
-        );
 
-        if (empty($courses) && empty($webinars)) return $r;
+        // v2.2: Webinare werden nicht mehr empfohlen.
+        if (empty($courses)) return $r;
 
         $recentlyPushed = $this->getRecentlyRecommended($wid);
 
@@ -92,7 +92,7 @@ class ContentRecommendPushService
             }
 
             $rec = $this->findBestRecommendation(
-                $wid, (int)$m->id, $courses, $webinars
+                $wid, (int)$m->id, $courses
             );
             if (!$rec) { $r['skipped']++; continue; }
 
@@ -182,7 +182,7 @@ class ContentRecommendPushService
     }
 
     private function findBestRecommendation(
-        int $wid, int $userId, array $courses, array $webinars
+        int $wid, int $userId, array $courses
     ): ?array {
         $completed = $this->db->query(
             "SELECT course_id FROM course_progress
@@ -218,28 +218,9 @@ class ContentRecommendPushService
             ];
         }
 
-        // Prio 2: Neues Webinar
-        foreach ($webinars as $w) {
-            if (!$w->scheduled_at) continue;
-            $hoursUntil = (strtotime($w->scheduled_at) - time()) / 3600;
-            if ($hoursUntil > 0 && $hoursUntil <= 72) {
-                $reg = $this->db->queryOne(
-                    "SELECT id FROM webinar_registrations
-                     WHERE webinar_id = ? AND user_id = ?",
-                    [$w->id, $userId]
-                );
-                if (!$reg) {
-                    return [
-                        'type'  => 'webinar_new',
-                        'id'    => (int)$w->id,
-                        'title' => $w->title,
-                        'url'   => '/webinars/' . $w->id,
-                    ];
-                }
-            }
-        }
+        // v2.2: Webinar-Empfehlungen entfernt (Prio 2 + Prio 4).
 
-        // Prio 3: Neuer Kurs
+        // Prio 2: Neuer Kurs
         foreach ($courses as $c) {
             if (in_array((int)$c->id, $enrolledIds)) continue;
             if (in_array((int)$c->id, $completedIds)) continue;
@@ -256,24 +237,6 @@ class ContentRecommendPushService
                     'title'     => $c->title,
                     'relevance' => $relevance,
                     'url'       => $this->courseUrl($c),
-                ];
-            }
-        }
-
-        // Prio 4: Evergreen Webinar
-        foreach ($webinars as $w) {
-            if ($w->type !== 'evergreen') continue;
-            $watched = $this->db->queryOne(
-                "SELECT id FROM webinar_watch_progress
-                 WHERE webinar_id = ? AND user_id = ?",
-                [$w->id, $userId]
-            );
-            if (!$watched) {
-                return [
-                    'type'  => 'webinar_evergreen',
-                    'id'    => (int)$w->id,
-                    'title' => $w->title,
-                    'url'   => '/webinars/' . $w->id,
                 ];
             }
         }
@@ -325,18 +288,6 @@ class ContentRecommendPushService
                 'title' => "{$coach} empfiehlt dir",
                 'body'  => "\"{$rec['title']}\" passt perfekt zu deinem "
                     . "bisherigen Fortschritt. Schau es dir an!",
-                'url'   => $rec['url'],
-            ],
-            'webinar_new' => [
-                'title' => "Neues Webinar fuer dich!",
-                'body'  => "\"{$rec['title']}\" startet bald. "
-                    . "Sichere dir deinen Platz!",
-                'url'   => $rec['url'],
-            ],
-            'webinar_evergreen' => [
-                'title' => "{$coach} hat einen Tipp",
-                'body'  => "Schau dir \"{$rec['title']}\" an — passt zu "
-                    . "deinem aktuellen Stand.",
                 'url'   => $rec['url'],
             ],
             default => [
