@@ -245,6 +245,6 @@ $roomJson = htmlspecialchars(json_encode($roomData, JSON_UNESCAPED_UNICODE | JSO
   </div>
 </div>
 <audio id="glMusic" loop preload="none"></audio>
-<script src="/assets/js/webinar-room.js?v=3"></script>
+<script src="/assets/js/webinar-room.js?v=4"></script>
 </body>
 </html>
