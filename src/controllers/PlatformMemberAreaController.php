@@ -1,22 +1,18 @@
 <?php
 /**
- * glulando.de — PlatformMemberAreaController v1.7 (2026-06-25)
+ * glulando.de — PlatformMemberAreaController v1.8 (2026-06-25)
  *
  * Tenant-loser Mitgliederbereich auf der Hauptdomain glulando.de fuer
  * DS24-Marktplatz-Kaeufer, die KEINE Community wollen. Konsumiert die
  * bestehenden Kurse aus `courses` (webapp_id=1) + native Module/Lektionen.
  *
- * v1.7: + audience='mitglied'-Filter in allen Kurs-Queries. Damit erscheinen
- *       NUR Mitglieder-Kurse hier — Community-Kurse (audience='community')
- *       bleiben der Community vorbehalten und tauchen unter /mitglied nicht
- *       mehr auf. Trennung sauber auf DB-Ebene (courses.audience).
- * v1.6: + Passwort-vergessen-Flow (SSR, eigene Seiten unter /mitglied):
- *       forgotPage/doForgot (E-Mail anfordern) + resetPage/doReset (neues
- *       Passwort setzen). Nutzt die BESTEHENDE `password_resets`-Tabelle +
- *       MailService (Template password_reset, Fallback eigenes HTML). Token:
- *       random_bytes(32) -> sha256 in DB, Klartext im Link. Rate-Limit + TTL
- *       aus config/auth.php. Reset-Link zeigt auf /mitglied/reset. Antwort
- *       immer neutral (keine Account-Enumeration). Master-Tenant-Kontext.
+ * v1.8: + courseOverview() — moderne Kurs-Uebersichtsseite (Hero, Fortsetzen-
+ *       Karte, Modulkarten mit Fortschrittsringen, Coach-Sidebar) unter
+ *       /mitglied/kurs/{slug}. Player verschiebt sich nach
+ *       /mitglied/kurs/{slug}/lernen (+ optionale Lektion /lernen/{lessonId}).
+ *       Neue Helfer: coachData(), moduleStats(), nextLesson().
+ * v1.7: + audience='mitglied'-Filter in allen Kurs-Queries.
+ * v1.6: + Passwort-vergessen-Flow (SSR).
  * v1.5: + Login-Nachweis (member_login_log), fehlertolerant.
  * v1.4: + "Weitere Kurse" (Upsell) + courseInfo() Mini-Verkaufsseite.
  * v1.3: + Refresh-Mechanismus (gl_member_refresh, Token-Rotation).
@@ -25,22 +21,22 @@
  * v1.0: Initial
  *
  * Routen (host-fest glulando.de, SSR — Dispatch in index.php):
- *   GET  /mitglied                       -> Login-Seite
- *   POST /mitglied/login                 -> Login verarbeiten (Cookie-JWT)
- *   GET  /mitglied/logout                -> Logout
- *   GET  /mitglied/passwort-vergessen    -> Reset anfordern (Formular)
- *   POST /mitglied/passwort-vergessen    -> Reset-Mail versenden
- *   GET  /mitglied/reset                 -> Neues Passwort (Formular, ?token&email)
- *   POST /mitglied/reset                 -> Neues Passwort speichern
- *   GET  /mitglied/kurse                 -> gekaufte + weitere Kurse
- *   GET  /mitglied/kurs/{slug}           -> Lektions-Player (nur gekauft)
- *   GET  /mitglied/kurs/{slug}/info      -> Verkaufsseite (nur nicht-gekauft)
- *   POST /mitglied/lektion/{id}/complete -> Fortschritt speichern (JSON)
+ *   GET  /mitglied                          -> Login-Seite
+ *   POST /mitglied/login                    -> Login verarbeiten (Cookie-JWT)
+ *   GET  /mitglied/logout                   -> Logout
+ *   GET  /mitglied/passwort-vergessen       -> Reset anfordern (Formular)
+ *   POST /mitglied/passwort-vergessen       -> Reset-Mail versenden
+ *   GET  /mitglied/reset                    -> Neues Passwort (Formular)
+ *   POST /mitglied/reset                    -> Neues Passwort speichern
+ *   GET  /mitglied/kurse                    -> gekaufte + weitere Kurse
+ *   GET  /mitglied/kurs/{slug}              -> Kurs-Uebersicht (Module/Lektionen)
+ *   GET  /mitglied/kurs/{slug}/lernen       -> Lektions-Player
+ *   GET  /mitglied/kurs/{slug}/lernen/{id}  -> Player ab Lektion {id}
+ *   GET  /mitglied/kurs/{slug}/info         -> Verkaufsseite (nur nicht-gekauft)
+ *   POST /mitglied/lektion/{id}/complete    -> Fortschritt speichern (JSON)
  *
- * Auth: System ist JWT (HS256). SSR schickt keinen Bearer-Header wie die SPA,
- * darum wird der Access-JWT zusaetzlich als httpOnly-Cookie `gl_member`
- * (path=/, domain=.glulando.de) gesetzt und hier validiert. Refresh ueber
- * gl_member_refresh (refresh_tokens-Tabelle). Kontext fest auf Master-Webapp.
+ * Auth: JWT (HS256) als httpOnly-Cookie `gl_member`. Refresh ueber
+ * gl_member_refresh. Kontext fest auf Master-Webapp (webapp_id=1).
  */
 
 namespace Glulando\Controllers;
@@ -285,7 +281,69 @@ class PlatformMemberAreaController
         ]);
     }
 
-    public function coursePlayer(string $slug): void
+    /**
+     * v1.8: Kurs-Uebersicht (Bild 1) — Hero, Fortsetzen, Modulkarten mit
+     * Fortschrittsringen, Coach-Sidebar. GET /mitglied/kurs/{slug}.
+     */
+    public function courseOverview(string $slug): void
+    {
+        $user = $this->currentUser();
+        if (!$user) { $this->redirect('/mitglied'); return; }
+        $uid = (int)$user->sub;
+        $slug = trim($slug);
+
+        $course = $this->db->queryOne(
+            "SELECT id, title, slug, description, thumbnail_url
+             FROM courses WHERE webapp_id = ? AND audience = ? AND slug = ? AND status = 'published'",
+            [self::MASTER_WEBAPP_ID, self::AUDIENCE, $slug]
+        );
+        if (!$course) { $this->notFound(); return; }
+
+        $enrollment = $this->db->queryOne(
+            "SELECT id, enrolled_at FROM course_enrollments
+             WHERE course_id = ? AND user_id = ? AND status = 'active'",
+            [$course->id, $uid]
+        );
+        if (!$enrollment) {
+            $this->redirect('/mitglied/kurs/' . rawurlencode($slug) . '/info');
+            return;
+        }
+
+        [$modules, $lessonsFlat] = $this->loadStructure((int)$course->id, $uid, strtotime((string)$enrollment->enrolled_at));
+
+        // Per-Modul-Statistik (Lektionen, abgeschlossen, Dauer, Fortschritt%)
+        foreach ($modules as $m) {
+            $total = count($m->lessons);
+            $done  = 0; $dur = 0;
+            foreach ($m->lessons as $l) {
+                if ($l->completed) $done++;
+                $dur += (int)($l->duration_seconds ?? 0);
+            }
+            $m->lesson_total    = $total;
+            $m->lesson_done     = $done;
+            $m->duration_min    = (int)round($dur / 60);
+            $m->progress_pct    = $total > 0 ? (int)round($done / $total * 100) : 0;
+        }
+
+        $totalLessons = count($lessonsFlat);
+        $doneLessons  = 0;
+        foreach ($lessonsFlat as $l) { if ($l->completed) $doneLessons++; }
+
+        $next = $this->nextLesson($modules);
+
+        $this->view('mitglied-kurs-uebersicht', [
+            'user'          => $user,
+            'course'        => $course,
+            'modules'       => $modules,
+            'coach'         => $this->coachData(),
+            'progress_pct'  => $this->calcProgress((int)$course->id, $uid),
+            'total_lessons' => $totalLessons,
+            'done_lessons'  => $doneLessons,
+            'next_lesson'   => $next,
+        ]);
+    }
+
+    public function coursePlayer(string $slug, ?int $startLessonId = null): void
     {
         $user = $this->currentUser();
         if (!$user) { $this->redirect('/mitglied'); return; }
@@ -310,13 +368,30 @@ class PlatformMemberAreaController
             return;
         }
 
+        [$modules, ] = $this->loadStructure((int)$course->id, $uid, strtotime((string)$enrollment->enrolled_at));
+
+        $this->view('mitglied-kurs', [
+            'user'            => $user,
+            'course'          => $course,
+            'modules'         => $modules,
+            'coach'           => $this->coachData(),
+            'progress_pct'    => $this->calcProgress((int)$course->id, $uid),
+            'start_lesson_id' => $startLessonId,
+        ]);
+    }
+
+    /**
+     * Laedt Module + Lektionen eines Kurses mit Drip-Freischaltung +
+     * Completed-Flag. Gibt [modules(each ->lessons[]), flatLessons[]] zurueck.
+     */
+    private function loadStructure(int $courseId, int $uid, int $enrolledAt): array
+    {
         $modules = $this->db->query(
             "SELECT id, title, description, sort_order, drip_type, drip_days, fixed_unlock_date
              FROM course_modules WHERE course_id = ? ORDER BY sort_order ASC, id ASC",
-            [$course->id]
+            [$courseId]
         );
 
-        // COLLATE-Fix wie in MemberCourseController: video_id ist utf8mb4_general_ci
         $lessons = $this->db->query(
             "SELECT v.id, v.module_id, v.title, v.description, v.video_url,
                     v.thumbnail_url, v.sort_order, v.is_free_preview, v.drip_days,
@@ -326,10 +401,9 @@ class PlatformMemberAreaController
                        AND user_id = ? AND course_id = ? AND completed = 1 LIMIT 1) AS completed
              FROM course_videos v
              WHERE v.course_id = ? ORDER BY v.sort_order ASC, v.id ASC",
-            [$uid, $course->id, $course->id]
+            [$uid, $courseId, $courseId]
         );
 
-        $enrolledAt = strtotime((string)$enrollment->enrolled_at);
         $now = time();
         $prevUnlock = $enrolledAt;
         foreach ($modules as $m) {
@@ -347,13 +421,46 @@ class PlatformMemberAreaController
                 $m->lessons[] = $l;
             }
         }
+        return [$modules, $lessons];
+    }
 
-        $this->view('mitglied-kurs', [
-            'user'         => $user,
-            'course'       => $course,
-            'modules'      => $modules,
-            'progress_pct' => $this->calcProgress((int)$course->id, $uid),
-        ]);
+    /** Naechste sinnvolle Lektion (erste freigeschaltete, nicht erledigte). */
+    private function nextLesson(array $modules): ?object
+    {
+        foreach ($modules as $m) {
+            foreach ($m->lessons as $l) {
+                if ($l->unlocked && !$l->completed) {
+                    $l->module_title = $m->title;
+                    return $l;
+                }
+            }
+        }
+        // Sonst: erste freigeschaltete
+        foreach ($modules as $m) {
+            foreach ($m->lessons as $l) {
+                if ($l->unlocked) { $l->module_title = $m->title; return $l; }
+            }
+        }
+        return null;
+    }
+
+    /** Coach-/Branding-Daten der Master-Webapp fuer die Sidebar. */
+    private function coachData(): object
+    {
+        $row = $this->db->queryOne(
+            "SELECT coach_display_name, coach_headline, coach_bio, coach_avatar_url,
+                    coach_profile_visible, primary_color, name
+             FROM webapps WHERE id = ?",
+            [self::MASTER_WEBAPP_ID]
+        );
+        return (object)[
+            'name'     => $row->coach_display_name ?? 'Dein Coach',
+            'headline' => $row->coach_headline ?? '',
+            'bio'      => $row->coach_bio ?? '',
+            'avatar'   => $row->coach_avatar_url ?? '',
+            'visible'  => (int)($row->coach_profile_visible ?? 1) === 1,
+            'color'    => $row->primary_color ?: '#4f46e5',
+        ];
     }
 
     /**
@@ -375,7 +482,7 @@ class PlatformMemberAreaController
         );
         if (!$course) { $this->notFound(); return; }
 
-        // Schon gekauft? -> Player
+        // Schon gekauft? -> Uebersicht
         $owned = $this->db->queryOne(
             "SELECT id FROM course_enrollments
              WHERE course_id = ? AND user_id = ? AND status = 'active' LIMIT 1",
