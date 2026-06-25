@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — Application Entry Point v3.37
+ * glulando.de — Application Entry Point v3.38
+ * v3.38 25.06.2026: + Mitglied Gratis-Kurs-Freischaltung: POST
+ *         /mitglied/kurs/{slug}/freischalten (enrollFreeCourse) — eingefuegt
+ *         im Mitglied-Block NACH /info und VOR /lernen/{id} bzw. der
+ *         Uebersicht /kurs/{slug} (spezifisch vor allgemein). Legt fuer
+ *         kostenlose Kurse (price 0, kein DS24, keine Punkte) ein aktives
+ *         course_enrollment an und leitet in die Kurs-Uebersicht.
  * v3.37 25.06.2026: + Mitglied-To-Do-Board: GET /mitglied/todos (Kanban-View),
  *         POST /mitglied/todos (anlegen), PATCH|DELETE /mitglied/todos/{id}
  *         (Status/Titel/Sortierung bzw. loeschen). JSON-CRUD via
@@ -332,13 +338,14 @@ if ($host === 'glulando.de' || $host === 'www.glulando.de') {
 }
 
 // ══════════════════════════════════════════════════════════════════
-// v3.30–v3.37 — MITGLIEDERBEREICH (nur Marketing-Domain glulando.de)
+// v3.30–v3.38 — MITGLIEDERBEREICH (nur Marketing-Domain glulando.de)
 // Tenant-loser Login + Kursbereich fuer DS24-Marktplatz-Kaeufer ohne
 // Community. Delegiert komplett an PlatformMemberAreaController (SSR).
 // Liegt im Marketing-Host-Block (host-fest), daher vor Tenant-Resolution.
 // Reihenfolge: lektion/{id}/complete (POST) -> todos/{id} -> todos ->
-// /info -> /lernen/{id} -> /lernen -> Uebersicht ({slug}) -> /kurse ->
-// /logout -> Passwort-Reset (exakt) -> POST /login -> GET /mitglied.
+// /info -> /freischalten (POST) -> /lernen/{id} -> /lernen ->
+// Uebersicht ({slug}) -> /kurse -> /logout -> Passwort-Reset (exakt) ->
+// POST /login -> GET /mitglied.
 // ══════════════════════════════════════════════════════════════════
 if ($host === 'glulando.de' || $host === 'www.glulando.de') {
     if (preg_match('#^/mitglied/lektion/([0-9]+)/complete$#', $path, $mL)
@@ -368,6 +375,12 @@ if ($host === 'glulando.de' || $host === 'www.glulando.de') {
     if (preg_match('#^/mitglied/kurs/([a-z0-9][a-z0-9\-]{0,200})/info$#i', $path, $mI)) {
         try { (new \Glulando\Controllers\PlatformMemberAreaController())->courseInfo(strtolower($mI[1])); exit; }
         catch (\Throwable $e) { error_log('[Mitglied courseInfo] ' . $e->getMessage()); }
+    }
+    // v3.38: Gratis-Kurs freischalten (POST) — spezifisch, vor /lernen + Uebersicht
+    if (preg_match('#^/mitglied/kurs/([a-z0-9][a-z0-9\-]{0,200})/freischalten$#i', $path, $mFr)
+        && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+        try { (new \Glulando\Controllers\PlatformMemberAreaController())->enrollFreeCourse(strtolower($mFr[1])); exit; }
+        catch (\Throwable $e) { error_log('[Mitglied enrollFree] ' . $e->getMessage()); }
     }
     // v3.36: Player ab bestimmter Lektion — /lernen/{lessonId} (spezifisch zuerst)
     if (preg_match('#^/mitglied/kurs/([a-z0-9][a-z0-9\-]{0,200})/lernen/([0-9]+)$#i', $path, $mLn)) {
