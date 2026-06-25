@@ -1,11 +1,16 @@
 <?php
 /**
- * glulando.de — PlatformMemberAreaController v1.10 (2026-06-25)
+ * glulando.de — PlatformMemberAreaController v1.11 (2026-06-25)
  *
  * Tenant-loser Mitgliederbereich auf der Hauptdomain glulando.de fuer
  * DS24-Marktplatz-Kaeufer, die KEINE Community wollen. Konsumiert die
  * bestehenden Kurse aus `courses` (webapp_id=1) + native Module/Lektionen.
  *
+ * v1.11: + GRATIS-Kurse. courseList() zeigt in "Weitere Kurse" jetzt auch
+ *       kostenlose Kurse (price 0/NULL, kein DS24, keine Punkte) mit Flag
+ *       is_free. + enrollFreeCourse($slug): Self-Service-Freischaltung per
+ *       gl_member-Cookie (legt course_enrollments source='free' an) und leitet
+ *       direkt in die Kurs-Uebersicht. Route POST /mitglied/kurs/{slug}/freischalten.
  * v1.10: + courseList() liefert "Fortsetzen"-Kurs ($continue: zuletzt
  *       angefangener Kurs + naechste Lektion) + Coach-Daten fuer das
  *       Kurslisten-Redesign (Bild 4).
@@ -37,6 +42,7 @@
  *   POST /mitglied/reset                    -> Neues Passwort speichern
  *   GET  /mitglied/kurse                    -> gekaufte + weitere Kurse
  *   GET  /mitglied/kurs/{slug}              -> Kurs-Uebersicht (Module/Lektionen)
+ *   POST /mitglied/kurs/{slug}/freischalten -> Gratis-Kurs freischalten (Cookie)
  *   GET  /mitglied/kurs/{slug}/lernen       -> Lektions-Player
  *   GET  /mitglied/kurs/{slug}/lernen/{id}  -> Player ab Lektion {id}
  *   GET  /mitglied/kurs/{slug}/info         -> Verkaufsseite (nur nicht-gekauft)
@@ -289,17 +295,25 @@ class PlatformMemberAreaController
             }
         }
 
-        // v1.4: "Weitere Kurse" — published auf Master-Webapp, die der User
-        // noch NICHT aktiv enrolled hat. Nur mit hinterlegtem DS24-Produkt
-        // (sonst kein Kauf moeglich). Leer -> Sektion blendet sich aus.
-        // v1.7: nur audience='mitglied'.
+        // v1.4/v1.11: "Weitere Kurse" — published auf Master-Webapp, die der
+        // User noch NICHT aktiv enrolled hat. Enthaelt jetzt BEIDE Typen:
+        //  - kaufbar: mit DS24-Produkt (price > 0)
+        //  - GRATIS:  price 0/NULL, kein DS24, points_unlock_cost = 0
+        // Punkte-Kurse (points_unlock_cost > 0) werden hier NICHT gezeigt
+        // (separater Einloese-Flow). Leer -> Sektion blendet sich aus.
         $moreCourses = $this->db->query(
             "SELECT c.id, c.title, c.slug, c.sales_headline, c.thumbnail_url,
                     c.price, c.digistore_product_id,
+                    COALESCE(c.points_unlock_cost, 0) AS points_unlock_cost,
                     (SELECT COUNT(*) FROM course_videos WHERE course_id = c.id) AS lesson_count
              FROM courses c
              WHERE c.webapp_id = ? AND c.audience = ? AND c.status = 'published'
-               AND c.digistore_product_id IS NOT NULL AND c.digistore_product_id != ''
+               AND COALESCE(c.points_unlock_cost, 0) = 0
+               AND (
+                 (c.digistore_product_id IS NOT NULL AND c.digistore_product_id != '')
+                 OR (COALESCE(c.price, 0) = 0
+                     AND (c.digistore_product_id IS NULL OR c.digistore_product_id = ''))
+               )
                AND NOT EXISTS (
                  SELECT 1 FROM course_enrollments e
                  WHERE e.course_id = c.id AND e.user_id = ? AND e.status = 'active'
@@ -307,6 +321,11 @@ class PlatformMemberAreaController
              ORDER BY c.sort_order ASC, c.created_at DESC",
             [self::MASTER_WEBAPP_ID, self::AUDIENCE, $uid]
         );
+        // is_free-Flag: gratis = kein DS24-Produkt und Preis 0/NULL.
+        foreach ($moreCourses as $m) {
+            $hasDs24 = trim((string)($m->digistore_product_id ?? '')) !== '';
+            $m->is_free = (!$hasDs24 && (float)($m->price ?? 0) <= 0);
+        }
 
         $this->view('mitglied-kurse', [
             'user'        => $user,
@@ -315,6 +334,62 @@ class PlatformMemberAreaController
             'continue'    => $continue,
             'coach'       => $this->coachData(),
         ]);
+    }
+
+    /**
+     * v1.11: POST /mitglied/kurs/{slug}/freischalten — Gratis-Kurs per
+     * gl_member-Cookie freischalten. Nur fuer wirklich kostenlose Kurse
+     * (price 0/NULL, kein DS24-Produkt, points_unlock_cost = 0). Legt ein
+     * aktives course_enrollment (source='free') an und leitet in die Uebersicht.
+     */
+    public function enrollFreeCourse(string $slug): void
+    {
+        $user = $this->currentUser();
+        if (!$user) { $this->redirect('/mitglied'); return; }
+        $uid = (int)$user->sub;
+        $slug = trim($slug);
+
+        $course = $this->db->queryOne(
+            "SELECT id, price, digistore_product_id, COALESCE(points_unlock_cost,0) AS points_unlock_cost
+             FROM courses
+             WHERE webapp_id = ? AND audience = ? AND slug = ? AND status = 'published' LIMIT 1",
+            [self::MASTER_WEBAPP_ID, self::AUDIENCE, $slug]
+        );
+        if (!$course) { $this->redirect('/mitglied/kurse'); return; }
+
+        $hasDs24 = trim((string)($course->digistore_product_id ?? '')) !== '';
+        $price   = (float)($course->price ?? 0);
+        $points  = (int)($course->points_unlock_cost ?? 0);
+
+        // Nicht gratis -> auf die passende Seite leiten (Verkaufsseite / Liste).
+        if ($price > 0 || $hasDs24 || $points > 0) {
+            $this->redirect('/mitglied/kurs/' . rawurlencode($slug) . '/info');
+            return;
+        }
+
+        // Idempotent: schon eingeschrieben -> direkt in die Uebersicht.
+        $existing = $this->db->queryOne(
+            "SELECT id, status FROM course_enrollments
+             WHERE user_id = ? AND course_id = ? LIMIT 1",
+            [$uid, (int)$course->id]
+        );
+        if ($existing) {
+            if ((string)$existing->status !== 'active') {
+                $this->db->execute(
+                    "UPDATE course_enrollments SET status = 'active' WHERE id = ?",
+                    [(int)$existing->id]
+                );
+            }
+        } else {
+            $this->db->execute(
+                "INSERT INTO course_enrollments
+                    (user_id, course_id, webapp_id, source, status, enrolled_at, created_at)
+                 VALUES (?, ?, ?, 'free', 'active', NOW(), NOW())",
+                [$uid, (int)$course->id, self::MASTER_WEBAPP_ID]
+            );
+        }
+
+        $this->redirect('/mitglied/kurs/' . rawurlencode($slug));
     }
 
     /**
@@ -502,6 +577,8 @@ class PlatformMemberAreaController
     /**
      * v1.4: Mini-Verkaufsseite fuer einen noch nicht gekauften Kurs.
      * Bereits gekauft -> direkt in den Player. Ohne DS24-Produkt -> Liste.
+     * v1.11: Gratis-Kurs (kein DS24, Preis 0) -> direkt freischalten statt
+     *        Verkaufsseite.
      */
     public function courseInfo(string $slug): void
     {
@@ -512,7 +589,8 @@ class PlatformMemberAreaController
 
         $course = $this->db->queryOne(
             "SELECT id, title, slug, description, sales_headline, sales_bullets,
-                    thumbnail_url, price, digistore_product_id
+                    thumbnail_url, price, digistore_product_id,
+                    COALESCE(points_unlock_cost,0) AS points_unlock_cost
              FROM courses WHERE webapp_id = ? AND audience = ? AND slug = ? AND status = 'published'",
             [self::MASTER_WEBAPP_ID, self::AUDIENCE, $slug]
         );
@@ -526,8 +604,18 @@ class PlatformMemberAreaController
         );
         if ($owned) { $this->redirect('/mitglied/kurs/' . rawurlencode($slug)); return; }
 
-        // Ohne DS24-Produkt nicht kaufbar -> zurueck zur Liste
-        if (empty($course->digistore_product_id)) { $this->redirect('/mitglied/kurse'); return; }
+        $hasDs24 = trim((string)($course->digistore_product_id ?? '')) !== '';
+        $price   = (float)($course->price ?? 0);
+        $points  = (int)($course->points_unlock_cost ?? 0);
+
+        // v1.11: Gratis-Kurs -> Verkaufsseite ueberspringen, direkt freischalten.
+        if (!$hasDs24 && $price <= 0 && $points <= 0) {
+            $this->enrollFreeCourse($slug);
+            return;
+        }
+
+        // Ohne DS24-Produkt (und nicht gratis) nicht kaufbar -> zurueck zur Liste
+        if (!$hasDs24) { $this->redirect('/mitglied/kurse'); return; }
 
         $lessonCount = $this->db->queryOne(
             "SELECT COUNT(*) AS n FROM course_videos WHERE course_id = ?",
