@@ -1,11 +1,14 @@
 /**
- * superadmin-member-courses.js v1.2
+ * superadmin-member-courses.js v1.3
  *
  * SuperAdmin-Tab "Mitglieder-Kurse" — Videokurse fuer den tenant-losen
  * Mitgliederbereich glulando.de/mitglied. Arbeitet auf der gelebten
  * courses-Tabelle (webapp_id=1, audience='mitglied') mit Modul-/Lektions-
  * Verwaltung + Cover-Generierung (3D-Box + KI-Hintergrund).
  *
+ * v1.3: + KI-Inhaltstext fuer Beschreibung + Sales-Headline (POST /ai-text).
+ *       + Danke-Seiten-Link (Mitglieder-Login /mitglied) mit Copy-Button,
+ *         sichtbar nur beim Bearbeiten — fuer DS24-Danke-Seite.
  * v1.2: + Cover-Generierung (3D-Box sofort / KI ~30s) mit Live-Vorschau.
  * v1.1: Sidebar-Injektion auf echtes .sidebar-nav-Muster umgestellt.
  *
@@ -44,11 +47,17 @@ async function PageSuperAdminMemberCourses(_, el) {
             <input class="form-input" id="mc-category" type="text" placeholder="z.B. Online-Business">
           </div>
           <div class="form-group">
-            <label class="form-label">Beschreibung</label>
+            <label class="form-label" style="display:flex;justify-content:space-between;align-items:center">
+              <span>Beschreibung</span>
+              <button type="button" class="btn btn-ghost btn-sm" id="mc-ai-desc" style="font-size:12px">✨ KI-Text</button>
+            </label>
             <textarea class="form-input" id="mc-description" rows="2"></textarea>
           </div>
           <div class="form-group">
-            <label class="form-label">Sales-Headline</label>
+            <label class="form-label" style="display:flex;justify-content:space-between;align-items:center">
+              <span>Sales-Headline</span>
+              <button type="button" class="btn btn-ghost btn-sm" id="mc-ai-headline" style="font-size:12px">✨ KI-Text</button>
+            </label>
             <input class="form-input" id="mc-headline" type="text" placeholder="Kurz & knackig">
           </div>
           <div class="form-group">
@@ -72,6 +81,14 @@ async function PageSuperAdminMemberCourses(_, el) {
             <label class="form-label">DS24 Thank-You-URL</label>
             <input class="form-input" id="mc-thanks" type="url" placeholder="https://glulando.de/kurs/danke/...">
             <small class="text-muted" style="font-size:11px">Bei Digistore24 als Weiterleitung eintragen.</small>
+          </div>
+          <div class="form-group" id="mc-danke-wrap" style="display:none">
+            <label class="form-label">🔗 Danke-Seiten-Link (Mitglieder-Login)</label>
+            <div style="display:flex;gap:6px;align-items:center">
+              <input class="form-input" id="mc-danke-link" type="text" readonly value="https://glulando.de/mitglied" style="background:var(--bg-soft,#f8fafc);cursor:text">
+              <button type="button" class="btn btn-secondary btn-sm" id="mc-danke-copy" style="flex-shrink:0">📋 Kopieren</button>
+            </div>
+            <small class="text-muted" style="font-size:11px">Diesen Link bei Digistore24 als Danke-Seite hinterlegen. Käufer landen direkt im Mitglieder-Login und erhalten nach Kauf automatisch Zugriff auf den Kurs.</small>
           </div>
           <div class="form-group">
             <label class="form-label">Status</label>
@@ -178,6 +195,8 @@ async function PageSuperAdminMemberCourses(_, el) {
     editingId = null;
     document.getElementById('mc-modal-title').textContent = 'Kurs anlegen';
     clearForm();
+    const dw = document.getElementById('mc-danke-wrap');
+    if (dw) dw.style.display = 'none';
     document.getElementById('mc-modal').classList.remove('hidden');
   }
 
@@ -197,6 +216,8 @@ async function PageSuperAdminMemberCourses(_, el) {
     document.getElementById('mc-ds24').value = c.digistore_product_id || '';
     document.getElementById('mc-thanks').value = c.ds24_thankyou_url || '';
     document.getElementById('mc-status').value = c.status || 'draft';
+    const dw = document.getElementById('mc-danke-wrap');
+    if (dw) dw.style.display = 'block';
     document.getElementById('mc-modal').classList.remove('hidden');
   }
 
@@ -348,9 +369,40 @@ async function PageSuperAdminMemberCourses(_, el) {
     boxBtn.disabled = false; aiBtn.disabled = false; btn.textContent = orig;
   }
 
+  // ── KI-Inhaltstext (Beschreibung / Sales-Headline) ─────────
+  async function genAiText(field, targetId, btn) {
+    const title = document.getElementById('mc-title').value.trim();
+    if (!title) { Toast.error('Bitte zuerst einen Titel eingeben'); return; }
+    const orig = btn.textContent;
+    btn.disabled = true; btn.textContent = '⏳ KI schreibt...';
+    try {
+      const r = await API.post('/superadmin/member-courses/ai-text', { field, title });
+      if (r && r.text) {
+        document.getElementById(targetId).value = r.text;
+        Toast.success('KI-Text eingefügt');
+      }
+    } catch (e) {
+      Toast.error('KI-Text fehlgeschlagen');
+    }
+    btn.disabled = false; btn.textContent = orig;
+  }
+
   // ── Modal-Wiring ───────────────────────────────────────────
   document.getElementById('mc-cover-box').onclick = () => genCover('box');
   document.getElementById('mc-cover-ai').onclick = () => genCover('ai');
+  document.getElementById('mc-ai-desc').onclick = (e) => genAiText('description', 'mc-description', e.currentTarget);
+  document.getElementById('mc-ai-headline').onclick = (e) => genAiText('sales_headline', 'mc-headline', e.currentTarget);
+  document.getElementById('mc-danke-copy').onclick = async () => {
+    const link = document.getElementById('mc-danke-link').value;
+    try {
+      await navigator.clipboard.writeText(link);
+      Toast.success('Link kopiert');
+    } catch (e) {
+      const inp = document.getElementById('mc-danke-link');
+      inp.select(); document.execCommand('copy');
+      Toast.success('Link kopiert');
+    }
+  };
   document.getElementById('mc-add').onclick = openAdd;
   document.getElementById('mc-modal-close').onclick = () => document.getElementById('mc-modal').classList.add('hidden');
   document.getElementById('mc-modal-cancel').onclick = () => document.getElementById('mc-modal').classList.add('hidden');
