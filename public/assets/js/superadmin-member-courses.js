@@ -1,0 +1,347 @@
+/**
+ * superadmin-member-courses.js v1.0
+ *
+ * SuperAdmin-Tab "Mitglieder-Kurse" — Videokurse fuer den tenant-losen
+ * Mitgliederbereich glulando.de/mitglied. Arbeitet auf der gelebten
+ * courses-Tabelle (webapp_id=1) mit Modul- und Lektions-Verwaltung.
+ *
+ * Route: /superadmin/member-courses
+ * API:   /api/v1/superadmin/member-courses/*
+ */
+
+async function PageSuperAdminMemberCourses(_, el) {
+  if (window.Layout && Layout.setTitle) Layout.setTitle('Mitglieder-Kurse');
+  const esc = (window.H && H.esc) ? H.esc : (s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
+
+  el.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;gap:8px;flex-wrap:wrap">
+      <div>
+        <h1 class="page-title" style="margin:0">🎓 Mitglieder-Kurse</h1>
+        <p class="text-sm text-muted" style="margin-top:4px">Kurse für deinen Mitgliederbereich <strong>glulando.de/mitglied</strong> — via Digistore24 verkaufbar.</p>
+      </div>
+      <button class="btn btn-primary" id="mc-add">+ Kurs anlegen</button>
+    </div>
+    <div id="mc-list"><div class="skeleton" style="height:240px;border-radius:12px"></div></div>
+
+    <!-- Kurs Modal -->
+    <div id="mc-modal" class="modal-backdrop hidden">
+      <div class="modal-content" style="max-width:560px">
+        <div class="modal-header">
+          <h3 id="mc-modal-title">Kurs anlegen</h3>
+          <button class="btn btn-ghost btn-sm" id="mc-modal-close">×</button>
+        </div>
+        <div class="modal-body" style="display:flex;flex-direction:column;gap:12px">
+          <div class="form-group">
+            <label class="form-label">Titel *</label>
+            <input class="form-input" id="mc-title" type="text" placeholder="z.B. Online Geld verdienen mit Communitys">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Kategorie</label>
+            <input class="form-input" id="mc-category" type="text" placeholder="z.B. Online-Business">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Beschreibung</label>
+            <textarea class="form-input" id="mc-description" rows="2"></textarea>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Sales-Headline</label>
+            <input class="form-input" id="mc-headline" type="text" placeholder="Kurz & knackig">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Thumbnail-URL</label>
+            <input class="form-input" id="mc-thumb" type="url" placeholder="https://...">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Preis (€)</label>
+            <input class="form-input" id="mc-price" type="number" step="0.01" min="0" placeholder="0.00">
+          </div>
+          <div class="form-group">
+            <label class="form-label">DS24 Produkt-ID</label>
+            <input class="form-input" id="mc-ds24" type="text" placeholder="z.B. 702312">
+          </div>
+          <div class="form-group">
+            <label class="form-label">DS24 Thank-You-URL</label>
+            <input class="form-input" id="mc-thanks" type="url" placeholder="https://glulando.de/kurs/danke/...">
+            <small class="text-muted" style="font-size:11px">Bei Digistore24 als Weiterleitung eintragen.</small>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Status</label>
+            <select class="form-input" id="mc-status">
+              <option value="draft">Entwurf</option>
+              <option value="published">Veröffentlicht</option>
+            </select>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-secondary" id="mc-modal-cancel">Abbrechen</button>
+          <button class="btn btn-primary" id="mc-modal-save">Speichern</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Inhalt (Module/Lektionen) Modal -->
+    <div id="mc-content" class="modal-backdrop hidden">
+      <div class="modal-content" style="max-width:640px">
+        <div class="modal-header">
+          <h3 id="mc-content-title">Kursinhalt</h3>
+          <button class="btn btn-ghost btn-sm" id="mc-content-close">×</button>
+        </div>
+        <div class="modal-body" id="mc-content-body" style="max-height:70vh;overflow-y:auto"></div>
+        <div class="modal-footer">
+          <button class="btn btn-secondary" id="mc-content-done">Fertig</button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  let editingId = null;
+  let contentCourseId = null;
+
+  // ── Kurs-Liste ─────────────────────────────────────────────
+  async function load() {
+    const r = await API.get('/superadmin/member-courses');
+    const list = document.getElementById('mc-list');
+    if (!r || !r.courses) { list.innerHTML = '<div class="text-sm text-muted">Konnte Liste nicht laden.</div>'; return; }
+    if (r.courses.length === 0) {
+      list.innerHTML = `
+        <div class="card" style="padding:32px;text-align:center;color:var(--muted,#888)">
+          Noch keine Mitglieder-Kurse angelegt.<br><br>
+          <button class="btn btn-primary" onclick="document.getElementById('mc-add').click()">+ Ersten Kurs anlegen</button>
+        </div>`;
+      return;
+    }
+    list.innerHTML = `<div style="display:flex;flex-direction:column;gap:10px">${r.courses.map(renderCard).join('')}</div>`;
+    list.querySelectorAll('.mc-edit').forEach(b => b.onclick = () => openEdit(parseInt(b.dataset.id)));
+    list.querySelectorAll('.mc-content-btn').forEach(b => b.onclick = () => openContent(parseInt(b.dataset.id), b.dataset.title));
+    list.querySelectorAll('.mc-del').forEach(b => b.onclick = () => doDelete(parseInt(b.dataset.id), b.dataset.title));
+  }
+
+  function renderCard(c) {
+    const status = c.status === 'published'
+      ? '<span class="badge badge-success">✓ Live</span>'
+      : '<span class="badge badge-neutral">Entwurf</span>';
+    const ds24 = c.digistore_product_id
+      ? `<span class="badge" style="background:#f59e0b;color:#fff">DS24: ${esc(c.digistore_product_id)}</span>`
+      : '<span class="badge badge-danger">DS24 fehlt</span>';
+    const price = c.price && parseFloat(c.price) > 0 ? parseFloat(c.price).toFixed(2) + ' €' : 'Gratis';
+    const cat = c.category ? `<span class="badge">${esc(c.category)}</span>` : '';
+    const thumb = c.thumbnail_url
+      ? `<img src="${esc(c.thumbnail_url)}" style="width:80px;height:50px;object-fit:cover;border-radius:6px;flex-shrink:0" onerror="this.style.display='none'">`
+      : `<div style="width:80px;height:50px;background:#eef;border-radius:6px;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:24px">🎓</div>`;
+    return `
+      <div class="card" style="padding:14px;display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+        ${thumb}
+        <div style="flex:1;min-width:200px">
+          <div style="font-weight:600;margin-bottom:4px">${esc(c.title)}</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;font-size:12px;align-items:center">
+            ${status} ${cat} ${ds24}
+            <span style="color:var(--muted,#666)">${price}</span>
+            <span class="badge">${parseInt(c.module_count || 0)} Module · ${parseInt(c.lesson_count || 0)} Lektionen</span>
+            ${parseInt(c.enrollment_count || 0) > 0 ? `<span class="badge">${parseInt(c.enrollment_count)} Käufer</span>` : ''}
+          </div>
+        </div>
+        <div style="display:flex;gap:6px;flex-shrink:0;flex-wrap:wrap">
+          <button class="btn btn-secondary btn-sm mc-content-btn" data-id="${c.id}" data-title="${esc(c.title)}">Inhalt</button>
+          <button class="btn btn-secondary btn-sm mc-edit" data-id="${c.id}">Bearbeiten</button>
+          <button class="btn btn-danger btn-sm mc-del" data-id="${c.id}" data-title="${esc(c.title)}">Löschen</button>
+        </div>
+      </div>`;
+  }
+
+  // ── Kurs anlegen/bearbeiten ────────────────────────────────
+  function clearForm() {
+    ['title','category','description','headline','thumb','price','ds24','thanks'].forEach(k => {
+      const f = document.getElementById('mc-' + k); if (f) f.value = '';
+    });
+    document.getElementById('mc-status').value = 'draft';
+  }
+
+  function openAdd() {
+    editingId = null;
+    document.getElementById('mc-modal-title').textContent = 'Kurs anlegen';
+    clearForm();
+    document.getElementById('mc-modal').classList.remove('hidden');
+  }
+
+  async function openEdit(id) {
+    const r = await API.get(`/superadmin/member-courses/${id}/detail`);
+    if (!r || !r.course) { Toast.error('Konnte Kurs nicht laden'); return; }
+    const c = r.course;
+    editingId = id;
+    document.getElementById('mc-modal-title').textContent = 'Kurs bearbeiten';
+    document.getElementById('mc-title').value = c.title || '';
+    document.getElementById('mc-category').value = c.category || '';
+    document.getElementById('mc-description').value = c.description || '';
+    document.getElementById('mc-headline').value = c.sales_headline || '';
+    document.getElementById('mc-thumb').value = c.thumbnail_url || '';
+    document.getElementById('mc-price').value = c.price || '';
+    document.getElementById('mc-ds24').value = c.digistore_product_id || '';
+    document.getElementById('mc-thanks').value = c.ds24_thankyou_url || '';
+    document.getElementById('mc-status').value = c.status || 'draft';
+    document.getElementById('mc-modal').classList.remove('hidden');
+  }
+
+  async function save() {
+    const payload = {
+      title: document.getElementById('mc-title').value.trim(),
+      category: document.getElementById('mc-category').value.trim(),
+      description: document.getElementById('mc-description').value.trim(),
+      sales_headline: document.getElementById('mc-headline').value.trim(),
+      thumbnail_url: document.getElementById('mc-thumb').value.trim(),
+      price: parseFloat(document.getElementById('mc-price').value) || 0,
+      digistore_product_id: document.getElementById('mc-ds24').value.trim(),
+      ds24_thankyou_url: document.getElementById('mc-thanks').value.trim(),
+      status: document.getElementById('mc-status').value,
+    };
+    if (!payload.title) { Toast.error('Titel erforderlich'); return; }
+    const btn = document.getElementById('mc-modal-save');
+    btn.disabled = true; btn.textContent = 'Speichert...';
+    const r = editingId
+      ? await API.patch(`/superadmin/member-courses/${editingId}`, payload)
+      : await API.post('/superadmin/member-courses', payload);
+    btn.disabled = false; btn.textContent = 'Speichern';
+    if (r) {
+      Toast.success(editingId ? 'Aktualisiert' : 'Angelegt');
+      document.getElementById('mc-modal').classList.add('hidden');
+      load();
+    }
+  }
+
+  async function doDelete(id, title) {
+    if (!confirm(`Kurs "${title}" wirklich löschen? Alle Module & Lektionen gehen verloren.`)) return;
+    const r = await API.del(`/superadmin/member-courses/${id}`);
+    if (r) { Toast.success('Gelöscht'); load(); }
+  }
+
+  // ── Inhalt: Module + Lektionen ─────────────────────────────
+  async function openContent(id, title) {
+    contentCourseId = id;
+    document.getElementById('mc-content-title').textContent = 'Inhalt: ' + title;
+    document.getElementById('mc-content').classList.remove('hidden');
+    await renderContent();
+  }
+
+  async function renderContent() {
+    const body = document.getElementById('mc-content-body');
+    body.innerHTML = '<div class="skeleton" style="height:120px;border-radius:8px"></div>';
+    const r = await API.get(`/superadmin/member-courses/${contentCourseId}/detail`);
+    if (!r) { body.innerHTML = '<div class="text-sm text-muted">Fehler beim Laden.</div>'; return; }
+    const modules = r.modules || [];
+    let html = '';
+    modules.forEach(m => {
+      const lessons = m.lessons || [];
+      html += `
+        <div class="card" style="padding:12px;margin-bottom:10px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+            <strong>📦 ${esc(m.title)}</strong>
+            <div style="display:flex;gap:6px">
+              <button class="btn btn-ghost btn-sm mc-mod-edit" data-id="${m.id}" data-title="${esc(m.title)}">✎</button>
+              <button class="btn btn-ghost btn-sm mc-mod-del" data-id="${m.id}" data-title="${esc(m.title)}">🗑</button>
+            </div>
+          </div>
+          <div style="margin-top:8px;display:flex;flex-direction:column;gap:6px">
+            ${lessons.map(l => `
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 8px;background:var(--bg-soft,#f8fafc);border-radius:6px;font-size:13px">
+                <span>${l.is_free_preview ? '🔓 ' : '▶️ '}${esc(l.title)}</span>
+                <div style="display:flex;gap:4px">
+                  <button class="btn btn-ghost btn-sm mc-les-edit" data-id="${l.id}" data-mod="${m.id}">✎</button>
+                  <button class="btn btn-ghost btn-sm mc-les-del" data-id="${l.id}">🗑</button>
+                </div>
+              </div>`).join('') || '<div class="text-sm text-muted" style="padding:4px 8px">Noch keine Lektionen.</div>'}
+          </div>
+          <button class="btn btn-secondary btn-sm mc-les-add" data-mod="${m.id}" style="margin-top:8px">+ Lektion</button>
+        </div>`;
+    });
+    html += `<button class="btn btn-primary btn-sm" id="mc-mod-add" style="margin-top:6px">+ Modul</button>`;
+    body.innerHTML = html;
+
+    body.querySelector('#mc-mod-add').onclick = addModule;
+    body.querySelectorAll('.mc-mod-edit').forEach(b => b.onclick = () => editModule(parseInt(b.dataset.id), b.dataset.title));
+    body.querySelectorAll('.mc-mod-del').forEach(b => b.onclick = () => delModule(parseInt(b.dataset.id), b.dataset.title));
+    body.querySelectorAll('.mc-les-add').forEach(b => b.onclick = () => addLesson(parseInt(b.dataset.mod)));
+    body.querySelectorAll('.mc-les-edit').forEach(b => b.onclick = () => editLesson(parseInt(b.dataset.id), parseInt(b.dataset.mod)));
+    body.querySelectorAll('.mc-les-del').forEach(b => b.onclick = () => delLesson(parseInt(b.dataset.id)));
+  }
+
+  async function addModule() {
+    const title = prompt('Modul-Titel:');
+    if (!title || !title.trim()) return;
+    const r = await API.post(`/superadmin/member-courses/${contentCourseId}/modules`, { title: title.trim() });
+    if (r) { Toast.success('Modul angelegt'); renderContent(); }
+  }
+  async function editModule(id, oldTitle) {
+    const title = prompt('Modul-Titel:', oldTitle);
+    if (!title || !title.trim()) return;
+    const r = await API.patch(`/superadmin/member-courses/modules/${id}`, { title: title.trim() });
+    if (r) { Toast.success('Aktualisiert'); renderContent(); }
+  }
+  async function delModule(id, title) {
+    if (!confirm(`Modul "${title}" löschen?`)) return;
+    const r = await API.del(`/superadmin/member-courses/modules/${id}`);
+    if (r) { Toast.success('Gelöscht'); renderContent(); }
+  }
+
+  async function addLesson(moduleId) {
+    const title = prompt('Lektions-Titel:');
+    if (!title || !title.trim()) return;
+    const video = prompt('Video-URL (Bunny/YouTube/Vimeo, optional):') || '';
+    const r = await API.post(`/superadmin/member-courses/modules/${moduleId}/lessons`, { title: title.trim(), video_url: video.trim() });
+    if (r) { Toast.success('Lektion angelegt'); renderContent(); }
+  }
+  async function editLesson(id, moduleId) {
+    const title = prompt('Lektions-Titel:');
+    if (title === null) return;
+    const video = prompt('Video-URL:');
+    if (video === null) return;
+    const payload = {};
+    if (title.trim()) payload.title = title.trim();
+    payload.video_url = video.trim();
+    const r = await API.patch(`/superadmin/member-courses/lessons/${id}`, payload);
+    if (r) { Toast.success('Aktualisiert'); renderContent(); }
+  }
+  async function delLesson(id) {
+    if (!confirm('Lektion löschen?')) return;
+    const r = await API.del(`/superadmin/member-courses/lessons/${id}`);
+    if (r) { Toast.success('Gelöscht'); renderContent(); }
+  }
+
+  // ── Modal-Wiring ───────────────────────────────────────────
+  document.getElementById('mc-add').onclick = openAdd;
+  document.getElementById('mc-modal-close').onclick = () => document.getElementById('mc-modal').classList.add('hidden');
+  document.getElementById('mc-modal-cancel').onclick = () => document.getElementById('mc-modal').classList.add('hidden');
+  document.getElementById('mc-modal-save').onclick = save;
+  document.getElementById('mc-modal').onclick = (e) => { if (e.target.id === 'mc-modal') document.getElementById('mc-modal').classList.add('hidden'); };
+  document.getElementById('mc-content-close').onclick = () => { document.getElementById('mc-content').classList.add('hidden'); load(); };
+  document.getElementById('mc-content-done').onclick = () => { document.getElementById('mc-content').classList.add('hidden'); load(); };
+  document.getElementById('mc-content').onclick = (e) => { if (e.target.id === 'mc-content') { document.getElementById('mc-content').classList.add('hidden'); load(); } };
+
+  load();
+}
+
+// Route registrieren
+if (window.Router && Router.add) {
+  Router.add('/superadmin/member-courses', PageSuperAdminMemberCourses, { auth: true, superadmin: true });
+}
+
+// Sidebar-Link injizieren (neben "Globale Kurse" bzw. Tutorial-Videos)
+(function ensureSidebarLink() {
+  function tryInject() {
+    if (document.getElementById('sa-link-member-courses')) return true;
+    const sidebar = document.querySelector('#superadmin-sidebar, [data-superadmin-sidebar], aside.superadmin-nav');
+    if (!sidebar) return false;
+    const refLink = sidebar.querySelector('a[href*="/superadmin/platform-courses"], a[href*="/superadmin/tutorial-videos"], a[href*="/superadmin/features"]');
+    if (!refLink) return false;
+    const link = refLink.cloneNode(true);
+    link.id = 'sa-link-member-courses';
+    link.setAttribute('href', '#/superadmin/member-courses');
+    const textNode = Array.from(link.childNodes).find(n => n.nodeType === 3 && n.textContent.trim());
+    if (textNode) textNode.textContent = ' Mitglieder-Kurse ';
+    const span = link.querySelector('span');
+    if (span) span.textContent = '🎓 Mitglieder-Kurse';
+    refLink.parentNode.insertBefore(link, refLink.nextSibling);
+    return true;
+  }
+  if (tryInject()) return;
+  const mo = new MutationObserver(() => { if (tryInject()) mo.disconnect(); });
+  mo.observe(document.body, { childList: true, subtree: true });
+})();
