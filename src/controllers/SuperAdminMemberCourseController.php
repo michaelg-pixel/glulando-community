@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — SuperAdminMemberCourseController v1.1 (2026-06-25)
+ * glulando.de — SuperAdminMemberCourseController v1.2 (2026-06-25)
  *
  * SuperAdmin-Verwaltung der Mitglieder-Kurse (tenant-loser /mitglied-Bereich
  * auf glulando.de). Arbeitet auf der GELEBTEN `courses`-Tabelle, fest auf der
@@ -9,9 +9,12 @@
  * getrennt — beide liegen physisch auf webapp_id=1, aber nur 'mitglied'
  * erscheint hier und unter /mitglied.
  *
- * v1.1: + audience-Trennung (community vs mitglied) — alle Queries gefiltert,
- *       create setzt audience='mitglied'. + Cover-Generierung (3D-Box +
- *       KI-Hintergrund) via CourseBoxCoverService + AiCoverGeneratorService.
+ * v1.2: + aiText() — KI generiert Inhaltstexte (Beschreibung, Sales-Headline,
+ *         Lektionstext) via AiService auf Master-Webapp-Keys.
+ *       + uploadLessonPdf() — PDF-Upload pro Lektion -> public/uploads/course-pdfs/.
+ *       + createLesson/updateLesson akzeptieren jetzt pdf_url + buttons (JSON).
+ *       + courseDetail liefert pdf_url + buttons je Lektion mit.
+ * v1.1: + audience-Trennung (community vs mitglied) + Cover-Generierung.
  * v1.0: Initial CRUD (Kurs/Modul/Lektion).
  *
  * Routen: /api/v1/superadmin/member-courses/*
@@ -23,6 +26,7 @@ use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\CourseBoxCoverService;
 use Glulando\Services\AiCoverGeneratorService;
+use Glulando\Services\AiService;
 
 class SuperAdminMemberCourseController
 {
@@ -79,11 +83,14 @@ class SuperAdminMemberCourseController
         );
 
         $lessons = $this->db->query(
-            "SELECT id, module_id, title, description, video_url, thumbnail_url,
-                    sort_order, is_free_preview, drip_days, duration_seconds
+            "SELECT id, module_id, title, description, video_url, pdf_url, buttons,
+                    thumbnail_url, sort_order, is_free_preview, drip_days, duration_seconds
              FROM course_videos WHERE course_id = ? ORDER BY sort_order ASC, id ASC",
             [$id]
         );
+        foreach ($lessons as $l) {
+            $l->buttons = $l->buttons ? (json_decode($l->buttons) ?: []) : [];
+        }
 
         foreach ($modules as $m) {
             $m->lessons = array_values(array_filter($lessons, fn($l) => (int)$l->module_id === (int)$m->id));
@@ -159,6 +166,45 @@ class SuperAdminMemberCourseController
         if (!$this->ownsCourse($id)) { Response::error('Kurs nicht gefunden', 404); return; }
         $this->db->execute("DELETE FROM courses WHERE id = ?", [$id]);
         Response::success(null, 'Geloescht');
+    }
+
+    // ───────────────────────────────────────────────────────────────
+    // KI-Inhaltstexte (Beschreibung / Sales-Headline / Lektionstext)
+    // ───────────────────────────────────────────────────────────────
+    public function aiText(array $params): void
+    {
+        $in    = $this->json();
+        $field = (string)($in['field'] ?? '');
+        $title = trim((string)($in['title'] ?? ''));
+        $ctx   = trim((string)($in['context'] ?? ''));
+
+        if ($title === '') { Response::error('Titel/Thema erforderlich', 422); return; }
+        if (!in_array($field, ['description','sales_headline','lesson'], true)) {
+            Response::error('Ungueltiges Feld', 422); return;
+        }
+
+        $prompts = [
+            'description'    => "Schreibe eine ansprechende, verkaufsfoerdernde Kursbeschreibung (3-5 Saetze, Du-Form, Deutsch) fuer einen Online-Kurs mit dem Thema \"{$title}\". Keine Ueberschrift, nur Flie\u00DFtext.",
+            'sales_headline' => "Schreibe EINE kurze, knackige Sales-Headline (max. 12 Woerter, Deutsch, Du-Form) fuer einen Online-Kurs zum Thema \"{$title}\". Nur die Headline, keine Anfuehrungszeichen.",
+            'lesson'         => "Schreibe einen kurzen, hilfreichen Lektionstext (3-6 Saetze, Du-Form, Deutsch) fuer die Kurs-Lektion \"{$title}\". Praktisch und auf den Punkt. Nur Flie\u00DFtext.",
+        ];
+        $system = 'Du bist ein erfahrener deutscher Online-Marketing-Texter. Antworte ausschliesslich mit dem angeforderten Text, ohne Vor- oder Nachwort.';
+        $user = $prompts[$field];
+        if ($ctx !== '') $user .= "\n\nKontext: " . mb_substr($ctx, 0, 500);
+
+        try {
+            $ai = new AiService();
+            $model = $ai->resolveModel(self::WID, 'content');
+            $res = $ai->chat($system, [['role' => 'user', 'content' => $user]], $model, self::WID, 0.8, 600);
+            $text = trim((string)($res['content'] ?? ''));
+            $text = trim($text, "\"'");
+            if ($text === '') { Response::error('KI lieferte keinen Text', 500); return; }
+            Response::success(['text' => $text]);
+        } catch (\Throwable $e) {
+            error_log('[MemberCourseAiText] ' . $e->getMessage());
+            Response::error('KI-Text fehlgeschlagen: ' . $e->getMessage()
+                . '. Hinterlege einen Claude-, OpenAI- oder Gemini-Key in den Integrations.', 500);
+        }
     }
 
     // ───────────────────────────────────────────────────────────────
@@ -284,12 +330,14 @@ class SuperAdminMemberCourseController
 
         $id = $this->db->insert(
             "INSERT INTO course_videos
-                (course_id, module_id, title, description, video_url, thumbnail_url,
-                 sort_order, is_free_preview, drip_days)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (course_id, module_id, title, description, video_url, pdf_url, buttons,
+                 thumbnail_url, sort_order, is_free_preview, drip_days)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             [(int)$mod->course_id, $moduleId, trim($in['title']),
              trim((string)($in['description'] ?? '')),
              trim((string)($in['video_url'] ?? '')),
+             trim((string)($in['pdf_url'] ?? '')) ?: null,
+             $this->cleanButtons($in['buttons'] ?? null),
              trim((string)($in['thumbnail_url'] ?? '')),
              $sortOrder,
              (int)(bool)($in['is_free_preview'] ?? false),
@@ -304,14 +352,16 @@ class SuperAdminMemberCourseController
         if (!$this->ownsLesson($id)) { Response::error('Lektion nicht gefunden', 404); return; }
 
         $in = $this->json();
-        $allowed = ['title','description','video_url','thumbnail_url','sort_order',
-                    'is_free_preview','drip_days','module_id'];
+        $allowed = ['title','description','video_url','pdf_url','buttons','thumbnail_url',
+                    'sort_order','is_free_preview','drip_days','module_id'];
         $set = []; $vals = [];
         foreach ($allowed as $k) {
             if (!array_key_exists($k, $in)) continue;
             $v = $in[$k];
             if (in_array($k, ['sort_order','drip_days'], true)) $v = (int)$v;
             elseif ($k === 'is_free_preview') $v = (int)(bool)$v;
+            elseif ($k === 'buttons') $v = $this->cleanButtons($v);
+            elseif ($k === 'pdf_url') $v = (trim((string)$v) ?: null);
             elseif ($k === 'module_id') {
                 $v = $this->validTargetModule($id, $v);
                 if ($v === null) continue; // ungueltig -> ignorieren
@@ -334,9 +384,64 @@ class SuperAdminMemberCourseController
         Response::success(null, 'Geloescht');
     }
 
+    /**
+     * POST /superadmin/member-courses/lessons/{id}/pdf — PDF zur Lektion hochladen.
+     * Multipart: file (PDF, max 20 MB). Speichert public/uploads/course-pdfs/{courseId}/.
+     */
+    public function uploadLessonPdf(array $params): void
+    {
+        $id = (int)($params['id'] ?? 0);
+        if (!$this->ownsLesson($id)) { Response::error('Lektion nicht gefunden', 404); return; }
+
+        if (empty($_FILES['file']) || (int)($_FILES['file']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+            Response::error('Keine Datei.', 422); return;
+        }
+        $file = $_FILES['file'];
+        if ((int)$file['size'] > 20 * 1024 * 1024) { Response::error('Datei zu gross (max. 20 MB).', 422); return; }
+
+        $ext = strtolower(pathinfo((string)$file['name'], PATHINFO_EXTENSION));
+        $head = '';
+        $fh = @fopen((string)$file['tmp_name'], 'rb');
+        if ($fh) { $head = (string)fread($fh, 5); fclose($fh); }
+        if ($ext !== 'pdf' || strpos($head, '%PDF') !== 0) { Response::error('Nur PDF-Dateien erlaubt.', 422); return; }
+
+        $lesson = $this->db->queryOne("SELECT course_id FROM course_videos WHERE id = ?", [$id]);
+        $courseId = (int)($lesson->course_id ?? 0);
+
+        $docRoot = rtrim((string)($_SERVER['DOCUMENT_ROOT'] ?? ''), '/');
+        if ($docRoot === '') $docRoot = (string)(realpath(__DIR__ . '/../../public') ?: '');
+        $dir = $docRoot . '/uploads/course-pdfs/' . $courseId;
+        if (!is_dir($dir) && !mkdir($dir, 0755, true) && !is_dir($dir)) { Response::error('Speicher nicht verfuegbar.', 500); return; }
+
+        $filename = 'lesson_' . $id . '_' . time() . '_' . bin2hex(random_bytes(3)) . '.pdf';
+        $target = $dir . '/' . $filename;
+        if (!move_uploaded_file($file['tmp_name'], $target)) { Response::error('Speichern fehlgeschlagen.', 500); return; }
+
+        $publicUrl = '/uploads/course-pdfs/' . $courseId . '/' . $filename;
+        $this->db->execute("UPDATE course_videos SET pdf_url = ? WHERE id = ?", [$publicUrl, $id]);
+        Response::success(['pdf_url' => $publicUrl], 'PDF hochgeladen');
+    }
+
     // ───────────────────────────────────────────────────────────────
     // Helpers
     // ───────────────────────────────────────────────────────────────
+    /** Buttons-Array -> sauberes JSON: [{label, url}], max 5, leere raus. */
+    private function cleanButtons($raw): ?string
+    {
+        if (!is_array($raw)) return null;
+        $out = [];
+        foreach ($raw as $b) {
+            if (!is_array($b)) continue;
+            $label = trim((string)($b['label'] ?? ''));
+            $url   = trim((string)($b['url'] ?? ''));
+            if ($label === '' || $url === '') continue;
+            if (!preg_match('#^https?://#i', $url)) continue;
+            $out[] = ['label' => mb_substr($label, 0, 60), 'url' => mb_substr($url, 0, 500)];
+            if (count($out) >= 5) break;
+        }
+        return $out ? json_encode($out, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : null;
+    }
+
     private function validTargetModule(int $lessonId, $moduleId): ?int
     {
         $mid = (int)$moduleId;
