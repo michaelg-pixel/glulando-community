@@ -1,18 +1,32 @@
 <?php
 /**
- * glulando.de — Mitgliederbereich: Kursliste (SSR) v1.3
- * v1.3: Thumbnail object-fit:contain statt cover — Produktbox wird komplett
- *       ohne Anschnitt gezeigt (aspect-ratio 4/3, gepolsterte Flaeche).
- * v1.2: + "Weitere Kurse"-Sektion ($moreCourses) — Upsell-Karten mit Preis,
- *       Button fuehrt zur Verkaufsseite (/mitglied/kurs/{slug}/info). Sektion
- *       blendet sich aus, wenn leer.
- * v1.1: Conversion-optimierter Community-Bonus-Block.
- * v1.0: Initial
- * Erwartet im Scope: $user, $courses (array), $moreCourses (array)
+ * glulando.de — Mitgliederbereich: Kursliste (SSR) v2.0
+ * v2.0: Redesign passend zu Uebersicht/Player (Pastell-Gradient). Fortsetzen-
+ *       Hero ($continue), "Alle Kurse" mit Fortschrittsringen + Grid/Listen-
+ *       Toggle, To-Do-Board-Link in Topbar. "Weitere Kurse" + Community-Bonus
+ *       beibehalten.
+ * Erwartet im Scope: $user, $courses, $moreCourses, $continue, $coach
  */
 $courses = $courses ?? [];
 $moreCourses = $moreCourses ?? [];
+$continue = $continue ?? null;
+$pc = (isset($coach) && !empty($coach->color)) ? $coach->color : '#4f46e5';
 function mb_esc(?string $s): string { return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); }
+
+/** SVG-Fortschrittsring. */
+function kring(int $pct, string $color): string {
+    $pct = max(0, min(100, $pct));
+    $r = 17; $c = 2 * M_PI * $r;
+    $off = $c * (1 - $pct / 100);
+    $cc = mb_esc($color);
+    return '<svg width="44" height="44" viewBox="0 0 44 44" style="flex-shrink:0">'
+         . '<circle cx="22" cy="22" r="' . $r . '" fill="none" stroke="#eceef3" stroke-width="4"/>'
+         . '<circle cx="22" cy="22" r="' . $r . '" fill="none" stroke="' . $cc . '" stroke-width="4"'
+         . ' stroke-linecap="round" stroke-dasharray="' . round($c, 2) . '"'
+         . ' stroke-dashoffset="' . round($off, 2) . '" transform="rotate(-90 22 22)"/>'
+         . '<text x="22" y="26" text-anchor="middle" font-size="11" font-weight="700" fill="#15151a">' . $pct . '%</text>'
+         . '</svg>';
+}
 ?><!DOCTYPE html>
 <html lang="de">
 <head>
@@ -20,42 +34,75 @@ function mb_esc(?string $s): string { return htmlspecialchars((string)$s, ENT_QU
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Meine Kurse | Glulando</title>
 <meta name="robots" content="noindex, nofollow">
-<meta name="theme-color" content="#4f46e5">
+<meta name="theme-color" content="<?= mb_esc($pc) ?>">
 <style>
 *,*::before,*::after{margin:0;padding:0;box-sizing:border-box}
-:root{--pc:#4f46e5;--ink:#15151a;--mute:#666;--border:#ececea;--bg:#fafaf7;--surf:#fff;--r:14px}
-body{font-family:-apple-system,BlinkMacSystemFont,'Inter','Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--ink);line-height:1.6;-webkit-text-size-adjust:100%}
+:root{--pc:<?= mb_esc($pc) ?>;--ink:#15151a;--mute:#6b7280;--border:#ececf2;--surf:#fff;--r:16px}
+body{font-family:-apple-system,BlinkMacSystemFont,'Inter','Segoe UI',Roboto,sans-serif;color:var(--ink);line-height:1.55;
+  background:linear-gradient(135deg,#eef2ff 0%,#fdf2f8 45%,#fff7ed 100%);min-height:100vh}
 img{max-width:100%;display:block}a{color:inherit;text-decoration:none}
-.top{position:sticky;top:0;z-index:10;background:rgba(255,255,255,.92);backdrop-filter:blur(12px);border-bottom:1px solid var(--border)}
-.top-in{max-width:760px;margin:0 auto;padding:12px 16px;display:flex;align-items:center;gap:10px}
-.top .logo{font-weight:900;font-size:17px;color:var(--pc)}
-.top .out{margin-left:auto;font-size:13.5px;color:var(--mute)}
-.wrap{max-width:760px;margin:0 auto;padding:0 16px}
-h1{font-size:22px;padding:22px 0 4px}
+.topbar{max-width:980px;margin:0 auto;padding:14px 16px 0;display:flex;align-items:center;gap:16px}
+.brand{font-weight:800;color:var(--pc);font-size:18px}
+.nav{margin-left:auto;display:flex;align-items:center;gap:16px}
+.nav a{font-size:13.5px;color:var(--mute)}
+.nav a:hover{color:var(--ink)}
+.nav a.active{color:var(--pc);font-weight:700}
+.wrap{max-width:980px;margin:0 auto;padding:18px 16px 60px}
+h1{font-size:22px;font-weight:800;padding:8px 0 2px}
 .lead{font-size:14px;color:var(--mute);margin-bottom:18px}
-.grid{display:grid;grid-template-columns:1fr;gap:14px}
-@media(min-width:560px){.grid{grid-template-columns:1fr 1fr}}
-.card{background:var(--surf);border:1px solid var(--border);border-radius:var(--r);overflow:hidden;display:flex;flex-direction:column;transition:border-color .15s}
-.card:hover{border-color:var(--pc)}
-.thumb{width:100%;aspect-ratio:4/3;object-fit:contain;background:#eef0f4;padding:8px}
-.thumb.ph{display:grid;place-items:center;color:#94a3b8;font-size:28px;padding:0}
-.cbody{padding:15px 16px;display:flex;flex-direction:column;flex:1}
-.ctitle{font-weight:700;font-size:16px;margin-bottom:5px}
-.cmeta{font-size:12.5px;color:var(--mute);margin-bottom:12px}
-.bar{height:7px;border-radius:5px;background:#eef0f4;overflow:hidden;margin-top:auto;margin-bottom:6px}
-.bar>i{display:block;height:100%;background:var(--pc)}
-.cpct{font-size:12px;color:var(--mute);margin-bottom:12px}
-.cbtn{display:block;text-align:center;background:var(--pc);color:#fff;font-weight:700;font-size:14.5px;padding:11px;border-radius:10px}
-.cbtn:hover{background:#4338ca}
+/* Fortsetzen-Hero */
+.sec-k{font-size:13px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:var(--mute);margin:6px 2px 8px}
+.cont{background:var(--surf);border:1px solid var(--border);border-radius:var(--r);padding:14px;display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin-bottom:24px}
+.cont:hover{box-shadow:0 6px 22px rgba(20,20,40,.07)}
+.cont-thumb{width:180px;max-width:42vw;aspect-ratio:16/10;border-radius:12px;object-fit:cover;background:#eef;flex-shrink:0;display:grid;place-items:center;font-size:30px;color:#aab}
+.cont-mid{flex:1;min-width:180px}
+.cont-kicker{font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:var(--mute);font-weight:700}
+.cont-title{font-size:17px;font-weight:800;color:var(--pc);margin:2px 0 3px}
+.cont-sub{font-size:13.5px;color:var(--mute)}
+.cont .play{width:44px;height:44px;border-radius:50%;background:var(--pc);color:#fff;display:grid;place-items:center;font-size:17px;flex-shrink:0}
+/* Toolbar */
+.bar2{display:flex;align-items:center;justify-content:space-between;margin:0 2px 14px}
+.bar2 .t{font-size:18px;font-weight:800}
+.toggle{display:flex;gap:4px;background:#fff;border:1px solid var(--border);border-radius:10px;padding:3px}
+.toggle button{border:none;background:none;width:34px;height:30px;border-radius:7px;cursor:pointer;color:#9a9aa8;display:grid;place-items:center;font-size:15px}
+.toggle button.on{background:var(--pc);color:#fff}
+/* Kurse */
+.list{display:grid;grid-template-columns:1fr;gap:14px}
+.list.grid{grid-template-columns:1fr}
+@media(min-width:620px){.list.grid{grid-template-columns:1fr 1fr}}
+.kcard{background:var(--surf);border:1px solid var(--border);border-radius:var(--r);overflow:hidden;display:flex;align-items:center;gap:14px;padding:14px;transition:box-shadow .15s,transform .15s}
+.kcard:hover{box-shadow:0 6px 22px rgba(20,20,40,.07);transform:translateY(-1px)}
+.kcard .kt{width:108px;aspect-ratio:16/10;border-radius:10px;object-fit:cover;background:#eef;flex-shrink:0;display:grid;place-items:center;font-size:24px;color:#aab}
+.kcard .km{flex:1;min-width:0}
+.kcard .ktitle{font-weight:700;font-size:15.5px;margin-bottom:3px}
+.kcard .kdesc{font-size:13px;color:#555;margin-bottom:5px;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
+.kcard .kmeta{font-size:12px;color:var(--mute)}
+/* Grid-Variante: vertikale Karte */
+.list.grid .kcard{flex-direction:column;align-items:stretch;padding:0}
+.list.grid .kcard .kt{width:100%;border-radius:0;aspect-ratio:16/9}
+.list.grid .kcard .kbody{padding:14px;display:flex;gap:12px;align-items:center}
+.list.grid .kcard .km{order:1}
+.list.grid .kcard .kring{order:2}
+.list:not(.grid) .kcard .kbody{display:contents}
 .empty{background:var(--surf);border:1px dashed var(--border);border-radius:var(--r);padding:32px 20px;text-align:center;color:var(--mute)}
+/* Weitere Kurse */
 .sec-h{font-size:18px;font-weight:800;margin:30px 0 4px}
 .sec-sub{font-size:13.5px;color:var(--mute);margin-bottom:16px}
+.more{display:grid;grid-template-columns:1fr;gap:14px}
+@media(min-width:560px){.more{grid-template-columns:1fr 1fr}}
+.mcard{background:var(--surf);border:1px solid var(--border);border-radius:var(--r);overflow:hidden;display:flex;flex-direction:column}
+.mcard .mt{width:100%;aspect-ratio:4/3;object-fit:contain;background:#eef0f4;padding:8px}
+.mcard .mt.ph{display:grid;place-items:center;color:#94a3b8;font-size:28px;padding:0}
+.mcard .mbody{padding:15px 16px;display:flex;flex-direction:column;flex:1}
+.mcard .mtitle{font-weight:700;font-size:16px;margin-bottom:4px}
+.mcard .mmeta{font-size:12.5px;color:var(--mute);margin-bottom:10px}
 .price-row{margin-top:auto;display:flex;align-items:baseline;gap:6px;margin-bottom:10px}
-.price-row .p{font-size:19px;font-weight:900;color:var(--ink)}
+.price-row .p{font-size:19px;font-weight:900}
 .price-row .pn{font-size:12px;color:var(--mute)}
-.cbtn.alt{background:#fff;color:var(--pc);border:1.5px solid var(--pc)}
-.cbtn.alt:hover{background:#f1f1ff}
-.bonus{background:linear-gradient(135deg,#4f46e5,#7c3aed);color:#fff;border-radius:var(--r);padding:22px;margin:24px 0;box-shadow:0 10px 30px rgba(79,70,229,.25)}
+.mbtn{display:block;text-align:center;background:#fff;color:var(--pc);border:1.5px solid var(--pc);font-weight:700;font-size:14.5px;padding:11px;border-radius:10px}
+.mbtn:hover{background:#f1f1ff}
+/* Bonus */
+.bonus{background:linear-gradient(135deg,#4f46e5,#7c3aed);color:#fff;border-radius:var(--r);padding:22px;margin:28px 0;box-shadow:0 10px 30px rgba(79,70,229,.25)}
 .bonus .tag{display:inline-block;background:rgba(255,255,255,.18);color:#fff;font-size:11px;font-weight:800;letter-spacing:.5px;text-transform:uppercase;padding:4px 10px;border-radius:20px;margin-bottom:10px}
 .bonus h2{font-size:1.32rem;color:#fff;margin-bottom:6px;line-height:1.25}
 .bonus .sub{color:rgba(255,255,255,.92);font-size:14px;margin-bottom:14px}
@@ -65,20 +112,39 @@ h1{font-size:22px;padding:22px 0 4px}
 .bonus a{display:block;text-align:center;background:#fff;color:var(--pc);font-weight:800;font-size:15.5px;padding:14px 20px;border-radius:11px}
 .bonus a:hover{background:#f1f1ff}
 .bonus .micro{text-align:center;font-size:12px;color:rgba(255,255,255,.8);margin-top:10px}
-.foot{text-align:center;color:var(--mute);font-size:12.5px;padding:24px 0 32px}
+.foot{text-align:center;color:var(--mute);font-size:12.5px;padding:24px 0 8px}
 .foot a{color:var(--pc);font-weight:700}
 </style>
 </head>
 <body>
-<header class="top">
-  <div class="top-in">
-    <span class="logo">glulando</span>
-    <a class="out" href="/mitglied/logout">Abmelden</a>
-  </div>
-</header>
+<div class="topbar">
+  <span class="brand">glulando</span>
+  <nav class="nav">
+    <a href="/mitglied/kurse" class="active">Kurse</a>
+    <a href="/mitglied/todos">Meine To-Dos</a>
+    <a href="/mitglied/logout">Abmelden</a>
+  </nav>
+</div>
 <main class="wrap">
   <h1>Meine Kurse</h1>
   <p class="lead">Alle Kurse, die du freigeschaltet hast.</p>
+
+  <?php if ($continue): ?>
+    <div class="sec-k">Fortsetzen</div>
+    <a class="cont" href="<?= mb_esc($continue->next_url) ?>">
+      <?php if (!empty($continue->course->thumbnail_url)): ?>
+        <img class="cont-thumb" src="<?= mb_esc($continue->course->thumbnail_url) ?>" alt="" style="object-fit:cover">
+      <?php else: ?>
+        <div class="cont-thumb">&#9654;</div>
+      <?php endif; ?>
+      <div class="cont-mid">
+        <div class="cont-kicker"><?= mb_esc($continue->course->title) ?></div>
+        <div class="cont-title"><?= $continue->lesson ? mb_esc($continue->lesson->title) : 'Jetzt starten' ?></div>
+        <div class="cont-sub"><?= (int)($continue->course->progress_pct ?? 0) > 0 ? 'Weiterschauen, wo du aufgeh&ouml;rt hast' : 'Leg direkt los' ?></div>
+      </div>
+      <span class="play">&#9654;</span>
+    </a>
+  <?php endif; ?>
 
   <?php if (empty($courses)): ?>
     <div class="empty">
@@ -87,23 +153,33 @@ h1{font-size:22px;padding:22px 0 4px}
       <p style="font-size:13px;margin-top:6px">Nach einem Kauf erscheinen sie automatisch hier.</p>
     </div>
   <?php else: ?>
-    <div class="grid">
+    <div class="bar2">
+      <span class="t">Alle Kurse</span>
+      <div class="toggle" id="viewToggle">
+        <button data-view="grid" title="Kacheln">&#9783;</button>
+        <button data-view="list" class="on" title="Liste">&#9776;</button>
+      </div>
+    </div>
+    <div class="list" id="courseList">
       <?php foreach ($courses as $c): ?>
-        <?php $pct = (int)($c->progress_pct ?? 0); ?>
-        <div class="card">
+        <?php $cp = (int)($c->progress_pct ?? 0); ?>
+        <a class="kcard" href="/mitglied/kurs/<?= rawurlencode((string)$c->slug) ?>">
           <?php if (!empty($c->thumbnail_url)): ?>
-            <img class="thumb" src="<?= mb_esc($c->thumbnail_url) ?>" alt="" loading="lazy">
+            <img class="kt" src="<?= mb_esc($c->thumbnail_url) ?>" alt="" loading="lazy" style="object-fit:cover">
           <?php else: ?>
-            <div class="thumb ph">&#127891;</div>
+            <div class="kt">&#127891;</div>
           <?php endif; ?>
-          <div class="cbody">
-            <div class="ctitle"><?= mb_esc($c->title) ?></div>
-            <div class="cmeta"><?= (int)($c->lesson_count ?? 0) ?> Lektionen</div>
-            <div class="bar"><i style="width:<?= $pct ?>%"></i></div>
-            <div class="cpct"><?= $pct ?>% abgeschlossen</div>
-            <a class="cbtn" href="/mitglied/kurs/<?= rawurlencode((string)$c->slug) ?>"><?= $pct > 0 ? 'Weiterlernen' : 'Starten' ?></a>
+          <div class="kbody">
+            <div class="km">
+              <div class="ktitle"><?= mb_esc($c->title) ?></div>
+              <?php if (!empty($c->description)): ?>
+                <div class="kdesc"><?= mb_esc($c->description) ?></div>
+              <?php endif; ?>
+              <div class="kmeta"><?= (int)($c->lesson_count ?? 0) ?> Lektionen&nbsp;&middot;&nbsp;<?= $cp ?>% abgeschlossen</div>
+            </div>
+            <span class="kring"><?= kring($cp, $pc) ?></span>
           </div>
-        </div>
+        </a>
       <?php endforeach; ?>
     </div>
   <?php endif; ?>
@@ -111,23 +187,23 @@ h1{font-size:22px;padding:22px 0 4px}
   <?php if (!empty($moreCourses)): ?>
     <h2 class="sec-h">Weitere Kurse f&uuml;r dich</h2>
     <p class="sec-sub">Bau auf deinem Wissen auf &mdash; diese Kurse passen perfekt dazu.</p>
-    <div class="grid">
+    <div class="more">
       <?php foreach ($moreCourses as $m): ?>
         <?php $priceFmt = number_format((float)($m->price ?? 0), 2, ',', '.'); ?>
-        <div class="card">
+        <div class="mcard">
           <?php if (!empty($m->thumbnail_url)): ?>
-            <img class="thumb" src="<?= mb_esc($m->thumbnail_url) ?>" alt="" loading="lazy">
+            <img class="mt" src="<?= mb_esc($m->thumbnail_url) ?>" alt="" loading="lazy">
           <?php else: ?>
-            <div class="thumb ph">&#127891;</div>
+            <div class="mt ph">&#127891;</div>
           <?php endif; ?>
-          <div class="cbody">
-            <div class="ctitle"><?= mb_esc($m->title) ?></div>
-            <div class="cmeta"><?= (int)($m->lesson_count ?? 0) ?> Lektionen</div>
+          <div class="mbody">
+            <div class="mtitle"><?= mb_esc($m->title) ?></div>
+            <div class="mmeta"><?= (int)($m->lesson_count ?? 0) ?> Lektionen</div>
             <div class="price-row">
               <span class="p"><?= $priceFmt ?>&nbsp;&euro;</span>
               <span class="pn">einmalig</span>
             </div>
-            <a class="cbtn alt" href="/mitglied/kurs/<?= rawurlencode((string)$m->slug) ?>/info">Mehr erfahren</a>
+            <a class="mbtn" href="/mitglied/kurs/<?= rawurlencode((string)$m->slug) ?>/info">Mehr erfahren</a>
           </div>
         </div>
       <?php endforeach; ?>
@@ -151,5 +227,21 @@ h1{font-size:22px;padding:22px 0 4px}
 
   <footer class="foot">&copy; Glulando &middot; <a href="/legal/impressum">Impressum</a> &middot; <a href="/legal/datenschutz">Datenschutz</a></footer>
 </main>
+
+<script>
+(function(){
+  var toggle=document.getElementById('viewToggle');
+  var list=document.getElementById('courseList');
+  if(!toggle||!list)return;
+  toggle.querySelectorAll('button').forEach(function(btn){
+    btn.addEventListener('click',function(){
+      var v=btn.getAttribute('data-view');
+      toggle.querySelectorAll('button').forEach(function(b){b.classList.remove('on');});
+      btn.classList.add('on');
+      if(v==='grid')list.classList.add('grid');else list.classList.remove('grid');
+    });
+  });
+})();
+</script>
 </body>
 </html>
