@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Route Loader v10.30 (Lite)
+ * glulando.de — Route Loader v10.31 (Lite)
+ * v10.31 25.06.2026: + routes-superadmin-member-courses.php (SuperAdmin-
+ *         Verwaltung der Mitglieder-Kurse fuer den tenant-losen /mitglied-
+ *         Bereich; courses-Tabelle webapp_id=1; Auth+Superadmin).
  * v10.30 25.06.2026: + routes-webinar-chat.php (public Live-Chat im Webinarraum:
  *         POST /api/v1/webinar-chat/{id} mit Rate-Limit + Logging).
  * v10.29 25.06.2026: + routes-superadmin-webinars.php (SuperAdmin-Webinar-
@@ -128,6 +131,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-admin-link-validator.php')($router);
     (require $dir . '/routes-superadmin.php')($router);
     (require $dir . '/routes-superadmin-platform-courses.php')($router);
+    (require $dir . '/routes-superadmin-member-courses.php')($router); // v10.31
     (require $dir . '/routes-superadmin-seo.php')($router); // v10.25
     (require $dir . '/routes-superadmin-webinars.php')($router); // v10.29
 
