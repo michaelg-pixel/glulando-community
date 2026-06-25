@@ -1,14 +1,14 @@
 /**
- * glulando.de — Webinar-Room v1.3
- * v1.3 25.06.2026: Fix YouTube-3-Sek-Schleife. Bei JIT-only/ohne feste Slot-
- *      Zeiten gibt es keinen echten Live-Offset → Video laeuft FREI durch
- *      (kein Resync, kein seekTo). Live-Sync-Timer nur bei echtem Slot-Start.
- *      Resync-Schwelle 4s→30s. Anlaufzeit 12s vor erstem Sync.
+ * glulando.de — Webinar-Room v1.4
+ * v1.4 25.06.2026: Wartemusik komplett entfernt (auf Wunsch). Schedule unter-
+ *      stuetzt jetzt pro-Tag-Slots: D.schedule.slots = {mon:["18:00"],...}.
+ *      Abwaertskompatibel zu altem times[]+days[]. Slideshow/Countdown/Chats
+ *      unveraendert.
+ * v1.3 25.06.2026: Fix YouTube-3-Sek-Schleife (Resync nur bei echtem Slot).
  * v1.2 25.06.2026: YouTube-Fallback initStart nach 4s; Warteraum-Chats gestaffelt.
- * v1.1 25.06.2026: Warteraum-Slideshow, Wartemusik, Pre-Start-Chat.
+ * v1.1 25.06.2026: Warteraum-Slideshow, Pre-Start-Chat.
  * Live-Sync (Schedule-basiert, Seek-Block), Fake-Chat-Timing, KI-Q&A,
  * Viewer-Counter, CTA-Einblendung, Join-Overlay (iOS-Autoplay-Fix).
- * YouTube ueber IFrame-API (Position-Sync + Logo-Klick-Schutz via Overlay).
  */
 (function () {
   'use strict';
@@ -26,25 +26,35 @@
   var started = false, ytPlayer = null;
   var playStartMs = 0; // Zeitpunkt des Player-Starts (fuer Anlaufzeit)
 
+  // ── Slot-Zeiten je Wochentag aufloesen (neu: slots{}, alt: times[]+days[]) ─
+  function timesForDay(dayKey) {
+    var s = D.schedule || {};
+    if (s.slots && s.slots[dayKey] && s.slots[dayKey].length) return s.slots[dayKey];
+    // Abwaertskompatibel: globale times[] gelten fuer alle days[]
+    if (s.times && s.times.length && s.days && s.days.indexOf(dayKey) !== -1) return s.times;
+    return [];
+  }
+  function hasAnySlots() {
+    var s = D.schedule || {};
+    if (s.slots) { for (var k in s.slots) { if (s.slots[k] && s.slots[k].length) return true; } }
+    return !!(s.times && s.times.length && s.days && s.days.length);
+  }
+
   // ── Schedule: naechsten/aktuellen Slot finden ───────────────────
-  // Liefert:
-  //   { live:true, offset:N, synced:true }  → echter Slot laeuft, Position-Sync aktiv
-  //   { live:false, start:Date }            → Warteraum bis Slot-Start
-  //   { live:true, offset:0, synced:false } → kein echter Slot (JIT-only / replay /
-  //                                            kein Schedule) → Video laeuft FREI durch
+  //   { live:true, offset:N, synced:true } / { live:false, start } /
+  //   { live:true, offset:0, synced:false }  (kein echter Slot → frei durch)
   function slotInfo() {
-    var hasTimes = D.schedule && D.schedule.times && D.schedule.times.length > 0
-                && D.schedule.days && D.schedule.days.length > 0;
-    if (D.mode !== 'live' || !hasTimes) {
+    if (D.mode !== 'live' || !hasAnySlots()) {
       return { live: true, offset: 0, synced: false };
     }
     var now = new Date(), best = null;
     for (var d = 0; d < 8; d++) {
       var chk = new Date(now.getTime() + d * 86400000);
       var key = Object.keys(DAY).find(function (k) { return DAY[k] === chk.getDay(); });
-      if (!key || D.schedule.days.indexOf(key) === -1) continue;
-      for (var i = 0; i < D.schedule.times.length; i++) {
-        var p = D.schedule.times[i].split(':');
+      if (!key) continue;
+      var times = timesForDay(key);
+      for (var i = 0; i < times.length; i++) {
+        var p = String(times[i]).split(':');
         var slot = new Date(chk); slot.setHours(+p[0], +p[1], 0, 0);
         var end = new Date(slot.getTime() + durSec * 1000);
         if (now >= slot && now < end) return { live: true, offset: Math.floor((now - slot) / 1000), synced: true };
@@ -61,21 +71,7 @@
     [].forEach.call(wrap.querySelectorAll('iframe,video'), function (el) { el.style.visibility = 'hidden'; });
     startSlideshow();
     startWaitingChat(start);
-    if (cdOverlay) {
-      cdOverlay.style.display = 'flex';
-      // Musik braucht User-Geste: Klick aufs Overlay aktiviert Ton.
-      if (D.music) {
-        cdOverlay.style.cursor = 'pointer';
-        cdOverlay.addEventListener('click', armMusic, { once: true });
-        var hint = cdOverlay.querySelector('.gl-wr-cdhint');
-        if (!hint) {
-          hint = document.createElement('div');
-          hint.className = 'sub gl-wr-cdhint';
-          hint.textContent = '🔊 Tippe für Wartemusik';
-          cdOverlay.appendChild(hint);
-        }
-      }
-    }
+    if (cdOverlay) cdOverlay.style.display = 'flex';
     var iv = setInterval(function () {
       var diff = Math.max(0, Math.floor((start.getTime() - Date.now()) / 1000));
       var h = Math.floor(diff / 3600), m = Math.floor((diff % 3600) / 60), s = diff % 60;
@@ -105,29 +101,6 @@
       idx = (idx + 1) % els.length;
       els[idx].classList.add('active');
     }, 5000);
-  }
-
-  // ── Wartemusik (startet erst nach User-Geste) ───────────────────
-  var musicEl = document.getElementById('glMusic');
-  var musicArmed = false;
-  function armMusic() {
-    if (!D.music || !musicEl || musicArmed) return;
-    musicArmed = true;
-    musicEl.src = D.music;
-    musicEl.volume = 0.35;
-    musicEl.play().then(function () {
-      var ind = document.getElementById('glMusicInd');
-      if (ind) ind.classList.add('on');
-    }).catch(function () {});
-  }
-  function fadeOutMusic() {
-    if (!musicEl || !musicArmed) return;
-    var v = musicEl.volume;
-    var iv = setInterval(function () {
-      v -= 0.05;
-      if (v <= 0) { clearInterval(iv); musicEl.pause(); var ind = document.getElementById('glMusicInd'); if (ind) ind.classList.remove('on'); }
-      else { musicEl.volume = Math.max(0, v); }
-    }, 120);
   }
 
   // ── Fake-Chat im Warteraum (negative show_at_second) ────────────
@@ -165,12 +138,10 @@
     playStartMs = Date.now();
     if (cdOverlay) cdOverlay.style.display = 'none';
     var sl = document.getElementById('glSlides'); if (sl) sl.classList.remove('on');
-    fadeOutMusic();
     var wrap = document.getElementById('glVideoWrap');
     if (wrap) [].forEach.call(wrap.querySelectorAll('iframe,video'), function (el) { el.style.visibility = 'visible'; });
     if (D.videoType === 'mp4') {
       try { if (synced) video.currentTime = offset; video.play(); } catch (e) {}
-      // Seek-Sperre nur bei echtem Slot-Sync (sonst darf frei gespult werden)
       if (D.mode === 'live' && synced) {
         video.addEventListener('seeking', function () {
           var inf = slotInfo();
@@ -180,7 +151,6 @@
         });
       }
     } else if (D.videoType === 'youtube' && ytPlayer && ytPlayer.seekTo) {
-      // Nur bei echtem Slot-Sync auf Offset springen; sonst Video von vorne frei laufen lassen.
       try { if (synced && offset > 0) ytPlayer.seekTo(offset, true); ytPlayer.playVideo(); } catch (e) {}
     } else {
       // bunny/vimeo iframe: autoplay laeuft frei.
@@ -217,20 +187,16 @@
         });
       } catch (e) { initStart(); }
     };
-    // Fallback: Wenn die YT-API/Embedding nicht laedt, trotzdem starten.
     setTimeout(initStart, 4000);
-    // Pausen-Sperre (Video soll im Live-Modus nicht angehalten werden)
     function ytGuard(ev) {
       if (D.mode !== 'live' || !started) return;
       if (ev.data === YT.PlayerState.PAUSED && ytPlayer.playVideo) ytPlayer.playVideo();
     }
-    // Position-Resync NUR bei echtem Slot-Sync, mit Anlaufzeit + grosser Schwelle.
-    // (Verhindert die 3-Sek-Schleife bei JIT-only/ohne feste Zeiten.)
     setInterval(function () {
       if (D.mode !== 'live' || !started || !ytPlayer || !ytPlayer.getCurrentTime) return;
-      if (Date.now() - playStartMs < 12000) return; // 12s Anlaufzeit
+      if (Date.now() - playStartMs < 12000) return;
       var inf = slotInfo();
-      if (!inf.synced) return;                       // kein echter Slot → kein Resync
+      if (!inf.synced) return;
       var want = inf.offset || 0, is = ytPlayer.getCurrentTime();
       if (Math.abs(is - want) > 30) ytPlayer.seekTo(want, true);
     }, 5000);
@@ -238,7 +204,7 @@
     initStart();
   }
 
-  // ── Viewer-Counter (simuliert, leicht schwankend) ───────────────
+  // ── Viewer-Counter ──────────────────────────────────────────────
   (function () {
     var el = document.getElementById('glViewerCount');
     if (!el) return;
@@ -288,14 +254,23 @@
     });
   }
 
-  // ── KI-Chat senden ──────────────────────────────────────────────
+  // ── KI-Chat senden (mit Client-Rate-Limit, Server limitiert zusaetzlich) ─
   var input = document.getElementById('glChatInput');
   var send = document.getElementById('glChatSend');
   var typing = document.getElementById('glTyping');
+  var lastSentMs = 0;
+  var RATE_MS = 15000; // min. 15s zwischen Fragen
   function sendMsg() {
     if (!input || !send) return;
     var txt = input.value.trim();
     if (!txt) return;
+    var since = Date.now() - lastSentMs;
+    if (since < RATE_MS) {
+      var wait = Math.ceil((RATE_MS - since) / 1000);
+      addMsg('System', 'Bitte warte noch ' + wait + ' Sek, bevor du erneut fragst.', '');
+      return;
+    }
+    lastSentMs = Date.now();
     addMsg(D.regName || 'Du', txt, 'me');
     input.value = ''; send.disabled = true;
     if (typing) typing.style.display = 'block';
@@ -305,6 +280,7 @@
     }).then(function (r) { return r.json(); }).then(function (res) {
       if (typing) typing.style.display = 'none';
       send.disabled = false;
+      if (res && res.success === false && res.message) { addMsg('System', res.message, ''); return; }
       var reply = (res && res.data && res.data.reply) || (res && res.reply);
       var coach = (res && res.data && res.data.coach_name) || 'Coach';
       if (reply) setTimeout(function () { addMsg(coach, reply, 'ai'); }, 600);
