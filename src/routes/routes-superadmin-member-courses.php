@@ -1,10 +1,13 @@
 <?php
 /**
- * glulando.de — SuperAdmin Member Course Routes v1.0 (2026-06-25)
+ * glulando.de — SuperAdmin Member Course Routes v1.1 (2026-06-25)
  *
  * Verwaltung der Mitglieder-Kurse (tenant-loser /mitglied-Bereich auf
  * glulando.de) durch den SuperAdmin. Arbeitet auf der gelebten `courses`-
- * Tabelle, fest webapp_id=1 — siehe SuperAdminMemberCourseController.
+ * Tabelle, fest webapp_id=1 + audience='mitglied' — siehe Controller.
+ *
+ * v1.1: + POST /cover-generate (3D-Box + KI-Hintergrund). Statisch, daher
+ *       VOR den /{id}-Wildcards registriert.
  *
  * Auth: AuthMiddleware + RoleMiddleware::superadmin().
  */
@@ -15,6 +18,9 @@ use Glulando\Middleware\RoleMiddleware;
 
 return function ($router) {
     $router->group('/api/v1/superadmin/member-courses', function ($r) {
+        // Cover-Generierung (statisch, VOR Wildcards)
+        $r->post('/cover-generate', [SuperAdminMemberCourseController::class, 'coverGenerate']);
+
         // Kurse
         $r->get('',             [SuperAdminMemberCourseController::class, 'listCourses']);
         $r->get('/{id}/detail', [SuperAdminMemberCourseController::class, 'courseDetail']);
