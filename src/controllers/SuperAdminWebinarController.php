@@ -1,24 +1,16 @@
 <?php
 /**
- * glulando.de — SuperAdminWebinarController v1.0
+ * glulando.de — SuperAdminWebinarController v1.1
  *
  * Webinar-Verwaltung im SuperAdmin (Tenant des SuperAdmins, i.d.R. webapp_id=1).
  * CRUD + Splittest-Auswertung (variant: Anmeldungen / Show-up; source email vs
  * whatsapp_click). Uploads laufen ueber bestehende /api/v1/upload/* Endpoints,
  * hier werden nur die URLs gespeichert.
  *
- * Routen (routes-superadmin-webinars.php, group /api/v1/superadmin/webinars,
- *   Auth + Superadmin):
- *   GET    /                Liste
- *   POST   /                anlegen
- *   GET    /{id}            Detail
- *   PATCH  /{id}            aktualisieren
- *   DELETE /{id}            loeschen
- *   GET    /{id}/stats      Splittest-Auswertung
- *   GET    /{id}/chats      Fake-Chats
- *   POST   /{id}/chats      Fake-Chat anlegen
- *   DELETE /{id}/chats/{cid} Fake-Chat loeschen
- *
+ * v1.1 25.06.2026: Schedule unterstuetzt pro-Tag-Slots (slots{mon:[...]}) +
+ *      show_days_ahead. Schreibt zusaetzlich days[]/times[] abgeleitet (Abwaerts-
+ *      kompatibilitaet fuer altes Embed/Room-JS). Musik-Feld bleibt im Schema,
+ *      wird aber nicht mehr aus dem Editor gesetzt.
  * v1.0 25.06.2026: Initial.
  */
 
@@ -332,25 +324,76 @@ class SuperAdminWebinarController
         ];
     }
 
-    /** Schedule-JSON aus days[] + times[] + jit bauen. */
+    /**
+     * Schedule-JSON bauen. Neu: pro-Tag-Slots + show_days_ahead.
+     * Eingabe (bevorzugt):
+     *   schedule_slots = { mon:["18:00","20:00"], tue:["19:00"], ... }
+     *   show_days_ahead = int (0..7)
+     *   jit_enabled / jit_interval
+     * Abwaertskompatibel: schedule_days[] + schedule_times[] (global) wird in
+     * slots expandiert. Es werden zusaetzlich days[]/times[] abgeleitet
+     * geschrieben (altes Embed/Room-JS liest sie ggf. noch).
+     */
     private function buildScheduleJson(array $b): ?string
     {
-        $days = $b['schedule_days'] ?? [];
-        $times = $b['schedule_times'] ?? [];
-        if (!is_array($days)) $days = [];
-        if (!is_array($times)) $times = [];
-        $validDays = array_values(array_intersect($days, ['mon','tue','wed','thu','fri','sat','sun']));
-        $validTimes = [];
-        foreach ($times as $t) {
-            if (preg_match('/^([01]?\d|2[0-3]):[0-5]\d$/', trim((string)$t))) $validTimes[] = trim((string)$t);
+        $validDayKeys = ['mon','tue','wed','thu','fri','sat','sun'];
+        $timeRe = '/^([01]?\d|2[0-3]):[0-5]\d$/';
+
+        $slots = [];
+
+        // 1) Bevorzugt: pro-Tag-Slots
+        $rawSlots = $b['schedule_slots'] ?? null;
+        if (is_array($rawSlots)) {
+            foreach ($validDayKeys as $dk) {
+                $list = $rawSlots[$dk] ?? [];
+                if (!is_array($list)) continue;
+                $clean = [];
+                foreach ($list as $t) {
+                    $t = trim((string)$t);
+                    if ($t !== '' && preg_match($timeRe, $t) && !in_array($t, $clean, true)) $clean[] = $t;
+                }
+                sort($clean);
+                if ($clean) $slots[$dk] = $clean;
+            }
         }
-        $jitEnabled = !empty($b['jit_enabled']);
+
+        // 2) Fallback: globale days[]+times[] auf gewaehlte Tage verteilen
+        if (empty($slots)) {
+            $days = is_array($b['schedule_days'] ?? null) ? $b['schedule_days'] : [];
+            $times = is_array($b['schedule_times'] ?? null) ? $b['schedule_times'] : [];
+            $validDays = array_values(array_intersect($days, $validDayKeys));
+            $validTimes = [];
+            foreach ($times as $t) {
+                $t = trim((string)$t);
+                if ($t !== '' && preg_match($timeRe, $t) && !in_array($t, $validTimes, true)) $validTimes[] = $t;
+            }
+            sort($validTimes);
+            foreach ($validDays as $dk) {
+                if ($validTimes) $slots[$dk] = $validTimes;
+            }
+        }
+
+        $jitEnabled  = !empty($b['jit_enabled']);
         $jitInterval = max(5, (int)($b['jit_interval'] ?? 15));
-        if (empty($validDays) && empty($validTimes) && !$jitEnabled) return null;
+        $daysAhead   = max(0, min(7, (int)($b['show_days_ahead'] ?? 2)));
+
+        if (empty($slots) && !$jitEnabled) return null;
+
+        // Abgeleitete days[]/times[] (Union aller Zeiten) fuer Abwaertskompat.
+        $derivedDays = array_keys($slots);
+        $derivedTimes = [];
+        foreach ($slots as $list) {
+            foreach ($list as $t) { if (!in_array($t, $derivedTimes, true)) $derivedTimes[] = $t; }
+        }
+        sort($derivedTimes);
+
         return json_encode([
-            'days'  => $validDays,
-            'times' => $validTimes,
-            'jit'   => ['enabled' => $jitEnabled, 'interval' => $jitInterval],
+            'slots'           => (object) $slots, // {} wenn leer, nicht []
+            'show_days_ahead' => $daysAhead,
+            'jit'             => ['enabled' => $jitEnabled, 'interval' => $jitInterval],
+            // abgeleitet (Abwaertskompatibilitaet):
+            'days'            => $derivedDays,
+            'times'           => $derivedTimes,
         ], JSON_UNESCAPED_UNICODE);
     }
 
