@@ -1,5 +1,5 @@
 /**
- * superadmin-member-courses-editor.js v1.0
+ * superadmin-member-courses-editor.js v1.1
  *
  * Komfortabler Inhalts-Editor fuer Mitglieder-Kurse (ersetzt die prompt()-
  * Dialoge aus superadmin-member-courses.js v1.2). Bietet:
@@ -8,6 +8,10 @@
  *   - Drip pro Modul (sofort / Tage nach Kauf / nach vorherigem / festes Datum)
  *   - Drip-Tage + Gratis-Vorschau pro Lektion
  *   - Drag&Drop-Reihenfolge fuer Module UND Lektionen (sort_order-PATCH)
+ *
+ * v1.1: + KI-Inhaltstext fuer Lektionsbeschreibung (POST /ai-text)
+ *       + PDF-Upload pro Lektion (POST /lessons/{id}/pdf, multipart)
+ *       + Buttons (Label + URL) pro Lektion -> JSON-Feld buttons
  *
  * Technik: kapert den "Inhalt"-Button im Mitglieder-Kurse-Tab per Event-
  * Delegation (capture) und oeffnet ein eigenes Modal. Die Hauptdatei bleibt
@@ -109,10 +113,13 @@
         (m.drip_type === 'fixed_date' ? '' : ' (' + (parseInt(m.drip_days) || 0) + 'T)') + '</span>'
       : '';
     var ls = lessons.map(function (l) {
+      var btnCount = (l.buttons && l.buttons.length) ? l.buttons.length : 0;
       return '<div class="mce-les" draggable="true" data-id="' + l.id + '" ' +
         'style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 10px;background:var(--bg-soft,#f8fafc);border-radius:6px;font-size:13px;cursor:grab">' +
         '<span style="flex:1;min-width:0">' + (l.is_free_preview ? '\u{1F513} ' : '\u25B6\uFE0F ') + esc(l.title) +
         (parseInt(l.drip_days) > 0 ? ' <span class="badge" style="font-size:10px">+' + parseInt(l.drip_days) + 'T</span>' : '') +
+        (l.pdf_url ? ' <span class="badge" style="font-size:10px">\u{1F4C4} PDF</span>' : '') +
+        (btnCount > 0 ? ' <span class="badge" style="font-size:10px">\u{1F517} ' + btnCount + '</span>' : '') +
         (l.video_url ? '' : ' <span class="badge badge-danger" style="font-size:10px">kein Video</span>') + '</span>' +
         '<span style="display:flex;gap:4px">' +
           '<button class="btn btn-ghost btn-sm mce-les-edit" data-id="' + l.id + '" data-mod="' + m.id + '">\u270E</button>' +
@@ -232,7 +239,30 @@
     overlay.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
-  // ── Lektion anlegen/bearbeiten (mit Bunny-Upload) ──────────
+  // ── Buttons-Repeater (Label + URL) ─────────────────────────
+  function buttonRow(label, url) {
+    var row = document.createElement('div');
+    row.className = 'mce-btn-row';
+    row.style.cssText = 'display:flex;gap:6px;margin-bottom:6px;align-items:center';
+    row.innerHTML =
+      '<input class="form-input mce-btn-label" type="text" placeholder="Button-Text" style="flex:1;min-width:0" value="' + esc(label || '') + '">' +
+      '<input class="form-input mce-btn-url" type="url" placeholder="https://..." style="flex:2;min-width:0" value="' + esc(url || '') + '">' +
+      '<button type="button" class="btn btn-ghost btn-sm mce-btn-del">\u{1F5D1}</button>';
+    row.querySelector('.mce-btn-del').onclick = function () { row.remove(); };
+    return row;
+  }
+
+  function collectButtons(overlay) {
+    var out = [];
+    overlay.querySelectorAll('.mce-btn-row').forEach(function (row) {
+      var label = row.querySelector('.mce-btn-label').value.trim();
+      var url = row.querySelector('.mce-btn-url').value.trim();
+      if (label && url) out.push({ label: label, url: url });
+    });
+    return out;
+  }
+
+  // ── Lektion anlegen/bearbeiten (Bunny-Upload + PDF + Buttons + KI) ──
   function editLesson(id, moduleId) {
     var body = document.getElementById('mce-body');
     var overlay = document.createElement('div');
@@ -242,8 +272,10 @@
       '<div style="font-weight:600;margin-bottom:10px">' + (id ? 'Lektion bearbeiten' : 'Neue Lektion') + '</div>' +
       '<div class="form-group"><label class="form-label">Titel *</label>' +
         '<input class="form-input" id="mce-l-title" type="text" placeholder="z.B. Lektion 1"></div>' +
-      '<div class="form-group"><label class="form-label">Beschreibung</label>' +
-        '<textarea class="form-input" id="mce-l-desc" rows="2"></textarea></div>' +
+      '<div class="form-group"><label class="form-label" style="display:flex;justify-content:space-between;align-items:center">' +
+        '<span>Beschreibung / Inhaltstext</span>' +
+        '<button type="button" class="btn btn-ghost btn-sm" id="mce-l-ai" style="font-size:12px">\u2728 KI-Text</button></label>' +
+        '<textarea class="form-input" id="mce-l-desc" rows="3"></textarea></div>' +
       '<div class="form-group"><label class="form-label">Video-URL (Bunny/YouTube/Vimeo)</label>' +
         '<input class="form-input" id="mce-l-url" type="url" placeholder="https://..."></div>' +
       '<div style="margin:0 0 12px;padding:12px;border:1px dashed var(--border,#d1d5db);border-radius:8px;background:var(--bg-soft,#f9fafb)">' +
@@ -255,6 +287,18 @@
             '<div id="mce-l-prog-bar" style="height:100%;width:0%;background:#10b981;transition:width .2s"></div></div>' +
           '<div id="mce-l-prog-txt" style="font-size:12px;color:var(--text-muted,#6b7280);margin-top:4px">0 %</div>' +
         '</div>' +
+      '</div>' +
+      '<div style="margin:0 0 12px;padding:12px;border:1px dashed var(--border,#d1d5db);border-radius:8px;background:var(--bg-soft,#f9fafb)">' +
+        '<div style="font-size:13px;font-weight:600;margin-bottom:8px">\u{1F4C4} PDF / Datei zur Lektion</div>' +
+        '<div id="mce-l-pdf-cur" style="font-size:12px;margin-bottom:8px"></div>' +
+        '<input type="file" id="mce-l-pdf-file" accept="application/pdf" style="width:100%;font-size:13px;margin-bottom:8px">' +
+        '<button type="button" class="btn btn-secondary btn-sm" id="mce-l-pdf-upload" style="width:100%">\u{1F4E4} PDF hochladen</button>' +
+        '<div style="font-size:11px;color:var(--text-muted,#6b7280);margin-top:6px">PDF, max. 20 MB. Wird beim Hochladen sofort gespeichert.</div>' +
+      '</div>' +
+      '<div style="margin:0 0 12px;padding:12px;border:1px dashed var(--border,#d1d5db);border-radius:8px;background:var(--bg-soft,#f9fafb)">' +
+        '<div style="font-size:13px;font-weight:600;margin-bottom:8px">\u{1F517} Buttons (Label + Link)</div>' +
+        '<div id="mce-l-btns"></div>' +
+        '<button type="button" class="btn btn-secondary btn-sm" id="mce-l-btn-add">+ Button</button>' +
       '</div>' +
       '<div style="display:flex;gap:12px;flex-wrap:wrap">' +
         '<label style="display:flex;align-items:center;gap:6px;font-size:14px;cursor:pointer">' +
@@ -268,6 +312,17 @@
       '</div>';
     body.insertBefore(overlay, body.firstChild);
 
+    var btnsWrap = overlay.querySelector('#mce-l-btns');
+    overlay.querySelector('#mce-l-btn-add').onclick = function () { btnsWrap.appendChild(buttonRow('', '')); };
+
+    function renderPdfCur(url) {
+      var box = overlay.querySelector('#mce-l-pdf-cur');
+      box.innerHTML = url
+        ? '\u2705 <a href="' + esc(url) + '" target="_blank" rel="noopener">Aktuelles PDF ansehen</a>'
+        : '<span style="color:var(--text-muted,#6b7280)">Noch kein PDF</span>';
+    }
+    renderPdfCur('');
+
     if (id) {
       API.get('/superadmin/member-courses/' + courseId + '/detail').then(function (r) {
         var l = null;
@@ -280,9 +335,25 @@
         overlay.querySelector('#mce-l-url').value = l.video_url || '';
         overlay.querySelector('#mce-l-free').checked = !!parseInt(l.is_free_preview);
         overlay.querySelector('#mce-l-drip').value = parseInt(l.drip_days) || 0;
+        renderPdfCur(l.pdf_url || '');
+        (l.buttons || []).forEach(function (b) { btnsWrap.appendChild(buttonRow(b.label, b.url)); });
       });
     }
 
+    // KI-Text fuer Lektionsbeschreibung
+    overlay.querySelector('#mce-l-ai').onclick = async function () {
+      var title = overlay.querySelector('#mce-l-title').value.trim();
+      if (!title) { Toast.error('Bitte zuerst einen Lektions-Titel eingeben'); return; }
+      var aiBtn = this; var orig = aiBtn.textContent;
+      aiBtn.disabled = true; aiBtn.textContent = '\u23F3 KI schreibt...';
+      try {
+        var r = await API.post('/superadmin/member-courses/ai-text', { field: 'lesson', title: title });
+        if (r && r.text) { overlay.querySelector('#mce-l-desc').value = r.text; Toast.success('KI-Text eingefuegt'); }
+      } catch (e) { Toast.error('KI-Text fehlgeschlagen'); }
+      aiBtn.disabled = false; aiBtn.textContent = orig;
+    };
+
+    // Video-Upload (Bunny)
     overlay.querySelector('#mce-l-upload').onclick = function () {
       var f = overlay.querySelector('#mce-l-file').files[0];
       if (!f) { Toast.error('Bitte zuerst eine Videodatei w\u00E4hlen'); return; }
@@ -294,6 +365,14 @@
       });
     };
 
+    // PDF-Upload (benoetigt gespeicherte Lektion -> id)
+    overlay.querySelector('#mce-l-pdf-upload').onclick = function () {
+      if (!id) { Toast.error('Bitte zuerst die Lektion speichern, dann PDF hochladen'); return; }
+      var f = overlay.querySelector('#mce-l-pdf-file').files[0];
+      if (!f) { Toast.error('Bitte zuerst eine PDF w\u00E4hlen'); return; }
+      uploadPdf(f, id, overlay, renderPdfCur);
+    };
+
     overlay.querySelector('#mce-l-cancel').onclick = function () { overlay.remove(); };
     overlay.querySelector('#mce-l-save').onclick = async function () {
       var title = overlay.querySelector('#mce-l-title').value.trim();
@@ -303,7 +382,8 @@
         description: overlay.querySelector('#mce-l-desc').value.trim(),
         video_url: overlay.querySelector('#mce-l-url').value.trim(),
         is_free_preview: overlay.querySelector('#mce-l-free').checked ? 1 : 0,
-        drip_days: parseInt(overlay.querySelector('#mce-l-drip').value) || 0
+        drip_days: parseInt(overlay.querySelector('#mce-l-drip').value) || 0,
+        buttons: collectButtons(overlay)
       };
       var r = id
         ? await API.patch('/superadmin/member-courses/lessons/' + id, payload)
@@ -311,6 +391,31 @@
       if (r) { Toast.success(id ? 'Aktualisiert' : 'Lektion angelegt'); render(); }
     };
     overlay.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  async function uploadPdf(file, lessonId, overlay, renderPdfCur) {
+    if (file.size > 20 * 1024 * 1024) { Toast.error('PDF zu gross (max. 20 MB)'); return; }
+    var btn = overlay.querySelector('#mce-l-pdf-upload');
+    var orig = btn.textContent;
+    btn.disabled = true; btn.textContent = '\u23F3 L\u00E4dt hoch...';
+    var base = (typeof API !== 'undefined' && API.base) ? API.base : '/api/v1';
+    var fd = new FormData();
+    fd.append('file', file);
+    try {
+      var headers = {};
+      if (typeof State !== 'undefined' && State.token) headers['Authorization'] = 'Bearer ' + State.token;
+      var res = await fetch(base + '/superadmin/member-courses/lessons/' + lessonId + '/pdf', {
+        method: 'POST', headers: headers, credentials: 'include', body: fd
+      });
+      var d = await res.json();
+      if (!res.ok) { Toast.error((d && d.message) || 'Upload fehlgeschlagen'); }
+      else {
+        var url = (d.data && d.data.pdf_url) || d.pdf_url;
+        renderPdfCur(url || '');
+        Toast.success('PDF hochgeladen');
+      }
+    } catch (e) { Toast.error('Netzwerkfehler beim PDF-Upload'); }
+    btn.disabled = false; btn.textContent = orig;
   }
 
   async function createBunny(title) {
@@ -436,5 +541,5 @@
     open(parseInt(btn.dataset.id), btn.dataset.title || 'Kurs');
   }, true);
 
-  console.log('[MemberCourse Editor v1.0] Loaded');
+  console.log('[MemberCourse Editor v1.1] Loaded');
 })();
