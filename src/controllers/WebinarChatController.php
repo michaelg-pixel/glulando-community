@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — WebinarChatController v1.1
+ * glulando.de — WebinarChatController v1.2
  *
  * Public-Endpoint fuer den Live-Chat im Webinarraum:
  *   POST /api/v1/webinar-chat/{id}   { message, name }
@@ -10,10 +10,12 @@
  *   - max. DAILY_MAX Fragen pro Tag
  * Speicher: webinar_chat_log (webinar_id, ip, question, answer, created_at).
  *
+ * v1.2 25.06.2026: + Teilnehmer-Name (personalisierte Ansprache) +
+ *      Transkript-Kontext (webinar_scripts.script_text, gekuerzt) als
+ *      Wissensbasis im System-Prompt fuer praezisere, on-topic Antworten.
  * v1.1 25.06.2026: Echte KI-Antwort (AiService, Coach-Persona aus Webinar-
- *      Feldern). EU-AI-Act: Antwort als KI gekennzeichnet (ai_generated=true,
- *      Badge im Room-JS). Fail-safe → bei KI-Fehler freundlicher Fallback,
- *      Chat bricht nie. Kurze Q&A-Historie derselben IP als Kontext.
+ *      Feldern). EU-AI-Act: ai_generated=true (Badge im Room-JS). Fail-safe
+ *      Fallback. Kurze Q&A-Historie derselben IP als Kontext.
  * v1.0 25.06.2026: Initial (Rate-Limit + Logging, Platzhalter-Antwort).
  *
  * Public (kein Auth) — daher striktes Limit + Laengenbegrenzung.
@@ -29,11 +31,13 @@ class WebinarChatController
 {
     private Database $db;
 
-    private const RATE_SECONDS = 15;   // min. Abstand zwischen Fragen (pro IP+Webinar)
-    private const DAILY_MAX    = 30;   // max. Fragen pro IP+Webinar und Tag
-    private const MAX_LEN      = 500;  // max. Zeichen pro Frage
-    private const AI_MAX_TOKENS = 320; // kurze Antwort (passt in answer-Spalte 2000)
-    private const FALLBACK     = 'Danke für deine Frage! Der Coach geht gleich im Webinar darauf ein. 🙌';
+    private const RATE_SECONDS  = 15;   // min. Abstand zwischen Fragen (pro IP+Webinar)
+    private const DAILY_MAX     = 30;   // max. Fragen pro IP+Webinar und Tag
+    private const MAX_LEN       = 500;  // max. Zeichen pro Frage
+    private const AI_MAX_TOKENS = 320;  // kurze Antwort (passt in answer-Spalte 2000)
+    private const NAME_MAX      = 40;   // max. Zeichen Teilnehmer-Name
+    private const SCRIPT_MAX     = 3000; // max. Zeichen Transkript-Kontext (Kostenschutz)
+    private const FALLBACK      = 'Danke für deine Frage! Der Coach geht gleich im Webinar darauf ein. 🙌';
 
     public function __construct()
     {
@@ -48,6 +52,20 @@ class WebinarChatController
             ?? '0.0.0.0';
         if (str_contains($ip, ',')) $ip = trim(explode(',', $ip)[0]);
         return substr($ip, 0, 45);
+    }
+
+    /** Teilnehmer-Name saeubern: nur Vorname, harmlose Zeichen, gekappt. */
+    private function cleanName(string $raw): string
+    {
+        $n = trim($raw);
+        if ($n === '') return '';
+        // nur erstes Wort (Vorname), Steuerzeichen + Sonderzeichen raus
+        $n = preg_replace('/[\x00-\x1F<>{}\[\]\\\\\/|@#%*=`~]+/u', ' ', $n);
+        $n = trim(preg_split('/\s+/', $n)[0] ?? '');
+        if (mb_strlen($n) > self::NAME_MAX) $n = mb_substr($n, 0, self::NAME_MAX);
+        // Platzhalter wie "Du"/"Gast" ignorieren
+        if (in_array(mb_strtolower($n), ['du', 'gast', 'guest', 'user', 'teilnehmer'], true)) return '';
+        return $n;
     }
 
     public function send(array $params = []): void
@@ -69,6 +87,7 @@ class WebinarChatController
         $msg = trim((string)($body['message'] ?? ''));
         if ($msg === '') { Response::error('Leere Nachricht.', 422); return; }
         if (mb_strlen($msg) > self::MAX_LEN) $msg = mb_substr($msg, 0, self::MAX_LEN);
+        $userName = $this->cleanName((string)($body['name'] ?? ''));
 
         $ip = $this->clientIp();
 
@@ -98,7 +117,7 @@ class WebinarChatController
         }
 
         $coachName = trim((string)($w->moderator_name ?? '')) ?: 'Coach';
-        $answer = $this->generateAnswer($w, $coachName, $ip, $msg);
+        $answer = $this->generateAnswer($w, $coachName, $userName, $ip, $msg);
 
         // Loggen (defensiv — Fehler beim Insert darf den Chat nicht brechen)
         try {
@@ -122,14 +141,15 @@ class WebinarChatController
      * Echte KI-Antwort via AiService. Fail-safe: jeder Fehler → Fallback-Text,
      * damit der Chat nie bricht und keine 500er an oeffentliche Teilnehmer gehen.
      */
-    private function generateAnswer(object $w, string $coachName, string $ip, string $msg): string
+    private function generateAnswer(object $w, string $coachName, string $userName, string $ip, string $msg): string
     {
         try {
             $wid = (int)$w->webapp_id;
             $ai = new AiService();
             $model = $ai->resolveModel($wid, 'coaching');
 
-            $system = $this->buildPersona($w, $coachName);
+            $script = $this->loadScript((int)$w->id);
+            $system = $this->buildPersona($w, $coachName, $userName, $script);
             $messages = $this->buildHistory((int)$w->id, $ip);
             $messages[] = ['role' => 'user', 'content' => $msg];
 
@@ -142,8 +162,25 @@ class WebinarChatController
         }
     }
 
-    /** Coach-Persona-System-Prompt aus Webinar-Feldern. */
-    private function buildPersona(object $w, string $coachName): string
+    /** Webinar-Skript als Wissensbasis (gekuerzt). Leer wenn keins vorhanden. */
+    private function loadScript(int $webinarId): string
+    {
+        try {
+            $row = $this->db->queryOne(
+                "SELECT script_text FROM webinar_scripts WHERE webinar_id = ? LIMIT 1",
+                [$webinarId]
+            );
+        } catch (\Throwable $e) {
+            return '';
+        }
+        $txt = trim((string)($row->script_text ?? ''));
+        if ($txt === '') return '';
+        if (mb_strlen($txt) > self::SCRIPT_MAX) $txt = mb_substr($txt, 0, self::SCRIPT_MAX) . ' …';
+        return $txt;
+    }
+
+    /** Coach-Persona-System-Prompt aus Webinar-Feldern (+ Name, + Skript). */
+    private function buildPersona(object $w, string $coachName, string $userName, string $script): string
     {
         $title = trim((string)($w->title ?? ''));
         $desc  = trim((string)($w->description ?? ''));
@@ -158,6 +195,17 @@ class WebinarChatController
             $p .= "Es gibt ein Angebot: \"{$offer}\"";
             if ($price > 0) $p .= ' (' . number_format($price, 2, ',', '.') . ' €)';
             $p .= ". Wenn die Frage dazu passt, weise freundlich und ohne Druck darauf hin.\n";
+        }
+        if ($userName !== '') {
+            $p .= "Der Teilnehmer heißt {$userName}. Sprich ihn natürlich beim Vornamen an, "
+                . "wenn es passt — aber nicht in jeder Nachricht.\n";
+        }
+        if ($script !== '') {
+            $p .= "\n--- Inhalt dieses Webinars (deine Wissensbasis) ---\n"
+                . $script
+                . "\n--- Ende Inhalt ---\n"
+                . "Beantworte Fragen bevorzugt auf Basis dieses Inhalts. Was hier nicht steht, "
+                . "erfindest du nicht — sag dann ehrlich, dass der Coach im Webinar darauf eingeht.\n";
         }
         $p .= "\nSo antwortest du:\n"
             . "- Auf Deutsch, Du-Form, freundlich und motivierend.\n"
