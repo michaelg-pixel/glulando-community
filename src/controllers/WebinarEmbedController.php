@@ -1,0 +1,259 @@
+<?php
+/**
+ * glulando.de — WebinarEmbedController v1.0
+ *
+ * API fuer das einbettbare Webinar-Anmeldeformular (webinar-embed.js).
+ * Erlaubt eigene Anmeldeseiten + Splittest (variant) + WhatsApp-Weg (DMChamp).
+ *
+ * Endpoints (api.php, public, CORS offen fuer Embed auf Fremdseiten):
+ *   GET  /api/v1/webinar-embed/{slug}            → config() Slots, Titel, WA-Link, mode
+ *   POST /api/v1/webinar-embed/{slug}/register   → register() E-Mail-Anmeldung
+ *   POST /api/v1/webinar-embed/{slug}/wa-click   → waClick() WhatsApp-Klick-Tracking
+ *
+ * Flow E-Mail: Anmeldung speichern → sofort Raum-Link zurueck (?reg=token).
+ *   Bestaetigungsmail im Hintergrund. Newsletter NUR bei Opt-in → consent_log
+ *   + AutoresponderService (DSGVO-getrennt vom Webinar-Zugang).
+ *
+ * v1.0 25.06.2026: Initial.
+ */
+
+namespace Glulando\Controllers;
+
+use Glulando\Core\Database;
+use Glulando\Services\AutoresponderService;
+use Glulando\Services\WebinarEmailService;
+
+class WebinarEmbedController
+{
+    private Database $db;
+
+    public function __construct()
+    {
+        $this->db = Database::getInstance();
+    }
+
+    /** CORS fuer Embed auf Fremd-Domains. */
+    private function cors(): void
+    {
+        header('Access-Control-Allow-Origin: *');
+        header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
+        header('Access-Control-Allow-Headers: Content-Type');
+        if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') { http_response_code(204); exit; }
+    }
+
+    private function json($data, int $code = 200): void
+    {
+        http_response_code($code);
+        header('Content-Type: application/json; charset=UTF-8');
+        echo json_encode($data, JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    private function loadWebinar(string $slug): ?object
+    {
+        return $this->db->queryOne(
+            "SELECT * FROM webinars WHERE slug = ? AND status != 'ended' LIMIT 1",
+            [$slug]
+        );
+    }
+
+    /** Naechste Termine aus evergreen_schedule berechnen (feste Slots + JIT). */
+    private function buildSlots(object $w): array
+    {
+        $slots = [];
+        $sched = [];
+        if (!empty($w->evergreen_schedule)) {
+            $d = json_decode($w->evergreen_schedule, true);
+            if (is_array($d)) $sched = $d;
+        }
+
+        $dayMap = ['sun'=>0,'mon'=>1,'tue'=>2,'wed'=>3,'thu'=>4,'fri'=>5,'sat'=>6];
+        $days = $sched['days'] ?? [];
+        $times = $sched['times'] ?? [];
+
+        // JIT: "naechster Start in X Min"
+        if (!empty($sched['jit']['enabled'])) {
+            $interval = max(5, (int)($sched['jit']['interval'] ?? 15));
+            $next = new \DateTime('now', new \DateTimeZone('Europe/Berlin'));
+            $min = (int)$next->format('i');
+            $add = $interval - ($min % $interval);
+            $next->modify("+{$add} minutes");
+            $next->setTime((int)$next->format('H'), (int)$next->format('i'), 0);
+            $slots[] = [
+                'type'  => 'jit',
+                'label' => 'Jetzt gleich — in ' . $add . ' Min (' . $next->format('H:i') . ' Uhr)',
+                'date'  => $next->format('Y-m-d'),
+                'time'  => $next->format('H:i'),
+            ];
+        }
+
+        // Feste Slots: naechste 7 Tage
+        if (!empty($days) && !empty($times)) {
+            $now = new \DateTime('now', new \DateTimeZone('Europe/Berlin'));
+            for ($i = 0; $i < 7 && count($slots) < 8; $i++) {
+                $day = (clone $now)->modify("+{$i} days");
+                $dow = (int)$day->format('w');
+                $dayKey = array_search($dow, $dayMap, true);
+                if ($dayKey === false || !in_array($dayKey, $days, true)) continue;
+                foreach ($times as $t) {
+                    [$h, $m] = array_pad(explode(':', $t), 2, '0');
+                    $slot = (clone $day)->setTime((int)$h, (int)$m, 0);
+                    if ($slot <= $now) continue;
+                    $weekdays = ['So','Mo','Di','Mi','Do','Fr','Sa'];
+                    $todayStr = ($i === 0) ? 'Heute' : (($i === 1) ? 'Morgen' : $weekdays[$dow] . '. ' . $slot->format('d.m.'));
+                    $slots[] = [
+                        'type'  => 'fixed',
+                        'label' => $todayStr . ' um ' . $slot->format('H:i') . ' Uhr',
+                        'date'  => $slot->format('Y-m-d'),
+                        'time'  => $slot->format('H:i'),
+                    ];
+                }
+            }
+        }
+
+        // Fallback: kein Schedule → sofort beitreten
+        if (empty($slots)) {
+            $slots[] = ['type' => 'now', 'label' => 'Sofort starten', 'date' => date('Y-m-d'), 'time' => date('H:i')];
+        }
+
+        return $slots;
+    }
+
+    /** GET config: Daten fuers Embed-Rendering. */
+    public function config(array $params): void
+    {
+        $this->cors();
+        $slug = preg_replace('/[^a-z0-9\-]/i', '', (string)($params['slug'] ?? ''));
+        $w = $this->loadWebinar($slug);
+        if (!$w) $this->json(['success' => false, 'message' => 'Webinar nicht gefunden'], 404);
+
+        $waUrl = trim((string)($w->whatsapp_optin_url ?? ''));
+        $mode = 'both';
+        if ($waUrl === '') $mode = 'email';
+
+        $this->json([
+            'success' => true,
+            'data' => [
+                'slug'         => $slug,
+                'title'        => $w->title,
+                'subtitle'     => $w->description ?? '',
+                'slots'        => $this->buildSlots($w),
+                'whatsapp_url' => $waUrl,
+                'mode'         => $mode,
+                'newsletter_label' => 'Ja, ich möchte zusätzlich den kostenlosen Newsletter erhalten (jederzeit abbestellbar).',
+            ],
+        ]);
+    }
+
+    /** POST register: E-Mail-Anmeldung. Gibt sofort Raum-Link zurueck. */
+    public function register(array $params): void
+    {
+        $this->cors();
+        $slug = preg_replace('/[^a-z0-9\-]/i', '', (string)($params['slug'] ?? ''));
+        $w = $this->loadWebinar($slug);
+        if (!$w) $this->json(['success' => false, 'message' => 'Webinar nicht gefunden'], 404);
+
+        $body = json_decode(file_get_contents('php://input'), true) ?: [];
+        $name  = trim((string)($body['name'] ?? ''));
+        $email = trim((string)($body['email'] ?? ''));
+        $date  = preg_replace('/[^0-9\-]/', '', (string)($body['date'] ?? ''));
+        $time  = preg_replace('/[^0-9:]/', '', (string)($body['time'] ?? ''));
+        $variant = substr(preg_replace('/[^a-zA-Z0-9_\-]/', '', (string)($body['variant'] ?? '')), 0, 20);
+        $datenschutz = !empty($body['datenschutz']);
+        $newsletter  = !empty($body['newsletter']);
+
+        if ($name === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            $this->json(['success' => false, 'message' => 'Bitte Name und gültige E-Mail angeben.'], 422);
+        }
+        if (!$datenschutz) {
+            $this->json(['success' => false, 'message' => 'Bitte stimme dem Datenschutz zu.'], 422);
+        }
+
+        $token = bin2hex(random_bytes(16));
+        $wid = (int)$w->webapp_id;
+
+        $this->db->insert(
+            "INSERT INTO webinar_registrations
+             (webinar_id, webapp_id, name, email, optin_token, token_expires_at,
+              confirmed, selected_date, selected_time, variant, newsletter_optin, source)
+             VALUES (?, ?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL 30 DAY), 1, ?, ?, ?, ?, 'email')",
+            [(int)$w->id, $wid, $name, $email, $token,
+             ($date ?: null), ($time ?: null), ($variant ?: null), $newsletter ? 1 : 0]
+        );
+
+        // Raum-Link (sofort rein). Host aus Tenant-Subdomain.
+        $roomUrl = $this->roomUrl($wid, $slug, $token);
+
+        // Hintergrund: Bestaetigungsmail + (optional) Newsletter-Opt-in
+        $this->afterRegister($w, $wid, $name, $email, $newsletter, $roomUrl);
+
+        $this->json([
+            'success' => true,
+            'data' => ['room_url' => $roomUrl, 'newsletter' => $newsletter],
+        ]);
+    }
+
+    /** POST wa-click: WhatsApp-Weg-Tracking (Splittest). */
+    public function waClick(array $params): void
+    {
+        $this->cors();
+        $slug = preg_replace('/[^a-z0-9\-]/i', '', (string)($params['slug'] ?? ''));
+        $w = $this->loadWebinar($slug);
+        if (!$w) $this->json(['success' => false], 404);
+
+        $body = json_decode(file_get_contents('php://input'), true) ?: [];
+        $variant = substr(preg_replace('/[^a-zA-Z0-9_\-]/', '', (string)($body['variant'] ?? '')), 0, 20);
+
+        // Klick als Lead-Signal protokollieren (source=whatsapp_click).
+        $this->db->insert(
+            "INSERT INTO webinar_registrations
+             (webinar_id, webapp_id, name, email, confirmed, variant, source)
+             VALUES (?, ?, 'WhatsApp-Klick', '', 0, ?, 'whatsapp_click')",
+            [(int)$w->id, (int)$w->webapp_id, ($variant ?: null)]
+        );
+
+        $this->json(['success' => true]);
+    }
+
+    /** Raum-URL je Tenant-Subdomain bauen. */
+    private function roomUrl(int $webappId, string $slug, string $token): string
+    {
+        $wa = $this->db->queryOne("SELECT subdomain FROM webapps WHERE id = ?", [$webappId]);
+        $sub = strtolower(trim((string)($wa->subdomain ?? '')));
+        $host = ($sub === '' || $sub === 'glulando' || $sub === 'www') ? 'glulando.de' : "{$sub}.glulando.de";
+        return "https://{$host}/webinarraum/{$slug}/live?reg={$token}";
+    }
+
+    /** Bestaetigungsmail + Newsletter-Opt-in (fail-silent). */
+    private function afterRegister(object $w, int $webappId, string $name, string $email, bool $newsletter, string $roomUrl): void
+    {
+        // Webinar-Bestaetigungsmail (transaktional) via bestehenden Service.
+        // onConfirm() verschickt "Du bist dabei"-Mail mit Live-Link + taggt
+        // den Autoresponder webinar-bezogen (nicht Newsletter).
+        try {
+            if (class_exists('\\Glulando\\Services\\WebinarEmailService')) {
+                (new WebinarEmailService())->onConfirm($webappId, (int)$w->id, $email, $name);
+            }
+        } catch (\Throwable $e) {
+            error_log('[WebinarEmbed] confirm mail failed: ' . $e->getMessage());
+        }
+
+        // Newsletter NUR bei Opt-in: consent_log + Autoresponder
+        if ($newsletter) {
+            try {
+                $ip = $_SERVER['REMOTE_ADDR'] ?? '';
+                $ua = mb_substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 500);
+                $this->db->insert(
+                    "INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent)
+                     VALUES (0, 0, 'marketing_email', '1.0', 'accepted', ?, ?)",
+                    [$ip, $ua]
+                );
+                if (class_exists('\\Glulando\\Services\\AutoresponderService')) {
+                    (new AutoresponderService())->subscribe($webappId, $email, $name);
+                }
+            } catch (\Throwable $e) {
+                error_log('[WebinarEmbed] newsletter optin failed: ' . $e->getMessage());
+            }
+        }
+    }
+}
