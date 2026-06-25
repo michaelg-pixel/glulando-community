@@ -1,5 +1,9 @@
 /**
- * glulando.de — Webinar-Room v1.1
+ * glulando.de — Webinar-Room v1.2
+ * v1.2 25.06.2026: Robustheit — (1) YouTube-Fallback: initStart() laeuft nach
+ *      4s auch ohne onReady (Embedding-Sperre/Adblock blockiert sonst Countdown
+ *      + Chats). (2) Warteraum-Chats bei grossem Vorlauf gestaffelt ab Aufruf
+ *      zeigen (sofort lebendig). startInitDone-Guard gegen Doppelstart.
  * v1.1 25.06.2026: + Warteraum-Slideshow, Wartemusik (User-Geste), Fake-Chat
  *      schon im Warteraum (negative show_at_second). Slideshow/Musik enden bei
  *      Video-Start (fadeOut).
@@ -119,17 +123,41 @@
     }, 120);
   }
 
-  // ── Fake-Chat schon im Warteraum (negative show_at_second erlaubt) ─
+  // ── Fake-Chat im Warteraum (negative show_at_second) ────────────
+  // Robust: Sind die Pre-Start-Chats relativ zum echten Slot-Start noch weit
+  // weg (grosser Vorlauf), werden sie gestaffelt ab Seitenaufruf gezeigt, damit
+  // der Warteraum sofort lebendig wirkt (EverWebinar-Verhalten).
   var waitingChatStarted = false;
   function startWaitingChat(start) {
     if (waitingChatStarted || !D.fakeChats) return;
     waitingChatStarted = true;
+    var pre = D.fakeChats.filter(function (c) { return c.at < 0; });
+    if (!pre.length) return;
+    pre.sort(function (a, b) { return a.at - b.at; }); // -180,-120,-60,-30
+
     var startMs = start.getTime();
-    D.fakeChats.forEach(function (c) {
-      if (c.at >= 0) return; // nur Pre-Start-Nachrichten (negativ) hier
+    var now = Date.now();
+    // Frühester Pre-Chat relativ zum Start (z.B. -180 → 180s vor Start)
+    var earliestLeadMs = Math.abs(pre[0].at) * 1000;
+    var untilStart = startMs - now;
+
+    // Wenn der Start weiter weg ist als der natuerliche Vorlauf (+kleiner Puffer),
+    // staffeln wir die Pre-Chats ab jetzt ueber ~die naechsten Minuten.
+    if (untilStart > earliestLeadMs + 5000) {
+      var span = Math.min(earliestLeadMs, 180000); // max 3 Min Fenster
+      var n = pre.length;
+      pre.forEach(function (c, i) {
+        var delay = Math.round((i + 1) / (n + 1) * span);
+        setTimeout(function () { addMsg(c.name, c.message, ''); }, delay);
+      });
+      return;
+    }
+
+    // Sonst: relativ zum echten Slot-Start einplanen.
+    pre.forEach(function (c) {
       var showAt = startMs + (c.at * 1000); // at negativ → vor Start
       var delay = showAt - Date.now();
-      if (delay < -5000) return;
+      if (delay < -5000) { addMsg(c.name, c.message, ''); return; }
       if (delay < 0) { addMsg(c.name, c.message, ''); return; }
       setTimeout(function () { addMsg(c.name, c.message, ''); }, delay);
     });
@@ -151,8 +179,8 @@
           if (Math.abs(video.currentTime - t) > 2) video.currentTime = t;
         });
       }
-    } else if (D.videoType === 'youtube' && ytPlayer) {
-      ytPlayer.seekTo(offset, true); ytPlayer.playVideo();
+    } else if (D.videoType === 'youtube' && ytPlayer && ytPlayer.seekTo) {
+      try { ytPlayer.seekTo(offset, true); ytPlayer.playVideo(); } catch (e) {}
     } else {
       // bunny/vimeo iframe: autoplay laeuft, Offset nicht praezise steuerbar → akzeptiert
     }
@@ -165,8 +193,13 @@
     return info.live ? (info.offset || 0) : 0;
   }
 
-  // ── Join-Overlay (iOS Autoplay) ─────────────────────────────────
+  // ── Start-Logik (unabhaengig vom Player-Ready) ──────────────────
+  // WICHTIG: initStart entscheidet Warteraum vs. Live und startet Chats/Countdown.
+  // Es darf NICHT vom YouTube-onReady abhaengen (Embedding kann blockiert sein).
+  var startInitDone = false;
   function initStart() {
+    if (startInitDone) return;
+    startInitDone = true;
     var info = slotInfo();
     if (!info.live) { runCountdown(info.start); return; }
     if (join) {
@@ -182,16 +215,21 @@
     var tag = document.createElement('script'); tag.src = 'https://www.youtube.com/iframe_api';
     document.head.appendChild(tag);
     window.onYouTubeIframeAPIReady = function () {
-      ytPlayer = new YT.Player('glVideo', {
-        videoId: ytId,
-        playerVars: { autoplay: 0, controls: 0, modestbranding: 1, rel: 0, disablekb: 1, fs: 0, iv_load_policy: 3, playsinline: 1 },
-        events: { onReady: initStart, onStateChange: ytGuard }
-      });
+      try {
+        ytPlayer = new YT.Player('glVideo', {
+          videoId: ytId,
+          playerVars: { autoplay: 0, controls: 0, modestbranding: 1, rel: 0, disablekb: 1, fs: 0, iv_load_policy: 3, playsinline: 1 },
+          events: { onReady: initStart, onStateChange: ytGuard }
+        });
+      } catch (e) { initStart(); }
     };
+    // Fallback: Wenn die YT-API/Embedding nicht laedt, trotzdem starten
+    // (Countdown + Chats laufen unabhaengig vom Player).
+    setTimeout(initStart, 4000);
     // Seek-Block fuer YT im Live-Modus
     function ytGuard(ev) {
       if (D.mode !== 'live' || !started) return;
-      if (ev.data === YT.PlayerState.PAUSED) ytPlayer.playVideo();
+      if (ev.data === YT.PlayerState.PAUSED && ytPlayer.playVideo) ytPlayer.playVideo();
     }
     setInterval(function () {
       if (D.mode !== 'live' || !started || !ytPlayer || !ytPlayer.getCurrentTime) return;
