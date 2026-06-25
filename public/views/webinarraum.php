@@ -1,8 +1,10 @@
 <?php
 /**
- * glulando.de — Webinarraum View v2.1
+ * glulando.de — Webinarraum View v2.2
  * Erwartet: $webinarVar (object), $regVar (object|null), $modeVar ('live'|'replay'),
  *           $scheduleVar (array), $fakeChatsVar (array)
+ * v2.2 25.06.2026: Animierter Join-Button (EverWebinar-Stil) — pulsierender
+ *      Glow + durchlaufender Shine-Sweep + kreisrundes Play-Icon mit Ping-Ring.
  * v2.1 25.06.2026: + Moderator-Bild (Header), Warteraum-Slideshow (mit Countdown
  *      drueber), Wartemusik. Fake-Chat laeuft schon im Warteraum (negative
  *      show_at_second). Felder: moderator_image_url/name, waiting_slides (JSON),
@@ -133,8 +135,22 @@ $roomJson = htmlspecialchars(json_encode($roomData, JSON_UNESCAPED_UNICODE | JSO
   /* Join-Overlay (iOS Autoplay-Fix) */
   .gl-wr-join{position:absolute;inset:0;z-index:9;display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(255,255,255,.94);backdrop-filter:blur(4px);text-align:center;padding:24px;cursor:pointer}
   .gl-wr-join h2{font-size:21px;margin:0 0 6px;color:var(--gl-text);font-weight:800}
-  .gl-wr-join p{font-size:13.5px;color:var(--gl-muted);margin:0 0 20px;max-width:300px}
-  .gl-wr-joinbtn{background:linear-gradient(135deg,var(--gl-green2),var(--gl-green));color:#fff;border:0;padding:15px 34px;border-radius:50px;font-size:16px;font-weight:800;cursor:pointer;box-shadow:0 8px 24px -6px rgba(16,185,129,.5)}
+  .gl-wr-join p{font-size:13.5px;color:var(--gl-muted);margin:0 0 22px;max-width:300px}
+  /* Animierter Join-Button (EverWebinar-Stil): Glow-Puls + Shine-Sweep + Play-Icon */
+  .gl-wr-joinbtn{position:relative;display:inline-flex;align-items:center;gap:12px;background:linear-gradient(135deg,var(--gl-green2),var(--gl-green));color:#fff;border:0;padding:16px 36px 16px 22px;border-radius:50px;font-size:17px;font-weight:800;cursor:pointer;overflow:hidden;box-shadow:0 8px 24px -6px rgba(16,185,129,.5);animation:glJoinPulse 2s ease-in-out infinite}
+  .gl-wr-joinbtn:hover{transform:translateY(-1px)}
+  .gl-wr-joinbtn:active{transform:translateY(1px)}
+  /* Shine-Sweep, der durchlaeuft ("roedelt") */
+  .gl-wr-joinbtn::after{content:"";position:absolute;top:0;left:-60%;width:50%;height:100%;background:linear-gradient(110deg,transparent,rgba(255,255,255,.55),transparent);transform:skewX(-18deg);animation:glJoinShine 2.6s ease-in-out infinite}
+  /* Kreisrundes Play-Icon mit Ping-Ring */
+  .gl-wr-joinbtn .ic{position:relative;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:50%;background:rgba(255,255,255,.22);flex-shrink:0}
+  .gl-wr-joinbtn .ic svg{width:14px;height:14px;margin-left:2px;fill:#fff}
+  .gl-wr-joinbtn .ic::before{content:"";position:absolute;inset:0;border-radius:50%;border:2px solid rgba(255,255,255,.6);animation:glJoinPing 2s ease-out infinite}
+  .gl-wr-joinbtn .lbl{position:relative;z-index:1}
+  @keyframes glJoinPulse{0%,100%{box-shadow:0 8px 24px -6px rgba(16,185,129,.45),0 0 0 0 rgba(16,185,129,.45)}50%{box-shadow:0 10px 30px -6px rgba(16,185,129,.6),0 0 0 14px rgba(16,185,129,0)}}
+  @keyframes glJoinShine{0%{left:-60%}55%,100%{left:130%}}
+  @keyframes glJoinPing{0%{transform:scale(1);opacity:.8}80%,100%{transform:scale(1.7);opacity:0}}
+  @media(prefers-reduced-motion:reduce){.gl-wr-joinbtn,.gl-wr-joinbtn::after,.gl-wr-joinbtn .ic::before{animation:none}}
   /* CTA */
   .gl-wr-cta{display:none;background:linear-gradient(135deg,var(--gl-green2),var(--gl-green));border-radius:16px;padding:20px;text-align:center;animation:glSlide .5s ease;box-shadow:0 10px 28px -10px rgba(16,185,129,.5)}
   .gl-wr-cta .t{color:#fff;font-weight:800;font-size:17px;margin-bottom:6px}
@@ -216,7 +232,10 @@ $roomJson = htmlspecialchars(json_encode($roomData, JSON_UNESCAPED_UNICODE | JSO
         <div class="gl-wr-join" id="glJoin">
           <h2>👋 <?= $regName ? 'Willkommen, ' . $regName . '!' : 'Willkommen!' ?></h2>
           <p>Klicke, um dem Webinar beizutreten – mit Ton.</p>
-          <button class="gl-wr-joinbtn">▶ Jetzt beitreten</button>
+          <button class="gl-wr-joinbtn">
+            <span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></span>
+            <span class="lbl">Jetzt beitreten</span>
+          </button>
         </div>
         <?php endif; ?>
       </div>
