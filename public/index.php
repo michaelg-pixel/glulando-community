@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Application Entry Point v3.36
+ * glulando.de — Application Entry Point v3.37
+ * v3.37 25.06.2026: + Mitglied-To-Do-Board: GET /mitglied/todos (Kanban-View),
+ *         POST /mitglied/todos (anlegen), PATCH|DELETE /mitglied/todos/{id}
+ *         (Status/Titel/Sortierung bzw. loeschen). JSON-CRUD via
+ *         PlatformMemberAreaController (todoBoard/Create/Update/Delete).
+ *         Eingefuegt im Mitglied-Block VOR /kurs/{slug}. Tabelle member_todos.
  * v3.36 25.06.2026: Mitglied-Kurs-Routing umgestellt: /mitglied/kurs/{slug}
  *         ist jetzt die KURS-UEBERSICHT (courseOverview, Module/Lektionen mit
  *         Fortschrittsringen + Coach-Sidebar). Der Player liegt unter
@@ -327,19 +332,38 @@ if ($host === 'glulando.de' || $host === 'www.glulando.de') {
 }
 
 // ══════════════════════════════════════════════════════════════════
-// v3.30–v3.36 — MITGLIEDERBEREICH (nur Marketing-Domain glulando.de)
+// v3.30–v3.37 — MITGLIEDERBEREICH (nur Marketing-Domain glulando.de)
 // Tenant-loser Login + Kursbereich fuer DS24-Marktplatz-Kaeufer ohne
 // Community. Delegiert komplett an PlatformMemberAreaController (SSR).
 // Liegt im Marketing-Host-Block (host-fest), daher vor Tenant-Resolution.
-// Reihenfolge: lektion/{id}/complete (POST) -> /info -> /lernen/{id} ->
-// /lernen -> Uebersicht ({slug}) -> /kurse -> /logout -> Passwort-Reset
-// (exakt) -> POST /login -> GET /mitglied (spezifisch vor allgemein).
+// Reihenfolge: lektion/{id}/complete (POST) -> todos/{id} -> todos ->
+// /info -> /lernen/{id} -> /lernen -> Uebersicht ({slug}) -> /kurse ->
+// /logout -> Passwort-Reset (exakt) -> POST /login -> GET /mitglied.
 // ══════════════════════════════════════════════════════════════════
 if ($host === 'glulando.de' || $host === 'www.glulando.de') {
     if (preg_match('#^/mitglied/lektion/([0-9]+)/complete$#', $path, $mL)
         && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         try { (new \Glulando\Controllers\PlatformMemberAreaController())->markLesson((int)$mL[1]); exit; }
         catch (\Throwable $e) { error_log('[Mitglied markLesson] ' . $e->getMessage()); }
+    }
+    // v3.37: To-Do-Board — /todos/{id} (PATCH/DELETE) zuerst, dann /todos (GET/POST)
+    if (preg_match('#^/mitglied/todos/([0-9]+)$#', $path, $mTd)) {
+        $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+        try {
+            $ctrl = new \Glulando\Controllers\PlatformMemberAreaController();
+            if ($method === 'DELETE') { $ctrl->todoDelete((int)$mTd[1]); }
+            else { $ctrl->todoUpdate((int)$mTd[1]); } // PATCH/POST
+            exit;
+        } catch (\Throwable $e) { error_log('[Mitglied todoUpdate] ' . $e->getMessage()); }
+    }
+    if ($path === '/mitglied/todos') {
+        $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+        try {
+            $ctrl = new \Glulando\Controllers\PlatformMemberAreaController();
+            if ($method === 'POST') { $ctrl->todoCreate(); }
+            else { $ctrl->todoBoard(); }
+            exit;
+        } catch (\Throwable $e) { error_log('[Mitglied todos] ' . $e->getMessage()); }
     }
     if (preg_match('#^/mitglied/kurs/([a-z0-9][a-z0-9\-]{0,200})/info$#i', $path, $mI)) {
         try { (new \Glulando\Controllers\PlatformMemberAreaController())->courseInfo(strtolower($mI[1])); exit; }
