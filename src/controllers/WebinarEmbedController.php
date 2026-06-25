@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — WebinarEmbedController v1.1
+ * glulando.de — WebinarEmbedController v1.2
  *
  * API fuer das einbettbare Webinar-Anmeldeformular (webinar-embed.js).
  * Erlaubt eigene Anmeldeseiten + Splittest (variant) + WhatsApp-Weg (DMChamp).
@@ -11,9 +11,15 @@
  *   POST /api/v1/webinar-embed/{slug}/wa-click   → waClick() WhatsApp-Klick-Tracking
  *
  * Flow E-Mail: Anmeldung speichern → sofort Raum-Link zurueck (?reg=token).
- *   Bestaetigungsmail im Hintergrund. Newsletter NUR bei Opt-in → consent_log
+ *   Bestaetigungsmail + Newsletter laufen NACH der Response im Hintergrund
+ *   (fastcgi_finish_request), damit langsame Mail-/Autoresponder-Calls den
+ *   Browser-fetch nicht blockieren. Newsletter NUR bei Opt-in → consent_log
  *   + AutoresponderService (DSGVO-getrennt vom Webinar-Zugang).
  *
+ * v1.2 25.06.2026: FIX "Verbindung fehlgeschlagen" — afterRegister() lief
+ *      synchron VOR der JSON-Antwort; blockierender Mailjet-/Autoresponder-
+ *      Call liess den fetch im Browser ins Timeout laufen. Jetzt: Response
+ *      flushen → fastcgi_finish_request() → Mails im Hintergrund.
  * v1.1 25.06.2026: buildSlots() nutzt pro-Tag-Slots (schedule.slots{mon:[...]})
  *      + show_days_ahead (0..7). Alt-Format days[]+times[] bleibt Fallback.
  * v1.0 25.06.2026: Initial.
@@ -43,12 +49,34 @@ class WebinarEmbedController
         if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') { http_response_code(204); exit; }
     }
 
+    /** JSON senden + Request beenden. */
     private function json($data, int $code = 200): void
     {
         http_response_code($code);
         header('Content-Type: application/json; charset=UTF-8');
         echo json_encode($data, JSON_UNESCAPED_UNICODE);
         exit;
+    }
+
+    /**
+     * JSON senden, Verbindung zum Browser schliessen, ABER PHP weiterlaufen
+     * lassen (fuer Background-Tasks wie Mailversand). Kein exit.
+     */
+    private function jsonFlush($data, int $code = 200): void
+    {
+        http_response_code($code);
+        header('Content-Type: application/json; charset=UTF-8');
+        header('Connection: close');
+        $payload = json_encode($data, JSON_UNESCAPED_UNICODE);
+        header('Content-Length: ' . strlen($payload));
+        echo $payload;
+        if (function_exists('fastcgi_finish_request')) {
+            fastcgi_finish_request();
+        } else {
+            // Fallback ohne FPM: Output-Buffer leeren.
+            while (ob_get_level() > 0) { @ob_end_flush(); }
+            @flush();
+        }
     }
 
     private function loadWebinar(string $slug): ?object
@@ -188,25 +216,32 @@ class WebinarEmbedController
         $token = bin2hex(random_bytes(16));
         $wid = (int)$w->webapp_id;
 
-        $this->db->insert(
-            "INSERT INTO webinar_registrations
-             (webinar_id, webapp_id, name, email, optin_token, token_expires_at,
-              confirmed, selected_date, selected_time, variant, newsletter_optin, source)
-             VALUES (?, ?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL 30 DAY), 1, ?, ?, ?, ?, 'email')",
-            [(int)$w->id, $wid, $name, $email, $token,
-             ($date ?: null), ($time ?: null), ($variant ?: null), $newsletter ? 1 : 0]
-        );
+        try {
+            $this->db->insert(
+                "INSERT INTO webinar_registrations
+                 (webinar_id, webapp_id, name, email, optin_token, token_expires_at,
+                  confirmed, selected_date, selected_time, variant, newsletter_optin, source)
+                 VALUES (?, ?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL 30 DAY), 1, ?, ?, ?, ?, 'email')",
+                [(int)$w->id, $wid, $name, $email, $token,
+                 ($date ?: null), ($time ?: null), ($variant ?: null), $newsletter ? 1 : 0]
+            );
+        } catch (\Throwable $e) {
+            error_log('[WebinarEmbed] register insert failed: ' . $e->getMessage());
+            $this->json(['success' => false, 'message' => 'Anmeldung konnte nicht gespeichert werden. Bitte erneut versuchen.'], 500);
+        }
 
         // Raum-Link (sofort rein). Host aus Tenant-Subdomain.
         $roomUrl = $this->roomUrl($wid, $slug, $token);
 
-        // Hintergrund: Bestaetigungsmail + (optional) Newsletter-Opt-in
-        $this->afterRegister($w, $wid, $name, $email, $newsletter, $roomUrl);
-
-        $this->json([
+        // 1) Response SOFORT raus + Verbindung schliessen (Browser leitet weiter).
+        $this->jsonFlush([
             'success' => true,
             'data' => ['room_url' => $roomUrl, 'newsletter' => $newsletter],
         ]);
+
+        // 2) Erst JETZT die langsamen Tasks (Mailjet, Autoresponder) — blockt
+        //    den Browser nicht mehr. Fehler bleiben fail-silent im Log.
+        $this->afterRegister($w, $wid, $name, $email, $newsletter);
     }
 
     /** POST wa-click: WhatsApp-Weg-Tracking (Splittest). */
@@ -221,12 +256,16 @@ class WebinarEmbedController
         $variant = substr(preg_replace('/[^a-zA-Z0-9_\-]/', '', (string)($body['variant'] ?? '')), 0, 20);
 
         // Klick als Lead-Signal protokollieren (source=whatsapp_click).
-        $this->db->insert(
-            "INSERT INTO webinar_registrations
-             (webinar_id, webapp_id, name, email, confirmed, variant, source)
-             VALUES (?, ?, 'WhatsApp-Klick', '', 0, ?, 'whatsapp_click')",
-            [(int)$w->id, (int)$w->webapp_id, ($variant ?: null)]
-        );
+        try {
+            $this->db->insert(
+                "INSERT INTO webinar_registrations
+                 (webinar_id, webapp_id, name, email, confirmed, variant, source)
+                 VALUES (?, ?, 'WhatsApp-Klick', '', 0, ?, 'whatsapp_click')",
+                [(int)$w->id, (int)$w->webapp_id, ($variant ?: null)]
+            );
+        } catch (\Throwable $e) {
+            error_log('[WebinarEmbed] wa-click insert failed: ' . $e->getMessage());
+        }
 
         $this->json(['success' => true]);
     }
@@ -240,12 +279,13 @@ class WebinarEmbedController
         return "https://{$host}/webinarraum/{$slug}/live?reg={$token}";
     }
 
-    /** Bestaetigungsmail + Newsletter-Opt-in (fail-silent). */
-    private function afterRegister(object $w, int $webappId, string $name, string $email, bool $newsletter, string $roomUrl): void
+    /**
+     * Bestaetigungsmail + Newsletter-Opt-in (fail-silent).
+     * Laeuft NACH der Response (Hintergrund) — darf nichts mehr ausgeben.
+     */
+    private function afterRegister(object $w, int $webappId, string $name, string $email, bool $newsletter): void
     {
         // Webinar-Bestaetigungsmail (transaktional) via bestehenden Service.
-        // onConfirm() verschickt "Du bist dabei"-Mail mit Live-Link + taggt
-        // den Autoresponder webinar-bezogen (nicht Newsletter).
         try {
             if (class_exists('\\Glulando\\Services\\WebinarEmailService')) {
                 (new WebinarEmailService())->onConfirm($webappId, (int)$w->id, $email, $name);
