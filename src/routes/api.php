@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Route Loader v10.27 (Lite)
+ * glulando.de — Route Loader v10.28 (Lite)
+ * v10.28 25.06.2026: + routes-webinar-embed.php (public Embed-API fuer
+ *         einbettbare Webinar-Anmeldeformulare auf eigenen Landeseiten:
+ *         GET config, POST register, POST wa-click). Splittest + WhatsApp.
  * v10.27 15.06.2026: + routes-admin-bunny-upload.php (Admin laedt Kurs-Videos
  *         direkt zu Bunny hoch; TUS-Signatur-Endpoint fuer Direct-Upload).
  * v10.26 15.06.2026: + routes-video-heartbeat.php (Member meldet Watch-Sekunden
@@ -63,6 +66,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-certificate-public.php')($router);
     (require $dir . '/routes-resources.php')($router);
     (require $dir . '/routes-seo-lead.php')($router); // v10.24
+    (require $dir . '/routes-webinar-embed.php')($router); // v10.28
 
     // === STATISCHE POST-ROUTEN ===
     (require $dir . '/routes-post-boost.php')($router);
