@@ -1,10 +1,12 @@
 <?php
 /**
- * glulando.de — Mitgliederbereich: Kurs-Verkaufsseite (SSR) v1.0
+ * glulando.de — Mitgliederbereich: Kurs-Verkaufsseite (SSR) v1.1
  * Mini-Salespage fuer noch nicht gekaufte Kurse (Upsell aus der Kursliste).
  * Erwartet im Scope: $user, $course (->title, ->slug, ->description,
  *   ->sales_headline, ->thumbnail_url, ->price), $lesson_count (int),
  *   $bullets (string[]), $checkout_url (string, DS24).
+ *
+ * v1.1: Preis zeigt jetzt immer "zzgl. MwSt." an (B2B-Netto-Ausweisung).
  */
 $bullets = $bullets ?? [];
 $lesson_count = (int)($lesson_count ?? 0);
@@ -44,6 +46,7 @@ h1{font-size:22px;line-height:1.25;margin-bottom:8px}
 .bl li .ck{flex-shrink:0;font-weight:900;color:#16a34a}
 .buybox{background:linear-gradient(135deg,#4f46e5,#7c3aed);color:#fff;border-radius:var(--r);padding:22px;margin:20px 0;box-shadow:0 10px 30px rgba(79,70,229,.25)}
 .buybox .price{font-size:30px;font-weight:900;line-height:1}
+.buybox .vat{font-size:13px;color:rgba(255,255,255,.85);margin-top:4px}
 .buybox .pnote{font-size:13px;color:rgba(255,255,255,.85);margin:6px 0 16px}
 .buybox a{display:block;text-align:center;background:#fff;color:var(--pc);font-weight:800;font-size:16px;padding:15px 20px;border-radius:11px}
 .buybox a:hover{background:#f1f1ff}
@@ -89,6 +92,7 @@ h1{font-size:22px;line-height:1.25;margin-bottom:8px}
 
   <section class="buybox">
     <div class="price"><?= $priceFmt ?>&nbsp;&euro;</div>
+    <div class="vat">zzgl. MwSt.</div>
     <div class="pnote">Einmalig &middot; lebenslanger Zugang</div>
     <a href="<?= mb_esc($checkout_url) ?>">Jetzt freischalten &rarr;</a>
     <p class="micro">Sichere Zahlung &uuml;ber Digistore24 &middot; sofort verf&uuml;gbar</p>
