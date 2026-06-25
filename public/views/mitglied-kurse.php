@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Mitgliederbereich: Kursliste (SSR) v2.0
+ * glulando.de — Mitgliederbereich: Kursliste (SSR) v2.1
+ * v2.1: "Weitere Kurse" unterscheidet jetzt GRATIS- und Kauf-Kurse. Gratis
+ *       (is_free): "Gratis"-Preis + "Kostenlos freischalten"-Button als
+ *       POST-Form auf /mitglied/kurs/{slug}/freischalten. Kauf-Kurse wie
+ *       bisher (Preis + "Mehr erfahren" -> /info).
  * v2.0: Redesign passend zu Uebersicht/Player (Pastell-Gradient). Fortsetzen-
  *       Hero ($continue), "Alle Kurse" mit Fortschrittsringen + Grid/Listen-
  *       Toggle, To-Do-Board-Link in Topbar. "Weitere Kurse" + Community-Bonus
@@ -98,9 +102,13 @@ h1{font-size:22px;font-weight:800;padding:8px 0 2px}
 .mcard .mmeta{font-size:12.5px;color:var(--mute);margin-bottom:10px}
 .price-row{margin-top:auto;display:flex;align-items:baseline;gap:6px;margin-bottom:10px}
 .price-row .p{font-size:19px;font-weight:900}
+.price-row .p.free{color:#16a34a}
 .price-row .pn{font-size:12px;color:var(--mute)}
-.mbtn{display:block;text-align:center;background:#fff;color:var(--pc);border:1.5px solid var(--pc);font-weight:700;font-size:14.5px;padding:11px;border-radius:10px}
+.mbtn{display:block;width:100%;text-align:center;background:#fff;color:var(--pc);border:1.5px solid var(--pc);font-weight:700;font-size:14.5px;padding:11px;border-radius:10px;cursor:pointer}
 .mbtn:hover{background:#f1f1ff}
+.mbtn.free{background:linear-gradient(135deg,#16a34a,#15803d);color:#fff;border-color:transparent}
+.mbtn.free:hover{filter:brightness(1.05)}
+.mform{margin-top:auto}
 /* Bonus */
 .bonus{background:linear-gradient(135deg,#4f46e5,#7c3aed);color:#fff;border-radius:var(--r);padding:22px;margin:28px 0;box-shadow:0 10px 30px rgba(79,70,229,.25)}
 .bonus .tag{display:inline-block;background:rgba(255,255,255,.18);color:#fff;font-size:11px;font-weight:800;letter-spacing:.5px;text-transform:uppercase;padding:4px 10px;border-radius:20px;margin-bottom:10px}
@@ -189,7 +197,10 @@ h1{font-size:22px;font-weight:800;padding:8px 0 2px}
     <p class="sec-sub">Bau auf deinem Wissen auf &mdash; diese Kurse passen perfekt dazu.</p>
     <div class="more">
       <?php foreach ($moreCourses as $m): ?>
-        <?php $priceFmt = number_format((float)($m->price ?? 0), 2, ',', '.'); ?>
+        <?php
+          $isFree = !empty($m->is_free);
+          $priceFmt = number_format((float)($m->price ?? 0), 2, ',', '.');
+        ?>
         <div class="mcard">
           <?php if (!empty($m->thumbnail_url)): ?>
             <img class="mt" src="<?= mb_esc($m->thumbnail_url) ?>" alt="" loading="lazy">
@@ -199,11 +210,21 @@ h1{font-size:22px;font-weight:800;padding:8px 0 2px}
           <div class="mbody">
             <div class="mtitle"><?= mb_esc($m->title) ?></div>
             <div class="mmeta"><?= (int)($m->lesson_count ?? 0) ?> Lektionen</div>
-            <div class="price-row">
-              <span class="p"><?= $priceFmt ?>&nbsp;&euro;</span>
-              <span class="pn">einmalig</span>
-            </div>
-            <a class="mbtn" href="/mitglied/kurs/<?= rawurlencode((string)$m->slug) ?>/info">Mehr erfahren</a>
+            <?php if ($isFree): ?>
+              <div class="price-row">
+                <span class="p free">Gratis</span>
+                <span class="pn">kostenlos freischalten</span>
+              </div>
+              <form class="mform" method="post" action="/mitglied/kurs/<?= rawurlencode((string)$m->slug) ?>/freischalten">
+                <button type="submit" class="mbtn free">Kostenlos freischalten &rarr;</button>
+              </form>
+            <?php else: ?>
+              <div class="price-row">
+                <span class="p"><?= $priceFmt ?>&nbsp;&euro;</span>
+                <span class="pn">einmalig</span>
+              </div>
+              <a class="mbtn" href="/mitglied/kurs/<?= rawurlencode((string)$m->slug) ?>/info">Mehr erfahren</a>
+            <?php endif; ?>
           </div>
         </div>
       <?php endforeach; ?>
