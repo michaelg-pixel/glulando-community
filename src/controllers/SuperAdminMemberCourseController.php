@@ -1,17 +1,18 @@
 <?php
 /**
- * glulando.de — SuperAdminMemberCourseController v1.0 (2026-06-25)
+ * glulando.de — SuperAdminMemberCourseController v1.1 (2026-06-25)
  *
  * SuperAdmin-Verwaltung der Mitglieder-Kurse (tenant-loser /mitglied-Bereich
  * auf glulando.de). Arbeitet auf der GELEBTEN `courses`-Tabelle, fest auf der
- * Master-Webapp (webapp_id = 1, subdomain 'community'). Das ist DASSELBE
- * Datenmodell, das PlatformMemberAreaController + CourseThankYouController +
- * CoursePaymentService konsumieren — keine neue Tabelle, kein platform_courses.
+ * Master-Webapp (webapp_id = 1) UND gefiltert auf audience='mitglied'. Damit
+ * sind Community-Kurse (audience='community') und Mitglieder-Kurse sauber
+ * getrennt — beide liegen physisch auf webapp_id=1, aber nur 'mitglied'
+ * erscheint hier und unter /mitglied.
  *
- * Spiegelt AdminCourseController (Kurs/Modul/Lektion CRUD), aber:
- *  - webapp_id IMMER 1 (statt $GLOBALS['webapp_id'])
- *  - kein Feature-Gate (SuperAdmin darf immer)
- *  - Auth/Gate via RoleMiddleware::superadmin() (in der Route)
+ * v1.1: + audience-Trennung (community vs mitglied) — alle Queries gefiltert,
+ *       create setzt audience='mitglied'. + Cover-Generierung (3D-Box +
+ *       KI-Hintergrund) via CourseBoxCoverService + AiCoverGeneratorService.
+ * v1.0: Initial CRUD (Kurs/Modul/Lektion).
  *
  * Routen: /api/v1/superadmin/member-courses/*
  */
@@ -20,11 +21,16 @@ namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
+use Glulando\Services\CourseBoxCoverService;
+use Glulando\Services\AiCoverGeneratorService;
 
 class SuperAdminMemberCourseController
 {
     private Database $db;
-    private const WID = 1; // Master-Webapp (community.glulando.de) = /mitglied-Quelle
+    private const WID = 1;                 // Master-Webapp (community.glulando.de)
+    private const AUDIENCE = 'mitglied';   // nur Mitglieder-Kurse, nie Community-Kurse
+
+    private const AI_STYLES_RANDOM = ['minimal', 'editorial', 'modern_tech', 'elegant', 'vibrant', 'natural'];
 
     public function __construct()
     {
@@ -46,9 +52,9 @@ class SuperAdminMemberCourseController
                     (SELECT COUNT(*) FROM course_modules WHERE course_id = c.id) AS module_count,
                     (SELECT COUNT(*) FROM course_videos WHERE course_id = c.id) AS lesson_count
              FROM courses c
-             WHERE c.webapp_id = ?
+             WHERE c.webapp_id = ? AND c.audience = ?
              ORDER BY c.sort_order ASC, c.created_at DESC",
-            [self::WID]
+            [self::WID, self::AUDIENCE]
         );
         Response::success(['courses' => $courses]);
     }
@@ -96,12 +102,13 @@ class SuperAdminMemberCourseController
         $slug = $this->makeSlug($title);
         $id = $this->db->insert(
             "INSERT INTO courses
-                (webapp_id, title, slug, description, sales_headline, sales_bullets,
+                (webapp_id, audience, title, slug, description, sales_headline, sales_bullets,
                  thumbnail_url, price, category, digistore_product_id, ds24_thankyou_url,
                  payment_provider, status, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'digistore', 'draft', NOW())",
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'digistore', 'draft', NOW())",
             [
                 self::WID,
+                self::AUDIENCE,
                 $title,
                 $slug,
                 trim((string)($in['description'] ?? '')),
@@ -152,6 +159,46 @@ class SuperAdminMemberCourseController
         if (!$this->ownsCourse($id)) { Response::error('Kurs nicht gefunden', 404); return; }
         $this->db->execute("DELETE FROM courses WHERE id = ?", [$id]);
         Response::success(null, 'Geloescht');
+    }
+
+    // ───────────────────────────────────────────────────────────────
+    // Cover-Generierung (3D-Box sofort + KI-Hintergrund ~30s)
+    // ───────────────────────────────────────────────────────────────
+    public function coverGenerate(array $params): void
+    {
+        $in    = $this->json();
+        $mode  = (string)($in['mode'] ?? 'box');
+        $title = trim((string)($in['title'] ?? ''));
+        $desc  = trim((string)($in['description'] ?? ''));
+        $style = trim((string)($in['style'] ?? ''));
+        $topic = trim((string)($in['topic'] ?? 'auto'));
+
+        if ($title === '') { Response::error('Titel erforderlich', 422); return; }
+        if (!in_array($mode, ['box', 'ai'], true)) { Response::error('Ungueltiger mode (box|ai)', 422); return; }
+
+        try {
+            if ($mode === 'box') {
+                $result = CourseBoxCoverService::generate($title, $desc);
+                if (empty($result['url'])) { Response::error('3D-Box-Generierung fehlgeschlagen', 500); return; }
+                Response::success(['url' => $result['url'], 'mode' => 'box', 'theme' => $result['theme'] ?? null]);
+                return;
+            }
+
+            // mode === 'ai' — nutzt Master-Webapp-Integrations-Keys (webapp_id=1)
+            if ($style === '') {
+                $style = self::AI_STYLES_RANDOM[array_rand(self::AI_STYLES_RANDOM)];
+            }
+            $result = AiCoverGeneratorService::generate(self::WID, $title, $desc, $style, '', false, $topic);
+            if (empty($result['success']) || empty($result['url'])) {
+                Response::error('KI-Cover fehlgeschlagen: ' . ($result['error'] ?? 'unbekannt')
+                    . '. Hinterlege einen Gemini-, OpenAI- oder fal.ai-Key in den Integrations.', 500);
+                return;
+            }
+            Response::success(['url' => $result['url'], 'mode' => 'ai', 'style' => $style]);
+        } catch (\Throwable $e) {
+            error_log('[MemberCourseCover] ' . $e->getMessage());
+            Response::error('Cover-Generierung fehlgeschlagen: ' . $e->getMessage(), 500);
+        }
     }
 
     // ───────────────────────────────────────────────────────────────
@@ -224,8 +271,8 @@ class SuperAdminMemberCourseController
         $mod = $this->db->queryOne(
             "SELECT m.id, m.course_id FROM course_modules m
              JOIN courses c ON c.id = m.course_id
-             WHERE m.id = ? AND c.webapp_id = ?",
-            [$moduleId, self::WID]
+             WHERE m.id = ? AND c.webapp_id = ? AND c.audience = ?",
+            [$moduleId, self::WID, self::AUDIENCE]
         );
         if (!$mod) { Response::error('Modul nicht gefunden', 404); return; }
 
@@ -298,9 +345,9 @@ class SuperAdminMemberCourseController
             "SELECT m.id FROM course_modules m
              JOIN courses c ON c.id = m.course_id
              JOIN course_videos v ON v.course_id = c.id
-             WHERE m.id = ? AND v.id = ? AND c.webapp_id = ?
+             WHERE m.id = ? AND v.id = ? AND c.webapp_id = ? AND c.audience = ?
              LIMIT 1",
-            [$mid, $lessonId, self::WID]
+            [$mid, $lessonId, self::WID, self::AUDIENCE]
         );
         return $r ? $mid : null;
     }
@@ -316,7 +363,10 @@ class SuperAdminMemberCourseController
     private function ownsCourse(int $id): bool
     {
         if ($id <= 0) return false;
-        return $this->db->queryOne("SELECT id FROM courses WHERE id = ? AND webapp_id = ?", [$id, self::WID]) !== null;
+        return $this->db->queryOne(
+            "SELECT id FROM courses WHERE id = ? AND webapp_id = ? AND audience = ?",
+            [$id, self::WID, self::AUDIENCE]
+        ) !== null;
     }
 
     private function ownsModule(int $id): bool
@@ -324,8 +374,8 @@ class SuperAdminMemberCourseController
         if ($id <= 0) return false;
         return $this->db->queryOne(
             "SELECT m.id FROM course_modules m JOIN courses c ON c.id = m.course_id
-             WHERE m.id = ? AND c.webapp_id = ?",
-            [$id, self::WID]
+             WHERE m.id = ? AND c.webapp_id = ? AND c.audience = ?",
+            [$id, self::WID, self::AUDIENCE]
         ) !== null;
     }
 
@@ -334,8 +384,8 @@ class SuperAdminMemberCourseController
         if ($id <= 0) return false;
         return $this->db->queryOne(
             "SELECT v.id FROM course_videos v JOIN courses c ON c.id = v.course_id
-             WHERE v.id = ? AND c.webapp_id = ?",
-            [$id, self::WID]
+             WHERE v.id = ? AND c.webapp_id = ? AND c.audience = ?",
+            [$id, self::WID, self::AUDIENCE]
         ) !== null;
     }
 
