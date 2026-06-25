@@ -1,13 +1,13 @@
 /**
- * superadmin-member-courses.js v1.1
+ * superadmin-member-courses.js v1.2
  *
  * SuperAdmin-Tab "Mitglieder-Kurse" — Videokurse fuer den tenant-losen
  * Mitgliederbereich glulando.de/mitglied. Arbeitet auf der gelebten
- * courses-Tabelle (webapp_id=1) mit Modul- und Lektions-Verwaltung.
+ * courses-Tabelle (webapp_id=1, audience='mitglied') mit Modul-/Lektions-
+ * Verwaltung + Cover-Generierung (3D-Box + KI-Hintergrund).
  *
- * v1.1 25.06.2026: Sidebar-Injektion auf echtes .sidebar-nav-Muster
- *   umgestellt (vorher generischer Selektor -> Link erschien nicht).
- *   Folgt jetzt exakt superadmin-sidebar-webinars-patch.js.
+ * v1.2: + Cover-Generierung (3D-Box sofort / KI ~30s) mit Live-Vorschau.
+ * v1.1: Sidebar-Injektion auf echtes .sidebar-nav-Muster umgestellt.
  *
  * Route: /superadmin/member-courses
  * API:   /api/v1/superadmin/member-courses/*
@@ -52,8 +52,13 @@ async function PageSuperAdminMemberCourses(_, el) {
             <input class="form-input" id="mc-headline" type="text" placeholder="Kurz & knackig">
           </div>
           <div class="form-group">
-            <label class="form-label">Thumbnail-URL</label>
-            <input class="form-input" id="mc-thumb" type="url" placeholder="https://...">
+            <label class="form-label">Cover / Thumbnail</label>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+              <button type="button" class="btn btn-secondary btn-sm" id="mc-cover-box">🎁 3D-Box generieren</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="mc-cover-ai">✨ KI-Cover (Hintergrund)</button>
+            </div>
+            <div id="mc-cover-prev" style="margin-bottom:8px"></div>
+            <input class="form-input" id="mc-thumb" type="url" placeholder="https://... (oder oben generieren)">
           </div>
           <div class="form-group">
             <label class="form-label">Preis (€)</label>
@@ -158,6 +163,15 @@ async function PageSuperAdminMemberCourses(_, el) {
       const f = document.getElementById('mc-' + k); if (f) f.value = '';
     });
     document.getElementById('mc-status').value = 'draft';
+    renderCoverPrev('');
+  }
+
+  function renderCoverPrev(url) {
+    const box = document.getElementById('mc-cover-prev');
+    if (!box) return;
+    box.innerHTML = url
+      ? `<img src="${esc(url)}" style="max-height:120px;border-radius:8px;border:1px solid #e2e8f0" onerror="this.style.display='none'">`
+      : '';
   }
 
   function openAdd() {
@@ -178,6 +192,7 @@ async function PageSuperAdminMemberCourses(_, el) {
     document.getElementById('mc-description').value = c.description || '';
     document.getElementById('mc-headline').value = c.sales_headline || '';
     document.getElementById('mc-thumb').value = c.thumbnail_url || '';
+    renderCoverPrev(c.thumbnail_url || '');
     document.getElementById('mc-price').value = c.price || '';
     document.getElementById('mc-ds24').value = c.digistore_product_id || '';
     document.getElementById('mc-thanks').value = c.ds24_thankyou_url || '';
@@ -309,7 +324,33 @@ async function PageSuperAdminMemberCourses(_, el) {
     if (r) { Toast.success('Gelöscht'); renderContent(); }
   }
 
+  // ── Cover-Generierung (3D-Box sofort / KI ~30s) ────────────
+  async function genCover(mode) {
+    const title = document.getElementById('mc-title').value.trim();
+    if (!title) { Toast.error('Bitte zuerst einen Titel eingeben'); return; }
+    const desc = document.getElementById('mc-description').value.trim();
+    const boxBtn = document.getElementById('mc-cover-box');
+    const aiBtn = document.getElementById('mc-cover-ai');
+    const btn = mode === 'ai' ? aiBtn : boxBtn;
+    const orig = btn.textContent;
+    boxBtn.disabled = true; aiBtn.disabled = true;
+    btn.textContent = mode === 'ai' ? 'KI generiert… (~30s)' : 'Erstelle…';
+    try {
+      const r = await API.post('/superadmin/member-courses/cover-generate', { mode, title, description: desc });
+      if (r && r.url) {
+        document.getElementById('mc-thumb').value = r.url;
+        renderCoverPrev(r.url);
+        Toast.success(mode === 'ai' ? 'KI-Cover erstellt' : '3D-Box erstellt');
+      }
+    } catch (e) {
+      Toast.error('Cover-Generierung fehlgeschlagen');
+    }
+    boxBtn.disabled = false; aiBtn.disabled = false; btn.textContent = orig;
+  }
+
   // ── Modal-Wiring ───────────────────────────────────────────
+  document.getElementById('mc-cover-box').onclick = () => genCover('box');
+  document.getElementById('mc-cover-ai').onclick = () => genCover('ai');
   document.getElementById('mc-add').onclick = openAdd;
   document.getElementById('mc-modal-close').onclick = () => document.getElementById('mc-modal').classList.add('hidden');
   document.getElementById('mc-modal-cancel').onclick = () => document.getElementById('mc-modal').classList.add('hidden');
