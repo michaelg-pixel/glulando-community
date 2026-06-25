@@ -1,10 +1,13 @@
 <?php
 /**
- * glulando.de — Webinarraum View v2.0
+ * glulando.de — Webinarraum View v2.1
  * Erwartet: $webinarVar (object), $regVar (object|null), $modeVar ('live'|'replay'),
  *           $scheduleVar (array), $fakeChatsVar (array)
- * v2.0 25.06.2026: Glulando-Look (hell, Gruen-CTA #10b981, Gold-Live-Badge)
- *      statt Dark. Mobil-first (dvh), Chat ein-/ausklappbar.
+ * v2.1 25.06.2026: + Moderator-Bild (Header), Warteraum-Slideshow (mit Countdown
+ *      drueber), Wartemusik. Fake-Chat laeuft schon im Warteraum (negative
+ *      show_at_second). Felder: moderator_image_url/name, waiting_slides (JSON),
+ *      waiting_music_url.
+ * v2.0 25.06.2026: Glulando-Look (hell, Gruen-CTA #10b981) statt Dark.
  * AI-Chat-Antworten tragen 🤖 KI-Badge (EU AI Act Art. 50).
  */
 if (!isset($webinarVar)) { http_response_code(500); echo 'Render-Fehler'; return; }
@@ -28,6 +31,21 @@ $ctaExpires = (int)($w->cta_expires_after ?? 0);
 $fakeViewers = (int)($w->fake_viewer_count ?? 0);
 $viewerGrowth = (float)($w->fake_viewer_growth ?? 0.1);
 $regName = $e($reg->name ?? '');
+
+// v2.1: Moderator-Bild, Warteraum-Slideshow, Wartemusik
+$modImg = trim((string)($w->moderator_image_url ?? ''));
+$modName = $e($w->moderator_name ?? '');
+$musicUrl = trim((string)($w->waiting_music_url ?? ''));
+$slides = [];
+if (!empty($w->waiting_slides)) {
+    $sd = json_decode($w->waiting_slides, true);
+    if (is_array($sd)) {
+        foreach ($sd as $url) {
+            $u = trim((string)$url);
+            if ($u !== '') $slides[] = $u;
+        }
+    }
+}
 
 // Video-Typ + Quelle aufbereiten (Bunny/YouTube-nocookie/Vimeo/MP4)
 $videoType = 'none'; $embedSrc = ''; $mp4Src = '';
@@ -62,6 +80,8 @@ $roomData = [
     'chatEnabled' => $chatEnabled,
     'webinarId' => (int)$w->id,
     'regName' => $reg->name ?? '',
+    'slides' => $slides,
+    'music' => $musicUrl,
 ];
 $roomJson = htmlspecialchars(json_encode($roomData, JSON_UNESCAPED_UNICODE | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8');
 ?><!DOCTYPE html>
@@ -79,7 +99,21 @@ $roomJson = htmlspecialchars(json_encode($roomData, JSON_UNESCAPED_UNICODE | JSO
   .gl-wr-room{display:flex;flex-direction:column;height:100dvh;min-height:100dvh}
   /* Header */
   .gl-wr-head{display:flex;align-items:center;gap:10px;padding:12px 16px;background:var(--gl-panel);border-bottom:1px solid var(--gl-line);flex-shrink:0;box-shadow:0 1px 3px rgba(0,0,0,.04)}
-  .gl-wr-brand{font-weight:800;font-size:15px;letter-spacing:-.01em;color:var(--gl-text);margin-right:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .gl-wr-brand{font-weight:800;font-size:15px;letter-spacing:-.01em;color:var(--gl-text);margin-right:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;flex-direction:column;line-height:1.2}
+  .gl-wr-modimg{width:38px;height:38px;border-radius:50%;object-fit:cover;border:2px solid var(--gl-green);flex-shrink:0}
+  .gl-wr-modname{font-size:11.5px;font-weight:600;color:var(--gl-muted);margin-top:1px}
+  /* Slideshow im Warteraum */
+  .gl-wr-slides{position:absolute;inset:0;z-index:2;display:none}
+  .gl-wr-slides.on{display:block}
+  .gl-wr-slide{position:absolute;inset:0;background-size:cover;background-position:center;opacity:0;transition:opacity 1s ease}
+  .gl-wr-slide.active{opacity:1}
+  .gl-wr-music{display:none;align-items:center;gap:5px;font-size:12px;color:var(--gl-muted);font-weight:600}
+  .gl-wr-music.on{display:inline-flex}
+  .gl-wr-music .eq{display:inline-flex;gap:2px;align-items:flex-end;height:12px}
+  .gl-wr-music .eq i{width:3px;background:var(--gl-green);border-radius:1px;animation:glEq .9s ease-in-out infinite}
+  .gl-wr-music .eq i:nth-child(2){animation-delay:.2s}
+  .gl-wr-music .eq i:nth-child(3){animation-delay:.4s}
+  @keyframes glEq{0%,100%{height:4px}50%{height:12px}}
   .gl-wr-live{display:inline-flex;align-items:center;gap:6px;background:#fef2f2;color:#dc2626;font-size:12px;font-weight:800;padding:5px 11px;border-radius:999px;border:1px solid #fecaca}
   .gl-wr-live .dot{width:8px;height:8px;border-radius:50%;background:var(--gl-live);animation:glPulse 1.6s infinite}
   .gl-wr-viewers{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;color:var(--gl-muted);font-weight:600;white-space:nowrap}
@@ -92,10 +126,10 @@ $roomJson = htmlspecialchars(json_encode($roomData, JSON_UNESCAPED_UNICODE | JSO
   /* YT-Logo/Klick-Schutz */
   .gl-wr-clickguard{position:absolute;inset:0;z-index:3;background:transparent}
   .gl-wr-ytmask{position:absolute;right:0;bottom:0;width:120px;height:46px;z-index:4;background:transparent}
-  .gl-wr-cdoverlay{position:absolute;inset:0;z-index:5;display:none;flex-direction:column;align-items:center;justify-content:center;background:linear-gradient(160deg,#ffffff,#f0fdf4);text-align:center;padding:20px}
-  .gl-wr-cdoverlay .lbl{font-size:12px;color:var(--gl-muted);margin-bottom:10px;letter-spacing:.5px;text-transform:uppercase;font-weight:700}
-  .gl-wr-cdoverlay .clk{font-variant-numeric:tabular-nums;font-size:clamp(34px,9vw,54px);font-weight:900;letter-spacing:2px;color:var(--gl-green2)}
-  .gl-wr-cdoverlay .sub{font-size:12px;color:var(--gl-muted);margin-top:12px}
+  .gl-wr-cdoverlay{position:absolute;inset:0;z-index:6;display:none;flex-direction:column;align-items:center;justify-content:center;background:linear-gradient(160deg,rgba(0,0,0,.35),rgba(0,0,0,.55));text-align:center;padding:20px}
+  .gl-wr-cdoverlay .lbl{font-size:12px;color:#fff;margin-bottom:10px;letter-spacing:.5px;text-transform:uppercase;font-weight:700;text-shadow:0 2px 8px rgba(0,0,0,.5)}
+  .gl-wr-cdoverlay .clk{font-variant-numeric:tabular-nums;font-size:clamp(34px,9vw,54px);font-weight:900;letter-spacing:2px;color:#fff;text-shadow:0 2px 12px rgba(0,0,0,.6)}
+  .gl-wr-cdoverlay .sub{font-size:12px;color:#e5e7eb;margin-top:12px;text-shadow:0 1px 6px rgba(0,0,0,.5)}
   /* Join-Overlay (iOS Autoplay-Fix) */
   .gl-wr-join{position:absolute;inset:0;z-index:9;display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(255,255,255,.94);backdrop-filter:blur(4px);text-align:center;padding:24px;cursor:pointer}
   .gl-wr-join h2{font-size:21px;margin:0 0 6px;color:var(--gl-text);font-weight:800}
@@ -142,9 +176,11 @@ $roomJson = htmlspecialchars(json_encode($roomData, JSON_UNESCAPED_UNICODE | JSO
 <body>
 <div class="gl-wr-room" id="glRoom" data-room="<?= $roomJson ?>">
   <header class="gl-wr-head">
-    <div class="gl-wr-brand"><?= $title ?></div>
+    <?php if ($modImg): ?><img class="gl-wr-modimg" src="<?= $e($modImg) ?>" alt="Moderator" loading="eager"><?php endif; ?>
+    <div class="gl-wr-brand"><?= $title ?><?php if ($modName): ?><span class="gl-wr-modname">mit <?= $modName ?></span><?php endif; ?></div>
     <?php if ($mode === 'live'): ?><span class="gl-wr-live"><span class="dot"></span>LIVE</span><?php endif; ?>
     <span class="gl-wr-viewers">👁 <span id="glViewerCount">–</span></span>
+    <span class="gl-wr-music" id="glMusicInd"><span class="eq"><i></i><i></i><i></i></span> Musik</span>
     <?php if ($chatEnabled): ?><button class="gl-wr-chattoggle" id="glChatToggle">💬 Chat</button><?php endif; ?>
   </header>
 
@@ -167,6 +203,8 @@ $roomJson = htmlspecialchars(json_encode($roomData, JSON_UNESCAPED_UNICODE | JSO
         <?php else: ?>
           <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#9ca3af">Kein Video hinterlegt</div>
         <?php endif; ?>
+
+        <div class="gl-wr-slides" id="glSlides"></div>
 
         <div class="gl-wr-cdoverlay" id="glCountdown">
           <div class="lbl">Das Webinar startet in</div>
@@ -206,6 +244,7 @@ $roomJson = htmlspecialchars(json_encode($roomData, JSON_UNESCAPED_UNICODE | JSO
     <?php endif; ?>
   </div>
 </div>
-<script src="/assets/js/webinar-room.js?v=2"></script>
+<audio id="glMusic" loop preload="none"></audio>
+<script src="/assets/js/webinar-room.js?v=3"></script>
 </body>
 </html>
