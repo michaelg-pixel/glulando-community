@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Course Payment Service v1.3
+ * glulando.de — Course Payment Service v1.4
  *
  * Behandelt Digistore24-Kaeufe von Videokursen + Bundles:
  *  - Resolved Produkt-ID gegen courses.digistore_product_id und
@@ -10,14 +10,18 @@
  *  - Generiert Auto-Login-Token (course_access_tokens)
  *  - Versendet Welcome-Email via Mailjet mit Link zur Dankesseite
  *
+ * v1.4 25.06.2026: Master-Webapp (webapp_id=1) -> Mitgliederbereich.
+ *       sendAccessMail() lenkt Kaeufe auf der Master-Webapp (eigene
+ *       Mitglieder-Kurse) jetzt auf https://glulando.de/mitglied statt in die
+ *       Community. Login per E-Mail + temporaerem Passwort (beides in der Mail).
+ *       Der /mitglied-Login (PlatformMemberAreaController) existiert bereits und
+ *       liest course_enrollments auf webapp_id=1. ALLE anderen Tenants bleiben
+ *       unveraendert beim Community-Danke-Seiten-Flow mit Auto-Login-Token
+ *       (v1.3-Verhalten). Klarer webapp_id===1-Guard, kein Seiteneffekt.
  * v1.3 02.06.2026: FIX Kaeufer landeten auf /mitglied statt in der Community.
- *       sendAccessMail() nutzt jetzt fuer ALLE Tenants (auch Master webapp_id=1)
- *       die Community-Subdomain + Danke-Seite mit Auto-Login-Token
- *       ({subdomain}.glulando.de/kurs/danke/{slug}?token=...). Der tenant-lose
- *       /mitglied-Bereich wird nicht mehr verlinkt. Damit greift auch der
- *       order_id-/Token-Fallback der Danke-Seite (CourseThankYouController) und
- *       der Kaeufer landet nach Consent direkt im Kurs-Player der Community.
- *       Umlaute in der Mail als echte HTML-Entities (kein ASCII-Workaround).
+ *       sendAccessMail() nutzt fuer alle Tenants die Community-Subdomain +
+ *       Danke-Seite mit Auto-Login-Token. (Fuer Master in v1.4 wieder gezielt
+ *       auf /mitglied umgestellt — das war die urspruengliche Absicht.)
  * v1.2: Neu angelegte Kaeufer bekommen email_verified_at = NOW() +
  *       signup_source_type = 'digistore24'. Ein DS24-Kauf belegt eine
  *       echte E-Mail -> Verify ist redundant.
@@ -236,15 +240,24 @@ class CoursePaymentService
             $ms = new MailService();
             if (!$ms->isConfigured()) { error_log('[CoursePayment] Mailjet nicht konfiguriert'); return; }
 
-            // v1.3: IMMER Community-Subdomain + Danke-Seite mit Auto-Login-Token —
-            // auch fuer Master (webapp_id=1, subdomain 'community'). Der Kaeufer
-            // landet so nach Consent direkt im Kurs-Player der Community, nicht
-            // im tenant-losen /mitglied-Bereich.
-            $subdomain = $this->getSubdomain($resolved['webapp_id']);
-            $base = "https://{$subdomain}.glulando.de";
-            $thankUrl = "{$base}/kurs/danke/" . rawurlencode($resolved['slug']) . "?token=" . urlencode($token);
-            $ctaLabel = "\u{1F680} Jetzt zum Kurs";
-            $loginUrl = "{$base}/login";
+            // v1.4: Master-Webapp (eigene Mitglieder-Kurse) -> tenant-loser
+            // Mitgliederbereich glulando.de/mitglied. Login per E-Mail + temp.
+            // Passwort. ALLE anderen Tenants: Community-Subdomain + Danke-Seite
+            // mit Auto-Login-Token (v1.3-Verhalten, unveraendert).
+            $isMaster = ((int)$resolved['webapp_id'] === self::MASTER_WEBAPP_ID);
+
+            if ($isMaster) {
+                $base = "https://glulando.de";
+                $thankUrl = "{$base}/mitglied";
+                $ctaLabel = "\u{1F680} Zu deinen Kursen";
+                $loginUrl = "{$base}/mitglied";
+            } else {
+                $subdomain = $this->getSubdomain($resolved['webapp_id']);
+                $base = "https://{$subdomain}.glulando.de";
+                $thankUrl = "{$base}/kurs/danke/" . rawurlencode($resolved['slug']) . "?token=" . urlencode($token);
+                $ctaLabel = "\u{1F680} Jetzt zum Kurs";
+                $loginUrl = "{$base}/login";
+            }
 
             $name = trim(($user->first_name ?? '') . ' ' . ($user->last_name ?? '')) ?: 'Hallo';
             $tempPw = $user->_temp_password ?? null;
