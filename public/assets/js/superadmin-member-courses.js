@@ -1,9 +1,13 @@
 /**
- * superadmin-member-courses.js v1.0
+ * superadmin-member-courses.js v1.1
  *
  * SuperAdmin-Tab "Mitglieder-Kurse" — Videokurse fuer den tenant-losen
  * Mitgliederbereich glulando.de/mitglied. Arbeitet auf der gelebten
  * courses-Tabelle (webapp_id=1) mit Modul- und Lektions-Verwaltung.
+ *
+ * v1.1 25.06.2026: Sidebar-Injektion auf echtes .sidebar-nav-Muster
+ *   umgestellt (vorher generischer Selektor -> Link erschien nicht).
+ *   Folgt jetzt exakt superadmin-sidebar-webinars-patch.js.
  *
  * Route: /superadmin/member-courses
  * API:   /api/v1/superadmin/member-courses/*
@@ -319,29 +323,46 @@ async function PageSuperAdminMemberCourses(_, el) {
 }
 
 // Route registrieren
-if (window.Router && Router.add) {
-  Router.add('/superadmin/member-courses', PageSuperAdminMemberCourses, { auth: true, superadmin: true });
-}
+Router.add('/superadmin/member-courses', PageSuperAdminMemberCourses, { auth: true, superadmin: true });
 
-// Sidebar-Link injizieren (neben "Globale Kurse" bzw. Tutorial-Videos)
-(function ensureSidebarLink() {
-  function tryInject() {
-    if (document.getElementById('sa-link-member-courses')) return true;
-    const sidebar = document.querySelector('#superadmin-sidebar, [data-superadmin-sidebar], aside.superadmin-nav');
-    if (!sidebar) return false;
-    const refLink = sidebar.querySelector('a[href*="/superadmin/platform-courses"], a[href*="/superadmin/tutorial-videos"], a[href*="/superadmin/features"]');
-    if (!refLink) return false;
-    const link = refLink.cloneNode(true);
-    link.id = 'sa-link-member-courses';
-    link.setAttribute('href', '#/superadmin/member-courses');
-    const textNode = Array.from(link.childNodes).find(n => n.nodeType === 3 && n.textContent.trim());
-    if (textNode) textNode.textContent = ' Mitglieder-Kurse ';
-    const span = link.querySelector('span');
-    if (span) span.textContent = '🎓 Mitglieder-Kurse';
-    refLink.parentNode.insertBefore(link, refLink.nextSibling);
-    return true;
+// ── Sidebar-Link einfuegen (exakt nach Muster der Webinar-Patch) ──
+(function () {
+  const HREF = '/superadmin/member-courses';
+  const LABEL = 'Mitglieder-Kurse';
+  // Lucide "graduation-cap"
+  const ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>';
+
+  function injectLink() {
+    if (typeof State === 'undefined' || State.user?.role !== 'superadmin') return;
+    const nav = document.querySelector('.sidebar-nav');
+    if (!nav) return;
+    if (nav.querySelector('a[href="' + HREF + '"]')) return;
+
+    const anchor = nav.querySelector('a[href="/superadmin/platform-courses"]')
+                || nav.querySelector('a[href="/superadmin/tutorial-videos"]')
+                || nav.querySelector('a[href="/superadmin/webinars"]')
+                || nav.querySelector('a[href="/superadmin/seo"]')
+                || nav.lastElementChild;
+    if (!anchor) return;
+
+    const cur = (typeof Router !== 'undefined' && Router.current) || location.pathname;
+    const isActive = cur === HREF || cur.startsWith(HREF + '/');
+
+    const a = document.createElement('a');
+    a.href = HREF;
+    a.setAttribute('data-link', '');
+    if (isActive) a.classList.add('active');
+    a.innerHTML = '<span class="icon">' + ICON + '</span> ' + LABEL;
+    anchor.insertAdjacentElement('afterend', a);
   }
-  if (tryInject()) return;
-  const mo = new MutationObserver(() => { if (tryInject()) mo.disconnect(); });
-  mo.observe(document.body, { childList: true, subtree: true });
+
+  const observer = new MutationObserver(() => injectLink());
+  function start() {
+    const app = document.getElementById('app');
+    if (!app) return;
+    observer.observe(app, { childList: true, subtree: true });
+    injectLink();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+  else start();
 })();
