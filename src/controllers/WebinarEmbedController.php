@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — WebinarEmbedController v1.0
+ * glulando.de — WebinarEmbedController v1.1
  *
  * API fuer das einbettbare Webinar-Anmeldeformular (webinar-embed.js).
  * Erlaubt eigene Anmeldeseiten + Splittest (variant) + WhatsApp-Weg (DMChamp).
@@ -14,6 +14,8 @@
  *   Bestaetigungsmail im Hintergrund. Newsletter NUR bei Opt-in → consent_log
  *   + AutoresponderService (DSGVO-getrennt vom Webinar-Zugang).
  *
+ * v1.1 25.06.2026: buildSlots() nutzt pro-Tag-Slots (schedule.slots{mon:[...]})
+ *      + show_days_ahead (0..7). Alt-Format days[]+times[] bleibt Fallback.
  * v1.0 25.06.2026: Initial.
  */
 
@@ -57,7 +59,7 @@ class WebinarEmbedController
         );
     }
 
-    /** Naechste Termine aus evergreen_schedule berechnen (feste Slots + JIT). */
+    /** Naechste Termine aus evergreen_schedule berechnen (pro-Tag-Slots + JIT). */
     private function buildSlots(object $w): array
     {
         $slots = [];
@@ -68,8 +70,17 @@ class WebinarEmbedController
         }
 
         $dayMap = ['sun'=>0,'mon'=>1,'tue'=>2,'wed'=>3,'thu'=>4,'fri'=>5,'sat'=>6];
-        $days = $sched['days'] ?? [];
-        $times = $sched['times'] ?? [];
+
+        // Pro-Tag-Slots {mon:[...],tue:[...]} bevorzugt; Fallback days[]+times[].
+        $bySlots = (isset($sched['slots']) && is_array($sched['slots'])) ? $sched['slots'] : [];
+        if (empty($bySlots)) {
+            $days  = is_array($sched['days'] ?? null) ? $sched['days'] : [];
+            $times = is_array($sched['times'] ?? null) ? $sched['times'] : [];
+            foreach ($days as $dk) { if (is_string($dk) && $times) $bySlots[$dk] = $times; }
+        }
+
+        // Fenster: show_days_ahead (0..7). Heute = 0 → mind. heute zeigen.
+        $daysAhead = max(0, min(7, (int)($sched['show_days_ahead'] ?? 2)));
 
         // JIT: "naechster Start in X Min"
         if (!empty($sched['jit']['enabled'])) {
@@ -77,6 +88,7 @@ class WebinarEmbedController
             $next = new \DateTime('now', new \DateTimeZone('Europe/Berlin'));
             $min = (int)$next->format('i');
             $add = $interval - ($min % $interval);
+            if ($add === 0) $add = $interval;
             $next->modify("+{$add} minutes");
             $next->setTime((int)$next->format('H'), (int)$next->format('i'), 0);
             $slots[] = [
@@ -87,23 +99,27 @@ class WebinarEmbedController
             ];
         }
 
-        // Feste Slots: naechste 7 Tage
-        if (!empty($days) && !empty($times)) {
+        // Feste Slots: heute bis +daysAhead Tage
+        if (!empty($bySlots)) {
             $now = new \DateTime('now', new \DateTimeZone('Europe/Berlin'));
-            for ($i = 0; $i < 7 && count($slots) < 8; $i++) {
+            $weekdays = ['So','Mo','Di','Mi','Do','Fr','Sa'];
+            for ($i = 0; $i <= $daysAhead && count($slots) < 12; $i++) {
                 $day = (clone $now)->modify("+{$i} days");
                 $dow = (int)$day->format('w');
                 $dayKey = array_search($dow, $dayMap, true);
-                if ($dayKey === false || !in_array($dayKey, $days, true)) continue;
+                if ($dayKey === false || empty($bySlots[$dayKey]) || !is_array($bySlots[$dayKey])) continue;
+                $times = $bySlots[$dayKey];
+                sort($times);
                 foreach ($times as $t) {
+                    $t = trim((string)$t);
+                    if (!preg_match('/^([01]?\d|2[0-3]):[0-5]\d$/', $t)) continue;
                     [$h, $m] = array_pad(explode(':', $t), 2, '0');
                     $slot = (clone $day)->setTime((int)$h, (int)$m, 0);
                     if ($slot <= $now) continue;
-                    $weekdays = ['So','Mo','Di','Mi','Do','Fr','Sa'];
-                    $todayStr = ($i === 0) ? 'Heute' : (($i === 1) ? 'Morgen' : $weekdays[$dow] . '. ' . $slot->format('d.m.'));
+                    $label = ($i === 0) ? 'Heute' : (($i === 1) ? 'Morgen' : $weekdays[$dow] . '. ' . $slot->format('d.m.'));
                     $slots[] = [
                         'type'  => 'fixed',
-                        'label' => $todayStr . ' um ' . $slot->format('H:i') . ' Uhr',
+                        'label' => $label . ' um ' . $slot->format('H:i') . ' Uhr',
                         'date'  => $slot->format('Y-m-d'),
                         'time'  => $slot->format('H:i'),
                     ];
