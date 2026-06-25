@@ -1,9 +1,10 @@
 <?php
 /**
- * glulando.de — Webinarraum View v1.0
+ * glulando.de — Webinarraum View v2.0
  * Erwartet: $webinarVar (object), $regVar (object|null), $modeVar ('live'|'replay'),
  *           $scheduleVar (array), $fakeChatsVar (array)
- * Dark-Theme, mobil-first (dvh), Chat ein-/ausklappbar.
+ * v2.0 25.06.2026: Glulando-Look (hell, Gruen-CTA #10b981, Gold-Live-Badge)
+ *      statt Dark. Mobil-first (dvh), Chat ein-/ausklappbar.
  * AI-Chat-Antworten tragen 🤖 KI-Badge (EU AI Act Art. 50).
  */
 if (!isset($webinarVar)) { http_response_code(500); echo 'Render-Fehler'; return; }
@@ -71,58 +72,57 @@ $roomJson = htmlspecialchars(json_encode($roomData, JSON_UNESCAPED_UNICODE | JSO
 <meta name="robots" content="noindex,nofollow">
 <title><?= $title ?></title>
 <style>
-  :root{--gl-bg:#0b1020;--gl-panel:#141b2e;--gl-panel2:#1c2541;--gl-line:#28324d;--gl-text:#e6ebf5;--gl-muted:#8b98b8;--gl-acc:#8b5cf6;--gl-acc2:#6d28d9;--gl-live:#ef4444;}
+  :root{--gl-bg:#f3f5f1;--gl-panel:#fff;--gl-panel2:#fafaf7;--gl-line:#e5e7eb;--gl-text:#111827;--gl-muted:#6b7280;--gl-green:#10b981;--gl-green2:#1a8c63;--gl-gold:#e8c97a;--gl-gold-ink:#8a6a1f;--gl-live:#dc2626;}
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
   html,body{margin:0;height:100%}
   body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:var(--gl-bg);color:var(--gl-text);overflow:hidden}
   .gl-wr-room{display:flex;flex-direction:column;height:100dvh;min-height:100dvh}
   /* Header */
-  .gl-wr-head{display:flex;align-items:center;gap:10px;padding:10px 14px;background:var(--gl-panel);border-bottom:1px solid var(--gl-line);flex-shrink:0}
-  .gl-wr-brand{font-weight:800;font-size:15px;letter-spacing:.3px;color:#fff;margin-right:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .gl-wr-live{display:inline-flex;align-items:center;gap:6px;background:rgba(239,68,68,.15);color:#fca5a5;font-size:12px;font-weight:700;padding:5px 10px;border-radius:999px}
+  .gl-wr-head{display:flex;align-items:center;gap:10px;padding:12px 16px;background:var(--gl-panel);border-bottom:1px solid var(--gl-line);flex-shrink:0;box-shadow:0 1px 3px rgba(0,0,0,.04)}
+  .gl-wr-brand{font-weight:800;font-size:15px;letter-spacing:-.01em;color:var(--gl-text);margin-right:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .gl-wr-live{display:inline-flex;align-items:center;gap:6px;background:#fef2f2;color:#dc2626;font-size:12px;font-weight:800;padding:5px 11px;border-radius:999px;border:1px solid #fecaca}
   .gl-wr-live .dot{width:8px;height:8px;border-radius:50%;background:var(--gl-live);animation:glPulse 1.6s infinite}
-  .gl-wr-viewers{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--gl-muted);white-space:nowrap}
-  .gl-wr-chattoggle{display:none;border:1px solid var(--gl-line);background:var(--gl-panel2);color:var(--gl-text);font-size:13px;font-weight:600;padding:7px 12px;border-radius:9px;cursor:pointer;align-items:center;gap:6px}
+  .gl-wr-viewers{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;color:var(--gl-muted);font-weight:600;white-space:nowrap}
+  .gl-wr-chattoggle{display:none;border:1px solid var(--gl-line);background:var(--gl-panel2);color:var(--gl-text);font-size:13px;font-weight:700;padding:8px 13px;border-radius:10px;cursor:pointer;align-items:center;gap:6px}
   /* Body */
   .gl-wr-body{display:flex;flex:1;min-height:0;position:relative}
-  .gl-wr-stage{flex:1;display:flex;flex-direction:column;min-width:0;padding:14px;gap:12px;overflow-y:auto}
-  .gl-wr-videowrap{position:relative;width:100%;background:#000;border-radius:14px;overflow:hidden;aspect-ratio:16/9;box-shadow:0 8px 40px rgba(0,0,0,.45)}
+  .gl-wr-stage{flex:1;display:flex;flex-direction:column;min-width:0;padding:16px;gap:14px;overflow-y:auto}
+  .gl-wr-videowrap{position:relative;width:100%;background:#000;border-radius:16px;overflow:hidden;aspect-ratio:16/9;box-shadow:0 10px 40px -12px rgba(0,0,0,.25);border:1px solid var(--gl-line)}
   .gl-wr-videowrap iframe,.gl-wr-videowrap video{position:absolute;inset:0;width:100%;height:100%;border:0;display:block}
-  /* YT-Logo/Klick-Schutz: transparentes Overlay ueber unterer rechter Ecke + ueber gesamtem Video im Live-Modus */
+  /* YT-Logo/Klick-Schutz */
   .gl-wr-clickguard{position:absolute;inset:0;z-index:3;background:transparent}
   .gl-wr-ytmask{position:absolute;right:0;bottom:0;width:120px;height:46px;z-index:4;background:transparent}
-  .gl-wr-cdoverlay{position:absolute;inset:0;z-index:5;display:none;flex-direction:column;align-items:center;justify-content:center;background:linear-gradient(160deg,#0b1020,#1a1140);text-align:center;padding:20px}
-  .gl-wr-cdoverlay .lbl{font-size:13px;color:var(--gl-muted);margin-bottom:10px;letter-spacing:.5px;text-transform:uppercase}
-  .gl-wr-cdoverlay .clk{font-family:'SF Mono',ui-monospace,monospace;font-size:clamp(34px,9vw,54px);font-weight:800;letter-spacing:3px;color:#fff}
+  .gl-wr-cdoverlay{position:absolute;inset:0;z-index:5;display:none;flex-direction:column;align-items:center;justify-content:center;background:linear-gradient(160deg,#ffffff,#f0fdf4);text-align:center;padding:20px}
+  .gl-wr-cdoverlay .lbl{font-size:12px;color:var(--gl-muted);margin-bottom:10px;letter-spacing:.5px;text-transform:uppercase;font-weight:700}
+  .gl-wr-cdoverlay .clk{font-variant-numeric:tabular-nums;font-size:clamp(34px,9vw,54px);font-weight:900;letter-spacing:2px;color:var(--gl-green2)}
   .gl-wr-cdoverlay .sub{font-size:12px;color:var(--gl-muted);margin-top:12px}
-  .gl-wr-titlebar{font-size:16px;font-weight:700;color:#fff;line-height:1.3}
   /* Join-Overlay (iOS Autoplay-Fix) */
-  .gl-wr-join{position:absolute;inset:0;z-index:9;display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(11,16,32,.92);backdrop-filter:blur(4px);text-align:center;padding:24px;cursor:pointer}
-  .gl-wr-join h2{font-size:20px;margin:0 0 6px;color:#fff}
-  .gl-wr-join p{font-size:13px;color:var(--gl-muted);margin:0 0 20px;max-width:300px}
-  .gl-wr-joinbtn{background:linear-gradient(135deg,var(--gl-acc),var(--gl-acc2));color:#fff;border:0;padding:15px 34px;border-radius:12px;font-size:16px;font-weight:700;cursor:pointer;box-shadow:0 6px 24px rgba(139,92,246,.4)}
+  .gl-wr-join{position:absolute;inset:0;z-index:9;display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(255,255,255,.94);backdrop-filter:blur(4px);text-align:center;padding:24px;cursor:pointer}
+  .gl-wr-join h2{font-size:21px;margin:0 0 6px;color:var(--gl-text);font-weight:800}
+  .gl-wr-join p{font-size:13.5px;color:var(--gl-muted);margin:0 0 20px;max-width:300px}
+  .gl-wr-joinbtn{background:linear-gradient(135deg,var(--gl-green2),var(--gl-green));color:#fff;border:0;padding:15px 34px;border-radius:50px;font-size:16px;font-weight:800;cursor:pointer;box-shadow:0 8px 24px -6px rgba(16,185,129,.5)}
   /* CTA */
-  .gl-wr-cta{display:none;background:linear-gradient(135deg,var(--gl-acc),var(--gl-acc2));border-radius:14px;padding:18px;text-align:center;animation:glSlide .5s ease}
-  .gl-wr-cta .t{color:#fff;font-weight:700;font-size:16px;margin-bottom:6px}
-  .gl-wr-cta .u{color:#ede9fe;font-size:12px;margin-bottom:12px}
-  .gl-wr-cta a{display:inline-block;background:#fff;color:var(--gl-acc2);padding:13px 30px;border-radius:10px;font-weight:800;text-decoration:none;font-size:16px}
-  .gl-wr-cta .exp{color:#fde68a;font-size:12px;margin-top:8px;font-weight:600}
+  .gl-wr-cta{display:none;background:linear-gradient(135deg,var(--gl-green2),var(--gl-green));border-radius:16px;padding:20px;text-align:center;animation:glSlide .5s ease;box-shadow:0 10px 28px -10px rgba(16,185,129,.5)}
+  .gl-wr-cta .t{color:#fff;font-weight:800;font-size:17px;margin-bottom:6px}
+  .gl-wr-cta .u{color:#d1fae5;font-size:12.5px;margin-bottom:14px}
+  .gl-wr-cta a{display:inline-block;background:#fff;color:var(--gl-green2);padding:14px 32px;border-radius:50px;font-weight:800;text-decoration:none;font-size:16px;box-shadow:0 4px 12px rgba(0,0,0,.12)}
+  .gl-wr-cta .exp{color:#fef9c3;font-size:12.5px;margin-top:10px;font-weight:700}
   /* Chat-Panel */
   .gl-wr-chat{width:340px;flex-shrink:0;background:var(--gl-panel);border-left:1px solid var(--gl-line);display:flex;flex-direction:column;min-height:0;transition:transform .3s ease}
   .gl-wr-chat.collapsed{display:none}
-  .gl-wr-chathead{display:flex;align-items:center;gap:8px;padding:13px 16px;border-bottom:1px solid var(--gl-line);font-weight:700;font-size:14px;flex-shrink:0}
-  .gl-wr-chathead .close{margin-left:auto;background:none;border:0;color:var(--gl-muted);font-size:20px;cursor:pointer;line-height:1;display:none}
-  .gl-wr-msgs{flex:1;overflow-y:auto;padding:14px 16px;display:flex;flex-direction:column;gap:12px}
+  .gl-wr-chathead{display:flex;align-items:center;gap:8px;padding:14px 16px;border-bottom:1px solid var(--gl-line);font-weight:800;font-size:14px;flex-shrink:0;color:var(--gl-text)}
+  .gl-wr-chathead .close{margin-left:auto;background:none;border:0;color:var(--gl-muted);font-size:22px;cursor:pointer;line-height:1;display:none}
+  .gl-wr-msgs{flex:1;overflow-y:auto;padding:14px 16px;display:flex;flex-direction:column;gap:12px;background:var(--gl-panel2)}
   .gl-wr-msg{font-size:13px;line-height:1.45;animation:glFade .3s ease}
-  .gl-wr-msg .nm{font-weight:700;color:#a5b4fc;margin-right:6px}
-  .gl-wr-msg .badge{display:inline-block;font-size:10px;background:var(--gl-acc);color:#fff;padding:1px 6px;border-radius:6px;font-weight:700;margin-left:4px;vertical-align:middle}
-  .gl-wr-msg.me .nm{color:#6ee7b7}
+  .gl-wr-msg .nm{font-weight:700;color:var(--gl-green2);margin-right:6px}
+  .gl-wr-msg .badge{display:inline-block;font-size:10px;background:var(--gl-green);color:#fff;padding:1px 6px;border-radius:6px;font-weight:700;margin-left:4px;vertical-align:middle}
+  .gl-wr-msg.me .nm{color:#7c3aed}
   .gl-wr-msg .tx{color:var(--gl-text)}
-  .gl-wr-typing{font-size:12px;color:var(--gl-muted);font-style:italic;display:none;padding:0 16px 4px}
-  .gl-wr-chatbar{display:flex;gap:8px;padding:12px 14px;border-top:1px solid var(--gl-line);flex-shrink:0;padding-bottom:max(12px,env(safe-area-inset-bottom))}
+  .gl-wr-typing{font-size:12px;color:var(--gl-muted);font-style:italic;display:none;padding:0 16px 4px;background:var(--gl-panel2)}
+  .gl-wr-chatbar{display:flex;gap:8px;padding:12px 14px;border-top:1px solid var(--gl-line);flex-shrink:0;background:var(--gl-panel);padding-bottom:max(12px,env(safe-area-inset-bottom))}
   .gl-wr-chatbar input{flex:1;background:var(--gl-panel2);border:1px solid var(--gl-line);border-radius:10px;padding:11px 14px;color:var(--gl-text);font-size:14px;outline:none}
-  .gl-wr-chatbar input:focus{border-color:var(--gl-acc)}
-  .gl-wr-chatbar button{background:var(--gl-acc);border:0;color:#fff;width:44px;border-radius:10px;font-size:18px;cursor:pointer;flex-shrink:0}
+  .gl-wr-chatbar input:focus{border-color:var(--gl-green);box-shadow:0 0 0 3px rgba(16,185,129,.1)}
+  .gl-wr-chatbar button{background:var(--gl-green);border:0;color:#fff;width:44px;border-radius:10px;font-size:18px;cursor:pointer;flex-shrink:0}
   .gl-wr-chatbar button:disabled{opacity:.5}
   /* Animations */
   @keyframes glPulse{0%,100%{opacity:1}50%{opacity:.35}}
@@ -131,7 +131,7 @@ $roomJson = htmlspecialchars(json_encode($roomData, JSON_UNESCAPED_UNICODE | JSO
   /* Mobile */
   @media(max-width:860px){
     .gl-wr-chattoggle{display:inline-flex}
-    .gl-wr-chat{position:fixed;left:0;right:0;bottom:0;top:auto;width:100%;height:72dvh;border-left:0;border-top:1px solid var(--gl-line);border-radius:18px 18px 0 0;z-index:20;transform:translateY(100%)}
+    .gl-wr-chat{position:fixed;left:0;right:0;bottom:0;top:auto;width:100%;height:72dvh;border-left:0;border-top:1px solid var(--gl-line);border-radius:18px 18px 0 0;z-index:20;transform:translateY(100%);box-shadow:0 -8px 30px rgba(0,0,0,.15)}
     .gl-wr-chat.open{transform:translateY(0)}
     .gl-wr-chat.collapsed{display:flex}
     .gl-wr-chathead .close{display:block}
@@ -165,7 +165,7 @@ $roomJson = htmlspecialchars(json_encode($roomData, JSON_UNESCAPED_UNICODE | JSO
           <video id="glVideo" src="<?= $mp4Src ?>" playsinline preload="auto" controlslist="nodownload noremoteplayback" disablepictureinpicture oncontextmenu="return false"></video>
           <div class="gl-wr-clickguard" id="glMp4Guard"></div>
         <?php else: ?>
-          <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#64748b">Kein Video hinterlegt</div>
+          <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#9ca3af">Kein Video hinterlegt</div>
         <?php endif; ?>
 
         <div class="gl-wr-cdoverlay" id="glCountdown">
@@ -206,6 +206,6 @@ $roomJson = htmlspecialchars(json_encode($roomData, JSON_UNESCAPED_UNICODE | JSO
     <?php endif; ?>
   </div>
 </div>
-<script src="/assets/js/webinar-room.js?v=1"></script>
+<script src="/assets/js/webinar-room.js?v=2"></script>
 </body>
 </html>
