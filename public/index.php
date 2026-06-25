@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Application Entry Point v3.34
+ * glulando.de — Application Entry Point v3.35
+ * v3.35 25.06.2026: SSR-Webinar-Dispatch matcht jetzt /webinarraum/{slug}/...
+ *         ALS HAUPT-URL zusaetzlich zum bestehenden /w/{slug}/... (Alias).
+ *         Regex erweitert: ^/(?:w|webinarraum)/. Controller-Logik unveraendert
+ *         (WebinarLandingController::page + WebinarFunnelController::live/
+ *         replay/danke). Wiederherstellung nach Lite-Cleanup der Controller.
  * v3.34 12.06.2026: + /memberpilot Marketing-Route (MemberPilot Verschenk-
  *         Sales-Page, WP-Plugin 0€ Lead-Magnet, DS24 700807). Ergänzt in
  *         $marketingMap. View: views/marketing/memberpilot.php.
@@ -442,19 +447,22 @@ if (preg_match('#^/p/([a-z0-9][a-z0-9\-]*)$#i', $requestPath, $slugMatch)) {
     } catch (\Throwable $e) { error_log("SEO page error: " . $e->getMessage()); }
 }
 
-// SSR Webinar
-if (preg_match('#^/w/([a-z0-9][a-z0-9\-]*)(/.*)?$#i', $requestPath, $wMatch)) {
+// ══════════════════════════════════════════════════════════════════
+// SSR WEBINAR — Haupt-URL /webinarraum/{slug}/... + Alias /w/{slug}/...
+// v3.35: Regex matcht beide Praefixe. Sub: live|replay|danke, sonst Landing.
+// webapp_id ist nach Tenant-Resolution gesetzt → Query filtert pro Tenant.
+// ══════════════════════════════════════════════════════════════════
+if (preg_match('#^/(?:w|webinarraum)/([a-z0-9][a-z0-9\-]*)(/.*)?$#i', $requestPath, $wMatch)) {
     try {
         $slug = $wMatch[1]; $sub = trim($wMatch[2] ?? '', '/');
         $db = \Glulando\Core\Database::getInstance();
         $wid = $GLOBALS['webapp_id'] ?? 0;
-        $webinar = $db->queryOne("SELECT w.*, wa.subdomain FROM webinars w JOIN webapps wa ON wa.id = w.webapp_id WHERE w.slug = ? AND w.webapp_id = ? AND w.status != 'ended' LIMIT 1", [$slug, $wid]);
+        $webinar = $db->queryOne("SELECT w.id FROM webinars w WHERE w.slug = ? AND w.webapp_id = ? AND w.status != 'ended' LIMIT 1", [$slug, $wid]);
         if ($webinar) {
-            $ctrl = new \Glulando\Controllers\WebinarLandingController();
             if ($sub === 'live') (new \Glulando\Controllers\WebinarFunnelController())->live($slug);
             elseif ($sub === 'replay') (new \Glulando\Controllers\WebinarFunnelController())->replay($slug);
             elseif ($sub === 'danke') (new \Glulando\Controllers\WebinarFunnelController())->danke($slug);
-            else $ctrl->page($slug);
+            else (new \Glulando\Controllers\WebinarLandingController())->page($slug);
             exit;
         }
     } catch (\Throwable $e) { error_log("Webinar SSR error: " . $e->getMessage()); }
