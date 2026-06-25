@@ -1,29 +1,29 @@
 <?php
 /**
- * glulando.de — WebinarChatController v1.0
+ * glulando.de — WebinarChatController v1.1
  *
  * Public-Endpoint fuer den Live-Chat im Webinarraum:
  *   POST /api/v1/webinar-chat/{id}   { message, name }
  *
- * Schwerpunkt dieser Version: serverseitiges RATE-LIMIT (schuetzt vor Spam +
- * KI-Kosten bei vielen gleichzeitigen Teilnehmern). Pro IP + Webinar:
+ * Rate-Limit (Spam- + KI-Kostenschutz) pro IP + Webinar:
  *   - min. RATE_SECONDS zwischen zwei Fragen
  *   - max. DAILY_MAX Fragen pro Tag
- * Quelle/Speicher: webinar_chat_log (webinar_id, ip, question, answer, created_at).
+ * Speicher: webinar_chat_log (webinar_id, ip, question, answer, created_at).
  *
- * Die eigentliche KI-Antwort wird in einem Folge-Schritt ergaenzt; aktuell wird
- * die Frage geloggt und eine freundliche Platzhalter-Antwort zurueckgegeben
- * (mit EU-AI-Act-konformem KI-Hinweis im Room-JS via Badge).
+ * v1.1 25.06.2026: Echte KI-Antwort (AiService, Coach-Persona aus Webinar-
+ *      Feldern). EU-AI-Act: Antwort als KI gekennzeichnet (ai_generated=true,
+ *      Badge im Room-JS). Fail-safe → bei KI-Fehler freundlicher Fallback,
+ *      Chat bricht nie. Kurze Q&A-Historie derselben IP als Kontext.
+ * v1.0 25.06.2026: Initial (Rate-Limit + Logging, Platzhalter-Antwort).
  *
  * Public (kein Auth) — daher striktes Limit + Laengenbegrenzung.
- *
- * v1.0 25.06.2026: Initial (Rate-Limit + Logging).
  */
 
 namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
+use Glulando\Services\AiService;
 
 class WebinarChatController
 {
@@ -32,6 +32,8 @@ class WebinarChatController
     private const RATE_SECONDS = 15;   // min. Abstand zwischen Fragen (pro IP+Webinar)
     private const DAILY_MAX    = 30;   // max. Fragen pro IP+Webinar und Tag
     private const MAX_LEN      = 500;  // max. Zeichen pro Frage
+    private const AI_MAX_TOKENS = 320; // kurze Antwort (passt in answer-Spalte 2000)
+    private const FALLBACK     = 'Danke für deine Frage! Der Coach geht gleich im Webinar darauf ein. 🙌';
 
     public function __construct()
     {
@@ -53,9 +55,11 @@ class WebinarChatController
         $id = (int)($params['id'] ?? 0);
         if ($id <= 0) { Response::error('Ungültiges Webinar.', 422); return; }
 
-        // Webinar muss existieren + Chat aktiviert sein
+        // Webinar inkl. Persona-Felder laden (Chat muss aktiviert sein)
         $w = $this->db->queryOne(
-            "SELECT id, chat_enabled FROM webinars WHERE id = ? AND status != 'ended' LIMIT 1",
+            "SELECT id, webapp_id, chat_enabled, title, description, moderator_name,
+                    offer_title, offer_price, cta_text
+             FROM webinars WHERE id = ? AND status != 'ended' LIMIT 1",
             [$id]
         );
         if (!$w) { Response::error('Webinar nicht gefunden.', 404); return; }
@@ -70,7 +74,7 @@ class WebinarChatController
 
         // ── Rate-Limit 1: Mindestabstand ──
         $last = $this->db->queryOne(
-            "SELECT created_at, TIMESTAMPDIFF(SECOND, created_at, NOW()) AS ago
+            "SELECT TIMESTAMPDIFF(SECOND, created_at, NOW()) AS ago
              FROM webinar_chat_log
              WHERE webinar_id = ? AND ip = ?
              ORDER BY id DESC LIMIT 1",
@@ -93,23 +97,100 @@ class WebinarChatController
             return;
         }
 
-        // Platzhalter-Antwort (echte KI-Antwort folgt im naechsten Schritt)
-        $answer = 'Danke für deine Frage! Der Coach geht gleich im Webinar darauf ein. 🙌';
+        $coachName = trim((string)($w->moderator_name ?? '')) ?: 'Coach';
+        $answer = $this->generateAnswer($w, $coachName, $ip, $msg);
 
         // Loggen (defensiv — Fehler beim Insert darf den Chat nicht brechen)
         try {
             $this->db->insert(
                 "INSERT INTO webinar_chat_log (webinar_id, ip, question, answer, created_at)
                  VALUES (?, ?, ?, ?, NOW())",
-                [$id, $ip, $msg, $answer]
+                [$id, $ip, $msg, mb_substr($answer, 0, 2000)]
             );
         } catch (\Throwable $e) {
             error_log('[WebinarChat] log insert failed: ' . $e->getMessage());
         }
 
         Response::success([
-            'reply'      => $answer,
-            'coach_name' => 'Coach',
+            'reply'        => $answer,
+            'coach_name'   => $coachName,
+            'ai_generated' => true,
         ]);
+    }
+
+    /**
+     * Echte KI-Antwort via AiService. Fail-safe: jeder Fehler → Fallback-Text,
+     * damit der Chat nie bricht und keine 500er an oeffentliche Teilnehmer gehen.
+     */
+    private function generateAnswer(object $w, string $coachName, string $ip, string $msg): string
+    {
+        try {
+            $wid = (int)$w->webapp_id;
+            $ai = new AiService();
+            $model = $ai->resolveModel($wid, 'coaching');
+
+            $system = $this->buildPersona($w, $coachName);
+            $messages = $this->buildHistory((int)$w->id, $ip);
+            $messages[] = ['role' => 'user', 'content' => $msg];
+
+            $res = $ai->chat($system, $messages, $model, $wid, 0.7, self::AI_MAX_TOKENS);
+            $text = trim((string)($res['content'] ?? ''));
+            return $text !== '' ? $text : self::FALLBACK;
+        } catch (\Throwable $e) {
+            error_log('[WebinarChat] AI failed: ' . $e->getMessage());
+            return self::FALLBACK;
+        }
+    }
+
+    /** Coach-Persona-System-Prompt aus Webinar-Feldern. */
+    private function buildPersona(object $w, string $coachName): string
+    {
+        $title = trim((string)($w->title ?? ''));
+        $desc  = trim((string)($w->description ?? ''));
+        $offer = trim((string)($w->offer_title ?? ''));
+        $price = (float)($w->offer_price ?? 0);
+
+        $p  = "Du bist {$coachName}, der Coach in einem Live-Webinar";
+        if ($title !== '') $p .= " zum Thema \"{$title}\"";
+        $p .= ".\n";
+        if ($desc !== '') $p .= "Worum es im Webinar geht: {$desc}\n";
+        if ($offer !== '') {
+            $p .= "Es gibt ein Angebot: \"{$offer}\"";
+            if ($price > 0) $p .= ' (' . number_format($price, 2, ',', '.') . ' €)';
+            $p .= ". Wenn die Frage dazu passt, weise freundlich und ohne Druck darauf hin.\n";
+        }
+        $p .= "\nSo antwortest du:\n"
+            . "- Auf Deutsch, Du-Form, freundlich und motivierend.\n"
+            . "- Kurz und konkret (2–4 Sätze), wie eine echte Chat-Antwort im Webinar.\n"
+            . "- Bleib beim Thema des Webinars. Bei themenfremden Fragen lenke freundlich zurück.\n"
+            . "- Erfinde keine Fakten, Zahlen, Garantien oder Ergebnisse. Verspreche keinen Erfolg.\n"
+            . "- Gib keine medizinische, rechtliche oder konkrete Anlage-/Steuerberatung. "
+            . "Verweise bei solchen Fragen freundlich an Fachleute.\n"
+            . "- Keine Markdown-Formatierung, keine Aufzählungszeichen. Schreibe als natürlichen Fließtext.";
+        return $p;
+    }
+
+    /** Letzte Q&A derselben IP als Kurz-Kontext (max. 4 Paare). */
+    private function buildHistory(int $webinarId, string $ip): array
+    {
+        $rows = $this->db->query(
+            "SELECT question, answer FROM webinar_chat_log
+             WHERE webinar_id = ? AND ip = ? AND answer IS NOT NULL AND answer != ''
+             ORDER BY id DESC LIMIT 4",
+            [$webinarId, $ip]
+        ) ?: [];
+        $rows = array_reverse($rows);
+
+        $messages = [];
+        foreach ($rows as $r) {
+            $q = trim((string)$r->question);
+            $a = trim((string)$r->answer);
+            if ($q === '') continue;
+            $messages[] = ['role' => 'user', 'content' => $q];
+            if ($a !== '' && $a !== self::FALLBACK) {
+                $messages[] = ['role' => 'assistant', 'content' => $a];
+            }
+        }
+        return $messages;
     }
 }
