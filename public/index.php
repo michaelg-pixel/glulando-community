@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — Application Entry Point v3.35
+ * glulando.de — Application Entry Point v3.36
+ * v3.36 25.06.2026: Mitglied-Kurs-Routing umgestellt: /mitglied/kurs/{slug}
+ *         ist jetzt die KURS-UEBERSICHT (courseOverview, Module/Lektionen mit
+ *         Fortschrittsringen + Coach-Sidebar). Der Player liegt unter
+ *         /mitglied/kurs/{slug}/lernen (coursePlayer) bzw. /lernen/{lessonId}
+ *         (Player ab bestimmter Lektion). Reihenfolge: /info -> /lernen/{id}
+ *         -> /lernen -> {slug} (spezifisch vor allgemein).
  * v3.35 25.06.2026: SSR-Webinar-Dispatch matcht jetzt /webinarraum/{slug}/...
  *         ALS HAUPT-URL zusaetzlich zum bestehenden /w/{slug}/... (Alias).
  *         Regex erweitert: ^/(?:w|webinarraum)/. Controller-Logik unveraendert
@@ -321,13 +327,13 @@ if ($host === 'glulando.de' || $host === 'www.glulando.de') {
 }
 
 // ══════════════════════════════════════════════════════════════════
-// v3.30–v3.33 — MITGLIEDERBEREICH (nur Marketing-Domain glulando.de)
+// v3.30–v3.36 — MITGLIEDERBEREICH (nur Marketing-Domain glulando.de)
 // Tenant-loser Login + Kursbereich fuer DS24-Marktplatz-Kaeufer ohne
 // Community. Delegiert komplett an PlatformMemberAreaController (SSR).
 // Liegt im Marketing-Host-Block (host-fest), daher vor Tenant-Resolution.
-// Reihenfolge: lektion/{id}/complete (POST) -> Verkaufsseite (/kurs/{slug}/info)
-// -> Player (/kurs/{slug}) -> /kurse -> /logout -> Passwort-Reset (exakt) ->
-// POST /login -> GET /mitglied (spezifisch vor allgemein).
+// Reihenfolge: lektion/{id}/complete (POST) -> /info -> /lernen/{id} ->
+// /lernen -> Uebersicht ({slug}) -> /kurse -> /logout -> Passwort-Reset
+// (exakt) -> POST /login -> GET /mitglied (spezifisch vor allgemein).
 // ══════════════════════════════════════════════════════════════════
 if ($host === 'glulando.de' || $host === 'www.glulando.de') {
     if (preg_match('#^/mitglied/lektion/([0-9]+)/complete$#', $path, $mL)
@@ -339,9 +345,20 @@ if ($host === 'glulando.de' || $host === 'www.glulando.de') {
         try { (new \Glulando\Controllers\PlatformMemberAreaController())->courseInfo(strtolower($mI[1])); exit; }
         catch (\Throwable $e) { error_log('[Mitglied courseInfo] ' . $e->getMessage()); }
     }
-    if (preg_match('#^/mitglied/kurs/([a-z0-9][a-z0-9\-]{0,200})$#i', $path, $mK)) {
-        try { (new \Glulando\Controllers\PlatformMemberAreaController())->coursePlayer(strtolower($mK[1])); exit; }
+    // v3.36: Player ab bestimmter Lektion — /lernen/{lessonId} (spezifisch zuerst)
+    if (preg_match('#^/mitglied/kurs/([a-z0-9][a-z0-9\-]{0,200})/lernen/([0-9]+)$#i', $path, $mLn)) {
+        try { (new \Glulando\Controllers\PlatformMemberAreaController())->coursePlayer(strtolower($mLn[1]), (int)$mLn[2]); exit; }
+        catch (\Throwable $e) { error_log('[Mitglied player lesson] ' . $e->getMessage()); }
+    }
+    // v3.36: Player — /lernen
+    if (preg_match('#^/mitglied/kurs/([a-z0-9][a-z0-9\-]{0,200})/lernen$#i', $path, $mLp)) {
+        try { (new \Glulando\Controllers\PlatformMemberAreaController())->coursePlayer(strtolower($mLp[1])); exit; }
         catch (\Throwable $e) { error_log('[Mitglied player] ' . $e->getMessage()); }
+    }
+    // v3.36: Kurs-Uebersicht (Default fuer /kurs/{slug}) — Module/Lektionen
+    if (preg_match('#^/mitglied/kurs/([a-z0-9][a-z0-9\-]{0,200})$#i', $path, $mK)) {
+        try { (new \Glulando\Controllers\PlatformMemberAreaController())->courseOverview(strtolower($mK[1])); exit; }
+        catch (\Throwable $e) { error_log('[Mitglied overview] ' . $e->getMessage()); }
     }
     if ($path === '/mitglied/kurse') {
         try { (new \Glulando\Controllers\PlatformMemberAreaController())->courseList(); exit; }
