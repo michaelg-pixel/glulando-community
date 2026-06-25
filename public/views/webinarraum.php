@@ -1,14 +1,12 @@
 <?php
 /**
- * glulando.de — Webinarraum View v2.2
+ * glulando.de — Webinarraum View v2.3
  * Erwartet: $webinarVar (object), $regVar (object|null), $modeVar ('live'|'replay'),
  *           $scheduleVar (array), $fakeChatsVar (array)
- * v2.2 25.06.2026: Animierter Join-Button (EverWebinar-Stil) — pulsierender
- *      Glow + durchlaufender Shine-Sweep + kreisrundes Play-Icon mit Ping-Ring.
- * v2.1 25.06.2026: + Moderator-Bild (Header), Warteraum-Slideshow (mit Countdown
- *      drueber), Wartemusik. Fake-Chat laeuft schon im Warteraum (negative
- *      show_at_second). Felder: moderator_image_url/name, waiting_slides (JSON),
- *      waiting_music_url.
+ * v2.3 25.06.2026: Wartemusik komplett entfernt (Indikator, Audio-Element, CSS,
+ *      roomData.music). Slideshow/Countdown/Chat/Button unveraendert.
+ * v2.2 25.06.2026: Animierter Join-Button (Glow + Shine-Sweep + Play-Icon).
+ * v2.1 25.06.2026: + Moderator-Bild, Warteraum-Slideshow, Pre-Start-Chat.
  * v2.0 25.06.2026: Glulando-Look (hell, Gruen-CTA #10b981) statt Dark.
  * AI-Chat-Antworten tragen 🤖 KI-Badge (EU AI Act Art. 50).
  */
@@ -34,10 +32,9 @@ $fakeViewers = (int)($w->fake_viewer_count ?? 0);
 $viewerGrowth = (float)($w->fake_viewer_growth ?? 0.1);
 $regName = $e($reg->name ?? '');
 
-// v2.1: Moderator-Bild, Warteraum-Slideshow, Wartemusik
+// v2.1: Moderator-Bild, Warteraum-Slideshow
 $modImg = trim((string)($w->moderator_image_url ?? ''));
 $modName = $e($w->moderator_name ?? '');
-$musicUrl = trim((string)($w->waiting_music_url ?? ''));
 $slides = [];
 if (!empty($w->waiting_slides)) {
     $sd = json_decode($w->waiting_slides, true);
@@ -83,7 +80,6 @@ $roomData = [
     'webinarId' => (int)$w->id,
     'regName' => $reg->name ?? '',
     'slides' => $slides,
-    'music' => $musicUrl,
 ];
 $roomJson = htmlspecialchars(json_encode($roomData, JSON_UNESCAPED_UNICODE | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8');
 ?><!DOCTYPE html>
@@ -109,13 +105,6 @@ $roomJson = htmlspecialchars(json_encode($roomData, JSON_UNESCAPED_UNICODE | JSO
   .gl-wr-slides.on{display:block}
   .gl-wr-slide{position:absolute;inset:0;background-size:cover;background-position:center;opacity:0;transition:opacity 1s ease}
   .gl-wr-slide.active{opacity:1}
-  .gl-wr-music{display:none;align-items:center;gap:5px;font-size:12px;color:var(--gl-muted);font-weight:600}
-  .gl-wr-music.on{display:inline-flex}
-  .gl-wr-music .eq{display:inline-flex;gap:2px;align-items:flex-end;height:12px}
-  .gl-wr-music .eq i{width:3px;background:var(--gl-green);border-radius:1px;animation:glEq .9s ease-in-out infinite}
-  .gl-wr-music .eq i:nth-child(2){animation-delay:.2s}
-  .gl-wr-music .eq i:nth-child(3){animation-delay:.4s}
-  @keyframes glEq{0%,100%{height:4px}50%{height:12px}}
   .gl-wr-live{display:inline-flex;align-items:center;gap:6px;background:#fef2f2;color:#dc2626;font-size:12px;font-weight:800;padding:5px 11px;border-radius:999px;border:1px solid #fecaca}
   .gl-wr-live .dot{width:8px;height:8px;border-radius:50%;background:var(--gl-live);animation:glPulse 1.6s infinite}
   .gl-wr-viewers{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;color:var(--gl-muted);font-weight:600;white-space:nowrap}
@@ -196,7 +185,6 @@ $roomJson = htmlspecialchars(json_encode($roomData, JSON_UNESCAPED_UNICODE | JSO
     <div class="gl-wr-brand"><?= $title ?><?php if ($modName): ?><span class="gl-wr-modname">mit <?= $modName ?></span><?php endif; ?></div>
     <?php if ($mode === 'live'): ?><span class="gl-wr-live"><span class="dot"></span>LIVE</span><?php endif; ?>
     <span class="gl-wr-viewers">👁 <span id="glViewerCount">–</span></span>
-    <span class="gl-wr-music" id="glMusicInd"><span class="eq"><i></i><i></i><i></i></span> Musik</span>
     <?php if ($chatEnabled): ?><button class="gl-wr-chattoggle" id="glChatToggle">💬 Chat</button><?php endif; ?>
   </header>
 
@@ -263,7 +251,6 @@ $roomJson = htmlspecialchars(json_encode($roomData, JSON_UNESCAPED_UNICODE | JSO
     <?php endif; ?>
   </div>
 </div>
-<audio id="glMusic" loop preload="none"></audio>
-<script src="/assets/js/webinar-room.js?v=5"></script>
+<script src="/assets/js/webinar-room.js?v=6"></script>
 </body>
 </html>
