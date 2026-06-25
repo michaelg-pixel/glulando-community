@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Route Loader v10.28 (Lite)
+ * glulando.de — Route Loader v10.29 (Lite)
+ * v10.29 25.06.2026: + routes-superadmin-webinars.php (SuperAdmin-Webinar-
+ *         Verwaltung: CRUD, Splittest-Stats, Fake-Chats; Auth+Superadmin).
  * v10.28 25.06.2026: + routes-webinar-embed.php (public Embed-API fuer
  *         einbettbare Webinar-Anmeldeformulare auf eigenen Landeseiten:
  *         GET config, POST register, POST wa-click). Splittest + WhatsApp.
@@ -124,6 +126,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-superadmin.php')($router);
     (require $dir . '/routes-superadmin-platform-courses.php')($router);
     (require $dir . '/routes-superadmin-seo.php')($router); // v10.25
+    (require $dir . '/routes-superadmin-webinars.php')($router); // v10.29
 
     // === UPLOADS ===
     (require $dir . '/routes-avatar.php')($router);
