@@ -1,11 +1,14 @@
 <?php
 /**
- * glulando.de — PlatformMemberAreaController v1.9 (2026-06-25)
+ * glulando.de — PlatformMemberAreaController v1.10 (2026-06-25)
  *
  * Tenant-loser Mitgliederbereich auf der Hauptdomain glulando.de fuer
  * DS24-Marktplatz-Kaeufer, die KEINE Community wollen. Konsumiert die
  * bestehenden Kurse aus `courses` (webapp_id=1) + native Module/Lektionen.
  *
+ * v1.10: + courseList() liefert "Fortsetzen"-Kurs ($continue: zuletzt
+ *       angefangener Kurs + naechste Lektion) + Coach-Daten fuer das
+ *       Kurslisten-Redesign (Bild 4).
  * v1.9: + To-Do-Board (persoenliches Kanban pro Kunde): todoBoard() (View),
  *       todoCreate()/todoUpdate()/todoDelete() (JSON-CRUD). Tabelle
  *       member_todos. 3 Spalten (offen/in_arbeit/erledigt), Drag&Drop,
@@ -259,6 +262,33 @@ class PlatformMemberAreaController
             $c->progress_pct = $this->calcProgress((int)$c->id, $uid);
         }
 
+        // v1.9: "Fortsetzen"-Kurs (Bild 4 Hero) — zuletzt angefangener Kurs mit
+        // Fortschritt > 0; sonst der zuletzt freigeschaltete. + naechste Lektion.
+        $continue = null;
+        if (!empty($courses)) {
+            $pick = null;
+            foreach ($courses as $c) {
+                if ((int)$c->progress_pct > 0 && (int)$c->progress_pct < 100) { $pick = $c; break; }
+            }
+            if (!$pick) { $pick = $courses[0]; }
+
+            $enr = $this->db->queryOne(
+                "SELECT enrolled_at FROM course_enrollments
+                 WHERE course_id = ? AND user_id = ? AND status = 'active' LIMIT 1",
+                [(int)$pick->id, $uid]
+            );
+            if ($enr) {
+                [$mods, ] = $this->loadStructure((int)$pick->id, $uid, strtotime((string)$enr->enrolled_at));
+                $nl = $this->nextLesson($mods);
+                $continue = (object)[
+                    'course'   => $pick,
+                    'lesson'   => $nl,
+                    'next_url' => '/mitglied/kurs/' . rawurlencode((string)$pick->slug)
+                                  . ($nl ? '/lernen/' . (int)$nl->id : ''),
+                ];
+            }
+        }
+
         // v1.4: "Weitere Kurse" — published auf Master-Webapp, die der User
         // noch NICHT aktiv enrolled hat. Nur mit hinterlegtem DS24-Produkt
         // (sonst kein Kauf moeglich). Leer -> Sektion blendet sich aus.
@@ -282,6 +312,8 @@ class PlatformMemberAreaController
             'user'        => $user,
             'courses'     => $courses,
             'moreCourses' => $moreCourses,
+            'continue'    => $continue,
+            'coach'       => $this->coachData(),
         ]);
     }
 
