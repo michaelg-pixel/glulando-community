@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Route Loader v10.29 (Lite)
+ * glulando.de — Route Loader v10.30 (Lite)
+ * v10.30 25.06.2026: + routes-webinar-chat.php (public Live-Chat im Webinarraum:
+ *         POST /api/v1/webinar-chat/{id} mit Rate-Limit + Logging).
  * v10.29 25.06.2026: + routes-superadmin-webinars.php (SuperAdmin-Webinar-
  *         Verwaltung: CRUD, Splittest-Stats, Fake-Chats; Auth+Superadmin).
  * v10.28 25.06.2026: + routes-webinar-embed.php (public Embed-API fuer
@@ -69,6 +71,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-resources.php')($router);
     (require $dir . '/routes-seo-lead.php')($router); // v10.24
     (require $dir . '/routes-webinar-embed.php')($router); // v10.28
+    (require $dir . '/routes-webinar-chat.php')($router); // v10.30
 
     // === STATISCHE POST-ROUTEN ===
     (require $dir . '/routes-post-boost.php')($router);
