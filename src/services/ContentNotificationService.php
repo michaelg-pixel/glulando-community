@@ -1,11 +1,15 @@
 <?php
 /**
- * ContentNotificationService v1.0
- * Push an alle Members wenn Admin neuen Kurs/Webinar veroeffentlicht.
+ * ContentNotificationService v1.1
+ * Push an alle Members wenn Admin neuen Kurs veroeffentlicht.
  *
  * Trigger:
  *   - Kurs: status wechselt zu 'published'
- *   - Webinar: status wechselt zu 'upcoming' oder 'live'
+ *
+ * v1.1 25.06.2026: Webinar-Broadcast ENTFERNT. Webinare werden NICHT mehr
+ *      automatisch an Bestandsmember gepusht — Anmeldung laeuft ueber eigene
+ *      Landeseiten/Funnel, nicht ueber Member-Broadcast. notifyNewContent()
+ *      ignoriert type='webinar' (No-Op). Kurs-Logik unveraendert.
  *
  * Duplikat-Schutz: content_notifications_sent Tabelle
  * Kostenlos (kein Credit-Verbrauch) — Retention-Werkzeug.
@@ -27,7 +31,8 @@ class ContentNotificationService
     }
 
     /**
-     * Vom Cron aufgerufen: prueft neue Kurse/Webinare und benachrichtigt.
+     * Vom Cron aufgerufen: prueft neue Kurse und benachrichtigt.
+     * Webinare werden bewusst NICHT mehr gepusht (v1.1).
      */
     public function run(): array
     {
@@ -57,39 +62,21 @@ class ContentNotificationService
             $stats['failed'] += $r['failed'];
         }
 
-        // Neue Webinare (upcoming, in letzter Stunde angelegt)
-        $webinars = $this->db->query(
-            "SELECT w.id, w.webapp_id, w.title, w.scheduled_at,
-                    w.thumbnail_url, w.type
-             FROM webinars w
-             WHERE w.status IN ('upcoming', 'live')
-               AND w.created_at >= DATE_SUB(NOW(), INTERVAL 2 HOUR)
-               AND w.id NOT IN (
-                   SELECT entity_id FROM content_notifications_sent
-                   WHERE entity_type = 'webinar'
-               )
-             ORDER BY w.created_at DESC LIMIT 20"
-        );
-
-        foreach ($webinars as $w) {
-            $r = $this->notifyMembers(
-                (int)$w->webapp_id, 'webinar', (int)$w->id, $w->title,
-                $w->thumbnail_url, null, $w->scheduled_at
-            );
-            $stats['webinars']++;
-            $stats['pushed'] += $r['sent'];
-            $stats['failed'] += $r['failed'];
-        }
+        // v1.1: Webinar-Broadcast entfernt. Kein automatischer Push fuer Webinare.
 
         return $stats;
     }
 
     /**
      * Direkt aufrufen wenn Admin Content publiziert (Controller-Hook).
+     * v1.1: type='webinar' wird ignoriert (No-Op), nur Kurse werden gepusht.
      */
     public function notifyNewContent(int $wid, string $type, int $entityId,
         string $title, ?string $thumb = null, ?string $scheduledAt = null
     ): array {
+        if ($type === 'webinar') {
+            return ['sent' => 0, 'failed' => 0]; // bewusst kein Webinar-Push
+        }
         $this->ensureTable();
         return $this->notifyMembers($wid, $type, $entityId, $title,
             $thumb, null, $scheduledAt);
@@ -100,6 +87,9 @@ class ContentNotificationService
         ?string $scheduledAt = null
     ): array {
         $r = ['sent' => 0, 'failed' => 0];
+
+        // v1.1: Sicherheitsnetz — Webinare werden hier nie verarbeitet.
+        if ($type === 'webinar') return $r;
 
         // Duplikat-Check
         $exists = $this->db->queryOne(
@@ -136,41 +126,20 @@ class ContentNotificationService
     private function buildPayload(string $type, string $title,
         ?string $thumb, ?string $category, ?string $scheduledAt
     ): array {
-        if ($type === 'webinar') {
-            $dateStr = '';
-            if ($scheduledAt) {
-                $dt = new \DateTime($scheduledAt);
-                $dateStr = ' am ' . $dt->format('d.m. \u\m H:i') . ' Uhr';
-            }
-            $variants = [
-                ['t' => "Neues Webinar: {$title}",
-                 'b' => "Sei dabei{$dateStr}! Sichere dir deinen Platz."],
-                ['t' => "Live-Webinar verfuegbar!",
-                 'b' => "\"{$title}\"{$dateStr} — jetzt anmelden!"],
-            ];
-            $v   = $variants[array_rand($variants)];
-            $url = '/webinars';
-            $tag = 'new-webinar';
-            $actions = [
-                ['action' => 'open',  'title' => 'Anmelden'],
-                ['action' => 'later', 'title' => 'Spaeter'],
-            ];
-        } else {
-            $catHint = $category ? " ({$category})" : '';
-            $variants = [
-                ['t' => "Neuer Kurs: {$title}",
-                 'b' => "Ein neuer Kurs{$catHint} ist verfuegbar! Starte jetzt."],
-                ['t' => "Frisch fuer dich: {$title}",
-                 'b' => "Neuer Kurs online{$catHint}. Schau rein!"],
-            ];
-            $v   = $variants[array_rand($variants)];
-            $url = '/courses';
-            $tag = 'new-course';
-            $actions = [
-                ['action' => 'open',  'title' => 'Kurs ansehen'],
-                ['action' => 'later', 'title' => 'Spaeter'],
-            ];
-        }
+        $catHint = $category ? " ({$category})" : '';
+        $variants = [
+            ['t' => "Neuer Kurs: {$title}",
+             'b' => "Ein neuer Kurs{$catHint} ist verfuegbar! Starte jetzt."],
+            ['t' => "Frisch fuer dich: {$title}",
+             'b' => "Neuer Kurs online{$catHint}. Schau rein!"],
+        ];
+        $v   = $variants[array_rand($variants)];
+        $url = '/courses';
+        $tag = 'new-course';
+        $actions = [
+            ['action' => 'open',  'title' => 'Kurs ansehen'],
+            ['action' => 'later', 'title' => 'Spaeter'],
+        ];
 
         $payload = [
             'title'   => $v['t'],
