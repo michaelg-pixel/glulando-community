@@ -1,8 +1,12 @@
 <?php
 /**
- * glulando.de — Webinarraum View v2.3
+ * glulando.de — Webinarraum View v2.4
  * Erwartet: $webinarVar (object), $regVar (object|null), $modeVar ('live'|'replay'),
  *           $scheduleVar (array), $fakeChatsVar (array)
+ * v2.4 25.06.2026: Gewaehlte Anmeldezeit (selected_date+selected_time) wird als
+ *      roomData.regStart (ISO) ans JS gegeben. Bisher ignorierte slotInfo()
+ *      die individuelle JIT-/Slot-Wahl und nahm den naechsten festen Schedule-
+ *      Slot → falscher Countdown (z.B. 4 Std statt der gewaehlten Startzeit).
  * v2.3 25.06.2026: Wartemusik komplett entfernt (Indikator, Audio-Element, CSS,
  *      roomData.music). Slideshow/Countdown/Chat/Button unveraendert.
  * v2.2 25.06.2026: Animierter Join-Button (Glow + Shine-Sweep + Play-Icon).
@@ -31,6 +35,18 @@ $ctaExpires = (int)($w->cta_expires_after ?? 0);
 $fakeViewers = (int)($w->fake_viewer_count ?? 0);
 $viewerGrowth = (float)($w->fake_viewer_growth ?? 0.1);
 $regName = $e($reg->name ?? '');
+
+// v2.4: Gewaehlte Startzeit aus der Anmeldung (hat Vorrang vor Schedule-Slots).
+// Format ISO ohne TZ; das JS interpretiert es als lokale (Berlin-)Zeit des
+// Servers. selected_date = 'Y-m-d', selected_time = 'H:i'.
+$regStart = '';
+if ($reg && !empty($reg->selected_date) && !empty($reg->selected_time)) {
+    $sd = preg_replace('/[^0-9\-]/', '', (string)$reg->selected_date);
+    $st = preg_replace('/[^0-9:]/', '', (string)$reg->selected_time);
+    if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $sd) && preg_match('/^\d{1,2}:\d{2}$/', $st)) {
+        $regStart = $sd . 'T' . str_pad($st, 5, '0', STR_PAD_LEFT) . ':00';
+    }
+}
 
 // v2.1: Moderator-Bild, Warteraum-Slideshow
 $modImg = trim((string)($w->moderator_image_url ?? ''));
@@ -69,6 +85,7 @@ $roomData = [
     'videoType' => $videoType,
     'duration' => $dur,
     'schedule' => $schedule,
+    'regStart' => $regStart,
     'fakeChats' => array_map(fn($c) => [
         'name' => (string)($c->name ?? 'Teilnehmer'),
         'message' => (string)($c->message ?? ''),
@@ -251,6 +268,6 @@ $roomJson = htmlspecialchars(json_encode($roomData, JSON_UNESCAPED_UNICODE | JSO
     <?php endif; ?>
   </div>
 </div>
-<script src="/assets/js/webinar-room.js?v=6"></script>
+<script src="/assets/js/webinar-room.js?v=7"></script>
 </body>
 </html>
