@@ -1,5 +1,8 @@
 /**
- * glulando.de — Webinar-Room v1.0
+ * glulando.de — Webinar-Room v1.1
+ * v1.1 25.06.2026: + Warteraum-Slideshow, Wartemusik (User-Geste), Fake-Chat
+ *      schon im Warteraum (negative show_at_second). Slideshow/Musik enden bei
+ *      Video-Start (fadeOut).
  * Live-Sync (Schedule-basiert, Seek-Block), Fake-Chat-Timing, KI-Q&A,
  * Viewer-Counter, CTA-Einblendung, Join-Overlay (iOS-Autoplay-Fix).
  * YouTube ueber IFrame-API (Position-Sync + Logo-Klick-Schutz via Overlay).
@@ -44,8 +47,24 @@
   function runCountdown(start) {
     if (join) join.style.display = 'none';
     var wrap = document.getElementById('glVideoWrap');
-    [].forEach.call(wrap.querySelectorAll('iframe,video,#glVideo'), function (el) { el.style.visibility = 'hidden'; });
-    if (cdOverlay) cdOverlay.style.display = 'flex';
+    [].forEach.call(wrap.querySelectorAll('iframe,video'), function (el) { el.style.visibility = 'hidden'; });
+    startSlideshow();
+    startWaitingChat(start);
+    if (cdOverlay) {
+      cdOverlay.style.display = 'flex';
+      // Musik braucht User-Geste: Klick aufs Overlay aktiviert Ton.
+      if (D.music) {
+        cdOverlay.style.cursor = 'pointer';
+        cdOverlay.addEventListener('click', armMusic, { once: true });
+        var hint = cdOverlay.querySelector('.gl-wr-cdhint');
+        if (!hint) {
+          hint = document.createElement('div');
+          hint.className = 'sub gl-wr-cdhint';
+          hint.textContent = '🔊 Tippe für Wartemusik';
+          cdOverlay.appendChild(hint);
+        }
+      }
+    }
     var iv = setInterval(function () {
       var diff = Math.max(0, Math.floor((start.getTime() - Date.now()) / 1000));
       var h = Math.floor(diff / 3600), m = Math.floor((diff % 3600) / 60), s = diff % 60;
@@ -55,10 +74,75 @@
   }
   function pad(n) { return String(n).padStart(2, '0'); }
 
+  // ── Warteraum-Slideshow ─────────────────────────────────────────
+  function startSlideshow() {
+    var box = document.getElementById('glSlides');
+    if (!box || !D.slides || !D.slides.length) return;
+    box.classList.add('on');
+    box.innerHTML = '';
+    var els = D.slides.map(function (url, i) {
+      var d = document.createElement('div');
+      d.className = 'gl-wr-slide' + (i === 0 ? ' active' : '');
+      d.style.backgroundImage = 'url("' + url.replace(/"/g, '') + '")';
+      box.appendChild(d);
+      return d;
+    });
+    if (els.length < 2) return;
+    var idx = 0;
+    setInterval(function () {
+      els[idx].classList.remove('active');
+      idx = (idx + 1) % els.length;
+      els[idx].classList.add('active');
+    }, 5000);
+  }
+
+  // ── Wartemusik (startet erst nach User-Geste) ───────────────────
+  var musicEl = document.getElementById('glMusic');
+  var musicArmed = false;
+  function armMusic() {
+    if (!D.music || !musicEl || musicArmed) return;
+    musicArmed = true;
+    musicEl.src = D.music;
+    musicEl.volume = 0.35;
+    musicEl.play().then(function () {
+      var ind = document.getElementById('glMusicInd');
+      if (ind) ind.classList.add('on');
+    }).catch(function () {});
+  }
+  function fadeOutMusic() {
+    if (!musicEl || !musicArmed) return;
+    var v = musicEl.volume;
+    var iv = setInterval(function () {
+      v -= 0.05;
+      if (v <= 0) { clearInterval(iv); musicEl.pause(); var ind = document.getElementById('glMusicInd'); if (ind) ind.classList.remove('on'); }
+      else { musicEl.volume = Math.max(0, v); }
+    }, 120);
+  }
+
+  // ── Fake-Chat schon im Warteraum (negative show_at_second erlaubt) ─
+  var waitingChatStarted = false;
+  function startWaitingChat(start) {
+    if (waitingChatStarted || !D.fakeChats) return;
+    waitingChatStarted = true;
+    var startMs = start.getTime();
+    D.fakeChats.forEach(function (c) {
+      if (c.at >= 0) return; // nur Pre-Start-Nachrichten (negativ) hier
+      var showAt = startMs + (c.at * 1000); // at negativ → vor Start
+      var delay = showAt - Date.now();
+      if (delay < -5000) return;
+      if (delay < 0) { addMsg(c.name, c.message, ''); return; }
+      setTimeout(function () { addMsg(c.name, c.message, ''); }, delay);
+    });
+  }
+
   // ── Player starten ab offset ────────────────────────────────────
   function startPlayback(offset) {
     started = true;
     if (cdOverlay) cdOverlay.style.display = 'none';
+    var sl = document.getElementById('glSlides'); if (sl) sl.classList.remove('on');
+    fadeOutMusic();
+    var wrap = document.getElementById('glVideoWrap');
+    if (wrap) [].forEach.call(wrap.querySelectorAll('iframe,video'), function (el) { el.style.visibility = 'visible'; });
     if (D.videoType === 'mp4') {
       try { video.currentTime = offset; video.play(); } catch (e) {}
       if (D.mode === 'live') {
@@ -157,10 +241,11 @@
   }
   function esc(s) { var p = document.createElement('span'); p.textContent = s; return p.innerHTML; }
 
-  // ── Fake-Chats zeitgesteuert ────────────────────────────────────
+  // ── Fake-Chats zeitgesteuert (nur Start +) ──────────────────────
   function scheduleFakeChats(offset) {
     if (!D.fakeChats || !msgs) return;
     D.fakeChats.forEach(function (c) {
+      if (c.at < 0) return; // Pre-Start-Chats macht startWaitingChat()
       var delay = (c.at - offset) * 1000;
       if (delay < -5000) return;            // laengst vorbei → ueberspringen
       if (delay < 0) { addMsg(c.name, c.message, ''); return; } // knapp verpasst → sofort
