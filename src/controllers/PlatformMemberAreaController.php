@@ -1,11 +1,15 @@
 <?php
 /**
- * glulando.de — PlatformMemberAreaController v1.6 (2026-05-30)
+ * glulando.de — PlatformMemberAreaController v1.7 (2026-06-25)
  *
  * Tenant-loser Mitgliederbereich auf der Hauptdomain glulando.de fuer
  * DS24-Marktplatz-Kaeufer, die KEINE Community wollen. Konsumiert die
  * bestehenden Kurse aus `courses` (webapp_id=1) + native Module/Lektionen.
  *
+ * v1.7: + audience='mitglied'-Filter in allen Kurs-Queries. Damit erscheinen
+ *       NUR Mitglieder-Kurse hier — Community-Kurse (audience='community')
+ *       bleiben der Community vorbehalten und tauchen unter /mitglied nicht
+ *       mehr auf. Trennung sauber auf DB-Ebene (courses.audience).
  * v1.6: + Passwort-vergessen-Flow (SSR, eigene Seiten unter /mitglied):
  *       forgotPage/doForgot (E-Mail anfordern) + resetPage/doReset (neues
  *       Passwort setzen). Nutzt die BESTEHENDE `password_resets`-Tabelle +
@@ -50,6 +54,7 @@ class PlatformMemberAreaController
     private Database $db;
     private Auth $auth;
     private const MASTER_WEBAPP_ID = 1;
+    private const AUDIENCE = 'mitglied'; // v1.7: nur Mitglieder-Kurse zeigen
     private const COOKIE  = 'gl_member';
     private const RCOOKIE = 'gl_member_refresh';
     private const REFRESH_TTL = 604800; // 7 Tage
@@ -245,9 +250,10 @@ class PlatformMemberAreaController
                     e.enrolled_at
              FROM course_enrollments e
              JOIN courses c ON c.id = e.course_id
-             WHERE e.user_id = ? AND e.status = 'active' AND c.webapp_id = ?
+             WHERE e.user_id = ? AND e.status = 'active'
+               AND c.webapp_id = ? AND c.audience = ?
              ORDER BY e.enrolled_at DESC",
-            [$uid, self::MASTER_WEBAPP_ID]
+            [$uid, self::MASTER_WEBAPP_ID, self::AUDIENCE]
         );
         foreach ($courses as $c) {
             $c->progress_pct = $this->calcProgress((int)$c->id, $uid);
@@ -256,19 +262,20 @@ class PlatformMemberAreaController
         // v1.4: "Weitere Kurse" — published auf Master-Webapp, die der User
         // noch NICHT aktiv enrolled hat. Nur mit hinterlegtem DS24-Produkt
         // (sonst kein Kauf moeglich). Leer -> Sektion blendet sich aus.
+        // v1.7: nur audience='mitglied'.
         $moreCourses = $this->db->query(
             "SELECT c.id, c.title, c.slug, c.sales_headline, c.thumbnail_url,
                     c.price, c.digistore_product_id,
                     (SELECT COUNT(*) FROM course_videos WHERE course_id = c.id) AS lesson_count
              FROM courses c
-             WHERE c.webapp_id = ? AND c.status = 'published'
+             WHERE c.webapp_id = ? AND c.audience = ? AND c.status = 'published'
                AND c.digistore_product_id IS NOT NULL AND c.digistore_product_id != ''
                AND NOT EXISTS (
                  SELECT 1 FROM course_enrollments e
                  WHERE e.course_id = c.id AND e.user_id = ? AND e.status = 'active'
                )
              ORDER BY c.sort_order ASC, c.created_at DESC",
-            [self::MASTER_WEBAPP_ID, $uid]
+            [self::MASTER_WEBAPP_ID, self::AUDIENCE, $uid]
         );
 
         $this->view('mitglied-kurse', [
@@ -287,8 +294,8 @@ class PlatformMemberAreaController
 
         $course = $this->db->queryOne(
             "SELECT id, title, slug, description, thumbnail_url
-             FROM courses WHERE webapp_id = ? AND slug = ? AND status = 'published'",
-            [self::MASTER_WEBAPP_ID, $slug]
+             FROM courses WHERE webapp_id = ? AND audience = ? AND slug = ? AND status = 'published'",
+            [self::MASTER_WEBAPP_ID, self::AUDIENCE, $slug]
         );
         if (!$course) { $this->notFound(); return; }
 
@@ -363,8 +370,8 @@ class PlatformMemberAreaController
         $course = $this->db->queryOne(
             "SELECT id, title, slug, description, sales_headline, sales_bullets,
                     thumbnail_url, price, digistore_product_id
-             FROM courses WHERE webapp_id = ? AND slug = ? AND status = 'published'",
-            [self::MASTER_WEBAPP_ID, $slug]
+             FROM courses WHERE webapp_id = ? AND audience = ? AND slug = ? AND status = 'published'",
+            [self::MASTER_WEBAPP_ID, self::AUDIENCE, $slug]
         );
         if (!$course) { $this->notFound(); return; }
 
@@ -420,12 +427,12 @@ class PlatformMemberAreaController
             "SELECT v.id, v.course_id
              FROM course_videos v
              JOIN courses c ON c.id = v.course_id
-             WHERE v.id = ? AND c.webapp_id = ?
+             WHERE v.id = ? AND c.webapp_id = ? AND c.audience = ?
                AND EXISTS (
                  SELECT 1 FROM course_enrollments e
                  WHERE e.course_id = v.course_id AND e.user_id = ? AND e.status = 'active'
                ) LIMIT 1",
-            [$lessonId, self::MASTER_WEBAPP_ID, $uid]
+            [$lessonId, self::MASTER_WEBAPP_ID, self::AUDIENCE, $uid]
         );
         if (!$lesson) { http_response_code(403); echo json_encode(['ok' => false, 'error' => 'no_access']); return; }
 
