@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Webinar Email Service v1.1
+ * glulando.de — Webinar Email Service v1.2
+ * v1.2 — 2026-06-25: FIX logEvent() — nutzte falsche insert()-Signatur
+ *         (Tabellenname + Assoc-Array statt SQL + Params) → warf bei JEDER
+ *         Anmeldung eine Exception, kein Event wurde geloggt. Folge: Replay-/
+ *         No-Show-/Reminder-Dedup (NOT EXISTS auf webinar_email_log) konnte
+ *         nicht greifen. Jetzt korrektes prepared INSERT inkl. sent_at.
  * v1.1 — 2026-03-13: Funnel-URLs (/w/{slug}/live, /replay) statt /webinars/{id}
  * 
  * Orchestriert zwei Kanäle:
@@ -50,7 +55,7 @@ class WebinarEmailService
             'webinar_' . $slug,
         ]);
 
-        $this->logEvent($webinarId, $email, 'registered');
+        $this->logEvent($webinarId, $email, 'registered', (int)($webinar->webapp_id ?? $webappId));
         return $mailSent;
     }
 
@@ -81,7 +86,7 @@ class WebinarEmailService
             'webinar_' . $slug . '_confirmed',
         ]);
 
-        $this->logEvent($webinarId, $email, 'confirmed');
+        $this->logEvent($webinarId, $email, 'confirmed', $webappId);
         return $mailSent;
     }
 
@@ -128,7 +133,7 @@ class WebinarEmailService
             ], $r->webapp_id);
 
             if ($ok) {
-                $this->logEvent($r->webinar_id, $r->email, $eventType);
+                $this->logEvent((int)$r->webinar_id, $r->email, $eventType, (int)$r->webapp_id);
                 $sent++;
             }
         }
@@ -164,7 +169,7 @@ class WebinarEmailService
             ], $webinar->webapp_id);
 
             if ($ok) {
-                $this->logEvent($webinarId, $r->email, 'replay_sent');
+                $this->logEvent($webinarId, $r->email, 'replay_sent', (int)$webinar->webapp_id);
                 $this->ar->subscribe($webinar->webapp_id, $r->email, $r->name ?? '', [
                     'webinar_replay_sent',
                 ]);
@@ -207,7 +212,7 @@ class WebinarEmailService
             ], $webinar->webapp_id);
 
             if ($ok) {
-                $this->logEvent($webinarId, $r->email, 'noshow_followup');
+                $this->logEvent($webinarId, $r->email, 'noshow_followup', (int)$webinar->webapp_id);
                 $this->ar->subscribe($webinar->webapp_id, $r->email, $r->name ?? '', [
                     'webinar_noshow',
                 ]);
@@ -250,14 +255,14 @@ class WebinarEmailService
         return ($webinar->type ?? '') === 'evergreen' ? 'Dein gewaehlter Termin' : '';
     }
 
-    private function logEvent(int $webinarId, string $email, string $event): void
+    private function logEvent(int $webinarId, string $email, string $event, ?int $webappId = null): void
     {
         try {
-            $this->db->insert('webinar_email_log', [
-                'webinar_id' => $webinarId,
-                'email'      => $email,
-                'event'      => $event,
-            ]);
+            $this->db->insert(
+                "INSERT INTO webinar_email_log (webinar_id, email, event, webapp_id, sent_at)
+                 VALUES (?, ?, ?, ?, NOW())",
+                [$webinarId, $email, $event, $webappId]
+            );
         } catch (\Throwable $e) {
             error_log("WebinarEmailService::logEvent error: " . $e->getMessage());
         }
