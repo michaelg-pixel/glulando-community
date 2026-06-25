@@ -1,49 +1,62 @@
 <?php
 /**
- * glulando.de — Mitgliederbereich: Kurs-Player (SSR) v1.0
- * Erwartet im Scope: $course, $modules (je ->lessons[]), $progress_pct
+ * glulando.de — Mitgliederbereich: Kurs-Player (SSR) v2.0
+ * Erwartet im Scope: $course, $modules (je ->lessons[]), $progress_pct,
+ *   $coach, $start_lesson_id (?int).
  * Fortschritt-Speichern via POST /mitglied/lektion/{id}/complete (Cookie-JWT).
+ *
+ * v2.0: Redesign passend zur Kurs-Uebersicht (Pastell-Gradient, Hero,
+ *   Lektionsliste mit Thumbnails/Dauer/Haekchen, Coach-Sidebar rechts).
  */
 function mkesc(?string $s): string { return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); }
+
+/** Sekunden -> "M:SS" bzw. "MM:SS". */
+function mkdur(?int $sec): string {
+    $sec = (int)$sec; if ($sec <= 0) return '';
+    $m = intdiv($sec, 60); $s = $sec % 60;
+    return $m . ':' . str_pad((string)$s, 2, '0', STR_PAD_LEFT);
+}
 
 /** Erkennt Embed-Typ und liefert HTML fuer den Player-Slot. */
 function mk_player_html(?string $url): string {
     $url = trim((string)$url);
     if ($url === '') return '<div class="novid">Kein Video hinterlegt.</div>';
     $u = htmlspecialchars($url, ENT_QUOTES, 'UTF-8');
-    // YouTube
     if (preg_match('#(?:youtube\.com/watch\?v=|youtu\.be/|youtube\.com/embed/)([a-zA-Z0-9_\-]{6,})#i', $url, $m)) {
         $id = htmlspecialchars($m[1], ENT_QUOTES, 'UTF-8');
         return '<iframe src="https://www.youtube.com/embed/' . $id . '" allow="accelerometer;autoplay;clipboard-write;encrypted-media;gyroscope;picture-in-picture" allowfullscreen loading="lazy"></iframe>';
     }
-    // Vimeo
     if (preg_match('#vimeo\.com/(?:video/)?([0-9]+)#i', $url, $m)) {
         $id = htmlspecialchars($m[1], ENT_QUOTES, 'UTF-8');
         return '<iframe src="https://player.vimeo.com/video/' . $id . '" allow="autoplay;fullscreen;picture-in-picture" allowfullscreen loading="lazy"></iframe>';
     }
-    // Bunny / iframe.mediadelivery / generischer Embed
     if (stripos($url, 'iframe') !== false || stripos($url, 'b-cdn.net') !== false || stripos($url, 'mediadelivery') !== false || stripos($url, '/embed/') !== false) {
         return '<iframe src="' . $u . '" allow="accelerometer;autoplay;encrypted-media;gyroscope;picture-in-picture" allowfullscreen loading="lazy"></iframe>';
     }
-    // Direkte Videodatei
     if (preg_match('#\.(mp4|webm|mov|m4v)(\?.*)?$#i', $url)) {
         return '<video src="' . $u . '" controls playsinline preload="metadata"></video>';
     }
-    // Fallback: iframe
     return '<iframe src="' . $u . '" allowfullscreen loading="lazy"></iframe>';
 }
 
-// Erste freigeschaltete, nicht abgeschlossene Lektion als Startlektion
+// Startlektion bestimmen: explizit per $start_lesson_id, sonst erste freie+offene
+$startId = isset($start_lesson_id) ? (int)$start_lesson_id : 0;
 $startLesson = null;
-foreach ($modules as $m) {
-    foreach ($m->lessons as $l) {
+if ($startId > 0) {
+    foreach ($modules as $m) { foreach ($m->lessons as $l) {
+        if ((int)$l->id === $startId && $l->unlocked) { $startLesson = $l; break 2; }
+    } }
+}
+if (!$startLesson) {
+    foreach ($modules as $m) { foreach ($m->lessons as $l) {
         if ($l->unlocked && !$l->completed) { $startLesson = $l; break 2; }
-    }
+    } }
 }
 if (!$startLesson) {
     foreach ($modules as $m) { foreach ($m->lessons as $l) { if ($l->unlocked) { $startLesson = $l; break 2; } } }
 }
 $pct = (int)($progress_pct ?? 0);
+$pc  = $coach->color ?? '#4f46e5';
 ?><!DOCTYPE html>
 <html lang="de">
 <head>
@@ -51,107 +64,162 @@ $pct = (int)($progress_pct ?? 0);
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title><?= mkesc($course->title) ?> | Glulando</title>
 <meta name="robots" content="noindex, nofollow">
-<meta name="theme-color" content="#4f46e5">
+<meta name="theme-color" content="<?= mkesc($pc) ?>">
 <style>
 *,*::before,*::after{margin:0;padding:0;box-sizing:border-box}
-:root{--pc:#4f46e5;--ink:#15151a;--mute:#666;--border:#ececea;--bg:#fafaf7;--surf:#fff;--r:12px}
-body{font-family:-apple-system,BlinkMacSystemFont,'Inter','Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--ink);line-height:1.6}
+:root{--pc:<?= mkesc($pc) ?>;--ink:#15151a;--mute:#6b7280;--border:#ececf2;--surf:#fff;--r:16px}
+body{font-family:-apple-system,BlinkMacSystemFont,'Inter','Segoe UI',Roboto,sans-serif;color:var(--ink);line-height:1.55;
+  background:linear-gradient(135deg,#eef2ff 0%,#fdf2f8 45%,#fff7ed 100%);min-height:100vh}
 a{color:inherit;text-decoration:none}
-.top{position:sticky;top:0;z-index:20;background:rgba(255,255,255,.95);backdrop-filter:blur(12px);border-bottom:1px solid var(--border)}
-.top-in{max-width:1100px;margin:0 auto;padding:11px 16px;display:flex;align-items:center;gap:12px}
-.back{font-size:14px;color:var(--mute);white-space:nowrap}
-.ctitle{font-weight:800;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pwrap{margin-left:auto;display:flex;align-items:center;gap:8px;min-width:120px}
-.pbar{width:90px;height:7px;border-radius:5px;background:#eef0f4;overflow:hidden}
-.pbar>i{display:block;height:100%;background:var(--pc);width:<?= $pct ?>%}
-.ppct{font-size:12px;color:var(--mute);white-space:nowrap}
-.layout{max-width:1100px;margin:0 auto;padding:16px;display:grid;grid-template-columns:1fr;gap:16px}
-@media(min-width:860px){.layout{grid-template-columns:1fr 320px}}
-.stage{min-width:0}
+.topbar{max-width:1120px;margin:0 auto;padding:14px 16px 0;display:flex;justify-content:space-between;align-items:center}
+.brand{font-weight:800;color:var(--pc);font-size:18px}
+.logout{font-size:13px;color:var(--mute)}.logout:hover{color:var(--ink)}
+.wrap{max-width:1120px;margin:0 auto;padding:14px 16px 60px}
+.crumb{font-size:13px;color:var(--mute);margin-bottom:16px;display:flex;gap:7px;align-items:center;flex-wrap:wrap}
+.crumb a:hover{color:var(--pc)}.crumb .sep{opacity:.5}
+.grid{display:grid;grid-template-columns:1fr;gap:18px}
+@media(min-width:920px){.grid{grid-template-columns:1fr 300px}}
+.col-main{min-width:0;display:flex;flex-direction:column;gap:16px}
+/* Video */
 .video{position:relative;width:100%;aspect-ratio:16/9;background:#000;border-radius:var(--r);overflow:hidden}
 .video iframe,.video video{position:absolute;inset:0;width:100%;height:100%;border:0;display:block}
 .novid{position:absolute;inset:0;display:grid;place-items:center;color:#9aa;font-size:14px}
-.lt{font-weight:800;font-size:19px;margin:16px 0 6px}
-.ld{font-size:15px;color:#444;white-space:pre-wrap}
-.donebar{margin-top:16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-.btn{background:var(--pc);color:#fff;border:none;font-weight:700;font-size:15px;padding:12px 20px;border-radius:10px;cursor:pointer}
-.btn:hover{background:#4338ca}
-.btn.done{background:#16a34a}
-.btn:disabled{opacity:.6;cursor:default}
-.side{background:var(--surf);border:1px solid var(--border);border-radius:var(--r);padding:8px;align-self:start}
-@media(min-width:860px){.side{position:sticky;top:70px;max-height:calc(100vh - 90px);overflow:auto}}
-.mod{margin-bottom:6px}
-.mod>summary{font-weight:700;font-size:14.5px;padding:11px 12px;cursor:pointer;border-radius:9px;list-style:none;display:flex;align-items:center;gap:8px}
-.mod>summary::-webkit-details-marker{display:none}
-.mod>summary:hover{background:#f6f6f4}
-.mod .lock{font-size:12px;color:var(--mute);font-weight:500;margin-left:auto}
-.les{display:flex;align-items:center;gap:9px;padding:10px 12px;border-radius:9px;cursor:pointer;font-size:14px;color:#333}
-.les:hover{background:#f6f6f4}
-.les.active{background:color-mix(in srgb,var(--pc) 12%,#fff);color:var(--pc);font-weight:600}
-.les.locked{color:#b0b0b0;cursor:not-allowed}
-.les .ic{width:20px;height:20px;border-radius:50%;border:2px solid #d4d4d4;flex-shrink:0;display:grid;place-items:center;font-size:12px}
-.les.ok .ic{background:#16a34a;border-color:#16a34a;color:#fff}
-.les.locked .ic{border-color:#e0e0e0}
-.foot{text-align:center;color:var(--mute);font-size:12px;padding:18px 0 30px}
-.foot a{color:var(--pc)}
+/* Lektion-Kopf */
+.lhead{background:var(--surf);border:1px solid var(--border);border-radius:var(--r);padding:18px}
+.lt{font-weight:800;font-size:20px;margin-bottom:6px}
+.ld{font-size:14.5px;color:#444;white-space:pre-wrap}
+.donebar{margin-top:14px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.btn{background:var(--pc);color:#fff;border:none;font-weight:700;font-size:14px;padding:11px 20px;border-radius:10px;cursor:pointer}
+.btn:hover{filter:brightness(.94)}.btn.done{background:#16a34a}.btn:disabled{opacity:.6;cursor:default}
+/* Lektionsliste */
+.lessbox{background:var(--surf);border:1px solid var(--border);border-radius:var(--r);padding:8px}
+.modh{font-weight:800;font-size:13px;color:var(--mute);text-transform:uppercase;letter-spacing:.04em;padding:12px 12px 6px}
+.modh .lock{font-weight:600;text-transform:none;letter-spacing:0;margin-left:8px;color:#aaa}
+.les{display:flex;align-items:center;gap:12px;padding:10px;border-radius:12px;cursor:pointer}
+.les:hover{background:#f6f6fb}
+.les.active{background:color-mix(in srgb,var(--pc) 10%,#fff)}
+.les.locked{cursor:not-allowed;opacity:.55}
+.les-th{width:84px;aspect-ratio:16/10;border-radius:8px;object-fit:cover;background:#eef;flex-shrink:0;display:grid;place-items:center;font-size:18px;color:#aab;position:relative}
+.les-th .dur{position:absolute;right:3px;bottom:3px;background:rgba(0,0,0,.72);color:#fff;font-size:10px;padding:1px 5px;border-radius:5px;font-weight:600}
+.les-mid{flex:1;min-width:0}
+.les-title{font-size:14.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.les.active .les-title{color:var(--pc)}
+.les-ic{width:24px;height:24px;border-radius:50%;border:2px solid #d7d7e0;flex-shrink:0;display:grid;place-items:center;font-size:13px;color:transparent}
+.les.ok .les-ic{background:#16a34a;border-color:#16a34a;color:#fff}
+.les.locked .les-ic{border-color:#e3e3ea}
+/* Sidebar */
+.side{display:flex;flex-direction:column;gap:16px}
+@media(min-width:920px){.side{position:sticky;top:18px;align-self:start}}
+.card{background:var(--surf);border:1px solid var(--border);border-radius:var(--r);padding:18px}
+.pwrap{display:flex;align-items:center;gap:12px;margin-bottom:6px}
+.pbar{flex:1;height:8px;border-radius:6px;background:#eceef3;overflow:hidden}
+.pbar>i{display:block;height:100%;background:var(--pc);width:<?= $pct ?>%;border-radius:6px;transition:width .4s}
+.ppct{font-size:13px;color:var(--mute);font-weight:700;white-space:nowrap}
+.coach-top{display:flex;gap:12px;align-items:center;margin-bottom:12px}
+.coach-av{width:54px;height:54px;border-radius:50%;object-fit:cover;background:#eef;flex-shrink:0}
+.coach-name{font-weight:800;font-size:15px}
+.coach-tag{font-size:12.5px;color:var(--mute)}
+.coach-bio{font-size:13px;color:#555;line-height:1.6}
+.foot{text-align:center;color:var(--mute);font-size:12px;padding:28px 0 6px}.foot a{color:var(--pc)}
 </style>
 </head>
 <body>
-<header class="top">
-  <div class="top-in">
-    <a class="back" href="/mitglied/kurse">&larr; Kurse</a>
-    <span class="ctitle"><?= mkesc($course->title) ?></span>
-    <div class="pwrap"><div class="pbar"><i id="pbar"></i></div><span class="ppct" id="ppct"><?= $pct ?>%</span></div>
-  </div>
-</header>
+<div class="topbar">
+  <a class="brand" href="/mitglied/kurse">glulando</a>
+  <a class="logout" href="/mitglied/logout">Abmelden</a>
+</div>
+<div class="wrap">
+  <nav class="crumb">
+    <a href="/mitglied/kurse">Meine Kurse</a>
+    <span class="sep">/</span>
+    <a href="/mitglied/kurs/<?= rawurlencode($course->slug) ?>"><?= mkesc($course->title) ?></a>
+    <span class="sep">/</span>
+    <span id="crumbLesson"><?= $startLesson ? mkesc($startLesson->title) : 'Lektion' ?></span>
+  </nav>
 
-<main class="layout">
-  <section class="stage">
-    <div class="video" id="videoSlot"><?= $startLesson ? mk_player_html($startLesson->video_url) : '<div class="novid">Keine freigeschaltete Lektion.</div>' ?></div>
-    <h1 class="lt" id="lessonTitle"><?= $startLesson ? mkesc($startLesson->title) : 'Kurs' ?></h1>
-    <div class="ld" id="lessonDesc"><?= $startLesson ? mkesc($startLesson->description) : '' ?></div>
-    <?php if ($startLesson): ?>
-    <div class="donebar">
-      <button class="btn<?= $startLesson->completed ? ' done' : '' ?>" id="doneBtn" data-id="<?= (int)$startLesson->id ?>" data-done="<?= $startLesson->completed ? '1' : '0' ?>">
-        <?= $startLesson->completed ? '&#10003; Abgeschlossen' : 'Als erledigt markieren' ?>
-      </button>
-    </div>
-    <?php endif; ?>
-  </section>
+  <div class="grid">
+    <div class="col-main">
+      <div class="video" id="videoSlot"><?= $startLesson ? mk_player_html($startLesson->video_url) : '<div class="novid">Keine freigeschaltete Lektion.</div>' ?></div>
 
-  <aside class="side">
-    <?php foreach ($modules as $mi => $m): ?>
-      <details class="mod" <?= $mi === 0 ? 'open' : '' ?>>
-        <summary><?= mkesc($m->title) ?><?php if (!$m->unlocked): ?><span class="lock">&#128274; gesperrt</span><?php endif; ?></summary>
-        <?php foreach ($m->lessons as $l): ?>
-          <?php
-            $cls = 'les';
-            if (!$l->unlocked) $cls .= ' locked';
-            if ($l->completed) $cls .= ' ok';
-            if ($startLesson && (int)$l->id === (int)$startLesson->id) $cls .= ' active';
-          ?>
-          <div class="<?= $cls ?>"
-               data-id="<?= (int)$l->id ?>"
-               data-url="<?= mkesc($l->video_url) ?>"
-               data-title="<?= mkesc($l->title) ?>"
-               data-desc="<?= mkesc($l->description) ?>"
-               data-unlocked="<?= $l->unlocked ? '1' : '0' ?>"
-               data-done="<?= $l->completed ? '1' : '0' ?>">
-            <span class="ic"><?= $l->completed ? '&#10003;' : ($l->unlocked ? '' : '&#128274;') ?></span>
-            <span><?= mkesc($l->title) ?></span>
-          </div>
+      <div class="lhead">
+        <h1 class="lt" id="lessonTitle"><?= $startLesson ? mkesc($startLesson->title) : 'Kurs' ?></h1>
+        <div class="ld" id="lessonDesc"><?= $startLesson ? mkesc($startLesson->description) : '' ?></div>
+        <?php if ($startLesson): ?>
+        <div class="donebar">
+          <button class="btn<?= $startLesson->completed ? ' done' : '' ?>" id="doneBtn" data-id="<?= (int)$startLesson->id ?>" data-done="<?= $startLesson->completed ? '1' : '0' ?>">
+            <?= $startLesson->completed ? '&#10003; Abgeschlossen' : 'Als erledigt markieren' ?>
+          </button>
+        </div>
+        <?php endif; ?>
+      </div>
+
+      <!-- Lektionsliste -->
+      <div class="lessbox">
+        <?php foreach ($modules as $m): ?>
+          <div class="modh"><?= mkesc($m->title) ?><?php if (!$m->unlocked): ?><span class="lock">&#128274; gesperrt</span><?php endif; ?></div>
+          <?php foreach ($m->lessons as $l): ?>
+            <?php
+              $cls = 'les';
+              if (!$l->unlocked) $cls .= ' locked';
+              if ($l->completed) $cls .= ' ok';
+              if ($startLesson && (int)$l->id === (int)$startLesson->id) $cls .= ' active';
+              $dur = mkdur((int)($l->duration_seconds ?? 0));
+            ?>
+            <div class="<?= $cls ?>"
+                 data-id="<?= (int)$l->id ?>"
+                 data-url="<?= mkesc($l->video_url) ?>"
+                 data-title="<?= mkesc($l->title) ?>"
+                 data-desc="<?= mkesc($l->description) ?>"
+                 data-unlocked="<?= $l->unlocked ? '1' : '0' ?>"
+                 data-done="<?= $l->completed ? '1' : '0' ?>">
+              <div class="les-th">
+                <?php if (!empty($l->thumbnail_url)): ?>
+                  <img src="<?= mkesc($l->thumbnail_url) ?>" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:8px">
+                <?php else: ?>&#9654;<?php endif; ?>
+                <?php if ($dur !== ''): ?><span class="dur"><?= $dur ?></span><?php endif; ?>
+              </div>
+              <div class="les-mid"><div class="les-title"><?= mkesc($l->title) ?></div></div>
+              <span class="les-ic"><?= $l->completed ? '&#10003;' : ($l->unlocked ? '' : '&#128274;') ?></span>
+            </div>
+          <?php endforeach; ?>
         <?php endforeach; ?>
-      </details>
-    <?php endforeach; ?>
-  </aside>
-</main>
-<footer class="foot">L&auml;uft auf <a href="https://glulando.de/">Glulando</a></footer>
+      </div>
+    </div>
+
+    <!-- Sidebar -->
+    <aside class="side">
+      <div class="card">
+        <div class="pwrap"><div class="pbar"><i id="pbar"></i></div><span class="ppct" id="ppct"><?= $pct ?>%</span></div>
+        <div style="font-size:12px;color:var(--mute)">Dein Kursfortschritt</div>
+      </div>
+      <?php if (!empty($coach->visible) && !empty($coach->name)): ?>
+      <div class="card">
+        <div class="coach-top">
+          <?php if (!empty($coach->avatar)): ?>
+            <img class="coach-av" src="<?= mkesc($coach->avatar) ?>" alt="" onerror="this.style.display='none'">
+          <?php endif; ?>
+          <div>
+            <div class="coach-name"><?= mkesc($coach->name) ?></div>
+            <?php if (!empty($coach->headline)): ?><div class="coach-tag"><?= mkesc($coach->headline) ?></div><?php endif; ?>
+          </div>
+        </div>
+        <?php if (!empty($coach->bio)): ?>
+          <div class="coach-bio"><?= mkesc(mb_strimwidth((string)$coach->bio, 0, 280, '…')) ?></div>
+        <?php endif; ?>
+      </div>
+      <?php endif; ?>
+    </aside>
+  </div>
+
+  <footer class="foot">L&auml;uft auf <a href="https://glulando.de/">Glulando</a></footer>
+</div>
 
 <script>
 (function(){
   var slot=document.getElementById('videoSlot');
   var elTitle=document.getElementById('lessonTitle');
   var elDesc=document.getElementById('lessonDesc');
+  var elCrumb=document.getElementById('crumbLesson');
   var doneBtn=document.getElementById('doneBtn');
   var pbar=document.getElementById('pbar');
   var ppct=document.getElementById('ppct');
@@ -175,8 +243,10 @@ a{color:inherit;text-decoration:none}
     document.querySelectorAll('.les.active').forEach(function(n){n.classList.remove('active');});
     el.classList.add('active');
     buildPlayer(el.getAttribute('data-url'));
-    elTitle.textContent=el.getAttribute('data-title')||'';
+    var t=el.getAttribute('data-title')||'';
+    elTitle.textContent=t;
     elDesc.textContent=el.getAttribute('data-desc')||'';
+    if(elCrumb)elCrumb.textContent=t;
     if(doneBtn){
       var done=el.getAttribute('data-done')==='1';
       doneBtn.setAttribute('data-id',el.getAttribute('data-id'));
@@ -209,7 +279,7 @@ a{color:inherit;text-decoration:none}
         if(active){
           active.setAttribute('data-done',d.completed?'1':'0');
           active.classList.toggle('ok',d.completed);
-          var ic=active.querySelector('.ic');
+          var ic=active.querySelector('.les-ic');
           if(ic)ic.innerHTML=d.completed?'&#10003;':'';
         }
         if(typeof d.progress_pct==='number'){pbar.style.width=d.progress_pct+'%';ppct.textContent=d.progress_pct+'%';}
