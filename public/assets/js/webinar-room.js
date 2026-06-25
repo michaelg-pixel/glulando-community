@@ -1,5 +1,10 @@
 /**
- * glulando.de — Webinar-Room v1.4
+ * glulando.de — Webinar-Room v1.5
+ * v1.5 25.06.2026: slotInfo() priorisiert die individuell gewaehlte Anmelde-
+ *      zeit (D.regStart, ISO). Zukunft → Countdown bis dahin; laeuft bereits →
+ *      Player ab Offset (Seek-Block); vorbei → Fallback auf Schedule-Slots.
+ *      Behebt falschen Countdown bei JIT-/Slot-Wahl (zeigte naechsten festen
+ *      Slot statt der gebuchten Startzeit).
  * v1.4 25.06.2026: Wartemusik komplett entfernt (auf Wunsch). Schedule unter-
  *      stuetzt jetzt pro-Tag-Slots: D.schedule.slots = {mon:["18:00"],...}.
  *      Abwaertskompatibel zu altem times[]+days[]. Slideshow/Countdown/Chats
@@ -26,6 +31,17 @@
   var started = false, ytPlayer = null;
   var playStartMs = 0; // Zeitpunkt des Player-Starts (fuer Anlaufzeit)
 
+  // ── Gewaehlte Anmeldezeit (ISO 'YYYY-MM-DDTHH:MM:SS') als Date oder null ─
+  function regStartDate() {
+    var iso = D.regStart;
+    if (!iso || typeof iso !== 'string') return null;
+    var m = iso.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})$/);
+    if (!m) return null;
+    // Als lokale Zeit interpretieren (Server liefert Europe/Berlin).
+    var dt = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6], 0);
+    return isNaN(dt.getTime()) ? null : dt;
+  }
+
   // ── Slot-Zeiten je Wochentag aufloesen (neu: slots{}, alt: times[]+days[]) ─
   function timesForDay(dayKey) {
     var s = D.schedule || {};
@@ -44,7 +60,23 @@
   //   { live:true, offset:N, synced:true } / { live:false, start } /
   //   { live:true, offset:0, synced:false }  (kein echter Slot → frei durch)
   function slotInfo() {
-    if (D.mode !== 'live' || !hasAnySlots()) {
+    if (D.mode !== 'live') {
+      return { live: true, offset: 0, synced: false };
+    }
+
+    // 1) Individuell gebuchte Startzeit hat Vorrang (JIT oder fester Slot).
+    var rs = regStartDate();
+    if (rs) {
+      var now0 = Date.now();
+      var startMs = rs.getTime();
+      var endMs = startMs + durSec * 1000;
+      if (now0 < startMs) return { live: false, start: rs };
+      if (now0 < endMs)  return { live: true, offset: Math.floor((now0 - startMs) / 1000), synced: true };
+      // Webinar bereits vorbei → unten auf Schedule-Slots zurueckfallen.
+    }
+
+    // 2) Schedule-basierte Slot-Suche (Fallback / kein regStart).
+    if (!hasAnySlots()) {
       return { live: true, offset: 0, synced: false };
     }
     var now = new Date(), best = null;
