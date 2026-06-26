@@ -1,13 +1,17 @@
 <?php
 /**
- * glulando.de — Mitgliederbereich: Kurs-Player (SSR) v2.1
+ * glulando.de — Mitgliederbereich: Kurs-Player (SSR) v2.2
  * Erwartet im Scope: $course, $modules (je ->lessons[]), $progress_pct,
  *   $coach, $start_lesson_id (?int).
  * Fortschritt-Speichern via POST /mitglied/lektion/{id}/complete (Cookie-JWT).
  *
- * v2.1 (26.06.2026): + Sprung zum To-Do-Board. Button "&#128203; Zu meinen
- *   To-Dos" im Lektionskopf + dezenter Dauerlink in der Breadcrumb-Zeile
- *   (immer erreichbar, auch ohne freigeschaltete Lektion).
+ * v2.2 (26.06.2026): + Vorausgefuelltes To-Do zur Lektion. Button "&#128203;
+ *   To-Do zu dieser Lektion" legt per POST /mitglied/todos ein mit der aktiven
+ *   Lektion verknuepftes To-Do an (Titel "Umsetzen: {Lektionstitel}",
+ *   course_id + lesson_id) und springt nach /mitglied/todos?new={id}. Backend
+ *   ist idempotent (ein To-Do je Lektion). Button folgt dem Lektionswechsel.
+ *   Breadcrumb-Link + Sidebar-Karte bleiben reine Navigation zum Board.
+ * v2.1: + Sprung zum To-Do-Board (Button + Breadcrumb-Dauerlink).
  * v2.0: Redesign passend zur Kurs-Uebersicht (Pastell-Gradient, Hero,
  *   Lektionsliste mit Thumbnails/Dauer/Haekchen, Coach-Sidebar rechts).
  */
@@ -60,6 +64,7 @@ if (!$startLesson) {
 }
 $pct = (int)($progress_pct ?? 0);
 $pc  = $coach->color ?? '#4f46e5';
+$courseId = (int)($course->id ?? 0);
 ?><!DOCTYPE html>
 <html lang="de">
 <head>
@@ -98,6 +103,7 @@ a{color:inherit;text-decoration:none}
 .btn:hover{filter:brightness(.94)}.btn.done{background:#16a34a}.btn:disabled{opacity:.6;cursor:default}
 .btn-ghost{background:#f4f4f8;color:var(--ink);border:1px solid var(--border);font-weight:700;font-size:14px;padding:11px 18px;border-radius:10px;cursor:pointer;display:inline-flex;align-items:center;gap:7px;text-decoration:none}
 .btn-ghost:hover{background:#ececf4;border-color:#dcdce6}
+.btn-ghost:disabled{opacity:.6;cursor:default}
 /* Lektionsliste */
 .lessbox{background:var(--surf);border:1px solid var(--border);border-radius:var(--r);padding:8px}
 .modh{font-weight:800;font-size:13px;color:var(--mute);text-transform:uppercase;letter-spacing:.04em;padding:12px 12px 6px}
@@ -160,8 +166,10 @@ a{color:inherit;text-decoration:none}
           <button class="btn<?= $startLesson->completed ? ' done' : '' ?>" id="doneBtn" data-id="<?= (int)$startLesson->id ?>" data-done="<?= $startLesson->completed ? '1' : '0' ?>">
             <?= $startLesson->completed ? '&#10003; Abgeschlossen' : 'Als erledigt markieren' ?>
           </button>
-          <?php endif; ?>
+          <button class="btn-ghost" id="todoBtn" data-lesson="<?= (int)$startLesson->id ?>" data-title="<?= mkesc($startLesson->title) ?>">&#128203; To-Do zu dieser Lektion</button>
+          <?php else: ?>
           <a class="btn-ghost" href="/mitglied/todos">&#128203; Zu meinen To-Dos</a>
+          <?php endif; ?>
         </div>
       </div>
 
@@ -232,11 +240,13 @@ a{color:inherit;text-decoration:none}
 
 <script>
 (function(){
+  var COURSE_ID=<?= $courseId ?>;
   var slot=document.getElementById('videoSlot');
   var elTitle=document.getElementById('lessonTitle');
   var elDesc=document.getElementById('lessonDesc');
   var elCrumb=document.getElementById('crumbLesson');
   var doneBtn=document.getElementById('doneBtn');
+  var todoBtn=document.getElementById('todoBtn');
   var pbar=document.getElementById('pbar');
   var ppct=document.getElementById('ppct');
 
@@ -270,6 +280,13 @@ a{color:inherit;text-decoration:none}
       doneBtn.classList.toggle('done',done);
       doneBtn.innerHTML=done?'&#10003; Abgeschlossen':'Als erledigt markieren';
     }
+    // v2.2: To-Do-Button folgt der aktiven Lektion.
+    if(todoBtn){
+      todoBtn.setAttribute('data-lesson',el.getAttribute('data-id'));
+      todoBtn.setAttribute('data-title',t);
+      todoBtn.disabled=false;
+      todoBtn.innerHTML='\ud83d\udccb To-Do zu dieser Lektion';
+    }
     window.scrollTo({top:0,behavior:'smooth'});
   }
 
@@ -300,6 +317,31 @@ a{color:inherit;text-decoration:none}
         }
         if(typeof d.progress_pct==='number'){pbar.style.width=d.progress_pct+'%';ppct.textContent=d.progress_pct+'%';}
       }).catch(function(){doneBtn.disabled=false;});
+    });
+  }
+
+  // v2.2: To-Do zur aktuellen Lektion anlegen (idempotent im Backend) -> Board.
+  if(todoBtn){
+    todoBtn.addEventListener('click',function(){
+      var lessonId=parseInt(todoBtn.getAttribute('data-lesson')||'0',10);
+      var lessonTitle=(todoBtn.getAttribute('data-title')||'').trim();
+      if(!lessonId||!lessonTitle){location.href='/mitglied/todos';return;}
+      todoBtn.disabled=true;
+      todoBtn.innerHTML='\ud83d\udccb Wird angelegt\u2026';
+      fetch('/mitglied/todos',{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({title:'Umsetzen: '+lessonTitle,course_id:COURSE_ID,lesson_id:lessonId})
+      }).then(function(r){return r.json();}).then(function(d){
+        if(d&&d.ok&&d.todo&&d.todo.id){
+          location.href='/mitglied/todos?new='+d.todo.id;
+        }else{
+          location.href='/mitglied/todos';
+        }
+      }).catch(function(){
+        todoBtn.disabled=false;
+        todoBtn.innerHTML='\ud83d\udccb To-Do zu dieser Lektion';
+        location.href='/mitglied/todos';
+      });
     });
   }
 })();
