@@ -1,14 +1,20 @@
 <?php
 /**
- * glulando.de — Winback Automation Service v1.0
- * Erkennt inaktive Members und startet automatische Rettungs-Kette:
+ * glulando.de — Winback Automation Service v1.1
+ * v1.1 26.06.2026: Rolle erweitert von u.role='member' auf
+ *       u.role IN ('member','free'). Grund: In Lite registrieren sich
+ *       Community-Mitglieder als 'free' (DOI). Mit der alten 'member'-only
+ *       Bedingung wurde die gesamte Zielgruppe (inaktive Free-Member)
+ *       uebersprungen -> Winback feuerte faktisch nie. Logik/Eskalation
+ *       unveraendert.
+ * v1.0: Erkennt inaktive Members und startet automatische Rettungs-Kette:
  *
  * Tag 7:  Push-Notification ("Du fehlst uns!")
  * Tag 14: Persoenliche KI-Chat-Nachricht
  * Tag 21: Rabatt-Coupon fuer naechsten Kurs
  * Tag 30: KI-Anruf (nur bei Premium + Consent + Telefon)
  *
- * Cron: taeglich (daily)
+ * Cron: taeglich (daily) — cron/process-winback.php
  */
 
 namespace Glulando\Services;
@@ -31,6 +37,8 @@ class WinbackAutomationService
             $coachName = $wa->bubble_coach_name ?: $wa->name ?: 'Coach';
 
             // Inaktive Members finden (letzte Aktivitaet = letzter Post/Comment/Login)
+            // v1.1: role IN ('member','free') — Free-Member sind in Lite die
+            // eigentliche Community-Zielgruppe (DOI-Registrierung).
             $inactive = $this->db->query(
                 "SELECT u.id, u.first_name, u.name, u.phone, u.access_level,
                         DATEDIFF(NOW(), GREATEST(
@@ -40,7 +48,8 @@ class WinbackAutomationService
                         )) AS inactive_days
                  FROM users u
                  JOIN webapps w ON w.tenant_id = u.tenant_id
-                 WHERE w.id = ? AND u.role = 'member'
+                 WHERE w.id = ? AND u.role IN ('member','free')
+                   AND u.status = 'active'
                    AND u.created_at < DATE_SUB(NOW(), INTERVAL 14 DAY)
                  HAVING inactive_days >= 7
                  ORDER BY inactive_days DESC LIMIT 50", [$wid]
