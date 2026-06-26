@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — Email Verify Controller v1.6
+ * glulando.de — Email Verify Controller v1.7
+ * v1.7 26.06.2026: + last_login_at wird beim DOI-Auto-Login gesetzt. Bisher
+ *        schrieb WEDER confirmToken() NOCH dieser Controller last_login_at,
+ *        wodurch alle per DOI eingeloggten Member faelschlich als "nie
+ *        eingeloggt" in der Statistik erschienen (last_login_at = NULL trotz
+ *        aktivem Login). Verfaelschte die Aktivitaets-Auswertung massiv.
+ *        Additiv + fail-silent.
  * v1.6 13.06.2026: Welcome-DM-Trigger ENTFERNT. Der erste Gruss laeuft jetzt
  *        ueber das Member-Welcome-Popup (MemberWelcomePopupController +
  *        member-welcome-popup.js), das beim ersten Login ein Begruessungsvideo
@@ -130,6 +136,15 @@ class EmailVerifyController
         $accessToken = $this->auth->createAccessToken($fullUser);
         $refreshToken = $this->auth->createRefreshToken((int)$fullUser->id);
         AuthCookieHelper::setRefreshCookie($refreshToken);
+
+        // v1.7: last_login_at beim DOI-Auto-Login setzen. Wurde bisher NIE
+        // geschrieben -> DOI-Member erschienen faelschlich als "nie eingeloggt".
+        // Additiv + fail-silent: der Login darf hieran nie scheitern.
+        try {
+            $this->db->execute("UPDATE users SET last_login_at = NOW() WHERE id = ?", [(int)$fullUser->id]);
+        } catch (\Throwable $e) {
+            error_log('[EmailVerify] last_login_at update failed u#' . $fullUser->id . ': ' . $e->getMessage());
+        }
 
         $credits = $this->db->queryOne(
             "SELECT balance FROM user_credits WHERE user_id = ? AND webapp_id = ?",
