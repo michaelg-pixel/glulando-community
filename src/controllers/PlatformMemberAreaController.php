@@ -1,65 +1,28 @@
 <?php
 /**
- * glulando.de — PlatformMemberAreaController v1.13 (2026-06-26)
+ * glulando.de — PlatformMemberAreaController v1.14 (2026-06-26)
  *
  * Tenant-loser Mitgliederbereich auf der Hauptdomain glulando.de fuer
- * DS24-Marktplatz-Kaeufer, die KEINE Community wollen. Konsumiert die
- * bestehenden Kurse aus `courses` (webapp_id=1) + native Module/Lektionen.
+ * DS24-Marktplatz-Kaeufer, die KEINE Community wollen.
  *
- * v1.13: + todoCreate() idempotent fuer lektion-verknuepfte To-Dos. Wird der
- *       "Zu meinen To-Dos"-Button in einer Lektion geklickt, entsteht pro
- *       (user, lesson_id) nur EIN To-Do — ein erneuter Klick liefert das
- *       bestehende zurueck (Flag existing=true) statt ein Duplikat anzulegen.
- *       Antwort enthaelt jetzt todo.id+lesson_id fuer das ?new={id}-Highlight
- *       im Board.
- * v1.12: + Notizen pro To-Do. member_todos.note (TEXT). todoBoard() liefert
- *       note mit; todoCreate()/todoUpdate() speichern note (max 5000 Zeichen).
- *       Brueckt Lektion <-> To-Do: ein To-Do kann per course_slug/lesson_id
- *       auf die Lektion zurueckverlinken.
- * v1.11: + GRATIS-Kurse. courseList() zeigt in "Weitere Kurse" jetzt auch
- *       kostenlose Kurse (price 0/NULL, kein DS24, keine Punkte) mit Flag
- *       is_free. + enrollFreeCourse($slug): Self-Service-Freischaltung per
- *       gl_member-Cookie (legt course_enrollments source='free' an) und leitet
- *       direkt in die Kurs-Uebersicht. Route POST /mitglied/kurs/{slug}/freischalten.
- * v1.10: + courseList() liefert "Fortsetzen"-Kurs ($continue: zuletzt
- *       angefangener Kurs + naechste Lektion) + Coach-Daten fuer das
- *       Kurslisten-Redesign (Bild 4).
- * v1.9: + To-Do-Board (persoenliches Kanban pro Kunde): todoBoard() (View),
- *       todoCreate()/todoUpdate()/todoDelete() (JSON-CRUD). Tabelle
- *       member_todos. 3 Spalten (offen/in_arbeit/erledigt), Drag&Drop,
- *       optionale Kurs-Verknuepfung. + jsonBody()-Helfer.
- * v1.8: + courseOverview() — moderne Kurs-Uebersichtsseite (Hero, Fortsetzen-
- *       Karte, Modulkarten mit Fortschrittsringen, Coach-Sidebar) unter
- *       /mitglied/kurs/{slug}. Player verschiebt sich nach
- *       /mitglied/kurs/{slug}/lernen (+ optionale Lektion /lernen/{lessonId}).
- *       Neue Helfer: coachData(), moduleStats(), nextLesson().
- * v1.7: + audience='mitglied'-Filter in allen Kurs-Queries.
- * v1.6: + Passwort-vergessen-Flow (SSR).
- * v1.5: + Login-Nachweis (member_login_log), fehlertolerant.
- * v1.4: + "Weitere Kurse" (Upsell) + courseInfo() Mini-Verkaufsseite.
- * v1.3: + Refresh-Mechanismus (gl_member_refresh, Token-Rotation).
- * v1.2: + markLesson() — Fortschritt speichern via Cookie-JWT.
- * v1.1: Bug-Check — email_verified_at-Check vereinfacht; exit nach redirect().
+ * v1.14: + Lektion-Buttons (CTA-Links). loadStructure() laedt course_videos.buttons
+ *       (JSON) mit und dekodiert sie pro Lektion zu $l->buttons [{label,url}].
+ *       Fehlertolerant. Vorher wurde der im Admin hinterlegte Link nicht an
+ *       den Player uebergeben -> erschien nicht.
+ * v1.13: todoCreate() idempotent fuer lektion-verknuepfte To-Dos.
+ * v1.12: Notizen pro To-Do (member_todos.note).
+ * v1.11: GRATIS-Kurse + enrollFreeCourse().
+ * v1.10: courseList() Fortsetzen-Kurs + Coach.
+ * v1.9: To-Do-Board (Kanban).
+ * v1.8: courseOverview().
+ * v1.7: audience='mitglied'-Filter.
+ * v1.6: Passwort-vergessen-Flow.
+ * v1.5: Login-Nachweis.
+ * v1.4: Weitere Kurse + courseInfo().
+ * v1.3: Refresh-Mechanismus.
+ * v1.2: markLesson().
+ * v1.1: Bug-Check.
  * v1.0: Initial
- *
- * Routen (host-fest glulando.de, SSR — Dispatch in index.php):
- *   GET  /mitglied                          -> Login-Seite
- *   POST /mitglied/login                    -> Login verarbeiten (Cookie-JWT)
- *   GET  /mitglied/logout                   -> Logout
- *   GET  /mitglied/passwort-vergessen       -> Reset anfordern (Formular)
- *   POST /mitglied/passwort-vergessen       -> Reset-Mail versenden
- *   GET  /mitglied/reset                    -> Neues Passwort (Formular)
- *   POST /mitglied/reset                    -> Neues Passwort speichern
- *   GET  /mitglied/kurse                    -> gekaufte + weitere Kurse
- *   GET  /mitglied/kurs/{slug}              -> Kurs-Uebersicht (Module/Lektionen)
- *   POST /mitglied/kurs/{slug}/freischalten -> Gratis-Kurs freischalten (Cookie)
- *   GET  /mitglied/kurs/{slug}/lernen       -> Lektions-Player
- *   GET  /mitglied/kurs/{slug}/lernen/{id}  -> Player ab Lektion {id}
- *   GET  /mitglied/kurs/{slug}/info         -> Verkaufsseite (nur nicht-gekauft)
- *   POST /mitglied/lektion/{id}/complete    -> Fortschritt speichern (JSON)
- *
- * Auth: JWT (HS256) als httpOnly-Cookie `gl_member`. Refresh ueber
- * gl_member_refresh. Kontext fest auf Master-Webapp (webapp_id=1).
  */
 
 namespace Glulando\Controllers;
@@ -73,10 +36,10 @@ class PlatformMemberAreaController
     private Database $db;
     private Auth $auth;
     private const MASTER_WEBAPP_ID = 1;
-    private const AUDIENCE = 'mitglied'; // v1.7: nur Mitglieder-Kurse zeigen
+    private const AUDIENCE = 'mitglied';
     private const COOKIE  = 'gl_member';
     private const RCOOKIE = 'gl_member_refresh';
-    private const REFRESH_TTL = 604800; // 7 Tage
+    private const REFRESH_TTL = 604800;
 
     public function __construct()
     {
@@ -84,7 +47,6 @@ class PlatformMemberAreaController
         $this->auth = new Auth();
     }
 
-    // ── Routing-Einstieg ───────────────────────────────────────────
     public function loginPage(): void
     {
         if ($this->currentUser()) { $this->redirect('/mitglied/kurse'); return; }
@@ -134,18 +96,11 @@ class PlatformMemberAreaController
         $this->redirect('/mitglied');
     }
 
-    // ── Passwort vergessen (v1.6) ──────────────────────────────────
-
-    /** GET /mitglied/passwort-vergessen — Formular */
     public function forgotPage(): void
     {
         $this->view('mitglied-passwort-vergessen', ['error' => '', 'sent' => false]);
     }
 
-    /**
-     * POST /mitglied/passwort-vergessen — Reset-Mail versenden.
-     * Antwort immer neutral (keine Account-Enumeration). Token = sha256 in DB.
-     */
     public function doForgot(): void
     {
         $email = strtolower(trim((string)($_POST['email'] ?? '')));
@@ -176,7 +131,6 @@ class PlatformMemberAreaController
             [(int)$user->id, (int)$rc['rate_window']]
         );
         if ($recent && (int)$recent->cnt >= (int)$rc['rate_limit']) {
-            // Neutral bleiben — kein Hinweis auf Existenz, nur Hinweis auf Limit.
             $this->view('mitglied-passwort-vergessen', [
                 'error' => 'Zu viele Anfragen. Bitte versuche es sp&auml;ter erneut.',
                 'sent'  => false,
@@ -210,7 +164,6 @@ class PlatformMemberAreaController
         $this->view('mitglied-passwort-vergessen', ['error' => '', 'sent' => true, 'sentMsg' => $neutral]);
     }
 
-    /** GET /mitglied/reset — Formular fuer neues Passwort */
     public function resetPage(): void
     {
         $token = (string)($_GET['token'] ?? '');
@@ -223,7 +176,6 @@ class PlatformMemberAreaController
         $this->view('mitglied-reset', ['error' => '', 'token' => $token, 'email' => $email, 'done' => false]);
     }
 
-    /** POST /mitglied/reset — neues Passwort speichern */
     public function doReset(): void
     {
         $token   = (string)($_POST['token'] ?? '');
@@ -278,8 +230,6 @@ class PlatformMemberAreaController
             $c->progress_pct = $this->calcProgress((int)$c->id, $uid);
         }
 
-        // v1.9: "Fortsetzen"-Kurs (Bild 4 Hero) — zuletzt angefangener Kurs mit
-        // Fortschritt > 0; sonst der zuletzt freigeschaltete. + naechste Lektion.
         $continue = null;
         if (!empty($courses)) {
             $pick = null;
@@ -305,12 +255,6 @@ class PlatformMemberAreaController
             }
         }
 
-        // v1.4/v1.11: "Weitere Kurse" — published auf Master-Webapp, die der
-        // User noch NICHT aktiv enrolled hat. Enthaelt jetzt BEIDE Typen:
-        //  - kaufbar: mit DS24-Produkt (price > 0)
-        //  - GRATIS:  price 0/NULL, kein DS24, points_unlock_cost = 0
-        // Punkte-Kurse (points_unlock_cost > 0) werden hier NICHT gezeigt
-        // (separater Einloese-Flow). Leer -> Sektion blendet sich aus.
         $moreCourses = $this->db->query(
             "SELECT c.id, c.title, c.slug, c.sales_headline, c.thumbnail_url,
                     c.price, c.digistore_product_id,
@@ -331,7 +275,6 @@ class PlatformMemberAreaController
              ORDER BY c.sort_order ASC, c.created_at DESC",
             [self::MASTER_WEBAPP_ID, self::AUDIENCE, $uid]
         );
-        // is_free-Flag: gratis = kein DS24-Produkt und Preis 0/NULL.
         foreach ($moreCourses as $m) {
             $hasDs24 = trim((string)($m->digistore_product_id ?? '')) !== '';
             $m->is_free = (!$hasDs24 && (float)($m->price ?? 0) <= 0);
@@ -346,12 +289,6 @@ class PlatformMemberAreaController
         ]);
     }
 
-    /**
-     * v1.11: POST /mitglied/kurs/{slug}/freischalten — Gratis-Kurs per
-     * gl_member-Cookie freischalten. Nur fuer wirklich kostenlose Kurse
-     * (price 0/NULL, kein DS24-Produkt, points_unlock_cost = 0). Legt ein
-     * aktives course_enrollment (source='free') an und leitet in die Uebersicht.
-     */
     public function enrollFreeCourse(string $slug): void
     {
         $user = $this->currentUser();
@@ -371,13 +308,11 @@ class PlatformMemberAreaController
         $price   = (float)($course->price ?? 0);
         $points  = (int)($course->points_unlock_cost ?? 0);
 
-        // Nicht gratis -> auf die passende Seite leiten (Verkaufsseite / Liste).
         if ($price > 0 || $hasDs24 || $points > 0) {
             $this->redirect('/mitglied/kurs/' . rawurlencode($slug) . '/info');
             return;
         }
 
-        // Idempotent: schon eingeschrieben -> direkt in die Uebersicht.
         $existing = $this->db->queryOne(
             "SELECT id, status FROM course_enrollments
              WHERE user_id = ? AND course_id = ? LIMIT 1",
@@ -402,10 +337,6 @@ class PlatformMemberAreaController
         $this->redirect('/mitglied/kurs/' . rawurlencode($slug));
     }
 
-    /**
-     * v1.8: Kurs-Uebersicht (Bild 1) — Hero, Fortsetzen, Modulkarten mit
-     * Fortschrittsringen, Coach-Sidebar. GET /mitglied/kurs/{slug}.
-     */
     public function courseOverview(string $slug): void
     {
         $user = $this->currentUser();
@@ -432,7 +363,6 @@ class PlatformMemberAreaController
 
         [$modules, $lessonsFlat] = $this->loadStructure((int)$course->id, $uid, strtotime((string)$enrollment->enrolled_at));
 
-        // Per-Modul-Statistik (Lektionen, abgeschlossen, Dauer, Fortschritt%)
         foreach ($modules as $m) {
             $total = count($m->lessons);
             $done  = 0; $dur = 0;
@@ -484,7 +414,6 @@ class PlatformMemberAreaController
             [$course->id, $uid]
         );
         if (!$enrollment) {
-            // Kein Zugriff -> Verkaufsseite statt Player
             $this->redirect('/mitglied/kurs/' . rawurlencode($slug) . '/info');
             return;
         }
@@ -501,10 +430,6 @@ class PlatformMemberAreaController
         ]);
     }
 
-    /**
-     * Laedt Module + Lektionen eines Kurses mit Drip-Freischaltung +
-     * Completed-Flag. Gibt [modules(each ->lessons[]), flatLessons[]] zurueck.
-     */
     private function loadStructure(int $courseId, int $uid, int $enrolledAt): array
     {
         $modules = $this->db->query(
@@ -516,7 +441,7 @@ class PlatformMemberAreaController
         $lessons = $this->db->query(
             "SELECT v.id, v.module_id, v.title, v.description, v.video_url,
                     v.thumbnail_url, v.sort_order, v.is_free_preview, v.drip_days,
-                    v.duration_seconds,
+                    v.duration_seconds, v.buttons,
                     (SELECT 1 FROM course_progress
                      WHERE video_id = CAST(v.id AS CHAR) COLLATE utf8mb4_general_ci
                        AND user_id = ? AND course_id = ? AND completed = 1 LIMIT 1) AS completed
@@ -524,6 +449,24 @@ class PlatformMemberAreaController
              WHERE v.course_id = ? ORDER BY v.sort_order ASC, v.id ASC",
             [$uid, $courseId, $courseId]
         );
+
+        // v1.14: buttons (JSON) pro Lektion zu Array dekodieren. Nur Eintraege
+        // mit url. Fehlertolerant -> leeres Array.
+        foreach ($lessons as $l) {
+            $btns = [];
+            if (!empty($l->buttons)) {
+                $dec = is_string($l->buttons) ? json_decode($l->buttons, true) : (array)$l->buttons;
+                if (is_array($dec)) {
+                    foreach ($dec as $b) {
+                        if (!is_array($b)) continue;
+                        $url = trim((string)($b['url'] ?? ''));
+                        $label = trim((string)($b['label'] ?? ''));
+                        if ($url !== '') $btns[] = ['url' => $url, 'label' => ($label !== '' ? $label : 'Mehr erfahren')];
+                    }
+                }
+            }
+            $l->buttons = $btns;
+        }
 
         $now = time();
         $prevUnlock = $enrolledAt;
@@ -545,7 +488,6 @@ class PlatformMemberAreaController
         return [$modules, $lessons];
     }
 
-    /** Naechste sinnvolle Lektion (erste freigeschaltete, nicht erledigte). */
     private function nextLesson(array $modules): ?object
     {
         foreach ($modules as $m) {
@@ -556,7 +498,6 @@ class PlatformMemberAreaController
                 }
             }
         }
-        // Sonst: erste freigeschaltete
         foreach ($modules as $m) {
             foreach ($m->lessons as $l) {
                 if ($l->unlocked) { $l->module_title = $m->title; return $l; }
@@ -565,7 +506,6 @@ class PlatformMemberAreaController
         return null;
     }
 
-    /** Coach-/Branding-Daten der Master-Webapp fuer die Sidebar. */
     private function coachData(): object
     {
         $row = $this->db->queryOne(
@@ -584,12 +524,6 @@ class PlatformMemberAreaController
         ];
     }
 
-    /**
-     * v1.4: Mini-Verkaufsseite fuer einen noch nicht gekauften Kurs.
-     * Bereits gekauft -> direkt in den Player. Ohne DS24-Produkt -> Liste.
-     * v1.11: Gratis-Kurs (kein DS24, Preis 0) -> direkt freischalten statt
-     *        Verkaufsseite.
-     */
     public function courseInfo(string $slug): void
     {
         $user = $this->currentUser();
@@ -606,7 +540,6 @@ class PlatformMemberAreaController
         );
         if (!$course) { $this->notFound(); return; }
 
-        // Schon gekauft? -> Uebersicht
         $owned = $this->db->queryOne(
             "SELECT id FROM course_enrollments
              WHERE course_id = ? AND user_id = ? AND status = 'active' LIMIT 1",
@@ -618,13 +551,11 @@ class PlatformMemberAreaController
         $price   = (float)($course->price ?? 0);
         $points  = (int)($course->points_unlock_cost ?? 0);
 
-        // v1.11: Gratis-Kurs -> Verkaufsseite ueberspringen, direkt freischalten.
         if (!$hasDs24 && $price <= 0 && $points <= 0) {
             $this->enrollFreeCourse($slug);
             return;
         }
 
-        // Ohne DS24-Produkt (und nicht gratis) nicht kaufbar -> zurueck zur Liste
         if (!$hasDs24) { $this->redirect('/mitglied/kurse'); return; }
 
         $lessonCount = $this->db->queryOne(
@@ -632,7 +563,6 @@ class PlatformMemberAreaController
             [$course->id]
         );
 
-        // Bullets koennen JSON-Array oder Text sein
         $bullets = [];
         if (!empty($course->sales_bullets)) {
             $decoded = json_decode((string)$course->sales_bullets, true);
@@ -652,16 +582,12 @@ class PlatformMemberAreaController
         ]);
     }
 
-    // ── To-Do-Board (v1.9) ─────────────────────────────────────────
-
-    /** GET /mitglied/todos — persoenliches Kanban-Board. */
     public function todoBoard(): void
     {
         $user = $this->currentUser();
         if (!$user) { $this->redirect('/mitglied'); return; }
         $uid = (int)$user->sub;
 
-        // v1.12: + note (Notizfeld pro To-Do)
         $todos = $this->db->query(
             "SELECT id, title, note, status, course_id, lesson_id, course_slug, course_title, sort_order
              FROM member_todos
@@ -683,13 +609,6 @@ class PlatformMemberAreaController
         ]);
     }
 
-    /**
-     * POST /mitglied/todos — neues To-Do anlegen (JSON).
-     * v1.13: Idempotent fuer lektion-verknuepfte To-Dos. Existiert bereits ein
-     *        To-Do fuer (user, lesson_id), wird KEIN Duplikat angelegt — das
-     *        bestehende wird mit existing=true zurueckgegeben (Lektion-Button
-     *        kann mehrfach geklickt werden).
-     */
     public function todoCreate(): void
     {
         header('Content-Type: application/json; charset=utf-8');
@@ -702,11 +621,9 @@ class PlatformMemberAreaController
         if ($title === '') { http_response_code(400); echo json_encode(['ok' => false, 'error' => 'empty']); return; }
         $title = mb_substr($title, 0, 300);
 
-        // v1.12: optionale Notiz (max 5000 Zeichen)
         $note = array_key_exists('note', $body) ? trim((string)$body['note']) : '';
         $note = $note !== '' ? mb_substr($note, 0, 5000) : null;
 
-        // Optional: Kurs-Verknuepfung (nur wenn der User darauf Zugriff hat)
         $courseId = isset($body['course_id']) ? (int)$body['course_id'] : 0;
         $courseSlug = null; $courseTitle = null; $lessonId = null;
         if ($courseId > 0) {
@@ -725,8 +642,6 @@ class PlatformMemberAreaController
             }
         }
 
-        // v1.13: Idempotenz — bei lektion-verknuepftem To-Do pruefen, ob fuer
-        // (user, lesson_id) bereits eins existiert. Wenn ja: zurueckgeben.
         if ($lessonId !== null && $lessonId > 0) {
             $dup = $this->db->queryOne(
                 "SELECT id, title, note, status, course_slug, course_title, lesson_id
@@ -770,7 +685,6 @@ class PlatformMemberAreaController
         ]);
     }
 
-    /** PATCH /mitglied/todos/{id} — Status/Titel/Notiz/Sortierung aendern (JSON). */
     public function todoUpdate(int $id): void
     {
         header('Content-Type: application/json; charset=utf-8');
@@ -809,7 +723,6 @@ class PlatformMemberAreaController
             }
         }
 
-        // v1.12: Notiz aktualisieren (leerer String -> NULL = Notiz geloescht).
         if (array_key_exists('note', $body)) {
             $note = trim((string)$body['note']);
             $note = $note !== '' ? mb_substr($note, 0, 5000) : null;
@@ -822,7 +735,6 @@ class PlatformMemberAreaController
         echo json_encode(['ok' => true]);
     }
 
-    /** DELETE /mitglied/todos/{id} — To-Do loeschen. */
     public function todoDelete(int $id): void
     {
         header('Content-Type: application/json; charset=utf-8');
@@ -835,7 +747,6 @@ class PlatformMemberAreaController
         echo json_encode(['ok' => true]);
     }
 
-    /** Liest JSON-Body (Fallback: $_POST). */
     private function jsonBody(): array
     {
         $raw = file_get_contents('php://input');
@@ -844,9 +755,6 @@ class PlatformMemberAreaController
         return $_POST ?: [];
     }
 
-    /**
-     * v1.2: Fortschritt speichern. POST /mitglied/lektion/{id}/complete
-     */
     public function markLesson(int $lessonId): void
     {
         header('Content-Type: application/json; charset=utf-8');
@@ -913,12 +821,6 @@ class PlatformMemberAreaController
         ]);
     }
 
-    // ── Helpers ────────────────────────────────────────────────────
-
-    /**
-     * v1.5: Login-Nachweis. Fehlertolerant — ein DB-Problem darf den Login
-     * niemals blockieren.
-     */
     private function logLogin(object $user): void
     {
         try {
@@ -937,7 +839,6 @@ class PlatformMemberAreaController
                 [(int)$user->id, (string)$user->email, $ip, $ua]
             );
         } catch (\Throwable $e) {
-            // bewusst geschluckt
         }
     }
 
@@ -1012,10 +913,6 @@ class PlatformMemberAreaController
         }
     }
 
-    /**
-     * v1.6: Fallback-HTML fuer die Reset-Mail (wenn Template password_reset
-     * fehlt). Eigenes Markup, da MailService::buildEmailHtml private ist.
-     */
     private function buildResetEmailHtml(string $userName, string $resetUrl): string
     {
         return "<!DOCTYPE html><html><head><meta charset='utf-8'></head>"
