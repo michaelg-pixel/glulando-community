@@ -1,11 +1,12 @@
 <?php
 /**
- * Marketing Layout Start v4.4 — Mobile Mega-Menü Fix
- * v4.4: Mobil ragten .mega-link durch margin:0 -10px aus dem .mega-Padding -> Feature-Namen abgeschnitten, nur Live-Badges sichtbar. Margin neutralisiert, Text-Span flex:1, Badge bündig.
- * v4.3: Nav-Link "Mitglieder" (/mitglied) neben Partner ergaenzt (Kurs-Login fuer DS24-Marktplatz-Kaeufer). Mobil via .nav-links.open automatisch sichtbar.
- * v4.2: Nav-Link "Ratgeber" (/ratgeber/) neben Partner ergaenzt (SEO-Hub).
- * v4.1: Header-CTA "Kostenlos beitreten" raus (community.glulando.de/register), nur noch Login.
- * v4.0: Mega-Menu auf 8 Lite-Features reduziert (2 Spalten statt 4).
+ * Marketing Layout Start v4.5 — Mobile Mega-Menü robust gefixt
+ * v4.5: Mega-Links wurden mobil nach links aus dem Viewport geschoben (Text abgeschnitten). Ursache: Grid/zentrierter Ausgleich. Fix: mobil Grid->Block, alles width:100%, linksbündig (justify-content:flex-start), Text-Span flex:1 min-width:0.
+ * v4.4: margin:0 -10px Überhang neutralisiert, Feature-Namen in <span> gewickelt.
+ * v4.3: Nav-Link "Mitglieder" (/mitglied) ergaenzt.
+ * v4.2: Nav-Link "Ratgeber" (/ratgeber/) ergaenzt.
+ * v4.1: Header-CTA "Kostenlos beitreten" raus, nur noch Login.
+ * v4.0: Mega-Menu auf 8 Lite-Features reduziert (2 Spalten).
  */
 $meta = $meta ?? [];
 $title = htmlspecialchars($meta['title'] ?? 'Glulando — KI-Community-Plattform für Coaches & Online-Unternehmer');
@@ -80,9 +81,10 @@ section{padding:90px 0;position:relative}
 .mega-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:24px}
 .mega-col h4{font-size:11px;text-transform:uppercase;letter-spacing:1px;color:var(--mute);font-weight:700;margin-bottom:14px}
 .mega-link{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:8px;font-size:13.5px;color:var(--ink-2);font-weight:500;margin:0 -10px;transition:background .15s}
+.mega-link>span:not(.stbadge){flex:1;min-width:0}
 .mega-link:hover{background:var(--surface)}
 .mega-link svg{width:16px;height:16px;color:var(--gold-2);flex-shrink:0}
-.mega-link .stbadge{margin-left:auto;font-size:9.5px;padding:2px 6px;border-radius:4px;font-weight:700;letter-spacing:.3px}
+.mega-link .stbadge{margin-left:auto;font-size:9.5px;padding:2px 6px;border-radius:4px;font-weight:700;letter-spacing:.3px;flex-shrink:0}
 .stbadge.live{background:#e8f5ec;color:#1a8c63}
 .stbadge.beta{background:#fef3c7;color:#9a7115}
 .stbadge.soon{background:#dceeff;color:#1f6cb0}
@@ -90,7 +92,23 @@ section{padding:90px 0;position:relative}
 .nav-cta{display:flex;align-items:center;gap:6px}
 .nav-toggle{display:none;width:40px;height:40px;border-radius:8px;color:var(--ink)}
 .nav-toggle:hover{background:var(--surface)}
-@media(max-width:980px){.nav-links{display:none;position:absolute;top:68px;left:0;right:0;flex-direction:column;align-items:stretch;gap:0;padding:8px;background:#fff;border-bottom:1px solid var(--border);max-height:calc(100vh - 68px);overflow-y:auto;box-shadow:var(--shadow)}.nav-links.open{display:flex}.nav-link{padding:14px 18px;border-radius:8px;justify-content:space-between}.mega{position:static;transform:none;min-width:0;opacity:1;visibility:visible;padding:4px 8px 12px;box-shadow:none;border:none;border-radius:0;display:none}.nav-item.expanded .mega{display:block}.mega-grid{grid-template-columns:1fr;gap:14px}.mega-col h4{margin-bottom:8px;padding:0 10px}.mega-link{margin:0;padding:12px 10px;font-size:15px;gap:12px}.mega-link>span:not(.stbadge),.mega-link{min-width:0}.mega-link .stbadge{margin-left:8px;flex-shrink:0}.nav-cta .btn-ghost{display:none}.nav-toggle{display:grid;place-items:center}}
+@media(max-width:980px){
+.nav-links{display:none;position:absolute;top:68px;left:0;right:0;flex-direction:column;align-items:stretch;gap:0;padding:8px;background:#fff;border-bottom:1px solid var(--border);max-height:calc(100vh - 68px);overflow-y:auto;box-shadow:var(--shadow)}
+.nav-links.open{display:flex}
+.nav-item{width:100%}
+.nav-link{padding:14px 18px;border-radius:8px;justify-content:space-between}
+.mega{position:static;transform:none;min-width:0;width:100%;opacity:1;visibility:visible;padding:4px 6px 12px;box-shadow:none;border:none;border-radius:0;display:none}
+.nav-item.expanded .mega{display:block}
+.mega-grid{display:block;width:100%}
+.mega-col{width:100%}
+.mega-col+.mega-col{margin-top:14px}
+.mega-col h4{margin-bottom:6px;padding:0 12px}
+.mega-link{display:flex;width:100%;margin:0;padding:13px 12px;font-size:15px;gap:12px;justify-content:flex-start;text-align:left}
+.mega-link>span:not(.stbadge){flex:1;min-width:0}
+.mega-link .stbadge{margin-left:8px;flex-shrink:0}
+.nav-cta .btn-ghost{display:none}
+.nav-toggle{display:grid;place-items:center}
+}
 [data-reveal]{opacity:0;transform:translateY(24px);transition:opacity .7s ease,transform .7s ease}
 [data-reveal].in{opacity:1;transform:translateY(0)}
 [data-reveal-delay="1"]{transition-delay:.08s}
