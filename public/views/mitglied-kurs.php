@@ -1,10 +1,13 @@
 <?php
 /**
- * glulando.de — Mitgliederbereich: Kurs-Player (SSR) v2.0
+ * glulando.de — Mitgliederbereich: Kurs-Player (SSR) v2.1
  * Erwartet im Scope: $course, $modules (je ->lessons[]), $progress_pct,
  *   $coach, $start_lesson_id (?int).
  * Fortschritt-Speichern via POST /mitglied/lektion/{id}/complete (Cookie-JWT).
  *
+ * v2.1 (26.06.2026): + Sprung zum To-Do-Board. Button "&#128203; Zu meinen
+ *   To-Dos" im Lektionskopf + dezenter Dauerlink in der Breadcrumb-Zeile
+ *   (immer erreichbar, auch ohne freigeschaltete Lektion).
  * v2.0: Redesign passend zur Kurs-Uebersicht (Pastell-Gradient, Hero,
  *   Lektionsliste mit Thumbnails/Dauer/Haekchen, Coach-Sidebar rechts).
  */
@@ -77,6 +80,8 @@ a{color:inherit;text-decoration:none}
 .wrap{max-width:1120px;margin:0 auto;padding:14px 16px 60px}
 .crumb{font-size:13px;color:var(--mute);margin-bottom:16px;display:flex;gap:7px;align-items:center;flex-wrap:wrap}
 .crumb a:hover{color:var(--pc)}.crumb .sep{opacity:.5}
+.crumb .todo-link{margin-left:auto;color:var(--pc);font-weight:700}
+.crumb .todo-link:hover{text-decoration:underline}
 .grid{display:grid;grid-template-columns:1fr;gap:18px}
 @media(min-width:920px){.grid{grid-template-columns:1fr 300px}}
 .col-main{min-width:0;display:flex;flex-direction:column;gap:16px}
@@ -88,9 +93,11 @@ a{color:inherit;text-decoration:none}
 .lhead{background:var(--surf);border:1px solid var(--border);border-radius:var(--r);padding:18px}
 .lt{font-weight:800;font-size:20px;margin-bottom:6px}
 .ld{font-size:14.5px;color:#444;white-space:pre-wrap}
-.donebar{margin-top:14px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.donebar{margin-top:14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .btn{background:var(--pc);color:#fff;border:none;font-weight:700;font-size:14px;padding:11px 20px;border-radius:10px;cursor:pointer}
 .btn:hover{filter:brightness(.94)}.btn.done{background:#16a34a}.btn:disabled{opacity:.6;cursor:default}
+.btn-ghost{background:#f4f4f8;color:var(--ink);border:1px solid var(--border);font-weight:700;font-size:14px;padding:11px 18px;border-radius:10px;cursor:pointer;display:inline-flex;align-items:center;gap:7px;text-decoration:none}
+.btn-ghost:hover{background:#ececf4;border-color:#dcdce6}
 /* Lektionsliste */
 .lessbox{background:var(--surf);border:1px solid var(--border);border-radius:var(--r);padding:8px}
 .modh{font-weight:800;font-size:13px;color:var(--mute);text-transform:uppercase;letter-spacing:.04em;padding:12px 12px 6px}
@@ -115,6 +122,9 @@ a{color:inherit;text-decoration:none}
 .pbar{flex:1;height:8px;border-radius:6px;background:#eceef3;overflow:hidden}
 .pbar>i{display:block;height:100%;background:var(--pc);width:<?= $pct ?>%;border-radius:6px;transition:width .4s}
 .ppct{font-size:13px;color:var(--mute);font-weight:700;white-space:nowrap}
+.side-todo{display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px;color:var(--ink)}
+.side-todo .ic{width:34px;height:34px;border-radius:9px;background:color-mix(in srgb,var(--pc) 12%,#fff);color:var(--pc);display:grid;place-items:center;font-size:17px;flex-shrink:0}
+.side-todo small{display:block;font-weight:500;font-size:12px;color:var(--mute)}
 .coach-top{display:flex;gap:12px;align-items:center;margin-bottom:12px}
 .coach-av{width:54px;height:54px;border-radius:50%;object-fit:cover;background:#eef;flex-shrink:0}
 .coach-name{font-weight:800;font-size:15px}
@@ -135,6 +145,7 @@ a{color:inherit;text-decoration:none}
     <a href="/mitglied/kurs/<?= rawurlencode($course->slug) ?>"><?= mkesc($course->title) ?></a>
     <span class="sep">/</span>
     <span id="crumbLesson"><?= $startLesson ? mkesc($startLesson->title) : 'Lektion' ?></span>
+    <a class="todo-link" href="/mitglied/todos">&#128203; Meine To-Dos</a>
   </nav>
 
   <div class="grid">
@@ -144,13 +155,14 @@ a{color:inherit;text-decoration:none}
       <div class="lhead">
         <h1 class="lt" id="lessonTitle"><?= $startLesson ? mkesc($startLesson->title) : 'Kurs' ?></h1>
         <div class="ld" id="lessonDesc"><?= $startLesson ? mkesc($startLesson->description) : '' ?></div>
-        <?php if ($startLesson): ?>
         <div class="donebar">
+          <?php if ($startLesson): ?>
           <button class="btn<?= $startLesson->completed ? ' done' : '' ?>" id="doneBtn" data-id="<?= (int)$startLesson->id ?>" data-done="<?= $startLesson->completed ? '1' : '0' ?>">
             <?= $startLesson->completed ? '&#10003; Abgeschlossen' : 'Als erledigt markieren' ?>
           </button>
+          <?php endif; ?>
+          <a class="btn-ghost" href="/mitglied/todos">&#128203; Zu meinen To-Dos</a>
         </div>
-        <?php endif; ?>
       </div>
 
       <!-- Lektionsliste -->
@@ -192,6 +204,10 @@ a{color:inherit;text-decoration:none}
         <div class="pwrap"><div class="pbar"><i id="pbar"></i></div><span class="ppct" id="ppct"><?= $pct ?>%</span></div>
         <div style="font-size:12px;color:var(--mute)">Dein Kursfortschritt</div>
       </div>
+      <a class="card side-todo" href="/mitglied/todos">
+        <span class="ic">&#128203;</span>
+        <span>Meine To-Dos<small>Notizen &amp; Aufgaben zum Kurs</small></span>
+      </a>
       <?php if (!empty($coach->visible) && !empty($coach->name)): ?>
       <div class="card">
         <div class="coach-top">
