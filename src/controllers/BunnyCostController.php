@@ -1,10 +1,15 @@
 <?php
 /**
- * glulando.de — Bunny Traffic Cost Controller v1.0
+ * glulando.de — Bunny Traffic Cost Controller v1.1
  *
  * Schaetzt den ausgelieferten Bunny-Stream-Traffic pro Tenant (webapp_id)
  * aus den erfassten Watch-Sekunden (video_watch_log.seconds_watched) und
  * rechnet ihn in GB + EUR Kosten um.
+ *
+ * v1.1 26.06.2026: + ECHTE Library-Bandbreite von Bunny (BunnyStatsService)
+ *       als Gegenprobe zur Log-Schaetzung. "real_bunny" im Response zeigt die
+ *       von Bunny gemessene Gesamt-Watch-Time -> GB (library-weit, alle Tenants).
+ *       So erkennt der SuperAdmin Drift/Missbrauch: Summe Schaetzung vs. echt.
  *
  * Formel:  GB  = Sekunden * BITRATE_MBPS / 8 / 1024
  *          EUR = (Storage-GB * STORAGE_EUR) + (Traffic-GB * TRAFFIC_EUR)
@@ -24,6 +29,7 @@ namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
+use Glulando\Services\BunnyStatsService;
 
 class BunnyCostController
 {
@@ -33,6 +39,9 @@ class BunnyCostController
     private const TRAFFIC_EUR  = 0.01;
     private const STORAGE_EUR  = 0.01;
     private const AVG_VIDEO_GB = 0.3; // grobe Annahme pro Video fuer Storage
+
+    /** WebApp die den Bunny-Library-Key haelt (Master-Library). */
+    private const MASTER_BUNNY_WEBAPP_ID = 1;
 
     public function __construct() { $this->db = Database::getInstance(); }
 
@@ -104,6 +113,28 @@ class BunnyCostController
             ];
         }
 
+        // v1.1: ECHTE Library-Bandbreite von Bunny (library-weit, alle Tenants).
+        // Fail-silent: bei Nichtverfuegbarkeit bleibt available=false.
+        $realBunny = ['available' => false];
+        try {
+            $realBunny = BunnyStatsService::realBandwidthGb(self::MASTER_BUNNY_WEBAPP_ID, $month);
+        } catch (\Throwable $e) {
+            error_log('[BunnyCost] real stats err: ' . $e->getMessage());
+        }
+
+        // Drift: echt vs. Summe Schaetzung (nur wenn echte Zahl verfuegbar).
+        $drift = null;
+        if (!empty($realBunny['available'])) {
+            $realGb = (float)($realBunny['gb'] ?? 0);
+            $estGb = round($sumTrafficGb, 2);
+            $drift = [
+                'estimated_gb' => $estGb,
+                'real_gb'      => $realGb,
+                'diff_gb'      => round($realGb - $estGb, 2),
+                'real_cost_eur'=> round($realGb * self::TRAFFIC_EUR, 2),
+            ];
+        }
+
         Response::success([
             'month'            => $month,
             'assumptions'      => [
@@ -113,6 +144,8 @@ class BunnyCostController
             ],
             'total_traffic_gb' => round($sumTrafficGb, 2),
             'total_cost_eur'   => round($sumEur, 2),
+            'real_bunny'       => $realBunny,
+            'drift'            => $drift,
             'tenants'          => $tenants,
         ]);
     }
