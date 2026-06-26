@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Mitgliederbereich: Kursliste (SSR) v2.2
+ * glulando.de — Mitgliederbereich: Kursliste (SSR) v2.3
+ * v2.3: Hintergrund wieder weiss (Pastell-Gradient entfernt). Karten heben
+ *       sich weiterhin ueber Rand (--border) ab.
  * v2.2: 3D-Produktcover werden in Fortsetzen-Hero (.cont-thumb) und Kursliste
  *       (.kt) nicht mehr beschnitten. object-fit:contain statt cover (+ Padding/
  *       Hintergrund), analog zu "Weitere Kurse" (.mt). Verhindert abgeschnittene
@@ -42,12 +44,12 @@ function kring(int $pct, string $color): string {
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Meine Kurse | Glulando</title>
 <meta name="robots" content="noindex, nofollow">
-<meta name="theme-color" content="<?= mb_esc($pc) ?>">
+<meta name="theme-color" content="#ffffff">
 <style>
 *,*::before,*::after{margin:0;padding:0;box-sizing:border-box}
 :root{--pc:<?= mb_esc($pc) ?>;--ink:#15151a;--mute:#6b7280;--border:#ececf2;--surf:#fff;--r:16px}
 body{font-family:-apple-system,BlinkMacSystemFont,'Inter','Segoe UI',Roboto,sans-serif;color:var(--ink);line-height:1.55;
-  background:linear-gradient(135deg,#eef2ff 0%,#fdf2f8 45%,#fff7ed 100%);min-height:100vh}
+  background:#fff;min-height:100vh}
 img{max-width:100%;display:block}a{color:inherit;text-decoration:none}
 .topbar{max-width:980px;margin:0 auto;padding:14px 16px 0;display:flex;align-items:center;gap:16px}
 .brand{font-weight:800;color:var(--pc);font-size:18px}
