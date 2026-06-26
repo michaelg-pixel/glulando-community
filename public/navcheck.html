@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Nav Check</title>
+<style>body{font:13px/1.5 monospace;padding:14px;background:#111;color:#0f0;margin:0}h2{color:#fff}.row{margin:8px 0;padding:8px;background:#000;border:1px solid #333;border-radius:6px;white-space:pre-wrap;word-break:break-all}b{color:#ff0}.bad{color:#f55}</style></head>
+<body>
+<h2>Nav Diagnose</h2>
+<div id="out">Lade… (3 Sek warten)</div>
+<iframe id="f" src="/" style="position:fixed;left:-9999px;top:0;width:390px;height:900px;border:0"></iframe>
+<script>
+const sels=['#navLinks','.nav-item','.mega','.mega-grid','.mega-col','.mega-link'];
+const f=document.getElementById('f'),out=document.getElementById('out');
+f.onload=()=>{
+ try{
+  const d=f.contentDocument,w=f.contentWindow;
+  const nl=d.getElementById('navLinks');if(nl)nl.classList.add('open');
+  const it=d.querySelector('.nav-item');if(it)it.classList.add('expanded');
+  setTimeout(()=>{
+   const vw=w.innerWidth;
+   let html='<div class="row"><b>iframe innerWidth:</b> '+vw+'px  matchMedia(max-width:980px): '+w.matchMedia('(max-width:980px)').matches+'</div>';
+   sels.forEach(s=>{
+    const el=d.querySelector(s);
+    if(!el){html+='<div class="row"><b>'+s+'</b>: NICHT GEFUNDEN</div>';return}
+    const c=w.getComputedStyle(el),r=el.getBoundingClientRect();
+    const off=(r.x<0||r.x+r.width>vw)?' class="bad"':'';
+    html+='<div class="row"><b>'+s+'</b>\n'+
+      'display:'+c.display+'  position:'+c.position+'\n'+
+      'justify:'+c.justifyContent+'  align:'+c.alignItems+'  textAlign:'+c.textAlign+'\n'+
+      'transform:'+c.transform+'\n'+
+      'left:'+c.left+'  marginLeft:'+c.marginLeft+'  minWidth:'+c.minWidth+'\n'+
+      '<span'+off+'>x:'+Math.round(r.x)+'  width:'+Math.round(r.width)+'  right:'+Math.round(r.x+r.width)+'</span></div>';
+   });
+   const ml=d.querySelector('.mega-link');
+   if(ml){html+='<div class="row"><b>.mega-link Kinder</b>\n';
+    [...ml.children].forEach((ch,i)=>{const cr=ch.getBoundingClientRect();const cc=w.getComputedStyle(ch);
+     html+='['+i+'] '+ch.tagName+' .'+(ch.className||'-')+'  x:'+Math.round(cr.x)+' w:'+Math.round(cr.width)+' flex:'+cc.flex+'\n'});
+    html+='</div>'}
+   out.innerHTML=html;
+  },700);
+ }catch(e){out.textContent='Fehler: '+e.message}
+};
+setTimeout(()=>{if(out.textContent.indexOf('Lade')===0)out.textContent='Timeout — iframe lädt nicht. Cloudflare Purge gemacht?'},6000);
+</script>
+</body></html>
