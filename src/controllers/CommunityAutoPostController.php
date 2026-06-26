@@ -1,6 +1,17 @@
 <?php
 /**
- * glulando.de — Community AutoPost Controller v9.1 (LITE Phase 3.6)
+ * glulando.de — Community AutoPost Controller v9.2 (LITE Phase 3.6)
+ * v9.2 (2026-06-26): FIX KI-Experten wurden als Auto-Post-Autor gewaehlt.
+ *      pickAiAuthor() selektierte per RAND() JEDEN aktiven KI-Member
+ *      (is_ai_agent=1) — auch KI-Experten (specialty IS NOT NULL), die laut
+ *      Architektur (FakeMemberCronService v5.5) NUR reaktiv kommentieren, nie
+ *      eigene Posts erstellen sollen. Folge: Auto-Posts erschienen unter einem
+ *      Experten-Profil, obwohl Experten nicht posten duerfen. Fix:
+ *      + "AND specialty IS NULL" -> nur regulaere Fake-Member werden Autor.
+ *      Existiert kein regulaerer Fake-Member, liefert pickAiAuthor() null ->
+ *      Fallback auf Coach-Account (Verhalten wie ohne KI-Autor). Identische
+ *      Aenderung in AutopilotService v1.5. Nur die SELECT-Query + Docblock
+ *      geaendert, sonst identisch zu v9.1.
  * v9.1 (2026-06-12): FIX "Nur KI-Kommentare"-Modus wurde im Cron ignoriert.
  *      cronAutoPost() selektierte autopost_mode NICHT und erstellte daher
  *      auch bei autopost_mode='comments' weiterhin KI-Posts. Fix: Query
@@ -671,14 +682,20 @@ class CommunityAutoPostController
     }
 
     /**
-     * v8.6: Waehlt einen aktiven KI-Experten als sichtbaren Autor des Auto-Posts.
+     * v8.6: Waehlt einen aktiven KI-Member als sichtbaren Autor des Auto-Posts.
      * Gibt [id, name, avatar] zurueck oder null (dann Fallback auf Coach-Account).
+     * v9.2: NUR regulaere Fake-Member (specialty IS NULL). KI-Experten posten
+     * nie eigene Posts (FakeMemberCronService v5.5) -> duerfen auch nicht als
+     * Auto-Post-Autor erscheinen.
      */
     private function pickAiAuthor(int $wid): ?array
     {
         $row = $this->db->queryOne(
+            // v9.2: AND specialty IS NULL -> KI-Experten werden NIE Auto-Post-Autor.
+            // Experten kommentieren nur (FakeMemberCronService v5.5). Existiert kein
+            // regulaerer Fake-Member, liefert die Query null -> Fallback Coach-Account.
             "SELECT id, display_name, avatar_url FROM fake_community_members
-             WHERE webapp_id = ? AND is_active = 1 AND is_ai_agent = 1
+             WHERE webapp_id = ? AND is_active = 1 AND is_ai_agent = 1 AND specialty IS NULL
              ORDER BY RAND() LIMIT 1",
             [$wid]
         );
