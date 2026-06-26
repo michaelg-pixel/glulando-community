@@ -1,42 +1,38 @@
 /**
- * member-wa-notify-members-toggle.js v1.1
- * v1.1 (2026-06-26): FIX Anker. v1.0 zielte auf #wfc-composer/.wfc-comp-btns /
- *   #sf-composer — die existieren im WA-Feed-Composer NICHT. Der echte
- *   Feed-Composer ist #wa-composer mit Button-Leiste .wa-composer-actions und
- *   KI-Button #wa-ai-btn (siehe community-wa-feed.js). Toggle haengt jetzt
- *   direkt neben #wa-ai-btn.
- * v1.0: Admin-only Toggle "Member benachrichtigen".
+ * member-wa-notify-members-toggle.js v1.2
+ * v1.2 (2026-06-26): FIX Anker grundlegend. Es gibt MEHRERE Composer-Varianten
+ *   (wfc-ta/wa-input/wa-post-ta/cf-post-ta). Statt eine ID zu raten, haengt sich
+ *   das Toggle jetzt neben die bereits zuverlaessig platzierten wce-Buttons
+ *   (member-wa-composer-extras.js: .wce-btn[data-wce-pos="left"], konkret den
+ *   "Geplant"-Button .wce-later-btn). Wo die erscheinen, erscheint auch dieser.
+ * v1.1/v1.0: zielten auf #wa-composer / #wfc-composer (existieren so nicht).
  *
- * Beim Posten kann der Admin festlegen, dass aktive Member eine
- * Benachrichtigung erhalten (In-App + Push). Gedacht v.a. fuer Kurs-Posts.
  * Sendet notify_members:1 mit dem /posts-Request. Backend (PostController
  * v4.19) ruft PostBroadcastService::broadcastNewPost() auf.
- *
- *  - kein Backend-Schema-Change, kein Eingriff in bestehende Dateien
- *  - gl-Praefix fuer alle Marker/CSS (kein Klau durch injizierte Styles)
+ * Admin-only. gl-Praefix fuer alle Marker/CSS.
  */
 (function(){
 'use strict';
 
 var _active = false; // Toggle-Zustand fuer den naechsten Post
 
-/* Direkter State-Zugriff (NICHT window.State — das ist undefined). */
 function isAdmin(){
   try { var r = (State && State.user && State.user.role) || ''; return r === 'admin' || r === 'superadmin'; }
   catch(e){ return false; }
 }
 
-/* CSS einmalig — orange Akzent. Kompakt, passt zur .wa-composer-actions-Leiste. */
+/* CSS einmalig — Stil exakt wie die wce-Buttons (makeStyledBtn), damit es sich
+   nahtlos in die Button-Leiste einreiht. Orange im aktiven Zustand. */
 if(!document.getElementById('gl-nmt-css')){
   var s=document.createElement('style');s.id='gl-nmt-css';
   s.textContent=
-    '.gl-nmt-btn{display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border-radius:14px;border:1px solid var(--border,#33415540);'+
-    'background:transparent;cursor:pointer;font-size:12px;color:var(--text,#9ca3af);font-family:inherit;font-weight:600;'+
-    'white-space:nowrap;line-height:1;height:28px;-webkit-tap-highlight-color:transparent;transition:background .15s,color .15s,border-color .15s}'+
-    '.gl-nmt-btn:hover{background:rgba(249,115,22,.08)}'+
-    '.gl-nmt-btn.gl-nmt-on{background:#f97316;color:#fff;border-color:#f97316}'+
-    '.gl-nmt-btn .gl-nmt-dot{width:7px;height:7px;border-radius:50%;background:#9ca3af;flex-shrink:0;transition:background .15s}'+
-    '.gl-nmt-btn.gl-nmt-on .gl-nmt-dot{background:#fff}';
+    '.gl-nmt-btn{background:#f3f4f6;border:none;border-radius:8px;padding:6px 12px;cursor:pointer;'+
+    'font-size:13px;display:inline-flex;align-items:center;gap:6px;color:#374151;font-family:inherit;'+
+    'font-weight:500;line-height:1;height:32px;white-space:nowrap;-webkit-tap-highlight-color:transparent;'+
+    'transition:background .15s,color .15s}'+
+    '.gl-nmt-btn:hover{background:#e5e7eb}'+
+    '.gl-nmt-btn.gl-nmt-on{background:#f97316;color:#fff}'+
+    '.gl-nmt-btn.gl-nmt-on:hover{background:#ea6a0c}';
   document.head.appendChild(s);
 }
 
@@ -52,7 +48,7 @@ function makeBtn(){
   b.className='gl-nmt-btn';
   b.dataset.glNmt='1';
   b.title='Aktive Member ueber diesen Beitrag benachrichtigen (In-App + Push)';
-  b.innerHTML='<span class="gl-nmt-dot"></span><span>Benachrichtigen</span>';
+  b.innerHTML='<span style="font-size:15px;line-height:1">\uD83D\uDCE2</span><span>Benachrichtigen</span>';
   b.onclick=function(e){
     e.preventDefault();e.stopPropagation();
     _active=!_active;
@@ -65,23 +61,26 @@ function makeBtn(){
   return b;
 }
 
+/* Haengt das Toggle neben die wce-Buttons (Geplant/Video-Link). Diese werden
+   von member-wa-composer-extras.js zuverlaessig in ALLEN Composer-Varianten
+   platziert — wir nutzen sie als Anker. */
 function tryInject(){
   if(!isAdmin()) return;
-  var comp=document.getElementById('wa-composer');
-  if(!comp) return;
-  if(comp.querySelector('button[data-gl-nmt]')) return;
-  // Anker: KI-Button #wa-ai-btn (linke Aktionsgruppe). Fallback: linke Gruppe
-  // (erstes div in .wa-composer-actions).
-  var aiBtn=comp.querySelector('#wa-ai-btn');
+  // schon platziert + noch sichtbar?
+  var existing = document.querySelector('.gl-nmt-btn[data-gl-nmt]');
+  if(existing && existing.offsetParent) return;
+
+  // Anker: "Geplant"-Button, sonst irgendein linker wce-Button.
+  var anchor = document.querySelector('.wce-later-btn[data-wce-pos="left"]')
+            || document.querySelector('.wce-btn[data-wce-pos="left"]');
+  if(!anchor || !anchor.parentNode || !anchor.offsetParent) return;
+
+  // evtl. verwaiste (unsichtbare) alte Instanzen entfernen
+  document.querySelectorAll('.gl-nmt-btn').forEach(function(b){ if(!b.offsetParent) b.remove(); });
+  if(document.querySelector('.gl-nmt-btn[data-gl-nmt]')) { repaint(); return; }
+
   var btn=makeBtn();
-  if(aiBtn && aiBtn.parentNode){
-    aiBtn.parentNode.appendChild(btn);
-  } else {
-    var actions=comp.querySelector('.wa-composer-actions');
-    var leftGroup=actions ? actions.querySelector('div') : null;
-    if(leftGroup){ leftGroup.appendChild(btn); }
-    else { return; }
-  }
+  anchor.parentNode.insertBefore(btn, anchor.nextSibling);
   repaint();
 }
 
@@ -103,17 +102,17 @@ function tryInject(){
   };
 })();
 
-/* MutationObserver fuer schnelles Einhaengen + setInterval als Fallback /
-   State-Reset wenn Composer verschwindet (Seitenwechsel). */
 var _obs=new MutationObserver(function(){ tryInject(); });
 _obs.observe(document.body,{childList:true,subtree:true});
-setTimeout(tryInject,600);
-setTimeout(tryInject,1800);
+setTimeout(tryInject,800);
+setTimeout(tryInject,2000);
+setTimeout(tryInject,3500);
 
 setInterval(function(){
   tryInject();
-  if(_active && !document.getElementById('wa-composer')){ _active=false; }
-},800);
+  // Reset wenn keine wce-Buttons mehr sichtbar (Composer/Seite weg)
+  if(_active && !document.querySelector('.wce-btn[data-wce-pos="left"]')){ _active=false; }
+},900);
 
-console.log('[gl-nmt] v1.1 ready');
+console.log('[gl-nmt] v1.2 ready');
 })();
