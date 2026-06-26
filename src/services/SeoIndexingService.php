@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — SeoIndexingService v1.3
+ * glulando.de — SeoIndexingService v1.4
  *
  * Meldet neue/aktualisierte Ratgeber-URLs an Google (schnellere Indexierung).
  *   1. Google Indexing-API (URL_UPDATED) — wenn Service-Account-JSON in
@@ -10,14 +10,18 @@
  * Ohne Konfiguration: kompletter no-op (kein Fehler). Sitemap allein reicht
  * für Indexierung, der Ping beschleunigt nur.
  *
+ * v1.4 26.06.2026: repingNotIndexed($limit=null) liest das Tageslimit jetzt aus
+ *      platform_settings seo_reping_per_day (Default 50). Der HealthCheck faehrt
+ *      diesen Wert bei niedriger Index-Quote automatisch auf 200 hoch und bei
+ *      Erholung wieder auf 50 zurueck -> der Re-Ping reagiert mit, ohne dass der
+ *      Cron-Runner etwas wissen muss.
  * v1.3 26.06.2026: repingNotIndexed() markiert den Ping jetzt in pinged_at und
  *      sortiert danach -> rotiert sauber durch alle offenen Seiten, statt immer
  *      dieselben 50 zu pingen. indexed_at bleibt allein dem HealthCheck (echter
  *      Google-Index-Status) vorbehalten.
  * v1.2 26.06.2026: + repingNotIndexed() — Batch-Re-Ping bereits LIVE-er, aber
  *      noch nicht indexierter Seiten. Loest das Problem, dass der Ping bisher
- *      nur einmalig bei Neugenerierung feuerte. Tages-Cap (Default 50, weit
- *      unter dem 200/Tag-Limit der API). No-op ohne Service-Account.
+ *      nur einmalig bei Neugenerierung feuerte. No-op ohne Service-Account.
  * v1.1 23.05.2026: + mintToken($scope) — oeffentlicher OAuth-Token-Helper fuer
  *      DENSELBEN Service-Account, damit der SeoHealthCheckService die Search-
  *      Console-API (Scope webmasters.readonly) nutzen kann, ohne den JWT-Code
@@ -56,10 +60,12 @@ class SeoIndexingService
      * durch alle offenen Seiten (am laengsten nicht gepingte zuerst, NULL
      * ganz vorne). Setzt indexed_at NICHT (das macht allein der HealthCheck).
      *
-     * @param int $limit Max. URLs pro Lauf (Default 50, API-Limit 200/Tag).
+     * @param int|null $limit Max. URLs pro Lauf. NULL = aus platform_settings
+     *        seo_reping_per_day lesen (Default 50; bei niedriger Index-Quote
+     *        fährt der HealthCheck diesen Wert automatisch auf 200 hoch).
      * @return array{enabled:bool, pinged:int, failed:int}
      */
-    public static function repingNotIndexed(int $limit = 50): array
+    public static function repingNotIndexed(?int $limit = null): array
     {
         $out = ['enabled' => false, 'pinged' => 0, 'failed' => 0];
 
@@ -69,8 +75,12 @@ class SeoIndexingService
         if (!$token) return $out;
         $out['enabled'] = true;
 
-        $limit = max(1, min(200, $limit));
         $db = Database::getInstance();
+        if ($limit === null) {
+            $r = $db->queryOne("SELECT `value` FROM platform_settings WHERE `key` = 'seo_reping_per_day'");
+            $limit = $r && $r->value !== null ? (int)$r->value : 50;
+        }
+        $limit = max(1, min(200, $limit));
         // Nur reife Seiten (>3 Tage live) die noch nicht indexiert sind.
         // Am laengsten nicht gepingte zuerst (NULL = noch nie -> ganz vorne).
         $rows = $db->query(
