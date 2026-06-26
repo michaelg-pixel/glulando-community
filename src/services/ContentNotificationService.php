@@ -1,10 +1,21 @@
 <?php
 /**
- * ContentNotificationService v1.1
+ * ContentNotificationService v1.2
  * Push an alle Members wenn Admin neuen Kurs veroeffentlicht.
  *
  * Trigger:
  *   - Kurs: status wechselt zu 'published'
+ *
+ * v1.2 26.06.2026: FIX — Push-Button "Kurs ansehen" oeffnete nichts.
+ *      Ursache: buildPayload() setzte url='/courses' (Plural, ohne Slug) UND
+ *      kein actionUrls. Der Service Worker (sw.js notificationclick) liest bei
+ *      Button-Klick data.actionUrls[e.action]; war leer -> Fallback data.url
+ *      = '/courses'. '/courses' ist KEINE aufloesbare SPA-Deep-Route (Router
+ *      kennt nur /courses/:slug bzw. die Uebersicht via Hash) -> Klick lief
+ *      ins Leere. Jetzt: url = '/courses/{slug}' (Fallback '/courses/{id}',
+ *      dann '/courses') + explizites data.actionUrls fuer open/later, damit
+ *      der "Kurs ansehen"-Button zuverlaessig auf den konkreten Kurs zeigt.
+ *      slug wird in run() mitselektiert und bis buildPayload() durchgereicht.
  *
  * v1.1 25.06.2026: Webinar-Broadcast ENTFERNT. Webinare werden NICHT mehr
  *      automatisch an Bestandsmember gepusht — Anmeldung laeuft ueber eigene
@@ -40,8 +51,9 @@ class ContentNotificationService
         $this->ensureTable();
 
         // Neue Kurse (published in letzter Stunde, noch nicht notifiziert)
+        // v1.2: slug fuer Deep-Link mitselektieren.
         $courses = $this->db->query(
-            "SELECT c.id, c.webapp_id, c.title, c.category, c.thumbnail_url
+            "SELECT c.id, c.webapp_id, c.title, c.category, c.thumbnail_url, c.slug
              FROM courses c
              WHERE c.status = 'published'
                AND c.updated_at >= DATE_SUB(NOW(), INTERVAL 2 HOUR)
@@ -55,7 +67,7 @@ class ContentNotificationService
         foreach ($courses as $c) {
             $r = $this->notifyMembers(
                 (int)$c->webapp_id, 'course', (int)$c->id, $c->title,
-                $c->thumbnail_url, $c->category
+                $c->thumbnail_url, $c->category, null, (string)($c->slug ?? '')
             );
             $stats['courses']++;
             $stats['pushed'] += $r['sent'];
@@ -70,21 +82,23 @@ class ContentNotificationService
     /**
      * Direkt aufrufen wenn Admin Content publiziert (Controller-Hook).
      * v1.1: type='webinar' wird ignoriert (No-Op), nur Kurse werden gepusht.
+     * v1.2: + optionaler $slug fuer korrekten Deep-Link.
      */
     public function notifyNewContent(int $wid, string $type, int $entityId,
-        string $title, ?string $thumb = null, ?string $scheduledAt = null
+        string $title, ?string $thumb = null, ?string $scheduledAt = null,
+        ?string $slug = null
     ): array {
         if ($type === 'webinar') {
             return ['sent' => 0, 'failed' => 0]; // bewusst kein Webinar-Push
         }
         $this->ensureTable();
         return $this->notifyMembers($wid, $type, $entityId, $title,
-            $thumb, null, $scheduledAt);
+            $thumb, null, $scheduledAt, (string)($slug ?? ''));
     }
 
     private function notifyMembers(int $wid, string $type, int $entityId,
         string $title, ?string $thumb, ?string $category = null,
-        ?string $scheduledAt = null
+        ?string $scheduledAt = null, string $slug = ''
     ): array {
         $r = ['sent' => 0, 'failed' => 0];
 
@@ -98,9 +112,17 @@ class ContentNotificationService
         );
         if ($exists) return $r;
 
+        // v1.2: slug ggf. nachladen (z.B. wenn Controller-Hook keinen liefert).
+        if ($slug === '' && $type === 'course') {
+            $row = $this->db->queryOne(
+                "SELECT slug FROM courses WHERE id = ? LIMIT 1", [$entityId]
+            );
+            $slug = trim((string)($row->slug ?? ''));
+        }
+
         // Payload bauen
         $payload = $this->buildPayload($type, $title, $thumb,
-            $category, $scheduledAt);
+            $category, $scheduledAt, $entityId, $slug);
 
         // An alle Members der WebApp senden
         try {
@@ -123,8 +145,24 @@ class ContentNotificationService
         return $r;
     }
 
+    /**
+     * v1.2: baut den Kurs-Deep-Link. Bevorzugt Slug, faellt auf ID zurueck.
+     * '/courses/{slug}' wird vom community-course-link-slug-fix.js bzw. der
+     * SPA-Route /courses/:slug korrekt aufgeloest. '/courses/{id}' wird vom
+     * Slug-Fix-Handler zur Slug-Route umgeschrieben. Nacktes '/courses' wird
+     * vermieden, da es als Deep-Link ins Leere lief.
+     */
+    private function courseUrl(int $entityId, string $slug): string
+    {
+        $slug = trim($slug);
+        if ($slug !== '') return '/courses/' . rawurlencode($slug);
+        if ($entityId > 0) return '/courses/' . $entityId;
+        return '/courses';
+    }
+
     private function buildPayload(string $type, string $title,
-        ?string $thumb, ?string $category, ?string $scheduledAt
+        ?string $thumb, ?string $category, ?string $scheduledAt,
+        int $entityId = 0, string $slug = ''
     ): array {
         $catHint = $category ? " ({$category})" : '';
         $variants = [
@@ -134,19 +172,31 @@ class ContentNotificationService
              'b' => "Neuer Kurs online{$catHint}. Schau rein!"],
         ];
         $v   = $variants[array_rand($variants)];
-        $url = '/courses';
+        // v1.2: konkreter Deep-Link statt totem '/courses'.
+        $url = $this->courseUrl($entityId, $slug);
         $tag = 'new-course';
         $actions = [
             ['action' => 'open',  'title' => 'Kurs ansehen'],
             ['action' => 'later', 'title' => 'Spaeter'],
         ];
 
+        // v1.2: data + actionUrls setzen, damit der Service Worker den
+        // Button-Klick ("open" = Kurs ansehen) zuverlaessig auf den Kurs
+        // routet. Ohne actionUrls fiel der SW auf data.url zurueck — was hier
+        // jetzt zwar korrekt ist, aber explizit ist robuster.
         $payload = [
             'title'   => $v['t'],
             'body'    => $v['b'],
             'url'     => $url,
             'tag'     => $tag,
             'actions' => $actions,
+            'data'    => [
+                'url'        => $url,
+                'actionUrls' => [
+                    'open'  => $url,
+                    'later' => '/dashboard',
+                ],
+            ],
         ];
 
         if ($thumb) {
