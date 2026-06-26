@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — SeoHealthCheckService v1.2 (26.06.2026)
+ * glulando.de — SeoHealthCheckService v1.3 (26.06.2026)
  *
  * Master-Plan §8/§9: Indexierungs-Verifikation + gesundheits-gekoppelter Ramp-up.
  *
@@ -18,12 +18,16 @@
  *                         wieder >= 55 % steigt. Selbst-aufhebend.
  *   4. Silo-Status pruefen + Benachrichtigung (s.u.).
  *
+ * v1.3 26.06.2026: + Konkreter Silo-Vorschlag in der "ausgereizt"-Mail. Aus der
+ *      definierten Roadmap (SILO_ROADMAP, = KEYWORD_MAP_Silos2-6.md) wird das
+ *      naechste noch nicht aktive Silo ermittelt und mit Slug, Seed-Keyword und
+ *      Freebie-Idee in die Mail gepackt — inkl. der fertigen CSV-/Seed-Zeile
+ *      zum Kopieren. So muss der Mensch nur noch bestaetigen, nicht recherchieren.
  * v1.2 26.06.2026: Schwelle 40%→55%. Bei Unterschreitung pausiert der AutoPilot
  *      die NEU-Generierung automatisch (Flag) und fährt den Re-Ping aufs volle
  *      API-Limit hoch — beides hebt sich selbst auf, sobald die Quote wieder
- *      >=55% liegt. So reagiert das System eigenstaendig, statt nur zu warnen.
- *      Die Pause nutzt einen EIGENEN Flag (seo_autopilot_paused_lowindex) und
- *      laesst den manuellen seo_autopilot_publish-Schalter unangetastet.
+ *      >=55% liegt. Eigener Flag (seo_autopilot_paused_lowindex), laesst den
+ *      manuellen seo_autopilot_publish-Schalter unangetastet.
  * v1.1 25.05.2026: + checkSiloStatus()/notifySiloExhausted().
  * v1.0 23.05.2026: Initial.
  *
@@ -34,7 +38,7 @@
  *
  * OHNE SA-Konfig: Index-Pruefung + Ramp = no-op. Silo-Status-Check (4) laeuft
  * TROTZDEM, da er nur DB-Vorrat + optional Discovery nutzt — so bekommst du die
- * "Silo voll"-Mail auch ohne Search-Console-Anbindung.
+ * "Silo voll"-Mail (inkl. Vorschlag) auch ohne Search-Console-Anbindung.
  */
 
 namespace Glulando\Services;
@@ -54,6 +58,20 @@ class SeoHealthCheckService
     private const RATIO_DOWN = 0.55;     // < dieser Quote: drosseln + pausieren + Warn-Mail
     private const REPING_BOOST = 200;    // Re-Ping/Tag bei niedriger Quote (volles API-Limit)
     private const REPING_NORMAL = 50;    // Re-Ping/Tag im Normalbetrieb
+
+    /**
+     * Silo-Roadmap (Reihenfolge = Empfehlungs-Prioritaet), aus
+     * KEYWORD_MAP_Silos2-6.md. Wird genutzt, um in der "ausgereizt"-Mail das
+     * naechste noch nicht aktive Silo konkret vorzuschlagen (Slug, Seed, Freebie).
+     */
+    private const SILO_ROADMAP = [
+        ['slug' => 'online-geld-verdienen', 'seed' => 'online geld verdienen',   'thema' => 'Online Geld verdienen',  'freebie' => 'PDF „Die 10 seriösesten Wege, online Geld zu verdienen"'],
+        ['slug' => 'geld-verdienen-mit-ki', 'seed' => 'geld verdienen mit ki',    'thema' => 'Geld verdienen mit KI',  'freebie' => 'PDF „50 KI-Prompts die Geld bringen"'],
+        ['slug' => 'passives-einkommen',    'seed' => 'passives einkommen',       'thema' => 'Passives Einkommen',     'freebie' => 'PDF „12 passive Einkommensquellen mit Startkapital-Übersicht"'],
+        ['slug' => 'nebenjob',              'seed' => 'nebenjob von zuhause',     'thema' => 'Nebenjob / Geld nebenbei','freebie' => 'PDF „30 seriöse Nebenjobs von zuhause – mit Verdienst-Übersicht"'],
+        ['slug' => 'affiliate-marketing',   'seed' => 'affiliate marketing',      'thema' => 'Affiliate Marketing',    'freebie' => 'PDF „Affiliate-Starter-Kit: erste Provision in 30 Tagen"'],
+        ['slug' => 'online-business-starten','seed' => 'online business starten', 'thema' => 'Online Business starten', 'freebie' => 'PDF „Online-Business-Fahrplan: von der Idee zum ersten Umsatz"'],
+    ];
 
     private Database $db;
 
@@ -184,8 +202,8 @@ class SeoHealthCheckService
     /**
      * Prueft je Fokus-Silo, ob es ausgereizt ist (kein keyword_ready-Vorrat mehr
      * UND Discovery findet keine neuen Longtails). Wenn ja: einmalige Hinweis-
-     * Mail an den SuperAdmin. KEINE automatische Ausweitung — der Mensch
-     * entscheidet, ob das naechste Silo freigegeben wird (Penalty-Schutz).
+     * Mail an den SuperAdmin (inkl. konkretem Vorschlag fuers naechste Silo).
+     * KEINE automatische Ausweitung — der Mensch entscheidet (Penalty-Schutz).
      *
      * @param float|null $indexRatio Index-Quote (falls bekannt) fuer die Empfehlung.
      */
@@ -230,19 +248,37 @@ class SeoHealthCheckService
         }
     }
 
+    /**
+     * Ermittelt das naechste noch nicht aktive Silo aus der Roadmap.
+     * "aktiv" = steht bereits in seo_autopilot_silos. Gibt den Roadmap-Eintrag
+     * (slug/seed/thema/freebie) zurueck oder null, wenn alle aktiv sind.
+     */
+    private function nextSiloSuggestion(): ?array
+    {
+        $active = array_filter(array_map('trim', explode(',', (string)$this->setting('seo_autopilot_silos'))));
+        $activeSet = array_flip($active);
+        foreach (self::SILO_ROADMAP as $entry) {
+            if (!isset($activeSet[$entry['slug']])) return $entry;
+        }
+        return null; // alle Roadmap-Silos sind bereits aktiv
+    }
+
     private function notifySiloExhausted(string $silo, int $liveCount, ?float $indexRatio): void
     {
         try {
             $label = ucwords(str_replace('-', ' ', $silo));
+
+            // Index-Quote-Einordnung (Ampel ob ueberhaupt ausweiten).
             $rec = '';
+            $rampReady = false;
             if ($indexRatio !== null) {
                 $pct = round($indexRatio * 100);
                 if ($indexRatio >= self::RATIO_UP) {
+                    $rampReady = true;
                     $rec = "<p style='color:#1f7a4d;'><strong>Indexierung gut ({$pct}%)</strong> — gutes Signal. "
-                         . "Wenn die Search Console erste Rankings zeigt, kannst du jetzt das naechste Silo "
-                         . "in den AutoPilot-Fokus aufnehmen.</p>";
+                         . "Du kannst das naechste Silo jetzt freigeben.</p>";
                 } else {
-                    $rec = "<p>Aktuelle Index-Quote: <strong>{$pct}%</strong>. Erst weiter ausweiten, "
+                    $rec = "<p>Aktuelle Index-Quote: <strong>{$pct}%</strong>. Empfehlung: erst ausweiten, "
                          . "wenn diese stabil ueber 70% liegt und erste Rankings sichtbar sind.</p>";
                 }
             } else {
@@ -250,20 +286,64 @@ class SeoHealthCheckService
                      . "Rankings zeigen. Erst dann das naechste Silo freigeben.</p>";
             }
 
+            // Konkreter Vorschlag fuers naechste Silo aus der Roadmap.
+            $next = $this->nextSiloSuggestion();
+            $suggestion = $this->buildSuggestionBlock($next);
+
             $html = "<p>Das Silo <strong>{$label}</strong> ist <strong>ausgereizt</strong>: "
                   . "{$liveCount} Seiten sind live, es gibt keinen Keyword-Vorrat mehr und die "
                   . "Discovery findet keine neuen Longtails (alle echten Longtails &le;3000 Vol abgedeckt).</p>"
                   . $rec
-                  . "<p><strong>Naechster Schritt (manuell, 1 Eintrag):</strong> Im SEO-Tab unter "
-                  . "&bdquo;AutoPilot&ldquo; das naechste Silo zur Fokus-Liste hinzufuegen "
-                  . "(z.B. <code>geld-verdienen-mit-ki</code>) und speichern. Der AutoPilot baut es dann automatisch auf.</p>"
+                  . $suggestion
                   . "<p style='color:#94a3b8;font-size:12px;'>Diese Mail kommt pro Silo nur einmal. "
                   . "Impressum: https://glulando.de/legal/impressum</p>";
 
-            $this->mailAdmins("SEO: Silo \"{$label}\" ausgereizt — naechstes freigeben?", $html);
+            $subjectThema = $next ? (' → ' . $next['thema']) : '';
+            $this->mailAdmins("SEO: Silo \"{$label}\" ausgereizt — naechstes Thema{$subjectThema}?", $html);
         } catch (\Throwable $e) {
             error_log('[SeoHealth] notifySiloExhausted ' . $silo . ': ' . $e->getMessage());
         }
+    }
+
+    /**
+     * Baut den HTML-Block mit konkretem Silo-Vorschlag (Thema, Seed, Freebie)
+     * + fertiger Konfig-Zeile zum Kopieren. Wenn die Roadmap erschoepft ist:
+     * Hinweis auf eigene Themenwahl.
+     */
+    private function buildSuggestionBlock(?array $next): string
+    {
+        if ($next === null) {
+            return "<p style='margin-top:18px;border-top:1px solid #e5e7eb;padding-top:14px;'>"
+                 . "<strong>Alle geplanten Silos der Roadmap sind aktiv.</strong> Fuer eine weitere "
+                 . "Ausweitung waehle ein neues Themenfeld (eigene Entscheidung) und lege es im "
+                 . "SEO-Tab an.</p>";
+        }
+
+        $thema   = htmlspecialchars($next['thema'], ENT_QUOTES);
+        $slug    = htmlspecialchars($next['slug'], ENT_QUOTES);
+        $seed    = htmlspecialchars($next['seed'], ENT_QUOTES);
+        $freebie = htmlspecialchars($next['freebie'], ENT_QUOTES);
+
+        // Aktuelle Silo-Liste + Seeds zum direkten Kopieren vorbereiten.
+        $curSilos = trim((string)$this->setting('seo_autopilot_silos'));
+        $newSilos = $curSilos !== '' ? ($curSilos . ',' . $next['slug']) : $next['slug'];
+
+        return "<div style='margin-top:18px;border-top:1px solid #e5e7eb;padding-top:14px;'>"
+             . "<p style='margin:0 0 8px;'><strong>📌 Vorschlag fuers naechste Silo:</strong></p>"
+             . "<table style='border-collapse:collapse;font-size:14px;'>"
+             . "<tr><td style='padding:3px 10px 3px 0;color:#6b7280;'>Thema</td><td style='padding:3px 0;'><strong>{$thema}</strong></td></tr>"
+             . "<tr><td style='padding:3px 10px 3px 0;color:#6b7280;'>Silo-Slug</td><td style='padding:3px 0;'><code>{$slug}</code></td></tr>"
+             . "<tr><td style='padding:3px 10px 3px 0;color:#6b7280;'>Seed-Keyword</td><td style='padding:3px 0;'><code>{$seed}</code></td></tr>"
+             . "<tr><td style='padding:3px 10px 3px 0;color:#6b7280;'>Freebie-Idee</td><td style='padding:3px 0;'>{$freebie}</td></tr>"
+             . "</table>"
+             . "<p style='margin:12px 0 6px;'><strong>So gibst du es frei (1 Eintrag im SEO-Tab → AutoPilot):</strong></p>"
+             . "<p style='margin:0 0 4px;color:#6b7280;'>Fokus-Silos auf diesen Wert setzen:</p>"
+             . "<p style='margin:0 0 10px;'><code style='background:#f3f4f6;padding:6px 8px;border-radius:6px;display:inline-block;'>{$newSilos}</code></p>"
+             . "<p style='margin:0 0 4px;color:#6b7280;'>Und im Seeds-Feld ergaenzen:</p>"
+             . "<p style='margin:0;'><code style='background:#f3f4f6;padding:6px 8px;border-radius:6px;display:inline-block;'>\"{$slug}\": \"{$seed}\"</code></p>"
+             . "<p style='margin:12px 0 0;color:#6b7280;font-size:13px;'>Danach baut der AutoPilot das Silo "
+             . "vollautomatisch auf (Discovery holt Longtails, generiert + published).</p>"
+             . "</div>";
     }
 
     // ─── Search Console URL-Inspection ────────────────────────────────────────
