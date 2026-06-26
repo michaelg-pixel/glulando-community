@@ -1,11 +1,15 @@
 <?php
 /**
- * glulando.de — PlatformMemberAreaController v1.11 (2026-06-25)
+ * glulando.de — PlatformMemberAreaController v1.12 (2026-06-26)
  *
  * Tenant-loser Mitgliederbereich auf der Hauptdomain glulando.de fuer
  * DS24-Marktplatz-Kaeufer, die KEINE Community wollen. Konsumiert die
  * bestehenden Kurse aus `courses` (webapp_id=1) + native Module/Lektionen.
  *
+ * v1.12: + Notizen pro To-Do. member_todos.note (TEXT). todoBoard() liefert
+ *       note mit; todoCreate()/todoUpdate() speichern note (max 5000 Zeichen).
+ *       Brueckt Lektion <-> To-Do: ein To-Do kann per course_slug/lesson_id
+ *       auf die Lektion zurueckverlinken.
  * v1.11: + GRATIS-Kurse. courseList() zeigt in "Weitere Kurse" jetzt auch
  *       kostenlose Kurse (price 0/NULL, kein DS24, keine Punkte) mit Flag
  *       is_free. + enrollFreeCourse($slug): Self-Service-Freischaltung per
@@ -651,8 +655,9 @@ class PlatformMemberAreaController
         if (!$user) { $this->redirect('/mitglied'); return; }
         $uid = (int)$user->sub;
 
+        // v1.12: + note (Notizfeld pro To-Do)
         $todos = $this->db->query(
-            "SELECT id, title, status, course_id, lesson_id, course_slug, course_title, sort_order
+            "SELECT id, title, note, status, course_id, lesson_id, course_slug, course_title, sort_order
              FROM member_todos
              WHERE user_id = ? AND webapp_id = ?
              ORDER BY sort_order ASC, id ASC",
@@ -685,6 +690,10 @@ class PlatformMemberAreaController
         if ($title === '') { http_response_code(400); echo json_encode(['ok' => false, 'error' => 'empty']); return; }
         $title = mb_substr($title, 0, 300);
 
+        // v1.12: optionale Notiz (max 5000 Zeichen)
+        $note = array_key_exists('note', $body) ? trim((string)$body['note']) : '';
+        $note = $note !== '' ? mb_substr($note, 0, 5000) : null;
+
         // Optional: Kurs-Verknuepfung (nur wenn der User darauf Zugriff hat)
         $courseId = isset($body['course_id']) ? (int)$body['course_id'] : 0;
         $courseSlug = null; $courseTitle = null; $lessonId = null;
@@ -712,21 +721,21 @@ class PlatformMemberAreaController
 
         $newId = $this->db->insert(
             "INSERT INTO member_todos
-                (user_id, webapp_id, title, status, course_id, lesson_id, course_slug, course_title, sort_order)
-             VALUES (?, ?, ?, 'offen', ?, ?, ?, ?, ?)",
-            [$uid, self::MASTER_WEBAPP_ID, $title, ($courseId > 0 ? $courseId : null), $lessonId, $courseSlug, $courseTitle, $order]
+                (user_id, webapp_id, title, note, status, course_id, lesson_id, course_slug, course_title, sort_order)
+             VALUES (?, ?, ?, ?, 'offen', ?, ?, ?, ?, ?)",
+            [$uid, self::MASTER_WEBAPP_ID, $title, $note, ($courseId > 0 ? $courseId : null), $lessonId, $courseSlug, $courseTitle, $order]
         );
 
         echo json_encode([
             'ok' => true,
             'todo' => [
-                'id' => (int)$newId, 'title' => $title, 'status' => 'offen',
+                'id' => (int)$newId, 'title' => $title, 'note' => $note, 'status' => 'offen',
                 'course_slug' => $courseSlug, 'course_title' => $courseTitle,
             ],
         ]);
     }
 
-    /** PATCH /mitglied/todos/{id} — Status/Titel/Sortierung aendern (JSON). */
+    /** PATCH /mitglied/todos/{id} — Status/Titel/Notiz/Sortierung aendern (JSON). */
     public function todoUpdate(int $id): void
     {
         header('Content-Type: application/json; charset=utf-8');
@@ -763,6 +772,16 @@ class PlatformMemberAreaController
                     [mb_substr($title, 0, 300), $id, $uid]
                 );
             }
+        }
+
+        // v1.12: Notiz aktualisieren (leerer String -> NULL = Notiz geloescht).
+        if (array_key_exists('note', $body)) {
+            $note = trim((string)$body['note']);
+            $note = $note !== '' ? mb_substr($note, 0, 5000) : null;
+            $this->db->execute(
+                "UPDATE member_todos SET note = ? WHERE id = ? AND user_id = ?",
+                [$note, $id, $uid]
+            );
         }
 
         echo json_encode(['ok' => true]);
