@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — API Integration Controller v3.7
+ * glulando.de — API Integration Controller v3.8
+ * UPD 26.06.2026 (v3.8): + Bunny-Cards liefern video_quota (VideoQuotaService):
+ *                 Anzahl Videos + geschaetzte Stream-Bandbreite/Monat inkl.
+ *                 Limits/Prozent/Warn-Flags. Frontend rendert Fortschrittsbalken
+ *                 (admin-integrations-video-quota.js).
  * UPD 15.05.2026 (v3.7): index() zeigt Platform-Shared SuperAdmin-Keys WIEDER an,
  *                 aber mit Marker is_platform_shared=true (read-only in UI).
  *                 Loest Sub-Community-Verwirrung: Admin sieht jetzt welche APIs
@@ -24,6 +28,7 @@ use Glulando\Core\Response;
 use Glulando\Services\EncryptionService;
 use Glulando\Services\BunnyProvisionService;
 use Glulando\Services\ApiKeyInheritanceService;
+use Glulando\Services\VideoQuotaService;
 
 class ApiIntegrationController
 {
@@ -46,13 +51,18 @@ class ApiIntegrationController
         $authUid = isset($GLOBALS['auth_user']->sub) ? (int)$GLOBALS['auth_user']->sub
                  : (isset($GLOBALS['auth_user']->id) ? (int)$GLOBALS['auth_user']->id : 0);
 
+        // v3.8: Video-Quota einmal vorab ermitteln (nur fuer Bunny-Cards relevant).
+        $videoQuota = null;
+        try { $videoQuota = VideoQuotaService::getStatus($webappId); }
+        catch (\Throwable $e) { error_log('[ApiIntegration] quota err: ' . $e->getMessage()); }
+
         // 1) Eigene Integrations dieser Community
         $own = $this->db->query(
             "SELECT wi.*, ap.slug, ap.name as provider_name, ap.category, ap.logo_emoji, ap.website_url, ap.docs_url
              FROM webapp_api_integrations wi LEFT JOIN api_providers ap ON ap.id = wi.provider_id
              WHERE wi.webapp_id = ? ORDER BY ap.sort_order, wi.added_at", [$webappId]);
 
-        $result = array_map(fn($i) => $this->mapIntegration($i, false, null, false), $own);
+        $result = array_map(fn($i) => $this->mapIntegration($i, false, null, false, $videoQuota), $own);
         $seenProviderIds = array_filter(array_map(fn($r) => $r['provider_id'], $result));
 
         // 2) Owner-shared aus anderen Communities desselben owner_user_id
@@ -80,7 +90,7 @@ class ApiIntegrationController
                     'name'      => $i->src_name,
                     'subdomain' => $i->src_subdomain,
                     'source'    => 'owner',
-                ], false);
+                ], false, $videoQuota);
                 if ($i->provider_id) $seenProviderIds[] = (int)$i->provider_id;
             }
         }
@@ -115,7 +125,7 @@ class ApiIntegrationController
                     'name'      => $i->src_name,
                     'subdomain' => $i->src_subdomain,
                     'source'    => 'platform',
-                ], true);
+                ], true, $videoQuota);
                 if ($i->provider_id) $seenProviderIds[] = (int)$i->provider_id;
             }
         }
@@ -123,12 +133,18 @@ class ApiIntegrationController
         Response::success(['integrations' => $result]);
     }
 
-    private function mapIntegration(object $i, bool $isShared, ?array $sharedFrom, bool $isPlatformShared = false): array
+    private function mapIntegration(object $i, bool $isShared, ?array $sharedFrom, bool $isPlatformShared = false, ?array $videoQuota = null): array
     {
         $cj = null;
         if (!empty($i->config_json)) {
             $cj = is_string($i->config_json) ? json_decode($i->config_json, true) : (array)$i->config_json;
         }
+
+        // v3.8: Nur bei Bunny den Quota-Status anhaengen (sonst null).
+        $slug = $i->slug ?? null;
+        $isBunny = ($slug === 'bunny') || (isset($i->provider_name) && stripos((string)$i->provider_name, 'bunny') !== false);
+        $quota = ($isBunny && $videoQuota) ? $videoQuota : null;
+
         return [
             'id'                 => (int)$i->id,
             'provider_id'        => $i->provider_id ? (int)$i->provider_id : null,
@@ -150,6 +166,7 @@ class ApiIntegrationController
             'is_shared_from_other' => $isShared,
             'is_platform_shared' => $isPlatformShared,
             'shared_from'        => $sharedFrom,
+            'video_quota'        => $quota,
         ];
     }
 
