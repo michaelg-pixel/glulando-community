@@ -1,6 +1,16 @@
 <?php
 /**
- * glulando.de — Autopilot Service v1.4
+ * glulando.de — Autopilot Service v1.5
+ * v1.5 (2026-06-26): FIX Experten posteten als Auto-Autor. pickAiAuthor()
+ *      waehlte per RAND() JEDEN aktiven KI-Member (is_ai_agent=1) als
+ *      sichtbaren Autor — auch KI-Experten (specialty IS NOT NULL), die laut
+ *      Architektur (FakeMemberCronService v5.5) NUR reaktiv kommentieren, nie
+ *      posten sollen. Folge: Auto-/Autopilot-Posts erschienen unter einem
+ *      Experten-Profil. Fix: + "AND specialty IS NULL" -> nur regulaere
+ *      Fake-Member werden Autor. Existiert kein regulaerer Fake-Member,
+ *      liefert pickAiAuthor() null -> Fallback auf Coach-Account (Verhalten
+ *      wie ohne KI-Autor). Identische Aenderung in CommunityAutoPostController
+ *      v8.10. Nur die SELECT-Query geaendert, sonst identisch zu v1.4.
  * v1.4 (2026-06-26): FIX autopost_mode wurde im Autopilot-Pfad ignoriert.
  *      createFeedPost() pruefte autopost_enabled + autopost_days, aber NIE
  *      community_ai_config.autopost_mode. Folge: Stand der Modus im
@@ -227,14 +237,16 @@ class AutopilotService
     }
 
     /**
-     * v1.1: Waehlt aktiven KI-Experten als sichtbaren Autor (analog
+     * v1.1: Waehlt aktiven KI-Member als sichtbaren Autor (analog
      * CommunityAutoPostController v8.6). Gibt [id,name,avatar] oder null.
+     * v1.5: NUR regulaere Fake-Member (specialty IS NULL), keine Experten.
      */
     private function pickAiAuthor(int $wid): ?array
     {
         $row = $this->db->queryOne(
+            // v1.5: AND specialty IS NULL -> Experten werden NIE Auto-Post-Autor.
             "SELECT id, display_name, avatar_url FROM fake_community_members
-             WHERE webapp_id = ? AND is_active = 1 AND is_ai_agent = 1
+             WHERE webapp_id = ? AND is_active = 1 AND is_ai_agent = 1 AND specialty IS NULL
              ORDER BY RAND() LIMIT 1",
             [$wid]
         );
