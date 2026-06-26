@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — SeoAutoPilotService v1.2
+ * glulando.de — SeoAutoPilotService v1.3
  *
  * Voll-automatischer SEO-Motor (täglicher Cron). Pro Lauf:
  *   1. Discovery: zu wenig Keyword-Vorrat im Silo? → DataForSEO holt Longtails
@@ -8,16 +8,23 @@
  *   3. Auto-Publish: Quality-Gate entscheidet live/draft (im Generator)
  *   4. Google-Ping je live-Seite (best-effort, no-op ohne Service-Account)
  *
- * v1.1 23.05.2026: + Google Indexing-Ping je live-Seite.
+ * v1.3 26.06.2026: + Auto-Pause-Respekt. Bei niedriger Index-Quote setzt der
+ *   SeoHealthCheckService den Flag seo_autopilot_paused_lowindex=1. Dann wird
+ *   die Neu-Generierung (Discovery + Generierung) komplett uebersprungen, bis
+ *   sich die Quote erholt (Flag wird automatisch zurueckgesetzt). Re-Ping +
+ *   HealthCheck laufen davon unabhaengig weiter. Schuetzt vor weiterem
+ *   Seiten-Nachschub, solange Google nicht hinterherkommt.
  * v1.2 26.05.2026: Generierung respektiert jetzt die Reihenfolge der Fokus-Silos
  *   (CSV = Priorität). Erstes Silo wird zuerst komplett abgearbeitet, bevor das
  *   nächste drankommt (FIELD-Ordering). Vorher: round-robin nach Suchvolumen über
  *   alle Fokus-Silos → widersprach der Fokus-Regel (Master-Plan §8, "ein Silo
  *   dominieren statt mehrere halb bespielen"). Innerhalb eines Silos weiterhin
  *   nach Volumen absteigend.
+ * v1.1 23.05.2026: + Google Indexing-Ping je live-Seite.
  *
  * SICHERUNGEN (Master-Plan §8 — Penalty-Schutz):
  *   - Not-Aus: platform_settings seo_autopilot_enabled = 'false' → kompletter Stopp
+ *   - Auto-Pause: seo_autopilot_paused_lowindex = '1' → Generierung aus (selbst-aufhebend)
  *   - Tages-Limit: seo_autopilot_pages_per_day (Default 8) — kein Massen-Dump
  *   - Fokus: seo_autopilot_silos (CSV) — nur diese Silos, in dieser Reihenfolge
  *   - Publish-Schalter: seo_autopilot_publish ('false' → alles bleibt Entwurf)
@@ -49,10 +56,19 @@ class SeoAutoPilotService
     /** @return array Zusammenfassung des Laufs (für Cron-Log). */
     public function run(): array
     {
-        $out = ['enabled' => false, 'discovered' => 0, 'generated' => 0, 'live' => 0, 'draft' => 0, 'silos' => []];
+        $out = ['enabled' => false, 'paused' => false, 'discovered' => 0, 'generated' => 0, 'live' => 0, 'draft' => 0, 'silos' => []];
 
         if ($this->setting('seo_autopilot_enabled') !== 'true') return $out;
         $out['enabled'] = true;
+
+        // Auto-Schutz: bei niedriger Index-Quote hat der HealthCheck die
+        // Neu-Generierung pausiert (eigener Flag, hebt sich selbst auf, sobald
+        // die Quote wieder >=55% liegt). Discovery/Generierung wird dann
+        // uebersprungen — Re-Ping + HealthCheck laufen unabhaengig weiter.
+        if ($this->setting('seo_autopilot_paused_lowindex') === '1') {
+            $out['paused'] = true;
+            return $out;
+        }
 
         // Parallel-Schutz
         $lockFile = sys_get_temp_dir() . '/' . self::LOCK;
