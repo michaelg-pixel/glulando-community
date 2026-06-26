@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Webinar Email Service v1.2
+ * glulando.de — Webinar Email Service v1.3
+ * v1.3 — 2026-06-26: onConfirm() nutzt jetzt den ECHTEN gebuchten Termin der
+ *         Registrierung (selected_date/selected_time) statt des Platzhalters
+ *         "Dein gewaehlter Termin". formatRegDate() formatiert ihn. Umlaute in
+ *         den Fallback-Mails korrigiert.
  * v1.2 — 2026-06-25: FIX logEvent() — nutzte falsche insert()-Signatur
  *         (Tabellenname + Assoc-Array statt SQL + Params) → warf bei JEDER
  *         Anmeldung eine Exception, kein Event wurde geloggt. Folge: Replay-/
@@ -70,14 +74,17 @@ class WebinarEmailService
 
         $liveUrl = $this->buildFunnelUrl($webappId, $webinar, 'live', $email);
 
+        // Echten gebuchten Termin der Registrierung laden (Evergreen-Slot).
+        $dateStr = $this->resolveBookedDate($webinarId, $email, $webinar);
+
         $mailSent = $this->mail->sendByType('webinar_confirmed', $email, $name, [
             'webinar_title' => $webinar->title,
             'webinar_url'   => $liveUrl,
-            'webinar_date'  => $this->formatDate($webinar),
+            'webinar_date'  => $dateStr,
         ], $webappId);
 
         if (!$mailSent) {
-            $mailSent = $this->sendConfirmedFallback($email, $name, $webinar, $liveUrl);
+            $mailSent = $this->sendConfirmedFallback($email, $name, $webinar, $liveUrl, $dateStr);
         }
 
         $slug = $webinar->slug ?? 'webinar';
@@ -252,7 +259,36 @@ class WebinarEmailService
         if (!empty($webinar->scheduled_at)) {
             return date('d.m.Y \u\m H:i \U\h\r', strtotime($webinar->scheduled_at));
         }
-        return ($webinar->type ?? '') === 'evergreen' ? 'Dein gewaehlter Termin' : '';
+        return ($webinar->type ?? '') === 'evergreen' ? 'Dein gewählter Termin' : '';
+    }
+
+    /**
+     * Liefert den Termin-Text fuer die Bestaetigungsmail. Bevorzugt den
+     * tatsaechlich gebuchten Slot (selected_date/selected_time der juengsten
+     * Registrierung), faellt sonst auf formatDate() zurueck.
+     */
+    private function resolveBookedDate(int $webinarId, string $email, object $webinar): string
+    {
+        try {
+            $reg = $this->db->queryOne(
+                "SELECT selected_date, selected_time FROM webinar_registrations
+                 WHERE webinar_id = ? AND email = ?
+                 ORDER BY id DESC LIMIT 1",
+                [$webinarId, $email]
+            );
+        } catch (\Throwable $e) {
+            $reg = null;
+        }
+
+        if ($reg && !empty($reg->selected_date) && !empty($reg->selected_time)) {
+            $ts = strtotime($reg->selected_date . ' ' . $reg->selected_time);
+            if ($ts) {
+                $days   = ['So.','Mo.','Di.','Mi.','Do.','Fr.','Sa.'];
+                $dow    = $days[(int)date('w', $ts)] ?? '';
+                return trim($dow . ' ' . date('d.m.Y \u\m H:i \U\h\r', $ts));
+            }
+        }
+        return $this->formatDate($webinar);
     }
 
     private function logEvent(int $webinarId, string $email, string $event, ?int $webappId = null): void
@@ -274,20 +310,25 @@ class WebinarEmailService
 
     private function sendDoiFallback(string $email, string $name, object $w, string $url): bool
     {
-        return $this->mail->send($email, $name, "Bitte bestaetigen: {$w->title}",
+        return $this->mail->send($email, $name, "Bitte bestätigen: {$w->title}",
             "<p>Hallo {$name},</p>
-            <p>bitte bestaetigen deine Anmeldung zum Webinar <strong>{$w->title}</strong>:</p>
-            <p><a href='{$url}' style='background:#1E40AF;color:#fff;padding:12px 24px;border-radius:6px;text-decoration:none;font-weight:600;display:inline-block;'>Anmeldung bestaetigen</a></p>
-            <p style='color:#94a3b8;font-size:13px;'>Link gueltig fuer 48 Stunden.</p>"
+            <p>bitte bestätige deine Anmeldung zum Webinar <strong>{$w->title}</strong>:</p>
+            <p><a href='{$url}' style='background:#1E40AF;color:#fff;padding:12px 24px;border-radius:6px;text-decoration:none;font-weight:600;display:inline-block;'>Anmeldung bestätigen</a></p>
+            <p style='color:#94a3b8;font-size:13px;'>Link gültig für 48 Stunden.</p>"
         );
     }
 
-    private function sendConfirmedFallback(string $email, string $name, object $w, string $url): bool
+    private function sendConfirmedFallback(string $email, string $name, object $w, string $url, string $dateStr = ''): bool
     {
+        $dateBlock = $dateStr !== ''
+            ? "<div style='background:#f1f5f9;border-radius:8px;padding:14px 18px;margin:16px 0;font-size:15px;color:#1e293b;'><strong>📅 Dein Termin:</strong> {$dateStr}</div>"
+            : '';
         return $this->mail->send($email, $name, "Du bist dabei: {$w->title} ✅",
             "<p>Hallo {$name},</p>
-            <p>deine Anmeldung zum Webinar <strong>{$w->title}</strong> ist bestaetigt!</p>
-            <p><a href='{$url}' style='background:#1E40AF;color:#fff;padding:12px 24px;border-radius:6px;text-decoration:none;font-weight:600;display:inline-block;'>Zum Webinar</a></p>
+            <p>deine Anmeldung zum Webinar <strong>{$w->title}</strong> ist bestätigt!</p>
+            {$dateBlock}
+            <p><a href='{$url}' style='background:#1E40AF;color:#fff;padding:12px 24px;border-radius:6px;text-decoration:none;font-weight:600;display:inline-block;'>Zum Webinar-Raum 🎬</a></p>
+            <p style='font-size:13px;color:#64748b;'>Falls der Button nicht funktioniert, kopiere diesen Link in deinen Browser:<br><a href='{$url}' style='color:#1E40AF;word-break:break-all;'>{$url}</a></p>
             <p style='color:#64748b;font-size:13px;'>Tipp: Setze dir eine Erinnerung im Kalender.</p>"
         );
     }
