@@ -1,6 +1,19 @@
 <?php
 /**
- * glulando.de — Autopilot Service v1.3
+ * glulando.de — Autopilot Service v1.4
+ * v1.4 (2026-06-26): FIX autopost_mode wurde im Autopilot-Pfad ignoriert.
+ *      createFeedPost() pruefte autopost_enabled + autopost_days, aber NIE
+ *      community_ai_config.autopost_mode. Folge: Stand der Modus im
+ *      AutoPost-UI (/admin/community-autopost) auf "Nur KI-Kommentare"
+ *      (mode='comments'), erzeugte der Autopilot trotzdem Feed-Posts (unter
+ *      einem KI-Experten als Autor) — entgegen der Admin-Einstellung.
+ *      CommunityAutoPostController::cronAutoPost() respektiert mode='comments'
+ *      bereits seit v9.1; der Autopilot-Pfad lief daran vorbei.
+ *      Fix: respectsAutopostSchedule() laedt autopost_mode mit und liefert
+ *      false, wenn AutoPost aktiv ist UND mode='comments'. mode='posts' und
+ *      mode='both' bleiben unveraendert (Posts erlaubt). Kein Regress fuer
+ *      Communities ohne aktiven AutoPost (autopost_enabled=0 -> alte Quota).
+ *      Nur respectsAutopostSchedule() geaendert, sonst identisch zu v1.3.
  * v1.3 (2026-06-11): FIX Wochentag-Zeitplan. createFeedPost() pruefte NUR
  *      feed_posts_per_week + Budget, aber NIE den Wochentag-Zeitplan aus
  *      community_ai_config.autopost_days. Folge: Autopilot-Feed-Posts liefen
@@ -106,20 +119,27 @@ class AutopilotService
      * v1.3: Prueft, ob heute laut AutoPost-Zeitplan (community_ai_config.
      * autopost_days) gepostet werden darf. Gleiche Logik wie
      * CommunityAutoPostController::cronAutoPost (date('N'): Mo=1 .. So=7).
+     * v1.4: + autopost_mode-Guard. Bei mode='comments' (Nur KI-Kommentare)
+     * erstellt der Autopilot KEINE Feed-Posts. mode='posts'/'both' unveraendert.
      *
      * Rueckgabe:
      *   true  -> heute erlaubt ODER AutoPost ist nicht aktiv (kein Zeitplan,
      *            dann gilt nur die Autopilot-Quota -> altes Verhalten).
-     *   false -> AutoPost aktiv, aber heutiger Wochentag nicht freigegeben.
+     *   false -> AutoPost aktiv, aber heutiger Wochentag nicht freigegeben
+     *            ODER Modus = 'comments' (nur Kommentare, keine Posts).
      */
     private function respectsAutopostSchedule(int $wid): bool
     {
         $cfg = $this->db->queryOne(
-            "SELECT autopost_enabled, autopost_days FROM community_ai_config WHERE webapp_id = ?",
+            "SELECT autopost_enabled, autopost_mode, autopost_days FROM community_ai_config WHERE webapp_id = ?",
             [$wid]
         );
         // Kein AutoPost konfiguriert/aktiv -> Autopilot laeuft nach eigener Quota.
         if (!$cfg || (int)$cfg->autopost_enabled !== 1) return true;
+
+        // v1.4: "Nur KI-Kommentare" -> Autopilot erstellt KEINE Feed-Posts.
+        // Identisches Verhalten wie CommunityAutoPostController::cronAutoPost v9.1.
+        if (($cfg->autopost_mode ?? 'both') === 'comments') return false;
 
         $days = array_filter(array_map('intval', explode(',', (string)($cfg->autopost_days ?: ''))));
         // Leere Tagesliste = nie posten (defensiv: kein Tag freigegeben).
@@ -135,14 +155,16 @@ class AutopilotService
      * v1.1: is_ai_generated=1 + KI-Expert-Author + metadata.type='autopilot_feed'.
      * v1.2: + AiPostQualityFilter vor INSERT.
      * v1.3: + Wochentag-Guard gegen community_ai_config.autopost_days.
+     * v1.4: + autopost_mode-Guard (mode='comments' -> kein Post).
      */
     public function createFeedPost(int $wid, string $coachName): ?int
     {
         $config = $this->getConfig($wid);
         if (!$config || !$config->enabled || !$config->feed_posts_enabled) return null;
 
-        // v1.3: AutoPost-Wochentag-Zeitplan respektieren. Wenn der Admin heute
-        // bewusst deaktiviert hat (z.B. Do nicht in autopost_days), kein Post.
+        // v1.3/v1.4: AutoPost-Zeitplan + Modus respektieren. Wenn der Admin den
+        // heutigen Tag deaktiviert hat ODER "Nur KI-Kommentare" eingestellt ist,
+        // wird kein Feed-Post erstellt.
         if (!$this->respectsAutopostSchedule($wid)) return null;
 
         $weekPosts = $this->db->queryOne(
