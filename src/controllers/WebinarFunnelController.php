@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — WebinarFunnelController v1.0
+ * glulando.de — WebinarFunnelController v1.1
  *
  * SSR-Controller fuer den Evergreen-Webinarraum.
  * Routen (Dispatch in public/index.php, host-fest nach Tenant-Resolution):
@@ -12,6 +12,9 @@
  * webapp_id wird aus $GLOBALS gezogen (nach TenantMiddleware gesetzt).
  * Nur status != 'ended' wird ausgeliefert.
  *
+ * v1.1 26.06.2026: Einlassfenster (join_grace_minutes). Kommt jemand spaeter
+ *      als Slot-Start + Grace, wird statt des Raums eine Sperrseite mit dem
+ *      naechsten verfuegbaren Termin gezeigt. Grace=0 → Feature aus.
  * v1.0 25.06.2026: Initial (Wiederherstellung nach Lite-Cleanup).
  *      Nutzt View public/views/webinarraum.php + JS webinar-room.js.
  */
@@ -56,6 +59,12 @@ class WebinarFunnelController
         // Wenn Registrierung Pflicht und kein gueltiger Token → zurueck zur Anmeldung
         if ((int)($w->registration_required ?? 0) === 1 && !$reg) {
             header('Location: /webinarraum/' . rawurlencode($slug), true, 302);
+            return;
+        }
+
+        // Einlassfenster: zu spaet → Sperrseite mit naechstem Termin.
+        if ($this->joinClosed($w, $reg)) {
+            $this->renderClosed($w, $slug);
             return;
         }
 
@@ -117,6 +126,99 @@ class WebinarFunnelController
         );
     }
 
+    /** Schedule-JSON dekodieren (defensiv). */
+    private function schedule(object $w): array
+    {
+        if (empty($w->evergreen_schedule)) return [];
+        $d = json_decode($w->evergreen_schedule, true);
+        return is_array($d) ? $d : [];
+    }
+
+    /**
+     * Prueft, ob der Einlass fuer den gebuchten Slot bereits geschlossen ist.
+     * Einlassfenster = selected_time + join_grace_minutes. 0 = nie schliessen.
+     * Ohne gebuchten Slot (kein reg / keine Zeit) bleibt offen — wir sperren
+     * nur Teilnehmer aus, deren konkreter Slot-Start + Grace ueberschritten ist.
+     */
+    private function joinClosed(object $w, ?object $reg): bool
+    {
+        $sched = $this->schedule($w);
+        $grace = (int)($sched['join_grace_minutes'] ?? 0);
+        if ($grace <= 0) return false;                 // Feature aus
+        if (!$reg || empty($reg->selected_time)) return false; // kein fixer Slot
+
+        $time = trim((string)$reg->selected_time);
+        if (!preg_match('/^([01]?\d|2[0-3]):[0-5]\d$/', $time)) return false;
+
+        $tz = new \DateTimeZone('Europe/Berlin');
+        $now = new \DateTime('now', $tz);
+
+        // Datum: gebuchtes selected_date, sonst heute.
+        $dateStr = trim((string)($reg->selected_date ?? ''));
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateStr)) {
+            $dateStr = $now->format('Y-m-d');
+        }
+        [$h, $m] = array_pad(explode(':', $time), 2, '0');
+        $start = \DateTime::createFromFormat('Y-m-d H:i', $dateStr . ' ' . sprintf('%02d:%02d', (int)$h, (int)$m), $tz);
+        if (!$start) return false;
+
+        $deadline = (clone $start)->modify("+{$grace} minutes");
+        return $now > $deadline;
+    }
+
+    /**
+     * Naechsten verfuegbaren Termin berechnen (gespiegelt zu Embed::buildSlots).
+     * JIT bevorzugt (naechster X-Min-Start), sonst naechster fester Slot heute..+7.
+     * Gibt Label-String zurueck oder '' wenn nichts findbar.
+     */
+    private function nextSlotLabel(object $w): string
+    {
+        $sched = $this->schedule($w);
+        $tz = new \DateTimeZone('Europe/Berlin');
+        $now = new \DateTime('now', $tz);
+
+        // JIT: naechster Start in X Minuten
+        if (!empty($sched['jit']['enabled'])) {
+            $interval = max(5, (int)($sched['jit']['interval'] ?? 15));
+            $min = (int)$now->format('i');
+            $add = $interval - ($min % $interval);
+            if ($add === 0) $add = $interval;
+            $next = (clone $now)->modify("+{$add} minutes");
+            return 'in ' . $add . ' Min (' . $next->format('H:i') . ' Uhr)';
+        }
+
+        // Feste Slots: pro-Tag bevorzugt, sonst days[]+times[]
+        $bySlots = (isset($sched['slots']) && is_array($sched['slots'])) ? $sched['slots'] : [];
+        if (empty($bySlots)) {
+            $days  = is_array($sched['days'] ?? null) ? $sched['days'] : [];
+            $times = is_array($sched['times'] ?? null) ? $sched['times'] : [];
+            foreach ($days as $dk) { if (is_string($dk) && $times) $bySlots[$dk] = $times; }
+        }
+        if (empty($bySlots)) return '';
+
+        $dayMap = ['sun'=>0,'mon'=>1,'tue'=>2,'wed'=>3,'thu'=>4,'fri'=>5,'sat'=>6];
+        $weekdays = ['So','Mo','Di','Mi','Do','Fr','Sa'];
+        for ($i = 0; $i <= 7; $i++) {
+            $day = (clone $now)->modify("+{$i} days");
+            $dow = (int)$day->format('w');
+            $dayKey = array_search($dow, $dayMap, true);
+            if ($dayKey === false || empty($bySlots[$dayKey]) || !is_array($bySlots[$dayKey])) continue;
+            $times = $bySlots[$dayKey];
+            sort($times);
+            foreach ($times as $t) {
+                $t = trim((string)$t);
+                if (!preg_match('/^([01]?\d|2[0-3]):[0-5]\d$/', $t)) continue;
+                [$h, $m] = array_pad(explode(':', $t), 2, '0');
+                $slot = (clone $day)->setTime((int)$h, (int)$m, 0);
+                if ($slot <= $now) continue;
+                if ($i === 0) return 'heute um ' . $slot->format('H:i') . ' Uhr';
+                if ($i === 1) return 'morgen um ' . $slot->format('H:i') . ' Uhr';
+                return $weekdays[$dow] . '. ' . $slot->format('d.m.') . ' um ' . $slot->format('H:i') . ' Uhr';
+            }
+        }
+        return '';
+    }
+
     /**
      * Rendert den Raum. Stellt der View bereit:
      *   $webinarVar (object), $regVar (object|null), $modeVar (string),
@@ -125,11 +227,7 @@ class WebinarFunnelController
     private function renderRoom(object $w, ?object $reg, string $mode): void
     {
         // Evergreen-Schedule fuer Live-Sync (nur im Live-Modus relevant)
-        $schedule = [];
-        if (!empty($w->evergreen_schedule)) {
-            $decoded = json_decode($w->evergreen_schedule, true);
-            if (is_array($decoded)) $schedule = $decoded;
-        }
+        $schedule = $this->schedule($w);
 
         // Vorgeplante Fake-Chat-Nachrichten (zeitgesteuert im Player eingeblendet)
         $fakeChats = $this->db->query(
@@ -150,6 +248,53 @@ class WebinarFunnelController
         $scheduleVar  = $schedule;
         $fakeChatsVar = $fakeChats;
         require __DIR__ . '/../../public/views/webinarraum.php';
+    }
+
+    /**
+     * Sperrseite: Einlass geschlossen. Zeigt naechsten Termin + Anmelde-Button.
+     * Mobil-optimiert, gleiche Farbwelt wie notFound() (dark, lila Akzent).
+     */
+    private function renderClosed(object $w, string $slug): void
+    {
+        $next = $this->nextSlotLabel($w);
+        $title = htmlspecialchars((string)$w->title, ENT_QUOTES, 'UTF-8');
+        $signup = '/webinarraum/' . rawurlencode($slug);
+
+        $nextHtml = $next !== ''
+            ? "<p class='next'>Nächster Start: <strong>" . htmlspecialchars($next, ENT_QUOTES, 'UTF-8') . "</strong></p>"
+            : "";
+
+        http_response_code(403);
+        header('Content-Type: text/html; charset=UTF-8');
+        header('X-Robots-Tag: noindex');
+        header('Cache-Control: private, no-cache');
+
+        echo "<!DOCTYPE html><html lang='de'><head><meta charset='UTF-8'>"
+           . "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+           . "<title>Einlass geschlossen</title>"
+           . "<style>"
+           . "*{box-sizing:border-box}"
+           . "body{margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;"
+           . "background:#0f172a;color:#e2e8f0;display:flex;align-items:center;justify-content:center;"
+           . "min-height:100dvh;padding:20px}"
+           . ".b{text-align:center;max-width:440px;width:100%}"
+           . ".ic{font-size:44px;margin-bottom:12px}"
+           . "h1{font-size:22px;line-height:1.3;margin:0 0 10px}"
+           . ".sub{color:#94a3b8;font-size:15px;margin:0 0 16px}"
+           . ".next{background:rgba(139,92,246,.12);border:1px solid rgba(139,92,246,.35);"
+           . "border-radius:12px;padding:14px 16px;font-size:15px;margin:0 0 22px}"
+           . ".next strong{color:#c4b5fd}"
+           . "a.btn{display:block;width:100%;background:#8b5cf6;color:#fff;font-weight:700;"
+           . "font-size:16px;text-decoration:none;padding:15px 18px;border-radius:12px}"
+           . "a.btn:active{background:#7c3aed}"
+           . "</style></head>"
+           . "<body><div class='b'>"
+           . "<div class='ic'>⏰</div>"
+           . "<h1>Das Webinar läuft bereits</h1>"
+           . "<p class='sub'>Der Einlass für deinen Termin ist geschlossen. Damit du nichts verpasst, sichere dir einfach den nächsten freien Platz.</p>"
+           . $nextHtml
+           . "<a class='btn' href='" . htmlspecialchars($signup, ENT_QUOTES, 'UTF-8') . "'>Nächsten Termin sichern →</a>"
+           . "</div></body></html>";
     }
 
     private function notFound(): void
