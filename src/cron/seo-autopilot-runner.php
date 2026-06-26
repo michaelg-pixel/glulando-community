@@ -5,6 +5,9 @@
  * Voll-Auto: DataForSEO-Discovery + Gemini-Generierung + Auto-Publish.
  * Alle Sicherungen (Not-Aus, Tageslimit, Fokus-Silos) im Service.
  *
+ * v1.5 26.06.2026: runSeoReping() ruft repingNotIndexed() ohne festes Limit —
+ *      der Service liest seo_reping_per_day selbst (Auto-Boost auf 200 bei
+ *      niedriger Index-Quote, vom HealthCheck gesteuert).
  * v1.4 26.06.2026: + runSeoReping() — taeglicher Batch-Re-Ping bereits live-er,
  *      aber noch nicht indexierter Seiten an die Google Indexing-API
  *      (SeoIndexingService::repingNotIndexed). Loest, dass der Ping bisher nur
@@ -37,14 +40,15 @@ function runSeoAutoPilot(): void
     // Laeuft immer, auch wenn der SEO-AutoPilot deaktiviert ist.
     runSeoNurture();
 
-    // Indexierungs-Health-Check + Auto-Ramp-up (regelt pages_per_day).
-    // Laeuft VOR dem AutoPilot, damit ein geaendertes Tempo sofort greift.
+    // Indexierungs-Health-Check + Auto-Ramp-up (regelt pages_per_day) +
+    // Auto-Schutz (pausiert Generierung + Re-Ping-Boost bei Quote <55%).
+    // Laeuft VOR dem AutoPilot, damit ein geaenderter Zustand sofort greift.
     // No-op ohne Google-Service-Account.
     runSeoHealthCheck();
 
     // Re-Ping nicht indexierter Live-Seiten an die Google Indexing-API.
-    // Laeuft NACH dem HealthCheck (der setzt indexed_at frisch), damit der
-    // Re-Ping nur wirklich offene Seiten anstoesst. No-op ohne Service-Account.
+    // Laeuft NACH dem HealthCheck (der setzt indexed_at frisch + regelt das
+    // Re-Ping-Limit). Liest seo_reping_per_day selbst. No-op ohne SA.
     runSeoReping();
 
     // Echte Ranking-Snapshots aus der Search Console (fuer Rankings-Tab).
@@ -54,6 +58,7 @@ function runSeoAutoPilot(): void
     try {
         $stats = (new SeoAutoPilotService())->run();
         if (!($stats['enabled'] ?? false)) { echo "  SEO-AutoPilot: aus\n"; return; }
+        if (($stats['paused'] ?? false)) { echo "  SEO-AutoPilot: pausiert (Index-Quote niedrig)\n"; return; }
         echo "  SEO-AutoPilot: {$stats['discovered']} entdeckt, {$stats['generated']} generiert "
            . "({$stats['live']} live, {$stats['draft']} Entwurf)\n";
     } catch (\Throwable $e) {
@@ -69,6 +74,7 @@ function runSeoHealthCheck(): void
         $ratio = $s['ratio'] !== null ? (round($s['ratio'] * 100) . '%') : 'n/a';
         echo "  SEO-Health: {$s['checked']} geprueft, {$s['indexed']} indexiert, "
            . "Quote {$ratio}, Aktion {$s['action']}"
+           . (($s['paused'] ?? false) ? ' [PAUSE]' : '')
            . ($s['per_day'] !== null ? " (pages/Tag: {$s['per_day']})" : '') . "\n";
     } catch (\Throwable $e) {
         echo "  SEO-Health Error: " . $e->getMessage() . "\n";
@@ -78,7 +84,7 @@ function runSeoHealthCheck(): void
 function runSeoReping(): void
 {
     try {
-        $s = SeoIndexingService::repingNotIndexed(50);
+        $s = SeoIndexingService::repingNotIndexed(); // Limit aus seo_reping_per_day
         if (!($s['enabled'] ?? false)) return; // kein Service-Account → still
         echo "  SEO-Reping: {$s['pinged']} gepingt, {$s['failed']} fehlgeschlagen\n";
     } catch (\Throwable $e) {
