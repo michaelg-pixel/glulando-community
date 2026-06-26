@@ -1,10 +1,11 @@
 <?php
 /**
- * glulando.de — Mitgliederbereich: Kurs-Player (SSR) v2.2
+ * glulando.de — Mitgliederbereich: Kurs-Player (SSR) v2.3
  * Erwartet im Scope: $course, $modules (je ->lessons[]), $progress_pct,
  *   $coach, $start_lesson_id (?int).
  * Fortschritt-Speichern via POST /mitglied/lektion/{id}/complete (Cookie-JWT).
  *
+ * v2.3 (26.06.2026): Hintergrund wieder weiss (Pastell-Gradient entfernt).
  * v2.2 (26.06.2026): + Vorausgefuelltes To-Do zur Lektion. Button "&#128203;
  *   To-Do zu dieser Lektion" legt per POST /mitglied/todos ein mit der aktiven
  *   Lektion verknuepftes To-Do an (Titel "Umsetzen: {Lektionstitel}",
@@ -72,12 +73,12 @@ $courseId = (int)($course->id ?? 0);
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title><?= mkesc($course->title) ?> | Glulando</title>
 <meta name="robots" content="noindex, nofollow">
-<meta name="theme-color" content="<?= mkesc($pc) ?>">
+<meta name="theme-color" content="#ffffff">
 <style>
 *,*::before,*::after{margin:0;padding:0;box-sizing:border-box}
 :root{--pc:<?= mkesc($pc) ?>;--ink:#15151a;--mute:#6b7280;--border:#ececf2;--surf:#fff;--r:16px}
 body{font-family:-apple-system,BlinkMacSystemFont,'Inter','Segoe UI',Roboto,sans-serif;color:var(--ink);line-height:1.55;
-  background:linear-gradient(135deg,#eef2ff 0%,#fdf2f8 45%,#fff7ed 100%);min-height:100vh}
+  background:#fff;min-height:100vh}
 a{color:inherit;text-decoration:none}
 .topbar{max-width:1120px;margin:0 auto;padding:14px 16px 0;display:flex;justify-content:space-between;align-items:center}
 .brand{font-weight:800;color:var(--pc);font-size:18px}
