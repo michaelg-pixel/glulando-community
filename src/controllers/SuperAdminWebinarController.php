@@ -1,12 +1,14 @@
 <?php
 /**
- * glulando.de — SuperAdminWebinarController v1.1
+ * glulando.de — SuperAdminWebinarController v1.2
  *
  * Webinar-Verwaltung im SuperAdmin (Tenant des SuperAdmins, i.d.R. webapp_id=1).
  * CRUD + Splittest-Auswertung (variant: Anmeldungen / Show-up; source email vs
  * whatsapp_click). Uploads laufen ueber bestehende /api/v1/upload/* Endpoints,
  * hier werden nur die URLs gespeichert.
  *
+ * v1.2 26.06.2026: Schedule unterstuetzt join_grace_minutes (Einlassfenster:
+ *      Minuten nach Start, ab denen kein Eintritt mehr moeglich ist; 0 = aus).
  * v1.1 25.06.2026: Schedule unterstuetzt pro-Tag-Slots (slots{mon:[...]}) +
  *      show_days_ahead. Schreibt zusaetzlich days[]/times[] abgeleitet (Abwaerts-
  *      kompatibilitaet fuer altes Embed/Room-JS). Musik-Feld bleibt im Schema,
@@ -325,11 +327,12 @@ class SuperAdminWebinarController
     }
 
     /**
-     * Schedule-JSON bauen. Neu: pro-Tag-Slots + show_days_ahead.
+     * Schedule-JSON bauen. Neu: pro-Tag-Slots + show_days_ahead + join_grace_minutes.
      * Eingabe (bevorzugt):
      *   schedule_slots = { mon:["18:00","20:00"], tue:["19:00"], ... }
      *   show_days_ahead = int (0..7)
      *   jit_enabled / jit_interval
+     *   join_grace_minutes = int (0..120, 0 = Einlass jederzeit offen)
      * Abwaertskompatibel: schedule_days[] + schedule_times[] (global) wird in
      * slots expandiert. Es werden zusaetzlich days[]/times[] abgeleitet
      * geschrieben (altes Embed/Room-JS liest sie ggf. noch).
@@ -376,6 +379,8 @@ class SuperAdminWebinarController
         $jitEnabled  = !empty($b['jit_enabled']);
         $jitInterval = max(5, (int)($b['jit_interval'] ?? 15));
         $daysAhead   = max(0, min(7, (int)($b['show_days_ahead'] ?? 2)));
+        // Einlassfenster: Minuten nach Start, ab denen kein Eintritt mehr. 0 = aus.
+        $joinGrace   = max(0, min(120, (int)($b['join_grace_minutes'] ?? 0)));
 
         if (empty($slots) && !$jitEnabled) return null;
 
@@ -388,12 +393,13 @@ class SuperAdminWebinarController
         sort($derivedTimes);
 
         return json_encode([
-            'slots'           => (object) $slots, // {} wenn leer, nicht []
-            'show_days_ahead' => $daysAhead,
-            'jit'             => ['enabled' => $jitEnabled, 'interval' => $jitInterval],
+            'slots'              => (object) $slots, // {} wenn leer, nicht []
+            'show_days_ahead'    => $daysAhead,
+            'jit'                => ['enabled' => $jitEnabled, 'interval' => $jitInterval],
+            'join_grace_minutes' => $joinGrace,
             // abgeleitet (Abwaertskompatibilitaet):
-            'days'            => $derivedDays,
-            'times'           => $derivedTimes,
+            'days'               => $derivedDays,
+            'times'              => $derivedTimes,
         ], JSON_UNESCAPED_UNICODE);
     }
 
