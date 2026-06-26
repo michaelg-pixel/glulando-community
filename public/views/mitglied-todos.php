@@ -1,11 +1,14 @@
 <?php
 /**
- * glulando.de — Mitgliederbereich: To-Do-Board (SSR) v1.0
+ * glulando.de — Mitgliederbereich: To-Do-Board (SSR) v1.1
  * Erwartet im Scope: $cols (['offen'=>[],'in_arbeit'=>[],'erledigt'=>[]]), $coach.
  * CRUD via /mitglied/todos (POST) + /mitglied/todos/{id} (PATCH/DELETE).
  *
- * Kanban mit 3 Spalten. Desktop: HTML5-Drag&Drop. Mobile: Pfeil-Buttons
- * (links/rechts) zum Verschieben — DnD auf Touch ist unzuverlaessig.
+ * v1.1 (26.06.2026): + Notizen pro To-Do (member_todos.note). Aufklappbares
+ *      Textarea pro Karte mit Auto-Save (PATCH {note} on blur). + "Zur Lektion"-
+ *      Link nutzt course_slug + lesson_id (Bruecke Lektion <-> To-Do).
+ * v1.0: Kanban mit 3 Spalten. Desktop: HTML5-Drag&Drop. Mobile: Pfeil-Buttons
+ *      (links/rechts) zum Verschieben — DnD auf Touch ist unzuverlaessig.
  */
 function tesc(?string $s): string { return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); }
 
@@ -19,15 +22,27 @@ $colMeta = [
 /** Rendert eine Karte. */
 function todoCard(object $t): string {
     $title = tesc($t->title);
+    $note  = (string)($t->note ?? '');
+    $hasNote = trim($note) !== '';
     $link = '';
     if (!empty($t->course_slug) && !empty($t->course_title)) {
+        // v1.1: Zur Lektion springen (course_slug + optional lesson_id).
         $href = '/mitglied/kurs/' . rawurlencode($t->course_slug);
         if (!empty($t->lesson_id)) $href .= '/lernen/' . (int)$t->lesson_id;
-        $link = '<a class="tc-link" href="' . tesc($href) . '">&#8617; ' . tesc($t->course_title) . '</a>';
+        $arrow = !empty($t->lesson_id) ? '&#8599; Zur Lektion' : '&#8617; ' . tesc($t->course_title);
+        $link = '<a class="tc-link" href="' . tesc($href) . '">' . $arrow . '</a>';
     }
+    // Notiz-Block: Toggle + Textarea (vorbefuellt). Offen, wenn bereits Notiz da.
+    $noteBlock =
+        '<div class="tc-note' . ($hasNote ? ' open' : '') . '">'
+      . '<button class="tc-note-toggle" type="button">&#128221; ' . ($hasNote ? 'Notiz' : 'Notiz hinzuf&uuml;gen') . '</button>'
+      . '<textarea class="tc-note-area" placeholder="Deine Notizen&hellip;" maxlength="5000">' . tesc($note) . '</textarea>'
+      . '</div>';
+
     return '<div class="tcard" draggable="true" data-id="' . (int)$t->id . '" data-status="' . tesc($t->status) . '">'
          . '<div class="tc-title">' . $title . '</div>'
          . ($link ? '<div class="tc-meta">' . $link . '</div>' : '')
+         . $noteBlock
          . '<div class="tc-actions">'
          . '<button class="tc-mv" data-dir="prev" title="Nach links">&#8592;</button>'
          . '<button class="tc-mv" data-dir="next" title="Nach rechts">&#8594;</button>'
@@ -82,6 +97,15 @@ a{color:inherit;text-decoration:none}
 .tc-meta{margin-bottom:6px}
 .tc-link{font-size:12.5px;color:var(--pc);font-weight:600}
 .tc-link:hover{text-decoration:underline}
+/* Notiz */
+.tc-note{margin:0 0 8px}
+.tc-note-toggle{border:none;background:transparent;color:var(--mute);font-size:12.5px;font-weight:600;cursor:pointer;padding:2px 0;display:inline-flex;align-items:center;gap:4px}
+.tc-note-toggle:hover{color:var(--pc)}
+.tc-note-area{display:none;width:100%;margin-top:6px;border:1px solid var(--border);border-radius:9px;padding:9px 10px;font:inherit;font-size:13px;line-height:1.5;color:var(--ink);background:#fafafe;outline:none;resize:vertical;min-height:62px}
+.tc-note-area:focus{border-color:var(--pc);background:#fff}
+.tc-note.open .tc-note-area{display:block}
+.tc-note.saving .tc-note-toggle::after{content:" \2026";color:var(--pc)}
+.tc-note.saved .tc-note-toggle::after{content:" \2713";color:#16a34a}
 .tc-actions{display:flex;gap:4px;align-items:center}
 .tc-actions button{border:none;background:#f4f4f8;color:#777;width:30px;height:28px;border-radius:8px;cursor:pointer;font-size:14px;display:grid;place-items:center}
 .tc-actions button:hover{background:#e9e9f1;color:var(--ink)}
@@ -102,7 +126,7 @@ a{color:inherit;text-decoration:none}
     <div class="head-ic">&#9745;</div>
     <h1>Meine To-Dos</h1>
   </div>
-  <div class="head-sub">Zieh die Karten von links nach rechts. Anlegen kannst du sie hier oder direkt in einer Lektion.</div>
+  <div class="head-sub">Zieh die Karten von links nach rechts. Jede Karte kann eine Notiz haben &mdash; tippe auf &#128221; Notiz.</div>
 
   <div class="addbar">
     <input type="text" id="newTodo" placeholder="Neues To-Do…" maxlength="300" autocomplete="off">
@@ -164,9 +188,18 @@ a{color:inherit;text-decoration:none}
     var meta='';
     if(t.course_slug&&t.course_title){
       var href='/mitglied/kurs/'+encodeURIComponent(t.course_slug);
-      meta='<div class="tc-meta"><a class="tc-link" href="'+href+'">\u21a9 '+escapeHtml(t.course_title)+'</a></div>';
+      if(t.lesson_id)href+='/lernen/'+t.lesson_id;
+      var label=t.lesson_id?'\u2197 Zur Lektion':'\u21a9 '+escapeHtml(t.course_title);
+      meta='<div class="tc-meta"><a class="tc-link" href="'+href+'">'+label+'</a></div>';
     }
-    d.innerHTML='<div class="tc-title">'+escapeHtml(t.title)+'</div>'+meta+
+    var note=t.note||'';
+    var noteOpen=note.trim()!==''?' open':'';
+    var noteLabel=note.trim()!==''?'Notiz':'Notiz hinzuf\u00fcgen';
+    var noteBlock='<div class="tc-note'+noteOpen+'">'+
+      '<button class="tc-note-toggle" type="button">\ud83d\udcdd '+noteLabel+'</button>'+
+      '<textarea class="tc-note-area" placeholder="Deine Notizen\u2026" maxlength="5000">'+escapeHtml(note)+'</textarea>'+
+      '</div>';
+    d.innerHTML='<div class="tc-title">'+escapeHtml(t.title)+'</div>'+meta+noteBlock+
       '<div class="tc-actions">'+
       '<button class="tc-mv" data-dir="prev" title="Nach links">\u2190</button>'+
       '<button class="tc-mv" data-dir="next" title="Nach rechts">\u2192</button>'+
@@ -212,6 +245,38 @@ a{color:inherit;text-decoration:none}
         patchStatus(card.getAttribute('data-id'),ns);
       });
     });
+
+    // v1.1: Notiz — Toggle + Auto-Save on blur.
+    var noteWrap=card.querySelector('.tc-note');
+    if(noteWrap){
+      var toggle=noteWrap.querySelector('.tc-note-toggle');
+      var area=noteWrap.querySelector('.tc-note-area');
+      var lastSaved=area.value;
+      // Draggable abschalten, solange im Textarea getippt wird (sonst klaut DnD den Fokus).
+      area.addEventListener('mousedown',function(e){e.stopPropagation();card.draggable=false;});
+      area.addEventListener('focus',function(){card.draggable=false;});
+      area.addEventListener('blur',function(){
+        card.draggable=true;
+        var val=area.value;
+        if(val===lastSaved)return;
+        var id=card.getAttribute('data-id');
+        noteWrap.classList.remove('saved');noteWrap.classList.add('saving');
+        api('/mitglied/todos/'+id,'PATCH',{note:val}).then(function(d){
+          noteWrap.classList.remove('saving');
+          if(d&&d.ok){
+            lastSaved=val;
+            noteWrap.classList.add('saved');
+            toggle.firstChild&&(null);
+            setTimeout(function(){noteWrap.classList.remove('saved');},1500);
+          }
+        }).catch(function(){noteWrap.classList.remove('saving');});
+      });
+      toggle.addEventListener('click',function(){
+        var willOpen=!noteWrap.classList.contains('open');
+        noteWrap.classList.toggle('open');
+        if(willOpen)setTimeout(function(){area.focus();},30);
+      });
+    }
   }
 
   ORDER.forEach(function(s){
