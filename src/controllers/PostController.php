@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando.de — Post Controller v4.18
+ * glulando.de — Post Controller v4.19
+ * v4.19 (2026-06-26): + notify_members (opt-in Member-Benachrichtigung). Admin
+ *      kann beim Posten festlegen, dass aktive Member eine Benachrichtigung
+ *      erhalten (In-App-Notification + Web-Push via PostBroadcastService).
+ *      Gedacht v.a. fuer Kurs-Posts ("neuer Kurs in der Community"). Nur
+ *      Admins koennen das Flag setzen (Member: immer ignoriert). Fail-silent:
+ *      Broadcast-Fehler brechen das Posten nie ab. Frontend:
+ *      member-wa-notify-members-toggle.js v1.0.
  * v4.18 (2026-06-17): MULTI-COMMUNITY-FEED-FIX. resolveWebApp() liess die v4.16
  *      webapp_id=1-Sperre auch fuer ECHTE Mitglieder von webapp 1 greifen
  *      (role!=admin) -> ein Member, der per Switcher die KI-Glulando-Community
@@ -67,6 +74,7 @@ use Glulando\Services\MemberActivityHooks;
 use Glulando\Services\SpaceAutoReplyService;
 use Glulando\Services\CreditService;
 use Glulando\Services\PremiumContentGuard;
+use Glulando\Services\PostBroadcastService;
 
 class PostController
 {
@@ -379,6 +387,18 @@ class PostController
         if (!empty($metaArr)) $metadataJson = json_encode($metaArr, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         $postId = $this->db->insert("INSERT INTO posts (webapp_id, user_id, space_id, content, media_url, media_type, image_url, likes_count, comments_count, is_pinned, linked_type, linked_id, metadata, is_ai_generated, created_at, last_activity_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, NOW(), NOW())", [$webapp->id, $user->sub, $spaceId, $content ?: null, $mediaUrl, $mediaType, $imageUrl, $linkedType, $linkedId, $metadataJson, $isAiGenerated]); $creditsUsed = 0; try { $credits = new CreditService(); if (!empty($imageUrl)) { $cost = $credits->getCost('post_image_upload', $webapp->id); if ($credits->webappHasCredits($webapp->id, $cost)) { $credits->deductWebapp($webapp->id, 'post_image_upload', "Post #{$postId}"); $creditsUsed += $cost; } } if ($mediaType === 'video' && !empty($mediaUrl)) { $cost = $credits->getCost('post_video_upload', $webapp->id); if ($credits->webappHasCredits($webapp->id, $cost)) { $credits->deductWebapp($webapp->id, 'post_video_upload', "Post #{$postId}"); $creditsUsed += $cost; } } } catch (\Throwable $e) {} try { if (!empty($content)) MemberActivityHooks::onPostCreated($user->sub, $webapp->id, $content, (int)$postId); } catch (\Throwable $e) {}
         try { if (!empty($content)) (new SpaceAutoReplyService())->handleNewPost($postId, $webapp->id, $user->sub); } catch (\Throwable $e) {}
+
+        // v4.19: notify_members (opt-in) — nur Admins. Benachrichtigt aktive
+        // Member (In-App + Push). Gedacht v.a. fuer Kurs-Posts. Fail-silent.
+        $broadcast = null;
+        if ($isAdmin && !empty($input['notify_members'])) {
+            try {
+                $urls = ($linkedType && $linkedId) ? $this->resolveSalespageUrls([(object)['linked_type' => $linkedType, 'linked_id' => $linkedId]], $webapp->id) : [];
+                $link = ($linkedType && $linkedId) ? ($urls[$linkedType . ':' . $linkedId] ?? ('/community/post/' . $postId)) : ('/community/post/' . $postId);
+                $broadcast = (new PostBroadcastService())->broadcastNewPost((int)$webapp->id, (int)$postId, (int)$user->sub, $content, $link);
+            } catch (\Throwable $e) { error_log('[PostController] notify_members: ' . $e->getMessage()); }
+        }
+
         $post = $this->db->queryOne("SELECT p.*, COALESCE(p.display_name_override, u.name) as author_name, COALESCE(p.avatar_url_override, u.avatar_url) as author_avatar, u.role as author_role FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = ?", [$postId]);
         $isFounder = $this->isFounder((int)$user->sub, $webapp);
         $item = $this->formatPost($post, $user->sub, null, [], true);
@@ -388,7 +408,9 @@ class PostController
         $ev = $this->resolveEvent($post->metadata ?? null);
         if ($ev) { $ev['rsvp_counts'] = []; $ev['my_rsvp'] = null; $item['event'] = $ev; }
         if ($post->linked_type && $post->linked_id) { $item['linked_type'] = $post->linked_type; $item['linked_id'] = (int)$post->linked_id; $urls = $this->resolveSalespageUrls([$post], $webapp->id); $item['salespage_url'] = $urls[$post->linked_type . ':' . $post->linked_id] ?? null; }
-        Response::success(['post' => $item, 'credits_used' => $creditsUsed], 'Post erstellt', 201);
+        $responseData = ['post' => $item, 'credits_used' => $creditsUsed];
+        if ($broadcast !== null) $responseData['broadcast'] = $broadcast;
+        Response::success($responseData, 'Post erstellt', 201);
     }
 
     public function show(array $params): void
