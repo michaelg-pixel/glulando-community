@@ -1,6 +1,17 @@
 <?php
 /**
- * glulando.de — Member Digistore24 Webhook Controller v4.5
+ * glulando.de — Member Digistore24 Webhook Controller v4.6
+ * v4.6 26.06.2026: + Mitglieder-Kurse (courses.audience='mitglied') werden in
+ *       den TENANT-LOSEN /mitglied-Bereich (glulando.de/mitglied) ausgeliefert
+ *       statt in die Community. Konkret:
+ *       - handlePayment(): Kurs-Queries selektieren jetzt 'audience' mit.
+ *       - enrollMember(): bei audience='mitglied' -> KEIN ensureCommunityMembership()
+ *         und KEIN logJoinConsents() (Mitglied-Kurs ist kein Community-Beitritt);
+ *         Danke-URL + Login-Mail zeigen auf glulando.de/mitglied.
+ *       - buildCourseThankYouUrl(): $isMember -> https://glulando.de/kurs/danke/{slug}
+ *         (CourseThankYouController v2.9 leitet Mitglied-Kurse korrekt in den
+ *         /mitglied-Player). sendAccessEmail(): $isMember -> Login glulando.de/mitglied.
+ *       Community-Kurse (audience='community') bleiben unveraendert (v4.3-Verhalten).
  * v4.5 04.06.2026: + Join-Consent-Logging. Bei kostenpflichtigem Community-
  *       Beitritt (Pay-First-Flow) wurden die 4 Pflicht-Einwilligungen vom
  *       /join-Consent-Gate (AGB, Datenschutz, EU-AI-Act-Disclosure, Widerruf-
@@ -25,12 +36,14 @@
  *         Player-Seite zeigt jetzt fuer ALLE Tenants auf die Tenant-Subdomain
  *         ({subdomain}.glulando.de) — bei eigenen Kursen also community.glulando.de,
  *         bei Admin-Kursen deren Subdomain. Der tenant-lose /mitglied-Bereich
- *         wird hier nicht mehr verlinkt.
+ *         wird hier nicht mehr verlinkt. (v4.6: gilt nur noch fuer
+ *         audience='community'; Mitglied-Kurse gehen wieder nach /mitglied.)
  *       - sendAccessEmail(): loginUrl fuer ALLE Tenants = {subdomain}/login
- *         (kein glulando.de/mitglied mehr).
+ *         (kein glulando.de/mitglied mehr). (v4.6: Mitglied-Kurse -> /mitglied.)
  *       - enrollMember(): ruft jetzt ensureCommunityMembership() auf, damit der
  *         Kurs-Kaeufer auch als Community-Mitglied gefuehrt wird (erscheint im
- *         Feed/Dashboard) und nicht nur ein Enrollment hat.
+ *         Feed/Dashboard) und nicht nur ein Enrollment hat. (v4.6: nur fuer
+ *         audience='community'.)
  * v4.2 01.06.2026: + Direkt-zum-Kurs nach Kauf. Bei Kurs-Kauf wird jetzt ein
  *       course_access_token (7 Tage) erzeugt und die Zugangs-Mail zeigt auf die
  *       Danke-/Auto-Login-Seite /kurs/danke/{slug}?token=... (statt nur /login).
@@ -267,8 +280,9 @@ class MemberDigistoreController
         );
         if ($tier && str_starts_with($custom, 'course_')) {
             $courseId = (int)substr($custom, 7);
+            // v4.6: + audience (Mitglied-Kurs vs. Community-Kurs)
             $course = $this->db->queryOne(
-                "SELECT id, title, slug, access_level FROM courses WHERE id = ? AND webapp_id = ? AND status = 'published'",
+                "SELECT id, title, slug, access_level, audience FROM courses WHERE id = ? AND webapp_id = ? AND status = 'published'",
                 [$courseId, $webappId]
             );
             if ($course) {
@@ -279,7 +293,8 @@ class MemberDigistoreController
             error_log("[MemberDS24] Tier-Kauf: Kurs #{$courseId} nicht gefunden fuer Webapp {$webappId}");
         }
 
-        $course = $this->db->queryOne("SELECT id, title, slug, access_level FROM courses WHERE webapp_id = ? AND digistore_product_id = ? AND status = 'published'", [$webappId, $productId]);
+        // v4.6: + audience (Mitglied-Kurs vs. Community-Kurs)
+        $course = $this->db->queryOne("SELECT id, title, slug, access_level, audience FROM courses WHERE webapp_id = ? AND digistore_product_id = ? AND status = 'published'", [$webappId, $productId]);
         $mapping = null;
         if (!$course) { $mapping = $this->db->queryOne("SELECT * FROM digistore_product_mappings WHERE webapp_id = ? AND digistore_product_id = ? AND active = 1", [$webappId, $productId]); }
 
@@ -337,6 +352,10 @@ class MemberDigistoreController
         if (!$webapp) return;
         $tenantId = (int)$webapp->tenant_id;
 
+        // v4.6: Mitglieder-Kurs? (audience='mitglied') -> Auslieferung in den
+        // tenant-losen /mitglied-Bereich, KEIN Community-Beitritt.
+        $isMember = $course && (($course->audience ?? 'community') === 'mitglied');
+
         $user = $this->db->queryOne("SELECT * FROM users WHERE email = ? AND tenant_id = ?", [$email, $tenantId]);
         $tempPassword = null;
         $isNewUser = false;
@@ -373,12 +392,13 @@ class MemberDigistoreController
 
         if ($course) { (new ProductDeliveryService())->enrollCourse((int)$user->id, (int)$course->id, $webappId, 'digistore24', $orderId); }
 
-        // v4.3: Kurs-Kaeufer auch als Community-Mitglied fuehren, damit er im
-        // Feed/Dashboard der Community erscheint (vorher nur Enrollment).
-        $this->ensureCommunityMembership((int)$user->id, $webappId);
-
-        // v4.5: Pflicht-Einwilligungen aus dem /join-Consent-Gate protokollieren.
-        $this->logJoinConsents((int)$user->id, $webappId);
+        // v4.3/v4.6: Community-Mitgliedschaft + Join-Consents NUR fuer
+        // Community-Kurse. Ein Mitglieder-Kurs (audience='mitglied') ist KEIN
+        // Community-Beitritt -> Kaeufer bleibt reiner /mitglied-Kunde.
+        if (!$isMember) {
+            $this->ensureCommunityMembership((int)$user->id, $webappId);
+            $this->logJoinConsents((int)$user->id, $webappId);
+        }
 
         // v4.2: Bei Kurs-Kauf Auto-Login-Token erzeugen -> Mail-Link fuehrt direkt
         // auf die Danke-/Player-Seite (Backup zur DS24-Thank-You-URL).
@@ -386,12 +406,12 @@ class MemberDigistoreController
         if ($course && !empty($course->slug)) {
             $token = $this->createCourseAccessToken((int)$user->id, (int)$course->id);
             if ($token !== null) {
-                $thankYouUrl = $this->buildCourseThankYouUrl($webapp, (string)$course->slug, $token, $webappId);
+                $thankYouUrl = $this->buildCourseThankYouUrl($webapp, (string)$course->slug, $token, $webappId, $isMember);
             }
         }
 
-        $this->sendAccessEmail($user, $webapp, $course, $tempPassword, $isNewUser, $webappId, $thankYouUrl);
-        error_log("[MemberDS24] Zugang: User {$user->id}, Kurs " . ($course->id ?? 'mapping') . ", Webapp {$webappId}");
+        $this->sendAccessEmail($user, $webapp, $course, $tempPassword, $isNewUser, $webappId, $thankYouUrl, $isMember);
+        error_log("[MemberDS24] Zugang: User {$user->id}, Kurs " . ($course->id ?? 'mapping') . ", Webapp {$webappId}" . ($isMember ? ' [MITGLIED]' : ''));
     }
 
     /**
@@ -459,14 +479,16 @@ class MemberDigistoreController
     }
 
     /**
-     * v4.3: Baut die Danke-/Auto-Login-URL IMMER auf die Tenant-Subdomain.
-     * Bei eigenen Kursen (webapp_id=1) -> community.glulando.de, bei Admin-
-     * Kursen -> deren Subdomain. Der Kaeufer landet so in der jeweiligen
-     * Community (Danke-Seite -> Player), nicht im tenant-losen /mitglied.
+     * v4.3: Baut die Danke-/Auto-Login-URL auf die Tenant-Subdomain
+     * (community.glulando.de bzw. Admin-Subdomain) fuer Community-Kurse.
+     * v4.6: + $isMember — Mitglieder-Kurse (audience='mitglied') zeigen auf
+     *       https://glulando.de/kurs/danke/{slug}?token=... . Der
+     *       CourseThankYouController (v2.9) loggt den Kaeufer ein und leitet
+     *       Mitglied-Kurse in den /mitglied-Player (statt Community).
      */
-    private function buildCourseThankYouUrl(object $webapp, string $slug, string $token, int $webappId): string
+    private function buildCourseThankYouUrl(object $webapp, string $slug, string $token, int $webappId, bool $isMember = false): string
     {
-        $host = ($webapp->subdomain ?? 'app') . '.glulando.de';
+        $host = $isMember ? 'glulando.de' : (($webapp->subdomain ?? 'app') . '.glulando.de');
         return "https://{$host}/kurs/danke/" . rawurlencode($slug) . '?token=' . urlencode($token);
     }
 
@@ -669,19 +691,20 @@ class MemberDigistoreController
     }
 
     /**
-     * v4.3: Login-URL fuer ALLE Tenants = {subdomain}.glulando.de/login.
-     * Kein glulando.de/mitglied-Sonderfall mehr — Kaeufer sollen in der
-     * Community des Kurs-Tenants landen (eigene Kurse: community.glulando.de,
-     * Admin-Kurse: deren Subdomain).
+     * v4.3: Login-URL fuer Community-Kurse = {subdomain}.glulando.de/login.
+     * v4.6: + $isMember — Mitglieder-Kurse (audience='mitglied') nutzen den
+     *       tenant-losen Login glulando.de/mitglied (kein Community-Login).
      * v4.2: $thankYouUrl (Auto-Login-Token) bleibt der primaere CTA-Link;
      *       Login-Daten als Fallback in der Mail.
      */
-    private function sendAccessEmail(object $user, object $webapp, ?object $course, ?string $tempPassword, bool $isNew, int $webappId = 0, ?string $thankYouUrl = null): void
+    private function sendAccessEmail(object $user, object $webapp, ?object $course, ?string $tempPassword, bool $isNew, int $webappId = 0, ?string $thankYouUrl = null, bool $isMember = false): void
     {
         $host = ($webapp->subdomain ?? 'app') . '.glulando.de';
-        $loginUrl = "https://{$host}/login";
+        // v4.6: Mitglieder-Kurs -> tenant-loser Login glulando.de/mitglied.
+        $loginUrl = $isMember ? 'https://glulando.de/mitglied' : "https://{$host}/login";
         // v4.2: Direkt-Link bevorzugt (Auto-Login in den Kurs).
         $primaryUrl = $thankYouUrl ?: $loginUrl;
+        $brandName = $isMember ? 'glulando' : ($webapp->name ?? 'glulando');
         $courseName = $course->title ?? ($webapp->name ?? 'Mitgliederbereich');
         $subject = $isNew ? "Dein Zugang zu: {$courseName}" : "Neuer Kurs freigeschaltet: {$courseName}";
 
@@ -690,10 +713,10 @@ class MemberDigistoreController
                   . "\u{2192} Direkt zum Kurs: {$primaryUrl}\n\n"
                   . "Falls du dich sp\u{00e4}ter erneut anmelden m\u{00f6}chtest:\n"
                   . "Login: {$loginUrl}\nE-Mail: {$user->email}\nPasswort: {$tempPassword}\n\n"
-                  . "Bitte aendere dein Passwort nach dem ersten Login.\n\n{$webapp->name}";
+                  . "Bitte aendere dein Passwort nach dem ersten Login.\n\n{$brandName}";
         } else {
             $body = "Hallo {$user->name},\n\ndein Zugang zum Kurs \"{$courseName}\" wurde freigeschaltet!\n\n"
-                  . "\u{2192} Direkt zum Kurs: {$primaryUrl}\n\n{$webapp->name}";
+                  . "\u{2192} Direkt zum Kurs: {$primaryUrl}\n\n{$brandName}";
         }
         try { (new MailService())->send($user->email, $subject, $body); } catch (\Throwable $e) { error_log("[MemberDS24] Mail-Fehler: " . $e->getMessage()); }
     }
