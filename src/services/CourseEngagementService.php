@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Course Engagement Service v1.0
+ * glulando.de — Course Engagement Service v1.1
  * 5 Engagement-Hebel die organisch verkaufen:
  *
  * 1. Erfolgs-Posts — Member teilt Abschluss in Community (Social Proof)
@@ -10,6 +10,12 @@
  * 5. Peer-Empfehlungen — "Lisa hat den Kurs gemacht, frag sie mal"
  *
  * Wird vom hourly Cron aufgerufen.
+ *
+ * v1.1 (2026-06-26): FIX — Fortschritt/Abschluss-Pushes nur noch fuer echte
+ *      Member (u.role = 'member'). Admin-/SuperAdmin-Vorschauklicks (z.B. beim
+ *      Testen frisch angelegter Kurse im SuperAdmin) schreiben zwar
+ *      course_progress, sollen aber NIE eine "Kurs abgeschlossen"-/Meilenstein-
+ *      Nachricht ausloesen. Behebt ungewollte Pushes beim Kurs-Erstellen.
  */
 
 namespace Glulando\Services;
@@ -45,6 +51,8 @@ class CourseEngagementService
         $stats = ['milestones' => 0, 'completions' => 0, 'skipped' => 0];
 
         // ═══ 1+3: Fortschritt feiern + Erfolgs-Posts ═══
+        // v1.1: nur echte Member (role='member') — Admin/SuperAdmin-Vorschau
+        //       (Kurs-Test im SuperAdmin) loest keine Pushes aus.
         $progress = $this->db->query(
             "SELECT cp.user_id, cp.course_id,
                     MAX(cp.progress_percent) as pct,
@@ -55,6 +63,7 @@ class CourseEngagementService
              JOIN courses c ON c.id = cp.course_id AND c.webapp_id = ?
              JOIN users u ON u.id = cp.user_id
              WHERE cp.updated_at > DATE_SUB(NOW(), INTERVAL 2 HOUR)
+               AND u.role = 'member'
              GROUP BY cp.user_id, cp.course_id",
             [$wid]
         );
