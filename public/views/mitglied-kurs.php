@@ -1,20 +1,17 @@
 <?php
 /**
- * glulando.de — Mitgliederbereich: Kurs-Player (SSR) v2.3
+ * glulando.de — Mitgliederbereich: Kurs-Player (SSR) v2.4
  * Erwartet im Scope: $course, $modules (je ->lessons[]), $progress_pct,
- *   $coach, $start_lesson_id (?int).
- * Fortschritt-Speichern via POST /mitglied/lektion/{id}/complete (Cookie-JWT).
+ *   $coach, $start_lesson_id (?int). Lektionen koennen ->buttons[] tragen
+ *   (Array {label,url}) -> CTA-Links unter dem Video.
  *
- * v2.3 (26.06.2026): Hintergrund wieder weiss (Pastell-Gradient entfernt).
- * v2.2 (26.06.2026): + Vorausgefuelltes To-Do zur Lektion. Button "&#128203;
- *   To-Do zu dieser Lektion" legt per POST /mitglied/todos ein mit der aktiven
- *   Lektion verknuepftes To-Do an (Titel "Umsetzen: {Lektionstitel}",
- *   course_id + lesson_id) und springt nach /mitglied/todos?new={id}. Backend
- *   ist idempotent (ein To-Do je Lektion). Button folgt dem Lektionswechsel.
- *   Breadcrumb-Link + Sidebar-Karte bleiben reine Navigation zum Board.
- * v2.1: + Sprung zum To-Do-Board (Button + Breadcrumb-Dauerlink).
- * v2.0: Redesign passend zur Kurs-Uebersicht (Pastell-Gradient, Hero,
- *   Lektionsliste mit Thumbnails/Dauer/Haekchen, Coach-Sidebar rechts).
+ * v2.4 (26.06.2026): + Lektion-CTA-Buttons. Im Admin pro Lektion hinterlegte
+ *   Links (course_videos.buttons) werden jetzt unter dem Lektionskopf als
+ *   Buttons gerendert und folgen dem Lektionswechsel (data-buttons + JS).
+ * v2.3: Hintergrund weiss.
+ * v2.2: + Vorausgefuelltes To-Do zur Lektion.
+ * v2.1: + Sprung zum To-Do-Board.
+ * v2.0: Redesign passend zur Kurs-Uebersicht.
  */
 function mkesc(?string $s): string { return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); }
 
@@ -45,6 +42,19 @@ function mk_player_html(?string $url): string {
         return '<video src="' . $u . '" controls playsinline preload="metadata"></video>';
     }
     return '<iframe src="' . $u . '" allowfullscreen loading="lazy"></iframe>';
+}
+
+/** v2.4: CTA-Buttons einer Lektion -> HTML. Leeres Array -> ''. */
+function mk_buttons_html($buttons): string {
+    if (empty($buttons) || !is_array($buttons)) return '';
+    $out = '';
+    foreach ($buttons as $b) {
+        $url = trim((string)($b['url'] ?? ''));
+        if ($url === '') continue;
+        $label = trim((string)($b['label'] ?? '')) ?: 'Mehr erfahren';
+        $out .= '<a class="les-cta" href="' . mkesc($url) . '" target="_blank" rel="noopener">' . mkesc($label) . '</a>';
+    }
+    return $out;
 }
 
 // Startlektion bestimmen: explizit per $start_lesson_id, sonst erste freie+offene
@@ -99,6 +109,12 @@ a{color:inherit;text-decoration:none}
 .lhead{background:var(--surf);border:1px solid var(--border);border-radius:var(--r);padding:18px}
 .lt{font-weight:800;font-size:20px;margin-bottom:6px}
 .ld{font-size:14.5px;color:#444;white-space:pre-wrap}
+/* v2.4: CTA-Buttons der Lektion */
+.les-ctas{display:flex;flex-direction:column;gap:10px;margin-top:14px}
+.les-ctas:empty{display:none}
+.les-cta{display:block;width:100%;text-align:center;background:var(--pc);color:#fff;font-weight:700;font-size:15px;padding:13px 18px;border-radius:11px;box-shadow:0 2px 8px rgba(0,0,0,.08)}
+.les-cta:hover{filter:brightness(.94)}
+@media(min-width:560px){.les-ctas{flex-direction:row;flex-wrap:wrap}.les-cta{width:auto;min-width:200px;flex:1}}
 .donebar{margin-top:14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .btn{background:var(--pc);color:#fff;border:none;font-weight:700;font-size:14px;padding:11px 20px;border-radius:10px;cursor:pointer}
 .btn:hover{filter:brightness(.94)}.btn.done{background:#16a34a}.btn:disabled{opacity:.6;cursor:default}
@@ -162,6 +178,7 @@ a{color:inherit;text-decoration:none}
       <div class="lhead">
         <h1 class="lt" id="lessonTitle"><?= $startLesson ? mkesc($startLesson->title) : 'Kurs' ?></h1>
         <div class="ld" id="lessonDesc"><?= $startLesson ? mkesc($startLesson->description) : '' ?></div>
+        <div class="les-ctas" id="lessonCtas"><?= $startLesson ? mk_buttons_html($startLesson->buttons ?? []) : '' ?></div>
         <div class="donebar">
           <?php if ($startLesson): ?>
           <button class="btn<?= $startLesson->completed ? ' done' : '' ?>" id="doneBtn" data-id="<?= (int)$startLesson->id ?>" data-done="<?= $startLesson->completed ? '1' : '0' ?>">
@@ -185,12 +202,14 @@ a{color:inherit;text-decoration:none}
               if ($l->completed) $cls .= ' ok';
               if ($startLesson && (int)$l->id === (int)$startLesson->id) $cls .= ' active';
               $dur = mkdur((int)($l->duration_seconds ?? 0));
+              $btnJson = htmlspecialchars(json_encode($l->buttons ?? [], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8');
             ?>
             <div class="<?= $cls ?>"
                  data-id="<?= (int)$l->id ?>"
                  data-url="<?= mkesc($l->video_url) ?>"
                  data-title="<?= mkesc($l->title) ?>"
                  data-desc="<?= mkesc($l->description) ?>"
+                 data-buttons="<?= $btnJson ?>"
                  data-unlocked="<?= $l->unlocked ? '1' : '0' ?>"
                  data-done="<?= $l->completed ? '1' : '0' ?>">
               <div class="les-th">
@@ -245,11 +264,14 @@ a{color:inherit;text-decoration:none}
   var slot=document.getElementById('videoSlot');
   var elTitle=document.getElementById('lessonTitle');
   var elDesc=document.getElementById('lessonDesc');
+  var elCtas=document.getElementById('lessonCtas');
   var elCrumb=document.getElementById('crumbLesson');
   var doneBtn=document.getElementById('doneBtn');
   var todoBtn=document.getElementById('todoBtn');
   var pbar=document.getElementById('pbar');
   var ppct=document.getElementById('ppct');
+
+  function esc(s){var d=document.createElement('div');d.textContent=(s==null?'':String(s));return d.innerHTML;}
 
   function buildPlayer(url){
     url=(url||'').trim();
@@ -265,6 +287,21 @@ a{color:inherit;text-decoration:none}
     slot.innerHTML=html;
   }
 
+  // v2.4: CTA-Buttons der Lektion rendern.
+  function buildCtas(json){
+    if(!elCtas)return;
+    var arr=[];
+    try{arr=JSON.parse(json||'[]');}catch(e){arr=[];}
+    if(!Array.isArray(arr)){elCtas.innerHTML='';return;}
+    var html='';
+    arr.forEach(function(b){
+      if(!b||!b.url)return;
+      var label=(b.label||'Mehr erfahren');
+      html+='<a class="les-cta" href="'+esc(b.url)+'" target="_blank" rel="noopener">'+esc(label)+'</a>';
+    });
+    elCtas.innerHTML=html;
+  }
+
   function selectLesson(el){
     if(el.getAttribute('data-unlocked')!=='1')return;
     document.querySelectorAll('.les.active').forEach(function(n){n.classList.remove('active');});
@@ -273,6 +310,7 @@ a{color:inherit;text-decoration:none}
     var t=el.getAttribute('data-title')||'';
     elTitle.textContent=t;
     elDesc.textContent=el.getAttribute('data-desc')||'';
+    buildCtas(el.getAttribute('data-buttons'));
     if(elCrumb)elCrumb.textContent=t;
     if(doneBtn){
       var done=el.getAttribute('data-done')==='1';
@@ -281,7 +319,6 @@ a{color:inherit;text-decoration:none}
       doneBtn.classList.toggle('done',done);
       doneBtn.innerHTML=done?'&#10003; Abgeschlossen':'Als erledigt markieren';
     }
-    // v2.2: To-Do-Button folgt der aktiven Lektion.
     if(todoBtn){
       todoBtn.setAttribute('data-lesson',el.getAttribute('data-id'));
       todoBtn.setAttribute('data-title',t);
@@ -321,7 +358,6 @@ a{color:inherit;text-decoration:none}
     });
   }
 
-  // v2.2: To-Do zur aktuellen Lektion anlegen (idempotent im Backend) -> Board.
   if(todoBtn){
     todoBtn.addEventListener('click',function(){
       var lessonId=parseInt(todoBtn.getAttribute('data-lesson')||'0',10);
