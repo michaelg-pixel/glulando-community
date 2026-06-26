@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — SeoHealthCheckService v1.1 (25.05.2026)
+ * glulando.de — SeoHealthCheckService v1.2 (26.06.2026)
  *
  * Master-Plan §8/§9: Indexierungs-Verifikation + gesundheits-gekoppelter Ramp-up.
  *
@@ -9,20 +9,22 @@
  *      → seo_pages.index_checked_at = NOW(), indexed_at = NOW() wenn indexiert
  *        (bzw. NULL, wenn Google sie wieder rauswirft).
  *   2. Index-Quote der "reifen" Seiten (älter als 10 Tage) berechnen.
- *   3. seo_autopilot_pages_per_day automatisch regeln:
- *        Quote >= 70 %  → hochfahren (+~25 %, gedeckelt)
- *        Quote <  40 %  → drosseln (-50 %) + Warn-Mail an SuperAdmin
- *        dazwischen     → halten
- *   4. NEU (v1.1): Silo-Status pruefen + Benachrichtigung:
- *        - Silo ausgereizt (Vorrat 0 + Discovery findet nichts mehr)
- *          → einmalige Mail "Silo fertig, naechstes freigeben"
- *        - Silo indexiert gut (Quote >= UP) + ausgereizt
- *          → Empfehlung zur Ausweitung in derselben Mail
- *      Reiner Hinweis — KEINE automatische Silo-Ausweitung (Penalty-Schutz:
- *      die Ausweitungs-Entscheidung bleibt beim Menschen). Anti-Spam: pro Silo
- *      nur 1 Mail (Marker in platform_settings: seo_silo_notified_{silo}).
+ *   3. seo_autopilot_pages_per_day automatisch regeln + Auto-Schutz:
+ *        Quote >= 70 %  → hochfahren (+~25 %, gedeckelt), Pause aufheben
+ *        Quote >= 55 %  → halten, Pause aufheben (wenn aktiv)
+ *        Quote <  55 %  → drosseln (-50 %) + Warn-Mail + GENERIERUNG PAUSIEREN
+ *                         (Flag seo_autopilot_paused_lowindex=1) + Re-Ping auf
+ *                         volles Limit (seo_reping_per_day=200), bis die Quote
+ *                         wieder >= 55 % steigt. Selbst-aufhebend.
+ *   4. Silo-Status pruefen + Benachrichtigung (s.u.).
  *
- * v1.1 25.05.2026: + checkSiloStatus()/notifySiloExhausted() (s.o.).
+ * v1.2 26.06.2026: Schwelle 40%→55%. Bei Unterschreitung pausiert der AutoPilot
+ *      die NEU-Generierung automatisch (Flag) und fährt den Re-Ping aufs volle
+ *      API-Limit hoch — beides hebt sich selbst auf, sobald die Quote wieder
+ *      >=55% liegt. So reagiert das System eigenstaendig, statt nur zu warnen.
+ *      Die Pause nutzt einen EIGENEN Flag (seo_autopilot_paused_lowindex) und
+ *      laesst den manuellen seo_autopilot_publish-Schalter unangetastet.
+ * v1.1 25.05.2026: + checkSiloStatus()/notifySiloExhausted().
  * v1.0 23.05.2026: Initial.
  *
  * Auth: SELBER Service-Account wie Indexing-API (GOOGLE_INDEXING_SA_JSON),
@@ -49,7 +51,9 @@ class SeoHealthCheckService
     private const GRACE_DAYS = 3;    // so lange nach Publish gar nicht erst pruefen
     private const MIN_SAMPLE = 20;   // unter so wenig reifen Seiten: kein Ramp
     private const RATIO_UP = 0.70;
-    private const RATIO_DOWN = 0.40;
+    private const RATIO_DOWN = 0.55;     // < dieser Quote: drosseln + pausieren + Warn-Mail
+    private const REPING_BOOST = 200;    // Re-Ping/Tag bei niedriger Quote (volles API-Limit)
+    private const REPING_NORMAL = 50;    // Re-Ping/Tag im Normalbetrieb
 
     private Database $db;
 
@@ -58,7 +62,7 @@ class SeoHealthCheckService
     /** @return array Zusammenfassung (fuer Cron-Log). */
     public function run(): array
     {
-        $out = ['enabled' => false, 'checked' => 0, 'indexed' => 0, 'ratio' => null, 'per_day' => null, 'action' => 'noop'];
+        $out = ['enabled' => false, 'checked' => 0, 'indexed' => 0, 'ratio' => null, 'per_day' => null, 'action' => 'noop', 'paused' => false];
 
         $token = SeoIndexingService::mintToken(self::SCOPE);
         if (!$token) {
@@ -117,7 +121,7 @@ class SeoHealthCheckService
         $ratio = $idx / $total;
         $out['ratio'] = round($ratio, 2);
 
-        // 3) Ramp-up / Drosselung
+        // 3) Ramp-up / Drosselung + Auto-Schutz
         $cur = max(1, (int)$this->setting('seo_autopilot_pages_per_day', '8'));
         $max = max($cur, (int)$this->setting('seo_health_max_per_day', '30'));
         $min = max(1, (int)$this->setting('seo_health_min_per_day', '5'));
@@ -126,18 +130,19 @@ class SeoHealthCheckService
         if ($ratio >= self::RATIO_UP) {
             $new = min($max, $cur + max(2, (int)ceil($cur * 0.25)));
             $out['action'] = 'up';
+            $this->resumeIfPaused();              // Quote gut → Pause aufheben
         } elseif ($ratio < self::RATIO_DOWN) {
             $new = max($min, (int)floor($cur * 0.5));
             $out['action'] = 'down';
+            $this->pauseLowIndex($ratio, $idx, $total); // pausieren + Re-Ping-Boost + Warn-Mail
+            $out['paused'] = true;
         } else {
             $out['action'] = 'hold';
+            $this->resumeIfPaused();              // Quote wieder >=55% → Pause aufheben
         }
 
         if ($new !== $cur) {
             $this->setSetting('seo_autopilot_pages_per_day', (string)$new);
-            if ($out['action'] === 'down') {
-                $this->warn($cur, $new, $ratio, $idx, $total);
-            }
         }
         $out['per_day'] = $new;
 
@@ -147,7 +152,34 @@ class SeoHealthCheckService
         return $out;
     }
 
-    // ─── Silo-Status: "ausgereizt" erkennen + einmalig melden (v1.1) ──────────
+    // ─── Auto-Schutz: pausieren / wieder freigeben ────────────────────────────
+
+    /**
+     * Niedrige Quote: Generierung pausieren (eigener Flag), Re-Ping aufs volle
+     * Limit hochfahren, einmal pro "Pause-Episode" warnen (Anti-Spam-Marker).
+     */
+    private function pauseLowIndex(float $ratio, int $idx, int $total): void
+    {
+        $wasPaused = $this->setting('seo_autopilot_paused_lowindex') === '1';
+        $this->setSetting('seo_autopilot_paused_lowindex', '1');
+        $this->setSetting('seo_reping_per_day', (string)self::REPING_BOOST);
+
+        // Warn-Mail nur beim EINTRITT in die Pause (nicht jeden Tag erneut).
+        if (!$wasPaused) {
+            $this->warn($ratio, $idx, $total);
+        }
+    }
+
+    /** Quote wieder ok: Pause aufheben, Re-Ping auf Normal, einmal Entwarnung mailen. */
+    private function resumeIfPaused(): void
+    {
+        if ($this->setting('seo_autopilot_paused_lowindex') !== '1') return;
+        $this->setSetting('seo_autopilot_paused_lowindex', '0');
+        $this->setSetting('seo_reping_per_day', (string)self::REPING_NORMAL);
+        $this->notifyResumed();
+    }
+
+    // ─── Silo-Status: "ausgereizt" erkennen + einmalig melden ─────────────────
 
     /**
      * Prueft je Fokus-Silo, ob es ausgereizt ist (kein keyword_ready-Vorrat mehr
@@ -228,17 +260,7 @@ class SeoHealthCheckService
                   . "<p style='color:#94a3b8;font-size:12px;'>Diese Mail kommt pro Silo nur einmal. "
                   . "Impressum: https://glulando.de/legal/impressum</p>";
 
-            $emails = array_filter(array_map('trim', explode(',', (string)$this->setting('platform_admin_emails', ''))));
-            if (empty($emails)) {
-                $fallback = getenv('SUPERADMIN_EMAIL') ?: '';
-                if ($fallback !== '') $emails = [$fallback];
-            }
-            if (empty($emails)) { error_log('[SeoHealth] keine Admin-Mail fuer Silo-Hinweis'); return; }
-
-            $mail = new MailService();
-            foreach ($emails as $to) {
-                $mail->sendRaw($to, 'SuperAdmin', "SEO: Silo \"{$label}\" ausgereizt — naechstes freigeben?", $html, 1);
-            }
+            $this->mailAdmins("SEO: Silo \"{$label}\" ausgereizt — naechstes freigeben?", $html);
         } catch (\Throwable $e) {
             error_log('[SeoHealth] notifySiloExhausted ' . $silo . ': ' . $e->getMessage());
         }
@@ -277,23 +299,58 @@ class SeoHealthCheckService
         return $indexed ? 'indexed' : 'not_indexed';
     }
 
-    // ─── Warn-Mail ────────────────────────────────────────────────────────────
+    // ─── Mails ────────────────────────────────────────────────────────────────
 
-    private function warn(int $old, int $new, float $ratio, int $idx, int $total): void
+    private function warn(float $ratio, int $idx, int $total): void
     {
         try {
-            $to = getenv('SUPERADMIN_EMAIL') ?: 'michael@glulando.de';
             $pct = round($ratio * 100);
             $html = "<p>Die SEO-Indexierungs-Quote ist niedrig: <strong>{$pct}%</strong> "
                   . "({$idx} von {$total} reifen Seiten indexiert).</p>"
-                  . "<p>Der AutoPilot wurde automatisch gedrosselt: "
-                  . "<strong>{$old} → {$new}</strong> Seiten/Tag.</p>"
-                  . "<p>Pruefe: Crawl-Budget, Content-Qualitaet, evtl. zu schnelles Hochfahren. "
-                  . "Erst weiter skalieren, wenn die Quote wieder steigt.</p>"
-                  . "<p style='color:#94a3b8;font-size:12px;'>Impressum: https://glulando.de/legal/impressum</p>";
-            (new MailService())->sendRaw($to, 'SuperAdmin', 'SEO-AutoPilot gedrosselt (Indexierung niedrig)', $html, 1);
+                  . "<p><strong>Das System hat automatisch reagiert:</strong></p>"
+                  . "<ul>"
+                  . "<li>Die Neu-Generierung wurde <strong>pausiert</strong> (keine neuen Seiten, "
+                  . "bis sich die Quote erholt).</li>"
+                  . "<li>Der taegliche Re-Ping an Google wurde auf das <strong>volle Limit</strong> "
+                  . "hochgefahren, um die offenen Seiten schneller anzustossen.</li>"
+                  . "</ul>"
+                  . "<p>Beides hebt sich <strong>automatisch wieder auf</strong>, sobald die Quote "
+                  . "wieder ueber 55% liegt. Du musst nichts tun. Ursachen-Check (optional): "
+                  . "Crawl-Budget, interne Verlinkung, Domain-Autoritaet.</p>"
+                  . "<p style='color:#94a3b8;font-size:12px;'>Diese Mail kommt nur beim Eintritt in die "
+                  . "Pause, nicht taeglich. Impressum: https://glulando.de/legal/impressum</p>";
+            $this->mailAdmins('SEO-AutoPilot pausiert (Indexierung unter 55%)', $html);
         } catch (\Throwable $e) {
             error_log('[SeoHealth] Warn-Mail fehl: ' . $e->getMessage());
+        }
+    }
+
+    private function notifyResumed(): void
+    {
+        try {
+            $html = "<p>Die SEO-Indexierungs-Quote liegt wieder ueber 55%.</p>"
+                  . "<p><strong>Der AutoPilot wurde automatisch reaktiviert:</strong> Neu-Generierung "
+                  . "laeuft wieder, der Re-Ping ist auf Normalbetrieb zurueckgesetzt.</p>"
+                  . "<p style='color:#94a3b8;font-size:12px;'>Impressum: https://glulando.de/legal/impressum</p>";
+            $this->mailAdmins('SEO-AutoPilot wieder aktiv (Indexierung erholt)', $html);
+        } catch (\Throwable $e) {
+            error_log('[SeoHealth] Resume-Mail fehl: ' . $e->getMessage());
+        }
+    }
+
+    /** Sendet an alle platform_admin_emails (Fallback: SUPERADMIN_EMAIL). */
+    private function mailAdmins(string $subject, string $html): void
+    {
+        $emails = array_filter(array_map('trim', explode(',', (string)$this->setting('platform_admin_emails', ''))));
+        if (empty($emails)) {
+            $fallback = getenv('SUPERADMIN_EMAIL') ?: '';
+            if ($fallback !== '') $emails = [$fallback];
+        }
+        if (empty($emails)) { error_log('[SeoHealth] keine Admin-Mail konfiguriert'); return; }
+
+        $mail = new MailService();
+        foreach ($emails as $to) {
+            $mail->sendRaw($to, 'SuperAdmin', $subject, $html, 1);
         }
     }
 
