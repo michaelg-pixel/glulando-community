@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Mitgliederbereich: Kursliste (SSR) v2.1
+ * glulando.de — Mitgliederbereich: Kursliste (SSR) v2.2
+ * v2.2: 3D-Produktcover werden in Fortsetzen-Hero (.cont-thumb) und Kursliste
+ *       (.kt) nicht mehr beschnitten. object-fit:contain statt cover (+ Padding/
+ *       Hintergrund), analog zu "Weitere Kurse" (.mt). Verhindert abgeschnittene
+ *       Buchruecken/Schatten beim 3D-Cover.
  * v2.1: "Weitere Kurse" unterscheidet jetzt GRATIS- und Kauf-Kurse. Gratis
  *       (is_free): "Gratis"-Preis + "Kostenlos freischalten"-Button als
  *       POST-Form auf /mitglied/kurs/{slug}/freischalten. Kauf-Kurse wie
@@ -58,7 +62,7 @@ h1{font-size:22px;font-weight:800;padding:8px 0 2px}
 .sec-k{font-size:13px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:var(--mute);margin:6px 2px 8px}
 .cont{background:var(--surf);border:1px solid var(--border);border-radius:var(--r);padding:14px;display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin-bottom:24px}
 .cont:hover{box-shadow:0 6px 22px rgba(20,20,40,.07)}
-.cont-thumb{width:180px;max-width:42vw;aspect-ratio:16/10;border-radius:12px;object-fit:cover;background:#eef;flex-shrink:0;display:grid;place-items:center;font-size:30px;color:#aab}
+.cont-thumb{width:180px;max-width:42vw;aspect-ratio:16/10;border-radius:12px;object-fit:contain;background:#eef0f4;padding:6px;flex-shrink:0;display:grid;place-items:center;font-size:30px;color:#aab}
 .cont-mid{flex:1;min-width:180px}
 .cont-kicker{font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:var(--mute);font-weight:700}
 .cont-title{font-size:17px;font-weight:800;color:var(--pc);margin:2px 0 3px}
@@ -76,7 +80,7 @@ h1{font-size:22px;font-weight:800;padding:8px 0 2px}
 @media(min-width:620px){.list.grid{grid-template-columns:1fr 1fr}}
 .kcard{background:var(--surf);border:1px solid var(--border);border-radius:var(--r);overflow:hidden;display:flex;align-items:center;gap:14px;padding:14px;transition:box-shadow .15s,transform .15s}
 .kcard:hover{box-shadow:0 6px 22px rgba(20,20,40,.07);transform:translateY(-1px)}
-.kcard .kt{width:108px;aspect-ratio:16/10;border-radius:10px;object-fit:cover;background:#eef;flex-shrink:0;display:grid;place-items:center;font-size:24px;color:#aab}
+.kcard .kt{width:108px;aspect-ratio:16/10;border-radius:10px;object-fit:contain;background:#eef0f4;padding:4px;flex-shrink:0;display:grid;place-items:center;font-size:24px;color:#aab}
 .kcard .km{flex:1;min-width:0}
 .kcard .ktitle{font-weight:700;font-size:15.5px;margin-bottom:3px}
 .kcard .kdesc{font-size:13px;color:#555;margin-bottom:5px;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
@@ -141,7 +145,7 @@ h1{font-size:22px;font-weight:800;padding:8px 0 2px}
     <div class="sec-k">Fortsetzen</div>
     <a class="cont" href="<?= mb_esc($continue->next_url) ?>">
       <?php if (!empty($continue->course->thumbnail_url)): ?>
-        <img class="cont-thumb" src="<?= mb_esc($continue->course->thumbnail_url) ?>" alt="" style="object-fit:cover">
+        <img class="cont-thumb" src="<?= mb_esc($continue->course->thumbnail_url) ?>" alt="">
       <?php else: ?>
         <div class="cont-thumb">&#9654;</div>
       <?php endif; ?>
@@ -173,7 +177,7 @@ h1{font-size:22px;font-weight:800;padding:8px 0 2px}
         <?php $cp = (int)($c->progress_pct ?? 0); ?>
         <a class="kcard" href="/mitglied/kurs/<?= rawurlencode((string)$c->slug) ?>">
           <?php if (!empty($c->thumbnail_url)): ?>
-            <img class="kt" src="<?= mb_esc($c->thumbnail_url) ?>" alt="" loading="lazy" style="object-fit:cover">
+            <img class="kt" src="<?= mb_esc($c->thumbnail_url) ?>" alt="" loading="lazy">
           <?php else: ?>
             <div class="kt">&#127891;</div>
           <?php endif; ?>
