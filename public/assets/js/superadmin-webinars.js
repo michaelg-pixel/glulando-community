@@ -1,6 +1,9 @@
 /**
- * superadmin-webinars.js — v1.2
+ * superadmin-webinars.js — v1.3
  * SuperAdmin-Tab "Webinare": Liste, Anlegen/Bearbeiten, Splittest-Stats.
+ * v1.3 26.06.2026: Editor schließt nach dem Speichern automatisch (statt neu
+ *   zu laden). Beim erstmaligen Anlegen wird er für den Embed-Code geöffnet
+ *   gehalten.
  * v1.2 26.06.2026: Einlassfenster (join_grace_minutes) — ab wann nach Start
  *   kein Eintritt mehr; Sperrseite zeigt nächsten Termin. 0 = immer offen.
  * v1.1 25.06.2026: Pro-Tag-Zeitpicker (eigene Slots je Wochentag, type=time),
@@ -329,10 +332,15 @@ async function PageSuperAdminWebinars(_, el) {
       e.target.disabled = false;
       if (r) {
         Toast.success(id ? 'Gespeichert' : 'Webinar angelegt');
-        const newId = id || (r && r.id);
         loadList();
-        // Editor mit frischen Daten neu laden (zeigt Embed-Code im Edit-Modus)
-        if (newId) openEditor(newId);
+        if (id) {
+          // Bearbeiten: Editor schließen
+          ed.innerHTML = '';
+        } else {
+          // Neu angelegt: Editor öffnen, damit Embed-Code sichtbar wird
+          const newId = r && r.id;
+          if (newId) openEditor(newId);
+        }
       }
     };
 
