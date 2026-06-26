@@ -1,9 +1,13 @@
 /**
- * glulando — SuperAdmin Plans & Billing: Video-Kosten-Tab v1.0
+ * glulando — SuperAdmin Plans & Billing: Video-Kosten-Tab v1.1
  *
  * Erweitert PageSAFinanceTabs um einen Tab "📺 Video-Kosten".
  * Zeigt geschaetzten Bunny-Stream-Traffic + Kosten pro Tenant (webapp_id),
  * berechnet aus erfassten Watch-Sekunden (video_watch_log.seconds_watched).
+ *
+ * v1.1 26.06.2026: + ECHTE Bunny-Library-Bandbreite (data.real_bunny) als
+ *       Gegenprobe + Drift-Karte (echt vs. Summe Schaetzung). Library-weit,
+ *       alle Tenants summiert. Nur sichtbar wenn Bunny-Stats verfuegbar.
  *
  * Endpoint:
  *   GET /api/v1/superadmin/bunny-costs?month=YYYY-MM
@@ -48,6 +52,46 @@
         return opts.join('');
     }
 
+    // v1.1: Drift-Karte echt vs. Schaetzung
+    function renderDrift(data) {
+        const rb = data.real_bunny || {};
+        if (!rb.available) {
+            return `
+            <div class="card" style="border:1px dashed var(--border,#1F2937);margin-bottom:16px;">
+                <div class="card-body" style="padding:14px 16px;">
+                    <p class="text-sm text-muted" style="margin:0;">
+                        \u{1F517} <strong>Echte Bunny-Zahl nicht verfuegbar.</strong>
+                        Bunny-Library-Statistik konnte nicht geladen werden \u2014 es wird nur die Schaetzung angezeigt.
+                    </p>
+                </div>
+            </div>`;
+        }
+        const d = data.drift || {};
+        const real = Number(rb.gb) || 0;
+        const est = Number(d.estimated_gb) || 0;
+        const diff = Number(d.diff_gb) || 0;
+        const diffAbs = Math.abs(diff);
+        // Farbe: gross positiver Drift (echt >> Schaetzung) = Warnung.
+        const ratio = est > 0 ? (real / est) : (real > 0 ? 99 : 1);
+        const warn = ratio >= 1.5 || (est === 0 && real > 1);
+        const col = warn ? '#ef4444' : '#10B981';
+        const sign = diff >= 0 ? '+' : '\u2212';
+
+        return `
+        <div class="card" style="border-left:3px solid ${col};margin-bottom:16px;">
+            <div class="card-header"><h3>\u{1F4E1} Echte Bunny-Bandbreite (gesamt, library-weit)</h3></div>
+            <div class="card-body">
+                <div class="kpi-grid" style="margin:0;">
+                    <div><div class="kpi-label">Echt (Bunny)</div><div class="kpi-value">${fmtNum(real)} GB</div></div>
+                    <div><div class="kpi-label">Schaetzung (Summe)</div><div class="kpi-value">${fmtNum(est)} GB</div></div>
+                    <div><div class="kpi-label">Differenz</div><div class="kpi-value" style="color:${col};">${sign}${fmtNum(diffAbs)} GB</div></div>
+                    <div><div class="kpi-label">Echte Kosten</div><div class="kpi-value" style="color:${col};">${fmtEur(d.real_cost_eur)}</div></div>
+                </div>
+                ${warn ? `<p class="text-sm" style="color:#b91c1c;margin:12px 0 0;font-weight:600;">\u26A0\uFE0F Echter Traffic liegt deutlich ueber der Schaetzung \u2014 ein Tenant verbraucht mehr als die Logs zeigen. Pruefen.</p>` : `<p class="text-sm text-muted" style="margin:12px 0 0;">\u2705 Echt und Schaetzung liegen plausibel beieinander.</p>`}
+            </div>
+        </div>`;
+    }
+
     /* ════════ Tab-Renderer ════════ */
     async function renderVideoCosts(host, month) {
         month = month || currentMonth();
@@ -77,10 +121,12 @@
 
         const kpis = `
         <div class="kpi-grid mb-4">
-            <div class="card kpi-card"><div class="kpi-label">Traffic gesamt</div><div class="kpi-value">${fmtNum(data.total_traffic_gb)} GB</div></div>
+            <div class="card kpi-card"><div class="kpi-label">Traffic gesamt (gesch.)</div><div class="kpi-value">${fmtNum(data.total_traffic_gb)} GB</div></div>
             <div class="card kpi-card"><div class="kpi-label">Bunny-Kosten gesch.</div><div class="kpi-value" style="color:#10B981;">${fmtEur(data.total_cost_eur)}</div></div>
             <div class="card kpi-card"><div class="kpi-label">Aktive Tenants</div><div class="kpi-value">${tenants.length}</div></div>
         </div>`;
+
+        const drift = renderDrift(data);
 
         const table = `
         <div class="card"><div class="card-header"><h3>\u{1F4FA} Geschaetzte Bunny-Kosten pro Tenant</h3></div>
@@ -103,16 +149,17 @@
         <div class="card" style="border:1px dashed var(--border,#1F2937);margin-top:16px;">
             <div class="card-body" style="padding:16px;">
                 <p class="text-sm text-muted" style="margin:0;line-height:1.6;">
-                    \u{1F4A1} <strong>Schaetzung</strong> auf Basis abgespielter Sekunden.
+                    \u{1F4A1} <strong>Pro-Tenant = Schaetzung</strong> auf Basis abgespielter Sekunden
+                    (bei geteilter Library kann Bunny nicht pro Tenant trennen).
+                    Die <strong>echte Gesamt-Zahl</strong> oben kommt direkt von Bunny.
                     Annahmen: ${esc(a.bitrate_mbps ?? 2.5)} Mbit/s Bitrate,
                     ${fmtEur(a.traffic_eur_per_gb ?? 0.01)}/GB Traffic,
                     ${fmtEur(a.storage_eur_per_gb ?? 0.01)}/GB Storage.
-                    Storage ist grob (Anzahl Videos), Traffic ist die relevante Kostengroesse.
                 </p>
             </div>
         </div>`;
 
-        host.innerHTML = picker + kpis + table + note;
+        host.innerHTML = picker + kpis + drift + table + note;
 
         host.querySelector('#gl-vc-month')?.addEventListener('change', (e) => {
             renderVideoCosts(host, e.target.value);
@@ -171,5 +218,5 @@
         if (patchFinanceTabs() || tries > 40) clearInterval(tryPatch);
     }, 250);
 
-    console.log('[SA Video-Kosten-Tab v1.0] Loaded');
+    console.log('[SA Video-Kosten-Tab v1.1] Loaded');
 })();
