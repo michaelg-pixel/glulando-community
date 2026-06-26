@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — SeoIndexingService v1.1
+ * glulando.de — SeoIndexingService v1.2
  *
  * Meldet neue/aktualisierte Ratgeber-URLs an Google (schnellere Indexierung).
  *   1. Google Indexing-API (URL_UPDATED) — wenn Service-Account-JSON in
@@ -10,6 +10,11 @@
  * Ohne Konfiguration: kompletter no-op (kein Fehler). Sitemap allein reicht
  * für Indexierung, der Ping beschleunigt nur.
  *
+ * v1.2 26.06.2026: + repingNotIndexed() — Batch-Re-Ping bereits LIVE-er, aber
+ *      noch nicht indexierter Seiten. Loest das Problem, dass der Ping bisher
+ *      nur einmalig bei Neugenerierung feuerte. Priorisiert die am laengsten
+ *      nicht indexierten/zuletzt gepingten Seiten. Tages-Cap (Default 50, weit
+ *      unter dem 200/Tag-Limit der API). No-op ohne Service-Account.
  * v1.1 23.05.2026: + mintToken($scope) — oeffentlicher OAuth-Token-Helper fuer
  *      DENSELBEN Service-Account, damit der SeoHealthCheckService die Search-
  *      Console-API (Scope webmasters.readonly) nutzen kann, ohne den JWT-Code
@@ -21,6 +26,8 @@
  */
 
 namespace Glulando\Services;
+
+use Glulando\Core\Database;
 
 class SeoIndexingService
 {
@@ -37,6 +44,67 @@ class SeoIndexingService
         $token = self::accessToken($sa);
         if (!$token) return false;
 
+        return self::publish($token, $url);
+    }
+
+    /**
+     * Re-Ping bereits live-er, aber noch NICHT indexierter Ratgeber-Seiten.
+     * Priorisiert die am laengsten nicht gepingten/ueberprueften Seiten.
+     * Setzt index_checked_at NICHT (das macht der HealthCheck) — markiert den
+     * Ping aber ueber updated_at NICHT, um Sitemap-lastmod nicht zu verfaelschen.
+     * Stattdessen reiner Ping; Reihenfolge ueber index_checked_at.
+     *
+     * @param int $limit Max. URLs pro Lauf (Default 50, API-Limit 200/Tag).
+     * @return array{enabled:bool, pinged:int, failed:int}
+     */
+    public static function repingNotIndexed(int $limit = 50): array
+    {
+        $out = ['enabled' => false, 'pinged' => 0, 'failed' => 0];
+
+        $sa = self::loadServiceAccount();
+        if (!$sa) return $out;                 // kein SA → no-op
+        $token = self::accessToken($sa);
+        if (!$token) return $out;
+        $out['enabled'] = true;
+
+        $limit = max(1, min(200, $limit));
+        $db = Database::getInstance();
+        // Nur reife Seiten (>3 Tage live) die noch nicht indexiert sind.
+        // Am laengsten nicht gepruefte zuerst (NULL = noch nie -> ganz vorne).
+        $rows = $db->query(
+            "SELECT silo, slug FROM seo_pages
+              WHERE status = 'live' AND indexed_at IS NULL
+                AND slug IS NOT NULL AND slug != ''
+                AND created_at < DATE_SUB(NOW(), INTERVAL 3 DAY)
+              ORDER BY (index_checked_at IS NULL) DESC, index_checked_at ASC
+              LIMIT {$limit}"
+        ) ?: [];
+
+        foreach ($rows as $p) {
+            $url = 'https://glulando.de/ratgeber/' . rawurlencode($p->silo) . '/' . rawurlencode($p->slug);
+            if (self::publish($token, $url)) $out['pinged']++;
+            else $out['failed']++;
+            usleep(150000); // ~6-7/s, schont das Per-Minute-Limit
+        }
+        return $out;
+    }
+
+    /**
+     * Mintet ein OAuth-Access-Token fuer den konfigurierten Service-Account
+     * mit einem beliebigen Scope (z.B. webmasters.readonly).
+     * @return string|null  null wenn SA nicht konfiguriert / Fehler.
+     */
+    public static function mintToken(string $scope): ?string
+    {
+        $sa = self::loadServiceAccount();
+        if (!$sa) return null;
+        return self::accessToken($sa, $scope);
+    }
+
+    // ─── interner Publish-Call (geteilt von pingUrl + repingNotIndexed) ───────
+
+    private static function publish(string $token, string $url): bool
+    {
         $payload = json_encode(['url' => $url, 'type' => 'URL_UPDATED']);
         $ch = curl_init(self::ENDPOINT);
         curl_setopt_array($ch, [
@@ -58,18 +126,6 @@ class SeoIndexingService
             return false;
         }
         return true;
-    }
-
-    /**
-     * Mintet ein OAuth-Access-Token fuer den konfigurierten Service-Account
-     * mit einem beliebigen Scope (z.B. webmasters.readonly).
-     * @return string|null  null wenn SA nicht konfiguriert / Fehler.
-     */
-    public static function mintToken(string $scope): ?string
-    {
-        $sa = self::loadServiceAccount();
-        if (!$sa) return null;
-        return self::accessToken($sa, $scope);
     }
 
     // ─── Service-Account / OAuth ──────────────────────────────────────────────
