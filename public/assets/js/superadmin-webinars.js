@@ -1,6 +1,8 @@
 /**
- * superadmin-webinars.js — v1.1
+ * superadmin-webinars.js — v1.2
  * SuperAdmin-Tab "Webinare": Liste, Anlegen/Bearbeiten, Splittest-Stats.
+ * v1.2 26.06.2026: Einlassfenster (join_grace_minutes) — ab wann nach Start
+ *   kein Eintritt mehr; Sperrseite zeigt nächsten Termin. 0 = immer offen.
  * v1.1 25.06.2026: Pro-Tag-Zeitpicker (eigene Slots je Wochentag, type=time),
  *   "Tage im Voraus"-Feld (show_days_ahead), Wartemusik entfernt, Embed-Code
  *   immer sichtbar (auch beim Bearbeiten).
@@ -90,6 +92,7 @@ async function PageSuperAdminWebinars(_, el) {
     const jitOn = !!(sched.jit && sched.jit.enabled);
     const jitInt = (sched.jit && sched.jit.interval) || 15;
     const daysAhead = (sched.show_days_ahead != null) ? sched.show_days_ahead : 2;
+    const grace = (sched.join_grace_minutes != null) ? sched.join_grace_minutes : 0;
 
     const ed = document.getElementById('wb-editor');
     ed.innerHTML = `
@@ -128,6 +131,20 @@ async function PageSuperAdminWebinars(_, el) {
           <input class="form-input" id="wb-jitint" type="number" min="5" value="${jitInt}"></div>
         <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;padding-bottom:10px">
           <input type="checkbox" id="wb-jit" ${jitOn ? 'checked' : ''}> <span class="text-sm">„Jetzt gleich" anbieten (JIT)</span></label>
+      </div>
+
+      <div class="form-group mt-3" style="max-width:300px">
+        <label class="form-label">⏰ Einlass schließen nach Start</label>
+        <select class="form-input" id="wb-grace">
+          <option value="0">Immer offen (kein Einlass-Stopp)</option>
+          <option value="3">Nach 3 Min</option>
+          <option value="5">Nach 5 Min</option>
+          <option value="10">Nach 10 Min</option>
+          <option value="15">Nach 15 Min</option>
+          <option value="20">Nach 20 Min</option>
+          <option value="30">Nach 30 Min</option>
+        </select>
+        <p class="text-sm text-muted" style="margin:4px 0 0">Wer später kommt, sieht statt des Raums den nächsten freien Termin. Bei JIT ist ein kurzer Wert (3–5 Min) sinnvoll.</p>
       </div>
 
       <hr style="border:0;border-top:1px solid var(--border,#e5e7eb);margin:18px 0">
@@ -201,6 +218,12 @@ async function PageSuperAdminWebinars(_, el) {
     if (aheadSel) {
       const opt = Array.from(aheadSel.options).find(o => +o.value === +daysAhead);
       aheadSel.value = opt ? String(daysAhead) : '2';
+    }
+    // Einlassfenster vorbelegen
+    const graceSel = document.getElementById('wb-grace');
+    if (graceSel) {
+      const opt = Array.from(graceSel.options).find(o => +o.value === +grace);
+      graceSel.value = opt ? String(grace) : '0';
     }
 
     // Embed-Code kopieren (nur im Edit-Modus vorhanden)
@@ -291,6 +314,7 @@ async function PageSuperAdminWebinars(_, el) {
         schedule_slots: slotsOut,
         show_days_ahead: parseInt(val('wb-ahead')),
         jit_enabled: checked('wb-jit'), jit_interval: parseInt(val('wb-jitint')) || 15,
+        join_grace_minutes: parseInt(val('wb-grace')) || 0,
         moderator_name: val('wb-modname'), moderator_image_url: val('wb-modimg'),
         slides: slideUrls,
         chat_enabled: checked('wb-chat'), fake_viewer_count: parseInt(val('wb-viewers')) || 0,
