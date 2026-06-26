@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Admin Bunny Video Upload Controller v1.1
+ * glulando.de — Admin Bunny Video Upload Controller v1.2
  *
  * Ermoeglicht Admins, Kurs-Videos direkt aus dem Lektion-Formular zu ihrem
  * Bunny-Stream hochzuladen — ohne Umweg ueber das Bunny-Dashboard.
@@ -19,6 +19,9 @@
  * Der Bunny-Key + library_id kommen aus webapp_api_integrations (Provider
  * 'bunny') via IntegrationKeyHelper — inkl. Owner-/Platform-Fallback.
  *
+ * v1.2: Faire Quota — Upload-Gate via VideoQuotaService (HART, 100 Videos/
+ *       Tenant). Schuetzt geteilte Platform-Bunny-Library vor Missbrauch.
+ *       webapp_id=1 ausgenommen.
  * v1.1: Tenant-Aufloesung primaer ueber owner_user_id (Admins sind Tenant-
  *       Owner), Membership nur als Fallback.
  *
@@ -32,6 +35,7 @@ namespace Glulando\Controllers;
 use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\IntegrationKeyHelper;
+use Glulando\Services\VideoQuotaService;
 
 class AdminBunnyUploadController
 {
@@ -45,6 +49,12 @@ class AdminBunnyUploadController
         $user = $this->auth();
         $webappId = $this->resolveWebappId($user);
         if ($webappId <= 0) { Response::error('Kein Tenant-Kontext.', 422); return; }
+
+        // Faire Quota: hartes Video-Limit pro Tenant (webapp_id=1 ausgenommen).
+        if (!VideoQuotaService::canUpload($webappId)) {
+            Response::error(VideoQuotaService::uploadDeniedMessage($webappId), 403);
+            return;
+        }
 
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
         $title = trim((string)($input['title'] ?? ''));
