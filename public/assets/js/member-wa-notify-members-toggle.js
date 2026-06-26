@@ -1,16 +1,17 @@
 /**
- * member-wa-notify-members-toggle.js v1.0
- * Admin-only Toggle im Community-Composer: "Member benachrichtigen".
+ * member-wa-notify-members-toggle.js v1.1
+ * v1.1 (2026-06-26): FIX Anker. v1.0 zielte auf #wfc-composer/.wfc-comp-btns /
+ *   #sf-composer — die existieren im WA-Feed-Composer NICHT. Der echte
+ *   Feed-Composer ist #wa-composer mit Button-Leiste .wa-composer-actions und
+ *   KI-Button #wa-ai-btn (siehe community-wa-feed.js). Toggle haengt jetzt
+ *   direkt neben #wa-ai-btn.
+ * v1.0: Admin-only Toggle "Member benachrichtigen".
  *
- * Beim Posten (Feed ODER Space) kann der Admin festlegen, dass aktive
- * Member eine Benachrichtigung erhalten (In-App + Push). Gedacht v.a. fuer
- * Kurs-Posts ("neuer Kurs in der Community").
+ * Beim Posten kann der Admin festlegen, dass aktive Member eine
+ * Benachrichtigung erhalten (In-App + Push). Gedacht v.a. fuer Kurs-Posts.
  * Sendet notify_members:1 mit dem /posts-Request. Backend (PostController
  * v4.19) ruft PostBroadcastService::broadcastNewPost() auf.
  *
- * Muster identisch zu member-wa-space-feed-toggle.js v1.1:
- *  - Button als Nachbar im Composer (#wfc-composer Feed + #sf-composer Space)
- *  - globaler /posts-Hook haengt notify_members nur an wenn aktiv
  *  - kein Backend-Schema-Change, kein Eingriff in bestehende Dateien
  *  - gl-Praefix fuer alle Marker/CSS (kein Klau durch injizierte Styles)
  */
@@ -25,17 +26,17 @@ function isAdmin(){
   catch(e){ return false; }
 }
 
-/* CSS einmalig — orange Akzent, klar abgegrenzt vom gruenen "Im Feed"-Toggle */
+/* CSS einmalig — orange Akzent. Kompakt, passt zur .wa-composer-actions-Leiste. */
 if(!document.getElementById('gl-nmt-css')){
   var s=document.createElement('style');s.id='gl-nmt-css';
   s.textContent=
-    '.gl-nmt-btn{display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border-radius:8px;border:none;'+
-    'background:#f3f4f6;cursor:pointer;font-size:12px;color:#374151;font-family:inherit;font-weight:500;'+
-    'white-space:nowrap;line-height:1;height:32px;-webkit-tap-highlight-color:transparent;transition:background .15s,color .15s}'+
-    '.gl-nmt-btn:hover{background:#e5e7eb}'+
-    '.gl-nmt-btn.gl-nmt-on{background:#ffedd5;color:#9a3412}'+
+    '.gl-nmt-btn{display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border-radius:14px;border:1px solid var(--border,#33415540);'+
+    'background:transparent;cursor:pointer;font-size:12px;color:var(--text,#9ca3af);font-family:inherit;font-weight:600;'+
+    'white-space:nowrap;line-height:1;height:28px;-webkit-tap-highlight-color:transparent;transition:background .15s,color .15s,border-color .15s}'+
+    '.gl-nmt-btn:hover{background:rgba(249,115,22,.08)}'+
+    '.gl-nmt-btn.gl-nmt-on{background:#f97316;color:#fff;border-color:#f97316}'+
     '.gl-nmt-btn .gl-nmt-dot{width:7px;height:7px;border-radius:50%;background:#9ca3af;flex-shrink:0;transition:background .15s}'+
-    '.gl-nmt-btn.gl-nmt-on .gl-nmt-dot{background:#f97316}';
+    '.gl-nmt-btn.gl-nmt-on .gl-nmt-dot{background:#fff}';
   document.head.appendChild(s);
 }
 
@@ -64,37 +65,24 @@ function makeBtn(){
   return b;
 }
 
-/* Anker: bevorzugt .wfc-comp-btns (Bild/KI-Button-Leiste, existiert in beiden
-   Composern), sonst linker .wce-btn. */
-function findAnchor(comp){
-  var btns=comp.querySelector('.wfc-comp-btns');
-  if(btns) return btns;
-  var wce=comp.querySelector('.wce-btn[data-wce-pos="left"]');
-  if(wce) return wce;
-  return null;
-}
-
-function injectInto(compId){
-  var comp=document.getElementById(compId);
-  if(!comp) return;
-  if(comp.querySelector('button[data-gl-nmt]')) return;
-  var anchor=findAnchor(comp);
-  if(!anchor) return;
-  var btn=makeBtn();
-  if(anchor.classList && anchor.classList.contains('wfc-comp-btns')){
-    anchor.appendChild(btn);
-  } else if(anchor.parentNode){
-    anchor.parentNode.insertBefore(btn, anchor.nextSibling);
-  } else {
-    return;
-  }
-  repaint();
-}
-
 function tryInject(){
   if(!isAdmin()) return;
-  injectInto('wfc-composer'); // Feed-Composer
-  injectInto('sf-composer');  // Space-Composer
+  var comp=document.getElementById('wa-composer');
+  if(!comp) return;
+  if(comp.querySelector('button[data-gl-nmt]')) return;
+  // Anker: KI-Button #wa-ai-btn (linke Aktionsgruppe). Fallback: linke Gruppe
+  // (erstes div in .wa-composer-actions).
+  var aiBtn=comp.querySelector('#wa-ai-btn');
+  var btn=makeBtn();
+  if(aiBtn && aiBtn.parentNode){
+    aiBtn.parentNode.appendChild(btn);
+  } else {
+    var actions=comp.querySelector('.wa-composer-actions');
+    var leftGroup=actions ? actions.querySelector('div') : null;
+    if(leftGroup){ leftGroup.appendChild(btn); }
+    else { return; }
+  }
+  repaint();
 }
 
 /* globaler /posts-Hook: notify_members nur anhaengen wenn aktiv */
@@ -116,7 +104,7 @@ function tryInject(){
 })();
 
 /* MutationObserver fuer schnelles Einhaengen + setInterval als Fallback /
-   State-Reset bei Composer-Schliessen. */
+   State-Reset wenn Composer verschwindet (Seitenwechsel). */
 var _obs=new MutationObserver(function(){ tryInject(); });
 _obs.observe(document.body,{childList:true,subtree:true});
 setTimeout(tryInject,600);
@@ -124,12 +112,8 @@ setTimeout(tryInject,1800);
 
 setInterval(function(){
   tryInject();
-  if(_active){
-    var f=document.getElementById('wfc-composer');
-    var sp=document.getElementById('sf-composer');
-    if(!f && !sp){ _active=false; }
-  }
+  if(_active && !document.getElementById('wa-composer')){ _active=false; }
 },800);
 
-console.log('[gl-nmt] v1.0 ready');
+console.log('[gl-nmt] v1.1 ready');
 })();
