@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando.de — Admin Course Controller v1.6
+ * glulando.de — Admin Course Controller v1.7
+ * v1.7: + Sofort-Push beim manuellen Veroeffentlichen. Wechselt der Status in
+ *       updateCourse() von draft -> published, wird ContentNotificationService
+ *       ::notifyNewContent() direkt mit Slug + Thumbnail aufgerufen, sodass die
+ *       "Kurs ansehen"-Push einen funktionierenden Deep-Link (/courses/{slug})
+ *       hat — ohne auf den 2h-Cron zu warten. Duplikat-Schutz
+ *       (content_notifications_sent) verhindert Doppel-Push mit dem Cron.
+ *       Fail-silent: Push-Fehler blockieren das Speichern nicht.
  * v1.6: updateLesson akzeptiert jetzt module_id (Lektion per Drag&Drop in ein
  *       anderes Modul DESSELBEN Kurses verschieben). Ownership wird geprueft
  *       (validTargetModule): Modul + Lektion muessen zum gleichen Kurs der
@@ -22,6 +29,7 @@ namespace Glulando\Controllers;
 use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\FeatureService;
+use Glulando\Services\ContentNotificationService;
 
 class AdminCourseController
 {
@@ -162,6 +170,13 @@ class AdminCourseController
         $id  = (int)($params['id'] ?? 0);
         if (!$this->ownsCourse($id, $wid)) { Response::error('Kurs nicht gefunden', 404); return; }
 
+        // v1.7: alten Status laden, um draft->published zu erkennen.
+        $before = $this->db->queryOne(
+            "SELECT status, slug, title, thumbnail_url FROM courses WHERE id = ? LIMIT 1",
+            [$id]
+        );
+        $wasPublished = ($before->status ?? '') === 'published';
+
         $in = $this->json();
         $allowed = ['title','description','sales_headline','sales_bullets','thumbnail_url',
                     'price','points_unlock_cost','category','digistore_product_id','ds24_thankyou_url','status','sort_order'];
@@ -184,6 +199,28 @@ class AdminCourseController
         if (!$set) { Response::error('Keine Aenderungen', 422); return; }
         $vals[] = $id;
         $this->db->execute("UPDATE courses SET " . implode(', ', $set) . " WHERE id = ?", $vals);
+
+        // v1.7: Sofort-Push wenn Status JETZT auf 'published' wechselt (draft->published).
+        // Duplikat-Schutz in ContentNotificationService verhindert Doppel-Push mit Cron.
+        // Fail-silent — ein Push-Fehler darf das Speichern nie blockieren.
+        $nowPublished = array_key_exists('status', $in) && $in['status'] === 'published';
+        if ($nowPublished && !$wasPublished) {
+            try {
+                $title = array_key_exists('title', $in) && trim((string)$in['title']) !== ''
+                    ? trim((string)$in['title'])
+                    : (string)($before->title ?? 'Neuer Kurs');
+                $thumb = array_key_exists('thumbnail_url', $in) && trim((string)$in['thumbnail_url']) !== ''
+                    ? trim((string)$in['thumbnail_url'])
+                    : (string)($before->thumbnail_url ?? '');
+                $slug = (string)($before->slug ?? '');
+                (new ContentNotificationService())->notifyNewContent(
+                    $wid, 'course', $id, $title, ($thumb ?: null), null, $slug
+                );
+            } catch (\Throwable $e) {
+                error_log('[AdminCourse] publish-push: ' . $e->getMessage());
+            }
+        }
+
         Response::success(null, 'Aktualisiert');
     }
 
