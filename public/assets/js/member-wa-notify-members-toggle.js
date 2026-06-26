@@ -1,5 +1,8 @@
 /**
- * member-wa-notify-members-toggle.js v1.2
+ * member-wa-notify-members-toggle.js v1.3
+ * v1.3 (2026-06-26): UX — Toast-Texte verdeutlichen, dass der Versand erst
+ *   BEIM SENDEN passiert (vorher "Member werden benachrichtigt" klang, als sei
+ *   es schon geschehen, obwohl nur der Toggle umgelegt wurde).
  * v1.2 (2026-06-26): FIX Anker grundlegend. Es gibt MEHRERE Composer-Varianten
  *   (wfc-ta/wa-input/wa-post-ta/cf-post-ta). Statt eine ID zu raten, haengt sich
  *   das Toggle jetzt neben die bereits zuverlaessig platzierten wce-Buttons
@@ -47,15 +50,15 @@ function makeBtn(){
   b.type='button';
   b.className='gl-nmt-btn';
   b.dataset.glNmt='1';
-  b.title='Aktive Member ueber diesen Beitrag benachrichtigen (In-App + Push)';
+  b.title='Aktive Member ueber diesen Beitrag benachrichtigen (In-App + Push). Versand erfolgt beim Senden.';
   b.innerHTML='<span style="font-size:15px;line-height:1">\uD83D\uDCE2</span><span>Benachrichtigen</span>';
   b.onclick=function(e){
     e.preventDefault();e.stopPropagation();
     _active=!_active;
     repaint();
     if(typeof Toast!=='undefined'){
-      if(_active) Toast.success('Member werden benachrichtigt');
-      else Toast.info('Keine Benachrichtigung');
+      if(_active) Toast.success('Aktiv: Beim Senden werden Member benachrichtigt');
+      else Toast.info('Aus: Keine Benachrichtigung beim Senden');
     }
   };
   return b;
@@ -114,5 +117,5 @@ setInterval(function(){
   if(_active && !document.querySelector('.wce-btn[data-wce-pos="left"]')){ _active=false; }
 },900);
 
-console.log('[gl-nmt] v1.2 ready');
+console.log('[gl-nmt] v1.3 ready');
 })();
