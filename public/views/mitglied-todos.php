@@ -1,9 +1,12 @@
 <?php
 /**
- * glulando.de — Mitgliederbereich: To-Do-Board (SSR) v1.1
+ * glulando.de — Mitgliederbereich: To-Do-Board (SSR) v1.2
  * Erwartet im Scope: $cols (['offen'=>[],'in_arbeit'=>[],'erledigt'=>[]]), $coach.
  * CRUD via /mitglied/todos (POST) + /mitglied/todos/{id} (PATCH/DELETE).
  *
+ * v1.2 (26.06.2026): + ?new={id}-Highlight. Kommt der Nutzer aus einer Lektion
+ *      ("To-Do zu dieser Lektion"), wird das frische To-Do hervorgehoben, die
+ *      Notiz aufgeklappt + fokussiert und hingescrollt. URL wird bereinigt.
  * v1.1 (26.06.2026): + Notizen pro To-Do (member_todos.note). Aufklappbares
  *      Textarea pro Karte mit Auto-Save (PATCH {note} on blur). + "Zur Lektion"-
  *      Link nutzt course_slug + lesson_id (Bruecke Lektion <-> To-Do).
@@ -90,9 +93,10 @@ a{color:inherit;text-decoration:none}
 .col-body{display:flex;flex-direction:column;gap:10px;min-height:50px}
 .empty{font-size:13px;color:#b3b3bd;text-align:center;padding:18px 0}
 /* Card */
-.tcard{background:var(--surf);border:1px solid var(--border);border-radius:12px;padding:12px;cursor:grab;box-shadow:0 1px 3px rgba(20,20,40,.04)}
+.tcard{background:var(--surf);border:1px solid var(--border);border-radius:12px;padding:12px;cursor:grab;box-shadow:0 1px 3px rgba(20,20,40,.04);transition:box-shadow .3s,border-color .3s}
 .tcard:active{cursor:grabbing}
 .tcard.drag{opacity:.45}
+.tcard.justnew{border-color:var(--pc);box-shadow:0 0 0 3px color-mix(in srgb,var(--pc) 22%,#fff)}
 .tc-title{font-size:14.5px;font-weight:600;word-break:break-word;margin-bottom:6px}
 .tc-meta{margin-bottom:6px}
 .tc-link{font-size:12.5px;color:var(--pc);font-weight:600}
@@ -313,6 +317,25 @@ a{color:inherit;text-decoration:none}
   }
   addBtn.addEventListener('click',add);
   input.addEventListener('keydown',function(e){if(e.key==='Enter')add();});
+
+  // v1.2: ?new={id} — frisch aus einer Lektion angelegtes To-Do hervorheben,
+  // Notiz aufklappen + fokussieren, hinscrollen. Danach URL bereinigen.
+  (function(){
+    var m=(location.search||'').match(/[?&]new=(\d+)/);
+    if(!m)return;
+    var id=m[1];
+    var card=board.querySelector('.tcard[data-id="'+id+'"]');
+    // URL ohne ?new bereinigen (kein erneutes Highlight bei Reload).
+    if(history.replaceState){history.replaceState(null,'',location.pathname);}
+    if(!card)return;
+    card.classList.add('justnew');
+    card.scrollIntoView({behavior:'smooth',block:'center'});
+    var noteWrap=card.querySelector('.tc-note');
+    var area=card.querySelector('.tc-note-area');
+    if(noteWrap)noteWrap.classList.add('open');
+    if(area)setTimeout(function(){area.focus();},350);
+    setTimeout(function(){card.classList.remove('justnew');},2600);
+  })();
 })();
 </script>
 </body>
