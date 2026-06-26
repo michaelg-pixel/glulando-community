@@ -1,10 +1,16 @@
 <?php
 /**
- * glulando.de — SEO Indexing Backfill CLI v1.0
+ * glulando.de — SEO Indexing Backfill CLI v1.1
  *
- * Meldet alle bereits live geschalteten Ratgeber-Seiten einmalig an die
- * Google Indexing-API (URL_UPDATED). Setzt bei Erfolg seo_pages.indexed_at,
- * damit nicht doppelt gepingt wird. Best-effort, gedrosselt.
+ * Meldet bereits live geschaltete Ratgeber-Seiten an die Google Indexing-API
+ * (URL_UPDATED). Markiert den Ping in seo_pages.pinged_at (NICHT indexed_at!),
+ * damit nicht unnoetig oft gepingt wird.
+ *
+ * v1.1 26.06.2026: BUGFIX. Setzte bisher indexed_at = NOW() nach dem PING —
+ *   das ist falsch: indexed_at bedeutet "von Google indexiert" und wird allein
+ *   vom SeoHealthCheckService (echte Search-Console-Pruefung) verwaltet. Der
+ *   Ping ist nur ein Anstoss, keine Bestaetigung. Jetzt: eigene Spalte
+ *   pinged_at. Auswahl filtert ueber pinged_at; --force ignoriert den Filter.
  *
  * Voraussetzung: GOOGLE_INDEXING_SA_JSON in .env gesetzt + Service-Account
  * als Inhaber in der Search Console hinterlegt.
@@ -12,11 +18,11 @@
  * AUFRUF (auf VPS):
  *   cd /home/glulando/htdocs/glulando.de
  *   php cli/seo-index-backfill.php --check        # nur Token-Test, kein Ping
- *   php cli/seo-index-backfill.php                # alle ungepingten live-Seiten
+ *   php cli/seo-index-backfill.php                # alle noch nie gepingten live-Seiten
  *   php cli/seo-index-backfill.php --limit=50     # max. N (API-Tageslimit ~200)
- *   php cli/seo-index-backfill.php --force        # auch schon gepingte erneut
+ *   php cli/seo-index-backfill.php --force        # ALLE live-Seiten erneut pingen
  *
- * Kein Risiko: schreibt nur indexed_at in seo_pages.
+ * Kein Risiko: schreibt nur pinged_at in seo_pages.
  */
 
 declare(strict_types=1);
@@ -44,7 +50,7 @@ $force = isset($args['check']) ? false : isset($args['force']);
 $db    = Database::getInstance();
 
 echo "================================================\n";
-echo "  SEO Indexing Backfill v1.0  " . date('Y-m-d H:i:s') . "\n";
+echo "  SEO Indexing Backfill v1.1  " . date('Y-m-d H:i:s') . "\n";
 echo "================================================\n\n";
 
 // ── Konfig-/Token-Test ───────────────────────────────────────
@@ -63,15 +69,19 @@ if (isset($args['check'])) {
 }
 
 // ── Live-Seiten holen ────────────────────────────────────────
+// Ohne --force: nur Seiten, die noch nie gepingt wurden (pinged_at IS NULL).
+// Mit --force: alle live-Seiten erneut. Aelteste Pings zuerst.
 $where = "status = 'live' AND slug IS NOT NULL AND slug <> ''";
-if (!$force) $where .= " AND indexed_at IS NULL";
+if (!$force) $where .= " AND pinged_at IS NULL";
 
 $pages = $db->query(
-    "SELECT id, silo, slug FROM seo_pages WHERE {$where} ORDER BY id ASC LIMIT {$limit}"
+    "SELECT id, silo, slug FROM seo_pages WHERE {$where}
+     ORDER BY (pinged_at IS NULL) DESC, pinged_at ASC, id ASC
+     LIMIT {$limit}"
 );
 
 $total = count($pages ?: []);
-if ($total === 0) { echo "Keine Seiten zu melden (alle gepingt oder keine live).\n"; exit(0); }
+if ($total === 0) { echo "Keine Seiten zu melden (alle gepingt oder keine live). Nutze --force fuer erneutes Pingen.\n"; exit(0); }
 
 echo "Melde {$total} Seite(n) an Google (Limit {$limit})...\n\n";
 
@@ -80,7 +90,7 @@ foreach ($pages as $p) {
     $url = 'https://glulando.de/ratgeber/' . rawurlencode($p->silo) . '/' . rawurlencode($p->slug);
     $sent = SeoIndexingService::pingUrl($url);
     if ($sent) {
-        $db->execute("UPDATE seo_pages SET indexed_at = NOW() WHERE id = ?", [$p->id]);
+        $db->execute("UPDATE seo_pages SET pinged_at = NOW() WHERE id = ?", [$p->id]);
         $ok++;
         echo "  ✓ #{$p->id}  {$url}\n";
     } else {
