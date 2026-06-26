@@ -1,6 +1,7 @@
 <?php
 /**
- * Marketing Layout Start v4.3 — + Mitglieder-Link in Top-Navigation
+ * Marketing Layout Start v4.4 — Mobile Mega-Menü Fix
+ * v4.4: Mobil ragten .mega-link durch margin:0 -10px aus dem .mega-Padding -> Feature-Namen abgeschnitten, nur Live-Badges sichtbar. Margin neutralisiert, Text-Span flex:1, Badge bündig.
  * v4.3: Nav-Link "Mitglieder" (/mitglied) neben Partner ergaenzt (Kurs-Login fuer DS24-Marktplatz-Kaeufer). Mobil via .nav-links.open automatisch sichtbar.
  * v4.2: Nav-Link "Ratgeber" (/ratgeber/) neben Partner ergaenzt (SEO-Hub).
  * v4.1: Header-CTA "Kostenlos beitreten" raus (community.glulando.de/register), nur noch Login.
@@ -89,7 +90,7 @@ section{padding:90px 0;position:relative}
 .nav-cta{display:flex;align-items:center;gap:6px}
 .nav-toggle{display:none;width:40px;height:40px;border-radius:8px;color:var(--ink)}
 .nav-toggle:hover{background:var(--surface)}
-@media(max-width:980px){.nav-links{display:none;position:absolute;top:68px;left:0;right:0;flex-direction:column;align-items:stretch;gap:0;padding:8px;background:#fff;border-bottom:1px solid var(--border);max-height:calc(100vh - 68px);overflow-y:auto;box-shadow:var(--shadow)}.nav-links.open{display:flex}.nav-link{padding:14px 18px;border-radius:8px;justify-content:space-between}.mega{position:static;transform:none;min-width:0;opacity:1;visibility:visible;padding:8px 18px 18px;box-shadow:none;border:none;border-radius:0;display:none}.nav-item.expanded .mega{display:block}.mega-grid{grid-template-columns:1fr;gap:14px}.mega-col h4{margin-bottom:8px}.nav-cta .btn-ghost{display:none}.nav-toggle{display:grid;place-items:center}}
+@media(max-width:980px){.nav-links{display:none;position:absolute;top:68px;left:0;right:0;flex-direction:column;align-items:stretch;gap:0;padding:8px;background:#fff;border-bottom:1px solid var(--border);max-height:calc(100vh - 68px);overflow-y:auto;box-shadow:var(--shadow)}.nav-links.open{display:flex}.nav-link{padding:14px 18px;border-radius:8px;justify-content:space-between}.mega{position:static;transform:none;min-width:0;opacity:1;visibility:visible;padding:4px 8px 12px;box-shadow:none;border:none;border-radius:0;display:none}.nav-item.expanded .mega{display:block}.mega-grid{grid-template-columns:1fr;gap:14px}.mega-col h4{margin-bottom:8px;padding:0 10px}.mega-link{margin:0;padding:12px 10px;font-size:15px;gap:12px}.mega-link>span:not(.stbadge),.mega-link{min-width:0}.mega-link .stbadge{margin-left:8px;flex-shrink:0}.nav-cta .btn-ghost{display:none}.nav-toggle{display:grid;place-items:center}}
 [data-reveal]{opacity:0;transform:translateY(24px);transition:opacity .7s ease,transform .7s ease}
 [data-reveal].in{opacity:1;transform:translateY(0)}
 [data-reveal-delay="1"]{transition-delay:.08s}
@@ -141,16 +142,16 @@ ul.checks li::before{content:"✓";flex-shrink:0;width:18px;height:18px;border-r
         <div class="mega" role="menu">
           <div class="mega-grid">
             <div class="mega-col"><h4>Plattform</h4>
-              <a class="mega-link" href="/features/community-feed"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="7" r="4"/><path d="M3 21v-2a4 4 0 014-4h4a4 4 0 014 4v2"/></svg>Community-Feed<span class="stbadge live">Live</span></a>
-              <a class="mega-link" href="/ki-coach"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M8 12l2 2 5-5"/></svg>KI-Coach<span class="stbadge live">Live</span></a>
-              <a class="mega-link" href="/features/community-seeding"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 11h-6M19 8v6"/></svg>10 KI-Experten<span class="stbadge live">Live</span></a>
-              <a class="mega-link" href="/features/community-autopost"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>Auto-Post-Kalender<span class="stbadge live">Live</span></a>
+              <a class="mega-link" href="/features/community-feed"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="7" r="4"/><path d="M3 21v-2a4 4 0 014-4h4a4 4 0 014 4v2"/></svg><span>Community-Feed</span><span class="stbadge live">Live</span></a>
+              <a class="mega-link" href="/ki-coach"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M8 12l2 2 5-5"/></svg><span>KI-Coach</span><span class="stbadge live">Live</span></a>
+              <a class="mega-link" href="/features/community-seeding"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 11h-6M19 8v6"/></svg><span>10 KI-Experten</span><span class="stbadge live">Live</span></a>
+              <a class="mega-link" href="/features/community-autopost"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg><span>Auto-Post-Kalender</span><span class="stbadge live">Live</span></a>
             </div>
             <div class="mega-col"><h4>Marke &amp; Reichweite</h4>
-              <a class="mega-link" href="/features/branding-domain"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="13.5" cy="6.5" r="1.5" fill="currentColor"/><circle cx="17.5" cy="10.5" r="1.5" fill="currentColor"/><circle cx="8.5" cy="7.5" r="1.5" fill="currentColor"/><circle cx="6.5" cy="12" r="1.5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c1.1 0 2-.9 2-2v-.09c0-.9.7-1.6 1.5-1.6.4 0 .8.2 1.1.5A2 2 0 0020 20.5 10 10 0 0012 2z"/></svg>Branding &amp; Subdomain<span class="stbadge live">Live</span></a>
-              <a class="mega-link" href="/features/affiliate-programm"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M16 8l-8 8M8 8l8 8"/></svg>Affiliate-Empfehlungen<span class="stbadge live">Live</span></a>
-              <a class="mega-link" href="/features/push-benachrichtigungen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/></svg>Push-Benachrichtigungen<span class="stbadge live">Live</span></a>
-              <a class="mega-link" href="/features/dsgvo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>DSGVO &amp; Datenschutz<span class="stbadge live">Live</span></a>
+              <a class="mega-link" href="/features/branding-domain"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="13.5" cy="6.5" r="1.5" fill="currentColor"/><circle cx="17.5" cy="10.5" r="1.5" fill="currentColor"/><circle cx="8.5" cy="7.5" r="1.5" fill="currentColor"/><circle cx="6.5" cy="12" r="1.5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c1.1 0 2-.9 2-2v-.09c0-.9.7-1.6 1.5-1.6.4 0 .8.2 1.1.5A2 2 0 0020 20.5 10 10 0 0012 2z"/></svg><span>Branding &amp; Subdomain</span><span class="stbadge live">Live</span></a>
+              <a class="mega-link" href="/features/affiliate-programm"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M16 8l-8 8M8 8l8 8"/></svg><span>Affiliate-Empfehlungen</span><span class="stbadge live">Live</span></a>
+              <a class="mega-link" href="/features/push-benachrichtigungen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/></svg><span>Push-Benachrichtigungen</span><span class="stbadge live">Live</span></a>
+              <a class="mega-link" href="/features/dsgvo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg><span>DSGVO &amp; Datenschutz</span><span class="stbadge live">Live</span></a>
             </div>
           </div>
         </div>
