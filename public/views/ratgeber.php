@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Ratgeber-Seite (SSR) v2.0
+ * glulando.de — Ratgeber-Seite (SSR) v2.1
+ * v2.1 26.06.2026: + dynamischer "Das könnte dich auch interessieren"-Block
+ *       (SeoRelatedLinksService) direkt vor dem Lead-Opt-in. Verlinkt zur
+ *       LAUFZEIT die Seiten mit den wenigsten eingehenden internen Links +
+ *       die neuesten -> löst die Verwaisung neuer Ratgeber-Seiten (Crawl-Pfad
+ *       fuer Google, behebt "Gefunden, zurzeit nicht indexiert"). Fail-silent.
  * v2.0 25.05.2026: + YouTube-Embed. Wenn seo_pages.youtube_url gesetzt ist,
  *       wird das Video nach dem Artikeltext (vor dem Tool) als lazy-load
  *       iframe ausgegeben. Privacy-Mode (youtube-nocookie.com) fuer DACH-DSGVO,
@@ -138,6 +143,15 @@ if (preg_match('/## Häufige Fragen(.+)$/su', $page->content_md, $fm)) {
 
 $bodyHtml = ratgeber_md($page->content_md);
 
+// Dynamischer "Weitere Ratgeber"-Block (interne Verlinkung gegen Verwaisung).
+// Fail-silent: bei Fehler kein Block, Seite bleibt intakt.
+$relatedHtml = '';
+try {
+    $relatedHtml = \Glulando\Services\SeoRelatedLinksService::renderHtml((int)$page->id, $silo);
+} catch (\Throwable $e) {
+    error_log('[Ratgeber] Related-Links fehl p#' . ($page->id ?? '?') . ': ' . $e->getMessage());
+}
+
 // Freebie-Label fürs Formular
 $freebieIsVideo = ($page->freebie_type ?? 'pdf') === 'video_course';
 $leadHeadline   = $freebieIsVideo ? 'Hol dir den kostenlosen Videokurs' : 'Hol dir das kostenlose PDF';
@@ -265,6 +279,14 @@ require __DIR__ . '/marketing/_layout-start.php';
 .rg-authorbox .av{width:56px;height:56px;border-radius:50%;background:var(--gold);color:var(--ink);display:grid;place-items:center;font-weight:900;font-size:22px;flex-shrink:0}
 .rg-authorbox .name{font-weight:700;color:var(--ink);font-size:15px}
 .rg-authorbox .bio{font-size:13.5px;color:var(--mute);margin-top:3px;line-height:1.5}
+/* Weitere Ratgeber (dynamische interne Verlinkung gegen Verwaisung) */
+.rg-related{margin:40px 0 8px}
+.rg-related h2{font-size:1.35rem;margin:0 0 14px}
+.rg-related-list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.rg-related-list li{margin:0}
+.rg-related-list a{display:block;padding:13px 15px;background:var(--surface);border:1px solid var(--border);border-radius:12px;color:var(--ink-2);text-decoration:none;font-size:14.5px;line-height:1.4;font-weight:600;transition:border-color .15s,transform .15s}
+.rg-related-list a:hover{border-color:var(--gold);transform:translateY(-1px);color:var(--ink)}
+@media(max-width:560px){.rg-related-list{grid-template-columns:1fr}}
 /* Lead-Opt-in */
 .rg-lead{background:linear-gradient(135deg,var(--gold-bg),#fff);border:1px solid var(--gold);border-radius:var(--r);padding:28px 24px;margin:40px 0;scroll-margin-top:80px}
 .rg-lead h3{font-size:1.35rem;margin-bottom:8px}
@@ -363,6 +385,9 @@ require __DIR__ . '/marketing/_layout-start.php';
 
   <!-- Community-Feed-Preview (Social Proof -> Direkt-Registrierung), silo-aware -->
   <?php require __DIR__ . '/marketing/_community-feed.php'; ?>
+
+  <!-- Dynamische interne Verlinkung (gegen Verwaisung, Crawl-Pfad für Google) -->
+  <?= $relatedHtml ?>
 
   <!-- Lead-Opt-in (Conversion-Hebel, DOI) -->
   <section id="lead" class="rg-lead">
