@@ -1,11 +1,17 @@
 <?php
 /**
- * glulando.de — PlatformMemberAreaController v1.12 (2026-06-26)
+ * glulando.de — PlatformMemberAreaController v1.13 (2026-06-26)
  *
  * Tenant-loser Mitgliederbereich auf der Hauptdomain glulando.de fuer
  * DS24-Marktplatz-Kaeufer, die KEINE Community wollen. Konsumiert die
  * bestehenden Kurse aus `courses` (webapp_id=1) + native Module/Lektionen.
  *
+ * v1.13: + todoCreate() idempotent fuer lektion-verknuepfte To-Dos. Wird der
+ *       "Zu meinen To-Dos"-Button in einer Lektion geklickt, entsteht pro
+ *       (user, lesson_id) nur EIN To-Do — ein erneuter Klick liefert das
+ *       bestehende zurueck (Flag existing=true) statt ein Duplikat anzulegen.
+ *       Antwort enthaelt jetzt todo.id+lesson_id fuer das ?new={id}-Highlight
+ *       im Board.
  * v1.12: + Notizen pro To-Do. member_todos.note (TEXT). todoBoard() liefert
  *       note mit; todoCreate()/todoUpdate() speichern note (max 5000 Zeichen).
  *       Brueckt Lektion <-> To-Do: ein To-Do kann per course_slug/lesson_id
@@ -677,7 +683,13 @@ class PlatformMemberAreaController
         ]);
     }
 
-    /** POST /mitglied/todos — neues To-Do anlegen (JSON). */
+    /**
+     * POST /mitglied/todos — neues To-Do anlegen (JSON).
+     * v1.13: Idempotent fuer lektion-verknuepfte To-Dos. Existiert bereits ein
+     *        To-Do fuer (user, lesson_id), wird KEIN Duplikat angelegt — das
+     *        bestehende wird mit existing=true zurueckgegeben (Lektion-Button
+     *        kann mehrfach geklickt werden).
+     */
     public function todoCreate(): void
     {
         header('Content-Type: application/json; charset=utf-8');
@@ -713,6 +725,28 @@ class PlatformMemberAreaController
             }
         }
 
+        // v1.13: Idempotenz — bei lektion-verknuepftem To-Do pruefen, ob fuer
+        // (user, lesson_id) bereits eins existiert. Wenn ja: zurueckgeben.
+        if ($lessonId !== null && $lessonId > 0) {
+            $dup = $this->db->queryOne(
+                "SELECT id, title, note, status, course_slug, course_title, lesson_id
+                 FROM member_todos
+                 WHERE user_id = ? AND webapp_id = ? AND lesson_id = ? LIMIT 1",
+                [$uid, self::MASTER_WEBAPP_ID, $lessonId]
+            );
+            if ($dup) {
+                echo json_encode([
+                    'ok' => true, 'existing' => true,
+                    'todo' => [
+                        'id' => (int)$dup->id, 'title' => $dup->title, 'note' => $dup->note,
+                        'status' => $dup->status, 'course_slug' => $dup->course_slug,
+                        'course_title' => $dup->course_title, 'lesson_id' => (int)$dup->lesson_id,
+                    ],
+                ]);
+                return;
+            }
+        }
+
         $maxOrder = $this->db->queryOne(
             "SELECT COALESCE(MAX(sort_order), 0) AS m FROM member_todos WHERE user_id = ? AND status = 'offen'",
             [$uid]
@@ -727,10 +761,11 @@ class PlatformMemberAreaController
         );
 
         echo json_encode([
-            'ok' => true,
+            'ok' => true, 'existing' => false,
             'todo' => [
                 'id' => (int)$newId, 'title' => $title, 'note' => $note, 'status' => 'offen',
                 'course_slug' => $courseSlug, 'course_title' => $courseTitle,
+                'lesson_id' => ($lessonId !== null ? (int)$lessonId : null),
             ],
         ]);
     }
