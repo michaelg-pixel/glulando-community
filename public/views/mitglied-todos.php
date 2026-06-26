@@ -266,7 +266,6 @@ a{color:inherit;text-decoration:none}
           if(d&&d.ok){
             lastSaved=val;
             noteWrap.classList.add('saved');
-            toggle.firstChild&&(null);
             setTimeout(function(){noteWrap.classList.remove('saved');},1500);
           }
         }).catch(function(){noteWrap.classList.remove('saving');});
