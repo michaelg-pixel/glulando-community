@@ -1,6 +1,17 @@
 <?php
 /**
- * glulando.de — AiService v2.8
+ * glulando.de — AiService v2.9
+ * v2.9 (2026-06-26): DEFAULT_MODEL von claude-haiku-4-5 auf gpt-4o-mini
+ *                  umgestellt. Grund: Calls mit leerem Model-String (z.B.
+ *                  WinbackAutomationService, diverse Auto-Runner) fielen auf
+ *                  den hartcodierten Claude-Default zurueck. Bei leerem
+ *                  Anthropic-Guthaben scheiterte JEDER dieser Calls still
+ *                  (Fallback-Chain griff in der Praxis nicht zuverlaessig,
+ *                  da viele Aufrufer ohne expliziten Model laufen). gpt-4o-mini
+ *                  ist DSGVO-konform (OpenAI Commercial Terms / DPA) und der
+ *                  OpenAI-Key ist getestet (success). Tenants mit eigenem
+ *                  Model in webapp_ai_settings sind nicht betroffen — der
+ *                  Default greift nur, wenn KEIN Model gesetzt/uebergeben ist.
  * v2.8 (2026-05-16): FIX Gemini 2.5 Truncation — thinkingBudget explizit auf 0.
  *                  Gemini 2.5 Flash/Pro hat Thinking standardmaessig aktiv;
  *                  interne Reasoning-Tokens werden vom maxOutputTokens-Budget
@@ -34,8 +45,10 @@ class AiService
         'groq'     => 'https://api.groq.com/openai/v1/chat/completions',
     ];
 
-    // v2.7: Default-Model wenn Tenant nichts gesetzt hat — Claude statt Gemini (DSGVO)
-    private const DEFAULT_MODEL = 'claude-haiku-4-5-20251001';
+    // v2.9: Default-Model wenn Tenant/Aufrufer nichts gesetzt hat — gpt-4o-mini.
+    // DSGVO-konform (OpenAI Commercial Terms). Vorher claude-haiku, was bei
+    // leerem Anthropic-Guthaben jeden Default-Call still scheitern liess.
+    private const DEFAULT_MODEL = 'gpt-4o-mini';
 
     public function __construct()
     {
@@ -114,6 +127,13 @@ class AiService
 
     public function chat(string $systemPrompt, array $messages, string $model, int $wid, float $temp = 0.7, int $maxTokens = 1500): array
     {
+        // v2.9: leerer Model-String -> Default (gpt-4o-mini), damit Aufrufer
+        // ohne expliziten Model nicht mehr auf einen evtl. leeren Claude-Key
+        // fallen. Tenant-Settings (resolveModel) haben weiterhin Vorrang,
+        // sofern der Aufrufer sie nutzt.
+        if (trim($model) === '') {
+            $model = self::DEFAULT_MODEL;
+        }
         $model = self::migrateModelString($model);
         $keys = AiKeyResolver::resolve($wid);
         $chain = $this->buildProviderChain($model, $keys);
@@ -160,8 +180,8 @@ class AiService
         // Gemini erst danach (nur sicher wenn Tenant Paid-Tier nutzt).
         $usedTypes = array_column($chain, 'type');
         $fallbacks = [
-            ['claude',   'claude-haiku-4-5-20251001', 'claude_api_key'],
             ['openai',   'gpt-4o-mini',            'openai_api_key'],
+            ['claude',   'claude-haiku-4-5-20251001', 'claude_api_key'],
             ['deepseek', 'deepseek-chat',          'deepseek_api_key'],
             ['groq',     'llama-3.1-8b-instant',   'groq_api_key'],
             ['mistral',  'mistral-small-latest',   'mistral_api_key'],
