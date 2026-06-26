@@ -1,15 +1,18 @@
 /**
- * superadmin-member-courses.js v1.4
+ * superadmin-member-courses.js v1.5
  *
  * SuperAdmin-Tab "Mitglieder-Kurse" — Videokurse fuer den tenant-losen
  * Mitgliederbereich glulando.de/mitglied. Arbeitet auf der gelebten
  * courses-Tabelle (webapp_id=1, audience='mitglied') mit Modul-/Lektions-
  * Verwaltung + Cover-Generierung (3D-Box + KI-Hintergrund).
  *
- * v1.4: Danke-Seiten-Link zeigt jetzt die ECHTE DS24-Thank-You-URL
- *       https://glulando.de/kurs/danke/{slug} (statt /mitglied). Sie loggt den
- *       Kaeufer per Token automatisch ein, erfasst Consent (AGB/DSGVO/KI) und
- *       leitet in den Mitglieder-Kurs. Slug kommt aus courseDetail.
+ * v1.5: + "Kostenlos anbieten"-Schalter. Aktiv -> Preis=0 + kein DS24-Produkt
+ *       (Felder werden deaktiviert/geleert) -> Kurs erscheint im Mitglieder-
+ *       Kursbereich als Gratis-Kurs und ist per "Kostenlos freischalten"
+ *       sofort zugaenglich (ohne Kauf). Beim Bearbeiten wird der Schalter aus
+ *       dem gespeicherten Zustand abgeleitet (Preis 0 & kein DS24).
+ * v1.4: Danke-Seiten-Link zeigt die ECHTE DS24-Thank-You-URL
+ *       https://glulando.de/kurs/danke/{slug}. Slug kommt aus courseDetail.
  * v1.3: + KI-Inhaltstext fuer Beschreibung + Sales-Headline (POST /ai-text).
  *       + Danke-Seiten-Link mit Copy-Button, sichtbar nur beim Bearbeiten.
  * v1.2: + Cover-Generierung (3D-Box sofort / KI ~30s) mit Live-Vorschau.
@@ -27,7 +30,7 @@ async function PageSuperAdminMemberCourses(_, el) {
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;gap:8px;flex-wrap:wrap">
       <div>
         <h1 class="page-title" style="margin:0">🎓 Mitglieder-Kurse</h1>
-        <p class="text-sm text-muted" style="margin-top:4px">Kurse für deinen Mitgliederbereich <strong>glulando.de/mitglied</strong> — via Digistore24 verkaufbar.</p>
+        <p class="text-sm text-muted" style="margin-top:4px">Kurse für deinen Mitgliederbereich <strong>glulando.de/mitglied</strong> — via Digistore24 verkaufbar oder kostenlos.</p>
       </div>
       <button class="btn btn-primary" id="mc-add">+ Kurs anlegen</button>
     </div>
@@ -72,12 +75,21 @@ async function PageSuperAdminMemberCourses(_, el) {
             <div id="mc-cover-prev" style="margin-bottom:8px"></div>
             <input class="form-input" id="mc-thumb" type="url" placeholder="https://... (oder oben generieren)">
           </div>
-          <div class="form-group">
+          <div class="form-group" style="background:#f0fdf4;border:1px solid #86efac;border-radius:8px;padding:10px 12px">
+            <label style="display:flex;align-items:flex-start;gap:10px;cursor:pointer;margin:0">
+              <input type="checkbox" id="mc-free" style="width:18px;height:18px;margin-top:1px;flex-shrink:0;accent-color:#16a34a">
+              <span>
+                <strong style="font-size:13.5px">🎁 Kostenlos anbieten</strong>
+                <span style="display:block;font-size:11px;color:#15803d;margin-top:2px">Der Kurs erscheint im Mitglieder-Kursbereich und kann ohne Kauf per Klick freigeschaltet werden. Preis &amp; DS24 entfallen.</span>
+              </span>
+            </label>
+          </div>
+          <div class="form-group" id="mc-price-wrap">
             <label class="form-label">Preis (€)</label>
             <input class="form-input" id="mc-price" type="number" step="0.01" min="0" placeholder="0.00">
             <small class="text-muted" style="font-size:11px">Netto-Preis. Auf der Verkaufsseite wird "zzgl. MwSt." angezeigt.</small>
           </div>
-          <div class="form-group">
+          <div class="form-group" id="mc-ds24-wrap">
             <label class="form-label">DS24 Produkt-ID</label>
             <input class="form-input" id="mc-ds24" type="text" placeholder="z.B. 702312">
           </div>
@@ -145,10 +157,14 @@ async function PageSuperAdminMemberCourses(_, el) {
     const status = c.status === 'published'
       ? '<span class="badge badge-success">✓ Live</span>'
       : '<span class="badge badge-neutral">Entwurf</span>';
-    const ds24 = c.digistore_product_id
-      ? `<span class="badge" style="background:#f59e0b;color:#fff">DS24: ${esc(c.digistore_product_id)}</span>`
-      : '<span class="badge badge-danger">DS24 fehlt</span>';
-    const price = c.price && parseFloat(c.price) > 0 ? parseFloat(c.price).toFixed(2) + ' €' : 'Gratis';
+    const isFree = (!c.digistore_product_id || String(c.digistore_product_id).trim() === '')
+      && (!c.price || parseFloat(c.price) <= 0);
+    const ds24 = isFree
+      ? '<span class="badge" style="background:#16a34a;color:#fff">🎁 Kostenlos</span>'
+      : (c.digistore_product_id
+        ? `<span class="badge" style="background:#f59e0b;color:#fff">DS24: ${esc(c.digistore_product_id)}</span>`
+        : '<span class="badge badge-danger">DS24 fehlt</span>');
+    const price = isFree ? 'Gratis' : (c.price && parseFloat(c.price) > 0 ? parseFloat(c.price).toFixed(2) + ' €' : '—');
     const cat = c.category ? `<span class="badge">${esc(c.category)}</span>` : '';
     const thumb = c.thumbnail_url
       ? `<img src="${esc(c.thumbnail_url)}" style="width:80px;height:50px;object-fit:cover;border-radius:6px;flex-shrink:0" onerror="this.style.display='none'">`
@@ -180,7 +196,33 @@ async function PageSuperAdminMemberCourses(_, el) {
     });
     document.getElementById('mc-status').value = 'draft';
     const dl = document.getElementById('mc-danke-link'); if (dl) dl.value = '';
+    const fc = document.getElementById('mc-free'); if (fc) fc.checked = false;
+    applyFreeState();
     renderCoverPrev('');
+  }
+
+  // v1.5: Schaltet Preis-/DS24-Felder je nach "Kostenlos"-Status.
+  function applyFreeState() {
+    const free = document.getElementById('mc-free').checked;
+    const priceWrap = document.getElementById('mc-price-wrap');
+    const ds24Wrap = document.getElementById('mc-ds24-wrap');
+    const priceInp = document.getElementById('mc-price');
+    const ds24Inp = document.getElementById('mc-ds24');
+    if (free) {
+      priceInp.value = ''; ds24Inp.value = '';
+      priceInp.disabled = true; ds24Inp.disabled = true;
+      priceWrap.style.opacity = '.5'; ds24Wrap.style.opacity = '.5';
+      // Danke-Link bei Gratis-Kurs ausblenden (kein DS24-Kauf -> keine Danke-Seite noetig)
+      const dw = document.getElementById('mc-danke-wrap');
+      if (dw) dw.style.display = 'none';
+    } else {
+      priceInp.disabled = false; ds24Inp.disabled = false;
+      priceWrap.style.opacity = '1'; ds24Wrap.style.opacity = '1';
+      // Danke-Link wieder zeigen, falls ein gespeicherter Kurs bearbeitet wird
+      const dl = document.getElementById('mc-danke-link');
+      const dw = document.getElementById('mc-danke-wrap');
+      if (dw && dl && dl.value) dw.style.display = 'block';
+    }
   }
 
   function renderCoverPrev(url) {
@@ -215,23 +257,30 @@ async function PageSuperAdminMemberCourses(_, el) {
     document.getElementById('mc-price').value = c.price || '';
     document.getElementById('mc-ds24').value = c.digistore_product_id || '';
     document.getElementById('mc-status').value = c.status || 'draft';
+    // v1.5: "Kostenlos" ableiten — kein DS24 & Preis 0/leer.
+    const hasDs24 = c.digistore_product_id && String(c.digistore_product_id).trim() !== '';
+    const isFree = !hasDs24 && (!c.price || parseFloat(c.price) <= 0);
+    document.getElementById('mc-free').checked = isFree;
     // v1.4: Echte DS24-Danke-Seiten-URL aus dem Kurs-Slug bauen.
     const dl = document.getElementById('mc-danke-link');
     if (dl) dl.value = c.slug ? `https://glulando.de/kurs/danke/${c.slug}` : '';
     const dw = document.getElementById('mc-danke-wrap');
-    if (dw) dw.style.display = c.slug ? 'block' : 'none';
+    if (dw) dw.style.display = (c.slug && !isFree) ? 'block' : 'none';
+    applyFreeState();
     document.getElementById('mc-modal').classList.remove('hidden');
   }
 
   async function save() {
+    const free = document.getElementById('mc-free').checked;
     const payload = {
       title: document.getElementById('mc-title').value.trim(),
       category: document.getElementById('mc-category').value.trim(),
       description: document.getElementById('mc-description').value.trim(),
       sales_headline: document.getElementById('mc-headline').value.trim(),
       thumbnail_url: document.getElementById('mc-thumb').value.trim(),
-      price: parseFloat(document.getElementById('mc-price').value) || 0,
-      digistore_product_id: document.getElementById('mc-ds24').value.trim(),
+      // v1.5: Gratis -> Preis 0 + kein DS24-Produkt erzwingen.
+      price: free ? 0 : (parseFloat(document.getElementById('mc-price').value) || 0),
+      digistore_product_id: free ? '' : document.getElementById('mc-ds24').value.trim(),
       status: document.getElementById('mc-status').value,
     };
     if (!payload.title) { Toast.error('Titel erforderlich'); return; }
@@ -393,6 +442,7 @@ async function PageSuperAdminMemberCourses(_, el) {
   document.getElementById('mc-cover-ai').onclick = () => genCover('ai');
   document.getElementById('mc-ai-desc').onclick = (e) => genAiText('description', 'mc-description', e.currentTarget);
   document.getElementById('mc-ai-headline').onclick = (e) => genAiText('sales_headline', 'mc-headline', e.currentTarget);
+  document.getElementById('mc-free').onchange = applyFreeState;
   document.getElementById('mc-danke-copy').onclick = async () => {
     const link = document.getElementById('mc-danke-link').value;
     if (!link) { Toast.error('Bitte zuerst den Kurs speichern'); return; }
