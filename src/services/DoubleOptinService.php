@@ -1,6 +1,15 @@
 <?php
 /**
- * glulando.de — Double Opt-in Service v1.5
+ * glulando.de — Double Opt-in Service v1.6
+ * v1.6 26.06.2026: confirmToken() postet jetzt EINMALIG einen persoenlichen
+ *       KI-Begruessungs-Post (Sandra Schneider, fake_member 418) in die
+ *       Vorstellungsrunde (space 59) der Plattform-Community (webapp_id=1).
+ *       Grund: Daten zeigten, dass neue Member beim Eintritt von NICHTS
+ *       empfangen wurden (Welcome-Mail/DM/KI-Post ueber Versionen entfernt,
+ *       Welcome-Popup feuerte frontendseitig unzuverlaessig -> alle 53 hatten
+ *       member_welcome_seen=0). Der Post stellt eine konkrete Frage und
+ *       aktiviert so neue Member. Idempotent ueber metadata.welcome_for_user_id,
+ *       fail-silent. NUR webapp_id=1 (Tenant-Communities unberuehrt).
  * v1.5 16.06.2026: Tote Credits-Inserts in confirmToken() entfernt
  *       (user_credits + credit_transactions "10 Gratis-Credits"). Kein
  *       Credits-Modell mehr in Lite. Membership, members_count und
@@ -39,6 +48,12 @@ class DoubleOptinService
     public const TOKEN_TTL_HOURS = 48;
     public const RESEND_LIMIT = 3;
     public const RESEND_WINDOW_SECONDS = 3600;
+
+    // v1.6: Plattform-Community-Begruessung (nur webapp_id=1).
+    private const WELCOME_WEBAPP_ID = 1;   // eigene Insider-Community
+    private const WELCOME_SPACE_ID  = 59;  // "Vorstellungsrunde"
+    private const WELCOME_FAKE_ID   = 418; // Sandra Schneider (Gastgeberin)
+    private const WELCOME_HOST_UID  = 18;  // user_id, auf dem KI-Posts laufen
 
     public function __construct()
     {
@@ -159,6 +174,13 @@ class DoubleOptinService
         // v1.1: FIX column name admin_user_id
         $this->db->insert("INSERT INTO audit_log (admin_user_id, action, entity_type, entity_id, ip_address, created_at) VALUES (?, 'email_verified', 'user', ?, ?, NOW())", [$user->id, $user->id, $ip]);
 
+        // v1.6: Persoenlicher KI-Begruessungs-Post in der Vorstellungsrunde —
+        //       NUR Plattform-Community (webapp_id=1). Aktiviert neue Member
+        //       mit einer konkreten Frage. Idempotent + fail-silent.
+        if ($webappId === self::WELCOME_WEBAPP_ID) {
+            $this->postWelcomeGreeting((int)$user->id, (string)($user->first_name ?: ($user->name ?: '')));
+        }
+
         // v1.2: sendWelcome() entfernt — keine "10 Credits"-Mail mehr.
         //       Begruessung erfolgt durch Welcome-Post des KI-Coaches im Feed.
         //
@@ -193,6 +215,69 @@ class DoubleOptinService
         }
 
         return $user;
+    }
+
+    /**
+     * v1.6: Postet EINMALIG einen persoenlichen Begruessungs-Post der
+     * KI-Gastgeberin (Sandra Schneider) in die Vorstellungsrunde der
+     * Plattform-Community. Stellt eine konkrete Frage -> aktiviert neue
+     * Member statt stillem Eintritt. Idempotent ueber
+     * metadata.welcome_for_user_id (JSON-Extract, kein Plain-=). Fail-silent:
+     * die Verifikation darf NIE an diesem Post scheitern.
+     */
+    private function postWelcomeGreeting(int $newUserId, string $firstName): void
+    {
+        if ($newUserId <= 0) return;
+
+        try {
+            // Doppel-Post vermeiden (z.B. falls confirmToken doppelt laeuft).
+            $exists = $this->db->queryOne(
+                "SELECT id FROM posts
+                  WHERE webapp_id = ? AND space_id = ?
+                    AND JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.welcome_for_user_id')) = ?
+                  LIMIT 1",
+                [self::WELCOME_WEBAPP_ID, self::WELCOME_SPACE_ID, (string)$newUserId]
+            );
+            if ($exists) return;
+
+            $fm = $this->db->queryOne(
+                "SELECT display_name, avatar_url FROM fake_community_members WHERE id = ? AND is_active = 1",
+                [self::WELCOME_FAKE_ID]
+            );
+            if (!$fm) return; // Gastgeberin inaktiv -> still ueberspringen
+
+            $name = trim($firstName);
+            $greet = $name !== '' ? $name : 'und herzlich willkommen';
+            $content = "Hey {$greet}, schön dass du da bist! 👋\n\n"
+                     . "Ich bin Sandra aus der Community. Verrate uns gern in einem Satz: "
+                     . "Woran arbeitest du gerade – und was möchtest du hier erreichen?\n\n"
+                     . "Wir freuen uns auf dich! 🚀";
+
+            $meta = json_encode(
+                ['welcome_for_user_id' => $newUserId, 'auto' => 'welcome_greeting'],
+                JSON_UNESCAPED_UNICODE
+            );
+
+            $this->db->insert(
+                "INSERT INTO posts
+                   (webapp_id, space_id, user_id, fake_member_id, content, media_type,
+                    is_ai_generated, moderation_status, is_public, metadata,
+                    created_at, last_activity_at, display_name_override, avatar_url_override)
+                 VALUES (?, ?, ?, ?, ?, 'none', 1, 'approved', 0, ?, NOW(), NOW(), ?, ?)",
+                [
+                    self::WELCOME_WEBAPP_ID,
+                    self::WELCOME_SPACE_ID,
+                    self::WELCOME_HOST_UID,
+                    self::WELCOME_FAKE_ID,
+                    $content,
+                    $meta,
+                    $fm->display_name,
+                    $fm->avatar_url,
+                ]
+            );
+        } catch (\Throwable $e) {
+            error_log("[DoubleOptin] welcome greeting post failed u#{$newUserId}: " . $e->getMessage());
+        }
     }
 
     /**
