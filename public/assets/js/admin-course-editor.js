@@ -1,5 +1,9 @@
 /**
- * glulando — Admin Course Editor v1.5
+ * glulando — Admin Course Editor v1.6
+ * v1.6: + CTA-Buttons pro Lektion (Label + Link). Admin kann je Lektion bis zu
+ *       5 Buttons mit Beschriftung + URL anlegen. Werden als `buttons`-Array
+ *       gespeichert (course_videos.buttons, JSON) und im Player unter dem Video
+ *       angezeigt. Mobile-optimiert, additive Erweiterung des Lektions-Modals.
  * v1.5: Video-URL-Feld akzeptiert jetzt auch Bunny-Stream-Links
  *       (player.mediadelivery.net/play/{lib}/{guid}). Der Player wandelt sie
  *       automatisch in die Embed-Form um (siehe member-course-player.js v3.8).
@@ -161,10 +165,12 @@ Router.add('/admin/courses/{id}/edit', async function PageAdminCourseEditor(para
         const previewBadge = l.is_free_preview == 1 ? ' <span style="background:var(--success);color:#fff;padding:1px 6px;border-radius:8px;font-size:10px">Vorschau</span>' : '';
         const dripBadge = l.drip_days > 0 ? ` <span style="background:var(--bg-secondary);padding:1px 6px;border-radius:8px;font-size:10px">+${l.drip_days}T</span>` : '';
         const fileBadge = l.resource_id ? ' <span style="background:#dbeafe;color:#1e40af;padding:1px 6px;border-radius:8px;font-size:10px">📎 Datei</span>' : '';
+        const btnCount = Array.isArray(l.buttons) ? l.buttons.length : 0;
+        const btnBadge = btnCount > 0 ? ` <span style="background:#ede9fe;color:#6d28d9;padding:1px 6px;border-radius:8px;font-size:10px">🔗 ${btnCount} Button${btnCount > 1 ? 's' : ''}</span>` : '';
         return `<div style="display:flex;align-items:center;gap:8px;padding:8px;background:var(--bg-secondary);border-radius:6px">
             <span style="font-size:13px;color:var(--text-muted);min-width:24px">${num}.</span>
             <div style="flex:1;font-size:13px;line-height:1.3;min-width:0">
-                <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${H.esc(l.title)}${previewBadge}${dripBadge}${fileBadge}</div>
+                <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${H.esc(l.title)}${previewBadge}${dripBadge}${fileBadge}${btnBadge}</div>
                 ${l.video_url ? `<div class="text-xs text-muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">🎬 ${H.esc(l.video_url.slice(0, 50))}…</div>` : ''}
             </div>
             <button class="btn btn-ghost les-edit" data-id="${l.id}" data-module="${moduleId}" style="padding:4px 6px;font-size:11px">✏️</button>
@@ -236,11 +242,22 @@ Router.add('/admin/courses/{id}/edit', async function PageAdminCourseEditor(para
         };
     }
 
+    // v1.6: eine Button-Zeile (Label + URL) im Lektions-Modal rendern
+    function buttonRowHtml(label, url) {
+        return `<div class="lm-btn-row" style="display:flex;gap:6px;margin-bottom:6px;align-items:center">
+            <input class="form-input lm-btn-label" value="${H.esc(label || '')}" placeholder="Button-Text" maxlength="80" style="flex:1;min-width:0">
+            <input class="form-input lm-btn-url" value="${H.esc(url || '')}" placeholder="https://..." maxlength="500" style="flex:1.4;min-width:0">
+            <button type="button" class="btn btn-ghost lm-btn-del" style="padding:6px 10px;font-size:13px;flex-shrink:0">✕</button>
+        </div>`;
+    }
+
     function openLessonModal(moduleId, lesson = null) {
         const isEdit = !!lesson;
         // v1.4: aktueller Datei-Status der Lektion (resource_id + Name)
         let resId   = lesson?.resource_id ? parseInt(lesson.resource_id) : 0;
         let resName = lesson?.resource_name || '';
+        // v1.6: vorhandene Buttons (Array von {label,url})
+        const existingButtons = Array.isArray(lesson?.buttons) ? lesson.buttons : [];
 
         const m = makeModal(`
             <h3 style="margin:0 0 12px">${isEdit ? '✏️ Lektion bearbeiten' : '＋ Neue Lektion'}</h3>
@@ -253,6 +270,12 @@ Router.add('/admin/courses/{id}/edit', async function PageAdminCourseEditor(para
                 <textarea class="form-textarea" id="lm-desc" rows="3">${H.esc(lesson?.description || '')}</textarea></div>
             <div class="form-group"><label class="form-label">Thumbnail-URL</label>
                 <input class="form-input" id="lm-thumb" value="${H.esc(lesson?.thumbnail_url || '')}" placeholder="https://..."></div>
+            <div class="form-group">
+                <label class="form-label">Buttons / Links <span class="text-xs text-muted">(optional, max. 5)</span></label>
+                <div id="lm-btn-list">${existingButtons.map(b => buttonRowHtml(b.label, b.url)).join('')}</div>
+                <button type="button" id="lm-btn-add" class="btn btn-ghost" style="padding:6px 10px;font-size:12px;width:100%">＋ Button hinzufügen</button>
+                <p class="text-xs text-muted" style="margin:4px 0 0">Wird im Kurs unter dem Video angezeigt. Nur https-Links.</p>
+            </div>
             <div class="form-group">
                 <label class="form-label">Datei zum Download <span class="text-xs text-muted">(PDF, max. 20 MB — optional)</span></label>
                 <div id="lm-file-current" style="display:${resId ? 'flex' : 'none'};align-items:center;gap:8px;padding:8px 10px;background:var(--bg-secondary);border-radius:6px;margin-bottom:8px;flex-wrap:wrap">
@@ -281,6 +304,23 @@ Router.add('/admin/courses/{id}/edit', async function PageAdminCourseEditor(para
             </div>
         `);
 
+        // v1.6: Button-Zeilen verwalten (Add / Remove, max. 5)
+        const btnList = document.getElementById('lm-btn-list');
+        const addBtn  = document.getElementById('lm-btn-add');
+        const bindRemove = (row) => {
+            const del = row.querySelector('.lm-btn-del');
+            if (del) del.onclick = () => row.remove();
+        };
+        btnList.querySelectorAll('.lm-btn-row').forEach(bindRemove);
+        if (addBtn) addBtn.onclick = () => {
+            if (btnList.querySelectorAll('.lm-btn-row').length >= 5) { Toast.error('Maximal 5 Buttons'); return; }
+            const tmp = document.createElement('div');
+            tmp.innerHTML = buttonRowHtml('', '');
+            const row = tmp.firstElementChild;
+            btnList.appendChild(row);
+            bindRemove(row);
+        };
+
         // v1.4: vorhandene Datei entfernen (loescht nur die Verknuepfung an der Lektion)
         const removeBtn = document.getElementById('lm-file-remove');
         if (removeBtn) removeBtn.onclick = () => {
@@ -292,6 +332,19 @@ Router.add('/admin/courses/{id}/edit', async function PageAdminCourseEditor(para
         document.getElementById('lm-save').onclick = async () => {
             const title = document.getElementById('lm-title').value.trim();
             if (!title) { Toast.error('Titel erforderlich'); return; }
+
+            // v1.6: Buttons einsammeln + validieren
+            const buttons = [];
+            let btnError = '';
+            btnList.querySelectorAll('.lm-btn-row').forEach(row => {
+                const lbl = (row.querySelector('.lm-btn-label')?.value || '').trim();
+                const u   = (row.querySelector('.lm-btn-url')?.value || '').trim();
+                if (!lbl && !u) return; // leere Zeile ignorieren
+                if (!lbl || !u) { btnError = 'Jeder Button braucht Text und Link'; return; }
+                if (!/^https?:\/\//i.test(u)) { btnError = 'Button-Links müssen mit http(s):// beginnen'; return; }
+                buttons.push({ label: lbl.slice(0, 80), url: u.slice(0, 500) });
+            });
+            if (btnError) { Toast.error(btnError); return; }
 
             const btn = document.getElementById('lm-save');
             btn.disabled = true; btn.textContent = '⏳ Speichern...';
@@ -339,6 +392,7 @@ Router.add('/admin/courses/{id}/edit', async function PageAdminCourseEditor(para
                 is_free_preview: document.getElementById('lm-preview').checked ? 1 : 0,
                 resource_id: resId || null,
                 resource_name: resId ? resName : null,
+                buttons: buttons,
             };
             btn.textContent = '⏳ Speichern...';
             const res = isEdit
