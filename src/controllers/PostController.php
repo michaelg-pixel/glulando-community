@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Post Controller v4.19
+ * glulando.de — Post Controller v4.20
+ * v4.20 (2026-06-27): FIX notify_members Deep-Link. Fallback-Link fuer den
+ *      Broadcast war '/community/post/{id}' (SPA-Route existiert nicht ->
+ *      Benachrichtigung oeffnete den Post nie). Jetzt '/dashboard?openPost={id}'
+ *      (Handler: community-wa-open-post-from-url.js). Verknuepfte Posts
+ *      (Kurs/Webinar) nutzen weiter ihre echte Salespage-URL.
  * v4.19 (2026-06-26): + notify_members (opt-in Member-Benachrichtigung). Admin
  *      kann beim Posten festlegen, dass aktive Member eine Benachrichtigung
  *      erhalten (In-App-Notification + Web-Push via PostBroadcastService).
@@ -394,7 +399,8 @@ class PostController
         if ($isAdmin && !empty($input['notify_members'])) {
             try {
                 $urls = ($linkedType && $linkedId) ? $this->resolveSalespageUrls([(object)['linked_type' => $linkedType, 'linked_id' => $linkedId]], $webapp->id) : [];
-                $link = ($linkedType && $linkedId) ? ($urls[$linkedType . ':' . $linkedId] ?? ('/community/post/' . $postId)) : ('/community/post/' . $postId);
+                // v4.20: Fallback /dashboard?openPost={id} (existierende SPA-Route).
+                $link = ($linkedType && $linkedId) ? ($urls[$linkedType . ':' . $linkedId] ?? ('/dashboard?openPost=' . $postId)) : ('/dashboard?openPost=' . $postId);
                 $broadcast = (new PostBroadcastService())->broadcastNewPost((int)$webapp->id, (int)$postId, (int)$user->sub, $content, $link);
             } catch (\Throwable $e) { error_log('[PostController] notify_members: ' . $e->getMessage()); }
         }
