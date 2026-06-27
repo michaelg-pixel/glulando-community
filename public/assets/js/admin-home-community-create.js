@@ -1,5 +1,8 @@
 /**
- * glulando — Admin Home Community Create Modal v1.7
+ * glulando — Admin Home Community Create Modal v1.8
+ * v1.8 27.06.2026: + Zahlungsart 'yearly' (Abo jaehrl.) im Step-1-Dropdown.
+ *      Backend CommunityListController v2.14 akzeptiert payment_type='yearly'.
+ *      Step-3-Payment-Zusammenfassung zeigt jetzt auch "/ Jahr".
  * v1.7 18.05.2026: Step 3 zeigt jetzt 3 URLs bei kostenpflichtigen Communities:
  *      1) Danke-Seite (DS24 -> Danke-URL)
  *      2) IPN-URL (DS24 -> Erweitert -> IPN URL) — NEU
@@ -168,7 +171,8 @@ window.__ahcOpenCreate = function(onDone) {
                 '<div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px">Zahlungsart</label>' +
                 '<select class="form-select" id="ahcc-pay-type" style="font-size:13px">' +
                 '<option value="one_time"' + (st.paymentType==='one_time'?' selected':'') + '>Einmalig</option>' +
-                '<option value="recurring"' + (st.paymentType==='recurring'?' selected':'') + '>Abo (monatl.)</option></select></div></div>' +
+                '<option value="recurring"' + (st.paymentType==='recurring'?' selected':'') + '>Abo (monatl.)</option>' +
+                '<option value="yearly"' + (st.paymentType==='yearly'?' selected':'') + '>Abo (j\u00E4hrl.)</option></select></div></div>' +
                 '<div style="margin-top:10px"><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px">Digistore24 Produkt-ID <span style="color:#ef4444">*</span></label>' +
                 '<input class="form-input" id="ahcc-ds-id" placeholder="z.B. 123456" value="' + H.esc(st.digistoreProductId) + '" style="font-size:13px"></div>' +
                 '<div style="margin-top:8px"><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px">Stripe Price ID <span style="font-weight:400;color:var(--text-muted)">(alternativ)</span></label>' +
@@ -256,7 +260,10 @@ window.__ahcOpenCreate = function(onDone) {
                 '</div>';
 
             var parts = [];
-            if (st.price) parts.push(parseFloat(st.price).toFixed(2) + ' \u20AC ' + (st.paymentType==='recurring'?'/ Monat':'einmalig'));
+            if (st.price) {
+                var period = st.paymentType==='recurring' ? '/ Monat' : (st.paymentType==='yearly' ? '/ Jahr' : 'einmalig');
+                parts.push(parseFloat(st.price).toFixed(2) + ' \u20AC ' + period);
+            }
             if (st.digistoreProductId) parts.push('DS24: ' + st.digistoreProductId);
             if (st.stripePriceId) parts.push('Stripe: ' + st.stripePriceId);
             if (parts.length) {
