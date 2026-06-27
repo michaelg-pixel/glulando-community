@@ -1,13 +1,20 @@
 <?php
 /**
- * glulando.de — PostBroadcastService v1.0
+ * glulando.de — PostBroadcastService v1.1
+ * v1.1 (2026-06-27): Web-Push geht jetzt an Segment 'all' statt 'active'.
+ *      Vorher erreichte der Push nur Member mit Login <=7 Tage (Segment
+ *      'active') — also gerade NICHT die inaktiven Member, die ein Push
+ *      zurueckholen soll. In-App-Notification ging dagegen schon immer an
+ *      alle aktiven Member. 'all' gleicht beide Kanaele an. User-Preferences
+ *      (Trigger 'admin_pushes') werden weiterhin respektiert.
+ *
  * Benachrichtigt aktive Community-Member ueber einen neuen (Admin-)Post —
  * z.B. wenn ein Kurs in die Community gepostet wird.
  *
  * Zwei Kanaele:
  *   1. In-App-Notification (notifications-Tabelle) fuer ALLE aktiven Member
  *      der Community (ausser dem Autor selbst).
- *   2. Web-Push an die Subscriber via PushService::sendToSegment('active').
+ *   2. Web-Push an alle Subscriber via PushService::sendToSegment('all').
  *
  * Opt-in: Wird NUR aufgerufen, wenn der Admin beim Posten "Member
  * benachrichtigen" aktiviert (PostController -> notify_members=true).
@@ -66,14 +73,16 @@ class PostBroadcastService
                 }
             }
 
-            // 2) Web-Push an aktive Subscriber (respektiert User-Preferences via Trigger)
+            // 2) Web-Push an ALLE Subscriber (respektiert User-Preferences via Trigger).
+            //    v1.1: Segment 'all' statt 'active' — erreicht auch inaktive Member
+            //    (Reaktivierungs-Effekt), konsistent zur In-App-Notification oben.
             try {
                 $payload = [
                     'title' => $title,
                     'body'  => $message,
                     'url'   => $url,
                 ];
-                $res = (new PushService())->sendToSegment($webappId, $payload, 'admin_pushes', 'active');
+                $res = (new PushService())->sendToSegment($webappId, $payload, 'admin_pushes', 'all');
                 $out['pushed'] = (int)($res['sent'] ?? 0);
             } catch (\Throwable $e) {
                 error_log('[PostBroadcast] push: ' . $e->getMessage());
