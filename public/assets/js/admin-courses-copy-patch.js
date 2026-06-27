@@ -1,5 +1,5 @@
 /**
- * admin-courses-copy-patch.js v1.0  (27.06.2026)
+ * admin-courses-copy-patch.js v1.1  (27.06.2026)
  * Fuegt jeder Kurs-Karte auf /admin/courses einen "Kopieren"-Button (📋) hinzu,
  * der einen Kurs (inkl. Module + Lektionen) in eine andere Community kopiert.
  * Backend: GET /admin/courses/copy-targets, POST /admin/courses/{id}/copy
@@ -7,6 +7,10 @@
  * admin-courses.js Closure ein, sondern haengt sich per Delegation/Observer an
  * die gerenderte Kursliste (#c-list .card mit .c-edit).
  * Mobil-optimiert: Bottom-Sheet-Modal, grosse Tap-Targets.
+ *
+ * v1.1: API.request (api-resilience-patch) gibt bereits `data.data || data`
+ *       zurueck — der Server-Envelope ist also schon ausgepackt. Toast las
+ *       faelschlich r.data.lessons (immer undefined) -> jetzt r.lessons.
  */
 (function () {
     'use strict';
@@ -111,7 +115,8 @@
                 if (title) payload.title = title;
                 API.post('/admin/courses/' + courseId + '/copy', payload).then(function (r) {
                     if (r) {
-                        var n = (r.data && r.data.lessons) || 0;
+                        // v1.1: API.request hat den Envelope schon ausgepackt -> r.lessons
+                        var n = (r && r.lessons) || 0;
                         Toast.success('Kurs kopiert' + (n ? ' (' + n + ' Lektionen)' : ''));
                         m.remove();
                     } else {
