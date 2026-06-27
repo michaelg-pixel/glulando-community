@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando — Community List Controller v2.13
+ * glulando — Community List Controller v2.14
+ * v2.14 27.06.2026: Zahlungsart 'yearly' (jaehrliches Abo) zusaetzlich zu
+ *       'one_time' + 'recurring' in create() + updateVisibility() erlaubt.
+ *       DB-ENUM webapps.payment_type wurde entsprechend erweitert.
  * v2.13 16.06.2026: switchContext() erlaubt jetzt auch Membern den
  *       Community-Wechsel. Bisher durften nur superadmin/moderator wechseln —
  *       ein normaler Member bekam 403, konnte also active_webapp_id nie auf
@@ -60,6 +63,9 @@ class CommunityListController
     // 1 = michael.gluska@gmail.com, 18 = kontakt@michael-gluska.de
     private const UNLIMITED_USER_IDS = [1, 18];
 
+    // v2.14: erlaubte Zahlungsarten (DB-ENUM webapps.payment_type)
+    private const PAYMENT_TYPES = ['one_time', 'recurring', 'yearly'];
+
     public function __construct()
     {
         $this->db = Database::getInstance();
@@ -104,6 +110,12 @@ class CommunityListController
             'secret' => ['is_discoverable' => 0, 'join_type' => 'invite'],
             default  => ['is_discoverable' => 1, 'join_type' => 'free'],
         };
+    }
+
+    /** v2.14: Zahlungsart validieren (Fallback one_time) */
+    private function normPaymentType($v): string
+    {
+        return in_array($v, self::PAYMENT_TYPES, true) ? $v : 'one_time';
     }
 
     /**
@@ -270,7 +282,7 @@ class CommunityListController
             $joinPrice = isset($d['join_price_eur']) ? round((float)$d['join_price_eur'], 2) : null;
             $stripePriceId = !empty($d['stripe_price_id']) ? trim($d['stripe_price_id']) : null;
             $digistoreProductId = !empty($d['digistore_product_id']) ? trim($d['digistore_product_id']) : null;
-            $paymentType = in_array($d['payment_type'] ?? '', ['one_time','recurring']) ? $d['payment_type'] : 'one_time';
+            $paymentType = $this->normPaymentType($d['payment_type'] ?? '');
             if (empty($stripePriceId) && empty($digistoreProductId)) {
                 Response::error("F\u{00fc}r kostenpflichtige Communities ist eine Stripe-Price-ID oder Digistore24-Produkt-ID Pflicht.", 422);
                 return;
@@ -466,7 +478,7 @@ class CommunityListController
             if (isset($d['join_price_eur'])) { $newPrice = round((float)$d['join_price_eur'], 2); $updates .= ", join_price_eur = ?"; $params_arr[] = $newPrice; }
             if (!empty($d['stripe_price_id'])) { $newStripe = trim($d['stripe_price_id']); $updates .= ", stripe_price_id = ?"; $params_arr[] = $newStripe; }
             if (!empty($d['digistore_product_id'])) { $newDs24 = trim($d['digistore_product_id']); $updates .= ", digistore_product_id = ?"; $params_arr[] = $newDs24; }
-            if (isset($d['payment_type'])) { $updates .= ", payment_type = ?"; $params_arr[] = in_array($d['payment_type'], ['one_time','recurring']) ? $d['payment_type'] : 'one_time'; }
+            if (isset($d['payment_type'])) { $updates .= ", payment_type = ?"; $params_arr[] = $this->normPaymentType($d['payment_type']); }
         }
 
         $params_arr[] = $id;
