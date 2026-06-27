@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Join Page Controller v2.0.1 (LITE)
+ * glulando.de — Join Page Controller v2.0.2 (LITE)
+ * v2.0.2 27.06.2026: BUGFIX Preis-Suffix. payment_type='yearly' wurde
+ *       faelschlich als "/Monat" angezeigt (else-Zweig). Jetzt match():
+ *       one_time -> " einmalig", yearly -> "/Jahr", sonst (recurring) -> "/Monat".
  * v2.0.1 04.06.2026: Fix Fatal-Syntax in AGB-Consent-Zeile ({'.'}-Tippfehler).
  * v2.0 04.06.2026: PAID-CONSENT-GATE. Bei kostenpflichtiger Community werden
  *       vor dem DS24-Buy-Button 4 Pflicht-Einwilligungen eingeholt (AGB,
@@ -106,7 +109,12 @@ class JoinController
                 }
             }
             if ($check['price_eur'] !== null) {
-                $suffix = $check['payment_type'] === 'one_time' ? ' einmalig' : '/Monat';
+                // v2.0.2: yearly korrekt als "/Jahr" (vorher faelschlich "/Monat")
+                $suffix = match ($check['payment_type']) {
+                    'one_time' => ' einmalig',
+                    'yearly'   => '/Jahr',
+                    default    => '/Monat',
+                };
                 $priceLabel = "\u{20AC}" . number_format((float)$check['price_eur'], 2, ',', '') . $suffix;
             }
         }
