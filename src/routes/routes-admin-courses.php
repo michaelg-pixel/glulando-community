@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Admin Course Routes v1.8
+ * glulando.de — Admin Course Routes v1.9
+ * v1.9 27.06.2026: + Kurs-Kopie. GET /copy-targets (Ziel-Communities) +
+ *      POST /{id}/copy (Kurs in andere Community kopieren) via
+ *      AdminCourseController::copyTargets / copyCourse.
  * v1.8 16.06.2026: + /cover-transparentize (DS24-Variante: transparent, 500px)
  * v1.7 17.05.2026: + Billing-Endpoints (Recurring-Abo fuer Kurse/Bundles).
  *      GET/POST /{id}/billing + /bundles/{id}/billing via
@@ -32,11 +35,17 @@ return function ($router) {
         $r->post('/cover-transparentize', [CourseCoverGenController::class, 'transparentize']);
         $r->get('/cover-options',         [CourseCoverGenController::class, 'options']);
 
+        // v1.9: Kurs-Kopie — Ziel-Liste (statisch, vor wildcard-Routes)
+        $r->get('/copy-targets',     [AdminCourseController::class, 'copyTargets']);
+
         $r->get('',                  [AdminCourseController::class, 'listCourses']);
         $r->get('/{id}/detail',      [AdminCourseController::class, 'courseDetail']);
         $r->post('',                 [AdminCourseController::class, 'createCourse']);
         $r->patch('/{id}',           [AdminCourseController::class, 'updateCourse']);
         $r->delete('/{id}',          [AdminCourseController::class, 'deleteCourse']);
+
+        // v1.9: Kurs in andere Community kopieren
+        $r->post('/{id}/copy',       [AdminCourseController::class, 'copyCourse']);
 
         $r->post('/{id}/modules',    [AdminCourseController::class, 'createModule']);
         $r->patch('/modules/{id}',   [AdminCourseController::class, 'updateModule']);
