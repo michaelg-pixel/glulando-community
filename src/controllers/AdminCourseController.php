@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Admin Course Controller v1.9
+ * glulando.de — Admin Course Controller v1.10
+ * v1.10: copyCourse() setzt audience IMMER auf 'community'. Eine Kopie landet
+ *       in der Community-Kursliste der Ziel-Community. Quellkurse mit
+ *       audience='mitglied' wurden bisher 1:1 uebernommen -> Vorschau (Auge)
+ *       und Player filtern aber strikt audience='community' (MemberCourse v2.1)
+ *       -> 404 "Kurs nicht gefunden". Fix verhindert das fuer kuenftige Kopien.
  * v1.9: + copyCourse() / copyTargets(). Admin kann einen Kurs (inkl. Module +
  *       Lektionen) in eine ANDERE Community kopieren, in der er Moderator ist.
  *       Ziel-Tenant muss das video_courses-Feature besitzen. Payment-IDs
@@ -308,7 +313,11 @@ class AdminCourseController
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'none', 'draft', NOW())",
                 [
                     $targetWid,
-                    (string)($src->audience ?? 'community'),
+                    // v1.10: Kopie landet in der Community-Kursliste der Ziel-
+                    // Community -> immer 'community'. Mitglieder-Quellkurse
+                    // (audience='mitglied') wuerden sonst per Vorschau/Player
+                    // 404 ausloesen (MemberCourse v2.1 filtert community-only).
+                    'community',
                     $newTitle, $newSlug,
                     $src->description, $src->sales_headline, $src->sales_bullets,
                     $src->thumbnail_url, $src->price, $src->points_unlock_cost,
