@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — PostBroadcastService v1.1
+ * glulando.de — PostBroadcastService v1.2
+ * v1.2 (2026-06-27): FIX Push-Deep-Link. Fallback-Link war
+ *      '/community/post/{id}' — diese SPA-Route existiert NICHT, der Klick auf
+ *      die Benachrichtigung oeffnete den Post nie. Korrektes Format ist
+ *      '/dashboard?openPost={id}' (Handler: community-wa-open-post-from-url.js).
+ *      Verknuepfte Posts (Kurs/Webinar) liefern weiterhin ihre echte
+ *      Salespage-URL via $link (aus PostController) — die bleibt unangetastet.
  * v1.1 (2026-06-27): Web-Push geht jetzt an Segment 'all' statt 'active'.
  *      Vorher erreichte der Push nur Member mit Login <=7 Tage (Segment
  *      'active') — also gerade NICHT die inaktiven Member, die ein Push
@@ -48,7 +54,9 @@ class PostBroadcastService
         try {
             $title   = $this->buildTitle($webappId);
             $message = $this->buildMessage($rawContent);
-            $url     = $link ?: ('/community/post/' . $postId);
+            // v1.2: Fallback auf /dashboard?openPost={id} (existierende SPA-Route).
+            //   $link ist bei verknuepften Posts die echte Salespage-URL (bleibt).
+            $url     = $link ?: ('/dashboard?openPost=' . $postId);
 
             // 1) In-App-Notifications fuer alle aktiven Member (ausser Autor)
             $members = $this->db->query(
