@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Admin Course Controller v1.7
+ * glulando.de — Admin Course Controller v1.8
+ * v1.8: + buttons (CTA-Buttons pro Lektion: Label + Link). Spalte
+ *       course_videos.buttons (JSON) wird in courseDetail als Array
+ *       ausgeliefert und in create/updateLesson via sanitizeButtons()
+ *       gespeichert (max. 5 Buttons, nur http(s)-URLs).
  * v1.7: + Sofort-Push beim manuellen Veroeffentlichen. Wechselt der Status in
  *       updateCourse() von draft -> published, wird ContentNotificationService
  *       ::notifyNewContent() direkt mit Slug + Thumbnail aufgerufen, sodass die
@@ -117,13 +121,23 @@ class AdminCourseController
         $lessons = $this->db->query(
             "SELECT id, module_id, title, description, video_url, thumbnail_url,
                     sort_order, is_free_preview, drip_days, duration_seconds,
-                    resource_id, resource_name
+                    resource_id, resource_name, buttons
              FROM course_videos WHERE course_id = ? ORDER BY sort_order ASC, id ASC",
             [$id]
         );
 
         foreach ($modules as $m) {
             $m->lessons = array_values(array_filter($lessons, fn($l) => (int)$l->module_id === (int)$m->id));
+        }
+
+        // v1.8: buttons (JSON) zu Array dekodieren, damit der Editor sie vorbelegen kann
+        foreach ($lessons as $l) {
+            if (isset($l->buttons) && is_string($l->buttons) && $l->buttons !== '') {
+                $dec = json_decode($l->buttons, true);
+                $l->buttons = is_array($dec) ? $dec : [];
+            } else {
+                $l->buttons = [];
+            }
         }
 
         Response::success(['course' => $course, 'modules' => $modules]);
@@ -330,8 +344,8 @@ class AdminCourseController
         $id = $this->db->insert(
             "INSERT INTO course_videos
                 (course_id, module_id, title, description, video_url, thumbnail_url,
-                 sort_order, is_free_preview, drip_days, resource_id, resource_name)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                 sort_order, is_free_preview, drip_days, resource_id, resource_name, buttons)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             [(int)$mod->course_id, $moduleId, trim($in['title']),
              trim((string)($in['description'] ?? '')),
              trim((string)($in['video_url'] ?? '')),
@@ -339,7 +353,8 @@ class AdminCourseController
              $sortOrder,
              (int)(bool)($in['is_free_preview'] ?? false),
              (int)($in['drip_days'] ?? 0),
-             $resId, $resName]
+             $resId, $resName,
+             $this->sanitizeButtons($in['buttons'] ?? null)]
         );
         Response::success(['id' => $id], 'Lektion angelegt', 201);
     }
@@ -354,13 +369,14 @@ class AdminCourseController
         $in = $this->json();
         // v1.6: + module_id (Lektion per Drag&Drop in anderes Modul desselben Kurses verschieben)
         $allowed = ['title','description','video_url','thumbnail_url','sort_order',
-                    'is_free_preview','drip_days','resource_id','resource_name','module_id'];
+                    'is_free_preview','drip_days','resource_id','resource_name','module_id','buttons'];
         $set = []; $vals = [];
         foreach ($allowed as $k) {
             if (!array_key_exists($k, $in)) continue;
             $v = $in[$k];
             if (in_array($k, ['sort_order','drip_days'], true)) $v = (int)$v;
             elseif ($k === 'is_free_preview') $v = (int)(bool)$v;
+            elseif ($k === 'buttons') $v = $this->sanitizeButtons($v);
             elseif ($k === 'module_id') {
                 // v1.6: Ziel-Modul muss zum selben Kurs wie die Lektion gehoeren
                 $v = $this->validTargetModule($id, $v, $wid);
@@ -498,6 +514,39 @@ class AdminCourseController
             [$rid, $wid]
         );
         return $r ? $rid : null;
+    }
+
+    /**
+     * v1.8: Button-Liste fuer eine Lektion bereinigen.
+     * Erwartet ein Array von {label, url}. Gibt JSON-String zurueck oder null
+     * (Spalte course_videos.buttons ist JSON, NULL = keine Buttons).
+     * - max. 5 Buttons
+     * - label max. 80 Zeichen, url max. 500 Zeichen
+     * - nur http(s)-URLs werden akzeptiert
+     */
+    private function sanitizeButtons($v): ?string
+    {
+        if ($v === null || $v === '' || $v === '[]') return null;
+        if (is_string($v)) {
+            $decoded = json_decode($v, true);
+            $v = is_array($decoded) ? $decoded : [];
+        }
+        if (!is_array($v)) return null;
+
+        $out = [];
+        foreach ($v as $b) {
+            if (!is_array($b)) continue;
+            $label = trim((string)($b['label'] ?? ''));
+            $url   = trim((string)($b['url'] ?? ''));
+            if ($label === '' || $url === '') continue;
+            if (!preg_match('#^https?://#i', $url)) continue;
+            $out[] = [
+                'label' => mb_substr($label, 0, 80),
+                'url'   => mb_substr($url, 0, 500),
+            ];
+            if (count($out) >= 5) break;
+        }
+        return $out ? json_encode($out, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : null;
     }
 
     /** v1.2: ISO/HTML datetime-local Strings -> MySQL DATETIME, leer -> NULL */
