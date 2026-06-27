@@ -1,5 +1,9 @@
 /**
- * glulando — Member Course Player v3.8
+ * glulando — Member Course Player v3.9
+ *
+ * v3.9: + CTA-Buttons pro Lektion. Wenn eine Lektion `buttons` ([{label,url}])
+ *       hat, werden sie unter der Lektions-Beschreibung als anklickbare
+ *       Buttons gerendert (oeffnen in neuem Tab). Mobile-optimiert (Wrap).
  *
  * v3.8: Bunny-Stream Unterstuetzung erweitert. Bisher wurde nur die fertige
  *       Embed-URL (iframe.mediadelivery.net) erkannt. Jetzt wird auch die
@@ -210,6 +214,20 @@ async function PageCoursePlayer(params, el) {
         return '<div style="' + wrap + '"><video controls playsinline ' + (autoplay ? 'autoplay' : '') + ' style="position:absolute;inset:0;width:100%;height:100%;display:block;object-fit:cover"><source src="' + escape(url) + '"></video></div>';
     }
 
+    /* v3.9: CTA-Buttons einer Lektion rendern. Erwartet ein Array von
+       {label,url}. Nur http(s)-Links werden angezeigt (fail-safe). */
+    function renderLessonButtons(buttons) {
+        if (!Array.isArray(buttons) || !buttons.length) return '';
+        const valid = buttons.filter(b => b && b.label && b.url && /^https?:\/\//i.test(b.url));
+        if (!valid.length) return '';
+        const items = valid.map(b =>
+            '<a href="' + escape(b.url) + '" target="_blank" rel="noopener noreferrer" '
+            + 'style="display:inline-flex;align-items:center;gap:6px;padding:11px 18px;background:' + C.primary + ';color:#fff;text-decoration:none;border-radius:8px;font-size:14px;font-weight:600;line-height:1.2">'
+            + escape(b.label) + ' →</a>'
+        ).join('');
+        return '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:14px">' + items + '</div>';
+    }
+
     function lessonThumb(l, num) {
         const dur = fmtDuration(l.duration_seconds);
         const durBadge = dur ? '<span style="position:absolute;bottom:3px;right:3px;background:rgba(0,0,0,.75);color:#fff;font-size:10px;padding:1px 4px;border-radius:3px;font-weight:600">' + dur + '</span>' : '';
@@ -300,6 +318,7 @@ async function PageCoursePlayer(params, el) {
                 + '<div style="font-size:11px;color:' + C.muted + ';text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px;font-weight:600">' + escape(mod.title) + '</div>'
                 + '<h1 style="margin:0 0 12px;font-size:22px;line-height:1.3;color:' + C.text + '">' + escape(l.title) + '</h1>'
                 + (l.description ? '<div style="line-height:1.65;white-space:pre-wrap;color:' + C.text + ';font-size:14px">' + escape(l.description) + '</div>' : '')
+                + renderLessonButtons(l.buttons)
             + '</div>'
             + (hasFile ? '<a href="/resources/' + encodeURIComponent(l.resource_id) + '" target="_blank" rel="noopener" style="display:flex;align-items:center;gap:12px;padding:14px 18px;margin-top:12px;text-decoration:none;background:' + C.card + ';border:1px solid ' + C.border + ';border-radius:10px;color:' + C.text + '">'
                 + '<div style="font-size:28px">📥</div>'
