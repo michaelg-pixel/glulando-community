@@ -1,20 +1,24 @@
 /**
- * community-wa-open-post-from-url.js v1.0
+ * community-wa-open-post-from-url.js v2.0
  *
- * Liest ?openPost=NN aus der URL und oeffnet den Post-Detail (inkl. Kommentare
- * + Antwort-Feld) in der WhatsApp-Shell auf /dashboard.
+ * Liest ?openPost=NN aus der URL und scrollt im NORMALEN Community-Feed
+ * (WhatsApp-Shell auf /dashboard) zu diesem Beitrag und hebt ihn kurz hervor.
  *
- * Nutzung: Push-Notifications (CommentNotificationService / CommunityPushService)
- *          linken auf /dashboard?openPost={id} statt frueher /dashboard#post-{id}
- *          (Hash hatte keinen Handler -> Post oeffnete nie, alte Shell erschien).
+ * v2.0 (2026-06-27): Verhalten geaendert. Frueher (v1.x) oeffnete der Handler
+ *   die ISOLIERTE Post-Detailansicht (WaContent.open type:'feed'). Gewuenscht
+ *   ist stattdessen: im regulaeren Feed landen, den Ziel-Post markiert/
+ *   hervorgehoben anzeigen. Die Community oeffnet ohnehin automatisch
+ *   (autoOpenCommunity -> #wfc-cards mit Bubbles, data-post-id="{id}"). Wir
+ *   warten darauf, suchen die Karte, laden bei Bedarf "Mehr laden" nach, bis
+ *   sie da ist, scrollen hin und flashen sie kurz gelb an.
  *
- * Spiegelt das bewaehrte Muster aus community-wa-open-space-from-url.js:
- *   1) Warten bis WaDash + WaContent bereit (inkl. feed-detail-Patch)
- *   2) Warten bis autoOpenCommunity fertig (.wa-show-ct) ODER 2s Timeout
- *   3) Post via API laden -> WaContent.open({type:'feed', raw:post})
+ * Nutzung: Push-Notifications (PostBroadcastService) linken auf
+ *          /dashboard?openPost={id}.
  */
 (function(){
 'use strict';
+
+var MAX_LOADMORE = 8; // Sicherheitslimit fuer automatisches Nachladen
 
 function getParam(){
     try{
@@ -32,51 +36,75 @@ function clearParam(){
     } catch(e){}
 }
 
-function waitForReady(cb){
-    var tries = 0;
-    var iv = setInterval(function(){
-        if (typeof WaDash !== 'undefined' && WaDash.switchSection &&
-            typeof WaContent !== 'undefined' && WaContent.open &&
-            WaContent._feedDetailPatched) {
-            clearInterval(iv);
-            cb();
-            return;
-        }
-        if (++tries > 60) { clearInterval(iv); clearParam(); } // ~12s
-    }, 200);
+/* CSS fuer den Highlight-Flash einmalig injizieren (gl-Praefix). */
+function ensureCss(){
+    if (document.getElementById('gl-openpost-css')) return;
+    var s = document.createElement('style');
+    s.id = 'gl-openpost-css';
+    s.textContent =
+        '@keyframes gl-openpost-flash{0%{background:rgba(0,168,132,.20);box-shadow:0 0 0 2px #00a884}'+
+        '70%{background:rgba(0,168,132,.10);box-shadow:0 0 0 2px rgba(0,168,132,.4)}'+
+        '100%{background:transparent;box-shadow:none}}'+
+        '.gl-openpost-hl{animation:gl-openpost-flash 2.2s ease-out 1;border-radius:10px}';
+    document.head.appendChild(s);
 }
 
-function waitForInitialOpen(cb){
-    // autoOpenCommunity setzt .wa-show-ct. Falls keine Community auto-oeffnet
-    // (Edge-Case: keine Mitgliedschaft), nach 2s trotzdem weiter.
+/* Wartet, bis die Shell + der Community-Feed (#wfc-cards) bereit sind. */
+function waitForFeed(cb){
     var tries = 0;
     var iv = setInterval(function(){
         var shell = document.getElementById('wa-shell');
-        if (shell && shell.classList.contains('wa-show-ct')) {
+        var cards = document.getElementById('wfc-cards');
+        // Community offen (.wa-show-ct) UND Karten-Container vorhanden UND
+        // erste Karte bereits gerendert (Lade-Platzhalter ist dann weg).
+        if (shell && shell.classList.contains('wa-show-ct') && cards &&
+            cards.querySelector('.wfc-card')) {
             clearInterval(iv);
-            cb();
+            cb(true);
             return;
         }
-        if (++tries > 10) { clearInterval(iv); cb(); } // ~2s Timeout
+        if (++tries > 75) { clearInterval(iv); cb(false); } // ~15s
     }, 200);
 }
 
-async function openPost(pid){
-    try{
-        var r = await API.get('/posts/' + pid);
-        var post = r && r.post ? r.post : null;
-        if (!post) { clearParam(); return; }
-        var name = (post.author && post.author.name) ? post.author.name : 'Beitrag';
-        WaContent.open({ type: 'feed', name: name, raw: post });
-    } catch(e){}
-    clearParam();
+function findCard(pid){
+    var cards = document.getElementById('wfc-cards');
+    if (!cards) return null;
+    return cards.querySelector('.wfc-card[data-post-id="' + pid + '"]');
+}
+
+/* Scrollt zur Karte und hebt sie kurz hervor. */
+function highlight(card){
+    ensureCss();
+    try { card.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch(e){ card.scrollIntoView(); }
+    card.classList.remove('gl-openpost-hl');
+    // Reflow erzwingen, damit die Animation auch bei wiederholtem Lauf greift
+    void card.offsetWidth;
+    card.classList.add('gl-openpost-hl');
+    setTimeout(function(){ card.classList.remove('gl-openpost-hl'); }, 2400);
+}
+
+/* Sucht die Karte; wenn nicht da, klickt "Mehr laden" und versucht erneut. */
+function locate(pid, attempts){
+    var card = findCard(pid);
+    if (card) { highlight(card); clearParam(); return; }
+
+    if (attempts >= MAX_LOADMORE) { clearParam(); return; } // Post nicht im Feed
+
+    var lm = document.getElementById('wfc-loadmore');
+    // "done"-Variante = alle geladen, kein Nachladen mehr moeglich
+    if (!lm || lm.classList.contains('done')) { clearParam(); return; }
+
+    lm.click();
+    // Nach dem Nachladen kurz warten, dann erneut suchen.
+    setTimeout(function(){ locate(pid, attempts + 1); }, 700);
 }
 
 function run(pid){
-    waitForReady(function(){
-        waitForInitialOpen(function(){
-            setTimeout(function(){ openPost(pid); }, 250);
-        });
+    waitForFeed(function(ready){
+        if (!ready) { clearParam(); return; }
+        // kurzer Puffer, damit Bindings/Render sicher fertig sind
+        setTimeout(function(){ locate(pid, 0); }, 300);
     });
 }
 
