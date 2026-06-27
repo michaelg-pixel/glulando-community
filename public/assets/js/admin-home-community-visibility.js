@@ -1,5 +1,7 @@
 /**
- * admin-home-community-visibility.js v2.0
+ * admin-home-community-visibility.js v2.1
+ * v2.1 27.06.2026: + Zahlungsart 'yearly' (Abo jaehrl.) im Dropdown. Backend
+ *      CommunityListController v2.14 akzeptiert payment_type='yearly'.
  * v2.0 21.05.2026: + Payment-Felder bei 'paid' (Preis, Zahlungsart, DS24-
  *      Produkt-ID, Stripe-Price-ID). Aktuelle Werte werden via
  *      GET /admin/communities/{id} vorbefuellt und im PUT mitgesendet.
@@ -61,7 +63,8 @@ window.__ahcOpenVisibility = function(webappId, currentVis, subdomain, onDone) {
             '<div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px">Zahlungsart</label>' +
             '<select class="form-select" id="ahcv-ptype" style="font-size:13px">' +
             '<option value="one_time"' + (pay.payment_type==='one_time'?' selected':'') + '>Einmalig</option>' +
-            '<option value="recurring"' + (pay.payment_type==='recurring'?' selected':'') + '>Abo (monatl.)</option></select></div></div>' +
+            '<option value="recurring"' + (pay.payment_type==='recurring'?' selected':'') + '>Abo (monatl.)</option>' +
+            '<option value="yearly"' + (pay.payment_type==='yearly'?' selected':'') + '>Abo (j\u00E4hrl.)</option></select></div></div>' +
             '<div style="margin-top:10px"><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px">Digistore24 Produkt-ID <span style="color:#ef4444">*</span></label>' +
             '<input class="form-input" id="ahcv-ds24" placeholder="z.B. 123456" value="' + H.esc(pay.ds24) + '" style="font-size:13px"></div>' +
             '<div style="margin-top:8px"><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px">Stripe Price ID <span style="font-weight:400;color:var(--text-muted)">(alternativ)</span></label>' +
