@@ -1,9 +1,12 @@
 <?php
 /**
- * glulando — PaidCommunityCheckService v1.0
+ * glulando — PaidCommunityCheckService v1.1
  *
  * Single-Source-of-Truth fuer die Frage: "Ist diese Community kostenpflichtig
  * und wenn ja, welche Buy-URL/Preis/Provider?"
+ *
+ * v1.1 27.06.2026: buildPaidErrorPayload() Suffix kennt jetzt 'yearly' (/Jahr).
+ *      Vorher fiel yearly in den else-Zweig und wurde als "/Monat" angezeigt.
  *
  * Liest BEIDE Quellen:
  *   1) webapps.visibility/digistore_product_id/join_price_eur/payment_type
@@ -31,7 +34,7 @@ class PaidCommunityCheckService
      * @return array{
      *     paid: bool,
      *     price_eur: float|null,
-     *     payment_type: string,        // 'one_time' | 'recurring'
+     *     payment_type: string,        // 'one_time' | 'recurring' | 'yearly'
      *     provider: string|null,       // 'digistore24' | 'stripe' | null
      *     digistore_product_id: string|null,
      *     stripe_price_id: string|null,
@@ -131,15 +134,26 @@ class PaidCommunityCheckService
         $priceStr = $check['price_eur'] !== null
             ? number_format($check['price_eur'], 2, ',', '')
             : null;
-        $suffix = $check['payment_type'] === 'one_time' ? 'einmalig' : '/Monat';
+        // v1.1: yearly korrekt als "/Jahr" (vorher faelschlich "/Monat")
+        $pt = $check['payment_type'] ?? 'recurring';
+        $suffixDe = match ($pt) {
+            'one_time' => 'einmalig',
+            'yearly'   => '/Jahr',
+            default    => '/Monat',
+        };
+        $suffixEn = match ($pt) {
+            'one_time' => 'one-time',
+            'yearly'   => '/year',
+            default    => '/month',
+        };
 
         if ($lang === 'en') {
             $msg = $priceStr
-                ? "This community is paid (\u{20AC}{$priceStr} {$suffix}). Please complete your purchase first."
+                ? "This community is paid (\u{20AC}{$priceStr} {$suffixEn}). Please complete your purchase first."
                 : "This community is paid. Please complete your purchase first.";
         } else {
             $msg = $priceStr
-                ? "Diese Community ist kostenpflichtig (\u{20AC}{$priceStr} {$suffix}). Bitte schlie\u{00DF}e zuerst deinen Kauf \u{00FC}ber Digistore24 ab. Dein Zugang wird automatisch nach Zahlungseingang freigeschaltet."
+                ? "Diese Community ist kostenpflichtig (\u{20AC}{$priceStr} {$suffixDe}). Bitte schlie\u{00DF}e zuerst deinen Kauf \u{00FC}ber Digistore24 ab. Dein Zugang wird automatisch nach Zahlungseingang freigeschaltet."
                 : "Diese Community ist kostenpflichtig. Bitte schlie\u{00DF}e zuerst deinen Kauf \u{00FC}ber Digistore24 ab.";
         }
 
