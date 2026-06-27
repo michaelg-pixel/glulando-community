@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Admin Course Controller v1.8
+ * glulando.de — Admin Course Controller v1.9
+ * v1.9: + copyCourse() / copyTargets(). Admin kann einen Kurs (inkl. Module +
+ *       Lektionen) in eine ANDERE Community kopieren, in der er Moderator ist.
+ *       Ziel-Tenant muss das video_courses-Feature besitzen. Payment-IDs
+ *       (DS24/Stripe) werden NICHT mitkopiert (produktspezifisch), Status=draft,
+ *       resource_id der Lektionen wird auf NULL gesetzt (PDF gehoert zur Quelle).
  * v1.8: + buttons (CTA-Buttons pro Lektion: Label + Link). Spalte
  *       course_videos.buttons (JSON) wird in courseDetail als Array
  *       ausgeliefert und in create/updateLesson via sanitizeButtons()
@@ -246,6 +251,138 @@ class AdminCourseController
         if (!$this->ownsCourse($id, $wid)) { Response::error('Kurs nicht gefunden', 404); return; }
         $this->db->execute("DELETE FROM courses WHERE id = ?", [$id]);
         Response::success(null, 'Geloescht');
+    }
+
+    /**
+     * v1.9: Kurs in eine ANDERE Community kopieren (inkl. Module + Lektionen).
+     * Quelle = aktiver wid. Ziel = body.target_webapp_id.
+     * Bedingungen:
+     *  - Admin muss Moderator BEIDER Communities sein (oder superadmin).
+     *  - Ziel-Tenant muss das video_courses-Feature besitzen.
+     * Payment-IDs (DS24/Stripe) werden NICHT mitkopiert (produktspezifisch),
+     * Status = draft, resource_id der Lektionen wird auf NULL gesetzt
+     * (PDF-Resourcen gehoeren zur Quell-WebApp).
+     */
+    public function copyCourse(array $params): void
+    {
+        $this->requireFeature();
+        $srcWid = $this->wid();
+        $id     = (int)($params['id'] ?? 0);
+        if (!$this->ownsCourse($id, $srcWid)) { Response::error('Kurs nicht gefunden', 404); return; }
+
+        $in        = $this->json();
+        $targetWid = (int)($in['target_webapp_id'] ?? 0);
+        if ($targetWid <= 0)        { Response::error('Ziel-Community fehlt', 422); return; }
+        if ($targetWid === $srcWid) { Response::error('Quelle und Ziel sind identisch', 422); return; }
+
+        $userId = $this->authUserId();
+        $role   = $this->dbRole($userId);
+        $target = $this->db->queryOne("SELECT id, tenant_id, name FROM webapps WHERE id = ? AND status = 'active'", [$targetWid]);
+        if (!$target) { Response::error('Ziel-Community nicht gefunden', 404); return; }
+        if ($role !== 'superadmin') {
+            $acc = $this->db->queryOne(
+                "SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ? AND role = 'moderator'",
+                [$userId, $targetWid]
+            );
+            if (!$acc) { Response::error('Kein Zugriff auf die Ziel-Community', 403); return; }
+        }
+        if (!$this->features->hasPurchased((int)$target->tenant_id, self::FEATURE_KEY)) {
+            Response::error('Ziel-Community hat das Videokurs-Modul nicht freigeschaltet', 402);
+            return;
+        }
+
+        $src = $this->db->queryOne("SELECT * FROM courses WHERE id = ?", [$id]);
+        if (!$src) { Response::error('Kurs nicht gefunden', 404); return; }
+
+        $newTitle = trim((string)($in['title'] ?? '')) ?: ((string)$src->title . ' (Kopie)');
+        $newSlug  = $this->makeSlug($targetWid, 'courses', $newTitle);
+
+        try {
+            $this->db->beginTransaction();
+
+            $newCourseId = $this->db->insert(
+                "INSERT INTO courses
+                    (webapp_id, audience, title, slug, description, sales_headline, sales_bullets,
+                     thumbnail_url, price, points_unlock_cost, category, billing_type,
+                     payment_provider, status, created_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'none', 'draft', NOW())",
+                [
+                    $targetWid,
+                    (string)($src->audience ?? 'community'),
+                    $newTitle, $newSlug,
+                    $src->description, $src->sales_headline, $src->sales_bullets,
+                    $src->thumbnail_url, $src->price, $src->points_unlock_cost,
+                    $src->category, ($src->billing_type ?? 'one_time'),
+                ]
+            );
+
+            // Module kopieren (alte ID -> neue ID merken)
+            $mods   = $this->db->query("SELECT * FROM course_modules WHERE course_id = ? ORDER BY sort_order ASC, id ASC", [$id]);
+            $modMap = [];
+            foreach ($mods as $m) {
+                $newMid = $this->db->insert(
+                    "INSERT INTO course_modules (course_id, title, description, sort_order, drip_type, drip_days, fixed_unlock_date)
+                     VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    [$newCourseId, $m->title, $m->description, $m->sort_order, $m->drip_type, $m->drip_days, $m->fixed_unlock_date]
+                );
+                $modMap[(int)$m->id] = (int)$newMid;
+            }
+
+            // Lektionen kopieren (resource_id -> NULL, gehoert zur Quell-WebApp)
+            $lessons = $this->db->query("SELECT * FROM course_videos WHERE course_id = ? ORDER BY sort_order ASC, id ASC", [$id]);
+            $count   = 0;
+            foreach ($lessons as $l) {
+                $newMid = $modMap[(int)$l->module_id] ?? null;
+                if ($newMid === null) continue; // Lektion ohne gemapptes Modul ueberspringen
+                $this->db->insert(
+                    "INSERT INTO course_videos
+                        (course_id, module_id, title, description, video_url, thumbnail_url,
+                         sort_order, is_free_preview, drip_days, buttons)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [$newCourseId, $newMid, $l->title, $l->description, $l->video_url, $l->thumbnail_url,
+                     $l->sort_order, $l->is_free_preview, $l->drip_days, $l->buttons]
+                );
+                $count++;
+            }
+
+            $this->db->commit();
+            Response::success(
+                ['id' => $newCourseId, 'slug' => $newSlug, 'modules' => count($modMap), 'lessons' => $count],
+                'Kurs nach "' . $target->name . '" kopiert', 201
+            );
+        } catch (\Throwable $e) {
+            try { if ($this->db->getPdo()->inTransaction()) $this->db->rollBack(); } catch (\Throwable $e2) {}
+            Response::error('Kopier-Fehler: ' . $e->getMessage(), 500);
+        }
+    }
+
+    /**
+     * v1.9: Liste der Communities, in die der aktuelle Admin Kurse kopieren darf
+     * (alle Moderator-Communities ausser der aktuellen). Fuer das Kopier-Modal.
+     */
+    public function copyTargets(array $params): void
+    {
+        $this->requireFeature();
+        $srcWid = $this->wid();
+        $userId = $this->authUserId();
+        $role   = $this->dbRole($userId);
+
+        if ($role === 'superadmin') {
+            $rows = $this->db->query(
+                "SELECT id, name, emoji FROM webapps WHERE status = 'active' AND id != ? ORDER BY name ASC",
+                [$srcWid]
+            );
+        } else {
+            $rows = $this->db->query(
+                "SELECT w.id, w.name, w.emoji FROM webapps w
+                 JOIN user_community_memberships ucm ON ucm.webapp_id = w.id
+                 WHERE ucm.user_id = ? AND ucm.role = 'moderator'
+                   AND w.status = 'active' AND w.id != ?
+                 ORDER BY w.name ASC",
+                [$userId, $srcWid]
+            );
+        }
+        Response::success(['targets' => $rows ?: []]);
     }
 
     // ───────────────────────────────────────────────────────────────
@@ -630,6 +767,23 @@ class AdminCourseController
         $t = (int)($r->tenant_id ?? 0);
         if ($t <= 0) { Response::error('Tenant-Kontext fehlt', 400); exit; }
         return $t;
+    }
+
+    private function authUserId(): int
+    {
+        $u = $GLOBALS['auth_user'] ?? null;
+        if ($u) {
+            if (!empty($u->id))  return (int)$u->id;
+            if (!empty($u->sub)) return (int)$u->sub;
+        }
+        return (int)($GLOBALS['auth_user_id'] ?? 0);
+    }
+
+    private function dbRole(int $userId): string
+    {
+        if ($userId <= 0) return '';
+        $r = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$userId]);
+        return $r ? (string)($r->role ?? '') : '';
     }
 
     private function json(): array
