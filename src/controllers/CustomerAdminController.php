@@ -1,6 +1,12 @@
 <?php
 /**
  * glulando.de — KundenAdmin Controller
+ * UPDATE 27.06.2026: FIX bulkMailCreate Sofort-Versand — processCampaign()
+ *      wird jetzt SYNCHRON VOR der Response ausgefuehrt. Vorher lief der
+ *      Versand nach fastcgi_finish_request(); hinter php-fpm/Cloudflare wurde
+ *      der Worker oft recycelt, bevor auch nur ein Empfaenger geschrieben war
+ *      -> Kampagne blieb auf 'sending', 0 Empfaenger, started_at=NULL.
+ *      Batch-Limit (200) ist schnell; Folge-Batches uebernimmt der Cron.
  * UPDATE 13.06.2026: + bulkMailTest — Test-/Vorschau-Mail an EINE Adresse.
  * UPDATE 13.06.2026: + Bulk-Mail (Rundmail) — bulkMailPreview/List/Create/Cancel.
  *      Reaktivierung an alle / Werbung nur an Newsletter-Opt-in (BulkMailService).
@@ -517,6 +523,13 @@ class CustomerAdminController
      * POST /api/v1/admin/bulk-mail
      * Legt eine Kampagne an. send_now=true -> sofort 1. Batch senden;
      * sonst scheduled_at + recurrence -> Cron uebernimmt.
+     *
+     * FIX 27.06.2026: Sofort-Versand laeuft jetzt SYNCHRON VOR der Response.
+     * Der alte fastcgi_finish_request()-Pfad fuehrte dazu, dass der Versand
+     * abbrach, bevor Empfaenger geschrieben wurden (Worker-Recycling hinter
+     * php-fpm/Cloudflare) -> Kampagne blieb auf 'sending' mit 0 Empfaengern.
+     * Ein voller Batch (<=200) ist mit ~120ms/Mail in wenigen Sekunden durch;
+     * groessere Verteiler verarbeitet der stuendliche Cron weiter.
      */
     public function bulkMailCreate(): void
     {
@@ -569,16 +582,30 @@ class CustomerAdminController
 
         $this->logAudit('bulk_mail_created', 'bulk_mail_campaigns', null, json_encode(['type' => $type, 'recipients' => $count, 'status' => $status]));
 
-        // Sofort-Versand: ersten Batch direkt verarbeiten (fire-and-forget nach Response).
+        // Sofort-Versand: ersten Batch SYNCHRON verarbeiten, DANN antworten.
+        // Wichtig: nicht nach fastcgi_finish_request() — der Worker koennte
+        // davor beendet werden und der Versand nie laufen.
         if ($sendNow) {
-            if (function_exists('fastcgi_finish_request')) {
-                Response::success(['id' => $id, 'recipients' => $count, 'status' => 'sending'], 'Versand gestartet — die Mails gehen jetzt raus.', 201);
-                @fastcgi_finish_request();
-                try { (new BulkMailService())->processCampaign((int)$id); } catch (\Throwable $e) { error_log("[BulkMail] immediate send failed c#{$id}: " . $e->getMessage()); }
-                return;
+            $sent = 0; $failed = 0; $done = false;
+            try {
+                $stats = (new BulkMailService())->processCampaign((int)$id);
+                $sent   = (int)($stats['sent'] ?? 0);
+                $failed = (int)($stats['failed'] ?? 0);
+                $done   = (bool)($stats['done'] ?? false);
+            } catch (\Throwable $e) {
+                error_log("[BulkMail] immediate send failed c#{$id}: " . $e->getMessage());
             }
-            try { $stats = (new BulkMailService())->processCampaign((int)$id); } catch (\Throwable $e) { error_log("[BulkMail] immediate send failed c#{$id}: " . $e->getMessage()); $stats = ['sent'=>0]; }
-            Response::success(['id' => $id, 'recipients' => $count, 'sent' => $stats['sent'] ?? 0, 'status' => 'sending'], 'Versand gestartet.', 201);
+
+            // Folge-Batches (grosse Verteiler) erledigt der stuendliche Cron,
+            // solange die Kampagne noch auf 'sending' steht.
+            $msg = $done
+                ? "Versand abgeschlossen — {$sent} Mails verschickt" . ($failed > 0 ? ", {$failed} fehlgeschlagen." : ".")
+                : "Versand gestartet — {$sent} Mails verschickt, der Rest folgt automatisch.";
+            Response::success([
+                'id' => $id, 'recipients' => $count,
+                'sent' => $sent, 'failed' => $failed,
+                'status' => $done ? 'sent' : 'sending',
+            ], $msg, 201);
             return;
         }
 
