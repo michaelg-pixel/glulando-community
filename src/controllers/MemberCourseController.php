@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — Member Course Controller v2.0
+ * glulando.de — Member Course Controller v2.1
+ * v2.1 27.06.2026: AUDIENCE-FIX. Kurse mit audience='mitglied' (tenant-loser
+ *       /mitglied-Bereich, physisch auf webapp_id=1) erschienen faelschlich in
+ *       der Community-Kursliste von community.glulando.de. Alle oeffentlichen
+ *       Lese-Pfade (listCourses, getCourse, getPlayer, resolveCourseWid)
+ *       filtern jetzt strikt auf audience='community'. Mitglieder-Kurse sind
+ *       damit ausschliesslich ueber /mitglied erreichbar. Additiv, fail-safe.
  * v2.0 16.06.2026: CROSS-COMMUNITY-KURS-FIX. Nach dem Member-Context-Switch
  *       (active_webapp_id, AuthMiddleware v2.6) zeigt $GLOBALS['webapp_id'] auf
  *       die zuletzt geoeffnete Community. Kurse einer ANDEREN eigenen Community
@@ -58,6 +64,8 @@ class MemberCourseController
         //  - Kurs NICHT in wp_plugins.linked_course_id referenziert  -> fuer alle
         //  - Kurs referenziert + User hat aktive Lizenz dafuer        -> sichtbar
         //  - Kurs referenziert + keine Lizenz                         -> ausgeblendet
+        // v2.1: NUR audience='community' — Mitglieder-Kurse (audience='mitglied',
+        //       physisch auf webapp_id=1) gehoeren ausschliesslich nach /mitglied.
         $courses = $this->db->query(
             "SELECT c.id, c.title, c.slug, c.description, c.sales_headline,
                     c.thumbnail_url, c.price, c.points_unlock_cost, c.digistore_product_id,
@@ -67,7 +75,7 @@ class MemberCourseController
                     (SELECT id FROM course_enrollments
                      WHERE course_id = c.id AND user_id = ? AND status = 'active' LIMIT 1) AS enrollment_id
              FROM courses c
-             WHERE c.webapp_id = ? AND c.status = 'published'
+             WHERE c.webapp_id = ? AND c.status = 'published' AND c.audience = 'community'
                AND (
                      c.id NOT IN (
                          SELECT linked_course_id FROM wp_plugins
@@ -113,11 +121,13 @@ class MemberCourseController
         // Member-Context-Switch.
         $wid  = $this->resolveCourseWid($slug, $uid);
 
+        // v2.1: NUR Community-Kurse — Mitglieder-Kurse hier unsichtbar.
         $course = $this->db->queryOne(
             "SELECT id, title, slug, description, sales_headline, sales_bullets,
                     thumbnail_url, price, points_unlock_cost, digistore_product_id,
                     ds24_thankyou_url, created_at
-             FROM courses WHERE webapp_id = ? AND slug = ? AND status = 'published'",
+             FROM courses WHERE webapp_id = ? AND slug = ? AND status = 'published'
+               AND audience = 'community'",
             [$wid, $slug]
         );
         if (!$course) { Response::error('Kurs nicht gefunden', 404); return; }
@@ -173,9 +183,11 @@ class MemberCourseController
         // v2.0: siehe getCourse() — Slug ueber eigene Communities aufloesen.
         $wid  = $this->resolveCourseWid($slug, $uid);
 
+        // v2.1: NUR Community-Kurse.
         $course = $this->db->queryOne(
             "SELECT id, title, slug, description, thumbnail_url
-             FROM courses WHERE webapp_id = ? AND slug = ? AND status = 'published'",
+             FROM courses WHERE webapp_id = ? AND slug = ? AND status = 'published'
+               AND audience = 'community'",
             [$wid, $slug]
         );
         if (!$course) { Response::error('Kurs nicht gefunden', 404); return; }
@@ -369,6 +381,8 @@ class MemberCourseController
      *   2. Falls der Slug dort nicht als published existiert: in den UEBRIGEN
      *      Communities des Users suchen (user_community_memberships), neueste
      *      Membership zuerst. Nur eigene Memberships -> kein Fremdzugriff.
+     * v2.1: Beide Lookups strikt audience='community' — Mitglieder-Kurse
+     *       werden nie ueber den Community-Pfad aufgeloest.
      * Liefert immer eine int-webapp_id zurueck (Default = aktive Webapp), damit
      * der nachgelagerte Kurs-Lookup unveraendert weiterlaeuft (404 bleibt 404,
      * wenn der Slug nirgends in eigenen Communities existiert).
@@ -384,7 +398,8 @@ class MemberCourseController
             // 1) In aktiver Webapp vorhanden? -> nichts aendern.
             $here = $this->db->queryOne(
                 "SELECT 1 AS ok FROM courses
-                  WHERE webapp_id = ? AND slug = ? AND status = 'published' LIMIT 1",
+                  WHERE webapp_id = ? AND slug = ? AND status = 'published'
+                    AND audience = 'community' LIMIT 1",
                 [$active, $slug]
             );
             if ($here) return $active;
@@ -396,7 +411,7 @@ class MemberCourseController
             if ($this->isAdmin()) {
                 $row = $this->db->queryOne(
                     "SELECT webapp_id FROM courses
-                      WHERE slug = ? AND status = 'published'
+                      WHERE slug = ? AND status = 'published' AND audience = 'community'
                       ORDER BY (webapp_id = ?) DESC, id DESC LIMIT 1",
                     [$slug, $active]
                 );
@@ -408,7 +423,7 @@ class MemberCourseController
                    FROM courses c
                    JOIN user_community_memberships ucm
                      ON ucm.webapp_id = c.webapp_id AND ucm.user_id = ?
-                  WHERE c.slug = ? AND c.status = 'published'
+                  WHERE c.slug = ? AND c.status = 'published' AND c.audience = 'community'
                   ORDER BY ucm.joined_at DESC, c.id DESC
                   LIMIT 1",
                 [$uid, $slug]
