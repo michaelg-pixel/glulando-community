@@ -1,6 +1,14 @@
 <?php
 /**
- * glulando.de — Member Course Controller v2.2
+ * glulando.de — Member Course Controller v2.3
+ * v2.3 27.06.2026: + previews (ALLE Vorschau-Lektionen) in getCourse(). Bisher
+ *       lieferte getCourse() nur EINE Vorschau-Lektion (preview, LIMIT 1) und
+ *       die Sales-View rendert sie gar nicht -> das "Kostenlose Vorschau"-
+ *       Haekchen im Editor blieb wirkungslos. getCourse() liefert jetzt
+ *       zusaetzlich ein previews-Array [{id,title,video_url,thumbnail_url,
+ *       module_title}] aller is_free_preview=1-Lektionen, sortiert nach Modul-
+ *       und Lektions-Reihenfolge. preview (Einzel) bleibt rueckwaertskompatibel.
+ *       Additiv, fail-safe.
  * v2.2 27.06.2026: + buttons (CTA-Buttons pro Lektion) im Player. getPlayer()
  *       liefert v.buttons (JSON) mit und dekodiert es zu einem Array
  *       [{label,url}], damit der Player sie unter dem Video rendern kann.
@@ -165,18 +173,29 @@ class MemberCourseController
             [$course->id]
         );
 
-        $preview = $this->db->queryOne(
-            "SELECT v.id, v.title, v.video_url, v.thumbnail_url
-             FROM course_videos v JOIN course_modules m ON m.id = v.module_id
+        // v2.3: ALLE Vorschau-Lektionen (is_free_preview=1, mit Video) — fuer
+        // die oeffentliche Sales-View. Nur Lektionen mit Video-URL, damit kein
+        // leerer Vorschau-Eintrag entsteht. Sortiert nach Modul- + Lektions-
+        // Reihenfolge. module_title fuer Gruppierung im Frontend.
+        $previews = $this->db->query(
+            "SELECT v.id, v.title, v.video_url, v.thumbnail_url, v.duration_seconds,
+                    m.title AS module_title
+             FROM course_videos v
+             JOIN course_modules m ON m.id = v.module_id
              WHERE v.course_id = ? AND v.is_free_preview = 1
-             ORDER BY m.sort_order ASC, v.sort_order ASC LIMIT 1",
+               AND v.video_url IS NOT NULL AND v.video_url <> ''
+             ORDER BY m.sort_order ASC, v.sort_order ASC, v.id ASC",
             [$course->id]
         );
 
+        // v2.3: preview (Einzel) bleibt rueckwaertskompatibel = erste Vorschau.
+        $preview = $previews[0] ?? null;
+
         Response::success([
-            'course'  => $course,
-            'modules' => $modules,
-            'preview' => $preview,
+            'course'   => $course,
+            'modules'  => $modules,
+            'preview'  => $preview,
+            'previews' => $previews ?: [],
         ]);
     }
 
