@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Member Course Controller v2.1
+ * glulando.de — Member Course Controller v2.2
+ * v2.2 27.06.2026: + buttons (CTA-Buttons pro Lektion) im Player. getPlayer()
+ *       liefert v.buttons (JSON) mit und dekodiert es zu einem Array
+ *       [{label,url}], damit der Player sie unter dem Video rendern kann.
+ *       Additiv, fail-safe.
  * v2.1 27.06.2026: AUDIENCE-FIX. Kurse mit audience='mitglied' (tenant-loser
  *       /mitglied-Bereich, physisch auf webapp_id=1) erschienen faelschlich in
  *       der Community-Kursliste von community.glulando.de. Alle oeffentlichen
@@ -224,10 +228,11 @@ class MemberCourseController
         // v1.3: COLLATE-Fix — video_id ist utf8mb4_general_ci, CAST liefert
         //       sonst utf8mb4_0900_ai_ci -> Illegal mix of collations
         // v1.5: + resource_id/resource_name (Datei-Download je Lektion)
+        // v2.2: + buttons (CTA-Buttons pro Lektion)
         $lessons = $this->db->query(
             "SELECT v.id, v.module_id, v.title, v.description, v.video_url,
                     v.thumbnail_url, v.sort_order, v.is_free_preview, v.drip_days,
-                    v.duration_seconds, v.resource_id, v.resource_name,
+                    v.duration_seconds, v.resource_id, v.resource_name, v.buttons,
                     (SELECT 1 FROM course_progress
                      WHERE video_id = CAST(v.id AS CHAR) COLLATE utf8mb4_general_ci
                        AND user_id = ? AND course_id = ? AND completed = 1 LIMIT 1) AS completed
@@ -235,6 +240,16 @@ class MemberCourseController
              WHERE v.course_id = ? ORDER BY v.sort_order ASC, v.id ASC",
             [$uid, $course->id, $course->id]
         );
+
+        // v2.2: buttons (JSON) zu Array dekodieren. Fail-safe -> leeres Array.
+        foreach ($lessons as $l) {
+            if (isset($l->buttons) && is_string($l->buttons) && $l->buttons !== '') {
+                $dec = json_decode($l->buttons, true);
+                $l->buttons = is_array($dec) ? $dec : [];
+            } else {
+                $l->buttons = [];
+            }
+        }
 
         // v1.4: Bei Admin-Vorschau enrolledAt weit in der Vergangenheit ->
         //       alle Module sofort entsperrt.
