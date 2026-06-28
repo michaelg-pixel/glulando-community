@@ -1,11 +1,17 @@
 <?php
 /**
- * glulando.de — DS24 Sales-Page Fetcher v1.2 (LITE Phase 3.1)
+ * glulando.de — DS24 Sales-Page Fetcher v1.3 (LITE Phase 3.6)
  *
  * Parst DS24-Promolinks und holt Produkt-Daten aus der oeffentlichen
  * Sales-Page via Open Graph Tags. Funktioniert wie ein Link-Preview
  * (WhatsApp, Slack, Twitter etc.) — keine API noetig, kein Scraping.
  *
+ * v1.3: + Amazon-Partnerprogramm-Links. Der Admin fuegt seinen fertigen
+ *       Amazon-Partnerlink (Tracking-Tag ?tag=... bereits enthalten) ein.
+ *       Wir speichern ihn 1:1 (kein Link-Bauen, kein Tag-Anhaengen) und
+ *       ziehen Titel/Bild/Preis ueber die bestehende fetchUrl()-OG-Extraktion.
+ *       Pseudo-Produkt-ID: az_{8-hex} (analog cd_ bei Custom-Domain).
+ *       Erkannte Domains: amazon.de/.com/.co.uk/.fr/.it/.es/.nl + amzn.to/eu.
  * v1.2: + Bild-Fallback. Wenn og:image fehlt (viele WP-Salespages haben keins),
  *       wird twitter:image bzw. das erste echte Inhaltsbild aus dem HTML gezogen
  *       (data:-Platzhalter, Icons/Logos werden uebersprungen). Relative URLs werden
@@ -25,6 +31,8 @@
  *   https://www.checkout-ds24.com/content/685858/20581/lars-fit
  *   https://meine-domain.de/?page_id=8273#aff=fmd2039        (v1.1)
  *   https://meine-domain.de/kurs/?aff=fmd2039                (v1.1)
+ *   https://www.amazon.de/dp/B0XXXX?tag=meintag-21           (v1.3)
+ *   https://amzn.to/3xYzAbc                                  (v1.3)
  *
  * Returns:
  *   ['product_id' => '685858', 'affiliate_id' => 'lars-fit',
@@ -49,18 +57,19 @@ class Ds24SalesPageFetcher
     {
         $parsed = self::parsePromolink($promolink);
         if (!$parsed) {
-            throw new \InvalidArgumentException('Kein gueltiger DS24-Promolink. Erwartet: digistore24.com/redir/{produkt-id}/{affiliate-id}/ oder eine Sales-Page mit #aff=...');
+            throw new \InvalidArgumentException('Kein gueltiger DS24-Promolink. Erwartet: digistore24.com/redir/{produkt-id}/{affiliate-id}/, eine Sales-Page mit #aff=... oder ein Amazon-Partnerlink.');
         }
 
+        // v1.3: Amazon → Original-URL direkt fetchen (Link 1:1, Tag bleibt drin)
         // v1.1: Custom-Domain → Original-URL direkt fetchen
-        if (!empty($parsed['is_custom_domain'])) {
+        if (!empty($parsed['is_amazon']) || !empty($parsed['is_custom_domain'])) {
             $pageData = $this->fetchUrl($parsed['sales_page_source']);
         } else {
             $pageData = $this->fetchSalesPage($parsed['product_id']);
         }
 
         // Interne Hilfsfelder nicht nach aussen geben
-        unset($parsed['is_custom_domain'], $parsed['sales_page_source']);
+        unset($parsed['is_custom_domain'], $parsed['is_amazon'], $parsed['sales_page_source']);
         return array_merge($parsed, $pageData);
     }
 
@@ -88,7 +97,19 @@ class Ds24SalesPageFetcher
             }
         }
 
-        // 2) v1.1: Custom-Domain-Sales-Page mit #aff= oder ?aff=
+        // 2) v1.3: Amazon-Partnerlink (Tracking-Tag steckt bereits in der URL).
+        //    Wir speichern 1:1 und ueberschreiben NICHTS.
+        if (self::isAmazonUrl($url)) {
+            return [
+                'product_id'        => self::deriveAmazonProductId($url),
+                'affiliate_id'      => self::extractAmazonTag($url) ?? 'amazon',
+                'promolink_url'     => $url,            // Original-Link 1:1 speichern
+                'is_amazon'         => true,
+                'sales_page_source' => $url,           // Amazon braucht volle URL inkl. Tag
+            ];
+        }
+
+        // 3) v1.1: Custom-Domain-Sales-Page mit #aff= oder ?aff=
         $aff = self::extractAffParam($url);
         if ($aff !== null && preg_match('#^https?://#i', $url)) {
             return [
@@ -101,6 +122,47 @@ class Ds24SalesPageFetcher
         }
 
         return null;
+    }
+
+    /**
+     * v1.3: Erkennt Amazon-Produkt- und Kurzlinks.
+     * Amazon-Marktplaetze (DACH-Fokus + gaengige EU) und amzn.to/amzn.eu.
+     */
+    private static function isAmazonUrl(string $url): bool
+    {
+        if (!preg_match('#^https?://#i', $url)) return false;
+        return (bool)preg_match(
+            '#^https?://([a-z0-9-]+\.)?(amazon\.(de|com|co\.uk|fr|it|es|nl|se|pl|com\.be)|amzn\.(to|eu))/#i',
+            $url
+        );
+    }
+
+    /**
+     * v1.3: Zieht das Amazon-Tracking-Tag (?tag=... / &tag=...). Optional —
+     * bei Kurzlinks (amzn.to) ist es nicht sichtbar, dann null.
+     */
+    private static function extractAmazonTag(string $url): ?string
+    {
+        if (preg_match('/[?&]tag=([a-zA-Z0-9_.\-]+)/i', $url, $m)) {
+            return $m[1];
+        }
+        return null;
+    }
+
+    /**
+     * v1.3: Deterministische Pseudo-Produkt-ID fuer Amazon.
+     * Bevorzugt die ASIN (stabil pro Produkt), sonst Hash der URL ohne Query.
+     * Format: az_{...} → erfuellt ^[a-zA-Z0-9_-]{1,50}$
+     */
+    private static function deriveAmazonProductId(string $url): string
+    {
+        // ASIN aus /dp/ASIN, /gp/product/ASIN oder /product/ASIN
+        if (preg_match('#/(?:dp|gp/product|product)/([A-Z0-9]{10})#i', $url, $m)) {
+            return 'az_' . strtoupper($m[1]);
+        }
+        // Fallback (z.B. amzn.to-Kurzlink): Hash der URL ohne Query/Fragment
+        $base = preg_replace('/[?#].*$/', '', $url);
+        return 'az_' . substr(sha1($base), 0, 8);
     }
 
     /**
