@@ -1,7 +1,10 @@
 <?php
 /**
- * glulando.de — Affiliate Recommendation Hook v1.1 (LITE Phase 3.2)
+ * glulando.de — Affiliate Recommendation Hook v1.2 (LITE Phase 3.6)
  *
+ * v1.2: + Amazon. pickWeightedProduct() beruecksichtigt jetzt source IN
+ *       ('digistore24','amazon') — KI-Experten-Posts koennen damit auch
+ *       Amazon-Partnerprodukte organisch erwaehnen (identisch zu DS24).
  * v1.1: + AiSellingComplianceGuard.
  *       Bevor ein Affiliate-Block in einen KI-Prompt injiziert wird,
  *       prueft der Guard ob der Tenant explizites Opt-in hat. Default
@@ -87,7 +90,7 @@ class AffiliateRecommendationHook
             "SELECT id, name, ai_pitch_hint, affiliate_promo_url, price_eur, priority
              FROM product_catalog
              WHERE webapp_id = ?
-               AND source = 'digistore24'
+               AND source IN ('digistore24','amazon')
                AND category = 'affiliate'
                AND active = 1
                AND ai_pitch_hint IS NOT NULL
