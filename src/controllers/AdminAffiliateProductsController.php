@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Admin Affiliate Products Controller v1.6 (LITE Phase 3.6)
+ * glulando.de — Admin Affiliate Products Controller v1.7 (LITE Phase 3.6)
+ * v1.7: + KI-Vorschlag-Modus im preview-Endpoint. Wenn 'manual_name' gesendet
+ *       wird, erzeugt die KI Pitch + Beschreibung allein aus dem eingegebenen
+ *       Namen (ohne Sales-Page-Fetch). Loest das Problem, dass Amazon-Kurzlinks
+ *       (amzn.eu) serverseitig oft gar keine Produktdaten liefern — der Admin
+ *       tippt den Namen ein und laesst die KI den Rest generieren.
  * v1.6: + Amazon-Partnerprogramm. Neben DS24- und Custom-Domain-Links kann der
  *       Admin jetzt einen fertigen Amazon-Partnerlink (Tracking-Tag bereits drin)
  *       einfuegen. Der Link wird 1:1 gespeichert (source='amazon'), KEINE DS24-ID
@@ -55,6 +60,31 @@ class AdminAffiliateProductsController
     public function preview(array $params): void
     {
         $input = $this->getJsonInput();
+        $wid = (int)($GLOBALS['webapp_id'] ?? 0);
+
+        // v1.7: KI-Vorschlag-Modus. Wenn der Admin einen Produktnamen manuell
+        // eingegeben hat (z.B. bei Amazon-Kurzlinks, die Amazon nicht ausliefert),
+        // erzeugt die KI Pitch + Beschreibung allein aus Name/Beschreibung —
+        // OHNE erneuten Sales-Page-Fetch. Liefert nur das angereicherte Ergebnis.
+        $manualName = trim((string)($input['manual_name'] ?? ''));
+        if ($manualName !== '') {
+            $data = [
+                'name'        => $manualName,
+                'description' => trim((string)($input['manual_description'] ?? '')),
+            ];
+            if ($wid > 0) {
+                $data = $this->enricher->enrich($data, $wid);
+                if (!empty($data['description_improved'])) {
+                    $data['description'] = $data['description_improved'];
+                }
+            }
+            Response::success([
+                'ai_pitch_hint' => (string)($data['ai_pitch_hint'] ?? ''),
+                'description'   => (string)($data['description'] ?? ''),
+                'ai_enriched'   => !empty($data['ai_enriched']),
+            ]);
+        }
+
         $promolink = trim((string)($input['promolink'] ?? ''));
         if ($promolink === '') Response::error('Promolink erforderlich', 422);
 
@@ -67,7 +97,6 @@ class AdminAffiliateProductsController
             Response::error('Sales-Page konnte nicht geladen werden — bitte Daten manuell eingeben', 502);
         }
 
-        $wid = (int)($GLOBALS['webapp_id'] ?? 0);
         if ($wid > 0) {
             $data = $this->enricher->enrich($data, $wid);
             if (!empty($data['description_improved'])) {
