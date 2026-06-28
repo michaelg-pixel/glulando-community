@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — Admin Affiliate Products Controller v1.5 (LITE Phase 3.5)
+ * glulando.de — Admin Affiliate Products Controller v1.6 (LITE Phase 3.6)
+ * v1.6: + Amazon-Partnerprogramm. Neben DS24- und Custom-Domain-Links kann der
+ *       Admin jetzt einen fertigen Amazon-Partnerlink (Tracking-Tag bereits drin)
+ *       einfuegen. Der Link wird 1:1 gespeichert (source='amazon'), KEINE DS24-ID
+ *       noetig. Erkennung ueber Pseudo-ID-Praefix 'az_' (vom Fetcher vergeben).
+ *       Alle SELECT/Dubletten-Checks beruecksichtigen jetzt source IN (ds24,amazon).
+ *       list() liefert zusaetzlich die source-Spalte fuer das Frontend-Label.
  * v1.5: + Custom-Domain-Promolinks (eigene Sales-Page + #aff=). Bei diesen Links
  *       gibt es keine DS24-Redir-URL — der Original-Link wird 1:1 gespeichert
  *       (serverseitig via parsePromolink revalidiert, kein Einschleusen moeglich).
@@ -32,6 +38,9 @@ use Glulando\Services\AffiliateAiEnricher;
 
 class AdminAffiliateProductsController
 {
+    /** v1.6: Quellen die auf dieser Seite verwaltet werden (DS24 + Amazon). */
+    private const SOURCES = ['digistore24', 'amazon'];
+
     private Database $db;
     private Ds24SalesPageFetcher $fetcher;
     private AffiliateAiEnricher $enricher;
@@ -66,13 +75,17 @@ class AdminAffiliateProductsController
             }
         }
 
-        // v1.5: Bei klassischen DS24-Links wird der Link mit DER Tenant-ID gebaut.
-        // Bei Custom-Domain-Links bleibt die im Link enthaltene Affiliate-ID erhalten
-        // (Original-Link 1:1) — wir ueberschreiben sie NICHT.
-        $isCustom = self::isCustomDomainParsed($data);
+        // v1.6: source bestimmen (amazon | custom-domain | digistore24) anhand Pseudo-ID.
+        $source = self::detectSource($data);
+        $data['source'] = $source;
+
+        // v1.5/1.6: Bei klassischen DS24-Links wird der Link mit DER Tenant-ID gebaut.
+        // Bei Custom-Domain- UND Amazon-Links bleibt der Original-Link 1:1 erhalten
+        // (Affiliate-Tag steckt schon drin) — wir ueberschreiben NICHTS.
+        $isOriginalLink = ($source !== 'digistore24');
         $tenantDs24 = $this->getTenantDs24Id();
         $warning = null;
-        if (!$isCustom && $tenantDs24 && !empty($data['affiliate_id']) && strcasecmp($tenantDs24, $data['affiliate_id']) !== 0) {
+        if (!$isOriginalLink && $tenantDs24 && !empty($data['affiliate_id']) && strcasecmp($tenantDs24, $data['affiliate_id']) !== 0) {
             $warning = "Achtung: Promolink enthaelt Affiliate-ID '{$data['affiliate_id']}', deine hinterlegte ID ist '{$tenantDs24}'. Wir speichern den Link mit DEINER ID.";
             $data['affiliate_id'] = $tenantDs24;
             $data['promolink_url'] = Ds24SalesPageFetcher::buildPromolink($data['product_id'], $tenantDs24);
@@ -81,7 +94,8 @@ class AdminAffiliateProductsController
         $existing = null;
         if ($wid > 0) {
             $existing = $this->db->queryOne(
-                "SELECT id, name FROM product_catalog WHERE webapp_id = ? AND source = 'digistore24' AND ref_digistore_product_id = ?",
+                "SELECT id, name FROM product_catalog
+                 WHERE webapp_id = ? AND source IN ('digistore24','amazon') AND ref_digistore_product_id = ?",
                 [$wid, $data['product_id']]
             );
         }
@@ -101,9 +115,9 @@ class AdminAffiliateProductsController
         $rows = $this->db->query(
             "SELECT id, name, description, image_url, price_eur, commission_percent,
                     affiliate_promo_url, ai_pitch_hint, priority, active, ref_digistore_product_id,
-                    valid_until, featured_until, created_at
+                    source, valid_until, featured_until, created_at
              FROM product_catalog
-             WHERE webapp_id = ? AND source = 'digistore24' AND category = 'affiliate'
+             WHERE webapp_id = ? AND source IN ('digistore24','amazon') AND category = 'affiliate'
              ORDER BY active DESC, priority DESC, created_at DESC",
             [$wid]
         );
@@ -134,26 +148,38 @@ class AdminAffiliateProductsController
         if ($errors) Response::error('Validierungsfehler', 422, $errors);
 
         $existing = $this->db->queryOne(
-            "SELECT id FROM product_catalog WHERE webapp_id = ? AND source = 'digistore24' AND ref_digistore_product_id = ?",
+            "SELECT id FROM product_catalog
+             WHERE webapp_id = ? AND source IN ('digistore24','amazon') AND ref_digistore_product_id = ?",
             [$wid, $productId]
         );
         if ($existing) Response::error('Dieses Produkt ist bereits in deiner Liste', 409);
 
-        // v1.5: Promolink bestimmen.
-        // Custom-Domain (product_id beginnt mit 'cd_'): Original-Link 1:1 uebernehmen,
-        // aber serverseitig revalidieren (parsePromolink muss ihn als Custom-Domain erkennen).
-        // Klassisch: DS24-Redir-Link mit Tenant-Affiliate-ID bauen.
+        // v1.6: Link + source bestimmen anhand Pseudo-ID-Praefix.
+        //   az_  → Amazon: Original-Link 1:1 (Tracking-Tag steckt drin), source='amazon'
+        //   cd_  → Custom-Domain: Original-Link 1:1, revalidiert, source='digistore24'
+        //   sonst → klassisch DS24: Redir-Link mit Tenant-Affiliate-ID bauen
+        $isAmazon = (strncmp($productId, 'az_', 3) === 0);
         $isCustom = (strncmp($productId, 'cd_', 3) === 0);
-        if ($isCustom) {
+
+        if ($isAmazon) {
+            $reparsed = $promolinkUrl !== '' ? Ds24SalesPageFetcher::parsePromolink($promolinkUrl) : null;
+            if (!$reparsed || ($reparsed['product_id'] ?? '') !== $productId) {
+                Response::error('Amazon-Partnerlink ungueltig oder manipuliert', 422);
+            }
+            $promolink = $promolinkUrl; // Original 1:1, Tag bleibt erhalten
+            $source    = 'amazon';
+        } elseif ($isCustom) {
             $reparsed = $promolinkUrl !== '' ? Ds24SalesPageFetcher::parsePromolink($promolinkUrl) : null;
             if (!$reparsed || empty($reparsed['is_custom_domain']) || $reparsed['product_id'] !== $productId) {
                 Response::error('Custom-Domain-Promolink ungueltig oder manipuliert', 422);
             }
             $promolink = $promolinkUrl; // Original 1:1
+            $source    = 'digistore24';
         } else {
             $tenantDs24 = $this->getTenantDs24Id();
             if (!$tenantDs24) Response::error('Keine DS24-Affiliate-ID hinterlegt — bitte in Einstellungen ergaenzen', 422);
             $promolink = Ds24SalesPageFetcher::buildPromolink($productId, $tenantDs24);
+            $source    = 'digistore24';
         }
 
         $id = $this->db->insert(
@@ -161,8 +187,8 @@ class AdminAffiliateProductsController
              (webapp_id, name, description, image_url, price_eur, billing_type, currency, category, source,
               affiliate_promo_url, commission_percent, ai_pitch_hint, priority, ref_digistore_product_id,
               valid_until, active, sort_order)
-             VALUES (?, ?, ?, ?, ?, 'one_time', 'eur', 'affiliate', 'digistore24', ?, ?, ?, ?, ?, ?, 1, ?)",
-            [$wid, $name, $description, $imageUrl, $priceEur, $promolink, $commission, $pitchHint, $priority, $productId, $validUntil, $priority]
+             VALUES (?, ?, ?, ?, ?, 'one_time', 'eur', 'affiliate', ?, ?, ?, ?, ?, ?, ?, 1, ?)",
+            [$wid, $name, $description, $imageUrl, $priceEur, $source, $promolink, $commission, $pitchHint, $priority, $productId, $validUntil, $priority]
         );
 
         Response::success(['id' => $id], 'Produkt aktiviert', 201);
@@ -175,7 +201,8 @@ class AdminAffiliateProductsController
         if ($wid <= 0 || $id <= 0) Response::error('Ungueltige Anfrage', 400);
 
         $row = $this->db->queryOne(
-            "SELECT id FROM product_catalog WHERE id = ? AND webapp_id = ? AND source = 'digistore24'",
+            "SELECT id FROM product_catalog
+             WHERE id = ? AND webapp_id = ? AND source IN ('digistore24','amazon')",
             [$id, $wid]
         );
         if (!$row) Response::error('Produkt nicht gefunden', 404);
@@ -206,20 +233,23 @@ class AdminAffiliateProductsController
         $id  = (int)($params['id'] ?? 0);
         if ($wid <= 0 || $id <= 0) Response::error('Ungueltige Anfrage', 400);
         $this->db->execute(
-            "DELETE FROM product_catalog WHERE id = ? AND webapp_id = ? AND source = 'digistore24'",
+            "DELETE FROM product_catalog
+             WHERE id = ? AND webapp_id = ? AND source IN ('digistore24','amazon')",
             [$id, $wid]
         );
         Response::success(null, 'Geloescht');
     }
 
     /**
-     * v1.5: Erkennt, ob ein geparstes Promolink-Result eine Custom-Domain ist.
-     * (product_id beginnt mit 'cd_' — so vergibt der Fetcher die Pseudo-ID.)
+     * v1.6: Bestimmt die Quelle eines geparsten Fetch-Results anhand der
+     * Pseudo-Produkt-ID, die der Fetcher vergibt:
+     *   az_… → 'amazon'   cd_… → 'digistore24' (Custom-Domain)   sonst → 'digistore24'
      */
-    private static function isCustomDomainParsed(array $data): bool
+    private static function detectSource(array $data): string
     {
         $pid = (string)($data['product_id'] ?? '');
-        return strncmp($pid, 'cd_', 3) === 0;
+        if (strncmp($pid, 'az_', 3) === 0) return 'amazon';
+        return 'digistore24';
     }
 
     /**
