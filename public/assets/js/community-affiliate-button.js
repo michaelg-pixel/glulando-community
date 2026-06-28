@@ -1,5 +1,9 @@
 /**
- * community-affiliate-button.js v1.5 (Mobile Layout Fix)
+ * community-affiliate-button.js v1.6 (Amazon-Compliance)
+ * v1.6: + Amazon-Pflichthinweis. productData.source wird durchgereicht; bei
+ *       'amazon' zeigt die Disclosure-Zeile zusaetzlich den vorgeschriebenen
+ *       Satz "Als Amazon-Partner verdiene ich an qualifizierten Verkaeufen."
+ *       (Amazon-Partnerprogramm-Pflicht). DS24/Custom bleiben unveraendert.
  * v1.5: FIX — Karte war horizontale 3-Spalten-Flexbox (Bild|Text|Button).
  *       Der CTA-Button (white-space:nowrap, flex-shrink:0) trug den vollen
  *       Produktnamen, wurde zu breit, quetschte die Textspalte auf ~0 und
@@ -48,7 +52,11 @@ function buildButton(productData, ctx) {
         : '<div style="width:48px;height:48px;border-radius:8px;background:rgba(255,255,255,.15);display:flex;align-items:center;justify-content:center;font-size:22px;flex-shrink:0">\uD83D\uDED2</div>';
 
     var adLabel = '\uD83D\uDCE2 Anzeige \u00B7 Affiliate';
-    var disclosure = 'Provisionslink \u2014 bei Kauf erhalten Coach und Plattform eine Verg\u00FCtung. Kein Aufpreis f\u00FCr dich.';
+    // v1.6: Disclosure je nach Quelle. Amazon verlangt einen festen Pflichtsatz.
+    var isAmazon = (productData.source === 'amazon');
+    var disclosure = isAmazon
+        ? 'Als Amazon-Partner verdiene ich an qualifizierten Verk\u00E4ufen. Kein Aufpreis f\u00FCr dich.'
+        : 'Provisionslink \u2014 bei Kauf erhalten Coach und Plattform eine Verg\u00FCtung. Kein Aufpreis f\u00FCr dich.';
 
     var box = document.createElement('div');
     box.className = 'community-aff-btn';
