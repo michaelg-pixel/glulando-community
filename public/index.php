@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Application Entry Point v3.38
+ * glulando.de — Application Entry Point v3.39
+ * v3.39 28.06.2026: + /webinar Marketing-Route (Webinar-Optin-Landingpage,
+ *         Lead-Funnel -> Webinarraum). Ergaenzt in $marketingMap.
+ *         View: views/marketing/webinar.php (Nav/Footer ausgeblendet,
+ *         webinar-embed.js Optin-Slot).
  * v3.38 25.06.2026: + Mitglied Gratis-Kurs-Freischaltung: POST
  *         /mitglied/kurs/{slug}/freischalten (enrollFreeCourse) — eingefuegt
  *         im Mitglied-Block NACH /info und VOR /lernen/{id} bzw. der
@@ -441,6 +445,7 @@ if ($host === 'glulando.de' || $host === 'www.glulando.de') {
         '/ki-coach'    => 'ki-coach.php',
         '/demo'        => 'demo.php',
         '/sale'        => 'sale.php',
+        '/webinar'     => 'webinar.php',
         '/memberpilot' => 'memberpilot.php',
     ];
     if (isset($marketingMap[$path])) {
