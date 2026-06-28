@@ -1,6 +1,16 @@
 <?php
 /**
- * glulando.de — Admin Course Controller v1.10
+ * glulando.de — Admin Course Controller v1.11
+ * v1.11: copyCourse() kopiert jetzt PDF-Anhaenge MIT. Bisher wurde resource_id
+ *       der Lektionen auf NULL gesetzt -> nach Loeschen des Quellkurses waren
+ *       die Datei-Downloads in der Kopie weg. Jetzt wird pro Lektion mit
+ *       resource_id die pdf_resources-Zeile in die ZIEL-Community dupliziert
+ *       (neue ID, gleicher file_path -> physische Datei wird geteilt, nicht
+ *       verschoben). duplicateResource() haelt einen Cache, sodass dieselbe
+ *       Quell-Resource nur einmal dupliziert wird, auch wenn mehrere Lektionen
+ *       sie nutzen. Preis wird weiterhin mitkopiert. DS24-Produkt-ID bleibt
+ *       bewusst LEER (zwei Kurse duerfen nie dasselbe DS24-Produkt teilen ->
+ *       sonst Verkaufs-/IPN-Chaos); der Toast weist den Admin darauf hin.
  * v1.10: copyCourse() setzt audience IMMER auf 'community'. Eine Kopie landet
  *       in der Community-Kursliste der Ziel-Community. Quellkurse mit
  *       audience='mitglied' wurden bisher 1:1 uebernommen -> Vorschau (Auge)
@@ -9,8 +19,7 @@
  * v1.9: + copyCourse() / copyTargets(). Admin kann einen Kurs (inkl. Module +
  *       Lektionen) in eine ANDERE Community kopieren, in der er Moderator ist.
  *       Ziel-Tenant muss das video_courses-Feature besitzen. Payment-IDs
- *       (DS24/Stripe) werden NICHT mitkopiert (produktspezifisch), Status=draft,
- *       resource_id der Lektionen wird auf NULL gesetzt (PDF gehoert zur Quelle).
+ *       (DS24/Stripe) werden NICHT mitkopiert (produktspezifisch), Status=draft.
  * v1.8: + buttons (CTA-Buttons pro Lektion: Label + Link). Spalte
  *       course_videos.buttons (JSON) wird in courseDetail als Array
  *       ausgeliefert und in create/updateLesson via sanitizeButtons()
@@ -264,9 +273,10 @@ class AdminCourseController
      * Bedingungen:
      *  - Admin muss Moderator BEIDER Communities sein (oder superadmin).
      *  - Ziel-Tenant muss das video_courses-Feature besitzen.
-     * Payment-IDs (DS24/Stripe) werden NICHT mitkopiert (produktspezifisch),
-     * Status = draft, resource_id der Lektionen wird auf NULL gesetzt
-     * (PDF-Resourcen gehoeren zur Quell-WebApp).
+     * v1.11: PDF-Anhaenge werden mitkopiert (pdf_resources-Zeile in Ziel-
+     *        Community dupliziert, gleicher file_path). Preis wird mitkopiert.
+     *        DS24-Produkt-ID bleibt bewusst leer (kein geteiltes Produkt),
+     *        Status = draft.
      */
     public function copyCourse(array $params): void
     {
@@ -301,6 +311,10 @@ class AdminCourseController
 
         $newTitle = trim((string)($in['title'] ?? '')) ?: ((string)$src->title . ' (Kopie)');
         $newSlug  = $this->makeSlug($targetWid, 'courses', $newTitle);
+
+        // v1.11: Cache Quell-resource_id -> [neue id, name], damit dieselbe
+        // PDF-Resource nur einmal in die Ziel-Community dupliziert wird.
+        $resourceMap = [];
 
         try {
             $this->db->beginTransaction();
@@ -337,19 +351,40 @@ class AdminCourseController
                 $modMap[(int)$m->id] = (int)$newMid;
             }
 
-            // Lektionen kopieren (resource_id -> NULL, gehoert zur Quell-WebApp)
+            // Lektionen kopieren. v1.11: PDF-Anhang (resource_id) wird in die
+            // Ziel-Community dupliziert und die neue ID gesetzt.
             $lessons = $this->db->query("SELECT * FROM course_videos WHERE course_id = ? ORDER BY sort_order ASC, id ASC", [$id]);
             $count   = 0;
             foreach ($lessons as $l) {
                 $newMid = $modMap[(int)$l->module_id] ?? null;
                 if ($newMid === null) continue; // Lektion ohne gemapptes Modul ueberspringen
+
+                // v1.11: resource_id -> in Ziel-Community duplizieren (cached).
+                $newResId   = null;
+                $newResName = null;
+                $srcResId   = (int)($l->resource_id ?? 0);
+                if ($srcResId > 0) {
+                    if (!array_key_exists($srcResId, $resourceMap)) {
+                        $resourceMap[$srcResId] = $this->duplicateResource($srcResId, $srcWid, $targetWid);
+                    }
+                    if ($resourceMap[$srcResId] !== null) {
+                        $newResId   = $resourceMap[$srcResId]['id'];
+                        $newResName = $resourceMap[$srcResId]['name'];
+                    }
+                }
+                // Fallback: konnte die Resource nicht dupliziert werden, aber die
+                // Lektion hatte einen Datei-Namen -> Namen behalten (ohne Link).
+                if ($newResName === null && !empty($l->resource_name)) {
+                    $newResName = $l->resource_name;
+                }
+
                 $this->db->insert(
                     "INSERT INTO course_videos
                         (course_id, module_id, title, description, video_url, thumbnail_url,
-                         sort_order, is_free_preview, drip_days, buttons)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                         sort_order, is_free_preview, drip_days, resource_id, resource_name, buttons)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     [$newCourseId, $newMid, $l->title, $l->description, $l->video_url, $l->thumbnail_url,
-                     $l->sort_order, $l->is_free_preview, $l->drip_days, $l->buttons]
+                     $l->sort_order, $l->is_free_preview, $l->drip_days, $newResId, $newResName, $l->buttons]
                 );
                 $count++;
             }
@@ -357,12 +392,54 @@ class AdminCourseController
             $this->db->commit();
             Response::success(
                 ['id' => $newCourseId, 'slug' => $newSlug, 'modules' => count($modMap), 'lessons' => $count],
-                'Kurs nach "' . $target->name . '" kopiert', 201
+                'Kurs nach "' . $target->name . '" kopiert. Hinweis: Bitte in der Kopie eine eigene Digistore24-Produkt-ID hinterlegen, bevor du sie veroeffentlichst.',
+                201
             );
         } catch (\Throwable $e) {
             try { if ($this->db->getPdo()->inTransaction()) $this->db->rollBack(); } catch (\Throwable $e2) {}
             Response::error('Kopier-Fehler: ' . $e->getMessage(), 500);
         }
+    }
+
+    /**
+     * v1.11: PDF-Resource in eine ANDERE Community duplizieren.
+     * Legt eine neue pdf_resources-Zeile in der Ziel-WebApp an, die auf
+     * denselben file_path zeigt (physische Datei wird geteilt, nicht kopiert).
+     * Dadurch bleibt der Download in der Kurs-Kopie auch dann erhalten, wenn der
+     * Quellkurs spaeter geloescht wird (deleteCourse ruehrt pdf_resources nicht an).
+     * Gibt ['id'=>int,'name'=>string] zurueck oder null (Quelle nicht gefunden).
+     * Wird innerhalb der copyCourse()-Transaktion aufgerufen.
+     */
+    private function duplicateResource(int $srcResourceId, int $srcWid, int $targetWid): ?array
+    {
+        if ($srcResourceId <= 0) return null;
+        // Nur eigene, aktive Resourcen der Quell-Community sind kopierbar.
+        $r = $this->db->queryOne(
+            "SELECT title, description, file_path, file_size, thumbnail_url, icon, is_public
+             FROM pdf_resources
+             WHERE id = ? AND webapp_id = ? AND status = 'active' LIMIT 1",
+            [$srcResourceId, $srcWid]
+        );
+        if (!$r) return null;
+
+        $newId = $this->db->insert(
+            "INSERT INTO pdf_resources
+                (webapp_id, title, description, file_path, file_size, thumbnail_url,
+                 status, is_public, icon, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, 'active', 1, ?, NOW())",
+            [
+                $targetWid,
+                $r->title,
+                $r->description,
+                $r->file_path,
+                $r->file_size,
+                $r->thumbnail_url,
+                // is_public = 1 fest: ein Lektions-Anhang muss ueber /resources/{id}
+                // abrufbar sein (view() gated nur auf is_public=1, nicht webapp).
+                $r->icon,
+            ]
+        );
+        return ['id' => (int)$newId, 'name' => (string)$r->title];
     }
 
     /**
