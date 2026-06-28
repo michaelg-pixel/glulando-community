@@ -1,13 +1,14 @@
 /**
- * glulando — Admin Affiliate-Products Page v2.0 (LITE Phase 3.6)
+ * glulando — Admin Affiliate-Products Page v2.1 (LITE Phase 3.6)
+ * v2.1: + Bild-URL manuell editierbar (Feld im Formular, vorbefuellt aus Preview).
+ *       + Amazon-Kurzlink-Hinweis: Bei amzn.eu/amzn.to-Kurzlinks kann Amazon
+ *         weder Name noch Bild liefern (kein ASIN/Slug im Link). Dann erscheint
+ *         ein Hinweis, Name/Bild manuell zu ergaenzen ODER den vollen Produktlink
+ *         (amazon.de/.../dp/...) zu nutzen. So bleibt das Produkt aktivierbar.
  * v2.0: + Amazon-Partnerprogramm. Quelle-Umschalter (DS24 | Amazon) im Add-Modal.
  *       Bei Amazon fuegt der Admin einfach seinen fertigen Partnerlink ein
  *       (Tracking-Tag schon drin) — Backend speichert ihn 1:1 (source='amazon').
- *       Placeholder/Hilfetext wechseln je Quelle; Preview + Card zeigen das
- *       Quell-Label. Der Fetch-Flow bleibt identisch (Backend erkennt den Link-Typ).
- * v1.9: + Custom-Domain-Promolinks. promolink_url wird im create-Payload
- *       mitgesendet, damit Custom-Domain-Links (eigene Sales-Page + #aff=)
- *       serverseitig 1:1 gespeichert werden koennen.
+ * v1.9: + Custom-Domain-Promolinks. promolink_url im create-Payload.
  * v1.8: object-fit:contain + bg damit vollständiges Produktbild sichtbar ist.
  * v1.7: Thumbnail 180px + Badges als Overlay auf Bild.
  * v1.6: + Featured-Push-Block im Edit-Modal.
@@ -265,6 +266,7 @@ function openAddModal() {
         </div>
         <div id="ap-step-form" class="hidden">
             <div id="ap-warning" class="hidden" style="background:#FEF3C7;border:1px solid #F59E0B;border-radius:8px;padding:10px 12px;margin-bottom:14px;font-size:13px;color:#92400e;"></div>
+            <div id="ap-manual-hint" class="hidden" style="background:#DBEAFE;border:1px solid #3B82F6;border-radius:8px;padding:10px 12px;margin-bottom:14px;font-size:12.5px;color:#1E40AF;line-height:1.5;"></div>
             <div id="ap-already" class="hidden" style="background:#FEE2E2;border:1px solid #EF4444;border-radius:8px;padding:10px 12px;margin-bottom:14px;font-size:13px;color:#991b1b;"></div>
             <div id="ap-ai-badge" class="hidden" style="background:linear-gradient(135deg,#EEF2FF,#F5F3FF);border:1px solid #A78BFA;border-radius:8px;padding:8px 12px;margin-bottom:14px;font-size:12px;color:#5B21B6;display:flex;align-items:center;gap:6px;">
                 <span>✨</span><span>KI hat die Felder ausgef&uuml;llt &mdash; bitte pr&uuml;fen</span>
@@ -277,8 +279,13 @@ function openAddModal() {
                 </div>
             </div>
             <div class="form-row">
-                <div class="form-group"><label class="form-label">Name</label><input class="form-input" id="ap-name"></div>
+                <div class="form-group"><label class="form-label">Name <span style="color:var(--danger)">*</span></label><input class="form-input" id="ap-name"></div>
                 <div class="form-group"><label class="form-label">Preis (&euro;)${optLbl}</label><input class="form-input" id="ap-price" type="number" step="0.01" min="0"></div>
+            </div>
+            <div class="form-group">
+                <label class="form-label">Produktbild-URL${optLbl}</label>
+                <input class="form-input" id="ap-image-url" placeholder="https://..." autocomplete="off" autocapitalize="none" spellcheck="false">
+                <div class="text-xs text-muted" style="margin-top:4px">Wird automatisch erkannt. Du kannst die Bild-URL hier auch &auml;ndern.</div>
             </div>
             <div class="form-row">
                 <div class="form-group"><label class="form-label">Provision (%)${optLbl}</label><input class="form-input" id="ap-commission" type="number" step="0.1" min="0" max="100"></div>
@@ -305,6 +312,13 @@ function openAddModal() {
     let preview = null;
     let activeSrc = 'digistore24';
 
+    // Live-Vorschau des Bildes wenn Admin die URL aendert
+    const imgUrlInput = document.getElementById('ap-image-url');
+    imgUrlInput.addEventListener('input', () => {
+        const u = imgUrlInput.value.trim();
+        if (u) document.getElementById('ap-preview-img').src = u;
+    });
+
     // Quelle-Umschalter: Placeholder + Hinweis + Tab-Styling
     document.querySelectorAll('.ap-src-tab').forEach(tab => tab.addEventListener('click', () => {
         activeSrc = tab.dataset.src;
@@ -317,8 +331,8 @@ function openAddModal() {
         const inp = document.getElementById('ap-promolink');
         if (activeSrc === 'amazon') {
             document.getElementById('ap-link-label').textContent = 'Amazon-Partnerlink einf\u00FCgen';
-            inp.placeholder = 'https://www.amazon.de/dp/B0...?tag=deintag-21';
-            document.getElementById('ap-link-hint').innerHTML = 'F\u00FCge deinen fertigen Amazon-Partnerlink ein (mit deinem Tracking-Tag). KI l\u00E4dt Titel, Bild + Empfehlungs-Hinweis ✨';
+            inp.placeholder = 'https://www.amazon.de/.../dp/B0...?tag=deintag-21';
+            document.getElementById('ap-link-hint').innerHTML = 'Tipp: Nutze den <strong>vollst\u00E4ndigen Produktlink</strong> (amazon.de/\u2026/dp/\u2026) statt eines Kurzlinks (amzn.eu) \u2014 dann werden Name &amp; Bild automatisch erkannt ✨';
         } else {
             document.getElementById('ap-link-label').textContent = 'DS24-Promolink einf\u00FCgen';
             inp.placeholder = 'https://www.digistore24.com/redir/38219/fmd2039/';
@@ -349,10 +363,25 @@ function openAddModal() {
                 : 'DS24 #' + data.product_id + ' \u00B7 Affiliate: ' + data.affiliate_id;
             document.getElementById('ap-name').value = data.name || '';
             document.getElementById('ap-price').value = data.price_eur || '';
+            document.getElementById('ap-image-url').value = data.image_url || '';
             document.getElementById('ap-description').value = data.description || '';
             document.getElementById('ap-pitch').value = data.ai_pitch_hint || '';
             const aiBadge = document.getElementById('ap-ai-badge');
             if (data.ai_enriched && data.ai_pitch_hint) aiBadge.classList.remove('hidden'); else aiBadge.classList.add('hidden');
+
+            // v2.1: Hinweis wenn Amazon weder Name noch Bild liefern konnte (Kurzlink)
+            const mhEl = document.getElementById('ap-manual-hint');
+            const noName = !data.name;
+            const noImg = !data.image_url;
+            if (isAmazon && (noName || noImg)) {
+                mhEl.innerHTML = '\u2139\uFE0F Bei diesem Amazon-Link (z.B. Kurzlink amzn.eu) konnten ' +
+                    (noName && noImg ? 'Name und Bild' : noName ? 'der Name' : 'das Bild') +
+                    ' nicht automatisch geladen werden. Bitte manuell erg\u00E4nzen \u2014 oder den <strong>vollst\u00E4ndigen Produktlink</strong> (amazon.de/\u2026/dp/\u2026) verwenden.';
+                mhEl.classList.remove('hidden');
+            } else {
+                mhEl.classList.add('hidden');
+            }
+
             const warning = res?.warning || res?.data?.warning;
             const already = res?.already_in_list || res?.data?.already_in_list;
             const wEl = document.getElementById('ap-warning');
@@ -376,7 +405,7 @@ function openAddModal() {
             product_id: preview.product_id, name,
             promolink_url: preview.promolink_url || '',
             description: document.getElementById('ap-description').value.trim(),
-            image_url: preview.image_url || '',
+            image_url: document.getElementById('ap-image-url').value.trim() || preview.image_url || '',
             price_eur: parseFloat(document.getElementById('ap-price').value) || 0,
             commission_percent: parseFloat(document.getElementById('ap-commission').value) || 0,
             priority: parseInt(document.getElementById('ap-priority').value, 10) || 5,
