@@ -1,5 +1,10 @@
 /**
- * glulando — Admin Affiliate-Products Page v1.9 (LITE Phase 3.5)
+ * glulando — Admin Affiliate-Products Page v2.0 (LITE Phase 3.6)
+ * v2.0: + Amazon-Partnerprogramm. Quelle-Umschalter (DS24 | Amazon) im Add-Modal.
+ *       Bei Amazon fuegt der Admin einfach seinen fertigen Partnerlink ein
+ *       (Tracking-Tag schon drin) — Backend speichert ihn 1:1 (source='amazon').
+ *       Placeholder/Hilfetext wechseln je Quelle; Preview + Card zeigen das
+ *       Quell-Label. Der Fetch-Flow bleibt identisch (Backend erkennt den Link-Typ).
  * v1.9: + Custom-Domain-Promolinks. promolink_url wird im create-Payload
  *       mitgesendet, damit Custom-Domain-Links (eigene Sales-Page + #aff=)
  *       serverseitig 1:1 gespeichert werden koennen.
@@ -39,10 +44,9 @@ async function PageAdminAffiliateProducts(_, el) {
     <div class="card mb-4" style="border-left:4px solid #1E40AF;">
         <div class="card-body" style="font-size:13px;line-height:1.6;color:#475569;">
             <strong>So funktioniert's:</strong>
-            1) Geh zu <a href="https://www.digistore24.com/marketplace" target="_blank" rel="noopener">Digistore24-Marketplace</a> &rarr;
-            2) Klicke <em>"Promote now"</em> &rarr;
-            3) Promolink kopieren &rarr;
-            4) Hier einf&uuml;gen &mdash; <strong>KI f&uuml;llt automatisch alle Felder ✨</strong>
+            <strong>Digistore24:</strong> Promolink im <a href="https://www.digistore24.com/marketplace" target="_blank" rel="noopener">Marketplace</a> kopieren.
+            <strong>Amazon:</strong> Partnerlink (mit deinem Tracking-Tag) kopieren.
+            Hier einf&uuml;gen &mdash; <strong>KI f&uuml;llt automatisch alle Felder ✨</strong>
         </div>
     </div>
 
@@ -63,6 +67,11 @@ function renderList(items, statsMap) {
     return `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px;">
         ${items.map(p => renderCard(p, statsMap[p.id] || null)).join('')}
     </div>`;
+}
+
+function sourceLabel(p) {
+    if (p.source === 'amazon') return '🅰️ Amazon';
+    return 'DS24 #' + H.esc(p.ref_digistore_product_id || '');
 }
 
 function renderStatsRow(s) {
@@ -109,7 +118,7 @@ function renderCard(p, stats) {
         </div>
         <div style="padding:12px;">
             <div style="font-weight:600;font-size:14px;line-height:1.4;margin-bottom:4px;">${H.esc(p.name)}</div>
-            <div style="font-size:12px;color:var(--text-muted);margin-bottom:8px;">DS24 #${H.esc(p.ref_digistore_product_id)}${price ? ' &middot; ' + price : ''}</div>
+            <div style="font-size:12px;color:var(--text-muted);margin-bottom:8px;">${sourceLabel(p)}${price ? ' &middot; ' + price : ''}</div>
             <div style="font-size:13px;margin-bottom:10px;">${comm}</div>
             ${statsRow}
             ${p.ai_pitch_hint ? `<div style="font-size:12px;color:var(--text-muted);background:var(--bg-secondary);padding:6px 8px;border-radius:6px;margin-bottom:8px;">💡 ${H.esc(p.ai_pitch_hint).substring(0, 80)}${p.ai_pitch_hint.length > 80 ? '&hellip;' : ''}</div>` : ''}
@@ -241,9 +250,14 @@ function openAddModal() {
     const optLbl = '<span style="color:var(--text-muted);font-weight:400;font-size:11px;"> &mdash; optional</span>';
     const { close } = createModal('🛒 Affiliate-Produkt hinzuf&uuml;gen', '600px', `
         <div id="ap-step-paste">
-            <label class="form-label">DS24-Promolink einf&uuml;gen</label>
+            <label class="form-label">Quelle</label>
+            <div style="display:flex;gap:8px;margin-bottom:14px;">
+                <button type="button" class="btn ap-src-tab" data-src="digistore24" style="flex:1;border:2px solid var(--primary);background:var(--primary);color:#fff;">Digistore24</button>
+                <button type="button" class="btn ap-src-tab" data-src="amazon" style="flex:1;border:2px solid var(--border);background:transparent;color:var(--text);">🅰️ Amazon</button>
+            </div>
+            <label class="form-label" id="ap-link-label">DS24-Promolink einf&uuml;gen</label>
             <input class="form-input" id="ap-promolink" placeholder="https://www.digistore24.com/redir/38219/fmd2039/" autocomplete="off" autocapitalize="none" spellcheck="false">
-            <div class="text-xs text-muted" style="margin-top:6px">KI l&auml;dt automatisch Produkt-Daten + erstellt einen passenden Empfehlungs-Hinweis ✨</div>
+            <div class="text-xs text-muted" id="ap-link-hint" style="margin-top:6px">KI l&auml;dt automatisch Produkt-Daten + erstellt einen passenden Empfehlungs-Hinweis ✨</div>
             <div class="flex gap-2" style="margin-top:14px">
                 <button class="btn btn-secondary" id="ap-cancel-1" style="flex:1">Abbrechen</button>
                 <button class="btn btn-primary" id="ap-fetch" style="flex:2">⚡ Daten + KI laden</button>
@@ -289,6 +303,29 @@ function openAddModal() {
     `);
 
     let preview = null;
+    let activeSrc = 'digistore24';
+
+    // Quelle-Umschalter: Placeholder + Hinweis + Tab-Styling
+    document.querySelectorAll('.ap-src-tab').forEach(tab => tab.addEventListener('click', () => {
+        activeSrc = tab.dataset.src;
+        document.querySelectorAll('.ap-src-tab').forEach(t => {
+            const on = t.dataset.src === activeSrc;
+            t.style.background = on ? 'var(--primary)' : 'transparent';
+            t.style.color = on ? '#fff' : 'var(--text)';
+            t.style.borderColor = on ? 'var(--primary)' : 'var(--border)';
+        });
+        const inp = document.getElementById('ap-promolink');
+        if (activeSrc === 'amazon') {
+            document.getElementById('ap-link-label').textContent = 'Amazon-Partnerlink einf\u00FCgen';
+            inp.placeholder = 'https://www.amazon.de/dp/B0...?tag=deintag-21';
+            document.getElementById('ap-link-hint').innerHTML = 'F\u00FCge deinen fertigen Amazon-Partnerlink ein (mit deinem Tracking-Tag). KI l\u00E4dt Titel, Bild + Empfehlungs-Hinweis ✨';
+        } else {
+            document.getElementById('ap-link-label').textContent = 'DS24-Promolink einf\u00FCgen';
+            inp.placeholder = 'https://www.digistore24.com/redir/38219/fmd2039/';
+            document.getElementById('ap-link-hint').innerHTML = 'KI l\u00E4dt automatisch Produkt-Daten + erstellt einen passenden Empfehlungs-Hinweis ✨';
+        }
+    }));
+
     document.getElementById('ap-cancel-1').addEventListener('click', () => close());
     document.getElementById('ap-back').addEventListener('click', () => {
         document.getElementById('ap-step-form').classList.add('hidden');
@@ -296,7 +333,7 @@ function openAddModal() {
     });
     document.getElementById('ap-fetch').addEventListener('click', async () => {
         const link = document.getElementById('ap-promolink').value.trim();
-        if (!link) { Toast.error('Promolink einf&uuml;gen'); return; }
+        if (!link) { Toast.error('Link einf&uuml;gen'); return; }
         const btn = document.getElementById('ap-fetch');
         btn.disabled = true; btn.innerHTML = '⏳ KI denkt nach&hellip;';
         try {
@@ -304,9 +341,12 @@ function openAddModal() {
             const data = res?.preview || res?.data?.preview;
             if (!data) throw new Error('Keine Daten erhalten');
             preview = data;
+            const isAmazon = (data.source === 'amazon');
             document.getElementById('ap-preview-img').src = data.image_url || '';
             document.getElementById('ap-preview-name').textContent = data.name || 'Unbenanntes Produkt';
-            document.getElementById('ap-preview-id').textContent = 'DS24 #' + data.product_id + ' \u00B7 Affiliate: ' + data.affiliate_id;
+            document.getElementById('ap-preview-id').textContent = isAmazon
+                ? '🅰️ Amazon-Partnerprodukt'
+                : 'DS24 #' + data.product_id + ' \u00B7 Affiliate: ' + data.affiliate_id;
             document.getElementById('ap-name').value = data.name || '';
             document.getElementById('ap-price').value = data.price_eur || '';
             document.getElementById('ap-description').value = data.description || '';
