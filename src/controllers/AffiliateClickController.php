@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — Affiliate Click Controller v1.3 (LITE)
+ * glulando.de — Affiliate Click Controller v1.4 (LITE Phase 3.6)
+ * v1.4: + Amazon. track() und feedMeta() beruecksichtigen jetzt
+ *        source IN ('digistore24','amazon'), sonst wuerden Amazon-Klicks 404
+ *        liefern und Amazon-Buttons nie gerendert. feedMeta() gibt zusaetzlich
+ *        die source jedes Produkts ans Frontend (fuer den Amazon-Pflichthinweis
+ *        am CTA-Button). Der Ds24VendorLinkTagger ist Amazon-sicher: er bearbeitet
+ *        ausschliesslich digistore24.com/redir/-Links, Amazon-URLs bleiben 1:1.
  * v1.3: + Ds24VendorLinkTagger im track()-Redirect. Bei eigenen DS24-Produkten
  *        wird die DS24-Affiliate-ID des WERBERS (Member-wirbt-Member) in den
  *        redir-Link gesetzt, damit der Werber 10% Provision von DS24 erhaelt.
@@ -46,7 +52,7 @@ class AffiliateClickController
         $product = $this->db->queryOne(
             "SELECT id, webapp_id, affiliate_promo_url, active, valid_until
              FROM product_catalog
-             WHERE id = ? AND category = 'affiliate' AND source = 'digistore24'",
+             WHERE id = ? AND category = 'affiliate' AND source IN ('digistore24','amazon')",
             [$productId]
         );
         if (!$product || !$product->affiliate_promo_url) { $this->fail('Product not found'); return; }
@@ -58,6 +64,7 @@ class AffiliateClickController
         // v1.3: Werber-Affiliate-ID in EIGENE DS24-Produktlinks setzen (Member-
         // wirbt-Member -> 10% Provision via DS24). Best-effort, Fremdprodukte
         // bleiben unveraendert. Einmal angewandt -> wirkt fuer alle Redirects.
+        // v1.4: Amazon-sicher — Tagger bearbeitet nur digistore24.com/redir/-Links.
         $promoUrl = Ds24VendorLinkTagger::tag((string)$product->affiliate_promo_url, $userId, $wid);
 
         if (!empty($product->valid_until) && strtotime($product->valid_until) < time()) {
@@ -121,9 +128,9 @@ class AffiliateClickController
 
         $products = [];
         $rows = $this->db->query(
-            "SELECT id, name, image_url, price_eur, valid_until, affiliate_promo_url
+            "SELECT id, name, image_url, price_eur, valid_until, affiliate_promo_url, source
              FROM product_catalog
-             WHERE webapp_id = ? AND category = 'affiliate' AND source = 'digistore24' AND active = 1
+             WHERE webapp_id = ? AND category = 'affiliate' AND source IN ('digistore24','amazon') AND active = 1
              LIMIT 100",
             [$wid]
         );
@@ -150,6 +157,7 @@ class AffiliateClickController
                 'image_url'    => $prod->image_url,
                 'price_eur'    => (float)($prod->price_eur ?? 0),
                 'valid_until'  => $prod->valid_until,
+                'source'       => $prod->source,
                 'button_label' => $meta['affiliate_button_label'] ?? null,
             ];
         }
@@ -172,6 +180,7 @@ class AffiliateClickController
                 'image_url'   => $prod->image_url,
                 'price_eur'   => (float)($prod->price_eur ?? 0),
                 'valid_until' => $prod->valid_until,
+                'source'      => $prod->source,
             ];
         }
 
