@@ -8,6 +8,7 @@
  *        -> data-webinar="SLUG" unten anpassen, sobald Webinar angelegt ist.
  *        -> Script-Tag ist bereits eingebunden (community.glulando.de).
  *
+ * v1.1 28.06.2026: + DS24-Promocode-Script (product_id 685858, adjust_domain).
  * v1.0 28.06.2026: Erstausgabe.
  */
 $meta = [
@@ -268,6 +269,12 @@ footer:not(.wb-mini-footer){display:none!important}
 
 <!-- Webinar-Embed: befuellt #gl-webinar mit Termin-Auswahl + Anmeldeformular -->
 <script src="https://<?= htmlspecialchars($embedApi) ?>/assets/js/webinar-embed.js" defer></script>
+
+<!-- Digistore24 Promocode-Tracking (Affiliate-Provision via Domain) -->
+<script src="https://www.digistore24-scripts.com/service/digistore.js"></script>
+<script type="text/javascript">
+digistorePromocode( { "product_id": 685858, "adjust_domain": true } );
+</script>
 
 <!-- Anonymer Pageview-Tracker (aggregiert, kein Cookie) -->
 <script>
