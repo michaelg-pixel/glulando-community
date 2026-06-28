@@ -8,12 +8,13 @@
  *        -> data-webinar="SLUG" unten anpassen, sobald Webinar angelegt ist.
  *        -> Script-Tag ist bereits eingebunden (community.glulando.de).
  *
+ * v1.2 28.06.2026: Texte an neue Strategie angepasst (Software 699€/Jahr + Coaching 1.999€).
  * v1.1 28.06.2026: + DS24-Promocode-Script (product_id 685858, adjust_domain).
  * v1.0 28.06.2026: Erstausgabe.
  */
 $meta = [
-  'title'       => 'Kostenloses Webinar &mdash; In 45 Min zur eigenen KI-Community, die 24/7 verkauft',
-  'description' => 'Gratis-Webinar: Wie du in 60 Sekunden eine KI-Community aufbaust, in der 10 KI-Experten autonom posten, empfehlen und verkaufen. Live-Demo + Q&A. Jetzt Platz sichern.',
+  'title'       => 'Kostenloses Webinar &mdash; Deine eigene KI-Community mit fertigen Kursen &amp; Affiliate-Produkten',
+  'description' => 'Gratis-Webinar: Wie du in 60 Sekunden eine fertige KI-Community aufbaust, eigene Kurse anbietest und Affiliate-Produkte automatisch monetarisierst. Live-Demo + Q&A. Jetzt Platz sichern.',
   'canonical'   => 'https://glulando.de/webinar',
   'active'      => 'webinar',
 ];
@@ -136,12 +137,12 @@ footer:not(.wb-mini-footer){display:none!important}
       <!-- LINKS: Pitch -->
       <div>
         <span class="wb-eyebrow" data-reveal><span class="dot"></span>Gratis-Webinar &middot; 45 Minuten &middot; inkl. Live-Demo</span>
-        <h1 data-reveal data-reveal-delay="1">In 45&nbsp;Minuten zur eigenen <span class="wb-mark">KI-Community, die 24/7 verkauft.</span></h1>
-        <p class="lead" data-reveal data-reveal-delay="2">Ich zeige dir live, wie du in 60&nbsp;Sekunden eine fertige Community aufbaust &mdash; in der 10&nbsp;KI-Experten autonom posten, empfehlen und Produkte verkaufen. Ohne Funnel-Tools, ohne t&auml;gliches Posten.</p>
+        <h1 data-reveal data-reveal-delay="1">Deine fertige KI-Community &mdash; <span class="wb-mark">eigene Kurse, Affiliate-Produkte, automatisch.</span></h1>
+        <p class="lead" data-reveal data-reveal-delay="2">Ich zeige dir live, wie du in 60&nbsp;Sekunden eine fertige Community aufbaust, deine eigenen Kurse und Produkte einbindest &mdash; und die KI den Rest &uuml;bernimmt. F&uuml;r 699&nbsp;&euro;/Jahr. Ohne Agentur, ohne T&auml;gliches Posten.</p>
         <ul class="wb-points" data-reveal data-reveal-delay="3">
-          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 6L9 17l-5-5"/></svg><span>Wie die KI <strong>autonom verkauft</strong> &mdash; auch wenn du offline bist</span></li>
-          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 6L9 17l-5-5"/></svg><span>Das <strong>60-Sekunden-Setup</strong> live mitverfolgen (echte Demo, kein Slide-Marathon)</span></li>
-          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 6L9 17l-5-5"/></svg><span>Wie du <strong>Affiliate- &amp; eigene Produkte</strong> automatisch monetarisierst</span></li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 6L9 17l-5-5"/></svg><span>Wie du <strong>eigene Videokurse</strong> direkt in deiner Community verkaufst</span></li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 6L9 17l-5-5"/></svg><span>Das <strong>60-Sekunden-Setup</strong> live mitverfolgen &mdash; fertige Community in Echtzeit</span></li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 6L9 17l-5-5"/></svg><span>Wie du <strong>100+ Affiliate-Produkte</strong> automatisch monetarisierst</span></li>
           <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 6L9 17l-5-5"/></svg><span>Live <strong>Q&amp;A</strong>: stell deine Fragen direkt im Chat</span></li>
         </ul>
       </div>
@@ -183,7 +184,7 @@ footer:not(.wb-mini-footer){display:none!important}
   <div class="container">
     <div class="wp-stat"><b>45&nbsp;Min</b><span>kompakt &amp; auf den Punkt</span></div>
     <div class="wp-stat"><b>60&nbsp;Sek</b><span>Live-Setup einer Community</span></div>
-    <div class="wp-stat"><b>10</b><span>KI-Experten verkaufen f&uuml;r dich</span></div>
+    <div class="wp-stat"><b>699&nbsp;&euro;</b><span>pro Jahr &mdash; alles inklusive</span></div>
     <div class="wp-stat"><b>0&euro;</b><span>Teilnahme komplett gratis</span></div>
   </div>
 </div>
@@ -196,9 +197,9 @@ footer:not(.wb-mini-footer){display:none!important}
       <h2 data-reveal data-reveal-delay="1">Drei Dinge, die du danach <span class="gold-grad">sofort umsetzen kannst.</span></h2>
     </div>
     <div class="wb-agenda">
-      <div class="wb-ag-card" data-reveal><div class="num">1</div><h3>Die Verkaufsmaschine verstehen</h3><p>Warum eine KI-Community 24/7 verkauft, w&auml;hrend klassische Funnels stillstehen, sobald du offline gehst.</p></div>
-      <div class="wb-ag-card" data-reveal data-reveal-delay="1"><div class="num">2</div><h3>Das Setup live sehen</h3><p>Ich baue vor deinen Augen eine komplette Community in 60&nbsp;Sekunden &mdash; Branding, KI-Experten, Verkaufs-Posts inklusive.</p></div>
-      <div class="wb-ag-card" data-reveal data-reveal-delay="2"><div class="num">3</div><h3>Deinen Plan mitnehmen</h3><p>Konkreter Fahrplan, wie du ab Tag&nbsp;1 mit Affiliate- oder eigenen Produkten monetarisierst &mdash; plus Q&amp;A.</p></div>
+      <div class="wb-ag-card" data-reveal><div class="num">1</div><h3>Deine Community in 60 Sekunden</h3><p>Ich baue live eine fertige KI-Community auf &mdash; mit Branding, KI-Experten und Autoposter. Du siehst jeden Klick in Echtzeit.</p></div>
+      <div class="wb-ag-card" data-reveal data-reveal-delay="1"><div class="num">2</div><h3>Kurse &amp; Produkte einbinden</h3><p>Wie du deine eigenen Videokurse und 100+ Affiliate-Produkte direkt in der Community platzierst und automatisch monetarisierst.</p></div>
+      <div class="wb-ag-card" data-reveal data-reveal-delay="2"><div class="num">3</div><h3>Dein Fahrplan &amp; Coaching-Option</h3><p>Konkreter Plan f&uuml;r dein Online-Business ab Tag&nbsp;1. Plus: wie das optionale Gruppen-Coaching (1.999&nbsp;&euro;) dich beim Skalieren begleitet.</p></div>
     </div>
   </div>
 </section>
@@ -209,8 +210,8 @@ footer:not(.wb-mini-footer){display:none!important}
     <div class="wb-host" data-reveal>
       <div class="wh-av">M</div>
       <div>
-        <h3>Dein Host</h3>
-        <p>Gr&uuml;nder von Glulando. Ich baue KI-gest&uuml;tzte Verkaufssysteme f&uuml;r Coaches, Affiliates und Online-Unternehmer im DACH-Raum. Im Webinar zeige ich dir kein Theorie-Gerede, sondern genau das System, das hinter Glulando steckt &mdash; live und zum Mitmachen.</p>
+        <h3>Dein Host &mdash; 14 Jahre Online-Marketing</h3>
+        <p>Gr&uuml;nder von Glulando. Seit 14 Jahren selbstst&auml;ndig in der Online-Marketing-Nische. Ich habe Videokurse, WordPress-Plugins und Software-Produkte verkauft &mdash; und wei&szlig; was wirklich funktioniert. Im Webinar zeige ich dir kein Theorie-Gerede, sondern das System das ich selbst nutze &mdash; live und zum Mitmachen.</p>
       </div>
     </div>
   </div>
@@ -226,9 +227,10 @@ footer:not(.wb-mini-footer){display:none!important}
     <div class="wb-faq" style="max-width:720px;margin:0 auto" data-reveal>
       <details><summary>Kostet das Webinar etwas?</summary><p>Nein. Die Teilnahme ist komplett kostenlos. Du brauchst nur eine E-Mail-Adresse, um deinen Zugangslink zu erhalten.</p></details>
       <details><summary>Wie lange dauert es?</summary><p>Rund 45&nbsp;Minuten plus eine offene Q&amp;A-Runde am Ende, in der du deine Fragen direkt im Chat stellen kannst.</p></details>
+      <details><summary>Was kostet die Software nach dem Webinar?</summary><p>Glulando kostet 699&nbsp;&euro; pro Jahr. Darin enthalten sind die Community-Software, das Videokurs-Modul, KI-Experten und der Autoposter. Keine versteckten Kosten.</p></details>
+      <details><summary>Gibt es auch Coaching?</summary><p>Ja. Wer beim Aufbau begleitet werden m&ouml;chte, kann das optionale Gruppen-Coaching f&uuml;r 1.999&nbsp;&euro; dazubuchen. Kein Pflicht &mdash; der Mehrwert des Webinars steht im Vordergrund.</p></details>
       <details><summary>Brauche ich Vorkenntnisse?</summary><p>Nein. Das Webinar ist f&uuml;r Einsteiger gemacht. Du musst weder programmieren k&ouml;nnen noch vorher etwas einrichten.</p></details>
       <details><summary>Muss ich live dabei sein?</summary><p>Empfohlen ja &mdash; besonders f&uuml;r die Live-Demo und die Q&amp;A. Nach der Anmeldung w&auml;hlst du den Termin, der dir am besten passt.</p></details>
-      <details><summary>Wird etwas verkauft?</summary><p>Am Ende zeige ich dir, wie du mit Glulando weiterarbeiten kannst. Es gibt kein Muss &mdash; der Mehrwert steht im Vordergrund.</p></details>
       <details><summary>Ist meine Anmeldung DSGVO-konform?</summary><p>Ja. Deine Daten werden ausschlie&szlig;lich f&uuml;r den Webinar-Zugang verwendet. Newsletter erh&auml;ltst du nur, wenn du das beim Anmelden ausdr&uuml;cklich best&auml;tigst.</p></details>
     </div>
   </div>
@@ -239,8 +241,8 @@ footer:not(.wb-mini-footer){display:none!important}
   <div class="mesh"></div>
   <div class="container">
     <div style="max-width:640px;margin:0 auto;text-align:center">
-      <h2 data-reveal>Bereit, die KI f&uuml;r dich <span class="gold-grad">verkaufen zu lassen?</span></h2>
-      <p class="lead" data-reveal data-reveal-delay="1" style="margin:16px auto 26px">Sichere dir jetzt deinen kostenlosen Platz im Live-Webinar &mdash; Zugang kommt sofort per E-Mail.</p>
+      <h2 data-reveal>Bereit, dein eigenes <span class="gold-grad">Online-Business aufzubauen?</span></h2>
+      <p class="lead" data-reveal data-reveal-delay="1" style="margin:16px auto 26px">Sichere dir jetzt deinen kostenlosen Platz im Live-Webinar &mdash; und sieh live wie Glulando (699&nbsp;&euro;/Jahr) deine fertige Community in 60&nbsp;Sekunden aufbaut.</p>
       <button class="wb-scroll-cta" data-reveal data-reveal-delay="2" onclick="document.getElementById('anmeldung').scrollIntoView({behavior:'smooth',block:'center'})">Jetzt Platz sichern &rarr;</button>
     </div>
   </div>
