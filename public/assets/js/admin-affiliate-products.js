@@ -1,10 +1,10 @@
 /**
- * glulando — Admin Affiliate-Products Page v2.1 (LITE Phase 3.6)
- * v2.1: + Bild-URL manuell editierbar (Feld im Formular, vorbefuellt aus Preview).
- *       + Amazon-Kurzlink-Hinweis: Bei amzn.eu/amzn.to-Kurzlinks kann Amazon
- *         weder Name noch Bild liefern (kein ASIN/Slug im Link). Dann erscheint
- *         ein Hinweis, Name/Bild manuell zu ergaenzen ODER den vollen Produktlink
- *         (amazon.de/.../dp/...) zu nutzen. So bleibt das Produkt aktivierbar.
+ * glulando — Admin Affiliate-Products Page v2.2 (LITE Phase 3.6)
+ * v2.2: + "✨ KI-Vorschlag"-Button am Pitch-Feld. Erzeugt Pitch + Beschreibung
+ *       aus dem eingegebenen Produktnamen (POST /preview mit manual_name) — ohne
+ *       Sales-Page-Fetch. Loest den Fall, dass Amazon-Kurzlinks (amzn.eu) gar
+ *       keine Daten liefern: Admin tippt Namen, klickt KI-Vorschlag, fertig.
+ * v2.1: + Bild-URL manuell editierbar + Amazon-Kurzlink-Hinweis.
  * v2.0: + Amazon-Partnerprogramm. Quelle-Umschalter (DS24 | Amazon) im Add-Modal.
  *       Bei Amazon fuegt der Admin einfach seinen fertigen Partnerlink ein
  *       (Tracking-Tag schon drin) — Backend speichert ihn 1:1 (source='amazon').
@@ -294,7 +294,10 @@ function openAddModal() {
             <div class="form-group">
                 <label class="form-label">💡 Wann soll KI das empfehlen? <span style="color:var(--danger)">*</span></label>
                 <textarea class="form-input" id="ap-pitch" rows="3" placeholder="z.B. Wenn jemand nach Fettverbrennung oder Workout-Plan fragt"></textarea>
-                <div class="text-xs text-muted" style="margin-top:4px">Wichtigstes Feld &mdash; je pr&auml;ziser, desto besser empfiehlt die KI.</div>
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:4px;flex-wrap:wrap;">
+                    <span class="text-xs text-muted">Wichtigstes Feld &mdash; je pr&auml;ziser, desto besser empfiehlt die KI.</span>
+                    <button type="button" class="btn btn-secondary btn-sm" id="ap-ai-suggest" style="white-space:nowrap;">✨ KI-Vorschlag</button>
+                </div>
             </div>
             <div class="form-group"><label class="form-label">Beschreibung${optLbl}</label><textarea class="form-input" id="ap-description" rows="2"></textarea></div>
             <div class="form-group">
@@ -317,6 +320,39 @@ function openAddModal() {
     imgUrlInput.addEventListener('input', () => {
         const u = imgUrlInput.value.trim();
         if (u) document.getElementById('ap-preview-img').src = u;
+    });
+
+    // v2.2: KI-Vorschlag aus dem eingegebenen Namen (ohne Sales-Page-Fetch).
+    // Hilft bei Amazon-Kurzlinks, die serverseitig keine Daten liefern.
+    document.getElementById('ap-ai-suggest').addEventListener('click', async () => {
+        const nm = document.getElementById('ap-name').value.trim();
+        if (!nm) { Toast.error('Bitte zuerst den Produktnamen eingeben'); return; }
+        const sb = document.getElementById('ap-ai-suggest');
+        const prev = sb.innerHTML;
+        sb.disabled = true; sb.innerHTML = '⏳ KI denkt&hellip;';
+        try {
+            const res = await API.post('/admin/affiliate-products/preview', {
+                manual_name: nm,
+                manual_description: document.getElementById('ap-description').value.trim()
+            });
+            const d = res?.data || res || {};
+            const pitch = d.ai_pitch_hint || '';
+            const desc = d.description || '';
+            if (pitch) document.getElementById('ap-pitch').value = pitch;
+            if (desc && !document.getElementById('ap-description').value.trim()) {
+                document.getElementById('ap-description').value = desc;
+            }
+            if (pitch) {
+                document.getElementById('ap-ai-badge').classList.remove('hidden');
+                Toast.success('KI-Vorschlag eingef\u00FCgt');
+            } else {
+                Toast.error('Keine KI-Antwort \u2014 bitte Pitch manuell eingeben');
+            }
+        } catch (e) {
+            Toast.error('KI-Vorschlag fehlgeschlagen: ' + (e?.message || 'Unbekannt'));
+        } finally {
+            sb.disabled = false; sb.innerHTML = prev;
+        }
     });
 
     // Quelle-Umschalter: Placeholder + Hinweis + Tab-Styling
