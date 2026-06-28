@@ -1,11 +1,15 @@
 <?php
 /**
- * glulando.de — DS24 Sales-Page Fetcher v1.3 (LITE Phase 3.6)
+ * glulando.de — DS24 Sales-Page Fetcher v1.4 (LITE Phase 3.6)
  *
  * Parst DS24-Promolinks und holt Produkt-Daten aus der oeffentlichen
  * Sales-Page via Open Graph Tags. Funktioniert wie ein Link-Preview
  * (WhatsApp, Slack, Twitter etc.) — keine API noetig, kein Scraping.
  *
+ * v1.4: Amazon-Fallbacks. Amazon blockt Server-Fetches haeufig (403) oder
+ *       liefert nur einen generischen "Amazon"-Titel ohne Bild. Dann wird der
+ *       Titel aus dem URL-Slug (/{titel}/dp/{ASIN}) gezogen und das Produktbild
+ *       aus der ASIN ueber das Amazon-Bild-CDN gebaut (laedt im Endnutzer-Browser).
  * v1.3: + Amazon-Partnerprogramm-Links. Der Admin fuegt seinen fertigen
  *       Amazon-Partnerlink (Tracking-Tag ?tag=... bereits enthalten) ein.
  *       Wir speichern ihn 1:1 (kein Link-Bauen, kein Tag-Anhaengen) und
@@ -62,10 +66,28 @@ class Ds24SalesPageFetcher
 
         // v1.3: Amazon → Original-URL direkt fetchen (Link 1:1, Tag bleibt drin)
         // v1.1: Custom-Domain → Original-URL direkt fetchen
-        if (!empty($parsed['is_amazon']) || !empty($parsed['is_custom_domain'])) {
+        $isAmazon = !empty($parsed['is_amazon']);
+        if ($isAmazon || !empty($parsed['is_custom_domain'])) {
             $pageData = $this->fetchUrl($parsed['sales_page_source']);
         } else {
             $pageData = $this->fetchSalesPage($parsed['product_id']);
+        }
+
+        // v1.4: Amazon-Fallbacks. Amazon blockt Server-Fetches oft (403) oder
+        // liefert nur einen generischen "Amazon"-Titel ohne Bild. Dann:
+        //  - Titel aus dem URL-Slug (immer vorhanden bei /titel/dp/ASIN-Links)
+        //  - Produktbild aus der ASIN (Amazon-Bild-CDN, laedt im Endnutzer-Browser)
+        if ($isAmazon) {
+            $srcUrl = (string)$parsed['sales_page_source'];
+            $name = trim((string)($pageData['name'] ?? ''));
+            if ($name === '' || strcasecmp($name, 'amazon') === 0 || mb_strlen($name) < 4) {
+                $slugTitle = self::amazonTitleFromUrl($srcUrl);
+                if ($slugTitle !== '') $pageData['name'] = $slugTitle;
+            }
+            if (empty($pageData['image_url'])) {
+                $asinImg = self::amazonImageFromAsin((string)$parsed['product_id']);
+                if ($asinImg !== '') $pageData['image_url'] = $asinImg;
+            }
         }
 
         // Interne Hilfsfelder nicht nach aussen geben
@@ -163,6 +185,38 @@ class Ds24SalesPageFetcher
         // Fallback (z.B. amzn.to-Kurzlink): Hash der URL ohne Query/Fragment
         $base = preg_replace('/[?#].*$/', '', $url);
         return 'az_' . substr(sha1($base), 0, 8);
+    }
+
+    /**
+     * v1.4: Leitet den Produkttitel aus dem Amazon-URL-Slug ab.
+     * Amazon-Produktlinks haben das Format /{titel-slug}/dp/{ASIN}/... —
+     * der Slug ist eine zuverlaessige Titelquelle, auch wenn der Server-Fetch
+     * blockt. Bei Direktlinks (/dp/ASIN ohne Slug) oder Kurzlinks: ''.
+     */
+    private static function amazonTitleFromUrl(string $url): string
+    {
+        if (!preg_match('#amazon\.[a-z.]+/([^/?#]+)/(?:dp|gp/product|product)/#i', $url, $m)) {
+            return '';
+        }
+        $slug = rawurldecode($m[1]);
+        if (stripos($slug, 'ref=') === 0 || strcasecmp($slug, 'gp') === 0) return '';
+        $title = trim(preg_replace('/\s+/', ' ', str_replace('-', ' ', $slug)));
+        if (mb_strlen($title) < 4) return '';
+        return mb_substr($title, 0, 200);
+    }
+
+    /**
+     * v1.4: Baut eine Amazon-Produktbild-URL aus der ASIN (Pseudo-ID az_ASIN).
+     * Nutzt das oeffentliche Amazon-Bild-CDN (P-Pfad). Diese URL laedt im
+     * Endnutzer-Browser zuverlaessig (CDN, kein IP-Block fuer Endkunden) —
+     * auch wenn der Server-Fetch der Produktseite selbst blockt.
+     * Nur bei echter 10-stelliger ASIN (nicht bei Hash-Pseudo-IDs).
+     */
+    private static function amazonImageFromAsin(string $pseudoId): string
+    {
+        if (!preg_match('/^az_([A-Z0-9]{10})$/i', $pseudoId, $m)) return '';
+        $asin = strtoupper($m[1]);
+        return 'https://images-na.ssl-images-amazon.com/images/P/' . $asin . '.01._SCLZZZZZZZ_.jpg';
     }
 
     /**
