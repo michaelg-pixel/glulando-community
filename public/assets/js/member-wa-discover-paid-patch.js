@@ -1,6 +1,10 @@
 /**
- * member-wa-discover-paid-patch.js v1.1 (21.05.2026)
+ * member-wa-discover-paid-patch.js v1.2 (28.06.2026)
  *
+ * v1.2: Kaufen-Button Kontrast-Fix. Vorher nur background:#f59e0b ohne
+ *       Textfarbe -> auf hellem Orange war der Preis schlecht lesbar.
+ *       Jetzt: kraeftiges Orange (#ea580c) + weisser, fetter Text +
+ *       Padding/Radius/Shadow fuer klare Lesbarkeit (mobil optimiert).
  * v1.1: buy_url traegt jetzt ?u={userId} (aus localStorage gl_user) mit,
  *       bevor sie geoeffnet/gesetzt wird. Die /join-Sales-Seite reicht die
  *       ID als DS24-custom=cjoin_{uid} weiter -> der IPN ordnet den Kauf dem
@@ -52,6 +56,19 @@ function withUid(url){
     return url + (url.indexOf('?') >= 0 ? '&' : '?') + 'u=' + id;
 }
 
+/* v1.2: kontraststarkes Styling fuer den Kaufen-Button */
+function styleBuyBtn(btn){
+    btn.style.background = '#ea580c';
+    btn.style.color = '#ffffff';
+    btn.style.fontWeight = '700';
+    btn.style.border = 'none';
+    btn.style.padding = '7px 14px';
+    btn.style.borderRadius = '10px';
+    btn.style.whiteSpace = 'nowrap';
+    btn.style.boxShadow = '0 1px 3px rgba(234,88,12,.35)';
+    btn.style.textShadow = '0 1px 1px rgba(0,0,0,.25)';
+}
+
 function load(cb){
     if (_loaded) { cb && cb(); return; }
     if (_loading) return;
@@ -86,7 +103,7 @@ function enrich(){
         if (!info) return;
         var price = fmtPrice(info.price_eur);
         btn.textContent = price ? ('Kaufen \u00B7 ' + price) : 'Kaufen';
-        btn.style.background = '#f59e0b';
+        styleBuyBtn(btn);
         if (info.buy_url) btn.setAttribute('data-buy', withUid(info.buy_url));
     });
 }
