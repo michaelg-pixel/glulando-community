@@ -1,7 +1,10 @@
 <?php
 /**
- * glulando.de — ContextualAffiliateRecommender v1.1 (LITE Phase 3.4)
+ * glulando.de — ContextualAffiliateRecommender v1.2 (LITE Phase 3.6)
  *
+ * v1.2: + Amazon. loadActiveProducts() beruecksichtigt jetzt source IN
+ *       ('digistore24','amazon') — KI-Experten koennen damit nach einem
+ *       Reply auch ein Amazon-Partnerprodukt kontextbezogen empfehlen.
  * v1.1: + AiSellingComplianceGuard.
  *       Bestehender Check `sales_replies_enabled` bleibt — Guard ist die
  *       zweite Verteidigungslinie und prueft zusaetzlich `autopost_allow_affiliate`,
@@ -125,7 +128,7 @@ class ContextualAffiliateRecommender
         return $this->db->query(
             "SELECT id, name, ai_pitch_hint, price_eur, valid_until
              FROM product_catalog
-             WHERE webapp_id = ? AND category = 'affiliate' AND source = 'digistore24'
+             WHERE webapp_id = ? AND category = 'affiliate' AND source IN ('digistore24','amazon')
                    AND active = 1
              ORDER BY priority DESC, RAND() LIMIT 10",
             [$wid]
