@@ -1,13 +1,23 @@
 <?php
 /**
- * glulando.de — Autopilot Cron Wrapper v1.0
+ * glulando.de — Autopilot Cron Wrapper v1.1
  * Inkludiert von cron-hourly.php.
  *
  * Laeuft stundenweise:
- *   09:00 — Feed-Post (wenn Quota erlaubt)
+ *   17:00 — Feed-Post (KI-Coach, wenn Quota erlaubt)
  *   21:00 — Daily Report an Admin
  *   Jede Stunde — Budget-Check, bei Erschoepfung: Push an Admin
+ *
+ * v1.1: Feed-Post-Slot von [9,13,17] auf nur 17 Uhr reduziert.
+ *       Damit kommt der autonome Coach-Post erst am Nachmittag raus
+ *       und kollidiert nicht mehr mit dem morgendlichen Experten-AutoPost.
+ *       Gilt zentral fuer ALLE Communities mit aktivem Autopilot.
  */
+
+// Stunde, zu der der autonome Coach-Feed-Post rausgeht (lokale Serverzeit).
+if (!defined('AUTOPILOT_FEED_POST_HOUR')) {
+    define('AUTOPILOT_FEED_POST_HOUR', 17);
+}
 
 function runAutopilot(): void
 {
@@ -30,8 +40,8 @@ function runAutopilot(): void
         $coachName = $wa->bubble_coach_name ?: $wa->wname ?: 'Coach';
         $svc = new \Glulando\Services\AutopilotService();
 
-        // Feed-Post: um 9, 13, 17 Uhr (verteilt ueber den Tag)
-        if (in_array($hour, [9, 13, 17]) && $wa->feed_posts_enabled) {
+        // Feed-Post: nur um 17 Uhr (Coach-Post am Nachmittag, getrennt vom Experten-AutoPost am Morgen)
+        if ($hour === AUTOPILOT_FEED_POST_HOUR && $wa->feed_posts_enabled) {
             $postId = $svc->createFeedPost($wid, $coachName);
             if ($postId) $totalActions++;
         }
