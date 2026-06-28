@@ -1,27 +1,15 @@
 <?php
-$meta=['title'=>'Glulando — Die erste KI-Software, die 24/7 für dich verkauft · Launch 21. Juni 2026','description'=>'Die erste KI-Software, die 24/7 für dich verkauft. 10 KI-Experten posten, empfehlen, verkaufen — automatisch mit deiner DS24-ID. Du brauchst nur Traffic.','canonical'=>'https://glulando.de/','active'=>'home'];
+$meta=['title'=>'Glulando — Die KI-Software, die 24/7 für dich verkauft','description'=>'Die KI-Software, die 24/7 für dich verkauft. 10 KI-Experten posten, empfehlen, verkaufen — automatisch mit deiner DS24-ID. Sieh es live im kostenlosen Webinar.','canonical'=>'https://glulando.de/','active'=>'home'];
 require __DIR__.'/_layout-start.php';
-$launchDate = '2026-06-21T23:59:00+02:00';
 ?>
 <!-- HERO -->
 <section class="hero-sec">
   <div class="mesh"></div>
   <div class="container" style="position:relative;z-index:2">
     <div style="max-width:880px;margin:0 auto;text-align:center">
-      <span class="eyebrow" data-reveal><span class="dot"></span>Launch-Angebot · bis 21. Juni 2026 · 23:59 Uhr</span>
+      <span class="eyebrow" data-reveal><span class="dot"></span>Kostenloses Live-Webinar · 45 Min · inkl. Demo</span>
       <h1 data-reveal data-reveal-delay="1">Die erste KI-Software, <span class="gold-shine">die 24/7 für dich verkauft.</span></h1>
       <p class="lead" data-reveal data-reveal-delay="2" style="margin:24px auto 0">10 KI-Experten posten, empfehlen, verkaufen — automatisch mit deiner DS24-ID. <strong>Du brauchst nur Traffic.</strong></p>
-
-      <div data-reveal data-reveal-delay="3" id="countdownBox" class="countdown-box">
-        <div style="font-size:11px;font-weight:800;letter-spacing:1.2px;text-transform:uppercase;color:#8a6a1f;margin-bottom:10px">Angebot endet in</div>
-        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px">
-          <div style="background:var(--gold-bg);border-radius:8px;padding:10px 4px"><strong id="cdD" style="display:block;font-size:24px;font-weight:900;color:var(--ink);font-variant-numeric:tabular-nums">00</strong><span style="font-size:10px;color:var(--mute);font-weight:600;letter-spacing:.4px;text-transform:uppercase">Tage</span></div>
-          <div style="background:var(--gold-bg);border-radius:8px;padding:10px 4px"><strong id="cdH" style="display:block;font-size:24px;font-weight:900;color:var(--ink);font-variant-numeric:tabular-nums">00</strong><span style="font-size:10px;color:var(--mute);font-weight:600;letter-spacing:.4px;text-transform:uppercase">Std</span></div>
-          <div style="background:var(--gold-bg);border-radius:8px;padding:10px 4px"><strong id="cdM" style="display:block;font-size:24px;font-weight:900;color:var(--ink);font-variant-numeric:tabular-nums">00</strong><span style="font-size:10px;color:var(--mute);font-weight:600;letter-spacing:.4px;text-transform:uppercase">Min</span></div>
-          <div style="background:var(--gold-bg);border-radius:8px;padding:10px 4px"><strong id="cdS" style="display:block;font-size:24px;font-weight:900;color:var(--ink);font-variant-numeric:tabular-nums">00</strong><span style="font-size:10px;color:var(--mute);font-weight:600;letter-spacing:.4px;text-transform:uppercase">Sek</span></div>
-        </div>
-        <div style="font-size:12.5px;color:var(--mute);margin-top:10px;font-weight:600">Launch-Angebot endet · 21. Juni 2026 · 23:59 Uhr</div>
-      </div>
 
       <!-- HERO VIDEO -->
       <div data-reveal data-reveal-delay="3" style="max-width:720px;margin:36px auto 0">
@@ -40,8 +28,8 @@ $launchDate = '2026-06-21T23:59:00+02:00';
         <div style="font-size:13px;color:var(--mute);margin-top:12px;text-align:center;font-weight:600">Glulando in 90 Sekunden · Setup · KI-Experten · Auto-Posts</div>
         <!-- CTA BUTTON UNTER VIDEO -->
         <div style="margin-top:24px;text-align:center">
-          <a href="https://page.funnelcockpit.com/gDhWPjAv8u2LHJtoa" target="_blank" rel="noopener" class="gl-hero-cta-btn">
-            🚀 Jetzt Glulando Live erleben — Klick hier
+          <a href="/webinar" class="gl-hero-cta-btn">
+            🎬 Kostenloses Webinar ansehen — Platz sichern
           </a>
         </div>
       </div>
@@ -319,7 +307,7 @@ $launchDate = '2026-06-21T23:59:00+02:00';
 <section>
   <div class="container">
     <div class="text-center mb-60" style="max-width:720px;margin:0 auto 60px">
-      <span class="chip chip-gold mb-12" data-reveal>Was du beim Launch bekommst</span>
+      <span class="chip chip-gold mb-12" data-reveal>Was du bekommst</span>
       <h2 data-reveal data-reveal-delay="1">Deine KI-Verkaufsmaschine in 60 Sekunden. <span class="gold-grad">Verkauft ab Tag 1.</span></h2>
       <p class="lead" data-reveal data-reveal-delay="2" style="margin:0 auto">Keine Funnel-Builder-Lernkurve, kein Kurs-Editor, kein 100-Stunden-Setup. Nur das, was wirklich Umsatz bringt.</p>
     </div>
@@ -363,23 +351,13 @@ $launchDate = '2026-06-21T23:59:00+02:00';
   <div class="mesh"></div>
   <div class="container" style="position:relative;z-index:2">
     <div style="max-width:720px;margin:0 auto;text-align:center">
-      <h2 data-reveal>Launch-Angebot endet am 21. Juni 2026 · 23:59 Uhr.<br><span class="gold-grad">Sichere dir jetzt den Zugang.</span></h2>
-      <p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 0">Glulando Lite ist nur bis zum 21. Juni 2026 um 23:59 Uhr zum Launch-Preis erhältlich.</p>
+      <h2 data-reveal>Sieh die KI-Verkaufsmaschine <span class="gold-grad">live in Aktion.</span></h2>
+      <p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 0">Im kostenlosen 45-Minuten-Webinar baue ich vor deinen Augen eine komplette Community auf — und zeige dir, wie die KI ab Tag 1 für dich verkauft.</p>
+      <div data-reveal data-reveal-delay="2" style="margin-top:28px">
+        <a href="/webinar" class="gl-hero-cta-btn">🎬 Jetzt kostenlos zum Webinar anmelden</a>
+      </div>
     </div>
   </div>
 </section>
 
-<script>
-(function(){
-  const target=new Date('<?= $launchDate ?>').getTime();
-  const dEl=document.getElementById('cdD'),hEl=document.getElementById('cdH'),mEl=document.getElementById('cdM'),sEl=document.getElementById('cdS');
-  function pad(n){return n<10?'0'+n:''+n}
-  function tick(){
-    const diff=target-Date.now();if(diff<=0){const b=document.getElementById('countdownBox');if(b)b.innerHTML='<div style="font-size:14px;font-weight:700;color:#dc2626;text-align:center">⏰ Launch-Angebot abgelaufen!</div>';return}
-    const d=Math.floor(diff/86400000),h=Math.floor((diff%86400000)/3600000),m=Math.floor((diff%3600000)/60000),s=Math.floor((diff%60000)/1000);
-    dEl.textContent=pad(d);hEl.textContent=pad(h);mEl.textContent=pad(m);sEl.textContent=pad(s);
-  }
-  tick();setInterval(tick,1000);
-})();
-</script>
 <?php require __DIR__.'/_layout-end.php'; ?>
