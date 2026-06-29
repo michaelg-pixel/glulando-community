@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — Application Entry Point v3.39
+ * glulando.de — Application Entry Point v3.40
+ * v3.40 29.06.2026: FIX /uploads/ Passthrough — Voice-Dateien unter
+ *         /uploads/voice/ werden jetzt als audio/* MIME ausgeliefert
+ *         (vorher pauschal video/webm). Ein <audio>-Element konnte .webm
+ *         mit Content-Type video/webm auf Mobile (Android/iOS) nicht
+ *         abspielen -> Support-Sprachnachrichten "nicht anhoerbar".
+ *         Pfad /uploads/voice/ + ext webm|ogg|mp4|m4a -> audio/...
  * v3.39 28.06.2026: + /webinar Marketing-Route (Webinar-Optin-Landingpage,
  *         Lead-Funnel -> Webinarraum). Ergaenzt in $marketingMap.
  *         View: views/marketing/webinar.php (Nav/Footer ausgeblendet,
@@ -89,7 +95,7 @@
  *         /danke/space/ und /danke/feature/).
  * v3.20 12.05.2026: + /legal/widerrufsbelehrung im legalMap.
  * v3.19 12.05.2026: + Public Dispatch fuer /danke/feature/{feature_key}.
- * v3.18 12.05.2026: + /testimonials Public Page (Marketing-Domain only).
+ * v3.18 10.05.2026: + /testimonials Public Page (Marketing-Domain only).
  * v3.17 10.05.2026: + /ref/{code} host-agnostischer Affiliate-Klick-Redirect.
  * v3.16 09.05.2026: + Public Dispatch fuer /danke/space/{slug}.
  * v3.15 05.05.2026: + /unsubscribe Standalone-Endpoint.
@@ -160,10 +166,18 @@ if (str_starts_with($requestPath, '/uploads/')) {
     $realFile = realpath($filePath);
     if ($realFile && str_starts_with($realFile, $realBase) && is_file($realFile)) {
         $ext = strtolower(pathinfo($realFile, PATHINFO_EXTENSION));
-        $mimes = ['jpg'=>'image/jpeg','jpeg'=>'image/jpeg','png'=>'image/png','gif'=>'image/gif','webp'=>'image/webp','mp3'=>'audio/mpeg','ogg'=>'audio/ogg','wav'=>'audio/wav','mp4'=>'video/mp4','mov'=>'video/quicktime','webm'=>'video/webm','m4v'=>'video/x-m4v','pdf'=>'application/pdf'];
+        $mimes = ['jpg'=>'image/jpeg','jpeg'=>'image/jpeg','png'=>'image/png','gif'=>'image/gif','webp'=>'image/webp','mp3'=>'audio/mpeg','ogg'=>'audio/ogg','wav'=>'audio/wav','mp4'=>'video/mp4','mov'=>'video/quicktime','webm'=>'video/webm','m4v'=>'video/x-m4v','m4a'=>'audio/mp4','pdf'=>'application/pdf'];
         $mime = $mimes[$ext] ?? 'application/octet-stream';
+        // v3.40: Sprachnachrichten liegen unter /uploads/voice/ und sind reine
+        // Audio-Container. Als audio/* ausliefern, sonst spielt <audio> sie auf
+        // Mobile (Android/iOS) nicht ab (video/webm -> kein Audio-Decoder).
+        if (str_starts_with($requestPath, '/uploads/voice/')) {
+            $audioMimes = ['webm'=>'audio/webm','ogg'=>'audio/ogg','mp4'=>'audio/mp4','m4a'=>'audio/mp4','wav'=>'audio/wav','mp3'=>'audio/mpeg'];
+            if (isset($audioMimes[$ext])) $mime = $audioMimes[$ext];
+        }
         header('Content-Type: ' . $mime);
         header('Content-Length: ' . filesize($realFile));
+        header('Accept-Ranges: bytes');
         header('Cache-Control: public, max-age=2592000');
         header('X-Content-Type-Options: nosniff');
         readfile($realFile);
