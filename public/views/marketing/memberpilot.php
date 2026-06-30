@@ -1,26 +1,26 @@
 <?php
 /**
- * /memberpilot — Verschenk-Sales-Page fuer das WordPress-Plugin "MemberPilot".
- * Ziel: 0€-Produkt ueber DS24 (Produkt 700807) als Lead-Magnet in die Glulando-Community.
+ * /memberpilot — Sales-Page fuer das WordPress-Plugin "MemberPilot".
+ * Ziel: 5€-Einstiegsprodukt ueber DS24 (Produkt 700807) als Lead-Magnet in die Glulando-Community.
  * Aufbau analog /sale: Standard-Nav per CSS ausgeblendet, eigener Logo-Header,
  * Mini-Footer mit Rechtslinks. Goldstil ueber shared CSS-Variablen aus _layout-start.
- * v1.1 12.06.2026: Video-Platzhalter ersetzt durch natives <video> /uploads/memberpilot.mp4
- *      (Klick-to-Play ueber Play-Overlay, MP4-Passthrough in index.php).
+ * v1.1 12.06.2026: Video-Platzhalter ersetzt durch natives <video> /uploads/memberpilot.mp4.
  * v1.2 12.06.2026: Digistore24 Promocode-Script (Produkt 700807) eingebunden.
- * v1.3 15.06.2026: DS24-Compliance — "keine Folgekosten" -> "kein Abo" (Zusage dauerhaften Zugangs vermeiden).
+ * v1.3 15.06.2026: DS24-Compliance — "keine Folgekosten" -> "kein Abo".
  * v1.4 15.06.2026: CTA-URL um Voucher-Parameter ?voucher=memberpilotraba erweitert.
- * v1.5 15.06.2026: Exit-Intent-Popup (_exit-popup-mp.php) eingebunden -> Community-Conversion.
- * v1.6 16.06.2026: DS24-Compliance — Community-Zugang im Final-CTA auf "fuer die Dauer der Aktion"
- *      begrenzt (unbefristetes Dauer-Zugangsversprechen vermeiden).
+ * v1.5 15.06.2026: Exit-Intent-Popup (_exit-popup-mp.php) eingebunden.
+ * v1.6 16.06.2026: DS24-Compliance — Community-Zugang im Final-CTA auf "fuer die Dauer der Aktion" begrenzt.
+ * v2.0 30.06.2026: Preis von 0€ auf 5€ zzgl. MwSt. umgestellt. Voucher entfernt.
+ *      Alle "geschenkt/gratis/kostenlos"-Aussagen auf "nur 5€" angepasst.
  */
 $meta = [
-  'title'       => 'MemberPilot &mdash; Kompletter Kursbereich f&uuml;r WordPress &middot; geschenkt statt 199&euro;/Jahr',
-  'description' => 'MemberPilot: SaaS-Mitgliederbereich f&uuml;r WordPress mit Videokursen, KI-Kursgenerator, Quizzes, Zertifikaten &amp; Digistore24. Sonst 199&euro;/Jahr &mdash; jetzt kostenlos &uuml;ber Glulando.',
+  'title'       => 'MemberPilot &mdash; Kompletter Kursbereich f&uuml;r WordPress &middot; nur 5&euro; statt 199&euro;/Jahr',
+  'description' => 'MemberPilot: SaaS-Mitgliederbereich f&uuml;r WordPress mit Videokursen, KI-Kursgenerator, Quizzes, Zertifikaten &amp; Digistore24. Sonst 199&euro;/Jahr &mdash; jetzt einmalig nur 5&euro; &uuml;ber Glulando.',
   'canonical'   => 'https://glulando.de/memberpilot',
   'active'      => 'memberpilot',
 ];
 require __DIR__.'/_layout-start.php';
-$ds24Url = 'https://www.digistore24.com/product/700807?voucher=memberpilotraba';
+$ds24Url = 'https://www.digistore24.com/product/700807';
 ?>
 <style>
 /* Standard-Nav + Standard-Footer NUR auf dieser Seite ausblenden */
@@ -88,7 +88,7 @@ footer:not(.mp-mini-footer){display:none!important}
 <header class="mp-head">
   <div class="container in">
     <a href="/" class="logo"><span class="logo-mark">g</span><span>glulando</span></a>
-    <a href="#holen" class="hcta">Kostenlos sichern &rarr;</a>
+    <a href="#holen" class="hcta">Jetzt sichern &rarr;</a>
   </div>
 </header>
 
@@ -96,15 +96,15 @@ footer:not(.mp-mini-footer){display:none!important}
 <section class="mp-hero">
   <div class="mesh"></div>
   <div class="container" style="position:relative;z-index:2;max-width:880px">
-    <span class="eyebrow" data-reveal><span class="dot"></span>&#127873; Geschenk-Aktion &middot; MemberPilot f&uuml;r WordPress</span>
-    <h1 data-reveal data-reveal-delay="1">Dein kompletter Kursbereich f&uuml;r WordPress &mdash; <span class="gold-grad">geschenkt.</span></h1>
+    <span class="eyebrow" data-reveal><span class="dot"></span>&#127873; Einf&uuml;hrungspreis &middot; MemberPilot f&uuml;r WordPress</span>
+    <h1 data-reveal data-reveal-delay="1">Dein kompletter Kursbereich f&uuml;r WordPress &mdash; <span class="gold-grad">f&uuml;r nur 5&nbsp;&euro;.</span></h1>
     <p class="lead" data-reveal data-reveal-delay="2" style="margin:22px auto 0">MemberPilot verwandelt WordPress in eine moderne Kursplattform: Videokurse, KI-Kursgenerator, Quizzes, Zertifikate und Digistore24-Anbindung. Sonst 199&nbsp;&euro;/Jahr.</p>
     <div class="mp-price" data-reveal data-reveal-delay="3">
       <span class="old">199&nbsp;&euro;/Jahr</span>
-      <span class="new">0&nbsp;&euro;<small>einmalig &middot; kein Abo</small></span>
+      <span class="new">5&nbsp;&euro;<small>zzgl. MwSt. &middot; einmalig &middot; kein Abo</small></span>
     </div>
     <div id="holen" data-reveal data-reveal-delay="3">
-      <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary" style="padding:18px 38px;font-size:16px">Jetzt kostenlos sichern &rarr;</a>
+      <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary" style="padding:18px 38px;font-size:16px">Jetzt f&uuml;r 5&nbsp;&euro; sichern &rarr;</a>
       <div style="font-size:12.5px;color:var(--mute);margin-top:12px">&Uuml;ber Digistore24 &middot; Sofort-Download &middot; DSGVO-konform</div>
     </div>
 
@@ -125,15 +125,15 @@ footer:not(.mp-mini-footer){display:none!important}
   </div>
 </section>
 
-<!-- WARUM KOSTENLOS -->
+<!-- WARUM SO GUENSTIG -->
 <section class="subtle">
   <div class="container">
     <div class="text-center" style="max-width:720px;margin:0 auto 36px">
       <span class="chip chip-gold mb-12" data-reveal>Ehrlich gesagt</span>
-      <h2 data-reveal data-reveal-delay="1">Warum ist das kostenlos?</h2>
+      <h2 data-reveal data-reveal-delay="1">Warum nur 5&nbsp;&euro;?</h2>
     </div>
     <div class="mp-why" data-reveal data-reveal-delay="2">
-      <p>Ganz ehrlich: Ich m&ouml;chte dich in die <strong>Glulando-Community</strong> holen. Du bekommst MemberPilot komplett geschenkt &mdash; und daf&uuml;r die Chance, dir zu zeigen, was Glulando f&uuml;r dein Online-Business leisten kann.</p>
+      <p>Ganz ehrlich: Ich m&ouml;chte dich in die <strong>Glulando-Community</strong> holen. Du bekommst MemberPilot f&uuml;r einen symbolischen Preis &mdash; und daf&uuml;r die Chance, dir zu zeigen, was Glulando f&uuml;r dein Online-Business leisten kann.</p>
       <p>In der Community bekommst du <strong>echten Support</strong> &mdash; f&uuml;r dein Plugin <strong>und</strong> f&uuml;r dein Business. Kein versteckter Haken, keine Abofalle.</p>
     </div>
   </div>
@@ -189,9 +189,9 @@ footer:not(.mp-mini-footer){display:none!important}
       <div class="mp-saverow"><span>KI-Tools f&uuml;r Texte &amp; Bilder separat</span><span>ab 120&nbsp;&euro;/Jahr</span></div>
       <div class="mp-saverow"><span>Quiz- &amp; Zertifikat-Erweiterung</span><span>ab 60&nbsp;&euro;/Jahr</span></div>
       <div class="mp-saverow sum"><span>Zusammen</span><span>&uuml;ber 330&nbsp;&euro;/Jahr</span></div>
-      <div class="mp-saverow you"><span>Dein Preis mit MemberPilot</span><span>0&nbsp;&euro;</span></div>
+      <div class="mp-saverow you"><span>Dein Preis mit MemberPilot</span><span>5&nbsp;&euro;</span></div>
     </div>
-    <p class="mp-savenote">Richtwerte vergleichbarer L&ouml;sungen am Markt. MemberPilot b&uuml;ndelt all das in einem Plugin &mdash; KI-Kursgenerator und Design-Studio inklusive.</p>
+    <p class="mp-savenote">Richtwerte vergleichbarer L&ouml;sungen am Markt. MemberPilot b&uuml;ndelt all das in einem Plugin &mdash; KI-Kursgenerator und Design-Studio inklusive. Preis zzgl. MwSt.</p>
   </div>
 </section>
 
@@ -199,9 +199,9 @@ footer:not(.mp-mini-footer){display:none!important}
 <section id="preis" style="background:linear-gradient(135deg,var(--gold-bg),#fff)">
   <div class="container">
     <div style="max-width:640px;margin:0 auto;text-align:center">
-      <h2 data-reveal>Hol dir MemberPilot &mdash; <span class="gold-grad">kostenlos.</span></h2>
-      <p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 28px">Vollst&auml;ndiges Plugin, sofort einsatzbereit, inklusive Zugang zur Glulando-Community f&uuml;r die Dauer der Aktion. Kein Abo. Solange die Aktion l&auml;uft, sparst du dir hunderte Euro pro Jahr &mdash; wer wartet, zahlt anderswo den vollen Preis.</p>
-      <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary" data-reveal data-reveal-delay="2" style="padding:18px 38px;font-size:16px">Jetzt kostenlos sichern &rarr;</a>
+      <h2 data-reveal>Hol dir MemberPilot &mdash; <span class="gold-grad">f&uuml;r nur 5&nbsp;&euro;.</span></h2>
+      <p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 28px">Vollst&auml;ndiges Plugin, sofort einsatzbereit, inklusive Zugang zur Glulando-Community f&uuml;r die Dauer der Aktion. Kein Abo. Einmalig nur 5&nbsp;&euro; zzgl. MwSt. &mdash; und du sparst dir hunderte Euro pro Jahr.</p>
+      <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary" data-reveal data-reveal-delay="2" style="padding:18px 38px;font-size:16px">Jetzt f&uuml;r 5&nbsp;&euro; sichern &rarr;</a>
       <div data-reveal data-reveal-delay="2" style="font-size:12.5px;color:var(--mute);margin-top:12px">&Uuml;ber Digistore24 &middot; Sofort-Download &middot; DSGVO-konform</div>
     </div>
   </div>
