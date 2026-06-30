@@ -1,17 +1,20 @@
 <?php
 /**
- * glulando.de - Mailjet Contact Service v1.2
+ * glulando.de - Mailjet Contact Service v1.3
  *
- * v1.2: Properties (firstname/lastname) aus Payload entfernt. Mailjet antwortete
- *       mit HTTP 400 "Object properties invalid", weil diese Felder im Account
- *       nicht als Contact Metadata angelegt sind. Name (Standard-Feld) reicht.
+ * v1.3: + LESE-Methoden fuer SuperAdmin-Kampagnen-Bereich:
+ *       - getLists(): alle Mailjet-Kontaktlisten (Id, Name, SubscriberCount)
+ *       - getContactsInList(): Kontakte einer Liste mit Pagination (max 1000/Call)
+ *       Genutzt um Mailjet-Leads im SuperAdmin anzuzeigen + (mit Glulando-Filtern)
+ *       gezielt anzuschreiben. Lesend, veraendert nichts in Mailjet.
+ * v1.2: Properties (firstname/lastname) aus Payload entfernt (HTTP 400).
  * v1.1: Keys via MailjetConfigHelper aus webapp_api_configs (mit .env Fallback).
  *
- * Fuegt Kontakte in eine Mailjet-Kontaktliste ein (z.B. "Glulando" Liste 10583213).
- * Nutzt die Mailjet REST API v3 (nicht v3.1 wie Send-API).
+ * Fuegt Kontakte in eine Mailjet-Kontaktliste ein (z.B. "Glulando" Liste 10583213)
+ * und liest Listen/Kontakte aus. Mailjet REST API v3.
  *
- * Design-Prinzip: Fail silent. Fehler werden geloggt, aber nie geworfen.
- * Registrierung/Login darf niemals am Mailjet-Sync haengen.
+ * Design-Prinzip: Fail silent bei Schreib-Ops. Lese-Ops geben leeres
+ * Array + Fehlerflag zurueck statt zu werfen.
  */
 
 namespace Glulando\Services;
@@ -41,12 +44,6 @@ class MailjetContactService
 
     /**
      * Fuegt einen Kontakt zur Mailjet-Liste hinzu (oder aktualisiert ihn).
-     *
-     * @param string   $email
-     * @param string   $firstName  Optional - wird in "Name" gemerged
-     * @param string   $lastName   Optional - wird in "Name" gemerged
-     * @param int|null $listId     Optional - ueberschreibt Default-Liste
-     * @param string   $action     addnoforce|addforce|remove|unsub (default: addnoforce)
      */
     public function addToList(
         string $email,
@@ -69,26 +66,81 @@ class MailjetContactService
 
         $payload = [
             'Email'  => $email,
-            'Action' => $action, // addnoforce respektiert manuelle Unsubscribes
+            'Action' => $action,
         ];
         if ($name !== '') {
             $payload['Name'] = $name;
         }
 
-        // Hinweis: Keine "Properties" senden. firstname/lastname sind im Mailjet-
-        // Account nicht als Contact Metadata angelegt -> HTTP 400.
-        // Wer Custom Fields braucht, muss sie zuerst in Mailjet anlegen und
-        // dann hier wieder aktivieren.
-
         return $this->post("/contactslist/{$listId}/managecontact", $payload);
     }
 
-    /**
-     * Entfernt einen Kontakt aus der Liste (z.B. bei Account-Loeschung).
-     */
     public function removeFromList(string $email, ?int $listId = null): bool
     {
         return $this->addToList($email, '', '', $listId, 'remove');
+    }
+
+    /**
+     * v1.3: Alle Kontaktlisten des Mailjet-Accounts abrufen.
+     * @return array<int,array{id:int,name:string,subscriber_count:int}>
+     */
+    public function getLists(int $limit = 100): array
+    {
+        if (!$this->isConfigured()) return [];
+        $limit = max(1, min(1000, $limit));
+        $res = $this->get('/contactslist', ['Limit' => $limit, 'Sort' => 'Name ASC']);
+        if (!$res['ok'] || !isset($res['data']['Data'])) return [];
+
+        $out = [];
+        foreach ($res['data']['Data'] as $row) {
+            // Geloeschte/leere Listen ueberspringen
+            if (!empty($row['IsDeleted'])) continue;
+            $out[] = [
+                'id'               => (int)($row['ID'] ?? 0),
+                'name'             => (string)($row['Name'] ?? ''),
+                'subscriber_count' => (int)($row['SubscriberCount'] ?? 0),
+            ];
+        }
+        return $out;
+    }
+
+    /**
+     * v1.3: Kontakte einer Liste abrufen (paginiert).
+     * Nutzt /contact?ContactsList={id} -> Email + Name + Status in EINEM Call
+     * (max 1000/Call). Kein N+1. Offset zum Blaettern bei groesseren Listen.
+     *
+     * @return array{ok:bool,total:int,contacts:array<int,array{email:string,name:string,contact_id:int}>}
+     */
+    public function getContactsInList(int $listId, int $limit = 1000, int $offset = 0): array
+    {
+        $fail = ['ok' => false, 'total' => 0, 'contacts' => []];
+        if (!$this->isConfigured() || $listId <= 0) return $fail;
+        $limit  = max(1, min(1000, $limit));
+        $offset = max(0, $offset);
+
+        $res = $this->get('/contact', [
+            'ContactsList' => $listId,
+            'Limit'        => $limit,
+            'Offset'       => $offset,
+        ]);
+        if (!$res['ok'] || !isset($res['data']['Data'])) return $fail;
+
+        $total = (int)($res['data']['Total'] ?? count($res['data']['Data']));
+        $rows  = $res['data']['Data'];
+
+        $contacts = [];
+        foreach ($rows as $c) {
+            $email = (string)($c['Email'] ?? '');
+            if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) continue;
+            // Ausgetragene/blockierte ueberspringen (DSGVO + Zustellbarkeit).
+            if (!empty($c['IsExcludedFromCampaigns'])) continue;
+            $contacts[] = [
+                'email'      => $email,
+                'name'       => (string)($c['Name'] ?? ''),
+                'contact_id' => (int)($c['ID'] ?? 0),
+            ];
+        }
+        return ['ok' => true, 'total' => $total, 'contacts' => $contacts];
     }
 
     private function post(string $path, array $data): bool
@@ -121,5 +173,41 @@ class MailjetContactService
             return false;
         }
         return true;
+    }
+
+    /**
+     * v1.3: GET-Helper. Gibt ['ok'=>bool,'data'=>array] zurueck (wirft nie).
+     * @return array{ok:bool,data:array}
+     */
+    private function get(string $path, array $query): array
+    {
+        $url = $this->baseUrl . $path;
+        if (!empty($query)) {
+            $url .= '?' . http_build_query($query);
+        }
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT        => 15,
+            CURLOPT_CONNECTTIMEOUT => 5,
+            CURLOPT_HTTPHEADER     => ['Content-Type: application/json'],
+            CURLOPT_USERPWD        => "{$this->apiKey}:{$this->apiSecret}",
+        ]);
+        $body     = curl_exec($ch);
+        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $err      = curl_error($ch);
+        curl_close($ch);
+
+        if ($err !== '') {
+            error_log("[MailjetContact] GET cURL: {$err}");
+            return ['ok' => false, 'data' => []];
+        }
+        if ($httpCode >= 400) {
+            error_log("[MailjetContact] GET API ({$httpCode}) {$path}");
+            return ['ok' => false, 'data' => []];
+        }
+        $decoded = json_decode((string)$body, true);
+        if (!is_array($decoded)) return ['ok' => false, 'data' => []];
+        return ['ok' => true, 'data' => $decoded];
     }
 }
