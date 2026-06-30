@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando.de — Affiliate Click Controller v1.4 (LITE Phase 3.6)
+ * glulando.de — Affiliate Click Controller v1.5 (LITE Phase 3.6)
+ * v1.5: + trackAuthClick() — authentifizierter JSON-Track fuer eingeloggte
+ *        Member. Liefert die finale Redirect-URL als JSON zurueck (kein 302),
+ *        damit das Frontend per fetch tracken und DANACH window.open() machen
+ *        kann. Dadurch wird user_id zuverlaessig erfasst (autopost-Klicks waren
+ *        bisher anonym, weil der public GET-Redirect kein Auth-Token traegt).
+ *        Gleiche Track-Logik wie track() (Cooldown, campaign_key, Ds24-Tagger),
+ *        nur ohne Header-Redirect. Route ist auth-gated.
  * v1.4: + Amazon. track() und feedMeta() beruecksichtigen jetzt
  *        source IN ('digistore24','amazon'), sonst wuerden Amazon-Klicks 404
  *        liefern und Amazon-Buttons nie gerendert. feedMeta() gibt zusaetzlich
@@ -22,6 +29,7 @@
  *
  * Endpoints:
  *   GET  /api/v1/affiliate/click/{product_id}             — public, Track + Redirect
+ *   POST /api/v1/community/affiliate/track                — auth, Track + JSON-URL
  *   GET  /api/v1/community/affiliate-feed-meta            — auth, Feed-Map
  *   GET  /api/v1/admin/affiliate-products/stats-overview  — admin, Bulk-Stats
  *   GET  /api/v1/admin/affiliate-products/{id}/stats      — admin, Detail-Stats
@@ -108,6 +116,79 @@ class AffiliateClickController
         $url = $this->buildTrackedUrl($promoUrl, $campaignKey);
         header('Location: ' . $url, true, 302);
         exit;
+    }
+
+    /**
+     * v1.5: POST /api/v1/community/affiliate/track
+     * Authentifizierter Track fuer eingeloggte Member. Schreibt den Klick MIT
+     * user_id (aus AuthMiddleware) und gibt die finale Redirect-URL als JSON
+     * zurueck. Das Frontend ruft danach window.open(url) auf.
+     * Body: { product_id:int, source?:string, post_id?:int, comment_id?:int }
+     */
+    public function trackAuthClick(array $params = []): void
+    {
+        $user = $GLOBALS['auth_user'] ?? null;
+        if (!$user) { Response::error('Nicht autorisiert', 401); return; }
+        $userId = (int)($user->sub ?? 0) ?: null;
+
+        $d = json_decode(file_get_contents('php://input'), true) ?: [];
+        $productId = (int)($d['product_id'] ?? 0);
+        if ($productId <= 0) { Response::error('Invalid product', 422); return; }
+
+        $product = $this->db->queryOne(
+            "SELECT id, webapp_id, affiliate_promo_url, active, valid_until
+             FROM product_catalog
+             WHERE id = ? AND category = 'affiliate' AND source IN ('digistore24','amazon')",
+            [$productId]
+        );
+        if (!$product || !$product->affiliate_promo_url) { Response::error('Product not found', 404); return; }
+        if (!(int)$product->active) { Response::error('Product inactive', 410); return; }
+
+        $wid = (int)$product->webapp_id;
+        $promoUrl = Ds24VendorLinkTagger::tag((string)$product->affiliate_promo_url, $userId, $wid);
+
+        // Abgelaufen -> direkt finale URL, kein Tracking-Insert.
+        if (!empty($product->valid_until) && strtotime($product->valid_until) < time()) {
+            Response::success(['url' => $promoUrl]);
+            return;
+        }
+
+        $source    = in_array($d['source'] ?? '', ['autopost','context_reply','manual'], true)
+                     ? $d['source'] : 'autopost';
+        $postId    = !empty($d['post_id'])    ? (int)$d['post_id']    : null;
+        $commentId = !empty($d['comment_id']) ? (int)$d['comment_id'] : null;
+
+        $ipHash = hash('sha256', ($_SERVER['REMOTE_ADDR'] ?? '') . '|' . $wid);
+        $ua     = mb_substr((string)($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 255);
+
+        // Cooldown: gleiche IP+Produkt in 60s -> kein neuer Insert, vorhandenen key nutzen.
+        $recent = $this->db->queryOne(
+            "SELECT id FROM community_affiliate_clicks
+             WHERE webapp_id = ? AND product_id = ? AND ip_hash = ?
+                   AND created_at > DATE_SUB(NOW(), INTERVAL 60 SECOND) LIMIT 1",
+            [$wid, $productId, $ipHash]
+        );
+        if ($recent) {
+            $url = $this->buildTrackedUrl($promoUrl, 'gl_' . $wid . '_' . ($postId ?: 0) . '_' . (int)$recent->id);
+            Response::success(['url' => $url]);
+            return;
+        }
+
+        $clickId = $this->db->insert(
+            "INSERT INTO community_affiliate_clicks
+             (webapp_id, product_id, post_id, comment_id, user_id, source, ip_hash, user_agent, campaign_key)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, '')",
+            [$wid, $productId, $postId, $commentId, $userId, $source, $ipHash, $ua]
+        );
+
+        $campaignKey = 'gl_' . $wid . '_' . ($postId ?: 0) . '_' . $clickId;
+        $this->db->execute(
+            "UPDATE community_affiliate_clicks SET campaign_key = ? WHERE id = ?",
+            [$campaignKey, $clickId]
+        );
+
+        $url = $this->buildTrackedUrl($promoUrl, $campaignKey);
+        Response::success(['url' => $url]);
     }
 
     public function feedMeta(array $params = []): void
@@ -229,7 +310,7 @@ class AffiliateClickController
 
     /**
      * v1.2 erweitert: GET /api/v1/admin/affiliate-products/{id}/stats
-     * + sparkline (30T daily clicks) + top_posts + top_comments fuer Detail-Modal.
+     * + sparkline (30T daily) + top_posts + top_comments fuer Detail-Modal.
      */
     public function stats(array $params = []): void
     {
