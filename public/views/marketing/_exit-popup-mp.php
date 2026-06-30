@@ -1,10 +1,11 @@
 <?php
 /**
  * Exit-Intent Popup für /memberpilot
- * Lockt austrittswillige User in die kostenlose Glulando-Community.
+ * Lockt austrittswillige User in die Glulando-Community (MemberPilot fuer 5€).
  * Basiert auf _exit-popup.php (sale), Texte auf MemberPilot/Community-Ziel angepasst.
  * Eigener localStorage-Key + popup_id + ref, damit unabhängig vom sale-Popup.
  * v1.0 15.06.2026
+ * v2.0 30.06.2026: Preis 0€ -> 5€ zzgl. MwSt., "GRATIS/kostenlos"-Aussagen angepasst.
  */
 $communityUrl = 'https://community.glulando.de/register?ref=memberpilot_exit';
 ?>
@@ -52,20 +53,20 @@ $communityUrl = 'https://community.glulando.de/register?ref=memberpilot_exit';
   <div class="gx-pop-hd">
     <button class="gx-pop-close" id="gxPopClose" aria-label="Schlie&szlig;en">&#10005;</button>
     <span class="gx-pop-eye">Warte &middot; MemberPilot wartet auf dich</span>
-    <h3 id="gxPopTitle">Bevor du gehst &mdash; <b>hol dir MemberPilot geschenkt.</b></h3>
+    <h3 id="gxPopTitle">Bevor du gehst &mdash; <b>hol dir MemberPilot f&uuml;r 5&euro;.</b></h3>
   </div>
   <div class="gx-pop-bd">
-    <p class="gx-pop-sub">Tritt der <b>Glulando-Community</b> bei und sichere dir MemberPilot komplett kostenlos. Kompletter Kursbereich f&uuml;r WordPress &mdash; sonst 199&euro;/Jahr.</p>
+    <p class="gx-pop-sub">Tritt der <b>Glulando-Community</b> bei und sichere dir MemberPilot f&uuml;r nur 5&euro;. Kompletter Kursbereich f&uuml;r WordPress &mdash; sonst 199&euro;/Jahr.</p>
     <ul class="gx-pop-list">
-      <li><b>MemberPilot geschenkt</b> &mdash; Videokurse, KI-Generator, Zertifikate</li>
+      <li><b>MemberPilot f&uuml;r 5&euro;</b> &mdash; Videokurse, KI-Generator, Zertifikate</li>
       <li><b>Plugin-Support</b> direkt von mir und der Community</li>
       <li><b>Business-Support</b> &mdash; Austausch zu Verkauf &amp; Funnels</li>
       <li><b>Aktive Community</b> die online Geld verdienen will</li>
     </ul>
-    <div class="gx-pop-scar">Geschenk-Aktion &middot; Solange sie l&auml;uft kostenlos</div>
+    <div class="gx-pop-scar">Einf&uuml;hrungspreis &middot; einmalig nur 5&euro;</div>
     <a href="<?= htmlspecialchars($communityUrl) ?>" class="gx-pop-cta" id="gxPopCta">
-      Jetzt GRATIS beitreten &rarr;
-      <small>Kein Abo &middot; Keine Kreditkarte &middot; Sofort-Zugang</small>
+      Jetzt beitreten &rarr;
+      <small>Kein Abo &middot; Sofort-Zugang zur Community</small>
     </a>
     <p class="gx-pop-meta">Bereits <b id="gxPopCount">287</b> Mitglieder dabei &middot; Server in EU &middot; DSGVO-konform</p>
   </div>
