@@ -1,19 +1,18 @@
 /**
- * community-affiliate-button.js v1.6 (Amazon-Compliance)
- * v1.6: + Amazon-Pflichthinweis. productData.source wird durchgereicht; bei
- *       'amazon' zeigt die Disclosure-Zeile zusaetzlich den vorgeschriebenen
- *       Satz "Als Amazon-Partner verdiene ich an qualifizierten Verkaeufen."
- *       (Amazon-Partnerprogramm-Pflicht). DS24/Custom bleiben unveraendert.
- * v1.5: FIX — Karte war horizontale 3-Spalten-Flexbox (Bild|Text|Button).
- *       Der CTA-Button (white-space:nowrap, flex-shrink:0) trug den vollen
- *       Produktnamen, wurde zu breit, quetschte die Textspalte auf ~0 und
- *       ueberlappte Badge + Titel (unleserlich auf Mobile).
- *       Jetzt: Bild+Text in einer Zeile, CTA-Button darunter auf voller
- *       Breite (mobil-first, kein Overlap). Label darf umbrechen.
- * v1.4: HOTFIX — data-post-id auf Banner umbenannt zu data-aff-pid.
- * v1.3: Dedup-Schutz (verursachte Loop, siehe v1.4).
+ * community-affiliate-button.js v1.7 (Auth-Click-Tracking)
+ * v1.7: + Auth-Klick-Tracking. Eingeloggte Member tracken den Klick jetzt per
+ *       authentifiziertem POST /community/affiliate/track (liefert user_id +
+ *       finale URL). Dadurch ist erkennbar WER klickt und ein spaeterer Kauf
+ *       ist zuordenbar. Ablauf: Klick oeffnet synchron ein leeres Tab (kein
+ *       Popup-Block), trackt per fetch, setzt dann tab.location. Bei Fehler/
+ *       Gast: Fallback auf den normalen href-Redirect (public track()).
+ *       Kein Layout-/UX-Change am Button selbst.
+ * v1.6: + Amazon-Pflichthinweis (source==='amazon').
+ * v1.5: FIX horizontale Quetschung -> CTA volle Breite darunter.
+ * v1.4: HOTFIX data-aff-pid statt data-post-id (Observer-Loop).
+ * v1.3: Dedup-Schutz.
  * v1.2: UWG §5a Werbe-Kennzeichnung.
- * v1.1: Bulk-Meta-Endpoint /api/v1/community/affiliate-feed-meta.
+ * v1.1: Bulk-Meta-Endpoint.
  * v1.0: Erste Version.
  */
 (function(){
@@ -30,6 +29,29 @@ async function loadMeta() {
         meta.posts    = res?.posts    || res?.data?.posts    || {};
         meta.comments = res?.comments || res?.data?.comments || {};
     } catch(e) { meta = { posts: {}, comments: {} }; }
+}
+
+/* v1.7: Ist ein Member eingeloggt? Nutzt den vorhandenen globalen Helper
+   getValidToken() (State.token | localStorage 'gl_token'). */
+function hasAuthToken() {
+    try {
+        if (typeof window.getValidToken === 'function') return !!window.getValidToken();
+        if (typeof State !== 'undefined' && State.token) return true;
+        return !!localStorage.getItem('gl_token');
+    } catch(e) { return false; }
+}
+
+/* v1.7: Auth-Track -> finale URL. Wirft bei Fehler. */
+async function trackAuthClick(ctx) {
+    var res = await API.post('/community/affiliate/track', {
+        product_id: ctx.productId,
+        source: ctx.source,
+        post_id: ctx.postId || null,
+        comment_id: ctx.commentId || null
+    });
+    var url = res?.url || res?.data?.url;
+    if (!url) throw new Error('no url');
+    return url;
 }
 
 function buildButton(productData, ctx) {
@@ -77,18 +99,44 @@ function buildButton(productData, ctx) {
         '</div>' +
         /* Zeile 2: CTA-Button volle Breite, darf umbrechen */
         '<a href="' + escAttr(href) + '" target="_blank" rel="sponsored noopener nofollow" ' +
+           'class="gl-aff-cta" ' +
            'style="display:block;text-align:center;background:#fff;color:#059669;padding:12px 16px;border-radius:10px;text-decoration:none;font-weight:700;font-size:13.5px;line-height:1.25;margin-top:12px;box-shadow:0 2px 6px rgba(0,0,0,.12)">' +
            escHtml(btnLabel) + ' \u2192' +
         '</a>' +
         /* Zeile 3: Pflicht-Disclosure */
         '<div style="font-size:10.5px;line-height:1.4;opacity:.85;margin-top:10px;padding-top:8px;border-top:1px solid rgba(255,255,255,.18)">\u2139\uFE0F ' + escHtml(disclosure) + '</div>';
+
+    /* v1.7: Auth-Klick-Tracking auf den CTA. Nur fuer eingeloggte Member.
+       Gast -> default href (public track + Redirect). */
+    var cta = box.querySelector('.gl-aff-cta');
+    if (cta && hasAuthToken()) {
+        cta.addEventListener('click', function(ev) {
+            ev.preventDefault();
+            /* Synchron leeres Tab oeffnen -> kein Popup-Block nach await */
+            var win = window.open('', '_blank');
+            trackAuthClick({
+                productId: productData.product_id,
+                source: ctx.source,
+                postId: ctx.postId,
+                commentId: ctx.commentId
+            }).then(function(url) {
+                if (win) { win.opener = null; win.location = url; }
+                else { window.location.href = url; }
+            }).catch(function() {
+                /* Fallback: public href verwenden */
+                if (win) { win.location = href; }
+                else { window.location.href = href; }
+            });
+        });
+    }
+
     return box;
 }
 
 function injectIntoPosts() {
     if (!meta || (!Object.keys(meta.posts).length && !Object.keys(meta.comments).length)) return;
 
-    /* v1.4: explizit .community-aff-btn ausschliessen — Banner selbst hat data-aff-pid, nicht data-post-id, aber doppelter Schutz schadet nicht */
+    /* v1.4: explizit .community-aff-btn ausschliessen */
     document.querySelectorAll('[data-post-id]:not([data-aff-injected]):not(.community-aff-btn)').forEach(function(el) {
         el.dataset.affInjected = '1';
         var pid = parseInt(el.dataset.postId, 10);
