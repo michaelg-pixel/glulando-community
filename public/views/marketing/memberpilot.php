@@ -12,6 +12,7 @@
  * v1.6 16.06.2026: DS24-Compliance — Community-Zugang im Final-CTA auf "fuer die Dauer der Aktion" begrenzt.
  * v2.0 30.06.2026: Preis von 0€ auf 5€ zzgl. MwSt. umgestellt. Voucher entfernt.
  *      Alle "geschenkt/gratis/kostenlos"-Aussagen auf "nur 5€" angepasst.
+ * v2.1 30.06.2026: CTA-URL wieder mit Voucher-Parameter ?voucher=memberpilotraba (auf Wunsch).
  */
 $meta = [
   'title'       => 'MemberPilot &mdash; Kompletter Kursbereich f&uuml;r WordPress &middot; nur 5&euro; statt 199&euro;/Jahr',
@@ -20,7 +21,7 @@ $meta = [
   'active'      => 'memberpilot',
 ];
 require __DIR__.'/_layout-start.php';
-$ds24Url = 'https://www.digistore24.com/product/700807';
+$ds24Url = 'https://www.digistore24.com/product/700807?voucher=memberpilotraba';
 ?>
 <style>
 /* Standard-Nav + Standard-Footer NUR auf dieser Seite ausblenden */
