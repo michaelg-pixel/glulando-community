@@ -1,6 +1,8 @@
 <?php
 /**
- * routes-affiliate-clicks.php v1.3
+ * routes-affiliate-clicks.php v1.4
+ * v1.4: + POST /api/v1/community/affiliate/track (authentifizierter Klick-Track
+ *        mit user_id fuer eingeloggte Member; autopost-Klicks waren bisher anonym).
  * v1.3: + POST /api/v1/community/widgets/click (Widget-Affiliate-Klicks tracken)
  * v1.2: + /admin/affiliate-products/stats-overview (Bulk-Stats für Produkt-Karten)
  *        WICHTIG: static route VOR /{id}/stats (Wildcard) registrieren!
@@ -17,9 +19,11 @@ return function ($router) {
     // PUBLIC: Klick-Tracking + Redirect (auch fuer Gaeste)
     $router->get('/api/v1/affiliate/click/{product_id}', [AffiliateClickController::class, 'track']);
 
-    // AUTH: Feed-Meta fuer Frontend-Renderer (Member + Admin)
+    // AUTH: Feed-Meta + authentifizierter Klick-Track (Member + Admin)
     $router->group('/api/v1/community', function ($r) {
         $r->get('/affiliate-feed-meta', [AffiliateClickController::class, 'feedMeta']);
+        // v1.4: authentifizierter Klick-Track (liefert finale URL als JSON)
+        $r->post('/affiliate/track', [AffiliateClickController::class, 'trackAuthClick']);
         // v1.3: Widget-Klick-Tracking
         $r->post('/widgets/click', [CommunityWidgetController::class, 'trackClick']);
     }, [new AuthMiddleware()]);
