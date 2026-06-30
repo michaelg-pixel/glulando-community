@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando - SuperAdmin Routes v19.0
+ * glulando - SuperAdmin Routes v19.1
+ * v19.1 30.06.2026: + Mailjet-Kampagnen (Stufe 2): GET /mailjet-campaigns/lists
+ *      + GET /mailjet-campaigns/contacts. Liest Mailjet-Listen/Kontakte fuer
+ *      den SuperAdmin-Kampagnen-Bereich. Static-Routen, kein Wildcard-Konflikt.
  * v19.0 14.06.2026: + GET /tutorial-videos/communities (Community-Liste fuers
  *      welcome_member Tenant-Dropdown). Static-Route VOR der {page_key}- und
  *      {id}-Wildcards registriert.
@@ -38,6 +41,7 @@ use Glulando\Controllers\SuperAdminController;
 use Glulando\Controllers\SuperAdminContractPdfController;
 use Glulando\Controllers\SuperAdminCreditCostController;
 use Glulando\Controllers\SuperAdminMailjetController;
+use Glulando\Controllers\SuperAdminMailjetCampaignController;
 use Glulando\Controllers\SuperAdminMailStatsController;
 use Glulando\Controllers\SuperAdminBillingExtController;
 use Glulando\Controllers\SuperAdminBillingBulkController;
@@ -166,6 +170,11 @@ return function ($router) {
         $r->post('/mailjet/test', [SuperAdminMailjetController::class, 'test']);
 
         $r->get('/mail-stats', [SuperAdminMailStatsController::class, 'stats']);
+
+        // v19.1: Mailjet-Kampagnen (Stufe 2) — Listen + Kontakte lesen.
+        // Static-Routen, kein Wildcard-Konflikt.
+        $r->get('/mailjet-campaigns/lists',    [SuperAdminMailjetCampaignController::class, 'lists']);
+        $r->get('/mailjet-campaigns/contacts', [SuperAdminMailjetCampaignController::class, 'contacts']);
 
         $r->get('/domains', [CustomDomainController::class, 'superadminIndex']);
         $r->post('/domains/{id}/retry-ssl', [CustomDomainController::class, 'retrySsl']);
