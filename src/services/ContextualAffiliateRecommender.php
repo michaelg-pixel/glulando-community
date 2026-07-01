@@ -1,7 +1,13 @@
 <?php
 /**
- * glulando.de — ContextualAffiliateRecommender v1.2 (LITE Phase 3.6)
+ * glulando.de — ContextualAffiliateRecommender v1.3 (LITE Phase 3.6)
  *
+ * v1.3: + featured_until ("Gepusht") wird jetzt beruecksichtigt — analog
+ *       CommunityAutoPostController::buildAffiliateBlock v7.5. Vorher wurde
+ *       nur valid_until (Aktion) ausgewertet; gepushte Produkte hatten im
+ *       Reply-Pfad keinerlei Vorrang. Jetzt: Sortierung (featured DESC,
+ *       aktion DESC, priority DESC, RAND()) + Prompt-Hinweis (STARK BEVORZUGEN).
+ *       KI entscheidet weiterhin final per Relevanz-Score >= 80 (kein Zwang).
  * v1.2: + Amazon. loadActiveProducts() beruecksichtigt jetzt source IN
  *       ('digistore24','amazon') — KI-Experten koennen damit nach einem
  *       Reply auch ein Amazon-Partnerprodukt kontextbezogen empfehlen.
@@ -125,12 +131,20 @@ class ContextualAffiliateRecommender
 
     private function loadActiveProducts(int $wid): array
     {
+        // v1.3: featured_until ("Gepusht") mitladen + Sortierung analog
+        // CommunityAutoPostController::buildAffiliateBlock. Gepushte Produkte
+        // zuerst, dann laufende Aktionen, dann priority, dann Zufall.
         return $this->db->query(
-            "SELECT id, name, ai_pitch_hint, price_eur, valid_until
+            "SELECT id, name, ai_pitch_hint, price_eur, valid_until, featured_until
              FROM product_catalog
              WHERE webapp_id = ? AND category = 'affiliate' AND source IN ('digistore24','amazon')
                    AND active = 1
-             ORDER BY priority DESC, RAND() LIMIT 10",
+             ORDER BY
+               (featured_until IS NOT NULL AND featured_until > NOW()) DESC,
+               (valid_until    IS NOT NULL AND valid_until    > NOW()) DESC,
+               priority DESC,
+               RAND()
+             LIMIT 10",
             [$wid]
         );
     }
@@ -147,6 +161,10 @@ class ContextualAffiliateRecommender
         foreach ($products as $p) {
             $line = "[ID:{$p->id}] \"{$p->name}\"";
             if (!empty($p->ai_pitch_hint)) $line .= " — " . mb_substr($p->ai_pitch_hint, 0, 180);
+            // v1.3: Gepusht-Marker (STARK bevorzugen) — analog Auto-Post-Pfad.
+            if (!empty($p->featured_until) && strtotime($p->featured_until) > $now) {
+                $line .= " (\xE2\xAD\x90 GEPUSHT — bei passendem Thema STARK bevorzugen)";
+            }
             if (!empty($p->valid_until) && strtotime($p->valid_until) > $now) {
                 $line .= " (\xF0\x9F\x94\xA5 AKTION laeuft)";
             }
@@ -160,6 +178,7 @@ class ContextualAffiliateRecommender
         $sys .= "STRENGE REGELN:\n";
         $sys .= "- Empfiehl NUR wenn das Produkt die konkrete Frage direkt loest.\n";
         $sys .= "- Sei ehrlich. Kein Produkt gefunden? RELEVANCE:0\n";
+        $sys .= "- Bei \xE2\xAD\x90 GEPUSHT STARK bevorzugen (nur bei passendem Match).\n";
         $sys .= "- Bei \xF0\x9F\x94\xA5 AKTION leicht bevorzugen (nur bei perfektem Match).\n";
         $sys .= "- RELEVANCE skala 0-100. Unter 80 wird automatisch verworfen.\n";
         $sys .= "- BUTTON_LABEL max. 22 Zeichen, klar und konkret.\n\n";
