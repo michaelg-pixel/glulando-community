@@ -1,6 +1,15 @@
 <?php
 /**
- * glulando.de — Compliance Controller v1.14
+ * glulando.de — Compliance Controller v1.15
+ * v1.15 01.07.2026: BUGFIX in adminSaveLegalPage():
+ *   Die Save-Response enthielt keine 'id'. Das Frontend (admin-legal-wizard.js)
+ *   ruft bei "Speichern & Veroeffentlichen" aber
+ *     if (publish && res?.id) API.patch('/admin/legal/'+res.id+'/publish')
+ *   auf -> ohne id wurde der Publish-Schritt STILL uebersprungen. Neu
+ *   eingepflegte Rechtstexte blieben published=0 und waren oeffentlich
+ *   unsichtbar (Kunde: "kann Texte nicht einfuegen / API kaputt"). Fix:
+ *   nach dem Upsert die Row per Unique-Key (webapp_id,page_type) lesen und
+ *   id + published zurueckgeben.
  * v1.14 03.06.2026: SECURITY/COMPLIANCE-FIX in legalPage():
  *   Der globale Plattform-Fallback (legal_pages.webapp_id IS NULL = Glulandos
  *   EIGENES Impressum/AGB von Michael Gluska) wurde bisher fuer JEDE Community
@@ -367,7 +376,20 @@ class ComplianceController
         $validTypes = ['impressum', 'datenschutz', 'agb', 'avv', 'widerrufsbelehrung'];
         if (!in_array($type, $validTypes) || empty($title) || empty($content)) { Response::error('Typ, Titel und Inhalt erforderlich.', 422); return; }
         $this->db->query("INSERT INTO legal_pages (webapp_id, page_type, title, content, version) VALUES (?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE title = ?, content = ?, version = ?", [$effective, $type, $title, $content, $version, $title, $content, $version]);
-        Response::success(['message' => "Seite '{$type}' gespeichert.", 'effective_webapp_id' => $effective, 'shared_across_communities' => true]);
+        // v1.15: id + published zurueckgeben, damit das Frontend nach "Speichern"
+        // direkt "Veroeffentlichen" (PATCH /admin/legal/{id}/publish) aufrufen kann.
+        // Vorher fehlte die id -> "Speichern & Veroeffentlichen" veroeffentlichte
+        // NIE (res.id war undefined), Texte blieben Entwurf und waren oeffentlich
+        // unsichtbar. Unique-Key ist (webapp_id, page_type).
+        $saved = $this->db->queryOne("SELECT id, published FROM legal_pages WHERE webapp_id = ? AND page_type = ? LIMIT 1", [$effective, $type]);
+        Response::success([
+            'id' => $saved ? (int)$saved->id : null,
+            'page_type' => $type,
+            'published' => $saved ? (bool)$saved->published : false,
+            'message' => "Seite '{$type}' gespeichert.",
+            'effective_webapp_id' => $effective,
+            'shared_across_communities' => true,
+        ]);
     }
 
     public function adminPublishLegalPage(array $params): void
