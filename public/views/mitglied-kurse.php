@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Mitgliederbereich: Kursliste (SSR) v2.3
+ * glulando.de — Mitgliederbereich: Kursliste (SSR) v2.4
+ * v2.4: Community-Bonus-Box (.bonus) komplett entfernt (inkl. CSS).
  * v2.3: Hintergrund wieder weiss (Pastell-Gradient entfernt). Karten heben
  *       sich weiterhin ueber Rand (--border) ab.
  * v2.2: 3D-Produktcover werden in Fortsetzen-Hero (.cont-thumb) und Kursliste
@@ -11,10 +12,8 @@
  *       (is_free): "Gratis"-Preis + "Kostenlos freischalten"-Button als
  *       POST-Form auf /mitglied/kurs/{slug}/freischalten. Kauf-Kurse wie
  *       bisher (Preis + "Mehr erfahren" -> /info).
- * v2.0: Redesign passend zu Uebersicht/Player (Pastell-Gradient). Fortsetzen-
- *       Hero ($continue), "Alle Kurse" mit Fortschrittsringen + Grid/Listen-
- *       Toggle, To-Do-Board-Link in Topbar. "Weitere Kurse" + Community-Bonus
- *       beibehalten.
+ * v2.0: Redesign passend zu Uebersicht/Player. Fortsetzen-Hero ($continue),
+ *       "Alle Kurse" mit Fortschrittsringen + Grid/Listen-Toggle, To-Do-Board.
  * Erwartet im Scope: $user, $courses, $moreCourses, $continue, $coach
  */
 $courses = $courses ?? [];
@@ -115,17 +114,6 @@ h1{font-size:22px;font-weight:800;padding:8px 0 2px}
 .mbtn.free{background:linear-gradient(135deg,#16a34a,#15803d);color:#fff;border-color:transparent}
 .mbtn.free:hover{filter:brightness(1.05)}
 .mform{margin-top:auto}
-/* Bonus */
-.bonus{background:linear-gradient(135deg,#4f46e5,#7c3aed);color:#fff;border-radius:var(--r);padding:22px;margin:28px 0;box-shadow:0 10px 30px rgba(79,70,229,.25)}
-.bonus .tag{display:inline-block;background:rgba(255,255,255,.18);color:#fff;font-size:11px;font-weight:800;letter-spacing:.5px;text-transform:uppercase;padding:4px 10px;border-radius:20px;margin-bottom:10px}
-.bonus h2{font-size:1.32rem;color:#fff;margin-bottom:6px;line-height:1.25}
-.bonus .sub{color:rgba(255,255,255,.92);font-size:14px;margin-bottom:14px}
-.bonus ul{list-style:none;margin:0 0 16px;display:grid;gap:9px}
-.bonus li{display:flex;align-items:flex-start;gap:9px;font-size:14px;color:#fff;line-height:1.4}
-.bonus li .ck{flex-shrink:0;font-weight:900;color:#a7f3d0}
-.bonus a{display:block;text-align:center;background:#fff;color:var(--pc);font-weight:800;font-size:15.5px;padding:14px 20px;border-radius:11px}
-.bonus a:hover{background:#f1f1ff}
-.bonus .micro{text-align:center;font-size:12px;color:rgba(255,255,255,.8);margin-top:10px}
 .foot{text-align:center;color:var(--mute);font-size:12.5px;padding:24px 0 8px}
 .foot a{color:var(--pc);font-weight:700}
 </style>
@@ -236,21 +224,6 @@ h1{font-size:22px;font-weight:800;padding:8px 0 2px}
       <?php endforeach; ?>
     </div>
   <?php endif; ?>
-
-  <section class="bonus">
-    <span class="tag">&#127873; Gratis-Bonus inklusive</span>
-    <h2>Hol dir deinen kostenlosen Community-Zugang</h2>
-    <p class="sub">Als K&auml;ufer schaltest du zus&auml;tzlich unsere KI-Community frei &mdash; randvoll mit Extras, die dich schneller ans Ziel bringen. 0 &euro;, jederzeit k&uuml;ndbar.</p>
-    <ul>
-      <li><span class="ck">&#10003;</span><span><strong>Gratis-Kurse &amp; Trainings</strong>, die es nur in der Community gibt</span></li>
-      <li><span class="ck">&#10003;</span><span><strong>Praktische Tools &amp; Rechner</strong> zum sofort Anwenden</span></li>
-      <li><span class="ck">&#10003;</span><span><strong>Insider-Infos &amp; neue Strategien</strong> noch vor allen anderen</span></li>
-      <li><span class="ck">&#10003;</span><span><strong>Dein KI-Coach 24/7</strong> &mdash; beantwortet jede Frage sofort</span></li>
-      <li><span class="ck">&#10003;</span><span><strong>Austausch mit Gleichgesinnten</strong>, die dasselbe Ziel haben</span></li>
-    </ul>
-    <a href="https://community.glulando.de/register">Jetzt kostenlos freischalten &rarr;</a>
-    <p class="micro">Keine Kosten &middot; kein Risiko &middot; in 30 Sekunden dabei</p>
-  </section>
 
   <footer class="foot">&copy; Glulando &middot; <a href="/legal/impressum">Impressum</a> &middot; <a href="/legal/datenschutz">Datenschutz</a></footer>
 </main>
