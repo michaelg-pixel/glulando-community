@@ -1,10 +1,15 @@
 <?php
 /**
- * glulando.de — BuilderAiController v1.0 (02.07.2026)
+ * glulando.de — BuilderAiController v1.1 (02.07.2026)
  *
  * KI-Generierung fuer den Page/Funnel-Builder (Phase 3).
  *   POST /api/v1/admin/builder/ai/generate    {prompt}            -> {blocks, title}
  *   POST /api/v1/admin/builder/ai/edit-block  {block, instruction} -> {block}
+ *
+ * v1.1: design-Block (Hintergrund/Animationen) + Bild-Prompts (image.prompt,
+ *       hero.image_prompt, design.bg_prompt — Bilder werden danach via
+ *       BuilderImageAiController generiert). KI reagiert offen auf
+ *       Gestaltungswuensche (Hintergrund, Animationen, Stil).
  *
  * Nutzt AiService (Tenant-Model via resolveModel, Fallback-Chain).
  * Antwort wird als JSON geparst und mit denselben Regeln validiert
@@ -21,10 +26,11 @@ class BuilderAiController
 {
     private const BLOCK_SPEC = <<<'SPEC'
 Verfuegbare Block-Typen und ihre props:
-- hero: {headline, subheadline, cta_text, cta_url}
+- design: {bg: "light|gradient|dark|warm|cool", bg_prompt, animate: true|false} (max 1x, IMMER als ERSTER Block; bg_prompt nur wenn der Nutzer ein Hintergrund-BILD beschreibt — dann deutsche Bildbeschreibung, sonst weglassen)
+- hero: {headline, subheadline, cta_text, cta_url, image_prompt} (image_prompt optional: Beschreibung fuer ein Hero-Hintergrundbild)
 - text: {content}
 - bullets: {items: ["...", ...]} (3-6 kurze Vorteile)
-- image: {src, alt}
+- image: {prompt, alt} (prompt = Bildbeschreibung, KEINE URL erfinden — Bild wird spaeter per KI generiert)
 - video: {src} (nur wenn URL bekannt)
 - cta: {headline, text, url, note}
 - countdown: {label, until: "JJJJ-MM-TT HH:MM"}
@@ -81,14 +87,19 @@ SPEC;
             Response::error('Beschreibung fehlt oder zu lang', 422); return;
         }
 
-        $system = "Du bist ein Conversion-Experte fuer deutsche Landingpages (DACH-Markt). "
+        $system = "Du bist ein Conversion-Experte fuer moderne deutsche Landingpages (DACH-Markt). "
             . "Erstelle aus der Beschreibung des Nutzers eine komplette Landingpage als Block-JSON.\n\n"
             . self::BLOCK_SPEC . "\n\n"
-            . "Regeln: 5-9 Bloecke. Immer mit hero starten. Emotionale, klare deutsche Texte (Du-Form). "
-            . "Keine erfundenen Bild-/Video-URLs (image/video-Bloecke nur weglassen). "
+            . "Regeln: 5-9 Bloecke (design zaehlt nicht mit). Starte mit design, dann hero. "
+            . "Standard: modernes Design -> design {bg:\"gradient\", animate:true}. "
+            . "Gehe flexibel auf ALLE Gestaltungswuensche des Nutzers ein (Hintergrund, Animationen, "
+            . "Farben, Stimmung, Stil): Beschreibt er einen Bild-Hintergrund -> design.bg_prompt setzen. "
+            . "Will er keine Animationen -> animate:false. Dunkel/edel -> bg:\"dark\". "
+            . "Emotionale, klare deutsche Texte (Du-Form). "
+            . "NIEMALS Bild-/Video-URLs erfinden — fuer Bilder nur prompt/image_prompt/bg_prompt nutzen. "
             . "CTA-Links: nutze den vom Nutzer genannten Link, sonst \"#\".\n\n"
             . "Antworte AUSSCHLIESSLICH mit validem JSON, ohne Markdown, ohne Erklaerung:\n"
-            . '{"title":"Seitentitel","blocks":[{"type":"hero","props":{...}}, ...]}';
+            . '{"title":"Seitentitel","blocks":[{"type":"design","props":{...}},{"type":"hero","props":{...}}, ...]}';
 
         try {
             $ai  = new AiService();
@@ -127,6 +138,7 @@ SPEC;
         $system = "Du bearbeitest EINEN Block einer deutschen Landingpage nach Anweisung des Nutzers.\n\n"
             . self::BLOCK_SPEC . "\n\n"
             . "Behalte den type bei. Aendere nur was die Anweisung verlangt. "
+            . "Gehe offen auf Gestaltungswuensche ein (Hintergrund, Animation, Stil, Bild-Prompts). "
             . "Antworte AUSSCHLIESSLICH mit dem validen JSON des Blocks: {\"type\":\"...\",\"props\":{...}}";
 
         $user = "Block: " . json_encode($block, JSON_UNESCAPED_UNICODE)
