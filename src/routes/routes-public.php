@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando — Public Routes v6.21
+ * glulando — Public Routes v6.22
+ * v6.22 02.07.2026: + GET /api/v1/legal/cookie-banner (public) — liefert die
+ *        aktive Cookie-Banner-Config des Tenants fuers Community-Frontend
+ *        (CookieBannerController::publicConfig). Kein Auth (Banner erscheint
+ *        vor Login). Bei mode='off' nur {mode:'off'}.
  * v6.21 16.05.2026: + GET /api/v1/privacy/delete-cancel/{token} —
  *        Token-basierter Cancel-Link aus DSGVO-Bestaetigungsmail.
  *        Public (kein Auth), weil User aus Email klickt.
@@ -53,6 +57,7 @@ use Glulando\Controllers\PlatformDigistoreController;
 use Glulando\Controllers\AffiliateController;
 use Glulando\Controllers\CustomDomainController;
 use Glulando\Controllers\ComplianceController;
+use Glulando\Controllers\CookieBannerController;
 use Glulando\Controllers\LandingPageController;
 use Glulando\Controllers\BookingController;
 use Glulando\Controllers\BookingCheckoutController;
@@ -181,6 +186,7 @@ return function ($router) {
         \Glulando\Core\Response::success(['pages' => $out]);
     });
 
+    $router->get('/api/v1/legal/cookie-banner', [CookieBannerController::class, 'publicConfig']);
     $router->get('/api/v1/legal/{type}', [ComplianceController::class, 'legalPage']);
     $router->post('/api/v1/cookie-consent', [ComplianceController::class, 'cookieConsent']);
     $router->get('/api/v1/email/confirm/{token}', [ComplianceController::class, 'confirmOptIn']);
