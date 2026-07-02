@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Orphan Cleanup Runner v1.0
+ * glulando.de — Orphan Cleanup Runner v1.0.1
+ * v1.0.1: Quote-Mismatch (Parse Error) in Bookmarks-Zeile behoben
  *
  * Standalone-Cron (NICHT in run.php eingebunden, laeuft eigenstaendig):
  * Entfernt verwaiste Zeilen, die durch User- oder Webapp-Loeschungen
@@ -67,7 +68,7 @@ try {
     // Reihenfolge wichtig: erst Abhaengigkeiten der Posts, dann Posts selbst.
     $run('Comments (tote Posts)',   "DELETE c FROM comments c JOIN posts p ON p.id = c.post_id LEFT JOIN webapps w ON w.id = p.webapp_id WHERE w.id IS NULL");
     $run('Likes (tote Posts)',      "DELETE l FROM likes l JOIN posts p ON p.id = l.post_id LEFT JOIN webapps w ON w.id = p.webapp_id WHERE w.id IS NULL");
-    $run('Bookmarks (tote Posts)",  "DELETE b FROM post_bookmarks b JOIN posts p ON p.id = b.post_id LEFT JOIN webapps w ON w.id = p.webapp_id WHERE w.id IS NULL");
+    $run('Bookmarks (tote Posts)',  "DELETE b FROM post_bookmarks b JOIN posts p ON p.id = b.post_id LEFT JOIN webapps w ON w.id = p.webapp_id WHERE w.id IS NULL");
     $run('Poll-Votes (tote Posts)', "DELETE v FROM post_poll_votes v JOIN posts p ON p.id = v.post_id LEFT JOIN webapps w ON w.id = p.webapp_id WHERE w.id IS NULL");
     $run('RSVPs (tote Posts)',      "DELETE r FROM post_rsvps r JOIN posts p ON p.id = r.post_id LEFT JOIN webapps w ON w.id = p.webapp_id WHERE w.id IS NULL");
     $run('Posts (tote Webapps)',    "DELETE p FROM posts p LEFT JOIN webapps w ON w.id = p.webapp_id WHERE w.id IS NULL");
