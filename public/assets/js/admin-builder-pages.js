@@ -1,13 +1,16 @@
 /**
- * glulando — Admin Builder Pages v1.0 (02.07.2026)
+ * glulando — Admin Builder Pages v1.1 (02.07.2026)
  *
  * Liste der Builder-Pages (KI Page/Funnel Builder Phase 2).
  * Route: /admin/builder — Editor: /admin/builder-editor?id=X
  * Mobil-optimiert. API: /admin/builder/pages (BuilderPageController).
+ * v1.1: Navigation via location.href (Router.navigate nicht garantiert).
  */
 
 Router.add('/admin/builder', async function PageAdminBuilder(_, el) {
     Layout.setTitle('Funnels & Seiten');
+
+    const go = (url) => { location.href = url; };
 
     const render = async () => {
         el.innerHTML = '<div class="skeleton" style="height:400px"></div>';
@@ -43,7 +46,7 @@ Router.add('/admin/builder', async function PageAdminBuilder(_, el) {
         if (b2) b2.onclick = add;
 
         el.querySelectorAll('.bld-open').forEach(b => b.onclick = e => {
-            Router.navigate('/admin/builder-editor?id=' + e.currentTarget.dataset.id);
+            go('/admin/builder-editor?id=' + e.currentTarget.dataset.id);
         });
         el.querySelectorAll('.bld-del').forEach(b => b.onclick = async e => {
             if (!confirm('Seite wirklich löschen?')) return;
@@ -96,7 +99,7 @@ Router.add('/admin/builder', async function PageAdminBuilder(_, el) {
         });
         if (res?.id) {
             Toast.success('Seite erstellt');
-            Router.navigate('/admin/builder-editor?id=' + res.id);
+            go('/admin/builder-editor?id=' + res.id);
         }
     }
 
