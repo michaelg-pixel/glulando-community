@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — BuilderFunnelAiController v1.0 (02.07.2026)
+ * glulando.de — BuilderFunnelAiController v1.1 (02.07.2026)
  *
  * KI-Funnel-Builder (Phase 3b) + Live-Vorschau.
  *   POST /api/v1/admin/builder/ai/generate-funnel  {funnel_type, prompt}
@@ -9,6 +9,10 @@
  *   POST /api/v1/admin/builder/preview             {title, blocks}
  *        -> {html} — rendert UNGESPEICHERTE Bloecke via BuilderRenderService
  *           (Editor-Live-Vorschau, iframe srcdoc).
+ *
+ * v1.1: design-Block (Hintergrund/Animationen) + Bild-Prompts (Bilder werden
+ *       danach via BuilderImageAiController generiert). KI reagiert offen auf
+ *       Gestaltungswuensche des Nutzers.
  *
  * Additiv — BuilderPageController/BuilderAiController bleiben unveraendert.
  */
@@ -24,9 +28,11 @@ class BuilderFunnelAiController
 {
     private const BLOCK_SPEC = <<<'SPEC'
 Verfuegbare Block-Typen und ihre props:
-- hero: {headline, subheadline, cta_text, cta_url}
+- design: {bg: "light|gradient|dark|warm|cool", bg_prompt, animate: true|false} (max 1x pro Seite, IMMER als ERSTER Block; bg_prompt nur wenn der Nutzer ein Hintergrund-BILD beschreibt — dann deutsche Bildbeschreibung, sonst weglassen)
+- hero: {headline, subheadline, cta_text, cta_url, image_prompt} (image_prompt optional: Beschreibung fuer ein Hero-Hintergrundbild)
 - text: {content}
 - bullets: {items: ["...", ...]} (3-6 kurze Vorteile)
+- image: {prompt, alt} (prompt = Bildbeschreibung, KEINE URL erfinden — Bild wird spaeter per KI generiert)
 - video: {src} (nur wenn der Nutzer eine Video-URL genannt hat, sonst src leer "")
 - cta: {headline, text, url, note}
 - countdown: {label, until: "JJJJ-MM-TT HH:MM"} (nur wenn Datum bekannt)
@@ -133,16 +139,21 @@ SPEC;
         }
 
         $spec = self::TYPES[$type];
-        $system = "Du bist ein Conversion-Experte fuer deutsche Funnels (DACH-Markt). "
+        $system = "Du bist ein Conversion-Experte fuer moderne deutsche Funnels (DACH-Markt). "
             . "Erstelle aus der Angebots-Beschreibung des Nutzers einen kompletten "
             . $spec['label'] . " mit MEHREREN Seiten als Block-JSON.\n\n"
             . self::BLOCK_SPEC . "\n\n"
-            . "Seitenplan (genau einhalten):\n" . $spec['plan'] . "\n\n"
-            . "Regeln: Emotionale, klare deutsche Texte (Du-Form). Keine erfundenen Bild-/Video-URLs. "
+            . "Seitenplan (genau einhalten, jede Seite beginnt zusaetzlich mit design):\n" . $spec['plan'] . "\n\n"
+            . "Regeln: Standard-Design: design {bg:\"gradient\", animate:true} auf jeder Seite. "
+            . "Gehe flexibel auf ALLE Gestaltungswuensche des Nutzers ein (Hintergrund, Animationen, "
+            . "Farben, Stimmung, Stil): Beschreibt er einen Bild-Hintergrund -> design.bg_prompt setzen. "
+            . "Will er keine Animationen -> animate:false. Dunkel/edel -> bg:\"dark\". "
+            . "Emotionale, klare deutsche Texte (Du-Form). "
+            . "NIEMALS Bild-/Video-URLs erfinden — fuer Bilder nur prompt/image_prompt/bg_prompt nutzen. "
             . "Links zur NAECHSTEN Funnel-Seite: exakt \"#NEXT\" als URL. "
             . "Kauf-/externe Links: nur die vom Nutzer genannte URL, sonst \"#\".\n\n"
             . "Antworte AUSSCHLIESSLICH mit validem JSON, ohne Markdown:\n"
-            . '{"name":"Funnel-Name","pages":[{"title":"Seitentitel","slug":"kurzer-slug","blocks":[{"type":"hero","props":{...}}]}]}';
+            . '{"name":"Funnel-Name","pages":[{"title":"Seitentitel","slug":"kurzer-slug","blocks":[{"type":"design","props":{...}},{"type":"hero","props":{...}}]}]}';
 
         try {
             $ai  = new AiService();
