@@ -1,5 +1,5 @@
 /**
- * glulando — Community Cookie-Banner Renderer v1.2 (02.07.2026)
+ * glulando — Community Cookie-Banner Renderer v1.3 (02.07.2026)
  *
  * Laedt die Tenant-Config von /api/v1/legal/cookie-banner und rendert:
  *   - builtin: Glulando-Banner (Position bottom | bottom-left | bottom-right | popup)
@@ -7,8 +7,8 @@
  * Consent in localStorage (pro Host). Mobil-optimiert.
  * Nutzt ID gl-cookie-banner -> legal-footer.js hebt den Footer bei Bedarf an.
  *
- * v1.2: Stylischeres Design (Card, Cookie-Icon) + 3 Buttons
- *       (Akzeptieren / Ablehnen / Einstellungen). Consent-Wert 1|0.
+ * v1.3: Kompakteres Layout (weniger Bottom-Freiraum): padding 16px, gap 12px.
+ * v1.2: Stylischeres Design + 3 Buttons (Akzeptieren / Ablehnen / Einstellungen).
  * v1.1: Retry-Boot + fetch mit vollem /api/v1-Prefix.
  */
 (function () {
@@ -57,12 +57,12 @@
         wrap.style.cssText = positionStyle(pos) +
             'background:linear-gradient(160deg,#1e293b,#0f172a);color:#e2e8f0;' +
             'box-shadow:0 12px 48px rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.08);' +
-            'padding:18px 20px;font-size:14px;line-height:1.55;box-sizing:border-box;' +
-            'display:flex;flex-direction:column;gap:14px;' +
+            'padding:16px;font-size:14px;line-height:1.45;box-sizing:border-box;' +
+            'display:flex;flex-direction:column;gap:12px;' +
             (isBar ? 'max-width:920px;margin:0 auto;' : '');
 
         var head = '<div style="display:flex;align-items:center;gap:10px;">' +
-            '<span style="font-size:24px;line-height:1;">🍪</span>' +
+            '<span style="font-size:22px;line-height:1;">🍪</span>' +
             '<strong style="font-size:15px;color:#fff;">Cookie-Einstellungen</strong></div>';
         var text = '<div style="color:#cbd5e1;">' + esc(cfg.text || '') + '</div>';
 
