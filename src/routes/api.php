@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Route Loader v10.31 (Lite)
+ * glulando.de — Route Loader v10.32 (Lite)
+ * v10.32 02.07.2026: + routes-builder-public.php (Rendering /p/{slug} + CTA-
+ *         Tracking) und routes-builder-admin.php (CRUD builder_pages).
+ *         KI-Funnel/Page-Builder Phase 1.
  * v10.31 25.06.2026: + routes-superadmin-member-courses.php (SuperAdmin-
  *         Verwaltung der Mitglieder-Kurse fuer den tenant-losen /mitglied-
  *         Bereich; courses-Tabelle webapp_id=1; Auth+Superadmin).
@@ -75,6 +78,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-seo-lead.php')($router); // v10.24
     (require $dir . '/routes-webinar-embed.php')($router); // v10.28
     (require $dir . '/routes-webinar-chat.php')($router); // v10.30
+    (require $dir . '/routes-builder-public.php')($router); // v10.32
 
     // === STATISCHE POST-ROUTEN ===
     (require $dir . '/routes-post-boost.php')($router);
@@ -125,6 +129,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-admin-own-offers.php')($router);
     (require $dir . '/routes-admin-courses.php')($router);
     (require $dir . '/routes-admin-bunny-upload.php')($router); // v10.27
+    (require $dir . '/routes-builder-admin.php')($router); // v10.32
     (require $dir . '/routes-admin-audit-pdf.php')($router);
     (require $dir . '/routes-admin-platform-support.php')($router);
     (require $dir . '/routes-admin-compliance.php')($router);
