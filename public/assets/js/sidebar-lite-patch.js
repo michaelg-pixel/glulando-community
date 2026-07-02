@@ -1,5 +1,9 @@
 /**
- * glulando — Sidebar Lite Patch v2.15 (30.05.2026)
+ * glulando — Sidebar Lite Patch v2.16 (02.07.2026)
+ * v2.16: + Widerruf-Link in RECHTLICHES-Sektion (Member). War hardcoded nur
+ *        Impressum/Datenschutz/AGB — Widerrufsbelehrung fehlte trotz
+ *        published=1. + /legal/widerrufsbelehrung in LITE_MEMBER_HREFS, sonst
+ *        entfernt cleanupMemberLeaks den Link wieder.
  * v2.15: + SuperAdmin-Link "Login-Nachweis" (/superadmin/member-logins) nach
  *        "Kunden". Dieser Patch baut die .sidebar-nav komplett neu (last-write-
  *        wins ueber app.js), daher MUSS der Link hier stehen, sonst erscheint
@@ -30,7 +34,7 @@
 
     var LITE_MEMBER_HREFS = [
         '/dashboard', '/feed', '/spaces', '/support', '/profile', '/rewards', '/courses',
-        '/legal/impressum', '/legal/datenschutz', '/legal/agb'
+        '/legal/impressum', '/legal/datenschutz', '/legal/agb', '/legal/widerrufsbelehrung'
     ];
 
     function resolveCoursesAccess() {
@@ -79,7 +83,8 @@
         var legalSection = '<div class="sidebar-section"><span>' + icon('shield') + ' RECHTLICHES</span></div>' +
             lnk('/legal/impressum', 'shield', 'Impressum') +
             lnk('/legal/datenschutz', 'shield', 'Datenschutz') +
-            lnk('/legal/agb', 'shield', 'AGB');
+            lnk('/legal/agb', 'shield', 'AGB') +
+            lnk('/legal/widerrufsbelehrung', 'shield', 'Widerruf');
 
         if (isSuperAdmin && !isOnAdminPath) {
             return '<div class="sidebar-section"><span>' + icon('zap') + ' PLATTFORM</span></div>' +
@@ -242,5 +247,5 @@
         setTimeout(rebuildSidebar, 50);
     });
 
-    console.log('[Sidebar-Lite] v2.15 \u2014 + Login-Nachweis-Link');
+    console.log('[Sidebar-Lite] v2.16 \u2014 + Widerruf-Link');
 })();
