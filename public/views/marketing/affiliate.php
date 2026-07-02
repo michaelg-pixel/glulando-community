@@ -7,6 +7,8 @@
  * Aufbau analog /memberpilot: Standard-Nav/Footer per CSS aus, eigener Logo-
  * Header, Mini-Footer. Produktbild (cover_url) live aus wp_plugins.
  * v1.0 02.07.2026: Initial.
+ * v1.1 02.07.2026: + Social-Media-Grafiken (Feed 1:1 + Story 9:16) via Canvas
+ *      zum Download + Social-Captions mit Link (affiliate-social.js).
  */
 use Glulando\Core\Database;
 
@@ -81,6 +83,16 @@ footer:not(.mp-mini-footer){display:none!important}
 .af-mailcopy{flex-shrink:0;padding:8px 15px;background:#fff;border:1.5px solid var(--border-2);border-radius:8px;font-size:13px;font-weight:700;color:var(--ink-2);cursor:pointer;transition:all .15s}
 .af-mailcopy:hover{border-color:var(--gold);color:var(--ink)}
 .af-mailcopy.ok{background:var(--accent);border-color:var(--accent);color:#fff}
+/* Social */
+.af-social-wrap{max-width:920px;margin:0 auto}
+.af-socgrid{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-bottom:24px}
+.af-soc{background:#fff;border:1px solid var(--border);border-radius:12px;overflow:hidden}
+.af-soc-prev{background:var(--surface);display:flex;align-items:center;justify-content:center;padding:16px;min-height:120px}
+.af-soc-prev img{width:auto;max-width:100%;max-height:340px;border-radius:8px;box-shadow:0 6px 20px -8px rgba(0,0,0,.35)}
+.af-soc-meta{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:13px 16px;flex-wrap:wrap}
+.af-soc-t{font-weight:700;font-size:13.5px;color:var(--ink)}
+.af-soc-dl{flex-shrink:0;padding:9px 15px;background:var(--gold);border:none;border-radius:8px;font-size:13px;font-weight:700;color:var(--ink);cursor:pointer;transition:background .15s}
+.af-soc-dl:hover{background:var(--gold-2)}
 /* Mini-Footer */
 .mp-mini-footer{background:var(--surface);border-top:1px solid var(--border);padding:28px 0;margin-top:60px}
 .mp-mini-footer .mf{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;font-size:13px;color:var(--mute)}
@@ -94,6 +106,7 @@ footer:not(.mp-mini-footer){display:none!important}
   .af-row{grid-template-columns:1fr}
   .af-hero{padding:40px 0 20px}
   .af-gen,.af-mail-body{padding:20px}
+  .af-socgrid{grid-template-columns:1fr}
   .mp-mini-footer .mf{justify-content:center;text-align:center}
 }
 </style>
@@ -177,6 +190,21 @@ footer:not(.mp-mini-footer){display:none!important}
         <p class="sub" data-reveal data-reveal-delay="2" style="margin:10px auto 0">Dein Link ist bereits eingesetzt. Trag oben deine ID ein &mdash; die Mails aktualisieren sich automatisch.</p>
       </div>
       <div id="afMailList"></div>
+    </div>
+  </div>
+</section>
+
+<!-- SOCIAL-MEDIA-GRAFIKEN -->
+<section id="social">
+  <div class="container">
+    <div class="af-social-wrap">
+      <div class="text-center" style="max-width:640px;margin:0 auto 28px">
+        <span class="chip chip-gold mb-12" data-reveal>Fertige Grafiken</span>
+        <h3 data-reveal data-reveal-delay="1" style="font-size:clamp(1.5rem,3.4vw,2.2rem)">Bilder f&uuml;r Instagram &amp; Meta</h3>
+        <p class="sub" data-reveal data-reveal-delay="2" style="color:var(--mute);font-size:14px;margin:10px auto 0">Lad dir fertige Post-Grafiken herunter &mdash; im Feed- und Story-Format. Kombinier sie mit einer der Captions unten (dein Link ist schon drin).</p>
+      </div>
+      <div class="af-socgrid" id="afSocial" data-reveal data-reveal-delay="3"></div>
+      <div id="afCapList"></div>
     </div>
   </div>
 </section>
@@ -301,5 +329,9 @@ footer:not(.mp-mini-footer){display:none!important}
   update();
 })();
 </script>
+
+<?php $__afCoverJs = json_encode($cover); ?>
+<script>window.AF_COVER=<?= $__afCoverJs ?>;</script>
+<script src="/assets/js/affiliate-social.js" defer></script>
 
 <?php require __DIR__.'/_layout-end.php'; ?>
