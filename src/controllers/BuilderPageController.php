@@ -1,11 +1,12 @@
 <?php
 /**
- * glulando.de — BuilderPageController v1.0 (02.07.2026)
+ * glulando.de — BuilderPageController v1.1 (02.07.2026)
  *
  * Phase 1 des KI-Funnel/Page-Builders.
  * Admin-CRUD fuer builder_pages (tenant-scoped via webapp_id).
  * Pages sind Block-JSON: [{"type":"hero","props":{...}}, ...]
  * Rendering: BuilderRenderService (public /p/{slug}).
+ * v1.1: tracking_code, webhook_url, optin_redirect_url (Seiten-Einstellungen).
  *
  * Routen (routes-builder-admin.php, Auth + Role admin):
  *   GET    /api/v1/admin/builder/pages
@@ -45,6 +46,14 @@ class BuilderPageController
         $s = str_replace(['ä','ö','ü','ß'], ['ae','oe','ue','ss'], $s);
         $s = preg_replace('/[^a-z0-9]+/', '-', $s) ?? '';
         return trim(substr($s, 0, 120), '-');
+    }
+
+    /** URL-Feld: http(s) oder relativer Pfad, sonst null. */
+    private function cleanUrl(string $u): ?string
+    {
+        $u = trim($u);
+        if ($u === '') return null;
+        return preg_match('#^(https?://|/)#i', $u) ? mb_substr($u, 0, 500) : null;
     }
 
     /** Block-JSON validieren: Array von Objekten mit type (string) + props (object). */
@@ -105,18 +114,21 @@ class BuilderPageController
         if (!$r) { Response::error('Seite nicht gefunden', 404); return; }
 
         Response::success(['page' => [
-            'id'               => (int)$r->id,
-            'funnel_id'        => $r->funnel_id !== null ? (int)$r->funnel_id : null,
-            'funnel_step'      => $r->funnel_step !== null ? (int)$r->funnel_step : null,
-            'slug'             => $r->slug,
-            'title'            => $r->title,
-            'blocks'           => json_decode($r->blocks_json ?: '[]', true) ?: [],
-            'meta_title'       => $r->meta_title,
-            'meta_description' => $r->meta_description,
-            'status'           => $r->status,
-            'views'            => (int)$r->views,
-            'cta_clicks'       => (int)$r->cta_clicks,
-            'url'              => '/p/' . $r->slug,
+            'id'                 => (int)$r->id,
+            'funnel_id'          => $r->funnel_id !== null ? (int)$r->funnel_id : null,
+            'funnel_step'        => $r->funnel_step !== null ? (int)$r->funnel_step : null,
+            'slug'               => $r->slug,
+            'title'              => $r->title,
+            'blocks'             => json_decode($r->blocks_json ?: '[]', true) ?: [],
+            'meta_title'         => $r->meta_title,
+            'meta_description'   => $r->meta_description,
+            'tracking_code'      => $r->tracking_code,
+            'webhook_url'        => $r->webhook_url,
+            'optin_redirect_url' => $r->optin_redirect_url,
+            'status'             => $r->status,
+            'views'              => (int)$r->views,
+            'cta_clicks'         => (int)$r->cta_clicks,
+            'url'                => '/p/' . $r->slug,
         ]]);
     }
 
@@ -202,6 +214,19 @@ class BuilderPageController
         if (isset($in['meta_description'])) {
             $sets[] = 'meta_description = ?';
             $args[] = mb_substr(trim((string)$in['meta_description']), 0, 500) ?: null;
+        }
+        if (isset($in['tracking_code'])) {
+            $sets[] = 'tracking_code = ?';
+            $args[] = mb_substr(trim((string)$in['tracking_code']), 0, 10000) ?: null;
+        }
+        if (isset($in['webhook_url'])) {
+            $u = trim((string)$in['webhook_url']);
+            $sets[] = 'webhook_url = ?';
+            $args[] = ($u !== '' && preg_match('#^https?://#i', $u)) ? mb_substr($u, 0, 500) : null;
+        }
+        if (isset($in['optin_redirect_url'])) {
+            $sets[] = 'optin_redirect_url = ?';
+            $args[] = $this->cleanUrl((string)$in['optin_redirect_url']);
         }
         if (isset($in['status']) && in_array($in['status'], ['draft', 'published'], true)) {
             $sets[] = 'status = ?'; $args[] = $in['status'];
