@@ -1,10 +1,11 @@
 <?php
 /**
- * glulando.de — Builder Public Routes v1.0 (02.07.2026)
+ * glulando.de — Builder Public Routes v1.1 (02.07.2026)
  *
  * Public Rendering der Builder-Pages auf Tenant-Subdomains:
  *   GET  /p/{slug}                    — gerenderte Seite (nur published)
  *   POST /api/v1/builder/track/{id}   — CTA-Klick-Zaehler (sendBeacon)
+ *   POST /api/v1/builder/optin/{id}   — Optin-Submit (Lead + Webhook, v1.1)
  *
  * View-Zaehlung beim Rendern (best effort). Branding: primary_color
  * aus webapps. Kein Auth — Seiten sind oeffentliche Landingpages.
@@ -27,7 +28,7 @@ return function ($router) {
         $db   = \Glulando\Core\Database::getInstance();
         $page = $db->queryOne(
             "SELECT p.id, p.title, p.blocks_json, p.meta_title, p.meta_description,
-                    w.primary_color
+                    p.tracking_code, w.primary_color
                FROM builder_pages p
                JOIN webapps w ON w.id = p.webapp_id
               WHERE p.slug = ? AND p.webapp_id = ? AND p.status = 'published'
@@ -53,6 +54,7 @@ return function ($router) {
             'title'            => (string)$page->title,
             'meta_title'       => (string)($page->meta_title ?? ''),
             'meta_description' => (string)($page->meta_description ?? ''),
+            'tracking_code'    => (string)($page->tracking_code ?? ''),
         ], $blocks);
 
         header('Content-Type: text/html; charset=utf-8');
@@ -72,5 +74,10 @@ return function ($router) {
         }
         header('Content-Type: application/json; charset=utf-8');
         echo '{"success":true}';
+    });
+
+    // Optin-Submit (public, Form-POST vom Optin-Block) — v1.1
+    $router->post('/api/v1/builder/optin/{id}', function (array $params) {
+        (new \Glulando\Controllers\BuilderLeadController())->submit($params);
     });
 };
