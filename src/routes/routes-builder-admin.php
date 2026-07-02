@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Builder Admin Routes v1.3 (02.07.2026)
+ * glulando.de — Builder Admin Routes v1.4 (02.07.2026)
  *
  * KI-Funnel/Page-Builder — Admin-CRUD + KI (tenant-scoped).
  *   GET    /api/v1/admin/builder/pages
@@ -8,12 +8,14 @@
  *   POST   /api/v1/admin/builder/pages
  *   PATCH  /api/v1/admin/builder/pages/{id}
  *   DELETE /api/v1/admin/builder/pages/{id}
- *   POST   /api/v1/admin/builder/ai/generate          (v1.1)
- *   POST   /api/v1/admin/builder/ai/edit-block        (v1.1)
- *   POST   /api/v1/admin/builder/ai/generate-funnel   (v1.2)
- *   POST   /api/v1/admin/builder/preview              (v1.2, Live-Vorschau)
- *   GET    /api/v1/admin/builder/leads                (v1.3)
- *   GET    /api/v1/admin/builder/leads/export         (v1.3, CSV)
+ *   POST   /api/v1/admin/builder/ai/generate             (v1.1)
+ *   POST   /api/v1/admin/builder/ai/edit-block           (v1.1)
+ *   POST   /api/v1/admin/builder/ai/generate-funnel      (v1.2)
+ *   POST   /api/v1/admin/builder/preview                 (v1.2, Live-Vorschau)
+ *   GET    /api/v1/admin/builder/leads                   (v1.3)
+ *   GET    /api/v1/admin/builder/leads/export            (v1.3, CSV)
+ *   POST   /api/v1/admin/builder/ai/generate-image       (v1.4, Einzelbild)
+ *   POST   /api/v1/admin/builder/ai/generate-images/{id} (v1.4, alle Prompts einer Seite)
  *
  * Statische Routen VOR den {id}-Wildcards registriert.
  */
@@ -21,6 +23,7 @@
 use Glulando\Controllers\BuilderPageController;
 use Glulando\Controllers\BuilderAiController;
 use Glulando\Controllers\BuilderFunnelAiController;
+use Glulando\Controllers\BuilderImageAiController;
 use Glulando\Controllers\BuilderLeadController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
@@ -31,7 +34,10 @@ return function ($router) {
         $r->post('/builder/ai/generate',        [BuilderAiController::class, 'generate']);
         $r->post('/builder/ai/edit-block',      [BuilderAiController::class, 'editBlock']);
         $r->post('/builder/ai/generate-funnel', [BuilderFunnelAiController::class, 'generateFunnel']);
+        $r->post('/builder/ai/generate-image',  [BuilderImageAiController::class, 'generateImage']);
         $r->post('/builder/preview',            [BuilderFunnelAiController::class, 'preview']);
+
+        $r->post('/builder/ai/generate-images/{id}', [BuilderImageAiController::class, 'generatePageImages']);
 
         $r->get('/builder/leads',        [BuilderLeadController::class, 'list']);
         $r->get('/builder/leads/export', [BuilderLeadController::class, 'export']);
