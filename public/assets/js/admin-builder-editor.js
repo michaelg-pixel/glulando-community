@@ -1,7 +1,9 @@
 /**
- * glulando — Admin Builder Editor v1.5 (02.07.2026)
+ * glulando — Admin Builder Editor v1.5.1 (02.07.2026)
  *
  * Block-Editor (KI Page/Funnel Builder). Route: /admin/builder-editor?id=X
+ * v1.5.1: FIX — genBusy-Flag: Bilder-Button bleibt ueber Re-Renders hinweg
+ *         gesperrt (verhindert Doppel-Generierung/-Kosten waehrend API-Call).
  * v1.5: 🎨 design-Block (Hintergrund light/gradient/dark/warm/cool, KI-BG-Bild,
  *       Animationen) + Bild-Prompts (image.prompt, hero.image_prompt) +
  *       🖼-Button: generiert alle offenen KI-Bilder via
@@ -35,7 +37,7 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
         divider:     { l: 'Trennlinie', i: '➖', f: [] },
     };
 
-    let page = null, blocks = [], dirty = false;
+    let page = null, blocks = [], dirty = false, genBusy = false;
 
     const load = async () => {
         const res = await API.get(`/admin/builder/pages/${id}`);
@@ -73,9 +75,9 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
                 <button class="btn btn-ghost" data-act="back" style="padding:8px 12px">← Zurück</button>
             </div>
 
-            ${pend > 0 ? `<div class="card mb-2"><div class="card-body" style="padding:12px 14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-                <div style="flex:1;min-width:180px;font-size:14px">🖼 <b>${pend}</b> KI-Bild${pend > 1 ? 'er' : ''} bereit zur Generierung</div>
-                <button class="btn btn-primary" data-act="genimg" style="padding:8px 14px">✨ Bilder generieren</button>
+            ${pend > 0 || genBusy ? `<div class="card mb-2"><div class="card-body" style="padding:12px 14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+                <div style="flex:1;min-width:180px;font-size:14px">🖼 <b>${pend}</b> KI-Bild${pend === 1 ? '' : 'er'} bereit zur Generierung</div>
+                <button class="btn btn-primary" data-act="genimg" ${genBusy ? 'disabled' : ''} style="padding:8px 14px">${genBusy ? '🧠 Bilder werden generiert…' : '✨ Bilder generieren'}</button>
             </div></div>` : ''}
 
             <div id="be-blocks">${blocks.map((b, i) => blockCard(b, i)).join('') ||
@@ -124,7 +126,7 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
         else if (act === 'add') pickBlock();
         else if (act === 'save') save(true);
         else if (act === 'preview') openPreview();
-        else if (act === 'genimg') generateImages(t);
+        else if (act === 'genimg') generateImages();
         else if (act === 'publish') {
             await save(false);
             const r = await API.patch(`/admin/builder/pages/${id}`, { status: 'published' });
@@ -152,18 +154,22 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
     };
 
     // --- 🖼 KI-Bilder generieren (v1.5) — max 4 pro Aufruf (Backend-Limit) ---
-    async function generateImages(btn) {
-        btn.disabled = true; btn.textContent = '🧠 Bilder werden generiert…';
-        const s = await save(false);           // aktuellen Stand speichern (Backend liest DB)
-        if (!s) { render(); return; }
-        const r = await API.post(`/admin/builder/ai/generate-images/${id}`, {});
-        if (r && Array.isArray(r.blocks)) {
-            blocks = r.blocks; dirty = false;
-            if (r.generated > 0) Toast.success(`🖼 ${r.generated} Bild${r.generated > 1 ? 'er' : ''} generiert`);
-            if (r.pending > 0) Toast.info(`Noch ${r.pending} offen — nochmal auf ✨ Bilder generieren tippen`);
-            else if (r.failed > 0) Toast.error(`${r.failed} Bild(er) fehlgeschlagen`);
+    async function generateImages() {
+        if (genBusy) return;
+        genBusy = true; render();
+        try {
+            const s = await save(false);       // aktuellen Stand speichern (Backend liest DB)
+            if (!s) return;
+            const r = await API.post(`/admin/builder/ai/generate-images/${id}`, {});
+            if (r && Array.isArray(r.blocks)) {
+                blocks = r.blocks; dirty = false;
+                if (r.generated > 0) Toast.success(`🖼 ${r.generated} Bild${r.generated > 1 ? 'er' : ''} generiert`);
+                if (r.pending > 0) Toast.info(`Noch ${r.pending} offen — nochmal auf ✨ Bilder generieren tippen`);
+                else if (r.failed > 0) Toast.error(`${r.failed} Bild(er) fehlgeschlagen`);
+            }
+        } finally {
+            genBusy = false; render();
         }
-        render();
     }
 
     // --- 👁 Live-Vorschau (v1.4) — rendert aktuellen Zustand, ungespeichert ---
