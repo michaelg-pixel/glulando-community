@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Application Entry Point v3.40
+ * glulando.de — Application Entry Point v3.41
+ * v3.41 02.07.2026: + /affiliate Marketing-Route (MemberPilot Affiliate-Promo-
+ *         Seite: DS24-ID -> Promolink /memberpilot#aff=ID&cam=KEY + fertige
+ *         Promo-Mails). Ergaenzt in $marketingMap. View:
+ *         views/marketing/affiliate.php.
  * v3.40 29.06.2026: FIX /uploads/ Passthrough — Voice-Dateien unter
  *         /uploads/voice/ werden jetzt als audio/* MIME ausgeliefert
  *         (vorher pauschal video/webm). Ein <audio>-Element konnte .webm
@@ -461,6 +465,7 @@ if ($host === 'glulando.de' || $host === 'www.glulando.de') {
         '/sale'        => 'sale.php',
         '/webinar'     => 'webinar.php',
         '/memberpilot' => 'memberpilot.php',
+        '/affiliate'   => 'affiliate.php',
     ];
     if (isset($marketingMap[$path])) {
         header('Cache-Control: public, max-age=300, s-maxage=600');
