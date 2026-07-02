@@ -1,11 +1,11 @@
 /**
- * glulando — Admin Builder Editor v1.3 (02.07.2026)
+ * glulando — Admin Builder Editor v1.4 (02.07.2026)
  *
  * Block-Editor (KI Page/Funnel Builder). Route: /admin/builder-editor?id=X
- * v1.3: FIX "Ansehen" — <a target=_blank> wurde vom SPA-Router abgefangen,
- *       jetzt Button mit window.open. FIX Button-Handler — Event-Delegation
- *       auf Container statt Einzel-Bindings (robust gegen Re-Render/Patches).
- *       ✨-Aenderung speichert automatisch.
+ * v1.4: 👁 Live-Vorschau — rendert den AKTUELLEN (auch ungespeicherten)
+ *       Zustand via POST /admin/builder/preview in ein Fullscreen-iframe
+ *       (srcdoc), mit 📱/🖥-Umschalter. "Ansehen" (published) -> "🔗 Live".
+ * v1.3: FIX "Ansehen" via window.open; Event-Delegation. ✨ speichert auto.
  * v1.2: ✨ Block-KI. v1.1: location.href-Navigation.
  */
 
@@ -66,8 +66,9 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
 
             <div style="position:fixed;bottom:0;left:0;right:0;background:var(--bg);border-top:1px solid var(--border,#e2e8f0);padding:10px 16px;display:flex;gap:8px;z-index:100;">
                 <button class="btn btn-primary" data-act="save" style="flex:1">💾 Speichern${dirty ? ' •' : ''}</button>
+                <button class="btn btn-ghost" data-act="preview" style="flex:0 0 auto">👁 Vorschau</button>
                 ${page.status === 'published'
-                    ? `<button class="btn btn-ghost" data-act="view" style="flex:0 0 auto">👁 Ansehen</button>`
+                    ? `<button class="btn btn-ghost" data-act="view" style="flex:0 0 auto">🔗 Live</button>`
                     : `<button class="btn btn-ghost" data-act="publish" style="flex:0 0 auto">🚀 Live</button>`}
             </div>
         </div>`;
@@ -103,6 +104,7 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
         }
         else if (act === 'add') pickBlock();
         else if (act === 'save') save(true);
+        else if (act === 'preview') openPreview();
         else if (act === 'publish') {
             await save(false);
             const r = await API.patch(`/admin/builder/pages/${id}`, { status: 'published' });
@@ -128,6 +130,46 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
         if (r) { dirty = false; if (toast) Toast.success('Gespeichert'); render(); }
         return r;
     };
+
+    // --- 👁 Live-Vorschau (v1.4) — rendert aktuellen Zustand, ungespeichert ---
+    async function openPreview() {
+        const ov = document.createElement('div');
+        ov.style.cssText = 'position:fixed;inset:0;background:#0f172a;z-index:10000;display:flex;flex-direction:column;';
+        ov.innerHTML = `
+            <div style="display:flex;align-items:center;gap:6px;padding:10px 12px;background:#1e293b;flex-shrink:0">
+                <strong style="flex:1;font-size:14px;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">👁 ${H.esc(page.title)}</strong>
+                <button id="bp-mob" style="background:none;border:0;font-size:18px;padding:6px 8px;cursor:pointer">📱</button>
+                <button id="bp-desk" style="background:none;border:0;font-size:18px;padding:6px 8px;cursor:pointer">🖥️</button>
+                <button id="bp-x" style="background:none;border:0;font-size:18px;color:#fff;padding:6px 10px;cursor:pointer">✕</button>
+            </div>
+            <div id="bp-wrap" style="flex:1;display:flex;justify-content:center;overflow:hidden">
+                <div style="color:#94a3b8;align-self:center;font-size:14px">🧠 Vorschau wird gerendert…</div>
+            </div>`;
+        document.body.appendChild(ov);
+        ov.querySelector('#bp-x').onclick = () => ov.remove();
+
+        const r = await API.post('/admin/builder/preview', { title: page.title, blocks });
+        if (!ov.isConnected) return;
+        if (!r?.html) { ov.remove(); return; }
+
+        const wrap = ov.querySelector('#bp-wrap');
+        wrap.innerHTML = '';
+        const frame = document.createElement('iframe');
+        frame.style.cssText = 'border:0;width:100%;height:100%;background:#fff;transition:width .25s ease;';
+        frame.setAttribute('sandbox', 'allow-same-origin');
+        frame.srcdoc = r.html;
+        wrap.appendChild(frame);
+
+        const mob = ov.querySelector('#bp-mob'), desk = ov.querySelector('#bp-desk');
+        const setMode = (mobile) => {
+            frame.style.width = mobile ? 'min(400px,100%)' : '100%';
+            mob.style.opacity = mobile ? '1' : '.4';
+            desk.style.opacity = mobile ? '.4' : '1';
+        };
+        mob.onclick = () => setMode(true);
+        desk.onclick = () => setMode(false);
+        setMode(window.innerWidth < 720);
+    }
 
     // --- ✨ Block per KI aendern ---
     function aiEditBlock(i) {
