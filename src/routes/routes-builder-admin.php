@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Builder Admin Routes v1.2 (02.07.2026)
+ * glulando.de — Builder Admin Routes v1.3 (02.07.2026)
  *
  * KI-Funnel/Page-Builder — Admin-CRUD + KI (tenant-scoped).
  *   GET    /api/v1/admin/builder/pages
@@ -12,6 +12,8 @@
  *   POST   /api/v1/admin/builder/ai/edit-block        (v1.1)
  *   POST   /api/v1/admin/builder/ai/generate-funnel   (v1.2)
  *   POST   /api/v1/admin/builder/preview              (v1.2, Live-Vorschau)
+ *   GET    /api/v1/admin/builder/leads                (v1.3)
+ *   GET    /api/v1/admin/builder/leads/export         (v1.3, CSV)
  *
  * Statische Routen VOR den {id}-Wildcards registriert.
  */
@@ -19,6 +21,7 @@
 use Glulando\Controllers\BuilderPageController;
 use Glulando\Controllers\BuilderAiController;
 use Glulando\Controllers\BuilderFunnelAiController;
+use Glulando\Controllers\BuilderLeadController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -29,6 +32,9 @@ return function ($router) {
         $r->post('/builder/ai/edit-block',      [BuilderAiController::class, 'editBlock']);
         $r->post('/builder/ai/generate-funnel', [BuilderFunnelAiController::class, 'generateFunnel']);
         $r->post('/builder/preview',            [BuilderFunnelAiController::class, 'preview']);
+
+        $r->get('/builder/leads',        [BuilderLeadController::class, 'list']);
+        $r->get('/builder/leads/export', [BuilderLeadController::class, 'export']);
 
         $r->get('/builder/pages',         [BuilderPageController::class, 'list']);
         $r->post('/builder/pages',        [BuilderPageController::class, 'create']);
