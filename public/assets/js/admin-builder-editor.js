@@ -1,12 +1,12 @@
 /**
- * glulando — Admin Builder Editor v1.2 (02.07.2026)
+ * glulando — Admin Builder Editor v1.3 (02.07.2026)
  *
- * Block-Editor (KI Page/Funnel Builder).
- * Route: /admin/builder-editor?id=X
- * Mobil-first: Block-Karten + Bottom-Sheet, Pfeile statt Drag&Drop.
- * v1.2: ✨ Block-KI — Anweisung eingeben, KI aendert nur diesen Block
- *       (POST /admin/builder/ai/edit-block).
- * v1.1: Navigation via location.href.
+ * Block-Editor (KI Page/Funnel Builder). Route: /admin/builder-editor?id=X
+ * v1.3: FIX "Ansehen" — <a target=_blank> wurde vom SPA-Router abgefangen,
+ *       jetzt Button mit window.open. FIX Button-Handler — Event-Delegation
+ *       auf Container statt Einzel-Bindings (robust gegen Re-Render/Patches).
+ *       ✨-Aenderung speichert automatisch.
+ * v1.2: ✨ Block-KI. v1.1: location.href-Navigation.
  */
 
 Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el) {
@@ -16,7 +16,6 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
     const id = parseInt(new URLSearchParams(location.search).get('id') || '0');
     if (!id) { go('/admin/builder'); return; }
 
-    // Block-Definitionen: Label, Icon, Felder (t=text, a=textarea, l=Zeilen-Liste)
     const DEFS = {
         hero:        { l: 'Hero', i: '🏆', f: [['headline','Headline','t'],['subheadline','Unterzeile','t'],['cta_text','Button-Text','t'],['cta_url','Button-Link','t']] },
         text:        { l: 'Text', i: '📝', f: [['content','Inhalt','a']] },
@@ -57,71 +56,72 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
                     <h1 class="page-title" style="margin:0;font-size:20px">✏️ ${H.esc(page.title)}</h1>
                     <div class="text-xs text-muted" style="word-break:break-all">${H.esc(page.url)} · ${page.status === 'published' ? '🟢 Live' : '⚪ Entwurf'}</div>
                 </div>
-                <button class="btn btn-ghost" id="be-back" style="padding:8px 12px">← Zurück</button>
+                <button class="btn btn-ghost" data-act="back" style="padding:8px 12px">← Zurück</button>
             </div>
 
             <div id="be-blocks">${blocks.map((b, i) => blockCard(b, i)).join('') ||
                 '<div class="card"><div class="card-body" style="text-align:center;padding:30px">Noch keine Blöcke — füge unten den ersten hinzu.</div></div>'}</div>
 
-            <button class="btn btn-ghost" id="be-add" style="width:100%;margin-top:12px;padding:14px;border:2px dashed var(--border,#cbd5e1)">＋ Block hinzufügen</button>
+            <button class="btn btn-ghost" data-act="add" style="width:100%;margin-top:12px;padding:14px;border:2px dashed var(--border,#cbd5e1)">＋ Block hinzufügen</button>
 
             <div style="position:fixed;bottom:0;left:0;right:0;background:var(--bg);border-top:1px solid var(--border,#e2e8f0);padding:10px 16px;display:flex;gap:8px;z-index:100;">
-                <button class="btn btn-primary" id="be-save" style="flex:1">💾 Speichern${dirty ? ' •' : ''}</button>
+                <button class="btn btn-primary" data-act="save" style="flex:1">💾 Speichern${dirty ? ' •' : ''}</button>
                 ${page.status === 'published'
-                    ? `<a class="btn btn-ghost" href="${H.esc(page.url)}" target="_blank" style="flex:0 0 auto">👁 Ansehen</a>`
-                    : `<button class="btn btn-ghost" id="be-publish" style="flex:0 0 auto">🚀 Live</button>`}
+                    ? `<button class="btn btn-ghost" data-act="view" style="flex:0 0 auto">👁 Ansehen</button>`
+                    : `<button class="btn btn-ghost" data-act="publish" style="flex:0 0 auto">🚀 Live</button>`}
             </div>
         </div>`;
-        bind();
     };
 
     const blockCard = (b, i) => {
         const d = DEFS[b.type] || { l: b.type, i: '▫️' };
         return `
         <div class="card mb-2"><div class="card-body" style="padding:12px 14px;display:flex;align-items:center;gap:10px">
-            <div style="flex:1;min-width:0;cursor:pointer" class="be-edit" data-i="${i}">
-                <div style="font-weight:700;font-size:14px">${d.i} ${d.l}</div>
-                <div class="text-xs text-muted" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${preview(b) || '&nbsp;'}</div>
+            <div style="flex:1;min-width:0;cursor:pointer" data-act="edit" data-i="${i}">
+                <div style="font-weight:700;font-size:14px;pointer-events:none">${d.i} ${d.l}</div>
+                <div class="text-xs text-muted" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none">${preview(b) || '&nbsp;'}</div>
             </div>
             <div style="display:flex;gap:4px;flex-shrink:0">
-                <button class="btn btn-ghost be-ai" data-i="${i}" style="padding:6px 9px" title="Mit KI ändern">✨</button>
-                <button class="btn btn-ghost be-up" data-i="${i}" style="padding:6px 9px" ${i === 0 ? 'disabled' : ''}>↑</button>
-                <button class="btn btn-ghost be-down" data-i="${i}" style="padding:6px 9px" ${i === blocks.length - 1 ? 'disabled' : ''}>↓</button>
-                <button class="btn btn-ghost be-del" data-i="${i}" style="padding:6px 9px">🗑️</button>
+                <button class="btn btn-ghost" data-act="ai" data-i="${i}" style="padding:8px 10px" title="Mit KI ändern">✨</button>
+                <button class="btn btn-ghost" data-act="up" data-i="${i}" style="padding:8px 10px" ${i === 0 ? 'disabled' : ''}>↑</button>
+                <button class="btn btn-ghost" data-act="down" data-i="${i}" style="padding:8px 10px" ${i === blocks.length - 1 ? 'disabled' : ''}>↓</button>
+                <button class="btn btn-ghost" data-act="del" data-i="${i}" style="padding:8px 10px">🗑️</button>
             </div>
         </div></div>`;
     };
 
-    const bind = () => {
-        document.getElementById('be-back').onclick = () => {
+    // v1.3: EIN delegierter Handler — ueberlebt Re-Renders und Patch-Konflikte
+    el.addEventListener('click', async (e) => {
+        const t = e.target.closest('[data-act]');
+        if (!t || !el.contains(t)) return;
+        e.preventDefault(); e.stopPropagation();
+        const act = t.dataset.act, i = +(t.dataset.i ?? -1);
+
+        if (act === 'back') {
             if (dirty && !confirm('Ungespeicherte Änderungen verwerfen?')) return;
             go('/admin/builder');
-        };
-        document.getElementById('be-add').onclick = pickBlock;
-        document.getElementById('be-save').onclick = () => save(true);
-        const pub = document.getElementById('be-publish');
-        if (pub) pub.onclick = async () => {
+        }
+        else if (act === 'add') pickBlock();
+        else if (act === 'save') save(true);
+        else if (act === 'publish') {
             await save(false);
             const r = await API.patch(`/admin/builder/pages/${id}`, { status: 'published' });
             if (r) { Toast.success('Seite ist live! 🚀'); page.status = 'published'; render(); }
-        };
-        el.querySelectorAll('.be-edit').forEach(x => x.onclick = e => editBlock(+e.currentTarget.dataset.i));
-        el.querySelectorAll('.be-ai').forEach(x => x.onclick = e => aiEditBlock(+e.currentTarget.dataset.i));
-        el.querySelectorAll('.be-up').forEach(x => x.onclick = e => move(+e.currentTarget.dataset.i, -1));
-        el.querySelectorAll('.be-down').forEach(x => x.onclick = e => move(+e.currentTarget.dataset.i, 1));
-        el.querySelectorAll('.be-del').forEach(x => x.onclick = e => {
-            const i = +e.currentTarget.dataset.i;
+        }
+        else if (act === 'view') window.open(location.origin + page.url, '_blank');
+        else if (act === 'edit') editBlock(i);
+        else if (act === 'ai') aiEditBlock(i);
+        else if (act === 'up' || act === 'down') {
+            const j = i + (act === 'up' ? -1 : 1);
+            if (j < 0 || j >= blocks.length) return;
+            [blocks[i], blocks[j]] = [blocks[j], blocks[i]];
+            dirty = true; render();
+        }
+        else if (act === 'del') {
             if (!confirm('Block löschen?')) return;
             blocks.splice(i, 1); dirty = true; render();
-        });
-    };
-
-    const move = (i, dir) => {
-        const j = i + dir;
-        if (j < 0 || j >= blocks.length) return;
-        [blocks[i], blocks[j]] = [blocks[j], blocks[i]];
-        dirty = true; render();
-    };
+        }
+    });
 
     const save = async (toast = true) => {
         const r = await API.patch(`/admin/builder/pages/${id}`, { blocks });
@@ -129,9 +129,11 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
         return r;
     };
 
-    // --- ✨ Block per KI aendern (v1.2) ---
+    // --- ✨ Block per KI aendern ---
     function aiEditBlock(i) {
-        const b = blocks[i], d = DEFS[b.type] || { l: b.type, i: '▫️' };
+        const b = blocks[i];
+        if (!b) return;
+        const d = DEFS[b.type] || { l: b.type, i: '▫️' };
         sheet(`<h3 style="margin:0 0 6px">✨ ${d.i} ${d.l} mit KI ändern</h3>
             <p class="text-sm text-muted" style="margin:0 0 10px">Sag der KI was sie ändern soll.</p>
             <textarea class="form-textarea" id="be-ai-instr" rows="3" maxlength="500"
@@ -146,7 +148,8 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
                 const r = await API.post('/admin/builder/ai/edit-block', { block: b, instruction: instr });
                 if (r?.block) {
                     blocks[i] = r.block;
-                    dirty = true; close(); render();
+                    close();
+                    await save(false);
                     Toast.success('Block geändert ✨');
                 } else {
                     btn.disabled = false; btn.textContent = '✨ Ändern';
@@ -155,7 +158,7 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
         });
     }
 
-    // --- Bottom-Sheet: Block-Typ wählen ---
+    // --- Block-Typ waehlen ---
     function pickBlock() {
         sheet(`<h3 style="margin:0 0 12px">Block hinzufügen</h3>
             <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px">
@@ -172,9 +175,9 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
         });
     }
 
-    // --- Bottom-Sheet: Block bearbeiten ---
+    // --- Block manuell bearbeiten ---
     function editBlock(i) {
-        const b = blocks[i], d = DEFS[b.type];
+        const b = blocks[i], d = b && DEFS[b.type];
         if (!d || !d.f.length) return;
         const p = b.props || {};
         const val = (k, ty) => {
@@ -208,7 +211,7 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
         });
     }
 
-    // --- Generisches Bottom-Sheet (mobil-first) ---
+    // --- Bottom-Sheet ---
     function sheet(html, onMount) {
         const m = document.createElement('div');
         m.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:9999;display:flex;align-items:flex-end;justify-content:center;';
