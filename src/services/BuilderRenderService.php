@@ -1,11 +1,14 @@
 <?php
 /**
- * glulando.de — BuilderRenderService v1.0 (02.07.2026)
+ * glulando.de — BuilderRenderService v1.1 (02.07.2026)
  *
  * Rendert Block-JSON aus builder_pages zu vollstaendigem HTML.
  * Server-seitig, kein JS-Framework, mobil-first, erbt Tenant-Branding.
  * Block-Typen: hero, text, bullets, image, video, cta, countdown,
  *              testimonial, pricing, faq, optin, divider
+ * v1.1: Optin-Form postet auf /api/v1/builder/optin/{pageId} (+Honeypot),
+ *       tracking_code (Page) wird in <head> injiziert,
+ *       ?optin=ok|err -> Feedback-Banner statt/über Formular.
  */
 
 namespace Glulando\Services;
@@ -39,6 +42,7 @@ class BuilderRenderService
     {
         $title = $this->e($page['meta_title'] ?: $page['title']);
         $desc  = $this->e($page['meta_description'] ?? '');
+        $track = trim((string)($page['tracking_code'] ?? ''));
         $body  = '';
         foreach ($blocks as $b) {
             $body .= $this->renderBlock((string)$b['type'], (array)($b['props'] ?? []));
@@ -48,7 +52,9 @@ class BuilderRenderService
             . '<meta name="viewport" content="width=device-width,initial-scale=1">'
             . '<title>' . $title . '</title>'
             . ($desc !== '' ? '<meta name="description" content="' . $desc . '">' : '')
-            . '<style>' . $this->css() . '</style></head><body class="gl-bp-page">'
+            . '<style>' . $this->css() . '</style>'
+            . ($track !== '' ? "\n" . $track . "\n" : '')
+            . '</head><body class="gl-bp-page">'
             . '<main class="gl-bp-main">' . $body . '</main>'
             . $this->footer() . $this->js() . '</body></html>';
     }
@@ -160,10 +166,15 @@ class BuilderRenderService
 
     private function optin(array $p): string
     {
-        // Phase 1: reines Markup; Submit-Ziel in Phase 4 (Funnel) verdrahtet
-        return '<section class="gl-bp-s gl-bp-center"><div class="gl-bp-optin">'
+        // v1.1: Postet auf Optin-Endpoint (Lead-Speicherung + Webhook + Redirect).
+        // Im Preview (pageId=0) bleibt das Formular ohne Ziel.
+        $action = $this->pageId > 0 ? '/api/v1/builder/optin/' . $this->pageId : '#';
+        return '<section class="gl-bp-s gl-bp-center"><div class="gl-bp-optin" data-gl-optin>'
             . (!empty($p['headline']) ? '<h2>' . $this->e($p['headline']) . '</h2>' : '')
-            . '<form method="post" action="' . $this->url($p['action'] ?? '#') . '" class="gl-bp-form">'
+            . '<div class="gl-bp-optin-msg" data-gl-optin-msg style="display:none"></div>'
+            . '<form method="post" action="' . $this->e($action) . '" class="gl-bp-form">'
+            . '<input type="text" name="website" value="" tabindex="-1" autocomplete="off" '
+            . 'style="position:absolute;left:-9999px;opacity:0" aria-hidden="true">'
             . '<input type="text" name="name" placeholder="Dein Name" autocomplete="name">'
             . '<input type="email" name="email" placeholder="Deine E-Mail" required autocomplete="email">'
             . '<button type="submit" class="gl-bp-btn" data-gl-cta>'
@@ -209,7 +220,10 @@ class BuilderRenderService
             . '.gl-bp-faq{border:1px solid #e2e8f0;border-radius:12px;padding:16px;margin-bottom:10px}'
             . '.gl-bp-faq summary{font-weight:700;cursor:pointer;font-size:16px}'
             . '.gl-bp-faq div{margin-top:10px;color:#475569}'
-            . '.gl-bp-optin{background:#f8fafc;border:1px solid #e2e8f0;border-radius:18px;padding:28px 22px}'
+            . '.gl-bp-optin{background:#f8fafc;border:1px solid #e2e8f0;border-radius:18px;padding:28px 22px;position:relative}'
+            . '.gl-bp-optin-msg{border-radius:10px;padding:12px 14px;font-size:15px;font-weight:600;margin-bottom:12px}'
+            . '.gl-bp-optin-msg.ok{background:#ecfdf5;color:#047857}'
+            . '.gl-bp-optin-msg.err{background:#fef2f2;color:#b91c1c}'
             . '.gl-bp-form{display:flex;flex-direction:column;gap:12px;max-width:380px;margin:0 auto}'
             . '.gl-bp-form input{padding:14px 16px;border:1px solid #cbd5e1;border-radius:10px;font-size:16px;width:100%}'
             . '.gl-bp-div{border:0;border-top:1px solid #e2e8f0;margin:16px 0}'
@@ -234,6 +248,17 @@ class BuilderRenderService
             . 'el.addEventListener("click",function(){'
             . 'try{navigator.sendBeacon("/api/v1/builder/track/"+pid)}catch(e){}'
             . '},{passive:true})})}'
+            // Optin-Feedback (?optin=ok|err)
+            . 'var q=new URLSearchParams(location.search).get("optin");'
+            . 'if(q==="ok"||q==="err"){document.querySelectorAll("[data-gl-optin]").forEach(function(box){'
+            . 'var msg=box.querySelector("[data-gl-optin-msg]"),form=box.querySelector("form");'
+            . 'if(!msg)return;msg.style.display="block";'
+            . 'if(q==="ok"){msg.className="gl-bp-optin-msg ok";'
+            . 'msg.textContent="\u2705 Du bist eingetragen! Schau in dein E-Mail-Postfach.";'
+            . 'if(form)form.style.display="none";}'
+            . 'else{msg.className="gl-bp-optin-msg err";'
+            . 'msg.textContent="Bitte gib eine g\u00fcltige E-Mail-Adresse ein.";}'
+            . '})}'
             . '})();</script>';
     }
 }
