@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Application Entry Point v3.41
+ * glulando.de — Application Entry Point v3.42
+ * v3.42 02.07.2026: /p/{slug} rendert jetzt auch builder_pages (KI Page-
+ *         Builder). Fallback-Reihenfolge im bestehenden /p/-Block:
+ *         1) landing_pages (legacy) 2) builder_pages via
+ *         BuilderRenderService. Vorher fiel /p/{slug} ohne landing_pages-
+ *         Treffer in den SPA-Fallback -> "Seite nicht gefunden".
  * v3.41 02.07.2026: + /affiliate Marketing-Route (MemberPilot Affiliate-Promo-
  *         Seite: DS24-ID -> Promolink /memberpilot#aff=ID&cam=KEY + fertige
  *         Promo-Mails). Ergaenzt in $marketingMap. View:
@@ -63,8 +68,9 @@
  *         /c/{tenant}/{id}-{slug} via CommunityPublicController (SSR, nur
  *         glulando.de-Host, oeffentliches read-only Schaufenster der Tenant-
  *         Communities). Liegt im Marketing-Host-Block, daher vor Tenant-
- *         Resolution — analog zum Ratgeber-Block. Indexierung wird pro
- *         Community ueber webapps.public_indexable (robots) gesteuert.
+ *         Resolution — analog zum Ratgeber-Block. Post-
+ *         Regex (mit /{id}) zuerst, dann Hub. Indexierung pro Community via
+ *         webapps.public_indexable (robots) gesteuert.
  * v3.28 23.05.2026: + /sitemap.xml und /robots.txt Dispatch via
  *         SitemapController (dynamisch aus seo_pages status='live'). Liegt im
  *         Marketing-Host-Block (glulando.de), direkt vor dem Ratgeber-Block.
@@ -523,6 +529,38 @@ if (preg_match('#^/p/([a-z0-9][a-z0-9\-]*)$#i', $requestPath, $slugMatch)) {
             require __DIR__ . '/views/seo-page.php'; exit;
         }
     } catch (\Throwable $e) { error_log("SEO page error: " . $e->getMessage()); }
+
+    // v3.42: Builder-Pages (KI Page-Builder) — Fallback nach landing_pages.
+    // Vorher fiel /p/{slug} ohne landing_pages-Treffer in den SPA-Fallback
+    // -> "Seite nicht gefunden". Rendert Block-JSON serverseitig.
+    try {
+        $db  = \Glulando\Core\Database::getInstance();
+        $wid = (int)($GLOBALS['webapp_id'] ?? 0);
+        $bp  = $db->queryOne(
+            "SELECT p.id, p.title, p.blocks_json, p.meta_title, p.meta_description,
+                    w.primary_color
+               FROM builder_pages p
+               JOIN webapps w ON w.id = p.webapp_id
+              WHERE p.slug = ? AND p.webapp_id = ? AND p.status = 'published'
+              LIMIT 1",
+            [strtolower($slugMatch[1]), $wid]
+        );
+        if ($bp) {
+            $db->execute("UPDATE builder_pages SET views = views + 1 WHERE id = ?", [(int)$bp->id]);
+            $blocks = json_decode((string)($bp->blocks_json ?: '[]'), true);
+            if (!is_array($blocks)) $blocks = [];
+            $svc = new \Glulando\Services\BuilderRenderService(
+                (string)($bp->primary_color ?: '#10B981'), (int)$bp->id
+            );
+            header('Content-Type: text/html; charset=utf-8');
+            echo $svc->render([
+                'title'            => (string)$bp->title,
+                'meta_title'       => (string)($bp->meta_title ?? ''),
+                'meta_description' => (string)($bp->meta_description ?? ''),
+            ], $blocks);
+            exit;
+        }
+    } catch (\Throwable $e) { error_log('[BuilderPage SSR] ' . $e->getMessage()); }
 }
 
 // ══════════════════════════════════════════════════════════════════
