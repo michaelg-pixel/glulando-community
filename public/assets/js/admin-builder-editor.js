@@ -1,17 +1,19 @@
 /**
- * glulando — Admin Builder Editor v1.0 (02.07.2026)
+ * glulando — Admin Builder Editor v1.1 (02.07.2026)
  *
  * Block-Editor (KI Page/Funnel Builder Phase 2).
  * Route: /admin/builder-editor?id=X
  * Mobil-first: Block-Karten + Bottom-Sheet zum Bearbeiten,
  * Pfeile statt Drag&Drop. KI-Generierung folgt in Phase 3.
+ * v1.1: Navigation via location.href (Router.navigate nicht garantiert).
  */
 
 Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el) {
     Layout.setTitle('Seite bearbeiten');
 
+    const go = (url) => { location.href = url; };
     const id = parseInt(new URLSearchParams(location.search).get('id') || '0');
-    if (!id) { Router.navigate('/admin/builder'); return; }
+    if (!id) { go('/admin/builder'); return; }
 
     // Block-Definitionen: Label, Icon, Felder (t=text, a=textarea, l=Zeilen-Liste)
     const DEFS = {
@@ -33,7 +35,7 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
 
     const load = async () => {
         const res = await API.get(`/admin/builder/pages/${id}`);
-        if (!res?.page) { Toast.error('Seite nicht gefunden'); Router.navigate('/admin/builder'); return false; }
+        if (!res?.page) { Toast.error('Seite nicht gefunden'); go('/admin/builder'); return false; }
         page = res.page;
         blocks = Array.isArray(page.blocks) ? page.blocks : [];
         return true;
@@ -91,10 +93,10 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
     const bind = () => {
         document.getElementById('be-back').onclick = () => {
             if (dirty && !confirm('Ungespeicherte Änderungen verwerfen?')) return;
-            Router.navigate('/admin/builder');
+            go('/admin/builder');
         };
         document.getElementById('be-add').onclick = pickBlock;
-        document.getElementById('be-save').onclick = save;
+        document.getElementById('be-save').onclick = () => save(true);
         const pub = document.getElementById('be-publish');
         if (pub) pub.onclick = async () => {
             await save(false);
