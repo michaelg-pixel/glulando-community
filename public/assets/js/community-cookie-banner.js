@@ -1,11 +1,14 @@
 /**
- * glulando — Community Cookie-Banner Renderer v1.0 (02.07.2026)
+ * glulando — Community Cookie-Banner Renderer v1.1 (02.07.2026)
  *
  * Laedt die Tenant-Config von /api/v1/legal/cookie-banner und rendert:
  *   - builtin: eigener Banner (Position bottom | bottom-left | bottom-right | popup)
  *   - custom:  vom Admin hinterlegter HTML/Script-Code (z.B. PrivacyBee)
  * Consent wird in localStorage gemerkt (pro Host). Mobil-optimiert.
  * Nutzt ID gl-cookie-banner -> legal-footer.js hebt den Footer bei Bedarf an.
+ *
+ * v1.1: Retry-Boot (SPA rendert nach Login, init evtl. zu frueh) + fetch mit
+ *       vollem /api/v1-Prefix (kein Abhaengen vom API-Helper-Verhalten).
  */
 (function () {
     'use strict';
@@ -62,7 +65,7 @@
             'padding:10px 20px;border-radius:8px;font-weight:600;font-size:14px;cursor:pointer;white-space:nowrap;">' +
             esc(cfg.accept_text || 'Akzeptieren') + '</button>';
 
-        // Mobil: Button immer volle Breite unter Text (ausser Leiste zentriert)
+        // Mobil: Button volle Breite unter Text (ausser Leiste zentriert)
         wrap.innerHTML = textHtml + btnHtml;
         document.body.appendChild(wrap);
 
@@ -71,7 +74,6 @@
         btn.addEventListener('click', function () {
             setConsented();
             if (wrap.parentNode) wrap.parentNode.removeChild(wrap);
-            // legal-footer.js Bubble/Sticky-Adjust neu ausloesen
             if (window.GLFooter && GLFooter.refresh) try { GLFooter.refresh(); } catch (e) {}
         });
 
@@ -99,36 +101,48 @@
             s.text = old.textContent;
             old.parentNode.replaceChild(s, old);
         });
-        // Nicht-Script-Inhalt + jetzt lauffaehige Scripts uebernehmen
         while (tmp.firstChild) holder.appendChild(tmp.firstChild);
     }
 
+    var LOADED = false;
+
     function init() {
-        if (document.getElementById(BANNER_ID)) return;
+        if (LOADED) return;
+        if (document.getElementById(BANNER_ID)) { LOADED = true; return; }
 
-        // API-Helper nutzen falls vorhanden, sonst fetch
-        var load = (typeof API !== 'undefined' && API.get)
-            ? API.get('/legal/cookie-banner')
-            : fetch('/api/v1/legal/cookie-banner').then(function (r) { return r.json(); }).then(function (j) { return j.data || j; });
+        fetch('/api/v1/legal/cookie-banner', { credentials: 'same-origin' })
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (j) {
+                if (!j) return;
+                var cfg = (j.data && j.data.config) || j.config || j.data || {};
+                if (!cfg.mode || cfg.mode === 'off') { LOADED = true; return; }
 
-        Promise.resolve(load).then(function (res) {
-            var cfg = (res && res.config) || res || {};
-            if (!cfg.mode || cfg.mode === 'off') return;
+                if (cfg.mode === 'custom') {
+                    LOADED = true;
+                    renderCustom(cfg); // Custom-Tool verwaltet eigenes Consent
+                    return;
+                }
+                LOADED = true;
+                if (alreadyConsented()) return; // builtin: nur ohne Consent
+                renderBuiltin(cfg);
+            })
+            .catch(function () {});
+    }
 
-            if (cfg.mode === 'custom') {
-                // Custom-Tool verwaltet eigenes Consent -> immer laden
-                renderCustom(cfg);
-                return;
-            }
-            // builtin: nur zeigen wenn noch kein Consent
-            if (alreadyConsented()) return;
-            renderBuiltin(cfg);
-        }).catch(function () {});
+    // Mehrfach versuchen: SPA rendert nach Login, Session evtl. spaet bereit.
+    // init() ist idempotent (LOADED-Flag + BANNER_ID-Check).
+    function boot() {
+        setTimeout(init, 600);
+        setTimeout(init, 2000);
+        setTimeout(init, 4000);
+        if (window.Router && Router.afterEach) {
+            Router.afterEach(function () { setTimeout(init, 400); });
+        }
     }
 
     if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', function () { setTimeout(init, 600); });
+        document.addEventListener('DOMContentLoaded', boot);
     } else {
-        setTimeout(init, 600);
+        boot();
     }
 })();
