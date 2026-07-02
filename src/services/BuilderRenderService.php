@@ -1,0 +1,239 @@
+<?php
+/**
+ * glulando.de — BuilderRenderService v1.0 (02.07.2026)
+ *
+ * Rendert Block-JSON aus builder_pages zu vollstaendigem HTML.
+ * Server-seitig, kein JS-Framework, mobil-first, erbt Tenant-Branding.
+ * Block-Typen: hero, text, bullets, image, video, cta, countdown,
+ *              testimonial, pricing, faq, optin, divider
+ */
+
+namespace Glulando\Services;
+
+class BuilderRenderService
+{
+    private string $color;
+    private int $pageId;
+
+    public function __construct(string $primaryColor = '#10B981', int $pageId = 0)
+    {
+        $this->color  = preg_match('/^#[0-9a-fA-F]{6}$/', $primaryColor) ? $primaryColor : '#10B981';
+        $this->pageId = $pageId;
+    }
+
+    private function e(?string $s): string
+    {
+        return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
+    }
+
+    /** Nur http(s)-URLs oder relative Pfade erlauben. */
+    private function url(?string $u): string
+    {
+        $u = trim((string)$u);
+        if ($u === '') return '#';
+        if (preg_match('#^(https?://|/)#i', $u)) return $this->e($u);
+        return '#';
+    }
+
+    public function render(array $page, array $blocks): string
+    {
+        $title = $this->e($page['meta_title'] ?: $page['title']);
+        $desc  = $this->e($page['meta_description'] ?? '');
+        $body  = '';
+        foreach ($blocks as $b) {
+            $body .= $this->renderBlock((string)$b['type'], (array)($b['props'] ?? []));
+        }
+
+        return '<!doctype html><html lang="de"><head><meta charset="utf-8">'
+            . '<meta name="viewport" content="width=device-width,initial-scale=1">'
+            . '<title>' . $title . '</title>'
+            . ($desc !== '' ? '<meta name="description" content="' . $desc . '">' : '')
+            . '<style>' . $this->css() . '</style></head><body class="gl-bp-page">'
+            . '<main class="gl-bp-main">' . $body . '</main>'
+            . $this->footer() . $this->js() . '</body></html>';
+    }
+
+    private function renderBlock(string $type, array $p): string
+    {
+        return match ($type) {
+            'hero'        => $this->hero($p),
+            'text'        => '<section class="gl-bp-s"><div class="gl-bp-text">' . nl2br($this->e($p['content'] ?? '')) . '</div></section>',
+            'bullets'     => $this->bullets($p),
+            'image'       => '<section class="gl-bp-s"><img class="gl-bp-img" src="' . $this->url($p['src'] ?? '') . '" alt="' . $this->e($p['alt'] ?? '') . '" loading="lazy"></section>',
+            'video'       => $this->video($p),
+            'cta'         => $this->cta($p),
+            'countdown'   => $this->countdown($p),
+            'testimonial' => $this->testimonial($p),
+            'pricing'     => $this->pricing($p),
+            'faq'         => $this->faq($p),
+            'optin'       => $this->optin($p),
+            'divider'     => '<hr class="gl-bp-div">',
+            default       => '',
+        };
+    }
+
+    private function hero(array $p): string
+    {
+        $h = '<section class="gl-bp-hero"><h1>' . $this->e($p['headline'] ?? '') . '</h1>';
+        if (!empty($p['subheadline'])) $h .= '<p>' . $this->e($p['subheadline']) . '</p>';
+        if (!empty($p['cta_text'])) {
+            $h .= '<a class="gl-bp-btn" href="' . $this->url($p['cta_url'] ?? '')
+                . '" data-gl-cta>' . $this->e($p['cta_text']) . '</a>';
+        }
+        return $h . '</section>';
+    }
+
+    private function bullets(array $p): string
+    {
+        $items = is_array($p['items'] ?? null) ? $p['items'] : [];
+        $h = '<section class="gl-bp-s"><ul class="gl-bp-bullets">';
+        foreach (array_slice($items, 0, 12) as $it) {
+            $h .= '<li><span class="gl-bp-check">&#10003;</span>' . $this->e(is_string($it) ? $it : '') . '</li>';
+        }
+        return $h . '</ul></section>';
+    }
+
+    private function video(array $p): string
+    {
+        $src = $this->url($p['src'] ?? '');
+        if ($src === '#') return '';
+        // YouTube/Vimeo -> iframe, sonst natives Video
+        if (preg_match('#(youtube\.com|youtu\.be|vimeo\.com)#i', $src)) {
+            return '<section class="gl-bp-s"><div class="gl-bp-vwrap"><iframe src="' . $src
+                . '" allowfullscreen loading="lazy" title="Video"></iframe></div></section>';
+        }
+        return '<section class="gl-bp-s"><video class="gl-bp-video" src="' . $src
+            . '" controls playsinline preload="metadata"></video></section>';
+    }
+
+    private function cta(array $p): string
+    {
+        $h = '<section class="gl-bp-s gl-bp-center">';
+        if (!empty($p['headline'])) $h .= '<h2>' . $this->e($p['headline']) . '</h2>';
+        $h .= '<a class="gl-bp-btn" href="' . $this->url($p['url'] ?? '')
+            . '" data-gl-cta>' . $this->e($p['text'] ?? 'Jetzt starten') . '</a>';
+        if (!empty($p['note'])) $h .= '<div class="gl-bp-note">' . $this->e($p['note']) . '</div>';
+        return $h . '</section>';
+    }
+
+    private function countdown(array $p): string
+    {
+        $until = strtotime((string)($p['until'] ?? ''));
+        if (!$until || $until < time()) return '';
+        return '<section class="gl-bp-s gl-bp-center">'
+            . (!empty($p['label']) ? '<div class="gl-bp-note">' . $this->e($p['label']) . '</div>' : '')
+            . '<div class="gl-bp-count" data-gl-until="' . (int)$until . '">--:--:--</div></section>';
+    }
+
+    private function testimonial(array $p): string
+    {
+        return '<section class="gl-bp-s"><blockquote class="gl-bp-quote">&bdquo;'
+            . $this->e($p['quote'] ?? '') . '&ldquo;'
+            . (!empty($p['author']) ? '<footer>&mdash; ' . $this->e($p['author']) . '</footer>' : '')
+            . '</blockquote></section>';
+    }
+
+    private function pricing(array $p): string
+    {
+        $h = '<section class="gl-bp-s"><div class="gl-bp-price-card">';
+        if (!empty($p['old_price'])) $h .= '<div class="gl-bp-price-old">' . $this->e($p['old_price']) . '</div>';
+        $h .= '<div class="gl-bp-price">' . $this->e($p['price'] ?? '') . '</div>';
+        if (!empty($p['note'])) $h .= '<div class="gl-bp-note">' . $this->e($p['note']) . '</div>';
+        if (!empty($p['cta_text'])) {
+            $h .= '<a class="gl-bp-btn" href="' . $this->url($p['cta_url'] ?? '')
+                . '" data-gl-cta>' . $this->e($p['cta_text']) . '</a>';
+        }
+        return $h . '</div></section>';
+    }
+
+    private function faq(array $p): string
+    {
+        $items = is_array($p['items'] ?? null) ? $p['items'] : [];
+        $h = '<section class="gl-bp-s">';
+        foreach (array_slice($items, 0, 10) as $it) {
+            if (!is_array($it)) continue;
+            $h .= '<details class="gl-bp-faq"><summary>' . $this->e($it['q'] ?? '')
+                . '</summary><div>' . nl2br($this->e($it['a'] ?? '')) . '</div></details>';
+        }
+        return $h . '</section>';
+    }
+
+    private function optin(array $p): string
+    {
+        // Phase 1: reines Markup; Submit-Ziel in Phase 4 (Funnel) verdrahtet
+        return '<section class="gl-bp-s gl-bp-center"><div class="gl-bp-optin">'
+            . (!empty($p['headline']) ? '<h2>' . $this->e($p['headline']) . '</h2>' : '')
+            . '<form method="post" action="' . $this->url($p['action'] ?? '#') . '" class="gl-bp-form">'
+            . '<input type="text" name="name" placeholder="Dein Name" autocomplete="name">'
+            . '<input type="email" name="email" placeholder="Deine E-Mail" required autocomplete="email">'
+            . '<button type="submit" class="gl-bp-btn" data-gl-cta>'
+            . $this->e($p['button'] ?? 'Kostenlos eintragen') . '</button></form>'
+            . '</div></section>';
+    }
+
+    private function footer(): string
+    {
+        return '<footer class="gl-bp-foot"><a href="/legal/impressum">Impressum</a>'
+            . '<span>&middot;</span><a href="/legal/datenschutz">Datenschutz</a></footer>';
+    }
+
+    private function css(): string
+    {
+        $c = $this->color;
+        return '*{box-sizing:border-box;margin:0;padding:0}'
+            . 'body.gl-bp-page{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#1e293b;background:#fff;-webkit-font-smoothing:antialiased;line-height:1.6}'
+            . '.gl-bp-main{max-width:680px;margin:0 auto;padding:0 20px}'
+            . '.gl-bp-s{padding:24px 0}'
+            . '.gl-bp-hero{padding:56px 0 32px;text-align:center}'
+            . '.gl-bp-hero h1{font-size:clamp(28px,6vw,42px);font-weight:800;line-height:1.15;margin-bottom:14px}'
+            . '.gl-bp-hero p{font-size:18px;color:#64748b;margin-bottom:24px}'
+            . '.gl-bp-btn{display:inline-block;background:' . $c . ';color:#fff;padding:15px 32px;border-radius:12px;text-decoration:none;font-weight:700;font-size:16px;border:none;cursor:pointer;box-shadow:0 4px 14px ' . $c . '40;transition:transform .15s}'
+            . '.gl-bp-btn:active{transform:scale(.97)}'
+            . '.gl-bp-text{font-size:17px}'
+            . '.gl-bp-bullets{list-style:none}'
+            . '.gl-bp-bullets li{display:flex;gap:12px;align-items:flex-start;font-size:17px;padding:8px 0}'
+            . '.gl-bp-check{color:' . $c . ';font-weight:800;flex-shrink:0}'
+            . '.gl-bp-img{width:100%;border-radius:14px;display:block}'
+            . '.gl-bp-vwrap{position:relative;padding-top:56.25%;border-radius:14px;overflow:hidden;background:#000}'
+            . '.gl-bp-vwrap iframe{position:absolute;inset:0;width:100%;height:100%;border:0}'
+            . '.gl-bp-video{width:100%;border-radius:14px;display:block;background:#000}'
+            . '.gl-bp-center{text-align:center}'
+            . '.gl-bp-center h2{font-size:clamp(22px,5vw,30px);font-weight:800;margin-bottom:18px}'
+            . '.gl-bp-note{font-size:13px;color:#94a3b8;margin-top:10px}'
+            . '.gl-bp-count{font-size:clamp(32px,8vw,48px);font-weight:800;font-variant-numeric:tabular-nums;color:' . $c . ';margin-top:8px}'
+            . '.gl-bp-quote{background:#f8fafc;border-left:4px solid ' . $c . ';border-radius:0 14px 14px 0;padding:20px;font-size:17px;font-style:italic}'
+            . '.gl-bp-quote footer{margin-top:10px;font-style:normal;font-size:14px;color:#64748b}'
+            . '.gl-bp-price-card{background:#fff;border:2px solid ' . $c . ';border-radius:18px;padding:28px 24px;text-align:center;box-shadow:0 8px 30px rgba(0,0,0,.06)}'
+            . '.gl-bp-price-old{font-size:18px;color:#94a3b8;text-decoration:line-through}'
+            . '.gl-bp-price{font-size:clamp(34px,8vw,48px);font-weight:800;margin:6px 0 14px}'
+            . '.gl-bp-faq{border:1px solid #e2e8f0;border-radius:12px;padding:16px;margin-bottom:10px}'
+            . '.gl-bp-faq summary{font-weight:700;cursor:pointer;font-size:16px}'
+            . '.gl-bp-faq div{margin-top:10px;color:#475569}'
+            . '.gl-bp-optin{background:#f8fafc;border:1px solid #e2e8f0;border-radius:18px;padding:28px 22px}'
+            . '.gl-bp-form{display:flex;flex-direction:column;gap:12px;max-width:380px;margin:0 auto}'
+            . '.gl-bp-form input{padding:14px 16px;border:1px solid #cbd5e1;border-radius:10px;font-size:16px;width:100%}'
+            . '.gl-bp-div{border:0;border-top:1px solid #e2e8f0;margin:16px 0}'
+            . '.gl-bp-foot{text-align:center;padding:32px 20px 40px;font-size:12px;color:#94a3b8;display:flex;gap:10px;justify-content:center}'
+            . '.gl-bp-foot a{color:#64748b;text-decoration:none}'
+            . '@media(min-width:720px){.gl-bp-hero{padding:80px 0 40px}}';
+    }
+
+    private function js(): string
+    {
+        $pid = (int)$this->pageId;
+        return '<script>(function(){'
+            // Countdown
+            . 'document.querySelectorAll("[data-gl-until]").forEach(function(el){'
+            . 'var u=parseInt(el.getAttribute("data-gl-until"),10)*1000;'
+            . 'function t(){var d=u-Date.now();if(d<=0){el.textContent="00:00:00";return}'
+            . 'var h=Math.floor(d/36e5),m=Math.floor(d%36e5/6e4),s=Math.floor(d%6e4/1e3);'
+            . 'el.textContent=(h<10?"0":"")+h+":"+(m<10?"0":"")+m+":"+(s<10?"0":"")+s;'
+            . 'setTimeout(t,1000)}t()});'
+            // CTA-Klick-Tracking (fire-and-forget)
+            . 'var pid=' . $pid . ';if(pid>0){document.querySelectorAll("[data-gl-cta]").forEach(function(el){'
+            . 'el.addEventListener("click",function(){'
+            . 'try{navigator.sendBeacon("/api/v1/builder/track/"+pid)}catch(e){}'
+            . '},{passive:true})})}'
+            . '})();</script>';
+    }
+}
