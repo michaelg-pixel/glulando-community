@@ -1,11 +1,13 @@
 /**
- * glulando — Admin Builder Editor v1.4.1 (02.07.2026)
+ * glulando — Admin Builder Editor v1.5 (02.07.2026)
  *
  * Block-Editor (KI Page/Funnel Builder). Route: /admin/builder-editor?id=X
+ * v1.5: 🎨 design-Block (Hintergrund light/gradient/dark/warm/cool, KI-BG-Bild,
+ *       Animationen) + Bild-Prompts (image.prompt, hero.image_prompt) +
+ *       🖼-Button: generiert alle offenen KI-Bilder via
+ *       POST /admin/builder/ai/generate-images/{id} (max 4 pro Aufruf).
  * v1.4.1: FIX — iframe-sandbox entfernt (blockierte Countdown-JS in Vorschau).
- * v1.4: 👁 Live-Vorschau — rendert den AKTUELLEN (auch ungespeicherten)
- *       Zustand via POST /admin/builder/preview in ein Fullscreen-iframe
- *       (srcdoc), mit 📱/🖥-Umschalter. "Ansehen" (published) -> "🔗 Live".
+ * v1.4: 👁 Live-Vorschau via POST /admin/builder/preview (srcdoc, 📱/🖥).
  * v1.3: FIX "Ansehen" via window.open; Event-Delegation. ✨ speichert auto.
  * v1.2: ✨ Block-KI. v1.1: location.href-Navigation.
  */
@@ -18,10 +20,11 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
     if (!id) { go('/admin/builder'); return; }
 
     const DEFS = {
-        hero:        { l: 'Hero', i: '🏆', f: [['headline','Headline','t'],['subheadline','Unterzeile','t'],['cta_text','Button-Text','t'],['cta_url','Button-Link','t']] },
+        design:      { l: 'Design', i: '🎨', f: [['bg','Hintergrund (light / gradient / dark / warm / cool)','t'],['bg_prompt','KI-Hintergrundbild (Beschreibung, optional)','t'],['bg_image','Hintergrund-Bild-URL (wird von KI gefüllt)','t'],['animate','Animationen (ja/nein)','t']] },
+        hero:        { l: 'Hero', i: '🏆', f: [['headline','Headline','t'],['subheadline','Unterzeile','t'],['cta_text','Button-Text','t'],['cta_url','Button-Link','t'],['image_prompt','KI-Hintergrundbild (Beschreibung, optional)','t'],['image','Hintergrund-Bild-URL (wird von KI gefüllt)','t']] },
         text:        { l: 'Text', i: '📝', f: [['content','Inhalt','a']] },
         bullets:     { l: 'Vorteile', i: '✅', f: [['items','Punkte (einer pro Zeile)','l']] },
-        image:       { l: 'Bild', i: '🖼️', f: [['src','Bild-URL','t'],['alt','Beschreibung','t']] },
+        image:       { l: 'Bild', i: '🖼️', f: [['prompt','KI-Bildbeschreibung (Bild wird generiert)','t'],['src','Bild-URL (wird von KI gefüllt)','t'],['alt','Beschreibung','t']] },
         video:       { l: 'Video', i: '🎬', f: [['src','Video-URL (YouTube-Embed oder MP4)','t']] },
         cta:         { l: 'Call-to-Action', i: '👆', f: [['headline','Überschrift','t'],['text','Button-Text','t'],['url','Link','t'],['note','Hinweis (klein)','t']] },
         countdown:   { l: 'Countdown', i: '⏰', f: [['label','Label','t'],['until','Endet am (JJJJ-MM-TT HH:MM)','t']] },
@@ -42,14 +45,24 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
         return true;
     };
 
+    // Offene KI-Bild-Prompts zaehlen (analog Backend collectJobs)
+    const pendingImages = () => blocks.filter(b => {
+        const p = b.props || {};
+        if (b.type === 'image')  return (p.prompt || '').trim() && !(p.src || '').trim();
+        if (b.type === 'hero')   return (p.image_prompt || '').trim() && !(p.image || '').trim();
+        if (b.type === 'design') return (p.bg_prompt || '').trim() && !(p.bg_image || '').trim();
+        return false;
+    }).length;
+
     const preview = (b) => {
         const p = b.props || {};
-        const t = p.headline || p.content || p.quote || p.price || p.label || p.src ||
+        const t = p.headline || p.content || p.quote || p.price || p.label || p.bg || p.prompt || p.src ||
             (Array.isArray(p.items) ? p.items.slice(0, 2).map(x => typeof x === 'string' ? x : (x.q || '')).join(' · ') : '');
         return H.esc(String(t || '').slice(0, 80));
     };
 
     const render = () => {
+        const pend = pendingImages();
         el.innerHTML = `
         <div class="gl-bld-editor" style="max-width:680px;margin:0 auto;padding:0 16px 100px;">
             <div class="flex justify-between items-center mb-3" style="flex-wrap:wrap;gap:8px;">
@@ -59,6 +72,11 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
                 </div>
                 <button class="btn btn-ghost" data-act="back" style="padding:8px 12px">← Zurück</button>
             </div>
+
+            ${pend > 0 ? `<div class="card mb-2"><div class="card-body" style="padding:12px 14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+                <div style="flex:1;min-width:180px;font-size:14px">🖼 <b>${pend}</b> KI-Bild${pend > 1 ? 'er' : ''} bereit zur Generierung</div>
+                <button class="btn btn-primary" data-act="genimg" style="padding:8px 14px">✨ Bilder generieren</button>
+            </div></div>` : ''}
 
             <div id="be-blocks">${blocks.map((b, i) => blockCard(b, i)).join('') ||
                 '<div class="card"><div class="card-body" style="text-align:center;padding:30px">Noch keine Blöcke — füge unten den ersten hinzu.</div></div>'}</div>
@@ -106,6 +124,7 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
         else if (act === 'add') pickBlock();
         else if (act === 'save') save(true);
         else if (act === 'preview') openPreview();
+        else if (act === 'genimg') generateImages(t);
         else if (act === 'publish') {
             await save(false);
             const r = await API.patch(`/admin/builder/pages/${id}`, { status: 'published' });
@@ -131,6 +150,21 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
         if (r) { dirty = false; if (toast) Toast.success('Gespeichert'); render(); }
         return r;
     };
+
+    // --- 🖼 KI-Bilder generieren (v1.5) — max 4 pro Aufruf (Backend-Limit) ---
+    async function generateImages(btn) {
+        btn.disabled = true; btn.textContent = '🧠 Bilder werden generiert…';
+        const s = await save(false);           // aktuellen Stand speichern (Backend liest DB)
+        if (!s) { render(); return; }
+        const r = await API.post(`/admin/builder/ai/generate-images/${id}`, {});
+        if (r && Array.isArray(r.blocks)) {
+            blocks = r.blocks; dirty = false;
+            if (r.generated > 0) Toast.success(`🖼 ${r.generated} Bild${r.generated > 1 ? 'er' : ''} generiert`);
+            if (r.pending > 0) Toast.info(`Noch ${r.pending} offen — nochmal auf ✨ Bilder generieren tippen`);
+            else if (r.failed > 0) Toast.error(`${r.failed} Bild(er) fehlgeschlagen`);
+        }
+        render();
+    }
 
     // --- 👁 Live-Vorschau (v1.4) — rendert aktuellen Zustand, ungespeichert ---
     async function openPreview() {
@@ -177,7 +211,7 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
         if (!b) return;
         const d = DEFS[b.type] || { l: b.type, i: '▫️' };
         sheet(`<h3 style="margin:0 0 6px">✨ ${d.i} ${d.l} mit KI ändern</h3>
-            <p class="text-sm text-muted" style="margin:0 0 10px">Sag der KI was sie ändern soll.</p>
+            <p class="text-sm text-muted" style="margin:0 0 10px">Sag der KI was sie ändern soll — auch Hintergrund, Stil oder Animationen.</p>
             <textarea class="form-textarea" id="be-ai-instr" rows="3" maxlength="500"
                 placeholder="z.B. Headline emotionaler und kürzer, Fokus auf Zeitersparnis"></textarea>
             <button class="btn btn-primary" id="be-ai-go" style="width:100%;margin-top:10px">✨ Ändern</button>`,
@@ -210,9 +244,13 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
         (s, close) => {
             s.querySelectorAll('.be-pick').forEach(b => b.onclick = e => {
                 const t = e.currentTarget.dataset.t;
-                blocks.push({ type: t, props: {} });
+                if (t === 'design' && blocks.some(x => x.type === 'design')) {
+                    Toast.error('Es gibt bereits einen Design-Block'); return;
+                }
+                if (t === 'design') blocks.unshift({ type: t, props: { bg: 'gradient', animate: 'ja' } });
+                else blocks.push({ type: t, props: {} });
                 dirty = true; close(); render();
-                if ((DEFS[t].f || []).length) editBlock(blocks.length - 1);
+                if ((DEFS[t].f || []).length) editBlock(t === 'design' ? 0 : blocks.length - 1);
             });
         });
     }
