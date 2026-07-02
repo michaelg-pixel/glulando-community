@@ -1,5 +1,8 @@
 /**
- * admin-mobile-sidebar-sync.js v3.5 (Lite)
+ * admin-mobile-sidebar-sync.js v3.6 (Lite)
+ * v3.6 02.07.2026: + /admin/builder (Funnels & Seiten, Puzzle-Icon) zwischen
+ *                  Auto-Post-Kalender und Push — synchron zu Desktop
+ *                  sidebar-lite-patch v2.17. data-v 35 -> 36 erzwingt Rebuild.
  * v3.5 13.05.2026: + /admin/courses (Videokurse, Video-Icon) und
  *                  /admin/gamification (Punkte & Rewards, Trophy-Icon).
  *                  Position synchron zu admin-layout-rail.js v4.0:
@@ -27,12 +30,14 @@ var SVG_SHOP='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-
 var SVG_SHIELD='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2l8 4v6c0 5-3.5 9-8 10-4.5-1-8-5-8-10V6l8-4z"/></svg>';
 var SVG_VIDEO='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>';
 var SVG_TROPHY='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 010-5H6"/><path d="M18 9h1.5a2.5 2.5 0 000-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20 17 22"/><path d="M18 2H6v7a6 6 0 0012 0V2z"/></svg>';
+var SVG_PUZZLE='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="7" rx="1"/><rect x="3" y="14" width="8" height="7" rx="1"/><rect x="15" y="14" width="6" height="7" rx="1"/></svg>';
 
-/* Lite-NAV v3.5: synchron zu admin-layout-rail.js v4.0 */
+/* Lite-NAV v3.6: synchron zu sidebar-lite-patch v2.17 */
 var NAV=[
  {p:'/admin',i:'home',l:'Dashboard'},
  {p:'/dashboard',i:'_community',l:'Community'},
  {p:'/admin/community-calendar',i:'_cal',l:'Auto-Post-Kalender'},
+ {p:'/admin/builder',i:'_puzzle',l:'Funnels & Seiten'},
  {p:'/admin/push',i:'_bell',l:'Push-Nachrichten'},
  {p:'/admin/courses',i:'_video',l:'Videokurse'},
  {p:'/admin/gamification',i:'_trophy',l:'Punkte & Rewards'},
@@ -54,6 +59,7 @@ function ico(k){
  if(k==='_shield')return SVG_SHIELD;
  if(k==='_video')return SVG_VIDEO;
  if(k==='_trophy')return SVG_TROPHY;
+ if(k==='_puzzle')return SVG_PUZZLE;
  if(typeof Icons!=='undefined'&&Icons[k])return Icons[k];
  return '';
 }
@@ -119,7 +125,7 @@ function buildNav(){
  if(!sidebar)return;
 
  var existing=document.getElementById('ams-nav');
- if(existing && existing.getAttribute('data-v')==='35'){updateActive();return;}
+ if(existing && existing.getAttribute('data-v')==='36'){updateActive();return;}
  if(existing) existing.remove();
 
  injectCSS();
@@ -127,7 +133,7 @@ function buildNav(){
  var cur=location.pathname;
  var el=document.createElement('div');
  el.id='ams-nav';
- el.setAttribute('data-v','35');
+ el.setAttribute('data-v','36');
 
  NAV.forEach(function(n){
   var a=document.createElement('div');
@@ -183,5 +189,5 @@ var _boot=setInterval(function(){
  if(isAdm())setTimeout(buildNav,150);
 },100);
 
-console.log('[MobileSidebar] v3.5 - + Videokurse & Punkte/Rewards');
+console.log('[MobileSidebar] v3.6 - + Funnels & Seiten');
 })();
