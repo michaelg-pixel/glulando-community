@@ -1,11 +1,12 @@
 /**
- * glulando — Admin Builder Editor v1.1 (02.07.2026)
+ * glulando — Admin Builder Editor v1.2 (02.07.2026)
  *
- * Block-Editor (KI Page/Funnel Builder Phase 2).
+ * Block-Editor (KI Page/Funnel Builder).
  * Route: /admin/builder-editor?id=X
- * Mobil-first: Block-Karten + Bottom-Sheet zum Bearbeiten,
- * Pfeile statt Drag&Drop. KI-Generierung folgt in Phase 3.
- * v1.1: Navigation via location.href (Router.navigate nicht garantiert).
+ * Mobil-first: Block-Karten + Bottom-Sheet, Pfeile statt Drag&Drop.
+ * v1.2: ✨ Block-KI — Anweisung eingeben, KI aendert nur diesen Block
+ *       (POST /admin/builder/ai/edit-block).
+ * v1.1: Navigation via location.href.
  */
 
 Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el) {
@@ -83,6 +84,7 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
                 <div class="text-xs text-muted" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${preview(b) || '&nbsp;'}</div>
             </div>
             <div style="display:flex;gap:4px;flex-shrink:0">
+                <button class="btn btn-ghost be-ai" data-i="${i}" style="padding:6px 9px" title="Mit KI ändern">✨</button>
                 <button class="btn btn-ghost be-up" data-i="${i}" style="padding:6px 9px" ${i === 0 ? 'disabled' : ''}>↑</button>
                 <button class="btn btn-ghost be-down" data-i="${i}" style="padding:6px 9px" ${i === blocks.length - 1 ? 'disabled' : ''}>↓</button>
                 <button class="btn btn-ghost be-del" data-i="${i}" style="padding:6px 9px">🗑️</button>
@@ -104,6 +106,7 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
             if (r) { Toast.success('Seite ist live! 🚀'); page.status = 'published'; render(); }
         };
         el.querySelectorAll('.be-edit').forEach(x => x.onclick = e => editBlock(+e.currentTarget.dataset.i));
+        el.querySelectorAll('.be-ai').forEach(x => x.onclick = e => aiEditBlock(+e.currentTarget.dataset.i));
         el.querySelectorAll('.be-up').forEach(x => x.onclick = e => move(+e.currentTarget.dataset.i, -1));
         el.querySelectorAll('.be-down').forEach(x => x.onclick = e => move(+e.currentTarget.dataset.i, 1));
         el.querySelectorAll('.be-del').forEach(x => x.onclick = e => {
@@ -125,6 +128,32 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
         if (r) { dirty = false; if (toast) Toast.success('Gespeichert'); render(); }
         return r;
     };
+
+    // --- ✨ Block per KI aendern (v1.2) ---
+    function aiEditBlock(i) {
+        const b = blocks[i], d = DEFS[b.type] || { l: b.type, i: '▫️' };
+        sheet(`<h3 style="margin:0 0 6px">✨ ${d.i} ${d.l} mit KI ändern</h3>
+            <p class="text-sm text-muted" style="margin:0 0 10px">Sag der KI was sie ändern soll.</p>
+            <textarea class="form-textarea" id="be-ai-instr" rows="3" maxlength="500"
+                placeholder="z.B. Headline emotionaler und kürzer, Fokus auf Zeitersparnis"></textarea>
+            <button class="btn btn-primary" id="be-ai-go" style="width:100%;margin-top:10px">✨ Ändern</button>`,
+        (s, close) => {
+            s.querySelector('#be-ai-go').onclick = async () => {
+                const instr = s.querySelector('#be-ai-instr').value.trim();
+                if (!instr) { Toast.error('Bitte Anweisung eingeben'); return; }
+                const btn = s.querySelector('#be-ai-go');
+                btn.disabled = true; btn.textContent = '🧠 KI arbeitet…';
+                const r = await API.post('/admin/builder/ai/edit-block', { block: b, instruction: instr });
+                if (r?.block) {
+                    blocks[i] = r.block;
+                    dirty = true; close(); render();
+                    Toast.success('Block geändert ✨');
+                } else {
+                    btn.disabled = false; btn.textContent = '✨ Ändern';
+                }
+            };
+        });
+    }
 
     // --- Bottom-Sheet: Block-Typ wählen ---
     function pickBlock() {
