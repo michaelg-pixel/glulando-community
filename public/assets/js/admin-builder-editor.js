@@ -1,7 +1,8 @@
 /**
- * glulando — Admin Builder Editor v1.4 (02.07.2026)
+ * glulando — Admin Builder Editor v1.4.1 (02.07.2026)
  *
  * Block-Editor (KI Page/Funnel Builder). Route: /admin/builder-editor?id=X
+ * v1.4.1: FIX — iframe-sandbox entfernt (blockierte Countdown-JS in Vorschau).
  * v1.4: 👁 Live-Vorschau — rendert den AKTUELLEN (auch ungespeicherten)
  *       Zustand via POST /admin/builder/preview in ein Fullscreen-iframe
  *       (srcdoc), mit 📱/🖥-Umschalter. "Ansehen" (published) -> "🔗 Live".
@@ -156,7 +157,6 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
         wrap.innerHTML = '';
         const frame = document.createElement('iframe');
         frame.style.cssText = 'border:0;width:100%;height:100%;background:#fff;transition:width .25s ease;';
-        frame.setAttribute('sandbox', 'allow-same-origin');
         frame.srcdoc = r.html;
         wrap.appendChild(frame);
 
