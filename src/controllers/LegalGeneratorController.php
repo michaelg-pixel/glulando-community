@@ -1,6 +1,16 @@
 <?php
 /**
- * glulando.de — Legal Generator Controller v1.6
+ * glulando.de — Legal Generator Controller v1.7
+ * v1.7 02.07.2026: TIMEOUT-FIX AGB + Widerrufsbelehrung. Diese beiden Texte
+ *       sind die laengsten. Ueber ein langsames model_content (z.B.
+ *       claude-haiku) lief der synchrone Call in den 90s-cURL-Timeout des
+ *       AiService -> Fallback-Provider startete neu (+90s) -> Gesamtzeit
+ *       sprengte das Cloudflare-100s-Limit -> Antwort kam nie an -> Feld blieb
+ *       leer ("KI roedelt ~5 Min, dann nichts"). Impressum/Datenschutz sind
+ *       kuerzer und kamen durch. FIX: fuer Rechtstexte fest das schnelle
+ *       gemini-2.5-flash-lite nutzen + Token-Budget 8000 -> 4500 (reicht auch
+ *       fuer lange AGB). Greift NUR hier, aendert KEINE globalen Tenant-
+ *       Settings. Bei Gemini-Fehler uebernimmt die AiService-Fallback-Chain.
  * v1.6 09.05.2026: + Pflicht-Abschnitt "Coach-Identitaet, Namens- und
  *       Bildverwendung" im AGB-Template. Neue Tenants bekommen so automatisch
  *       die Einwilligungsklausel fuer KI-Coach-Personalisierung gemaess
@@ -27,7 +37,7 @@ namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
-use Glulando\Services\AiServiceHelper;
+use Glulando\Services\AiService;
 
 class LegalGeneratorController
 {
@@ -62,8 +72,25 @@ class LegalGeneratorController
 
         $userPrompt = $this->buildUserPrompt($pageType, $data);
 
-        // v1.4: Zentrale AiServiceHelper-Engine — Multi-Provider mit Auto-Fallback
-        $result = AiServiceHelper::callRaw($webappId, $system, $userPrompt, 0.3, 8000);
+        // v1.7: TIMEOUT-FIX — Rechtstexte fest ueber das schnelle Gemini
+        // Flash-Lite generieren (Key liegt vor), Token-Budget 4500. Umgeht das
+        // langsame model_content (Haiku) NUR fuer Legal, ohne globale Settings
+        // zu aendern. Bei Fehler greift die AiService-Fallback-Chain automatisch.
+        try {
+            $ai = new AiService();
+            $legalModel = 'gemini-2.5-flash-lite';
+            $r = $ai->chat(
+                $system,
+                [['role' => 'user', 'content' => $userPrompt]],
+                $legalModel,
+                $webappId,
+                0.3,
+                4500
+            );
+            $result = ['success' => true, 'content' => $r['content'] ?? '', 'model' => $r['model'] ?? $legalModel];
+        } catch (\Throwable $e) {
+            $result = ['success' => false, 'content' => '', 'error' => $e->getMessage()];
+        }
 
         if (!$result['success']) {
             $err = $result['error'] ?? 'unknown';
