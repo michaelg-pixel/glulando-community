@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — User Controller v1.7
+ * glulando.de — User Controller v1.8
+ * v1.8: delete() — Cascade erweitert um user_community_memberships,
+ *       gamification_points, user_gamification, course_enrollments,
+ *       course_progress, member_points, push_subscriptions.
+ *       Bug: Loeschung hinterliess Orphans (Member-Zaehler/Leaderboards
+ *       zaehlten geloeschte User mit). Safety-Net: orphan-cleanup-runner.php.
  * v1.7: publicProfile() — user.avatar_url (via /admin/settings gepflegt) bevorzugen;
  *       coach_avatar_url nur Fallback. (v1.6 bevorzugte coach_avatar_url, das blockierte
  *       aber den Settings-Upload, da die alte coach_avatar-Datei tot war.)
@@ -232,7 +237,29 @@ class UserController
         $user = $this->db->queryOne("SELECT * FROM users WHERE id = ? AND tenant_id = ?", [$userId, $authUser->tid]);
         if (!$user) Response::error('Nicht gefunden', 404);
         $this->db->beginTransaction();
-        try { $this->db->execute("DELETE FROM user_credits WHERE user_id = ?", [$userId]); $this->db->execute("DELETE FROM credit_transactions WHERE user_id = ?", [$userId]); $this->db->execute("DELETE FROM user_intent_profiles WHERE user_id = ?", [$userId]); $this->db->execute("DELETE FROM coach_memory WHERE user_id = ?", [$userId]); $this->db->execute("DELETE FROM chat_messages WHERE user_id = ?", [$userId]); $this->db->execute("DELETE FROM refresh_tokens WHERE user_id = ?", [$userId]); $this->db->execute("DELETE FROM notifications WHERE user_id = ?", [$userId]); $this->db->execute("DELETE FROM users WHERE id = ?", [$userId]); $this->db->insert("INSERT INTO audit_log (admin_user_id, action, entity_type, entity_id, old_value, ip_address, created_at) VALUES (?, 'user_delete', 'user', ?, ?, ?, NOW())", [$authUser->sub, $userId, json_encode(['email' => $user->email]), $_SERVER['REMOTE_ADDR'] ?? null]); $this->db->commit(); } catch (\Exception $e) { $this->db->rollBack(); Response::error('Fehler', 500); }
+        try {
+            $this->db->execute("DELETE FROM user_credits WHERE user_id = ?", [$userId]);
+            $this->db->execute("DELETE FROM credit_transactions WHERE user_id = ?", [$userId]);
+            $this->db->execute("DELETE FROM user_intent_profiles WHERE user_id = ?", [$userId]);
+            $this->db->execute("DELETE FROM coach_memory WHERE user_id = ?", [$userId]);
+            $this->db->execute("DELETE FROM chat_messages WHERE user_id = ?", [$userId]);
+            $this->db->execute("DELETE FROM refresh_tokens WHERE user_id = ?", [$userId]);
+            $this->db->execute("DELETE FROM notifications WHERE user_id = ?", [$userId]);
+            // v1.8: fehlende Cascade-Tabellen (Orphan-Bug)
+            $this->db->execute("DELETE FROM user_community_memberships WHERE user_id = ?", [$userId]);
+            $this->db->execute("DELETE FROM gamification_points WHERE user_id = ?", [$userId]);
+            $this->db->execute("DELETE FROM user_gamification WHERE user_id = ?", [$userId]);
+            $this->db->execute("DELETE FROM course_enrollments WHERE user_id = ?", [$userId]);
+            $this->db->execute("DELETE FROM course_progress WHERE user_id = ?", [$userId]);
+            $this->db->execute("DELETE FROM member_points WHERE user_id = ?", [$userId]);
+            $this->db->execute("DELETE FROM push_subscriptions WHERE user_id = ?", [$userId]);
+            $this->db->execute("DELETE FROM users WHERE id = ?", [$userId]);
+            $this->db->insert("INSERT INTO audit_log (admin_user_id, action, entity_type, entity_id, old_value, ip_address, created_at) VALUES (?, 'user_delete', 'user', ?, ?, ?, NOW())", [$authUser->sub, $userId, json_encode(['email' => $user->email]), $_SERVER['REMOTE_ADDR'] ?? null]);
+            $this->db->commit();
+        } catch (\Exception $e) {
+            $this->db->rollBack();
+            Response::error('Fehler', 500);
+        }
         Response::success(null, 'Benutzer geloescht');
     }
 
