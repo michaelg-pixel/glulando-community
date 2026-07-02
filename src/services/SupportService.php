@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Support Service v3.0
+ * glulando.de — Support Service v3.1
+ * v3.1: + Struktur-Regel im System-Prompt. Bei chaotischen/langen Anfragen mit
+ *       mehreren Fragen zerlegt die KI zuerst in nummerierte Einzelpunkte und
+ *       beantwortet Punkt fuer Punkt. Behebt "KI kommt ins Schlingen" bei
+ *       wahllosem Fliesstext. Reine Prompt-Aenderung, keine Logik-Aenderung.
  * v3.0: callAiProvider() mit Auto-Fallback. Wenn der eingestellte Provider keinen Key hat,
  *       wird automatisch ein anderer Provider mit Key probiert (anthropic -> openai -> gemini).
  *       Verhindert "KI-Support nicht konfiguriert"-Fehler bei Tenants die nur einen
@@ -17,12 +21,12 @@
 
 namespace Glulando\Services;
 
-use Glulando\Core\Database;
 use Glulando\Services\IntegrationKeyHelper;
 use Glulando\Services\SupportContextService;
 use Glulando\Services\GlulandoKnowledgeBase;
 use Glulando\Services\PushService;
 use Glulando\Services\MailService;
+use Glulando\Core\Database;
 
 class SupportService
 {
@@ -85,6 +89,12 @@ class SupportService
         $sp .= "- Wenn du dir unsicher bist, sag ehrlich dass du an einen Menschen weiterleitest.\n";
         $sp .= "- Bei Kuendigung, Refund oder technischen Bugs: Empfiehl menschlichen Support.\n";
         $sp .= "- Sei empathisch bei frustrierten Usern.\n";
+        // v3.1: Struktur-Regel gegen chaotische Mehrfach-Anfragen.
+        $sp .= "- WICHTIG: Enthaelt die Nachricht mehrere Fragen oder wirkt sie ungeordnet, "
+             . "zerlege sie zuerst still in nummerierte Einzelpunkte (1., 2., 3.) und beantworte "
+             . "jeden Punkt einzeln und uebersichtlich. Ignoriere Tippfehler und unwichtiges "
+             . "Drumherum, konzentriere dich auf das eigentliche Anliegen. Bleibt eine Frage "
+             . "unklar, frage am Ende gezielt nach.\n";
         if (!empty($settings->base_prompt)) $sp .= "\nAdmin-Kontext:\n{$settings->base_prompt}\n";
         if (!empty($contextBlock)) $sp .= $contextBlock;
 
