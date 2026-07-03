@@ -1,14 +1,16 @@
 <?php
 /**
- * glulando.de — BuilderImageAiController v1.0 (02.07.2026)
+ * glulando.de — BuilderImageAiController v1.1 (03.07.2026)
  *
  * KI-Bildgenerierung fuer den Page/Funnel-Builder (Phase 3c).
  *   POST /api/v1/admin/builder/ai/generate-image        {prompt, size?} -> {url}
  *   POST /api/v1/admin/builder/ai/generate-images/{id}  -> fuellt alle offenen
  *        Bild-Prompts einer Seite (image.prompt, hero.image_prompt,
- *        design.bg_prompt) via ImageService (Fal -> OpenAI -> Gemini)
- *        und speichert die Seite. -> {blocks, generated, failed, pending}
+ *        design.bg_prompt, split.image_prompt) via ImageService
+ *        (Fal -> OpenAI -> Gemini) und speichert die Seite.
+ *        -> {blocks, generated, failed, pending}
  *
+ * v1.1: split-Block — image_prompt -> image_src (nur wenn media_type != video).
  * Additiv — bestehende Builder-Controller bleiben unveraendert.
  * Max. 4 Bilder pro Aufruf (Timeout-Schutz), Rest via erneutem Aufruf.
  */
@@ -53,6 +55,13 @@ class BuilderImageAiController
             if ($t === 'design' && trim((string)($p['bg_prompt'] ?? '')) !== ''
                 && trim((string)($p['bg_image'] ?? '')) === '') {
                 $jobs[] = [$i, 'bg_image', (string)$p['bg_prompt'], 'landscape_16_9'];
+            }
+            // v1.1: split — nur bei Medium "Bild" (nicht Video)
+            if ($t === 'split'
+                && strtolower(trim((string)($p['media_type'] ?? 'image'))) !== 'video'
+                && trim((string)($p['image_prompt'] ?? '')) !== ''
+                && trim((string)($p['image_src'] ?? '')) === '') {
+                $jobs[] = [$i, 'image_src', (string)$p['image_prompt'], 'square'];
             }
         }
         return $jobs;
