@@ -1,17 +1,17 @@
 <?php
 /**
- * glulando.de — BuilderRenderService v1.4 (03.07.2026)
+ * glulando.de — BuilderRenderService v1.5 (03.07.2026)
  *
  * Rendert Block-JSON aus builder_pages zu vollstaendigem HTML.
  * Server-seitig, kein JS-Framework, mobil-first, erbt Tenant-Branding.
  * Block-Typen: design, hero, text, bullets, image, video, cta, countdown,
  *              testimonial, pricing, faq, optin, divider
- * v1.4: optin_raw_html (Page-Feld, Seiten-Einstellungen) — externer
- *       Autoresponder-Formular-Code ersetzt Standard-Optin, wenn gesetzt.
- * v1.2: + design-Block (bg-Preset, bg_image via bg_prompt, animate).
- *       + hero.image (Hintergrundbild mit Overlay).
- * v1.1: Optin-Form postet auf /api/v1/builder/optin/{pageId} (+Honeypot),
- *       tracking_code -> <head>, ?optin=ok|err -> Feedback-Banner.
+ * v1.5: countdown mit 3 Modi — fixed (Enddatum), evergreen (Dauer, startet je
+ *       Besucher via localStorage, Reset bei geloeschten Cookies), redirect
+ *       (Weiterleitung auf URL bei Ablauf). Steuerung im Editor.
+ * v1.4: optin_raw_html (Page-Feld) — externer Autoresponder-Code.
+ * v1.2: design-Block (bg-Preset, bg_image, animate) + hero.image.
+ * v1.1: Optin-Form + tracking_code + ?optin=ok|err-Feedback.
  */
 
 namespace Glulando\Services;
@@ -163,13 +163,40 @@ class BuilderRenderService
         return $h . '</section>';
     }
 
+    /**
+     * v1.5: 3 Modi via data-Attribute; die Logik laeuft clientseitig (js()):
+     *  - fixed   : bis Enddatum (until). Danach ausgeblendet.
+     *  - evergreen: Dauer in Minuten (duration_min), pro Besucher via
+     *              localStorage; Reset bei geloeschten Cookies -> startet neu.
+     *  - redirect: Weiterleitung auf redirect_url bei Ablauf (an until gekoppelt).
+     */
     private function countdown(array $p): string
     {
-        $until = strtotime((string)($p['until'] ?? ''));
-        if (!$until || $until < time()) return '';
-        return '<section class="gl-bp-s gl-bp-center">'
-            . (!empty($p['label']) ? '<div class="gl-bp-note">' . $this->e($p['label']) . '</div>' : '')
-            . '<div class="gl-bp-count" data-gl-until="' . (int)$until . '">--:--:--</div></section>';
+        $mode  = mb_strtolower(trim((string)($p['mode'] ?? 'fixed')));
+        if (!in_array($mode, ['fixed', 'evergreen', 'redirect'], true)) $mode = 'fixed';
+
+        $label   = !empty($p['label']) ? '<div class="gl-bp-note">' . $this->e($p['label']) . '</div>' : '';
+        $attr    = ' data-gl-cmode="' . $mode . '"';
+
+        if ($mode === 'evergreen') {
+            $dur = (int)($p['duration_min'] ?? 0);
+            if ($dur <= 0) return '';
+            $attr .= ' data-gl-dur="' . $dur . '" data-gl-key="cd' . $this->pageId . '_' . substr(md5((string)$dur . $mode), 0, 6) . '"';
+        } else {
+            $until = strtotime((string)($p['until'] ?? ''));
+            if (!$until) return '';
+            // fixed: nur zeigen wenn in Zukunft. redirect: immer rendern (JS leitet weiter).
+            if ($mode === 'fixed' && $until < time()) return '';
+            $attr .= ' data-gl-until="' . (int)$until . '"';
+            if ($mode === 'redirect') {
+                $ru = $this->url($p['redirect_url'] ?? '');
+                if ($ru === '#') $mode = 'fixed'; // ohne Ziel -> wie fixed behandeln
+                else $attr .= ' data-gl-redirect="' . $ru . '"';
+            }
+        }
+
+        return '<section class="gl-bp-s gl-bp-center" data-gl-cd>' . $label
+            . '<div class="gl-bp-count"' . $attr . '>--:--:--</div></section>';
     }
 
     private function testimonial(array $p): string
@@ -318,13 +345,25 @@ class BuilderRenderService
     {
         $pid = (int)$this->pageId;
         return '<script>(function(){'
-            // Countdown
-            . 'document.querySelectorAll("[data-gl-until]").forEach(function(el){'
-            . 'var u=parseInt(el.getAttribute("data-gl-until"),10)*1000;'
-            . 'function t(){var d=u-Date.now();if(d<=0){el.textContent="00:00:00";return}'
-            . 'var h=Math.floor(d/36e5),m=Math.floor(d%36e5/6e4),s=Math.floor(d%6e4/1e3);'
-            . 'el.textContent=(h<10?"0":"")+h+":"+(m<10?"0":"")+m+":"+(s<10?"0":"")+s;'
-            . 'setTimeout(t,1000)}t()});'
+            // Countdown (3 Modi: fixed / evergreen / redirect)
+            . 'document.querySelectorAll(".gl-bp-count").forEach(function(el){'
+            . 'var mode=el.getAttribute("data-gl-cmode")||"fixed",target=0;'
+            . 'if(mode==="evergreen"){var dur=parseInt(el.getAttribute("data-gl-dur"),10)||0,'
+            . 'key=el.getAttribute("data-gl-key")||"cd";'
+            . 'var st=0;try{st=parseInt(localStorage.getItem(key),10)||0;}catch(e){}'
+            . 'if(!st){st=Date.now();try{localStorage.setItem(key,String(st));}catch(e){}}'
+            . 'target=st+dur*60000;}'
+            . 'else{target=(parseInt(el.getAttribute("data-gl-until"),10)||0)*1000;}'
+            . 'var redir=el.getAttribute("data-gl-redirect")||"";'
+            . 'function t(){var d=target-Date.now();'
+            . 'if(d<=0){el.textContent="00:00:00";'
+            . 'if(redir){try{location.href=redir;}catch(e){}}'
+            . 'else{var sec=el.closest("[data-gl-cd]");if(sec)sec.style.display="none";}return;}'
+            . 'var dd=Math.floor(d/864e5),h=Math.floor(d%864e5/36e5),'
+            . 'm=Math.floor(d%36e5/6e4),s=Math.floor(d%6e4/1e3);'
+            . 'var pad=function(n){return(n<10?"0":"")+n;};'
+            . 'el.textContent=(dd>0?dd+"T ":"")+pad(h)+":"+pad(m)+":"+pad(s);'
+            . 'setTimeout(t,1000);}t();});'
             // CTA-Klick-Tracking (fire-and-forget)
             . 'var pid=' . $pid . ';if(pid>0){document.querySelectorAll("[data-gl-cta]").forEach(function(el){'
             . 'el.addEventListener("click",function(){'
