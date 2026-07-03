@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — BuilderPageAiController v1.1 (03.07.2026)
+ * glulando.de — BuilderPageAiController v1.2 (03.07.2026)
  *
  * KI-Bearbeitung der GANZEN Seite in einer Anweisung (z.B. "Texte
  * emotionaler UND Hintergrund dunkel").
@@ -8,6 +8,8 @@
  *
  * Eigene Klasse (additiv), damit BuilderAiController unangetastet bleibt.
  * Gleiche Guards: OwnAiKeyGuard, Block-Validierung (max 40, type Pflicht).
+ * v1.2: split-Block (zweispaltig Medium+Aufzaehlung) + hero.preheadline in
+ *       BLOCK_SPEC, damit Seiten-Edits diese Bloecke kennen/erhalten.
  * v1.1: design.bg_color — KI darf jetzt beliebige Hex-Farbe als Seiten-
  *       Hintergrund setzen (z.B. "mach den Hintergrund lila"). Renderer
  *       (BuilderRenderService v2.0) erkennt Dunkelheit automatisch.
@@ -24,9 +26,10 @@ class BuilderPageAiController
     private const BLOCK_SPEC = <<<'SPEC'
 Verfuegbare Block-Typen und ihre props:
 - design: {bg: "light|gradient|dark|warm|cool", bg_color: "#rrggbb", bg_prompt, bg_image, animate} (max 1x, IMMER erster Block; Seiten-Hintergrund wird HIER geaendert. bg_color = freie Wunschfarbe als Hex und hat Vorrang vor bg. Textfarbe wird automatisch passend hell/dunkel gewaehlt.)
-- hero: {headline, subheadline, cta_text, cta_url, image_prompt, image}
+- hero: {preheadline, headline, subheadline, cta_text, cta_url, image_prompt, image} (preheadline = kurze Zeile ueber der Headline, optional)
 - text: {content}
 - bullets: {items: ["...", ...]}
+- split: {media_type: "image|video", image_prompt, image_src, image_alt, video_src, preview_src, headline, items: ["...", ...], cta_text, cta_url, reverse: true|false} (ZWEISPALTIG: Medium links, Aufzaehlung rechts, optional CTA darunter; mobil untereinander. reverse:true = Medium rechts.)
 - image: {prompt, src, alt}
 - video: {src, preview_src, reveal_at}
 - cta: {headline, text, url, note}
@@ -92,7 +95,10 @@ SPEC;
             . "(#rrggbb). Fuer allgemeine Stimmungen (hell, dunkel, warm, kuehl, Verlauf) "
             . "nutze design.bg. Gibt es keinen design-Block und der Nutzer will einen "
             . "Seiten-Hintergrund -> design-Block als ERSTEN Block ergaenzen.\n"
-            . "4. Keine URLs erfinden. Emotionale, klare deutsche Texte (Du-Form).\n"
+            . "4. Soll ein Medium (Bild/Video) NEBEN einer Aufzaehlung stehen -> split-Block. "
+            . "Bilder werden per KI generiert -> image_prompt bei split/image setzen, KEINE "
+            . "Bild-URLs erfinden.\n"
+            . "5. Keine URLs erfinden. Emotionale, klare deutsche Texte (Du-Form).\n"
             . "Antworte AUSSCHLIESSLICH mit validem JSON, ohne Markdown:\n"
             . '{"blocks":[{"type":"...","props":{...}}, ...]}';
 
