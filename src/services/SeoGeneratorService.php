@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — SeoGeneratorService v2.1
+ * glulando.de — SeoGeneratorService v2.2
  * Generiert eine Ratgeber-Seite (seo_pages) aus Keyword (+ optional YouTube-Video):
  *   0. Falls kein Video gesetzt: passendes aus seo_youtube_pool ziehen (Auto-Match)
  *   1. Content via Gemini (aus Transkript ODER Keyword) → strukturiertes JSON
@@ -10,6 +10,12 @@
  *   5. Passenden Freebie-Videokurs aus Bibliothek zuordnen (zusätzlich zum PDF)
  *   6. PDF-Freebie (Lead-Magnet) generieren → freebie_ref setzen
  *
+ * v2.2 03.07.2026:
+ *   - injectInternalLinks (Longtail): Geschwister-Auswahl nach WENIGSTEN
+ *     eingehenden internen Links statt ORDER BY RAND(). Verteilt Link-Equity
+ *     gleichmaessig -> neue Seiten (bisher schwach verlinkt) bekommen zuerst
+ *     eingehende Links -> besseres Indexierungssignal. Zusaetzlich: nur auf
+ *     status=live verlinken (verhindert kuenftige tote Links auf Drafts).
  * v2.1 11.06.2026:
  *   - KI-Titelbild wird nach dem Speichern via AiImageTagger als KI-generiert
  *     gekennzeichnet (EU KI-VO Art. 50): sichtbares Badge (oeffentliches Bild)
@@ -389,12 +395,22 @@ class SeoGeneratorService
             return $md . "\n\n## Weitere Themen\n" . implode("\n", $links) . "\n";
         } else {
             // Longtail: Pillar-Hub (immer) + bis zu 3 Geschwister.
+            // Geschwister-Auswahl nach WENIGSTEN eingehenden internen Links
+            // (statt RAND()): verteilt Link-Equity gleichmaessig, sodass neue
+            // Seiten zuerst eingehende Links bekommen -> besseres Indexsignal.
+            // inbound = wie oft der Slug bereits in anderen Live-content_md
+            // verlinkt ist. Nur status=live als Ziel (keine toten Draft-Links).
             $links[] = "- [Übersicht: " . ucwords(str_replace('-', ' ', $silo)) . "](/ratgeber/{$silo}/)";
             $siblings = $this->db->query(
-                "SELECT slug, h1, keyword FROM seo_pages
-                 WHERE silo = ? AND id != ? AND slug IS NOT NULL AND slug != ''
-                   AND page_type <> 'pillar'
-                 ORDER BY RAND() LIMIT 3",
+                "SELECT s.slug, s.h1, s.keyword,
+                    (SELECT COUNT(*) FROM seo_pages t
+                     WHERE t.silo = s.silo AND t.id <> s.id AND t.status = 'live'
+                       AND t.content_md LIKE CONCAT('%/ratgeber/', s.silo, '/', s.slug, '%')
+                    ) AS inbound
+                 FROM seo_pages s
+                 WHERE s.silo = ? AND s.id != ? AND s.slug IS NOT NULL AND s.slug != ''
+                   AND s.page_type <> 'pillar' AND s.status = 'live'
+                 ORDER BY inbound ASC, s.id DESC LIMIT 3",
                 [$silo, $page->id]
             );
             foreach (($siblings ?: []) as $s) {
