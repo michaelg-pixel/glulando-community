@@ -1,7 +1,10 @@
 /**
- * glulando — Admin Builder Editor v1.8 (03.07.2026)
+ * glulando — Admin Builder Editor v1.9 (03.07.2026)
  *
  * Block-Editor (KI Page/Funnel Builder). Route: /admin/builder-editor?id=X
+ * v1.9: VSL Delayed Reveal — Video-Block: Zeitpicker (Min:Sek). Alle Bloecke
+ *       UNTER dem Video werden auf der Live-Seite erst eingeblendet, wenn
+ *       der Pitch-Zeitpunkt im Video erreicht ist. Neuer Feldtyp 'tm'.
  * v1.8: Video-Block — preview_src (kurzes MP4, laeuft stumm in Schleife mit
  *       Play-Button auf der Live-Seite) + Label fuer alle Provider.
  * v1.7: Countdown mit datetime-Picker + Modus (fixed/evergreen/redirect).
@@ -26,7 +29,7 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
         text:        { l: 'Text', i: '📝', f: [['content','Inhalt','a']] },
         bullets:     { l: 'Vorteile', i: '✅', f: [['items','Punkte (einer pro Zeile)','l']] },
         image:       { l: 'Bild', i: '🖼️', f: [['prompt','KI-Bildbeschreibung (Bild wird generiert)','t'],['src','Bild-URL (wird von KI gefüllt)','t'],['alt','Beschreibung','t']] },
-        video:       { l: 'Video', i: '🎬', f: [['src','Video-URL (YouTube / Vimeo / Bunny / Wistia / MP4)','t'],['preview_src','Vorschau-Loop (kurzes MP4, läuft stumm in Schleife mit Play-Button — optional)','t']] },
+        video:       { l: 'Video', i: '🎬', f: [['src','Video-URL (YouTube / Vimeo / Bunny / Wistia / MP4)','t'],['preview_src','Vorschau-Loop (kurzes MP4, läuft stumm in Schleife mit Play-Button — optional)','t'],['reveal_at','⏱ Delayed Reveal — Blöcke unter dem Video erst einblenden ab Video-Zeitpunkt (Min : Sek, leer = sofort sichtbar)','tm']] },
         cta:         { l: 'Call-to-Action', i: '👆', f: [['headline','Überschrift','t'],['text','Button-Text','t'],['url','Link','t'],['note','Hinweis (klein)','t']] },
         countdown:   { l: 'Countdown', i: '⏰', f: [['label','Label (optional)','t'],['mode','Modus','s',CD_MODES],['until','Endet am (bei "Fester Endtermin" & "Weiterleiten")','d'],['duration_min','Dauer in Minuten (nur bei "Läuft je Besucher")','t'],['redirect_url','Weiterleitungs-URL (nur bei "Weiterleiten")','t']] },
         testimonial: { l: 'Testimonial', i: '💬', f: [['quote','Zitat','a'],['author','Name','t']] },
@@ -105,11 +108,13 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
 
     const blockCard = (b, i) => {
         const d = DEFS[b.type] || { l: b.type, i: '▫️' };
+        const rv = (b.type === 'video' && (b.props?.reveal_at || '').trim())
+            ? ` <span style="font-size:11px;background:var(--primary,#6366F1);color:#fff;border-radius:6px;padding:1px 6px;vertical-align:middle">⏱ ${H.esc(b.props.reveal_at)}</span>` : '';
         return `
         <div class="card mb-2 be-card" data-i="${i}"><div class="card-body" style="padding:12px 14px;display:flex;align-items:center;gap:8px">
             <span class="gl-be-grip be-grip" data-i="${i}" title="Ziehen zum Sortieren">${GRIP}</span>
             <div style="flex:1;min-width:0;cursor:pointer" data-act="edit" data-i="${i}">
-                <div style="font-weight:700;font-size:14px;pointer-events:none">${d.i} ${d.l}</div>
+                <div style="font-weight:700;font-size:14px;pointer-events:none">${d.i} ${d.l}${rv}</div>
                 <div class="text-xs text-muted" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none">${preview(b) || '&nbsp;'}</div>
             </div>
             <div style="display:flex;gap:4px;flex-shrink:0">
@@ -359,6 +364,16 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
             if (ty === 'd') {
                 return `<input type="datetime-local" class="form-input be-f" data-k="${k}" value="${val(k, ty)}">`;
             }
+            if (ty === 'tm') {
+                // v1.9: Zeitpicker Min:Sek (mobil: Nummern-Tastatur), gespeichert als "m:ss"
+                const m = String(p[k] ?? '').trim().match(/^(\d{1,3}):([0-5]?\d)$/);
+                const mi = m ? parseInt(m[1], 10) : '', se = m ? parseInt(m[2], 10) : '';
+                return `<div style="display:flex;gap:8px;align-items:center">
+                    <input type="number" min="0" max="999" step="1" inputmode="numeric" class="form-input be-ftm" data-k="${k}" data-part="m" value="${mi}" placeholder="Min" style="width:96px;text-align:center">
+                    <span style="font-weight:700">:</span>
+                    <input type="number" min="0" max="59" step="1" inputmode="numeric" class="form-input be-ftm" data-k="${k}" data-part="s" value="${se}" placeholder="Sek" style="width:96px;text-align:center">
+                </div>`;
+            }
             if (ty === 't') {
                 return `<input class="form-input be-f" data-k="${k}" value="${val(k, ty)}" maxlength="500">`;
             }
@@ -378,6 +393,19 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
                             ? lines.map(x => { const [q, ...a] = x.split('|'); return { q: (q || '').trim(), a: a.join('|').trim() }; })
                             : lines;
                     } else np[k] = v;
+                });
+                // v1.9: Zeitpicker-Felder (Min:Sek) einsammeln -> "m:ss" oder ''
+                const tm = {};
+                s.querySelectorAll('.be-ftm').forEach(f => {
+                    const k = f.dataset.k;
+                    (tm[k] = tm[k] || {})[f.dataset.part] = f.value.trim();
+                });
+                Object.entries(tm).forEach(([k, v]) => {
+                    const mi = parseInt(v.m || '', 10), se = parseInt(v.s || '', 10);
+                    if (isNaN(mi) && isNaN(se)) { np[k] = ''; return; }
+                    const M = isNaN(mi) ? 0 : Math.max(0, Math.min(999, mi));
+                    const S = isNaN(se) ? 0 : Math.max(0, Math.min(59, se));
+                    np[k] = (M === 0 && S === 0) ? '' : `${M}:${String(S).padStart(2, '0')}`;
                 });
                 blocks[i] = { type: b.type, props: np };
                 dirty = true; close(); render();
