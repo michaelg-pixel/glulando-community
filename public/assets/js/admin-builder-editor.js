@@ -1,12 +1,12 @@
 /**
- * glulando — Admin Builder Editor v1.6 (03.07.2026)
+ * glulando — Admin Builder Editor v1.7 (03.07.2026)
  *
  * Block-Editor (KI Page/Funnel Builder). Route: /admin/builder-editor?id=X
- * v1.6: Drag & Drop statt ↑/↓-Pfeile (Desktop HTML5-DnD + Touch-Pointer am
- *       Griff, mobil-optimiert). Reihenfolge -> blocks[] + dirty.
+ * v1.7: Countdown mit datetime-Picker + Modus (fixed/evergreen/redirect).
+ *       Neue Feldtypen: 'd' (datetime-local), 's' (select, Optionen als 4. Elem).
+ * v1.6: Drag & Drop statt ↑/↓-Pfeile (Desktop + Touch, mobil).
  * v1.5.3: RAW-Autoresponder-Code in Seiten-Einstellungen (⚙️).
- * v1.5.1: FIX genBusy-Flag.  v1.5: 🎨 design-Block + KI-Bilder.
- * v1.4: 👁 Live-Vorschau.  v1.3: Event-Delegation.  v1.2: ✨ Block-KI.
+ * v1.5: 🎨 design-Block + KI-Bilder. v1.4: 👁 Vorschau. v1.2: ✨ Block-KI.
  */
 
 Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el) {
@@ -16,6 +16,8 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
     const id = parseInt(new URLSearchParams(location.search).get('id') || '0');
     if (!id) { go('/admin/builder'); return; }
 
+    const CD_MODES = [['fixed','Fester Endtermin (danach vorbei)'],['evergreen','Läuft je Besucher (startet neu bei gelöschten Cookies)'],['redirect','Weiterleiten auf URL bei Ablauf']];
+
     const DEFS = {
         design:      { l: 'Design', i: '🎨', f: [['bg','Hintergrund (light / gradient / dark / warm / cool)','t'],['bg_prompt','KI-Hintergrundbild (Beschreibung, optional)','t'],['bg_image','Hintergrund-Bild-URL (wird von KI gefüllt)','t'],['animate','Animationen (ja/nein)','t']] },
         hero:        { l: 'Hero', i: '🏆', f: [['headline','Headline','t'],['subheadline','Unterzeile','t'],['cta_text','Button-Text','t'],['cta_url','Button-Link','t'],['image_prompt','KI-Hintergrundbild (Beschreibung, optional)','t'],['image','Hintergrund-Bild-URL (wird von KI gefüllt)','t']] },
@@ -24,7 +26,7 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
         image:       { l: 'Bild', i: '🖼️', f: [['prompt','KI-Bildbeschreibung (Bild wird generiert)','t'],['src','Bild-URL (wird von KI gefüllt)','t'],['alt','Beschreibung','t']] },
         video:       { l: 'Video', i: '🎬', f: [['src','Video-URL (YouTube-Embed oder MP4)','t']] },
         cta:         { l: 'Call-to-Action', i: '👆', f: [['headline','Überschrift','t'],['text','Button-Text','t'],['url','Link','t'],['note','Hinweis (klein)','t']] },
-        countdown:   { l: 'Countdown', i: '⏰', f: [['label','Label','t'],['until','Endet am (JJJJ-MM-TT HH:MM)','t']] },
+        countdown:   { l: 'Countdown', i: '⏰', f: [['label','Label (optional)','t'],['mode','Modus','s',CD_MODES],['until','Endet am (bei "Fester Endtermin" & "Weiterleiten")','d'],['duration_min','Dauer in Minuten (nur bei "Läuft je Besucher")','t'],['redirect_url','Weiterleitungs-URL (nur bei "Weiterleiten")','t']] },
         testimonial: { l: 'Testimonial', i: '💬', f: [['quote','Zitat','a'],['author','Name','t']] },
         pricing:     { l: 'Preis', i: '💶', f: [['old_price','Alter Preis','t'],['price','Preis','t'],['note','Hinweis','t'],['cta_text','Button-Text','t'],['cta_url','Button-Link','t']] },
         faq:         { l: 'FAQ', i: '❓', f: [['items','Fragen (Frage | Antwort, eine pro Zeile)','l']] },
@@ -132,7 +134,6 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
             const grip = card.querySelector('.be-grip');
             if (!grip) return;
 
-            // Desktop
             grip.setAttribute('draggable', 'true');
             grip.addEventListener('dragstart', e => {
                 list._from = +card.dataset.i;
@@ -156,7 +157,6 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
                 reorder(from, to);
             });
 
-            // Touch/Mobil
             grip.addEventListener('pointerdown', e => {
                 if (e.pointerType === 'mouse') return;
                 e.preventDefault();
@@ -330,6 +330,7 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
                     Toast.error('Es gibt bereits einen Design-Block'); return;
                 }
                 if (t === 'design') blocks.unshift({ type: t, props: { bg: 'gradient', animate: 'ja' } });
+                else if (t === 'countdown') blocks.push({ type: t, props: { mode: 'fixed' } });
                 else blocks.push({ type: t, props: {} });
                 dirty = true; close(); render();
                 if ((DEFS[t].f || []).length) editBlock(t === 'design' ? 0 : blocks.length - 1);
@@ -346,13 +347,23 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
             const items = Array.isArray(p[k]) ? p[k] : [];
             return H.esc(items.map(x => typeof x === 'string' ? x : `${x.q || ''} | ${x.a || ''}`).join('\n'));
         };
+        const field = ([k, label, ty, opts]) => {
+            if (ty === 's') {
+                const cur = String(p[k] ?? '');
+                const os = (opts || []).map(([ov, ol]) =>
+                    `<option value="${H.esc(ov)}"${ov === cur ? ' selected' : ''}>${H.esc(ol)}</option>`).join('');
+                return `<select class="form-input be-f" data-k="${k}">${os}</select>`;
+            }
+            if (ty === 'd') {
+                return `<input type="datetime-local" class="form-input be-f" data-k="${k}" value="${val(k, ty)}">`;
+            }
+            if (ty === 't') {
+                return `<input class="form-input be-f" data-k="${k}" value="${val(k, ty)}" maxlength="500">`;
+            }
+            return `<textarea class="form-textarea be-f" data-k="${k}" data-ty="${ty}" rows="${ty === 'l' ? 5 : 4}" maxlength="4000">${val(k, ty)}</textarea>`;
+        };
         sheet(`<h3 style="margin:0 0 12px">${d.i} ${d.l} bearbeiten</h3>
-            ${d.f.map(([k, label, ty]) => `
-                <div class="form-group"><label class="form-label" style="white-space:pre-line">${label}</label>
-                ${ty === 't'
-                    ? `<input class="form-input be-f" data-k="${k}" value="${val(k, ty)}" maxlength="500">`
-                    : `<textarea class="form-textarea be-f" data-k="${k}" data-ty="${ty}" rows="${ty === 'l' ? 5 : 4}" maxlength="4000">${val(k, ty)}</textarea>`}
-                </div>`).join('')}
+            ${d.f.map(f => `<div class="form-group"><label class="form-label" style="white-space:pre-line">${f[1]}</label>${field(f)}</div>`).join('')}
             <button class="btn btn-primary" id="be-sheet-ok" style="width:100%;margin-top:8px">Übernehmen</button>`,
         (s, close) => {
             s.querySelector('#be-sheet-ok').onclick = () => {
