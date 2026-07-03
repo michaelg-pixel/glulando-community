@@ -1,11 +1,14 @@
 <?php
 /**
- * glulando.de — BuilderAiController v1.4 (03.07.2026)
+ * glulando.de — BuilderAiController v1.5 (03.07.2026)
  *
  * KI-Generierung fuer den Page/Funnel-Builder (Phase 3).
  *   POST /api/v1/admin/builder/ai/generate    {prompt}            -> {blocks, title}
  *   POST /api/v1/admin/builder/ai/edit-block  {block, instruction} -> {block}
  *
+ * v1.5: split-Block (zweispaltig: Bild/Video links, Aufzaehlung rechts) +
+ *       LAYOUT-REGEL. hero.preheadline. KI baut Sektionen mit Medium + Vorteilen
+ *       jetzt als split statt getrennter image/video + bullets Bloecke.
  * v1.4: OwnAiKeyGuard — Generierung/Block-Edit nur mit EIGENEM KI-Key des
  *       Tenants. Kein stiller Platform-Key-Verbrauch; sonst Hinweis (402).
  * v1.3: TREUE-REGEL — Nutzer-Beschreibung hat absoluten Vorrang, KI erfindet
@@ -34,11 +37,12 @@ class BuilderAiController
     private const BLOCK_SPEC = <<<'SPEC'
 Verfuegbare Block-Typen und ihre props:
 - design: {bg: "light|gradient|dark|warm|cool", bg_prompt, animate: true|false} (max 1x, IMMER als ERSTER Block; bg_prompt nur wenn der Nutzer ein Hintergrund-BILD fuer die GANZE Seite beschreibt — dann deutsche Bildbeschreibung, sonst weglassen)
-- hero: {headline, subheadline, cta_text, cta_url, image_prompt} (image_prompt NUR wenn der Nutzer AUSDRUECKLICH ein Hintergrundbild im Hero/Header will — sonst IMMER weglassen)
+- hero: {preheadline, headline, subheadline, cta_text, cta_url, image_prompt} (preheadline = kurze Zeile UEBER der Headline, optional; image_prompt NUR wenn der Nutzer AUSDRUECKLICH ein Hintergrundbild im Hero/Header will — sonst IMMER weglassen)
 - text: {content}
-- bullets: {items: ["...", ...]} (3-6 kurze Vorteile)
-- image: {prompt, alt} (eigenstaendiger Bild-Block; prompt = Bildbeschreibung, KEINE URL erfinden — Bild wird spaeter per KI generiert)
-- video: {src} (YouTube/Vimeo/Bunny/Wistia/MP4 — NUR die vom Nutzer genannte URL EXAKT uebernehmen, NIE eine URL erfinden)
+- bullets: {items: ["...", ...]} (3-6 kurze Vorteile — nur wenn KEIN Bild/Video daneben stehen soll; sonst split verwenden)
+- split: {media_type: "image|video", image_prompt, image_alt, video_src, headline, items: ["...", ...], cta_text, cta_url, reverse: true|false} (ZWEISPALTIG: Medium links, Aufzaehlung rechts, optional CTA-Button darunter. Auf dem Handy automatisch untereinander. media_type "image" -> image_prompt (Bildbeschreibung, KEINE URL erfinden); "video" -> video_src nur mit vom Nutzer genannter URL. reverse:true = Medium rechts.)
+- image: {prompt, alt} (eigenstaendiger Bild-Block ueber volle Breite; prompt = Bildbeschreibung, KEINE URL erfinden)
+- video: {src} (Video ueber volle Breite — YouTube/Vimeo/Bunny/Wistia/MP4, NUR genannte URL EXAKT uebernehmen, NIE erfinden)
 - cta: {headline, text, url, note}
 - countdown: {label, until: "JJJJ-MM-TT HH:MM"}
 - testimonial: {quote, author}
@@ -102,17 +106,23 @@ SPEC;
             . "TREUE-REGEL (WICHTIGSTE REGEL): Setze EXAKT um, was der Nutzer beschreibt — "
             . "Reihenfolge, Inhalte, Design, Bloecke. Erfinde KEINE eigenen Design-Entscheidungen, "
             . "die seiner Beschreibung widersprechen. Ergaenze nur, was er offen laesst.\n"
+            . "LAYOUT-REGEL: Der Hero traegt preheadline, headline und subheadline. Direkt danach "
+            . "folgt idealerweise EIN split-Block: Bild oder Video links, die wichtigsten Vorteile "
+            . "als Aufzaehlung rechts, darunter der CTA-Button. Nutze split immer dann, wenn ein "
+            . "Medium (Bild/Video) und eine Vorteils-Aufzaehlung zusammen gehoeren — NICHT getrennte "
+            . "image/video + bullets Bloecke. Danach folgen die restlichen Bloecke (Testimonials, "
+            . "Preis, FAQ, ...). Volle-Breite image/video/bullets nur, wenn kein Nebeneinander gewollt ist.\n"
             . "Weitere Regeln: 5-9 Bloecke (design zaehlt nicht mit). Starte mit design, dann hero. "
             . "DESIGN-REGEL: Nennt der Nutzer \"dunkel/dark/edel/elegant/schwarz/modern dunkel\" -> bg:\"dark\". "
             . "\"hell/clean/minimal/weiss\" -> bg:\"light\". \"warm/freundlich\" -> bg:\"warm\". "
             . "\"kuehl/serioes/tech/blau\" -> bg:\"cool\". NUR wenn der Nutzer NICHTS zum Look sagt: bg:\"gradient\". "
             . "animate:true als Standard, ausser er will keine Animationen.\n"
-            . "BILD-REGEL: Wuenscht der Nutzer \"ein Bild\" -> eigener image-Block mit prompt. "
-            . "hero.image_prompt und design.bg_prompt NUR setzen, wenn er AUSDRUECKLICH ein "
-            . "Hintergrundbild im Hero/Header bzw. fuer die ganze Seite verlangt — im Zweifel image-Block.\n"
+            . "BILD-REGEL: Bilder werden spaeter per KI generiert -> beschreibe sie in image_prompt "
+            . "(bei split) bzw. prompt (bei image). NIE Bild-URLs erfinden. "
+            . "hero.image_prompt und design.bg_prompt NUR bei ausdruecklichem Hintergrundbild-Wunsch.\n"
             . "VIDEO-REGEL: Nennt der Nutzer eine Video-URL (YouTube, Vimeo, Bunny, Wistia, MP4) -> "
-            . "video-Block mit EXAKT dieser URL in src. Nennt er keine URL, aber will ein Video -> "
-            . "video-Block mit src:\"\" (Platzhalter zum spaeteren Eintragen). NIE URLs erfinden.\n"
+            . "in split (media_type:\"video\", video_src) ODER video-Block mit EXAKT dieser URL. "
+            . "Keine URL genannt aber Video gewuenscht -> video_src:\"\" bzw. src:\"\". NIE URLs erfinden.\n"
             . "Emotionale, klare deutsche Texte (Du-Form). "
             . "CTA-Links: nutze den vom Nutzer genannten Link, sonst \"#\".\n\n"
             . "Antworte AUSSCHLIESSLICH mit validem JSON, ohne Markdown, ohne Erklaerung:\n"
