@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — BuilderVisionAiController v1.0 (03.07.2026)
+ * glulando.de — BuilderVisionAiController v1.1 (03.07.2026)
  *
  * Screenshot einer Landingpage hochladen -> KI baut die Seite 1:1
  * als Block-JSON nach (Layout, Texte, Farben, Reihenfolge).
@@ -8,6 +8,9 @@
  *   POST /api/v1/admin/builder/ai/generate-from-image
  *        {image: "data:image/jpeg;base64,...", hint?: "..."}
  *        -> {title, blocks}
+ *
+ * v1.1: OwnAiKeyGuard — Nachbau nur mit EIGENEM Vision-KI-Key des Tenants.
+ *       Kein stiller Platform-Key-Verbrauch; sonst Hinweis (402).
  *
  * Vision-Provider-Chain (eigene Calls, da AiService::chat nur Text kann):
  *   OpenAI gpt-4o-mini -> Claude Haiku -> Gemini 2.5 Flash.
@@ -19,6 +22,7 @@ namespace Glulando\Controllers;
 
 use Glulando\Core\Response;
 use Glulando\Services\AiKeyResolver;
+use Glulando\Services\OwnAiKeyGuard;
 
 class BuilderVisionAiController
 {
@@ -73,6 +77,8 @@ SPEC;
     {
         $wid = (int)($GLOBALS['webapp_id'] ?? 0);
         if ($wid <= 0) { Response::error('Keine Community', 400); return; }
+        // v1.1: Nur mit EIGENEM KI-Key — kein stiller Platform-Key-Verbrauch.
+        if (!OwnAiKeyGuard::has($wid)) { OwnAiKeyGuard::deny(); return; }
 
         $in   = $this->jsonInput();
         $img  = trim((string)($in['image'] ?? ''));
