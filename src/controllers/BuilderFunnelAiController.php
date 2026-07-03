@@ -1,18 +1,17 @@
 <?php
 /**
- * glulando.de — BuilderFunnelAiController v1.1 (02.07.2026)
+ * glulando.de — BuilderFunnelAiController v1.2 (03.07.2026)
  *
  * KI-Funnel-Builder (Phase 3b) + Live-Vorschau.
  *   POST /api/v1/admin/builder/ai/generate-funnel  {funnel_type, prompt}
  *        -> legt builder_funnels + 2-4 builder_pages an (funnel_id/funnel_step),
  *           CTA-Verkettung: "#NEXT" wird zur URL der Folgeseite.
  *   POST /api/v1/admin/builder/preview             {title, blocks}
- *        -> {html} — rendert UNGESPEICHERTE Bloecke via BuilderRenderService
- *           (Editor-Live-Vorschau, iframe srcdoc).
+ *        -> {html} — rendert UNGESPEICHERTE Bloecke via BuilderRenderService.
  *
- * v1.1: design-Block (Hintergrund/Animationen) + Bild-Prompts (Bilder werden
- *       danach via BuilderImageAiController generiert). KI reagiert offen auf
- *       Gestaltungswuensche des Nutzers.
+ * v1.2: Design-Regel geschaerft — Gestaltungswunsch (dunkel/hell/warm/…) hat
+ *       Vorrang; gradient nur als Fallback. Behebt "dunkel ignoriert".
+ * v1.1: design-Block + Bild-Prompts.
  *
  * Additiv — BuilderPageController/BuilderAiController bleiben unveraendert.
  */
@@ -144,10 +143,13 @@ SPEC;
             . $spec['label'] . " mit MEHREREN Seiten als Block-JSON.\n\n"
             . self::BLOCK_SPEC . "\n\n"
             . "Seitenplan (genau einhalten, jede Seite beginnt zusaetzlich mit design):\n" . $spec['plan'] . "\n\n"
-            . "Regeln: Standard-Design: design {bg:\"gradient\", animate:true} auf jeder Seite. "
-            . "Gehe flexibel auf ALLE Gestaltungswuensche des Nutzers ein (Hintergrund, Animationen, "
-            . "Farben, Stimmung, Stil): Beschreibt er einen Bild-Hintergrund -> design.bg_prompt setzen. "
-            . "Will er keine Animationen -> animate:false. Dunkel/edel -> bg:\"dark\". "
+            . "DESIGN-REGEL (WICHTIG, Nutzerwunsch hat IMMER Vorrang): Lies die Beschreibung genau. "
+            . "Nennt der Nutzer \"dunkel/dark/edel/elegant/schwarz/modern dunkel\" -> bg:\"dark\". "
+            . "\"hell/clean/minimal/weiss\" -> bg:\"light\". \"warm/freundlich\" -> bg:\"warm\". "
+            . "\"kuehl/serioes/tech/blau\" -> bg:\"cool\". Beschreibt er ein Hintergrund-BILD -> "
+            . "zusaetzlich design.bg_prompt (deutsche Bildbeschreibung). NUR wenn der Nutzer NICHTS "
+            . "zum Look sagt: bg:\"gradient\". animate:true als Standard, ausser er will keine Animationen. "
+            . "design steht auf JEDER Seite als erster Block. "
             . "Emotionale, klare deutsche Texte (Du-Form). "
             . "NIEMALS Bild-/Video-URLs erfinden — fuer Bilder nur prompt/image_prompt/bg_prompt nutzen. "
             . "Links zur NAECHSTEN Funnel-Seite: exakt \"#NEXT\" als URL. "
