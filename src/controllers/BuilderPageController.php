@@ -1,11 +1,13 @@
 <?php
 /**
- * glulando.de — BuilderPageController v1.2 (03.07.2026)
+ * glulando.de — BuilderPageController v1.3 (03.07.2026)
  *
  * Phase 1 des KI-Funnel/Page-Builders.
  * Admin-CRUD fuer builder_pages (tenant-scoped via webapp_id).
  * Pages sind Block-JSON: [{"type":"hero","props":{...}}, ...]
  * Rendering: BuilderRenderService (public /p/{slug}).
+ * v1.3: list() liefert funnel_name (JOIN builder_funnels) + sortiert nach
+ *       Funnel/Step -> Frontend kann nach Funnel gruppieren.
  * v1.2: optin_raw_html — externer Autoresponder-Formular-Code (Seiten-Einst.).
  * v1.1: tracking_code, webhook_url, optin_redirect_url (Seiten-Einstellungen).
  *
@@ -79,12 +81,17 @@ class BuilderPageController
         $wid = $this->webappId();
         if ($wid <= 0) { Response::error('Keine Community', 400); return; }
 
+        // v1.3: Funnel-Name via JOIN, Sortierung Funnel -> Step -> zuletzt geaendert.
+        // Einzelseiten (funnel_id NULL) landen ans Ende (funnel_sort = big).
         $rows = $this->db->query(
-            "SELECT id, funnel_id, funnel_step, slug, title, status, views, cta_clicks,
-                    created_at, updated_at
-               FROM builder_pages
-              WHERE webapp_id = ?
-           ORDER BY updated_at DESC",
+            "SELECT p.id, p.funnel_id, p.funnel_step, p.slug, p.title, p.status,
+                    p.views, p.cta_clicks, p.created_at, p.updated_at,
+                    f.name AS funnel_name
+               FROM builder_pages p
+          LEFT JOIN builder_funnels f ON f.id = p.funnel_id
+              WHERE p.webapp_id = ?
+           ORDER BY (p.funnel_id IS NULL), p.funnel_id, p.funnel_step,
+                    p.updated_at DESC",
             [$wid]
         );
 
@@ -92,6 +99,7 @@ class BuilderPageController
             'id'          => (int)$r->id,
             'funnel_id'   => $r->funnel_id !== null ? (int)$r->funnel_id : null,
             'funnel_step' => $r->funnel_step !== null ? (int)$r->funnel_step : null,
+            'funnel_name' => $r->funnel_name,
             'slug'        => $r->slug,
             'title'       => $r->title,
             'status'      => $r->status,
