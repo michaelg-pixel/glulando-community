@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Admin Generator & Wizard Routes v3.1
+ * glulando — Admin Generator & Wizard Routes v3.2
+ * v3.2: + /lp-builder/ki-clone — 1:1 Screenshot-Klon in den Page Builder
  * v3.1: + /course-coach/launch-image/generate — AI-Hero-Bild-Generator (fal.ai)
  * v3.0: + /course-coach/launch-content/* (7-Tage-Launch-Plan in ContentFlow)
  * v2.9: + /course-coach/community-announcement/* (preview + publish)
@@ -30,6 +31,7 @@ use Glulando\Controllers\QuizWizardController;
 use Glulando\Controllers\LandingPageWizardController;
 use Glulando\Controllers\LandingPageBuilderController;
 use Glulando\Controllers\LandingPageKiController;
+use Glulando\Controllers\LandingPageCloneController;
 use Glulando\Controllers\LegalBuilderBridgeController;
 use Glulando\Controllers\WebinarLandingGeneratorController;
 use Glulando\Controllers\TranscribeController;
@@ -148,6 +150,7 @@ return function ($r) {
     $r->post('/lp-builder/ki-improve-text', [LandingPageKiController::class, 'improveText']);
     $r->post('/lp-builder/ki-analyze',      [LandingPageKiController::class, 'analyzeConversion']);
     $r->post('/lp-builder/ki-copilot',      [LandingPageKiController::class, 'copilotChat']);
+    $r->post('/lp-builder/ki-clone',        [LandingPageCloneController::class, 'cloneScreenshot']); // v3.2
     $r->post('/lp-builder/upload',          [LandingPageBuilderController::class, 'upload']);
     $r->get('/lp-builder/{id}',             [LandingPageBuilderController::class, 'load']);
     $r->post('/lp-builder/{id}/save',       [LandingPageBuilderController::class, 'save']);
