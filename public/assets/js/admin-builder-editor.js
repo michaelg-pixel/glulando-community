@@ -1,7 +1,10 @@
 /**
- * glulando — Admin Builder Editor v1.9 (03.07.2026)
+ * glulando — Admin Builder Editor v2.0 (03.07.2026)
  *
  * Block-Editor (KI Page/Funnel Builder). Route: /admin/builder-editor?id=X
+ * v2.0: split-Block — zweispaltiges Layout (Media links, Aufzählung rechts,
+ *       optional CTA). Desktop 2-spaltig, mobil untereinander. Media = Bild
+ *       ODER Video (Feld media_type). hero: preheadline ergänzt.
  * v1.9: VSL Delayed Reveal — Video-Block: Zeitpicker (Min:Sek). Alle Bloecke
  *       UNTER dem Video werden auf der Live-Seite erst eingeblendet, wenn
  *       der Pitch-Zeitpunkt im Video erreicht ist. Neuer Feldtyp 'tm'.
@@ -22,12 +25,14 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
     if (!id) { go('/admin/builder'); return; }
 
     const CD_MODES = [['fixed','Fester Endtermin (danach vorbei)'],['evergreen','Läuft je Besucher (startet neu bei gelöschten Cookies)'],['redirect','Weiterleiten auf URL bei Ablauf']];
+    const MEDIA_TYPES = [['image','Bild'],['video','Video']];
 
     const DEFS = {
         design:      { l: 'Design', i: '🎨', f: [['bg','Hintergrund (light / gradient / dark / warm / cool)','t'],['bg_prompt','KI-Hintergrundbild (Beschreibung, optional)','t'],['bg_image','Hintergrund-Bild-URL (wird von KI gefüllt)','t'],['animate','Animationen (ja/nein)','t']] },
-        hero:        { l: 'Hero', i: '🏆', f: [['headline','Headline','t'],['subheadline','Unterzeile','t'],['cta_text','Button-Text','t'],['cta_url','Button-Link','t'],['image_prompt','KI-Hintergrundbild (Beschreibung, optional)','t'],['image','Hintergrund-Bild-URL (wird von KI gefüllt)','t']] },
+        hero:        { l: 'Hero', i: '🏆', f: [['preheadline','Pre-Headline (kleine Zeile über der Headline, optional)','t'],['headline','Headline','t'],['subheadline','Unterzeile','t'],['cta_text','Button-Text','t'],['cta_url','Button-Link','t'],['image_prompt','KI-Hintergrundbild (Beschreibung, optional)','t'],['image','Hintergrund-Bild-URL (wird von KI gefüllt)','t']] },
         text:        { l: 'Text', i: '📝', f: [['content','Inhalt','a']] },
         bullets:     { l: 'Vorteile', i: '✅', f: [['items','Punkte (einer pro Zeile)','l']] },
+        split:       { l: 'Bild/Video + Liste', i: '↔️', f: [['media_type','Medium links','s',MEDIA_TYPES],['image_src','Bild-URL (bei Medium „Bild“ — von KI gefüllt oder eigene URL)','t'],['image_prompt','KI-Bildbeschreibung (bei Medium „Bild“, Bild wird generiert)','t'],['image_alt','Bild-Beschreibung (alt, optional)','t'],['video_src','Video-URL (bei Medium „Video“ — YouTube / Vimeo / Bunny / Wistia / MP4)','t'],['preview_src','Video-Vorschau-Loop (kurzes MP4, optional)','t'],['headline','Überschrift rechts (optional)','t'],['items','Aufzählung rechts (einer pro Zeile)','l'],['cta_text','Button-Text (optional)','t'],['cta_url','Button-Link','t'],['reverse','Medium rechts statt links? (ja/nein)','t']] },
         image:       { l: 'Bild', i: '🖼️', f: [['prompt','KI-Bildbeschreibung (Bild wird generiert)','t'],['src','Bild-URL (wird von KI gefüllt)','t'],['alt','Beschreibung','t']] },
         video:       { l: 'Video', i: '🎬', f: [['src','Video-URL (YouTube / Vimeo / Bunny / Wistia / MP4)','t'],['preview_src','Vorschau-Loop (kurzes MP4, läuft stumm in Schleife mit Play-Button — optional)','t'],['reveal_at','⏱ Delayed Reveal — Blöcke unter dem Video erst einblenden ab Video-Zeitpunkt (Min : Sek, leer = sofort sichtbar)','tm']] },
         cta:         { l: 'Call-to-Action', i: '👆', f: [['headline','Überschrift','t'],['text','Button-Text','t'],['url','Link','t'],['note','Hinweis (klein)','t']] },
@@ -63,6 +68,7 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
         if (b.type === 'image')  return (p.prompt || '').trim() && !(p.src || '').trim();
         if (b.type === 'hero')   return (p.image_prompt || '').trim() && !(p.image || '').trim();
         if (b.type === 'design') return (p.bg_prompt || '').trim() && !(p.bg_image || '').trim();
+        if (b.type === 'split')  return (p.media_type || 'image') !== 'video' && (p.image_prompt || '').trim() && !(p.image_src || '').trim();
         return false;
     }).length;
 
@@ -338,6 +344,7 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
                 }
                 if (t === 'design') blocks.unshift({ type: t, props: { bg: 'gradient', animate: 'ja' } });
                 else if (t === 'countdown') blocks.push({ type: t, props: { mode: 'fixed' } });
+                else if (t === 'split') blocks.push({ type: t, props: { media_type: 'image' } });
                 else blocks.push({ type: t, props: {} });
                 dirty = true; close(); render();
                 if ((DEFS[t].f || []).length) editBlock(t === 'design' ? 0 : blocks.length - 1);
