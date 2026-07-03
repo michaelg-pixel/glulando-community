@@ -1,19 +1,12 @@
 /**
- * glulando — Admin Builder Editor v1.5.3 (03.07.2026)
+ * glulando — Admin Builder Editor v1.6 (03.07.2026)
  *
  * Block-Editor (KI Page/Funnel Builder). Route: /admin/builder-editor?id=X
- * v1.5.3: RAW-Autoresponder-Code wird jetzt zentral in den Seiten-Einstellungen
- *         (⚙️) gepflegt (page.optin_raw_html), nicht mehr pro Optin-Block.
- * v1.5.1: FIX — genBusy-Flag: Bilder-Button bleibt ueber Re-Renders hinweg
- *         gesperrt (verhindert Doppel-Generierung/-Kosten waehrend API-Call).
- * v1.5: 🎨 design-Block (Hintergrund light/gradient/dark/warm/cool, KI-BG-Bild,
- *       Animationen) + Bild-Prompts (image.prompt, hero.image_prompt) +
- *       🖼-Button: generiert alle offenen KI-Bilder via
- *       POST /admin/builder/ai/generate-images/{id} (max 4 pro Aufruf).
- * v1.4.1: FIX — iframe-sandbox entfernt (blockierte Countdown-JS in Vorschau).
- * v1.4: 👁 Live-Vorschau via POST /admin/builder/preview (srcdoc, 📱/🖥).
- * v1.3: FIX "Ansehen" via window.open; Event-Delegation. ✨ speichert auto.
- * v1.2: ✨ Block-KI. v1.1: location.href-Navigation.
+ * v1.6: Drag & Drop statt ↑/↓-Pfeile (Desktop HTML5-DnD + Touch-Pointer am
+ *       Griff, mobil-optimiert). Reihenfolge -> blocks[] + dirty.
+ * v1.5.3: RAW-Autoresponder-Code in Seiten-Einstellungen (⚙️).
+ * v1.5.1: FIX genBusy-Flag.  v1.5: 🎨 design-Block + KI-Bilder.
+ * v1.4: 👁 Live-Vorschau.  v1.3: Event-Delegation.  v1.2: ✨ Block-KI.
  */
 
 Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el) {
@@ -39,7 +32,16 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
         divider:     { l: 'Trennlinie', i: '➖', f: [] },
     };
 
+    const GRIP = '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="5" cy="3" r="1.4" fill="currentColor"/><circle cx="11" cy="3" r="1.4" fill="currentColor"/><circle cx="5" cy="8" r="1.4" fill="currentColor"/><circle cx="11" cy="8" r="1.4" fill="currentColor"/><circle cx="5" cy="13" r="1.4" fill="currentColor"/><circle cx="11" cy="13" r="1.4" fill="currentColor"/></svg>';
+
     let page = null, blocks = [], dirty = false, genBusy = false;
+
+    if (!document.getElementById('gl-be-dnd-css')) {
+        const s = document.createElement('style');
+        s.id = 'gl-be-dnd-css';
+        s.textContent = '.gl-be-grip{flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;cursor:grab;color:var(--text-muted,#94a3b8);border-radius:6px;touch-action:none;-webkit-user-select:none;user-select:none}.gl-be-grip:active{cursor:grabbing}.gl-be-dragging{opacity:.4}.gl-be-over{outline:2px dashed var(--primary,#6366F1);outline-offset:1px;border-radius:10px}.gl-be-ghost{position:fixed;left:0;top:0;z-index:99999;pointer-events:none;opacity:.92;box-shadow:0 8px 24px rgba(0,0,0,.22);border-radius:10px}';
+        document.head.appendChild(s);
+    }
 
     const load = async () => {
         const res = await API.get(`/admin/builder/pages/${id}`);
@@ -49,7 +51,6 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
         return true;
     };
 
-    // Offene KI-Bild-Prompts zaehlen (analog Backend collectJobs)
     const pendingImages = () => blocks.filter(b => {
         const p = b.props || {};
         if (b.type === 'image')  return (p.prompt || '').trim() && !(p.src || '').trim();
@@ -95,26 +96,109 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
                     : `<button class="btn btn-ghost" data-act="publish" style="flex:0 0 auto">🚀 Live</button>`}
             </div>
         </div>`;
+        wireDnD();
     };
 
     const blockCard = (b, i) => {
         const d = DEFS[b.type] || { l: b.type, i: '▫️' };
         return `
-        <div class="card mb-2"><div class="card-body" style="padding:12px 14px;display:flex;align-items:center;gap:10px">
+        <div class="card mb-2 be-card" data-i="${i}"><div class="card-body" style="padding:12px 14px;display:flex;align-items:center;gap:8px">
+            <span class="gl-be-grip be-grip" data-i="${i}" title="Ziehen zum Sortieren">${GRIP}</span>
             <div style="flex:1;min-width:0;cursor:pointer" data-act="edit" data-i="${i}">
                 <div style="font-weight:700;font-size:14px;pointer-events:none">${d.i} ${d.l}</div>
                 <div class="text-xs text-muted" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none">${preview(b) || '&nbsp;'}</div>
             </div>
             <div style="display:flex;gap:4px;flex-shrink:0">
                 <button class="btn btn-ghost" data-act="ai" data-i="${i}" style="padding:8px 10px" title="Mit KI ändern">✨</button>
-                <button class="btn btn-ghost" data-act="up" data-i="${i}" style="padding:8px 10px" ${i === 0 ? 'disabled' : ''}>↑</button>
-                <button class="btn btn-ghost" data-act="down" data-i="${i}" style="padding:8px 10px" ${i === blocks.length - 1 ? 'disabled' : ''}>↓</button>
                 <button class="btn btn-ghost" data-act="del" data-i="${i}" style="padding:8px 10px">🗑️</button>
             </div>
         </div></div>`;
     };
 
-    // v1.3: EIN delegierter Handler — ueberlebt Re-Renders und Patch-Konflikte
+    // --- Drag & Drop (Desktop HTML5 + Touch-Pointer, mobil-optimiert) ---
+    function wireDnD() {
+        const list = el.querySelector('#be-blocks');
+        if (!list) return;
+        const cards = Array.from(list.querySelectorAll('.be-card'));
+
+        const reorder = (from, to) => {
+            if (from === to || from < 0 || to < 0) return;
+            const [m] = blocks.splice(from, 1);
+            blocks.splice(to, 0, m);
+            dirty = true; render();
+        };
+
+        cards.forEach(card => {
+            const grip = card.querySelector('.be-grip');
+            if (!grip) return;
+
+            // Desktop
+            grip.setAttribute('draggable', 'true');
+            grip.addEventListener('dragstart', e => {
+                list._from = +card.dataset.i;
+                card.classList.add('gl-be-dragging');
+                try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', ''); } catch (_) {}
+            });
+            grip.addEventListener('dragend', () => {
+                card.classList.remove('gl-be-dragging');
+                cards.forEach(c => c.classList.remove('gl-be-over'));
+            });
+            card.addEventListener('dragover', e => {
+                if (list._from == null) return;
+                e.preventDefault();
+                card.classList.add('gl-be-over');
+            });
+            card.addEventListener('dragleave', () => card.classList.remove('gl-be-over'));
+            card.addEventListener('drop', e => {
+                e.preventDefault();
+                const to = +card.dataset.i, from = list._from;
+                list._from = null;
+                reorder(from, to);
+            });
+
+            // Touch/Mobil
+            grip.addEventListener('pointerdown', e => {
+                if (e.pointerType === 'mouse') return;
+                e.preventDefault();
+                const ghost = card.cloneNode(true);
+                ghost.classList.add('gl-be-ghost');
+                ghost.style.width = card.offsetWidth + 'px';
+                const cr = card.getBoundingClientRect();
+                const offY = e.clientY - cr.top;
+                ghost.style.transform = `translate(${cr.left}px,${cr.top}px)`;
+                document.body.appendChild(ghost);
+                card.classList.add('gl-be-dragging');
+                let targetIdx = +card.dataset.i;
+
+                const move = ev => {
+                    ghost.style.transform = `translate(${cr.left}px,${ev.clientY - offY}px)`;
+                    cards.forEach(c => c.classList.remove('gl-be-over'));
+                    for (const c of cards) {
+                        if (c === card) continue;
+                        const r = c.getBoundingClientRect();
+                        if (ev.clientY > r.top && ev.clientY < r.bottom) {
+                            c.classList.add('gl-be-over');
+                            targetIdx = +c.dataset.i;
+                            break;
+                        }
+                    }
+                };
+                const up = () => {
+                    window.removeEventListener('pointermove', move);
+                    window.removeEventListener('pointerup', up);
+                    window.removeEventListener('pointercancel', up);
+                    ghost.remove();
+                    card.classList.remove('gl-be-dragging');
+                    cards.forEach(c => c.classList.remove('gl-be-over'));
+                    reorder(+card.dataset.i, targetIdx);
+                };
+                window.addEventListener('pointermove', move);
+                window.addEventListener('pointerup', up);
+                window.addEventListener('pointercancel', up);
+            });
+        });
+    }
+
     el.addEventListener('click', async (e) => {
         const t = e.target.closest('[data-act]');
         if (!t || !el.contains(t)) return;
@@ -137,12 +221,6 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
         else if (act === 'view') window.open(location.origin + page.url, '_blank');
         else if (act === 'edit') editBlock(i);
         else if (act === 'ai') aiEditBlock(i);
-        else if (act === 'up' || act === 'down') {
-            const j = i + (act === 'up' ? -1 : 1);
-            if (j < 0 || j >= blocks.length) return;
-            [blocks[i], blocks[j]] = [blocks[j], blocks[i]];
-            dirty = true; render();
-        }
         else if (act === 'del') {
             if (!confirm('Block löschen?')) return;
             blocks.splice(i, 1); dirty = true; render();
@@ -155,12 +233,11 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
         return r;
     };
 
-    // --- 🖼 KI-Bilder generieren (v1.5) — max 4 pro Aufruf (Backend-Limit) ---
     async function generateImages() {
         if (genBusy) return;
         genBusy = true; render();
         try {
-            const s = await save(false);       // aktuellen Stand speichern (Backend liest DB)
+            const s = await save(false);
             if (!s) return;
             const r = await API.post(`/admin/builder/ai/generate-images/${id}`, {});
             if (r && Array.isArray(r.blocks)) {
@@ -174,7 +251,6 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
         }
     }
 
-    // --- 👁 Live-Vorschau (v1.4) — rendert aktuellen Zustand, ungespeichert ---
     async function openPreview() {
         const ov = document.createElement('div');
         ov.style.cssText = 'position:fixed;inset:0;background:#0f172a;z-index:10000;display:flex;flex-direction:column;';
@@ -213,7 +289,6 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
         setMode(window.innerWidth < 720);
     }
 
-    // --- ✨ Block per KI aendern ---
     function aiEditBlock(i) {
         const b = blocks[i];
         if (!b) return;
@@ -242,7 +317,6 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
         });
     }
 
-    // --- Block-Typ waehlen ---
     function pickBlock() {
         sheet(`<h3 style="margin:0 0 12px">Block hinzufügen</h3>
             <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px">
@@ -263,7 +337,6 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
         });
     }
 
-    // --- Block manuell bearbeiten ---
     function editBlock(i) {
         const b = blocks[i], d = b && DEFS[b.type];
         if (!d || !d.f.length) return;
@@ -299,7 +372,6 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
         });
     }
 
-    // --- Bottom-Sheet ---
     function sheet(html, onMount) {
         const m = document.createElement('div');
         m.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:9999;display:flex;align-items:flex-end;justify-content:center;';
