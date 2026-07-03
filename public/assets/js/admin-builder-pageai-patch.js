@@ -1,15 +1,27 @@
 /**
- * glulando — Builder Page-KI Patch v1.1 (03.07.2026)
+ * glulando — Builder Page-KI Patch v1.2 (03.07.2026)
  *
- * Additiv: Fügt im Builder-Editor (/admin/builder-editor) einen ✨-Button
- * in die untere Leiste ein — eine Anweisung ändert die GANZE Seite
- * (z.B. "Alle Texte kürzer und Hintergrund dunkel").
+ * Additiv: ✨-Button in der unteren Leiste des Builder-Editors —
+ * eine Anweisung ändert die GANZE Seite (Text + Hintergrund).
  * Backend: POST /admin/builder/ai/edit-page. Speichert vorher automatisch.
- * v1.1: Save-Button wird zum Klickzeitpunkt frisch abgefragt (Re-Render-safe).
+ * v1.2: Mobile-Fix — Bottom-Bar kompakt (≤560px), alles passt in eine Zeile.
+ * v1.1: Save-Button wird zum Klickzeitpunkt frisch abgefragt.
  */
 (function () {
     'use strict';
     const BTN_ID = 'gl-bpai-btn';
+
+    if (!document.getElementById('gl-bpai-css')) {
+        const s = document.createElement('style');
+        s.id = 'gl-bpai-css';
+        s.textContent = '@media(max-width:560px){'
+            + '.gl-bld-editor [data-act="save"],.gl-bld-editor [data-act="preview"],'
+            + '.gl-bld-editor [data-act="view"],.gl-bld-editor [data-act="publish"],'
+            + '#' + BTN_ID + '{padding:9px 8px!important;font-size:13px!important;white-space:nowrap}'
+            + '.gl-bld-editor [data-act="save"]{min-width:0}'
+            + '}';
+        document.head.appendChild(s);
+    }
 
     function pageId() {
         return parseInt(new URLSearchParams(location.search).get('id') || '0');
@@ -57,17 +69,13 @@
             const btn = m.querySelector('#gl-bpai-go');
             btn.disabled = true; btn.textContent = '🧠 KI arbeitet…';
             try {
-                // 1) Lokale Änderungen sichern (Save-Button frisch abfragen)
                 const sv = findSave();
                 if (sv) { sv.click(); await new Promise(r => setTimeout(r, 1000)); }
-                // 2) Aktuelle Blöcke laden
                 const pg = await API.get('/admin/builder/pages/' + id);
                 const blocks = (pg && pg.page && Array.isArray(pg.page.blocks)) ? pg.page.blocks : null;
                 if (!blocks || !blocks.length) { Toast.error('Keine Blöcke gefunden'); reset(btn); return; }
-                // 3) KI-Edit (ganze Seite)
                 const r = await API.post('/admin/builder/ai/edit-page', { blocks: blocks, instruction: instr });
                 if (!r || !Array.isArray(r.blocks)) { reset(btn); return; }
-                // 4) Speichern + Editor neu laden
                 const s = await API.patch('/admin/builder/pages/' + id, { blocks: r.blocks });
                 if (s) { Toast.success('Seite geändert ✨'); close(); location.reload(); }
                 else reset(btn);
