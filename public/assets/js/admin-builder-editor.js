@@ -1,7 +1,9 @@
 /**
- * glulando — Admin Builder Editor v1.5.1 (02.07.2026)
+ * glulando — Admin Builder Editor v1.5.2 (03.07.2026)
  *
  * Block-Editor (KI Page/Funnel Builder). Route: /admin/builder-editor?id=X
+ * v1.5.2: optin-Block: Feld "raw_html" (Autoresponder RAW-Code). Wenn gefuellt,
+ *         ersetzt das externe Formular das Standard-Optin (Quentn/KlickTipp/etc).
  * v1.5.1: FIX — genBusy-Flag: Bilder-Button bleibt ueber Re-Renders hinweg
  *         gesperrt (verhindert Doppel-Generierung/-Kosten waehrend API-Call).
  * v1.5: 🎨 design-Block (Hintergrund light/gradient/dark/warm/cool, KI-BG-Bild,
@@ -33,7 +35,7 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
         testimonial: { l: 'Testimonial', i: '💬', f: [['quote','Zitat','a'],['author','Name','t']] },
         pricing:     { l: 'Preis', i: '💶', f: [['old_price','Alter Preis','t'],['price','Preis','t'],['note','Hinweis','t'],['cta_text','Button-Text','t'],['cta_url','Button-Link','t']] },
         faq:         { l: 'FAQ', i: '❓', f: [['items','Fragen (Frage | Antwort, eine pro Zeile)','l']] },
-        optin:       { l: 'E-Mail-Formular', i: '📧', f: [['headline','Überschrift','t'],['button','Button-Text','t']] },
+        optin:       { l: 'E-Mail-Formular', i: '📧', f: [['headline','Überschrift','t'],['button','Button-Text (Standard-Formular)','t'],['raw_html','Autoresponder RAW-Code (optional)\nHTML-Formular deines Anbieters (Quentn, KlickTipp, ActiveCampaign …). Wenn gefüllt, ersetzt es das Standard-Formular.','a']] },
         divider:     { l: 'Trennlinie', i: '➖', f: [] },
     };
 
@@ -273,10 +275,10 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
         };
         sheet(`<h3 style="margin:0 0 12px">${d.i} ${d.l} bearbeiten</h3>
             ${d.f.map(([k, label, ty]) => `
-                <div class="form-group"><label class="form-label">${label}</label>
+                <div class="form-group"><label class="form-label" style="white-space:pre-line">${label}</label>
                 ${ty === 't'
                     ? `<input class="form-input be-f" data-k="${k}" value="${val(k, ty)}" maxlength="500">`
-                    : `<textarea class="form-textarea be-f" data-k="${k}" data-ty="${ty}" rows="${ty === 'l' ? 5 : 4}" maxlength="4000">${val(k, ty)}</textarea>`}
+                    : `<textarea class="form-textarea be-f" data-k="${k}" data-ty="${ty}" rows="${ty === 'l' ? 5 : 4}" maxlength="8000">${val(k, ty)}</textarea>`}
                 </div>`).join('')}
             <button class="btn btn-primary" id="be-sheet-ok" style="width:100%;margin-top:8px">Übernehmen</button>`,
         (s, close) => {
