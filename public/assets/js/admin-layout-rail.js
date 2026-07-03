@@ -1,5 +1,10 @@
 /**
- * admin-layout-rail.js v4.1 (LITE)
+ * admin-layout-rail.js v4.2 (LITE)
+ * v4.2 03.07.2026: + NAV "Funnels & Seiten" (/admin/builder) nach Affiliate-Produkte.
+ *                  Der KI-Page/Funnel-Builder war ueber die Rail NICHT erreichbar
+ *                  (fehlte im NAV-Array) -> Kaeufer-Admins hatten keinen Zugang,
+ *                  obwohl Route+Backend (Rolle admin, webapp_id-scoped) korrekt sind.
+ *                  Funnel-Icon (SVG_FUNNEL) ergaenzt. data-lite-v -> '42' (Rebuild).
  * v4.1 04.06.2026: FIX Layout/Scroll-Bug bei NEUEN Accounts beim Ersteintritt.
  *                  State.user ist beim ersten SPA-Render noch null (Auth laedt async).
  *                  Frueher returnte injectRail() hart -> admin-light fehlte ->
@@ -32,8 +37,10 @@ var SVG_SHOP='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-
 var SVG_BELL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 00-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg>';
 var SVG_TROPHY='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 010-5H6"/><path d="M18 9h1.5a2.5 2.5 0 000-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20 17 22"/><path d="M18 2H6v7a6 6 0 0012 0V2z"/></svg>';
 var SVG_VIDEO='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>';
+// v4.2: Funnel-Icon (drei nach unten verjuengende Balken) fuer "Funnels & Seiten"
+var SVG_FUNNEL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18l-7 8v6l-4 2v-8L3 5z"/></svg>';
 
-// === LITE-NAV (12 Eintraege - + Videokurse nach Push-Nachrichten) ===
+// === LITE-NAV (13 Eintraege - + Funnels & Seiten nach Affiliate-Produkte) ===
 var NAV=[
  {p:'/admin/home',i:'home',l:'Home'},
  {p:'/dashboard',i:'_community',l:'Community'},
@@ -42,6 +49,7 @@ var NAV=[
  {p:'/admin/courses',i:'_video',l:'Videokurse'},
  {p:'/admin/gamification',i:'_trophy',l:'Punkte & Rewards'},
  {p:'/admin/affiliate-products',i:'_shop',l:'Affiliate-Produkte'},
+ {p:'/admin/builder',i:'_funnel',l:'Funnels & Seiten'},
  {p:'/admin/branding',i:'_pal',l:'Branding'},
  {p:'/admin/members',i:'users',l:'Members'},
  {p:'/admin/integrations',i:'plug',l:'Integrationen'},
@@ -58,6 +66,7 @@ function ico(k){
  if(k==='_bell')return SVG_BELL;
  if(k==='_trophy')return SVG_TROPHY;
  if(k==='_video')return SVG_VIDEO;
+ if(k==='_funnel')return SVG_FUNNEL;
  return(typeof Icons!=='undefined'&&Icons[k])||'';
 }
 function isA(){var p=location.pathname;return p==='/admin'||p.startsWith('/admin/')||p==='/dashboard'||p.startsWith('/posts/')||p==='/profile';}
@@ -148,9 +157,9 @@ function injectRail(){
  if(State.user.role !== 'admin' && State.user.role !== 'superadmin') return;
  forceLight();injectCSS();
  var existing = document.getElementById('admin-rail');
- if(existing && existing.getAttribute('data-lite-v') === '41'){updateActive();return;}
+ if(existing && existing.getAttribute('data-lite-v') === '42'){updateActive();return;}
  if(existing) existing.remove();
- var rail=document.createElement('div');rail.id='admin-rail';rail.setAttribute('data-lite-v','41');
+ var rail=document.createElement('div');rail.id='admin-rail';rail.setAttribute('data-lite-v','42');
  var top='<div class="ar-top">'+NAV.map(function(n){
   return '<button class="ar-btn" data-path="'+n.p+'" title="'+n.l+'"><span class="icon">'+ico(n.i)+'</span></button>';
  }).join('')+'</div>';
@@ -209,5 +218,5 @@ var poll=setInterval(function(){
 
 window.AdminRail = { inject: injectRail, remove: removeRail, update: updateActive };
 
-console.log('[AdminRail] v4.1 LITE - State.user-null-Fix (Layout/Scroll bei neuen Accounts)');
+console.log('[AdminRail] v4.2 LITE - + Funnels & Seiten NAV-Eintrag');
 })();
