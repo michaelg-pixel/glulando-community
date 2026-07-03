@@ -1,11 +1,16 @@
 <?php
 /**
- * glulando.de — BuilderAiController v1.2 (03.07.2026)
+ * glulando.de — BuilderAiController v1.3 (03.07.2026)
  *
  * KI-Generierung fuer den Page/Funnel-Builder (Phase 3).
  *   POST /api/v1/admin/builder/ai/generate    {prompt}            -> {blocks, title}
  *   POST /api/v1/admin/builder/ai/edit-block  {block, instruction} -> {block}
  *
+ * v1.3: TREUE-REGEL — Nutzer-Beschreibung hat absoluten Vorrang, KI erfindet
+ *       keine eigenen Design-Entscheidungen. BILD-REGEL — "ein Bild" = eigener
+ *       image-Block, hero.image_prompt NUR bei explizitem Hero-Hintergrund-
+ *       Wunsch. VIDEO-REGEL — genannte URLs (YouTube/Vimeo/Bunny/Wistia)
+ *       exakt in video.src uebernehmen.
  * v1.2: Design-Regel geschaerft — Gestaltungswunsch (dunkel/hell/warm/…) hat
  *       Vorrang; gradient nur als Fallback. Behebt "dunkel ignoriert".
  * v1.1: design-Block (Hintergrund/Animationen) + Bild-Prompts.
@@ -25,12 +30,12 @@ class BuilderAiController
 {
     private const BLOCK_SPEC = <<<'SPEC'
 Verfuegbare Block-Typen und ihre props:
-- design: {bg: "light|gradient|dark|warm|cool", bg_prompt, animate: true|false} (max 1x, IMMER als ERSTER Block; bg_prompt nur wenn der Nutzer ein Hintergrund-BILD beschreibt — dann deutsche Bildbeschreibung, sonst weglassen)
-- hero: {headline, subheadline, cta_text, cta_url, image_prompt} (image_prompt optional: Beschreibung fuer ein Hero-Hintergrundbild)
+- design: {bg: "light|gradient|dark|warm|cool", bg_prompt, animate: true|false} (max 1x, IMMER als ERSTER Block; bg_prompt nur wenn der Nutzer ein Hintergrund-BILD fuer die GANZE Seite beschreibt — dann deutsche Bildbeschreibung, sonst weglassen)
+- hero: {headline, subheadline, cta_text, cta_url, image_prompt} (image_prompt NUR wenn der Nutzer AUSDRUECKLICH ein Hintergrundbild im Hero/Header will — sonst IMMER weglassen)
 - text: {content}
 - bullets: {items: ["...", ...]} (3-6 kurze Vorteile)
-- image: {prompt, alt} (prompt = Bildbeschreibung, KEINE URL erfinden — Bild wird spaeter per KI generiert)
-- video: {src} (nur wenn URL bekannt)
+- image: {prompt, alt} (eigenstaendiger Bild-Block; prompt = Bildbeschreibung, KEINE URL erfinden — Bild wird spaeter per KI generiert)
+- video: {src} (YouTube/Vimeo/Bunny/Wistia/MP4 — NUR die vom Nutzer genannte URL EXAKT uebernehmen, NIE eine URL erfinden)
 - cta: {headline, text, url, note}
 - countdown: {label, until: "JJJJ-MM-TT HH:MM"}
 - testimonial: {quote, author}
@@ -89,15 +94,21 @@ SPEC;
         $system = "Du bist ein Conversion-Experte fuer moderne deutsche Landingpages (DACH-Markt). "
             . "Erstelle aus der Beschreibung des Nutzers eine komplette Landingpage als Block-JSON.\n\n"
             . self::BLOCK_SPEC . "\n\n"
-            . "Regeln: 5-9 Bloecke (design zaehlt nicht mit). Starte mit design, dann hero. "
-            . "DESIGN-REGEL (WICHTIG, Nutzerwunsch hat IMMER Vorrang): Lies die Beschreibung genau. "
-            . "Nennt der Nutzer \"dunkel/dark/edel/elegant/schwarz/modern dunkel\" -> bg:\"dark\". "
+            . "TREUE-REGEL (WICHTIGSTE REGEL): Setze EXAKT um, was der Nutzer beschreibt — "
+            . "Reihenfolge, Inhalte, Design, Bloecke. Erfinde KEINE eigenen Design-Entscheidungen, "
+            . "die seiner Beschreibung widersprechen. Ergaenze nur, was er offen laesst.\n"
+            . "Weitere Regeln: 5-9 Bloecke (design zaehlt nicht mit). Starte mit design, dann hero. "
+            . "DESIGN-REGEL: Nennt der Nutzer \"dunkel/dark/edel/elegant/schwarz/modern dunkel\" -> bg:\"dark\". "
             . "\"hell/clean/minimal/weiss\" -> bg:\"light\". \"warm/freundlich\" -> bg:\"warm\". "
-            . "\"kuehl/serioes/tech/blau\" -> bg:\"cool\". Beschreibt er ein Hintergrund-BILD -> "
-            . "zusaetzlich design.bg_prompt (deutsche Bildbeschreibung). NUR wenn der Nutzer NICHTS "
-            . "zum Look sagt: bg:\"gradient\". animate:true als Standard, ausser er will keine Animationen. "
+            . "\"kuehl/serioes/tech/blau\" -> bg:\"cool\". NUR wenn der Nutzer NICHTS zum Look sagt: bg:\"gradient\". "
+            . "animate:true als Standard, ausser er will keine Animationen.\n"
+            . "BILD-REGEL: Wuenscht der Nutzer \"ein Bild\" -> eigener image-Block mit prompt. "
+            . "hero.image_prompt und design.bg_prompt NUR setzen, wenn er AUSDRUECKLICH ein "
+            . "Hintergrundbild im Hero/Header bzw. fuer die ganze Seite verlangt — im Zweifel image-Block.\n"
+            . "VIDEO-REGEL: Nennt der Nutzer eine Video-URL (YouTube, Vimeo, Bunny, Wistia, MP4) -> "
+            . "video-Block mit EXAKT dieser URL in src. Nennt er keine URL, aber will ein Video -> "
+            . "video-Block mit src:\"\" (Platzhalter zum spaeteren Eintragen). NIE URLs erfinden.\n"
             . "Emotionale, klare deutsche Texte (Du-Form). "
-            . "NIEMALS Bild-/Video-URLs erfinden — fuer Bilder nur prompt/image_prompt/bg_prompt nutzen. "
             . "CTA-Links: nutze den vom Nutzer genannten Link, sonst \"#\".\n\n"
             . "Antworte AUSSCHLIESSLICH mit validem JSON, ohne Markdown, ohne Erklaerung:\n"
             . '{"title":"Seitentitel","blocks":[{"type":"design","props":{...}},{"type":"hero","props":{...}}, ...]}';
@@ -138,7 +149,7 @@ SPEC;
 
         $system = "Du bearbeitest EINEN Block einer deutschen Landingpage nach Anweisung des Nutzers.\n\n"
             . self::BLOCK_SPEC . "\n\n"
-            . "Behalte den type bei. Aendere nur was die Anweisung verlangt. "
+            . "Behalte den type bei. Aendere NUR was die Anweisung verlangt, alles andere bleibt exakt gleich. "
             . "Gehe offen auf Gestaltungswuensche ein (Hintergrund, Animation, Stil, Bild-Prompts). "
             . "Antworte AUSSCHLIESSLICH mit dem validen JSON des Blocks: {\"type\":\"...\",\"props\":{...}}";
 
