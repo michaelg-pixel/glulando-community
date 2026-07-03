@@ -1,7 +1,9 @@
 /**
- * glulando — Admin Builder Editor v1.7 (03.07.2026)
+ * glulando — Admin Builder Editor v1.8 (03.07.2026)
  *
  * Block-Editor (KI Page/Funnel Builder). Route: /admin/builder-editor?id=X
+ * v1.8: Video-Block — preview_src (kurzes MP4, laeuft stumm in Schleife mit
+ *       Play-Button auf der Live-Seite) + Label fuer alle Provider.
  * v1.7: Countdown mit datetime-Picker + Modus (fixed/evergreen/redirect).
  *       Neue Feldtypen: 'd' (datetime-local), 's' (select, Optionen als 4. Elem).
  * v1.6: Drag & Drop statt ↑/↓-Pfeile (Desktop + Touch, mobil).
@@ -24,7 +26,7 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
         text:        { l: 'Text', i: '📝', f: [['content','Inhalt','a']] },
         bullets:     { l: 'Vorteile', i: '✅', f: [['items','Punkte (einer pro Zeile)','l']] },
         image:       { l: 'Bild', i: '🖼️', f: [['prompt','KI-Bildbeschreibung (Bild wird generiert)','t'],['src','Bild-URL (wird von KI gefüllt)','t'],['alt','Beschreibung','t']] },
-        video:       { l: 'Video', i: '🎬', f: [['src','Video-URL (YouTube-Embed oder MP4)','t']] },
+        video:       { l: 'Video', i: '🎬', f: [['src','Video-URL (YouTube / Vimeo / Bunny / Wistia / MP4)','t'],['preview_src','Vorschau-Loop (kurzes MP4, läuft stumm in Schleife mit Play-Button — optional)','t']] },
         cta:         { l: 'Call-to-Action', i: '👆', f: [['headline','Überschrift','t'],['text','Button-Text','t'],['url','Link','t'],['note','Hinweis (klein)','t']] },
         countdown:   { l: 'Countdown', i: '⏰', f: [['label','Label (optional)','t'],['mode','Modus','s',CD_MODES],['until','Endet am (bei "Fester Endtermin" & "Weiterleiten")','d'],['duration_min','Dauer in Minuten (nur bei "Läuft je Besucher")','t'],['redirect_url','Weiterleitungs-URL (nur bei "Weiterleiten")','t']] },
         testimonial: { l: 'Testimonial', i: '💬', f: [['quote','Zitat','a'],['author','Name','t']] },
