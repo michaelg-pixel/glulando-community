@@ -1,11 +1,15 @@
 <?php
 /**
- * glulando.de — BuilderRenderService v1.9 (03.07.2026)
+ * glulando.de — BuilderRenderService v2.0 (03.07.2026)
  *
  * Rendert Block-JSON aus builder_pages zu vollstaendigem HTML.
  * Server-seitig, kein JS-Framework, mobil-first, erbt Tenant-Branding.
  * Block-Typen: design, hero, text, bullets, image, video, cta, countdown,
  *              testimonial, pricing, faq, optin, divider
+ * v2.0: design.bg_color (#rrggbb) — freie Seiten-Hintergrundfarbe. Gewinnt
+ *       ueber bg-Preset. Dunkelheit wird automatisch aus der Luminanz
+ *       erkannt (dunkle Farbe -> gl-bp-dark, helle Texte). Behebt
+ *       "KI kann Hintergrund nicht auf beliebige Farbe aendern".
  * v1.9: VSL Delayed Reveal — video.reveal_at ("m:ss"): alle Bloecke UNTER
  *       dem Video sind versteckt, bis der Zeitpunkt im Video erreicht ist.
  *       Timer startet beim Video-Start (Facade-Klick / native play).
@@ -63,9 +67,27 @@ class BuilderRenderService
         return in_array(mb_strtolower(trim((string)$v)), ['1', 'true', 'ja', 'yes', 'an'], true);
     }
 
-    /** v1.8: Ist das gewaehlte Design dunkel? */
+    /** Validiert #rrggbb (klein). '' wenn ungueltig. */
+    private function hexColor($v): string
+    {
+        $v = strtolower(trim((string)$v));
+        return preg_match('/^#[0-9a-f]{6}$/', $v) ? $v : '';
+    }
+
+    /** Relative Helligkeit eines #rrggbb -> true wenn dunkel. */
+    private function hexIsDark(string $hex): bool
+    {
+        $r = hexdec(substr($hex, 1, 2));
+        $g = hexdec(substr($hex, 3, 2));
+        $b = hexdec(substr($hex, 5, 2));
+        return (0.299 * $r + 0.587 * $g + 0.114 * $b) < 140;
+    }
+
+    /** v1.8/v2.0: Dunkel? (dunkle bg_color ODER Preset dark) */
     private function isDark(): bool
     {
+        $hex = $this->hexColor($this->design['bg_color'] ?? '');
+        if ($hex !== '') return $this->hexIsDark($hex);
         return mb_strtolower(trim((string)($this->design['bg'] ?? ''))) === 'dark';
     }
 
@@ -395,6 +417,14 @@ class BuilderRenderService
     private function bgCss(): string
     {
         $c = $this->color;
+
+        // v2.0: Freie Hex-Farbe hat Vorrang vor Preset. Leichter Verlauf fuer Tiefe.
+        $hex = $this->hexColor($this->design['bg_color'] ?? '');
+        if ($hex !== '') {
+            $end = $this->hexIsDark($hex) ? $this->shade($hex, -18) : $this->shade($hex, 12);
+            return 'background:linear-gradient(160deg,' . $hex . ',' . $end . ') fixed';
+        }
+
         $img = trim((string)($this->design['bg_image'] ?? ''));
         if ($img !== '' && $this->url($img) !== '#') {
             return 'background:linear-gradient(rgba(15,23,42,.55),rgba(15,23,42,.55)),'
@@ -407,6 +437,19 @@ class BuilderRenderService
             'cool'     => 'background:linear-gradient(160deg,#eff6ff,#e0e7ff) fixed',
             default    => '',
         };
+    }
+
+    /** #rrggbb um $pct Prozent aufhellen (positiv) / abdunkeln (negativ). */
+    private function shade(string $hex, int $pct): string
+    {
+        $r = hexdec(substr($hex, 1, 2));
+        $g = hexdec(substr($hex, 3, 2));
+        $b = hexdec(substr($hex, 5, 2));
+        $adj = function (int $v) use ($pct): int {
+            $v = $v + (int)round(255 * $pct / 100);
+            return max(0, min(255, $v));
+        };
+        return sprintf('#%02x%02x%02x', $adj($r), $adj($g), $adj($b));
     }
 
     private function css(): string
@@ -436,7 +479,6 @@ class BuilderRenderService
             . '.gl-bp-vwrap{position:relative;padding-top:56.25%;border-radius:14px;overflow:hidden;background:#000}'
             . '.gl-bp-vwrap iframe{position:absolute;inset:0;width:100%;height:100%;border:0}'
             . '.gl-bp-video{width:100%;border-radius:14px;display:block;background:#000}'
-            // v1.7: VSL-Facade (Vorschau-Loop / Thumbnail + pulsierender Play-Button)
             . '.gl-bp-vfx{cursor:pointer}'
             . '.gl-bp-vprev{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}'
             . '.gl-bp-play{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(15,23,42,.18)}'
@@ -445,7 +487,6 @@ class BuilderRenderService
             . '.gl-bp-vfx:active .gl-bp-play span{transform:scale(.94)}'
             . '@keyframes glbppulse{0%{box-shadow:0 8px 24px rgba(0,0,0,.35),0 0 0 0 ' . $c . '66}70%{box-shadow:0 8px 24px rgba(0,0,0,.35),0 0 0 22px transparent}100%{box-shadow:0 8px 24px rgba(0,0,0,.35),0 0 0 0 transparent}}'
             . '@media(prefers-reduced-motion:reduce){.gl-bp-play span{animation:none}}'
-            // v1.9: Delayed Reveal — Wrapper unsichtbar bis gl-rv-show
             . '.gl-bp-rv{display:none}'
             . '.gl-bp-rv.gl-rv-show{display:block;animation:glrvin .7s ease}'
             . '@keyframes glrvin{from{opacity:0;transform:translateY(22px)}to{opacity:1;transform:none}}'
@@ -468,14 +509,12 @@ class BuilderRenderService
             . '.gl-bp-optin-msg.err{background:#fef2f2;color:#b91c1c}'
             . '.gl-bp-form{display:flex;flex-direction:column;gap:12px;max-width:380px;margin:0 auto}'
             . '.gl-bp-form input{padding:14px 16px;border:1px solid #cbd5e1;border-radius:10px;font-size:16px;width:100%}'
-            // RAW-Embed (externer Autoresponder): responsive, bricht nicht aus Container aus
             . '.gl-bp-raw-embed{max-width:100%;overflow-x:auto;text-align:left}'
             . '.gl-bp-raw-embed img,.gl-bp-raw-embed iframe{max-width:100%}'
             . '.gl-bp-raw-embed input,.gl-bp-raw-embed textarea,.gl-bp-raw-embed select{max-width:100%}'
             . '.gl-bp-div{border:0;border-top:1px solid #e2e8f0;margin:16px 0}'
             . '.gl-bp-foot{text-align:center;padding:32px 20px 40px;font-size:12px;color:#94a3b8;display:flex;gap:10px;justify-content:center}'
             . '.gl-bp-foot a{color:#64748b;text-decoration:none}'
-            // v1.8: Dark-Theme — Card + Texte dunkel/hell statt weisser Card
             . 'body.gl-bp-dark{color:#e2e8f0}'
             . '.gl-bp-dark .gl-bp-card{background:rgba(15,23,42,.82);box-shadow:0 14px 50px rgba(0,0,0,.5)}'
             . '.gl-bp-dark .gl-bp-hero p{color:#94a3b8}'
@@ -489,7 +528,6 @@ class BuilderRenderService
             . '.gl-bp-dark .gl-bp-price-old{color:#64748b}'
             . '.gl-bp-dark .gl-bp-div{border-top-color:#334155}'
             . '.gl-bp-dark .gl-bp-foot a{color:#94a3b8}'
-            // Animationen: Startzustand wird NUR per JS gesetzt (no-JS-sicher)
             . '.gl-bp-aprep{opacity:0;transform:translateY(18px);transition:opacity .6s ease,transform .6s ease}'
             . '.gl-bp-aprep.gl-in{opacity:1;transform:none}'
             . '@media(prefers-reduced-motion:reduce){.gl-bp-aprep{opacity:1;transform:none;transition:none}}'
@@ -500,7 +538,6 @@ class BuilderRenderService
     {
         $pid = (int)$this->pageId;
         return '<script>(function(){'
-            // Countdown (3 Modi: fixed / evergreen / redirect)
             . 'document.querySelectorAll(".gl-bp-count").forEach(function(el){'
             . 'var mode=el.getAttribute("data-gl-cmode")||"fixed",target=0;'
             . 'if(mode==="evergreen"){var dur=parseInt(el.getAttribute("data-gl-dur"),10)||0,'
@@ -519,7 +556,6 @@ class BuilderRenderService
             . 'var pad=function(n){return(n<10?"0":"")+n;};'
             . 'el.textContent=(dd>0?dd+"T ":"")+pad(h)+":"+pad(m)+":"+pad(s);'
             . 'setTimeout(t,1000);}t();});'
-            // v1.9: Delayed Reveal — Wrapper einblenden nach reveal-Sekunden ab Video-Start
             . 'var rv=document.querySelector(".gl-bp-rv");'
             . 'if(rv){var rs=parseInt(rv.getAttribute("data-gl-rv"),10)||0,'
             . 'rk=rv.getAttribute("data-gl-rvkey")||"glrv";'
@@ -531,10 +567,8 @@ class BuilderRenderService
             . 'window.glRvStart=function(){if(rvArmed)return;rvArmed=true;setTimeout(rvShow,rs*1000);};'
             . 'document.querySelectorAll(".gl-bp-video").forEach(function(v){'
             . 'v.addEventListener("play",function(){window.glRvStart();},{once:true});});'
-            // Fallback: kein Facade-Video und kein natives Video -> Timer ab Seitenaufruf
             . 'if(!document.querySelector("[data-gl-vfx]")&&!document.querySelector(".gl-bp-video")){window.glRvStart();}'
             . '}}'
-            // v1.7: VSL-Facade — Klick/Enter startet echtes Video mit Autoplay
             . 'document.querySelectorAll("[data-gl-vfx]").forEach(function(f){'
             . 'function start(){if(f.dataset.glStarted)return;f.dataset.glStarted="1";'
             . 'if(window.glRvStart)window.glRvStart();'
@@ -551,12 +585,10 @@ class BuilderRenderService
             . 'f.addEventListener("click",start,{once:true});'
             . 'f.addEventListener("keydown",function(e){if(e.key==="Enter"||e.key===" "){e.preventDefault();start();}},{once:true});'
             . '});'
-            // CTA-Klick-Tracking (fire-and-forget)
             . 'var pid=' . $pid . ';if(pid>0){document.querySelectorAll("[data-gl-cta]").forEach(function(el){'
             . 'el.addEventListener("click",function(){'
             . 'try{navigator.sendBeacon("/api/v1/builder/track/"+pid)}catch(e){}'
             . '},{passive:true})})}'
-            // Scroll-Animationen (nur wenn design.animate + IO verfuegbar)
             . 'if(document.body.classList.contains("gl-bp-animate")&&"IntersectionObserver" in window){'
             . 'var secs=document.querySelectorAll(".gl-bp-main>section,.gl-bp-rv>section");'
             . 'var io=new IntersectionObserver(function(es){es.forEach(function(x){'
@@ -564,7 +596,6 @@ class BuilderRenderService
             . '})},{threshold:.12});'
             . 'secs.forEach(function(s,ix){s.classList.add("gl-bp-aprep");'
             . 's.style.transitionDelay=Math.min(ix*60,240)+"ms";io.observe(s)});}'
-            // Optin-Feedback (?optin=ok|err)
             . 'var q=new URLSearchParams(location.search).get("optin");'
             . 'if(q==="ok"||q==="err"){document.querySelectorAll("[data-gl-optin]").forEach(function(box){'
             . 'var msg=box.querySelector("[data-gl-optin-msg]"),form=box.querySelector("form");'
