@@ -1,19 +1,18 @@
 <?php
 /**
- * glulando.de — BuilderRenderService v2.1 (03.07.2026)
+ * glulando.de — BuilderRenderService v2.2 (03.07.2026)
  *
  * Rendert Block-JSON aus builder_pages zu vollstaendigem HTML.
  * Server-seitig, kein JS-Framework, mobil-first, erbt Tenant-Branding.
- * Block-Typen: design, hero, text, bullets, image, video, cta, countdown,
- *              testimonial, pricing, faq, optin, divider
+ * Block-Typen: design, hero, text, bullets, split, image, video, cta,
+ *              countdown, testimonial, pricing, faq, optin, divider
+ * v2.2: split-Block — zweispaltiges Layout (Media links, Aufzaehlung rechts,
+ *       optional CTA darunter). Desktop 2-spaltig (>=720px), mobil untereinander
+ *       (Media zuerst). Media = Bild ODER Video (gleiche Embed/Facade-Logik).
  * v2.1: bg_color-Card — Content-Card wird bei freier Hex-Farbe neutral
- *       abgedunkelt (rgba schwarz/weiss statt fixem Dunkelblau), damit die
- *       Wunschfarbe durchscheint. Behebt "Card ist dunkellila statt lila".
- * v2.0: design.bg_color (#rrggbb) — freie Seiten-Hintergrundfarbe. Gewinnt
- *       ueber bg-Preset. Dunkelheit wird automatisch aus der Luminanz
- *       erkannt (dunkle Farbe -> gl-bp-dark, helle Texte).
- * v1.9: VSL Delayed Reveal — video.reveal_at ("m:ss"): Bloecke unter Video
- *       versteckt bis Zeitpunkt erreicht. localStorage merkt Reveal.
+ *       abgedunkelt (rgba schwarz/weiss statt fixem Dunkelblau).
+ * v2.0: design.bg_color (#rrggbb) — freie Seiten-Hintergrundfarbe.
+ * v1.9: VSL Delayed Reveal — video.reveal_at ("m:ss").
  * v1.8: bg:"dark" wirkt wirklich dunkel — gl-bp-dark Body-Klasse.
  * v1.7: VSL-Facade (preview_src loop / YouTube-Thumbnail + Play-Button).
  * v1.6: video() normalisiert URLs zu Embed-URLs (YouTube/Vimeo/Wistia/Bunny).
@@ -158,6 +157,7 @@ class BuilderRenderService
             'hero'        => $this->hero($p),
             'text'        => '<section class="gl-bp-s"><div class="gl-bp-text">' . nl2br($this->e($p['content'] ?? '')) . '</div></section>',
             'bullets'     => $this->bullets($p),
+            'split'       => $this->split($p),
             'image'       => $this->image($p),
             'video'       => $this->video($p),
             'cta'         => $this->cta($p),
@@ -178,6 +178,7 @@ class BuilderRenderService
         $h = $has
             ? '<section class="gl-bp-hero gl-bp-hero-img" style="background-image:url(\'' . $this->url($img) . '\')"><div class="gl-bp-hero-in">'
             : '<section class="gl-bp-hero">';
+        if (!empty($p['preheadline'])) $h .= '<div class="gl-bp-pre">' . $this->e($p['preheadline']) . '</div>';
         $h .= '<h1>' . $this->e($p['headline'] ?? '') . '</h1>';
         if (!empty($p['subheadline'])) $h .= '<p>' . $this->e($p['subheadline']) . '</p>';
         if (!empty($p['cta_text'])) {
@@ -187,22 +188,60 @@ class BuilderRenderService
         return $h . ($has ? '</div>' : '') . '</section>';
     }
 
+    /**
+     * v2.2: split — Media (Bild oder Video) + Aufzaehlung nebeneinander (Desktop),
+     * untereinander (mobil). Optionaler CTA-Button unter der Aufzaehlung.
+     * props: media_type ("image"|"video"), image_src/image_alt ODER
+     *        video_src/preview_src, headline, items[], cta_text, cta_url,
+     *        reverse (Media rechts statt links).
+     */
+    private function split(array $p): string
+    {
+        $mtype = mb_strtolower(trim((string)($p['media_type'] ?? '')));
+        $mediaHtml = '';
+        if ($mtype === 'video') {
+            $mediaHtml = $this->mediaVideo(
+                (string)($p['video_src'] ?? ''),
+                (string)($p['preview_src'] ?? '')
+            );
+        } else {
+            $src = $this->url($p['image_src'] ?? '');
+            if ($src !== '#') {
+                $mediaHtml = '<img class="gl-bp-simg" src="' . $src
+                    . '" alt="' . $this->e($p['image_alt'] ?? '') . '" loading="lazy">';
+            }
+        }
+
+        $items = is_array($p['items'] ?? null) ? $p['items'] : [];
+        $right = '';
+        if (!empty($p['headline'])) $right .= '<h2 class="gl-bp-sh">' . $this->e($p['headline']) . '</h2>';
+        if ($items) {
+            $right .= '<ul class="gl-bp-bullets">';
+            foreach (array_slice($items, 0, 12) as $it) {
+                $right .= '<li><span class="gl-bp-check">&#10003;</span>' . $this->e(is_string($it) ? $it : '') . '</li>';
+            }
+            $right .= '</ul>';
+        }
+        if (!empty($p['cta_text'])) {
+            $right .= '<a class="gl-bp-btn gl-bp-sbtn" href="' . $this->url($p['cta_url'] ?? '')
+                . '" data-gl-cta>' . $this->e($p['cta_text']) . '</a>';
+        }
+
+        if ($mediaHtml === '' && trim($right) === '') return '';
+
+        $rev = $this->truthy($p['reverse'] ?? false) ? ' gl-bp-split-rev' : '';
+        return '<section class="gl-bp-s"><div class="gl-bp-split' . $rev . '">'
+            . '<div class="gl-bp-split-m">' . $mediaHtml . '</div>'
+            . '<div class="gl-bp-split-c">' . $right . '</div>'
+            . '</div></section>';
+    }
+
     private function image(array $p): string
     {
         $src = $this->url($p['src'] ?? '');
         if ($src === '#') return '';
         return '<section class="gl-bp-s"><img class="gl-bp-img" src="' . $src
             . '" alt="' . $this->e($p['alt'] ?? '') . '" loading="lazy"></section>';
-    }
-
-    private function bullets(array $p): string
-    {
-        $items = is_array($p['items'] ?? null) ? $p['items'] : [];
-        $h = '<section class="gl-bp-s"><ul class="gl-bp-bullets">';
-        foreach (array_slice($items, 0, 12) as $it) {
-            $h .= '<li><span class="gl-bp-check">&#10003;</span>' . $this->e(is_string($it) ? $it : '') . '</li>';
-        }
-        return $h . '</ul></section>';
     }
 
     private function videoEmbedUrl(string $u): ?string
@@ -238,44 +277,64 @@ class BuilderRenderService
         return $embed . $sep . $val;
     }
 
-    private function video(array $p): string
+    /**
+     * v2.2: Wiederverwendbares Video-Markup (Facade/Embed) OHNE section-Wrapper.
+     * Genutzt von video() und split().
+     */
+    private function mediaVideo(string $raw, string $prev = ''): string
     {
-        $raw = trim((string)($p['src'] ?? ''));
+        $raw = trim($raw);
         if ($raw === '' || $this->url($raw) === '#') return '';
 
-        $embed = $this->videoEmbedUrl($raw);
-        $prev  = trim((string)($p['preview_src'] ?? ''));
+        $embed   = $this->videoEmbedUrl($raw);
+        $prev    = trim($prev);
         $hasPrev = $prev !== '' && $this->url($prev) !== '#';
 
         $target = $this->e($embed !== null ? $this->autoplayUrl($embed) : $raw);
         $vty    = $embed !== null ? 'iframe' : 'video';
 
         if ($hasPrev) {
-            return '<section class="gl-bp-s"><div class="gl-bp-vwrap gl-bp-vfx" data-gl-vfx '
+            return '<div class="gl-bp-vwrap gl-bp-vfx" data-gl-vfx '
                 . 'data-gl-vsrc="' . $target . '" data-gl-vty="' . $vty . '" '
                 . 'role="button" tabindex="0" aria-label="Video abspielen">'
                 . '<video class="gl-bp-vprev" src="' . $this->url($prev) . '" muted loop autoplay playsinline preload="metadata"></video>'
                 . '<span class="gl-bp-play" aria-hidden="true"><span></span></span>'
-                . '</div></section>';
+                . '</div>';
         }
 
         $yid = $this->youtubeId($raw);
         if ($yid !== null) {
-            return '<section class="gl-bp-s"><div class="gl-bp-vwrap gl-bp-vfx" data-gl-vfx '
+            return '<div class="gl-bp-vwrap gl-bp-vfx" data-gl-vfx '
                 . 'data-gl-vsrc="' . $target . '" data-gl-vty="iframe" '
                 . 'role="button" tabindex="0" aria-label="Video abspielen">'
                 . '<img class="gl-bp-vprev" src="https://i.ytimg.com/vi/' . $this->e($yid) . '/hqdefault.jpg" alt="" loading="lazy">'
                 . '<span class="gl-bp-play" aria-hidden="true"><span></span></span>'
-                . '</div></section>';
+                . '</div>';
         }
 
         if ($embed !== null) {
-            return '<section class="gl-bp-s"><div class="gl-bp-vwrap"><iframe src="' . $this->e($embed)
+            return '<div class="gl-bp-vwrap"><iframe src="' . $this->e($embed)
                 . '" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen '
-                . 'loading="lazy" title="Video"></iframe></div></section>';
+                . 'loading="lazy" title="Video"></iframe></div>';
         }
-        return '<section class="gl-bp-s"><video class="gl-bp-video" src="' . $this->url($raw)
-            . '" controls playsinline preload="metadata"></video></section>';
+        return '<video class="gl-bp-video" src="' . $this->url($raw)
+            . '" controls playsinline preload="metadata"></video>';
+    }
+
+    private function bullets(array $p): string
+    {
+        $items = is_array($p['items'] ?? null) ? $p['items'] : [];
+        $h = '<section class="gl-bp-s"><ul class="gl-bp-bullets">';
+        foreach (array_slice($items, 0, 12) as $it) {
+            $h .= '<li><span class="gl-bp-check">&#10003;</span>' . $this->e(is_string($it) ? $it : '') . '</li>';
+        }
+        return $h . '</ul></section>';
+    }
+
+    private function video(array $p): string
+    {
+        $m = $this->mediaVideo((string)($p['src'] ?? ''), (string)($p['preview_src'] ?? ''));
+        return $m === '' ? '' : '<section class="gl-bp-s">' . $m . '</section>';
     }
 
     private function cta(array $p): string
@@ -425,12 +484,14 @@ class BuilderRenderService
             . '.gl-bp-card{background:rgba(255,255,255,.94);backdrop-filter:blur(8px);border-radius:22px;margin:16px auto;padding:8px 20px 24px;box-shadow:0 14px 50px rgba(15,23,42,.14)}'
             . '.gl-bp-s{padding:24px 0}'
             . '.gl-bp-hero{padding:56px 0 32px;text-align:center}'
+            . '.gl-bp-pre{font-size:14px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:' . $c . ';margin-bottom:10px}'
             . '.gl-bp-hero h1{font-size:clamp(28px,6vw,42px);font-weight:800;line-height:1.15;margin-bottom:14px}'
             . '.gl-bp-hero p{font-size:18px;color:#64748b;margin-bottom:24px}'
             . '.gl-bp-hero-img{background-size:cover;background-position:center;border-radius:18px;overflow:hidden;padding:0;margin-top:16px;position:relative}'
             . '.gl-bp-hero-img .gl-bp-hero-in{background:linear-gradient(rgba(15,23,42,.62),rgba(15,23,42,.62));padding:64px 22px 44px}'
             . '.gl-bp-hero-img h1{color:#fff}'
             . '.gl-bp-hero-img p{color:#e2e8f0}'
+            . '.gl-bp-hero-img .gl-bp-pre{color:#fff}'
             . '.gl-bp-btn{display:inline-block;background:' . $c . ';color:#fff;padding:15px 32px;border-radius:12px;text-decoration:none;font-weight:700;font-size:16px;border:none;cursor:pointer;box-shadow:0 4px 14px ' . $c . '40;transition:transform .15s}'
             . '.gl-bp-btn:active{transform:scale(.97)}'
             . '.gl-bp-text{font-size:17px}'
@@ -438,6 +499,12 @@ class BuilderRenderService
             . '.gl-bp-bullets li{display:flex;gap:12px;align-items:flex-start;font-size:17px;padding:8px 0}'
             . '.gl-bp-check{color:' . $c . ';font-weight:800;flex-shrink:0}'
             . '.gl-bp-img{width:100%;border-radius:14px;display:block}'
+            . '.gl-bp-split{display:flex;flex-direction:column;gap:22px;align-items:center}'
+            . '.gl-bp-split-m{width:100%}'
+            . '.gl-bp-split-c{width:100%}'
+            . '.gl-bp-sh{font-size:clamp(20px,5vw,26px);font-weight:800;line-height:1.2;margin-bottom:14px}'
+            . '.gl-bp-simg{width:100%;border-radius:14px;display:block}'
+            . '.gl-bp-sbtn{margin-top:18px}'
             . '.gl-bp-vwrap{position:relative;padding-top:56.25%;border-radius:14px;overflow:hidden;background:#000}'
             . '.gl-bp-vwrap iframe{position:absolute;inset:0;width:100%;height:100%;border:0}'
             . '.gl-bp-video{width:100%;border-radius:14px;display:block;background:#000}'
@@ -479,7 +546,6 @@ class BuilderRenderService
             . '.gl-bp-foot a{color:#64748b;text-decoration:none}'
             . 'body.gl-bp-dark{color:#e2e8f0}'
             . '.gl-bp-dark .gl-bp-card{background:rgba(15,23,42,.82);box-shadow:0 14px 50px rgba(0,0,0,.5)}'
-            // v2.1: bei freier Wunschfarbe die Card neutral abdunkeln/aufhellen statt Dunkelblau
             . '.gl-bp-bgc.gl-bp-dark .gl-bp-card{background:rgba(0,0,0,.24)}'
             . '.gl-bp-bgc:not(.gl-bp-dark) .gl-bp-card{background:rgba(255,255,255,.55)}'
             . '.gl-bp-dark .gl-bp-hero p{color:#94a3b8}'
@@ -496,7 +562,11 @@ class BuilderRenderService
             . '.gl-bp-aprep{opacity:0;transform:translateY(18px);transition:opacity .6s ease,transform .6s ease}'
             . '.gl-bp-aprep.gl-in{opacity:1;transform:none}'
             . '@media(prefers-reduced-motion:reduce){.gl-bp-aprep{opacity:1;transform:none;transition:none}}'
-            . '@media(min-width:720px){.gl-bp-hero{padding:80px 0 40px}.gl-bp-hero-img{padding:0}}';
+            . '@media(min-width:720px){.gl-bp-hero{padding:80px 0 40px}.gl-bp-hero-img{padding:0}'
+            . '.gl-bp-split{flex-direction:row;align-items:center;gap:36px}'
+            . '.gl-bp-split-m,.gl-bp-split-c{width:50%}'
+            . '.gl-bp-split-rev{flex-direction:row-reverse}'
+            . '}';
     }
 
     private function js(): string
