@@ -1,11 +1,14 @@
 <?php
 /**
- * glulando.de — BuilderRenderService v1.2 (02.07.2026)
+ * glulando.de — BuilderRenderService v1.3 (03.07.2026)
  *
  * Rendert Block-JSON aus builder_pages zu vollstaendigem HTML.
  * Server-seitig, kein JS-Framework, mobil-first, erbt Tenant-Branding.
  * Block-Typen: design, hero, text, bullets, image, video, cta, countdown,
  *              testimonial, pricing, faq, optin, divider
+ * v1.3: optin.raw_html — externer Autoresponder-Code (Quentn/KlickTipp/
+ *       ActiveCampaign etc.) wird 1:1 eingebettet (Admin-only Eingabe, bewusst
+ *       nicht escaped). Wenn gefuellt, ersetzt es das Standard-Optin-Formular.
  * v1.2: + design-Block (Seiten-Design): bg-Preset (light/gradient/dark/warm/
  *       cool), bg_image (KI-generierbar via bg_prompt), animate (Scroll-
  *       Fade-in via IntersectionObserver, no-JS-sicher, reduced-motion-safe).
@@ -204,7 +207,17 @@ class BuilderRenderService
 
     private function optin(array $p): string
     {
-        // v1.1: Postet auf Optin-Endpoint (Lead-Speicherung + Webhook + Redirect).
+        // v1.3: Wenn raw_html gefuellt -> externen Autoresponder-Code 1:1 einbetten.
+        // Admin-only Eingabe (Builder-Editor), daher bewusst NICHT escaped.
+        $raw = trim((string)($p['raw_html'] ?? ''));
+        if ($raw !== '') {
+            return '<section class="gl-bp-s gl-bp-center"><div class="gl-bp-optin gl-bp-optin-raw">'
+                . (!empty($p['headline']) ? '<h2>' . $this->e($p['headline']) . '</h2>' : '')
+                . '<div class="gl-bp-raw-embed">' . $raw . '</div>'
+                . '</div></section>';
+        }
+
+        // v1.1: Standard-Formular postet auf Optin-Endpoint (Lead + Webhook + Redirect).
         // Im Preview (pageId=0) bleibt das Formular ohne Ziel.
         $action = $this->pageId > 0 ? '/api/v1/builder/optin/' . $this->pageId : '#';
         return '<section class="gl-bp-s gl-bp-center"><div class="gl-bp-optin" data-gl-optin>'
@@ -289,6 +302,10 @@ class BuilderRenderService
             . '.gl-bp-optin-msg.err{background:#fef2f2;color:#b91c1c}'
             . '.gl-bp-form{display:flex;flex-direction:column;gap:12px;max-width:380px;margin:0 auto}'
             . '.gl-bp-form input{padding:14px 16px;border:1px solid #cbd5e1;border-radius:10px;font-size:16px;width:100%}'
+            // RAW-Embed (externer Autoresponder): responsive, bricht nicht aus Container aus
+            . '.gl-bp-raw-embed{max-width:100%;overflow-x:auto;text-align:left}'
+            . '.gl-bp-raw-embed img,.gl-bp-raw-embed iframe{max-width:100%}'
+            . '.gl-bp-raw-embed input,.gl-bp-raw-embed textarea,.gl-bp-raw-embed select{max-width:100%}'
             . '.gl-bp-div{border:0;border-top:1px solid #e2e8f0;margin:16px 0}'
             . '.gl-bp-foot{text-align:center;padding:32px 20px 40px;font-size:12px;color:#94a3b8;display:flex;gap:10px;justify-content:center}'
             . '.gl-bp-foot a{color:#64748b;text-decoration:none}'
