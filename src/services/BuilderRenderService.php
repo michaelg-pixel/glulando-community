@@ -1,33 +1,24 @@
 <?php
 /**
- * glulando.de — BuilderRenderService v2.0 (03.07.2026)
+ * glulando.de — BuilderRenderService v2.1 (03.07.2026)
  *
  * Rendert Block-JSON aus builder_pages zu vollstaendigem HTML.
  * Server-seitig, kein JS-Framework, mobil-first, erbt Tenant-Branding.
  * Block-Typen: design, hero, text, bullets, image, video, cta, countdown,
  *              testimonial, pricing, faq, optin, divider
+ * v2.1: bg_color-Card — Content-Card wird bei freier Hex-Farbe neutral
+ *       abgedunkelt (rgba schwarz/weiss statt fixem Dunkelblau), damit die
+ *       Wunschfarbe durchscheint. Behebt "Card ist dunkellila statt lila".
  * v2.0: design.bg_color (#rrggbb) — freie Seiten-Hintergrundfarbe. Gewinnt
  *       ueber bg-Preset. Dunkelheit wird automatisch aus der Luminanz
- *       erkannt (dunkle Farbe -> gl-bp-dark, helle Texte). Behebt
- *       "KI kann Hintergrund nicht auf beliebige Farbe aendern".
- * v1.9: VSL Delayed Reveal — video.reveal_at ("m:ss"): alle Bloecke UNTER
- *       dem Video sind versteckt, bis der Zeitpunkt im Video erreicht ist.
- *       Timer startet beim Video-Start (Facade-Klick / native play).
- *       Direkter Embed ohne Facade: Fallback = Timer ab Seitenaufruf.
- *       localStorage merkt sich den Reveal je Besucher (kein Re-Warten).
- * v1.8: bg:"dark" wirkt jetzt WIRKLICH dunkel — gl-bp-dark Body-Klasse,
- *       Content-Card dunkel (statt weiss), helle Textfarben fuer alle
- *       Bloecke. Behebt "dunkler Hintergrund wird nicht erstellt".
- * v1.7.1: Fix Doppel-Escaping der Facade-Target-URL + Doppel-Start-Guard
- *         (Klick + Enter) im Facade-JS.
- * v1.7: VSL-Facade — video.preview_src (kurzes MP4) laeuft stumm in Schleife
- *       mit pulsierendem Play-Button; Klick startet das echte Video mit
- *       Autoplay. YouTube ohne preview_src: Thumbnail-Facade + Play-Button.
- * v1.6: video() normalisiert URLs zu Embed-URLs — YouTube (watch/shorts/
- *       youtu.be/embed), Vimeo, Wistia, Bunny (iframe.mediadelivery.net).
- *       Direkte MP4/WebM (z.B. Bunny b-cdn.net) -> natives <video>.
- * v1.5: countdown mit 3 Modi — fixed / evergreen / redirect.
- * v1.4: optin_raw_html (Page-Feld) — externer Autoresponder-Code.
+ *       erkannt (dunkle Farbe -> gl-bp-dark, helle Texte).
+ * v1.9: VSL Delayed Reveal — video.reveal_at ("m:ss"): Bloecke unter Video
+ *       versteckt bis Zeitpunkt erreicht. localStorage merkt Reveal.
+ * v1.8: bg:"dark" wirkt wirklich dunkel — gl-bp-dark Body-Klasse.
+ * v1.7: VSL-Facade (preview_src loop / YouTube-Thumbnail + Play-Button).
+ * v1.6: video() normalisiert URLs zu Embed-URLs (YouTube/Vimeo/Wistia/Bunny).
+ * v1.5: countdown 3 Modi (fixed/evergreen/redirect).
+ * v1.4: optin_raw_html (externer Autoresponder-Code).
  * v1.2: design-Block (bg-Preset, bg_image, animate) + hero.image.
  * v1.1: Optin-Form + tracking_code + ?optin=ok|err-Feedback.
  */
@@ -83,10 +74,16 @@ class BuilderRenderService
         return (0.299 * $r + 0.587 * $g + 0.114 * $b) < 140;
     }
 
+    /** Ist eine freie bg_color gesetzt? */
+    private function bgColorHex(): string
+    {
+        return $this->hexColor($this->design['bg_color'] ?? '');
+    }
+
     /** v1.8/v2.0: Dunkel? (dunkle bg_color ODER Preset dark) */
     private function isDark(): bool
     {
-        $hex = $this->hexColor($this->design['bg_color'] ?? '');
+        $hex = $this->bgColorHex();
         if ($hex !== '') return $this->hexIsDark($hex);
         return mb_strtolower(trim((string)($this->design['bg'] ?? ''))) === 'dark';
     }
@@ -105,7 +102,6 @@ class BuilderRenderService
 
     public function render(array $page, array $blocks): string
     {
-        // design-Block extrahieren (erster gewinnt), nicht als Section rendern
         $this->design = [];
         foreach ($blocks as $b) {
             if (is_array($b) && ($b['type'] ?? '') === 'design') {
@@ -114,15 +110,12 @@ class BuilderRenderService
             }
         }
 
-        // Page-Feld: externer Autoresponder-Formular-Code (Seiten-Einstellungen)
         $this->optinRaw = trim((string)($page['optin_raw_html'] ?? ''));
 
         $title = $this->e($page['meta_title'] ?: $page['title']);
         $desc  = $this->e($page['meta_description'] ?? '');
         $track = trim((string)($page['tracking_code'] ?? ''));
 
-        // v1.9: Delayed Reveal — erster Video-Block mit reveal_at oeffnet einen
-        // versteckten Wrapper um alle NACHFOLGENDEN Bloecke.
         $body = '';
         $revealOpen = false;
         foreach ($blocks as $b) {
@@ -143,7 +136,8 @@ class BuilderRenderService
 
         $animate  = $this->truthy($this->design['animate'] ?? false);
         $bodyCls  = 'gl-bp-page' . ($animate ? ' gl-bp-animate' : '')
-            . ($this->isDark() ? ' gl-bp-dark' : '');
+            . ($this->isDark() ? ' gl-bp-dark' : '')
+            . ($this->bgColorHex() !== '' ? ' gl-bp-bgc' : '');
         $hasTheme = ($this->bgCss() !== '');
 
         return '<!doctype html><html lang="de"><head><meta charset="utf-8">'
@@ -211,12 +205,6 @@ class BuilderRenderService
         return $h . '</ul></section>';
     }
 
-    /**
-     * v1.6: Video-URL -> Embed-URL normalisieren.
-     * Unterstuetzt: YouTube (watch / shorts / youtu.be / embed),
-     * Vimeo, Wistia, Bunny Stream (iframe.mediadelivery.net).
-     * null = kein bekannter Embed-Provider (-> natives <video>).
-     */
     private function videoEmbedUrl(string $u): ?string
     {
         if (preg_match('#(?:youtube(?:-nocookie)?\.com/(?:watch\?[^\s"\']*?v=|shorts/|embed/|live/)|youtu\.be/)([A-Za-z0-9_-]{6,20})#i', $u, $m)) {
@@ -235,7 +223,6 @@ class BuilderRenderService
         return null;
     }
 
-    /** YouTube-Video-ID extrahieren (fuer Thumbnail-Facade). */
     private function youtubeId(string $u): ?string
     {
         if (preg_match('#(?:youtube(?:-nocookie)?\.com/(?:watch\?[^\s"\']*?v=|shorts/|embed/|live/)|youtu\.be/)([A-Za-z0-9_-]{6,20})#i', $u, $m)) {
@@ -244,7 +231,6 @@ class BuilderRenderService
         return null;
     }
 
-    /** Embed-URL + Autoplay-Parameter (Bunny nutzt true statt 1). */
     private function autoplayUrl(string $embed): string
     {
         $sep = (strpos($embed, '?') !== false) ? '&' : '?';
@@ -252,13 +238,6 @@ class BuilderRenderService
         return $embed . $sep . $val;
     }
 
-    /**
-     * v1.7: VSL-Facade.
-     *  - preview_src gesetzt (kurzes MP4): laeuft stumm in Schleife + Play-Button.
-     *  - sonst YouTube: Thumbnail-Facade + Play-Button (kein iframe bis Klick).
-     *  - sonst: direkter Embed / natives Video (wie v1.6).
-     * Klick (js()): iframe/Video mit Autoplay wird eingesetzt.
-     */
     private function video(array $p): string
     {
         $raw = trim((string)($p['src'] ?? ''));
@@ -268,8 +247,6 @@ class BuilderRenderService
         $prev  = trim((string)($p['preview_src'] ?? ''));
         $hasPrev = $prev !== '' && $this->url($prev) !== '#';
 
-        // Ziel bei Klick: Embed mit Autoplay oder natives Video (JS setzt autoplay).
-        // $raw ist oben via url() validiert (http(s)/relativ); genau EINMAL escapen.
         $target = $this->e($embed !== null ? $this->autoplayUrl($embed) : $raw);
         $vty    = $embed !== null ? 'iframe' : 'video';
 
@@ -297,7 +274,6 @@ class BuilderRenderService
                 . '" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen '
                 . 'loading="lazy" title="Video"></iframe></div></section>';
         }
-        // Direktes Video (MP4/WebM, z.B. Bunny CDN vz-xxx.b-cdn.net)
         return '<section class="gl-bp-s"><video class="gl-bp-video" src="' . $this->url($raw)
             . '" controls playsinline preload="metadata"></video></section>';
     }
@@ -312,13 +288,6 @@ class BuilderRenderService
         return $h . '</section>';
     }
 
-    /**
-     * v1.5: 3 Modi via data-Attribute; die Logik laeuft clientseitig (js()):
-     *  - fixed   : bis Enddatum (until). Danach ausgeblendet.
-     *  - evergreen: Dauer in Minuten (duration_min), pro Besucher via
-     *              localStorage; Reset bei geloeschten Cookies -> startet neu.
-     *  - redirect: Weiterleitung auf redirect_url bei Ablauf (an until gekoppelt).
-     */
     private function countdown(array $p): string
     {
         $mode  = mb_strtolower(trim((string)($p['mode'] ?? 'fixed')));
@@ -334,12 +303,11 @@ class BuilderRenderService
         } else {
             $until = strtotime((string)($p['until'] ?? ''));
             if (!$until) return '';
-            // fixed: nur zeigen wenn in Zukunft. redirect: immer rendern (JS leitet weiter).
             if ($mode === 'fixed' && $until < time()) return '';
             $attr .= ' data-gl-until="' . (int)$until . '"';
             if ($mode === 'redirect') {
                 $ru = $this->url($p['redirect_url'] ?? '');
-                if ($ru === '#') $mode = 'fixed'; // ohne Ziel -> wie fixed behandeln
+                if ($ru === '#') $mode = 'fixed';
                 else $attr .= ' data-gl-redirect="' . $ru . '"';
             }
         }
@@ -383,8 +351,6 @@ class BuilderRenderService
 
     private function optin(array $p): string
     {
-        // v1.4: Wenn Seiten-Einstellung optin_raw_html gesetzt -> externen
-        // Autoresponder-Code 1:1 einbetten (Admin-only Eingabe, nicht escaped).
         if ($this->optinRaw !== '') {
             return '<section class="gl-bp-s gl-bp-center"><div class="gl-bp-optin gl-bp-optin-raw">'
                 . (!empty($p['headline']) ? '<h2>' . $this->e($p['headline']) . '</h2>' : '')
@@ -392,7 +358,6 @@ class BuilderRenderService
                 . '</div></section>';
         }
 
-        // Standard-Formular postet auf Optin-Endpoint. Preview (pageId=0): kein Ziel.
         $action = $this->pageId > 0 ? '/api/v1/builder/optin/' . $this->pageId : '#';
         return '<section class="gl-bp-s gl-bp-center"><div class="gl-bp-optin" data-gl-optin>'
             . (!empty($p['headline']) ? '<h2>' . $this->e($p['headline']) . '</h2>' : '')
@@ -413,13 +378,11 @@ class BuilderRenderService
             . '<span>&middot;</span><a href="/legal/datenschutz">Datenschutz</a></footer>';
     }
 
-    /** Body-Hintergrund aus design-Block ('' = Standard light, keine Card). */
     private function bgCss(): string
     {
         $c = $this->color;
 
-        // v2.0: Freie Hex-Farbe hat Vorrang vor Preset. Leichter Verlauf fuer Tiefe.
-        $hex = $this->hexColor($this->design['bg_color'] ?? '');
+        $hex = $this->bgColorHex();
         if ($hex !== '') {
             $end = $this->hexIsDark($hex) ? $this->shade($hex, -18) : $this->shade($hex, 12);
             return 'background:linear-gradient(160deg,' . $hex . ',' . $end . ') fixed';
@@ -439,7 +402,6 @@ class BuilderRenderService
         };
     }
 
-    /** #rrggbb um $pct Prozent aufhellen (positiv) / abdunkeln (negativ). */
     private function shade(string $hex, int $pct): string
     {
         $r = hexdec(substr($hex, 1, 2));
@@ -517,6 +479,9 @@ class BuilderRenderService
             . '.gl-bp-foot a{color:#64748b;text-decoration:none}'
             . 'body.gl-bp-dark{color:#e2e8f0}'
             . '.gl-bp-dark .gl-bp-card{background:rgba(15,23,42,.82);box-shadow:0 14px 50px rgba(0,0,0,.5)}'
+            // v2.1: bei freier Wunschfarbe die Card neutral abdunkeln/aufhellen statt Dunkelblau
+            . '.gl-bp-bgc.gl-bp-dark .gl-bp-card{background:rgba(0,0,0,.24)}'
+            . '.gl-bp-bgc:not(.gl-bp-dark) .gl-bp-card{background:rgba(255,255,255,.55)}'
             . '.gl-bp-dark .gl-bp-hero p{color:#94a3b8}'
             . '.gl-bp-dark .gl-bp-quote{background:#1e293b;color:#e2e8f0}'
             . '.gl-bp-dark .gl-bp-quote footer{color:#94a3b8}'
