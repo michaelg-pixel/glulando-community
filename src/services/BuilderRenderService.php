@@ -1,11 +1,15 @@
 <?php
 /**
- * glulando.de — BuilderRenderService v1.5 (03.07.2026)
+ * glulando.de — BuilderRenderService v1.6 (03.07.2026)
  *
  * Rendert Block-JSON aus builder_pages zu vollstaendigem HTML.
  * Server-seitig, kein JS-Framework, mobil-first, erbt Tenant-Branding.
  * Block-Typen: design, hero, text, bullets, image, video, cta, countdown,
  *              testimonial, pricing, faq, optin, divider
+ * v1.6: video() normalisiert URLs zu Embed-URLs — YouTube (watch/shorts/
+ *       youtu.be/embed), Vimeo, Wistia, Bunny (iframe.mediadelivery.net).
+ *       Direkte MP4/WebM (z.B. Bunny b-cdn.net) -> natives <video>.
+ *       Behebt: YouTube-watch-Links wurden roh ins iframe gesetzt (blockiert).
  * v1.5: countdown mit 3 Modi — fixed (Enddatum), evergreen (Dauer, startet je
  *       Besucher via localStorage, Reset bei geloeschten Cookies), redirect
  *       (Weiterleitung auf URL bei Ablauf). Steuerung im Editor.
@@ -140,16 +144,42 @@ class BuilderRenderService
         return $h . '</ul></section>';
     }
 
+    /**
+     * v1.6: Video-URL -> Embed-URL normalisieren.
+     * Unterstuetzt: YouTube (watch / shorts / youtu.be / embed),
+     * Vimeo, Wistia, Bunny Stream (iframe.mediadelivery.net).
+     * null = kein bekannter Embed-Provider (-> natives <video>).
+     */
+    private function videoEmbedUrl(string $u): ?string
+    {
+        if (preg_match('#(?:youtube(?:-nocookie)?\.com/(?:watch\?[^\s"\']*?v=|shorts/|embed/|live/)|youtu\.be/)([A-Za-z0-9_-]{6,20})#i', $u, $m)) {
+            return 'https://www.youtube-nocookie.com/embed/' . $m[1] . '?rel=0';
+        }
+        if (preg_match('#player\.vimeo\.com/video/(\d+)#i', $u, $m)
+            || preg_match('#vimeo\.com/(?:video/)?(\d+)#i', $u, $m)) {
+            return 'https://player.vimeo.com/video/' . $m[1];
+        }
+        if (preg_match('#wistia\.(?:com|net)/(?:medias|embed/(?:iframe|medias))/([A-Za-z0-9]+)#i', $u, $m)) {
+            return 'https://fast.wistia.net/embed/iframe/' . $m[1];
+        }
+        if (preg_match('#iframe\.mediadelivery\.net/(?:embed|play)/(\d+)/([A-Za-z0-9-]+)#i', $u, $m)) {
+            return 'https://iframe.mediadelivery.net/embed/' . $m[1] . '/' . $m[2];
+        }
+        return null;
+    }
+
     private function video(array $p): string
     {
-        $src = $this->url($p['src'] ?? '');
-        if ($src === '#') return '';
-        // YouTube/Vimeo -> iframe, sonst natives Video
-        if (preg_match('#(youtube\.com|youtu\.be|vimeo\.com)#i', $src)) {
-            return '<section class="gl-bp-s"><div class="gl-bp-vwrap"><iframe src="' . $src
-                . '" allowfullscreen loading="lazy" title="Video"></iframe></div></section>';
+        $raw = trim((string)($p['src'] ?? ''));
+        if ($raw === '' || $this->url($raw) === '#') return '';
+        $embed = $this->videoEmbedUrl($raw);
+        if ($embed !== null) {
+            return '<section class="gl-bp-s"><div class="gl-bp-vwrap"><iframe src="' . $this->e($embed)
+                . '" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen '
+                . 'loading="lazy" title="Video"></iframe></div></section>';
         }
-        return '<section class="gl-bp-s"><video class="gl-bp-video" src="' . $src
+        // Direktes Video (MP4/WebM, z.B. Bunny CDN vz-xxx.b-cdn.net)
+        return '<section class="gl-bp-s"><video class="gl-bp-video" src="' . $this->url($raw)
             . '" controls playsinline preload="metadata"></video></section>';
     }
 
