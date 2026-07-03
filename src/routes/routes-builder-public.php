@@ -1,12 +1,13 @@
 <?php
 /**
- * glulando.de — Builder Public Routes v1.1 (02.07.2026)
+ * glulando.de — Builder Public Routes v1.2 (03.07.2026)
  *
  * Public Rendering der Builder-Pages auf Tenant-Subdomains:
  *   GET  /p/{slug}                    — gerenderte Seite (nur published)
  *   POST /api/v1/builder/track/{id}   — CTA-Klick-Zaehler (sendBeacon)
  *   POST /api/v1/builder/optin/{id}   — Optin-Submit (Lead + Webhook, v1.1)
  *
+ * v1.2: optin_raw_html an Renderer durchgereicht (externer Autoresponder-Code).
  * View-Zaehlung beim Rendern (best effort). Branding: primary_color
  * aus webapps. Kein Auth — Seiten sind oeffentliche Landingpages.
  */
@@ -28,7 +29,7 @@ return function ($router) {
         $db   = \Glulando\Core\Database::getInstance();
         $page = $db->queryOne(
             "SELECT p.id, p.title, p.blocks_json, p.meta_title, p.meta_description,
-                    p.tracking_code, w.primary_color
+                    p.tracking_code, p.optin_raw_html, w.primary_color
                FROM builder_pages p
                JOIN webapps w ON w.id = p.webapp_id
               WHERE p.slug = ? AND p.webapp_id = ? AND p.status = 'published'
@@ -55,6 +56,7 @@ return function ($router) {
             'meta_title'       => (string)($page->meta_title ?? ''),
             'meta_description' => (string)($page->meta_description ?? ''),
             'tracking_code'    => (string)($page->tracking_code ?? ''),
+            'optin_raw_html'   => (string)($page->optin_raw_html ?? ''),
         ], $blocks);
 
         header('Content-Type: text/html; charset=utf-8');
