@@ -1,12 +1,13 @@
 /**
- * glulando — Builder Settings & Leads Patch v1.0 (02.07.2026)
+ * glulando — Builder Settings & Leads Patch v1.1 (03.07.2026)
  *
  * Additiv zu admin-builder-editor.js / admin-builder-pages.js:
  *  - /admin/builder-editor: ⚙️-Button -> Sheet mit Autoresponder-Webhook,
- *    Redirect nach Optin, Tracking-Code (Meta-Pixel etc.)
- *    (PATCH /admin/builder/pages/{id})
+ *    Redirect nach Optin, RAW-Formular-Code (Autoresponder-HTML),
+ *    Tracking-Code (Meta-Pixel etc.) (PATCH /admin/builder/pages/{id})
  *  - /admin/builder: 📥 Leads-Button -> Sheet mit Leads-Liste (max 200)
  *    + CSV-Download (client-seitig aus geladenen Leads)
+ * v1.1: RAW-Formular-Code (optin_raw_html) im Einstellungen-Sheet.
  * Mobil-first, Poll-basiertes Injizieren wie andere Builder-Patches.
  */
 (function () {
@@ -56,6 +57,9 @@
             '<div class="form-group"><label class="form-label">📧 Autoresponder-Webhook-URL</label>' +
             '<input class="form-input" id="bse-webhook" maxlength="500" placeholder="https://… (Quentn, Klick-Tipp, Zapier)" value="' + esc(p.webhook_url) + '">' +
             '<p class="text-xs text-muted" style="margin:5px 0 0">Jeder Optin-Lead wird als JSON (name, email) an diese URL gesendet.</p></div>' +
+            '<div class="form-group"><label class="form-label">📋 RAW-Formular-Code (optional)</label>' +
+            '<textarea class="form-textarea" id="bse-raw" rows="5" maxlength="20000" placeholder="&lt;form&gt;…&lt;/form&gt; — HTML-Formular deines Autoresponders (Quentn, KlickTipp, ActiveCampaign …)" style="font-family:monospace;font-size:12px">' + esc(p.optin_raw_html) + '</textarea>' +
+            '<p class="text-xs text-muted" style="margin:5px 0 0">Wenn gefüllt, ersetzt dieser Code das Standard-Opt-in-Formular auf der Seite.</p></div>' +
             '<div class="form-group"><label class="form-label">➡️ Redirect nach Optin (optional)</label>' +
             '<input class="form-input" id="bse-redirect" maxlength="500" placeholder="Leer = nächste Funnel-Seite / Danke-Meldung" value="' + esc(p.optin_redirect_url) + '">' +
             '</div>' +
@@ -69,6 +73,7 @@
                     btn.disabled = true; btn.textContent = 'Speichere…';
                     var r = await API.patch('/admin/builder/pages/' + id, {
                         webhook_url: s.querySelector('#bse-webhook').value.trim(),
+                        optin_raw_html: s.querySelector('#bse-raw').value.trim(),
                         optin_redirect_url: s.querySelector('#bse-redirect').value.trim(),
                         tracking_code: s.querySelector('#bse-track').value.trim(),
                     });
