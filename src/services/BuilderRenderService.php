@@ -1,21 +1,17 @@
 <?php
 /**
- * glulando.de — BuilderRenderService v1.3 (03.07.2026)
+ * glulando.de — BuilderRenderService v1.4 (03.07.2026)
  *
  * Rendert Block-JSON aus builder_pages zu vollstaendigem HTML.
  * Server-seitig, kein JS-Framework, mobil-first, erbt Tenant-Branding.
  * Block-Typen: design, hero, text, bullets, image, video, cta, countdown,
  *              testimonial, pricing, faq, optin, divider
- * v1.3: optin.raw_html — externer Autoresponder-Code (Quentn/KlickTipp/
- *       ActiveCampaign etc.) wird 1:1 eingebettet (Admin-only Eingabe, bewusst
- *       nicht escaped). Wenn gefuellt, ersetzt es das Standard-Optin-Formular.
- * v1.2: + design-Block (Seiten-Design): bg-Preset (light/gradient/dark/warm/
- *       cool), bg_image (KI-generierbar via bg_prompt), animate (Scroll-
- *       Fade-in via IntersectionObserver, no-JS-sicher, reduced-motion-safe).
- *       + hero.image: Hintergrundbild mit Overlay (moderner Look).
+ * v1.4: optin_raw_html (Page-Feld, Seiten-Einstellungen) — externer
+ *       Autoresponder-Formular-Code ersetzt Standard-Optin, wenn gesetzt.
+ * v1.2: + design-Block (bg-Preset, bg_image via bg_prompt, animate).
+ *       + hero.image (Hintergrundbild mit Overlay).
  * v1.1: Optin-Form postet auf /api/v1/builder/optin/{pageId} (+Honeypot),
- *       tracking_code (Page) wird in <head> injiziert,
- *       ?optin=ok|err -> Feedback-Banner statt/über Formular.
+ *       tracking_code -> <head>, ?optin=ok|err -> Feedback-Banner.
  */
 
 namespace Glulando\Services;
@@ -25,6 +21,7 @@ class BuilderRenderService
     private string $color;
     private int $pageId;
     private array $design = [];
+    private string $optinRaw = '';
 
     public function __construct(string $primaryColor = '#10B981', int $pageId = 0)
     {
@@ -62,6 +59,9 @@ class BuilderRenderService
                 break;
             }
         }
+
+        // Page-Feld: externer Autoresponder-Formular-Code (Seiten-Einstellungen)
+        $this->optinRaw = trim((string)($page['optin_raw_html'] ?? ''));
 
         $title = $this->e($page['meta_title'] ?: $page['title']);
         $desc  = $this->e($page['meta_description'] ?? '');
@@ -207,18 +207,16 @@ class BuilderRenderService
 
     private function optin(array $p): string
     {
-        // v1.3: Wenn raw_html gefuellt -> externen Autoresponder-Code 1:1 einbetten.
-        // Admin-only Eingabe (Builder-Editor), daher bewusst NICHT escaped.
-        $raw = trim((string)($p['raw_html'] ?? ''));
-        if ($raw !== '') {
+        // v1.4: Wenn Seiten-Einstellung optin_raw_html gesetzt -> externen
+        // Autoresponder-Code 1:1 einbetten (Admin-only Eingabe, nicht escaped).
+        if ($this->optinRaw !== '') {
             return '<section class="gl-bp-s gl-bp-center"><div class="gl-bp-optin gl-bp-optin-raw">'
                 . (!empty($p['headline']) ? '<h2>' . $this->e($p['headline']) . '</h2>' : '')
-                . '<div class="gl-bp-raw-embed">' . $raw . '</div>'
+                . '<div class="gl-bp-raw-embed">' . $this->optinRaw . '</div>'
                 . '</div></section>';
         }
 
-        // v1.1: Standard-Formular postet auf Optin-Endpoint (Lead + Webhook + Redirect).
-        // Im Preview (pageId=0) bleibt das Formular ohne Ziel.
+        // Standard-Formular postet auf Optin-Endpoint. Preview (pageId=0): kein Ziel.
         $action = $this->pageId > 0 ? '/api/v1/builder/optin/' . $this->pageId : '#';
         return '<section class="gl-bp-s gl-bp-center"><div class="gl-bp-optin" data-gl-optin>'
             . (!empty($p['headline']) ? '<h2>' . $this->e($p['headline']) . '</h2>' : '')
