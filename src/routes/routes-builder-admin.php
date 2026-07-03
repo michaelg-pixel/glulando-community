@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Builder Admin Routes v1.5 (03.07.2026)
+ * glulando.de — Builder Admin Routes v1.6 (03.07.2026)
  *
  * KI-Funnel/Page-Builder — Admin-CRUD + KI (tenant-scoped).
  *   GET    /api/v1/admin/builder/pages
@@ -10,6 +10,7 @@
  *   DELETE /api/v1/admin/builder/pages/{id}
  *   POST   /api/v1/admin/builder/ai/generate             (v1.1)
  *   POST   /api/v1/admin/builder/ai/edit-block           (v1.1)
+ *   POST   /api/v1/admin/builder/ai/edit-page            (v1.6, ganze Seite)
  *   POST   /api/v1/admin/builder/ai/generate-funnel      (v1.2)
  *   POST   /api/v1/admin/builder/preview                 (v1.2, Live-Vorschau)
  *   GET    /api/v1/admin/builder/leads                   (v1.3)
@@ -23,6 +24,7 @@
 
 use Glulando\Controllers\BuilderPageController;
 use Glulando\Controllers\BuilderAiController;
+use Glulando\Controllers\BuilderPageAiController;
 use Glulando\Controllers\BuilderFunnelAiController;
 use Glulando\Controllers\BuilderImageAiController;
 use Glulando\Controllers\BuilderVisionAiController;
@@ -35,6 +37,7 @@ return function ($router) {
         // Statisch zuerst (Regel: vor Wildcards)
         $r->post('/builder/ai/generate',            [BuilderAiController::class, 'generate']);
         $r->post('/builder/ai/edit-block',          [BuilderAiController::class, 'editBlock']);
+        $r->post('/builder/ai/edit-page',           [BuilderPageAiController::class, 'editPage']);
         $r->post('/builder/ai/generate-funnel',     [BuilderFunnelAiController::class, 'generateFunnel']);
         $r->post('/builder/ai/generate-image',      [BuilderImageAiController::class, 'generateImage']);
         $r->post('/builder/ai/generate-from-image', [BuilderVisionAiController::class, 'generateFromImage']);
