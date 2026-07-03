@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — BuilderPageAiController v1.0 (03.07.2026)
+ * glulando.de — BuilderPageAiController v1.1 (03.07.2026)
  *
  * KI-Bearbeitung der GANZEN Seite in einer Anweisung (z.B. "Texte
  * emotionaler UND Hintergrund dunkel").
@@ -8,6 +8,9 @@
  *
  * Eigene Klasse (additiv), damit BuilderAiController unangetastet bleibt.
  * Gleiche Guards: OwnAiKeyGuard, Block-Validierung (max 40, type Pflicht).
+ * v1.1: design.bg_color — KI darf jetzt beliebige Hex-Farbe als Seiten-
+ *       Hintergrund setzen (z.B. "mach den Hintergrund lila"). Renderer
+ *       (BuilderRenderService v2.0) erkennt Dunkelheit automatisch.
  */
 
 namespace Glulando\Controllers;
@@ -20,7 +23,7 @@ class BuilderPageAiController
 {
     private const BLOCK_SPEC = <<<'SPEC'
 Verfuegbare Block-Typen und ihre props:
-- design: {bg: "light|gradient|dark|warm|cool", bg_prompt, bg_image, animate} (max 1x, IMMER erster Block; Seiten-Hintergrund wird HIER geaendert)
+- design: {bg: "light|gradient|dark|warm|cool", bg_color: "#rrggbb", bg_prompt, bg_image, animate} (max 1x, IMMER erster Block; Seiten-Hintergrund wird HIER geaendert. bg_color = freie Wunschfarbe als Hex und hat Vorrang vor bg. Textfarbe wird automatisch passend hell/dunkel gewaehlt.)
 - hero: {headline, subheadline, cta_text, cta_url, image_prompt, image}
 - text: {content}
 - bullets: {items: ["...", ...]}
@@ -84,8 +87,11 @@ SPEC;
             . "bleiben EXAKT unveraendert (inkl. URLs, Bild-URLs, reveal_at).\n"
             . "2. Anzahl und Reihenfolge der Bloecke beibehalten, ausser die Anweisung "
             . "verlangt ausdruecklich Hinzufuegen/Entfernen/Umsortieren.\n"
-            . "3. Hintergrund/Look der Seite -> design-Block (bg). Gibt es keinen design-Block "
-            . "und der Nutzer will einen Seiten-Hintergrund -> design-Block als ERSTEN Block ergaenzen.\n"
+            . "3. Hintergrund/Look der Seite -> design-Block. Nennt der Nutzer eine KONKRETE "
+            . "Farbe (z.B. lila, dunkelblau, #123456) -> setze design.bg_color als Hex "
+            . "(#rrggbb). Fuer allgemeine Stimmungen (hell, dunkel, warm, kuehl, Verlauf) "
+            . "nutze design.bg. Gibt es keinen design-Block und der Nutzer will einen "
+            . "Seiten-Hintergrund -> design-Block als ERSTEN Block ergaenzen.\n"
             . "4. Keine URLs erfinden. Emotionale, klare deutsche Texte (Du-Form).\n"
             . "Antworte AUSSCHLIESSLICH mit validem JSON, ohne Markdown:\n"
             . '{"blocks":[{"type":"...","props":{...}}, ...]}';
