@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — BuilderFunnelAiController v1.2 (03.07.2026)
+ * glulando.de — BuilderFunnelAiController v1.3 (03.07.2026)
  *
  * KI-Funnel-Builder (Phase 3b) + Live-Vorschau.
  *   POST /api/v1/admin/builder/ai/generate-funnel  {funnel_type, prompt}
@@ -9,6 +9,8 @@
  *   POST /api/v1/admin/builder/preview             {title, blocks}
  *        -> {html} — rendert UNGESPEICHERTE Bloecke via BuilderRenderService.
  *
+ * v1.3: OwnAiKeyGuard — Generierung nur mit EIGENEM KI-Key des Tenants.
+ *       Kein stiller Platform-Key-Verbrauch mehr; sonst Hinweis (402).
  * v1.2: Design-Regel geschaerft — Gestaltungswunsch (dunkel/hell/warm/…) hat
  *       Vorrang; gradient nur als Fallback. Behebt "dunkel ignoriert".
  * v1.1: design-Block + Bild-Prompts.
@@ -22,6 +24,7 @@ use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\AiService;
 use Glulando\Services\BuilderRenderService;
+use Glulando\Services\OwnAiKeyGuard;
 
 class BuilderFunnelAiController
 {
@@ -127,6 +130,8 @@ SPEC;
     {
         $wid = (int)($GLOBALS['webapp_id'] ?? 0);
         if ($wid <= 0) { Response::error('Keine Community', 400); return; }
+        // v1.3: Nur mit EIGENEM KI-Key — kein stiller Platform-Key-Verbrauch.
+        if (!OwnAiKeyGuard::has($wid)) { OwnAiKeyGuard::deny(); return; }
 
         $in     = $this->jsonInput();
         $type   = (string)($in['funnel_type'] ?? '');
