@@ -1,15 +1,16 @@
 <?php
 /**
- * glulando.de — BuilderRenderService v1.7 (03.07.2026)
+ * glulando.de — BuilderRenderService v1.7.1 (03.07.2026)
  *
  * Rendert Block-JSON aus builder_pages zu vollstaendigem HTML.
  * Server-seitig, kein JS-Framework, mobil-first, erbt Tenant-Branding.
  * Block-Typen: design, hero, text, bullets, image, video, cta, countdown,
  *              testimonial, pricing, faq, optin, divider
+ * v1.7.1: Fix Doppel-Escaping der Facade-Target-URL + Doppel-Start-Guard
+ *         (Klick + Enter) im Facade-JS.
  * v1.7: VSL-Facade — video.preview_src (kurzes MP4) laeuft stumm in Schleife
  *       mit pulsierendem Play-Button; Klick startet das echte Video mit
- *       Autoplay. YouTube ohne preview_src: Thumbnail-Facade + Play-Button
- *       (laedt schneller, kein iframe bis Klick).
+ *       Autoplay. YouTube ohne preview_src: Thumbnail-Facade + Play-Button.
  * v1.6: video() normalisiert URLs zu Embed-URLs — YouTube (watch/shorts/
  *       youtu.be/embed), Vimeo, Wistia, Bunny (iframe.mediadelivery.net).
  *       Direkte MP4/WebM (z.B. Bunny b-cdn.net) -> natives <video>.
@@ -202,13 +203,14 @@ class BuilderRenderService
         $prev  = trim((string)($p['preview_src'] ?? ''));
         $hasPrev = $prev !== '' && $this->url($prev) !== '#';
 
-        // Ziel bei Klick: Embed mit Autoplay oder natives Video (JS setzt autoplay)
-        $target = $embed !== null ? $this->autoplayUrl($embed) : $this->url($raw);
+        // Ziel bei Klick: Embed mit Autoplay oder natives Video (JS setzt autoplay).
+        // $raw ist oben via url() validiert (http(s)/relativ); genau EINMAL escapen.
+        $target = $this->e($embed !== null ? $this->autoplayUrl($embed) : $raw);
         $vty    = $embed !== null ? 'iframe' : 'video';
 
         if ($hasPrev) {
             return '<section class="gl-bp-s"><div class="gl-bp-vwrap gl-bp-vfx" data-gl-vfx '
-                . 'data-gl-vsrc="' . $this->e($target) . '" data-gl-vty="' . $vty . '" '
+                . 'data-gl-vsrc="' . $target . '" data-gl-vty="' . $vty . '" '
                 . 'role="button" tabindex="0" aria-label="Video abspielen">'
                 . '<video class="gl-bp-vprev" src="' . $this->url($prev) . '" muted loop autoplay playsinline preload="metadata"></video>'
                 . '<span class="gl-bp-play" aria-hidden="true"><span></span></span>'
@@ -218,7 +220,7 @@ class BuilderRenderService
         $yid = $this->youtubeId($raw);
         if ($yid !== null) {
             return '<section class="gl-bp-s"><div class="gl-bp-vwrap gl-bp-vfx" data-gl-vfx '
-                . 'data-gl-vsrc="' . $this->e($target) . '" data-gl-vty="iframe" '
+                . 'data-gl-vsrc="' . $target . '" data-gl-vty="iframe" '
                 . 'role="button" tabindex="0" aria-label="Video abspielen">'
                 . '<img class="gl-bp-vprev" src="https://i.ytimg.com/vi/' . $this->e($yid) . '/hqdefault.jpg" alt="" loading="lazy">'
                 . '<span class="gl-bp-play" aria-hidden="true"><span></span></span>'
@@ -457,11 +459,12 @@ class BuilderRenderService
             . 'setTimeout(t,1000);}t();});'
             // v1.7: VSL-Facade — Klick/Enter startet echtes Video mit Autoplay
             . 'document.querySelectorAll("[data-gl-vfx]").forEach(function(f){'
-            . 'function start(){var s=f.getAttribute("data-gl-vsrc")||"",ty=f.getAttribute("data-gl-vty");'
+            . 'function start(){if(f.dataset.glStarted)return;f.dataset.glStarted="1";'
+            . 'var s=f.getAttribute("data-gl-vsrc")||"",ty=f.getAttribute("data-gl-vty");'
             . 'if(!s)return;'
             . 'if(ty==="video"){var v=document.createElement("video");v.className="gl-bp-video";'
             . 'v.src=s;v.controls=true;v.autoplay=true;v.playsInline=true;'
-            . 'f.replaceWith(v);v.play&&v.play().catch(function(){});}'
+            . 'f.replaceWith(v);if(v.play){v.play().catch(function(){});}}'
             . 'else{var i=document.createElement("iframe");i.src=s;'
             . 'i.setAttribute("allow","autoplay; fullscreen; picture-in-picture; encrypted-media");'
             . 'i.setAttribute("allowfullscreen","");i.title="Video";'
