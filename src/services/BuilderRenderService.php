@@ -1,18 +1,19 @@
 <?php
 /**
- * glulando.de — BuilderRenderService v1.6 (03.07.2026)
+ * glulando.de — BuilderRenderService v1.7 (03.07.2026)
  *
  * Rendert Block-JSON aus builder_pages zu vollstaendigem HTML.
  * Server-seitig, kein JS-Framework, mobil-first, erbt Tenant-Branding.
  * Block-Typen: design, hero, text, bullets, image, video, cta, countdown,
  *              testimonial, pricing, faq, optin, divider
+ * v1.7: VSL-Facade — video.preview_src (kurzes MP4) laeuft stumm in Schleife
+ *       mit pulsierendem Play-Button; Klick startet das echte Video mit
+ *       Autoplay. YouTube ohne preview_src: Thumbnail-Facade + Play-Button
+ *       (laedt schneller, kein iframe bis Klick).
  * v1.6: video() normalisiert URLs zu Embed-URLs — YouTube (watch/shorts/
  *       youtu.be/embed), Vimeo, Wistia, Bunny (iframe.mediadelivery.net).
  *       Direkte MP4/WebM (z.B. Bunny b-cdn.net) -> natives <video>.
- *       Behebt: YouTube-watch-Links wurden roh ins iframe gesetzt (blockiert).
- * v1.5: countdown mit 3 Modi — fixed (Enddatum), evergreen (Dauer, startet je
- *       Besucher via localStorage, Reset bei geloeschten Cookies), redirect
- *       (Weiterleitung auf URL bei Ablauf). Steuerung im Editor.
+ * v1.5: countdown mit 3 Modi — fixed / evergreen / redirect.
  * v1.4: optin_raw_html (Page-Feld) — externer Autoresponder-Code.
  * v1.2: design-Block (bg-Preset, bg_image, animate) + hero.image.
  * v1.1: Optin-Form + tracking_code + ?optin=ok|err-Feedback.
@@ -168,11 +169,62 @@ class BuilderRenderService
         return null;
     }
 
+    /** YouTube-Video-ID extrahieren (fuer Thumbnail-Facade). */
+    private function youtubeId(string $u): ?string
+    {
+        if (preg_match('#(?:youtube(?:-nocookie)?\.com/(?:watch\?[^\s"\']*?v=|shorts/|embed/|live/)|youtu\.be/)([A-Za-z0-9_-]{6,20})#i', $u, $m)) {
+            return $m[1];
+        }
+        return null;
+    }
+
+    /** Embed-URL + Autoplay-Parameter (Bunny nutzt true statt 1). */
+    private function autoplayUrl(string $embed): string
+    {
+        $sep = (strpos($embed, '?') !== false) ? '&' : '?';
+        $val = (strpos($embed, 'mediadelivery.net') !== false) ? 'autoplay=true' : 'autoplay=1';
+        return $embed . $sep . $val;
+    }
+
+    /**
+     * v1.7: VSL-Facade.
+     *  - preview_src gesetzt (kurzes MP4): laeuft stumm in Schleife + Play-Button.
+     *  - sonst YouTube: Thumbnail-Facade + Play-Button (kein iframe bis Klick).
+     *  - sonst: direkter Embed / natives Video (wie v1.6).
+     * Klick (js()): iframe/Video mit Autoplay wird eingesetzt.
+     */
     private function video(array $p): string
     {
         $raw = trim((string)($p['src'] ?? ''));
         if ($raw === '' || $this->url($raw) === '#') return '';
+
         $embed = $this->videoEmbedUrl($raw);
+        $prev  = trim((string)($p['preview_src'] ?? ''));
+        $hasPrev = $prev !== '' && $this->url($prev) !== '#';
+
+        // Ziel bei Klick: Embed mit Autoplay oder natives Video (JS setzt autoplay)
+        $target = $embed !== null ? $this->autoplayUrl($embed) : $this->url($raw);
+        $vty    = $embed !== null ? 'iframe' : 'video';
+
+        if ($hasPrev) {
+            return '<section class="gl-bp-s"><div class="gl-bp-vwrap gl-bp-vfx" data-gl-vfx '
+                . 'data-gl-vsrc="' . $this->e($target) . '" data-gl-vty="' . $vty . '" '
+                . 'role="button" tabindex="0" aria-label="Video abspielen">'
+                . '<video class="gl-bp-vprev" src="' . $this->url($prev) . '" muted loop autoplay playsinline preload="metadata"></video>'
+                . '<span class="gl-bp-play" aria-hidden="true"><span></span></span>'
+                . '</div></section>';
+        }
+
+        $yid = $this->youtubeId($raw);
+        if ($yid !== null) {
+            return '<section class="gl-bp-s"><div class="gl-bp-vwrap gl-bp-vfx" data-gl-vfx '
+                . 'data-gl-vsrc="' . $this->e($target) . '" data-gl-vty="iframe" '
+                . 'role="button" tabindex="0" aria-label="Video abspielen">'
+                . '<img class="gl-bp-vprev" src="https://i.ytimg.com/vi/' . $this->e($yid) . '/hqdefault.jpg" alt="" loading="lazy">'
+                . '<span class="gl-bp-play" aria-hidden="true"><span></span></span>'
+                . '</div></section>';
+        }
+
         if ($embed !== null) {
             return '<section class="gl-bp-s"><div class="gl-bp-vwrap"><iframe src="' . $this->e($embed)
                 . '" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen '
@@ -339,6 +391,15 @@ class BuilderRenderService
             . '.gl-bp-vwrap{position:relative;padding-top:56.25%;border-radius:14px;overflow:hidden;background:#000}'
             . '.gl-bp-vwrap iframe{position:absolute;inset:0;width:100%;height:100%;border:0}'
             . '.gl-bp-video{width:100%;border-radius:14px;display:block;background:#000}'
+            // v1.7: VSL-Facade (Vorschau-Loop / Thumbnail + pulsierender Play-Button)
+            . '.gl-bp-vfx{cursor:pointer}'
+            . '.gl-bp-vprev{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}'
+            . '.gl-bp-play{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(15,23,42,.18)}'
+            . '.gl-bp-play span{width:76px;height:76px;border-radius:50%;background:' . $c . ';display:flex;align-items:center;justify-content:center;box-shadow:0 8px 24px rgba(0,0,0,.35);animation:glbppulse 1.8s ease-out infinite}'
+            . '.gl-bp-play span::after{content:"";display:block;margin-left:6px;border-style:solid;border-width:14px 0 14px 24px;border-color:transparent transparent transparent #fff}'
+            . '.gl-bp-vfx:active .gl-bp-play span{transform:scale(.94)}'
+            . '@keyframes glbppulse{0%{box-shadow:0 8px 24px rgba(0,0,0,.35),0 0 0 0 ' . $c . '66}70%{box-shadow:0 8px 24px rgba(0,0,0,.35),0 0 0 22px transparent}100%{box-shadow:0 8px 24px rgba(0,0,0,.35),0 0 0 0 transparent}}'
+            . '@media(prefers-reduced-motion:reduce){.gl-bp-play span{animation:none}}'
             . '.gl-bp-center{text-align:center}'
             . '.gl-bp-center h2{font-size:clamp(22px,5vw,30px);font-weight:800;margin-bottom:18px}'
             . '.gl-bp-note{font-size:13px;color:#94a3b8;margin-top:10px}'
@@ -394,6 +455,21 @@ class BuilderRenderService
             . 'var pad=function(n){return(n<10?"0":"")+n;};'
             . 'el.textContent=(dd>0?dd+"T ":"")+pad(h)+":"+pad(m)+":"+pad(s);'
             . 'setTimeout(t,1000);}t();});'
+            // v1.7: VSL-Facade — Klick/Enter startet echtes Video mit Autoplay
+            . 'document.querySelectorAll("[data-gl-vfx]").forEach(function(f){'
+            . 'function start(){var s=f.getAttribute("data-gl-vsrc")||"",ty=f.getAttribute("data-gl-vty");'
+            . 'if(!s)return;'
+            . 'if(ty==="video"){var v=document.createElement("video");v.className="gl-bp-video";'
+            . 'v.src=s;v.controls=true;v.autoplay=true;v.playsInline=true;'
+            . 'f.replaceWith(v);v.play&&v.play().catch(function(){});}'
+            . 'else{var i=document.createElement("iframe");i.src=s;'
+            . 'i.setAttribute("allow","autoplay; fullscreen; picture-in-picture; encrypted-media");'
+            . 'i.setAttribute("allowfullscreen","");i.title="Video";'
+            . 'f.innerHTML="";f.appendChild(i);f.classList.remove("gl-bp-vfx");'
+            . 'f.removeAttribute("role");f.removeAttribute("tabindex");}}'
+            . 'f.addEventListener("click",start,{once:true});'
+            . 'f.addEventListener("keydown",function(e){if(e.key==="Enter"||e.key===" "){e.preventDefault();start();}},{once:true});'
+            . '});'
             // CTA-Klick-Tracking (fire-and-forget)
             . 'var pid=' . $pid . ';if(pid>0){document.querySelectorAll("[data-gl-cta]").forEach(function(el){'
             . 'el.addEventListener("click",function(){'
