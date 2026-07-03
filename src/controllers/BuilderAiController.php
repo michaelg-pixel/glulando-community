@@ -1,11 +1,13 @@
 <?php
 /**
- * glulando.de — BuilderAiController v1.3 (03.07.2026)
+ * glulando.de — BuilderAiController v1.4 (03.07.2026)
  *
  * KI-Generierung fuer den Page/Funnel-Builder (Phase 3).
  *   POST /api/v1/admin/builder/ai/generate    {prompt}            -> {blocks, title}
  *   POST /api/v1/admin/builder/ai/edit-block  {block, instruction} -> {block}
  *
+ * v1.4: OwnAiKeyGuard — Generierung/Block-Edit nur mit EIGENEM KI-Key des
+ *       Tenants. Kein stiller Platform-Key-Verbrauch; sonst Hinweis (402).
  * v1.3: TREUE-REGEL — Nutzer-Beschreibung hat absoluten Vorrang, KI erfindet
  *       keine eigenen Design-Entscheidungen. BILD-REGEL — "ein Bild" = eigener
  *       image-Block, hero.image_prompt NUR bei explizitem Hero-Hintergrund-
@@ -25,6 +27,7 @@ namespace Glulando\Controllers;
 use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\AiService;
+use Glulando\Services\OwnAiKeyGuard;
 
 class BuilderAiController
 {
@@ -85,6 +88,8 @@ SPEC;
     {
         $wid = (int)($GLOBALS['webapp_id'] ?? 0);
         if ($wid <= 0) { Response::error('Keine Community', 400); return; }
+        // v1.4: Nur mit EIGENEM KI-Key — kein stiller Platform-Key-Verbrauch.
+        if (!OwnAiKeyGuard::has($wid)) { OwnAiKeyGuard::deny(); return; }
 
         $prompt = trim((string)($this->jsonInput()['prompt'] ?? ''));
         if ($prompt === '' || mb_strlen($prompt) > 2000) {
@@ -138,6 +143,8 @@ SPEC;
     {
         $wid = (int)($GLOBALS['webapp_id'] ?? 0);
         if ($wid <= 0) { Response::error('Keine Community', 400); return; }
+        // v1.4: Nur mit EIGENEM KI-Key — kein stiller Platform-Key-Verbrauch.
+        if (!OwnAiKeyGuard::has($wid)) { OwnAiKeyGuard::deny(); return; }
 
         $in    = $this->jsonInput();
         $block = $in['block'] ?? null;
