@@ -1,11 +1,12 @@
 <?php
 /**
- * glulando.de — BuilderPageController v1.1 (02.07.2026)
+ * glulando.de — BuilderPageController v1.2 (03.07.2026)
  *
  * Phase 1 des KI-Funnel/Page-Builders.
  * Admin-CRUD fuer builder_pages (tenant-scoped via webapp_id).
  * Pages sind Block-JSON: [{"type":"hero","props":{...}}, ...]
  * Rendering: BuilderRenderService (public /p/{slug}).
+ * v1.2: optin_raw_html — externer Autoresponder-Formular-Code (Seiten-Einst.).
  * v1.1: tracking_code, webhook_url, optin_redirect_url (Seiten-Einstellungen).
  *
  * Routen (routes-builder-admin.php, Auth + Role admin):
@@ -125,6 +126,7 @@ class BuilderPageController
             'tracking_code'      => $r->tracking_code,
             'webhook_url'        => $r->webhook_url,
             'optin_redirect_url' => $r->optin_redirect_url,
+            'optin_raw_html'     => $r->optin_raw_html ?? null,
             'status'             => $r->status,
             'views'              => (int)$r->views,
             'cta_clicks'         => (int)$r->cta_clicks,
@@ -218,6 +220,10 @@ class BuilderPageController
         if (isset($in['tracking_code'])) {
             $sets[] = 'tracking_code = ?';
             $args[] = mb_substr(trim((string)$in['tracking_code']), 0, 10000) ?: null;
+        }
+        if (isset($in['optin_raw_html'])) {
+            $sets[] = 'optin_raw_html = ?';
+            $args[] = mb_substr(trim((string)$in['optin_raw_html']), 0, 20000) ?: null;
         }
         if (isset($in['webhook_url'])) {
             $u = trim((string)$in['webhook_url']);
