@@ -1,11 +1,14 @@
 <?php
 /**
- * glulando.de — BuilderRenderService v1.7.1 (03.07.2026)
+ * glulando.de — BuilderRenderService v1.8 (03.07.2026)
  *
  * Rendert Block-JSON aus builder_pages zu vollstaendigem HTML.
  * Server-seitig, kein JS-Framework, mobil-first, erbt Tenant-Branding.
  * Block-Typen: design, hero, text, bullets, image, video, cta, countdown,
  *              testimonial, pricing, faq, optin, divider
+ * v1.8: bg:"dark" wirkt jetzt WIRKLICH dunkel — gl-bp-dark Body-Klasse,
+ *       Content-Card dunkel (statt weiss), helle Textfarben fuer alle
+ *       Bloecke. Behebt "dunkler Hintergrund wird nicht erstellt".
  * v1.7.1: Fix Doppel-Escaping der Facade-Target-URL + Doppel-Start-Guard
  *         (Klick + Enter) im Facade-JS.
  * v1.7: VSL-Facade — video.preview_src (kurzes MP4) laeuft stumm in Schleife
@@ -55,6 +58,12 @@ class BuilderRenderService
         return in_array(mb_strtolower(trim((string)$v)), ['1', 'true', 'ja', 'yes', 'an'], true);
     }
 
+    /** v1.8: Ist das gewaehlte Design dunkel? */
+    private function isDark(): bool
+    {
+        return mb_strtolower(trim((string)($this->design['bg'] ?? ''))) === 'dark';
+    }
+
     public function render(array $page, array $blocks): string
     {
         // design-Block extrahieren (erster gewinnt), nicht als Section rendern
@@ -78,7 +87,8 @@ class BuilderRenderService
         }
 
         $animate  = $this->truthy($this->design['animate'] ?? false);
-        $bodyCls  = 'gl-bp-page' . ($animate ? ' gl-bp-animate' : '');
+        $bodyCls  = 'gl-bp-page' . ($animate ? ' gl-bp-animate' : '')
+            . ($this->isDark() ? ' gl-bp-dark' : '');
         $hasTheme = ($this->bgCss() !== '');
 
         return '<!doctype html><html lang="de"><head><meta charset="utf-8">'
@@ -427,6 +437,20 @@ class BuilderRenderService
             . '.gl-bp-div{border:0;border-top:1px solid #e2e8f0;margin:16px 0}'
             . '.gl-bp-foot{text-align:center;padding:32px 20px 40px;font-size:12px;color:#94a3b8;display:flex;gap:10px;justify-content:center}'
             . '.gl-bp-foot a{color:#64748b;text-decoration:none}'
+            // v1.8: Dark-Theme — Card + Texte dunkel/hell statt weisser Card
+            . 'body.gl-bp-dark{color:#e2e8f0}'
+            . '.gl-bp-dark .gl-bp-card{background:rgba(15,23,42,.82);box-shadow:0 14px 50px rgba(0,0,0,.5)}'
+            . '.gl-bp-dark .gl-bp-hero p{color:#94a3b8}'
+            . '.gl-bp-dark .gl-bp-quote{background:#1e293b;color:#e2e8f0}'
+            . '.gl-bp-dark .gl-bp-quote footer{color:#94a3b8}'
+            . '.gl-bp-dark .gl-bp-faq{border-color:#334155}'
+            . '.gl-bp-dark .gl-bp-faq div{color:#cbd5e1}'
+            . '.gl-bp-dark .gl-bp-optin{background:#1e293b;border-color:#334155}'
+            . '.gl-bp-dark .gl-bp-form input{background:#0f172a;border:1px solid #475569;color:#e2e8f0}'
+            . '.gl-bp-dark .gl-bp-price-card{background:#1e293b;box-shadow:0 8px 30px rgba(0,0,0,.4)}'
+            . '.gl-bp-dark .gl-bp-price-old{color:#64748b}'
+            . '.gl-bp-dark .gl-bp-div{border-top-color:#334155}'
+            . '.gl-bp-dark .gl-bp-foot a{color:#94a3b8}'
             // Animationen: Startzustand wird NUR per JS gesetzt (no-JS-sicher)
             . '.gl-bp-aprep{opacity:0;transform:translateY(18px);transition:opacity .6s ease,transform .6s ease}'
             . '.gl-bp-aprep.gl-in{opacity:1;transform:none}'
