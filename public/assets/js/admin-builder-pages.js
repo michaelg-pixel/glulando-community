@@ -1,9 +1,10 @@
 /**
- * glulando — Admin Builder Pages v1.2 (03.07.2026)
+ * glulando — Admin Builder Pages v1.3 (03.07.2026)
  *
  * Liste der Builder-Pages (KI Page/Funnel Builder Phase 2).
  * Route: /admin/builder — Editor: /admin/builder-editor?id=X
  * Mobil-optimiert. API: /admin/builder/pages (BuilderPageController).
+ * v1.3: 🔗 Link-kopieren-Button fuer ALLE Seiten (vorher nur Live).
  * v1.2: Gruppierung nach Funnel (funnel_name + Schritt-Badge). Einzelseiten
  *       (ohne Funnel) separat gebuendelt -> bessere Uebersicht.
  * v1.1: Navigation via location.href (Router.navigate nicht garantiert).
@@ -135,7 +136,7 @@ Router.add('/admin/builder', async function PageAdminBuilder(_, el) {
                 </div>
                 <div style="display:flex;gap:6px;align-items:center;flex-shrink:0;flex-wrap:wrap">
                     <label class="switch" title="Live schalten"><input type="checkbox" class="bld-pub" data-id="${p.id}" ${pub ? 'checked' : ''}><span class="slider round"></span></label>
-                    ${pub ? `<button class="btn btn-ghost bld-copy" data-url="${H.esc(p.url)}" style="padding:6px 10px" title="Link kopieren">🔗</button>` : ''}
+                    <button class="btn btn-ghost bld-copy" data-url="${H.esc(p.url)}" style="padding:6px 10px" title="${pub ? 'Link kopieren' : 'Link kopieren (Seite noch Entwurf)'}">🔗</button>
                     <button class="btn btn-ghost bld-open" data-id="${p.id}" style="padding:6px 10px" title="Bearbeiten">✏️</button>
                     <button class="btn btn-ghost bld-del" data-id="${p.id}" style="padding:6px 10px" title="Löschen">🗑️</button>
                 </div>
