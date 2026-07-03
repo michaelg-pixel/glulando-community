@@ -1,11 +1,14 @@
 /**
- * glulando — Builder Funnel-Wizard Patch v1.0 (02.07.2026)
+ * glulando — Builder Funnel-Wizard Patch v1.1 (03.07.2026)
  *
  * Ersetzt den "＋ Neue Seite"-Flow auf /admin/builder durch einen
  * 2-Schritt-Wizard: 1) Funnel-Typ waehlen (Lead/Sales/VSL/Webinar/
- * Einzelseite/Leer)  2) Angebot beschreiben -> KI generiert kompletten
- * Funnel (POST /admin/builder/ai/generate-funnel) oder Einzelseite
- * (POST /admin/builder/ai/generate). Ersetzt admin-builder-ai-create-patch.
+ * Einzelseite/Screenshot/Leer)  2) Angebot beschreiben -> KI generiert
+ * kompletten Funnel (POST /admin/builder/ai/generate-funnel) oder
+ * Einzelseite (POST /admin/builder/ai/generate).
+ * v1.1: 📷 Screenshot-Typ integriert (generate-from-image) — ersetzt
+ *       admin-builder-ai-create-patch.js VOLLSTAENDIG (aus scripts.json
+ *       entfernt, hatte den onclick des Wizards ueberschrieben).
  * Additiv — admin-builder-pages.js bleibt unveraendert. Mobil-first.
  */
 
@@ -16,6 +19,7 @@
         { k: 'vsl',     i: '🎬', l: 'VSL-Funnel',     d: 'Video-Verkaufsseite · VSL → Danke' },
         { k: 'webinar', i: '📅', l: 'Webinar-Funnel', d: 'Anmeldungen · Anmeldung → Danke' },
         { k: 'single',  i: '📄', l: 'Einzelseite',    d: 'Eine Landingpage per KI' },
+        { k: 'shot',    i: '📷', l: 'Screenshot',     d: 'Seite von Screenshot 1:1 nachbauen' },
         { k: 'blank',   i: '⬜', l: 'Leer starten',   d: 'Ohne KI, Blöcke selbst bauen' },
     ];
     const STEPS = ['🧠 Analysiere dein Angebot…', '✍️ Schreibe Conversion-Texte…', '🎨 Baue deine Seiten…', '🔗 Verknüpfe die Funnel-Schritte…'];
@@ -65,6 +69,7 @@
         s.querySelectorAll('.fw-type').forEach(b => b.onclick = () => {
             const k = b.dataset.k;
             if (k === 'blank') return createBlank(m);
+            if (k === 'shot') return stepShot(s, m);
             stepPrompt(s, m, TYPES.find(t => t.k === k));
         });
     }
@@ -77,7 +82,7 @@
             <h3 style="margin:0 0 4px">${type.i} ${type.l}</h3>
             <p class="text-sm text-muted" style="margin:0 0 12px">Beschreibe dein Angebot: Was, für wen, Preis, Kauf-/Video-Link falls vorhanden.</p>
             <textarea class="form-textarea" id="fw-prompt" rows="4" maxlength="2000"
-                placeholder="z.B. 5€ WordPress-Plugin 'MemberPilot' für Coaching-Anfänger. Kauf-Link: https://…"></textarea>
+                placeholder="z.B. 5€ WordPress-Plugin 'MemberPilot' für Coaching-Anfänger. Dunkler Hintergrund. Kauf-Link: https://…"></textarea>
             <button class="btn btn-primary" id="fw-go" style="width:100%;margin-top:12px;padding:14px">✨ ${isFunnel ? 'Funnel' : 'Seite'} generieren</button>
             <div id="fw-progress" style="display:none;text-align:center;padding:8px 0 0">
                 <div class="text-sm" id="fw-step" style="min-height:20px"></div>
@@ -124,6 +129,67 @@
                 clearInterval(tick);
             }
         };
+    }
+
+    // ---------- Schritt 2b: Screenshot nachbauen (v1.1) ----------
+    function stepShot(s, m) {
+        s.innerHTML = `
+            <button id="fw-back" style="background:none;border:0;color:var(--text-muted,#64748b);padding:0 0 8px;cursor:pointer">← Typ ändern</button>
+            <h3 style="margin:0 0 4px">📷 Screenshot nachbauen</h3>
+            <p class="text-sm text-muted" style="margin:0 0 12px">Lade einen Screenshot hoch — die KI baut die Seite 1:1 nach. Optional: Hinweis (z.B. Kauf-Link, Textänderungen).</p>
+            <textarea class="form-textarea" id="fw-hint" rows="2" maxlength="1000" placeholder="Optionaler Hinweis, z.B. Kauf-Link: https://…"></textarea>
+            <button class="btn btn-primary" id="fw-shot" style="width:100%;margin-top:12px;padding:14px;border:2px dashed transparent">📷 Screenshot auswählen & nachbauen</button>
+            <input type="file" id="fw-file" accept="image/png,image/jpeg,image/webp" style="display:none">`;
+        s.querySelector('#fw-back').onclick = () => stepType(s, m);
+
+        const btn = s.querySelector('#fw-shot');
+        const inp = s.querySelector('#fw-file');
+        btn.onclick = () => inp.click();
+        inp.onchange = async () => {
+            const file = inp.files && inp.files[0];
+            if (!file) return;
+            btn.disabled = true;
+            btn.textContent = '🧠 KI analysiert Screenshot… (bis 90 Sek.)';
+            try {
+                const dataUrl = await fileToDataUrl(file);
+                const hint = s.querySelector('#fw-hint').value.trim();
+                const gen = await API.post('/admin/builder/ai/generate-from-image', { image: dataUrl, hint });
+                if (!gen?.blocks) throw 0;
+                const res = await API.post('/admin/builder/pages', { title: gen.title || 'Neue Seite', blocks: gen.blocks });
+                if (!res?.id) throw 0;
+                Toast.success('Seite von KI erstellt ✨');
+                location.href = '/admin/builder-editor?id=' + res.id;
+                return;
+            } catch (e) {
+                Toast.error('Screenshot konnte nicht verarbeitet werden');
+            }
+            btn.disabled = false;
+            btn.textContent = '📷 Screenshot auswählen & nachbauen';
+            inp.value = '';
+        };
+    }
+
+    // Datei -> herunterskalierte JPEG-DataURL (max 1400px, spart Upload + KI-Kosten)
+    function fileToDataUrl(file) {
+        return new Promise((resolve, reject) => {
+            const img = new Image();
+            const url = URL.createObjectURL(file);
+            img.onload = () => {
+                URL.revokeObjectURL(url);
+                const MAX = 1400;
+                let { width: w, height: h } = img;
+                if (w > MAX || h > MAX) {
+                    const f = MAX / Math.max(w, h);
+                    w = Math.round(w * f); h = Math.round(h * f);
+                }
+                const c = document.createElement('canvas');
+                c.width = w; c.height = h;
+                c.getContext('2d').drawImage(img, 0, 0, w, h);
+                resolve(c.toDataURL('image/jpeg', 0.85));
+            };
+            img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Bild konnte nicht gelesen werden')); };
+            img.src = url;
+        });
     }
 
     // ---------- Erfolg: Funnel-Uebersicht ----------
