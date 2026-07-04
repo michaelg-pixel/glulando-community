@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — BuilderPageAiController v1.3 (04.07.2026)
+ * glulando.de — BuilderPageAiController v1.4 (04.07.2026)
  *
  * KI-Bearbeitung der GANZEN Seite in einer Anweisung (z.B. "Texte
  * emotionaler UND Hintergrund dunkel").
@@ -8,12 +8,11 @@
  *
  * Eigene Klasse (additiv), damit BuilderAiController unangetastet bleibt.
  * Gleiche Guards: OwnAiKeyGuard, Block-Validierung (max 40, type Pflicht).
- * v1.3: design.btn_color (Button-Farbe) + design.text_color (Textfarbe) in
- *       Spec/Regeln -> KI kann Schrift-/Buttonfarbe wirklich setzen (Renderer
- *       v2.3). Zusaetzlich: hero-Hintergrundbild NUR wenn ausdruecklich
- *       verlangt — behebt "es wird immer ein Header-Bild erstellt".
- * v1.2: split-Block + hero.preheadline in BLOCK_SPEC.
- * v1.1: design.bg_color — freie Hex-Hintergrundfarbe.
+ * v1.4: Bild "nach/unter der Headline" -> eigener image-Block direkt nach
+ *       dem hero (statt hero.image = Vollflaechen-Hintergrund). Behebt
+ *       "Bild wurde nicht nach der Headline eingefuegt".
+ * v1.3: design.btn_color + design.text_color; hero-Bild nur auf Wunsch.
+ * v1.2: split-Block + hero.preheadline. v1.1: design.bg_color.
  */
 
 namespace Glulando\Controllers;
@@ -27,11 +26,11 @@ class BuilderPageAiController
     private const BLOCK_SPEC = <<<'SPEC'
 Verfuegbare Block-Typen und ihre props:
 - design: {bg: "light|gradient|dark|warm|cool", bg_color: "#rrggbb", btn_color: "#rrggbb", text_color: "#rrggbb", bg_prompt, bg_image, animate} (max 1x, IMMER erster Block. bg_color = Seiten-Hintergrund als Wunschfarbe (Vorrang vor bg). btn_color = Farbe ALLER Buttons. text_color = Farbe der Ueberschriften/Textfarbe. Jeweils nur setzen, wenn der Nutzer eine Farbe fuer genau dieses Element nennt.)
-- hero: {preheadline, headline, subheadline, cta_text, cta_url, image_prompt, image} (preheadline = kurze Zeile ueber der Headline, optional)
+- hero: {preheadline, headline, subheadline, cta_text, cta_url, image_prompt, image} (image_prompt = Vollflaechen-Hintergrundbild HINTER der Headline; nur bei ausdruecklichem Wunsch)
 - text: {content}
 - bullets: {items: ["...", ...]}
 - split: {media_type: "image|video", image_prompt, image_src, image_alt, video_src, preview_src, headline, items: ["...", ...], cta_text, cta_url, reverse: true|false} (ZWEISPALTIG: Medium links, Aufzaehlung rechts, optional CTA darunter; mobil untereinander. reverse:true = Medium rechts.)
-- image: {prompt, src, alt}
+- image: {prompt, src, alt} (eigenstaendiges Bild im Seitenfluss; prompt = deutsche Bildbeschreibung, wird per KI generiert)
 - video: {src, preview_src, reveal_at}
 - cta: {headline, text, url, note}
 - countdown: {label, mode, until, duration_min, redirect_url}
@@ -96,12 +95,14 @@ SPEC;
             . "Schrift-/Textfarbe -> text_color (Hex). Setze NUR die Farb-props, die der Nutzer "
             . "ausdruecklich nennt, und lass die anderen weg/unveraendert. Fehlt ein design-Block "
             . "und der Nutzer will eine Farbe -> design-Block als ERSTEN Block ergaenzen.\n"
-            . "4. HERO-BILD: Fuege hero.image_prompt NUR hinzu, wenn der Nutzer AUSDRUECKLICH ein "
-            . "Hero-/Header-Bild verlangt. Verlangt er kein Bild, setze/erfinde KEIN image_prompt "
-            . "und KEIN image; bereits vorhandene hero.image/image_prompt nur entfernen, wenn der "
-            . "Nutzer das Bild weghaben will.\n"
+            . "4. BILDER: Will der Nutzer ein Bild NACH/UNTER der Headline (z.B. 'Bild vor der "
+            . "Headline', 'Bild unter der Ueberschrift') -> fuege einen EIGENEN image-Block mit "
+            . "prompt (deutsche Bildbeschreibung) DIREKT NACH dem hero-Block ein. NUR wenn der "
+            . "Nutzer ausdruecklich ein Vollflaechen-Hintergrundbild HINTER der Headline will, "
+            . "nutze hero.image_prompt. Ohne Bild-Wunsch: KEIN Bild erfinden, vorhandene Bilder "
+            . "nur entfernen wenn verlangt. KEINE Bild-URLs erfinden.\n"
             . "5. Medium (Bild/Video) NEBEN einer Aufzaehlung -> split-Block. Bilder per KI "
-            . "-> image_prompt setzen, KEINE Bild-URLs erfinden.\n"
+            . "-> image_prompt setzen.\n"
             . "6. Keine URLs erfinden. Emotionale, klare deutsche Texte (Du-Form).\n"
             . "Antworte AUSSCHLIESSLICH mit validem JSON, ohne Markdown:\n"
             . '{"blocks":[{"type":"...","props":{...}}, ...]}';
