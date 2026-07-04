@@ -1,11 +1,13 @@
 <?php
 /**
- * glulando.de — BuilderAiController v1.6 (04.07.2026)
+ * glulando.de — BuilderAiController v1.6.1 (04.07.2026)
  *
  * KI-Generierung fuer den Page/Funnel-Builder (Phase 3).
  *   POST /api/v1/admin/builder/ai/generate    {prompt}            -> {blocks, title}
  *   POST /api/v1/admin/builder/ai/edit-block  {block, instruction} -> {block}
  *
+ * v1.6.1: Schutznetz-Regex erweitert — auch "Bild im Hero/Header" gilt als
+ *         expliziter Wunsch (wird nicht faelschlich entfernt).
  * v1.6: design.bg_color/btn_color/text_color auch bei ERST-Generierung
  *       (behebt "Schriftfarbe-Wunsch ignoriert") + design.layout "boxed|full"
  *       — KI entscheidet: Sales-/Longform -> full, kurze Optin -> boxed.
@@ -156,8 +158,15 @@ SPEC;
             Response::error('KI-Antwort ungueltig — bitte erneut versuchen', 502); return;
         }
 
-        // v1.6: Schutznetz — Hero-Hintergrundbild nur bei explizitem Wunsch im Prompt.
-        if (!preg_match('/hintergrundbild|hero.?bild|header.?bild|background/i', $prompt)) {
+        // v1.6.1: Schutznetz — Hero-Hintergrundbild nur bei explizitem Wunsch im
+        // Prompt ("Hintergrundbild", "Hero-Bild", "Bild im Header", ...).
+        $wantsHeroImg = (bool)preg_match(
+            '/hintergrundbild|hero.?(bild|image)|header.?(bild|image)'
+            . '|(bild|image|foto)\s+(im|in\s+dem|hinter\s+der|hinter\s+dem)\s+(hero|header|headline)'
+            . '|background/iu',
+            $prompt
+        );
+        if (!$wantsHeroImg) {
             foreach ($blocks as &$b) {
                 if (($b['type'] ?? '') === 'hero' && isset($b['props']['image_prompt'])) {
                     unset($b['props']['image_prompt']);
