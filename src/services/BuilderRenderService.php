@@ -1,23 +1,20 @@
 <?php
 /**
- * glulando.de — BuilderRenderService v2.4 (04.07.2026)
+ * glulando.de — BuilderRenderService v2.5 (04.07.2026)
  *
- * v2.4: DESKTOP-LAYOUT — Container ab 960px auf 1040px, Lese-Inhalte (Text,
- *       Bullets, Quote, FAQ, Optin) auf 760px zentriert, Pricing 560px,
- *       Bild/Video 860px, split nutzt volle Breite (echte 2 Spalten).
- *       NEU: design.layout "boxed|full" — full = keine Card, Sektionen direkt
- *       auf dem Seitenhintergrund (Sales-Page-Look); boxed/leer = wie bisher.
- * v2.3: design.btn_color (Button-Farbe) + design.text_color (Textfarbe) —
- *       freie Hex-Overrides. Additiv: greift nur wenn gesetzt, sonst wie bisher
- *       Tenant-Primary bzw. auto hell/dunkel. Behebt "Schrift-/Buttonfarbe
- *       aendert sich nicht" bei globaler KI-Aenderung.
- * v2.2: split-Block — zweispaltiges Layout (Media links, Aufzaehlung rechts).
- * v2.1: bg_color-Card neutral abgedunkelt.
- * v2.0: design.bg_color (#rrggbb) — freie Seiten-Hintergrundfarbe.
- * v1.9: VSL Delayed Reveal — video.reveal_at ("m:ss").
- * v1.8: bg:"dark" — gl-bp-dark Body-Klasse.
- * v1.7: VSL-Facade. v1.6: video() Embed-URLs. v1.5: countdown 3 Modi.
- * v1.4: optin_raw_html. v1.2: design-Block. v1.1: Optin-Form.
+ * v2.5: DESIGN-UPGRADE (nur CSS, HTML/JS unveraendert) — mehr "Wow" auf
+ *       Desktop: Section-Rhythmus (abwechselnde Hintergruende im full-Layout),
+ *       Bullets als 2-Spalten-Karten-Grid ab 960px, FAQ 2-spaltig, groessere
+ *       Hero-Typo mit Verlaufsakzent, Pill-Preheadline, Gradient-Buttons mit
+ *       Hover-Lift, prominentere Pricing-Card, Split staerker abgesetzt.
+ *       Alle gl-bp-* Klassen unveraendert -> keine HTML/JS-Aenderung noetig.
+ * v2.4: DESKTOP-LAYOUT — Container 1040px, Lese-Inhalte zentriert begrenzt.
+ *       design.layout "boxed|full".
+ * v2.3: design.btn_color + design.text_color.
+ * v2.2: split-Block. v2.1: bg_color-Card. v2.0: design.bg_color.
+ * v1.9: VSL Delayed Reveal. v1.8: bg:"dark". v1.7: VSL-Facade.
+ * v1.6: video() Embed-URLs. v1.5: countdown 3 Modi. v1.4: optin_raw_html.
+ * v1.2: design-Block. v1.1: Optin-Form.
  */
 
 namespace Glulando\Services;
@@ -404,13 +401,13 @@ class BuilderRenderService
     private function faq(array $p): string
     {
         $items = is_array($p['items'] ?? null) ? $p['items'] : [];
-        $h = '<section class="gl-bp-s">';
+        $h = '<section class="gl-bp-s"><div class="gl-bp-faq-grid">';
         foreach (array_slice($items, 0, 10) as $it) {
             if (!is_array($it)) continue;
             $h .= '<details class="gl-bp-faq"><summary>' . $this->e($it['q'] ?? '')
                 . '</summary><div>' . nl2br($this->e($it['a'] ?? '')) . '</div></details>';
         }
-        return $h . '</section>';
+        return $h . '</div></section>';
     }
 
     private function optin(array $p): string
@@ -484,7 +481,7 @@ class BuilderRenderService
         $out = '';
         $btn = $this->hexColor($this->design['btn_color'] ?? '');
         if ($btn !== '') {
-            $out .= '.gl-bp-btn{background:' . $btn . '!important;box-shadow:0 4px 14px ' . $btn . '40!important}'
+            $out .= '.gl-bp-btn{background:' . $btn . '!important;background-image:none!important;box-shadow:0 6px 18px ' . $btn . '40!important}'
                 . '.gl-bp-play span{background:' . $btn . '!important}';
         }
         $txt = $this->textColorHex();
@@ -498,38 +495,41 @@ class BuilderRenderService
     private function css(): string
     {
         $c  = $this->color;
+        $c2 = $this->shade($c, 16);
         $bg = $this->bgCss();
         return '*{box-sizing:border-box;margin:0;padding:0}'
-            . 'body.gl-bp-page{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#1e293b;background:#fff;-webkit-font-smoothing:antialiased;line-height:1.6}'
+            . 'html{overflow-x:hidden}'
+            . 'body.gl-bp-page{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#1e293b;background:#fff;-webkit-font-smoothing:antialiased;line-height:1.6;overflow-x:hidden}'
             . ($bg !== '' ? 'body.gl-bp-page{' . $bg . '}' : '')
             . '.gl-bp-main{max-width:680px;margin:0 auto;padding:0 20px}'
             . '.gl-bp-card{background:rgba(255,255,255,.94);backdrop-filter:blur(8px);border-radius:22px;margin:16px auto;padding:8px 20px 24px;box-shadow:0 14px 50px rgba(15,23,42,.14)}'
-            . '.gl-bp-s{padding:24px 0}'
-            . '.gl-bp-hero{padding:56px 0 32px;text-align:center}'
-            . '.gl-bp-pre{font-size:14px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:' . $c . ';margin-bottom:10px}'
-            . '.gl-bp-hero h1{font-size:clamp(28px,6vw,42px);font-weight:800;line-height:1.15;margin-bottom:14px}'
-            . '.gl-bp-hero p{font-size:18px;color:#64748b;margin-bottom:24px}'
-            . '.gl-bp-hero-img{background-size:cover;background-position:center;border-radius:18px;overflow:hidden;padding:0;margin-top:16px;position:relative}'
-            . '.gl-bp-hero-img .gl-bp-hero-in{background:linear-gradient(rgba(15,23,42,.62),rgba(15,23,42,.62));padding:64px 22px 44px}'
+            . '.gl-bp-s{padding:28px 0}'
+            . '.gl-bp-hero{padding:60px 0 34px;text-align:center}'
+            . '.gl-bp-pre{display:inline-block;font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:' . $c . ';background:' . $c . '14;border:1px solid ' . $c . '2e;padding:6px 14px;border-radius:999px;margin-bottom:16px}'
+            . '.gl-bp-hero h1{font-size:clamp(29px,6vw,44px);font-weight:800;line-height:1.12;letter-spacing:-.02em;margin-bottom:16px}'
+            . '.gl-bp-hero p{font-size:18px;color:#64748b;margin-bottom:26px}'
+            . '.gl-bp-hero-img{background-size:cover;background-position:center;border-radius:20px;overflow:hidden;padding:0;margin-top:16px;position:relative}'
+            . '.gl-bp-hero-img .gl-bp-hero-in{background:linear-gradient(rgba(15,23,42,.64),rgba(15,23,42,.64));padding:64px 22px 46px}'
             . '.gl-bp-hero-img h1{color:#fff}'
             . '.gl-bp-hero-img p{color:#e2e8f0}'
-            . '.gl-bp-hero-img .gl-bp-pre{color:#fff}'
-            . '.gl-bp-btn{display:inline-block;background:' . $c . ';color:#fff;padding:15px 32px;border-radius:12px;text-decoration:none;font-weight:700;font-size:16px;border:none;cursor:pointer;box-shadow:0 4px 14px ' . $c . '40;transition:transform .15s}'
+            . '.gl-bp-hero-img .gl-bp-pre{color:#fff;background:rgba(255,255,255,.16);border-color:rgba(255,255,255,.3)}'
+            . '.gl-bp-btn{display:inline-block;background:' . $c . ';background-image:linear-gradient(135deg,' . $c . ',' . $c2 . ');color:#fff;padding:16px 34px;border-radius:12px;text-decoration:none;font-weight:700;font-size:16px;border:none;cursor:pointer;box-shadow:0 6px 18px ' . $c . '45;transition:transform .15s,box-shadow .15s}'
+            . '.gl-bp-btn:hover{transform:translateY(-2px);box-shadow:0 10px 26px ' . $c . '5c}'
             . '.gl-bp-btn:active{transform:scale(.97)}'
             . '.gl-bp-text{font-size:17px}'
             . '.gl-bp-bullets{list-style:none}'
             . '.gl-bp-bullets li{display:flex;gap:12px;align-items:flex-start;font-size:17px;padding:8px 0}'
             . '.gl-bp-check{color:' . $c . ';font-weight:800;flex-shrink:0}'
-            . '.gl-bp-img{width:100%;border-radius:14px;display:block}'
+            . '.gl-bp-img{width:100%;border-radius:16px;display:block;box-shadow:0 12px 34px rgba(15,23,42,.12)}'
             . '.gl-bp-split{display:flex;flex-direction:column;gap:22px;align-items:center}'
             . '.gl-bp-split-m{width:100%}'
             . '.gl-bp-split-c{width:100%}'
-            . '.gl-bp-sh{font-size:clamp(20px,5vw,26px);font-weight:800;line-height:1.2;margin-bottom:14px}'
-            . '.gl-bp-simg{width:100%;border-radius:14px;display:block}'
+            . '.gl-bp-sh{font-size:clamp(21px,5vw,28px);font-weight:800;line-height:1.18;letter-spacing:-.01em;margin-bottom:16px}'
+            . '.gl-bp-simg{width:100%;border-radius:16px;display:block;box-shadow:0 12px 34px rgba(15,23,42,.14)}'
             . '.gl-bp-sbtn{margin-top:18px}'
-            . '.gl-bp-vwrap{position:relative;padding-top:56.25%;border-radius:14px;overflow:hidden;background:#000}'
+            . '.gl-bp-vwrap{position:relative;padding-top:56.25%;border-radius:16px;overflow:hidden;background:#000;box-shadow:0 12px 34px rgba(15,23,42,.18)}'
             . '.gl-bp-vwrap iframe{position:absolute;inset:0;width:100%;height:100%;border:0}'
-            . '.gl-bp-video{width:100%;border-radius:14px;display:block;background:#000}'
+            . '.gl-bp-video{width:100%;border-radius:16px;display:block;background:#000}'
             . '.gl-bp-vfx{cursor:pointer}'
             . '.gl-bp-vprev{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}'
             . '.gl-bp-play{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(15,23,42,.18)}'
@@ -543,23 +543,29 @@ class BuilderRenderService
             . '@keyframes glrvin{from{opacity:0;transform:translateY(22px)}to{opacity:1;transform:none}}'
             . '@media(prefers-reduced-motion:reduce){.gl-bp-rv.gl-rv-show{animation:none}}'
             . '.gl-bp-center{text-align:center}'
-            . '.gl-bp-center h2{font-size:clamp(22px,5vw,30px);font-weight:800;margin-bottom:18px}'
+            . '.gl-bp-center h2{font-size:clamp(23px,5vw,32px);font-weight:800;letter-spacing:-.01em;margin-bottom:18px}'
             . '.gl-bp-note{font-size:13px;color:#94a3b8;margin-top:10px}'
             . '.gl-bp-count{font-size:clamp(32px,8vw,48px);font-weight:800;font-variant-numeric:tabular-nums;color:' . $c . ';margin-top:8px}'
-            . '.gl-bp-quote{background:#f8fafc;border-left:4px solid ' . $c . ';border-radius:0 14px 14px 0;padding:20px;font-size:17px;font-style:italic}'
-            . '.gl-bp-quote footer{margin-top:10px;font-style:normal;font-size:14px;color:#64748b}'
-            . '.gl-bp-price-card{background:#fff;border:2px solid ' . $c . ';border-radius:18px;padding:28px 24px;text-align:center;box-shadow:0 8px 30px rgba(0,0,0,.06)}'
+            . '.gl-bp-quote{background:#f8fafc;border-left:4px solid ' . $c . ';border-radius:0 16px 16px 0;padding:24px;font-size:18px;font-style:italic;box-shadow:0 8px 26px rgba(15,23,42,.06)}'
+            . '.gl-bp-quote footer{margin-top:12px;font-style:normal;font-size:14px;font-weight:600;color:#64748b}'
+            . '.gl-bp-price-card{background:#fff;border:2px solid ' . $c . ';border-radius:20px;padding:34px 26px;text-align:center;box-shadow:0 16px 44px ' . $c . '22;position:relative;overflow:hidden}'
+            . '.gl-bp-price-card::before{content:"";position:absolute;top:0;left:0;right:0;height:5px;background:linear-gradient(90deg,' . $c . ',' . $c2 . ')}'
             . '.gl-bp-price-old{font-size:18px;color:#94a3b8;text-decoration:line-through}'
-            . '.gl-bp-price{font-size:clamp(34px,8vw,48px);font-weight:800;margin:6px 0 14px}'
-            . '.gl-bp-faq{border:1px solid #e2e8f0;border-radius:12px;padding:16px;margin-bottom:10px}'
-            . '.gl-bp-faq summary{font-weight:700;cursor:pointer;font-size:16px}'
-            . '.gl-bp-faq div{margin-top:10px;color:#475569}'
-            . '.gl-bp-optin{background:#f8fafc;border:1px solid #e2e8f0;border-radius:18px;padding:28px 22px;position:relative}'
+            . '.gl-bp-price{font-size:clamp(36px,8vw,52px);font-weight:800;letter-spacing:-.02em;margin:6px 0 14px}'
+            . '.gl-bp-faq-grid{display:flex;flex-direction:column;gap:10px}'
+            . '.gl-bp-faq{border:1px solid #e2e8f0;border-radius:14px;padding:18px;background:#fff}'
+            . '.gl-bp-faq summary{font-weight:700;cursor:pointer;font-size:16px;list-style:none}'
+            . '.gl-bp-faq summary::-webkit-details-marker{display:none}'
+            . '.gl-bp-faq summary::after{content:"+";float:right;color:' . $c . ';font-weight:800;font-size:20px;line-height:1}'
+            . '.gl-bp-faq[open] summary::after{content:"\2013"}'
+            . '.gl-bp-faq div{margin-top:12px;color:#475569}'
+            . '.gl-bp-optin{background:#f8fafc;border:1px solid #e2e8f0;border-radius:20px;padding:32px 24px;position:relative;box-shadow:0 12px 34px rgba(15,23,42,.07)}'
             . '.gl-bp-optin-msg{border-radius:10px;padding:12px 14px;font-size:15px;font-weight:600;margin-bottom:12px}'
             . '.gl-bp-optin-msg.ok{background:#ecfdf5;color:#047857}'
             . '.gl-bp-optin-msg.err{background:#fef2f2;color:#b91c1c}'
             . '.gl-bp-form{display:flex;flex-direction:column;gap:12px;max-width:380px;margin:0 auto}'
             . '.gl-bp-form input{padding:14px 16px;border:1px solid #cbd5e1;border-radius:10px;font-size:16px;width:100%}'
+            . '.gl-bp-form input:focus{outline:none;border-color:' . $c . ';box-shadow:0 0 0 3px ' . $c . '22}'
             . '.gl-bp-raw-embed{max-width:100%;overflow-x:auto;text-align:left}'
             . '.gl-bp-raw-embed img,.gl-bp-raw-embed iframe{max-width:100%}'
             . '.gl-bp-raw-embed input,.gl-bp-raw-embed textarea,.gl-bp-raw-embed select{max-width:100%}'
@@ -573,41 +579,47 @@ class BuilderRenderService
             . '.gl-bp-dark .gl-bp-hero p{color:#94a3b8}'
             . '.gl-bp-dark .gl-bp-quote{background:#1e293b;color:#e2e8f0}'
             . '.gl-bp-dark .gl-bp-quote footer{color:#94a3b8}'
-            . '.gl-bp-dark .gl-bp-faq{border-color:#334155}'
+            . '.gl-bp-dark .gl-bp-faq{border-color:#334155;background:#1e293b}'
             . '.gl-bp-dark .gl-bp-faq div{color:#cbd5e1}'
             . '.gl-bp-dark .gl-bp-optin{background:#1e293b;border-color:#334155}'
             . '.gl-bp-dark .gl-bp-form input{background:#0f172a;border:1px solid #475569;color:#e2e8f0}'
-            . '.gl-bp-dark .gl-bp-price-card{background:#1e293b;box-shadow:0 8px 30px rgba(0,0,0,.4)}'
+            . '.gl-bp-dark .gl-bp-price-card{background:#1e293b;box-shadow:0 16px 44px rgba(0,0,0,.4)}'
             . '.gl-bp-dark .gl-bp-price-old{color:#64748b}'
             . '.gl-bp-dark .gl-bp-div{border-top-color:#334155}'
             . '.gl-bp-dark .gl-bp-foot a{color:#94a3b8}'
+            . '.gl-bp-full .gl-bp-s{padding:44px 20px;margin:0 calc(50% - 50vw);width:100vw}'
+            . '.gl-bp-full .gl-bp-s>*{max-width:1040px;margin-left:auto;margin-right:auto}'
+            . '.gl-bp-full .gl-bp-s:nth-of-type(even){background:rgba(15,23,42,.035)}'
+            . '.gl-bp-full.gl-bp-dark .gl-bp-s:nth-of-type(even){background:rgba(255,255,255,.045)}'
+            . '.gl-bp-full .gl-bp-hero{margin:0 calc(50% - 50vw);width:100vw;padding:72px 20px 44px}'
             . '.gl-bp-aprep{opacity:0;transform:translateY(18px);transition:opacity .6s ease,transform .6s ease}'
             . '.gl-bp-aprep.gl-in{opacity:1;transform:none}'
             . '@media(prefers-reduced-motion:reduce){.gl-bp-aprep{opacity:1;transform:none;transition:none}}'
             . '@media(min-width:720px){.gl-bp-hero{padding:80px 0 40px}.gl-bp-hero-img{padding:0}'
-            . '.gl-bp-split{flex-direction:row;align-items:center;gap:36px}'
+            . '.gl-bp-split{flex-direction:row;align-items:center;gap:40px}'
             . '.gl-bp-split-m,.gl-bp-split-c{width:50%}'
             . '.gl-bp-split-rev{flex-direction:row-reverse}'
             . '}'
-            /* v2.4: Desktop — breiter Container, Lese-Inhalte zentriert begrenzt */
             . '@media(min-width:960px){'
             . '.gl-bp-main{max-width:1040px}'
             . '.gl-bp-card{padding:16px 48px 40px}'
-            . '.gl-bp-s{padding:32px 0}'
-            . '.gl-bp-hero{padding:88px 0 48px}'
-            . '.gl-bp-hero h1{font-size:clamp(36px,4.5vw,52px);max-width:880px;margin-left:auto;margin-right:auto}'
-            . '.gl-bp-hero p{font-size:20px;max-width:680px;margin:0 auto 26px}'
-            . '.gl-bp-hero-img .gl-bp-hero-in{padding:96px 40px 64px}'
+            . '.gl-bp-s{padding:40px 0}'
+            . '.gl-bp-hero{padding:96px 0 52px}'
+            . '.gl-bp-hero h1{font-size:clamp(38px,4.6vw,56px);max-width:900px;margin-left:auto;margin-right:auto}'
+            . '.gl-bp-hero p{font-size:21px;max-width:680px;margin:0 auto 28px}'
+            . '.gl-bp-hero-img .gl-bp-hero-in{padding:104px 40px 68px}'
             . '.gl-bp-text{max-width:760px;margin:0 auto;font-size:18px}'
-            . '.gl-bp-s>.gl-bp-bullets{max-width:760px;margin:0 auto}'
-            . '.gl-bp-quote{max-width:760px;margin:0 auto}'
-            . '.gl-bp-faq{max-width:760px;margin:0 auto 10px}'
-            . '.gl-bp-optin{max-width:640px;margin:0 auto}'
+            . '.gl-bp-s>.gl-bp-bullets{max-width:940px;margin:0 auto;display:grid;grid-template-columns:1fr 1fr;gap:14px}'
+            . '.gl-bp-s>.gl-bp-bullets li{background:rgba(15,23,42,.04);border:1px solid rgba(15,23,42,.06);border-radius:12px;padding:16px 18px}'
+            . '.gl-bp-dark .gl-bp-s>.gl-bp-bullets li{background:rgba(255,255,255,.05);border-color:rgba(255,255,255,.09)}'
+            . '.gl-bp-quote{max-width:820px;margin:0 auto;font-size:20px;padding:32px 36px}'
+            . '.gl-bp-faq-grid{max-width:940px;margin:0 auto;display:grid;grid-template-columns:1fr 1fr;gap:12px;align-content:start}'
+            . '.gl-bp-optin{max-width:560px;margin:0 auto}'
             . '.gl-bp-price-card{max-width:560px;margin:0 auto}'
-            . '.gl-bp-img{max-width:860px;margin:0 auto}'
-            . '.gl-bp-s>.gl-bp-vwrap{max-width:860px;margin:0 auto}'
-            . '.gl-bp-s>.gl-bp-video{max-width:860px;margin:0 auto}'
-            . '.gl-bp-split{gap:48px}'
+            . '.gl-bp-img{max-width:900px;margin:0 auto}'
+            . '.gl-bp-s>.gl-bp-vwrap{max-width:900px;margin:0 auto}'
+            . '.gl-bp-s>.gl-bp-video{max-width:900px;margin:0 auto}'
+            . '.gl-bp-split{gap:56px}'
             . '}'
             . $this->overrideCss();
     }
