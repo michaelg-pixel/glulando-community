@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Cron Runner v7.1
+ * glulando.de — Cron Runner v7.2
+ * v7.2 04.07.2026: + runScheduledPushes() (minutely) — verarbeitet geplante
+ *      Admin-Pushes (push_scheduled): Einzel-Planung, Launch-Sequenzen, A/B.
+ *      File-Lock + Atomic Claim + Tageslimit-Gate zur Sendezeit + Quiet-Hours.
  * v7.1 13.06.2026: + runBulkMailCampaigns() (hourly) — verarbeitet geplante/
  *      wiederkehrende Rundmail-Kampagnen (bulk_mail_campaigns) batchweise.
  *      Reaktivierung an alle / Werbung nur an Newsletter-Opt-in (Filter im
@@ -100,6 +103,7 @@ require_once __DIR__ . '/seo-autopilot-runner.php';
 require_once __DIR__ . '/email-sequence-runner.php';
 require_once __DIR__ . '/wp-plugin-promote-runner.php';
 require_once __DIR__ . '/bulk-mail-runner.php';
+require_once __DIR__ . '/push-schedule-runner.php';
 
 use Glulando\Core\Database;
 
@@ -135,6 +139,7 @@ if ($mode === 'minutely') {
     runCatalogEnrichment();
     runAiLabelBackfill();
     runEventReminders();
+    runScheduledPushes();
     publishScheduledPosts($db);
 }
 
@@ -218,6 +223,8 @@ if ($mode === 'daily') {
     if ($erClean) echo "  Event-Reminder Cleanup: {$erClean} alte Eintraege\n";
     $bmClean = $db->execute("DELETE r FROM bulk_mail_recipients r JOIN bulk_mail_campaigns c ON c.id = r.campaign_id WHERE c.status = 'sent' AND c.finished_at < DATE_SUB(NOW(), INTERVAL 90 DAY)");
     if ($bmClean) echo "  BulkMail Cleanup: {$bmClean} alte Empfaenger-Logs\n";
+    $psClean = $db->execute("DELETE FROM push_scheduled WHERE status IN ('sent','failed','cancelled') AND send_at < DATE_SUB(NOW(), INTERVAL 60 DAY)");
+    if ($psClean) echo "  Push-Schedule Cleanup: {$psClean} alte Eintraege\n";
     runSalesChatCleanup();
     cleanupGroupInvitations();
 }
