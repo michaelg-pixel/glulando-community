@@ -1,6 +1,9 @@
 /**
- * glulando — Admin Push Campaign Patch v1.0
- * Erweitert /admin/push (admin-push.js v2.6) OHNE die Datei anzufassen:
+ * glulando — Admin Push Campaign Patch v1.1
+ * v1.1: FIX Zeitzonen-Bug — datetime-local Default nutzte toISOString() (UTC),
+ *       Wert lag damit 1–2h in der Vergangenheit. Jetzt lokale Formatierung.
+ *       + Guard: MutationObserver startet erst wenn document.body existiert.
+ * v1.0: Erweitert /admin/push (admin-push.js v2.6) OHNE die Datei anzufassen:
  *  - Empfänger-Dropdown: Aktions-Segmente (neu beigetreten, Post-Interaktion,
  *    Event-RSVP, aktiv/inaktiv/ghost) + Post-Picker + Live-Empfänger-Anzahl
  *  - "Jetzt senden / Planen"-Toggle mit Datum/Uhrzeit (Quiet-Hours-Hinweis 22–8)
@@ -8,8 +11,7 @@
  *  - A/B-Test: zweiter Titel (50/50-Split)
  *  - Karte "Geplante Pushes" mit Stornieren
  * Mechanik: MutationObserver wartet auf #push-target, injiziert UI, ersetzt den
- * Send-Button-Handler (Button-Klon entfernt alte Listener). Mobil-optimiert
- * (volle Breite, form-input Klassen wie Bestand).
+ * Send-Button-Handler (Button-Klon entfernt alte Listener). Mobil-optimiert.
  */
 (function () {
     'use strict';
@@ -26,6 +28,10 @@
         return res.json();
     }
     function esc(s) { return String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+    function toLocalInput(d) {
+        const p = n => String(n).padStart(2, '0');
+        return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+    }
 
     function enhance() {
         const target = document.getElementById('push-target');
@@ -46,7 +52,6 @@
             select.innerHTML = '<option value="self">Nur ich (Test)</option>' +
                 opts.segments.map(s => `<option value="${s.key}" ${s.needs_post ? 'data-needs-post="1"' : ''}>${esc(s.label)}</option>`).join('');
             select.value = 'all';
-            // Post-Picker + Count-Zeile
             const grp = select.closest('.form-group');
             const wrap = document.createElement('div');
             wrap.innerHTML = `
@@ -99,19 +104,22 @@
             <div id="glpc-when-wrap" style="display:none;margin-top:8px;">
                 <input type="datetime-local" class="form-input" id="glpc-sendat" style="width:100%;">
                 <label style="display:flex;align-items:center;gap:8px;margin-top:8px;font-size:13px;cursor:pointer;">
-                    <input type="checkbox" id="glpc-seq"> 🚀 Launch-Sequenz (3 Pushes: sofort geplant, +2 Tage, +4 Tage)
+                    <input type="checkbox" id="glpc-seq"> 🚀 Launch-Sequenz (3 Pushes: geplanter Termin, +2 Tage, +4 Tage)
                 </label>
                 <div class="text-sm text-muted mt-1">🌙 Ruhezeiten: Zwischen 22–8 Uhr geplante Pushes werden automatisch auf 08:00 Uhr verschoben.</div>
             </div>`;
         sendBtn.parentNode.insertBefore(div, sendBtn);
+        // v1.1: lokale Zeit statt UTC (toISOString) — sonst Default in der Vergangenheit
         const min = new Date(Date.now() + 10 * 60000);
-        min.setSeconds(0, 0);
         const input = div.querySelector('#glpc-sendat');
-        input.min = input.value = min.toISOString().slice(0, 16);
+        input.min = input.value = toLocalInput(min);
         div.querySelectorAll('.glpc-when').forEach(b => b.addEventListener('click', () => {
-            div.querySelectorAll('.glpc-when').forEach(x => x.classList.toggle('active', x === b));
-            div.querySelectorAll('.glpc-when').forEach(x => x.style.background = x.classList.contains('active') ? 'linear-gradient(135deg,#6366f1,#8b5cf6)' : '');
-            div.querySelectorAll('.glpc-when').forEach(x => x.style.color = x.classList.contains('active') ? '#fff' : '');
+            div.querySelectorAll('.glpc-when').forEach(x => {
+                const act = x === b;
+                x.classList.toggle('active', act);
+                x.style.background = act ? 'linear-gradient(135deg,#6366f1,#8b5cf6)' : '';
+                x.style.color = act ? '#fff' : '';
+            });
             document.getElementById('glpc-when-wrap').style.display = b.dataset.when === 'later' ? 'block' : 'none';
             const sb = document.getElementById('push-send-btn');
             if (sb) sb.textContent = b.dataset.when === 'later' ? 'Planen' : 'Senden';
@@ -142,7 +150,7 @@
             url: document.getElementById('push-url').value.trim() || '/dashboard'
         };
         const img = document.getElementById('push-img-thumb');
-        if (img && img.src && document.getElementById('push-img-preview')?.style.display !== 'none') p.image = img.src;
+        if (img && img.getAttribute('src') && document.getElementById('push-img-preview')?.style.display !== 'none') p.image = img.src;
         const a1t = document.getElementById('push-act1-title')?.value.trim(), a1u = document.getElementById('push-act1-url')?.value.trim();
         const a2t = document.getElementById('push-act2-title')?.value.trim(), a2u = document.getElementById('push-act2-url')?.value.trim();
         const acts = [], aurls = {};
@@ -250,10 +258,14 @@
         } catch (e) { list.innerHTML = '<div class="pn-empty">Fehler beim Laden</div>'; }
     }
 
-    // Beobachtet SPA-Navigation — greift nur auf /admin/push, idempotent via data-Flag
-    const obs = new MutationObserver(() => {
+    // v1.1: Observer erst starten, wenn body existiert
+    function boot() {
+        const obs = new MutationObserver(() => {
+            if (location.pathname.indexOf('/admin/push') === 0) enhance();
+        });
+        obs.observe(document.body, { childList: true, subtree: true });
         if (location.pathname.indexOf('/admin/push') === 0) enhance();
-    });
-    obs.observe(document.body, { childList: true, subtree: true });
-    if (location.pathname.indexOf('/admin/push') === 0) enhance();
+    }
+    if (document.body) boot();
+    else document.addEventListener('DOMContentLoaded', boot);
 })();
