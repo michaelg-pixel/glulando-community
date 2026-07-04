@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — BuilderPageAiController v1.4 (04.07.2026)
+ * glulando.de — BuilderPageAiController v1.5 (04.07.2026)
  *
  * KI-Bearbeitung der GANZEN Seite in einer Anweisung (z.B. "Texte
  * emotionaler UND Hintergrund dunkel").
@@ -8,6 +8,8 @@
  *
  * Eigene Klasse (additiv), damit BuilderAiController unangetastet bleibt.
  * Gleiche Guards: OwnAiKeyGuard, Block-Validierung (max 40, type Pflicht).
+ * v1.5: design.layout "boxed|full" — "volle Breite"/"Box" per Anweisung
+ *       umschaltbar (Renderer v2.4).
  * v1.4: Bild "nach/unter der Headline" -> eigener image-Block direkt nach
  *       dem hero (statt hero.image = Vollflaechen-Hintergrund). Behebt
  *       "Bild wurde nicht nach der Headline eingefuegt".
@@ -25,7 +27,7 @@ class BuilderPageAiController
 {
     private const BLOCK_SPEC = <<<'SPEC'
 Verfuegbare Block-Typen und ihre props:
-- design: {bg: "light|gradient|dark|warm|cool", bg_color: "#rrggbb", btn_color: "#rrggbb", text_color: "#rrggbb", bg_prompt, bg_image, animate} (max 1x, IMMER erster Block. bg_color = Seiten-Hintergrund als Wunschfarbe (Vorrang vor bg). btn_color = Farbe ALLER Buttons. text_color = Farbe der Ueberschriften/Textfarbe. Jeweils nur setzen, wenn der Nutzer eine Farbe fuer genau dieses Element nennt.)
+- design: {bg: "light|gradient|dark|warm|cool", bg_color: "#rrggbb", btn_color: "#rrggbb", text_color: "#rrggbb", layout: "boxed|full", bg_prompt, bg_image, animate} (max 1x, IMMER erster Block. bg_color = Seiten-Hintergrund als Wunschfarbe (Vorrang vor bg). btn_color = Farbe ALLER Buttons. text_color = Farbe der Ueberschriften/Textfarbe. layout: "full" = Sektionen direkt auf dem Seitenhintergrund (Sales-Page-Look), "boxed" = zentrierte Karte. Jeweils nur setzen, wenn der Nutzer es fuer genau dieses Element verlangt.)
 - hero: {preheadline, headline, subheadline, cta_text, cta_url, image_prompt, image} (image_prompt = Vollflaechen-Hintergrundbild HINTER der Headline; nur bei ausdruecklichem Wunsch)
 - text: {content}
 - bullets: {items: ["...", ...]}
@@ -95,15 +97,17 @@ SPEC;
             . "Schrift-/Textfarbe -> text_color (Hex). Setze NUR die Farb-props, die der Nutzer "
             . "ausdruecklich nennt, und lass die anderen weg/unveraendert. Fehlt ein design-Block "
             . "und der Nutzer will eine Farbe -> design-Block als ERSTEN Block ergaenzen.\n"
-            . "4. BILDER: Will der Nutzer ein Bild NACH/UNTER der Headline (z.B. 'Bild vor der "
+            . "4. LAYOUT: Will der Nutzer \"volle Breite\"/\"ohne Box\" -> design.layout:\"full\". "
+            . "Will er \"Box\"/\"Karte\"/\"zentriert\" -> design.layout:\"boxed\". Sonst unveraendert.\n"
+            . "5. BILDER: Will der Nutzer ein Bild NACH/UNTER der Headline (z.B. 'Bild vor der "
             . "Headline', 'Bild unter der Ueberschrift') -> fuege einen EIGENEN image-Block mit "
             . "prompt (deutsche Bildbeschreibung) DIREKT NACH dem hero-Block ein. NUR wenn der "
             . "Nutzer ausdruecklich ein Vollflaechen-Hintergrundbild HINTER der Headline will, "
             . "nutze hero.image_prompt. Ohne Bild-Wunsch: KEIN Bild erfinden, vorhandene Bilder "
             . "nur entfernen wenn verlangt. KEINE Bild-URLs erfinden.\n"
-            . "5. Medium (Bild/Video) NEBEN einer Aufzaehlung -> split-Block. Bilder per KI "
+            . "6. Medium (Bild/Video) NEBEN einer Aufzaehlung -> split-Block. Bilder per KI "
             . "-> image_prompt setzen.\n"
-            . "6. Keine URLs erfinden. Emotionale, klare deutsche Texte (Du-Form).\n"
+            . "7. Keine URLs erfinden. Emotionale, klare deutsche Texte (Du-Form).\n"
             . "Antworte AUSSCHLIESSLICH mit validem JSON, ohne Markdown:\n"
             . '{"blocks":[{"type":"...","props":{...}}, ...]}';
 
