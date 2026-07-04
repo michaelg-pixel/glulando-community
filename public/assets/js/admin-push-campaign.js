@@ -1,22 +1,19 @@
 /**
- * glulando — Admin Push Campaign Patch v1.1
- * v1.1: FIX Zeitzonen-Bug — datetime-local Default nutzte toISOString() (UTC),
- *       Wert lag damit 1–2h in der Vergangenheit. Jetzt lokale Formatierung.
- *       + Guard: MutationObserver startet erst wenn document.body existiert.
+ * glulando — Admin Push Campaign Patch v1.2
+ * v1.2: FIX — "Planen" + "Nur ich (Test)" wurde sofort als Test gesendet statt
+ *       geplant. Jetzt: Planen-Toggle hat Vorrang, auch self-Pushes landen in
+ *       push_scheduled und erscheinen unter "Geplante Pushes". + Segment-Labels
+ *       in der Liste (statt Roh-Keys).
+ * v1.1: FIX Zeitzonen-Bug (datetime-local UTC->lokal) + body-Guard Observer.
  * v1.0: Erweitert /admin/push (admin-push.js v2.6) OHNE die Datei anzufassen:
- *  - Empfänger-Dropdown: Aktions-Segmente (neu beigetreten, Post-Interaktion,
- *    Event-RSVP, aktiv/inaktiv/ghost) + Post-Picker + Live-Empfänger-Anzahl
- *  - "Jetzt senden / Planen"-Toggle mit Datum/Uhrzeit (Quiet-Hours-Hinweis 22–8)
- *  - Launch-Sequenz (3 Pushes: Tag 0 / +2 / +4) beim Planen
- *  - A/B-Test: zweiter Titel (50/50-Split)
- *  - Karte "Geplante Pushes" mit Stornieren
- * Mechanik: MutationObserver wartet auf #push-target, injiziert UI, ersetzt den
- * Send-Button-Handler (Button-Klon entfernt alte Listener). Mobil-optimiert.
+ *  Aktions-Segmente + Post-Picker + Live-Count, Planen-Toggle, Launch-Sequenz,
+ *  A/B-Titel, Karte "Geplante Pushes" mit Stornieren. Mobil-optimiert.
  */
 (function () {
     'use strict';
     const API = '/api/v1/admin/push/campaign';
     let opts = null;
+    const SEG_LABELS = { self: 'Nur ich', all: 'Alle', active: 'Aktive', inactive: 'Inaktive', ghost: 'Nie eingeloggt', new_7d: 'Neu (7T)', post_engaged: 'Post-Interaktion', rsvp_going: 'Event-Zusage' };
 
     function tok() { return (typeof State !== 'undefined' && State.token) ? State.token : localStorage.getItem('gl_token'); }
     async function api(path, method, body) {
@@ -109,7 +106,6 @@
                 <div class="text-sm text-muted mt-1">🌙 Ruhezeiten: Zwischen 22–8 Uhr geplante Pushes werden automatisch auf 08:00 Uhr verschoben.</div>
             </div>`;
         sendBtn.parentNode.insertBefore(div, sendBtn);
-        // v1.1: lokale Zeit statt UTC (toISOString) — sonst Default in der Vergangenheit
         const min = new Date(Date.now() + 10 * 60000);
         const input = div.querySelector('#glpc-sendat');
         input.min = input.value = toLocalInput(min);
@@ -187,10 +183,8 @@
             const later = document.querySelector('.glpc-when.active')?.dataset.when === 'later';
             btn.disabled = true; const orig = btn.textContent; btn.textContent = '⏳ ...';
             try {
-                if (p.segment === 'self') {
-                    const r = await GlPush.testPush(p);
-                    showResult(r.sent > 0 ? '✓ Test-Push gesendet' : 'Kein Push gesendet (Push aktiviert?)', r.sent > 0);
-                } else if (later) {
+                if (later) {
+                    // v1.2: Planen hat Vorrang — gilt auch fuer "Nur ich (Test)"
                     p.send_at = document.getElementById('glpc-sendat').value;
                     if (!p.send_at) { Toast.error('Zeitpunkt wählen'); btn.disabled = false; btn.textContent = orig; return; }
                     if (document.getElementById('glpc-seq')?.checked) p.sequence = 'launch3';
@@ -201,6 +195,9 @@
                         showResult('📅 ' + d.scheduled.length + ' Push' + (d.scheduled.length > 1 ? 'es' : '') + ' geplant' + (d.quiet_hours_shifted ? ' (Ruhezeit → auf 08:00 verschoben)' : ''), true);
                         loadScheduled();
                     } else { Toast.error(json?.message || 'Fehler beim Planen'); }
+                } else if (p.segment === 'self') {
+                    const r = await GlPush.testPush(p);
+                    showResult(r.sent > 0 ? '✓ Test-Push gesendet' : 'Kein Push gesendet (Push aktiviert?)', r.sent > 0);
                 } else {
                     if (!confirm('Push jetzt an das gewählte Segment senden?')) { btn.disabled = false; btn.textContent = orig; return; }
                     const r = await api('/send', 'POST', p);
@@ -251,14 +248,13 @@
                 <div class="pn-item">
                     <div class="pn-item-l">
                         <div class="pn-item-title">${esc(i.title)}${i.ab ? ' 🧪' : ''}${i.sequence ? ' 🚀' : ''}</div>
-                        <div class="pn-item-meta">${new Date(i.send_at.replace(' ', 'T')).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · ${esc(i.segment)} · ${badge(i.status)}${i.error ? ' · ' + esc(i.error) : ''}</div>
+                        <div class="pn-item-meta">${new Date(i.send_at.replace(' ', 'T')).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · ${esc(SEG_LABELS[i.segment] || i.segment)} · ${badge(i.status)}${i.error ? ' · ' + esc(i.error) : ''}</div>
                     </div>
                     <div class="pn-item-r">${i.status === 'scheduled' ? `<button class="btn btn-secondary btn-xs" data-cancel="${i.id}">Stornieren</button>` : ''}</div>
                 </div>`).join('');
         } catch (e) { list.innerHTML = '<div class="pn-empty">Fehler beim Laden</div>'; }
     }
 
-    // v1.1: Observer erst starten, wenn body existiert
     function boot() {
         const obs = new MutationObserver(() => {
             if (location.pathname.indexOf('/admin/push') === 0) enhance();
