@@ -1,5 +1,11 @@
 /**
- * glulando — Community Post Detail + Bookmarks v1.2
+ * glulando — Community Post Detail + Bookmarks v1.3
+ * v1.3: FIX (EU AI Act Art. 50) — KI-Badge fehlte im /posts/:id Detail-Header
+ *       bei KI-Experten-/KI-Coach-Posts (is_ai_generated=1). Der Renderer setzte
+ *       weder data-ai-generated noch eine von member-ai-label.js erkannte
+ *       Name-Klasse, daher blieb der Post ohne Kennzeichnung. Jetzt: KI-Badge
+ *       (und Coach-Badge) direkt inline neben dem Autornamen. Backend liefert
+ *       is_ai_generated seit PostController v4.8 im show()-Response.
  * v1.2: Back-Link "Zurueck zum Feed / Community" auf /posts/:id entfernt
  * v1.1: FIX back-links rollenbasiert: Admin → /dashboard, Member → /feed
  * Abhaengig von community-helpers.js
@@ -18,9 +24,10 @@ Router.add('/feed/bookmarks', async function PageBookmarks(_, el) {
     function renderBmPost(p) {
         const aInit = (p.author?.name || '?')[0].toUpperCase(), aName = H.esc(p.author?.name || 'Unbekannt'), aRole = p.author?.role || 'member';
         const badge = aRole === 'admin' || aRole === 'superadmin' ? ' <span class="badge badge-info" style="font-size:10px">Coach</span>' : '';
+        const kiBadge = parseInt(p.is_ai_generated, 10) === 1 ? ' <span class="ai-badge" title="Dieser Inhalt wurde durch k\u00fcnstliche Intelligenz erstellt" style="display:inline-flex;align-items:center;font-size:9px;font-weight:700;color:#8b5cf6;background:rgba(139,92,246,.12);padding:1px 6px;border-radius:5px;margin-left:4px;vertical-align:middle;letter-spacing:.3px">\uD83E\uDD16 KI</span>' : '';
         const media = renderMedia(p);
         const avatar = p.author?.avatar ? `<img src="${H.esc(p.author.avatar)}" style="width:40px;height:40px;border-radius:50%;object-fit:cover;flex-shrink:0">` : `<div class="avatar" style="width:40px;height:40px;font-size:16px;flex-shrink:0">${aInit}</div>`;
-        return `<div class="card feed-post mb-3" data-post-id="${p.id}"><div class="card-body"><div class="flex items-center gap-3 mb-3">${avatar}<div style="flex:1;min-width:0"><div class="font-semibold">${aName}${badge}</div><div class="text-sm text-muted">${H.ago(p.created_at)}</div></div><button class="btn btn-ghost btn-sm bm-remove" data-id="${p.id}" title="Lesezeichen entfernen" style="color:var(--primary)">\uD83D\uDD16</button></div><div style="white-space:pre-wrap;word-break:break-word;line-height:1.6">${renderContent(p.content, aRole)}</div>${media}<div class="mt-3" style="border-top:1px solid var(--border);padding-top:10px"><a href="/posts/${p.id}" data-link class="btn btn-ghost btn-sm" style="font-size:13px">Zum Post \u2192</a></div></div></div>`;
+        return `<div class="card feed-post mb-3" data-post-id="${p.id}"><div class="card-body"><div class="flex items-center gap-3 mb-3">${avatar}<div style="flex:1;min-width:0"><div class="font-semibold">${aName}${badge}${kiBadge}</div><div class="text-sm text-muted">${H.ago(p.created_at)}</div></div><button class="btn btn-ghost btn-sm bm-remove" data-id="${p.id}" title="Lesezeichen entfernen" style="color:var(--primary)">\uD83D\uDD16</button></div><div style="white-space:pre-wrap;word-break:break-word;line-height:1.6">${renderContent(p.content, aRole)}</div>${media}<div class="mt-3" style="border-top:1px solid var(--border);padding-top:10px"><a href="/posts/${p.id}" data-link class="btn btn-ghost btn-sm" style="font-size:13px">Zum Post \u2192</a></div></div></div>`;
     }
 
     async function loadBm() {
@@ -49,13 +56,18 @@ Router.add('/posts/:id', async function PagePostDetail(params, el) {
     if (!data?.post) { el.innerHTML = `<div class="empty-state"><div class="icon">\u274C</div><h3>Nicht gefunden</h3><a href="${backRoute}" data-link class="btn btn-primary mt-3">Zurueck</a></div>`; return; }
 
     const p = data.post, comments = data.comments || [], aRole = p.author?.role || 'member';
+    const isCoachAuthor = aRole === 'admin' || aRole === 'superadmin';
+    const coachBadge = isCoachAuthor ? ' <span class="badge badge-info" style="font-size:10px;background:rgba(0,168,132,.15);color:#00a884;padding:1px 6px;border-radius:4px;font-weight:600;vertical-align:middle">Coach</span>' : '';
+    // EU AI Act Art. 50: KI-Kennzeichnung ist Pflicht bei is_ai_generated=1
+    // (betrifft auch KI-Experten-/KI-Coach-Posts, die unter Admin-/Fake-UID laufen).
+    const kiBadge = parseInt(p.is_ai_generated, 10) === 1 ? ' <span class="ai-badge" title="Dieser Inhalt wurde durch k\u00fcnstliche Intelligenz erstellt" style="display:inline-flex;align-items:center;font-size:10px;font-weight:700;color:#8b5cf6;background:rgba(139,92,246,.12);padding:2px 8px;border-radius:6px;margin-left:6px;vertical-align:middle;letter-spacing:.3px">\uD83E\uDD16 KI</span>' : '';
     const avatar = p.author?.avatar ? `<img src="${H.esc(p.author.avatar)}" style="width:48px;height:48px;border-radius:50%;object-fit:cover">` : `<div class="avatar" style="width:48px;height:48px;font-size:18px">${(p.author?.name || '?')[0].toUpperCase()}</div>`;
     const media = renderMedia(p);
     const salespageLink = renderSalespageBadge(p);
     const bmActive = p.bookmarked_by_me;
     const tree = buildCommentTree(comments);
 
-    el.innerHTML = `<div class="card mb-4"><div class="card-body"><div class="flex items-center gap-3 mb-3">${avatar}<div style="flex:1"><div class="font-semibold">${H.esc(p.author?.name || '')}</div><div class="text-sm text-muted">${H.ago(p.created_at)}</div></div>
+    el.innerHTML = `<div class="card mb-4"><div class="card-body"><div class="flex items-center gap-3 mb-3">${avatar}<div style="flex:1"><div class="font-semibold">${H.esc(p.author?.name || '')}${coachBadge}${kiBadge}</div><div class="text-sm text-muted">${H.ago(p.created_at)}</div></div>
     <button class="btn btn-ghost btn-sm" id="detail-bm" style="${bmActive ? 'color:var(--primary)' : ''}">${bmActive ? '\uD83D\uDD16' : '\uD83C\uDFF7\uFE0F'}</button></div>
     <div style="white-space:pre-wrap;font-size:16px;line-height:1.6">${renderContent(p.content, aRole)}</div>${media}${salespageLink}
     <div class="flex items-center gap-3 mt-4 flex-wrap" style="border-top:1px solid var(--border);padding-top:12px">${reactionBar(p.id, p.my_reaction, p.reaction_counts)} <span class="text-sm text-muted" style="padding:8px">\uD83D\uDCAC ${p.comments_count}</span>
