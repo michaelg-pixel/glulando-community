@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — BuilderImageAiController v1.1 (03.07.2026)
+ * glulando.de — BuilderImageAiController v1.2 (04.07.2026)
  *
  * KI-Bildgenerierung fuer den Page/Funnel-Builder (Phase 3c).
  *   POST /api/v1/admin/builder/ai/generate-image        {prompt, size?} -> {url}
@@ -10,6 +10,9 @@
  *        (Fal -> OpenAI -> Gemini) und speichert die Seite.
  *        -> {blocks, generated, failed, pending}
  *
+ * v1.2: NO_TEXT_SUFFIX — jeder Bild-Prompt bekommt ein hartes Verbot fuer
+ *       Text/Schrift/Buchstaben/Logos im Bild. Behebt "Bild mit Schrift
+ *       im Header".
  * v1.1: split-Block — image_prompt -> image_src (nur wenn media_type != video).
  * Additiv — bestehende Builder-Controller bleiben unveraendert.
  * Max. 4 Bilder pro Aufruf (Timeout-Schutz), Rest via erneutem Aufruf.
@@ -25,6 +28,10 @@ class BuilderImageAiController
 {
     private const MAX_PER_CALL = 4;
 
+    /** v1.2: Bildmodelle rendern sonst gern Schrift ins Bild. */
+    private const NO_TEXT_SUFFIX = '. Absolutely no text, no letters, no words, '
+        . 'no typography, no captions, no signs with writing, no logos, no watermarks in the image';
+
     private Database $db;
 
     public function __construct() { $this->db = Database::getInstance(); }
@@ -33,6 +40,12 @@ class BuilderImageAiController
     {
         $d = json_decode(file_get_contents('php://input') ?: '[]', true);
         return is_array($d) ? $d : [];
+    }
+
+    /** v1.2: Prompt kuerzen + No-Text-Verbot anhaengen. */
+    private function imagePrompt(string $prompt): string
+    {
+        return mb_substr(trim($prompt), 0, 400) . self::NO_TEXT_SUFFIX;
     }
 
     /** Offene Bild-Jobs aus Bloecken sammeln: [blockIndex, propKey, prompt, size]. */
@@ -82,7 +95,7 @@ class BuilderImageAiController
             ? (string)$in['size'] : 'landscape_16_9';
 
         $svc = new ImageService();
-        $url = $svc->generate($wid, $prompt, $size, false);
+        $url = $svc->generate($wid, $this->imagePrompt($prompt), $size, false);
         if (!$url) {
             Response::error('Bild-KI nicht verfuegbar: ' . ($svc->lastError ?: 'unbekannt'), 502);
             return;
@@ -117,7 +130,7 @@ class BuilderImageAiController
         $generated = 0; $failed = 0; $lastErr = '';
 
         foreach (array_slice($jobs, 0, self::MAX_PER_CALL) as [$i, $key, $prompt, $size]) {
-            $url = $svc->generate($wid, mb_substr($prompt, 0, 500), $size, false);
+            $url = $svc->generate($wid, $this->imagePrompt($prompt), $size, false);
             if ($url) {
                 $blocks[$i]['props'][$key] = $url;
                 $generated++;
