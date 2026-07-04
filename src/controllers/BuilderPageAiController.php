@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — BuilderPageAiController v1.2 (03.07.2026)
+ * glulando.de — BuilderPageAiController v1.3 (04.07.2026)
  *
  * KI-Bearbeitung der GANZEN Seite in einer Anweisung (z.B. "Texte
  * emotionaler UND Hintergrund dunkel").
@@ -8,11 +8,12 @@
  *
  * Eigene Klasse (additiv), damit BuilderAiController unangetastet bleibt.
  * Gleiche Guards: OwnAiKeyGuard, Block-Validierung (max 40, type Pflicht).
- * v1.2: split-Block (zweispaltig Medium+Aufzaehlung) + hero.preheadline in
- *       BLOCK_SPEC, damit Seiten-Edits diese Bloecke kennen/erhalten.
- * v1.1: design.bg_color — KI darf jetzt beliebige Hex-Farbe als Seiten-
- *       Hintergrund setzen (z.B. "mach den Hintergrund lila"). Renderer
- *       (BuilderRenderService v2.0) erkennt Dunkelheit automatisch.
+ * v1.3: design.btn_color (Button-Farbe) + design.text_color (Textfarbe) in
+ *       Spec/Regeln -> KI kann Schrift-/Buttonfarbe wirklich setzen (Renderer
+ *       v2.3). Zusaetzlich: hero-Hintergrundbild NUR wenn ausdruecklich
+ *       verlangt — behebt "es wird immer ein Header-Bild erstellt".
+ * v1.2: split-Block + hero.preheadline in BLOCK_SPEC.
+ * v1.1: design.bg_color — freie Hex-Hintergrundfarbe.
  */
 
 namespace Glulando\Controllers;
@@ -25,7 +26,7 @@ class BuilderPageAiController
 {
     private const BLOCK_SPEC = <<<'SPEC'
 Verfuegbare Block-Typen und ihre props:
-- design: {bg: "light|gradient|dark|warm|cool", bg_color: "#rrggbb", bg_prompt, bg_image, animate} (max 1x, IMMER erster Block; Seiten-Hintergrund wird HIER geaendert. bg_color = freie Wunschfarbe als Hex und hat Vorrang vor bg. Textfarbe wird automatisch passend hell/dunkel gewaehlt.)
+- design: {bg: "light|gradient|dark|warm|cool", bg_color: "#rrggbb", btn_color: "#rrggbb", text_color: "#rrggbb", bg_prompt, bg_image, animate} (max 1x, IMMER erster Block. bg_color = Seiten-Hintergrund als Wunschfarbe (Vorrang vor bg). btn_color = Farbe ALLER Buttons. text_color = Farbe der Ueberschriften/Textfarbe. Jeweils nur setzen, wenn der Nutzer eine Farbe fuer genau dieses Element nennt.)
 - hero: {preheadline, headline, subheadline, cta_text, cta_url, image_prompt, image} (preheadline = kurze Zeile ueber der Headline, optional)
 - text: {content}
 - bullets: {items: ["...", ...]}
@@ -90,15 +91,18 @@ SPEC;
             . "bleiben EXAKT unveraendert (inkl. URLs, Bild-URLs, reveal_at).\n"
             . "2. Anzahl und Reihenfolge der Bloecke beibehalten, ausser die Anweisung "
             . "verlangt ausdruecklich Hinzufuegen/Entfernen/Umsortieren.\n"
-            . "3. Hintergrund/Look der Seite -> design-Block. Nennt der Nutzer eine KONKRETE "
-            . "Farbe (z.B. lila, dunkelblau, #123456) -> setze design.bg_color als Hex "
-            . "(#rrggbb). Fuer allgemeine Stimmungen (hell, dunkel, warm, kuehl, Verlauf) "
-            . "nutze design.bg. Gibt es keinen design-Block und der Nutzer will einen "
-            . "Seiten-Hintergrund -> design-Block als ERSTEN Block ergaenzen.\n"
-            . "4. Soll ein Medium (Bild/Video) NEBEN einer Aufzaehlung stehen -> split-Block. "
-            . "Bilder werden per KI generiert -> image_prompt bei split/image setzen, KEINE "
-            . "Bild-URLs erfinden.\n"
-            . "5. Keine URLs erfinden. Emotionale, klare deutsche Texte (Du-Form).\n"
+            . "3. FARBEN im design-Block: Seiten-Hintergrund -> bg_color (Hex) bei konkreter "
+            . "Farbe, sonst bg (hell/dunkel/warm/kuehl/Verlauf). Buttonfarbe -> btn_color (Hex). "
+            . "Schrift-/Textfarbe -> text_color (Hex). Setze NUR die Farb-props, die der Nutzer "
+            . "ausdruecklich nennt, und lass die anderen weg/unveraendert. Fehlt ein design-Block "
+            . "und der Nutzer will eine Farbe -> design-Block als ERSTEN Block ergaenzen.\n"
+            . "4. HERO-BILD: Fuege hero.image_prompt NUR hinzu, wenn der Nutzer AUSDRUECKLICH ein "
+            . "Hero-/Header-Bild verlangt. Verlangt er kein Bild, setze/erfinde KEIN image_prompt "
+            . "und KEIN image; bereits vorhandene hero.image/image_prompt nur entfernen, wenn der "
+            . "Nutzer das Bild weghaben will.\n"
+            . "5. Medium (Bild/Video) NEBEN einer Aufzaehlung -> split-Block. Bilder per KI "
+            . "-> image_prompt setzen, KEINE Bild-URLs erfinden.\n"
+            . "6. Keine URLs erfinden. Emotionale, klare deutsche Texte (Du-Form).\n"
             . "Antworte AUSSCHLIESSLICH mit validem JSON, ohne Markdown:\n"
             . '{"blocks":[{"type":"...","props":{...}}, ...]}';
 
