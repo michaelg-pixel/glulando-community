@@ -1,7 +1,11 @@
 <?php
 /**
- * glulando.de — PushCampaignController v1.0
- * Neue Kampagnen-Endpoints fuer /admin/push (PushController bleibt unveraendert):
+ * glulando.de — PushCampaignController v1.1
+ * v1.1: FIX — schedule() akzeptiert jetzt segment='self' (geplanter Test-Push
+ *       an sich selbst). Vorher wurde 'self' still auf 'all' zurueckgesetzt —
+ *       ein geplanter "Nur ich"-Push waere an ALLE gegangen. Versand-Aufloesung
+ *       fuer 'self' erfolgt im Cron (push-schedule-runner v1.1).
+ * v1.0: Kampagnen-Endpoints fuer /admin/push (PushController bleibt unveraendert):
  *   GET  /options        — Segmente + letzte Posts (Post-Picker)
  *   GET  /target-count   — Live-Empfaenger-Vorschau
  *   POST /send           — Sofort-Versand mit Aktions-Targeting + optional A/B-Titel
@@ -216,7 +220,9 @@ class PushCampaignController
         try { $sendAt = new \DateTime($sendAtRaw); } catch (\Throwable $e) { Response::error('Ungültiges Datum.', 422); return; }
         if ($sendAt <= new \DateTime()) { Response::error('Zeitpunkt muss in der Zukunft liegen.', 422); return; }
 
-        $segment  = in_array(($data['segment'] ?? 'all'), PushTargetService::SEGMENTS, true) ? $data['segment'] : 'all';
+        // v1.1: 'self' explizit erlaubt (geplanter Test an sich selbst)
+        $rawSeg   = (string)($data['segment'] ?? 'all');
+        $segment  = ($rawSeg === 'self' || in_array($rawSeg, PushTargetService::SEGMENTS, true)) ? $rawSeg : 'all';
         $postId   = (int)($data['post_id'] ?? 0);
         $titleB   = mb_substr(trim($data['title_b'] ?? ''), 0, 250) ?: null;
         $sequence = ($data['sequence'] ?? '') === 'launch3';
