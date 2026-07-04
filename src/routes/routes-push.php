@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando — Push Notification Routes v2.6
+ * glulando — Push Notification Routes v2.7
+ * v2.7: + Kampagnen-Routen (PushCampaignController) — Aktions-Targeting,
+ *        geplante Pushes, Launch-Sequenz, A/B-Titel. /admin/push UI.
  * v2.6: + /admin/push/limit-status (PushLimitController) — Frontend-Hinweis +
  *        Upgrade-CTA fuer Nicht-Kaeufer von 'unlimited_push_notifications'.
  * v2.5: + per-trigger preferences (Lite)
@@ -11,6 +13,7 @@
  */
 
 use Glulando\Controllers\PushController;
+use Glulando\Controllers\PushCampaignController;
 use Glulando\Controllers\PushLimitController;
 use Glulando\Controllers\PushFunnelController;
 use Glulando\Controllers\PushRegisterController;
@@ -45,6 +48,14 @@ return function ($router) {
         $r->get('/limit-status', [PushLimitController::class, 'status']);
         $r->get('/analytics', [PushController::class, 'analytics']);
         $r->post('/generate-image', [PushController::class, 'generateImage']);
+
+        // v2.7: Kampagnen — Targeting + Planung (statische Routen VOR Wildcards)
+        $r->get('/campaign/options',        [PushCampaignController::class, 'options']);
+        $r->get('/campaign/target-count',   [PushCampaignController::class, 'targetCount']);
+        $r->post('/campaign/send',          [PushCampaignController::class, 'send']);
+        $r->post('/campaign/schedule',      [PushCampaignController::class, 'schedule']);
+        $r->get('/campaign/scheduled',      [PushCampaignController::class, 'scheduledList']);
+        $r->post('/campaign/scheduled/{id}/cancel', [PushCampaignController::class, 'cancel']);
 
         // Push Funnel — KI-Serien Generator
         $r->post('/funnel/generate',        [PushFunnelController::class, 'generate']);
