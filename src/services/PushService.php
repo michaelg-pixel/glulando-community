@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — PushService v2.7
+ * glulando.de — PushService v2.8
+ * v2.8: + sendToSubscriptionList() — sendet an eine bereits aufgeloeste
+ *        Subscription-Liste (z.B. aus PushTargetService). Icon + Umlaute +
+ *        Preference-Filter wie sendToWebApp. Fuer Aktions-Targeting (/admin/push
+ *        Kampagnen) und geplante Pushes (push_scheduled Cron).
  * v2.7: + sanitizeUrls() — ZENTRALER Schutz gegen kaputte Push-Deep-Links.
  *        Laeuft in sendToSubscriptions() (einziger Punkt, durch den ALLE
  *        Pushes gehen). Repariert automatisch:
@@ -357,6 +361,26 @@ class PushService
 
         $result = $this->sendToSubscriptions($subs, $payload);
         $result['segment'] = $segment;
+        if ($skipped > 0) $result['skipped'] = $skipped;
+        return $result;
+    }
+
+    /**
+     * v2.8: Sendet an eine bereits aufgeloeste Subscription-Liste (z.B. aus
+     * PushTargetService::resolveSubscriptions). Icon-Injection, Umlaut-Fix und
+     * Preference-Filter identisch zu sendToWebApp. Fuer Aktions-Targeting
+     * und geplante Pushes.
+     */
+    public function sendToSubscriptionList(int $webappId, array $subs, array $payload, ?string $trigger = null): array
+    {
+        $payload = $this->injectIcon($webappId, $payload);
+        $payload = $this->normalizeUmlauts($payload);
+
+        $totalSubs = count($subs);
+        $subs = $this->filterByPreferences($subs, $trigger);
+        $skipped = $totalSubs - count($subs);
+
+        $result = $this->sendToSubscriptions($subs, $payload);
         if ($skipped > 0) $result['skipped'] = $skipped;
         return $result;
     }
