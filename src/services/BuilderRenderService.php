@@ -1,25 +1,18 @@
 <?php
 /**
- * glulando.de — BuilderRenderService v2.2 (03.07.2026)
+ * glulando.de — BuilderRenderService v2.3 (04.07.2026)
  *
- * Rendert Block-JSON aus builder_pages zu vollstaendigem HTML.
- * Server-seitig, kein JS-Framework, mobil-first, erbt Tenant-Branding.
- * Block-Typen: design, hero, text, bullets, split, image, video, cta,
- *              countdown, testimonial, pricing, faq, optin, divider
- * v2.2: split-Block — zweispaltiges Layout (Media links, Aufzaehlung rechts,
- *       optional CTA darunter). Desktop 2-spaltig (>=720px), mobil untereinander
- *       (Media zuerst). Media = Bild ODER Video (gleiche Embed/Facade-Logik).
- * v2.1: bg_color-Card — Content-Card wird bei freier Hex-Farbe neutral
- *       abgedunkelt (rgba schwarz/weiss statt fixem Dunkelblau).
+ * v2.3: design.btn_color (Button-Farbe) + design.text_color (Textfarbe) —
+ *       freie Hex-Overrides. Additiv: greift nur wenn gesetzt, sonst wie bisher
+ *       Tenant-Primary bzw. auto hell/dunkel. Behebt "Schrift-/Buttonfarbe
+ *       aendert sich nicht" bei globaler KI-Aenderung.
+ * v2.2: split-Block — zweispaltiges Layout (Media links, Aufzaehlung rechts).
+ * v2.1: bg_color-Card neutral abgedunkelt.
  * v2.0: design.bg_color (#rrggbb) — freie Seiten-Hintergrundfarbe.
  * v1.9: VSL Delayed Reveal — video.reveal_at ("m:ss").
- * v1.8: bg:"dark" wirkt wirklich dunkel — gl-bp-dark Body-Klasse.
- * v1.7: VSL-Facade (preview_src loop / YouTube-Thumbnail + Play-Button).
- * v1.6: video() normalisiert URLs zu Embed-URLs (YouTube/Vimeo/Wistia/Bunny).
- * v1.5: countdown 3 Modi (fixed/evergreen/redirect).
- * v1.4: optin_raw_html (externer Autoresponder-Code).
- * v1.2: design-Block (bg-Preset, bg_image, animate) + hero.image.
- * v1.1: Optin-Form + tracking_code + ?optin=ok|err-Feedback.
+ * v1.8: bg:"dark" — gl-bp-dark Body-Klasse.
+ * v1.7: VSL-Facade. v1.6: video() Embed-URLs. v1.5: countdown 3 Modi.
+ * v1.4: optin_raw_html. v1.2: design-Block. v1.1: Optin-Form.
  */
 
 namespace Glulando\Services;
@@ -42,7 +35,6 @@ class BuilderRenderService
         return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
     }
 
-    /** Nur http(s)-URLs oder relative Pfade erlauben. */
     private function url(?string $u): string
     {
         $u = trim((string)$u);
@@ -57,14 +49,12 @@ class BuilderRenderService
         return in_array(mb_strtolower(trim((string)$v)), ['1', 'true', 'ja', 'yes', 'an'], true);
     }
 
-    /** Validiert #rrggbb (klein). '' wenn ungueltig. */
     private function hexColor($v): string
     {
         $v = strtolower(trim((string)$v));
         return preg_match('/^#[0-9a-f]{6}$/', $v) ? $v : '';
     }
 
-    /** Relative Helligkeit eines #rrggbb -> true wenn dunkel. */
     private function hexIsDark(string $hex): bool
     {
         $r = hexdec(substr($hex, 1, 2));
@@ -73,13 +63,24 @@ class BuilderRenderService
         return (0.299 * $r + 0.587 * $g + 0.114 * $b) < 140;
     }
 
-    /** Ist eine freie bg_color gesetzt? */
     private function bgColorHex(): string
     {
         return $this->hexColor($this->design['bg_color'] ?? '');
     }
 
-    /** v1.8/v2.0: Dunkel? (dunkle bg_color ODER Preset dark) */
+    /** v2.3: Button-Farbe — design.btn_color hat Vorrang, sonst Tenant-Primary. */
+    private function btnColor(): string
+    {
+        $h = $this->hexColor($this->design['btn_color'] ?? '');
+        return $h !== '' ? $h : $this->color;
+    }
+
+    /** v2.3: Freie Textfarbe (design.text_color) oder '' wenn nicht gesetzt. */
+    private function textColorHex(): string
+    {
+        return $this->hexColor($this->design['text_color'] ?? '');
+    }
+
     private function isDark(): bool
     {
         $hex = $this->bgColorHex();
@@ -87,7 +88,6 @@ class BuilderRenderService
         return mb_strtolower(trim((string)($this->design['bg'] ?? ''))) === 'dark';
     }
 
-    /** v1.9: "m:ss" oder reine Sekunden -> Sekunden (0 = kein Reveal). */
     private function parseRevealSeconds(string $s): int
     {
         $s = trim($s);
@@ -188,13 +188,6 @@ class BuilderRenderService
         return $h . ($has ? '</div>' : '') . '</section>';
     }
 
-    /**
-     * v2.2: split — Media (Bild oder Video) + Aufzaehlung nebeneinander (Desktop),
-     * untereinander (mobil). Optionaler CTA-Button unter der Aufzaehlung.
-     * props: media_type ("image"|"video"), image_src/image_alt ODER
-     *        video_src/preview_src, headline, items[], cta_text, cta_url,
-     *        reverse (Media rechts statt links).
-     */
     private function split(array $p): string
     {
         $mtype = mb_strtolower(trim((string)($p['media_type'] ?? '')));
@@ -277,10 +270,6 @@ class BuilderRenderService
         return $embed . $sep . $val;
     }
 
-    /**
-     * v2.2: Wiederverwendbares Video-Markup (Facade/Embed) OHNE section-Wrapper.
-     * Genutzt von video() und split().
-     */
     private function mediaVideo(string $raw, string $prev = ''): string
     {
         $raw = trim($raw);
@@ -473,6 +462,23 @@ class BuilderRenderService
         return sprintf('#%02x%02x%02x', $adj($r), $adj($g), $adj($b));
     }
 
+    /** v2.3: Button-/Text-Overrides — nur wenn per design gesetzt. */
+    private function overrideCss(): string
+    {
+        $out = '';
+        $btn = $this->hexColor($this->design['btn_color'] ?? '');
+        if ($btn !== '') {
+            $out .= '.gl-bp-btn{background:' . $btn . '!important;box-shadow:0 4px 14px ' . $btn . '40!important}'
+                . '.gl-bp-play span{background:' . $btn . '!important}';
+        }
+        $txt = $this->textColorHex();
+        if ($txt !== '') {
+            $out .= 'body.gl-bp-page,.gl-bp-hero h1,.gl-bp-text,.gl-bp-bullets li,'
+                . '.gl-bp-center h2,.gl-bp-sh{color:' . $txt . '!important}';
+        }
+        return $out;
+    }
+
     private function css(): string
     {
         $c  = $this->color;
@@ -566,7 +572,8 @@ class BuilderRenderService
             . '.gl-bp-split{flex-direction:row;align-items:center;gap:36px}'
             . '.gl-bp-split-m,.gl-bp-split-c{width:50%}'
             . '.gl-bp-split-rev{flex-direction:row-reverse}'
-            . '}';
+            . '}'
+            . $this->overrideCss();
     }
 
     private function js(): string
