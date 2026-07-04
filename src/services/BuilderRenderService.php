@@ -1,7 +1,12 @@
 <?php
 /**
- * glulando.de — BuilderRenderService v2.3 (04.07.2026)
+ * glulando.de — BuilderRenderService v2.4 (04.07.2026)
  *
+ * v2.4: DESKTOP-LAYOUT — Container ab 960px auf 1040px, Lese-Inhalte (Text,
+ *       Bullets, Quote, FAQ, Optin) auf 760px zentriert, Pricing 560px,
+ *       Bild/Video 860px, split nutzt volle Breite (echte 2 Spalten).
+ *       NEU: design.layout "boxed|full" — full = keine Card, Sektionen direkt
+ *       auf dem Seitenhintergrund (Sales-Page-Look); boxed/leer = wie bisher.
  * v2.3: design.btn_color (Button-Farbe) + design.text_color (Textfarbe) —
  *       freie Hex-Overrides. Additiv: greift nur wenn gesetzt, sonst wie bisher
  *       Tenant-Primary bzw. auto hell/dunkel. Behebt "Schrift-/Buttonfarbe
@@ -81,6 +86,13 @@ class BuilderRenderService
         return $this->hexColor($this->design['text_color'] ?? '');
     }
 
+    /** v2.4: Layout-Modus — "full" | "boxed" | "" (Standard = bisheriges Verhalten). */
+    private function layoutMode(): string
+    {
+        $l = mb_strtolower(trim((string)($this->design['layout'] ?? '')));
+        return in_array($l, ['full', 'boxed'], true) ? $l : '';
+    }
+
     private function isDark(): bool
     {
         $hex = $this->bgColorHex();
@@ -134,10 +146,14 @@ class BuilderRenderService
         if ($revealOpen) $body .= '</div>';
 
         $animate  = $this->truthy($this->design['animate'] ?? false);
+        $layout   = $this->layoutMode();
+        $hasTheme = ($this->bgCss() !== '');
+        // v2.4: full = nie Card; boxed/Standard = Card nur bei Theme (wie bisher).
+        $useCard  = $hasTheme && $layout !== 'full';
         $bodyCls  = 'gl-bp-page' . ($animate ? ' gl-bp-animate' : '')
             . ($this->isDark() ? ' gl-bp-dark' : '')
-            . ($this->bgColorHex() !== '' ? ' gl-bp-bgc' : '');
-        $hasTheme = ($this->bgCss() !== '');
+            . ($this->bgColorHex() !== '' ? ' gl-bp-bgc' : '')
+            . ($layout === 'full' ? ' gl-bp-full' : '');
 
         return '<!doctype html><html lang="de"><head><meta charset="utf-8">'
             . '<meta name="viewport" content="width=device-width,initial-scale=1">'
@@ -146,7 +162,7 @@ class BuilderRenderService
             . '<style>' . $this->css() . '</style>'
             . ($track !== '' ? "\n" . $track . "\n" : '')
             . '</head><body class="' . $bodyCls . '">'
-            . '<main class="gl-bp-main' . ($hasTheme ? ' gl-bp-card' : '') . '">' . $body . '</main>'
+            . '<main class="gl-bp-main' . ($useCard ? ' gl-bp-card' : '') . '">' . $body . '</main>'
             . $this->footer() . $this->js() . '</body></html>';
     }
 
@@ -572,6 +588,26 @@ class BuilderRenderService
             . '.gl-bp-split{flex-direction:row;align-items:center;gap:36px}'
             . '.gl-bp-split-m,.gl-bp-split-c{width:50%}'
             . '.gl-bp-split-rev{flex-direction:row-reverse}'
+            . '}'
+            /* v2.4: Desktop — breiter Container, Lese-Inhalte zentriert begrenzt */
+            . '@media(min-width:960px){'
+            . '.gl-bp-main{max-width:1040px}'
+            . '.gl-bp-card{padding:16px 48px 40px}'
+            . '.gl-bp-s{padding:32px 0}'
+            . '.gl-bp-hero{padding:88px 0 48px}'
+            . '.gl-bp-hero h1{font-size:clamp(36px,4.5vw,52px);max-width:880px;margin-left:auto;margin-right:auto}'
+            . '.gl-bp-hero p{font-size:20px;max-width:680px;margin:0 auto 26px}'
+            . '.gl-bp-hero-img .gl-bp-hero-in{padding:96px 40px 64px}'
+            . '.gl-bp-text{max-width:760px;margin:0 auto;font-size:18px}'
+            . '.gl-bp-s>.gl-bp-bullets{max-width:760px;margin:0 auto}'
+            . '.gl-bp-quote{max-width:760px;margin:0 auto}'
+            . '.gl-bp-faq{max-width:760px;margin:0 auto 10px}'
+            . '.gl-bp-optin{max-width:640px;margin:0 auto}'
+            . '.gl-bp-price-card{max-width:560px;margin:0 auto}'
+            . '.gl-bp-img{max-width:860px;margin:0 auto}'
+            . '.gl-bp-s>.gl-bp-vwrap{max-width:860px;margin:0 auto}'
+            . '.gl-bp-s>.gl-bp-video{max-width:860px;margin:0 auto}'
+            . '.gl-bp-split{gap:48px}'
             . '}'
             . $this->overrideCss();
     }
