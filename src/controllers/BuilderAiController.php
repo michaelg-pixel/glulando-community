@@ -1,11 +1,15 @@
 <?php
 /**
- * glulando.de — BuilderAiController v1.5 (03.07.2026)
+ * glulando.de — BuilderAiController v1.6 (04.07.2026)
  *
  * KI-Generierung fuer den Page/Funnel-Builder (Phase 3).
  *   POST /api/v1/admin/builder/ai/generate    {prompt}            -> {blocks, title}
  *   POST /api/v1/admin/builder/ai/edit-block  {block, instruction} -> {block}
  *
+ * v1.6: design.bg_color/btn_color/text_color auch bei ERST-Generierung
+ *       (behebt "Schriftfarbe-Wunsch ignoriert") + design.layout "boxed|full"
+ *       — KI entscheidet: Sales-/Longform -> full, kurze Optin -> boxed.
+ *       Hero-Bild-Regel geschaerft: ohne expliziten Wunsch NIE image_prompt.
  * v1.5: split-Block (zweispaltig: Bild/Video links, Aufzaehlung rechts) +
  *       LAYOUT-REGEL. hero.preheadline. KI baut Sektionen mit Medium + Vorteilen
  *       jetzt als split statt getrennter image/video + bullets Bloecke.
@@ -36,7 +40,7 @@ class BuilderAiController
 {
     private const BLOCK_SPEC = <<<'SPEC'
 Verfuegbare Block-Typen und ihre props:
-- design: {bg: "light|gradient|dark|warm|cool", bg_prompt, animate: true|false} (max 1x, IMMER als ERSTER Block; bg_prompt nur wenn der Nutzer ein Hintergrund-BILD fuer die GANZE Seite beschreibt — dann deutsche Bildbeschreibung, sonst weglassen)
+- design: {bg: "light|gradient|dark|warm|cool", bg_color: "#rrggbb", btn_color: "#rrggbb", text_color: "#rrggbb", layout: "boxed|full", bg_prompt, animate: true|false} (max 1x, IMMER als ERSTER Block. bg_color/btn_color/text_color = konkrete Wunschfarben des Nutzers fuer Seiten-Hintergrund/Buttons/Schrift — NUR setzen wenn er eine Farbe fuer genau dieses Element nennt. layout: "full" = Sektionen direkt auf dem Seitenhintergrund (moderner Sales-Page-Look), "boxed" = zentrierte Karte. bg_prompt nur wenn der Nutzer ein Hintergrund-BILD fuer die GANZE Seite beschreibt — dann deutsche Bildbeschreibung, sonst weglassen)
 - hero: {preheadline, headline, subheadline, cta_text, cta_url, image_prompt} (preheadline = kurze Zeile UEBER der Headline, optional; image_prompt NUR wenn der Nutzer AUSDRUECKLICH ein Hintergrundbild im Hero/Header will — sonst IMMER weglassen)
 - text: {content}
 - bullets: {items: ["...", ...]} (3-6 kurze Vorteile — nur wenn KEIN Bild/Video daneben stehen soll; sonst split verwenden)
@@ -112,14 +116,24 @@ SPEC;
             . "Medium (Bild/Video) und eine Vorteils-Aufzaehlung zusammen gehoeren — NICHT getrennte "
             . "image/video + bullets Bloecke. Danach folgen die restlichen Bloecke (Testimonials, "
             . "Preis, FAQ, ...). Volle-Breite image/video/bullets nur, wenn kein Nebeneinander gewollt ist.\n"
+            . "BREITE-REGEL: Setze design.layout selbst — \"full\" fuer Sales Pages, VSLs und "
+            . "laengere Landingpages (professioneller, moderner Look), \"boxed\" fuer kurze "
+            . "Squeeze-/Optin-Seiten. Nennt der Nutzer selbst \"volle Breite\" oder \"Box/Karte\", "
+            . "hat sein Wunsch Vorrang.\n"
             . "Weitere Regeln: 5-9 Bloecke (design zaehlt nicht mit). Starte mit design, dann hero. "
             . "DESIGN-REGEL: Nennt der Nutzer \"dunkel/dark/edel/elegant/schwarz/modern dunkel\" -> bg:\"dark\". "
             . "\"hell/clean/minimal/weiss\" -> bg:\"light\". \"warm/freundlich\" -> bg:\"warm\". "
             . "\"kuehl/serioes/tech/blau\" -> bg:\"cool\". NUR wenn der Nutzer NICHTS zum Look sagt: bg:\"gradient\". "
             . "animate:true als Standard, ausser er will keine Animationen.\n"
+            . "FARBEN-REGEL: Nennt der Nutzer eine konkrete Farbe fuer die Schrift -> design.text_color "
+            . "(Hex). Fuer Buttons -> design.btn_color (Hex). Fuer den Seiten-Hintergrund -> "
+            . "design.bg_color (Hex). Farbnamen in Hex umwandeln (z.B. \"gold\" -> #d4a017). "
+            . "Setze NUR die Farb-props, die der Nutzer nennt.\n"
             . "BILD-REGEL: Bilder werden spaeter per KI generiert -> beschreibe sie in image_prompt "
             . "(bei split) bzw. prompt (bei image). NIE Bild-URLs erfinden. "
-            . "hero.image_prompt und design.bg_prompt NUR bei ausdruecklichem Hintergrundbild-Wunsch.\n"
+            . "hero.image_prompt und design.bg_prompt sind VERBOTEN, wenn der Nutzer nicht "
+            . "woertlich ein Hintergrundbild im Hero bzw. fuer die Seite verlangt — auch bei "
+            . "Sales Pages NIEMALS ungefragt ein Hero-Hintergrundbild ergaenzen.\n"
             . "VIDEO-REGEL: Nennt der Nutzer eine Video-URL (YouTube, Vimeo, Bunny, Wistia, MP4) -> "
             . "in split (media_type:\"video\", video_src) ODER video-Block mit EXAKT dieser URL. "
             . "Keine URL genannt aber Video gewuenscht -> video_src:\"\" bzw. src:\"\". NIE URLs erfinden.\n"
@@ -140,6 +154,16 @@ SPEC;
         $blocks = $data['blocks'] ?? null;
         if (!$this->validBlocks($blocks)) {
             Response::error('KI-Antwort ungueltig — bitte erneut versuchen', 502); return;
+        }
+
+        // v1.6: Schutznetz — Hero-Hintergrundbild nur bei explizitem Wunsch im Prompt.
+        if (!preg_match('/hintergrundbild|hero.?bild|header.?bild|background/i', $prompt)) {
+            foreach ($blocks as &$b) {
+                if (($b['type'] ?? '') === 'hero' && isset($b['props']['image_prompt'])) {
+                    unset($b['props']['image_prompt']);
+                }
+            }
+            unset($b);
         }
 
         Response::success([
@@ -167,7 +191,7 @@ SPEC;
         $system = "Du bearbeitest EINEN Block einer deutschen Landingpage nach Anweisung des Nutzers.\n\n"
             . self::BLOCK_SPEC . "\n\n"
             . "Behalte den type bei. Aendere NUR was die Anweisung verlangt, alles andere bleibt exakt gleich. "
-            . "Gehe offen auf Gestaltungswuensche ein (Hintergrund, Animation, Stil, Bild-Prompts). "
+            . "Gehe offen auf Gestaltungswuensche ein (Hintergrund, Animation, Stil, Farben, Layout, Bild-Prompts). "
             . "Antworte AUSSCHLIESSLICH mit dem validen JSON des Blocks: {\"type\":\"...\",\"props\":{...}}";
 
         $user = "Block: " . json_encode($block, JSON_UNESCAPED_UNICODE)
