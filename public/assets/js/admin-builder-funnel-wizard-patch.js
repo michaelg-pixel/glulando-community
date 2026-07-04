@@ -1,14 +1,18 @@
 /**
- * glulando — Builder Funnel-Wizard Patch v1.1 (03.07.2026)
+ * glulando — Builder Funnel-Wizard Patch v1.2 (04.07.2026)
  *
  * Ersetzt den "＋ Neue Seite"-Flow auf /admin/builder durch einen
  * 2-Schritt-Wizard: 1) Funnel-Typ waehlen (Lead/Sales/VSL/Webinar/
  * Einzelseite/Screenshot/Leer)  2) Angebot beschreiben -> KI generiert
  * kompletten Funnel (POST /admin/builder/ai/generate-funnel) oder
  * Einzelseite (POST /admin/builder/ai/generate).
- * v1.1: 📷 Screenshot-Typ integriert (generate-from-image) — ersetzt
- *       admin-builder-ai-create-patch.js VOLLSTAENDIG (aus scripts.json
- *       entfernt, hatte den onclick des Wizards ueberschrieben).
+ * v1.2: FIX "wird nicht generiert" — bei Fehler wurde still auf
+ *       "Erneut versuchen" zurueckgesetzt, die echte Backend-Meldung
+ *       (z.B. "Kein eigener KI-Key", "KI-Antwort ungueltig", Timeout)
+ *       war weg. Jetzt: Fehlerhinweis bleibt sichtbar im Sheet stehen.
+ *       API.post gibt bei jedem Fehler null zurueck (+ eigener Toast) —
+ *       darauf reagieren wir jetzt gezielt statt mit throw 0.
+ * v1.1: 📷 Screenshot-Typ integriert (generate-from-image).
  * Additiv — admin-builder-pages.js bleibt unveraendert. Mobil-first.
  */
 
@@ -83,6 +87,7 @@
             <p class="text-sm text-muted" style="margin:0 0 12px">Beschreibe dein Angebot: Was, für wen, Preis, Kauf-/Video-Link falls vorhanden.</p>
             <textarea class="form-textarea" id="fw-prompt" rows="4" maxlength="2000"
                 placeholder="z.B. 5€ WordPress-Plugin 'MemberPilot' für Coaching-Anfänger. Dunkler Hintergrund. Kauf-Link: https://…"></textarea>
+            <div id="fw-err" style="display:none;background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;border-radius:10px;padding:10px 12px;margin-top:10px;font-size:13px;line-height:1.4"></div>
             <button class="btn btn-primary" id="fw-go" style="width:100%;margin-top:12px;padding:14px">✨ ${isFunnel ? 'Funnel' : 'Seite'} generieren</button>
             <div id="fw-progress" style="display:none;text-align:center;padding:8px 0 0">
                 <div class="text-sm" id="fw-step" style="min-height:20px"></div>
@@ -92,9 +97,16 @@
             </div>`;
         s.querySelector('#fw-back').onclick = () => stepType(s, m);
 
+        const errBox = s.querySelector('#fw-err');
+        const showErr = (msg) => {
+            errBox.textContent = '⚠️ ' + msg;
+            errBox.style.display = 'block';
+        };
+
         s.querySelector('#fw-go').onclick = async () => {
             const prompt = s.querySelector('#fw-prompt').value.trim();
             if (!prompt) { Toast.error('Bitte Angebot beschreiben'); return; }
+            errBox.style.display = 'none';
             const btn = s.querySelector('#fw-go');
             btn.disabled = true; btn.textContent = '🧠 KI arbeitet… (bis 90 Sek.)';
             const prog = s.querySelector('#fw-progress');
@@ -107,24 +119,31 @@
             }, 2500);
             s.querySelector('#fw-step').textContent = STEPS[0];
 
+            const resetBtn = (label) => {
+                btn.disabled = false; btn.textContent = label;
+                prog.style.display = 'none';
+            };
+
             try {
                 if (type.k === 'single') {
                     const gen = await API.post('/admin/builder/ai/generate', { prompt });
-                    if (!gen?.blocks) throw 0;
+                    if (!gen) { resetBtn('✨ Erneut versuchen'); showErr('Die KI-Generierung ist fehlgeschlagen. Prüfe deinen KI-Schlüssel unter Integrationen und versuche es erneut.'); return; }
+                    if (!gen.blocks) { resetBtn('✨ Erneut versuchen'); showErr('Die KI hat keine gültige Seite geliefert. Formuliere dein Angebot etwas ausführlicher und versuche es erneut.'); return; }
                     const res = await API.post('/admin/builder/pages', { title: gen.title || 'Neue Seite', blocks: gen.blocks });
-                    if (!res?.id) throw 0;
+                    if (!res?.id) { resetBtn('✨ Erneut versuchen'); showErr('Die Seite konnte nicht gespeichert werden. Bitte erneut versuchen.'); return; }
                     Toast.success('Seite von KI erstellt ✨');
                     location.href = '/admin/builder-editor?id=' + res.id;
                 } else {
                     const res = await API.post('/admin/builder/ai/generate-funnel', { funnel_type: type.k, prompt });
-                    if (!res?.first_page_id) throw 0;
+                    if (!res) { resetBtn('✨ Erneut versuchen'); showErr('Die Funnel-Generierung ist fehlgeschlagen. Häufigste Ursache: kein eigener KI-Schlüssel hinterlegt (Integrationen) oder die KI hat zu lange gebraucht. Bitte erneut versuchen.'); return; }
+                    if (!res.first_page_id) { resetBtn('✨ Erneut versuchen'); showErr('Die KI-Antwort war unvollständig. Beschreibe dein Angebot etwas kürzer/klarer und versuche es erneut.'); return; }
                     clearInterval(tick);
                     s.querySelector('#fw-bar').style.width = '100%';
                     showSuccess(s, m, res);
                 }
             } catch (e) {
-                btn.disabled = false; btn.textContent = '✨ Erneut versuchen';
-                prog.style.display = 'none';
+                resetBtn('✨ Erneut versuchen');
+                showErr('Unerwarteter Fehler: ' + (e?.message || 'Bitte erneut versuchen.'));
             } finally {
                 clearInterval(tick);
             }
@@ -138,30 +157,38 @@
             <h3 style="margin:0 0 4px">📷 Screenshot nachbauen</h3>
             <p class="text-sm text-muted" style="margin:0 0 12px">Lade einen Screenshot hoch — die KI baut die Seite 1:1 nach. Optional: Hinweis (z.B. Kauf-Link, Textänderungen).</p>
             <textarea class="form-textarea" id="fw-hint" rows="2" maxlength="1000" placeholder="Optionaler Hinweis, z.B. Kauf-Link: https://…"></textarea>
+            <div id="fw-shot-err" style="display:none;background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;border-radius:10px;padding:10px 12px;margin-top:10px;font-size:13px;line-height:1.4"></div>
             <button class="btn btn-primary" id="fw-shot" style="width:100%;margin-top:12px;padding:14px;border:2px dashed transparent">📷 Screenshot auswählen & nachbauen</button>
             <input type="file" id="fw-file" accept="image/png,image/jpeg,image/webp" style="display:none">`;
         s.querySelector('#fw-back').onclick = () => stepType(s, m);
 
         const btn = s.querySelector('#fw-shot');
         const inp = s.querySelector('#fw-file');
+        const errBox = s.querySelector('#fw-shot-err');
+        const showErr = (msg) => { errBox.textContent = '⚠️ ' + msg; errBox.style.display = 'block'; };
         btn.onclick = () => inp.click();
         inp.onchange = async () => {
             const file = inp.files && inp.files[0];
             if (!file) return;
+            errBox.style.display = 'none';
             btn.disabled = true;
             btn.textContent = '🧠 KI analysiert Screenshot… (bis 90 Sek.)';
             try {
                 const dataUrl = await fileToDataUrl(file);
                 const hint = s.querySelector('#fw-hint').value.trim();
                 const gen = await API.post('/admin/builder/ai/generate-from-image', { image: dataUrl, hint });
-                if (!gen?.blocks) throw 0;
-                const res = await API.post('/admin/builder/pages', { title: gen.title || 'Neue Seite', blocks: gen.blocks });
-                if (!res?.id) throw 0;
-                Toast.success('Seite von KI erstellt ✨');
-                location.href = '/admin/builder-editor?id=' + res.id;
-                return;
+                if (!gen?.blocks) { showErr('Der Screenshot konnte nicht verarbeitet werden. Prüfe deinen KI-Schlüssel (Integrationen) und versuche es erneut.'); }
+                else {
+                    const res = await API.post('/admin/builder/pages', { title: gen.title || 'Neue Seite', blocks: gen.blocks });
+                    if (!res?.id) { showErr('Die Seite konnte nicht gespeichert werden. Bitte erneut versuchen.'); }
+                    else {
+                        Toast.success('Seite von KI erstellt ✨');
+                        location.href = '/admin/builder-editor?id=' + res.id;
+                        return;
+                    }
+                }
             } catch (e) {
-                Toast.error('Screenshot konnte nicht verarbeitet werden');
+                showErr('Bild konnte nicht gelesen werden: ' + (e?.message || 'Bitte erneut versuchen.'));
             }
             btn.disabled = false;
             btn.textContent = '📷 Screenshot auswählen & nachbauen';
