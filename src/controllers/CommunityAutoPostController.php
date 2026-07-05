@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando.de — Community AutoPost Controller v9.2 (LITE Phase 3.6)
+ * glulando.de — Community AutoPost Controller v9.3 (LITE Phase 3.6)
+ * v9.3 (2026-07-05): + Wissensbasis (RAG) im Auto-Post-Prompt. Neuer
+ *      buildRagBlock(): holt via RagService v2.0 (MySQL-Vektorsuche) bis zu
+ *      3 relevante Chunks passend zu autopost_topics (Fallback: Nische) und
+ *      haengt sie als WISSENSBASIS-Block in den System-Prompt — gleiche
+ *      Schicht wie bei den KI-Experten (RagEnforcer). Rein additiv: bei
+ *      rag_enabled=0, fehlendem OpenAI-Key oder 0 Treffern liefert die
+ *      Methode '' und der Post laeuft exakt wie v9.2. Kein DB/Parsing-Change.
  * v9.2 (2026-06-26): FIX KI-Experten wurden als Auto-Post-Autor gewaehlt.
  *      pickAiAuthor() selektierte per RAND() JEDEN aktiven KI-Member
  *      (is_ai_agent=1) — auch KI-Experten (specialty IS NOT NULL), die laut
@@ -112,6 +119,7 @@ use Glulando\Services\AiService;
 use Glulando\Services\AiErrorHelper;
 use Glulando\Services\AntiHallucinationGuard;
 use Glulando\Services\ChallengeEvaluatorService;
+use Glulando\Services\RagService;
 use Glulando\Services\ResourceUsageTracker;
 
 class CommunityAutoPostController
@@ -400,6 +408,8 @@ class CommunityAutoPostController
         $courseBlock    = ($useCourses || $useProducts) ? $this->buildCourseBlock($wid, (bool)$useCourses, (bool)$useProducts) : '';
         $affiliateBlock = $allowAffiliate ? $this->buildAffiliateBlock($wid) : '';
         $pollInsight    = $allowPolls ? $this->buildPollInsightBlock($wid) : '';
+        // v9.3: Wissensbasis (RAG) — relevante Admin-Wissens-Chunks zum Thema.
+        $ragBlock       = $this->buildRagBlock($wid, $topics !== 'allgemeine Community-Themen' ? $topics : $niche);
 
         $sys  = "Du bist {$authorName}, {$authorRole} in \"{$communityName}\". Schreibe einen authentischen Community-Post auf Deutsch.";
         // v9.0: Nische zuerst — sie ist der verbindliche Rahmen, nicht optional.
@@ -414,6 +424,7 @@ class CommunityAutoPostController
         if ($courseBlock)    $sys .= "\n\n{$courseBlock}";
         if ($affiliateBlock) $sys .= "\n\n{$affiliateBlock}";
         if ($pollInsight)    $sys .= "\n\n{$pollInsight}";
+        if ($ragBlock)       $sys .= "\n\n{$ragBlock}";
         $sys .= "\n\nREGELN: 850-1200 Zeichen (ca. 130-170 Woerter) — substanziell, kein Mini-Snippet. Max 2 Emojis. Duzen. NUR Post-Text, keine Ueberschrift, kein Label, keine Markdown-Sterne.";
         $sys .= "\n\nFORMAT (PFLICHT — wirkt wie ein echter Social-Media-Post):";
         $sys .= "\n1. HOOK: Starte mit 1 kurzem Satz der neugierig macht oder ein Problem benennt.";
@@ -627,6 +638,30 @@ class CommunityAutoPostController
              . implode("\n", $insights)
              . "\nBeziehe dich gelegentlich darauf — z.B. \"Viele von euch sagten ...\", \""
              . "Eure letzte Umfrage hat gezeigt ...\". Nicht in jeden Post zwingen, nur wenn es thematisch passt.";
+    }
+
+    /**
+     * v9.3: Wissensbasis (RAG) fuer Auto-Posts. Holt via RagService v2.0 bis
+     * zu 3 relevante Chunks aus knowledge_sources/chunks passend zu Topic
+     * (Fallback: Nische). Liefert '' bei rag_enabled=0, fehlendem OpenAI-Key
+     * oder 0 Treffern — Post laeuft dann unveraendert ohne RAG-Kontext.
+     */
+    private function buildRagBlock(int $wid, string $query): string
+    {
+        $query = trim($query);
+        if ($query === '') return '';
+        try {
+            $rag    = new RagService($wid);
+            $chunks = $rag->retrieve($wid, mb_substr($query, 0, 300));
+            if (empty($chunks)) return '';
+            $block = $rag->buildContextBlock(array_slice($chunks, 0, 3));
+            return $block !== ''
+                ? $block . "\nNutze dieses Wissen wo es zum Thema passt — zitiere nicht woertlich, formuliere natuerlich."
+                : '';
+        } catch (\Throwable $e) {
+            error_log("[AutoPost] RAG: " . $e->getMessage());
+            return '';
+        }
     }
 
     private function insertPost(int $wid, int $userId, array $result): int
