@@ -1,5 +1,8 @@
 /**
- * glulando — Admin KI-Wissensbasis v1.0 (03.07.2026)
+ * glulando — Admin KI-Wissensbasis v1.1 (05.07.2026)
+ * v1.1: FIX — API.delete existiert nicht (heisst API.del in app.js).
+ *       Loeschen-Button war dadurch funktionslos (TypeError).
+ * v1.0 (03.07.2026): Initial.
  *
  * Seite /admin/knowledge: Verwaltung der RAG-Wissensbasis (RagService v2.0,
  * MySQL-Vektorsuche). KI-Experten und KI-Coach greifen beim Kommentieren
@@ -170,8 +173,10 @@
             if (del) {
                 if (busy || !confirm('Quelle und alle Chunks wirklich l\u00f6schen?')) return;
                 busy = true;
-                try { await API.delete('/admin/knowledge/' + del.getAttribute('data-kb-del')); Toast.success('Gel\u00f6scht'); }
-                catch (ex) { Toast.error('L\u00f6schen fehlgeschlagen'); }
+                try {
+                    var rd = await API.del('/admin/knowledge/' + del.getAttribute('data-kb-del'));
+                    if (rd !== null) Toast.success('Gel\u00f6scht');
+                } catch (ex) { Toast.error('L\u00f6schen fehlgeschlagen'); }
                 busy = false;
                 load();
                 return;
@@ -195,5 +200,5 @@
     }
     register();
 
-    console.log('[Admin-Knowledge] v1.0 geladen');
+    console.log('[Admin-Knowledge] v1.1 geladen');
 })();
