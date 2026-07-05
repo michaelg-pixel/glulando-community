@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando — Push Notification Routes v2.7
+ * glulando — Push Notification Routes v2.8
+ * v2.8: + /campaign/analytics/ab (PushCampaignController::abAnalytics) —
+ *        rein lesende A/B-Kampagnen-Auswertung (CTR-Gewinner). Kein Versand.
  * v2.7: + Kampagnen-Routen (PushCampaignController) — Aktions-Targeting,
  *        geplante Pushes, Launch-Sequenz, A/B-Titel. /admin/push UI.
  * v2.6: + /admin/push/limit-status (PushLimitController) — Frontend-Hinweis +
@@ -52,6 +54,7 @@ return function ($router) {
         // v2.7: Kampagnen — Targeting + Planung (statische Routen VOR Wildcards)
         $r->get('/campaign/options',        [PushCampaignController::class, 'options']);
         $r->get('/campaign/target-count',   [PushCampaignController::class, 'targetCount']);
+        $r->get('/campaign/analytics/ab',   [PushCampaignController::class, 'abAnalytics']);
         $r->post('/campaign/send',          [PushCampaignController::class, 'send']);
         $r->post('/campaign/schedule',      [PushCampaignController::class, 'schedule']);
         $r->get('/campaign/scheduled',      [PushCampaignController::class, 'scheduledList']);
