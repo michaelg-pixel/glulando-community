@@ -1,14 +1,9 @@
 /**
- * glulando — Admin KI-Wissensbasis v1.2 (05.07.2026)
- * v1.2: + YouTube-Tab — Video-URL eingeben, Transkript wird serverseitig
- *       geholt (Captions/Gemini) und indexiert. Timeout-Hinweis waehrend
- *       Verarbeitung (kann bei langen Videos 1-2 Min dauern).
- * v1.1: FIX — API.delete existiert nicht (heisst API.del in app.js).
- * v1.0 (03.07.2026): Initial.
- *
- * Seite /admin/knowledge: Verwaltung der RAG-Wissensbasis (RagService v2.0,
- * MySQL-Vektorsuche). KI-Experten und KI-Coach greifen ueber RagEnforcer
- * automatisch auf dieses Wissen zu. Mobil-optimiert.
+ * glulando — Admin KI-Wissensbasis v1.3 (05.07.2026)
+ * v1.3: + PDF/Datei-Tab (Upload via FormData). YouTube laeuft jetzt async im
+ *       Backend — Toast angepasst, Auto-Refresh solange Quellen "processing".
+ *       Tab-Labels gekuerzt (4 Tabs mobil).
+ * v1.2: + YouTube-Tab. v1.1: API.delete->API.del Fix. v1.0: Initial.
  */
 (function () {
     'use strict';
@@ -47,9 +42,10 @@
 
               '<div class="card" style="margin-bottom:14px;"><div class="card-body" style="padding:14px 16px;">' +
                 '<div style="display:flex;gap:6px;margin-bottom:12px;">' +
-                  '<button class="btn btn-sm btn-primary" id="kb-tab-text" style="flex:1;min-width:0;">\u{1F4DD} Text</button>' +
-                  '<button class="btn btn-sm btn-secondary" id="kb-tab-url" style="flex:1;min-width:0;">\u{1F310} URL</button>' +
-                  '<button class="btn btn-sm btn-secondary" id="kb-tab-yt" style="flex:1;min-width:0;">\u25B6\uFE0F YouTube</button>' +
+                  '<button class="btn btn-sm btn-primary" id="kb-tab-text" style="flex:1;min-width:0;padding-left:4px;padding-right:4px;">\u{1F4DD} Text</button>' +
+                  '<button class="btn btn-sm btn-secondary" id="kb-tab-url" style="flex:1;min-width:0;padding-left:4px;padding-right:4px;">\u{1F310} URL</button>' +
+                  '<button class="btn btn-sm btn-secondary" id="kb-tab-yt" style="flex:1;min-width:0;padding-left:4px;padding-right:4px;">\u25B6\uFE0F Video</button>' +
+                  '<button class="btn btn-sm btn-secondary" id="kb-tab-file" style="flex:1;min-width:0;padding-left:4px;padding-right:4px;">\u{1F4C4} PDF</button>' +
                 '</div>' +
                 '<div id="kb-form-text">' +
                   '<div class="form-group"><input class="form-input" id="kb-title" placeholder="Titel (z.B. Meine Preisliste)" maxlength="500"></div>' +
@@ -63,8 +59,13 @@
                 '</div>' +
                 '<div id="kb-form-yt" style="display:none;">' +
                   '<div class="form-group"><input class="form-input" id="kb-yt-url" placeholder="https://youtube.com/watch?v=\u2026" inputmode="url"></div>' +
-                  '<div style="font-size:11px;color:var(--text-muted);margin:-4px 0 10px;">Transkript wird automatisch geholt (Untertitel oder Gemini) und indexiert. Kann bei langen Videos 1\u20132 Min. dauern.</div>' +
+                  '<div style="font-size:11px;color:var(--text-muted);margin:-4px 0 10px;">Transkript wird im Hintergrund geholt (Untertitel oder Gemini) \u2013 du kannst weiterarbeiten.</div>' +
                   '<button class="btn btn-primary" id="kb-save-yt" style="width:100%;">\u25B6\uFE0F Video indexieren</button>' +
+                '</div>' +
+                '<div id="kb-form-file" style="display:none;">' +
+                  '<div class="form-group"><input class="form-input" type="file" id="kb-file" accept=".pdf,.docx,.pptx,.txt,.md" style="padding:10px;"></div>' +
+                  '<div style="font-size:11px;color:var(--text-muted);margin:-4px 0 10px;">PDF, DOCX, PPTX, TXT oder MD \u2013 max. 20 MB. Text wird extrahiert und indexiert.</div>' +
+                  '<button class="btn btn-primary" id="kb-save-file" style="width:100%;">\u{1F4C4} Datei indexieren</button>' +
                 '</div>' +
               '</div></div>' +
 
@@ -72,13 +73,12 @@
             '</div>';
 
         var busy = false;
+        var refreshTries = 0;
 
         function setTab(which) {
-            var tabs = { text: 'kb-tab-text', url: 'kb-tab-url', yt: 'kb-tab-yt' };
-            var forms = { text: 'kb-form-text', url: 'kb-form-url', yt: 'kb-form-yt' };
-            Object.keys(tabs).forEach(function (k) {
-                var btn = document.getElementById(tabs[k]);
-                var frm = document.getElementById(forms[k]);
+            ['text', 'url', 'yt', 'file'].forEach(function (k) {
+                var btn = document.getElementById('kb-tab-' + k);
+                var frm = document.getElementById('kb-form-' + k);
                 if (btn) btn.className = 'btn btn-sm ' + (k === which ? 'btn-primary' : 'btn-secondary');
                 if (frm) frm.style.display = (k === which) ? '' : 'none';
             });
@@ -95,8 +95,17 @@
             var warn = document.getElementById('kb-embed-warn');
             if (warn) warn.style.display = (data && data.embedder_ready === false) ? '' : 'none';
 
+            // Auto-Refresh solange etwas verarbeitet wird (max 8x / ~2.5 Min)
+            var hasProcessing = sources.some(function (s) { return s.status === 'processing' || s.status === 'pending'; });
+            if (hasProcessing && refreshTries < 8 && document.getElementById('kb-list')) {
+                refreshTries++;
+                setTimeout(function () { if (document.getElementById('kb-list')) load(); }, 20000);
+            } else if (!hasProcessing) {
+                refreshTries = 0;
+            }
+
             if (!sources.length) {
-                area.innerHTML = '<div class="empty-state" style="padding:40px 16px;text-align:center;"><div style="font-size:34px;">\u{1F9E0}</div><h3 style="margin:8px 0 4px;font-size:16px;">Noch kein Wissen</h3><p style="font-size:13px;color:var(--text-muted);margin:0;">F\u00fcge oben Text, eine URL oder ein YouTube-Video hinzu.</p></div>';
+                area.innerHTML = '<div class="empty-state" style="padding:40px 16px;text-align:center;"><div style="font-size:34px;">\u{1F9E0}</div><h3 style="margin:8px 0 4px;font-size:16px;">Noch kein Wissen</h3><p style="font-size:13px;color:var(--text-muted);margin:0;">F\u00fcge oben Text, URL, Video oder PDF hinzu.</p></div>';
                 return;
             }
 
@@ -133,9 +142,9 @@
             }
         }
 
-        document.getElementById('kb-tab-text').addEventListener('click', function () { setTab('text'); });
-        document.getElementById('kb-tab-url').addEventListener('click', function () { setTab('url'); });
-        document.getElementById('kb-tab-yt').addEventListener('click', function () { setTab('yt'); });
+        ['text', 'url', 'yt', 'file'].forEach(function (k) {
+            document.getElementById('kb-tab-' + k).addEventListener('click', function () { setTab(k); });
+        });
 
         document.getElementById('kb-save-text').addEventListener('click', async function () {
             if (busy) return;
@@ -172,14 +181,41 @@
             if (busy) return;
             var url = document.getElementById('kb-yt-url').value.trim();
             if (!/^https?:\/\/(www\.)?(youtube\.com|youtu\.be)\//i.test(url)) { Toast.error('G\u00fcltige YouTube-URL eingeben'); return; }
-            busy = true; this.disabled = true; this.textContent = 'Transkribiere\u2026 (bis 2 Min.)';
+            busy = true; this.disabled = true; this.textContent = 'Starte\u2026';
             var res = await API.post('/admin/knowledge/youtube', { url: url });
             busy = false; this.disabled = false; this.textContent = '\u25B6\uFE0F Video indexieren';
             if (res) {
-                Toast.success('Video indexiert!');
+                Toast.success('Video wird im Hintergrund verarbeitet');
                 document.getElementById('kb-yt-url').value = '';
+                refreshTries = 0;
                 load();
             }
+        });
+
+        document.getElementById('kb-save-file').addEventListener('click', async function () {
+            if (busy) return;
+            var input = document.getElementById('kb-file');
+            var file = input.files && input.files[0];
+            if (!file) { Toast.error('Datei ausw\u00e4hlen'); return; }
+            if (file.size > 20 * 1024 * 1024) { Toast.error('Datei zu gro\u00df (max 20 MB)'); return; }
+            busy = true; this.disabled = true; this.textContent = 'Lade hoch & extrahiere\u2026';
+            try {
+                var fd = new FormData();
+                fd.append('file', file);
+                var headers = {};
+                if (window.State && State.token) headers['Authorization'] = 'Bearer ' + State.token;
+                var resp = await fetch(API.base + '/admin/knowledge/file', {
+                    method: 'POST', headers: headers, credentials: 'include', body: fd
+                });
+                var data = await resp.json();
+                if (!resp.ok) { Toast.error((data && data.message) || 'Upload fehlgeschlagen'); }
+                else {
+                    Toast.success('Datei indexiert!');
+                    input.value = '';
+                    load();
+                }
+            } catch (e) { Toast.error('Netzwerkfehler beim Upload'); }
+            busy = false; this.disabled = false; this.textContent = '\u{1F4C4} Datei indexieren';
         });
 
         document.getElementById('kb-toggle').addEventListener('change', async function () {
@@ -221,5 +257,5 @@
     }
     register();
 
-    console.log('[Admin-Knowledge] v1.2 geladen');
+    console.log('[Admin-Knowledge] v1.3 geladen');
 })();
