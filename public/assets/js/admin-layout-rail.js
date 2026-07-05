@@ -1,5 +1,8 @@
 /**
- * admin-layout-rail.js v4.2 (LITE)
+ * admin-layout-rail.js v4.3 (LITE)
+ * v4.3 05.07.2026: + NAV "KI-Wissensbasis" (/admin/knowledge, DB-Icon) nach
+ *                  Videokurse. Synchron zu Mobile-Sync v3.7 und
+ *                  sidebar-lite-patch v2.18. data-lite-v -> '43' (Rebuild).
  * v4.2 03.07.2026: + NAV "Funnels & Seiten" (/admin/builder) nach Affiliate-Produkte.
  *                  Der KI-Page/Funnel-Builder war ueber die Rail NICHT erreichbar
  *                  (fehlte im NAV-Array) -> Kaeufer-Admins hatten keinen Zugang,
@@ -39,14 +42,17 @@ var SVG_TROPHY='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strok
 var SVG_VIDEO='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>';
 // v4.2: Funnel-Icon (drei nach unten verjuengende Balken) fuer "Funnels & Seiten"
 var SVG_FUNNEL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18l-7 8v6l-4 2v-8L3 5z"/></svg>';
+// v4.3: Wissensbasis-Icon (Datenbank)
+var SVG_DB='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>';
 
-// === LITE-NAV (13 Eintraege - + Funnels & Seiten nach Affiliate-Produkte) ===
+// === LITE-NAV (14 Eintraege - + KI-Wissensbasis nach Videokurse) ===
 var NAV=[
  {p:'/admin/home',i:'home',l:'Home'},
  {p:'/dashboard',i:'_community',l:'Community'},
  {p:'/admin/community-calendar',i:'_calendar',l:'Auto-Post-Kalender'},
  {p:'/admin/push',i:'_bell',l:'Push-Nachrichten'},
  {p:'/admin/courses',i:'_video',l:'Videokurse'},
+ {p:'/admin/knowledge',i:'_db',l:'KI-Wissensbasis'},
  {p:'/admin/gamification',i:'_trophy',l:'Punkte & Rewards'},
  {p:'/admin/affiliate-products',i:'_shop',l:'Affiliate-Produkte'},
  {p:'/admin/builder',i:'_funnel',l:'Funnels & Seiten'},
@@ -67,6 +73,7 @@ function ico(k){
  if(k==='_trophy')return SVG_TROPHY;
  if(k==='_video')return SVG_VIDEO;
  if(k==='_funnel')return SVG_FUNNEL;
+ if(k==='_db')return SVG_DB;
  return(typeof Icons!=='undefined'&&Icons[k])||'';
 }
 function isA(){var p=location.pathname;return p==='/admin'||p.startsWith('/admin/')||p==='/dashboard'||p.startsWith('/posts/')||p==='/profile';}
@@ -157,9 +164,9 @@ function injectRail(){
  if(State.user.role !== 'admin' && State.user.role !== 'superadmin') return;
  forceLight();injectCSS();
  var existing = document.getElementById('admin-rail');
- if(existing && existing.getAttribute('data-lite-v') === '42'){updateActive();return;}
+ if(existing && existing.getAttribute('data-lite-v') === '43'){updateActive();return;}
  if(existing) existing.remove();
- var rail=document.createElement('div');rail.id='admin-rail';rail.setAttribute('data-lite-v','42');
+ var rail=document.createElement('div');rail.id='admin-rail';rail.setAttribute('data-lite-v','43');
  var top='<div class="ar-top">'+NAV.map(function(n){
   return '<button class="ar-btn" data-path="'+n.p+'" title="'+n.l+'"><span class="icon">'+ico(n.i)+'</span></button>';
  }).join('')+'</div>';
@@ -218,5 +225,5 @@ var poll=setInterval(function(){
 
 window.AdminRail = { inject: injectRail, remove: removeRail, update: updateActive };
 
-console.log('[AdminRail] v4.2 LITE - + Funnels & Seiten NAV-Eintrag');
+console.log('[AdminRail] v4.3 LITE - + KI-Wissensbasis NAV-Eintrag');
 })();
