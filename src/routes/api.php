@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Route Loader v10.32 (Lite)
+ * glulando.de — Route Loader v10.33 (Lite)
+ * v10.33 05.07.2026: + routes-course-rag-sync.php (KI-Wissensbasis
+ *         /admin/knowledge + Course-RAG-Sync). File existierte seit v1.1,
+ *         war aber NIE hier registriert -> 404 "Route not found" auf allen
+ *         /admin/knowledge-Endpoints.
  * v10.32 02.07.2026: + routes-builder-public.php (Rendering /p/{slug} + CTA-
  *         Tracking) und routes-builder-admin.php (CRUD builder_pages).
  *         KI-Funnel/Page-Builder Phase 1.
@@ -128,6 +132,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-admin-affiliate-sales.php')($router);
     (require $dir . '/routes-admin-own-offers.php')($router);
     (require $dir . '/routes-admin-courses.php')($router);
+    (require $dir . '/routes-course-rag-sync.php')($router); // v10.33 KI-Wissensbasis
     (require $dir . '/routes-admin-bunny-upload.php')($router); // v10.27
     (require $dir . '/routes-builder-admin.php')($router); // v10.32
     (require $dir . '/routes-admin-audit-pdf.php')($router);
