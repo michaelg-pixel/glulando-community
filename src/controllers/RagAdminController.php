@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — RagAdminController v1.2 (05.07.2026)
+ * glulando.de — RagAdminController v1.2.1 (05.07.2026)
+ * v1.2.1: FIX — \u{}-Escapes in Single-Quotes durch UTF-8-Zeichen ersetzt.
  * v1.2: YouTube-Ingest ASYNC (Timeout-Fix: Antwort sofort, Transkription im
  *       Shutdown-Callback nach fastcgi_finish_request). + POST /knowledge/file
  *       (PDF/DOCX/PPTX/TXT/MD via DocumentTextExtractor).
@@ -108,7 +109,7 @@ class RagAdminController
 
         $sourceId = $this->db->insert(
             "INSERT INTO knowledge_sources (webapp_id, source_type, title, source_url, status, language, created_at)
-             VALUES (?, 'youtube_video', 'YouTube-Video wird verarbeitet\u{2026}', ?, 'processing', 'de', NOW())",
+             VALUES (?, 'youtube_video', 'YouTube-Video wird verarbeitet…', ?, 'processing', 'de', NOW())",
             [$wid, mb_substr($url, 0, 2000)]
         );
 
@@ -138,7 +139,7 @@ class RagAdminController
             }
         });
 
-        Response::success(['id' => $sourceId], 'Video wird im Hintergrund verarbeitet \u{2014} Liste aktualisiert sich', 202);
+        Response::success(['id' => $sourceId], 'Video wird im Hintergrund verarbeitet — Liste aktualisiert sich', 202);
     }
 
     /* POST /admin/knowledge/file — v1.2 Multipart-Upload (PDF/DOCX/PPTX/TXT/MD) */
@@ -146,8 +147,8 @@ class RagAdminController
     {
         $wid = $this->wid();
         $f = $_FILES['file'] ?? null;
-        if (!$f || ($f['error'] ?? 1) !== UPLOAD_ERR_OK) { Response::error('Kein g\u{fc}ltiger Datei-Upload', 422); return; }
-        if ((int)$f['size'] > self::MAX_FILE_BYTES) { Response::error('Datei zu gro\u{df} (max 20 MB)', 422); return; }
+        if (!$f || ($f['error'] ?? 1) !== UPLOAD_ERR_OK) { Response::error('Kein gültiger Datei-Upload', 422); return; }
+        if ((int)$f['size'] > self::MAX_FILE_BYTES) { Response::error('Datei zu groß (max 20 MB)', 422); return; }
         $ext = strtolower(pathinfo((string)$f['name'], PATHINFO_EXTENSION));
         if (!in_array($ext, self::FILE_EXTS, true)) {
             Response::error('Nur ' . strtoupper(implode(', ', self::FILE_EXTS)) . ' erlaubt', 422); return;
