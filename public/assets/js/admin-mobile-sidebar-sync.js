@@ -1,5 +1,8 @@
 /**
- * admin-mobile-sidebar-sync.js v3.6 (Lite)
+ * admin-mobile-sidebar-sync.js v3.7 (Lite)
+ * v3.7 05.07.2026: + /admin/knowledge (KI-Wissensbasis, DB-Icon) nach
+ *                  Videokurse — synchron zu Desktop-Rail v4.3 und
+ *                  sidebar-lite-patch v2.18. data-v 36 -> 37 erzwingt Rebuild.
  * v3.6 02.07.2026: + /admin/builder (Funnels & Seiten, Puzzle-Icon) zwischen
  *                  Auto-Post-Kalender und Push — synchron zu Desktop
  *                  sidebar-lite-patch v2.17. data-v 35 -> 36 erzwingt Rebuild.
@@ -31,8 +34,10 @@ var SVG_SHIELD='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strok
 var SVG_VIDEO='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>';
 var SVG_TROPHY='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 010-5H6"/><path d="M18 9h1.5a2.5 2.5 0 000-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20 17 22"/><path d="M18 2H6v7a6 6 0 0012 0V2z"/></svg>';
 var SVG_PUZZLE='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="7" rx="1"/><rect x="3" y="14" width="8" height="7" rx="1"/><rect x="15" y="14" width="6" height="7" rx="1"/></svg>';
+// v3.7: Wissensbasis-Icon (Datenbank)
+var SVG_DB='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>';
 
-/* Lite-NAV v3.6: synchron zu sidebar-lite-patch v2.17 */
+/* Lite-NAV v3.7: synchron zu sidebar-lite-patch v2.18 / Rail v4.3 */
 var NAV=[
  {p:'/admin',i:'home',l:'Dashboard'},
  {p:'/dashboard',i:'_community',l:'Community'},
@@ -40,6 +45,7 @@ var NAV=[
  {p:'/admin/builder',i:'_puzzle',l:'Funnels & Seiten'},
  {p:'/admin/push',i:'_bell',l:'Push-Nachrichten'},
  {p:'/admin/courses',i:'_video',l:'Videokurse'},
+ {p:'/admin/knowledge',i:'_db',l:'KI-Wissensbasis'},
  {p:'/admin/gamification',i:'_trophy',l:'Punkte & Rewards'},
  {p:'/admin/affiliate-products',i:'_shop',l:'Affiliate-Produkte'},
  {p:'/admin/branding',i:'_pal',l:'Branding'},
@@ -60,6 +66,7 @@ function ico(k){
  if(k==='_video')return SVG_VIDEO;
  if(k==='_trophy')return SVG_TROPHY;
  if(k==='_puzzle')return SVG_PUZZLE;
+ if(k==='_db')return SVG_DB;
  if(typeof Icons!=='undefined'&&Icons[k])return Icons[k];
  return '';
 }
@@ -125,7 +132,7 @@ function buildNav(){
  if(!sidebar)return;
 
  var existing=document.getElementById('ams-nav');
- if(existing && existing.getAttribute('data-v')==='36'){updateActive();return;}
+ if(existing && existing.getAttribute('data-v')==='37'){updateActive();return;}
  if(existing) existing.remove();
 
  injectCSS();
@@ -133,7 +140,7 @@ function buildNav(){
  var cur=location.pathname;
  var el=document.createElement('div');
  el.id='ams-nav';
- el.setAttribute('data-v','36');
+ el.setAttribute('data-v','37');
 
  NAV.forEach(function(n){
   var a=document.createElement('div');
@@ -189,5 +196,5 @@ var _boot=setInterval(function(){
  if(isAdm())setTimeout(buildNav,150);
 },100);
 
-console.log('[MobileSidebar] v3.6 - + Funnels & Seiten');
+console.log('[MobileSidebar] v3.7 - + KI-Wissensbasis');
 })();
