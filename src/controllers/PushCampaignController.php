@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — PushCampaignController v1.1
+ * glulando.de — PushCampaignController v1.2
+ * v1.2: + abAnalytics() (GET /campaign/analytics/ab) — rein lesende A/B-
+ *       Auswertung. Paart campaign_ab_a/_b mit gleichem body+url im 60s-
+ *       Sende-Fenster und ermittelt pro Kampagne den CTR-Gewinner. KEIN
+ *       Versand-Eingriff, keine Schema-Aenderung.
  * v1.1: FIX — schedule() akzeptiert jetzt segment='self' (geplanter Test-Push
  *       an sich selbst). Vorher wurde 'self' still auf 'all' zurueckgesetzt —
  *       ein geplanter "Nur ich"-Push waere an ALLE gegangen. Versand-Aufloesung
@@ -276,6 +280,63 @@ class PushCampaignController
             ];
         }
         Response::success(['items' => $out]);
+    }
+
+    // ── GET /analytics/ab — A/B-Kampagnen auswerten (rein lesend) ──
+    // Paart campaign_ab_a/_b mit gleichem body+url im selben Sende-Fenster
+    // und ermittelt den CTR-Gewinner. Kein Versand-Eingriff, kein Schema-Change.
+    public function abAnalytics(array $params = []): void
+    {
+        $webappId = (int)($GLOBALS['webapp_id'] ?? 0);
+        if (!$webappId) { Response::error('Keine WebApp', 400); return; }
+
+        $rows = $this->db->query(
+            "SELECT id, source, title, body, url, sent_count, clicked_count, created_at
+             FROM push_send_log
+             WHERE webapp_id = ? AND source IN ('campaign_ab_a','campaign_ab_b')
+             ORDER BY created_at DESC LIMIT 200",
+            [$webappId]
+        );
+
+        $aList = []; $bList = [];
+        foreach ($rows as $r) {
+            ($r->source === 'campaign_ab_a') ? $aList[] = $r : $bList[] = $r;
+        }
+
+        $ctrOf = function ($x): float {
+            $sent = (int)$x->sent_count;
+            return $sent > 0 ? round((int)$x->clicked_count * 100 / $sent, 1) : 0.0;
+        };
+
+        $usedB = [];
+        $pairs = [];
+        foreach ($aList as $a) {
+            $tA = strtotime((string)$a->created_at);
+            $matchIdx = -1;
+            foreach ($bList as $i => $b) {
+                if (isset($usedB[$i])) continue;
+                if ((string)$b->body !== (string)$a->body || (string)$b->url !== (string)$a->url) continue;
+                if (abs(strtotime((string)$b->created_at) - $tA) > 60) continue;
+                $matchIdx = $i; break;
+            }
+            if ($matchIdx < 0) continue;
+            $b = $bList[$matchIdx];
+            $usedB[$matchIdx] = true;
+
+            $ctrA = $ctrOf($a); $ctrB = $ctrOf($b);
+            $winner = 'tie';
+            if ($ctrA > $ctrB) $winner = 'a';
+            elseif ($ctrB > $ctrA) $winner = 'b';
+
+            $pairs[] = [
+                'created_at' => $a->created_at,
+                'body'       => mb_substr((string)$a->body, 0, 100),
+                'a' => ['title' => $a->title, 'sent' => (int)$a->sent_count, 'clicked' => (int)$a->clicked_count, 'ctr' => $ctrA],
+                'b' => ['title' => $b->title, 'sent' => (int)$b->sent_count, 'clicked' => (int)$b->clicked_count, 'ctr' => $ctrB],
+                'winner' => $winner,
+            ];
+        }
+        Response::success(['pairs' => $pairs]);
     }
 
     // ── POST /scheduled/{id}/cancel ──
