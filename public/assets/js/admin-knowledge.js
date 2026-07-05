@@ -1,8 +1,9 @@
 /**
- * glulando — Admin KI-Wissensbasis v1.3 (05.07.2026)
- * v1.3: + PDF/Datei-Tab (Upload via FormData). YouTube laeuft jetzt async im
- *       Backend — Toast angepasst, Auto-Refresh solange Quellen "processing".
- *       Tab-Labels gekuerzt (4 Tabs mobil).
+ * glulando — Admin KI-Wissensbasis v1.4 (05.07.2026)
+ * v1.4: FIX PDF-Upload "Nicht autorisiert". Multipart-Requests verlieren teils
+ *       den Authorization-Header (Nginx/FPM). Upload sendet den Token jetzt
+ *       zusaetzlich als X-Auth-Token-Header (AuthMiddleware v2.7 liest ihn).
+ * v1.3: + PDF/Datei-Tab (Upload via FormData). YouTube async, Auto-Refresh.
  * v1.2: + YouTube-Tab. v1.1: API.delete->API.del Fix. v1.0: Initial.
  */
 (function () {
@@ -95,7 +96,6 @@
             var warn = document.getElementById('kb-embed-warn');
             if (warn) warn.style.display = (data && data.embedder_ready === false) ? '' : 'none';
 
-            // Auto-Refresh solange etwas verarbeitet wird (max 8x / ~2.5 Min)
             var hasProcessing = sources.some(function (s) { return s.status === 'processing' || s.status === 'pending'; });
             if (hasProcessing && refreshTries < 8 && document.getElementById('kb-list')) {
                 refreshTries++;
@@ -202,12 +202,20 @@
             try {
                 var fd = new FormData();
                 fd.append('file', file);
+                // v1.4: Token als Bearer UND X-Auth-Token senden. Bei Multipart
+                //       kann der Authorization-Header verloren gehen (Nginx/FPM);
+                //       AuthMiddleware v2.7 liest X-Auth-Token als Fallback.
                 var headers = {};
-                if (window.State && State.token) headers['Authorization'] = 'Bearer ' + State.token;
+                var tok = (window.State && State.token) ? State.token : localStorage.getItem('gl_token');
+                if (tok) {
+                    headers['Authorization'] = 'Bearer ' + tok;
+                    headers['X-Auth-Token'] = tok;
+                }
                 var resp = await fetch(API.base + '/admin/knowledge/file', {
                     method: 'POST', headers: headers, credentials: 'include', body: fd
                 });
-                var data = await resp.json();
+                var data = {};
+                try { data = await resp.json(); } catch (e) {}
                 if (!resp.ok) { Toast.error((data && data.message) || 'Upload fehlgeschlagen'); }
                 else {
                     Toast.success('Datei indexiert!');
@@ -257,5 +265,5 @@
     }
     register();
 
-    console.log('[Admin-Knowledge] v1.3 geladen');
+    console.log('[Admin-Knowledge] v1.4 geladen');
 })();
