@@ -1,9 +1,10 @@
 /**
- * glulando — Admin KI-Wissensbasis v1.4 (05.07.2026)
- * v1.4: FIX PDF-Upload "Nicht autorisiert". Multipart-Requests verlieren teils
- *       den Authorization-Header (Nginx/FPM). Upload sendet den Token jetzt
- *       zusaetzlich als X-Auth-Token-Header (AuthMiddleware v2.7 liest ihn).
- * v1.3: + PDF/Datei-Tab (Upload via FormData). YouTube async, Auto-Refresh.
+ * glulando — Admin KI-Wissensbasis v1.5 (05.07.2026)
+ * v1.5: FIX PDF-Upload "Nicht autorisiert". Header (Authorization/X-Auth-Token)
+ *       werden bei Multipart teils von Nginx/FPM verworfen. Token wird jetzt
+ *       zusaetzlich als ?token= an die Upload-URL gehaengt (AuthMiddleware v2.8).
+ * v1.4: X-Auth-Token-Header beim Upload.
+ * v1.3: + PDF/Datei-Tab. YouTube async, Auto-Refresh.
  * v1.2: + YouTube-Tab. v1.1: API.delete->API.del Fix. v1.0: Initial.
  */
 (function () {
@@ -202,16 +203,14 @@
             try {
                 var fd = new FormData();
                 fd.append('file', file);
-                // v1.4: Token als Bearer UND X-Auth-Token senden. Bei Multipart
-                //       kann der Authorization-Header verloren gehen (Nginx/FPM);
-                //       AuthMiddleware v2.7 liest X-Auth-Token als Fallback.
-                var headers = {};
+                // v1.5: Token als Header UND als ?token= (Multipart verliert oft
+                //       die Header; AuthMiddleware v2.8 liest ?token= fuer diese
+                //       Upload-Route).
                 var tok = (window.State && State.token) ? State.token : localStorage.getItem('gl_token');
-                if (tok) {
-                    headers['Authorization'] = 'Bearer ' + tok;
-                    headers['X-Auth-Token'] = tok;
-                }
-                var resp = await fetch(API.base + '/admin/knowledge/file', {
+                var headers = {};
+                if (tok) { headers['Authorization'] = 'Bearer ' + tok; headers['X-Auth-Token'] = tok; }
+                var uploadUrl = API.base + '/admin/knowledge/file' + (tok ? ('?token=' + encodeURIComponent(tok)) : '');
+                var resp = await fetch(uploadUrl, {
                     method: 'POST', headers: headers, credentials: 'include', body: fd
                 });
                 var data = {};
@@ -265,5 +264,5 @@
     }
     register();
 
-    console.log('[Admin-Knowledge] v1.4 geladen');
+    console.log('[Admin-Knowledge] v1.5 geladen');
 })();
