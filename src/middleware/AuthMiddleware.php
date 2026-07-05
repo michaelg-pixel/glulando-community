@@ -1,33 +1,19 @@
 <?php
 /**
- * glulando.de — Auth Middleware v2.6
+ * glulando.de — Auth Middleware v2.7
+ * v2.7 05.07.2026: FIX Multipart-Uploads "Nicht autorisiert". Bei
+ *       multipart/form-data-POSTs (z.B. KI-Wissensbasis PDF-Upload) strippt
+ *       Nginx/FPM den Authorization-Header haeufig -> extractToken() fand kein
+ *       Bearer -> 401. Jetzt zusaetzlicher Fallback: X-Auth-Token-Header
+ *       (custom Header wird NICHT gestrippt) + getallheaders()-Fallback fuer
+ *       den Authorization-Header selbst.
  * v2.6 16.06.2026: MEMBER-CONTEXT-SWITCH. applyContextSwitch() greift jetzt
- *       auch fuer Rolle 'member' (vorher nur admin/superadmin). Ein Member kann
- *       so communityweit Inhalte (Kurse, Feed, Spaces) seiner ZWEIT-Community
- *       sehen, wenn active_webapp_id darauf zeigt — ABER nur, wenn er dort
- *       Mitglied ist (user_community_memberships, beliebige Rolle) und der Host
- *       den Switch erlaubt (mayApplySwitch). Behebt: Member aus Community A auf
- *       community.glulando.de konnte Kurse aus Community B (eigene Mitgliedschaft)
- *       nicht oeffnen/freischalten (webapp_id blieb auf Subdomain-Default).
- *       Sicherheit: Member-Override ist strikt membership-gated, fail-safe.
+ *       auch fuer Rolle 'member' (vorher nur admin/superadmin). Membership-gated,
+ *       fail-safe.
  * v2.5 16.06.2026: FIX Member-Vorschau in eigener Zweit-Community auf
- *       community.glulando.de. Bisher griff der Admin-Context-Switch
- *       (active_webapp_id -> webapp_id) auf community.glulando.de NUR auf
- *       Admin-API-Pfaden. Member-Endpoints wie /api/v1/courses/{slug}/player
- *       liefen daher weiter unter webapp_id=1 -> Kurs einer anderen eigenen
- *       Community (z.B. #131) wurde nicht gefunden (404, kein Player, nicht im
- *       Space sichtbar). Jetzt: Auf community.glulando.de greift der Switch auch
- *       auf Member-Pfaden, ABER nur wenn der Ziel-Webapp dem eingeloggten User
- *       gehoert (Owner-Check) — kein Zugriff auf fremde Member-Inhalte.
+ *       community.glulando.de (Owner-Check auf Member-Pfaden).
  * v2.4 05.05.2026: + Same-Owner-Switch auf beliebigen Tenant-Subdomains.
- *       Ein Admin auf seiner eigenen Subdomain (z.B. meinecommunity.glulando.de)
- *       kann via /admin/switch-context in eine andere seiner Communities wechseln —
- *       der Switch greift jetzt auch hier auf /api/v1/admin/* + /api/v1/superadmin/*.
- *       Schutz: Owner-Match — wechselt nur, wenn beide Communities (Subdomain +
- *       active_webapp_id) demselben tenants.owner_user_id gehoeren. Fremde Tenants
- *       bleiben isoliert.
- * v2.3 05.05.2026: community.glulando.de wird auf Admin-API-Pfaden als
- *       Admin-App-Host anerkannt (Hybrid-Host fuer Insider-Community + Admin-Hub).
+ * v2.3 05.05.2026: community.glulando.de als Admin-App-Host auf Admin-API-Pfaden.
  * v2.2 04.05.2026: ContextSwitch nur auf Admin-App-Hosts.
  * v2.1: + Query-Token-Fallback (nur GET).
  * v2.0: Admin-Context-Switch — active_webapp_id ueberschreibt webapp_id.
@@ -77,7 +63,6 @@ class AuthMiddleware
         $role = $payload->role ?? (is_array($payload) ? ($payload['role'] ?? '') : '');
         $isStaff = in_array($role, ['admin', 'superadmin'], true);
         $isMember = ($role === 'member');
-        // v2.6: Member zusaetzlich erlauben (membership-gated, siehe unten).
         if (!$isStaff && !$isMember) return;
 
         $userId = $payload->id ?? $payload->sub ?? (is_array($payload) ? ($payload['id'] ?? $payload['sub'] ?? 0) : 0);
@@ -93,12 +78,6 @@ class AuthMiddleware
             $webapp = $db->queryOne("SELECT id, status FROM webapps WHERE id = ? AND status = 'active'", [$overrideId]);
             if (!$webapp) return;
 
-            // Berechtigung pruefen.
-            // - SuperAdmin: alles
-            // - Admin: braucht moderator-Membership
-            // - Member (v2.6): braucht IRGENDEINE Membership (jede Rolle) in der
-            //   Ziel-Community. Reine Mitgliedschaft genuegt fuer Lese-/Enroll-
-            //   Zugriff auf Community-Inhalte.
             if ($role === 'superadmin') {
                 // ok
             } elseif ($isStaff) {
@@ -115,7 +94,6 @@ class AuthMiddleware
                 if (!$access) return;
             }
 
-            // Host-Gate: wo darf der Switch greifen?
             if (!$this->mayApplySwitch($db, $overrideId, (int)$userId, $isMember)) return;
 
             $GLOBALS['webapp_id'] = $overrideId;
@@ -125,22 +103,11 @@ class AuthMiddleware
         }
     }
 
-    /**
-     * v2.4/v2.5/v2.6: Entscheidet ob Switch greifen darf.
-     * - Reine Admin-App-Hosts (app/admin/www.glulando.de, glulando.de, localhost): immer
-     * - community.glulando.de:
-     *     * Staff: Admin-API-Pfade immer; Member-Pfade nur bei Owner-Check.
-     *     * Member (v2.6): erlaubt (Berechtigung wurde bereits per Membership
-     *       in applyContextSwitch geprueft).
-     * - Andere Tenant-Subdomains: nur Admin-API-Pfade + Same-Owner-Check (Staff).
-     *   Member: kein Switch (Subdomain hat Vorrang).
-     */
     private function mayApplySwitch(Database $db, int $overrideId, int $userId, bool $isMember = false): bool
     {
         $host = strtolower(trim($_SERVER['HTTP_HOST'] ?? ''));
         if (str_contains($host, ':')) $host = explode(':', $host)[0];
 
-        // (a) Reine Admin-App-Hosts
         if ($host === '' || $host === 'localhost' || $host === '127.0.0.1' || $host === 'glulando.de') {
             return true;
         }
@@ -148,23 +115,16 @@ class AuthMiddleware
             return true;
         }
 
-        // (b) community.glulando.de — Insider-Community + Admin-Hub-Hybrid.
         if ($host === 'community.glulando.de') {
-            // v2.6: Member duerfen hier wechseln (Membership bereits geprueft).
             if ($isMember) return true;
-            // Staff: Admin-Pfade immer, Member-Pfade nur bei Owner-Check.
             if ($this->isAdminApiPath()) return true;
             return $this->ownsWebapp($db, $overrideId, $userId);
         }
 
-        // v2.6: Member auf fremder Tenant-Subdomain -> kein Switch (Subdomain
-        // hat Vorrang; Member arbeiten dort im Subdomain-Kontext).
         if ($isMember) return false;
 
-        // Ab hier: nur Admin-API-Pfade erlauben Switch (Staff)
         if (!$this->isAdminApiPath()) return false;
 
-        // (c) v2.4: Andere Tenant-Subdomain — Same-Owner-Check
         $currentWid = (int)($GLOBALS['webapp_id'] ?? 0);
         if ($currentWid <= 0 || $currentWid === $overrideId) return true;
 
@@ -181,11 +141,6 @@ class AuthMiddleware
         return $a > 0 && $a === $b;
     }
 
-    /**
-     * v2.5: Gehoert der Ziel-Webapp dem eingeloggten User?
-     * SuperAdmin (tenant owner_user_id) ODER Admin mit moderator-Membership.
-     * Fail-safe: bei Fehler false (kein Switch -> kein ungewollter Zugriff).
-     */
     private function ownsWebapp(Database $db, int $overrideId, int $userId): bool
     {
         if ($overrideId <= 0 || $userId <= 0) return false;
@@ -221,14 +176,38 @@ class AuthMiddleware
 
     private function extractToken(): ?string
     {
-        $header = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
+        // 1) Standard: Authorization-Header (kann bei Multipart von Nginx/FPM
+        //    gestrippt werden -> siehe Fallbacks unten).
+        $header = $_SERVER['HTTP_AUTHORIZATION']
+            ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION']
+            ?? '';
 
-        if (preg_match('/^Bearer\s+(.+)$/i', $header, $m)) {
-            return $m[1];
+        // v2.7: getallheaders()-Fallback, falls der Header nicht in $_SERVER
+        //       landet (haeufig bei FPM + multipart/form-data).
+        if ($header === '' && function_exists('getallheaders')) {
+            foreach (getallheaders() as $k => $v) {
+                if (strcasecmp($k, 'Authorization') === 0) { $header = (string)$v; break; }
+            }
         }
 
-        // v2.1: Query-Token-Fallback nur fuer GET (HTML-Endpoints wie PDF-Export
-        //       koennen keine Authorization-Header setzen ueber window.open)
+        if (preg_match('/^Bearer\s+(.+)$/i', $header, $m)) {
+            return trim($m[1]);
+        }
+
+        // v2.7: Custom-Header-Fallback. Nginx/FPM strippen nur den Standard-
+        //       Authorization-Header; ein eigener X-Auth-Token kommt durch.
+        //       Frontend setzt ihn bei multipart/form-data-Uploads.
+        $xToken = $_SERVER['HTTP_X_AUTH_TOKEN'] ?? '';
+        if ($xToken === '' && function_exists('getallheaders')) {
+            foreach (getallheaders() as $k => $v) {
+                if (strcasecmp($k, 'X-Auth-Token') === 0) { $xToken = (string)$v; break; }
+            }
+        }
+        if ($xToken !== '') {
+            return trim(preg_replace('/^Bearer\s+/i', '', $xToken));
+        }
+
+        // v2.1: Query-Token-Fallback nur fuer GET.
         if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET' && !empty($_GET['token'])) {
             return (string)$_GET['token'];
         }
