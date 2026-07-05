@@ -1,5 +1,8 @@
 /**
- * glulando — Sidebar Lite Patch v2.17 (02.07.2026)
+ * glulando — Sidebar Lite Patch v2.18 (05.07.2026)
+ * v2.18: + Admin-Link "KI-Wissensbasis" (/admin/knowledge). Dieser Patch baut
+ *        die .sidebar-nav komplett neu (last-write-wins), daher MUSS der Link
+ *        hier stehen. Seite: admin-knowledge.js (RAG-Quellen verwalten).
  * v2.17: + Admin-Link "Funnels & Seiten" (/admin/builder). Dieser Patch baut
  *        die .sidebar-nav komplett neu (last-write-wins), daher MUSS der Link
  *        hier stehen — admin-builder-sidebar-patch.js wurde entfernt.
@@ -112,6 +115,7 @@
                 lnk('/admin/community/calendar', 'calendar', 'Auto-Post-Kalender') +
                 lnkEmoji('/admin/builder', '\u{1F9E9}', 'Funnels & Seiten') +
                 (showCourses ? lnkEmoji('/admin/courses', '\u{1F3AC}', 'Videokurse') : '') +
+                lnkEmoji('/admin/knowledge', '\u{1F9E0}', 'KI-Wissensbasis') +
                 lnk('/admin/push', 'bell', 'Push-Nachrichten') +
                 lnk('/admin/gamification', 'star', 'Punkte & Rewards') +
                 lnk('/admin/branding', 'target', 'Branding') +
@@ -162,7 +166,7 @@
         if (!nav) return;
         var html = buildHtml();
         if (!html) return;
-        var hash = 'v217_' + (COURSES_ACCESS === true ? 'c1' : 'c0') + '_' + html.length;
+        var hash = 'v218_' + (COURSES_ACCESS === true ? 'c1' : 'c0') + '_' + html.length;
         if (BUILT_HASH === hash && nav.getAttribute(BUILT_FLAG) === '1') {
             cleanupMemberLeaks();
             return;
@@ -251,5 +255,5 @@
         setTimeout(rebuildSidebar, 50);
     });
 
-    console.log('[Sidebar-Lite] v2.17 \u2014 + Funnels & Seiten');
+    console.log('[Sidebar-Lite] v2.18 \u2014 + KI-Wissensbasis');
 })();
