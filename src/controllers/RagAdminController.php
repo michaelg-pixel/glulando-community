@@ -1,23 +1,11 @@
 <?php
 /**
- * glulando.de — RagAdminController v1.1 (05.07.2026)
- * v1.1: + POST /admin/knowledge/youtube — YouTube-Video via
- *       GeminiYouTubeHelper transkribieren (Captions-First, Halluzinations-
- *       Schutz) und in die Wissensbasis ingestieren.
- * v1.0 (03.07.2026): Initial.
- *
- * Admin-UI-Backend fuer die KI-Wissensbasis (/admin/knowledge).
- * Nutzt den bestehenden RagService v2.0 (MySQL-Vektorsuche, kein Qdrant).
- * KI-Experten greifen ueber RagEnforcer auf diese Wissensbasis zu.
- *
- * Endpoints (Admin-Auth via routes-course-rag-sync.php):
- *   GET    /api/v1/admin/knowledge              — Quellen + Settings + Stats
- *   POST   /api/v1/admin/knowledge/text         — Text ingestieren
- *   POST   /api/v1/admin/knowledge/url          — URL laden + ingestieren
- *   POST   /api/v1/admin/knowledge/youtube      — YouTube transkribieren + ingestieren
- *   PATCH  /api/v1/admin/knowledge/settings     — rag_enabled togglen
- *   POST   /api/v1/admin/knowledge/{id}/reindex — Quelle neu embedden
- *   DELETE /api/v1/admin/knowledge/{id}         — Quelle + Chunks loeschen
+ * glulando.de — RagAdminController v1.2 (05.07.2026)
+ * v1.2: YouTube-Ingest ASYNC (Timeout-Fix: Antwort sofort, Transkription im
+ *       Shutdown-Callback nach fastcgi_finish_request). + POST /knowledge/file
+ *       (PDF/DOCX/PPTX/TXT/MD via DocumentTextExtractor).
+ * v1.1: + POST /admin/knowledge/youtube.
+ * v1.0: Initial. RagService v2.0 (MySQL-Vektorsuche), RagEnforcer-Anbindung.
  */
 
 namespace Glulando\Controllers;
@@ -27,12 +15,15 @@ use Glulando\Core\Response;
 use Glulando\Services\RagService;
 use Glulando\Services\EmbeddingService;
 use Glulando\Services\GeminiYouTubeHelper;
+use Glulando\Services\DocumentTextExtractor;
 
 class RagAdminController
 {
     private Database $db;
 
     private const MAX_TEXT_CHARS = 300000;
+    private const MAX_FILE_BYTES = 20971520; // 20 MB
+    private const FILE_EXTS      = ['pdf', 'docx', 'pptx', 'txt', 'md'];
     private const URL_TIMEOUT    = 15;
 
     public function __construct() { $this->db = Database::getInstance(); }
@@ -41,26 +32,13 @@ class RagAdminController
     public function list(array $params): void
     {
         $wid = $this->wid();
-
         $sources = $this->db->query(
-            "SELECT id, source_type, title, source_url, status, error_message,
-                    chunks_count, created_at
-             FROM knowledge_sources
-             WHERE webapp_id = ? AND status != 'deleted'
-             ORDER BY created_at DESC LIMIT 100",
-            [$wid]
+            "SELECT id, source_type, title, source_url, status, error_message, chunks_count, created_at
+             FROM knowledge_sources WHERE webapp_id = ? AND status != 'deleted'
+             ORDER BY created_at DESC LIMIT 100", [$wid]
         );
-
-        $stats = $this->db->queryOne(
-            "SELECT COUNT(*) AS chunks FROM knowledge_chunks WHERE webapp_id = ?",
-            [$wid]
-        );
-
-        $settings = $this->db->queryOne(
-            "SELECT rag_enabled, top_k, similarity_threshold FROM webapp_rag_settings WHERE webapp_id = ?",
-            [$wid]
-        );
-
+        $stats = $this->db->queryOne("SELECT COUNT(*) AS chunks FROM knowledge_chunks WHERE webapp_id = ?", [$wid]);
+        $settings = $this->db->queryOne("SELECT rag_enabled FROM webapp_rag_settings WHERE webapp_id = ?", [$wid]);
         $embedderReady = false;
         try { $embedderReady = (new EmbeddingService($wid))->isReady(); } catch (\Throwable $e) {}
 
@@ -79,11 +57,9 @@ class RagAdminController
         $in  = $this->json();
         $title = trim((string)($in['title'] ?? ''));
         $text  = trim((string)($in['text'] ?? ''));
-
         if ($title === '' || mb_strlen($title) > 500) { Response::error('Titel erforderlich (max 500 Zeichen)', 422); return; }
         if (mb_strlen($text) < 50) { Response::error('Text zu kurz (min. 50 Zeichen)', 422); return; }
         if (mb_strlen($text) > self::MAX_TEXT_CHARS) $text = mb_substr($text, 0, self::MAX_TEXT_CHARS);
-
         try {
             $sourceId = (new RagService($wid))->ingestText($wid, $title, $text);
             Response::success(['id' => $sourceId], 'Wissen gespeichert und indexiert', 201);
@@ -96,68 +72,106 @@ class RagAdminController
     public function ingestUrl(array $params): void
     {
         $wid = $this->wid();
-        $in  = $this->json();
-        $url = trim((string)($in['url'] ?? ''));
-
+        $url = trim((string)($this->json()['url'] ?? ''));
         if (!filter_var($url, FILTER_VALIDATE_URL) || !preg_match('#^https?://#i', $url)) {
             Response::error('Ungueltige URL (http/https erforderlich)', 422); return;
         }
-
         $html = $this->fetchUrl($url);
         if ($html === null) { Response::error('URL konnte nicht geladen werden', 422); return; }
-
         $title = $this->extractTitle($html) ?: parse_url($url, PHP_URL_HOST) ?: 'Webseite';
         $text  = $this->htmlToText($html);
         if (mb_strlen($text) < 100) { Response::error('Kein verwertbarer Text auf der Seite gefunden', 422); return; }
         if (mb_strlen($text) > self::MAX_TEXT_CHARS) $text = mb_substr($text, 0, self::MAX_TEXT_CHARS);
-
         try {
             $sourceId = (new RagService($wid))->ingestText($wid, $title, $text);
-            $this->db->execute(
-                "UPDATE knowledge_sources SET source_type = 'url', source_url = ? WHERE id = ? AND webapp_id = ?",
-                [mb_substr($url, 0, 2000), $sourceId, $wid]
-            );
+            $this->db->execute("UPDATE knowledge_sources SET source_type = 'url', source_url = ? WHERE id = ? AND webapp_id = ?",
+                [mb_substr($url, 0, 2000), $sourceId, $wid]);
             Response::success(['id' => $sourceId, 'title' => $title], 'URL indexiert', 201);
         } catch (\Throwable $e) {
             Response::error('Indexierung fehlgeschlagen: ' . $e->getMessage(), 500);
         }
     }
 
-    /* POST /admin/knowledge/youtube  {url} — v1.1 */
+    /* POST /admin/knowledge/youtube  {url} — v1.2 ASYNC (Timeout-Fix) */
     public function ingestYoutube(array $params): void
     {
         $wid = $this->wid();
-        $in  = $this->json();
-        $url = trim((string)($in['url'] ?? ''));
-
+        $url = trim((string)($this->json()['url'] ?? ''));
         if (!preg_match('#^https?://(www\.)?(youtube\.com|youtu\.be)/#i', $url)) {
             Response::error('Ungueltige YouTube-URL', 422); return;
         }
+        $dup = $this->db->queryOne(
+            "SELECT id FROM knowledge_sources WHERE webapp_id = ? AND source_url = ? AND status != 'deleted' LIMIT 1",
+            [$wid, mb_substr($url, 0, 2000)]
+        );
+        if ($dup) { Response::error('Dieses Video ist bereits in der Wissensbasis', 422); return; }
+
+        $sourceId = $this->db->insert(
+            "INSERT INTO knowledge_sources (webapp_id, source_type, title, source_url, status, language, created_at)
+             VALUES (?, 'youtube_video', 'YouTube-Video wird verarbeitet\u{2026}', ?, 'processing', 'de', NOW())",
+            [$wid, mb_substr($url, 0, 2000)]
+        );
+
+        // Hintergrund-Verarbeitung: laeuft NACH fastcgi_finish_request (index.php
+        // Shutdown-Hook flusht die Response zuerst) — kein Proxy/CF-Timeout mehr.
+        register_shutdown_function(function () use ($wid, $sourceId, $url) {
+            @set_time_limit(0);
+            @ignore_user_abort(true);
+            $db = Database::getInstance();
+            try {
+                $transcript = GeminiYouTubeHelper::transcribe($url, $wid);
+                if (mb_strlen($transcript) < 100) throw new \RuntimeException('Transkript zu kurz');
+                if (mb_strlen($transcript) > self::MAX_TEXT_CHARS) $transcript = mb_substr($transcript, 0, self::MAX_TEXT_CHARS);
+                $title = 'YouTube-Video';
+                if (preg_match('/^Titel:\s*(.+)$/m', $transcript, $m)) $title = mb_substr(trim($m[1]), 0, 500);
+
+                $db->execute(
+                    "UPDATE knowledge_sources SET title = ?, raw_text = ?, content_hash = ? WHERE id = ?",
+                    [$title, $transcript, hash('sha256', $wid . '|' . $transcript), $sourceId]
+                );
+                $count = (new RagService($wid))->embedSource($wid, $sourceId);
+                $db->execute("UPDATE knowledge_sources SET status = 'active', chunks_count = ?, updated_at = NOW() WHERE id = ?",
+                    [$count, $sourceId]);
+            } catch (\Throwable $e) {
+                $db->execute("UPDATE knowledge_sources SET status = 'error', error_message = ? WHERE id = ?",
+                    [mb_substr($e->getMessage(), 0, 500), $sourceId]);
+            }
+        });
+
+        Response::success(['id' => $sourceId], 'Video wird im Hintergrund verarbeitet \u{2014} Liste aktualisiert sich', 202);
+    }
+
+    /* POST /admin/knowledge/file — v1.2 Multipart-Upload (PDF/DOCX/PPTX/TXT/MD) */
+    public function ingestFile(array $params): void
+    {
+        $wid = $this->wid();
+        $f = $_FILES['file'] ?? null;
+        if (!$f || ($f['error'] ?? 1) !== UPLOAD_ERR_OK) { Response::error('Kein g\u{fc}ltiger Datei-Upload', 422); return; }
+        if ((int)$f['size'] > self::MAX_FILE_BYTES) { Response::error('Datei zu gro\u{df} (max 20 MB)', 422); return; }
+        $ext = strtolower(pathinfo((string)$f['name'], PATHINFO_EXTENSION));
+        if (!in_array($ext, self::FILE_EXTS, true)) {
+            Response::error('Nur ' . strtoupper(implode(', ', self::FILE_EXTS)) . ' erlaubt', 422); return;
+        }
+
+        $tmp = sys_get_temp_dir() . '/kb_' . uniqid() . '.' . $ext;
+        if (!move_uploaded_file($f['tmp_name'], $tmp)) { Response::error('Upload fehlgeschlagen', 500); return; }
 
         try {
-            // Transkript holen (Captions-First, Gemini-Fallback, Halluzinations-Schutz)
-            $transcript = GeminiYouTubeHelper::transcribe($url, $wid);
-            if (mb_strlen($transcript) < 100) {
-                Response::error('Transkript zu kurz — Video hat kaum verwertbaren Inhalt', 422); return;
-            }
-            if (mb_strlen($transcript) > self::MAX_TEXT_CHARS) {
-                $transcript = mb_substr($transcript, 0, self::MAX_TEXT_CHARS);
-            }
+            $result = DocumentTextExtractor::extract($tmp, $wid);
+            $text = trim((string)($result['text'] ?? ''));
+            if (mb_strlen($text) < 50) { Response::error('Kein verwertbarer Text in der Datei', 422); return; }
+            if (mb_strlen($text) > self::MAX_TEXT_CHARS) $text = mb_substr($text, 0, self::MAX_TEXT_CHARS);
 
-            // Titel aus erster Zeile ("Titel: ...") extrahieren
-            $title = 'YouTube-Video';
-            if (preg_match('/^Titel:\s*(.+)$/m', $transcript, $m)) {
-                $title = mb_substr(trim($m[1]), 0, 500);
-            }
-
-            $sourceId = (new RagService($wid))->ingestText($wid, $title, $transcript);
-            $this->db->execute(
-                "UPDATE knowledge_sources SET source_type = 'youtube_video', source_url = ? WHERE id = ? AND webapp_id = ?",
-                [mb_substr($url, 0, 2000), $sourceId, $wid]
-            );
-            Response::success(['id' => $sourceId, 'title' => $title], 'YouTube-Video transkribiert & indexiert', 201);
+            $title = mb_substr(pathinfo((string)$f['name'], PATHINFO_FILENAME), 0, 500) ?: 'Dokument';
+            $sourceId = (new RagService($wid))->ingestText($wid, $title, $text);
+            $type = ($ext === 'pdf') ? 'pdf' : 'text';
+            $this->db->execute("UPDATE knowledge_sources SET source_type = ? WHERE id = ? AND webapp_id = ?",
+                [$type, $sourceId, $wid]);
+            Response::success(['id' => $sourceId, 'title' => $title], 'Datei indexiert', 201);
         } catch (\Throwable $e) {
-            Response::error($e->getMessage(), 422);
+            Response::error('Extraktion fehlgeschlagen: ' . $e->getMessage(), 422);
+        } finally {
+            @unlink($tmp);
         }
     }
 
@@ -166,26 +180,18 @@ class RagAdminController
     {
         $wid = $this->wid();
         $id  = (int)($params['id'] ?? 0);
-        $src = $this->db->queryOne(
-            "SELECT id, raw_text FROM knowledge_sources WHERE id = ? AND webapp_id = ?",
-            [$id, $wid]
-        );
+        $src = $this->db->queryOne("SELECT id, raw_text FROM knowledge_sources WHERE id = ? AND webapp_id = ?", [$id, $wid]);
         if (!$src) { Response::error('Quelle nicht gefunden', 404); return; }
         if (empty(trim((string)$src->raw_text))) { Response::error('Quelle hat keinen Rohtext', 422); return; }
 
         $this->db->execute("UPDATE knowledge_sources SET status = 'processing', error_message = NULL WHERE id = ?", [$id]);
         try {
             $count = (new RagService($wid))->embedSource($wid, $id);
-            $this->db->execute(
-                "UPDATE knowledge_sources SET status = 'active', chunks_count = ?, updated_at = NOW() WHERE id = ?",
-                [$count, $id]
-            );
+            $this->db->execute("UPDATE knowledge_sources SET status = 'active', chunks_count = ?, updated_at = NOW() WHERE id = ?", [$count, $id]);
             Response::success(['chunks' => $count], 'Neu indexiert');
         } catch (\Throwable $e) {
-            $this->db->execute(
-                "UPDATE knowledge_sources SET status = 'error', error_message = ? WHERE id = ?",
-                [mb_substr($e->getMessage(), 0, 500), $id]
-            );
+            $this->db->execute("UPDATE knowledge_sources SET status = 'error', error_message = ? WHERE id = ?",
+                [mb_substr($e->getMessage(), 0, 500), $id]);
             Response::error('Re-Index fehlgeschlagen: ' . $e->getMessage(), 500);
         }
     }
@@ -195,11 +201,8 @@ class RagAdminController
     {
         $wid = $this->wid();
         $id  = (int)($params['id'] ?? 0);
-        $src = $this->db->queryOne(
-            "SELECT id FROM knowledge_sources WHERE id = ? AND webapp_id = ?", [$id, $wid]
-        );
+        $src = $this->db->queryOne("SELECT id FROM knowledge_sources WHERE id = ? AND webapp_id = ?", [$id, $wid]);
         if (!$src) { Response::error('Quelle nicht gefunden', 404); return; }
-
         $this->db->execute("DELETE FROM knowledge_chunks WHERE source_id = ? AND webapp_id = ?", [$id, $wid]);
         $this->db->execute("DELETE FROM knowledge_sources WHERE id = ? AND webapp_id = ?", [$id, $wid]);
         Response::success(null, 'Quelle geloescht');
@@ -212,16 +215,9 @@ class RagAdminController
         $in  = $this->json();
         if (!array_key_exists('rag_enabled', $in)) { Response::error('rag_enabled fehlt', 422); return; }
         $enabled = (int)(bool)$in['rag_enabled'];
-
         $row = $this->db->queryOne("SELECT webapp_id FROM webapp_rag_settings WHERE webapp_id = ?", [$wid]);
-        if ($row) {
-            $this->db->execute("UPDATE webapp_rag_settings SET rag_enabled = ? WHERE webapp_id = ?", [$enabled, $wid]);
-        } else {
-            $this->db->execute(
-                "INSERT INTO webapp_rag_settings (webapp_id, rag_enabled) VALUES (?, ?)",
-                [$wid, $enabled]
-            );
-        }
+        if ($row) $this->db->execute("UPDATE webapp_rag_settings SET rag_enabled = ? WHERE webapp_id = ?", [$enabled, $wid]);
+        else $this->db->execute("INSERT INTO webapp_rag_settings (webapp_id, rag_enabled) VALUES (?, ?)", [$wid, $enabled]);
         Response::success(['rag_enabled' => (bool)$enabled], $enabled ? 'Wissensbasis aktiviert' : 'Wissensbasis deaktiviert');
     }
 
@@ -230,13 +226,9 @@ class RagAdminController
     private function fetchUrl(string $url): ?string
     {
         $ctx = stream_context_create([
-            'http' => [
-                'timeout'         => self::URL_TIMEOUT,
-                'follow_location' => 1,
-                'max_redirects'   => 3,
-                'user_agent'      => 'Mozilla/5.0 (compatible; GlulandoBot/1.0; +https://glulando.de)',
-            ],
-            'ssl' => ['verify_peer' => true],
+            'http' => ['timeout' => self::URL_TIMEOUT, 'follow_location' => 1, 'max_redirects' => 3,
+                       'user_agent' => 'Mozilla/5.0 (compatible; GlulandoBot/1.0; +https://glulando.de)'],
+            'ssl'  => ['verify_peer' => true],
         ]);
         $html = @file_get_contents($url, false, $ctx, 0, 2000000);
         return ($html === false || $html === '') ? null : $html;
