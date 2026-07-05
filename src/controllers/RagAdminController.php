@@ -1,19 +1,23 @@
 <?php
 /**
- * glulando.de — RagAdminController v1.0 (03.07.2026)
+ * glulando.de — RagAdminController v1.1 (05.07.2026)
+ * v1.1: + POST /admin/knowledge/youtube — YouTube-Video via
+ *       GeminiYouTubeHelper transkribieren (Captions-First, Halluzinations-
+ *       Schutz) und in die Wissensbasis ingestieren.
+ * v1.0 (03.07.2026): Initial.
  *
  * Admin-UI-Backend fuer die KI-Wissensbasis (/admin/knowledge).
  * Nutzt den bestehenden RagService v2.0 (MySQL-Vektorsuche, kein Qdrant).
- * KI-Experten greifen ueber RagEnforcer/FakeMemberExpertReplyService bereits
- * auf diese Wissensbasis zu — hier verwaltet der Admin die Quellen.
+ * KI-Experten greifen ueber RagEnforcer auf diese Wissensbasis zu.
  *
- * Endpoints (alle Admin-Auth via routes-course-rag-sync.php v1.1):
- *   GET    /api/v1/admin/knowledge            — Quellen + Settings + Stats
- *   POST   /api/v1/admin/knowledge/text       — Text ingestieren
- *   POST   /api/v1/admin/knowledge/url        — URL laden + ingestieren
+ * Endpoints (Admin-Auth via routes-course-rag-sync.php):
+ *   GET    /api/v1/admin/knowledge              — Quellen + Settings + Stats
+ *   POST   /api/v1/admin/knowledge/text         — Text ingestieren
+ *   POST   /api/v1/admin/knowledge/url          — URL laden + ingestieren
+ *   POST   /api/v1/admin/knowledge/youtube      — YouTube transkribieren + ingestieren
+ *   PATCH  /api/v1/admin/knowledge/settings     — rag_enabled togglen
  *   POST   /api/v1/admin/knowledge/{id}/reindex — Quelle neu embedden
- *   DELETE /api/v1/admin/knowledge/{id}       — Quelle + Chunks loeschen
- *   PATCH  /api/v1/admin/knowledge/settings   — rag_enabled togglen
+ *   DELETE /api/v1/admin/knowledge/{id}         — Quelle + Chunks loeschen
  */
 
 namespace Glulando\Controllers;
@@ -22,6 +26,7 @@ use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\RagService;
 use Glulando\Services\EmbeddingService;
+use Glulando\Services\GeminiYouTubeHelper;
 
 class RagAdminController
 {
@@ -115,6 +120,44 @@ class RagAdminController
             Response::success(['id' => $sourceId, 'title' => $title], 'URL indexiert', 201);
         } catch (\Throwable $e) {
             Response::error('Indexierung fehlgeschlagen: ' . $e->getMessage(), 500);
+        }
+    }
+
+    /* POST /admin/knowledge/youtube  {url} — v1.1 */
+    public function ingestYoutube(array $params): void
+    {
+        $wid = $this->wid();
+        $in  = $this->json();
+        $url = trim((string)($in['url'] ?? ''));
+
+        if (!preg_match('#^https?://(www\.)?(youtube\.com|youtu\.be)/#i', $url)) {
+            Response::error('Ungueltige YouTube-URL', 422); return;
+        }
+
+        try {
+            // Transkript holen (Captions-First, Gemini-Fallback, Halluzinations-Schutz)
+            $transcript = GeminiYouTubeHelper::transcribe($url, $wid);
+            if (mb_strlen($transcript) < 100) {
+                Response::error('Transkript zu kurz — Video hat kaum verwertbaren Inhalt', 422); return;
+            }
+            if (mb_strlen($transcript) > self::MAX_TEXT_CHARS) {
+                $transcript = mb_substr($transcript, 0, self::MAX_TEXT_CHARS);
+            }
+
+            // Titel aus erster Zeile ("Titel: ...") extrahieren
+            $title = 'YouTube-Video';
+            if (preg_match('/^Titel:\s*(.+)$/m', $transcript, $m)) {
+                $title = mb_substr(trim($m[1]), 0, 500);
+            }
+
+            $sourceId = (new RagService($wid))->ingestText($wid, $title, $transcript);
+            $this->db->execute(
+                "UPDATE knowledge_sources SET source_type = 'youtube_video', source_url = ? WHERE id = ? AND webapp_id = ?",
+                [mb_substr($url, 0, 2000), $sourceId, $wid]
+            );
+            Response::success(['id' => $sourceId, 'title' => $title], 'YouTube-Video transkribiert & indexiert', 201);
+        } catch (\Throwable $e) {
+            Response::error($e->getMessage(), 422);
         }
     }
 
