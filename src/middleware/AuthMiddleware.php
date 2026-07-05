@@ -1,18 +1,15 @@
 <?php
 /**
- * glulando.de — Auth Middleware v2.7
- * v2.7 05.07.2026: FIX Multipart-Uploads "Nicht autorisiert". Bei
- *       multipart/form-data-POSTs (z.B. KI-Wissensbasis PDF-Upload) strippt
- *       Nginx/FPM den Authorization-Header haeufig -> extractToken() fand kein
- *       Bearer -> 401. Jetzt zusaetzlicher Fallback: X-Auth-Token-Header
- *       (custom Header wird NICHT gestrippt) + getallheaders()-Fallback fuer
- *       den Authorization-Header selbst.
- * v2.6 16.06.2026: MEMBER-CONTEXT-SWITCH. applyContextSwitch() greift jetzt
- *       auch fuer Rolle 'member' (vorher nur admin/superadmin). Membership-gated,
- *       fail-safe.
- * v2.5 16.06.2026: FIX Member-Vorschau in eigener Zweit-Community auf
- *       community.glulando.de (Owner-Check auf Member-Pfaden).
- * v2.4 05.05.2026: + Same-Owner-Switch auf beliebigen Tenant-Subdomains.
+ * glulando.de — Auth Middleware v2.8
+ * v2.8 05.07.2026: + Query-Token-Fallback fuer POST /admin/knowledge/file.
+ *       Header-Fallbacks (v2.7) griffen bei diesem Multipart-Upload nicht
+ *       (Nginx/FPM verwarf Authorization UND X-Auth-Token). Query-?token=
+ *       ist der robusteste Weg; strikt auf diese eine Upload-Route begrenzt.
+ * v2.7 05.07.2026: FIX Multipart-Uploads "Nicht autorisiert" — X-Auth-Token +
+ *       getallheaders()-Fallback fuer den Authorization-Header.
+ * v2.6 16.06.2026: MEMBER-CONTEXT-SWITCH (membership-gated, fail-safe).
+ * v2.5 16.06.2026: FIX Member-Vorschau in eigener Zweit-Community.
+ * v2.4 05.05.2026: + Same-Owner-Switch auf Tenant-Subdomains.
  * v2.3 05.05.2026: community.glulando.de als Admin-App-Host auf Admin-API-Pfaden.
  * v2.2 04.05.2026: ContextSwitch nur auf Admin-App-Hosts.
  * v2.1: + Query-Token-Fallback (nur GET).
@@ -182,8 +179,6 @@ class AuthMiddleware
             ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION']
             ?? '';
 
-        // v2.7: getallheaders()-Fallback, falls der Header nicht in $_SERVER
-        //       landet (haeufig bei FPM + multipart/form-data).
         if ($header === '' && function_exists('getallheaders')) {
             foreach (getallheaders() as $k => $v) {
                 if (strcasecmp($k, 'Authorization') === 0) { $header = (string)$v; break; }
@@ -194,9 +189,7 @@ class AuthMiddleware
             return trim($m[1]);
         }
 
-        // v2.7: Custom-Header-Fallback. Nginx/FPM strippen nur den Standard-
-        //       Authorization-Header; ein eigener X-Auth-Token kommt durch.
-        //       Frontend setzt ihn bei multipart/form-data-Uploads.
+        // v2.7: Custom-Header-Fallback (X-Auth-Token).
         $xToken = $_SERVER['HTTP_X_AUTH_TOKEN'] ?? '';
         if ($xToken === '' && function_exists('getallheaders')) {
             foreach (getallheaders() as $k => $v) {
@@ -207,9 +200,16 @@ class AuthMiddleware
             return trim(preg_replace('/^Bearer\s+/i', '', $xToken));
         }
 
-        // v2.1: Query-Token-Fallback nur fuer GET.
-        if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET' && !empty($_GET['token'])) {
-            return (string)$_GET['token'];
+        // v2.1: Query-Token-Fallback fuer GET.
+        // v2.8: zusaetzlich fuer POST auf die eine Multipart-Upload-Route
+        //       /admin/knowledge/file (Header werden dort verworfen).
+        $method = $_SERVER['REQUEST_METHOD'] ?? '';
+        if (!empty($_GET['token'])) {
+            $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?? '/';
+            $isKnowledgeUpload = ($method === 'POST' && str_ends_with($path, '/admin/knowledge/file'));
+            if ($method === 'GET' || $isKnowledgeUpload) {
+                return (string)$_GET['token'];
+            }
         }
 
         return null;
