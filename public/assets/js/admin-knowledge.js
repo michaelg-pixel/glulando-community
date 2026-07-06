@@ -1,8 +1,10 @@
 /**
- * glulando — Admin KI-Wissensbasis v1.5 (05.07.2026)
- * v1.5: FIX PDF-Upload "Nicht autorisiert". Header (Authorization/X-Auth-Token)
- *       werden bei Multipart teils von Nginx/FPM verworfen. Token wird jetzt
- *       zusaetzlich als ?token= an die Upload-URL gehaengt (AuthMiddleware v2.8).
+ * glulando — Admin KI-Wissensbasis v1.6 (06.07.2026)
+ * v1.6: FIX PDF-Upload "Nicht autorisiert". Token wird jetzt ZUSAETZLICH als
+ *       Multipart-Feld 'token' gesendet (AuthMiddleware v2.9). Nginx reicht
+ *       ?token= beim Rewrite nicht immer durch; das Body-Feld kommt zuverlaessig
+ *       in $_POST an. Header + ?token= bleiben als weitere Fallbacks.
+ * v1.5: Token als ?token= an Upload-URL (AuthMiddleware v2.8).
  * v1.4: X-Auth-Token-Header beim Upload.
  * v1.3: + PDF/Datei-Tab. YouTube async, Auto-Refresh.
  * v1.2: + YouTube-Tab. v1.1: API.delete->API.del Fix. v1.0: Initial.
@@ -201,12 +203,14 @@
             if (file.size > 20 * 1024 * 1024) { Toast.error('Datei zu gro\u00df (max 20 MB)'); return; }
             busy = true; this.disabled = true; this.textContent = 'Lade hoch & extrahiere\u2026';
             try {
+                var tok = (window.State && State.token) ? State.token : localStorage.getItem('gl_token');
                 var fd = new FormData();
                 fd.append('file', file);
-                // v1.5: Token als Header UND als ?token= (Multipart verliert oft
-                //       die Header; AuthMiddleware v2.8 liest ?token= fuer diese
-                //       Upload-Route).
-                var tok = (window.State && State.token) ? State.token : localStorage.getItem('gl_token');
+                // v1.6: Token als Multipart-Feld (robustester Weg). Nginx reicht
+                //       ?token= beim Rewrite nicht immer durch; das Body-Feld
+                //       landet zuverlaessig in $_POST (AuthMiddleware v2.9).
+                if (tok) fd.append('token', tok);
+                // Header + ?token= als zusaetzliche Fallbacks.
                 var headers = {};
                 if (tok) { headers['Authorization'] = 'Bearer ' + tok; headers['X-Auth-Token'] = tok; }
                 var uploadUrl = API.base + '/admin/knowledge/file' + (tok ? ('?token=' + encodeURIComponent(tok)) : '');
@@ -264,5 +268,5 @@
     }
     register();
 
-    console.log('[Admin-Knowledge] v1.5 geladen');
+    console.log('[Admin-Knowledge] v1.6 geladen');
 })();
