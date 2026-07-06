@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Auth Middleware v2.8
+ * glulando.de — Auth Middleware v2.9
+ * v2.9 06.07.2026: + Multipart-BODY-Token-Fallback fuer POST /admin/knowledge/file.
+ *       Query-?token= (v2.8) kam bei diesem Upload teils nicht an (Nginx reicht
+ *       $args beim Rewrite auf index.php nicht immer durch). Das Multipart-Feld
+ *       'token' landet dagegen zuverlaessig in $_POST. Strikt auf diese eine
+ *       Upload-Route begrenzt.
  * v2.8 05.07.2026: + Query-Token-Fallback fuer POST /admin/knowledge/file.
  *       Header-Fallbacks (v2.7) griffen bei diesem Multipart-Upload nicht
  *       (Nginx/FPM verwarf Authorization UND X-Auth-Token). Query-?token=
@@ -204,12 +209,21 @@ class AuthMiddleware
         // v2.8: zusaetzlich fuer POST auf die eine Multipart-Upload-Route
         //       /admin/knowledge/file (Header werden dort verworfen).
         $method = $_SERVER['REQUEST_METHOD'] ?? '';
+        $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?? '/';
+        $isKnowledgeUpload = ($method === 'POST' && str_ends_with($path, '/admin/knowledge/file'));
+
         if (!empty($_GET['token'])) {
-            $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?? '/';
-            $isKnowledgeUpload = ($method === 'POST' && str_ends_with($path, '/admin/knowledge/file'));
             if ($method === 'GET' || $isKnowledgeUpload) {
                 return (string)$_GET['token'];
             }
+        }
+
+        // v2.9: Multipart-BODY-Token-Fallback (robustester Weg). Nginx reicht
+        //       $args beim Rewrite auf index.php nicht immer durch -> ?token=
+        //       kommt teils nicht an. Das Multipart-Feld 'token' landet dagegen
+        //       zuverlaessig in $_POST. Strikt auf die eine Upload-Route begrenzt.
+        if ($isKnowledgeUpload && !empty($_POST['token'])) {
+            return trim((string)$_POST['token']);
         }
 
         return null;
