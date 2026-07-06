@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando.de — Space Auto-Post Service v1.9
+ * glulando.de — Space Auto-Post Service v2.0
+ * v2.0 (2026-07-06): + KI-Wissensbasis (RAG) im Prompt. Hinterlegte PDFs/Texte
+ *      (knowledge_chunks) werden thematisch ueber die Space-Topics als Query
+ *      abgerufen und als Kontextblock angehaengt. Additiv + fail-safe (try/catch),
+ *      keine Aenderung an bestehender Logik. Analog Reply-Pfad
+ *      (FakeMemberExpertReplyService nutzt RagEnforcer->buildEnforcedContext).
+ *      Bisher floss die Wissensbasis NUR in Antworten/Kommentare, nicht in
+ *      eigenstaendige Auto-Posts.
  * v1.9 (2026-06-08): run()-Query schliesst webapp_id=1 (SuperAdmin Insider-
  *      Community) aus -> AND sc.webapp_id <> 1. Geschaeftsregel: webapp_id=1
  *      wird IMMER von automatisierten Operationen ausgenommen, die auf
@@ -289,6 +296,20 @@ class SpaceAutoPostService
             $coachName = $persona['coach_name'] ?? '';
             $sys .= AiComplianceTextRules::block('auto_post', $coachName, true);
         } catch (\Throwable $e) { error_log("[SpaceAutoPost] ComplianceRules: " . $e->getMessage()); }
+
+        // v2.0: KI-Wissensbasis (RAG) — hinterlegte PDFs/Texte thematisch
+        // einbinden. Query = Space-Topics + Space-Thema. Additiv, fail-safe.
+        // Greift nur, wenn RAG aktiv + Embedder bereit + Treffer ueber Threshold.
+        try {
+            $ragQuery = trim(($topics ?? '') . ' ' . $spaceDesc);
+            if ($ragQuery !== '') {
+                $rag    = new RagService();
+                $chunks = $rag->retrieve((int)$cfg->webapp_id, $ragQuery);
+                if (!empty($chunks)) {
+                    $sys .= "\n\n" . $rag->buildContextBlock($chunks);
+                }
+            }
+        } catch (\Throwable $e) { error_log("[SpaceAutoPost] RAG: " . $e->getMessage()); }
 
         // v1.4: AntiHallucinationGuard — KI-Experte darf NUR echte Resources/Kurse/
         // Affiliates verlinken, niemals PDFs/Templates/Checklisten erfinden. Bei leerer
