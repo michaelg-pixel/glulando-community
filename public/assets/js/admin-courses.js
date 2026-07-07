@@ -1,5 +1,5 @@
 /**
- * glulando — Admin Courses v1.9
+ * glulando — Admin Courses v2.0
  *
  * Verwaltung von Videokursen + Bundles fuer Admins.
  * Gating: video_courses Add-On (DS24-Produkt 75457, 777€).
@@ -9,6 +9,8 @@
  * Detail-Editor: /admin/courses/{id}/edit  → admin-course-editor.js
  * Mobile-optimiert
  *
+ * v2.0 (Jul 2026): + Sternchen-Hinweis "Unbegrenzt viele Videokurse*" im Neu-Kurs-Modal
+ *                  mit Verweis auf die Fair-Use-Regelung in den AGB (/legal/agb).
  * v1.9 (Jun 2026): + Kategorien. Kurse koennen einer frei waehlbaren Kategorie
  *                  zugeordnet werden (Feld im Einstellungen-Modal mit Vorschlags-
  *                  Liste bereits genutzter Kategorien). Die Kursliste wird nach
@@ -278,6 +280,7 @@ Router.add('/admin/courses', async function PageAdminCourses(_, el) {
         const catOptions = (knownCategories || []).map(c => `<option value="${H.esc(c)}"></option>`).join('');
         const m = makeModal(`
             <h3 style="margin:0 0 12px">${isEdit ? '⚙️ Einstellungen' : '＋ Neuer Kurs'}</h3>
+            ${isEdit ? '' : `<p class="text-xs text-muted" style="margin:-6px 0 12px;line-height:1.5">Du kannst unbegrenzt viele Videokurse* anlegen. <a href="/legal/agb" target="_blank" rel="noopener" style="color:var(--primary)">*im Rahmen der Fair-Use-Regelung (AGB)</a>.</p>`}
             <div class="form-group"><label class="form-label">Titel *</label>
                 <input class="form-input" id="cm-title" value="${H.esc(item?.title || '')}" placeholder="z.B. Online-Business für Einsteiger" maxlength="255"></div>
             <div class="form-group"><label class="form-label">📁 Kategorie <span class="text-xs text-muted">(zum Ordnen – frei wählbar, leer = ohne)</span></label>
@@ -424,7 +427,7 @@ Router.add('/admin/courses', async function PageAdminCourses(_, el) {
                 <h1 style="margin:0 0 8px">Videokurs-Modul nicht aktiviert</h1>
                 <p style="margin:0 0 20px;color:var(--text-muted)">Erstelle eigene Videokurse und verkaufe sie direkt aus deiner Community.</p>
                 <div style="text-align:left;max-width:380px;margin:0 auto 24px;font-size:14px;line-height:1.8">
-                    <div>✓ Unbegrenzte Kurse + Module + Lektionen</div>
+                    <div>✓ Unbegrenzte Kurse* + Module + Lektionen</div>
                     <div>✓ Bundle-Verkauf</div>
                     <div>✓ Drip-Content (zeitgesteuerte Freischaltung)</div>
                     <div>✓ Zertifikate</div>
@@ -434,7 +437,7 @@ Router.add('/admin/courses', async function PageAdminCourses(_, el) {
                 <a href="${H.esc(url)}" target="_blank" rel="noopener" class="btn btn-primary" style="padding:14px 28px;font-size:15px;display:inline-block;text-decoration:none">
                     Jetzt für ${price} freischalten →
                 </a>
-                <p class="text-xs text-muted" style="margin:12px 0 0">Sicheres Bezahlen über Digistore24</p>
+                <p class="text-xs text-muted" style="margin:12px 0 0">Sicheres Bezahlen über Digistore24 · *im Rahmen der Fair-Use-Regelung (<a href="/legal/agb" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline">AGB</a>)</p>
             </div></div>
         </div>`;
     }
