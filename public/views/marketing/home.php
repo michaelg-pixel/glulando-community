@@ -1,13 +1,14 @@
 <?php
-$meta=['title'=>'Glulando — Die KI-Software, die 24/7 für dich verkauft','description'=>'Die KI-Software, die 24/7 für dich verkauft. 10 KI-Experten posten, empfehlen, verkaufen — automatisch mit deiner DS24-ID. Sieh es live im kostenlosen Webinar.','canonical'=>'https://glulando.de/','active'=>'home'];
+$meta=['title'=>'Glulando — Die KI-Software, die 24/7 für dich verkauft','description'=>'Die KI-Software, die 24/7 für dich verkauft. 10 KI-Experten posten, empfehlen, verkaufen — automatisch mit deiner DS24-ID. 699€/Jahr zzgl. MwSt.','canonical'=>'https://glulando.de/','active'=>'home'];
 require __DIR__.'/_layout-start.php';
+$ds24Url = 'https://www.digistore24.com/product/685858';
 ?>
 <!-- HERO -->
 <section class="hero-sec">
   <div class="mesh"></div>
   <div class="container" style="position:relative;z-index:2">
     <div style="max-width:880px;margin:0 auto;text-align:center">
-      <span class="eyebrow" data-reveal><span class="dot"></span>Kostenloses Live-Webinar · 45 Min · inkl. Demo</span>
+      <span class="eyebrow" data-reveal><span class="dot"></span>Jahreslizenz · 699&euro; zzgl. MwSt. · kein Setup-Marathon</span>
       <h1 data-reveal data-reveal-delay="1">Die erste KI-Software, <span class="gold-shine">die 24/7 für dich verkauft.</span></h1>
       <p class="lead" data-reveal data-reveal-delay="2" style="margin:24px auto 0">10 KI-Experten posten, empfehlen, verkaufen — automatisch mit deiner DS24-ID. <strong>Du brauchst nur Traffic.</strong></p>
 
@@ -28,9 +29,10 @@ require __DIR__.'/_layout-start.php';
         <div style="font-size:13px;color:var(--mute);margin-top:12px;text-align:center;font-weight:600">Glulando in 90 Sekunden · Setup · KI-Experten · Auto-Posts</div>
         <!-- CTA BUTTON UNTER VIDEO -->
         <div style="margin-top:24px;text-align:center">
-          <a href="/webinar" class="gl-hero-cta-btn">
-            🎬 Kostenloses Webinar ansehen — Platz sichern
+          <a href="<?= htmlspecialchars($ds24Url) ?>" class="gl-hero-cta-btn">
+            Jetzt f&uuml;r 699&euro;/Jahr sichern &rarr;
           </a>
+          <div style="font-size:12.5px;color:var(--mute);margin-top:10px">zzgl. MwSt. &middot; &uuml;ber Digistore24 &middot; Sofort-Zugang</div>
         </div>
       </div>
     </div>
@@ -41,9 +43,9 @@ require __DIR__.'/_layout-start.php';
       @keyframes goldshine{0%,20%{background-position:150% 0}60%,100%{background-position:-50% 0}}
       @media(prefers-reduced-motion:reduce){.gold-shine{animation:none;background-position:0 0}}
 
-      .gl-hero-cta-btn{display:inline-block;background:linear-gradient(135deg,#1a8c63 0%,#10b981 100%);color:#fff;font-size:17px;font-weight:800;padding:16px 32px;border-radius:50px;text-decoration:none;box-shadow:0 8px 24px -6px rgba(16,185,129,.5);letter-spacing:-.01em;animation:gl-cta-pulse 2.4s ease-in-out infinite;transition:transform .2s,box-shadow .2s}
-      .gl-hero-cta-btn:hover{transform:translateY(-2px) scale(1.02);box-shadow:0 12px 32px -6px rgba(16,185,129,.65);animation:none}
-      @keyframes gl-cta-pulse{0%,100%{box-shadow:0 8px 24px -6px rgba(16,185,129,.5),0 0 0 0 rgba(16,185,129,.35)}60%{box-shadow:0 8px 24px -6px rgba(16,185,129,.5),0 0 0 10px rgba(16,185,129,0)}}
+      .gl-hero-cta-btn{display:inline-block;background:linear-gradient(135deg,#b88a30 0%,#e8c97a 55%,#d4af57 100%);color:#3a2c08;font-size:17px;font-weight:800;padding:16px 32px;border-radius:50px;text-decoration:none;box-shadow:0 8px 24px -6px rgba(184,138,48,.5);letter-spacing:-.01em;animation:gl-cta-pulse 2.4s ease-in-out infinite;transition:transform .2s,box-shadow .2s}
+      .gl-hero-cta-btn:hover{transform:translateY(-2px) scale(1.02);box-shadow:0 12px 32px -6px rgba(184,138,48,.7)}
+      @keyframes gl-cta-pulse{0%,100%{box-shadow:0 8px 24px -6px rgba(184,138,48,.5),0 0 0 0 rgba(232,201,122,.5)}60%{box-shadow:0 8px 24px -6px rgba(184,138,48,.5),0 0 0 10px rgba(232,201,122,0)}}
       @media(prefers-reduced-motion:reduce){.gl-hero-cta-btn{animation:none}}
       @media(max-width:560px){.gl-hero-cta-btn{font-size:15px;padding:14px 22px;border-radius:40px}}
 
@@ -361,10 +363,11 @@ require __DIR__.'/_layout-start.php';
   <div class="mesh"></div>
   <div class="container" style="position:relative;z-index:2">
     <div style="max-width:720px;margin:0 auto;text-align:center">
-      <h2 data-reveal>Sieh die KI-Verkaufsmaschine <span class="gold-grad">live in Aktion.</span></h2>
-      <p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 0">Im kostenlosen 45-Minuten-Webinar baue ich vor deinen Augen eine komplette Community auf — und zeige dir, wie die KI ab Tag 1 für dich verkauft.</p>
+      <h2 data-reveal>Bereit, die KI f&uuml;r dich <span class="gold-grad">verkaufen zu lassen?</span></h2>
+      <p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 0">Eine Jahreslizenz &mdash; 699&euro; zzgl. MwSt. Alle Features inklusive, Sofort-Zugang, kein Setup-Marathon.</p>
       <div data-reveal data-reveal-delay="2" style="margin-top:28px">
-        <a href="/webinar" class="gl-hero-cta-btn">🎬 Jetzt kostenlos zum Webinar anmelden</a>
+        <a href="<?= htmlspecialchars($ds24Url) ?>" class="gl-hero-cta-btn">Jetzt f&uuml;r 699&euro;/Jahr sichern &rarr;</a>
+        <div style="font-size:12.5px;color:var(--mute);margin-top:10px">zzgl. MwSt. &middot; &uuml;ber Digistore24 &middot; Einmalzahlung oder Ratenzahlung</div>
       </div>
     </div>
   </div>
