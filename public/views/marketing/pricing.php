@@ -24,6 +24,8 @@ require __DIR__.'/_layout-start.php';
       <ul class="checks" style="font-size:14px;margin-bottom:24px">
         <li>10 KI-Experten + 1 KI-Coach (auto-postend)</li>
         <li>30 Tage Auto-Post-Kalender ab Tag 1</li>
+        <li>Funnel- &amp; Page-Builder (KI-gest&uuml;tzt)</li>
+        <li>RAG-Wissensdatenbank (PDF, YouTube, Text)</li>
         <li>AI-Branding (Logo, Farben, Slogan)</li>
         <li>Eigene Subdomain (deins.glulando.de)</li>
         <li>DS24-Affiliate-Empfehlungen integriert</li>
