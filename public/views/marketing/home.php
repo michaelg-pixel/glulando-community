@@ -1,5 +1,5 @@
 <?php
-$meta=['title'=>'Glulando — Die KI-Software, die 24/7 für dich verkauft','description'=>'Die KI-Software, die 24/7 für dich verkauft. 10 KI-Experten posten, empfehlen, verkaufen — automatisch mit deiner DS24-ID. 699€/Jahr zzgl. MwSt.','canonical'=>'https://glulando.de/','active'=>'home'];
+$meta=['title'=>'Glulando — Die KI-Software, die 24/7 für dich verkauft','description'=>'Die KI-Software, die 24/7 für dich verkauft. 10 KI-Experten posten, empfehlen, verkaufen — automatisch mit deiner DS24-ID. 14 Tage kostenlos testen, danach 699€/Jahr zzgl. MwSt.','canonical'=>'https://glulando.de/','active'=>'home'];
 require __DIR__.'/_layout-start.php';
 $ds24Url = 'https://www.digistore24.com/product/685858';
 ?>
@@ -8,7 +8,7 @@ $ds24Url = 'https://www.digistore24.com/product/685858';
   <div class="mesh"></div>
   <div class="container" style="position:relative;z-index:2">
     <div style="max-width:880px;margin:0 auto;text-align:center">
-      <span class="eyebrow" data-reveal><span class="dot"></span>Jahreslizenz · 699&euro; zzgl. MwSt. · kein Setup-Marathon</span>
+      <span class="eyebrow" data-reveal><span class="dot"></span>14 Tage kostenlos testen &middot; danach 699&euro;/Jahr zzgl. MwSt.</span>
       <h1 data-reveal data-reveal-delay="1">Die erste KI-Software, <span class="gold-shine">die 24/7 für dich verkauft.</span></h1>
       <p class="lead" data-reveal data-reveal-delay="2" style="margin:24px auto 0">10 KI-Experten posten, empfehlen, verkaufen — automatisch mit deiner DS24-ID. <strong>Du brauchst nur Traffic.</strong></p>
 
@@ -30,9 +30,9 @@ $ds24Url = 'https://www.digistore24.com/product/685858';
         <!-- CTA BUTTON UNTER VIDEO -->
         <div style="margin-top:24px;text-align:center">
           <a href="<?= htmlspecialchars($ds24Url) ?>" class="gl-hero-cta-btn">
-            Jetzt f&uuml;r 699&euro;/Jahr sichern &rarr;
+            14 Tage kostenlos testen &rarr;
           </a>
-          <div style="font-size:12.5px;color:var(--mute);margin-top:10px">zzgl. MwSt. &middot; &uuml;ber Digistore24 &middot; Sofort-Zugang</div>
+          <div style="font-size:12.5px;color:var(--mute);margin-top:10px">Danach 699&euro;/Jahr zzgl. MwSt. &middot; jederzeit k&uuml;ndbar &middot; &uuml;ber Digistore24</div>
         </div>
       </div>
     </div>
@@ -364,10 +364,10 @@ $ds24Url = 'https://www.digistore24.com/product/685858';
   <div class="container" style="position:relative;z-index:2">
     <div style="max-width:720px;margin:0 auto;text-align:center">
       <h2 data-reveal>Bereit, die KI f&uuml;r dich <span class="gold-grad">verkaufen zu lassen?</span></h2>
-      <p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 0">Eine Jahreslizenz &mdash; 699&euro; zzgl. MwSt. Alle Features inklusive, Sofort-Zugang, kein Setup-Marathon.</p>
+      <p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 0">Teste Glulando 14 Tage kostenlos &mdash; alle Features inklusive. Danach 699&euro;/Jahr zzgl. MwSt., jederzeit k&uuml;ndbar.</p>
       <div data-reveal data-reveal-delay="2" style="margin-top:28px">
-        <a href="<?= htmlspecialchars($ds24Url) ?>" class="gl-hero-cta-btn">Jetzt f&uuml;r 699&euro;/Jahr sichern &rarr;</a>
-        <div style="font-size:12.5px;color:var(--mute);margin-top:10px">zzgl. MwSt. &middot; &uuml;ber Digistore24 &middot; Einmalzahlung oder Ratenzahlung</div>
+        <a href="<?= htmlspecialchars($ds24Url) ?>" class="gl-hero-cta-btn">14 Tage kostenlos testen &rarr;</a>
+        <div style="font-size:12.5px;color:var(--mute);margin-top:10px">Danach 699&euro;/Jahr zzgl. MwSt. &middot; &uuml;ber Digistore24 &middot; jederzeit k&uuml;ndbar</div>
       </div>
     </div>
   </div>
