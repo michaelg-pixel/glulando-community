@@ -342,6 +342,16 @@ require __DIR__.'/_layout-start.php';
         <h3>Push &amp; Mobile-First <span class="status live" style="vertical-align:middle">Live</span></h3>
         <p style="color:var(--mute);font-size:14.5px">WhatsApp-ähnlicher Feed, eigene VAPID-Push-Keys, 100% mobile-optimiert. Members bekommen Posts und Antworten direkt aufs Handy.</p>
       </div>
+      <div class="card" data-reveal>
+        <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg></div>
+        <h3>Funnel- &amp; Page-Builder <span class="status live" style="vertical-align:middle">Live</span></h3>
+        <p style="color:var(--mute);font-size:14.5px">Landingpages und komplette Verkaufs-Funnel per KI erstellen — VSL-Preview, Split- und Design-Blöcke, KI-Bilder. Ersetzt ClickFunnels &amp; Co.</p>
+      </div>
+      <div class="card" data-reveal data-reveal-delay="1">
+        <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 016.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 014 19.5v-15A2.5 2.5 0 016.5 2z"/></svg></div>
+        <h3>RAG-Wissensdatenbank <span class="status live" style="vertical-align:middle">Live</span></h3>
+        <p style="color:var(--mute);font-size:14.5px">Füttere deine KI mit eigenem Wissen — PDFs, YouTube-Videos, Texte. KI-Experten und Coach antworten präzise aus deinen Inhalten statt zu halluzinieren.</p>
+      </div>
     </div>
   </div>
 </section>
