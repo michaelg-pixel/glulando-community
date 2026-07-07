@@ -2,15 +2,16 @@
 /**
  * /sale — Sales-Page (Post-Launch, KI-Verkaufsmaschine Positionierung)
  * Fokus: Affiliates + Vendoren, NICHT Community.
- * v2.0: Preis 699 EUR / Jahr zzgl. MwSt. (Jahreslizenz, KEIN Lifetime mehr).
- *       DS24-Produkt 685858. + Funnel/Page-Builder + RAG-Wissensdatenbank.
- * v1.9: Countdown-Ende -> alle CTA-Buttons (.sale-cta) deaktiviert.
+ * v2.1: 14-Tage-Test (DS24) kommuniziert. Launch-Countdown-Banner entfernt
+ *       (Enddatum war abgelaufen -> CTAs wurden faelschlich deaktiviert).
+ *       Social-Proof vom Countdown-Datum entkoppelt.
+ * v2.0: Preis 699 EUR / Jahr zzgl. MwSt. DS24-Produkt 685858. + Funnel/RAG.
  * v1.8: Hero-Video als Teaser (stummes Autoplay -> Pause -> Play-Overlay).
  * v1.3: Nav+Footer ausgeblendet, Mini-Footer, Pageview-Beacon.
  */
 $meta=[
   'title'=>'Glulando &mdash; Die KI-Verkaufsmaschine. Verkauft digitale Produkte 24/7.',
-  'description'=>'Deine KI verkauft Affiliate- und eigene digitale Produkte rund um die Uhr - automatisch, ohne dass du online sein musst. 699 EUR/Jahr zzgl. MwSt.',
+  'description'=>'Deine KI verkauft Affiliate- und eigene digitale Produkte rund um die Uhr - automatisch, ohne dass du online sein musst. 14 Tage kostenlos testen, danach 699 EUR/Jahr zzgl. MwSt.',
   'canonical'=>'https://glulando.de/sale',
   'active'=>'sale'
 ];
@@ -27,12 +28,6 @@ footer:not(.sale-mini-footer){display:none!important}
 .sale-mini-footer .mf a:hover{color:var(--ink)}
 .sale-mini-footer .mf-links{display:flex;gap:20px;flex-wrap:wrap}
 @media(max-width:560px){.sale-mini-footer .mf{justify-content:center;text-align:center}}
-.sale-cd{position:sticky;top:0;z-index:100;background:linear-gradient(135deg,#dc2626,#b91c1c);color:#fff;text-align:center;padding:11px 16px;font-size:14px;font-weight:600;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;justify-content:center;line-height:1.3;box-shadow:0 4px 14px rgba(185,28,28,.28)}
-.sale-cd b{font-weight:800}
-.sale-cd .cd-timer{display:inline-flex;gap:6px;font-variant-numeric:tabular-nums}
-.sale-cd .cd-timer span{background:rgba(255,255,255,.18);border-radius:6px;padding:3px 8px;font-weight:800;font-size:14px;min-width:44px;display:inline-block;text-align:center}
-.sale-cd .cd-timer span small{display:block;font-size:9px;font-weight:600;opacity:.85;letter-spacing:.5px}
-@media(max-width:560px){.sale-cd{font-size:12.5px;padding:9px 12px;gap:5px 8px}.sale-cd .cd-timer span{min-width:38px;padding:2px 6px;font-size:12.5px}}
 /* Hero-Video (Vimeo, responsive 16:9) */
 .sale-video{max-width:680px;margin:32px auto 0}
 .sale-video .sv-frame{position:relative;width:100%;padding-top:56.25%;border-radius:16px;overflow:hidden;background:#000;box-shadow:0 20px 50px -16px rgba(0,0,0,.45);border:1px solid var(--border-2)}
@@ -50,7 +45,7 @@ footer:not(.sale-mini-footer){display:none!important}
 .sale-video .sv-cover.armed .sv-hint{opacity:.95}
 @media(max-width:560px){.sale-video{margin-top:24px}.sale-video .sv-frame{border-radius:12px}.sale-video .sv-play{width:68px;height:68px}.sale-video .sv-play svg{width:28px;height:28px}}
 @media(prefers-reduced-motion:reduce){.sale-video .sv-cover.armed .sv-play{animation:none}}
-/* CTA: rot mit weisser Schrift (wie Banner) + pulsierender roter Glow */
+/* CTA: rot mit weisser Schrift + pulsierender roter Glow */
 .sale-glow{position:relative;background:linear-gradient(135deg,#dc2626,#b91c1c)!important;color:#fff!important;border:0!important;animation:saleGlow 2.2s ease-in-out infinite}
 .sale-glow:hover{background:linear-gradient(135deg,#ef4444,#dc2626)!important;color:#fff!important}
 @keyframes saleGlow{
@@ -59,8 +54,6 @@ footer:not(.sale-mini-footer){display:none!important}
 }
 .sale-sticky .sale-glow{animation-duration:1.8s}
 @media(prefers-reduced-motion:reduce){.sale-glow{animation:none}}
-/* Abgelaufen: CTA-Buttons deaktiviert (Glow aus, grau, kein Klick) */
-.sale-expired.sale-glow,.sale-expired.sale-glow:hover{background:linear-gradient(135deg,#9ca3af,#6b7280)!important;color:#fff!important;animation:none!important;cursor:not-allowed;pointer-events:none;box-shadow:none!important;transform:none!important;opacity:.9}
 /* Social-Proof-Badge unten links (simuliert) */
 .sale-proof{position:fixed;left:18px;bottom:20px;z-index:85;max-width:300px;background:#fff;border:1px solid var(--border-2);border-radius:14px;box-shadow:0 12px 32px rgba(0,0,0,.16);padding:12px 30px 12px 12px;display:flex;gap:11px;align-items:center;opacity:0;pointer-events:none;transition:opacity .45s}
 .sale-proof.show{opacity:1;pointer-events:auto}
@@ -70,13 +63,9 @@ footer:not(.sale-mini-footer){display:none!important}
 .sale-proof .tx .meta{display:block;color:var(--mute);font-size:11px;margin-top:2px}
 .sale-proof .close{position:absolute;top:5px;right:9px;color:var(--dim);font-size:16px;line-height:1;cursor:pointer}
 .sale-proof.warm{animation:spPulse 2.2s ease-in-out infinite}
-.sale-proof.hot{border-color:#f0b429;box-shadow:0 12px 32px rgba(220,38,38,.22);animation:spPulse 1.5s ease-in-out infinite}
-.sale-proof.hot .ic,.sale-proof.fire .ic{background:linear-gradient(135deg,#dc2626,#b91c1c)}
-.sale-proof.fire{border-color:#dc2626;box-shadow:0 0 0 3px rgba(220,38,38,.18),0 14px 36px rgba(220,38,38,.4);animation:spShake .55s ease-in-out infinite}
 @keyframes spPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.045)}}
-@keyframes spShake{0%,100%{transform:rotate(0)}25%{transform:rotate(-1.4deg)}75%{transform:rotate(1.4deg)}}
 @media(max-width:880px){.sale-proof{bottom:84px;left:10px;right:10px;max-width:none}}
-@media(prefers-reduced-motion:reduce){.sale-proof.warm,.sale-proof.hot,.sale-proof.fire{animation:none}}
+@media(prefers-reduced-motion:reduce){.sale-proof.warm{animation:none}}
 .sale-mark{background:linear-gradient(135deg,#b88a30,#e8c97a 60%,#f3d98e);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;color:transparent}
 .sale-hero{padding:80px 0 50px;position:relative}
 .sale-trust{display:flex;flex-wrap:wrap;justify-content:center;gap:18px;margin-top:24px;color:var(--mute);font-size:13.5px;font-weight:500}
@@ -112,8 +101,8 @@ footer:not(.sale-mini-footer){display:none!important}
 .sale-bonus p{color:var(--ink-2);font-size:14.5px;line-height:1.55}
 .sale-pricebox{background:linear-gradient(180deg,#111,#0a0a0a);color:#fff;border-radius:20px;padding:44px 32px;text-align:center;box-shadow:0 24px 60px -16px rgba(0,0,0,.4);max-width:580px;margin:0 auto}
 .sale-pricebox .label{font-size:12px;letter-spacing:1.5px;text-transform:uppercase;color:#888;font-weight:700;margin-bottom:14px}
+.sale-pricebox .trybadge{display:inline-block;background:linear-gradient(135deg,#16a34a,#15803d);color:#fff;font-size:12px;font-weight:800;letter-spacing:.5px;padding:6px 16px;border-radius:999px;margin-bottom:16px}
 .sale-pricebox .price{font-size:72px;font-weight:900;letter-spacing:-3px;line-height:1;color:var(--gold)}
-.sale-pricebox .price sup{font-size:26px;font-weight:800;vertical-align:super;letter-spacing:0}
 .sale-pricebox .price small{font-size:15px;font-weight:600;color:#aaa;display:block;margin-top:10px;letter-spacing:.5px}
 .sale-pricebox ul{list-style:none;text-align:left;max-width:420px;margin:28px auto;display:flex;flex-direction:column;gap:8px}
 .sale-pricebox ul li{padding-left:30px;position:relative;color:#ddd;font-size:14.5px;line-height:1.5}
@@ -134,50 +123,12 @@ footer:not(.sale-mini-footer){display:none!important}
 @media(max-width:560px){.sale-hero{padding:48px 0 30px}.sale-pricebox{padding:32px 22px}.sale-pricebox .price{font-size:56px}}
 </style>
 
-<!-- LAUNCH-COUNTDOWN (sticky top) -->
-<div class="sale-cd" id="saleCd">
-  <span>&#128293; <b>Launch-Angebot</b> endet am <b>21.06.2026, 23:59 Uhr</b> &mdash; danach 997&euro; j&auml;hrlich</span>
-  <span class="cd-timer" id="cdTimer"></span>
-</div>
-<script>
-(function(){
-  var end=new Date('2026-06-21T23:59:59+02:00').getTime();
-  var t=document.getElementById('cdTimer'),b=document.getElementById('saleCd');
-  var expired=false;
-  function pad(n){return n<10?'0'+n:n;}
-  function expireCtas(){
-    if(expired) return; expired=true;
-    var ctas=document.querySelectorAll('.sale-cta');
-    for(var i=0;i<ctas.length;i++){
-      var a=ctas[i];
-      a.classList.add('sale-expired');
-      a.removeAttribute('href');
-      a.setAttribute('aria-disabled','true');
-      a.setAttribute('tabindex','-1');
-      a.innerHTML=a.getAttribute('data-off')||'Angebot beendet';
-    }
-  }
-  function tick(){
-    var d=end-Date.now();
-    if(d<=0){
-      b.innerHTML='<span>&#128293; <b>Launch-Angebot beendet</b> &mdash; jetzt 997&euro; j\u00e4hrlich</span>';
-      expireCtas();
-      return;
-    }
-    var dd=Math.floor(d/864e5),hh=Math.floor(d%864e5/36e5),mm=Math.floor(d%36e5/6e4),ss=Math.floor(d%6e4/1e3);
-    t.innerHTML='<span>'+dd+'<small>TAGE</small></span><span>'+pad(hh)+'<small>STD</small></span><span>'+pad(mm)+'<small>MIN</small></span><span>'+pad(ss)+'<small>SEK</small></span>';
-    setTimeout(tick,1000);
-  }
-  tick();
-})();
-</script>
-
 <!-- HERO -->
 <section class="sale-hero">
   <div class="mesh"></div>
   <div class="container" style="position:relative;z-index:2">
     <div style="max-width:880px;margin:0 auto;text-align:center">
-      <span class="eyebrow" data-reveal><span class="dot"></span>KI-Verkaufsmaschine &middot; Jahreslizenz &middot; 699&euro; zzgl. MwSt.</span>
+      <span class="eyebrow" data-reveal><span class="dot"></span>KI-Verkaufsmaschine &middot; 14 Tage kostenlos testen</span>
       <h1 data-reveal data-reveal-delay="1">Deine KI verkauft digitale Produkte. <span class="sale-mark">24/7. Auch wenn du schl&auml;fst.</span></h1>
       <p class="lead" data-reveal data-reveal-delay="2" style="margin:24px auto 0">Glulando ist die KI-Plattform f&uuml;r <strong>Affiliates und Vendoren</strong>, die digitale Produkte automatisch verkaufen wollen &mdash; ohne Funnel-Tools, ohne t&auml;gliches Posten, ohne 30 Abos. Die KI macht den Verkauf. Du kassierst.</p>
       <div class="sale-video" data-reveal data-reveal-delay="3">
@@ -190,11 +141,11 @@ footer:not(.sale-mini-footer){display:none!important}
         </div>
       </div>
       <div data-reveal data-reveal-delay="4" style="margin-top:34px">
-        <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary sale-glow sale-cta" data-off="Angebot beendet" style="padding:18px 36px;font-size:16px">Jetzt f&uuml;r 699&euro;/Jahr sichern &rarr;</a>
-        <div style="font-size:12.5px;color:var(--mute);margin-top:10px">Einmalzahlung oder Ratenzahlung m&ouml;glich &uuml;ber Digistore24 &middot; Sofort-Zugang</div>
+        <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary sale-glow sale-cta" style="padding:18px 36px;font-size:16px">14 Tage kostenlos testen &rarr;</a>
+        <div style="font-size:12.5px;color:var(--mute);margin-top:10px">Danach 699&euro;/Jahr zzgl. MwSt. &middot; jederzeit k&uuml;ndbar &middot; &uuml;ber Digistore24</div>
       </div>
       <div data-reveal data-reveal-delay="5" class="sale-trust">
-        <span>Jahreslizenz</span><span>Jederzeit k&uuml;ndbar</span><span>DSGVO-konform</span><span>Server in DE</span>
+        <span>14 Tage gratis</span><span>Jederzeit k&uuml;ndbar</span><span>DSGVO-konform</span><span>Server in DE</span>
       </div>
     </div>
   </div>
@@ -210,10 +161,9 @@ footer:not(.sale-mini-footer){display:none!important}
 
   function armOverlay(){ cover.classList.add('armed'); teaserDone=true; }
 
-  // Teaser: stumm anspielen, nach ~6s pausieren und Overlay zeigen
   player.ready().then(function(){
     player.setVolume(0).catch(function(){});
-    player.play().catch(function(){ armOverlay(); }); // falls Autoplay blockiert -> direkt Overlay
+    player.play().catch(function(){ armOverlay(); });
     setTimeout(function(){
       if(started) return;
       player.pause().catch(function(){});
@@ -221,7 +171,6 @@ footer:not(.sale-mini-footer){display:none!important}
     }, 6000);
   }).catch(function(){ armOverlay(); });
 
-  // Klick aufs Video: mit Ton von vorn starten
   cover.addEventListener('click', function(){
     started=true;
     cover.classList.add('gone');
@@ -374,13 +323,14 @@ footer:not(.sale-mini-footer){display:none!important}
 <section id="preis" style="background:linear-gradient(135deg,var(--gold-bg),#fff);padding:80px 0">
   <div class="container">
     <div class="text-center" style="max-width:720px;margin:0 auto 36px">
-      <span class="chip chip-gold mb-12" data-reveal>Jahreslizenz</span>
-      <h2 data-reveal data-reveal-delay="1">Ein Preis. <span class="gold-grad">Alles inklusive.</span></h2>
+      <span class="chip chip-gold mb-12" data-reveal>14 Tage kostenlos testen</span>
+      <h2 data-reveal data-reveal-delay="1">Erst testen. <span class="gold-grad">Dann entscheiden.</span></h2>
     </div>
     <div data-reveal data-reveal-delay="2">
       <div class="sale-pricebox">
+        <div class="trybadge">&#127381; 14 Tage gratis</div>
         <div class="label">Vollzugang</div>
-        <div class="price">699&euro;<small>zzgl. MwSt. &middot; pro Jahr &middot; jederzeit k&uuml;ndbar</small></div>
+        <div class="price">699&euro;<small>zzgl. MwSt. &middot; pro Jahr &middot; nach der Testphase &middot; jederzeit k&uuml;ndbar</small></div>
         <ul>
           <li>Glulando-Plattform &middot; volle Jahreslizenz</li>
           <li>10 KI-Verk&auml;ufer + KI-Coach</li>
@@ -394,8 +344,8 @@ footer:not(.sale-mini-footer){display:none!important}
           <li><b>+ KI-Verkaufsmaschine Business System</b></li>
           <li><b>+ Traffic-Blueprint 2026</b></li>
         </ul>
-        <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary sale-glow sale-cta" data-off="Angebot beendet">Jetzt f&uuml;r 699&euro;/Jahr sichern &rarr;</a>
-        <div class="pay-meta">&Uuml;ber Digistore24 &middot; Einmalzahlung oder Ratenzahlung &middot; SEPA, Kreditkarte, PayPal</div>
+        <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary sale-glow sale-cta">14 Tage kostenlos testen &rarr;</a>
+        <div class="pay-meta">&Uuml;ber Digistore24 &middot; SEPA, Kreditkarte, PayPal &middot; jederzeit k&uuml;ndbar</div>
       </div>
     </div>
   </div>
@@ -409,11 +359,11 @@ footer:not(.sale-mini-footer){display:none!important}
       <h2 data-reveal data-reveal-delay="1">H&auml;ufige Fragen.</h2>
     </div>
     <div class="sale-faq" style="max-width:780px;margin:0 auto" data-reveal>
+      <details><summary>Wie funktioniert die 14-Tage-Testphase?</summary><p>Du startest &uuml;ber Digistore24 mit vollem Zugang zu allen Features. Innerhalb der ersten 14 Tage kannst du jederzeit kostenlos k&uuml;ndigen &mdash; erst danach wird die Jahreslizenz (699&euro; zzgl. MwSt.) berechnet.</p></details>
       <details><summary>Muss ich technisch begabt sein?</summary><p>Nein. Du registrierst dich, gibst deine Nische und DS24-ID ein, deine Subdomain ist 60 Sekunden sp&auml;ter live. Kein Code, kein Hosting, nichts zu installieren.</p></details>
       <details><summary>Brauche ich eigene Produkte?</summary><p>Nein. Als Affiliate verkaufst du Digistore24-Produkte mit deiner ID &mdash; die KI sucht passende Produkte automatisch aus. Wenn du eigene Produkte hast, kannst du sie zus&auml;tzlich einbinden.</p></details>
       <details><summary>Was ist im Funnel- &amp; Page-Builder enthalten?</summary><p>Du erstellst Landingpages und komplette Verkaufs-Funnel per KI &mdash; inkl. VSL-Preview, Split- und Design-Bl&ouml;cken und KI-generierten Bildern. Damit sparst du dir ClickFunnels &amp; Co. komplett.</p></details>
       <details><summary>Wof&uuml;r ist die RAG-Wissensdatenbank?</summary><p>Du l&auml;dst dein eigenes Wissen hoch &mdash; PDFs, YouTube-Videos oder Texte. Deine KI-Verk&auml;ufer und der KI-Coach antworten dann pr&auml;zise aus deinen Inhalten, statt allgemein oder falsch zu antworten.</p></details>
-      <details><summary>Kann ich auch in Raten zahlen?</summary><p>Ja. &Uuml;ber Digistore24 kannst du beim Checkout zwischen Einmalzahlung und Ratenzahlung w&auml;hlen &mdash; den Zugang erh&auml;ltst du in beiden F&auml;llen sofort.</p></details>
       <details><summary>Was kostet die KI nach dem Kauf?</summary><p>Du hinterlegst deinen eigenen API-Key (Claude, OpenAI oder Gemini). Echte AI-Kosten zahlst du direkt beim Anbieter &mdash; meist 5&ndash;20&euro;/Monat. An Glulando zahlst du nur die Jahreslizenz.</p></details>
       <details><summary>Wie schnell kommen die ersten Sales?</summary><p>Das h&auml;ngt vom Traffic ab. Glulando ist die Verkaufsmaschine &mdash; du brauchst Besucher (organic &uuml;ber TikTok/Instagram oder Ads). Der mitgelieferte Traffic-Blueprint zeigt beides.</p></details>
       <details><summary>Was unterscheidet Glulando von Skool oder Circle?</summary><p>Skool und Circle sind Community-Tools &mdash; du musst posten und moderieren. Glulando ist eine Verkaufsmaschine &mdash; die KI postet und verkauft autonom. Plus Funnel-Builder und Wissensdatenbank inklusive.</p></details>
@@ -429,47 +379,36 @@ footer:not(.sale-mini-footer){display:none!important}
   <div class="container" style="position:relative;z-index:2">
     <div style="max-width:680px;margin:0 auto;text-align:center">
       <h2 data-reveal>Bereit, die KI f&uuml;r dich <span class="gold-grad">verkaufen zu lassen?</span></h2>
-      <p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 28px">699&euro; zzgl. MwSt. pro Jahr &middot; Einmalzahlung oder Ratenzahlung &middot; Sofort-Zugang</p>
-      <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary sale-glow sale-cta" data-off="Angebot beendet" data-reveal data-reveal-delay="2" style="padding:18px 36px;font-size:16px">Jetzt sichern &rarr;</a>
+      <p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 28px">14 Tage kostenlos testen &middot; danach 699&euro;/Jahr zzgl. MwSt. &middot; jederzeit k&uuml;ndbar</p>
+      <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary sale-glow sale-cta" data-reveal data-reveal-delay="2" style="padding:18px 36px;font-size:16px">14 Tage kostenlos testen &rarr;</a>
     </div>
   </div>
 </section>
 
 <!-- STICKY MOBILE CTA -->
 <div class="sale-sticky">
-  <div class="p">699&euro; <small>zzgl. MwSt. &middot; pro Jahr</small></div>
-  <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary sale-glow sale-cta" data-off="Vorbei">Sichern &rarr;</a>
+  <div class="p">14 Tage gratis <small>danach 699&euro;/Jahr zzgl. MwSt.</small></div>
+  <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary sale-glow sale-cta">Testen &rarr;</a>
 </div>
 
-<!-- SOCIAL-PROOF-BADGE (simuliert, Launchphase) -->
+<!-- SOCIAL-PROOF-BADGE (simuliert) -->
 <div class="sale-proof" id="saleProof" aria-hidden="true"></div>
 <script>
 (function(){
-  var end=new Date('2026-06-21T23:59:59+02:00').getTime();
   var box=document.getElementById('saleProof'); if(!box) return;
   var names=['Lukas M.','Anna K.','Tobias R.','Sandra W.','Michael B.','Julia S.','Daniel F.','Nina H.','Markus L.','Laura P.','Stefan G.','Lena T.','Kevin Z.','Sarah D.','Andreas N.','Melanie V.','Patrick O.','Vanessa E.','Christian J.','Jana U.'];
   var cities=['Berlin','Hamburg','M\u00fcnchen','K\u00f6ln','Wien','Z\u00fcrich','Frankfurt','Stuttgart','Leipzig','Dresden','Graz','Basel','Bremen','Hannover','N\u00fcrnberg','Linz','Salzburg','Bern','Essen','Dortmund'];
-  var prods=['Glulando Jahreslizenz','das 699&euro;-Angebot','den Jahres-Zugang','die KI-Verkaufsmaschine'];
+  var prods=['die 14-Tage-Testphase','den Gratis-Test','die KI-Verkaufsmaschine','den Jahres-Zugang'];
   var hideT=null;
   function rnd(a){return a[Math.floor(Math.random()*a.length)];}
-  function level(){
-    var days=(end-Date.now())/864e5;
-    if(days<=0) return null;
-    if(days<1)  return {cls:'fire',min:3500,max:6000};
-    if(days<3)  return {cls:'fire',min:6500,max:11000};
-    if(days<7)  return {cls:'hot', min:10000,max:17000};
-    if(days<14) return {cls:'warm',min:16000,max:26000};
-    return {cls:'',min:24000,max:42000};
-  }
   function pop(){
-    var u=level(); if(!u) return; /* nach Ende: stoppen */
-    box.className='sale-proof '+u.cls;
+    box.className='sale-proof warm';
     var mins=Math.floor(Math.random()*14)+1;
-    box.innerHTML='<div class="ic">&#10003;</div><div class="tx"><b>'+rnd(names)+'</b> aus '+rnd(cities)+'<br>hat gerade <b>'+rnd(prods)+'</b> gesichert<span class="meta">vor '+mins+' Min</span></div><span class="close" onclick="document.getElementById(\'saleProof\').classList.remove(\'show\')">&times;</span>';
+    box.innerHTML='<div class="ic">&#10003;</div><div class="tx"><b>'+rnd(names)+'</b> aus '+rnd(cities)+'<br>hat gerade <b>'+rnd(prods)+'</b> gestartet<span class="meta">vor '+mins+' Min</span></div><span class="close" onclick="document.getElementById(\'saleProof\').classList.remove(\'show\')">&times;</span>';
     requestAnimationFrame(function(){box.classList.add('show');});
     clearTimeout(hideT);
     hideT=setTimeout(function(){box.classList.remove('show');},5500);
-    setTimeout(pop, Math.random()*(u.max-u.min)+u.min);
+    setTimeout(pop, Math.random()*20000+16000);
   }
   setTimeout(pop,6000);
 })();
