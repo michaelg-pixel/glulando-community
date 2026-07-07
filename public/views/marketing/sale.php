@@ -2,30 +2,20 @@
 /**
  * /sale — Sales-Page (Post-Launch, KI-Verkaufsmaschine Positionierung)
  * Fokus: Affiliates + Vendoren, NICHT Community.
- * Keine 14-Tage-Garantie. 599 EUR Lifetime.
- * v1.9: Countdown-Ende -> alle CTA-Buttons (.sale-cta) werden deaktiviert
- *       (kein Klick, kein Link, Glow aus) und zeigen "Angebot beendet".
- * v1.8: Hero-Video als Teaser: stummes Autoplay (~6s) -> Pause, pulsierender
- *       Play-Overlay drauf. Klick startet mit Ton von vorn. Controls/Zeitleiste
- *       ausgeblendet (controls=0) ueber Vimeo Player-API.
- * v1.7: Hero-CTA-Subtext -> "Einmalzahlung oder Ratenzahlung moeglich".
- * v1.6: Banner sticky (top:0). CTA-Buttons rot/weiss (.sale-glow ueberschreibt
- *       btn-primary) mit rotem Glow. Preis -> "599 EUR zzgl. MwSt.".
- * v1.5: + Vimeo-Video im Hero (zwischen Subheadline + CTA), CTA-Buttons mit
- *       pulsierendem Glow (.sale-glow). prefers-reduced-motion respektiert.
- * v1.4: + Social-Proof-Badge unten links (simulierte Verkaeufe), Animations-Intensitaet
- *       skaliert mit Restzeit bis Countdown-Enddatum.
- * v1.3: Nav+Footer ausgeblendet (nur auf dieser Seite, per CSS), Mini-Footer, Pageview-Beacon.
- * v1.2: roter Launch-Countdown-Banner.
+ * v2.0: Preis 699 EUR / Jahr zzgl. MwSt. (Jahreslizenz, KEIN Lifetime mehr).
+ *       DS24-Produkt 685858. + Funnel/Page-Builder + RAG-Wissensdatenbank.
+ * v1.9: Countdown-Ende -> alle CTA-Buttons (.sale-cta) deaktiviert.
+ * v1.8: Hero-Video als Teaser (stummes Autoplay -> Pause -> Play-Overlay).
+ * v1.3: Nav+Footer ausgeblendet, Mini-Footer, Pageview-Beacon.
  */
 $meta=[
   'title'=>'Glulando &mdash; Die KI-Verkaufsmaschine. Verkauft digitale Produkte 24/7.',
-  'description'=>'Deine KI verkauft Affiliate- und eigene digitale Produkte rund um die Uhr - automatisch, ohne dass du online sein musst. 599 EUR zzgl. MwSt., Lifetime.',
+  'description'=>'Deine KI verkauft Affiliate- und eigene digitale Produkte rund um die Uhr - automatisch, ohne dass du online sein musst. 699 EUR/Jahr zzgl. MwSt.',
   'canonical'=>'https://glulando.de/sale',
   'active'=>'sale'
 ];
 require __DIR__.'/_layout-start.php';
-$ds24Url = 'https://www.digistore24.com/product/693089';
+$ds24Url = 'https://www.digistore24.com/product/685858';
 ?>
 <style>
 /* Nav + Standard-Footer NUR auf dieser Seite ausblenden (kein Eingriff in shared Layouts) */
@@ -123,6 +113,7 @@ footer:not(.sale-mini-footer){display:none!important}
 .sale-pricebox{background:linear-gradient(180deg,#111,#0a0a0a);color:#fff;border-radius:20px;padding:44px 32px;text-align:center;box-shadow:0 24px 60px -16px rgba(0,0,0,.4);max-width:580px;margin:0 auto}
 .sale-pricebox .label{font-size:12px;letter-spacing:1.5px;text-transform:uppercase;color:#888;font-weight:700;margin-bottom:14px}
 .sale-pricebox .price{font-size:72px;font-weight:900;letter-spacing:-3px;line-height:1;color:var(--gold)}
+.sale-pricebox .price sup{font-size:26px;font-weight:800;vertical-align:super;letter-spacing:0}
 .sale-pricebox .price small{font-size:15px;font-weight:600;color:#aaa;display:block;margin-top:10px;letter-spacing:.5px}
 .sale-pricebox ul{list-style:none;text-align:left;max-width:420px;margin:28px auto;display:flex;flex-direction:column;gap:8px}
 .sale-pricebox ul li{padding-left:30px;position:relative;color:#ddd;font-size:14.5px;line-height:1.5}
@@ -186,7 +177,7 @@ footer:not(.sale-mini-footer){display:none!important}
   <div class="mesh"></div>
   <div class="container" style="position:relative;z-index:2">
     <div style="max-width:880px;margin:0 auto;text-align:center">
-      <span class="eyebrow" data-reveal><span class="dot"></span>KI-Verkaufsmaschine &middot; Lifetime &middot; 599&euro; zzgl. MwSt.</span>
+      <span class="eyebrow" data-reveal><span class="dot"></span>KI-Verkaufsmaschine &middot; Jahreslizenz &middot; 699&euro; zzgl. MwSt.</span>
       <h1 data-reveal data-reveal-delay="1">Deine KI verkauft digitale Produkte. <span class="sale-mark">24/7. Auch wenn du schl&auml;fst.</span></h1>
       <p class="lead" data-reveal data-reveal-delay="2" style="margin:24px auto 0">Glulando ist die KI-Plattform f&uuml;r <strong>Affiliates und Vendoren</strong>, die digitale Produkte automatisch verkaufen wollen &mdash; ohne Funnel-Tools, ohne t&auml;gliches Posten, ohne 30 Abos. Die KI macht den Verkauf. Du kassierst.</p>
       <div class="sale-video" data-reveal data-reveal-delay="3">
@@ -199,11 +190,11 @@ footer:not(.sale-mini-footer){display:none!important}
         </div>
       </div>
       <div data-reveal data-reveal-delay="4" style="margin-top:34px">
-        <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary sale-glow sale-cta" data-off="Angebot beendet" style="padding:18px 36px;font-size:16px">Jetzt f&uuml;r 599&euro; sichern &rarr;</a>
+        <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary sale-glow sale-cta" data-off="Angebot beendet" style="padding:18px 36px;font-size:16px">Jetzt f&uuml;r 699&euro;/Jahr sichern &rarr;</a>
         <div style="font-size:12.5px;color:var(--mute);margin-top:10px">Einmalzahlung oder Ratenzahlung m&ouml;glich &uuml;ber Digistore24 &middot; Sofort-Zugang</div>
       </div>
       <div data-reveal data-reveal-delay="5" class="sale-trust">
-        <span>Lifetime-Lizenz</span><span>Kein Abo</span><span>DSGVO-konform</span><span>Server in DE</span>
+        <span>Jahreslizenz</span><span>Jederzeit k&uuml;ndbar</span><span>DSGVO-konform</span><span>Server in DE</span>
       </div>
     </div>
   </div>
@@ -324,8 +315,10 @@ footer:not(.sale-mini-footer){display:none!important}
       <div class="card" data-reveal data-reveal-delay="1"><div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></div><h3>30 Tage Verkaufs-Posts</h3><p style="color:var(--mute);font-size:14.5px">Ab Tag 1 vorbef&uuml;llt. Mix aus Mehrwert und Verkaufs-Triggern &mdash; automatisch geplant.</p></div>
       <div class="card" data-reveal data-reveal-delay="2"><div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M16 8l-8 8M8 8l8 8"/></svg></div><h3>Affiliate-Autopilot</h3><p style="color:var(--mute);font-size:14.5px">DS24-Produkte werden automatisch in Posts verlinkt &mdash; mit deiner ID. Sales laufen ohne dein Zutun.</p></div>
       <div class="card" data-reveal><div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg></div><h3>Push als Verkaufskanal</h3><p style="color:var(--mute);font-size:14.5px">Posts gehen direkt aufs Handy deiner K&auml;ufer. H&ouml;here Open-Rates als E-Mail.</p></div>
-      <div class="card" data-reveal data-reveal-delay="1"><div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="13.5" cy="6.5" r="1.5" fill="currentColor"/><circle cx="17.5" cy="10.5" r="1.5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c1.1 0 2-.9 2-2v-.09c0-.9.7-1.6 1.5-1.6.4 0 .8.2 1.1.5A2 2 0 0020 20.5 10 10 0 0012 2z"/></svg></div><h3>Eigene Subdomain</h3><p style="color:var(--mute);font-size:14.5px">White-Label. Deine Marke, deine URL &mdash; keine Plattform-Abh&auml;ngigkeit.</p></div>
-      <div class="card" data-reveal data-reveal-delay="2"><div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg></div><h3>Vendor-Modul</h3><p style="color:var(--mute);font-size:14.5px">Eigene digitale Produkte direkt einbinden. Stripe/DS24-Anbindung. Sofort verkaufsbereit.</p></div>
+      <div class="card" data-reveal data-reveal-delay="1"><div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg></div><h3>Funnel- &amp; Page-Builder</h3><p style="color:var(--mute);font-size:14.5px">Landingpages und komplette Verkaufs-Funnel per KI erstellen &mdash; VSL, Split-Bl&ouml;cke, KI-Bilder. Kein externes Tool n&ouml;tig.</p></div>
+      <div class="card" data-reveal data-reveal-delay="2"><div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 016.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 014 19.5v-15A2.5 2.5 0 016.5 2z"/></svg></div><h3>RAG-Wissensdatenbank</h3><p style="color:var(--mute);font-size:14.5px">F&uuml;ttere deine KI mit eigenem Wissen &mdash; PDFs, YouTube, Texte. Die KI-Verk&auml;ufer antworten pr&auml;zise aus deinen Inhalten statt zu halluzinieren.</p></div>
+      <div class="card" data-reveal><div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="13.5" cy="6.5" r="1.5" fill="currentColor"/><circle cx="17.5" cy="10.5" r="1.5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c1.1 0 2-.9 2-2v-.09c0-.9.7-1.6 1.5-1.6.4 0 .8.2 1.1.5A2 2 0 0020 20.5 10 10 0 0012 2z"/></svg></div><h3>Eigene Subdomain</h3><p style="color:var(--mute);font-size:14.5px">White-Label. Deine Marke, deine URL &mdash; keine Plattform-Abh&auml;ngigkeit.</p></div>
+      <div class="card" data-reveal data-reveal-delay="1"><div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg></div><h3>Vendor-Modul</h3><p style="color:var(--mute);font-size:14.5px">Eigene digitale Produkte direkt einbinden. Stripe/DS24-Anbindung. Sofort verkaufsbereit.</p></div>
     </div>
   </div>
 </section>
@@ -336,7 +329,7 @@ footer:not(.sale-mini-footer){display:none!important}
     <div class="text-center" style="max-width:720px;margin:0 auto 32px">
       <span class="chip chip-gold mb-12" data-reveal>Was du sparst</span>
       <h2 data-reveal data-reveal-delay="1">Glulando ersetzt 5 Tools.</h2>
-      <p class="lead" data-reveal data-reveal-delay="2" style="margin:14px auto 0">Statt monatlicher Abos &mdash; einmal zahlen, f&uuml;r immer nutzen.</p>
+      <p class="lead" data-reveal data-reveal-delay="2" style="margin:14px auto 0">Statt f&uuml;nf Abos parallel &mdash; eine Jahreslizenz f&uuml;r alles.</p>
     </div>
     <div style="max-width:780px;margin:0 auto" data-reveal data-reveal-delay="3">
       <table class="sale-compare">
@@ -347,7 +340,7 @@ footer:not(.sale-mini-footer){display:none!important}
           <tr><td>Content-Scheduler (Buffer)</td><td>180&euro;</td><td class="yes">&check; inklusive</td></tr>
           <tr><td>KI-Abo (ChatGPT Plus)</td><td>240&euro;</td><td class="yes">&check; dein Key</td></tr>
           <tr><td>Branding-Setup (Designer)</td><td>500&euro;</td><td class="yes">&check; AI-generiert</td></tr>
-          <tr><th>Summe/Jahr</th><th>~2.696&euro;</th><th class="yes">599&euro; zzgl. MwSt.</th></tr>
+          <tr><th>Summe/Jahr</th><th>~2.696&euro;</th><th class="yes">699&euro; zzgl. MwSt.</th></tr>
         </tbody>
       </table>
     </div>
@@ -360,7 +353,7 @@ footer:not(.sale-mini-footer){display:none!important}
     <div class="text-center" style="max-width:720px;margin:0 auto 36px">
       <span class="chip chip-gold mb-12" data-reveal>Mit dabei</span>
       <h2 data-reveal data-reveal-delay="1">2 Videokurse direkt in deine Plattform.</h2>
-      <p class="lead" data-reveal data-reveal-delay="2" style="margin:14px auto 0">Beide Kurse erscheinen automatisch in deinem Account. Lifetime-Zugang, kein Extra-Login.</p>
+      <p class="lead" data-reveal data-reveal-delay="2" style="margin:14px auto 0">Beide Kurse erscheinen automatisch in deinem Account. Voller Zugang, kein Extra-Login.</p>
     </div>
     <div style="max-width:720px;margin:0 auto">
       <div class="sale-bonus" data-reveal>
@@ -381,25 +374,27 @@ footer:not(.sale-mini-footer){display:none!important}
 <section id="preis" style="background:linear-gradient(135deg,var(--gold-bg),#fff);padding:80px 0">
   <div class="container">
     <div class="text-center" style="max-width:720px;margin:0 auto 36px">
-      <span class="chip chip-gold mb-12" data-reveal>Lifetime-Lizenz</span>
-      <h2 data-reveal data-reveal-delay="1">Einmal zahlen. <span class="gold-grad">F&uuml;r immer verkaufen.</span></h2>
+      <span class="chip chip-gold mb-12" data-reveal>Jahreslizenz</span>
+      <h2 data-reveal data-reveal-delay="1">Ein Preis. <span class="gold-grad">Alles inklusive.</span></h2>
     </div>
     <div data-reveal data-reveal-delay="2">
       <div class="sale-pricebox">
         <div class="label">Vollzugang</div>
-        <div class="price">599&euro;<small>zzgl. MwSt. &middot; einmalig &middot; kein Abo &middot; Lifetime</small></div>
+        <div class="price">699&euro;<small>zzgl. MwSt. &middot; pro Jahr &middot; jederzeit k&uuml;ndbar</small></div>
         <ul>
-          <li>Glulando-Plattform &middot; Lifetime</li>
+          <li>Glulando-Plattform &middot; volle Jahreslizenz</li>
           <li>10 KI-Verk&auml;ufer + KI-Coach</li>
           <li>30 Tage Verkaufs-Post-Kalender</li>
           <li>Affiliate-Autopilot (Digistore24)</li>
+          <li><b>Funnel- &amp; Page-Builder (KI-gest&uuml;tzt)</b></li>
+          <li><b>RAG-Wissensdatenbank (PDF, YouTube, Text)</b></li>
           <li>Vendor-Modul (eigene Produkte verkaufen)</li>
           <li>AI-Branding + eigene Subdomain</li>
           <li>Push-Notifications + Mobile-App</li>
           <li><b>+ KI-Verkaufsmaschine Business System</b></li>
           <li><b>+ Traffic-Blueprint 2026</b></li>
         </ul>
-        <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary sale-glow sale-cta" data-off="Angebot beendet">Jetzt f&uuml;r 599&euro; sichern &rarr;</a>
+        <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary sale-glow sale-cta" data-off="Angebot beendet">Jetzt f&uuml;r 699&euro;/Jahr sichern &rarr;</a>
         <div class="pay-meta">&Uuml;ber Digistore24 &middot; Einmalzahlung oder Ratenzahlung &middot; SEPA, Kreditkarte, PayPal</div>
       </div>
     </div>
@@ -416,10 +411,12 @@ footer:not(.sale-mini-footer){display:none!important}
     <div class="sale-faq" style="max-width:780px;margin:0 auto" data-reveal>
       <details><summary>Muss ich technisch begabt sein?</summary><p>Nein. Du registrierst dich, gibst deine Nische und DS24-ID ein, deine Subdomain ist 60 Sekunden sp&auml;ter live. Kein Code, kein Hosting, nichts zu installieren.</p></details>
       <details><summary>Brauche ich eigene Produkte?</summary><p>Nein. Als Affiliate verkaufst du Digistore24-Produkte mit deiner ID &mdash; die KI sucht passende Produkte automatisch aus. Wenn du eigene Produkte hast, kannst du sie zus&auml;tzlich einbinden.</p></details>
+      <details><summary>Was ist im Funnel- &amp; Page-Builder enthalten?</summary><p>Du erstellst Landingpages und komplette Verkaufs-Funnel per KI &mdash; inkl. VSL-Preview, Split- und Design-Bl&ouml;cken und KI-generierten Bildern. Damit sparst du dir ClickFunnels &amp; Co. komplett.</p></details>
+      <details><summary>Wof&uuml;r ist die RAG-Wissensdatenbank?</summary><p>Du l&auml;dst dein eigenes Wissen hoch &mdash; PDFs, YouTube-Videos oder Texte. Deine KI-Verk&auml;ufer und der KI-Coach antworten dann pr&auml;zise aus deinen Inhalten, statt allgemein oder falsch zu antworten.</p></details>
       <details><summary>Kann ich auch in Raten zahlen?</summary><p>Ja. &Uuml;ber Digistore24 kannst du beim Checkout zwischen Einmalzahlung und Ratenzahlung w&auml;hlen &mdash; den Zugang erh&auml;ltst du in beiden F&auml;llen sofort.</p></details>
-      <details><summary>Was kostet die KI nach dem Kauf?</summary><p>Du hinterlegst deinen eigenen API-Key (Claude, OpenAI oder Gemini). Echte AI-Kosten zahlst du direkt beim Anbieter &mdash; meist 5&ndash;20&euro;/Monat. An Glulando zahlst du nach dem Kauf nichts mehr.</p></details>
+      <details><summary>Was kostet die KI nach dem Kauf?</summary><p>Du hinterlegst deinen eigenen API-Key (Claude, OpenAI oder Gemini). Echte AI-Kosten zahlst du direkt beim Anbieter &mdash; meist 5&ndash;20&euro;/Monat. An Glulando zahlst du nur die Jahreslizenz.</p></details>
       <details><summary>Wie schnell kommen die ersten Sales?</summary><p>Das h&auml;ngt vom Traffic ab. Glulando ist die Verkaufsmaschine &mdash; du brauchst Besucher (organic &uuml;ber TikTok/Instagram oder Ads). Der mitgelieferte Traffic-Blueprint zeigt beides.</p></details>
-      <details><summary>Was unterscheidet Glulando von Skool oder Circle?</summary><p>Skool und Circle sind Community-Tools &mdash; du musst posten und moderieren. Glulando ist eine Verkaufsmaschine &mdash; die KI postet und verkauft autonom. Plus: kein 99&euro;/Monat-Abo, sondern einmalig 599&euro; zzgl. MwSt.</p></details>
+      <details><summary>Was unterscheidet Glulando von Skool oder Circle?</summary><p>Skool und Circle sind Community-Tools &mdash; du musst posten und moderieren. Glulando ist eine Verkaufsmaschine &mdash; die KI postet und verkauft autonom. Plus Funnel-Builder und Wissensdatenbank inklusive.</p></details>
       <details><summary>Ist das DSGVO-konform?</summary><p>Ja. KI-Posts sind als &bdquo;&#129302; KI&ldquo; gekennzeichnet (EU KI-VO Art. 50), Affiliate-Links als &bdquo;&#128226; Anzeige&ldquo; (UWG &sect; 5a). Server in Deutschland.</p></details>
       <details><summary>Kann ich Glulando weiterverkaufen?</summary><p>Ja, &uuml;ber das Partner-Programm. 30% Provision auf jeden Verkauf, den du vermittelst.</p></details>
     </div>
@@ -432,7 +429,7 @@ footer:not(.sale-mini-footer){display:none!important}
   <div class="container" style="position:relative;z-index:2">
     <div style="max-width:680px;margin:0 auto;text-align:center">
       <h2 data-reveal>Bereit, die KI f&uuml;r dich <span class="gold-grad">verkaufen zu lassen?</span></h2>
-      <p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 28px">599&euro; zzgl. MwSt. &middot; Einmalzahlung oder Ratenzahlung &middot; Lifetime &middot; Sofort-Zugang</p>
+      <p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 28px">699&euro; zzgl. MwSt. pro Jahr &middot; Einmalzahlung oder Ratenzahlung &middot; Sofort-Zugang</p>
       <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary sale-glow sale-cta" data-off="Angebot beendet" data-reveal data-reveal-delay="2" style="padding:18px 36px;font-size:16px">Jetzt sichern &rarr;</a>
     </div>
   </div>
@@ -440,7 +437,7 @@ footer:not(.sale-mini-footer){display:none!important}
 
 <!-- STICKY MOBILE CTA -->
 <div class="sale-sticky">
-  <div class="p">599&euro; <small>zzgl. MwSt. &middot; Lifetime, kein Abo</small></div>
+  <div class="p">699&euro; <small>zzgl. MwSt. &middot; pro Jahr</small></div>
   <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary sale-glow sale-cta" data-off="Vorbei">Sichern &rarr;</a>
 </div>
 
@@ -452,7 +449,7 @@ footer:not(.sale-mini-footer){display:none!important}
   var box=document.getElementById('saleProof'); if(!box) return;
   var names=['Lukas M.','Anna K.','Tobias R.','Sandra W.','Michael B.','Julia S.','Daniel F.','Nina H.','Markus L.','Laura P.','Stefan G.','Lena T.','Kevin Z.','Sarah D.','Andreas N.','Melanie V.','Patrick O.','Vanessa E.','Christian J.','Jana U.'];
   var cities=['Berlin','Hamburg','M\u00fcnchen','K\u00f6ln','Wien','Z\u00fcrich','Frankfurt','Stuttgart','Leipzig','Dresden','Graz','Basel','Bremen','Hannover','N\u00fcrnberg','Linz','Salzburg','Bern','Essen','Dortmund'];
-  var prods=['Glulando Lifetime','das 599&euro;-Angebot','den Lifetime-Zugang','die KI-Verkaufsmaschine'];
+  var prods=['Glulando Jahreslizenz','das 699&euro;-Angebot','den Jahres-Zugang','die KI-Verkaufsmaschine'];
   var hideT=null;
   function rnd(a){return a[Math.floor(Math.random()*a.length)];}
   function level(){
