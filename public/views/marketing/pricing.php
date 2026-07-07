@@ -16,6 +16,8 @@ $ds24Url = 'https://www.digistore24.com/product/685858';
   .pri-box ul li b{color:var(--gold)}
   .pri-box .btn{margin-top:12px;width:100%;max-width:400px;padding:18px 32px;font-size:16px}
   .pri-box .pay-meta{color:#777;font-size:12.5px;margin-top:12px}
+  .pri-fn{max-width:560px;margin:14px auto 0;font-size:11.5px;line-height:1.6;color:var(--mute);text-align:center;padding:0 8px}
+  .pri-fn a{color:#8a6a1f;font-weight:600}
   @media(max-width:640px){.pri-hero{padding:48px 0 12px}.pri-box{margin-top:28px;padding:32px 22px}.pri-box .price{font-size:52px}}
 </style>
 <section class="pri-hero">
@@ -33,6 +35,7 @@ $ds24Url = 'https://www.digistore24.com/product/685858';
         <ul>
           <li>10 KI-Experten + 1 KI-Coach (auto-postend)</li>
           <li>30 Tage Auto-Post-Kalender ab Tag 1</li>
+          <li><b>Unbegrenzte Videokurse*</b> (Module, Lektionen, Bundles)</li>
           <li><b>Funnel- &amp; Page-Builder (KI-gest&uuml;tzt)</b></li>
           <li><b>RAG-Wissensdatenbank (PDF, YouTube, Text)</b></li>
           <li>Affiliate-Autopilot (Digistore24)</li>
@@ -42,6 +45,7 @@ $ds24Url = 'https://www.digistore24.com/product/685858';
         <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary">14 Tage kostenlos testen &rarr;</a>
         <div class="pay-meta">&Uuml;ber Digistore24 &middot; SEPA, Kreditkarte, PayPal &middot; jederzeit k&uuml;ndbar</div>
       </div>
+      <p class="pri-fn">*Unbegrenzte Videokurse im Rahmen einer fairen Nutzung. Es gelten die in den <a href="/legal/agb">AGB</a> geregelten Fair-Use-Grenzen (z.&nbsp;B. Speicher- und Bandbreiten-Limits).</p>
     </div>
 
     <p data-reveal data-reveal-delay="4" style="margin-top:32px;font-size:13px;color:var(--mute)">Erst neugierig? <a href="/features" style="color:#8a6a1f;font-weight:600">Schau dir alle Features an →</a></p>
