@@ -1,5 +1,7 @@
 <?php
 // legal-agb.php — Allgemeine Geschaeftsbedingungen fuer Glulando Lite
+// v2.7 (2026-07-07): + § 2b Videokurse & Faire Nutzung (Fair-Use-Prinzip, deckt
+//   VideoQuotaService-Limits ab: ~100 Videos/Community, ~150 GB/Monat).
 // v2.6 (2026-06-01): + § 10b WordPress-Plugins & Software-Lizenzen (DS24-Plugin-Vertrieb,
 //   Lizenz/GPL/Deaktivierung/Widerruf bei Download). § 6 auf Lifetime korrigiert
 //   (Konsistenz mit tatsaechlichem Lite-Modell, keine monatlichen Abos mehr).
@@ -50,7 +52,7 @@ footer a{margin:0 4px}
 <div class="hero">
   <div class="badge">Rechtliches</div>
   <h1>Allgemeine Gesch&auml;ftsbedingungen</h1>
-  <p style="font-size:14px;color:#888">Stand: Juni 2026 &mdash; Glulando, Michael Gluska, Berlin</p>
+  <p style="font-size:14px;color:#888">Stand: Juli 2026 &mdash; Glulando, Michael Gluska, Berlin</p>
 </div>
 
 <div class="card">
@@ -72,6 +74,13 @@ footer a{margin:0 4px}
   </ul>
   <p>Soweit der Anbieter zus&auml;tzlich <strong>WordPress-Plugins</strong> &uuml;ber Digistore24 anbietet, gelten erg&auml;nzend die Bestimmungen in &sect; 10b.</p>
   <p>Der Leistungsumfang richtet sich nach dem gebuchten Tarif. Der Anbieter kann den Funktionsumfang jederzeit erweitern.</p>
+</div>
+
+<div class="card">
+  <h2>&sect; 2b Videokurse &amp; Faire Nutzung</h2>
+  <p>Der Nutzer kann im Rahmen seines Tarifs <strong>eigene Videokurse</strong> erstellen, hochladen und seinen Community-Mitgliedern bereitstellen. Ein festes zahlenm&auml;&szlig;iges Limit besteht grunds&auml;tzlich nicht (&bdquo;unbegrenzt&ldquo; im Sinne einer fairen Nutzung / Fair-Use-Prinzip).</p>
+  <p>Zur Sicherung eines stabilen und performanten Betriebs f&uuml;r alle Nutzer gelten angemessene <strong>Fair-Use-Richtwerte</strong>: als Orientierung ca. 100 Videos je Community sowie ca. 150 GB &uuml;bertragenes Datenvolumen (Streaming/Bandbreite) pro Monat und Community.</p>
+  <p>Bei erheblicher und dauerhafter &Uuml;berschreitung dieser Richtwerte ist der Anbieter berechtigt, den Nutzer zu kontaktieren, die &Uuml;bertragungsrate vor&uuml;bergehend zu drosseln oder ein individuelles Kontingent zu vereinbaren. Eine Sperrung oder Einschr&auml;nkung erfolgt nur nach vorheriger Ank&uuml;ndigung mit angemessener Frist. Ein Anspruch auf unbegrenzte Speicher- oder Bandbreitennutzung besteht nicht.</p>
 </div>
 
 <div class="card">
