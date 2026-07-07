@@ -354,6 +354,11 @@ $ds24Url = 'https://www.digistore24.com/product/685858';
         <h3>RAG-Wissensdatenbank <span class="status live" style="vertical-align:middle">Live</span></h3>
         <p style="color:var(--mute);font-size:14.5px">Füttere deine KI mit eigenem Wissen — PDFs, YouTube-Videos, Texte. KI-Experten und Coach antworten präzise aus deinen Inhalten statt zu halluzinieren.</p>
       </div>
+      <div class="card" data-reveal data-reveal-delay="2">
+        <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg></div>
+        <h3>Unbegrenzte Videokurse* <span class="status live" style="vertical-align:middle">Live</span></h3>
+        <p style="color:var(--mute);font-size:14.5px">Eigene Videokurse mit Modulen, Lektionen und Bundles — direkt aus der Community verkaufen. Zugang automatisch nach DS24-Kauf oder per Punkte-Freischaltung.<br><span style="font-size:12px;color:var(--dim)">*im Rahmen fairer Nutzung, <a href="/legal/agb" style="color:inherit;text-decoration:underline">Details in den AGB</a>.</span></p>
+      </div>
     </div>
   </div>
 </section>
