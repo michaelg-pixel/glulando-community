@@ -1,11 +1,9 @@
 <?php
 /**
- * glulando.de — Route Loader v10.35 (Lite)
- * v10.35 08.07.2026: + routes-admin-webinars.php (Tenant-Admin-Webinar-
- *         Verwaltung /api/v1/admin/webinars: CRUD, Splittest-Stats, Fake-Chats;
- *         Auth+Admin). Nutzt denselben SuperAdminWebinarController (webapp_id-
- *         gefiltert -> jeder Admin sieht nur eigene Webinare). Webinar-Funktion
- *         damit fuer ALLE Admins verfuegbar, nicht nur SuperAdmin.
+ * glulando.de — Route Loader v10.36 (Lite)
+ * v10.36 08.07.2026: REVERT routes-admin-webinars.php wieder entfernt.
+ *         Webinar-Verwaltung bleibt SuperAdmin-only (routes-superadmin-
+ *         webinars.php). Tenant-Admins erhalten KEINEN Webinar-Zugang.
  * v10.34 08.07.2026: + routes-booking.php (Terminbuchung / Calendly-Clone:
  *         public /termin/{slug} + Slots/Buchen/Storno-API + Admin-CRUD
  *         /api/v1/admin/booking/*; Jitsi-Meets pro Buchung).
@@ -148,7 +146,6 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-admin-platform-support.php')($router);
     (require $dir . '/routes-admin-compliance.php')($router);
     (require $dir . '/routes-admin-link-validator.php')($router);
-    (require $dir . '/routes-admin-webinars.php')($router); // v10.35 Tenant-Admin-Webinare
     (require $dir . '/routes-superadmin.php')($router);
     (require $dir . '/routes-superadmin-platform-courses.php')($router);
     (require $dir . '/routes-superadmin-member-courses.php')($router); // v10.31
