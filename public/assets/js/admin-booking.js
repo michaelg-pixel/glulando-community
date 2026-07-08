@@ -1,5 +1,6 @@
 /**
- * admin-booking.js v1.0 — Terminbuchung (Calendly-Clone) Admin-UI
+ * admin-booking.js v1.1 — Terminbuchung (Calendly-Clone) Admin-UI
+ * v1.1: DELETE via raw fetch (API.delete nicht garantiert), Modal auf Desktop zentriert.
  * /admin/booking: Termin-Typen (CRUD + Verfügbarkeit + Link) & Buchungen.
  * Sidebar-Eintrag "Termine" via Interval-Patch (Pattern: sidebar-gamification-section.js).
  */
@@ -17,6 +18,15 @@ function fmtDT(s) {
   return d.toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' }) + ' ' + d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
 }
 
+function apiDelete(path) {
+  var token = (window.State && State.token) ? State.token : localStorage.getItem('gl_token');
+  return fetch('/api/v1' + path, {
+    method: 'DELETE',
+    headers: { 'Authorization': 'Bearer ' + token },
+    credentials: 'include'
+  });
+}
+
 async function PageBooking(_, el) {
   Layout.setTitle('Termine');
   el.innerHTML =
@@ -30,9 +40,7 @@ async function PageBooking(_, el) {
     '<div id="bka-body"><div class="skeleton" style="height:200px;border-radius:12px"></div></div>' +
     '<div id="bka-modal"></div></div>';
 
-  var tab = 'types';
   function setTab(t) {
-    tab = t;
     document.getElementById('bka-t1').className = 'btn btn-sm ' + (t === 'types' ? 'btn-secondary' : 'btn-ghost');
     document.getElementById('bka-t2').className = 'btn btn-sm ' + (t === 'apps' ? 'btn-secondary' : 'btn-ghost');
     t === 'types' ? loadTypes() : loadApps();
@@ -43,6 +51,7 @@ async function PageBooking(_, el) {
 
   async function loadTypes() {
     var body = document.getElementById('bka-body');
+    if (!body) return;
     body.innerHTML = '<div class="skeleton" style="height:200px;border-radius:12px"></div>';
     var r = await API.get('/admin/booking/event-types');
     var list = (r && (r.event_types || (r.data && r.data.event_types))) || [];
@@ -78,14 +87,16 @@ async function PageBooking(_, el) {
     body.querySelectorAll('[data-del]').forEach(function (b) {
       b.onclick = async function () {
         if (!confirm('Termin-Typ inkl. aller Buchungen l\u00f6schen?')) return;
-        await API.delete('/admin/booking/event-types/' + b.dataset.del);
-        Toast.success('Gel\u00f6scht'); loadTypes();
+        var res = await apiDelete('/admin/booking/event-types/' + b.dataset.del);
+        if (res.ok) { Toast.success('Gel\u00f6scht'); loadTypes(); }
+        else Toast.error('L\u00f6schen fehlgeschlagen');
       };
     });
   }
 
   async function loadApps() {
     var body = document.getElementById('bka-body');
+    if (!body) return;
     body.innerHTML = '<div class="skeleton" style="height:200px;border-radius:12px"></div>';
     var r = await API.get('/admin/booking/appointments?scope=upcoming');
     var list = (r && (r.appointments || (r.data && r.data.appointments))) || [];
@@ -118,10 +129,11 @@ async function PageBooking(_, el) {
   function openModal(t) {
     var av = {};
     try { av = t ? (JSON.parse(t.availability_json || '{}') || {}) : { '1': [['09:00','17:00']], '2': [['09:00','17:00']], '3': [['09:00','17:00']], '4': [['09:00','17:00']], '5': [['09:00','17:00']] }; } catch (e) { av = {}; }
+    var isMobile = window.innerWidth < 640;
     var m = document.getElementById('bka-modal');
     m.innerHTML =
-      '<div style="position:fixed;inset:0;background:rgba(15,23,42,.5);z-index:1000;display:flex;align-items:flex-end;justify-content:center" id="bka-ov">' +
-      '<div style="background:#fff;border-radius:16px 16px 0 0;width:100%;max-width:560px;max-height:92vh;overflow-y:auto;padding:20px 16px;-webkit-overflow-scrolling:touch">' +
+      '<div style="position:fixed;inset:0;background:rgba(15,23,42,.5);z-index:1000;display:flex;align-items:' + (isMobile ? 'flex-end' : 'center') + ';justify-content:center" id="bka-ov">' +
+      '<div style="background:#fff;border-radius:' + (isMobile ? '16px 16px 0 0' : '16px') + ';width:100%;max-width:560px;max-height:92vh;overflow-y:auto;padding:20px 16px;-webkit-overflow-scrolling:touch">' +
       '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">' +
       '<b style="font-size:16px">' + (t ? 'Termin-Typ bearbeiten' : 'Neuer Termin-Typ') + '</b>' +
       '<button class="btn btn-ghost btn-sm" id="bka-x">\u2715</button></div>' +
