@@ -1,9 +1,10 @@
 /**
- * admin-booking.js v1.2 — Terminbuchung (Calendly-Clone) Admin-UI
- * v1.2: + Fragen-Editor pro Termin-Typ (Textfrage | Einzelauswahl | Mehrfachauswahl,
- *       Pflicht-Toggle, Optionen 1/Zeile) + Antworten in der Buchungsliste.
+ * admin-booking.js v1.3 — Terminbuchung (Calendly-Clone) Admin-UI
+ * v1.3: FIX Fragen-Editor — Radio/Mehrfach mit <2 Optionen wurden beim
+ *       Speichern still zur Textfrage degradiert. Jetzt: Validierung mit
+ *       Toast + Speichern blockiert. Klarere Typ-Labels (Radio/Checkboxen).
+ * v1.2: + Fragen-Editor pro Termin-Typ + Antworten in der Buchungsliste.
  * v1.1: DELETE via raw fetch, Modal desktop-zentriert.
- * /admin/booking: Termin-Typen (CRUD + Verfügbarkeit + Fragen + Link) & Buchungen.
  */
 (function () {
 'use strict';
@@ -12,7 +13,7 @@ if (typeof Router === 'undefined') return;
 var BASE = '/admin/booking';
 var DAYS = [['1','Mo'],['2','Di'],['3','Mi'],['4','Do'],['5','Fr'],['6','Sa'],['7','So']];
 var LOC = { jitsi: '\uD83D\uDCF9 Video (Meets)', phone: '\uD83D\uDCDE Telefon', custom: '\uD83D\uDD17 Eigener Link', in_person: '\uD83D\uDCCD Vor Ort' };
-var QT = { text: 'Textfrage', radio: 'Einzelauswahl', multi: 'Mehrfachauswahl' };
+var QT = { text: '\u270D\uFE0F Textfrage', radio: '\uD83D\uDD18 Radio-Buttons (eine Antwort)', multi: '\u2611\uFE0F Checkboxen (mehrere Antworten)' };
 
 function fmtDT(s) {
   if (!s) return '';
@@ -146,31 +147,40 @@ async function PageBooking(_, el) {
     row.className = 'bkm-q';
     row.style.cssText = 'border:1px solid var(--border,#e2e8f0);border-radius:10px;padding:10px;margin-bottom:8px';
     row.innerHTML =
-      '<div style="display:flex;gap:6px;align-items:center">' +
-      '<select class="form-select bkm-q-type" style="flex:0 0 150px;padding:8px">' +
+      '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">' +
+      '<select class="form-select bkm-q-type" style="flex:1;min-width:200px;padding:8px">' +
       Object.keys(QT).map(function (k) { return '<option value="' + k + '"' + (q.type === k ? ' selected' : '') + '>' + QT[k] + '</option>'; }).join('') +
       '</select>' +
       '<label style="display:flex;align-items:center;gap:5px;font-size:12.5px;white-space:nowrap;cursor:pointer"><input type="checkbox" class="bkm-q-req"' + (q.required ? ' checked' : '') + ' style="width:16px;height:16px"> Pflicht</label>' +
-      '<button class="btn btn-ghost btn-sm bkm-q-del" style="color:#dc2626;margin-left:auto">\u2715</button></div>' +
+      '<button class="btn btn-ghost btn-sm bkm-q-del" style="color:#dc2626">\u2715</button></div>' +
       '<input class="form-input bkm-q-label" placeholder="Frage, z.B. Wie hast du von uns geh\u00f6rt?" value="' + H.esc(q.label) + '" style="margin-top:8px">' +
-      '<textarea class="form-textarea bkm-q-opts" rows="3" placeholder="Eine Antwort-Option pro Zeile" style="margin-top:8px;' + (q.type === 'text' ? 'display:none' : '') + '">' + H.esc((q.options || []).join('\n')) + '</textarea>';
+      '<div class="bkm-q-optwrap" style="margin-top:8px;' + (q.type === 'text' ? 'display:none' : '') + '">' +
+      '<textarea class="form-textarea bkm-q-opts" rows="3" placeholder="Eine Antwort-Option pro Zeile (mind. 2)">' + H.esc((q.options || []).join('\n')) + '</textarea>' +
+      '<div style="font-size:11px;color:var(--text-muted);margin-top:3px">Mindestens 2 Optionen \u2014 eine pro Zeile.</div></div>';
     row.querySelector('.bkm-q-type').onchange = function () {
-      row.querySelector('.bkm-q-opts').style.display = this.value === 'text' ? 'none' : '';
+      row.querySelector('.bkm-q-optwrap').style.display = this.value === 'text' ? 'none' : '';
     };
     row.querySelector('.bkm-q-del').onclick = function () { row.remove(); };
     return row;
   }
 
+  /** Sammelt Fragen. Rueckgabe null + Toast bei Validierungsfehler. */
   function collectQuestions(m) {
-    var out = [];
+    var out = [], bad = null;
     m.querySelectorAll('.bkm-q').forEach(function (row) {
+      if (bad) return;
       var label = row.querySelector('.bkm-q-label').value.trim();
-      if (!label) return;
       var type = row.querySelector('.bkm-q-type').value;
       var opts = row.querySelector('.bkm-q-opts').value.split('\n').map(function (s) { return s.trim(); }).filter(Boolean);
-      if (type !== 'text' && opts.length < 2) type = 'text';
+      if (!label && (type === 'text' || !opts.length)) return; // komplett leere Zeile ignorieren
+      if (!label) { bad = 'Bitte bei jeder Frage einen Fragetext eingeben.'; return; }
+      if (type !== 'text' && opts.length < 2) {
+        bad = 'Frage "' + label + '": mindestens 2 Antwort-Optionen angeben (eine pro Zeile).';
+        return;
+      }
       out.push({ label: label, type: type, required: row.querySelector('.bkm-q-req').checked ? 1 : 0, options: type === 'text' ? [] : opts.slice(0, 10) });
     });
+    if (bad) { Toast.error(bad); return null; }
     return out.slice(0, 10);
   }
 
@@ -239,6 +249,8 @@ async function PageBooking(_, el) {
         if (f < to) avail[d] = [[f, to]];
       });
       if (!Object.keys(avail).length) { Toast.error('Mindestens einen Tag mit g\u00fcltiger Zeitspanne aktivieren'); return; }
+      var questions = collectQuestions(m);
+      if (questions === null) return; // Validierungsfehler (Toast bereits gezeigt)
       var payload = {
         title: title,
         description: document.getElementById('bkm-desc').value.trim(),
@@ -249,7 +261,7 @@ async function PageBooking(_, el) {
         location_type: document.getElementById('bkm-loc').value,
         location_value: document.getElementById('bkm-locv').value.trim(),
         availability: avail,
-        questions: collectQuestions(m)
+        questions: questions
       };
       var actEl = document.getElementById('bkm-act');
       if (actEl) payload.is_active = actEl.checked ? 1 : 0;
