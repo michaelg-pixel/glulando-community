@@ -1,0 +1,180 @@
+/**
+ * booking-public.js v1.0 — Public Buchungswidget für /termin/{slug}
+ * Standalone (kein SPA). Kalender → Slots → Formular → Bestätigung + Meet-Link + ICS.
+ */
+(function () {
+  'use strict';
+  var root = document.getElementById('gl-booking');
+  if (!root) return;
+  var slug = root.dataset.slug || '';
+  var app = document.getElementById('bk-app');
+  var head = document.getElementById('bk-head');
+
+  var cfg = null;
+  var cache = {};            // "YYYY-MM" -> {days:{date:[times]}}
+  var cur = new Date();      // angezeigter Monat
+  cur.setDate(1);
+  var minMonth = new Date(); minMonth.setDate(1);
+  var sel = { date: null, time: null };
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function mKey(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); }
+  function fmtDate(iso) {
+    var p = iso.split('-');
+    var d = new Date(+p[0], +p[1] - 1, +p[2]);
+    return d.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  }
+  var MONTHS = ['Januar','Februar','M\u00e4rz','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
+  var LOC = { jitsi: '\uD83D\uDCF9 Video-Meeting', phone: '\uD83D\uDCDE Telefon', custom: '\uD83D\uDD17 Online', in_person: '\uD83D\uDCCD Vor Ort' };
+
+  function api(path) {
+    return fetch('/api/v1/booking/public/' + encodeURIComponent(slug) + path, { headers: { 'Accept': 'application/json' } })
+      .then(function (r) { return r.json(); });
+  }
+
+  function renderHead() {
+    var h = cfg.host || {}, e = cfg.event_type || {};
+    if (e.color) document.documentElement.style.setProperty('--p', e.color);
+    head.innerHTML =
+      (h.logo_url ? '<img src="' + esc(h.logo_url) + '" alt="">' : '') +
+      '<div class="bk-title">' + esc(e.title) + '</div>' +
+      (e.description ? '<div class="bk-sub">' + esc(e.description) + '</div>' : '') +
+      '<div class="bk-meta"><span>\u23F1 ' + esc(e.duration_min) + ' Min.</span><span>' + (LOC[e.location_type] || '') + '</span>' +
+      (h.name ? '<span>\uD83D\uDC64 ' + esc(h.name) + '</span>' : '') + '</div>';
+  }
+
+  function loadMonth(d) {
+    var k = mKey(d);
+    if (cache[k]) return Promise.resolve(cache[k]);
+    return api('/slots?month=' + k).then(function (j) {
+      var data = (j && (j.data || j)) || {};
+      cache[k] = data.days || {};
+      return cache[k];
+    });
+  }
+
+  function renderCalendar() {
+    var k = mKey(cur);
+    app.innerHTML = '<div class="bk-skel"></div>';
+    loadMonth(cur).then(function (days) {
+      var y = cur.getFullYear(), m = cur.getMonth();
+      var firstDow = (new Date(y, m, 1).getDay() + 6) % 7; // Mo=0
+      var dim = new Date(y, m + 1, 0).getDate();
+      var html = '<div class="bk-cal-head">' +
+        '<button class="bk-nav" id="bk-prev"' + (mKey(cur) <= mKey(minMonth) ? ' disabled' : '') + '>&#8249;</button>' +
+        '<b>' + MONTHS[m] + ' ' + y + '</b>' +
+        '<button class="bk-nav" id="bk-next">&#8250;</button></div>' +
+        '<div class="bk-grid">';
+      ['Mo','Di','Mi','Do','Fr','Sa','So'].forEach(function (d) { html += '<div class="bk-dow">' + d + '</div>'; });
+      for (var i = 0; i < firstDow; i++) html += '<div></div>';
+      for (var day = 1; day <= dim; day++) {
+        var iso = k + '-' + String(day).padStart(2, '0');
+        var on = days[iso] && days[iso].length;
+        html += '<button class="bk-day' + (on ? ' on' : '') + '" ' + (on ? 'data-d="' + iso + '"' : 'disabled') + '>' + day + '</button>';
+      }
+      html += '</div>';
+      app.innerHTML = html;
+
+      var prev = document.getElementById('bk-prev');
+      if (prev) prev.onclick = function () { cur.setMonth(cur.getMonth() - 1); renderCalendar(); };
+      document.getElementById('bk-next').onclick = function () { cur.setMonth(cur.getMonth() + 1); renderCalendar(); };
+      app.querySelectorAll('.bk-day.on').forEach(function (b) {
+        b.onclick = function () { sel.date = b.dataset.d; renderSlots(days[sel.date]); };
+      });
+    }).catch(function () { app.innerHTML = '<div class="bk-err">Fehler beim Laden. Bitte Seite neu laden.</div>'; });
+  }
+
+  function renderSlots(times) {
+    var html = '<button class="bk-back" id="bk-b1">&#8249; Anderes Datum</button>' +
+      '<b style="font-size:15px;display:block">' + fmtDate(sel.date) + '</b>' +
+      '<div class="bk-slots">' +
+      times.map(function (t) { return '<button class="bk-slot" data-t="' + t + '">' + t + '</button>'; }).join('') +
+      '</div>';
+    app.innerHTML = html;
+    document.getElementById('bk-b1').onclick = renderCalendar;
+    app.querySelectorAll('.bk-slot').forEach(function (b) {
+      b.onclick = function () { sel.time = b.dataset.t; renderForm(); };
+    });
+  }
+
+  function renderForm() {
+    app.innerHTML =
+      '<button class="bk-back" id="bk-b2">&#8249; Zur\u00fcck</button>' +
+      '<b style="font-size:15px;display:block">' + fmtDate(sel.date) + ' \u00b7 ' + esc(sel.time) + ' Uhr</b>' +
+      '<label class="bk-lbl">Name *</label><input class="bk-in" id="bk-name" autocomplete="name">' +
+      '<label class="bk-lbl">E-Mail *</label><input class="bk-in" id="bk-email" type="email" autocomplete="email" inputmode="email">' +
+      '<label class="bk-lbl">Telefon (optional)</label><input class="bk-in" id="bk-phone" type="tel" autocomplete="tel" inputmode="tel">' +
+      '<label class="bk-lbl">Worum geht es? (optional)</label><textarea class="bk-in" id="bk-note" rows="3"></textarea>' +
+      '<button class="bk-btn" id="bk-go">Termin best\u00e4tigen</button>' +
+      '<div class="bk-err" id="bk-err"></div>';
+    document.getElementById('bk-b2').onclick = function () { renderSlots(cache[sel.date.slice(0, 7)][sel.date]); };
+    document.getElementById('bk-go').onclick = submit;
+  }
+
+  function submit() {
+    var name = document.getElementById('bk-name').value.trim();
+    var email = document.getElementById('bk-email').value.trim();
+    var err = document.getElementById('bk-err');
+    if (!name || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { err.textContent = 'Bitte Name und g\u00fcltige E-Mail angeben.'; return; }
+    var btn = document.getElementById('bk-go');
+    btn.disabled = true; btn.textContent = 'Wird gebucht\u2026';
+    fetch('/api/v1/booking/public/' + encodeURIComponent(slug) + '/book', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        date: sel.date, time: sel.time, name: name, email: email,
+        phone: document.getElementById('bk-phone').value.trim(),
+        note: document.getElementById('bk-note').value.trim()
+      })
+    }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+      .then(function (res) {
+        if (!res.ok) {
+          btn.disabled = false; btn.textContent = 'Termin best\u00e4tigen';
+          err.textContent = (res.j && (res.j.message || res.j.error)) || 'Buchung fehlgeschlagen.';
+          if (String(err.textContent).indexOf('vergeben') > -1) { delete cache[sel.date.slice(0, 7)]; }
+          return;
+        }
+        renderDone((res.j && res.j.data) || res.j);
+      })
+      .catch(function () { btn.disabled = false; btn.textContent = 'Termin best\u00e4tigen'; err.textContent = 'Netzwerkfehler.'; });
+  }
+
+  function icsHref(d) {
+    var s = d.starts_at.replace(/[-: ]/g, '').slice(0, 13) + '00';
+    var e = d.ends_at.replace(/[-: ]/g, '').slice(0, 13) + '00';
+    var loc = d.meet_url || d.location_value || '';
+    var ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//glulando//booking//DE', 'BEGIN:VEVENT',
+      'UID:' + (d.cancel_token || Date.now()) + '@glulando',
+      'DTSTART;TZID=Europe/Berlin:' + s, 'DTEND;TZID=Europe/Berlin:' + e,
+      'SUMMARY:' + String(d.title || 'Termin').replace(/[\n,;]/g, ' '),
+      loc ? 'LOCATION:' + loc.replace(/[\n,;]/g, ' ') : '',
+      d.meet_url ? 'DESCRIPTION:Meeting-Link: ' + d.meet_url : '',
+      'END:VEVENT', 'END:VCALENDAR'].filter(Boolean).join('\r\n');
+    return 'data:text/calendar;charset=utf-8,' + encodeURIComponent(ics);
+  }
+
+  function renderDone(d) {
+    var when = fmtDate(d.starts_at.slice(0, 10)) + ' \u00b7 ' + d.starts_at.slice(11, 16) + ' Uhr';
+    app.innerHTML =
+      '<div class="bk-ok"><div class="big">\u2705</div>' +
+      '<b style="font-size:18px;display:block;margin-top:8px">Termin best\u00e4tigt!</b>' +
+      '<div class="bk-sub" style="margin-top:8px">' + esc(d.title || '') + '<br>' + esc(when) + '</div>' +
+      (d.meet_url ? '<a class="bk-meet" href="' + esc(d.meet_url) + '" target="_blank" rel="noopener">\uD83D\uDCF9 Zum Meeting-Raum</a><div class="bk-sub" style="margin-top:6px">Speichere dir diesen Link \u2014 damit trittst du zum Termin bei.</div>' : '') +
+      '<br><a class="bk-ics" id="bk-ics" download="termin.ics" href="' + icsHref(d) + '">\uD83D\uDCC5 Zum Kalender hinzuf\u00fcgen (.ics)</a>' +
+      '<div class="bk-sub" style="margin-top:14px;font-size:11.5px">Storno-Link: <a href="/api/v1/booking/cancel/' + esc(d.cancel_token) + '" style="color:#94a3b8">Termin absagen</a></div>' +
+      '</div>';
+  }
+
+  // Init
+  api('').then(function (j) {
+    var data = (j && (j.data || j)) || {};
+    if (!data.event_type) { app.innerHTML = '<div class="bk-err">Dieser Buchungslink existiert nicht (mehr).</div>'; return; }
+    cfg = data;
+    renderHead();
+    renderCalendar();
+  }).catch(function () { app.innerHTML = '<div class="bk-err">Fehler beim Laden.</div>'; });
+})();
