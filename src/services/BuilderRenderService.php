@@ -1,22 +1,19 @@
 <?php
 /**
- * glulando.de — BuilderRenderService v2.6 (08.07.2026)
+ * glulando.de — BuilderRenderService v2.7 (08.07.2026)
  *
- * v2.6: DESKTOP-FEINSCHLIFF (nur CSS, HTML/JS/KI unveraendert). Behebt
- *       "KI-Seiten sehen auf Desktop schlecht aus": Im Standard-Layout
- *       (kein design.layout:"full", z.B. bg:"light"/"gradient") wird der
- *       Content ab 960px auf max. 920px zentriert statt auf 1040px
- *       gestreckt -> Texte/CTA/Preis wirken nicht mehr nackt. "full"-Modus
- *       robuster gegen horizontales Scrollen (overflow-x:clip) + mehr
- *       Innenabstand auf Desktop. Alle gl-bp-* Klassen unveraendert.
- * v2.5: DESIGN-UPGRADE (nur CSS, HTML/JS unveraendert) — mehr "Wow" auf
- *       Desktop: Section-Rhythmus (abwechselnde Hintergruende im full-Layout),
- *       Bullets als 2-Spalten-Karten-Grid ab 960px, FAQ 2-spaltig, groessere
- *       Hero-Typo mit Verlaufsakzent, Pill-Preheadline, Gradient-Buttons mit
- *       Hover-Lift, prominentere Pricing-Card, Split staerker abgesetzt.
- *       Alle gl-bp-* Klassen unveraendert -> keine HTML/JS-Aenderung noetig.
- * v2.4: DESKTOP-LAYOUT — Container 1040px, Lese-Inhalte zentriert begrenzt.
- *       design.layout "boxed|full".
+ * v2.7: DESIGN-OVERHAUL (nur CSS, HTML/JS/KI unveraendert) — behebt
+ *       "Design/Layout sieht billig aus". (1) Reichere, modernere
+ *       Seiten-Hintergruende in bgCss() (Radial-Glow + tiefere Verlaeufe
+ *       statt washed-out near-white). (2) Verlaufs-Akzent auf der Hero-
+ *       Headline, weicher Glow hinter dem Hero, kraeftigere Buttons,
+ *       Karten-Optik (Radius+Schatten) fuer Testimonial/Preis/FAQ/Media,
+ *       Check-Icon im getoenten Kreis, edlerer Section-Rhythmus. Alle
+ *       gl-bp-* Klassen unveraendert -> kein HTML/JS/DB/KI-Eingriff.
+ * v2.6: DESKTOP-FEINSCHLIFF (nur CSS). Standard-Layout Content ab 960px
+ *       auf 920px zentriert; full-Modus overflow-x:clip + mehr Innenabstand.
+ * v2.5: DESIGN-UPGRADE — Section-Rhythmus, Bullet-/FAQ-Grid, groessere Typo.
+ * v2.4: DESKTOP-LAYOUT — Container 1040px. design.layout "boxed|full".
  * v2.3: design.btn_color + design.text_color.
  * v2.2: split-Block. v2.1: bg_color-Card. v2.0: design.bg_color.
  * v1.9: VSL Delayed Reveal. v1.8: bg:"dark". v1.7: VSL-Facade.
@@ -461,11 +458,13 @@ class BuilderRenderService
             return 'background:linear-gradient(rgba(15,23,42,.55),rgba(15,23,42,.55)),'
                 . 'url(\'' . $this->url($img) . '\') center/cover fixed no-repeat';
         }
+        // v2.7: reichere, modernere Hintergruende (Radial-Glow + tiefere Verlaeufe).
         return match (mb_strtolower(trim((string)($this->design['bg'] ?? '')))) {
-            'gradient' => "background:linear-gradient(160deg,{$c}26 0%,#f8fafc 45%,{$c}14 100%) fixed",
-            'dark'     => 'background:linear-gradient(160deg,#0f172a,#1e293b) fixed',
-            'warm'     => 'background:linear-gradient(160deg,#fff7ed,#fef3c7) fixed',
-            'cool'     => 'background:linear-gradient(160deg,#eff6ff,#e0e7ff) fixed',
+            'gradient' => 'background:radial-gradient(1200px 600px at 50% -10%,' . $c . '2e,transparent 60%),linear-gradient(170deg,#f8fafc,#eef2f7) fixed',
+            'light'    => 'background:linear-gradient(180deg,#ffffff,#f1f5f9) fixed',
+            'dark'     => 'background:radial-gradient(1100px 560px at 50% -10%,' . $c . '26,transparent 60%),linear-gradient(170deg,#0b1220,#131c2e) fixed',
+            'warm'     => 'background:radial-gradient(1000px 500px at 50% -10%,#fde68a55,transparent 60%),linear-gradient(170deg,#fffbeb,#fff1e6) fixed',
+            'cool'     => 'background:radial-gradient(1000px 500px at 50% -10%,#c7d2fe66,transparent 60%),linear-gradient(170deg,#eff6ff,#e8ecff) fixed',
             default    => '',
         };
     }
@@ -493,7 +492,7 @@ class BuilderRenderService
         }
         $txt = $this->textColorHex();
         if ($txt !== '') {
-            $out .= 'body.gl-bp-page,.gl-bp-hero h1,.gl-bp-text,.gl-bp-bullets li,'
+            $out .= 'body.gl-bp-page,.gl-bp-text,.gl-bp-bullets li,'
                 . '.gl-bp-center h2,.gl-bp-sh{color:' . $txt . '!important}';
         }
         return $out;
@@ -504,6 +503,8 @@ class BuilderRenderService
         $c  = $this->color;
         $c2 = $this->shade($c, 16);
         $bg = $this->bgCss();
+        // v2.7: Basis-Farbe fuer Hero-Verlaufs-Headline (freie text_color oder dunkel).
+        $htxt = $this->textColorHex() ?: '#0f172a';
         return '*{box-sizing:border-box;margin:0;padding:0}'
             . 'html{overflow-x:hidden}'
             . 'body.gl-bp-page{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#1e293b;background:#fff;-webkit-font-smoothing:antialiased;line-height:1.6;overflow-x:hidden}'
@@ -629,21 +630,39 @@ class BuilderRenderService
             . '.gl-bp-split{gap:56px}'
             . '}'
             // --- v2.6: Desktop-Feinschliff (nur CSS, additiv) ---
-            // 1) Standard-Layout (kein "full", z.B. bg light/gradient ohne Card):
-            //    Content-Spalte enger & zentriert statt auf 1040px gestreckt.
             . '@media(min-width:960px){'
             . 'body.gl-bp-page:not(.gl-bp-full) .gl-bp-main:not(.gl-bp-card){max-width:920px;padding:0 32px}'
             . 'body.gl-bp-page:not(.gl-bp-full) .gl-bp-center h2{max-width:760px;margin-left:auto;margin-right:auto}'
             . '.gl-bp-hero h1{text-wrap:balance}'
             . '.gl-bp-hero p{text-wrap:balance}'
             . '}'
-            // 2) "full"-Modus robuster gegen horizontales Scrollen + mehr Luft.
             . '.gl-bp-full{overflow-x:clip}'
             . '@media(min-width:960px){'
             . '.gl-bp-full .gl-bp-s{padding:56px 24px}'
             . '.gl-bp-full .gl-bp-hero{padding:96px 24px 60px}'
             . '.gl-bp-full .gl-bp-s>*{max-width:1080px}'
             . '}'
+            // --- v2.7: DESIGN-OVERHAUL (nur CSS, additiv, gl-bp-* unveraendert) ---
+            . 'body.gl-bp-page{font-family:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;letter-spacing:-.011em}'
+            . '.gl-bp-hero{position:relative}'
+            . '.gl-bp-hero::before{content:"";position:absolute;top:-10%;left:50%;transform:translateX(-50%);width:min(680px,92%);height:340px;background:radial-gradient(closest-side,' . $c . '26,transparent 70%);filter:blur(8px);z-index:0;pointer-events:none}'
+            . '.gl-bp-hero>*{position:relative;z-index:1}'
+            . '.gl-bp-hero h1{background:linear-gradient(120deg,' . $htxt . ',' . $c . ');-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;padding-bottom:.06em}'
+            . '.gl-bp-dark .gl-bp-hero h1{background:linear-gradient(120deg,#fff,' . $c2 . ');-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}'
+            . '.gl-bp-hero-img h1{-webkit-text-fill-color:#fff;background:none}'
+            . '.gl-bp-btn{padding:17px 38px;border-radius:14px;letter-spacing:.01em;box-shadow:0 10px 24px ' . $c . '42,0 2px 6px ' . $c . '30}'
+            . '.gl-bp-btn:hover{box-shadow:0 16px 34px ' . $c . '55,0 3px 8px ' . $c . '38}'
+            . '.gl-bp-quote{border-radius:18px;border-left-width:5px;background:#fff;box-shadow:0 10px 30px rgba(15,23,42,.08),0 1px 3px rgba(15,23,42,.05)}'
+            . '.gl-bp-dark .gl-bp-quote{background:#1e293b}'
+            . '.gl-bp-price-card{border-radius:24px;box-shadow:0 24px 60px ' . $c . '2e,0 2px 8px rgba(15,23,42,.06)}'
+            . '.gl-bp-faq{border-radius:16px;box-shadow:0 4px 14px rgba(15,23,42,.05);transition:box-shadow .2s,transform .2s}'
+            . '.gl-bp-faq[open]{box-shadow:0 12px 30px rgba(15,23,42,.1)}'
+            . '.gl-bp-simg,.gl-bp-img{border-radius:20px}'
+            . '.gl-bp-vwrap{border-radius:20px}'
+            . '.gl-bp-check{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:' . $c . '1f;font-size:14px;line-height:1}'
+            . '.gl-bp-full .gl-bp-s:nth-of-type(even){background:' . $c . '0d}'
+            . '.gl-bp-full.gl-bp-dark .gl-bp-s:nth-of-type(even){background:rgba(255,255,255,.04)}'
+            . '.gl-bp-pre{box-shadow:0 2px 10px ' . $c . '1f}'
             . $this->overrideCss();
     }
 
