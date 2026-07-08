@@ -1,7 +1,14 @@
 <?php
 /**
- * glulando.de — BuilderRenderService v2.5 (04.07.2026)
+ * glulando.de — BuilderRenderService v2.6 (08.07.2026)
  *
+ * v2.6: DESKTOP-FEINSCHLIFF (nur CSS, HTML/JS/KI unveraendert). Behebt
+ *       "KI-Seiten sehen auf Desktop schlecht aus": Im Standard-Layout
+ *       (kein design.layout:"full", z.B. bg:"light"/"gradient") wird der
+ *       Content ab 960px auf max. 920px zentriert statt auf 1040px
+ *       gestreckt -> Texte/CTA/Preis wirken nicht mehr nackt. "full"-Modus
+ *       robuster gegen horizontales Scrollen (overflow-x:clip) + mehr
+ *       Innenabstand auf Desktop. Alle gl-bp-* Klassen unveraendert.
  * v2.5: DESIGN-UPGRADE (nur CSS, HTML/JS unveraendert) — mehr "Wow" auf
  *       Desktop: Section-Rhythmus (abwechselnde Hintergruende im full-Layout),
  *       Bullets als 2-Spalten-Karten-Grid ab 960px, FAQ 2-spaltig, groessere
@@ -620,6 +627,22 @@ class BuilderRenderService
             . '.gl-bp-s>.gl-bp-vwrap{max-width:900px;margin:0 auto}'
             . '.gl-bp-s>.gl-bp-video{max-width:900px;margin:0 auto}'
             . '.gl-bp-split{gap:56px}'
+            . '}'
+            // --- v2.6: Desktop-Feinschliff (nur CSS, additiv) ---
+            // 1) Standard-Layout (kein "full", z.B. bg light/gradient ohne Card):
+            //    Content-Spalte enger & zentriert statt auf 1040px gestreckt.
+            . '@media(min-width:960px){'
+            . 'body.gl-bp-page:not(.gl-bp-full) .gl-bp-main:not(.gl-bp-card){max-width:920px;padding:0 32px}'
+            . 'body.gl-bp-page:not(.gl-bp-full) .gl-bp-center h2{max-width:760px;margin-left:auto;margin-right:auto}'
+            . '.gl-bp-hero h1{text-wrap:balance}'
+            . '.gl-bp-hero p{text-wrap:balance}'
+            . '}'
+            // 2) "full"-Modus robuster gegen horizontales Scrollen + mehr Luft.
+            . '.gl-bp-full{overflow-x:clip}'
+            . '@media(min-width:960px){'
+            . '.gl-bp-full .gl-bp-s{padding:56px 24px}'
+            . '.gl-bp-full .gl-bp-hero{padding:96px 24px 60px}'
+            . '.gl-bp-full .gl-bp-s>*{max-width:1080px}'
             . '}'
             . $this->overrideCss();
     }
