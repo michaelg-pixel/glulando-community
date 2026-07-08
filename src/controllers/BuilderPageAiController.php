@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — BuilderPageAiController v1.5 (04.07.2026)
+ * glulando.de — BuilderPageAiController v1.6 (08.07.2026)
  *
  * KI-Bearbeitung der GANZEN Seite in einer Anweisung (z.B. "Texte
  * emotionaler UND Hintergrund dunkel").
@@ -8,6 +8,7 @@
  *
  * Eigene Klasse (additiv), damit BuilderAiController unangetastet bleibt.
  * Gleiche Guards: OwnAiKeyGuard, Block-Validierung (max 40, type Pflicht).
+ * v1.6: cards-Block (Feature-Karten) in BLOCK_SPEC ergaenzt.
  * v1.5: design.layout "boxed|full" — "volle Breite"/"Box" per Anweisung
  *       umschaltbar (Renderer v2.4).
  * v1.4: Bild "nach/unter der Headline" -> eigener image-Block direkt nach
@@ -31,6 +32,7 @@ Verfuegbare Block-Typen und ihre props:
 - hero: {preheadline, headline, subheadline, cta_text, cta_url, image_prompt, image} (image_prompt = Vollflaechen-Hintergrundbild HINTER der Headline; nur bei ausdruecklichem Wunsch)
 - text: {content}
 - bullets: {items: ["...", ...]}
+- cards: {headline, columns: "2|3|4", items: [{icon, title, text}, ...]} (Feature-Karten im Raster; icon = EIN Emoji, title = kurze Ueberschrift, text = 1-2 Saetze. Desktop mehrspaltig, mobil untereinander. Ideal fuer "Vorteile in Kacheln", "So funktioniert es", "Features".)
 - split: {media_type: "image|video", image_prompt, image_src, image_alt, video_src, preview_src, headline, items: ["...", ...], cta_text, cta_url, reverse: true|false} (ZWEISPALTIG: Medium links, Aufzaehlung rechts, optional CTA darunter; mobil untereinander. reverse:true = Medium rechts.)
 - image: {prompt, src, alt} (eigenstaendiges Bild im Seitenfluss; prompt = deutsche Bildbeschreibung, wird per KI generiert)
 - video: {src, preview_src, reveal_at}
@@ -106,7 +108,8 @@ SPEC;
             . "nutze hero.image_prompt. Ohne Bild-Wunsch: KEIN Bild erfinden, vorhandene Bilder "
             . "nur entfernen wenn verlangt. KEINE Bild-URLs erfinden.\n"
             . "6. Medium (Bild/Video) NEBEN einer Aufzaehlung -> split-Block. Bilder per KI "
-            . "-> image_prompt setzen.\n"
+            . "-> image_prompt setzen. Fuer Vorteile/Features als Kacheln (3er-Raster) -> cards-Block "
+            . "mit items:[{icon,title,text}] (icon = ein Emoji).\n"
             . "7. Keine URLs erfinden. Emotionale, klare deutsche Texte (Du-Form).\n"
             . "Antworte AUSSCHLIESSLICH mit validem JSON, ohne Markdown:\n"
             . '{"blocks":[{"type":"...","props":{...}}, ...]}';
