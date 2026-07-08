@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — BookingController v1.1 (Calendly-Clone)
+ * glulando.de — BookingController v1.2 (Calendly-Clone)
+ * v1.2: Phase 2 — E-Mail-Hooks via BookingMailService (Gast-Bestaetigung,
+ *       Host-Benachrichtigung, Storno-Mails). Fail-safe: Mails brechen
+ *       Buchung/Storno nie ab.
  * v1.1: Unicode-Escapes in Double-Quotes (Umlaute in Fehlermeldungen).
  *
  * Admin (Auth, /api/v1/admin/booking/*):
@@ -25,6 +28,7 @@ namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
+use Glulando\Services\BookingMailService;
 
 class BookingController
 {
@@ -67,6 +71,11 @@ class BookingController
             "SELECT * FROM booking_event_types WHERE slug = ? AND webapp_id = ? AND is_active = 1 LIMIT 1",
             [$slug, $wid]
         );
+    }
+
+    private function notify(callable $fn): void
+    {
+        try { $fn(new BookingMailService()); } catch (\Throwable $e) { error_log('Booking notify: ' . $e->getMessage()); }
     }
 
     /* ─────────── Admin ─────────── */
@@ -193,10 +202,20 @@ class BookingController
     {
         if (!$ctx = $this->adminCtx()) return;
         $id = (int)($params['id'] ?? 0);
+        $appt = $this->db->queryOne(
+            "SELECT a.*, et.title, et.duration_min, et.user_id, et.location_value
+             FROM booking_appointments a JOIN booking_event_types et ON et.id = a.event_type_id
+             WHERE a.id=? AND a.webapp_id=? AND a.status='confirmed' LIMIT 1",
+            [$id, $ctx['wid']]
+        );
         $this->db->execute(
             "UPDATE booking_appointments SET status='cancelled' WHERE id=? AND webapp_id=?",
             [$id, $ctx['wid']]
         );
+        if ($appt) {
+            $a = (array)$appt;
+            $this->notify(fn(BookingMailService $m) => $m->onHostCancelled($appt, $a));
+        }
         Response::success(['cancelled' => true]);
     }
 
@@ -305,15 +324,27 @@ class BookingController
         }
         $token = bin2hex(random_bytes(16));
 
+        $appt = [
+            'guest_name' => mb_substr($name, 0, 120),
+            'guest_email' => mb_substr($email, 0, 190),
+            'guest_phone' => mb_substr(trim((string)($b['phone'] ?? '')), 0, 60),
+            'guest_note' => mb_substr(trim((string)($b['note'] ?? '')), 0, 1000),
+            'starts_at' => $start->format('Y-m-d H:i:s'),
+            'ends_at' => $end->format('Y-m-d H:i:s'),
+            'meet_url' => $meetUrl,
+            'cancel_token' => $token,
+        ];
+
         $this->db->execute(
             "INSERT INTO booking_appointments
              (webapp_id,event_type_id,starts_at,ends_at,guest_name,guest_email,guest_phone,guest_note,meet_url,cancel_token)
              VALUES (?,?,?,?,?,?,?,?,?,?)",
-            [$wid, (int)$et->id, $start->format('Y-m-d H:i:s'), $end->format('Y-m-d H:i:s'),
-             mb_substr($name, 0, 120), mb_substr($email, 0, 190),
-             mb_substr(trim((string)($b['phone'] ?? '')), 0, 60),
-             mb_substr(trim((string)($b['note'] ?? '')), 0, 1000), $meetUrl, $token]
+            [$wid, (int)$et->id, $appt['starts_at'], $appt['ends_at'], $appt['guest_name'], $appt['guest_email'],
+             $appt['guest_phone'], $appt['guest_note'], $meetUrl, $token]
         );
+
+        // v1.2: Bestaetigungs-Mail an Gast + Benachrichtigung an Host (fail-safe)
+        $this->notify(fn(BookingMailService $m) => $m->onBooked($et, $appt));
 
         Response::success([
             'booked' => true, 'starts_at' => $start->format('Y-m-d H:i'), 'ends_at' => $end->format('Y-m-d H:i'),
@@ -329,10 +360,18 @@ class BookingController
         $token = (string)($params['token'] ?? '');
         $ok = false;
         if (preg_match('/^[a-f0-9]{32}$/', $token)) {
-            $row = $this->db->queryOne("SELECT id FROM booking_appointments WHERE cancel_token=? AND status='confirmed'", [$token]);
+            $row = $this->db->queryOne(
+                "SELECT a.*, et.title, et.duration_min, et.user_id, et.location_value
+                 FROM booking_appointments a JOIN booking_event_types et ON et.id = a.event_type_id
+                 WHERE a.cancel_token=? AND a.status='confirmed' LIMIT 1",
+                [$token]
+            );
             if ($row) {
                 $this->db->execute("UPDATE booking_appointments SET status='cancelled' WHERE id=?", [(int)$row->id]);
                 $ok = true;
+                // v1.2: Host informieren (fail-safe)
+                $a = (array)$row;
+                $this->notify(fn(BookingMailService $m) => $m->onGuestCancelled($row, $a));
             }
         }
         header('Content-Type: text/html; charset=utf-8');
