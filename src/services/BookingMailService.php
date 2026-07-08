@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — BookingMailService v1.0 (Phase 2 Terminbuchung)
+ * glulando.de — BookingMailService v1.1 (Phase 2 Terminbuchung)
+ * v1.1: + Antworten auf Custom-Fragen (answers_json) in der Host-Mail.
  * Transaktionale Mails via MailService (Mailjet):
  *  - Gast: Bestaetigung (Meet-Link, Google-Kalender-Link, Storno-Link)
  *  - Host (Admin/Ersteller des Termin-Typs): Neue Buchung / Gast hat storniert
@@ -96,6 +97,7 @@ class BookingMailService
               . $this->esc($a['guest_email'])
               . (!empty($a['guest_phone']) ? " \u{00B7} " . $this->esc($a['guest_phone']) : '') . "</p>"
               . (!empty($a['guest_note']) ? "<p><strong>Notiz:</strong> " . $this->esc($a['guest_note']) . "</p>" : '')
+              . $this->answersBlock($a)
               . ($isNew ? $this->meetBlock($a) : '');
         $this->mail->send($host->email, $host->name ?? 'Admin', $subject, $this->wrap($isNew ? 'Neue Buchung' : 'Buchung storniert', $body));
     }
@@ -108,6 +110,21 @@ class BookingMailService
              . "<strong>" . $this->esc($et->title) . "</strong><br>"
              . "\u{1F5D3} " . $this->fmt($a['starts_at']) . " Uhr \u{00B7} " . (int)$et->duration_min . " Min. (Europe/Berlin)"
              . "</div>";
+    }
+
+    /** v1.1: Antworten auf Custom-Fragen (answers_json: [{label,answer}]) */
+    private function answersBlock(array $a): string
+    {
+        $answers = json_decode((string)($a['answers_json'] ?? ''), true);
+        if (!is_array($answers) || !$answers) return '';
+        $html = "<div style='background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 16px;margin:12px 0;font-size:13.5px;'>"
+              . "<strong style='color:#1e293b;'>Antworten:</strong>";
+        foreach ($answers as $qa) {
+            if (!is_array($qa)) continue;
+            $html .= "<div style='margin-top:8px;color:#64748b;'>" . $this->esc((string)($qa['label'] ?? '')) . "</div>"
+                   . "<div style='color:#1e293b;'>" . $this->esc((string)($qa['answer'] ?? '')) . "</div>";
+        }
+        return $html . "</div>";
     }
 
     private function meetBlock(array $a): string
