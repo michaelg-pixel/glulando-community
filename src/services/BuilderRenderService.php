@@ -1,7 +1,10 @@
 <?php
 /**
- * glulando.de — BuilderRenderService v2.7 (08.07.2026)
+ * glulando.de — BuilderRenderService v2.8 (08.07.2026)
  *
+ * v2.8: cards-Block — 2-4 Feature-Cards (Emoji|Titel|Text) fuer variantenreicheres
+ *       Desktop-Layout (Grid 2/3/4 Spalten, mobil gestapelt). Additiv, kein
+ *       Eingriff in bestehende Bloecke.
  * v2.7: DESIGN-OVERHAUL (nur CSS, HTML/JS/KI unveraendert) — behebt
  *       "Design/Layout sieht billig aus". (1) Reichere, modernere
  *       Seiten-Hintergruende in bgCss() (Radial-Glow + tiefere Verlaeufe
@@ -174,6 +177,7 @@ class BuilderRenderService
             'hero'        => $this->hero($p),
             'text'        => '<section class="gl-bp-s"><div class="gl-bp-text">' . nl2br($this->e($p['content'] ?? '')) . '</div></section>',
             'bullets'     => $this->bullets($p),
+            'cards'       => $this->cards($p),
             'split'       => $this->split($p),
             'image'       => $this->image($p),
             'video'       => $this->video($p),
@@ -203,6 +207,37 @@ class BuilderRenderService
                 . '" data-gl-cta>' . $this->e($p['cta_text']) . '</a>';
         }
         return $h . ($has ? '</div>' : '') . '</section>';
+    }
+
+    /** v2.8: Feature-Cards — 2-4 Karten (Emoji|Titel|Text) im Desktop-Grid. */
+    private function cards(array $p): string
+    {
+        $items = is_array($p['items'] ?? null) ? $p['items'] : [];
+        $cards = [];
+        foreach (array_slice($items, 0, 8) as $it) {
+            if (!is_array($it)) continue;
+            $icon = trim((string)($it['icon'] ?? ''));
+            $ttl  = trim((string)($it['title'] ?? ''));
+            $txt  = trim((string)($it['text'] ?? ''));
+            if ($ttl === '' && $txt === '' && $icon === '') continue;
+            $cards[] = '<div class="gl-bp-card-item">'
+                . ($icon !== '' ? '<div class="gl-bp-card-ic">' . $this->e($icon) . '</div>' : '')
+                . ($ttl !== '' ? '<h3 class="gl-bp-card-t">' . $this->e($ttl) . '</h3>' : '')
+                . ($txt !== '' ? '<p class="gl-bp-card-x">' . nl2br($this->e($txt)) . '</p>' : '')
+                . '</div>';
+        }
+        if (!$cards) return '';
+
+        $cols = (int)($p['columns'] ?? 3);
+        if ($cols < 2 || $cols > 4) $cols = 3;
+        $cols = min($cols, count($cards));
+
+        $head = '';
+        if (!empty($p['headline'])) {
+            $head = '<h2 class="gl-bp-cards-h">' . $this->e($p['headline']) . '</h2>';
+        }
+        return '<section class="gl-bp-s gl-bp-center">' . $head
+            . '<div class="gl-bp-cards" data-cols="' . $cols . '">' . implode('', $cards) . '</div></section>';
     }
 
     private function split(array $p): string
@@ -528,6 +563,16 @@ class BuilderRenderService
             . '.gl-bp-bullets{list-style:none}'
             . '.gl-bp-bullets li{display:flex;gap:12px;align-items:flex-start;font-size:17px;padding:8px 0}'
             . '.gl-bp-check{color:' . $c . ';font-weight:800;flex-shrink:0}'
+            . '.gl-bp-cards-h{font-size:clamp(23px,5vw,32px);font-weight:800;letter-spacing:-.01em;margin-bottom:22px}'
+            . '.gl-bp-cards{display:grid;grid-template-columns:1fr;gap:16px;text-align:left}'
+            . '.gl-bp-card-item{background:#fff;border:1px solid #e2e8f0;border-radius:18px;padding:26px 22px;box-shadow:0 6px 20px rgba(15,23,42,.06);transition:transform .2s,box-shadow .2s}'
+            . '.gl-bp-card-item:hover{transform:translateY(-3px);box-shadow:0 14px 34px rgba(15,23,42,.1)}'
+            . '.gl-bp-card-ic{font-size:34px;line-height:1;margin-bottom:14px}'
+            . '.gl-bp-card-t{font-size:19px;font-weight:800;letter-spacing:-.01em;margin-bottom:8px;color:#0f172a}'
+            . '.gl-bp-card-x{font-size:15px;line-height:1.6;color:#475569}'
+            . '.gl-bp-dark .gl-bp-card-item{background:#1e293b;border-color:#334155}'
+            . '.gl-bp-dark .gl-bp-card-t{color:#f1f5f9}'
+            . '.gl-bp-dark .gl-bp-card-x{color:#cbd5e1}'
             . '.gl-bp-img{width:100%;border-radius:16px;display:block;box-shadow:0 12px 34px rgba(15,23,42,.12)}'
             . '.gl-bp-split{display:flex;flex-direction:column;gap:22px;align-items:center}'
             . '.gl-bp-split-m{width:100%}'
@@ -607,6 +652,9 @@ class BuilderRenderService
             . '.gl-bp-split{flex-direction:row;align-items:center;gap:40px}'
             . '.gl-bp-split-m,.gl-bp-split-c{width:50%}'
             . '.gl-bp-split-rev{flex-direction:row-reverse}'
+            . '.gl-bp-cards[data-cols="2"]{grid-template-columns:repeat(2,1fr)}'
+            . '.gl-bp-cards[data-cols="3"]{grid-template-columns:repeat(3,1fr)}'
+            . '.gl-bp-cards[data-cols="4"]{grid-template-columns:repeat(2,1fr)}'
             . '}'
             . '@media(min-width:960px){'
             . '.gl-bp-main{max-width:1040px}'
@@ -628,6 +676,9 @@ class BuilderRenderService
             . '.gl-bp-s>.gl-bp-vwrap{max-width:900px;margin:0 auto}'
             . '.gl-bp-s>.gl-bp-video{max-width:900px;margin:0 auto}'
             . '.gl-bp-split{gap:56px}'
+            . '.gl-bp-cards{max-width:1040px;margin:0 auto;gap:22px}'
+            . '.gl-bp-cards[data-cols="4"]{grid-template-columns:repeat(4,1fr)}'
+            . '.gl-bp-cards-h{max-width:820px;margin-left:auto;margin-right:auto}'
             . '}'
             // --- v2.6: Desktop-Feinschliff (nur CSS, additiv) ---
             . '@media(min-width:960px){'
