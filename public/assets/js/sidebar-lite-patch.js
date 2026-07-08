@@ -1,9 +1,7 @@
 /**
- * glulando — Sidebar Lite Patch v2.20 (08.07.2026)
- * v2.20: + Admin-Link "Webinare" (/admin/webinars) nach "Termine". Dieser Patch
- *        baut die .sidebar-nav komplett neu (last-write-wins), daher MUSS der
- *        Link hier stehen. Seite: admin-webinars.js (Evergreen-Webinare pro
- *        Tenant). Hash-Praefix v219->v220 fuer sauberen Rebuild.
+ * glulando — Sidebar Lite Patch v2.21 (08.07.2026)
+ * v2.21: REVERT Admin-Link "Webinare" wieder entfernt (Webinar-Funktion bleibt
+ *        SuperAdmin-only). Hash-Praefix v220->v221 fuer sauberen Rebuild.
  * v2.19: + Admin-Link "Termine" (/admin/booking, Calendly-Clone). Dieser Patch
  *        baut die .sidebar-nav komplett neu (last-write-wins ueber app.js +
  *        admin-booking.js Interval), daher MUSS der Link hier stehen, sonst
@@ -125,7 +123,6 @@
                 (showCourses ? lnkEmoji('/admin/courses', '\u{1F3AC}', 'Videokurse') : '') +
                 lnkEmoji('/admin/knowledge', '\u{1F9E0}', 'KI-Wissensbasis') +
                 lnk('/admin/booking', 'calendar', 'Termine') +
-                lnkEmoji('/admin/webinars', '\u{1F3A5}', 'Webinare') +
                 lnk('/admin/push', 'bell', 'Push-Nachrichten') +
                 lnk('/admin/gamification', 'star', 'Punkte & Rewards') +
                 lnk('/admin/branding', 'target', 'Branding') +
@@ -176,7 +173,7 @@
         if (!nav) return;
         var html = buildHtml();
         if (!html) return;
-        var hash = 'v220_' + (COURSES_ACCESS === true ? 'c1' : 'c0') + '_' + html.length;
+        var hash = 'v221_' + (COURSES_ACCESS === true ? 'c1' : 'c0') + '_' + html.length;
         if (BUILT_HASH === hash && nav.getAttribute(BUILT_FLAG) === '1') {
             cleanupMemberLeaks();
             return;
@@ -265,5 +262,5 @@
         setTimeout(rebuildSidebar, 50);
     });
 
-    console.log('[Sidebar-Lite] v2.20 \u2014 + Webinare (Admin)');
+    console.log('[Sidebar-Lite] v2.21 \u2014 Webinare-Link entfernt (SuperAdmin-only)');
 })();
