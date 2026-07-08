@@ -1,5 +1,6 @@
 /**
- * booking-public.js v1.0 — Public Buchungswidget für /termin/{slug}
+ * booking-public.js v1.1 — Public Buchungswidget für /termin/{slug}
+ * v1.1: ICS-Timestamp korrigiert (YYYYMMDDTHHMMSS) + Back-Guard bei leerem Cache.
  * Standalone (kein SPA). Kalender → Slots → Formular → Bestätigung + Meet-Link + ICS.
  */
 (function () {
@@ -11,7 +12,7 @@
   var head = document.getElementById('bk-head');
 
   var cfg = null;
-  var cache = {};            // "YYYY-MM" -> {days:{date:[times]}}
+  var cache = {};            // "YYYY-MM" -> {date:[times]}
   var cur = new Date();      // angezeigter Monat
   cur.setDate(1);
   var minMonth = new Date(); minMonth.setDate(1);
@@ -111,7 +112,11 @@
       '<label class="bk-lbl">Worum geht es? (optional)</label><textarea class="bk-in" id="bk-note" rows="3"></textarea>' +
       '<button class="bk-btn" id="bk-go">Termin best\u00e4tigen</button>' +
       '<div class="bk-err" id="bk-err"></div>';
-    document.getElementById('bk-b2').onclick = function () { renderSlots(cache[sel.date.slice(0, 7)][sel.date]); };
+    document.getElementById('bk-b2').onclick = function () {
+      var mo = cache[sel.date.slice(0, 7)];
+      if (mo && mo[sel.date] && mo[sel.date].length) renderSlots(mo[sel.date]);
+      else renderCalendar();
+    };
     document.getElementById('bk-go').onclick = submit;
   }
 
@@ -143,13 +148,17 @@
       .catch(function () { btn.disabled = false; btn.textContent = 'Termin best\u00e4tigen'; err.textContent = 'Netzwerkfehler.'; });
   }
 
+  /** 'YYYY-MM-DD HH:MM' -> 'YYYYMMDDTHHMM00' */
+  function icsTs(v) {
+    return v.slice(0, 10).replace(/-/g, '') + 'T' + v.slice(11, 16).replace(':', '') + '00';
+  }
+
   function icsHref(d) {
-    var s = d.starts_at.replace(/[-: ]/g, '').slice(0, 13) + '00';
-    var e = d.ends_at.replace(/[-: ]/g, '').slice(0, 13) + '00';
     var loc = d.meet_url || d.location_value || '';
     var ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//glulando//booking//DE', 'BEGIN:VEVENT',
       'UID:' + (d.cancel_token || Date.now()) + '@glulando',
-      'DTSTART;TZID=Europe/Berlin:' + s, 'DTEND;TZID=Europe/Berlin:' + e,
+      'DTSTART;TZID=Europe/Berlin:' + icsTs(d.starts_at),
+      'DTEND;TZID=Europe/Berlin:' + icsTs(d.ends_at),
       'SUMMARY:' + String(d.title || 'Termin').replace(/[\n,;]/g, ' '),
       loc ? 'LOCATION:' + loc.replace(/[\n,;]/g, ' ') : '',
       d.meet_url ? 'DESCRIPTION:Meeting-Link: ' + d.meet_url : '',
