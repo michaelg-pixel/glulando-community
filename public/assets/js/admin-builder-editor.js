@@ -1,7 +1,10 @@
 /**
- * glulando — Admin Builder Editor v2.0 (03.07.2026)
+ * glulando — Admin Builder Editor v2.1 (08.07.2026)
  *
  * Block-Editor (KI Page/Funnel Builder). Route: /admin/builder-editor?id=X
+ * v2.1: cards-Block — 2-4 Feature-Karten (Emoji | Titel | Text). Desktop
+ *       mehrspaltiges Raster, mobil untereinander. items als Objektliste
+ *       {icon,title,text} (analog faq). Renderer v2.8.
  * v2.0: split-Block — zweispaltiges Layout (Media links, Aufzählung rechts,
  *       optional CTA). Desktop 2-spaltig, mobil untereinander. Media = Bild
  *       ODER Video (Feld media_type). hero: preheadline ergänzt.
@@ -32,6 +35,7 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
         hero:        { l: 'Hero', i: '🏆', f: [['preheadline','Pre-Headline (kleine Zeile über der Headline, optional)','t'],['headline','Headline','t'],['subheadline','Unterzeile','t'],['cta_text','Button-Text','t'],['cta_url','Button-Link','t'],['image_prompt','KI-Hintergrundbild (Beschreibung, optional)','t'],['image','Hintergrund-Bild-URL (wird von KI gefüllt)','t']] },
         text:        { l: 'Text', i: '📝', f: [['content','Inhalt','a']] },
         bullets:     { l: 'Vorteile', i: '✅', f: [['items','Punkte (einer pro Zeile)','l']] },
+        cards:       { l: 'Karten', i: '🗂️', f: [['headline','Überschrift (optional)','t'],['columns','Spalten (2, 3 oder 4)','t'],['items','Karten — je Zeile: Emoji | Titel | Text','l']] },
         split:       { l: 'Bild/Video + Liste', i: '↔️', f: [['media_type','Medium links','s',MEDIA_TYPES],['image_src','Bild-URL (bei Medium „Bild“ — von KI gefüllt oder eigene URL)','t'],['image_prompt','KI-Bildbeschreibung (bei Medium „Bild“, Bild wird generiert)','t'],['image_alt','Bild-Beschreibung (alt, optional)','t'],['video_src','Video-URL (bei Medium „Video“ — YouTube / Vimeo / Bunny / Wistia / MP4)','t'],['preview_src','Video-Vorschau-Loop (kurzes MP4, optional)','t'],['headline','Überschrift rechts (optional)','t'],['items','Aufzählung rechts (einer pro Zeile)','l'],['cta_text','Button-Text (optional)','t'],['cta_url','Button-Link','t'],['reverse','Medium rechts statt links? (ja/nein)','t']] },
         image:       { l: 'Bild', i: '🖼️', f: [['prompt','KI-Bildbeschreibung (Bild wird generiert)','t'],['src','Bild-URL (wird von KI gefüllt)','t'],['alt','Beschreibung','t']] },
         video:       { l: 'Video', i: '🎬', f: [['src','Video-URL (YouTube / Vimeo / Bunny / Wistia / MP4)','t'],['preview_src','Vorschau-Loop (kurzes MP4, läuft stumm in Schleife mit Play-Button — optional)','t'],['reveal_at','⏱ Delayed Reveal — Blöcke unter dem Video erst einblenden ab Video-Zeitpunkt (Min : Sek, leer = sofort sichtbar)','tm']] },
@@ -75,7 +79,7 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
     const preview = (b) => {
         const p = b.props || {};
         const t = p.headline || p.content || p.quote || p.price || p.label || p.bg || p.prompt || p.src ||
-            (Array.isArray(p.items) ? p.items.slice(0, 2).map(x => typeof x === 'string' ? x : (x.q || '')).join(' · ') : '');
+            (Array.isArray(p.items) ? p.items.slice(0, 2).map(x => typeof x === 'string' ? x : (x.title || x.q || '')).join(' · ') : '');
         return H.esc(String(t || '').slice(0, 80));
     };
 
@@ -345,6 +349,7 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
                 if (t === 'design') blocks.unshift({ type: t, props: { bg: 'gradient', animate: 'ja' } });
                 else if (t === 'countdown') blocks.push({ type: t, props: { mode: 'fixed' } });
                 else if (t === 'split') blocks.push({ type: t, props: { media_type: 'image' } });
+                else if (t === 'cards') blocks.push({ type: t, props: { columns: '3' } });
                 else blocks.push({ type: t, props: {} });
                 dirty = true; close(); render();
                 if ((DEFS[t].f || []).length) editBlock(t === 'design' ? 0 : blocks.length - 1);
@@ -359,6 +364,7 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
         const val = (k, ty) => {
             if (ty !== 'l') return H.esc(String(p[k] ?? ''));
             const items = Array.isArray(p[k]) ? p[k] : [];
+            if (b.type === 'cards') return H.esc(items.map(x => typeof x === 'string' ? x : `${x.icon || ''} | ${x.title || ''} | ${x.text || ''}`).join('\n'));
             return H.esc(items.map(x => typeof x === 'string' ? x : `${x.q || ''} | ${x.a || ''}`).join('\n'));
         };
         const field = ([k, label, ty, opts]) => {
@@ -398,6 +404,8 @@ Router.add('/admin/builder-editor', async function PageAdminBuilderEditor(_, el)
                         const lines = v.split('\n').map(x => x.trim()).filter(Boolean);
                         np[k] = b.type === 'faq'
                             ? lines.map(x => { const [q, ...a] = x.split('|'); return { q: (q || '').trim(), a: a.join('|').trim() }; })
+                            : b.type === 'cards'
+                            ? lines.map(x => { const [ic, ti, ...tx] = x.split('|'); return { icon: (ic || '').trim(), title: (ti || '').trim(), text: tx.join('|').trim() }; })
                             : lines;
                     } else np[k] = v;
                 });
