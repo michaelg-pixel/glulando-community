@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — BookingController v1.0 (Calendly-Clone)
+ * glulando.de — BookingController v1.1 (Calendly-Clone)
+ * v1.1: Unicode-Escapes in Double-Quotes (Umlaute in Fehlermeldungen).
  *
  * Admin (Auth, /api/v1/admin/booking/*):
  *   GET    /event-types            adminList
@@ -278,8 +279,8 @@ class BookingController
         $email = trim((string)($b['email'] ?? ''));
         $date = (string)($b['date'] ?? '');
         $time = (string)($b['time'] ?? '');
-        if ($name === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) { Response::error('Name und g\u{00FC}ltige E-Mail erforderlich.', 422); return; }
-        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) || !preg_match('/^\d{2}:\d{2}$/', $time)) { Response::error('Ung\u{00FC}ltiger Termin.', 422); return; }
+        if ($name === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) { Response::error("Name und g\u{00FC}ltige E-Mail erforderlich.", 422); return; }
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) || !preg_match('/^\d{2}:\d{2}$/', $time)) { Response::error("Ung\u{00FC}ltiger Termin.", 422); return; }
 
         $tz = new \DateTimeZone('Europe/Berlin');
         $start = new \DateTime("$date $time:00", $tz);
@@ -294,7 +295,7 @@ class BookingController
              AND starts_at < ? AND ends_at > ? LIMIT 1",
             [(int)$et->id, $end->format('Y-m-d H:i:s'), $start->format('Y-m-d H:i:s')]
         );
-        if ($clash) { Response::error('Dieser Slot wurde gerade vergeben. Bitte anderen Slot w\u{00E4}hlen.', 409); return; }
+        if ($clash) { Response::error("Dieser Slot wurde gerade vergeben. Bitte anderen Slot w\u{00E4}hlen.", 409); return; }
 
         $meetUrl = null;
         if ($et->location_type === 'jitsi') {
