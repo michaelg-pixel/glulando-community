@@ -1,8 +1,9 @@
 /**
- * booking-public.js v1.2 — Public Buchungswidget für /termin/{slug}
- * v1.2: FIX Layout — falls #bk-app selbst .bk-skel trägt (alte/gecachte Shell),
- *       Klasse entfernen, sonst bleibt fixe 220px-Höhe + Shimmer -> Overflow.
- * v1.1: ICS-Timestamp korrigiert (YYYYMMDDTHHMMSS) + Back-Guard bei leerem Cache.
+ * booking-public.js v1.3 — Public Buchungswidget für /termin/{slug}
+ * v1.3: + Custom-Fragen (text | radio | multi) im Buchungsformular,
+ *       Pflichtfragen-Validierung, Antworten werden mitgesendet (answers[]).
+ * v1.2: FIX Layout — .bk-skel-Klasse von #bk-app entfernen (Overflow).
+ * v1.1: ICS-Timestamp korrigiert + Back-Guard bei leerem Cache.
  * Standalone (kein SPA). Kalender → Slots → Formular → Bestätigung + Meet-Link + ICS.
  */
 (function () {
@@ -105,6 +106,50 @@
     });
   }
 
+  /** v1.3: HTML für Custom-Fragen (Index i = Position im questions-Array) */
+  function questionsHtml() {
+    var qs = (cfg.event_type && cfg.event_type.questions) || [];
+    return qs.map(function (q, i) {
+      var req = q.required ? ' *' : '';
+      var h = '<label class="bk-lbl">' + esc(q.label) + req + '</label>';
+      if (q.type === 'radio' || q.type === 'multi') {
+        var t = q.type === 'radio' ? 'radio' : 'checkbox';
+        h += '<div class="bk-qgrp" data-i="' + i + '" data-type="' + q.type + '" style="display:flex;flex-direction:column;gap:6px;margin-bottom:4px">';
+        (q.options || []).forEach(function (o) {
+          h += '<label style="display:flex;align-items:center;gap:9px;font-size:14.5px;padding:10px 12px;border:1px solid #e2e8f0;border-radius:10px;cursor:pointer">' +
+            '<input type="' + t + '" name="bkq' + i + '" value="' + esc(o) + '" style="width:18px;height:18px;accent-color:var(--p);flex-shrink:0">' +
+            '<span>' + esc(o) + '</span></label>';
+        });
+        h += '</div>';
+      } else {
+        h += '<input class="bk-in bk-qtext" data-i="' + i + '">';
+      }
+      return h;
+    }).join('');
+  }
+
+  /** v1.3: Antworten einsammeln; null bei fehlender Pflichtantwort */
+  function collectAnswers() {
+    var qs = (cfg.event_type && cfg.event_type.questions) || [];
+    var answers = [];
+    for (var i = 0; i < qs.length; i++) {
+      var q = qs[i], val;
+      if (q.type === 'radio') {
+        var r = app.querySelector('input[name="bkq' + i + '"]:checked');
+        val = r ? r.value : '';
+      } else if (q.type === 'multi') {
+        val = [].slice.call(app.querySelectorAll('input[name="bkq' + i + '"]:checked')).map(function (c) { return c.value; });
+        if (q.required && !val.length) return null;
+      } else {
+        var inp = app.querySelector('.bk-qtext[data-i="' + i + '"]');
+        val = inp ? inp.value.trim() : '';
+      }
+      if (q.required && q.type !== 'multi' && !val) return null;
+      answers.push(val);
+    }
+    return answers;
+  }
+
   function renderForm() {
     app.innerHTML =
       '<button class="bk-back" id="bk-b2">&#8249; Zur\u00fcck</button>' +
@@ -112,6 +157,7 @@
       '<label class="bk-lbl">Name *</label><input class="bk-in" id="bk-name" autocomplete="name">' +
       '<label class="bk-lbl">E-Mail *</label><input class="bk-in" id="bk-email" type="email" autocomplete="email" inputmode="email">' +
       '<label class="bk-lbl">Telefon (optional)</label><input class="bk-in" id="bk-phone" type="tel" autocomplete="tel" inputmode="tel">' +
+      questionsHtml() +
       '<label class="bk-lbl">Worum geht es? (optional)</label><textarea class="bk-in" id="bk-note" rows="3"></textarea>' +
       '<button class="bk-btn" id="bk-go">Termin best\u00e4tigen</button>' +
       '<div class="bk-err" id="bk-err"></div>';
@@ -128,6 +174,8 @@
     var email = document.getElementById('bk-email').value.trim();
     var err = document.getElementById('bk-err');
     if (!name || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { err.textContent = 'Bitte Name und g\u00fcltige E-Mail angeben.'; return; }
+    var answers = collectAnswers();
+    if (answers === null) { err.textContent = 'Bitte alle Pflichtfragen (*) beantworten.'; return; }
     var btn = document.getElementById('bk-go');
     btn.disabled = true; btn.textContent = 'Wird gebucht\u2026';
     fetch('/api/v1/booking/public/' + encodeURIComponent(slug) + '/book', {
@@ -136,7 +184,8 @@
       body: JSON.stringify({
         date: sel.date, time: sel.time, name: name, email: email,
         phone: document.getElementById('bk-phone').value.trim(),
-        note: document.getElementById('bk-note').value.trim()
+        note: document.getElementById('bk-note').value.trim(),
+        answers: answers
       })
     }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
       .then(function (res) {
