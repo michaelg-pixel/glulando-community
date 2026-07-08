@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Application Entry Point v3.42
+ * glulando.de — Application Entry Point v3.43
+ * v3.43 08.07.2026: + Public Dispatch fuer /termin/{slug} (Terminbuchung /
+ *         Calendly-Clone, routes-booking.php). Vorher fiel /termin/... in
+ *         den SPA-Fallback (app.php) -> Fehlerseite. Storno-Link laeuft
+ *         bereits ueber /api/v1/booking/cancel/{token} (API-Dispatch).
  * v3.42 02.07.2026: /p/{slug} rendert jetzt auch builder_pages (KI Page-
  *         Builder). Fallback-Reihenfolge im bestehenden /p/-Block:
  *         1) landing_pages (legacy) 2) builder_pages via
@@ -624,6 +628,14 @@ if (preg_match('#^/plugin/danke/[a-z0-9][a-z0-9\-_]*$#i', $requestPath)) {
 // v3.25: Public Resource-Vorschau (PDF/HTML, is_public=1).
 // Ohne diesen Block faellt /resources/{id} in den SPA-Fallback (rote 404).
 if (preg_match('#^/resources/[0-9]+$#', $requestPath)) {
+    $router->dispatch($method, $uri); exit;
+}
+
+// v3.43: Public Buchungsseite /termin/{slug} (Terminbuchung / Calendly-Clone).
+// Route ist in routes-booking.php registriert; ohne diesen Block fiel
+// /termin/... in den SPA-Fallback (app.php) -> Fehlerseite. webapp_id ist
+// nach Tenant-Resolution gesetzt (Subdomain-basiert).
+if (preg_match('#^/termin/[a-z0-9][a-z0-9\-]*$#i', $requestPath)) {
     $router->dispatch($method, $uri); exit;
 }
 
