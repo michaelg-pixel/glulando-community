@@ -1,15 +1,14 @@
 <?php
 /**
- * routes-booking.php — Terminbuchung (Calendly-Clone) v1.1
- * v1.1: FIX Layout — #bk-app trug selbst .bk-skel (fixe 220px Hoehe +
- *       Shimmer-Hintergrund blieben nach Render) -> Kalender lief ueber
- *       die Card hinaus. Skeleton jetzt als INNERES Element; JS-Cache-Bust v=2.
+ * routes-booking.php — Terminbuchung (Calendly-Clone) v1.2
+ * v1.2: JS-Cache-Bust v=3 (booking-public v1.3: Custom-Fragen im Formular).
+ * v1.1: FIX Layout — Skeleton als inneres Element statt Klasse auf #bk-app.
  *
  * Public:
  *   GET  /termin/{slug}                          — Buchungsseite (HTML-Shell, mobil-first)
- *   GET  /api/v1/booking/public/{slug}           — Konfig
+ *   GET  /api/v1/booking/public/{slug}           — Konfig (inkl. questions)
  *   GET  /api/v1/booking/public/{slug}/slots     — freie Slots (?month=YYYY-MM)
- *   POST /api/v1/booking/public/{slug}/book      — buchen
+ *   POST /api/v1/booking/public/{slug}/book      — buchen (inkl. answers[])
  *   GET  /api/v1/booking/cancel/{token}          — Gast-Storno
  *
  * Admin (Auth):
@@ -71,7 +70,7 @@ return function ($router) {
            . '<div class="bk-card"><div id="bk-app"><div class="bk-skel"></div></div></div>'
            . '<div class="bk-foot">Powered by glulando</div>'
            . '</div>'
-           . '<script src="/assets/js/booking-public.js?v=2"></script>'
+           . '<script src="/assets/js/booking-public.js?v=3"></script>'
            . '</body></html>';
     });
 
