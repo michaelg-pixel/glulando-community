@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Cron: Hourly v2.1
+ * glulando.de — Cron: Hourly v2.2
+ * v2.2 (08.07.2026): + Booking-Reminder (24h-Erinnerung Terminbuchung)
  * v2.1 (20.05.2026): + WP-Plugin Onboarding Mails (Day 1/3/7/14)
  * v2.0: + Archive-Countdown-Runner
  * v1.9: + Space Auto-Post
@@ -61,3 +62,7 @@ runArchiveCountdown();
 // v2.1: WP-Plugin Onboarding-Mails (Day 1/3/7/14)
 require_once __DIR__ . '/../src/cron/wp-plugin-onboarding-runner.php';
 runWpPluginOnboarding();
+
+// v2.2: Booking 24h-Reminder (Terminbuchung)
+require_once __DIR__ . '/../src/cron/booking-reminder-runner.php';
+runBookingReminders();
