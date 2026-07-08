@@ -1,8 +1,9 @@
 /**
- * admin-booking.js v1.1 — Terminbuchung (Calendly-Clone) Admin-UI
- * v1.1: DELETE via raw fetch (API.delete nicht garantiert), Modal auf Desktop zentriert.
- * /admin/booking: Termin-Typen (CRUD + Verfügbarkeit + Link) & Buchungen.
- * Sidebar-Eintrag "Termine" via Interval-Patch (Pattern: sidebar-gamification-section.js).
+ * admin-booking.js v1.2 — Terminbuchung (Calendly-Clone) Admin-UI
+ * v1.2: + Fragen-Editor pro Termin-Typ (Textfrage | Einzelauswahl | Mehrfachauswahl,
+ *       Pflicht-Toggle, Optionen 1/Zeile) + Antworten in der Buchungsliste.
+ * v1.1: DELETE via raw fetch, Modal desktop-zentriert.
+ * /admin/booking: Termin-Typen (CRUD + Verfügbarkeit + Fragen + Link) & Buchungen.
  */
 (function () {
 'use strict';
@@ -11,6 +12,7 @@ if (typeof Router === 'undefined') return;
 var BASE = '/admin/booking';
 var DAYS = [['1','Mo'],['2','Di'],['3','Mi'],['4','Do'],['5','Fr'],['6','Sa'],['7','So']];
 var LOC = { jitsi: '\uD83D\uDCF9 Video (Meets)', phone: '\uD83D\uDCDE Telefon', custom: '\uD83D\uDD17 Eigener Link', in_person: '\uD83D\uDCCD Vor Ort' };
+var QT = { text: 'Textfrage', radio: 'Einzelauswahl', multi: 'Mehrfachauswahl' };
 
 function fmtDT(s) {
   if (!s) return '';
@@ -94,6 +96,17 @@ async function PageBooking(_, el) {
     });
   }
 
+  function answersHtml(a) {
+    var arr = [];
+    try { arr = JSON.parse(a.answers_json || '[]') || []; } catch (e) {}
+    if (!arr.length) return '';
+    return '<div style="font-size:12px;margin-top:6px;background:var(--bg-secondary,#f8fafc);border-radius:8px;padding:8px 10px">' +
+      arr.map(function (qa) {
+        return '<div style="color:var(--text-muted)">' + H.esc(qa.label || '') + '</div>' +
+               '<div style="margin-bottom:4px">' + H.esc(qa.answer || '') + '</div>';
+      }).join('') + '</div>';
+  }
+
   async function loadApps() {
     var body = document.getElementById('bka-body');
     if (!body) return;
@@ -111,7 +124,8 @@ async function PageBooking(_, el) {
         '<div style="flex:1;min-width:150px"><b style="font-size:14px">' + fmtDT(a.starts_at) + '</b> \u00b7 ' + H.esc(a.event_title) +
         '<div style="font-size:12px;color:var(--text-muted);margin-top:2px">' + H.esc(a.guest_name) + ' \u00b7 ' + H.esc(a.guest_email) +
         (a.guest_phone ? ' \u00b7 ' + H.esc(a.guest_phone) : '') + (cancelled ? ' \u00b7 <span style="color:#dc2626">storniert</span>' : '') + '</div>' +
-        (a.guest_note ? '<div style="font-size:12px;margin-top:4px;color:var(--text)">\uD83D\uDCDD ' + H.esc(a.guest_note) + '</div>' : '') + '</div>' +
+        (a.guest_note ? '<div style="font-size:12px;margin-top:4px;color:var(--text)">\uD83D\uDCDD ' + H.esc(a.guest_note) + '</div>' : '') +
+        answersHtml(a) + '</div>' +
         '<div style="display:flex;gap:6px">' +
         (a.meet_url ? '<a class="btn btn-secondary btn-sm" href="' + H.esc(a.meet_url) + '" target="_blank" rel="noopener">\uD83D\uDCF9 Meet</a>' : '') +
         (!cancelled ? '<button class="btn btn-ghost btn-sm" data-cancel="' + a.id + '" style="color:#dc2626">Absagen</button>' : '') +
@@ -126,9 +140,45 @@ async function PageBooking(_, el) {
     });
   }
 
+  function qRow(q) {
+    q = q || { type: 'text', label: '', required: 0, options: [] };
+    var row = document.createElement('div');
+    row.className = 'bkm-q';
+    row.style.cssText = 'border:1px solid var(--border,#e2e8f0);border-radius:10px;padding:10px;margin-bottom:8px';
+    row.innerHTML =
+      '<div style="display:flex;gap:6px;align-items:center">' +
+      '<select class="form-select bkm-q-type" style="flex:0 0 150px;padding:8px">' +
+      Object.keys(QT).map(function (k) { return '<option value="' + k + '"' + (q.type === k ? ' selected' : '') + '>' + QT[k] + '</option>'; }).join('') +
+      '</select>' +
+      '<label style="display:flex;align-items:center;gap:5px;font-size:12.5px;white-space:nowrap;cursor:pointer"><input type="checkbox" class="bkm-q-req"' + (q.required ? ' checked' : '') + ' style="width:16px;height:16px"> Pflicht</label>' +
+      '<button class="btn btn-ghost btn-sm bkm-q-del" style="color:#dc2626;margin-left:auto">\u2715</button></div>' +
+      '<input class="form-input bkm-q-label" placeholder="Frage, z.B. Wie hast du von uns geh\u00f6rt?" value="' + H.esc(q.label) + '" style="margin-top:8px">' +
+      '<textarea class="form-textarea bkm-q-opts" rows="3" placeholder="Eine Antwort-Option pro Zeile" style="margin-top:8px;' + (q.type === 'text' ? 'display:none' : '') + '">' + H.esc((q.options || []).join('\n')) + '</textarea>';
+    row.querySelector('.bkm-q-type').onchange = function () {
+      row.querySelector('.bkm-q-opts').style.display = this.value === 'text' ? 'none' : '';
+    };
+    row.querySelector('.bkm-q-del').onclick = function () { row.remove(); };
+    return row;
+  }
+
+  function collectQuestions(m) {
+    var out = [];
+    m.querySelectorAll('.bkm-q').forEach(function (row) {
+      var label = row.querySelector('.bkm-q-label').value.trim();
+      if (!label) return;
+      var type = row.querySelector('.bkm-q-type').value;
+      var opts = row.querySelector('.bkm-q-opts').value.split('\n').map(function (s) { return s.trim(); }).filter(Boolean);
+      if (type !== 'text' && opts.length < 2) type = 'text';
+      out.push({ label: label, type: type, required: row.querySelector('.bkm-q-req').checked ? 1 : 0, options: type === 'text' ? [] : opts.slice(0, 10) });
+    });
+    return out.slice(0, 10);
+  }
+
   function openModal(t) {
     var av = {};
     try { av = t ? (JSON.parse(t.availability_json || '{}') || {}) : { '1': [['09:00','17:00']], '2': [['09:00','17:00']], '3': [['09:00','17:00']], '4': [['09:00','17:00']], '5': [['09:00','17:00']] }; } catch (e) { av = {}; }
+    var qs = [];
+    try { qs = t ? (JSON.parse(t.questions_json || '[]') || []) : []; } catch (e) { qs = []; }
     var isMobile = window.innerWidth < 640;
     var m = document.getElementById('bka-modal');
     m.innerHTML =
@@ -160,9 +210,18 @@ async function PageBooking(_, el) {
           '<span style="color:var(--text-muted)">\u2013</span>' +
           '<input type="time" class="form-input bkm-to" data-d="' + d[0] + '" value="' + (r ? r[1] : '17:00') + '" style="flex:1;padding:8px"></div>';
       }).join('') +
+      '<div style="display:flex;align-items:center;justify-content:space-between;margin-top:16px">' +
+      '<label class="form-label" style="margin:0">Fragen an den Gast (optional)</label>' +
+      '<button class="btn btn-secondary btn-sm" id="bkm-q-add">+ Frage</button></div>' +
+      '<div style="font-size:11.5px;color:var(--text-muted);margin:4px 0 8px">Wird im Buchungsformular abgefragt \u2014 Antworten siehst du in der Buchung &amp; per E-Mail.</div>' +
+      '<div id="bkm-qs"></div>' +
       (t ? '<label style="display:flex;align-items:center;gap:8px;margin-top:12px;font-size:13.5px;cursor:pointer"><input type="checkbox" id="bkm-act"' + (Number(t.is_active) ? ' checked' : '') + ' style="width:18px;height:18px"> Aktiv (buchbar)</label>' : '') +
       '<button class="btn btn-primary" id="bkm-save" style="width:100%;margin-top:16px">\uD83D\uDCBE Speichern</button>' +
       '<div style="height:10px"></div></div></div>';
+
+    var qWrap = document.getElementById('bkm-qs');
+    qs.forEach(function (q) { qWrap.appendChild(qRow(q)); });
+    document.getElementById('bkm-q-add').onclick = function () { qWrap.appendChild(qRow(null)); };
 
     function close() { m.innerHTML = ''; }
     document.getElementById('bka-x').onclick = close;
@@ -189,7 +248,8 @@ async function PageBooking(_, el) {
         date_range_days: parseInt(document.getElementById('bkm-rng').value, 10) || 30,
         location_type: document.getElementById('bkm-loc').value,
         location_value: document.getElementById('bkm-locv').value.trim(),
-        availability: avail
+        availability: avail,
+        questions: collectQuestions(m)
       };
       var actEl = document.getElementById('bkm-act');
       if (actEl) payload.is_active = actEl.checked ? 1 : 0;
