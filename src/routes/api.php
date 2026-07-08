@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Route Loader v10.33 (Lite)
+ * glulando.de — Route Loader v10.34 (Lite)
+ * v10.34 08.07.2026: + routes-booking.php (Terminbuchung / Calendly-Clone:
+ *         public /termin/{slug} + Slots/Buchen/Storno-API + Admin-CRUD
+ *         /api/v1/admin/booking/*; Jitsi-Meets pro Buchung).
  * v10.33 05.07.2026: + routes-course-rag-sync.php (KI-Wissensbasis
  *         /admin/knowledge + Course-RAG-Sync). File existierte seit v1.1,
  *         war aber NIE hier registriert -> 404 "Route not found" auf allen
@@ -83,6 +86,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-webinar-embed.php')($router); // v10.28
     (require $dir . '/routes-webinar-chat.php')($router); // v10.30
     (require $dir . '/routes-builder-public.php')($router); // v10.32
+    (require $dir . '/routes-booking.php')($router); // v10.34 Terminbuchung
 
     // === STATISCHE POST-ROUTEN ===
     (require $dir . '/routes-post-boost.php')($router);
