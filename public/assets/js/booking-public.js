@@ -1,5 +1,7 @@
 /**
- * booking-public.js v1.1 — Public Buchungswidget für /termin/{slug}
+ * booking-public.js v1.2 — Public Buchungswidget für /termin/{slug}
+ * v1.2: FIX Layout — falls #bk-app selbst .bk-skel trägt (alte/gecachte Shell),
+ *       Klasse entfernen, sonst bleibt fixe 220px-Höhe + Shimmer -> Overflow.
  * v1.1: ICS-Timestamp korrigiert (YYYYMMDDTHHMMSS) + Back-Guard bei leerem Cache.
  * Standalone (kein SPA). Kalender → Slots → Formular → Bestätigung + Meet-Link + ICS.
  */
@@ -10,6 +12,7 @@
   var slug = root.dataset.slug || '';
   var app = document.getElementById('bk-app');
   var head = document.getElementById('bk-head');
+  if (app) app.classList.remove('bk-skel'); // v1.2
 
   var cfg = null;
   var cache = {};            // "YYYY-MM" -> {date:[times]}
