@@ -1,9 +1,11 @@
 /**
- * admin-booking.js v1.4 — Terminbuchung (Calendly-Clone) Admin-UI
+ * admin-booking.js v1.5 — Terminbuchung (Calendly-Clone) Admin-UI
+ * v1.5: FIX Fragen speichern — attribut-sicheres Escaping (H.esc wandelt " NICHT
+ *       um -> value="..." zerbrach bei Anfuehrungszeichen, Frage ging verloren).
+ *       collectQuestions ueberspringt jetzt nur die fehlerhafte Frage statt den
+ *       gesamten Save zu blocken. Expliziter Fehler-Toast bei res===null.
  * v1.4: Fragen-Editor UX — Antwort-Optionen als einzelne Eingabefelder mit
- *       "+ Option"-Button (Calendly-Style) statt Textarea. Beim Wechsel auf
- *       Radio/Checkboxen werden automatisch 2 leere Options-Felder angelegt.
- *       Save-Handler mit try/catch (Button hing bei Fehlern in disabled).
+ *       "+ Option"-Button (Calendly-Style) statt Textarea.
  * v1.3: Validierung min. 2 Optionen. v1.2: Fragen-Editor. v1.1: raw-fetch-DELETE.
  */
 (function () {
@@ -11,6 +13,14 @@
 if (typeof Router === 'undefined') return;
 
 var BASE = '/admin/booking';
+
+// v1.5: attribut-sicheres Escaping (H.esc laesst " und ' unangetastet)
+function eA(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
 var DAYS = [['1','Mo'],['2','Di'],['3','Mi'],['4','Do'],['5','Fr'],['6','Sa'],['7','So']];
 var LOC = { jitsi: '\uD83D\uDCF9 Video (Meets)', phone: '\uD83D\uDCDE Telefon', custom: '\uD83D\uDD17 Eigener Link', in_person: '\uD83D\uDCCD Vor Ort' };
 var QT = { text: '\u270D\uFE0F Textfrage', radio: '\uD83D\uDD18 Radio-Buttons (eine Antwort)', multi: '\u2611\uFE0F Checkboxen (mehrere Antworten)' };
@@ -68,12 +78,12 @@ async function PageBooking(_, el) {
       var link = location.origin + '/termin/' + t.slug;
       return '<div class="card" style="margin-bottom:10px"><div class="card-body" style="padding:14px">' +
         '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">' +
-        '<span style="width:10px;height:10px;border-radius:50%;background:' + H.esc(t.color) + ';flex-shrink:0"></span>' +
+        '<span style="width:10px;height:10px;border-radius:50%;background:' + eA(t.color) + ';flex-shrink:0"></span>' +
         '<div style="flex:1;min-width:150px"><b style="font-size:14.5px">' + H.esc(t.title) + '</b>' +
         '<div style="font-size:12px;color:var(--text-muted);margin-top:2px">' + t.duration_min + ' Min. \u00b7 ' + (LOC[t.location_type] || '') +
         ' \u00b7 ' + t.upcoming_count + ' anstehend' + (Number(t.is_active) ? '' : ' \u00b7 <span style="color:#dc2626">inaktiv</span>') + '</div></div>' +
         '<div style="display:flex;gap:6px;flex-wrap:wrap">' +
-        '<button class="btn btn-secondary btn-sm" data-copy="' + H.esc(link) + '">\uD83D\uDD17 Link</button>' +
+        '<button class="btn btn-secondary btn-sm" data-copy="' + eA(link) + '">\uD83D\uDD17 Link</button>' +
         '<button class="btn btn-ghost btn-sm" data-edit="' + t.id + '">\u270F\uFE0F</button>' +
         '<button class="btn btn-ghost btn-sm" data-del="' + t.id + '" style="color:#dc2626">\uD83D\uDDD1</button>' +
         '</div></div></div></div>';
@@ -128,7 +138,7 @@ async function PageBooking(_, el) {
         (a.guest_note ? '<div style="font-size:12px;margin-top:4px;color:var(--text)">\uD83D\uDCDD ' + H.esc(a.guest_note) + '</div>' : '') +
         answersHtml(a) + '</div>' +
         '<div style="display:flex;gap:6px">' +
-        (a.meet_url ? '<a class="btn btn-secondary btn-sm" href="' + H.esc(a.meet_url) + '" target="_blank" rel="noopener">\uD83D\uDCF9 Meet</a>' : '') +
+        (a.meet_url ? '<a class="btn btn-secondary btn-sm" href="' + eA(a.meet_url) + '" target="_blank" rel="noopener">\uD83D\uDCF9 Meet</a>' : '') +
         (!cancelled ? '<button class="btn btn-ghost btn-sm" data-cancel="' + a.id + '" style="color:#dc2626">Absagen</button>' : '') +
         '</div></div></div></div>';
     }).join('');
@@ -148,7 +158,7 @@ async function PageBooking(_, el) {
     d.className = 'bkm-optrow';
     d.style.cssText = 'display:flex;gap:6px;align-items:center;margin-bottom:6px';
     d.innerHTML = '<span style="color:var(--text-muted);font-size:13px">\u25CB</span>' +
-      '<input class="form-input bkm-opt" placeholder="Antwort-Option" value="' + H.esc(val || '') + '" style="flex:1;padding:9px 12px">' +
+      '<input class="form-input bkm-opt" placeholder="Antwort-Option" value="' + eA(val || '') + '" style="flex:1;padding:9px 12px">' +
       '<button type="button" class="btn btn-ghost btn-sm" style="color:#dc2626;padding:4px 8px">\u2715</button>';
     d.querySelector('button').onclick = function () { d.remove(); };
     return d;
@@ -166,7 +176,7 @@ async function PageBooking(_, el) {
       '</select>' +
       '<label style="display:flex;align-items:center;gap:5px;font-size:12.5px;white-space:nowrap;cursor:pointer"><input type="checkbox" class="bkm-q-req"' + (q.required ? ' checked' : '') + ' style="width:16px;height:16px"> Pflicht</label>' +
       '<button type="button" class="btn btn-ghost btn-sm bkm-q-del" style="color:#dc2626">\uD83D\uDDD1 Frage</button></div>' +
-      '<input class="form-input bkm-q-label" placeholder="Frage, z.B. Wie hast du von uns geh\u00f6rt?" value="' + H.esc(q.label) + '" style="margin-top:8px">' +
+      '<input class="form-input bkm-q-label" placeholder="Frage, z.B. Wie hast du von uns geh\u00f6rt?" value="' + eA(q.label) + '" style="margin-top:8px">' +
       '<div class="bkm-q-optwrap" style="margin-top:8px;' + (q.type === 'text' ? 'display:none' : '') + '">' +
       '<div class="bkm-q-opts"></div>' +
       '<button type="button" class="btn btn-secondary btn-sm bkm-opt-add">+ Option hinzuf\u00fcgen</button></div>';
@@ -191,24 +201,20 @@ async function PageBooking(_, el) {
     return row;
   }
 
-  /** Sammelt Fragen. Rueckgabe null + Toast bei Validierungsfehler. */
+  /** Sammelt Fragen. v1.5: fehlerhafte Frage wird uebersprungen (mit Hinweis),
+   *  blockt aber nicht mehr den gesamten Save. */
   function collectQuestions(m) {
-    var out = [], bad = null;
+    var out = [], skipped = 0;
     m.querySelectorAll('.bkm-q').forEach(function (row) {
-      if (bad) return;
       var label = row.querySelector('.bkm-q-label').value.trim();
       var type = row.querySelector('.bkm-q-type').value;
       var opts = [].slice.call(row.querySelectorAll('.bkm-opt'))
         .map(function (i) { return i.value.trim(); }).filter(Boolean);
-      if (!label && (type === 'text' || !opts.length)) return; // komplett leere Frage ignorieren
-      if (!label) { bad = 'Bitte bei jeder Frage einen Fragetext eingeben.'; return; }
-      if (type !== 'text' && opts.length < 2) {
-        bad = 'Frage "' + label + '": mindestens 2 Antwort-Optionen eintragen ("+ Option hinzuf\u00fcgen").';
-        return;
-      }
+      if (!label) return; // Frage ohne Text ignorieren (kein Fehler)
+      if (type !== 'text' && opts.length < 2) { skipped++; return; } // unvollstaendig -> ueberspringen
       out.push({ label: label, type: type, required: row.querySelector('.bkm-q-req').checked ? 1 : 0, options: type === 'text' ? [] : opts.slice(0, 10) });
     });
-    if (bad) { Toast.error(bad); return null; }
+    if (skipped) Toast.info(skipped + ' Frage(n) ohne 2 Optionen wurden nicht gespeichert.');
     return out.slice(0, 10);
   }
 
@@ -225,7 +231,7 @@ async function PageBooking(_, el) {
       '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">' +
       '<b style="font-size:16px">' + (t ? 'Termin-Typ bearbeiten' : 'Neuer Termin-Typ') + '</b>' +
       '<button class="btn btn-ghost btn-sm" id="bka-x">\u2715</button></div>' +
-      '<label class="form-label">Titel *</label><input class="form-input" id="bkm-title" value="' + H.esc(t ? t.title : '') + '" placeholder="Erstgespr\u00e4ch">' +
+      '<label class="form-label">Titel *</label><input class="form-input" id="bkm-title" value="' + eA(t ? t.title : '') + '" placeholder="Erstgespr\u00e4ch">' +
       '<label class="form-label" style="margin-top:10px">Beschreibung</label><textarea class="form-textarea" id="bkm-desc" rows="2">' + H.esc(t ? (t.description || '') : '') + '</textarea>' +
       '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px">' +
       '<div><label class="form-label">Dauer (Min.)</label><input class="form-input" id="bkm-dur" type="number" min="5" max="480" value="' + (t ? t.duration_min : 30) + '"></div>' +
@@ -236,7 +242,7 @@ async function PageBooking(_, el) {
       '<select class="form-select" id="bkm-loc">' +
       Object.keys(LOC).map(function (k) { return '<option value="' + k + '"' + (t && t.location_type === k ? ' selected' : '') + '>' + LOC[k] + '</option>'; }).join('') +
       '</select>' +
-      '<input class="form-input" id="bkm-locv" style="margin-top:8px" placeholder="Link / Adresse / Telefonnummer" value="' + H.esc(t ? (t.location_value || '') : '') + '">' +
+      '<input class="form-input" id="bkm-locv" style="margin-top:8px" placeholder="Link / Adresse / Telefonnummer" value="' + eA(t ? (t.location_value || '') : '') + '">' +
       '<div style="font-size:11.5px;color:var(--text-muted);margin-top:4px">Bei "Video (Meets)" wird automatisch pro Buchung ein eigener Meeting-Raum erstellt.</div>' +
       '<label class="form-label" style="margin-top:14px">Verf\u00fcgbarkeit (w\u00f6chentlich)</label>' +
       DAYS.map(function (d) {
@@ -280,7 +286,6 @@ async function PageBooking(_, el) {
         });
         if (!Object.keys(avail).length) { Toast.error('Mindestens einen Tag mit g\u00fcltiger Zeitspanne aktivieren'); return; }
         var questions = collectQuestions(m);
-        if (questions === null) return; // Validierungsfehler (Toast bereits gezeigt)
         var payload = {
           title: title,
           description: document.getElementById('bkm-desc').value.trim(),
@@ -299,6 +304,7 @@ async function PageBooking(_, el) {
         var res = t ? await API.patch('/admin/booking/event-types/' + t.id, payload)
                     : await API.post('/admin/booking/event-types', payload);
         if (res) { Toast.success('Gespeichert!'); close(); loadTypes(); }
+        else Toast.error('Speichern fehlgeschlagen \u2014 bitte erneut versuchen.');
       } catch (e) {
         Toast.error('Speichern fehlgeschlagen: ' + (e && e.message ? e.message : 'Unbekannter Fehler'));
       } finally {
@@ -312,15 +318,15 @@ async function PageBooking(_, el) {
 
 Router.add('/admin/booking', PageBooking, { auth: true });
 
-// ─── Sidebar-Eintrag "Termine" ───
+// ─── Sidebar-Eintrag "Termine" (Fallback; primaer via sidebar-lite-patch.js) ───
 var _bkSbIv = setInterval(function () {
   var sidebar = document.querySelector('.sidebar-nav');
-  if (!sidebar || sidebar.dataset.bkLink) return;
+  if (!sidebar) return;
   var isAdmin = typeof State !== 'undefined' && (State.user && (State.user.role === 'admin' || State.user.role === 'superadmin'));
   if (!isAdmin) return;
+  if (sidebar.querySelector('a[href="' + BASE + '"]')) return; // schon vorhanden (z.B. sidebar-lite)
   var anchor = sidebar.querySelector('a[href="/admin/branding"]') || sidebar.querySelector('a[href="/admin/gamification"]');
   if (!anchor) return;
-  sidebar.dataset.bkLink = '1';
   var link = document.createElement('a');
   link.href = BASE;
   link.setAttribute('data-link', '');
