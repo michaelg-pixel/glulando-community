@@ -1,10 +1,10 @@
 /**
- * admin-booking.js v1.3 — Terminbuchung (Calendly-Clone) Admin-UI
- * v1.3: FIX Fragen-Editor — Radio/Mehrfach mit <2 Optionen wurden beim
- *       Speichern still zur Textfrage degradiert. Jetzt: Validierung mit
- *       Toast + Speichern blockiert. Klarere Typ-Labels (Radio/Checkboxen).
- * v1.2: + Fragen-Editor pro Termin-Typ + Antworten in der Buchungsliste.
- * v1.1: DELETE via raw fetch, Modal desktop-zentriert.
+ * admin-booking.js v1.4 — Terminbuchung (Calendly-Clone) Admin-UI
+ * v1.4: Fragen-Editor UX — Antwort-Optionen als einzelne Eingabefelder mit
+ *       "+ Option"-Button (Calendly-Style) statt Textarea. Beim Wechsel auf
+ *       Radio/Checkboxen werden automatisch 2 leere Options-Felder angelegt.
+ *       Save-Handler mit try/catch (Button hing bei Fehlern in disabled).
+ * v1.3: Validierung min. 2 Optionen. v1.2: Fragen-Editor. v1.1: raw-fetch-DELETE.
  */
 (function () {
 'use strict';
@@ -141,24 +141,51 @@ async function PageBooking(_, el) {
     });
   }
 
+  /* ── Fragen-Editor (v1.4: Optionen als einzelne Felder) ── */
+
+  function optRow(val) {
+    var d = document.createElement('div');
+    d.className = 'bkm-optrow';
+    d.style.cssText = 'display:flex;gap:6px;align-items:center;margin-bottom:6px';
+    d.innerHTML = '<span style="color:var(--text-muted);font-size:13px">\u25CB</span>' +
+      '<input class="form-input bkm-opt" placeholder="Antwort-Option" value="' + H.esc(val || '') + '" style="flex:1;padding:9px 12px">' +
+      '<button type="button" class="btn btn-ghost btn-sm" style="color:#dc2626;padding:4px 8px">\u2715</button>';
+    d.querySelector('button').onclick = function () { d.remove(); };
+    return d;
+  }
+
   function qRow(q) {
     q = q || { type: 'text', label: '', required: 0, options: [] };
     var row = document.createElement('div');
     row.className = 'bkm-q';
-    row.style.cssText = 'border:1px solid var(--border,#e2e8f0);border-radius:10px;padding:10px;margin-bottom:8px';
+    row.style.cssText = 'border:1px solid var(--border,#e2e8f0);border-radius:10px;padding:10px;margin-bottom:8px;background:var(--bg-secondary,#f8fafc)';
     row.innerHTML =
       '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">' +
       '<select class="form-select bkm-q-type" style="flex:1;min-width:200px;padding:8px">' +
       Object.keys(QT).map(function (k) { return '<option value="' + k + '"' + (q.type === k ? ' selected' : '') + '>' + QT[k] + '</option>'; }).join('') +
       '</select>' +
       '<label style="display:flex;align-items:center;gap:5px;font-size:12.5px;white-space:nowrap;cursor:pointer"><input type="checkbox" class="bkm-q-req"' + (q.required ? ' checked' : '') + ' style="width:16px;height:16px"> Pflicht</label>' +
-      '<button class="btn btn-ghost btn-sm bkm-q-del" style="color:#dc2626">\u2715</button></div>' +
+      '<button type="button" class="btn btn-ghost btn-sm bkm-q-del" style="color:#dc2626">\uD83D\uDDD1 Frage</button></div>' +
       '<input class="form-input bkm-q-label" placeholder="Frage, z.B. Wie hast du von uns geh\u00f6rt?" value="' + H.esc(q.label) + '" style="margin-top:8px">' +
       '<div class="bkm-q-optwrap" style="margin-top:8px;' + (q.type === 'text' ? 'display:none' : '') + '">' +
-      '<textarea class="form-textarea bkm-q-opts" rows="3" placeholder="Eine Antwort-Option pro Zeile (mind. 2)">' + H.esc((q.options || []).join('\n')) + '</textarea>' +
-      '<div style="font-size:11px;color:var(--text-muted);margin-top:3px">Mindestens 2 Optionen \u2014 eine pro Zeile.</div></div>';
+      '<div class="bkm-q-opts"></div>' +
+      '<button type="button" class="btn btn-secondary btn-sm bkm-opt-add">+ Option hinzuf\u00fcgen</button></div>';
+
+    var optsBox = row.querySelector('.bkm-q-opts');
+    (q.options && q.options.length ? q.options : (q.type !== 'text' ? ['', ''] : []))
+      .forEach(function (o) { optsBox.appendChild(optRow(o)); });
+
+    row.querySelector('.bkm-opt-add').onclick = function () {
+      optsBox.appendChild(optRow(''));
+      var last = optsBox.querySelector('.bkm-optrow:last-child .bkm-opt');
+      if (last) last.focus();
+    };
     row.querySelector('.bkm-q-type').onchange = function () {
-      row.querySelector('.bkm-q-optwrap').style.display = this.value === 'text' ? 'none' : '';
+      var isText = this.value === 'text';
+      row.querySelector('.bkm-q-optwrap').style.display = isText ? 'none' : '';
+      if (!isText && !optsBox.querySelector('.bkm-opt')) {
+        optsBox.appendChild(optRow('')); optsBox.appendChild(optRow(''));
+      }
     };
     row.querySelector('.bkm-q-del').onclick = function () { row.remove(); };
     return row;
@@ -171,11 +198,12 @@ async function PageBooking(_, el) {
       if (bad) return;
       var label = row.querySelector('.bkm-q-label').value.trim();
       var type = row.querySelector('.bkm-q-type').value;
-      var opts = row.querySelector('.bkm-q-opts').value.split('\n').map(function (s) { return s.trim(); }).filter(Boolean);
-      if (!label && (type === 'text' || !opts.length)) return; // komplett leere Zeile ignorieren
+      var opts = [].slice.call(row.querySelectorAll('.bkm-opt'))
+        .map(function (i) { return i.value.trim(); }).filter(Boolean);
+      if (!label && (type === 'text' || !opts.length)) return; // komplett leere Frage ignorieren
       if (!label) { bad = 'Bitte bei jeder Frage einen Fragetext eingeben.'; return; }
       if (type !== 'text' && opts.length < 2) {
-        bad = 'Frage "' + label + '": mindestens 2 Antwort-Optionen angeben (eine pro Zeile).';
+        bad = 'Frage "' + label + '": mindestens 2 Antwort-Optionen eintragen ("+ Option hinzuf\u00fcgen").';
         return;
       }
       out.push({ label: label, type: type, required: row.querySelector('.bkm-q-req').checked ? 1 : 0, options: type === 'text' ? [] : opts.slice(0, 10) });
@@ -222,8 +250,8 @@ async function PageBooking(_, el) {
       }).join('') +
       '<div style="display:flex;align-items:center;justify-content:space-between;margin-top:16px">' +
       '<label class="form-label" style="margin:0">Fragen an den Gast (optional)</label>' +
-      '<button class="btn btn-secondary btn-sm" id="bkm-q-add">+ Frage</button></div>' +
-      '<div style="font-size:11.5px;color:var(--text-muted);margin:4px 0 8px">Wird im Buchungsformular abgefragt \u2014 Antworten siehst du in der Buchung &amp; per E-Mail.</div>' +
+      '<button type="button" class="btn btn-secondary btn-sm" id="bkm-q-add">+ Frage</button></div>' +
+      '<div style="font-size:11.5px;color:var(--text-muted);margin:4px 0 8px">Eine Frage = ein Block. Bei Radio/Checkboxen tr\u00e4gst du die Antworten \u00fcber "+ Option hinzuf\u00fcgen" ein.</div>' +
       '<div id="bkm-qs"></div>' +
       (t ? '<label style="display:flex;align-items:center;gap:8px;margin-top:12px;font-size:13.5px;cursor:pointer"><input type="checkbox" id="bkm-act"' + (Number(t.is_active) ? ' checked' : '') + ' style="width:18px;height:18px"> Aktiv (buchbar)</label>' : '') +
       '<button class="btn btn-primary" id="bkm-save" style="width:100%;margin-top:16px">\uD83D\uDCBE Speichern</button>' +
@@ -238,38 +266,44 @@ async function PageBooking(_, el) {
     document.getElementById('bka-ov').addEventListener('click', function (e) { if (e.target.id === 'bka-ov') close(); });
 
     document.getElementById('bkm-save').onclick = async function () {
-      var title = document.getElementById('bkm-title').value.trim();
-      if (!title) { Toast.error('Titel fehlt'); return; }
-      var avail = {};
-      m.querySelectorAll('.bkm-day').forEach(function (c) {
-        if (!c.checked) return;
-        var d = c.dataset.d;
-        var f = m.querySelector('.bkm-from[data-d="' + d + '"]').value || '09:00';
-        var to = m.querySelector('.bkm-to[data-d="' + d + '"]').value || '17:00';
-        if (f < to) avail[d] = [[f, to]];
-      });
-      if (!Object.keys(avail).length) { Toast.error('Mindestens einen Tag mit g\u00fcltiger Zeitspanne aktivieren'); return; }
-      var questions = collectQuestions(m);
-      if (questions === null) return; // Validierungsfehler (Toast bereits gezeigt)
-      var payload = {
-        title: title,
-        description: document.getElementById('bkm-desc').value.trim(),
-        duration_min: parseInt(document.getElementById('bkm-dur').value, 10) || 30,
-        buffer_min: parseInt(document.getElementById('bkm-buf').value, 10) || 0,
-        min_notice_min: parseInt(document.getElementById('bkm-not').value, 10) || 0,
-        date_range_days: parseInt(document.getElementById('bkm-rng').value, 10) || 30,
-        location_type: document.getElementById('bkm-loc').value,
-        location_value: document.getElementById('bkm-locv').value.trim(),
-        availability: avail,
-        questions: questions
-      };
-      var actEl = document.getElementById('bkm-act');
-      if (actEl) payload.is_active = actEl.checked ? 1 : 0;
-      var btn = this; btn.disabled = true;
-      var res = t ? await API.patch('/admin/booking/event-types/' + t.id, payload)
-                  : await API.post('/admin/booking/event-types', payload);
-      btn.disabled = false;
-      if (res) { Toast.success('Gespeichert!'); close(); loadTypes(); }
+      var btn = this;
+      try {
+        var title = document.getElementById('bkm-title').value.trim();
+        if (!title) { Toast.error('Titel fehlt'); return; }
+        var avail = {};
+        m.querySelectorAll('.bkm-day').forEach(function (c) {
+          if (!c.checked) return;
+          var d = c.dataset.d;
+          var f = m.querySelector('.bkm-from[data-d="' + d + '"]').value || '09:00';
+          var to = m.querySelector('.bkm-to[data-d="' + d + '"]').value || '17:00';
+          if (f < to) avail[d] = [[f, to]];
+        });
+        if (!Object.keys(avail).length) { Toast.error('Mindestens einen Tag mit g\u00fcltiger Zeitspanne aktivieren'); return; }
+        var questions = collectQuestions(m);
+        if (questions === null) return; // Validierungsfehler (Toast bereits gezeigt)
+        var payload = {
+          title: title,
+          description: document.getElementById('bkm-desc').value.trim(),
+          duration_min: parseInt(document.getElementById('bkm-dur').value, 10) || 30,
+          buffer_min: parseInt(document.getElementById('bkm-buf').value, 10) || 0,
+          min_notice_min: parseInt(document.getElementById('bkm-not').value, 10) || 0,
+          date_range_days: parseInt(document.getElementById('bkm-rng').value, 10) || 30,
+          location_type: document.getElementById('bkm-loc').value,
+          location_value: document.getElementById('bkm-locv').value.trim(),
+          availability: avail,
+          questions: questions
+        };
+        var actEl = document.getElementById('bkm-act');
+        if (actEl) payload.is_active = actEl.checked ? 1 : 0;
+        btn.disabled = true;
+        var res = t ? await API.patch('/admin/booking/event-types/' + t.id, payload)
+                    : await API.post('/admin/booking/event-types', payload);
+        if (res) { Toast.success('Gespeichert!'); close(); loadTypes(); }
+      } catch (e) {
+        Toast.error('Speichern fehlgeschlagen: ' + (e && e.message ? e.message : 'Unbekannter Fehler'));
+      } finally {
+        btn.disabled = false;
+      }
     };
   }
 
