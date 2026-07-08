@@ -1,5 +1,9 @@
 /**
- * glulando — Sidebar Lite Patch v2.18 (05.07.2026)
+ * glulando — Sidebar Lite Patch v2.19 (08.07.2026)
+ * v2.19: + Admin-Link "Termine" (/admin/booking, Calendly-Clone). Dieser Patch
+ *        baut die .sidebar-nav komplett neu (last-write-wins ueber app.js +
+ *        admin-booking.js Interval), daher MUSS der Link hier stehen, sonst
+ *        erscheint er nur im Mobile-Drawer (#ams-nav), nicht auf Desktop.
  * v2.18: + Admin-Link "KI-Wissensbasis" (/admin/knowledge). Dieser Patch baut
  *        die .sidebar-nav komplett neu (last-write-wins), daher MUSS der Link
  *        hier stehen. Seite: admin-knowledge.js (RAG-Quellen verwalten).
@@ -116,6 +120,7 @@
                 lnkEmoji('/admin/builder', '\u{1F9E9}', 'Funnels & Seiten') +
                 (showCourses ? lnkEmoji('/admin/courses', '\u{1F3AC}', 'Videokurse') : '') +
                 lnkEmoji('/admin/knowledge', '\u{1F9E0}', 'KI-Wissensbasis') +
+                lnk('/admin/booking', 'calendar', 'Termine') +
                 lnk('/admin/push', 'bell', 'Push-Nachrichten') +
                 lnk('/admin/gamification', 'star', 'Punkte & Rewards') +
                 lnk('/admin/branding', 'target', 'Branding') +
@@ -166,7 +171,7 @@
         if (!nav) return;
         var html = buildHtml();
         if (!html) return;
-        var hash = 'v218_' + (COURSES_ACCESS === true ? 'c1' : 'c0') + '_' + html.length;
+        var hash = 'v219_' + (COURSES_ACCESS === true ? 'c1' : 'c0') + '_' + html.length;
         if (BUILT_HASH === hash && nav.getAttribute(BUILT_FLAG) === '1') {
             cleanupMemberLeaks();
             return;
@@ -255,5 +260,5 @@
         setTimeout(rebuildSidebar, 50);
     });
 
-    console.log('[Sidebar-Lite] v2.18 \u2014 + KI-Wissensbasis');
+    console.log('[Sidebar-Lite] v2.19 \u2014 + Termine (Booking)');
 })();
