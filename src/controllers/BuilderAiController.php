@@ -1,11 +1,18 @@
 <?php
 /**
- * glulando.de — BuilderAiController v1.6.1 (04.07.2026)
+ * glulando.de — BuilderAiController v1.7 (08.07.2026)
  *
  * KI-Generierung fuer den Page/Funnel-Builder (Phase 3).
  *   POST /api/v1/admin/builder/ai/generate    {prompt}            -> {blocks, title}
  *   POST /api/v1/admin/builder/ai/edit-block  {block, instruction} -> {block}
  *
+ * v1.7: VIELFALT — behebt "alle generierten Seiten sehen gleich aus".
+ *       Wenn der Nutzer KEINEN Look nennt, waehlt der Server EIN zufaelliges
+ *       Stil-Preset (Look + Layout + Struktur-Hinweis) statt immer "gradient".
+ *       System-Prompt fordert jetzt aktiv Abwechslung: wechselnde Sektions-
+ *       Reihenfolge, Testimonials/Preis/FAQ, split reverse alternierend,
+ *       preheadline-Pill, Section-Rhythmus. Nutzer-Wunsch hat weiter Vorrang
+ *       (Preset greift nur wenn der Prompt nichts zum Aussehen sagt).
  * v1.6.1: Schutznetz-Regex erweitert — auch "Bild im Hero/Header" gilt als
  *         expliziter Wunsch (wird nicht faelschlich entfernt).
  * v1.6: design.bg_color/btn_color/text_color auch bei ERST-Generierung
@@ -58,6 +65,39 @@ Verfuegbare Block-Typen und ihre props:
 - divider: {}
 SPEC;
 
+    /**
+     * v1.7: Stil-Presets fuer VIELFALT. Wird nur genutzt, wenn der Nutzer
+     * NICHTS zum Aussehen sagt (sonst hat sein Wunsch Vorrang). Jedes Preset
+     * gibt einen Look (bg), ein Layout und einen Struktur-Hinweis vor, damit
+     * nicht jede Seite gleich aussieht. Server waehlt zufaellig eins aus.
+     */
+    private const STYLE_PRESETS = [
+        [
+            'bg' => 'dark', 'layout' => 'full',
+            'hint' => 'Edler, moderner Dark-Look. Struktur: hero (mit preheadline-Pill) -> split (Bild links, Vorteile rechts) -> testimonial -> pricing -> faq -> cta. Grosszuegige Sektionen.',
+        ],
+        [
+            'bg' => 'light', 'layout' => 'full',
+            'hint' => 'Cleaner, heller Minimal-Look. Struktur: hero -> bullets (3-5 Vorteile ueber volle Breite) -> split (reverse:true, Bild rechts) -> testimonial -> cta. Viel Weissraum.',
+        ],
+        [
+            'bg' => 'warm', 'layout' => 'boxed',
+            'hint' => 'Warmer, freundlicher Look in einer zentrierten Karte. Struktur: hero -> text (kurze persoenliche Einleitung) -> split (Bild links) -> testimonial -> pricing -> cta.',
+        ],
+        [
+            'bg' => 'cool', 'layout' => 'full',
+            'hint' => 'Kuehler, serioeser Tech-Look. Struktur: hero (mit preheadline-Pill) -> split (Bild links, Vorteile rechts) -> bullets -> faq -> cta. Sachlich, vertrauenswuerdig.',
+        ],
+        [
+            'bg' => 'gradient', 'layout' => 'full',
+            'hint' => 'Lebendiger Verlaufs-Look. Struktur: hero -> split (Video- oder Bild-Medium links) -> testimonial -> countdown ODER pricing -> cta. Dynamisch, verkaufsstark.',
+        ],
+        [
+            'bg' => 'light', 'layout' => 'boxed',
+            'hint' => 'Kompakte helle Squeeze-/Optin-Seite in einer Karte. Struktur: hero (kurz, ein starkes Versprechen) -> bullets (3-4 Vorteile) -> optin ODER cta. Wenige Bloecke, klarer Fokus.',
+        ],
+    ];
+
     private Database $db;
 
     public function __construct() { $this->db = Database::getInstance(); }
@@ -93,6 +133,21 @@ SPEC;
         return true;
     }
 
+    /**
+     * v1.7: Erkennt, ob der Nutzer im Prompt selbst etwas zum AUSSEHEN sagt
+     * (Look/Farbe/Layout). Falls ja, KEIN Preset erzwingen — sein Wunsch zaehlt.
+     */
+    private function userSpecifiedLook(string $prompt): bool
+    {
+        return (bool)preg_match(
+            '/dunkel|dark|hell|light|clean|minimal|weiss|wei\x{00df}|warm|freundlich|'
+            . 'k\x{00fc}hl|kuehl|serioes|seri\x{00f6}s|tech|blau|verlauf|gradient|'
+            . 'farbe|farben|#[0-9a-f]{3,6}|gold|rot|gr\x{00fc}n|gruen|violett|lila|'
+            . 'volle\s*breite|full|box|karte|boxed|stil|look|design/iu',
+            $prompt
+        );
+    }
+
     // ---------------------------------------------------- GENERATE PAGE
     public function generate(): void
     {
@@ -106,26 +161,44 @@ SPEC;
             Response::error('Beschreibung fehlt oder zu lang', 422); return;
         }
 
+        // v1.7: Preset nur waehlen, wenn der Nutzer NICHTS zum Look sagt.
+        $preset = null;
+        if (!$this->userSpecifiedLook($prompt)) {
+            $preset = self::STYLE_PRESETS[array_rand(self::STYLE_PRESETS)];
+        }
+
+        $variety = $preset !== null
+            ? "STIL-VORGABE (der Nutzer hat keinen Look genannt — nutze GENAU diesen): "
+                . "bg:\"" . $preset['bg'] . "\", layout:\"" . $preset['layout'] . "\". "
+                . $preset['hint'] . " Uebernimm die vorgeschlagene Sektions-Struktur, "
+                . "fuelle sie aber mit Inhalten passend zur Beschreibung des Nutzers.\n"
+            : "";
+
         $system = "Du bist ein Conversion-Experte fuer moderne deutsche Landingpages (DACH-Markt). "
             . "Erstelle aus der Beschreibung des Nutzers eine komplette Landingpage als Block-JSON.\n\n"
             . self::BLOCK_SPEC . "\n\n"
             . "TREUE-REGEL (WICHTIGSTE REGEL): Setze EXAKT um, was der Nutzer beschreibt — "
             . "Reihenfolge, Inhalte, Design, Bloecke. Erfinde KEINE eigenen Design-Entscheidungen, "
             . "die seiner Beschreibung widersprechen. Ergaenze nur, was er offen laesst.\n"
-            . "LAYOUT-REGEL: Der Hero traegt preheadline, headline und subheadline. Direkt danach "
-            . "folgt idealerweise EIN split-Block: Bild oder Video links, die wichtigsten Vorteile "
-            . "als Aufzaehlung rechts, darunter der CTA-Button. Nutze split immer dann, wenn ein "
-            . "Medium (Bild/Video) und eine Vorteils-Aufzaehlung zusammen gehoeren — NICHT getrennte "
-            . "image/video + bullets Bloecke. Danach folgen die restlichen Bloecke (Testimonials, "
-            . "Preis, FAQ, ...). Volle-Breite image/video/bullets nur, wenn kein Nebeneinander gewollt ist.\n"
-            . "BREITE-REGEL: Setze design.layout selbst — \"full\" fuer Sales Pages, VSLs und "
-            . "laengere Landingpages (professioneller, moderner Look), \"boxed\" fuer kurze "
-            . "Squeeze-/Optin-Seiten. Nennt der Nutzer selbst \"volle Breite\" oder \"Box/Karte\", "
-            . "hat sein Wunsch Vorrang.\n"
+            . $variety
+            . "VIELFALT-REGEL: Baue NICHT jede Seite gleich auf. Variiere Sektions-Reihenfolge "
+            . "und -Auswahl passend zum Angebot: nutze wo sinnvoll testimonial (Sozialer Beweis), "
+            . "pricing (klares Angebot), faq (Einwaende), countdown (Dringlichkeit), divider (Rhythmus). "
+            . "Bei mehreren split-Bloecken das Medium abwechselnd links/rechts setzen (reverse alternierend). "
+            . "Nutze hero.preheadline als kleine Pill-Zeile fuer einen professionellen Auftakt.\n"
+            . "LAYOUT-REGEL: Der Hero traegt preheadline, headline und subheadline. Danach folgt oft "
+            . "EIN split-Block: Bild oder Video links, die wichtigsten Vorteile als Aufzaehlung rechts, "
+            . "darunter der CTA-Button. Nutze split, wenn ein Medium (Bild/Video) und eine Vorteils-"
+            . "Aufzaehlung zusammen gehoeren — NICHT getrennte image/video + bullets Bloecke. "
+            . "Volle-Breite image/video/bullets nur, wenn kein Nebeneinander gewollt ist.\n"
+            . "BREITE-REGEL: Setze design.layout — \"full\" fuer Sales Pages, VSLs und laengere "
+            . "Landingpages (professioneller, moderner Look), \"boxed\" fuer kurze Squeeze-/Optin-Seiten. "
+            . "Nennt der Nutzer selbst \"volle Breite\" oder \"Box/Karte\", hat sein Wunsch Vorrang.\n"
             . "Weitere Regeln: 5-9 Bloecke (design zaehlt nicht mit). Starte mit design, dann hero. "
             . "DESIGN-REGEL: Nennt der Nutzer \"dunkel/dark/edel/elegant/schwarz/modern dunkel\" -> bg:\"dark\". "
             . "\"hell/clean/minimal/weiss\" -> bg:\"light\". \"warm/freundlich\" -> bg:\"warm\". "
-            . "\"kuehl/serioes/tech/blau\" -> bg:\"cool\". NUR wenn der Nutzer NICHTS zum Look sagt: bg:\"gradient\". "
+            . "\"kuehl/serioes/tech/blau\" -> bg:\"cool\". Sagt der Nutzer NICHTS zum Look und es gibt oben "
+            . "eine STIL-VORGABE, nutze deren bg/layout.\n"
             . "animate:true als Standard, ausser er will keine Animationen.\n"
             . "FARBEN-REGEL: Nennt der Nutzer eine konkrete Farbe fuer die Schrift -> design.text_color "
             . "(Hex). Fuer Buttons -> design.btn_color (Hex). Fuer den Seiten-Hintergrund -> "
@@ -146,8 +219,9 @@ SPEC;
 
         try {
             $ai  = new AiService();
+            // v1.7: Temperatur leicht angehoben (0.7 -> 0.85) fuer mehr Varianz.
             $res = $ai->chat($system, [['role' => 'user', 'content' => $prompt]],
-                $ai->resolveModel($wid), $wid, 0.7, 3000);
+                $ai->resolveModel($wid), $wid, 0.85, 3000);
         } catch (\Throwable $e) {
             Response::error('KI nicht verfuegbar: ' . $e->getMessage(), 502); return;
         }
