@@ -1,26 +1,19 @@
 <?php
 /**
- * glulando.de — BookingController v1.2 (Calendly-Clone)
- * v1.2: Phase 2 — E-Mail-Hooks via BookingMailService (Gast-Bestaetigung,
- *       Host-Benachrichtigung, Storno-Mails). Fail-safe: Mails brechen
- *       Buchung/Storno nie ab.
- * v1.1: Unicode-Escapes in Double-Quotes (Umlaute in Fehlermeldungen).
+ * glulando.de — BookingController v1.3 (Calendly-Clone)
+ * v1.3: + Benutzerdefinierte Fragen pro Termin-Typ (text | radio | multi),
+ *       Admin konfiguriert questions_json, Gast beantwortet im Formular,
+ *       Antworten in booking_appointments.answers_json ([{label,answer}]).
+ *       Server-seitige Validierung: Pflichtfragen, nur erlaubte Optionen.
+ * v1.2: E-Mail-Hooks via BookingMailService (fail-safe).
+ * v1.1: Unicode-Escapes in Double-Quotes.
  *
  * Admin (Auth, /api/v1/admin/booking/*):
- *   GET    /event-types            adminList
- *   POST   /event-types            adminCreate
- *   PATCH  /event-types/{id}       adminUpdate
- *   DELETE /event-types/{id}       adminDelete
- *   GET    /appointments           adminAppointments
- *   POST   /appointments/{id}/cancel  adminCancelAppointment
- *
+ *   GET/POST /event-types · PATCH/DELETE /event-types/{id}
+ *   GET /appointments · POST /appointments/{id}/cancel
  * Public (kein Auth, /api/v1/booking/*):
- *   GET  /public/{slug}            publicConfig
- *   GET  /public/{slug}/slots?month=YYYY-MM   publicSlots
- *   POST /public/{slug}/book       publicBook
- *   GET  /cancel/{token}           publicCancel (HTML)
- *
- * Meets: location_type 'jitsi' -> auto Meeting-Raum meet.jit.si pro Buchung.
+ *   GET /public/{slug} · GET /public/{slug}/slots · POST /public/{slug}/book
+ *   GET /cancel/{token}
  * Zeitzone fix Europe/Berlin (DACH).
  */
 
@@ -78,6 +71,30 @@ class BookingController
         try { $fn(new BookingMailService()); } catch (\Throwable $e) { error_log('Booking notify: ' . $e->getMessage()); }
     }
 
+    /** v1.3: Fragen-Definition bereinigen. Max 10 Fragen, type text|radio|multi. */
+    private function cleanQuestions($qs): string
+    {
+        $out = [];
+        if (is_array($qs)) {
+            foreach (array_slice($qs, 0, 10) as $q) {
+                if (!is_array($q)) continue;
+                $label = mb_substr(trim((string)($q['label'] ?? '')), 0, 200);
+                if ($label === '') continue;
+                $type = in_array($q['type'] ?? '', ['text', 'radio', 'multi'], true) ? $q['type'] : 'text';
+                $opts = [];
+                if ($type !== 'text' && is_array($q['options'] ?? null)) {
+                    foreach (array_slice($q['options'], 0, 10) as $o) {
+                        $o = mb_substr(trim((string)$o), 0, 100);
+                        if ($o !== '') $opts[] = $o;
+                    }
+                }
+                if ($type !== 'text' && count($opts) < 2) $type = 'text'; // ohne Optionen -> Textfrage
+                $out[] = ['label' => $label, 'type' => $type, 'required' => (int)!empty($q['required']), 'options' => $opts];
+            }
+        }
+        return json_encode($out, JSON_UNESCAPED_UNICODE);
+    }
+
     /* ─────────── Admin ─────────── */
 
     public function adminList(array $params = []): void
@@ -115,8 +132,8 @@ class BookingController
         $this->db->execute(
             "INSERT INTO booking_event_types
              (webapp_id,user_id,title,slug,description,duration_min,buffer_min,min_notice_min,date_range_days,
-              location_type,location_value,availability_json,color,is_active)
-             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,1)",
+              location_type,location_value,availability_json,questions_json,color,is_active)
+             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)",
             [
                 $ctx['wid'], $ctx['uid'], $title, $slug,
                 trim((string)($b['description'] ?? '')),
@@ -127,6 +144,7 @@ class BookingController
                 in_array($b['location_type'] ?? '', ['jitsi','phone','custom','in_person'], true) ? $b['location_type'] : 'jitsi',
                 trim((string)($b['location_value'] ?? '')),
                 json_encode($avail, JSON_UNESCAPED_UNICODE),
+                $this->cleanQuestions($b['questions'] ?? null),
                 preg_match('/^#[0-9a-fA-F]{6}$/', (string)($b['color'] ?? '')) ? $b['color'] : '#6366f1',
             ]
         );
@@ -164,6 +182,9 @@ class BookingController
         }
         if (isset($b['availability']) && is_array($b['availability'])) {
             $set[] = "availability_json = ?"; $vals[] = json_encode($b['availability'], JSON_UNESCAPED_UNICODE);
+        }
+        if (array_key_exists('questions', $b)) {
+            $set[] = "questions_json = ?"; $vals[] = $this->cleanQuestions($b['questions']);
         }
         if ($set) {
             $vals[] = $id; $vals[] = $ctx['wid'];
@@ -227,10 +248,12 @@ class BookingController
         $et = $this->findEventBySlug((string)($params['slug'] ?? ''), $wid);
         if (!$et) { Response::error('Termin-Typ nicht gefunden.', 404); return; }
         $w = $this->db->queryOne("SELECT name, logo_url, primary_color FROM webapps WHERE id=?", [$wid]);
+        $questions = json_decode((string)($et->questions_json ?? ''), true);
         Response::success(['event_type' => [
             'title' => $et->title, 'description' => $et->description,
             'duration_min' => (int)$et->duration_min, 'location_type' => $et->location_type,
             'date_range_days' => (int)$et->date_range_days, 'color' => $et->color,
+            'questions' => is_array($questions) ? $questions : [],
         ], 'host' => ['name' => $w->name ?? '', 'logo_url' => $w->logo_url ?? '', 'primary_color' => $w->primary_color ?? '']]);
     }
 
@@ -301,6 +324,27 @@ class BookingController
         if ($name === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) { Response::error("Name und g\u{00FC}ltige E-Mail erforderlich.", 422); return; }
         if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) || !preg_match('/^\d{2}:\d{2}$/', $time)) { Response::error("Ung\u{00FC}ltiger Termin.", 422); return; }
 
+        // v1.3: Benutzerdefinierte Fragen validieren
+        $questions = json_decode((string)($et->questions_json ?? ''), true) ?: [];
+        $ansIn = is_array($b['answers'] ?? null) ? $b['answers'] : [];
+        $answers = [];
+        foreach ($questions as $i => $q) {
+            $type = (string)($q['type'] ?? 'text');
+            $opts = is_array($q['options'] ?? null) ? $q['options'] : [];
+            $raw = $ansIn[$i] ?? '';
+            if ($type === 'multi') {
+                $vals = is_array($raw) ? array_map(fn($x) => mb_substr(trim((string)$x), 0, 200), $raw) : [];
+                $vals = array_values(array_intersect($vals, $opts));
+                if (!empty($q['required']) && !$vals) { Response::error('Bitte alle Pflichtfragen beantworten.', 422); return; }
+                $val = implode(', ', $vals);
+            } else {
+                $val = mb_substr(trim((string)$raw), 0, 500);
+                if ($type === 'radio' && $val !== '' && !in_array($val, $opts, true)) $val = '';
+                if (!empty($q['required']) && $val === '') { Response::error('Bitte alle Pflichtfragen beantworten.', 422); return; }
+            }
+            if ($val !== '') $answers[] = ['label' => (string)$q['label'], 'answer' => $val];
+        }
+
         $tz = new \DateTimeZone('Europe/Berlin');
         $start = new \DateTime("$date $time:00", $tz);
         $end = (clone $start)->modify('+' . (int)$et->duration_min . ' minutes');
@@ -329,6 +373,7 @@ class BookingController
             'guest_email' => mb_substr($email, 0, 190),
             'guest_phone' => mb_substr(trim((string)($b['phone'] ?? '')), 0, 60),
             'guest_note' => mb_substr(trim((string)($b['note'] ?? '')), 0, 1000),
+            'answers_json' => $answers ? json_encode($answers, JSON_UNESCAPED_UNICODE) : null,
             'starts_at' => $start->format('Y-m-d H:i:s'),
             'ends_at' => $end->format('Y-m-d H:i:s'),
             'meet_url' => $meetUrl,
@@ -337,10 +382,10 @@ class BookingController
 
         $this->db->execute(
             "INSERT INTO booking_appointments
-             (webapp_id,event_type_id,starts_at,ends_at,guest_name,guest_email,guest_phone,guest_note,meet_url,cancel_token)
-             VALUES (?,?,?,?,?,?,?,?,?,?)",
+             (webapp_id,event_type_id,starts_at,ends_at,guest_name,guest_email,guest_phone,guest_note,answers_json,meet_url,cancel_token)
+             VALUES (?,?,?,?,?,?,?,?,?,?,?)",
             [$wid, (int)$et->id, $appt['starts_at'], $appt['ends_at'], $appt['guest_name'], $appt['guest_email'],
-             $appt['guest_phone'], $appt['guest_note'], $meetUrl, $token]
+             $appt['guest_phone'], $appt['guest_note'], $appt['answers_json'], $meetUrl, $token]
         );
 
         // v1.2: Bestaetigungs-Mail an Gast + Benachrichtigung an Host (fail-safe)
