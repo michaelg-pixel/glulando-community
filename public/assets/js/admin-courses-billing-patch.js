@@ -1,9 +1,17 @@
 /**
- * glulando.de - Admin Courses Billing Patch v1.2
+ * glulando.de - Admin Courses Billing Patch v1.3
  *
  * Stellt das Abrechnungs-Modal pro Kurs bereit:
  *   Einmalig / Monatlich / Jaehrlich / Lifetime
  *
+ * v1.3 (2026-07-09): + DS24-Webhook-URL-Block im Modal. Zeigt die IPN-/
+ *       Webhook-URL, die der Admin im DS24-Produkt hinterlegen muss, damit
+ *       Kaeufe automatisch freigeschaltet werden (Account + Enrollment +
+ *       Zugangs-Mail). Mit Ein-Klick-Kopieren. URL kommt aus dem Backend
+ *       (webhook_url, Plattform-Endpoint /api/webhooks/digistore24 —
+ *       subdomain-unabhaengig, findet Kurse global per product_id). Behebt
+ *       das Onboarding-Problem: Admins wussten bisher nicht, welche URL bei
+ *       DS24 einzutragen ist. Nur additiv, restliche Logik unveraendert.
  * v1.2 (2026-06-02): FIX "Nicht autorisiert". AuthMiddleware akzeptiert nur
  *       Authorization: Bearer-Token (kein Cookie). Modal sendete vorher nur
  *       credentials:'include' -> 401. Jetzt authHeaders() mit State.token
@@ -53,6 +61,13 @@
     return h;
   }
 
+  // v1.3: HTML-Escape fuer sichere Ausgabe der URL im Markup.
+  function esc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
   function injectStyle() {
     if (document.getElementById('gl-cbilling-style')) return;
     const s = document.createElement('style');
@@ -82,6 +97,19 @@
       #gl-cbilling-modal .gl-cb-save:hover{background:#6d28d9}
       #gl-cbilling-modal .gl-cb-cancel{background:var(--bg-alt,#eee);color:var(--fg,#333)}
       #gl-cbilling-modal .gl-cb-loading{text-align:center;padding:24px;color:var(--muted,#888)}
+      /* v1.3: Webhook-URL-Block */
+      #gl-cbilling-modal .gl-cb-hook{background:var(--bg-alt,#f0f9ff);
+        border:1px solid var(--border,#bae6fd);border-radius:8px;
+        padding:12px;margin-bottom:14px}
+      #gl-cbilling-modal .gl-cb-hook .gl-cb-hook-t{font-size:12px;font-weight:700;
+        margin-bottom:6px;color:var(--fg,#0c4a6e)}
+      #gl-cbilling-modal .gl-cb-hook-url{display:flex;gap:6px;align-items:stretch}
+      #gl-cbilling-modal .gl-cb-hook-url input{flex:1;font-size:12px;
+        font-family:ui-monospace,SFMono-Regular,Menlo,monospace;padding:8px 10px}
+      #gl-cbilling-modal .gl-cb-hook-url button{flex:0 0 auto;width:auto;
+        padding:8px 14px;background:#0284c7;color:#fff;font-size:13px}
+      #gl-cbilling-modal .gl-cb-hook-url button:hover{background:#0369a1}
+      #gl-cbilling-modal .gl-cb-hook-note{font-size:11px;color:var(--muted,#0369a1);margin-top:6px;line-height:1.5}
     `;
     document.head.appendChild(s);
   }
@@ -103,6 +131,56 @@
   function closeModal() {
     const o = document.getElementById('gl-cbilling-overlay');
     if (o) o.style.display = 'none';
+  }
+
+  // v1.3: Webhook-URL kopieren (mit Fallback fuer aeltere Browser).
+  function copyHook(btn, url) {
+    const done = () => {
+      const old = btn.textContent;
+      btn.textContent = '✓ Kopiert';
+      setTimeout(() => { btn.textContent = old; }, 1500);
+    };
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(url).then(done).catch(() => fallbackCopy(url, done));
+      } else {
+        fallbackCopy(url, done);
+      }
+    } catch (e) { fallbackCopy(url, done); }
+  }
+
+  function fallbackCopy(text, cb) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.focus(); ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      if (cb) cb();
+    } catch (e) { /* still nichts */ }
+  }
+
+  // v1.3: Baut den Webhook-URL-Block (nur wenn eine DS24-ID gesetzt ist).
+  function hookBlock(d) {
+    const ds24 = d.digistore_product_id || '';
+    const url  = d.webhook_url || '';
+    if (!url) return '';
+    if (!ds24) {
+      return `<div class="gl-cb-hook">
+        <div class="gl-cb-hook-t">🔗 DS24-Verknüpfung</div>
+        <div class="gl-cb-hook-note">Trage zuerst oben eine <strong>DS24-Produkt-ID</strong> ein und speichere den Kurs. Danach erscheint hier die Webhook-URL für Digistore24.</div>
+      </div>`;
+    }
+    return `<div class="gl-cb-hook">
+      <div class="gl-cb-hook-t">🔗 DS24-Webhook-URL (in Digistore24 eintragen)</div>
+      <div class="gl-cb-hook-url">
+        <input type="text" id="gl-cb-hook-input" readonly value="${esc(url)}">
+        <button type="button" id="gl-cb-hook-copy">Kopieren</button>
+      </div>
+      <div class="gl-cb-hook-note">
+        In DS24: Produkt <strong>${esc(ds24)}</strong> → Einstellungen → <strong>IPN / Webhook</strong> → diese URL als Webhook-URL eintragen, bei „Für Bestell-Ereignisse" <strong>Zahlung</strong> aktivieren. Diese URL funktioniert für alle Kurse — die Zuordnung erfolgt automatisch über die Produkt-ID.
+      </div>
+    </div>`;
   }
 
   async function openModal(kind, id) {
@@ -130,9 +208,10 @@
 
       body.innerHTML = `
         <div class="gl-cb-info">
-          <strong>Preis:</strong> ${price} &nbsp;·&nbsp;
-          <strong>DS24-ID:</strong> ${ds24}
+          <strong>Preis:</strong> ${esc(price)} &nbsp;·&nbsp;
+          <strong>DS24-ID:</strong> ${esc(ds24)}
         </div>
+        ${hookBlock(d)}
         <div class="gl-cb-row">
           <label for="gl-cb-type">Abrechnungs-Modell</label>
           <select id="gl-cb-type">
@@ -156,6 +235,12 @@
           <button class="gl-cb-cancel" id="gl-cb-cancel">Abbrechen</button>
           <button class="gl-cb-save" id="gl-cb-save">Speichern</button>
         </div>`;
+
+      // v1.3: Copy-Button verdrahten (nur vorhanden wenn DS24-ID gesetzt).
+      const copyBtn = document.getElementById('gl-cb-hook-copy');
+      if (copyBtn) {
+        copyBtn.addEventListener('click', () => copyHook(copyBtn, d.webhook_url || ''));
+      }
 
       const sel = document.getElementById('gl-cb-type');
       const daysRow = document.getElementById('gl-cb-days-row');
