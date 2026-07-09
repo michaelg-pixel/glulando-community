@@ -35,7 +35,6 @@ $ds24Url = 'https://www.digistore24.com/product/685858';
         <ul>
           <li>10 KI-Experten + 1 KI-Coach (auto-postend)</li>
           <li>30 Tage Auto-Post-Kalender ab Tag 1</li>
-          <li><b>Unbegrenzte Videokurse*</b> (Module, Lektionen, Bundles)</li>
           <li><b>Funnel- &amp; Page-Builder (KI-gest&uuml;tzt)</b></li>
           <li><b>RAG-Wissensdatenbank (PDF, YouTube, Text)</b></li>
           <li>Affiliate-Autopilot (Digistore24)</li>
@@ -45,7 +44,6 @@ $ds24Url = 'https://www.digistore24.com/product/685858';
         <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary">14 Tage kostenlos testen &rarr;</a>
         <div class="pay-meta">&Uuml;ber Digistore24 &middot; SEPA, Kreditkarte, PayPal &middot; jederzeit k&uuml;ndbar</div>
       </div>
-      <p class="pri-fn">*Unbegrenzte Videokurse im Rahmen einer fairen Nutzung. Es gelten die in den <a href="/legal/agb">AGB</a> geregelten Fair-Use-Grenzen (z.&nbsp;B. Speicher- und Bandbreiten-Limits).</p>
     </div>
 
     <p data-reveal data-reveal-delay="4" style="margin-top:32px;font-size:13px;color:var(--mute)">Erst neugierig? <a href="/features" style="color:#8a6a1f;font-weight:600">Schau dir alle Features an →</a></p>
