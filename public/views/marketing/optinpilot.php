@@ -3,13 +3,14 @@
  * /optinpilot — Sales-Page Optin Pilot (Software, DACH-Einsteiger)
  * Design 1:1 aus sale.php. Aufbau nach HAAPS (Hook-Attention-Authority-
  * Proof-Solution). Klar als SOFTWARE positioniert, Zielgruppe sichtbar.
- * v3.1: Community prominenter — Hero-Untertitel + Preisbox-Highlight-Punkt.
- *       HAAPS-Struktur, Software-Badge, Zielgruppen-Zeile, 4 Feature-Videos.
- *       14-Tage-Test -> 299 EUR/Jahr zzgl. MwSt.
+ * v3.2: Videokurse in den 16 Freebies (Nischen Abnehmen + Online Geld
+ *       verdienen) an Highlight-Box, Feature-Card, Preisbox und FAQ.
+ *       HAAPS-Struktur, Software-Badge, Zielgruppen-Zeile, 4 Feature-Videos,
+ *       Community prominent. 14-Tage-Test -> 299 EUR/Jahr zzgl. MwSt.
  */
 $meta=[
   'title'=>'Optin Pilot &mdash; Die Software f&uuml;r deinen E-Mail-Listen-Aufbau (DACH).',
-  'description'=>'Die All-in-One-Software f&uuml;r Coaches, Einsteiger und Produkt-Verk&auml;ufer: 16 fertige Freebies, Empfehlungssystem, Marktplatz und Gamification. DSGVO-konform. 14 Tage gratis testen, danach 299 EUR/Jahr zzgl. MwSt.',
+  'description'=>'Die All-in-One-Software f&uuml;r Coaches, Einsteiger und Produkt-Verk&auml;ufer: 16 fertige Freebies inkl. Videokurse, Empfehlungssystem, Marktplatz und Gamification. DSGVO-konform. 14 Tage gratis testen, danach 299 EUR/Jahr zzgl. MwSt.',
   'canonical'=>'https://glulando.de/optinpilot',
   'active'=>'optinpilot'
 ];
@@ -226,8 +227,8 @@ footer:not(.op-mini-footer){display:none!important}
   <div class="container">
     <div class="op-hl" data-reveal>
       <div class="big">16<small>fertige Freebie-Produkte in der Software</small></div>
-      <p>Du bekommst 16 sofort einsatzbereite Lead-Magnete &mdash; Checklisten, E-Books und Arbeitsbl&auml;tter. Verschenke sie an deine Besucher und bau vom ersten Tag an deine E-Mail-Liste auf. Kein Erstellen, kein Design, kein Warten.</p>
-      <div class="tags"><span>Checklisten</span><span>E-Books</span><span>Arbeitsbl&auml;tter</span><span>Sofort einsetzbar</span><span>Beliebig anpassbar</span></div>
+      <p>Du bekommst 16 sofort einsatzbereite Lead-Magnete &mdash; Checklisten, E-Books, Arbeitsbl&auml;tter und sogar <b style="color:var(--gold)">komplette Videokurse</b> in gefragten Nischen wie Abnehmen und Online Geld verdienen. Verschenke sie an deine Besucher und bau vom ersten Tag an deine E-Mail-Liste auf. Kein Erstellen, kein Design, kein Warten.</p>
+      <div class="tags"><span>Checklisten</span><span>E-Books</span><span>Arbeitsbl&auml;tter</span><span>&#127909; Komplette Videokurse</span><span>Nische Abnehmen</span><span>Nische Online Geld verdienen</span></div>
     </div>
     <div class="text-center" style="max-width:720px;margin:60px auto 40px">
       <span class="chip chip-gold mb-12" data-reveal>So funktioniert die Software</span>
@@ -321,7 +322,7 @@ footer:not(.op-mini-footer){display:none!important}
       <h2 data-reveal data-reveal-delay="1">Eine Software statt <span class="gold-grad">f&uuml;nf Tools.</span></h2>
     </div>
     <div class="grid grid-3">
-      <div class="card" data-reveal><div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-14L4 7m8 4v10M4 7v10l8 4"/></svg></div><h3>16 fertige Freebie-Produkte</h3><p style="color:var(--mute);font-size:14.5px">Sofort einsatzbereite Lead-Magnete &mdash; verschenken, Abonnenten gewinnen, ohne selbst etwas zu erstellen.</p></div>
+      <div class="card" data-reveal><div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-14L4 7m8 4v10M4 7v10l8 4"/></svg></div><h3>16 fertige Freebie-Produkte</h3><p style="color:var(--mute);font-size:14.5px">Sofort einsatzbereite Lead-Magnete &mdash; inkl. kompletter Videokurse (z.B. Abnehmen, Online Geld verdienen). Verschenken, Abonnenten gewinnen, ohne selbst etwas zu erstellen.</p></div>
       <div class="card" data-reveal data-reveal-delay="1"><div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16v16H4z"/><polyline points="22 6 12 13 2 6"/></svg></div><h3>E-Mail-Listen-Aufbau</h3><p style="color:var(--mute);font-size:14.5px">Opt-in-Seiten und Anbindung an Quentn, ActiveCampaign, Klick-Tipp, Brevo und GetResponse.</p></div>
       <div class="card" data-reveal data-reveal-delay="2"><div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg></div><h3>Empfehlungssystem</h3><p style="color:var(--mute);font-size:14.5px">Abonnenten empfehlen weiter, werden belohnt &mdash; korrekt getrackt &uuml;ber mehrere Freebies.</p></div>
       <div class="card" data-reveal><div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2L3 6v14a2 2 0 002 2h14a2 2 0 002-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 01-8 0"/></svg></div><h3>Eigener Marktplatz</h3><p style="color:var(--mute);font-size:14.5px">Digitale Produkte kaufen und verkaufen. Inhalte inkl. Videokurse landen automatisch im Dashboard.</p></div>
@@ -364,7 +365,7 @@ footer:not(.op-mini-footer){display:none!important}
         <div class="label">Optin Pilot &middot; Vollzugang</div>
         <div class="price">299&euro;<small>zzgl. MwSt. &middot; pro Jahr &middot; nach der Testphase &middot; jederzeit k&uuml;ndbar</small></div>
         <ul>
-          <li><b>16 fertige Freebie-Produkte</b></li>
+          <li><b>16 fertige Freebie-Produkte</b> &middot; inkl. Videokursen</li>
           <li>E-Mail-Listen-Aufbau &amp; Opt-in-Seiten</li>
           <li>Empfehlungssystem</li>
           <li>Eigener Marktplatz (Digistore24)</li>
@@ -393,7 +394,7 @@ footer:not(.op-mini-footer){display:none!important}
       <details><summary>Was genau ist Optin Pilot?</summary><p>Eine All-in-One-Software f&uuml;r deinen E-Mail-Listen-Aufbau: 16 fertige Freebies, ein Empfehlungssystem, ein eigener Marktplatz und ein Belohnungssystem mit Gamification &mdash; alles in einem Tool statt f&uuml;nf getrennter Dienste.</p></details>
       <details><summary>F&uuml;r wen ist die Software gedacht?</summary><p>F&uuml;r Coaches und Online-Marketer, f&uuml;r Einsteiger im Online-Business und f&uuml;r alle, die digitale Produkte verkaufen. Du brauchst keine Technik-Kenntnisse und kein fertiges Freebie &mdash; du startest sofort.</p></details>
       <details><summary>Wie funktioniert die 14-Tage-Testphase?</summary><p>Du startest &uuml;ber Digistore24 mit vollem Zugang zu allen Features. Innerhalb der ersten 14 Tage kannst du jederzeit kostenlos k&uuml;ndigen &mdash; erst danach wird die Jahreslizenz (299&euro; zzgl. MwSt.) berechnet.</p></details>
-      <details><summary>Was sind die 16 fertigen Produkte?</summary><p>16 sofort einsatzbereite Freebies &mdash; Checklisten, E-Books und Arbeitsbl&auml;tter. Du verschenkst sie an deine Besucher, um deine Liste aufzubauen, und kannst sie bei Bedarf anpassen.</p></details>
+      <details><summary>Was sind die 16 fertigen Produkte?</summary><p>16 sofort einsatzbereite Freebies &mdash; Checklisten, E-Books, Arbeitsbl&auml;tter und darunter auch komplette Videokurse in gefragten Nischen wie Abnehmen und Online Geld verdienen. Du verschenkst sie an deine Besucher, um deine Liste aufzubauen, und kannst sie bei Bedarf anpassen.</p></details>
       <details><summary>Wie hilft mir das Empfehlungssystem?</summary><p>Deine Abonnenten empfehlen dein Freebie weiter und erhalten daf&uuml;r Belohnungen. Das System trackt alles korrekt und l&auml;sst deine Liste wachsen, ohne dass du mehr Werbebudget einsetzen musst.</p></details>
       <details><summary>Was kann ich im Marktplatz machen?</summary><p>Du verkaufst eigene digitale Produkte oder kaufst fertige Vorlagen. Gekaufte Inhalte inkl. Videokurse landen automatisch in deinem Dashboard. Die Zahlung l&auml;uft &uuml;ber Digistore24.</p></details>
       <details><summary>Was bringt die Gamification?</summary><p>Punkte, Meilensteine und automatische Belohnungen halten deine Abonnenten aktiv und motiviert. Erreichte Ziele l&ouml;sen sofort eine Belohnung aus &mdash; vollautomatisch.</p></details>
