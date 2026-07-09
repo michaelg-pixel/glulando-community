@@ -3,19 +3,19 @@
  * /optinpilot — Sales-Page Optin Pilot (Software, DACH-Einsteiger)
  * Design 1:1 aus sale.php. Aufbau nach HAAPS (Hook-Attention-Authority-
  * Proof-Solution). Klar als SOFTWARE positioniert, Zielgruppe sichtbar.
+ * v3.3: DS24-Link auf Produkt 710144 aktualisiert (alle CTAs).
  * v3.2: Videokurse in den 16 Freebies (Nischen Abnehmen + Online Geld
- *       verdienen) an Highlight-Box, Feature-Card, Preisbox und FAQ.
- *       HAAPS-Struktur, Software-Badge, Zielgruppen-Zeile, 4 Feature-Videos,
- *       Community prominent. 14-Tage-Test -> 299 EUR/Jahr zzgl. MwSt.
+ *       verdienen). v3.1 Community prominent. v3.0 HAAPS + Feature-Videos.
+ *       14-Tage-Test -> 299 EUR/Jahr zzgl. MwSt.
  */
 $meta=[
   'title'=>'Optin Pilot &mdash; Die Software f&uuml;r deinen E-Mail-Listen-Aufbau (DACH).',
-  'description'=>'Die All-in-One-Software f&uuml;r Coaches, Einsteiger und Produkt-Verk&auml;ufer: 16 fertige Freebies inkl. Videokurse, Empfehlungssystem, Marktplatz und Gamification. DSGVO-konform. 14 Tage gratis testen, danach 299 EUR/Jahr zzgl. MwSt.',
+  'description'=>'Die All-in-One-Software f&uuml;r Coaches, Einsteiger und Produkt-Verk&auml;ufer: 16 fertige Freebies, Empfehlungssystem, Marktplatz und Gamification. DSGVO-konform. 14 Tage gratis testen, danach 299 EUR/Jahr zzgl. MwSt.',
   'canonical'=>'https://glulando.de/optinpilot',
   'active'=>'optinpilot'
 ];
 require __DIR__.'/_layout-start.php';
-$ds24Url = 'https://www.digistore24.com/product/685858';
+$ds24Url = 'https://www.digistore24.com/product/710144';
 // Feature-Video-IDs (Platzhalter — spaeter je Gimmick eigene Vimeo-ID)
 $vidHero    = '1200776038';
 $vidFreebie = '1200776038';
