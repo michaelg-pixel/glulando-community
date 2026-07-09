@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Application Entry Point v3.43
+ * glulando.de — Application Entry Point v3.44
+ * v3.44 09.07.2026: + /optinpilot Marketing-Route (Optin Pilot Sales-Page:
+ *         Leadgen + Empfehlungsmarketing, 14-Tage-Test -> 299EUR/Jahr zzgl.
+ *         MwSt., Community-Zugang). Ergaenzt in $marketingMap. View:
+ *         views/marketing/optinpilot.php (Sale-Design, Nav/Footer aus).
  * v3.43 08.07.2026: + Public Dispatch fuer /termin/{slug} (Terminbuchung /
  *         Calendly-Clone, routes-booking.php). Vorher fiel /termin/... in
  *         den SPA-Fallback (app.php) -> Fehlerseite. Storno-Link laeuft
@@ -473,6 +477,7 @@ if ($host === 'glulando.de' || $host === 'www.glulando.de') {
         '/ki-coach'    => 'ki-coach.php',
         '/demo'        => 'demo.php',
         '/sale'        => 'sale.php',
+        '/optinpilot'  => 'optinpilot.php',
         '/webinar'     => 'webinar.php',
         '/memberpilot' => 'memberpilot.php',
         '/affiliate'   => 'affiliate.php',
