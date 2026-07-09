@@ -1,5 +1,6 @@
 /**
- * admin-old-page-cleanup.js v1.6
+ * admin-old-page-cleanup.js v1.7
+ * FIX v1.7: + /admin/courses (Videokurse) im Admin-Menue ausblenden (Sidebar + Autopin)
  * FIX v1.6: /dashboard Redirect ENTFERNT — Admins brauchen Zugang zur Community
  * FIX v1.5: Links per display:none statt remove() (kein Flicker mit sidebar-patches)
  * FIX v1.4: + Autopin /admin/credits Pin entfernen
@@ -13,7 +14,7 @@ if(typeof Router==='undefined')return;
 
 /* Links die fuer Admins ausgeblendet werden (display:none statt remove,
    damit sidebar-patches.js sie nicht staendig neu einfuegt) */
-var HIDDEN = ['/credits','/admin/credits'];
+var HIDDEN = ['/credits','/admin/credits','/admin/courses'];
 
 function cleanupSidebar(){
     if(!State.user || State.user.role!=='admin') return;
@@ -36,12 +37,14 @@ function cleanupAutopin(){
         _apDone = true;
         try{
             var p = SidebarAutoPin.getPinned();
-            var c = p.filter(function(x){ return x.route!=='/admin/credits'; });
+            var c = p.filter(function(x){ return x.route!=='/admin/credits' && x.route!=='/admin/courses'; });
             if(c.length!==p.length){ SidebarAutoPin.savePinned(c); SidebarAutoPin.renderNav(); }
         }catch(e){}
     }
     var pin = document.querySelector('.sidebar-pin-item[data-route="/admin/credits"]');
     if(pin) pin.style.display='none';
+    var pinC = document.querySelector('.sidebar-pin-item[data-route="/admin/courses"]');
+    if(pinC) pinC.style.display='none';
 }
 
 function hideHomeCredits(){
