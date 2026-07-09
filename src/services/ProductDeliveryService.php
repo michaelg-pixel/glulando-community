@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando.de — ProductDeliveryService v1.1
+ * glulando.de — ProductDeliveryService v1.2
+ * v1.2: FIX Kaeufer blieb auf access_level='free' trotz aktivem Kurs-Enrollment.
+ *       upgradeAccessIfNeeded() las erst das Level und schrieb dann (Read-Race):
+ *       wenn ein paralleler Prozess (z.B. Danke-Seiten-/Auto-Login-Anlage) den
+ *       User als 'free' anlegte NACHDEM das Level gesetzt war, ging das Upgrade
+ *       verloren. Fix: atomares, monotones UPDATE per FIELD()-Rang — hebt das
+ *       Level nur an, senkt es nie, in EINER Query ohne vorheriges Lesen.
+ *       Betraf u.a. Optin-Pilot-Kaeufer (Kurs 89, access_level='member').
  * v1.1: + Launch-E-Mail-Sequenz-Trigger nach enrollCourse()
  *       User wird in email_sequences mit trigger_type='course_enrolled' eingeschrieben,
  *       falls der Admin eine AI-generierte Sequenz fuer diesen Kurs angelegt hat.
@@ -260,13 +267,28 @@ class ProductDeliveryService
         return $delivered;
     }
 
+    /**
+     * v1.2: Hebt users.access_level atomar und monoton auf das vom Kurs
+     * geforderte Level an — ohne vorheriges Lesen (kein Read-Race). FIELD()
+     * liefert den Rang (free=1, member=2, premium=3); das UPDATE greift nur,
+     * wenn das Ziel-Level echt hoeher ist als das aktuelle. So kann ein
+     * paralleler Prozess das Level nicht mehr faelschlich auf 'free' druecken.
+     * Unbekannte/leere Level werden als 0 behandelt und nie herabgestuft.
+     */
     private function upgradeAccessIfNeeded(int $userId, string $courseAccessLevel): void
     {
-        $levelOrder = ['free' => 0, 'member' => 1, 'premium' => 2];
-        $user = $this->db->queryOne("SELECT access_level FROM users WHERE id = ?", [$userId]);
-        $currentLevel = $user->access_level ?? 'free';
-        if (($levelOrder[$courseAccessLevel] ?? 1) > ($levelOrder[$currentLevel] ?? 0)) {
-            $this->db->execute("UPDATE users SET access_level = ? WHERE id = ?", [$courseAccessLevel, $userId]);
+        $courseAccessLevel = trim($courseAccessLevel);
+        // Nur echte Upgrade-Level anwenden; alles andere ignorieren.
+        if (!in_array($courseAccessLevel, ['member', 'premium'], true)) {
+            return;
         }
+        $this->db->execute(
+            "UPDATE users
+                SET access_level = ?
+              WHERE id = ?
+                AND FIELD(?, 'free', 'member', 'premium')
+                  > FIELD(COALESCE(NULLIF(access_level, ''), 'free'), 'free', 'member', 'premium')",
+            [$courseAccessLevel, $userId, $courseAccessLevel]
+        );
     }
 }
