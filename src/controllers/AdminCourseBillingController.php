@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de - AdminCourseBillingController v1.0
+ * glulando.de - AdminCourseBillingController v1.1
  *
  * Dedizierter Endpoint zum Setzen von billing_type (one_time/monthly/
  * yearly/lifetime) fuer Kurse und Bundles - ohne den grossen
@@ -13,6 +13,17 @@
  *   POST /api/v1/admin/bundles/{id}/billing   -> billing_type setzen
  *
  * Body: { billing_type: 'monthly', billing_period_days: 30 }
+ *
+ * v1.1: + webhook_url in beiden GET-Responses. Liefert die DS24-Webhook-/
+ *       IPN-URL, die der Admin im DS24-Produkt hinterlegen muss, um Kurs/
+ *       Bundle zu verknuepfen. Bewusst der PLATTFORM-Endpoint
+ *       (/api/webhooks/digistore24) statt des tenant-/subdomain-gebundenen
+ *       Member-Endpoints: dieser findet Kurse GLOBAL ueber die
+ *       digistore_product_id (CoursePaymentService) und ist damit
+ *       unabhaengig davon, welche Subdomain im DS24-Produkt steht — genau
+ *       wie der robuste WP-Plugin-Flow. Verhindert die Subdomain-Falle
+ *       (Kurs auf Community A, Webhook-URL zeigt auf Community B -> nichts
+ *       wird freigeschaltet).
  */
 
 namespace Glulando\Controllers;
@@ -48,6 +59,7 @@ class AdminCourseBillingController
             'price'                => $row->price !== null ? (float)$row->price : null,
             'digistore_product_id' => $row->digistore_product_id ?: '',
             'allowed_types'        => self::TYPES,
+            'webhook_url'          => $this->webhookUrl(),
         ]);
     }
 
@@ -84,6 +96,7 @@ class AdminCourseBillingController
             'price'                => $row->bundle_price !== null ? (float)$row->bundle_price : null,
             'digistore_product_id' => $row->digistore_product_id ?: '',
             'allowed_types'        => self::TYPES,
+            'webhook_url'          => $this->webhookUrl(),
         ]);
     }
 
@@ -101,6 +114,24 @@ class AdminCourseBillingController
             [$type, $id]
         );
         Response::success(['billing_type' => $type], 'Abrechnung aktualisiert');
+    }
+
+    /**
+     * v1.1: DS24-Webhook-/IPN-URL fuer Kurs-/Bundle-Verknuepfung.
+     * Bewusst der PLATTFORM-Endpoint: dieser findet Kurse global ueber die
+     * digistore_product_id (CoursePaymentService::activateFromDs24) und ist
+     * damit unabhaengig von der Subdomain im DS24-Produkt. Host wird aus dem
+     * Request abgeleitet (community.glulando.de o.ae.), damit die URL immer
+     * zur aktuellen Plattform passt; Fallback community.glulando.de.
+     */
+    private function webhookUrl(): string
+    {
+        $host = strtolower(trim((string)($_SERVER['HTTP_HOST'] ?? '')));
+        if (str_contains($host, ':')) { $host = explode(':', $host)[0]; }
+        if ($host === '' || !preg_match('/^[a-z0-9.\-]+$/', $host)) {
+            $host = 'community.glulando.de';
+        }
+        return 'https://' . $host . '/api/webhooks/digistore24';
     }
 
     private function parseInput(): array
