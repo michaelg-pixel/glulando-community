@@ -3,9 +3,9 @@
  * /optinpilot — Sales-Page Optin Pilot (Software, DACH-Einsteiger)
  * Design 1:1 aus sale.php. Aufbau nach HAAPS (Hook-Attention-Authority-
  * Proof-Solution). Klar als SOFTWARE positioniert, Zielgruppe sichtbar.
- * v3.0: HAAPS-Struktur, staerkere Headline, "Software"-Badge, Zielgruppen-
- *       Zeile, 4 kurze Feature-Videos (Lightbox, lazy), Marktplatz +
- *       Belohnung/Gamification-Fokus. 14-Tage-Test -> 299 EUR/Jahr zzgl. MwSt.
+ * v3.1: Community prominenter — Hero-Untertitel + Preisbox-Highlight-Punkt.
+ *       HAAPS-Struktur, Software-Badge, Zielgruppen-Zeile, 4 Feature-Videos.
+ *       14-Tage-Test -> 299 EUR/Jahr zzgl. MwSt.
  */
 $meta=[
   'title'=>'Optin Pilot &mdash; Die Software f&uuml;r deinen E-Mail-Listen-Aufbau (DACH).',
@@ -130,6 +130,10 @@ footer:not(.op-mini-footer){display:none!important}
 .op-pricebox ul li{padding-left:30px;position:relative;color:#ddd;font-size:14.5px;line-height:1.5}
 .op-pricebox ul li::before{content:"\2713";position:absolute;left:0;top:0;color:var(--gold);font-weight:900;font-size:16px}
 .op-pricebox ul li b{color:var(--gold)}
+.op-pricebox ul li.hl{background:rgba(232,201,122,.1);border:1px solid rgba(232,201,122,.35);border-radius:10px;padding:11px 12px 11px 34px;margin-top:4px}
+.op-pricebox ul li.hl::before{left:11px;top:11px}
+.op-pricebox ul li.hl b{color:var(--gold)}
+.op-pricebox ul li.hl small{display:block;color:#aaa;font-size:12.5px;font-weight:500;margin-top:2px}
 .op-pricebox .btn{margin-top:14px;width:100%;max-width:420px;padding:18px 32px;font-size:17px}
 .op-pricebox .pay-meta{color:#777;font-size:12.5px;margin-top:12px}
 .op-faq details{border-bottom:1px solid var(--border);padding:20px 0}
@@ -152,7 +156,7 @@ footer:not(.op-mini-footer){display:none!important}
     <div style="max-width:880px;margin:0 auto;text-align:center">
       <span class="op-swbadge" data-reveal><span class="d"></span>SOFTWARE &middot; f&uuml;r den DACH-Markt</span>
       <h1 data-reveal data-reveal-delay="1">Die Software, die dir <span class="op-mark">deine E-Mail-Liste aufbaut</span> &mdash; mit 16 fertigen Freebies.</h1>
-      <p class="lead" data-reveal data-reveal-delay="2" style="margin:22px auto 0">Optin Pilot ist die All-in-One-Software f&uuml;r deinen Listen-Aufbau: fertige Lead-Magnete, ein Empfehlungssystem, ein eigener Marktplatz und ein Belohnungssystem mit Gamification &mdash; DSGVO-konform, alles in einem Tool. Du startest sofort, ohne selbst etwas erstellen zu m&uuml;ssen.</p>
+      <p class="lead" data-reveal data-reveal-delay="2" style="margin:22px auto 0">Optin Pilot ist die All-in-One-Software f&uuml;r deinen Listen-Aufbau: fertige Lead-Magnete, ein Empfehlungssystem, ein eigener Marktplatz und ein Belohnungssystem mit Gamification &mdash; DSGVO-konform, alles in einem Tool. Plus Zugang zur Optin-Pilot-Community. Du startest sofort, ohne selbst etwas erstellen zu m&uuml;ssen.</p>
       <div class="op-audience" data-reveal data-reveal-delay="3">
         <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0112 0v1"/></svg>Coaches &amp; Online-Marketer</span>
         <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L3 14h7l-1 8 10-12h-7l1-8z"/></svg>Einsteiger im Online-Business</span>
@@ -369,7 +373,7 @@ footer:not(.op-mini-footer){display:none!important}
           <li>Anti-Spam-Schutz</li>
           <li>Kunden-, Lead- &amp; Admin-Dashboards</li>
           <li>Mobil optimiert &middot; DSGVO-konform &middot; AV-Vertrag</li>
-          <li><b>+ Zugang zur Optin-Pilot-Community</b></li>
+          <li class="hl"><b>&#127881; Exklusiver Community-Zugang inklusive</b><small>Austausch, erprobte Strategien &amp; direkter Support</small></li>
         </ul>
         <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary op-glow op-cta">14 Tage kostenlos testen &rarr;</a>
         <div class="pay-meta">&Uuml;ber Digistore24 &middot; SEPA, Kreditkarte, PayPal &middot; jederzeit k&uuml;ndbar</div>
