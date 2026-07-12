@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de - WP-Plugin License Controller v1.3 (12.07.2026)
+ * glulando.de - WP-Plugin License Controller v1.4 (12.07.2026)
  *
  * Server-Gegenstueck zur Plugin-Boilerplate (license-check.php v1.2+).
  * Bedient die Tabellen wp_plugins / wp_plugin_licenses / wp_plugin_versions /
@@ -13,26 +13,45 @@
  *   GET  /api/v1/wp-plugin/download                - ZIP-Download mit signiertem Token
  *   POST /api/v1/webhooks/digistore24/wp-plugin    - DS24-Kauf/Refund (eigener Shop)
  *
+ * ----------------------------------------------------------------------
+ * LIZENZ-SCOPES (NEU in v1.4) - "Ein Key fuer alles"
+ * ----------------------------------------------------------------------
+ * wp_plugin_licenses.scope entscheidet, welche Plugins ein Key freischaltet:
+ *
+ *   'single'  Nur das Plugin in plugin_id. (Klassisches Einzelprodukt.)
+ *   'all'     ALLE Plugins - auch die, die es noch gar nicht gibt.
+ *             Das ist die "Pilot Suite". Ein neues Plugin ist damit fuer
+ *             jeden Suite-Kunden sofort freigeschaltet, ohne DB-Pflege.
+ *   'bundle'  Nur die IDs in scope_plugin_ids (JSON-Array). Fuer feste
+ *             Pakete, die bewusst NICHT mitwachsen sollen.
+ *
+ * Gesteuert wird das ueber wp_plugins.plans des GEKAUFTEN DS24-Produkts:
+ *   {"scope":"all","max_domains":3,"default_plan":"pro"}
+ *   {"scope":"bundle","plugin_ids":[23,24,25],"max_domains":1}
+ *   (kein scope-Feld -> 'single', wie bisher)
+ *
+ * Zentraler Gate: licenseCoversPlugin(). JEDE Zugriffsentscheidung
+ * (verify, check-update, download) laeuft hier durch - kein Bypass.
+ * ----------------------------------------------------------------------
+ *
  * Versionen:
- *   v1.3 (12.07.2026) - KRITISCHE FIXES DS24-IPN:
- *                       * verifyIpn(): sha1 -> SHA512 (DS24 signiert SHA512!)
- *                       * verifyIpn(): ksort -> uksort(strcasecmp) - DS24 sortiert
- *                         case-insensitive; ksort() lieferte falsche Hashes
- *                       * verifyIpn(): SHASIGN-Legacy-Feld, Array-Guard,
- *                         leere Signatur wird abgewiesen statt durchgelassen
- *                       + Abo-Renewal: expires_at wird gesetzt und bei
- *                         subscription_payment um 1 Jahr verlaengert
- *                       + Kuendigung: on_rebill_cancelled / on_payment_missed
- *                         setzen cancelled_at, Zugang laeuft bis expires_at aus
- *                       + Event-Namen mit und ohne 'on_'-Praefix akzeptiert
- *   v1.2 (31.05.2026) - + Health-Tracking, Installations-Upsert, Staged Rollout,
- *                         Notices + Kompatibilitaets-Warnungen im verify-Response.
- *   v1.1 (31.05.2026) - + check-update, + download (HMAC-Token, 10min TTL).
- *   v1.0 (25.05.2026) - Erstfassung Verify + DS24-Webhook.
+ *   v1.4 (12.07.2026) + Lizenz-Scopes single/bundle/all ("Ein Key fuer alles")
+ *                     + licenseCoversPlugin() als einziger Zugriffs-Gate
+ *                     + plugin_id nullable (all-Lizenz haengt an keinem Plugin)
+ *                     + max_domains + Plan aus plans-JSON des Produkts
+ *                     + Lizenz-Mail listet bei Suite alle enthaltenen Plugins
+ *   v1.3 (12.07.2026) KRITISCHE FIXES DS24-IPN:
+ *                     * verifyIpn(): sha1 -> SHA512 (DS24 signiert SHA512!)
+ *                     * verifyIpn(): ksort -> uksort(strcasecmp)
+ *                     * SHASIGN-Legacy, Array-Guard, leere Signatur = abgewiesen
+ *                     + Abo-Renewal via expires_at, Kuendigungs-Events
+ *   v1.2 (31.05.2026) + Health-Tracking, Staged Rollout, Notices
+ *   v1.1 (31.05.2026) + check-update, + download (HMAC-Token)
+ *   v1.0 (25.05.2026) Erstfassung
  *
  * WICHTIG - Konfiguration vor Live:
- *   ENV DIGISTORE_IPN_PASSWORD  = derselbe Wert wie im DS24-Feld "IPN-Passwort"
- *                                 (Einstellungen > Integrationen (IPN) > Generisch)
+ *   ENV DIGISTORE_IPN_PASSWORD = derselbe Wert wie im DS24-Feld "IPN-Passwort"
+ *   (Fallback: platform_settings.digistore_ipn_password)
  *   Ohne diesen Wert laeuft der Webhook UNGEPRUEFT (Setup-Modus, WARN im Log).
  */
 
@@ -64,11 +83,63 @@ class WpPluginLicenseController
     }
 
     // ================================================================
+    // ZENTRALER ZUGRIFFS-GATE
+    // ================================================================
+
+    /**
+     * Deckt diese Lizenz das angefragte Plugin ab?
+     *
+     * DAS ist die einzige Stelle, an der ueber Zugriff entschieden wird.
+     * verify(), checkUpdate() und download() rufen ausschliesslich hier an.
+     *
+     * scope='all'    -> immer true. Auch fuer Plugins, die es beim Kauf
+     *                   noch nicht gab. Das ist der Sinn der Suite.
+     * scope='bundle' -> nur wenn pluginId in scope_plugin_ids steht.
+     * scope='single' -> nur das eine plugin_id. (Default, abwaertskompatibel:
+     *                   Altlizenzen ohne scope-Spalte verhalten sich wie bisher.)
+     */
+    private function licenseCoversPlugin(object $lic, int $pluginId): bool
+    {
+        $scope = (string)($lic->scope ?? 'single');
+
+        if ($scope === 'all') {
+            return true;
+        }
+
+        if ($scope === 'bundle') {
+            $ids = json_decode((string)($lic->scope_plugin_ids ?? '[]'), true);
+            if (!is_array($ids)) return false;
+            // int-Vergleich erzwingen: JSON kann "23" oder 23 liefern
+            foreach ($ids as $id) {
+                if ((int)$id === $pluginId) return true;
+            }
+            return false;
+        }
+
+        // 'single'
+        return (int)($lic->plugin_id ?? 0) === $pluginId;
+    }
+
+    /**
+     * Ist die Lizenz grundsaetzlich brauchbar (aktiv, nicht abgelaufen)?
+     * Scope-unabhaengig - prueft nur den Lebenszyklus.
+     */
+    private function licenseIsLive(object $lic): bool
+    {
+        if ((string)$lic->status !== 'active') return false;
+        if (!empty($lic->expires_at)) {
+            $graceTs = strtotime((string)$lic->expires_at) + (self::GRACE_DAYS * 86400);
+            if ($graceTs < time()) return false;
+        }
+        return true;
+    }
+
+    // ================================================================
     // VERIFY  -  POST /api/v1/wp-plugin/verify
     // Body (JSON): { license_key, domain, plugin_slug, plugin_version,
     //                wp_version?, php_version?, mysql_version?,
     //                multisite?, locale? }
-    // Antwort:     { data: { valid, status, plan, expires_at?,
+    // Antwort:     { data: { valid, status, plan, scope, expires_at?,
     //                         compatibility_notice?, notices? } }
     // ================================================================
     public function verify(array $params = []): void
@@ -86,42 +157,57 @@ class WpPluginLicenseController
         $multi    = !empty($body['multisite']) ? 1 : 0;
         $locale   = substr(trim((string)($body['locale']        ?? '')), 0, 20);
 
-        if ($key === '') { $this->respondVerify(false, 'invalid', '', $key, $domain, $version, $wpVer, $phpVer, $mysqlVer, $multi, $locale); return; }
+        $H = [$wpVer, $phpVer, $mysqlVer, $multi, $locale]; // Health-Bundle
+
+        if ($key === '') { $this->respondVerify(false, 'invalid', '', $key, $domain, $version, $H); return; }
 
         $lic = $this->db->queryOne("SELECT * FROM wp_plugin_licenses WHERE license_key = ?", [$key]);
-        if (!$lic) { $this->respondVerify(false, 'invalid', '', $key, $domain, $version, $wpVer, $phpVer, $mysqlVer, $multi, $locale); return; }
+        if (!$lic) { $this->respondVerify(false, 'invalid', '', $key, $domain, $version, $H); return; }
 
-        // Plugin-Zuordnung pruefen (Key von Plugin A darf nicht in Plugin B laufen)
-        $plugin = $this->db->queryOne("SELECT id, slug, plans FROM wp_plugins WHERE id = ?", [(int)$lic->plugin_id]);
-        if ($slug !== '' && $plugin && strcasecmp($plugin->slug, $slug) !== 0) {
-            $this->respondVerify(false, 'invalid', '', $key, $domain, $version, $wpVer, $phpVer, $mysqlVer, $multi, $locale);
-            return;
+        // Das anfragende Plugin ueber den Slug aufloesen
+        $plugin = null;
+        if ($slug !== '') {
+            $plugin = $this->db->queryOne("SELECT id, slug, name FROM wp_plugins WHERE slug = ?", [$slug]);
+            if (!$plugin) {
+                // Slug unbekannt -> Plugin ist nicht bei uns registriert
+                $this->respondVerify(false, 'invalid', '', $key, $domain, $version, $H);
+                return;
+            }
+
+            // SCOPE-GATE: deckt die Lizenz genau dieses Plugin ab?
+            if (!$this->licenseCoversPlugin($lic, (int)$plugin->id)) {
+                error_log("[WpPluginVerify] Key {$key} (scope=" . (string)($lic->scope ?? 'single')
+                        . ") deckt Plugin '{$slug}' nicht ab.");
+                $this->respondVerify(false, 'invalid', '', $key, $domain, $version, $H);
+                return;
+            }
         }
 
-        // Status / Ablauf
-        if ($lic->status !== 'active') {
-            $this->respondVerify(false, (string)$lic->status, (string)($lic->plan ?? ''), $key, $domain, $version, $wpVer, $phpVer, $mysqlVer, $multi, $locale);
+        // Status
+        if ((string)$lic->status !== 'active') {
+            $this->respondVerify(false, (string)$lic->status, (string)($lic->plan ?? ''), $key, $domain, $version, $H);
             return;
         }
 
         // Ablauf mit Kulanzfenster: erst GRACE_DAYS nach expires_at hart sperren.
         // Verhindert, dass eine verzoegerte DS24-Abbuchung den Kunden aussperrt.
         if (!empty($lic->expires_at)) {
-            $expTs   = strtotime((string)$lic->expires_at);
-            $graceTs = $expTs + (self::GRACE_DAYS * 86400);
+            $graceTs = strtotime((string)$lic->expires_at) + (self::GRACE_DAYS * 86400);
             if ($graceTs < time()) {
                 $this->db->execute("UPDATE wp_plugin_licenses SET status = 'expired' WHERE id = ?", [(int)$lic->id]);
-                $this->respondVerify(false, 'expired', (string)($lic->plan ?? ''), $key, $domain, $version, $wpVer, $phpVer, $mysqlVer, $multi, $locale);
+                $this->respondVerify(false, 'expired', (string)($lic->plan ?? ''), $key, $domain, $version, $H);
                 return;
             }
         }
 
-        // Domain-Limit (max_domains + domains JSON)
+        // Domain-Limit (max_domains + domains JSON).
+        // Bei scope='all' gilt das Limit fuer die GESAMTE Suite, nicht pro Plugin -
+        // der Kunde installiert alle Plugins auf derselben Domain, das zaehlt 1x.
         $domains = json_decode((string)($lic->domains ?? '[]'), true);
         if (!is_array($domains)) $domains = [];
         if ($domain !== '' && !in_array($domain, $domains, true)) {
             if (count($domains) >= (int)$lic->max_domains) {
-                $this->respondVerify(false, 'domain_limit', (string)($lic->plan ?? ''), $key, $domain, $version, $wpVer, $phpVer, $mysqlVer, $multi, $locale, 'invalid');
+                $this->respondVerify(false, 'domain_limit', (string)($lic->plan ?? ''), $key, $domain, $version, $H, 'invalid');
                 return;
             }
             $domains[] = $domain;
@@ -134,15 +220,16 @@ class WpPluginLicenseController
             [(int)$lic->id]
         );
 
-        // Installations-Upsert (aktueller Stand pro Domain)
+        // Installations-Upsert (aktueller Stand pro Domain UND Plugin)
         if ($plugin && $domain !== '') {
             $this->upsertInstallation((int)$plugin->id, $key, $domain, $version, $wpVer, $phpVer, $mysqlVer, $multi, $locale);
         }
 
-        $plan = (string)($lic->plan ?? '') !== '' ? (string)$lic->plan : 'pro';
+        $plan  = (string)($lic->plan ?? '') !== '' ? (string)$lic->plan : 'pro';
+        $scope = (string)($lic->scope ?? 'single');
 
-        // Extras: Ablaufdatum (Plugin kann lokal enforcen), Kuendigungs-Hinweis, Notices
-        $extras = [];
+        // Extras fuer das Plugin
+        $extras = ['scope' => $scope];
         if (!empty($lic->expires_at)) {
             $extras['expires_at'] = (string)$lic->expires_at;
             $extras['expires_ts'] = (int)strtotime((string)$lic->expires_at);
@@ -157,17 +244,25 @@ class WpPluginLicenseController
             if (!empty($notices)) $extras['notices'] = $notices;
         }
 
-        $this->respondVerify(true, 'active', $plan, $key, $domain, $version, $wpVer, $phpVer, $mysqlVer, $multi, $locale, null, $extras);
+        $this->respondVerify(true, 'active', $plan, $key, $domain, $version, $H, null, $extras);
     }
 
-    /** Einheitliche Antwort + Logging in wp_plugin_license_checks. */
+    /**
+     * Einheitliche Antwort + Logging in wp_plugin_license_checks.
+     * $health = [wpVer, phpVer, mysqlVer, multisite, locale]
+     */
     private function respondVerify(
         bool $valid, string $status, string $plan,
         string $key, string $domain, string $version,
-        string $wpVer = '', string $phpVer = '', string $mysqlVer = '',
-        int $multi = 0, string $locale = '',
+        array $health = [],
         ?string $resultOverride = null, array $extras = []
     ): void {
+        $wpVer    = (string)($health[0] ?? '');
+        $phpVer   = (string)($health[1] ?? '');
+        $mysqlVer = (string)($health[2] ?? '');
+        $multi    = (int)($health[3] ?? 0);
+        $locale   = (string)($health[4] ?? '');
+
         $result = $resultOverride ?? match ($status) {
             'active'   => 'valid',
             'expired'  => 'expired',
@@ -258,7 +353,6 @@ class WpPluginLicenseController
         }
         $out = [];
         foreach ((array)$rows as $r) {
-            // Version-Filter clientseitig
             if (!empty($r->target_versions)) {
                 $list = json_decode((string)$r->target_versions, true);
                 if (is_array($list) && !in_array($currentVersion, $list, true)) continue;
@@ -277,15 +371,6 @@ class WpPluginLicenseController
 
     // ================================================================
     // CHECK-UPDATE  -  POST /api/v1/wp-plugin/check-update
-    // Body (JSON): { license_key, plugin_slug, current_version }
-    // Antwort: { data: { has_update, new_version, download_url, package_size,
-    //                    changelog, released_at, requires_wp, requires_php,
-    //                    sha256? } }
-    //
-    // Staged Rollout: Phase 'paused' = niemand bekommt Update.
-    //                 Phase 'staged' = % der Lizenzen, deterministisch per
-    //                                  Hash(license_key + version).
-    //                 Phase 'full'   = alle.
     // ================================================================
     public function checkUpdate(array $params = []): void
     {
@@ -299,13 +384,12 @@ class WpPluginLicenseController
         $plugin = $this->db->queryOne("SELECT * FROM wp_plugins WHERE slug = ?", [$slug]);
         if (!$plugin) { Response::success(['has_update' => false]); return; }
 
-        // Lizenz pruefen (soft-fail: ohne gueltige Lizenz kein Update-Hinweis)
+        // Lizenz + Scope pruefen (soft-fail: ohne Berechtigung kein Update-Hinweis)
         if (!$this->isLicenseUsableForUpdate($key, (int)$plugin->id)) {
             Response::success(['has_update' => false]);
             return;
         }
 
-        // Neueste stabile Version aus wp_plugin_versions
         $latest = $this->db->queryOne(
             "SELECT version, changelog, file_path, file_size, sha256,
                     min_wp_version, min_php_version, released_at,
@@ -328,7 +412,6 @@ class WpPluginLicenseController
             return;
         }
 
-        // Datei-Pfad ermitteln (Version-Tabelle hat Vorrang, sonst Plugin-Stammeintrag)
         $filePath = $latest->file_path ?? $plugin->zip_path ?? null;
         $size     = (int)($latest->file_size ?? 0);
         if ($size === 0 && is_string($filePath) && is_file($filePath)) {
@@ -362,29 +445,25 @@ class WpPluginLicenseController
         if ($phase === 'full')   return true;
         if ($phase === 'paused') return false;
 
-        // staged: aktuelles Limit-Prozent
         $cap = (int)($version->rollout_percent ?? 100);
         if ($cap <= 0)   return false;
         if ($cap >= 100) return true;
 
-        // Bucket aus Lizenz+Version (deterministisch, 0..99)
         $bucket = (int)(hexdec(substr(md5($key . '|' . (string)$version->version), 0, 8)) % 100);
         return $bucket < $cap;
     }
 
-    /** Pruefung, ob die Lizenz zum Plugin gehoert UND aktiv ist (ohne neuen Domain-Eintrag). */
+    /**
+     * Darf dieser Key ein Update fuer dieses Plugin ziehen?
+     * Laeuft ueber denselben Scope-Gate wie verify() - kein Sonderweg.
+     */
     private function isLicenseUsableForUpdate(string $key, int $pluginId): bool
     {
         if ($key === '') return false;
         $lic = $this->db->queryOne("SELECT * FROM wp_plugin_licenses WHERE license_key = ?", [$key]);
         if (!$lic) return false;
-        if ((int)$lic->plugin_id !== $pluginId) return false;
-        if ($lic->status !== 'active') return false;
-        if (!empty($lic->expires_at)) {
-            $graceTs = strtotime((string)$lic->expires_at) + (self::GRACE_DAYS * 86400);
-            if ($graceTs < time()) return false;
-        }
-        return true;
+        if (!$this->licenseCoversPlugin($lic, $pluginId)) return false;
+        return $this->licenseIsLive($lic);
     }
 
     // ================================================================
@@ -403,6 +482,8 @@ class WpPluginLicenseController
         $plugin = $this->db->queryOne("SELECT * FROM wp_plugins WHERE slug = ?", [$slug]);
         if (!$plugin) { http_response_code(404); echo 'Plugin not found.'; return; }
 
+        // Scope wird auch hier geprueft - ein geleaktes Token nuetzt nichts,
+        // wenn die Lizenz das Plugin gar nicht abdeckt.
         if (!$this->isLicenseUsableForUpdate($key, (int)$plugin->id)) {
             http_response_code(403); echo 'License not valid.'; return;
         }
@@ -471,7 +552,6 @@ class WpPluginLicenseController
     /**
      * HMAC-Secret fuer Download-Tokens.
      * Reihenfolge: ENV WP_PLUGIN_SECRET -> platform_settings -> selbst erzeugen.
-     * ENV hat Vorrang, damit das Secret ausserhalb der DB rotierbar ist.
      */
     private function getDownloadSecret(): string
     {
@@ -546,22 +626,18 @@ class WpPluginLicenseController
 
         $plugin = $this->db->queryOne("SELECT * FROM wp_plugins WHERE ds24_product_id = ?", [$productId]);
         if (!$plugin) {
-            error_log("[WpPluginDS24] Kein Plugin fuer Produkt {$productId} - ignoriert");
+            error_log("[WpPluginDS24] Kein Produkt fuer DS24-ID {$productId} - ignoriert");
             Response::success(['message' => 'No matching plugin']); // kein DS24-Retry triggern
             return;
         }
 
         match ($event) {
-            // Erstkauf + jede Folgezahlung des Abos
             'payment', 'subscription_payment' =>
                 $this->handlePayment($plugin, $email, $productId, $orderId, $firstName, $lastName),
 
-            // Geld zurueck -> sofortiger Entzug
             'refund', 'chargeback' =>
                 $this->handleRefund($orderId),
 
-            // Kuendigung / ausgefallene Zahlung -> KEIN Sofort-Entzug,
-            // Zugang laeuft bis zum bezahlten expires_at aus.
             'rebill_cancelled', 'payment_missed', 'rebill_resumed' =>
                 $this->handleCancel($orderId, $event),
 
@@ -583,15 +659,71 @@ class WpPluginLicenseController
     }
 
     /**
+     * Liest die Scope-Konfiguration aus wp_plugins.plans des gekauften Produkts.
+     *
+     * Erwartete Formen:
+     *   {"scope":"all","max_domains":3,"default_plan":"pro"}
+     *   {"scope":"bundle","plugin_ids":[23,24,25],"max_domains":1}
+     *   {"<ds24_product_id>":"community"}    <- Alt-Format, weiterhin gueltig
+     *
+     * Rueckgabe: [scope, pluginIds|null, maxDomains, plan]
+     */
+    private function resolveScope(object $plugin, string $productId): array
+    {
+        $plans = json_decode((string)($plugin->plans ?? ''), true);
+
+        // Default: Einzel-Lizenz auf genau dieses Plugin
+        $scope       = 'single';
+        $pluginIds   = null;
+        $maxDomains  = 1;
+        $plan        = 'pro';
+
+        if (is_array($plans)) {
+            if (!empty($plans['scope']) && is_string($plans['scope'])) {
+                $s = strtolower((string)$plans['scope']);
+                if (in_array($s, ['single', 'bundle', 'all'], true)) {
+                    $scope = $s;
+                }
+            }
+            if ($scope === 'bundle') {
+                $ids = $plans['plugin_ids'] ?? [];
+                if (is_array($ids) && $ids !== []) {
+                    $pluginIds = array_values(array_map('intval', $ids));
+                } else {
+                    // bundle ohne IDs waere eine tote Lizenz -> auf single zurueckfallen
+                    error_log("[WpPluginDS24] WARN: scope=bundle ohne plugin_ids bei Produkt {$productId} - Fallback single.");
+                    $scope = 'single';
+                }
+            }
+            if (!empty($plans['max_domains'])) {
+                $maxDomains = max(1, (int)$plans['max_domains']);
+            }
+            if (!empty($plans['default_plan']) && is_string($plans['default_plan'])) {
+                $plan = (string)$plans['default_plan'];
+            }
+        }
+
+        // Alt-Format-Plan-Mapping (product_id -> plan) weiterhin unterstuetzen
+        $mapped = $this->mapPlan($plugin, $productId);
+        if ($mapped !== '') $plan = $mapped;
+
+        return [$scope, $pluginIds, $maxDomains, $plan];
+    }
+
+    /**
      * Erstkauf ODER Folgezahlung eines Abos.
      *
-     * Erstkauf:      neue Lizenz, expires_at = NOW() + SUBSCRIPTION_INTERVAL.
+     * Erstkauf:      neue Lizenz mit Scope aus plans-JSON,
+     *                expires_at = NOW() + SUBSCRIPTION_INTERVAL.
      * Folgezahlung:  bestehende Lizenz (per ds24_order_id) verlaengern.
      *                expires_at = GREATEST(expires_at, NOW()) + INTERVAL
      *                -> zahlt der Kunde frueh, verliert er keine Restlaufzeit;
      *                   zahlt er spaet, startet der Zyklus ab jetzt.
-     *                Ausserdem: status zurueck auf 'active', cancelled_at leeren
-     *                (Reaktivierung nach Refund/Kuendigung).
+     *                status zurueck auf 'active', cancelled_at leeren.
+     *
+     * Bei scope='all' wird plugin_id auf die Bundle-Zeile gesetzt (Herkunft
+     * nachvollziehbar), die Zugriffsentscheidung faellt aber ausschliesslich
+     * ueber scope - nicht ueber plugin_id.
      */
     private function handlePayment(object $plugin, string $email, string $productId, string $orderId, string $firstName, string $lastName): void
     {
@@ -623,20 +755,31 @@ class WpPluginLicenseController
             return;
         }
 
-        $plan = $this->mapPlan($plugin, $productId);
-        $key  = $this->generateUniqueKey();
+        [$scope, $pluginIds, $maxDomains, $plan] = $this->resolveScope($plugin, $productId);
+
+        $key = $this->generateUniqueKey();
 
         $licId = $this->db->insert(
             "INSERT INTO wp_plugin_licenses
-                (plugin_id, license_key, customer_email, plan, max_domains, domains,
-                 ds24_order_id, status, purchased_at, activated_at, expires_at)
-             VALUES (?, ?, ?, ?, 1, '[]', ?, 'active', NOW(), NOW(),
+                (plugin_id, scope, scope_plugin_ids, license_key, customer_email, plan,
+                 max_domains, domains, ds24_order_id, status,
+                 purchased_at, activated_at, expires_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, '[]', ?, 'active', NOW(), NOW(),
                      DATE_ADD(NOW(), INTERVAL " . self::SUBSCRIPTION_INTERVAL . "))",
-            [(int)$plugin->id, $key, $email, $plan, $orderId]
+            [
+                (int)$plugin->id,
+                $scope,
+                $pluginIds !== null ? json_encode($pluginIds) : null,
+                $key,
+                $email,
+                $plan,
+                $maxDomains,
+                $orderId,
+            ]
         );
 
-        $this->sendLicenseMail($email, $firstName, $lastName, $plugin, $key, $plan);
-        error_log("[WpPluginDS24] Lizenz #{$licId} angelegt: {$key} ({$plan}) fuer {$email}");
+        $this->sendLicenseMail($email, $firstName, $lastName, $plugin, $key, $plan, $scope, $pluginIds, $maxDomains);
+        error_log("[WpPluginDS24] Lizenz #{$licId} angelegt: {$key} (scope={$scope}, plan={$plan}, domains={$maxDomains}) fuer {$email}");
     }
 
     /** Refund / Chargeback -> Lizenz sofort entziehen. */
@@ -688,6 +831,7 @@ class WpPluginLicenseController
         error_log("[WpPluginDS24] Lizenz #{$lic->id} gekuendigt ({$event}), laeuft bis " . ((string)($lic->expires_at ?? 'unbefristet')));
     }
 
+    /** Alt-Format: Plan aus wp_plugins.plans (product_id -> plan). Leerstring wenn kein Mapping. */
     private function mapPlan(object $plugin, string $productId): string
     {
         $plans = json_decode((string)($plugin->plans ?? ''), true);
@@ -701,7 +845,7 @@ class WpPluginLicenseController
                 }
             }
         }
-        return 'pro';
+        return '';
     }
 
     private function generateUniqueKey(): string
@@ -725,25 +869,90 @@ class WpPluginLicenseController
         return 'GLPL-' . implode('-', $groups);
     }
 
-    private function sendLicenseMail(string $email, string $firstName, string $lastName, object $plugin, string $key, string $plan): void
-    {
+    /**
+     * Lizenz-Mail. Bei scope='all' / 'bundle' werden die enthaltenen Plugins
+     * aufgelistet - der Kunde soll auf einen Blick sehen, was er hat.
+     */
+    private function sendLicenseMail(
+        string $email, string $firstName, string $lastName,
+        object $plugin, string $key, string $plan,
+        string $scope = 'single', ?array $pluginIds = null, int $maxDomains = 1
+    ): void {
         $name = trim("{$firstName} {$lastName}") ?: 'Kunde';
+
         // Echte Umlaute (UTF-8) - Mail geht an Endkunden im DACH-Markt.
         $subject = "Dein Lizenz-Key f\u{00fc}r {$plugin->name}";
-        $body = "Hallo {$name},\n\n"
-              . "vielen Dank f\u{00fc}r deinen Kauf von \"{$plugin->name}\"!\n\n"
-              . "Dein Lizenz-Key:\n{$key}\n\n"
-              . "So aktivierst du ihn:\n"
+
+        $intro = "Hallo {$name},\n\n"
+               . "vielen Dank f\u{00fc}r deinen Kauf von \"{$plugin->name}\"!\n\n"
+               . "Dein Lizenz-Key:\n{$key}\n\n";
+
+        // Umfang beschreiben
+        if ($scope === 'all') {
+            $intro .= "Dieser eine Key schaltet ALLE Pilot-Plugins frei -\n"
+                    . "auch jedes Plugin, das k\u{00fc}nftig neu dazukommt.\n"
+                    . "Du musst nichts nachkaufen und keinen zweiten Key verwalten.\n\n"
+                    . $this->renderPluginList()
+                    . "\n";
+        } elseif ($scope === 'bundle' && $pluginIds) {
+            $intro .= "Dieser Key schaltet folgende Plugins frei:\n\n"
+                    . $this->renderPluginList($pluginIds)
+                    . "\n";
+        }
+
+        $domainTxt = $maxDomains === 1
+            ? "1 Domain"
+            : "{$maxDomains} Domains";
+
+        $body = $intro
+              . "So aktivierst du ihn:\n\n"
               . "Schritt 1: Plugin in WordPress installieren und aktivieren\n"
-              . "Schritt 2: Einstellungen -> {$plugin->name} Lizenz \u{00f6}ffnen\n"
-              . "Schritt 3: Key eintragen und speichern\n\n"
-              . "Updates erh\u{00e4}ltst du ab jetzt automatisch \u{00fc}ber WordPress.\n\n"
+              . "Schritt 2: Im WordPress-Men\u{00fc} den Plugin-Eintrag \"Lizenz\" \u{00f6}ffnen\n"
+              . "Schritt 3: Key eintragen und speichern - fertig\n\n"
+              . "Bei mehreren Plugins: derselbe Key \u{00fc}berall eintragen.\n\n"
+              . "G\u{00fc}ltig f\u{00fc}r: {$domainTxt}\n"
+              . "Updates erh\u{00e4}ltst du ab sofort automatisch \u{00fc}ber WordPress.\n\n"
               . "Viel Erfolg!\n";
+
         try {
             (new MailService())->send($email, $subject, $body);
         } catch (\Throwable $e) {
             error_log('[WpPluginDS24] Mail-Fehler: ' . $e->getMessage());
         }
+    }
+
+    /**
+     * Rendert die Plugin-Liste fuer die Lizenz-Mail.
+     * Ohne $ids: alle verkaufsfaehigen Plugins (scope='all').
+     * Mit $ids:  nur die genannten (scope='bundle').
+     */
+    private function renderPluginList(?array $ids = null): string
+    {
+        try {
+            if ($ids === null) {
+                $rows = $this->db->query(
+                    "SELECT name FROM wp_plugins
+                     WHERE is_bundle = 0 AND status IN ('active','beta')
+                     ORDER BY name ASC"
+                );
+            } else {
+                if ($ids === []) return '';
+                $ph   = implode(',', array_fill(0, count($ids), '?'));
+                $rows = $this->db->query(
+                    "SELECT name FROM wp_plugins WHERE id IN ({$ph}) ORDER BY name ASC",
+                    array_map('intval', $ids)
+                );
+            }
+        } catch (\Throwable $e) {
+            error_log('[WpPluginDS24] Plugin-Liste Fehler: ' . $e->getMessage());
+            return '';
+        }
+
+        $out = '';
+        foreach ((array)$rows as $r) {
+            $out .= '  - ' . (string)$r->name . "\n";
+        }
+        return $out;
     }
 
     // ================================================================
