@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — WP-Plugin License Controller v1.2 (31.05.2026)
+ * glulando.de - WP-Plugin License Controller v1.3 (12.07.2026)
  *
  * Server-Gegenstueck zur Plugin-Boilerplate (license-check.php v1.2+).
  * Bedient die Tabellen wp_plugins / wp_plugin_licenses / wp_plugin_versions /
@@ -14,13 +14,26 @@
  *   POST /api/v1/webhooks/digistore24/wp-plugin    - DS24-Kauf/Refund (eigener Shop)
  *
  * Versionen:
- *   v1.2 (31.05.2026) - + Health-Tracking (wp/php/mysql/multisite/locale)
- *                       + UPSERT wp_plugin_installations beim verify
- *                       + Staged Rollout in check-update (deterministischer Hash)
- *                       + active Notices (wp_plugin_notices) + Kompatibilitaets-
- *                       Warnungen werden im verify-Response mitgesendet.
+ *   v1.3 (12.07.2026) - KRITISCHE FIXES DS24-IPN:
+ *                       * verifyIpn(): sha1 -> SHA512 (DS24 signiert SHA512!)
+ *                       * verifyIpn(): ksort -> uksort(strcasecmp) - DS24 sortiert
+ *                         case-insensitive; ksort() lieferte falsche Hashes
+ *                       * verifyIpn(): SHASIGN-Legacy-Feld, Array-Guard,
+ *                         leere Signatur wird abgewiesen statt durchgelassen
+ *                       + Abo-Renewal: expires_at wird gesetzt und bei
+ *                         subscription_payment um 1 Jahr verlaengert
+ *                       + Kuendigung: on_rebill_cancelled / on_payment_missed
+ *                         setzen cancelled_at, Zugang laeuft bis expires_at aus
+ *                       + Event-Namen mit und ohne 'on_'-Praefix akzeptiert
+ *   v1.2 (31.05.2026) - + Health-Tracking, Installations-Upsert, Staged Rollout,
+ *                         Notices + Kompatibilitaets-Warnungen im verify-Response.
  *   v1.1 (31.05.2026) - + check-update, + download (HMAC-Token, 10min TTL).
  *   v1.0 (25.05.2026) - Erstfassung Verify + DS24-Webhook.
+ *
+ * WICHTIG - Konfiguration vor Live:
+ *   ENV DIGISTORE_IPN_PASSWORD  = derselbe Wert wie im DS24-Feld "IPN-Passwort"
+ *                                 (Einstellungen > Integrationen (IPN) > Generisch)
+ *   Ohne diesen Wert laeuft der Webhook UNGEPRUEFT (Setup-Modus, WARN im Log).
  */
 
 namespace Glulando\Controllers;
@@ -39,8 +52,11 @@ class WpPluginLicenseController
     /** platform_settings-Key fuer das HMAC-Geheimnis (wird bei Bedarf automatisch erzeugt). */
     private const SECRET_KEY = 'wp_plugin_download_secret';
 
-    /** Staged Rollout: Dauer in Stunden bis 100%. */
-    private const ROLLOUT_FULL_HOURS = 48;
+    /** Laufzeit eines Abo-Zyklus. Jahres-Abo = 1 YEAR. */
+    private const SUBSCRIPTION_INTERVAL = '1 YEAR';
+
+    /** Kulanz nach Ablauf, bevor die Lizenz hart auf 'expired' faellt (Zahlungs-Verzoegerung). */
+    private const GRACE_DAYS = 3;
 
     public function __construct()
     {
@@ -52,7 +68,7 @@ class WpPluginLicenseController
     // Body (JSON): { license_key, domain, plugin_slug, plugin_version,
     //                wp_version?, php_version?, mysql_version?,
     //                multisite?, locale? }
-    // Antwort:     { data: { valid, status, plan,
+    // Antwort:     { data: { valid, status, plan, expires_at?,
     //                         compatibility_notice?, notices? } }
     // ================================================================
     public function verify(array $params = []): void
@@ -87,10 +103,17 @@ class WpPluginLicenseController
             $this->respondVerify(false, (string)$lic->status, (string)($lic->plan ?? ''), $key, $domain, $version, $wpVer, $phpVer, $mysqlVer, $multi, $locale);
             return;
         }
-        if (!empty($lic->expires_at) && strtotime($lic->expires_at) < time()) {
-            $this->db->execute("UPDATE wp_plugin_licenses SET status = 'expired' WHERE id = ?", [(int)$lic->id]);
-            $this->respondVerify(false, 'expired', (string)($lic->plan ?? ''), $key, $domain, $version, $wpVer, $phpVer, $mysqlVer, $multi, $locale);
-            return;
+
+        // Ablauf mit Kulanzfenster: erst GRACE_DAYS nach expires_at hart sperren.
+        // Verhindert, dass eine verzoegerte DS24-Abbuchung den Kunden aussperrt.
+        if (!empty($lic->expires_at)) {
+            $expTs   = strtotime((string)$lic->expires_at);
+            $graceTs = $expTs + (self::GRACE_DAYS * 86400);
+            if ($graceTs < time()) {
+                $this->db->execute("UPDATE wp_plugin_licenses SET status = 'expired' WHERE id = ?", [(int)$lic->id]);
+                $this->respondVerify(false, 'expired', (string)($lic->plan ?? ''), $key, $domain, $version, $wpVer, $phpVer, $mysqlVer, $multi, $locale);
+                return;
+            }
         }
 
         // Domain-Limit (max_domains + domains JSON)
@@ -118,8 +141,15 @@ class WpPluginLicenseController
 
         $plan = (string)($lic->plan ?? '') !== '' ? (string)$lic->plan : 'pro';
 
-        // Kompatibilitaets-Notice + aktive Notices fuer dieses Plugin
+        // Extras: Ablaufdatum (Plugin kann lokal enforcen), Kuendigungs-Hinweis, Notices
         $extras = [];
+        if (!empty($lic->expires_at)) {
+            $extras['expires_at'] = (string)$lic->expires_at;
+            $extras['expires_ts'] = (int)strtotime((string)$lic->expires_at);
+        }
+        if (!empty($lic->cancelled_at)) {
+            $extras['cancelled'] = true;
+        }
         if ($plugin) {
             $compat = $this->buildCompatibilityNotice((int)$plugin->id, $wpVer, $phpVer);
             if ($compat !== '') $extras['compatibility_notice'] = $compat;
@@ -199,10 +229,10 @@ class WpPluginLicenseController
         if (!$latest) return '';
         $warnings = [];
         if ($wpVer !== '' && !empty($latest->min_wp_version) && version_compare($wpVer, (string)$latest->min_wp_version, '<')) {
-            $warnings[] = "Deine WordPress-Version {$wpVer} ist aelter als die minimal unterstuetzte Version {$latest->min_wp_version}. Bitte WordPress aktualisieren.";
+            $warnings[] = "Deine WordPress-Version {$wpVer} ist \u{00e4}lter als die minimal unterst\u{00fc}tzte Version {$latest->min_wp_version}. Bitte WordPress aktualisieren.";
         }
         if ($phpVer !== '' && !empty($latest->min_php_version) && version_compare($phpVer, (string)$latest->min_php_version, '<')) {
-            $warnings[] = "Deine PHP-Version {$phpVer} ist aelter als die minimal unterstuetzte Version {$latest->min_php_version}. Bitte den Hoster um ein PHP-Upgrade bitten.";
+            $warnings[] = "Deine PHP-Version {$phpVer} ist \u{00e4}lter als die minimal unterst\u{00fc}tzte Version {$latest->min_php_version}. Bitte den Hoster um ein PHP-Upgrade bitten.";
         }
         return implode(' ', $warnings);
     }
@@ -325,8 +355,6 @@ class WpPluginLicenseController
     /**
      * Entscheidet, ob die Lizenz das Update sehen darf (Staged Rollout).
      * Deterministisch: gleicher Lizenz-Key + gleiche Version -> gleiches Bucket.
-     * Bucket 0-99 wird aus dem Hash gezogen; aktuelles Rollout-% kommt aus dem
-     * Verlauf seit rollout_started_at (Phase 'staged' nur).
      */
     private function isInRollout(string $key, object $version): bool
     {
@@ -334,9 +362,9 @@ class WpPluginLicenseController
         if ($phase === 'full')   return true;
         if ($phase === 'paused') return false;
 
-        // staged: aktuelles Limit-Prozent berechnen
+        // staged: aktuelles Limit-Prozent
         $cap = (int)($version->rollout_percent ?? 100);
-        if ($cap <= 0)  return false;
+        if ($cap <= 0)   return false;
         if ($cap >= 100) return true;
 
         // Bucket aus Lizenz+Version (deterministisch, 0..99)
@@ -352,7 +380,10 @@ class WpPluginLicenseController
         if (!$lic) return false;
         if ((int)$lic->plugin_id !== $pluginId) return false;
         if ($lic->status !== 'active') return false;
-        if (!empty($lic->expires_at) && strtotime($lic->expires_at) < time()) return false;
+        if (!empty($lic->expires_at)) {
+            $graceTs = strtotime((string)$lic->expires_at) + (self::GRACE_DAYS * 86400);
+            if ($graceTs < time()) return false;
+        }
         return true;
     }
 
@@ -437,10 +468,19 @@ class WpPluginLicenseController
         return $data;
     }
 
+    /**
+     * HMAC-Secret fuer Download-Tokens.
+     * Reihenfolge: ENV WP_PLUGIN_SECRET -> platform_settings -> selbst erzeugen.
+     * ENV hat Vorrang, damit das Secret ausserhalb der DB rotierbar ist.
+     */
     private function getDownloadSecret(): string
     {
         static $cached = null;
         if ($cached !== null) return $cached;
+
+        $env = (string)(getenv('WP_PLUGIN_SECRET') ?: '');
+        if ($env !== '') return $cached = trim($env);
+
         try {
             $row = $this->db->queryOne("SELECT `value` FROM platform_settings WHERE `key` = ?", [self::SECRET_KEY]);
             if ($row && !empty($row->value)) { return $cached = (string)$row->value; }
@@ -483,46 +523,103 @@ class WpPluginLicenseController
     {
         $data = $_POST;
         if (!$this->verifyIpn($data)) {
-            error_log('[WpPluginDS24] Ungueltige IPN-Signatur');
+            error_log('[WpPluginDS24] Ungueltige IPN-Signatur - Request abgewiesen');
             Response::error('Ungueltige Signatur.', 403);
             return;
         }
 
-        $event     = (string)($data['event'] ?? '');
-        $email     = trim((string)($data['email'] ?? ''));
+        // DS24 sendet 'event'; 'function_call' ist der deprecated Vorgaenger.
+        $event     = $this->normalizeEvent((string)($data['event'] ?? $data['function_call'] ?? ''));
+        $email     = trim((string)($data['email'] ?? $data['buyer_email'] ?? ''));
         $productId = (string)($data['product_id'] ?? '');
         $orderId   = (string)($data['order_id'] ?? '');
-        $firstName = (string)($data['address_first_name'] ?? '');
-        $lastName  = (string)($data['address_last_name'] ?? '');
+        $firstName = (string)($data['address_first_name'] ?? $data['buyer_first_name'] ?? '');
+        $lastName  = (string)($data['address_last_name']  ?? $data['buyer_last_name']  ?? '');
 
         error_log("[WpPluginDS24] Event: {$event}, Product: {$productId}, Email: {$email}, Order: {$orderId}");
+
+        // 'test'-Event von DS24 ("Verbindung testen"-Button) immer mit OK quittieren.
+        if ($event === 'test') {
+            Response::success(['message' => 'OK']);
+            return;
+        }
 
         $plugin = $this->db->queryOne("SELECT * FROM wp_plugins WHERE ds24_product_id = ?", [$productId]);
         if (!$plugin) {
             error_log("[WpPluginDS24] Kein Plugin fuer Produkt {$productId} - ignoriert");
-            Response::success(['message' => 'No matching plugin']);
+            Response::success(['message' => 'No matching plugin']); // kein DS24-Retry triggern
             return;
         }
 
         match ($event) {
-            'payment', 'subscription_payment' => $this->handlePayment($plugin, $email, $productId, $orderId, $firstName, $lastName),
-            'refund', 'chargeback' => $this->handleRefund($orderId),
+            // Erstkauf + jede Folgezahlung des Abos
+            'payment', 'subscription_payment' =>
+                $this->handlePayment($plugin, $email, $productId, $orderId, $firstName, $lastName),
+
+            // Geld zurueck -> sofortiger Entzug
+            'refund', 'chargeback' =>
+                $this->handleRefund($orderId),
+
+            // Kuendigung / ausgefallene Zahlung -> KEIN Sofort-Entzug,
+            // Zugang laeuft bis zum bezahlten expires_at aus.
+            'rebill_cancelled', 'payment_missed', 'rebill_resumed' =>
+                $this->handleCancel($orderId, $event),
+
             default => error_log("[WpPluginDS24] Unbehandelter Event: {$event}"),
         };
 
         Response::success(['message' => 'OK']);
     }
 
+    /**
+     * DS24 sendet Events je nach Anbindung mit oder ohne 'on_'-Praefix
+     * ('on_payment' vs. 'payment'). Auf die kurze Form normalisieren.
+     */
+    private function normalizeEvent(string $event): string
+    {
+        $e = strtolower(trim($event));
+        if (str_starts_with($e, 'on_')) $e = substr($e, 3);
+        return $e;
+    }
+
+    /**
+     * Erstkauf ODER Folgezahlung eines Abos.
+     *
+     * Erstkauf:      neue Lizenz, expires_at = NOW() + SUBSCRIPTION_INTERVAL.
+     * Folgezahlung:  bestehende Lizenz (per ds24_order_id) verlaengern.
+     *                expires_at = GREATEST(expires_at, NOW()) + INTERVAL
+     *                -> zahlt der Kunde frueh, verliert er keine Restlaufzeit;
+     *                   zahlt er spaet, startet der Zyklus ab jetzt.
+     *                Ausserdem: status zurueck auf 'active', cancelled_at leeren
+     *                (Reaktivierung nach Refund/Kuendigung).
+     */
     private function handlePayment(object $plugin, string $email, string $productId, string $orderId, string $firstName, string $lastName): void
     {
-        if ($email === '' || $orderId === '') return;
+        if ($email === '' || $orderId === '') {
+            error_log('[WpPluginDS24] Payment ohne E-Mail oder Order-ID - ignoriert');
+            return;
+        }
 
-        $existing = $this->db->queryOne("SELECT id, status FROM wp_plugin_licenses WHERE ds24_order_id = ?", [$orderId]);
+        // Idempotenz + Renewal: ds24_order_id ist UNIQUE, Abo-Folgezahlungen
+        // tragen dieselbe order_id wie der Erstkauf.
+        $existing = $this->db->queryOne(
+            "SELECT id, status, license_key, expires_at FROM wp_plugin_licenses WHERE ds24_order_id = ?",
+            [$orderId]
+        );
+
         if ($existing) {
-            if ($existing->status !== 'active') {
-                $this->db->execute("UPDATE wp_plugin_licenses SET status = 'active' WHERE id = ?", [(int)$existing->id]);
-            }
-            error_log("[WpPluginDS24] Order {$orderId} bereits vorhanden (Lizenz #{$existing->id})");
+            $this->db->execute(
+                "UPDATE wp_plugin_licenses
+                    SET status       = 'active',
+                        cancelled_at = NULL,
+                        expires_at   = DATE_ADD(
+                                          GREATEST(COALESCE(expires_at, NOW()), NOW()),
+                                          INTERVAL " . self::SUBSCRIPTION_INTERVAL . "
+                                       )
+                  WHERE id = ?",
+                [(int)$existing->id]
+            );
+            error_log("[WpPluginDS24] Abo verlaengert (Lizenz #{$existing->id}, Order {$orderId})");
             return;
         }
 
@@ -531,8 +628,10 @@ class WpPluginLicenseController
 
         $licId = $this->db->insert(
             "INSERT INTO wp_plugin_licenses
-                (plugin_id, license_key, customer_email, plan, max_domains, domains, ds24_order_id, status, purchased_at, activated_at)
-             VALUES (?, ?, ?, ?, 1, '[]', ?, 'active', NOW(), NOW())",
+                (plugin_id, license_key, customer_email, plan, max_domains, domains,
+                 ds24_order_id, status, purchased_at, activated_at, expires_at)
+             VALUES (?, ?, ?, ?, 1, '[]', ?, 'active', NOW(), NOW(),
+                     DATE_ADD(NOW(), INTERVAL " . self::SUBSCRIPTION_INTERVAL . "))",
             [(int)$plugin->id, $key, $email, $plan, $orderId]
         );
 
@@ -540,20 +639,62 @@ class WpPluginLicenseController
         error_log("[WpPluginDS24] Lizenz #{$licId} angelegt: {$key} ({$plan}) fuer {$email}");
     }
 
+    /** Refund / Chargeback -> Lizenz sofort entziehen. */
     private function handleRefund(string $orderId): void
     {
         if ($orderId === '') return;
         $lic = $this->db->queryOne("SELECT id FROM wp_plugin_licenses WHERE ds24_order_id = ?", [$orderId]);
         if (!$lic) { error_log("[WpPluginDS24] Refund: keine Lizenz zu Order {$orderId}"); return; }
-        $this->db->execute("UPDATE wp_plugin_licenses SET status = 'refunded' WHERE id = ?", [(int)$lic->id]);
+        $this->db->execute(
+            "UPDATE wp_plugin_licenses SET status = 'refunded', expires_at = NOW() WHERE id = ?",
+            [(int)$lic->id]
+        );
         error_log("[WpPluginDS24] Lizenz #{$lic->id} auf 'refunded' gesetzt (Order {$orderId})");
+    }
+
+    /**
+     * Kuendigung / ausgefallene Zahlung / Wiederaufnahme.
+     *
+     * WICHTIG: bei 'rebill_cancelled' wird NICHT sofort gesperrt - der Kunde hat
+     * bis zum Ende der bezahlten Periode Anspruch. Wir merken uns nur cancelled_at.
+     * Sobald expires_at (+ Kulanz) erreicht ist, faellt die Lizenz beim naechsten
+     * verify() automatisch auf 'expired'. Kein zusaetzlicher Cronjob noetig.
+     *
+     * 'rebill_resumed' hebt die Kuendigung wieder auf.
+     */
+    private function handleCancel(string $orderId, string $event): void
+    {
+        if ($orderId === '') return;
+
+        $lic = $this->db->queryOne(
+            "SELECT id, expires_at FROM wp_plugin_licenses WHERE ds24_order_id = ?",
+            [$orderId]
+        );
+        if (!$lic) {
+            error_log("[WpPluginDS24] {$event}: keine Lizenz zu Order {$orderId}");
+            return;
+        }
+
+        if ($event === 'rebill_resumed') {
+            $this->db->execute("UPDATE wp_plugin_licenses SET cancelled_at = NULL WHERE id = ?", [(int)$lic->id]);
+            error_log("[WpPluginDS24] Lizenz #{$lic->id}: Kuendigung zurueckgenommen (Order {$orderId})");
+            return;
+        }
+
+        $this->db->execute(
+            "UPDATE wp_plugin_licenses SET cancelled_at = COALESCE(cancelled_at, NOW()) WHERE id = ?",
+            [(int)$lic->id]
+        );
+        error_log("[WpPluginDS24] Lizenz #{$lic->id} gekuendigt ({$event}), laeuft bis " . ((string)($lic->expires_at ?? 'unbefristet')));
     }
 
     private function mapPlan(object $plugin, string $productId): string
     {
         $plans = json_decode((string)($plugin->plans ?? ''), true);
         if (is_array($plans)) {
+            // Form 1: { "<product_id>": "community" }
             if (isset($plans[$productId]) && is_string($plans[$productId])) return $plans[$productId];
+            // Form 2: [ { "product_id": "...", "plan": "..." }, ... ]
             foreach ($plans as $row) {
                 if (is_array($row) && (string)($row['product_id'] ?? '') === $productId && !empty($row['plan'])) {
                     return (string)$row['plan'];
@@ -587,15 +728,16 @@ class WpPluginLicenseController
     private function sendLicenseMail(string $email, string $firstName, string $lastName, object $plugin, string $key, string $plan): void
     {
         $name = trim("{$firstName} {$lastName}") ?: 'Kunde';
-        $subject = "Dein Lizenz-Key fuer {$plugin->name}";
+        // Echte Umlaute (UTF-8) - Mail geht an Endkunden im DACH-Markt.
+        $subject = "Dein Lizenz-Key f\u{00fc}r {$plugin->name}";
         $body = "Hallo {$name},\n\n"
-              . "vielen Dank fuer deinen Kauf von \"{$plugin->name}\"!\n\n"
+              . "vielen Dank f\u{00fc}r deinen Kauf von \"{$plugin->name}\"!\n\n"
               . "Dein Lizenz-Key:\n{$key}\n\n"
               . "So aktivierst du ihn:\n"
-              . "1. Plugin in WordPress installieren und aktivieren\n"
-              . "2. Einstellungen -> {$plugin->name} Lizenz oeffnen\n"
-              . "3. Key eintragen und speichern\n\n"
-              . "Updates erhaeltst du ab jetzt automatisch ueber WordPress.\n\n"
+              . "Schritt 1: Plugin in WordPress installieren und aktivieren\n"
+              . "Schritt 2: Einstellungen -> {$plugin->name} Lizenz \u{00f6}ffnen\n"
+              . "Schritt 3: Key eintragen und speichern\n\n"
+              . "Updates erh\u{00e4}ltst du ab jetzt automatisch \u{00fc}ber WordPress.\n\n"
               . "Viel Erfolg!\n";
         try {
             (new MailService())->send($email, $subject, $body);
@@ -604,30 +746,89 @@ class WpPluginLicenseController
         }
     }
 
+    // ================================================================
+    // DS24-IPN-SIGNATUR (SHA512)
+    // ================================================================
+
+    /**
+     * Prueft die DS24-IPN-Signatur.
+     *
+     * DS24-Regeln (offizielle sha_sign.php von Digistore24):
+     *   1. sha_sign UND SHASIGN aus den Parametern entfernen
+     *   2. Keys CASE-INSENSITIV sortieren (strcasecmp) - NICHT ksort()
+     *   3. Leere Werte ueberspringen (nicht in den Hash-String)
+     *   4. Key immer in GROSSBUCHSTABEN in den String
+     *   5. Pro Parameter: UPPERKEY=value + PASSPHRASE (ohne Trenner)
+     *   6. hash('sha512', $string), Ergebnis in Grossbuchstaben
+     *
+     * Passphrase: ENV DIGISTORE_IPN_PASSWORD, sonst platform_settings.
+     * Ohne Passphrase: WARN + durchlassen (Setup-Phase). Vor Live SETZEN!
+     */
     private function verifyIpn(array $data): bool
     {
-        $ipnPassword = getenv('DIGISTORE_IPN_PASSWORD') ?: '';
+        $ipnPassword = $this->getIpnPassword();
         if ($ipnPassword === '') {
-            try {
-                $row = $this->db->queryOne("SELECT `value` FROM platform_settings WHERE `key` = 'digistore_ipn_password'");
-                if ($row && !empty($row->value)) $ipnPassword = (string)$row->value;
-            } catch (\Throwable $e) {
-                error_log('[WpPluginDS24] IPN-Lookup Fehler: ' . $e->getMessage());
-            }
-        }
-        if ($ipnPassword === '') {
-            error_log('[WpPluginDS24] WARN: Keine IPN-Passphrase konfiguriert - Signatur wird NICHT geprueft.');
+            error_log('[WpPluginDS24] WARN: Keine IPN-Passphrase konfiguriert - Signatur wird NICHT geprueft. Vor Live DIGISTORE_IPN_PASSWORD setzen!');
             return true;
         }
 
-        $shaSign = $data['sha_sign'] ?? '';
-        unset($data['sha_sign']);
-        ksort($data);
-        $signString = '';
-        foreach ($data as $key => $value) {
-            if ($value !== '') $signString .= strtoupper($key) . '=' . $value . $ipnPassword;
+        // Empfangene Signatur (DS24 sendet 'sha_sign', Legacy-Setups 'SHASIGN')
+        $received = strtoupper(trim((string)($data['sha_sign'] ?? $data['SHASIGN'] ?? '')));
+        if ($received === '') {
+            error_log('[WpPluginDS24] Keine sha_sign im Request - abgewiesen.');
+            return false;
         }
-        return hash_equals(strtoupper(sha1($signString)), strtoupper((string)$shaSign));
+
+        unset($data['sha_sign'], $data['SHASIGN']);
+
+        $expected = $this->buildShaSign($data, $ipnPassword);
+
+        if (!hash_equals($expected, $received)) {
+            error_log('[WpPluginDS24] Signatur-Mismatch. Erwartet: ' . substr($expected, 0, 16)
+                    . '... Empfangen: ' . substr($received, 0, 16) . '...');
+            return false;
+        }
+        return true;
+    }
+
+    /** Baut die SHA512-Signatur exakt nach DS24-Vorgabe. */
+    private function buildShaSign(array $params, string $passphrase): string
+    {
+        // Case-INSENSITIVE nach Key sortieren (DS24-Vorgabe)
+        uksort($params, 'strcasecmp');
+
+        $signString = '';
+        foreach ($params as $key => $value) {
+            // Verschachtelte Felder sind nie Teil der Signatur
+            if (is_array($value) || is_object($value)) continue;
+
+            $value = (string)$value;
+            if ($value === '') continue; // DS24 ueberspringt leere Werte
+
+            $signString .= strtoupper((string)$key) . '=' . $value . $passphrase;
+        }
+
+        return strtoupper(hash('sha512', $signString));
+    }
+
+    /** IPN-Passphrase: ENV zuerst, dann platform_settings. */
+    private function getIpnPassword(): string
+    {
+        static $cached = null;
+        if ($cached !== null) return $cached;
+
+        $env = (string)(getenv('DIGISTORE_IPN_PASSWORD') ?: '');
+        if ($env !== '') return $cached = trim($env);
+
+        try {
+            $row = $this->db->queryOne(
+                "SELECT `value` FROM platform_settings WHERE `key` = 'digistore_ipn_password'"
+            );
+            if ($row && !empty($row->value)) return $cached = trim((string)$row->value);
+        } catch (\Throwable $e) {
+            error_log('[WpPluginDS24] IPN-Lookup Fehler: ' . $e->getMessage());
+        }
+        return $cached = '';
     }
 
     private function normalizeDomain(string $url): string
