@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Route Loader v10.36 (Lite)
+ * glulando.de — Route Loader v10.37 (Lite)
+ * v10.37 13.07.2026: + routes-esp.php (ESP-Bridge / Autoresponder-Connector:
+ *         Admin-Config /api/v1/admin/esp, public Inbound-Webhook
+ *         /api/esp/in/{token}, Cron-Worker /api/esp/worker).
  * v10.36 08.07.2026: REVERT routes-admin-webinars.php wieder entfernt.
  *         Webinar-Verwaltung bleibt SuperAdmin-only (routes-superadmin-
  *         webinars.php). Tenant-Admins erhalten KEINEN Webinar-Zugang.
@@ -90,6 +93,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-webinar-chat.php')($router); // v10.30
     (require $dir . '/routes-builder-public.php')($router); // v10.32
     (require $dir . '/routes-booking.php')($router); // v10.34 Terminbuchung
+    (require $dir . '/routes-esp.php')($router); // v10.37 ESP-Bridge (Inbound + Worker + Admin)
 
     // === STATISCHE POST-ROUTEN ===
     (require $dir . '/routes-post-boost.php')($router);
