@@ -1,22 +1,26 @@
 <?php
 /**
- * glulando — ESP Bridge Controller v1.0
+ * glulando — ESP Bridge Controller v1.1
  * 13.07.2026
  *
- * Verbindet eingehende Lead-Events mit dem Autoresponder des Tenants.
+ * Verbindet eingehende Lead-Events (DMChamp o.a.) mit dem
+ * Autoresponder des Tenants (Brevo, Quentn, GetResponse, Webhook).
  *
  *  Admin (Auth):
- *    GET   /api/v1/admin/esp             — Config lesen (Key maskiert)
- *    POST  /api/v1/admin/esp             — Config speichern
- *    POST  /api/v1/admin/esp/test        — Live-Verbindungstest
- *    GET   /api/v1/admin/esp/lists       — Listen + Tags vom ESP (Dropdowns)
- *    DELETE /api/v1/admin/esp            — Verbindung loeschen
+ *    GET    /api/v1/admin/esp         — Config lesen (Keys nie im Klartext)
+ *    POST   /api/v1/admin/esp         — Config speichern
+ *    POST   /api/v1/admin/esp/test    — Live-Verbindungstest
+ *    GET    /api/v1/admin/esp/lists   — Listen + Tags vom ESP (Dropdowns)
+ *    DELETE /api/v1/admin/esp         — Verbindung loeschen
  *
  *  Public:
- *    POST  /api/esp/in/{token}           — Inbound-Webhook (DMChamp o.a.)
+ *    POST   /api/esp/in/{token}       — Inbound-Webhook
  *
- *  Cron:
- *    php public/index.php /api/esp/worker?secret=CRON_SECRET   (oder Route)
+ *  Cron (jede Minute):
+ *    curl "https://glulando.de/api/esp/worker?secret=$CRON_SECRET"
+ *
+ * v1.1: FIX — execute() statt query() fuer INSERT/UPDATE/DELETE.
+ *       Database::query() ist SELECT-only (gibt Array zurueck).
  *
  * Multi-Tenant: webapp_id aus $GLOBALS['webapp_id'] (TenantMiddleware).
  */
@@ -60,7 +64,13 @@ class EspBridgeController
         return $this->db()->queryOne(
             "SELECT * FROM esp_connections WHERE webapp_id = ? LIMIT 1",
             [$webappId]
-        ) ?: null;
+        );
+    }
+
+    private function inboundUrl(string $token): string
+    {
+        $host = $_SERVER['HTTP_HOST'] ?? 'glulando.de';
+        return 'https://' . $host . '/api/esp/in/' . $token;
     }
 
     // ─────────────────────────── Admin ───────────────────────────
@@ -84,21 +94,15 @@ class EspBridgeController
             'providers'    => EspAdapterFactory::PROVIDERS,
             'provider'     => $c->provider,
             'has_key'      => !empty($c->api_key_enc),
-            'api_url'      => '', // Quentn-Base-URL nie zurueckgeben (enthaelt Account)
+            'has_api_url'  => !empty($c->api_secret_enc),
             'list_id'      => $c->list_id,
-            'tag_map'      => $c->tag_map ? (json_decode($c->tag_map, true) ?: []) : [],
+            'tag_map'      => $c->tag_map ? (json_decode((string)$c->tag_map, true) ?: []) : [],
             'fallback_url' => $c->fallback_url,
             'status'       => $c->status,
             'last_error'   => $c->last_error,
             'last_sync_at' => $c->last_sync_at,
-            'inbound_url'  => $this->inboundUrl($c->webhook_token),
+            'inbound_url'  => $this->inboundUrl((string)$c->webhook_token),
         ]);
-    }
-
-    private function inboundUrl(string $token): string
-    {
-        $host = $_SERVER['HTTP_HOST'] ?? 'glulando.de';
-        return 'https://' . $host . '/api/esp/in/' . $token;
     }
 
     public function save(): void
@@ -134,7 +138,7 @@ class EspBridgeController
         $db  = $this->db();
         $cur = $this->conn($wid);
 
-        // Leerer Key = bestehenden Key behalten (UI zeigt ihn nie im Klartext).
+        // Leeres Feld = bestehenden Wert behalten (UI zeigt Keys nie im Klartext).
         $keyEnc = $apiKey !== '' ? $this->enc($apiKey) : ($cur->api_key_enc ?? null);
         $secEnc = $apiUrl !== '' ? $this->enc($apiUrl) : ($cur->api_secret_enc ?? null);
 
@@ -147,7 +151,7 @@ class EspBridgeController
         $tagJson = $tagMap ? json_encode($tagMap, JSON_UNESCAPED_UNICODE) : null;
 
         if ($cur) {
-            $db->query(
+            $db->execute(
                 "UPDATE esp_connections
                  SET provider = ?, api_key_enc = ?, api_secret_enc = ?, list_id = ?,
                      tag_map = ?, fallback_url = ?, status = 'active', last_error = NULL
@@ -155,10 +159,10 @@ class EspBridgeController
                 [$provider, $keyEnc, $secEnc, $listId ?: null,
                  $tagJson, $fallback ?: null, (int)$cur->id]
             );
-            $token = $cur->webhook_token;
+            $token = (string)$cur->webhook_token;
         } else {
             $token = bin2hex(random_bytes(16));
-            $db->query(
+            $db->insert(
                 "INSERT INTO esp_connections
                    (webapp_id, provider, api_key_enc, api_secret_enc, webhook_token,
                     list_id, tag_map, fallback_url, status)
@@ -175,7 +179,7 @@ class EspBridgeController
     {
         $wid = $this->webappId();
         $c   = $wid > 0 ? $this->conn($wid) : null;
-        if (!$c) { $this->json(['ok' => false, 'message' => 'Noch nicht gespeichert.'], 404); return; }
+        if (!$c) { $this->json(['ok' => false, 'message' => 'Bitte zuerst speichern.'], 404); return; }
 
         $adapter = EspAdapterFactory::make($c);
         if (!$adapter) {
@@ -183,10 +187,19 @@ class EspBridgeController
             return;
         }
 
-        $res = $adapter->testConnection();
-        $this->db()->query(
+        try {
+            $res = $adapter->testConnection();
+        } catch (\Throwable $e) {
+            $res = ['ok' => false, 'message' => $e->getMessage()];
+        }
+
+        $this->db()->execute(
             "UPDATE esp_connections SET status = ?, last_error = ? WHERE id = ?",
-            [$res['ok'] ? 'active' : 'error', $res['ok'] ? null : $res['message'], (int)$c->id]
+            [
+                !empty($res['ok']) ? 'active' : 'error',
+                !empty($res['ok']) ? null : mb_substr((string)($res['message'] ?? ''), 0, 500),
+                (int)$c->id,
+            ]
         );
         $this->json($res);
     }
@@ -198,14 +211,18 @@ class EspBridgeController
         $adapter = $c ? EspAdapterFactory::make($c) : null;
         if (!$adapter) { $this->json(['lists' => [], 'tags' => []]); return; }
 
-        $this->json(['lists' => $adapter->getLists(), 'tags' => $adapter->getTags()]);
+        try {
+            $this->json(['lists' => $adapter->getLists(), 'tags' => $adapter->getTags()]);
+        } catch (\Throwable $e) {
+            $this->json(['lists' => [], 'tags' => [], 'error' => $e->getMessage()]);
+        }
     }
 
     public function delete(): void
     {
         $wid = $this->webappId();
         if ($wid <= 0) { $this->json(['error' => 'Kein Tenant-Kontext'], 400); return; }
-        $this->db()->query("DELETE FROM esp_connections WHERE webapp_id = ?", [$wid]);
+        $this->db()->execute("DELETE FROM esp_connections WHERE webapp_id = ?", [$wid]);
         $this->json(['ok' => true]);
     }
 
@@ -213,7 +230,7 @@ class EspBridgeController
 
     /**
      * Immer sofort 200 — sonst deaktiviert die Gegenseite den Endpoint.
-     * Payload wird nur in die Queue geschrieben, Verarbeitung im Worker.
+     * Payload landet nur in der Queue, Verarbeitung im Worker.
      */
     public function inbound(array $params): void
     {
@@ -224,29 +241,33 @@ class EspBridgeController
         echo '{"ok":true}';
         if (function_exists('fastcgi_finish_request')) fastcgi_finish_request();
 
-        $token = (string)($params['token'] ?? '');
-        if ($token === '' || strlen($raw) > 65535) return;
+        try {
+            $token = (string)($params['token'] ?? '');
+            if ($token === '' || strlen($raw) > 65535) return;
 
-        $c = $this->db()->queryOne(
-            "SELECT id, webapp_id, status FROM esp_connections WHERE webhook_token = ? LIMIT 1",
-            [$token]
-        );
-        if (!$c || $c->status === 'paused') return;
+            $c = $this->db()->queryOne(
+                "SELECT id, webapp_id, status FROM esp_connections WHERE webhook_token = ? LIMIT 1",
+                [$token]
+            );
+            if (!$c || $c->status === 'paused') return;
 
-        $data = json_decode($raw, true);
-        if (!is_array($data)) return;
+            $data = json_decode($raw, true);
+            if (!is_array($data)) return;
 
-        $this->db()->query(
-            "INSERT INTO esp_queue (connection_id, webapp_id, event_name, email, payload)
-             VALUES (?,?,?,?,?)",
-            [
-                (int)$c->id,
-                (int)$c->webapp_id,
-                $this->extractEvent($data),
-                $this->extractEmail($data),
-                json_encode($data, JSON_UNESCAPED_UNICODE),
-            ]
-        );
+            $this->db()->insert(
+                "INSERT INTO esp_queue (connection_id, webapp_id, event_name, email, payload)
+                 VALUES (?,?,?,?,?)",
+                [
+                    (int)$c->id,
+                    (int)$c->webapp_id,
+                    $this->extractEvent($data),
+                    $this->extractEmail($data),
+                    json_encode($data, JSON_UNESCAPED_UNICODE),
+                ]
+            );
+        } catch (\Throwable $e) {
+            error_log('EspBridge inbound: ' . $e->getMessage());
+        }
     }
 
     /** Tolerant gegenueber verschiedenen Payload-Formen. */
@@ -282,7 +303,6 @@ class EspBridgeController
         $first = $c['first_name'] ?? $c['firstname'] ?? $c['firstName'] ?? '';
         $last  = $c['last_name']  ?? $c['lastname']  ?? $c['lastName']  ?? '';
 
-        // Fallback: voller Name -> splitten
         if ($first === '' && !empty($c['name']) && is_string($c['name'])) {
             $parts = preg_split('/\s+/', trim($c['name']), 2);
             $first = $parts[0] ?? '';
@@ -293,14 +313,14 @@ class EspBridgeController
             'email'      => (string)($this->extractEmail($d) ?? ''),
             'first_name' => is_string($first) ? mb_substr($first, 0, 80) : '',
             'last_name'  => is_string($last)  ? mb_substr($last, 0, 80)  : '',
-            'phone'      => isset($c['phone']) && is_string($c['phone']) ? $c['phone'] : '',
+            'phone'      => (isset($c['phone']) && is_string($c['phone'])) ? $c['phone'] : '',
             'raw'        => $d,
         ];
     }
 
     // ─────────────────────────── Worker ───────────────────────────
 
-    /** Cron: jede Minute. Batch mit exponentiellem Backoff. */
+    /** Cron jede Minute. Batch + exponentieller Backoff. */
     public function worker(): void
     {
         $secret = (string)(getenv('CRON_SECRET') ?: '');
@@ -321,16 +341,16 @@ class EspBridgeController
              LIMIT 200"
         );
 
-        $done = 0; $failed = 0;
+        $done = 0; $failed = 0; $skipped = 0;
 
-        foreach ((array)$jobs as $job) {
-            if (($job->conn_status ?? '') === 'paused') continue;
+        foreach ($jobs as $job) {
+            if (($job->conn_status ?? '') === 'paused') { $skipped++; continue; }
 
             $payload = json_decode((string)$job->payload, true) ?: [];
             $contact = $this->extractContact($payload);
 
             if ($contact['email'] === '' && $job->provider !== 'webhook') {
-                $db->query(
+                $db->execute(
                     "UPDATE esp_queue SET status='failed', last_error='Keine E-Mail im Payload' WHERE id=?",
                     [(int)$job->id]
                 );
@@ -345,7 +365,7 @@ class EspBridgeController
                 continue;
             }
 
-            $tagMap = $job->tag_map ? (json_decode($job->tag_map, true) ?: []) : [];
+            $tagMap = $job->tag_map ? (json_decode((string)$job->tag_map, true) ?: []) : [];
             $tagId  = $job->event_name ? ($tagMap[$job->event_name] ?? null) : null;
             $tagId  = ($tagId !== null && $tagId !== '') ? (string)$tagId : null;
 
@@ -356,8 +376,8 @@ class EspBridgeController
             }
 
             if (!empty($res['ok'])) {
-                $db->query("UPDATE esp_queue SET status='done', last_error=NULL WHERE id=?", [(int)$job->id]);
-                $db->query(
+                $db->execute("UPDATE esp_queue SET status='done', last_error=NULL WHERE id=?", [(int)$job->id]);
+                $db->execute(
                     "UPDATE esp_connections SET last_sync_at=NOW(), status='active', last_error=NULL WHERE id=?",
                     [(int)$job->connection_id]
                 );
@@ -368,33 +388,39 @@ class EspBridgeController
             }
         }
 
-        $this->json(['processed' => count((array)$jobs), 'done' => $done, 'failed' => $failed]);
+        $this->json([
+            'processed' => count($jobs),
+            'done'      => $done,
+            'failed'    => $failed,
+            'skipped'   => $skipped,
+        ]);
     }
 
-    /** Exponentieller Backoff: 1, 4, 9, 16, 25 Minuten. */
+    /** Backoff: 1, 4, 9, 16 Minuten — danach failed. */
     private function retry(object $job, string $err): void
     {
         $attempts = (int)$job->attempts + 1;
-        $db = $this->db();
+        $db  = $this->db();
+        $msg = mb_substr($err, 0, 500);
 
         if ($attempts >= self::MAX_ATTEMPTS) {
-            $db->query(
+            $db->execute(
                 "UPDATE esp_queue SET status='failed', attempts=?, last_error=? WHERE id=?",
-                [$attempts, mb_substr($err, 0, 500), (int)$job->id]
+                [$attempts, $msg, (int)$job->id]
             );
-            $db->query(
+            $db->execute(
                 "UPDATE esp_connections SET status='error', last_error=? WHERE id=?",
-                [mb_substr($err, 0, 500), (int)$job->connection_id]
+                [$msg, (int)$job->connection_id]
             );
             return;
         }
 
         $delay = $attempts * $attempts; // Minuten
-        $db->query(
+        $db->execute(
             "UPDATE esp_queue
              SET attempts=?, last_error=?, next_try_at = DATE_ADD(NOW(), INTERVAL ? MINUTE)
              WHERE id=?",
-            [$attempts, mb_substr($err, 0, 500), $delay, (int)$job->id]
+            [$attempts, $msg, $delay, (int)$job->id]
         );
     }
 }
