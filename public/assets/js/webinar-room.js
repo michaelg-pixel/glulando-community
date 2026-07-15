@@ -1,18 +1,17 @@
 /**
- * glulando.de — Webinar-Room v1.5
+ * glulando.de — Webinar-Room v1.6
+ * v1.6 15.07.2026: Chat ohne KI. Eine eingegebene Nachricht wird nur lokal
+ *      angezeigt und an den Server geloggt — keine Coach-/KI-Antwort mehr,
+ *      kein "Coach antwortet …"-Typing. sendMsg() feuert den POST nur noch
+ *      "fire-and-forget" (Rate-Limit/Logging bleibt serverseitig).
  * v1.5 25.06.2026: slotInfo() priorisiert die individuell gewaehlte Anmelde-
- *      zeit (D.regStart, ISO). Zukunft → Countdown bis dahin; laeuft bereits →
- *      Player ab Offset (Seek-Block); vorbei → Fallback auf Schedule-Slots.
- *      Behebt falschen Countdown bei JIT-/Slot-Wahl (zeigte naechsten festen
- *      Slot statt der gebuchten Startzeit).
- * v1.4 25.06.2026: Wartemusik komplett entfernt (auf Wunsch). Schedule unter-
- *      stuetzt jetzt pro-Tag-Slots: D.schedule.slots = {mon:["18:00"],...}.
- *      Abwaertskompatibel zu altem times[]+days[]. Slideshow/Countdown/Chats
- *      unveraendert.
+ *      zeit (D.regStart, ISO). Zukunft → Countdown; laeuft → Player ab Offset;
+ *      vorbei → Fallback auf Schedule-Slots.
+ * v1.4 25.06.2026: Wartemusik entfernt. Schedule pro-Tag-Slots.
  * v1.3 25.06.2026: Fix YouTube-3-Sek-Schleife (Resync nur bei echtem Slot).
  * v1.2 25.06.2026: YouTube-Fallback initStart nach 4s; Warteraum-Chats gestaffelt.
  * v1.1 25.06.2026: Warteraum-Slideshow, Pre-Start-Chat.
- * Live-Sync (Schedule-basiert, Seek-Block), Fake-Chat-Timing, KI-Q&A,
+ * Live-Sync (Schedule-basiert, Seek-Block), Fake-Chat-Timing,
  * Viewer-Counter, CTA-Einblendung, Join-Overlay (iOS-Autoplay-Fix).
  */
 (function () {
@@ -57,8 +56,6 @@
   }
 
   // ── Schedule: naechsten/aktuellen Slot finden ───────────────────
-  //   { live:true, offset:N, synced:true } / { live:false, start } /
-  //   { live:true, offset:0, synced:false }  (kein echter Slot → frei durch)
   function slotInfo() {
     if (D.mode !== 'live') {
       return { live: true, offset: 0, synced: false };
@@ -267,8 +264,7 @@
     if (!msgs) return;
     var d = document.createElement('div');
     d.className = 'gl-wr-msg' + (kind === 'me' ? ' me' : '');
-    var badge = kind === 'ai' ? '<span class="badge">🤖 KI</span>' : '';
-    d.innerHTML = '<span class="nm">' + esc(name) + badge + '</span><span class="tx">' + esc(text) + '</span>';
+    d.innerHTML = '<span class="nm">' + esc(name) + '</span><span class="tx">' + esc(text) + '</span>';
     msgs.appendChild(d);
     msgs.scrollTop = msgs.scrollHeight;
   }
@@ -286,40 +282,30 @@
     });
   }
 
-  // ── KI-Chat senden (mit Client-Rate-Limit, Server limitiert zusaetzlich) ─
+  // ── Chat senden: Nachricht nur anzeigen + serverseitig loggen ───
+  //   Keine KI-Antwort. Client-Rate-Limit gegen Doppel-Sends.
   var input = document.getElementById('glChatInput');
   var send = document.getElementById('glChatSend');
-  var typing = document.getElementById('glTyping');
   var lastSentMs = 0;
-  var RATE_MS = 15000; // min. 15s zwischen Fragen
+  var RATE_MS = 3000; // min. 3s zwischen Nachrichten
   function sendMsg() {
-    if (!input || !send) return;
+    if (!input) return;
     var txt = input.value.trim();
     if (!txt) return;
     var since = Date.now() - lastSentMs;
-    if (since < RATE_MS) {
-      var wait = Math.ceil((RATE_MS - since) / 1000);
-      addMsg('System', 'Bitte warte noch ' + wait + ' Sek, bevor du erneut fragst.', '');
-      return;
-    }
+    if (since < RATE_MS) return; // still: kein Spam-Hinweis noetig
     lastSentMs = Date.now();
     addMsg(D.regName || 'Du', txt, 'me');
-    input.value = ''; send.disabled = true;
-    if (typing) typing.style.display = 'block';
-    fetch('/api/v1/webinar-chat/' + D.webinarId, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message: txt, name: D.regName || '' })
-    }).then(function (r) { return r.json(); }).then(function (res) {
-      if (typing) typing.style.display = 'none';
-      send.disabled = false;
-      if (res && res.success === false && res.message) { addMsg('System', res.message, ''); return; }
-      var reply = (res && res.data && res.data.reply) || (res && res.reply);
-      var coach = (res && res.data && res.data.coach_name) || 'Coach';
-      if (reply) setTimeout(function () { addMsg(coach, reply, 'ai'); }, 600);
-    }).catch(function () {
-      if (typing) typing.style.display = 'none';
-      send.disabled = false;
-    });
+    input.value = '';
+    // Fire-and-forget: Nachricht loggen. Fehler werden ignoriert, die
+    // Nachricht steht lokal bereits im Chat.
+    try {
+      fetch('/api/v1/webinar-chat/' + D.webinarId, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: txt, name: D.regName || '' }),
+        keepalive: true
+      }).catch(function () {});
+    } catch (e) {}
   }
   if (send) send.addEventListener('click', sendMsg);
   if (input) input.addEventListener('keydown', function (e) { if (e.key === 'Enter') sendMsg(); });
