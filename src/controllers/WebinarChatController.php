@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — WebinarChatController v1.2
+ * glulando.de — WebinarChatController v1.3
  *
  * Public-Endpoint fuer den Live-Chat im Webinarraum:
  *   POST /api/v1/webinar-chat/{id}   { message, name }
@@ -10,6 +10,13 @@
  *   - max. DAILY_MAX Fragen pro Tag
  * Speicher: webinar_chat_log (webinar_id, ip, question, answer, created_at).
  *
+ * v1.3 15.07.2026: send() komplett in aeusseren try/catch gekapselt. Bisher
+ *      waren nur KI + Insert fail-safe; eine unerwartete Exception in einer
+ *      der Rate-Limit-/Webinar-Queries (oder beim Autoloading) fiel bis zum
+ *      globalen Exception-Handler in index.php durch -> 500 "Serverfehler: ..."
+ *      an oeffentliche Teilnehmer. Jetzt: jede unerwartete Exception ->
+ *      sauberer 200-Fallback (freundlicher Coach-Text), Fehler nur ins Log.
+ *      Behebt "Serverfehler beim Absenden einer Frage vor Webinar-Beginn".
  * v1.2 25.06.2026: + Teilnehmer-Name (personalisierte Ansprache) +
  *      Transkript-Kontext (webinar_scripts.script_text, gekuerzt) als
  *      Wissensbasis im System-Prompt fuer praezisere, on-topic Antworten.
@@ -69,6 +76,27 @@ class WebinarChatController
     }
 
     public function send(array $params = []): void
+    {
+        // v1.3: Kompletter Body in try/catch. Erwartete Fehlerfaelle (422/403/404/429)
+        // werden im inneren Ablauf ueber Response::error + return sauber behandelt
+        // und beenden per exit() innerhalb von Response::json — sie erreichen den
+        // catch also gar nicht. Nur WIRKLICH unerwartete Exceptions landen hier
+        // und liefern statt eines 500 einen freundlichen 200-Fallback.
+        try {
+            $this->handle($params);
+        } catch (\Throwable $e) {
+            error_log('[WebinarChat] send() unexpected: ' . $e->getMessage()
+                . ' @ ' . $e->getFile() . ':' . $e->getLine());
+            Response::success([
+                'reply'        => self::FALLBACK,
+                'coach_name'   => 'Coach',
+                'ai_generated' => true,
+            ]);
+        }
+    }
+
+    /** Eigentliche Ablauflogik (aus send() ausgelagert fuer sauberes Error-Handling). */
+    private function handle(array $params): void
     {
         $id = (int)($params['id'] ?? 0);
         if ($id <= 0) { Response::error('Ungültiges Webinar.', 422); return; }
