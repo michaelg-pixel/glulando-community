@@ -1,18 +1,17 @@
 <?php
 /**
- * glulando.de — Webinarraum View v2.4
+ * glulando.de — Webinarraum View v2.5
  * Erwartet: $webinarVar (object), $regVar (object|null), $modeVar ('live'|'replay'),
  *           $scheduleVar (array), $fakeChatsVar (array)
+ * v2.5 15.07.2026: Chat ohne KI. "Coach antwortet …"-Typing-Element entfernt,
+ *      JS-Cache-Bust auf v=8. Der Chat zeigt eingegebene Nachrichten nur noch
+ *      an (kein KI-Reply, kein Badge).
  * v2.4 25.06.2026: Gewaehlte Anmeldezeit (selected_date+selected_time) wird als
- *      roomData.regStart (ISO) ans JS gegeben. Bisher ignorierte slotInfo()
- *      die individuelle JIT-/Slot-Wahl und nahm den naechsten festen Schedule-
- *      Slot → falscher Countdown (z.B. 4 Std statt der gewaehlten Startzeit).
- * v2.3 25.06.2026: Wartemusik komplett entfernt (Indikator, Audio-Element, CSS,
- *      roomData.music). Slideshow/Countdown/Chat/Button unveraendert.
+ *      roomData.regStart (ISO) ans JS gegeben.
+ * v2.3 25.06.2026: Wartemusik komplett entfernt.
  * v2.2 25.06.2026: Animierter Join-Button (Glow + Shine-Sweep + Play-Icon).
  * v2.1 25.06.2026: + Moderator-Bild, Warteraum-Slideshow, Pre-Start-Chat.
  * v2.0 25.06.2026: Glulando-Look (hell, Gruen-CTA #10b981) statt Dark.
- * AI-Chat-Antworten tragen 🤖 KI-Badge (EU AI Act Art. 50).
  */
 if (!isset($webinarVar)) { http_response_code(500); echo 'Render-Fehler'; return; }
 $w = $webinarVar;
@@ -37,8 +36,6 @@ $viewerGrowth = (float)($w->fake_viewer_growth ?? 0.1);
 $regName = $e($reg->name ?? '');
 
 // v2.4: Gewaehlte Startzeit aus der Anmeldung (hat Vorrang vor Schedule-Slots).
-// Format ISO ohne TZ; das JS interpretiert es als lokale (Berlin-)Zeit des
-// Servers. selected_date = 'Y-m-d', selected_time = 'H:i'.
 $regStart = '';
 if ($reg && !empty($reg->selected_date) && !empty($reg->selected_time)) {
     $sd = preg_replace('/[^0-9\-]/', '', (string)$reg->selected_date);
@@ -171,10 +168,8 @@ $roomJson = htmlspecialchars(json_encode($roomData, JSON_UNESCAPED_UNICODE | JSO
   .gl-wr-msgs{flex:1;overflow-y:auto;padding:14px 16px;display:flex;flex-direction:column;gap:12px;background:var(--gl-panel2)}
   .gl-wr-msg{font-size:13px;line-height:1.45;animation:glFade .3s ease}
   .gl-wr-msg .nm{font-weight:700;color:var(--gl-green2);margin-right:6px}
-  .gl-wr-msg .badge{display:inline-block;font-size:10px;background:var(--gl-green);color:#fff;padding:1px 6px;border-radius:6px;font-weight:700;margin-left:4px;vertical-align:middle}
   .gl-wr-msg.me .nm{color:#7c3aed}
   .gl-wr-msg .tx{color:var(--gl-text)}
-  .gl-wr-typing{font-size:12px;color:var(--gl-muted);font-style:italic;display:none;padding:0 16px 4px;background:var(--gl-panel2)}
   .gl-wr-chatbar{display:flex;gap:8px;padding:12px 14px;border-top:1px solid var(--gl-line);flex-shrink:0;background:var(--gl-panel);padding-bottom:max(12px,env(safe-area-inset-bottom))}
   .gl-wr-chatbar input{flex:1;background:var(--gl-panel2);border:1px solid var(--gl-line);border-radius:10px;padding:11px 14px;color:var(--gl-text);font-size:14px;outline:none}
   .gl-wr-chatbar input:focus{border-color:var(--gl-green);box-shadow:0 0 0 3px rgba(16,185,129,.1)}
@@ -259,15 +254,14 @@ $roomJson = htmlspecialchars(json_encode($roomData, JSON_UNESCAPED_UNICODE | JSO
     <aside class="gl-wr-chat collapsed" id="glChat">
       <div class="gl-wr-chathead">💬 Live-Chat <button class="close" id="glChatClose">×</button></div>
       <div class="gl-wr-msgs" id="glMsgs"></div>
-      <div class="gl-wr-typing" id="glTyping">Coach antwortet …</div>
       <div class="gl-wr-chatbar">
-        <input type="text" id="glChatInput" placeholder="Stelle eine Frage …" maxlength="500" autocomplete="off">
+        <input type="text" id="glChatInput" placeholder="Schreibe eine Nachricht …" maxlength="500" autocomplete="off">
         <button id="glChatSend">➤</button>
       </div>
     </aside>
     <?php endif; ?>
   </div>
 </div>
-<script src="/assets/js/webinar-room.js?v=7"></script>
+<script src="/assets/js/webinar-room.js?v=8"></script>
 </body>
 </html>
