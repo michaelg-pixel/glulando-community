@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — Webinar Email Service v1.3
+ * glulando.de — Webinar Email Service v1.4
+ * v1.4 — 2026-07-16: EVERGREEN-Fix für Nachher-Mails. sendEvergreenReplays()
+ *         und sendEvergreenNoShows() lösen Replay-/No-Show-Follow-up (inkl.
+ *         Pitch-Link) pro Teilnehmer auf Basis von selected_date/selected_time
+ *         + duration_minutes aus. Der alte webinar-ID-basierte Weg
+ *         (sendReplayEmails/sendNoShowFollowUp) griff bei Evergreen nie, weil
+ *         er status='ended' + scheduled_at voraussetzte.
  * v1.3 — 2026-06-26: onConfirm() nutzt jetzt den ECHTEN gebuchten Termin der
  *         Registrierung (selected_date/selected_time) statt des Platzhalters
  *         "Dein gewaehlter Termin". formatRegDate() formatiert ihn. Umlaute in
@@ -148,7 +154,92 @@ class WebinarEmailService
     }
 
     // ═══════════════════════════════════════════════════════════
-    //  4. REPLAY — Link senden nach Webinar-Ende
+    //  4. EVERGREEN NACHHER-MAILS — pro Teilnehmer-Slot (Cronjob)
+    //     Loest Replay + No-Show auf Basis selected_date/selected_time +
+    //     duration_minutes aus. Fenster: Slot-Ende zwischen jetzt-48h und
+    //     jetzt-{delayMin}, damit alte Registrierungen nicht rueckwirkend
+    //     gemailt werden. Dedup via webinar_email_log (event-Namen bleiben
+    //     'replay_sent' / 'noshow_followup' — kompatibel zum alten Weg).
+    // ═══════════════════════════════════════════════════════════
+
+    /** Replay-Link an ALLE bestaetigten Teilnehmer, deren Slot vorbei ist. */
+    public function sendEvergreenReplays(int $graceMinutes = 30): int
+    {
+        $rows = $this->selectEndedSlots('replay_sent', $graceMinutes, /*onlyNoShow*/ false);
+        $sent = 0;
+        foreach ($rows as $r) {
+            if (empty($r->replay_available)) continue; // nur wenn Replay erlaubt
+            $replayUrl = $this->buildFunnelUrl((int)$r->webapp_id, $r, 'replay', $r->email);
+            $ok = $this->mail->sendByType('webinar_replay', $r->email, $r->name ?: 'Teilnehmer', [
+                'webinar_title' => $r->title,
+                'replay_url'    => $replayUrl,
+            ], (int)$r->webapp_id);
+            if ($ok) {
+                $this->logEvent((int)$r->webinar_id, $r->email, 'replay_sent', (int)$r->webapp_id);
+                $this->ar->subscribe((int)$r->webapp_id, $r->email, $r->name ?? '', ['webinar_replay_sent']);
+                $sent++;
+            }
+        }
+        return $sent;
+    }
+
+    /** No-Show-Follow-up (mit Pitch-Link) an Teilnehmer, die NICHT dabei waren. */
+    public function sendEvergreenNoShows(int $graceMinutes = 30): int
+    {
+        $rows = $this->selectEndedSlots('noshow_followup', $graceMinutes, /*onlyNoShow*/ true);
+        $sent = 0;
+        foreach ($rows as $r) {
+            $url = !empty($r->replay_available)
+                ? $this->buildFunnelUrl((int)$r->webapp_id, $r, 'replay', $r->email)
+                : $this->buildFunnelUrl((int)$r->webapp_id, $r, 'live', $r->email);
+            $ok = $this->mail->sendByType('webinar_noshow', $r->email, $r->name ?: 'Teilnehmer', [
+                'webinar_title' => $r->title,
+                'webinar_url'   => $url,
+            ], (int)$r->webapp_id);
+            if ($ok) {
+                $this->logEvent((int)$r->webinar_id, $r->email, 'noshow_followup', (int)$r->webapp_id);
+                $this->ar->subscribe((int)$r->webapp_id, $r->email, $r->name ?? '', ['webinar_noshow']);
+                $sent++;
+            }
+        }
+        return $sent;
+    }
+
+    /**
+     * Teilnehmer-Registrierungen, deren individueller Slot vorbei ist.
+     * Slot-Ende = selected_date + selected_time + duration_minutes.
+     * Fenster: Slot-Ende zwischen (jetzt - 48h) und (jetzt - graceMinutes).
+     */
+    private function selectEndedSlots(string $eventType, int $graceMinutes, bool $onlyNoShow): array
+    {
+        $noShowClause = $onlyNoShow ? ' AND wr.attended = 0' : '';
+        return $this->db->query(
+            "SELECT wr.webinar_id, wr.email, wr.name, wr.webapp_id,
+                    w.title, w.slug, w.replay_available
+             FROM webinar_registrations wr
+             JOIN webinars w ON w.id = wr.webinar_id
+             WHERE wr.confirmed = 1
+               AND wr.email IS NOT NULL AND wr.email <> ''
+               AND wr.selected_date IS NOT NULL
+               AND wr.selected_time IS NOT NULL
+               {$noShowClause}
+               AND DATE_ADD(
+                     CONCAT(wr.selected_date, ' ', wr.selected_time, ':00'),
+                     INTERVAL COALESCE(w.duration_minutes, 60) MINUTE
+                   ) BETWEEN DATE_SUB(NOW(), INTERVAL 48 HOUR)
+                         AND DATE_SUB(NOW(), INTERVAL ? MINUTE)
+               AND NOT EXISTS (
+                   SELECT 1 FROM webinar_email_log
+                   WHERE webinar_id = wr.webinar_id
+                     AND email = wr.email
+                     AND event = ?
+               )",
+            [$graceMinutes, $eventType]
+        );
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    //  5. REPLAY (Legacy, ID-basiert) — Link nach Webinar-Ende
     // ═══════════════════════════════════════════════════════════
 
     public function sendReplayEmails(int $webinarId): int
@@ -187,7 +278,7 @@ class WebinarEmailService
     }
 
     // ═══════════════════════════════════════════════════════════
-    //  5. NO-SHOW — Follow-up für Nicht-Teilnehmer
+    //  6. NO-SHOW (Legacy, ID-basiert) — Follow-up für Nicht-Teilnehmer
     // ═══════════════════════════════════════════════════════════
 
     public function sendNoShowFollowUp(int $webinarId): int
