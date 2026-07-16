@@ -1,5 +1,5 @@
 /**
- * glulando — Admin Lead-Sync (ESP-Bridge UI) v1.0
+ * glulando — Admin Lead-Sync (ESP-Bridge UI) v1.1
  * 16.07.2026
  *
  * Frontend fuer das bestehende ESP-Bridge-Backend (routes-esp.php /
@@ -9,11 +9,10 @@
  *
  * Route: /admin/lead-sync  (auth + admin)
  *
- * Ablauf fuer den Nutzer:
- *   1. Anbieter waehlen (z.B. Mailjet)
- *   2. Zugangsdaten eintragen (Key + ggf. Secret/URL)
- *   3. Speichern -> Verbindung testen -> Liste waehlen
- *   4. Webhook-URL kopieren und in DM Champ hinterlegen
+ * v1.1 16.07.2026: Zielliste robuster — (a) manuelles Listen-ID-Feld als
+ *      Fallback (unabhaengig vom API-Abruf), (b) "Listen laden"-Button,
+ *      (c) Fehlermeldung des /lists-Endpoints wird angezeigt statt stumm
+ *      "keine Listen". Behebt: Dropdown blieb leer, keine Auswahl moeglich.
  *
  * Keys werden nie im Klartext zurueckgegeben (Backend zeigt nur "gesetzt").
  * gl-Praefix fuer Body-Marker (Projekt-Konvention).
@@ -96,7 +95,15 @@
                   '<div id="lsync-list-wrap" style="display:none;margin-top:12px;">' +
                     '<label class="form-label">Zielliste</label>' +
                     '<select class="form-input" id="lsync-list"><option value="">\u2013 zuerst speichern & testen \u2013</option></select>' +
-                    '<p style="font-size:12px;color:var(--text-muted);margin:6px 0 0;">Neue Leads landen in dieser Liste.</p>' +
+                    '<div id="lsync-list-msg" style="font-size:12px;margin:6px 0 0;color:var(--text-muted);">Neue Leads landen in dieser Liste.</div>' +
+                    '<div style="margin-top:10px;">' +
+                      '<label class="form-label" style="font-size:12px;">\u2026 oder Listen-ID direkt eingeben</label>' +
+                      '<div style="display:flex;gap:8px;">' +
+                        '<input class="form-input" id="lsync-list-manual" inputmode="numeric" placeholder="z.B. 10642656" style="flex:1;">' +
+                        '<button class="btn btn-secondary btn-sm" id="lsync-list-reload" type="button" style="white-space:nowrap;">Listen laden</button>' +
+                      '</div>' +
+                      '<p style="font-size:11px;color:var(--text-muted);margin:6px 0 0;">Die ID steht in Mailjet unter Kontakte \u2192 Kontaktlisten.</p>' +
+                    '</div>' +
                   '</div>' +
                   '<div style="display:flex;gap:10px;margin-top:16px;flex-wrap:wrap;">' +
                     '<button class="btn btn-primary" id="lsync-save" style="flex:1;min-width:130px;">\u{1F4BE} Speichern</button>' +
@@ -158,27 +165,50 @@
             var listWrap = document.getElementById('lsync-list-wrap');
             if (listWrap) listWrap.style.display = f.list ? '' : 'none';
 
-            // Wenn schon konfiguriert & Liste unterstuetzt -> Listen laden
+            // Manuelles ID-Feld mit gespeichertem Wert vorbelegen.
+            var manual = document.getElementById('lsync-list-manual');
+            if (manual && c.list_id) manual.value = c.list_id;
+
+            // Wenn schon konfiguriert & Liste unterstuetzt -> Listen laden (best effort).
             if (f.list && c.configured && getProvider() === c.provider) loadLists(c.list_id);
         }
 
         async function loadLists(selected) {
             var sel = document.getElementById('lsync-list');
+            var msg = document.getElementById('lsync-list-msg');
             if (!sel) return;
             try {
                 var res = await API.get('/admin/esp/lists');
                 var lists = (res && res.lists) || [];
                 if (!lists.length) {
                     sel.innerHTML = '<option value="">\u2013 keine Listen gefunden \u2013</option>';
+                    if (msg) {
+                        if (res && res.error) {
+                            msg.innerHTML = '<span style="color:#B91C1C;">Mailjet: ' + esc(res.error) + '</span> \u2013 nutze die manuelle Eingabe unten.';
+                        } else {
+                            msg.textContent = 'Keine Listen gefunden. Trage die Listen-ID unten manuell ein.';
+                        }
+                    }
                     return;
                 }
                 sel.innerHTML = '<option value="">\u2013 Liste w\u00e4hlen \u2013</option>' + lists.map(function (l) {
                     var s = (String(l.id) === String(selected)) ? ' selected' : '';
                     return '<option value="' + esc(l.id) + '"' + s + '>' + esc(l.name) + ' (' + esc(l.id) + ')</option>';
                 }).join('');
+                if (msg) msg.textContent = lists.length + ' Liste(n) geladen. Neue Leads landen in der gew\u00e4hlten Liste.';
             } catch (e) {
                 sel.innerHTML = '<option value="">\u2013 Listen konnten nicht geladen werden \u2013</option>';
+                if (msg) msg.innerHTML = '<span style="color:#B91C1C;">Abruf fehlgeschlagen \u2013 nutze die manuelle Eingabe unten.</span>';
             }
+        }
+
+        // Ermittelt die gewaehlte Listen-ID: Dropdown hat Vorrang, sonst manuelles Feld.
+        function selectedListId() {
+            var sel = document.getElementById('lsync-list');
+            if (sel && sel.value) return sel.value;
+            var manual = document.getElementById('lsync-list-manual');
+            if (manual && manual.value.trim() !== '') return manual.value.trim();
+            return '';
         }
 
         function collectPayload() {
@@ -187,11 +217,11 @@
             var key = document.getElementById('lsync-key');
             var secret = document.getElementById('lsync-secret');
             var fallback = document.getElementById('lsync-fallback');
-            var list = document.getElementById('lsync-list');
             if (key && key.value.trim() !== '') payload.api_key = key.value.trim();
             if (secret && secret.value.trim() !== '') payload.api_url = secret.value.trim();
             if (fallback) payload.fallback_url = fallback.value.trim();
-            if (list && list.value) payload.list_id = list.value;
+            var lid = selectedListId();
+            if (lid) payload.list_id = lid;
             return payload;
         }
 
@@ -240,6 +270,13 @@
                 }
             });
 
+            var reloadBtn = document.getElementById('lsync-list-reload');
+            if (reloadBtn) reloadBtn.addEventListener('click', async function () {
+                this.disabled = true; var old = this.textContent; this.textContent = 'L\u00e4dt\u2026';
+                await loadLists(selectedListId() || (state.cfg && state.cfg.list_id));
+                this.disabled = false; this.textContent = old;
+            });
+
             var copyBtn = document.getElementById('lsync-copy');
             if (copyBtn) copyBtn.addEventListener('click', function () {
                 var inp = document.getElementById('lsync-url');
@@ -281,5 +318,5 @@
     }
     register();
 
-    console.log('[Admin-Lead-Sync] v1.0 geladen');
+    console.log('[Admin-Lead-Sync] v1.1 geladen');
 })();
