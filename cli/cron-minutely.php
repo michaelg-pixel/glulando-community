@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando.de — Cron: Minutely v1.9
+ * glulando.de — Cron: Minutely v2.0
+ * v2.0 (16.07.2026): + Webinar-Mails eingebunden. Der eigenstaendige
+ *         cli/webinar-cron.php stand NICHT in der Crontab → Reminder- UND
+ *         Nachher-Mails (Replay/No-Show/Pitch) liefen nie. Statt das Skript
+ *         zu require-en (eigenes Lock + exit() wuerden den Minutely-Cron
+ *         killen) rufen wir die Service-Methoden direkt auf — konsistent mit
+ *         den anderen Runnern hier. Jeder Aufruf ist defensiv umschlossen,
+ *         damit ein Webinar-Fehler die restlichen Jobs nicht stoppt.
  * v1.9 (27.05.2026): EventReminders-Block ENTFERNT. runEventReminders() ist
  *         bereits in src/cron/run.php (v6.2, inline) deklariert UND wird dort
  *         im minutely-Block aufgerufen. Das zusaetzliche require von
@@ -53,3 +60,15 @@ runBulkAvatarQueue();
 // v1.8: Boost-Cleanup (abgelaufene Post-Boosts wieder einsortieren)
 require_once __DIR__ . '/../src/cron/boost-cleanup-runner.php';
 runBoostCleanup();
+
+// v2.0: Webinar-Mails — Reminder (24h/1h vorher) + Evergreen Nachher-Mails
+//       (Replay-Link + No-Show-Follow-up mit Pitch). Dedup laeuft ueber
+//       webinar_email_log; defensiv, damit Fehler die anderen Jobs nicht stoppen.
+try {
+    $webinarMail = new \Glulando\Services\WebinarEmailService();
+    $webinarMail->sendReminders();
+    $webinarMail->sendEvergreenReplays();
+    $webinarMail->sendEvergreenNoShows();
+} catch (\Throwable $e) {
+    error_log('cron-minutely webinar mails error: ' . $e->getMessage());
+}
