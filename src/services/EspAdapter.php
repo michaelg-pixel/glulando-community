@@ -1,12 +1,17 @@
 <?php
 /**
- * glulando — ESP Adapter v1.0 (Autoresponder-Connector)
- * 13.07.2026
+ * glulando — ESP Adapter v1.1 (Autoresponder-Connector)
+ * 13.07.2026 / 16.07.2026
  *
  * Ein Adapter pro Anbieter. Identisches Interface, damit die
  * Settings-UI und der Queue-Worker anbieter-agnostisch bleiben.
  *
  * Neuer Anbieter = neue Klasse + Eintrag in EspAdapterFactory::make().
+ *
+ * v1.1 16.07.2026: + MailjetAdapter (Key+Secret Basic-Auth). Deckt den
+ *      DM-Champ -> Mailjet Lead-Sync ab. list_id = Mailjet-Kontaktliste
+ *      (z.B. 10642656). Tag-Mapping bei Mailjet nicht noetig (Liste genuegt),
+ *      getTags() daher leer.
  */
 
 namespace Glulando\Services;
@@ -57,6 +62,38 @@ abstract class EspAdapterBase implements EspAdapterInterface
         return ['status' => $status, 'body' => is_array($decoded) ? $decoded : (string)$raw];
     }
 
+    /**
+     * HTTP mit Basic-Auth (Mailjet: Key:Secret). Getrennt von http(),
+     * damit die Header-basierten Adapter unveraendert bleiben.
+     * @return array{status:int, body:array|string}
+     */
+    protected function httpBasic(string $method, string $url, string $user, string $pass, $body = null): array
+    {
+        $ch = curl_init($url);
+        $opts = [
+            CURLOPT_CUSTOMREQUEST  => $method,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT        => $this->timeout,
+            CURLOPT_CONNECTTIMEOUT => 6,
+            CURLOPT_HTTPHEADER     => ['Content-Type: application/json'],
+            CURLOPT_USERPWD        => $user . ':' . $pass,
+        ];
+        if ($body !== null) {
+            $opts[CURLOPT_POSTFIELDS] = is_array($body) ? json_encode($body) : $body;
+        }
+        curl_setopt_array($ch, $opts);
+        $raw    = curl_exec($ch);
+        $status = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $err    = curl_error($ch);
+        curl_close($ch);
+
+        if ($raw === false) {
+            return ['status' => 0, 'body' => $err ?: 'Netzwerkfehler'];
+        }
+        $decoded = json_decode((string)$raw, true);
+        return ['status' => $status, 'body' => is_array($decoded) ? $decoded : (string)$raw];
+    }
+
     protected function ok(int $status): bool
     {
         return $status >= 200 && $status < 300;
@@ -66,7 +103,7 @@ abstract class EspAdapterBase implements EspAdapterInterface
     protected function errText($body, int $status): string
     {
         if (is_array($body)) {
-            foreach (['message', 'error', 'detail', 'msg'] as $k) {
+            foreach (['message', 'error', 'detail', 'msg', 'ErrorMessage'] as $k) {
                 if (!empty($body[$k]) && is_string($body[$k])) return $body[$k];
             }
             return 'HTTP ' . $status;
@@ -263,6 +300,75 @@ class GetResponseAdapter extends EspAdapterBase
 }
 
 /**
+ * Mailjet — REST v3, Basic-Auth (API-Key : Secret-Key).
+ * $apiKey = Mailjet API Key, $secret = Mailjet Secret Key.
+ * list_id = numerische Kontaktlisten-ID (z.B. 10642656).
+ *
+ * Kontakt wird idempotent per managecontact/addnoforce zur Liste
+ * hinzugefuegt: legt an oder aktualisiert, reaktiviert aber KEINE
+ * ausgetragenen Kontakte (DSGVO-freundlich). Kein Tag-Mapping noetig.
+ */
+class MailjetAdapter extends EspAdapterBase
+{
+    private const BASE = 'https://api.mailjet.com/v3/REST';
+
+    public function __construct(private string $apiKey, private string $secret) {}
+
+    public function testConnection(): array
+    {
+        if ($this->apiKey === '' || $this->secret === '') {
+            return ['ok' => false, 'message' => 'Mailjet API-Key und Secret erforderlich.'];
+        }
+        $r = $this->httpBasic('GET', self::BASE . '/contactslist?Limit=1', $this->apiKey, $this->secret);
+        if ($r['status'] === 401) {
+            return ['ok' => false, 'message' => 'API-Key oder Secret falsch (401).'];
+        }
+        return $this->ok($r['status'])
+            ? ['ok' => true, 'message' => 'Verbunden']
+            : ['ok' => false, 'message' => $this->errText($r['body'], $r['status'])];
+    }
+
+    public function getLists(): array
+    {
+        $r = $this->httpBasic('GET', self::BASE . '/contactslist?Limit=100&Sort=Name+ASC', $this->apiKey, $this->secret);
+        if (!$this->ok($r['status']) || !is_array($r['body'])) return [];
+        $out = [];
+        foreach (($r['body']['Data'] ?? []) as $l) {
+            if (!is_array($l) || !empty($l['IsDeleted'])) continue;
+            $out[] = ['id' => (string)($l['ID'] ?? ''), 'name' => (string)($l['Name'] ?? '')];
+        }
+        return $out;
+    }
+
+    public function upsertContact(array $c, ?string $listId, ?string $tagId): array
+    {
+        $email = (string)($c['email'] ?? '');
+        if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            return ['ok' => false, 'message' => 'Keine gueltige E-Mail.'];
+        }
+        if ($listId === null || $listId === '') {
+            return ['ok' => false, 'message' => 'Mailjet: Kontaktliste (list_id) nicht gesetzt.'];
+        }
+
+        $name = trim((string)($c['first_name'] ?? '') . ' ' . (string)($c['last_name'] ?? ''));
+        $payload = ['Email' => $email, 'Action' => 'addnoforce'];
+        if ($name !== '') $payload['Name'] = $name;
+
+        $r = $this->httpBasic(
+            'POST',
+            self::BASE . '/contactslist/' . rawurlencode($listId) . '/managecontact',
+            $this->apiKey,
+            $this->secret,
+            $payload
+        );
+
+        return $this->ok($r['status'])
+            ? ['ok' => true, 'message' => 'OK']
+            : ['ok' => false, 'message' => $this->errText($r['body'], $r['status'])];
+    }
+}
+
+/**
  * Generischer Webhook-Fallback — deckt jedes Tool ab, das Webhooks kann.
  * Postet das Roh-JSON an die vom Kunden hinterlegte URL.
  */
@@ -309,6 +415,7 @@ class EspAdapterFactory
         'brevo'       => 'Brevo',
         'quentn'      => 'Quentn',
         'getresponse' => 'GetResponse',
+        'mailjet'     => 'Mailjet',
         'webhook'     => 'Anderes Tool (Webhook)',
     ];
 
@@ -324,6 +431,8 @@ class EspAdapterFactory
                 return ($key !== '' && $secret !== '') ? new QuentnAdapter($key, $secret) : null;
             case 'getresponse':
                 return $key !== '' ? new GetResponseAdapter($key) : null;
+            case 'mailjet':
+                return ($key !== '' && $secret !== '') ? new MailjetAdapter($key, $secret) : null;
             case 'webhook':
                 $url = (string)($conn->fallback_url ?? '');
                 return $url !== '' ? new GenericWebhookAdapter($url) : null;
