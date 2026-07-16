@@ -1,6 +1,10 @@
 /**
- * superadmin-webinars.js — v1.4
+ * superadmin-webinars.js — v1.5
  * SuperAdmin-Tab "Webinare": Liste, Anlegen/Bearbeiten, Splittest-Stats.
+ * v1.5 16.07.2026: + only_noshow pro Follow-up-Mail (Checkbox "nur an
+ *   Nicht-Teilnehmer"). Wird mitgespeichert; der WebinarSequenceService filtert
+ *   dann auf attended=0. Sinnvoll v.a. bei Anker "Webinar-Termin"
+ *   (Replay/Letzte-Chance-Mails).
  * v1.4 16.07.2026: + Follow-up-Mail-Sequenz nach DOI/Termin. Beliebig viele
  *   Mails: Anker (DOI/Termin), Zeitversatz (Min/Std/Tage), Betreff, Text, aktiv.
  *   Wird als followup_sequence gespeichert. Vorbelegt aus
@@ -115,6 +119,7 @@ async function PageSuperAdminWebinars(_, el) {
       seqState = w.followup_sequence_effective.map(m => ({
         anchor: m.anchor === 'webinar' ? 'webinar' : 'doi',
         offset_minutes: Math.max(0, parseInt(m.offset_minutes) || 0),
+        only_noshow: m.only_noshow === true,
         enabled: m.enabled !== false,
         subject: m.subject || '',
         body_html: m.body_html || '',
@@ -182,7 +187,7 @@ async function PageSuperAdminWebinars(_, el) {
 
       <hr style="border:0;border-top:1px solid var(--border,#e5e7eb);margin:18px 0">
       <h4 class="font-semibold mb-1 text-sm">✉️ Follow-up-Mails nach der Anmeldung</h4>
-      <p class="text-sm text-muted mb-2">Automatische Mails nach der DOI-Bestätigung oder nach dem Webinar-Termin. Platzhalter: <code>{{name}}</code> <code>{{webinar_title}}</code> <code>{{webinar_url}}</code> <code>{{replay_url}}</code></p>
+      <p class="text-sm text-muted mb-2">Automatische Mails nach der Anmeldung oder nach dem Webinar-Termin. Platzhalter: <code>{{name}}</code> <code>{{webinar_title}}</code> <code>{{webinar_url}}</code> <code>{{replay_url}}</code></p>
       <div id="wb-seq"></div>
       <button class="btn btn-secondary btn-sm mt-2" id="wb-seq-add">+ Mail hinzufügen</button>
 
@@ -279,6 +284,7 @@ async function PageSuperAdminWebinars(_, el) {
         if (!seqState[i]) return;
         seqState[i].anchor = row.querySelector('.wb-seq-anchor')?.value === 'webinar' ? 'webinar' : 'doi';
         seqState[i].offset_minutes = unitToOffset(row.querySelector('.wb-seq-val')?.value, row.querySelector('.wb-seq-unit')?.value);
+        seqState[i].only_noshow = !!row.querySelector('.wb-seq-noshow')?.checked;
         seqState[i].subject = (row.querySelector('.wb-seq-subject')?.value || '').trim();
         seqState[i].body_html = (row.querySelector('.wb-seq-body')?.value || '').trim();
         seqState[i].enabled = !!row.querySelector('.wb-seq-on')?.checked;
@@ -305,11 +311,14 @@ async function PageSuperAdminWebinars(_, el) {
             </select>
             <span class="text-sm text-muted">nach</span>
             <select class="form-input wb-seq-anchor" style="width:auto">
-              <option value="doi" ${m.anchor === 'doi' ? 'selected' : ''}>Anmeldung (DOI)</option>
+              <option value="doi" ${m.anchor === 'doi' ? 'selected' : ''}>Anmeldung</option>
               <option value="webinar" ${m.anchor === 'webinar' ? 'selected' : ''}>Webinar-Termin</option>
             </select>
             <button class="btn btn-danger btn-sm wb-seq-del" data-i="${i}" style="margin-left:auto">Entfernen</button>
           </div>
+          <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;margin-bottom:8px">
+            <input type="checkbox" class="wb-seq-noshow" ${m.only_noshow ? 'checked' : ''}>
+            <span class="text-sm">Nur an Nicht-Teilnehmer (No-Show)</span></label>
           <input class="form-input wb-seq-subject" placeholder="Betreff" value="${H.esc(m.subject || '')}" style="margin-bottom:6px">
           <textarea class="form-input wb-seq-body" rows="4" placeholder="Text der Mail (HTML erlaubt)">${H.esc(m.body_html || '')}</textarea>
         </div>`;
@@ -323,7 +332,7 @@ async function PageSuperAdminWebinars(_, el) {
     renderSeq();
     document.getElementById('wb-seq-add').onclick = () => {
       collectSeqFromDom();
-      seqState.push({ anchor: 'doi', offset_minutes: 1440, enabled: true, subject: '', body_html: '' });
+      seqState.push({ anchor: 'doi', offset_minutes: 1440, only_noshow: false, enabled: true, subject: '', body_html: '' });
       renderSeq();
     };
 
@@ -410,6 +419,7 @@ async function PageSuperAdminWebinars(_, el) {
         .map(m => ({
           anchor: m.anchor === 'webinar' ? 'webinar' : 'doi',
           offset_minutes: Math.max(0, parseInt(m.offset_minutes) || 0),
+          only_noshow: !!m.only_noshow,
           enabled: !!m.enabled,
           subject: (m.subject || '').trim(),
           body_html: (m.body_html || '').trim(),
