@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — Cron Runner v7.3
+ * glulando.de — Cron Runner v7.4
+ * v7.4 16.07.2026: + runEspBridgeQueue() (minutely) — verarbeitet die
+ *      esp_queue (Lead-Events aus DM Champ o.a.) und schiebt Kontakte ins
+ *      E-Mail-Tool des Tenants (Mailjet/Brevo/Quentn/GetResponse/Webhook).
+ *      Backend (routes-esp.php / EspBridgeController / EspAdapter) existierte
+ *      seit 13.07., der Worker wurde aber nie im Cron aufgerufen -> Queue blieb
+ *      liegen. Muss minutely laufen (zeitnahe Zustellung + Backoff).
  * v7.3 16.07.2026: + runWebinarSequences() (minutely) — versendet die
  *      anpassbare Follow-up-Mail-Sequenz nach DOI/Termin
  *      (WebinarSequenceService::sendDueSequenceMails, definiert in
@@ -112,6 +118,7 @@ require_once __DIR__ . '/email-sequence-runner.php';
 require_once __DIR__ . '/wp-plugin-promote-runner.php';
 require_once __DIR__ . '/bulk-mail-runner.php';
 require_once __DIR__ . '/push-schedule-runner.php';
+require_once __DIR__ . '/esp-worker-runner.php';
 
 use Glulando\Core\Database;
 
@@ -149,6 +156,7 @@ if ($mode === 'minutely') {
     runEventReminders();
     runScheduledPushes();
     runWebinarSequences();
+    runEspBridgeQueue();
     publishScheduledPosts($db);
 }
 
