@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — Webinar Sequence Service v1.1 (2026-07-16)
+ * glulando.de — Webinar Sequence Service v1.2 (2026-07-16)
  *
- * Anpassbare Mail-Sequenz nach DOI-Bestaetigung. Pro Webinar in
+ * Anpassbare Mail-Sequenz nach Anmeldung. Pro Webinar in
  * webinars.followup_sequence (JSON-Array) speicherbar; ist das Feld leer,
  * greifen die globalen Default-Mails (defaultSequence()).
  *
@@ -17,20 +17,29 @@
  *
  * Platzhalter: {{name}} {{webinar_title}} {{webinar_url}} {{replay_url}}
  *
- * Versand pro Teilnehmer, sobald Anker + Offset erreicht ist. Fenster wie bei
- * den anderen Nachher-Mails max. 48h rueckwirkend. Dedup ueber
- * webinar_email_log (event = 'seq_{index}'), damit jede Mail genau 1x geht.
+ * Versand PRO REGISTRIERUNG, sobald Anker + Offset erreicht ist. Fenster max.
+ * 48h rueckwirkend. Dedup ueber webinar_email_log
+ * (event = 'seq_{index}_{registration_id}'), damit jede Mail je Anmeldung genau
+ * 1x geht — meldet sich dieselbe Person spaeter ERNEUT zum selben Webinar an,
+ * laeuft die Sequenz fuer die neue Registrierung komplett neu.
  * Aufruf: run.php (minutely) -> content-push-runner.php::runWebinarSequences()
  *         -> sendDueSequenceMails().
  *
+ * v1.2 16.07.2026: Zwei Fixes.
+ *   (a) DOI-Anker nutzt jetzt COALESCE(confirmed_at, registered_at). Der
+ *       Webinar-Flow (WebinarEmbedController::register) setzt beim Anmelden
+ *       sofort confirmed=1, aber KEIN confirmed_at (es gibt keinen separaten
+ *       Bestaetigungs-Klick) — dadurch war confirmed_at IMMER NULL und die
+ *       'doi'-Anker-Mails wurden nie ausgeloest. registered_at ist immer
+ *       gesetzt und ist der korrekte "nach Anmeldung"-Zeitpunkt.
+ *   (b) Dedup + Log jetzt PRO REGISTRIERUNG (event=seq_{index}_{reg_id}) statt
+ *       pro E-Mail. Zweitanmeldung nach Wochen erzeugt eine neue
+ *       webinar_registrations-Zeile -> die Sequenz startet fuer diese frisch,
+ *       ohne vom alten Log-Eintrag der Erstanmeldung geblockt zu werden.
  * v1.1 16.07.2026: Sequenz-Mails werden transaktional versendet
- *      (send(..., marketing=false)). Begruendung: Wer sich zum Webinar anmeldet
- *      und den DOI-Link klickt, gibt eine FRISCHE, event-bezogene Einwilligung
- *      genau fuer die Mails zu diesem Webinar. Eine alte, allgemeine
- *      Newsletter-Abmeldung von vor Wochen darf diese neue Einwilligung nicht
- *      ueberschreiben — sonst bekaeme ein neu angemeldeter Teilnehmer trotz
- *      DOI keine einzige Follow-up-Mail. Die Sequenz ist damit rechtlich wie
- *      die DOI-/Bestaetigungsmail zu behandeln, nicht wie Newsletter-Werbung.
+ *       (send(..., marketing=false)). Eine frische, event-bezogene Anmeldung
+ *       zum Webinar hat Vorrang vor einer alten allgemeinen Newsletter-
+ *       Abmeldung — sonst bekaeme ein neu Angemeldeter keine Follow-up-Mail.
  */
 
 namespace Glulando\Services;
@@ -124,28 +133,35 @@ class WebinarSequenceService
     }
 
     /**
-     * Versendet EINE Sequenz-Stufe an alle faelligen Teilnehmer eines Webinars.
-     * Faellig = Anker-Zeit + offset liegt zwischen (jetzt-48h) und (jetzt-grace).
+     * Versendet EINE Sequenz-Stufe an alle faelligen Registrierungen eines
+     * Webinars. Faellig = Anker-Zeit + offset liegt zwischen (jetzt-48h) und
+     * (jetzt-grace). Dedup pro Registrierung (event=seq_{index}_{reg_id}).
      */
     private function sendOneStep(object $w, int $index, array $mail, int $graceMinutes): int
     {
-        $event  = 'seq_' . $index;
         $anchor = ($mail['anchor'] ?? 'doi') === 'webinar' ? 'webinar' : 'doi';
         $offset = max(0, (int)($mail['offset_minutes'] ?? 0));
 
-        // Anker-Ausdruck: DOI = confirmed_at, Webinar = selected_date+time.
+        // Anker-Ausdruck:
+        //  - Webinar = gebuchter Slot (selected_date + selected_time)
+        //  - DOI/Anmeldung = confirmed_at falls gesetzt, sonst registered_at.
+        //    (Der Embed-Flow setzt confirmed=1 ohne confirmed_at, daher COALESCE.)
         if ($anchor === 'webinar') {
-            $anchorExpr = "CONCAT(wr.selected_date, ' ', wr.selected_time, ':00')";
+            $anchorExpr  = "CONCAT(wr.selected_date, ' ', wr.selected_time, ':00')";
             $anchorGuard = "wr.selected_date IS NOT NULL AND wr.selected_time IS NOT NULL";
         } else {
-            $anchorExpr = "wr.confirmed_at";
-            $anchorGuard = "wr.confirmed_at IS NOT NULL";
+            $anchorExpr  = "COALESCE(wr.confirmed_at, wr.registered_at)";
+            $anchorGuard = "COALESCE(wr.confirmed_at, wr.registered_at) IS NOT NULL";
         }
 
         $dueExpr = "DATE_ADD({$anchorExpr}, INTERVAL {$offset} MINUTE)";
 
+        // event-Praefix je Sequenz-Stufe; die konkrete Registrierungs-ID wird
+        // pro Zeile angehaengt (Dedup pro Anmeldung, nicht pro E-Mail).
+        $eventPrefix = 'seq_' . $index . '_';
+
         $rows = $this->db->query(
-            "SELECT wr.email, wr.name
+            "SELECT wr.id AS reg_id, wr.email, wr.name
              FROM webinar_registrations wr
              WHERE wr.webinar_id = ?
                AND wr.confirmed = 1
@@ -155,9 +171,11 @@ class WebinarSequenceService
                                   AND DATE_SUB(NOW(), INTERVAL ? MINUTE)
                AND NOT EXISTS (
                    SELECT 1 FROM webinar_email_log
-                   WHERE webinar_id = ? AND email = wr.email AND event = ?
+                   WHERE webinar_id = wr.webinar_id
+                     AND email = wr.email
+                     AND event = CONCAT(?, wr.id)
                )",
-            [$w->id, $graceMinutes, $w->id, $event]
+            [$w->id, $graceMinutes, $eventPrefix]
         );
 
         if (empty($rows)) return 0;
@@ -169,11 +187,11 @@ class WebinarSequenceService
             $body    = $this->replace($mail['body_html'] ?? '', $vars);
             if ($subject === '' || $body === '') continue;
 
-            // v1.1: transaktional (marketing=false). Frische DOI-Einwilligung zum
-            // Webinar hat Vorrang vor einer alten allgemeinen Newsletter-Abmeldung.
+            // transaktional (marketing=false): frische Webinar-Anmeldung hat
+            // Vorrang vor alter allgemeiner Newsletter-Abmeldung.
             $ok = $this->mail->send($r->email, $r->name ?: 'Teilnehmer', $subject, $body, '', false);
             if ($ok) {
-                $this->logEvent((int)$w->id, $r->email, $event, (int)$w->webapp_id);
+                $this->logEvent((int)$w->id, $r->email, $eventPrefix . (int)$r->reg_id, (int)$w->webapp_id);
                 $sent++;
             }
         }
