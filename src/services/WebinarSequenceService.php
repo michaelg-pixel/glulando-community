@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Webinar Sequence Service v1.2 (2026-07-16)
+ * glulando.de — Webinar Sequence Service v1.3 (2026-07-16)
  *
  * Anpassbare Mail-Sequenz nach Anmeldung. Pro Webinar in
  * webinars.followup_sequence (JSON-Array) speicherbar; ist das Feld leer,
@@ -10,6 +10,7 @@
  *   {
  *     "anchor": "doi" | "webinar",   // Bezug des Zeitversatzes
  *     "offset_minutes": 1440,         // + Minuten ab Anker
+ *     "only_noshow": false,           // true = nur an Nicht-Teilnehmer (attended=0)
  *     "subject": "...",               // Platzhalter erlaubt
  *     "body_html": "...",             // Platzhalter erlaubt
  *     "enabled": true
@@ -25,21 +26,17 @@
  * Aufruf: run.php (minutely) -> content-push-runner.php::runWebinarSequences()
  *         -> sendDueSequenceMails().
  *
- * v1.2 16.07.2026: Zwei Fixes.
- *   (a) DOI-Anker nutzt jetzt COALESCE(confirmed_at, registered_at). Der
- *       Webinar-Flow (WebinarEmbedController::register) setzt beim Anmelden
- *       sofort confirmed=1, aber KEIN confirmed_at (es gibt keinen separaten
- *       Bestaetigungs-Klick) — dadurch war confirmed_at IMMER NULL und die
- *       'doi'-Anker-Mails wurden nie ausgeloest. registered_at ist immer
- *       gesetzt und ist der korrekte "nach Anmeldung"-Zeitpunkt.
- *   (b) Dedup + Log jetzt PRO REGISTRIERUNG (event=seq_{index}_{reg_id}) statt
- *       pro E-Mail. Zweitanmeldung nach Wochen erzeugt eine neue
- *       webinar_registrations-Zeile -> die Sequenz startet fuer diese frisch,
- *       ohne vom alten Log-Eintrag der Erstanmeldung geblockt zu werden.
- * v1.1 16.07.2026: Sequenz-Mails werden transaktional versendet
- *       (send(..., marketing=false)). Eine frische, event-bezogene Anmeldung
- *       zum Webinar hat Vorrang vor einer alten allgemeinen Newsletter-
- *       Abmeldung — sonst bekaeme ein neu Angemeldeter keine Follow-up-Mail.
+ * v1.3 16.07.2026: + only_noshow-Filter pro Sequenz-Mail. Ist er gesetzt,
+ *       bekommt die Mail NUR wer nicht teilgenommen hat (wr.attended = 0).
+ *       Damit sind No-Show-Follow-ups direkt im Sequenz-Editor konfigurierbar
+ *       (typisch fuer "Letzte Chance / Replay"-Mails mit Anker=Webinar-Termin),
+ *       ohne separaten Mechanismus. attended wird beim Raum-Eintritt via
+ *       ?reg=token auf 1 gesetzt (WebinarFunnelController).
+ * v1.2 16.07.2026: (a) DOI-Anker COALESCE(confirmed_at, registered_at) — der
+ *       Embed-Flow setzt confirmed=1 ohne confirmed_at. (b) Dedup pro
+ *       Registrierung (event=seq_{index}_{reg_id}), Zweitanmeldung startet neu.
+ * v1.1 16.07.2026: Sequenz-Mails transaktional (send(..., marketing=false)) —
+ *       frische Webinar-Anmeldung schlaegt alte Newsletter-Abmeldung.
  */
 
 namespace Glulando\Services;
@@ -69,6 +66,7 @@ class WebinarSequenceService
             [
                 'anchor'         => 'doi',
                 'offset_minutes' => 1440, // +1 Tag nach Anmeldung
+                'only_noshow'    => false,
                 'enabled'        => true,
                 'subject'        => 'Freust du dich schon auf {{webinar_title}}?',
                 'body_html'      => "<p>Hallo {{name}},</p>"
@@ -80,6 +78,7 @@ class WebinarSequenceService
             [
                 'anchor'         => 'webinar',
                 'offset_minutes' => 2880, // +2 Tage nach dem Termin
+                'only_noshow'    => true,  // "Letzte Chance" nur an Nicht-Teilnehmer
                 'enabled'        => true,
                 'subject'        => 'Letzte Chance: {{webinar_title}}',
                 'body_html'      => "<p>Hallo {{name}},</p>"
@@ -139,8 +138,9 @@ class WebinarSequenceService
      */
     private function sendOneStep(object $w, int $index, array $mail, int $graceMinutes): int
     {
-        $anchor = ($mail['anchor'] ?? 'doi') === 'webinar' ? 'webinar' : 'doi';
-        $offset = max(0, (int)($mail['offset_minutes'] ?? 0));
+        $anchor    = ($mail['anchor'] ?? 'doi') === 'webinar' ? 'webinar' : 'doi';
+        $offset    = max(0, (int)($mail['offset_minutes'] ?? 0));
+        $onlyNoShow = !empty($mail['only_noshow']);
 
         // Anker-Ausdruck:
         //  - Webinar = gebuchter Slot (selected_date + selected_time)
@@ -156,6 +156,10 @@ class WebinarSequenceService
 
         $dueExpr = "DATE_ADD({$anchorExpr}, INTERVAL {$offset} MINUTE)";
 
+        // No-Show-Filter: nur wer NICHT teilgenommen hat (attended=0). attended
+        // wird beim Raum-Eintritt (?reg=token) auf 1 gesetzt.
+        $noShowClause = $onlyNoShow ? " AND wr.attended = 0" : "";
+
         // event-Praefix je Sequenz-Stufe; die konkrete Registrierungs-ID wird
         // pro Zeile angehaengt (Dedup pro Anmeldung, nicht pro E-Mail).
         $eventPrefix = 'seq_' . $index . '_';
@@ -167,6 +171,7 @@ class WebinarSequenceService
                AND wr.confirmed = 1
                AND wr.email IS NOT NULL AND wr.email <> ''
                AND {$anchorGuard}
+               {$noShowClause}
                AND {$dueExpr} BETWEEN DATE_SUB(NOW(), INTERVAL 48 HOUR)
                                   AND DATE_SUB(NOW(), INTERVAL ? MINUTE)
                AND NOT EXISTS (
@@ -243,6 +248,7 @@ class WebinarSequenceService
             $out[] = [
                 'anchor'         => (($m['anchor'] ?? 'doi') === 'webinar') ? 'webinar' : 'doi',
                 'offset_minutes' => max(0, (int)($m['offset_minutes'] ?? 0)),
+                'only_noshow'    => !empty($m['only_noshow']),
                 'enabled'        => !empty($m['enabled']),
                 'subject'        => mb_substr($subject, 0, 255),
                 'body_html'      => $body,
