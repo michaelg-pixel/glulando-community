@@ -1,12 +1,15 @@
 <?php
 /**
- * glulando.de — SuperAdminWebinarController v1.2
+ * glulando.de — SuperAdminWebinarController v1.3
  *
  * Webinar-Verwaltung im SuperAdmin (Tenant des SuperAdmins, i.d.R. webapp_id=1).
  * CRUD + Splittest-Auswertung (variant: Anmeldungen / Show-up; source email vs
  * whatsapp_click). Uploads laufen ueber bestehende /api/v1/upload/* Endpoints,
  * hier werden nur die URLs gespeichert.
  *
+ * v1.3 16.07.2026: + followup_sequence (anpassbare Mail-Sequenz nach DOI/Termin).
+ *      buildSequenceJson() validiert das Editor-Array; create/update schreiben es.
+ *      show() liefert es via SELECT * automatisch mit.
  * v1.2 26.06.2026: Schedule unterstuetzt join_grace_minutes (Einlassfenster:
  *      Minuten nach Start, ab denen kein Eintritt mehr moeglich ist; 0 = aus).
  * v1.1 25.06.2026: Schedule unterstuetzt pro-Tag-Slots (slots{mon:[...]}) +
@@ -20,6 +23,7 @@ namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
+use Glulando\Services\WebinarSequenceService;
 
 class SuperAdminWebinarController
 {
@@ -98,6 +102,10 @@ class SuperAdminWebinarController
             [$id, $wid]
         );
         if (!$w) { Response::error('Webinar nicht gefunden.', 404); return; }
+        // Effektive Sequenz mitliefern (eigene oder Defaults), damit der Editor
+        // immer etwas anzeigt.
+        $seqSvc = new WebinarSequenceService();
+        $w->followup_sequence_effective = $seqSvc->resolveSequence($w);
         Response::success(['webinar' => $w]);
     }
 
@@ -114,6 +122,7 @@ class SuperAdminWebinarController
         $fields = $this->mapFields($b);
         $schedule = $this->buildScheduleJson($b);
         $slides = $this->buildSlidesJson($b);
+        $sequence = $this->buildSequenceJson($b);
 
         $this->db->insert(
             "INSERT INTO webinars
@@ -121,9 +130,9 @@ class SuperAdminWebinarController
               chat_enabled, fake_viewer_count, fake_viewer_growth,
               cta_timestamp, cta_text, cta_button_text, cta_url, cta_urgency_text, cta_expires_after,
               whatsapp_optin_url, moderator_image_url, moderator_name, waiting_slides, waiting_music_url,
-              replay_available, registration_required, evergreen_schedule, created_at)
+              replay_available, registration_required, evergreen_schedule, followup_sequence, created_at)
              VALUES (?, ?, ?, ?, ?, ?, 'upcoming', 'evergreen',
-              ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())",
+              ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())",
             [
                 $wid, $title, $slug, $fields['description'], $fields['video_url'], $fields['duration_minutes'],
                 $fields['chat_enabled'], $fields['fake_viewer_count'], $fields['fake_viewer_growth'],
@@ -131,7 +140,7 @@ class SuperAdminWebinarController
                 $fields['cta_urgency_text'], $fields['cta_expires_after'],
                 $fields['whatsapp_optin_url'], $fields['moderator_image_url'], $fields['moderator_name'],
                 $slides, $fields['waiting_music_url'],
-                $fields['replay_available'], $fields['registration_required'], $schedule,
+                $fields['replay_available'], $fields['registration_required'], $schedule, $sequence,
             ]
         );
         $id = $this->db->lastInsertId();
@@ -150,6 +159,14 @@ class SuperAdminWebinarController
         $f = $this->mapFields($b);
         $schedule = $this->buildScheduleJson($b);
         $slides = $this->buildSlidesJson($b);
+        $sequence = $this->buildSequenceJson($b);
+
+        // Sequenz nur ueberschreiben, wenn der Editor sie mitgeschickt hat.
+        // (Verhindert versehentliches Leeren bei Teil-Updates ohne Sequenz-Feld.)
+        $seqSet = ''; $seqVal = [];
+        if (array_key_exists('followup_sequence', $b)) {
+            $seqSet = ', followup_sequence = ?'; $seqVal = [$sequence];
+        }
 
         $title = trim((string)($b['title'] ?? ''));
         $slugSet = ''; $slugVal = [];
@@ -167,7 +184,7 @@ class SuperAdminWebinarController
                cta_urgency_text = ?, cta_expires_after = ?,
                whatsapp_optin_url = ?, moderator_image_url = ?, moderator_name = ?,
                waiting_slides = ?, waiting_music_url = ?,
-               replay_available = ?, registration_required = ?, evergreen_schedule = ?
+               replay_available = ?, registration_required = ?, evergreen_schedule = ?{$seqSet}
              WHERE id = ? AND webapp_id = ?",
             array_merge(
                 [$title], $slugVal,
@@ -179,8 +196,9 @@ class SuperAdminWebinarController
                     $f['whatsapp_optin_url'], $f['moderator_image_url'], $f['moderator_name'],
                     $slides, $f['waiting_music_url'],
                     $f['replay_available'], $f['registration_required'], $schedule,
-                    $id, $wid,
-                ]
+                ],
+                $seqVal,
+                [$id, $wid]
             )
         );
         Response::success(null, 'Gespeichert.');
@@ -324,6 +342,21 @@ class SuperAdminWebinarController
             'replay_available'     => !empty($b['replay_available']) ? 1 : 0,
             'registration_required'=> !empty($b['registration_required']) ? 1 : 0,
         ];
+    }
+
+    /**
+     * Follow-up-Sequenz-JSON bauen. Eingabe: followup_sequence = [ {anchor,
+     * offset_minutes, subject, body_html, enabled}, ... ]. Validierung/Normali-
+     * sierung uebernimmt WebinarSequenceService::sanitize(). Leeres Array -> NULL
+     * (Service faellt dann auf globale Defaults zurueck).
+     */
+    private function buildSequenceJson(array $b): ?string
+    {
+        if (!array_key_exists('followup_sequence', $b)) return null;
+        $raw = $b['followup_sequence'];
+        if (!is_array($raw)) return null;
+        $clean = (new WebinarSequenceService())->sanitize($raw);
+        return empty($clean) ? null : json_encode($clean, JSON_UNESCAPED_UNICODE);
     }
 
     /**
