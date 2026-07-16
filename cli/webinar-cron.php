@@ -1,12 +1,19 @@
 <?php
 /**
- * glulando.de — Webinar Cron v1.0
+ * glulando.de — Webinar Cron v1.1
  * Aufruf per Crontab: */5 * * * * /usr/bin/php /home/glulando/htdocs/glulando.de/cli/webinar-cron.php
  *
  * Tasks:
  *   1. Erinnerungen (24h + 1h vorher)
- *   2. Replay-Emails (nach Webinar-Ende, wenn replay_available=1)
- *   3. NoShow-Follow-up (24h nach Webinar-Ende)
+ *   2. EVERGREEN Replay + No-Show (pro Teilnehmer-Slot, selected_date-basiert)
+ *   3. Legacy Replay-/No-Show-Emails (Live-Webinare mit status='ended' + scheduled_at)
+ *
+ * v1.1 — 2026-07-16: Evergreen-Nachher-Mails ergaenzt. Der alte Weg (Task 3)
+ *   griff bei Evergreen nie, weil er status='ended' + scheduled_at braucht.
+ *   sendEvergreenReplays()/sendEvergreenNoShows() arbeiten pro Registrierung
+ *   ueber selected_date/selected_time + duration_minutes. Dedup teilt sich mit
+ *   dem alten Weg den webinar_email_log (event 'replay_sent'/'noshow_followup'),
+ *   daher keine Doppelmails.
  */
 
 require_once __DIR__ . '/../vendor/autoload.php';
@@ -27,11 +34,19 @@ try {
     $svc = new WebinarEmailService();
     $log = fn(string $msg) => file_put_contents('php://stderr', date('[Y-m-d H:i:s] ') . $msg . "\n");
 
-    // 1. Erinnerungen
+    // 1. Erinnerungen (24h + 1h vorher)
     $sent = $svc->sendReminders();
     if ($sent > 0) $log("Reminders sent: {$sent}");
 
-    // 2. Replay-Emails: Webinare die vor 1-48h geendet haben
+    // 2. EVERGREEN Nachher-Mails: pro Teilnehmer-Slot, sobald der individuelle
+    //    Termin (selected_date + selected_time + duration) vorbei ist.
+    $evReplay = $svc->sendEvergreenReplays();
+    if ($evReplay > 0) $log("Evergreen replay emails: {$evReplay}");
+
+    $evNoShow = $svc->sendEvergreenNoShows();
+    if ($evNoShow > 0) $log("Evergreen no-show follow-ups: {$evNoShow}");
+
+    // 3. LEGACY Replay-Emails: echte Live-Webinare, die vor 1-48h geendet haben
     $ended = $db->query(
         "SELECT id FROM webinars 
          WHERE replay_available = 1 
@@ -44,7 +59,7 @@ try {
         if ($n > 0) $log("Replay emails for webinar {$w->id}: {$n}");
     }
 
-    // 3. NoShow-Follow-up: 24h nach Webinar-Ende
+    // 4. LEGACY NoShow-Follow-up: 24h nach Live-Webinar-Ende
     $noshow = $db->query(
         "SELECT id FROM webinars 
          WHERE status = 'ended'
