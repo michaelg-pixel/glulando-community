@@ -1,6 +1,10 @@
 /**
- * superadmin-webinars.js — v1.3
+ * superadmin-webinars.js — v1.4
  * SuperAdmin-Tab "Webinare": Liste, Anlegen/Bearbeiten, Splittest-Stats.
+ * v1.4 16.07.2026: + Follow-up-Mail-Sequenz nach DOI/Termin. Beliebig viele
+ *   Mails: Anker (DOI/Termin), Zeitversatz (Min/Std/Tage), Betreff, Text, aktiv.
+ *   Wird als followup_sequence gespeichert. Vorbelegt aus
+ *   followup_sequence_effective (eigene oder globale Default-Mails).
  * v1.3 26.06.2026: Editor schließt nach dem Speichern automatisch (statt neu
  *   zu laden). Beim erstmaligen Anlegen wird er für den Embed-Code geöffnet
  *   gehalten.
@@ -32,6 +36,20 @@ async function PageSuperAdminWebinars(_, el) {
 
   function embedSnippet(slug) {
     return `<div id="gl-webinar" data-webinar="${slug}" data-variant="A"></div>\n<script src="https://community.glulando.de/assets/js/webinar-embed.js" defer><\/script>`;
+  }
+
+  // ── Zeitversatz-Umrechnung Minuten <-> {wert, einheit} ──────────
+  function offsetToUnit(min) {
+    min = Math.max(0, parseInt(min) || 0);
+    if (min && min % 1440 === 0) return { value: min / 1440, unit: 'd' };
+    if (min && min % 60 === 0) return { value: min / 60, unit: 'h' };
+    return { value: min, unit: 'm' };
+  }
+  function unitToOffset(value, unit) {
+    const v = Math.max(0, parseInt(value) || 0);
+    if (unit === 'd') return v * 1440;
+    if (unit === 'h') return v * 60;
+    return v;
   }
 
   // ── Liste ──────────────────────────────────────────────────────
@@ -91,6 +109,18 @@ async function PageSuperAdminWebinars(_, el) {
     let slides = [];
     try { slides = w.waiting_slides ? JSON.parse(w.waiting_slides) : []; } catch (e) { slides = []; }
 
+    // Follow-up-Sequenz: effektive Liste (eigene oder Default) vom Server.
+    let seqState = [];
+    if (Array.isArray(w.followup_sequence_effective)) {
+      seqState = w.followup_sequence_effective.map(m => ({
+        anchor: m.anchor === 'webinar' ? 'webinar' : 'doi',
+        offset_minutes: Math.max(0, parseInt(m.offset_minutes) || 0),
+        enabled: m.enabled !== false,
+        subject: m.subject || '',
+        body_html: m.body_html || '',
+      }));
+    }
+
     const slotState = readSlots(sched);
     const jitOn = !!(sched.jit && sched.jit.enabled);
     const jitInt = (sched.jit && sched.jit.interval) || 15;
@@ -149,6 +179,12 @@ async function PageSuperAdminWebinars(_, el) {
         </select>
         <p class="text-sm text-muted" style="margin:4px 0 0">Wer später kommt, sieht statt des Raums den nächsten freien Termin. Bei JIT ist ein kurzer Wert (3–5 Min) sinnvoll.</p>
       </div>
+
+      <hr style="border:0;border-top:1px solid var(--border,#e5e7eb);margin:18px 0">
+      <h4 class="font-semibold mb-1 text-sm">✉️ Follow-up-Mails nach der Anmeldung</h4>
+      <p class="text-sm text-muted mb-2">Automatische Mails nach der DOI-Bestätigung oder nach dem Webinar-Termin. Platzhalter: <code>{{name}}</code> <code>{{webinar_title}}</code> <code>{{webinar_url}}</code> <code>{{replay_url}}</code></p>
+      <div id="wb-seq"></div>
+      <button class="btn btn-secondary btn-sm mt-2" id="wb-seq-add">+ Mail hinzufügen</button>
 
       <hr style="border:0;border-top:1px solid var(--border,#e5e7eb);margin:18px 0">
       <h4 class="font-semibold mb-2 text-sm">🎬 Warteraum</h4>
@@ -235,6 +271,62 @@ async function PageSuperAdminWebinars(_, el) {
       navigator.clipboard.writeText(document.getElementById('wb-embed').value).then(() => Toast.success('Kopiert'));
     };
 
+    // ── Follow-up-Sequenz-Editor ──
+    function collectSeqFromDom() {
+      // Aktuelle Feldwerte aus dem DOM zurück in seqState schreiben (vor Re-Render).
+      document.querySelectorAll('#wb-seq .wb-seq-row').forEach(row => {
+        const i = +row.dataset.i;
+        if (!seqState[i]) return;
+        seqState[i].anchor = row.querySelector('.wb-seq-anchor')?.value === 'webinar' ? 'webinar' : 'doi';
+        seqState[i].offset_minutes = unitToOffset(row.querySelector('.wb-seq-val')?.value, row.querySelector('.wb-seq-unit')?.value);
+        seqState[i].subject = (row.querySelector('.wb-seq-subject')?.value || '').trim();
+        seqState[i].body_html = (row.querySelector('.wb-seq-body')?.value || '').trim();
+        seqState[i].enabled = !!row.querySelector('.wb-seq-on')?.checked;
+      });
+    }
+    function renderSeq() {
+      const box = document.getElementById('wb-seq');
+      if (!seqState.length) {
+        box.innerHTML = '<p class="text-sm text-muted" style="padding:6px 0">Keine Follow-up-Mails. Füge unten eine hinzu.</p>';
+        return;
+      }
+      box.innerHTML = seqState.map((m, i) => {
+        const u = offsetToUnit(m.offset_minutes);
+        return `<div class="wb-seq-row" data-i="${i}" style="border:1px solid var(--border,#e5e7eb);border-radius:10px;padding:12px;margin-bottom:10px;background:var(--surface,#fafafa)">
+          <div class="flex gap-2 flex-wrap" style="align-items:center;margin-bottom:8px">
+            <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer">
+              <input type="checkbox" class="wb-seq-on" ${m.enabled ? 'checked' : ''}> <span class="text-sm font-semibold">Mail ${i + 1}</span></label>
+            <span class="text-sm text-muted">senden</span>
+            <input class="form-input wb-seq-val" type="number" min="0" value="${u.value}" style="width:70px">
+            <select class="form-input wb-seq-unit" style="width:auto">
+              <option value="m" ${u.unit === 'm' ? 'selected' : ''}>Minuten</option>
+              <option value="h" ${u.unit === 'h' ? 'selected' : ''}>Stunden</option>
+              <option value="d" ${u.unit === 'd' ? 'selected' : ''}>Tage</option>
+            </select>
+            <span class="text-sm text-muted">nach</span>
+            <select class="form-input wb-seq-anchor" style="width:auto">
+              <option value="doi" ${m.anchor === 'doi' ? 'selected' : ''}>Anmeldung (DOI)</option>
+              <option value="webinar" ${m.anchor === 'webinar' ? 'selected' : ''}>Webinar-Termin</option>
+            </select>
+            <button class="btn btn-danger btn-sm wb-seq-del" data-i="${i}" style="margin-left:auto">Entfernen</button>
+          </div>
+          <input class="form-input wb-seq-subject" placeholder="Betreff" value="${H.esc(m.subject || '')}" style="margin-bottom:6px">
+          <textarea class="form-input wb-seq-body" rows="4" placeholder="Text der Mail (HTML erlaubt)">${H.esc(m.body_html || '')}</textarea>
+        </div>`;
+      }).join('');
+      box.querySelectorAll('.wb-seq-del').forEach(b => b.onclick = () => {
+        collectSeqFromDom();
+        seqState.splice(+b.dataset.i, 1);
+        renderSeq();
+      });
+    }
+    renderSeq();
+    document.getElementById('wb-seq-add').onclick = () => {
+      collectSeqFromDom();
+      seqState.push({ anchor: 'doi', offset_minutes: 1440, enabled: true, subject: '', body_html: '' });
+      renderSeq();
+    };
+
     // ── Pro-Tag-Slot-Picker rendern ──
     function renderDays() {
       const box = document.getElementById('wb-days');
@@ -311,6 +403,17 @@ async function PageSuperAdminWebinars(_, el) {
         const list = (slotState[k] || []).filter(Boolean);
         if (list.length) slotsOut[k] = list;
       });
+      // Sequenz aus DOM einsammeln + nur Mails mit Betreff ODER Text behalten
+      collectSeqFromDom();
+      const seqOut = seqState
+        .filter(m => (m.subject && m.subject.trim()) || (m.body_html && m.body_html.trim()))
+        .map(m => ({
+          anchor: m.anchor === 'webinar' ? 'webinar' : 'doi',
+          offset_minutes: Math.max(0, parseInt(m.offset_minutes) || 0),
+          enabled: !!m.enabled,
+          subject: (m.subject || '').trim(),
+          body_html: (m.body_html || '').trim(),
+        }));
       const body = {
         title, description: val('wb-desc'), video_url: val('wb-video'),
         duration_minutes: parseInt(val('wb-dur')) || 60,
@@ -318,6 +421,7 @@ async function PageSuperAdminWebinars(_, el) {
         show_days_ahead: parseInt(val('wb-ahead')),
         jit_enabled: checked('wb-jit'), jit_interval: parseInt(val('wb-jitint')) || 15,
         join_grace_minutes: parseInt(val('wb-grace')) || 0,
+        followup_sequence: seqOut,
         moderator_name: val('wb-modname'), moderator_image_url: val('wb-modimg'),
         slides: slideUrls,
         chat_enabled: checked('wb-chat'), fake_viewer_count: parseInt(val('wb-viewers')) || 0,
