@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Cron: Minutely v2.0
+ * glulando.de — Cron: Minutely v2.1
+ * v2.1 (16.07.2026): + Webinar-Sequenz-Mails (WebinarSequenceService). Pro
+ *         Webinar anpassbare Follow-up-Kette nach DOI/Termin
+ *         (webinars.followup_sequence). Dedup ueber webinar_email_log
+ *         (event 'seq_{index}'). Im selben try-Block wie die uebrigen
+ *         Webinar-Mails, defensiv.
  * v2.0 (16.07.2026): + Webinar-Mails eingebunden. Der eigenstaendige
  *         cli/webinar-cron.php stand NICHT in der Crontab → Reminder- UND
  *         Nachher-Mails (Replay/No-Show/Pitch) liefen nie. Statt das Skript
@@ -61,14 +66,18 @@ runBulkAvatarQueue();
 require_once __DIR__ . '/../src/cron/boost-cleanup-runner.php';
 runBoostCleanup();
 
-// v2.0: Webinar-Mails — Reminder (24h/1h vorher) + Evergreen Nachher-Mails
-//       (Replay-Link + No-Show-Follow-up mit Pitch). Dedup laeuft ueber
-//       webinar_email_log; defensiv, damit Fehler die anderen Jobs nicht stoppen.
+// v2.0/2.1: Webinar-Mails — Reminder (24h/1h vorher) + Evergreen Nachher-Mails
+//       (Replay + No-Show) + anpassbare Follow-up-Sequenz (followup_sequence).
+//       Dedup laeuft ueber webinar_email_log; defensiv, damit Fehler die
+//       anderen Jobs nicht stoppen.
 try {
     $webinarMail = new \Glulando\Services\WebinarEmailService();
     $webinarMail->sendReminders();
     $webinarMail->sendEvergreenReplays();
     $webinarMail->sendEvergreenNoShows();
+
+    $webinarSeq = new \Glulando\Services\WebinarSequenceService();
+    $webinarSeq->sendDueSequenceMails();
 } catch (\Throwable $e) {
     error_log('cron-minutely webinar mails error: ' . $e->getMessage());
 }
