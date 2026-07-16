@@ -1,6 +1,14 @@
 <?php
 /**
- * glulando.de — Cron Runner v7.2
+ * glulando.de — Cron Runner v7.3
+ * v7.3 16.07.2026: + runWebinarSequences() (minutely) — versendet die
+ *      anpassbare Follow-up-Mail-Sequenz nach DOI/Termin
+ *      (WebinarSequenceService::sendDueSequenceMails, definiert in
+ *      content-push-runner.php). Der Service war gebaut, wurde aber nie im
+ *      Cron aufgerufen -> die im SuperAdmin-Editor konfigurierten Sequenz-Mails
+ *      gingen nie raus. Muss minutely laufen, damit die pro-Mail gesetzten
+ *      Offsets (Min/Std/Tage nach Anker) zeitgenau greifen. Dedup + 48h-Fenster
+ *      liegen im Service.
  * v7.2 04.07.2026: + runScheduledPushes() (minutely) — verarbeitet geplante
  *      Admin-Pushes (push_scheduled): Einzel-Planung, Launch-Sequenzen, A/B.
  *      File-Lock + Atomic Claim + Tageslimit-Gate zur Sendezeit + Quiet-Hours.
@@ -140,6 +148,7 @@ if ($mode === 'minutely') {
     runAiLabelBackfill();
     runEventReminders();
     runScheduledPushes();
+    runWebinarSequences();
     publishScheduledPosts($db);
 }
 
