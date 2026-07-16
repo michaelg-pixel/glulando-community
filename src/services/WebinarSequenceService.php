@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Webinar Sequence Service v1.0 (2026-07-16)
+ * glulando.de — Webinar Sequence Service v1.1 (2026-07-16)
  *
  * Anpassbare Mail-Sequenz nach DOI-Bestaetigung. Pro Webinar in
  * webinars.followup_sequence (JSON-Array) speicherbar; ist das Feld leer,
@@ -20,7 +20,17 @@
  * Versand pro Teilnehmer, sobald Anker + Offset erreicht ist. Fenster wie bei
  * den anderen Nachher-Mails max. 48h rueckwirkend. Dedup ueber
  * webinar_email_log (event = 'seq_{index}'), damit jede Mail genau 1x geht.
- * Aufruf: cron-minutely.php -> sendDueSequenceMails().
+ * Aufruf: run.php (minutely) -> content-push-runner.php::runWebinarSequences()
+ *         -> sendDueSequenceMails().
+ *
+ * v1.1 16.07.2026: Sequenz-Mails werden transaktional versendet
+ *      (send(..., marketing=false)). Begruendung: Wer sich zum Webinar anmeldet
+ *      und den DOI-Link klickt, gibt eine FRISCHE, event-bezogene Einwilligung
+ *      genau fuer die Mails zu diesem Webinar. Eine alte, allgemeine
+ *      Newsletter-Abmeldung von vor Wochen darf diese neue Einwilligung nicht
+ *      ueberschreiben — sonst bekaeme ein neu angemeldeter Teilnehmer trotz
+ *      DOI keine einzige Follow-up-Mail. Die Sequenz ist damit rechtlich wie
+ *      die DOI-/Bestaetigungsmail zu behandeln, nicht wie Newsletter-Werbung.
  */
 
 namespace Glulando\Services;
@@ -159,7 +169,9 @@ class WebinarSequenceService
             $body    = $this->replace($mail['body_html'] ?? '', $vars);
             if ($subject === '' || $body === '') continue;
 
-            $ok = $this->mail->send($r->email, $r->name ?: 'Teilnehmer', $subject, $body, '', true);
+            // v1.1: transaktional (marketing=false). Frische DOI-Einwilligung zum
+            // Webinar hat Vorrang vor einer alten allgemeinen Newsletter-Abmeldung.
+            $ok = $this->mail->send($r->email, $r->name ?: 'Teilnehmer', $subject, $body, '', false);
             if ($ok) {
                 $this->logEvent((int)$w->id, $r->email, $event, (int)$w->webapp_id);
                 $sent++;
