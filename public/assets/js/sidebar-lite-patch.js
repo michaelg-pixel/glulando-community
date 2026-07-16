@@ -1,5 +1,14 @@
 /**
- * glulando — Sidebar Lite Patch v2.21 (08.07.2026)
+ * glulando — Sidebar Lite Patch v2.22 (16.07.2026)
+ * v2.22: SuperAdmin-Sidebar VOLLSTAENDIG fest verdrahtet. Bisher wurden
+ *        Webinare, WP-Plugins, WP-Lizenzen, Mitglieder-Kurse, Testimonials,
+ *        SEO-Rankings und Mailjet-Kampagnen NUR von einzelnen MutationObserver-
+ *        Patches nachtraeglich angehaengt — die verloren aber das Timing-Rennen
+ *        gegen den innerHTML-Rebuild dieses Patches (v.a. auf Mobile), sodass
+ *        Menue-Kategorien fehlten. Jetzt stehen alle SuperAdmin-Links direkt in
+ *        der festen Liste -> immer vollstaendig, Desktop wie Mobile, kein Race.
+ *        Die Einzelpatches bleiben (harmlos, ueberspringen per Existenz-Check).
+ *        Hash-Praefix v221->v222 fuer sauberen Rebuild.
  * v2.21: REVERT Admin-Link "Webinare" wieder entfernt (Webinar-Funktion bleibt
  *        SuperAdmin-only). Hash-Praefix v220->v221 fuer sauberen Rebuild.
  * v2.19: + Admin-Link "Termine" (/admin/booking, Calendly-Clone). Dieser Patch
@@ -38,7 +47,7 @@
 
     var REBUILD_GUARD = false;
     var BUILT_HASH = '';
-    var BUILT_FLAG = 'data-lite-built-v213';
+    var BUILT_FLAG = 'data-lite-built-v222';
 
     // Feature-Gate Videokurse: null=unbekannt, true/false=aufgeloest
     var COURSES_ACCESS = null;
@@ -109,9 +118,17 @@
                 lnk('/superadmin/partners', 'share', 'Affiliate-Pool') +
                 '<div class="sidebar-section"><span>' + icon('video') + ' INHALT</span></div>' +
                 lnk('/superadmin/tutorial-videos', 'video', 'Tutorials') +
-                lnkEmoji('/superadmin/seo', '\u{1F4C8}', 'SEO-Ratgeber') +
-                lnk('/superadmin/support', 'headset', 'Support-Inbox') +
+                lnkEmoji('/superadmin/webinars', '\u{1F3A5}', 'Webinare') +
+                lnkEmoji('/superadmin/member-courses', '\u{1F393}', 'Mitglieder-Kurse') +
+                lnkEmoji('/superadmin/wp-plugins', '\u{1F50C}', 'WP-Plugins') +
+                lnkEmoji('/superadmin/wp-plugin-licenses', '\u{1F511}', 'WP-Lizenzen') +
+                '<div class="sidebar-section"><span>' + emoji('\u{1F4C8}') + ' MARKETING</span></div>' +
+                lnkEmoji('/superadmin/seo', '\u{1F4DD}', 'SEO-Ratgeber') +
+                lnkEmoji('/superadmin/seo-rankings', '\u{1F4CA}', 'SEO-Rankings') +
+                lnkEmoji('/superadmin/mail-campaigns', '\u{1F4E7}', 'Mailjet-Kampagnen') +
+                lnkEmoji('/superadmin/testimonials', '\u{2B50}', 'Testimonials') +
                 '<div class="sidebar-section"><span>' + icon('settings') + ' SYSTEM</span></div>' +
+                lnk('/superadmin/support', 'headset', 'Support-Inbox') +
                 lnk('/superadmin/settings', 'settings', 'System');
         }
         if (isAdmin) {
@@ -173,7 +190,7 @@
         if (!nav) return;
         var html = buildHtml();
         if (!html) return;
-        var hash = 'v221_' + (COURSES_ACCESS === true ? 'c1' : 'c0') + '_' + html.length;
+        var hash = 'v222_' + (COURSES_ACCESS === true ? 'c1' : 'c0') + '_' + html.length;
         if (BUILT_HASH === hash && nav.getAttribute(BUILT_FLAG) === '1') {
             cleanupMemberLeaks();
             return;
@@ -184,7 +201,7 @@
             ['data-lite-built','data-lite-built-v23','data-lite-built-v24',
              'data-lite-built-v25','data-lite-built-v26','data-lite-built-v27',
              'data-lite-built-v28','data-lite-built-v29','data-lite-built-v210',
-             'data-lite-built-v211','data-lite-built-v212']
+             'data-lite-built-v211','data-lite-built-v212','data-lite-built-v213']
                 .forEach(function(a){ nav.removeAttribute(a); });
             nav.setAttribute(BUILT_FLAG, '1');
             BUILT_HASH = hash;
@@ -216,7 +233,7 @@
 
     function clearBuiltFlags(nav) {
         if (!nav) return;
-        ['data-lite-built-v213','data-lite-built-v212','data-lite-built-v211','data-lite-built-v210','data-lite-built-v29','data-lite-built-v28',
+        ['data-lite-built-v222','data-lite-built-v213','data-lite-built-v212','data-lite-built-v211','data-lite-built-v210','data-lite-built-v29','data-lite-built-v28',
          'data-lite-built','data-lite-built-v23','data-lite-built-v24',
          'data-lite-built-v25','data-lite-built-v26','data-lite-built-v27']
             .forEach(function(a){ nav.removeAttribute(a); });
@@ -262,5 +279,5 @@
         setTimeout(rebuildSidebar, 50);
     });
 
-    console.log('[Sidebar-Lite] v2.21 \u2014 Webinare-Link entfernt (SuperAdmin-only)');
+    console.log('[Sidebar-Lite] v2.22 \u2014 SuperAdmin-Links vollstaendig fest verdrahtet');
 })();
