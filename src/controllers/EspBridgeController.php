@@ -1,10 +1,10 @@
 <?php
 /**
- * glulando — ESP Bridge Controller v1.1
- * 13.07.2026
+ * glulando — ESP Bridge Controller v1.2
+ * 13.07.2026 / 16.07.2026
  *
  * Verbindet eingehende Lead-Events (DMChamp o.a.) mit dem
- * Autoresponder des Tenants (Brevo, Quentn, GetResponse, Webhook).
+ * Autoresponder des Tenants (Mailjet, Brevo, Quentn, GetResponse, Webhook).
  *
  *  Admin (Auth):
  *    GET    /api/v1/admin/esp         — Config lesen (Keys nie im Klartext)
@@ -17,8 +17,13 @@
  *    POST   /api/esp/in/{token}       — Inbound-Webhook
  *
  *  Cron (jede Minute):
- *    curl "https://glulando.de/api/esp/worker?secret=$CRON_SECRET"
+ *    - HTTP:  curl "https://glulando.de/api/esp/worker?secret=$CRON_SECRET"
+ *    - CLI:   runEspBridgeQueue() (src/cron/esp-worker-runner.php) ruft
+ *             processQueue() direkt auf — bevorzugt im Unified Cron-Runner.
  *
+ * v1.2 16.07.2026: worker() -> processQueue() extrahiert, damit der CLI-Cron
+ *       dieselbe Logik ohne Secret/HTTP nutzen kann (kein Verhaltens-Change
+ *       am HTTP-Endpoint). + Mailjet als Provider (siehe EspAdapter v1.1).
  * v1.1: FIX — execute() statt query() fuer INSERT/UPDATE/DELETE.
  *       Database::query() ist SELECT-only (gibt Array zurueck).
  *
@@ -320,7 +325,10 @@ class EspBridgeController
 
     // ─────────────────────────── Worker ───────────────────────────
 
-    /** Cron jede Minute. Batch + exponentieller Backoff. */
+    /**
+     * HTTP-Worker (Cron per curl). Secret-Check, dann processQueue().
+     * curl "https://glulando.de/api/esp/worker?secret=$CRON_SECRET"
+     */
     public function worker(): void
     {
         $secret = (string)(getenv('CRON_SECRET') ?: '');
@@ -329,7 +337,17 @@ class EspBridgeController
             $this->json(['error' => 'forbidden'], 403);
             return;
         }
+        $this->json($this->processQueue());
+    }
 
+    /**
+     * Reine Queue-Verarbeitung — von worker() (HTTP) und vom CLI-Cron
+     * (runEspBridgeQueue) gemeinsam genutzt. Batch + exponentieller Backoff.
+     *
+     * @return array{processed:int,done:int,failed:int,skipped:int}
+     */
+    public function processQueue(int $limit = 200): array
+    {
         $db   = $this->db();
         $jobs = $db->query(
             "SELECT q.*, c.provider, c.api_key_enc, c.api_secret_enc,
@@ -338,7 +356,7 @@ class EspBridgeController
              JOIN esp_connections c ON c.id = q.connection_id
              WHERE q.status = 'pending' AND q.next_try_at <= NOW()
              ORDER BY q.id ASC
-             LIMIT 200"
+             LIMIT " . (int)$limit
         );
 
         $done = 0; $failed = 0; $skipped = 0;
@@ -388,12 +406,12 @@ class EspBridgeController
             }
         }
 
-        $this->json([
+        return [
             'processed' => count($jobs),
             'done'      => $done,
             'failed'    => $failed,
             'skipped'   => $skipped,
-        ]);
+        ];
     }
 
     /** Backoff: 1, 4, 9, 16 Minuten — danach failed. */
