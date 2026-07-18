@@ -1,23 +1,16 @@
 <?php
 /**
- * glulando.de — Tool Generator Controller v1.8
+ * glulando.de — Tool Generator Controller v1.9
+ * v1.9: WOW-Upgrade — buildToolSystemPrompt mit Premium-Design-System
+ *       (Gradient-Hero, animierte Ergebnisse, Score-Cards, Micro-Interactions).
+ *       + Verkauf: is_paid/price_eur/digistore_product_id in index() &
+ *       communityTools(). renderPublic() gated kostenpflichtige Tools per
+ *       HMAC-Token (?k=, ToolSalesController::verifyToken) → Paywall-Seite.
  * v1.8: + space_id — Tool kann direkt einem Community-Space zugeordnet werden.
- *       generate() akzeptiert space_id, neuer Endpoint linkSpace()
- *       (PUT /admin/tools/generated/{id}/link-space), index() liefert
- *       space_id + space_name, communityTools() filtert per ?space_id=
- *       (kombinierbar mit ?category= via OR fuer Legacy tools-{cat} Spaces).
- * v1.7: FIX Timeout — Tools wurden zu gross/lang generiert (bis 27KB, 25s+
- *       Gemini-Latenz) → HTTP-Request lief in nginx/CF-Timeout → Frontend
- *       bekam keine JSON-Antwort → "Fehler bei der Generierung". Jetzt:
- *       maxTokens 8000→4000 + kompakter Prompt (≤180 Zeilen, ≤10KB), haelt
- *       die Antwortzeit zuverlaessig unter ~15s.
- * v1.6: FIX Generierung — Model via AiService::resolveModel() (Tenant-Provider,
- *       z.B. Gemini) statt hartcodiertem 'claude-sonnet-4'. Ohne Claude-Key
- *       fiel der Call zwar auf Gemini zurueck, aber maxTokens=1500 (Default)
- *       reichte nicht fuer eine vollstaendige HTML-Datei → extractHtml() fand
- *       kein </html> → 422 "kein valides Tool".
- * v1.5: + communityTools() — read-only Tool-Liste einer Kategorie fuer Space-Kacheln
- * v1.4: FIX community_name → name (column doesnt exist in webapps)
+ * v1.7: FIX Timeout — kompakter Prompt + maxTokens 4000.
+ * v1.6: FIX Generierung — Model via AiService::resolveModel().
+ * v1.5: + communityTools() — read-only Tool-Liste fuer Space-Kacheln
+ * v1.4: FIX community_name → name
  * v1.3: FIX generateSlug (Umlaute), FIX return nach Validation-Errors
  */
 
@@ -49,6 +42,7 @@ class ToolGeneratorController
 
     /**
      * GET /tool/{id}
+     * v1.9: Kostenpflichtige Tools nur mit gueltigem ?k= Token (48h, HMAC).
      */
     public function renderPublic(array $params = []): void
     {
@@ -56,7 +50,7 @@ class ToolGeneratorController
         if (!$id) { http_response_code(404); echo 'Tool nicht gefunden.'; exit; }
 
         $tool = $this->db->queryOne(
-            "SELECT html_content, status FROM generated_tools WHERE id = ? AND status = 'active'",
+            "SELECT html_content, status, is_paid, price_eur, title FROM generated_tools WHERE id = ? AND status = 'active'",
             [$id]
         );
 
@@ -66,15 +60,42 @@ class ToolGeneratorController
             exit;
         }
 
+        if (!empty($tool->is_paid)) {
+            $token = (string)($_GET['k'] ?? '');
+            if (!ToolSalesController::verifyToken($id, $token)) {
+                $this->renderPaywall($tool);
+                exit;
+            }
+        }
+
         try {
             $this->db->execute("UPDATE generated_tools SET views = views + 1 WHERE id = ?", [$id]);
         } catch (\Throwable $e) { /* ignore */ }
 
         header('Content-Type: text/html; charset=utf-8');
         header('X-Frame-Options: ALLOWALL');
-        header('Cache-Control: public, max-age=300');
+        header('Cache-Control: private, max-age=60');
         echo $tool->html_content;
         exit;
+    }
+
+    /** v1.9: Paywall-Seite fuer kostenpflichtige Tools ohne gueltigen Token. */
+    private function renderPaywall(object $tool): void
+    {
+        $title = htmlspecialchars(mb_substr((string)$tool->title, 0, 80), ENT_QUOTES, 'UTF-8');
+        $price = $tool->price_eur ? number_format((float)$tool->price_eur, 2, ',', '.') . ' €' : '';
+        header('Content-Type: text/html; charset=utf-8');
+        header('X-Frame-Options: ALLOWALL');
+        echo '<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+            . '<title>Premium-Tool</title><style>body{margin:0;font-family:system-ui,sans-serif;min-height:100vh;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#0f172a,#1e1b4b);color:#fff;padding:1rem;box-sizing:border-box}'
+            . '.c{max-width:420px;text-align:center;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:20px;padding:2rem 1.5rem;backdrop-filter:blur(8px)}'
+            . '.i{font-size:2.6rem}h1{font-size:1.2rem;margin:.6rem 0 .4rem}p{color:#cbd5e1;font-size:.9rem;line-height:1.5;margin:0 0 1rem}'
+            . '.p{font-size:1.6rem;font-weight:800;background:linear-gradient(90deg,#a78bfa,#60a5fa);-webkit-background-clip:text;background-clip:text;color:transparent;margin-bottom:1rem}'
+            . '</style></head><body><div class="c"><div class="i">&#128274;</div><h1>' . $title . '</h1>'
+            . '<p>Dieses Premium-Tool ist Teil deiner Community.<br>Schalte es dort mit einem Klick frei.</p>'
+            . ($price ? '<div class="p">' . $price . '</div>' : '')
+            . '<p style="font-size:.8rem;color:#94a3b8">&Ouml;ffne das Tool in deiner Community, um es freizuschalten.</p>'
+            . '</div></body></html>';
     }
 
     /**
@@ -318,6 +339,7 @@ class ToolGeneratorController
 
     /**
      * GET /api/v1/admin/tools/generated
+     * v1.9: + is_paid, price_eur, digistore_product_id (Admin-Liste)
      */
     public function index(array $params = []): void
     {
@@ -332,7 +354,7 @@ class ToolGeneratorController
             );
         } else {
             $tools = $this->db->query(
-                "SELECT gt.id, gt.title, gt.category, gt.tool_slug, gt.tool_type, gt.linked_course_id, gt.space_id, gt.views, gt.leads_captured, gt.credits_used, gt.status, gt.created_at, c.title AS course_title, cs.name AS space_name FROM generated_tools gt LEFT JOIN courses c ON c.id = gt.linked_course_id LEFT JOIN community_spaces cs ON cs.id = gt.space_id WHERE gt.webapp_id = ? AND gt.role = 'admin' ORDER BY gt.created_at DESC",
+                "SELECT gt.id, gt.title, gt.category, gt.tool_slug, gt.tool_type, gt.linked_course_id, gt.space_id, gt.views, gt.leads_captured, gt.credits_used, gt.status, gt.created_at, gt.is_paid, gt.price_eur, gt.digistore_product_id, c.title AS course_title, cs.name AS space_name FROM generated_tools gt LEFT JOIN courses c ON c.id = gt.linked_course_id LEFT JOIN community_spaces cs ON cs.id = gt.space_id WHERE gt.webapp_id = ? AND gt.role = 'admin' ORDER BY gt.created_at DESC",
                 [$webapp->id]
             );
         }
@@ -342,10 +364,8 @@ class ToolGeneratorController
 
     /**
      * GET /api/v1/community/tools?category=abnehmen&space_id=12
-     * Read-only: aktive Admin-Tools der aktuellen WebApp.
-     * v1.8: space_id-Filter. Bei space_id UND category: OR-Verknuepfung
-     * (Legacy tools-{cat} Spaces zeigen Kategorie-Tools + zugeordnete Tools).
-     * Fuer die Space-Kachel-Ansicht (member-space-tools.js).
+     * v1.9: + is_paid, price_eur (fuer Member-Paywall-Badges).
+     * v1.8: space_id-Filter. Bei space_id UND category: OR-Verknuepfung.
      */
     public function communityTools(array $params = []): void
     {
@@ -354,7 +374,7 @@ class ToolGeneratorController
         $category = trim($_GET['category'] ?? '');
         $spaceId  = (int)($_GET['space_id'] ?? 0);
 
-        $sql = "SELECT id, title, description, category, tool_slug, tool_type
+        $sql = "SELECT id, title, description, category, tool_slug, tool_type, is_paid, price_eur
                 FROM generated_tools
                 WHERE webapp_id = ? AND role = 'admin' AND status = 'active'";
         $args = [$webapp->id];
@@ -426,34 +446,36 @@ class ToolGeneratorController
 
     // Helpers
 
+    /**
+     * v1.9: WOW-Design-System. Kompakt gehalten (Timeout, siehe v1.7),
+     * aber mit klaren Premium-Design-Vorgaben, damit auch vage Prompts
+     * ein hochwertiges Ergebnis liefern.
+     */
     private function buildToolSystemPrompt(string $brandColor, string $brandName, string $category): string
     {
         return <<<PROMPT
-Du bist ein professioneller Frontend-Entwickler. Erstelle ein vollstaendiges, lauffaehiges HTML/CSS/JS Tool als EINE EINZIGE HTML-Datei.
+Du bist ein preisgekroenter Produkt-Designer & Frontend-Entwickler. Erstelle ein vollstaendiges, lauffaehiges Tool als EINE HTML-Datei, das sofort einen WOW-Effekt ausloest — auch wenn der Nutzer-Prompt vage ist. Denke selbststaendig mit: ergaenze sinnvolle Eingabefelder, realistische Beispielwerte und ein aussagekraeftiges Ergebnis.
 
-REGELN:
-- Reines HTML5 + CSS3 + Vanilla JavaScript — KEINE externen Libraries
-- Mobile-first, voll responsiv
-- Modernes, professionelles Design mit abgerundeten Ecken und Schatten
-- Primaerfarbe: {$brandColor}
-- Markenname (falls noetig): {$brandName}
-- Kein Backend noetig — alles laeuft im Browser
-- Deutsche Texte als Default
-- Barrierefreie Inputs (Labels, Placeholder)
-- Ergebnisse visuell ansprechend darstellen (Fortschrittsbalken, Farben, Icons)
-- Am Ende: Subtiler Hinweis "Erstellt mit {$brandName}"
+TECHNIK:
+- HTML5 + CSS3 + Vanilla JS, KEINE externen Libraries, kein Backend
+- Mobile-first, Touch-Targets min. 44px, voll responsiv
+- Deutsche Texte, Labels an allen Inputs
 
-WICHTIG — KOMPAKT HALTEN (Performance):
-- Die gesamte Datei darf MAXIMAL 180 Zeilen bzw. ~10KB gross sein.
-- Kein ueberfluessiger Code, keine langen Kommentare, kein Boilerplate.
-- CSS knapp und effizient (nur was gebraucht wird). Kurze Variablennamen.
-- Fasse dich kurz — lieber schlank und funktional als ausschweifend.
+DESIGN-SYSTEM (Pflicht):
+- Dunkler Premium-Hintergrund: linear-gradient(135deg,#0f172a,#1e1b4b) ODER heller Clean-Look — passend zur Kategorie waehlen
+- Akzent/CTA: {$brandColor} + Verlauf daraus; Karten mit border-radius:16px, weichem Schatten, dezentem Glas-Effekt (rgba + blur)
+- Hero oben: Emoji-Icon gross, praegnanter Titel, 1 Satz Nutzen
+- Inputs: modern, klar, mit sinnvollen Defaults vorbefuellt (Tool wirkt sofort "lebendig")
+- Ergebnis als visuelles Highlight: grosse animierte Zahl (Count-up via JS), Fortschrittsbalken oder Score-Ring (conic-gradient), farbige Bewertung (rot/gelb/gruen), 1 konkrete Empfehlung
+- Micro-Interactions: Button-Hover (transform), sanfte Einblendung des Ergebnisses (transition), 1-2 kurze @keyframes
+- Footer: dezent "Erstellt mit {$brandName}"
+
+KOMPAKT (Performance, Pflicht):
+- MAXIMAL 200 Zeilen bzw. ~11KB. Keine Kommentare, kein Boilerplate, kurze Namen, effizientes CSS.
 
 KATEGORIE: {$category}
 
-ANTWORT-FORMAT:
-Antworte NUR mit dem HTML-Code. Kein Markdown, keine Erklaerung.
-Beginne direkt mit <!DOCTYPE html> und ende mit </html>.
+ANTWORT: NUR HTML-Code, kein Markdown. Beginne mit <!DOCTYPE html>, ende mit </html>.
 PROMPT;
     }
 
