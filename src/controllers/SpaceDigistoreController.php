@@ -1,7 +1,9 @@
 <?php
 /**
- * glulando.de — SpaceDigistoreController v1.0
- * DS24-IPN-Empfaenger fuer kostenpflichtige Community-Spaces.
+ * glulando.de — SpaceDigistoreController v1.1
+ * v1.1: + Tool-Kaeufe — custom "tool-{id}-..." wird an ToolSalesController
+ *       dispatcht (activateFromIpn / refundFromIpn). Spaces unveraendert.
+ * v1.0: DS24-IPN-Empfaenger fuer kostenpflichtige Community-Spaces.
  *
  * Verbindet den DS24-Webhook mit dem bereits vorhandenen SpacePaymentService.
  * Aufloesung des Kaufs erfolgt ueber das custom-Feld
@@ -34,13 +36,28 @@ class SpaceDigistoreController
             return;
         }
 
+        // v1.1: Tool-Kaeufe (custom beginnt mit "tool-")
+        $custom = (string)($data['custom'] ?? '');
+        $isTool = str_starts_with($custom, 'tool-');
+
         $svc = new SpacePaymentService();
 
         try {
             switch ($event) {
                 case 'payment':
                 case 'subscription_payment':
+                    if ($isTool) {
+                        $ok = ToolSalesController::activateFromIpn($data);
+                        error_log('[ToolDS24] payment order=' . ($data['order_id'] ?? '-')
+                            . ' activated=' . ($ok ? '1' : '0'));
+                        break;
+                    }
                     $ok = $svc->activateFromDs24($data);
+                    // Fallback: kein Space gefunden, aber product_id passt zu einem Tool
+                    if (!$ok && !empty($data['product_id'])) {
+                        $ok = ToolSalesController::activateFromIpn($data);
+                        if ($ok) { error_log('[ToolDS24] payment via product_id-Fallback order=' . ($data['order_id'] ?? '-')); break; }
+                    }
                     error_log('[SpaceDS24] payment event order=' . ($data['order_id'] ?? '-')
                         . ' product=' . ($data['product_id'] ?? '-')
                         . ' activated=' . ($ok ? '1' : '0'));
@@ -48,12 +65,14 @@ class SpaceDigistoreController
 
                 case 'refund':
                 case 'chargeback':
+                    if ($isTool) { ToolSalesController::refundFromIpn($data); break; }
                     $svc->cancelFromDs24Refund($data);
+                    ToolSalesController::refundFromIpn($data); // Order-ID-basiert, no-op falls kein Tool
                     break;
 
                 case 'rebilling_cancelled':
                 case 'subscription_cancelled':
-                    $svc->cancelFromDs24Subscription($data);
+                    if (!$isTool) { $svc->cancelFromDs24Subscription($data); }
                     break;
 
                 default:
