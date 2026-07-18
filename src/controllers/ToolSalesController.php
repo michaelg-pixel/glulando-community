@@ -1,12 +1,16 @@
 <?php
 /**
- * glulando.de — ToolSalesController v1.0
- * Tool-Verkauf via Digistore24 (Pattern analog SpaceCheckoutController).
+ * glulando.de — ToolSalesController v1.1
+ * v1.1: + thankYou() — Public DS24 Thank-You-Seite /danke/tool/{id}
+ *       (Tenant-Subdomain, Branding, DS24-Abbuchungshinweis, CTA in die
+ *       Community bzw. direkt in den zugeordneten Space).
+ * v1.0: Tool-Verkauf via Digistore24 (Pattern analog SpaceCheckoutController).
  *
  * Admin:  PUT  /api/v1/admin/tools/generated/{id}/pricing
  * Member: GET  /api/v1/tools/my-access        — gekaufte Tool-IDs
  *         POST /api/v1/tools/{id}/checkout    — DS24-Checkout-URL
  *         GET  /api/v1/tools/{id}/access      — signierte Tool-URL (falls gekauft/gratis)
+ * Public: GET  /danke/tool/{id}               — DS24 Thank-You-Seite
  * IPN:    static activateFromIpn($data)       — Dispatch aus SpaceDigistoreController
  *         custom-Format: tool-{id}-user-{uid}-webapp-{wid}
  */
@@ -196,5 +200,76 @@ class ToolSalesController
         $orderId = (string)($data['order_id'] ?? '');
         if ($orderId === '') return;
         $db->execute("UPDATE tool_purchases SET status = 'refunded' WHERE order_id = ?", [$orderId]);
+    }
+
+    /**
+     * GET /danke/tool/{id} — Public DS24 Thank-You-Seite (v1.1).
+     * Zugang wird durch den DS24-IPN automatisch freigeschaltet; CTA fuehrt
+     * in die Community (Space-Auto-Open, wenn Tool einem Space zugeordnet ist).
+     */
+    public function thankYou(array $params = []): void
+    {
+        $id = (int)($params['id'] ?? 0);
+        $webappId = (int)($GLOBALS['webapp_id'] ?? 0);
+
+        $sql = "SELECT gt.id, gt.title, gt.price_eur, gt.space_id,
+                       w.name AS community_name, w.primary_color, w.logo_url
+                FROM generated_tools gt
+                JOIN webapps w ON w.id = gt.webapp_id
+                WHERE gt.id = ? AND gt.status = 'active'";
+        $args = [$id];
+        if ($webappId) { $sql .= " AND gt.webapp_id = ?"; $args[] = $webappId; }
+        $tool = $this->db->queryOne($sql, $args);
+
+        header('Content-Type: text/html; charset=utf-8');
+        if (!$tool) {
+            http_response_code(404);
+            echo '<!doctype html><meta charset="utf-8"><title>404</title><body style="font-family:system-ui;text-align:center;padding:60px">Tool nicht gefunden.</body>';
+            return;
+        }
+
+        $color = $tool->primary_color ?: '#10B981';
+        $name  = htmlspecialchars(mb_substr((string)$tool->title, 0, 80), ENT_QUOTES, 'UTF-8');
+        $cName = htmlspecialchars($tool->community_name ?: 'Community', ENT_QUOTES, 'UTF-8');
+        $price = $tool->price_eur ? number_format((float)$tool->price_eur, 2, ',', '.') . ' € einmalig' : '';
+        $cta   = $tool->space_id ? '/dashboard?openSpace=' . (int)$tool->space_id : '/dashboard';
+
+        $logoUrl = '';
+        if (!empty($tool->logo_url)) {
+            $cand = $tool->logo_url;
+            if (str_starts_with($cand, '/uploads/')) {
+                if (is_file(__DIR__ . '/../../public' . $cand)) $logoUrl = htmlspecialchars($cand, ENT_QUOTES, 'UTF-8');
+            } elseif (preg_match('#^https?://#i', $cand)) {
+                $logoUrl = htmlspecialchars($cand, ENT_QUOTES, 'UTF-8');
+            }
+        }
+
+        echo '<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Vielen Dank — ' . $name . '</title><style>'
+            . '*{box-sizing:border-box;margin:0;padding:0}html,body{min-height:100%;background:linear-gradient(180deg,#f8fafc 0%,#fff 60%);font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',sans-serif;color:#1e293b}'
+            . '.wrap{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:32px 20px;text-align:center}'
+            . '.brand{display:flex;flex-direction:column;align-items:center;gap:8px;margin-bottom:28px}.brand img{max-width:120px;max-height:60px;object-fit:contain}.brand-name{font-size:14px;font-weight:600;color:#475569}'
+            . '.check{width:80px;height:80px;border-radius:50%;background:' . $color . ';display:flex;align-items:center;justify-content:center;margin-bottom:24px;box-shadow:0 8px 24px ' . $color . '33}.check svg{width:40px;height:40px;color:#fff}'
+            . 'h1{font-size:clamp(24px,5vw,34px);font-weight:800;margin-bottom:12px;line-height:1.2}.lead{font-size:17px;color:#64748b;margin-bottom:8px;max-width:520px}'
+            . '.card{background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:20px;margin:28px 0;max-width:440px;width:100%;display:flex;align-items:center;gap:14px;text-align:left;box-shadow:0 2px 12px rgba(0,0,0,.04)}'
+            . '.tico{width:56px;height:56px;border-radius:14px;background:#f1f5f9;display:flex;align-items:center;justify-content:center;font-size:26px;flex-shrink:0}'
+            . '.tmeta{flex:1;min-width:0}.tname{font-weight:700;font-size:16px;margin-bottom:4px}.tprice{font-size:13px;color:#64748b}'
+            . '.cta{display:inline-flex;align-items:center;gap:8px;background:' . $color . ';color:#fff;padding:14px 28px;border-radius:12px;text-decoration:none;font-weight:700;font-size:15px;min-height:44px;box-shadow:0 4px 14px ' . $color . '40}'
+            . '.cta svg{width:16px;height:16px}'
+            . '.ds24{margin-top:32px;padding:14px 18px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;font-size:12px;color:#64748b;max-width:440px;display:flex;align-items:center;gap:10px;line-height:1.5;text-align:left}'
+            . '.ds24 svg{flex-shrink:0;width:20px;height:20px;color:#94a3b8}'
+            . '.foot{margin-top:32px;padding-top:18px;border-top:1px solid #e2e8f0;width:100%;max-width:440px;display:flex;flex-direction:column;align-items:center;gap:10px}'
+            . '.foot-legal{display:flex;align-items:center;gap:14px;flex-wrap:wrap;justify-content:center}.foot-legal a{font-size:12px;color:#64748b;text-decoration:none}.foot-name{font-size:12px;color:#94a3b8}.sep{color:#cbd5e1;font-size:12px}'
+            . '@media(max-width:480px){.wrap{padding:24px 16px}.card{padding:16px}}'
+            . '</style></head><body><div class="wrap">'
+            . '<div class="brand">' . ($logoUrl ? '<img src="' . $logoUrl . '" alt="' . $cName . '" onerror="this.style.display=\'none\';">' : '') . '<div class="brand-name">' . $cName . '</div></div>'
+            . '<div class="check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></div>'
+            . '<h1>Vielen Dank f&uuml;r deinen Kauf!</h1>'
+            . '<p class="lead">Dein Zugang zu <strong>' . $name . '</strong> wird automatisch freigeschaltet &mdash; das dauert nur wenige Sekunden.</p>'
+            . '<div class="card"><div class="tico">&#128736;&#65039;</div><div class="tmeta"><div class="tname">' . $name . '</div>' . ($price ? '<div class="tprice">' . $price . '</div>' : '') . '</div></div>'
+            . '<a href="' . $cta . '" class="cta">Jetzt zum Tool in der Community <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg></a>'
+            . '<div class="ds24"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>'
+            . '<span>Die Abbuchung erfolgt durch <strong>Digistore24 GmbH</strong>. Du erh&auml;ltst die Rechnung per E-Mail.</span></div>'
+            . '<div class="foot"><div class="foot-legal"><a href="/legal/impressum">Impressum</a><span class="sep">&middot;</span><a href="/legal/datenschutz">Datenschutz</a><span class="sep">&middot;</span><a href="/legal/agb">AGB</a></div><div class="foot-name">' . $cName . '</div></div>'
+            . '</div></body></html>';
     }
 }
