@@ -1,10 +1,12 @@
 /**
- * admin-tools-redesign-patch.js v1.0
- * Premium-Redesign fuer /admin/tools (AdminToolGenerator):
+ * admin-tools-redesign-patch.js v1.1
+ * v1.1: + Thank-You-URL (Danke-Seite /danke/tool/{id}) im Verkaufen-Modal
+ *       mit Copy-Button — zum Eintragen als DS24 Thank-You-URL.
+ * v1.0: Premium-Redesign fuer /admin/tools (AdminToolGenerator):
  * - Gradient-Hero mit Live-Stats
  * - Template-Cards mit Gradient-Icons
  * - Tool-Cards mit Sale-Badge, Aufrufe/Leads inline
- * - NEU: "Verkaufen"-Modal (Preis + DS24-Produkt-ID) -> PUT .../pricing
+ * - "Verkaufen"-Modal (Preis + DS24-Produkt-ID) -> PUT .../pricing
  * Additiver Patch: ueberschreibt nur Render-Methoden, Logik bleibt im Original.
  */
 (function () {
@@ -131,6 +133,7 @@ waitFor(function () {
   TG.openPricing = function (id) {
     var t = this.tools.find(function (x) { return x.id == id; }) || {};
     var paid = t.is_paid == 1;
+    var thanksUrl = location.origin + '/danke/tool/' + id;
     this.showModal('\uD83D\uDCB6 Tool verkaufen', 
       '<div style="display:flex;flex-direction:column;gap:.85rem;">' +
         '<p style="margin:0;font-size:.82rem;color:var(--text-muted,#6b7280);">Kostenpflichtige Tools zeigen Membern eine Paywall und werden \u00fcber Digistore24 abgerechnet. Als IPN-URL in DS24: <code style="font-size:.75rem;">https://glulando.de/api/webhooks/digistore</code></p>' +
@@ -142,6 +145,10 @@ waitFor(function () {
           '<div><label style="font-weight:600;font-size:.85rem;display:block;margin-bottom:.25rem;">Digistore24 Produkt-ID</label>' +
           '<input id="tg-price-ds24" value="' + this.esc(t.digistore_product_id || '') + '" placeholder="z.B. 598945" style="width:100%;border:1px solid var(--border,#d1d5db);border-radius:10px;padding:.6rem;box-sizing:border-box;">' +
           '<p style="font-size:.75rem;color:var(--text-muted,#6b7280);margin:.3rem 0 0;">Produkt in DS24 mit demselben Preis anlegen.</p></div>' +
+          '<div><label style="font-weight:600;font-size:.85rem;display:block;margin-bottom:.25rem;">Danke-Seite (als Thank-You-URL in DS24 eintragen)</label>' +
+          '<div style="display:flex;gap:.3rem;"><input id="tg-thanks-url" value="' + this.esc(thanksUrl) + '" readonly style="flex:1;border:1px solid var(--border,#d1d5db);border-radius:8px;padding:.5rem .6rem;font-size:.78rem;box-sizing:border-box;">' +
+          '<button type="button" onclick="AdminToolGenerator.copyField(\'tg-thanks-url\',\'Danke-URL kopiert!\')" style="padding:.4rem .8rem;border-radius:8px;border:1px solid var(--border,#d1d5db);background:var(--bg-card,#fff);cursor:pointer;min-height:44px;">\uD83D\uDCCB</button></div>' +
+          '<p style="font-size:.75rem;color:var(--text-muted,#6b7280);margin:.3rem 0 0;">Mit DS24-Abbuchungshinweis + direktem Community-Zugang zum Tool.</p></div>' +
         '</div>' +
         '<button id="tg-price-save" onclick="AdminToolGenerator.submitPricing(' + id + ')" style="padding:.7rem;border-radius:10px;border:none;background:linear-gradient(90deg,#059669,#10b981);color:#fff;font-weight:700;cursor:pointer;font-size:.95rem;">\u2705 Speichern</button>' +
       '</div>');
