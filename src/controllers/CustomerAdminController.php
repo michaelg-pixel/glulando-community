@@ -1,6 +1,11 @@
 <?php
 /**
  * glulando.de — KundenAdmin Controller
+ * UPDATE 18.07.2026: + community_admin_name in getAiSettings/updateAiSettings.
+ *      Frei waehlbarer Anzeigename fuer manuelle Admin-Posts (webapp-weit,
+ *      gespeichert in webapp_settings via CommunityDisplayNameHelper). Der
+ *      KI-Coach-Name bleibt agent_name. Beide Felder liegen so im selben
+ *      KI-Einstellungen-Tab.
  * UPDATE 27.06.2026: FIX bulkMailCreate Sofort-Versand — processCampaign()
  *      wird jetzt SYNCHRON VOR der Response ausgefuehrt. Vorher lief der
  *      Versand nach fastcgi_finish_request(); hinter php-fpm/Cloudflare wurde
@@ -26,6 +31,7 @@ use Glulando\Services\EncryptionService;
 use Glulando\Services\AutoresponderService;
 use Glulando\Services\BulkMailService;
 use Glulando\Services\MailService;
+use Glulando\Services\CommunityDisplayNameHelper;
 
 class CustomerAdminController
 {
@@ -257,18 +263,34 @@ class CustomerAdminController
     public function getAiSettings(): void
     {
         $webappId = $GLOBALS['webapp_id'];
+        // v18.07: Admin-Anzeigename (webapp_settings) — getrennt vom KI-Coach-Namen.
+        $adminName = '';
+        try { $adminName = (string)(CommunityDisplayNameHelper::adminName((int)$webappId) ?? ''); }
+        catch (\Throwable $e) { error_log('[CustomerAdmin] adminName: ' . $e->getMessage()); }
         $settings = $this->db->queryOne("SELECT * FROM webapp_ai_settings WHERE webapp_id = ?", [$webappId]);
-        if (!$settings) { Response::success(['ai_settings' => ['agent_enabled' => true, 'agent_name' => 'KI-Coach', 'agent_persona' => 'Freundlich, motivierend, ergebnisorientiert', 'base_prompt' => '', 'daily_message_limit' => 20, 'provider_coaching' => 'gemini', 'provider_content' => 'gemini', 'provider_image' => 'gemini', 'provider_voice' => 'elevenlabs', 'provider_support' => 'gemini', 'model_coaching' => 'gemini-1.5-flash', 'model_content' => 'gemini-1.5-flash']]); return; }
-        Response::success(['ai_settings' => $settings]);
+        if (!$settings) {
+            Response::success(['ai_settings' => ['agent_enabled' => true, 'agent_name' => 'KI-Coach', 'community_admin_name' => $adminName, 'agent_persona' => 'Freundlich, motivierend, ergebnisorientiert', 'base_prompt' => '', 'daily_message_limit' => 20, 'provider_coaching' => 'gemini', 'provider_content' => 'gemini', 'provider_image' => 'gemini', 'provider_voice' => 'elevenlabs', 'provider_support' => 'gemini', 'model_coaching' => 'gemini-1.5-flash', 'model_content' => 'gemini-1.5-flash']]);
+            return;
+        }
+        $out = (array)$settings;
+        $out['community_admin_name'] = $adminName;
+        Response::success(['ai_settings' => $out]);
     }
 
     public function updateAiSettings(): void
     {
         $webappId = $GLOBALS['webapp_id']; $data = json_decode(file_get_contents('php://input'), true);
+        // v18.07: Admin-Anzeigename separat in webapp_settings persistieren
+        // (nicht Teil von webapp_ai_settings). Leerer Wert loescht den Override.
+        if (array_key_exists('community_admin_name', $data)) {
+            try { CommunityDisplayNameHelper::saveAdminName((int)$webappId, (string)$data['community_admin_name']); }
+            catch (\Throwable $e) { error_log('[CustomerAdmin] saveAdminName: ' . $e->getMessage()); }
+            unset($data['community_admin_name']);
+        }
         $allowed = ['agent_enabled', 'agent_name', 'agent_persona', 'base_prompt', 'daily_message_limit', 'provider_coaching', 'provider_content', 'provider_image', 'provider_voice', 'provider_support', 'model_coaching', 'model_content'];
         $columns = ['webapp_id']; $values = [$webappId]; $updateParts = [];
         foreach ($data as $key => $value) { if (in_array($key, $allowed)) { $columns[] = $key; $values[] = $value; $updateParts[] = "`{$key}` = VALUES(`{$key}`)"; } }
-        if (empty($updateParts)) { Response::error('Keine gueltigen Einstellungen.', 422); return; }
+        if (empty($updateParts)) { Response::success(['message' => 'Gespeichert.']); return; }
         $placeholders = implode(', ', array_fill(0, count($columns), '?'));
         $colStr = implode(', ', array_map(fn($c) => "`{$c}`", $columns));
         $this->db->execute("INSERT INTO webapp_ai_settings ({$colStr}) VALUES ({$placeholders}) ON DUPLICATE KEY UPDATE " . implode(', ', $updateParts), $values);
