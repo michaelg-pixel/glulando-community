@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando — Tool Generator Routes v1.4
+ * glulando — Tool Generator Routes v1.5
+ * v1.5: + Public GET /danke/tool/{id} (DS24 Thank-You-Seite, ohne Auth —
+ *       Dispatch-Block in public/index.php v3.46)
  * v1.4: + Tool-Verkauf via DS24 (ToolSalesController):
  *       PUT /admin/tools/generated/{id}/pricing,
  *       GET /tools/my-access, GET /tools/{id}/access, POST /tools/{id}/checkout
@@ -15,6 +17,9 @@ use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
 return function ($router) {
+
+    // Public: DS24 Thank-You-Seite nach Tool-Kauf (v1.5, keine Middleware)
+    $router->get('/danke/tool/{id}', [ToolSalesController::class, 'thankYou']);
 
     // Admin Tool Generator
     $router->group('/api/v1/admin', function ($r) {
