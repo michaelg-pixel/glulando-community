@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Tool Generator Routes v1.1
+ * glulando — Tool Generator Routes v1.2
+ * v1.2: + GET /api/v1/community/tools (read-only Kachel-Liste fuer Spaces)
  * v1.1: + listCourses, + linkCourse
  */
 
@@ -28,5 +29,8 @@ return function ($router) {
         $r->get('/tools/generated/{id}', [ToolGeneratorController::class, 'show']);
         $r->post('/tools/generated/{id}/regenerate', [ToolGeneratorController::class, 'regenerate']);
         $r->delete('/tools/generated/{id}', [ToolGeneratorController::class, 'delete']);
+
+        // Read-only Tool-Kacheln fuer Community-Spaces (alle eingeloggten Mitglieder)
+        $r->get('/community/tools', [ToolGeneratorController::class, 'communityTools']);
     }, [new AuthMiddleware()]);
 };
