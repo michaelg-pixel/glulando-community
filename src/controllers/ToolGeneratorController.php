@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Tool Generator Controller v1.4
+ * glulando.de — Tool Generator Controller v1.5
+ * v1.5: + communityTools() — read-only Tool-Liste einer Kategorie fuer Space-Kacheln
  * v1.4: FIX community_name → name (column doesnt exist in webapps)
  * v1.3: FIX generateSlug (Umlaute), FIX return nach Validation-Errors
  */
@@ -272,6 +273,32 @@ class ToolGeneratorController
                 [$webapp->id]
             );
         }
+
+        Response::success(['tools' => $tools ?: [], 'count' => count($tools ?: [])]);
+    }
+
+    /**
+     * GET /api/v1/community/tools?category=abnehmen
+     * Read-only: aktive Admin-Tools einer Kategorie der aktuellen WebApp.
+     * Fuer die Space-Kachel-Ansicht (member-space-tools.js).
+     */
+    public function communityTools(array $params = []): void
+    {
+        $user   = $this->getAuthUser();
+        $webapp = $this->getWebApp($user);
+        $category = trim($_GET['category'] ?? '');
+
+        $sql = "SELECT id, title, description, category, tool_slug, tool_type
+                FROM generated_tools
+                WHERE webapp_id = ? AND role = 'admin' AND status = 'active'";
+        $args = [$webapp->id];
+        if ($category !== '') {
+            $sql .= " AND category = ?";
+            $args[] = $category;
+        }
+        $sql .= " ORDER BY created_at DESC LIMIT 60";
+
+        $tools = $this->db->query($sql, $args);
 
         Response::success(['tools' => $tools ?: [], 'count' => count($tools ?: [])]);
     }
