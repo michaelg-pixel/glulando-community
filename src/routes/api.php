@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Route Loader v10.37 (Lite)
+ * glulando.de — Route Loader v10.38 (Lite)
+ * v10.38 18.07.2026: + routes-tools.php (KI Tool-Generator: Admin+Member
+ *         /api/v1/admin/tools/* bzw. /api/v1/tools/* + /api/v1/community/tools).
+ *         War NIE hier registriert -> alle Tool-Generator-Endpoints liefen ins
+ *         Leere (404 ohne message) -> Frontend zeigte "Fehler bei der
+ *         Generierung" beim Generieren und leeren Empty-State beim Laden.
  * v10.37 13.07.2026: + routes-esp.php (ESP-Bridge / Autoresponder-Connector:
  *         Admin-Config /api/v1/admin/esp, public Inbound-Webhook
  *         /api/esp/in/{token}, Cron-Worker /api/esp/worker).
@@ -118,6 +123,9 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-hub.php')($router);
     (require $dir . '/routes-group-invitations.php')($router);
     (require $dir . '/routes-cross-community.php')($router);
+
+    // === TOOLS (KI Tool-Generator) === v10.38
+    (require $dir . '/routes-tools.php')($router);
 
     // === COURSES ===
     (require $dir . '/routes-courses-stub.php')($router);
