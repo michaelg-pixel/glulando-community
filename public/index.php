@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Application Entry Point v3.44
+ * glulando.de — Application Entry Point v3.45
+ * v3.45 18.07.2026: + Public Dispatch fuer /tool/{id} (KI-generierte Mini-
+ *         Tools, ToolGeneratorController::renderPublic, routes-public.php
+ *         v6.2). Vorher fiel /tool/{id} in den SPA-Fallback (app.php) ->
+ *         rote "Seite nicht gefunden" im Space-Tool-Overlay-iframe
+ *         (member-space-tools.js). Gleiche Bug-Klasse wie v3.25/v3.43.
  * v3.44 09.07.2026: + /optinpilot Marketing-Route (Optin Pilot Sales-Page:
  *         Leadgen + Empfehlungsmarketing, 14-Tage-Test -> 299EUR/Jahr zzgl.
  *         MwSt., Community-Zugang). Ergaenzt in $marketingMap. View:
@@ -641,6 +646,15 @@ if (preg_match('#^/resources/[0-9]+$#', $requestPath)) {
 // /termin/... in den SPA-Fallback (app.php) -> Fehlerseite. webapp_id ist
 // nach Tenant-Resolution gesetzt (Subdomain-basiert).
 if (preg_match('#^/termin/[a-z0-9][a-z0-9\-]*$#i', $requestPath)) {
+    $router->dispatch($method, $uri); exit;
+}
+
+// v3.45: Public Tool-Viewer /tool/{id} (KI-generierte Mini-Tools).
+// Route ist in routes-public.php registriert (ToolGeneratorController::
+// renderPublic); ohne diesen Block fiel /tool/{id} in den SPA-Fallback
+// (app.php) -> rote "Seite nicht gefunden" im Space-Tool-Overlay-iframe
+// (member-space-tools.js).
+if (preg_match('#^/tool/[0-9]+$#', $requestPath)) {
     $router->dispatch($method, $uri); exit;
 }
 
