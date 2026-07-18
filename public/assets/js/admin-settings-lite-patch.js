@@ -1,6 +1,12 @@
 /**
- * admin-settings-lite-patch.js v3.0 (13.06.2026)
+ * admin-settings-lite-patch.js v3.1 (18.07.2026)
  *
+ * v3.1: KI-Coach-Tab um zwei frei waehlbare Chat-Anzeigenamen erweitert:
+ *       - Coach-Name (agent_name)          -> Name des KI-Coachs im Chat
+ *       - Dein Admin-Name (community_admin_name) -> Name deiner eigenen Posts
+ *       Beide werden ueber /admin/settings/ai geladen + gespeichert. Leer =
+ *       Standard (Klarname bzw. "KI-Coach"). Kein neuer Tab; alle Namen an
+ *       einem Ort im bestehenden KI-Coach-Tab.
  * v3.0: FIX "Tabs erst nach Refresh sichtbar" + doppelte E-Mail-Tabs.
  *       Komplett neue, eigenstaendige Tab-Seite mit 4 echten Tabs, die
  *       SOFORT beim Rendern existieren (keine MutationObserver/Intervalle
@@ -136,10 +142,15 @@
             '<div class="card-body">' +
             '<div style="background:rgba(59,130,246,0.06);border:1px solid rgba(59,130,246,0.15);border-radius:10px;padding:12px 14px;font-size:12px;color:#475569;margin-bottom:16px;line-height:1.5">' +
             '&#9432; Der KI-Provider ergibt sich aus deinem API-Key in <a href="/admin/integrations" data-link style="font-weight:600">Integrationen</a>. ' +
-            'Die 10 KI-Experten verwaltest du unter <a href="/admin/community-autopost" data-link style="font-weight:600">AutoPost</a>.' +
+            'Die 10 KI-Experten verwaltest du unter <a href="/admin/community-autopost" data-link style="font-weight:600">AutoPost</a>. ' +
+            'Wie die KI automatisch auf Kommentare reagiert, stellst du unter <a href="/admin/community-ai" data-link style="font-weight:600">Community KI</a> ein.' +
             '</div>' +
             '<div class="form-group"><label class="form-label">Coach-Name</label>' +
             '<input class="form-input" id="s-agent-name" value="' + H.esc(aiS.agent_name || 'KI Business Coach') + '"></div>' +
+            '<p class="text-xs text-muted" style="margin:-8px 0 14px">Name, unter dem der KI-Coach im Community-Chat postet und kommentiert.</p>' +
+            '<div class="form-group"><label class="form-label">Dein Admin-Name im Chat</label>' +
+            '<input class="form-input" id="s-admin-name" maxlength="100" placeholder="z.B. Team Glulando" value="' + H.esc(aiS.community_admin_name || '') + '"></div>' +
+            '<p class="text-xs text-muted" style="margin:-8px 0 14px">Name, unter dem deine eigenen Beitr&auml;ge erscheinen. Leer = dein Klarname.</p>' +
             '<div class="form-group"><label class="form-label">Coach-Pers&ouml;nlichkeit</label>' +
             '<textarea class="form-textarea" id="s-persona" rows="4" placeholder="z.B. motivierend, direkt, fokussiert auf Umsetzung">' + H.esc(aiS.agent_persona || '') + '</textarea></div>' +
             '<div class="form-group"><label class="form-label">Basis-Prompt</label>' +
@@ -152,6 +163,7 @@
             try {
                 await API.patch('/admin/settings/ai', {
                     agent_name: document.getElementById('s-agent-name').value.trim(),
+                    community_admin_name: document.getElementById('s-admin-name').value.trim(),
                     agent_persona: document.getElementById('s-persona').value.trim(),
                     base_prompt: document.getElementById('s-baseprompt').value.trim()
                 });
@@ -198,6 +210,6 @@
 
     waitFor(function () {
         Router.add('/admin/settings', PageAdminSettingsLite, { auth: true, admin: true });
-        console.log('[Settings-Lite] v3.0 - 4 echte Tabs (Allgemein/KI-Coach/E-Mail/Payment), keine Observer-Injektion');
+        console.log('[Settings-Lite] v3.1 - KI-Coach-Tab mit Chat-Anzeigenamen (Coach + Admin)');
     });
 })();
