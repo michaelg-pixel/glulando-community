@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Community AI Controller v3.3
+ * glulando.de — Community AI Controller v3.4
+ * v3.4 (2026-07-18): aiCoachName() nutzt jetzt CommunityDisplayNameHelper ->
+ *      frei gewaehlter KI-Coach-Name aus webapp_ai_settings.agent_name. Ist er
+ *      leer, bleibt der bisherige Fallback "KI-Assistent von {Vorname}". Damit
+ *      erscheinen manuell ausgeloeste KI-Kommentare unter dem eingestellten
+ *      Namen statt unter dem Klarnamen des Coaches.
  * v3.3 (2026-06-14): FIX manuell ausgeloeste KI-Kommentare (replyToComment +
  *      generateComment) liefen unter dem Klarnamen des Coaches
  *      (display_name_override war NULL). Beide INSERTs setzen jetzt
@@ -46,6 +51,7 @@ use Glulando\Services\CourseRecommendationContext;
 use Glulando\Services\OfferContextHelper;
 use Glulando\Services\AiComplianceTextRules;
 use Glulando\Services\CommunityEventContextService;
+use Glulando\Services\CommunityDisplayNameHelper;
 
 class CommunityAiController
 {
@@ -368,18 +374,23 @@ class CommunityAiController
     }
 
     /**
-     * v3.3: Sichtbarer Name des KI-Coachs ("KI-Assistent von {Vorname}").
-     * Verhindert, dass manuell ausgeloeste KI-Kommentare unter dem Klarnamen
-     * des Coaches erscheinen (display_name_override war zuvor NULL). Analog
-     * autoreply-queue v4.1 / SpaceAutoReplyService v3.6.
+     * v3.4: Sichtbarer Name des KI-Coachs. Delegiert an
+     * CommunityDisplayNameHelper -> nutzt webapp_ai_settings.agent_name, sonst
+     * Fallback "KI-Assistent von {Vorname}". Verhindert, dass manuell
+     * ausgeloeste KI-Kommentare unter dem Klarnamen des Coaches erscheinen.
      */
     private static function aiCoachName(int $webappId): string
     {
-        $adminId = self::getAdminId($webappId);
-        if (!$adminId) return 'KI-Assistent';
-        $a = Database::getInstance()->queryOne("SELECT first_name, name FROM users WHERE id = ?", [$adminId]);
-        $first = trim((string)($a->first_name ?? '')) ?: (trim((string)($a->name ?? '')) ? explode(' ', trim((string)$a->name))[0] : '');
-        return 'KI-Assistent von ' . ($first ?: 'Coach');
+        try {
+            return CommunityDisplayNameHelper::aiCoachName($webappId, self::getAdminId($webappId));
+        } catch (\Throwable $e) {
+            error_log("[CommunityAi] aiCoachName: " . $e->getMessage());
+            $adminId = self::getAdminId($webappId);
+            if (!$adminId) return 'KI-Assistent';
+            $a = Database::getInstance()->queryOne("SELECT first_name, name FROM users WHERE id = ?", [$adminId]);
+            $first = trim((string)($a->first_name ?? '')) ?: (trim((string)($a->name ?? '')) ? explode(' ', trim((string)$a->name))[0] : '');
+            return 'KI-Assistent von ' . ($first ?: 'Coach');
+        }
     }
 
     private function buildAiComment(object $post, int $webappId, int $postId): ?string
