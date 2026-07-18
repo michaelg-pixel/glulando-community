@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Tool Generator Controller v2.0
+ * glulando.de — Tool Generator Controller v2.1
+ * v2.1: FIX Theme-Konflikt — neue WOW-Tools (v1.9-Prompt, oft dunkel)
+ *       setzen jetzt per Prompt-Vorgabe class="gl-no-theme" auf <body>
+ *       → Theme-Injection (v2.0, light) greift nur bei Alt-Tools.
  * v2.0: + Premium-Theme-Injection in renderPublic() — kuratierte CSS-Schicht
  *       (System-Fonts, Gradient-BG, Karten, Inputs, Buttons in Tenant-Farbe)
  *       wird beim Ausliefern vor </head> injiziert. Deterministisches
@@ -90,9 +93,9 @@ class ToolGeneratorController
     /**
      * v2.0: Kuratierte Premium-CSS-Schicht vor </head> injizieren.
      * Additiv + reversibel: DB-HTML bleibt unveraendert. Opt-out via Marker
-     * "gl-no-theme" im Tool-HTML (z.B. fuer bereits dunkle WOW-Tools v1.9,
-     * die den Marker nicht haben — Theme ist bewusst light & kontrastsicher
-     * und ueberschreibt nur generische Elemente/klassische Muster).
+     * "gl-no-theme" im Tool-HTML (neue WOW-Tools setzen ihn per Prompt,
+     * siehe v2.1). Theme ist bewusst light & kontrastsicher und
+     * ueberschreibt nur generische Elemente/klassische Muster der Alt-Tools.
      */
     private function injectTheme(string $html, string $primary): string
     {
@@ -516,6 +519,8 @@ class ToolGeneratorController
      * v1.9: WOW-Design-System. Kompakt gehalten (Timeout, siehe v1.7),
      * aber mit klaren Premium-Design-Vorgaben, damit auch vage Prompts
      * ein hochwertiges Ergebnis liefern.
+     * v2.1: + Pflicht-Klasse gl-no-theme auf <body> (verhindert, dass die
+     * Light-Theme-Injection fuer Alt-Tools neue WOW-Designs ueberschreibt).
      */
     private function buildToolSystemPrompt(string $brandColor, string $brandName, string $category): string
     {
@@ -526,6 +531,7 @@ TECHNIK:
 - HTML5 + CSS3 + Vanilla JS, KEINE externen Libraries, kein Backend
 - Mobile-first, Touch-Targets min. 44px, voll responsiv
 - Deutsche Texte, Labels an allen Inputs
+- PFLICHT: Setze auf das <body>-Tag exakt die Klasse "gl-no-theme", z.B. <body class="gl-no-theme">
 
 DESIGN-SYSTEM (Pflicht):
 - Dunkler Premium-Hintergrund: linear-gradient(135deg,#0f172a,#1e1b4b) ODER heller Clean-Look — passend zur Kategorie waehlen
