@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — Space Auto-Post Service v2.0
+ * glulando.de — Space Auto-Post Service v2.1
+ * v2.1 (2026-07-18): Coach-Persona setzt jetzt display_name_override auf den
+ *      eingestellten KI-Coach-Namen (CommunityDisplayNameHelper ->
+ *      webapp_ai_settings.agent_name). Bisher war display_name_override im
+ *      Coach-Fall NULL -> der Post erschien unter dem Admin-Klarnamen. Experten
+ *      (fake_member) unveraendert. Fail-safe: leerer agent_name faellt auf den
+ *      bisherigen Fallback zurueck.
  * v2.0 (2026-07-06): + KI-Wissensbasis (RAG) im Prompt. Hinterlegte PDFs/Texte
  *      (knowledge_chunks) werden thematisch ueber die Space-Topics als Query
  *      abgerufen und als Kontextblock angehaengt. Additiv + fail-safe (try/catch),
@@ -234,9 +240,19 @@ class SpaceAutoPostService
             [$webappId]
         );
         $coachName = trim(($admin->first_name ?? '') ?: ($admin->name ?? 'Coach'));
+
+        // v2.1: Eingestellter KI-Coach-Name als sichtbarer Autor. Ist ein
+        // agent_name gesetzt, erscheint der Post unter diesem Namen (nicht mehr
+        // unter dem Admin-Klarnamen via COALESCE). Fail-safe: bei Fehler bleibt
+        // display_name NULL (Fallback auf u.name wie bisher).
+        $coachDisplayName = null;
+        try {
+            $coachDisplayName = CommunityDisplayNameHelper::aiCoachName($webappId, $this->getAdminUserId($webappId));
+        } catch (\Throwable $e) { error_log("[SpaceAutoPost] coachName: " . $e->getMessage()); }
+
         return [
             'fake_member_id' => null,
-            'display_name'   => null,
+            'display_name'   => $coachDisplayName,
             'avatar_url'     => null,
             'role_label'     => 'Coach',
             'coach_name'     => $coachName,
