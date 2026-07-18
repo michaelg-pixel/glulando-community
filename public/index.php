@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Application Entry Point v3.45
+ * glulando.de — Application Entry Point v3.46
+ * v3.46 18.07.2026: + Public Dispatch fuer /danke/tool/{id} (DS24 Thank-
+ *         You-URL nach Tool-Kauf, ToolSalesController::thankYou,
+ *         routes-tools.php v1.5). Analog zu /danke/space/ etc.
  * v3.45 18.07.2026: + Public Dispatch fuer /tool/{id} (KI-generierte Mini-
  *         Tools, ToolGeneratorController::renderPublic, routes-public.php
  *         v6.2). Vorher fiel /tool/{id} in den SPA-Fallback (app.php) ->
@@ -655,6 +658,12 @@ if (preg_match('#^/termin/[a-z0-9][a-z0-9\-]*$#i', $requestPath)) {
 // (app.php) -> rote "Seite nicht gefunden" im Space-Tool-Overlay-iframe
 // (member-space-tools.js).
 if (preg_match('#^/tool/[0-9]+$#', $requestPath)) {
+    $router->dispatch($method, $uri); exit;
+}
+
+// v3.46: Public Danke-Seite nach DS24-Tool-Kauf (routes-tools.php v1.5,
+// ToolSalesController::thankYou). Analog zu /danke/space/ etc.
+if (preg_match('#^/danke/tool/[0-9]+$#', $requestPath)) {
     $router->dispatch($method, $uri); exit;
 }
 
