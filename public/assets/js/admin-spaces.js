@@ -1,5 +1,8 @@
 /**
- * admin-spaces.js \u2014 Community Spaces Verwaltung v2.4
+ * admin-spaces.js \u2014 Community Spaces Verwaltung v2.5
+ * v2.5: FIX Doppelter Tutorial-Banner. Direkter initAdminTutorialBanner()-Aufruf
+ *       entfernt - admin-tutorial-video-all-pages-patch.js injiziert den Banner
+ *       bereits generisch auf allen /admin-Seiten (Race erzeugte 2 Banner).
  * v2.4: SPACE_TYPES Icons als Emojis statt Lucide-Keys (Fix: 'calendar'-Text-Bug)
  *       + selIcon-Init behaelt Emoji-Werte (kein Reset auf DEFAULT_ICON mehr)
  * v2.3: + Auto-Detect Type aus Name (Events/Termin -> event, Frage/Hilfe -> qa, etc.)
@@ -65,7 +68,6 @@ window.PageAdminSpaces = async function(_,el){
         <h1 class="page-title" style="margin:0">Community Spaces</h1>
         <button class="btn btn-primary" id="add-space-btn">${icon('plus')} Neuer Space</button>
     </div><div id="spaces-list"><div class="skeleton" style="height:200px"></div></div>`;
-    if(typeof initAdminTutorialBanner==='function') await initAdminTutorialBanner(el);
     document.getElementById('add-space-btn').onclick = ()=> openModal();
     loadList();
 };
