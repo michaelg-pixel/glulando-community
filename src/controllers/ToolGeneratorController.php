@@ -1,11 +1,16 @@
 <?php
 /**
- * glulando.de — Tool Generator Controller v1.6
+ * glulando.de — Tool Generator Controller v1.7
+ * v1.7: FIX Timeout — Tools wurden zu gross/lang generiert (bis 27KB, 25s+
+ *       Gemini-Latenz) → HTTP-Request lief in nginx/CF-Timeout → Frontend
+ *       bekam keine JSON-Antwort → "Fehler bei der Generierung". Jetzt:
+ *       maxTokens 8000→4000 + kompakter Prompt (≤180 Zeilen, ≤10KB), haelt
+ *       die Antwortzeit zuverlaessig unter ~15s.
  * v1.6: FIX Generierung — Model via AiService::resolveModel() (Tenant-Provider,
  *       z.B. Gemini) statt hartcodiertem 'claude-sonnet-4'. Ohne Claude-Key
  *       fiel der Call zwar auf Gemini zurueck, aber maxTokens=1500 (Default)
  *       reichte nicht fuer eine vollstaendige HTML-Datei → extractHtml() fand
- *       kein </html> → 422 "kein valides Tool". maxTokens jetzt 8000.
+ *       kein </html> → 422 "kein valides Tool".
  * v1.5: + communityTools() — read-only Tool-Liste einer Kategorie fuer Space-Kacheln
  * v1.4: FIX community_name → name (column doesnt exist in webapps)
  * v1.3: FIX generateSlug (Umlaute), FIX return nach Validation-Errors
@@ -26,8 +31,9 @@ class ToolGeneratorController
 
     private const FEATURE_KEY = 'tool_generate';
 
-    /** HTML-Tools brauchen viel Output — Default (1500) reicht nicht. */
-    private const TOOL_MAX_TOKENS = 8000;
+    /** Kompakte HTML-Tools: genug fuer ein vollstaendiges Tool, aber klein
+     *  genug, dass die Gemini-Latenz unter der HTTP-Timeout-Grenze bleibt. */
+    private const TOOL_MAX_TOKENS = 4000;
 
     public function __construct()
     {
@@ -374,12 +380,16 @@ REGELN:
 - Primaerfarbe: {$brandColor}
 - Markenname (falls noetig): {$brandName}
 - Kein Backend noetig — alles laeuft im Browser
-- Maximale Dateigroesse: 15KB
-- Sauberer, kommentierter Code
 - Deutsche Texte als Default
 - Barrierefreie Inputs (Labels, Placeholder)
 - Ergebnisse visuell ansprechend darstellen (Fortschrittsbalken, Farben, Icons)
 - Am Ende: Subtiler Hinweis "Erstellt mit {$brandName}"
+
+WICHTIG — KOMPAKT HALTEN (Performance):
+- Die gesamte Datei darf MAXIMAL 180 Zeilen bzw. ~10KB gross sein.
+- Kein ueberfluessiger Code, keine langen Kommentare, kein Boilerplate.
+- CSS knapp und effizient (nur was gebraucht wird). Kurze Variablennamen.
+- Fasse dich kurz — lieber schlank und funktional als ausschweifend.
 
 KATEGORIE: {$category}
 
