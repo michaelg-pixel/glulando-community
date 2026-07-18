@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Tool Generator Controller v1.7
+ * glulando.de — Tool Generator Controller v1.8
+ * v1.8: + space_id — Tool kann direkt einem Community-Space zugeordnet werden.
+ *       generate() akzeptiert space_id, neuer Endpoint linkSpace()
+ *       (PUT /admin/tools/generated/{id}/link-space), index() liefert
+ *       space_id + space_name, communityTools() filtert per ?space_id=
+ *       (kombinierbar mit ?category= via OR fuer Legacy tools-{cat} Spaces).
  * v1.7: FIX Timeout — Tools wurden zu gross/lang generiert (bis 27KB, 25s+
  *       Gemini-Latenz) → HTTP-Request lief in nginx/CF-Timeout → Frontend
  *       bekam keine JSON-Antwort → "Fehler bei der Generierung". Jetzt:
@@ -86,6 +91,15 @@ class ToolGeneratorController
         $linkedCourseId = !empty($input['linked_course_id']) ? (int)$input['linked_course_id'] : null;
         $toolType = in_array($input['tool_type'] ?? '', ['static','ki_powered']) ? $input['tool_type'] : 'static';
 
+        // v1.8: optionale Space-Zuordnung (nur Admin, Space muss zur WebApp gehoeren)
+        $spaceId = !empty($input['space_id']) ? (int)$input['space_id'] : null;
+        if ($spaceId && $role === 'admin') {
+            $sp = $this->db->queryOne("SELECT id FROM community_spaces WHERE id = ? AND webapp_id = ?", [$spaceId, $webapp->id]);
+            if (!$sp) { $spaceId = null; }
+        } else {
+            $spaceId = null;
+        }
+
         if (empty($prompt) || mb_strlen($prompt) < 10) {
             Response::error('Beschreibe dein Tool in mindestens 10 Zeichen.', 422);
             return;
@@ -133,7 +147,7 @@ class ToolGeneratorController
         $slug = $this->generateSlug($prompt);
 
         $toolId = $this->db->insert(
-            "INSERT INTO generated_tools (webapp_id, user_id, role, title, description, category, prompt, html_content, tool_slug, tool_type, linked_course_id, credits_used, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')",
+            "INSERT INTO generated_tools (webapp_id, user_id, role, title, description, category, prompt, html_content, tool_slug, tool_type, linked_course_id, space_id, credits_used, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')",
             [
                 $webapp->id,
                 $role === 'member' ? $user->sub : null,
@@ -146,6 +160,7 @@ class ToolGeneratorController
                 $slug,
                 $toolType,
                 $linkedCourseId,
+                $spaceId,
                 $cost,
             ]
         );
@@ -155,6 +170,7 @@ class ToolGeneratorController
             'title'    => mb_substr($prompt, 0, 200),
             'slug'     => $slug,
             'html'     => $html,
+            'space_id' => $spaceId,
             'credits'  => ['used' => $cost, 'balance' => $newBalance],
         ], 'Tool erfolgreich generiert!');
     }
@@ -254,6 +270,37 @@ class ToolGeneratorController
     }
 
     /**
+     * PUT /api/v1/admin/tools/generated/{id}/link-space
+     * v1.8: Tool einem Community-Space zuordnen (oder Zuordnung entfernen).
+     */
+    public function linkSpace(array $params = []): void
+    {
+        $user   = $this->getAuthUser();
+        $webapp = $this->getWebApp($user);
+        $id     = (int)($params['id'] ?? 0);
+        $input  = $this->getJsonInput();
+        $spaceId = isset($input['space_id']) ? (int)$input['space_id'] : null;
+
+        $tool = $this->db->queryOne(
+            "SELECT id FROM generated_tools WHERE id = ? AND webapp_id = ?",
+            [$id, $webapp->id]
+        );
+        if (!$tool) { Response::error('Tool nicht gefunden.', 404); return; }
+
+        if ($spaceId) {
+            $sp = $this->db->queryOne("SELECT id FROM community_spaces WHERE id = ? AND webapp_id = ?", [$spaceId, $webapp->id]);
+            if (!$sp) { Response::error('Space nicht gefunden.', 404); return; }
+        }
+
+        $this->db->execute(
+            "UPDATE generated_tools SET space_id = ? WHERE id = ?",
+            [$spaceId ?: null, $id]
+        );
+
+        Response::success(null, $spaceId ? 'Mit Space verknuepft.' : 'Space-Verknuepfung entfernt.');
+    }
+
+    /**
      * GET /api/v1/admin/tools/courses
      */
     public function listCourses(array $params = []): void
@@ -285,7 +332,7 @@ class ToolGeneratorController
             );
         } else {
             $tools = $this->db->query(
-                "SELECT gt.id, gt.title, gt.category, gt.tool_slug, gt.tool_type, gt.linked_course_id, gt.views, gt.leads_captured, gt.credits_used, gt.status, gt.created_at, c.title AS course_title FROM generated_tools gt LEFT JOIN courses c ON c.id = gt.linked_course_id WHERE gt.webapp_id = ? AND gt.role = 'admin' ORDER BY gt.created_at DESC",
+                "SELECT gt.id, gt.title, gt.category, gt.tool_slug, gt.tool_type, gt.linked_course_id, gt.space_id, gt.views, gt.leads_captured, gt.credits_used, gt.status, gt.created_at, c.title AS course_title, cs.name AS space_name FROM generated_tools gt LEFT JOIN courses c ON c.id = gt.linked_course_id LEFT JOIN community_spaces cs ON cs.id = gt.space_id WHERE gt.webapp_id = ? AND gt.role = 'admin' ORDER BY gt.created_at DESC",
                 [$webapp->id]
             );
         }
@@ -294,8 +341,10 @@ class ToolGeneratorController
     }
 
     /**
-     * GET /api/v1/community/tools?category=abnehmen
-     * Read-only: aktive Admin-Tools einer Kategorie der aktuellen WebApp.
+     * GET /api/v1/community/tools?category=abnehmen&space_id=12
+     * Read-only: aktive Admin-Tools der aktuellen WebApp.
+     * v1.8: space_id-Filter. Bei space_id UND category: OR-Verknuepfung
+     * (Legacy tools-{cat} Spaces zeigen Kategorie-Tools + zugeordnete Tools).
      * Fuer die Space-Kachel-Ansicht (member-space-tools.js).
      */
     public function communityTools(array $params = []): void
@@ -303,12 +352,21 @@ class ToolGeneratorController
         $user   = $this->getAuthUser();
         $webapp = $this->getWebApp($user);
         $category = trim($_GET['category'] ?? '');
+        $spaceId  = (int)($_GET['space_id'] ?? 0);
 
         $sql = "SELECT id, title, description, category, tool_slug, tool_type
                 FROM generated_tools
                 WHERE webapp_id = ? AND role = 'admin' AND status = 'active'";
         $args = [$webapp->id];
-        if ($category !== '') {
+
+        if ($spaceId > 0 && $category !== '') {
+            $sql .= " AND (space_id = ? OR category = ?)";
+            $args[] = $spaceId;
+            $args[] = $category;
+        } elseif ($spaceId > 0) {
+            $sql .= " AND space_id = ?";
+            $args[] = $spaceId;
+        } elseif ($category !== '') {
             $sql .= " AND category = ?";
             $args[] = $category;
         }
@@ -330,7 +388,7 @@ class ToolGeneratorController
         $id     = (int)($params['id'] ?? 0);
 
         $tool = $this->db->queryOne(
-            "SELECT gt.*, c.title AS course_title FROM generated_tools gt LEFT JOIN courses c ON c.id = gt.linked_course_id WHERE gt.id = ? AND gt.webapp_id = ?",
+            "SELECT gt.*, c.title AS course_title, cs.name AS space_name FROM generated_tools gt LEFT JOIN courses c ON c.id = gt.linked_course_id LEFT JOIN community_spaces cs ON cs.id = gt.space_id WHERE gt.id = ? AND gt.webapp_id = ?",
             [$id, $webapp->id]
         );
         if (!$tool) { Response::error('Tool nicht gefunden.', 404); return; }
