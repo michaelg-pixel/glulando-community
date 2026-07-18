@@ -1,5 +1,9 @@
 /**
- * glulando — Member Register Consent Upgrade v1.7
+ * glulando — Member Register Consent Upgrade v1.8
+ * v1.8 (20260718): Nachname-Feld aus /register entfernt (Conversion). Vorname
+ *                  full-width. last_name wird als '' gesendet (Backend-kompat).
+ *                  Push-Checkbox-Text praezisiert: Community-Neuigkeiten statt
+ *                  generisch. Enter-Handler reg-last entfernt.
  * v1.7 (20260515): Hardcoded Legal-Footer-Block am Ende des Markups entfernt.
  *                  Auf /register wurden zwei Footer-Menues angezeigt — der
  *                  hardcoded Block (Impressum/Datenschutz/AGB statisch) und
@@ -87,9 +91,7 @@ async function PageRegisterV2(_, el) {
         ctxHtml +
         '<form id="reg-step-form" onsubmit="return false;" autocomplete="on">' +
         '<div id="reg-err" style="color:#ef4444;font-size:13px;margin-bottom:12px;display:none;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:8px 12px;"></div>' +
-        '<div style="display:flex;gap:10px;margin-bottom:14px;">' +
-        '<div style="flex:1;"><label class="form-label" style="font-size:12px;">Vorname *</label><input class="form-input" id="reg-first" name="first_name" placeholder="Max" autocomplete="given-name" value="' + H.esc(preName.split(' ')[0] || '') + '"></div>' +
-        '<div style="flex:1;"><label class="form-label" style="font-size:12px;">Nachname *</label><input class="form-input" id="reg-last" name="last_name" placeholder="Mustermann" autocomplete="family-name" value="' + H.esc(preName.split(' ').slice(1).join(' ') || '') + '"></div></div>' +
+        '<div style="margin-bottom:14px;"><label class="form-label" style="font-size:12px;">Vorname *</label><input class="form-input" id="reg-first" name="first_name" placeholder="Max" autocomplete="given-name" value="' + H.esc(preName.split(' ')[0] || '') + '"></div>' +
         '<div style="margin-bottom:14px;"><label class="form-label" style="font-size:12px;">E-Mail *</label><input class="form-input" type="email" id="reg-email" name="email" placeholder="deine@email.de" autocomplete="email" value="' + H.esc(preEmail) + '"></div>' +
         '<div style="margin-bottom:18px;"><label class="form-label" style="font-size:12px;">Passwort *</label><input class="form-input" type="password" id="reg-pw" name="password" minlength="8" placeholder="Mind. 8 Zeichen" autocomplete="new-password"></div>' +
 
@@ -118,7 +120,7 @@ async function PageRegisterV2(_, el) {
 
         '<label style="display:flex;align-items:flex-start;gap:10px;cursor:pointer;font-size:13px;line-height:1.5;color:var(--text-secondary);">' +
         '<input type="checkbox" id="reg-push" style="width:18px;height:18px;margin-top:1px;flex-shrink:0;accent-color:' + brandColor + ';">' +
-        '<span>\uD83D\uDD14 Push-Benachrichtigungen aktivieren <span style="color:var(--text-muted);font-size:11px;">(optional)</span></span></label>' +
+        '<span>\uD83D\uDD14 Verpasse nichts \u2014 benachrichtige mich \u00fcber neue Beitr\u00e4ge und Aktivit\u00e4ten in der Community. <span style="color:var(--text-muted);font-size:11px;">(optional)</span></span></label>' +
 
         '</div>' +
 
@@ -151,7 +153,6 @@ async function PageRegisterV2(_, el) {
         errEl.style.display = 'none';
 
         var first = (document.getElementById('reg-first').value || '').trim();
-        var last = (document.getElementById('reg-last').value || '').trim();
         var email = (document.getElementById('reg-email').value || '').trim();
         var pw = document.getElementById('reg-pw').value || '';
         var tos = document.getElementById('reg-tos').checked;
@@ -160,7 +161,7 @@ async function PageRegisterV2(_, el) {
         var newsletter = document.getElementById('reg-newsletter').checked;
         var push = document.getElementById('reg-push').checked;
 
-        if (!first || !last) { errEl.textContent = 'Vor- und Nachname erforderlich'; errEl.style.display = 'block'; return; }
+        if (!first) { errEl.textContent = 'Vorname erforderlich'; errEl.style.display = 'block'; return; }
         if (!email || !email.includes('@')) { errEl.textContent = 'G\u00fcltige E-Mail erforderlich'; errEl.style.display = 'block'; return; }
         if (pw.length < 8) { errEl.textContent = 'Passwort: mind. 8 Zeichen'; errEl.style.display = 'block'; return; }
         if (!tos) { errEl.textContent = 'Bitte akzeptiere die AGB'; errEl.style.display = 'block'; return; }
@@ -172,7 +173,7 @@ async function PageRegisterV2(_, el) {
 
         try {
             var payload = {
-                first_name: first, last_name: last, email: email, password: pw,
+                first_name: first, last_name: '', email: email, password: pw,
                 tos_accepted: true, privacy_accepted: true,
                 ai_consent: true, marketing_optin: newsletter, push_optin: push
             };
@@ -243,7 +244,7 @@ async function PageRegisterV2(_, el) {
         });
     }
 
-    ['reg-first','reg-last','reg-email','reg-pw'].forEach(function(id) {
+    ['reg-first','reg-email','reg-pw'].forEach(function(id) {
         var inp = document.getElementById(id);
         if (inp) inp.addEventListener('keydown', function(e) {
             if (e.key === 'Enter') { e.preventDefault(); document.getElementById('reg-submit').click(); }
