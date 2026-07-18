@@ -1,11 +1,14 @@
 <?php
 /**
- * glulando.de — Tool Generator Controller v1.9
- * v1.9: WOW-Upgrade — buildToolSystemPrompt mit Premium-Design-System
- *       (Gradient-Hero, animierte Ergebnisse, Score-Cards, Micro-Interactions).
- *       + Verkauf: is_paid/price_eur/digistore_product_id in index() &
- *       communityTools(). renderPublic() gated kostenpflichtige Tools per
- *       HMAC-Token (?k=, ToolSalesController::verifyToken) → Paywall-Seite.
+ * glulando.de — Tool Generator Controller v2.0
+ * v2.0: + Premium-Theme-Injection in renderPublic() — kuratierte CSS-Schicht
+ *       (System-Fonts, Gradient-BG, Karten, Inputs, Buttons in Tenant-Farbe)
+ *       wird beim Ausliefern vor </head> injiziert. Deterministisches
+ *       Upgrade ALLER bestehenden Tools ohne Regenerierung; gespeichertes
+ *       html_content bleibt unveraendert. Opt-out per Marker "gl-no-theme"
+ *       im Tool-HTML. Keine externen Fonts (DSGVO).
+ * v1.9: WOW-Design-Prompt, Sale-Felder in Listen, Paywall-Gate (?k=) auf
+ *       /tool/{id} via ToolSalesController::verifyToken.
  * v1.8: + space_id — Tool kann direkt einem Community-Space zugeordnet werden.
  * v1.7: FIX Timeout — kompakter Prompt + maxTokens 4000.
  * v1.6: FIX Generierung — Model via AiService::resolveModel().
@@ -42,6 +45,7 @@ class ToolGeneratorController
 
     /**
      * GET /tool/{id}
+     * v2.0: Premium-Theme-Injection beim Ausliefern.
      * v1.9: Kostenpflichtige Tools nur mit gueltigem ?k= Token (48h, HMAC).
      */
     public function renderPublic(array $params = []): void
@@ -50,7 +54,11 @@ class ToolGeneratorController
         if (!$id) { http_response_code(404); echo 'Tool nicht gefunden.'; exit; }
 
         $tool = $this->db->queryOne(
-            "SELECT html_content, status, is_paid, price_eur, title FROM generated_tools WHERE id = ? AND status = 'active'",
+            "SELECT gt.html_content, gt.status, gt.is_paid, gt.price_eur, gt.title,
+                    w.primary_color
+             FROM generated_tools gt
+             JOIN webapps w ON w.id = gt.webapp_id
+             WHERE gt.id = ? AND gt.status = 'active'",
             [$id]
         );
 
@@ -75,8 +83,66 @@ class ToolGeneratorController
         header('Content-Type: text/html; charset=utf-8');
         header('X-Frame-Options: ALLOWALL');
         header('Cache-Control: private, max-age=60');
-        echo $tool->html_content;
+        echo $this->injectTheme((string)$tool->html_content, (string)($tool->primary_color ?: '#6366f1'));
         exit;
+    }
+
+    /**
+     * v2.0: Kuratierte Premium-CSS-Schicht vor </head> injizieren.
+     * Additiv + reversibel: DB-HTML bleibt unveraendert. Opt-out via Marker
+     * "gl-no-theme" im Tool-HTML (z.B. fuer bereits dunkle WOW-Tools v1.9,
+     * die den Marker nicht haben — Theme ist bewusst light & kontrastsicher
+     * und ueberschreibt nur generische Elemente/klassische Muster).
+     */
+    private function injectTheme(string $html, string $primary): string
+    {
+        if (stripos($html, 'gl-no-theme') !== false) return $html;
+        $pos = stripos($html, '</head>');
+        if ($pos === false) return $html;
+
+        $p = preg_match('/^#[0-9a-f]{6}$/i', $primary) ? $primary : '#6366f1';
+        $css = '<style id="gl-tool-theme">'
+            . ':root{--glp:' . $p . ';}'
+            . 'body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif!important;'
+            . 'background:linear-gradient(160deg,#eef2ff 0%,#f8fafc 45%,#f5f3ff 100%)!important;'
+            . 'color:#0f172a;-webkit-font-smoothing:antialiased;min-height:100vh;}'
+            . 'body>div:first-of-type,.c,.container,.card,.wrap{background:#fff!important;'
+            . 'border:1px solid #e2e8f0!important;border-radius:22px!important;'
+            . 'box-shadow:0 10px 40px rgba(15,23,42,.08)!important;}'
+            . 'h1{font-weight:800!important;letter-spacing:-.02em;line-height:1.2;'
+            . 'background:linear-gradient(90deg,var(--glp),#0f172a);-webkit-background-clip:text;'
+            . 'background-clip:text;color:transparent!important;}'
+            . 'h2,h3{color:#0f172a;letter-spacing:-.01em;}'
+            . 'label{font-weight:600;color:#334155;}'
+            . 'input:not([type=radio]):not([type=checkbox]),select,textarea{'
+            . 'border:1.5px solid #e2e8f0!important;border-radius:12px!important;'
+            . 'padding:11px 13px!important;font-size:15px!important;background:#f8fafc!important;'
+            . 'color:#0f172a!important;min-height:44px;box-sizing:border-box;outline:none;'
+            . 'transition:border-color .15s,box-shadow .15s,background .15s;}'
+            . 'input:not([type=radio]):not([type=checkbox]):focus,select:focus,textarea:focus{'
+            . 'border-color:var(--glp)!important;background:#fff!important;'
+            . 'box-shadow:0 0 0 3px color-mix(in srgb,var(--glp) 18%,transparent)!important;}'
+            . 'button{background:linear-gradient(135deg,var(--glp),color-mix(in srgb,var(--glp) 70%,#0f172a))!important;'
+            . 'color:#fff!important;border:none!important;border-radius:14px!important;'
+            . 'font-weight:700!important;min-height:48px;cursor:pointer;'
+            . 'box-shadow:0 6px 18px color-mix(in srgb,var(--glp) 35%,transparent)!important;'
+            . 'transition:transform .15s,box-shadow .15s,filter .15s;}'
+            . 'button:hover{transform:translateY(-1px);filter:brightness(1.05);'
+            . 'box-shadow:0 8px 24px color-mix(in srgb,var(--glp) 45%,transparent)!important;}'
+            . 'button:active{transform:scale(.98);}'
+            . '.res,.result,.output,.ergebnis{background:linear-gradient(135deg,#f8fafc,#eef2ff)!important;'
+            . 'border:1px solid #e2e8f0!important;border-radius:16px!important;'
+            . 'animation:glFade .35s ease-out;}'
+            . '.bar,.progress,progress{border-radius:99px!important;overflow:hidden;}'
+            . '.bar>div,.bar-inner,.progress>div{border-radius:99px!important;'
+            . 'transition:width .6s cubic-bezier(.4,0,.2,1)!important;}'
+            . '.ft,footer,.footer{opacity:.65;}'
+            . '@keyframes glFade{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}'
+            . '@media(max-width:480px){body{padding:10px!important;}'
+            . 'body>div:first-of-type,.c,.container,.card,.wrap{padding:18px!important;margin:8px auto!important;}}'
+            . '</style>';
+
+        return substr($html, 0, $pos) . $css . substr($html, $pos);
     }
 
     /** v1.9: Paywall-Seite fuer kostenpflichtige Tools ohne gueltigen Token. */
