@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Post Controller v4.20
+ * glulando.de — Post Controller v4.21
+ * v4.21 (2026-07-18): + Admin-Anzeigename. Manuelle Admin-Posts nutzen jetzt
+ *      den frei gewaehlten Namen (webapp_settings.community_admin_name) als
+ *      display_name_override. Leer -> u.name (Verhalten wie bisher). Nur Admins;
+ *      Member-Posts unveraendert. Zentral via CommunityDisplayNameHelper.
  * v4.20 (2026-06-27): FIX notify_members Deep-Link. Fallback-Link fuer den
  *      Broadcast war '/community/post/{id}' (SPA-Route existiert nicht ->
  *      Benachrichtigung oeffnete den Post nie). Jetzt '/dashboard?openPost={id}'
@@ -80,6 +84,7 @@ use Glulando\Services\SpaceAutoReplyService;
 use Glulando\Services\CreditService;
 use Glulando\Services\PremiumContentGuard;
 use Glulando\Services\PostBroadcastService;
+use Glulando\Services\CommunityDisplayNameHelper;
 
 class PostController
 {
@@ -375,6 +380,13 @@ class PostController
         $linkedType = in_array($input['linked_type'] ?? '', ['course','webinar','vsl','coaching']) ? $input['linked_type'] : null; $linkedId = $linkedType ? ((int)($input['linked_id'] ?? 0) ?: null) : null;
         // v4.14: is_ai_generated nur fuer Admins setzbar (EU AI Act Art. 50 Pflicht-Label)
         $isAiGenerated = ($isAdmin && !empty($input['is_ai_generated'])) ? 1 : 0;
+        // v4.21: Admin-Anzeigename (webapp_settings.community_admin_name) als
+        // display_name_override. Nur fuer Admins; leer -> NULL (u.name via COALESCE).
+        $displayNameOverride = null;
+        if ($isAdmin) {
+            try { $displayNameOverride = CommunityDisplayNameHelper::adminName((int)$webapp->id); }
+            catch (\Throwable $e) { error_log('[PostController] adminName: ' . $e->getMessage()); }
+        }
         $metadataJson = null;
         $metaArr = [];
         if ($isAdmin) {
@@ -390,7 +402,7 @@ class PostController
             }
         }
         if (!empty($metaArr)) $metadataJson = json_encode($metaArr, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-        $postId = $this->db->insert("INSERT INTO posts (webapp_id, user_id, space_id, content, media_url, media_type, image_url, likes_count, comments_count, is_pinned, linked_type, linked_id, metadata, is_ai_generated, created_at, last_activity_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, NOW(), NOW())", [$webapp->id, $user->sub, $spaceId, $content ?: null, $mediaUrl, $mediaType, $imageUrl, $linkedType, $linkedId, $metadataJson, $isAiGenerated]); $creditsUsed = 0; try { $credits = new CreditService(); if (!empty($imageUrl)) { $cost = $credits->getCost('post_image_upload', $webapp->id); if ($credits->webappHasCredits($webapp->id, $cost)) { $credits->deductWebapp($webapp->id, 'post_image_upload', "Post #{$postId}"); $creditsUsed += $cost; } } if ($mediaType === 'video' && !empty($mediaUrl)) { $cost = $credits->getCost('post_video_upload', $webapp->id); if ($credits->webappHasCredits($webapp->id, $cost)) { $credits->deductWebapp($webapp->id, 'post_video_upload', "Post #{$postId}"); $creditsUsed += $cost; } } } catch (\Throwable $e) {} try { if (!empty($content)) MemberActivityHooks::onPostCreated($user->sub, $webapp->id, $content, (int)$postId); } catch (\Throwable $e) {}
+        $postId = $this->db->insert("INSERT INTO posts (webapp_id, user_id, space_id, content, media_url, media_type, image_url, likes_count, comments_count, is_pinned, linked_type, linked_id, metadata, is_ai_generated, display_name_override, created_at, last_activity_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, ?, NOW(), NOW())", [$webapp->id, $user->sub, $spaceId, $content ?: null, $mediaUrl, $mediaType, $imageUrl, $linkedType, $linkedId, $metadataJson, $isAiGenerated, $displayNameOverride]); $creditsUsed = 0; try { $credits = new CreditService(); if (!empty($imageUrl)) { $cost = $credits->getCost('post_image_upload', $webapp->id); if ($credits->webappHasCredits($webapp->id, $cost)) { $credits->deductWebapp($webapp->id, 'post_image_upload', "Post #{$postId}"); $creditsUsed += $cost; } } if ($mediaType === 'video' && !empty($mediaUrl)) { $cost = $credits->getCost('post_video_upload', $webapp->id); if ($credits->webappHasCredits($webapp->id, $cost)) { $credits->deductWebapp($webapp->id, 'post_video_upload', "Post #{$postId}"); $creditsUsed += $cost; } } } catch (\Throwable $e) {} try { if (!empty($content)) MemberActivityHooks::onPostCreated($user->sub, $webapp->id, $content, (int)$postId); } catch (\Throwable $e) {}
         try { if (!empty($content)) (new SpaceAutoReplyService())->handleNewPost($postId, $webapp->id, $user->sub); } catch (\Throwable $e) {}
 
         // v4.19: notify_members (opt-in) — nur Admins. Benachrichtigt aktive
