@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Tool Generator Controller v1.5
+ * glulando.de — Tool Generator Controller v1.6
+ * v1.6: FIX Generierung — Model via AiService::resolveModel() (Tenant-Provider,
+ *       z.B. Gemini) statt hartcodiertem 'claude-sonnet-4'. Ohne Claude-Key
+ *       fiel der Call zwar auf Gemini zurueck, aber maxTokens=1500 (Default)
+ *       reichte nicht fuer eine vollstaendige HTML-Datei → extractHtml() fand
+ *       kein </html> → 422 "kein valides Tool". maxTokens jetzt 8000.
  * v1.5: + communityTools() — read-only Tool-Liste einer Kategorie fuer Space-Kacheln
  * v1.4: FIX community_name → name (column doesnt exist in webapps)
  * v1.3: FIX generateSlug (Umlaute), FIX return nach Validation-Errors
@@ -20,6 +25,9 @@ class ToolGeneratorController
     private CreditService $credits;
 
     private const FEATURE_KEY = 'tool_generate';
+
+    /** HTML-Tools brauchen viel Output — Default (1500) reicht nicht. */
+    private const TOOL_MAX_TOKENS = 8000;
 
     public function __construct()
     {
@@ -96,9 +104,10 @@ class ToolGeneratorController
 
         $systemPrompt = $this->buildToolSystemPrompt($brandColor, $brandName, $category);
         $messages = [['role' => 'user', 'content' => $prompt]];
+        $model = $this->ai->resolveModel($webapp->id, 'coaching');
 
         try {
-            $aiResponse = $this->ai->chat($systemPrompt, $messages, 'claude-sonnet-4', $webapp->id, 0.4);
+            $aiResponse = $this->ai->chat($systemPrompt, $messages, $model, $webapp->id, 0.4, self::TOOL_MAX_TOKENS);
         } catch (\RuntimeException $e) {
             Response::error('KI-Fehler: ' . $e->getMessage(), 502);
             return;
@@ -184,9 +193,10 @@ class ToolGeneratorController
 
         $systemPrompt = $this->buildToolSystemPrompt($brandColor, $brandName, $tool->category);
         $messages = [['role' => 'user', 'content' => $fullPrompt]];
+        $model = $this->ai->resolveModel($webapp->id, 'coaching');
 
         try {
-            $aiResponse = $this->ai->chat($systemPrompt, $messages, 'claude-sonnet-4', $webapp->id, 0.4);
+            $aiResponse = $this->ai->chat($systemPrompt, $messages, $model, $webapp->id, 0.4, self::TOOL_MAX_TOKENS);
         } catch (\RuntimeException $e) {
             Response::error('KI-Fehler: ' . $e->getMessage(), 502);
             return;
