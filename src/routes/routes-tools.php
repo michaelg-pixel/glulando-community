@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Tool Generator Routes v1.2
+ * glulando — Tool Generator Routes v1.3
+ * v1.3: + PUT /admin/tools/generated/{id}/link-space (Space-Zuordnung)
  * v1.2: + GET /api/v1/community/tools (read-only Kachel-Liste fuer Spaces)
  * v1.1: + listCourses, + linkCourse
  */
@@ -19,6 +20,7 @@ return function ($router) {
         $r->get('/tools/generated/{id}', [ToolGeneratorController::class, 'show']);
         $r->post('/tools/generated/{id}/regenerate', [ToolGeneratorController::class, 'regenerate']);
         $r->put('/tools/generated/{id}/link-course', [ToolGeneratorController::class, 'linkCourse']);
+        $r->put('/tools/generated/{id}/link-space', [ToolGeneratorController::class, 'linkSpace']);
         $r->delete('/tools/generated/{id}', [ToolGeneratorController::class, 'delete']);
     }, [new AuthMiddleware(), RoleMiddleware::admin()]);
 
