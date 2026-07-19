@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — FakeMemberImageService v2.1
+ * glulando.de — FakeMemberImageService v2.2
+ * v2.2 (2026-07-19): CLI/Cron-Fix — $_SERVER['DOCUMENT_ROOT'] ist im Cron leer,
+ *      ImageService-Fallback wuerde still scheitern. Vor dem Fallback-Aufruf
+ *      wird DOCUMENT_ROOT auf den bekannten public-Pfad gesetzt, falls leer.
  * v2.1 (2026-07-19): + Provider-Fallback ohne fal.ai-Key. Hat der Tenant keinen
  *      fal-Key, wird statt einem harten Abbruch die zentrale ImageService-
  *      Fallback-Chain genutzt (fal -> OpenAI -> Gemini, inkl. EU-KI-VO-
@@ -15,6 +18,8 @@ use Glulando\Core\Database;
 
 class FakeMemberImageService
 {
+    private const PUBLIC_ROOT = '/home/glulando/htdocs/glulando.de/public';
+
     private Database $db;
 
     public function __construct() { $this->db = Database::getInstance(); }
@@ -72,6 +77,10 @@ class FakeMemberImageService
             // wenn kein fal-Key vorhanden oder fal fehlgeschlagen. Nutzt
             // AiKeyResolver (Tenant-Keys) + EU-KI-VO-Metadaten-Tag.
             if (!$localPath) {
+                // v2.2: ImageService nutzt DOCUMENT_ROOT — im CLI/Cron leer.
+                if (empty($_SERVER['DOCUMENT_ROOT'])) {
+                    $_SERVER['DOCUMENT_ROOT'] = self::PUBLIC_ROOT;
+                }
                 $img = new ImageService();
                 $localPath = $img->generate($wid, $prompt, 'landscape_4_3', false);
                 if (!$localPath) {
@@ -117,7 +126,7 @@ class FakeMemberImageService
     private function downloadImage(string $url, int $wid): ?string
     {
         try {
-            $uploadDir = "/home/glulando/htdocs/glulando.de/public/uploads/{$wid}";
+            $uploadDir = self::PUBLIC_ROOT . "/uploads/{$wid}";
             if (!is_dir($uploadDir)) @mkdir($uploadDir, 0755, true);
 
             $filename = 'fm_' . time() . '_' . bin2hex(random_bytes(4)) . '.jpg';
