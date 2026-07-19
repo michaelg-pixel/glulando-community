@@ -1,11 +1,13 @@
 <?php
 /**
- * glulando — Gamification Earn Rules Routes v1.3
+ * glulando — Gamification Earn Rules Routes v1.4
+ * v1.4: + Onboarding-Checklist (MemberOnboardingChecklistController)
  * v1.3: + /gamification/balance (leichtgewichtiger Chip-Endpoint)
  * v1.2: Korrekte Middleware (AuthMiddleware + RoleMiddleware::admin())
  */
 
 use Glulando\Controllers\GamificationEarnController;
+use Glulando\Controllers\MemberOnboardingChecklistController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -18,6 +20,8 @@ return function ($router) {
         $r->get('/gamification/earn-rules',   [GamificationEarnController::class, 'earnRules']);
         $r->get('/gamification/leaderboard',  [GamificationEarnController::class, 'leaderboard']);
         $r->get('/gamification/achievements', [GamificationEarnController::class, 'achievements']);
+        $r->get('/gamification/onboarding-checklist',  [MemberOnboardingChecklistController::class, 'status']);
+        $r->post('/gamification/onboarding-tour-done', [MemberOnboardingChecklistController::class, 'tourDone']);
     }, [new AuthMiddleware()]);
 
     // ─── ADMIN ROUTES (Auth + Admin required) ──────────────
