@@ -1,11 +1,16 @@
 /**
- * member-fridge-scan.js v1.1 (19.07.2026)
+ * member-fridge-scan.js v1.2 (19.07.2026)
  *
- * Kuehlschrank-Check (/fridge-scan): Member fotografiert Kuehlschrank ->
- * Vision-KI Ampel-Bewertung pro Lebensmittel + Fazit.
- * v1.1: 3 Gratis-Scans GESAMT (nicht pro Tag), danach Paywall -> DS24-Kauf =
- *       unbegrenzt. Gekaufte Member sehen kein Limit. Paywall bei remaining=0
- *       oder wenn /scan HTTP 402 liefert.
+ * Kuehlschrank-Check: Member fotografiert Kuehlschrank -> Vision-KI
+ * Ampel-Bewertung pro Lebensmittel + Fazit. 3 Gratis-Scans GESAMT, dann
+ * Paywall -> DS24-Kauf = unbegrenzt.
+ *
+ * v1.2: Render-Funktion global als window.FridgeScan.render(el) exponiert,
+ *       damit die Space-Kachel (member-fridge-space-card.js) das Tool direkt
+ *       im Space rendern kann. Sidebar-Link entfernt — Einstieg laeuft ueber
+ *       den Space. Route /fridge-scan bleibt (Direktaufruf/Test).
+ * v1.1: Gesamt-Limit + Paywall + DS24-Checkout.
+ *
  * Mobil-first: capture="environment" oeffnet direkt die Kamera,
  * Client-Resize auf max 1024px (kleine Payload).
  * Backend: GET /fridge-scan/status, POST /fridge-scan, POST /fridge-scan/checkout
@@ -26,7 +31,6 @@
     rot:   { dot: '\uD83D\uDD34', label: 'Reduzieren',   cls: 'fs-r' }
   };
 
-  // State (pro Seiten-Aufbau)
   var S = { limit: 3, remaining: 3, purchased: false, price: 0, purchasable: false, dataUrl: '' };
 
   function injectStyles() {
@@ -61,7 +65,6 @@
       '.fs-fazit{background:linear-gradient(135deg,#ecfdf5,#f0fdfa);border:1px solid #a7f3d0;border-radius:14px;padding:14px 16px;font-size:13.5px;color:#065f46;line-height:1.55;margin:14px 0;font-weight:600}' +
       '.fs-disc{font-size:11px;color:var(--text-muted,#94a3b8);text-align:center;line-height:1.5;margin-top:16px;padding:0 8px}' +
       '.fs-err{background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;border-radius:12px;padding:12px 14px;font-size:13.5px;line-height:1.5;margin-bottom:12px}' +
-      /* Paywall */
       '.fs-pay{background:linear-gradient(135deg,#0f172a,#1e1b4b);color:#fff;border-radius:20px;padding:26px 20px;text-align:center;box-shadow:0 16px 40px rgba(0,0,0,.25)}' +
       '.fs-pay-ico{font-size:44px;line-height:1;margin-bottom:6px}' +
       '.fs-pay h2{font-size:19px;font-weight:800;margin:6px 0 8px}' +
@@ -124,8 +127,8 @@
     '</div>';
   }
 
-  async function PageFridgeScan(_, el) {
-    if (typeof Layout !== 'undefined' && Layout.setTitle) Layout.setTitle('K\u00fchlschrank-Check');
+  // Baut die komplette Tool-UI in das gegebene Element + laedt Status.
+  async function renderInto(el) {
     injectStyles();
     S.dataUrl = '';
 
@@ -142,7 +145,6 @@
         '<div class="fs-disc">Die Bewertung ist eine KI-gest\u00fctzte Einsch\u00e4tzung und ersetzt keine medizinische oder ern\u00e4hrungswissenschaftliche Beratung.</div>' +
       '</div>';
 
-    // Status laden
     try {
       var st = await API.get('/fridge-scan/status');
       if (st) {
@@ -162,14 +164,12 @@
     var box = document.getElementById('fs-quota-box');
     if (box) box.innerHTML = quotaHtml();
   }
-
   function showErr(msg) {
     var e = document.getElementById('fs-error');
     if (e) e.innerHTML = '<div class="fs-err">' + esc(msg) + '</div>';
   }
   function clearErr() { var e = document.getElementById('fs-error'); if (e) e.innerHTML = ''; }
 
-  // Zeigt entweder Kamera-Bereich ODER Paywall
   function renderMain() {
     var main = document.getElementById('fs-main');
     if (!main) return;
@@ -242,7 +242,6 @@
       results.innerHTML = html;
       S.dataUrl = '';
 
-      // Kamera-Bereich neu aufbauen (oder Paywall, falls Kontingent jetzt leer)
       renderMain();
       if (S.purchased || S.remaining > 0) {
         results.insertAdjacentHTML('beforeend',
@@ -253,7 +252,6 @@
         });
       }
     } catch (e) {
-      // 402 = Paywall
       var status = (e && (e.status || e.statusCode)) || 0;
       var msg = (e && e.message) ? e.message : '';
       if (status === 402 || /Gratis-Scans/i.test(msg)) {
@@ -322,30 +320,16 @@
     });
   }
 
-  // ── Route registrieren ──────────────────────────────────────────
+  // ── Global exponieren (fuer Space-Kachel) ───────────────────────
+  window.FridgeScan = { render: renderInto };
+
+  // ── Route registrieren (Direktaufruf/Test) ──────────────────────
+  async function PageFridgeScan(_, el) {
+    if (typeof Layout !== 'undefined' && Layout.setTitle) Layout.setTitle('K\u00fchlschrank-Check');
+    await renderInto(el);
+  }
   if (typeof Router !== 'undefined' && Router.add) {
     Router.add('/fridge-scan', PageFridgeScan, { auth: true });
-    console.log('[member-fridge-scan v1.1] route registered');
+    console.log('[member-fridge-scan v1.2] route + global registered');
   }
-
-  // ── Sidebar-Link (nur Member, nicht Admin/Superadmin) ───────────
-  var ICO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:18px;height:18px"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="5" y1="10" x2="19" y2="10"/><line x1="9" y1="5" x2="9" y2="7"/><line x1="9" y1="14" x2="9" y2="17"/></svg>';
-  var iv = setInterval(function () {
-    if (typeof State === 'undefined' || !State.user) return;
-    var role = State.user.role || '';
-    if (role === 'admin' || role === 'superadmin') { clearInterval(iv); return; }
-    var nav = document.querySelector('.sidebar-nav');
-    if (!nav) return;
-    if (document.getElementById('member-link-fridge-scan')) { clearInterval(iv); return; }
-    var link = document.createElement('a');
-    link.id = 'member-link-fridge-scan';
-    link.href = '/fridge-scan';
-    link.setAttribute('data-link', '');
-    link.innerHTML = '<span class="icon">' + ICO + '</span> K\u00fchlschrank-Check';
-    var anchor = nav.querySelector('a[data-link][href="/profile"]')
-      || nav.querySelector('a[data-link][href="/spaces"]');
-    if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(link, anchor);
-    else nav.appendChild(link);
-  }, 700);
-  window.addEventListener('beforeunload', function () { clearInterval(iv); });
 })();
