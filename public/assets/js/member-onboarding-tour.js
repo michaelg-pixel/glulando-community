@@ -1,0 +1,208 @@
+/**
+ * member-onboarding-tour.js v1.0 (19.07.2026)
+ *
+ * Mobile-taugliche Spotlight-Tour fuer neue Member auf /dashboard.
+ * Startet automatisch NACH dem Welcome-Video-Popup (#member-welcome-modal)
+ * oder manuell via Event 'gl:start-onbtour' (Checklist-Task).
+ *
+ * Spotlight via box-shadow-Cutout (kein z-index-Hack an Targets).
+ * Eigene Overlay-ID gl-onbtour-overlay — bewusst NICHT gl-tour-overlay,
+ * da community-widget-tour-conflict-patch.js diese auf Mobile killt.
+ *
+ * Abschluss: POST /gamification/onboarding-tour-done (einmalige Punkte)
+ * + POST /engagement/tour-complete (deaktiviert alte Desktop-Tour)
+ * + localStorage gl_obtour_done.
+ *
+ * Schritte mit fehlendem Selektor werden uebersprungen.
+ */
+(function(){
+'use strict';
+if(typeof API==='undefined') return;
+
+var OV_ID='gl-onbtour-overlay', LS_KEY='gl_obtour_done';
+var active=false, autoChecked=false;
+
+function isMember(){
+    return typeof State!=='undefined' && State.user &&
+        (State.user.role==='member' || State.user.role==='free');
+}
+function onDash(){ return location.pathname==='/dashboard'; }
+function lsDone(){ try{ return localStorage.getItem(LS_KEY)==='1'; }catch(e){ return false; } }
+function setLsDone(){ try{ localStorage.setItem(LS_KEY,'1'); }catch(e){} }
+function welcomeOpen(){ return !!document.getElementById('member-welcome-modal'); }
+
+function steps(){
+    return [
+        { sel:'#wa-spaces-strip, #wa-spaces-strip-desk',
+          text:'\uD83D\uDCC1 <b>Deine Spaces</b><br>Themenbereiche der Community \u2014 tippe dich durch!' },
+        { sel:'#wa-items',
+          text:'\uD83D\uDCAC <b>Der Feed</b><br>Hier findest du alle Beitr\u00E4ge. Kommentiere und like \u2014 daf\u00FCr gibt\u0027s Punkte!' },
+        { sel:'#m-rew-chip',
+          text:'\u2B50 <b>Deine Punkte</b><br>Sammle Punkte durch Aktivit\u00E4t und l\u00F6se sie gegen Belohnungen ein.' },
+        { sel:null,
+          text:'\uD83C\uDF89 <b>Du bist startklar!</b><br>Stell deine erste Frage im Feed \u2014 die Community hilft dir weiter.' }
+    ];
+}
+
+function injectCSS(){
+    if(document.getElementById('gl-onbtour-css')) return;
+    var s=document.createElement('style'); s.id='gl-onbtour-css';
+    s.textContent=[
+        '#'+OV_ID+'{position:fixed;inset:0;z-index:100000}',
+        '.gl-obt-spot{position:fixed;border-radius:14px;',
+        'box-shadow:0 0 0 9999px rgba(15,23,42,.62);transition:all .3s ease;pointer-events:none}',
+        '.gl-obt-bubble{position:fixed;background:#fff;border-radius:14px;padding:16px;',
+        'box-shadow:0 8px 30px rgba(0,0,0,.3);max-width:320px;z-index:100001;',
+        'left:12px;right:12px;margin:0 auto;transition:top .3s ease,bottom .3s ease}',
+        '.gl-obt-txt{font-size:14.5px;line-height:1.5;color:#111b21}',
+        '.gl-obt-txt b{color:#00a884}',
+        '.gl-obt-row{display:flex;align-items:center;justify-content:space-between;margin-top:14px;gap:10px}',
+        '.gl-obt-dots{display:flex;gap:5px}',
+        '.gl-obt-dot{width:7px;height:7px;border-radius:50%;background:#e2e8f0}',
+        '.gl-obt-dot.on{background:#00a884}',
+        '.gl-obt-btns{display:flex;gap:8px}',
+        '.gl-obt-skip{background:none;border:none;color:#8696a0;font-size:13px;cursor:pointer;',
+        'padding:10px 8px;min-height:44px;-webkit-tap-highlight-color:transparent}',
+        '.gl-obt-next{background:linear-gradient(135deg,#00a884,#22d3ee);color:#fff;border:none;',
+        'border-radius:11px;padding:10px 20px;font-size:14px;font-weight:700;cursor:pointer;',
+        'min-height:44px;-webkit-tap-highlight-color:transparent}',
+        '.gl-obt-next:active{transform:scale(.96)}',
+        '@media(min-width:769px){.gl-obt-bubble{left:auto;right:auto;width:320px}}'
+    ].join('');
+    document.head.appendChild(s);
+}
+
+function endTour(completed){
+    active=false;
+    var ov=document.getElementById(OV_ID);
+    if(ov) ov.remove();
+    setLsDone();
+    // Alte Desktop-Tour (member-engagement.js) dauerhaft deaktivieren
+    API.post('/engagement/tour-complete').catch(function(){});
+    if(!completed) return;
+    API.post('/gamification/onboarding-tour-done').then(function(res){
+        var a=res && res.awarded;
+        if(a && a.points){
+            if(typeof Toast!=='undefined' && Toast.success)
+                Toast.success('\uD83E\uDDED +'+a.points+' Punkte \u2014 Tour abgeschlossen!');
+            try{ window.dispatchEvent(new CustomEvent('gulu:points-changed')); }catch(e){}
+        } else if(typeof Toast!=='undefined' && Toast.success){
+            Toast.success('Tour abgeschlossen! \uD83C\uDF89');
+        }
+    }).catch(function(){});
+}
+
+function startTour(){
+    if(active || !onDash()) return;
+    // Fremde/alte Tour-Overlays entfernen (Desktop-Tour aus member-engagement.js)
+    var old=document.getElementById('gl-tour-overlay');
+    if(old) old.remove();
+    var ex=document.getElementById(OV_ID);
+    if(ex) ex.remove();
+
+    active=true;
+    injectCSS();
+
+    var st=steps(), idx=0;
+    var ov=document.createElement('div');
+    ov.id=OV_ID;
+    ov.innerHTML='<div class="gl-obt-spot" id="gl-obt-spot"></div><div class="gl-obt-bubble" id="gl-obt-bubble"></div>';
+    document.body.appendChild(ov);
+
+    function visibleTarget(sel){
+        if(!sel) return null;
+        var cands=sel.split(',');
+        for(var i=0;i<cands.length;i++){
+            var el=document.querySelector(cands[i].trim());
+            if(!el) continue;
+            var r=el.getBoundingClientRect();
+            if(r.width>4 && r.height>4 && r.bottom>0 && r.top<window.innerHeight) return el;
+        }
+        return null;
+    }
+
+    function show(){
+        if(!active) return;
+        if(idx>=st.length){ endTour(true); return; }
+        var s=st[idx];
+        var spot=document.getElementById('gl-obt-spot');
+        var bub=document.getElementById('gl-obt-bubble');
+        if(!spot || !bub){ endTour(false); return; }
+
+        var el=s.sel?visibleTarget(s.sel):null;
+        if(s.sel && !el){ idx++; show(); return; } // Ziel fehlt -> Schritt skippen
+
+        if(el){
+            var r=el.getBoundingClientRect();
+            var pad=6;
+            spot.style.display='block';
+            spot.style.top=(r.top-pad)+'px';
+            spot.style.left=(r.left-pad)+'px';
+            spot.style.width=(r.width+pad*2)+'px';
+            spot.style.height=Math.min(r.height+pad*2, window.innerHeight*0.5)+'px';
+            // Bubble unterhalb, sonst oberhalb
+            var below=r.bottom+pad+12;
+            if(below+170<window.innerHeight){
+                bub.style.top=below+'px'; bub.style.bottom='auto';
+            } else {
+                bub.style.top='auto';
+                bub.style.bottom=(window.innerHeight-r.top+pad+12)+'px';
+            }
+        } else {
+            // Abschluss-Schritt: zentriert, kein Spotlight
+            spot.style.display='none';
+            bub.style.top='50%'; bub.style.bottom='auto';
+            bub.style.transform='translateY(-50%)';
+        }
+
+        var isLast=(idx===st.length-1);
+        bub.innerHTML=
+            '<div class="gl-obt-txt">'+s.text+'</div>'+
+            '<div class="gl-obt-row">'+
+            '<div class="gl-obt-dots">'+st.map(function(_,i){
+                return '<span class="gl-obt-dot'+(i===idx?' on':'')+'"></span>';
+            }).join('')+'</div>'+
+            '<div class="gl-obt-btns">'+
+            (isLast?'':'<button class="gl-obt-skip" data-obt-skip>\u00DCberspringen</button>')+
+            '<button class="gl-obt-next" data-obt-next>'+(isLast?'Los geht\u0027s! \uD83D\uDE80':'Weiter \u2192')+'</button>'+
+            '</div></div>';
+
+        bub.querySelector('[data-obt-next]').addEventListener('click',function(){
+            if(isLast){ endTour(true); } else { bub.style.transform=''; idx++; show(); }
+        });
+        var skip=bub.querySelector('[data-obt-skip]');
+        if(skip) skip.addEventListener('click',function(){ endTour(false); });
+    }
+
+    show();
+}
+
+// Manueller Start (Checklist-Task) — immer erlaubt, auch nach lsDone
+window.addEventListener('gl:start-onbtour',function(){
+    if(!onDash()){
+        if(typeof Router!=='undefined' && Router.navigate){
+            Router.navigate('/dashboard');
+            setTimeout(startTour,900);
+            return;
+        }
+    }
+    startTour();
+});
+
+// Auto-Start: einmalig, nachdem Welcome-Popup zu ist + Backend sagt "nicht done"
+var bootInt=setInterval(async function(){
+    if(autoChecked || lsDone()){ clearInterval(bootInt); return; }
+    if(!isMember() || !onDash() || welcomeOpen()) return;
+    if(typeof API==='undefined' || typeof API.get!=='function') return;
+    autoChecked=true;
+    clearInterval(bootInt);
+    try{
+        var r=await API.get('/gamification/onboarding-checklist');
+        var t=(r && r.tasks || []).find(function(x){ return x.key==='onboarding_tour'; });
+        if(t && t.done){ setLsDone(); return; }
+    }catch(e){ return; } // Fehler -> kein Auto-Start, manueller bleibt moeglich
+    if(onDash() && !welcomeOpen()) setTimeout(startTour,1200);
+},900);
+
+window.__glObtourLoaded='1.0';
+})();
