@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — FakeMemberImageService v2.0
+ * glulando.de — FakeMemberImageService v2.1
+ * v2.1 (2026-07-19): + Provider-Fallback ohne fal.ai-Key. Hat der Tenant keinen
+ *      fal-Key, wird statt einem harten Abbruch die zentrale ImageService-
+ *      Fallback-Chain genutzt (fal -> OpenAI -> Gemini, inkl. EU-KI-VO-
+ *      Metadaten-Tag). Tenants mit nur Gemini-Key bekommen so ebenfalls
+ *      Post-Bilder. Toggle/Quote/Topic/Credits unveraendert.
  * v2.0: Country-aware — länderspezifische Bildthemen + Kontext im Prompt
  * v1.0: KI-Bilder via fal.ai Flux für Fake Member Posts
  */
@@ -17,6 +22,7 @@ class FakeMemberImageService
     /**
      * Decide if this post should get an image, and generate one if yes.
      * v2.0: Uses member country for culturally appropriate images.
+     * v2.1: Works without fal key via ImageService fallback chain.
      */
     public function maybeGenerateImage(int $wid, string $postContent, object $member): ?array
     {
@@ -24,7 +30,6 @@ class FakeMemberImageService
         if (!$cfg || !$cfg->fake_members_ai_images) return null;
 
         $falKey = IntegrationKeyHelper::getKeySafe('fal', $wid);
-        if (empty($falKey)) return null;
 
         if (rand(1, 100) > 25) return null;
 
@@ -46,20 +51,34 @@ class FakeMemberImageService
         $prompt = $this->buildImagePrompt($postContent, $member, $country);
 
         try {
-            $fal = new FalAiService($falKey, 30);
-            $result = $fal->generateImage($prompt, [
-                'model' => 'fal-ai/flux/schnell',
-                'size' => 'landscape_4_3',
-                'count' => 1,
-            ]);
+            $localPath = null;
 
-            if (!$result['success'] || empty($result['data']['images'][0]['url'])) {
-                error_log("[FMImage] fal.ai failed: " . ($result['error'] ?? 'no image'));
-                return null;
+            if (!empty($falKey)) {
+                // Primary: fal.ai Flux schnell (guenstigster Provider)
+                $fal = new FalAiService($falKey, 30);
+                $result = $fal->generateImage($prompt, [
+                    'model' => 'fal-ai/flux/schnell',
+                    'size' => 'landscape_4_3',
+                    'count' => 1,
+                ]);
+                if ($result['success'] && !empty($result['data']['images'][0]['url'])) {
+                    $localPath = $this->downloadImage($result['data']['images'][0]['url'], $wid);
+                } else {
+                    error_log("[FMImage] fal.ai failed: " . ($result['error'] ?? 'no image'));
+                }
             }
 
-            $localPath = $this->downloadImage($result['data']['images'][0]['url'], $wid);
-            if (!$localPath) return null;
+            // v2.1: Fallback-Chain (fal -> OpenAI -> Gemini) via ImageService,
+            // wenn kein fal-Key vorhanden oder fal fehlgeschlagen. Nutzt
+            // AiKeyResolver (Tenant-Keys) + EU-KI-VO-Metadaten-Tag.
+            if (!$localPath) {
+                $img = new ImageService();
+                $localPath = $img->generate($wid, $prompt, 'landscape_4_3', false);
+                if (!$localPath) {
+                    error_log("[FMImage] Fallback-Chain failed: " . $img->lastError);
+                    return null;
+                }
+            }
 
             $credits->deductWebapp($wid, 'fake_member_image', "KI-Bild: {$member->display_name} ({$country})");
             return ['media_url' => $localPath, 'media_type' => 'image'];
