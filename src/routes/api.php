@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Route Loader v10.38 (Lite)
+ * glulando.de — Route Loader v10.39 (Lite)
+ * v10.39 19.07.2026: + routes-fridge-scan.php (Kuehlschrank-Check: Member
+ *         fotografiert Kuehlschrank -> Vision-KI Ampel-Bewertung, Tageslimit.
+ *         GET /api/v1/fridge-scan/status + POST /api/v1/fridge-scan).
  * v10.38 18.07.2026: + routes-tools.php (KI Tool-Generator: Admin+Member
  *         /api/v1/admin/tools/* bzw. /api/v1/tools/* + /api/v1/community/tools).
  *         War NIE hier registriert -> alle Tool-Generator-Endpoints liefen ins
@@ -126,6 +129,9 @@ return function (\Glulando\Core\Router $router) {
 
     // === TOOLS (KI Tool-Generator) === v10.38
     (require $dir . '/routes-tools.php')($router);
+
+    // === KUEHLSCHRANK-CHECK === v10.39
+    (require $dir . '/routes-fridge-scan.php')($router);
 
     // === COURSES ===
     (require $dir . '/routes-courses-stub.php')($router);
