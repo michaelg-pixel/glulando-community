@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="300" viewBox="0 0 1024 300">
+  <defs>
+    <linearGradient id="w1" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#F17FA5"/><stop offset="1" stop-color="#C93A6E"/>
+    </linearGradient>
+    <linearGradient id="w2" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#E85D8A"/><stop offset="1" stop-color="#A82D5B"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(150,150)">
+    <circle r="120" fill="#FDF2F6"/>
+    <path d="M -8,-6 C -70,-96 -118,-72 -100,-22 C -90,6 -40,16 -8,-6 Z" fill="url(#w1)"/>
+    <path d="M 8,-6 C 70,-96 118,-72 100,-22 C 90,6 40,16 8,-6 Z" fill="url(#w1)"/>
+    <path d="M -7,8 C -58,26 -74,74 -40,80 C -14,84 -2,44 -7,8 Z" fill="url(#w2)"/>
+    <path d="M 7,8 C 58,26 74,74 40,80 C 14,84 2,44 7,8 Z" fill="url(#w2)"/>
+    <ellipse cx="0" cy="16" rx="7" ry="42" fill="#5C4033"/>
+    <path d="M -3,-24 C -12,-46 -22,-56 -30,-62 M 3,-24 C 12,-46 22,-56 30,-62" stroke="#5C4033" stroke-width="4" fill="none" stroke-linecap="round"/>
+  </g>
+  <text x="315" y="145" font-family="Georgia, serif" font-weight="bold" font-size="86" fill="#3D2B33">Leicht <tspan fill="#C93A6E">ab 40</tspan></text>
+  <text x="320" y="205" font-family="Arial, sans-serif" font-size="30" letter-spacing="7" fill="#9A8574">GESUND ABNEHMEN &#183; GEMEINSAM</text>
+</svg>
