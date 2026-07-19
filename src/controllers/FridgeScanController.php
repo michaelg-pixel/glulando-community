@@ -1,20 +1,24 @@
 <?php
 /**
- * glulando.de — FridgeScanController v1.0 (19.07.2026)
+ * glulando.de — FridgeScanController v1.1 (19.07.2026)
  *
  * Kuehlschrank-Check: Member fotografiert Kuehlschrank/Lebensmittel,
  * Vision-KI liefert Ampel-Bewertung (gruen/gelb/rot) pro Lebensmittel
- * + kurze Begruendung + gesuendere Alternative. Tageslimit pro Member.
+ * + kurze Begruendung + gesuendere Alternative.
  *
- *   GET  /api/v1/fridge-scan/status  -> {limit, used, remaining}
+ * v1.1: Gesamt-Limit (3 Scans insgesamt, NICHT pro Tag) + Paywall.
+ *       Kauf (FridgeScanSalesController) = unbegrenzt. Bei erschoepftem
+ *       Gratis-Kontingent liefert /scan HTTP 402 mit Preis/Produkt fuer die
+ *       Frontend-Paywall.
+ *
+ *   GET  /api/v1/fridge-scan/status  -> {limit, used, remaining, purchased, price_eur, purchasable}
  *   POST /api/v1/fridge-scan         {image:"data:image/jpeg;base64,..."}
- *        -> {items:[{name,ampel,grund,alternative}], fazit, remaining}
+ *        -> {items:[...], fazit, remaining} | 402 {paywall:true, price_eur, purchasable}
  *
  * Vision-Chain: Gemini 2.5 Flash -> OpenAI gpt-4o-mini -> Claude Haiku
  * (Gemini zuerst = guenstigster Call). Keys via AiKeyResolver (tenant).
- * Limit-Tabelle: fridge_scan_uses (user_id, webapp_id, scan_date).
+ * Nutzungs-Tabelle: fridge_scan_uses (pro Tag geloggt, fuer Gesamtsumme addiert).
  * Zaehler wird erst NACH erfolgreichem KI-Call erhoeht.
- * Additiv — keine bestehende Datei veraendert ausser Route-Registrierung.
  */
 
 namespace Glulando\Controllers;
@@ -25,24 +29,25 @@ use Glulando\Services\AiKeyResolver;
 
 class FridgeScanController
 {
-    private const DAILY_LIMIT = 3;
+    private const FREE_LIMIT = 3;        // Scans gesamt gratis (nicht pro Tag)
     private const MAX_B64     = 8000000; // ~6 MB
 
     private Database $db;
 
     public function __construct() { $this->db = Database::getInstance(); }
 
-    private function usedToday(int $userId, int $wid): int
+    /** Gesamtzahl bisheriger Scans (ueber alle Tage summiert). */
+    private function usedTotal(int $userId, int $wid): int
     {
         $row = $this->db->queryOne(
-            "SELECT uses_count FROM fridge_scan_uses
-             WHERE user_id = ? AND webapp_id = ? AND scan_date = CURDATE()",
+            "SELECT COALESCE(SUM(uses_count), 0) AS c FROM fridge_scan_uses
+             WHERE user_id = ? AND webapp_id = ?",
             [$userId, $wid]
         );
-        return $row ? (int)$row->uses_count : 0;
+        return $row ? (int)$row->c : 0;
     }
 
-    private function incrementToday(int $userId, int $wid): void
+    private function logUse(int $userId, int $wid): void
     {
         $this->db->execute(
             "INSERT INTO fridge_scan_uses (user_id, webapp_id, scan_date, uses_count)
@@ -57,12 +62,17 @@ class FridgeScanController
     {
         $user = $GLOBALS['auth_user'] ?? null;
         if (!$user) { Response::error('Nicht autorisiert.', 401); return; }
-        $wid  = (int)($GLOBALS['webapp_id'] ?? 0);
-        $used = $this->usedToday((int)$user->sub, $wid);
+        $wid       = (int)($GLOBALS['webapp_id'] ?? 0);
+        $userId    = (int)$user->sub;
+        $purchased = FridgeScanSalesController::hasPurchased($userId, $wid);
+        $used      = $this->usedTotal($userId, $wid);
         Response::success([
-            'limit'     => self::DAILY_LIMIT,
-            'used'      => $used,
-            'remaining' => max(0, self::DAILY_LIMIT - $used),
+            'limit'       => self::FREE_LIMIT,
+            'used'        => $used,
+            'remaining'   => $purchased ? null : max(0, self::FREE_LIMIT - $used),
+            'purchased'   => $purchased,
+            'price_eur'   => FridgeScanSalesController::priceEur(),
+            'purchasable' => FridgeScanSalesController::productId() !== '',
         ]);
     }
 
@@ -74,9 +84,19 @@ class FridgeScanController
         $wid    = (int)($GLOBALS['webapp_id'] ?? 0);
         $userId = (int)$user->sub;
 
-        $used = $this->usedToday($userId, $wid);
-        if ($used >= self::DAILY_LIMIT) {
-            Response::error('Tageslimit erreicht — morgen geht es weiter! 🌙', 429); return;
+        $purchased = FridgeScanSalesController::hasPurchased($userId, $wid);
+        if (!$purchased) {
+            $used = $this->usedTotal($userId, $wid);
+            if ($used >= self::FREE_LIMIT) {
+                Response::json([
+                    'success'     => false,
+                    'message'     => 'Deine 3 Gratis-Scans sind aufgebraucht.',
+                    'paywall'     => true,
+                    'price_eur'   => FridgeScanSalesController::priceEur(),
+                    'purchasable' => FridgeScanSalesController::productId() !== '',
+                ], 402);
+                return;
+            }
         }
 
         $in  = json_decode(file_get_contents('php://input') ?: '[]', true) ?: [];
@@ -143,13 +163,14 @@ class FridgeScanController
             ];
         }
 
-        $this->incrementToday($userId, $wid);
-        $remaining = max(0, self::DAILY_LIMIT - ($used + 1));
+        $this->logUse($userId, $wid);
+        $remaining = $purchased ? null : max(0, self::FREE_LIMIT - ($this->usedTotal($userId, $wid)));
 
         Response::success([
             'items'     => $items,
             'fazit'     => mb_substr(trim((string)($data['fazit'] ?? '')), 0, 300),
             'remaining' => $remaining,
+            'purchased' => $purchased,
         ]);
     }
 
