@@ -1,5 +1,9 @@
 /**
- * member-onboarding-tour.js v1.0 (19.07.2026)
+ * member-onboarding-tour.js v1.1 (19.07.2026)
+ *
+ * v1.1: (a) Boot-Loop beendet sich sauber fuer Nicht-Member (Admins),
+ *       (b) Auto-Start wartet aktiv bis das Welcome-Video-Popup geschlossen
+ *           ist (Race: Popup konnte NACH dem Tour-Check aufgehen).
  *
  * Mobile-taugliche Spotlight-Tour fuer neue Member auf /dashboard.
  * Startet automatisch NACH dem Welcome-Video-Popup (#member-welcome-modal)
@@ -93,7 +97,7 @@ function endTour(completed){
 }
 
 function startTour(){
-    if(active || !onDash()) return;
+    if(active || !onDash() || welcomeOpen()) return;
     // Fremde/alte Tour-Overlays entfernen (Desktop-Tour aus member-engagement.js)
     var old=document.getElementById('gl-tour-overlay');
     if(old) old.remove();
@@ -177,6 +181,19 @@ function startTour(){
     show();
 }
 
+// v1.1: startet die Tour sobald das Welcome-Popup zu ist (max ~10 Min warten)
+function startWhenWelcomeClosed(){
+    var tries=0;
+    var t=setInterval(function(){
+        tries++;
+        if(tries>600){ clearInterval(t); return; }
+        if(!onDash()){ clearInterval(t); return; }
+        if(welcomeOpen()) return;
+        clearInterval(t);
+        setTimeout(startTour,800);
+    },1000);
+}
+
 // Manueller Start (Checklist-Task) — immer erlaubt, auch nach lsDone
 window.addEventListener('gl:start-onbtour',function(){
     if(!onDash()){
@@ -189,10 +206,11 @@ window.addEventListener('gl:start-onbtour',function(){
     startTour();
 });
 
-// Auto-Start: einmalig, nachdem Welcome-Popup zu ist + Backend sagt "nicht done"
+// Auto-Start: einmalig, Backend-Check -> dann auf Welcome-Popup-Ende warten
 var bootInt=setInterval(async function(){
     if(autoChecked || lsDone()){ clearInterval(bootInt); return; }
-    if(!isMember() || !onDash() || welcomeOpen()) return;
+    if(typeof State!=='undefined' && State.user && !isMember()){ clearInterval(bootInt); return; } // v1.1: Admins raus
+    if(!isMember() || !onDash()) return;
     if(typeof API==='undefined' || typeof API.get!=='function') return;
     autoChecked=true;
     clearInterval(bootInt);
@@ -201,8 +219,8 @@ var bootInt=setInterval(async function(){
         var t=(r && r.tasks || []).find(function(x){ return x.key==='onboarding_tour'; });
         if(t && t.done){ setLsDone(); return; }
     }catch(e){ return; } // Fehler -> kein Auto-Start, manueller bleibt moeglich
-    if(onDash() && !welcomeOpen()) setTimeout(startTour,1200);
+    startWhenWelcomeClosed();
 },900);
 
-window.__glObtourLoaded='1.0';
+window.__glObtourLoaded='1.1';
 })();
