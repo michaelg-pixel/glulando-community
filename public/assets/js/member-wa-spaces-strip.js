@@ -1,5 +1,8 @@
 /**
- * member-wa-spaces-strip.js v3.0
+ * member-wa-spaces-strip.js v3.1
+ * v3.1: Desktop-Strip scrollt horizontal ohne sichtbaren Scrollbalken. Transparente
+ *       Pfeile links/rechts (nur sichtbar wenn scrollbar). #wa-ct min-width:0 verhindert,
+ *       dass viele Spaces den Feed verbreitern.
  * v3.0: DESKTOP-Support — horizontale Pill-Leiste (Icon + Name) oben im Content-Panel (#wa-ct),
  *       direkt unter .wa-ct-head, ueber dem Feed. Sichtbar bei Community-Feed & Space.
  *       Klick oeffnet Space direkt via WaContent.open (Left-List bleibt unberuehrt).
@@ -56,14 +59,22 @@ function injectCSS(){
   '#'+DBAR+'{display:none!important}',
   '}',
   '@media(min-width:769px){',
+  '#wa-ct{min-width:0}',
   '#'+BAR+'{display:none!important}',
-  '#'+DBAR+'{display:none;background:#fff;border-bottom:1px solid #e9edef;padding:8px 12px;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;flex-shrink:0;max-width:100%}',
-  '#'+DBAR+'.show{display:flex;gap:8px}',
+  '#'+DBAR+'{display:none;position:relative;background:#fff;border-bottom:1px solid #e9edef;flex-shrink:0;min-width:0;max-width:100%;overflow:hidden}',
+  '#'+DBAR+'.show{display:block}',
+  '.wa-sdesk-scroll{display:flex;gap:8px;padding:8px 12px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;-ms-overflow-style:none;scroll-behavior:smooth}',
+  '.wa-sdesk-scroll::-webkit-scrollbar{display:none}',
   '.wa-sdesk-it{flex:0 0 auto;display:flex;align-items:center;gap:7px;padding:7px 14px;border-radius:18px;background:#f0f2f5;cursor:pointer;font-size:13px;color:#54656f;white-space:nowrap;border:1px solid transparent;transition:background .15s,border-color .15s;-webkit-user-select:none;user-select:none}',
   '.wa-sdesk-it:hover{background:#e9edef}',
   '.wa-sdesk-it.active{background:rgba(0,168,132,.1);color:#00a884;border-color:#00a884;font-weight:600}',
   '.wa-sdesk-ic{font-size:16px;line-height:1;display:flex;align-items:center}',
   '.wa-sdesk-ic img{width:20px;height:20px;border-radius:6px;object-fit:cover;display:block}',
+  '.wa-sdesk-arr{position:absolute;top:0;bottom:0;width:36px;display:none;align-items:center;justify-content:center;cursor:pointer;z-index:2;font-size:20px;color:#54656f;border:0;padding:0;background:transparent}',
+  '.wa-sdesk-arr.vis{display:flex}',
+  '.wa-sdesk-arr-r{right:0;background:linear-gradient(to left,#fff 55%,rgba(255,255,255,0))}',
+  '.wa-sdesk-arr-l{left:0;background:linear-gradient(to right,#fff 55%,rgba(255,255,255,0))}',
+  '.wa-sdesk-arr:hover{color:#00a884}',
   '}'
  ].join('');
  document.head.appendChild(s);
@@ -163,7 +174,7 @@ function renderMobile(){
  });
 }
 
-/* ===== Desktop Strip (v3.0) ===== */
+/* ===== Desktop Strip (v3.1) ===== */
 function hookWaContent(){
  if(typeof window.WaContent==='undefined'||!WaContent.open||WaContent.__glStrip) return;
  WaContent.__glStrip=1;
@@ -197,14 +208,21 @@ function deskVisible(){
  if(isMobile()||!onDash()||isSuper()||!CACHE.length) return false;
  return DESK_CTX===null||DESK_CTX==='community'||DESK_CTX==='space';
 }
+function updArr(bar){
+ var sc=bar.querySelector('.wa-sdesk-scroll');if(!sc) return;
+ var l=bar.querySelector('.wa-sdesk-arr-l'),r=bar.querySelector('.wa-sdesk-arr-r');
+ var max=sc.scrollWidth-sc.clientWidth;
+ if(l) l.classList.toggle('vis',sc.scrollLeft>4);
+ if(r) r.classList.toggle('vis',max-sc.scrollLeft>4);
+}
 function renderDesk(){
  var bar=ensureBarDesk();
  if(!bar) return;
  if(!deskVisible()){ bar.classList.remove('show'); LAST_DHASH=''; return; }
  var newHash=buildHash()+'|'+ACTIVE_SID;
- if(newHash===LAST_DHASH && bar.classList.contains('show')) return;
+ if(newHash===LAST_DHASH && bar.classList.contains('show')){ updArr(bar); return; }
  LAST_DHASH=newHash;
- bar.innerHTML=CACHE.map(function(s){
+ var items=CACHE.map(function(s){
   var locked=!s.has_access&&s.access_type!=='free';
   var name=s.name||'Space';
   var ic=s.image_url?'<img src="'+esc(s.image_url)+'" alt="">':decodeIcon(s.icon);
@@ -214,7 +232,11 @@ function renderDesk(){
        +'<span>'+(locked?'\uD83D\uDD12 ':'')+esc(name)+'</span>'
        +'</div>';
  }).join('');
+ bar.innerHTML='<button type="button" class="wa-sdesk-arr wa-sdesk-arr-l" aria-label="Zur\u00fcck">\u2039</button>'
+  +'<div class="wa-sdesk-scroll">'+items+'</div>'
+  +'<button type="button" class="wa-sdesk-arr wa-sdesk-arr-r" aria-label="Weiter">\u203A</button>';
  bar.classList.add('show');
+ var sc=bar.querySelector('.wa-sdesk-scroll');
  bar.querySelectorAll('.wa-sdesk-it').forEach(function(el){
   el.addEventListener('click',function(){
    var sid=el.dataset.sid;if(!sid) return;
@@ -230,6 +252,13 @@ function renderDesk(){
    Router.navigate('/spaces/'+sid);
   });
  });
+ var al=bar.querySelector('.wa-sdesk-arr-l'),ar=bar.querySelector('.wa-sdesk-arr-r');
+ if(sc){
+  if(al) al.addEventListener('click',function(){sc.scrollBy({left:-260,behavior:'smooth'});});
+  if(ar) ar.addEventListener('click',function(){sc.scrollBy({left:260,behavior:'smooth'});});
+  sc.addEventListener('scroll',function(){updArr(bar);});
+ }
+ setTimeout(function(){updArr(bar);},50);
 }
 
 /* ===== Refresh-Loop ===== */
