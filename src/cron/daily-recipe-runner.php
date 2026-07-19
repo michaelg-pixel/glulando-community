@@ -1,10 +1,11 @@
 <?php
 /**
- * glulando.de — Daily Recipe Runner v1.0 (19.07.2026)
- * Standalone-Runner: postet 1x taeglich ein Tagesrezept (Text + Bild) pro
- * Community mit aktiver 'Tagesrezept-Koechin'. Wird aus cron.sh (hourly)
- * NACH run.php aufgerufen — bewusst NICHT in run.php verdrahtet, damit das
- * Feature vollstaendig unabhaengig bleibt und run.php unangetastet ist.
+ * glulando.de — Daily Recipe Runner v1.1
+ * v1.1 (19.07.2026): + DailyRecipeRecapService (Sonntags-Wochenplan).
+ * v1.0 (19.07.2026): Standalone-Runner: postet 1x taeglich ein Tagesrezept
+ * (Text + Bild) pro Community mit aktiver 'Tagesrezept-Koechin'. Wird aus
+ * cron.sh (hourly) NACH run.php aufgerufen — bewusst NICHT in run.php
+ * verdrahtet, damit das Feature vollstaendig unabhaengig bleibt.
  * Aufruf: php8.5 src/cron/daily-recipe-runner.php
  */
 
@@ -33,6 +34,14 @@ try {
     if ($count > 0) echo "  Tagesrezept: {$count} Post(s) erstellt\n";
 } catch (\Throwable $e) {
     echo "  Tagesrezept Error: " . $e->getMessage() . "\n";
+}
+
+// v1.1: Sonntags-Wochenplan (eigenes Zeitfenster + 1x/Woche-Grenze im Service)
+try {
+    $recap = \Glulando\Services\DailyRecipeRecapService::cronRun();
+    if ($recap > 0) echo "  Rezept-Wochenplan: {$recap} Post(s) erstellt\n";
+} catch (\Throwable $e) {
+    echo "  Rezept-Wochenplan Error: " . $e->getMessage() . "\n";
 } finally {
     flock($fp, LOCK_UN);
     fclose($fp);
