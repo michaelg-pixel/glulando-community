@@ -1,17 +1,19 @@
 <?php
 /**
- * glulando.de — DailyRecipePostService v1.0 (19.07.2026)
- * Postet 1x taeglich ein Tagesrezept (Text + KI-Bild) als eigener KI-Experte.
- * Vollstaendig UNABHAENGIG vom Community-AutoPost (eigener Metadata-Type,
- * eigene Tagesgrenze, eigener Autor).
+ * glulando.de — DailyRecipePostService v1.1
+ * v1.1 (19.07.2026): + Strikt parsebares Format (Frontend-Portionsrechner
+ *      community-recipe-widget-patch.js parst Zutaten/kcal aus dem Text —
+ *      kein Backend-Endpoint noetig). Zutaten-Mengen muessen als Ziffern
+ *      beginnen ("200 g ...", "1 EL ...", "0,5 TL ..."). + Reaktions-Lernen:
+ *      Mahlzeit-Typ wird per Like-Durchschnitt der letzten 28 Tage gewichtet
+ *      gewaehlt (statt rein zufaellig) und in metadata.meal gespeichert.
+ * v1.0 (19.07.2026): Initial — 1x taeglich Tagesrezept (Text + KI-Bild) als
+ *      eigener KI-Experte, vollstaendig unabhaengig vom Community-AutoPost.
  *
  * Aktivierung pro Community: Existenz eines aktiven fake_community_member
- * mit specialty 'Tagesrezept-Koechin'/'Tagesrezept-Köchin'. Kein Config-Flag
- * noetig -> Feature ist rein additiv und fuer alle anderen Webapps inaktiv.
- *
+ * mit specialty 'Tagesrezept-Koechin'/'Tagesrezept-Köchin'.
  * Zeitfenster: erster Hourly-Lauf zwischen 10:00 und 13:59.
- * Bild: ImageService-Fallback-Chain (fal -> OpenAI -> Gemini), fail-silent —
- * ohne Bild wird der Post trotzdem (nur Text) veroeffentlicht.
+ * Bild: ImageService-Fallback-Chain (fal -> OpenAI -> Gemini), fail-silent.
  */
 
 namespace Glulando\Services;
@@ -22,6 +24,7 @@ class DailyRecipePostService
 {
     private const PUBLIC_ROOT = '/home/glulando/htdocs/glulando.de/public';
     private const META_TYPE   = 'daily_recipe';
+    private const MEALS       = ['Frühstück', 'Mittagessen', 'Abendessen', 'Snack'];
 
     /** Einstieg fuer den Cron (hourly). Gibt Anzahl erstellter Posts zurueck. */
     public static function cronRun(): int
@@ -64,7 +67,8 @@ class DailyRecipePostService
         );
         if ($exists) return false;
 
-        $recipe = self::generateRecipe($wid, $expert);
+        $meal   = self::pickMeal($db, $wid);
+        $recipe = self::generateRecipe($wid, $expert, $meal);
         if (!$recipe) return false;
 
         $media = self::generateImage($wid, $recipe['title']);
@@ -72,7 +76,8 @@ class DailyRecipePostService
         $userId = self::ownerUserId($db, $wid);
         if (!$userId) return false;
 
-        $meta = json_encode(['type' => self::META_TYPE], JSON_UNESCAPED_UNICODE);
+        // v1.1: meal fuer Reaktions-Lernen mitspeichern.
+        $meta = json_encode(['type' => self::META_TYPE, 'meal' => $meal], JSON_UNESCAPED_UNICODE);
         $db->insert(
             "INSERT INTO posts (webapp_id, user_id, content, media_url, media_type,
                 likes_count, comments_count, is_pinned, is_ai_generated,
@@ -88,21 +93,59 @@ class DailyRecipePostService
         return true;
     }
 
-    /** KI-Text: einfaches, kalorienbewusstes Tagesrezept. */
-    private static function generateRecipe(int $wid, object $expert): ?array
+    /**
+     * v1.1: Reaktions-Lernen — Mahlzeit-Typ gewichtet nach Like-Durchschnitt
+     * der letzten 28 Tage waehlen. Ohne Historie: gleichverteilt zufaellig.
+     * Basisgewicht 1 pro Typ, damit kein Typ komplett verschwindet.
+     */
+    private static function pickMeal(Database $db, int $wid): string
+    {
+        $weights = array_fill_keys(self::MEALS, 1.0);
+        try {
+            $rows = $db->query(
+                "SELECT metadata, likes_count FROM posts
+                 WHERE webapp_id = ? AND is_ai_generated = 1
+                   AND created_at >= DATE_SUB(NOW(), INTERVAL 28 DAY)
+                   AND metadata LIKE '%\"type\":\"" . self::META_TYPE . "\"%'",
+                [$wid]
+            );
+            $sum = []; $n = [];
+            foreach ($rows as $r) {
+                $m = json_decode((string)$r->metadata, true);
+                $meal = $m['meal'] ?? null;
+                if (!$meal || !in_array($meal, self::MEALS, true)) continue;
+                $sum[$meal] = ($sum[$meal] ?? 0) + (int)$r->likes_count;
+                $n[$meal]   = ($n[$meal] ?? 0) + 1;
+            }
+            foreach ($sum as $meal => $s) {
+                $weights[$meal] = 1.0 + ($s / max(1, $n[$meal]));
+            }
+        } catch (\Throwable $e) { /* fail-silent -> Gleichverteilung */ }
+
+        $total = array_sum($weights);
+        $rnd = mt_rand() / mt_getrandmax() * $total;
+        foreach ($weights as $meal => $w) {
+            $rnd -= $w;
+            if ($rnd <= 0) return $meal;
+        }
+        return self::MEALS[0];
+    }
+
+    /** KI-Text: einfaches, kalorienbewusstes Tagesrezept (parsebares Format). */
+    private static function generateRecipe(int $wid, object $expert, string $meal): ?array
     {
         $niche = trim((string)($expert->niche ?? '')) ?: 'Abnehmen';
         $name  = $expert->display_name;
-        $meal  = ['Frühstück', 'Mittagessen', 'Abendessen', 'Snack'][random_int(0, 3)];
 
         $sys  = "Du bist {$name}, Rezept-Expertin in einer Community zum Thema \"{$niche}\".";
         $sys .= "\nSchreibe das TAGESREZEPT von heute ({$meal}) auf Deutsch: kalorienbewusst, alltagstauglich, max. 8 guenstige Zutaten aus dem normalen Supermarkt.";
-        $sys .= "\n\nFORMAT (PFLICHT):";
+        $sys .= "\n\nFORMAT (PFLICHT, EXAKT einhalten):";
         $sys .= "\nZeile 1: 'Tagesrezept: ' + appetitlicher Gerichtname (max. 60 Zeichen), danach Leerzeile.";
         $sys .= "\nDann 1-2 Saetze warum das Gericht beim Abnehmen hilft, danach Leerzeile.";
-        $sys .= "\nDann 'Zutaten (fuer 2 Portionen):' + Zutatenliste, jede Zutat auf eigener Zeile mit '- ' und Mengenangabe, danach Leerzeile.";
+        $sys .= "\nDann EXAKT die Zeile 'Zutaten (für 2 Portionen):' gefolgt von der Zutatenliste: jede Zutat auf eigener Zeile, beginnend mit '- ' + Menge + Einheit + Zutat.";
+        $sys .= "\nWICHTIG: Jede Menge MUSS mit einer Zahl beginnen (z.B. '- 200 g Magerquark', '- 1 EL Olivenöl', '- 0,5 TL Salz', '- 2 Eier'). KEINE Angaben wie 'etwas', 'eine Prise', 'nach Geschmack' — stattdessen konkrete Zahl (z.B. '- 1 Prise Pfeffer'). Danach Leerzeile.";
         $sys .= "\nDann 'So geht's:' + 3-5 nummerierte kurze Schritte (1. 2. 3.), danach Leerzeile.";
-        $sys .= "\nDann 'Ca. XXX kcal pro Portion' (realistische Schaetzung), danach Leerzeile.";
+        $sys .= "\nDann EXAKT das Format 'Ca. XXX kcal pro Portion' mit realistischer Zahl, danach Leerzeile.";
         $sys .= "\nAbschluss: 1 kurze Frage an die Community.";
         $sys .= "\n\nREGELN: 700-1200 Zeichen. Max 2 Emojis. Duzen. Keine Markdown-Sterne, keine Links, keine Produktnennungen.";
 
@@ -162,7 +205,7 @@ class DailyRecipePostService
     }
 
     /** Technischer Post-Owner (FK) — identische Logik wie AutoPost v8.5. */
-    private static function ownerUserId(Database $db, int $wid): int
+    public static function ownerUserId(Database $db, int $wid): int
     {
         $row = $db->queryOne(
             "SELECT t.owner_user_id AS id FROM webapps w
