@@ -1,5 +1,6 @@
 /**
- * glulando — Community Earnings Disclaimer v1.5
+ * glulando — Community Earnings Disclaimer v1.6
+ * v1.6: + Gesundheits-Hinweis (Tipps ersetzen keine aerztliche Beratung)
  * v1.5: Touch-Target Close-Button 24x24 -> 32x32 (Mobile UX)
  *       Padding-right 32 -> 40 fuer ausreichend Sicherheitsabstand
  * v1.4: + Schliessen-Kreuz oben rechts (Session-Dismiss)
@@ -120,8 +121,10 @@
             'unserer KI-Experten und des KI-Coaches dienen ausschlie\u00dflich zu Informations- ' +
             'und Bildungszwecken. Sie stellen <strong>keine Garantie f\u00fcr Einkommen, ' +
             'Erfolg oder bestimmte Ergebnisse</strong> dar. Individuelle Resultate h\u00e4ngen ' +
-            'von Umsetzung, Markt und weiteren Faktoren ab. Keine Anlage-, Steuer- oder ' +
-            'Rechtsberatung.</span>' +
+            'von Umsetzung, Markt und weiteren Faktoren ab. Gesundheits-, Ern\u00e4hrungs- ' +
+            'und Fitness-Tipps ersetzen <strong>keine \u00e4rztliche Beratung, Diagnose oder ' +
+            'Behandlung</strong> \u2013 bei Beschwerden bitte \u00e4rztlichen Rat einholen. ' +
+            'Keine medizinische, Anlage-, Steuer- oder Rechtsberatung.</span>' +
             '<button type="button" class="ed-close" aria-label="Hinweis ausblenden" title="Ausblenden">\u00d7</button>';
         var btn = d.querySelector('.ed-close');
         if (btn) {
