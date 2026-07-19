@@ -1,21 +1,21 @@
 /**
- * member-wa-spaces-strip.js v2.2
+ * member-wa-spaces-strip.js v3.0
+ * v3.0: DESKTOP-Support — horizontale Pill-Leiste (Icon + Name) oben im Content-Panel (#wa-ct),
+ *       direkt unter .wa-ct-head, ueber dem Feed. Sichtbar bei Community-Feed & Space.
+ *       Klick oeffnet Space direkt via WaContent.open (Left-List bleibt unberuehrt).
+ *       Mobile-Verhalten (Strip im .wa-list) unveraendert.
  * v2.2: getWid() nimmt die in der Liste MARKIERTE Community (sonst erste joined, sonst gl_last_community).
- *       So zeigt der Strip immer Spaces — auch ohne vorher eine Community geoeffnet zu haben.
- * v2.1: decodeIcon mappt Lucide-Namen ("BookMarked","book"...) auf Emojis (Fix "kMar"-Anzeige). Fallback 📁.
- * v2.0: Strip OBEN im .wa-list verankert (zwischen Filter + Items) statt fixed unten.
- * v1.1: Hash-Check, Click-Retry-Loop, Resize-Refresh
- * Mobile-only: Horizontale Spaces-Bar. Tap = Section 'channels' + Item-Click.
- * Sichtbar nur auf /dashboard, wenn Spaces vorhanden und kein Chat/Space-Feed offen.
+ * v2.1: decodeIcon mappt Lucide-Namen auf Emojis. Fallback 📁.
+ * v2.0: Strip OBEN im .wa-list verankert (zwischen Filter + Items).
  */
 (function(){
 'use strict';
 if(typeof API==='undefined'||typeof Router==='undefined') return;
 
-var BAR='wa-spaces-strip', POLL=1500, COOL=20000;
-var TS=0, CACHE=[], LAST_W=null, LAST_HASH='';
+var BAR='wa-spaces-strip', DBAR='wa-spaces-strip-desk', POLL=1500, COOL=20000;
+var TS=0, CACHE=[], LAST_W=null, LAST_HASH='', LAST_DHASH='';
+var DESK_CTX=null, ACTIVE_SID=null;
 
-/* Lucide-Icon-Namen → Emoji (Spaces speichern teils Lucide-Namen statt Emojis) */
 var LUCIDE={
  MessageCircle:'\uD83D\uDCAC',Megaphone:'\uD83D\uDCE2',Calendar:'\uD83D\uDCC5',
  GraduationCap:'\uD83C\uDF93',HelpCircle:'\u2753',BarChart3:'\uD83D\uDCCA',
@@ -26,7 +26,6 @@ var LUCIDE={
 
 function isMobile(){return window.innerWidth<=768;}
 function onDash(){return location.pathname==='/dashboard';}
-/* Webapp-Kontext: markierte Community in der Liste > erste joined > zuletzt geoeffnete */
 function getWid(){
  try{
   var act=document.querySelector('#wa-items .wa-it.active[data-id^="com-"]')
@@ -54,13 +53,52 @@ function injectCSS(){
   '.wa-strip-it.active .wa-strip-av{border-color:#00a884}',
   '.wa-strip-nm{font-size:11px;color:#54656f;text-align:center;width:62px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.2}',
   '.wa-strip-it.active .wa-strip-nm{color:#00a884;font-weight:600}',
+  '#'+DBAR+'{display:none!important}',
   '}',
-  '@media(min-width:769px){#'+BAR+'{display:none!important}}'
+  '@media(min-width:769px){',
+  '#'+BAR+'{display:none!important}',
+  '#'+DBAR+'{display:none;background:#fff;border-bottom:1px solid #e9edef;padding:8px 12px;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;flex-shrink:0;max-width:100%}',
+  '#'+DBAR+'.show{display:flex;gap:8px}',
+  '.wa-sdesk-it{flex:0 0 auto;display:flex;align-items:center;gap:7px;padding:7px 14px;border-radius:18px;background:#f0f2f5;cursor:pointer;font-size:13px;color:#54656f;white-space:nowrap;border:1px solid transparent;transition:background .15s,border-color .15s;-webkit-user-select:none;user-select:none}',
+  '.wa-sdesk-it:hover{background:#e9edef}',
+  '.wa-sdesk-it.active{background:rgba(0,168,132,.1);color:#00a884;border-color:#00a884;font-weight:600}',
+  '.wa-sdesk-ic{font-size:16px;line-height:1;display:flex;align-items:center}',
+  '.wa-sdesk-ic img{width:20px;height:20px;border-radius:6px;object-fit:cover;display:block}',
+  '}'
  ].join('');
  document.head.appendChild(s);
 }
 
-/* Strip OBEN im List-Panel verankern: in .wa-list, direkt vor #wa-items. */
+/* ===== Helpers ===== */
+function esc(s){
+ if(s==null) return '';
+ return String(s).replace(/[&<>"']/g,function(c){
+  return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+ });
+}
+function decodeIcon(s){
+ s=String(s==null?'':s).trim();
+ if(!s) return '\uD83D\uDCAC';
+ if(LUCIDE[s]) return LUCIDE[s];
+ if(s.charAt(0)==='&'){var d=document.createElement('div');d.innerHTML=s;return d.textContent||'\uD83D\uDCC1';}
+ if(/^[A-Za-z][A-Za-z0-9 _-]*$/.test(s)) return '\uD83D\uDCC1';
+ return s;
+}
+
+async function fetchSpaces(force){
+ var now=Date.now(),wid=getWid();
+ if(wid!==LAST_W){TS=0;LAST_W=wid;LAST_HASH='';LAST_DHASH='';}
+ if(!force && now-TS<COOL && CACHE.length) return CACHE;
+ TS=now;
+ try{
+  var url=wid?'/spaces?webapp_id='+wid:'/spaces';
+  var r=await API.get(url);
+  CACHE=(r&&r.spaces)?r.spaces:[];
+ }catch(e){CACHE=[];}
+ return CACHE;
+}
+
+/* ===== Mobile Strip (unveraendert) ===== */
 function ensureBar(){
  var b=document.getElementById(BAR);
  var list=document.querySelector('.wa-list');
@@ -74,41 +112,7 @@ function ensureBar(){
  list.insertBefore(b,items);
  return b;
 }
-
-async function fetchSpaces(force){
- var now=Date.now(),wid=getWid();
- if(wid!==LAST_W){TS=0;LAST_W=wid;LAST_HASH='';}
- if(!force && now-TS<COOL && CACHE.length) return CACHE;
- TS=now;
- try{
-  var url=wid?'/spaces?webapp_id='+wid:'/spaces';
-  var r=await API.get(url);
-  CACHE=(r&&r.spaces)?r.spaces:[];
- }catch(e){CACHE=[];}
- return CACHE;
-}
-
-function esc(s){
- if(s==null) return '';
- return String(s).replace(/[&<>"']/g,function(c){
-  return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
- });
-}
-function decodeIcon(s){
- s=String(s==null?'':s).trim();
- if(!s) return '\uD83D\uDCAC';
- if(LUCIDE[s]) return LUCIDE[s];
- /* HTML-Entity (z.B. &#128172;) dekodieren */
- if(s.charAt(0)==='&'){var d=document.createElement('div');d.innerHTML=s;return d.textContent||'\uD83D\uDCC1';}
- /* reiner ASCII-Wortname (unbekanntes Lucide-Icon) → Fallback statt kaputter Text */
- if(/^[A-Za-z][A-Za-z0-9 _-]*$/.test(s)) return '\uD83D\uDCC1';
- return s; /* echtes Emoji */
-}
-
-function hide(bar){
- if(bar) bar.classList.remove('show');
- LAST_HASH='';
-}
+function hide(bar){ if(bar) bar.classList.remove('show'); LAST_HASH=''; }
 
 function buildHash(){
  var path=location.pathname;
@@ -134,23 +138,18 @@ function gotoSpace(sid){
  Router.navigate('/spaces/'+sid);
 }
 
-function render(){
+function renderMobile(){
  var bar=ensureBar();
  if(!bar) return;
- if(!isMobile()||!onDash()||ctOpen()||isSuper()||!CACHE.length){
-  hide(bar);return;
- }
+ if(!isMobile()||!onDash()||ctOpen()||isSuper()||!CACHE.length){ hide(bar);return; }
  var newHash=buildHash();
  if(newHash===LAST_HASH && bar.classList.contains('show')) return;
  LAST_HASH=newHash;
-
  var path=location.pathname;
- var html=CACHE.map(function(s){
+ bar.innerHTML=CACHE.map(function(s){
   var locked=!s.has_access&&s.access_type!=='free';
   var name=s.name||'Space';
-  var ic=s.image_url
-   ?'<img src="'+esc(s.image_url)+'" alt="">'
-   :decodeIcon(s.icon);
+  var ic=s.image_url?'<img src="'+esc(s.image_url)+'" alt="">':decodeIcon(s.icon);
   var col=s.color||'#6366F1';
   var act=path==='/spaces/'+s.id?' active':'';
   return '<div class="wa-strip-it'+act+'" data-sid="'+s.id+'" title="'+esc(name)+'">'
@@ -158,20 +157,92 @@ function render(){
        +'<div class="wa-strip-nm">'+(locked?'\uD83D\uDD12 ':'')+esc(name)+'</div>'
        +'</div>';
  }).join('');
- bar.innerHTML=html;
  bar.classList.add('show');
  bar.querySelectorAll('.wa-strip-it').forEach(function(el){
+  el.addEventListener('click',function(){ var sid=el.dataset.sid;if(sid) gotoSpace(sid); });
+ });
+}
+
+/* ===== Desktop Strip (v3.0) ===== */
+function hookWaContent(){
+ if(typeof window.WaContent==='undefined'||!WaContent.open||WaContent.__glStrip) return;
+ WaContent.__glStrip=1;
+ var o=WaContent.open;
+ WaContent.open=function(item){
+  DESK_CTX=item&&item.type?item.type:null;
+  if(DESK_CTX!=='space') ACTIVE_SID=null;
+  var r=o.apply(this,arguments);
+  LAST_DHASH='';
+  setTimeout(renderDesk,60);
+  return r;
+ };
+ if(WaContent.openCoach){
+  var oc=WaContent.openCoach;
+  WaContent.openCoach=function(){DESK_CTX='coach';ACTIVE_SID=null;var r=oc.apply(this,arguments);setTimeout(renderDesk,60);return r;};
+ }
+}
+function ensureBarDesk(){
+ var ct=document.getElementById('wa-ct');
+ var b=document.getElementById(DBAR);
+ if(!ct){ if(b) b.remove(); return null; }
+ var head=ct.querySelector('.wa-ct-head');
+ if(!head){ if(b) b.remove(); return null; }
+ if(b&&b.parentNode===ct&&b.previousElementSibling===head) return b;
+ if(b) b.remove();
+ b=document.createElement('div');b.id=DBAR;
+ head.insertAdjacentElement('afterend',b);
+ return b;
+}
+function deskVisible(){
+ if(isMobile()||!onDash()||isSuper()||!CACHE.length) return false;
+ return DESK_CTX===null||DESK_CTX==='community'||DESK_CTX==='space';
+}
+function renderDesk(){
+ var bar=ensureBarDesk();
+ if(!bar) return;
+ if(!deskVisible()){ bar.classList.remove('show'); LAST_DHASH=''; return; }
+ var newHash=buildHash()+'|'+ACTIVE_SID;
+ if(newHash===LAST_DHASH && bar.classList.contains('show')) return;
+ LAST_DHASH=newHash;
+ bar.innerHTML=CACHE.map(function(s){
+  var locked=!s.has_access&&s.access_type!=='free';
+  var name=s.name||'Space';
+  var ic=s.image_url?'<img src="'+esc(s.image_url)+'" alt="">':decodeIcon(s.icon);
+  var act=String(s.id)===String(ACTIVE_SID)?' active':'';
+  return '<div class="wa-sdesk-it'+act+'" data-sid="'+s.id+'" title="'+esc(name)+'">'
+       +'<span class="wa-sdesk-ic">'+ic+'</span>'
+       +'<span>'+(locked?'\uD83D\uDD12 ':'')+esc(name)+'</span>'
+       +'</div>';
+ }).join('');
+ bar.classList.add('show');
+ bar.querySelectorAll('.wa-sdesk-it').forEach(function(el){
   el.addEventListener('click',function(){
    var sid=el.dataset.sid;if(!sid) return;
-   gotoSpace(sid);
+   var s=CACHE.find(function(x){return String(x.id)===String(sid);});
+   if(!s){ Router.navigate('/spaces/'+sid); return; }
+   ACTIVE_SID=sid;
+   try{
+    if(typeof window.WaContent!=='undefined'&&WaContent.open){
+     WaContent.open({id:'sp-'+s.id,type:'space',name:s.name||'Space',ico:'\uD83C\uDF10',raw:s});
+     return;
+    }
+   }catch(e){}
+   Router.navigate('/spaces/'+sid);
   });
  });
 }
 
+/* ===== Refresh-Loop ===== */
 async function refresh(force){
- if(!isMobile()||!onDash()||isSuper()){ hide(document.getElementById(BAR)); return; }
+ if(!onDash()||isSuper()){
+  hide(document.getElementById(BAR));
+  var d=document.getElementById(DBAR);if(d){d.classList.remove('show');LAST_DHASH='';}
+  return;
+ }
+ hookWaContent();
  await fetchSpaces(force);
- render();
+ renderMobile();
+ renderDesk();
 }
 
 injectCSS();
@@ -189,6 +260,6 @@ window.addEventListener('resize',function(){
  _rsT=setTimeout(function(){ refresh(false); },200);
 });
 
-window.refreshSpacesStrip=function(){LAST_HASH='';refresh(true);};
+window.refreshSpacesStrip=function(){LAST_HASH='';LAST_DHASH='';refresh(true);};
 
 })();
