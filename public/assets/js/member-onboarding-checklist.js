@@ -1,5 +1,8 @@
 /**
- * member-onboarding-checklist.js v1.0 (19.07.2026)
+ * member-onboarding-checklist.js v1.1 (19.07.2026)
+ *
+ * v1.1: Render-Hash — Card wird nur neu gerendert wenn sich der Task-Status
+ *       aendert. Vorher: innerHTML-Reset bei jedem Tick (Flackern moeglich).
  *
  * "Erste Schritte"-Card fuer neue Member auf /dashboard (WA-Layout).
  * Wird in .wa-list zwischen Spaces-Strip (#wa-spaces-strip) und #wa-items
@@ -17,7 +20,7 @@
 if(typeof API==='undefined') return;
 
 var CARD_ID='gl-obcl-card', LS_KEY='gl_obcl_dismissed', COOL=15000;
-var lastFetch=0, cache=null, allDone=false;
+var lastFetch=0, cache=null, allDone=false, lastHash='';
 
 function isMember(){
     return typeof State!=='undefined' && State.user &&
@@ -74,7 +77,7 @@ async function fetchStatus(force){
 
 function removeCard(){
     var c=document.getElementById(CARD_ID);
-    if(c) c.remove();
+    if(c){ c.remove(); lastHash=''; }
 }
 
 function handleTask(t){
@@ -95,12 +98,17 @@ function render(data){
     var tasks=data.tasks||[];
     if(!tasks.length || data.all_done){ removeCard(); return; }
 
+    // v1.1: nur rendern wenn Status sich geaendert hat ODER Card fehlt
+    var hash=tasks.map(function(t){return t.key+':'+(t.done?1:0)+':'+t.points;}).join(',');
+    var card=document.getElementById(CARD_ID);
+    if(card && hash===lastHash) return;
+    lastHash=hash;
+
     var doneCount=tasks.filter(function(t){return t.done;}).length;
     var pct=Math.round(doneCount/tasks.length*100);
     var openPts=tasks.filter(function(t){return !t.done;})
         .reduce(function(a,t){return a+(parseInt(t.points,10)||0);},0);
 
-    var card=document.getElementById(CARD_ID);
     var html=
         '<div class="gl-obcl-head">'+
         '<div class="gl-obcl-title">\uD83D\uDE80 Erste Schritte'+
@@ -160,5 +168,5 @@ window.addEventListener('gulu:points-changed',function(){
     setTimeout(function(){ tick(true); },500);
 });
 
-window.__glObclLoaded='1.0';
+window.__glObclLoaded='1.1';
 })();
