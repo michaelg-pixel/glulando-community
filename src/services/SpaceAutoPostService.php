@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — Space Auto-Post Service v2.1
+ * glulando.de — Space Auto-Post Service v2.2
+ * v2.2 (2026-07-19): + KI-Bilder fuer Experten-Posts via FakeMemberImageService
+ *      (bestehende Pipeline: Tenant-Toggle fake_members_ai_images, 25%-Quote,
+ *      Topic-Match, Credit-Check, fal.ai Flux). Nur bei fake_member_id (Experte),
+ *      NICHT beim Coach. Fail-silent: scheitert die Bildgenerierung, wird der
+ *      Post ohne Bild veroeffentlicht. pickPersona liefert dafuer zusaetzlich
+ *      persona_type + country aus fake_community_members.
  * v2.1 (2026-07-18): Coach-Persona setzt jetzt display_name_override auf den
  *      eingestellten KI-Coach-Namen (CommunityDisplayNameHelper ->
  *      webapp_ai_settings.agent_name). Bisher war display_name_override im
@@ -141,15 +147,40 @@ class SpaceAutoPostService
         $displayName  = $persona['display_name']  ?? null;
         $avatarUrl    = $persona['avatar_url']    ?? null;
 
+        // v2.2: KI-Bild fuer Experten-Posts — bestehende FakeMemberImageService-
+        // Pipeline (Toggle, Quote, Topic-Match, Credits alles darin). Nur bei
+        // Experten (fake_member_id), nie beim Coach. Fail-silent.
+        $mediaUrl  = null;
+        $mediaType = 'none';
+        if ($fakeMemberId) {
+            try {
+                $memberObj = (object)[
+                    'display_name' => $displayName,
+                    'persona_type' => $persona['persona_type'] ?? 'expert',
+                    'country'      => $persona['country'] ?? 'DE',
+                ];
+                $img = (new FakeMemberImageService())->maybeGenerateImage(
+                    (int)$cfg->webapp_id, $content, $memberObj
+                );
+                if (!empty($img['media_url'])) {
+                    $mediaUrl  = $img['media_url'];
+                    $mediaType = $img['media_type'] ?? 'image';
+                }
+            } catch (\Throwable $e) {
+                error_log("[SpaceAutoPost] image: " . $e->getMessage());
+            }
+        }
+
         $postId = $this->db->insert(
             "INSERT INTO posts
                 (webapp_id, user_id, content, space_id, media_url, media_type,
                  likes_count, comments_count, is_pinned, is_ai_generated,
                  fake_member_id, display_name_override, avatar_url_override,
                  created_at, last_activity_at)
-             VALUES (?, ?, ?, ?, NULL, 'none', 0, 0, 0, 1, ?, ?, ?, NOW(), NOW())",
+             VALUES (?, ?, ?, ?, ?, ?, 0, 0, 0, 1, ?, ?, ?, NOW(), NOW())",
             [
                 (int)$cfg->webapp_id, $adminId, $content, (int)$cfg->space_id,
+                $mediaUrl, $mediaType,
                 $fakeMemberId, $displayName, $avatarUrl,
             ]
         );
@@ -213,8 +244,10 @@ class SpaceAutoPostService
         };
 
         if ($useExpert) {
+            // v2.2: + persona_type, country (fuer FakeMemberImageService)
             $expert = $this->db->queryOne(
-                "SELECT id, display_name, avatar_url, specialty, expertise_prompt, writing_style
+                "SELECT id, display_name, avatar_url, specialty, expertise_prompt, writing_style,
+                        persona_type, country
                  FROM fake_community_members
                  WHERE webapp_id = ? AND is_active = 1 AND specialty IS NOT NULL
                  ORDER BY RAND() LIMIT 1",
@@ -228,6 +261,8 @@ class SpaceAutoPostService
                     'specialty'      => $expert->specialty,
                     'extra_prompt'   => trim(($expert->expertise_prompt ?? '') . "\n" . ($expert->writing_style ?? '')),
                     'role_label'     => 'Experte',
+                    'persona_type'   => $expert->persona_type ?? 'expert',
+                    'country'        => $expert->country ?? 'DE',
                 ];
             }
         }
