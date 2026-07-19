@@ -1,6 +1,9 @@
 /**
- * community-recipe-widget-patch.js v1.0 (19.07.2026)
- * Portionsrechner fuer Tagesrezept-Posts (DailyRecipePostService).
+ * community-recipe-widget-patch.js v1.1 (19.07.2026)
+ * v1.1: MutationObserver entfernt (Projekt-Regel: kein MO auf document.body
+ *       mit subtree:true in Patch-Dateien — CPU-Freeze-Gefahr). Der 3s-
+ *       Interval-Scan mit WeakSet-Guard uebernimmt nachgeladene Cards.
+ * v1.0: Portionsrechner fuer Tagesrezept-Posts (DailyRecipePostService).
  * Rein client-seitig: parst das feste Rezept-Format aus dem Post-Text
  * ("Zutaten (für X Portionen):" + "- <Zahl> ..."-Zeilen + "Ca. XXX kcal
  * pro Portion") — KEIN Backend-Endpoint, funktioniert auch rueckwirkend.
@@ -33,7 +36,7 @@ css.textContent =
  '@media(max-width:480px){.gl-recipe-box{margin:8px 8px;padding:10px}}';
 document.head.appendChild(css);
 
-console.log('[gl-recipe] v1.0 loaded');
+console.log('[gl-recipe] v1.1 loaded');
 
 var _done = new WeakSet();
 
@@ -73,6 +76,8 @@ function parseRecipe(text){
     return { base: base, ingredients: ings, kcal: kcal };
 }
 
+function escHtml(s){ return String(s).replace(/[<>&"]/g, function(c){ return {'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[c]; }); }
+
 function render(card, recipe){
     var box = document.createElement('div');
     box.className = 'gl-recipe-box';
@@ -110,8 +115,6 @@ function render(card, recipe){
         if (recipe.kcal) html += '<div class="gl-recipe-kcal">Gesamt ca. '+Math.round(recipe.kcal * portions)+' kcal ('+recipe.kcal+' kcal pro Portion)</div>';
         listEl.innerHTML = html;
     }
-
-    function escHtml(s){ return String(s).replace(/[<>&"]/g, function(c){ return {'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[c]; }); }
 
     box.querySelectorAll('.gl-recipe-btn').forEach(function(b){
         b.addEventListener('click', function(){
@@ -165,32 +168,14 @@ function scan(){
     });
 }
 
+/* v1.1: Kein MutationObserver (Projekt-Regel). Interval-Scan ist durch das
+   WeakSet-Guard billig: bereits geprueften Cards kostet der Lauf nichts. */
 setTimeout(scan, 800);
 setTimeout(scan, 2000);
 setInterval(scan, 3000);
 
-(function mountMO(){
-    if (typeof MutationObserver === 'undefined') return;
-    if (!document.body) { setTimeout(mountMO, 150); return; }
-    var scheduled = false;
-    var mo = new MutationObserver(function(muts){
-        if (scheduled) return;
-        for (var i = 0; i < muts.length; i++) {
-            var nodes = muts[i].addedNodes;
-            for (var j = 0; j < nodes.length; j++) {
-                var n = nodes[j];
-                if (n.nodeType !== 1) continue;
-                if ((n.matches && n.matches('[data-post-id]')) ||
-                    (n.querySelector && n.querySelector('[data-post-id]'))) {
-                    scheduled = true;
-                    setTimeout(function(){ scheduled = false; scan(); }, 150);
-                    return;
-                }
-            }
-        }
-    });
-    mo.observe(document.body, { childList: true, subtree: true });
-})();
+/* SPA-Routenwechsel: neue Cards werden vom Interval-Scan erfasst; WeakSet
+   referenziert entfernte Nodes nicht weiter (GC-sicher). */
 
-console.log('[gl-recipe] v1.0 ready');
+console.log('[gl-recipe] v1.1 ready');
 })();
