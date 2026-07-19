@@ -8,6 +8,11 @@
  *                     Neu: oEmbed-API holt ECHTEN Titel+Uploader → Gemini-Output
  *                     wird gegen diese Wahrheit validiert. Bei Mismatch → Fehler
  *                     statt gefaelschtes Transkript im RAG.
+ * BUGFIX 19.07.2026:  Lange Videos sprengten 1M-Token-Limit (HTTP 400).
+ *                     Neu: video_metadata.fps=0.2 + MEDIA_RESOLUTION_LOW
+ *                     (~40 Tokens/Sek statt ~300 → Videos bis ~6h moeglich).
+ *                     Opt-out/Token-Limit werfen jetzt hilfreiche Meldung
+ *                     mit Manuell-Import-Hinweis.
  */
 
 namespace Glulando\Services;
@@ -69,6 +74,10 @@ class GeminiYouTubeHelper
             } catch (\RuntimeException $e) {
                 $lastError = $e->getMessage();
                 error_log("GeminiYouTubeHelper: '{$model}' fehl: {$lastError}");
+                // Opt-out & Token-Limit: bei allen Modellen identisch → sofort mit Hinweis abbrechen
+                if (str_contains($lastError, 'Opt-out-Signal') || self::isTokenLimitError($lastError)) {
+                    throw new \RuntimeException(self::noCaptionsMessage($meta) . " ({$lastError})");
+                }
                 if (!self::isTransientError($lastError) && !str_contains($lastError, 'halluziniert')) {
                     throw $e;
                 }
@@ -87,10 +96,17 @@ class GeminiYouTubeHelper
 
     private static function noCaptionsMessage(array $meta): string
     {
-        return "Video '{$meta['title']}' hat keine verfuegbaren Untertitel. "
+        return "Video '{$meta['title']}' konnte nicht automatisch transkribiert werden. "
              . "Bitte Transkript manuell im RAG als 'Text' importieren "
              . "(z.B. via YouTube Studio → Untertitel exportieren, oder "
              . "Audiospur herunterladen + Whisper-Transkription).";
+    }
+
+    private static function isTokenLimitError(string $msg): bool
+    {
+        $lower = strtolower($msg);
+        return str_contains($lower, 'exceeds the maximum number of tokens')
+            || str_contains($lower, 'input token count exceeds');
     }
 
     private static function isTransientError(string $msg): bool
@@ -248,11 +264,21 @@ class GeminiYouTubeHelper
         $payload = [
             'contents' => [[
                 'parts' => [
-                    ['file_data' => ['file_uri' => $videoUrl]],
+                    [
+                        // fps=0.2: Nur 1 Frame alle 5 Sek — Transkription braucht primaer Audio.
+                        // Zusammen mit MEDIA_RESOLUTION_LOW: ~40 Tokens/Sek statt ~300
+                        // → Videos bis ~6h passen ins 1M-Token-Limit.
+                        'file_data'      => ['file_uri' => $videoUrl],
+                        'video_metadata' => ['fps' => 0.2],
+                    ],
                     ['text' => $prompt],
                 ],
             ]],
-            'generationConfig' => ['temperature' => 0.1, 'maxOutputTokens' => 8192],
+            'generationConfig' => [
+                'temperature'     => 0.1,
+                'maxOutputTokens' => 8192,
+                'mediaResolution' => 'MEDIA_RESOLUTION_LOW',
+            ],
         ];
 
         $ch = curl_init($apiUrl);
