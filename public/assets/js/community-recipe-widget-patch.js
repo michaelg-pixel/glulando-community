@@ -1,5 +1,9 @@
 /**
- * community-recipe-widget-patch.js v1.1 (19.07.2026)
+ * community-recipe-widget-patch.js v1.2 (19.07.2026)
+ * v1.2: BUGFIX Parsing — card.textContent enthaelt KEINE Zeilenumbrueche wenn
+ *       der Feed Content mit <br>/<p> rendert -> Zutaten-Regex (zeilenbasiert)
+ *       schlug fehl und das Widget erschien nie. Fix: card.innerText
+ *       (spiegelt gerenderte Umbrueche), Fallback textContent.
  * v1.1: MutationObserver entfernt (Projekt-Regel: kein MO auf document.body
  *       mit subtree:true in Patch-Dateien — CPU-Freeze-Gefahr). Der 3s-
  *       Interval-Scan mit WeakSet-Guard uebernimmt nachgeladene Cards.
@@ -36,7 +40,7 @@ css.textContent =
  '@media(max-width:480px){.gl-recipe-box{margin:8px 8px;padding:10px}}';
 document.head.appendChild(css);
 
-console.log('[gl-recipe] v1.1 loaded');
+console.log('[gl-recipe] v1.2 loaded');
 
 var _done = new WeakSet();
 
@@ -160,7 +164,9 @@ function scan(){
     document.querySelectorAll('[data-post-id]').forEach(function(card){
         if (_done.has(card)) return;
         if (card.querySelector('.gl-recipe-box')) { _done.add(card); return; }
-        var text = card.textContent || '';
+        // v1.2: innerText spiegelt gerenderte Zeilenumbrueche (<br>/<p>),
+        // textContent nicht -> zeilenbasiertes Parsing braucht innerText.
+        var text = card.innerText || card.textContent || '';
         if (text.indexOf('Tagesrezept:') === -1) { _done.add(card); return; }
         var recipe = parseRecipe(text);
         _done.add(card);
@@ -174,8 +180,5 @@ setTimeout(scan, 800);
 setTimeout(scan, 2000);
 setInterval(scan, 3000);
 
-/* SPA-Routenwechsel: neue Cards werden vom Interval-Scan erfasst; WeakSet
-   referenziert entfernte Nodes nicht weiter (GC-sicher). */
-
-console.log('[gl-recipe] v1.1 ready');
+console.log('[gl-recipe] v1.2 ready');
 })();
