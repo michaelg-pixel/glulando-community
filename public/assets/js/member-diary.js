@@ -1,14 +1,12 @@
 /**
- * member-diary.js v1.1 (20.07.2026)
- * v1.1: + "Erfolg teilen"-Button (nach Check-in + im Verlauf, POST /diary/share,
- *       ohne privates Foto) + Nischen-Labels aus /diary/status (labels-Feld:
- *       title, metric_label, q1-q3 via Widget-Config konfigurierbar).
+ * member-diary.js v1.2 (20.07.2026)
+ * v1.2: + Ziel-Karte (🎯 setzen/bearbeiten: Text, Start-/Zielgewicht, Datum;
+ *       Fortschrittsbalken aus /diary/status goal.progress_pct).
+ *       Teilen: Foto-Opt-in (confirm) wenn Eintrag ein Foto hat -> include_photo.
+ * v1.1: + "Erfolg teilen"-Button + Nischen-Labels aus /diary/status.
  * v1.0: Erfolgs-Tagebuch: Route /diary + window.GlDiary.render(el).
- * Check-in (Gewicht, 3 Slider, 3 Reflexionsfragen, optional Foto),
- * KI-Feedback (als KI gekennzeichnet), Streak, Verlauf mit SVG-Sparkline,
- * KI-Wochen-Rueckblick. Mobil-first, 44px Touch-Targets.
- * Backend: GET /diary/status, /diary/entries, /diary/week-summary,
- *          POST /diary/checkin, POST /diary/share
+ * Backend: GET /diary/status|/entries|/week-summary,
+ *          POST /diary/checkin|/share|/goal
  */
 (function () {
   'use strict';
@@ -27,7 +25,7 @@
     q2: 'Was war schwer?',
     q3: 'Warum, glaubst du?'
   };
-  var S = { streak: 0, done: false, photoUrl: '', tab: 'checkin', labels: DEFAULT_LABELS, lastEntryId: 0 };
+  var S = { streak: 0, done: false, photoUrl: '', tab: 'checkin', labels: DEFAULT_LABELS, lastEntryId: 0, lastHasPhoto: false, goal: null };
 
   function injectStyles() {
     if (document.getElementById('gl-dy-styles')) return;
@@ -40,11 +38,20 @@
       '.gl-dy-tab{flex:1;min-height:44px;border:1px solid #e2e8f0;background:#fff;border-radius:12px;font-size:13px;font-weight:700;color:#64748b;cursor:pointer;font-family:inherit}' +
       '.gl-dy-tab.on{background:#00a884;border-color:#00a884;color:#fff}' +
       '.gl-dy-card{background:#fff;border:1px solid #e5e7eb;border-radius:16px;padding:16px;margin-bottom:12px}' +
+      '.gl-dy-goal{background:linear-gradient(135deg,#f0fdf6,#ecfeff);border:1px solid #a7f3d0}' +
+      '.gl-dy-goal-head{display:flex;justify-content:space-between;align-items:center;gap:8px}' +
+      '.gl-dy-goal-txt{font-size:14px;font-weight:800;color:#065f46;line-height:1.4}' +
+      '.gl-dy-goal-edit{background:none;border:none;color:#64748b;font-size:15px;cursor:pointer;min-width:44px;min-height:36px}' +
+      '.gl-dy-bar{height:10px;background:#e2e8f0;border-radius:5px;overflow:hidden;margin-top:10px}' +
+      '.gl-dy-bar-fill{height:100%;background:linear-gradient(90deg,#00a884,#22d3ee);transition:width .3s}' +
+      '.gl-dy-goal-pct{font-size:11.5px;color:#0f766e;font-weight:700;margin-top:5px}' +
       '.gl-dy-lbl{display:block;font-size:12.5px;font-weight:700;color:#334155;margin:12px 0 6px}' +
       '.gl-dy-lbl:first-child{margin-top:0}' +
       '.gl-dy-in{width:100%;min-height:44px;padding:10px 12px;border:1px solid #e2e8f0;border-radius:12px;font-size:15px;box-sizing:border-box;font-family:inherit;background:#fff;color:#1e293b}' +
       '.gl-dy-in:focus{outline:none;border-color:#00a884}' +
       'textarea.gl-dy-in{min-height:64px;resize:vertical;font-size:14px}' +
+      '.gl-dy-row2{display:flex;gap:8px}' +
+      '.gl-dy-row2>div{flex:1}' +
       '.gl-dy-slider-row{display:flex;align-items:center;gap:10px}' +
       '.gl-dy-slider-row input[type=range]{flex:1;height:44px;accent-color:#00a884}' +
       '.gl-dy-slider-val{width:34px;text-align:center;font-weight:800;font-size:16px;color:#00a884}' +
@@ -111,6 +118,7 @@
       var st = await API.get('/diary/status');
       S.streak = (st && st.streak) || 0;
       S.done = !!(st && st.done_today);
+      S.goal = (st && st.goal) || null;
       if (st && st.labels) {
         Object.keys(DEFAULT_LABELS).forEach(function (k) {
           if (st.labels[k]) S.labels[k] = st.labels[k];
@@ -136,11 +144,73 @@
     renderCheckin();
   }
 
+  // ── ZIEL-KARTE ──
+  function goalCardHtml() {
+    var g = S.goal;
+    if (!g) {
+      return '<div class="gl-dy-card gl-dy-goal" id="gl-dy-goal-card">' +
+        '<div class="gl-dy-goal-txt">\uD83C\uDFAF Setze dir ein Ziel \u2014 das h\u00e4lt dich auf Kurs!</div>' +
+        '<button class="gl-dy-btn gl-dy-btn-ghost" id="gl-dy-goal-open" style="margin-top:10px">Ziel festlegen</button>' +
+      '</div>';
+    }
+    var bar = '';
+    if (g.progress_pct !== null && g.progress_pct !== undefined) {
+      bar = '<div class="gl-dy-bar"><div class="gl-dy-bar-fill" style="width:' + g.progress_pct + '%"></div></div>' +
+        '<div class="gl-dy-goal-pct">' + g.progress_pct + '% geschafft' +
+        (g.target_date ? ' \u00b7 bis ' + esc(String(g.target_date).split('-').reverse().join('.')) : '') + '</div>';
+    }
+    return '<div class="gl-dy-card gl-dy-goal" id="gl-dy-goal-card">' +
+      '<div class="gl-dy-goal-head">' +
+        '<div class="gl-dy-goal-txt">\uD83C\uDFAF ' + esc(g.goal_text || 'Zielgewicht erreichen') + '</div>' +
+        '<button class="gl-dy-goal-edit" id="gl-dy-goal-open" title="Ziel bearbeiten">\u270E</button>' +
+      '</div>' + bar +
+    '</div>';
+  }
+
+  function openGoalForm() {
+    var card = document.getElementById('gl-dy-goal-card');
+    if (!card) return;
+    var g = S.goal || {};
+    card.innerHTML =
+      '<label class="gl-dy-lbl">Mein Ziel (Text)</label>' +
+      '<input class="gl-dy-in" id="gl-dy-g-txt" maxlength="300" placeholder="z.B. 8 kg abnehmen bis zum Sommer" value="' + esc(g.goal_text || '') + '">' +
+      '<div class="gl-dy-row2">' +
+        '<div><label class="gl-dy-lbl">Startgewicht (kg)</label>' +
+        '<input class="gl-dy-in" id="gl-dy-g-start" type="number" step="0.1" inputmode="decimal" value="' + (g.start_weight != null ? g.start_weight : '') + '"></div>' +
+        '<div><label class="gl-dy-lbl">Zielgewicht (kg)</label>' +
+        '<input class="gl-dy-in" id="gl-dy-g-target" type="number" step="0.1" inputmode="decimal" value="' + (g.target_weight != null ? g.target_weight : '') + '"></div>' +
+      '</div>' +
+      '<label class="gl-dy-lbl">Bis wann? (optional)</label>' +
+      '<input class="gl-dy-in" id="gl-dy-g-date" type="date" value="' + esc(g.target_date || '') + '">' +
+      '<button class="gl-dy-btn" id="gl-dy-g-save">Ziel speichern</button>';
+    document.getElementById('gl-dy-g-save').onclick = saveGoal;
+  }
+
+  async function saveGoal() {
+    var btn = document.getElementById('gl-dy-g-save');
+    btn.disabled = true; btn.textContent = 'Speichert \u2026';
+    try {
+      var r = await API.post('/diary/goal', {
+        goal_text: document.getElementById('gl-dy-g-txt').value,
+        start_weight: document.getElementById('gl-dy-g-start').value.replace(',', '.'),
+        target_weight: document.getElementById('gl-dy-g-target').value.replace(',', '.'),
+        target_date: document.getElementById('gl-dy-g-date').value || null
+      });
+      S.goal = (r && r.goal) || S.goal;
+      if (typeof Toast !== 'undefined') Toast.success('\uD83C\uDFAF Ziel gespeichert!');
+      renderCheckin();
+    } catch (e) {
+      if (typeof Toast !== 'undefined') Toast.error((e && e.message) || 'Speichern fehlgeschlagen');
+      btn.disabled = false; btn.textContent = 'Ziel speichern';
+    }
+  }
+
   // ── CHECK-IN ──
   function renderCheckin() {
     var b = document.getElementById('gl-dy-body');
     if (!b) return;
     b.innerHTML =
+      goalCardHtml() +
       (S.done ? '<div class="gl-dy-done">\u2705 Heute schon eingecheckt \u2014 du kannst deinen Eintrag noch anpassen.</div>' : '') +
       '<div id="gl-dy-err"></div>' +
       '<div class="gl-dy-card">' +
@@ -161,6 +231,9 @@
         '<button class="gl-dy-btn" id="gl-dy-save">Check-in speichern</button>' +
       '</div>' +
       '<div id="gl-dy-ai-box"></div>';
+
+    var goalBtn = document.getElementById('gl-dy-goal-open');
+    if (goalBtn) goalBtn.onclick = openGoalForm;
 
     ['mood', 'energy', 'hunger'].forEach(function (k) {
       var r = document.getElementById('gl-dy-' + k);
@@ -221,6 +294,7 @@
       S.done = true;
       S.streak = (r && r.streak) || S.streak;
       S.lastEntryId = (r && r.entry_id) || 0;
+      S.lastHasPhoto = !!(r && r.has_photo) || !!S.photoUrl;
       S.photoUrl = '';
       renderStreak();
       if (typeof Toast !== 'undefined') {
@@ -237,7 +311,7 @@
         }
         ai.innerHTML = html;
         var sb = document.getElementById('gl-dy-share-now');
-        if (sb) sb.onclick = function () { shareEntry(S.lastEntryId, sb); };
+        if (sb) sb.onclick = function () { shareEntry(S.lastEntryId, sb, S.lastHasPhoto); };
         if (html) ai.scrollIntoView({ behavior: 'smooth', block: 'center' });
       }
       btn.textContent = 'Eintrag aktualisieren';
@@ -248,10 +322,14 @@
     btn.disabled = false;
   }
 
-  async function shareEntry(entryId, btn) {
+  async function shareEntry(entryId, btn, hasPhoto) {
+    var includePhoto = false;
+    if (hasPhoto) {
+      includePhoto = confirm('M\u00f6chtest du dein Fortschritts-Foto mit teilen?\n\nOK = mit Foto teilen\nAbbrechen = ohne Foto teilen');
+    }
     if (btn) { btn.disabled = true; btn.textContent = 'Teilt \u2026'; }
     try {
-      var r = await API.post('/diary/share', { entry_id: entryId });
+      var r = await API.post('/diary/share', { entry_id: entryId, include_photo: includePhoto });
       if (typeof Toast !== 'undefined') Toast.success((r && r.message) || 'Geteilt!');
       if (btn) { btn.textContent = '\u2713 Geteilt'; }
     } catch (e) {
@@ -288,7 +366,7 @@
         if (e.shared_post_id) {
           share = '<span class="gl-dy-shared">\u2713 In der Community geteilt</span>';
         } else if (e.q_good) {
-          share = '<button class="gl-dy-share" data-share="' + e.id + '">\uD83C\uDF89 Teilen (+5 P.)</button>';
+          share = '<button class="gl-dy-share" data-share="' + e.id + '" data-photo="' + (e.photo_url ? '1' : '0') + '">\uD83C\uDF89 Teilen (+5 P.)</button>';
         }
         return '<div class="gl-dy-entry">' +
           '<div class="gl-dy-e-head"><span>' + date + '</span><span class="gl-dy-e-meta">' + meta.join(' \u00b7 ') + '</span></div>' +
@@ -299,7 +377,7 @@
         '</div>';
       }).join('') + '</div>';
     b.querySelectorAll('.gl-dy-share[data-share]').forEach(function (btn) {
-      btn.onclick = function () { shareEntry(parseInt(btn.dataset.share, 10), btn); };
+      btn.onclick = function () { shareEntry(parseInt(btn.dataset.share, 10), btn, btn.dataset.photo === '1'); };
     });
   }
 
@@ -344,6 +422,6 @@
   }
   if (typeof Router !== 'undefined' && Router.add) {
     Router.add('/diary', PageDiary, { auth: true });
-    console.log('[member-diary v1.1] route + global registered');
+    console.log('[member-diary v1.2] route + global registered');
   }
 })();
