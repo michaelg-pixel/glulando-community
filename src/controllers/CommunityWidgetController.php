@@ -1,6 +1,8 @@
 <?php
 /**
- * CommunityWidgetController v1.11
+ * CommunityWidgetController v1.12
+ * v1.12: + Widget-Typ 'diary_checkin' (Erfolgs-Tagebuch: Streak + Heute-Status
+ *        + Gewichts-Sparkline). Daten via DiaryController::widgetData().
  * v1.11: + Widget-Typ 'video' (YouTube, Vimeo, Bunny.net, Wistia).
  *        Admin fuegt Video-Link ein -> wVideo() baut embed_url + provider.
  *        Frontend rendert iframe in der Sidebar.
@@ -55,6 +57,7 @@ class CommunityWidgetController
             'trending_posts'         => ['label' => 'Trending Posts',                  'icon' => "\u{1F4C8}", 'desc' => 'Top 3 der letzten 7 Tage'],
             'next_events'            => ['label' => "N\u{00E4}chste Events",           'icon' => "\u{1F4C5}", 'desc' => 'Kommende Termine'],
             'video'                  => ['label' => 'Video',                           'icon' => "\u{1F3AC}", 'desc' => 'YouTube, Vimeo, Bunny, Wistia'],
+            'diary_checkin'          => ['label' => 'Erfolgs-Tagebuch',                'icon' => "\u{1F4D3}", 'desc' => 'T\u{00E4}glicher Check-in + Streak'],
         ];
     }
 
@@ -179,6 +182,7 @@ class CommunityWidgetController
             case 'recommendation':           return $this->wRecommendation($wid, $cfg);
             case 'next_events':              return $this->wNextEvents($wid, (int)($cfg['limit'] ?? 5));
             case 'video':                    return $this->wVideo($cfg);
+            case 'diary_checkin':            return DiaryController::widgetData($this->db, $wid, $uid); // v1.12
             case 'bestsellers':              return WidgetService::bestsellers($this->db, $wid);
             case 'deal_of_the_day':          return WidgetService::dealOfTheDay($this->db, $wid, $cfg);
             case 'recommendation_carousel':  return WidgetService::recommendationCarousel($this->db, $wid);
