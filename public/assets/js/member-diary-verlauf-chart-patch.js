@@ -1,5 +1,5 @@
 /**
- * member-diary-verlauf-chart-patch.js v1.0 (20.07.2026)
+ * member-diary-verlauf-chart-patch.js v1.1 (20.07.2026)
  * Wertet den "Verlauf"-Tab des Erfolgs-Tagebuchs grafisch auf.
  * Haengt sich an die Verlauf-Tab-Klicks (member-diary.js bleibt unveraendert)
  * und ersetzt den Body-Inhalt durch die neue Grafik. Neu:
@@ -7,7 +7,10 @@
  *     Start-/Ziel-Referenzlinien). Farbe richtungsabhaengig: gruen = Richtung
  *     Ziel, rot = Gegenrichtung. Faellt auf neutral zurueck, wenn kein Ziel.
  *  2) Trend-Karte: Gesamtveraenderung + letzte 7 Tage, farbcodiert.
- *  3) Bestehende Eintragsliste + Teilen-Buttons bleiben erhalten.
+ *  3) Ohne Gewichtsdaten: einladende Hinweiskarte (statt leer).
+ *  4) Bestehende Eintragsliste + Teilen-Buttons bleiben erhalten.
+ * v1.1: Hinweiskarte bei 0 Gewichten + doppeltes Render (Race mit internem
+ *       async renderVerlauf abgefangen).
  * Backend unveraendert: GET /diary/entries + /diary/status + /diary/week-summary.
  * Fail-silent.
  */
@@ -239,6 +242,14 @@
         '<span class="gl-dvc-chart-title">\uD83D\uDCC8 Gewichtsverlauf</span></div>' +
         '<div style="text-align:center;color:#64748b;font-size:13px;padding:14px 6px">' +
         'Aktuell <b>' + nf(pts[0].w) + ' kg</b>. Ab dem zweiten Wiege-Eintrag siehst du hier deinen grafischen Verlauf. \uD83D\uDCAA</div></div>';
+    } else {
+      // Noch keine Gewichts-Eintraege: einladende Hinweiskarte statt leer.
+      html += '<div class="gl-dvc-chart-card" style="text-align:center;padding:22px 16px">' +
+        '<div style="font-size:34px;line-height:1">\uD83D\uDCC8</div>' +
+        '<div style="font-size:15px;font-weight:800;color:#1e293b;margin-top:6px">Dein Gewichtsverlauf</div>' +
+        '<div style="font-size:13px;color:#64748b;line-height:1.5;margin-top:6px">' +
+        'Trage beim Check-in dein Gewicht ein \u2014 sobald du dich <b>2\u00d7 gewogen</b> hast, ' +
+        'erscheint hier deine grafische Kurve mit Trend und Ziel-Linie. \uD83D\uDCAA</div></div>';
     }
 
     // KI-Analyse-Platzhalter (lazy)
@@ -311,9 +322,13 @@
     document.addEventListener('click', function (ev) {
       var t = ev.target && ev.target.closest ? ev.target.closest('.gl-dy-tab[data-t="verlauf"]') : null;
       if (!t) return;
-      setTimeout(function () { if (isVerlaufActive()) renderVerlauf(); }, 30);
+      // Das interne renderVerlauf() laedt async und fuellt den Body evtl. erst
+      // nach kurzer Zeit. Wir rendern deshalb sofort UND nach 400ms nochmal,
+      // damit unsere Version das Original zuverlaessig ersetzt.
+      setTimeout(function () { if (isVerlaufActive()) renderVerlauf(); }, 40);
+      setTimeout(function () { if (isVerlaufActive()) renderVerlauf(); }, 400);
     }, true);
-    console.log('[member-diary-verlauf-chart v1.0] tab hook active');
+    console.log('[member-diary-verlauf-chart v1.1] tab hook active');
   }
 
   attachTabHook();
