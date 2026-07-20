@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Community Campaign Controller v1.4 (20.07.2026)
+ * glulando.de — Community Campaign Controller v1.5 (20.07.2026)
  *
  * Kampagne auf Knopfdruck: generiert eine mehrteilige, verkaufsstarke
  * Post-Serie (Story-Arc) rund um einen Videokurs und plant sie zeitversetzt
@@ -19,6 +19,12 @@
  *    GET /community/campaign-slots?post_id=X liefert {limit, sold, remaining,
  *    sold_out}. Bei 0 -> Frontend deaktiviert Button + zeigt "Ausverkauft".
  *
+ * v1.5: TIMEZONE-FIX — DB ist UTC, PHP-Default-TZ Europe/Berlin. Inserts fuer
+ *       scheduled_at, countdown_target, countdown_cta_expires jetzt via
+ *       gmdate() (wie ScheduledPostController v3.2). Vorher landeten Berlin-
+ *       Wallclock-Strings in der UTC-DB -> Cron publizierte 2h (CEST) zu
+ *       spaet, Countdown endete 2h zu spaet. Die JSON-Vorschau (dry_run)
+ *       zeigt weiterhin Lokalzeit (date()) fuer korrekte Anzeige im Modal.
  * v1.4: + slot_limit in scheduled_posts speichern. + public slots()-Endpoint
  *       fuer echten Restplatz-Zaehler (course_enrollments). Loest den Post ueber
  *       posts.id -> scheduled_posts.published_post_id auf -> kein Eingriff in
@@ -91,6 +97,8 @@ class CommunityCampaignController
         $isCheckout = $this->hasCheckout($course);
         $thumb      = trim((string)($course->thumbnail_url ?? '')) ?: null;
 
+        /* v1.5: $ts ist lokaler Unix-Timestamp (strtotime nutzt PHP-TZ Berlin).
+           DB-Inserts erfolgen mit gmdate() (UTC), Vorschau mit date() (Lokal). */
         $ts = strtotime("$startDate $time");
         $lastSellIdx = -1;
         foreach ($beats as $i => $b) { if (in_array($b, ['offer','lastcall'], true)) $lastSellIdx = $i; }
@@ -99,11 +107,12 @@ class CommunityCampaignController
         $cdEndTs = 0;
         if ($cdHours > 0) {
             $cdEndTs = $lastSellTs + $cdHours * 3600;
-        } elseif ($course->launch_price_until && strtotime($course->launch_price_until) > time()) {
-            $cdEndTs = strtotime($course->launch_price_until);
+        } elseif ($course->launch_price_until && strtotime($course->launch_price_until . ' UTC') > time()) {
+            $cdEndTs = strtotime($course->launch_price_until . ' UTC');
         }
-        $countdown  = $cdEndTs > 0 ? date('Y-m-d H:i:s', $cdEndTs) : null;
-        $ctaExpires = $countdown;
+        $countdownUtc   = $cdEndTs > 0 ? gmdate('Y-m-d H:i:s', $cdEndTs) : null; // v1.5: UTC fuer DB
+        $countdownLocal = $cdEndTs > 0 ? date('Y-m-d H:i:s', $cdEndTs) : null;   // Lokal fuer Vorschau
+        $ctaExpiresUtc  = $countdownUtc;
 
         // Bereits verkaufte Plaetze (fuer Vorschau-Anzeige "noch X von Y").
         $soldNow = $limitSlots > 0 ? $this->soldCount($wid, $courseId) : 0;
@@ -113,7 +122,8 @@ class CommunityCampaignController
             $beat    = $beats[$i] ?? 'value';
             $isSell  = in_array($beat, ['offer','lastcall'], true);
             $postTs  = $ts + ($i * $interval * 86400);
-            $schedAt = date('Y-m-d H:i:s', $postTs);
+            $schedAtUtc   = gmdate('Y-m-d H:i:s', $postTs); // v1.5: UTC fuer DB
+            $schedAtLocal = date('Y-m-d H:i:s', $postTs);   // Lokal fuer Vorschau
 
             // Verknappungstext: Platzbegrenzung (mit echtem Rest) hat Vorrang.
             $scarcityText = '';
@@ -135,7 +145,7 @@ class CommunityCampaignController
 
             $row = [
                 'content'      => $p['content'],
-                'scheduled_at' => $schedAt,
+                'scheduled_at' => $schedAtLocal,
                 'beat'         => $beat,
                 'is_sell'      => $isSell,
             ];
@@ -143,16 +153,16 @@ class CommunityCampaignController
                 $row['cta_url']      = $link;
                 $row['cta_text']     = $ctaText;
                 $row['cta_checkout'] = $isCheckout;
-                if ($thumb)          $row['image_url']       = $thumb;
-                if ($countdown)      $row['countdown_until'] = $countdown;
+                if ($thumb)              $row['image_url']       = $thumb;
+                if ($countdownLocal)     $row['countdown_until'] = $countdownLocal;
                 if ($limitSlots > 0) { $row['slot_limit'] = $limitSlots; $row['slot_sold'] = $soldNow; }
                 if ($scarcityText !== '') $row['scarcity_text'] = mb_substr($scarcityText, 0, 120);
             }
 
             if (!$dryRun) {
                 $row['id'] = $this->insertScheduled(
-                    $wid, $p['content'], $schedAt, $beat, $isSell, $courseId,
-                    $link, $ctaText, $countdown, $ctaExpires, $scarcityText, $scHours,
+                    $wid, $p['content'], $schedAtUtc, $beat, $isSell, $courseId,
+                    $link, $ctaText, $countdownUtc, $ctaExpiresUtc, $scarcityText, $scHours,
                     ($isSell ? $thumb : null),
                     ($isSell && $limitSlots > 0 ? $limitSlots : null)
                 );
