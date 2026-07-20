@@ -1,5 +1,11 @@
 /**
- * admin-layout-rail.js v4.3 (LITE)
+ * admin-layout-rail.js v4.4 (LITE)
+ * v4.4 20.07.2026: isA() erkennt jetzt auch die Member-Tool-Routen /diary und
+ *                  /fridge-scan. Ein als Admin eingeloggter Nutzer, der diese
+ *                  Tools direkt aufruft (nicht ueber die Space-Kachel), bekam
+ *                  sonst KEIN Rail-Layout -> body.admin-light fehlte -> die dunkle
+ *                  Standard-.sidebar (Footer-Links + User-Badge) blieb sichtbar
+ *                  als "Menue-Rest" links. Betraf nur Admins, nicht echte Member.
  * v4.3 05.07.2026: + NAV "KI-Wissensbasis" (/admin/knowledge, DB-Icon) nach
  *                  Videokurse. Synchron zu Mobile-Sync v3.7 und
  *                  sidebar-lite-patch v2.18. data-lite-v -> '43' (Rebuild).
@@ -76,7 +82,9 @@ function ico(k){
  if(k==='_db')return SVG_DB;
  return(typeof Icons!=='undefined'&&Icons[k])||'';
 }
-function isA(){var p=location.pathname;return p==='/admin'||p.startsWith('/admin/')||p==='/dashboard'||p.startsWith('/posts/')||p==='/profile';}
+// v4.4: /diary + /fridge-scan ergaenzt — Admin-Direktaufruf der Member-Tools
+// soll das Rail-Layout behalten (sonst dunkle .sidebar-Reste sichtbar).
+function isA(){var p=location.pathname;return p==='/admin'||p.startsWith('/admin/')||p==='/dashboard'||p.startsWith('/posts/')||p==='/profile'||p==='/diary'||p==='/fridge-scan';}
 var _wasDark=false;
 
 function forceLight(){
@@ -225,5 +233,5 @@ var poll=setInterval(function(){
 
 window.AdminRail = { inject: injectRail, remove: removeRail, update: updateActive };
 
-console.log('[AdminRail] v4.3 LITE - + KI-Wissensbasis NAV-Eintrag');
+console.log('[AdminRail] v4.4 LITE - isA() + /diary + /fridge-scan');
 })();
