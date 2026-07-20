@@ -1,6 +1,14 @@
 <?php
 /**
- * DiaryController v1.5
+ * DiaryController v1.6
+ * v1.6: Zielabschluss. Erreicht das aktuelle Gewicht das Zielgewicht (>=100%),
+ *       feuert maybeCompleteGoal() EINMALIG (idempotent via diary_goals.
+ *       completed_at): 1) Bonus-Punkte (100), 2) Gratulations-Auto-Post im
+ *       Wins-Space (KI-Text, fail-silent), 3) Flag goal_completed im checkin-
+ *       Response -> Frontend zeigt Feier + Urkunde. + nextGoal(): KI schlaegt
+ *       nach Abschluss ein Anschlussziel vor (eigener, lazy Endpoint
+ *       /diary/next-goal -> spart Tokens). goalWithProgress() liefert jetzt
+ *       auch 'completed' (bool). Halbkreis-Gauge im Frontend (v1.6 JS).
  * v1.5: Share aufgewertet. 1) aiShareIntro(): KI schreibt aus den Check-in-Daten
  *       einen kurzen, persoenlichen Einleitungssatz (Fliesstext statt reiner
  *       Stats-Zeile). Fail-silent -> faellt auf die alte Kopfzeile zurueck.
@@ -19,7 +27,7 @@
  * v1.2: + Ziel-Feature (diary_goals) + reicherer Share-Post + Foto opt-in.
  * v1.1: + share() + Nischen-Labels aus Widget-Config.
  * v1.0: Erfolgs-Tagebuch fuer Member.
- * Endpoints: GET /diary/status|/entries|/week-summary,
+ * Endpoints: GET /diary/status|/entries|/week-summary|/next-goal,
  *            POST /diary/checkin|/share|/goal
  * KI-Feedback ist als KI gekennzeichnet (ai_feedback-Feld, Frontend labelt).
  */
@@ -148,13 +156,24 @@ class DiaryController
         }
 
         $goal = $this->goalWithProgress($uid, $wid);
+
+        // v1.6: Zielabschluss (idempotent). Nur wenn Gewicht das Ziel erreicht
+        // und noch nicht als abgeschlossen markiert. Vergibt Bonus + Auto-Post.
+        $goalCompleted = false;
+        if ($goal && $goal['progress_pct'] !== null && $goal['progress_pct'] >= 100 && empty($goal['completed'])) {
+            $goalCompleted = $this->maybeCompleteGoal($uid, $wid, $goal);
+            if ($goalCompleted) $goal['completed'] = true; // Response-State aktualisieren
+        }
+
         Response::success([
-            'entry_id'    => $entryId,
-            'streak'      => $streak,
-            'celebrate'   => $isNew && ($streak > 0 && $streak % 7 === 0),
-            'ai_feedback' => $feedback,
-            'has_photo'   => $photo !== null,
-            'milestone'   => $isNew ? $this->milestones($streak, $goal) : null,
+            'entry_id'       => $entryId,
+            'streak'         => $streak,
+            'celebrate'      => $isNew && ($streak > 0 && $streak % 7 === 0),
+            'ai_feedback'    => $feedback,
+            'has_photo'      => $photo !== null,
+            'milestone'      => $isNew ? $this->milestones($streak, $goal) : null,
+            'goal_completed' => $goalCompleted,
+            'goal'           => $goal,
         ], $isNew ? 'Check-in gespeichert.' : 'Eintrag aktualisiert.');
     }
 
@@ -318,7 +337,7 @@ class DiaryController
         }
 
         $role = $this->nicheLabels($wid)['ai_role'];
-        $system = "Du bist " . $role . ". Erstelle aus den Tagebuch-Eintraegen der letzten 7 Tage einen kurzen Wochen-Rueckblick auf Deutsch (max. 140 Woerter): 1) Erkennbare Muster (Zusammenhaenge zwischen Schlaf, Stimmung, Hunger, Erfolgen \u{2014} gerade Schlaf-Hunger-Zusammenhaenge sind wichtig), 2) Groesster Erfolg der Woche (auch Erfolge ohne Waage wuerdigen), 3) Ein konkreter Tipp fuer naechste Woche, bezogen auf das Ziel des Users falls vorhanden. Keine medizinischen Diagnosen, keine Kalorienvorgaben, motivierender Ton, direkte Anrede (Du).";
+        $system = "Du bist " . $role . ". Erstelle aus den Tagebuch-Eintraegen der letzten 7 Tage einen kurzen Wochen-Rueckblick auf Deutsch (max. 140 Woerter): 1) Erkennbare Muster (Zusammenhaenge zwischen Schlaf, Stimmung, Hunger, Erfolgen \u2014 gerade Schlaf-Hunger-Zusammenhaenge sind wichtig), 2) Groesster Erfolg der Woche (auch Erfolge ohne Waage wuerdigen), 3) Ein konkreter Tipp fuer naechste Woche, bezogen auf das Ziel des Users falls vorhanden. Keine medizinischen Diagnosen, keine Kalorienvorgaben, motivierender Ton, direkte Anrede (Du).";
         $result = AiServiceHelper::callRaw($wid, $system, implode("\n", $lines), 0.7, 650);
         $summary = ($result['success'] && $result['content'] !== '') ? trim($result['content']) : null;
 
@@ -330,6 +349,31 @@ class DiaryController
             );
         }
         Response::success(['summary' => $summary, 'cached' => false]);
+    }
+
+    // ── ANSCHLUSSZIEL-VORSCHLAG (KI, lazy nach Zielabschluss) ──
+    public function nextGoal(array $params): void
+    {
+        [$user, $webapp] = $this->auth();
+        $uid = (int)$user->sub; $wid = (int)$webapp->id;
+        $goal = $this->goalWithProgress($uid, $wid);
+        if (!$goal) { Response::success(['suggestion' => null]); return; }
+
+        $role = $this->nicheLabels($wid)['ai_role'];
+        $ctx = sprintf(
+            "Erreichtes Ziel: %s\nStartgewicht: %s kg | Zielgewicht: %s kg (erreicht)",
+            $goal['goal_text'] ?: 'Zielgewicht erreicht',
+            $goal['start_weight'] ?? '-', $goal['target_weight'] ?? '-'
+        );
+        $system = "Du bist " . $role . ". Das Mitglied hat gerade sein Ziel erreicht. Schlage EIN motivierendes, gesundes Anschlussziel vor (Deutsch, max. 40 Woerter): entweder Gewicht halten/stabilisieren ODER ein neues, realistisches Etappenziel. Konkret und ermutigend, direkte Anrede (Du). Keine medizinischen Diagnosen, keine Kalorienvorgaben, kein Markdown.";
+        $suggestion = null;
+        try {
+            $r = AiServiceHelper::callRaw($wid, $system, $ctx, 0.8, 200);
+            if (($r['success'] ?? false) && trim($r['content'] ?? '') !== '') {
+                $suggestion = trim(str_replace(['**', '##'], '', $r['content']));
+            }
+        } catch (\Throwable $e) { /* fail-silent */ }
+        Response::success(['suggestion' => $suggestion]);
     }
 
     // ── WIDGET-DATEN (statisch, von CommunityWidgetController genutzt) ──
@@ -474,7 +518,7 @@ class DiaryController
     {
         try {
             $g = $this->db->queryOne(
-                "SELECT goal_text, start_weight, target_weight, target_date FROM diary_goals WHERE user_id = ? AND webapp_id = ?",
+                "SELECT goal_text, start_weight, target_weight, target_date, completed_at FROM diary_goals WHERE user_id = ? AND webapp_id = ?",
                 [$uid, $wid]
             );
         } catch (\Throwable $e) { return null; }
@@ -499,7 +543,89 @@ class DiaryController
             'target_weight' => $target,
             'target_date'   => $g->target_date,
             'progress_pct'  => $pct,
+            'completed'     => !empty($g->completed_at),
         ];
+    }
+
+    /**
+     * v1.6: Zielabschluss — EINMALIG pro Ziel. Setzt completed_at atomar (nur
+     * wenn noch NULL -> verhindert Doppel-Ausloesung bei parallelen Requests),
+     * vergibt Bonus-Punkte und postet eine Gratulation im Wins-Space (KI-Text,
+     * fail-silent). Rueckgabe true = jetzt erstmals abgeschlossen.
+     */
+    private function maybeCompleteGoal(int $uid, int $wid, array $goal): bool
+    {
+        // Atomarer Guard: nur das erste UPDATE gewinnt (affectedRows == 1)
+        try {
+            $affected = $this->db->execute(
+                "UPDATE diary_goals SET completed_at = NOW()
+                 WHERE user_id = ? AND webapp_id = ? AND completed_at IS NULL",
+                [$uid, $wid]
+            );
+        } catch (\Throwable $e) { return false; }
+        if (!$affected) return false; // war schon abgeschlossen
+
+        // 1) Bonus-Punkte
+        try {
+            $this->db->execute(
+                "INSERT INTO gamification_points (user_id, webapp_id, points, source, description, created_at)
+                 VALUES (?, ?, 100, 'diary_goal', ?, NOW())",
+                [$uid, $wid, 'Ziel erreicht: ' . mb_substr((string)($goal['goal_text'] ?: 'Zielgewicht'), 0, 120)]
+            );
+        } catch (\Throwable $e) { /* Gamification optional */ }
+
+        // 2) Gratulations-Auto-Post im Wins-Space (fail-silent)
+        try { $this->postGoalAchieved($uid, $wid, $goal); }
+        catch (\Throwable $e) { error_log('[Diary] postGoalAchieved: ' . $e->getMessage()); }
+
+        return true;
+    }
+
+    /**
+     * v1.6: Gratulations-Post, wenn ein Mitglied sein Ziel erreicht. Post im
+     * Namen des Members (feiert oeffentlich), KI formuliert den Text. Danach
+     * legt der KI-Coach zusaetzlich einen Gratulations-Kommentar an (Wiederver-
+     * wendung aiCoachComment ueber ein Pseudo-Entry). Gewichtszahlen bleiben
+     * privat — nur der Ziel-Text + "geschafft" wird oeffentlich.
+     */
+    private function postGoalAchieved(int $uid, int $wid, array $goal): void
+    {
+        $role = $this->nicheLabels($wid)['ai_role'];
+        $goalText = $goal['goal_text'] ?: 'mein Zielgewicht';
+        $system = "Formuliere einen kurzen, freudigen Community-Beitrag (Deutsch, max. 45 Woerter) in ICH-Perspektive eines Mitglieds, das gerade sein Ziel erreicht hat. Beginne mit einem Feier-Emoji. Warm, stolz, echt, kein Marketing, kein Markdown. Nur der Text, keine Anfuehrungszeichen.";
+        $content = null;
+        try {
+            $r = AiServiceHelper::callRaw($wid, $system, "Erreichtes Ziel: " . $goalText, 0.85, 200);
+            if (($r['success'] ?? false) && trim($r['content'] ?? '') !== '') {
+                $content = trim(str_replace(['**', '##', '"'], '', $r['content']));
+            }
+        } catch (\Throwable $e) { /* Fallback unten */ }
+        if (!$content) {
+            $content = "\u{1F3C6} Geschafft! Ich habe mein Ziel erreicht: " . mb_substr($goalText, 0, 200) . " \u{2014} dranbleiben lohnt sich!";
+        }
+
+        $space = $this->db->queryOne(
+            "SELECT id, name FROM community_spaces
+             WHERE webapp_id = ? AND is_archived = 0 AND status = 'active'
+               AND (slug LIKE '%win%' OR slug LIKE '%erfolg%' OR name LIKE '%Erfolg%' OR name LIKE '%Win%')
+             ORDER BY sort_order ASC LIMIT 1",
+            [$wid]
+        );
+
+        $postId = $this->db->insert(
+            "INSERT INTO posts (webapp_id, space_id, user_id, content, media_type, is_ai_generated, moderation_status, created_at, last_activity_at)
+             VALUES (?, ?, ?, ?, 'none', 0, 'approved', NOW(), NOW())",
+            [$wid, $space ? (int)$space->id : null, $uid, $content]
+        );
+
+        // KI-Coach gratuliert als Kommentar (Pseudo-Entry fuer aiCoachComment)
+        if ($postId) {
+            $pseudo = (object)[
+                'mood' => null, 'energy' => null, 'sleep' => null,
+                'q_good' => 'Ziel erreicht: ' . $goalText, 'nsv' => null,
+            ];
+            $this->aiCoachComment($wid, (int)$postId, $pseudo, 0, $goal);
+        }
     }
 
     /**
