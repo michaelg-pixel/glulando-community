@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — RagService v2.0 (MySQL-Vektorsuche)
+ * glulando.de — RagService v2.1 (MySQL-Vektorsuche)
+ *
+ * v2.1: + getSourceText() — laedt den Rohtext EINER Quelle direkt (kein
+ *       Embedding/keine Vektorsuche). Fuer gezielte Auto-Posts aus genau
+ *       einem Video/Dokument (CommunityAutoPostController buildRagBlock).
  *
  * Ersetzt die tote Qdrant-Cloud-Anbindung. Embeddings liegen als JSON in
  * knowledge_chunks.embedding; Aehnlichkeit wird in PHP (Cosine) berechnet.
@@ -86,6 +90,31 @@ class RagService
 
         usort($scored, fn($a, $b) => $b['score'] <=> $a['score']);
         return array_slice($scored, 0, $topK);
+    }
+
+    /**
+     * v2.1: Rohtext EINER Quelle direkt laden (kein Embedding, keine
+     * Vektorsuche). Fuer gezielte Auto-Posts aus genau diesem Video/Dokument.
+     * Gibt gekuerzten Rohtext (max $maxChars) + Titel zurueck oder null.
+     *
+     * @return array{title:string, text:string}|null
+     */
+    public function getSourceText(int $webappId, int $sourceId, int $maxChars = 6000): ?array
+    {
+        if ($sourceId <= 0) return null;
+        $src = $this->db->queryOne(
+            "SELECT title, raw_text FROM knowledge_sources
+             WHERE id = ? AND webapp_id = ? AND status = 'active' LIMIT 1",
+            [$sourceId, $webappId]
+        );
+        if (!$src) return null;
+        $text = trim((string)($src->raw_text ?? ''));
+        if ($text === '') return null;
+        if (mb_strlen($text) > $maxChars) $text = mb_substr($text, 0, $maxChars);
+        return [
+            'title' => trim((string)($src->title ?? 'Quelle')) ?: 'Quelle',
+            'text'  => $text,
+        ];
     }
 
     /**
