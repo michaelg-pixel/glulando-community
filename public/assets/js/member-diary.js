@@ -1,8 +1,9 @@
 /**
- * member-diary.js v1.2 (20.07.2026)
- * v1.2: + Ziel-Karte (🎯 setzen/bearbeiten: Text, Start-/Zielgewicht, Datum;
- *       Fortschrittsbalken aus /diary/status goal.progress_pct).
- *       Teilen: Foto-Opt-in (confirm) wenn Eintrag ein Foto hat -> include_photo.
+ * member-diary.js v1.3 (20.07.2026)
+ * v1.3: BUGFIX Teilen: Bereits geteilte Eintraege zeigen jetzt
+ *       "Update teilen"-Button (Backend aktualisiert den bestehenden Post
+ *       statt 409). Nach dem Check-in-Update ist erneutes Teilen moeglich.
+ * v1.2: + Ziel-Karte + Foto-Opt-in beim Teilen.
  * v1.1: + "Erfolg teilen"-Button + Nischen-Labels aus /diary/status.
  * v1.0: Erfolgs-Tagebuch: Route /diary + window.GlDiary.render(el).
  * Backend: GET /diary/status|/entries|/week-summary,
@@ -307,7 +308,7 @@
           html += '<div class="gl-dy-ai"><span class="gl-dy-ai-badge">KI-Coach</span><div>' + esc(r.ai_feedback) + '</div></div>';
         }
         if (S.lastEntryId && qGood.trim() !== '') {
-          html += '<button class="gl-dy-btn gl-dy-btn-ghost" id="gl-dy-share-now">\uD83C\uDF89 Erfolg mit der Community teilen (+5 Punkte)</button>';
+          html += '<button class="gl-dy-btn gl-dy-btn-ghost" id="gl-dy-share-now">\uD83C\uDF89 Erfolg mit der Community teilen</button>';
         }
         ai.innerHTML = html;
         var sb = document.getElementById('gl-dy-share-now');
@@ -327,14 +328,16 @@
     if (hasPhoto) {
       includePhoto = confirm('M\u00f6chtest du dein Fortschritts-Foto mit teilen?\n\nOK = mit Foto teilen\nAbbrechen = ohne Foto teilen');
     }
+    var prevLabel = btn ? btn.textContent : '';
     if (btn) { btn.disabled = true; btn.textContent = 'Teilt \u2026'; }
     try {
       var r = await API.post('/diary/share', { entry_id: entryId, include_photo: includePhoto });
       if (typeof Toast !== 'undefined') Toast.success((r && r.message) || 'Geteilt!');
-      if (btn) { btn.textContent = '\u2713 Geteilt'; }
+      // v1.3: Button bleibt nutzbar (Post kann erneut aktualisiert werden)
+      if (btn) { btn.disabled = false; btn.textContent = '\uD83D\uDD04 Update teilen'; }
     } catch (e) {
       if (typeof Toast !== 'undefined') Toast.error((e && e.message) || 'Teilen fehlgeschlagen');
-      if (btn) { btn.disabled = false; btn.textContent = '\uD83C\uDF89 Erfolg mit der Community teilen (+5 Punkte)'; }
+      if (btn) { btn.disabled = false; btn.textContent = prevLabel || 'Teilen'; }
     }
   }
 
@@ -362,11 +365,13 @@
         var meta = [];
         if (e.weight != null) meta.push(parseFloat(e.weight).toLocaleString('de-DE') + ' kg');
         if (e.mood) meta.push(moods[e.mood] || '');
+        // v1.3: geteilte Eintraege koennen erneut geteilt werden (Post-Update)
         var share = '';
-        if (e.shared_post_id) {
+        if (e.q_good) {
+          var label = e.shared_post_id ? '\uD83D\uDD04 Update teilen' : '\uD83C\uDF89 Teilen (+5 P.)';
+          share = '<button class="gl-dy-share" data-share="' + e.id + '" data-photo="' + (e.photo_url ? '1' : '0') + '">' + label + '</button>';
+        } else if (e.shared_post_id) {
           share = '<span class="gl-dy-shared">\u2713 In der Community geteilt</span>';
-        } else if (e.q_good) {
-          share = '<button class="gl-dy-share" data-share="' + e.id + '" data-photo="' + (e.photo_url ? '1' : '0') + '">\uD83C\uDF89 Teilen (+5 P.)</button>';
         }
         return '<div class="gl-dy-entry">' +
           '<div class="gl-dy-e-head"><span>' + date + '</span><span class="gl-dy-e-meta">' + meta.join(' \u00b7 ') + '</span></div>' +
@@ -422,6 +427,6 @@
   }
   if (typeof Router !== 'undefined' && Router.add) {
     Router.add('/diary', PageDiary, { auth: true });
-    console.log('[member-diary v1.2] route + global registered');
+    console.log('[member-diary v1.3] route + global registered');
   }
 })();
