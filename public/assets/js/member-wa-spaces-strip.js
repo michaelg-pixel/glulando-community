@@ -1,5 +1,8 @@
 /**
- * member-wa-spaces-strip.js v3.1
+ * member-wa-spaces-strip.js v3.2
+ * v3.2: Desktop-Pills kompakter (kleinere Paddings/Font). Strip erzwingt keine
+ *       intrinsische Breite mehr: width:0 + min-width:100% -> #wa-ct kann nicht
+ *       mehr vom Strip verbreitert werden (Widgets rechts waren abgeschnitten).
  * v3.1: Desktop-Strip scrollt horizontal ohne sichtbaren Scrollbalken. Transparente
  *       Pfeile links/rechts (nur sichtbar wenn scrollbar). #wa-ct min-width:0 verhindert,
  *       dass viele Spaces den Feed verbreitern.
@@ -59,18 +62,18 @@ function injectCSS(){
   '#'+DBAR+'{display:none!important}',
   '}',
   '@media(min-width:769px){',
-  '#wa-ct{min-width:0}',
+  '#wa-ct{min-width:0!important;max-width:100%}',
   '#'+BAR+'{display:none!important}',
-  '#'+DBAR+'{display:none;position:relative;background:#fff;border-bottom:1px solid #e9edef;flex-shrink:0;min-width:0;max-width:100%;overflow:hidden}',
+  '#'+DBAR+'{display:none;position:relative;background:#fff;border-bottom:1px solid #e9edef;flex-shrink:0;width:0;min-width:100%;max-width:100%;overflow:hidden;box-sizing:border-box}',
   '#'+DBAR+'.show{display:block}',
-  '.wa-sdesk-scroll{display:flex;gap:8px;padding:8px 12px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;-ms-overflow-style:none;scroll-behavior:smooth}',
+  '.wa-sdesk-scroll{display:flex;gap:6px;padding:6px 10px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;-ms-overflow-style:none;scroll-behavior:smooth}',
   '.wa-sdesk-scroll::-webkit-scrollbar{display:none}',
-  '.wa-sdesk-it{flex:0 0 auto;display:flex;align-items:center;gap:7px;padding:7px 14px;border-radius:18px;background:#f0f2f5;cursor:pointer;font-size:13px;color:#54656f;white-space:nowrap;border:1px solid transparent;transition:background .15s,border-color .15s;-webkit-user-select:none;user-select:none}',
+  '.wa-sdesk-it{flex:0 0 auto;display:flex;align-items:center;gap:5px;padding:5px 10px;border-radius:16px;background:#f0f2f5;cursor:pointer;font-size:12px;color:#54656f;white-space:nowrap;border:1px solid transparent;transition:background .15s,border-color .15s;-webkit-user-select:none;user-select:none}',
   '.wa-sdesk-it:hover{background:#e9edef}',
   '.wa-sdesk-it.active{background:rgba(0,168,132,.1);color:#00a884;border-color:#00a884;font-weight:600}',
-  '.wa-sdesk-ic{font-size:16px;line-height:1;display:flex;align-items:center}',
-  '.wa-sdesk-ic img{width:20px;height:20px;border-radius:6px;object-fit:cover;display:block}',
-  '.wa-sdesk-arr{position:absolute;top:0;bottom:0;width:36px;display:none;align-items:center;justify-content:center;cursor:pointer;z-index:2;font-size:20px;color:#54656f;border:0;padding:0;background:transparent}',
+  '.wa-sdesk-ic{font-size:14px;line-height:1;display:flex;align-items:center}',
+  '.wa-sdesk-ic img{width:18px;height:18px;border-radius:5px;object-fit:cover;display:block}',
+  '.wa-sdesk-arr{position:absolute;top:0;bottom:0;width:30px;display:none;align-items:center;justify-content:center;cursor:pointer;z-index:2;font-size:18px;color:#54656f;border:0;padding:0;background:transparent}',
   '.wa-sdesk-arr.vis{display:flex}',
   '.wa-sdesk-arr-r{right:0;background:linear-gradient(to left,#fff 55%,rgba(255,255,255,0))}',
   '.wa-sdesk-arr-l{left:0;background:linear-gradient(to right,#fff 55%,rgba(255,255,255,0))}',
@@ -174,7 +177,7 @@ function renderMobile(){
  });
 }
 
-/* ===== Desktop Strip (v3.1) ===== */
+/* ===== Desktop Strip (v3.2) ===== */
 function hookWaContent(){
  if(typeof window.WaContent==='undefined'||!WaContent.open||WaContent.__glStrip) return;
  WaContent.__glStrip=1;
