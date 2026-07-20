@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Community Campaign Controller v1.1 (20.07.2026)
+ * glulando.de — Community Campaign Controller v1.2 (20.07.2026)
  *
  * Kampagne auf Knopfdruck: generiert eine mehrteilige, verkaufsstarke
  * Post-Serie (Story-Arc) rund um einen Videokurs und plant sie zeitversetzt
@@ -21,15 +21,20 @@
  * optional wird RAG-Wissen (Kurs-Videos) ergaenzt.
  *
  * Verkaufs-Posts (Angebot/Last Call) erhalten: linked_type=course + CTA-Button
- * (Kurs-Link) + Verknappung + Countdown auf launch_price_until (falls gesetzt).
+ * + Verknappung + Countdown auf launch_price_until (falls gesetzt).
  * Mehrwert-Posts bleiben CTA-frei (80/20-Prinzip) -> Vertrauen zuerst.
  *
- * v1.1: FIX scarcity_hours>0 setzen (ScheduledPostController::buildPublishMetadata
- *       ignoriert scarcity bei hours=0 -> Banner fehlte). Restzeit aus Countdown
- *       oder Default 72h. + gueltige cta_style (fire/sunset statt 'primary').
+ * CTA-Ziel (v1.2): DS24-Checkout, wenn beim Kurs digistore_product_id
+ * hinterlegt ist (https://www.digistore24.com/product/{id}) -> direkter Kauf,
+ * kuerzester Weg = beste Conversion. Sonst Fallback auf die Kursseite der
+ * Subdomain (/courses/{slug}). Kein Post bricht, wenn kein DS24-Link existiert.
  *
- * Rein additiv. Nutzt bestehende Infrastruktur (scheduled_posts, AiService,
- * RagService, AdvertLabelEnforcer). Kein DB-Schema-Change.
+ * v1.2: + DS24-Checkout-Prioritaet im CTA. + Vorschau (dry_run) liefert
+ *       cta_url/cta_text/countdown/scarcity pro Verkaufs-Post -> Frontend kann
+ *       den echten CTA-Button in der Vorschau anzeigen.
+ * v1.1: FIX scarcity_hours>0 (sonst kein Banner). + gueltige cta_style.
+ *
+ * Rein additiv. Kein DB-Schema-Change.
  */
 
 namespace Glulando\Controllers;
@@ -69,7 +74,8 @@ class CommunityCampaignController
 
         $course = $this->db->queryOne(
             "SELECT id, title, slug, description, sales_headline, sales_bullets,
-                    course_goal, target_audience, price, launch_price, launch_price_until
+                    course_goal, target_audience, price, launch_price, launch_price_until,
+                    digistore_product_id
              FROM courses WHERE id = ? AND webapp_id = ? LIMIT 1",
             [$courseId, $wid]
         );
@@ -89,8 +95,9 @@ class CommunityCampaignController
             return;
         }
 
-        // Kurs-Link + Countdown vorbereiten
-        $link      = $this->courseLink($wid, $course);
+        // CTA-Ziel (DS24-Checkout > Kursseite) + Countdown vorbereiten
+        $link      = $this->ctaLink($wid, $course);
+        $isCheckout = $this->hasCheckout($course);
         $cdEndTs   = ($course->launch_price_until && strtotime($course->launch_price_until) > time())
             ? strtotime($course->launch_price_until) : 0;
         $countdown = $cdEndTs > 0 ? date('Y-m-d H:i:s', $cdEndTs) : null;
@@ -103,25 +110,32 @@ class CommunityCampaignController
             $postTs  = $ts + ($i * $interval * 86400);
             $schedAt = date('Y-m-d H:i:s', $postTs);
 
+            // Verknappungs-Restzeit: bis Countdown-Ende, sonst Default 72h.
+            $scHours = 0;
+            if ($isSell && !empty($p['scarcity'])) {
+                $scHours = $cdEndTs > $postTs ? (int)ceil(($cdEndTs - $postTs) / 3600) : 72;
+                $scHours = min(max($scHours, 1), 720);
+            }
+
+            $ctaText = $beat === 'lastcall' ? 'Jetzt sichern' : 'Zum Kurs';
+
             $row = [
                 'content'      => $p['content'],
                 'scheduled_at' => $schedAt,
                 'beat'         => $beat,
                 'is_sell'      => $isSell,
             ];
+            // v1.2: CTA-/Countdown-/Scarcity-Infos fuer die Vorschau mitgeben.
+            if ($isSell && $link) {
+                $row['cta_url']       = $link;
+                $row['cta_text']      = $ctaText;
+                $row['cta_checkout']  = $isCheckout;
+                if ($countdown) $row['countdown_until'] = $countdown;
+                if ($scHours > 0 && !empty($p['scarcity'])) $row['scarcity_text'] = mb_substr((string)$p['scarcity'], 0, 120);
+            }
 
             if (!$dryRun) {
-                // Verknappungs-Restzeit: bis Countdown-Ende, sonst Default 72h.
-                $scHours = 0;
-                if ($isSell && !empty($p['scarcity'])) {
-                    if ($cdEndTs > $postTs) {
-                        $scHours = (int)ceil(($cdEndTs - $postTs) / 3600);
-                    } else {
-                        $scHours = 72;
-                    }
-                    $scHours = min(max($scHours, 1), 720);
-                }
-                $row['id'] = $this->insertScheduled($wid, $p['content'], $schedAt, $beat, $isSell, $courseId, $link, $countdown, $p['scarcity'] ?? null, $scHours);
+                $row['id'] = $this->insertScheduled($wid, $p['content'], $schedAt, $beat, $isSell, $courseId, $link, $ctaText, $countdown, $p['scarcity'] ?? null, $scHours);
             }
             $planned[] = $row;
         }
@@ -221,11 +235,11 @@ class CommunityCampaignController
         }
     }
 
-    private function insertScheduled(int $wid, string $content, string $schedAt, string $beat, bool $isSell, int $courseId, ?string $link, ?string $countdown, ?string $scarcity, int $scHours): int
+    private function insertScheduled(int $wid, string $content, string $schedAt, string $beat, bool $isSell, int $courseId, ?string $link, string $ctaText, ?string $countdown, ?string $scarcity, int $scHours): int
     {
         $userId = $this->adminUserId($wid);
 
-        $ctaUrl = $ctaText = $ctaStyle = null;
+        $ctaUrl = $ctaTextOut = $ctaStyle = null;
         $linkedType = $linkedId = null;
         $cdTarget = $cdLabel = $cdEmoji = null;
         $scText = null; $scHoursOut = null;
@@ -234,8 +248,8 @@ class CommunityCampaignController
             $linkedType = 'course';
             $linkedId   = $courseId;
             if ($link) {
-                $ctaUrl   = $link;
-                $ctaText  = $beat === 'lastcall' ? 'Jetzt sichern' : 'Zum Kurs';
+                $ctaUrl     = $link;
+                $ctaTextOut = $ctaText;
                 // Gueltige Stile laut ScheduledPostController::VALID_CTA_STYLES.
                 $ctaStyle = $beat === 'lastcall' ? 'fire' : 'sunset';
             }
@@ -258,13 +272,26 @@ class CommunityCampaignController
                  countdown_target, countdown_label, countdown_emoji, scheduled_at)
              VALUES (?,?,?, 'none','scheduled',1, 'campaign','none', ?,?, ?,?, ?,?,?, ?,?,?, ?)",
             [$wid, $userId, $content, $linkedType, $linkedId,
-             $scText, $scHoursOut, $ctaUrl, $ctaText, $ctaStyle,
+             $scText, $scHoursOut, $ctaUrl, $ctaTextOut, $ctaStyle,
              $cdTarget, $cdLabel, $cdEmoji, $schedAt]
         );
     }
 
-    private function courseLink(int $wid, object $course): ?string
+    /** Hat der Kurs einen DS24-Checkout hinterlegt? */
+    private function hasCheckout(object $course): bool
     {
+        return !empty($course->digistore_product_id) && preg_match('/^[A-Za-z0-9]+$/', (string)$course->digistore_product_id);
+    }
+
+    /**
+     * CTA-Ziel: DS24-Checkout (direkter Kauf) wenn digistore_product_id gesetzt,
+     * sonst Kursseite auf der Subdomain. Checkout = kuerzester Conversion-Weg.
+     */
+    private function ctaLink(int $wid, object $course): ?string
+    {
+        if ($this->hasCheckout($course)) {
+            return 'https://www.digistore24.com/product/' . (string)$course->digistore_product_id;
+        }
         $tn = $this->db->queryOne(
             "SELECT subdomain FROM tenants WHERE id = (SELECT tenant_id FROM webapps WHERE id = ?)", [$wid]
         );
@@ -292,11 +319,23 @@ class CommunityCampaignController
     {
         $wid  = $this->webappId();
         $rows = $this->db->query(
-            "SELECT id, title, slug, price, launch_price, launch_price_until, status
+            "SELECT id, title, slug, price, launch_price, launch_price_until, digistore_product_id, status
              FROM courses WHERE webapp_id = ? AND status = 'published'
              ORDER BY updated_at DESC LIMIT 50", [$wid]
         );
-        Response::success(['courses' => $rows ?: []]);
+        // has_checkout-Flag fuers Frontend (Info: Button geht direkt zum Kauf).
+        $out = [];
+        foreach (($rows ?: []) as $r) {
+            $out[] = [
+                'id'           => (int)$r->id,
+                'title'        => $r->title,
+                'slug'         => $r->slug,
+                'price'        => $r->price,
+                'launch_price' => $r->launch_price,
+                'has_checkout' => !empty($r->digistore_product_id),
+            ];
+        }
+        Response::success(['courses' => $out]);
     }
 
     private function webappId(): int
