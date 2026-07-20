@@ -1,0 +1,312 @@
+<?php
+/**
+ * glulando.de — Community Campaign Controller v1.0 (20.07.2026)
+ *
+ * Kampagne auf Knopfdruck: generiert eine mehrteilige, verkaufsstarke
+ * Post-Serie (Story-Arc) rund um einen Videokurs und plant sie zeitversetzt
+ * in scheduled_posts.
+ *
+ * Dramaturgie (bewaehrter Launch-Funnel, 5-8 Posts):
+ *   1 HOOK/PAIN     — Problem aufreissen, Neugier
+ *   2 MEHRWERT      — echter Gratis-Tipp aus dem Kurs -> Autoritaet
+ *   3 STORY         — Transformation / Vorher-Nachher
+ *   4 EINWAND       — typische Ausreden entkraeften
+ *   5 SOCIAL PROOF  — Ergebnisse, Vertrauen
+ *   6 ANGEBOT       — Kurs vorstellen + klarer CTA (Verknappung + Countdown)
+ *   7 LAST CALL     — Dringlichkeit, letzter Aufruf (Countdown)
+ *
+ * EIN AI-Call liefert die gesamte Serie als JSON -> spart Credits und
+ * garantiert einen dramaturgisch zusammenhaengenden Bogen. Der Kurs (Titel,
+ * Bullets, Ziel, Zielgruppe, Preis) fliesst als Fakten-Block in den Prompt;
+ * optional wird RAG-Wissen (Kurs-Videos) ergaenzt.
+ *
+ * Verkaufs-Posts (Angebot/Last Call) erhalten: linked_type=course + CTA-Button
+ * (Kurs-Link) + Verknappung + Countdown auf launch_price_until (falls gesetzt).
+ * Mehrwert-Posts bleiben CTA-frei (80/20-Prinzip) -> Vertrauen zuerst.
+ *
+ * Rein additiv. Nutzt bestehende Infrastruktur (scheduled_posts, AiService,
+ * RagService, AdvertLabelEnforcer). Kein DB-Schema-Change.
+ */
+
+namespace Glulando\Controllers;
+
+use Glulando\Core\Database;
+use Glulando\Core\Response;
+use Glulando\Services\AiService;
+use Glulando\Services\AiErrorHelper;
+use Glulando\Services\RagService;
+use Glulando\Services\AdvertLabelEnforcer;
+
+class CommunityCampaignController
+{
+    private Database $db;
+
+    /** Vordefinierte Bogen-Typen: post_count Beats je Kampagnen-Ziel. */
+    private const ARCS = [
+        'launch' => ['hook','value','story','objection','proof','offer','lastcall'],
+        'value'  => ['hook','value','story','value','proof','offer'],
+        'fast'   => ['hook','value','proof','offer','lastcall'],
+    ];
+
+    public function __construct() { $this->db = Database::getInstance(); }
+
+    /**
+     * POST /admin/community-autopost/campaign
+     * Body: course_id, start_date (Y-m-d), interval_days (1-7),
+     *       daily_time (HH:MM), arc ('launch'|'value'|'fast'),
+     *       tone, dry_run (bool -> nur Vorschau, nichts speichern)
+     */
+    public function generate(array $params = []): void
+    {
+        $wid = $this->webappId();
+        $in  = json_decode(file_get_contents('php://input'), true) ?: [];
+
+        $courseId = (int)($in['course_id'] ?? 0);
+        if (!$courseId) { Response::error('Bitte einen Videokurs waehlen.', 422); return; }
+
+        $course = $this->db->queryOne(
+            "SELECT id, title, slug, description, sales_headline, sales_bullets,
+                    course_goal, target_audience, price, launch_price, launch_price_until
+             FROM courses WHERE id = ? AND webapp_id = ? LIMIT 1",
+            [$courseId, $wid]
+        );
+        if (!$course) { Response::error('Kurs nicht gefunden.', 404); return; }
+
+        $arcKey    = in_array($in['arc'] ?? 'launch', array_keys(self::ARCS), true) ? $in['arc'] : 'launch';
+        $beats     = self::ARCS[$arcKey];
+        $tone      = trim((string)($in['tone'] ?? '')) ?: 'motivierend, ehrlich, verkaufsstark ohne marktschreierisch zu sein';
+        $interval  = min(max((int)($in['interval_days'] ?? 1), 1), 7);
+        $time      = preg_match('/^\d{2}:\d{2}$/', $in['daily_time'] ?? '') ? $in['daily_time'] : '09:00';
+        $startDate = preg_match('/^\d{4}-\d{2}-\d{2}$/', $in['start_date'] ?? '') ? $in['start_date'] : date('Y-m-d', strtotime('tomorrow'));
+        $dryRun    = !empty($in['dry_run']);
+
+        $posts = $this->generateSeries($wid, $course, $beats, $tone);
+        if (!$posts) {
+            if (AiErrorHelper::isMissingKey(new \Exception('')) === false) {
+                // versuche saubere Fehlermeldung ueber Helper (falls Key fehlt)
+            }
+            Response::error('KI konnte die Kampagne nicht erstellen. AI-Key pruefen und erneut versuchen.', 500);
+            return;
+        }
+
+        // Kurs-Link + Verknappung/Countdown vorbereiten
+        $link      = $this->courseLink($wid, $course);
+        $countdown = ($course->launch_price_until && strtotime($course->launch_price_until) > time())
+            ? date('Y-m-d H:i:s', strtotime($course->launch_price_until)) : null;
+
+        $planned = [];
+        $ts = strtotime("$startDate $time");
+        foreach ($posts as $i => $p) {
+            $beat    = $beats[$i] ?? 'value';
+            $isSell  = in_array($beat, ['offer','lastcall'], true);
+            $schedAt = date('Y-m-d H:i:s', $ts + ($i * $interval * 86400));
+
+            $row = [
+                'content'      => $p['content'],
+                'scheduled_at' => $schedAt,
+                'beat'         => $beat,
+                'is_sell'      => $isSell,
+            ];
+
+            if (!$dryRun) {
+                $row['id'] = $this->insertScheduled($wid, $p['content'], $schedAt, $beat, $isSell, $courseId, $link, $countdown, $p['scarcity'] ?? null);
+            }
+            $planned[] = $row;
+        }
+
+        Response::success([
+            'posts'     => $planned,
+            'count'     => count($planned),
+            'arc'       => $arcKey,
+            'dry_run'   => $dryRun,
+            'course'    => ['id' => (int)$course->id, 'title' => $course->title],
+        ], $dryRun ? 'Vorschau erstellt.' : count($planned) . ' Posts als Kampagne geplant.');
+    }
+
+    /** Ein AI-Call -> komplette Serie als JSON-Array. */
+    private function generateSeries(int $wid, object $course, array $beats, string $tone): ?array
+    {
+        $bullets = [];
+        if (!empty($course->sales_bullets)) {
+            $b = is_string($course->sales_bullets) ? json_decode($course->sales_bullets, true) : $course->sales_bullets;
+            if (is_array($b)) $bullets = array_slice(array_filter(array_map('strval', $b)), 0, 6);
+        }
+        $priceTxt = $course->launch_price && (float)$course->launch_price > 0
+            ? number_format((float)$course->launch_price, 0, ',', '.') . ' EUR (Aktionspreis)'
+            : ($course->price ? number_format((float)$course->price, 0, ',', '.') . ' EUR' : 'siehe Kursseite');
+
+        $beatDesc = [
+            'hook'      => 'HOOK/PAIN: Reisse das groesste Problem der Zielgruppe auf. Scrollstopp in Zeile 1. KEINE Kurs-Erwaehnung, KEIN Link.',
+            'value'     => 'MEHRWERT: Liefere EINEN konkreten, sofort umsetzbaren Gratis-Tipp aus dem Kursthema. Beweise Kompetenz. KEIN Verkauf, KEIN Link.',
+            'story'     => 'STORY: Erzaehle eine kurze Transformations-/Vorher-Nachher-Geschichte (darf beispielhaft/anonym sein). Emotion + Hoffnung. Kein harter Verkauf.',
+            'objection' => 'EINWAND-KILLER: Nimm die haeufigste Ausrede ("keine Zeit/kein Geld/zu spaet") und entkraefte sie ehrlich. Sanfter Bezug zum Kurs erlaubt.',
+            'proof'     => 'SOCIAL PROOF: Zeige, dass es funktioniert (Ergebnisse, Zahlen, Erfahrungen). Vertrauen aufbauen. Sanfter Bezug zum Kurs erlaubt.',
+            'offer'     => 'ANGEBOT: Stelle den Kurs klar vor — was drin ist, fuer wen, welches Ergebnis. Klarer Call-to-Action zum Beitritt. Verknappung erlaubt.',
+            'lastcall'  => 'LAST CALL: Letzter Aufruf. Dringlichkeit + Zusammenfassung des Nutzens. Starker CTA. Verknappung.',
+        ];
+
+        $order = [];
+        foreach ($beats as $i => $b) { $order[] = ($i + 1) . '. ' . ($beatDesc[$b] ?? $beatDesc['value']); }
+
+        $ragBlock = '';
+        try {
+            $rag    = new RagService($wid);
+            $chunks = $rag->retrieve($wid, mb_substr(($course->title ?? '') . ' ' . ($course->course_goal ?? ''), 0, 300));
+            if (!empty($chunks)) {
+                $ctx = $rag->buildContextBlock(array_slice($chunks, 0, 3));
+                if ($ctx !== '') $ragBlock = "\n\nZUSAETZLICHES KURS-WISSEN (fuer echte Tipps nutzen, nicht woertlich zitieren):\n" . $ctx;
+            }
+        } catch (\Throwable $e) { /* optional */ }
+
+        $sys  = "Du bist ein erfahrener Copywriter fuer verkaufsstarke Community-Posts auf Deutsch.\n";
+        $sys .= "Erstelle eine zusammenhaengende KAMPAGNEN-SERIE aus " . count($beats) . " Posts, die auf einen Videokurs hinfuehren und am Ende verkaufen.\n\n";
+        $sys .= "KURS-FAKTEN:\n";
+        $sys .= "- Titel: \"{$course->title}\"\n";
+        if ($course->sales_headline) $sys .= "- Headline: {$course->sales_headline}\n";
+        if ($course->course_goal)    $sys .= "- Ziel/Ergebnis: " . mb_substr($course->course_goal, 0, 300) . "\n";
+        if ($course->target_audience)$sys .= "- Zielgruppe: " . mb_substr($course->target_audience, 0, 200) . "\n";
+        if ($bullets) $sys .= "- Inhalte: " . implode('; ', $bullets) . "\n";
+        $sys .= "- Preis: {$priceTxt}\n";
+        $sys .= $ragBlock;
+        $sys .= "\n\nTONALITAET: {$tone}\n";
+        $sys .= "\nABLAUF DER SERIE (genau diese Reihenfolge, ein Post je Punkt):\n" . implode("\n", $order);
+        $sys .= "\n\nREGELN PRO POST:\n";
+        $sys .= "- 700-1100 Zeichen, kurze Absaetze mit Leerzeilen, max 2 Emojis, Duzen.\n";
+        $sys .= "- Zeile 1 = starker Hook. Danach Substanz. Am Ende Frage an die Community ODER (bei Verkaufs-Posts) klarer CTA.\n";
+        $sys .= "- KEINE Links in den Text schreiben (Button kommt automatisch). Kurs nur namentlich nennen.\n";
+        $sys .= "- Nur Mehrwert/Story-Posts ohne Verkaufsdruck; Verkaufs-Posts duerfen klar zum Kurs auffordern.\n";
+        $sys .= "\nANTWORTFORMAT: NUR valides JSON, kein Markdown, keine Backticks. Struktur:\n";
+        $sys .= '{"posts":[{"content":"...","scarcity":""}, ...]}';
+        $sys .= "\nBei Verkaufs-Posts darfst du \"scarcity\" mit einem kurzen Verknappungs-Text fuellen (z.B. \"Nur diese Woche zum Aktionspreis\"), sonst leer lassen.";
+        $sys .= "\nGenau " . count($beats) . " Objekte im Array, in der vorgegebenen Reihenfolge.";
+
+        try {
+            $ai    = new AiService();
+            $model = $ai->resolveModel($wid, 'coaching');
+            $res   = $ai->chat($sys, [['role' => 'user', 'content' => 'Erstelle die komplette Serie als JSON.']], $model, $wid, 0.8, 2600);
+            $text  = trim($res['content'] ?? '');
+            if ($text === '') return null;
+
+            // JSON robust extrahieren (Backticks/Prefix entfernen)
+            $text = preg_replace('/^```(?:json)?|```$/m', '', $text);
+            $s = strpos($text, '{'); $e = strrpos($text, '}');
+            if ($s === false || $e === false) return null;
+            $json = substr($text, $s, $e - $s + 1);
+            $data = json_decode($json, true);
+            if (!is_array($data) || empty($data['posts']) || !is_array($data['posts'])) return null;
+
+            $out = [];
+            foreach ($data['posts'] as $p) {
+                $c = trim((string)($p['content'] ?? ''));
+                if ($c === '') continue;
+                $c = AdvertLabelEnforcer::enforce($c, 'de', $wid);
+                $out[] = ['content' => $c, 'scarcity' => trim((string)($p['scarcity'] ?? ''))];
+            }
+            // exakt so viele wie Beats (fehlt was -> abschneiden/akzeptieren)
+            return count($out) >= 2 ? array_slice($out, 0, count($beats)) : null;
+        } catch (\Throwable $ex) {
+            error_log("[Campaign] AI err wid={$wid}: " . $ex->getMessage());
+            return null;
+        }
+    }
+
+    private function insertScheduled(int $wid, string $content, string $schedAt, string $beat, bool $isSell, int $courseId, ?string $link, ?string $countdown, ?string $scarcity): int
+    {
+        $userId = $this->adminUserId($wid);
+
+        $ctaUrl = $ctaText = $ctaStyle = null;
+        $linkedType = $linkedId = null;
+        $cdTarget = $cdLabel = $cdEmoji = null;
+        $scText = null; $scHours = null;
+
+        if ($isSell) {
+            $linkedType = 'course';
+            $linkedId   = $courseId;
+            if ($link) {
+                $ctaUrl   = $link;
+                $ctaText  = $beat === 'lastcall' ? 'Jetzt sichern' : 'Zum Kurs';
+                $ctaStyle = 'primary';
+            }
+            if ($countdown) {
+                $cdTarget = $countdown;
+                $cdLabel  = 'Aktion endet';
+                $cdEmoji  = "\u{1F525}";
+            }
+            if ($scarcity !== '' && $scarcity !== null) {
+                $scText  = mb_substr($scarcity, 0, 200);
+                $scHours = 0; // dauerhafter Text, kein Ablauf
+            }
+        }
+
+        return (int)$this->db->insert(
+            "INSERT INTO scheduled_posts
+                (webapp_id, user_id, content, media_type, status, is_ai_generated,
+                 seeding_source, recurrence, linked_type, linked_id,
+                 scarcity_text, scarcity_hours, cta_url, cta_text, cta_style,
+                 countdown_target, countdown_label, countdown_emoji, scheduled_at)
+             VALUES (?,?,?, 'none','scheduled',1, 'campaign','none', ?,?, ?,?, ?,?,?, ?,?,?, ?)",
+            [$wid, $userId, $content, $linkedType, $linkedId,
+             $scText, $scHours, $ctaUrl, $ctaText, $ctaStyle,
+             $cdTarget, $cdLabel, $cdEmoji, $schedAt]
+        );
+    }
+
+    private function courseLink(int $wid, object $course): ?string
+    {
+        $tn = $this->db->queryOne(
+            "SELECT subdomain FROM tenants WHERE id = (SELECT tenant_id FROM webapps WHERE id = ?)", [$wid]
+        );
+        $sub = $tn->subdomain ?? 'app';
+        $path = $course->slug ? ('/courses/' . $course->slug) : ('/courses/' . $course->id);
+        return "https://{$sub}.glulando.de{$path}";
+    }
+
+    private function adminUserId(int $wid): int
+    {
+        $row = $this->db->queryOne(
+            "SELECT t.owner_user_id AS id FROM webapps w JOIN tenants t ON t.id = w.tenant_id
+             WHERE w.id = ? AND t.owner_user_id IS NOT NULL LIMIT 1", [$wid]
+        );
+        if ($row && (int)$row->id) return (int)$row->id;
+        $row = $this->db->queryOne(
+            "SELECT u.id FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id
+             WHERE w.id = ? AND u.role IN ('admin','superadmin') LIMIT 1", [$wid]
+        );
+        return $row ? (int)$row->id : (int)($GLOBALS['auth_user']->sub ?? 0);
+    }
+
+    /** Liste der Kurse fuer den Kampagnen-Picker. */
+    public function courses(array $params = []): void
+    {
+        $wid  = $this->webappId();
+        $rows = $this->db->query(
+            "SELECT id, title, slug, price, launch_price, launch_price_until, status
+             FROM courses WHERE webapp_id = ? AND status = 'published'
+             ORDER BY updated_at DESC LIMIT 50", [$wid]
+        );
+        Response::success(['courses' => $rows ?: []]);
+    }
+
+    private function webappId(): int
+    {
+        $u = $GLOBALS['auth_user'] ?? null;
+        if (!$u) { Response::error('Auth', 401); exit; }
+        $uid = (int)$u->sub;
+        $sa  = ($u->role ?? '') === 'superadmin';
+        $override = !empty($_GET['webapp_id']) ? (int)$_GET['webapp_id'] : 0;
+        if (!$override && !empty($GLOBALS['webapp_id'])) $override = (int)$GLOBALS['webapp_id'];
+        if (!$override) {
+            $row = $this->db->queryOne("SELECT active_webapp_id FROM users WHERE id = ?", [$uid]);
+            if ($row && $row->active_webapp_id) $override = (int)$row->active_webapp_id;
+        }
+        if ($override) {
+            $w = $sa
+                ? $this->db->queryOne("SELECT id FROM webapps WHERE id = ? AND status = 'active'", [$override])
+                : $this->db->queryOne("SELECT w.id FROM webapps w JOIN tenants t ON t.id = w.tenant_id WHERE w.id = ? AND t.owner_user_id = ? AND w.status = 'active'", [$override, $uid]);
+            if ($w) return (int)$w->id;
+        }
+        $w = $this->db->queryOne("SELECT w.id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1", [$uid]);
+        if (!$w) { Response::error('WebApp', 404); exit; }
+        return (int)$w->id;
+    }
+}
