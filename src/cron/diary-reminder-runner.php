@@ -1,10 +1,15 @@
 <?php
 /**
- * glulando.de — Diary Reminder Cron v1.0 (20.07.2026)
+ * glulando.de — Diary Reminder Cron v1.1 (20.07.2026)
  *
  * Idee 1/4 (Tagebuch-Retention): Abend-Push-Reminder fuer Member, die heute
  * noch keinen Tagebuch-Check-in gemacht haben UND einen aktiven Streak (>0)
  * riskieren. Streak-Verlust-Angst ist der staerkste Retention-Hebel.
+ *
+ * v1.1: diaryCronStreak() beruecksichtigt jetzt Streak-Freezes
+ *       (diary_streak_freezes) — konsistent zu DiaryController v1.7. Ein durch
+ *       Gnadentag gedeckter Luecken-Tag bricht die Serie in der Reminder-
+ *       Nachricht nicht mehr faelschlich ab.
  *
  * Aufruf minutely aus run.php via runDiaryReminders(); die Funktion feuert
  * nur im Zeitfenster 19:00-19:04 (einmal taeglich, kein Zusatz-Cron noetig).
@@ -112,22 +117,46 @@ function runDiaryReminders(): void
     }
 }
 
-/** Streak-Berechnung (identisch zur DiaryController-Logik). */
+/**
+ * Streak-Berechnung (identisch zur DiaryController v1.7-Logik): ein Tag zaehlt
+ * als vorhanden, wenn ein Eintrag ODER ein Freeze (diary_streak_freezes) fuer
+ * dieses Datum existiert.
+ */
 function diaryCronStreak(Database $db, int $uid, int $wid): int
 {
     $rows = $db->query(
-        "SELECT entry_date FROM diary_entries WHERE user_id = ? AND webapp_id = ? ORDER BY entry_date DESC LIMIT 60",
+        "SELECT entry_date FROM diary_entries WHERE user_id = ? AND webapp_id = ? ORDER BY entry_date DESC LIMIT 90",
         [$uid, $wid]
     );
     if (empty($rows)) return 0;
-    $prev = strtotime($rows[0]->entry_date);
-    $today = strtotime(date('Y-m-d'));
-    if ($prev < $today - 86400) return 0;
-    $streak = 1;
-    for ($i = 1; $i < count($rows); $i++) {
-        $curr = strtotime($rows[$i]->entry_date);
-        if (($prev - $curr) / 86400 <= 1.5) { $streak++; $prev = $curr; }
-        else break;
+
+    $freezes = [];
+    try {
+        $fr = $db->query(
+            "SELECT freeze_date FROM diary_streak_freezes WHERE user_id = ? AND webapp_id = ?
+             ORDER BY freeze_date DESC LIMIT 90",
+            [$uid, $wid]
+        );
+        foreach ($fr as $f) $freezes[(string)$f->freeze_date] = true;
+    } catch (\Throwable $e) { /* Tabelle fehlt -> ohne Freezes rechnen */ }
+
+    $days = [];
+    foreach ($rows as $r) $days[(string)$r->entry_date] = true;
+    foreach ($freezes as $d => $_) $days[$d] = true;
+
+    $todayTs = strtotime(date('Y-m-d'));
+    if (isset($days[date('Y-m-d', $todayTs)])) {
+        $cursor = $todayTs;
+    } elseif (isset($days[date('Y-m-d', $todayTs - 86400)])) {
+        $cursor = $todayTs - 86400;
+    } else {
+        return 0;
+    }
+
+    $streak = 0;
+    while (isset($days[date('Y-m-d', $cursor)])) {
+        $streak++;
+        $cursor -= 86400;
     }
     return $streak;
 }
