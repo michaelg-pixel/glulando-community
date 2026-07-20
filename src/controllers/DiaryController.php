@@ -1,11 +1,13 @@
 <?php
 /**
- * DiaryController v1.3
- * v1.3: BUGFIX Teilen: Check-in-Update am selben Tag -> gleicher Eintrag ->
- *       share() blockte mit 409 "Bereits geteilt". Jetzt: erneutes Teilen
- *       AKTUALISIERT den bestehenden Community-Post (Inhalt + Foto).
- *       Punkte nur beim ersten Teilen. Wurde der Post geloescht, wird neu
- *       gepostet.
+ * DiaryController v1.4
+ * v1.4: + Schlaf-Slider (sleep) + Non-Scale-Victory-Feld (nsv) im Check-in,
+ *       Status, Verlauf, KI-Feedback/-Rueckblick und Share-Post. + Milestones
+ *       (milestone in status/checkin): Streak-Meilensteine (7/14/30/50/100 Tage)
+ *       und Ziel-Fortschritt-Stufen (25/50/75/100%) fuer Feier-Animation.
+ *       Fuer Frauen 40+: Schlaf/Stress sind oft die echten Abnehm-Blocker,
+ *       NSV haelt bei Waage-Plateaus bei der Stange.
+ * v1.3: BUGFIX Teilen: erneutes Teilen aktualisiert bestehenden Post.
  * v1.2: + Ziel-Feature (diary_goals) + reicherer Share-Post + Foto opt-in.
  * v1.1: + share() + Nischen-Labels aus Widget-Config.
  * v1.0: Erfolgs-Tagebuch fuer Member.
@@ -40,16 +42,19 @@ class DiaryController
              ORDER BY entry_date ASC",
             [$uid, $wid]
         );
+        $streak = $this->calcStreak($uid, $wid);
+        $goal = $this->goalWithProgress($uid, $wid);
         Response::success([
             'done_today' => (bool)$today,
-            'streak'     => $this->calcStreak($uid, $wid),
+            'streak'     => $streak,
             'last7'      => array_map(fn($r) => [
                 'date'   => $r->entry_date,
                 'weight' => $r->weight !== null ? (float)$r->weight : null,
                 'mood'   => $r->mood !== null ? (int)$r->mood : null,
             ], $last7),
             'labels'     => $this->nicheLabels($wid),
-            'goal'       => $this->goalWithProgress($uid, $wid),
+            'goal'       => $goal,
+            'milestones' => $this->milestones($streak, $goal),
         ]);
     }
 
@@ -93,9 +98,11 @@ class DiaryController
         $mood   = $this->slider($d['mood'] ?? null);
         $energy = $this->slider($d['energy'] ?? null);
         $hunger = $this->slider($d['hunger'] ?? null);
+        $sleep  = $this->slider($d['sleep'] ?? null);
         $qGood  = $this->txt($d['q_good'] ?? null);
         $qBad   = $this->txt($d['q_bad'] ?? null);
         $qWhy   = $this->txt($d['q_why'] ?? null);
+        $nsv    = $this->txt($d['nsv'] ?? null);
         $photo  = isset($d['photo_url']) ? mb_substr(trim((string)$d['photo_url']), 0, 500) : null;
         if ($photo === '') $photo = null;
 
@@ -107,14 +114,14 @@ class DiaryController
 
         if ($existing) {
             $this->db->execute(
-                "UPDATE diary_entries SET weight = ?, mood = ?, energy = ?, hunger = ?, q_good = ?, q_bad = ?, q_why = ?, photo_url = COALESCE(?, photo_url) WHERE id = ?",
-                [$weight, $mood, $energy, $hunger, $qGood, $qBad, $qWhy, $photo, (int)$existing->id]
+                "UPDATE diary_entries SET weight = ?, mood = ?, energy = ?, hunger = ?, sleep = ?, q_good = ?, q_bad = ?, q_why = ?, nsv = ?, photo_url = COALESCE(?, photo_url) WHERE id = ?",
+                [$weight, $mood, $energy, $hunger, $sleep, $qGood, $qBad, $qWhy, $nsv, $photo, (int)$existing->id]
             );
             $entryId = (int)$existing->id;
         } else {
             $entryId = $this->db->insert(
-                "INSERT INTO diary_entries (webapp_id, user_id, entry_date, weight, mood, energy, hunger, q_good, q_bad, q_why, photo_url) VALUES (?, ?, CURDATE(), ?, ?, ?, ?, ?, ?, ?, ?)",
-                [$wid, $uid, $weight, $mood, $energy, $hunger, $qGood, $qBad, $qWhy, $photo]
+                "INSERT INTO diary_entries (webapp_id, user_id, entry_date, weight, mood, energy, hunger, sleep, q_good, q_bad, q_why, nsv, photo_url) VALUES (?, ?, CURDATE(), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [$wid, $uid, $weight, $mood, $energy, $hunger, $sleep, $qGood, $qBad, $qWhy, $nsv, $photo]
             );
         }
 
@@ -123,21 +130,23 @@ class DiaryController
         // Punkte nur beim ersten Check-in des Tages
         if ($isNew) $this->awardPoints($uid, $wid, $streak, 10, 'Tagebuch Check-in');
 
-        // KI-Feedback (fail-silent, nur wenn Reflexion vorhanden)
+        // KI-Feedback (fail-silent, nur wenn Reflexion/NSV vorhanden)
         $feedback = null;
-        if ($qGood || $qBad || $qWhy) {
-            $feedback = $this->aiFeedback($wid, $weight, $mood, $energy, $hunger, $qGood, $qBad, $qWhy);
+        if ($qGood || $qBad || $qWhy || $nsv) {
+            $feedback = $this->aiFeedback($wid, $weight, $mood, $energy, $hunger, $sleep, $qGood, $qBad, $qWhy, $nsv);
             if ($feedback) {
                 $this->db->execute("UPDATE diary_entries SET ai_feedback = ? WHERE id = ?", [$feedback, $entryId]);
             }
         }
 
+        $goal = $this->goalWithProgress($uid, $wid);
         Response::success([
             'entry_id'    => $entryId,
             'streak'      => $streak,
             'celebrate'   => $isNew && ($streak > 0 && $streak % 7 === 0),
             'ai_feedback' => $feedback,
             'has_photo'   => $photo !== null,
+            'milestone'   => $isNew ? $this->milestones($streak, $goal) : null,
         ], $isNew ? 'Check-in gespeichert.' : 'Eintrag aktualisiert.');
     }
 
@@ -147,7 +156,7 @@ class DiaryController
         [$user, $webapp] = $this->auth();
         $limit = max(1, min(60, (int)($_GET['limit'] ?? 30)));
         $rows = $this->db->query(
-            "SELECT id, entry_date, weight, mood, energy, hunger, q_good, q_bad, q_why, photo_url, ai_feedback, shared_post_id
+            "SELECT id, entry_date, weight, mood, energy, hunger, sleep, q_good, q_bad, q_why, nsv, photo_url, ai_feedback, shared_post_id
              FROM diary_entries WHERE user_id = ? AND webapp_id = ?
              ORDER BY entry_date DESC LIMIT ?",
             [(int)$user->sub, (int)$webapp->id, $limit]
@@ -165,7 +174,7 @@ class DiaryController
         $includePhoto = !empty($d['include_photo']);
 
         $e = $this->db->queryOne(
-            "SELECT id, entry_date, weight, mood, energy, hunger, q_good, photo_url, shared_post_id
+            "SELECT id, entry_date, weight, mood, energy, hunger, sleep, q_good, nsv, photo_url, shared_post_id
              FROM diary_entries WHERE id = ? AND user_id = ? AND webapp_id = ?",
             [$entryId, $uid, $wid]
         );
@@ -195,9 +204,11 @@ class DiaryController
         if ($e->mood)   $stats[] = ($moodIcons[(int)$e->mood] ?? '') . " Stimmung " . (int)$e->mood . "/5";
         if ($e->energy) $stats[] = "\u{26A1} Energie " . (int)$e->energy . "/5";
         if ($e->hunger) $stats[] = "Hunger " . (int)$e->hunger . "/5";
+        if ($e->sleep)  $stats[] = "\u{1F634} Schlaf " . (int)$e->sleep . "/5";
         if ($stats) $parts[] = implode("  \u{00B7}  ", $stats);
 
         if (!empty($e->q_good)) $parts[] = "\u{2705} " . mb_substr((string)$e->q_good, 0, 400);
+        if (!empty($e->nsv))    $parts[] = "\u{1F3C6} Erfolg ohne Waage: " . mb_substr((string)$e->nsv, 0, 300);
 
         // Ziel-Fortschritt (nur %, Gewichtszahlen bleiben privat)
         $goal = $this->goalWithProgress($uid, $wid);
@@ -264,7 +275,7 @@ class DiaryController
         }
 
         $rows = $this->db->query(
-            "SELECT entry_date, weight, mood, energy, hunger, q_good, q_bad, q_why
+            "SELECT entry_date, weight, mood, energy, hunger, sleep, q_good, q_bad, q_why, nsv
              FROM diary_entries WHERE user_id = ? AND webapp_id = ? AND entry_date >= DATE_SUB(CURDATE(), INTERVAL 7 DAY)
              ORDER BY entry_date ASC",
             [$uid, $wid]
@@ -277,11 +288,12 @@ class DiaryController
         $lines = [];
         foreach ($rows as $r) {
             $lines[] = sprintf(
-                "%s | Gewicht: %s | Stimmung: %s/5 | Energie: %s/5 | Hunger: %s/5 | Gut: %s | Schwer: %s | Warum: %s",
-                $r->entry_date, $r->weight ?? '-', $r->mood ?? '-', $r->energy ?? '-', $r->hunger ?? '-',
+                "%s | Gewicht: %s | Stimmung: %s/5 | Energie: %s/5 | Hunger: %s/5 | Schlaf: %s/5 | Gut: %s | Schwer: %s | Warum: %s | Erfolg-ohne-Waage: %s",
+                $r->entry_date, $r->weight ?? '-', $r->mood ?? '-', $r->energy ?? '-', $r->hunger ?? '-', $r->sleep ?? '-',
                 mb_substr((string)($r->q_good ?? '-'), 0, 200),
                 mb_substr((string)($r->q_bad ?? '-'), 0, 200),
-                mb_substr((string)($r->q_why ?? '-'), 0, 200)
+                mb_substr((string)($r->q_why ?? '-'), 0, 200),
+                mb_substr((string)($r->nsv ?? '-'), 0, 200)
             );
         }
         // v1.2: Ziel als Kontext fuer den KI-Rueckblick
@@ -292,8 +304,8 @@ class DiaryController
         }
 
         $role = $this->nicheLabels($wid)['ai_role'];
-        $system = "Du bist " . $role . ". Erstelle aus den Tagebuch-Eintraegen der letzten 7 Tage einen kurzen Wochen-Rueckblick auf Deutsch (max. 130 Woerter): 1) Erkennbare Muster (Zusammenhaenge zwischen Stimmung, Hunger, Erfolgen), 2) Groesster Erfolg der Woche, 3) Ein konkreter Tipp fuer naechste Woche, bezogen auf das Ziel des Users falls vorhanden. Keine medizinischen Diagnosen, keine Kalorienvorgaben, motivierender Ton, direkte Anrede (Du).";
-        $result = AiServiceHelper::callRaw($wid, $system, implode("\n", $lines), 0.7, 600);
+        $system = "Du bist " . $role . ". Erstelle aus den Tagebuch-Eintraegen der letzten 7 Tage einen kurzen Wochen-Rueckblick auf Deutsch (max. 140 Woerter): 1) Erkennbare Muster (Zusammenhaenge zwischen Schlaf, Stimmung, Hunger, Erfolgen \u2014 gerade Schlaf-Hunger-Zusammenhaenge sind wichtig), 2) Groesster Erfolg der Woche (auch Erfolge ohne Waage wuerdigen), 3) Ein konkreter Tipp fuer naechste Woche, bezogen auf das Ziel des Users falls vorhanden. Keine medizinischen Diagnosen, keine Kalorienvorgaben, motivierender Ton, direkte Anrede (Du).";
+        $result = AiServiceHelper::callRaw($wid, $system, implode("\n", $lines), 0.7, 650);
         $summary = ($result['success'] && $result['content'] !== '') ? trim($result['content']) : null;
 
         if ($summary) {
@@ -330,6 +342,40 @@ class DiaryController
     }
 
     // ── INTERN ──
+
+    /**
+     * v1.4: Meilenstein-Erkennung fuer Feier-Animation. Liefert das aktuell
+     * erreichte, hoechste Streak-/Fortschritts-Level (oder null). Frontend
+     * feiert nur, wenn der Wert sich seit dem letzten Mal geaendert hat.
+     */
+    private function milestones(int $streak, ?array $goal): ?array
+    {
+        $out = null;
+        // Streak-Meilensteine (exakt an der Schwelle feiern)
+        $streakLevels = [100, 50, 30, 14, 7];
+        foreach ($streakLevels as $lvl) {
+            if ($streak === $lvl) {
+                $out = ['type' => 'streak', 'value' => $lvl,
+                        'label' => $lvl . " Tage in Folge \u{2014} unglaublich stark! \u{1F525}"];
+                break;
+            }
+        }
+        // Ziel-Fortschritts-Stufen
+        if (!$out && $goal && $goal['progress_pct'] !== null) {
+            $pct = (int)$goal['progress_pct'];
+            $pctLevels = [100 => "Ziel erreicht! Du hast es geschafft! \u{1F389}",
+                          75  => "75% geschafft \u{2014} der Endspurt l\u{00E4}uft! \u{1F680}",
+                          50  => "Halbzeit! 50% deines Ziels sind geschafft! \u{1F31F}",
+                          25  => "25% geschafft \u{2014} ein starker Start! \u{1F4AA}"];
+            foreach ($pctLevels as $lvl => $label) {
+                if ($pct >= $lvl) {
+                    $out = ['type' => 'goal', 'value' => $lvl, 'label' => $label];
+                    break;
+                }
+            }
+        }
+        return $out;
+    }
 
     /**
      * v1.2: Ziel + Fortschritt. progress_pct = (start - aktuell) / (start - ziel),
@@ -430,14 +476,14 @@ class DiaryController
         } catch (\Throwable $e) { /* Gamification optional */ }
     }
 
-    private function aiFeedback(int $wid, ?float $weight, ?int $mood, ?int $energy, ?int $hunger, ?string $g, ?string $b, ?string $w): ?string
+    private function aiFeedback(int $wid, ?float $weight, ?int $mood, ?int $energy, ?int $hunger, ?int $sleep, ?string $g, ?string $b, ?string $w, ?string $nsv): ?string
     {
         try {
             $role = $this->nicheLabels($wid)['ai_role'];
-            $system = "Du bist " . $role . ". Antworte auf den heutigen Tagebuch-Eintrag in max. 60 Woertern auf Deutsch: Wuerdige die Reflexion, greife EIN konkretes Detail auf, gib EINEN kleinen Impuls fuer morgen. Keine medizinischen Diagnosen, keine Kalorienvorgaben, direkte Anrede (Du).";
+            $system = "Du bist " . $role . ". Antworte auf den heutigen Tagebuch-Eintrag in max. 60 Woertern auf Deutsch: Wuerdige die Reflexion, greife EIN konkretes Detail auf (gerne einen Schlaf-Hunger- oder Stress-Zusammenhang, oder einen Erfolg ohne Waage), gib EINEN kleinen Impuls fuer morgen. Keine medizinischen Diagnosen, keine Kalorienvorgaben, direkte Anrede (Du).";
             $userMsg = sprintf(
-                "Messwert: %s | Stimmung: %s/5 | Energie: %s/5 | Hunger: %s/5\nWas lief gut: %s\nWas war schwer: %s\nWarum: %s",
-                $weight ?? '-', $mood ?? '-', $energy ?? '-', $hunger ?? '-', $g ?? '-', $b ?? '-', $w ?? '-'
+                "Messwert: %s | Stimmung: %s/5 | Energie: %s/5 | Hunger: %s/5 | Schlaf: %s/5\nWas lief gut: %s\nWas war schwer: %s\nWarum: %s\nErfolg ohne Waage: %s",
+                $weight ?? '-', $mood ?? '-', $energy ?? '-', $hunger ?? '-', $sleep ?? '-', $g ?? '-', $b ?? '-', $w ?? '-', $nsv ?? '-'
             );
             $result = AiServiceHelper::callRaw($wid, $system, $userMsg, 0.7, 300);
             return ($result['success'] && $result['content'] !== '') ? trim($result['content']) : null;
