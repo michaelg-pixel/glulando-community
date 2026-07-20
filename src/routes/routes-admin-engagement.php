@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando — Admin Engagement Routes v4.9
+ * glulando — Admin Engagement Routes v5.0
+ * v5.0: + Kampagnen-Generator: GET /community-autopost/campaign/courses,
+ *       POST /community-autopost/campaign (CommunityCampaignController)
  * v4.9: + DELETE /support/tickets/{id} (adminDeleteTicket) — geschlossene Tickets loeschen
  * v4.8: + POST /gamification/seed-rewards (Standard-Rewards aus Master importieren)
  * v4.7: + GET /community-autopost/analytics (AutoPostAnalyticsController stub)
@@ -32,6 +34,7 @@ use Glulando\Controllers\FakeMemberController;
 use Glulando\Controllers\FakeMemberAgentController;
 use Glulando\Controllers\FakeMemberBulkExpertController;
 use Glulando\Controllers\CommunityAutoPostController;
+use Glulando\Controllers\CommunityCampaignController;
 use Glulando\Controllers\AutoPostAutopilotController;
 use Glulando\Controllers\AutoPostAnalyticsController;
 
@@ -75,6 +78,9 @@ return function ($r) {
     $r->post('/community-autopost/generate', [CommunityAutoPostController::class, 'generate']);
     $r->post('/community-autopost/autopilot/analyze', [AutoPostAutopilotController::class, 'analyze']);
     $r->post('/community-autopost/autopilot/toggle', [AutoPostAutopilotController::class, 'toggle']);
+    // Kampagnen-Generator (Story-Arc Verkaufsserie aus Videokurs) — static BEFORE wildcards!
+    $r->get('/community-autopost/campaign/courses', [CommunityCampaignController::class, 'courses']);
+    $r->post('/community-autopost/campaign', [CommunityCampaignController::class, 'generate']);
 
     // Community Spaces
     $r->get('/spaces', [SpacesController::class, 'adminList']);
