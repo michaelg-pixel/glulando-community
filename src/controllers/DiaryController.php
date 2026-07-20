@@ -1,17 +1,15 @@
 <?php
 /**
- * DiaryController v1.1
- * v1.1: + share() (Erfolg in Wins-Space posten, opt-in, OHNE privates Foto,
- *       einmal pro Eintrag, +5 Punkte) + Nischen-Labels aus Widget-Config
- *       in status() (labels-Feld: title, metric_label, q1-q3, ai_role).
- * v1.0: Erfolgs-Tagebuch fuer Member (Nische via Widget-Config, z.B. Abnehmen).
- * - POST /diary/checkin: Upsert Tages-Eintrag (Slider mood/energy/hunger,
- *   Messwert weight, 3 Reflexionsfragen, optionales Foto) + KI-Feedback
- *   (fail-silent) + Gamification-Punkte (+10, Streak-Boni).
- * - GET  /diary/status: Heute erledigt? + Streak + 7-Tage-Sparkline + Labels.
- * - GET  /diary/entries: Liste letzte Eintraege.
- * - GET  /diary/week-summary: KI-Wochen-Rueckblick, gecacht pro Kalenderwoche.
- * - POST /diary/share: Eintrag als Community-Post teilen.
+ * DiaryController v1.2
+ * v1.2: + Ziel-Feature (diary_goals: goal_text, start/target_weight, target_date;
+ *       POST /diary/goal Upsert, Ziel + Fortschritt in status()).
+ *       share() jetzt REICHER: Tag-Nr, Slider-Werte (Stimmung/Energie/Hunger),
+ *       Streak, Ziel-Fortschritt in % (Gewicht selbst bleibt privat) und
+ *       optional Foto (include_photo, explizites Opt-in).
+ * v1.1: + share() + Nischen-Labels aus Widget-Config.
+ * v1.0: Erfolgs-Tagebuch fuer Member.
+ * Endpoints: GET /diary/status|/entries|/week-summary,
+ *            POST /diary/checkin|/share|/goal
  * KI-Feedback ist als KI gekennzeichnet (ai_feedback-Feld, Frontend labelt).
  */
 namespace Glulando\Controllers;
@@ -50,7 +48,36 @@ class DiaryController
                 'mood'   => $r->mood !== null ? (int)$r->mood : null,
             ], $last7),
             'labels'     => $this->nicheLabels($wid),
+            'goal'       => $this->goalWithProgress($uid, $wid),
         ]);
+    }
+
+    // ── ZIEL SETZEN (Upsert) ──
+    public function saveGoal(array $params): void
+    {
+        [$user, $webapp] = $this->auth();
+        $uid = (int)$user->sub; $wid = (int)$webapp->id;
+        $d = $this->json();
+
+        $text   = $this->txt($d['goal_text'] ?? null);
+        $start  = isset($d['start_weight'])  && $d['start_weight']  !== '' ? round((float)$d['start_weight'], 2)  : null;
+        $target = isset($d['target_weight']) && $d['target_weight'] !== '' ? round((float)$d['target_weight'], 2) : null;
+        if ($start !== null  && ($start <= 0  || $start > 500))  $start = null;
+        if ($target !== null && ($target <= 0 || $target > 500)) $target = null;
+        $date = null;
+        if (!empty($d['target_date']) && preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)$d['target_date'])) {
+            $date = (string)$d['target_date'];
+        }
+        if (!$text && $target === null) { Response::error('Bitte Ziel-Text oder Zielgewicht angeben.', 422); return; }
+
+        $this->db->execute(
+            "INSERT INTO diary_goals (webapp_id, user_id, goal_text, start_weight, target_weight, target_date)
+             VALUES (?, ?, ?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE goal_text = VALUES(goal_text), start_weight = VALUES(start_weight),
+               target_weight = VALUES(target_weight), target_date = VALUES(target_date)",
+            [$wid, $uid, $text ? mb_substr($text, 0, 300) : null, $start, $target, $date]
+        );
+        Response::success(['goal' => $this->goalWithProgress($uid, $wid)], 'Ziel gespeichert.');
     }
 
     // ── CHECK-IN (Upsert pro Tag) ──
@@ -109,6 +136,7 @@ class DiaryController
             'streak'      => $streak,
             'celebrate'   => $isNew && ($streak > 0 && $streak % 7 === 0),
             'ai_feedback' => $feedback,
+            'has_photo'   => $photo !== null,
         ], $isNew ? 'Check-in gespeichert.' : 'Eintrag aktualisiert.');
     }
 
@@ -126,26 +154,55 @@ class DiaryController
         Response::success(['entries' => $rows]);
     }
 
-    // ── TEILEN (opt-in, ohne privates Foto) ──
+    // ── TEILEN (opt-in; Foto nur mit explizitem include_photo) ──
     public function share(array $params): void
     {
         [$user, $webapp] = $this->auth();
         $uid = (int)$user->sub; $wid = (int)$webapp->id;
         $d = $this->json();
-        $entryId = (int)($d['entry_id'] ?? 0);
+        $entryId      = (int)($d['entry_id'] ?? 0);
+        $includePhoto = !empty($d['include_photo']);
 
         $e = $this->db->queryOne(
-            "SELECT id, entry_date, weight, q_good, shared_post_id FROM diary_entries WHERE id = ? AND user_id = ? AND webapp_id = ?",
+            "SELECT id, entry_date, weight, mood, energy, hunger, q_good, photo_url, shared_post_id
+             FROM diary_entries WHERE id = ? AND user_id = ? AND webapp_id = ?",
             [$entryId, $uid, $wid]
         );
         if (!$e) { Response::error('Eintrag nicht gefunden.', 404); return; }
         if ($e->shared_post_id) { Response::error('Bereits geteilt.', 409); return; }
 
         $streak = $this->calcStreak($uid, $wid);
-        $parts = ["\u{1F4D3} Tagebuch-Update:"];
-        if (!empty($e->q_good)) $parts[] = mb_substr((string)$e->q_good, 0, 400);
+        $totalDays = $this->db->queryOne(
+            "SELECT COUNT(*) as c FROM diary_entries WHERE user_id = ? AND webapp_id = ?", [$uid, $wid]
+        );
+        $dayNo = (int)($totalDays->c ?? 1);
+
+        // v1.2: Reicherer Post-Inhalt
+        $parts = ["\u{1F4D3} Tagebuch-Update \u{2014} Tag " . $dayNo . " meiner Reise"];
+
+        $moodIcons = [1 => "\u{1F614}", 2 => "\u{1F615}", 3 => "\u{1F610}", 4 => "\u{1F642}", 5 => "\u{1F604}"];
+        $stats = [];
+        if ($e->mood)   $stats[] = ($moodIcons[(int)$e->mood] ?? '') . " Stimmung " . (int)$e->mood . "/5";
+        if ($e->energy) $stats[] = "\u{26A1} Energie " . (int)$e->energy . "/5";
+        if ($e->hunger) $stats[] = "Hunger " . (int)$e->hunger . "/5";
+        if ($stats) $parts[] = implode("  \u{00B7}  ", $stats);
+
+        if (!empty($e->q_good)) $parts[] = "\u{2705} " . mb_substr((string)$e->q_good, 0, 400);
+
+        // Ziel-Fortschritt (nur %, Gewichtszahlen bleiben privat)
+        $goal = $this->goalWithProgress($uid, $wid);
+        if ($goal) {
+            $gLine = "\u{1F3AF} Mein Ziel: " . ($goal['goal_text'] ?: 'Zielgewicht erreichen');
+            if ($goal['progress_pct'] !== null) $gLine .= " \u{2014} " . $goal['progress_pct'] . "% geschafft!";
+            $parts[] = $gLine;
+        }
+
         if ($streak >= 2) $parts[] = "\u{1F525} " . $streak . " Tage in Folge dabei!";
         $content = implode("\n\n", $parts);
+
+        // Foto nur mit explizitem Opt-in
+        $mediaUrl  = ($includePhoto && !empty($e->photo_url)) ? (string)$e->photo_url : null;
+        $mediaType = $mediaUrl ? 'image' : 'none';
 
         // Ziel-Space: Wins/Erfolge-Space, sonst Haupt-Feed (space_id NULL)
         $space = $this->db->queryOne(
@@ -157,9 +214,9 @@ class DiaryController
         );
 
         $postId = $this->db->insert(
-            "INSERT INTO posts (webapp_id, space_id, user_id, content, media_type, is_ai_generated, moderation_status, created_at, last_activity_at)
-             VALUES (?, ?, ?, ?, 'none', 0, 'approved', NOW(), NOW())",
-            [$wid, $space ? (int)$space->id : null, $uid, $content]
+            "INSERT INTO posts (webapp_id, space_id, user_id, content, media_url, media_type, is_ai_generated, moderation_status, created_at, last_activity_at)
+             VALUES (?, ?, ?, ?, ?, ?, 0, 'approved', NOW(), NOW())",
+            [$wid, $space ? (int)$space->id : null, $uid, $content, $mediaUrl, $mediaType]
         );
         $this->db->execute("UPDATE diary_entries SET shared_post_id = ? WHERE id = ?", [$postId, $entryId]);
         $this->awardPoints($uid, $wid, $streak, 5, 'Tagebuch-Erfolg geteilt');
@@ -207,9 +264,15 @@ class DiaryController
                 mb_substr((string)($r->q_why ?? '-'), 0, 200)
             );
         }
+        // v1.2: Ziel als Kontext fuer den KI-Rueckblick
+        $goal = $this->goalWithProgress($uid, $wid);
+        if ($goal) {
+            $lines[] = "ZIEL des Users: " . ($goal['goal_text'] ?: 'Zielgewicht erreichen') .
+                ($goal['progress_pct'] !== null ? " (Fortschritt: " . $goal['progress_pct'] . "%)" : "");
+        }
 
         $role = $this->nicheLabels($wid)['ai_role'];
-        $system = "Du bist " . $role . ". Erstelle aus den Tagebuch-Eintraegen der letzten 7 Tage einen kurzen Wochen-Rueckblick auf Deutsch (max. 130 Woerter): 1) Erkennbare Muster (Zusammenhaenge zwischen Stimmung, Hunger, Erfolgen), 2) Groesster Erfolg der Woche, 3) Ein konkreter Tipp fuer naechste Woche. Keine medizinischen Diagnosen, keine Kalorienvorgaben, motivierender Ton, direkte Anrede (Du).";
+        $system = "Du bist " . $role . ". Erstelle aus den Tagebuch-Eintraegen der letzten 7 Tage einen kurzen Wochen-Rueckblick auf Deutsch (max. 130 Woerter): 1) Erkennbare Muster (Zusammenhaenge zwischen Stimmung, Hunger, Erfolgen), 2) Groesster Erfolg der Woche, 3) Ein konkreter Tipp fuer naechste Woche, bezogen auf das Ziel des Users falls vorhanden. Keine medizinischen Diagnosen, keine Kalorienvorgaben, motivierender Ton, direkte Anrede (Du).";
         $result = AiServiceHelper::callRaw($wid, $system, implode("\n", $lines), 0.7, 600);
         $summary = ($result['success'] && $result['content'] !== '') ? trim($result['content']) : null;
 
@@ -249,10 +312,45 @@ class DiaryController
     // ── INTERN ──
 
     /**
+     * v1.2: Ziel + Fortschritt. progress_pct = (start - aktuell) / (start - ziel),
+     * geklemmt 0-100. Braucht start_weight, target_weight und einen aktuellen
+     * Gewichtseintrag. Richtung egal (abnehmen ODER zunehmen).
+     */
+    private function goalWithProgress(int $uid, int $wid): ?array
+    {
+        try {
+            $g = $this->db->queryOne(
+                "SELECT goal_text, start_weight, target_weight, target_date FROM diary_goals WHERE user_id = ? AND webapp_id = ?",
+                [$uid, $wid]
+            );
+        } catch (\Throwable $e) { return null; }
+        if (!$g) return null;
+
+        $pct = null;
+        $start  = $g->start_weight  !== null ? (float)$g->start_weight  : null;
+        $target = $g->target_weight !== null ? (float)$g->target_weight : null;
+        if ($start !== null && $target !== null && abs($start - $target) > 0.01) {
+            $cur = $this->db->queryOne(
+                "SELECT weight FROM diary_entries WHERE user_id = ? AND webapp_id = ? AND weight IS NOT NULL ORDER BY entry_date DESC LIMIT 1",
+                [$uid, $wid]
+            );
+            if ($cur && $cur->weight !== null) {
+                $pct = (int)round((($start - (float)$cur->weight) / ($start - $target)) * 100);
+                $pct = max(0, min(100, $pct));
+            }
+        }
+        return [
+            'goal_text'     => $g->goal_text,
+            'start_weight'  => $start,
+            'target_weight' => $target,
+            'target_date'   => $g->target_date,
+            'progress_pct'  => $pct,
+        ];
+    }
+
+    /**
      * v1.1: Nischen-Labels aus Widget-Config (community_widgets.config des
      * diary_checkin-Widgets). Defaults = Abnehm-Nische. Fail-silent.
-     * Config-Beispiel: {"title":"Lauf-Tagebuch","metric_label":"km heute",
-     *   "q1":"...","q2":"...","q3":"...","ai_role":"ein Lauf-Coach"}
      */
     private function nicheLabels(int $wid): array
     {
