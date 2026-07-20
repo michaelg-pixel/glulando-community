@@ -1,22 +1,19 @@
 /**
- * admin-community-calendar-campaign-patch.js v1.1 (20.07.2026)
+ * admin-community-calendar-campaign-patch.js v1.2 (20.07.2026)
  *
- * Fuegt auf /admin/community-calendar einen Button "🚀 Kampagne" in die
- * Header-Leiste ein. Ein Klick oeffnet ein Modal:
+ * Button "🚀 Kampagne" auf /admin/community-calendar. Modal:
  *   - Videokurs waehlen (GET /admin/community-autopost/campaign/courses)
- *   - Bogen-Typ (Launch 7-teilig / Mehrwert 6 / Schnell 5)
+ *   - Bogen-Typ (Launch 7 / Mehrwert 6 / Schnell 5)
  *   - Startdatum, Uhrzeit, Abstand in Tagen
- *   - "Vorschau" (dry_run) -> zeigt die komplette Serie inkl. CTA-Button
- *   - "Kampagne planen" -> speichert zeitversetzt in scheduled_posts
+ *   - Countdown-Dauer (Stunden) -> Button wird nach Ablauf deaktiviert
+ *   - Begrenzte Plaetze (Verknappungs-Text)
+ *   - "Vorschau" (dry_run) / "Kampagne planen"
  *
- * Die KI erzeugt eine verkaufsstarke Story-Arc-Serie: Pain -> Mehrwert ->
- * Story -> Einwand -> Proof -> Angebot -> Last Call. Verkaufs-Posts bekommen
- * automatisch einen CTA-Button (DS24-Checkout wenn hinterlegt, sonst Kursseite)
- * + Verknappung + Countdown.
+ * Verkaufs-Posts bekommen automatisch: CTA-Button (DS24-Checkout > Kursseite),
+ * Kurs-Thumbnail als Bild, Countdown mit Button-Deaktivierung, Verknappung.
  *
- * v1.1: Vorschau zeigt jetzt den echten CTA-Button (mit Link + Checkout-/
- *       Kursseiten-Badge), Countdown-Hinweis und Verknappungs-Text bei
- *       Verkaufs-Posts. Kurs-Picker zeigt, ob ein Direkt-Checkout hinterlegt ist.
+ * v1.2: + Countdown-Dauer + Platzbegrenzung im Modal. Vorschau zeigt Bild-
+ *       Hinweis + "Button endet"-Info. v1.1: CTA-Button in Vorschau.
  *
  * Nicht-destruktiv. Mobil optimiert, gl-cmp-Prefix. Max 300 Zeilen.
  */
@@ -42,6 +39,7 @@ function injectStyle(){
  '.gl-cmp-post .b{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.03em;color:var(--primary);margin-bottom:6px;display:flex;justify-content:space-between}'+
  '.gl-cmp-post .t{white-space:pre-wrap;line-height:1.55;font-size:13px}'+
  '.gl-cmp-sell{border-color:rgba(34,197,94,.4);background:rgba(34,197,94,.06)}'+
+ '.gl-cmp-img{margin-top:8px;font-size:11px;color:#0369a1;background:rgba(14,165,233,.1);border-radius:6px;padding:4px 8px;display:inline-block}'+
  '.gl-cmp-scar{margin-top:8px;font-size:11px;color:#b45309;background:rgba(245,158,11,.12);border-radius:6px;padding:4px 8px;display:inline-block}'+
  '.gl-cmp-cd{margin-top:8px;font-size:11px;color:#dc2626;font-weight:600}'+
  '.gl-cmp-cta{margin-top:10px;display:block;text-align:center;background:linear-gradient(135deg,#f97316,#ef4444);color:#fff;font-weight:700;font-size:13px;padding:10px;border-radius:10px;text-decoration:none}'+
@@ -83,6 +81,11 @@ function openModal(){
      '<div><label>Uhrzeit</label><input type="time" class="form-input" id="gl-cmp-time" value="09:00"></div>'+
      '<div><label>Abstand (Tage)</label><input type="number" class="form-input" id="gl-cmp-int" value="1" min="1" max="7"></div>'+
    '</div>'+
+   '<div class="gl-cmp-row">'+
+     '<div><label>⏱️ Countdown-Dauer (Std., 0=aus)</label><input type="number" class="form-input" id="gl-cmp-cd" value="48" min="0" max="720" placeholder="z.B. 48"></div>'+
+     '<div><label>🎟️ Begrenzte Plätze (0=aus)</label><input type="number" class="form-input" id="gl-cmp-slots" value="0" min="0" max="100000" placeholder="z.B. 20"></div>'+
+   '</div>'+
+   '<div class="text-sm text-muted" style="margin-top:6px;font-size:11px">Der CTA-Button der Verkaufs-Posts wird nach Ablauf des Countdowns automatisch deaktiviert. Plätze erscheinen als Verknappungs-Hinweis.</div>'+
    '<div class="gl-cmp-row"><div>'+
      '<label>Tonalität (optional)</label>'+
      '<input type="text" class="form-input" id="gl-cmp-tone" placeholder="z.B. locker, motivierend, ehrlich">'+
@@ -105,9 +108,14 @@ function openModal(){
   var hint=ov.querySelector('#gl-cmp-course-hint');
   var c=_courses.find(function(x){return String(x.id)===String(sel.value);});
   if(!c){hint.textContent='';return;}
-  hint.innerHTML=c.has_checkout
-   ? '🛒 CTA-Button führt <strong>direkt zum Digistore24-Checkout</strong> (schnellster Kaufweg).'
-   : '🔗 CTA-Button führt zur <strong>Kursseite</strong>. Tipp: Hinterlege eine Digistore24-Produkt-ID beim Kurs für Direkt-Checkout.';
+  var parts=[];
+  parts.push(c.has_checkout
+   ? '🛒 CTA führt <strong>direkt zum Digistore24-Checkout</strong> (schnellster Kaufweg).'
+   : '🔗 CTA führt zur <strong>Kursseite</strong>. Tipp: DS24-Produkt-ID beim Kurs für Direkt-Checkout.');
+  parts.push(c.has_thumb
+   ? '🖼️ Kurs-Bild wird auf die Verkaufs-Posts gesetzt.'
+   : '🖼️ Kein Kurs-Bild hinterlegt — Verkaufs-Posts bleiben ohne Bild.');
+  hint.innerHTML=parts.join('<br>');
  }
 
  // Kurse laden
@@ -129,6 +137,8 @@ function openModal(){
    start_date:ov.querySelector('#gl-cmp-start').value,
    daily_time:ov.querySelector('#gl-cmp-time').value,
    interval_days:parseInt(ov.querySelector('#gl-cmp-int').value)||1,
+   countdown_hours:parseInt(ov.querySelector('#gl-cmp-cd').value)||0,
+   limit_slots:parseInt(ov.querySelector('#gl-cmp-slots').value)||0,
    tone:ov.querySelector('#gl-cmp-tone').value.trim(),
    dry_run:!!dry
   };
@@ -141,11 +151,9 @@ function openModal(){
     var label=BEATS[p.beat]||p.beat||'Post';
     var d=(p.scheduled_at||'').replace('T',' ').slice(0,16);
     var extra='';
-    // Verknappung
+    if(p.image_url){extra+='<div class="gl-cmp-img">🖼️ Kurs-Bild wird angehängt</div>';}
     if(p.scarcity_text){extra+='<div class="gl-cmp-scar">⏳ '+H.esc(p.scarcity_text)+'</div>';}
-    // Countdown-Hinweis
-    if(p.countdown_until){extra+='<div class="gl-cmp-cd">🔥 Countdown bis '+H.esc((p.countdown_until||'').slice(0,16))+'</div>';}
-    // Echter CTA-Button
+    if(p.countdown_until){extra+='<div class="gl-cmp-cd">🔥 Countdown bis '+H.esc((p.countdown_until||'').slice(0,16))+' — Button wird danach deaktiviert</div>';}
     if(p.cta_url){
      var badge=p.cta_checkout?'Direkt zum Checkout':'Zur Kursseite';
      extra+='<a class="gl-cmp-cta" href="'+H.esc(p.cta_url)+'" target="_blank" rel="noopener">'+
