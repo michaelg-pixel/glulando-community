@@ -1,38 +1,32 @@
 <?php
 /**
- * glulando.de — Community Campaign Controller v1.2 (20.07.2026)
+ * glulando.de — Community Campaign Controller v1.3 (20.07.2026)
  *
  * Kampagne auf Knopfdruck: generiert eine mehrteilige, verkaufsstarke
  * Post-Serie (Story-Arc) rund um einen Videokurs und plant sie zeitversetzt
  * in scheduled_posts.
  *
  * Dramaturgie (bewaehrter Launch-Funnel, 5-8 Posts):
- *   1 HOOK/PAIN     — Problem aufreissen, Neugier
- *   2 MEHRWERT      — echter Gratis-Tipp aus dem Kurs -> Autoritaet
- *   3 STORY         — Transformation / Vorher-Nachher
- *   4 EINWAND       — typische Ausreden entkraeften
- *   5 SOCIAL PROOF  — Ergebnisse, Vertrauen
- *   6 ANGEBOT       — Kurs vorstellen + klarer CTA (Verknappung + Countdown)
- *   7 LAST CALL     — Dringlichkeit, letzter Aufruf (Countdown)
+ *   1 HOOK/PAIN · 2 MEHRWERT · 3 STORY · 4 EINWAND · 5 SOCIAL PROOF ·
+ *   6 ANGEBOT (CTA+Verknappung+Countdown) · 7 LAST CALL (Countdown)
  *
- * EIN AI-Call liefert die gesamte Serie als JSON -> spart Credits und
- * garantiert einen dramaturgisch zusammenhaengenden Bogen. Der Kurs (Titel,
- * Bullets, Ziel, Zielgruppe, Preis) fliesst als Fakten-Block in den Prompt;
- * optional wird RAG-Wissen (Kurs-Videos) ergaenzt.
+ * EIN AI-Call liefert die gesamte Serie als JSON. Kurs-Fakten fliessen in den
+ * Prompt; optional RAG-Wissen (Kurs-Videos).
  *
- * Verkaufs-Posts (Angebot/Last Call) erhalten: linked_type=course + CTA-Button
- * + Verknappung + Countdown auf launch_price_until (falls gesetzt).
- * Mehrwert-Posts bleiben CTA-frei (80/20-Prinzip) -> Vertrauen zuerst.
+ * Verkaufs-Posts (Angebot/Last Call) erhalten:
+ *  - linked_type=course + CTA-Button (DS24-Checkout > Kursseite)
+ *  - Kurs-Thumbnail als Bild (image_url)
+ *  - Countdown mit Button-Deaktivierung nach Ablauf (countdown_target +
+ *    countdown_cta_expires) — Dauer pro Kampagne (countdown_hours) einstellbar,
+ *    Fallback launch_price_until.
+ *  - Optionale Platzbegrenzung als Verknappungs-Text ("Nur X Plaetze").
+ * Mehrwert-/Story-Posts bleiben CTA-frei (80/20 -> Vertrauen zuerst).
  *
- * CTA-Ziel (v1.2): DS24-Checkout, wenn beim Kurs digistore_product_id
- * hinterlegt ist (https://www.digistore24.com/product/{id}) -> direkter Kauf,
- * kuerzester Weg = beste Conversion. Sonst Fallback auf die Kursseite der
- * Subdomain (/courses/{slug}). Kein Post bricht, wenn kein DS24-Link existiert.
- *
- * v1.2: + DS24-Checkout-Prioritaet im CTA. + Vorschau (dry_run) liefert
- *       cta_url/cta_text/countdown/scarcity pro Verkaufs-Post -> Frontend kann
- *       den echten CTA-Button in der Vorschau anzeigen.
- * v1.1: FIX scarcity_hours>0 (sonst kein Banner). + gueltige cta_style.
+ * v1.3: + Kurs-Thumbnail auf Verkaufs-Posts. + countdown_hours (Dauer pro
+ *       Kampagne) -> countdown_cta_expires deaktiviert den Button nach Ablauf.
+ *       + limit_slots (Platzbegrenzung als Verknappungstext). + schaerfere
+ *       Formatierungs-Regeln im Prompt (kurze Absaetze, Leerzeilen).
+ * v1.2: DS24-Checkout-Prioritaet + Vorschau-CTA. v1.1: scarcity_hours>0.
  *
  * Rein additiv. Kein DB-Schema-Change.
  */
@@ -60,9 +54,9 @@ class CommunityCampaignController
 
     /**
      * POST /admin/community-autopost/campaign
-     * Body: course_id, start_date (Y-m-d), interval_days (1-7),
-     *       daily_time (HH:MM), arc ('launch'|'value'|'fast'),
-     *       tone, dry_run (bool -> nur Vorschau, nichts speichern)
+     * Body: course_id, start_date, interval_days, daily_time, arc, tone,
+     *       countdown_hours (0=aus, sonst Stunden ab letztem Verkaufs-Post),
+     *       limit_slots (0=aus, sonst Platzzahl), dry_run
      */
     public function generate(array $params = []): void
     {
@@ -75,7 +69,7 @@ class CommunityCampaignController
         $course = $this->db->queryOne(
             "SELECT id, title, slug, description, sales_headline, sales_bullets,
                     course_goal, target_audience, price, launch_price, launch_price_until,
-                    digistore_product_id
+                    digistore_product_id, thumbnail_url
              FROM courses WHERE id = ? AND webapp_id = ? LIMIT 1",
             [$courseId, $wid]
         );
@@ -88,6 +82,9 @@ class CommunityCampaignController
         $time      = preg_match('/^\d{2}:\d{2}$/', $in['daily_time'] ?? '') ? $in['daily_time'] : '09:00';
         $startDate = preg_match('/^\d{4}-\d{2}-\d{2}$/', $in['start_date'] ?? '') ? $in['start_date'] : date('Y-m-d', strtotime('tomorrow'));
         $dryRun    = !empty($in['dry_run']);
+        // v1.3: neue Steuerfelder
+        $cdHours   = min(max((int)($in['countdown_hours'] ?? 0), 0), 720); // 0=aus, max 30 Tage
+        $limitSlots = min(max((int)($in['limit_slots'] ?? 0), 0), 100000); // 0=aus
 
         $posts = $this->generateSeries($wid, $course, $beats, $tone);
         if (!$posts) {
@@ -95,24 +92,48 @@ class CommunityCampaignController
             return;
         }
 
-        // CTA-Ziel (DS24-Checkout > Kursseite) + Countdown vorbereiten
-        $link      = $this->ctaLink($wid, $course);
+        $link       = $this->ctaLink($wid, $course);
         $isCheckout = $this->hasCheckout($course);
-        $cdEndTs   = ($course->launch_price_until && strtotime($course->launch_price_until) > time())
-            ? strtotime($course->launch_price_until) : 0;
-        $countdown = $cdEndTs > 0 ? date('Y-m-d H:i:s', $cdEndTs) : null;
+        $thumb      = trim((string)($course->thumbnail_url ?? '')) ?: null;
+
+        // Countdown-Endzeitpunkt bestimmen (nur relevant fuer Verkaufs-Posts).
+        // Prioritaet: manuell gesetzte countdown_hours ab letztem Verkaufs-Post.
+        // Fallback: Kurs-Aktionsende (launch_price_until), falls in der Zukunft.
+        $ts = strtotime("$startDate $time");
+        // Zeitpunkt des LETZTEN Verkaufs-Posts (Countdown-Anker).
+        $lastSellIdx = -1;
+        foreach ($beats as $i => $b) { if (in_array($b, ['offer','lastcall'], true)) $lastSellIdx = $i; }
+        $lastSellTs = $lastSellIdx >= 0 ? $ts + ($lastSellIdx * $interval * 86400) : $ts;
+
+        $cdEndTs = 0;
+        if ($cdHours > 0) {
+            $cdEndTs = $lastSellTs + $cdHours * 3600;
+        } elseif ($course->launch_price_until && strtotime($course->launch_price_until) > time()) {
+            $cdEndTs = strtotime($course->launch_price_until);
+        }
+        $countdown   = $cdEndTs > 0 ? date('Y-m-d H:i:s', $cdEndTs) : null;
+        // Button-Deaktivierung exakt zum Countdown-Ende.
+        $ctaExpires  = $countdown;
 
         $planned = [];
-        $ts = strtotime("$startDate $time");
         foreach ($posts as $i => $p) {
             $beat    = $beats[$i] ?? 'value';
             $isSell  = in_array($beat, ['offer','lastcall'], true);
             $postTs  = $ts + ($i * $interval * 86400);
             $schedAt = date('Y-m-d H:i:s', $postTs);
 
-            // Verknappungs-Restzeit: bis Countdown-Ende, sonst Default 72h.
+            // Verknappungstext: Platzbegrenzung hat Vorrang, sonst KI-Text.
+            $scarcityText = '';
+            if ($isSell) {
+                if ($limitSlots > 0) {
+                    $scarcityText = "Nur {$limitSlots} Plaetze verfuegbar";
+                } elseif (!empty($p['scarcity'])) {
+                    $scarcityText = (string)$p['scarcity'];
+                }
+            }
+            // Verknappungs-Restzeit bis Countdown-Ende (fuer Banner-Timer).
             $scHours = 0;
-            if ($isSell && !empty($p['scarcity'])) {
+            if ($isSell && $scarcityText !== '') {
                 $scHours = $cdEndTs > $postTs ? (int)ceil(($cdEndTs - $postTs) / 3600) : 72;
                 $scHours = min(max($scHours, 1), 720);
             }
@@ -125,17 +146,21 @@ class CommunityCampaignController
                 'beat'         => $beat,
                 'is_sell'      => $isSell,
             ];
-            // v1.2: CTA-/Countdown-/Scarcity-Infos fuer die Vorschau mitgeben.
             if ($isSell && $link) {
-                $row['cta_url']       = $link;
-                $row['cta_text']      = $ctaText;
-                $row['cta_checkout']  = $isCheckout;
-                if ($countdown) $row['countdown_until'] = $countdown;
-                if ($scHours > 0 && !empty($p['scarcity'])) $row['scarcity_text'] = mb_substr((string)$p['scarcity'], 0, 120);
+                $row['cta_url']      = $link;
+                $row['cta_text']     = $ctaText;
+                $row['cta_checkout'] = $isCheckout;
+                if ($thumb)          $row['image_url']       = $thumb;
+                if ($countdown)      $row['countdown_until'] = $countdown;
+                if ($scarcityText !== '') $row['scarcity_text'] = mb_substr($scarcityText, 0, 120);
             }
 
             if (!$dryRun) {
-                $row['id'] = $this->insertScheduled($wid, $p['content'], $schedAt, $beat, $isSell, $courseId, $link, $ctaText, $countdown, $p['scarcity'] ?? null, $scHours);
+                $row['id'] = $this->insertScheduled(
+                    $wid, $p['content'], $schedAt, $beat, $isSell, $courseId,
+                    $link, $ctaText, $countdown, $ctaExpires, $scarcityText, $scHours,
+                    ($isSell ? $thumb : null)
+                );
             }
             $planned[] = $row;
         }
@@ -196,20 +221,27 @@ class CommunityCampaignController
         $sys .= $ragBlock;
         $sys .= "\n\nTONALITAET: {$tone}\n";
         $sys .= "\nABLAUF DER SERIE (genau diese Reihenfolge, ein Post je Punkt):\n" . implode("\n", $order);
-        $sys .= "\n\nREGELN PRO POST:\n";
-        $sys .= "- 700-1100 Zeichen, kurze Absaetze mit Leerzeilen, max 2 Emojis, Duzen.\n";
-        $sys .= "- Zeile 1 = starker Hook. Danach Substanz. Am Ende Frage an die Community ODER (bei Verkaufs-Posts) klarer CTA.\n";
-        $sys .= "- KEINE Links in den Text schreiben (Button kommt automatisch). Kurs nur namentlich nennen.\n";
+        // v1.3: Formatierung deutlich schaerfen -> bessere Lesbarkeit im Feed.
+        $sys .= "\n\nFORMATIERUNG (SEHR WICHTIG fuer Lesbarkeit auf dem Handy):\n";
+        $sys .= "- Schreibe in KURZEN Absaetzen mit je 1-2 Saetzen.\n";
+        $sys .= "- Trenne JEDEN Absatz mit einer LEERZEILE (\\n\\n). Niemals ein Textblock am Stueck.\n";
+        $sys .= "- Zeile 1 = Hook (max 1 Satz), danach Leerzeile.\n";
+        $sys .= "- Nutze wo sinnvoll kurze Aufzaehlungen mit einem fuehrenden Emoji oder Bindestrich je Zeile.\n";
+        $sys .= "- Letzte Zeile = Frage an die Community ODER (bei Verkaufs-Posts) klarer Handlungsaufruf, auf EIGENER Zeile.\n";
+        $sys .= "\nWEITERE REGELN PRO POST:\n";
+        $sys .= "- 700-1100 Zeichen, max 2 Emojis gesamt, Duzen.\n";
+        $sys .= "- KEINE Links/URLs in den Text schreiben (Button kommt automatisch). Kurs nur namentlich nennen.\n";
         $sys .= "- Nur Mehrwert/Story-Posts ohne Verkaufsdruck; Verkaufs-Posts duerfen klar zum Kurs auffordern.\n";
         $sys .= "\nANTWORTFORMAT: NUR valides JSON, kein Markdown, keine Backticks. Struktur:\n";
         $sys .= '{"posts":[{"content":"...","scarcity":""}, ...]}';
+        $sys .= "\nIm content-Feld die Leerzeilen als \\n\\n schreiben (echte Zeilenumbrueche im JSON-String).";
         $sys .= "\nBei Verkaufs-Posts darfst du \"scarcity\" mit einem kurzen Verknappungs-Text fuellen (z.B. \"Nur diese Woche zum Aktionspreis\"), sonst leer lassen.";
         $sys .= "\nGenau " . count($beats) . " Objekte im Array, in der vorgegebenen Reihenfolge.";
 
         try {
             $ai    = new AiService();
             $model = $ai->resolveModel($wid, 'coaching');
-            $res   = $ai->chat($sys, [['role' => 'user', 'content' => 'Erstelle die komplette Serie als JSON.']], $model, $wid, 0.8, 2600);
+            $res   = $ai->chat($sys, [['role' => 'user', 'content' => 'Erstelle die komplette Serie als JSON.']], $model, $wid, 0.8, 2800);
             $text  = trim($res['content'] ?? '');
             if ($text === '') return null;
 
@@ -225,6 +257,7 @@ class CommunityCampaignController
             foreach ($data['posts'] as $p) {
                 $c = trim((string)($p['content'] ?? ''));
                 if ($c === '') continue;
+                $c = $this->tidyFormatting($c);
                 $c = AdvertLabelEnforcer::enforce($c, 'de', $wid);
                 $out[] = ['content' => $c, 'scarcity' => trim((string)($p['scarcity'] ?? ''))];
             }
@@ -235,14 +268,41 @@ class CommunityCampaignController
         }
     }
 
-    private function insertScheduled(int $wid, string $content, string $schedAt, string $beat, bool $isSell, int $courseId, ?string $link, string $ctaText, ?string $countdown, ?string $scarcity, int $scHours): int
+    /**
+     * v1.3: Formatierung nachbessern, falls die KI Blocktext liefert.
+     * - normalisiert Zeilenenden
+     * - erzwingt Leerzeile nach dem ersten Satz (Hook), wenn keine da ist
+     * - kollabiert 3+ Leerzeilen auf 2
+     */
+    private function tidyFormatting(string $c): string
+    {
+        $c = str_replace(["\r\n", "\r"], "\n", $c);
+        // 3+ Umbrueche -> 2
+        $c = preg_replace("/\n{3,}/", "\n\n", $c);
+        // Ist alles ein Block (kein Doppel-Umbruch, aber lang)? -> nach Satzenden
+        // sanft Absaetze setzen (nach '. ' Gruppen von ~2 Saetzen).
+        if (mb_strlen($c) > 300 && strpos($c, "\n\n") === false) {
+            $sentences = preg_split('/(?<=[.!?])\s+/u', $c) ?: [$c];
+            $chunks = []; $buf = '';
+            foreach ($sentences as $k => $sen) {
+                $buf .= ($buf === '' ? '' : ' ') . $sen;
+                if (($k + 1) % 2 === 0) { $chunks[] = trim($buf); $buf = ''; }
+            }
+            if ($buf !== '') $chunks[] = trim($buf);
+            $c = implode("\n\n", array_filter($chunks));
+        }
+        return trim($c);
+    }
+
+    private function insertScheduled(int $wid, string $content, string $schedAt, string $beat, bool $isSell, int $courseId, ?string $link, string $ctaText, ?string $countdown, ?string $ctaExpires, string $scarcity, int $scHours, ?string $imageUrl): int
     {
         $userId = $this->adminUserId($wid);
 
         $ctaUrl = $ctaTextOut = $ctaStyle = null;
         $linkedType = $linkedId = null;
-        $cdTarget = $cdLabel = $cdEmoji = null;
+        $cdTarget = $cdLabel = $cdEmoji = $cdCtaExpires = null;
         $scText = null; $scHoursOut = null;
+        $imgOut = null; $mediaType = 'none';
 
         if ($isSell) {
             $linkedType = 'course';
@@ -250,30 +310,32 @@ class CommunityCampaignController
             if ($link) {
                 $ctaUrl     = $link;
                 $ctaTextOut = $ctaText;
-                // Gueltige Stile laut ScheduledPostController::VALID_CTA_STYLES.
-                $ctaStyle = $beat === 'lastcall' ? 'fire' : 'sunset';
+                $ctaStyle   = $beat === 'lastcall' ? 'fire' : 'sunset';
             }
             if ($countdown) {
                 $cdTarget = $countdown;
                 $cdLabel  = 'Aktion endet';
                 $cdEmoji  = "\u{1F525}";
+                // v1.3: Button nach Countdown-Ende deaktivieren.
+                if ($ctaExpires) $cdCtaExpires = $ctaExpires;
             }
-            if ($scarcity !== '' && $scarcity !== null && $scHours > 0) {
+            if ($scarcity !== '' && $scHours > 0) {
                 $scText     = mb_substr($scarcity, 0, 120);
                 $scHoursOut = $scHours;
             }
+            if ($imageUrl) { $imgOut = $imageUrl; }
         }
 
         return (int)$this->db->insert(
             "INSERT INTO scheduled_posts
-                (webapp_id, user_id, content, media_type, status, is_ai_generated,
+                (webapp_id, user_id, content, media_type, image_url, status, is_ai_generated,
                  seeding_source, recurrence, linked_type, linked_id,
                  scarcity_text, scarcity_hours, cta_url, cta_text, cta_style,
-                 countdown_target, countdown_label, countdown_emoji, scheduled_at)
-             VALUES (?,?,?, 'none','scheduled',1, 'campaign','none', ?,?, ?,?, ?,?,?, ?,?,?, ?)",
-            [$wid, $userId, $content, $linkedType, $linkedId,
+                 countdown_target, countdown_label, countdown_emoji, countdown_cta_expires, scheduled_at)
+             VALUES (?,?,?, ?,?, 'scheduled',1, 'campaign','none', ?,?, ?,?, ?,?,?, ?,?,?,?, ?)",
+            [$wid, $userId, $content, $mediaType, $imgOut, $linkedType, $linkedId,
              $scText, $scHoursOut, $ctaUrl, $ctaTextOut, $ctaStyle,
-             $cdTarget, $cdLabel, $cdEmoji, $schedAt]
+             $cdTarget, $cdLabel, $cdEmoji, $cdCtaExpires, $schedAt]
         );
     }
 
@@ -319,11 +381,11 @@ class CommunityCampaignController
     {
         $wid  = $this->webappId();
         $rows = $this->db->query(
-            "SELECT id, title, slug, price, launch_price, launch_price_until, digistore_product_id, status
+            "SELECT id, title, slug, price, launch_price, launch_price_until,
+                    digistore_product_id, thumbnail_url, status
              FROM courses WHERE webapp_id = ? AND status = 'published'
              ORDER BY updated_at DESC LIMIT 50", [$wid]
         );
-        // has_checkout-Flag fuers Frontend (Info: Button geht direkt zum Kauf).
         $out = [];
         foreach (($rows ?: []) as $r) {
             $out[] = [
@@ -333,6 +395,7 @@ class CommunityCampaignController
                 'price'        => $r->price,
                 'launch_price' => $r->launch_price,
                 'has_checkout' => !empty($r->digistore_product_id),
+                'has_thumb'    => !empty($r->thumbnail_url),
             ];
         }
         Response::success(['courses' => $out]);
