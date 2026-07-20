@@ -1,0 +1,295 @@
+/**
+ * member-diary.js v1.0 (20.07.2026)
+ * Erfolgs-Tagebuch: Route /diary + window.GlDiary.render(el).
+ * Check-in (Gewicht, 3 Slider, 3 Reflexionsfragen, optional Foto),
+ * KI-Feedback (als KI gekennzeichnet), Streak, Verlauf mit SVG-Sparkline,
+ * KI-Wochen-Rueckblick. Mobil-first, 44px Touch-Targets.
+ * Backend: GET /diary/status, /diary/entries, /diary/week-summary, POST /diary/checkin
+ */
+(function () {
+  'use strict';
+
+  var esc = function (s) {
+    if (typeof H !== 'undefined' && H.esc) return H.esc(s);
+    return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
+    });
+  };
+
+  var S = { streak: 0, done: false, photoUrl: '', tab: 'checkin' };
+
+  function injectStyles() {
+    if (document.getElementById('gl-dy-styles')) return;
+    var css =
+      '.gl-dy-wrap{max-width:640px;margin:0 auto;padding:16px}' +
+      '.gl-dy-head{text-align:center;margin-bottom:14px}' +
+      '.gl-dy-head p{font-size:13px;color:#64748b;margin-top:4px;line-height:1.5}' +
+      '.gl-dy-streak{display:inline-flex;align-items:center;gap:6px;background:#fff7ed;border:1px solid #fed7aa;color:#c2410c;font-size:13px;font-weight:800;padding:6px 14px;border-radius:999px;margin-top:8px}' +
+      '.gl-dy-tabs{display:flex;gap:6px;margin-bottom:14px}' +
+      '.gl-dy-tab{flex:1;min-height:44px;border:1px solid #e2e8f0;background:#fff;border-radius:12px;font-size:13px;font-weight:700;color:#64748b;cursor:pointer;font-family:inherit}' +
+      '.gl-dy-tab.on{background:#00a884;border-color:#00a884;color:#fff}' +
+      '.gl-dy-card{background:#fff;border:1px solid #e5e7eb;border-radius:16px;padding:16px;margin-bottom:12px}' +
+      '.gl-dy-lbl{display:block;font-size:12.5px;font-weight:700;color:#334155;margin:12px 0 6px}' +
+      '.gl-dy-lbl:first-child{margin-top:0}' +
+      '.gl-dy-in{width:100%;min-height:44px;padding:10px 12px;border:1px solid #e2e8f0;border-radius:12px;font-size:15px;box-sizing:border-box;font-family:inherit;background:#fff;color:#1e293b}' +
+      '.gl-dy-in:focus{outline:none;border-color:#00a884}' +
+      'textarea.gl-dy-in{min-height:64px;resize:vertical;font-size:14px}' +
+      '.gl-dy-slider-row{display:flex;align-items:center;gap:10px}' +
+      '.gl-dy-slider-row input[type=range]{flex:1;height:44px;accent-color:#00a884}' +
+      '.gl-dy-slider-val{width:34px;text-align:center;font-weight:800;font-size:16px;color:#00a884}' +
+      '.gl-dy-btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:48px;border:0;border-radius:12px;background:#00a884;color:#fff;font-weight:800;font-size:15.5px;cursor:pointer;font-family:inherit;margin-top:14px}' +
+      '.gl-dy-btn:disabled{opacity:.55}' +
+      '.gl-dy-btn-ghost{background:transparent;color:#475569;border:1px solid #e2e8f0;font-weight:600;min-height:44px}' +
+      '.gl-dy-photo{display:flex;align-items:center;gap:10px;min-height:44px;border:2px dashed #cbd5e1;border-radius:12px;padding:10px 12px;cursor:pointer;font-size:13px;color:#64748b}' +
+      '.gl-dy-photo img{width:44px;height:44px;border-radius:8px;object-fit:cover}' +
+      '.gl-dy-ai{background:#f0fdf6;border:1px solid #bbf7d0;border-radius:14px;padding:14px;margin-top:12px;font-size:13.5px;line-height:1.55;color:#166534}' +
+      '.gl-dy-ai-badge{display:inline-block;font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.4px;background:#dcfce7;color:#15803d;padding:2px 8px;border-radius:6px;margin-bottom:6px}' +
+      '.gl-dy-done{background:#f0fdf6;border:1px solid #bbf7d0;border-radius:14px;padding:12px 14px;font-size:13px;color:#166534;font-weight:600;margin-bottom:12px;text-align:center}' +
+      '.gl-dy-entry{border-bottom:1px solid #f1f5f9;padding:12px 0}' +
+      '.gl-dy-entry:last-child{border-bottom:none}' +
+      '.gl-dy-e-head{display:flex;justify-content:space-between;align-items:center;font-size:12.5px;font-weight:800;color:#1e293b}' +
+      '.gl-dy-e-meta{font-size:11px;color:#94a3b8;font-weight:600}' +
+      '.gl-dy-e-txt{font-size:13px;color:#475569;line-height:1.5;margin-top:6px}' +
+      '.gl-dy-e-photo{width:64px;height:64px;border-radius:10px;object-fit:cover;margin-top:8px}' +
+      '.gl-dy-chart{width:100%;height:auto;margin-bottom:8px}' +
+      '.gl-dy-empty{text-align:center;color:#94a3b8;font-size:13px;padding:20px 10px}' +
+      '.gl-dy-err{background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;border-radius:12px;padding:12px;font-size:13px;margin-bottom:10px}' +
+      '@media(max-width:480px){.gl-dy-wrap{padding:12px}}';
+    var s = document.createElement('style');
+    s.id = 'gl-dy-styles';
+    s.textContent = css;
+    document.head.appendChild(s);
+  }
+
+  function sliderHtml(id, label, lo, hi) {
+    return '<label class="gl-dy-lbl">' + label + '</label>' +
+      '<div class="gl-dy-slider-row"><span style="font-size:11px;color:#94a3b8">' + lo + '</span>' +
+      '<input type="range" min="1" max="5" value="3" id="' + id + '">' +
+      '<span style="font-size:11px;color:#94a3b8">' + hi + '</span>' +
+      '<span class="gl-dy-slider-val" id="' + id + '-v">3</span></div>';
+  }
+
+  async function renderInto(el) {
+    injectStyles();
+    el.innerHTML =
+      '<div class="gl-dy-wrap">' +
+        '<div class="gl-dy-head">' +
+          '<h1 class="page-title">\uD83D\uDCD3 Mein Erfolgs-Tagebuch</h1>' +
+          '<p>2 Minuten am Tag: reflektieren, Muster erkennen, dranbleiben.</p>' +
+          '<div id="gl-dy-streak-box"></div>' +
+        '</div>' +
+        '<div class="gl-dy-tabs">' +
+          '<button class="gl-dy-tab on" data-t="checkin">Check-in</button>' +
+          '<button class="gl-dy-tab" data-t="verlauf">Verlauf</button>' +
+          '<button class="gl-dy-tab" data-t="woche">R\u00fcckblick</button>' +
+        '</div>' +
+        '<div id="gl-dy-body"></div>' +
+      '</div>';
+    el.querySelectorAll('.gl-dy-tab').forEach(function (t) {
+      t.onclick = function () {
+        el.querySelectorAll('.gl-dy-tab').forEach(function (x) { x.classList.remove('on'); });
+        t.classList.add('on');
+        S.tab = t.dataset.t;
+        renderTab();
+      };
+    });
+    try {
+      var st = await API.get('/diary/status');
+      S.streak = (st && st.streak) || 0;
+      S.done = !!(st && st.done_today);
+    } catch (e) {}
+    renderStreak();
+    renderTab();
+  }
+
+  function renderStreak() {
+    var b = document.getElementById('gl-dy-streak-box');
+    if (b) b.innerHTML = S.streak > 0
+      ? '<span class="gl-dy-streak">\uD83D\uDD25 ' + S.streak + ' Tage in Folge</span>'
+      : '<span class="gl-dy-streak" style="background:#f8fafc;border-color:#e2e8f0;color:#64748b">Starte heute deine Serie</span>';
+  }
+
+  function renderTab() {
+    if (S.tab === 'verlauf') return renderVerlauf();
+    if (S.tab === 'woche') return renderWoche();
+    renderCheckin();
+  }
+
+  // ── CHECK-IN ──
+  function renderCheckin() {
+    var b = document.getElementById('gl-dy-body');
+    if (!b) return;
+    b.innerHTML =
+      (S.done ? '<div class="gl-dy-done">\u2705 Heute schon eingecheckt \u2014 du kannst deinen Eintrag noch anpassen.</div>' : '') +
+      '<div id="gl-dy-err"></div>' +
+      '<div class="gl-dy-card">' +
+        '<label class="gl-dy-lbl">Gewicht heute (kg, optional)</label>' +
+        '<input class="gl-dy-in" id="gl-dy-w" type="number" step="0.1" min="20" max="500" inputmode="decimal" placeholder="z.B. 78,4">' +
+        sliderHtml('gl-dy-mood', 'Stimmung', '\uD83D\uDE14', '\uD83D\uDE04') +
+        sliderHtml('gl-dy-energy', 'Energie', '\uD83E\uDEAB', '\u26A1') +
+        sliderHtml('gl-dy-hunger', 'Hunger / Gel\u00fcste', 'wenig', 'stark') +
+        '<label class="gl-dy-lbl">Was lief heute gut?</label>' +
+        '<textarea class="gl-dy-in" id="gl-dy-good" placeholder="Kleiner Erfolg z\u00e4hlt auch \u2026"></textarea>' +
+        '<label class="gl-dy-lbl">Was war schwer?</label>' +
+        '<textarea class="gl-dy-in" id="gl-dy-bad" placeholder="Ehrlich sein hilft \u2026"></textarea>' +
+        '<label class="gl-dy-lbl">Warum, glaubst du?</label>' +
+        '<textarea class="gl-dy-in" id="gl-dy-why" placeholder="Stress? Situation? Gewohnheit?"></textarea>' +
+        '<label class="gl-dy-lbl">Fortschritts-Foto (optional, nur f\u00fcr dich)</label>' +
+        '<div class="gl-dy-photo" id="gl-dy-photo-box"><span id="gl-dy-photo-prev">\uD83D\uDCF7</span><span id="gl-dy-photo-txt">Foto hinzuf\u00fcgen</span></div>' +
+        '<input type="file" id="gl-dy-file" accept="image/*" style="display:none">' +
+        '<button class="gl-dy-btn" id="gl-dy-save">Check-in speichern</button>' +
+      '</div>' +
+      '<div id="gl-dy-ai-box"></div>';
+
+    ['mood', 'energy', 'hunger'].forEach(function (k) {
+      var r = document.getElementById('gl-dy-' + k);
+      r.oninput = function () { document.getElementById('gl-dy-' + k + '-v').textContent = r.value; };
+    });
+    var box = document.getElementById('gl-dy-photo-box');
+    var file = document.getElementById('gl-dy-file');
+    box.onclick = function () { file.click(); };
+    file.onchange = uploadPhoto;
+    document.getElementById('gl-dy-save').onclick = saveCheckin;
+  }
+
+  async function uploadPhoto() {
+    var file = document.getElementById('gl-dy-file');
+    var f = file.files && file.files[0];
+    if (!f) return;
+    if (f.size > 5 * 1024 * 1024) { if (typeof Toast !== 'undefined') Toast.error('Max 5 MB'); return; }
+    var txt = document.getElementById('gl-dy-photo-txt');
+    txt.textContent = 'L\u00e4dt hoch \u2026';
+    try {
+      var fd = new FormData();
+      fd.append('file', f);
+      var res = await fetch(API.base + '/upload/image', {
+        method: 'POST',
+        headers: { 'Authorization': 'Bearer ' + State.token },
+        credentials: 'include', body: fd
+      });
+      var data = await res.json();
+      var url = (data && data.data && (data.data.url || data.data.image_url)) || (data && data.url) || '';
+      if (res.ok && url) {
+        S.photoUrl = url;
+        document.getElementById('gl-dy-photo-prev').innerHTML = '<img src="' + esc(url) + '">';
+        txt.textContent = 'Foto ausgew\u00e4hlt \u2713';
+      } else {
+        txt.textContent = 'Upload fehlgeschlagen \u2014 nochmal tippen';
+      }
+    } catch (e) { txt.textContent = 'Upload-Fehler \u2014 nochmal tippen'; }
+    file.value = '';
+  }
+
+  async function saveCheckin() {
+    var btn = document.getElementById('gl-dy-save');
+    btn.disabled = true; btn.textContent = 'Speichert \u2026';
+    var err = document.getElementById('gl-dy-err'); err.innerHTML = '';
+    var w = document.getElementById('gl-dy-w').value.replace(',', '.');
+    try {
+      var r = await API.post('/diary/checkin', {
+        weight: w !== '' ? parseFloat(w) : null,
+        mood: parseInt(document.getElementById('gl-dy-mood').value, 10),
+        energy: parseInt(document.getElementById('gl-dy-energy').value, 10),
+        hunger: parseInt(document.getElementById('gl-dy-hunger').value, 10),
+        q_good: document.getElementById('gl-dy-good').value,
+        q_bad: document.getElementById('gl-dy-bad').value,
+        q_why: document.getElementById('gl-dy-why').value,
+        photo_url: S.photoUrl || null
+      });
+      S.done = true;
+      S.streak = (r && r.streak) || S.streak;
+      S.photoUrl = '';
+      renderStreak();
+      if (typeof Toast !== 'undefined') {
+        Toast.success(r && r.celebrate ? '\uD83C\uDF89 ' + S.streak + '-Tage-Serie! Stark!' : 'Check-in gespeichert \u2014 +Punkte!');
+      }
+      var ai = document.getElementById('gl-dy-ai-box');
+      if (r && r.ai_feedback && ai) {
+        ai.innerHTML = '<div class="gl-dy-ai"><span class="gl-dy-ai-badge">KI-Coach</span><div>' + esc(r.ai_feedback) + '</div></div>';
+        ai.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      btn.textContent = 'Eintrag aktualisieren';
+    } catch (e) {
+      err.innerHTML = '<div class="gl-dy-err">' + esc((e && e.message) || 'Speichern fehlgeschlagen \u2014 bitte erneut versuchen.') + '</div>';
+      btn.textContent = 'Check-in speichern';
+    }
+    btn.disabled = false;
+  }
+
+  // ── VERLAUF ──
+  async function renderVerlauf() {
+    var b = document.getElementById('gl-dy-body');
+    if (!b) return;
+    b.innerHTML = '<div class="gl-dy-card"><div class="gl-dy-empty">L\u00e4dt \u2026</div></div>';
+    var entries = [];
+    try {
+      var r = await API.get('/diary/entries?limit=30');
+      entries = (r && r.entries) || [];
+    } catch (e) {}
+    if (!entries.length) {
+      b.innerHTML = '<div class="gl-dy-card"><div class="gl-dy-empty">Noch keine Eintr\u00e4ge \u2014 starte mit deinem ersten Check-in!</div></div>';
+      return;
+    }
+    var weights = entries.slice().reverse().filter(function (e) { return e.weight != null; });
+    var chart = weights.length >= 2 ? sparkline(weights.map(function (e) { return parseFloat(e.weight); })) : '';
+    var moods = ['', '\uD83D\uDE14', '\uD83D\uDE15', '\uD83D\uDE10', '\uD83D\uDE42', '\uD83D\uDE04'];
+    b.innerHTML = '<div class="gl-dy-card">' + chart +
+      entries.map(function (e) {
+        var d = new Date(e.entry_date);
+        var date = isNaN(d) ? esc(e.entry_date) : d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' });
+        var meta = [];
+        if (e.weight != null) meta.push(parseFloat(e.weight).toLocaleString('de-DE') + ' kg');
+        if (e.mood) meta.push(moods[e.mood] || '');
+        return '<div class="gl-dy-entry">' +
+          '<div class="gl-dy-e-head"><span>' + date + '</span><span class="gl-dy-e-meta">' + meta.join(' \u00b7 ') + '</span></div>' +
+          (e.q_good ? '<div class="gl-dy-e-txt">\u2705 ' + esc(e.q_good) + '</div>' : '') +
+          (e.q_bad ? '<div class="gl-dy-e-txt">\u26A0\uFE0F ' + esc(e.q_bad) + '</div>' : '') +
+          (e.photo_url ? '<img class="gl-dy-e-photo" src="' + esc(e.photo_url) + '" loading="lazy">' : '') +
+        '</div>';
+      }).join('') + '</div>';
+  }
+
+  function sparkline(vals) {
+    var w = 560, h = 80, pad = 6;
+    var min = Math.min.apply(null, vals), max = Math.max.apply(null, vals);
+    var span = (max - min) || 1;
+    var pts = vals.map(function (v, i) {
+      var x = pad + (i * (w - 2 * pad)) / Math.max(vals.length - 1, 1);
+      var y = h - pad - ((v - min) / span) * (h - 2 * pad);
+      return x.toFixed(1) + ',' + y.toFixed(1);
+    }).join(' ');
+    return '<svg class="gl-dy-chart" viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none">' +
+      '<polyline points="' + pts + '" fill="none" stroke="#00a884" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
+      '<div style="display:flex;justify-content:space-between;font-size:11px;color:#94a3b8;margin-bottom:10px"><span>' + min.toLocaleString('de-DE') + ' kg</span><span>' + max.toLocaleString('de-DE') + ' kg</span></div>';
+  }
+
+  // ── WOCHEN-RUECKBLICK ──
+  async function renderWoche() {
+    var b = document.getElementById('gl-dy-body');
+    if (!b) return;
+    b.innerHTML = '<div class="gl-dy-card"><div class="gl-dy-empty"><span class="gl-dy-ai-badge">KI-Coach</span><br>Dein KI-Wochen-R\u00fcckblick wird erstellt \u2026</div></div>';
+    try {
+      var r = await API.get('/diary/week-summary');
+      if (r && r.summary) {
+        b.innerHTML = '<div class="gl-dy-card"><span class="gl-dy-ai-badge">KI-Coach \u00b7 Wochen-R\u00fcckblick</span>' +
+          '<div style="font-size:14px;line-height:1.6;color:#334155;margin-top:8px;white-space:pre-wrap">' + esc(r.summary) + '</div></div>';
+      } else {
+        b.innerHTML = '<div class="gl-dy-card"><div class="gl-dy-empty">' + esc((r && r.message) || 'Noch nicht genug Eintr\u00e4ge diese Woche \u2014 check t\u00e4glich ein!') + '</div></div>';
+      }
+    } catch (e) {
+      b.innerHTML = '<div class="gl-dy-card"><div class="gl-dy-empty">R\u00fcckblick konnte nicht geladen werden.</div></div>';
+    }
+  }
+
+  // ── Global + Route ──
+  window.GlDiary = { render: renderInto };
+
+  async function PageDiary(_, el) {
+    if (typeof Layout !== 'undefined' && Layout.setTitle) Layout.setTitle('Erfolgs-Tagebuch');
+    await renderInto(el);
+  }
+  if (typeof Router !== 'undefined' && Router.add) {
+    Router.add('/diary', PageDiary, { auth: true });
+    console.log('[member-diary v1.0] route + global registered');
+  }
+})();
