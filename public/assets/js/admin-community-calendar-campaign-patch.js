@@ -1,0 +1,180 @@
+/**
+ * admin-community-calendar-campaign-patch.js v1.0 (20.07.2026)
+ *
+ * Fuegt auf /admin/community-calendar einen Button "🚀 Kampagne" in die
+ * Header-Leiste ein. Ein Klick oeffnet ein Modal:
+ *   - Videokurs waehlen (GET /admin/community-autopost/campaign/courses)
+ *   - Bogen-Typ (Launch 7-teilig / Mehrwert 6 / Schnell 5)
+ *   - Startdatum, Uhrzeit, Abstand in Tagen
+ *   - "Vorschau" (dry_run) -> zeigt die komplette Serie
+ *   - "Kampagne planen" -> speichert zeitversetzt in scheduled_posts
+ *
+ * Die KI erzeugt eine verkaufsstarke Story-Arc-Serie: Pain -> Mehrwert ->
+ * Story -> Einwand -> Proof -> Angebot -> Last Call. Verkaufs-Posts bekommen
+ * automatisch Kurs-Link (CTA-Button) + Verknappung + Countdown.
+ *
+ * Nicht-destruktiv: haengt nur an bestehende Header-Bar an, kein Umbau der
+ * Basis-Seite. Nach dem Planen wird der Kalender via Router neu geladen.
+ * Mobil optimiert, gl-cmp-Prefix. Max 300 Zeilen.
+ */
+(function(){
+'use strict';
+var _last='',_injected=false;
+
+function isPage(){return location.pathname==='/admin/community-calendar';}
+
+function injectStyle(){
+ if(document.getElementById('gl-cmp-style'))return;
+ var st=document.createElement('style');st.id='gl-cmp-style';
+ st.textContent=
+ '.gl-cmp-overlay{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:1000;display:flex;align-items:center;justify-content:center;padding:16px;backdrop-filter:blur(4px)}'+
+ '.gl-cmp-box{max-width:540px;width:100%;max-height:92dvh;overflow-y:auto;background:var(--bg-card,#fff);border-radius:16px;box-shadow:0 20px 60px rgba(0,0,0,.25)}'+
+ '.gl-cmp-head{padding:18px 22px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center}'+
+ '.gl-cmp-head h3{margin:0;font-size:18px;font-weight:700}'+
+ '.gl-cmp-body{padding:18px 22px}'+
+ '.gl-cmp-row{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}'+
+ '.gl-cmp-row>div{flex:1;min-width:130px}'+
+ '.gl-cmp-body label{font-size:12px;color:var(--text-muted);display:block;margin-bottom:4px}'+
+ '.gl-cmp-post{border:1px solid var(--border);border-radius:12px;padding:12px 14px;margin-top:10px;background:var(--bg-hover,#fafafa)}'+
+ '.gl-cmp-post .b{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.03em;color:var(--primary);margin-bottom:6px;display:flex;justify-content:space-between}'+
+ '.gl-cmp-post .t{white-space:pre-wrap;line-height:1.55;font-size:13px}'+
+ '.gl-cmp-sell{border-color:rgba(34,197,94,.4);background:rgba(34,197,94,.06)}'+
+ '.gl-cmp-foot{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:18px}'+
+ '@media(max-width:768px){.gl-cmp-overlay{align-items:flex-end;padding:0}.gl-cmp-box{max-width:100%;border-radius:16px 16px 0 0;max-height:95dvh}.gl-cmp-foot .btn{flex:1;justify-content:center}}';
+ document.head.appendChild(st);
+}
+
+function fmtDate(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+
+var BEATS={hook:'Hook / Pain',value:'Mehrwert',story:'Story',objection:'Einwand',proof:'Social Proof',offer:'Angebot',lastcall:'Last Call'};
+var ARCS={launch:['hook','value','story','objection','proof','offer','lastcall'],value:['hook','value','story','value','proof','offer'],fast:['hook','value','proof','offer','lastcall']};
+
+function openModal(){
+ injectStyle();
+ var tomorrow=new Date();tomorrow.setDate(tomorrow.getDate()+1);
+ var ov=document.createElement('div');ov.className='gl-cmp-overlay';
+ ov.innerHTML=
+ '<div class="gl-cmp-box">'+
+  '<div class="gl-cmp-head"><h3>🚀 Kampagne planen</h3>'+
+   '<button class="btn btn-ghost btn-sm" id="gl-cmp-x" style="width:32px;height:32px;padding:0;border-radius:50%;font-size:18px">✕</button></div>'+
+  '<div class="gl-cmp-body">'+
+   '<p class="text-sm text-muted" style="margin:0 0 4px">Die KI erstellt eine verkaufsstarke Post-Serie rund um deinen Videokurs — von der Neugier bis zum Verkauf.</p>'+
+   '<div class="gl-cmp-row"><div>'+
+     '<label>Videokurs</label>'+
+     '<select class="form-input" id="gl-cmp-course"><option value="">Lade Kurse…</option></select>'+
+   '</div></div>'+
+   '<div class="gl-cmp-row"><div>'+
+     '<label>Kampagnen-Typ</label>'+
+     '<select class="form-input" id="gl-cmp-arc">'+
+       '<option value="launch">Launch (7 Posts, kompletter Bogen)</option>'+
+       '<option value="value">Mehrwert-fokus (6 Posts)</option>'+
+       '<option value="fast">Schnell (5 Posts)</option>'+
+     '</select>'+
+   '</div></div>'+
+   '<div class="gl-cmp-row">'+
+     '<div><label>Startdatum</label><input type="date" class="form-input" id="gl-cmp-start" value="'+fmtDate(tomorrow)+'"></div>'+
+     '<div><label>Uhrzeit</label><input type="time" class="form-input" id="gl-cmp-time" value="09:00"></div>'+
+     '<div><label>Abstand (Tage)</label><input type="number" class="form-input" id="gl-cmp-int" value="1" min="1" max="7"></div>'+
+   '</div>'+
+   '<div class="gl-cmp-row"><div>'+
+     '<label>Tonalität (optional)</label>'+
+     '<input type="text" class="form-input" id="gl-cmp-tone" placeholder="z.B. locker, motivierend, ehrlich">'+
+   '</div></div>'+
+   '<div id="gl-cmp-preview"></div>'+
+   '<div class="gl-cmp-foot">'+
+     '<button class="btn btn-ghost btn-sm" id="gl-cmp-prev">👁️ Vorschau</button>'+
+     '<button class="btn btn-primary btn-sm" id="gl-cmp-plan">📅 Kampagne planen</button>'+
+   '</div>'+
+  '</div>'+
+ '</div>';
+ document.body.appendChild(ov);
+
+ var close=function(){ov.remove();};
+ ov.querySelector('#gl-cmp-x').onclick=close;
+ ov.addEventListener('click',function(e){if(e.target===ov)close();});
+
+ // Kurse laden
+ API.get('/admin/community-autopost/campaign/courses').then(function(r){
+  var sel=ov.querySelector('#gl-cmp-course');
+  var list=(r&&r.courses)||[];
+  if(!list.length){sel.innerHTML='<option value="">Keine veröffentlichten Kurse gefunden</option>';return;}
+  sel.innerHTML=list.map(function(c){return '<option value="'+c.id+'">'+H.esc(c.title||('Kurs #'+c.id))+'</option>';}).join('');
+ }).catch(function(){
+  ov.querySelector('#gl-cmp-course').innerHTML='<option value="">Fehler beim Laden</option>';
+ });
+
+ function payload(dry){
+  return {
+   course_id:parseInt(ov.querySelector('#gl-cmp-course').value)||0,
+   arc:ov.querySelector('#gl-cmp-arc').value,
+   start_date:ov.querySelector('#gl-cmp-start').value,
+   daily_time:ov.querySelector('#gl-cmp-time').value,
+   interval_days:parseInt(ov.querySelector('#gl-cmp-int').value)||1,
+   tone:ov.querySelector('#gl-cmp-tone').value.trim(),
+   dry_run:!!dry
+  };
+ }
+
+ function renderPreview(posts){
+  var box=ov.querySelector('#gl-cmp-preview');
+  box.innerHTML='<div class="text-sm" style="margin-top:14px;font-weight:600">📋 '+posts.length+' Posts:</div>'+
+   posts.map(function(p){
+    var label=BEATS[p.beat]||p.beat||'Post';
+    var d=(p.scheduled_at||'').replace('T',' ').slice(0,16);
+    return '<div class="gl-cmp-post'+(p.is_sell?' gl-cmp-sell':'')+'">'+
+     '<div class="b"><span>'+label+(p.is_sell?' · 🛒 Verkauf':'')+'</span><span style="color:var(--text-muted);font-weight:400">'+H.esc(d)+'</span></div>'+
+     '<div class="t">'+H.esc(p.content)+'</div></div>';
+   }).join('');
+  box.scrollIntoView({behavior:'smooth',block:'nearest'});
+ }
+
+ ov.querySelector('#gl-cmp-prev').onclick=async function(){
+  var pl=payload(true);
+  if(!pl.course_id){Toast.error('Bitte einen Kurs wählen');return;}
+  var btn=this;btn.disabled=true;btn.innerHTML='⏳ KI schreibt…';
+  try{
+   var r=await API.post('/admin/community-autopost/campaign',pl);
+   if(r&&r.posts&&r.posts.length){renderPreview(r.posts);Toast.success('Vorschau bereit');}
+   else Toast.error((r&&r.message)||'Keine Vorschau erhalten');
+  }catch(e){Toast.error(e&&e.message?e.message:'KI-Fehler');}
+  btn.disabled=false;btn.innerHTML='👁️ Vorschau';
+ };
+
+ ov.querySelector('#gl-cmp-plan').onclick=async function(){
+  var pl=payload(false);
+  if(!pl.course_id){Toast.error('Bitte einen Kurs wählen');return;}
+  var btn=this;btn.disabled=true;btn.innerHTML='⏳ Plane…';
+  try{
+   var r=await API.post('/admin/community-autopost/campaign',pl);
+   if(r&&r.count){
+    Toast.success('✅ '+r.count+' Posts geplant!');
+    close();
+    // Kalender neu laden
+    if(window.Router&&Router.navigate){Router.navigate('/admin/community-calendar');}
+   }else Toast.error((r&&r.message)||'Konnte nicht planen');
+  }catch(e){Toast.error(e&&e.message?e.message:'Fehler beim Planen');}
+  btn.disabled=false;btn.innerHTML='📅 Kampagne planen';
+ };
+}
+
+function inject(){
+ if(!isPage()||_injected)return;
+ var btns=document.querySelector('.cal-header-btns');
+ if(!btns)return;
+ if(document.getElementById('gl-cmp-btn')){_injected=true;return;}
+ var b=document.createElement('button');
+ b.className='btn btn-ghost btn-sm';b.id='gl-cmp-btn';
+ b.innerHTML='🚀 Kampagne';
+ b.style.cssText='border-radius:8px;background:linear-gradient(135deg,rgba(139,92,246,.12),rgba(59,130,246,.12));font-weight:600';
+ b.onclick=openModal;
+ // vor "Post planen" einfuegen
+ var newPost=btns.querySelector('#cal-new-post');
+ if(newPost)btns.insertBefore(b,newPost);else btns.appendChild(b);
+ _injected=true;
+}
+
+setInterval(function(){
+ if(location.pathname!==_last){_last=location.pathname;_injected=false;}
+ if(isPage()&&!_injected){setTimeout(inject,250);}
+},400);
+})();
