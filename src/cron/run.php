@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Cron Runner v7.4
+ * glulando.de — Cron Runner v7.5
+ * v7.5 20.07.2026: + runDiaryReminders() (minutely, feuert nur 19:00-19:04) —
+ *      Abend-Push an Member mit aktivem Streak, die heute noch keinen
+ *      Tagebuch-Check-in haben (Streak-Retention). Logik/Lock im
+ *      diary-reminder-runner.php, tages-idempotent via diary_reminders_sent.
  * v7.4 16.07.2026: + runEspBridgeQueue() (minutely) — verarbeitet die
  *      esp_queue (Lead-Events aus DM Champ o.a.) und schiebt Kontakte ins
  *      E-Mail-Tool des Tenants (Mailjet/Brevo/Quentn/GetResponse/Webhook).
@@ -119,6 +123,7 @@ require_once __DIR__ . '/wp-plugin-promote-runner.php';
 require_once __DIR__ . '/bulk-mail-runner.php';
 require_once __DIR__ . '/push-schedule-runner.php';
 require_once __DIR__ . '/esp-worker-runner.php';
+require_once __DIR__ . '/diary-reminder-runner.php';
 
 use Glulando\Core\Database;
 
@@ -141,6 +146,7 @@ if ($mode === 'minutely') {
     runSpaceAutoReplyPosts();
     runSmartPushQueue();
     runHabitReminders();
+    runDiaryReminders();
     runScheduledMessages();
     runFakeMemberActivity();
     runExpertPostReplies();
@@ -242,6 +248,8 @@ if ($mode === 'daily') {
     if ($bmClean) echo "  BulkMail Cleanup: {$bmClean} alte Empfaenger-Logs\n";
     $psClean = $db->execute("DELETE FROM push_scheduled WHERE status IN ('sent','failed','cancelled') AND send_at < DATE_SUB(NOW(), INTERVAL 60 DAY)");
     if ($psClean) echo "  Push-Schedule Cleanup: {$psClean} alte Eintraege\n";
+    $drClean = $db->execute("DELETE FROM diary_reminders_sent WHERE sent_date < DATE_SUB(CURDATE(), INTERVAL 30 DAY)");
+    if ($drClean) echo "  Diary-Reminder Cleanup: {$drClean} alte Eintraege\n";
     runSalesChatCleanup();
     cleanupGroupInvitations();
 }
