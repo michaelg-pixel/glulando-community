@@ -1,5 +1,10 @@
 /**
- * member-diary.js v1.4 (20.07.2026)
+ * member-diary.js v1.6 (20.07.2026)
+ * v1.6: Ziel-Gauge als Halbkreis (Tacho) statt Balken. + Zielabschluss:
+ *       goal_completed aus /diary/checkin -> grosse Feier + Urkunde
+ *       (celebrateGoalComplete) mit KI-Anschlussziel-Vorschlag (/diary/next-goal).
+ *       Gewicht wird EINMALIG als Ziel gespeichert (Backend diary_goals) -> Gauge
+ *       zeigt es taeglich automatisch, keine Neueingabe noetig.
  * v1.4: + Schlaf-Slider + "Erfolg ohne Waage"-Feld (NSV) im Check-in, im
  *       Verlauf und im Teilen. + Milestone-Feier-Overlay (Streak 7/14/30/50/100
  *       + Ziel 25/50/75/100%) mit Konfetti-CSS. Fuer Frauen 40+: Schlaf sichtbar
@@ -84,6 +89,20 @@
       '.gl-dy-chart{width:100%;height:auto;margin-bottom:8px}' +
       '.gl-dy-empty{text-align:center;color:#94a3b8;font-size:13px;padding:20px 10px}' +
       '.gl-dy-err{background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;border-radius:12px;padding:12px;font-size:13px;margin-bottom:10px}' +
+      // v1.6: Halbkreis-Gauge
+      '.gl-dy-gauge{display:flex;flex-direction:column;align-items:center;margin-top:10px}' +
+      '.gl-dy-gauge svg{width:180px;max-width:70%;height:auto}' +
+      '.gl-dy-gauge-val{font-size:26px;font-weight:900;fill:#065f46}' +
+      '.gl-dy-gauge-sub{font-size:11.5px;color:#0f766e;font-weight:700;margin-top:2px;text-align:center}' +
+      '.gl-dy-gauge-done{font-size:12.5px;font-weight:800;color:#b45309;margin-top:4px}' +
+      // v1.6: Urkunde (Zielabschluss)
+      '.gl-dy-cert{background:linear-gradient(135deg,#fffbeb,#fef3c7);border:2px solid #fbbf24;border-radius:16px;padding:20px 16px;text-align:center;margin:6px 0 4px}' +
+      '.gl-dy-cert-top{font-size:11px;font-weight:800;letter-spacing:1.5px;text-transform:uppercase;color:#b45309}' +
+      '.gl-dy-cert-emoji{font-size:48px;line-height:1;margin:6px 0}' +
+      '.gl-dy-cert-h{font-size:19px;font-weight:900;color:#7c2d12;line-height:1.3}' +
+      '.gl-dy-cert-goal{font-size:13.5px;color:#92400e;font-weight:700;margin-top:6px;line-height:1.4}' +
+      '.gl-dy-cert-bonus{display:inline-block;margin-top:10px;background:#fde68a;color:#7c2d12;font-size:12px;font-weight:800;padding:4px 12px;border-radius:999px}' +
+      '.gl-dy-next{background:#f0fdf6;border:1px solid #bbf7d0;border-radius:12px;padding:12px;margin-top:12px;font-size:13px;line-height:1.5;color:#166534;text-align:left}' +
       // Milestone-Overlay
       '.gl-dy-cele{position:fixed;inset:0;z-index:100050;display:flex;align-items:center;justify-content:center;background:rgba(15,23,42,.55);padding:24px}' +
       '.gl-dy-cele-card{background:#fff;border-radius:20px;padding:28px 22px;max-width:340px;width:100%;text-align:center;box-shadow:0 20px 50px rgba(0,0,0,.3);animation:gl-dy-pop .4s ease}' +
@@ -139,6 +158,62 @@
     ov.querySelector('#gl-dy-cele-close').onclick = close;
     ov.addEventListener('click', function (e) { if (e.target === ov) close(); });
     setTimeout(close, 6000);
+  }
+
+  // v1.6: Grosse Zielabschluss-Feier mit Urkunde + KI-Anschlussziel.
+  function celebrateGoalComplete(goal) {
+    var key = 'goal_done';
+    if (CELEBRATED[key]) return;
+    CELEBRATED[key] = true;
+    goal = goal || {};
+    var goalText = goal.goal_text || 'Dein Ziel';
+
+    var ov = document.createElement('div');
+    ov.className = 'gl-dy-cele';
+    ov.innerHTML =
+      '<div class="gl-dy-cele-card" style="max-width:360px">' +
+        '<div class="gl-dy-cert">' +
+          '<div class="gl-dy-cert-top">Urkunde</div>' +
+          '<div class="gl-dy-cert-emoji">\uD83C\uDFC6</div>' +
+          '<div class="gl-dy-cert-h">Ziel erreicht!</div>' +
+          '<div class="gl-dy-cert-goal">' + esc(goalText) + '</div>' +
+          '<span class="gl-dy-cert-bonus">+100 Bonus-Punkte</span>' +
+        '</div>' +
+        '<div id="gl-dy-next-box" class="gl-dy-next"><span class="gl-dy-ai-badge">KI-Coach</span> Dein n\u00e4chstes Ziel wird vorbereitet \u2026</div>' +
+        '<button class="gl-dy-btn" id="gl-dy-cele-close" style="margin-top:14px">Weiter geht\u2019s! \uD83D\uDE80</button>' +
+      '</div>';
+
+    // Konfetti (mehr + laenger als Standard)
+    var colors = ['#f59e0b', '#00a884', '#22d3ee', '#ef4444', '#8b5cf6', '#fbbf24'];
+    for (var i = 0; i < 70; i++) {
+      var c = document.createElement('div');
+      c.className = 'gl-dy-conf';
+      c.style.left = Math.random() * 100 + '%';
+      c.style.background = colors[i % colors.length];
+      c.style.animationDuration = (2 + Math.random() * 1.8) + 's';
+      c.style.animationDelay = (Math.random() * 0.6) + 's';
+      ov.appendChild(c);
+    }
+    document.body.appendChild(ov);
+    var close = function () { ov.remove(); };
+    ov.querySelector('#gl-dy-cele-close').onclick = close;
+    ov.addEventListener('click', function (e) { if (e.target === ov) close(); });
+
+    // KI-Anschlussziel lazy nachladen (fail-silent)
+    (async function () {
+      try {
+        var r = await API.get('/diary/next-goal');
+        var box = document.getElementById('gl-dy-next-box');
+        if (box) {
+          box.innerHTML = (r && r.suggestion)
+            ? '<span class="gl-dy-ai-badge">Dein n\u00e4chstes Ziel</span>' + esc(r.suggestion)
+            : '<span class="gl-dy-ai-badge">Stark!</span> Setz dir als N\u00e4chstes ein neues Ziel \u2014 tippe oben auf den Stift.';
+        }
+      } catch (e) {
+        var box2 = document.getElementById('gl-dy-next-box');
+        if (box2) box2.innerHTML = '<span class="gl-dy-ai-badge">Stark!</span> Setz dir als N\u00e4chstes ein neues Ziel \u2014 tippe oben auf den Stift.';
+      }
+    })();
   }
 
   async function renderInto(el) {
@@ -206,17 +281,39 @@
         '<button class="gl-dy-btn gl-dy-btn-ghost" id="gl-dy-goal-open" style="margin-top:10px">Ziel festlegen</button>' +
       '</div>';
     }
-    var bar = '';
+    var gauge = '';
     if (g.progress_pct !== null && g.progress_pct !== undefined) {
-      bar = '<div class="gl-dy-bar"><div class="gl-dy-bar-fill" style="width:' + g.progress_pct + '%"></div></div>' +
-        '<div class="gl-dy-goal-pct">' + g.progress_pct + '% geschafft' +
-        (g.target_date ? ' \u00b7 bis ' + esc(String(g.target_date).split('-').reverse().join('.')) : '') + '</div>';
+      gauge = gaugeHtml(g.progress_pct, g.target_date, !!g.completed);
     }
     return '<div class="gl-dy-card gl-dy-goal" id="gl-dy-goal-card">' +
       '<div class="gl-dy-goal-head">' +
         '<div class="gl-dy-goal-txt">\uD83C\uDFAF ' + esc(g.goal_text || 'Zielgewicht erreichen') + '</div>' +
         '<button class="gl-dy-goal-edit" id="gl-dy-goal-open" title="Ziel bearbeiten">\u270E</button>' +
-      '</div>' + bar +
+      '</div>' + gauge +
+    '</div>';
+  }
+
+  // v1.6: Halbkreis-Gauge (Tacho). pct 0-100. Bogen 180 Grad von links nach
+  // rechts. r=70, Halbumfang = PI*r ~ 219.9 -> dasharray, offset ueber pct.
+  function gaugeHtml(pct, targetDate, completed) {
+    pct = Math.max(0, Math.min(100, pct | 0));
+    var r = 70, cx = 90, cy = 90;
+    var half = Math.PI * r;                 // Bogenlaenge Halbkreis
+    var offset = half * (1 - pct / 100);    // sichtbarer Anteil
+    var color = completed ? '#f59e0b' : (pct >= 75 ? '#00a884' : (pct >= 40 ? '#22d3ee' : '#38bdf8'));
+    var sub = completed
+      ? '<div class="gl-dy-gauge-done">\uD83C\uDFC6 Ziel erreicht!</div>'
+      : '<div class="gl-dy-gauge-sub">geschafft' + (targetDate ? ' \u00b7 bis ' + esc(String(targetDate).split('-').reverse().join('.')) : '') + '</div>';
+    // Halbkreis-Pfad: von (20,90) nach (160,90) oben herum
+    var track = 'M20,90 A70,70 0 0 1 160,90';
+    return '<div class="gl-dy-gauge">' +
+      '<svg viewBox="0 0 180 104" xmlns="http://www.w3.org/2000/svg">' +
+        '<path d="' + track + '" fill="none" stroke="#e2e8f0" stroke-width="14" stroke-linecap="round"/>' +
+        '<path d="' + track + '" fill="none" stroke="' + color + '" stroke-width="14" stroke-linecap="round" ' +
+          'stroke-dasharray="' + half.toFixed(1) + '" stroke-dashoffset="' + offset.toFixed(1) + '" ' +
+          'style="transition:stroke-dashoffset .6s ease"/>' +
+        '<text x="90" y="86" text-anchor="middle" class="gl-dy-gauge-val">' + pct + '%</text>' +
+      '</svg>' + sub +
     '</div>';
   }
 
@@ -355,12 +452,18 @@
       S.lastEntryId = (r && r.entry_id) || 0;
       S.lastHasPhoto = !!(r && r.has_photo) || !!S.photoUrl;
       S.photoUrl = '';
+      if (r && r.goal) S.goal = r.goal;
       renderStreak();
       if (typeof Toast !== 'undefined') {
         Toast.success(r && r.celebrate ? '\uD83C\uDF89 ' + S.streak + '-Tage-Serie! Stark!' : 'Check-in gespeichert \u2014 +Punkte!');
       }
-      // Milestone-Feier (Streak/Ziel) — nach kurzem Delay, damit Toast zuerst kommt
-      if (r && r.milestone) { setTimeout(function () { celebrate(r.milestone); }, 500); }
+      // v1.6: Zielabschluss hat Vorrang vor normalem Milestone (grosse Feier)
+      if (r && r.goal_completed) {
+        setTimeout(function () { celebrateGoalComplete(r.goal || S.goal); }, 500);
+      } else if (r && r.milestone) {
+        // Milestone-Feier (Streak/Ziel) — nach kurzem Delay, damit Toast zuerst kommt
+        setTimeout(function () { celebrate(r.milestone); }, 500);
+      }
       var ai = document.getElementById('gl-dy-ai-box');
       if (ai) {
         var html = '';
@@ -490,6 +593,6 @@
   }
   if (typeof Router !== 'undefined' && Router.add) {
     Router.add('/diary', PageDiary, { auth: true });
-    console.log('[member-diary v1.4] route + global registered');
+    console.log('[member-diary v1.6] route + global registered');
   }
 })();
