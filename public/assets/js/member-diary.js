@@ -1,8 +1,10 @@
 /**
- * member-diary.js v1.3 (20.07.2026)
- * v1.3: BUGFIX Teilen: Bereits geteilte Eintraege zeigen jetzt
- *       "Update teilen"-Button (Backend aktualisiert den bestehenden Post
- *       statt 409). Nach dem Check-in-Update ist erneutes Teilen moeglich.
+ * member-diary.js v1.4 (20.07.2026)
+ * v1.4: + Schlaf-Slider + "Erfolg ohne Waage"-Feld (NSV) im Check-in, im
+ *       Verlauf und im Teilen. + Milestone-Feier-Overlay (Streak 7/14/30/50/100
+ *       + Ziel 25/50/75/100%) mit Konfetti-CSS. Fuer Frauen 40+: Schlaf sichtbar
+ *       machen, Non-Scale-Victories feiern (haelt bei Waage-Plateaus bei Laune).
+ * v1.3: BUGFIX Teilen: "Update teilen"-Button fuer bereits geteilte Eintraege.
  * v1.2: + Ziel-Karte + Foto-Opt-in beim Teilen.
  * v1.1: + "Erfolg teilen"-Button + Nischen-Labels aus /diary/status.
  * v1.0: Erfolgs-Tagebuch: Route /diary + window.GlDiary.render(el).
@@ -28,6 +30,9 @@
   };
   var S = { streak: 0, done: false, photoUrl: '', tab: 'checkin', labels: DEFAULT_LABELS, lastEntryId: 0, lastHasPhoto: false, goal: null };
 
+  // Merkt gefeierte Meilensteine je Sitzung, damit nicht doppelt gefeiert wird
+  var CELEBRATED = {};
+
   function injectStyles() {
     if (document.getElementById('gl-dy-styles')) return;
     var css =
@@ -48,9 +53,11 @@
       '.gl-dy-goal-pct{font-size:11.5px;color:#0f766e;font-weight:700;margin-top:5px}' +
       '.gl-dy-lbl{display:block;font-size:12.5px;font-weight:700;color:#334155;margin:12px 0 6px}' +
       '.gl-dy-lbl:first-child{margin-top:0}' +
+      '.gl-dy-hint{font-size:11px;color:#94a3b8;font-weight:500}' +
       '.gl-dy-in{width:100%;min-height:44px;padding:10px 12px;border:1px solid #e2e8f0;border-radius:12px;font-size:15px;box-sizing:border-box;font-family:inherit;background:#fff;color:#1e293b}' +
       '.gl-dy-in:focus{outline:none;border-color:#00a884}' +
       'textarea.gl-dy-in{min-height:64px;resize:vertical;font-size:14px}' +
+      '.gl-dy-nsv{border:1px solid #fde68a;background:#fffbeb}' +
       '.gl-dy-row2{display:flex;gap:8px}' +
       '.gl-dy-row2>div{flex:1}' +
       '.gl-dy-slider-row{display:flex;align-items:center;gap:10px}' +
@@ -69,6 +76,7 @@
       '.gl-dy-e-head{display:flex;justify-content:space-between;align-items:center;font-size:12.5px;font-weight:800;color:#1e293b}' +
       '.gl-dy-e-meta{font-size:11px;color:#94a3b8;font-weight:600}' +
       '.gl-dy-e-txt{font-size:13px;color:#475569;line-height:1.5;margin-top:6px}' +
+      '.gl-dy-e-nsv{font-size:13px;color:#b45309;line-height:1.5;margin-top:6px;font-weight:600}' +
       '.gl-dy-e-photo{width:64px;height:64px;border-radius:10px;object-fit:cover;margin-top:8px}' +
       '.gl-dy-share{margin-top:8px;min-height:36px;padding:0 14px;border:1px solid #bbf7d0;background:#f0fdf6;color:#15803d;border-radius:10px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit}' +
       '.gl-dy-share:disabled{opacity:.55}' +
@@ -76,6 +84,14 @@
       '.gl-dy-chart{width:100%;height:auto;margin-bottom:8px}' +
       '.gl-dy-empty{text-align:center;color:#94a3b8;font-size:13px;padding:20px 10px}' +
       '.gl-dy-err{background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;border-radius:12px;padding:12px;font-size:13px;margin-bottom:10px}' +
+      // Milestone-Overlay
+      '.gl-dy-cele{position:fixed;inset:0;z-index:100050;display:flex;align-items:center;justify-content:center;background:rgba(15,23,42,.55);padding:24px}' +
+      '.gl-dy-cele-card{background:#fff;border-radius:20px;padding:28px 22px;max-width:340px;width:100%;text-align:center;box-shadow:0 20px 50px rgba(0,0,0,.3);animation:gl-dy-pop .4s ease}' +
+      '@keyframes gl-dy-pop{0%{transform:scale(.8);opacity:0}100%{transform:scale(1);opacity:1}}' +
+      '.gl-dy-cele-emoji{font-size:56px;line-height:1;margin-bottom:10px}' +
+      '.gl-dy-cele-txt{font-size:17px;font-weight:800;color:#0f172a;line-height:1.4;margin-bottom:18px}' +
+      '.gl-dy-conf{position:absolute;top:-10px;width:9px;height:14px;border-radius:2px;opacity:.9;animation:gl-dy-fall linear forwards}' +
+      '@keyframes gl-dy-fall{to{transform:translateY(105vh) rotate(540deg);opacity:0}}' +
       '@media(max-width:480px){.gl-dy-wrap{padding:12px}}';
     var s = document.createElement('style');
     s.id = 'gl-dy-styles';
@@ -89,6 +105,40 @@
       '<input type="range" min="1" max="5" value="3" id="' + id + '">' +
       '<span style="font-size:11px;color:#94a3b8">' + hi + '</span>' +
       '<span class="gl-dy-slider-val" id="' + id + '-v">3</span></div>';
+  }
+
+  // ── MILESTONE-FEIER ──
+  function celebrate(m) {
+    if (!m || !m.type) return;
+    var key = m.type + ':' + m.value;
+    if (CELEBRATED[key]) return;      // in dieser Sitzung schon gefeiert
+    CELEBRATED[key] = true;
+
+    var emoji = m.type === 'streak' ? '\uD83D\uDD25' : (m.value >= 100 ? '\uD83C\uDFC6' : '\uD83C\uDF89');
+    var ov = document.createElement('div');
+    ov.className = 'gl-dy-cele';
+    ov.innerHTML =
+      '<div class="gl-dy-cele-card">' +
+        '<div class="gl-dy-cele-emoji">' + emoji + '</div>' +
+        '<div class="gl-dy-cele-txt">' + esc(m.label || 'Meilenstein erreicht!') + '</div>' +
+        '<button class="gl-dy-btn" id="gl-dy-cele-close" style="margin-top:0">Weiter so! \uD83D\uDCAA</button>' +
+      '</div>';
+    // Konfetti
+    var colors = ['#00a884', '#22d3ee', '#f59e0b', '#ef4444', '#8b5cf6'];
+    for (var i = 0; i < 40; i++) {
+      var c = document.createElement('div');
+      c.className = 'gl-dy-conf';
+      c.style.left = Math.random() * 100 + '%';
+      c.style.background = colors[i % colors.length];
+      c.style.animationDuration = (1.6 + Math.random() * 1.4) + 's';
+      c.style.animationDelay = (Math.random() * 0.4) + 's';
+      ov.appendChild(c);
+    }
+    document.body.appendChild(ov);
+    var close = function () { ov.remove(); };
+    ov.querySelector('#gl-dy-cele-close').onclick = close;
+    ov.addEventListener('click', function (e) { if (e.target === ov) close(); });
+    setTimeout(close, 6000);
   }
 
   async function renderInto(el) {
@@ -120,6 +170,8 @@
       S.streak = (st && st.streak) || 0;
       S.done = !!(st && st.done_today);
       S.goal = (st && st.goal) || null;
+      // Bereits erreichte Meilensteine als "gefeiert" markieren (kein Re-Feuern beim Laden)
+      if (st && st.milestones) { CELEBRATED[st.milestones.type + ':' + st.milestones.value] = true; }
       if (st && st.labels) {
         Object.keys(DEFAULT_LABELS).forEach(function (k) {
           if (st.labels[k]) S.labels[k] = st.labels[k];
@@ -220,12 +272,15 @@
         sliderHtml('gl-dy-mood', 'Stimmung', '\uD83D\uDE14', '\uD83D\uDE04') +
         sliderHtml('gl-dy-energy', 'Energie', '\uD83E\uDEAB', '\u26A1') +
         sliderHtml('gl-dy-hunger', 'Hunger / Gel\u00fcste', 'wenig', 'stark') +
+        sliderHtml('gl-dy-sleep', 'Schlaf letzte Nacht', 'schlecht', 'top') +
         '<label class="gl-dy-lbl">' + esc(S.labels.q1) + '</label>' +
         '<textarea class="gl-dy-in" id="gl-dy-good" placeholder="Kleiner Erfolg z\u00e4hlt auch \u2026"></textarea>' +
+        '<label class="gl-dy-lbl">\uD83C\uDFC6 Erfolg ohne Waage <span class="gl-dy-hint">(z.B. Hose sitzt lockerer, mehr Energie, 7.000 Schritte)</span></label>' +
+        '<textarea class="gl-dy-in gl-dy-nsv" id="gl-dy-nsv" placeholder="Auch ohne Zahl auf der Waage: Was ist dir heute gelungen?"></textarea>' +
         '<label class="gl-dy-lbl">' + esc(S.labels.q2) + '</label>' +
         '<textarea class="gl-dy-in" id="gl-dy-bad" placeholder="Ehrlich sein hilft \u2026"></textarea>' +
         '<label class="gl-dy-lbl">' + esc(S.labels.q3) + '</label>' +
-        '<textarea class="gl-dy-in" id="gl-dy-why" placeholder="Stress? Situation? Gewohnheit?"></textarea>' +
+        '<textarea class="gl-dy-in" id="gl-dy-why" placeholder="Stress? Schlaf? Situation? Gewohnheit?"></textarea>' +
         '<label class="gl-dy-lbl">Fortschritts-Foto (optional, nur f\u00fcr dich)</label>' +
         '<div class="gl-dy-photo" id="gl-dy-photo-box"><span id="gl-dy-photo-prev">\uD83D\uDCF7</span><span id="gl-dy-photo-txt">Foto hinzuf\u00fcgen</span></div>' +
         '<input type="file" id="gl-dy-file" accept="image/*" style="display:none">' +
@@ -236,7 +291,7 @@
     var goalBtn = document.getElementById('gl-dy-goal-open');
     if (goalBtn) goalBtn.onclick = openGoalForm;
 
-    ['mood', 'energy', 'hunger'].forEach(function (k) {
+    ['mood', 'energy', 'hunger', 'sleep'].forEach(function (k) {
       var r = document.getElementById('gl-dy-' + k);
       r.oninput = function () { document.getElementById('gl-dy-' + k + '-v').textContent = r.value; };
     });
@@ -281,13 +336,16 @@
     var err = document.getElementById('gl-dy-err'); err.innerHTML = '';
     var w = document.getElementById('gl-dy-w').value.replace(',', '.');
     var qGood = document.getElementById('gl-dy-good').value;
+    var nsv = document.getElementById('gl-dy-nsv').value;
     try {
       var r = await API.post('/diary/checkin', {
         weight: w !== '' ? parseFloat(w) : null,
         mood: parseInt(document.getElementById('gl-dy-mood').value, 10),
         energy: parseInt(document.getElementById('gl-dy-energy').value, 10),
         hunger: parseInt(document.getElementById('gl-dy-hunger').value, 10),
+        sleep: parseInt(document.getElementById('gl-dy-sleep').value, 10),
         q_good: qGood,
+        nsv: nsv,
         q_bad: document.getElementById('gl-dy-bad').value,
         q_why: document.getElementById('gl-dy-why').value,
         photo_url: S.photoUrl || null
@@ -301,13 +359,15 @@
       if (typeof Toast !== 'undefined') {
         Toast.success(r && r.celebrate ? '\uD83C\uDF89 ' + S.streak + '-Tage-Serie! Stark!' : 'Check-in gespeichert \u2014 +Punkte!');
       }
+      // Milestone-Feier (Streak/Ziel) — nach kurzem Delay, damit Toast zuerst kommt
+      if (r && r.milestone) { setTimeout(function () { celebrate(r.milestone); }, 500); }
       var ai = document.getElementById('gl-dy-ai-box');
       if (ai) {
         var html = '';
         if (r && r.ai_feedback) {
           html += '<div class="gl-dy-ai"><span class="gl-dy-ai-badge">KI-Coach</span><div>' + esc(r.ai_feedback) + '</div></div>';
         }
-        if (S.lastEntryId && qGood.trim() !== '') {
+        if (S.lastEntryId && (qGood.trim() !== '' || nsv.trim() !== '')) {
           html += '<button class="gl-dy-btn gl-dy-btn-ghost" id="gl-dy-share-now">\uD83C\uDF89 Erfolg mit der Community teilen</button>';
         }
         ai.innerHTML = html;
@@ -365,9 +425,11 @@
         var meta = [];
         if (e.weight != null) meta.push(parseFloat(e.weight).toLocaleString('de-DE') + ' kg');
         if (e.mood) meta.push(moods[e.mood] || '');
+        if (e.sleep) meta.push('\uD83D\uDE34' + e.sleep);
         // v1.3: geteilte Eintraege koennen erneut geteilt werden (Post-Update)
+        var canShare = e.q_good || e.nsv;
         var share = '';
-        if (e.q_good) {
+        if (canShare) {
           var label = e.shared_post_id ? '\uD83D\uDD04 Update teilen' : '\uD83C\uDF89 Teilen (+5 P.)';
           share = '<button class="gl-dy-share" data-share="' + e.id + '" data-photo="' + (e.photo_url ? '1' : '0') + '">' + label + '</button>';
         } else if (e.shared_post_id) {
@@ -376,6 +438,7 @@
         return '<div class="gl-dy-entry">' +
           '<div class="gl-dy-e-head"><span>' + date + '</span><span class="gl-dy-e-meta">' + meta.join(' \u00b7 ') + '</span></div>' +
           (e.q_good ? '<div class="gl-dy-e-txt">\u2705 ' + esc(e.q_good) + '</div>' : '') +
+          (e.nsv ? '<div class="gl-dy-e-nsv">\uD83C\uDFC6 ' + esc(e.nsv) + '</div>' : '') +
           (e.q_bad ? '<div class="gl-dy-e-txt">\u26A0\uFE0F ' + esc(e.q_bad) + '</div>' : '') +
           (e.photo_url ? '<img class="gl-dy-e-photo" src="' + esc(e.photo_url) + '" loading="lazy">' : '') +
           share +
@@ -427,6 +490,6 @@
   }
   if (typeof Router !== 'undefined' && Router.add) {
     Router.add('/diary', PageDiary, { auth: true });
-    console.log('[member-diary v1.3] route + global registered');
+    console.log('[member-diary v1.4] route + global registered');
   }
 })();
