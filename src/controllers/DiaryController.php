@@ -1,6 +1,14 @@
 <?php
 /**
- * DiaryController v1.6
+ * DiaryController v1.7
+ * v1.7: Streak-Freeze (Gnadentag). Ein verpasster Tag killt die Serie nicht
+ *       mehr sofort: Beim Check-in wird — wenn GESTERN kein Eintrag war,
+ *       VORGESTERN aber schon und diese Woche noch kein Freeze verbraucht —
+ *       automatisch ein Freeze fuer den fehlenden Tag gewaehrt
+ *       (diary_streak_freezes, max. 1/Kalenderwoche). calcStreak() zaehlt
+ *       gefreezte Tage als vorhanden -> die Serie laeuft weiter. Status +
+ *       Check-in liefern 'freeze' {available, used_this_week, applied}.
+ *       Cron-Streak (diary-reminder-runner) respektiert Freezes ebenfalls.
  * v1.6: Zielabschluss. Erreicht das aktuelle Gewicht das Zielgewicht (>=100%),
  *       feuert maybeCompleteGoal() EINMALIG (idempotent via diary_goals.
  *       completed_at): 1) Bonus-Punkte (100), 2) Gratulations-Auto-Post im
@@ -71,6 +79,7 @@ class DiaryController
             'labels'     => $this->nicheLabels($wid),
             'goal'       => $goal,
             'milestones' => $this->milestones($streak, $goal),
+            'freeze'     => $this->freezeStatus($uid, $wid),
         ]);
     }
 
@@ -141,6 +150,11 @@ class DiaryController
             );
         }
 
+        // v1.7: Vor der Streak-Berechnung ggf. einen Gnadentag gewaehren
+        // (nur beim ersten Check-in des Tages, fail-silent).
+        $freezeApplied = false;
+        if ($isNew) $freezeApplied = $this->applyStreakFreeze($uid, $wid);
+
         $streak = $this->calcStreak($uid, $wid);
 
         // Punkte nur beim ersten Check-in des Tages
@@ -165,6 +179,9 @@ class DiaryController
             if ($goalCompleted) $goal['completed'] = true; // Response-State aktualisieren
         }
 
+        $freeze = $this->freezeStatus($uid, $wid);
+        $freeze['applied'] = $freezeApplied;
+
         Response::success([
             'entry_id'       => $entryId,
             'streak'         => $streak,
@@ -174,6 +191,7 @@ class DiaryController
             'milestone'      => $isNew ? $this->milestones($streak, $goal) : null,
             'goal_completed' => $goalCompleted,
             'goal'           => $goal,
+            'freeze'         => $freeze,
         ], $isNew ? 'Check-in gespeichert.' : 'Eintrag aktualisiert.');
     }
 
@@ -337,7 +355,7 @@ class DiaryController
         }
 
         $role = $this->nicheLabels($wid)['ai_role'];
-        $system = "Du bist " . $role . ". Erstelle aus den Tagebuch-Eintraegen der letzten 7 Tage einen kurzen Wochen-Rueckblick auf Deutsch (max. 140 Woerter): 1) Erkennbare Muster (Zusammenhaenge zwischen Schlaf, Stimmung, Hunger, Erfolgen \u2014 gerade Schlaf-Hunger-Zusammenhaenge sind wichtig), 2) Groesster Erfolg der Woche (auch Erfolge ohne Waage wuerdigen), 3) Ein konkreter Tipp fuer naechste Woche, bezogen auf das Ziel des Users falls vorhanden. Keine medizinischen Diagnosen, keine Kalorienvorgaben, motivierender Ton, direkte Anrede (Du).";
+        $system = "Du bist " . $role . ". Erstelle aus den Tagebuch-Eintraegen der letzten 7 Tage einen kurzen Wochen-Rueckblick auf Deutsch (max. 140 Woerter): 1) Erkennbare Muster (Zusammenhaenge zwischen Schlaf, Stimmung, Hunger, Erfolgen — gerade Schlaf-Hunger-Zusammenhaenge sind wichtig), 2) Groesster Erfolg der Woche (auch Erfolge ohne Waage wuerdigen), 3) Ein konkreter Tipp fuer naechste Woche, bezogen auf das Ziel des Users falls vorhanden. Keine medizinischen Diagnosen, keine Kalorienvorgaben, motivierender Ton, direkte Anrede (Du).";
         $result = AiServiceHelper::callRaw($wid, $system, implode("\n", $lines), 0.7, 650);
         $summary = ($result['success'] && $result['content'] !== '') ? trim($result['content']) : null;
 
@@ -400,6 +418,79 @@ class DiaryController
     }
 
     // ── INTERN ──
+
+    /**
+     * v1.7: Freeze-Status fuer die aktuelle Kalenderwoche (Mo-So). Liefert, ob
+     * diese Woche noch ein Gnadentag verfuegbar ist. Fail-silent -> Default
+     * available=true. 'applied' wird vom Aufrufer gesetzt.
+     */
+    private function freezeStatus(int $uid, int $wid): array
+    {
+        $weekStart = date('Y-m-d', strtotime('monday this week'));
+        $used = false;
+        try {
+            $row = $this->db->queryOne(
+                "SELECT id FROM diary_streak_freezes WHERE user_id = ? AND webapp_id = ? AND week_start = ? LIMIT 1",
+                [$uid, $wid, $weekStart]
+            );
+            $used = (bool)$row;
+        } catch (\Throwable $e) { /* Tabelle fehlt -> Default */ }
+        return [
+            'available'       => !$used,
+            'used_this_week'  => $used,
+            'applied'         => false,
+        ];
+    }
+
+    /**
+     * v1.7: Gewaehrt beim Check-in automatisch einen Gnadentag, falls GESTERN
+     * kein Eintrag war, VORGESTERN aber schon, und diese Woche noch kein Freeze
+     * verbraucht ist. Der Freeze wird auf das Datum GESTERN gesetzt und traegt
+     * die Kalenderwoche von HEUTE (Limit "1 pro Woche"). Idempotent ueber den
+     * UNIQUE-Key (user, webapp, freeze_date). Rueckgabe true = neu gewaehrt.
+     */
+    private function applyStreakFreeze(int $uid, int $wid): bool
+    {
+        try {
+            $yesterday   = date('Y-m-d', strtotime('-1 day'));
+            $dayBefore   = date('Y-m-d', strtotime('-2 day'));
+            $weekStart   = date('Y-m-d', strtotime('monday this week'));
+
+            // Nur wenn gestern KEIN Eintrag, vorgestern aber schon -> echte 1-Tages-Luecke
+            $yEntry = $this->db->queryOne(
+                "SELECT id FROM diary_entries WHERE user_id = ? AND webapp_id = ? AND entry_date = ?",
+                [$uid, $wid, $yesterday]
+            );
+            if ($yEntry) return false; // keine Luecke
+            $dbEntry = $this->db->queryOne(
+                "SELECT id FROM diary_entries WHERE user_id = ? AND webapp_id = ? AND entry_date = ?",
+                [$uid, $wid, $dayBefore]
+            );
+            if (!$dbEntry) return false; // Luecke laenger als 1 Tag -> kein Freeze
+
+            // Schon ein Freeze diese Woche verbraucht?
+            $used = $this->db->queryOne(
+                "SELECT id FROM diary_streak_freezes WHERE user_id = ? AND webapp_id = ? AND week_start = ? LIMIT 1",
+                [$uid, $wid, $weekStart]
+            );
+            if ($used) return false;
+
+            // Freeze fuer den fehlenden Tag (gestern) setzen. INSERT IGNORE gegen Races.
+            $this->db->execute(
+                "INSERT IGNORE INTO diary_streak_freezes (webapp_id, user_id, freeze_date, week_start)
+                 VALUES (?, ?, ?, ?)",
+                [$wid, $uid, $yesterday, $weekStart]
+            );
+            // Nur als "neu gewaehrt" melden, wenn wirklich fuer gestern gesetzt
+            $check = $this->db->queryOne(
+                "SELECT id FROM diary_streak_freezes WHERE user_id = ? AND webapp_id = ? AND freeze_date = ?",
+                [$uid, $wid, $yesterday]
+            );
+            return (bool)$check;
+        } catch (\Throwable $e) {
+            return false; // Tabelle fehlt / DB-Fehler -> Feature still aus
+        }
+    }
 
     /**
      * v1.5: Persoenlicher KI-Einleitungssatz fuer den geteilten Beitrag.
@@ -659,21 +750,52 @@ class DiaryController
         return $labels;
     }
 
+    /**
+     * v1.7: Streak-Berechnung mit Freeze-Beruecksichtigung. Ein Tag zaehlt als
+     * "vorhanden", wenn ein Eintrag ODER ein Gnadentag (diary_streak_freezes)
+     * fuer dieses Datum existiert. Dadurch bricht die Serie bei einem durch
+     * Freeze gedeckten Luecken-Tag nicht ab.
+     */
     private function calcStreak(int $uid, int $wid): int
     {
         $rows = $this->db->query(
-            "SELECT entry_date FROM diary_entries WHERE user_id = ? AND webapp_id = ? ORDER BY entry_date DESC LIMIT 60",
+            "SELECT entry_date FROM diary_entries WHERE user_id = ? AND webapp_id = ? ORDER BY entry_date DESC LIMIT 90",
             [$uid, $wid]
         );
         if (empty($rows)) return 0;
-        $prev = strtotime($rows[0]->entry_date);
-        $today = strtotime(date('Y-m-d'));
-        if ($prev < $today - 86400) return 0; // weder heute noch gestern
-        $streak = 1;
-        for ($i = 1; $i < count($rows); $i++) {
-            $curr = strtotime($rows[$i]->entry_date);
-            if (($prev - $curr) / 86400 <= 1.5) { $streak++; $prev = $curr; }
-            else break;
+
+        // Freeze-Tage als Set laden (fail-silent)
+        $freezes = [];
+        try {
+            $fr = $this->db->query(
+                "SELECT freeze_date FROM diary_streak_freezes WHERE user_id = ? AND webapp_id = ?
+                 ORDER BY freeze_date DESC LIMIT 90",
+                [$uid, $wid]
+            );
+            foreach ($fr as $f) $freezes[(string)$f->freeze_date] = true;
+        } catch (\Throwable $e) { /* Tabelle fehlt -> Verhalten wie v1.6 */ }
+
+        // Menge aller "gedeckten" Tage (Eintrag oder Freeze)
+        $days = [];
+        foreach ($rows as $r) $days[(string)$r->entry_date] = true;
+        foreach ($freezes as $d => $_) $days[$d] = true;
+
+        // Startpunkt: heute oder gestern muss gedeckt sein, sonst Streak 0
+        $todayTs = strtotime(date('Y-m-d'));
+        $cursor = null;
+        if (isset($days[date('Y-m-d', $todayTs)])) {
+            $cursor = $todayTs;
+        } elseif (isset($days[date('Y-m-d', $todayTs - 86400)])) {
+            $cursor = $todayTs - 86400;
+        } else {
+            return 0;
+        }
+
+        // Rueckwaerts zaehlen, solange der jeweils vorige Tag gedeckt ist
+        $streak = 0;
+        while (isset($days[date('Y-m-d', $cursor)])) {
+            $streak++;
+            $cursor -= 86400;
         }
         return $streak;
     }
