@@ -1,11 +1,12 @@
 <?php
 /**
- * DiaryController v1.2
- * v1.2: + Ziel-Feature (diary_goals: goal_text, start/target_weight, target_date;
- *       POST /diary/goal Upsert, Ziel + Fortschritt in status()).
- *       share() jetzt REICHER: Tag-Nr, Slider-Werte (Stimmung/Energie/Hunger),
- *       Streak, Ziel-Fortschritt in % (Gewicht selbst bleibt privat) und
- *       optional Foto (include_photo, explizites Opt-in).
+ * DiaryController v1.3
+ * v1.3: BUGFIX Teilen: Check-in-Update am selben Tag -> gleicher Eintrag ->
+ *       share() blockte mit 409 "Bereits geteilt". Jetzt: erneutes Teilen
+ *       AKTUALISIERT den bestehenden Community-Post (Inhalt + Foto).
+ *       Punkte nur beim ersten Teilen. Wurde der Post geloescht, wird neu
+ *       gepostet.
+ * v1.2: + Ziel-Feature (diary_goals) + reicherer Share-Post + Foto opt-in.
  * v1.1: + share() + Nischen-Labels aus Widget-Config.
  * v1.0: Erfolgs-Tagebuch fuer Member.
  * Endpoints: GET /diary/status|/entries|/week-summary,
@@ -154,7 +155,7 @@ class DiaryController
         Response::success(['entries' => $rows]);
     }
 
-    // ── TEILEN (opt-in; Foto nur mit explizitem include_photo) ──
+    // ── TEILEN (opt-in; erneutes Teilen aktualisiert den Post) ──
     public function share(array $params): void
     {
         [$user, $webapp] = $this->auth();
@@ -169,7 +170,16 @@ class DiaryController
             [$entryId, $uid, $wid]
         );
         if (!$e) { Response::error('Eintrag nicht gefunden.', 404); return; }
-        if ($e->shared_post_id) { Response::error('Bereits geteilt.', 409); return; }
+
+        // v1.3: Bestehenden Post pruefen (Update statt 409). Geloescht -> neu.
+        $existingPostId = $e->shared_post_id ? (int)$e->shared_post_id : 0;
+        if ($existingPostId) {
+            $p = $this->db->queryOne(
+                "SELECT id FROM posts WHERE id = ? AND webapp_id = ? AND user_id = ?",
+                [$existingPostId, $wid, $uid]
+            );
+            if (!$p) $existingPostId = 0;
+        }
 
         $streak = $this->calcStreak($uid, $wid);
         $totalDays = $this->db->queryOne(
@@ -177,7 +187,7 @@ class DiaryController
         );
         $dayNo = (int)($totalDays->c ?? 1);
 
-        // v1.2: Reicherer Post-Inhalt
+        // Reicherer Post-Inhalt
         $parts = ["\u{1F4D3} Tagebuch-Update \u{2014} Tag " . $dayNo . " meiner Reise"];
 
         $moodIcons = [1 => "\u{1F614}", 2 => "\u{1F615}", 3 => "\u{1F610}", 4 => "\u{1F642}", 5 => "\u{1F604}"];
@@ -203,6 +213,16 @@ class DiaryController
         // Foto nur mit explizitem Opt-in
         $mediaUrl  = ($includePhoto && !empty($e->photo_url)) ? (string)$e->photo_url : null;
         $mediaType = $mediaUrl ? 'image' : 'none';
+
+        // v1.3: Update-Pfad — bestehenden Post aktualisieren, keine neuen Punkte
+        if ($existingPostId) {
+            $this->db->execute(
+                "UPDATE posts SET content = ?, media_url = ?, media_type = ?, last_activity_at = NOW() WHERE id = ?",
+                [$content, $mediaUrl, $mediaType, $existingPostId]
+            );
+            Response::success(['post_id' => $existingPostId, 'updated' => true], 'Geteilter Beitrag aktualisiert.');
+            return;
+        }
 
         // Ziel-Space: Wins/Erfolge-Space, sonst Haupt-Feed (space_id NULL)
         $space = $this->db->queryOne(
@@ -313,8 +333,7 @@ class DiaryController
 
     /**
      * v1.2: Ziel + Fortschritt. progress_pct = (start - aktuell) / (start - ziel),
-     * geklemmt 0-100. Braucht start_weight, target_weight und einen aktuellen
-     * Gewichtseintrag. Richtung egal (abnehmen ODER zunehmen).
+     * geklemmt 0-100. Richtung egal (abnehmen ODER zunehmen).
      */
     private function goalWithProgress(int $uid, int $wid): ?array
     {
