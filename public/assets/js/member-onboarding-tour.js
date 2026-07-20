@@ -1,6 +1,10 @@
 /**
- * member-onboarding-tour.js v1.1 (19.07.2026)
+ * member-onboarding-tour.js v1.2 (20.07.2026)
  *
+ * v1.2: + 2 neue Feature-Steps: Erfolgs-Tagebuch-Space und Kuehlschrank-
+ *       Check-Space. Ziel wird per Text-Finder in der Spaces-Leiste gesucht
+ *       (find-Funktion pro Step); fehlt der Space beim Tenant, wird der
+ *       Step automatisch uebersprungen (bestehendes Skip-Verhalten).
  * v1.1: (a) Boot-Loop beendet sich sauber fuer Nicht-Member (Admins),
  *       (b) Auto-Start wartet aktiv bis das Welcome-Video-Popup geschlossen
  *           ist (Race: Popup konnte NACH dem Tour-Check aufgehen).
@@ -35,10 +39,35 @@ function lsDone(){ try{ return localStorage.getItem(LS_KEY)==='1'; }catch(e){ re
 function setLsDone(){ try{ localStorage.setItem(LS_KEY,'1'); }catch(e){} }
 function welcomeOpen(){ return !!document.getElementById('member-welcome-modal'); }
 
+/**
+ * v1.2: Findet ein Space-Element in der Spaces-Leiste per Text-Regex
+ * (Name/Title/aria-label). Liefert das kleinste klickbare Eltern-Item.
+ */
+function findSpaceInStrip(re){
+    var strips=document.querySelectorAll('#wa-spaces-strip, #wa-spaces-strip-desk');
+    for(var s=0;s<strips.length;s++){
+        var items=strips[s].querySelectorAll('*');
+        for(var i=0;i<items.length;i++){
+            var el=items[i];
+            if(el.children.length>3) continue; // nur Blatt-nahe Elemente
+            var txt=((el.textContent||'')+' '+(el.getAttribute('title')||'')+' '+(el.getAttribute('aria-label')||'')).toLowerCase();
+            if(!re.test(txt)) continue;
+            var item=el.closest('[data-space-id], a, button, [role="button"], li') || el;
+            var r=item.getBoundingClientRect();
+            if(r.width>4 && r.height>4 && r.bottom>0 && r.top<window.innerHeight) return item;
+        }
+    }
+    return null;
+}
+
 function steps(){
     return [
         { sel:'#wa-spaces-strip, #wa-spaces-strip-desk',
           text:'\uD83D\uDCC1 <b>Deine Spaces</b><br>Themenbereiche der Community \u2014 tippe dich durch!' },
+        { find:function(){ return findSpaceInStrip(/tagebuch|diary|erfolgs/); },
+          text:'\uD83D\uDCD3 <b>Dein Erfolgs-Tagebuch</b><br>Check t\u00E4glich in 2 Minuten ein: Der KI-Coach erkennt deine Muster \u2014 und du sammelst Punkte + Streaks! \uD83D\uDD25' },
+        { find:function(){ return findSpaceInStrip(/k\u00fchlschrank|kuehlschrank|kuhlschrank|fridge/); },
+          text:'\uD83E\uDD57 <b>K\u00FChlschrank-Check</b><br>Fotografiere deinen K\u00FChlschrank \u2014 die KI zeigt dir sofort per Ampel, was dich unterst\u00FCtzt. 3 Scans gratis!' },
         { sel:'#wa-items',
           text:'\uD83D\uDCAC <b>Der Feed</b><br>Hier findest du alle Beitr\u00E4ge. Kommentiere und like \u2014 daf\u00FCr gibt\u0027s Punkte!' },
         { sel:'#m-rew-chip',
@@ -113,9 +142,13 @@ function startTour(){
     ov.innerHTML='<div class="gl-obt-spot" id="gl-obt-spot"></div><div class="gl-obt-bubble" id="gl-obt-bubble"></div>';
     document.body.appendChild(ov);
 
-    function visibleTarget(sel){
-        if(!sel) return null;
-        var cands=sel.split(',');
+    function visibleTarget(s){
+        // v1.2: eigene Finder-Funktion pro Step (z.B. Space in der Leiste)
+        if(typeof s.find==='function'){
+            try{ return s.find(); }catch(e){ return null; }
+        }
+        if(!s.sel) return null;
+        var cands=s.sel.split(',');
         for(var i=0;i<cands.length;i++){
             var el=document.querySelector(cands[i].trim());
             if(!el) continue;
@@ -133,8 +166,9 @@ function startTour(){
         var bub=document.getElementById('gl-obt-bubble');
         if(!spot || !bub){ endTour(false); return; }
 
-        var el=s.sel?visibleTarget(s.sel):null;
-        if(s.sel && !el){ idx++; show(); return; } // Ziel fehlt -> Schritt skippen
+        var hasTarget=!!(s.sel || s.find);
+        var el=hasTarget?visibleTarget(s):null;
+        if(hasTarget && !el){ idx++; show(); return; } // Ziel fehlt -> Schritt skippen
 
         if(el){
             var r=el.getBoundingClientRect();
@@ -218,9 +252,9 @@ var bootInt=setInterval(async function(){
         var r=await API.get('/gamification/onboarding-checklist');
         var t=(r && r.tasks || []).find(function(x){ return x.key==='onboarding_tour'; });
         if(t && t.done){ setLsDone(); return; }
-    }catch(e){ return; } // Fehler -> kein Auto-Start, manueller bleibt moeglich
+    }catch(e){ return; }  // Fehler -> kein Auto-Start, manueller bleibt moeglich
     startWhenWelcomeClosed();
 },900);
 
-window.__glObtourLoaded='1.1';
+window.__glObtourLoaded='1.2';
 })();
