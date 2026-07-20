@@ -1,10 +1,14 @@
 /**
- * member-diary.js v1.0 (20.07.2026)
- * Erfolgs-Tagebuch: Route /diary + window.GlDiary.render(el).
+ * member-diary.js v1.1 (20.07.2026)
+ * v1.1: + "Erfolg teilen"-Button (nach Check-in + im Verlauf, POST /diary/share,
+ *       ohne privates Foto) + Nischen-Labels aus /diary/status (labels-Feld:
+ *       title, metric_label, q1-q3 via Widget-Config konfigurierbar).
+ * v1.0: Erfolgs-Tagebuch: Route /diary + window.GlDiary.render(el).
  * Check-in (Gewicht, 3 Slider, 3 Reflexionsfragen, optional Foto),
  * KI-Feedback (als KI gekennzeichnet), Streak, Verlauf mit SVG-Sparkline,
  * KI-Wochen-Rueckblick. Mobil-first, 44px Touch-Targets.
- * Backend: GET /diary/status, /diary/entries, /diary/week-summary, POST /diary/checkin
+ * Backend: GET /diary/status, /diary/entries, /diary/week-summary,
+ *          POST /diary/checkin, POST /diary/share
  */
 (function () {
   'use strict';
@@ -16,7 +20,14 @@
     });
   };
 
-  var S = { streak: 0, done: false, photoUrl: '', tab: 'checkin' };
+  var DEFAULT_LABELS = {
+    title: 'Mein Erfolgs-Tagebuch',
+    metric_label: 'Gewicht heute (kg, optional)',
+    q1: 'Was lief heute gut?',
+    q2: 'Was war schwer?',
+    q3: 'Warum, glaubst du?'
+  };
+  var S = { streak: 0, done: false, photoUrl: '', tab: 'checkin', labels: DEFAULT_LABELS, lastEntryId: 0 };
 
   function injectStyles() {
     if (document.getElementById('gl-dy-styles')) return;
@@ -51,6 +62,9 @@
       '.gl-dy-e-meta{font-size:11px;color:#94a3b8;font-weight:600}' +
       '.gl-dy-e-txt{font-size:13px;color:#475569;line-height:1.5;margin-top:6px}' +
       '.gl-dy-e-photo{width:64px;height:64px;border-radius:10px;object-fit:cover;margin-top:8px}' +
+      '.gl-dy-share{margin-top:8px;min-height:36px;padding:0 14px;border:1px solid #bbf7d0;background:#f0fdf6;color:#15803d;border-radius:10px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit}' +
+      '.gl-dy-share:disabled{opacity:.55}' +
+      '.gl-dy-shared{display:inline-block;margin-top:8px;font-size:11px;color:#94a3b8;font-weight:600}' +
       '.gl-dy-chart{width:100%;height:auto;margin-bottom:8px}' +
       '.gl-dy-empty{text-align:center;color:#94a3b8;font-size:13px;padding:20px 10px}' +
       '.gl-dy-err{background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;border-radius:12px;padding:12px;font-size:13px;margin-bottom:10px}' +
@@ -74,7 +88,7 @@
     el.innerHTML =
       '<div class="gl-dy-wrap">' +
         '<div class="gl-dy-head">' +
-          '<h1 class="page-title">\uD83D\uDCD3 Mein Erfolgs-Tagebuch</h1>' +
+          '<h1 class="page-title" id="gl-dy-title">\uD83D\uDCD3 ' + esc(S.labels.title) + '</h1>' +
           '<p>2 Minuten am Tag: reflektieren, Muster erkennen, dranbleiben.</p>' +
           '<div id="gl-dy-streak-box"></div>' +
         '</div>' +
@@ -97,6 +111,13 @@
       var st = await API.get('/diary/status');
       S.streak = (st && st.streak) || 0;
       S.done = !!(st && st.done_today);
+      if (st && st.labels) {
+        Object.keys(DEFAULT_LABELS).forEach(function (k) {
+          if (st.labels[k]) S.labels[k] = st.labels[k];
+        });
+        var h = document.getElementById('gl-dy-title');
+        if (h) h.textContent = '\uD83D\uDCD3 ' + S.labels.title;
+      }
     } catch (e) {}
     renderStreak();
     renderTab();
@@ -123,16 +144,16 @@
       (S.done ? '<div class="gl-dy-done">\u2705 Heute schon eingecheckt \u2014 du kannst deinen Eintrag noch anpassen.</div>' : '') +
       '<div id="gl-dy-err"></div>' +
       '<div class="gl-dy-card">' +
-        '<label class="gl-dy-lbl">Gewicht heute (kg, optional)</label>' +
-        '<input class="gl-dy-in" id="gl-dy-w" type="number" step="0.1" min="20" max="500" inputmode="decimal" placeholder="z.B. 78,4">' +
+        '<label class="gl-dy-lbl">' + esc(S.labels.metric_label) + '</label>' +
+        '<input class="gl-dy-in" id="gl-dy-w" type="number" step="0.1" min="0" max="500" inputmode="decimal" placeholder="z.B. 78,4">' +
         sliderHtml('gl-dy-mood', 'Stimmung', '\uD83D\uDE14', '\uD83D\uDE04') +
         sliderHtml('gl-dy-energy', 'Energie', '\uD83E\uDEAB', '\u26A1') +
         sliderHtml('gl-dy-hunger', 'Hunger / Gel\u00fcste', 'wenig', 'stark') +
-        '<label class="gl-dy-lbl">Was lief heute gut?</label>' +
+        '<label class="gl-dy-lbl">' + esc(S.labels.q1) + '</label>' +
         '<textarea class="gl-dy-in" id="gl-dy-good" placeholder="Kleiner Erfolg z\u00e4hlt auch \u2026"></textarea>' +
-        '<label class="gl-dy-lbl">Was war schwer?</label>' +
+        '<label class="gl-dy-lbl">' + esc(S.labels.q2) + '</label>' +
         '<textarea class="gl-dy-in" id="gl-dy-bad" placeholder="Ehrlich sein hilft \u2026"></textarea>' +
-        '<label class="gl-dy-lbl">Warum, glaubst du?</label>' +
+        '<label class="gl-dy-lbl">' + esc(S.labels.q3) + '</label>' +
         '<textarea class="gl-dy-in" id="gl-dy-why" placeholder="Stress? Situation? Gewohnheit?"></textarea>' +
         '<label class="gl-dy-lbl">Fortschritts-Foto (optional, nur f\u00fcr dich)</label>' +
         '<div class="gl-dy-photo" id="gl-dy-photo-box"><span id="gl-dy-photo-prev">\uD83D\uDCF7</span><span id="gl-dy-photo-txt">Foto hinzuf\u00fcgen</span></div>' +
@@ -185,28 +206,39 @@
     btn.disabled = true; btn.textContent = 'Speichert \u2026';
     var err = document.getElementById('gl-dy-err'); err.innerHTML = '';
     var w = document.getElementById('gl-dy-w').value.replace(',', '.');
+    var qGood = document.getElementById('gl-dy-good').value;
     try {
       var r = await API.post('/diary/checkin', {
         weight: w !== '' ? parseFloat(w) : null,
         mood: parseInt(document.getElementById('gl-dy-mood').value, 10),
         energy: parseInt(document.getElementById('gl-dy-energy').value, 10),
         hunger: parseInt(document.getElementById('gl-dy-hunger').value, 10),
-        q_good: document.getElementById('gl-dy-good').value,
+        q_good: qGood,
         q_bad: document.getElementById('gl-dy-bad').value,
         q_why: document.getElementById('gl-dy-why').value,
         photo_url: S.photoUrl || null
       });
       S.done = true;
       S.streak = (r && r.streak) || S.streak;
+      S.lastEntryId = (r && r.entry_id) || 0;
       S.photoUrl = '';
       renderStreak();
       if (typeof Toast !== 'undefined') {
         Toast.success(r && r.celebrate ? '\uD83C\uDF89 ' + S.streak + '-Tage-Serie! Stark!' : 'Check-in gespeichert \u2014 +Punkte!');
       }
       var ai = document.getElementById('gl-dy-ai-box');
-      if (r && r.ai_feedback && ai) {
-        ai.innerHTML = '<div class="gl-dy-ai"><span class="gl-dy-ai-badge">KI-Coach</span><div>' + esc(r.ai_feedback) + '</div></div>';
-        ai.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (ai) {
+        var html = '';
+        if (r && r.ai_feedback) {
+          html += '<div class="gl-dy-ai"><span class="gl-dy-ai-badge">KI-Coach</span><div>' + esc(r.ai_feedback) + '</div></div>';
+        }
+        if (S.lastEntryId && qGood.trim() !== '') {
+          html += '<button class="gl-dy-btn gl-dy-btn-ghost" id="gl-dy-share-now">\uD83C\uDF89 Erfolg mit der Community teilen (+5 Punkte)</button>';
+        }
+        ai.innerHTML = html;
+        var sb = document.getElementById('gl-dy-share-now');
+        if (sb) sb.onclick = function () { shareEntry(S.lastEntryId, sb); };
+        if (html) ai.scrollIntoView({ behavior: 'smooth', block: 'center' });
       }
       btn.textContent = 'Eintrag aktualisieren';
     } catch (e) {
@@ -214,6 +246,18 @@
       btn.textContent = 'Check-in speichern';
     }
     btn.disabled = false;
+  }
+
+  async function shareEntry(entryId, btn) {
+    if (btn) { btn.disabled = true; btn.textContent = 'Teilt \u2026'; }
+    try {
+      var r = await API.post('/diary/share', { entry_id: entryId });
+      if (typeof Toast !== 'undefined') Toast.success((r && r.message) || 'Geteilt!');
+      if (btn) { btn.textContent = '\u2713 Geteilt'; }
+    } catch (e) {
+      if (typeof Toast !== 'undefined') Toast.error((e && e.message) || 'Teilen fehlgeschlagen');
+      if (btn) { btn.disabled = false; btn.textContent = '\uD83C\uDF89 Erfolg mit der Community teilen (+5 Punkte)'; }
+    }
   }
 
   // ── VERLAUF ──
@@ -240,13 +284,23 @@
         var meta = [];
         if (e.weight != null) meta.push(parseFloat(e.weight).toLocaleString('de-DE') + ' kg');
         if (e.mood) meta.push(moods[e.mood] || '');
+        var share = '';
+        if (e.shared_post_id) {
+          share = '<span class="gl-dy-shared">\u2713 In der Community geteilt</span>';
+        } else if (e.q_good) {
+          share = '<button class="gl-dy-share" data-share="' + e.id + '">\uD83C\uDF89 Teilen (+5 P.)</button>';
+        }
         return '<div class="gl-dy-entry">' +
           '<div class="gl-dy-e-head"><span>' + date + '</span><span class="gl-dy-e-meta">' + meta.join(' \u00b7 ') + '</span></div>' +
           (e.q_good ? '<div class="gl-dy-e-txt">\u2705 ' + esc(e.q_good) + '</div>' : '') +
           (e.q_bad ? '<div class="gl-dy-e-txt">\u26A0\uFE0F ' + esc(e.q_bad) + '</div>' : '') +
           (e.photo_url ? '<img class="gl-dy-e-photo" src="' + esc(e.photo_url) + '" loading="lazy">' : '') +
+          share +
         '</div>';
       }).join('') + '</div>';
+    b.querySelectorAll('.gl-dy-share[data-share]').forEach(function (btn) {
+      btn.onclick = function () { shareEntry(parseInt(btn.dataset.share, 10), btn); };
+    });
   }
 
   function sparkline(vals) {
@@ -290,6 +344,6 @@
   }
   if (typeof Router !== 'undefined' && Router.add) {
     Router.add('/diary', PageDiary, { auth: true });
-    console.log('[member-diary v1.0] route + global registered');
+    console.log('[member-diary v1.1] route + global registered');
   }
 })();
