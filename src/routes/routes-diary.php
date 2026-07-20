@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Erfolgs-Tagebuch Routes v1.0
+ * glulando — Erfolgs-Tagebuch Routes v1.1
+ * v1.1: + POST /diary/share (Erfolg in Wins-Space/Feed teilen).
  * Member-Endpoints (Auth): Check-in, Status, Eintraege, Wochen-Rueckblick.
  */
 
@@ -13,5 +14,6 @@ return function ($router) {
         $r->get('/diary/entries',       [DiaryController::class, 'entries']);
         $r->get('/diary/week-summary',  [DiaryController::class, 'weekSummary']);
         $r->post('/diary/checkin',      [DiaryController::class, 'checkin']);
+        $r->post('/diary/share',        [DiaryController::class, 'share']);
     }, [new AuthMiddleware()]);
 };
