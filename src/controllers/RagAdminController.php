@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — RagAdminController v1.2.1 (05.07.2026)
+ * glulando.de — RagAdminController v1.3 (05.07.2026)
+ * v1.3: + GET /knowledge/sources — schlanke Liste aller AKTIVEN Quellen
+ *       (id, title, source_type) fuer das Video-Dropdown im AutoPost
+ *       ("Post aus genau diesem Video erstellen").
  * v1.2.1: FIX — \u{}-Escapes in Single-Quotes durch UTF-8-Zeichen ersetzt.
  * v1.2: YouTube-Ingest ASYNC (Timeout-Fix: Antwort sofort, Transkription im
  *       Shutdown-Callback nach fastcgi_finish_request). + POST /knowledge/file
@@ -49,6 +52,19 @@ class RagAdminController
             'rag_enabled'    => $settings ? (bool)$settings->rag_enabled : true,
             'embedder_ready' => $embedderReady,
         ]);
+    }
+
+    /* GET /admin/knowledge/sources — schlanke Liste AKTIVER Quellen (Dropdown) */
+    public function sources(array $params): void
+    {
+        $wid = $this->wid();
+        $rows = $this->db->query(
+            "SELECT id, title, source_type
+             FROM knowledge_sources
+             WHERE webapp_id = ? AND status = 'active'
+             ORDER BY created_at DESC LIMIT 200", [$wid]
+        );
+        Response::success(['sources' => $rows]);
     }
 
     /* POST /admin/knowledge/text  {title, text} */
