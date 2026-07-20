@@ -33,7 +33,6 @@ namespace Glulando\Controllers;
 use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\AiService;
-use Glulando\Services\AiErrorHelper;
 use Glulando\Services\RagService;
 use Glulando\Services\AdvertLabelEnforcer;
 
@@ -41,7 +40,7 @@ class CommunityCampaignController
 {
     private Database $db;
 
-    /** Vordefinierte Bogen-Typen: post_count Beats je Kampagnen-Ziel. */
+    /** Vordefinierte Bogen-Typen: Beats je Kampagnen-Ziel. */
     private const ARCS = [
         'launch' => ['hook','value','story','objection','proof','offer','lastcall'],
         'value'  => ['hook','value','story','value','proof','offer'],
@@ -82,14 +81,11 @@ class CommunityCampaignController
 
         $posts = $this->generateSeries($wid, $course, $beats, $tone);
         if (!$posts) {
-            if (AiErrorHelper::isMissingKey(new \Exception('')) === false) {
-                // versuche saubere Fehlermeldung ueber Helper (falls Key fehlt)
-            }
             Response::error('KI konnte die Kampagne nicht erstellen. AI-Key pruefen und erneut versuchen.', 500);
             return;
         }
 
-        // Kurs-Link + Verknappung/Countdown vorbereiten
+        // Kurs-Link + Countdown vorbereiten
         $link      = $this->courseLink($wid, $course);
         $countdown = ($course->launch_price_until && strtotime($course->launch_price_until) > time())
             ? date('Y-m-d H:i:s', strtotime($course->launch_price_until)) : null;
@@ -115,11 +111,11 @@ class CommunityCampaignController
         }
 
         Response::success([
-            'posts'     => $planned,
-            'count'     => count($planned),
-            'arc'       => $arcKey,
-            'dry_run'   => $dryRun,
-            'course'    => ['id' => (int)$course->id, 'title' => $course->title],
+            'posts'   => $planned,
+            'count'   => count($planned),
+            'arc'     => $arcKey,
+            'dry_run' => $dryRun,
+            'course'  => ['id' => (int)$course->id, 'title' => $course->title],
         ], $dryRun ? 'Vorschau erstellt.' : count($planned) . ' Posts als Kampagne geplant.');
     }
 
@@ -162,9 +158,9 @@ class CommunityCampaignController
         $sys .= "Erstelle eine zusammenhaengende KAMPAGNEN-SERIE aus " . count($beats) . " Posts, die auf einen Videokurs hinfuehren und am Ende verkaufen.\n\n";
         $sys .= "KURS-FAKTEN:\n";
         $sys .= "- Titel: \"{$course->title}\"\n";
-        if ($course->sales_headline) $sys .= "- Headline: {$course->sales_headline}\n";
-        if ($course->course_goal)    $sys .= "- Ziel/Ergebnis: " . mb_substr($course->course_goal, 0, 300) . "\n";
-        if ($course->target_audience)$sys .= "- Zielgruppe: " . mb_substr($course->target_audience, 0, 200) . "\n";
+        if ($course->sales_headline)  $sys .= "- Headline: {$course->sales_headline}\n";
+        if ($course->course_goal)     $sys .= "- Ziel/Ergebnis: " . mb_substr($course->course_goal, 0, 300) . "\n";
+        if ($course->target_audience) $sys .= "- Zielgruppe: " . mb_substr($course->target_audience, 0, 200) . "\n";
         if ($bullets) $sys .= "- Inhalte: " . implode('; ', $bullets) . "\n";
         $sys .= "- Preis: {$priceTxt}\n";
         $sys .= $ragBlock;
@@ -202,7 +198,6 @@ class CommunityCampaignController
                 $c = AdvertLabelEnforcer::enforce($c, 'de', $wid);
                 $out[] = ['content' => $c, 'scarcity' => trim((string)($p['scarcity'] ?? ''))];
             }
-            // exakt so viele wie Beats (fehlt was -> abschneiden/akzeptieren)
             return count($out) >= 2 ? array_slice($out, 0, count($beats)) : null;
         } catch (\Throwable $ex) {
             error_log("[Campaign] AI err wid={$wid}: " . $ex->getMessage());
