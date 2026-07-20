@@ -1,15 +1,22 @@
 /**
- * community-campaign-slots.js v1.0 (20.07.2026)
+ * community-campaign-slots.js v1.1 (20.07.2026)
  *
  * Echter Live-Restplatz-Zaehler fuer Kampagnen-Verkaufsposts im Feed.
  *
- * Fuer jeden Post mit data-post-id fragt das Widget einmalig
+ * Fuer Posts MIT CTA-Button fragt das Widget einmalig
  * GET /community/campaign-slots?post_id=X ab. Liefert der Endpoint
  * has_limit=true, wird ueber dem CTA-Button ein Banner angezeigt:
  *   - "🎟️ Nur noch X von Y Plaetzen frei"  (remaining > 0)
  *   - "🚫 Ausverkauft"  (remaining <= 0) + CTA-Button wird deaktiviert
  * Die Zahl ist echt: der Endpoint zaehlt aktive course_enrollments (jeder
  * DS24-Kauf schreibt dort einen Eintrag).
+ *
+ * v1.1: FIX — MutationObserver auf document.body mit subtree:true entfernt
+ *       (bekanntes CPU-Freeze-Muster). Nachladen wird allein vom 1200ms-
+ *       Interval erfasst. + API-Call nur noch fuer Karten, die einen
+ *       CTA-Button haben (statt fuer JEDEN Post) -> massiv weniger Requests.
+ *       Karten ohne Button werden max 6x geprueft (CTA rendert verzoegert),
+ *       danach uebersprungen.
  *
  * Nicht-destruktiv: haengt nur ein Banner an, deaktiviert bei Ausverkauf den
  * bestehenden CTA-Button (.ccr-btn / a[data-link]). Nur auf /feed + /dashboard.
@@ -32,7 +39,8 @@ st.textContent=
  '@keyframes gl-slot-pulse{0%,100%{box-shadow:0 2px 8px rgba(239,68,68,.15)}50%{box-shadow:0 4px 16px rgba(239,68,68,.35)}}';
 document.head.appendChild(st);
 
-var checked={}; // post_id -> true (nur 1x je Post abfragen)
+var checked={};  // post_id -> true (Anfrage lief bereits)
+var attempts={}; // post_id -> Anzahl Pruefungen ohne CTA-Button (max 6)
 
 function esc(s){var d=document.createElement('div');d.textContent=s==null?'':String(s);return d.innerHTML;}
 
@@ -82,11 +90,18 @@ function scan(){
  document.querySelectorAll('.cf-card[data-post-id], .feed-post[data-post-id], [data-post-id].wfc-card').forEach(function(card){
   var id=card.dataset.postId;
   if(!id||checked[id])return;
+  // v1.1: Nur Karten mit CTA-Button abfragen. CTA rendert evtl. verzoegert,
+  // daher max 6 Pruef-Durchlaeufe je Karte, dann endgueltig ueberspringen.
+  if(!findBtn(card)){
+   attempts[id]=(attempts[id]||0)+1;
+   if(attempts[id]>=6)checked[id]=true;
+   return;
+  }
   checked[id]=true;
   API.get('/community/campaign-slots?post_id='+encodeURIComponent(id)).then(function(r){
-   if(r&&r.has_limit){ // Banner erst rendern wenn CTA/Karte gerendert ist
-    setTimeout(function(){render(card,r);},150);
-    setTimeout(function(){render(card,r);},600);
+   if(r&&r.has_limit){
+    render(card,r);
+    setTimeout(function(){render(card,r);},400); // falls Karte re-rendert
    }
   }).catch(function(){});
  });
@@ -94,20 +109,13 @@ function scan(){
 
 function isFeed(){var p=location.pathname;return p==='/feed'||p==='/dashboard';}
 
+// Nur Interval mit Guards — KEIN MutationObserver (v1.1, Freeze-Praevention).
 var lastPath='';
 setInterval(function(){
  var p=location.pathname;
- if(p!==lastPath){lastPath=p;checked={};}
+ if(p!==lastPath){lastPath=p;checked={};attempts={};}
  if(isFeed())scan();
 },1200);
 
-// MutationObserver: neue Karten beim Nachladen erfassen (targeted, kein body-subtree-Freeze)
-function boot(){
- if(!document.body){setTimeout(boot,200);return;}
- var mo=new MutationObserver(function(){if(isFeed())scan();});
- var feed=document.querySelector('.cf-list,.feed,.wfc-feed')||document.body;
- mo.observe(feed,{childList:true,subtree:true});
-}
 if(isFeed())setTimeout(scan,800);
-boot();
 })();
