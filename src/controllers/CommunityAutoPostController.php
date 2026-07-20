@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando.de — Community AutoPost Controller v9.3 (LITE Phase 3.6)
+ * glulando.de — Community AutoPost Controller v9.4 (LITE Phase 3.6)
+ * v9.4 (2026-07-20): + Gezielte Post-Quelle. preview() und testNow() nehmen
+ *      optional source_id (aus knowledge_sources). Ist source_id gesetzt,
+ *      nutzt generatePostContent() NICHT die globale RAG-Vektorsuche, sondern
+ *      den Rohtext GENAU dieser Quelle (RagService::getSourceText) als
+ *      WISSENSBASIS-Block -> der Post basiert garantiert auf diesem einen
+ *      Video/Dokument. Rein additiv: ohne source_id exakt wie v9.3. Cron
+ *      unveraendert (nutzt weiter themen-getriebene Vektorsuche).
  * v9.3 (2026-07-05): + Wissensbasis (RAG) im Auto-Post-Prompt. Neuer
  *      buildRagBlock(): holt via RagService v2.0 (MySQL-Vektorsuche) bis zu
  *      3 relevante Chunks passend zu autopost_topics (Fallback: Nische) und
@@ -222,8 +229,9 @@ class CommunityAutoPostController
         $wid = $this->webappId();
         $this->ensureConfigRow($wid);
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
+        $sourceId = (int)($input['source_id'] ?? 0); // v9.4: gezielte Quelle
         $cfg = $this->db->queryOne("SELECT * FROM community_ai_config WHERE webapp_id = ?", [$wid]);
-        $result = $this->generatePostContent($wid, $cfg, $input['topic'] ?? '');
+        $result = $this->generatePostContent($wid, $cfg, $input['topic'] ?? '', $sourceId);
         if (!$result) {
             if ($this->lastErrorWasMissingKey) { AiErrorHelper::respondMissingKey(); return; }
             Response::error('KI konnte keinen Post generieren.', 500); return;
@@ -235,8 +243,10 @@ class CommunityAutoPostController
     {
         $wid = $this->webappId();
         $this->ensureConfigRow($wid);
+        $input = json_decode(file_get_contents('php://input'), true) ?: [];
+        $sourceId = (int)($input['source_id'] ?? 0); // v9.4: gezielte Quelle
         $cfg = $this->db->queryOne("SELECT * FROM community_ai_config WHERE webapp_id = ?", [$wid]);
-        $result = $this->generatePostContent($wid, $cfg);
+        $result = $this->generatePostContent($wid, $cfg, '', $sourceId);
         if (!$result) {
             if ($this->lastErrorWasMissingKey) { AiErrorHelper::respondMissingKey(); return; }
             Response::error('KI konnte keinen Post generieren.', 500); return;
@@ -362,7 +372,7 @@ class CommunityAutoPostController
         } catch (\Throwable $e) { /* never throw from logger */ }
     }
 
-    private function generatePostContent(int $wid, ?object $cfg, string $topic = ''): ?array
+    private function generatePostContent(int $wid, ?object $cfg, string $topic = '', int $sourceId = 0): ?array
     {
         $campaign = $cfg?->autopost_campaign_type ?? 'mixed';
         $tone     = trim($cfg?->autopost_tone ?? '') ?: 'motivierend und locker';
@@ -408,8 +418,16 @@ class CommunityAutoPostController
         $courseBlock    = ($useCourses || $useProducts) ? $this->buildCourseBlock($wid, (bool)$useCourses, (bool)$useProducts) : '';
         $affiliateBlock = $allowAffiliate ? $this->buildAffiliateBlock($wid) : '';
         $pollInsight    = $allowPolls ? $this->buildPollInsightBlock($wid) : '';
-        // v9.3: Wissensbasis (RAG) — relevante Admin-Wissens-Chunks zum Thema.
-        $ragBlock       = $this->buildRagBlock($wid, $topics !== 'allgemeine Community-Themen' ? $topics : $niche);
+
+        // v9.4: Ist source_id gesetzt -> Rohtext GENAU dieser Quelle (Video/Dok)
+        // als Wissensbasis. Sonst v9.3-Verhalten (themen-getriebene Vektorsuche).
+        $sourcePinned = false;
+        if ($sourceId > 0) {
+            $ragBlock = $this->buildRagBlockFromSource($wid, $sourceId);
+            if ($ragBlock !== '') $sourcePinned = true;
+        } else {
+            $ragBlock = $this->buildRagBlock($wid, $topics !== 'allgemeine Community-Themen' ? $topics : $niche);
+        }
 
         $sys  = "Du bist {$authorName}, {$authorRole} in \"{$communityName}\". Schreibe einen authentischen Community-Post auf Deutsch.";
         // v9.0: Nische zuerst — sie ist der verbindliche Rahmen, nicht optional.
@@ -425,6 +443,10 @@ class CommunityAutoPostController
         if ($affiliateBlock) $sys .= "\n\n{$affiliateBlock}";
         if ($pollInsight)    $sys .= "\n\n{$pollInsight}";
         if ($ragBlock)       $sys .= "\n\n{$ragBlock}";
+        // v9.4: Bei fixierter Quelle die KI verpflichten, GENAU dieses Wissen zu nutzen.
+        if ($sourcePinned) {
+            $sys .= "\n\nWICHTIG: Dieser Post soll INHALTLICH auf der oben stehenden Wissensbasis basieren. Greife die konkreten Aussagen, Fakten und Tipps daraus auf und mache daraus einen eigenstaendigen Community-Post. Erfinde nichts dazu, das der Wissensbasis widerspricht.";
+        }
         $sys .= "\n\nREGELN: 850-1200 Zeichen (ca. 130-170 Woerter) — substanziell, kein Mini-Snippet. Max 2 Emojis. Duzen. NUR Post-Text, keine Ueberschrift, kein Label, keine Markdown-Sterne.";
         $sys .= "\n\nFORMAT (PFLICHT — wirkt wie ein echter Social-Media-Post):";
         $sys .= "\n1. HOOK: Starte mit 1 kurzem Satz der neugierig macht oder ein Problem benennt.";
@@ -660,6 +682,24 @@ class CommunityAutoPostController
                 : '';
         } catch (\Throwable $e) {
             error_log("[AutoPost] RAG: " . $e->getMessage());
+            return '';
+        }
+    }
+
+    /**
+     * v9.4: Wissensbasis-Block aus GENAU EINER Quelle (Video/Dokument). Nutzt
+     * den Rohtext direkt (kein Embedding/keine Vektorsuche noetig). Liefert ''
+     * wenn die Quelle nicht existiert/nicht aktiv/leer ist -> Aufrufer faellt
+     * dann auf normalen themen-getriebenen Post zurueck.
+     */
+    private function buildRagBlockFromSource(int $wid, int $sourceId): string
+    {
+        try {
+            $src = (new RagService($wid))->getSourceText($wid, $sourceId, 6000);
+            if (!$src) return '';
+            return "WISSENSBASIS (Auszug aus der Quelle \"{$src['title']}\"):\n" . $src['text'];
+        } catch (\Throwable $e) {
+            error_log("[AutoPost] RAG-Source: " . $e->getMessage());
             return '';
         }
     }
