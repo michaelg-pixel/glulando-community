@@ -1,6 +1,14 @@
 <?php
 /**
- * DiaryController v1.4
+ * DiaryController v1.5
+ * v1.5: Share aufgewertet. 1) aiShareIntro(): KI schreibt aus den Check-in-Daten
+ *       einen kurzen, persoenlichen Einleitungssatz (Fliesstext statt reiner
+ *       Stats-Zeile). Fail-silent -> faellt auf die alte Kopfzeile zurueck.
+ *       2) aiCoachComment(): Nach dem Teilen haengt der KI-Coach einen kurzen,
+ *       wuerdigenden Kommentar unter den Post (is_ai_reply=1,
+ *       display_name_override="KI-Assistent von {Vorname}", fake_member_id NULL
+ *       -> Coach+KI-Badge). Nur bei NEUEM Post, nicht beim Update -> keine
+ *       Doppel-Kommentare. Beide Features fail-silent.
  * v1.4: + Schlaf-Slider (sleep) + Non-Scale-Victory-Feld (nsv) im Check-in,
  *       Status, Verlauf, KI-Feedback/-Rueckblick und Share-Post. + Milestones
  *       (milestone in status/checkin): Streak-Meilensteine (7/14/30/50/100 Tage)
@@ -174,7 +182,7 @@ class DiaryController
         $includePhoto = !empty($d['include_photo']);
 
         $e = $this->db->queryOne(
-            "SELECT id, entry_date, weight, mood, energy, hunger, sleep, q_good, nsv, photo_url, shared_post_id
+            "SELECT id, entry_date, weight, mood, energy, hunger, sleep, q_good, q_bad, q_why, nsv, photo_url, shared_post_id
              FROM diary_entries WHERE id = ? AND user_id = ? AND webapp_id = ?",
             [$entryId, $uid, $wid]
         );
@@ -196,8 +204,10 @@ class DiaryController
         );
         $dayNo = (int)($totalDays->c ?? 1);
 
-        // Reicherer Post-Inhalt
-        $parts = ["\u{1F4D3} Tagebuch-Update \u{2014} Tag " . $dayNo . " meiner Reise"];
+        // v1.5: Persoenliche KI-Einleitung (Fliesstext). Fail-silent -> Fallback
+        // auf die neutrale Kopfzeile.
+        $intro = $this->aiShareIntro($wid, $e, $dayNo, $streak);
+        $parts = [$intro ?: ("\u{1F4D3} Tagebuch-Update \u{2014} Tag " . $dayNo . " meiner Reise")];
 
         $moodIcons = [1 => "\u{1F614}", 2 => "\u{1F615}", 3 => "\u{1F610}", 4 => "\u{1F642}", 5 => "\u{1F604}"];
         $stats = [];
@@ -252,6 +262,10 @@ class DiaryController
         $this->db->execute("UPDATE diary_entries SET shared_post_id = ? WHERE id = ?", [$postId, $entryId]);
         $this->awardPoints($uid, $wid, $streak, 5, 'Tagebuch-Erfolg geteilt');
 
+        // v1.5: KI-Coach wuerdigt den geteilten Erfolg mit einem Kommentar.
+        // Nur bei NEUEM Post (nicht im Update-Pfad) -> keine Doppel-Kommentare.
+        $this->aiCoachComment($wid, $postId, $e, $streak, $goal);
+
         Response::success([
             'post_id'    => $postId,
             'space_name' => $space->name ?? null,
@@ -304,7 +318,7 @@ class DiaryController
         }
 
         $role = $this->nicheLabels($wid)['ai_role'];
-        $system = "Du bist " . $role . ". Erstelle aus den Tagebuch-Eintraegen der letzten 7 Tage einen kurzen Wochen-Rueckblick auf Deutsch (max. 140 Woerter): 1) Erkennbare Muster (Zusammenhaenge zwischen Schlaf, Stimmung, Hunger, Erfolgen \u2014 gerade Schlaf-Hunger-Zusammenhaenge sind wichtig), 2) Groesster Erfolg der Woche (auch Erfolge ohne Waage wuerdigen), 3) Ein konkreter Tipp fuer naechste Woche, bezogen auf das Ziel des Users falls vorhanden. Keine medizinischen Diagnosen, keine Kalorienvorgaben, motivierender Ton, direkte Anrede (Du).";
+        $system = "Du bist " . $role . ". Erstelle aus den Tagebuch-Eintraegen der letzten 7 Tage einen kurzen Wochen-Rueckblick auf Deutsch (max. 140 Woerter): 1) Erkennbare Muster (Zusammenhaenge zwischen Schlaf, Stimmung, Hunger, Erfolgen \u{2014} gerade Schlaf-Hunger-Zusammenhaenge sind wichtig), 2) Groesster Erfolg der Woche (auch Erfolge ohne Waage wuerdigen), 3) Ein konkreter Tipp fuer naechste Woche, bezogen auf das Ziel des Users falls vorhanden. Keine medizinischen Diagnosen, keine Kalorienvorgaben, motivierender Ton, direkte Anrede (Du).";
         $result = AiServiceHelper::callRaw($wid, $system, implode("\n", $lines), 0.7, 650);
         $summary = ($result['success'] && $result['content'] !== '') ? trim($result['content']) : null;
 
@@ -342,6 +356,81 @@ class DiaryController
     }
 
     // ── INTERN ──
+
+    /**
+     * v1.5: Persoenlicher KI-Einleitungssatz fuer den geteilten Beitrag.
+     * Aus Reflexion/NSV/Stimmung wird 1-2 Saetze Fliesstext in Ich-Perspektive
+     * des Members (klingt nach der Person, nicht nach Formular). Fail-silent.
+     */
+    private function aiShareIntro(int $wid, object $e, int $dayNo, int $streak): ?string
+    {
+        // Nur wenn genug Substanz da ist, sonst neutrale Kopfzeile behalten
+        if (empty($e->q_good) && empty($e->nsv) && empty($e->q_why) && (int)($e->mood ?? 0) === 0) {
+            return null;
+        }
+        try {
+            $system = "Du formulierst den Einstiegssatz fuer einen Community-Beitrag, den ein Mitglied ueber seinen heutigen Tagebuch-Eintrag teilt. Schreibe 1-2 kurze Saetze auf Deutsch in ICH-Perspektive des Mitglieds (nicht als Coach, nicht als KI). Warm, echt, motivierend, keine Uebertreibung, kein Marketing. Beginne mit einem passenden Emoji. Max 200 Zeichen. Nur der Satz, keine Anfuehrungszeichen, kein Markdown.";
+            $ctx = sprintf(
+                "Tag %d meiner Reise, %d Tage in Folge dabei.\nStimmung: %s/5 | Energie: %s/5 | Schlaf: %s/5\nWas lief gut: %s\nErfolg ohne Waage: %s\nWarum: %s",
+                $dayNo, $streak,
+                $e->mood ?? '-', $e->energy ?? '-', $e->sleep ?? '-',
+                $e->q_good ?? '-', $e->nsv ?? '-', $e->q_why ?? '-'
+            );
+            $r = AiServiceHelper::callRaw($wid, $system, $ctx, 0.8, 160);
+            if (!($r['success'] ?? false) || trim($r['content'] ?? '') === '') return null;
+            $line = trim($r['content']);
+            $line = str_replace(['**', '##', '"'], '', $line);
+            return mb_substr($line, 0, 220);
+        } catch (\Throwable $ex) { return null; }
+    }
+
+    /**
+     * v1.5: KI-Coach-Kommentar unter dem geteilten Erfolg. Identitaet wie in
+     * SpaceAutoReplyService v3.6: user_id = Admin, is_ai_reply = 1,
+     * display_name_override = "KI-Assistent von {Vorname}", fake_member_id NULL
+     * -> Coach-Badge + KI-Badge. Fail-silent, blockiert das Teilen nie.
+     */
+    private function aiCoachComment(int $wid, int $postId, object $e, int $streak, ?array $goal): void
+    {
+        try {
+            $admin = $this->db->queryOne(
+                "SELECT u.id, u.name, u.first_name
+                 FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id
+                 WHERE w.id = ? AND u.role IN ('admin','superadmin') LIMIT 1",
+                [$wid]
+            );
+            if (!$admin) return;
+
+            $role = $this->nicheLabels($wid)['ai_role'];
+            $system = "Du bist " . $role . " und kommentierst einen gerade geteilten Tagebuch-Erfolg eines Community-Mitglieds. Antworte auf Deutsch in max. 45 Woertern: wuerdige den Erfolg persoenlich, greife EIN konkretes Detail auf und gib EINEN kleinen Impuls fuer morgen. Direkte Anrede (Du). Keine medizinischen Diagnosen, keine Kalorienvorgaben, kein Markdown, max 1 Emoji.";
+            $ctx = sprintf(
+                "Stimmung: %s/5 | Energie: %s/5 | Schlaf: %s/5 | %d Tage Streak\nWas lief gut: %s\nErfolg ohne Waage: %s\nZiel: %s%s",
+                $e->mood ?? '-', $e->energy ?? '-', $e->sleep ?? '-', $streak,
+                $e->q_good ?? '-', $e->nsv ?? '-',
+                $goal['goal_text'] ?? '-',
+                ($goal && $goal['progress_pct'] !== null) ? (' (' . $goal['progress_pct'] . '%)') : ''
+            );
+            $r = AiServiceHelper::callRaw($wid, $system, $ctx, 0.7, 200);
+            if (!($r['success'] ?? false) || trim($r['content'] ?? '') === '') return;
+            $reply = trim(str_replace(['**', '##'], '', $r['content']));
+            if ($reply === '') return;
+
+            $coachFirst = trim(($admin->first_name ?? '') ?: ($admin->name ?? '')) ?: 'Coach';
+            $aiCoachName = 'KI-Assistent von ' . $coachFirst;
+
+            $commentId = $this->db->insert(
+                "INSERT INTO comments (post_id, user_id, content, display_name_override, is_ai_reply, created_at)
+                 VALUES (?, ?, ?, ?, 1, NOW())",
+                [$postId, (int)$admin->id, $reply, $aiCoachName]
+            );
+            if ($commentId) {
+                $this->db->execute(
+                    "UPDATE posts SET comments_count = comments_count + 1, last_activity_at = NOW() WHERE id = ?",
+                    [$postId]
+                );
+            }
+        } catch (\Throwable $ex) { error_log('[Diary] aiCoachComment: ' . $ex->getMessage()); }
+    }
 
     /**
      * v1.4: Meilenstein-Erkennung fuer Feier-Animation. Liefert das aktuell
