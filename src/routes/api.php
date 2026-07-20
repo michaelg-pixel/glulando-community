@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Route Loader v10.39 (Lite)
+ * glulando.de — Route Loader v10.40 (Lite)
+ * v10.40 20.07.2026: + routes-diary.php (Erfolgs-Tagebuch: Member Check-in
+ *         mit Streak, KI-Feedback, Wochen-Rueckblick. GET /api/v1/diary/status,
+ *         /entries, /week-summary + POST /api/v1/diary/checkin).
  * v10.39 19.07.2026: + routes-fridge-scan.php (Kuehlschrank-Check: Member
  *         fotografiert Kuehlschrank -> Vision-KI Ampel-Bewertung, Tageslimit.
  *         GET /api/v1/fridge-scan/status + POST /api/v1/fridge-scan).
@@ -132,6 +135,9 @@ return function (\Glulando\Core\Router $router) {
 
     // === KUEHLSCHRANK-CHECK === v10.39
     (require $dir . '/routes-fridge-scan.php')($router);
+
+    // === ERFOLGS-TAGEBUCH === v10.40
+    (require $dir . '/routes-diary.php')($router);
 
     // === COURSES ===
     (require $dir . '/routes-courses-stub.php')($router);
