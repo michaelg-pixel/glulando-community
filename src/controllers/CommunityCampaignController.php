@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Community Campaign Controller v1.0 (20.07.2026)
+ * glulando.de — Community Campaign Controller v1.1 (20.07.2026)
  *
  * Kampagne auf Knopfdruck: generiert eine mehrteilige, verkaufsstarke
  * Post-Serie (Story-Arc) rund um einen Videokurs und plant sie zeitversetzt
@@ -23,6 +23,10 @@
  * Verkaufs-Posts (Angebot/Last Call) erhalten: linked_type=course + CTA-Button
  * (Kurs-Link) + Verknappung + Countdown auf launch_price_until (falls gesetzt).
  * Mehrwert-Posts bleiben CTA-frei (80/20-Prinzip) -> Vertrauen zuerst.
+ *
+ * v1.1: FIX scarcity_hours>0 setzen (ScheduledPostController::buildPublishMetadata
+ *       ignoriert scarcity bei hours=0 -> Banner fehlte). Restzeit aus Countdown
+ *       oder Default 72h. + gueltige cta_style (fire/sunset statt 'primary').
  *
  * Rein additiv. Nutzt bestehende Infrastruktur (scheduled_posts, AiService,
  * RagService, AdvertLabelEnforcer). Kein DB-Schema-Change.
@@ -87,15 +91,17 @@ class CommunityCampaignController
 
         // Kurs-Link + Countdown vorbereiten
         $link      = $this->courseLink($wid, $course);
-        $countdown = ($course->launch_price_until && strtotime($course->launch_price_until) > time())
-            ? date('Y-m-d H:i:s', strtotime($course->launch_price_until)) : null;
+        $cdEndTs   = ($course->launch_price_until && strtotime($course->launch_price_until) > time())
+            ? strtotime($course->launch_price_until) : 0;
+        $countdown = $cdEndTs > 0 ? date('Y-m-d H:i:s', $cdEndTs) : null;
 
         $planned = [];
         $ts = strtotime("$startDate $time");
         foreach ($posts as $i => $p) {
             $beat    = $beats[$i] ?? 'value';
             $isSell  = in_array($beat, ['offer','lastcall'], true);
-            $schedAt = date('Y-m-d H:i:s', $ts + ($i * $interval * 86400));
+            $postTs  = $ts + ($i * $interval * 86400);
+            $schedAt = date('Y-m-d H:i:s', $postTs);
 
             $row = [
                 'content'      => $p['content'],
@@ -105,7 +111,17 @@ class CommunityCampaignController
             ];
 
             if (!$dryRun) {
-                $row['id'] = $this->insertScheduled($wid, $p['content'], $schedAt, $beat, $isSell, $courseId, $link, $countdown, $p['scarcity'] ?? null);
+                // Verknappungs-Restzeit: bis Countdown-Ende, sonst Default 72h.
+                $scHours = 0;
+                if ($isSell && !empty($p['scarcity'])) {
+                    if ($cdEndTs > $postTs) {
+                        $scHours = (int)ceil(($cdEndTs - $postTs) / 3600);
+                    } else {
+                        $scHours = 72;
+                    }
+                    $scHours = min(max($scHours, 1), 720);
+                }
+                $row['id'] = $this->insertScheduled($wid, $p['content'], $schedAt, $beat, $isSell, $courseId, $link, $countdown, $p['scarcity'] ?? null, $scHours);
             }
             $planned[] = $row;
         }
@@ -205,14 +221,14 @@ class CommunityCampaignController
         }
     }
 
-    private function insertScheduled(int $wid, string $content, string $schedAt, string $beat, bool $isSell, int $courseId, ?string $link, ?string $countdown, ?string $scarcity): int
+    private function insertScheduled(int $wid, string $content, string $schedAt, string $beat, bool $isSell, int $courseId, ?string $link, ?string $countdown, ?string $scarcity, int $scHours): int
     {
         $userId = $this->adminUserId($wid);
 
         $ctaUrl = $ctaText = $ctaStyle = null;
         $linkedType = $linkedId = null;
         $cdTarget = $cdLabel = $cdEmoji = null;
-        $scText = null; $scHours = null;
+        $scText = null; $scHoursOut = null;
 
         if ($isSell) {
             $linkedType = 'course';
@@ -220,16 +236,17 @@ class CommunityCampaignController
             if ($link) {
                 $ctaUrl   = $link;
                 $ctaText  = $beat === 'lastcall' ? 'Jetzt sichern' : 'Zum Kurs';
-                $ctaStyle = 'primary';
+                // Gueltige Stile laut ScheduledPostController::VALID_CTA_STYLES.
+                $ctaStyle = $beat === 'lastcall' ? 'fire' : 'sunset';
             }
             if ($countdown) {
                 $cdTarget = $countdown;
                 $cdLabel  = 'Aktion endet';
                 $cdEmoji  = "\u{1F525}";
             }
-            if ($scarcity !== '' && $scarcity !== null) {
-                $scText  = mb_substr($scarcity, 0, 200);
-                $scHours = 0; // dauerhafter Text, kein Ablauf
+            if ($scarcity !== '' && $scarcity !== null && $scHours > 0) {
+                $scText     = mb_substr($scarcity, 0, 120);
+                $scHoursOut = $scHours;
             }
         }
 
@@ -241,7 +258,7 @@ class CommunityCampaignController
                  countdown_target, countdown_label, countdown_emoji, scheduled_at)
              VALUES (?,?,?, 'none','scheduled',1, 'campaign','none', ?,?, ?,?, ?,?,?, ?,?,?, ?)",
             [$wid, $userId, $content, $linkedType, $linkedId,
-             $scText, $scHours, $ctaUrl, $ctaText, $ctaStyle,
+             $scText, $scHoursOut, $ctaUrl, $ctaText, $ctaStyle,
              $cdTarget, $cdLabel, $cdEmoji, $schedAt]
         );
     }
