@@ -1,6 +1,19 @@
 <?php
 /**
- * glulando.de — Member Digistore24 Webhook Controller v4.9
+ * glulando.de — Member Digistore24 Webhook Controller v5.0
+ * v5.0 21.07.2026: FIX Passwort-Setzen-Link aus der Zugangs-Mail war bei
+ *       MEHRFACHKAEUFEN tot. createLoginLink() invalidierte per
+ *       "UPDATE password_resets SET used_at=NOW() WHERE user_id=? AND used_at IS NULL"
+ *       ALLE offenen Tokens des Users, BEVOR es das neue anlegte. Kauft ein
+ *       Kunde mehrere Kurse (jede Mail = eigener 7-Tage-Link), entwertete jede
+ *       neue Mail den Link der vorherigen -> nur der Link aus der LETZTEN Mail
+ *       funktionierte, alle frueheren Mails zeigten "Link ungueltig". Belegt an
+ *       User 241 (4 Kaeufe: Token 18/19/20 used_at gesetzt, nur 21 offen).
+ *       Fix: invalidierende Zeile entfernt. Reset-Tokens sind einzeln
+ *       zeitbegrenzt (7 Tage) und werden beim tatsaechlichen Passwort-Reset
+ *       ohnehin auf used_at gesetzt. Ein Kurs-Grant darf keine anderen
+ *       Grant-Links killen. Jetzt bleibt jeder Kurs-Mail-Link 7 Tage gueltig.
+ *       Kein Schema-Eingriff.
  * v4.9 21.07.2026: FIX Zugangs-Mail kam nie an. sendAccessEmail() und
  *       handleCreditPurchase() riefen MailService::send() mit nur 3 Argumenten
  *       auf, die Methode erwartet aber mind. 4 (toEmail, toName, subject,
@@ -478,6 +491,15 @@ class MemberDigistoreController
      * seinen Account, auch wenn der Auto-Login-Token abgelaufen/zerschnitten
      * ist — ohne dass ein Klartext-Passwort verschickt wird.
      * Fehlertolerant: gibt bei Problemen null zurueck (Mail nutzt dann Fallback).
+     *
+     * v5.0: Die frueher hier stehende Zeile
+     *   "UPDATE password_resets SET used_at=NOW() WHERE user_id=? AND used_at IS NULL"
+     * wurde ENTFERNT. Sie invalidierte bei Mehrfachkaeufen alle vorherigen
+     * offenen Token dieses Users -> nur der Link der LETZTEN Zugangs-Mail
+     * funktionierte, alle frueheren Mails zeigten "Link ungueltig". Jeder
+     * Kurs-Grant erzeugt jetzt sein eigenes, 7 Tage gueltiges Token, ohne die
+     * Links anderer Kurs-Mails zu entwerten. Das Token wird beim tatsaechlichen
+     * Passwort-Reset ohnehin einzeln auf used_at gesetzt.
      */
     private function createLoginLink(int $userId, int $tenantId, string $host): ?string
     {
@@ -485,8 +507,7 @@ class MemberDigistoreController
         try {
             $token = bin2hex(random_bytes(32));
             $hashedToken = hash('sha256', $token);
-            // Alte offene Tokens dieses Users invalidieren, dann neues (7 Tage).
-            $this->db->execute("UPDATE password_resets SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL", [$userId]);
+            // v5.0: KEIN Invalidieren frueherer offener Tokens mehr (siehe Docblock).
             $this->db->insert(
                 "INSERT INTO password_resets (user_id, tenant_id, token, expires_at) VALUES (?, ?, ?, DATE_ADD(NOW(), INTERVAL 7 DAY))",
                 [$userId, $tenantId, $hashedToken]
