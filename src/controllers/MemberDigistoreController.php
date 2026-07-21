@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando.de — Member Digistore24 Webhook Controller v5.0
+ * glulando.de — Member Digistore24 Webhook Controller v5.1
+ * v5.1 21.07.2026: + Jeder erfolgreiche Kauf (payment/subscription_payment)
+ *       wird zusaetzlich in die feste Mailjet-Kontaktliste 10642913 eingepflegt
+ *       (addToList, Action=addnoforce -> legt an ODER aktualisiert, ueberschreibt
+ *       kein bestehendes Abo). Laeuft NACH der Kern-Verarbeitung, komplett
+ *       fail-silent (try/catch + isConfigured-Guard im Service) -> ein Mailjet-
+ *       Problem bricht den IPN-Flow niemals ab. Name via extractBuyerName().
+ *       Kein Schema-Eingriff. Nutzt bestehenden MailjetContactService.
  * v5.0 21.07.2026: FIX Passwort-Setzen-Link aus der Zugangs-Mail war bei
  *       MEHRFACHKAEUFEN tot. createLoginLink() invalidierte per
  *       "UPDATE password_resets SET used_at=NOW() WHERE user_id=? AND used_at IS NULL"
@@ -140,6 +147,7 @@ use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\CreditService;
 use Glulando\Services\MailService;
+use Glulando\Services\MailjetContactService;
 use Glulando\Services\ProductDeliveryService;
 use Glulando\Services\DigistoreTrackingService;
 use Glulando\Services\LearningPathPaymentHandler;
@@ -152,6 +160,9 @@ class MemberDigistoreController
 {
     private Database $db;
     private const MASTER_WEBAPP_ID = 1;
+
+    // v5.1: Feste Mailjet-Kontaktliste, in die JEDER Kauf eingepflegt wird.
+    private const MAILJET_BUYER_LIST_ID = 10642913;
 
     public function __construct()
     {
@@ -210,6 +221,12 @@ class MemberDigistoreController
             }
         }
 
+        // v5.1: Jeden erfolgreichen Kauf zusaetzlich in die feste Mailjet-Liste
+        // 10642913 einpflegen. Vollstaendig fail-silent -> bricht IPN nie ab.
+        if (in_array($event, ['payment', 'subscription_payment'], true) && $email !== '') {
+            $this->syncBuyerToMailjet($email, $data);
+        }
+
         if (in_array($event, ['payment', 'subscription_payment'], true)) {
             $urlAffiliate  = trim((string)($data['affiliate'] ?? ''));
             $emailFallback = DigistoreCheckoutHelper::matchByEmail($email);
@@ -225,6 +242,29 @@ class MemberDigistoreController
             [$webappId, json_encode($dedupKey), json_encode(['event'=>$event,'product_id'=>$productId,'email'=>$email,'upsell'=>$isUpgrade]), $_SERVER['REMOTE_ADDR'] ?? '']
         );
         Response::success(['message' => 'OK']);
+    }
+
+    /**
+     * v5.1: Traegt den Kaeufer in die feste Mailjet-Kontaktliste
+     * self::MAILJET_BUYER_LIST_ID ein (Action=addnoforce: legt an oder
+     * aktualisiert, ueberschreibt kein bestehendes Abo). Name robust via
+     * extractBuyerName(). Komplett fehlertolerant — ein Mailjet-Fehler darf
+     * den IPN-Flow niemals abbrechen; der Service ist ohnehin fail-silent.
+     */
+    private function syncBuyerToMailjet(string $email, array $data): void
+    {
+        try {
+            [$firstName, $lastName] = $this->extractBuyerName($data);
+            (new MailjetContactService())->addToList(
+                $email,
+                $firstName,
+                $lastName,
+                self::MAILJET_BUYER_LIST_ID
+            );
+            error_log("[MemberDS24] Mailjet-Sync: {$email} -> Liste " . self::MAILJET_BUYER_LIST_ID);
+        } catch (\Throwable $e) {
+            error_log("[MemberDS24] Mailjet-Sync Fehler: " . $e->getMessage());
+        }
     }
 
     /**
