@@ -1,6 +1,14 @@
 <?php
 /**
- * glulando.de — Member Digistore24 Webhook Controller v4.8
+ * glulando.de — Member Digistore24 Webhook Controller v4.9
+ * v4.9 21.07.2026: FIX Zugangs-Mail kam nie an. sendAccessEmail() und
+ *       handleCreditPurchase() riefen MailService::send() mit nur 3 Argumenten
+ *       auf, die Methode erwartet aber mind. 4 (toEmail, toName, subject,
+ *       htmlBody[, textBody]). Folge: "Too few arguments" -> Exception ->
+ *       im try/catch geschluckt -> User+Enrollment ok, aber KEINE Mail.
+ *       Beide Aufrufe korrigiert: Plaintext-Body wird via
+ *       nl2br(htmlspecialchars()) zu HTMLPart, Plaintext als textBody. Damit
+ *       verschickt Mailjet die Zugangsmail wieder (Neu- UND Bestandskunden).
  * v4.8 21.07.2026: FIX KRITISCH — Neukunden-Kauf crashte den kompletten IPN.
  *       Alle drei User-INSERTs schrieben die DS24-String-Order-ID (z.B.
  *       'HQ4MXTQY') in users.signup_source_id, das aber ein BIGINT ist ->
@@ -674,7 +682,10 @@ class MemberDigistoreController
             );
             try { DigistoreTrackingService::confirmDelivery($orderId, $webappId); } catch (\Throwable $e) {}
             $host = ($webapp->subdomain ?? 'app') . '.glulando.de';
-            try { (new MailService())->send($email, "Dein Zugang zu {$webapp->name}", "Hallo {$fullName},\n\nwillkommen! Dein Zugang + {$pkg->credits} Credits wurden freigeschaltet.\n\nLogin: https://{$host}/login\nE-Mail: {$email}\nPasswort: {$tempPassword}\n\nBitte aendere dein Passwort nach dem ersten Login.\n\n{$webapp->name}");
+            // v4.9: send() braucht (email, name, subject, html, text) — vorher 3 Args -> Crash.
+            $credTxt = "Hallo {$fullName},\n\nwillkommen! Dein Zugang + {$pkg->credits} Credits wurden freigeschaltet.\n\nLogin: https://{$host}/login\nE-Mail: {$email}\nPasswort: {$tempPassword}\n\nBitte aendere dein Passwort nach dem ersten Login.\n\n{$webapp->name}";
+            $credHtml = nl2br(htmlspecialchars($credTxt, ENT_QUOTES, 'UTF-8'));
+            try { (new MailService())->send((string)$email, $fullName, "Dein Zugang zu {$webapp->name}", $credHtml, $credTxt);
             } catch (\Throwable $e) { error_log("[MemberDS24] Mail-Fehler: " . $e->getMessage()); }
         } else { $userId = $user->id; }
         (new CreditService())->add($userId, $webappId, (int) $pkg->credits, 'purchase', "Digistore24: {$pkg->credits} Credits ({$pkg->name}, Order: {$orderId})");
@@ -796,7 +807,12 @@ class MemberDigistoreController
                   . "{$loginLine}\n"
                   . "E-Mail: {$user->email}\n\n{$brandName}";
         }
-        try { (new MailService())->send($user->email, $subject, $body); } catch (\Throwable $e) { error_log("[MemberDS24] Mail-Fehler: " . $e->getMessage()); }
+        // v4.9: send() erwartet (toEmail, toName, subject, htmlBody, textBody).
+        // Vorher nur 3 Args -> "Too few arguments" -> Exception -> keine Mail.
+        // $body ist Plaintext -> HTML via nl2br(htmlspecialchars), Plaintext als textBody.
+        $bodyHtml = nl2br(htmlspecialchars($body, ENT_QUOTES, 'UTF-8'));
+        $toName = (string)($user->name ?? '');
+        try { (new MailService())->send((string)$user->email, $toName, $subject, $bodyHtml, $body); } catch (\Throwable $e) { error_log("[MemberDS24] Mail-Fehler: " . $e->getMessage()); }
     }
 
     /**
