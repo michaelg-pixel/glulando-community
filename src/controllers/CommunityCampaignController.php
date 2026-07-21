@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Community Campaign Controller v1.5 (20.07.2026)
+ * glulando.de — Community Campaign Controller v1.6 (21.07.2026)
  *
  * Kampagne auf Knopfdruck: generiert eine mehrteilige, verkaufsstarke
  * Post-Serie (Story-Arc) rund um einen Videokurs und plant sie zeitversetzt
@@ -19,6 +19,13 @@
  *    GET /community/campaign-slots?post_id=X liefert {limit, sold, remaining,
  *    sold_out}. Bei 0 -> Frontend deaktiviert Button + zeigt "Ausverkauft".
  *
+ * v1.6: KALENDER-FIX — insertScheduled() speichert user_id jetzt auf den
+ *       EINGELOGGTEN Ersteller (auth_user->sub), nicht mehr pauschal auf den
+ *       Tenant-Owner via adminUserId(). Der Kalender (ScheduledPostController::
+ *       index) filtert WHERE user_id = <eingeloggter User>; vorher landete die
+ *       Kampagne stets auf User 1 (Owner) und war fuer andere Admins (z.B.
+ *       User 18) unsichtbar, obwohl korrekt geplant + gepostet. adminUserId()
+ *       bleibt Fallback fuer systemseitige Aufrufe ohne Login.
  * v1.5: TIMEZONE-FIX — DB ist UTC, PHP-Default-TZ Europe/Berlin. Inserts fuer
  *       scheduled_at, countdown_target, countdown_cta_expires jetzt via
  *       gmdate() (wie ScheduledPostController v3.2). Vorher landeten Berlin-
@@ -337,7 +344,13 @@ class CommunityCampaignController
 
     private function insertScheduled(int $wid, string $content, string $schedAt, string $beat, bool $isSell, int $courseId, ?string $link, string $ctaText, ?string $countdown, ?string $ctaExpires, string $scarcity, int $scHours, ?string $imageUrl, ?int $slotLimit): int
     {
-        $userId = $this->adminUserId($wid);
+        /* v1.6: FIX — user_id = eingeloggter Ersteller, nicht pauschal Tenant-Owner.
+           Der Kalender (ScheduledPostController::index) filtert WHERE user_id =
+           <eingeloggter User>. Vorher schrieb adminUserId() stets den Owner
+           (User 1) -> Kampagne war fuer andere Admins (z.B. User 18) im Kalender
+           unsichtbar. adminUserId() bleibt Fallback fuer Aufrufe ohne Login. */
+        $loggedInUid = (int)($GLOBALS['auth_user']->sub ?? 0);
+        $userId = $loggedInUid > 0 ? $loggedInUid : $this->adminUserId($wid);
 
         $ctaUrl = $ctaTextOut = $ctaStyle = null;
         $linkedType = $linkedId = null;
