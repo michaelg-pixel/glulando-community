@@ -1,12 +1,13 @@
 /**
- * member-wa-mobile-rewards-chip.js v2.4
+ * member-wa-mobile-rewards-chip.js v2.5
+ * v2.5 (2026-07-21): Level-Abzeichen sichtbar. Der Chip zeigt jetzt neben den
+ *      Punkten das aktuelle Level ("Lvl N") als kleines Badge — vorher war das
+ *      Level nur im aufklappbaren my_points-Widget sichtbar. balance() liefert
+ *      dazu level + level_name (GamificationController v2.2). Sheet-Header zeigt
+ *      zusaetzlich den Level-Namen.
  * v2.4 (2026-05-26): Boot-Race-Fix - clearInterval erst NACH erfolgreichem init()
- *      + auf State.user.role warten. Vorher erschien der Punkte-Chip erst nach
- *      manuellem Refresh, weil der Boot-Loop sofort clearte aber init() bei noch
- *      fehlender role abbrach.
- * v2.3 (2026-05-11): POLL_MS 60s -> 20s (schnelleres Balance-Update nach
- *      Post/Comment). + window event listener 'gulu:points-changed' fuer
- *      sofortiges Refresh wenn member-points-toast.js einen Punkte-Toast zeigt.
+ *      + auf State.user.role warten.
+ * v2.3 (2026-05-11): POLL_MS 60s -> 20s + gulu:points-changed listener.
  * v2.2: Echte Umlaute statt ae/oe/ue
  * v2.1: Chip jetzt auch auf Desktop sichtbar
  * v2.0: Eigenstaendiges Mobile-Bottom-Sheet
@@ -18,6 +19,8 @@ if(typeof API==='undefined') return;
 var POLL_MS = 20000;
 var chip = null;
 var lastBalance = null;
+var lastLevel = null;
+var lastLevelName = 'Einsteiger';
 var booted = false;
 
 function isMember(){
@@ -47,7 +50,11 @@ function injectCSS(){
         '#m-rew-chip.m-rew-pulse{animation:m-rew-pulse .5s ease}',
         '@keyframes m-rew-pulse{0%{transform:scale(1)}50%{transform:scale(1.15)}100%{transform:scale(1)}}',
         '#m-rew-chip .m-rew-ico{font-size:14px;line-height:1}',
-        '@media(max-width:768px){#m-rew-chip{top:8px;right:56px;padding:5px 10px;font-size:12px;border-radius:14px}}',
+        // v2.5: Level-Badge im Chip
+        '#m-rew-chip .m-rew-lvl{background:rgba(255,255,255,.25);border-radius:9px;',
+        'padding:1px 7px;font-size:11px;font-weight:700;line-height:1.4;white-space:nowrap}',
+        '@media(max-width:768px){#m-rew-chip{top:8px;right:56px;padding:5px 10px;font-size:12px;border-radius:14px}',
+        '#m-rew-chip .m-rew-lvl{font-size:10px;padding:1px 6px}}',
         '#m-rew-chip.m-rew-hidden{opacity:0;pointer-events:none}',
         '@supports(top:env(safe-area-inset-top)){#m-rew-chip{top:calc(12px + env(safe-area-inset-top))}',
         '@media(max-width:768px){#m-rew-chip{top:calc(8px + env(safe-area-inset-top))}}}',
@@ -62,9 +69,11 @@ function injectCSS(){
         '@keyframes m-rew-fade{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:scale(1)}}}',
         '.m-rew-sheet-head{padding:18px 20px 14px;display:flex;align-items:center;justify-content:space-between;',
         'border-bottom:1px solid #eee;position:sticky;top:0;background:#fff;z-index:1}',
-        '.m-rew-sheet-head h2{margin:0;font-size:18px;font-weight:700;display:flex;align-items:center;gap:8px}',
+        '.m-rew-sheet-head h2{margin:0;font-size:18px;font-weight:700;display:flex;align-items:center;gap:8px;flex-wrap:wrap}',
         '.m-rew-sheet-head .m-rew-bal-big{margin-left:8px;background:linear-gradient(135deg,#FFD700,#FFA500);',
         'color:#5a3a00;padding:3px 10px;border-radius:11px;font-size:13px;font-weight:700}',
+        '.m-rew-sheet-head .m-rew-lvl-big{background:linear-gradient(135deg,#00a884,#22d3ee);',
+        'color:#fff;padding:3px 10px;border-radius:11px;font-size:12px;font-weight:700}',
         '.m-rew-sheet-x{background:none;border:none;font-size:24px;cursor:pointer;color:#667781;',
         'line-height:1;padding:0;width:32px;height:32px}',
         '.m-rew-sheet-body{padding:8px 0 20px}',
@@ -118,8 +127,9 @@ function createChip(){
     chip = document.createElement('button');
     chip.id = 'm-rew-chip';
     chip.type = 'button';
-    chip.setAttribute('aria-label', 'Punkte und Belohnungen');
-    chip.innerHTML = '<span class="m-rew-ico">\u2B50</span><span id="m-rew-bal">--</span>';
+    chip.setAttribute('aria-label', 'Punkte, Level und Belohnungen');
+    chip.innerHTML = '<span class="m-rew-ico">\u2B50</span><span id="m-rew-bal">--</span>' +
+        '<span class="m-rew-lvl" id="m-rew-lvl" style="display:none"></span>';
     document.body.appendChild(chip);
 
     var handler = function(e){
@@ -130,15 +140,31 @@ function createChip(){
     chip.addEventListener('touchend', handler, { passive: false });
 }
 
+function applyLevelBadge(){
+    var el = document.getElementById('m-rew-lvl');
+    if(!el) return;
+    if(lastLevel && lastLevel >= 1){
+        el.textContent = 'Lvl ' + lastLevel;
+        el.title = lastLevelName || '';
+        el.style.display = '';
+    } else {
+        el.style.display = 'none';
+    }
+}
+
 async function openSheet(){
     if(document.querySelector('.m-rew-sheet')) return;
+
+    var lvlBig = (lastLevel && lastLevel >= 1)
+        ? '<span class="m-rew-lvl-big" id="m-rew-lvl-big">Lvl ' + lastLevel + ' \u00B7 ' + escHtml(lastLevelName) + '</span>'
+        : '';
 
     var sheet = document.createElement('div');
     sheet.className = 'm-rew-sheet';
     sheet.innerHTML =
         '<div class="m-rew-sheet-inner">' +
         '<div class="m-rew-sheet-head">' +
-        '<h2>\u{1F381} Belohnungen <span class="m-rew-bal-big" id="m-rew-bal-big">\u2026</span></h2>' +
+        '<h2>\u{1F381} Belohnungen ' + lvlBig + ' <span class="m-rew-bal-big" id="m-rew-bal-big">\u2026</span></h2>' +
         '<button class="m-rew-sheet-x" data-x>\u00D7</button>' +
         '</div>' +
         '<div class="m-rew-sheet-body" id="m-rew-sheet-body">' +
@@ -284,6 +310,13 @@ async function updateBalance(){
     try{
         var data = await API.get('/gamification/balance');
         var balance = (data && typeof data.points === 'number') ? data.points : null;
+        // v2.5: Level-Info uebernehmen (fail-silent -> alte Werte behalten)
+        if(data && typeof data.level === 'number' && data.level >= 1){
+            var lvlChanged = data.level !== lastLevel;
+            lastLevel = data.level;
+            if(data.level_name) lastLevelName = data.level_name;
+            if(lvlChanged) applyLevelBadge();
+        }
         if(balance === null) return;
         if(balance !== lastBalance){
             var prev = lastBalance;
