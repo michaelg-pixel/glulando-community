@@ -1,25 +1,23 @@
 /**
- * community-salespage-cta-restyle.js v1.2 (21.07.2026)
+ * community-salespage-cta-restyle.js v1.3 (21.07.2026)
  *
- * Restyle der Feed-CTA-Buttons als vollwertige, lesbare Conversion-Buttons.
+ * Restyle der Feed-CTA-Buttons ("🎓 Zum Kurs →" etc.) als vollwertige,
+ * lesbare Conversion-Buttons.
  *
- * v1.2: + ZWEITE SIGNATUR — der [button:Label|URL]-Token aus Post-Inhalten
- *       (community-helpers.js::renderContent) rendert als Anchor mit
- *       background:var(--primary) + color:#fff. Bei heller Brandfarbe
- *       (Pastell-Lila) war der Text unlesbar. Diese Anchors werden jetzt
- *       ebenfalls erkannt (Signatur: background:var(--primary) +
- *       padding:10px 20px) und auf .gl-spcta umgestellt. Das war der
- *       eigentliche "Zum Kurs"-Button in den Space-Auto-Posts — v1.0/1.1
- *       matchten nur das Salespage-Badge.
- * v1.1: KONTRAST-FIX — --primary wird per JS aufgeloest, Luminanz berechnet,
- *       zu helle Brandfarben stufenweise abgedunkelt (WCAG-Kontrast zu #fff).
- *       Ergebnis in --gl-spcta-a/-b. Fallback Indigo.
- * v1.0: Volle Breite, Brand-Gradient, Hover-Lift, Glow, 44px Touch-Target.
+ * v1.3: SPEZIFITAETS-FIX — v1.2 setzte die Klasse .gl-spcta korrekt, aber
+ *       eine spaeter geladene Fremd-Regel (Gradient rgba(59,130,246,.16)…
+ *       rgba(139,92,246,.22) mit !important) ueberschrieb meinen Hintergrund
+ *       trotz !important, weil sie SPAETER im <head> steht. Fixes:
+ *       - Selektor-Spezifitaet massiv erhoeht: html body a.gl-spcta.gl-spcta
+ *         (schlaegt jede einfache Klassenregel, auch mit !important).
+ *       - <style> wird bei jedem Scan ans ENDE des <head> verschoben, damit
+ *         bei Gleichstand meine Regel gewinnt.
+ *       - Zusaetzlich hartes Inline-Style-Override direkt am Element (setProperty
+ *         mit 'important') als Guertel-und-Hosentraeger.
+ * v1.2: + [button:]-Token-Anchors. v1.1: Kontrast-Fix (Luminanz). v1.0: Basis.
  *
- * Additiv: entfernt Inline-Style + Hover-Handler der erkannten Anchors,
- * setzt .gl-spcta. Kein Eingriff in community-helpers.js. Kein
- * MutationObserver auf document.body (CPU-Regel) — Interval-Scan mit Guards.
- * gl- Prefix, mobil optimiert. Max 300 Zeilen.
+ * Additiv, gl- Prefix, mobil optimiert. Kein body-weiter MutationObserver
+ * (CPU-Regel) — Interval-Scan mit Guards. Max 300 Zeilen.
  */
 (function(){
 'use strict';
@@ -42,75 +40,84 @@ function luminance(c){
 function darken(c,f){return [Math.round(c[0]*f),Math.round(c[1]*f),Math.round(c[2]*f)];}
 function rgb(c){return 'rgb('+c[0]+','+c[1]+','+c[2]+')';}
 
-function applyBrandColors(){
+var _colA='rgb(79,70,229)',_colB='rgb(55,48,163)';
+function computeBrandColors(){
  var raw=getComputedStyle(document.documentElement).getPropertyValue('--primary');
- var c=parseColor(raw)||[79,70,229]; /* Fallback Indigo #4f46e5 */
- /* Bei heller Brandfarbe stufenweise abdunkeln bis Kontrast zu #fff reicht
-    (Luminanz < ~0.28 entspricht Kontrast >= ~4.5:1) */
+ var c=parseColor(raw)||[79,70,229];
  var guard=0;
  while(luminance(c)>0.28&&guard<8){c=darken(c,0.82);guard++;}
- var b=darken(c,0.72); /* Gradient-Ende dunkler */
- document.documentElement.style.setProperty('--gl-spcta-a',rgb(c));
- document.documentElement.style.setProperty('--gl-spcta-b',rgb(b));
+ _colA=rgb(c);_colB=rgb(darken(c,0.72));
+ document.documentElement.style.setProperty('--gl-spcta-a',_colA);
+ document.documentElement.style.setProperty('--gl-spcta-b',_colB);
 }
 
-if(!document.getElementById('gl-spcta-css')){
- var st=document.createElement('style');st.id='gl-spcta-css';
- st.textContent=
-  '@keyframes gl-spcta-glow{0%,100%{box-shadow:0 4px 14px rgba(0,0,0,.16)}50%{box-shadow:0 6px 22px rgba(0,0,0,.30)}}'+
-  '.gl-spcta{display:flex!important;width:100%;box-sizing:border-box;align-items:center;justify-content:center;gap:8px;'+
-   'margin:10px 0 4px;padding:14px 18px;min-height:44px;border-radius:12px;'+
-   'background:linear-gradient(135deg,var(--gl-spcta-a,#4f46e5),var(--gl-spcta-b,#3730a3))!important;'+
-   'color:#fff!important;font-size:15px;font-weight:700;letter-spacing:.01em;text-decoration:none!important;'+
-   'border:none!important;animation:gl-spcta-glow 2.6s ease-in-out infinite;'+
-   'transition:transform .15s ease,filter .15s ease;text-align:center;text-shadow:0 1px 2px rgba(0,0,0,.25)}'+
-  '.gl-spcta:hover{transform:translateY(-1px);filter:brightness(1.08)}'+
-  '.gl-spcta:active{transform:translateY(0) scale(.99)}'+
-  '.gl-spcta-wrap{margin:12px 12px 6px!important}'+
-  '@media(max-width:640px){.gl-spcta{padding:12px 14px;font-size:14px}.gl-spcta-wrap{margin:10px 8px 4px!important}}';
- document.head.appendChild(st);
+function ensureStyle(){
+ var st=document.getElementById('gl-spcta-css');
+ if(!st){
+  st=document.createElement('style');st.id='gl-spcta-css';
+  st.textContent=
+   '@keyframes gl-spcta-glow{0%,100%{box-shadow:0 4px 14px rgba(0,0,0,.16)}50%{box-shadow:0 6px 22px rgba(0,0,0,.30)}}'+
+   /* v1.3: hohe Spezifitaet (html body + doppelte Klasse) schlaegt fremde !important-Klassenregeln */
+   'html body a.gl-spcta.gl-spcta{display:flex!important;width:100%!important;box-sizing:border-box!important;'+
+    'align-items:center!important;justify-content:center!important;gap:8px!important;'+
+    'margin:10px 0 4px!important;padding:14px 18px!important;min-height:44px!important;border-radius:12px!important;'+
+    'background:linear-gradient(135deg,var(--gl-spcta-a,#4f46e5),var(--gl-spcta-b,#3730a3))!important;'+
+    'background-color:var(--gl-spcta-a,#4f46e5)!important;'+
+    'color:#fff!important;font-size:15px!important;font-weight:700!important;letter-spacing:.01em!important;'+
+    'text-decoration:none!important;border:none!important;animation:gl-spcta-glow 2.6s ease-in-out infinite!important;'+
+    'transition:transform .15s ease,filter .15s ease!important;text-align:center!important;text-shadow:0 1px 2px rgba(0,0,0,.25)!important}'+
+   'html body a.gl-spcta.gl-spcta:hover{transform:translateY(-1px)!important;filter:brightness(1.08)!important}'+
+   'html body .gl-spcta-wrap{margin:12px 12px 6px!important}'+
+   '@media(max-width:640px){html body a.gl-spcta.gl-spcta{padding:12px 14px!important;font-size:14px!important}html body .gl-spcta-wrap{margin:10px 8px 4px!important}}';
+ }
+ /* v1.3: ans ENDE des head schieben -> gewinnt bei Gleichstand-Spezifitaet */
+ if(st.parentNode!==document.head||document.head.lastElementChild!==st){
+  document.head.appendChild(st);
+ }
 }
 
-applyBrandColors();
-/* Branding laedt teils verzoegert (--primary wird per JS gesetzt) */
-setTimeout(applyBrandColors,1500);
-setTimeout(applyBrandColors,4000);
+computeBrandColors();
+setTimeout(computeBrandColors,1500);
+setTimeout(computeBrandColors,4000);
 
-/* Signaturen der Ziel-Anchors:
-   SIG1 = Salespage-Badge (renderSalespageBadge)
-   SIG2 = [button:...]-Token aus renderContent (background:var(--primary)) */
-var SIG1='rgba(139,92,246,.08';
-function isTokenBtn(s){
+/* Signaturen der Ziel-Anchors */
+var SIG_BADGE='rgba(139,92,246,.08';            /* renderSalespageBadge */
+function isTokenBtn(s){                          /* [button:]-Token (renderContent) */
  return s.indexOf('background:var(--primary)')!==-1&&s.indexOf('padding:10px 20px')!==-1;
+}
+function isGradientCta(s){                        /* der tatsaechliche Feed-CTA (v1.3) */
+ return s.indexOf('rgba(59,130,246')!==-1&&s.indexOf('rgba(139,92,246')!==-1;
 }
 
 function restyle(a,isBadge){
- if(a.classList.contains('gl-spcta'))return;
- a.classList.add('gl-spcta');
- a.removeAttribute('style');
- a.removeAttribute('onmouseover');
- a.removeAttribute('onmouseout');
- if(isBadge){
-  var wrap=a.parentElement;
-  if(wrap&&wrap.tagName==='DIV'&&wrap.children.length===1){
-   wrap.classList.add('gl-spcta-wrap');
-   wrap.removeAttribute('style');
+ if(!a.classList.contains('gl-spcta')){
+  a.classList.add('gl-spcta');
+  a.removeAttribute('onmouseover');
+  a.removeAttribute('onmouseout');
+  a.removeAttribute('style');
+  if(isBadge){
+   var wrap=a.parentElement;
+   if(wrap&&wrap.tagName==='DIV'&&wrap.children.length===1){
+    wrap.classList.add('gl-spcta-wrap');
+    wrap.removeAttribute('style');
+   }
   }
  }
+ /* v1.3: Guertel-und-Hosentraeger — hartes Inline-Override (schlaegt ALLES) */
+ a.style.setProperty('background','linear-gradient(135deg,'+_colA+','+_colB+')','important');
+ a.style.setProperty('color','#fff','important');
 }
 
 function scan(){
- /* SIG1: Salespage-Badge */
- var badges=document.querySelectorAll('a[data-link]:not(.gl-spcta)');
- for(var i=0;i<badges.length;i++){
-  var s1=badges[i].getAttribute('style')||'';
-  if(s1.indexOf(SIG1)!==-1)restyle(badges[i],true);
- }
- /* SIG2: [button:]-Token in Post-Inhalten (nur innerhalb von Post-Bodies) */
- var tokens=document.querySelectorAll('.post-content a[target="_blank"]:not(.gl-spcta), .wfc-body a[target="_blank"]:not(.gl-spcta)');
- for(var j=0;j<tokens.length;j++){
-  var s2=tokens[j].getAttribute('style')||'';
-  if(isTokenBtn(s2))restyle(tokens[j],false);
+ ensureStyle();
+ var anchors=document.querySelectorAll('.wfc-card a, .feed-post a, .cf-card a, .post-content a[target="_blank"], .wfc-body a[target="_blank"], a[data-link]');
+ for(var i=0;i<anchors.length;i++){
+  var a=anchors[i];
+  if(a.classList.contains('gl-spcta')){restyle(a,false);continue;} /* Farbe frisch halten falls Branding spaeter laedt */
+  var s=a.getAttribute('style')||'';
+  if(s.indexOf(SIG_BADGE)!==-1){restyle(a,true);}
+  else if(isTokenBtn(s)){restyle(a,false);}
+  else if(isGradientCta(s)){restyle(a,false);}
  }
 }
 
@@ -119,7 +126,6 @@ function isFeedish(){
  return p==='/feed'||p==='/dashboard'||p.indexOf('/spaces')===0||p.indexOf('/admin/spaces')===0||p.indexOf('/community')===0;
 }
 
-/* Interval-Scan mit Guards — bewusst KEIN body-weiter MutationObserver */
 setInterval(function(){if(isFeedish())scan();},1200);
 if(isFeedish())setTimeout(scan,600);
 })();
