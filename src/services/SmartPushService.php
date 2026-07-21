@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Smart Push Service v2.4
+ * glulando.de — Smart Push Service v2.5
+ * v2.5: FIX — broadcastToCommunity() nutzte '/feed' als Fallback-Ziel und als
+ *        'later'-actionUrl. '/feed' ist KEINE SPA-Route (tot). Beide Stellen
+ *        -> '/dashboard'. PushService v2.9 faengt '/feed' zusaetzlich zentral
+ *        ab (DEAD_ROUTES), dieser Fix behebt die Quelle.
  * v2.4: + broadcastToCommunity() — echte Web-Push an alle WebApp-Subscriber
  *        (genutzt von ScheduledPostController::sendPublishPush bei Auto-Veroeffentlichung)
  * v2.3: Umlaute in allen User-sichtbaren Strings korrekt (UTF-8 via \u{...})
@@ -141,6 +145,7 @@ class SmartPushService
      * Wird von ScheduledPostController::sendPublishPush() bei Auto-Veroeffentlichung
      * geplanter Posts aufgerufen (Community Calendar / tgl. Auto-Video).
      * Umgeht bewusst Quiet-Hours + MAX_PUSH_PER_DAY, da Admin den Zeitpunkt waehlt.
+     * v2.5: Fallback + 'later'-Ziel jetzt '/dashboard' (statt toter '/feed'-Route).
      */
     public static function broadcastToCommunity(int $webappId, string $title, string $body, ?string $url = null): array
     {
@@ -151,7 +156,7 @@ class SmartPushService
             return ['sent' => 0, 'failed' => 0, 'errors' => [$e->getMessage()]];
         }
 
-        $target = $url ?: '/feed';
+        $target = $url ?: '/dashboard';
         $payload = [
             'title' => $title,
             'body'  => mb_substr(trim(strip_tags($body)), 0, 140),
@@ -162,7 +167,7 @@ class SmartPushService
                 'url' => $target,
                 'actionUrls' => [
                     'open'  => $target,
-                    'later' => '/feed',
+                    'later' => '/dashboard',
                 ],
             ],
             'actions' => [
