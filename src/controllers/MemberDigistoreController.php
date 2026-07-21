@@ -1,6 +1,16 @@
 <?php
 /**
- * glulando.de — Member Digistore24 Webhook Controller v4.6
+ * glulando.de — Member Digistore24 Webhook Controller v4.7
+ * v4.7 21.07.2026: + Zugangs-Mail fuer BESTANDSKUNDEN enthaelt jetzt einen
+ *       Login-/Passwort-Setzen-Link. Bisher bekam ein bereits existierender
+ *       User bei einem Kurskauf nur den Auto-Login-Direktlink (Token, 7 Tage) —
+ *       lief der ab oder wurde er vom Mail-Client zerschnitten, hatte der Kunde
+ *       keinen Weg mehr in seinen Account (kein Passwort in der Mail, da er
+ *       ja schon eins hat). sendAccessEmail() erzeugt fuer !$isNew jetzt einen
+ *       password_reset-Token (7 Tage) und haengt den Link "Zugang aktivieren /
+ *       Passwort setzen" an. Kein Klartext-Passwort fuer bestehende Accounts.
+ *       Neuer Helper createLoginLink(). Fehlertolerant — ein Token-Problem
+ *       bricht den Enroll-/IPN-Flow nie ab. Kein Schema-Eingriff.
  * v4.6 26.06.2026: + Mitglieder-Kurse (courses.audience='mitglied') werden in
  *       den TENANT-LOSEN /mitglied-Bereich (glulando.de/mitglied) ausgeliefert
  *       statt in die Community. Konkret:
@@ -370,7 +380,7 @@ class MemberDigistoreController
                 "INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, signup_source_type, signup_source_id, email_verified_at, created_at) VALUES (?, ?, ?, ?, ?, ?, 'member', ?, 'active', 'digistore24', ?, NOW(), NOW())",
                 [$tenantId, $email, password_hash($tempPassword, PASSWORD_ARGON2ID), $fullName, $firstName, $lastName, $accessLevel, $orderId]
             );
-            $user = (object)['id' => $userId, 'email' => $email, 'name' => $fullName, 'access_level' => $accessLevel];
+            $user = (object)['id' => $userId, 'email' => $email, 'name' => $fullName, 'access_level' => $accessLevel, 'tenant_id' => $tenantId];
 
             try { DigistoreTrackingService::confirmDelivery($orderId, $webappId); } catch (\Throwable $e) { error_log("[MemberDS24] Delivery-Confirm Fehler: " . $e->getMessage()); }
         } else {
@@ -432,6 +442,34 @@ class MemberDigistoreController
             return $token;
         } catch (\Throwable $e) {
             error_log('[MemberDS24] course_access_token Fehler: ' . $e->getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * v4.7: Erzeugt einen Passwort-Setzen-/Login-Link (7 Tage) fuer BESTANDS-
+     * kunden. Nutzt denselben password_resets-Mechanismus wie
+     * AuthController::forgotPassword (Token roh in der URL, sha256-Hash in der
+     * DB). So bekommt ein bereits existierender Kaeufer immer einen Weg in
+     * seinen Account, auch wenn der Auto-Login-Token abgelaufen/zerschnitten
+     * ist — ohne dass ein Klartext-Passwort verschickt wird.
+     * Fehlertolerant: gibt bei Problemen null zurueck (Mail nutzt dann Fallback).
+     */
+    private function createLoginLink(int $userId, int $tenantId, string $host): ?string
+    {
+        if ($userId <= 0 || $tenantId <= 0 || $host === '') return null;
+        try {
+            $token = bin2hex(random_bytes(32));
+            $hashedToken = hash('sha256', $token);
+            // Alte offene Tokens dieses Users invalidieren, dann neues (7 Tage).
+            $this->db->execute("UPDATE password_resets SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL", [$userId]);
+            $this->db->insert(
+                "INSERT INTO password_resets (user_id, tenant_id, token, expires_at) VALUES (?, ?, ?, DATE_ADD(NOW(), INTERVAL 7 DAY))",
+                [$userId, $tenantId, $hashedToken]
+            );
+            return 'https://' . $host . '/reset-password?token=' . $token;
+        } catch (\Throwable $e) {
+            error_log('[MemberDS24] createLoginLink Fehler: ' . $e->getMessage());
             return null;
         }
     }
@@ -696,6 +734,11 @@ class MemberDigistoreController
      *       tenant-losen Login glulando.de/mitglied (kein Community-Login).
      * v4.2: $thankYouUrl (Auto-Login-Token) bleibt der primaere CTA-Link;
      *       Login-Daten als Fallback in der Mail.
+     * v4.7: BESTANDSKUNDEN (!$isNew) bekommen jetzt zusaetzlich einen
+     *       Passwort-Setzen-/Login-Link (7 Tage, password_resets). Damit hat
+     *       der Kaeufer immer einen Weg in den Account, auch wenn der
+     *       Auto-Login-Token abgelaufen/zerschnitten ist. Kein Klartext-
+     *       Passwort fuer bestehende Accounts.
      */
     private function sendAccessEmail(object $user, object $webapp, ?object $course, ?string $tempPassword, bool $isNew, int $webappId = 0, ?string $thankYouUrl = null, bool $isMember = false): void
     {
@@ -715,8 +758,24 @@ class MemberDigistoreController
                   . "Login: {$loginUrl}\nE-Mail: {$user->email}\nPasswort: {$tempPassword}\n\n"
                   . "Bitte aendere dein Passwort nach dem ersten Login.\n\n{$brandName}";
         } else {
+            // v4.7: Bestandskunde -> Passwort-Setzen-/Login-Link erzeugen (7 Tage),
+            // damit er auch ohne gueltiges Auto-Login-Token in den Account kommt.
+            // Mitglied-Kurse nutzen den zentralen /mitglied-Login als Loginhinweis;
+            // der Reset-Link (Community-Host) setzt trotzdem sein Passwort.
+            $loginLine = "Login: {$loginUrl}";
+            $tenantId = (int)($user->tenant_id ?? 0);
+            if ($tenantId <= 0) {
+                $tenantId = (int)($webapp->tenant_id ?? 0);
+            }
+            $resetLink = $this->createLoginLink((int)$user->id, $tenantId, $host);
+            if ($resetLink !== null) {
+                $loginLine = "Zugang aktivieren / Passwort setzen (7 Tage g\u{00fc}ltig):\n{$resetLink}\n\n"
+                           . "Oder direkt anmelden: {$loginUrl}";
+            }
             $body = "Hallo {$user->name},\n\ndein Zugang zum Kurs \"{$courseName}\" wurde freigeschaltet!\n\n"
-                  . "\u{2192} Direkt zum Kurs: {$primaryUrl}\n\n{$brandName}";
+                  . "\u{2192} Direkt zum Kurs: {$primaryUrl}\n\n"
+                  . "{$loginLine}\n"
+                  . "E-Mail: {$user->email}\n\n{$brandName}";
         }
         try { (new MailService())->send($user->email, $subject, $body); } catch (\Throwable $e) { error_log("[MemberDS24] Mail-Fehler: " . $e->getMessage()); }
     }
