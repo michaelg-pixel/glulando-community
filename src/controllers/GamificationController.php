@@ -1,7 +1,10 @@
 <?php
 /**
- * glulando.de — Gamification Controller v2.1
+ * glulando.de — Gamification Controller v2.2
  *
+ * v2.2: balance() liefert zusaetzlich level + level_name aus user_gamification,
+ *       damit das Level-Abzeichen im Punkte-Chip sichtbar gemacht werden kann
+ *       (vorher war das Level nur im aufklappbaren my_points-Widget sichtbar).
  * v2.1: + adminSeedRewards() — kopiert Standard-Rewards aus Master-Template
  *       (webapp_id = TEMPLATE_WEBAPP_ID) in die aktuelle WebApp.
  *       Duplikate (gleicher title + reward_type) werden uebersprungen.
@@ -34,7 +37,25 @@ class GamificationController
              FROM gamification_points WHERE user_id = ? AND webapp_id = ?",
             [$user->sub, $webapp->id]
         );
-        Response::success(['points' => (int)$row->total]);
+        // v2.2: Level-Info fuer sichtbares Level-Badge (fail-silent -> Defaults)
+        $level = 1;
+        $levelName = 'Einsteiger';
+        try {
+            $g = $this->db->queryOne(
+                "SELECT level, level_name FROM user_gamification WHERE user_id = ? AND webapp_id = ?",
+                [$user->sub, $webapp->id]
+            );
+            if ($g) {
+                $level = max(1, (int)($g->level ?? 1));
+                if (!empty($g->level_name)) $levelName = (string)$g->level_name;
+            }
+        } catch (\Throwable $e) { /* Defaults behalten */ }
+
+        Response::success([
+            'points'     => (int)$row->total,
+            'level'      => $level,
+            'level_name' => $levelName,
+        ]);
     }
 
     // ─── MEMBER: Punkte-Historie ────────────────────────────
