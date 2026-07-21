@@ -1,17 +1,19 @@
 /**
- * glulando — Course Sales Tenant Fix Patch v1.0
+ * glulando — Course Sales Tenant Fix Patch v1.1
  *
- * Erweitert die Sales-View von member-course-detail-redesign.js:
- *   1) Footer-Legal-Links: hardcoded /impressum,/datenschutz,/agb werden ersetzt
- *      durch dynamisch geladene Tenant-Pages aus /api/v1/legal (Admin-Wizard).
- *      Re-uses sessionStorage-Cache von legal-footer-tenant-patch.js.
- *   2) Gratis-Vorschau-Button: Wenn der Kurs eine Lektion mit
- *      is_free_preview=1 hat (preview-Objekt aus /api/v1/courses/{slug}),
- *      wird unter dem CTA ein "Gratis-Vorschau ansehen" Button eingefuegt,
- *      der die Lektion in einem Lightbox-Modal abspielt.
+ * v1.1 (21.07.2026): BUGFIX Race-Condition. process() setzte processedFor
+ *   SOFORT — wenn renderSales den Footer/CTA noch nicht gerendert hatte,
+ *   fanden replaceLegalLinks() und injectPreviewButton() ihre Anker nicht
+ *   und liefen fuer diesen Slug NIE wieder. Effekt beim User:
+ *     a) Footer-Links blieben hardcoded /impressum,/datenschutz,/agb -> 404
+ *     b) "Gratis-Vorschau ansehen"-Button erschien nicht
+ *   Fix: Beide Injektionen pollen jetzt bis zu ~8s auf ihre Anker (Retry).
+ *   Zusaetzlich: Wenn /api/v1/legal keine Tenant-Pages liefert, werden die
+ *   Links auf die Default-Routen /legal/impressum etc. umgeschrieben
+ *   (statt Footer auszublenden) — kein 404 mehr.
  *
- * Triggert nur auf /courses/{slug} Sales-View (erkannt an #cr-back +
- * fehlendem #cr-side).
+ * v1.0: Footer-Legal-Links dynamisch + Gratis-Vorschau-Lightbox.
+ * Triggert nur auf /courses/{slug} Sales-View (#cr-back + kein #cr-side).
  */
 (function () {
     'use strict';
@@ -19,6 +21,12 @@
     var LEGAL_CACHE_KEY = 'gl_legal_pages_v1';
     var CACHE_TTL = 5 * 60 * 1000;
     var processedFor = null;
+
+    var DEFAULT_LEGAL = [
+        { url: '/legal/impressum', title: 'Impressum' },
+        { url: '/legal/datenschutz', title: 'Datenschutz' },
+        { url: '/legal/agb', title: 'AGB' }
+    ];
 
     function esc(s) { var d = document.createElement('span'); d.textContent = s || ''; return d.innerHTML; }
     function isSalesView() {
@@ -47,20 +55,23 @@
             .catch(function () { return []; });
     }
 
-    function replaceLegalLinks(pages) {
-        // Original-Footer-Block: parent von <a href="/impressum">
+    // v1.1: Retry-Poll — Footer kann erst NACH dem API-Call von renderSales existieren
+    function replaceLegalLinksRetry(pages, tries) {
+        tries = tries || 0;
         var imp = document.querySelector('a[href="/impressum"][data-link]');
-        if (!imp) return;
+        if (!imp) {
+            if (tries < 27 && isSalesView()) {
+                setTimeout(function () { replaceLegalLinksRetry(pages, tries + 1); }, 300);
+            }
+            return;
+        }
         var footer = imp.parentElement;
         if (!footer || footer.dataset.tenantPatched === '1') return;
 
-        if (!pages || !pages.length) {
-            footer.style.display = 'none';
-            footer.dataset.tenantPatched = '1';
-            return;
-        }
+        // v1.1: keine Tenant-Pages -> Default-/legal-Routen (statt 404-Links / Ausblenden)
+        var list = (pages && pages.length) ? pages : DEFAULT_LEGAL;
         var html = '';
-        pages.forEach(function (p) {
+        list.forEach(function (p) {
             var url = p.url || ('/legal/' + p.type);
             var label = p.title || p.type;
             html += '<a href="' + esc(url) + '" data-link style="color:#6b7280;text-decoration:none">' + esc(label) + '</a>';
@@ -99,11 +110,12 @@
         ov.addEventListener('click', function (e) { if (e.target === ov) close(); });
     }
 
-    function injectPreviewButton(preview) {
+    // v1.1: Retry-Poll — CTA-Box existiert erst nach dem API-Render
+    function injectPreviewButtonRetry(preview, tries) {
         if (!preview || !preview.video_url) return;
+        tries = tries || 0;
         if (document.getElementById('cspf-btn')) return;
-        // Anker: das ctaBox-Innere (enthaelt Preis + #cr-enroll oder den Kauf-Link).
-        // Wir suchen das Element, das #cr-enroll ODER den DS24-Link enthaelt.
+
         var ctaParent = null;
         var enrollBtn = document.getElementById('cr-enroll');
         if (enrollBtn) ctaParent = enrollBtn.parentElement;
@@ -111,16 +123,24 @@
             var ds = document.querySelector('a[href*="digistore24.com/product"]');
             if (ds) ctaParent = ds.parentElement;
         }
-        if (!ctaParent) return;
+        if (!ctaParent) {
+            var redeem = document.getElementById('cr-redeem');
+            if (redeem) ctaParent = redeem.parentElement;
+        }
+        if (!ctaParent) {
+            if (tries < 27 && isSalesView()) {
+                setTimeout(function () { injectPreviewButtonRetry(preview, tries + 1); }, 300);
+            }
+            return;
+        }
 
         var btn = document.createElement('button');
         btn.id = 'cspf-btn';
         btn.type = 'button';
-        btn.style.cssText = 'display:block;width:100%;margin-top:10px;padding:14px;background:#fff;color:#10b981;border:2px solid #10b981;border-radius:12px;font-weight:700;font-size:15px;cursor:pointer;font-family:inherit';
+        btn.style.cssText = 'display:block;width:100%;margin-top:10px;padding:14px;background:#fff;color:#10b981;border:2px solid #10b981;border-radius:12px;font-weight:700;font-size:15px;cursor:pointer;font-family:inherit;min-height:48px';
         btn.innerHTML = '🎬 Gratis-Vorschau ansehen';
         btn.onclick = function () { openPreviewModal(preview); };
 
-        // Nach dem Hinweistext einfuegen (letzter <p> innerhalb ctaParent)
         var hint = ctaParent.querySelector('p');
         if (hint && hint.nextSibling) ctaParent.insertBefore(btn, hint.nextSibling);
         else ctaParent.appendChild(btn);
@@ -142,8 +162,8 @@
         if (!slug || processedFor === slug) return;
         processedFor = slug;
 
-        loadLegalPages().then(replaceLegalLinks);
-        loadPreview(slug).then(injectPreviewButton);
+        loadLegalPages().then(function (pages) { replaceLegalLinksRetry(pages, 0); });
+        loadPreview(slug).then(function (p) { injectPreviewButtonRetry(p, 0); });
     }
 
     // Trigger: route changes + DOM mutations (renderSales rendert spaet nach API-Call)
