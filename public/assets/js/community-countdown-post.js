@@ -1,5 +1,8 @@
 /**
- * community-countdown-post.js v1.5
+ * community-countdown-post.js v1.6
+ * v1.6: + SPACES-SUPPORT — Widget rendert jetzt auch auf /spaces* und
+ *       /admin/spaces (vorher NUR /feed + /dashboard -> Kampagnen-Countdown
+ *       war in der Spaces-Ansicht unsichtbar, obwohl in metadata vorhanden).
  * v1.5: TIMEZONE-FIX — countdown_target + countdown_cta_expires werden jetzt
  *       als UTC geparst (parseUtc: 'Y-m-d H:i:s' -> +'Z'). Die DB speichert
  *       UTC (ScheduledPostController v3.2 / Campaign v1.5), der Browser
@@ -25,6 +28,12 @@ var BG={
 };
 function gradient(c){var p=BG[c]||BG.green;return 'linear-gradient(135deg,'+p[0]+','+p[1]+')';}
 function ctaTextColor(c){var p=BG[c]||BG.green;return p[0];}
+
+/* v1.6: Widget-Routen — Feed, Dashboard UND Spaces */
+function isCdPage(){
+ var p=location.pathname;
+ return p==='/feed'||p==='/dashboard'||p.indexOf('/spaces')===0||p.indexOf('/admin/spaces')===0;
+}
 
 /* v1.5: DB-Strings sind UTC — ohne Offset/Z als UTC interpretieren */
 function parseUtc(s){
@@ -146,7 +155,7 @@ window.reinitCountdowns=function(){
 };
 
 var lastPath='';
-setInterval(function(){var p=location.pathname;if(p===lastPath)return;lastPath=p;timers.forEach(clearInterval);timers=[];if(p==='/feed'||p==='/dashboard')setTimeout(init,600);},400);
-if(location.pathname==='/feed'||location.pathname==='/dashboard')setTimeout(init,800);
+setInterval(function(){var p=location.pathname;if(p===lastPath)return;lastPath=p;timers.forEach(clearInterval);timers=[];if(isCdPage())setTimeout(init,600);},400);
+if(isCdPage())setTimeout(init,800);
 
 })();
