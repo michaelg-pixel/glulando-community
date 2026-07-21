@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — Application Entry Point v3.46
+ * glulando.de — Application Entry Point v3.47
+ * v3.47 21.07.2026: + Consent-Gate Dispatch fuer /mitglied/consent
+ *         (GET consentPage / POST doConsent, PlatformMemberAreaController
+ *         v1.15). Eingefuegt im Mitglied-Block VOR POST /login + GET
+ *         /mitglied. Holt AGB/Datenschutz/KI-Einwilligung einmalig beim
+ *         ersten Login der /mitglied-DS24-Kaeufer (audience='mitglied')
+ *         ein — diese durchlaufen kein /join-Consent-Gate.
  * v3.46 18.07.2026: + Public Dispatch fuer /danke/tool/{id} (DS24 Thank-
  *         You-URL nach Tool-Kauf, ToolSalesController::thankYou,
  *         routes-tools.php v1.5). Analog zu /danke/space/ etc.
@@ -389,7 +395,7 @@ if ($host === 'glulando.de' || $host === 'www.glulando.de') {
 // Reihenfolge: lektion/{id}/complete (POST) -> todos/{id} -> todos ->
 // /info -> /freischalten (POST) -> /lernen/{id} -> /lernen ->
 // Uebersicht ({slug}) -> /kurse -> /logout -> Passwort-Reset (exakt) ->
-// POST /login -> GET /mitglied.
+// Consent (exakt) -> POST /login -> GET /mitglied.
 // ══════════════════════════════════════════════════════════════════
 if ($host === 'glulando.de' || $host === 'www.glulando.de') {
     if (preg_match('#^/mitglied/lektion/([0-9]+)/complete$#', $path, $mL)
@@ -465,6 +471,15 @@ if ($host === 'glulando.de' || $host === 'www.glulando.de') {
             else { $ctrl->resetPage(); }
             exit;
         } catch (\Throwable $e) { error_log('[Mitglied reset] ' . $e->getMessage()); }
+    }
+    // v3.47: Consent-Gate (exakte Pfade, vor POST /login + GET /mitglied)
+    if ($path === '/mitglied/consent') {
+        try {
+            $ctrl = new \Glulando\Controllers\PlatformMemberAreaController();
+            if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') { $ctrl->doConsent(); }
+            else { $ctrl->consentPage(); }
+            exit;
+        } catch (\Throwable $e) { error_log('[Mitglied consent] ' . $e->getMessage()); }
     }
     if ($path === '/mitglied/login' && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         try { (new \Glulando\Controllers\PlatformMemberAreaController())->doLogin(); exit; }
