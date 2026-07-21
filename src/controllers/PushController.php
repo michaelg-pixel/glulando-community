@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Push Controller v3.2 (Lite)
+ * glulando.de — Push Controller v3.3 (Lite)
+ * v3.3: + rewardOptin() — Member erhaelt EINMALIG Punkte (Earn-Rule
+ *       'push_enabled', is_once) fuer das Aktivieren von Push. Anti-Farming:
+ *       nur wenn serverseitig eine aktive push_subscriptions-Zeile existiert.
  * v3.2: Free-Tageslimit-Fallback fuer manuelle Broadcasts von 1 auf 3 angehoben
  *       (FREE_PUSH_PER_DAY=3). Nicht-Kaeufer duerfen jetzt 3 Broadcasts/Tag.
  *       Override via platform_settings 'lite_free_push_per_day' weiterhin moeglich
@@ -39,6 +42,7 @@ namespace Glulando\Controllers;
 use Glulando\Services\PushService;
 use Glulando\Services\ImageService;
 use Glulando\Services\FeatureService;
+use Glulando\Services\GamificationService;
 use Glulando\Core\Database;
 use Glulando\Core\Response;
 
@@ -442,6 +446,48 @@ class PushController
         } catch (\Throwable $e) {
             error_log('[PushController] generateImage error: ' . $e->getMessage());
             Response::error('Fehler: ' . $e->getMessage(), 500);
+        }
+    }
+
+    /**
+     * POST /api/v1/push/reward-optin
+     * Vergibt EINMALIG Punkte, wenn der Member Push-Benachrichtigungen
+     * aktiviert hat. Anti-Farming: Punkte werden nur vergeben, wenn
+     * serverseitig eine aktive Subscription in push_subscriptions existiert.
+     * Doppelvergabe verhindert die Earn-Rule 'push_enabled' (is_once=1).
+     * Antwort: { awarded: bool, points: int, already: bool }
+     */
+    public function rewardOptin(array $params = []): void
+    {
+        $userId   = $this->authUserId();
+        $webappId = (int)($GLOBALS['webapp_id'] ?? 0);
+        if (!$userId) { http_response_code(401); echo json_encode(['error' => 'Nicht eingeloggt']); return; }
+        if (!$webappId) { http_response_code(400); echo json_encode(['error' => 'Keine WebApp']); return; }
+
+        $db = Database::getInstance();
+
+        // Anti-Farming: aktive Subscription muss existieren
+        $hasSub = $db->queryOne(
+            "SELECT id FROM push_subscriptions WHERE user_id = ? AND webapp_id = ? LIMIT 1",
+            [$userId, $webappId]
+        );
+        if (!$hasSub) {
+            echo json_encode(['awarded' => false, 'points' => 0, 'already' => false, 'reason' => 'no_subscription']);
+            return;
+        }
+
+        try {
+            $result = (new GamificationService())->award($webappId, $userId, 'push_enabled');
+        } catch (\Throwable $e) {
+            error_log('[PushController] rewardOptin award failed: ' . $e->getMessage());
+            $result = null;
+        }
+
+        if ($result) {
+            echo json_encode(['awarded' => true, 'points' => (int)$result['points'], 'already' => false]);
+        } else {
+            // award()==null -> bereits vergeben (is_once) oder Regel fehlt
+            echo json_encode(['awarded' => false, 'points' => 0, 'already' => true]);
         }
     }
 
