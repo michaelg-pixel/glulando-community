@@ -1,6 +1,13 @@
 <?php
 /**
- * Countdown Post Controller v1.5
+ * Countdown Post Controller v1.6
+ * v1.6 21.07.2026: TIMEZONE-FIX — set() speichert countdown_target und
+ *                  countdown_cta_expires jetzt als UTC (gmdate). Vorher wurde
+ *                  der rohe datetime-local-String (Berlin-Wallclock) in die
+ *                  metadata geschrieben, waehrend Kampagnen-/Scheduled-Posts
+ *                  UTC schreiben (ScheduledPostController v3.2). Frontend
+ *                  (community-countdown-post.js v1.5) parst ab jetzt ALLES
+ *                  als UTC -> beide Quellen konsistent.
  * v1.5 19.05.2026: getWebApp() nutzt jetzt zuerst active_webapp_id (konsistent
  *                  mit PostController v4.9). Verhindert dass bei Multi-Webapp-
  *                  Tenants die falsche WebApp geprueft wird (LIMIT 1 ohne
@@ -73,17 +80,26 @@ class CountdownPostController
 
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
         $target = $input['countdown_target'] ?? null;
-        if (!$target || strtotime($target) === false) { Response::error('Ung\u00fcltiges Datum.', 422); return; }
+        $tts = $target ? strtotime($target) : false;
+        if (!$target || $tts === false) { Response::error('Ung\u00fcltiges Datum.', 422); return; }
 
         $color = trim($input['countdown_banner_color'] ?? 'green');
         if (!in_array($color, self::ALLOWED_COLORS, true)) { $color = 'green'; }
 
+        /* v1.6: countdown_cta_expires ebenfalls nach UTC konvertieren */
+        $ctaExp = trim($input['countdown_cta_expires'] ?? '');
+        if ($ctaExp !== '') {
+            $ets = strtotime($ctaExp);
+            $ctaExp = ($ets !== false) ? gmdate('Y-m-d H:i:s', $ets) : '';
+        }
+
         $meta = $post->metadata ? json_decode($post->metadata, true) : [];
-        $meta['countdown_target']       = $target;
+        /* v1.6: strtotime nutzt PHP-TZ (Europe/Berlin) -> gmdate schreibt UTC */
+        $meta['countdown_target']       = gmdate('Y-m-d H:i:s', $tts);
         $meta['countdown_label']        = trim($input['countdown_label'] ?? 'Launch Countdown');
         $meta['countdown_emoji']        = trim($input['countdown_emoji'] ?? "\xF0\x9F\x9A\x80");
         $meta['countdown_url']          = trim($input['countdown_url'] ?? '');
-        $meta['countdown_cta_expires']  = trim($input['countdown_cta_expires'] ?? '');
+        $meta['countdown_cta_expires']  = $ctaExp;
         $meta['countdown_expired_text'] = trim($input['countdown_expired_text'] ?? '');
         $meta['countdown_banner_color'] = $color;
 
