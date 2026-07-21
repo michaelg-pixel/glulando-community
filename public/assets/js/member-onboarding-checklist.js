@@ -1,6 +1,9 @@
 /**
- * member-onboarding-checklist.js v1.1 (19.07.2026)
+ * member-onboarding-checklist.js v1.2 (21.07.2026)
  *
+ * v1.2: KI-Coach-Task (link==='coach') oeffnet den Coach-Chat direkt im
+ *       Dashboard via WaContent.openCoach() — vorher navigierte er auf die
+ *       nicht mehr existierende Route '/chat' (kaputte Seite).
  * v1.1: Render-Hash — Card wird nur neu gerendert wenn sich der Task-Status
  *       aendert. Vorher: innerHTML-Reset bei jedem Tick (Flackern moeglich).
  *
@@ -12,6 +15,7 @@
  *
  * Task 'onboarding_tour' startet die Spotlight-Tour via Event
  * 'gl:start-onbtour' (member-onboarding-tour.js).
+ * Task 'coach' oeffnet den KI-Coach-Chat via WaContent.openCoach().
  *
  * Backend: GET /api/v1/gamification/onboarding-checklist
  */
@@ -80,10 +84,32 @@ function removeCard(){
     if(c){ c.remove(); lastHash=''; }
 }
 
+function openCoach(){
+    // KI-Coach-Chat direkt im Dashboard oeffnen (WA-Layout).
+    if(typeof WaContent!=='undefined' && typeof WaContent.openCoach==='function'){
+        try{ WaContent.openCoach(); return; }catch(e){}
+    }
+    // Fallback: aufs Dashboard navigieren, dann Coach oeffnen sobald bereit.
+    if(!onDash() && typeof Router!=='undefined' && Router.navigate){
+        Router.navigate('/dashboard');
+    }
+    var tries=0, iv=setInterval(function(){
+        tries++;
+        if(typeof WaContent!=='undefined' && typeof WaContent.openCoach==='function'){
+            clearInterval(iv);
+            try{ WaContent.openCoach(); }catch(e){}
+        } else if(tries>20){ clearInterval(iv); }
+    },250);
+}
+
 function handleTask(t){
     if(t.done) return;
     if(t.link==='tour'){
         try{ window.dispatchEvent(new CustomEvent('gl:start-onbtour')); }catch(e){}
+        return;
+    }
+    if(t.link==='coach'){
+        openCoach();
         return;
     }
     if(typeof Router!=='undefined' && Router.navigate) Router.navigate(t.link);
@@ -168,5 +194,5 @@ window.addEventListener('gulu:points-changed',function(){
     setTimeout(function(){ tick(true); },500);
 });
 
-window.__glObclLoaded='1.1';
+window.__glObclLoaded='1.2';
 })();
