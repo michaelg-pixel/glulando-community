@@ -1,5 +1,10 @@
 /**
- * community-countdown-post.js v1.4
+ * community-countdown-post.js v1.5
+ * v1.5: TIMEZONE-FIX — countdown_target + countdown_cta_expires werden jetzt
+ *       als UTC geparst (parseUtc: 'Y-m-d H:i:s' -> +'Z'). Die DB speichert
+ *       UTC (ScheduledPostController v3.2 / Campaign v1.5), der Browser
+ *       parste den String aber als Lokalzeit -> Countdown endete in CEST
+ *       2h zu frueh. Gleiches Muster wie community-counter-render.js.
  * v1.4: + countdown_banner_color (green|blue|purple|red|orange|dark) für CTA-Banner-Gradient
  * v1.3: CTA button expires at countdown_cta_expires, shows expired_text after
  * v1.2: countdown disappears at zero, only CTA link remains
@@ -20,6 +25,15 @@ var BG={
 };
 function gradient(c){var p=BG[c]||BG.green;return 'linear-gradient(135deg,'+p[0]+','+p[1]+')';}
 function ctaTextColor(c){var p=BG[c]||BG.green;return p[0];}
+
+/* v1.5: DB-Strings sind UTC — ohne Offset/Z als UTC interpretieren */
+function parseUtc(s){
+ if(!s)return 0;
+ var d=String(s);
+ if(d.length>=19&&!d.endsWith('Z')&&!/[+-]\d{2}:\d{2}$/.test(d))d=d.replace(' ','T')+'Z';
+ var t=new Date(d).getTime();
+ return isNaN(t)?0:t;
+}
 
 async function loadCountdowns(){
  try{var res=await API.get('/community/countdown-posts');countdowns=res?.countdowns||[];}
@@ -62,15 +76,16 @@ function startTimer(widget,cd){
  var inner=widget.querySelector('.cd-inner');
  var boxesEl=widget.querySelector('.cd-boxes');
  var dateEl=widget.querySelector('.cd-date');
- var endMs=new Date(cd.countdown_target).getTime();
+ /* v1.5: UTC-Parse statt new Date(rawString) */
+ var endMs=parseUtc(cd.countdown_target);
  var ctaUrl=cd.countdown_url||'';
- var ctaExpMs=cd.countdown_cta_expires?new Date(cd.countdown_cta_expires).getTime():0;
+ var ctaExpMs=cd.countdown_cta_expires?parseUtc(cd.countdown_cta_expires):0;
  var expText=cd.countdown_expired_text||'Dieses Angebot ist nicht mehr verf\u00fcgbar.';
  var bannerBg=gradient(cd.countdown_banner_color);
  var ctaTxt=ctaTextColor(cd.countdown_banner_color);
  var done=false;
 
- dateEl.textContent=new Date(cd.countdown_target).toLocaleDateString('de-DE',{day:'2-digit',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit'})+' Uhr';
+ dateEl.textContent=new Date(endMs).toLocaleDateString('de-DE',{day:'2-digit',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit'})+' Uhr';
 
  function update(){
   if(done)return;
