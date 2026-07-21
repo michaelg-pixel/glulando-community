@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — MemberOnboardingChecklistController v1.0 (19.07.2026)
+ * glulando.de — MemberOnboardingChecklistController v1.1 (21.07.2026)
+ *
+ * v1.1: FIX ai_coach_chat-Link — war '/chat' (Route existiert im Member-SPA
+ *       nicht mehr -> kaputte Seite). Jetzt 'coach': Frontend oeffnet den
+ *       KI-Coach-Chat via WaContent.openCoach() direkt im Dashboard.
  *
  * "Erste Schritte"-Checkliste fuer neue Member. Tasks werden aus bereits
  * vorhandenen gamification_points-Eintraegen abgeleitet (kein eigener
@@ -26,7 +30,7 @@ class MemberOnboardingChecklistController
     private const TASKS = [
         'onboarding_tour'   => ['Mach die Kurz-Tour',            'tour',       "\u{1F9ED}"],
         'profile_picture'   => ['Lade dein Profilbild hoch',     '/profile',   "\u{1F4F8}"],
-        'ai_coach_chat'     => ['Stell dem KI-Coach eine Frage', '/chat',      "\u{1F916}"],
+        'ai_coach_chat'     => ['Stell dem KI-Coach eine Frage', 'coach',      "\u{1F916}"],
         'community_comment' => ['Schreib deinen 1. Kommentar',   '/dashboard', "\u{1F4AC}"],
         'community_post'    => ['Erstelle deinen 1. Post',       '/dashboard', "\u{270D}\u{FE0F}"],
     ];
