@@ -1,13 +1,14 @@
 /**
- * member-onboarding-tour.js v1.2 (20.07.2026)
+ * member-onboarding-tour.js v1.3 (21.07.2026)
  *
- * v1.2: + 2 neue Feature-Steps: Erfolgs-Tagebuch-Space und Kuehlschrank-
- *       Check-Space. Ziel wird per Text-Finder in der Spaces-Leiste gesucht
- *       (find-Funktion pro Step); fehlt der Space beim Tenant, wird der
- *       Step automatisch uebersprungen (bestehendes Skip-Verhalten).
+ * v1.3: + Kurse-Step (zeigt auf den Kurse-Button in der Navigation:
+ *       Rail-Button bzw. Mobile-Tab [data-s="courses"]) — weist neue Member
+ *       auf die Videokurse hin. Tagebuch-Step-Text verweist zusaetzlich auf
+ *       das Erfolgs-Tagebuch-Widget in der rechten Sidebar. Fehlt ein Ziel,
+ *       wird der Step wie gehabt automatisch uebersprungen.
+ * v1.2: + 2 Feature-Steps: Erfolgs-Tagebuch-Space und Kuehlschrank-Check-Space.
  * v1.1: (a) Boot-Loop beendet sich sauber fuer Nicht-Member (Admins),
- *       (b) Auto-Start wartet aktiv bis das Welcome-Video-Popup geschlossen
- *           ist (Race: Popup konnte NACH dem Tour-Check aufgehen).
+ *       (b) Auto-Start wartet aktiv bis das Welcome-Video-Popup zu ist.
  *
  * Mobile-taugliche Spotlight-Tour fuer neue Member auf /dashboard.
  * Startet automatisch NACH dem Welcome-Video-Popup (#member-welcome-modal)
@@ -60,18 +61,36 @@ function findSpaceInStrip(re){
     return null;
 }
 
+/**
+ * v1.3: Findet den sichtbaren Kurse-Navigationsbutton.
+ * Desktop: Rail-Button .wa-rb[data-s="courses"]
+ * Mobile: Tab .wa-mob-tabs button[data-s="courses"] (nur vorhanden wenn
+ *         Kurse als Mobile-Tab konfiguriert ist)
+ */
+function findCoursesNav(){
+    var cands=document.querySelectorAll('[data-s="courses"]');
+    for(var i=0;i<cands.length;i++){
+        var el=cands[i];
+        var r=el.getBoundingClientRect();
+        if(r.width>4 && r.height>4 && r.bottom>0 && r.top<window.innerHeight) return el;
+    }
+    return null;
+}
+
 function steps(){
     return [
         { sel:'#wa-spaces-strip, #wa-spaces-strip-desk',
           text:'\uD83D\uDCC1 <b>Deine Spaces</b><br>Themenbereiche der Community \u2014 tippe dich durch!' },
         { find:function(){ return findSpaceInStrip(/tagebuch|diary|erfolgs/); },
-          text:'\uD83D\uDCD3 <b>Dein Erfolgs-Tagebuch</b><br>Check t\u00E4glich in 2 Minuten ein: Der KI-Coach erkennt deine Muster \u2014 und du sammelst Punkte + Streaks! \uD83D\uDD25' },
+          text:'\uD83D\uDCD3 <b>Dein Erfolgs-Tagebuch</b><br>Check t\u00E4glich in 2 Minuten ein: Der KI-Coach erkennt deine Muster \u2014 und du sammelst Punkte + Streaks! Deinen aktuellen Streak siehst du jederzeit im Tagebuch-Widget rechts. \uD83D\uDD25' },
         { find:function(){ return findSpaceInStrip(/k\u00fchlschrank|kuehlschrank|kuhlschrank|fridge/); },
           text:'\uD83E\uDD57 <b>K\u00FChlschrank-Check</b><br>Fotografiere deinen K\u00FChlschrank \u2014 die KI zeigt dir sofort per Ampel, was dich unterst\u00FCtzt. 3 Scans gratis!' },
+        { find:findCoursesNav,
+          text:'\uD83C\uDF93 <b>Deine Kurse</b><br>Hier findest du alle Videokurse \u2014 Schritt f\u00FCr Schritt zum Ziel. Schau als N\u00E4chstes rein!' },
         { sel:'#wa-items',
           text:'\uD83D\uDCAC <b>Der Feed</b><br>Hier findest du alle Beitr\u00E4ge. Kommentiere und like \u2014 daf\u00FCr gibt\u0027s Punkte!' },
         { sel:'#m-rew-chip',
-          text:'\u2B50 <b>Deine Punkte</b><br>Sammle Punkte durch Aktivit\u00E4t und l\u00F6se sie gegen Belohnungen ein.' },
+          text:'\u2B50 <b>Deine Punkte & dein Level</b><br>Sammle Punkte durch Aktivit\u00E4t, steige im Level auf und l\u00F6se Punkte gegen Belohnungen ein.' },
         { sel:null,
           text:'\uD83C\uDF89 <b>Du bist startklar!</b><br>Stell deine erste Frage im Feed \u2014 die Community hilft dir weiter.' }
     ];
@@ -256,5 +275,5 @@ var bootInt=setInterval(async function(){
     startWhenWelcomeClosed();
 },900);
 
-window.__glObtourLoaded='1.2';
+window.__glObtourLoaded='1.3';
 })();
