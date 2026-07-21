@@ -1,21 +1,23 @@
 /**
- * member-onboarding-checklist.js v1.2 (21.07.2026)
+ * member-onboarding-checklist.js v1.3 (21.07.2026)
  *
- * v1.2: KI-Coach-Task (link==='coach') oeffnet den Coach-Chat direkt im
- *       Dashboard via WaContent.openCoach() — vorher navigierte er auf die
- *       nicht mehr existierende Route '/chat' (kaputte Seite).
+ * v1.3: KI-Coach-Task entfernt. Ersetzt durch Tagebuch-Task (link='/diary',
+ *       vom Backend geliefert) -> laeuft ueber den normalen Router-Zweig.
+ *       Toten openCoach()-Code + coach-Sonderfall entfernt.
+ * v1.2: KI-Coach-Task (link==='coach') oeffnete den Coach-Chat via
+ *       WaContent.openCoach() (entfaellt mit v1.3).
  * v1.1: Render-Hash — Card wird nur neu gerendert wenn sich der Task-Status
  *       aendert. Vorher: innerHTML-Reset bei jedem Tick (Flackern moeglich).
  *
  * "Erste Schritte"-Card fuer neue Member auf /dashboard (WA-Layout).
  * Wird in .wa-list zwischen Spaces-Strip (#wa-spaces-strip) und #wa-items
  * eingehaengt. Zeigt 5 Tasks mit Punkten (Backend leitet Status aus
- * gamification_points ab). Verschwindet automatisch wenn alle Tasks done
+ * Aktivitaeten ab). Verschwindet automatisch wenn alle Tasks done
  * oder per X dismissed (localStorage gl_obcl_dismissed).
  *
  * Task 'onboarding_tour' startet die Spotlight-Tour via Event
  * 'gl:start-onbtour' (member-onboarding-tour.js).
- * Task 'coach' oeffnet den KI-Coach-Chat via WaContent.openCoach().
+ * Alle anderen Tasks navigieren via Router auf ihren link.
  *
  * Backend: GET /api/v1/gamification/onboarding-checklist
  */
@@ -84,32 +86,10 @@ function removeCard(){
     if(c){ c.remove(); lastHash=''; }
 }
 
-function openCoach(){
-    // KI-Coach-Chat direkt im Dashboard oeffnen (WA-Layout).
-    if(typeof WaContent!=='undefined' && typeof WaContent.openCoach==='function'){
-        try{ WaContent.openCoach(); return; }catch(e){}
-    }
-    // Fallback: aufs Dashboard navigieren, dann Coach oeffnen sobald bereit.
-    if(!onDash() && typeof Router!=='undefined' && Router.navigate){
-        Router.navigate('/dashboard');
-    }
-    var tries=0, iv=setInterval(function(){
-        tries++;
-        if(typeof WaContent!=='undefined' && typeof WaContent.openCoach==='function'){
-            clearInterval(iv);
-            try{ WaContent.openCoach(); }catch(e){}
-        } else if(tries>20){ clearInterval(iv); }
-    },250);
-}
-
 function handleTask(t){
     if(t.done) return;
     if(t.link==='tour'){
         try{ window.dispatchEvent(new CustomEvent('gl:start-onbtour')); }catch(e){}
-        return;
-    }
-    if(t.link==='coach'){
-        openCoach();
         return;
     }
     if(typeof Router!=='undefined' && Router.navigate) Router.navigate(t.link);
@@ -194,5 +174,5 @@ window.addEventListener('gulu:points-changed',function(){
     setTimeout(function(){ tick(true); },500);
 });
 
-window.__glObclLoaded='1.2';
+window.__glObclLoaded='1.3';
 })();
