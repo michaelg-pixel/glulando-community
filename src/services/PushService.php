@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — PushService v2.8
+ * glulando.de — PushService v2.9
+ * v2.9: fixUrl() erweitert (zentraler Link-Wächter, siehe v2.7):
+ *        - DEAD_ROUTES + '/feed' und '/community' -> '/dashboard'
+ *        - Legacy-Rewrites: '/posts/{id}' + '/community/post/{id}' ->
+ *          '/dashboard?openPost={id}'; '/spaces/{id}' ->
+ *          '/dashboard?openSpace={id}'. Alte/fehlerhafte Sender koennen
+ *          damit keine toten Push-Deep-Links mehr ausliefern.
  * v2.8: + sendToSubscriptionList() — sendet an eine bereits aufgeloeste
  *        Subscription-Liste (z.B. aus PushTargetService). Icon + Umlaute +
  *        Preference-Filter wie sendToWebApp. Fuer Aktions-Targeting (/admin/push
@@ -37,10 +43,12 @@ class PushService
     private static array $iconCache = [];
     private static array $prefsCache = [];
 
-    /** v2.7: Bekannte tote SPA-Routen -> gueltiges Ziel. */
+    /** v2.7/v2.9: Bekannte tote SPA-Routen -> gueltiges Ziel. */
     private const DEAD_ROUTES = [
         '/admin/autopilot' => '/admin/home',
         '/admin/content'   => '/admin/home',
+        '/feed'            => '/dashboard',
+        '/community'       => '/dashboard',
     ];
 
     public function __construct()
@@ -123,6 +131,8 @@ class PushService
     /**
      * v2.7: Repariert eine einzelne Deep-Link-URL. Gibt [fixedUrl, reasonOrNull].
      * reason !== null => Problem gefunden + korrigiert (oder belassen, wenn nicht reparierbar).
+     * v2.9: + Legacy-Routen-Rewrites (/posts/{id}, /spaces/{id}) und
+     *       erweiterte DEAD_ROUTES (/feed, /community).
      */
     private function fixUrl(?string $url): array
     {
@@ -145,7 +155,16 @@ class PushService
             return [$url, 'uppercase_scheme'];
         }
 
-        // 3) Bekannte tote SPA-Routen (nur fuer relative Pfade / interne Links).
+        // 3) v2.9: Legacy-Routen mit ID -> gueltige WA-Shell-Deep-Links.
+        //    /posts/{id} + /community/post/{id} existieren NICHT als SPA-Route.
+        if (preg_match('#^/(?:posts|community/post)/(\d+)/?$#', $url, $m)) {
+            return ['/dashboard?openPost=' . $m[1], 'legacy_post_route'];
+        }
+        if (preg_match('#^/spaces/(\d+)/?$#', $url, $m)) {
+            return ['/dashboard?openSpace=' . $m[1], 'legacy_space_route'];
+        }
+
+        // 4) Bekannte tote SPA-Routen (nur fuer relative Pfade / interne Links).
         $path = $url;
         $q = '';
         $hashPos = strpos($url, '#');
