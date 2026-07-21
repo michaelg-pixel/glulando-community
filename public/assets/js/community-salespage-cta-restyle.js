@@ -1,21 +1,25 @@
 /**
- * community-salespage-cta-restyle.js v1.1 (21.07.2026)
+ * community-salespage-cta-restyle.js v1.2 (21.07.2026)
  *
- * Restyle des Salespage-Badges aus community-helpers.js::renderSalespageBadge()
- * ("🎓 Zum Kurs →" etc.) als vollwertiger Conversion-Button.
+ * Restyle der Feed-CTA-Buttons als vollwertige, lesbare Conversion-Buttons.
  *
- * v1.1: KONTRAST-FIX — v1.0 nutzte var(--primary) blind als Gradient. Bei
- *       Tenants mit HELLER Brandfarbe (z.B. Pastell-Lila) ergab das weisse
- *       Schrift auf hellem Grund -> unlesbar. Jetzt: --primary wird per JS
- *       aufgeloest, Luminanz berechnet und bei Bedarf stufenweise Richtung
- *       Dunkel gemischt, bis WCAG-tauglicher Kontrast zu #fff erreicht ist.
- *       Ergebnis in --gl-spcta-a/-b (Gradient Start/Ende). Fallback Indigo.
+ * v1.2: + ZWEITE SIGNATUR — der [button:Label|URL]-Token aus Post-Inhalten
+ *       (community-helpers.js::renderContent) rendert als Anchor mit
+ *       background:var(--primary) + color:#fff. Bei heller Brandfarbe
+ *       (Pastell-Lila) war der Text unlesbar. Diese Anchors werden jetzt
+ *       ebenfalls erkannt (Signatur: background:var(--primary) +
+ *       padding:10px 20px) und auf .gl-spcta umgestellt. Das war der
+ *       eigentliche "Zum Kurs"-Button in den Space-Auto-Posts — v1.0/1.1
+ *       matchten nur das Salespage-Badge.
+ * v1.1: KONTRAST-FIX — --primary wird per JS aufgeloest, Luminanz berechnet,
+ *       zu helle Brandfarben stufenweise abgedunkelt (WCAG-Kontrast zu #fff).
+ *       Ergebnis in --gl-spcta-a/-b. Fallback Indigo.
  * v1.0: Volle Breite, Brand-Gradient, Hover-Lift, Glow, 44px Touch-Target.
  *
- * Additiv: erkennt die Badge-Anchors an ihrer Inline-Style-Signatur
- * (rgba(139,92,246,.08)), entfernt Inline-Style + Hover-Handler, setzt
- * .gl-spcta. Kein Eingriff in community-helpers.js. Kein MutationObserver
- * auf document.body (CPU-Regel) — Interval-Scan mit Guards. Max 300 Zeilen.
+ * Additiv: entfernt Inline-Style + Hover-Handler der erkannten Anchors,
+ * setzt .gl-spcta. Kein Eingriff in community-helpers.js. Kein
+ * MutationObserver auf document.body (CPU-Regel) — Interval-Scan mit Guards.
+ * gl- Prefix, mobil optimiert. Max 300 Zeilen.
  */
 (function(){
 'use strict';
@@ -55,7 +59,7 @@ if(!document.getElementById('gl-spcta-css')){
  st.textContent=
   '@keyframes gl-spcta-glow{0%,100%{box-shadow:0 4px 14px rgba(0,0,0,.16)}50%{box-shadow:0 6px 22px rgba(0,0,0,.30)}}'+
   '.gl-spcta{display:flex!important;width:100%;box-sizing:border-box;align-items:center;justify-content:center;gap:8px;'+
-   'padding:14px 18px;min-height:44px;border-radius:12px;'+
+   'margin:10px 0 4px;padding:14px 18px;min-height:44px;border-radius:12px;'+
    'background:linear-gradient(135deg,var(--gl-spcta-a,#4f46e5),var(--gl-spcta-b,#3730a3))!important;'+
    'color:#fff!important;font-size:15px;font-weight:700;letter-spacing:.01em;text-decoration:none!important;'+
    'border:none!important;animation:gl-spcta-glow 2.6s ease-in-out infinite;'+
@@ -72,28 +76,41 @@ applyBrandColors();
 setTimeout(applyBrandColors,1500);
 setTimeout(applyBrandColors,4000);
 
-/* Eindeutige Signatur des Original-Badges aus renderSalespageBadge() */
-var SIG='rgba(139,92,246,.08';
+/* Signaturen der Ziel-Anchors:
+   SIG1 = Salespage-Badge (renderSalespageBadge)
+   SIG2 = [button:...]-Token aus renderContent (background:var(--primary)) */
+var SIG1='rgba(139,92,246,.08';
+function isTokenBtn(s){
+ return s.indexOf('background:var(--primary)')!==-1&&s.indexOf('padding:10px 20px')!==-1;
+}
 
-function restyle(a){
+function restyle(a,isBadge){
  if(a.classList.contains('gl-spcta'))return;
  a.classList.add('gl-spcta');
  a.removeAttribute('style');
  a.removeAttribute('onmouseover');
  a.removeAttribute('onmouseout');
- var wrap=a.parentElement;
- if(wrap&&wrap.tagName==='DIV'&&wrap.children.length===1){
-  wrap.classList.add('gl-spcta-wrap');
-  wrap.removeAttribute('style');
+ if(isBadge){
+  var wrap=a.parentElement;
+  if(wrap&&wrap.tagName==='DIV'&&wrap.children.length===1){
+   wrap.classList.add('gl-spcta-wrap');
+   wrap.removeAttribute('style');
+  }
  }
 }
 
 function scan(){
- var anchors=document.querySelectorAll('a[data-link]:not(.gl-spcta)');
- for(var i=0;i<anchors.length;i++){
-  var a=anchors[i];
-  var s=a.getAttribute('style')||'';
-  if(s.indexOf(SIG)!==-1)restyle(a);
+ /* SIG1: Salespage-Badge */
+ var badges=document.querySelectorAll('a[data-link]:not(.gl-spcta)');
+ for(var i=0;i<badges.length;i++){
+  var s1=badges[i].getAttribute('style')||'';
+  if(s1.indexOf(SIG1)!==-1)restyle(badges[i],true);
+ }
+ /* SIG2: [button:]-Token in Post-Inhalten (nur innerhalb von Post-Bodies) */
+ var tokens=document.querySelectorAll('.post-content a[target="_blank"]:not(.gl-spcta), .wfc-body a[target="_blank"]:not(.gl-spcta)');
+ for(var j=0;j<tokens.length;j++){
+  var s2=tokens[j].getAttribute('style')||'';
+  if(isTokenBtn(s2))restyle(tokens[j],false);
  }
 }
 
