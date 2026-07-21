@@ -1,6 +1,13 @@
 /**
- * member-onboarding-tour.js v1.3 (21.07.2026)
+ * member-onboarding-tour.js v1.4 (21.07.2026)
  *
+ * v1.4: + Abnehm-Tagebuch-Widget als LETZTER inhaltlicher Step (vor dem
+ *       Abschluss). Zeigt direkt auf das Tagebuch-Widget in der rechten
+ *       Sidebar (.cw-card[data-gl-dy], gerendert von
+ *       community-widget-diary-patch.js); Fallback: der /diary-CTA-Link im
+ *       Widget bzw. ein sichtbarer a[href="/diary"]. Fehlt beides, wird der
+ *       Step wie gehabt automatisch uebersprungen. Abschlusstext verweist
+ *       jetzt aufs Tagebuch statt auf den Feed.
  * v1.3: + Kurse-Step (zeigt auf den Kurse-Button in der Navigation:
  *       Rail-Button bzw. Mobile-Tab [data-s="courses"]) — weist neue Member
  *       auf die Videokurse hin. Tagebuch-Step-Text verweist zusaetzlich auf
@@ -77,6 +84,22 @@ function findCoursesNav(){
     return null;
 }
 
+/**
+ * v1.4: Findet das Abnehm-Tagebuch-Widget in der rechten Sidebar.
+ * Primaer: die vom Diary-Patch markierte Karte (.cw-card[data-gl-dy]).
+ * Fallback: ein sichtbarer Link auf /diary (CTA im Widget). Nur sichtbare
+ * Elemente qualifizieren (Widgets koennen im Mobile-Drawer verborgen sein).
+ */
+function findDiaryWidget(){
+    var cands=document.querySelectorAll('.cw-card[data-gl-dy], a[href="/diary"]');
+    for(var i=0;i<cands.length;i++){
+        var el=cands[i];
+        var r=el.getBoundingClientRect();
+        if(r.width>4 && r.height>4 && r.bottom>0 && r.top<window.innerHeight) return el;
+    }
+    return null;
+}
+
 function steps(){
     return [
         { sel:'#wa-spaces-strip, #wa-spaces-strip-desk',
@@ -91,8 +114,10 @@ function steps(){
           text:'\uD83D\uDCAC <b>Der Feed</b><br>Hier findest du alle Beitr\u00E4ge. Kommentiere und like \u2014 daf\u00FCr gibt\u0027s Punkte!' },
         { sel:'#m-rew-chip',
           text:'\u2B50 <b>Deine Punkte & dein Level</b><br>Sammle Punkte durch Aktivit\u00E4t, steige im Level auf und l\u00F6se Punkte gegen Belohnungen ein.' },
+        { find:findDiaryWidget,
+          text:'\uD83D\uDCD3 <b>Dein Abnehm-Tagebuch</b><br>Dein wichtigstes Werkzeug: Check hier jeden Tag in 2 Minuten ein. Der KI-Coach erkennt deine Muster \u2014 f\u00FCr deinen ersten Check-in gibt\u0027s <b>+50 Punkte</b>! \uD83D\uDD25' },
         { sel:null,
-          text:'\uD83C\uDF89 <b>Du bist startklar!</b><br>Stell deine erste Frage im Feed \u2014 die Community hilft dir weiter.' }
+          text:'\uD83C\uDF89 <b>Du bist startklar!</b><br>Starte am besten gleich mit deinem ersten Eintrag im Abnehm-Tagebuch \u2014 los geht\u0027s!' }
     ];
 }
 
@@ -275,5 +300,5 @@ var bootInt=setInterval(async function(){
     startWhenWelcomeClosed();
 },900);
 
-window.__glObtourLoaded='1.3';
+window.__glObtourLoaded='1.4';
 })();
