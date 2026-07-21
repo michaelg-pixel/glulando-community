@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando — Push Notification Routes v2.8
+ * glulando — Push Notification Routes v2.9
+ * v2.9: + /reward-optin (PushController::rewardOptin) — Member erhaelt einmalig
+ *        Punkte fuers Aktivieren von Push (Earn-Rule 'push_enabled', is_once).
  * v2.8: + /campaign/analytics/ab (PushCampaignController::abAnalytics) —
  *        rein lesende A/B-Kampagnen-Auswertung (CTR-Gewinner). Kein Versand.
  * v2.7: + Kampagnen-Routen (PushCampaignController) — Aktions-Targeting,
@@ -35,6 +37,7 @@ return function ($router) {
     $router->group('/api/v1/push', function ($r) {
         $r->post('/subscribe', [PushController::class, 'subscribe']);
         $r->post('/unsubscribe', [PushController::class, 'unsubscribe']);
+        $r->post('/reward-optin', [PushController::class, 'rewardOptin']);
         $r->post('/invite-notify', [PushController::class, 'inviteNotify']);
         $r->get('/subscriber-count', [PushController::class, 'subscriberCount']);
 
