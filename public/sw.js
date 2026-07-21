@@ -1,5 +1,10 @@
 /**
- * glulando Service Worker v2.5 - ACTION-URL FIX
+ * glulando Service Worker v2.6 - PWA INSTALLABILITY
+ * v2.6: + Minimaler transparenter fetch-Handler (KEIN Caching, reiner
+ *        Pass-through). Chrome verlangt fuer beforeinstallprompt einen SW
+ *        mit fetch-Handler -> ohne diesen wurde der Install-Prompt auf
+ *        manchen Android-Geraeten verweigert. Handler leitet nur durch,
+ *        Prinzip "kein Caching" bleibt erhalten.
  * v2.5: FIX — actionUrls wurden nicht in opts.data gespeichert.
  *        notificationclick-Handler las e.notification.data.actionUrls,
  *        das war immer undefined -> Button-Klick öffnete immer nur die
@@ -29,6 +34,16 @@ self.addEventListener('activate', function(e) {
             return self.clients.claim();
         })
     );
+});
+
+// v2.6: Transparenter fetch-Handler — kein Caching, reiner Pass-through.
+// Erfuellt Chromes Installability-Kriterium (beforeinstallprompt) ohne
+// Netzwerkverhalten zu aendern. GET-Requests werden unveraendert
+// durchgereicht; bei Netzwerkfehler faellt der Browser auf sein
+// Standardverhalten zurueck.
+self.addEventListener('fetch', function(e) {
+    if (e.request.method !== 'GET') return;
+    return; // Pass-through: Browser handhabt den Request nativ
 });
 
 function extractUrl(data) {
