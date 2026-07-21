@@ -1,20 +1,17 @@
 /**
- * member-push-reward-patch.js v1.0 (21.07.2026)
+ * member-push-reward-patch.js v1.1 (21.07.2026)
  *
- * Belohnt Member mit EINMALIGEN Punkten, wenn sie Push-Benachrichtigungen
- * aktivieren. Zwei Aufgaben, beide additiv (kein Eingriff in
- * push-notifications.js):
+ * v1.1: BUGFIX — Punkte wurden NUR beim Klick auf den Soft-Ask-Banner
+ *   (#gl-push-yes) vergeben. Aktivierte der Member Push ueber die
+ *   Einstellungen (member-push-settings.js) oder einen anderen Weg, wurde
+ *   /push/reward-optin nie gerufen -> Subscription vorhanden, 0 Punkte.
+ *   Fix: Zusaetzlicher Auto-Award — sobald Notification.permission ===
+ *   'granted' UND der User eingeloggt ist, wird EINMAL pro Browser+User
+ *   POST /push/reward-optin gerufen (localStorage-Guard). Der Server ist
+ *   idempotent (Earn-Rule 'push_enabled' is_once + Subscription-Check),
+ *   Doppelvergabe ausgeschlossen. Bei awarded -> Toast, sonst still.
  *
- *  1) Banner-Hinweis: Sobald der Soft-Ask-Banner (#gl-push-bar) erscheint,
- *     wird ein kleiner "+15 Punkte"-Chip am "Jetzt aktivieren"-Button ergaenzt.
- *  2) Award: Klickt der Member auf den Aktivieren-Button (#gl-push-yes),
- *     pollt der Patch kurz auf Notification.permission === 'granted' und ruft
- *     dann POST /push/reward-optin. Die Punktevergabe selbst ist serverseitig
- *     einmalig (Earn-Rule 'push_enabled', is_once) + Anti-Farming
- *     (aktive Subscription muss existieren). Bei Erfolg: Toast.
- *
- * Punktebetrag wird NICHT hart codiert angezeigt-kritisch: Der Chip zeigt den
- * Wert aus den Earn-Rules (/gamification/earn-rules), Fallback 15.
+ * v1.0: Banner-Chip "+X Punkte" + Award nach Banner-Klick.
  */
 (function () {
   'use strict';
@@ -24,11 +21,12 @@
   var BAR_ID = 'gl-push-bar';
   var YES_ID = 'gl-push-yes';
   var CHIP_ID = 'gl-push-reward-chip';
-  var _points = 15;          // Fallback bis Earn-Rules geladen sind
+  var LS_PREFIX = 'gl_push_reward_done_';   // + userId
+  var _points = 15;
   var _pointsLoaded = false;
   var _awardTriggered = false;
+  var _autoChecked = false;
 
-  // Punkte aus Earn-Rules laden (einmalig, fail-silent)
   async function loadPoints() {
     if (_pointsLoaded) return;
     _pointsLoaded = true;
@@ -53,7 +51,6 @@
     if (chip) chip.textContent = '+' + _points + ' Punkte';
   }
 
-  // Chip an den Aktivieren-Button haengen (sobald Banner da ist)
   function decorateBanner() {
     var bar = document.getElementById(BAR_ID);
     if (!bar) return;
@@ -67,16 +64,42 @@
       'display:inline-block;margin-left:8px;background:#22c55e;color:#fff;' +
       'font-size:11px;font-weight:800;padding:2px 8px;border-radius:999px;' +
       'vertical-align:middle;white-space:nowrap';
-    // hinter dem Button-Text platzieren (im Button selbst)
     yes.appendChild(chip);
     loadPoints();
   }
 
-  // Nach Klick auf "Jetzt aktivieren": auf Permission warten, dann Award callen
+  function userId() {
+    try { return (typeof State !== 'undefined' && State.user && State.user.id) ? State.user.id : 0; }
+    catch (e) { return 0; }
+  }
+
+  function lsDone(uid) {
+    try { return localStorage.getItem(LS_PREFIX + uid) === '1'; } catch (e) { return false; }
+  }
+  function lsMark(uid) {
+    try { localStorage.setItem(LS_PREFIX + uid, '1'); } catch (e) {}
+  }
+
+  async function awardOptin(uid) {
+    try {
+      if (typeof API === 'undefined' || !API.post) return;
+      var r = await API.post('/push/reward-optin', {});
+      // awarded ODER already (schon vergeben) -> nie wieder callen
+      if (r && (r.awarded || r.already)) lsMark(uid);
+      if (r && r.awarded && r.points > 0) {
+        if (typeof Toast !== 'undefined' && Toast.success) {
+          Toast.success('\uD83D\uDD14 Benachrichtigungen aktiv \u2014 +' + r.points + ' Punkte!');
+        }
+        try { window.dispatchEvent(new Event('gulu:points-changed')); } catch (e) {}
+      }
+      // reason 'no_subscription' -> NICHT markieren, spaeter erneut versuchen
+    } catch (e) { /* fail-silent */ }
+  }
+
+  // v1.0-Pfad: Banner-Klick -> Permission-Poll -> Award
   function watchYesClick(e) {
     var t = e.target;
     if (!t) return;
-    // Klick kann auf Button ODER dem Chip landen -> hochlaufen
     var btn = (t.id === YES_ID) ? t : (t.closest ? t.closest('#' + YES_ID) : null);
     if (!btn) return;
     if (_awardTriggered) return;
@@ -85,32 +108,32 @@
   }
 
   function pollThenAward(tries) {
-    // Bis zu ~12s auf Permission-Grant + Subscription warten
     if (Notification.permission === 'granted') {
-      // kurzer Nachlauf, damit /push/subscribe serverseitig durch ist
-      setTimeout(awardOptin, 1200);
+      setTimeout(function () { awardOptin(userId()); }, 1200);
       return;
     }
-    if (Notification.permission === 'denied') return;  // abgelehnt -> nichts
+    if (Notification.permission === 'denied') return;
     if (tries >= 24) return;
     setTimeout(function () { pollThenAward(tries + 1); }, 500);
   }
 
-  async function awardOptin() {
-    try {
-      if (typeof API === 'undefined' || !API.post) return;
-      var r = await API.post('/push/reward-optin', {});
-      if (r && r.awarded && r.points > 0) {
-        if (typeof Toast !== 'undefined' && Toast.success) {
-          Toast.success('\uD83D\uDD14 Benachrichtigungen aktiv \u2014 +' + r.points + ' Punkte!');
-        }
-      }
-    } catch (e) { /* fail-silent */ }
+  // v1.1-Pfad: Auto-Award unabhaengig vom Aktivierungsweg
+  function autoAwardTick() {
+    if (_autoChecked) return;
+    if (Notification.permission !== 'granted') return;
+    var uid = userId();
+    if (!uid) return;
+    if (lsDone(uid)) { _autoChecked = true; return; }
+    if (typeof API === 'undefined' || !API.post) return;
+    _autoChecked = true;
+    // kurzer Nachlauf, damit /push/subscribe serverseitig durch ist
+    setTimeout(function () { awardOptin(uid); }, 2500);
   }
 
-  // Klick-Delegation (Banner wird dynamisch eingefuegt)
   document.addEventListener('click', watchYesClick, true);
 
-  // Leichter Poll, um den Banner zu dekorieren (kein MutationObserver auf body)
-  setInterval(decorateBanner, 800);
+  setInterval(function () {
+    decorateBanner();
+    autoAwardTick();
+  }, 800);
 })();
