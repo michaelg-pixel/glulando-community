@@ -1,6 +1,12 @@
 <?php
 /**
- * DiaryController v1.7
+ * DiaryController v1.8
+ * v1.8: + Onboarding-Punkte. Beim ERSTEN Check-in ueberhaupt wird einmalig
+ *       die earn_rule 'diary_use' (+50 P, is_once=1) via GamificationService
+ *       vergeben. Dadurch schreibt der Insert das korrekte reference_type =
+ *       'diary_use' -> die Onboarding-Checkliste erkennt den Task als erledigt.
+ *       Fail-silent, blockiert den Check-in nie. Der bestehende taegliche
+ *       diary_checkin-Bonus (awardPoints) bleibt unveraendert.
  * v1.7: Streak-Freeze (Gnadentag). Ein verpasster Tag killt die Serie nicht
  *       mehr sofort: Beim Check-in wird — wenn GESTERN kein Eintrag war,
  *       VORGESTERN aber schon und diese Woche noch kein Freeze verbraucht —
@@ -44,6 +50,7 @@ namespace Glulando\Controllers;
 use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\AiServiceHelper;
+use Glulando\Services\GamificationService;
 
 class DiaryController
 {
@@ -159,6 +166,15 @@ class DiaryController
 
         // Punkte nur beim ersten Check-in des Tages
         if ($isNew) $this->awardPoints($uid, $wid, $streak, 10, 'Tagebuch Check-in');
+
+        // v1.8: Einmalige Onboarding-Punkte fuer die ERSTE Tagebuch-Nutzung.
+        // GamificationService respektiert is_once=1 (Doppelvergabe unmoeglich)
+        // und schreibt reference_type='diary_use' -> Onboarding-Checkliste
+        // erkennt den Task als erledigt. Fail-silent.
+        if ($isNew) {
+            try { (new GamificationService())->award($wid, $uid, 'diary_use'); }
+            catch (\Throwable $e) { error_log('[Diary] diary_use award: ' . $e->getMessage()); }
+        }
 
         // KI-Feedback (fail-silent, nur wenn Reflexion/NSV vorhanden)
         $feedback = null;
@@ -659,8 +675,8 @@ class DiaryController
         // 1) Bonus-Punkte
         try {
             $this->db->execute(
-                "INSERT INTO gamification_points (user_id, webapp_id, points, source, description, created_at)
-                 VALUES (?, ?, 100, 'diary_goal', ?, NOW())",
+                "INSERT INTO gamification_points (user_id, webapp_id, points, type, reason, reference_type)
+                 VALUES (?, ?, 100, 'earn', ?, 'diary_goal')",
                 [$uid, $wid, 'Ziel erreicht: ' . mb_substr((string)($goal['goal_text'] ?: 'Zielgewicht'), 0, 120)]
             );
         } catch (\Throwable $e) { /* Gamification optional */ }
@@ -806,8 +822,8 @@ class DiaryController
         if ($base === 10 && $streak > 0 && $streak % 7 === 0) $points += 25; // Wochen-Streak-Bonus
         try {
             $this->db->execute(
-                "INSERT INTO gamification_points (user_id, webapp_id, points, source, description, created_at)
-                 VALUES (?, ?, ?, 'diary_checkin', ?, NOW())",
+                "INSERT INTO gamification_points (user_id, webapp_id, points, type, reason, reference_type)
+                 VALUES (?, ?, ?, 'earn', ?, 'diary_checkin')",
                 [$uid, $wid, $points, $desc . " (Streak: {$streak})"]
             );
         } catch (\Throwable $e) { /* Gamification optional */ }
