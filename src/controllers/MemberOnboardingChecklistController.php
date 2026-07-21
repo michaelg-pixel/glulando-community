@@ -1,17 +1,20 @@
 <?php
 /**
- * glulando.de — MemberOnboardingChecklistController v1.1 (21.07.2026)
+ * glulando.de — MemberOnboardingChecklistController v1.2 (21.07.2026)
  *
- * v1.1: FIX ai_coach_chat-Link — war '/chat' (Route existiert im Member-SPA
- *       nicht mehr -> kaputte Seite). Jetzt 'coach': Frontend oeffnet den
- *       KI-Coach-Chat via WaContent.openCoach() direkt im Dashboard.
+ * v1.2: (a) KI-Coach-Task ersetzt durch Tagebuch-Task 'diary_use'
+ *       ("Benutze das Abnehm-Tagebuch", +50 P). Erledigt-Ableitung erfolgt
+ *       robust ueber einen echten diary_entries-Eintrag (nicht nur ueber
+ *       gamification_points) — so ist der Task auch dann abgehakt, wenn die
+ *       Punktevergabe mal fehlschlaegt.
+ *       (b) FIX 'community_post': Task wird jetzt aus einem echten Post in der
+ *       posts-Tabelle abgeleitet (nicht aus gamification_points). Grund:
+ *       MemberActivityHooks vergibt community_post-Punkte erst ab 80 Zeichen
+ *       (Anti-Farming) — kurze erste Posts liessen den Task nie "done" werden.
+ * v1.1: FIX ai_coach_chat-Link (entfaellt mit v1.2).
  *
- * "Erste Schritte"-Checkliste fuer neue Member. Tasks werden aus bereits
- * vorhandenen gamification_points-Eintraegen abgeleitet (kein eigener
- * Task-State noetig). Punkte-Vergabe laeuft ueber die bestehenden Hooks
- * (community_comment, community_post, ai_coach_chat, profile_picture).
- * Einzige aktive Vergabe hier: 'onboarding_tour' beim Tour-Abschluss
- * (earn_rule is_once=1 -> GamificationService verhindert Doppelvergabe).
+ * "Erste Schritte"-Checkliste fuer neue Member. Tasks werden aus vorhandenen
+ * Aktivitaeten abgeleitet (Punkte, Posts, Tagebuch-Eintraege, Avatar).
  *
  * Routes (registriert in routes-gamification-earn.php, AuthMiddleware):
  *   GET  /api/v1/gamification/onboarding-checklist
@@ -28,11 +31,11 @@ class MemberOnboardingChecklistController
 {
     /** action_key => [label, link, icon] — Reihenfolge = Anzeige-Reihenfolge */
     private const TASKS = [
-        'onboarding_tour'   => ['Mach die Kurz-Tour',            'tour',       "\u{1F9ED}"],
-        'profile_picture'   => ['Lade dein Profilbild hoch',     '/profile',   "\u{1F4F8}"],
-        'ai_coach_chat'     => ['Stell dem KI-Coach eine Frage', 'coach',      "\u{1F916}"],
-        'community_comment' => ['Schreib deinen 1. Kommentar',   '/dashboard', "\u{1F4AC}"],
-        'community_post'    => ['Erstelle deinen 1. Post',       '/dashboard', "\u{270D}\u{FE0F}"],
+        'onboarding_tour'   => ['Mach die Kurz-Tour',                 'tour',       "\u{1F9ED}"],
+        'profile_picture'   => ['Lade dein Profilbild hoch',          '/profile',   "\u{1F4F8}"],
+        'diary_use'         => ['Benutze das Abnehm-Tagebuch',        '/diary',     "\u{1F4D3}"],
+        'community_comment' => ['Schreib deinen 1. Kommentar',        '/dashboard', "\u{1F4AC}"],
+        'community_post'    => ['Erstelle deinen 1. Post',            '/dashboard', "\u{270D}\u{FE0F}"],
     ];
 
     private Database $db;
@@ -53,6 +56,9 @@ class MemberOnboardingChecklistController
             return;
         }
 
+        $uid = (int)$user->sub;
+        $wid = (int)$webapp->id;
+
         $keys = array_keys(self::TASKS);
         $ph = implode(',', array_fill(0, count($keys), '?'));
 
@@ -60,14 +66,40 @@ class MemberOnboardingChecklistController
         $doneRows = $this->db->query(
             "SELECT DISTINCT reference_type FROM gamification_points
              WHERE user_id = ? AND webapp_id = ? AND reference_type IN ($ph)",
-            array_merge([(int)$user->sub, (int)$webapp->id], $keys)
+            array_merge([$uid, $wid], $keys)
         );
         $done = array_map(fn($r) => $r->reference_type, $doneRows);
 
         // Profilbild zaehlt auch ohne Punkte-Eintrag als erledigt
         if (!in_array('profile_picture', $done, true)) {
-            $u = $this->db->queryOne("SELECT avatar_url FROM users WHERE id = ?", [(int)$user->sub]);
+            $u = $this->db->queryOne("SELECT avatar_url FROM users WHERE id = ?", [$uid]);
             if ($u && !empty($u->avatar_url)) $done[] = 'profile_picture';
+        }
+
+        // v1.2: Tagebuch-Nutzung robust ueber einen echten Eintrag ableiten
+        // (unabhaengig von der Punktevergabe). Tabelle fehlt -> fail-silent.
+        if (!in_array('diary_use', $done, true)) {
+            try {
+                $e = $this->db->queryOne(
+                    "SELECT id FROM diary_entries WHERE user_id = ? AND webapp_id = ? LIMIT 1",
+                    [$uid, $wid]
+                );
+                if ($e) $done[] = 'diary_use';
+            } catch (\Throwable $ex) { /* ignore */ }
+        }
+
+        // v1.2: Erster Post robust ueber die posts-Tabelle ableiten. Die
+        // Punktevergabe (community_post) greift erst ab 80 Zeichen (Anti-
+        // Farming) — der Task soll aber schon beim ersten echten Post haken.
+        if (!in_array('community_post', $done, true)) {
+            $p = $this->db->queryOne(
+                "SELECT id FROM posts
+                 WHERE user_id = ? AND webapp_id = ? AND fake_member_id IS NULL
+                   AND is_ai_generated = 0 AND archived_at IS NULL
+                 LIMIT 1",
+                [$uid, $wid]
+            );
+            if ($p) $done[] = 'community_post';
         }
 
         // Punktwerte aus earn_rules (webapp-spezifisch, sonst global)
@@ -75,7 +107,7 @@ class MemberOnboardingChecklistController
             "SELECT action_key, points FROM gamification_earn_rules
              WHERE action_key IN ($ph) AND webapp_id IN (0, ?) AND status = 'active'
              ORDER BY webapp_id ASC",
-            array_merge($keys, [(int)$webapp->id])
+            array_merge($keys, [$wid])
         );
         $pointsMap = [];
         foreach ($rules as $r) $pointsMap[$r->action_key] = (int)$r->points; // webapp ueberschreibt global
