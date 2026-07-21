@@ -1,10 +1,20 @@
 <?php
 /**
- * glulando.de — PlatformMemberAreaController v1.14 (2026-06-26)
+ * glulando.de — PlatformMemberAreaController v1.15 (2026-07-21)
  *
- * Tenant-loser Mitgliederbereich auf der Hauptdomain glulando.de fuer
- * DS24-Marktplatz-Kaeufer, die KEINE Community wollen.
- *
+ * v1.15: + Einmaliges Consent-Gate fuer /mitglied-Kaeufer. DS24-Kaeufer eines
+ *       Mitglieder-Kurses (audience='mitglied') durchlaufen KEIN /join-Consent-
+ *       Gate (nur Community-Kaeufer tun das via MemberDigistoreController::
+ *       logJoinConsents), bekommen aber Zugangsdaten -> es fehlte der Nachweis
+ *       fuer AGB, Datenschutz und EU-AI-Act-KI-Hinweis. hasConsent() prueft, ob
+ *       im consent_log 'accepted'-Eintraege fuer tos + datenschutz +
+ *       ai_disclosure existieren; fehlt einer, leitet requireConsent() auf
+ *       /mitglied/consent. doConsent() schreibt die 3 Einwilligungen rechts-
+ *       sicher (Version + IP + UA) ins consent_log und setzt users.tos_accepted_at
+ *       als schnellen Cache. Gate wird in courseList/courseOverview/coursePlayer/
+ *       courseInfo/todoBoard eingehaengt. Versionen identisch zu logJoinConsents
+ *       (tos 3.0, datenschutz 3.0, ai_disclosure 1.0) -> ein Community-Kaeufer
+ *       sieht das Gate nie doppelt.
  * v1.14: + Lektion-Buttons (CTA-Links). loadStructure() laedt course_videos.buttons
  *       (JSON) mit und dekodiert sie pro Lektion zu $l->buttons [{label,url}].
  *       Fehlertolerant. Vorher wurde der im Admin hinterlegte Link nicht an
@@ -40,6 +50,15 @@ class PlatformMemberAreaController
     private const COOKIE  = 'gl_member';
     private const RCOOKIE = 'gl_member_refresh';
     private const REFRESH_TTL = 604800;
+
+    // v1.15: Consent-Typen + Versionen — IDENTISCH zu MemberDigistoreController::
+    // logJoinConsents(), damit ein Community-Kaeufer (der dort bereits akzeptiert
+    // hat) das /mitglied-Gate nie erneut sieht.
+    private const CONSENTS = [
+        ['tos', '3.0'],
+        ['datenschutz', '3.0'],
+        ['ai_disclosure', '1.0'],
+    ];
 
     public function __construct()
     {
@@ -84,6 +103,8 @@ class PlatformMemberAreaController
         $this->setCookie($this->auth->createAccessToken($user));
         $refresh = $this->auth->createRefreshTokenWithTtl((int)$user->id, self::REFRESH_TTL);
         $this->setRefreshCookie($refresh);
+        // v1.15: Fehlt eine Pflicht-Einwilligung -> zuerst ins Consent-Gate.
+        if (!$this->hasConsent((int)$user->id)) { $this->redirect('/mitglied/consent'); return; }
         $this->redirect('/mitglied/kurse');
     }
 
@@ -209,10 +230,127 @@ class PlatformMemberAreaController
         $this->view('mitglied-reset', ['error' => '', 'token' => '', 'email' => '', 'done' => true]);
     }
 
+    // ──────────────────────────────────────────────────────────────
+    // v1.15: Consent-Gate
+    // ──────────────────────────────────────────────────────────────
+
+    /**
+     * Prueft, ob der User alle Pflicht-Einwilligungen (tos, datenschutz,
+     * ai_disclosure) in der jeweils aktuellen Version bereits 'accepted' hat.
+     * Schneller Cache: users.tos_accepted_at != NULL -> als bestaetigt werten
+     * (wird von doConsent() gesetzt). Fehlertolerant -> bei DB-Problem true,
+     * um den Kaeufer nicht auszusperren.
+     */
+    private function hasConsent(int $uid): bool
+    {
+        if ($uid <= 0) return true;
+        try {
+            $u = $this->db->queryOne("SELECT tos_accepted_at FROM users WHERE id = ? LIMIT 1", [$uid]);
+            if ($u && $u->tos_accepted_at !== null) return true;
+
+            foreach (self::CONSENTS as [$type, $version]) {
+                $row = $this->db->queryOne(
+                    "SELECT id FROM consent_log
+                     WHERE user_id = ? AND consent_type = ? AND version = ? AND action = 'accepted'
+                     LIMIT 1",
+                    [$uid, $type, $version]
+                );
+                if (!$row) return false;
+            }
+            return true;
+        } catch (\Throwable $e) {
+            error_log('[Mitglied hasConsent] ' . $e->getMessage());
+            return true;
+        }
+    }
+
+    /**
+     * Gate-Helper fuer geschuetzte Seiten: leitet auf /mitglied/consent, wenn
+     * eine Pflicht-Einwilligung fehlt. Gibt true zurueck, wenn umgeleitet wurde
+     * (Aufrufer muss dann return).
+     */
+    private function requireConsent(object $user): bool
+    {
+        if (!$this->hasConsent((int)$user->sub)) { $this->redirect('/mitglied/consent'); return true; }
+        return false;
+    }
+
+    public function consentPage(): void
+    {
+        $user = $this->currentUser();
+        if (!$user) { $this->redirect('/mitglied'); return; }
+        if ($this->hasConsent((int)$user->sub)) { $this->redirect('/mitglied/kurse'); return; }
+
+        $name = '';
+        $row = $this->db->queryOne("SELECT first_name, name FROM users WHERE id = ? LIMIT 1", [(int)$user->sub]);
+        if ($row) { $name = trim((string)($row->first_name ?: $row->name ?: '')); }
+
+        $this->view('mitglied-consent', ['error' => '', 'name' => $name]);
+    }
+
+    public function doConsent(): void
+    {
+        $user = $this->currentUser();
+        if (!$user) { $this->redirect('/mitglied'); return; }
+        $uid = (int)$user->sub;
+
+        if ($this->hasConsent($uid)) { $this->redirect('/mitglied/kurse'); return; }
+
+        $agb = !empty($_POST['agb']);
+        $ds  = !empty($_POST['datenschutz']);
+        $ai  = !empty($_POST['ai']);
+
+        if (!$agb || !$ds || !$ai) {
+            $name = '';
+            $row = $this->db->queryOne("SELECT first_name, name FROM users WHERE id = ? LIMIT 1", [$uid]);
+            if ($row) { $name = trim((string)($row->first_name ?: $row->name ?: '')); }
+            $this->view('mitglied-consent', [
+                'error' => 'Bitte best&auml;tige alle drei Punkte, um fortzufahren.',
+                'name'  => $name,
+            ]);
+            return;
+        }
+
+        $tenantId = $this->masterTenantId();
+        $ip = $_SERVER['HTTP_CF_CONNECTING_IP']
+            ?? $_SERVER['HTTP_X_FORWARDED_FOR']
+            ?? $_SERVER['REMOTE_ADDR']
+            ?? null;
+        if ($ip !== null) { $ip = substr(trim(explode(',', $ip)[0]), 0, 45); }
+        $ua = isset($_SERVER['HTTP_USER_AGENT']) ? substr((string)$_SERVER['HTTP_USER_AGENT'], 0, 500) : null;
+
+        foreach (self::CONSENTS as [$type, $version]) {
+            try {
+                $exists = $this->db->queryOne(
+                    "SELECT id FROM consent_log
+                     WHERE user_id = ? AND consent_type = ? AND version = ? AND action = 'accepted' LIMIT 1",
+                    [$uid, $type, $version]
+                );
+                if ($exists) continue;
+                $this->db->insert(
+                    "INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent, created_at)
+                     VALUES (?, ?, ?, ?, 'accepted', ?, ?, NOW())",
+                    [$uid, $tenantId, $type, $version, $ip, $ua]
+                );
+            } catch (\Throwable $e) {
+                error_log("[Mitglied doConsent] consent_log ({$type}): " . $e->getMessage());
+            }
+        }
+
+        try {
+            $this->db->execute("UPDATE users SET tos_accepted_at = NOW() WHERE id = ? AND tos_accepted_at IS NULL", [$uid]);
+        } catch (\Throwable $e) {
+            error_log('[Mitglied doConsent] tos_accepted_at: ' . $e->getMessage());
+        }
+
+        $this->redirect('/mitglied/kurse');
+    }
+
     public function courseList(): void
     {
         $user = $this->currentUser();
         if (!$user) { $this->redirect('/mitglied'); return; }
+        if ($this->requireConsent($user)) return;
         $uid = (int)$user->sub;
 
         $courses = $this->db->query(
@@ -341,6 +479,7 @@ class PlatformMemberAreaController
     {
         $user = $this->currentUser();
         if (!$user) { $this->redirect('/mitglied'); return; }
+        if ($this->requireConsent($user)) return;
         $uid = (int)$user->sub;
         $slug = trim($slug);
 
@@ -398,6 +537,7 @@ class PlatformMemberAreaController
     {
         $user = $this->currentUser();
         if (!$user) { $this->redirect('/mitglied'); return; }
+        if ($this->requireConsent($user)) return;
         $uid = (int)$user->sub;
         $slug = trim($slug);
 
@@ -528,6 +668,7 @@ class PlatformMemberAreaController
     {
         $user = $this->currentUser();
         if (!$user) { $this->redirect('/mitglied'); return; }
+        if ($this->requireConsent($user)) return;
         $uid = (int)$user->sub;
         $slug = trim($slug);
 
@@ -586,6 +727,7 @@ class PlatformMemberAreaController
     {
         $user = $this->currentUser();
         if (!$user) { $this->redirect('/mitglied'); return; }
+        if ($this->requireConsent($user)) return;
         $uid = (int)$user->sub;
 
         $todos = $this->db->query(
