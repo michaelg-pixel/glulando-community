@@ -1,6 +1,18 @@
 <?php
 /**
- * glulando.de — Member Digistore24 Webhook Controller v4.7
+ * glulando.de — Member Digistore24 Webhook Controller v4.8
+ * v4.8 21.07.2026: FIX KRITISCH — Neukunden-Kauf crashte den kompletten IPN.
+ *       Alle drei User-INSERTs schrieben die DS24-String-Order-ID (z.B.
+ *       'HQ4MXTQY') in users.signup_source_id, das aber ein BIGINT ist ->
+ *       SQLSTATE[HY000] 1366 "Incorrect integer value" -> PDO-Exception ->
+ *       Handler bricht ab BEVOR User/Enrollment/Mail geschrieben werden.
+ *       Symptom: IPN kam an (Log 'Event: payment'), aber kein User, kein
+ *       Enrollment, keine Zugangsmail, kein audit_log-Eintrag. Bestandskunden
+ *       (kein INSERT) waren nie betroffen -> fiel lange nicht auf.
+ *       Fix: signup_source_id aus allen drei INSERTs entfernt (enrollMember,
+ *       enrollCommunityMember, handleCreditPurchase). Die Order-ID wird
+ *       weiterhin sauber in course_enrollments.order_id gespeichert.
+ *       signup_source_type='digistore24' bleibt. Kein Schema-Eingriff.
  * v4.7 21.07.2026: + Zugangs-Mail fuer BESTANDSKUNDEN enthaelt jetzt einen
  *       Login-/Passwort-Setzen-Link. Bisher bekam ein bereits existierender
  *       User bei einem Kurskauf nur den Auto-Login-Direktlink (Token, 7 Tage) —
@@ -376,9 +388,13 @@ class MemberDigistoreController
             $fullName = trim("{$firstName} {$lastName}") ?: 'Neues Mitglied';
             $accessLevel = $course ? $course->access_level : ($mapping->access_level ?? 'member');
 
+            // v4.8: signup_source_id ist bigint -> darf NICHT die String-Order-ID
+            // (z.B. 'HQ4MXTQY') enthalten (SQLSTATE 1366 -> Insert-Crash -> kein
+            // User/Enrollment/Mail). Order-ID wird ohnehin in
+            // course_enrollments.order_id gespeichert. Spalte entfernt.
             $userId = $this->db->insert(
-                "INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, signup_source_type, signup_source_id, email_verified_at, created_at) VALUES (?, ?, ?, ?, ?, ?, 'member', ?, 'active', 'digistore24', ?, NOW(), NOW())",
-                [$tenantId, $email, password_hash($tempPassword, PASSWORD_ARGON2ID), $fullName, $firstName, $lastName, $accessLevel, $orderId]
+                "INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, signup_source_type, email_verified_at, created_at) VALUES (?, ?, ?, ?, ?, ?, 'member', ?, 'active', 'digistore24', NOW(), NOW())",
+                [$tenantId, $email, password_hash($tempPassword, PASSWORD_ARGON2ID), $fullName, $firstName, $lastName, $accessLevel]
             );
             $user = (object)['id' => $userId, 'email' => $email, 'name' => $fullName, 'access_level' => $accessLevel, 'tenant_id' => $tenantId];
 
@@ -563,9 +579,11 @@ class MemberDigistoreController
             $fullName = trim("{$firstName} {$lastName}") ?: 'Neues Mitglied';
 
             // v4.0: Neuanlage im Plattform-Tenant -> zentraler Account, erscheint im Hub.
+            // v4.8: signup_source_id (bigint) entfernt -> nahm sonst die String-
+            // Order-ID auf -> SQLSTATE 1366 -> Insert-Crash.
             $userId = $this->db->insert(
-                "INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, signup_source_type, signup_source_id, email_verified_at, created_at) VALUES (?, ?, ?, ?, ?, ?, 'member', 'member', 'active', 'digistore24', ?, NOW(), NOW())",
-                [$platformTenantId, $email, password_hash($tempPassword, PASSWORD_ARGON2ID), $fullName, $firstName, $lastName, $orderId]
+                "INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, signup_source_type, email_verified_at, created_at) VALUES (?, ?, ?, ?, ?, ?, 'member', 'member', 'active', 'digistore24', NOW(), NOW())",
+                [$platformTenantId, $email, password_hash($tempPassword, PASSWORD_ARGON2ID), $fullName, $firstName, $lastName]
             );
             $user = (object)['id' => $userId, 'email' => $email, 'name' => $fullName];
 
@@ -649,9 +667,10 @@ class MemberDigistoreController
         if (!$user) {
             $tempPassword = $this->generatePassword();
             $fullName = trim("{$firstName} {$lastName}") ?: 'Neues Mitglied';
+            // v4.8: signup_source_id (bigint) entfernt -> String-Order-ID crashte.
             $userId = $this->db->insert(
-                "INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, signup_source_type, signup_source_id, email_verified_at, created_at) VALUES (?, ?, ?, ?, ?, ?, 'member', 'member', 'active', 'digistore24', ?, NOW(), NOW())",
-                [$webapp->tenant_id, $email, password_hash($tempPassword, PASSWORD_ARGON2ID), $fullName, $firstName, $lastName, $orderId]
+                "INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, signup_source_type, email_verified_at, created_at) VALUES (?, ?, ?, ?, ?, ?, 'member', 'member', 'active', 'digistore24', NOW(), NOW())",
+                [$webapp->tenant_id, $email, password_hash($tempPassword, PASSWORD_ARGON2ID), $fullName, $firstName, $lastName]
             );
             try { DigistoreTrackingService::confirmDelivery($orderId, $webappId); } catch (\Throwable $e) {}
             $host = ($webapp->subdomain ?? 'app') . '.glulando.de';
