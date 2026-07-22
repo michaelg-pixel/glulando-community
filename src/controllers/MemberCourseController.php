@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — Member Course Controller v2.3
+ * glulando.de — Member Course Controller v2.4
+ * v2.4: + getPlayer() liefert das dem Kurs zugeordnete Tool mit (tool: {id,
+ *       title, url} | null). Findet ueber generated_tools.linked_course_id das
+ *       aktive Tool des Kurses und prueft Member-Zugriff (gratis, gekauft oder
+ *       Admin). Bei Zugriff wird eine signierte Tool-URL (?k= HMAC) geliefert,
+ *       damit der Player eine "Dein Tool zum Kurs"-Karte anzeigen kann — ohne
+ *       Umweg ueber den Space. Additiv, fail-safe (Fehler -> tool=null).
  * v2.3 27.06.2026: + previews (ALLE Vorschau-Lektionen) in getCourse(). Bisher
  *       lieferte getCourse() nur EINE Vorschau-Lektion (preview, LIMIT 1) und
  *       die Sales-View rendert sie gar nicht -> das "Kostenlose Vorschau"-
@@ -297,12 +303,16 @@ class MemberCourseController
 
         $progressPct = $isAdminPreview ? 0 : $this->calcProgress((int)$course->id, $uid);
 
+        // v2.4: Zugeordnetes Tool des Kurses (falls vorhanden + Zugriff).
+        $tool = $this->linkedToolForCourse((int)$course->id, $wid, $uid, $isAdminPreview);
+
         Response::success([
             'course'         => $course,
             'modules'        => $modules,
             'enrolled_at'    => $isAdminPreview ? null : $enrollment->enrolled_at,
             'progress_pct'   => $progressPct,
             'admin_preview'  => $isAdminPreview,
+            'tool'           => $tool,
         ]);
     }
 
@@ -406,6 +416,55 @@ class MemberCourseController
     // ───────────────────────────────────────────────────────────────
     // Helpers
     // ───────────────────────────────────────────────────────────────
+
+    /**
+     * v2.4: Das dem Kurs zugeordnete Tool (generated_tools.linked_course_id)
+     * fuer die Player-Anzeige aufloesen. Liefert null, wenn kein aktives Tool
+     * zugeordnet ist ODER der Member keinen Zugriff hat.
+     *
+     * Zugriff: Tool ist gratis (is_paid=0) ODER Admin-Vorschau ODER der User
+     * hat einen aktiven tool_purchases-Eintrag. Bei Zugriff wird eine signierte
+     * Tool-URL (?k= Tages-Token, HMAC via ToolSalesController) geliefert.
+     * Fail-safe: bei Fehler null.
+     *
+     * @return array{id:int,title:string,url:string}|null
+     */
+    private function linkedToolForCourse(int $courseId, int $wid, int $uid, bool $isAdminPreview): ?array
+    {
+        if ($courseId <= 0) return null;
+        try {
+            $tool = $this->db->queryOne(
+                "SELECT id, title, is_paid FROM generated_tools
+                  WHERE linked_course_id = ? AND webapp_id = ? AND status = 'active'
+                  ORDER BY id DESC LIMIT 1",
+                [$courseId, $wid]
+            );
+            if (!$tool) return null;
+
+            $toolId = (int)$tool->id;
+            $allowed = empty($tool->is_paid) || $isAdminPreview || $this->isAdmin();
+
+            if (!$allowed) {
+                $p = $this->db->queryOne(
+                    "SELECT id FROM tool_purchases
+                      WHERE tool_id = ? AND user_id = ? AND status = 'active' LIMIT 1",
+                    [$toolId, $uid]
+                );
+                $allowed = $p !== null;
+            }
+            if (!$allowed) return null;
+
+            $token = ToolSalesController::accessToken($toolId);
+            return [
+                'id'    => $toolId,
+                'title' => (string)$tool->title,
+                'url'   => '/tool/' . $toolId . '?k=' . $token,
+            ];
+        } catch (\Throwable $e) {
+            error_log('[MemberCourse] linkedToolForCourse-Fehler Kurs#' . $courseId . ': ' . $e->getMessage());
+            return null;
+        }
+    }
 
     /**
      * v2.0: webapp_id fuer einen Kurs-Slug aufloesen.
