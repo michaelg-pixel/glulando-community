@@ -1,5 +1,8 @@
 /**
- * glulando — Member Avatar Settings v1.1
+ * glulando — Member Avatar Settings v1.2
+ * v1.2: Nach erfolgreichem Upload 'gulu:points-changed' feuern, damit der
+ *       Punkte-Chip und das my_points-Widget die +Profilbild-Punkte sofort
+ *       zeigen (Backend vergibt sie einmalig, AvatarController v1.1).
  * v1.1: Fix pushState routing (war hash-basiert), robustere Injection
  * Profilbild-Upload fuer Member in den Einstellungen
  */
@@ -83,7 +86,14 @@
             if (res.ok && data.data?.avatar_url) {
                 setPreview(data.data.avatar_url);
                 if (State.user) State.user.avatar_url = data.data.avatar_url;
-                Toast.success('Profilbild gespeichert!');
+                // v1.2: Wenn erstmalig Punkte vergeben wurden -> Chip/Widget aktualisieren
+                const pts = data.data.points_awarded;
+                if (pts) {
+                    Toast.success('Profilbild gespeichert! +' + pts + ' Punkte');
+                    try { window.dispatchEvent(new CustomEvent('gulu:points-changed')); } catch (_) {}
+                } else {
+                    Toast.success('Profilbild gespeichert!');
+                }
             } else {
                 Toast.error(data.message || 'Upload fehlgeschlagen');
             }
