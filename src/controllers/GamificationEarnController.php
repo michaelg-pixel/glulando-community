@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Gamification Earn Rules + Profile Controller v1.1
+ * glulando.de — Gamification Earn Rules + Profile Controller v1.2
+ * v1.2: + pointsBadges() — Batch-Punktestand fuer mehrere User-IDs
+ *       (Avatar-Punkte-Badge im Feed, ab 100 P). Leichtgewichtig, ein Query.
  * v1.1: + balance() Endpoint — leichtgewichtig, für Chip-Polling
  */
 namespace Glulando\Controllers;
@@ -28,6 +30,57 @@ class GamificationEarnController
             [$user->sub, $webapp->id]
         );
         Response::success(['points' => (int)$bal->total]);
+    }
+
+    /**
+     * MEMBER: Batch-Punktestand fuer mehrere User (Avatar-Badge im Feed).
+     * GET /gamification/points-badges?uids=1,2,3  (max 60 IDs)
+     * Liefert nur Autoren mit >= MIN_BADGE_POINTS zurueck -> Frontend rendert
+     * das Badge nur wo relevant. Scoped auf die eigene WebApp (Tenant-Isolation).
+     */
+    public function pointsBadges(array $params): void
+    {
+        [$user, $webapp] = $this->auth();
+
+        $raw = $_GET['uids'] ?? '';
+        $ids = array_values(array_unique(array_filter(array_map(
+            fn($v) => (int)trim($v),
+            explode(',', (string)$raw)
+        ), fn($v) => $v > 0)));
+
+        if (empty($ids)) { Response::success(['badges' => new \stdClass()]); return; }
+        if (count($ids) > 60) $ids = array_slice($ids, 0, 60);
+
+        $ph = implode(',', array_fill(0, count($ids), '?'));
+        $rows = $this->db->query(
+            "SELECT user_id,
+                    COALESCE(SUM(CASE WHEN type IN ('earn','admin','refund') THEN points ELSE -points END), 0) AS total
+             FROM gamification_points
+             WHERE webapp_id = ? AND user_id IN ($ph)
+             GROUP BY user_id",
+            array_merge([(int)$webapp->id], $ids)
+        );
+
+        $badges = [];
+        foreach ($rows as $r) {
+            $pts = (int)$r->total;
+            if ($pts >= self::MIN_BADGE_POINTS) {
+                $badges[(string)$r->user_id] = ['points' => $pts, 'tier' => self::badgeTier($pts)];
+            }
+        }
+
+        Response::success(['badges' => $badges ?: new \stdClass()]);
+    }
+
+    /** Ab wie vielen Punkten ein Badge neben dem Avatar erscheint. */
+    private const MIN_BADGE_POINTS = 100;
+
+    /** Punktestand -> Tier (bestimmt Farbe/Icon im Frontend). */
+    private static function badgeTier(int $pts): string
+    {
+        if ($pts >= 1000) return 'gold';
+        if ($pts >= 500)  return 'silver';
+        return 'bronze'; // 100–499
     }
 
     // ─── MEMBER: Profil (Balance, Level, Streak) ────────────
