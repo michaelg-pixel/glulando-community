@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Gamification Earn Rules Routes v1.4
+ * glulando — Gamification Earn Rules Routes v1.5
+ * v1.5: + /gamification/points-badges (Batch-Punktestand fuer Avatar-Badge)
  * v1.4: + Onboarding-Checklist (MemberOnboardingChecklistController)
  * v1.3: + /gamification/balance (leichtgewichtiger Chip-Endpoint)
  * v1.2: Korrekte Middleware (AuthMiddleware + RoleMiddleware::admin())
@@ -16,6 +17,7 @@ return function ($router) {
     // ─── MEMBER ROUTES (Auth required) ─────────────────────
     $router->group('/api/v1', function ($r) {
         $r->get('/gamification/balance',      [GamificationEarnController::class, 'balance']);
+        $r->get('/gamification/points-badges', [GamificationEarnController::class, 'pointsBadges']);
         $r->get('/gamification/profile',      [GamificationEarnController::class, 'profile']);
         $r->get('/gamification/earn-rules',   [GamificationEarnController::class, 'earnRules']);
         $r->get('/gamification/leaderboard',  [GamificationEarnController::class, 'leaderboard']);
