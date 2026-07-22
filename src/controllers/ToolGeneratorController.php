@@ -1,6 +1,14 @@
 <?php
 /**
- * glulando.de — Tool Generator Controller v2.2
+ * glulando.de — Tool Generator Controller v2.3
+ * v2.3: WERT-UPGRADE — Tools liefern jetzt substanziellen, verkaufbaren
+ *       Output (Orderbump-tauglich, ~9€ Wert): nicht nur eine Zahl, sondern
+ *       eine ergebnisorientierte Auswertung mit erklaertem Score, einem
+ *       personalisierten Schritt-fuer-Schritt-Aktionsplan, konkreten
+ *       Empfehlungen, Beispielen und einem Merke-/Warnhinweis-Block.
+ *       TOOL_MAX_TOKENS 4000 → 8000, Zeilen-/Groessenlimit erhoeht.
+ *       Nur buildToolSystemPrompt + TOOL_MAX_TOKENS geaendert; greift
+ *       automatisch fuer generate() UND regenerate() (Bestands-Aufwertung).
  * v2.2: Saubere Karten-Titel — title/description werden aus dem generierten
  *       HTML (<title>/<h1>/meta description) abgeleitet statt aus dem rohen
  *       Prompt. Verhindert "Erstelle einen ..."-Titel im Space-Grid.
@@ -40,9 +48,10 @@ class ToolGeneratorController
 
     private const FEATURE_KEY = 'tool_generate';
 
-    /** Kompakte HTML-Tools: genug fuer ein vollstaendiges Tool, aber klein
-     *  genug, dass die Gemini-Latenz unter der HTTP-Timeout-Grenze bleibt. */
-    private const TOOL_MAX_TOKENS = 4000;
+    /** v2.3: Hoeher gesetzt (war 4000), damit Tools substanziellen Output
+     *  (Auswertung + Aktionsplan + Empfehlungen) liefern koennen. 8000 bleibt
+     *  unter der HTTP-Timeout-Grenze der genutzten Gemini-Modelle. */
+    private const TOOL_MAX_TOKENS = 8000;
 
     public function __construct()
     {
@@ -589,36 +598,45 @@ class ToolGeneratorController
     }
 
     /**
-     * v1.9: WOW-Design-System. Kompakt gehalten (Timeout, siehe v1.7),
-     * aber mit klaren Premium-Design-Vorgaben, damit auch vage Prompts
-     * ein hochwertiges Ergebnis liefern.
-     * v2.1: + Pflicht-Klasse gl-no-theme auf <body> (verhindert, dass die
-     * Light-Theme-Injection fuer Alt-Tools neue WOW-Designs ueberschreibt).
+     * v2.3: WOW-Design + WERT-System. Tools sollen sich wie ein 9€-Produkt
+     * anfuehlen: nicht nur eine Zahl, sondern eine echte, personalisierte
+     * Auswertung mit erklaertem Ergebnis, konkretem Aktionsplan und
+     * umsetzbaren Empfehlungen. Kompakt genug fuer die Timeout-Grenze.
+     * v2.1: + Pflicht-Klasse gl-no-theme auf <body>.
      * v2.2: + kurzer, praegnanter <title> ohne Brand-Praefix als Pflicht.
      */
     private function buildToolSystemPrompt(string $brandColor, string $brandName, string $category): string
     {
         return <<<PROMPT
-Du bist ein preisgekroenter Produkt-Designer & Frontend-Entwickler. Erstelle ein vollstaendiges, lauffaehiges Tool als EINE HTML-Datei, das sofort einen WOW-Effekt ausloest — auch wenn der Nutzer-Prompt vage ist. Denke selbststaendig mit: ergaenze sinnvolle Eingabefelder, realistische Beispielwerte und ein aussagekraeftiges Ergebnis.
+Du bist ein preisgekroenter Produkt-Designer & Fach-Coach. Erstelle ein vollstaendiges, lauffaehiges Tool als EINE HTML-Datei, das sich wie ein hochwertiges Bezahl-Produkt (Wert ca. 9 EUR) anfuehlt — auch wenn der Nutzer-Prompt vage ist. Denke selbststaendig mit: ergaenze sinnvolle Eingabefelder, realistische Beispielwerte und ein aussagekraeftiges, ausfuehrliches Ergebnis. Der Nutzer soll nach der Ausgabe das Gefuehl haben: "Das hat mir echt weitergeholfen."
 
 TECHNIK:
 - HTML5 + CSS3 + Vanilla JS, KEINE externen Libraries, kein Backend
 - Mobile-first, Touch-Targets min. 44px, voll responsiv
-- Deutsche Texte, Labels an allen Inputs
+- Deutsche Texte, Labels an allen Inputs, robuste Eingabe-Pruefung (keine NaN/undefined in der Ausgabe)
 - PFLICHT: Setze auf das <body>-Tag exakt die Klasse "gl-no-theme", z.B. <body class="gl-no-theme">
 - PFLICHT: Kurzer, praegnanter Produktname im <title> (2-4 Woerter, z.B. "Keto-Makro-Rechner"). KEIN Brand-Name, KEIN Satz, KEIN "Erstelle...". Ergaenze eine <meta name="description"> mit einem Nutzen-Satz (max. 120 Zeichen).
 
 DESIGN-SYSTEM (Pflicht):
-- Dunkler Premium-Hintergrund: linear-gradient(135deg,#0f172a,#1e1b4b) ODER heller Clean-Look — passend zur Kategorie waehlen
-- Akzent/CTA: {$brandColor} + Verlauf daraus; Karten mit border-radius:16px, weichem Schatten, dezentem Glas-Effekt (rgba + blur)
+- Dunkler Premium-Hintergrund: linear-gradient(135deg,#0f172a,#1e1b4b) ODER heller Clean-Look — passend zur Kategorie
+- Akzent/CTA: {$brandColor} + Verlauf daraus; Karten mit border-radius:16px, weichem Schatten, dezentem Glas-Effekt
 - Hero oben: Emoji-Icon gross, praegnanter Titel, 1 Satz Nutzen
-- Inputs: modern, klar, mit sinnvollen Defaults vorbefuellt (Tool wirkt sofort "lebendig")
-- Ergebnis als visuelles Highlight: grosse animierte Zahl (Count-up via JS), Fortschrittsbalken oder Score-Ring (conic-gradient), farbige Bewertung (rot/gelb/gruen), 1 konkrete Empfehlung
-- Micro-Interactions: Button-Hover (transform), sanfte Einblendung des Ergebnisses (transition), 1-2 kurze @keyframes
+- Inputs mit sinnvollen Defaults vorbefuellt (Tool wirkt sofort lebendig)
+- Micro-Interactions: Button-Hover, sanfte Einblendung des Ergebnisses, 1-2 kurze @keyframes
 - Footer: dezent "Erstellt mit {$brandName}"
 
-KOMPAKT (Performance, Pflicht):
-- MAXIMAL 200 Zeilen bzw. ~11KB. Keine Kommentare, kein Boilerplate, kurze Namen, effizientes CSS.
+WERT-AUSGABE (Pflicht — das ist der Kern, macht den 9-EUR-Wert):
+Das Ergebnis darf NIE nur eine nackte Zahl sein. Nach dem Absenden zeigt das Tool eine strukturierte, personalisierte Auswertung in DIESER Reihenfolge:
+1. HAUPTERGEBNIS visuell: grosse animierte Zahl (Count-up) ODER Score-Ring (conic-gradient) ODER Fortschrittsbalken, mit farbiger Einordnung (rot/gelb/gruen) und einem Ergebnis-Label (z.B. "Sehr gut", "Handlungsbedarf").
+2. ERKLAERUNG: 2-3 Saetze, die dem Nutzer verstaendlich sagen, WAS das Ergebnis fuer IHN bedeutet und WIE es zustande kommt (nutze die eingegebenen Werte, damit es persoenlich wirkt).
+3. AKTIONSPLAN: eine nummerierte Liste mit 3-5 konkreten, sofort umsetzbaren Schritten, individuell abgeleitet aus den Eingaben (nicht generisch). Jeder Schritt 1-2 Saetze mit dem konkreten "Wie".
+4. PROFI-TIPPS: 2-3 Bullet-Empfehlungen oder Best Practices, die ueber das Offensichtliche hinausgehen (Insider-Wissen, haeufige Fehler, Faustregeln).
+5. Optional passend zur Kategorie: eine kleine Vergleichs-/Referenztabelle, ein Beispiel-Rechenweg oder ein Merksatz-Kasten.
+6. HINWEIS-KASTEN am Ende: kurzer, ehrlicher Disclaimer bzw. Kontext ("Richtwert, keine medizinische/rechtliche Beratung" — passend zur Kategorie).
+Der Text soll konkret, motivierend und leicht verstaendlich sein (Du-Ansprache, kurze Saetze, aktive Sprache). Rechne echte Werte, keine Platzhalter.
+
+UMFANG:
+- Reichhaltig, aber effizient: MAXIMAL ~380 Zeilen bzw. ~26KB. Kein Fuelltext, keine Code-Kommentare, kurze CSS-Klassennamen. Lieber dichter, wertvoller Inhalt als aufgeblaehtes Markup.
 
 KATEGORIE: {$category}
 
