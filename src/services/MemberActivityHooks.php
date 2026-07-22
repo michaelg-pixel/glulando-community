@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando.de — Member Activity Hooks v2.6
+ * glulando.de — Member Activity Hooks v2.7
+ * v2.7 (2026-07-22): Onboarding-Fix. Der ERSTE echte Post eines Members gibt
+ *      IMMER community_post-Punkte — auch wenn kuerzer als MIN_POST_CHARS.
+ *      Grund: Onboarding-Checkliste versprach +70 P fuer den 1. Post, die
+ *      Anti-Farming-Grenze (v2.5) verhinderte aber die Gutschrift bei kurzen
+ *      ersten Posts (Task hakte ab, Punkte kamen nie). Ab dem 2. Post greift
+ *      die Mindestlaenge weiter wie bisher. Zaehlung ueber gamification_points
+ *      (idempotent): existiert schon ein community_post-Earn -> normale Regel.
  * v2.6 (2026-06-12): Traction-Bonus. checkPostTraction() vergibt dem
  *      Post-Autor einmalig 'post_got_traction' (+20 P), sobald sein Post
  *      genug Resonanz von ANDEREN echten Membern hat (>= TRACTION_THRESHOLD
@@ -48,10 +55,27 @@ class MemberActivityHooks
             error_log("MemberActivityHooks::onPostCreated Error: " . $e->getMessage());
         }
 
-        // Anti-Farming: nur substanzielle Posts geben Punkte.
-        // Kurze Posts bleiben erlaubt, zaehlen aber nicht fuer Gamification.
+        // v2.7: Erster echter Post gibt IMMER Punkte (Onboarding-Versprechen).
+        // Ab dem 2. Post greift die Anti-Farming-Mindestlaenge weiter.
+        $isFirstPost = false;
+        try {
+            $db = Database::getInstance();
+            $row = $db->queryOne(
+                "SELECT id FROM gamification_points
+                 WHERE user_id = ? AND webapp_id = ?
+                   AND reference_type = 'community_post' AND type = 'earn'
+                 LIMIT 1",
+                [$userId, $webappId]
+            );
+            $isFirstPost = ($row === null);
+        } catch (\Throwable $e) {
+            error_log("MemberActivityHooks::onPostCreated firstPost-check Error: " . $e->getMessage());
+        }
+
+        // Anti-Farming: nur substanzielle Posts geben Punkte —
+        // Ausnahme: der allererste Post (siehe v2.7).
         $clean = trim(strip_tags($content));
-        if (mb_strlen($clean) < self::MIN_POST_CHARS) {
+        if (!$isFirstPost && mb_strlen($clean) < self::MIN_POST_CHARS) {
             return;
         }
 
