@@ -1,5 +1,10 @@
 /**
- * member-tool-paywall-patch.js v1.0
+ * member-tool-paywall-patch.js v1.1
+ * v1.1: openPaywall + openIframe zusaetzlich global unter window.GlToolPaywall
+ *       exponiert, damit andere Module (z.B. der Kursplayer / Orderbump-Banner)
+ *       die bestehende DS24-Checkout-Paywall wiederverwenden koennen, statt sie
+ *       zu duplizieren. Verhalten der Capture-Klicks unveraendert.
+ *
  * Kostenpflichtige Tools (generated_tools.is_paid) fuer Member:
  * - Capture-Click auf .wast-card (vor member-space-tools.js Handler)
  * - GET /tools/{id}/access: erlaubt -> Tool-Overlay mit Token-URL
@@ -33,6 +38,7 @@ function openIframe(url) {
 }
 
 function openPaywall(id, info) {
+  info = info || {};
   var price = info.price_eur ? Number(info.price_eur).toFixed(2).replace('.', ',') + ' \u20AC' : '';
   var ov = document.createElement('div');
   ov.id = 'gl-tpw-pay';
@@ -68,6 +74,10 @@ function openPaywall(id, info) {
     }).catch(function () { b.textContent = 'Ich habe bereits gekauft \u2014 pr\u00fcfen'; });
   });
 }
+
+// v1.1: fuer Wiederverwendung durch andere Module (Kursplayer-Orderbump) global
+// bereitstellen. Kein Verhaltenswechsel fuer die bestehenden Card-Klicks.
+window.GlToolPaywall = { openPaywall: openPaywall, openIframe: openIframe };
 
 // Capture-Phase: faengt Klicks VOR den Card-Listenern aus member-space-tools.js ab
 document.addEventListener('click', function (e) {
