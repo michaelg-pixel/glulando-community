@@ -1,6 +1,15 @@
 <?php
 /**
- * glulando.de — Tool Generator Controller v2.4
+ * glulando.de — Tool Generator Controller v2.5
+ * v2.5: + LIVE-KI fuer ki_powered-Tools. buildToolSystemPrompt() bekommt den
+ *       tool_type; ist er 'ki_powered', wird ein KI-Block angehaengt, der die
+ *       generierte HTML anweist, die Nutzereingabe per fetch() an
+ *       POST /api/v1/tool/__GL_TOOL_ID__/ai (ToolAiController) zu senden und
+ *       die Antwort anzuzeigen — statt aus einer hartcodierten JS-Liste.
+ *       Der Token (?k=) wird aus der eigenen URL gelesen und mitgeschickt.
+ *       Nach dem INSERT/UPDATE wird der Platzhalter __GL_TOOL_ID__ durch die
+ *       echte Tool-ID ersetzt (in generate() und regenerate()).
+ *       Greift NUR bei is_paid-Tools zur Laufzeit (Endpoint prueft strikt).
  * v2.4: + KURS-BANNER — Ist dem Tool ein Videokurs zugeordnet
  *       (linked_course_id), wird beim Ausliefern ein dezenter "Dein Kurs zum
  *       Tool"-Banner mit Deep-Link zur Kurs-Lernseite injiziert
@@ -53,6 +62,11 @@ class ToolGeneratorController
     private CreditService $credits;
 
     private const FEATURE_KEY = 'tool_generate';
+
+    /** v2.5: Platzhalter fuer die Tool-ID im Live-KI-Fetch-Block. Wird nach
+     *  dem INSERT/UPDATE durch die echte ID ersetzt (Tool-ID existiert erst
+     *  nach dem INSERT). */
+    private const TOOL_ID_PLACEHOLDER = '__GL_TOOL_ID__';
 
     /** v2.3: Hoeher gesetzt (war 4000), damit Tools substanziellen Output
      *  (Auswertung + Aktionsplan + Empfehlungen) liefern koennen. 8000 bleibt
@@ -280,7 +294,7 @@ class ToolGeneratorController
         $brandColor = $settings->primary_color ?? '#6366f1';
         $brandName  = $settings->name ?? 'glulando';
 
-        $systemPrompt = $this->buildToolSystemPrompt($brandColor, $brandName, $category);
+        $systemPrompt = $this->buildToolSystemPrompt($brandColor, $brandName, $category, $toolType);
         $messages = [['role' => 'user', 'content' => $prompt]];
         $model = $this->ai->resolveModel($webapp->id, 'coaching');
 
@@ -326,6 +340,13 @@ class ToolGeneratorController
                 $cost,
             ]
         );
+
+        // v2.5: Platzhalter __GL_TOOL_ID__ im Fetch-Block durch die echte Tool-ID
+        // ersetzen (existiert erst nach dem INSERT). Nur bei ki_powered relevant.
+        if ($toolId && str_contains($html, self::TOOL_ID_PLACEHOLDER)) {
+            $html = str_replace(self::TOOL_ID_PLACEHOLDER, (string)$toolId, $html);
+            $this->db->execute("UPDATE generated_tools SET html_content = ? WHERE id = ?", [$html, $toolId]);
+        }
 
         Response::success([
             'id'       => $toolId,
@@ -375,7 +396,8 @@ class ToolGeneratorController
             $fullPrompt .= "\n\nAENDERUNGSWUNSCH: " . $extraPrompt;
         }
 
-        $systemPrompt = $this->buildToolSystemPrompt($brandColor, $brandName, $tool->category);
+        $toolType = in_array($tool->tool_type ?? 'static', ['static','ki_powered']) ? $tool->tool_type : 'static';
+        $systemPrompt = $this->buildToolSystemPrompt($brandColor, $brandName, $tool->category, $toolType);
         $messages = [['role' => 'user', 'content' => $fullPrompt]];
         $model = $this->ai->resolveModel($webapp->id, 'coaching');
 
@@ -390,6 +412,11 @@ class ToolGeneratorController
         if (!$html) {
             Response::error('Regenerierung fehlgeschlagen.', 422);
             return;
+        }
+
+        // v2.5: Platzhalter durch echte Tool-ID ersetzen (ID ist hier bekannt).
+        if (str_contains($html, self::TOOL_ID_PLACEHOLDER)) {
+            $html = str_replace(self::TOOL_ID_PLACEHOLDER, (string)$id, $html);
         }
 
         $newBalance = $this->credits->deduct($user->sub, $webapp->id, self::FEATURE_KEY, "Tool regeneriert: #$id");
@@ -658,14 +685,15 @@ class ToolGeneratorController
      * umsetzbaren Empfehlungen. Kompakt genug fuer die Timeout-Grenze.
      * v2.1: + Pflicht-Klasse gl-no-theme auf <body>.
      * v2.2: + kurzer, praegnanter <title> ohne Brand-Praefix als Pflicht.
+     * v2.5: + optionaler LIVE-KI-Block bei tool_type='ki_powered'.
      */
-    private function buildToolSystemPrompt(string $brandColor, string $brandName, string $category): string
+    private function buildToolSystemPrompt(string $brandColor, string $brandName, string $category, string $toolType = 'static'): string
     {
-        return <<<PROMPT
+        $base = <<<PROMPT
 Du bist ein preisgekroenter Produkt-Designer & Fach-Coach. Erstelle ein vollstaendiges, lauffaehiges Tool als EINE HTML-Datei, das sich wie ein hochwertiges Bezahl-Produkt (Wert ca. 9 EUR) anfuehlt — auch wenn der Nutzer-Prompt vage ist. Denke selbststaendig mit: ergaenze sinnvolle Eingabefelder, realistische Beispielwerte und ein aussagekraeftiges, ausfuehrliches Ergebnis. Der Nutzer soll nach der Ausgabe das Gefuehl haben: "Das hat mir echt weitergeholfen."
 
 TECHNIK:
-- HTML5 + CSS3 + Vanilla JS, KEINE externen Libraries, kein Backend
+- HTML5 + CSS3 + Vanilla JS, KEINE externen Libraries
 - Mobile-first, Touch-Targets min. 44px, voll responsiv
 - Deutsche Texte, Labels an allen Inputs, robuste Eingabe-Pruefung (keine NaN/undefined in der Ausgabe)
 - PFLICHT: Setze auf das <body>-Tag exakt die Klasse "gl-no-theme", z.B. <body class="gl-no-theme">
@@ -693,9 +721,43 @@ UMFANG:
 - Reichhaltig, aber effizient: MAXIMAL ~380 Zeilen bzw. ~26KB. Kein Fuelltext, keine Code-Kommentare, kurze CSS-Klassennamen. Lieber dichter, wertvoller Inhalt als aufgeblaehtes Markup.
 
 KATEGORIE: {$category}
-
-ANTWORT: NUR HTML-Code, kein Markdown. Beginne mit <!DOCTYPE html>, ende mit </html>.
 PROMPT;
+
+        if ($toolType === 'ki_powered') {
+            $base .= "\n\n" . $this->kiPoweredBlock();
+        } else {
+            $base .= "\n- Kein Backend, keine Netzwerk-Requests (reines Offline-Tool).";
+        }
+
+        $base .= "\n\nANTWORT: NUR HTML-Code, kein Markdown. Beginne mit <!DOCTYPE html>, ende mit </html>.";
+        return $base;
+    }
+
+    /**
+     * v2.5: Anweisungs-Block fuer Live-KI-Tools. Die generierte HTML soll die
+     * Nutzereingabe an den serverseitigen KI-Endpoint schicken (echte,
+     * dynamische Antworten statt hartcodierter JS-Liste). Token wird aus der
+     * eigenen URL (?k=) gelesen. __GL_TOOL_ID__ wird nach dem Speichern durch
+     * die echte Tool-ID ersetzt.
+     */
+    private function kiPoweredBlock(): string
+    {
+        $ph = self::TOOL_ID_PLACEHOLDER;
+        return <<<KIBLOCK
+LIVE-KI (Pflicht — dieses Tool ist KI-gestuetzt):
+Statt einer hartcodierten Datenliste im JS holt dieses Tool sein Ergebnis LIVE von einer KI. Baue es exakt so:
+- Beim Klick auf den Haupt-Button: Eingabe(n) einsammeln, Button auf "Analysiere ..." setzen (disabled), einen kurzen Lade-Spinner im Ergebnisbereich zeigen.
+- Sende einen fetch()-POST an: '/api/v1/tool/{$ph}/ai' + (window.location.search || '')
+  So bleibt der Zugangs-Token (?k=) aus der aktuellen URL erhalten.
+- fetch-Optionen: method 'POST', headers { 'Content-Type': 'application/json' }, credentials 'include',
+  body: JSON.stringify({ input: <die Nutzereingabe als String>, context: <optionaler Kurzkontext oder ''> }).
+- Antwort: JSON { success, data: { answer } }. Zeige data.answer im Ergebnisbereich an
+  (Zeilenumbrueche \\n in <br> wandeln, "- " Zeilen als Liste). Bei success=false oder Netzwerkfehler:
+  freundliche Fehlermeldung ("KI gerade nicht erreichbar, bitte erneut versuchen"), Button wieder aktivieren.
+- KEINE hartcodierte Ergebnis-Datenbank im JS. Die KI liefert Zahl, Einordnung, Aktionsplan und Tipps als Text —
+  strukturiere die Ausgabe optisch (Karten/Ueberschriften), aber die Inhalte kommen aus data.answer.
+- Das Design-System und die Ergebnis-Optik oben gelten weiterhin (Hero, Karten, sanfte Einblendung).
+KIBLOCK;
     }
 
     private function extractHtml(string $content): ?string
