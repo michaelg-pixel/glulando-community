@@ -1,6 +1,18 @@
 <?php
 /**
- * glulando.de — Member Digistore24 Webhook Controller v5.1
+ * glulando.de — Member Digistore24 Webhook Controller v5.2
+ * v5.2 22.07.2026: + BUNDLE-Kauf schaltet ALLE enthaltenen Kurse frei. Bisher
+ *       kannte handlePayment() nur Credits, Tier-Kurse, Einzelkurse (per
+ *       courses.digistore_product_id), Mappings und Community-Access — ein Kauf
+ *       ueber die DS24-Produkt-ID eines BUNDLES (course_bundles) matchte nirgends
+ *       und endete bei "Unbekanntes Produkt": kein User, kein Enrollment, keine
+ *       Zugangsmail. Neu: nach dem Einzelkurs-/Mapping-Miss wird course_bundles
+ *       (webapp_id + digistore_product_id + active=1) geprueft; Treffer ->
+ *       enrollBundle(): Account anlegen/finden, JEDEN Kurs des Bundles per
+ *       ProductDeliveryService::enrollCourse (idempotent) freischalten,
+ *       Community-Membership + Join-Consents, EINE Zugangs-Mail (Auto-Login-
+ *       Token auf den ersten Kurs). handleRefund() widerruft bei Bundle-Order
+ *       jetzt ALLE Kurse derselben order_id (Schleife statt Einzel-Query).
  * v5.1 21.07.2026: + Jeder erfolgreiche Kauf (payment/subscription_payment)
  *       wird zusaetzlich in die feste Mailjet-Kontaktliste 10642913 eingepflegt
  *       (addToList, Action=addnoforce -> legt an ODER aktualisiert, ueberschreibt
@@ -381,6 +393,21 @@ class MemberDigistoreController
         $mapping = null;
         if (!$course) { $mapping = $this->db->queryOne("SELECT * FROM digistore_product_mappings WHERE webapp_id = ? AND digistore_product_id = ? AND active = 1", [$webappId, $productId]); }
 
+        // v5.2: BUNDLE-Kauf. Kein Einzelkurs/Mapping gematcht -> pruefen, ob das
+        // DS24-Produkt einem veroeffentlichten Bundle entspricht. Wenn ja, ALLE
+        // im Bundle enthaltenen Kurse freischalten (idempotent).
+        if (!$course && !$mapping) {
+            $bundle = $this->db->queryOne(
+                "SELECT id, name, slug, courses FROM course_bundles
+                 WHERE webapp_id = ? AND digistore_product_id = ? AND active = 1",
+                [$webappId, $productId]
+            );
+            if ($bundle) {
+                $this->enrollBundle($email, $firstName, $lastName, $orderId, $bundle, $webappId);
+                return;
+            }
+        }
+
         // v3.4: Community-Access-Match (Lite Pay-First-Flow)
         if (!$course && !$mapping) {
             $accessSettings = $this->db->queryOne(
@@ -499,6 +526,81 @@ class MemberDigistoreController
 
         $this->sendAccessEmail($user, $webapp, $course, $tempPassword, $isNewUser, $webappId, $thankYouUrl, $isMember);
         error_log("[MemberDS24] Zugang: User {$user->id}, Kurs " . ($course->id ?? 'mapping') . ", Webapp {$webappId}" . ($isMember ? ' [MITGLIED]' : ''));
+    }
+
+    /**
+     * v5.2: Bundle-Kauf ausliefern. Legt (wie enrollMember) den Account an bzw.
+     * findet ihn, schaltet dann JEDEN im Bundle enthaltenen Kurs frei
+     * (ProductDeliveryService::enrollCourse, idempotent), setzt Community-
+     * Membership + Join-Consents und versendet EINE Zugangs-Mail. Der Auto-
+     * Login-Token zeigt auf den ERSTEN Kurs des Bundles; die Danke-Seite leitet
+     * Bundles ohnehin in die Kursliste ("Meine Kurse"). Fehlertolerant.
+     */
+    private function enrollBundle(string $email, string $firstName, string $lastName, string $orderId, object $bundle, int $webappId): void
+    {
+        $webapp = $this->db->queryOne("SELECT tenant_id, subdomain, name FROM webapps WHERE id = ?", [$webappId]);
+        if (!$webapp) return;
+        $tenantId = (int)$webapp->tenant_id;
+
+        // Kurs-IDs aus dem JSON lesen.
+        $courseIds = json_decode((string)($bundle->courses ?? '[]'), true);
+        if (!is_array($courseIds)) $courseIds = [];
+        $courseIds = array_values(array_filter(array_map('intval', $courseIds), fn($x) => $x > 0));
+        if (!$courseIds) { error_log("[MemberDS24] Bundle #{$bundle->id} ohne Kurse — nichts freizuschalten"); return; }
+
+        // Account finden/anlegen (analog enrollMember, Community-Kurs-Verhalten).
+        $user = $this->db->queryOne("SELECT * FROM users WHERE email = ? AND tenant_id = ?", [$email, $tenantId]);
+        $tempPassword = null;
+        $isNewUser = false;
+
+        if (!$user) {
+            $isNewUser = true;
+            $tempPassword = $this->generatePassword();
+            $fullName = trim("{$firstName} {$lastName}") ?: 'Neues Mitglied';
+            $userId = $this->db->insert(
+                "INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, signup_source_type, email_verified_at, created_at) VALUES (?, ?, ?, ?, ?, ?, 'member', 'member', 'active', 'digistore24', NOW(), NOW())",
+                [$tenantId, $email, password_hash($tempPassword, PASSWORD_ARGON2ID), $fullName, $firstName, $lastName]
+            );
+            $user = (object)['id' => $userId, 'email' => $email, 'name' => $fullName, 'access_level' => 'member', 'tenant_id' => $tenantId];
+            try { DigistoreTrackingService::confirmDelivery($orderId, $webappId); } catch (\Throwable $e) { error_log("[MemberDS24] Delivery-Confirm Fehler: " . $e->getMessage()); }
+        } else {
+            if (($firstName !== '' || $lastName !== '') && empty($user->first_name) && empty($user->last_name)) {
+                $fullName = trim("{$firstName} {$lastName}");
+                $this->db->execute(
+                    "UPDATE users SET first_name = ?, last_name = ?, name = COALESCE(NULLIF(name, ''), ?) WHERE id = ?",
+                    [$firstName, $lastName, $fullName ?: null, $user->id]
+                );
+            }
+        }
+
+        // JEDEN Kurs des Bundles freischalten (idempotent, inkl. Access-Upgrade + Launch-Sequenz).
+        $delivery = new ProductDeliveryService();
+        foreach ($courseIds as $cid) {
+            $delivery->enrollCourse((int)$user->id, (int)$cid, $webappId, 'digistore24', $orderId);
+        }
+
+        // Community-Mitgliedschaft + Join-Consents (Bundle = Community-Kurse).
+        $this->ensureCommunityMembership((int)$user->id, $webappId);
+        $this->logJoinConsents((int)$user->id, $webappId);
+
+        // Auto-Login-Token auf den ERSTEN Kurs (Danke-Seite leitet Bundles in
+        // die Kursliste). Fuer die Mail bauen wir einen Kurs-Pseudo-Objekt-Kontext.
+        $firstCourse = $this->db->queryOne(
+            "SELECT id, title, slug FROM courses WHERE id = ? AND webapp_id = ?",
+            [(int)$courseIds[0], $webappId]
+        );
+        $thankYouUrl = null;
+        if ($firstCourse && !empty($firstCourse->slug)) {
+            $token = $this->createCourseAccessToken((int)$user->id, (int)$firstCourse->id);
+            if ($token !== null) {
+                $thankYouUrl = $this->buildCourseThankYouUrl($webapp, (string)$firstCourse->slug, $token, $webappId, false);
+            }
+        }
+
+        // EINE Zugangs-Mail. courseName = Bundle-Name.
+        $mailCourse = (object)['title' => (string)$bundle->name, 'slug' => (string)($bundle->slug ?? '')];
+        $this->sendAccessEmail($user, $webapp, $mailCourse, $tempPassword, $isNewUser, $webappId, $thankYouUrl, false);
+        error_log("[MemberDS24] Bundle-Zugang: User {$user->id}, Bundle #{$bundle->id} (" . count($courseIds) . " Kurse), Webapp {$webappId}");
     }
 
     /**
@@ -800,14 +902,20 @@ class MemberDigistoreController
             }
         }
 
+        // v5.2: Refund via order_id widerruft ALLE Kurse dieser Order (ein Bundle
+        // erzeugt mehrere course_enrollments mit derselben order_id). Vorher wurde
+        // nur der erste Kurs (queryOne) revoked -> bei Bundle-Refund blieben die
+        // uebrigen Kurse faelschlich freigeschaltet.
         if (!empty($orderId)) {
-            $enrollment = $this->db->queryOne(
+            $enrollments = $this->db->query(
                 "SELECT course_id FROM course_enrollments WHERE order_id = ? AND user_id = ? AND webapp_id = ? AND source = 'digistore24'",
                 [$orderId, $user->id, $webappId]
             );
-            if ($enrollment) {
-                (new ProductDeliveryService())->revokeCourse((int)$user->id, (int)$enrollment->course_id, $webappId);
-                error_log("[MemberDS24] Refund via order_id: Kurs #{$enrollment->course_id}, User {$user->id}");
+            if ($enrollments) {
+                foreach ($enrollments as $enr) {
+                    (new ProductDeliveryService())->revokeCourse((int)$user->id, (int)$enr->course_id, $webappId);
+                    error_log("[MemberDS24] Refund via order_id: Kurs #{$enr->course_id}, User {$user->id}");
+                }
                 return;
             }
         }
@@ -816,6 +924,23 @@ class MemberDigistoreController
         if ($course) {
             (new ProductDeliveryService())->revokeCourse((int)$user->id, (int)$course->id, $webappId);
             error_log("[MemberDS24] Refund via product_id: Kurs #{$course->id}, User {$user->id}");
+            return;
+        }
+
+        // v5.2: Refund eines BUNDLE-Produkts (falls order_id-Enrollments schon weg
+        // sind / nie geschrieben wurden) -> alle im Bundle gelisteten Kurse widerrufen.
+        $bundle = $this->db->queryOne("SELECT courses FROM course_bundles WHERE webapp_id = ? AND digistore_product_id = ?", [$webappId, $productId]);
+        if ($bundle) {
+            $ids = json_decode((string)($bundle->courses ?? '[]'), true);
+            if (is_array($ids)) {
+                foreach ($ids as $cid) {
+                    $cid = (int)$cid;
+                    if ($cid > 0) {
+                        (new ProductDeliveryService())->revokeCourse((int)$user->id, $cid, $webappId);
+                    }
+                }
+                error_log("[MemberDS24] Bundle-Refund via product_id: " . count($ids) . " Kurse, User {$user->id}");
+            }
         }
     }
 
