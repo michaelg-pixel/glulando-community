@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — ToolSalesController v1.2
+ * glulando.de — ToolSalesController v1.3
+ * v1.3: + thankYou() zeigt zweiten CTA "Direkt zum Kurs", wenn dem Tool ein
+ *       aktiver (published) Videokurs zugeordnet ist. Deep-Link zur
+ *       Kurs-Lernseite (https://{subdomain}.glulando.de/courses/{slug}/learn).
  * v1.2: + BUNDLE — Beim Kauf eines Tools mit zugeordnetem Videokurs
  *       (generated_tools.linked_course_id) wird der Kurs automatisch mit
  *       freigeschaltet (course_enrollments, source 'digistore24', idempotent,
@@ -275,9 +278,11 @@ class ToolSalesController
         $webappId = (int)($GLOBALS['webapp_id'] ?? 0);
 
         $sql = "SELECT gt.id, gt.title, gt.price_eur, gt.space_id,
-                       w.name AS community_name, w.primary_color, w.logo_url
+                       w.name AS community_name, w.primary_color, w.logo_url, w.subdomain,
+                       c.slug AS course_slug, c.title AS course_title, c.status AS course_status
                 FROM generated_tools gt
                 JOIN webapps w ON w.id = gt.webapp_id
+                LEFT JOIN courses c ON c.id = gt.linked_course_id
                 WHERE gt.id = ? AND gt.status = 'active'";
         $args = [$id];
         if ($webappId) { $sql .= " AND gt.webapp_id = ?"; $args[] = $webappId; }
@@ -295,6 +300,17 @@ class ToolSalesController
         $cName = htmlspecialchars($tool->community_name ?: 'Community', ENT_QUOTES, 'UTF-8');
         $price = $tool->price_eur ? number_format((float)$tool->price_eur, 2, ',', '.') . ' € einmalig' : '';
         $cta   = $tool->space_id ? '/dashboard?openSpace=' . (int)$tool->space_id : '/dashboard';
+
+        // v1.3: Zweiter CTA direkt zur Kurs-Lernseite, wenn ein aktiver Kurs
+        // zugeordnet ist (der Kurs wird per IPN automatisch mit freigeschaltet).
+        $courseCtaHtml = '';
+        if (!empty($tool->course_slug) && ($tool->course_status ?? '') === 'published') {
+            $courseUrl = 'https://' . rawurlencode((string)$tool->subdomain) . '.glulando.de/courses/' . rawurlencode((string)$tool->course_slug) . '/learn';
+            $courseHref = htmlspecialchars($courseUrl, ENT_QUOTES, 'UTF-8');
+            $courseName = htmlspecialchars(mb_substr((string)($tool->course_title ?: 'Zum Kurs'), 0, 60), ENT_QUOTES, 'UTF-8');
+            $courseCtaHtml = '<a href="' . $courseHref . '" class="cta cta2">&#127891; Direkt zum Kurs: ' . $courseName
+                . ' <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg></a>';
+        }
 
         $logoUrl = '';
         if (!empty($tool->logo_url)) {
@@ -316,6 +332,7 @@ class ToolSalesController
             . '.tico{width:56px;height:56px;border-radius:14px;background:#f1f5f9;display:flex;align-items:center;justify-content:center;font-size:26px;flex-shrink:0}'
             . '.tmeta{flex:1;min-width:0}.tname{font-weight:700;font-size:16px;margin-bottom:4px}.tprice{font-size:13px;color:#64748b}'
             . '.cta{display:inline-flex;align-items:center;gap:8px;background:' . $color . ';color:#fff;padding:14px 28px;border-radius:12px;text-decoration:none;font-weight:700;font-size:15px;min-height:44px;box-shadow:0 4px 14px ' . $color . '40}'
+            . '.cta2{margin-top:12px;background:#fff;color:#0f172a;border:1.5px solid ' . $color . ';box-shadow:none}'
             . '.cta svg{width:16px;height:16px}'
             . '.ds24{margin-top:32px;padding:14px 18px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;font-size:12px;color:#64748b;max-width:440px;display:flex;align-items:center;gap:10px;line-height:1.5;text-align:left}'
             . '.ds24 svg{flex-shrink:0;width:20px;height:20px;color:#94a3b8}'
@@ -329,6 +346,7 @@ class ToolSalesController
             . '<p class="lead">Dein Zugang zu <strong>' . $name . '</strong> wird automatisch freigeschaltet &mdash; das dauert nur wenige Sekunden.</p>'
             . '<div class="card"><div class="tico">&#128736;&#65039;</div><div class="tmeta"><div class="tname">' . $name . '</div>' . ($price ? '<div class="tprice">' . $price . '</div>' : '') . '</div></div>'
             . '<a href="' . $cta . '" class="cta">Jetzt zum Tool in der Community <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg></a>'
+            . $courseCtaHtml
             . '<div class="ds24"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>'
             . '<span>Die Abbuchung erfolgt durch <strong>Digistore24 GmbH</strong>. Du erh&auml;ltst die Rechnung per E-Mail.</span></div>'
             . '<div class="foot"><div class="foot-legal"><a href="/legal/impressum">Impressum</a><span class="sep">&middot;</span><a href="/legal/datenschutz">Datenschutz</a><span class="sep">&middot;</span><a href="/legal/agb">AGB</a></div><div class="foot-name">' . $cName . '</div></div>'
