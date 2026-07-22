@@ -1,5 +1,5 @@
 /**
- * glulando — Admin Courses v2.0
+ * glulando — Admin Courses v2.1
  *
  * Verwaltung von Videokursen + Bundles fuer Admins.
  * Gating: video_courses Add-On (DS24-Produkt 75457, 777€).
@@ -9,6 +9,12 @@
  * Detail-Editor: /admin/courses/{id}/edit  → admin-course-editor.js
  * Mobile-optimiert
  *
+ * v2.1 (Jul 2026): BUNDLES wie Kurse. Bundle-Karten zeigen jetzt das
+ *                  Auto-Cover (Collage aus den Kurs-Covern, serverseitig via
+ *                  BundleThumbnailService generiert) + ein Live/Entwurf-Badge
+ *                  und einen Veroeffentlichen/Entwurf-Toggle (active). Im Modal:
+ *                  Hinweis auf das automatische Cover + optionales Feld fuer ein
+ *                  eigenes Cover-Bild + Status-Auswahl beim Bearbeiten.
  * v2.0 (Jul 2026): + Sternchen-Hinweis "Unbegrenzt viele Videokurse*" im Neu-Kurs-Modal
  *                  mit Verweis auf die Fair-Use-Regelung in den AGB (/legal/agb).
  * v1.9 (Jun 2026): + Kategorien. Kurse koennen einer frei waehlbaren Kategorie
@@ -139,6 +145,18 @@ Router.add('/admin/courses', async function PageAdminCourses(_, el) {
             Toast.success('Gelöscht');
             render();
         });
+        // v2.1: Live/Entwurf-Toggle fuer Bundles (active)
+        el.querySelectorAll('.b-pub').forEach(b => b.onclick = async e => {
+            const id = parseInt(e.currentTarget.dataset.id);
+            const bundle = bundles.find(x => x.id === id);
+            if (!bundle) return;
+            const next = (parseInt(bundle.active, 10) || 0) === 1 ? 0 : 1;
+            const btn = e.currentTarget;
+            btn.disabled = true;
+            const res = await API.patch(`/admin/courses/bundles/${id}`, { active: next });
+            if (res) { Toast.success(next ? 'Veröffentlicht' : 'Auf Entwurf gesetzt'); render(); }
+            else btn.disabled = false;
+        });
     };
 
     // v1.9: Kurse nach Kategorie gruppiert rendern. Kurse ohne Kategorie zuletzt.
@@ -215,20 +233,30 @@ Router.add('/admin/courses', async function PageAdminCourses(_, el) {
         </div>`;
     }
 
+    // v2.1: Bundle-Karte mit Auto-Cover, Live/Entwurf-Badge + Publish-Toggle.
     function renderBundleCard(b, allCourses) {
         const courseList = JSON.parse(b.courses || '[]') || [];
         const titles = courseList.map(id => allCourses.find(c => c.id === id)?.title || '?').slice(0, 3);
-        return `<div class="card">
+        const isLive = (parseInt(b.active, 10) || 0) === 1;
+        const statusBadge = isLive
+            ? '<span style="background:var(--success);color:#fff;padding:2px 8px;border-radius:10px;font-size:11px">● Live</span>'
+            : '<span style="background:var(--bg-secondary);padding:2px 8px;border-radius:10px;font-size:11px">Entwurf</span>';
+        const thumb = b.thumbnail_url
+            ? `<img src="${H.esc(b.thumbnail_url)}" alt="" style="width:100%;height:140px;object-fit:cover;background:#f8fafc;border-radius:8px 8px 0 0;display:block">`
+            : `<div style="width:100%;height:140px;background:linear-gradient(135deg,#f59e0b,#8b5cf6);border-radius:8px 8px 0 0;display:flex;align-items:center;justify-content:center;font-size:32px">📦</div>`;
+        return `<div class="card" style="overflow:hidden">
+            ${thumb}
             <div class="card-body" style="padding:14px">
                 <div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:6px;flex-wrap:wrap">
-                    <strong style="font-size:14px">📦 ${H.esc(b.name)}</strong>
-                    <span style="font-weight:600">${formatPrice(b.bundle_price)}</span>
+                    <strong style="font-size:14px">📦 ${H.esc(b.title || b.name || '')}</strong>
+                    <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap">${statusBadge}<span style="font-weight:600">${formatPrice(b.price || b.bundle_price)}</span></div>
                 </div>
                 <div style="font-size:12px;color:var(--text-muted);margin-bottom:10px">
                     ${courseList.length} Kurse${titles.length ? ': ' + titles.map(H.esc).join(', ') + (courseList.length > 3 ? '…' : '') : ''}
                 </div>
-                <div style="display:flex;gap:4px">
-                    <button class="btn btn-ghost b-edit" data-id="${b.id}" style="flex:1;padding:6px 8px;font-size:12px" title="Bundle bearbeiten">✏️ Bearbeiten</button>
+                <div style="display:flex;gap:4px;flex-wrap:wrap">
+                    <button class="btn ${isLive ? 'btn-ghost' : 'btn-primary'} b-pub" data-id="${b.id}" style="flex:1;min-width:110px;padding:6px 8px;font-size:12px" title="${isLive ? 'Auf Entwurf setzen' : 'Veröffentlichen'}">${isLive ? '👁️ Entwurf' : '🚀 Live'}</button>
+                    <button class="btn btn-ghost b-edit" data-id="${b.id}" style="padding:6px 8px;font-size:12px" title="Bundle bearbeiten">✏️</button>
                     <button class="btn btn-ghost b-del" data-id="${b.id}" style="padding:6px 8px;font-size:12px" title="Bundle löschen">🗑️</button>
                 </div>
             </div>
@@ -367,6 +395,11 @@ Router.add('/admin/courses', async function PageAdminCourses(_, el) {
                     </label>`).join('')}
                 </div>
             </div>
+            <div class="form-group">
+                <label class="form-label">🖼️ Cover-Bild <span class="text-xs text-muted">(optional)</span></label>
+                <input class="form-input" id="bm-thumb" value="${H.esc(item?.thumbnail_url || '')}" placeholder="https://... (leer = automatisch aus Kurs-Covern)" maxlength="500">
+                <p class="text-xs text-muted" style="margin:6px 0 0">Leer lassen → das Cover wird automatisch aus den Bildern der gewählten Kurse erstellt.</p>
+            </div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
                 <div class="form-group"><label class="form-label">Bundle-Preis (€) *</label>
                     <input class="form-input" type="number" step="0.01" min="0" id="bm-price" value="${item?.price || item?.bundle_price || ''}" placeholder="199.00"></div>
@@ -374,6 +407,11 @@ Router.add('/admin/courses', async function PageAdminCourses(_, el) {
                     <input class="form-input" id="bm-ds24" value="${H.esc(item?.digistore_product_id || '')}" placeholder="12345"></div>
             </div>
             ${thankUrlBlock(item?.slug, item?.ds24_thankyou_url, 'bm-thank')}
+            ${isEdit ? `<div class="form-group"><label class="form-label">Status</label>
+                <select class="form-input" id="bm-status">
+                    <option value="0" ${(parseInt(item.active, 10) || 0) === 0 ? 'selected' : ''}>Entwurf</option>
+                    <option value="1" ${(parseInt(item.active, 10) || 0) === 1 ? 'selected' : ''}>Veröffentlicht</option>
+                </select></div>` : ''}
             <div style="display:flex;gap:8px;margin-top:16px;flex-wrap:wrap">
                 <button class="btn btn-primary" id="bm-save" style="flex:1;min-width:140px">💾 Speichern</button>
                 <button class="btn btn-ghost" id="bm-cancel" style="flex:1;min-width:100px">Abbrechen</button>
@@ -387,11 +425,13 @@ Router.add('/admin/courses', async function PageAdminCourses(_, el) {
             const payload = {
                 name: document.getElementById('bm-name').value.trim(),
                 description: document.getElementById('bm-desc').value.trim(),
+                thumbnail_url: document.getElementById('bm-thumb').value.trim(),
                 courses: courseIds,
                 bundle_price: parseFloat(document.getElementById('bm-price').value) || 0,
                 digistore_product_id: document.getElementById('bm-ds24').value.trim(),
                 ds24_thankyou_url: document.getElementById('bm-thank').value.trim(),
             };
+            if (isEdit) payload.active = parseInt(document.getElementById('bm-status').value, 10) || 0;
             if (!payload.name) { Toast.error('Name erforderlich'); return; }
             if (courseIds.length === 0) { Toast.error('Mindestens 1 Kurs auswählen'); return; }
             const btn = document.getElementById('bm-save');
