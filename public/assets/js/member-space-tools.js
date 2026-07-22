@@ -1,5 +1,10 @@
 /**
- * member-space-tools.js v2.0
+ * member-space-tools.js v2.1
+ * v2.1: Karten-Redesign — Kategorie-basierte Icons statt Einheits-Werkzeug,
+ *       bereinigte Titel (entfernt "Erstelle einen/ein ..."-Prompt-Praefix),
+ *       Gratis/Premium-Badge (is_paid + price_eur aus /community/tools).
+ *       Reine Render-Aenderung, Klick-Logik unveraendert
+ *       (member-tool-paywall-patch.js greift weiter per .wast-card).
  * v2.0: + Direkte Tool↔Space-Zuordnung (generated_tools.space_id).
  *       - Legacy: space_type=resources + Slug "tools-{cat}" → Grid sofort
  *         (Kategorie + zugeordnete Tools, Backend OR-Filter).
@@ -36,6 +41,34 @@ function buildQuery(s) {
   var q = 'space_id=' + encodeURIComponent(s.id || 0);
   if (isLegacyToolSpace(s)) q += '&category=' + encodeURIComponent(categoryFromSlug(s.slug));
   return q;
+}
+
+// v2.1: Passendes Emoji anhand Titel/Beschreibung/Kategorie
+function toolIcon(t) {
+  var h = ((t.title || '') + ' ' + (t.description || '') + ' ' + (t.category || '')).toLowerCase();
+  if (/rechner|kalkul|calc|makro|kalorien|bmi/.test(h)) return '\uD83E\uDDEE'; // 🧮
+  if (/tracker|track|protokoll|log|tagebuch/.test(h)) return '\uD83D\uDCCA'; // 📊
+  if (/quiz|test|frage/.test(h)) return '\u2753'; // ❓
+  if (/generat|ideen|vorschlag|erstell/.test(h)) return '\u2728'; // ✨
+  if (/planer|plan|kalender|woche|tages/.test(h)) return '\uD83D\uDDD3\uFE0F'; // 🗓️
+  if (/check|pruef|analyse|scan/.test(h)) return '\u2705'; // ✅
+  if (/dashboard|fortschritt|ueberblick|übersicht/.test(h)) return '\uD83D\uDCC8'; // 📈
+  if (/rezept|essen|mahlzeit|snack|lebensmittel/.test(h)) return '\uD83E\uDD57'; // 🥗
+  if (/wasser|trink|hydrat/.test(h)) return '\uD83D\uDCA7'; // 💧
+  return '\uD83D\uDEE0\uFE0F'; // 🛠️ Fallback
+}
+
+// v2.1: Prompt-Praefixe abschneiden fuer lesbare Titel
+function cleanTitle(t) {
+  var s = (t || '').trim();
+  s = s.replace(/^erstelle\s+(einen|eine|ein)\s+/i, '');
+  s = s.replace(/^(baue|mache|generiere|bau)\s+(mir\s+)?(einen|eine|ein)\s+/i, '');
+  s = s.replace(/^(ein\s+)?tool\s+f(ü|ue)r\s+/i, '');
+  if (s.length) s = s.charAt(0).toUpperCase() + s.slice(1);
+  // Bei "Rechner. Nutzer traegt ..." nur bis zum ersten Satzende
+  var dot = s.indexOf('. ');
+  if (dot > 12) s = s.slice(0, dot);
+  return s.substring(0, 60);
 }
 
 function waitHook() {
@@ -108,19 +141,27 @@ function renderGrid(tools, col) {
     return;
   }
   grid.innerHTML = tools.map(function (t) {
-    var title = esc((t.title || 'Tool').substring(0, 60));
-    var desc = esc((t.description || '').substring(0, 70));
-    return '<div class="wast-card" data-id="' + t.id + '" style="background:#fff;border:1px solid #e5e7eb;border-radius:14px;padding:14px;cursor:pointer;transition:box-shadow .2s,transform .2s;min-height:120px;display:flex;flex-direction:column;gap:6px">' +
-      '<div style="width:42px;height:42px;border-radius:11px;background:' + col + '18;display:flex;align-items:center;justify-content:center;font-size:22px">\uD83D\uDEE0\uFE0F</div>' +
-      '<div style="font-weight:600;font-size:.9rem;line-height:1.25">' + title + '</div>' +
-      (desc ? '<div style="font-size:.75rem;color:#6b7280;line-height:1.3">' + desc + '</div>' : '') +
+    var title = esc(cleanTitle(t.title || 'Tool'));
+    var desc = esc((t.description || '').substring(0, 66));
+    var icon = toolIcon(t);
+    var paid = Number(t.is_paid) === 1;
+    var price = paid && t.price_eur ? Number(t.price_eur).toFixed(2).replace('.', ',') + '\u20AC' : '';
+    var badge = paid
+      ? '<span style="display:inline-flex;align-items:center;gap:3px;font-size:.66rem;font-weight:700;color:#92400e;background:linear-gradient(135deg,#fde68a,#fcd34d);padding:2px 8px;border-radius:99px">\uD83D\uDD12 ' + (price || 'Premium') + '</span>'
+      : '<span style="font-size:.66rem;font-weight:700;color:#047857;background:#d1fae5;padding:2px 8px;border-radius:99px">Gratis</span>';
+    return '<div class="wast-card" data-id="' + t.id + '" style="position:relative;background:#fff;border:1px solid #e5e7eb;border-radius:16px;padding:14px;cursor:pointer;transition:box-shadow .2s,transform .2s,border-color .2s;min-height:132px;display:flex;flex-direction:column;gap:8px">' +
+      '<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:6px">' +
+      '<div style="width:44px;height:44px;border-radius:12px;background:' + col + '18;display:flex;align-items:center;justify-content:center;font-size:23px;flex-shrink:0">' + icon + '</div>' +
+      badge + '</div>' +
+      '<div style="font-weight:600;font-size:.9rem;line-height:1.25;color:#111827">' + title + '</div>' +
+      (desc ? '<div style="font-size:.74rem;color:#6b7280;line-height:1.35;margin-top:auto">' + desc + '</div>' : '') +
       '</div>';
   }).join('');
 
   grid.querySelectorAll('.wast-card').forEach(function (card) {
     card.addEventListener('click', function () { openToolOverlay(card.dataset.id); });
-    card.addEventListener('mouseover', function () { card.style.boxShadow = '0 4px 14px rgba(0,0,0,.10)'; card.style.transform = 'translateY(-2px)'; });
-    card.addEventListener('mouseout', function () { card.style.boxShadow = 'none'; card.style.transform = 'none'; });
+    card.addEventListener('mouseover', function () { card.style.boxShadow = '0 6px 18px rgba(0,0,0,.10)'; card.style.transform = 'translateY(-2px)'; card.style.borderColor = col; });
+    card.addEventListener('mouseout', function () { card.style.boxShadow = 'none'; card.style.transform = 'none'; card.style.borderColor = '#e5e7eb'; });
   });
 }
 
