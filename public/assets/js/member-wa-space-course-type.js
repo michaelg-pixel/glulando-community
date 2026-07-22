@@ -1,5 +1,5 @@
 /**
- * member-wa-space-course-type.js v1.5
+ * member-wa-space-course-type.js v1.6
  *
  * Hooks in WaContent.open NACH member-wa-space-feed.js.
  * Wenn ein Space vom Typ "course" geöffnet wird → rendert
@@ -11,17 +11,15 @@
  * Klick auf Bundle:
  *   - Router.go('/bundles/{slug}')                     (Bundle-Detail existiert)
  *
- * v1.5 Fix: BUNDLES werden jetzt angezeigt. Bisher rendert der Kurs-Space nur
- *   r.courses -> im Space angelegte Bundles (active=1) waren unsichtbar,
- *   obwohl /courses (member-courses.js) sie im Bundle-Tab zeigt. Neu: dritter
- *   Tab "📦 Bundles" + Bundle-Cards. Nutzt vorhandenes API-Feld r.bundles.
- * v1.4 Fix: Punkte-Kurse (points_unlock_cost > 0) zeigen "⭐ N Punkte" + lila
- *   PUNKTE-Badge statt irrefuehrendem "KOSTENLOS". isFree schliesst Punkte-Kurse
- *   aus. Behebt, dass Punkte-Kurse im Kurs-Space als gratis erschienen.
- * v1.3 Fixes:
- *   - Kostenlos-Badge auch bei zugänglichen freien Kursen (neben MEIN KURS)
- *   - Zurück-Pfeil führt zur Spaces-Übersicht (WaDash.switchSection 'channels')
- * v1.2: Kostenlos-Badge bei freien Kursen; Thumb-Hintergrund transparent
+ * v1.6: Bundle-Tab IMMER sichtbar (auch bei 0). Zeigt "(0)" wenn keine Bundles
+ *   ankommen -> macht sofort erkennbar, ob der Space-Kontext die richtige
+ *   webapp_id nutzt. Zusaetzlich: /courses wird jetzt mit ?webapp_id={space}
+ *   aufgerufen, damit Kurse UND Bundles garantiert aus DER Community des
+ *   geoeffneten Kurs-Space kommen (behebt Bundle-Fehlen nach Context-Switch).
+ * v1.5: BUNDLES werden angezeigt (Tab + Cards). Nutzt API-Feld r.bundles.
+ * v1.4: Punkte-Kurse zeigen "⭐ N Punkte" + lila PUNKTE-Badge statt "KOSTENLOS".
+ * v1.3: Kostenlos-Badge auch bei freien Kursen; Zurück -> Spaces-Übersicht.
+ * v1.2: Kostenlos-Badge; Thumb-Hintergrund transparent
  * v1.1: Header Icons[]-Lookup; 16:9 contain (kein Crop)
  *
  * Nutzt vorhandene API /courses und vorhandene Routes aus member-courses.js
@@ -46,9 +44,7 @@ function waitAndPatch() {
 waitAndPatch();
 
 function goBackToSpaces() {
-    // Mobile: Content-Panel ausblenden (zurück zur Liste)
     document.getElementById('wa-shell')?.classList.remove('wa-show-ct');
-    // Zur Spaces-Übersicht wechseln, falls verfügbar
     try {
         if (typeof WaDash !== 'undefined' && WaDash.switchSection) {
             WaDash.switchSection('channels');
@@ -64,9 +60,12 @@ function headIcon(s) {
     if (s.icon && typeof Icons !== 'undefined' && Icons[s.icon]) {
         return '<span class="icon" style="width:22px;height:22px;display:inline-flex;color:' + col + '">' + Icons[s.icon] + '</span>';
     }
-    // Emoji oder Fallback
     return s.icon || '\uD83C\uDF93';
 }
+
+// v1.6: webapp_id des geoeffneten Space -> an /courses mitgeben, damit Kurse
+// und Bundles aus DER Community des Space kommen (nicht der zuletzt aktiven).
+var _spaceWid = null;
 
 function openCourseSpace(item) {
     try { window.GLEventUI && window.GLEventUI.onSpaceOpen && window.GLEventUI.onSpaceOpen(item); } catch (e) {}
@@ -76,6 +75,9 @@ function openCourseSpace(item) {
     if (w) w.style.display = 'none';
 
     var s = item.raw || {};
+    // Space-webapp_id robust aus mehreren moeglichen Feldern lesen.
+    _spaceWid = s.webapp_id || s.webappId || s.wid || null;
+
     var col = s.color || '#6366F1';
     var avH = headIcon(s);
 
@@ -104,7 +106,10 @@ var _bundles = [];
 
 async function loadCourses() {
     try {
-        var r = await API.get('/courses');
+        // v1.6: webapp_id des Space anhaengen (falls bekannt), sonst normaler Call.
+        var url = '/courses';
+        if (_spaceWid) url += '?webapp_id=' + encodeURIComponent(_spaceWid);
+        var r = await API.get(url);
         _courses = r?.courses || [];
         _bundles = r?.bundles || [];
         draw();
@@ -121,7 +126,6 @@ function draw() {
 
     var mine = _courses.filter(function (c) { return c.has_access; });
 
-    // v1.5: Liste je nach Tab. Bundles-Tab -> Bundle-Cards.
     var list;
     if (_filter === 'mine') list = mine;
     else if (_filter === 'bundles') list = _bundles;
@@ -135,9 +139,9 @@ function draw() {
             label + ' <span style="opacity:.75">(' + n + ')</span></button>';
     };
 
-    // v1.5: Bundles-Tab nur zeigen, wenn Bundles existieren.
+    // v1.6: Bundle-Tab IMMER zeigen (auch bei 0) -> Diagnose + bessere UX.
     tabs.innerHTML = btn('all', 'Alle', _courses.length) + btn('mine', 'Meine', mine.length) +
-        (_bundles.length ? btn('bundles', '\uD83D\uDCE6 Bundles', _bundles.length) : '');
+        btn('bundles', '\uD83D\uDCE6 Bundles', _bundles.length);
 
     if (!list.length) {
         var emptyIsBundle = _filter === 'bundles';
@@ -173,7 +177,6 @@ function draw() {
         });
     });
 
-    // v1.5: Bundle-Klick -> Bundle-Detailseite.
     grid.querySelectorAll('.cs-bundle').forEach(function (el) {
         el.addEventListener('click', function () {
             var slug = el.dataset.slug;
@@ -198,15 +201,12 @@ function card(c) {
     var pct = parseInt(c.progress_pct || 0, 10);
     var price = parseFloat(c.price) || 0;
     var pointsCost = parseInt(c.points_unlock_cost, 10) || 0;
-    // v1.4: Punkte-Kurs ist NICHT gratis.
     var isFree = price <= 0 && pointsCost <= 0;
-    // 16:9 Cover, ganzes Bild sichtbar (kein Crop), transparenter Hintergrund.
     var thumb = c.thumbnail_url
         ? '<div style="width:100%;aspect-ratio:16/9;background:transparent;display:flex;align-items:center;justify-content:center;overflow:hidden">' +
             '<img src="' + H.esc(c.thumbnail_url) + '" loading="lazy" style="width:100%;height:100%;object-fit:contain;display:block">' +
           '</div>'
         : '<div style="width:100%;aspect-ratio:16/9;background:linear-gradient(135deg,#00a884,#0ea5e9);display:flex;align-items:center;justify-content:center;font-size:34px">🎓</div>';
-    // Badges: MEIN KURS (oben links) + KOSTENLOS/PUNKTE (oben rechts) ggf. beide
     var badges = '';
     if (c.has_access) {
         badges += '<span style="position:absolute;top:8px;left:8px;background:#00a884;color:#fff;padding:3px 8px;border-radius:10px;font-size:10px;font-weight:600">✓ MEIN KURS</span>';
