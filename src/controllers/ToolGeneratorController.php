@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — Tool Generator Controller v2.3
+ * glulando.de — Tool Generator Controller v2.4
+ * v2.4: + KURS-BANNER — Ist dem Tool ein Videokurs zugeordnet
+ *       (linked_course_id), wird beim Ausliefern ein dezenter "Dein Kurs zum
+ *       Tool"-Banner mit Deep-Link zur Kurs-Lernseite injiziert
+ *       (https://{subdomain}.glulando.de/courses/{slug}/learn). So kommt der
+ *       Member direkt aus dem Tool in den Kurs — ohne Umweg ueber den Space.
+ *       Kauf-Auto-Freischaltung des Kurses erfolgt in ToolSalesController v1.2.
  * v2.3: WERT-UPGRADE — Tools liefern jetzt substanziellen, verkaufbaren
  *       Output (Orderbump-tauglich, ~9€ Wert): nicht nur eine Zahl, sondern
  *       eine ergebnisorientierte Auswertung mit erklaertem Score, einem
@@ -72,9 +78,11 @@ class ToolGeneratorController
 
         $tool = $this->db->queryOne(
             "SELECT gt.html_content, gt.status, gt.is_paid, gt.price_eur, gt.title,
-                    w.primary_color
+                    w.primary_color, w.subdomain,
+                    c.slug AS course_slug, c.title AS course_title, c.status AS course_status
              FROM generated_tools gt
              JOIN webapps w ON w.id = gt.webapp_id
+             LEFT JOIN courses c ON c.id = gt.linked_course_id
              WHERE gt.id = ? AND gt.status = 'active'",
             [$id]
         );
@@ -100,7 +108,18 @@ class ToolGeneratorController
         header('Content-Type: text/html; charset=utf-8');
         header('X-Frame-Options: ALLOWALL');
         header('Cache-Control: private, max-age=60');
-        echo $this->injectTheme((string)$tool->html_content, (string)($tool->primary_color ?: '#6366f1'));
+        $out = $this->injectTheme((string)$tool->html_content, (string)($tool->primary_color ?: '#6366f1'));
+        // v2.4: Kurs-Banner injizieren, wenn ein aktiver Kurs zugeordnet ist.
+        if (!empty($tool->course_slug) && ($tool->course_status ?? '') === 'published') {
+            $out = $this->injectCourseBanner(
+                $out,
+                (string)$tool->course_slug,
+                (string)($tool->course_title ?: 'Zum Kurs'),
+                (string)($tool->subdomain ?: 'app'),
+                (string)($tool->primary_color ?: '#6366f1')
+            );
+        }
+        echo $out;
         exit;
     }
 
@@ -160,6 +179,41 @@ class ToolGeneratorController
             . '</style>';
 
         return substr($html, 0, $pos) . $css . substr($html, $pos);
+    }
+
+    /**
+     * v2.4: Dezenten, fixierten "Dein Kurs zum Tool"-Banner vor </body>
+     * injizieren. Deep-Link fuehrt direkt zur Kurs-Lernseite. Mobile-first,
+     * eigene gl-*-Klassen (kein Konflikt mit Tool-HTML), schliessbar.
+     * Wird nur aufgerufen, wenn ein aktiver Kurs zugeordnet ist.
+     */
+    private function injectCourseBanner(string $html, string $slug, string $courseTitle, string $subdomain, string $primary): string
+    {
+        $pos = strripos($html, '</body>');
+        if ($pos === false) return $html;
+
+        $p = preg_match('/^#[0-9a-f]{6}$/i', $primary) ? $primary : '#6366f1';
+        $url = 'https://' . rawurlencode($subdomain) . '.glulando.de/courses/' . rawurlencode($slug) . '/learn';
+        $title = htmlspecialchars(mb_substr($courseTitle, 0, 60), ENT_QUOTES, 'UTF-8');
+        $href = htmlspecialchars($url, ENT_QUOTES, 'UTF-8');
+
+        $banner = '<div id="gl-course-banner" style="position:fixed;left:0;right:0;bottom:0;z-index:2147483000;'
+            . 'display:flex;align-items:center;gap:12px;max-width:560px;margin:0 auto 12px;padding:12px 14px;'
+            . 'background:#0f172a;border:1px solid ' . $p . ';border-radius:16px;'
+            . 'box-shadow:0 8px 30px rgba(15,23,42,.35);font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,sans-serif;'
+            . 'left:12px;right:12px;">'
+            . '<div style="font-size:22px;line-height:1;flex-shrink:0">&#127891;</div>'
+            . '<div style="flex:1;min-width:0;color:#e2e8f0">'
+            . '<div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;color:' . $p . ';margin-bottom:2px">Dein Kurs zum Tool</div>'
+            . '<div style="font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' . $title . '</div>'
+            . '</div>'
+            . '<a href="' . $href . '" style="flex-shrink:0;background:' . $p . ';color:#fff;text-decoration:none;'
+            . 'font-size:13px;font-weight:700;padding:10px 16px;border-radius:10px;min-height:44px;display:inline-flex;align-items:center;">Ansehen &rarr;</a>'
+            . '<button onclick="var b=document.getElementById(\'gl-course-banner\');if(b)b.remove();" aria-label="Schliessen" '
+            . 'style="flex-shrink:0;background:transparent;border:none;color:#64748b;font-size:20px;line-height:1;cursor:pointer;padding:4px 6px;box-shadow:none;min-height:auto">&times;</button>'
+            . '</div>';
+
+        return substr($html, 0, $pos) . $banner . substr($html, $pos);
     }
 
     /** v1.9: Paywall-Seite fuer kostenpflichtige Tools ohne gueltigen Token. */
