@@ -1,5 +1,12 @@
 /**
- * glulando — Member Course Player v3.9
+ * glulando — Member Course Player v4.0
+ *
+ * v4.0: + Tool-Karte "Dein Tool zum Kurs". Wenn das Backend (getPlayer v2.4)
+ *       ein zugeordnetes Tool mitliefert (res.tool = {id,title,url}), wird ganz
+ *       oben im Hauptbereich eine prominente Karte mit direktem Link zum Tool
+ *       angezeigt (oeffnet in neuem Tab). So findet der Member sein
+ *       freigeschaltetes Tool direkt im Kurs — ohne Umweg ueber den Space.
+ *       Additiv, fail-safe (kein Tool -> keine Karte).
  *
  * v3.9: + CTA-Buttons pro Lektion. Wenn eine Lektion `buttons` ([{label,url}])
  *       hat, werden sie unter der Lektions-Beschreibung als anklickbare
@@ -111,6 +118,7 @@ async function PageCoursePlayer(params, el) {
 
     const course = res.course;
     const modules = res.modules || [];
+    const tool = res.tool || null; // v4.0: zugeordnetes Tool (kann null sein)
     let autoplay = localStorage.getItem(AUTOPLAY_KEY) === '1';
     try { Layout.setTitle(course.title); } catch (e) {}
 
@@ -214,6 +222,26 @@ async function PageCoursePlayer(params, el) {
         return '<div style="' + wrap + '"><video controls playsinline ' + (autoplay ? 'autoplay' : '') + ' style="position:absolute;inset:0;width:100%;height:100%;display:block;object-fit:cover"><source src="' + escape(url) + '"></video></div>';
     }
 
+    /* v4.0: Tool-Karte "Dein Tool zum Kurs". Nur wenn das Backend ein Tool mit
+       gueltiger interner URL (/tool/...) geliefert hat. Oeffnet in neuem Tab. */
+    function renderToolCard() {
+        if (!tool || !tool.url || !tool.title) return '';
+        if (!/^\/tool\//.test(String(tool.url))) return '';
+        const title = escape(tool.title);
+        const href = escape(tool.url);
+        return '<a href="' + href + '" target="_blank" rel="noopener noreferrer" '
+            + 'style="display:flex;align-items:center;gap:14px;padding:16px 18px;margin-bottom:16px;text-decoration:none;'
+            + 'background:linear-gradient(135deg,#0f172a,#1e1b4b);border:1px solid ' + C.accent + ';border-radius:14px;'
+            + 'box-shadow:0 6px 20px rgba(99,102,241,.25)">'
+            + '<div style="font-size:26px;line-height:1;flex-shrink:0">🛠️</div>'
+            + '<div style="flex:1;min-width:0">'
+                + '<div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:#a5b4fc;margin-bottom:3px">Dein Tool zum Kurs</div>'
+                + '<div style="font-size:15px;font-weight:700;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + title + '</div>'
+            + '</div>'
+            + '<div style="flex-shrink:0;background:' + C.accent + ';color:#fff;font-size:13px;font-weight:700;padding:10px 16px;border-radius:10px">Öffnen →</div>'
+            + '</a>';
+    }
+
     /* v3.9: CTA-Buttons einer Lektion rendern. Erwartet ein Array von
        {label,url}. Nur http(s)-Links werden angezeigt (fail-safe). */
     function renderLessonButtons(buttons) {
@@ -302,7 +330,7 @@ async function PageCoursePlayer(params, el) {
     }
 
     function renderMain() {
-        if (!active) return '<div style="background:' + C.card + ';color:' + C.text + ';border-radius:12px;padding:60px 20px;text-align:center"><h3 style="margin:0 0 6px">Keine Lektion verfügbar</h3><p style="color:' + C.muted + ';margin:0">Module noch nicht freigeschaltet.</p></div>';
+        if (!active) return renderToolCard() + '<div style="background:' + C.card + ';color:' + C.text + ';border-radius:12px;padding:60px 20px;text-align:center"><h3 style="margin:0 0 6px">Keine Lektion verfügbar</h3><p style="color:' + C.muted + ';margin:0">Module noch nicht freigeschaltet.</p></div>';
         const l = active.lesson;
         const mod = active.module;
         const prev = prevLesson();
@@ -313,6 +341,7 @@ async function PageCoursePlayer(params, el) {
         const hasQuiz = !!l.quiz_id;
 
         return ''
+            + renderToolCard() /* v4.0: Tool-Karte ganz oben */
             + renderVideo(l.video_url)
             + '<div style="background:' + C.card + ';color:' + C.text + ';border-radius:12px;padding:20px;margin-top:16px;border:1px solid ' + C.border + '">'
                 + '<div style="font-size:11px;color:' + C.muted + ';text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px;font-weight:600">' + escape(mod.title) + '</div>'
