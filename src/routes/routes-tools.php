@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando — Tool Generator Routes v1.5
+ * glulando — Tool Generator Routes v1.6
+ * v1.6: + Public POST /api/v1/tool/{id}/ai (ToolAiController::ask, keine
+ *       AuthMiddleware — Token-gated via ?k=/X-Tool-Key). Live-KI nur fuer
+ *       bezahlte ki_powered Tools. Laeuft ueber den generischen /api/-
+ *       Dispatch in public/index.php (kein Extra-Dispatch-Block noetig).
+ *       Singular /tool/ kollidiert nicht mit den /tools/-Routen.
  * v1.5: + Public GET /danke/tool/{id} (DS24 Thank-You-Seite, ohne Auth —
  *       Dispatch-Block in public/index.php v3.46)
  * v1.4: + Tool-Verkauf via DS24 (ToolSalesController):
@@ -13,6 +18,7 @@
 
 use Glulando\Controllers\ToolGeneratorController;
 use Glulando\Controllers\ToolSalesController;
+use Glulando\Controllers\ToolAiController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -20,6 +26,9 @@ return function ($router) {
 
     // Public: DS24 Thank-You-Seite nach Tool-Kauf (v1.5, keine Middleware)
     $router->get('/danke/tool/{id}', [ToolSalesController::class, 'thankYou']);
+
+    // Public: Live-KI im bezahlten Tool (v1.6, keine Middleware — Token-gated)
+    $router->post('/api/v1/tool/{id}/ai', [ToolAiController::class, 'ask']);
 
     // Admin Tool Generator
     $router->group('/api/v1/admin', function ($r) {
