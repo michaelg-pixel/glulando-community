@@ -1,7 +1,9 @@
 /**
- * member-post-boost.js v1.1
+ * member-post-boost.js v1.2
  * Post-Boost UI: zeigt Button im eigenen Post + goldenes Highlight bei aktiven Boosts.
  *
+ * v1.2 (2026-07-22): Nach erfolgreichem Boost 'gulu:points-changed' feuern, damit
+ *      das Punkte-/Budget-Widget sofort aktualisiert wird (vorher erst nach Refresh).
  * v1.1 (2026-05-26): Boot-Race-Fix - clearInterval erst NACH erfolgreichem init().
  *      Vorher: clearInterval feuerte sobald State.user existierte, init() brach
  *      aber bei noch fehlender role ab -> Badge blieb weg bis manuellem Refresh.
@@ -122,6 +124,8 @@ function showConfirm(postId, postEl){
                 boostedCache[postId] = res.boost_until || new Date(Date.now()+24*3600*1000).toISOString();
                 applyHighlights();
                 if(postEl) postEl.querySelectorAll('.m-pb-btn').forEach(function(b){ b.remove(); });
+                // v1.2: Punkte-/Budget-Widget sofort aktualisieren (Voucher-Konsum ggf. mit Punktabzug)
+                try{ window.dispatchEvent(new CustomEvent('gulu:points-changed')); } catch(e){}
                 setTimeout(function(){ refreshVoucher(true); }, 500);
             }
         } catch(e){
