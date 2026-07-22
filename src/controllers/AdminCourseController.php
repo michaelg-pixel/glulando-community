@@ -1,6 +1,15 @@
 <?php
 /**
- * glulando.de — Admin Course Controller v1.11
+ * glulando.de — Admin Course Controller v1.12
+ * v1.12: BUNDLES bekommen ein Auto-Thumbnail (Collage aus den Kurs-Covern der
+ *       enthaltenen Kurse, BundleThumbnailService). createBundle() generiert es
+ *       automatisch, wenn kein thumbnail_url uebergeben wurde. updateBundle()
+ *       regeneriert es, wenn sich die Kursauswahl aendert UND kein manuelles
+ *       Cover gesetzt ist. thumbnail_url ist ueberschreibbar (manuelle URL im
+ *       Modal) und wird jetzt in listCourses (Bundle-Query) mitgeliefert, damit
+ *       die Bundle-Karten es zeigen. active (Publish-Status) wird ebenfalls
+ *       ausgeliefert, sodass Bundles wie Kurse veroeffentlicht werden koennen.
+ *       Fail-safe: schlaegt die Collage fehl, wird ohne Cover gespeichert.
  * v1.11: copyCourse() kopiert jetzt PDF-Anhaenge MIT. Bisher wurde resource_id
  *       der Lektionen auf NULL gesetzt -> nach Loeschen des Quellkurses waren
  *       die Datei-Downloads in der Kopie weg. Jetzt wird pro Lektion mit
@@ -37,7 +46,7 @@
  *       WebApp gehoeren, sonst wird der Modulwechsel ignoriert.
  * v1.5: + category (Kurse in selbst definierbare Kategorien einordnen).
  *       Wird in listCourses/courseDetail ausgeliefert + in create/update gespeichert.
- * v1.4: + points_unlock_cost (Kurs per Gamification-Punkten freischaltbar).
+ * v1.4: + points_unlock_cost (Kurs per Gamification-Punkten freischalten).
  *       0 = aus. Wird in create/update gespeichert + in listCourses/courseDetail
  *       ausgeliefert, damit der Editor das Feld vorbelegen kann.
  * v1.3: + resource_id/resource_name an Lektionen (Admin haengt PDF/Datei an Lektion).
@@ -53,6 +62,7 @@ use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\FeatureService;
 use Glulando\Services\ContentNotificationService;
+use Glulando\Services\BundleThumbnailService;
 
 class AdminCourseController
 {
@@ -103,9 +113,11 @@ class AdminCourseController
              ORDER BY sort_order ASC, created_at DESC",
             [$wid]
         );
+        // v1.12: + thumbnail_url + active (Publish-Status) fuer die Bundle-Karten.
         $bundles = $this->db->query(
-            "SELECT id, name AS title, slug, description, bundle_price AS price,
-                    digistore_product_id, ds24_thankyou_url, active AS status, courses, created_at
+            "SELECT id, name AS title, slug, description, thumbnail_url,
+                    bundle_price AS price, digistore_product_id, ds24_thankyou_url,
+                    active, active AS status, courses, created_at
              FROM course_bundles
              WHERE webapp_id = ?
              ORDER BY created_at DESC",
@@ -651,18 +663,25 @@ class AdminCourseController
         );
         if ((int)$check->n !== count($courseIds)) { Response::error('Ungueltige Kurs-IDs', 422); return; }
 
+        // v1.12: Thumbnail — manuelle URL hat Vorrang, sonst Auto-Collage aus
+        // den Kurs-Covern. Fail-safe: bleibt leer, wenn die Collage scheitert.
+        $thumb = trim((string)($in['thumbnail_url'] ?? ''));
+        if ($thumb === '') {
+            $thumb = (string)($this->autoBundleThumb($wid, $courseIds) ?? '');
+        }
+
         $slug = $this->makeSlug($wid, 'course_bundles', $in['name']);
         $id = $this->db->insert(
             "INSERT INTO course_bundles
-                (webapp_id, name, slug, description, courses, bundle_price,
+                (webapp_id, name, slug, description, thumbnail_url, courses, bundle_price,
                  digistore_product_id, ds24_thankyou_url, active)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)",
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
             [$wid, trim($in['name']), $slug, trim((string)($in['description'] ?? '')),
-             json_encode($courseIds), (float)($in['bundle_price'] ?? 0),
+             ($thumb ?: null), json_encode($courseIds), (float)($in['bundle_price'] ?? 0),
              trim((string)($in['digistore_product_id'] ?? '')),
              trim((string)($in['ds24_thankyou_url'] ?? ''))]
         );
-        Response::success(['id' => $id, 'slug' => $slug], 'Bundle angelegt', 201);
+        Response::success(['id' => $id, 'slug' => $slug, 'thumbnail_url' => ($thumb ?: null)], 'Bundle angelegt', 201);
     }
 
     public function updateBundle(array $params): void
@@ -670,18 +689,22 @@ class AdminCourseController
         $this->requireFeature();
         $wid = $this->wid();
         $id  = (int)($params['id'] ?? 0);
-        $row = $this->db->queryOne("SELECT id FROM course_bundles WHERE id = ? AND webapp_id = ?", [$id, $wid]);
+        $row = $this->db->queryOne("SELECT id, courses, thumbnail_url FROM course_bundles WHERE id = ? AND webapp_id = ?", [$id, $wid]);
         if (!$row) { Response::error('Bundle nicht gefunden', 404); return; }
 
         $in = $this->json();
-        $allowed = ['name','description','courses','bundle_price','digistore_product_id','ds24_thankyou_url','active'];
+        // v1.12: + thumbnail_url (manuell ueberschreibbar) + active (Publish-Toggle).
+        $allowed = ['name','description','thumbnail_url','courses','bundle_price','digistore_product_id','ds24_thankyou_url','active'];
         $set = []; $vals = [];
+        $coursesChanged = false;
+        $manualThumb    = false;
         foreach ($allowed as $k) {
             if (!array_key_exists($k, $in)) continue;
             $v = $in[$k];
-            if ($k === 'courses') $v = json_encode(array_map('intval', (array)$v));
+            if ($k === 'courses') { $v = json_encode(array_map('intval', (array)$v)); $coursesChanged = true; }
             elseif ($k === 'bundle_price') $v = (float)$v;
             elseif ($k === 'active') $v = (int)(bool)$v;
+            elseif ($k === 'thumbnail_url') { $v = trim((string)$v); if ($v !== '') $manualThumb = true; else $v = null; }
             else $v = trim((string)$v);
             $set[] = "$k = ?";
             $vals[] = $v;
@@ -689,6 +712,22 @@ class AdminCourseController
         if (!$set) { Response::error('Keine Aenderungen', 422); return; }
         $vals[] = $id;
         $this->db->execute("UPDATE course_bundles SET " . implode(', ', $set) . " WHERE id = ?", $vals);
+
+        // v1.12: Cover regenerieren, wenn sich die Kursauswahl geaendert hat UND
+        // kein manuelles Cover mitgeschickt wurde UND bisher keins existiert
+        // (oder das alte ein Auto-Cover war). Fail-safe.
+        if ($coursesChanged && !$manualThumb) {
+            $old = trim((string)($row->thumbnail_url ?? ''));
+            $wasAuto = $old === '' || strpos($old, '/bundles/') !== false;
+            if ($wasAuto) {
+                $courseIds = array_map('intval', (array)$in['courses']);
+                $newThumb = $this->autoBundleThumb($wid, $courseIds);
+                if ($newThumb) {
+                    $this->db->execute("UPDATE course_bundles SET thumbnail_url = ? WHERE id = ?", [$newThumb, $id]);
+                }
+            }
+        }
+
         Response::success(null, 'Aktualisiert');
     }
 
@@ -699,6 +738,44 @@ class AdminCourseController
         $id  = (int)($params['id'] ?? 0);
         $this->db->execute("DELETE FROM course_bundles WHERE id = ? AND webapp_id = ?", [$id, $wid]);
         Response::success(null, 'Geloescht');
+    }
+
+    /**
+     * v1.12: Auto-Collage aus den Kurs-Thumbnails der uebergebenen Kurs-IDs.
+     * Holt bis zu 4 nicht-leere Cover (in Auswahl-Reihenfolge) und laesst den
+     * BundleThumbnailService daraus ein 16:9-Bundle-Cover bauen.
+     * Gibt die oeffentliche URL zurueck oder null (kein Cover moeglich).
+     * Fail-safe — jeder Fehler -> null (Bundle wird ohne Cover gespeichert).
+     */
+    private function autoBundleThumb(int $wid, array $courseIds): ?string
+    {
+        try {
+            $courseIds = array_values(array_filter(array_map('intval', $courseIds), fn($x) => $x > 0));
+            if (!$courseIds) return null;
+
+            $place = implode(',', array_fill(0, count($courseIds), '?'));
+            $rows = $this->db->query(
+                "SELECT id, thumbnail_url FROM courses
+                 WHERE webapp_id = ? AND id IN ($place)
+                   AND thumbnail_url IS NOT NULL AND thumbnail_url <> ''",
+                array_merge([$wid], $courseIds)
+            );
+            if (!$rows) return null;
+
+            // in Auswahl-Reihenfolge sortieren
+            $byId = [];
+            foreach ($rows as $r) { $byId[(int)$r->id] = (string)$r->thumbnail_url; }
+            $urls = [];
+            foreach ($courseIds as $cid) {
+                if (isset($byId[$cid])) $urls[] = $byId[$cid];
+            }
+            if (!$urls) return null;
+
+            return BundleThumbnailService::generate($wid, $urls);
+        } catch (\Throwable $e) {
+            error_log('[AdminCourse] autoBundleThumb: ' . $e->getMessage());
+            return null;
+        }
     }
 
     // ───────────────────────────────────────────────────────────────
