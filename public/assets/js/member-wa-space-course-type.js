@@ -1,5 +1,5 @@
 /**
- * member-wa-space-course-type.js v1.4
+ * member-wa-space-course-type.js v1.5
  *
  * Hooks in WaContent.open NACH member-wa-space-feed.js.
  * Wenn ein Space vom Typ "course" geöffnet wird → rendert
@@ -8,7 +8,13 @@
  * Klick auf Kurs:
  *   - has_access → Router.go('/courses/{slug}/learn')  (Player existiert)
  *   - sonst      → Router.go('/courses/{slug}')        (Detail/Kauf existiert)
+ * Klick auf Bundle:
+ *   - Router.go('/bundles/{slug}')                     (Bundle-Detail existiert)
  *
+ * v1.5 Fix: BUNDLES werden jetzt angezeigt. Bisher rendert der Kurs-Space nur
+ *   r.courses -> im Space angelegte Bundles (active=1) waren unsichtbar,
+ *   obwohl /courses (member-courses.js) sie im Bundle-Tab zeigt. Neu: dritter
+ *   Tab "📦 Bundles" + Bundle-Cards. Nutzt vorhandenes API-Feld r.bundles.
  * v1.4 Fix: Punkte-Kurse (points_unlock_cost > 0) zeigen "⭐ N Punkte" + lila
  *   PUNKTE-Badge statt irrefuehrendem "KOSTENLOS". isFree schliesst Punkte-Kurse
  *   aus. Behebt, dass Punkte-Kurse im Kurs-Space als gratis erschienen.
@@ -94,11 +100,13 @@ function openCourseSpace(item) {
 
 var _filter = 'all';
 var _courses = [];
+var _bundles = [];
 
 async function loadCourses() {
     try {
         var r = await API.get('/courses');
         _courses = r?.courses || [];
+        _bundles = r?.bundles || [];
         draw();
     } catch (e) {
         var g = document.getElementById('cs-grid');
@@ -112,7 +120,12 @@ function draw() {
     if (!tabs || !grid) return;
 
     var mine = _courses.filter(function (c) { return c.has_access; });
-    var list = _filter === 'mine' ? mine : _courses;
+
+    // v1.5: Liste je nach Tab. Bundles-Tab -> Bundle-Cards.
+    var list;
+    if (_filter === 'mine') list = mine;
+    else if (_filter === 'bundles') list = _bundles;
+    else list = _courses;
 
     var btn = function (key, label, n) {
         var on = _filter === key;
@@ -122,14 +135,19 @@ function draw() {
             label + ' <span style="opacity:.75">(' + n + ')</span></button>';
     };
 
-    tabs.innerHTML = btn('all', 'Alle', _courses.length) + btn('mine', 'Meine', mine.length);
+    // v1.5: Bundles-Tab nur zeigen, wenn Bundles existieren.
+    tabs.innerHTML = btn('all', 'Alle', _courses.length) + btn('mine', 'Meine', mine.length) +
+        (_bundles.length ? btn('bundles', '\uD83D\uDCE6 Bundles', _bundles.length) : '');
 
     if (!list.length) {
+        var emptyIsBundle = _filter === 'bundles';
         grid.innerHTML =
             '<div style="text-align:center;padding:40px 16px;opacity:.55">' +
-                '<div style="font-size:42px;margin-bottom:8px">🎓</div>' +
+                '<div style="font-size:42px;margin-bottom:8px">' + (emptyIsBundle ? '\uD83D\uDCE6' : '\uD83C\uDF93') + '</div>' +
                 '<div style="font-weight:600;margin-bottom:4px">' +
-                    (_filter === 'mine' ? 'Noch keine Kurse gekauft' : 'Noch keine Kurse verfügbar') +
+                    (_filter === 'mine' ? 'Noch keine Kurse gekauft'
+                     : emptyIsBundle ? 'Noch keine Bundles verfügbar'
+                     : 'Noch keine Kurse verfügbar') +
                 '</div>' +
                 '<div style="font-size:13px;opacity:.8">' +
                     (_filter === 'mine' ? 'Schau bei "Alle" vorbei.' : 'Bald verfügbar.') +
@@ -138,7 +156,7 @@ function draw() {
     } else {
         grid.innerHTML =
             '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px">' +
-                list.map(card).join('') +
+                list.map(_filter === 'bundles' ? bundleCard : card).join('') +
             '</div>';
     }
 
@@ -151,6 +169,19 @@ function draw() {
                 Router.go('/courses/' + encodeURIComponent(slug) + (hasAccess ? '/learn' : ''));
             } catch (e) {
                 location.hash = '#/courses/' + encodeURIComponent(slug) + (hasAccess ? '/learn' : '');
+            }
+        });
+    });
+
+    // v1.5: Bundle-Klick -> Bundle-Detailseite.
+    grid.querySelectorAll('.cs-bundle').forEach(function (el) {
+        el.addEventListener('click', function () {
+            var slug = el.dataset.slug;
+            if (!slug) return;
+            try {
+                Router.go('/bundles/' + encodeURIComponent(slug));
+            } catch (e) {
+                location.hash = '#/bundles/' + encodeURIComponent(slug);
             }
         });
     });
@@ -212,6 +243,42 @@ function card(c) {
             '<div style="padding:10px 12px">' +
                 '<div style="font-weight:600;font-size:14px;line-height:1.3;margin-bottom:4px">' + H.esc(c.title || '') + '</div>' +
                 (c.sales_headline ? '<div style="font-size:11px;color:#6b7280;line-height:1.4">' + H.esc(H.truncate(c.sales_headline, 60)) + '</div>' : '') +
+                foot +
+            '</div>' +
+        '</div>';
+}
+
+// v1.5: Bundle-Card. Klick -> /bundles/{slug}. Zeigt Kursanzahl + Preis.
+function bundleCard(b) {
+    var price = parseFloat(b.price) || 0;
+    var count = 0;
+    try { count = (JSON.parse(b.courses || '[]') || []).length; } catch (e) { count = 0; }
+
+    var thumb = b.thumbnail_url
+        ? '<div style="width:100%;aspect-ratio:16/9;background:transparent;display:flex;align-items:center;justify-content:center;overflow:hidden">' +
+            '<img src="' + H.esc(b.thumbnail_url) + '" loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block">' +
+          '</div>'
+        : '<div style="width:100%;aspect-ratio:16/9;background:linear-gradient(135deg,#f59e0b,#8b5cf6);display:flex;align-items:center;justify-content:center;font-size:34px">📦</div>';
+
+    var badge = '<span style="position:absolute;top:8px;left:8px;background:#f59e0b;color:#fff;padding:3px 8px;border-radius:10px;font-size:10px;font-weight:600">📦 BUNDLE</span>';
+
+    var priceStr = price > 0
+        ? '<strong style="font-size:14px">' + price.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' }) + '</strong>'
+        : '<strong style="color:#00a884;font-size:13px">Kostenlos</strong>';
+
+    var foot = '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px">' +
+        priceStr +
+        '<span style="font-size:11px;color:#6b7280">' + count + ' Kurs' + (count == 1 ? '' : 'e') + '</span>' +
+      '</div>';
+
+    return '<div class="cs-bundle" data-slug="' + H.esc(b.slug || '') +
+        '" style="background:#fff;border:1px solid #e5e7eb;border-radius:10px;overflow:hidden;cursor:pointer;position:relative;transition:transform .15s,box-shadow .15s" ' +
+        'onmouseover="this.style.transform=\'translateY(-2px)\';this.style.boxShadow=\'0 4px 12px rgba(0,0,0,.08)\'" ' +
+        'onmouseout="this.style.transform=\'\';this.style.boxShadow=\'\'">' +
+            thumb + badge +
+            '<div style="padding:10px 12px">' +
+                '<div style="font-weight:600;font-size:14px;line-height:1.3;margin-bottom:4px">' + H.esc(b.title || '') + '</div>' +
+                (b.description ? '<div style="font-size:11px;color:#6b7280;line-height:1.4">' + H.esc(H.truncate(b.description, 60)) + '</div>' : '') +
                 foot +
             '</div>' +
         '</div>';
