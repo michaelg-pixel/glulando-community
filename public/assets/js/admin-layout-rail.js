@@ -1,5 +1,10 @@
 /**
- * admin-layout-rail.js v4.4 (LITE)
+ * admin-layout-rail.js v4.5 (LITE)
+ * v4.5 22.07.2026: + NAV "Termine" (/admin/booking, Kalender-Icon) nach
+ *                  Auto-Post-Kalender. Der Termin-/Booking-Bereich (Calendly-Clone)
+ *                  war ueber sidebar-lite-patch nur im Mobile-Drawer sichtbar, im
+ *                  Desktop-Rail fehlte er komplett (eigenes NAV-Array). data-lite-v
+ *                  43 -> 44 erzwingt Rail-Rebuild. Route: admin-booking.js.
  * v4.4 20.07.2026: isA() erkennt jetzt auch die Member-Tool-Routen /diary und
  *                  /fridge-scan. Ein als Admin eingeloggter Nutzer, der diese
  *                  Tools direkt aufruft (nicht ueber die Space-Kachel), bekam
@@ -42,6 +47,8 @@ var SVG_PAL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-w
 var SVG_COMMUNITY='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>';
 var SVG_LEGAL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2L4 6v6c0 5 3.5 9.5 8 10 4.5-.5 8-5 8-10V6l-8-4z"/><path d="M9 12l2 2 4-4"/></svg>';
 var SVG_CALENDAR='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>';
+// v4.5: Termine-Icon (Kalender mit Punkt) fuer /admin/booking — visuell abgrenzbar vom Auto-Post-Kalender
+var SVG_BOOKING='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><circle cx="12" cy="15" r="1.6" fill="currentColor"/></svg>';
 var SVG_SHOP='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 3h2l2.4 12.3a2 2 0 002 1.7h9.7a2 2 0 002-1.6L23 8H6"/><circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/></svg>';
 var SVG_BELL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 00-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg>';
 var SVG_TROPHY='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 010-5H6"/><path d="M18 9h1.5a2.5 2.5 0 000-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20 17 22"/><path d="M18 2H6v7a6 6 0 0012 0V2z"/></svg>';
@@ -51,11 +58,12 @@ var SVG_FUNNEL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strok
 // v4.3: Wissensbasis-Icon (Datenbank)
 var SVG_DB='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>';
 
-// === LITE-NAV (14 Eintraege - + KI-Wissensbasis nach Videokurse) ===
+// === LITE-NAV (15 Eintraege - + Termine nach Auto-Post-Kalender) ===
 var NAV=[
  {p:'/admin/home',i:'home',l:'Home'},
  {p:'/dashboard',i:'_community',l:'Community'},
  {p:'/admin/community-calendar',i:'_calendar',l:'Auto-Post-Kalender'},
+ {p:'/admin/booking',i:'_booking',l:'Termine'},
  {p:'/admin/push',i:'_bell',l:'Push-Nachrichten'},
  {p:'/admin/courses',i:'_video',l:'Videokurse'},
  {p:'/admin/knowledge',i:'_db',l:'KI-Wissensbasis'},
@@ -74,6 +82,7 @@ function ico(k){
  if(k==='_community')return SVG_COMMUNITY;
  if(k==='_legal')return SVG_LEGAL;
  if(k==='_calendar')return SVG_CALENDAR;
+ if(k==='_booking')return SVG_BOOKING;
  if(k==='_shop')return SVG_SHOP;
  if(k==='_bell')return SVG_BELL;
  if(k==='_trophy')return SVG_TROPHY;
@@ -172,9 +181,9 @@ function injectRail(){
  if(State.user.role !== 'admin' && State.user.role !== 'superadmin') return;
  forceLight();injectCSS();
  var existing = document.getElementById('admin-rail');
- if(existing && existing.getAttribute('data-lite-v') === '43'){updateActive();return;}
+ if(existing && existing.getAttribute('data-lite-v') === '44'){updateActive();return;}
  if(existing) existing.remove();
- var rail=document.createElement('div');rail.id='admin-rail';rail.setAttribute('data-lite-v','43');
+ var rail=document.createElement('div');rail.id='admin-rail';rail.setAttribute('data-lite-v','44');
  var top='<div class="ar-top">'+NAV.map(function(n){
   return '<button class="ar-btn" data-path="'+n.p+'" title="'+n.l+'"><span class="icon">'+ico(n.i)+'</span></button>';
  }).join('')+'</div>';
@@ -233,5 +242,5 @@ var poll=setInterval(function(){
 
 window.AdminRail = { inject: injectRail, remove: removeRail, update: updateActive };
 
-console.log('[AdminRail] v4.4 LITE - isA() + /diary + /fridge-scan');
+console.log('[AdminRail] v4.5 LITE - + Termine (/admin/booking)');
 })();
