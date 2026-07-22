@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — Member Course Controller v2.4
+ * glulando.de — Member Course Controller v2.5
+ * v2.5: linkedToolForCourse() liefert das zugeordnete Tool jetzt AUCH, wenn der
+ *       Member es (noch) nicht besitzt — mit owned=false + is_paid + price_eur,
+ *       damit der Kursplayer einen Kauf-CTA (Orderbump-Upsell) anzeigen kann.
+ *       Bei Zugriff: owned=true + signierte ?k=-URL (wie bisher). Ohne Zugriff:
+ *       keine URL/kein Token, dafuer Preis-Infos fuer die Paywall. Reine
+ *       Lese-Erweiterung, fail-safe (Fehler -> tool=null).
  * v2.4: + getPlayer() liefert das dem Kurs zugeordnete Tool mit (tool: {id,
  *       title, url} | null). Findet ueber generated_tools.linked_course_id das
  *       aktive Tool des Kurses und prueft Member-Zugriff (gratis, gekauft oder
@@ -418,47 +424,55 @@ class MemberCourseController
     // ───────────────────────────────────────────────────────────────
 
     /**
-     * v2.4: Das dem Kurs zugeordnete Tool (generated_tools.linked_course_id)
-     * fuer die Player-Anzeige aufloesen. Liefert null, wenn kein aktives Tool
-     * zugeordnet ist ODER der Member keinen Zugriff hat.
+     * v2.5: Das dem Kurs zugeordnete Tool (generated_tools.linked_course_id)
+     * fuer die Player-Anzeige aufloesen.
      *
-     * Zugriff: Tool ist gratis (is_paid=0) ODER Admin-Vorschau ODER der User
-     * hat einen aktiven tool_purchases-Eintrag. Bei Zugriff wird eine signierte
-     * Tool-URL (?k= Tages-Token, HMAC via ToolSalesController) geliefert.
-     * Fail-safe: bei Fehler null.
+     * Rueckgabe (fail-safe -> null bei Fehler / kein Tool):
+     *  - Tool vorhanden + Zugriff (gratis / gekauft / Admin):
+     *      {id, title, owned:true, is_paid, price_eur, url:"/tool/{id}?k=..."}
+     *  - Tool vorhanden, aber NICHT gekauft (bezahltes Orderbump-Tool):
+     *      {id, title, owned:false, is_paid:true, price_eur, url:null}
+     *    -> der Player zeigt dann einen Kauf-CTA (DS24-Checkout via Paywall).
      *
-     * @return array{id:int,title:string,url:string}|null
+     * @return array{id:int,title:string,owned:bool,is_paid:bool,price_eur:?float,url:?string}|null
      */
     private function linkedToolForCourse(int $courseId, int $wid, int $uid, bool $isAdminPreview): ?array
     {
         if ($courseId <= 0) return null;
         try {
             $tool = $this->db->queryOne(
-                "SELECT id, title, is_paid FROM generated_tools
+                "SELECT id, title, is_paid, price_eur FROM generated_tools
                   WHERE linked_course_id = ? AND webapp_id = ? AND status = 'active'
                   ORDER BY id DESC LIMIT 1",
                 [$courseId, $wid]
             );
             if (!$tool) return null;
 
-            $toolId = (int)$tool->id;
-            $allowed = empty($tool->is_paid) || $isAdminPreview || $this->isAdmin();
+            $toolId  = (int)$tool->id;
+            $isPaid  = !empty($tool->is_paid);
+            $price   = isset($tool->price_eur) ? (float)$tool->price_eur : null;
 
-            if (!$allowed) {
+            $owned = !$isPaid || $isAdminPreview || $this->isAdmin();
+            if (!$owned) {
                 $p = $this->db->queryOne(
                     "SELECT id FROM tool_purchases
                       WHERE tool_id = ? AND user_id = ? AND status = 'active' LIMIT 1",
                     [$toolId, $uid]
                 );
-                $allowed = $p !== null;
+                $owned = $p !== null;
             }
-            if (!$allowed) return null;
 
-            $token = ToolSalesController::accessToken($toolId);
+            $url = $owned
+                ? '/tool/' . $toolId . '?k=' . ToolSalesController::accessToken($toolId)
+                : null;
+
             return [
-                'id'    => $toolId,
-                'title' => (string)$tool->title,
-                'url'   => '/tool/' . $toolId . '?k=' . $token,
+                'id'        => $toolId,
+                'title'     => (string)$tool->title,
+                'owned'     => $owned,
+                'is_paid'   => $isPaid,
+                'price_eur' => $price,
+                'url'       => $url,
             ];
         } catch (\Throwable $e) {
             error_log('[MemberCourse] linkedToolForCourse-Fehler Kurs#' . $courseId . ': ' . $e->getMessage());
