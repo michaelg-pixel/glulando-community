@@ -1,5 +1,11 @@
 /**
- * admin-tools-space-patch.js v2.0
+ * admin-tools-space-patch.js v2.1
+ * v2.1: FIX — submitCreateV2 sendete tool_type HART 'static' und ueberschrieb
+ *       damit den KI-Toggle aus dem kipreview-patch (laedt frueher). Folge:
+ *       als KI-Tool erstellte Tools wurden als 'static' gespeichert → kein
+ *       KI-Badge, keine Live-KI. Jetzt liest submitCreateV2 den gewaehlten
+ *       tool_type aus dem Radio und oeffnet bei KI-Tools direkt das Preis-Modal
+ *       (Premium-Pflicht), analog zum kipreview-patch.
  * v2.0: Echte 1:1 Tool↔Space-Zuordnung (generated_tools.space_id):
  *       - Space-Dropdown im "Neues Tool"-Modal (nur Ressourcen-Spaces)
  *       - "🏠 Space"-Button in der Tool-Vorschau → nachtraegliche Zuweisung
@@ -84,13 +90,16 @@ async function createToolSpace(cat) {
     return null;
 }
 
-/** submitCreate komplett ueberschrieben: sendet space_id mit ans Backend */
+/** submitCreate komplett ueberschrieben: sendet space_id + gewaehlten tool_type */
 async function submitCreateV2() {
     var self = AdminToolGenerator;
     var prompt = document.getElementById('tg-prompt')?.value?.trim();
     var category = document.getElementById('tg-category')?.value;
     var courseId = document.getElementById('tg-course')?.value;
     var spaceSel = document.getElementById(SEL_ID)?.value || '';
+    // v2.1: gewaehlten Tool-Typ aus dem KI-Toggle lesen (Fallback: static)
+    var typeEl = document.querySelector('input[name="tg-type"]:checked');
+    var toolType = typeEl ? typeEl.value : 'static';
     if (!prompt || prompt.length < 10) return self.toast('Bitte beschreibe dein Tool genauer.', 'error');
     var btn = document.getElementById('tg-submit-btn');
     btn.disabled = true; btn.textContent = '\u23f3 KI generiert...';
@@ -107,16 +116,21 @@ async function submitCreateV2() {
             prompt: prompt, category: category,
             linked_course_id: courseId || null,
             space_id: spaceId,
-            tool_type: 'static'
+            tool_type: toolType
         });
         if (!data || data.error) {
             self.toast(data?.message || 'Fehler bei der Generierung.', 'error');
             btn.disabled = false; btn.textContent = '\u2728 Tool generieren'; return;
         }
         self.closeModal();
-        self.showPreview(data);
+        self.showPreview({ id: data.id, html: data.html, title: data.title, tool_type: toolType });
         self.loadTools().then(function () { self.render(); });
         if (spaceId) toast('Tool ist dem Space zugeordnet \u2014 Member sehen es dort.');
+        // v2.1: KI-Tool ist Premium → direkt Preis- & DS24-ID-Modal oeffnen
+        if (toolType === 'ki_powered' && self.openPricing) {
+            toast('KI-Tool erstellt \u2013 jetzt Preis & Digistore24-ID festlegen.');
+            setTimeout(function () { self.openPricing(data.id); }, 400);
+        }
     } catch (e) {
         self.toast('Netzwerkfehler.', 'error');
         btn.disabled = false; btn.textContent = '\u2728 Tool generieren';
