@@ -5,6 +5,7 @@
  *       HTML (<title>/<h1>/meta description) abgeleitet statt aus dem rohen
  *       Prompt. Verhindert "Erstelle einen ..."-Titel im Space-Grid.
  *       Fallback: bereinigter Prompt-Kurzsatz. Kein Extra-KI-Call.
+ *       (Pricing bleibt in ToolSalesController::setPricing.)
  * v2.1: FIX Theme-Konflikt — neue WOW-Tools (v1.9-Prompt, oft dunkel)
  *       setzen jetzt per Prompt-Vorgabe class="gl-no-theme" auf <body>
  *       → Theme-Injection (v2.0, light) greift nur bei Alt-Tools.
@@ -401,52 +402,6 @@ class ToolGeneratorController
         );
 
         Response::success(null, $spaceId ? 'Mit Space verknuepft.' : 'Space-Verknuepfung entfernt.');
-    }
-
-    /**
-     * PUT /api/v1/admin/tools/generated/{id}/pricing
-     * v2.2: Tool kostenpflichtig setzen (is_paid, price_eur, digistore_product_id)
-     *       oder wieder auf gratis stellen. Nur Admin.
-     */
-    public function setPricing(array $params = []): void
-    {
-        $user   = $this->getAuthUser();
-        $webapp = $this->getWebApp($user);
-        $role   = $this->detectRole($user);
-        $id     = (int)($params['id'] ?? 0);
-        $input  = $this->getJsonInput();
-
-        if ($role !== 'admin') { Response::error('Kein Zugriff.', 403); return; }
-
-        $tool = $this->db->queryOne(
-            "SELECT id FROM generated_tools WHERE id = ? AND webapp_id = ?",
-            [$id, $webapp->id]
-        );
-        if (!$tool) { Response::error('Tool nicht gefunden.', 404); return; }
-
-        $isPaid = !empty($input['is_paid']) ? 1 : 0;
-        $price  = isset($input['price_eur']) ? round((float)$input['price_eur'], 2) : null;
-        $dsId   = isset($input['digistore_product_id']) ? trim((string)$input['digistore_product_id']) : '';
-        $dsId   = preg_match('/^[A-Za-z0-9_-]{1,64}$/', $dsId) ? $dsId : '';
-
-        if ($isPaid) {
-            if ($price === null || $price <= 0) { Response::error('Bitte einen Preis groesser 0 angeben.', 422); return; }
-            if ($dsId === '') { Response::error('Bitte die Digistore24 Produkt-ID angeben.', 422); return; }
-        } else {
-            $price = null; $dsId = '';
-        }
-
-        $this->db->execute(
-            "UPDATE generated_tools SET is_paid = ?, price_eur = ?, digistore_product_id = ? WHERE id = ?",
-            [$isPaid, $isPaid ? $price : null, $isPaid ? $dsId : null, $id]
-        );
-
-        Response::success([
-            'id' => $id,
-            'is_paid' => $isPaid,
-            'price_eur' => $isPaid ? $price : null,
-            'digistore_product_id' => $isPaid ? $dsId : null,
-        ], $isPaid ? 'Tool ist jetzt kostenpflichtig.' : 'Tool ist jetzt gratis.');
     }
 
     /**
