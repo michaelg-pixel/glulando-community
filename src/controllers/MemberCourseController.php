@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Member Course Controller v2.5
+ * glulando.de — Member Course Controller v2.6
+ * v2.6: listCourses() liefert bei Bundles jetzt thumbnail_url mit, damit die
+ *       Bundle-Karten im Mitgliederbereich dasselbe Auto-Cover zeigen wie im
+ *       Admin. Reine Lese-Erweiterung.
  * v2.5: linkedToolForCourse() liefert das zugeordnete Tool jetzt AUCH, wenn der
  *       Member es (noch) nicht besitzt — mit owned=false + is_paid + price_eur,
  *       damit der Kursplayer einen Kauf-CTA (Orderbump-Upsell) anzeigen kann.
@@ -125,9 +128,10 @@ class MemberCourseController
             $c->progress_pct = !empty($c->enrollment_id) ? $this->calcProgress((int)$c->id, $uid) : 0;
         }
 
+        // v2.6: + thumbnail_url — Bundle-Karten zeigen das Auto-Cover.
         $bundles = $this->db->query(
-            "SELECT id, name AS title, slug, description, courses, bundle_price AS price,
-                    digistore_product_id, ds24_thankyou_url
+            "SELECT id, name AS title, slug, description, thumbnail_url, courses,
+                    bundle_price AS price, digistore_product_id, ds24_thankyou_url
              FROM course_bundles WHERE webapp_id = ? AND active = 1
              ORDER BY created_at DESC",
             [$wid]
