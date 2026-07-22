@@ -1,5 +1,9 @@
 /**
- * community-spaces-sidebar-icons.js v4.2
+ * community-spaces-sidebar-icons.js v4.3
+ * v4.3: FIX Desktop-Rail — Event-Spaces (space_type='event', "Termine") wurden bei
+ *       >8 Spaces vom slice(0,8)-Limit abgeschnitten und fehlten links im Menue.
+ *       railOrder() sortiert Event-Spaces jetzt zuerst, dann Rest -> Termine bleibt
+ *       immer sichtbar. Mobil (injectStandard) war nie betroffen (kein Limit).
  * v4.2: Backward-compat fuer SVG-Icon-Keys (z.B. 'chat','users') aus Lucide-Icons-Set
  * v4.1: Emoji-Inhalte in csi-icon und csi-rail-btn grayscale (Bilder bleiben farbig)
  * v4.0: Rail-Icons wieder aktiv, neutral grau, Tooltip
@@ -9,6 +13,7 @@
 
 var FETCH_COOLDOWN_MS = 30000;
 var POLL_MS = 1500;
+var RAIL_LIMIT = 8;
 var _lastFetch = 0;
 var _spaces = [];
 var _injectMarker = 'data-spaces-icons';
@@ -71,6 +76,17 @@ async function fetchSpaces(force){
 }
 
 function isSvgKey(val){ return val && typeof Icons !== 'undefined' && !!Icons[val]; }
+
+/* v4.3: Event-Spaces (Termine) zuerst, damit sie nicht aus RAIL_LIMIT fallen.
+   Stabil: behaelt sonst die Server-Reihenfolge bei. */
+function railOrder(spaces){
+    var events = [], rest = [];
+    spaces.forEach(function(s){
+        if(s.space_type === 'event') events.push(s);
+        else rest.push(s);
+    });
+    return events.concat(rest);
+}
 
 function renderItems(){
     var path = location.pathname;
@@ -157,7 +173,7 @@ async function injectRail(){
 }
 function railItemsHtml(){
     var path = location.pathname;
-    return _spaces.slice(0, 8).map(function(s){
+    return railOrder(_spaces).slice(0, RAIL_LIMIT).map(function(s){
         var iconHtml, emojiCls='';
         if(s.image_url){
             iconHtml = '<img src="' + escapeHtml(s.image_url) + '" alt="">';
