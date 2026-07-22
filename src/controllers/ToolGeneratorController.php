@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Tool Generator Controller v2.1
+ * glulando.de — Tool Generator Controller v2.2
+ * v2.2: Saubere Karten-Titel — title/description werden aus dem generierten
+ *       HTML (<title>/<h1>/meta description) abgeleitet statt aus dem rohen
+ *       Prompt. Verhindert "Erstelle einen ..."-Titel im Space-Grid.
+ *       Fallback: bereinigter Prompt-Kurzsatz. Kein Extra-KI-Call.
  * v2.1: FIX Theme-Konflikt — neue WOW-Tools (v1.9-Prompt, oft dunkel)
  *       setzen jetzt per Prompt-Vorgabe class="gl-no-theme" auf <body>
  *       → Theme-Injection (v2.0, light) greift nur bei Alt-Tools.
@@ -236,14 +240,18 @@ class ToolGeneratorController
 
         $slug = $this->generateSlug($prompt);
 
+        // v2.2: sauberer Karten-Titel + Beschreibung aus dem HTML ableiten
+        $title = $this->deriveTitle($html, $prompt, $brandName);
+        $desc  = $this->deriveDescription($html, $prompt);
+
         $toolId = $this->db->insert(
             "INSERT INTO generated_tools (webapp_id, user_id, role, title, description, category, prompt, html_content, tool_slug, tool_type, linked_course_id, space_id, credits_used, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')",
             [
                 $webapp->id,
                 $role === 'member' ? $user->sub : null,
                 $role,
-                mb_substr($prompt, 0, 200),
-                mb_substr($prompt, 0, 500),
+                $title,
+                $desc,
                 $category,
                 $prompt,
                 $html,
@@ -257,7 +265,7 @@ class ToolGeneratorController
 
         Response::success([
             'id'       => $toolId,
-            'title'    => mb_substr($prompt, 0, 200),
+            'title'    => $title,
             'slug'     => $slug,
             'html'     => $html,
             'space_id' => $spaceId,
@@ -322,14 +330,19 @@ class ToolGeneratorController
 
         $newBalance = $this->credits->deduct($user->sub, $webapp->id, self::FEATURE_KEY, "Tool regeneriert: #$id");
 
+        // v2.2: Titel/Beschreibung aus neuem HTML aktualisieren
+        $newTitle = $this->deriveTitle($html, $tool->prompt, $brandName);
+        $newDesc  = $this->deriveDescription($html, $tool->prompt);
+
         $this->db->execute(
-            "UPDATE generated_tools SET html_content = ?, credits_used = credits_used + ?, updated_at = NOW() WHERE id = ?",
-            [$html, $cost, $id]
+            "UPDATE generated_tools SET html_content = ?, title = ?, description = ?, credits_used = credits_used + ?, updated_at = NOW() WHERE id = ?",
+            [$html, $newTitle, $newDesc, $cost, $id]
         );
 
         Response::success([
             'id'   => $id,
             'html' => $html,
+            'title' => $newTitle,
             'credits' => ['used' => $cost, 'balance' => $newBalance],
         ], 'Tool neu generiert!');
     }
@@ -388,6 +401,52 @@ class ToolGeneratorController
         );
 
         Response::success(null, $spaceId ? 'Mit Space verknuepft.' : 'Space-Verknuepfung entfernt.');
+    }
+
+    /**
+     * PUT /api/v1/admin/tools/generated/{id}/pricing
+     * v2.2: Tool kostenpflichtig setzen (is_paid, price_eur, digistore_product_id)
+     *       oder wieder auf gratis stellen. Nur Admin.
+     */
+    public function setPricing(array $params = []): void
+    {
+        $user   = $this->getAuthUser();
+        $webapp = $this->getWebApp($user);
+        $role   = $this->detectRole($user);
+        $id     = (int)($params['id'] ?? 0);
+        $input  = $this->getJsonInput();
+
+        if ($role !== 'admin') { Response::error('Kein Zugriff.', 403); return; }
+
+        $tool = $this->db->queryOne(
+            "SELECT id FROM generated_tools WHERE id = ? AND webapp_id = ?",
+            [$id, $webapp->id]
+        );
+        if (!$tool) { Response::error('Tool nicht gefunden.', 404); return; }
+
+        $isPaid = !empty($input['is_paid']) ? 1 : 0;
+        $price  = isset($input['price_eur']) ? round((float)$input['price_eur'], 2) : null;
+        $dsId   = isset($input['digistore_product_id']) ? trim((string)$input['digistore_product_id']) : '';
+        $dsId   = preg_match('/^[A-Za-z0-9_-]{1,64}$/', $dsId) ? $dsId : '';
+
+        if ($isPaid) {
+            if ($price === null || $price <= 0) { Response::error('Bitte einen Preis groesser 0 angeben.', 422); return; }
+            if ($dsId === '') { Response::error('Bitte die Digistore24 Produkt-ID angeben.', 422); return; }
+        } else {
+            $price = null; $dsId = '';
+        }
+
+        $this->db->execute(
+            "UPDATE generated_tools SET is_paid = ?, price_eur = ?, digistore_product_id = ? WHERE id = ?",
+            [$isPaid, $isPaid ? $price : null, $isPaid ? $dsId : null, $id]
+        );
+
+        Response::success([
+            'id' => $id,
+            'is_paid' => $isPaid,
+            'price_eur' => $isPaid ? $price : null,
+            'digistore_product_id' => $isPaid ? $dsId : null,
+        ], $isPaid ? 'Tool ist jetzt kostenpflichtig.' : 'Tool ist jetzt gratis.');
     }
 
     /**
@@ -516,11 +575,71 @@ class ToolGeneratorController
     // Helpers
 
     /**
+     * v2.2: Sauberen Karten-Titel aus dem generierten HTML ableiten.
+     * Reihenfolge: <title> → erstes <h1> → bereinigter Prompt-Kurzsatz.
+     * Entfernt Brand-Praefixe/-Suffixe ("KI Glulando Community - ...").
+     */
+    private function deriveTitle(string $html, string $prompt, string $brandName): string
+    {
+        $title = '';
+        if (preg_match('/<title[^>]*>(.*?)<\/title>/si', $html, $m)) {
+            $title = trim(html_entity_decode(strip_tags($m[1]), ENT_QUOTES, 'UTF-8'));
+        }
+        if ($title === '' && preg_match('/<h1[^>]*>(.*?)<\/h1>/si', $html, $m)) {
+            $title = trim(html_entity_decode(strip_tags($m[1]), ENT_QUOTES, 'UTF-8'));
+        }
+
+        // Brand-Praefix/-Suffix entfernen (z.B. "KI Glulando Community - Rechner")
+        $brandPat = preg_quote($brandName, '/');
+        $title = preg_replace('/^(KI\s+)?(' . $brandPat . '|Glulando Community|Glulando)\s*[-–:]\s*/iu', '', $title);
+        $title = preg_replace('/\s*[-–:]\s*(KI\s+)?(' . $brandPat . '|Glulando Community|Glulando)\s*$/iu', '', $title);
+        $title = trim($title);
+
+        // Fallback: Prompt bereinigen
+        if (mb_strlen($title) < 3) {
+            $title = $this->cleanPromptTitle($prompt);
+        }
+        return mb_substr($title, 0, 120);
+    }
+
+    /**
+     * v2.2: Kurzbeschreibung aus meta description, sonst bereinigter Prompt.
+     */
+    private function deriveDescription(string $html, string $prompt): ?string
+    {
+        $desc = '';
+        if (preg_match('/<meta[^>]+name=["\']description["\'][^>]+content=["\'](.*?)["\']/si', $html, $m)) {
+            $desc = trim(html_entity_decode(strip_tags($m[1]), ENT_QUOTES, 'UTF-8'));
+        }
+        if (mb_strlen($desc) < 8) {
+            // Erster Satz des bereinigten Prompts
+            $p = preg_replace('/^(Erstelle|Baue|Mache|Generiere|Bau|Ich will|Ich moechte|Ich möchte)\s+((mir\s+)?(einen|eine|ein)\s+)?/iu', '', trim($prompt));
+            $p = preg_replace('/\.\s.*$/s', '', $p);
+            $desc = trim($p);
+        }
+        $desc = mb_substr($desc, 0, 160);
+        return $desc !== '' ? $desc : null;
+    }
+
+    /** v2.2: "Erstelle einen ..."-Praefixe aus dem Prompt schneiden. */
+    private function cleanPromptTitle(string $prompt): string
+    {
+        $s = trim($prompt);
+        $s = preg_replace('/^(Erstelle|Baue|Mache|Generiere|Bau|Ich will|Ich moechte|Ich möchte)\s+((mir\s+)?(einen|eine|ein)\s+)?/iu', '', $s);
+        $s = preg_replace('/^(ein\s+)?Tool\s+f(ü|ue)r\s+/iu', '', $s);
+        // Bis zum ersten Satzende
+        $s = preg_replace('/\.\s.*$/s', '', $s);
+        if (mb_strlen($s) > 0) { $s = mb_strtoupper(mb_substr($s, 0, 1)) . mb_substr($s, 1); }
+        return mb_substr(trim($s), 0, 120);
+    }
+
+    /**
      * v1.9: WOW-Design-System. Kompakt gehalten (Timeout, siehe v1.7),
      * aber mit klaren Premium-Design-Vorgaben, damit auch vage Prompts
      * ein hochwertiges Ergebnis liefern.
      * v2.1: + Pflicht-Klasse gl-no-theme auf <body> (verhindert, dass die
      * Light-Theme-Injection fuer Alt-Tools neue WOW-Designs ueberschreibt).
+     * v2.2: + kurzer, praegnanter <title> ohne Brand-Praefix als Pflicht.
      */
     private function buildToolSystemPrompt(string $brandColor, string $brandName, string $category): string
     {
@@ -532,6 +651,7 @@ TECHNIK:
 - Mobile-first, Touch-Targets min. 44px, voll responsiv
 - Deutsche Texte, Labels an allen Inputs
 - PFLICHT: Setze auf das <body>-Tag exakt die Klasse "gl-no-theme", z.B. <body class="gl-no-theme">
+- PFLICHT: Kurzer, praegnanter Produktname im <title> (2-4 Woerter, z.B. "Keto-Makro-Rechner"). KEIN Brand-Name, KEIN Satz, KEIN "Erstelle...". Ergaenze eine <meta name="description"> mit einem Nutzen-Satz (max. 120 Zeichen).
 
 DESIGN-SYSTEM (Pflicht):
 - Dunkler Premium-Hintergrund: linear-gradient(135deg,#0f172a,#1e1b4b) ODER heller Clean-Look — passend zur Kategorie waehlen
