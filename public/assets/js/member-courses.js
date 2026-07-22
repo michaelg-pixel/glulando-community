@@ -1,11 +1,14 @@
 /**
- * glulando — Member Courses v1.2
+ * glulando — Member Courses v1.3
  *
+ * v1.3: FIX "← Übersicht"-Zurück-Link auf der Bundle- und Kurs-Detailseite
+ *       reagierte mobil nicht. Ursache: href="#/courses" wird vom SPA-Router
+ *       (echte Pfade ohne #) nicht aufgeloest -> Klick tat nichts. Jetzt echter
+ *       Klick-Handler mit history.back() (Fallback Router.go('/courses')), damit
+ *       der Nutzer dorthin zurueckkommt, wo er herkam (z.B. Kurse-Space).
  * v1.2: Kurskarten zeigen "⭐ N Punkte" statt "Kostenlos", wenn der Kurs per
  *       Gamification-Punkten freischaltbar ist (points_unlock_cost > 0).
- *       Verhindert das irrefuehrende "KOSTENLOS"-Label auf Punkte-Kursen.
  * v1.1: Route-Pattern :slug statt {slug} (Router-Regex versteht nur :name).
- *       /bundles/{slug} matchte vorher nie -> 404 beim Bundle-Klick.
  *
  * Routen:
  *   /courses           → Grid-Uebersicht aller Kurse + Bundles
@@ -15,6 +18,16 @@
  * Player ist in member-course-player.js (eigene Route /courses/:slug/learn).
  * Mobile-optimiert
  */
+
+// v1.3: Gemeinsamer Zurueck-Handler. Bevorzugt history.back() (bringt den
+// Nutzer exakt dorthin zurueck, wo er herkam — z.B. der geoeffnete Kurse-Space),
+// sonst Fallback auf die /courses-Uebersicht.
+function glCoursesBack() {
+    try {
+        if (window.history.length > 1) { window.history.back(); return; }
+    } catch (e) {}
+    try { Router.go('/courses'); } catch (e) { location.href = '/courses'; }
+}
 
 // ═══════════════════════════════════════════════════════════════
 // Route: /courses  →  Grid-Uebersicht
@@ -147,7 +160,8 @@ Router.add('/courses/:slug', async function PageCourseDetail(params, el) {
 
     const res = await API.get(`/courses/${encodeURIComponent(params.slug)}`);
     if (!res?.course) {
-        el.innerHTML = '<div style="padding:48px;text-align:center"><h2>Kurs nicht gefunden</h2><a href="#/courses" class="btn btn-primary">← Zur Übersicht</a></div>';
+        el.innerHTML = '<div style="padding:48px;text-align:center"><h2>Kurs nicht gefunden</h2><button class="btn btn-primary" id="c-back-empty">← Zur Übersicht</button></div>';
+        document.getElementById('c-back-empty')?.addEventListener('click', glCoursesBack);
         return;
     }
     const { course, modules, preview } = res;
@@ -161,7 +175,7 @@ Router.add('/courses/:slug', async function PageCourseDetail(params, el) {
     el.innerHTML = `
     <div style="max-width:840px;margin:0 auto;padding:0 16px">
         <div style="margin-bottom:14px">
-            <a href="#/courses" class="btn btn-ghost" style="padding:6px 10px;font-size:13px">← Übersicht</a>
+            <button class="btn btn-ghost" id="c-back-btn" style="padding:6px 10px;font-size:13px">← Übersicht</button>
         </div>
 
         ${preview ? `
@@ -224,6 +238,8 @@ Router.add('/courses/:slug', async function PageCourseDetail(params, el) {
         </div>
     </div>`;
 
+    document.getElementById('c-back-btn')?.addEventListener('click', glCoursesBack);
+
     const startBtn = document.getElementById('c-start');
     if (startBtn) startBtn.onclick = () => Router.go(`/courses/${encodeURIComponent(course.slug)}/learn`);
 
@@ -247,7 +263,8 @@ Router.add('/bundles/:slug', async function PageBundleDetail(params, el) {
     const res = await API.get('/courses');
     const bundle = (res?.bundles || []).find(b => b.slug === params.slug);
     if (!bundle) {
-        el.innerHTML = '<div style="padding:48px;text-align:center"><h2>Bundle nicht gefunden</h2><a href="#/courses" class="btn btn-primary">← Zur Übersicht</a></div>';
+        el.innerHTML = '<div style="padding:48px;text-align:center"><h2>Bundle nicht gefunden</h2><button class="btn btn-primary" id="b-back-empty">← Zur Übersicht</button></div>';
+        document.getElementById('b-back-empty')?.addEventListener('click', glCoursesBack);
         return;
     }
 
@@ -260,7 +277,7 @@ Router.add('/bundles/:slug', async function PageBundleDetail(params, el) {
     el.innerHTML = `
     <div style="max-width:840px;margin:0 auto;padding:0 16px">
         <div style="margin-bottom:14px">
-            <a href="#/courses" class="btn btn-ghost" style="padding:6px 10px;font-size:13px">← Übersicht</a>
+            <button class="btn btn-ghost" id="b-back-btn" style="padding:6px 10px;font-size:13px">← Übersicht</button>
         </div>
         <div style="background:linear-gradient(135deg,#f59e0b,#ef4444);color:#fff;padding:24px;border-radius:12px;margin-bottom:20px;text-align:center">
             <div style="font-size:48px;margin-bottom:8px">📦</div>
@@ -292,4 +309,6 @@ Router.add('/bundles/:slug', async function PageBundleDetail(params, el) {
                 : `<p class="text-sm text-muted" style="text-align:center;margin:0">Bundle derzeit nicht buchbar</p>`}
         </div></div>
     </div>`;
+
+    document.getElementById('b-back-btn')?.addEventListener('click', glCoursesBack);
 }, { auth: true });
