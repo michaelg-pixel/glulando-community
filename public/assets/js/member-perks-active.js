@@ -1,11 +1,18 @@
 /**
- * member-perks-active.js v1.5
- * v1.5: Fix Login→Dashboard-Szenario (Pills erscheinen erst nach manuellem Refresh).
+ * member-perks-active.js v1.6
+ * v1.6: Fix — Super-Reaktion-Button erscheint erst nach Reload nach Einloesung.
+ *       Ursache: injectSuperLikeButtons() ueberspringt Posts mit
+ *       data-super-checked. Als der Voucher eingeloest wurde, waren alle
+ *       sichtbaren Posts schon als "checked" markiert (superLikeCount war 0)
+ *       -> Button wurde nie nachtraeglich injiziert. Fix: nach erfolgreichem
+ *       Redeem refreshPerks(true) + rescanPosts() (Marker entfernen) sodass
+ *       die Buttons sofort auf allen Posts erscheinen.
+ * v1.5: Fix Login->Dashboard-Szenario (Pills erscheinen erst nach manuellem Refresh).
  *       1. bootInt: clearInterval erst wenn isMember() true (vorher clearte es zu frueh,
- *          wenn State.user zwar gesetzt aber role noch nicht propagiert war → init()
+ *          wenn State.user zwar gesetzt aber role noch nicht propagiert war -> init()
  *          returnte ohne booted=true, kein erneuter Versuch mehr).
  *       2. refreshPerks: lastFetch nur nach Erfolg setzen (vorher: bei Fehler 60s
- *          Retry-Sperre → Pills nie geladen wenn erste API-Call schief ging).
+ *          Retry-Sperre -> Pills nie geladen wenn erste API-Call schief ging).
  *       3. Initial-Retries verlaengert auf [300,700,1300,2200,3500,5500]ms.
  *       4. Safety-Cap: bootInt clearInterval nach 30s.
  * v1.4: Race-Condition-Fix beim ersten /dashboard-Mount (WaContent.open Hook).
@@ -182,6 +189,16 @@ function injectSuperLikeButtons(){
     });
 }
 
+// v1.6: Marker zuruecksetzen, damit injectSuperLikeButtons() alle sichtbaren
+// Posts erneut prueft (z.B. direkt nach Voucher-Einloesung).
+function rescanPosts(){
+    document.querySelectorAll('[data-post-id][data-super-checked]').forEach(function(p){
+        // Nur zuruecksetzen wenn noch kein Button drin ist
+        if(!p.querySelector('.m-pa-super')) p.removeAttribute('data-super-checked');
+    });
+    injectSuperLikeButtons();
+}
+
 // v1.4: Hook in WaContent.open — re-render Pills nach Slot-Wechsel
 function hookWaContent(){
     if(waOpenHooked) return;
@@ -208,12 +225,12 @@ function init(){
         injectSuperLikeButtons();
     }, 1500);
 
-    // v1.5: Initial-Retries verlaengert (Dashboard kann spaet mounten bei Login→Redirect)
+    // v1.5: Initial-Retries verlaengert (Dashboard kann spaet mounten bei Login->Redirect)
     [300, 700, 1300, 2200, 3500, 5500].forEach(function(t){
         setTimeout(function(){ renderStatus(); injectSuperLikeButtons(); }, t);
     });
 
-    // v1.5: Falls erste refreshPerks fehlschlug → extra Retries
+    // v1.5: Falls erste refreshPerks fehlschlug -> extra Retries
     setTimeout(function(){
         if(!activePerks.multiplier && !activePerks.referral_boost) refreshPerks(true);
     }, 1500);
@@ -239,7 +256,17 @@ function init(){
             try{
                 var url = String(args[0]||'');
                 if(url.indexOf('/gamification/redeem') !== -1){
-                    Promise.resolve(p).then(function(){ setTimeout(function(){ refreshPerks(true); }, 500); });
+                    // v1.6: Nach Einloesung Perks neu laden UND Buttons sofort
+                    // auf allen sichtbaren Posts nachziehen (kein Reload noetig).
+                    Promise.resolve(p).then(function(){
+                        setTimeout(function(){
+                            refreshPerks(true).then(function(){ rescanPosts(); });
+                        }, 500);
+                        // zusaetzlicher spaeter Versuch, falls Perk-Commit langsam
+                        setTimeout(function(){
+                            refreshPerks(true).then(function(){ rescanPosts(); });
+                        }, 1600);
+                    }).catch(function(){});
                 }
             } catch(e){}
             return p;
@@ -251,7 +278,7 @@ function init(){
     });
 }
 
-// v1.5: bootInt prueft jetzt isMember() (statt nur State.user) → wartet auf role-Propagation
+// v1.5: bootInt prueft jetzt isMember() (statt nur State.user) -> wartet auf role-Propagation
 var bootInt = setInterval(function(){
     if(isMember()){
         clearInterval(bootInt);
