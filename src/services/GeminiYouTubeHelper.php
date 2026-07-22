@@ -13,6 +13,8 @@
  *                     (~40 Tokens/Sek statt ~300 → Videos bis ~6h moeglich).
  *                     Opt-out/Token-Limit werfen jetzt hilfreiche Meldung
  *                     mit Manuell-Import-Hinweis.
+ * BUGFIX 22.07.2026:  gemini-2.0-flash abgekuendigt ("no longer available").
+ *                     Aus MODELS entfernt; aktuelle 2.5er + latest-Alias.
  */
 
 namespace Glulando\Services;
@@ -23,11 +25,10 @@ class GeminiYouTubeHelper
         'gemini-2.5-flash',
         'gemini-2.5-flash-lite',
         'gemini-flash-latest',
-        'gemini-2.0-flash',
     ];
     private const BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/models/';
     private const TRANSIENT_ERRORS = [
-        '404','not found','429','rate limit','quota','resource_exhausted',
+        '429','rate limit','quota','resource_exhausted',
         '500','502','503','504','overloaded','unavailable','high demand',
         'try again','timeout','timed out',
     ];
