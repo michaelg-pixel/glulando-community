@@ -1,5 +1,14 @@
 /**
- * glulando — Member Course Player v4.0
+ * glulando — Member Course Player v4.1
+ *
+ * v4.1: Tool-Karte unterstuetzt jetzt den Orderbump-Fall. Das Backend
+ *       (MemberCourse v2.5) liefert das zugeordnete Tool auch, wenn der Member
+ *       es (noch) nicht besitzt: tool.owned=false + is_paid + price_eur, url=null.
+ *       - owned=true  -> Karte "Dein Tool zum Kurs" mit "Oeffnen" (wie v4.0).
+ *       - owned=false -> Kauf-Karte "Fuer X freischalten"; Klick oeffnet die
+ *         bestehende DS24-Paywall (window.GlToolPaywall aus
+ *         member-tool-paywall-patch.js v1.1), inkl. "bereits gekauft"-Pruefung.
+ *       Fail-safe: kein GlToolPaywall -> Karte oeffnet /tool/{id} als Fallback.
  *
  * v4.0: + Tool-Karte "Dein Tool zum Kurs". Wenn das Backend (getPlayer v2.4)
  *       ein zugeordnetes Tool mitliefert (res.tool = {id,title,url}), wird ganz
@@ -118,7 +127,7 @@ async function PageCoursePlayer(params, el) {
 
     const course = res.course;
     const modules = res.modules || [];
-    const tool = res.tool || null; // v4.0: zugeordnetes Tool (kann null sein)
+    const tool = res.tool || null; // v4.0/v4.1: zugeordnetes Tool (kann null sein)
     let autoplay = localStorage.getItem(AUTOPLAY_KEY) === '1';
     try { Layout.setTitle(course.title); } catch (e) {}
 
@@ -193,6 +202,18 @@ async function PageCoursePlayer(params, el) {
         if (btn) btn.disabled = false;
     }
 
+    /* v4.1: Klick auf die Orderbump-Kauf-Karte -> bestehende DS24-Paywall
+       oeffnen (wiederverwendet aus member-tool-paywall-patch.js v1.1). */
+    function openToolPaywall() {
+        if (!tool || !tool.id) return;
+        if (window.GlToolPaywall && typeof window.GlToolPaywall.openPaywall === 'function') {
+            window.GlToolPaywall.openPaywall(tool.id, { price_eur: tool.price_eur, is_paid: tool.is_paid });
+        } else {
+            // Fallback: Tool-Seite direkt (zeigt selbst die Paywall).
+            window.open(location.origin + '/tool/' + tool.id, '_blank');
+        }
+    }
+
     /* v3.8: Bunny Share-/Vorschau-URL in Embed-URL umwandeln.
        player.mediadelivery.net/play/{lib}/{guid} -> iframe.mediadelivery.net/embed/{lib}/{guid}
        Query-Parameter (falls vorhanden) bleiben erhalten. */
@@ -222,24 +243,47 @@ async function PageCoursePlayer(params, el) {
         return '<div style="' + wrap + '"><video controls playsinline ' + (autoplay ? 'autoplay' : '') + ' style="position:absolute;inset:0;width:100%;height:100%;display:block;object-fit:cover"><source src="' + escape(url) + '"></video></div>';
     }
 
-    /* v4.0: Tool-Karte "Dein Tool zum Kurs". Nur wenn das Backend ein Tool mit
-       gueltiger interner URL (/tool/...) geliefert hat. Oeffnet in neuem Tab. */
+    /* v4.1: Tool-Karte. Zwei Zustaende:
+       - owned=true (oder legacy: tool.url gesetzt): "Dein Tool zum Kurs" -> Oeffnen.
+       - owned=false + is_paid: Orderbump-Kauf-Karte -> "Fuer X freischalten"
+         (Klick -> openToolPaywall via id #cp-tool-buy, in render() gebunden).
+       Fail-safe: kein tool -> ''. */
     function renderToolCard() {
-        if (!tool || !tool.url || !tool.title) return '';
-        if (!/^\/tool\//.test(String(tool.url))) return '';
+        if (!tool || !tool.title) return '';
         const title = escape(tool.title);
-        const href = escape(tool.url);
-        return '<a href="' + href + '" target="_blank" rel="noopener noreferrer" '
-            + 'style="display:flex;align-items:center;gap:14px;padding:16px 18px;margin-bottom:16px;text-decoration:none;'
-            + 'background:linear-gradient(135deg,#0f172a,#1e1b4b);border:1px solid ' + C.accent + ';border-radius:14px;'
-            + 'box-shadow:0 6px 20px rgba(99,102,241,.25)">'
-            + '<div style="font-size:26px;line-height:1;flex-shrink:0">🛠️</div>'
+        const owned = tool.owned !== false && (tool.owned === true || !!tool.url);
+
+        if (owned) {
+            if (!tool.url || !/^\/tool\//.test(String(tool.url))) return '';
+            const href = escape(tool.url);
+            return '<a href="' + href + '" target="_blank" rel="noopener noreferrer" '
+                + 'style="display:flex;align-items:center;gap:14px;padding:16px 18px;margin-bottom:16px;text-decoration:none;'
+                + 'background:linear-gradient(135deg,#0f172a,#1e1b4b);border:1px solid ' + C.accent + ';border-radius:14px;'
+                + 'box-shadow:0 6px 20px rgba(99,102,241,.25)">'
+                + '<div style="font-size:26px;line-height:1;flex-shrink:0">🛠️</div>'
+                + '<div style="flex:1;min-width:0">'
+                    + '<div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:#a5b4fc;margin-bottom:3px">Dein Tool zum Kurs</div>'
+                    + '<div style="font-size:15px;font-weight:700;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + title + '</div>'
+                + '</div>'
+                + '<div style="flex-shrink:0;background:' + C.accent + ';color:#fff;font-size:13px;font-weight:700;padding:10px 16px;border-radius:10px">Öffnen →</div>'
+                + '</a>';
+        }
+
+        // Orderbump-Kauf-Karte (bezahltes, noch nicht gekauftes Tool).
+        const price = (tool.price_eur != null && Number(tool.price_eur) > 0)
+            ? Number(tool.price_eur).toFixed(2).replace('.', ',') + ' €' : '';
+        const cta = price ? ('Für ' + price + ' freischalten') : 'Jetzt freischalten';
+        return '<div id="cp-tool-buy" role="button" tabindex="0" '
+            + 'style="display:flex;align-items:center;gap:14px;padding:16px 18px;margin-bottom:16px;cursor:pointer;'
+            + 'background:linear-gradient(135deg,#0f172a,#1e1b4b);border:1px solid #f59e0b;border-radius:14px;'
+            + 'box-shadow:0 6px 20px rgba(245,158,11,.25)">'
+            + '<div style="font-size:26px;line-height:1;flex-shrink:0">🔓</div>'
             + '<div style="flex:1;min-width:0">'
-                + '<div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:#a5b4fc;margin-bottom:3px">Dein Tool zum Kurs</div>'
+                + '<div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:#fcd34d;margin-bottom:3px">Passendes Tool zum Kurs</div>'
                 + '<div style="font-size:15px;font-weight:700;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + title + '</div>'
             + '</div>'
-            + '<div style="flex-shrink:0;background:' + C.accent + ';color:#fff;font-size:13px;font-weight:700;padding:10px 16px;border-radius:10px">Öffnen →</div>'
-            + '</a>';
+            + '<div style="flex-shrink:0;background:linear-gradient(90deg,#059669,#10b981);color:#fff;font-size:13px;font-weight:700;padding:10px 16px;border-radius:10px;white-space:nowrap">' + escape(cta) + '</div>'
+            + '</div>';
     }
 
     /* v3.9: CTA-Buttons einer Lektion rendern. Erwartet ein Array von
@@ -341,7 +385,7 @@ async function PageCoursePlayer(params, el) {
         const hasQuiz = !!l.quiz_id;
 
         return ''
-            + renderToolCard() /* v4.0: Tool-Karte ganz oben */
+            + renderToolCard() /* v4.0/v4.1: Tool-Karte ganz oben */
             + renderVideo(l.video_url)
             + '<div style="background:' + C.card + ';color:' + C.text + ';border-radius:12px;padding:20px;margin-top:16px;border:1px solid ' + C.border + '">'
                 + '<div style="font-size:11px;color:' + C.muted + ';text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px;font-weight:600">' + escape(mod.title) + '</div>'
@@ -392,6 +436,12 @@ async function PageCoursePlayer(params, el) {
         const pb = document.getElementById('cp-prev'); if (pb) pb.onclick = () => { const p = prevLesson(); if (p) { active = p; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); } };
         const nb = document.getElementById('cp-next'); if (nb) nb.onclick = () => { const n = nextLesson(); if (n) { active = n; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); } };
         const ap = document.getElementById('cp-autoplay'); if (ap) ap.onchange = e => { autoplay = !!e.target.checked; localStorage.setItem(AUTOPLAY_KEY, autoplay ? '1' : '0'); };
+        /* v4.1: Orderbump-Kauf-Karte -> Paywall */
+        const tbuy = document.getElementById('cp-tool-buy');
+        if (tbuy) {
+            tbuy.onclick = openToolPaywall;
+            tbuy.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openToolPaywall(); } };
+        }
     }
 
     let rt;
