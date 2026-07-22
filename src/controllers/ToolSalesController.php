@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — ToolSalesController v1.1
+ * glulando.de — ToolSalesController v1.2
+ * v1.2: + BUNDLE — Beim Kauf eines Tools mit zugeordnetem Videokurs
+ *       (generated_tools.linked_course_id) wird der Kurs automatisch mit
+ *       freigeschaltet (course_enrollments, source 'digistore24', idempotent,
+ *       fail-silent). So kommt der Member direkt an den Kurs, ohne ihn separat
+ *       zu kaufen. Greift im IPN (activateFromIpn) nach der Tool-Freischaltung.
  * v1.1: + thankYou() — Public DS24 Thank-You-Seite /danke/tool/{id}
  *       (Tenant-Subdomain, Branding, DS24-Abbuchungshinweis, CTA in die
  *       Community bzw. direkt in den zugeordneten Space).
@@ -190,7 +195,64 @@ class ToolSalesController
              ON DUPLICATE KEY UPDATE status = 'active', order_id = VALUES(order_id)",
             [$webappId, $toolId, $userId, $email ?: null, $orderId ?: null, $amount]
         );
+
+        // v1.2: Zugeordneten Videokurs automatisch mit freischalten (Bundle).
+        // Fail-silent: ein Kurs-Fehler darf die Tool-Freischaltung nie kippen.
+        if ($userId) {
+            self::enrollLinkedCourse($db, $toolId, $userId, $webappId, $orderId);
+        }
+
         return true;
+    }
+
+    /**
+     * v1.2: Schaltet den dem Tool zugeordneten Kurs (linked_course_id) fuer den
+     * Kaeufer frei — idempotent (kein Doppel-Enroll) und fail-silent. Nutzt
+     * source 'digistore24' (der Kurs kam ueber einen DS24-Kauf), da das
+     * course_enrollments.source-ENUM keinen Bundle-Wert kennt.
+     */
+    private static function enrollLinkedCourse(Database $db, int $toolId, int $userId, int $webappId, string $orderId): void
+    {
+        try {
+            $tool = $db->queryOne(
+                "SELECT linked_course_id FROM generated_tools WHERE id = ?",
+                [$toolId]
+            );
+            $courseId = (int)($tool->linked_course_id ?? 0);
+            if ($courseId <= 0) return;
+
+            // Kurs existiert + zugehoerige webapp_id ermitteln (fuer NOT-NULL-Spalte).
+            $course = $db->queryOne(
+                "SELECT id, webapp_id FROM courses WHERE id = ? LIMIT 1",
+                [$courseId]
+            );
+            if (!$course) return;
+            $courseWid = (int)$course->webapp_id ?: $webappId;
+
+            // Bereits (aktiv) eingeschrieben? -> idempotent, ggf. reaktivieren.
+            $existing = $db->queryOne(
+                "SELECT id, status FROM course_enrollments WHERE user_id = ? AND course_id = ? LIMIT 1",
+                [$userId, $courseId]
+            );
+            if ($existing) {
+                if ((string)$existing->status !== 'active') {
+                    $db->execute(
+                        "UPDATE course_enrollments SET status = 'active' WHERE id = ?",
+                        [(int)$existing->id]
+                    );
+                }
+                return;
+            }
+
+            $db->execute(
+                "INSERT INTO course_enrollments
+                    (user_id, course_id, webapp_id, source, status, order_id, enrolled_at, created_at)
+                 VALUES (?, ?, ?, 'digistore24', 'active', ?, NOW(), NOW())",
+                [$userId, $courseId, $courseWid, $orderId ?: null]
+            );
+        } catch (\Throwable $e) {
+            error_log('[ToolSales] enrollLinkedCourse Fehler (tool ' . $toolId . '): ' . $e->getMessage());
+        }
     }
 
     /** IPN Refund/Chargeback. */
