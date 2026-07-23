@@ -1,18 +1,20 @@
 /**
- * member-avatar-achievement-badge.js v2.3 (23.07.2026)
+ * member-avatar-achievement-badge.js v2.4 (23.07.2026)
  *
- * v2.3: 3 Aenderungen.
- *   1) KEIN Badge auf KI-/Autopost-Beitraegen. Abzeichen sind eine
- *      Auszeichnung fuer echte Mitglieder-Aktivitaet; auf automatisch
- *      erzeugten Posts wirkten sie zufaellig. Erkennung ueber
- *      [data-ai], .gl-ai-badge, .wfc-ai o.ae. innerhalb der Card.
- *   2) Badge sitzt wieder RECHTS NEBEN dem Namen in derselben Zeile.
+ * v2.4: KI-Filter aus v2.3 wieder ENTFERNT. Er blendete auch die
+ *      eigenen Autoposts aus (is_ai_generated=1), obwohl diese vom
+ *      Admin selbst stammen -> Badge verschwand unter dem eigenen
+ *      Namen. Echte KI-Personas werden ohnehin ueber fake_member_id
+ *      als uid >= 900000 ausgeliefert und weiterhin uebersprungen.
+ *      Das Badge gehoert an den AUTOR, nicht an die Entstehungsart.
+ * v2.3: 2 Aenderungen.
+ *   1) Badge sitzt wieder RECHTS NEBEN dem Namen in derselben Zeile.
  *      v2.2 hatte es als Geschwister neben .wfc-name gehaengt, um den
  *      Klick-Konflikt zu loesen — dadurch rutschte es UNTER den Namen,
  *      weil .wfc-head seine Kinder vertikal stapelt. Jetzt wieder IN
  *      .wfc-name; der Klick wird stattdessen ueber einen
- *      document-Capture-Guard abgefangen (siehe 3).
- *   3) Klick oeffnet zuverlaessig das Sheet: document-Capture-Listener,
+ *      document-Capture-Guard abgefangen (siehe 2).
+ *   2) Klick oeffnet zuverlaessig das Sheet: document-Capture-Listener,
  *      registriert BEVOR member-wfc-avatar-click.js laedt (Reihenfolge
  *      laut scripts.json) + stopImmediatePropagation().
  * v2.2: Klick-Fix + Sheet zeigt offene Abzeichen.
@@ -88,22 +90,6 @@ function myId(){
 function isMember(){
     return typeof State!=='undefined' && State.user &&
         (State.user.role==='member' || State.user.role==='free');
-}
-
-// v2.3: KI-/Autopost-Karten bekommen kein Abzeichen-Badge.
-function isAiCard(card){
-    if(!card) return false;
-    if(card.hasAttribute('data-ai') && card.getAttribute('data-ai') !== '0') return true;
-    if(card.getAttribute('data-is-ai') === '1') return true;
-    if(card.querySelector('.gl-ai-badge, .wfc-ai, .ai-badge, [data-ai-badge]')) return true;
-    // Text-Fallback: KI-Chip im Kopfbereich der Karte
-    var head = card.querySelector('.wfc-head') || card;
-    var chips = head.querySelectorAll('span,small,em,b');
-    for (var i=0; i<chips.length; i++){
-        var t = (chips[i].textContent||'').trim();
-        if (t === 'KI' || t === '\u{1F916} KI' || t === 'AI') return true;
-    }
-    return false;
 }
 
 function openSheet(){
@@ -270,8 +256,6 @@ function applyKnown(){
         var uid=parseInt(card.getAttribute('data-author-id'),10);
         if(!uid) return;
         if(uid>=900000){ card.setAttribute('data-glaab-done','1'); return; }
-        // v2.3: KI-/Autoposts bekommen kein Abzeichen
-        if(isAiCard(card)){ card.setAttribute('data-glaab-done','1'); return; }
         if(!(uid in cache)){ pending.add(uid); return; }
         card.setAttribute('data-glaab-done','1');
         var info=cache[uid];
@@ -286,7 +270,6 @@ function applyKnown(){
 function scanFeed(){
     document.querySelectorAll('[data-author-id]:not([data-glaab-scan])').forEach(function(c){
         c.setAttribute('data-glaab-scan','1');
-        if(isAiCard(c)) return;
         var uid=parseInt(c.getAttribute('data-author-id'),10);
         if(uid && uid<900000) pending.add(uid);
     });
@@ -351,5 +334,5 @@ var bi=setInterval(function(){
 },400);
 setTimeout(function(){ clearInterval(bi); }, 30000);
 
-window.__glAchievementBadgeLoaded='2.3';
+window.__glAchievementBadgeLoaded='2.4';
 })();
