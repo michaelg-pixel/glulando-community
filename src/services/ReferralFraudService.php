@@ -1,6 +1,19 @@
 <?php
 /**
- * glulando — ReferralFraudService v2.3
+ * glulando — ReferralFraudService v2.4
+ * v2.4: Kalibrierung Anti-Fraud. Zwei Schwellen statt einer:
+ *       REVIEW_THRESHOLD (3) = ab hier auffaellig, aber 48h-Pruefung laeuft.
+ *       BLOCK_THRESHOLD  (6) = harte Signale -> Sofort-Block.
+ *       same_ip von 4 auf 3 gesenkt: geteilte IPs (Familie, WG, Firma,
+ *       Mobilfunk-CGNAT) sind legitim und wurden bisher sofort geblockt,
+ *       ohne Chance auf Rehabilitierung durch echte Aktivitaet.
+ *       Neu: same_ip -> pending_review; der Geworbene muss echte Aktivitaet
+ *       zeigen (>=2 Aktionen, >=2 aktive Tage), sonst blockt der Cron nach 48h
+ *       (3 + insufficient_activity 3 = 6 >= BLOCK). Echte Selbstwerbung faellt
+ *       weiterhin raus, weil Fake-Accounts diese Huerde nicht nehmen.
+ *       Harte Signale unveraendert scharf: self_referral_email (5),
+ *       self_referral_id (5), disposable_email (5) — je zusammen mit einem
+ *       zweiten Flag sofort >= 6.
  * v2.3: Bugfix Doppelvergabe-Risiko: status='granted' wird VOR grantReward()
  *       gesetzt (mit credits_granted=0). Wenn grantReward crashed, wird der
  *       Eintrag nicht beim naechsten Cron erneut verarbeitet. credits_granted
@@ -39,7 +52,11 @@ class ReferralFraudService
         'a1.net','chello.at','outlook.de','msn.com',
     ];
 
-    private const BLOCK_THRESHOLD = 3;
+    /** Ab hier: auffaellig, aber 48h-Pruefung + Aktivitaetscheck entscheiden. */
+    private const REVIEW_THRESHOLD = 3;
+
+    /** Ab hier: harte Signale -> Sofort-Block, keine Rehabilitierung. */
+    private const BLOCK_THRESHOLD = 6;
 
     public function __construct()
     {
@@ -82,10 +99,12 @@ class ReferralFraudService
         $flags = [];
         $score = 0;
 
+        // v2.4: 4 -> 3. Geteilte IP allein blockt nicht mehr sofort,
+        // sondern geht in die 48h-Pruefung (Aktivitaet entscheidet).
         if ($referrer->referrer_ip && $newUser->registration_ip
             && $referrer->referrer_ip === $newUser->registration_ip) {
             $flags[] = 'same_ip';
-            $score += 4;
+            $score += 3;
         }
 
         if (!in_array('same_ip', $flags)
@@ -139,6 +158,9 @@ class ReferralFraudService
         }
 
         $ipMatch = in_array('same_ip', $flags) || in_array('same_subnet', $flags) ? 1 : 0;
+
+        // v2.4: Nur noch harte Signale (>= BLOCK_THRESHOLD) blocken sofort.
+        // Alles darunter geht in die 48h-Pruefung.
         $status  = $score >= self::BLOCK_THRESHOLD ? 'blocked' : 'pending_review';
 
         $this->db->query(
@@ -163,6 +185,7 @@ class ReferralFraudService
 
         foreach ($pending as $r) {
             $flags = json_decode($r->fraud_flags ?: '[]', true);
+            if (!is_array($flags)) $flags = [];
             $score = (int)$r->fraud_score;
 
             $activityCount = $this->countMemberActivity((int)$r->referred_user_id, (int)$r->webapp_id);
@@ -177,6 +200,9 @@ class ReferralFraudService
                 $score += 2;
             }
 
+            // v2.4: Gegen BLOCK_THRESHOLD (6) pruefen, nicht mehr gegen 3.
+            // same_ip (3) + insufficient_activity (3) = 6 -> blockiert.
+            // same_ip (3) + echte Aktivitaet                = 3 -> gewaehrt.
             if ($score >= self::BLOCK_THRESHOLD) {
                 $this->db->query(
                     "UPDATE affiliate_rewards SET status = 'blocked', fraud_score = ?, fraud_flags = ? WHERE id = ?",
@@ -278,6 +304,7 @@ class ReferralFraudService
     private function normalizeEmail(string $email): string
     {
         $email = strtolower(trim($email));
+        if (!str_contains($email, '@')) return $email;
         [$local, $domain] = explode('@', $email, 2);
         if (in_array($domain, ['gmail.com', 'googlemail.com'])) {
             $local = str_replace('.', '', $local);
