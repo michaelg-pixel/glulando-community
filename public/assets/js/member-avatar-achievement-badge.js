@@ -1,6 +1,14 @@
 /**
- * member-avatar-achievement-badge.js v2.5 (23.07.2026)
+ * member-avatar-achievement-badge.js v2.6 (23.07.2026)
  *
+ * v2.6: PUNKTE-ANZEIGE. Jedes Abzeichen zeigt jetzt seinen Punktwert
+ *      (+25 / +50 / +100). Backend liefert 'points' je Achievement und
+ *      'points_max' als Summe (siehe MemberEngagementController v1.3).
+ *      Freigeschaltete Badges zeigen die Punkte in Gold, offene in Grau
+ *      mit dem Hinweis, was es zu holen gibt. Subline zeigt zusaetzlich
+ *      die bereits verdienten Punkte / Maximum.
+ *      Fallback: fehlt 'points' (alter Backend-Stand), wird der Chip
+ *      einfach weggelassen — kein Layout-Bruch.
  * v2.5: ROLLEN-FILTER entfernt. isMember() liess nur member/free durch,
  *      dadurch sahen Admins/SuperAdmins gar keine Abzeichen — auch nicht
  *      die eigenen. Jetzt isLoggedIn(): Abzeichen sind rollenunabhaengig.
@@ -35,6 +43,7 @@ if(typeof API==='undefined') return;
 var TROPHY = '\u{1F3C6}';
 
 var allDefs = null;
+var pointsMax = 0;
 var cache  = {};
 var pending = new Set();
 var fetchTimer = null;
@@ -66,14 +75,20 @@ function injectCSS(){
         '.gl-aab-x{border:0;background:#f1f3f5;width:30px;height:30px;border-radius:50%;',
         'font-size:17px;line-height:1;cursor:pointer;color:#495057;flex:none}',
         '.gl-aab-sub{font-size:12px;color:#868e96;margin-bottom:14px}',
+        '.gl-aab-sub b{color:#b8860b;font-weight:800}',
         '.gl-aab-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:10px}',
         '.gl-aab-it{background:#fffdf5;border:1px solid #ffe8a3;border-radius:12px;',
-        'padding:12px 8px;text-align:center}',
+        'padding:12px 8px 10px;text-align:center}',
         '.gl-aab-it.locked{background:#f8f9fa;border-color:#e9ecef;opacity:.6}',
         '.gl-aab-it .e{font-size:26px;line-height:1;display:block;margin-bottom:6px}',
         '.gl-aab-it.locked .e{filter:grayscale(1)}',
         '.gl-aab-it .t{font-size:11px;font-weight:700;color:#343a40;line-height:1.25}',
         '.gl-aab-it .d{font-size:9.5px;color:#868e96;margin-top:3px}',
+        // v2.6: Punkte-Chip
+        '.gl-aab-pt{display:inline-block;margin-top:6px;padding:2px 8px;',
+        'border-radius:8px;font-size:10px;font-weight:900;line-height:1.5;',
+        'background:linear-gradient(135deg,#FFD700,#FFA500);color:#5a3a00}',
+        '.gl-aab-it.locked .gl-aab-pt{background:#e9ecef;color:#868e96}',
         '.gl-aab-empty{text-align:center;color:#868e96;font-size:13px;padding:20px 0}'
     ].join('');
     document.head.appendChild(s);
@@ -103,6 +118,10 @@ function openSheet(){
     var list = Array.isArray(allDefs)?allDefs:[];
     var got  = list.filter(function(a){ return a.unlocked; });
 
+    // v2.6: bereits verdiente Punkte aus den freigeschalteten Badges
+    var ptsGot = got.reduce(function(sum,a){ return sum + (parseInt(a.points,10)||0); },0);
+    var ptsMax = pointsMax || list.reduce(function(sum,a){ return sum + (parseInt(a.points,10)||0); },0);
+
     var ov=document.createElement('div');
     ov.className='gl-aab-ov';
 
@@ -125,6 +144,12 @@ function openSheet(){
     var sub=document.createElement('div');
     sub.className='gl-aab-sub';
     sub.textContent=got.length+' von '+list.length+' freigeschaltet';
+    if(ptsMax>0){
+        var b=document.createElement('b');
+        b.textContent=ptsGot+' / '+ptsMax+' Punkte';
+        sub.appendChild(document.createTextNode('  \u{00B7}  '));
+        sub.appendChild(b);
+    }
     sheet.appendChild(sub);
 
     if(list.length){
@@ -146,6 +171,17 @@ function openSheet(){
             d.className='d';
             d.textContent=a.unlocked ? fmtDate(a.unlocked_at) : 'noch offen';
             it.appendChild(e); it.appendChild(t); it.appendChild(d);
+
+            // v2.6: Punktwert. Fehlt das Feld (altes Backend), Chip weglassen.
+            var p=parseInt(a.points,10)||0;
+            if(p>0){
+                var pt=document.createElement('span');
+                pt.className='gl-aab-pt';
+                pt.textContent='+'+p+' P';
+                pt.title=a.unlocked ? p+' Punkte erhalten' : p+' Punkte zu holen';
+                it.appendChild(pt);
+            }
+
             grid.appendChild(it);
         });
         sheet.appendChild(grid);
@@ -167,7 +203,8 @@ function loadDefs(){
     if(allDefs!==null) return Promise.resolve();
     return API.get('/engagement/achievements').then(function(r){
         allDefs=(r&&r.achievements)||[];
-    }).catch(function(){ allDefs=[]; });
+        pointsMax=(r&&parseInt(r.points_max,10))||0;
+    }).catch(function(){ allDefs=[]; pointsMax=0; });
 }
 
 function scheduleFetch(){
@@ -316,6 +353,7 @@ function tick(){
 function refresh(){
     delete cache[myId()];
     allDefs=null;
+    pointsMax=0;
     document.querySelectorAll('.gl-aab').forEach(function(b){ b.remove(); });
     document.querySelectorAll('[data-glaab-done]').forEach(function(c){
         c.removeAttribute('data-glaab-done');
@@ -340,5 +378,5 @@ var bi=setInterval(function(){
 },400);
 setTimeout(function(){ clearInterval(bi); }, 30000);
 
-window.__glAchievementBadgeLoaded='2.5';
+window.__glAchievementBadgeLoaded='2.6';
 })();
