@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — DailyRecipePostService v1.1
+ * glulando.de — DailyRecipePostService v1.2
+ * v1.2 (23.07.2026): Zeitfenster von 10:00-13:59 auf 08:00-13:59 erweitert.
+ *      Grund: Tagesrezept soll morgens erscheinen (passend zu Frueh-
+ *      stuecks-Rezepten und preferred_time='morning' der Koechin), damit
+ *      Mitglieder das Gericht am selben Tag noch einplanen koennen.
+ *      Nur die Fenster-Bedingung + Docblock geaendert, keine Logik sonst.
  * v1.1 (19.07.2026): + Strikt parsebares Format (Frontend-Portionsrechner
  *      community-recipe-widget-patch.js parst Zutaten/kcal aus dem Text —
  *      kein Backend-Endpoint noetig). Zutaten-Mengen muessen als Ziffern
@@ -12,7 +17,7 @@
  *
  * Aktivierung pro Community: Existenz eines aktiven fake_community_member
  * mit specialty 'Tagesrezept-Koechin'/'Tagesrezept-Köchin'.
- * Zeitfenster: erster Hourly-Lauf zwischen 10:00 und 13:59.
+ * Zeitfenster: erster Hourly-Lauf zwischen 08:00 und 13:59.
  * Bild: ImageService-Fallback-Chain (fal -> OpenAI -> Gemini), fail-silent.
  */
 
@@ -29,8 +34,9 @@ class DailyRecipePostService
     /** Einstieg fuer den Cron (hourly). Gibt Anzahl erstellter Posts zurueck. */
     public static function cronRun(): int
     {
+        // v1.2: Fenster 08:00-13:59 (vorher 10:00-13:59).
         $hour = (int)date('G');
-        if ($hour < 10 || $hour > 13) return 0;
+        if ($hour < 8 || $hour > 13) return 0;
 
         $db = Database::getInstance();
         $experts = $db->query(
