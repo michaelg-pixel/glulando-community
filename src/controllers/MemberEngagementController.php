@@ -1,20 +1,21 @@
 <?php
 /**
- * glulando — Member Engagement Controller v1.2
- * v1.2 (23.07.2026): FIX Achievement-Icons + Titel-Kollision.
- *      1) Icons waren HTML-Entities ('&#129419;') und wurden im Frontend als
- *         Text ausgegeben ("&#129419; 6" statt Emoji). Zusaetzlich ist
- *         member_achievements.icon varchar(16) -> laengere Entities wurden
- *         abgeschnitten ('&#9997;&#6') und waren unrettbar kaputt.
- *         Jetzt echte UTF-8 Emojis via \u{...} in Double-Quotes.
- *      2) Titel + Schwellen an AchievementService::DEFS angeglichen. Vorher
- *         schrieben beide Systeme denselben achievement_key mit
- *         verschiedenen Bezeichnungen ('Erster Post' vs 'Erster Beitrag',
- *         'Community-Star' vs '10 Beitraege') -> inkonsistente Anzeige.
- *      3) 'bookworm' hier zu 'bookmark_collector' umbenannt: der Key war im
- *         AchievementService mit anderer Bedeutung belegt (Lerneifer,
- *         10 Videos) als hier (5 Lesezeichen). Kollision aufgeloest,
- *         bevor sie auftritt (bookworm wurde hier nie vergeben).
+ * glulando — Member Engagement Controller v1.3
+ * v1.3 (23.07.2026): Credits raus, Referral rein, Punkte pro Abzeichen.
+ *      1) 'credit_buyer' ENTFERNT — es gibt kein Credits-Kaufmodell mehr
+ *         (599EUR Lifetime). Das Badge war nicht mehr freischaltbar und
+ *         blockierte dauerhaft einen von 12 Slots ("noch offen" fuer immer).
+ *      2) 'referral_first' NEU als Ersatz: erste geworbene Person via
+ *         affiliate_rewards (status='granted'). Haelt die Liste bei 12.
+ *      3) Punkte-Belohnung: jedes Abzeichen vergibt jetzt Punkte
+ *         (gestaffelt 25/50/100 je nach Aufwand). Vorher waren Badges
+ *         rein kosmetisch — wer alle 12 hatte, bekam 0 Punkte.
+ *         Alle 12 = 650 Punkte. Bewusst KEIN GamificationService::award(),
+ *         weil dieser seinerseits AchievementService aufruft -> Rekursion.
+ *         Direkter Insert in gamification_points, idempotent ueber
+ *         reference_type='achievement' + reference-Pruefung.
+ * v1.2: Icons als echte UTF-8 Emojis, Titel/Schwellen synchron zu
+ *       AchievementService::DEFS, bookworm -> bookmark_collector.
  * v1.1: sessions.created_at → last_activity (Unix Timestamp)
  * Achievements, Weekly Report, Goals, Buddy Matching, Tour Status
  */
@@ -29,24 +30,23 @@ class MemberEngagementController
     private Database $db;
 
     /**
-     * v1.2: Icons als echte UTF-8 Emojis, Titel/Schwellen synchron zu
-     * AchievementService::DEFS. Keys die es NUR hier gibt
-     * (credit_buyer, power_chatter, bookmark_collector, course_starter,
-     * course_complete) bleiben erhalten — sie ergaenzen das andere System.
+     * v1.3: 'points' = Belohnung beim Freischalten.
+     * Staffelung: 25 = schnell erreichbar, 50 = echter Einsatz,
+     * 100 = Ausdauer/Wachstum. Summe aller 12 Badges = 650 Punkte.
      */
     private const ACHIEVEMENT_DEFS = [
-        'first_post'         => ['icon' => "\u{1F4DD}",        'title' => 'Erster Post',           'check' => 'posts',             'threshold' => 1],
-        'social_butterfly'   => ['icon' => "\u{1F98B}",        'title' => 'Community-Star',        'check' => 'posts',             'threshold' => 10],
-        'first_comment'      => ['icon' => "\u{1F4AC}",        'title' => 'Erster Kommentar',      'check' => 'comments',          'threshold' => 1],
-        'commentator'        => ['icon' => "\u{270D}\u{FE0F}", 'title' => 'Aktiver Schreiber',     'check' => 'comments',          'threshold' => 25],
-        'course_starter'     => ['icon' => "\u{1F4DA}",        'title' => 'Erster Kurs gestartet', 'check' => 'courses_started',   'threshold' => 1],
-        'course_complete'    => ['icon' => "\u{1F393}",        'title' => 'Kurs abgeschlossen',    'check' => 'courses_completed', 'threshold' => 1],
-        'credit_buyer'       => ['icon' => "\u{1F48E}",        'title' => 'Erste Credits gekauft', 'check' => 'credit_purchases',  'threshold' => 1],
-        'streak_3'           => ['icon' => "\u{1F525}",        'title' => '3-Tage-Streak',         'check' => 'login_streak',      'threshold' => 3],
-        'streak_7'           => ['icon' => "\u{1F525}",        'title' => 'Wochenkrieger',         'check' => 'login_streak',      'threshold' => 7],
-        'chat_starter'       => ['icon' => "\u{1F916}",        'title' => 'Coach-Talk gestartet',  'check' => 'chats',             'threshold' => 1],
-        'power_chatter'      => ['icon' => "\u{1F4AA}",        'title' => '50 KI-Chats',           'check' => 'chats',             'threshold' => 50],
-        'bookmark_collector' => ['icon' => "\u{1F516}",        'title' => '5 Lesezeichen',         'check' => 'bookmarks',         'threshold' => 5],
+        'first_post'         => ['icon' => "\u{1F4DD}",        'title' => 'Erster Post',           'check' => 'posts',             'threshold' => 1,  'points' => 25],
+        'first_comment'      => ['icon' => "\u{1F4AC}",        'title' => 'Erster Kommentar',      'check' => 'comments',          'threshold' => 1,  'points' => 25],
+        'chat_starter'       => ['icon' => "\u{1F916}",        'title' => 'Coach-Talk gestartet',  'check' => 'chats',             'threshold' => 1,  'points' => 25],
+        'course_starter'     => ['icon' => "\u{1F4DA}",        'title' => 'Erster Kurs gestartet', 'check' => 'courses_started',   'threshold' => 1,  'points' => 25],
+        'streak_3'           => ['icon' => "\u{1F525}",        'title' => '3-Tage-Streak',         'check' => 'login_streak',      'threshold' => 3,  'points' => 25],
+        'bookmark_collector' => ['icon' => "\u{1F516}",        'title' => '5 Lesezeichen',         'check' => 'bookmarks',         'threshold' => 5,  'points' => 50],
+        'course_complete'    => ['icon' => "\u{1F393}",        'title' => 'Kurs abgeschlossen',    'check' => 'courses_completed', 'threshold' => 1,  'points' => 50],
+        'social_butterfly'   => ['icon' => "\u{1F98B}",        'title' => 'Community-Star',        'check' => 'posts',             'threshold' => 10, 'points' => 50],
+        'streak_7'           => ['icon' => "\u{1F525}",        'title' => 'Wochenkrieger',         'check' => 'login_streak',      'threshold' => 7,  'points' => 50],
+        'commentator'        => ['icon' => "\u{270D}\u{FE0F}", 'title' => 'Aktiver Schreiber',     'check' => 'comments',          'threshold' => 25, 'points' => 100],
+        'power_chatter'      => ['icon' => "\u{1F4AA}",        'title' => '50 KI-Chats',           'check' => 'chats',             'threshold' => 50, 'points' => 100],
+        'referral_first'     => ['icon' => "\u{1F517}",        'title' => 'Erste Empfehlung',      'check' => 'referrals',         'threshold' => 1,  'points' => 100],
     ];
 
     public function __construct() { $this->db = Database::getInstance(); }
@@ -72,6 +72,7 @@ class MemberEngagementController
         foreach (self::ACHIEVEMENT_DEFS as $key => $def) {
             $all[] = [
                 'key' => $key, 'icon' => $def['icon'], 'title' => $def['title'],
+                'points' => $def['points'],
                 'unlocked' => in_array($key, $unlockedKeys),
                 'unlocked_at' => array_values(array_filter($unlocked, fn($a) => $a->achievement_key === $key))[0]->unlocked_at ?? null,
             ];
@@ -82,6 +83,7 @@ class MemberEngagementController
             'new_achievements' => array_map(fn($a) => ['key' => $a->achievement_key, 'icon' => $a->icon, 'title' => $a->title], $newOnes),
             'total_unlocked' => count($unlockedKeys),
             'total_available' => count(self::ACHIEVEMENT_DEFS),
+            'points_max' => array_sum(array_column(self::ACHIEVEMENT_DEFS, 'points')),
         ]);
     }
 
@@ -250,20 +252,59 @@ class MemberEngagementController
             'comments' => (int)($this->db->queryOne("SELECT COUNT(*) as c FROM comments WHERE user_id = ?", [$userId])->c ?? 0),
             'courses_started' => (int)($this->db->queryOne("SELECT COUNT(DISTINCT course_id) as c FROM course_progress WHERE user_id = ?", [$userId])->c ?? 0),
             'courses_completed' => (int)($this->db->queryOne("SELECT COUNT(*) as c FROM course_progress WHERE user_id = ? AND progress_percent = 100", [$userId])->c ?? 0),
-            'credit_purchases' => (int)($this->db->queryOne("SELECT COUNT(*) as c FROM credit_transactions WHERE user_id = ? AND type = 'purchase'", [$userId])->c ?? 0),
             'chats' => (int)($this->db->queryOne("SELECT COUNT(*) as c FROM chat_messages WHERE user_id = ? AND webapp_id = ? AND role = 'user'", [$userId, $webappId])->c ?? 0),
             'bookmarks' => (int)($this->db->queryOne("SELECT COUNT(*) as c FROM post_bookmarks WHERE user_id = ?", [$userId])->c ?? 0),
+            // v1.3: geworbene Personen — nur 'granted' zaehlt (blocked/pending = Fraud-Verdacht)
+            'referrals' => (int)($this->db->queryOne("SELECT COUNT(DISTINCT referred_user_id) as c FROM affiliate_rewards WHERE affiliate_id = ? AND webapp_id = ? AND status = 'granted'", [$userId, $webappId])->c ?? 0),
             'login_streak' => $this->calcStreak($userId),
         ];
 
         foreach (self::ACHIEVEMENT_DEFS as $key => $def) {
             $val = $counts[$def['check']] ?? 0;
-            if ($val >= $def['threshold']) {
-                $this->db->execute(
-                    "INSERT IGNORE INTO member_achievements (user_id, webapp_id, achievement_key, title, icon) VALUES (?, ?, ?, ?, ?)",
-                    [$userId, $webappId, $key, $def['title'], $def['icon']]
-                );
+            if ($val < $def['threshold']) continue;
+
+            $affected = $this->db->execute(
+                "INSERT IGNORE INTO member_achievements (user_id, webapp_id, achievement_key, title, icon) VALUES (?, ?, ?, ?, ?)",
+                [$userId, $webappId, $key, $def['title'], $def['icon']]
+            );
+
+            // Punkte NUR bei echtem Neu-Insert (INSERT IGNORE -> 0 wenn schon vorhanden).
+            // Verhindert Punkte-Farming durch wiederholte Aufrufe des Endpoints.
+            if ($affected > 0) {
+                $this->awardBadgePoints($userId, $webappId, $key, $def);
             }
+        }
+    }
+
+    /**
+     * v1.3: Punkte fuer ein neu freigeschaltetes Abzeichen.
+     * Bewusst KEIN GamificationService::award() — dieser ruft
+     * AchievementService::checkAfterAward() auf, was wiederum Badges
+     * vergibt: Rekursionsgefahr. Direkter Insert ist hier sicher.
+     * Zusaetzliche Idempotenz-Pruefung als Netz gegen Altbestaende,
+     * die vor v1.3 ohne Punkte vergeben wurden.
+     */
+    private function awardBadgePoints(int $userId, int $webappId, string $key, array $def): void
+    {
+        $pts = (int)($def['points'] ?? 0);
+        if ($pts <= 0) return;
+
+        try {
+            $exists = $this->db->queryOne(
+                "SELECT id FROM gamification_points
+                 WHERE user_id = ? AND webapp_id = ? AND reference_type = 'achievement' AND reason = ? LIMIT 1",
+                [$userId, $webappId, $key]
+            );
+            if ($exists) return;
+
+            $this->db->insert(
+                "INSERT INTO gamification_points (webapp_id, user_id, points, type, reason, reference_type)
+                 VALUES (?, ?, ?, 'earn', ?, 'achievement')",
+                [$webappId, $userId, $pts, $key]
+            );
+        } catch (\Throwable $e) {
+            // Fail-silent: Punkte sind Bonus, das Abzeichen selbst darf nie scheitern
+            error_log("awardBadgePoints [{$key}] Error: " . $e->getMessage());
         }
     }
 
