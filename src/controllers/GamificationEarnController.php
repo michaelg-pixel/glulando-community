@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Gamification Earn Rules + Profile Controller v1.2
+ * glulando.de — Gamification Earn Rules + Profile Controller v1.3
+ * v1.3: + achievementsBatch() — neuestes Achievement + Anzahl fuer mehrere User
+ *       (Abzeichen-Badge an Feed-Avataren, analog pointsBadges).
+ *       Fix: Unicode-Escapes in Single-Quotes -> Double-Quotes.
  * v1.2: + pointsBadges() — Batch-Punktestand fuer mehrere User-IDs
  *       (Avatar-Punkte-Badge im Feed, ab 100 P). Leichtgewichtig, ein Query.
  * v1.1: + balance() Endpoint — leichtgewichtig, für Chip-Polling
@@ -129,6 +132,52 @@ class GamificationEarnController
         Response::success(['achievements' => $rows]);
     }
 
+    /**
+     * MEMBER: Achievements als Batch fuer mehrere User (Feed-Avatare).
+     * GET /gamification/achievements-batch?uids=1,2,3  (max 60 IDs)
+     * Liefert pro User das NEUESTE Achievement + Gesamtzahl.
+     * Scoped auf die eigene WebApp (Tenant-Isolation).
+     */
+    public function achievementsBatch(array $params): void
+    {
+        [$user, $webapp] = $this->auth();
+
+        $raw = $_GET['uids'] ?? '';
+        $ids = array_values(array_unique(array_filter(array_map(
+            fn($v) => (int)trim($v),
+            explode(',', (string)$raw)
+        ), fn($v) => $v > 0)));
+
+        if (empty($ids)) { Response::success(['badges' => new \stdClass()]); return; }
+        if (count($ids) > 60) $ids = array_slice($ids, 0, 60);
+
+        $ph = implode(',', array_fill(0, count($ids), '?'));
+        $rows = $this->db->query(
+            "SELECT user_id, achievement_key, title, icon, unlocked_at
+             FROM member_achievements
+             WHERE webapp_id = ? AND user_id IN ($ph)
+             ORDER BY user_id ASC, unlocked_at DESC",
+            array_merge([(int)$webapp->id], $ids)
+        );
+
+        $out = [];
+        foreach ($rows as $r) {
+            $uid = (string)$r->user_id;
+            if (!isset($out[$uid])) {
+                // Erster Treffer pro User = neuestes Achievement (ORDER BY DESC)
+                $out[$uid] = [
+                    'count'       => 0,
+                    'icon'        => $r->icon,
+                    'title'       => $r->title,
+                    'unlocked_at' => $r->unlocked_at,
+                ];
+            }
+            $out[$uid]['count']++;
+        }
+
+        Response::success(['badges' => $out ?: new \stdClass()]);
+    }
+
     // ─── ADMIN: Earn Rules auflisten ────────────────────────
     public function adminListRules(array $params): void
     {
@@ -191,7 +240,7 @@ class GamificationEarnController
         if (array_key_exists('is_once', $input)) { $fields[] = "is_once = ?"; $vals[] = $input['is_once'] ? 1 : 0; }
         if (array_key_exists('status', $input)) { $fields[] = "status = ?"; $vals[] = $input['status']; }
 
-        if (empty($fields)) Response::error('Keine \u00c4nderungen.', 422);
+        if (empty($fields)) Response::error("Keine \u{00c4}nderungen.", 422);
         $vals[] = $id;
         $this->db->execute("UPDATE gamification_earn_rules SET " . implode(', ', $fields) . " WHERE id = ?", $vals);
         Response::success(null, 'Earn Rule aktualisiert.');
@@ -205,7 +254,7 @@ class GamificationEarnController
         $rule = $this->db->queryOne("SELECT id FROM gamification_earn_rules WHERE id = ? AND webapp_id = ?", [$id, $webapp->id]);
         if (!$rule) Response::error('Nicht gefunden.', 404);
         $this->db->execute("DELETE FROM gamification_earn_rules WHERE id = ?", [$id]);
-        Response::success(null, 'Earn Rule gel\u00f6scht.');
+        Response::success(null, "Earn Rule gel\u{00f6}scht.");
     }
 
     // ─── ADMIN: Standard-Rules kopieren ─────────────────────
