@@ -1,10 +1,12 @@
 /**
- * member-avatar-achievement-badge.js v2.0 (23.07.2026)
+ * member-avatar-achievement-badge.js v2.1 (23.07.2026)
  *
- * v2.0: Abzeichen jetzt auch im Feed bei allen Autoren.
- *       Darstellung geaendert: Icon NEBEN DEM NAMEN statt am Avatar.
- *       Grund: Avatar traegt bereits das Punkte-Badge (unten-rechts);
- *       ein zweites Badge am 40px-Kreis wird auf Mobil unruhig.
+ * v2.1: Badge zeigt jetzt IMMER den Pokal (Trophaee) statt des wechselnden
+ *       Achievement-Icons. Grund: einheitliches, wiedererkennbares Abzeichen;
+ *       die DB-Icons waren teils als HTML-Entities gespeichert und wurden
+ *       als Text ausgegeben. Icons erscheinen weiterhin im Sheet (dort
+ *       via textContent, also entity-sicher).
+ * v2.0: Abzeichen auch im Feed bei allen Autoren, Icon neben dem Namen.
  * v1.0: Nur eigener Avatar.
  *
  * Endpoints:
@@ -17,8 +19,10 @@
 'use strict';
 if(typeof API==='undefined') return;
 
+var TROPHY = '\u{1F3C6}';   // Pokal
+
 var myList = null;      // volle eigene Liste (fuer Sheet)
-var cache  = {};        // uid -> {icon,title,count} | false
+var cache  = {};        // uid -> {title,count} | false
 var pending = new Set();
 var fetchTimer = null;
 
@@ -26,15 +30,15 @@ function injectCSS(){
     if(document.getElementById('gl-aab-css')) return;
     var s=document.createElement('style'); s.id='gl-aab-css';
     s.textContent=[
-        '.gl-aab{display:inline-flex;align-items:center;gap:2px;',
-        'padding:1px 6px;border-radius:9px;margin-left:6px;vertical-align:middle;',
-        'font-size:10px;font-weight:800;line-height:1.4;color:#fff;',
-        'background:linear-gradient(135deg,#6C5CE7,#A29BFE);',
-        'box-shadow:0 1px 2px rgba(0,0,0,.15);white-space:nowrap;',
+        '.gl-aab{display:inline-flex;align-items:center;gap:3px;',
+        'padding:2px 7px;border-radius:10px;margin-left:6px;vertical-align:middle;',
+        'font-size:10px;font-weight:800;line-height:1.4;color:#5a3a00;',
+        'background:linear-gradient(135deg,#FFD700,#FFA500);',
+        'box-shadow:0 1px 3px rgba(0,0,0,.18);white-space:nowrap;',
         'cursor:pointer;user-select:none}',
-        '.gl-aab-ic{font-size:10px}',
-        '.gl-aab-n{font-size:9px;opacity:.95}',
-        '@media(max-width:600px){.gl-aab{font-size:9px;padding:1px 5px;margin-left:4px}}',
+        '.gl-aab-ic{font-size:11px;line-height:1}',
+        '.gl-aab-n{font-size:9.5px;font-weight:900}',
+        '@media(max-width:600px){.gl-aab{font-size:9px;padding:1px 6px;margin-left:4px}}',
         '.gl-aab-ov{position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.45);',
         'display:flex;align-items:flex-end;justify-content:center}',
         '.gl-aab-sheet{background:#fff;width:100%;max-width:480px;',
@@ -57,12 +61,6 @@ function injectCSS(){
     document.head.appendChild(s);
 }
 
-function esc(s){
-    return String(s==null?'':s).replace(/[&<>"']/g,function(c){
-        return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
-    });
-}
-
 function fmtDate(s){
     if(!s) return '';
     var d=new Date(String(s).replace(' ','T'));
@@ -79,23 +77,59 @@ function isMember(){
         (State.user.role==='member' || State.user.role==='free');
 }
 
-// ── Sheet (nur fuer eigene Abzeichen) ──
+// ── Sheet (nur eigene Abzeichen) ──
+// Aufbau per DOM-API statt innerHTML: falls ein Icon noch als HTML-Entity
+// in der DB liegt, wird es so als Text gezeigt statt interpretiert.
 function openSheet(){
     if(document.querySelector('.gl-aab-ov')) return;
     var list = Array.isArray(myList)?myList:[];
-    var body = list.length
-        ? '<div class="gl-aab-grid">'+list.map(function(a){
-              return '<div class="gl-aab-it"><span class="e">'+esc(a.icon||'\u{1F3C5}')+'</span>'+
-                     '<div class="t">'+esc(a.title||'')+'</div>'+
-                     '<div class="d">'+esc(fmtDate(a.unlocked_at))+'</div></div>';
-          }).join('')+'</div>'
-        : '<div class="gl-aab-empty">Noch keine Abzeichen freigeschaltet.</div>';
 
     var ov=document.createElement('div');
     ov.className='gl-aab-ov';
-    ov.innerHTML='<div class="gl-aab-sheet" role="dialog" aria-label="Meine Abzeichen">'+
-        '<div class="gl-aab-hd"><h3>\u{1F3C5} Meine Abzeichen ('+list.length+')</h3>'+
-        '<button class="gl-aab-x" aria-label="Schlie\u{00DF}en">\u{00D7}</button></div>'+body+'</div>';
+
+    var sheet=document.createElement('div');
+    sheet.className='gl-aab-sheet';
+    sheet.setAttribute('role','dialog');
+    sheet.setAttribute('aria-label','Meine Abzeichen');
+
+    var hd=document.createElement('div');
+    hd.className='gl-aab-hd';
+    var h3=document.createElement('h3');
+    h3.textContent=TROPHY+' Meine Abzeichen ('+list.length+')';
+    var x=document.createElement('button');
+    x.className='gl-aab-x';
+    x.setAttribute('aria-label','Schlie\u{00DF}en');
+    x.textContent='\u{00D7}';
+    hd.appendChild(h3); hd.appendChild(x);
+    sheet.appendChild(hd);
+
+    if(list.length){
+        var grid=document.createElement('div');
+        grid.className='gl-aab-grid';
+        list.forEach(function(a){
+            var it=document.createElement('div');
+            it.className='gl-aab-it';
+            var e=document.createElement('span');
+            e.className='e';
+            e.textContent=a.icon || TROPHY;
+            var t=document.createElement('div');
+            t.className='t';
+            t.textContent=a.title || '';
+            var d=document.createElement('div');
+            d.className='d';
+            d.textContent=fmtDate(a.unlocked_at);
+            it.appendChild(e); it.appendChild(t); it.appendChild(d);
+            grid.appendChild(it);
+        });
+        sheet.appendChild(grid);
+    } else {
+        var em=document.createElement('div');
+        em.className='gl-aab-empty';
+        em.textContent='Noch keine Abzeichen freigeschaltet.';
+        sheet.appendChild(em);
+    }
+
+    ov.appendChild(sheet);
     ov.addEventListener('click',function(e){
         if(e.target===ov || e.target.classList.contains('gl-aab-x')) ov.remove();
     });
@@ -134,12 +168,22 @@ function doFetch(ids){
     }).then(applyKnown);
 }
 
+// Badge: immer Pokal + Anzahl. Kein DB-Icon -> entity-sicher.
 function makeBadge(info, own){
     var b=document.createElement('span');
     b.className='gl-aab';
-    b.title=(own?'Deine ':'')+info.count+' Abzeichen \u{2013} '+(info.title||'');
-    b.innerHTML='<span class="gl-aab-ic">'+esc(info.icon||'\u{1F3C5}')+'</span>'+
-                (info.count>1?'<span class="gl-aab-n">'+info.count+'</span>':'');
+    b.title=(own?'Deine ':'')+info.count+' Abzeichen';
+
+    var ic=document.createElement('span');
+    ic.className='gl-aab-ic';
+    ic.textContent=TROPHY;
+    b.appendChild(ic);
+
+    var n=document.createElement('span');
+    n.className='gl-aab-n';
+    n.textContent=info.count;
+    b.appendChild(n);
+
     if(own){
         b.addEventListener('click',function(e){
             e.preventDefault(); e.stopPropagation();
@@ -151,7 +195,6 @@ function makeBadge(info, own){
     return b;
 }
 
-// Namensknoten einer Feed-Card finden
 function nameNode(card){
     return card.querySelector('.wfc-name') ||
            card.querySelector('.wa-msg-name') ||
@@ -165,7 +208,7 @@ function applyKnown(){
     document.querySelectorAll('[data-author-id]:not([data-glaab-done])').forEach(function(card){
         var uid=parseInt(card.getAttribute('data-author-id'),10);
         if(!uid) return;
-        if(uid>=900000) { card.setAttribute('data-glaab-done','1'); return; } // Fake-Member
+        if(uid>=900000){ card.setAttribute('data-glaab-done','1'); return; } // Fake-Member
         if(!(uid in cache)){ pending.add(uid); return; }
         card.setAttribute('data-glaab-done','1');
         var info=cache[uid];
@@ -204,7 +247,6 @@ function applySelf(){
     if(!nodes.length) return;
     var me=myId();
     if(!me) return;
-
     if(!(me in cache)){ pending.add(me); scheduleFetch(); return; }
     var info=cache[me];
     if(!info) return;
@@ -220,8 +262,7 @@ function tick(){
 }
 
 function refresh(){
-    var me=myId();
-    delete cache[me];
+    delete cache[myId()];
     myList=null;
     document.querySelectorAll('.gl-aab').forEach(function(b){ b.remove(); });
     document.querySelectorAll('[data-glaab-done]').forEach(function(c){
@@ -246,5 +287,5 @@ var bi=setInterval(function(){
 },400);
 setTimeout(function(){ clearInterval(bi); }, 30000);
 
-window.__glAchievementBadgeLoaded='2.0';
+window.__glAchievementBadgeLoaded='2.1';
 })();
