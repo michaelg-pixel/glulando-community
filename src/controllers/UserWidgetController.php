@@ -1,6 +1,15 @@
 <?php
 /**
- * UserWidgetController v1.7
+ * UserWidgetController v1.8
+ * v1.8: Auto-Provisioning fuer Standard-Widgets (AUTO_WIDGETS).
+ *       - list() legt fehlende Standard-Widgets einmalig an (my_referral),
+ *         damit Member den Werbelink sofort sehen ohne ihn selbst
+ *         hinzuzufuegen.
+ *       - delete() ist jetzt Soft-Delete (is_active = 0). Ohne das wuerde
+ *         ensureAutoWidgets() ein vom Member entferntes Widget bei jedem
+ *         Reload neu anlegen -> es liesse sich nie loeschen.
+ *       - create() reaktiviert ein soft-geloeschtes Widget statt 409 zu
+ *         werfen (sonst koennte der Member es nie wieder hinzufuegen).
  * v1.7: wReferral liefert ds24_affiliate_id (affiliates.digistore_vendor_id)
  *       fuer die DS24-Provisions-Verknuepfung im Werbelink-Widget.
  * v1.6: wReferral berechnet effective_points jetzt mit Campaign-Multiplier
@@ -28,10 +37,16 @@ class UserWidgetController
         'my_bookmarks'       => ['label' => 'Meine Bookmarks',       'icon' => "\xF0\x9F\x94\x96", 'desc' => 'Gespeicherte Posts'],
         'my_profile'         => ['label' => 'Mein Profil',           'icon' => "\xF0\x9F\x91\xA4", 'desc' => 'Avatar, Name, Bio'],
         'my_streak'          => ['label' => 'Mein Streak',           'icon' => "\xF0\x9F\x94\xA5", 'desc' => 'Tagesserie'],
-        'my_referral'        => ['label' => 'Mein Werbelink',        'icon' => "\xF0\x9F\x8E\x81", 'desc' => 'Freunde einladen'],
+        'my_referral'        => ['label' => 'Mein Werbelink',        'icon' => "\xF0\x9F\x8E\x81", 'desc' => 'Freundinnen einladen'],
         'quick_links'        => ['label' => 'Schnell-Links',         'icon' => "\xE2\x9A\xA1",     'desc' => 'Eigene Links als Buttons'],
         'my_scheduled_posts' => ['label' => 'Geplante Beitr' . "\xC3\xA4" . 'ge', 'icon' => "\xF0\x9F\x95\x90", 'desc' => 'Eigene geplante Posts verwalten'],
     ];
+
+    /**
+     * v1.8: Widget-Typen die jedem Member automatisch angelegt werden.
+     * Nur Typen aus CATALOG sind erlaubt.
+     */
+    private const AUTO_WIDGETS = ['my_referral'];
 
     public function __construct() { $this->db = Database::getInstance(); }
 
@@ -47,6 +62,10 @@ class UserWidgetController
     public function list(array $params): void
     {
         [$user, $wid] = $this->ctx();
+
+        // v1.8: Standard-Widgets sicherstellen (idempotent, fail-silent)
+        $this->ensureAutoWidgets((int)$user->sub, $wid);
+
         $rows = $this->db->query(
             "SELECT id, widget_type, config, position FROM user_widgets WHERE user_id = ? AND webapp_id = ? AND is_active = 1 ORDER BY position ASC, id ASC",
             [(int)$user->sub, $wid]
@@ -69,6 +88,32 @@ class UserWidgetController
         Response::success(['widgets' => $out]);
     }
 
+    /**
+     * v1.8: Legt Standard-Widgets einmalig pro User+WebApp an.
+     * Existiert die Zeile bereits - auch mit is_active = 0, weil der Member
+     * sie bewusst entfernt hat - passiert nichts. Fail-silent: ein Fehler
+     * hier darf das Laden der Widget-Liste niemals verhindern.
+     */
+    private function ensureAutoWidgets(int $uid, int $wid): void
+    {
+        foreach (self::AUTO_WIDGETS as $type) {
+            if (!isset(self::CATALOG[$type])) continue;
+            try {
+                $ex = $this->db->queryOne(
+                    "SELECT id FROM user_widgets WHERE user_id = ? AND webapp_id = ? AND widget_type = ? LIMIT 1",
+                    [$uid, $wid, $type]
+                );
+                if ($ex) continue;
+                $this->db->execute(
+                    "INSERT INTO user_widgets (user_id, webapp_id, widget_type, position, is_active) VALUES (?, ?, ?, 1, 1)",
+                    [$uid, $wid, $type]
+                );
+            } catch (\Throwable $e) {
+                // Race-Condition (paralleler Request) oder DB-Fehler -> ignorieren
+            }
+        }
+    }
+
     public function create(array $params): void
     {
         [$user, $wid] = $this->ctx();
@@ -76,10 +121,19 @@ class UserWidgetController
         $type = $d['widget_type'] ?? '';
         if (!isset(self::CATALOG[$type])) { Response::error('Unbekannter Widget-Typ.', 422); return; }
         $exists = $this->db->queryOne(
-            "SELECT id FROM user_widgets WHERE user_id = ? AND webapp_id = ? AND widget_type = ?",
+            "SELECT id, is_active FROM user_widgets WHERE user_id = ? AND webapp_id = ? AND widget_type = ?",
             [(int)$user->sub, $wid, $type]
         );
-        if ($exists) { Response::error('Widget bereits vorhanden.', 409); return; }
+        if ($exists) {
+            // v1.8: soft-geloeschtes Widget reaktivieren statt 409
+            if ((int)$exists->is_active === 0) {
+                $this->db->execute("UPDATE user_widgets SET is_active = 1 WHERE id = ?", [(int)$exists->id]);
+                Response::success(['id' => (int)$exists->id], 'Widget hinzugefuegt.', 201);
+                return;
+            }
+            Response::error('Widget bereits vorhanden.', 409);
+            return;
+        }
         $maxPos = $this->db->queryOne(
             "SELECT MAX(position) as p FROM user_widgets WHERE user_id = ? AND webapp_id = ?",
             [(int)$user->sub, $wid]
@@ -109,11 +163,19 @@ class UserWidgetController
         Response::success(null, 'Widget aktualisiert.');
     }
 
+    /**
+     * v1.8: Soft-Delete. Die Zeile bleibt als Marker erhalten, damit
+     * ensureAutoWidgets() ein bewusst entferntes Standard-Widget nicht
+     * beim naechsten Reload wieder anlegt.
+     */
     public function delete(array $params): void
     {
         [$user] = $this->ctx();
         $id = (int)($params['id'] ?? 0);
-        $this->db->execute("DELETE FROM user_widgets WHERE id = ? AND user_id = ?", [$id, (int)$user->sub]);
+        $this->db->execute(
+            "UPDATE user_widgets SET is_active = 0 WHERE id = ? AND user_id = ?",
+            [$id, (int)$user->sub]
+        );
         Response::success(null, 'Widget entfernt.');
     }
 
