@@ -1,7 +1,18 @@
 <?php
 /**
- * glulando — Member Engagement Controller v1.3
- * v1.3 (23.07.2026): Credits raus, Referral rein, Punkte pro Abzeichen.
+ * glulando — Member Engagement Controller v1.4
+ * v1.4 (23.07.2026): BUGFIX Doppelvergabe von Badge-Punkten.
+ *      Die Idempotenz-Pruefung in awardBadgePoints() filterte auf
+ *      user_id + webapp_id. member_achievements ist aber PRO Community
+ *      gescoped: wer in 4 Communities Mitglied ist, schaltet 'first_post'
+ *      4x frei (einmal je webapp_id) und bekam die Punkte 4x.
+ *      Der Punktestand ist jedoch global -> 100 Punkte zu viel bei
+ *      einem Testaccount. Jetzt Pruefung NUR ueber user_id + reason:
+ *      jedes Abzeichen zahlt genau einmal pro Person, egal in wievielen
+ *      Communities es freigeschaltet wird. Das Abzeichen selbst bleibt
+ *      bewusst pro Community (Anzeige ist community-spezifisch).
+ *      Altbestand wurde per SQL bereinigt (aelteste Buchung behalten).
+ * v1.3: Credits raus, Referral rein, Punkte pro Abzeichen.
  *      1) 'credit_buyer' ENTFERNT — es gibt kein Credits-Kaufmodell mehr
  *         (599EUR Lifetime). Das Badge war nicht mehr freischaltbar und
  *         blockierte dauerhaft einen von 12 Slots ("noch offen" fuer immer).
@@ -12,8 +23,6 @@
  *         rein kosmetisch — wer alle 12 hatte, bekam 0 Punkte.
  *         Alle 12 = 650 Punkte. Bewusst KEIN GamificationService::award(),
  *         weil dieser seinerseits AchievementService aufruft -> Rekursion.
- *         Direkter Insert in gamification_points, idempotent ueber
- *         reference_type='achievement' + reference-Pruefung.
  * v1.2: Icons als echte UTF-8 Emojis, Titel/Schwellen synchron zu
  *       AchievementService::DEFS, bookworm -> bookmark_collector.
  * v1.1: sessions.created_at → last_activity (Unix Timestamp)
@@ -277,12 +286,18 @@ class MemberEngagementController
     }
 
     /**
-     * v1.3: Punkte fuer ein neu freigeschaltetes Abzeichen.
+     * Punkte fuer ein neu freigeschaltetes Abzeichen.
+     *
      * Bewusst KEIN GamificationService::award() — dieser ruft
      * AchievementService::checkAfterAward() auf, was wiederum Badges
      * vergibt: Rekursionsgefahr. Direkter Insert ist hier sicher.
-     * Zusaetzliche Idempotenz-Pruefung als Netz gegen Altbestaende,
-     * die vor v1.3 ohne Punkte vergeben wurden.
+     *
+     * v1.4 WICHTIG: Die Idempotenz-Pruefung filtert NUR auf user_id +
+     * reason, NICHT auf webapp_id. Grund: member_achievements ist pro
+     * Community gescoped, d.h. ein Mitglied in 4 Communities schaltet
+     * 'first_post' 4x frei. Der Punktestand ist aber global — mit
+     * webapp_id im WHERE gaebe es die Punkte 4x (real aufgetreten).
+     * Jedes Abzeichen zahlt genau einmal pro Person.
      */
     private function awardBadgePoints(int $userId, int $webappId, string $key, array $def): void
     {
@@ -292,8 +307,8 @@ class MemberEngagementController
         try {
             $exists = $this->db->queryOne(
                 "SELECT id FROM gamification_points
-                 WHERE user_id = ? AND webapp_id = ? AND reference_type = 'achievement' AND reason = ? LIMIT 1",
-                [$userId, $webappId, $key]
+                 WHERE user_id = ? AND reference_type = 'achievement' AND reason = ? LIMIT 1",
+                [$userId, $key]
             );
             if ($exists) return;
 
