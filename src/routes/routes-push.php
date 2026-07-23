@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando — Push Notification Routes v2.9
+ * glulando — Push Notification Routes v3.0
+ * v3.0: + /optin-status (PushOptinStatusController::status) — liefert das
+ *        serverseitige push_optin des Members. Notwendig, weil
+ *        Notification.permission an der Origin haengt und nicht am User:
+ *        ueber Ref-Links geworbene Member bekamen sonst Push-Punkte, ohne
+ *        die Checkbox bei der Registrierung gesetzt zu haben.
  * v2.9: + /reward-optin (PushController::rewardOptin) — Member erhaelt einmalig
  *        Punkte fuers Aktivieren von Push (Earn-Rule 'push_enabled', is_once).
  * v2.8: + /campaign/analytics/ab (PushCampaignController::abAnalytics) —
@@ -22,6 +27,7 @@ use Glulando\Controllers\PushLimitController;
 use Glulando\Controllers\PushFunnelController;
 use Glulando\Controllers\PushRegisterController;
 use Glulando\Controllers\PushPreferencesController;
+use Glulando\Controllers\PushOptinStatusController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -40,6 +46,9 @@ return function ($router) {
         $r->post('/reward-optin', [PushController::class, 'rewardOptin']);
         $r->post('/invite-notify', [PushController::class, 'inviteNotify']);
         $r->get('/subscriber-count', [PushController::class, 'subscriberCount']);
+
+        // v3.0: echtes Opt-in des Members (Quelle der Wahrheit fuer den Client)
+        $r->get('/optin-status', [PushOptinStatusController::class, 'status']);
 
         // Lite: per-trigger preferences (member-side)
         $r->get('/preferences', [PushPreferencesController::class, 'get']);
