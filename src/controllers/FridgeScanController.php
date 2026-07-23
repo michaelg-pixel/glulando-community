@@ -1,23 +1,29 @@
 <?php
 /**
- * glulando.de — FridgeScanController v1.1 (19.07.2026)
+ * glulando.de — FridgeScanController v1.2 (23.07.2026)
  *
  * Kuehlschrank-Check: Member fotografiert Kuehlschrank/Lebensmittel,
  * Vision-KI liefert Ampel-Bewertung (gruen/gelb/rot) pro Lebensmittel
  * + kurze Begruendung + gesuendere Alternative.
  *
+ * v1.2: Kauf = Lifetime mit TAGESLIMIT (1 Scan pro Tag) statt unbegrenzt.
+ *       Neue Trennung:
+ *         - ungekauft: FREE_LIMIT (3) Scans GESAMT, dann Paywall (402)
+ *         - gekauft:   DAILY_LIMIT (1) Scan pro Kalendertag, dann 429
+ *       status/scan liefern zusaetzlich daily_limit, used_today,
+ *       remaining_today und next_reset (fuer die Frontend-Anzeige).
  * v1.1: Gesamt-Limit (3 Scans insgesamt, NICHT pro Tag) + Paywall.
- *       Kauf (FridgeScanSalesController) = unbegrenzt. Bei erschoepftem
- *       Gratis-Kontingent liefert /scan HTTP 402 mit Preis/Produkt fuer die
- *       Frontend-Paywall.
  *
- *   GET  /api/v1/fridge-scan/status  -> {limit, used, remaining, purchased, price_eur, purchasable}
+ *   GET  /api/v1/fridge-scan/status  -> {limit, used, remaining, purchased,
+ *                                        daily_limit, used_today, remaining_today,
+ *                                        next_reset, price_eur, purchasable}
  *   POST /api/v1/fridge-scan         {image:"data:image/jpeg;base64,..."}
- *        -> {items:[...], fazit, remaining} | 402 {paywall:true, price_eur, purchasable}
+ *        -> {items:[...], fazit, remaining, remaining_today}
+ *         | 402 {paywall:true, ...}      (Gratis-Kontingent erschoepft)
+ *         | 429 {daily_limit_reached:true, next_reset}  (Tageslimit erreicht)
  *
  * Vision-Chain: Gemini 2.5 Flash -> OpenAI gpt-4o-mini -> Claude Haiku
- * (Gemini zuerst = guenstigster Call). Keys via AiKeyResolver (tenant).
- * Nutzungs-Tabelle: fridge_scan_uses (pro Tag geloggt, fuer Gesamtsumme addiert).
+ * Nutzungs-Tabelle: fridge_scan_uses (pro Tag geloggt; Summe = Gesamt).
  * Zaehler wird erst NACH erfolgreichem KI-Call erhoeht.
  */
 
@@ -29,8 +35,9 @@ use Glulando\Services\AiKeyResolver;
 
 class FridgeScanController
 {
-    private const FREE_LIMIT = 3;        // Scans gesamt gratis (nicht pro Tag)
-    private const MAX_B64     = 8000000; // ~6 MB
+    private const FREE_LIMIT  = 3;        // Scans gesamt gratis (vor Kauf)
+    private const DAILY_LIMIT = 1;        // Scans pro Tag nach Kauf (Lifetime)
+    private const MAX_B64     = 8000000;  // ~6 MB
 
     private Database $db;
 
@@ -45,6 +52,23 @@ class FridgeScanController
             [$userId, $wid]
         );
         return $row ? (int)$row->c : 0;
+    }
+
+    /** Scans des heutigen Kalendertages. */
+    private function usedToday(int $userId, int $wid): int
+    {
+        $row = $this->db->queryOne(
+            "SELECT COALESCE(uses_count, 0) AS c FROM fridge_scan_uses
+             WHERE user_id = ? AND webapp_id = ? AND scan_date = CURDATE() LIMIT 1",
+            [$userId, $wid]
+        );
+        return $row ? (int)$row->c : 0;
+    }
+
+    /** Naechster Reset-Zeitpunkt (morgen 00:00 Europe/Berlin) als ISO-String. */
+    private function nextReset(): string
+    {
+        return date('c', strtotime('tomorrow midnight'));
     }
 
     private function logUse(int $userId, int $wid): void
@@ -66,13 +90,19 @@ class FridgeScanController
         $userId    = (int)$user->sub;
         $purchased = FridgeScanSalesController::hasPurchased($userId, $wid);
         $used      = $this->usedTotal($userId, $wid);
+        $today     = $this->usedToday($userId, $wid);
+
         Response::success([
-            'limit'       => self::FREE_LIMIT,
-            'used'        => $used,
-            'remaining'   => $purchased ? null : max(0, self::FREE_LIMIT - $used),
-            'purchased'   => $purchased,
-            'price_eur'   => FridgeScanSalesController::priceEur(),
-            'purchasable' => FridgeScanSalesController::productId() !== '',
+            'limit'           => self::FREE_LIMIT,
+            'used'            => $used,
+            'remaining'       => $purchased ? null : max(0, self::FREE_LIMIT - $used),
+            'purchased'       => $purchased,
+            'daily_limit'     => self::DAILY_LIMIT,
+            'used_today'      => $today,
+            'remaining_today' => $purchased ? max(0, self::DAILY_LIMIT - $today) : null,
+            'next_reset'      => $this->nextReset(),
+            'price_eur'       => FridgeScanSalesController::priceEur(),
+            'purchasable'     => FridgeScanSalesController::productId() !== '',
         ]);
     }
 
@@ -85,7 +115,20 @@ class FridgeScanController
         $userId = (int)$user->sub;
 
         $purchased = FridgeScanSalesController::hasPurchased($userId, $wid);
-        if (!$purchased) {
+
+        if ($purchased) {
+            // Lifetime-Kaeufer: 1 Scan pro Kalendertag
+            if ($this->usedToday($userId, $wid) >= self::DAILY_LIMIT) {
+                Response::json([
+                    'success'             => false,
+                    'message'             => 'Dein Scan fuer heute ist verbraucht. Morgen geht es weiter.',
+                    'daily_limit_reached' => true,
+                    'daily_limit'         => self::DAILY_LIMIT,
+                    'next_reset'          => $this->nextReset(),
+                ], 429);
+                return;
+            }
+        } else {
             $used = $this->usedTotal($userId, $wid);
             if ($used >= self::FREE_LIMIT) {
                 Response::json([
@@ -164,13 +207,18 @@ class FridgeScanController
         }
 
         $this->logUse($userId, $wid);
-        $remaining = $purchased ? null : max(0, self::FREE_LIMIT - ($this->usedTotal($userId, $wid)));
+
+        $remaining      = $purchased ? null : max(0, self::FREE_LIMIT - $this->usedTotal($userId, $wid));
+        $remainingToday = $purchased ? max(0, self::DAILY_LIMIT - $this->usedToday($userId, $wid)) : null;
 
         Response::success([
-            'items'     => $items,
-            'fazit'     => mb_substr(trim((string)($data['fazit'] ?? '')), 0, 300),
-            'remaining' => $remaining,
-            'purchased' => $purchased,
+            'items'           => $items,
+            'fazit'           => mb_substr(trim((string)($data['fazit'] ?? '')), 0, 300),
+            'remaining'       => $remaining,
+            'purchased'       => $purchased,
+            'daily_limit'     => self::DAILY_LIMIT,
+            'remaining_today' => $remainingToday,
+            'next_reset'      => $this->nextReset(),
         ]);
     }
 
