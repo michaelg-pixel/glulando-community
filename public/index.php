@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Application Entry Point v3.47
+ * glulando.de — Application Entry Point v3.48
+ * v3.48 23.07.2026: + Public Dispatch fuer /danke/kuehlschrank-check (DS24
+ *         Thank-You-URL nach Kauf des Kuehlschrank-Checks,
+ *         FridgeScanThankYouController::show, routes-fridge-thanks.php).
+ *         Analog zu /danke/feature/ etc. — ohne diesen Block fiele die
+ *         Danke-Seite in den SPA-Fallback (app.php) -> Redirect /login.
  * v3.47 21.07.2026: + Consent-Gate Dispatch fuer /mitglied/consent
  *         (GET consentPage / POST doConsent, PlatformMemberAreaController
  *         v1.15). Eingefuegt im Mitglied-Block VOR POST /login + GET
@@ -635,6 +640,13 @@ if (preg_match('#^/danke/space/[a-z0-9][a-z0-9\-_]*$#i', $requestPath)) {
 
 // v3.19: Public Danke-Seite nach DS24-Feature-Kauf
 if (preg_match('#^/danke/feature/[a-z0-9][a-z0-9\-_]*$#i', $requestPath)) {
+    $router->dispatch($method, $uri); exit;
+}
+
+// v3.48: Public Danke-Seite nach DS24-Kauf des Kuehlschrank-Checks.
+// Route in routes-fridge-thanks.php (FridgeScanThankYouController::show).
+// Statischer Pfad -> exakter Vergleich, keine Kollision mit /danke/{typ}/.
+if ($requestPath === '/danke/kuehlschrank-check') {
     $router->dispatch($method, $uri); exit;
 }
 
