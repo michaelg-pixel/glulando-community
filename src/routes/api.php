@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Route Loader v10.40 (Lite)
+ * glulando.de — Route Loader v10.41 (Lite)
+ * v10.41 23.07.2026: + routes-fridge-thanks.php (oeffentliche DS24-Dankesseite
+ *         /danke/kuehlschrank-check nach Kauf des Kuehlschrank-Checks;
+ *         leitet den bereits registrierten Member zurueck in den Space).
  * v10.40 20.07.2026: + routes-diary.php (Erfolgs-Tagebuch: Member Check-in
  *         mit Streak, KI-Feedback, Wochen-Rueckblick. GET /api/v1/diary/status,
  *         /entries, /week-summary + POST /api/v1/diary/checkin).
@@ -93,6 +96,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-space-webhook.php')($router); // v10.22
     (require $dir . '/routes-course-thanks.php')($router);
     (require $dir . '/routes-feature-thanks.php')($router);
+    (require $dir . '/routes-fridge-thanks.php')($router); // v10.41
     (require $dir . '/routes-community-slots-thanks.php')($router);
     (require $dir . '/routes-wp-plugin-thanks.php')($router);
     (require $dir . '/routes-wp-plugin-verify.php')($router);
