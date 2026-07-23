@@ -1,27 +1,31 @@
 <?php
 /**
- * glulando.de — GamificationService v1.6
- * v1.6 (23.07.2026): LEVEL-REBALANCE. Die alten Schwellen
- *       (500/1500/4000/10000) waren viel zu niedrig: ein normal aktives
- *       Mitglied erreichte Level 2 am ERSTEN Tag (Onboarding-Boni 185 P
- *       + Abzeichen-Punkte reichten allein) und Level 5 nach ~8 Wochen.
- *       Danach gab es nichts mehr — bei einem Lifetime-Produkt, das
- *       Mitglieder jahrelang halten soll, ist das Endgame zu frueh vorbei.
- *       Real gemessen: 395 Punkte an EINEM Tag bei nur 9 Aktionen.
- *
- *       Neu: Schwellen deutlich angehoben UND Level 6-8 ergaenzt, damit
- *       oben nie die Luft ausgeht. Level 5 ist jetzt echtes Prestige
- *       (~1 Jahr aktiver Nutzung), Level 8 bleibt auch fuer Vielnutzer
- *       ein Mehrjahresziel.
- *
- *       Zusammen mit den gesenkten Punktwerten (gamification_earn_rules:
- *       Post 70->40, Kommentar 30->15, KI-Chat 20->10) ergibt sich:
- *         gelegentlich  -> Lv2 nach 13 Tagen, Lv3 nach 3 Monaten
- *         normal aktiv  -> Lv2 nach 7 Tagen,  Lv5 nach ~1,2 Jahren
- *         sehr aktiv    -> Lv5 nach ~7 Monaten, Lv7 nach ~2 Jahren
- *
- *       Praemienpreise (gamification_rewards) bleiben BEWUSST unveraendert
- *       — durch die gesenkten Punktwerte werden sie automatisch wertvoller.
+ * glulando.de — GamificationService v1.7
+ * v1.7 (23.07.2026): FIX Fortschrittsbalken + Max-Level-Anzeige.
+ *       Das Frontend rechnete den Balken als balance / next_level_at.
+ *       Das ist falsch: wer gerade Level 3 erreicht hat (5.000 P bei
+ *       naechster Stufe 15.000) sah 33% statt 0% — der Balken sprang
+ *       beim Level-Up nie auf null zurueck. Mit den alten engen
+ *       Schwellen fiel das kaum auf, mit 15k->40k wird es offensichtlich.
+ *       Korrekt ist der Fortschritt INNERHALB der Stufe:
+ *         (balance - level_min_at) / (next_level_at - level_min_at)
+ *       Dafuer liefert das Profil jetzt 'level_min_at' (untere Schwelle)
+ *       und den fertig berechneten 'level_progress' (0-100), damit jedes
+ *       Frontend dieselbe Zahl nutzt und der Fehler sich nicht wiederholt.
+ *       Bei Max-Level: level_progress = 100, next_level_at = null.
+ * v1.6: LEVEL-REBALANCE. Die alten Schwellen (500/1500/4000/10000) waren
+ *       viel zu niedrig: ein normal aktives Mitglied erreichte Level 2 am
+ *       ERSTEN Tag (Onboarding-Boni 185 P + Abzeichen-Punkte reichten
+ *       allein) und Level 5 nach ~8 Wochen. Danach gab es nichts mehr —
+ *       bei einem Lifetime-Produkt zu frueh. Real gemessen: 395 Punkte an
+ *       EINEM Tag bei nur 9 Aktionen.
+ *       Neu: Schwellen angehoben UND Level 6-8 ergaenzt. Level 5 ist jetzt
+ *       echtes Prestige (~1 Jahr), Level 8 ein Mehrjahresziel.
+ *       Zusammen mit gesenkten Punktwerten (Post 70->40, Kommentar 30->15,
+ *       KI-Chat 20->10) ergibt sich: normal aktiv -> Lv2 nach 7 Tagen,
+ *       Lv5 nach ~1,2 Jahren.
+ *       Praemienpreise bleiben BEWUSST unveraendert — durch die gesenkten
+ *       Punktwerte werden sie automatisch wertvoller.
  * v1.5: Additives Stacking — User-Perk + Campaign werden ADDIERT statt MAX.
  *       Vorher: bei Campaign 2.0 + Perk 2.0 wurde nur 2.0 angewendet (Perk = wirkungslos).
  *       Jetzt: Campaign 2.0 + Perk 2.0 → effektiv 3.0 (Campaign + Perk-Bonus 1.0).
@@ -344,8 +348,15 @@ class GamificationService
 
     /**
      * Member-Profil laden (Balance, Level, Streak)
-     * v1.6: max_level + is_max_level ergaenzt, damit das Frontend die
-     *       hoechste Stufe sauber darstellen kann statt 0% Fortschritt.
+     *
+     * v1.7: level_min_at + level_progress ergaenzt.
+     *   Der Fortschritt MUSS innerhalb der Stufe gerechnet werden:
+     *     (balance - level_min_at) / (next_level_at - level_min_at)
+     *   Nicht balance / next_level_at — sonst startet jede neue Stufe
+     *   bereits bei 20-35% statt bei 0%. Der Wert wird hier zentral
+     *   berechnet, damit alle Frontends dieselbe Zahl verwenden.
+     *   Bei Max-Level: next_level_at = null, level_progress = 100.
+     * v1.6: max_level + is_max_level
      * v1.5: + effective_multiplier (campaign + user-bonus, additiv)
      */
     public function getProfile(int $webappId, int $userId): array
@@ -362,9 +373,22 @@ class GamificationService
 
         $total = (int)$bal->total;
         $level = $gam ? (int)$gam->level : 1;
+        if (!isset(self::LEVELS[$level])) $level = 1; // Schutz vor Altdaten
         $maxLevel = max(array_keys(self::LEVELS));
         $isMax = $level >= $maxLevel;
-        $nextMin = self::LEVELS[$level + 1]['min'] ?? self::LEVELS[$level]['min'];
+
+        $levelMin = (int)self::LEVELS[$level]['min'];
+        $nextMin  = $isMax ? null : (int)self::LEVELS[$level + 1]['min'];
+
+        // Fortschritt INNERHALB der aktuellen Stufe (0-100)
+        $progress = 100;
+        $toNext = 0;
+        if (!$isMax) {
+            $span = max(1, $nextMin - $levelMin);           // Division durch 0 verhindern
+            $done = max(0, $total - $levelMin);
+            $progress = (int)min(100, max(0, round($done / $span * 100)));
+            $toNext = max(0, $nextMin - $total);
+        }
 
         // Aktive Kampagne prüfen (für Frontend-Hinweis)
         $campaign = $this->db->queryOne(
@@ -412,8 +436,12 @@ class GamificationService
         return [
             'balance'              => $total,
             'level'                => $level,
-            'level_name'           => $gam->level_name ?? 'Einsteiger',
+            'level_name'           => $gam->level_name ?? self::LEVELS[$level]['name'],
+            'level_min_at'         => $levelMin,
             'next_level_at'        => $nextMin,
+            'next_level_name'      => $isMax ? null : self::LEVELS[$level + 1]['name'],
+            'points_to_next'       => $toNext,
+            'level_progress'       => $progress,
             'max_level'            => $maxLevel,
             'is_max_level'         => $isMax,
             'streak_days'          => (int)($gam->streak_days ?? 0),
