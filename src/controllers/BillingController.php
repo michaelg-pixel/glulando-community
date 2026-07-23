@@ -1,18 +1,37 @@
 <?php
 /**
- * glulando.de — Billing Controller v3.17
- * v3.17 23.07.2026: + Monatsabo "Glulando ABO" (DS24 693090, 97€/Monat).
+ * glulando.de — Billing Controller v3.18
+ * v3.18 23.07.2026: + Zyklus-Erkennung fuer "Glulando ABO" (DS24 693090).
+ *       Unter DERSELBEN Produkt-ID kann der Kunde im DS24-Checkout zwischen
+ *       Monats- (97€ netto) und Jahreszahlung (599€ netto) waehlen. Der IPN
+ *       enthaelt KEIN Zyklus-Feld (kein billing_type / pay_sequence_no /
+ *       next_payment_at) — einziger Unterschied ist der Betrag. Bisher wurde
+ *       daher jeder Kauf als 'monthly' behandelt und next_billing_date pauschal
+ *       auf +30 Tage gesetzt, auch bei Jahreszahlern.
+ *       Jetzt: neue Map $subscriptionCycleByAmount (Netto-Betrag -> Zyklus) +
+ *       Helper detectBillingCycle(). resolveProductPlan() nimmt optional den
+ *       IPN-Payload entgegen und ueberschreibt damit den billing_type aus
+ *       digistore_product_mappings. activatePlan() setzt next_billing_date
+ *       entsprechend (+30 Tage monthly / +365 Tage yearly).
+ *       Der Betrag wird gegen amount_netto geprueft (NICHT brutto — das
+ *       schwankt laendersabhaengig: 115,43 / 116,40 / 712,81 ...).
+ *       Toleranz +/- 1,00 € gegen Rundungsdifferenzen.
+ *       167€ ist ein Alt-/Testpreis und wird bewusst NICHT gemappt -> faellt
+ *       auf den DB-Default (monthly) zurueck.
+ *       ACHTUNG: Aendert sich ein Preis in DS24, muss diese Map angepasst
+ *       werden — sonst wird der Zyklus still falsch erkannt.
+ * v3.17 23.07.2026: + Monatsabo "Glulando ABO" (DS24 693090).
  *       KORREKTUR zu v3.16: 693090 ist KEINE Ratenzahlung auf ein Lifetime-
  *       Produkt, sondern ein echtes Abo — Zugang nur solange bezahlt wird.
  *       v3.16 hatte die ID faelschlich in founders_deal_digistore_product_id
  *       aufgenommen (haette Lifetime-Zugang ab erster Rate gegeben).
  *       Zurueckgenommen: isFoundersDealProduct() vergleicht wieder EINEN Wert.
- *       Das Abo laeuft jetzt ueber den regulaeren Plan-Pfad (Schritt 6):
- *       digistore_product_mappings (693090 -> plan=pro, billing=monthly)
- *       -> activatePlan() bzw. PendingPlanPurchaseHelper bei Neukunden.
+ *       Das Abo laeuft ueber den regulaeren Plan-Pfad (Schritt 6):
+ *       digistore_product_mappings (693090 -> plan=pro) -> activatePlan()
+ *       bzw. PendingPlanPurchaseHelper bei Neukunden.
  *
- *       NEU Zahlungsausfall-Kette (Abo-Ende sperrt den Zugang):
- *       - Event 'last_paid_day' wird jetzt im Switch behandelt (fehlte komplett)
+ *       Zahlungsausfall-Kette (Abo-Ende sperrt den Zugang):
+ *       - Event 'last_paid_day' wird im Switch behandelt (fehlte komplett)
  *         -> handlePlanSubscriptionEnded(): setzt webapps.status='suspended'
  *         fuer ALLE Webapps des Tenants + tenants.status='suspended'.
  *         Wirkt sofort, weil Auth::resolveTenant() nur Webapps mit
@@ -25,11 +44,8 @@
  *       - Reaktivierung: activatePlan() setzt webapps.status='active' zurueck,
  *         d.h. eine erfolgreiche Folgezahlung (subscription_payment) hebt die
  *         Sperre automatisch wieder auf.
- *       + productPrices['693090'] = 116.40 (Brutto/Monat) fuer Umsatz-Anzeige.
- *       Keine Schema-Aenderung.
  * v3.16 23.07.2026: (ZURUECKGENOMMEN in v3.17) hatte 693090 als Komma-Wert in
- *       founders_deal_digistore_product_id zugelassen — falsche Produktannahme
- *       (Ratenzahlung statt Abo). Siehe v3.17.
+ *       founders_deal_digistore_product_id zugelassen — falsche Produktannahme.
  * v3.15 12.06.2026: FIX Dedup blockierte Folge-Produkte derselben Order.
  *       Die IPN-Deduplizierung in digistore24Webhook() pruefte nur
  *       order_id + event. Bei einem Funnel mit mehreren Produkten in EINER
@@ -147,6 +163,31 @@ class BillingController
         '487892' => 199.00, // Glulando Kurs Member System
     ];
 
+    /**
+     * v3.18: Zyklus-Erkennung ueber den NETTO-Betrag, je DS24-Product-ID.
+     *
+     * Hintergrund: Bei 693090 ("Glulando ABO") waehlt der Kunde im DS24-
+     * Checkout zwischen Monats- und Jahreszahlung — beides unter DERSELBEN
+     * Product-ID. Der IPN liefert kein Zyklus-Feld, nur den Betrag.
+     *
+     * Netto (nicht brutto!), weil brutto laenderabhaengig schwankt
+     * (z.B. 97 netto -> 115,43 DE / 116,40 AT).
+     *
+     * Nicht gelistete Betraege (z.B. der Alt-/Testpreis 167€) fallen auf den
+     * billing_type aus digistore_product_mappings zurueck.
+     *
+     * WICHTIG: Preisaenderungen in DS24 muessen hier nachgezogen werden.
+     */
+    private array $subscriptionCycleByAmount = [
+        '693090' => [
+            ['net' => 97.00,  'cycle' => 'monthly'],
+            ['net' => 599.00, 'cycle' => 'yearly'],
+        ],
+    ];
+
+    /** v3.18: Toleranz beim Betragsvergleich (Rundung / kleine Abweichungen). */
+    private const AMOUNT_MATCH_TOLERANCE = 1.00;
+
     private array $planFeatures = [
         'starter' => [
             'community_feed' => true, 'video_courses' => true, 'webinars' => true,
@@ -191,6 +232,46 @@ class BillingController
             return (float)$this->productPrices[$pid];
         }
         return 0.0;
+    }
+
+    /**
+     * v3.18: Liest den NETTO-Betrag aus dem IPN-Payload.
+     * DS24 sendet 'amount_netto'; Fallback-Kette fuer abweichende Payloads.
+     * Liefert 0.0, wenn kein positiver Betrag ermittelbar ist (z.B. bei
+     * last_paid_day / payment_missed — dort ist der Betrag stets 0.00).
+     */
+    private function extractNetAmount(array $data): float
+    {
+        foreach (['amount_netto', 'billing_amount', 'amount'] as $key) {
+            if (isset($data[$key]) && $data[$key] !== '' && $data[$key] !== null) {
+                $val = (float)$data[$key];
+                if ($val > 0) return $val;
+            }
+        }
+        return 0.0;
+    }
+
+    /**
+     * v3.18: Ermittelt den Abrechnungszyklus aus dem IPN-Betrag.
+     * Gibt 'monthly' / 'yearly' zurueck — oder null, wenn fuer diese
+     * Product-ID keine Betrags-Map existiert bzw. kein Betrag passt.
+     * Der Aufrufer faellt dann auf den DB-billing_type zurueck.
+     */
+    private function detectBillingCycle(string $productId, array $data): ?string
+    {
+        if ($productId === '' || !isset($this->subscriptionCycleByAmount[$productId])) return null;
+
+        $net = $this->extractNetAmount($data);
+        if ($net <= 0) return null;
+
+        foreach ($this->subscriptionCycleByAmount[$productId] as $entry) {
+            if (abs($net - (float)$entry['net']) <= self::AMOUNT_MATCH_TOLERANCE) {
+                return (string)$entry['cycle'];
+            }
+        }
+
+        error_log("[Billing] Zyklus-Erkennung: Betrag {$net} EUR netto passt zu keinem Tarif von Produkt {$productId} — Fallback auf DB-billing_type");
+        return null;
     }
 
     public function createCheckout(): void
@@ -574,7 +655,10 @@ class BillingController
         }
 
         // 6. Plan-Kauf
-        $planInfo = $this->resolveProductPlan($productId);
+        // v3.18: $data mitgeben -> Zyklus (monthly/yearly) wird aus dem
+        // Netto-Betrag erkannt, da DS24 bei 693090 beide Varianten unter
+        // derselben Product-ID fuehrt und kein Zyklus-Feld sendet.
+        $planInfo = $this->resolveProductPlan($productId, $data);
         if (!$planInfo) {
             error_log("[Billing] Digistore: Unbekannte Product-ID '{$productId}'");
             return;
@@ -903,10 +987,10 @@ class BillingController
     }
 
     /**
-     * v3.17: Zurueck auf exakten Einzelwert-Vergleich (Rollback der v3.16-
-     * Komma-Liste). 693090 ist ein Monatsabo und darf NICHT ueber den
-     * Founders-Lifetime-Pfad laufen. Ueber 693089 wird nichts mehr verkauft;
-     * die Methode bleibt aktiv, damit Refunds von Altkaeufen korrekt greifen.
+     * v3.17: Exakter Einzelwert-Vergleich (Rollback der v3.16-Komma-Liste).
+     * 693090 ist ein Abo und darf NICHT ueber den Founders-Lifetime-Pfad
+     * laufen. Ueber 693089 wird nichts mehr verkauft; die Methode bleibt
+     * aktiv, damit Refunds von Altkaeufen korrekt greifen.
      */
     private function isFoundersDealProduct(string $productId): bool
     {
@@ -1158,11 +1242,17 @@ class BillingController
      * v3.17: + Reaktivierung. Setzt webapps.status wieder auf 'active', damit
      * eine erfolgreiche (Folge-)Zahlung eine zuvor per last_paid_day gesetzte
      * Sperre automatisch aufhebt. Fuer nie gesperrte Tenants ist das ein No-Op.
+     *
+     * v3.18: next_billing_date richtet sich nach dem Zyklus — +365 Tage bei
+     * 'yearly', sonst +30 Tage. Vorher wurde pauschal +30 gesetzt, was bei
+     * Jahreszahlern ein falsches Faelligkeitsdatum ergab.
      */
     private function activatePlan(int $tenantId,array $planInfo,string $orderId='',string $productId=''): void
     {
         $plan=$planInfo['plan'];$billing=$planInfo['billing']??'monthly';$planConfig=$this->b2bPlans[$plan]??$this->b2bPlans['starter'];
-        $sets=['plan=?','plan_billing=?','member_limit=?','monthly_price_eur=?','subscription_status=?','status=?','next_billing_date=DATE_ADD(NOW(),INTERVAL 30 DAY)'];$params=[$plan,$billing,$planConfig['limit'],$planConfig['price'],'active','active'];
+        // v3.18: Zyklus-abhaengige Faelligkeit.
+        $intervalDays = ($billing === 'yearly') ? 365 : 30;
+        $sets=['plan=?','plan_billing=?','member_limit=?','monthly_price_eur=?','subscription_status=?','status=?','next_billing_date=DATE_ADD(NOW(),INTERVAL ? DAY)'];$params=[$plan,$billing,$planConfig['limit'],$planConfig['price'],'active','active',$intervalDays];
         if($orderId){$sets[]='digistore_order_id=?';$params[]=$orderId;}if($productId){$sets[]='digistore_product_id=?';$params[]=$productId;}
         $params[]=$tenantId;$this->db->execute("UPDATE tenants SET ".implode(',',$sets)." WHERE id=?",$params);
         // v3.17: Sperre aufheben (falls vorher last_paid_day/Refund gegriffen hat).
@@ -1173,13 +1263,33 @@ class BillingController
     private function syncFeatureFlags(int $webappId,string $plan): void
     { $features=$this->planFeatures[$plan]??$this->planFeatures['starter']; foreach($features as $feature=>$enabled){$this->db->execute("INSERT INTO feature_flags (webapp_id,feature,enabled) VALUES (?,?,?) ON DUPLICATE KEY UPDATE enabled=?",[$webappId,$feature,(int)$enabled,(int)$enabled]);} }
 
-    private function resolveProductPlan(string $productId): ?array
+    /**
+     * v3.18: + optionaler $ipnData-Parameter. Ist er gesetzt und liefert
+     * detectBillingCycle() einen Treffer, ueberschreibt der erkannte Zyklus
+     * den billing_type aus der DB. Ohne den Parameter verhaelt sich die
+     * Methode exakt wie vorher (alle Bestandsaufrufe bleiben gueltig).
+     */
+    private function resolveProductPlan(string $productId, array $ipnData = []): ?array
     {
+        $result = null;
         $mapping=$this->db->queryOne("SELECT * FROM digistore_product_mappings WHERE digistore_product_id=? AND active=1",[$productId]);
-        if($mapping) return ['plan'=>$mapping->plan,'billing'=>$mapping->billing_type??'monthly'];
-        $settings=$this->db->query("SELECT `key`,value FROM platform_settings WHERE `key` LIKE 'digistore_product_%'");
-        foreach($settings as $s){if($s->value===$productId){$parts=explode('_',str_replace('digistore_product_','',$s->key));if(count($parts)>=2)return['plan'=>$parts[0],'billing'=>$parts[1]];}}
-        return null;
+        if($mapping) {
+            $result = ['plan'=>$mapping->plan,'billing'=>$mapping->billing_type??'monthly'];
+        } else {
+            $settings=$this->db->query("SELECT `key`,value FROM platform_settings WHERE `key` LIKE 'digistore_product_%'");
+            foreach($settings as $s){if($s->value===$productId){$parts=explode('_',str_replace('digistore_product_','',$s->key));if(count($parts)>=2){$result=['plan'=>$parts[0],'billing'=>$parts[1]];break;}}}
+        }
+        if ($result === null) return null;
+
+        // v3.18: Zyklus aus dem IPN-Betrag ableiten (693090: 97€ monthly / 599€ yearly).
+        if (!empty($ipnData)) {
+            $cycle = $this->detectBillingCycle($productId, $ipnData);
+            if ($cycle !== null && $cycle !== $result['billing']) {
+                error_log("[Billing] Zyklus aus Betrag erkannt: Produkt {$productId} -> {$cycle} (DB-Default war {$result['billing']})");
+                $result['billing'] = $cycle;
+            }
+        }
+        return $result;
     }
 
     private function createDigistoreCheckout(string $plan,string $billing,array $data): void
