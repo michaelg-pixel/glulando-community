@@ -1,14 +1,16 @@
 /**
- * member-fridge-scan.js v1.2 (19.07.2026)
+ * member-fridge-scan.js v1.3 (23.07.2026)
  *
  * Kuehlschrank-Check: Member fotografiert Kuehlschrank -> Vision-KI
- * Ampel-Bewertung pro Lebensmittel + Fazit. 3 Gratis-Scans GESAMT, dann
- * Paywall -> DS24-Kauf = unbegrenzt.
+ * Ampel-Bewertung pro Lebensmittel + Fazit.
+ *   - ungekauft: 3 Gratis-Scans GESAMT, dann Paywall
+ *   - gekauft:   Lifetime mit 1 Scan PRO TAG
  *
- * v1.2: Render-Funktion global als window.FridgeScan.render(el) exponiert,
- *       damit die Space-Kachel (member-fridge-space-card.js) das Tool direkt
- *       im Space rendern kann. Sidebar-Link entfernt — Einstieg laeuft ueber
- *       den Space. Route /fridge-scan bleibt (Direktaufruf/Test).
+ * v1.3: Tageslimit-Support. Quota-Badge zeigt nach Kauf den heutigen
+ *       Scan-Stand statt "unbegrenzt"; HTTP 429 (Tageslimit erreicht)
+ *       rendert einen freundlichen "Morgen geht's weiter"-Zustand statt
+ *       einer roten Fehlermeldung. Paywall-Texte auf 1 Scan/Tag angepasst.
+ * v1.2: Render-Funktion global als window.FridgeScan.render(el) exponiert.
  * v1.1: Gesamt-Limit + Paywall + DS24-Checkout.
  *
  * Mobil-first: capture="environment" oeffnet direkt die Kamera,
@@ -31,7 +33,11 @@
     rot:   { dot: '\uD83D\uDD34', label: 'Reduzieren',   cls: 'fs-r' }
   };
 
-  var S = { limit: 3, remaining: 3, purchased: false, price: 0, purchasable: false, dataUrl: '' };
+  var S = {
+    limit: 3, remaining: 3, purchased: false,
+    dailyLimit: 1, remainingToday: null,
+    price: 0, purchasable: false, dataUrl: ''
+  };
 
   function injectStyles() {
     if (document.getElementById('fs-styles')) return;
@@ -65,6 +71,10 @@
       '.fs-fazit{background:linear-gradient(135deg,#ecfdf5,#f0fdfa);border:1px solid #a7f3d0;border-radius:14px;padding:14px 16px;font-size:13.5px;color:#065f46;line-height:1.55;margin:14px 0;font-weight:600}' +
       '.fs-disc{font-size:11px;color:var(--text-muted,#94a3b8);text-align:center;line-height:1.5;margin-top:16px;padding:0 8px}' +
       '.fs-err{background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;border-radius:12px;padding:12px 14px;font-size:13.5px;line-height:1.5;margin-bottom:12px}' +
+      '.fs-done{background:linear-gradient(135deg,#ecfdf5,#eff6ff);border:1px solid #a7f3d0;border-radius:16px;padding:22px 18px;text-align:center}' +
+      '.fs-done-ico{font-size:40px;line-height:1;margin-bottom:6px}' +
+      '.fs-done h3{margin:0 0 6px;font-size:16.5px;font-weight:800;color:#065f46}' +
+      '.fs-done p{margin:0;font-size:13.5px;color:#047857;line-height:1.5}' +
       '.fs-pay{background:linear-gradient(135deg,#0f172a,#1e1b4b);color:#fff;border-radius:20px;padding:26px 20px;text-align:center;box-shadow:0 16px 40px rgba(0,0,0,.25)}' +
       '.fs-pay-ico{font-size:44px;line-height:1;margin-bottom:6px}' +
       '.fs-pay h2{font-size:19px;font-weight:800;margin:6px 0 8px}' +
@@ -89,7 +99,12 @@
   }
 
   function quotaHtml() {
-    if (S.purchased) return '<span class="fs-quota fs-quota-pro">\u2b50 Unbegrenzter Zugang aktiv</span>';
+    if (S.purchased) {
+      if (S.remainingToday != null && S.remainingToday <= 0) {
+        return '<span class="fs-quota fs-quota-pro">\u2705 Heutiger Scan erledigt \u2014 morgen wieder</span>';
+      }
+      return '<span class="fs-quota">\u2b50 Lifetime aktiv \u2014 1 Scan pro Tag</span>';
+    }
     if (S.remaining <= 0) return '<span class="fs-quota fs-quota-off">\uD83D\uDD12 Gratis-Scans aufgebraucht</span>';
     return '<span class="fs-quota">\u26A1 Noch ' + S.remaining + ' von ' + S.limit + ' Gratis-Scans</span>';
   }
@@ -107,18 +122,27 @@
       '</div></div>';
   }
 
+  // Tageslimit erreicht (nur fuer Kaeufer)
+  function dailyDoneHtml() {
+    return '<div class="fs-done">' +
+      '<div class="fs-done-ico">\u2705</div>' +
+      '<h3>Dein Scan f\u00fcr heute ist erledigt</h3>' +
+      '<p>Morgen wartet dein n\u00e4chster K\u00fchlschrank-Check auf dich \u2014 t\u00e4glich ein frischer Scan.</p>' +
+    '</div>';
+  }
+
   function paywallHtml() {
     var priceBlock = S.price ? '<div class="fs-pay-price">' + fmtPrice(S.price) + '</div>' +
-      '<div class="fs-pay-note">Einmalig \u2014 keine Abo-Kosten</div>' : '';
+      '<div class="fs-pay-note">Einmalig \u2014 keine Abo-Kosten, inkl. MwSt.</div>' : '';
     var buyBtn = S.purchasable
-      ? '<button class="fs-pay-buy" id="fs-buy">Jetzt unbegrenzt freischalten \u2192</button>'
+      ? '<button class="fs-pay-buy" id="fs-buy">Jetzt dauerhaft freischalten \u2192</button>'
       : '<div class="fs-pay-note">Freischaltung ist gerade nicht verf\u00fcgbar.</div>';
     return '<div class="fs-pay">' +
       '<div class="fs-pay-ico">\uD83D\uDD13</div>' +
-      '<h2>Weiter scannen \u2014 unbegrenzt</h2>' +
+      '<h2>T\u00e4glich scannen \u2014 f\u00fcr immer</h2>' +
       '<p>Du hast deine 3 Gratis-Scans genutzt. Schalte den K\u00fchlschrank-Check dauerhaft frei:</p>' +
       '<ul>' +
-        '<li>\u2705 Unbegrenzt K\u00fchlschrank scannen</li>' +
+        '<li>\u2705 Jeden Tag 1 K\u00fchlschrank-Scan \u2014 dauerhaft</li>' +
         '<li>\u2705 Ampel-Bewertung f\u00fcr jedes Lebensmittel</li>' +
         '<li>\u2705 Gesunde Alternativen speziell ab 40</li>' +
       '</ul>' +
@@ -151,6 +175,8 @@
         S.limit = st.limit || 3;
         S.remaining = (st.remaining == null) ? 0 : st.remaining;
         S.purchased = !!st.purchased;
+        S.dailyLimit = st.daily_limit || 1;
+        S.remainingToday = (st.remaining_today == null) ? null : st.remaining_today;
         S.price = st.price_eur || 0;
         S.purchasable = !!st.purchasable;
       }
@@ -174,6 +200,13 @@
     var main = document.getElementById('fs-main');
     if (!main) return;
 
+    // Kaeufer, Tageslimit erreicht -> freundlicher Hinweis statt Kamera
+    if (S.purchased && S.remainingToday != null && S.remainingToday <= 0) {
+      main.innerHTML = dailyDoneHtml();
+      return;
+    }
+
+    // Ungekauft, Gratis-Kontingent leer -> Paywall
     if (!S.purchased && S.remaining <= 0) {
       main.innerHTML = paywallHtml();
       wirePaywall();
@@ -232,6 +265,7 @@
       var items = (r && r.items) || [];
       if (r && r.purchased) S.purchased = true;
       if (r && r.remaining != null) S.remaining = r.remaining;
+      if (r && r.remaining_today != null) S.remainingToday = r.remaining_today;
       renderQuota();
 
       var html = items.length ? items.map(itemCard).join('')
@@ -243,7 +277,12 @@
       S.dataUrl = '';
 
       renderMain();
-      if (S.purchased || S.remaining > 0) {
+
+      // "Noch ein Foto" nur wenn heute/gesamt noch etwas uebrig ist
+      var canScanAgain = S.purchased
+        ? (S.remainingToday == null || S.remainingToday > 0)
+        : (S.remaining > 0);
+      if (canScanAgain) {
         results.insertAdjacentHTML('beforeend',
           '<button class="fs-btn fs-btn-ghost" id="fs-again">\uD83D\uDCF8 Noch ein Foto scannen</button>');
         var again = document.getElementById('fs-again');
@@ -254,6 +293,16 @@
     } catch (e) {
       var status = (e && (e.status || e.statusCode)) || 0;
       var msg = (e && e.message) ? e.message : '';
+
+      // Tageslimit erreicht (Kaeufer) -> freundlicher Zustand, kein Fehler
+      if (status === 429 || /heute/i.test(msg)) {
+        S.purchased = true;
+        S.remainingToday = 0;
+        renderQuota();
+        renderMain();
+        return;
+      }
+      // Gratis-Kontingent leer -> Paywall
       if (status === 402 || /Gratis-Scans/i.test(msg)) {
         S.remaining = 0;
         renderQuota();
@@ -272,10 +321,10 @@
       API.post('/fridge-scan/checkout', {}).then(function (r) {
         if (r && r.checkout_url) {
           window.open(r.checkout_url, '_blank');
-          buy.disabled = false; buy.textContent = 'Jetzt unbegrenzt freischalten \u2192';
+          buy.disabled = false; buy.textContent = 'Jetzt dauerhaft freischalten \u2192';
         } else {
           buy.textContent = (r && r.message) ? r.message : 'Fehler';
-          setTimeout(function () { buy.disabled = false; buy.textContent = 'Jetzt unbegrenzt freischalten \u2192'; }, 2500);
+          setTimeout(function () { buy.disabled = false; buy.textContent = 'Jetzt dauerhaft freischalten \u2192'; }, 2500);
         }
       }).catch(function () {
         buy.disabled = false; buy.textContent = 'Fehler \u2014 nochmal versuchen';
@@ -287,7 +336,9 @@
       chk.textContent = '\u23F3 Pr\u00fcfe \u2026';
       API.get('/fridge-scan/status').then(function (st) {
         if (st && st.purchased) {
-          S.purchased = true; renderQuota(); renderMain();
+          S.purchased = true;
+          S.remainingToday = (st.remaining_today == null) ? null : st.remaining_today;
+          renderQuota(); renderMain();
         } else {
           chk.textContent = 'Noch kein Kauf gefunden \u2014 sp\u00e4ter erneut pr\u00fcfen';
           setTimeout(function () { chk.textContent = 'Schon gekauft? Zugang pr\u00fcfen'; }, 2800);
@@ -330,6 +381,6 @@
   }
   if (typeof Router !== 'undefined' && Router.add) {
     Router.add('/fridge-scan', PageFridgeScan, { auth: true });
-    console.log('[member-fridge-scan v1.2] route + global registered');
+    console.log('[member-fridge-scan v1.3] route + global registered');
   }
 })();
