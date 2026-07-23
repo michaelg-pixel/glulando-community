@@ -1,6 +1,9 @@
 /**
- * member-avatar-achievement-badge.js v2.4 (23.07.2026)
+ * member-avatar-achievement-badge.js v2.5 (23.07.2026)
  *
+ * v2.5: ROLLEN-FILTER entfernt. isMember() liess nur member/free durch,
+ *      dadurch sahen Admins/SuperAdmins gar keine Abzeichen — auch nicht
+ *      die eigenen. Jetzt isLoggedIn(): Abzeichen sind rollenunabhaengig.
  * v2.4: KI-Filter aus v2.3 wieder ENTFERNT. Er blendete auch die
  *      eigenen Autoposts aus (is_ai_generated=1), obwohl diese vom
  *      Admin selbst stammen -> Badge verschwand unter dem eigenen
@@ -87,9 +90,12 @@ function myId(){
     return (typeof State!=='undefined' && State.user) ? parseInt(State.user.id||0,10) : 0;
 }
 
-function isMember(){
-    return typeof State!=='undefined' && State.user &&
-        (State.user.role==='member' || State.user.role==='free');
+// v2.5: Rollen-Filter entfernt. Vorher nur member/free -> Admins und
+// SuperAdmins sahen ueberhaupt keine Abzeichen (auch nicht die eigenen),
+// weil tick() sofort abbrach. Abzeichen sind rollenunabhaengig; das
+// Batch-Backend ist ohnehin auf die eigene webapp_id gescoped.
+function isLoggedIn(){
+    return typeof State!=='undefined' && !!State.user;
 }
 
 function openSheet(){
@@ -302,7 +308,7 @@ function applySelf(){
 }
 
 function tick(){
-    if(!isMember()) return;
+    if(!isLoggedIn()) return;
     scanFeed();
     applySelf();
 }
@@ -334,5 +340,5 @@ var bi=setInterval(function(){
 },400);
 setTimeout(function(){ clearInterval(bi); }, 30000);
 
-window.__glAchievementBadgeLoaded='2.4';
+window.__glAchievementBadgeLoaded='2.5';
 })();
