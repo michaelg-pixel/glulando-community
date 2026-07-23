@@ -1,25 +1,27 @@
 /**
- * member-avatar-achievement-badge.js v2.2 (23.07.2026)
+ * member-avatar-achievement-badge.js v2.3 (23.07.2026)
  *
- * v2.2: 2 Fixes.
- *   1) KLICK ging ins Leere: Badge lag INNERHALB von .wfc-name.
- *      member-wfc-avatar-click.js faengt Klicks auf .wfc-name in der
- *      CAPTURE-Phase ab und ruft stopPropagation() -> es oeffnete immer
- *      das Profil-Popup statt der Abzeichen-Liste. Badge wird jetzt
- *      NEBEN .wfc-name eingehaengt (Geschwister in .wfc-head), damit
- *      closest('.wfc-name') es nicht mehr findet.
- *   2) Sheet zeigt jetzt ALLE Abzeichen — erreichte farbig, offene grau
- *      mit Hinweis "noch offen". Vorher waren nur die eigenen sichtbar,
- *      man sah nicht was es noch zu holen gibt.
- * v2.1: Immer Pokal statt DB-Icon (entity-sicher).
+ * v2.3: 3 Aenderungen.
+ *   1) KEIN Badge auf KI-/Autopost-Beitraegen. Abzeichen sind eine
+ *      Auszeichnung fuer echte Mitglieder-Aktivitaet; auf automatisch
+ *      erzeugten Posts wirkten sie zufaellig. Erkennung ueber
+ *      [data-ai], .gl-ai-badge, .wfc-ai o.ae. innerhalb der Card.
+ *   2) Badge sitzt wieder RECHTS NEBEN dem Namen in derselben Zeile.
+ *      v2.2 hatte es als Geschwister neben .wfc-name gehaengt, um den
+ *      Klick-Konflikt zu loesen — dadurch rutschte es UNTER den Namen,
+ *      weil .wfc-head seine Kinder vertikal stapelt. Jetzt wieder IN
+ *      .wfc-name; der Klick wird stattdessen ueber einen
+ *      document-Capture-Guard abgefangen (siehe 3).
+ *   3) Klick oeffnet zuverlaessig das Sheet: document-Capture-Listener,
+ *      registriert BEVOR member-wfc-avatar-click.js laedt (Reihenfolge
+ *      laut scripts.json) + stopImmediatePropagation().
+ * v2.2: Klick-Fix + Sheet zeigt offene Abzeichen.
+ * v2.1: Immer Pokal statt DB-Icon.
  * v2.0: Feed + Icon neben Namen.
- * v1.0: Nur eigener Avatar.
  *
- * Endpoints:
- *   GET /engagement/achievements                  (alle Defs + unlocked-Flag)
- *   GET /gamification/achievements-batch?uids=...  (Feed: Anzahl pro User)
- *
- * Fail-silent, mobil-optimiert, keine Aenderung an Hauptdateien.
+ * Hinweis: Zwei Accounts koennen denselben Anzeigenamen haben
+ * (z.B. superadmin id 1 + admin id 18). Unterschiedliche Zahlen am
+ * gleichen Namen sind dann korrekt — es sind verschiedene User.
  */
 (function(){
 'use strict';
@@ -27,8 +29,8 @@ if(typeof API==='undefined') return;
 
 var TROPHY = '\u{1F3C6}';
 
-var allDefs = null;     // [{key,icon,title,unlocked,unlocked_at}]
-var cache  = {};        // uid -> {count} | false
+var allDefs = null;
+var cache  = {};
 var pending = new Set();
 var fetchTimer = null;
 
@@ -37,11 +39,12 @@ function injectCSS(){
     var s=document.createElement('style'); s.id='gl-aab-css';
     s.textContent=[
         '.gl-aab{display:inline-flex;align-items:center;gap:3px;',
-        'padding:2px 7px;border-radius:10px;margin-left:6px;vertical-align:middle;',
+        'padding:2px 7px;border-radius:10px;margin-left:6px;',
+        'vertical-align:middle;flex:none;',
         'font-size:10px;font-weight:800;line-height:1.4;color:#5a3a00;',
         'background:linear-gradient(135deg,#FFD700,#FFA500);',
         'box-shadow:0 1px 3px rgba(0,0,0,.18);white-space:nowrap;',
-        'user-select:none;position:relative;z-index:2}',
+        'user-select:none;position:relative;z-index:3}',
         '.gl-aab-own{cursor:pointer}',
         '.gl-aab-ic{font-size:11px;line-height:1}',
         '.gl-aab-n{font-size:9.5px;font-weight:900}',
@@ -87,7 +90,22 @@ function isMember(){
         (State.user.role==='member' || State.user.role==='free');
 }
 
-// ── Sheet: alle Abzeichen, erreichte + offene ──
+// v2.3: KI-/Autopost-Karten bekommen kein Abzeichen-Badge.
+function isAiCard(card){
+    if(!card) return false;
+    if(card.hasAttribute('data-ai') && card.getAttribute('data-ai') !== '0') return true;
+    if(card.getAttribute('data-is-ai') === '1') return true;
+    if(card.querySelector('.gl-ai-badge, .wfc-ai, .ai-badge, [data-ai-badge]')) return true;
+    // Text-Fallback: KI-Chip im Kopfbereich der Karte
+    var head = card.querySelector('.wfc-head') || card;
+    var chips = head.querySelectorAll('span,small,em,b');
+    for (var i=0; i<chips.length; i++){
+        var t = (chips[i].textContent||'').trim();
+        if (t === 'KI' || t === '\u{1F916} KI' || t === 'AI') return true;
+    }
+    return false;
+}
+
 function openSheet(){
     if(document.querySelector('.gl-aab-ov')) return;
     var list = Array.isArray(allDefs)?allDefs:[];
@@ -118,7 +136,6 @@ function openSheet(){
     sheet.appendChild(sub);
 
     if(list.length){
-        // Erreichte zuerst, dann offene
         var sorted=list.slice().sort(function(a,b){
             return (b.unlocked?1:0)-(a.unlocked?1:0);
         });
@@ -161,7 +178,6 @@ function loadDefs(){
     }).catch(function(){ allDefs=[]; });
 }
 
-// ── Batch-Fetch fuer Feed ──
 function scheduleFetch(){
     if(fetchTimer) return;
     fetchTimer=setTimeout(function(){
@@ -189,6 +205,7 @@ function doFetch(ids){
 function makeBadge(info, own){
     var b=document.createElement('span');
     b.className='gl-aab'+(own?' gl-aab-own':'');
+    b.setAttribute('data-gl-aab','1');
     b.title=(own?'Deine ':'')+info.count+' Abzeichen'+(own?' \u{2013} tippen f\u{00FC}r Details':'');
 
     var ic=document.createElement('span');
@@ -201,16 +218,23 @@ function makeBadge(info, own){
     n.textContent=info.count;
     b.appendChild(n);
 
-    if(own){
-        // Capture-Phase, damit fremde Handler (Profil-Popup) nicht vorher greifen
-        b.addEventListener('click',function(e){
-            e.preventDefault();
-            e.stopPropagation();
-            if(e.stopImmediatePropagation) e.stopImmediatePropagation();
-            loadDefs().then(openSheet);
-        }, true);
-    }
+    if(own) b.setAttribute('data-gl-aab-own','1');
     return b;
+}
+
+// v2.3: Guard auf document — faengt Klicks aufs eigene Badge ab,
+// egal welcher fremde Handler sonst noch registriert ist.
+function bindGlobalClick(){
+    if(window.__glAabClickBound) return;
+    window.__glAabClickBound = true;
+    document.addEventListener('click', function(e){
+        var b = e.target.closest ? e.target.closest('[data-gl-aab-own]') : null;
+        if(!b) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if(e.stopImmediatePropagation) e.stopImmediatePropagation();
+        loadDefs().then(openSheet);
+    }, true);
 }
 
 function nameNode(card){
@@ -221,15 +245,16 @@ function nameNode(card){
            card.querySelector('.author-name');
 }
 
-// v2.2: Badge NEBEN den Namen, nicht hinein.
-// Sonst faengt member-wfc-avatar-click.js (closest('.wfc-name'), capture,
-// stopPropagation) den Klick ab und oeffnet das Profil-Popup.
+// v2.3: Badge INS Namens-Element (wie v2.0) -> sitzt zuverlaessig rechts
+// neben dem Namen in derselben Zeile. Der Klick-Konflikt mit
+// member-wfc-avatar-click.js wird NICHT ueber die DOM-Position geloest
+// (das haette das Badge unter den Namen geschoben, weil .wfc-head seine
+// Kinder vertikal stapelt), sondern ueber den document-Capture-Guard in
+// bindGlobalClick(): unser Script laedt laut scripts.json VOR
+// member-wfc-avatar-click.js, bei gleicher Capture-Phase gewinnt der
+// zuerst registrierte Listener. stopImmediatePropagation() stoppt den Rest.
 function attachBadge(nameEl, badge){
-    if(nameEl.parentNode){
-        nameEl.insertAdjacentElement('afterend', badge);
-    } else {
-        nameEl.appendChild(badge);
-    }
+    nameEl.appendChild(badge);
 }
 
 function badgeNearby(nameEl){
@@ -245,6 +270,8 @@ function applyKnown(){
         var uid=parseInt(card.getAttribute('data-author-id'),10);
         if(!uid) return;
         if(uid>=900000){ card.setAttribute('data-glaab-done','1'); return; }
+        // v2.3: KI-/Autoposts bekommen kein Abzeichen
+        if(isAiCard(card)){ card.setAttribute('data-glaab-done','1'); return; }
         if(!(uid in cache)){ pending.add(uid); return; }
         card.setAttribute('data-glaab-done','1');
         var info=cache[uid];
@@ -259,6 +286,7 @@ function applyKnown(){
 function scanFeed(){
     document.querySelectorAll('[data-author-id]:not([data-glaab-scan])').forEach(function(c){
         c.setAttribute('data-glaab-scan','1');
+        if(isAiCard(c)) return;
         var uid=parseInt(c.getAttribute('data-author-id'),10);
         if(uid && uid<900000) pending.add(uid);
     });
@@ -266,7 +294,6 @@ function scanFeed(){
     applyKnown();
 }
 
-// ── Eigener Bereich (Header/Profil) ──
 function selfNameNodes(){
     var sels=['[data-self-name]','.wa-me-name','#m-profile-name','.mp-name','.member-profile-name'];
     var out=[];
@@ -310,6 +337,7 @@ function refresh(){
 
 function boot(){
     injectCSS();
+    bindGlobalClick();
     tick();
     setInterval(tick, 1800);
     window.addEventListener('gulu:points-changed', refresh);
@@ -323,5 +351,5 @@ var bi=setInterval(function(){
 },400);
 setTimeout(function(){ clearInterval(bi); }, 30000);
 
-window.__glAchievementBadgeLoaded='2.2';
+window.__glAchievementBadgeLoaded='2.3';
 })();
