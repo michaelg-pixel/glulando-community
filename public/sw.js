@@ -1,5 +1,14 @@
 /**
- * glulando Service Worker v2.6 - PWA INSTALLABILITY
+ * glulando Service Worker v2.7 - PWA INSTALLABILITY
+ * v2.7 (2026-07-23): FIX Push-Deep-Link bei BEREITS OFFENEM Tab.
+ *        notificationclick machte client.navigate(url). Bei einer SPA, die
+ *        schon auf /dashboard steht, wertet Chrome das als reine
+ *        Query-Aenderung -> KEIN Reload, KEIN 'load'-Event ->
+ *        community-wa-open-post-from-url.js lief nie. Der Klick fuehlte sich
+ *        an, als passiere nichts. Jetzt: nach focus() zusaetzlich
+ *        client.postMessage({type:'gl-open-url', url}) — der Frontend-Patch
+ *        community-wa-sw-open-url-patch.js verarbeitet openPost/openSpace
+ *        live. navigate() bleibt als Fallback fuer andere Pfade erhalten.
  * v2.6: + Minimaler transparenter fetch-Handler (KEIN Caching, reiner
  *        Pass-through). Chrome verlangt fuer beforeinstallprompt einen SW
  *        mit fetch-Handler -> ohne diesen wurde der Install-Prompt auf
@@ -162,7 +171,7 @@ self.addEventListener('notificationclick', function(e) {
 
     var finalUrl = absoluteUrl(targetUrl);
     var finalOrigin;
-    try { finalOrigin = new URL(finalUrl).origin; } catch(e) { finalOrigin = self.location.origin; }
+    try { finalOrigin = new URL(finalUrl).origin; } catch(err) { finalOrigin = self.location.origin; }
 
     e.waitUntil(
         Promise.all([
@@ -171,14 +180,22 @@ self.addEventListener('notificationclick', function(e) {
                 for (var i = 0; i < list.length; i++) {
                     var client = list[i];
                     var clientOrigin;
-                    try { clientOrigin = new URL(client.url).origin; } catch(e) { continue; }
+                    try { clientOrigin = new URL(client.url).origin; } catch(err) { continue; }
 
                     if (clientOrigin === finalOrigin && 'focus' in client) {
                         return client.focus().then(function(c) {
-                            if (c && 'navigate' in c) {
-                                return c.navigate(finalUrl).catch(function() { return c; });
+                            var target = c || client;
+                            // v2.7: SPA informieren — greift auch dann, wenn
+                            // navigate() wegen gleichem Pfad kein Reload macht.
+                            try {
+                                if (target && typeof target.postMessage === 'function') {
+                                    target.postMessage({ type: 'gl-open-url', url: finalUrl });
+                                }
+                            } catch(err) {}
+                            if (target && 'navigate' in target) {
+                                return target.navigate(finalUrl).catch(function() { return target; });
                             }
-                            return c;
+                            return target;
                         });
                     }
                 }
