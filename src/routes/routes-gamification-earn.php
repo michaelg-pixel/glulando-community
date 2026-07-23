@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Gamification Earn Rules Routes v1.5
+ * glulando — Gamification Earn Rules Routes v1.6
+ * v1.6: + /gamification/achievements-batch (Abzeichen fuer Feed-Autoren)
  * v1.5: + /gamification/points-badges (Batch-Punktestand fuer Avatar-Badge)
  * v1.4: + Onboarding-Checklist (MemberOnboardingChecklistController)
  * v1.3: + /gamification/balance (leichtgewichtiger Chip-Endpoint)
@@ -21,6 +22,7 @@ return function ($router) {
         $r->get('/gamification/profile',      [GamificationEarnController::class, 'profile']);
         $r->get('/gamification/earn-rules',   [GamificationEarnController::class, 'earnRules']);
         $r->get('/gamification/leaderboard',  [GamificationEarnController::class, 'leaderboard']);
+        $r->get('/gamification/achievements-batch', [GamificationEarnController::class, 'achievementsBatch']);
         $r->get('/gamification/achievements', [GamificationEarnController::class, 'achievements']);
         $r->get('/gamification/onboarding-checklist',  [MemberOnboardingChecklistController::class, 'status']);
         $r->post('/gamification/onboarding-tour-done', [MemberOnboardingChecklistController::class, 'tourDone']);
