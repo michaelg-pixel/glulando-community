@@ -1,24 +1,35 @@
 <?php
 /**
- * glulando.de — Billing Controller v3.16
- * v3.16 23.07.2026: + Ratenzahlungs-Variante des Hauptprodukts (693090).
- *       isFoundersDealProduct() verglich founders_deal_digistore_product_id
- *       per exaktem String-Vergleich mit EINER Product-ID. Die DS24-
- *       Ratenzahlungs-Variante "Glulando Ratenzahlung" (693090, 97€ netto/Rate)
- *       matchte daher nirgends: Schritt 3 (Founders) sprang nicht an, Schritt 6
- *       (resolveProductPlan) fand kein Mapping -> "Unbekannte Product-ID" ->
- *       KEIN pending_signup, KEIN Account, KEINE Setup-Mail. Betroffene Orders
- *       seit 21.06.2026 blieben unausgeliefert.
- *       Jetzt: die Setting darf eine KOMMA-LISTE von Product-IDs enthalten
- *       ('693089,693090'). explode+trim+in_array; ein Einzelwert bleibt
- *       unveraendert gueltig (abwaertskompatibel). Damit laeuft die
- *       Ratenzahlung durch denselben Founders-Pfad wie die Einmalzahlung und
- *       erhaelt ab der ERSTEN Rate vollen Lifetime-Zugang (lifetime_upgrades=1).
- *       Refund-Pfad nutzt dieselbe Methode -> Rueckabwicklung greift ebenfalls.
- *       + productPrices['693090'] = 116.40 (Brutto je Rate) fuer die
- *       Umsatz-Anzeige in SuperAdmin/Finance. Keine Schema-Aenderung.
- *       HINWEIS: Bei Ratenabbruch (payment_missed/last_paid_day) bleibt der
- *       Zugang bestehen — bewusste Produktentscheidung, kein Bug.
+ * glulando.de — Billing Controller v3.17
+ * v3.17 23.07.2026: + Monatsabo "Glulando ABO" (DS24 693090, 97€/Monat).
+ *       KORREKTUR zu v3.16: 693090 ist KEINE Ratenzahlung auf ein Lifetime-
+ *       Produkt, sondern ein echtes Abo — Zugang nur solange bezahlt wird.
+ *       v3.16 hatte die ID faelschlich in founders_deal_digistore_product_id
+ *       aufgenommen (haette Lifetime-Zugang ab erster Rate gegeben).
+ *       Zurueckgenommen: isFoundersDealProduct() vergleicht wieder EINEN Wert.
+ *       Das Abo laeuft jetzt ueber den regulaeren Plan-Pfad (Schritt 6):
+ *       digistore_product_mappings (693090 -> plan=pro, billing=monthly)
+ *       -> activatePlan() bzw. PendingPlanPurchaseHelper bei Neukunden.
+ *
+ *       NEU Zahlungsausfall-Kette (Abo-Ende sperrt den Zugang):
+ *       - Event 'last_paid_day' wird jetzt im Switch behandelt (fehlte komplett)
+ *         -> handlePlanSubscriptionEnded(): setzt webapps.status='suspended'
+ *         fuer ALLE Webapps des Tenants + tenants.status='suspended'.
+ *         Wirkt sofort, weil Auth::resolveTenant() nur Webapps mit
+ *         status='active' aufloest -> Subdomain ist tot, Login unmoeglich.
+ *         (tenants.status allein wird beim Login NICHT geprueft und wuerde
+ *         daher nichts sperren — deshalb der Webapp-Status als Hebel.)
+ *       - 'payment_missed' sperrt NICHT (nur Log). Der Kunde behaelt Zugang
+ *         bis zum Ende des bezahlten Zeitraums; erst 'last_paid_day' sperrt.
+ *         Slot-Abo-Verhalten (Banner-Flag) bleibt unveraendert erhalten.
+ *       - Reaktivierung: activatePlan() setzt webapps.status='active' zurueck,
+ *         d.h. eine erfolgreiche Folgezahlung (subscription_payment) hebt die
+ *         Sperre automatisch wieder auf.
+ *       + productPrices['693090'] = 116.40 (Brutto/Monat) fuer Umsatz-Anzeige.
+ *       Keine Schema-Aenderung.
+ * v3.16 23.07.2026: (ZURUECKGENOMMEN in v3.17) hatte 693090 als Komma-Wert in
+ *       founders_deal_digistore_product_id zugelassen — falsche Produktannahme
+ *       (Ratenzahlung statt Abo). Siehe v3.17.
  * v3.15 12.06.2026: FIX Dedup blockierte Folge-Produkte derselben Order.
  *       Die IPN-Deduplizierung in digistore24Webhook() pruefte nur
  *       order_id + event. Bei einem Funnel mit mehreren Produkten in EINER
@@ -128,8 +139,8 @@ class BillingController
      * verkauft werden. Wert = Brutto-€.
      */
     private array $productPrices = [
-        '693089' => 599.00, // Glulando - Haupt (Lifetime)
-        '693090' => 116.40, // Glulando Ratenzahlung (Brutto je Rate) — v3.16
+        '693089' => 599.00, // Glulando - Haupt (Lifetime, wird nicht mehr verkauft)
+        '693090' => 116.40, // Glulando ABO (Brutto/Monat) — v3.17
         '696629' => 297.00, // Glulando JZ (Haupt-Variante)
         '696630' => 599.00, // Glulando JZ plus 3 Communitys
         '696631' => 749.00, // Glulando JZ plus 5 Communitys
@@ -399,6 +410,11 @@ class BillingController
             case 'subscription_cancelled': case 'subscription.cancelled': $this->handleDigistoreSubscriptionCancelled($data); break;
             // v3.11: Zahlungsausfall bei wiederkehrender Zahlung (Slot-Abo) -> Banner-Flag
             case 'on_payment_missed': case 'payment_missed': $this->handleSlotPaymentMissed($data); break;
+            // v3.17: Ende des bezahlten Zeitraums -> Abo-Zugang sperren.
+            // DS24 sendet 'last_paid_day' am letzten Tag, fuer den bezahlt wurde.
+            // Erst hier wird gesperrt (nicht schon bei payment_missed) — der
+            // Kunde behaelt Zugang bis zum Ende der bezahlten Periode.
+            case 'last_paid_day': case 'on_last_paid_day': $this->handlePlanSubscriptionEnded($data); break;
             case 'refund': case 'chargeback': $this->handleDigistoreRefund($data); break;
         }
 
@@ -410,6 +426,69 @@ class BillingController
         // Falls fastcgi_finish_request nicht verfuegbar war, ist die Ausgabe
         // bereits geflusht — ein erneutes Response::success() wuerde nur
         // "headers already sent" provozieren, daher hier bewusst KEIN Aufruf.
+    }
+
+    /**
+     * v3.17: Abo-Ende (DS24 'last_paid_day') -> Zugang sperren.
+     *
+     * Sperrt ALLE Webapps des Tenants (status='suspended') sowie den Tenant
+     * selbst. Der Webapp-Status ist der wirksame Hebel: Auth::resolveTenant()
+     * loest ausschliesslich Webapps mit status='active' auf — eine
+     * suspendierte Webapp macht die Subdomain tot, Login ist damit unmoeglich.
+     * (tenants.status wird beim Login NICHT geprueft und wuerde allein nichts
+     * bewirken; er wird trotzdem mitgesetzt, damit SuperAdmin-Listen und
+     * bestehende Refund-Logik konsistent bleiben.)
+     *
+     * Greift NUR fuer Plan-/Abo-Produkte (digistore_product_mappings bzw.
+     * platform_settings-Mapping). Space-/Kurs-/Slot-/Feature-Produkte haben
+     * ihre eigenen Handler und werden hier bewusst ignoriert.
+     *
+     * Reaktivierung erfolgt automatisch bei der naechsten erfolgreichen
+     * Zahlung ueber activatePlan() (setzt webapps.status wieder auf 'active').
+     */
+    private function handlePlanSubscriptionEnded(array $data): void
+    {
+        $email     = strtolower(trim($data['email'] ?? ''));
+        $productId = (string)($data['product_id'] ?? '');
+        $orderId   = (string)($data['order_id']   ?? '');
+        if ($email === '' || $productId === '') return;
+
+        // Nur Plan-/Abo-Produkte. Andere Produkttypen ignorieren.
+        if (!$this->resolveProductPlan($productId)) {
+            error_log("[Billing] last_paid_day: Produkt {$productId} ist kein Plan-Abo — ignoriert (Order {$orderId})");
+            return;
+        }
+
+        $row = $this->db->queryOne(
+            "SELECT t.id AS tenant_id, t.name AS tenant_name
+             FROM users u
+             JOIN tenants t ON t.owner_user_id = u.id
+             WHERE u.email = ? AND u.role IN ('admin','superadmin')
+             LIMIT 1",
+            [$email]
+        );
+        if (!$row) {
+            error_log("[Billing] last_paid_day: Kein Tenant-Owner fuer {$email} (Order {$orderId})");
+            return;
+        }
+
+        $tenantId = (int)$row->tenant_id;
+
+        $this->db->execute("UPDATE webapps SET status = 'suspended' WHERE tenant_id = ?", [$tenantId]);
+        $this->db->execute(
+            "UPDATE tenants SET status = 'suspended', subscription_status = 'cancelled' WHERE id = ?",
+            [$tenantId]
+        );
+
+        error_log("[Billing] Abo beendet: Tenant {$tenantId} ({$row->tenant_name}) gesperrt — Order {$orderId}, Product {$productId}");
+
+        $this->db->insert(
+            "INSERT INTO audit_log (admin_user_id, action, entity_type, entity_id, new_value, ip_address, created_at)
+             VALUES (0, 'plan_subscription_ended', 'tenant', ?, ?, ?, NOW())",
+            [$tenantId, json_encode([
+                'email' => $email, 'order_id' => $orderId, 'product_id' => $productId, 'action' => 'suspended',
+            ]), $_SERVER['REMOTE_ADDR'] ?? '']
+        );
     }
 
     /**
@@ -621,6 +700,10 @@ class BillingController
      * Flag auf dem Primary-Tenant des Kaeufers — KEIN Zugang wird gesperrt.
      * Greift ausschliesslich fuer Slot-Produkte (lite_addon_community_slots_map);
      * andere Produkte (Plan/Space/Kurs) ignorieren wir hier bewusst.
+     *
+     * v3.17: Fuer Plan-Abos (693090) wird hier BEWUSST nicht gesperrt — der
+     * Kunde behaelt Zugang bis zum Ende des bezahlten Zeitraums. Die Sperre
+     * erfolgt erst beim Event 'last_paid_day' (handlePlanSubscriptionEnded).
      */
     private function handleSlotPaymentMissed(array $data): void
     {
@@ -628,7 +711,13 @@ class BillingController
         $productId = (string)($data['product_id'] ?? '');
         $orderId   = (string)($data['order_id']   ?? '');
         if ($email === '' || $productId === '') return;
-        if (!$this->isAddonCommunityProduct($productId)) return;
+        if (!$this->isAddonCommunityProduct($productId)) {
+            // v3.17: Plan-Abo-Zahlungsausfall nur protokollieren, nicht sperren.
+            if ($this->resolveProductPlan($productId)) {
+                error_log("[Billing] payment_missed (Plan-Abo): {$email}, Product {$productId}, Order {$orderId} — Zugang laeuft bis last_paid_day weiter");
+            }
+            return;
+        }
 
         $row = $this->db->queryOne(
             "SELECT t.id AS tenant_id
@@ -705,6 +794,10 @@ class BillingController
      *   0. Pay-First-Community-Access (NEU) — setzt users.paid_access_until = next_payment_at
      *   1. Space-Subscription
      *   2. Plan-Subscription (Tenant)
+     *
+     * v3.17 Hinweis: Eine Kuendigung sperrt den Zugang NICHT sofort. Der Kunde
+     * behaelt ihn bis zum Ende des bezahlten Zeitraums; DS24 sendet dann
+     * 'last_paid_day' -> handlePlanSubscriptionEnded() sperrt.
      */
     private function handleDigistoreSubscriptionCancelled(array $data): void
     {
@@ -788,7 +881,13 @@ class BillingController
             return;
         }
 
+        // v3.17: Refund eines Plan-Abos sperrt auch die Webapps (sonst bliebe
+        // die Subdomain trotz Rueckerstattung erreichbar).
         $this->db->execute("UPDATE tenants SET status='suspended' WHERE id=?",[$tenant->id]);
+        if ($this->resolveProductPlan((string)$productId)) {
+            $this->db->execute("UPDATE webapps SET status='suspended' WHERE tenant_id=?", [$tenant->id]);
+            error_log("[Billing] Plan-Refund: Webapps von Tenant {$tenant->id} gesperrt");
+        }
 
         if ($this->isFoundersDealProduct($productId)) {
             $this->db->execute("UPDATE tenants SET lifetime_upgrades=0 WHERE id=?", [$tenant->id]);
@@ -804,21 +903,17 @@ class BillingController
     }
 
     /**
-     * v3.16: Die Setting 'founders_deal_digistore_product_id' darf jetzt eine
-     * KOMMA-LISTE von DS24-Product-IDs enthalten (z.B. '693089,693090' fuer
-     * Einmalzahlung + Ratenzahlung). Vorher wurde exakt EIN Wert per
-     * String-Vergleich geprueft -> die Ratenzahlungs-Variante fiel durch alle
-     * Routing-Schritte und blieb unausgeliefert. Ein Einzelwert ohne Komma
-     * funktioniert unveraendert weiter (explode liefert dann ein 1-Element-Array).
-     * Gilt fuer Payment- UND Refund-Pfad, da beide diese Methode nutzen.
+     * v3.17: Zurueck auf exakten Einzelwert-Vergleich (Rollback der v3.16-
+     * Komma-Liste). 693090 ist ein Monatsabo und darf NICHT ueber den
+     * Founders-Lifetime-Pfad laufen. Ueber 693089 wird nichts mehr verkauft;
+     * die Methode bleibt aktiv, damit Refunds von Altkaeufen korrekt greifen.
      */
     private function isFoundersDealProduct(string $productId): bool
     {
         if (empty($productId)) return false;
         $configured = $this->db->queryOne("SELECT `value` FROM platform_settings WHERE `key` = 'founders_deal_digistore_product_id' LIMIT 1");
         if (!$configured || empty($configured->value)) return false;
-        $ids = array_filter(array_map('trim', explode(',', (string)$configured->value)));
-        if (!in_array((string)$productId, $ids, true)) return false;
+        if ((string)$configured->value !== (string)$productId) return false;
         $enabled = $this->db->queryOne("SELECT `value` FROM platform_settings WHERE `key` = 'founders_deal_enabled' LIMIT 1");
         if (!$enabled) return false;
         return ($enabled->value === 'true' || $enabled->value === '1');
@@ -1059,12 +1154,19 @@ class BillingController
         Response::success(['message'=>"Tenant {$tenantId} auf {$plan} aktiviert."]);
     }
 
+    /**
+     * v3.17: + Reaktivierung. Setzt webapps.status wieder auf 'active', damit
+     * eine erfolgreiche (Folge-)Zahlung eine zuvor per last_paid_day gesetzte
+     * Sperre automatisch aufhebt. Fuer nie gesperrte Tenants ist das ein No-Op.
+     */
     private function activatePlan(int $tenantId,array $planInfo,string $orderId='',string $productId=''): void
     {
         $plan=$planInfo['plan'];$billing=$planInfo['billing']??'monthly';$planConfig=$this->b2bPlans[$plan]??$this->b2bPlans['starter'];
         $sets=['plan=?','plan_billing=?','member_limit=?','monthly_price_eur=?','subscription_status=?','status=?','next_billing_date=DATE_ADD(NOW(),INTERVAL 30 DAY)'];$params=[$plan,$billing,$planConfig['limit'],$planConfig['price'],'active','active'];
         if($orderId){$sets[]='digistore_order_id=?';$params[]=$orderId;}if($productId){$sets[]='digistore_product_id=?';$params[]=$productId;}
         $params[]=$tenantId;$this->db->execute("UPDATE tenants SET ".implode(',',$sets)." WHERE id=?",$params);
+        // v3.17: Sperre aufheben (falls vorher last_paid_day/Refund gegriffen hat).
+        $this->db->execute("UPDATE webapps SET status='active' WHERE tenant_id=? AND status='suspended'",[$tenantId]);
         $webapps=$this->db->query("SELECT id FROM webapps WHERE tenant_id=?",[$tenantId]);foreach($webapps as $wa){$this->syncFeatureFlags($wa->id,$plan);$this->db->execute("UPDATE webapps SET billing_plan=?,billing_type=?,billing_price=? WHERE id=?",[$plan,$billing,$planConfig['price'],$wa->id]);}
     }
 
