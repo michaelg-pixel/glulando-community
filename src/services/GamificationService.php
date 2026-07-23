@@ -1,6 +1,27 @@
 <?php
 /**
- * glulando.de — GamificationService v1.5
+ * glulando.de — GamificationService v1.6
+ * v1.6 (23.07.2026): LEVEL-REBALANCE. Die alten Schwellen
+ *       (500/1500/4000/10000) waren viel zu niedrig: ein normal aktives
+ *       Mitglied erreichte Level 2 am ERSTEN Tag (Onboarding-Boni 185 P
+ *       + Abzeichen-Punkte reichten allein) und Level 5 nach ~8 Wochen.
+ *       Danach gab es nichts mehr — bei einem Lifetime-Produkt, das
+ *       Mitglieder jahrelang halten soll, ist das Endgame zu frueh vorbei.
+ *       Real gemessen: 395 Punkte an EINEM Tag bei nur 9 Aktionen.
+ *
+ *       Neu: Schwellen deutlich angehoben UND Level 6-8 ergaenzt, damit
+ *       oben nie die Luft ausgeht. Level 5 ist jetzt echtes Prestige
+ *       (~1 Jahr aktiver Nutzung), Level 8 bleibt auch fuer Vielnutzer
+ *       ein Mehrjahresziel.
+ *
+ *       Zusammen mit den gesenkten Punktwerten (gamification_earn_rules:
+ *       Post 70->40, Kommentar 30->15, KI-Chat 20->10) ergibt sich:
+ *         gelegentlich  -> Lv2 nach 13 Tagen, Lv3 nach 3 Monaten
+ *         normal aktiv  -> Lv2 nach 7 Tagen,  Lv5 nach ~1,2 Jahren
+ *         sehr aktiv    -> Lv5 nach ~7 Monaten, Lv7 nach ~2 Jahren
+ *
+ *       Praemienpreise (gamification_rewards) bleiben BEWUSST unveraendert
+ *       — durch die gesenkten Punktwerte werden sie automatisch wertvoller.
  * v1.5: Additives Stacking — User-Perk + Campaign werden ADDIERT statt MAX.
  *       Vorher: bei Campaign 2.0 + Perk 2.0 wurde nur 2.0 angewendet (Perk = wirkungslos).
  *       Jetzt: Campaign 2.0 + Perk 2.0 → effektiv 3.0 (Campaign + Perk-Bonus 1.0).
@@ -19,12 +40,20 @@ class GamificationService
 {
     private Database $db;
 
+    /**
+     * v1.6: Rebalanced. Abstaende wachsen bewusst progressiv
+     * (1k / 5k / 15k / 40k / 80k / 150k / 300k), damit jede Stufe
+     * spuerbar mehr Einsatz kostet als die vorherige.
+     */
     private const LEVELS = [
         1 => ['name' => 'Einsteiger',             'min' => 0],
-        2 => ['name' => 'Content Creator',        'min' => 500],
-        3 => ['name' => 'Digitaler Unternehmer',  'min' => 1500],
-        4 => ['name' => 'Online-Profi',           'min' => 4000],
-        5 => ['name' => 'Business-Veteran',       'min' => 10000],
+        2 => ['name' => 'Content Creator',        'min' => 1000],
+        3 => ['name' => 'Digitaler Unternehmer',  'min' => 5000],
+        4 => ['name' => 'Online-Profi',           'min' => 15000],
+        5 => ['name' => 'Business-Veteran',       'min' => 40000],
+        6 => ['name' => 'Mentor',                 'min' => 80000],
+        7 => ['name' => 'Legende',                'min' => 150000],
+        8 => ['name' => 'Hall of Fame',           'min' => 300000],
     ];
 
     private const STREAK_BONUSES = [
@@ -315,6 +344,8 @@ class GamificationService
 
     /**
      * Member-Profil laden (Balance, Level, Streak)
+     * v1.6: max_level + is_max_level ergaenzt, damit das Frontend die
+     *       hoechste Stufe sauber darstellen kann statt 0% Fortschritt.
      * v1.5: + effective_multiplier (campaign + user-bonus, additiv)
      */
     public function getProfile(int $webappId, int $userId): array
@@ -331,6 +362,8 @@ class GamificationService
 
         $total = (int)$bal->total;
         $level = $gam ? (int)$gam->level : 1;
+        $maxLevel = max(array_keys(self::LEVELS));
+        $isMax = $level >= $maxLevel;
         $nextMin = self::LEVELS[$level + 1]['min'] ?? self::LEVELS[$level]['min'];
 
         // Aktive Kampagne prüfen (für Frontend-Hinweis)
@@ -381,6 +414,8 @@ class GamificationService
             'level'                => $level,
             'level_name'           => $gam->level_name ?? 'Einsteiger',
             'next_level_at'        => $nextMin,
+            'max_level'            => $maxLevel,
+            'is_max_level'         => $isMax,
             'streak_days'          => (int)($gam->streak_days ?? 0),
             'streak_best'          => (int)($gam->streak_best ?? 0),
             'active_campaign'      => $activeCampaign,
