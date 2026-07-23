@@ -1,11 +1,16 @@
 <?php
 /**
- * glulando.de — FridgeScanController v1.3 (23.07.2026)
+ * glulando.de — FridgeScanController v1.3.1 (23.07.2026)
  *
  * Kuehlschrank-Check: Member fotografiert Kuehlschrank/Lebensmittel,
  * Vision-KI liefert Ampel-Bewertung (gruen/gelb/rot) pro Lebensmittel
  * + kurze Begruendung + gesuendere Alternative.
  *
+ * v1.3.1: BUGFIX — die Labels 'Keine Einschr\u{00E4}nkung' und
+ *       'Mittelmeer-K\u{00FC}che' standen in EINFACHEN Anfuehrungszeichen.
+ *       PHP interpretiert \u{XXXX} nur in doppelten Quotes -> im Dropdown
+ *       waere literal "Einschr\u{00E4}nkung" erschienen. Auf Double-Quotes
+ *       umgestellt (Projekt-Regel: braced Unicode nur in "..." ).
  * v1.3: TAGESREZEPTE. Im selben Vision-Call (kein Extra-API-Call) werden
  *       zusaetzlich 3 Rezepte (Fruehstueck/Mittag/Abend) AUS DEN ERKANNTEN
  *       Lebensmitteln generiert, passend zur gewaehlten Ernaehrungsform
@@ -50,9 +55,13 @@ class FridgeScanController
     private const DAILY_LIMIT = 1;        // Scans pro Tag nach Kauf (Lifetime)
     private const MAX_B64     = 8000000;  // ~6 MB
 
-    /** Ernaehrungsformen: key => [Label fuers UI, Prompt-Anweisung] */
+    /**
+     * Ernaehrungsformen: key => [Label fuers UI, Prompt-Anweisung]
+     * ACHTUNG: Labels mit Umlaut MUESSEN in doppelten Quotes stehen,
+     * sonst wird \u{XXXX} literal ausgegeben (v1.3.1-Fix).
+     */
     private const DIETS = [
-        'standard'    => ['Keine Einschr\u{00E4}nkung', 'ausgewogen, keine Einschraenkung'],
+        'standard'    => ["Keine Einschr\u{00E4}nkung", 'ausgewogen, keine Einschraenkung'],
         'lowcarb'     => ['Low Carb',                   'Low Carb — wenig Kohlenhydrate, kein Brot/Nudeln/Reis/Zucker'],
         'keto'        => ['Ketogen',                    'ketogen — sehr wenig Kohlenhydrate, hoher Fettanteil, kein Getreide, keine Kartoffeln'],
         'vegetarisch' => ['Vegetarisch',                'vegetarisch — kein Fleisch, kein Fisch'],
@@ -60,7 +69,7 @@ class FridgeScanController
         'paleo'       => ['Paleo',                      'Paleo — kein Getreide, keine Milchprodukte, keine Huelsenfruechte, kein Zucker'],
         'glutenfrei'  => ['Glutenfrei',                 'glutenfrei — kein Weizen, Roggen, Gerste, Dinkel'],
         'laktosefrei' => ['Laktosefrei',                'laktosefrei — keine Milchprodukte mit Laktose'],
-        'mittelmeer'  => ['Mittelmeer-K\u{00FC}che',    'mediterran — viel Gemuese, Olivenoel, Fisch, Huelsenfruechte'],
+        'mittelmeer'  => ["Mittelmeer-K\u{00FC}che",    'mediterran — viel Gemuese, Olivenoel, Fisch, Huelsenfruechte'],
     ];
 
     private const MEALS = ['fruehstueck', 'mittag', 'abend'];
