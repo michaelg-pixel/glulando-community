@@ -1,6 +1,20 @@
 <?php
 /**
- * glulando — Member Engagement Controller v1.1
+ * glulando — Member Engagement Controller v1.2
+ * v1.2 (23.07.2026): FIX Achievement-Icons + Titel-Kollision.
+ *      1) Icons waren HTML-Entities ('&#129419;') und wurden im Frontend als
+ *         Text ausgegeben ("&#129419; 6" statt Emoji). Zusaetzlich ist
+ *         member_achievements.icon varchar(16) -> laengere Entities wurden
+ *         abgeschnitten ('&#9997;&#6') und waren unrettbar kaputt.
+ *         Jetzt echte UTF-8 Emojis via \u{...} in Double-Quotes.
+ *      2) Titel + Schwellen an AchievementService::DEFS angeglichen. Vorher
+ *         schrieben beide Systeme denselben achievement_key mit
+ *         verschiedenen Bezeichnungen ('Erster Post' vs 'Erster Beitrag',
+ *         'Community-Star' vs '10 Beitraege') -> inkonsistente Anzeige.
+ *      3) 'bookworm' hier zu 'bookmark_collector' umbenannt: der Key war im
+ *         AchievementService mit anderer Bedeutung belegt (Lerneifer,
+ *         10 Videos) als hier (5 Lesezeichen). Kollision aufgeloest,
+ *         bevor sie auftritt (bookworm wurde hier nie vergeben).
  * v1.1: sessions.created_at → last_activity (Unix Timestamp)
  * Achievements, Weekly Report, Goals, Buddy Matching, Tour Status
  */
@@ -14,19 +28,25 @@ class MemberEngagementController
 {
     private Database $db;
 
+    /**
+     * v1.2: Icons als echte UTF-8 Emojis, Titel/Schwellen synchron zu
+     * AchievementService::DEFS. Keys die es NUR hier gibt
+     * (credit_buyer, power_chatter, bookmark_collector, course_starter,
+     * course_complete) bleiben erhalten — sie ergaenzen das andere System.
+     */
     private const ACHIEVEMENT_DEFS = [
-        'first_post'       => ['icon' => '&#9997;&#65039;', 'title' => 'Erster Beitrag', 'check' => 'posts', 'threshold' => 1],
-        'social_butterfly'  => ['icon' => '&#129419;', 'title' => '10 Beitraege', 'check' => 'posts', 'threshold' => 10],
-        'first_comment'     => ['icon' => '&#128172;', 'title' => 'Erster Kommentar', 'check' => 'comments', 'threshold' => 1],
-        'commentator'       => ['icon' => '&#128483;&#65039;', 'title' => '10 Kommentare', 'check' => 'comments', 'threshold' => 10],
-        'course_starter'    => ['icon' => '&#128218;', 'title' => 'Erster Kurs gestartet', 'check' => 'courses_started', 'threshold' => 1],
-        'course_complete'   => ['icon' => '&#127891;', 'title' => 'Kurs abgeschlossen', 'check' => 'courses_completed', 'threshold' => 1],
-        'credit_buyer'      => ['icon' => '&#128142;', 'title' => 'Erste Credits gekauft', 'check' => 'credit_purchases', 'threshold' => 1],
-        'streak_3'          => ['icon' => '&#128293;', 'title' => '3-Tage-Streak', 'check' => 'login_streak', 'threshold' => 3],
-        'streak_7'          => ['icon' => '&#128293;', 'title' => '7-Tage-Streak', 'check' => 'login_streak', 'threshold' => 7],
-        'chat_starter'      => ['icon' => '&#129302;', 'title' => 'Erster KI-Chat', 'check' => 'chats', 'threshold' => 1],
-        'power_chatter'     => ['icon' => '&#128170;', 'title' => '50 KI-Chats', 'check' => 'chats', 'threshold' => 50],
-        'bookworm'          => ['icon' => '&#128278;', 'title' => '5 Lesezeichen', 'check' => 'bookmarks', 'threshold' => 5],
+        'first_post'         => ['icon' => "\u{1F4DD}",        'title' => 'Erster Post',           'check' => 'posts',             'threshold' => 1],
+        'social_butterfly'   => ['icon' => "\u{1F98B}",        'title' => 'Community-Star',        'check' => 'posts',             'threshold' => 10],
+        'first_comment'      => ['icon' => "\u{1F4AC}",        'title' => 'Erster Kommentar',      'check' => 'comments',          'threshold' => 1],
+        'commentator'        => ['icon' => "\u{270D}\u{FE0F}", 'title' => 'Aktiver Schreiber',     'check' => 'comments',          'threshold' => 25],
+        'course_starter'     => ['icon' => "\u{1F4DA}",        'title' => 'Erster Kurs gestartet', 'check' => 'courses_started',   'threshold' => 1],
+        'course_complete'    => ['icon' => "\u{1F393}",        'title' => 'Kurs abgeschlossen',    'check' => 'courses_completed', 'threshold' => 1],
+        'credit_buyer'       => ['icon' => "\u{1F48E}",        'title' => 'Erste Credits gekauft', 'check' => 'credit_purchases',  'threshold' => 1],
+        'streak_3'           => ['icon' => "\u{1F525}",        'title' => '3-Tage-Streak',         'check' => 'login_streak',      'threshold' => 3],
+        'streak_7'           => ['icon' => "\u{1F525}",        'title' => 'Wochenkrieger',         'check' => 'login_streak',      'threshold' => 7],
+        'chat_starter'       => ['icon' => "\u{1F916}",        'title' => 'Coach-Talk gestartet',  'check' => 'chats',             'threshold' => 1],
+        'power_chatter'      => ['icon' => "\u{1F4AA}",        'title' => '50 KI-Chats',           'check' => 'chats',             'threshold' => 50],
+        'bookmark_collector' => ['icon' => "\u{1F516}",        'title' => '5 Lesezeichen',         'check' => 'bookmarks',         'threshold' => 5],
     ];
 
     public function __construct() { $this->db = Database::getInstance(); }
