@@ -1,6 +1,18 @@
 <?php
 /**
- * glulando — Public Routes v6.22
+ * glulando — Public Routes v6.23
+ * v6.23 23.07.2026: Member-DS24-Webhook laeuft jetzt ueber
+ *        MemberDigistoreFridgeBridge statt direkt ueber
+ *        MemberDigistoreController. Grund: Kuehlschrank-Check-Kaeufe
+ *        (Produkt 688674 / custom "fridge-...") kamen ueber
+ *        /api/v1/webhooks/digistore24/member herein — der Member-Controller
+ *        kennt "fridge-" nicht, lief bis "Unbekanntes Produkt" durch und
+ *        schrieb nichts nach fridge_scan_purchases (DS24-Mail kam an,
+ *        Zugang blieb zu; belegt am Live-Test 23.07.2026 mit 100%-Gutschein).
+ *        Die Bridge faengt NUR Fridge-Kaeufe ab und reicht alles andere
+ *        unveraendert an MemberDigistoreController weiter — Kurse, Bundles,
+ *        Credits, Community-Access, Refunds, Dedup, Signatur-Pruefung und
+ *        Mailjet-Sync bleiben voellig unangetastet.
  * v6.22 02.07.2026: + GET /api/v1/legal/cookie-banner (public) — liefert die
  *        aktive Cookie-Banner-Config des Tenants fuers Community-Frontend
  *        (CookieBannerController::publicConfig). Kein Auth (Banner erscheint
@@ -52,7 +64,7 @@ use Glulando\Controllers\AuthController;
 use Glulando\Controllers\EmailVerifyController;
 use Glulando\Controllers\GuestController;
 use Glulando\Controllers\BillingController;
-use Glulando\Controllers\MemberDigistoreController;
+use Glulando\Controllers\MemberDigistoreFridgeBridge;
 use Glulando\Controllers\PlatformDigistoreController;
 use Glulando\Controllers\AffiliateController;
 use Glulando\Controllers\CustomDomainController;
@@ -138,8 +150,10 @@ return function ($router) {
     $router->post('/api/webhooks/stripe', [BillingController::class, 'stripeWebhook']);
     $router->post('/api/v1/webhooks/digistore24', [BillingController::class, 'digistore24Webhook']);
     $router->post('/api/webhooks/digistore24', [BillingController::class, 'digistore24Webhook']);
-    $router->post('/api/v1/webhooks/digistore24/member', [MemberDigistoreController::class, 'memberWebhook']);
-    $router->post('/webhooks/digistore24', [MemberDigistoreController::class, 'memberWebhook']);
+    // v6.23: Bridge faengt Fridge-Kaeufe ab, reicht alles andere unveraendert
+    // an MemberDigistoreController weiter.
+    $router->post('/api/v1/webhooks/digistore24/member', [MemberDigistoreFridgeBridge::class, 'memberWebhook']);
+    $router->post('/webhooks/digistore24', [MemberDigistoreFridgeBridge::class, 'memberWebhook']);
 
     $router->post('/api/webhooks/digistore24/features', [PlatformDigistoreController::class, 'webhook']);
     $router->post('/api/v1/webhooks/digistore24/features', [PlatformDigistoreController::class, 'webhook']);
