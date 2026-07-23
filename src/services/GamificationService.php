@@ -1,7 +1,12 @@
 <?php
 /**
- * glulando.de — GamificationService v1.7
- * v1.7 (23.07.2026): FIX Fortschrittsbalken + Max-Level-Anzeige.
+ * glulando.de — GamificationService v1.8
+ * v1.8 (23.07.2026): getLevelLadder() ergaenzt. Das Frontend hatte die
+ *       Schwellen dupliziert (GL_LEVEL_LADDER in admin-gamification.js) —
+ *       zwei Wahrheiten, die bei der naechsten Aenderung auseinanderlaufen.
+ *       Jetzt liefert das Backend die Leiter aus; das Frontend nutzt seine
+ *       lokale Kopie nur noch als Fallback.
+ * v1.7: FIX Fortschrittsbalken + Max-Level-Anzeige.
  *       Das Frontend rechnete den Balken als balance / next_level_at.
  *       Das ist falsch: wer gerade Level 3 erreicht hat (5.000 P bei
  *       naechster Stufe 15.000) sah 33% statt 0% — der Balken sprang
@@ -69,6 +74,24 @@ class GamificationService
     public function __construct()
     {
         $this->db = Database::getInstance();
+    }
+
+    /**
+     * v1.8: Level-Leiter fuer die Frontend-Anzeige.
+     * Damit die Schwellen NUR hier definiert sind und nicht in jedem
+     * Frontend erneut gepflegt werden muessen.
+     */
+    public function getLevelLadder(): array
+    {
+        $out = [];
+        foreach (self::LEVELS as $lv => $info) {
+            $out[] = [
+                'lv'   => $lv,
+                'name' => $info['name'],
+                'min'  => (int)$info['min'],
+            ];
+        }
+        return $out;
     }
 
     /**
