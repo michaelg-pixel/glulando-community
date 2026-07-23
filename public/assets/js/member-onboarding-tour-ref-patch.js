@@ -1,33 +1,34 @@
 /**
- * member-onboarding-tour-ref-patch.js v1.0 (23.07.2026)
+ * member-onboarding-tour-ref-patch.js v2.0 (23.07.2026)
  *
- * BUGFIX: Ueber einen Empfehlungslink (/ref/{code}) geworbene Member sahen
- * KEINE Willkommenstour. Beim DS24-Kauf lief sie korrekt.
+ * v2.0: V1.0 hat nicht gegriffen. Neu-Implementierung mit aktivem Warten
+ *       statt fester Timeouts, plus eigenem Start-Pfad.
  *
- * Ursache:
- *   Der Auto-Start-Loop in member-onboarding-tour.js v1.5 ist an die Route
- *   gebunden:
- *       if(!isMember() || !onDash()) return;   // onDash: pathname==='/dashboard'
- *   DS24-Kaeufer werden nach dem Kauf direkt auf /dashboard geleitet -> Loop
- *   greift. Ref-Member landen dagegen auf der Ziel-Route des Ref-Links
- *   (Feed / Space / Startseite). Dort ist onDash() false, der Loop laeuft
- *   ins Leere und beendet sich, ohne dass autoChecked je gesetzt wird.
- *   Navigiert der Member spaeter per SPA-Router auf /dashboard, ist der
- *   Intervall bereits abgeraeumt -> Tour startet nie.
+ * BUGFIX: Ueber /ref/{code} geworbene Member sahen KEINE Willkommenstour.
+ * Beim DS24-Kauf lief sie korrekt.
+ *
+ * Ursachen (verifiziert):
+ *  1) Der Auto-Start in member-onboarding-tour.js v1.5 ist an die Route
+ *     gebunden:  if(!isMember() || !onDash()) return;
+ *     DS24-Kaeufer landen direkt auf /dashboard -> Loop greift.
+ *     Ref-Member landen auf der Ziel-Route des Ref-Links -> der Loop
+ *     laeuft leer und wird beim ersten Tick mit geladenem State.user
+ *     abgeraeumt, ohne je gestartet zu haben.
+ *  2) startTour() bricht sofort ab, wenn beim Aufruf !onDash() gilt oder
+ *     das Welcome-Popup noch offen ist. Ein fixes setTimeout nach
+ *     Router.navigate('/dashboard') ist daher unzuverlaessig — je nach
+ *     Boot-/Render-Dauer ist die Route noch nicht umgeschaltet.
  *
  * Fix (additiv, Basisdatei bleibt unangetastet):
- *   Eigener Watcher, der unabhaengig von der Einstiegsroute prueft, ob der
- *   onboarding_tour-Task noch offen ist. Ist er offen und der Member ist
- *   NICHT auf /dashboard, wird einmalig dorthin navigiert (die Tour zeigt
- *   auf Dashboard-Elemente: Spaces-Strip, Feed, Punkte-Chip, Widgets).
- *   Ist er schon auf /dashboard, wird der vorhandene manuelle Start-Event
- *   'gl:start-onbtour' gefeuert.
+ *   - Backend entscheidet, ob die Tour noch offen ist (onboarding_tour).
+ *   - Ist der Member nicht auf /dashboard, wird dorthin navigiert und
+ *     danach AKTIV gepollt, bis (a) die Route wirklich /dashboard ist,
+ *     (b) das Welcome-Popup zu ist und (c) ein Ziel-Element der Tour im
+ *     DOM sichtbar ist. Erst dann wird gestartet.
+ *   - Start erfolgt ueber das Event 'gl:start-onbtour' (Basisdatei) und
+ *     ist gegen Doppelstart durch deren internes active-Flag geschuetzt.
  *
- * Respektiert:
- *   - localStorage gl_obtour_done (kein Neustart nach Abschluss/Skip)
- *   - offenes Welcome-Video-Popup (#member-welcome-modal)
- *   - Admins/SuperAdmins (nur member/free)
- *
+ * Respektiert: localStorage gl_obtour_done, Welcome-Popup, nur member/free.
  * Laedt NACH member-onboarding-tour.js.
  */
 (function () {
@@ -35,9 +36,9 @@
 
 if (typeof API === 'undefined') return;
 
-var LS_KEY   = 'gl_obtour_done';
-var LS_NAV   = 'gl_obtour_ref_nav';   // verhindert Navigations-Schleife
-var _checked = false;
+var LS_DONE = 'gl_obtour_done';
+var SS_TRY  = 'gl_obtour_ref_try';   // 1x pro Session/Tab
+var _ran    = false;
 
 function isMember() {
     try {
@@ -47,34 +48,59 @@ function isMember() {
 }
 function onDash()      { return location.pathname === '/dashboard'; }
 function welcomeOpen() { return !!document.getElementById('member-welcome-modal'); }
-function lsDone()      { try { return localStorage.getItem(LS_KEY) === '1'; } catch (e) { return false; } }
-function navDone()     { try { return sessionStorage.getItem(LS_NAV) === '1'; } catch (e) { return false; } }
-function markNav()     { try { sessionStorage.setItem(LS_NAV, '1'); } catch (e) {} }
+function tourOpen()    { return !!document.getElementById('gl-onbtour-overlay'); }
+function lsDone()      { try { return localStorage.getItem(LS_DONE) === '1'; } catch (e) { return false; } }
+function setDone()     { try { localStorage.setItem(LS_DONE, '1'); } catch (e) {} }
+function triedThisSession() { try { return sessionStorage.getItem(SS_TRY) === '1'; } catch (e) { return false; } }
+function markTried()   { try { sessionStorage.setItem(SS_TRY, '1'); } catch (e) {} }
 
-/** Wartet bis das Welcome-Popup zu ist, dann Callback. */
-function whenWelcomeClosed(cb) {
-    var tries = 0;
-    var t = setInterval(function () {
-        tries++;
-        if (tries > 600) { clearInterval(t); return; }
-        if (welcomeOpen()) return;
-        clearInterval(t);
-        setTimeout(cb, 800);
-    }, 1000);
+function visible(el) {
+    if (!el) return false;
+    var r = el.getBoundingClientRect();
+    return r.width > 4 && r.height > 4 && r.bottom > 0 && r.top < window.innerHeight;
 }
 
-function fireTour() {
+/**
+ * Mindestens ein Ziel des ersten Tour-Schritts muss da sein, sonst
+ * ueberspringt die Tour reihenweise Schritte und wirkt "kaputt".
+ * Erster Step zeigt auf die Spaces-Leiste; als Fallback reicht der Feed.
+ */
+function targetReady() {
+    var sel = ['#wa-spaces-strip', '#wa-spaces-strip-desk', '#wa-items', '#m-rew-chip'];
+    for (var i = 0; i < sel.length; i++) {
+        if (visible(document.querySelector(sel[i]))) return true;
+    }
+    return false;
+}
+
+function fire() {
     try { window.dispatchEvent(new CustomEvent('gl:start-onbtour')); } catch (e) {}
 }
 
-async function check() {
-    if (_checked || lsDone()) return;
-    if (!isMember()) return;
-    if (typeof API.get !== 'function') return;
+/**
+ * Wartet aktiv auf startfaehige Bedingungen und feuert dann.
+ * max ~60s, Intervall 500ms.
+ */
+function startWhenReady() {
+    var n = 0;
+    var iv = setInterval(function () {
+        n++;
+        if (n > 120) { clearInterval(iv); return; }
+        if (lsDone() || tourOpen()) { clearInterval(iv); return; }
+        if (!onDash()) return;          // Router noch nicht umgeschaltet
+        if (welcomeOpen()) return;      // Welcome-Video laeuft noch
+        if (!targetReady()) return;     // Dashboard noch nicht gerendert
+        clearInterval(iv);
+        setTimeout(fire, 600);          // kurz setzen lassen
+    }, 500);
+}
 
-    _checked = true;
+async function run() {
+    if (_ran || lsDone() || triedThisSession()) return;
+    if (!isMember() || typeof API.get !== 'function') return;
+    _ran = true;
 
-    // Offen? -> Backend ist die Quelle der Wahrheit
+    // Backend = Quelle der Wahrheit
     try {
         var r = await API.get('/gamification/onboarding-checklist');
         var tasks = (r && r.tasks) || [];
@@ -82,45 +108,40 @@ async function check() {
         for (var i = 0; i < tasks.length; i++) {
             if (tasks[i].key === 'onboarding_tour') { task = tasks[i]; break; }
         }
-        if (!task) return;                 // Task existiert nicht -> nichts tun
-        if (task.done) {                   // schon erledigt -> lokal markieren
-            try { localStorage.setItem(LS_KEY, '1'); } catch (e) {}
-            return;
-        }
-    } catch (e) { return; }                // Fehler -> kein Auto-Start
+        if (task && task.done) { setDone(); return; }
+        // task fehlt -> trotzdem versuchen (Checkliste kann leer sein,
+        // die Tour selbst ist davon unabhaengig sinnvoll)
+    } catch (e) { return; }
 
-    // Task ist offen.
-    if (onDash()) {
-        // Basisdatei startet hier normalerweise selbst. Falls ihr Loop
-        // bereits abgeraeumt war (Ref-Einstieg auf anderer Route), stossen
-        // wir den manuellen Start an — startTour() ist gegen Doppelstart
-        // durch das interne active-Flag geschuetzt.
-        whenWelcomeClosed(fireTour);
-        return;
-    }
+    markTried();
 
-    // Nicht auf /dashboard (typischer Ref-Einstieg) -> einmalig dorthin.
-    if (navDone()) return;
-    markNav();
-    whenWelcomeClosed(function () {
-        if (onDash()) { fireTour(); return; }
+    if (onDash()) { startWhenReady(); return; }
+
+    // Ref-Einstieg auf anderer Route -> auf /dashboard wechseln.
+    // Erst NACH dem Welcome-Popup navigieren, damit es nicht abgeschnitten wird.
+    var n = 0;
+    var wait = setInterval(function () {
+        n++;
+        if (n > 120) { clearInterval(wait); return; }
+        if (welcomeOpen()) return;
+        clearInterval(wait);
         if (typeof Router !== 'undefined' && Router.navigate) {
-            Router.navigate('/dashboard');
-            setTimeout(fireTour, 1200);
+            try { Router.navigate('/dashboard'); } catch (e) {}
         }
-    });
+        startWhenReady();
+    }, 500);
 }
 
-// State.user ist beim Boot evtl. noch nicht geladen -> pollen.
+// State.user kann beim Ref-Flow spaet kommen -> grosszuegig pollen (~60s)
 var tries = 0;
 var boot = setInterval(function () {
     tries++;
-    if (tries > 60 || _checked || lsDone()) { clearInterval(boot); return; }
+    if (tries > 120 || _ran || lsDone()) { clearInterval(boot); return; }
     if (typeof State === 'undefined' || !State.user) return;
     if (!isMember()) { clearInterval(boot); return; }   // Admins raus
     clearInterval(boot);
-    check();
+    run();
 }, 500);
 
-window.__glObtourRefPatch = '1.0';
+window.__glObtourRefPatch = '2.0';
 })();
