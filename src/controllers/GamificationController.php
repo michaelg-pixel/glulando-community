@@ -1,7 +1,16 @@
 <?php
 /**
- * glulando.de — Gamification Controller v2.2
+ * glulando.de — Gamification Controller v2.3
  *
+ * v2.3: rewards() liefert zusaetzlich einen 'levels'-Block (Fortschritt +
+ *       Level-Leiter). Grund: Mitglieder erreichen die /rewards-SEITE gar
+ *       nicht — member-wa-nav-cleanup.js entfernt den Link aus der
+ *       Community-Navigation. Der einzige Weg fuer Mitglieder ist der
+ *       Punkte-Chip oben rechts, der ein Bottom-Sheet oeffnet und dabei
+ *       genau diesen Endpunkt aufruft. Die Stufen-Uebersicht kommt damit
+ *       ohne zusaetzlichen Request dorthin, wo sie tatsaechlich gesehen wird.
+ *       Der Block ist fail-silent: schlaegt die Profil-Ermittlung fehl,
+ *       laedt die Rewards-Liste trotzdem (levels = null).
  * v2.2: balance() liefert zusaetzlich level + level_name aus user_gamification,
  *       damit das Level-Abzeichen im Punkte-Chip sichtbar gemacht werden kann
  *       (vorher war das Level nur im aufklappbaren my_points-Widget sichtbar).
@@ -15,6 +24,7 @@ namespace Glulando\Controllers;
 use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\RewardEffectService;
+use Glulando\Services\GamificationService;
 
 class GamificationController
 {
@@ -72,6 +82,11 @@ class GamificationController
     }
 
     // ─── MEMBER: Verfügbare Rewards ─────────────────────────
+    //
+    // v2.3: liefert zusaetzlich den Level-Fortschritt + die Level-Leiter.
+    // Das Punkte-Sheet ruft diesen Endpunkt ohnehin auf — so bekommt es die
+    // Stufen-Uebersicht ohne zusaetzlichen Request. Quelle ist der
+    // GamificationService, damit die Schwellen NUR dort definiert sind.
     public function rewards(array $params): void
     {
         [$user, $webapp] = $this->auth();
@@ -87,7 +102,33 @@ class GamificationController
              FROM gamification_points WHERE user_id = ? AND webapp_id = ?",
             [$user->sub, $webapp->id]
         );
-        Response::success(['rewards' => $rewards, 'balance' => (int)$bal->total]);
+
+        // Fail-silent: die Rewards-Liste muss auch dann laden, wenn die
+        // Profil-Ermittlung scheitert (levels bleibt dann null).
+        $levels = null;
+        try {
+            $svc = new GamificationService();
+            $p = $svc->getProfile((int)$webapp->id, (int)$user->sub);
+            $levels = [
+                'level'           => $p['level'],
+                'level_name'      => $p['level_name'],
+                'level_progress'  => $p['level_progress'],
+                'points_to_next'  => $p['points_to_next'],
+                'next_level_at'   => $p['next_level_at'],
+                'next_level_name' => $p['next_level_name'],
+                'is_max_level'    => $p['is_max_level'],
+                'max_level'       => $p['max_level'],
+                'ladder'          => $svc->getLevelLadder(),
+            ];
+        } catch (\Throwable $e) {
+            error_log('[GamificationController::rewards] Level-Block: ' . $e->getMessage());
+        }
+
+        Response::success([
+            'rewards' => $rewards,
+            'balance' => (int)$bal->total,
+            'levels'  => $levels,
+        ]);
     }
 
     // ─── MEMBER: Reward einlösen (TRANSAKTIONAL ATOMAR) ─────
