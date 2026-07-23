@@ -1,6 +1,24 @@
 <?php
 /**
- * glulando.de — Billing Controller v3.15
+ * glulando.de — Billing Controller v3.16
+ * v3.16 23.07.2026: + Ratenzahlungs-Variante des Hauptprodukts (693090).
+ *       isFoundersDealProduct() verglich founders_deal_digistore_product_id
+ *       per exaktem String-Vergleich mit EINER Product-ID. Die DS24-
+ *       Ratenzahlungs-Variante "Glulando Ratenzahlung" (693090, 97€ netto/Rate)
+ *       matchte daher nirgends: Schritt 3 (Founders) sprang nicht an, Schritt 6
+ *       (resolveProductPlan) fand kein Mapping -> "Unbekannte Product-ID" ->
+ *       KEIN pending_signup, KEIN Account, KEINE Setup-Mail. Betroffene Orders
+ *       seit 21.06.2026 blieben unausgeliefert.
+ *       Jetzt: die Setting darf eine KOMMA-LISTE von Product-IDs enthalten
+ *       ('693089,693090'). explode+trim+in_array; ein Einzelwert bleibt
+ *       unveraendert gueltig (abwaertskompatibel). Damit laeuft die
+ *       Ratenzahlung durch denselben Founders-Pfad wie die Einmalzahlung und
+ *       erhaelt ab der ERSTEN Rate vollen Lifetime-Zugang (lifetime_upgrades=1).
+ *       Refund-Pfad nutzt dieselbe Methode -> Rueckabwicklung greift ebenfalls.
+ *       + productPrices['693090'] = 116.40 (Brutto je Rate) fuer die
+ *       Umsatz-Anzeige in SuperAdmin/Finance. Keine Schema-Aenderung.
+ *       HINWEIS: Bei Ratenabbruch (payment_missed/last_paid_day) bleibt der
+ *       Zugang bestehen — bewusste Produktentscheidung, kein Bug.
  * v3.15 12.06.2026: FIX Dedup blockierte Folge-Produkte derselben Order.
  *       Die IPN-Deduplizierung in digistore24Webhook() pruefte nur
  *       order_id + event. Bei einem Funnel mit mehreren Produkten in EINER
@@ -111,6 +129,7 @@ class BillingController
      */
     private array $productPrices = [
         '693089' => 599.00, // Glulando - Haupt (Lifetime)
+        '693090' => 116.40, // Glulando Ratenzahlung (Brutto je Rate) — v3.16
         '696629' => 297.00, // Glulando JZ (Haupt-Variante)
         '696630' => 599.00, // Glulando JZ plus 3 Communitys
         '696631' => 749.00, // Glulando JZ plus 5 Communitys
@@ -784,12 +803,22 @@ class BillingController
         }
     }
 
+    /**
+     * v3.16: Die Setting 'founders_deal_digistore_product_id' darf jetzt eine
+     * KOMMA-LISTE von DS24-Product-IDs enthalten (z.B. '693089,693090' fuer
+     * Einmalzahlung + Ratenzahlung). Vorher wurde exakt EIN Wert per
+     * String-Vergleich geprueft -> die Ratenzahlungs-Variante fiel durch alle
+     * Routing-Schritte und blieb unausgeliefert. Ein Einzelwert ohne Komma
+     * funktioniert unveraendert weiter (explode liefert dann ein 1-Element-Array).
+     * Gilt fuer Payment- UND Refund-Pfad, da beide diese Methode nutzen.
+     */
     private function isFoundersDealProduct(string $productId): bool
     {
         if (empty($productId)) return false;
         $configured = $this->db->queryOne("SELECT `value` FROM platform_settings WHERE `key` = 'founders_deal_digistore_product_id' LIMIT 1");
         if (!$configured || empty($configured->value)) return false;
-        if ((string)$configured->value !== (string)$productId) return false;
+        $ids = array_filter(array_map('trim', explode(',', (string)$configured->value)));
+        if (!in_array((string)$productId, $ids, true)) return false;
         $enabled = $this->db->queryOne("SELECT `value` FROM platform_settings WHERE `key` = 'founders_deal_enabled' LIMIT 1");
         if (!$enabled) return false;
         return ($enabled->value === 'true' || $enabled->value === '1');
