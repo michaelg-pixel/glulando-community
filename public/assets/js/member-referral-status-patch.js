@@ -1,22 +1,26 @@
 /**
- * glulando SPA — Werbelink Status-Patch v1.0
+ * glulando SPA — Werbelink Status-Patch v1.1
+ *
+ * v1.1: Robustheits-Fix. v1.0 zeigte nichts an, weil:
+ *       - der Injektor erst NACH erfolgreichem /referral/my startete
+ *         (schlug der eine Call fehl, blieb cached=null -> Dauer-Abbruch)
+ *       - kein Retry existierte
+ *       Jetzt: Injektor startet sofort, rendert einen neutralen Zustand
+ *       solange keine Daten da sind, und laedt bis zu 5x nach.
  *
  * Zeigt im "Mein Werbelink"-Widget (my_referral) den Status der eigenen
- * Einladungen an. Grund: Bisher sah der Member nur den Link — ob eine
- * Einladung ankam, geprueft wird oder abgelehnt wurde, war unsichtbar.
- * Das fuehrte zu Verunsicherung ("warum bekomme ich keine Punkte?").
+ * Einladungen an. Bisher sah der Member nur den Link — ob eine Einladung
+ * ankam, geprueft wird oder abgelehnt wurde, war unsichtbar.
  *
- * Datenquelle: GET /referral/my (existiert bereits, liefert stats +
- * recent_rewards mit status: granted | pending_review | blocked).
+ * Datenquelle: GET /referral/my (existiert bereits).
+ * Erwartet: { stats: {...}, recent_rewards: [{status, ...}] }
  * KEINE neue Backend-Route noetig.
  *
  * Mechanik analog member-referral-ds24-patch.js:
  *   - DOM-Poller (Widget wird staendig per innerHTML neu gerendert)
  *   - Event-Delegation auf document (ueberlebt Re-Renders)
- *   - Erkennung der Karte ueber "Link kopieren"-CTA
- *
- * Einfuegepunkt: NACH dem DS24-Provision-Button (falls vorhanden),
- * sonst direkt nach dem CTA.
+ *   - Karten-Erkennung ueber .cw-cta mit Text "Link kopieren"
+ *     (siehe renderMyReferral() in community-widgets-sidebar.js)
  */
 (function () {
     'use strict';
@@ -24,7 +28,8 @@
 
     var BOX_CLASS = 'gl-ref-status';
     var cached = null;
-    var loaded = false;
+    var tries = 0;
+    var MAX_TRIES = 5;
 
     function injectCSS() {
         if (document.getElementById('gl-ref-status-css')) return;
@@ -47,11 +52,19 @@
         document.head.appendChild(s);
     }
 
-    async function loadData(force) {
-        if (loaded && !force) return cached;
-        var d = await API.get('/referral/my').catch(function () { return null; });
-        if (d) { cached = d; loaded = true; }
-        return cached;
+    function loadData() {
+        if (cached || tries >= MAX_TRIES) return;
+        tries++;
+        Promise.resolve(API.get('/referral/my'))
+            .then(function (d) {
+                if (d && typeof d === 'object') {
+                    cached = d;
+                    // Bereits gerenderte Boxen einmalig ersetzen.
+                    var old = document.querySelectorAll('.' + BOX_CLASS);
+                    for (var i = 0; i < old.length; i++) old[i].remove();
+                }
+            })
+            .catch(function () { /* Retry uebernimmt der Poller */ });
     }
 
     function countByStatus(rewards) {
@@ -66,18 +79,28 @@
         return out;
     }
 
-    function buildHTML(d) {
-        var c = countByStatus(d.recent_rewards);
+    function hintBox(icon, text) {
+        return '<div class="' + BOX_CLASS + '">' +
+            '<div class="gl-ref-hint"><span>' + icon + '</span><span>' + text + '</span></div>' +
+            '<button type="button" class="gl-ref-more">Details ansehen</button>' +
+            '</div>';
+    }
+
+    function buildHTML() {
+        // Noch keine Daten geladen -> neutraler Zustand mit Link zur Seite.
+        if (!cached) {
+            return hintBox('\u{1F4A1}',
+                'Teile deinen Link \u2014 Punkte gibt es, sobald dein ' +
+                'eingeladenes Mitglied aktiv wird.');
+        }
+
+        var c = countByStatus(cached.recent_rewards);
         var total = c.granted + c.pending + c.blocked;
 
-        // Noch keine Einladung: nur dezenter Hinweis, keine Null-Kacheln.
         if (total === 0) {
-            return '<div class="' + BOX_CLASS + '">' +
-                '<div class="gl-ref-hint">' +
-                    '<span>\u{1F4A1}</span>' +
-                    '<span>Teile deinen Link \u2014 Punkte gibt es, sobald dein ' +
-                    'eingeladenes Mitglied aktiv wird.</span>' +
-                '</div></div>';
+            return hintBox('\u{1F4A1}',
+                'Teile deinen Link \u2014 Punkte gibt es, sobald dein ' +
+                'eingeladenes Mitglied aktiv wird.');
         }
 
         var tiles =
@@ -108,21 +131,28 @@
     }
 
     function injectBoxes() {
-        if (!cached) return;
         var cards = document.querySelectorAll('.cw-card');
         for (var i = 0; i < cards.length; i++) {
             var card = cards[i];
             if (card.querySelector('.' + BOX_CLASS)) continue;
-            var cta = card.querySelector('.cw-cta');
+
+            // Die my_referral-Karte erkennt man am "Link kopieren"-Button.
+            var ctas = card.querySelectorAll('.cw-cta');
+            var cta = null;
+            for (var j = 0; j < ctas.length; j++) {
+                if ((ctas[j].textContent || '').indexOf('Link kopieren') !== -1) {
+                    cta = ctas[j];
+                    break;
+                }
+            }
             if (!cta) continue;
-            if ((cta.textContent || '').indexOf('Link kopieren') === -1) continue;
 
             var box = document.createElement('div');
-            box.innerHTML = buildHTML(cached);
+            box.innerHTML = buildHTML();
             var node = box.firstChild;
             if (!node) continue;
 
-            // Nach dem DS24-Button einfuegen, falls vorhanden — sonst nach dem CTA.
+            // Nach dem DS24-Provision-Button einfuegen, falls vorhanden.
             var anchor = card.querySelector('.ds24-prov-btn') || cta;
             if (anchor.nextSibling) anchor.parentNode.insertBefore(node, anchor.nextSibling);
             else anchor.parentNode.appendChild(node);
@@ -147,9 +177,12 @@
         if (typeof State !== 'undefined' && State.user) {
             clearInterval(boot);
             injectCSS();
-            loadData(false).then(function () {
-                setInterval(injectBoxes, 800);
-            });
+            loadData();
+            // Injektor laeuft unabhaengig vom API-Call.
+            setInterval(function () {
+                if (!cached) loadData();
+                injectBoxes();
+            }, 800);
         }
     }, 500);
 })();
