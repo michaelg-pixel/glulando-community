@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — Member Activity Hooks v2.7
+ * glulando.de — Member Activity Hooks v2.8
+ * v2.8 (2026-07-23): MIN_POST_CHARS 80 -> 40. Grund: Members schrieben kurze
+ *      Posts (3-11 Zeichen in Tests, aber auch normale 40-70-Zeichen-Beitraege)
+ *      und bekamen wortlos keine Punkte -> wirkte wie ein Bug. 40 Zeichen ist
+ *      weiterhin Anti-Farming (ein "Danke!" oder "Top" gibt nichts), aber ein
+ *      normaler Satz zaehlt jetzt. Konstante ist public, damit das Frontend
+ *      (member-composer-points-hint.js) den Live-Counter identisch berechnet.
  * v2.7 (2026-07-22): Onboarding-Fix. Der ERSTE echte Post eines Members gibt
  *      IMMER community_post-Punkte — auch wenn kuerzer als MIN_POST_CHARS.
  *      Grund: Onboarding-Checkliste versprach +70 P fuer den 1. Post, die
@@ -31,8 +37,11 @@ use Glulando\Core\Database;
 
 class MemberActivityHooks
 {
-    /** Mindestlaenge (bereinigt) damit ein Post Punkte gibt. */
-    private const MIN_POST_CHARS = 80;
+    /**
+     * Mindestlaenge (bereinigt) damit ein Post Punkte gibt.
+     * v2.8: public, damit Controller/Frontend denselben Wert nutzen koennen.
+     */
+    public const MIN_POST_CHARS = 40;
 
     /** Anzahl distinct fremder Reaktionsgeber+Kommentatoren fuer Traction-Bonus. */
     private const TRACTION_THRESHOLD = 3;
