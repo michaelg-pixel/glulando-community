@@ -1,5 +1,8 @@
 /**
- * glulando SPA — Member Referral v2.3
+ * glulando SPA — Member Referral v2.4
+ * v2.4: Weibliche Ansprache — "Freundin"/"Freundinnen" statt "Freund"/"Freunde"
+ *       (Zielgruppe der Community). Betrifft Seitentitel, H1 und Schritt 2
+ *       der "So funktioniert's"-Box.
  * v2.3: + 48h-Hinweis (Punkte werden nach Aktivitaets-Pruefung des geworbenen
  *        Mitglieds gutgeschrieben, kann bis zu 48 Std. dauern)
  * v2.2: + Reward-Vorschau-Karte (zeigt Top-Rewards aus dem Shop, einlösbar mit Punkten)
@@ -8,7 +11,7 @@
  */
 
 async function PageMemberReferral(_, el) {
-    Layout.setTitle('Freunde einladen');
+    Layout.setTitle('Freundinnen einladen');
     el.innerHTML = '<div class="skeleton" style="height:400px"></div>';
 
     // Parallel: Referral-Daten + Reward-Shop (für Vorschau)
@@ -42,7 +45,7 @@ async function PageMemberReferral(_, el) {
         .slice(0, 3);
 
     el.innerHTML = `
-    <h1 class="page-title">&#x1F381; Freunde einladen</h1>
+    <h1 class="page-title">&#x1F381; Freundinnen einladen</h1>
     ${data.welcome_text ? `<p class="text-muted mb-4" style="max-width:600px;">${H.esc(data.welcome_text)}</p>` : ''}
 
     <div class="card mb-4" style="background:linear-gradient(135deg,var(--primary),var(--primary-dark,#5b21b6));color:#fff;border:none;">
@@ -109,7 +112,7 @@ async function PageMemberReferral(_, el) {
         <h3 class="mb-3">So funktioniert&#x2019;s</h3>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;">
             <div style="text-align:center;padding:12px;"><div style="font-size:28px;margin-bottom:6px;">1&#xFE0F;&#x20E3;</div><div class="font-semibold mb-1">Link teilen</div><div class="text-sm text-muted">Kopiere deinen Link oder nutze WhatsApp/QR-Code</div></div>
-            <div style="text-align:center;padding:12px;"><div style="font-size:28px;margin-bottom:6px;">2&#xFE0F;&#x20E3;</div><div class="font-semibold mb-1">Freund tritt bei</div><div class="text-sm text-muted">Dein Freund registriert sich und wird aktives Mitglied</div></div>
+            <div style="text-align:center;padding:12px;"><div style="font-size:28px;margin-bottom:6px;">2&#xFE0F;&#x20E3;</div><div class="font-semibold mb-1">Freundin tritt bei</div><div class="text-sm text-muted">Deine Freundin registriert sich und wird aktives Mitglied</div></div>
             <div style="text-align:center;padding:12px;"><div style="font-size:28px;margin-bottom:6px;">3&#xFE0F;&#x20E3;</div><div class="font-semibold mb-1">Punkte einl&ouml;sen</div><div class="text-sm text-muted">Du bekommst ${pts} Punkte &mdash; einl&ouml;sbar im Rewards-Shop</div></div>
         </div>
         <div style="margin-top:14px;padding:10px 12px;background:var(--bg-secondary);border-radius:8px;font-size:13px;color:var(--text-muted);display:flex;gap:8px;align-items:flex-start;">
@@ -122,7 +125,7 @@ async function PageMemberReferral(_, el) {
     <div class="card"><div class="card-body">
         <h3 class="mb-3">Letzte Einladungen</h3>
         <div class="table-wrap"><table>
-            <thead><tr><th>Datum</th><th>Eingeladener</th><th style="text-align:right;">Punkte</th><th>Status</th></tr></thead>
+            <thead><tr><th>Datum</th><th>Eingeladene</th><th style="text-align:right;">Punkte</th><th>Status</th></tr></thead>
             <tbody>${data.recent_rewards.map(r => `<tr>
                 <td class="text-sm">${H.formatDate(r.created_at)}</td>
                 <td>${H.esc(r.referred_name || 'Unbekannt')}</td>
