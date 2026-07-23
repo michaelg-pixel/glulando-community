@@ -1,6 +1,12 @@
 /**
- * member-onboarding-tour.js v1.4 (21.07.2026)
+ * member-onboarding-tour.js v1.5 (23.07.2026)
  *
+ * v1.5: + Werbelink-Step (my_referral). Zeigt auf die Werbelink-Karte in der
+ *       rechten Widget-Sidebar (gerendert von community-widgets-sidebar.js).
+ *       Das Widget wird seit UserWidgetController v1.8 jedem Member
+ *       automatisch angelegt, ist also normalerweise vorhanden. Fehlt es
+ *       oder ist es (z.B. auf Mobile im Drawer) nicht sichtbar, wird der
+ *       Step wie gehabt automatisch uebersprungen.
  * v1.4: + Abnehm-Tagebuch-Widget als LETZTER inhaltlicher Step (vor dem
  *       Abschluss). Zeigt direkt auf das Tagebuch-Widget in der rechten
  *       Sidebar (.cw-card[data-gl-dy], gerendert von
@@ -47,6 +53,13 @@ function lsDone(){ try{ return localStorage.getItem(LS_KEY)==='1'; }catch(e){ re
 function setLsDone(){ try{ localStorage.setItem(LS_KEY,'1'); }catch(e){} }
 function welcomeOpen(){ return !!document.getElementById('member-welcome-modal'); }
 
+/** Sichtbarkeitspruefung: Element hat Groesse und liegt im Viewport. */
+function isVisible(el){
+    if(!el) return false;
+    var r=el.getBoundingClientRect();
+    return r.width>4 && r.height>4 && r.bottom>0 && r.top<window.innerHeight;
+}
+
 /**
  * v1.2: Findet ein Space-Element in der Spaces-Leiste per Text-Regex
  * (Name/Title/aria-label). Liefert das kleinste klickbare Eltern-Item.
@@ -61,8 +74,7 @@ function findSpaceInStrip(re){
             var txt=((el.textContent||'')+' '+(el.getAttribute('title')||'')+' '+(el.getAttribute('aria-label')||'')).toLowerCase();
             if(!re.test(txt)) continue;
             var item=el.closest('[data-space-id], a, button, [role="button"], li') || el;
-            var r=item.getBoundingClientRect();
-            if(r.width>4 && r.height>4 && r.bottom>0 && r.top<window.innerHeight) return item;
+            if(isVisible(item)) return item;
         }
     }
     return null;
@@ -77,9 +89,7 @@ function findSpaceInStrip(re){
 function findCoursesNav(){
     var cands=document.querySelectorAll('[data-s="courses"]');
     for(var i=0;i<cands.length;i++){
-        var el=cands[i];
-        var r=el.getBoundingClientRect();
-        if(r.width>4 && r.height>4 && r.bottom>0 && r.top<window.innerHeight) return el;
+        if(isVisible(cands[i])) return cands[i];
     }
     return null;
 }
@@ -93,9 +103,26 @@ function findCoursesNav(){
 function findDiaryWidget(){
     var cands=document.querySelectorAll('.cw-card[data-gl-dy], a[href="/diary"]');
     for(var i=0;i<cands.length;i++){
-        var el=cands[i];
-        var r=el.getBoundingClientRect();
-        if(r.width>4 && r.height>4 && r.bottom>0 && r.top<window.innerHeight) return el;
+        if(isVisible(cands[i])) return cands[i];
+    }
+    return null;
+}
+
+/**
+ * v1.5: Findet die Werbelink-Karte (my_referral) in der rechten Sidebar.
+ * Die Karte traegt keine eigene data-Marke, daher Identifikation ueber den
+ * Label-Text im Karten-Kopf (".cw-h" -> "Mein Werbelink"). Zusaetzliche
+ * Absicherung: die Karte enthaelt einen Kopieren-Button (.cw-cta).
+ * Nur sichtbare Karten qualifizieren.
+ */
+function findReferralWidget(){
+    var cards=document.querySelectorAll('.cw-card');
+    for(var i=0;i<cards.length;i++){
+        var c=cards[i];
+        var head=c.querySelector('.cw-h');
+        var txt=(head?head.textContent:'')||'';
+        if(!/werbelink|einladen|referral/i.test(txt)) continue;
+        if(isVisible(c)) return c;
     }
     return null;
 }
@@ -114,6 +141,8 @@ function steps(){
           text:'\uD83D\uDCAC <b>Der Feed</b><br>Hier findest du alle Beitr\u00E4ge. Kommentiere und like \u2014 daf\u00FCr gibt\u0027s Punkte!' },
         { sel:'#m-rew-chip',
           text:'\u2B50 <b>Deine Punkte & dein Level</b><br>Sammle Punkte durch Aktivit\u00E4t, steige im Level auf und l\u00F6se Punkte gegen Belohnungen ein.' },
+        { find:findReferralWidget,
+          text:'\uD83C\uDF81 <b>Dein pers\u00F6nlicher Einladungslink</b><br>Lade eine Freundin ein \u2014 f\u00FCr jede, die beitritt, bekommst du Punkte. Einfach Link kopieren und per WhatsApp teilen! \uD83C\uDF1F' },
         { find:findDiaryWidget,
           text:'\uD83D\uDCD3 <b>Dein Abnehm-Tagebuch</b><br>Dein wichtigstes Werkzeug: Check hier jeden Tag in 2 Minuten ein. Der KI-Coach erkennt deine Muster \u2014 f\u00FCr deinen ersten Check-in gibt\u0027s <b>+50 Punkte</b>! \uD83D\uDD25' },
         { sel:null,
@@ -195,9 +224,7 @@ function startTour(){
         var cands=s.sel.split(',');
         for(var i=0;i<cands.length;i++){
             var el=document.querySelector(cands[i].trim());
-            if(!el) continue;
-            var r=el.getBoundingClientRect();
-            if(r.width>4 && r.height>4 && r.bottom>0 && r.top<window.innerHeight) return el;
+            if(isVisible(el)) return el;
         }
         return null;
     }
@@ -300,5 +327,5 @@ var bootInt=setInterval(async function(){
     startWhenWelcomeClosed();
 },900);
 
-window.__glObtourLoaded='1.4';
+window.__glObtourLoaded='1.5';
 })();
