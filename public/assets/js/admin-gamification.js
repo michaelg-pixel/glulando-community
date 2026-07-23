@@ -1,5 +1,17 @@
 /**
- * glulando SPA — Admin Gamification v2.2
+ * glulando SPA — Admin Gamification v2.3
+ * v2.3: FIX Fortschrittsbalken + Max-Level-Anzeige (Member /rewards).
+ *       1) Der Balken rechnete balance / next_level_at. Falsch: wer gerade
+ *          Level 3 erreicht hatte (5.000 P, naechste Stufe 15.000) sah 33%
+ *          statt 0% — er sprang beim Level-Up nie auf null zurueck. Jetzt
+ *          kommt der fertig berechnete Wert aus dem Backend
+ *          (profile.level_progress, GamificationService v1.7), das den
+ *          Fortschritt INNERHALB der Stufe rechnet. Fallback im Frontend
+ *          rechnet identisch, falls ein alter Backend-Stand laeuft.
+ *       2) Max-Level (Lv8) wird sauber dargestellt: voller Balken +
+ *          Hinweis statt 0%-Balken mit "noch 0 Punkte".
+ *       3) Neu: Level-Leiter zeigt alle Stufen mit Schwellen — Mitglieder
+ *          sehen, was noch kommt, statt nur die naechste Stufe.
  * v2.2: FIX Empty-State Rewards: icon('plus') -> Emoji + Buttons mit auto-width
  *       (icon-SVG ohne max-width hatte beide Buttons auf 50%-Spalten aufgeblaeht)
  * v2.1: + Rewards-Import-Button (Empty-State + Header) analog "Punkte pro Aktion"
@@ -265,6 +277,25 @@ async function PageAdminGamification(_, el) {
 // ═══════════════════════════════════════════════════
 // MEMBER: /rewards — Punktestand + Earn-Rules-Übersicht
 // ═══════════════════════════════════════════════════
+
+// v2.3: Level-Leiter fuer die Uebersicht. Muss zu GamificationService::LEVELS
+// passen. Wird nur zur ANZEIGE genutzt — die Einstufung selbst macht immer
+// das Backend, damit es keine zwei Wahrheiten gibt.
+const GL_LEVEL_LADDER = [
+    { lv:1, name:'Einsteiger',            min:0 },
+    { lv:2, name:'Content Creator',       min:1000 },
+    { lv:3, name:'Digitaler Unternehmer', min:5000 },
+    { lv:4, name:'Online-Profi',          min:15000 },
+    { lv:5, name:'Business-Veteran',      min:40000 },
+    { lv:6, name:'Mentor',                min:80000 },
+    { lv:7, name:'Legende',               min:150000 },
+    { lv:8, name:'Hall of Fame',          min:300000 },
+];
+
+function glFmtPoints(n) {
+    return (parseInt(n,10)||0).toLocaleString('de-DE');
+}
+
 async function PageMemberGamification(_, el) {
     Layout.setTitle('Punkte');
     el.innerHTML = '<div class="skeleton" style="height:400px"></div>';
@@ -274,15 +305,56 @@ async function PageMemberGamification(_, el) {
         API.get('/gamification/earn-rules').catch(()=>null),
     ]);
 
-    const balance = profile?.balance ?? 0;
-    const level = profile?.level ?? 1;
+    const balance   = profile?.balance ?? 0;
+    const level     = profile?.level ?? 1;
     const levelName = profile?.level_name || 'Einsteiger';
-    const nextAt = profile?.next_level_at || 0;
-    const streak = profile?.streak_days || 0;
-    const rules = earn?.rules || [];
+    const streak    = profile?.streak_days || 0;
+    const rules     = earn?.rules || [];
 
-    const progress = nextAt > balance ? Math.min(100, Math.round((balance / nextAt) * 100)) : 100;
-    const toNext = Math.max(0, nextAt - balance);
+    const maxLevel = profile?.max_level ?? GL_LEVEL_LADDER[GL_LEVEL_LADDER.length-1].lv;
+    // is_max_level kann false sein -> nicht mit ?? pruefen, sondern explizit
+    const isMax = (profile && typeof profile.is_max_level === 'boolean')
+        ? profile.is_max_level
+        : (level >= maxLevel);
+
+    const nextAt   = profile?.next_level_at ?? null;
+    const nextName = profile?.next_level_name || null;
+
+    // v2.3: Fortschritt kommt fertig aus dem Backend (v1.7). Fallback rechnet
+    // identisch — INNERHALB der Stufe, nicht balance/nextAt (alter Fehler).
+    let progress, toNext;
+    if (typeof profile?.level_progress === 'number') {
+        progress = Math.min(100, Math.max(0, profile.level_progress));
+        toNext   = profile?.points_to_next ?? 0;
+    } else if (isMax || !nextAt) {
+        progress = 100; toNext = 0;
+    } else {
+        const levelMin = profile?.level_min_at
+            ?? (GL_LEVEL_LADDER.find(l => l.lv === level)?.min ?? 0);
+        const span = Math.max(1, nextAt - levelMin);
+        const done = Math.max(0, balance - levelMin);
+        progress = Math.min(100, Math.max(0, Math.round(done / span * 100)));
+        toNext   = Math.max(0, nextAt - balance);
+    }
+
+    const ladderRows = GL_LEVEL_LADDER.map(l => {
+        const done    = level > l.lv;
+        const current = level === l.lv;
+        const bg   = current ? 'rgba(0,168,132,.08)' : 'transparent';
+        const mark = done ? '✅' : (current ? '📍' : '🔒');
+        const col  = current ? 'var(--success)' : (done ? 'var(--text)' : 'var(--text-muted)');
+        return `<div class="flex items-center" style="padding:10px 14px;gap:10px;background:${bg};${l.lv<GL_LEVEL_LADDER.length?'border-bottom:1px solid var(--border);':''}">
+            <div style="font-size:15px;flex-shrink:0;width:22px;text-align:center;">${mark}</div>
+            <div style="flex:1;min-width:0;">
+                <div style="font-size:13px;font-weight:${current?'800':'600'};color:${col};">
+                    Lv ${l.lv} · ${H.esc(l.name)}${current?' <span style="font-size:11px;font-weight:700;">(du)</span>':''}
+                </div>
+            </div>
+            <div class="text-xs" style="flex-shrink:0;color:${col};font-weight:700;">
+                ${l.min === 0 ? 'Start' : 'ab ' + glFmtPoints(l.min)}
+            </div>
+        </div>`;
+    }).join('');
 
     el.innerHTML = `
     <div style="max-width:680px;margin:0 auto;padding:0 12px;">
@@ -290,15 +362,34 @@ async function PageMemberGamification(_, el) {
 
         <div class="card mb-4" style="text-align:center;padding:32px 20px;background:linear-gradient(135deg,#00a884,#22d3ee);color:#fff;border:none;">
             <div style="font-size:13px;opacity:.9;letter-spacing:.5px;text-transform:uppercase;">Punktestand</div>
-            <div style="font-size:56px;font-weight:800;line-height:1;margin:8px 0;">${balance}</div>
-            <div style="font-size:14px;opacity:.95;margin-bottom:14px;">Level ${level} · ${H.esc(levelName)}${streak>0?` · 🔥 ${streak} Tage`:''}</div>
-            ${toNext>0 ? `
-                <div style="background:rgba(255,255,255,.25);border-radius:8px;height:8px;overflow:hidden;margin:0 auto;max-width:280px;">
-                    <div style="background:#fff;height:100%;width:${progress}%;transition:width .4s;"></div>
+            <div style="font-size:56px;font-weight:800;line-height:1;margin:8px 0;">${glFmtPoints(balance)}</div>
+            <div style="font-size:14px;opacity:.95;margin-bottom:14px;">
+                Level ${level} · ${H.esc(levelName)}${streak>0?` · 🔥 ${streak} Tage`:''}
+            </div>
+
+            <div style="background:rgba(255,255,255,.25);border-radius:8px;height:8px;overflow:hidden;margin:0 auto;max-width:280px;">
+                <div style="background:#fff;height:100%;width:${progress}%;transition:width .4s;"></div>
+            </div>
+
+            ${isMax ? `
+                <div style="font-size:12px;opacity:.95;margin-top:8px;">
+                    👑 Höchstes Level erreicht — Hall of Fame
                 </div>
-                <div style="font-size:12px;opacity:.9;margin-top:8px;">Noch ${toNext} Punkte bis Level ${level+1}</div>
-            ` : '<div style="font-size:12px;opacity:.9;">Höchstes Level erreicht 🎉</div>'}
+            ` : `
+                <div style="font-size:12px;opacity:.9;margin-top:8px;">
+                    Noch ${glFmtPoints(toNext)} Punkte bis Level ${level+1}${nextName?' · '+H.esc(nextName):''}
+                </div>
+                <div style="font-size:11px;opacity:.75;margin-top:3px;">${progress}% geschafft</div>
+            `}
         </div>
+
+        <div class="card mb-4"><div class="card-body" style="padding:0;">
+            <div style="padding:14px 16px;border-bottom:1px solid var(--border);">
+                <h3 style="margin:0 0 4px 0;font-size:16px;">🏆 Deine Stufen</h3>
+                <p class="text-sm text-muted" style="margin:0;">Jede Stufe braucht mehr Einsatz als die vorherige.</p>
+            </div>
+            ${ladderRows}
+        </div></div>
 
         <div class="card mb-3"><div class="card-body" style="padding:14px 16px;">
             <h3 style="margin:0 0 4px 0;font-size:16px;">🎯 So bekommst du Punkte</h3>
