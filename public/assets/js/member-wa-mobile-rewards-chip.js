@@ -1,5 +1,15 @@
 /**
- * member-wa-mobile-rewards-chip.js v2.5
+ * member-wa-mobile-rewards-chip.js v2.6
+ * v2.6 (2026-07-23): LEVEL-LEITER im Sheet. Mitglieder sahen bisher nur ihr
+ *      aktuelles Level als Badge — was es noch zu erreichen gibt, war
+ *      unsichtbar. Das ist der einzige Weg, auf dem Mitglieder ihre Punkte
+ *      sehen (die /rewards-Seite wird von member-wa-nav-cleanup.js aus der
+ *      Navigation entfernt), also gehoert die Uebersicht hierher.
+ *      Neu: Fortschrittsbalken zur naechsten Stufe + aufklappbare Liste aller
+ *      8 Stufen (erreicht / aktuell / gesperrt). Daten kommen aus
+ *      /gamification/rewards (GamificationController v2.3) — kein
+ *      zusaetzlicher Request. Fehlt der levels-Block (alter Backend-Stand),
+ *      wird der ganze Abschnitt weggelassen; das Sheet funktioniert wie zuvor.
  * v2.5 (2026-07-21): Level-Abzeichen sichtbar. Der Chip zeigt jetzt neben den
  *      Punkten das aktuelle Level ("Lvl N") als kleines Badge — vorher war das
  *      Level nur im aufklappbaren my_points-Widget sichtbar. balance() liefert
@@ -31,6 +41,11 @@ function escHtml(s){
     return String(s||'').replace(/[&<>"']/g, function(c){
         return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
     });
+}
+
+// v2.6: Tausendertrennung — bei Schwellen wie 300000 sonst unlesbar
+function fmtPts(n){
+    return (parseInt(n,10)||0).toLocaleString('de-DE');
 }
 
 function injectCSS(){
@@ -77,6 +92,39 @@ function injectCSS(){
         '.m-rew-sheet-x{background:none;border:none;font-size:24px;cursor:pointer;color:#667781;',
         'line-height:1;padding:0;width:32px;height:32px}',
         '.m-rew-sheet-body{padding:8px 0 20px}',
+        // ── v2.6: Level-Fortschritt + Leiter ──────────────────
+        '.m-rew-lvlbox{margin:12px 16px;padding:14px;border-radius:12px;',
+        'background:linear-gradient(135deg,#00a884,#22d3ee);color:#fff;',
+        'box-shadow:0 2px 6px rgba(0,168,132,.28)}',
+        '.m-rew-lvlbox-top{display:flex;align-items:baseline;justify-content:space-between;gap:8px;',
+        'margin-bottom:8px;flex-wrap:wrap}',
+        '.m-rew-lvlbox-now{font-size:14px;font-weight:700;line-height:1.3}',
+        '.m-rew-lvlbox-pct{font-size:12px;opacity:.9;font-weight:700}',
+        '.m-rew-lvlbar{background:rgba(255,255,255,.25);border-radius:6px;height:7px;overflow:hidden}',
+        '.m-rew-lvlbar-fill{background:#fff;height:100%;width:0;transition:width .5s ease}',
+        '.m-rew-lvlbox-next{font-size:12px;opacity:.95;margin-top:7px;line-height:1.4}',
+        '.m-rew-lvltoggle{margin:0 16px 12px;padding:10px 14px;border-radius:12px;',
+        'background:#f7f8fa;display:flex;align-items:center;gap:10px;cursor:pointer;',
+        'user-select:none;border:1px solid #eaecef}',
+        '.m-rew-lvltoggle-txt{flex:1;font-size:13px;font-weight:600;color:#1f2937}',
+        '.m-rew-lvltoggle-chev{font-size:13px;color:#667781;transition:transform .25s ease}',
+        '.m-rew-lvltoggle.m-rew-lvl-open .m-rew-lvltoggle-chev{transform:rotate(180deg)}',
+        '.m-rew-lvllist{margin:0 16px 12px;background:#f7f8fa;border-radius:12px;',
+        'max-height:0;overflow:hidden;transition:max-height .35s ease}',
+        '.m-rew-lvllist.m-rew-lvl-show{max-height:900px}',
+        '.m-rew-lvlrow{display:flex;align-items:center;gap:10px;padding:9px 14px;',
+        'border-bottom:1px solid #eaecef}',
+        '.m-rew-lvlrow:last-child{border-bottom:none}',
+        '.m-rew-lvlrow.is-current{background:rgba(0,168,132,.08)}',
+        '.m-rew-lvlrow-mark{font-size:14px;width:20px;text-align:center;flex-shrink:0}',
+        '.m-rew-lvlrow-name{flex:1;min-width:0;font-size:13px;line-height:1.3}',
+        '.m-rew-lvlrow.is-current .m-rew-lvlrow-name{font-weight:800;color:#00a884}',
+        '.m-rew-lvlrow.is-done .m-rew-lvlrow-name{color:#1f2937;font-weight:600}',
+        '.m-rew-lvlrow.is-locked .m-rew-lvlrow-name{color:#9ca3af}',
+        '.m-rew-lvlrow-min{font-size:11px;font-weight:700;flex-shrink:0;color:#667781}',
+        '.m-rew-lvlrow.is-current .m-rew-lvlrow-min{color:#00a884}',
+        '.m-rew-lvlrow.is-locked .m-rew-lvlrow-min{color:#9ca3af}',
+        // ── bestehend ─────────────────────────────────────────
         '.m-rew-earn{margin:12px 16px;padding:12px 14px;border-radius:12px;',
         'background:linear-gradient(135deg,#10B981,#06B6D4);color:#fff;cursor:pointer;',
         'display:flex;align-items:center;gap:10px;box-shadow:0 2px 6px rgba(16,185,129,.3);',
@@ -185,13 +233,40 @@ async function openSheet(){
     var balance = (rd && typeof rd.balance === 'number') ? rd.balance : 0;
     var rewards = (rd && rd.rewards) || [];
     var earnRules = (ed && (ed.rules || ed.earn_rules || ed.items)) || [];
+    var levels = (rd && rd.levels) || null;   // v2.6
 
-    document.getElementById('m-rew-bal-big').textContent = '\u2B50 ' + balance;
+    document.getElementById('m-rew-bal-big').textContent = '\u2B50 ' + fmtPts(balance);
+
+    // v2.6: Header-Badge nachziehen, falls balance() noch nicht gepollt hat
+    if(levels && levels.level){
+        lastLevel = levels.level;
+        if(levels.level_name) lastLevelName = levels.level_name;
+        var lb = document.getElementById('m-rew-lvl-big');
+        if(lb) lb.textContent = 'Lvl ' + lastLevel + ' \u00B7 ' + lastLevelName;
+        applyLevelBadge();
+    }
 
     var body = document.getElementById('m-rew-sheet-body');
     body.innerHTML =
+        renderLevelSection(levels) +
         renderEarnSection(earnRules) +
         renderRewardsSection(rewards, balance);
+
+    // v2.6: Balken erst nach dem Einfuegen setzen -> Animation laeuft sichtbar
+    var fill = body.querySelector('.m-rew-lvlbar-fill');
+    if(fill){
+        var pct = parseInt(fill.getAttribute('data-pct'), 10) || 0;
+        setTimeout(function(){ fill.style.width = pct + '%'; }, 60);
+    }
+
+    var lvlToggle = body.querySelector('.m-rew-lvltoggle');
+    var lvlList = body.querySelector('.m-rew-lvllist');
+    if(lvlToggle && lvlList){
+        lvlToggle.addEventListener('click', function(){
+            lvlToggle.classList.toggle('m-rew-lvl-open');
+            lvlList.classList.toggle('m-rew-lvl-show');
+        });
+    }
 
     var earnBanner = body.querySelector('.m-rew-earn');
     var earnList = body.querySelector('.m-rew-earn-list');
@@ -223,6 +298,55 @@ async function openSheet(){
             }
         });
     });
+}
+
+// v2.6: Fortschritt zur naechsten Stufe + aufklappbare Stufen-Leiter.
+// Fehlt der levels-Block (alter Backend-Stand), wird nichts gerendert —
+// das Sheet verhaelt sich dann exakt wie in v2.5.
+function renderLevelSection(lv){
+    if(!lv || !lv.level) return '';
+
+    var pct = Math.max(0, Math.min(100, parseInt(lv.level_progress, 10) || 0));
+    var isMax = lv.is_max_level === true;
+
+    var nextLine = isMax
+        ? '\u{1F451} H\u00F6chste Stufe erreicht'
+        : 'Noch <b>' + fmtPts(lv.points_to_next) + '</b> Punkte bis Lvl ' + (lv.level + 1) +
+          (lv.next_level_name ? ' \u00B7 ' + escHtml(lv.next_level_name) : '');
+
+    var box =
+        '<div class="m-rew-lvlbox">' +
+        '<div class="m-rew-lvlbox-top">' +
+        '<span class="m-rew-lvlbox-now">Lvl ' + lv.level + ' \u00B7 ' + escHtml(lv.level_name || '') + '</span>' +
+        '<span class="m-rew-lvlbox-pct">' + pct + '%</span>' +
+        '</div>' +
+        '<div class="m-rew-lvlbar"><div class="m-rew-lvlbar-fill" data-pct="' + pct + '"></div></div>' +
+        '<div class="m-rew-lvlbox-next">' + nextLine + '</div>' +
+        '</div>';
+
+    var ladder = lv.ladder;
+    if(!ladder || !ladder.length) return box;
+
+    var rows = '';
+    ladder.forEach(function(l){
+        var cls, mark;
+        if(lv.level > l.lv){ cls = 'is-done';    mark = '\u2705'; }
+        else if(lv.level === l.lv){ cls = 'is-current'; mark = '\u{1F4CD}'; }
+        else { cls = 'is-locked';  mark = '\u{1F512}'; }
+        rows +=
+            '<div class="m-rew-lvlrow ' + cls + '">' +
+            '<div class="m-rew-lvlrow-mark">' + mark + '</div>' +
+            '<div class="m-rew-lvlrow-name">Lvl ' + l.lv + ' \u00B7 ' + escHtml(l.name) + '</div>' +
+            '<div class="m-rew-lvlrow-min">' + (l.min === 0 ? 'Start' : fmtPts(l.min)) + '</div>' +
+            '</div>';
+    });
+
+    return box +
+        '<div class="m-rew-lvltoggle">' +
+        '<div class="m-rew-lvltoggle-txt">\u{1F3C6} Alle ' + ladder.length + ' Stufen ansehen</div>' +
+        '<div class="m-rew-lvltoggle-chev">\u25BC</div>' +
+        '</div>' +
+        '<div class="m-rew-lvllist">' + rows + '</div>';
 }
 
 function renderEarnSection(rules){
@@ -280,7 +404,7 @@ function renderRewardsSection(rewards, balance){
         var btnText = cost + ' P einl\u00F6sen';
         if(maxedOut) btnText = 'Ausverkauft';
         else if(alreadyRedeemed && !isRepeatable) btnText = '\u2713 Eingel\u00F6st';
-        else if(!canAfford) btnText = 'Brauchst ' + (cost - balance) + ' P';
+        else if(!canAfford) btnText = 'Brauchst ' + fmtPts(cost - balance) + ' P';
         html +=
             '<div class="m-rew-card">' +
             '<div class="m-rew-card-ico">' + escHtml(rewardIcon(r.reward_type)) + '</div>' +
