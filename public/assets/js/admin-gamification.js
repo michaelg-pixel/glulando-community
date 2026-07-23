@@ -1,5 +1,11 @@
 /**
- * glulando SPA — Admin Gamification v2.3
+ * glulando SPA — Admin Gamification v2.3.1
+ * v2.3.1: FIX Fallback bei API-Ausfall. In v2.3 fiel nextAt auf null, wenn
+ *       das Profil fehlte (API-Fehler) — dann griff der Zweig "!nextAt" und
+ *       setzte progress=100. Ein neuer Nutzer mit 0 Punkten sah einen
+ *       VOLLEN Balken. Jetzt wird nextAt aus GL_LEVEL_LADDER abgeleitet,
+ *       wenn das Backend nichts liefert. Nur bei echtem Max-Level ist
+ *       nextAt null.
  * v2.3: FIX Fortschrittsbalken + Max-Level-Anzeige (Member /rewards).
  *       1) Der Balken rechnete balance / next_level_at. Falsch: wer gerade
  *          Level 3 erreicht hatte (5.000 P, naechste Stufe 15.000) sah 33%
@@ -317,8 +323,14 @@ async function PageMemberGamification(_, el) {
         ? profile.is_max_level
         : (level >= maxLevel);
 
-    const nextAt   = profile?.next_level_at ?? null;
-    const nextName = profile?.next_level_name || null;
+    // v2.3.1: Faellt das Backend aus, MUSS nextAt aus der Leiter kommen.
+    // Sonst greift unten der Zweig "!nextAt" und setzt progress=100 —
+    // ein neuer Nutzer saehe bei 0 Punkten einen vollen Balken.
+    const ladderNext = GL_LEVEL_LADDER.find(l => l.lv === level + 1)?.min ?? null;
+    const nextAt   = profile?.next_level_at ?? (isMax ? null : ladderNext);
+    const nextName = profile?.next_level_name
+        || GL_LEVEL_LADDER.find(l => l.lv === level + 1)?.name
+        || null;
 
     // v2.3: Fortschritt kommt fertig aus dem Backend (v1.7). Fallback rechnet
     // identisch — INNERHALB der Stufe, nicht balance/nextAt (alter Fehler).
