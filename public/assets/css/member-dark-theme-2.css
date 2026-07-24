@@ -1,10 +1,11 @@
 /**
- * member-dark-theme-2.css v1.2
- * v1.2: + Kurs-Space (.cs-card/.cs-bundle/.cs-tab) dark-faehig.
- *       Die Cards kommen aus member-wa-space-course-type.js mit
- *       INLINE-Styles (background:#fff etc.) -> Stylesheet-!important
- *       schlaegt Inline. Graue Subtexte + Tabs via [style*=]-Selektoren,
- *       damit aktive Tabs (Inline #00a884) unberuehrt bleiben.
+ * member-dark-theme-2.css v1.3
+ * v1.3: + Rezept-Ausgabe des Kuehlschrank-Checks (.gl-fsr-*, eigenes Modul
+ *       member-fridge-recipes.js). Accordion-Karten, Zutaten-Chips,
+ *       Zubereitungsschritte, "fehlt dir noch"-Hinweis + das
+ *       Ernaehrungsform-Select (hartes background:#fff -> brauchte
+ *       !important, deshalb blieb es vorher hell).
+ * v1.2: + Kurs-Space (.cs-card/.cs-bundle/.cs-tab).
  * v1.1: + Lesbarkeit Kanal-Untertitel + Kuehlschrank-Check (.fs-*).
  * v1.0: Widget-Sidebar (.cw-*) + Spaces-Strip (.wa-strip-*/.wa-sdesk-*).
  * Aktiv nur bei body.dark.
@@ -193,6 +194,56 @@ body.dark .fs-wrap input[type="text"]{
   background:var(--wad-panel-2);
   color:var(--wad-text);
   border-color:var(--wad-bdr);
+}
+
+/* ══ REZEPT-AUSGABE (.gl-fsr-*) ═══════════════════════
+   member-fridge-recipes.js — eigenes Modul mit eigenem <style>-Block,
+   der spaeter im Head landet. Daher body.dark-Prefix + !important dort,
+   wo die Quelle harte Hex-Werte setzt. */
+
+/* Ernaehrungsform-Select: Quelle hat hartes background:#fff */
+body.dark .gl-fsr-diet label{color:var(--wad-text)}
+body.dark .gl-fsr-diet select{
+  background:var(--wad-panel-2)!important;
+  border-color:var(--wad-bdr)!important;
+  color:var(--wad-text)!important;
+}
+body.dark .gl-fsr-diet-hint{color:#a8b8bf}
+
+/* Ueberschrift + Untertitel */
+body.dark .gl-fsr-h{color:var(--wad-text)}
+body.dark .gl-fsr-sub{color:#a8b8bf}
+
+/* Rezept-Karten (Accordion) */
+body.dark .gl-fsr-card{
+  background:var(--wad-panel-2)!important;
+  border-color:var(--wad-bdr)!important;
+}
+body.dark .gl-fsr-tog:active{background:var(--wad-hover)}
+body.dark .gl-fsr-meal{color:#4ade80}
+body.dark .gl-fsr-t{color:var(--wad-text)}
+body.dark .gl-fsr-dur{color:#a8b8bf}
+body.dark .gl-fsr-arr{color:#a8b8bf}
+
+/* Aufgeklappter Bereich */
+body.dark .gl-fsr-panel{border-top-color:var(--wad-bdr)!important}
+body.dark .gl-fsr-lbl{color:#a8b8bf}
+
+/* Zutaten-Chips: helles Gruen -> dunkles Gruen */
+body.dark .gl-fsr-ing span{
+  background:rgba(16,185,129,.12)!important;
+  border-color:rgba(16,185,129,.3)!important;
+  color:#6ee7b7!important;
+}
+
+/* Zubereitungsschritte */
+body.dark .gl-fsr-step{color:#c3cfd5}
+
+/* "Dafuer fehlt dir noch": helles Gelb -> dunkles Bernstein */
+body.dark .gl-fsr-miss{
+  background:rgba(234,179,8,.1)!important;
+  border-color:rgba(234,179,8,.35)!important;
+  color:#fcd34d!important;
 }
 
 /* ══ KURS-SPACE (.cs-*) ═══════════════════════════════
