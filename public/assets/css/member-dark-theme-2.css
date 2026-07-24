@@ -1,14 +1,22 @@
 /**
- * member-dark-theme-2.css v1.0
+ * member-dark-theme-2.css v1.1
+ * v1.1: + Lesbarkeit Kanal-Untertitel (.wa-it-msg Opacity-Fix)
+ *       + Kuehlschrank-Check (.fs-*) dark-faehig: setzt die vom Tool
+ *         genutzten CSS-Variablen (--card-bg, --text, --text-muted,
+ *         --border) unter body.dark + Overrides fuer hardcoded Farben.
+ * v1.0: Widget-Sidebar (.cw-*) + Spaces-Strip (.wa-strip-*/.wa-sdesk-*).
  * Ergaenzung zu member-dark-theme.css — deckt die JS-injizierten
- * Style-Bloecke ab, die NACH den <link>-Tags im <head> landen:
- *   - #cw-css        (community-widgets-sidebar.js) .cw-*
- *   - #wa-strip-css  (member-wa-spaces-strip.js)    .wa-strip-* / .wa-sdesk-*
- * Da diese Bloecke spaeter im Head stehen, gewinnen sie bei gleicher
- * Spezifitaet. Deshalb hier durchgaengig body.dark-Prefix (hoehere
- * Spezifitaet) + !important dort, wo die Quelle Inline-Gradients setzt.
+ * Style-Bloecke ab, die NACH den <link>-Tags im <head> landen.
  * Aktiv nur bei body.dark.
  */
+
+/* ══ LESBARKEIT: Kanal-/Listen-Untertitel ═════════════
+   wa-desktop.css setzt .wa-it-msg{opacity:.55} — kombiniert mit
+   muted-Farbe im Dark zu dunkel. Opacity neutralisieren, Farbe heller. */
+body.dark .wa-it-msg{opacity:1!important;color:#a8b8bf}
+body.dark .wa-it-time{opacity:1!important}
+body.dark .wa-com-members{opacity:1!important}
+body.dark .wa-ct-head-sub{opacity:1!important;color:#a8b8bf}
 
 /* ══ WIDGET-SIDEBAR (rechte Spalte + Drawer) ══════════ */
 body.dark #cw-dash-col{
@@ -139,4 +147,50 @@ body.dark .cw-input::placeholder{color:var(--wad-muted)}
   body.dark .wa-sdesk-arr-l{
     background:linear-gradient(to right,var(--wad-panel-2) 55%,rgba(32,44,51,0))!important;
   }
+}
+
+/* ══ KUEHLSCHRANK-CHECK (.fs-*) ═══════════════════════
+   member-fridge-scan.js nutzt CSS-Variablen mit hellen Fallbacks:
+   var(--card-bg,#fff), var(--text,#1e293b), var(--text-muted,#64748b),
+   var(--border,#e5e7eb). Unter body.dark hier definieren -> Kamera-Box,
+   Ampel-Karten und Texte werden automatisch dunkel. Rest: Overrides. */
+body.dark{
+  --card-bg:    var(--wad-panel-2);
+  --text:       var(--wad-text);
+  --text-muted: #a8b8bf;
+  --border:     var(--wad-bdr);
+}
+/* Kamera-Box: dashed-Border + Active-State hardcoded */
+body.dark .fs-cam{border-color:var(--wad-bdr)}
+body.dark .fs-cam:active{background:var(--wad-hover)}
+/* Ampel-Karten: Grund-Text hardcoded #475569 */
+body.dark .fs-grund{color:#a8b8bf}
+/* Alternativen-Box: helles Blau -> dunkles Blau */
+body.dark .fs-alt{background:rgba(56,189,248,.12);color:#7dd3fc}
+/* Fazit: heller Gruen-Gradient -> dunkles Gruen */
+body.dark .fs-fazit{
+  background:rgba(16,185,129,.1);
+  border-color:rgba(16,185,129,.35);
+  color:#6ee7b7;
+}
+/* Quota-Badges: helle Pastelle -> dunkle Varianten */
+body.dark .fs-quota{background:rgba(34,197,94,.12);border-color:rgba(34,197,94,.35);color:#4ade80}
+body.dark .fs-quota.fs-quota-off{background:rgba(239,68,68,.12);border-color:rgba(239,68,68,.35);color:#f87171}
+body.dark .fs-quota.fs-quota-pro{background:rgba(234,179,8,.12);border-color:rgba(234,179,8,.35);color:#facc15}
+/* Ghost-Button + Fehler + Erfolg */
+body.dark .fs-btn-ghost{color:var(--wad-text);border-color:var(--wad-bdr)}
+body.dark .fs-err{background:rgba(239,68,68,.12);border-color:rgba(239,68,68,.35);color:#f87171}
+body.dark .fs-done{background:rgba(16,185,129,.08);border-color:rgba(16,185,129,.3)}
+body.dark .fs-done h3{color:#6ee7b7}
+body.dark .fs-done p{color:#a7f3d0}
+/* Ampel-Tags: dunkle Toene aufhellen */
+body.dark .fs-g .fs-tag{color:#4ade80}
+body.dark .fs-y .fs-tag{color:#facc15}
+body.dark .fs-r .fs-tag{color:#f87171}
+/* Select-Feld der Ernaehrungsform (Tool-Wrapper, natives select) */
+body.dark .fs-wrap select,
+body.dark .fs-wrap input[type="text"]{
+  background:var(--wad-panel-2);
+  color:var(--wad-text);
+  border-color:var(--wad-bdr);
 }
