@@ -1,0 +1,199 @@
+/**
+ * member-dark-theme-3.css v1.0
+ * Teil 3 des Member-Dark-Modes. Deckt zwei weitere JS-injizierte
+ * Style-Bloecke ab:
+ *   - #gl-dy-styles      (member-diary.js)                 .gl-dy-*
+ *   - #gl-ref-status-css (member-referral-status-patch.js) .gl-ref-*
+ * Beide landen per <style> spaeter im Head als die <link>-Tags, daher
+ * durchgaengig body.dark-Prefix (hoehere Spezifitaet) + !important, wo
+ * die Quelle Inline-Styles setzt.
+ * Aktiv nur bei body.dark.
+ */
+
+/* ══ ERFOLGS-TAGEBUCH (.gl-dy-*) ══════════════════════ */
+
+/* Kopf + Streak-Pille */
+body.dark .gl-dy-head p{color:#a8b8bf}
+body.dark .gl-dy-streak{
+  background:rgba(249,115,22,.12);
+  border-color:rgba(249,115,22,.35);
+  color:#fdba74;
+}
+/* "Starte heute deine Serie" — Quelle setzt Inline-Styles */
+body.dark .gl-dy-streak[style]{
+  background:var(--wad-panel-2)!important;
+  border-color:var(--wad-bdr)!important;
+  color:#a8b8bf!important;
+}
+
+/* Tabs (Check-in / Verlauf / Rueckblick) */
+body.dark .gl-dy-tab{
+  background:var(--wad-panel-2);
+  border-color:var(--wad-bdr);
+  color:#a8b8bf;
+}
+body.dark .gl-dy-tab.on{
+  background:var(--wad-accent);
+  border-color:var(--wad-accent);
+  color:#fff;
+}
+
+/* Karten */
+body.dark .gl-dy-card{
+  background:var(--wad-panel-2);
+  border-color:var(--wad-bdr);
+  color:var(--wad-text);
+}
+/* Ziel-Karte: heller Gruen-Gradient -> dezentes Dunkelgruen */
+body.dark .gl-dy-goal{
+  background:rgba(16,185,129,.08)!important;
+  border-color:rgba(16,185,129,.3)!important;
+}
+body.dark .gl-dy-goal-txt{color:#6ee7b7}
+body.dark .gl-dy-goal-edit{color:#a8b8bf}
+body.dark .gl-dy-goal-pct{color:#5eead4}
+
+/* Labels + Hints */
+body.dark .gl-dy-lbl{color:var(--wad-text)}
+body.dark .gl-dy-hint{color:#94a3b8}
+
+/* Eingabefelder + Textareas */
+body.dark .gl-dy-in{
+  background:var(--wad-panel)!important;
+  border-color:var(--wad-bdr)!important;
+  color:var(--wad-text)!important;
+}
+body.dark .gl-dy-in::placeholder{color:#8696a0}
+body.dark .gl-dy-in:focus{border-color:var(--wad-accent)!important}
+/* NSV-Feld: helles Gelb -> dunkles Bernstein */
+body.dark .gl-dy-nsv{
+  background:rgba(234,179,8,.08)!important;
+  border-color:rgba(234,179,8,.3)!important;
+}
+
+/* Slider-Track + Randbeschriftungen (Inline color:#94a3b8) */
+body.dark .gl-dy-bar{background:var(--wad-hover)}
+body.dark .gl-dy-slider-row span[style*="#94a3b8"]{color:#a8b8bf!important}
+body.dark .gl-dy-slider-val{color:#34d399}
+
+/* Buttons */
+body.dark .gl-dy-btn-ghost{
+  background:transparent;
+  color:var(--wad-text);
+  border-color:var(--wad-bdr);
+}
+/* Foto-Upload-Box (dashed) */
+body.dark .gl-dy-photo{
+  border-color:var(--wad-bdr);
+  color:#a8b8bf;
+}
+
+/* KI-Coach-Box + Badge */
+body.dark .gl-dy-ai{
+  background:rgba(16,185,129,.08);
+  border-color:rgba(16,185,129,.3);
+  color:#a7f3d0;
+}
+body.dark .gl-dy-ai-badge{background:rgba(16,185,129,.2);color:#6ee7b7}
+body.dark .gl-dy-done{
+  background:rgba(16,185,129,.08);
+  border-color:rgba(16,185,129,.3);
+  color:#6ee7b7;
+}
+body.dark .gl-dy-next{
+  background:rgba(16,185,129,.08);
+  border-color:rgba(16,185,129,.3);
+  color:#a7f3d0;
+}
+
+/* Verlauf-Eintraege */
+body.dark .gl-dy-entry{border-bottom-color:var(--wad-bdr)}
+body.dark .gl-dy-e-head{color:var(--wad-text)}
+body.dark .gl-dy-e-meta{color:#a8b8bf}
+body.dark .gl-dy-e-txt{color:#a8b8bf}
+body.dark .gl-dy-e-nsv{color:#fbbf24}
+body.dark .gl-dy-empty{color:#a8b8bf}
+/* Sparkline-Min/Max-Labels (Inline color:#94a3b8) */
+body.dark .gl-dy-chart + div[style*="#94a3b8"]{color:#a8b8bf!important}
+/* Wochen-Rueckblick-Text (Inline color:#334155) */
+body.dark .gl-dy-card div[style*="#334155"]{color:var(--wad-text)!important}
+
+/* Teilen-Button */
+body.dark .gl-dy-share{
+  background:rgba(16,185,129,.12);
+  border-color:rgba(16,185,129,.3);
+  color:#6ee7b7;
+}
+body.dark .gl-dy-shared{color:#a8b8bf}
+
+/* Fehler */
+body.dark .gl-dy-err{
+  background:rgba(239,68,68,.12);
+  border-color:rgba(239,68,68,.35);
+  color:#f87171;
+}
+
+/* Gauge (Halbkreis) — Track dunkel, Wert hell */
+body.dark .gl-dy-gauge svg path[stroke="#e2e8f0"]{stroke:#2a3942}
+body.dark .gl-dy-gauge-val{fill:#6ee7b7}
+body.dark .gl-dy-gauge-sub{color:#5eead4}
+body.dark .gl-dy-gauge-done{color:#fbbf24}
+
+/* Feier-Overlay + Urkunde */
+body.dark .gl-dy-cele-card{background:var(--wad-panel-2)}
+body.dark .gl-dy-cele-txt{color:var(--wad-text)}
+body.dark .gl-dy-cert{
+  background:rgba(251,191,36,.1);
+  border-color:rgba(251,191,36,.45);
+}
+body.dark .gl-dy-cert-top{color:#fbbf24}
+body.dark .gl-dy-cert-h{color:#fcd34d}
+body.dark .gl-dy-cert-goal{color:#fde68a}
+body.dark .gl-dy-cert-bonus{background:rgba(251,191,36,.22);color:#fde68a}
+
+/* ══ WERBELINK-WIDGET (.gl-ref-*) ═════════════════════ */
+
+body.dark .gl-ref-status{border-top-color:var(--wad-bdr)}
+body.dark .gl-ref-stat{background:var(--wad-panel)}
+body.dark .gl-ref-stat-l{color:#a8b8bf}
+body.dark .gl-ref-hint{color:#a8b8bf}
+body.dark .gl-ref-hint b{color:var(--wad-text)}
+body.dark .gl-ref-more{
+  background:var(--wad-panel)!important;
+  border-color:var(--wad-bdr)!important;
+  color:var(--wad-text)!important;
+}
+body.dark .gl-ref-more:hover{
+  border-color:var(--wad-accent)!important;
+  color:var(--wad-accent)!important;
+  background:rgba(0,168,132,.08)!important;
+}
+
+/* Detail-Modal */
+body.dark .gl-ref-modal-inner{
+  background:var(--wad-panel)!important;
+  color:var(--wad-text)!important;
+}
+body.dark .gl-ref-modal-head{border-bottom-color:var(--wad-bdr)}
+body.dark .gl-ref-modal-x{color:#a8b8bf}
+body.dark .gl-ref-kpi>div{background:var(--wad-panel-2)}
+body.dark .gl-ref-kpi-l{color:#a8b8bf}
+body.dark .gl-ref-steps{background:var(--wad-panel-2)}
+body.dark .gl-ref-step{color:#a8b8bf}
+body.dark .gl-ref-list-h{color:var(--wad-text)}
+body.dark .gl-ref-item{border-bottom-color:var(--wad-bdr)}
+body.dark .gl-ref-item-n{color:var(--wad-text)}
+body.dark .gl-ref-item-d{color:#a8b8bf}
+body.dark .gl-ref-note{background:var(--wad-panel-2);color:#a8b8bf}
+
+/* Status-Badges: helle Pastelle -> dunkle Varianten */
+body.dark .gl-ref-b-ok{background:rgba(34,197,94,.15);color:#4ade80}
+body.dark .gl-ref-b-wait{background:rgba(234,179,8,.15);color:#facc15}
+body.dark .gl-ref-b-no{background:rgba(148,163,184,.15);color:#a8b8bf}
+
+/* Werbelink-Feld im Widget (readonly input, monospace) */
+body.dark .cw-card input[readonly]{
+  background:var(--wad-panel)!important;
+  border-color:var(--wad-bdr)!important;
+  color:#a8b8bf!important;
+}
