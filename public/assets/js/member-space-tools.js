@@ -1,5 +1,11 @@
 /**
- * member-space-tools.js v2.1
+ * member-space-tools.js v2.2
+ * v2.2: FIX Punkte-Tools. (1) Badge zeigt jetzt "⭐ X Punkte" statt "Gratis",
+ *       wenn ein points_price gesetzt ist (auch ohne is_paid). (2) Klick auf
+ *       eine Karte laeuft nun ueber GET /tools/{id}/access -> bei Sperre
+ *       Paywall (window.GlToolPaywall) statt das Tool direkt (ohne Token) zu
+ *       oeffnen. So greift die Punkte-/DS24-Paywall zuverlaessig, unabhaengig
+ *       vom Capture-Handler.
  * v2.1: Karten-Redesign — Kategorie-basierte Icons statt Einheits-Werkzeug,
  *       bereinigte Titel (entfernt "Erstelle einen/ein ..."-Prompt-Praefix),
  *       Gratis/Premium-Badge (is_paid + price_eur aus /community/tools).
@@ -145,10 +151,17 @@ function renderGrid(tools, col) {
     var desc = esc((t.description || '').substring(0, 66));
     var icon = toolIcon(t);
     var paid = Number(t.is_paid) === 1;
+    var pts = t.points_price ? Number(t.points_price) : 0;
     var price = paid && t.price_eur ? Number(t.price_eur).toFixed(2).replace('.', ',') + '\u20AC' : '';
-    var badge = paid
-      ? '<span style="display:inline-flex;align-items:center;gap:3px;font-size:.66rem;font-weight:700;color:#92400e;background:linear-gradient(135deg,#fde68a,#fcd34d);padding:2px 8px;border-radius:99px">\uD83D\uDD12 ' + (price || 'Premium') + '</span>'
-      : '<span style="font-size:.66rem;font-weight:700;color:#047857;background:#d1fae5;padding:2px 8px;border-radius:99px">Gratis</span>';
+    // v2.2: Badge-Prioritaet: DS24-Preis > Punkte > Gratis.
+    var badge;
+    if (paid) {
+      badge = '<span style="display:inline-flex;align-items:center;gap:3px;font-size:.66rem;font-weight:700;color:#92400e;background:linear-gradient(135deg,#fde68a,#fcd34d);padding:2px 8px;border-radius:99px">\uD83D\uDD12 ' + (price || 'Premium') + '</span>';
+    } else if (pts > 0) {
+      badge = '<span style="display:inline-flex;align-items:center;gap:3px;font-size:.66rem;font-weight:700;color:#6d28d9;background:#ede9fe;padding:2px 8px;border-radius:99px">\u2B50 ' + pts + ' Punkte</span>';
+    } else {
+      badge = '<span style="font-size:.66rem;font-weight:700;color:#047857;background:#d1fae5;padding:2px 8px;border-radius:99px">Gratis</span>';
+    }
     return '<div class="wast-card" data-id="' + t.id + '" style="position:relative;background:#fff;border:1px solid #e5e7eb;border-radius:16px;padding:14px;cursor:pointer;transition:box-shadow .2s,transform .2s,border-color .2s;min-height:132px;display:flex;flex-direction:column;gap:8px">' +
       '<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:6px">' +
       '<div style="width:44px;height:44px;border-radius:12px;background:' + col + '18;display:flex;align-items:center;justify-content:center;font-size:23px;flex-shrink:0">' + icon + '</div>' +
@@ -165,8 +178,27 @@ function renderGrid(tools, col) {
   });
 }
 
+/**
+ * v2.2: Tool-Zugang zentral ueber /access aufloesen. Erlaubt -> Tool im
+ * Overlay mit Token-URL. Gesperrt (is_paid/points_price) -> bestehende
+ * Paywall (window.GlToolPaywall) mit Punkte-/DS24-Button. Fallback (kein
+ * Paywall-Modul): nackte Tool-URL (Server zeigt dann selbst die Paywall).
+ */
 function openToolOverlay(id) {
-  var url = location.origin + '/tool/' + id;
+  API.get('/tools/' + id + '/access').then(function (r) {
+    if (r && r.allowed && r.url) {
+      showFrame(location.origin + r.url);
+    } else if (r && (r.is_paid || r.points_price) && window.GlToolPaywall) {
+      window.GlToolPaywall.openPaywall(id, r);
+    } else {
+      showFrame(location.origin + '/tool/' + id);
+    }
+  }).catch(function () {
+    showFrame(location.origin + '/tool/' + id);
+  });
+}
+
+function showFrame(url) {
   var ov = document.createElement('div');
   ov.id = 'wast-overlay';
   ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:10000;display:flex;flex-direction:column;padding:0';
