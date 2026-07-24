@@ -58,6 +58,9 @@ header('Expires: 0');
     <link rel="stylesheet" href="/assets/css/webinar-landing.css?v=20260413-v168">
     <link rel="stylesheet" href="/assets/css/content-insights.css?v=20260413-v168">
     <link rel="stylesheet" href="/assets/css/sidebar-light-unified.css?v=20260502-v002">
+    <!-- Member Dark Mode: MUSS als letztes CSS laden (ueberschreibt die
+         hardcoded Farben der member-wa-*.css). Aktiv nur bei body.dark. -->
+    <link rel="stylesheet" href="/assets/css/member-dark-theme.css?v=20260724-v001">
     <style>
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
         /* Lite: immer Light-Mode — kein dunkles html/body */
@@ -96,12 +99,29 @@ header('Expires: 0');
         body.sa-active .ba-quick-menu{display:none!important;}
     </style>
     <script>
-    /* Lite: Dark-Mode IMMER deaktivieren — sofort im Head, vor jedem CSS-Render.
-       Verhindert Dark-Mode-Flash bei Push-Notification-Klick oder Fresh-Load. */
+    /* Dark-Mode-Handling im Head, vor jedem CSS-Render.
+       Admin/SuperAdmin: Dark bleibt hart deaktiviert (CSS dort nicht
+       dark-faehig -> dunkle .sidebar 260px + Layout-Bruch).
+       Member-Community: hat seit 24.07.2026 einen eigenen Umschalter
+       (member-dark-toggle.js). Dessen Praeferenz liegt in
+       'gl_member_dark' und wird hier sofort angewandt, damit beim
+       Reload kein heller Blitz entsteht (FOUC). */
     (function(){
-        document.documentElement.classList.remove('dark');
-        document.documentElement.classList.add('light-mode');
-        localStorage.setItem('gl_dark', '0');
+        var isAdmin = location.pathname.indexOf('/admin') === 0
+                   || location.pathname.indexOf('/superadmin') === 0;
+        var memberDark = false;
+        try { memberDark = localStorage.getItem('gl_member_dark') === '1'; } catch(e){}
+
+        if (memberDark && !isAdmin) {
+            document.documentElement.classList.remove('light-mode');
+            document.addEventListener('DOMContentLoaded', function(){
+                document.body.classList.add('dark');
+            });
+        } else {
+            document.documentElement.classList.remove('dark');
+            document.documentElement.classList.add('light-mode');
+        }
+        try { localStorage.setItem('gl_dark', '0'); } catch(e){}
     })();
     </script>
     <script>
