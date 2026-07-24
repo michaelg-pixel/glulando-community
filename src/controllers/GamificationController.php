@@ -1,7 +1,12 @@
 <?php
 /**
- * glulando.de — Gamification Controller v2.3
+ * glulando.de — Gamification Controller v2.4
  *
+ * v2.4: + Tool-Einloesung mit Punkten. reward_type 'tool' schaltet ein
+ *       generated_tool via tool_purchases frei (source-analog course-Block,
+ *       amount_eur 0). + adminToolsList() liefert aktive Tools fuer das
+ *       Reward-Dropdown im Admin. Ein Tool wird pro User nur einmal
+ *       freigeschaltet (nicht repeatable, idempotent).
  * v2.3: rewards() liefert zusaetzlich einen 'levels'-Block (Fortschritt +
  *       Level-Leiter). Grund: Mitglieder erreichen die /rewards-SEITE gar
  *       nicht — member-wa-nav-cleanup.js entfernt den Link aus der
@@ -199,6 +204,42 @@ class GamificationController
                     );
                 }
             }
+
+            // v2.4: Tool per Punkte freischalten. Schreibt tool_purchases
+            // (dieselbe Tabelle, die auch ToolSalesController::myAccess/access
+            // prueft) — amount_eur 0, order_id 'points-{redemptionId}'.
+            // Idempotent via ON DUPLICATE KEY (tool_id+user_id).
+            if ($reward->reward_type === 'tool' && $reward->reward_reference_id) {
+                $toolId = (int)$reward->reward_reference_id;
+                $tool = $this->db->queryOne(
+                    "SELECT id, webapp_id, linked_course_id FROM generated_tools WHERE id = ? AND webapp_id = ?",
+                    [$toolId, $webapp->id]
+                );
+                if ($tool) {
+                    $this->db->execute(
+                        "INSERT INTO tool_purchases (webapp_id, tool_id, user_id, order_id, amount_eur, status)
+                         VALUES (?, ?, ?, ?, 0, 'active')
+                         ON DUPLICATE KEY UPDATE status = 'active', order_id = VALUES(order_id)",
+                        [$webapp->id, $toolId, $user->sub, 'points-' . $redemptionId]
+                    );
+                    // Enthaltenen Kurs (Bundle) mit freischalten — fail-silent.
+                    $courseId = (int)($tool->linked_course_id ?? 0);
+                    if ($courseId > 0) {
+                        $enrolled = $this->db->queryOne(
+                            "SELECT id FROM course_enrollments WHERE user_id = ? AND course_id = ?",
+                            [$user->sub, $courseId]
+                        );
+                        if (!$enrolled) {
+                            $this->db->insert(
+                                "INSERT INTO course_enrollments (user_id, course_id, webapp_id, source, status) VALUES (?, ?, ?, 'points', 'active')",
+                                [$user->sub, $courseId, $webapp->id]
+                            );
+                        }
+                    }
+                    $effect = ['type' => 'tool', 'tool_id' => $toolId, 'message' => 'Tool freigeschaltet! Du findest es jetzt in deinen Tools.'];
+                }
+            }
+
             $this->db->commit();
         } catch (\Throwable $e) {
             $this->db->rollBack();
@@ -286,6 +327,22 @@ class GamificationController
             [$webapp->id]
         );
         Response::success(['rewards' => $rewards]);
+    }
+
+    // ─── ADMIN: Aktive Tools (fuer Reward-Dropdown 'tool') ──
+    // v2.4: liefert die aktiven generated_tools der WebApp, damit der Admin
+    // im Reward-Editor auswaehlen kann, WELCHES Tool per Punkte einloesbar ist.
+    public function adminToolsList(array $params): void
+    {
+        [$user, $webapp] = $this->auth();
+        $tools = $this->db->query(
+            "SELECT id, title, is_paid, price_eur
+             FROM generated_tools
+             WHERE webapp_id = ? AND status = 'active'
+             ORDER BY title ASC",
+            [$webapp->id]
+        );
+        Response::success(['tools' => $tools]);
     }
 
     public function adminCreateReward(array $params): void
