@@ -1,5 +1,14 @@
 /**
- * community-cta-render.js v2.2
+ * community-cta-render.js v2.3
+ * v2.3: + ANGEBOTS-ABLAUF. Kampagnen-Posts setzen countdown_cta_expires; nach
+ *         diesem Zeitpunkt ist die Aktion vorbei. Das Countdown-Widget
+ *         (community-countdown-post.js) zeigte dann bereits "Angebot nicht
+ *         mehr verfuegbar" — DIESER Button blieb aber aktiv und verlinkte
+ *         weiter auf den Checkout. Jetzt: bei cta.expired (serverseitig
+ *         berechnet, PostController v4.22) wird statt des Links ein
+ *         deaktivierter Hinweis gerendert. Laeuft die Zeit waehrend einer
+ *         offenen Sitzung ab, schaltet ein Timer den Button automatisch um
+ *         (kein Reload noetig). Fehlt cta.expires_at -> Verhalten wie bisher.
  * v2.2: Anchor erweitert auf .post-actions und .cf-comments/.comments-section
  *         - Fix: CTA erschien im V2-Feed (.feed-post) UNTER den Kommentaren
  *         - Jetzt zuverlaessig VOR dem Kommentar-Block
@@ -30,22 +39,58 @@ s.textContent=
  '.ccr-btn.style-neon{background:#0f172a;color:#06b6d4;border:1.5px solid #06b6d4;animation:ccr-neon 2s ease-in-out infinite;text-shadow:0 0 6px rgba(6,182,212,.6)}'+
  '.ccr-btn.founder{background:linear-gradient(135deg,#6366f1,#8b5cf6);color:#fff}'+
  '.ccr-btn.founder::before{content:"\ud83d\udc8e";margin-right:2px}'+
+ /* v2.3: abgelaufenes Angebot — kein Link, kein Hover, klar erkennbar inaktiv */
+ '.ccr-btn.ccr-expired{background:#e5e7eb;color:#6b7280;cursor:not-allowed;box-shadow:none;animation:none;border:none;font-weight:600}'+
+ '.ccr-btn.ccr-expired:hover{transform:none;box-shadow:none}'+
  '@media(max-width:640px){.ccr-wrap{padding:8px 12px 4px}.ccr-btn{padding:12px 14px;font-size:14px}}';
 document.head.appendChild(s);
 
 function esc(s){return String(s||'').replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
 var VALID_STYLES = ['classic','sunset','purple','gold','dark','outline','fire','neon'];
 
+/* v2.3: DB liefert UTC ohne Zonen-Suffix -> explizit als UTC parsen
+   (gleiches Muster wie community-countdown-post.js v1.5). */
+function parseUtc(s){
+ if(!s)return 0;
+ var d=String(s);
+ if(d.length>=19&&!/Z$/.test(d)&&!/[+-]\d{2}:\d{2}$/.test(d))d=d.replace(' ','T')+'Z';
+ var t=new Date(d).getTime();
+ return isNaN(t)?0:t;
+}
+
+/* v2.3: Ist das Angebot abgelaufen?
+   Primaer gilt das serverseitige Flag (manipulationssicher). Zusaetzlich wird
+   expires_at geprueft, damit ein Post auch waehrend einer offenen Sitzung
+   ablaeuft, ohne dass neu geladen werden muss. */
+function isExpired(cta){
+ if(cta.expired===true)return true;
+ var ms=parseUtc(cta.expires_at);
+ return ms>0&&Date.now()>=ms;
+}
+
+function expiredMarkup(){
+ return '<div class="ccr-btn ccr-expired" role="status" aria-disabled="true">'
+      + '\uD83D\uDD12 Angebot nicht mehr verf\u00fcgbar'
+      + '</div>';
+}
+
 function renderCtaFor(card,cta){
  if(!cta||card.dataset.ccrRendered)return;
  card.dataset.ccrRendered='1';
  var style = VALID_STYLES.indexOf(cta.style) >= 0 ? cta.style : 'classic';
+ var expired = isExpired(cta);
  var html='<div class="ccr-wrap">';
- if(cta.primary&&cta.primary.url){
-  html+='<a class="ccr-btn style-'+style+'" href="'+esc(cta.primary.url)+'" target="_blank" rel="noopener" data-ccr-track="primary">'+esc(cta.primary.text||'Jetzt sichern')+'</a>';
- }
- if(cta.founder&&cta.founder.url){
-  html+='<a class="ccr-btn founder" href="'+esc(cta.founder.url)+'" target="_blank" rel="noopener" data-ccr-track="founder">'+esc(cta.founder.text||'Bestandskunden')+'</a>';
+
+ if(expired){
+  /* v2.3: Abgelaufen -> KEIN klickbarer Link mehr (auch nicht fuer Founder). */
+  html+=expiredMarkup();
+ } else {
+  if(cta.primary&&cta.primary.url){
+   html+='<a class="ccr-btn style-'+style+'" href="'+esc(cta.primary.url)+'" target="_blank" rel="noopener" data-ccr-track="primary">'+esc(cta.primary.text||'Jetzt sichern')+'</a>';
+  }
+  if(cta.founder&&cta.founder.url){
+   html+='<a class="ccr-btn founder" href="'+esc(cta.founder.url)+'" target="_blank" rel="noopener" data-ccr-track="founder">'+esc(cta.founder.text||'Bestandskunden')+'</a>';
+  }
  }
  html+='</div>';
  var wrap=document.createElement('div');wrap.innerHTML=html;
@@ -59,10 +104,26 @@ function renderCtaFor(card,cta){
                  || card.querySelector('.comments-section');
  if (anchorBefore && anchorBefore.parentNode) {
   anchorBefore.parentNode.insertBefore(el, anchorBefore);
-  return;
+ } else {
+  // Fallback: am Ende der Card anhaengen
+  card.appendChild(el);
  }
- // Fallback: am Ende der Card anhaengen
- card.appendChild(el);
+
+ // v2.3: Laeuft das Angebot waehrend der Sitzung ab -> Button live umschalten.
+ if(!expired){
+  var ms=parseUtc(cta.expires_at);
+  if(ms>0){
+   var delay=ms-Date.now();
+   // setTimeout ist auf ~24.8 Tage begrenzt (32-Bit). Laengere Fristen
+   // werden beim naechsten Laden ohnehin serverseitig als expired geliefert.
+   if(delay>0&&delay<2147483647){
+    setTimeout(function(){
+     if(!el.isConnected)return;
+     el.innerHTML=expiredMarkup();
+    },delay);
+   }
+  }
+ }
 }
 
 var _ctaCache={};
