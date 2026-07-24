@@ -1,6 +1,18 @@
 <?php
 /**
- * glulando.de — ToolSalesController v1.3
+ * glulando.de — ToolSalesController v1.5
+ * v1.5: + PUNKTE-EINLOESUNG. Ein Tool kann jetzt (zusaetzlich zum DS24-Kauf)
+ *       einen Punkte-Preis (generated_tools.points_price) haben. Member loesen
+ *       es dann direkt mit Gamification-Punkten ein — ohne separates
+ *       gamification_rewards-Objekt und ohne eigenen Space pro Tool.
+ *         - setPricing() speichert points_price mit.
+ *         - access()/myAccess() liefern points_price + Punktestand mit.
+ *         - redeemWithPoints() (POST /tools/{id}/redeem-points): prueft Saldo,
+ *           bucht 'spend', schreibt tool_purchases (amount_eur 0,
+ *           order_id 'points-{id}-{uid}'), idempotent + transaktional. Punkte
+ *           werden bei Fehler nie abgezogen. Enthaltener Kurs (linked_course_id)
+ *           wird fail-silent mit freigeschaltet (source 'points').
+ *       Punkte-Saldo-Formel identisch zu GamificationController.
  * v1.3: + thankYou() zeigt zweiten CTA "Direkt zum Kurs", wenn dem Tool ein
  *       aktiver (published) Videokurs zugeordnet ist. Deep-Link zur
  *       Kurs-Lernseite (https://{subdomain}.glulando.de/courses/{slug}/learn).
@@ -17,6 +29,7 @@
  * Admin:  PUT  /api/v1/admin/tools/generated/{id}/pricing
  * Member: GET  /api/v1/tools/my-access        — gekaufte Tool-IDs
  *         POST /api/v1/tools/{id}/checkout    — DS24-Checkout-URL
+ *         POST /api/v1/tools/{id}/redeem-points — Punkte-Einloesung (v1.5)
  *         GET  /api/v1/tools/{id}/access      — signierte Tool-URL (falls gekauft/gratis)
  * Public: GET  /danke/tool/{id}               — DS24 Thank-You-Seite
  * IPN:    static activateFromIpn($data)       — Dispatch aus SpaceDigistoreController
@@ -52,7 +65,18 @@ class ToolSalesController
             || hash_equals(self::accessToken($toolId, date('Ymd', strtotime('-1 day'))), $token);
     }
 
-    /** PUT /admin/tools/generated/{id}/pricing  Body: { is_paid, price_eur, digistore_product_id } */
+    /** Punktestand eines Users (identische Formel wie GamificationController). */
+    private function pointsBalance(int $userId, int $webappId): int
+    {
+        $row = $this->db->queryOne(
+            "SELECT COALESCE(SUM(CASE WHEN type IN ('earn','admin','refund') THEN points ELSE -points END), 0) AS total
+             FROM gamification_points WHERE user_id = ? AND webapp_id = ?",
+            [$userId, $webappId]
+        );
+        return (int)($row->total ?? 0);
+    }
+
+    /** PUT /admin/tools/generated/{id}/pricing  Body: { is_paid, price_eur, digistore_product_id, points_price } */
     public function setPricing(array $params = []): void
     {
         $user = $GLOBALS['auth_user'] ?? null;
@@ -70,6 +94,13 @@ class ToolSalesController
         $price  = isset($input['price_eur']) ? round((float)$input['price_eur'], 2) : null;
         $ds24   = trim((string)($input['digistore_product_id'] ?? ''));
 
+        // v1.5: Punkte-Preis (0/leer => NULL = nicht per Punkte einloesbar).
+        $pointsPrice = null;
+        if (array_key_exists('points_price', $input)) {
+            $pp = (int)$input['points_price'];
+            $pointsPrice = $pp > 0 ? $pp : null;
+        }
+
         if ($isPaid && ($price === null || $price <= 0)) {
             Response::error('Preis erforderlich (groesser 0).', 422); return;
         }
@@ -78,10 +109,13 @@ class ToolSalesController
         }
 
         $this->db->execute(
-            "UPDATE generated_tools SET is_paid = ?, price_eur = ?, digistore_product_id = ? WHERE id = ?",
-            [$isPaid, $isPaid ? $price : null, $isPaid ? $ds24 : null, $id]
+            "UPDATE generated_tools SET is_paid = ?, price_eur = ?, digistore_product_id = ?, points_price = ? WHERE id = ?",
+            [$isPaid, $isPaid ? $price : null, $isPaid ? $ds24 : null, $pointsPrice, $id]
         );
-        Response::success(['is_paid' => $isPaid, 'price_eur' => $price], $isPaid ? 'Tool ist jetzt kostenpflichtig.' : 'Tool ist jetzt kostenlos.');
+        Response::success(
+            ['is_paid' => $isPaid, 'price_eur' => $price, 'points_price' => $pointsPrice],
+            $isPaid ? 'Tool ist jetzt kostenpflichtig.' : 'Tool ist jetzt kostenlos.'
+        );
     }
 
     /** GET /tools/my-access */
@@ -104,7 +138,7 @@ class ToolSalesController
         $id = (int)($params['id'] ?? 0);
 
         $tool = $this->db->queryOne(
-            "SELECT id, is_paid, price_eur, digistore_product_id, title FROM generated_tools WHERE id = ? AND status = 'active'",
+            "SELECT id, webapp_id, is_paid, price_eur, points_price, digistore_product_id, title FROM generated_tools WHERE id = ? AND status = 'active'",
             [$id]
         );
         if (!$tool) { Response::error('Tool nicht gefunden.', 404); return; }
@@ -121,12 +155,105 @@ class ToolSalesController
             $allowed = (bool)$p;
         }
 
-        Response::success([
+        // v1.5: Punkte-Option nur ausweisen, wenn ein Punkte-Preis gesetzt ist
+        // und der Member das Tool noch nicht besitzt.
+        $pointsPrice = $tool->points_price !== null ? (int)$tool->points_price : null;
+        $out = [
             'allowed'   => $allowed,
             'is_paid'   => (int)$tool->is_paid,
             'price_eur' => $tool->price_eur,
             'url'       => $allowed ? ('/tool/' . $id . '?k=' . self::accessToken($id)) : null,
-        ]);
+        ];
+        if (!$allowed && $pointsPrice) {
+            $out['points_price']   = $pointsPrice;
+            $out['points_balance'] = $this->pointsBalance((int)$user->sub, (int)$tool->webapp_id);
+            $out['can_redeem_points'] = $out['points_balance'] >= $pointsPrice;
+        }
+        Response::success($out);
+    }
+
+    /**
+     * POST /tools/{id}/redeem-points — Tool mit Gamification-Punkten freischalten.
+     * v1.5. Transaktional + idempotent; Punkte werden bei Fehler nie abgezogen.
+     */
+    public function redeemWithPoints(array $params = []): void
+    {
+        $user = $GLOBALS['auth_user'] ?? null;
+        if (!$user) { Response::error('Nicht autorisiert.', 401); return; }
+        $id = (int)($params['id'] ?? 0);
+
+        $tool = $this->db->queryOne(
+            "SELECT id, webapp_id, title, points_price, linked_course_id FROM generated_tools WHERE id = ? AND status = 'active'",
+            [$id]
+        );
+        if (!$tool) { Response::error('Tool nicht gefunden.', 404); return; }
+
+        $pointsPrice = $tool->points_price !== null ? (int)$tool->points_price : 0;
+        if ($pointsPrice <= 0) { Response::error('Dieses Tool ist nicht per Punkte einlösbar.', 422); return; }
+
+        $webappId = (int)$tool->webapp_id;
+
+        // Bereits freigeschaltet? -> idempotent, kein erneuter Abzug.
+        $owned = $this->db->queryOne(
+            "SELECT id FROM tool_purchases WHERE tool_id = ? AND user_id = ? AND status = 'active'",
+            [$id, $user->sub]
+        );
+        if ($owned) {
+            Response::success([
+                'already' => true,
+                'url'     => '/tool/' . $id . '?k=' . self::accessToken($id),
+            ], 'Du hast dieses Tool bereits.');
+            return;
+        }
+
+        $balance = $this->pointsBalance((int)$user->sub, $webappId);
+        if ($balance < $pointsPrice) {
+            Response::error('Nicht genug Punkte. Du brauchst ' . $pointsPrice . ', hast aber nur ' . $balance . '.', 422);
+            return;
+        }
+
+        $this->db->beginTransaction();
+        try {
+            // Punkte abbuchen
+            $this->db->insert(
+                "INSERT INTO gamification_points (webapp_id, user_id, points, type, reason, reference_type, reference_id)
+                 VALUES (?, ?, ?, 'spend', ?, 'tool', ?)",
+                [$webappId, $user->sub, $pointsPrice, 'Tool freigeschaltet: ' . $tool->title, $id]
+            );
+            // Tool freischalten (dieselbe Tabelle wie DS24-Kauf), idempotent.
+            $this->db->execute(
+                "INSERT INTO tool_purchases (webapp_id, tool_id, user_id, order_id, amount_eur, status)
+                 VALUES (?, ?, ?, ?, 0, 'active')
+                 ON DUPLICATE KEY UPDATE status = 'active', order_id = VALUES(order_id)",
+                [$webappId, $id, $user->sub, 'points-' . $id . '-' . $user->sub]
+            );
+            // Enthaltenen Kurs (Bundle) fail-silent mit freischalten.
+            $courseId = (int)($tool->linked_course_id ?? 0);
+            if ($courseId > 0) {
+                $enrolled = $this->db->queryOne(
+                    "SELECT id FROM course_enrollments WHERE user_id = ? AND course_id = ?",
+                    [$user->sub, $courseId]
+                );
+                if (!$enrolled) {
+                    $this->db->insert(
+                        "INSERT INTO course_enrollments (user_id, course_id, webapp_id, source, status) VALUES (?, ?, ?, 'points', 'active')",
+                        [$user->sub, $courseId, $webappId]
+                    );
+                }
+            }
+            $this->db->commit();
+        } catch (\Throwable $e) {
+            $this->db->rollBack();
+            error_log('[ToolSales::redeemWithPoints] Rollback (tool ' . $id . '): ' . $e->getMessage());
+            Response::error('Einlösung fehlgeschlagen — Punkte wurden nicht abgezogen. Bitte erneut versuchen.', 500);
+            return;
+        }
+
+        Response::success([
+            'points_spent'     => $pointsPrice,
+            'points_remaining' => $balance - $pointsPrice,
+            'url'              => '/tool/' . $id . '?k=' . self::accessToken($id),
+        ], '🎉 Tool freigeschaltet! Du findest es jetzt in deinen Tools.');
     }
 
     /** POST /tools/{id}/checkout — DS24-URL (analog SpaceCheckoutController). */
