@@ -1,6 +1,12 @@
 /**
- * admin-tools-pricing-patch.js v1.0
- * Tool kostenpflichtig machen (Digistore24):
+ * admin-tools-pricing-patch.js v1.1
+ * v1.1: + Punkte-Preis. Zusaetzlich zum DS24-Verkauf kann pro Tool ein
+ *       Punkte-Preis (points_price) gesetzt werden. Member loesen das Tool
+ *       dann direkt mit Gamification-Punkten ein (member-tool-paywall-patch.js
+ *       v1.2). Kein separater Reward, kein eigener Space pro Tool noetig.
+ *       Feld ist unabhaengig vom Gratis/Premium-Toggle (Tool kann gratis,
+ *       DS24-bezahlt und/oder punkte-einloesbar sein). Leer/0 = aus.
+ * v1.0: Tool kostenpflichtig machen (Digistore24):
  * - "💰 Preis"-Button in der Tool-Vorschau (neben 🎓 Kurs / 🏠 Space)
  * - Modal: Toggle Gratis/Premium, Preis (€), DS24-Produkt-ID
  * - Speichert via PUT /admin/tools/generated/{id}/pricing (ToolSalesController)
@@ -19,13 +25,14 @@ function toast(msg, type) {
 
 async function openPricing(id) {
   var self = AdminToolGenerator;
-  var isPaid = false, price = '', dsId = '';
+  var isPaid = false, price = '', dsId = '', pts = '';
   try {
     var d = await API.get('/admin/tools/generated/' + id);
     var t = d && d.tool ? d.tool : {};
     isPaid = Number(t.is_paid) === 1;
     price = t.price_eur != null ? String(t.price_eur).replace('.', ',') : '';
     dsId = t.digistore_product_id || '';
+    pts = (t.points_price != null && Number(t.points_price) > 0) ? String(t.points_price) : '';
   } catch (e) {}
 
   self.showModal('\uD83D\uDCB0 Preis & Verkauf', (
@@ -40,6 +47,12 @@ async function openPricing(id) {
         '<div><label style="font-weight:600;font-size:.82rem;display:block;margin-bottom:.25rem;">Digistore24 Produkt-ID</label>' +
           '<input type="text" id="gl-tp-ds24" value="' + esc(dsId) + '" placeholder="z.B. 598945" style="width:100%;border:1px solid var(--border,#d1d5db);border-radius:10px;padding:.6rem;box-sizing:border-box;min-height:44px;font-size:16px;">' +
           '<p style="font-size:.72rem;color:var(--text-muted,#6b7280);margin:.35rem 0 0;">Die Produkt-ID aus deinem Digistore24-Produkt. Der Zugang wird nach dem Kauf automatisch per IPN freigeschaltet.</p></div>' +
+      '</div>' +
+      // v1.1: Punkte-Preis — unabhaengig vom DS24-Toggle.
+      '<div style="display:flex;flex-direction:column;gap:.5rem;padding:.85rem;background:linear-gradient(135deg,#faf5ff,#eff6ff);border:1px solid #e9d5ff;border-radius:12px;">' +
+        '<label style="font-weight:600;font-size:.85rem;display:flex;align-items:center;gap:.4rem;">\u2B50 Mit Punkten einl\u00f6sbar</label>' +
+        '<input type="text" inputmode="numeric" id="gl-tp-points" value="' + esc(pts) + '" placeholder="z.B. 500 Punkte" style="width:100%;border:1px solid var(--border,#d1d5db);border-radius:10px;padding:.6rem;box-sizing:border-box;min-height:44px;font-size:16px;">' +
+        '<p style="font-size:.72rem;color:var(--text-muted,#6b7280);margin:0;">Anzahl der Punkte, die ein Member zum Freischalten braucht. Leer lassen = nicht per Punkte einl\u00f6sbar. Funktioniert auch bei kostenlosen und bei DS24-Tools \u2014 der Member hat dann die Wahl.</p>' +
       '</div>' +
       '<button id="gl-tp-save" style="padding:.75rem;border-radius:10px;border:none;background:var(--primary,#6366f1);color:#fff;font-weight:600;cursor:pointer;min-height:48px;font-size:.95rem;">\u2705 Speichern</button>' +
     '</div>'
@@ -62,11 +75,17 @@ async function openPricing(id) {
       payload.price_eur = pNum;
       payload.digistore_product_id = ds;
     }
+    // v1.1: Punkte-Preis immer mitschicken (0/leer => Backend setzt NULL).
+    var ptsRaw = (document.getElementById('gl-tp-points').value || '').replace(/[^0-9]/g, '').trim();
+    payload.points_price = ptsRaw ? parseInt(ptsRaw, 10) : 0;
+
     btn.disabled = true; btn.textContent = '\u23F3 Speichere...';
     try {
       await API.request('PUT', '/admin/tools/generated/' + id + '/pricing', payload);
       self.closeModal();
-      toast(paid ? 'Tool ist jetzt kostenpflichtig.' : 'Tool ist jetzt gratis.');
+      var msg = paid ? 'Tool ist jetzt kostenpflichtig.' : 'Tool ist jetzt gratis.';
+      if (payload.points_price > 0) msg += ' Punkte-Einl\u00f6sung: ' + payload.points_price + ' Punkte.';
+      toast(msg);
       if (self.loadTools) self.loadTools().then(function () { self.render(); });
     } catch (e) {
       btn.disabled = false; btn.textContent = '\u2705 Speichern';
