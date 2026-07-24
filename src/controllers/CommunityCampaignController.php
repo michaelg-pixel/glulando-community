@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Community Campaign Controller v1.6 (21.07.2026)
+ * glulando.de — Community Campaign Controller v1.7 (24.07.2026)
  *
  * Kampagne auf Knopfdruck: generiert eine mehrteilige, verkaufsstarke
  * Post-Serie (Story-Arc) rund um einen Videokurs und plant sie zeitversetzt
@@ -19,6 +19,14 @@
  *    GET /community/campaign-slots?post_id=X liefert {limit, sold, remaining,
  *    sold_out}. Bei 0 -> Frontend deaktiviert Button + zeigt "Ausverkauft".
  *
+ * v1.7: PREIS-WAHRHEIT-FIX — Die KI erzeugte fuer einen Kurs mit 97 EUR den
+ *       Verknappungstext "Nur diese Woche kostenlos!" (Vorfall 24.07.2026).
+ *       Unwahre Preisangabe = UWG-Risiko (§ 5 irrefuehrende Werbung).
+ *       Zwei Ebenen: (1) Prompt verbietet Gratis-Behauptungen bei bezahlten
+ *       Kursen explizit. (2) ScarcityClaimGuard prueft DETERMINISTISCH nach
+ *       der Generierung und ersetzt unzulaessige Gratis-Aussagen durch einen
+ *       sicheren Standardtext. Ebene 2 ist die eigentliche Absicherung —
+ *       Prompts allein sind nicht verlaesslich.
  * v1.6: KALENDER-FIX — insertScheduled() speichert user_id jetzt auf den
  *       EINGELOGGTEN Ersteller (auth_user->sub), nicht mehr pauschal auf den
  *       Tenant-Owner via adminUserId(). Der Kalender (ScheduledPostController::
@@ -49,6 +57,7 @@ use Glulando\Core\Response;
 use Glulando\Services\AiService;
 use Glulando\Services\RagService;
 use Glulando\Services\AdvertLabelEnforcer;
+use Glulando\Services\ScarcityClaimGuard;
 
 class CommunityCampaignController
 {
@@ -94,7 +103,10 @@ class CommunityCampaignController
         $cdHours   = min(max((int)($in['countdown_hours'] ?? 0), 0), 720);
         $limitSlots = min(max((int)($in['limit_slots'] ?? 0), 0), 100000);
 
-        $posts = $this->generateSeries($wid, $course, $beats, $tone);
+        // v1.7: Effektiver Preis fuer die Wahrheitspruefung der Verknappung.
+        $effPrice = ScarcityClaimGuard::effectivePrice($course);
+
+        $posts = $this->generateSeries($wid, $course, $beats, $tone, $effPrice);
         if (!$posts) {
             Response::error('KI konnte die Kampagne nicht erstellen. AI-Key pruefen und erneut versuchen.', 500);
             return;
@@ -139,7 +151,8 @@ class CommunityCampaignController
                     $remaining = max(0, $limitSlots - $soldNow);
                     $scarcityText = "Nur noch {$remaining} von {$limitSlots} Plaetzen frei";
                 } elseif (!empty($p['scarcity'])) {
-                    $scarcityText = (string)$p['scarcity'];
+                    // v1.7: Deterministischer Backstop gegen falsche Gratis-Aussagen.
+                    $scarcityText = ScarcityClaimGuard::sanitize((string)$p['scarcity'], $effPrice);
                 }
             }
             $scHours = 0;
@@ -233,7 +246,7 @@ class CommunityCampaignController
     }
 
     /** Ein AI-Call -> komplette Serie als JSON-Array. */
-    private function generateSeries(int $wid, object $course, array $beats, string $tone): ?array
+    private function generateSeries(int $wid, object $course, array $beats, string $tone, float $effPrice = 0.0): ?array
     {
         $bullets = [];
         if (!empty($course->sales_bullets)) {
@@ -277,6 +290,17 @@ class CommunityCampaignController
         if ($bullets) $sys .= "- Inhalte: " . implode('; ', $bullets) . "\n";
         $sys .= "- Preis: {$priceTxt}\n";
         $sys .= $ragBlock;
+
+        // v1.7: Preis-Wahrheit als harte Regel im Prompt.
+        if ($effPrice > 0.0) {
+            $sys .= "\n\nWICHTIGE PREIS-REGEL (NICHT VERLETZEN):\n";
+            $sys .= "Dieser Kurs ist KOSTENPFLICHTIG ({$priceTxt}).\n";
+            $sys .= "- Behaupte NIEMALS, der Kurs sei kostenlos, gratis, umsonst, geschenkt oder free.\n";
+            $sys .= "- Auch nicht zeitlich begrenzt (\"nur diese Woche kostenlos\" ist VERBOTEN).\n";
+            $sys .= "- Verknappung immer ueber Zeit/Plaetze/Aktionspreis, niemals ueber Kostenlosigkeit.\n";
+            $sys .= "- Unwahre Preisangaben sind rechtswidrig (irrefuehrende Werbung).\n";
+        }
+
         $sys .= "\n\nTONALITAET: {$tone}\n";
         $sys .= "\nABLAUF DER SERIE (genau diese Reihenfolge, ein Post je Punkt):\n" . implode("\n", $order);
         $sys .= "\n\nFORMATIERUNG (SEHR WICHTIG fuer Lesbarkeit auf dem Handy):\n";
@@ -292,7 +316,10 @@ class CommunityCampaignController
         $sys .= "\nANTWORTFORMAT: NUR valides JSON, kein Markdown, keine Backticks. Struktur:\n";
         $sys .= '{"posts":[{"content":"...","scarcity":""}, ...]}';
         $sys .= "\nIm content-Feld die Leerzeilen als \\n\\n schreiben (echte Zeilenumbrueche im JSON-String).";
-        $sys .= "\nBei Verkaufs-Posts darfst du \"scarcity\" mit einem kurzen Verknappungs-Text fuellen (z.B. \"Nur diese Woche zum Aktionspreis\"), sonst leer lassen.";
+        $sys .= "\nBei Verkaufs-Posts darfst du \"scarcity\" mit einem kurzen Verknappungs-Text fuellen (z.B. \"Nur fuer kurze Zeit zum Aktionspreis\"), sonst leer lassen.";
+        if ($effPrice > 0.0) {
+            $sys .= "\nDer scarcity-Text darf NIEMALS behaupten, der Kurs sei kostenlos oder gratis.";
+        }
         $sys .= "\nGenau " . count($beats) . " Objekte im Array, in der vorgegebenen Reihenfolge.";
 
         try {
@@ -315,6 +342,11 @@ class CommunityCampaignController
                 if ($c === '') continue;
                 $c = $this->tidyFormatting($c);
                 $c = AdvertLabelEnforcer::enforce($c, 'de', $wid);
+                // v1.7: Auch der Post-Text darf bei bezahlten Kursen keine
+                // Gratis-Behauptung enthalten -> geloggt zur Nachverfolgung.
+                if ($effPrice > 0.0 && ScarcityClaimGuard::claimsFree($c)) {
+                    error_log("[Campaign] WARN wid={$wid} course={$course->id}: Post-Text behauptet Kostenlosigkeit trotz Preis {$effPrice} EUR.");
+                }
                 $out[] = ['content' => $c, 'scarcity' => trim((string)($p['scarcity'] ?? ''))];
             }
             return count($out) >= 2 ? array_slice($out, 0, count($beats)) : null;
