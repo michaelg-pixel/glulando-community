@@ -1,6 +1,19 @@
 <?php
 /**
- * glulando.de — AI Post Quality Filter v1.2 (06.06.2026)
+ * glulando.de — AI Post Quality Filter v1.3
+ *
+ * v1.3 (24.07.2026): + optionaler Parameter $skipPersonCheck. Grund: Der
+ *   Real-Personen-Backstop (v1.1) blockierte JEDEN Tagesrezept-Post des
+ *   DailyRecipePostService. Ursache: Rezept-Texte treffen beide Bedingungen
+ *   zufaellig — Gerichtnamen/Zutaten wie "Griechischer Joghurt" oder
+ *   "Roter Linsensalat" matchen das Vor+Nachname-Muster, und Koch-Vokabular
+ *   ("gestartet als", "ihre Geschichte") triggert die BIO_SIGNAL_PATTERNS.
+ *   Ergebnis: 0 Rezept-Posts seit Feature-Launch (19.07.2026).
+ *   Der Filter selbst bleibt UNVERAENDERT streng — nur Aufrufer, die
+ *   nachweislich keine Personen-Biografien erzeugen (Rezepte), duerfen
+ *   Regel 4 gezielt ueberspringen. Alle anderen Pfade (AutoPost, Spaces,
+ *   Autopilot, Sales) sind nicht betroffen: Default = false.
+ *   Rueckwaertskompatibel — Signatur nur additiv erweitert.
  *
  * v1.2: + PHANTOM-ASSET-BACKSTOP. Lehnt KI-Posts ab, die ein Asset (Checkliste,
  *   Vorlage, Template, Skript, PDF, Leitfaden, Guide, Bewertungsbogen, Workbook,
@@ -37,6 +50,7 @@
  *   - SpaceAutoPostService::generateContent()
  *   - AutopilotService::createFeedPost()
  *   - ProactiveSalesPostService::createProactivePost()
+ *   - DailyRecipePostService::generateRecipe()   (v1.3, mit $skipPersonCheck)
  *
  * Reines String-Processing (+ optionaler gecachter DB-Lookup), idempotent.
  *
@@ -45,6 +59,7 @@
  *  2. Mindestens 2 Absaetze ODER mindestens 4 Saetze
  *  3. Keine reinen Marketing-Floskel-Header ohne Folge-Substanz
  *  4. Keine benannte reale Person als biografisches Beispiel (v1.1)
+ *     — ueberspringbar via $skipPersonCheck (v1.3)
  *  5. Kein erfundenes Asset ohne Link/ohne echtes Pendant (v1.2)
  *
  * REJECT == Service soll Post NICHT inserten und sauber abbrechen.
@@ -106,14 +121,22 @@ class AiPostQualityFilter
     /**
      * Prueft KI-Post auf Qualitaet.
      *
-     * @param string   $content  Generierter Post-Text
-     * @param string   $source   Quelle (nur fuer Logging)
-     * @param int|null $webappId Wenn gesetzt: Phantom-Asset-Check gleicht gegen
-     *                           echte Resource-/Kurs-Titel ab (genauer).
+     * @param string   $content         Generierter Post-Text
+     * @param string   $source          Quelle (nur fuer Logging)
+     * @param int|null $webappId        Wenn gesetzt: Phantom-Asset-Check gleicht
+     *                                  gegen echte Resource-/Kurs-Titel ab.
+     * @param bool     $skipPersonCheck v1.3: Regel 4 (Real-Personen-Backstop)
+     *                                  ueberspringen. NUR fuer Aufrufer setzen,
+     *                                  deren Content bauartbedingt keine
+     *                                  Personen-Biografien enthaelt (Rezepte).
      * @return bool true wenn OK, false wenn Post abgelehnt werden soll.
      */
-    public static function passes(string $content, string $source = '', ?int $webappId = null): bool
-    {
+    public static function passes(
+        string $content,
+        string $source = '',
+        ?int $webappId = null,
+        bool $skipPersonCheck = false
+    ): bool {
         $text = trim($content);
         if ($text === '') {
             self::log($source, 'empty');
@@ -148,7 +171,8 @@ class AiPostQualityFilter
         }
 
         // 4) v1.1: Reale Person als biografisches Beispiel
-        if (self::mentionsRealPerson($text)) {
+        //    v1.3: ueberspringbar fuer Aufrufer ohne Biografie-Risiko.
+        if (!$skipPersonCheck && self::mentionsRealPerson($text)) {
             self::log($source, 'real_person_example');
             return false;
         }
