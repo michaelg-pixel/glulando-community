@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Route Loader v10.41 (Lite)
+ * glulando.de — Route Loader v10.42 (Lite)
+ * v10.42 24.07.2026: + routes-feed-takeover.php (Feed-Takeover, Top-Belohnung
+ *         5.000 P: eigener Post steht 7 Tage ganz oben. Registriert im Block
+ *         STATISCHE POST-ROUTEN, damit /posts/{id}/takeover vor den
+ *         generischen Post-Routen aus routes-member.php greift).
  * v10.41 23.07.2026: + routes-fridge-thanks.php (oeffentliche DS24-Dankesseite
  *         /danke/kuehlschrank-check nach Kauf des Kuehlschrank-Checks;
  *         leitet den bereits registrierten Member zurueck in den Space).
@@ -112,6 +116,7 @@ return function (\Glulando\Core\Router $router) {
 
     // === STATISCHE POST-ROUTEN ===
     (require $dir . '/routes-post-boost.php')($router);
+    (require $dir . '/routes-feed-takeover.php')($router); // v10.42
     (require $dir . '/routes-super-like.php')($router);
     (require $dir . '/routes-coach-dm.php')($router);
 
