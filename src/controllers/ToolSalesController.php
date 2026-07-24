@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — ToolSalesController v1.5
+ * glulando.de — ToolSalesController v1.6
+ * v1.6: + Tages-Limit fuer Live-KI (generated_tools.daily_ai_limit) wird in
+ *       setPricing() mitgespeichert (0/leer => NULL = unbegrenzt). Das Limit
+ *       selbst wird in ToolAiController durchgesetzt.
  * v1.5: + PUNKTE-EINLOESUNG. Ein Tool kann jetzt (zusaetzlich zum DS24-Kauf)
  *       einen Punkte-Preis (generated_tools.points_price) haben. Member loesen
  *       es dann direkt mit Gamification-Punkten ein — ohne separates
@@ -76,7 +79,7 @@ class ToolSalesController
         return (int)($row->total ?? 0);
     }
 
-    /** PUT /admin/tools/generated/{id}/pricing  Body: { is_paid, price_eur, digistore_product_id, points_price } */
+    /** PUT /admin/tools/generated/{id}/pricing  Body: { is_paid, price_eur, digistore_product_id, points_price, daily_ai_limit } */
     public function setPricing(array $params = []): void
     {
         $user = $GLOBALS['auth_user'] ?? null;
@@ -101,6 +104,13 @@ class ToolSalesController
             $pointsPrice = $pp > 0 ? $pp : null;
         }
 
+        // v1.6: Tages-Limit fuer Live-KI (0/leer => NULL = unbegrenzt).
+        $dailyLimit = null;
+        if (array_key_exists('daily_ai_limit', $input)) {
+            $dl = (int)$input['daily_ai_limit'];
+            $dailyLimit = $dl > 0 ? $dl : null;
+        }
+
         if ($isPaid && ($price === null || $price <= 0)) {
             Response::error('Preis erforderlich (groesser 0).', 422); return;
         }
@@ -109,11 +119,11 @@ class ToolSalesController
         }
 
         $this->db->execute(
-            "UPDATE generated_tools SET is_paid = ?, price_eur = ?, digistore_product_id = ?, points_price = ? WHERE id = ?",
-            [$isPaid, $isPaid ? $price : null, $isPaid ? $ds24 : null, $pointsPrice, $id]
+            "UPDATE generated_tools SET is_paid = ?, price_eur = ?, digistore_product_id = ?, points_price = ?, daily_ai_limit = ? WHERE id = ?",
+            [$isPaid, $isPaid ? $price : null, $isPaid ? $ds24 : null, $pointsPrice, $dailyLimit, $id]
         );
         Response::success(
-            ['is_paid' => $isPaid, 'price_eur' => $price, 'points_price' => $pointsPrice],
+            ['is_paid' => $isPaid, 'price_eur' => $price, 'points_price' => $pointsPrice, 'daily_ai_limit' => $dailyLimit],
             $isPaid ? 'Tool ist jetzt kostenpflichtig.' : 'Tool ist jetzt kostenlos.'
         );
     }
