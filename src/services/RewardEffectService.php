@@ -1,8 +1,11 @@
 <?php
 /**
- * glulando.de — Reward Effect Service v1.3
+ * glulando.de — Reward Effect Service v1.3.1
  * Zentrale Logik fuer das Anwenden von Reward-Effekten nach einer Einloesung.
  *
+ * v1.3.1 (24.07.2026): FIX — "W\u{00E4}hle" stand in EINFACHEN Quotes und
+ *       wurde dem Member als Rohtext angezeigt. PHP interpretiert \u{...}
+ *       nur in doppelten Quotes. Umlaut jetzt direkt als UTF-8.
  * v1.3 (24.07.2026): + feed_takeover (7-Tage-Pin, eigener Slot) und
  *       name_highlight (farbiger Name + Kennzeichnung, 90 Tage).
  *       Ersetzen coaching_discount und event_vip, die beide manuelle
@@ -147,7 +150,7 @@ class RewardEffectService
      *
      * Bewusst als Voucher (nicht sofort angewendet): der Member soll selbst
      * entscheiden, WELCHER Post die Woche oben steht. Eingeloest wird er
-     * ueber PostBoostController::applyTakeover().
+     * ueber FeedTakeoverController::apply().
      *
      * Der Voucher laeuft nach 60 Tagen ab — laenger als der Post-Boost (30),
      * weil der Member auf den richtigen Beitrag warten koennen soll.
@@ -165,7 +168,7 @@ class RewardEffectService
             'type'    => 'feed_takeover',
             'perk_id' => $perkId,
             'days'    => $days,
-            'message' => 'Feed-Takeover erhalten! W\u{00E4}hle einen Post — er steht ' . $days . ' Tage ganz oben.',
+            'message' => "Feed-Takeover erhalten! W\u{00E4}hle einen Post — er steht {$days} Tage ganz oben.",
         ];
     }
 
@@ -174,8 +177,7 @@ class RewardEffectService
      *
      * Wie beim Avatar-Rahmen wird ein evtl. bestehendes Highlight beendet,
      * damit nie zwei gleichzeitig aktiv sind (sonst waere unklar, welche
-     * Farbe gilt). Die Farbe kommt aus reward_reference_id ODER aus dem
-     * Titel; Fallback ist gold.
+     * Farbe gilt). Die Farbe kommt aus dem Titel; Fallback ist gold.
      */
     private function grantNameHighlight(object $r, int $userId, int $webappId, int $redemptionId): array
     {
@@ -186,7 +188,7 @@ class RewardEffectService
             [$userId, $webappId]
         );
 
-        // Farbe bestimmen: meta-Referenz > Titel-Match > Default
+        // Farbe bestimmen: Titel-Match > Default
         $color = 'gold';
         $titleLower = mb_strtolower((string)($r->title ?? ''));
         foreach (self::HIGHLIGHT_COLORS as $c) {
