@@ -52,7 +52,7 @@ header('Expires: 0');
     <link rel="stylesheet" href="/assets/css/member-wa-chat.css?v=20260413-v168">
     <link rel="stylesheet" href="/assets/css/member-wa-desktop.css?v=20260413-v168">
     <link rel="stylesheet" href="/assets/css/member-wa-mobile.css?v=20260413-v168">
-    <link rel="stylesheet" href="/assets/css/wa-landscape-scroll.css?v=20260724-v001">
+    <link rel="stylesheet" href="/assets/css/wa-landscape-scroll.css?v=20260724-v002">
     <link rel="stylesheet" href="/assets/css/member-engage.css?v=20260413-v168">
     <link rel="stylesheet" href="/assets/css/lp-builder.css?v=20260413-v168">
     <link rel="stylesheet" href="/assets/css/webinar-landing.css?v=20260413-v168">
