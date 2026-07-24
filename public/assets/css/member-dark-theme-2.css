@@ -1,0 +1,142 @@
+/**
+ * member-dark-theme-2.css v1.0
+ * Ergaenzung zu member-dark-theme.css — deckt die JS-injizierten
+ * Style-Bloecke ab, die NACH den <link>-Tags im <head> landen:
+ *   - #cw-css        (community-widgets-sidebar.js) .cw-*
+ *   - #wa-strip-css  (member-wa-spaces-strip.js)    .wa-strip-* / .wa-sdesk-*
+ * Da diese Bloecke spaeter im Head stehen, gewinnen sie bei gleicher
+ * Spezifitaet. Deshalb hier durchgaengig body.dark-Prefix (hoehere
+ * Spezifitaet) + !important dort, wo die Quelle Inline-Gradients setzt.
+ * Aktiv nur bei body.dark.
+ */
+
+/* ══ WIDGET-SIDEBAR (rechte Spalte + Drawer) ══════════ */
+body.dark #cw-dash-col{
+  background:var(--wad-panel)!important;
+  border-left:1px solid var(--wad-bdr)!important;
+}
+body.dark .cw-section-label{color:var(--wad-muted)}
+
+/* Karten */
+body.dark .cw-card{
+  background:var(--wad-panel-2)!important;
+  border:1px solid var(--wad-bdr)!important;
+  color:var(--wad-text);
+}
+body.dark .cw-card.cw-drag-over{box-shadow:0 0 0 2px var(--wad-accent)}
+body.dark .cw-h{color:var(--wad-text)}
+body.dark .cw-h-handle{color:var(--wad-muted)}
+body.dark .cw-h-actions button{color:var(--wad-muted)}
+body.dark .cw-h-actions button:hover{background:var(--wad-hover);color:var(--wad-text)}
+body.dark .cw-h-actions .cw-rm:hover{background:rgba(239,68,68,.15);color:#f87171}
+
+/* Zeilen / Avatare / Balken */
+body.dark .cw-row{color:var(--wad-text)}
+body.dark .cw-row .cw-av{background:var(--wad-hover);color:var(--wad-text)}
+body.dark .cw-row .cw-meta{color:var(--wad-muted)}
+body.dark .cw-bar{background:var(--wad-hover)}
+body.dark .cw-empty{color:var(--wad-muted)}
+
+/* "+ Widget"-Button */
+body.dark .cw-add-btn{
+  background:transparent!important;
+  border:2px dashed var(--wad-bdr)!important;
+  color:var(--wad-muted)!important;
+}
+body.dark .cw-add-btn:hover{
+  border-color:var(--wad-accent)!important;
+  color:var(--wad-accent)!important;
+  background:rgba(0,168,132,.08)!important;
+}
+
+/* Events */
+body.dark .cw-ev-row{color:var(--wad-text)}
+body.dark .cw-ev-row:hover{background:var(--wad-hover)}
+body.dark .cw-ev-thumb{background-color:var(--wad-hover);color:var(--wad-muted)}
+body.dark .cw-ev-title{color:var(--wad-text)}
+body.dark .cw-video-title{color:var(--wad-text)}
+body.dark .cw-rec-img{background:var(--wad-hover)}
+
+/* Quick-Links */
+body.dark .cw-quick-link{
+  background:var(--wad-panel)!important;
+  border:1px solid var(--wad-bdr)!important;
+  color:var(--wad-text)!important;
+}
+body.dark .cw-quick-link:hover{border-color:var(--wad-accent);color:var(--wad-accent)!important}
+
+/* Referral-Block (inline-styles im JS -> !important noetig) */
+body.dark .cw-ref-pts{color:var(--wad-muted)}
+body.dark .cw-ref-pts strong{color:var(--wad-text)}
+body.dark .cw-ref-pts .cw-old-pts{color:var(--wad-muted)}
+
+/* Drawer (mobil / schmale Viewports) */
+body.dark #cw-drawer{
+  background:var(--wad-panel)!important;
+  color:var(--wad-text)!important;
+}
+body.dark .cw-drawer-head{border-bottom:1px solid var(--wad-bdr)}
+body.dark .cw-drawer-close{color:var(--wad-muted)}
+body.dark .cw-tabs{border-bottom:1px solid var(--wad-bdr)}
+body.dark .cw-tab{color:var(--wad-muted)}
+body.dark .cw-tab.active{
+  color:var(--wad-accent);
+  border-bottom-color:var(--wad-accent);
+  background:rgba(0,168,132,.08);
+}
+
+/* Modals (Katalog / Editor) */
+body.dark .cw-modal-inner{background:var(--wad-panel)!important;color:var(--wad-text)!important}
+body.dark .cw-modal-head{border-bottom:1px solid var(--wad-bdr)}
+body.dark .cw-cat-item{
+  background:var(--wad-panel-2);
+  border:1px solid var(--wad-bdr)!important;
+  color:var(--wad-text);
+}
+body.dark .cw-cat-item:hover{border-color:var(--wad-accent)!important;background:rgba(0,168,132,.08)!important}
+body.dark .cw-input{
+  background:var(--wad-panel-2)!important;
+  border:1px solid var(--wad-bdr)!important;
+  color:var(--wad-text)!important;
+}
+body.dark .cw-input:focus{border-color:var(--wad-accent)!important}
+body.dark .cw-input::placeholder{color:var(--wad-muted)}
+
+/* ══ SPACES-STRIP — MOBILE ════════════════════════════ */
+@media(max-width:768px){
+  body.dark #wa-spaces-strip{
+    background:var(--wad-panel)!important;
+    border-bottom:1px solid var(--wad-bdr)!important;
+  }
+  body.dark .wa-strip-av{background:var(--wad-panel-2)}
+  body.dark .wa-strip-nm{color:var(--wad-muted)}
+  body.dark .wa-strip-it.active .wa-strip-nm{color:var(--wad-accent)}
+}
+
+/* ══ SPACES-STRIP — DESKTOP ═══════════════════════════ */
+@media(min-width:769px){
+  body.dark #wa-spaces-strip-desk{
+    background:var(--wad-panel-2)!important;
+    border-bottom:1px solid var(--wad-bdr)!important;
+  }
+  body.dark .wa-sdesk-it{
+    background:var(--wad-panel)!important;
+    color:var(--wad-muted)!important;
+    border:1px solid transparent!important;
+  }
+  body.dark .wa-sdesk-it:hover{background:var(--wad-hover)!important}
+  body.dark .wa-sdesk-it.active{
+    background:rgba(0,168,132,.15)!important;
+    color:var(--wad-accent)!important;
+    border-color:var(--wad-accent)!important;
+  }
+  body.dark .wa-sdesk-arr{color:var(--wad-muted)}
+  body.dark .wa-sdesk-arr:hover{color:var(--wad-accent)}
+  /* Fade-Gradients: Quelle nutzt hartes #fff -> im Dark ueberschreiben */
+  body.dark .wa-sdesk-arr-r{
+    background:linear-gradient(to left,var(--wad-panel-2) 55%,rgba(32,44,51,0))!important;
+  }
+  body.dark .wa-sdesk-arr-l{
+    background:linear-gradient(to right,var(--wad-panel-2) 55%,rgba(32,44,51,0))!important;
+  }
+}
