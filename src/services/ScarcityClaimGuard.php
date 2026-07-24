@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — ScarcityClaimGuard v1.2 (24.07.2026)
+ * glulando.de — ScarcityClaimGuard v1.3 (24.07.2026)
  *
  * Deterministischer Backstop gegen falsche Preis-Behauptungen in
  * KI-generierten Verknappungs-Texten (scarcity_text).
@@ -22,6 +22,11 @@
  * Punkt 2 ist der letzte Halt vor posts.metadata und faengt auch Texte ab,
  * die vor diesem Fix erzeugt oder manuell eingetragen wurden.
  *
+ * v1.3: FIX — PRICE_TABLES enthielt webinars + vsls, aber nur `courses` hat
+ *       die Spalten price/launch_price/launch_price_until (per
+ *       information_schema geprueft). Der Lookup haette dort einen SQL-Fehler
+ *       geworfen. Map jetzt auf courses beschraenkt; andere Typen liefern
+ *       null -> Text bleibt unveraendert (fail-safe).
  * v1.2: + sanitizeForPost() — Publish-Guard. Loest den Preis selbst ueber
  *       linked_type/linked_id auf, damit auch Alt-Bestand und manuelle
  *       Eintraege beim Veroeffentlichen geprueft werden.
@@ -64,11 +69,13 @@ class ScarcityClaimGuard
         'free', 'for free', 'zero euro', 'null euro', 'null eur', 'ohne kosten',
     ];
 
-    /** Tabellen je linked_type, in denen ein Preis steht. */
+    /**
+     * Tabellen je linked_type, die tatsaechlich Preis-Spalten besitzen.
+     * v1.3: NUR courses. webinars und vsls haben keine price-Spalte —
+     * ein Lookup dort wuerde einen SQL-Fehler ausloesen.
+     */
     private const PRICE_TABLES = [
-        'course'  => 'courses',
-        'webinar' => 'webinars',
-        'vsl'     => 'vsls',
+        'course' => 'courses',
     ];
 
     /**
