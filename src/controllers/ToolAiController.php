@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Tool AI Controller v1.1
+ * glulando.de — Tool AI Controller v1.1.1
+ * v1.1.1: FIX 429-Text — Emoji als echtes UTF-8 (nicht \u{}-Escape in
+ *       Single-Quotes, das waere Literal geworden), redundante Ternary weg.
  * v1.1: + TAGES-LIMIT pro Tool (generated_tools.daily_ai_limit). Schuetzt vor
  *       ausufernden API-Kosten: jeder Zugang darf ein Tool nur X mal pro Tag
  *       nutzen. Gezaehlt wird pro Tool + Tag + Zugangs-Schluessel
@@ -83,7 +85,7 @@ class ToolAiController
             $used = $this->currentUsage($id, $usageKey);
             if ($used >= $limit) {
                 Response::error(
-                    'Tages-Limit erreicht. Du kannst dieses Tool ' . $limit . ($limit === 1 ? ' mal' : ' mal') . ' pro Tag nutzen. Komm morgen wieder \u{1F642}',
+                    'Tages-Limit erreicht. Du kannst dieses Tool ' . $limit . ' mal pro Tag nutzen. Komm morgen wieder 🙂',
                     429,
                     ['limit' => $limit, 'used' => $used]
                 );
