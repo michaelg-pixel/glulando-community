@@ -1,5 +1,8 @@
 /**
- * admin-tools-redesign-patch.js v1.2
+ * admin-tools-redesign-patch.js v1.2.1
+ * v1.2.1: FIX openPricing laedt Tool-Detail frisch (GET .../generated/{id} =>
+ *       gt.*), da die Tool-Liste (index) points_price/daily_ai_limit NICHT
+ *       mitliefert — sonst waeren die Felder im Modal immer leer.
  * v1.2: + Punkte-Einloesung (points_price) + Tages-Limit (daily_ai_limit) im
  *       Verkaufen-Modal. Dieses Modal ist die tatsaechlich sichtbare Version
  *       (ueberschreibt openPricing); die Felder muessen daher HIER liegen, nicht
@@ -137,8 +140,14 @@ waitFor(function () {
   };
 
   // ---------- Verkaufen-Modal ----------
-  TG.openPricing = function (id) {
+  // v1.2.1: Detaildaten frisch laden — die Tool-Liste (index) liefert
+  // points_price/daily_ai_limit NICHT mit, der Detail-Endpoint (gt.*) schon.
+  TG.openPricing = async function (id) {
     var t = this.tools.find(function (x) { return x.id == id; }) || {};
+    try {
+      var d = await API.get('/admin/tools/generated/' + id);
+      if (d && d.tool) t = d.tool;
+    } catch (e) { /* Fallback: Listen-Daten */ }
     var paid = t.is_paid == 1;
     var isKi = t.tool_type === 'ki_powered';
     var pts = (t.points_price != null && Number(t.points_price) > 0) ? String(t.points_price) : '';
