@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — ScarcityClaimGuard v1.1 (24.07.2026)
+ * glulando.de — ScarcityClaimGuard v1.2 (24.07.2026)
  *
  * Deterministischer Backstop gegen falsche Preis-Behauptungen in
  * KI-generierten Verknappungs-Texten (scarcity_text).
@@ -16,8 +16,15 @@
  * Kostenlosigkeit, obwohl das Produkt Geld kostet, wird er verworfen
  * und durch einen sicheren Standardtext ersetzt.
  *
- * Einsatz: ScarcityClaimGuard::sanitize($text, $price);
+ * ZWEI EINSATZPUNKTE:
+ *  1. Generierung  -> sanitize($text, $price)     [CommunityCampaignController]
+ *  2. Publish      -> sanitizeForPost($sp)        [ScheduledPostController]
+ * Punkt 2 ist der letzte Halt vor posts.metadata und faengt auch Texte ab,
+ * die vor diesem Fix erzeugt oder manuell eingetragen wurden.
  *
+ * v1.2: + sanitizeForPost() — Publish-Guard. Loest den Preis selbst ueber
+ *       linked_type/linked_id auf, damit auch Alt-Bestand und manuelle
+ *       Eintraege beim Veroeffentlichen geprueft werden.
  * v1.1: FIX — Wortstaemme erlauben jetzt bis zu 3 Buchstaben Suffix.
  *       Vorher matchte "kostenlos" nur exakt; die real aufgetretene
  *       Variante "kostenlosen Zugang" rutschte durch. Getrennt in
@@ -29,6 +36,8 @@
  */
 
 namespace Glulando\Services;
+
+use Glulando\Core\Database;
 
 class ScarcityClaimGuard
 {
@@ -55,6 +64,13 @@ class ScarcityClaimGuard
         'free', 'for free', 'zero euro', 'null euro', 'null eur', 'ohne kosten',
     ];
 
+    /** Tabellen je linked_type, in denen ein Preis steht. */
+    private const PRICE_TABLES = [
+        'course'  => 'courses',
+        'webinar' => 'webinars',
+        'vsl'     => 'vsls',
+    ];
+
     /**
      * Prueft einen Verknappungstext gegen den tatsaechlichen Preis.
      *
@@ -71,6 +87,62 @@ class ScarcityClaimGuard
         if ($price === null || $price <= 0.0) return $text;
 
         return self::claimsFree($text) ? self::SAFE_FALLBACK : $text;
+    }
+
+    /**
+     * PUBLISH-GUARD: letzter Halt, bevor der Text nach posts.metadata kopiert
+     * wird. Loest den Preis selbst ueber linked_type/linked_id auf.
+     *
+     * Faengt auch Alt-Bestand und manuell eingetragene Texte ab, die nie
+     * durch den Generierungs-Guard gelaufen sind.
+     *
+     * Fail-safe: laesst sich der Preis nicht ermitteln, bleibt der Text
+     * unveraendert (kein Datenverlust bei unbekannten Produkttypen).
+     *
+     * @param object $sp Zeile aus scheduled_posts
+     * @return string    Sicherer Verknappungstext
+     */
+    public static function sanitizeForPost(object $sp): string
+    {
+        $text = trim((string)($sp->scarcity_text ?? ''));
+        if ($text === '' || !self::claimsFree($text)) return $text;
+
+        $price = self::resolveLinkedPrice($sp);
+        if ($price === null) return $text; // Preis unbekannt -> nicht anfassen
+
+        if ($price > 0.0) {
+            error_log(sprintf(
+                '[ScarcityGuard] scheduled_post #%s: Gratis-Behauptung bei Preis %.2f EUR ersetzt. Original: "%s"',
+                (string)($sp->id ?? '?'), $price, $text
+            ));
+            return self::SAFE_FALLBACK;
+        }
+        return $text;
+    }
+
+    /**
+     * Ermittelt den Preis des verknuepften Produkts.
+     * @return float|null null = nicht ermittelbar (kein Link / unbek. Typ / Fehler)
+     */
+    private static function resolveLinkedPrice(object $sp): ?float
+    {
+        $type = (string)($sp->linked_type ?? '');
+        $id   = (int)($sp->linked_id ?? 0);
+        if ($type === '' || $id <= 0) return null;
+
+        $table = self::PRICE_TABLES[$type] ?? null;
+        if (!$table) return null;
+
+        try {
+            $row = Database::getInstance()->queryOne(
+                "SELECT price, launch_price, launch_price_until FROM {$table} WHERE id = ? LIMIT 1",
+                [$id]
+            );
+            return $row ? self::effectivePrice($row) : null;
+        } catch (\Throwable $e) {
+            error_log('[ScarcityGuard] Preis-Lookup fehlgeschlagen: ' . $e->getMessage());
+            return null;
+        }
     }
 
     /**
@@ -105,9 +177,9 @@ class ScarcityClaimGuard
     }
 
     /**
-     * Ermittelt den effektiv gueltigen Preis eines Kurs-Objekts.
+     * Ermittelt den effektiv gueltigen Preis eines Produkt-Objekts.
      * Beruecksichtigt einen aktiven Aktionspreis (launch_price), sofern
-     * dieser noch laeuft. Gibt 0.0 zurueck, wenn der Kurs gratis ist.
+     * dieser noch laeuft. Gibt 0.0 zurueck, wenn das Produkt gratis ist.
      */
     public static function effectivePrice(object $course): float
     {
