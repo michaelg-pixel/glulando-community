@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Tool AI Controller v1.1.1
+ * glulando.de — Tool AI Controller v1.2
+ * v1.2: FIX Punkte-only-Tools. Der KI-Zugang war hart auf is_paid=1 geprueft
+ *       ("nur Premium"). Ein per Punkte eingeloestes Tool (points_price,
+ *       is_paid=0) hatte ein gueltiges Token, wurde hier aber mit 403
+ *       abgewiesen. Zugang gilt jetzt fuer is_paid ODER points_price>0 — die
+ *       eigentliche Tuer bleibt das gueltige ?k=-Token (verifyToken).
  * v1.1.1: FIX 429-Text — Emoji als echtes UTF-8 (nicht \u{}-Escape in
  *       Single-Quotes, das waere Literal geworden), redundante Ternary weg.
  * v1.1: + TAGES-LIMIT pro Tool (generated_tools.daily_ai_limit). Schuetzt vor
@@ -18,10 +23,12 @@
  * ZUGANGSREGEL (strikt):
  *   - Tool muss existieren, status='active'
  *   - Tool muss tool_type='ki_powered' sein
- *   - Tool muss is_paid=1 sein
+ *   - Tool muss kostenpflichtig (is_paid=1) ODER per Punkte einloesbar
+ *     (points_price>0) sein — sonst 403 (freie/statische Tools haben keine
+ *     serverseitige Live-KI).
  *   - gueltiger ?k= Token (ToolSalesController::verifyToken) — via
  *     Query-Param ODER Header X-Tool-Key. Gleiches Tages-HMAC-Gate wie
- *     der Paywall-Viewer (renderPublic). Gratis/statische Tools -> 403.
+ *     der Paywall-Viewer (renderPublic).
  *
  * Modell: pro Tenant via AiService::resolveModel(webapp_id,'coaching');
  * Tool-eigenes ki_model (falls gesetzt) hat Vorrang.
@@ -59,7 +66,7 @@ class ToolAiController
         if (!$id) { Response::error('Tool-ID fehlt.', 400); return; }
 
         $tool = $this->db->queryOne(
-            "SELECT id, webapp_id, tool_type, is_paid, daily_ai_limit, ki_model, prompt, title, category
+            "SELECT id, webapp_id, tool_type, is_paid, points_price, daily_ai_limit, ki_model, prompt, title, category
              FROM generated_tools WHERE id = ? AND status = 'active'",
             [$id]
         );
@@ -69,7 +76,11 @@ class ToolAiController
         if (($tool->tool_type ?? '') !== 'ki_powered') {
             Response::error('Dieses Tool hat keine Live-KI.', 422); return;
         }
-        if (empty($tool->is_paid)) {
+        // v1.2: Zugang gilt fuer kostenpflichtige UND per-Punkte-Tools. Die
+        // eigentliche Absicherung ist das gueltige Token (unten).
+        $pointsPrice = isset($tool->points_price) && $tool->points_price !== null ? (int)$tool->points_price : 0;
+        $gated = !empty($tool->is_paid) || $pointsPrice > 0;
+        if (!$gated) {
             Response::error('Live-KI ist nur in Premium-Tools verfuegbar.', 403); return;
         }
 
