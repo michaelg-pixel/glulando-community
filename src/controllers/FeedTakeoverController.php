@@ -1,9 +1,19 @@
 <?php
 /**
- * glulando.de — Feed Takeover Controller v1.0
+ * glulando.de — Feed Takeover Controller v1.1
  *
  * Der Feed-Takeover ist die Top-Belohnung (5.000 P): ein eigener Post steht
  * 7 Tage lang ganz oben im Feed, mit besonderem Rahmen.
+ *
+ * v1.1 (24.07.2026): drei Fixes vor Erstdeploy —
+ *   1. Nach jedem Response::error() steht jetzt ein return. Response::error()
+ *      beendet die Ausfuehrung nicht zuverlaessig; ohne return waere nach
+ *      "kein Voucher" trotzdem weitergelaufen und haette gepinnt.
+ *   2. Admin-Pin bleibt erhalten: war der Post schon VOR dem Takeover
+ *      gepinnt, merken wir das in metadata.pin_before und setzen is_pinned
+ *      im Cleanup nicht zurueck. Sonst haette der Takeover-Ablauf einen
+ *      Admin-Pin stillschweigend geloescht.
+ *   3. Cleanup entfernt auch pin_before aus den Metadaten.
  *
  * Bewusste Unterschiede zum Post-Boost (PostBoostController):
  *  - Nur EIN Takeover gleichzeitig pro Community. Bei 5.000 P ist das
@@ -42,15 +52,18 @@ class FeedTakeoverController
         $postId = (int)($params['id'] ?? 0);
 
         $post = $this->db->queryOne(
-            "SELECT id, user_id, webapp_id, boost_until, metadata FROM posts WHERE id = ?",
+            "SELECT id, user_id, webapp_id, is_pinned, boost_until, metadata FROM posts WHERE id = ?",
             [$postId]
         );
-        if (!$post)                                     Response::error('Post nicht gefunden.', 404);
-        if ((int)$post->user_id !== (int)$user->sub)    Response::error('Du kannst nur eigene Posts nach oben holen.', 403);
-        if ((int)$post->webapp_id !== (int)$webapp->id) Response::error('Falsche Community.', 403);
-
+        if (!$post) { Response::error('Post nicht gefunden.', 404); return; }
+        if ((int)$post->user_id !== (int)$user->sub) {
+            Response::error('Du kannst nur eigene Posts nach oben holen.', 403); return;
+        }
+        if ((int)$post->webapp_id !== (int)$webapp->id) {
+            Response::error('Falsche Community.', 403); return;
+        }
         if (!empty($post->boost_until) && strtotime($post->boost_until) > time()) {
-            Response::error('Dieser Post steht bereits oben.', 409);
+            Response::error('Dieser Post steht bereits oben.', 409); return;
         }
 
         // Voucher finden (noch NICHT konsumieren)
@@ -64,13 +77,13 @@ class FeedTakeoverController
         );
         if (!$voucher) {
             Response::error('Kein Takeover verfuegbar. Loese zuerst den Feed-Takeover in den Belohnungen ein.', 422);
+            return;
         }
 
         // Slot pruefen: laeuft bereits ein Takeover in dieser Community?
         $running = $this->db->queryOne(
-            "SELECT p.id, p.boost_until, u.name
+            "SELECT p.id, p.boost_until
              FROM posts p
-             LEFT JOIN users u ON u.id = p.user_id
              WHERE p.webapp_id = ? AND p.boost_until > NOW()
                AND JSON_UNQUOTE(JSON_EXTRACT(p.metadata, '$.takeover')) = '1'
              ORDER BY p.boost_until DESC LIMIT 1",
@@ -83,6 +96,7 @@ class FeedTakeoverController
                 . 'Dein Gutschein bleibt erhalten — versuche es danach erneut.',
                 409
             );
+            return;
         }
 
         $days = (int)($voucher->perk_value ?: self::DEFAULT_DAYS);
@@ -95,9 +109,13 @@ class FeedTakeoverController
         $vMeta['applied_at']      = date('Y-m-d H:i:s');
 
         // Post-Meta ergaenzen (bestehende Keys erhalten!)
+        // pin_before merkt sich einen bereits gesetzten Admin-Pin, damit der
+        // Cleanup ihn nicht mitloescht.
         $pMeta = is_string($post->metadata) ? (json_decode($post->metadata, true) ?: []) : ($post->metadata ?: []);
+        if (!is_array($pMeta)) $pMeta = [];
         $pMeta['takeover']       = '1';
         $pMeta['takeover_until'] = $until;
+        $pMeta['pin_before']     = ((int)($post->is_pinned ?? 0) === 1) ? '1' : '0';
 
         // ─── Atomar: Voucher konsumieren + Post pinnen ─────
         $this->db->beginTransaction();
@@ -122,12 +140,12 @@ class FeedTakeoverController
         }
 
         // Community informieren (best-effort)
-        $this->announce($webapp->id, (int)$user->sub, $postId, $days);
+        $this->announce((int)$webapp->id, (int)$user->sub, $postId, $days);
 
         Response::success([
-            'post_id'     => $postId,
-            'until'       => $until,
-            'duration_d'  => $days,
+            'post_id'    => $postId,
+            'until'      => $until,
+            'duration_d' => $days,
         ], 'Dein Post steht jetzt ' . $days . ' Tage ganz oben im Feed.');
     }
 
@@ -145,8 +163,10 @@ class FeedTakeoverController
             $this->db->execute(
                 "INSERT INTO notifications (user_id, webapp_id, type, title, message, link, is_read)
                  SELECT id, ?, 'feed_takeover', ?, ?, ?, 0
-                 FROM users WHERE tenant_id = (SELECT tenant_id FROM webapps WHERE id = ? LIMIT 1)
-                   AND id <> ? LIMIT 500",
+                 FROM users
+                 WHERE tenant_id = (SELECT tenant_id FROM webapps WHERE id = ? LIMIT 1)
+                   AND id <> ?
+                 LIMIT 500",
                 [
                     $webappId,
                     "\u{2B50} Beitrag der Woche",
@@ -183,7 +203,7 @@ class FeedTakeoverController
         );
 
         Response::success([
-            'available_vouchers' => (int)$vouchers->c,
+            'available_vouchers' => (int)($vouchers->c ?? 0),
             'slot_free'          => $running ? false : true,
             'running'            => $running ? [
                 'post_id' => (int)$running->id,
@@ -199,15 +219,19 @@ class FeedTakeoverController
     {
         $secret = $_GET['secret'] ?? '';
         $expected = $_ENV['CRON_SECRET'] ?? getenv('CRON_SECRET') ?? '';
-        if (!$expected || $secret !== $expected) Response::error('Unauthorized', 401);
+        if (!$expected || $secret !== $expected) { Response::error('Unauthorized', 401); return; }
 
-        // Nur abgelaufene Takeover zuruecksetzen. Der Boost-Cleanup in
-        // PostBoostController faengt diese Posts ebenfalls ab; hier wird
-        // zusaetzlich das metadata-Flag entfernt, damit der Slot frei wird.
+        // Abgelaufene Takeover zuruecksetzen.
+        // is_pinned wird NUR entfernt, wenn der Post vor dem Takeover nicht
+        // schon gepinnt war (pin_before != '1') — sonst wuerde ein
+        // Admin-Pin beim Ablauf des Takeovers stillschweigend verschwinden.
         $this->db->execute(
             "UPDATE posts
-             SET is_pinned = 0, boost_until = NULL,
-                 metadata = JSON_REMOVE(metadata, '$.takeover', '$.takeover_until')
+             SET is_pinned = CASE
+                     WHEN JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.pin_before')) = '1' THEN 1
+                     ELSE 0 END,
+                 boost_until = NULL,
+                 metadata = JSON_REMOVE(metadata, '$.takeover', '$.takeover_until', '$.pin_before')
              WHERE boost_until IS NOT NULL AND boost_until <= NOW()
                AND JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.takeover')) = '1'"
         );
