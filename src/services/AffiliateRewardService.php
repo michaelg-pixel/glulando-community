@@ -1,7 +1,27 @@
 <?php
 /**
- * glulando — AffiliateRewardService v3
+ * glulando — AffiliateRewardService v3.1
  *
+ * v3.1 (24.07.2026): FIX awardXp(). Vier Bugs auf einmal behoben:
+ *      1) Der INSERT schrieb in eine Spalte `source`, die es in
+ *         gamification_points NICHT gibt -> jede Referral-XP-Vergabe
+ *         warf eine SQL-Exception, es wurden NIE Punkte gutgeschrieben.
+ *      2) `type` fehlte im INSERT. getProfile() summiert aber ueber
+ *         type IN ('earn','admin','refund') -> der Eintrag waere selbst
+ *         bei existierender Spalte nie in die Balance eingeflossen.
+ *      3) Der direkte INSERT umging GamificationService::award() komplett.
+ *         Damit griff der gekaufte Perk 'referral_boost' (2x, 7 Tage,
+ *         250 P) nie — der User zahlte fuer eine wirkungslose Praemie.
+ *      4) Zwei Wahrheiten fuer den Punktwert (referral_settings.reward_xp
+ *         vs. gamification_earn_rules.points) konnten auseinanderlaufen.
+ *      Jetzt delegiert awardXp() an award('member_referral'). Damit
+ *      greifen Perk-Multiplier, Campaign-Stacking, Level-Update,
+ *      Notification und Achievement-Check automatisch mit.
+ *      Der Punktwert kommt aus der Earn-Rule (eine Wahrheit).
+ *      Ein globaler Fallback (webapp_id=0) existiert, award() liefert
+ *      also fuer jeden Tenant ein Ergebnis.
+ *      $xp bleibt in der Signatur, damit die Aufrufer unveraendert
+ *      bleiben — der Wert wird bewusst nicht mehr verwendet.
  * v3: Recurring-Bonus — fixer Credit-Betrag pro Folge-Kauf, 12 Monate ab Erstkauf
  *     Bonus-Staffel nach Paketgröße (platform_settings: referral_recurring_*)
  * v2: Zwei-Ebenen-Referral, 6 Anti-Fraud-Checks
@@ -199,9 +219,33 @@ class AffiliateRewardService
         }
     }
 
+    /**
+     * v3.1: Delegiert an GamificationService::award('member_referral').
+     *
+     * Vorher wurde direkt in gamification_points geschrieben — mit einer
+     * nicht existierenden Spalte `source` und ohne `type`. Das warf eine
+     * SQL-Exception und umging zusaetzlich den kompletten Perk-/Multiplier-
+     * Mechanismus, wodurch der gekaufte 'referral_boost' wirkungslos war.
+     *
+     * Der Punktwert kommt jetzt aus gamification_earn_rules (action_key =
+     * 'member_referral'), inkl. Tages-Limit, Perk-Multiplier, Campaign-
+     * Stacking, Level-Update, In-App-Notification und Achievement-Check.
+     *
+     * @param int $xp Wird bewusst NICHT mehr verwendet (Punktwert kommt aus
+     *                der Earn-Rule). Parameter bleibt fuer Aufruf-Kompatibilitaet.
+     */
     private function awardXp(int $userId, int $webappId, int $xp): void
     {
-        $this->db->query("INSERT INTO gamification_points (user_id, webapp_id, points, reason, source, created_at) VALUES (?, ?, ?, 'Referral-Bonus', 'referral', NOW())", [$userId, $webappId, $xp]);
+        try {
+            $result = (new GamificationService())->award($webappId, $userId, 'member_referral');
+            if ($result === null) {
+                // Keine aktive Earn-Rule oder Tages-Limit erreicht — kein Fehler,
+                // aber protokollieren damit stille Nicht-Vergabe auffaellt.
+                error_log("[Referral awardXp] Keine Punkte vergeben (Rule fehlt oder Limit erreicht) user={$userId} webapp={$webappId}");
+            }
+        } catch (\Throwable $e) {
+            error_log("[Referral awardXp] " . $e->getMessage());
+        }
     }
 
     private function getSetting(string $key, string $default = ''): string
