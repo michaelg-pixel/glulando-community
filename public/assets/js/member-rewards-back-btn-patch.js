@@ -1,28 +1,32 @@
 /**
- * member-rewards-back-btn-patch.js v1.0 (24.07.2026)
+ * member-rewards-back-btn-patch.js v1.1 (24.07.2026)
  *
- * Problem: Auf /rewards rendert Layout.shell() (app.js) die Standard-Topbar
- * mit Burger (#menu-toggle). Fuer Member ist der Sidebar-Drawer dort
- * praktisch leer — member-wa-nav-cleanup.js entfernt die Nav-Eintraege und
- * member-sidebar-minimal.js blendet featureabhaengige Links aus. Ergebnis:
- * ein "kaputtes" Menue ohne Weg zurueck (siehe Screenshot 24.07.2026).
+ * v1.1: Sidebar wird auf /rewards komplett ausgeblendet — nicht nur der
+ *       Burger. Grund: auf Desktop ist die Sidebar dauerhaft sichtbar und
+ *       zeigt dort denselben leeren Zustand wie der Mobile-Drawer (weisser
+ *       Block, "SPACES"-Ueberschrift ohne Eintraege). Der Zurueck-Button ist
+ *       damit der einzige, klare Weg raus — konsistent Desktop + Mobile.
+ *       Content ist bereits zentriert (max-width:680px in
+ *       PageMemberGamification), daher reicht margin-left:0 auf .main-content.
  *
- * Fix: Auf /rewards wird fuer Member der Burger ausgeblendet und an dessen
- * Stelle ein Zurueck-Button gesetzt. Bewusst Desktop UND Mobile — konsistent
- * gleiche UX, wie mit Michael abgestimmt.
+ * v1.0: Problem: Auf /rewards rendert Layout.shell() (app.js) die Standard-
+ *       Topbar mit Burger (#menu-toggle). Fuer Member ist der Sidebar-Drawer
+ *       dort praktisch leer — member-wa-nav-cleanup.js entfernt die Nav-
+ *       Eintraege und member-sidebar-minimal.js blendet featureabhaengige
+ *       Links aus. Ergebnis: ein "kaputtes" Menue ohne Weg zurueck.
  *
  * Zurueck-Logik: history.back() wenn moeglich, sonst Router -> /dashboard.
  *
  * Additiv: kein Eingriff in app.js / admin-gamification.js. Kein
  * MutationObserver auf document.body (CPU-Freeze!) — 500ms-Poll mit Guard.
- * Body-Marker mit gl-Prefix (gl-rw-noburger), damit er nicht von injizierten
+ * Body-Marker mit gl-Prefix (gl-rw-solo), damit er nicht von injizierten
  * Styles gehijackt werden kann.
  */
 (function () {
 'use strict';
 
 var BTN_ID  = 'gl-rw-back';
-var BODY_CL = 'gl-rw-noburger';
+var BODY_CL = 'gl-rw-solo';
 
 function isRewards() {
     var p = window.location.pathname || '';
@@ -40,8 +44,16 @@ function injectCSS() {
     var s = document.createElement('style');
     s.id = 'gl-rw-back-css';
     s.textContent =
+        /* Burger raus — ersetzt durch Zurueck-Button */
         'body.' + BODY_CL + ' .topbar #menu-toggle,' +
         'body.' + BODY_CL + ' .topbar .menu-toggle{display:none!important}' +
+        /* Sidebar komplett raus (Desktop-Rail + Mobile-Drawer + Backdrop) */
+        'body.' + BODY_CL + ' .sidebar,' +
+        'body.' + BODY_CL + ' .sidebar-backdrop{display:none!important}' +
+        /* Content ohne Sidebar-Versatz — Seite zentriert sich selbst */
+        'body.' + BODY_CL + ' .main-content{margin-left:0!important;' +
+        'width:100%!important;max-width:100%!important}' +
+        /* Zurueck-Button */
         '#' + BTN_ID + '{display:inline-flex;align-items:center;justify-content:center;' +
         'gap:6px;height:38px;min-width:38px;padding:0 12px;border:1px solid #e2e8f0;' +
         'background:#fff;border-radius:12px;color:#334155;font-size:14px;font-weight:600;' +
@@ -72,6 +84,15 @@ function mount() {
 
     injectCSS();
     document.body.classList.add(BODY_CL);
+
+    // Falls der Drawer beim Routenwechsel noch offen war: Scroll-Lock loesen.
+    // Ohne das bliebe body{overflow:hidden} stehen -> Seite nicht scrollbar.
+    if (typeof State !== 'undefined' && State.sidebarOpen) {
+        if (typeof Layout !== 'undefined' && Layout.closeSidebar) {
+            try { Layout.closeSidebar(); } catch (e) {}
+        }
+    }
+    if (document.body.style.overflow === 'hidden') document.body.style.overflow = '';
 
     var existing = document.getElementById(BTN_ID);
     // Shell wird bei jedem Route-Resolve neu gerendert -> ggf. neu einhaengen
