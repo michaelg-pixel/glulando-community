@@ -1,6 +1,17 @@
 <?php
 /**
- * CommunityWidgetController v1.12
+ * CommunityWidgetController v1.13
+ * v1.13: FIX my_points zeigte falsche naechste Stufe. Der Controller hielt
+ *        eine EIGENE Kopie der Level-Schwellen (LEVEL_NEXT_XP: 500/1500/
+ *        4000/10000, nur 5 Level). Seit GamificationService v1.6 gelten aber
+ *        1000/5000/15000/40000/80000/150000/300000 mit 8 Leveln. Folge: Das
+ *        Widget zeigte dauerhaft "500" als naechstes Ziel und passte sich beim
+ *        Level-Up nie an. Zusaetzlich rechnete das Frontend den Balken als
+ *        xp_total/next_level_xp statt Fortschritt INNERHALB der Stufe.
+ *        Fix: Kopie geloescht, wMyPoints() liest jetzt aus
+ *        GamificationService::getProfile() (single source of truth) und
+ *        liefert level_min_at / level_progress / points_to_next / is_max_level
+ *        ans Frontend.
  * v1.12: + Widget-Typ 'diary_checkin' (Erfolgs-Tagebuch: Streak + Heute-Status
  *        + Gewichts-Sparkline). Daten via DiaryController::widgetData().
  * v1.11: + Widget-Typ 'video' (YouTube, Vimeo, Bunny.net, Wistia).
@@ -23,23 +34,11 @@ namespace Glulando\Controllers;
 use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\WidgetService;
+use Glulando\Services\GamificationService;
 
 class CommunityWidgetController
 {
     private Database $db;
-
-    /**
-     * Level-Schwellen (synced mit GamificationService::LEVELS).
-     * Wert = XP-Anforderung um NAECHSTES Level zu erreichen.
-     * Level 5 = Endlevel, deshalb Schwelle = Endlevel-Minimum.
-     */
-    private const LEVEL_NEXT_XP = [
-        1 => 500,    // Einsteiger -> Content Creator
-        2 => 1500,   // Content Creator -> Digitaler Unternehmer
-        3 => 4000,   // Digitaler Unternehmer -> Online-Profi
-        4 => 10000,  // Online-Profi -> Business-Veteran
-        5 => 10000,  // Business-Veteran (Endlevel)
-    ];
 
     /** Widget-Katalog (single source of truth) */
     private static function catalogItems(): array
@@ -221,28 +220,61 @@ class CommunityWidgetController
     }
 
     /**
-     * v1.10: korrekte Level-Schwellen statt $level * 100.
-     * Synced mit GamificationService::LEVELS:
-     *   L1: 0,  L2: 500,  L3: 1500,  L4: 4000,  L5: 10000 (Endlevel)
+     * v1.13: Liest aus GamificationService::getProfile() — keine eigene
+     * Schwellen-Kopie mehr. Damit passt sich das Widget automatisch an,
+     * sobald ein Level erreicht wird, und bleibt bei kuenftigen
+     * Rebalances synchron.
+     *
+     * Liefert zusaetzlich:
+     *   level_min_at   untere Schwelle der aktuellen Stufe
+     *   level_progress Fortschritt INNERHALB der Stufe (0-100)
+     *   points_to_next fehlende Punkte bis zur naechsten Stufe
+     *   is_max_level   true wenn Endlevel erreicht (next_level_xp = null)
+     *
+     * Fail-silent: faellt bei Fehler auf die DB-Rohwerte zurueck, damit das
+     * Widget nie die ganze Sidebar-Response killt.
      */
     private function wMyPoints(int $wid, int $uid): array
     {
-        $g = $this->db->queryOne("SELECT xp_total, xp_this_week, level, level_name, streak_days FROM user_gamification WHERE user_id = ? AND webapp_id = ?", [$uid, $wid]);
-        if (!$g) {
-            return ['xp_total' => 0, 'xp_this_week' => 0, 'level' => 1, 'level_name' => 'Einsteiger', 'streak_days' => 0, 'next_level_xp' => 500];
+        try {
+            $p = (new GamificationService())->getProfile($wid, $uid);
+            $g = $this->db->queryOne(
+                "SELECT xp_this_week FROM user_gamification WHERE user_id = ? AND webapp_id = ?",
+                [$uid, $wid]
+            );
+            return [
+                'xp_total'       => (int)$p['balance'],
+                'xp_this_week'   => (int)($g->xp_this_week ?? 0),
+                'level'          => (int)$p['level'],
+                'level_name'     => $p['level_name'] ?: 'Einsteiger',
+                'level_min_at'   => (int)$p['level_min_at'],
+                'next_level_xp'  => $p['next_level_at'] !== null ? (int)$p['next_level_at'] : null,
+                'next_level_name'=> $p['next_level_name'],
+                'points_to_next' => (int)$p['points_to_next'],
+                'level_progress' => (int)$p['level_progress'],
+                'is_max_level'   => (bool)$p['is_max_level'],
+                'streak_days'    => (int)$p['streak_days'],
+            ];
+        } catch (\Throwable $e) {
+            error_log('wMyPoints fallback: ' . $e->getMessage());
+            $g = $this->db->queryOne(
+                "SELECT xp_total, xp_this_week, level, level_name, streak_days FROM user_gamification WHERE user_id = ? AND webapp_id = ?",
+                [$uid, $wid]
+            );
+            return [
+                'xp_total'       => (int)($g->xp_total ?? 0),
+                'xp_this_week'   => (int)($g->xp_this_week ?? 0),
+                'level'          => (int)($g->level ?? 1),
+                'level_name'     => $g->level_name ?? 'Einsteiger',
+                'level_min_at'   => 0,
+                'next_level_xp'  => null,
+                'next_level_name'=> null,
+                'points_to_next' => 0,
+                'level_progress' => 0,
+                'is_max_level'   => false,
+                'streak_days'    => (int)($g->streak_days ?? 0),
+            ];
         }
-        $level = (int)($g->level ?? 1);
-        if ($level < 1) $level = 1;
-        if ($level > 5) $level = 5;
-        $nextXp = self::LEVEL_NEXT_XP[$level] ?? 10000;
-        return [
-            'xp_total'      => (int)$g->xp_total,
-            'xp_this_week'  => (int)$g->xp_this_week,
-            'level'         => $level,
-            'level_name'    => $g->level_name ?: 'Einsteiger',
-            'streak_days'   => (int)$g->streak_days,
-            'next_level_xp' => $nextXp,
-        ];
     }
 
     private function wOnlineNow(int $wid, int $limit): array
