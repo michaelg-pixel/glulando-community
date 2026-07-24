@@ -1,9 +1,21 @@
 <?php
 /**
- * glulando.de — Double Opt-in Service v1.6
+ * glulando.de — Double Opt-in Service v1.7
+ * v1.7 24.07.2026: BUGFIX Willkommens-Post — falscher Name im Text.
+ *       postWelcomeGreeting() setzte display_name_override korrekt aus der DB
+ *       (fake_community_members #418), im Post-TEXT stand der Vorname aber
+ *       hartcodiert als "Sandra". Persona #418 wurde zwischenzeitlich in
+ *       "Petra Lindemann" umbenannt -> Post erschien unter "Petra Lindemann",
+ *       im Text stellte sie sich aber als "Sandra" vor. Betraf alle
+ *       Willkommens-Posts (bestaetigt: Posts 3407, 3490, 3492, 3495).
+ *       Fix: Vorname wird jetzt aus $fm->display_name abgeleitet — Name im
+ *       Text und Autorenzeile koennen nicht mehr auseinanderlaufen, auch
+ *       wenn die Persona erneut umbenannt wird. Fallback auf einen neutralen
+ *       Satz ohne Namen, falls display_name leer ist.
+ *       Nur der Content-Aufbau geaendert, keine Logik/Query sonst.
  * v1.6 26.06.2026: confirmToken() postet jetzt EINMALIG einen persoenlichen
- *       KI-Begruessungs-Post (Sandra Schneider, fake_member 418) in die
- *       Vorstellungsrunde (space 59) der Plattform-Community (webapp_id=1).
+ *       KI-Begruessungs-Post (fake_member 418) in die Vorstellungsrunde
+ *       (space 59) der Plattform-Community (webapp_id=1).
  *       Grund: Daten zeigten, dass neue Member beim Eintritt von NICHTS
  *       empfangen wurden (Welcome-Mail/DM/KI-Post ueber Versionen entfernt,
  *       Welcome-Popup feuerte frontendseitig unzuverlaessig -> alle 53 hatten
@@ -52,7 +64,7 @@ class DoubleOptinService
     // v1.6: Plattform-Community-Begruessung (nur webapp_id=1).
     private const WELCOME_WEBAPP_ID = 1;   // eigene Insider-Community
     private const WELCOME_SPACE_ID  = 59;  // "Vorstellungsrunde"
-    private const WELCOME_FAKE_ID   = 418; // Sandra Schneider (Gastgeberin)
+    private const WELCOME_FAKE_ID   = 418; // Gastgeberin (Name kommt aus DB)
     private const WELCOME_HOST_UID  = 18;  // user_id, auf dem KI-Posts laufen
 
     public function __construct()
@@ -219,11 +231,16 @@ class DoubleOptinService
 
     /**
      * v1.6: Postet EINMALIG einen persoenlichen Begruessungs-Post der
-     * KI-Gastgeberin (Sandra Schneider) in die Vorstellungsrunde der
-     * Plattform-Community. Stellt eine konkrete Frage -> aktiviert neue
-     * Member statt stillem Eintritt. Idempotent ueber
-     * metadata.welcome_for_user_id (JSON-Extract, kein Plain-=). Fail-silent:
-     * die Verifikation darf NIE an diesem Post scheitern.
+     * KI-Gastgeberin in die Vorstellungsrunde der Plattform-Community.
+     * Stellt eine konkrete Frage -> aktiviert neue Member statt stillem
+     * Eintritt. Idempotent ueber metadata.welcome_for_user_id (JSON-Extract,
+     * kein Plain-=). Fail-silent: die Verifikation darf NIE an diesem Post
+     * scheitern.
+     *
+     * v1.7: Der Vorname der Gastgeberin wird aus $fm->display_name abgeleitet
+     * statt hartcodiert. Vorher stand "Sandra" fest im Text, waehrend die
+     * Autorenzeile den echten DB-Namen zeigte — nach Umbenennung der Persona
+     * (#418 -> "Petra Lindemann") stellte sich Petra im Text als Sandra vor.
      */
     private function postWelcomeGreeting(int $newUserId, string $firstName): void
     {
@@ -248,8 +265,20 @@ class DoubleOptinService
 
             $name = trim($firstName);
             $greet = $name !== '' ? $name : 'und herzlich willkommen';
+
+            // v1.7: Vorname der Gastgeberin aus der DB (erstes Wort des
+            // display_name). Leerer Name -> Satz ohne Eigenname.
+            $hostFirst = trim((string)($fm->display_name ?? ''));
+            if ($hostFirst !== '') {
+                $parts = preg_split('/\s+/u', $hostFirst, -1, PREG_SPLIT_NO_EMPTY);
+                $hostFirst = $parts ? (string)$parts[0] : '';
+            }
+            $intro = $hostFirst !== ''
+                ? "Ich bin {$hostFirst} aus der Community."
+                : "Schön, dass du zur Community dazugehörst.";
+
             $content = "Hey {$greet}, schön dass du da bist! 👋\n\n"
-                     . "Ich bin Sandra aus der Community. Verrate uns gern in einem Satz: "
+                     . $intro . " Verrate uns gern in einem Satz: "
                      . "Woran arbeitest du gerade – und was möchtest du hier erreichen?\n\n"
                      . "Wir freuen uns auf dich! 🚀";
 
