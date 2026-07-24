@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando — Tool Generator Routes v1.6
+ * glulando — Tool Generator Routes v1.7
+ * v1.7: + Member POST /api/v1/tools/{id}/redeem-points (ToolSalesController::
+ *       redeemWithPoints) — Tool mit Gamification-Punkten freischalten.
+ *       Static /my-access bleibt vor den {id}-Wildcards.
  * v1.6: + Public POST /api/v1/tool/{id}/ai (ToolAiController::ask, keine
  *       AuthMiddleware — Token-gated via ?k=/X-Tool-Key). Live-KI nur fuer
  *       bezahlte ki_powered Tools. Laeuft ueber den generischen /api/-
@@ -55,6 +58,7 @@ return function ($router) {
         $r->get('/tools/my-access', [ToolSalesController::class, 'myAccess']);
         $r->get('/tools/{id}/access', [ToolSalesController::class, 'access']);
         $r->post('/tools/{id}/checkout', [ToolSalesController::class, 'checkout']);
+        $r->post('/tools/{id}/redeem-points', [ToolSalesController::class, 'redeemWithPoints']); // v1.7
 
         // Read-only Tool-Kacheln fuer Community-Spaces (alle eingeloggten Mitglieder)
         $r->get('/community/tools', [ToolGeneratorController::class, 'communityTools']);
