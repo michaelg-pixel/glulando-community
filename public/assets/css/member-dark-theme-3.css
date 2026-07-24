@@ -1,12 +1,11 @@
 /**
- * member-dark-theme-3.css v1.0
- * Teil 3 des Member-Dark-Modes. Deckt zwei weitere JS-injizierte
- * Style-Bloecke ab:
- *   - #gl-dy-styles      (member-diary.js)                 .gl-dy-*
- *   - #gl-ref-status-css (member-referral-status-patch.js) .gl-ref-*
- * Beide landen per <style> spaeter im Head als die <link>-Tags, daher
- * durchgaengig body.dark-Prefix (hoehere Spezifitaet) + !important, wo
- * die Quelle Inline-Styles setzt.
+ * member-dark-theme-3.css v1.1
+ * v1.1: + Post-Detail / Kommentare (member-wa-feed-detail.js).
+ *       Dieses Modul rendert AUSSCHLIESSLICH mit Inline-Styles und ohne
+ *       eigene Klassen -> Zugriff ueber die IDs (#wfd-body, #wfd-comments,
+ *       #wfd-input ...) und [style*=]-Treffer auf die konkreten Hex-Werte.
+ *       Stylesheet-!important schlaegt Inline ohne !important.
+ * v1.0: Erfolgs-Tagebuch (.gl-dy-*) + Werbelink-Widget (.gl-ref-*).
  * Aktiv nur bei body.dark.
  */
 
@@ -197,3 +196,58 @@ body.dark .cw-card input[readonly]{
   border-color:var(--wad-bdr)!important;
   color:#a8b8bf!important;
 }
+
+/* ══ POST-DETAIL / KOMMENTARE (#wfd-*) ════════════════
+   member-wa-feed-detail.js nutzt nur Inline-Styles, keine Klassen.
+   Zugriff daher ueber IDs + [style*=]-Treffer auf die Hex-Werte. */
+
+/* Post-Text + Kommentar-Ueberschrift (Inline color:#374151) */
+body.dark #wfd-body{color:var(--wad-text)}
+body.dark #wfd-body div[style*="#374151"]{color:var(--wad-text)!important}
+/* Zeitstempel / Zaehler (Inline color:#8696a0) */
+body.dark #wfd-body span[style*="#8696a0"]{color:#a8b8bf!important}
+
+/* Reaktions-Leiste: Trennlinien + inaktive Buttons */
+body.dark #wfd-reactions{
+  border-top-color:var(--wad-bdr)!important;
+  border-bottom-color:var(--wad-bdr)!important;
+}
+body.dark .wfd-react-btn[style*="#f9fafb"]{
+  background:var(--wad-panel-2)!important;
+  border-color:var(--wad-bdr)!important;
+  color:var(--wad-text)!important;
+}
+/* Zaehler in den Reaktions-Buttons */
+body.dark .wfd-react-btn span[style*="#374151"]{color:var(--wad-text)!important}
+
+/* Kommentar-Bubbles: Inline background:#f0f2f5 -> dunkel */
+body.dark #wfd-comments div[style*="#f0f2f5"]{
+  background:var(--wad-bub-in)!important;
+  color:var(--wad-text);
+}
+/* Autorenzeile in der Bubble */
+body.dark #wfd-comments div[style*="#374151"]{color:var(--wad-text)!important}
+/* Zeitstempel unter dem Kommentar */
+body.dark #wfd-comments span[style*="#8696a0"]{color:#a8b8bf!important}
+/* Leer-/Fehlerzustand (opacity:.4 auf dunkel zu schwach) */
+body.dark #wfd-comments div[style*="opacity:.4"]{opacity:.75!important;color:#a8b8bf}
+
+/* Eingabeleiste unten */
+body.dark #wfd-body + div[style*="#fff"]{
+  background:var(--wad-panel-2)!important;
+  border-top-color:var(--wad-bdr)!important;
+}
+body.dark #wfd-input{
+  background:var(--wad-panel)!important;
+  border-color:var(--wad-bdr)!important;
+  color:var(--wad-text)!important;
+}
+body.dark #wfd-input::placeholder{color:#8696a0}
+
+/* Merken-Button im Header */
+body.dark #wfd-bm-btn[style*="#8696a0"]{color:#a8b8bf!important}
+
+/* "Nicht hilfreich"-Button (member-comment-feedback.js) nutzt bereits
+   var(--border)/var(--text-muted) -> ueber Teil 2 abgedeckt. Nur der
+   Hover-Hintergrund braucht einen dunklen Wert. */
+body.dark .cf-down-btn:hover{background:rgba(255,255,255,.06)}
