@@ -1,12 +1,12 @@
 /**
- * member-dark-theme-2.css v1.1
- * v1.1: + Lesbarkeit Kanal-Untertitel (.wa-it-msg Opacity-Fix)
- *       + Kuehlschrank-Check (.fs-*) dark-faehig: setzt die vom Tool
- *         genutzten CSS-Variablen (--card-bg, --text, --text-muted,
- *         --border) unter body.dark + Overrides fuer hardcoded Farben.
+ * member-dark-theme-2.css v1.2
+ * v1.2: + Kurs-Space (.cs-card/.cs-bundle/.cs-tab) dark-faehig.
+ *       Die Cards kommen aus member-wa-space-course-type.js mit
+ *       INLINE-Styles (background:#fff etc.) -> Stylesheet-!important
+ *       schlaegt Inline. Graue Subtexte + Tabs via [style*=]-Selektoren,
+ *       damit aktive Tabs (Inline #00a884) unberuehrt bleiben.
+ * v1.1: + Lesbarkeit Kanal-Untertitel + Kuehlschrank-Check (.fs-*).
  * v1.0: Widget-Sidebar (.cw-*) + Spaces-Strip (.wa-strip-*/.wa-sdesk-*).
- * Ergaenzung zu member-dark-theme.css — deckt die JS-injizierten
- * Style-Bloecke ab, die NACH den <link>-Tags im <head> landen.
  * Aktiv nur bei body.dark.
  */
 
@@ -193,4 +193,37 @@ body.dark .fs-wrap input[type="text"]{
   background:var(--wad-panel-2);
   color:var(--wad-text);
   border-color:var(--wad-bdr);
+}
+
+/* ══ KURS-SPACE (.cs-*) ═══════════════════════════════
+   member-wa-space-course-type.js rendert Cards mit INLINE-Styles
+   (background:#fff;border:1px solid #e5e7eb etc.). Stylesheet-
+   !important schlaegt Inline-Styles ohne !important. */
+
+/* Cards: weiss -> Panel; Titel erbt helle Textfarbe -> lesbar */
+body.dark .cs-card,
+body.dark .cs-bundle{
+  background:var(--wad-panel-2)!important;
+  border-color:var(--wad-bdr)!important;
+  color:var(--wad-text);
+}
+/* Graue Subtexte (Headline, Modul-Anzahl, Fortschritt-Label):
+   inline color:#6b7280 -> aufhellen. [style*=] trifft nur diese. */
+body.dark .cs-card [style*="#6b7280"],
+body.dark .cs-bundle [style*="#6b7280"]{color:#a8b8bf!important}
+/* Preis (<strong> ohne Inline-Farbe) erbt jetzt hell — Punkte-/
+   Kostenlos-Preise haben eigene Inline-Farben (lila/gruen), bleiben. */
+/* Fortschritts-Track: inline background:#f0f2f5 -> dunkel */
+body.dark .cs-card [style*="#f0f2f5"]{background:var(--wad-hover)!important}
+/* Hover-Schatten aus dem JS (rgba schwarz) wirkt auf dunkel kaum —
+   stattdessen dezente Aufhellung */
+body.dark .cs-card:hover,
+body.dark .cs-bundle:hover{box-shadow:0 4px 14px rgba(0,0,0,.45)!important;border-color:#3a4a54!important}
+
+/* Filter-Tabs: inaktive haben inline background:#fff — nur diese
+   umfaerben, der aktive Tab (inline #00a884) bleibt unberuehrt. */
+body.dark .cs-tab[style*="background:#fff"]{
+  background:var(--wad-panel-2)!important;
+  color:var(--wad-text)!important;
+  border-color:var(--wad-bdr)!important;
 }
