@@ -1,5 +1,10 @@
 /**
- * admin-tools-redesign-patch.js v1.1
+ * admin-tools-redesign-patch.js v1.2
+ * v1.2: + Punkte-Einloesung (points_price) + Tages-Limit (daily_ai_limit) im
+ *       Verkaufen-Modal. Dieses Modal ist die tatsaechlich sichtbare Version
+ *       (ueberschreibt openPricing); die Felder muessen daher HIER liegen, nicht
+ *       nur in admin-tools-pricing-patch.js. Punkte-Feld immer sichtbar
+ *       (unabhaengig vom Verkauf-Toggle), Limit-Feld nur bei ki_powered.
  * v1.1: + Thank-You-URL (Danke-Seite /danke/tool/{id}) im Verkaufen-Modal
  *       mit Copy-Button — zum Eintragen als DS24 Thank-You-URL.
  * v1.0: Premium-Redesign fuer /admin/tools (AdminToolGenerator):
@@ -108,11 +113,13 @@ waitFor(function () {
       var sale = (t.is_paid == 1)
         ? '<span class="gl-tgr-badge gl-tgr-sale">\uD83D\uDCB6 ' + Number(t.price_eur || 0).toFixed(2).replace('.', ',') + ' \u20AC</span>'
         : '<span class="gl-tgr-badge gl-tgr-free">Gratis</span>';
+      var ptsBadge = (t.points_price && Number(t.points_price) > 0)
+        ? '<span class="gl-tgr-badge" style="background:#f3e8ff;color:#7c3aed;">\u2B50 ' + Number(t.points_price) + ' Pkt</span>' : '';
       return '<div class="gl-tgr-card">' +
         '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:.5rem;">' +
           '<div style="flex:1;min-width:0;">' +
             '<h4 style="margin:0 0 .35rem;font-size:.92rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + self.esc((t.title || '').substring(0, 60)) + '</h4>' +
-            '<div class="gl-tgr-badges">' + sale + course + space + ki +
+            '<div class="gl-tgr-badges">' + sale + ptsBadge + course + space + ki +
               '<span>\u00B7 ' + new Date(t.created_at).toLocaleDateString('de-DE') + '</span>' +
               (t.views ? '<span>\u00B7 \uD83D\uDC41\uFE0F ' + t.views + '</span>' : '') +
               (t.leads_captured ? '<span>\u00B7 \uD83C\uDFAF ' + t.leads_captured + '</span>' : '') +
@@ -133,12 +140,24 @@ waitFor(function () {
   TG.openPricing = function (id) {
     var t = this.tools.find(function (x) { return x.id == id; }) || {};
     var paid = t.is_paid == 1;
+    var isKi = t.tool_type === 'ki_powered';
+    var pts = (t.points_price != null && Number(t.points_price) > 0) ? String(t.points_price) : '';
+    var lim = (t.daily_ai_limit != null && Number(t.daily_ai_limit) > 0) ? String(t.daily_ai_limit) : '';
     var thanksUrl = location.origin + '/danke/tool/' + id;
+
+    var limitBlock = isKi ? (
+      '<div style="display:flex;flex-direction:column;gap:.4rem;padding:.8rem;background:linear-gradient(135deg,#fff7ed,#fef2f2);border:1px solid #fed7aa;border-radius:12px;">' +
+        '<label style="font-weight:600;font-size:.85rem;">\u23F1\uFE0F KI-Nutzung pro Tag begrenzen</label>' +
+        '<input id="tg-daily-limit" type="text" inputmode="numeric" value="' + this.esc(lim) + '" placeholder="z.B. 3 (leer = unbegrenzt)" style="width:100%;border:1px solid var(--border,#d1d5db);border-radius:10px;padding:.6rem;box-sizing:border-box;min-height:44px;font-size:16px;">' +
+        '<p style="font-size:.72rem;color:var(--text-muted,#6b7280);margin:0;">Wie oft ein Member pro Tag eine KI-Eingabe machen darf. Sch\u00fctzt deine API-Kosten. Empfehlung: 2\u20135.</p>' +
+      '</div>'
+    ) : '';
+
     this.showModal('\uD83D\uDCB6 Tool verkaufen', 
       '<div style="display:flex;flex-direction:column;gap:.85rem;">' +
         '<p style="margin:0;font-size:.82rem;color:var(--text-muted,#6b7280);">Kostenpflichtige Tools zeigen Membern eine Paywall und werden \u00fcber Digistore24 abgerechnet. Als IPN-URL in DS24: <code style="font-size:.75rem;">https://glulando.de/api/webhooks/digistore</code></p>' +
         '<label style="display:flex;align-items:center;gap:.5rem;font-weight:600;font-size:.9rem;cursor:pointer;">' +
-          '<input type="checkbox" id="tg-price-on" ' + (paid ? 'checked' : '') + ' style="width:18px;height:18px;"> Tool kostenpflichtig anbieten</label>' +
+          '<input type="checkbox" id="tg-price-on" ' + (paid ? 'checked' : '') + ' style="width:18px;height:18px;"> Tool kostenpflichtig anbieten (Digistore24)</label>' +
         '<div id="tg-price-fields" style="display:' + (paid ? 'flex' : 'none') + ';flex-direction:column;gap:.75rem;">' +
           '<div><label style="font-weight:600;font-size:.85rem;display:block;margin-bottom:.25rem;">Preis (EUR)</label>' +
           '<input id="tg-price-eur" type="number" step="0.01" min="1" value="' + (t.price_eur || '') + '" placeholder="z.B. 27.00" style="width:100%;border:1px solid var(--border,#d1d5db);border-radius:10px;padding:.6rem;box-sizing:border-box;"></div>' +
@@ -150,6 +169,13 @@ waitFor(function () {
           '<button type="button" onclick="AdminToolGenerator.copyField(\'tg-thanks-url\',\'Danke-URL kopiert!\')" style="padding:.4rem .8rem;border-radius:8px;border:1px solid var(--border,#d1d5db);background:var(--bg-card,#fff);cursor:pointer;min-height:44px;">\uD83D\uDCCB</button></div>' +
           '<p style="font-size:.75rem;color:var(--text-muted,#6b7280);margin:.3rem 0 0;">Mit DS24-Abbuchungshinweis + direktem Community-Zugang zum Tool.</p></div>' +
         '</div>' +
+        // v1.2: Punkte-Einloesung — immer sichtbar, unabhaengig vom DS24-Toggle.
+        '<div style="display:flex;flex-direction:column;gap:.4rem;padding:.8rem;background:linear-gradient(135deg,#faf5ff,#eff6ff);border:1px solid #e9d5ff;border-radius:12px;">' +
+          '<label style="font-weight:600;font-size:.85rem;">\u2B50 Mit Punkten einl\u00f6sbar</label>' +
+          '<input id="tg-points-price" type="text" inputmode="numeric" value="' + this.esc(pts) + '" placeholder="z.B. 500 (leer = aus)" style="width:100%;border:1px solid var(--border,#d1d5db);border-radius:10px;padding:.6rem;box-sizing:border-box;min-height:44px;font-size:16px;">' +
+          '<p style="font-size:.72rem;color:var(--text-muted,#6b7280);margin:0;">Punkte, die ein Member zum Freischalten braucht. Funktioniert auch bei gratis &amp; DS24-Tools \u2014 der Member hat dann die Wahl. Leer = nicht per Punkte einl\u00f6sbar.</p>' +
+        '</div>' +
+        limitBlock +
         '<button id="tg-price-save" onclick="AdminToolGenerator.submitPricing(' + id + ')" style="padding:.7rem;border-radius:10px;border:none;background:linear-gradient(90deg,#059669,#10b981);color:#fff;font-weight:700;cursor:pointer;font-size:.95rem;">\u2705 Speichern</button>' +
       '</div>');
     var chk = document.getElementById('tg-price-on');
@@ -167,14 +193,31 @@ waitFor(function () {
     var ds24 = (document.getElementById('tg-price-ds24')?.value || '').trim();
     if (isPaid && (!price || price <= 0)) return this.toast('Bitte Preis angeben.', 'error');
     if (isPaid && !ds24) return this.toast('Bitte DS24 Produkt-ID angeben.', 'error');
+
+    // v1.2: Punkte-Preis + Tages-Limit einsammeln (leer/0 => Backend NULL).
+    var ptsRaw = (document.getElementById('tg-points-price')?.value || '').replace(/[^0-9]/g, '').trim();
+    var pointsPrice = ptsRaw ? parseInt(ptsRaw, 10) : 0;
+    var payload = {
+      is_paid: isPaid ? 1 : 0,
+      price_eur: isPaid ? price : null,
+      digistore_product_id: isPaid ? ds24 : '',
+      points_price: pointsPrice
+    };
+    var limEl = document.getElementById('tg-daily-limit');
+    if (limEl) {
+      var limRaw = (limEl.value || '').replace(/[^0-9]/g, '').trim();
+      payload.daily_ai_limit = limRaw ? parseInt(limRaw, 10) : 0;
+    }
+
     var btn = document.getElementById('tg-price-save');
     if (btn) { btn.disabled = true; btn.textContent = '\u23F3 Speichert...'; }
-    API.request('PUT', '/admin/tools/generated/' + id + '/pricing', {
-      is_paid: isPaid ? 1 : 0, price_eur: isPaid ? price : null, digistore_product_id: isPaid ? ds24 : ''
-    }).then(function (r) {
+    API.request('PUT', '/admin/tools/generated/' + id + '/pricing', payload).then(function (r) {
       if (r && r.error) { self.toast(r.message || 'Fehler.', 'error'); if (btn) { btn.disabled = false; btn.textContent = '\u2705 Speichern'; } return; }
       self.closeModal();
-      self.toast(isPaid ? 'Tool ist jetzt im Verkauf! \uD83D\uDCB6' : 'Tool ist jetzt gratis.');
+      var msg = isPaid ? 'Tool ist jetzt im Verkauf! \uD83D\uDCB6' : 'Gespeichert.';
+      if (pointsPrice > 0) msg += ' \u2B50 ' + pointsPrice + ' Punkte.';
+      if (payload.daily_ai_limit > 0) msg += ' \u23F1\uFE0F ' + payload.daily_ai_limit + '\u00d7/Tag.';
+      self.toast(msg);
       self.loadTools().then(function () { self.render(); });
     }).catch(function () {
       self.toast('Netzwerkfehler.', 'error');
