@@ -1,7 +1,14 @@
 <?php
 /**
- * glulando.de — Tool AI Controller v1.0
- * Live-KI-Endpoint fuer generierte Tools (ToolGeneratorController).
+ * glulando.de — Tool AI Controller v1.1
+ * v1.1: + TAGES-LIMIT pro Tool (generated_tools.daily_ai_limit). Schuetzt vor
+ *       ausufernden API-Kosten: jeder Zugang darf ein Tool nur X mal pro Tag
+ *       nutzen. Gezaehlt wird pro Tool + Tag + Zugangs-Schluessel
+ *       (HMAC aus ?k=Token + IP) in tool_ai_usage. NULL/0 = unbegrenzt.
+ *       Pruefung VOR dem KI-Call (kostet nichts, wenn Limit erreicht), Zaehler
+ *       wird nur nach erfolgreicher Antwort erhoeht (fehlgeschlagene Calls
+ *       zaehlen nicht gegen den Nutzer). 429 + Klartext bei Limit.
+ * v1.0: Live-KI-Endpoint fuer generierte Tools (ToolGeneratorController).
  *
  * POST /api/v1/tool/{id}/ai   (public, kein AuthMiddleware — Token-gated)
  *   Body: { "input": "Nutella", "context": "optional Kurzkontext" }
@@ -50,7 +57,7 @@ class ToolAiController
         if (!$id) { Response::error('Tool-ID fehlt.', 400); return; }
 
         $tool = $this->db->queryOne(
-            "SELECT id, webapp_id, tool_type, is_paid, ki_model, prompt, title, category
+            "SELECT id, webapp_id, tool_type, is_paid, daily_ai_limit, ki_model, prompt, title, category
              FROM generated_tools WHERE id = ? AND status = 'active'",
             [$id]
         );
@@ -67,6 +74,21 @@ class ToolAiController
         $token = (string)($_GET['k'] ?? ($_SERVER['HTTP_X_TOOL_KEY'] ?? ''));
         if (!ToolSalesController::verifyToken($id, $token)) {
             Response::error('Kein gueltiger Zugang.', 403); return;
+        }
+
+        // v1.1: Tages-Limit pruefen (VOR dem KI-Call). NULL/0 = unbegrenzt.
+        $limit = $tool->daily_ai_limit !== null ? (int)$tool->daily_ai_limit : 0;
+        $usageKey = $this->usageKey($token);
+        if ($limit > 0) {
+            $used = $this->currentUsage($id, $usageKey);
+            if ($used >= $limit) {
+                Response::error(
+                    'Tages-Limit erreicht. Du kannst dieses Tool ' . $limit . ($limit === 1 ? ' mal' : ' mal') . ' pro Tag nutzen. Komm morgen wieder \u{1F642}',
+                    429,
+                    ['limit' => $limit, 'used' => $used]
+                );
+                return;
+            }
         }
 
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
@@ -107,6 +129,19 @@ class ToolAiController
             return;
         }
 
+        // v1.1: Nutzung fuer das Tages-Limit hochzaehlen (nur bei Erfolg).
+        // Fail-silent: ein Zaehl-Fehler darf die Antwort nie verschlucken.
+        if ($limit > 0) {
+            try {
+                $this->db->execute(
+                    "INSERT INTO tool_ai_usage (tool_id, usage_day, usage_key, hits)
+                     VALUES (?, CURDATE(), ?, 1)
+                     ON DUPLICATE KEY UPDATE hits = hits + 1",
+                    [$id, $usageKey]
+                );
+            } catch (\Throwable $e) { /* ignore */ }
+        }
+
         // Nutzung tracken (fail-silent)
         try {
             $this->db->execute(
@@ -115,9 +150,44 @@ class ToolAiController
             );
         } catch (\Throwable $e) { /* ignore */ }
 
+        // Rest-Kontingent fuer heute mitliefern (fuer optionale UI-Anzeige).
+        $remaining = null;
+        if ($limit > 0) {
+            $remaining = max(0, $limit - ($this->currentUsage($id, $usageKey)));
+        }
+
         Response::success([
-            'answer' => trim((string)($res['content'] ?? '')),
+            'answer'          => trim((string)($res['content'] ?? '')),
+            'daily_limit'     => $limit > 0 ? $limit : null,
+            'daily_remaining' => $remaining,
         ]);
+    }
+
+    /**
+     * v1.1: Stabiler Tages-Zugangs-Schluessel pro Member ohne Login.
+     * HMAC aus Access-Token (pro Kaeufer aus /access) + Client-IP. Kein
+     * Klartext-Token in der DB. Faellt bei fehlender IP auf reines Token
+     * zurueck.
+     */
+    private function usageKey(string $token): string
+    {
+        $ip = (string)($_SERVER['HTTP_CF_CONNECTING_IP']
+            ?? $_SERVER['HTTP_X_FORWARDED_FOR']
+            ?? $_SERVER['REMOTE_ADDR']
+            ?? '');
+        if (str_contains($ip, ',')) { $ip = trim(explode(',', $ip)[0]); }
+        $secret = getenv('JWT_SECRET') ?: ($_ENV['JWT_SECRET'] ?? 'gl-tool-fallback');
+        return substr(hash_hmac('sha256', $token . '|' . $ip, $secret), 0, 40);
+    }
+
+    /** v1.1: Bisherige Nutzung heute fuer (Tool, Schluessel). */
+    private function currentUsage(int $toolId, string $usageKey): int
+    {
+        $row = $this->db->queryOne(
+            "SELECT hits FROM tool_ai_usage WHERE tool_id = ? AND usage_day = CURDATE() AND usage_key = ?",
+            [$toolId, $usageKey]
+        );
+        return (int)($row->hits ?? 0);
     }
 
     /**
