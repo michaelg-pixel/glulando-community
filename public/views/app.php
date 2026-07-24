@@ -61,10 +61,10 @@ header('Expires: 0');
     <!-- Member Dark Mode: MUSS als letztes CSS laden (ueberschreibt die
          hardcoded Farben der member-wa-*.css). Aktiv nur bei body.dark.
          Teil 2 deckt die JS-injizierten Bloecke ab (.cw-* Widgets,
-         Spaces-Strip) und nutzt body.dark-Prefix, da deren style-Tags
-         spaeter im Head landen. -->
+         Spaces-Strip, Fridge-Tool) und nutzt body.dark-Prefix, da deren
+         style-Tags spaeter im Head landen. -->
     <link rel="stylesheet" href="/assets/css/member-dark-theme.css?v=20260724-v001">
-    <link rel="stylesheet" href="/assets/css/member-dark-theme-2.css?v=20260724-v001">
+    <link rel="stylesheet" href="/assets/css/member-dark-theme-2.css?v=20260724-v002">
     <style>
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
         /* Lite: immer Light-Mode — kein dunkles html/body */
