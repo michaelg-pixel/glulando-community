@@ -62,11 +62,11 @@ header('Expires: 0');
          hardcoded Farben der member-wa-*.css). Aktiv nur bei body.dark.
          Teil 2/3 decken die JS-injizierten Bloecke ab (Widgets, Spaces-
          Strip, Fridge-Tool, Kurs-Cards, Erfolgs-Tagebuch, Werbelink,
-         Post-Detail/Kommentare) und nutzen body.dark-Prefix, da deren
+         Feed-Cards + Kommentare) und nutzen body.dark-Prefix, da deren
          style-Tags spaeter im Head landen. -->
     <link rel="stylesheet" href="/assets/css/member-dark-theme.css?v=20260724-v001">
     <link rel="stylesheet" href="/assets/css/member-dark-theme-2.css?v=20260724-v003">
-    <link rel="stylesheet" href="/assets/css/member-dark-theme-3.css?v=20260724-v002">
+    <link rel="stylesheet" href="/assets/css/member-dark-theme-3.css?v=20260724-v003">
     <style>
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
         /* Lite: immer Light-Mode — kein dunkles html/body */
