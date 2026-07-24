@@ -1,10 +1,12 @@
 /**
- * member-dark-theme-3.css v1.1
- * v1.1: + Post-Detail / Kommentare (member-wa-feed-detail.js).
- *       Dieses Modul rendert AUSSCHLIESSLICH mit Inline-Styles und ohne
- *       eigene Klassen -> Zugriff ueber die IDs (#wfd-body, #wfd-comments,
- *       #wfd-input ...) und [style*=]-Treffer auf die konkreten Hex-Werte.
- *       Stylesheet-!important schlaegt Inline ohne !important.
+ * member-dark-theme-3.css v1.2
+ * v1.2: + FEED-CARDS & KOMMENTARE (.wfc-*) — das ist der Renderer, der im
+ *       Dashboard-Feed tatsaechlich laeuft (member-wa-feed-cards-patch.js).
+ *       Der Kommentar-Container .wfc-comments hat hartes background:#f0f2f5
+ *       und blieb dadurch hell. Die Kommentare DARIN kommen aus
+ *       loadAndRenderComments() (community-helpers.js) mit .comment-node /
+ *       .form-input / .text-muted.
+ * v1.1: + Post-Detail (#wfd-*, member-wa-feed-detail.js).
  * v1.0: Erfolgs-Tagebuch (.gl-dy-*) + Werbelink-Widget (.gl-ref-*).
  * Aktiv nur bei body.dark.
  */
@@ -196,6 +198,77 @@ body.dark .cw-card input[readonly]{
   border-color:var(--wad-bdr)!important;
   color:#a8b8bf!important;
 }
+
+/* ══ FEED-CARDS + KOMMENTARE (.wfc-*) ═════════════════
+   member-wa-feed-cards-patch.js — DAS ist der Renderer im Dashboard-Feed.
+   Kommentare darin: loadAndRenderComments() aus community-helpers.js
+   (.comment-node / .form-input / .text-muted). */
+
+/* Karte + Trennlinien (Quelle: border:1px solid #e5e7eb) */
+body.dark .wfc-card{border-color:var(--wad-bdr)}
+body.dark .wfc-card:hover{box-shadow:0 2px 10px rgba(0,0,0,.4)}
+body.dark .wfc-actions{border-top-color:var(--wad-bdr)}
+body.dark .wfc-time,
+body.dark .wfc-stats{color:#a8b8bf}
+body.dark .wfc-actions button{color:#a8b8bf}
+body.dark .wfc-actions button:hover,
+body.dark .wfc-actions button.active{color:var(--wad-accent)}
+body.dark .wfc-menu button{color:#a8b8bf}
+body.dark .wfc-empty{color:#a8b8bf;opacity:.8}
+body.dark .wfc-loadmore.done{color:#a8b8bf}
+
+/* KOMMENTAR-CONTAINER — Quelle: background:#f0f2f5 (Ursache fuer "bleibt hell") */
+body.dark .wfc-comments{
+  background:var(--wad-panel)!important;
+  border-top-color:var(--wad-bdr)!important;
+}
+
+/* Kommentare aus community-helpers.js (renderCommentNode) */
+body.dark .wfc-comments .comment-node{color:var(--wad-text)}
+body.dark .wfc-comments .comment-text{color:var(--wad-text)}
+body.dark .wfc-comments .text-muted{color:#a8b8bf!important}
+body.dark .wfc-comments strong{color:var(--wad-text)}
+body.dark .wfc-comments .avatar{background:var(--wad-hover);color:var(--wad-text)}
+/* Kommentar-Eingabe (.form-input aus app.css) */
+body.dark .wfc-comments .form-input{
+  background:var(--wad-panel-2)!important;
+  border-color:var(--wad-bdr)!important;
+  color:var(--wad-text)!important;
+}
+body.dark .wfc-comments .form-input::placeholder{color:#8696a0}
+/* Antwort-Indikator */
+body.dark .wfc-comments .reply-indicator{
+  background:rgba(0,168,132,.1)!important;
+  color:#6ee7b7!important;
+}
+
+/* Composer (Neuen Beitrag erstellen) */
+body.dark .wfc-comp-full{border-color:var(--wad-bdr)}
+body.dark .wfc-comp-full textarea{
+  background:var(--wad-panel-2)!important;
+  border-bottom-color:var(--wad-bdr)!important;
+  color:var(--wad-text)!important;
+}
+body.dark .wfc-comp-full textarea::placeholder{color:#8696a0}
+body.dark .wfc-comp-btns label,
+body.dark .wfc-comp-btns button{
+  background:var(--wad-panel-2)!important;
+  color:var(--wad-text)!important;
+}
+body.dark .wfc-comp-btns label:hover,
+body.dark .wfc-comp-btns button:hover{background:var(--wad-hover)!important}
+body.dark .wfc-preview{
+  background:var(--wad-panel)!important;
+  border-bottom-color:var(--wad-bdr)!important;
+}
+body.dark .wfc-preview-item{border-color:var(--wad-bdr)}
+/* Compose-Banner: heller Gruen-Gradient -> dezent dunkel */
+body.dark .wfc-compose{
+  background:rgba(0,168,132,.1)!important;
+  border-color:rgba(0,168,132,.45)!important;
+}
+body.dark .wfc-compose div[style*="#065f46"]{color:#6ee7b7!important}
+body.dark .wfc-compose div[style*="#6b7280"]{color:#a8b8bf!important}
 
 /* ══ POST-DETAIL / KOMMENTARE (#wfd-*) ════════════════
    member-wa-feed-detail.js nutzt nur Inline-Styles, keine Klassen.
