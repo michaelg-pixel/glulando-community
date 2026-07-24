@@ -1,6 +1,19 @@
 <?php
 /**
- * glulando.de — DailyRecipePostService v1.2
+ * glulando.de — DailyRecipePostService v1.3
+ * v1.3 (24.07.2026): BUGFIX — seit Feature-Launch (19.07.) wurde NIE ein
+ *      Tagesrezept gepostet. Ursache: AiPostQualityFilter::mentionsRealPerson()
+ *      (v1.1-Backstop) lehnte jeden Rezept-Text ab. Rezepte treffen beide
+ *      Bedingungen des Backstops zufaellig: Gerichtnamen und Zutaten wie
+ *      "Griechischer Joghurt" oder "Roter Linsensalat" matchen das
+ *      Vor+Nachname-Muster, Koch-Vokabular triggert die Bio-Signalwoerter.
+ *      Fix: passes() wird jetzt mit $webappId (praeziserer Phantom-Asset-
+ *      Check gegen echte Resource-Titel statt konservativem Modus) und
+ *      $skipPersonCheck=true aufgerufen. Rezepte enthalten bauartbedingt
+ *      keine Personen-Biografien — der Prompt erlaubt keine Namen, keine
+ *      Links, keine Produktnennungen. Alle uebrigen Filterregeln (Laenge,
+ *      Struktur, Floskeln, Phantom-Assets) bleiben aktiv.
+ *      Nur die Filter-Zeile geaendert, keine Logik sonst.
  * v1.2 (23.07.2026): Zeitfenster von 10:00-13:59 auf 08:00-13:59 erweitert.
  *      Grund: Tagesrezept soll morgens erscheinen (passend zu Frueh-
  *      stuecks-Rezepten und preferred_time='morning' der Koechin), damit
@@ -163,7 +176,12 @@ class DailyRecipePostService
             if ($text === '' || mb_strlen($text) < 200) return null;
 
             $text = AdvertLabelEnforcer::enforce($text, 'de', $wid);
-            if (!AiPostQualityFilter::passes($text, 'DailyRecipe')) return null;
+
+            // v1.3: $wid -> praeziser Phantom-Asset-Abgleich gegen echte Titel.
+            // skipPersonCheck=true -> Real-Personen-Backstop uebersprungen; er
+            // matchte Gerichtnamen/Zutaten ("Griechischer Joghurt") als
+            // "Vorname Nachname" und blockierte damit JEDES Rezept.
+            if (!AiPostQualityFilter::passes($text, 'DailyRecipe', $wid, true)) return null;
 
             $title = 'gesundes Gericht';
             if (preg_match('/Tagesrezept:\s*(.+)/u', $text, $m)) {
