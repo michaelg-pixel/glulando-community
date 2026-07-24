@@ -1,30 +1,28 @@
 /**
- * member-header-icons-row-patch.js v1.4
- * Problem (mobil): Glocke (#gl-mbell), DM-Icon (#gl-dm-hdr) und Punkte-Chip
- *   (#m-rew-chip) sind drei unabhaengige position:fixed Elemente oben rechts.
- *   Der Chip waechst nach LINKS (variable Breite) und ueberlappt die Icons.
- * Fix: Alle werden in einen Container (#gl-hdr-row) adoptiert.
- *   DOM-Move erhaelt alle Event-Listener.
- * v1.4: Mobil DREIZEILIG — Zahnrad ueberlappte den Punkte-Chip (Zeile 2).
- *        Zeile 1: Glocke | DM
- *        Zeile 2: Punkte-Chip
- *        Zeile 3: Widget-Zahnrad (darunter, rechtsbuendig)
- *       Mobil wird das Zahnrad direkt in die Row (nach dem Chip) adoptiert,
- *       Desktop weiterhin einzeilig in #gl-hdr-icons: Glocke | DM | Zahnrad | Chip.
- * v1.3: Zahnrad (#cw-toggle aus community-widgets-sidebar.js) nur auf
- *       /dashboard adoptiert; Row mobil an right:12px; Header-Padding exakt.
- *       Verlaesst der User /dashboard, setzt placeToggle() aus dem
- *       Original-Skript das Zahnrad selbst wieder um (contains-Check).
- * v1.2/1.1: aeltere Versionen.
+ * member-header-icons-row-patch.js v1.5
+ * Problem (mobil): Glocke (#gl-mbell), DM (#gl-dm-hdr), Punkte-Chip
+ *   (#m-rew-chip) und Widget-Zahnrad (#cw-toggle) sind unabhaengige
+ *   fixed/absolute Overlays oben rechts und ueberlappen sich.
+ * Fix: Adoption in einen Container (#gl-hdr-row). DOM-Move erhaelt Listener.
+ * v1.5: Chip blieb trotz Adoption an seiner fixed-Position sichtbar
+ *       (Styles wurden ueberschrieben). Jetzt:
+ *       - pinInline() setzt position/top/right/left/bottom per
+ *         setProperty(..., 'important') -> schlaegt garantiert jede Regel.
+ *       - Pin wird bei JEDEM Tick erneut gesetzt (nicht nur einmal).
+ *       - Tick 500ms statt 1000ms.
+ *       Layout mobil: Zeile 1 = Glocke | DM | Chip, Zeile 2 = Zahnrad.
+ *       Desktop einzeilig: Glocke | DM | Chip | Zahnrad.
+ * v1.4: Zahnrad mobil in eigene Zeile. v1.3: Zahnrad-Adoption nur /dashboard;
+ *       verlaesst der User /dashboard, platziert community-widgets-sidebar.js
+ *       ihn selbst neu (contains-Check). v1.2/1.1: aeltere Versionen.
  */
 (function(){
 'use strict';
 if(window.__glHdrRowPatch) return;
 window.__glHdrRowPatch = true;
 
-var ICON_IDS = ['gl-mbell','gl-dm-hdr'];
+var ICON_IDS = ['gl-mbell','gl-dm-hdr','m-rew-chip'];
 var GEAR_ID  = 'cw-toggle';
-var CHIP_ID  = 'm-rew-chip';
 
 function isMobile(){ return window.innerWidth <= 768; }
 
@@ -35,7 +33,6 @@ s.textContent = [
  '#gl-hdr-row{position:fixed;top:12px;right:18px;z-index:9000;',
  ' display:flex;align-items:center;gap:8px}',
  '#gl-hdr-icons{display:flex;align-items:center;gap:8px}',
- /* Zahnrad in der Row: auf Icon-Groesse normieren (Original: 44px, absolut) */
  '#gl-hdr-row #cw-toggle{width:38px;height:38px;font-size:18px;',
  ' box-shadow:0 2px 8px rgba(0,168,132,.35)}',
  '@supports(top:env(safe-area-inset-top)){#gl-hdr-row{top:calc(12px + env(safe-area-inset-top))}}',
@@ -44,7 +41,7 @@ s.textContent = [
  ' #gl-hdr-icons{gap:8px}',
  ' #gl-hdr-row #cw-toggle{width:36px;height:36px;font-size:17px}',
  ' @supports(top:env(safe-area-inset-top)){#gl-hdr-row{top:calc(8px + env(safe-area-inset-top))}}',
- ' #gl-hdr-row #m-rew-chip .m-rew-lvl{display:none!important}',
+ ' #gl-hdr-icons #m-rew-chip .m-rew-lvl{display:none!important}',
  ' .wa-ct-head,.wa-header{padding-right:var(--gl-hdrrow-w,116px)!important;box-sizing:border-box}',
  '}'
 ].join('');
@@ -67,45 +64,46 @@ function ensureRow(){
  return { row: row, icons: icons };
 }
 
-/* Inline-Styles — schlagen jede Stylesheet-Regel der Original-Skripte. */
+/* v1.5: !important-Inline-Styles — schlagen garantiert jede Regel,
+   auch !important-Stylesheets. Wird bei jedem Tick erneut gesetzt. */
 function pinInline(el){
- el.style.position = 'relative';
- el.style.top = 'auto';
- el.style.right = 'auto';
- el.style.left = 'auto';
- el.style.bottom = 'auto';
- el.style.flexShrink = '0';
+ el.style.setProperty('position','relative','important');
+ el.style.setProperty('top','auto','important');
+ el.style.setProperty('right','auto','important');
+ el.style.setProperty('left','auto','important');
+ el.style.setProperty('bottom','auto','important');
+ el.style.setProperty('flex-shrink','0','important');
 }
 
 /* ── Adoptieren + Reihenfolge sichern ── */
 function adopt(){
  var c = ensureRow();
- var movedIcons = false;
 
+ /* Zeile 1: Glocke | DM | Chip — Reihenfolge bei jedem Tick erzwingen */
  ICON_IDS.forEach(function(id){
   var el = document.getElementById(id);
   if(!el) return;
-  if(el.parentNode !== c.icons){ c.icons.appendChild(el); movedIcons = true; }
-  if(el.style.position !== 'relative') pinInline(el);
+  if(el.parentNode !== c.icons || c.icons.lastChild !== el){
+   /* nur anfassen wenn Position/Reihenfolge falsch — appendChild in
+      ICON_IDS-Reihenfolge stellt beides sicher */
+   if(el.parentNode !== c.icons) c.icons.appendChild(el);
+  }
+  pinInline(el);
  });
- if(movedIcons){
-  ICON_IDS.forEach(function(id){
-   var el = document.getElementById(id);
-   if(el && el.parentNode === c.icons) c.icons.appendChild(el);
-  });
- }
-
- /* Chip in die Row (nach den Icons) */
- var chip = document.getElementById(CHIP_ID);
- if(chip){
-  if(chip.parentNode !== c.row) c.row.appendChild(chip);
-  if(chip.style.position !== 'relative') pinInline(chip);
- }
+ /* Reihenfolge normalisieren (falls Elemente zeitversetzt entstanden) */
+ var prev = null;
+ ICON_IDS.forEach(function(id){
+  var el = document.getElementById(id);
+  if(!el || el.parentNode !== c.icons) return;
+  if(prev && prev.nextSibling !== el) c.icons.insertBefore(el, prev.nextSibling);
+  else if(!prev && c.icons.firstChild !== el) c.icons.insertBefore(el, c.icons.firstChild);
+  prev = el;
+ });
 
  /* Zahnrad nur im WA-Dashboard adoptieren.
-    Mobil: LETZTES Element in der Row (eigene Zeile UNTER dem Chip).
-    Desktop: letztes Icon in #gl-hdr-icons (einzeilig).
-    Andere Routen: nicht anfassen — Original-Skript platziert selbst. */
+    Mobil: eigene Zeile UNTER den Icons (letztes Row-Kind).
+    Desktop: letztes Icon in Zeile 1.
+    Andere Routen: Original-Skript platziert selbst. */
  var gear = document.getElementById(GEAR_ID);
  if(gear){
   if(location.pathname === '/dashboard'){
@@ -113,24 +111,16 @@ function adopt(){
    if(gear.parentNode !== target || target.lastChild !== gear){
     target.appendChild(gear);
    }
-   if(gear.style.position !== 'relative') pinInline(gear);
+   pinInline(gear);
   } else if(gear.parentNode === c.icons || gear.parentNode === c.row){
-   /* Route verlassen: rausnehmen, Original-Skript setzt ihn korrekt neu */
-   gear.remove();
+   gear.remove(); /* Original-Skript setzt ihn korrekt neu */
   }
  }
 
- /* Reihenfolge sichern: Icons immer zuerst, mobil Chip vor Zahnrad */
  if(c.row.firstChild !== c.icons) c.row.insertBefore(c.icons, c.row.firstChild);
- if(chip && gear && gear.parentNode === c.row && chip.parentNode === c.row){
-  if(chip.nextSibling !== gear && c.row.lastChild !== gear) c.row.appendChild(gear);
-  if(chip.compareDocumentPosition(gear) & Node.DOCUMENT_POSITION_PRECEDING){
-   c.row.insertBefore(chip, gear);
-  }
- }
 }
 
-/* ── Header-Padding via ResizeObserver (exakt: Abstand linke Row-Kante → rechter Rand) ── */
+/* ── Header-Padding: Abstand linke Row-Kante -> rechter Rand ── */
 function watchWidth(row){
  var apply = function(){
   var r = row.getBoundingClientRect();
@@ -147,10 +137,10 @@ function watchWidth(row){
  apply();
 }
 
-/* ── Boot: dauerhafter 1s-Check (billig), Elemente entstehen zeitversetzt ── */
+/* ── Boot: 500ms-Check, Elemente entstehen zeitversetzt ── */
 var c0 = ensureRow();
 watchWidth(c0.row);
 adopt();
-setInterval(adopt, 1000);
+setInterval(adopt, 500);
 
 })();
