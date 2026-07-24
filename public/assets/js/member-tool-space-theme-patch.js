@@ -1,9 +1,14 @@
 /**
- * member-tool-space-theme-patch.js v1.0
- * Premium-Polish fuer die Tool-Kachel-Ansicht in Ressourcen-Spaces
- * (member-space-tools.js: #wast-grid / .wast-card / Overlay #wast-overlay).
- * Reines CSS-Injection (!important gegen Inline-Styles) — keine Logik,
- * kein Observer, additiv & risikofrei.
+ * member-tool-space-theme-patch.js v1.1
+ * v1.1: + DARK MODE (body.dark) fuer die Tool-Kacheln.
+ *       Der Renderer (member-space-tools.js v2.1) setzt harte Inline-Styles
+ *       (#fff, #e5e7eb, #111827, #6b7280) UND JS-Hover-Handler, die
+ *       borderColor bei mouseout auf '#e5e7eb' zuruecksetzen. Deshalb
+ *       brauchen alle Dark-Regeln !important.
+ *       Badges (Gratis / Premium-Preis) sind Inline-Gradients -> per
+ *       [style*=]-Treffer auf die Hex-Werte adressiert.
+ * v1.0: Premium-Polish (Light) fuer #wast-grid / .wast-card / #wast-overlay.
+ * Reines CSS-Injection — keine Logik, kein Observer, additiv & risikofrei.
  */
 (function () {
 'use strict';
@@ -12,6 +17,7 @@ if (document.getElementById('gl-wast-theme')) return;
 var st = document.createElement('style');
 st.id = 'gl-wast-theme';
 st.textContent =
+  /* ══ LIGHT (unveraendert) ══════════════════════════ */
   /* Grid */
   '#wast-grid{gap:14px!important;}' +
   '#wast-body{background:linear-gradient(180deg,#f8fafc,#fff 30%);}' +
@@ -54,7 +60,53 @@ st.textContent =
   '@media(max-width:480px){' +
     '#wast-grid{grid-template-columns:repeat(2,1fr)!important;gap:10px!important;}' +
     '.wast-card{padding:13px!important;min-height:120px!important;}' +
-  '}';
+  '}' +
+
+  /* ══ DARK MODE (body.dark) ═════════════════════════ */
+
+  /* Flaeche hinter dem Grid */
+  'body.dark #wast-body{background:var(--wad-bg,#0b141a)!important;}' +
+
+  /* Karte: heller Gradient -> Panel-Ton */
+  'body.dark .wast-card{' +
+    'background:var(--wad-panel-2,#1f2c33)!important;' +
+    'border-color:var(--wad-bdr,#2a3942)!important;' +
+    'box-shadow:0 2px 10px rgba(0,0,0,.35)!important;' +
+  '}' +
+  /* Hover-Border: ueberschreibt den JS-mouseout-Reset auf #e5e7eb */
+  'body.dark .wast-card:hover{border-color:var(--wad-accent,#00a884)!important;}' +
+  'body.dark .wast-card:hover{box-shadow:0 6px 20px rgba(0,0,0,.5)!important;}' +
+
+  /* Icon-Kachel: heller Indigo-Verlauf -> dezent dunkel */
+  'body.dark .wast-card>div:first-child{' +
+    'background:rgba(99,102,241,.16)!important;' +
+    'box-shadow:inset 0 0 0 1px rgba(129,140,248,.25);' +
+  '}' +
+
+  /* Titel + Beschreibung */
+  'body.dark .wast-card>div:nth-child(2){color:var(--wad-text,#e9edef)!important;}' +
+  'body.dark .wast-card>div:nth-child(3){color:#a8b8bf!important;}' +
+
+  /* Badges (Inline-Styles im Renderer) */
+  /* Gratis: background:#d1fae5 / color:#047857 */
+  'body.dark .wast-card span[style*="#d1fae5"]{' +
+    'background:rgba(16,185,129,.16)!important;color:#6ee7b7!important;}' +
+  /* Premium: linear-gradient(135deg,#fde68a,#fcd34d) / color:#92400e */
+  'body.dark .wast-card span[style*="#fde68a"]{' +
+    'background:rgba(251,191,36,.18)!important;color:#fcd34d!important;}' +
+
+  /* Kopfzeile des Space (wa-ct-head) — Sub-Text */
+  'body.dark #wast-body .wast-card{color:var(--wad-text,#e9edef);}' +
+
+  /* Lade-/Leer-/Fehlerzustand (opacity:.45 auf dunkel zu schwach) */
+  'body.dark #wast-grid>div[style*="opacity:.45"]{opacity:.8!important;color:#a8b8bf!important;}' +
+
+  /* Tool-Overlay: weisser Modal-Rahmen -> dunkel */
+  'body.dark #wast-overlay>div,body.dark #gl-tpw-frame>div{' +
+    'background:var(--wad-panel,#111b21)!important;}' +
+  'body.dark #wast-overlay>div>div:first-child{' +
+    'border-bottom-color:var(--wad-bdr,#2a3942)!important;}' +
+  'body.dark #wast-close{color:var(--wad-text,#e9edef)!important;}';
 document.head.appendChild(st);
 
 })();
