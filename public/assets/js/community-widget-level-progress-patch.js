@@ -1,5 +1,5 @@
 /**
- * community-widget-level-progress-patch.js v1.0 (24.07.2026)
+ * community-widget-level-progress-patch.js v1.1 (24.07.2026)
  *
  * Bug: Das my_points-Widget zeigte dauerhaft "500" als naechstes Ziel und
  *      passte sich beim Level-Up nie an. Zwei Ursachen:
@@ -15,8 +15,17 @@
  * Fix (additiv, kein Eingriff ins Hauptmodul): ueberschreibt die
  *      my_points-Card nach jedem Render im DOM mit der korrekten Darstellung:
  *      - Balken = level_progress (Fortschritt INNERHALB der Stufe)
- *      - Zielzeile = "noch X bis Level N (Name)" statt "xp / 500"
+ *      - Zielzeile = "Noch X bis Level N (Name)" statt "xp / 500"
  *      - Max-Level: Balken 100%, Hinweis statt Zielzahl
+ *
+ * v1.1: Zwei Review-Fixes.
+ *   a) Flackern/"/ null": Bei Max-Level liefert das Backend next_level_xp=null,
+ *      die Basisdatei rendert daraufhin kurz "12345 / null". Der Patch setzt
+ *      jetzt SOFORT beim Erkennen einer frisch gerenderten Card einen
+ *      Platzhalter (statt erst nach dem API-Call), und cached danach.
+ *   b) Doppelarbeit: Cards werden per data-Flag markiert, damit nicht bei
+ *      jedem Intervall-Tick unnoetig geschrieben wird. Neu gerenderte Cards
+ *      haben das Flag nicht -> werden erkannt und neu befuellt.
  *
  * Nutzt ausschliesslich die Backend-Werte (single source of truth). Wenn die
  * neuen Felder fehlen (alter Cache / Fallback-Pfad), bleibt die Card
@@ -28,10 +37,12 @@
 'use strict';
 if(typeof API === 'undefined') return;
 
-var LAST = null;      // zuletzt geladenes Profil (Cache)
+var LAST = null;       // zuletzt geladene my_points-Daten
 var lastFetch = 0;
 var busy = false;
 var FETCH_TTL = 20000; // Widget-Daten max. alle 20s neu holen
+var STAMP = 'glLvlp';  // dataset-Flag: Card bereits mit Version X befuellt
+var VER = '11';
 
 function isMember(){
     return typeof State !== 'undefined' && State.user && State.user.role === 'member';
@@ -58,6 +69,24 @@ function findPointsCards(){
     return out;
 }
 
+/* Zielzeile = kleine graue Zeile unter dem Balken (color:#94a3b8, 10px).
+   Die grosse XP-Zahl nutzt 11px, kollidiert also nicht. */
+function targetLine(card){
+    return card.querySelector('div[style*="font-size:10px"][style*="color:#94a3b8"]');
+}
+
+/* v1.1a: Sofort-Massnahme gegen "/ null" bzw. veraltete Zahl, bevor die
+   echten Daten da sind. Nur wenn die Zeile ein offensichtlich kaputtes
+   oder noch nicht gepatchtes Format hat. */
+function preclean(card){
+    var ratio = targetLine(card);
+    if(!ratio) return;
+    var txt = ratio.textContent || '';
+    if(/null|undefined|NaN/.test(txt)){
+        ratio.textContent = '\u2026';
+    }
+}
+
 /* Setzt die Ziel-/Fortschrittsanzeige einer Card anhand der Backend-Werte. */
 function applyToCard(card, d){
     if(!d) return;
@@ -75,17 +104,21 @@ function applyToCard(card, d){
     var fill = card.querySelector('.cw-bar-fill');
     if(fill) fill.style.width = progress + '%';
 
-    // 2) Zielzeile (die kleine graue Zeile unter dem Balken)
-    var ratio = card.querySelector('div[style*="font-size:10px"][style*="color:#94a3b8"]');
+    // 2) Zielzeile
+    var ratio = targetLine(card);
     if(ratio){
         if(isMax){
-            ratio.innerHTML = '\u{1F3C6} H\u00F6chstes Level erreicht';
+            ratio.innerHTML = '\uD83C\uDFC6 H\u00F6chstes Level erreicht';
         } else {
-            var toNext = parseInt(d.points_to_next, 10) || 0;
+            var toNext = parseInt(d.points_to_next, 10);
+            if(isNaN(toNext) || toNext < 0) toNext = 0;
             var lvName = d.next_level_name ? esc(d.next_level_name) : '';
-            var nextLv = (parseInt(d.level, 10) || 1) + 1;
-            ratio.innerHTML = 'Noch <strong style="color:#475569">' + toNext.toLocaleString('de-DE') +
-                '</strong> bis Level ' + nextLv + (lvName ? ' \u00B7 ' + lvName : '');
+            var curLv = parseInt(d.level, 10);
+            if(isNaN(curLv) || curLv < 1) curLv = 1;
+            var nextLv = curLv + 1;
+            ratio.innerHTML = 'Noch <strong style="color:#475569">' +
+                fmtNum(toNext) + '</strong> bis Level ' + nextLv +
+                (lvName ? ' \u00B7 ' + lvName : '');
         }
     }
 
@@ -94,6 +127,9 @@ function applyToCard(card, d){
     if(lvlLine && typeof d.level !== 'undefined'){
         lvlLine.textContent = 'Level ' + d.level + ' \u00B7 ' + (d.level_name || '');
     }
+
+    // v1.1b: Card als befuellt markieren
+    try { card.dataset[STAMP] = VER; } catch(e){}
 }
 
 /* Holt die aktuellen my_points-Daten aus der Widget-Liste. */
@@ -108,7 +144,7 @@ async function fetchData(force){
         var list = (r && r.widgets) ? r.widgets : [];
         var w = null;
         for(var i = 0; i < list.length; i++){
-            if(list[i].type === 'my_points'){ w = list[i]; break; }
+            if(list[i] && list[i].type === 'my_points'){ w = list[i]; break; }
         }
         LAST = w ? (w.data || null) : null;
         lastFetch = now;
@@ -121,9 +157,30 @@ async function apply(force){
     if(!isMember()) return;
     var cards = findPointsCards();
     if(!cards.length) return;
+
+    // Nur Cards die noch nicht (mit dieser Version) befuellt sind
+    var todo = [];
+    cards.forEach(function(c){
+        var stamped = false;
+        try { stamped = c.dataset[STAMP] === VER; } catch(e){}
+        if(!stamped || force) todo.push(c);
+    });
+    if(!todo.length) return;
+
+    // v1.1a: kaputte Platzhalter sofort entschaerfen
+    todo.forEach(preclean);
+
+    // Cache sofort anwenden (kein Warten auf Netzwerk)
+    if(LAST) todo.forEach(function(c){ applyToCard(c, LAST); });
+
     var d = await fetchData(force);
     if(!d) return;
-    cards.forEach(function(c){ applyToCard(c, d); });
+    todo.forEach(function(c){ applyToCard(c, d); });
+}
+
+function fmtNum(n){
+    try { return Number(n).toLocaleString('de-DE'); }
+    catch(e){ return String(n); }
 }
 
 function boot(){
@@ -132,9 +189,10 @@ function boot(){
         setTimeout(function(){ apply(true); }, 800);
     });
 
-    // Widget wird von der Sidebar bei Routen-/Community-Wechsel neu gerendert.
+    // Sidebar rendert Cards bei Routen-/Community-Wechsel neu.
     // Guard-basiertes Polling statt MutationObserver auf body (CPU-Freeze-Regel).
-    setInterval(function(){ apply(false); }, 1500);
+    // Dank dataset-Flag laeuft pro Tick meist gar keine Arbeit an.
+    setInterval(function(){ apply(false); }, 1200);
 
     apply(true);
 }
@@ -147,5 +205,5 @@ var bi = setInterval(function(){
 }, 400);
 setTimeout(function(){ clearInterval(bi); }, 30000);
 
-window.__glLevelProgressPatch = '1.0';
+window.__glLevelProgressPatch = '1.1';
 })();
