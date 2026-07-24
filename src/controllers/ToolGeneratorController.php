@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Tool Generator Controller v2.5
+ * glulando.de — Tool Generator Controller v2.6
+ * v2.6: FIX renderPublic gate — die Direkt-URL /tool/{id} war nur bei is_paid
+ *       token-gesperrt. Punkte-only-Tools (points_price, is_paid=0) waren so
+ *       ohne Token direkt aufrufbar (Paywall-Bypass). renderPublic sperrt
+ *       jetzt bei is_paid ODER points_price ohne gueltiges ?k=-Token.
  * v2.5: + LIVE-KI fuer ki_powered-Tools. buildToolSystemPrompt() bekommt den
  *       tool_type; ist er 'ki_powered', wird ein KI-Block angehaengt, der die
  *       generierte HTML anweist, die Nutzereingabe per fetch() an
@@ -82,6 +86,7 @@ class ToolGeneratorController
 
     /**
      * GET /tool/{id}
+     * v2.6: Gate bei is_paid ODER points_price (Punkte-only-Tools schuetzen).
      * v2.0: Premium-Theme-Injection beim Ausliefern.
      * v1.9: Kostenpflichtige Tools nur mit gueltigem ?k= Token (48h, HMAC).
      */
@@ -91,7 +96,7 @@ class ToolGeneratorController
         if (!$id) { http_response_code(404); echo 'Tool nicht gefunden.'; exit; }
 
         $tool = $this->db->queryOne(
-            "SELECT gt.html_content, gt.status, gt.is_paid, gt.price_eur, gt.title,
+            "SELECT gt.html_content, gt.status, gt.is_paid, gt.price_eur, gt.points_price, gt.title,
                     w.primary_color, w.subdomain,
                     c.slug AS course_slug, c.title AS course_title, c.status AS course_status
              FROM generated_tools gt
@@ -107,7 +112,12 @@ class ToolGeneratorController
             exit;
         }
 
-        if (!empty($tool->is_paid)) {
+        // v2.6: Token-Gate greift, sobald das Tool kostenpflichtig ODER per
+        // Punkte einloesbar ist. Ein gueltiges ?k=-Token bekommt der Member
+        // nur ueber /tools/{id}/access nach Kauf/Punkte-Einloesung.
+        $pointsPrice = isset($tool->points_price) && $tool->points_price !== null ? (int)$tool->points_price : 0;
+        $gated = !empty($tool->is_paid) || $pointsPrice > 0;
+        if ($gated) {
             $token = (string)($_GET['k'] ?? '');
             if (!ToolSalesController::verifyToken($id, $token)) {
                 $this->renderPaywall($tool);
@@ -230,11 +240,19 @@ class ToolGeneratorController
         return substr($html, 0, $pos) . $banner . substr($html, $pos);
     }
 
-    /** v1.9: Paywall-Seite fuer kostenpflichtige Tools ohne gueltigen Token. */
+    /** v1.9: Paywall-Seite fuer gesperrte Tools ohne gueltigen Token. */
     private function renderPaywall(object $tool): void
     {
         $title = htmlspecialchars(mb_substr((string)$tool->title, 0, 80), ENT_QUOTES, 'UTF-8');
         $price = $tool->price_eur ? number_format((float)$tool->price_eur, 2, ',', '.') . ' €' : '';
+        $pointsPrice = isset($tool->points_price) && $tool->points_price !== null ? (int)$tool->points_price : 0;
+        // Punkte-only-Tools: Punkte-Hinweis statt Euro-Preis anzeigen.
+        $priceHtml = '';
+        if ($price !== '') {
+            $priceHtml = '<div class="p">' . $price . '</div>';
+        } elseif ($pointsPrice > 0) {
+            $priceHtml = '<div class="p">&#11088; ' . $pointsPrice . ' Punkte</div>';
+        }
         header('Content-Type: text/html; charset=utf-8');
         header('X-Frame-Options: ALLOWALL');
         echo '<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
@@ -244,7 +262,7 @@ class ToolGeneratorController
             . '.p{font-size:1.6rem;font-weight:800;background:linear-gradient(90deg,#a78bfa,#60a5fa);-webkit-background-clip:text;background-clip:text;color:transparent;margin-bottom:1rem}'
             . '</style></head><body><div class="c"><div class="i">&#128274;</div><h1>' . $title . '</h1>'
             . '<p>Dieses Premium-Tool ist Teil deiner Community.<br>Schalte es dort mit einem Klick frei.</p>'
-            . ($price ? '<div class="p">' . $price . '</div>' : '')
+            . $priceHtml
             . '<p style="font-size:.8rem;color:#94a3b8">&Ouml;ffne das Tool in deiner Community, um es freizuschalten.</p>'
             . '</div></body></html>';
     }
@@ -527,7 +545,7 @@ class ToolGeneratorController
             );
         } else {
             $tools = $this->db->query(
-                "SELECT gt.id, gt.title, gt.category, gt.tool_slug, gt.tool_type, gt.linked_course_id, gt.space_id, gt.views, gt.leads_captured, gt.credits_used, gt.status, gt.created_at, gt.is_paid, gt.price_eur, gt.digistore_product_id, c.title AS course_title, cs.name AS space_name FROM generated_tools gt LEFT JOIN courses c ON c.id = gt.linked_course_id LEFT JOIN community_spaces cs ON cs.id = gt.space_id WHERE gt.webapp_id = ? AND gt.role = 'admin' ORDER BY gt.created_at DESC",
+                "SELECT gt.id, gt.title, gt.category, gt.tool_slug, gt.tool_type, gt.linked_course_id, gt.space_id, gt.views, gt.leads_captured, gt.credits_used, gt.status, gt.created_at, gt.is_paid, gt.price_eur, gt.points_price, gt.daily_ai_limit, gt.digistore_product_id, c.title AS course_title, cs.name AS space_name FROM generated_tools gt LEFT JOIN courses c ON c.id = gt.linked_course_id LEFT JOIN community_spaces cs ON cs.id = gt.space_id WHERE gt.webapp_id = ? AND gt.role = 'admin' ORDER BY gt.created_at DESC",
                 [$webapp->id]
             );
         }
@@ -547,7 +565,7 @@ class ToolGeneratorController
         $category = trim($_GET['category'] ?? '');
         $spaceId  = (int)($_GET['space_id'] ?? 0);
 
-        $sql = "SELECT id, title, description, category, tool_slug, tool_type, is_paid, price_eur
+        $sql = "SELECT id, title, description, category, tool_slug, tool_type, is_paid, price_eur, points_price
                 FROM generated_tools
                 WHERE webapp_id = ? AND role = 'admin' AND status = 'active'";
         $args = [$webapp->id];
