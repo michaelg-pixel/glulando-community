@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — ToolSalesController v1.6
+ * glulando.de — ToolSalesController v1.7
+ * v1.7: FIX Punkte-only-Tools. Ein Tool, das NUR per Punkte einloesbar ist
+ *       (points_price gesetzt, is_paid=0), galt bisher als "gratis" und war
+ *       ohne Punkte-Abzug offen. access() sperrt jetzt jedes Tool, das
+ *       is_paid ODER points_price hat, bis der Member es besitzt
+ *       (tool_purchases) — oder Admin ist. Damit greift die Punkte-Paywall.
  * v1.6: + Tages-Limit fuer Live-KI (generated_tools.daily_ai_limit) wird in
  *       setPricing() mitgespeichert (0/leer => NULL = unbegrenzt). Das Limit
  *       selbst wird in ToolAiController durchgesetzt.
@@ -122,9 +127,17 @@ class ToolSalesController
             "UPDATE generated_tools SET is_paid = ?, price_eur = ?, digistore_product_id = ?, points_price = ?, daily_ai_limit = ? WHERE id = ?",
             [$isPaid, $isPaid ? $price : null, $isPaid ? $ds24 : null, $pointsPrice, $dailyLimit, $id]
         );
+
+        // Erfolgs-Meldung passend zur Konfiguration (DS24 und/oder Punkte).
+        $msg = 'Gespeichert.';
+        if ($isPaid && $pointsPrice) $msg = 'Tool ist kostenpflichtig (Digistore24) und per Punkte einlösbar.';
+        elseif ($isPaid)            $msg = 'Tool ist jetzt kostenpflichtig (Digistore24).';
+        elseif ($pointsPrice)       $msg = 'Tool ist jetzt nur per Punkte einlösbar (' . $pointsPrice . ' Punkte).';
+        else                        $msg = 'Tool ist jetzt gratis.';
+
         Response::success(
             ['is_paid' => $isPaid, 'price_eur' => $price, 'points_price' => $pointsPrice, 'daily_ai_limit' => $dailyLimit],
-            $isPaid ? 'Tool ist jetzt kostenpflichtig.' : 'Tool ist jetzt kostenlos.'
+            $msg
         );
     }
 
@@ -140,7 +153,7 @@ class ToolSalesController
         Response::success(['tool_ids' => array_map(fn($r) => (int)$r->tool_id, $rows ?: [])]);
     }
 
-    /** GET /tools/{id}/access — liefert URL mit Token, wenn gratis oder gekauft. */
+    /** GET /tools/{id}/access — liefert URL mit Token, wenn frei oder freigeschaltet. */
     public function access(array $params = []): void
     {
         $user = $GLOBALS['auth_user'] ?? null;
@@ -155,8 +168,14 @@ class ToolSalesController
 
         $roleRow = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$user->sub]);
         $isAdmin = ($roleRow->role ?? '') === 'admin';
-        $allowed = !$tool->is_paid || $isAdmin;
 
+        // v1.7: Ein Tool ist "gated" (braucht Freischaltung), wenn es
+        // kostenpflichtig (DS24) ODER per Punkte einloesbar ist. Nur ein Tool
+        // ohne beides ist wirklich frei.
+        $pointsPrice = $tool->points_price !== null ? (int)$tool->points_price : null;
+        $gated = ((int)$tool->is_paid === 1) || ($pointsPrice !== null && $pointsPrice > 0);
+
+        $allowed = !$gated || $isAdmin;
         if (!$allowed) {
             $p = $this->db->queryOne(
                 "SELECT id FROM tool_purchases WHERE tool_id = ? AND user_id = ? AND status = 'active'",
@@ -165,15 +184,14 @@ class ToolSalesController
             $allowed = (bool)$p;
         }
 
-        // v1.5: Punkte-Option nur ausweisen, wenn ein Punkte-Preis gesetzt ist
-        // und der Member das Tool noch nicht besitzt.
-        $pointsPrice = $tool->points_price !== null ? (int)$tool->points_price : null;
         $out = [
             'allowed'   => $allowed,
             'is_paid'   => (int)$tool->is_paid,
             'price_eur' => $tool->price_eur,
             'url'       => $allowed ? ('/tool/' . $id . '?k=' . self::accessToken($id)) : null,
         ];
+        // Punkte-Option ausweisen, wenn ein Punkte-Preis gesetzt ist und der
+        // Member das Tool noch nicht besitzt.
         if (!$allowed && $pointsPrice) {
             $out['points_price']   = $pointsPrice;
             $out['points_balance'] = $this->pointsBalance((int)$user->sub, (int)$tool->webapp_id);
