@@ -1,5 +1,8 @@
 /**
- * admin-tools-pricing-patch.js v1.1
+ * admin-tools-pricing-patch.js v1.2
+ * v1.2: + Tages-Limit (daily_ai_limit). Fuer KI-Tools kann festgelegt werden,
+ *       wie oft ein Member das Tool pro Tag nutzen darf (schuetzt API-Kosten).
+ *       Leer/0 = unbegrenzt. Wird in ToolAiController durchgesetzt.
  * v1.1: + Punkte-Preis. Zusaetzlich zum DS24-Verkauf kann pro Tool ein
  *       Punkte-Preis (points_price) gesetzt werden. Member loesen das Tool
  *       dann direkt mit Gamification-Punkten ein (member-tool-paywall-patch.js
@@ -25,7 +28,7 @@ function toast(msg, type) {
 
 async function openPricing(id) {
   var self = AdminToolGenerator;
-  var isPaid = false, price = '', dsId = '', pts = '';
+  var isPaid = false, price = '', dsId = '', pts = '', limit = '', isKi = false;
   try {
     var d = await API.get('/admin/tools/generated/' + id);
     var t = d && d.tool ? d.tool : {};
@@ -33,7 +36,18 @@ async function openPricing(id) {
     price = t.price_eur != null ? String(t.price_eur).replace('.', ',') : '';
     dsId = t.digistore_product_id || '';
     pts = (t.points_price != null && Number(t.points_price) > 0) ? String(t.points_price) : '';
+    limit = (t.daily_ai_limit != null && Number(t.daily_ai_limit) > 0) ? String(t.daily_ai_limit) : '';
+    isKi = (t.tool_type === 'ki_powered');
   } catch (e) {}
+
+  // Tages-Limit-Block nur fuer KI-Tools (statische Tools haben keine API-Kosten).
+  var limitBlock = isKi ? (
+    '<div style="display:flex;flex-direction:column;gap:.5rem;padding:.85rem;background:linear-gradient(135deg,#fff7ed,#fef2f2);border:1px solid #fed7aa;border-radius:12px;">' +
+      '<label style="font-weight:600;font-size:.85rem;display:flex;align-items:center;gap:.4rem;">\u23F1\uFE0F KI-Nutzung pro Tag begrenzen</label>' +
+      '<input type="text" inputmode="numeric" id="gl-tp-limit" value="' + esc(limit) + '" placeholder="z.B. 3 (leer = unbegrenzt)" style="width:100%;border:1px solid var(--border,#d1d5db);border-radius:10px;padding:.6rem;box-sizing:border-box;min-height:44px;font-size:16px;">' +
+      '<p style="font-size:.72rem;color:var(--text-muted,#6b7280);margin:0;">Wie oft ein Member pro Tag eine KI-Eingabe machen darf. Sch\u00fctzt deine API-Kosten. Leer lassen = unbegrenzt. Empfehlung: 2\u20135.</p>' +
+    '</div>'
+  ) : '';
 
   self.showModal('\uD83D\uDCB0 Preis & Verkauf', (
     '<div style="display:flex;flex-direction:column;gap:.9rem;">' +
@@ -54,6 +68,7 @@ async function openPricing(id) {
         '<input type="text" inputmode="numeric" id="gl-tp-points" value="' + esc(pts) + '" placeholder="z.B. 500 Punkte" style="width:100%;border:1px solid var(--border,#d1d5db);border-radius:10px;padding:.6rem;box-sizing:border-box;min-height:44px;font-size:16px;">' +
         '<p style="font-size:.72rem;color:var(--text-muted,#6b7280);margin:0;">Anzahl der Punkte, die ein Member zum Freischalten braucht. Leer lassen = nicht per Punkte einl\u00f6sbar. Funktioniert auch bei kostenlosen und bei DS24-Tools \u2014 der Member hat dann die Wahl.</p>' +
       '</div>' +
+      limitBlock +
       '<button id="gl-tp-save" style="padding:.75rem;border-radius:10px;border:none;background:var(--primary,#6366f1);color:#fff;font-weight:600;cursor:pointer;min-height:48px;font-size:.95rem;">\u2705 Speichern</button>' +
     '</div>'
   ));
@@ -79,12 +94,20 @@ async function openPricing(id) {
     var ptsRaw = (document.getElementById('gl-tp-points').value || '').replace(/[^0-9]/g, '').trim();
     payload.points_price = ptsRaw ? parseInt(ptsRaw, 10) : 0;
 
+    // v1.2: Tages-Limit mitschicken, wenn das Feld existiert (nur KI-Tools).
+    var limEl = document.getElementById('gl-tp-limit');
+    if (limEl) {
+      var limRaw = (limEl.value || '').replace(/[^0-9]/g, '').trim();
+      payload.daily_ai_limit = limRaw ? parseInt(limRaw, 10) : 0;
+    }
+
     btn.disabled = true; btn.textContent = '\u23F3 Speichere...';
     try {
       await API.request('PUT', '/admin/tools/generated/' + id + '/pricing', payload);
       self.closeModal();
       var msg = paid ? 'Tool ist jetzt kostenpflichtig.' : 'Tool ist jetzt gratis.';
       if (payload.points_price > 0) msg += ' Punkte-Einl\u00f6sung: ' + payload.points_price + ' Punkte.';
+      if (payload.daily_ai_limit > 0) msg += ' Limit: ' + payload.daily_ai_limit + '\u00d7/Tag.';
       toast(msg);
       if (self.loadTools) self.loadTools().then(function () { self.render(); });
     } catch (e) {
