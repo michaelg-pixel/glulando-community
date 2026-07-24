@@ -1,6 +1,20 @@
 <?php
 /**
- * glulando.de — Post Controller v4.21
+ * glulando.de — Post Controller v4.22
+ * v4.22 (2026-07-24): + CTA-ABLAUF. resolveCta() liefert jetzt zusaetzlich
+ *      `expires_at` (aus metadata.countdown_cta_expires) und das serverseitig
+ *      berechnete Flag `expired`. Hintergrund: Kampagnen-Posts
+ *      (CommunityCampaignController) setzen countdown_cta_expires, damit der
+ *      CTA-Button nach Ablauf der Aktion deaktiviert wird. Das Countdown-
+ *      Widget (community-countdown-post.js v1.3+) wertete das bereits aus —
+ *      der separat gerenderte CTA-Button (community-cta-render.js) bekam das
+ *      Feld aber nie, blieb daher aktiv und verlinkte weiter auf den Checkout,
+ *      waehrend direkt darueber "Angebot nicht mehr verfuegbar" stand.
+ *      `expired` wird BEWUSST serverseitig bestimmt (nicht im Browser), damit
+ *      eine falsch gestellte oder manipulierte Client-Uhr den Button nicht
+ *      reaktivieren kann. Zeitbasis ist UTC (DB speichert UTC, vgl.
+ *      CommunityCampaignController v1.5). Rein additiv: Posts ohne
+ *      countdown_cta_expires verhalten sich exakt wie bisher.
  * v4.21 (2026-07-18): + Admin-Anzeigename. Manuelle Admin-Posts nutzen jetzt
  *      den frei gewaehlten Namen (webapp_settings.community_admin_name) als
  *      display_name_override. Leer -> u.name (Verhalten wie bisher). Nur Admins;
@@ -136,6 +150,22 @@ class PostController
         return strtotime($u->created_at) <= strtotime($webapp->founder_cutoff_date);
     }
 
+    /**
+     * v4.22: + expires_at / expired.
+     *
+     * Kampagnen-Posts setzen metadata.countdown_cta_expires (UTC-String
+     * 'Y-m-d H:i:s'). Nach diesem Zeitpunkt soll der CTA-Button nicht mehr
+     * anklickbar sein — die Aktion ist vorbei, der Checkout-Link darf nicht
+     * weiter beworben werden.
+     *
+     * `expired` wird hier SERVERSEITIG berechnet und nicht dem Browser
+     * ueberlassen: eine falsch gestellte Client-Uhr wuerde einen abgelaufenen
+     * Button sonst wieder aktivieren. `expires_at` wird zusaetzlich
+     * mitgeliefert, damit das Frontend waehrend einer offenen Sitzung selbst
+     * nachziehen kann (Post laeuft ab, ohne dass neu geladen wird).
+     *
+     * Fail-safe: fehlt/ungueltig -> keine Felder, Verhalten wie vor v4.22.
+     */
     private function resolveCta($metadataRaw, bool $isFounder): ?array
     {
         if (!$metadataRaw) return null;
@@ -149,7 +179,20 @@ class PostController
         if ($isFounder && !empty($cta['founder']['url'])) {
             $out['founder'] = ['url' => (string)$cta['founder']['url'], 'text' => (string)($cta['founder']['text'] ?? 'Bestandskunden')];
         }
-        return $out ?: null;
+        if (!$out) return null;
+
+        // v4.22: Ablauf des Angebots (CTA-Deaktivierung).
+        $expRaw = trim((string)($m['countdown_cta_expires'] ?? ''));
+        if ($expRaw !== '') {
+            // DB speichert UTC ohne Zonen-Suffix -> explizit als UTC parsen.
+            $ts = strtotime($expRaw . ' UTC');
+            if ($ts === false) $ts = strtotime($expRaw);
+            if ($ts !== false) {
+                $out['expires_at'] = gmdate('Y-m-d H:i:s', $ts);
+                $out['expired']    = $ts <= time();
+            }
+        }
+        return $out;
     }
 
     private function resolveScarcity($metadataRaw): ?array
