@@ -1,5 +1,19 @@
 /**
- * member-course-preview-lessons-patch.js v2.0 (24.07.2026)
+ * member-course-preview-lessons-patch.js v2.1 (24.07.2026)
+ *
+ * v2.1 BUGFIX Modal hinter der Seite:
+ *   Das Video-Popup wurde an document.body gehaengt. Der Sales-Renderer setzt
+ *   aber diese Regel:
+ *     body.gl-course-sales > *:not(#cr-sales-overlay):not(script)...
+ *       { display:none !important }
+ *   -> Das Modal war ein direktes Body-Kind und wurde damit auf display:none
+ *   gesetzt. Es war erst sichtbar, nachdem man die Angebotsseite geschlossen
+ *   hat. Der z-index war NICHT das Problem (das Overlay hat mit position:fixed
+ *   + z-index:99999 ohnehin einen eigenen Stacking-Context, gegen den ein
+ *   Geschwister-Element mit hoeherem z-index nicht sicher gewinnt).
+ *   Fix: Modal wird INS Overlay (#cr-sales-overlay) gehaengt, nicht in den Body.
+ *   Zusaetzlich: Overlay-Scroll wird waehrend des Modals gesperrt und danach
+ *   sauber zurueckgesetzt; Fallback auf body nur, wenn kein Overlay existiert.
  *
  * v2.0 BUGFIX + FEATURE:
  *  1) Der Patch lief NIE. Er suchte als Anker `#cr-back`, der aktive
@@ -21,6 +35,7 @@
 
     var FLAG = 'data-gl-curriculum';
     var OVERLAY_ID = 'cr-sales-overlay';
+    var MODAL_ID = 'gl-pv-modal';
 
     function esc(s) {
         if (typeof H !== 'undefined' && H.esc) return H.esc(s || '');
@@ -68,22 +83,45 @@
         return '<div style="' + wrap + '"><video controls playsinline autoplay style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain"><source src="' + esc(url) + '"></video></div>';
     }
 
+    /**
+     * v2.1: Modal wird ins Overlay gehaengt (NICHT in den Body), weil der
+     * Sales-Renderer alle direkten Body-Kinder ausser dem Overlay per
+     * display:none ausblendet. Innerhalb des Overlays greift diese Regel nicht.
+     */
     function openModal(title, url) {
+        // Doppeltes Modal verhindern (Doppelklick / mehrfaches Antippen).
+        var existing = document.getElementById(MODAL_ID);
+        if (existing) existing.remove();
+
+        var host = document.getElementById(OVERLAY_ID) || document.body;
+
         var ov = document.createElement('div');
-        // z-index ueber dem Sales-Overlay (99999)
-        ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:100001;display:flex;align-items:center;justify-content:center;padding:14px;overflow-y:auto';
+        ov.id = MODAL_ID;
+        ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.78);z-index:2147483000;'
+            + 'display:flex;align-items:center;justify-content:center;padding:14px;overflow-y:auto;'
+            + '-webkit-overflow-scrolling:touch';
         ov.innerHTML =
-            '<div style="background:#fff;border-radius:14px;max-width:760px;width:100%;overflow:hidden;box-shadow:0 12px 48px rgba(0,0,0,.4)">'
+            '<div style="background:#fff;border-radius:14px;max-width:760px;width:100%;overflow:hidden;box-shadow:0 12px 48px rgba(0,0,0,.45)">'
             + '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 16px;border-bottom:1px solid #e5e7eb">'
             + '<strong style="font-size:14px;color:#111827;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(title) + '</strong>'
-            + '<button id="gl-pv-close" style="border:0;background:transparent;font-size:26px;line-height:1;cursor:pointer;color:#6b7280;padding:2px 8px;flex-shrink:0;min-height:44px">×</button>'
+            + '<button id="gl-pv-close" aria-label="Schliessen" style="border:0;background:transparent;font-size:26px;line-height:1;cursor:pointer;color:#6b7280;padding:2px 10px;flex-shrink:0;min-height:44px;min-width:44px;font-family:inherit">×</button>'
             + '</div>'
             + '<div style="padding:14px">' + videoEmbed(url) + '</div>'
             + '</div>';
-        document.body.appendChild(ov);
+
+        host.appendChild(ov);
+
+        // Scroll der Sales-Seite waehrend des Modals sperren, damit sich
+        // nicht der Hintergrund unter dem Video mitbewegt.
+        var prevOverflow = '';
+        if (host !== document.body) {
+            prevOverflow = host.style.overflowY || '';
+            host.style.overflowY = 'hidden';
+        }
 
         function close() {
             ov.remove();
+            if (host !== document.body) host.style.overflowY = prevOverflow;
             document.removeEventListener('keydown', onKey);
         }
         function onKey(e) { if (e.key === 'Escape') close(); }
@@ -225,8 +263,8 @@
         }
     }
 
-    // Gezielter Observer NUR auf das Overlay-Elternteil (body-weiter
-    // subtree-Observer ist projektweit verboten -> CPU-Freeze).
+    // Kein MutationObserver auf document.body mit subtree (projektweit
+    // verboten -> CPU-Freeze). Stattdessen Events + begrenztes Interval.
     function boot() {
         var t = null;
         function schedule() {
