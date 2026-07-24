@@ -1,5 +1,10 @@
 /**
- * glulando SPA — Admin Gamification v2.3.1
+ * glulando SPA — Admin Gamification v2.5
+ * v2.5: + Reward-Typ "🛠 Tool". Admin kann ein generiertes Tool per Punkte
+ *       einloesbar machen (statt/zusaetzlich zum DS24-Verkauf). Editor laedt
+ *       die aktiven Tools (/admin/gamification/tools-list) und zeigt bei Typ
+ *       "tool" ein Auswahl-Dropdown; die Tool-ID geht als reward_reference_id
+ *       ans Backend, das beim Einloesen tool_purchases schreibt.
  * v2.3.1: FIX Fallback bei API-Ausfall. In v2.3 fiel nextAt auf null, wenn
  *       das Profil fehlte (API-Fehler) — dann griff der Zweig "!nextAt" und
  *       setzte progress=100. Ein neuer Nutzer mit 0 Punkten sah einen
@@ -157,7 +162,7 @@ async function PageAdminGamification(_, el) {
             badge:'🏅 Badge', avatar_frame:'🖼️ Rahmen', post_boost:'🚀 Post-Boost', coach_dm:'💬 Coach-DM',
             ai_premium:'⚡ AI-Premium', pdf_unlock:'📄 PDF', event_vip:'🎟️ Event-VIP',
             coaching_discount:'💰 Rabatt', multiplier:'✖️ Multiplier', referral_boost:'🔗 Referral',
-            super_like:'⭐ Super-Like', space_premium:'🔒 Premium-Space' };
+            super_like:'⭐ Super-Like', space_premium:'🔒 Premium-Space', tool:'🛠️ Tool' };
 
         area.innerHTML = `
             <div class="flex justify-end gap-2 mb-3" style="flex-wrap:wrap;">
@@ -237,8 +242,22 @@ async function PageAdminGamification(_, el) {
         renderTab(e.target.dataset.tab);
     });
 
-    function openRewardEditor(existing, onSave) {
+    // v2.5: async — laedt bei Bedarf die Tool-Liste fuer das "tool"-Dropdown.
+    async function openRewardEditor(existing, onSave) {
         const isEdit = !!existing;
+
+        // Tools nur laden, wenn wir sie brauchen koennten (immer, damit der
+        // Wechsel auf "Tool" sofort reagiert). Fail-silent -> leeres Array.
+        const toolData = await API.get('/admin/gamification/tools-list').catch(()=>null);
+        const tools = toolData?.tools || [];
+
+        const curType = existing?.reward_type || 'custom';
+        const curRef  = existing?.reward_reference_id != null ? String(existing.reward_reference_id) : '';
+
+        const toolOptions = tools.map(t =>
+            `<option value="${t.id}" ${curRef==String(t.id)?'selected':''}>${H.esc(t.title)}${t.is_paid==1?` (${t.price_eur}€)`:''}</option>`
+        ).join('');
+
         const modal = document.createElement('div');
         modal.className = 'modal-overlay';
         modal.innerHTML = `<div class="modal" style="max-width:560px;">
@@ -250,9 +269,17 @@ async function PageAdminGamification(_, el) {
                 <div class="form-row">
                     <div class="form-group"><label class="form-label">Punkte-Kosten *</label><input class="form-input" id="rw-cost" type="number" min="1" value="${existing?.points_cost||100}"></div>
                     <div class="form-group"><label class="form-label">Typ</label><select class="form-select" id="rw-type">
-                        <option value="course" ${existing?.reward_type==='course'?'selected':''}>📚 Kurs</option>
-                        <option value="custom" ${!existing||existing?.reward_type==='custom'?'selected':''}>✨ Custom</option>
+                        <option value="tool" ${curType==='tool'?'selected':''}>🛠️ Tool</option>
+                        <option value="course" ${curType==='course'?'selected':''}>📚 Kurs</option>
+                        <option value="custom" ${curType==='custom'?'selected':''}>✨ Custom</option>
                     </select></div>
+                </div>
+                <div class="form-group" id="rw-tool-wrap" style="display:${curType==='tool'?'block':'none'};">
+                    <label class="form-label">Welches Tool freischalten? *</label>
+                    <select class="form-select" id="rw-tool">
+                        ${tools.length ? toolOptions : '<option value="">Keine aktiven Tools vorhanden</option>'}
+                    </select>
+                    <p class="text-xs text-muted" style="margin:6px 0 0;">Das Mitglied schaltet dieses Tool mit Punkten frei – zusätzlich zum Digistore24-Verkauf.</p>
                 </div>
             </div>
             <div class="modal-footer">
@@ -262,14 +289,33 @@ async function PageAdminGamification(_, el) {
         document.body.appendChild(modal);
         modal.querySelectorAll('.modal-close').forEach(b => b.addEventListener('click', () => modal.remove()));
         modal.addEventListener('click', (e) => { if (e.target === modal) modal.remove(); });
-        document.getElementById('rw-save').addEventListener('click', async () => {
+
+        // Tool-Dropdown nur bei Typ "tool" zeigen
+        const typeSel = modal.querySelector('#rw-type');
+        const toolWrap = modal.querySelector('#rw-tool-wrap');
+        typeSel.addEventListener('change', () => {
+            toolWrap.style.display = typeSel.value === 'tool' ? 'block' : 'none';
+        });
+
+        modal.querySelector('#rw-save').addEventListener('click', async () => {
+            const type = typeSel.value;
             const payload = {
-                title: document.getElementById('rw-title').value.trim(),
-                description: document.getElementById('rw-desc').value.trim(),
-                points_cost: parseInt(document.getElementById('rw-cost').value) || 100,
-                reward_type: document.getElementById('rw-type').value,
+                title: modal.querySelector('#rw-title').value.trim(),
+                description: modal.querySelector('#rw-desc').value.trim(),
+                points_cost: parseInt(modal.querySelector('#rw-cost').value) || 100,
+                reward_type: type,
             };
             if (!payload.title) { Toast.error('Titel ist Pflicht.'); return; }
+
+            if (type === 'tool') {
+                const toolId = modal.querySelector('#rw-tool').value;
+                if (!toolId) { Toast.error('Bitte ein Tool auswählen.'); return; }
+                payload.reward_reference_id = parseInt(toolId);
+            } else {
+                // Referenz loeschen, wenn kein tool-Typ (verhindert Alt-Referenz)
+                payload.reward_reference_id = null;
+            }
+
             const res = isEdit
                 ? await API.patch(`/admin/gamification/rewards/${existing.id}`, payload)
                 : await API.post('/admin/gamification/rewards', payload);
