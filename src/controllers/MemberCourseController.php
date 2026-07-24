@@ -1,6 +1,14 @@
 <?php
 /**
- * glulando.de — Member Course Controller v2.6
+ * glulando.de — Member Course Controller v2.7
+ * v2.7: + lessons je Modul in getCourse(). Die Sales-View listete bisher NUR
+ *       Modulnamen — die Lektionen darunter fehlten komplett, und die als
+ *       "Kostenlose Vorschau" markierten Lektionen waren dort nicht als solche
+ *       erkennbar. getCourse() haengt jetzt an jedes Modul ein lessons-Array
+ *       [{id,title,duration_seconds,is_free_preview,video_url}] an. video_url
+ *       wird NUR bei is_free_preview=1 ausgeliefert — bezahlte Lektionen geben
+ *       ausschliesslich den Titel preis (kein Leak der Video-Quelle an
+ *       Nicht-Kaeufer). Additiv, fail-safe (Fehler -> lessons=[]).
  * v2.6: listCourses() liefert bei Bundles jetzt thumbnail_url mit, damit die
  *       Bundle-Karten im Mitgliederbereich dasselbe Auto-Cover zeigen wie im
  *       Admin. Reine Lese-Erweiterung.
@@ -189,6 +197,11 @@ class MemberCourseController
             [$course->id]
         );
 
+        // v2.7: Lektionen je Modul fuer das Curriculum der Sales-View.
+        // WICHTIG: video_url wird nur bei is_free_preview=1 ausgeliefert —
+        // bezahlte Lektionen geben nur Titel/Dauer preis.
+        $this->attachLessons($modules, (int)$course->id);
+
         // v2.3: ALLE Vorschau-Lektionen (is_free_preview=1, mit Video) — fuer
         // die oeffentliche Sales-View. Nur Lektionen mit Video-URL, damit kein
         // leerer Vorschau-Eintrag entsteht. Sortiert nach Modul- + Lektions-
@@ -213,6 +226,60 @@ class MemberCourseController
             'preview'  => $preview,
             'previews' => $previews ?: [],
         ]);
+    }
+
+    /**
+     * v2.7: Haengt an jedes Modul ein lessons-Array an (Curriculum der
+     * Sales-View). Ein einziger Query fuer alle Module, danach Zuordnung in
+     * PHP — kein N+1.
+     *
+     * Datenschutz/Leak-Schutz: video_url wird NUR fuer Lektionen mit
+     * is_free_preview=1 uebernommen. Fuer bezahlte Lektionen ist video_url
+     * immer null, damit ein Nicht-Kaeufer die Videoquelle nicht aus der
+     * API-Antwort auslesen kann.
+     *
+     * Fail-safe: bei Fehler bekommt jedes Modul ein leeres lessons-Array,
+     * die Sales-View faellt damit auf das bisherige Verhalten zurueck.
+     *
+     * @param array $modules Liste der Modul-Objekte (by reference via Objekt)
+     */
+    private function attachLessons(array $modules, int $courseId): void
+    {
+        foreach ($modules as $m) { $m->lessons = []; }
+        if ($courseId <= 0 || !$modules) return;
+
+        try {
+            $rows = $this->db->query(
+                "SELECT id, module_id, title, duration_seconds, is_free_preview, video_url
+                   FROM course_videos
+                  WHERE course_id = ?
+                  ORDER BY sort_order ASC, id ASC",
+                [$courseId]
+            );
+            if (!$rows) return;
+
+            $byModule = [];
+            foreach ($rows as $r) {
+                $isFree = (int)($r->is_free_preview ?? 0) === 1;
+                $url    = (string)($r->video_url ?? '');
+                $byModule[(int)$r->module_id][] = [
+                    'id'               => (int)$r->id,
+                    'title'            => (string)$r->title,
+                    'duration_seconds' => (int)($r->duration_seconds ?? 0),
+                    'is_free_preview'  => $isFree ? 1 : 0,
+                    // Nur Vorschau-Lektionen geben die Videoquelle preis.
+                    'video_url'        => ($isFree && $url !== '') ? $url : null,
+                ];
+            }
+
+            foreach ($modules as $m) {
+                $mid = (int)$m->id;
+                $m->lessons = $byModule[$mid] ?? [];
+            }
+        } catch (\Throwable $e) {
+            error_log('[MemberCourse] attachLessons-Fehler Kurs#' . $courseId . ': ' . $e->getMessage());
+            foreach ($modules as $m) { $m->lessons = []; }
+        }
     }
 
     public function getPlayer(array $params): void
