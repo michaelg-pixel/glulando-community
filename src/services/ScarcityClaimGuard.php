@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — ScarcityClaimGuard v1.0 (24.07.2026)
+ * glulando.de — ScarcityClaimGuard v1.1 (24.07.2026)
  *
  * Deterministischer Backstop gegen falsche Preis-Behauptungen in
  * KI-generierten Verknappungs-Texten (scarcity_text).
@@ -18,6 +18,12 @@
  *
  * Einsatz: ScarcityClaimGuard::sanitize($text, $price);
  *
+ * v1.1: FIX — Wortstaemme erlauben jetzt bis zu 3 Buchstaben Suffix.
+ *       Vorher matchte "kostenlos" nur exakt; die real aufgetretene
+ *       Variante "kostenlosen Zugang" rutschte durch. Getrennt in
+ *       STEMS (flektierbar) und EXACT (nur exakt, damit "free" nicht
+ *       in "freelance"/"freier" faelschlich matcht).
+ *
  * Rein additiv. Keine DB-Aenderung. Fail-safe: bei Zweifel wird der
  * sichere Fallback-Text genutzt, nie die unsichere KI-Behauptung.
  */
@@ -30,14 +36,23 @@ class ScarcityClaimGuard
     public const SAFE_FALLBACK = 'Nur für kurze Zeit zum Aktionspreis';
 
     /**
-     * Begriffe, die Kostenlosigkeit behaupten.
-     * Bewusst als Wortstaemme mit Wortgrenze geprueft, damit z.B.
-     * "kostenpflichtig" NICHT faelschlich matcht.
+     * Wortstaemme, die Kostenlosigkeit behaupten. Bis zu 3 Buchstaben
+     * Suffix erlaubt -> deckt Flexionen ab: kostenlos / kostenlose /
+     * kostenlosen / kostenlosem. "kostenpflichtig" matcht NICHT
+     * (zu langes Suffix).
      */
-    private const FREE_TERMS = [
-        'kostenlos', 'kostenfrei', 'gratis', 'umsonst', 'geschenkt',
-        'for free', 'free', 'zero euro', 'null euro', 'ohne kosten',
-        'nulltarif', 'geschenk', 'verschenkt', 'gebührenfrei',
+    private const FREE_STEMS = [
+        'kostenlos', 'kostenfrei', 'gratis', 'umsonst',
+        'geschenkt', 'geschenk', 'verschenkt',
+        'gebührenfrei', 'beitragsfrei', 'nulltarif',
+    ];
+
+    /**
+     * Begriffe, die NUR exakt matchen duerfen. Ohne Suffix-Toleranz,
+     * damit "free" nicht in "freelance" oder "freier" anschlaegt.
+     */
+    private const FREE_EXACT = [
+        'free', 'for free', 'zero euro', 'null euro', 'null eur', 'ohne kosten',
     ];
 
     /**
@@ -64,17 +79,29 @@ class ScarcityClaimGuard
      */
     public static function claimsFree(string $text): bool
     {
-        $t = mb_strtolower($text, 'UTF-8');
+        $t = self::normalize($text);
+        $L = '[^\W\d_]'; // ein Buchstabe (unicode)
 
-        // Umlaut-Normalisierung, damit "gebuehrenfrei" ebenfalls matcht.
-        $t = strtr($t, ['ä' => 'ae', 'ö' => 'oe', 'ü' => 'ue', 'ß' => 'ss']);
-
-        foreach (self::FREE_TERMS as $term) {
-            $needle = strtr($term, ['ä' => 'ae', 'ö' => 'oe', 'ü' => 'ue', 'ß' => 'ss']);
-            $pattern = '/(?<![\p{L}])' . preg_quote($needle, '/') . '(?![\p{L}])/u';
-            if (preg_match($pattern, $t) === 1) return true;
+        foreach (self::FREE_STEMS as $stem) {
+            $n = self::normalize($stem);
+            $p = '/(?<!' . $L . ')' . preg_quote($n, '/') . $L . '{0,3}(?!' . $L . ')/u';
+            if (preg_match($p, $t) === 1) return true;
+        }
+        foreach (self::FREE_EXACT as $term) {
+            $n = self::normalize($term);
+            $p = '/(?<!' . $L . ')' . preg_quote($n, '/') . '(?!' . $L . ')/u';
+            if (preg_match($p, $t) === 1) return true;
         }
         return false;
+    }
+
+    /** Kleinschreibung + Umlaut-Normalisierung fuer robustes Matching. */
+    private static function normalize(string $s): string
+    {
+        return strtr(
+            mb_strtolower($s, 'UTF-8'),
+            ['ä' => 'ae', 'ö' => 'oe', 'ü' => 'ue', 'ß' => 'ss']
+        );
     }
 
     /**
