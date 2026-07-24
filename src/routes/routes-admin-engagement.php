@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Admin Engagement Routes v5.0
+ * glulando — Admin Engagement Routes v5.1
+ * v5.1: + GET /gamification/tools-list (aktive Tools fuer Reward-Dropdown 'tool')
  * v5.0: + Kampagnen-Generator: GET /community-autopost/campaign/courses,
  *       POST /community-autopost/campaign (CommunityCampaignController)
  * v4.9: + DELETE /support/tickets/{id} (adminDeleteTicket) — geschlossene Tickets loeschen
@@ -153,8 +154,9 @@ return function ($r) {
     $r->patch('/booking/appointments/{id}', [BookingController::class, 'bookingUpdateAppointment']);
     $r->get('/booking/stats', [BookingController::class, 'bookingStats']);
 
-    // Gamification — static seed-rewards BEFORE wildcard {id}!
+    // Gamification — static seed-rewards + tools-list BEFORE wildcard {id}!
     $r->post('/gamification/seed-rewards', [GamificationController::class, 'adminSeedRewards']); // v4.8
+    $r->get('/gamification/tools-list', [GamificationController::class, 'adminToolsList']); // v5.1
     $r->get('/gamification/rewards', [GamificationController::class, 'adminRewards']);
     $r->post('/gamification/rewards', [GamificationController::class, 'adminCreateReward']);
     $r->patch('/gamification/rewards/{id}', [GamificationController::class, 'adminUpdateReward']);
