@@ -1,6 +1,19 @@
 <?php
 /**
- * glulando.de — Scheduled Post Controller v3.6
+ * glulando.de — Scheduled Post Controller v3.7
+ * v3.7 (24.07.2026): + SCARCITY-PREIS-GUARD. buildPublishMetadata() prueft den
+ *      scarcity_text jetzt via ScarcityClaimGuard::sanitizeForPost() gegen den
+ *      echten Preis des verknuepften Produkts, BEVOR er nach posts.metadata
+ *      kopiert wird. Anlass (Vorfall 24.07.2026): Die Kampagnen-KI erzeugte
+ *      "Nur diese Woche kostenlos!" fuer einen Kurs mit 97 EUR. Der Text lag
+ *      in scheduled_posts UND — beim Publish dorthin kopiert — in
+ *      posts.metadata.scarcity.text. Eine Korrektur nur in scheduled_posts
+ *      blieb daher im Feed wirkungslos, weil das Banner aus posts.metadata
+ *      liest. Der Guard sitzt bewusst hier, weil BEIDE Publish-Pfade
+ *      (publishNow + run.php::publishScheduledPosts) durch diese Methode
+ *      laufen — ein Eingriff, zwei Pfade abgesichert. Faengt auch Alt-Bestand
+ *      und manuell eingetragene Texte. Fail-safe: ist der Preis nicht
+ *      ermittelbar, bleibt der Text unveraendert.
  * v3.6 (31.05.2026): FIX — sendPublishPush() linkte Auto-Post-Pushes +
  *      In-App-Notifications auf /posts/{id}. Das ist KEINE SPA-Route ->
  *      "Seite nicht gefunden". Korrekt: /dashboard?openPost={id}
@@ -44,6 +57,7 @@ namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
+use Glulando\Services\ScarcityClaimGuard;
 
 class ScheduledPostController
 {
@@ -427,7 +441,12 @@ class ScheduledPostController
        v3.5: bereinigt $sp->content (Dead-CTA-Guard) als Seiteneffekt — wirkt in
              beiden Publish-Pfaden (publishNow + run.php::publishScheduledPosts),
              da $sp ein Objekt ist und diese Methode in beiden VOR dem
-             content-INSERT aufgerufen wird. */
+             content-INSERT aufgerufen wird.
+       v3.7: + Scarcity-Preis-Guard. Der Verknappungstext wird gegen den echten
+             Preis des verknuepften Produkts geprueft, BEVOR er nach
+             posts.metadata kopiert wird. Das Feed-Banner liest aus
+             posts.metadata — ohne diese Pruefung wandert eine falsche
+             Gratis-Behauptung dauerhaft in den veroeffentlichten Post. */
     public static function buildPublishMetadata(object $sp): ?string
     {
         // v3.5: Dead-CTA-Guard zuerst — mutiert $sp->content im aufrufenden Scope.
@@ -436,7 +455,10 @@ class ScheduledPostController
         }
 
         $meta = [];
-        $text = $sp->scarcity_text ?? null; $hours = isset($sp->scarcity_hours) ? (int)$sp->scarcity_hours : 0;
+        // v3.7: Preis-Wahrheit pruefen, bevor der Text in den Post wandert.
+        $text = ScarcityClaimGuard::sanitizeForPost($sp);
+        if ($text === '') $text = null;
+        $hours = isset($sp->scarcity_hours) ? (int)$sp->scarcity_hours : 0;
         if ($text && $hours > 0) {
             $meta['scarcity'] = ['text' => $text, 'expires_at' => gmdate('Y-m-d H:i:s', time() + $hours * 3600)];
         }
