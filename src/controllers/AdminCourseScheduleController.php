@@ -1,17 +1,22 @@
 <?php
 /**
- * glulando.de — Admin Course Schedule Controller v1.0
+ * glulando.de — Admin Course Schedule Controller v1.1
  *
- * Zeitgesteuertes Veroeffentlichen von Kursen.
- * Admin setzt courses.publish_at (DATETIME) — der Cron
- * (course-queue-runner.php :: runCourseScheduledPublish, minutely) setzt
- * status='draft' -> 'published', sobald publish_at erreicht ist, und feuert
- * die "Neuer Kurs"-Push (ContentNotificationService).
+ * Zeitgesteuertes Veroeffentlichen von Kursen UND Bundles.
+ * Admin setzt courses.publish_at bzw. course_bundles.publish_at (DATETIME) —
+ * der Cron (course-queue-runner.php :: runCourseScheduledPublish, minutely)
+ * schaltet zum Termin live:
+ *   Kurs   : status='draft' -> 'published' (+ "Neuer Kurs"-Push)
+ *   Bundle : active=0 -> 1
+ *
+ * v1.1 25.07.2026: + Bundle-Support (listSchedules liefert beide Typen,
+ *      setBundleSchedule fuer course_bundles).
  *
  * Bewusst als eigener Controller, um AdminCourseController (gross) nicht
  * anzufassen. Endpoints:
- *   GET  /api/v1/admin/courses/schedule        -> alle geplanten Kurse
- *   POST /api/v1/admin/courses/{id}/schedule   -> {publish_at: "..."|null}
+ *   GET  /api/v1/admin/courses/schedule                -> Kurse + Bundles
+ *   POST /api/v1/admin/courses/{id}/schedule           -> {publish_at|null}
+ *   POST /api/v1/admin/courses/bundles/{id}/schedule   -> {publish_at|null}
  */
 
 namespace Glulando\Controllers;
@@ -28,52 +33,60 @@ class AdminCourseScheduleController
         $this->db = Database::getInstance();
     }
 
-    /** Liste: id -> publish_at (nur Kurse mit gesetztem Termin) */
+    /** Alle geplanten Kurse + Bundles dieser Community */
     public function listSchedules(array $params): void
     {
         $wid = $this->wid();
-        $rows = $this->db->query(
+
+        $courses = $this->db->query(
             "SELECT id, title, status, publish_at
              FROM courses
              WHERE webapp_id = ? AND publish_at IS NOT NULL
              ORDER BY publish_at ASC",
             [$wid]
         );
-        Response::success(['schedules' => $rows ?: []]);
+
+        $bundles = $this->db->query(
+            "SELECT id, name AS title, active, publish_at
+             FROM course_bundles
+             WHERE webapp_id = ? AND publish_at IS NOT NULL
+             ORDER BY publish_at ASC",
+            [$wid]
+        );
+
+        Response::success([
+            'schedules'        => $courses ?: [],
+            'bundle_schedules' => $bundles ?: [],
+        ]);
     }
 
     /**
-     * Termin setzen oder entfernen.
-     * Body: {"publish_at": "2026-08-01T10:00"}  -> planen
-     *       {"publish_at": null}                -> Planung entfernen
+     * Kurs-Termin setzen oder entfernen.
+     * Body: {"publish_at": "2026-08-01T10:00"} planen | {"publish_at": null} loeschen
      */
     public function setSchedule(array $params): void
     {
         $wid = $this->wid();
         $id  = (int)($params['id'] ?? 0);
 
-        $course = $this->db->queryOne(
-            "SELECT id, status FROM courses WHERE id = ? AND webapp_id = ? LIMIT 1",
+        $row = $this->db->queryOne(
+            "SELECT id FROM courses WHERE id = ? AND webapp_id = ? LIMIT 1",
             [$id, $wid]
         );
-        if (!$course) { Response::error('Kurs nicht gefunden', 404); return; }
+        if (!$row) { Response::error('Kurs nicht gefunden', 404); return; }
 
-        $in  = json_decode(file_get_contents('php://input'), true) ?: [];
-        $raw = $in['publish_at'] ?? null;
+        $raw = $this->rawInput();
 
-        // Planung entfernen
-        if ($raw === null || $raw === '' || $raw === false) {
+        if ($this->isClear($raw)) {
             $this->db->execute("UPDATE courses SET publish_at = NULL WHERE id = ?", [$id]);
             Response::success(['publish_at' => null], 'Planung entfernt');
             return;
         }
 
-        $ts = strtotime((string)$raw);
-        if ($ts === false) { Response::error('Ungueltiges Datum', 422); return; }
-        if ($ts <= time())  { Response::error('Der Termin muss in der Zukunft liegen', 422); return; }
+        $ts = $this->parseFuture($raw);
+        if ($ts === null) return; // Response bereits gesendet
 
         $dt = date('Y-m-d H:i:s', $ts);
-
         // Geplanter Kurs muss bis dahin Entwurf sein, sonst waere er schon live.
         $this->db->execute(
             "UPDATE courses SET publish_at = ?, status = 'draft' WHERE id = ?",
@@ -84,6 +97,67 @@ class AdminCourseScheduleController
             ['publish_at' => $dt],
             'Veroeffentlichung geplant fuer ' . date('d.m.Y H:i', $ts) . ' Uhr'
         );
+    }
+
+    /** Bundle-Termin setzen oder entfernen (course_bundles.active) */
+    public function setBundleSchedule(array $params): void
+    {
+        $wid = $this->wid();
+        $id  = (int)($params['id'] ?? 0);
+
+        $row = $this->db->queryOne(
+            "SELECT id FROM course_bundles WHERE id = ? AND webapp_id = ? LIMIT 1",
+            [$id, $wid]
+        );
+        if (!$row) { Response::error('Bundle nicht gefunden', 404); return; }
+
+        $raw = $this->rawInput();
+
+        if ($this->isClear($raw)) {
+            $this->db->execute("UPDATE course_bundles SET publish_at = NULL WHERE id = ?", [$id]);
+            Response::success(['publish_at' => null], 'Planung entfernt');
+            return;
+        }
+
+        $ts = $this->parseFuture($raw);
+        if ($ts === null) return;
+
+        $dt = date('Y-m-d H:i:s', $ts);
+        // Bis zum Termin inaktiv (Entwurf).
+        $this->db->execute(
+            "UPDATE course_bundles SET publish_at = ?, active = 0 WHERE id = ?",
+            [$dt, $id]
+        );
+
+        Response::success(
+            ['publish_at' => $dt],
+            'Veroeffentlichung geplant fuer ' . date('d.m.Y H:i', $ts) . ' Uhr'
+        );
+    }
+
+    // ───────────────────────────────────────────────────────────────
+    // Helpers
+    // ───────────────────────────────────────────────────────────────
+
+    /** Rohwert publish_at aus dem Request-Body */
+    private function rawInput()
+    {
+        $in = json_decode(file_get_contents('php://input'), true) ?: [];
+        return $in['publish_at'] ?? null;
+    }
+
+    private function isClear($raw): bool
+    {
+        return $raw === null || $raw === '' || $raw === false;
+    }
+
+    /** Validiert Datum + Zukunft. Gibt Timestamp zurueck oder null (+ Fehler-Response). */
+    private function parseFuture($raw): ?int
+    {
+        $ts = strtotime((string)$raw);
+        if ($ts === false) { Response::error('Ungueltiges Datum', 422); return null; }
+        if ($ts <= time())  { Response::error('Der Termin muss in der Zukunft liegen', 422); return null; }
+        return $ts;
     }
 
     private function wid(): int
