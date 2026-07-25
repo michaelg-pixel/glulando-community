@@ -1,31 +1,25 @@
 <?php
 /**
- * glulando.de — DailyRecipePostService v1.5
+ * glulando.de — DailyRecipePostService v1.6
+ * v1.6 (25.07.2026): + seed() zum manuellen Auffuellen der Rezept-Sammlung
+ *      (cli/recipe-now.php --seed=N). Umgeht bewusst NUR fuer diesen
+ *      manuellen Aufruf die Tagessperre und das Zeitfenster; der normale
+ *      Cron-Weg bleibt unveraendert bei max. 1 Rezept pro Tag.
+ *      + Wiederholungsschutz: die zuletzt geposteten Gerichtnamen gehen als
+ *      "nicht nochmal"-Liste in den Prompt — wichtig beim Seeding, hilft aber
+ *      auch im Alltag gegen aehnliche Gerichte.
  * v1.5 (25.07.2026): BUGFIX JSON-Spalte. posts.metadata ist vom Typ JSON —
- *      MySQL normalisiert den Inhalt zu {"type": "daily_recipe"} MIT
- *      Leerzeichen. Die Muster LIKE '%"type":"daily_recipe"%' haben deshalb
- *      NIE gematcht. Folgen: (a) die Tages-Sperre griff nicht (theoretisch
- *      mehrere Rezepte pro Tag moeglich), (b) das Reaktions-Lernen in
- *      pickMeal() sah nie Historie, (c) der Wochenplan fand 0 Rezepte.
- *      Jetzt ueberall JSON_UNQUOTE(JSON_EXTRACT(metadata,'$.type')).
- * v1.4 (25.07.2026): 3 Verbesserungen (alle additiv):
- *      1) BILD PASST ZUM REZEPT — das Text-Modell liefert im selben Call eine
- *         englische Kurzbeschreibung des Tellers ("BILDPROMPT: ..."), die vor
- *         dem Posten entfernt wird. Fallback: Titel + Zutaten.
- *      2) NAEHRWERTE — zusaetzliche Zeile mit Eiweiss/Kohlenhydraten/Fett.
- *      3) REZEPT-SPACE — jedes Tagesrezept landet im Space "Rezepte"
- *         (auto-angelegt) und bleibt per metadata.show_in_feed im Hauptfeed.
- *         metadata enthaelt Zutaten + Naehrwerte strukturiert.
- * v1.3 (24.07.2026): BUGFIX — AiPostQualityFilter::mentionsRealPerson() lehnte
- *      jeden Rezept-Text ab. Fix: passes() mit $webappId und
- *      $skipPersonCheck=true.
+ *      MySQL normalisiert zu {"type": "daily_recipe"} MIT Leerzeichen, die
+ *      LIKE-Muster haben deshalb nie gematcht (Tagessperre, Lernen, Wochenplan).
+ * v1.4 (25.07.2026): Bild passt zum Rezept (BILDPROMPT-Zeile), Naehrwerte,
+ *      Rezept-Space + strukturierte Metadaten.
+ * v1.3 (24.07.2026): BUGFIX AiPostQualityFilter blockierte jedes Rezept.
  * v1.2 (23.07.2026): Zeitfenster 08:00-13:59.
- * v1.1 (19.07.2026): Strikt parsebares Format + Reaktions-Lernen.
+ * v1.1 (19.07.2026): Parsebares Format + Reaktions-Lernen.
  * v1.0 (19.07.2026): Initial.
  *
  * Aktivierung pro Community: aktiver fake_community_member mit specialty
- * 'Tagesrezept-Koechin'/'Tagesrezept-Köchin'. Bild: ImageService-Fallback-
- * Chain (fal -> OpenAI -> Gemini), fail-silent.
+ * 'Tagesrezept-Koechin'/'Tagesrezept-Köchin'.
  */
 
 namespace Glulando\Services;
@@ -48,13 +42,7 @@ class DailyRecipePostService
         if ($hour < 8 || $hour > 13) return 0;
 
         $db = Database::getInstance();
-        $experts = $db->query(
-            "SELECT f.*, w.niche, w.tenant_id
-             FROM fake_community_members f
-             JOIN webapps w ON w.id = f.webapp_id AND w.status = 'active'
-             WHERE f.is_active = 1 AND f.is_ai_agent = 1
-               AND f.specialty IN ('Tagesrezept-Koechin','Tagesrezept-Köchin')"
-        );
+        $experts = self::experts($db);
         if (empty($experts)) return 0;
 
         $count = 0;
@@ -68,22 +56,63 @@ class DailyRecipePostService
         return $count;
     }
 
+    /**
+     * v1.6: manuelles Auffuellen (CLI). Ignoriert Tagessperre und Zeitfenster,
+     * damit die Sammlung fuer den Wochenplan schnell auf >= 5 Rezepte kommt.
+     * Kostet pro Rezept einen KI-Text-Call und ein Bild (Credits).
+     */
+    public static function seed(int $wid, int $count): int
+    {
+        $count = max(1, min(10, $count));
+        $db = Database::getInstance();
+
+        $expert = null;
+        foreach (self::experts($db) as $e) {
+            if ((int)$e->webapp_id === $wid) { $expert = $e; break; }
+        }
+        if (!$expert) return 0;
+
+        $made = 0;
+        for ($i = 0; $i < $count; $i++) {
+            try {
+                if (self::postForWebapp($db, $expert, true)) $made++;
+            } catch (\Throwable $e) {
+                error_log('[DailyRecipe] seed wid=' . $wid . ': ' . $e->getMessage());
+            }
+            sleep(1);   // API schonen
+        }
+        return $made;
+    }
+
+    private static function experts(Database $db): array
+    {
+        return $db->query(
+            "SELECT f.*, w.niche, w.tenant_id
+             FROM fake_community_members f
+             JOIN webapps w ON w.id = f.webapp_id AND w.status = 'active'
+             WHERE f.is_active = 1 AND f.is_ai_agent = 1
+               AND f.specialty IN ('Tagesrezept-Koechin','Tagesrezept-Köchin')"
+        );
+    }
+
     /** Erstellt den Tagesrezept-Post fuer eine Community (max. 1/Tag). */
-    private static function postForWebapp(Database $db, object $expert): bool
+    private static function postForWebapp(Database $db, object $expert, bool $force = false): bool
     {
         $wid = (int)$expert->webapp_id;
 
-        $exists = $db->queryOne(
-            "SELECT id FROM posts
-             WHERE webapp_id = ? AND is_ai_generated = 1
-               AND DATE(created_at) = CURDATE()
-               AND " . self::TYPE_SQL . "
-             LIMIT 1", [$wid]
-        );
-        if ($exists) return false;
+        if (!$force) {
+            $exists = $db->queryOne(
+                "SELECT id FROM posts
+                 WHERE webapp_id = ? AND is_ai_generated = 1
+                   AND DATE(created_at) = CURDATE()
+                   AND " . self::TYPE_SQL . "
+                 LIMIT 1", [$wid]
+            );
+            if ($exists) return false;
+        }
 
         $meal   = self::pickMeal($db, $wid);
-        $recipe = self::generateRecipe($wid, $expert, $meal);
+        $recipe = self::generateRecipe($wid, $expert, $meal, self::recentTitles($db, $wid));
         if (!$recipe) return false;
 
         $imgPrompt = RecipeSpaceHelper::imagePrompt(
@@ -119,6 +148,28 @@ class DailyRecipePostService
             ]
         );
         return true;
+    }
+
+    /** v1.6: zuletzt gepostete Gerichtnamen (gegen Wiederholungen). */
+    private static function recentTitles(Database $db, int $wid): array
+    {
+        try {
+            $rows = $db->query(
+                "SELECT metadata, content FROM posts
+                 WHERE webapp_id = ? AND is_ai_generated = 1 AND " . self::TYPE_SQL . "
+                 ORDER BY id DESC LIMIT 12", [$wid]
+            );
+            $out = [];
+            foreach ($rows as $r) {
+                $m = json_decode((string)$r->metadata, true) ?: [];
+                $t = $m['title'] ?? '';
+                if ($t === '' && preg_match('/Tagesrezept:\s*(.+)/u', (string)$r->content, $tm)) {
+                    $t = trim(mb_substr($tm[1], 0, 70));
+                }
+                if ($t !== '') $out[] = $t;
+            }
+            return $out;
+        } catch (\Throwable $e) { return []; }
     }
 
     /**
@@ -159,13 +210,16 @@ class DailyRecipePostService
     }
 
     /** KI-Text: einfaches, kalorienbewusstes Tagesrezept (parsebares Format). */
-    private static function generateRecipe(int $wid, object $expert, string $meal): ?array
+    private static function generateRecipe(int $wid, object $expert, string $meal, array $avoid = []): ?array
     {
         $niche = trim((string)($expert->niche ?? '')) ?: 'Abnehmen';
         $name  = $expert->display_name;
 
         $sys  = "Du bist {$name}, Rezept-Expertin in einer Community zum Thema \"{$niche}\".";
         $sys .= "\nSchreibe das TAGESREZEPT von heute ({$meal}) auf Deutsch: kalorienbewusst, alltagstauglich, max. 8 guenstige Zutaten aus dem normalen Supermarkt.";
+        if ($avoid) {
+            $sys .= "\n\nDIESE GERICHTE GAB ES ZULETZT — waehle etwas deutlich anderes (andere Hauptzutat, andere Zubereitung):\n- " . implode("\n- ", array_slice($avoid, 0, 12));
+        }
         $sys .= "\n\nFORMAT (PFLICHT, EXAKT einhalten):";
         $sys .= "\nZeile 1: 'Tagesrezept: ' + appetitlicher Gerichtname (max. 60 Zeichen), danach Leerzeile.";
         $sys .= "\nDann 1-2 Saetze warum das Gericht beim Abnehmen hilft, danach Leerzeile.";
