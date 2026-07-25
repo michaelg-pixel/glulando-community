@@ -1,6 +1,16 @@
 <?php
 /**
- * glulando.de — Autopilot Service v1.5
+ * glulando.de — Autopilot Service v1.6
+ * v1.6 (2026-07-25): + Prompt-Regel gegen medizinische Wertaussagen in
+ *      createFeedPost(). Anlass: Post #3552 behauptete "HBA1C 6,3 gilt
+ *      offiziell als normal" (fachlich falsch, 5,7-6,4 % = Praediabetes).
+ *      Quelle war ein Arzt-Interview-Transkript (knowledge_sources #57), in
+ *      dem 6,3 nur als "unter der Diabetes-Grenze 6,5" vorkam — die KI hat
+ *      das falsch verdichtet. Solche Transkript-Chunks sind umgangssprachlich
+ *      und enthalten keine Referenzbereiche, daher verbietet der Prompt jetzt
+ *      explizit Laborwerte, Grenzwerte und Diagnosen. Deterministischer
+ *      Backstop dahinter: MedicalClaimGuard via AiPostQualityFilter v1.4
+ *      (Regel 6). Nur der $prompt-String geaendert, sonst identisch zu v1.5.
  * v1.5 (2026-06-26): FIX Experten posteten als Auto-Autor. pickAiAuthor()
  *      waehlte per RAND() JEDEN aktiven KI-Member (is_ai_agent=1) als
  *      sichtbaren Autor — auch KI-Experten (specialty IS NOT NULL), die laut
@@ -166,6 +176,8 @@ class AutopilotService
      * v1.2: + AiPostQualityFilter vor INSERT.
      * v1.3: + Wochentag-Guard gegen community_ai_config.autopost_days.
      * v1.4: + autopost_mode-Guard (mode='comments' -> kein Post).
+     * v1.6: + Prompt-Regel gegen Laborwerte/Diagnosen (Backstop: Regel 6 im
+     *       AiPostQualityFilter -> MedicalClaimGuard).
      */
     public function createFeedPost(int $wid, string $coachName): ?int
     {
@@ -198,7 +210,16 @@ class AutopilotService
         $authorName = $author['name'] ?? $coachName;
         $authorRole = $author ? 'erfahrenes Mitglied dieser Community' : 'Coach dieser Community';
 
-        $prompt = "Du bist {$authorName}, {$authorRole}. Erstelle einen kurzen, wertvollen Community-Post (max 150 Woerter) basierend auf diesem Wissen. Der Post soll einen konkreten Tipp oder eine Erkenntnis teilen. Im du/dein Stil. Kein Titel, nur den Post-Text. Am Ende eine Frage an die Community.\n\nWISSEN:\n" . mb_substr($chunkText, 0, 2000);
+        // v1.6: Harte Prompt-Regel gegen medizinische Wertaussagen. Das Wissen
+        // stammt teils aus Interview-Transkripten ohne Referenzbereiche; die KI
+        // verdichtet solche Passagen sonst zu falschen Aussagen (Post #3552).
+        $medRule = "WICHTIG: Nenne KEINE konkreten Laborwerte, Grenzwerte oder Messwerte "
+                 . "(z.B. HbA1c, Blutzucker, Blutdruck, Cholesterin) und bewerte keine "
+                 . "Gesundheitswerte als normal, unbedenklich oder auffaellig. Stelle keine "
+                 . "Diagnosen. Das gilt auch dann, wenn im WISSEN solche Zahlen vorkommen. "
+                 . "Bleib bei alltagstauglichen Handlungstipps.";
+
+        $prompt = "Du bist {$authorName}, {$authorRole}. Erstelle einen kurzen, wertvollen Community-Post (max 150 Woerter) basierend auf diesem Wissen. Der Post soll einen konkreten Tipp oder eine Erkenntnis teilen. Im du/dein Stil. Kein Titel, nur den Post-Text. Am Ende eine Frage an die Community.\n\n" . $medRule . "\n\nWISSEN:\n" . mb_substr($chunkText, 0, 2000);
 
         try {
             $model = $this->ai->resolveModel($wid, 'coaching');
@@ -207,6 +228,7 @@ class AutopilotService
             if (empty($text) || mb_strlen($text) < 30) return null;
 
             // v1.2: Quality-Filter blockt Marketing-Floskel-Header.
+            // v1.6: enthaelt zusaetzlich Regel 6 (MedicalClaimGuard).
             if (!AiPostQualityFilter::passes($text, 'AutopilotFeed')) {
                 return null;
             }
