@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — DailyRecipePostService v1.6
+ * glulando.de — DailyRecipePostService v1.7
+ * v1.7 (25.07.2026): + RAG-Anbindung. Vor der Generierung wird die
+ *      Wissensbasis der Community (knowledge_sources/Qdrant via RagService)
+ *      nach passenden Rezept-Passagen durchsucht; Treffer gehen als
+ *      "Rezeptbasis" in den System-Prompt. Fail-silent: ohne Treffer oder
+ *      bei Fehler bleibt das Verhalten exakt wie v1.6 (freie KI-Generierung).
  * v1.6 (25.07.2026): + seed() zum manuellen Auffuellen der Rezept-Sammlung
  *      (cli/recipe-now.php --seed=N). Umgeht bewusst NUR fuer diesen
  *      manuellen Aufruf die Tagessperre und das Zeitfenster; der normale
@@ -31,6 +36,9 @@ class DailyRecipePostService
     private const PUBLIC_ROOT = '/home/glulando/htdocs/glulando.de/public';
     private const META_TYPE   = 'daily_recipe';
     private const MEALS       = ['Frühstück', 'Mittagessen', 'Abendessen', 'Snack'];
+
+    /** v1.7: max. Anzahl RAG-Chunks im Prompt (Token-Budget). */
+    private const RAG_CHUNKS = 3;
 
     /** v1.5: JSON-Spalten-taugliches WHERE-Fragment (kein LIKE!). */
     private const TYPE_SQL = "JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.type')) = 'daily_recipe'";
@@ -132,6 +140,7 @@ class DailyRecipePostService
             'nutrition' => $recipe['nutrition'],
             'recipe'    => ['ingredients' => $recipe['ingredients']],
         ];
+        if (!empty($recipe['rag_used'])) $metaArr['rag_used'] = true;
         if ($spaceId) $metaArr['show_in_feed'] = true;
         $meta = json_encode($metaArr, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 
@@ -209,6 +218,36 @@ class DailyRecipePostService
         return self::MEALS[0];
     }
 
+    /**
+     * v1.7: Rezept-Wissen aus der Wissensbasis der Community (Qdrant/RAG).
+     * Liefert '' wenn RAG aus, leer oder fehlerhaft — dann greift die
+     * bisherige freie Generierung. Fail-silent by design.
+     */
+    private static function ragContext(int $wid, string $meal, string $niche): string
+    {
+        try {
+            $rag  = new RagService($wid);
+            $hits = $rag->search("Rezept {$meal} {$niche} Zutaten Zubereitung", self::RAG_CHUNKS);
+            if (empty($hits) || !is_array($hits)) return '';
+
+            $parts = [];
+            foreach ($hits as $h) {
+                $text = '';
+                if (is_array($h)) {
+                    $text = (string)($h['text'] ?? $h['payload']['text'] ?? '');
+                }
+                $text = trim(preg_replace('/\s+/u', ' ', $text));
+                if ($text === '') continue;
+                $parts[] = '- ' . mb_substr($text, 0, 600);
+                if (count($parts) >= self::RAG_CHUNKS) break;
+            }
+            return $parts ? implode("\n", $parts) : '';
+        } catch (\Throwable $e) {
+            error_log("[DailyRecipe] RAG wid={$wid}: " . $e->getMessage());
+            return '';
+        }
+    }
+
     /** KI-Text: einfaches, kalorienbewusstes Tagesrezept (parsebares Format). */
     private static function generateRecipe(int $wid, object $expert, string $meal, array $avoid = []): ?array
     {
@@ -220,6 +259,16 @@ class DailyRecipePostService
         if ($avoid) {
             $sys .= "\n\nDIESE GERICHTE GAB ES ZULETZT — waehle etwas deutlich anderes (andere Hauptzutat, andere Zubereitung):\n- " . implode("\n- ", array_slice($avoid, 0, 12));
         }
+
+        // v1.7: Wissensbasis der Community als Rezeptbasis
+        $ragUsed = false;
+        $ragText = self::ragContext($wid, $meal, $niche);
+        if ($ragText !== '') {
+            $ragUsed = true;
+            $sys .= "\n\nWISSENSBASIS DIESER COMMUNITY (Auszuege aus eigenen Videos/Dokumenten) — nutze diese Zutaten, Zubereitungen und Ernaehrungsprinzipien als Grundlage und widersprich ihnen nicht:\n" . $ragText;
+            $sys .= "\nWenn die Auszuege nicht zum Mahlzeit-Typ passen, uebernimm nur die Prinzipien und erfinde ein passendes Gericht. Zitiere die Quelle NICHT und erwaehne sie nicht im Text.";
+        }
+
         $sys .= "\n\nFORMAT (PFLICHT, EXAKT einhalten):";
         $sys .= "\nZeile 1: 'Tagesrezept: ' + appetitlicher Gerichtname (max. 60 Zeichen), danach Leerzeile.";
         $sys .= "\nDann 1-2 Saetze warum das Gericht beim Abnehmen hilft, danach Leerzeile.";
@@ -262,6 +311,7 @@ class DailyRecipePostService
                 'img_prompt'  => $imgPrompt,
                 'ingredients' => $parsed['ingredients'],
                 'nutrition'   => $parsed['nutrition'],
+                'rag_used'    => $ragUsed,
             ];
         } catch (\Throwable $e) {
             error_log("[DailyRecipe] AI wid={$wid}: " . $e->getMessage());
