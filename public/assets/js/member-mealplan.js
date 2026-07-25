@@ -1,6 +1,10 @@
 /**
- * member-mealplan.js v1.0 (25.07.2026)
- * Phase 2 Tagesrezept: KI-Wochenplan aus den gesammelten Rezepten.
+ * member-mealplan.js v1.1 (25.07.2026)
+ * v1.1: + SuperAdmin-Box im Sheet (nur wenn /mealplan/config is_superadmin=true):
+ *       Modus kostenlos/Punkte + Punktepreis speichern (POST /mealplan/settings).
+ *       Tenant-Admins und Mitglieder sehen die Box nicht; der Endpoint prueft
+ *       die Rolle zusaetzlich serverseitig (403).
+ * v1.0: Phase 2 Tagesrezept — KI-Wochenplan aus den gesammelten Rezepten.
  * Haengt sich additiv an das Rezept-Widget (.gl-recipe-box) und oeffnet ein
  * Overlay: Portionen + kcal-Ziel waehlen -> POST /mealplan/generate ->
  * 7-Tage-Plan + kumulierte Einkaufsliste (teilen/kopieren).
@@ -21,8 +25,11 @@ css.textContent =
  '.gl-mp-x{width:44px;height:44px;border:none;background:#f3f4f6;border-radius:10px;font-size:20px;cursor:pointer}'+
  '.gl-mp-row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}'+
  '.gl-mp-row label{flex:1;min-width:130px;font-size:12px;color:#374151;font-weight:600}'+
- '.gl-mp-row select{width:100%;min-height:44px;margin-top:4px;border:1px solid #d1d5db;border-radius:10px;padding:0 10px;font-size:14px;background:#fff;color:#111}'+
+ '.gl-mp-row select,.gl-mp-row input{width:100%;min-height:44px;margin-top:4px;border:1px solid #d1d5db;border-radius:10px;padding:0 10px;font-size:14px;background:#fff;color:#111}'+
  '.gl-mp-info{font-size:12px;color:#6b7280;margin-bottom:10px;line-height:1.5}'+
+ '.gl-mp-adm{border:1px solid #fde68a;background:#fffbeb;border-radius:12px;padding:10px;margin-bottom:12px}'+
+ '.gl-mp-adm h4{margin:0 0 8px;font-size:13px;font-weight:800;color:#92400e}'+
+ '.gl-mp-save{width:100%;min-height:44px;border:none;border-radius:10px;background:#b45309;color:#fff;font-weight:700;font-size:13px;cursor:pointer}'+
  '.gl-mp-go{width:100%;min-height:48px;border:none;border-radius:12px;background:#059669;color:#fff;font-weight:800;font-size:14px;cursor:pointer}'+
  '.gl-mp-go:disabled{opacity:.5}'+
  '.gl-mp-day{border:1px solid #d1fae5;background:#f0fdf4;border-radius:12px;padding:10px;margin-top:8px}'+
@@ -97,6 +104,37 @@ function renderPlan(plan){
     return h;
 }
 
+/* v1.1: Einstellungen — nur SuperAdmin. */
+function renderAdmin(box, c, onSaved){
+    box.innerHTML =
+        '<div class="gl-mp-adm"><h4>⚙️ Einstellung (nur du)</h4>'+
+            '<div class="gl-mp-row">'+
+                '<label>Zugang<select class="gl-mp-acc">'+
+                    '<option value="free">kostenlos</option>'+
+                    '<option value="points">gegen Punkte</option>'+
+                '</select></label>'+
+                '<label>Punktepreis<input type="number" class="gl-mp-cost" min="1" step="10" value="'+ (c.points_cost || 100) +'"></label>'+
+            '</div>'+
+            '<button type="button" class="gl-mp-save">Speichern</button>'+
+        '</div>';
+    box.querySelector('.gl-mp-acc').value = c.access || 'free';
+    box.querySelector('.gl-mp-save').addEventListener('click', function(){
+        var btn = box.querySelector('.gl-mp-save');
+        btn.disabled = true; btn.textContent = 'Speichert …';
+        api('post', '/mealplan/settings', {
+            access: box.querySelector('.gl-mp-acc').value,
+            points_cost: parseInt(box.querySelector('.gl-mp-cost').value, 10) || 100
+        }).then(function(d){
+            btn.disabled = false; btn.textContent = 'Speichern';
+            toast('✓ Gespeichert');
+            if (d && onSaved) onSaved(d);
+        }).catch(function(){
+            btn.disabled = false; btn.textContent = 'Speichern';
+            toast('Speichern fehlgeschlagen.', true);
+        });
+    });
+}
+
 function openSheet(){
     var ov = document.createElement('div');
     ov.className = 'gl-mp-ov';
@@ -104,6 +142,7 @@ function openSheet(){
         '<div class="gl-mp-sheet">'+
             '<div class="gl-mp-top"><h3>🥗 Wochenplan aus unseren Rezepten</h3>'+
             '<button type="button" class="gl-mp-x" aria-label="Schließen">×</button></div>'+
+            '<div class="gl-mp-admin"></div>'+
             '<div class="gl-mp-row">'+
                 '<label>Portionen<select class="gl-mp-p">'+
                     '<option value="1">1</option><option value="2" selected>2</option>'+
@@ -122,6 +161,7 @@ function openSheet(){
     document.body.appendChild(ov);
 
     var sheet  = ov.querySelector('.gl-mp-sheet');
+    var admBox = ov.querySelector('.gl-mp-admin');
     var status = ov.querySelector('.gl-mp-status');
     var go     = ov.querySelector('.gl-mp-go');
     var result = ov.querySelector('.gl-mp-result');
@@ -130,8 +170,7 @@ function openSheet(){
     ov.querySelector('.gl-mp-x').addEventListener('click', close);
     ov.addEventListener('click', function(e){ if (e.target === ov) close(); });
 
-    api('get', '/mealplan/config').then(function(c){
-        if (!c) { status.textContent = 'Konfiguration nicht verfügbar.'; return; }
+    function showStatus(c){
         var t = c.recipe_count + ' Rezepte gesammelt. ';
         if (c.recipe_count < c.min_recipes) {
             t += 'Ab ' + c.min_recipes + ' Rezepten kann die KI einen Wochenplan bauen.';
@@ -142,6 +181,18 @@ function openSheet(){
         }
         status.textContent = t;
         go.disabled = !c.can_generate;
+    }
+
+    api('get', '/mealplan/config').then(function(c){
+        if (!c) { status.textContent = 'Konfiguration nicht verfügbar.'; return; }
+        showStatus(c);
+        if (c.is_superadmin) {
+            renderAdmin(admBox, c, function(d){
+                c.access = d.access; c.points_cost = d.points_cost;
+                c.can_generate = c.recipe_count >= c.min_recipes && (c.access !== 'points' || c.balance >= c.points_cost);
+                showStatus(c);
+            });
+        }
     }).catch(function(){ status.textContent = 'Konfiguration konnte nicht geladen werden.'; });
 
     go.addEventListener('click', function(){
@@ -190,5 +241,5 @@ setTimeout(scan, 1500);
 setTimeout(scan, 3000);
 setInterval(scan, 4000);
 
-console.log('[gl-mealplan] v1.0 ready');
+console.log('[gl-mealplan] v1.1 ready');
 })();
