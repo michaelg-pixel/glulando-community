@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — Tool Generator Controller v2.6
+ * glulando.de — Tool Generator Controller v2.7
+ * v2.7: + TAGES-LIMIT-ANZEIGE. Hat ein KI-Tool ein daily_ai_limit, sieht der
+ *       Member jetzt oben links eine Pille "Heute noch X von Y Analysen"
+ *       (ToolLimitBadge). Nach jedem KI-Call zaehlt sie live runter, bei
+ *       erreichtem Limit wird sie rot ("morgen wieder verfuegbar"). Vorher
+ *       lief der Member unangekuendigt in den 429 und sah nur die generische
+ *       Fehlermeldung des Tools. Rein additiv beim Ausliefern injiziert.
  * v2.6: FIX renderPublic gate — die Direkt-URL /tool/{id} war nur bei is_paid
  *       token-gesperrt. Punkte-only-Tools (points_price, is_paid=0) waren so
  *       ohne Token direkt aufrufbar (Paywall-Bypass). renderPublic sperrt
@@ -58,6 +64,7 @@ use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\AiService;
 use Glulando\Services\CreditService;
+use Glulando\Services\ToolLimitBadge;
 
 class ToolGeneratorController
 {
@@ -86,6 +93,7 @@ class ToolGeneratorController
 
     /**
      * GET /tool/{id}
+     * v2.7: Tages-Limit-Anzeige fuer KI-Tools (ToolLimitBadge).
      * v2.6: Gate bei is_paid ODER points_price (Punkte-only-Tools schuetzen).
      * v2.0: Premium-Theme-Injection beim Ausliefern.
      * v1.9: Kostenpflichtige Tools nur mit gueltigem ?k= Token (48h, HMAC).
@@ -97,6 +105,7 @@ class ToolGeneratorController
 
         $tool = $this->db->queryOne(
             "SELECT gt.html_content, gt.status, gt.is_paid, gt.price_eur, gt.points_price, gt.title,
+                    gt.tool_type, gt.daily_ai_limit,
                     w.primary_color, w.subdomain,
                     c.slug AS course_slug, c.title AS course_title, c.status AS course_status
              FROM generated_tools gt
@@ -115,10 +124,10 @@ class ToolGeneratorController
         // v2.6: Token-Gate greift, sobald das Tool kostenpflichtig ODER per
         // Punkte einloesbar ist. Ein gueltiges ?k=-Token bekommt der Member
         // nur ueber /tools/{id}/access nach Kauf/Punkte-Einloesung.
+        $token = (string)($_GET['k'] ?? '');
         $pointsPrice = isset($tool->points_price) && $tool->points_price !== null ? (int)$tool->points_price : 0;
         $gated = !empty($tool->is_paid) || $pointsPrice > 0;
         if ($gated) {
-            $token = (string)($_GET['k'] ?? '');
             if (!ToolSalesController::verifyToken($id, $token)) {
                 $this->renderPaywall($tool);
                 exit;
@@ -142,6 +151,13 @@ class ToolGeneratorController
                 (string)($tool->subdomain ?: 'app'),
                 (string)($tool->primary_color ?: '#6366f1')
             );
+        }
+        // v2.7: Rest-Kontingent des Tages anzeigen (nur KI-Tools mit Limit).
+        $dailyLimit = isset($tool->daily_ai_limit) && $tool->daily_ai_limit !== null ? (int)$tool->daily_ai_limit : 0;
+        if ($dailyLimit > 0 && ($tool->tool_type ?? '') === 'ki_powered') {
+            try {
+                $out = ToolLimitBadge::inject($out, $id, $dailyLimit, $token, (string)($tool->primary_color ?: '#6366f1'));
+            } catch (\Throwable $e) { /* Anzeige darf das Tool nie kippen */ }
         }
         echo $out;
         exit;
@@ -772,6 +788,8 @@ Statt einer hartcodierten Datenliste im JS holt dieses Tool sein Ergebnis LIVE v
 - Antwort: JSON { success, data: { answer } }. Zeige data.answer im Ergebnisbereich an
   (Zeilenumbrueche \\n in <br> wandeln, "- " Zeilen als Liste). Bei success=false oder Netzwerkfehler:
   freundliche Fehlermeldung ("KI gerade nicht erreichbar, bitte erneut versuchen"), Button wieder aktivieren.
+- Bei HTTP-Status 429 ist das Tages-Limit erreicht: zeige die Server-Meldung (message) unveraendert an
+  ("Tages-Limit erreicht ...") statt einer generischen Fehlermeldung.
 - KEINE hartcodierte Ergebnis-Datenbank im JS. Die KI liefert Zahl, Einordnung, Aktionsplan und Tipps als Text —
   strukturiere die Ausgabe optisch (Karten/Ueberschriften), aber die Inhalte kommen aus data.answer.
 - Das Design-System und die Ergebnis-Optik oben gelten weiterhin (Hero, Karten, sanfte Einblendung).
