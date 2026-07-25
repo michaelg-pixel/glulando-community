@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Admin Course Routes v2.0
+ * glulando.de — Admin Course Routes v2.1
+ * v2.1 25.07.2026: + POST /bundles/{id}/schedule (Bundle zeitgesteuert
+ *      veroeffentlichen). Steht VOR /{id}/schedule, damit der Wildcard das
+ *      Bundle-Segment nicht schluckt.
  * v2.0 25.07.2026: + Zeitgesteuertes Veroeffentlichen.
  *      GET /schedule (alle geplanten Kurse) + POST /{id}/schedule
  *      (Termin setzen/entfernen) via AdminCourseScheduleController.
@@ -43,8 +46,9 @@ return function ($router) {
         // v1.9: Kurs-Kopie — Ziel-Liste (statisch, vor wildcard-Routes)
         $r->get('/copy-targets',     [AdminCourseController::class, 'copyTargets']);
 
-        // v2.0: Zeitgesteuerte Veroeffentlichung (statisch, vor wildcard-Routes)
-        $r->get('/schedule',         [AdminCourseScheduleController::class, 'listSchedules']);
+        // v2.0/v2.1: Zeitgesteuerte Veroeffentlichung (statisch/Bundle-Pfad zuerst)
+        $r->get('/schedule',                  [AdminCourseScheduleController::class, 'listSchedules']);
+        $r->post('/bundles/{id}/schedule',    [AdminCourseScheduleController::class, 'setBundleSchedule']);
 
         $r->get('',                  [AdminCourseController::class, 'listCourses']);
         $r->get('/{id}/detail',      [AdminCourseController::class, 'courseDetail']);
@@ -52,7 +56,7 @@ return function ($router) {
         $r->patch('/{id}',           [AdminCourseController::class, 'updateCourse']);
         $r->delete('/{id}',          [AdminCourseController::class, 'deleteCourse']);
 
-        // v2.0: Termin setzen/entfernen
+        // v2.0: Termin setzen/entfernen (Kurs)
         $r->post('/{id}/schedule',   [AdminCourseScheduleController::class, 'setSchedule']);
 
         // v1.9: Kurs in andere Community kopieren
