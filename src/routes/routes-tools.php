@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando — Tool Generator Routes v1.8
+ * glulando — Tool Generator Routes v1.9
+ * v1.9: + POST /admin/tools/generated/{id}/promote (Tool als Feed-Post) und
+ *       + POST /admin/tools/generated/{id}/promote-text (KI-Textvorschlag)
+ *       via ToolPromoteController.
  * v1.8: + PUT /admin/tools/generated/{id}/ai-mode (ToolAiModeController) —
  *       schaltet ein Bestands-Tool auf tool_type='ki_powered' um. Ohne diesen
  *       Schalter blieb jedes Tool 'static' und das Regenerieren konnte den
@@ -27,6 +30,7 @@ use Glulando\Controllers\ToolGeneratorController;
 use Glulando\Controllers\ToolSalesController;
 use Glulando\Controllers\ToolAiController;
 use Glulando\Controllers\ToolAiModeController;
+use Glulando\Controllers\ToolPromoteController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -45,6 +49,8 @@ return function ($router) {
         $r->get('/tools/generated', [ToolGeneratorController::class, 'index']);
         $r->get('/tools/generated/{id}', [ToolGeneratorController::class, 'show']);
         $r->post('/tools/generated/{id}/regenerate', [ToolGeneratorController::class, 'regenerate']);
+        $r->post('/tools/generated/{id}/promote', [ToolPromoteController::class, 'promote']);           // v1.9
+        $r->post('/tools/generated/{id}/promote-text', [ToolPromoteController::class, 'promoteText']);  // v1.9
         $r->put('/tools/generated/{id}/link-course', [ToolGeneratorController::class, 'linkCourse']);
         $r->put('/tools/generated/{id}/link-space', [ToolGeneratorController::class, 'linkSpace']);
         $r->put('/tools/generated/{id}/pricing', [ToolSalesController::class, 'setPricing']);
