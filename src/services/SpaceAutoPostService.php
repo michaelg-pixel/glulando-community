@@ -1,6 +1,17 @@
 <?php
 /**
- * glulando.de — Space Auto-Post Service v2.2
+ * glulando.de — Space Auto-Post Service v2.3
+ * v2.3 (2026-07-25): Premium-Spaces (VIP / Punkte-Space)
+ *      a) run()-Query: webapp_id=1 bleibt ausgeschlossen, ABER Premium-Spaces
+ *         (access_type IN 'paid','credits') sind ausgenommen. Grund: der
+ *         VIP-/Punkte-Space der Insider-Community soll exklusiven KI-Content
+ *         bekommen. Freie Spaces von webapp_id=1 bleiben unberuehrt.
+ *      b) Premium-Erkennung jetzt 'paid' ODER 'credits' (bisher nur 'paid') —
+ *         Punkte-Spaces bekamen den Premium-Prompt gar nicht.
+ *      c) Verschaerfter Premium-Prompt: Schritt-fuer-Schritt, Zahlen, Protokolle,
+ *         Fallbeispiele; keine Allgemeinplaetze; 600-1100 Zeichen statt 700.
+ *      d) Space-Dedup: letzte 6 KI-Posts desselben Space als "NICHT wiederholen"
+ *         im Prompt (fail-safe) → keine Themen-Doppler im VIP-Bereich.
  * v2.2 (2026-07-19): + KI-Bilder fuer Experten-Posts via FakeMemberImageService
  *      (bestehende Pipeline: Tenant-Toggle fake_members_ai_images, 25%-Quote,
  *      Topic-Match, Credit-Check, fal.ai Flux). Nur bei fake_member_id (Experte),
@@ -85,6 +96,8 @@ class SpaceAutoPostService
 
     public function run(): int
     {
+        // v2.3: webapp_id=1 weiterhin ausgeschlossen — ausser Premium-Spaces
+        // (paid/credits), die exklusiven Content bekommen sollen.
         $rows = $this->db->query(
             "SELECT sc.space_id, sc.webapp_id, sc.autopost_frequency, sc.autopost_topics,
                     sc.autopost_as, sc.autopost_last_run,
@@ -92,7 +105,7 @@ class SpaceAutoPostService
              FROM community_space_ai_config sc
              JOIN community_spaces s ON s.id = sc.space_id
              WHERE sc.autopost_enabled = 1
-               AND sc.webapp_id <> 1
+               AND (sc.webapp_id <> 1 OR s.access_type IN ('paid','credits'))
                AND s.status = 'active'
                AND COALESCE(s.is_archived, 0) = 0"
         );
@@ -294,12 +307,39 @@ class SpaceAutoPostService
         ];
     }
 
+    /**
+     * v2.3: Letzte KI-Posts desselben Space als Anti-Doppler-Kontext.
+     * Fail-safe: bei Fehler leerer String.
+     */
+    private function getRecentSpacePosts(int $webappId, int $spaceId): string
+    {
+        try {
+            $rows = $this->db->query(
+                "SELECT LEFT(content, 90) AS preview FROM posts
+                 WHERE webapp_id = ? AND space_id = ? AND is_ai_generated = 1
+                 ORDER BY created_at DESC LIMIT 6",
+                [$webappId, $spaceId]
+            );
+            if (empty($rows)) return '';
+            $lines = [];
+            foreach ($rows as $r) {
+                $p = trim(preg_replace('/\s+/', ' ', (string)$r->preview));
+                if ($p !== '') $lines[] = '- ' . $p;
+            }
+            return implode("\n", $lines);
+        } catch (\Throwable $e) {
+            error_log("[SpaceAutoPost] recent: " . $e->getMessage());
+            return '';
+        }
+    }
+
     private function generateContent(object $cfg, array $persona): ?string
     {
         $spaceName = $cfg->space_name ?? 'diesem Space';
         $spaceDesc = trim((string)($cfg->space_description ?? ''));
         $topics    = trim((string)($cfg->autopost_topics ?? '')) ?: $spaceDesc ?: 'Mehrwert-Tipp passend zum Space';
-        $isPaid    = ($cfg->access_type ?? '') === 'paid';
+        // v2.3: Premium = bezahlt ODER punktebasiert (VIP-Space)
+        $isPremium = in_array((string)($cfg->access_type ?? ''), ['paid', 'credits'], true);
 
         $personaIntro = !empty($persona['fake_member_id'])
             ? "Du bist '{$persona['display_name']}', Experte fuer '{$persona['specialty']}' in der Community."
@@ -309,11 +349,22 @@ class SpaceAutoPostService
         $sys .= "Schreibe einen authentischen Post fuer den Space '{$spaceName}'.\n";
         if ($spaceDesc) $sys .= "Space-Thema: {$spaceDesc}\n";
         $sys .= "Inhaltlicher Fokus: {$topics}\n";
-        if ($isPaid) {
-            $sys .= "Hinweis: Das ist ein KOSTENPFLICHTIGER Premium-Space. Liefere echten Mehrwert, kein Smalltalk.\n";
+        if ($isPremium) {
+            // v2.3: verschaerfter Premium-Prompt
+            $sys .= "WICHTIG: Das ist ein EXKLUSIVER Premium-Space. Nur freigeschaltete Mitglieder lesen das.\n";
+            $sys .= "- Liefere Inhalte, die es im freien Feed NICHT gibt.\n";
+            $sys .= "- Pflicht: konkrete Schritt-fuer-Schritt-Anleitung ODER Protokoll/Wochenplan ODER Fallbeispiel mit Zahlen ODER Checkliste.\n";
+            $sys .= "- Erklaere das WIE, nicht nur das WAS. Gehe in die Tiefe.\n";
+            $sys .= "- Verboten: Allgemeinplaetze, Motivationsspruueche, Smalltalk, reine Anmoderation.\n";
         }
         if (!empty($persona['extra_prompt'])) {
             $sys .= "Stil: " . mb_substr($persona['extra_prompt'], 0, 300) . "\n";
+        }
+
+        // v2.3: Space-Dedup — Themen der letzten Posts nicht wiederholen
+        $recentSpace = $this->getRecentSpacePosts((int)$cfg->webapp_id, (int)$cfg->space_id);
+        if ($recentSpace !== '') {
+            $sys .= "\nBEREITS IN DIESEM SPACE GEPOSTET — Thema NICHT wiederholen:\n{$recentSpace}\n";
         }
 
         // v1.3: Kurs-Dedup — bereits in den letzten 24h erwaehnte Kurse vermeiden
@@ -337,10 +388,18 @@ class SpaceAutoPostService
         $sys .= "\nFORMAT:\n";
         $sys .= "1. HOOK (1 Satz, neugierig machen)\n";
         $sys .= "2. Leerzeile\n";
-        $sys .= "3. HAUPTTEIL (1-2 kurze Absaetze, max 3 Saetze pro Absatz, mit Leerzeile getrennt)\n";
+        if ($isPremium) {
+            $sys .= "3. HAUPTTEIL (2-4 kurze Absaetze oder nummerierte Schritte, mit Leerzeile getrennt)\n";
+        } else {
+            $sys .= "3. HAUPTTEIL (1-2 kurze Absaetze, max 3 Saetze pro Absatz, mit Leerzeile getrennt)\n";
+        }
         $sys .= "4. Leerzeile\n";
         $sys .= "5. ABSCHLUSS: Frage an die Community auf eigener Zeile\n\n";
-        $sys .= "REGELN: Max 700 Zeichen. Max 2 Emojis. Du-Form. Keine Markdown-Sterne. Keine Headlines. Kein Label am Anfang.";
+        if ($isPremium) {
+            $sys .= "REGELN: 600-1100 Zeichen, tiefgehend und konkret. Max 2 Emojis. Du-Form. Keine Markdown-Sterne. Keine Headlines. Kein Label am Anfang.";
+        } else {
+            $sys .= "REGELN: Max 700 Zeichen. Max 2 Emojis. Du-Form. Keine Markdown-Sterne. Keine Headlines. Kein Label am Anfang.";
+        }
 
         // v1.2: EU KI-VO Art. 50 + UWG
         try {
@@ -374,7 +433,7 @@ class SpaceAutoPostService
             $result = $this->ai->chat(
                 $sys,
                 [['role' => 'user', 'content' => 'Schreibe den Post.']],
-                $model, (int)$cfg->webapp_id, 0.85, 500
+                $model, (int)$cfg->webapp_id, 0.85, $isPremium ? 750 : 500
             );
             $text = trim($result['content'] ?? '');
             if (!$text) return null;
@@ -384,7 +443,7 @@ class SpaceAutoPostService
             // $webappId mitgeben -> genannter echter Resource-Titel ohne Link wird
             // automatisch verlinkt (analog AdvertLabelEnforcer v1.3/v1.4).
             $text = AdvertLabelEnforcer::enforce($text, 'de', (int)$cfg->webapp_id);
-            $text = mb_substr($text, 0, 1200);
+            $text = mb_substr($text, 0, 1400);
             // v1.7: Quality-Filter blockt inhaltsleere Marketing-Header-Posts.
             if (!AiPostQualityFilter::passes($text, 'SpaceAutoPost')) {
                 return null;
