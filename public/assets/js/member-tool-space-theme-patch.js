@@ -1,5 +1,10 @@
 /**
- * member-tool-space-theme-patch.js v1.1
+ * member-tool-space-theme-patch.js v1.2
+ * v1.2: FIX Layout-Bug. Die Icon-Regeln zielten auf `.wast-card>div:first-child`
+ *       — das ist aber die KOPFZEILE (Icon + Badge, display:flex). Sie wurde
+ *       dadurch auf 46px gequetscht, der Preis-/Punkte-Badge brach um und lief
+ *       aus der Karte. Korrekter Selektor:
+ *       `.wast-card>div:first-child>div:first-child` (die Icon-Kachel).
  * v1.1: + DARK MODE (body.dark) fuer die Tool-Kacheln.
  *       Der Renderer (member-space-tools.js v2.1) setzt harte Inline-Styles
  *       (#fff, #e5e7eb, #111827, #6b7280) UND JS-Hover-Handler, die
@@ -17,7 +22,7 @@ if (document.getElementById('gl-wast-theme')) return;
 var st = document.createElement('style');
 st.id = 'gl-wast-theme';
 st.textContent =
-  /* ══ LIGHT (unveraendert) ══════════════════════════ */
+  /* ══ LIGHT ═════════════════════════════════════════ */
   /* Grid */
   '#wast-grid{gap:14px!important;}' +
   '#wast-body{background:linear-gradient(180deg,#f8fafc,#fff 30%);}' +
@@ -39,13 +44,19 @@ st.textContent =
   '.wast-card:hover::after{opacity:1;}' +
   '.wast-card:active{transform:scale(.98)!important;}' +
 
-  /* Icon-Kachel (erstes Kind-Div) */
-  '.wast-card>div:first-child{' +
+  /* Kopfzeile (Icon + Badge) — v1.2: darf NICHT verkleinert werden */
+  '.wast-card>div:first-child{width:100%!important;gap:6px!important;}' +
+
+  /* Icon-Kachel (erstes Kind der Kopfzeile) */
+  '.wast-card>div:first-child>div:first-child{' +
     'width:46px!important;height:46px!important;' +
     'border-radius:13px!important;font-size:23px!important;' +
     'background:linear-gradient(135deg,#eef2ff,#e0e7ff)!important;' +
     'box-shadow:inset 0 0 0 1px rgba(99,102,241,.12);' +
   '}' +
+
+  /* Badge: nie umbrechen, immer kompakt */
+  '.wast-card>div:first-child>span{white-space:nowrap!important;align-self:flex-start;}' +
 
   /* Titel + Beschreibung */
   '.wast-card>div:nth-child(2){font-weight:700!important;font-size:.92rem!important;' +
@@ -60,6 +71,7 @@ st.textContent =
   '@media(max-width:480px){' +
     '#wast-grid{grid-template-columns:repeat(2,1fr)!important;gap:10px!important;}' +
     '.wast-card{padding:13px!important;min-height:120px!important;}' +
+    '.wast-card>div:first-child>div:first-child{width:40px!important;height:40px!important;font-size:20px!important;}' +
   '}' +
 
   /* ══ DARK MODE (body.dark) ═════════════════════════ */
@@ -78,7 +90,7 @@ st.textContent =
   'body.dark .wast-card:hover{box-shadow:0 6px 20px rgba(0,0,0,.5)!important;}' +
 
   /* Icon-Kachel: heller Indigo-Verlauf -> dezent dunkel */
-  'body.dark .wast-card>div:first-child{' +
+  'body.dark .wast-card>div:first-child>div:first-child{' +
     'background:rgba(99,102,241,.16)!important;' +
     'box-shadow:inset 0 0 0 1px rgba(129,140,248,.25);' +
   '}' +
