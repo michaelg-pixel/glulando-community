@@ -1,44 +1,31 @@
 <?php
 /**
- * glulando.de — DailyRecipePostService v1.4
- * v1.4 (25.07.2026): 3 Verbesserungen (alle additiv, Ablauf unveraendert):
- *      1) BILD PASST ZUM REZEPT. Der Bild-Prompt bestand nur aus dem
- *         Gerichtnamen — das Modell malte deshalb z.B. Weizen-Spaghetti zu
- *         "Zucchini-Nudeln". Jetzt liefert das Text-Modell im selben Call
- *         eine englische Kurzbeschreibung des fertigen Tellers
- *         (Zeile "BILDPROMPT: ..."), die vor dem Posten aus dem Text
- *         entfernt wird. Fallback: Prompt aus Titel + Zutatenliste
- *         (RecipeSpaceHelper::imagePrompt).
- *      2) NAEHRWERTE. Prompt fordert zusaetzlich eine Zeile
- *         "Nährwerte pro Portion: XX g Eiweiß | XX g Kohlenhydrate | XX g Fett".
- *         Die kcal-Zeile bleibt unveraendert (Abwaertskompatibilitaet zum
- *         Frontend-Parser).
- *      3) REZEPT-SPACE. Jedes Tagesrezept wird in den Space "Rezepte"
- *         gepostet (wird bei Bedarf automatisch angelegt) und ist dort
- *         dauerhaft abrufbar. metadata.show_in_feed=true haelt den Post
- *         zusaetzlich im Hauptfeed sichtbar (PostController v4.17).
- *         metadata enthaelt jetzt ausserdem Zutaten + Naehrwerte
- *         strukturiert — Datenbasis fuer spaetere KI-Ernaehrungsplaene.
- * v1.3 (24.07.2026): BUGFIX — seit Feature-Launch (19.07.) wurde NIE ein
- *      Tagesrezept gepostet. Ursache: AiPostQualityFilter::mentionsRealPerson()
- *      lehnte jeden Rezept-Text ab (Gerichtnamen/Zutaten wie "Griechischer
- *      Joghurt" matchten das Vor+Nachname-Muster, Koch-Vokabular triggerte
- *      die Bio-Signalwoerter). Fix: passes() mit $webappId (praeziserer
- *      Phantom-Asset-Check) und $skipPersonCheck=true. Alle uebrigen
- *      Filterregeln bleiben aktiv.
- * v1.2 (23.07.2026): Zeitfenster von 10:00-13:59 auf 08:00-13:59 erweitert,
- *      damit das Rezept morgens erscheint und am selben Tag planbar ist.
- * v1.1 (19.07.2026): + Strikt parsebares Format (Frontend-Portionsrechner
- *      community-recipe-widget-patch.js parst Zutaten/kcal aus dem Text).
- *      + Reaktions-Lernen: Mahlzeit-Typ gewichtet nach Like-Durchschnitt der
- *      letzten 28 Tage, gespeichert in metadata.meal.
- * v1.0 (19.07.2026): Initial — 1x taeglich Tagesrezept (Text + KI-Bild) als
- *      eigener KI-Experte, unabhaengig vom Community-AutoPost.
+ * glulando.de — DailyRecipePostService v1.5
+ * v1.5 (25.07.2026): BUGFIX JSON-Spalte. posts.metadata ist vom Typ JSON —
+ *      MySQL normalisiert den Inhalt zu {"type": "daily_recipe"} MIT
+ *      Leerzeichen. Die Muster LIKE '%"type":"daily_recipe"%' haben deshalb
+ *      NIE gematcht. Folgen: (a) die Tages-Sperre griff nicht (theoretisch
+ *      mehrere Rezepte pro Tag moeglich), (b) das Reaktions-Lernen in
+ *      pickMeal() sah nie Historie, (c) der Wochenplan fand 0 Rezepte.
+ *      Jetzt ueberall JSON_UNQUOTE(JSON_EXTRACT(metadata,'$.type')).
+ * v1.4 (25.07.2026): 3 Verbesserungen (alle additiv):
+ *      1) BILD PASST ZUM REZEPT — das Text-Modell liefert im selben Call eine
+ *         englische Kurzbeschreibung des Tellers ("BILDPROMPT: ..."), die vor
+ *         dem Posten entfernt wird. Fallback: Titel + Zutaten.
+ *      2) NAEHRWERTE — zusaetzliche Zeile mit Eiweiss/Kohlenhydraten/Fett.
+ *      3) REZEPT-SPACE — jedes Tagesrezept landet im Space "Rezepte"
+ *         (auto-angelegt) und bleibt per metadata.show_in_feed im Hauptfeed.
+ *         metadata enthaelt Zutaten + Naehrwerte strukturiert.
+ * v1.3 (24.07.2026): BUGFIX — AiPostQualityFilter::mentionsRealPerson() lehnte
+ *      jeden Rezept-Text ab. Fix: passes() mit $webappId und
+ *      $skipPersonCheck=true.
+ * v1.2 (23.07.2026): Zeitfenster 08:00-13:59.
+ * v1.1 (19.07.2026): Strikt parsebares Format + Reaktions-Lernen.
+ * v1.0 (19.07.2026): Initial.
  *
- * Aktivierung pro Community: Existenz eines aktiven fake_community_member
- * mit specialty 'Tagesrezept-Koechin'/'Tagesrezept-Köchin'.
- * Zeitfenster: erster Hourly-Lauf zwischen 08:00 und 13:59.
- * Bild: ImageService-Fallback-Chain (fal -> OpenAI -> Gemini), fail-silent.
+ * Aktivierung pro Community: aktiver fake_community_member mit specialty
+ * 'Tagesrezept-Koechin'/'Tagesrezept-Köchin'. Bild: ImageService-Fallback-
+ * Chain (fal -> OpenAI -> Gemini), fail-silent.
  */
 
 namespace Glulando\Services;
@@ -51,10 +38,12 @@ class DailyRecipePostService
     private const META_TYPE   = 'daily_recipe';
     private const MEALS       = ['Frühstück', 'Mittagessen', 'Abendessen', 'Snack'];
 
+    /** v1.5: JSON-Spalten-taugliches WHERE-Fragment (kein LIKE!). */
+    private const TYPE_SQL = "JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.type')) = 'daily_recipe'";
+
     /** Einstieg fuer den Cron (hourly). Gibt Anzahl erstellter Posts zurueck. */
     public static function cronRun(): int
     {
-        // v1.2: Fenster 08:00-13:59 (vorher 10:00-13:59).
         $hour = (int)date('G');
         if ($hour < 8 || $hour > 13) return 0;
 
@@ -88,7 +77,7 @@ class DailyRecipePostService
             "SELECT id FROM posts
              WHERE webapp_id = ? AND is_ai_generated = 1
                AND DATE(created_at) = CURDATE()
-               AND metadata LIKE '%\"type\":\"" . self::META_TYPE . "\"%'
+               AND " . self::TYPE_SQL . "
              LIMIT 1", [$wid]
         );
         if ($exists) return false;
@@ -105,12 +94,8 @@ class DailyRecipePostService
         $userId = self::ownerUserId($db, $wid);
         if (!$userId) return false;
 
-        // v1.4: Space "Rezepte" (auto-angelegt) + show_in_feed, damit der Post
-        // gesammelt UND im Hauptfeed sichtbar bleibt. Fail-silent -> null.
         $spaceId = RecipeSpaceHelper::ensureSpace($db, $wid);
 
-        // v1.1: meal fuer Reaktions-Lernen. v1.4: + strukturierte Rezeptdaten
-        // (Basis fuer KI-Ernaehrungsplaene) + show_in_feed-Flag.
         $metaArr = [
             'type'      => self::META_TYPE,
             'meal'      => $meal,
@@ -138,8 +123,7 @@ class DailyRecipePostService
 
     /**
      * v1.1: Reaktions-Lernen — Mahlzeit-Typ gewichtet nach Like-Durchschnitt
-     * der letzten 28 Tage waehlen. Ohne Historie: gleichverteilt zufaellig.
-     * Basisgewicht 1 pro Typ, damit kein Typ komplett verschwindet.
+     * der letzten 28 Tage. Ohne Historie gleichverteilt. Basisgewicht 1.
      */
     private static function pickMeal(Database $db, int $wid): string
     {
@@ -149,7 +133,7 @@ class DailyRecipePostService
                 "SELECT metadata, likes_count FROM posts
                  WHERE webapp_id = ? AND is_ai_generated = 1
                    AND created_at >= DATE_SUB(NOW(), INTERVAL 28 DAY)
-                   AND metadata LIKE '%\"type\":\"" . self::META_TYPE . "\"%'",
+                   AND " . self::TYPE_SQL,
                 [$wid]
             );
             $sum = []; $n = [];
@@ -201,7 +185,6 @@ class DailyRecipePostService
             $text   = trim($result['content'] ?? '');
             if ($text === '' || mb_strlen($text) < 200) return null;
 
-            // v1.4: BILDPROMPT-Zeile herausloesen und aus dem Post-Text entfernen.
             $imgPrompt = null;
             if (preg_match('/^\s*BILDPROMPT\s*:\s*(.+)$/mi', $text, $bm)) {
                 $imgPrompt = trim($bm[1]);
@@ -211,9 +194,6 @@ class DailyRecipePostService
 
             $text = AdvertLabelEnforcer::enforce($text, 'de', $wid);
 
-            // v1.3: $wid -> praeziser Phantom-Asset-Abgleich; skipPersonCheck=true,
-            // weil der Real-Personen-Backstop Gerichtnamen/Zutaten als
-            // "Vorname Nachname" wertete und damit JEDES Rezept blockierte.
             if (!AiPostQualityFilter::passes($text, 'DailyRecipe', $wid, true)) return null;
 
             $title = 'gesundes Gericht';
@@ -235,11 +215,7 @@ class DailyRecipePostService
         }
     }
 
-    /**
-     * Food-Foto via ImageService-Fallback-Chain. Fail-silent: bei fehlenden
-     * Credits oder Fehler wird null geliefert (Post kommt dann ohne Bild).
-     * v1.4: fertiger Prompt wird uebergeben (RecipeSpaceHelper::imagePrompt).
-     */
+    /** Food-Foto via ImageService-Fallback-Chain. Fail-silent. */
     private static function generateImage(int $wid, string $prompt): ?array
     {
         try {
