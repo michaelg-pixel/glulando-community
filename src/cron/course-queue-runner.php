@@ -1,8 +1,10 @@
 <?php
 /**
- * glulando.de — Course Queue Runner v1.1
+ * glulando.de — Course Queue Runner v1.2
  * Included von run.php (minutely)
  *
+ * v1.2 25.07.2026: runCourseScheduledPublish() schaltet jetzt auch BUNDLES
+ *      frei (course_bundles.publish_at -> active=1).
  * v1.1 25.07.2026: + runCourseScheduledPublish() — zeitgesteuerte
  *      Veroeffentlichung. Kurse mit courses.publish_at <= NOW() und
  *      status='draft' gehen automatisch live. Wird aus
@@ -14,7 +16,7 @@
 
 function runCourseGenerationQueue(): void
 {
-    // v1.1: zuerst faellige geplante Kurse veroeffentlichen (guenstig, 1 Query)
+    // v1.1: zuerst faellige geplante Kurse/Bundles veroeffentlichen
     runCourseScheduledPublish();
 
     try {
@@ -26,16 +28,18 @@ function runCourseGenerationQueue(): void
 }
 
 /**
- * v1.1: Setzt faellige Kurse (publish_at <= NOW(), status='draft') auf
- * 'published' und feuert die "Neuer Kurs"-Push mit Deep-Link.
- * publish_at wird danach geleert, damit der Kurs nicht erneut verarbeitet
- * wird, wenn ein Admin ihn spaeter wieder auf Entwurf setzt.
+ * v1.1/v1.2: Setzt faellige Kurse (publish_at <= NOW(), status='draft') auf
+ * 'published' und faellige Bundles (publish_at <= NOW(), active=0) auf
+ * active=1. publish_at wird danach geleert, damit nichts doppelt verarbeitet
+ * wird, falls der Admin spaeter wieder auf Entwurf zurueckstellt.
+ * Kurse feuern zusaetzlich die "Neuer Kurs"-Push (fail-silent).
  */
 function runCourseScheduledPublish(): void
 {
     try {
         $db = \Glulando\Core\Database::getInstance();
 
+        /* ---- Kurse ---- */
         $due = $db->query(
             "SELECT id, webapp_id, title, slug, thumbnail_url
              FROM courses
@@ -45,10 +49,9 @@ function runCourseScheduledPublish(): void
              ORDER BY publish_at ASC
              LIMIT 25"
         );
-        if (empty($due)) return;
 
         $published = 0;
-        foreach ($due as $c) {
+        foreach (($due ?: []) as $c) {
             // Atomic Claim — nur ein Worker gewinnt die Zeile.
             $claimed = $db->execute(
                 "UPDATE courses SET status = 'published', publish_at = NULL
@@ -75,7 +78,29 @@ function runCourseScheduledPublish(): void
             }
         }
 
-        if ($published > 0) echo "  Kurs-Publish: {$published} veroeffentlicht\n";
+        /* ---- Bundles (v1.2) ---- */
+        $dueB = $db->query(
+            "SELECT id, name
+             FROM course_bundles
+             WHERE (active = 0 OR active IS NULL)
+               AND publish_at IS NOT NULL
+               AND publish_at <= NOW()
+             ORDER BY publish_at ASC
+             LIMIT 25"
+        );
+
+        $bundlesLive = 0;
+        foreach (($dueB ?: []) as $b) {
+            $claimed = $db->execute(
+                "UPDATE course_bundles SET active = 1, publish_at = NULL
+                 WHERE id = ? AND (active = 0 OR active IS NULL) AND publish_at IS NOT NULL",
+                [$b->id]
+            );
+            if ($claimed === 1) $bundlesLive++;
+        }
+
+        if ($published > 0)   echo "  Kurs-Publish: {$published} veroeffentlicht\n";
+        if ($bundlesLive > 0) echo "  Bundle-Publish: {$bundlesLive} veroeffentlicht\n";
     } catch (\Throwable $e) {
         echo "  Kurs-Publish Error: " . $e->getMessage() . "\n";
     }
