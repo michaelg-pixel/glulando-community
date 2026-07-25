@@ -1,12 +1,15 @@
 <?php
 /**
- * glulando.de — DailyRecipeRecapService v1.0 (19.07.2026)
- * Sonntags-Wochenrueckblick: Die Tagesrezept-Expertin postet 1x pro Sonntag
- * alle Tagesrezepte der letzten 7 Tage als kompakten Wochenplan (Titel +
- * Mahlzeit-Typ + kcal, aus den Posts geparst). Kein KI-Call noetig — rein
- * deterministisch aus vorhandenen daily_recipe-Posts. Metadata-Type:
- * weekly_recipe_recap (eigene 1x/Woche-Grenze, unabhaengig vom Tagespost).
- * Zeitfenster: Sonntag, erster Hourly-Lauf zwischen 17:00 und 19:59.
+ * glulando.de — DailyRecipeRecapService v1.1 (25.07.2026)
+ * v1.1: BUGFIX JSON-Spalte. posts.metadata ist vom Typ JSON, MySQL speichert
+ *      normalisiert mit Leerzeichen ({"type": "daily_recipe"}). Die beiden
+ *      LIKE-Muster haben deshalb NIE gematcht: der Rueckblick fand keine
+ *      Rezepte und die 1x/Woche-Sperre griff nicht. Jetzt
+ *      JSON_UNQUOTE(JSON_EXTRACT(metadata,'$.type')).
+ * v1.0 (19.07.2026): Sonntags-Wochenrueckblick: Die Tagesrezept-Expertin
+ * postet 1x pro Sonntag alle Tagesrezepte der letzten 7 Tage als kompakten
+ * Wochenplan (Titel + Mahlzeit-Typ + kcal, aus den Posts geparst). Kein
+ * KI-Call noetig. Zeitfenster: Sonntag, erster Hourly-Lauf 17:00-19:59.
  */
 
 namespace Glulando\Services;
@@ -16,6 +19,11 @@ use Glulando\Core\Database;
 class DailyRecipeRecapService
 {
     private const META_TYPE = 'weekly_recipe_recap';
+
+    private static function typeSql(string $type): string
+    {
+        return "JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.type')) = '" . $type . "'";
+    }
 
     public static function cronRun(): int
     {
@@ -52,7 +60,7 @@ class DailyRecipeRecapService
             "SELECT id FROM posts
              WHERE webapp_id = ? AND is_ai_generated = 1
                AND created_at >= DATE_SUB(NOW(), INTERVAL 6 DAY)
-               AND metadata LIKE '%\"type\":\"" . self::META_TYPE . "\"%'
+               AND " . self::typeSql(self::META_TYPE) . "
              LIMIT 1", [$wid]
         );
         if ($exists) return false;
@@ -61,7 +69,7 @@ class DailyRecipeRecapService
             "SELECT content, metadata, created_at FROM posts
              WHERE webapp_id = ? AND is_ai_generated = 1
                AND created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)
-               AND metadata LIKE '%\"type\":\"daily_recipe\"%'
+               AND " . self::typeSql('daily_recipe') . "
              ORDER BY created_at ASC", [$wid]
         );
         if (count($recipes) < 3) return false;       // zu wenig fuer einen Plan
