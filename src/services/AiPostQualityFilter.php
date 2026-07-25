@@ -1,6 +1,16 @@
 <?php
 /**
- * glulando.de — AI Post Quality Filter v1.3
+ * glulando.de — AI Post Quality Filter v1.4
+ *
+ * v1.4 (25.07.2026): + REGEL 6 — MedicalClaimGuard. Lehnt KI-Posts ab, die
+ *   einen Laborwert-Begriff (HbA1c, Blutzucker, Blutdruck, Cholesterin ...)
+ *   zusammen mit einer Zahl/Einheit UND einer Deutung ("gilt als normal",
+ *   "weist auf ... hin") nennen. Hintergrund: Post #3552 behauptete
+ *   "HBA1C 6,3 gilt offiziell als normal" — fachlich falsch (5,7–6,4 % =
+ *   Praediabetes). Quelle war ein Arzt-Interview-Transkript, in dem 6,3 nur
+ *   als "unter der Diabetes-Grenze 6,5" vorkam; die KI hat das falsch
+ *   verdichtet. Gesundheits-Falschaussage = HWG/UWG-Risiko, nicht nur
+ *   Qualitaetsproblem. Logik ausgelagert nach MedicalClaimGuard.
  *
  * v1.3 (24.07.2026): + optionaler Parameter $skipPersonCheck. Grund: Der
  *   Real-Personen-Backstop (v1.1) blockierte JEDEN Tagesrezept-Post des
@@ -61,6 +71,7 @@
  *  4. Keine benannte reale Person als biografisches Beispiel (v1.1)
  *     — ueberspringbar via $skipPersonCheck (v1.3)
  *  5. Kein erfundenes Asset ohne Link/ohne echtes Pendant (v1.2)
+ *  6. Keine gedeutete Laborwert-Aussage (v1.4, MedicalClaimGuard)
  *
  * REJECT == Service soll Post NICHT inserten und sauber abbrechen.
  */
@@ -180,6 +191,12 @@ class AiPostQualityFilter
         // 5) v1.2: Phantom-Asset (erfundene Checkliste/Vorlage o.ae. ohne Link)
         if (self::mentionsPhantomAsset($text, $webappId)) {
             self::log($source, 'phantom_asset');
+            return false;
+        }
+
+        // 6) v1.4: Gedeutete Laborwert-Aussage (HWG/UWG-Risiko).
+        if (MedicalClaimGuard::hasRiskyClaim($text)) {
+            self::log($source, 'medical_claim');
             return false;
         }
 
