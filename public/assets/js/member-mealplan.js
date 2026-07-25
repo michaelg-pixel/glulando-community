@@ -1,9 +1,11 @@
 /**
- * member-mealplan.js v1.1 (25.07.2026)
+ * member-mealplan.js v1.2 (25.07.2026)
+ * v1.2: + Einkaufsliste nach Supermarkt-Abteilung gruppiert (Feld cat vom
+ *       Backend, Reihenfolge = Laufrichtung im Laden).
+ *       + Meal-Prep-Box: Rezepte, die mehrfach im Plan vorkommen, mit ihren
+ *       Tagen ("einmal kochen, mehrfach essen"). Beides auch im Teilen-Text.
  * v1.1: + SuperAdmin-Box im Sheet (nur wenn /mealplan/config is_superadmin=true):
  *       Modus kostenlos/Punkte + Punktepreis speichern (POST /mealplan/settings).
- *       Tenant-Admins und Mitglieder sehen die Box nicht; der Endpoint prueft
- *       die Rolle zusaetzlich serverseitig (403).
  * v1.0: Phase 2 Tagesrezept — KI-Wochenplan aus den gesammelten Rezepten.
  * Haengt sich additiv an das Rezept-Widget (.gl-recipe-box) und oeffnet ein
  * Overlay: Portionen + kcal-Ziel waehlen -> POST /mealplan/generate ->
@@ -38,8 +40,11 @@ css.textContent =
  '.gl-mp-meal:last-child{border-bottom:none}'+
  '.gl-mp-slot{color:#059669;font-weight:700;flex:0 0 90px}'+
  '.gl-mp-sum{margin-top:6px;font-size:11px;color:#047857;font-weight:700}'+
+ '.gl-mp-prep{margin-top:14px;border:1px solid #fed7aa;background:#fff7ed;border-radius:12px;padding:10px}'+
+ '.gl-mp-prep h4{margin:0 0 8px;font-size:14px;font-weight:800;color:#9a3412}'+
  '.gl-mp-shop{margin-top:14px;border:1px solid #d1fae5;border-radius:12px;padding:10px}'+
  '.gl-mp-shop h4{margin:0 0 8px;font-size:14px;font-weight:800}'+
+ '.gl-mp-cat{margin-top:8px;font-size:11px;font-weight:800;color:#059669;text-transform:uppercase;letter-spacing:.03em}'+
  '.gl-mp-item{display:flex;gap:8px;font-size:13px;padding:4px 0;border-bottom:1px solid #f3f4f6}'+
  '.gl-mp-amt{font-weight:700;color:#059669;flex:0 0 80px}'+
  '.gl-mp-acts{display:flex;gap:8px;margin-top:12px}'+
@@ -62,6 +67,17 @@ function toast(m, err){
 }
 function num(v){ var r = Math.round(v * 10) / 10; return String(r).replace('.', ','); }
 
+/* Backend liefert die Liste bereits nach Abteilung sortiert -> Reihenfolge halten. */
+function groupShop(list){
+    var order = [], map = {};
+    (list || []).forEach(function(i){
+        var c = i.cat || 'Sonstiges';
+        if (!map[c]) { map[c] = []; order.push(c); }
+        map[c].push(i);
+    });
+    return order.map(function(c){ return { cat: c, items: map[c] }; });
+}
+
 function planText(plan){
     var l = [plan.title, ''];
     (plan.days || []).forEach(function(d){
@@ -70,9 +86,17 @@ function planText(plan){
         if (d.totals && d.totals.kcal) l.push('  = ca. ' + d.totals.kcal + ' kcal');
         l.push('');
     });
+    if (plan.prep && plan.prep.length) {
+        l.push('Meal-Prep (einmal kochen, mehrfach essen):');
+        plan.prep.forEach(function(p){ l.push('- ' + p.title + ' → ' + (p.days || []).join(', ')); });
+        l.push('');
+    }
     if (plan.shopping && plan.shopping.length) {
         l.push('Einkaufsliste (' + plan.portions + ' Portionen):');
-        plan.shopping.forEach(function(i){ l.push('- ' + num(i.amount) + ' ' + (i.unit ? i.unit + ' ' : '') + i.name); });
+        groupShop(plan.shopping).forEach(function(g){
+            l.push(g.cat + ':');
+            g.items.forEach(function(i){ l.push('- ' + num(i.amount) + ' ' + (i.unit ? i.unit + ' ' : '') + i.name); });
+        });
     }
     if (plan.tipp) { l.push('', 'Tipp: ' + plan.tipp); }
     return l.join('\n');
@@ -91,10 +115,21 @@ function renderPlan(plan){
         }
         h += '</div>';
     });
+    if (plan.prep && plan.prep.length) {
+        h += '<div class="gl-mp-prep"><h4>👩‍🍳 Meal-Prep: einmal kochen, mehrfach essen</h4>';
+        plan.prep.forEach(function(p){
+            h += '<div class="gl-mp-item"><span>' + esc(p.title) + '</span>'+
+                 '<span style="color:#9a3412;font-weight:600;">' + esc((p.days || []).join(', ')) + '</span></div>';
+        });
+        h += '</div>';
+    }
     if (plan.shopping && plan.shopping.length) {
         h += '<div class="gl-mp-shop"><h4>🛒 Einkaufsliste (' + plan.portions + ' Portionen)</h4>';
-        plan.shopping.forEach(function(i){
-            h += '<div class="gl-mp-item"><span class="gl-mp-amt">' + num(i.amount) + ' ' + esc(i.unit) + '</span><span>' + esc(i.name) + '</span></div>';
+        groupShop(plan.shopping).forEach(function(g){
+            h += '<div class="gl-mp-cat">' + esc(g.cat) + '</div>';
+            g.items.forEach(function(i){
+                h += '<div class="gl-mp-item"><span class="gl-mp-amt">' + num(i.amount) + ' ' + esc(i.unit) + '</span><span>' + esc(i.name) + '</span></div>';
+            });
         });
         h += '</div>';
     }
@@ -241,5 +276,5 @@ setTimeout(scan, 1500);
 setTimeout(scan, 3000);
 setInterval(scan, 4000);
 
-console.log('[gl-mealplan] v1.1 ready');
+console.log('[gl-mealplan] v1.2 ready');
 })();
