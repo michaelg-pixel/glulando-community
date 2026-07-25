@@ -1,19 +1,18 @@
 /**
- * community-recipe-widget-patch.js v1.2 (19.07.2026)
- * v1.2: BUGFIX Parsing — card.textContent enthaelt KEINE Zeilenumbrueche wenn
- *       der Feed Content mit <br>/<p> rendert -> Zutaten-Regex (zeilenbasiert)
- *       schlug fehl und das Widget erschien nie. Fix: card.innerText
- *       (spiegelt gerenderte Umbrueche), Fallback textContent.
- * v1.1: MutationObserver entfernt (Projekt-Regel: kein MO auf document.body
- *       mit subtree:true in Patch-Dateien — CPU-Freeze-Gefahr). Der 3s-
- *       Interval-Scan mit WeakSet-Guard uebernimmt nachgeladene Cards.
+ * community-recipe-widget-patch.js v1.3 (25.07.2026)
+ * v1.3: + NAEHRWERTE: Eiweiss/Kohlenhydrate/Fett werden geparst und zusammen
+ *       mit kcal IMMER angezeigt — gesamt (fuer die gewaehlte Portionszahl)
+ *       und pro Portion, live skaliert.
+ *       + SYMBOLBILD-HINWEIS direkt unter dem Post-Bild (KI-Bilder koennen
+ *       vom Rezept abweichen).
+ *       + EINKAUFSLISTE TEILEN: Web-Share (WhatsApp, Notizen, Mail ...) statt
+ *       nur Zwischenablage — Kopieren bleibt als Fallback/zweiter Button.
+ * v1.2: BUGFIX Parsing — card.innerText statt textContent (Umbrueche).
+ * v1.1: MutationObserver entfernt (Projekt-Regel). Interval-Scan mit WeakSet.
  * v1.0: Portionsrechner fuer Tagesrezept-Posts (DailyRecipePostService).
- * Rein client-seitig: parst das feste Rezept-Format aus dem Post-Text
- * ("Zutaten (für X Portionen):" + "- <Zahl> ..."-Zeilen + "Ca. XXX kcal
- * pro Portion") — KEIN Backend-Endpoint, funktioniert auch rueckwirkend.
- * Widget: Portions-Stepper (− / +), live skalierte Zutatenliste, skalierte
- * kcal-Angabe, "Einkaufsliste kopieren". Mobile-first, 44px Touch-Targets,
- * gl-Praefix-Klassen. Rein additiv — Original-Text bleibt unveraendert.
+ * Rein client-seitig: parst das feste Rezept-Format aus dem Post-Text —
+ * KEIN Backend-Endpoint, funktioniert auch rueckwirkend fuer alte Posts.
+ * Mobile-first, 44px Touch-Targets, gl-Praefix-Klassen, rein additiv.
  */
 (function(){
 'use strict';
@@ -33,16 +32,22 @@ css.textContent =
  '.gl-recipe-list.gl-open{display:block}'+
  '.gl-recipe-ing{padding:6px 8px;margin:3px 0;background:#fff;border:1px solid #d1fae5;border-radius:8px;display:flex;gap:8px}'+
  '.gl-recipe-amt{font-weight:700;color:#059669;white-space:nowrap;flex-shrink:0;min-width:64px}'+
- '.gl-recipe-kcal{margin-top:8px;font-size:12px;color:#065f46;font-weight:600}'+
+ '.gl-recipe-nut{margin-top:10px;padding:8px;background:#fff;border:1px solid #d1fae5;border-radius:8px;font-size:12px;color:#065f46;line-height:1.5}'+
+ '.gl-recipe-nut b{color:#047857}'+
+ '.gl-recipe-nut span{display:block}'+
  '.gl-recipe-hint{margin-top:6px;font-size:11px;color:#6b7280}'+
- '.gl-recipe-copy{margin-top:10px;width:100%;min-height:44px;border-radius:10px;border:none;background:#059669;color:#fff;font-weight:700;font-size:13px;cursor:pointer;-webkit-tap-highlight-color:transparent}'+
+ '.gl-recipe-acts{display:flex;gap:8px;margin-top:10px}'+
+ '.gl-recipe-copy{flex:1;min-height:44px;border-radius:10px;border:none;background:#059669;color:#fff;font-weight:700;font-size:13px;cursor:pointer;-webkit-tap-highlight-color:transparent}'+
  '.gl-recipe-copy:active{background:#047857}'+
- '@media(max-width:480px){.gl-recipe-box{margin:8px 8px;padding:10px}}';
+ '.gl-recipe-copy.gl-sec{background:#fff;color:#059669;border:1px solid #86efac;flex:0 0 46%}'+
+ '.gl-recipe-imghint{margin:6px 16px 0;font-size:11px;line-height:1.4;color:#6b7280}'+
+ '@media(max-width:480px){.gl-recipe-box{margin:8px 8px;padding:10px}.gl-recipe-imghint{margin:6px 10px 0}}';
 document.head.appendChild(css);
 
-console.log('[gl-recipe] v1.2 loaded');
+console.log('[gl-recipe] v1.3 loaded');
 
 var _done = new WeakSet();
+var HINT_TXT = 'Hinweis: KI-generiertes Symbolbild – die Darstellung kann vom Rezept abweichen.';
 
 /* "0,5" / "1.5" / "200" -> float */
 function toNum(s){ return parseFloat(String(s).replace(',', '.')); }
@@ -55,7 +60,7 @@ function fmtAmt(v){
     return String(r).replace('.', ',');
 }
 
-/* Post-Text -> {base, ingredients:[{num,rest}], kcal} | null */
+/* Post-Text -> {base, ingredients:[{num,rest}], kcal, protein, carbs, fat} | null */
 function parseRecipe(text){
     if (text.indexOf('Tagesrezept:') === -1) return null;
     var m = text.match(/Zutaten\s*\((?:für|fuer)\s*(\d+)\s*Portion(?:en)?\)\s*:/i);
@@ -73,14 +78,52 @@ function parseRecipe(text){
     });
     if (ings.length < 2) return null;
 
-    var kcal = null;
-    var km = text.match(/Ca\.\s*(\d{2,4})\s*kcal\s*pro\s*Portion/i);
-    if (km) kcal = parseInt(km[1], 10);
-
-    return { base: base, ingredients: ings, kcal: kcal };
+    function grab(re){ var g = text.match(re); return g ? parseInt(g[1], 10) : null; }
+    return {
+        base: base,
+        ingredients: ings,
+        kcal:    grab(/Ca\.\s*(\d{2,4})\s*kcal\s*pro\s*Portion/i) || grab(/(\d{2,4})\s*kcal/i),
+        protein: grab(/(\d{1,3})\s*g\s*Eiwei/i),
+        carbs:   grab(/(\d{1,3})\s*g\s*Kohlenhydrat/i),
+        fat:     grab(/(\d{1,3})\s*g\s*Fett/i)
+    };
 }
 
 function escHtml(s){ return String(s).replace(/[<>&"]/g, function(c){ return {'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[c]; }); }
+
+/* Naehrwert-Zeile (gesamt + pro Portion) fuer n Portionen */
+function nutHtml(r, portions){
+    if (!r.kcal && !r.protein && !r.carbs && !r.fat) return '';
+    function row(f, label){
+        var p = [];
+        if (r.kcal)    p.push(Math.round(r.kcal * f) + ' kcal');
+        if (r.protein) p.push(Math.round(r.protein * f) + ' g Eiweiß');
+        if (r.carbs)   p.push(Math.round(r.carbs * f) + ' g Kohlenhydrate');
+        if (r.fat)     p.push(Math.round(r.fat * f) + ' g Fett');
+        return '<span><b>' + label + ':</b> ' + p.join(' · ') + '</span>';
+    }
+    return '<div class="gl-recipe-nut">' +
+        row(portions, 'Gesamt (' + portions + ' ' + (portions === 1 ? 'Portion' : 'Portionen') + ')') +
+        row(1, 'Pro Portion') + '</div>';
+}
+
+/* Symbolbild-Hinweis direkt unter dem Post-Bild */
+function addImgHint(card){
+    if (card.querySelector('.gl-recipe-imghint')) return true;
+    var imgs = card.querySelectorAll('img'), target = null;
+    for (var i = 0; i < imgs.length; i++){
+        var im = imgs[i];
+        if (im.closest && im.closest('[class*="avatar"],[class*="Avatar"]')) continue;
+        if (im.offsetWidth < 140) continue;
+        target = im; break;
+    }
+    if (!target || !target.parentNode) return false;
+    var n = document.createElement('div');
+    n.className = 'gl-recipe-imghint';
+    n.textContent = HINT_TXT;
+    target.parentNode.insertBefore(n, target.nextSibling);
+    return true;
+}
 
 function render(card, recipe){
     var box = document.createElement('div');
@@ -97,12 +140,16 @@ function render(card, recipe){
             '</div>'+
         '</div>'+
         '<div class="gl-recipe-list"></div>'+
-        '<div class="gl-recipe-hint">Zutatenmengen passen sich automatisch an.</div>'+
-        '<button type="button" class="gl-recipe-copy">📋 Einkaufsliste kopieren</button>';
+        '<div class="gl-recipe-nutwrap"></div>'+
+        '<div class="gl-recipe-hint">Zutatenmengen und Nährwerte passen sich automatisch an.</div>'+
+        '<div class="gl-recipe-acts">'+
+            '<button type="button" class="gl-recipe-copy gl-share">📤 Einkaufsliste teilen</button>'+
+            '<button type="button" class="gl-recipe-copy gl-sec gl-copy">📋 Kopieren</button>'+
+        '</div>';
 
     var countEl = box.querySelector('.gl-recipe-count');
     var listEl  = box.querySelector('.gl-recipe-list');
-    var hintEl  = box.querySelector('.gl-recipe-hint');
+    var nutEl   = box.querySelector('.gl-recipe-nutwrap');
     var minus   = box.querySelector('[data-d="-1"]');
 
     function draw(){
@@ -111,34 +158,27 @@ function render(card, recipe){
         var f = portions / recipe.base;
         var changed = portions !== recipe.base;
         listEl.classList.toggle('gl-open', changed);
-        hintEl.style.display = changed ? 'none' : '';
-        if (!changed) return;
-        var html = recipe.ingredients.map(function(i){
+        nutEl.innerHTML = nutHtml(recipe, portions);
+        if (!changed) { listEl.innerHTML = ''; return; }
+        listEl.innerHTML = recipe.ingredients.map(function(i){
             return '<div class="gl-recipe-ing"><span class="gl-recipe-amt">'+fmtAmt(i.num * f)+'</span><span>'+escHtml(i.rest)+'</span></div>';
         }).join('');
-        if (recipe.kcal) html += '<div class="gl-recipe-kcal">Gesamt ca. '+Math.round(recipe.kcal * portions)+' kcal ('+recipe.kcal+' kcal pro Portion)</div>';
-        listEl.innerHTML = html;
     }
 
     box.querySelectorAll('.gl-recipe-btn').forEach(function(b){
         b.addEventListener('click', function(){
-            var next = portions + parseInt(b.dataset.d, 10);
-            portions = Math.min(12, Math.max(1, next));
+            portions = Math.min(12, Math.max(1, portions + parseInt(b.dataset.d, 10)));
             draw();
         });
     });
 
-    box.querySelector('.gl-recipe-copy').addEventListener('click', function(){
+    function listText(){
         var f = portions / recipe.base;
-        var lines = ['Einkaufsliste ('+portions+' Portionen):'].concat(
+        return ['Einkaufsliste (' + portions + ' Portionen):'].concat(
             recipe.ingredients.map(function(i){ return '- ' + fmtAmt(i.num * f) + ' ' + i.rest; })
-        );
-        var txt = lines.join('\n');
-        function ok(){ if (typeof Toast !== 'undefined') Toast.success('✓ Einkaufsliste kopiert'); }
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(txt).then(ok).catch(function(){ fallbackCopy(txt); ok(); });
-        } else { fallbackCopy(txt); ok(); }
-    });
+        ).join('\n');
+    }
+    function toast(msg){ if (typeof Toast !== 'undefined' && Toast.success) Toast.success(msg); }
 
     function fallbackCopy(txt){
         var ta = document.createElement('textarea');
@@ -147,6 +187,21 @@ function render(card, recipe){
         try { document.execCommand('copy'); } catch(e){}
         ta.remove();
     }
+    function doCopy(){
+        var txt = listText();
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(txt).then(function(){ toast('✓ Einkaufsliste kopiert'); })
+                .catch(function(){ fallbackCopy(txt); toast('✓ Einkaufsliste kopiert'); });
+        } else { fallbackCopy(txt); toast('✓ Einkaufsliste kopiert'); }
+    }
+
+    box.querySelector('.gl-copy').addEventListener('click', doCopy);
+    box.querySelector('.gl-share').addEventListener('click', function(){
+        var txt = listText();
+        if (navigator.share) {
+            navigator.share({ title: 'Einkaufsliste', text: txt }).catch(function(){});
+        } else { doCopy(); }
+    });
 
     draw();
 
@@ -158,14 +213,15 @@ function render(card, recipe){
               || card.querySelector('.post-actions');
     if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(box, anchor);
     else card.appendChild(box);
+
+    // Bild ist evtl. noch nicht gerendert -> zweiter Versuch.
+    if (!addImgHint(card)) setTimeout(function(){ addImgHint(card); }, 1500);
 }
 
 function scan(){
     document.querySelectorAll('[data-post-id]').forEach(function(card){
         if (_done.has(card)) return;
         if (card.querySelector('.gl-recipe-box')) { _done.add(card); return; }
-        // v1.2: innerText spiegelt gerenderte Zeilenumbrueche (<br>/<p>),
-        // textContent nicht -> zeilenbasiertes Parsing braucht innerText.
         var text = card.innerText || card.textContent || '';
         if (text.indexOf('Tagesrezept:') === -1) { _done.add(card); return; }
         var recipe = parseRecipe(text);
@@ -180,5 +236,5 @@ setTimeout(scan, 800);
 setTimeout(scan, 2000);
 setInterval(scan, 3000);
 
-console.log('[gl-recipe] v1.2 ready');
+console.log('[gl-recipe] v1.3 ready');
 })();
