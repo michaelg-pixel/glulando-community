@@ -1,13 +1,15 @@
 <?php
 /**
- * glulando.de — MealPlanService v1.2 (25.07.2026)
- * v1.2: + Persoenliche Praeferenzen (FoodPrefsHelper): Rezepte, die nicht zur
- *       Ernaehrungsform passen oder eine ausgeschlossene Zutat enthalten,
- *       werden DETERMINISTISCH entfernt, bevor die KI plant. Zusaetzlich
- *       Hinweistext im Prompt. Bleiben zu wenige Rezepte uebrig, gibt es eine
- *       klare Meldung statt eines schlechten Plans.
- * v1.1: + Einkaufsliste nach Supermarkt-Abteilung (ShoppingCategoryHelper)
- *       + Meal-Prep-Hinweise (mehrfach verwendete Rezepte mit ihren Tagen).
+ * glulando.de — MealPlanService v1.3 (25.07.2026)
+ * v1.3: BUGFIX "0 Rezepte gesammelt". posts.metadata ist eine JSON-SPALTE —
+ *       MySQL normalisiert den Inhalt zu {"type": "daily_recipe"} MIT
+ *       Leerzeichen nach dem Doppelpunkt. Das Muster
+ *       LIKE '%"type":"daily_recipe"%' hat deshalb NIE gematcht.
+ *       Jetzt: JSON_UNQUOTE(JSON_EXTRACT(metadata,'$.type')) = 'daily_recipe'
+ *       (gleiche Projektregel wie beim DS24-Dedup).
+ * v1.2: + Persoenliche Praeferenzen (FoodPrefsHelper) filtern Rezepte
+ *       deterministisch, bevor die KI plant.
+ * v1.1: + Einkaufsliste nach Supermarkt-Abteilung, + Meal-Prep-Hinweise.
  * v1.0: 7-Tage-Plan aus den gesammelten Rezepten.
  *
  * WICHTIG — kein Halluzinieren: die KI erfindet KEINE Rezepte. Sie bekommt die
@@ -15,9 +17,6 @@
  * darf ausschliesslich diese IDs auf die Tage verteilen. Titel, Zutaten und
  * Naehrwerte stammen danach 1:1 aus der DB, die Einkaufsliste wird
  * deterministisch berechnet.
- *
- * Datenquelle: posts.metadata (ab DailyRecipePostService v1.4 strukturiert);
- * aeltere Posts werden per RecipeSpaceHelper::parse() nachgeparst.
  */
 
 namespace Glulando\Services;
@@ -31,6 +30,9 @@ class MealPlanService
     private const SLOTS       = ['Frühstück', 'Mittagessen', 'Abendessen'];
     private const DAYS        = ['Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag','Sonntag'];
 
+    /** WHERE-Fragment fuer daily_recipe-Posts (JSON-Spalte, kein LIKE!). */
+    public const TYPE_SQL = "JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.type')) = 'daily_recipe'";
+
     /** Alle nutzbaren Rezepte einer Community (neueste zuerst). */
     public static function recipes(int $wid): array
     {
@@ -38,7 +40,7 @@ class MealPlanService
         $rows = $db->query(
             "SELECT id, content, metadata FROM posts
              WHERE webapp_id = ? AND is_ai_generated = 1 AND archived_at IS NULL
-               AND metadata LIKE '%\"type\":\"daily_recipe\"%'
+               AND " . self::TYPE_SQL . "
              ORDER BY id DESC LIMIT " . self::MAX_RECIPES,
             [$wid]
         );
