@@ -1,5 +1,5 @@
 /**
- * admin-courses-schedule-patch.js v1.0  (25.07.2026)
+ * admin-courses-schedule-patch.js v1.1  (25.07.2026)
  *
  * Zeitgesteuertes Veroeffentlichen von Kursen auf /admin/courses.
  * Fuegt jeder Kurs-Karte einen 🕒-Button hinzu. Im Bottom-Sheet setzt der
@@ -11,6 +11,10 @@
  *
  * Rein additiv (kein Eingriff in admin-courses.js). Mobil-optimiert:
  * Bottom-Sheet, grosse Tap-Targets, Schnellwahl-Chips.
+ *
+ * v1.1: MutationObserver haengt sich NIE an document.body mit subtree
+ *       (CPU-Freeze-Risiko). Stattdessen Retry, bis #page-content bzw.
+ *       #c-list existiert.
  */
 (function () {
     'use strict';
@@ -65,8 +69,8 @@
     /* --- Daten --------------------------------------------------------- */
 
     function loadSchedules() {
-        if (typeof API === 'undefined' || !API.get) return Promise.resolve();
-        return API.get('/admin/courses/schedule').then(function (res) {
+        if (typeof API === 'undefined' || !API.get) return;
+        API.get('/admin/courses/schedule').then(function (res) {
             schedules = {};
             ((res && res.schedules) || []).forEach(function (s) {
                 schedules[String(s.id)] = s.publish_at;
@@ -178,7 +182,7 @@
                 ? '<div style="background:rgba(245,158,11,.12);color:#b45309;border-radius:10px;padding:10px 12px;font-size:13px;margin-bottom:14px">'
                     + 'Aktuell geplant für <strong>' + esc(longLabel(current)) + '</strong></div>'
                 : '') +
-            '<label style="font-size:13px;font-weight:600;display:block;margin-bottom:6px">Datum & Uhrzeit</label>' +
+            '<label style="font-size:13px;font-weight:600;display:block;margin-bottom:6px">Datum &amp; Uhrzeit</label>' +
             '<input type="datetime-local" class="form-input gls-input" style="width:100%;font-size:16px" ' +
             'min="' + toInput(now) + '" value="' + (curDate ? toInput(curDate) : '') + '">' +
             '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 18px">' + chips + '</div>' +
@@ -254,9 +258,19 @@
         }, 200);
     }
 
-    function boot() {
-        var root = document.getElementById('page-content') || document.body;
+    // v1.1: NIE document.body beobachten (subtree:true auf body friert die CPU ein).
+    function attachObserver(tries) {
+        var root = document.getElementById('page-content');
+        if (!root) {
+            if ((tries || 0) < 30) setTimeout(function () { attachObserver((tries || 0) + 1); }, 400);
+            return;
+        }
         new MutationObserver(onMutate).observe(root, { childList: true, subtree: true });
+        if (isCoursesPage()) injectButtons();
+    }
+
+    function boot() {
+        attachObserver(0);
         if (isCoursesPage()) {
             loadSchedules();
             setTimeout(injectButtons, 600);
