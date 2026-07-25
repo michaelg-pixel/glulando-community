@@ -1,111 +1,55 @@
 <?php
 /**
- * glulando.de — Community AutoPost Controller v9.5 (LITE Phase 3.6)
+ * glulando.de — Community AutoPost Controller v9.6 (LITE Phase 3.6)
+ * v9.6 (2026-07-25): + Deterministischer Themen-Ledger. Die KI muss jetzt in
+ *      der ersten Zeile "THEMA:kurz-slug" liefern (Vorgabe kommt aus
+ *      PostVarietyGuard v1.1). extractTopic() zieht die Zeile raus und
+ *      entfernt sie aus dem Post-Text. Im automatischen Pfad ($strict) wird
+ *      der Slug gegen die Tabelle autopost_topics_used geprueft
+ *      (Cooldown 90 Tage, Fuzzy-Match auf Slug-Tokens) — belegtes Thema ->
+ *      Post wird verworfen, kein Aehnlichkeits-Raten mehr. Nach jedem echten
+ *      Insert (insertPost) und jedem geplanten Post (generate) wird das Thema
+ *      via claimTopic() belegt. Liefert die KI kein THEMA, baut der Guard
+ *      einen Fallback-Slug aus den haeufigsten Inhaltswoertern.
  * v9.5 (2026-07-25): FIX Wiederholungen. Der Prompt kannte die bisherigen
  *      Posts nicht -> die KI startete fast jeden Post mit derselben Floskel
- *      ("Kennst du das Gefuehl, wenn ...") und behandelte Themen doppelt
- *      (z.B. zweimal Heisshunger). Fix ueber neuen PostVarietyGuard v1.0:
- *      1) promptBlock() haengt die Einstiegssaetze der letzten 12 KI-Posts
- *         (posts + geplante scheduled_posts) als Negativliste in den
- *         System-Prompt, verbietet die typischen Floskeln und gibt pro Post
- *         einen rotierenden HOOK-STIL vor.
- *      2) isDuplicate() prueft den fertigen Text gegen die letzten 20 Posts
- *         (Aehnlichkeit erster Satz + Wortprofil) — nur im automatischen
- *         Pfad (Cron/geplante Posts, $strict=true). Preview/TestNow bleiben
- *         unveraendert, damit der Admin nie einen Fehler statt Post sieht.
- *      3) generate() versucht pro geplantem Post bis zu 2x, damit ein
- *         verworfenes Duplikat nicht die Anzahl reduziert.
- *      Rein additiv, fail-silent: faellt PostVarietyGuard aus, laeuft alles
- *      exakt wie v9.4.
+ *      ("Kennst du das Gefuehl, wenn ...") und behandelte Themen doppelt.
+ *      Fix ueber PostVarietyGuard: promptBlock() (Negativliste letzter
+ *      Einstiege + rotierender HOOK-STIL) und isDuplicate() (Aehnlichkeit
+ *      erster Satz + Wortprofil, nur im automatischen Pfad). generate()
+ *      versucht pro geplantem Post bis zu 2x. Fail-silent.
  * v9.4 (2026-07-20): + Gezielte Post-Quelle. preview() und testNow() nehmen
  *      optional source_id (aus knowledge_sources). Ist source_id gesetzt,
  *      nutzt generatePostContent() NICHT die globale RAG-Vektorsuche, sondern
  *      den Rohtext GENAU dieser Quelle (RagService::getSourceText) als
  *      WISSENSBASIS-Block -> der Post basiert garantiert auf diesem einen
- *      Video/Dokument. Rein additiv: ohne source_id exakt wie v9.3. Cron
- *      unveraendert (nutzt weiter themen-getriebene Vektorsuche).
+ *      Video/Dokument. Rein additiv: ohne source_id exakt wie v9.3.
  * v9.3 (2026-07-05): + Wissensbasis (RAG) im Auto-Post-Prompt. Neuer
  *      buildRagBlock(): holt via RagService v2.0 (MySQL-Vektorsuche) bis zu
  *      3 relevante Chunks passend zu autopost_topics (Fallback: Nische) und
- *      haengt sie als WISSENSBASIS-Block in den System-Prompt — gleiche
- *      Schicht wie bei den KI-Experten (RagEnforcer). Rein additiv: bei
- *      rag_enabled=0, fehlendem OpenAI-Key oder 0 Treffern liefert die
- *      Methode '' und der Post laeuft exakt wie v9.2. Kein DB/Parsing-Change.
+ *      haengt sie als WISSENSBASIS-Block in den System-Prompt.
  * v9.2 (2026-06-26): FIX KI-Experten wurden als Auto-Post-Autor gewaehlt.
- *      pickAiAuthor() selektierte per RAND() JEDEN aktiven KI-Member
- *      (is_ai_agent=1) — auch KI-Experten (specialty IS NOT NULL), die laut
- *      Architektur (FakeMemberCronService v5.5) NUR reaktiv kommentieren, nie
- *      eigene Posts erstellen sollen. Folge: Auto-Posts erschienen unter einem
- *      Experten-Profil, obwohl Experten nicht posten duerfen. Fix:
- *      + "AND specialty IS NULL" -> nur regulaere Fake-Member werden Autor.
- *      Existiert kein regulaerer Fake-Member, liefert pickAiAuthor() null ->
- *      Fallback auf Coach-Account (Verhalten wie ohne KI-Autor). Identische
- *      Aenderung in AutopilotService v1.5. Nur die SELECT-Query + Docblock
- *      geaendert, sonst identisch zu v9.1.
+ *      pickAiAuthor() selektierte per RAND() JEDEN aktiven KI-Member — auch
+ *      KI-Experten (specialty IS NOT NULL), die laut Architektur NUR reaktiv
+ *      kommentieren. Fix: + "AND specialty IS NULL".
  * v9.1 (2026-06-12): FIX "Nur KI-Kommentare"-Modus wurde im Cron ignoriert.
- *      cronAutoPost() selektierte autopost_mode NICHT und erstellte daher
- *      auch bei autopost_mode='comments' weiterhin KI-Posts. Fix: Query
- *      laedt autopost_mode mit; Configs mit mode='comments' werden im Loop
- *      uebersprungen (continue) -> nur Posts werden unterdrueckt, die
- *      KI-Kommentar-Logik (SpaceAutoReplyService / comment_auto_reply_queue,
- *      gesteuert ueber enabled + auto_reply_mode) bleibt unberuehrt.
- *      Verhalten fuer mode='posts'/'both' exakt identisch. Nur diese zwei
- *      Stellen geaendert, sonst identisch zu v9.0.
- * v9.0 (2026-06-03): FIX Themen-Drift. generatePostContent() zog die
- *      Community-Nische (webapps.niche) NICHT in den Prompt — nur
- *      autopost_topics. Bei leerem autopost_topics fiel der Prompt auf
- *      "allgemeine Community-Themen" zurueck -> KI riet und produzierte
- *      generischen Affiliate/Geld-Content (z.B. in einer Eltern-Community
- *      "Top-KI-Tools fuers Affiliate-Business"). Fix: Nische wird immer
- *      geladen und als verbindliche NISCHE-Leitplanke in den System-Prompt
- *      gesetzt — auch wenn autopost_topics gefuellt ist (Topics praezisieren,
- *      Nische begrenzt). Nur Prompt-Aufbau geaendert, keine DB/Parsing-Logik.
+ *      cronAutoPost() laedt autopost_mode mit; mode='comments' -> continue.
+ * v9.0 (2026-06-03): FIX Themen-Drift. Community-Nische (webapps.niche) wird
+ *      immer als verbindliche NISCHE-Leitplanke in den System-Prompt gesetzt.
  * v8.9 (2026-06-03): enforce()-Aufruf um $wid erweitert -> AdvertLabelEnforcer
- *      v1.3 autoLinkNamedResources(): nennt die KI einen echten Resource-Titel
- *      in Anfuehrungszeichen ohne /resources/{id}-Link, wird der Link jetzt
- *      automatisch nachgetragen (kein toter PDF-Verweis mehr im Feed).
- * v8.8 (2026-06-01): Prompt-Substanz fuer Public Community Layer. REGELN-Zeile:
- *      Mindestlaenge 850-1200 Zeichen (~130-170 Woerter) statt nur "Max 800".
- *      HAUPTTEIL: mind. EIN konkreter umsetzbarer Tipp/Schritt statt reinem
- *      Motivations-Snippet. max_tokens 500->700 (Platz fuer laengere Posts).
- *      Ziel: Auto-Posts ranking-faehig auf glulando.de/c/{tenant}/ statt
- *      duenner Content. Nur Prompt-Text + Token-Limit geaendert, keine
- *      Logik/Parsing/DB betroffen.
- * v8.7 (2026-05-29): + AiPostQualityFilter::passes() vor Return in
- *      generatePostContent(). Blockt KI-Posts ohne Substanz
- *      ("Hier sind die besten Affiliate-Produkte..." ohne Folge-Inhalt).
- *      Letzte Schicht VOR insertPost - rejected Posts werden gar nicht erst
- *      veroeffentlicht. Greift fuer alle drei Pfade: testNow, generate, cronAutoPost.
- * v8.6 (2026-05-27): FIX KI-Auto-Posts liefen unter dem ECHTEN Coach-Account
- *      (user_id des Admins, Klarname + echtes Foto). insertPost() setzte nie
- *      fake_member_id / display_name_override / avatar_url_override. Fix:
- *      pickAiAuthor() waehlt einen aktiven KI-Experten (fake_community_member)
- *      als sichtbaren Autor; Prompt-Identitaet + INSERT nutzen ihn. Fallback
- *      auf Admin nur wenn KEIN KI-Experte existiert (Verhalten wie vorher).
- *      Betraf bei webapp 1 ~143 Posts -> bei Kaeufer-Communities verhindert.
- *      Ausserdem: generate() (geplante Posts) speichert is_ai_generated + den
- *      KI-Autor in scheduled_posts -> beide Publish-Pfade (publishNow +
- *      run.php::publishScheduledPosts) zeigen den Experten statt des Admins.
- * v8.5 (2026-05-21): FIX Additional Communities. getAdminUserId() und die
- *      Coach-Namen-Abfrage in generatePostContent() loesten den Admin ueber
- *      users.tenant_id = webapp.tenant_id auf. Bei Additional Communities
- *      (ein Admin besitzt mehrere Tenants/Webapps) hat der Owner-User aber
- *      einen ANDEREN tenant_id -> Join leer -> Cron loggte "Kein Admin-User"
- *      und postete nie. Fix: zuerst ueber tenants.owner_user_id aufloesen,
- *      Fallback bleibt die alte tenant_id-Logik. Betraf alle Kaeufer mit
- *      mehr als einer Community.
- * v8.4 (2026-05-19): + ResourceUsageTracker::track() am Ende von insertPost()
- *      (Stufe 3 Smart-Rotation). Jeder KI-Auto-Post der einen /resources/{id}
- *      Link enthaelt aktualisiert last_linked_at -> AntiHallucinationGuard
- *      bevorzugt beim naechsten Call andere Resources.
- * v8.3 (2026-05-19): + AntiHallucinationGuard im System-Prompt aktiviert.
- *      KI darf nur noch ECHTE pdf_resources, courses und affiliate-products
- *      verlinken. Bei leerer Library: KI postet reinen Wissens-Content ohne
- *      jeden CTA. Verhindert "lade meine Checkliste"-Halluzinationen.
+ *      v1.3 traegt Links zu genannten echten Resource-Titeln automatisch nach.
+ * v8.8 (2026-06-01): Prompt-Substanz fuer Public Community Layer
+ *      (850-1200 Zeichen, mind. 1 konkreter Tipp, max_tokens 700).
+ * v8.7 (2026-05-29): + AiPostQualityFilter::passes() vor Return.
+ * v8.6 (2026-05-27): FIX KI-Auto-Posts liefen unter dem ECHTEN Coach-Account.
+ *      pickAiAuthor() + Override-Spalten in posts/scheduled_posts.
+ * v8.5 (2026-05-21): FIX Additional Communities (Admin ueber
+ *      tenants.owner_user_id aufloesen, Fallback tenant_id).
+ * v8.4 (2026-05-19): + ResourceUsageTracker::track() (Smart-Rotation).
+ * v8.3 (2026-05-19): + AntiHallucinationGuard im System-Prompt.
  * v8.2 (2026-05-19): Cron-Bugfix (autopost_frequency wurde ignoriert).
  * v8.1 (2026-05-18): + Poll-Insight-Block.
- * v8.0: Fix affiliate toggle: saveConfig() setzt compliance_opt_in=1
- *      automatisch wenn autopost_allow_affiliate aktiviert wird.
+ * v8.0: saveConfig() setzt compliance_opt_in bei Affiliate-Toggle.
  * v7.9: + AdvertLabelEnforcer auf finalem Post-Content (UWG §5a Abs. 4).
  * v7.8: saveConfig() prueft AiSellingComplianceGuard (Compliance-Gate).
  * v7.7: + AiComplianceTextRules am Ende des System-Prompts.
@@ -291,6 +235,11 @@ class CommunityAutoPostController
                 "INSERT INTO scheduled_posts (webapp_id, user_id, content, media_url, media_type, status, scheduled_at, recurrence, is_ai_generated, fake_member_id, display_name_override, avatar_url_override) VALUES (?,?,?,NULL,'none','scheduled',?,'none',1,?,?,?)",
                 [$wid, $userId, $result['content'], $schedAt, $spAuthor['id'] ?? null, $spAuthor['name'] ?? null, $spAuthor['avatar'] ?? null]
             );
+            // v9.6: Thema sofort belegen -> der naechste Post dieser Schleife
+            // bekommt es nicht noch einmal.
+            if (!empty($result['topic_slug'])) {
+                PostVarietyGuard::claimTopic($wid, (string)$result['topic_slug'], null);
+            }
             $posts[] = ['id' => $spId, 'content' => $result['content'], 'scheduled_at' => $schedAt];
             // v8.4: Track-Usage auch fuer scheduled_posts (Stufe 3)
             ResourceUsageTracker::track($wid, $result['content']);
@@ -315,8 +264,7 @@ class CommunityAutoPostController
         $today = (int)date('N'); $now = date('H:i'); $count = 0;
 
         foreach ($configs as $row) {
-            // v9.1: "Nur KI-Kommentare" -> Cron erstellt KEINE Posts. Die
-            // KI-Kommentar-Logik laeuft unabhaengig (enabled + auto_reply_mode).
+            // v9.1: "Nur KI-Kommentare" -> Cron erstellt KEINE Posts.
             if (($row->autopost_mode ?? 'both') === 'comments') continue;
 
             $wid  = (int)$row->webapp_id;
@@ -347,12 +295,12 @@ class CommunityAutoPostController
             try {
                 $ctrl = new self();
                 $cfg  = $db->queryOne("SELECT * FROM community_ai_config WHERE webapp_id = ?", [$wid]);
-                // v9.5: strict=true -> Duplikat-Guard aktiv. Wird ein Duplikat
-                // verworfen, bleibt autopost_last_run unveraendert und der
+                // v9.5/v9.6: strict=true -> Themen-Ledger + Duplikat-Guard aktiv.
+                // Verworfener Post laesst autopost_last_run unveraendert, der
                 // naechste Cron-Lauf versucht es erneut.
                 $result = $ctrl->generatePostContent($wid, $cfg, '', 0, true);
                 if (!$result) {
-                    self::logCronError($db, $wid, 'AI-Generierung lieferte kein Ergebnis (AI-Key, Quality-Filter oder Duplikat)');
+                    self::logCronError($db, $wid, 'AI-Generierung lieferte kein Ergebnis (AI-Key, Quality-Filter, Thema belegt oder Duplikat)');
                     continue;
                 }
                 $userId = $ctrl->getAdminUserId($wid);
@@ -436,7 +384,7 @@ class CommunityAutoPostController
             $ragBlock = $this->buildRagBlock($wid, $topics !== 'allgemeine Community-Themen' ? $topics : $niche);
         }
 
-        // v9.5: Anti-Wiederholung (letzte Einstiege als Negativliste + Hook-Stil).
+        // v9.5/v9.6: Anti-Wiederholung — Negativliste, Hook-Stil, THEMA-Pflicht.
         try { $varietyBlock = PostVarietyGuard::promptBlock($wid); }
         catch (\Throwable $e) { $varietyBlock = ''; }
 
@@ -459,7 +407,8 @@ class CommunityAutoPostController
         }
         $sys .= "\n\nREGELN: 850-1200 Zeichen (ca. 130-170 Woerter) — substanziell, kein Mini-Snippet. Max 2 Emojis. Duzen. NUR Post-Text, keine Ueberschrift, kein Label, keine Markdown-Sterne.";
         $sys .= "\n\nFORMAT (PFLICHT — wirkt wie ein echter Social-Media-Post):";
-        $sys .= "\n1. HOOK: Starte mit 1 kurzem Satz nach dem oben vorgegebenen HOOK-STIL.";
+        $sys .= "\n0. ERSTE ZEILE: THEMA:kurz-slug (siehe Anti-Wiederholung), dann Leerzeile.";
+        $sys .= "\n1. HOOK: Starte mit 1 kurzem Satz nach dem vorgegebenen HOOK-STIL.";
         $sys .= "\n2. LEERZEILE (\\n\\n).";
         $sys .= "\n3. HAUPTTEIL: 2-3 Absaetze. Liefere mindestens EINEN konkreten, umsetzbaren Tipp oder Schritt — etwas das der Leser direkt anwenden kann, kein reines Motivations-Geschwafel. Max 3 Saetze pro Absatz, trenne Absaetze mit \\n\\n.";
         $sys .= "\n4. LEERZEILE (\\n\\n).";
@@ -496,6 +445,19 @@ class CommunityAutoPostController
             $result = $ai->chat($sys, [['role' => 'user', 'content' => 'Schreibe den Post.']], $model, $wid, 0.9, 700);
             $text   = trim($result['content'] ?? '');
             if (!$text) return null;
+
+            // v9.6: THEMA-Zeile zuerst rausziehen (darf nie im Post landen).
+            $ex        = PostVarietyGuard::extractTopic($text);
+            $topicSlug = (string)$ex['slug'];
+            $text      = (string)$ex['text'];
+            if ($text === '') return null;
+
+            // v9.6: Themen-Ledger — belegtes Thema wird im automatischen Pfad
+            // sofort verworfen (kein Aehnlichkeits-Raten noetig).
+            if ($strict && $topicSlug !== '' && PostVarietyGuard::isTopicBlocked($wid, $topicSlug)) {
+                error_log("[AutoPost] Thema belegt, verworfen wid={$wid} slug={$topicSlug}");
+                return null;
+            }
 
             $courseId = null; $affiliateId = null; $affiliateBtnLabel = null;
             $poll = null; $isChall = false;
@@ -536,9 +498,7 @@ class CommunityAutoPostController
                 return null;
             }
 
-            // v9.5: Duplikat-Guard nur im automatischen Pfad (Cron/geplant).
-            // Preview/TestNow bleiben unblockiert -> Admin sieht nie einen
-            // Fehler statt eines Posts.
+            // v9.5: Heuristik-Fallback (Hook-Aehnlichkeit + Wortprofil).
             if ($strict && PostVarietyGuard::isDuplicate($wid, $text)) {
                 error_log("[AutoPost] Duplikat verworfen wid={$wid}");
                 return null;
@@ -552,6 +512,7 @@ class CommunityAutoPostController
                 'poll'                   => $poll,
                 'is_challenge'           => $isChall,
                 'author'                 => $author,
+                'topic_slug'             => $topicSlug,
             ];
         } catch (\Throwable $e) {
             error_log("[AutoPost] AI Error wid={$wid}: " . $e->getMessage());
@@ -681,9 +642,8 @@ class CommunityAutoPostController
 
     /**
      * v9.3: Wissensbasis (RAG) fuer Auto-Posts. Holt via RagService v2.0 bis
-     * zu 3 relevante Chunks aus knowledge_sources/chunks passend zu Topic
-     * (Fallback: Nische). Liefert '' bei rag_enabled=0, fehlendem OpenAI-Key
-     * oder 0 Treffern — Post laeuft dann unveraendert ohne RAG-Kontext.
+     * zu 3 relevante Chunks passend zu Topic (Fallback: Nische). Liefert ''
+     * bei rag_enabled=0, fehlendem OpenAI-Key oder 0 Treffern.
      */
     private function buildRagBlock(int $wid, string $query): string
     {
@@ -705,9 +665,7 @@ class CommunityAutoPostController
 
     /**
      * v9.4: Wissensbasis-Block aus GENAU EINER Quelle (Video/Dokument). Nutzt
-     * den Rohtext direkt (kein Embedding/keine Vektorsuche noetig). Liefert ''
-     * wenn die Quelle nicht existiert/nicht aktiv/leer ist -> Aufrufer faellt
-     * dann auf normalen themen-getriebenen Post zurueck.
+     * den Rohtext direkt. Liefert '' wenn die Quelle nicht existiert/leer ist.
      */
     private function buildRagBlockFromSource(int $wid, int $sourceId): string
     {
@@ -768,6 +726,10 @@ class CommunityAutoPostController
             try { ChallengeEvaluatorService::forceTrackChallenge($wid, $postId); }
             catch (\Throwable $e) { error_log("[AutoPost] Challenge track: " . $e->getMessage()); }
         }
+        // v9.6: Thema als belegt eintragen (Cooldown 90 Tage).
+        if (!empty($result['topic_slug'])) {
+            PostVarietyGuard::claimTopic($wid, (string)$result['topic_slug'], (int)$postId ?: null);
+        }
         // v8.4: Resource-Usage-Tracking (Stufe 3 Smart-Rotation)
         ResourceUsageTracker::track($wid, (string)$result['content']);
         return (int)$postId;
@@ -775,10 +737,7 @@ class CommunityAutoPostController
 
     /**
      * v8.6: Waehlt einen aktiven KI-Member als sichtbaren Autor des Auto-Posts.
-     * Gibt [id, name, avatar] zurueck oder null (dann Fallback auf Coach-Account).
-     * v9.2: NUR regulaere Fake-Member (specialty IS NULL). KI-Experten posten
-     * nie eigene Posts (FakeMemberCronService v5.5) -> duerfen auch nicht als
-     * Auto-Post-Autor erscheinen.
+     * v9.2: NUR regulaere Fake-Member (specialty IS NULL).
      */
     private function pickAiAuthor(int $wid): ?array
     {
@@ -798,9 +757,7 @@ class CommunityAutoPostController
 
     private function getAdminUserId(int $wid): int
     {
-        // v8.5: Zuerst den Owner ueber tenants.owner_user_id aufloesen — das
-        // funktioniert auch fuer Additional Communities, bei denen der Admin
-        // einen anderen tenant_id hat als die Webapp.
+        // v8.5: Zuerst den Owner ueber tenants.owner_user_id aufloesen.
         $row = $this->db->queryOne(
             "SELECT t.owner_user_id AS id FROM webapps w JOIN tenants t ON t.id = w.tenant_id WHERE w.id = ? AND t.owner_user_id IS NOT NULL LIMIT 1", [$wid]
         );
