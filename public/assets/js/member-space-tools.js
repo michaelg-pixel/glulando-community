@@ -1,5 +1,12 @@
 /**
- * member-space-tools.js v2.2
+ * member-space-tools.js v2.3
+ * v2.3: FIX Vermischung Space/Kategorie. Bei Legacy-Tool-Spaces (Slug
+ *       "tools-{cat}") wurde IMMER &category mitgeschickt; das Backend
+ *       verknuepft space_id und category per ODER — dadurch erschienen auch
+ *       Tools OHNE Space-Zuordnung im Space, sobald ihre Kategorie passte.
+ *       Jetzt: erst nur nach space_id laden. Nur wenn dem Space KEIN Tool
+ *       zugeordnet ist, greift der Kategorie-Fallback (alte Tenants bleiben
+ *       funktionsfaehig). Explizite Zuordnung schlaegt Kategorie.
  * v2.2: FIX Punkte-Tools. (1) Badge zeigt jetzt "⭐ X Punkte" statt "Gratis",
  *       wenn ein points_price gesetzt ist (auch ohne is_paid). (2) Klick auf
  *       eine Karte laeuft nun ueber GET /tools/{id}/access -> bei Sperre
@@ -9,14 +16,7 @@
  * v2.1: Karten-Redesign — Kategorie-basierte Icons statt Einheits-Werkzeug,
  *       bereinigte Titel (entfernt "Erstelle einen/ein ..."-Prompt-Praefix),
  *       Gratis/Premium-Badge (is_paid + price_eur aus /community/tools).
- *       Reine Render-Aenderung, Klick-Logik unveraendert
- *       (member-tool-paywall-patch.js greift weiter per .wast-card).
  * v2.0: + Direkte Tool↔Space-Zuordnung (generated_tools.space_id).
- *       - Legacy: space_type=resources + Slug "tools-{cat}" → Grid sofort
- *         (Kategorie + zugeordnete Tools, Backend OR-Filter).
- *       - Neu: JEDER resources-Space wird per API geprueft
- *         (/community/tools?space_id=X). Hat er zugeordnete Tools → Grid,
- *         sonst normaler Feed (kein Flicker, Probe laeuft vor dem Rendern).
  * v1.0: Kategorie-Grid fuer "tools-" Spaces.
  *
  * Haengt sich NACH member-wa-space-feed.js in WaContent.open ein.
@@ -43,10 +43,14 @@ function esc(str) {
   return d.innerHTML;
 }
 
+/** v2.3: Nur space_id. Der Kategorie-Fallback laeuft ueber buildQueryCat(). */
 function buildQuery(s) {
-  var q = 'space_id=' + encodeURIComponent(s.id || 0);
-  if (isLegacyToolSpace(s)) q += '&category=' + encodeURIComponent(categoryFromSlug(s.slug));
-  return q;
+  return 'space_id=' + encodeURIComponent(s.id || 0);
+}
+
+/** v2.3: Legacy-Fallback — nur Kategorie, ohne space_id (kein OR-Mix). */
+function buildQueryCat(s) {
+  return 'category=' + encodeURIComponent(categoryFromSlug(s.slug));
 }
 
 // v2.1: Passendes Emoji anhand Titel/Beschreibung/Kategorie
@@ -71,10 +75,24 @@ function cleanTitle(t) {
   s = s.replace(/^(baue|mache|generiere|bau)\s+(mir\s+)?(einen|eine|ein)\s+/i, '');
   s = s.replace(/^(ein\s+)?tool\s+f(ü|ue)r\s+/i, '');
   if (s.length) s = s.charAt(0).toUpperCase() + s.slice(1);
-  // Bei "Rechner. Nutzer traegt ..." nur bis zum ersten Satzende
   var dot = s.indexOf('. ');
   if (dot > 12) s = s.slice(0, dot);
   return s.substring(0, 60);
+}
+
+/**
+ * v2.3: Tools eines Spaces laden. Zuerst strikt nach Zuordnung (space_id).
+ * Nur wenn nichts zugeordnet ist UND es ein Legacy-Space ist, wird auf die
+ * Kategorie zurueckgefallen.
+ */
+function fetchTools(s) {
+  return API.get('/community/tools?' + buildQuery(s)).then(function (r) {
+    var tools = (r && r.tools) ? r.tools : [];
+    if (tools.length || !isLegacyToolSpace(s)) return tools;
+    return API.get('/community/tools?' + buildQueryCat(s)).then(function (r2) {
+      return (r2 && r2.tools) ? r2.tools : [];
+    }).catch(function () { return []; });
+  });
 }
 
 function waitHook() {
@@ -87,7 +105,6 @@ function waitHook() {
     if (item && item.type === 'space' && isResources(s)) {
       if (isLegacyToolSpace(s)) { openToolSpace(item, null); return; }
       // Nicht-Legacy resources-Space: erst pruefen ob Tools zugeordnet sind
-      var self = this;
       API.get('/community/tools?' + buildQuery(s)).then(function (r) {
         var tools = (r && r.tools) ? r.tools : [];
         if (tools.length) openToolSpace(item, tools);
@@ -128,14 +145,13 @@ function openToolSpace(item, preloadedTools) {
   else loadTools(s, col);
 }
 
-async function loadTools(s, col) {
-  try {
-    var r = await API.get('/community/tools?' + buildQuery(s));
-    renderGrid((r && r.tools) ? r.tools : [], col);
-  } catch (e) {
+function loadTools(s, col) {
+  fetchTools(s).then(function (tools) {
+    renderGrid(tools, col);
+  }).catch(function () {
     var grid = document.getElementById('wast-grid');
     if (grid) grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;padding:40px;opacity:.45">Fehler beim Laden.</div>';
-  }
+  });
 }
 
 function renderGrid(tools, col) {
@@ -181,8 +197,7 @@ function renderGrid(tools, col) {
 /**
  * v2.2: Tool-Zugang zentral ueber /access aufloesen. Erlaubt -> Tool im
  * Overlay mit Token-URL. Gesperrt (is_paid/points_price) -> bestehende
- * Paywall (window.GlToolPaywall) mit Punkte-/DS24-Button. Fallback (kein
- * Paywall-Modul): nackte Tool-URL (Server zeigt dann selbst die Paywall).
+ * Paywall (window.GlToolPaywall) mit Punkte-/DS24-Button.
  */
 function openToolOverlay(id) {
   API.get('/tools/' + id + '/access').then(function (r) {
