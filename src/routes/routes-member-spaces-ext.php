@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando — Member Spaces Ext Routes v1.2
+ * glulando — Member Spaces Ext Routes v1.3
+ * v1.3 25.07.2026: + POST /mealplan/settings (SuperAdmin-only, Rollencheck im
+ *   Controller). Steht ebenfalls VOR der Wildcard /mealplan/{id}.
  * v1.2 25.07.2026: + Ernaehrungsplan-Routen (/mealplan/*). Sie liegen bewusst
  *   hier statt in einer eigenen Datei, weil dieser Loader bereits sicher in
  *   api.php eingebunden ist — api.php wird dafuer nicht angefasst.
@@ -32,9 +34,10 @@ return function ($router) {
         $r->post('/spaces/{id}/posts', [SpacesController::class, 'createSpacePost']);
         $r->post('/spaces/{id}/quality-check', [SpacesController::class, 'qualityPreCheck']);
 
-        // v1.2: Ernaehrungsplan (statische Routen zuerst!)
+        // v1.2/v1.3: Ernaehrungsplan (statische Routen zuerst!)
         $r->get('/mealplan/config', [MealPlanController::class, 'config']);
         $r->get('/mealplan/my', [MealPlanController::class, 'my']);
+        $r->post('/mealplan/settings', [MealPlanController::class, 'saveSettings']);
         $r->post('/mealplan/generate', [MealPlanController::class, 'generate']);
         $r->get('/mealplan/{id}', [MealPlanController::class, 'show']);
     }, [new AuthMiddleware()]);
