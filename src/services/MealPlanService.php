@@ -1,0 +1,218 @@
+<?php
+/**
+ * glulando.de — MealPlanService v1.0 (25.07.2026)
+ *
+ * Phase 2 des Tagesrezept-Features: aus den gesammelten Rezepten der
+ * Community (Space "Rezepte") baut die KI einen 7-Tage-Ernaehrungsplan
+ * inklusive kumulierter Einkaufsliste.
+ *
+ * WICHTIG — kein Halluzinieren: die KI erfindet KEINE Rezepte. Sie bekommt
+ * die Liste der real vorhandenen Rezept-Posts (ID, Titel, Mahlzeit, kcal,
+ * Makros) und darf ausschliesslich diese IDs auf die Tage verteilen.
+ * Titel, Zutaten und Naehrwerte im Plan stammen danach 1:1 aus der DB.
+ * Die Einkaufsliste wird deterministisch aus den Zutaten berechnet (kein AI).
+ *
+ * Datenquelle: posts.metadata (ab DailyRecipePostService v1.4 strukturiert).
+ * Aeltere Posts ohne strukturierte Metadaten werden per
+ * RecipeSpaceHelper::parse() aus dem Text nachgeparst.
+ */
+
+namespace Glulando\Services;
+
+use Glulando\Core\Database;
+
+class MealPlanService
+{
+    private const MIN_RECIPES = 5;
+    private const MAX_RECIPES = 40;
+    private const SLOTS       = ['Frühstück', 'Mittagessen', 'Abendessen'];
+    private const DAYS        = ['Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag','Sonntag'];
+
+    /** Alle nutzbaren Rezepte einer Community (neueste zuerst). */
+    public static function recipes(int $wid): array
+    {
+        $db = Database::getInstance();
+        $rows = $db->query(
+            "SELECT id, content, metadata FROM posts
+             WHERE webapp_id = ? AND is_ai_generated = 1 AND archived_at IS NULL
+               AND metadata LIKE '%\"type\":\"daily_recipe\"%'
+             ORDER BY id DESC LIMIT " . self::MAX_RECIPES,
+            [$wid]
+        );
+
+        $out = [];
+        foreach ($rows as $r) {
+            $m = json_decode((string)$r->metadata, true) ?: [];
+            $ings = $m['recipe']['ingredients'] ?? null;
+            $nut  = $m['nutrition'] ?? null;
+
+            if (!$ings || !$nut) {
+                $p    = RecipeSpaceHelper::parse((string)$r->content);
+                $ings = $ings ?: $p['ingredients'];
+                $nut  = $nut  ?: $p['nutrition'];
+            }
+            if (empty($ings)) continue;
+
+            $title = $m['title'] ?? '';
+            if ($title === '' && preg_match('/Tagesrezept:\s*(.+)/u', (string)$r->content, $tm)) {
+                $title = trim(mb_substr($tm[1], 0, 80));
+            }
+            if ($title === '') continue;
+
+            $out[] = [
+                'id'          => (int)$r->id,
+                'title'       => $title,
+                'meal'        => $m['meal'] ?? '',
+                'portions'    => max(1, (int)($nut['portions'] ?? 2)),
+                'kcal'        => (int)($nut['kcal'] ?? 0),
+                'protein'     => (int)($nut['protein'] ?? 0),
+                'carbs'       => (int)($nut['carbs'] ?? 0),
+                'fat'         => (int)($nut['fat'] ?? 0),
+                'ingredients' => $ings,
+            ];
+        }
+        return $out;
+    }
+
+    /**
+     * Plan erzeugen. Gibt ['ok'=>true,'plan'=>[...]] oder ['ok'=>false,'error'=>..,'code'=>..].
+     */
+    public static function generate(int $wid, int $userId, int $portions = 2, ?int $kcalTarget = null, string $source = 'free', int $pointsSpent = 0): array
+    {
+        $recipes = self::recipes($wid);
+        if (count($recipes) < self::MIN_RECIPES) {
+            return ['ok' => false, 'code' => 422,
+                    'error' => 'Es sind erst ' . count($recipes) . ' Rezepte gesammelt. Ab ' . self::MIN_RECIPES . ' Rezepten kann die KI einen Wochenplan bauen.'];
+        }
+
+        $byId = [];
+        $lines = [];
+        foreach ($recipes as $r) {
+            $byId[$r['id']] = $r;
+            $lines[] = '#' . $r['id'] . ' | ' . $r['title']
+                . ' | ' . ($r['meal'] ?: 'beliebig')
+                . ' | ' . ($r['kcal'] ?: '?') . ' kcal/Portion'
+                . ' | E ' . $r['protein'] . 'g / KH ' . $r['carbs'] . 'g / F ' . $r['fat'] . 'g';
+        }
+
+        $sys  = "Du bist Ernährungsberaterin und erstellst einen 7-Tage-Ernährungsplan.";
+        $sys .= "\nDu darfst AUSSCHLIESSLICH die folgenden vorhandenen Rezepte verwenden (nur deren IDs):\n";
+        $sys .= implode("\n", $lines);
+        $sys .= "\n\nREGELN:";
+        $sys .= "\n- Verwende NUR IDs aus der Liste. Erfinde keine Rezepte, keine neuen Titel.";
+        $sys .= "\n- 7 Tage (Montag bis Sonntag), pro Tag die Slots: Frühstück, Mittagessen, Abendessen.";
+        $sys .= "\n- Passe die Zuordnung zur Mahlzeit an (Frühstücks-Rezepte morgens usw.). Reicht die Auswahl nicht, darfst du Rezepte mehrfach verwenden — aber nie zweimal am selben Tag und möglichst nicht an zwei Tagen hintereinander.";
+        if ($kcalTarget) $sys .= "\n- Zieh-Wert: ca. {$kcalTarget} kcal pro Tag. Wähle die Kombination so, dass die Tagessumme möglichst nah dran liegt.";
+        $sys .= "\n\nANTWORTE NUR mit reinem JSON, ohne Markdown, ohne Text davor oder danach:";
+        $sys .= "\n{\"titel\":\"kurzer Plantitel\",\"tage\":[{\"tag\":\"Montag\",\"mahlzeiten\":[{\"slot\":\"Frühstück\",\"id\":123}]}],\"tipp\":\"ein kurzer Praxistipp\"}";
+
+        try {
+            $ai     = new AiService();
+            $model  = $ai->resolveModel($wid, 'coaching');
+            $result = $ai->chat($sys, [['role' => 'user', 'content' => 'Erstelle den Wochenplan.']], $model, $wid, 0.6, 1500);
+            $raw    = trim((string)($result['content'] ?? ''));
+        } catch (\Throwable $e) {
+            error_log("[MealPlan] AI wid={$wid}: " . $e->getMessage());
+            return ['ok' => false, 'code' => 503, 'error' => 'Die KI ist gerade nicht erreichbar. Bitte später erneut versuchen.'];
+        }
+
+        $data = self::decodeJson($raw);
+        if (!$data || empty($data['tage']) || !is_array($data['tage'])) {
+            return ['ok' => false, 'code' => 502, 'error' => 'Der Plan konnte nicht gelesen werden. Bitte erneut versuchen.'];
+        }
+
+        $days = [];
+        $used = [];
+        foreach (array_slice($data['tage'], 0, 7) as $i => $d) {
+            $meals = [];
+            $sum = ['kcal' => 0, 'protein' => 0, 'carbs' => 0, 'fat' => 0];
+            foreach ((array)($d['mahlzeiten'] ?? []) as $mm) {
+                $rid = (int)($mm['id'] ?? 0);
+                if (!isset($byId[$rid])) continue;              // Halluzination -> raus
+                $r = $byId[$rid];
+                $slot = (string)($mm['slot'] ?? '');
+                if (!in_array($slot, self::SLOTS, true)) $slot = $r['meal'] ?: 'Mahlzeit';
+                $meals[] = [
+                    'slot'  => $slot,
+                    'id'    => $rid,
+                    'title' => $r['title'],
+                    'kcal'  => $r['kcal'],
+                ];
+                foreach (['kcal','protein','carbs','fat'] as $k) $sum[$k] += (int)$r[$k];
+                $used[$rid] = ($used[$rid] ?? 0) + 1;
+            }
+            if (!$meals) continue;
+            $days[] = [
+                'day'     => self::DAYS[$i] ?? (string)($d['tag'] ?? ('Tag ' . ($i + 1))),
+                'meals'   => $meals,
+                'totals'  => $sum,
+            ];
+        }
+        if (count($days) < 3) {
+            return ['ok' => false, 'code' => 502, 'error' => 'Der Plan war unvollständig. Bitte erneut versuchen.'];
+        }
+
+        $shopping = self::shoppingList($byId, $used, $portions);
+        $title = trim((string)($data['titel'] ?? '')) ?: 'Wochenplan';
+        $tipp  = trim((string)($data['tipp'] ?? ''));
+
+        $db = Database::getInstance();
+        $planId = $db->insert(
+            "INSERT INTO meal_plans (webapp_id, user_id, title, kcal_target, portions, days, shopping, source, points_spent, created_at)
+             VALUES (?,?,?,?,?,?,?,?,?,NOW())",
+            [
+                $wid, $userId, mb_substr($title, 0, 160), $kcalTarget ?: null, $portions,
+                json_encode(['days' => $days, 'tipp' => $tipp], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                json_encode($shopping, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                $source, $pointsSpent,
+            ]
+        );
+
+        return ['ok' => true, 'plan' => [
+            'id'       => (int)$planId,
+            'title'    => $title,
+            'tipp'     => $tipp,
+            'portions' => $portions,
+            'days'     => $days,
+            'shopping' => $shopping,
+        ]];
+    }
+
+    /** Kumulierte Einkaufsliste: Zutaten aller verwendeten Rezepte, skaliert. */
+    private static function shoppingList(array $byId, array $used, int $portions): array
+    {
+        $agg = [];
+        foreach ($used as $rid => $times) {
+            $r = $byId[$rid] ?? null;
+            if (!$r) continue;
+            $factor = ($portions / max(1, (int)$r['portions'])) * $times;
+            foreach ($r['ingredients'] as $ing) {
+                $name = trim((string)($ing['name'] ?? ''));
+                if ($name === '') continue;
+                $unit = trim((string)($ing['unit'] ?? ''));
+                $key  = mb_strtolower($name) . '|' . mb_strtolower($unit);
+                if (!isset($agg[$key])) $agg[$key] = ['name' => $name, 'unit' => $unit, 'amount' => 0.0];
+                $agg[$key]['amount'] += (float)($ing['amount'] ?? 0) * $factor;
+            }
+        }
+        $out = [];
+        foreach ($agg as $a) {
+            $a['amount'] = round($a['amount'], 1);
+            $out[] = $a;
+        }
+        usort($out, fn($x, $y) => strcmp($x['name'], $y['name']));
+        return $out;
+    }
+
+    /** JSON aus AI-Antwort holen (auch wenn in ```-Bloecken oder mit Text drumherum). */
+    private static function decodeJson(string $raw): ?array
+    {
+        $raw = trim(preg_replace('/```(?:json)?/i', '', $raw));
+        $d = json_decode($raw, true);
+        if (is_array($d)) return $d;
+        $s = strpos($raw, '{'); $e = strrpos($raw, '}');
+        if ($s === false || $e === false || $e <= $s) return null;
+        $d = json_decode(substr($raw, $s, $e - $s + 1), true);
+        return is_array($d) ? $d : null;
+    }
+}
