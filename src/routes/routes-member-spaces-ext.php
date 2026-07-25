@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando — Member Spaces Ext Routes v1.4
+ * glulando — Member Spaces Ext Routes v1.5
+ * v1.5 25.07.2026: + /recipes/log (GET/POST) und /recipes/prefs (GET/POST) —
+ *   Mahlzeiten-Log und persoenliche Ernaehrungs-Praeferenzen.
  * v1.4 25.07.2026: + POST /recipes/match (RecipeExtraController) — Kuehlschrank-
  *   Treffer gegen die gesammelten Rezepte, deterministisch, ohne AI-Call.
  * v1.3 25.07.2026: + POST /mealplan/settings (SuperAdmin-only, Rollencheck im
@@ -44,7 +46,11 @@ return function ($router) {
         $r->post('/mealplan/generate', [MealPlanController::class, 'generate']);
         $r->get('/mealplan/{id}', [MealPlanController::class, 'show']);
 
-        // v1.4: Kuehlschrank-Treffer
+        // v1.4/v1.5: Rezept-Zusatzfunktionen
         $r->post('/recipes/match', [RecipeExtraController::class, 'match']);
+        $r->get('/recipes/log', [RecipeExtraController::class, 'logToday']);
+        $r->post('/recipes/log', [RecipeExtraController::class, 'logToggle']);
+        $r->get('/recipes/prefs', [RecipeExtraController::class, 'prefsGet']);
+        $r->post('/recipes/prefs', [RecipeExtraController::class, 'prefsSave']);
     }, [new AuthMiddleware()]);
 };
