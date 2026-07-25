@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — Space Auto-Post Service v2.3
+ * glulando.de — Space Auto-Post Service v2.4
+ * v2.4 (2026-07-25): + ResourcePushSelector NACH dem AntiHallucinationGuard.
+ *      Der Guard listet Resources nur defensiv ("lieber gar keine verlinken")
+ *      -> pdf_resources wurden faktisch nie verlinkt. Der Selector waehlt
+ *      deterministisch EINE thematisch passende Resource vor und fordert die
+ *      Verlinkung aktiv ein (Recency: letzte Anweisung gewinnt). Premium 50%,
+ *      sonst 40% der Posts. Fail-safe. + Typo im Premium-Prompt korrigiert.
  * v2.3 (2026-07-25): Premium-Spaces (VIP / Punkte-Space)
  *      a) run()-Query: webapp_id=1 bleibt ausgeschlossen, ABER Premium-Spaces
  *         (access_type IN 'paid','credits') sind ausgenommen. Grund: der
@@ -355,7 +361,7 @@ class SpaceAutoPostService
             $sys .= "- Liefere Inhalte, die es im freien Feed NICHT gibt.\n";
             $sys .= "- Pflicht: konkrete Schritt-fuer-Schritt-Anleitung ODER Protokoll/Wochenplan ODER Fallbeispiel mit Zahlen ODER Checkliste.\n";
             $sys .= "- Erklaere das WIE, nicht nur das WAS. Gehe in die Tiefe.\n";
-            $sys .= "- Verboten: Allgemeinplaetze, Motivationsspruueche, Smalltalk, reine Anmoderation.\n";
+            $sys .= "- Verboten: Allgemeinplaetze, Motivationssprueche, Smalltalk, reine Anmoderation.\n";
         }
         if (!empty($persona['extra_prompt'])) {
             $sys .= "Stil: " . mb_substr($persona['extra_prompt'], 0, 300) . "\n";
@@ -423,10 +429,21 @@ class SpaceAutoPostService
 
         // v1.4: AntiHallucinationGuard — KI-Experte darf NUR echte Resources/Kurse/
         // Affiliates verlinken, niemals PDFs/Templates/Checklisten erfinden. Bei leerer
-        // Library: reiner Wissens-Content ohne CTA. Als ALLERLETZTE Anweisung (Recency).
+        // Library: reiner Wissens-Content ohne CTA.
         try {
             $sys .= AntiHallucinationGuard::block((int)$cfg->webapp_id, true);
         } catch (\Throwable $e) { error_log("[SpaceAutoPost] AntiHalluc: " . $e->getMessage()); }
+
+        // v2.4: ResourcePushSelector — MUSS nach dem Guard stehen (Recency).
+        // Waehlt EINE thematisch passende Resource vor und fordert die
+        // Verlinkung aktiv ein. Ohne Keyword-Treffer passiert nichts.
+        try {
+            $sys .= ResourcePushSelector::rule(
+                (int)$cfg->webapp_id,
+                trim($topics . ' ' . $spaceDesc),
+                $isPremium ? 50 : 40
+            );
+        } catch (\Throwable $e) { error_log("[SpaceAutoPost] resPush: " . $e->getMessage()); }
 
         try {
             $model  = $this->ai->resolveModel((int)$cfg->webapp_id, 'coaching');
@@ -440,8 +457,6 @@ class SpaceAutoPostService
             // v1.5: Deterministische 2. Schicht — halluzinierte Platzhalter-Links raus.
             $text = PostContentSanitizer::clean($text);
             // v1.6/v1.8: Werbe-Label-Backstop (UWG §5a Abs. 4) + autoLinkNamedResources.
-            // $webappId mitgeben -> genannter echter Resource-Titel ohne Link wird
-            // automatisch verlinkt (analog AdvertLabelEnforcer v1.3/v1.4).
             $text = AdvertLabelEnforcer::enforce($text, 'de', (int)$cfg->webapp_id);
             $text = mb_substr($text, 0, 1400);
             // v1.7: Quality-Filter blockt inhaltsleere Marketing-Header-Posts.
