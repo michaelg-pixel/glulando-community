@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Daily Recipe Runner v1.1
+ * glulando.de — Daily Recipe Runner v1.2
+ * v1.2 (25.07.2026): + runMealPlanPush() (mealplan-push-runner.php) —
+ *      Sonntag 18 Uhr "Plane deine Woche", taeglich 9 Uhr "Dein Plan fuer
+ *      heute". Zeitfenster + Idempotenz liegen im Runner selbst.
  * v1.1 (19.07.2026): + DailyRecipeRecapService (Sonntags-Wochenplan).
  * v1.0 (19.07.2026): Standalone-Runner: postet 1x taeglich ein Tagesrezept
  * (Text + Bild) pro Community mit aktiver 'Tagesrezept-Koechin'. Wird aus
@@ -10,6 +13,7 @@
  */
 
 require_once __DIR__ . '/../../vendor/autoload.php';
+require_once __DIR__ . '/mealplan-push-runner.php';
 
 $envFile = __DIR__ . '/../../.env';
 if (file_exists($envFile)) {
@@ -42,6 +46,13 @@ try {
     if ($recap > 0) echo "  Rezept-Wochenplan: {$recap} Post(s) erstellt\n";
 } catch (\Throwable $e) {
     echo "  Rezept-Wochenplan Error: " . $e->getMessage() . "\n";
+}
+
+// v1.2: Push-Trigger fuer den KI-Ernaehrungsplan
+try {
+    runMealPlanPush();
+} catch (\Throwable $e) {
+    echo "  MealPlan-Push Error: " . $e->getMessage() . "\n";
 } finally {
     flock($fp, LOCK_UN);
     fclose($fp);
