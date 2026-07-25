@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Admin Course Routes v1.9
+ * glulando.de — Admin Course Routes v2.0
+ * v2.0 25.07.2026: + Zeitgesteuertes Veroeffentlichen.
+ *      GET /schedule (alle geplanten Kurse) + POST /{id}/schedule
+ *      (Termin setzen/entfernen) via AdminCourseScheduleController.
+ *      /schedule ist statisch und steht deshalb VOR den {id}-Wildcards.
  * v1.9 27.06.2026: + Kurs-Kopie. GET /copy-targets (Ziel-Communities) +
  *      POST /{id}/copy (Kurs in andere Community kopieren) via
  *      AdminCourseController::copyTargets / copyCourse.
@@ -19,6 +23,7 @@
 use Glulando\Controllers\AdminCourseController;
 use Glulando\Controllers\AdminCourseBillingController;
 use Glulando\Controllers\AdminCoursePromoController;
+use Glulando\Controllers\AdminCourseScheduleController;
 use Glulando\Controllers\CourseAiAssistController;
 use Glulando\Controllers\CourseCertificateController;
 use Glulando\Controllers\CourseCoverGenController;
@@ -38,11 +43,17 @@ return function ($router) {
         // v1.9: Kurs-Kopie — Ziel-Liste (statisch, vor wildcard-Routes)
         $r->get('/copy-targets',     [AdminCourseController::class, 'copyTargets']);
 
+        // v2.0: Zeitgesteuerte Veroeffentlichung (statisch, vor wildcard-Routes)
+        $r->get('/schedule',         [AdminCourseScheduleController::class, 'listSchedules']);
+
         $r->get('',                  [AdminCourseController::class, 'listCourses']);
         $r->get('/{id}/detail',      [AdminCourseController::class, 'courseDetail']);
         $r->post('',                 [AdminCourseController::class, 'createCourse']);
         $r->patch('/{id}',           [AdminCourseController::class, 'updateCourse']);
         $r->delete('/{id}',          [AdminCourseController::class, 'deleteCourse']);
+
+        // v2.0: Termin setzen/entfernen
+        $r->post('/{id}/schedule',   [AdminCourseScheduleController::class, 'setSchedule']);
 
         // v1.9: Kurs in andere Community kopieren
         $r->post('/{id}/copy',       [AdminCourseController::class, 'copyCourse']);
