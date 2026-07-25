@@ -1,10 +1,11 @@
 <?php
 /**
- * glulando.de — MealPlanService v1.0 (25.07.2026)
- *
- * Phase 2 des Tagesrezept-Features: aus den gesammelten Rezepten der
- * Community (Space "Rezepte") baut die KI einen 7-Tage-Ernaehrungsplan
- * inklusive kumulierter Einkaufsliste.
+ * glulando.de — MealPlanService v1.1 (25.07.2026)
+ * v1.1: + Einkaufsliste nach Supermarkt-Abteilung sortiert/gruppiert
+ *       (ShoppingCategoryHelper, rein deterministisch).
+ *       + Meal-Prep-Hinweise: Rezepte, die mehrfach im Plan vorkommen, werden
+ *       mit ihren Tagen ausgewiesen ("einmal kochen, zweimal essen").
+ * v1.0: 7-Tage-Plan aus den gesammelten Rezepten.
  *
  * WICHTIG — kein Halluzinieren: die KI erfindet KEINE Rezepte. Sie bekommt
  * die Liste der real vorhandenen Rezept-Posts (ID, Titel, Mahlzeit, kcal,
@@ -143,9 +144,9 @@ class MealPlanService
             }
             if (!$meals) continue;
             $days[] = [
-                'day'     => self::DAYS[$i] ?? (string)($d['tag'] ?? ('Tag ' . ($i + 1))),
-                'meals'   => $meals,
-                'totals'  => $sum,
+                'day'    => self::DAYS[$i] ?? (string)($d['tag'] ?? ('Tag ' . ($i + 1))),
+                'meals'  => $meals,
+                'totals' => $sum,
             ];
         }
         if (count($days) < 3) {
@@ -153,6 +154,7 @@ class MealPlanService
         }
 
         $shopping = self::shoppingList($byId, $used, $portions);
+        $prep     = self::prepHints($byId, $days);
         $title = trim((string)($data['titel'] ?? '')) ?: 'Wochenplan';
         $tipp  = trim((string)($data['tipp'] ?? ''));
 
@@ -162,7 +164,7 @@ class MealPlanService
              VALUES (?,?,?,?,?,?,?,?,?,NOW())",
             [
                 $wid, $userId, mb_substr($title, 0, 160), $kcalTarget ?: null, $portions,
-                json_encode(['days' => $days, 'tipp' => $tipp], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                json_encode(['days' => $days, 'tipp' => $tipp, 'prep' => $prep], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                 json_encode($shopping, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                 $source, $pointsSpent,
             ]
@@ -174,11 +176,38 @@ class MealPlanService
             'tipp'     => $tipp,
             'portions' => $portions,
             'days'     => $days,
+            'prep'     => $prep,
             'shopping' => $shopping,
         ]];
     }
 
-    /** Kumulierte Einkaufsliste: Zutaten aller verwendeten Rezepte, skaliert. */
+    /**
+     * v1.1: Meal-Prep — Rezepte, die mehrfach im Plan vorkommen, einmal
+     * vorkochen. Liefert Titel + die betroffenen Tage, nach Haeufigkeit sortiert.
+     */
+    private static function prepHints(array $byId, array $days): array
+    {
+        $map = [];
+        foreach ($days as $d) {
+            foreach ($d['meals'] as $m) $map[(int)$m['id']][] = $d['day'];
+        }
+        $out = [];
+        foreach ($map as $rid => $dayList) {
+            if (count($dayList) < 2 || !isset($byId[$rid])) continue;
+            $out[] = [
+                'title' => $byId[$rid]['title'],
+                'days'  => array_values(array_unique($dayList)),
+                'count' => count($dayList),
+            ];
+        }
+        usort($out, fn($a, $b) => $b['count'] <=> $a['count']);
+        return array_slice($out, 0, 5);
+    }
+
+    /**
+     * Kumulierte Einkaufsliste, skaliert auf die Wunschportionen und nach
+     * Supermarkt-Abteilung sortiert (v1.1).
+     */
     private static function shoppingList(array $byId, array $used, int $portions): array
     {
         $agg = [];
@@ -198,9 +227,14 @@ class MealPlanService
         $out = [];
         foreach ($agg as $a) {
             $a['amount'] = round($a['amount'], 1);
+            $a['cat']    = ShoppingCategoryHelper::categorize($a['name']);
             $out[] = $a;
         }
-        usort($out, fn($x, $y) => strcmp($x['name'], $y['name']));
+        usort($out, function ($x, $y) {
+            $rx = ShoppingCategoryHelper::rank($x['cat']);
+            $ry = ShoppingCategoryHelper::rank($y['cat']);
+            return $rx === $ry ? strcmp($x['name'], $y['name']) : $rx <=> $ry;
+        });
         return $out;
     }
 
