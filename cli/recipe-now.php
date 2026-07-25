@@ -1,10 +1,12 @@
 <?php
 /**
- * glulando.de — CLI: Tagesrezept sofort erzeugen
+ * glulando.de — CLI: Tagesrezept sofort erzeugen (v1.1)
+ * v1.1 (25.07.2026): BUGFIX JSON-Spalte — posts.metadata ist vom Typ JSON,
+ *      das LIKE-Muster hat nie gematcht (weder beim Loeschen noch in der
+ *      Kontrollausgabe). Jetzt JSON_UNQUOTE(JSON_EXTRACT(metadata,'$.type')).
  *
- * Zweck: nach einem Update (z.B. neues Naehrwert-Format oder besserer
- * Bild-Prompt) sofort ein neues Tagesrezept posten, ohne auf den naechsten
- * Cron-Lauf zu warten.
+ * Zweck: nach einem Update sofort ein neues Tagesrezept posten, ohne auf den
+ * naechsten Cron-Lauf zu warten.
  *
  * Aufruf:
  *   php8.5 /home/glulando/htdocs/glulando.de/cli/recipe-now.php
@@ -12,7 +14,7 @@
  *   php8.5 cli/recipe-now.php --replace --webapp=1 (nur eine Community)
  *
  * Hinweis: DailyRecipePostService::cronRun() postet nur zwischen 08:00 und
- * 13:59 Serverzeit — ausserhalb des Fensters passiert nichts (Meldung folgt).
+ * 13:59 Serverzeit — ausserhalb des Fensters passiert nichts.
  */
 
 require_once __DIR__ . '/../vendor/autoload.php';
@@ -26,6 +28,8 @@ if (file_exists($envFile)) {
         if (!isset($_ENV[$k])) { $_ENV[$k] = $v; putenv("{$k}={$v}"); }
     }
 }
+
+const RECIPE_TYPE_SQL = "JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.type')) = 'daily_recipe'";
 
 $replace = in_array('--replace', $argv, true);
 $wid = null;
@@ -42,7 +46,7 @@ try {
     if ($replace) {
         $sql = "SELECT id, webapp_id FROM posts
                 WHERE is_ai_generated = 1 AND DATE(created_at) = CURDATE()
-                  AND metadata LIKE '%\"type\":\"daily_recipe\"%'";
+                  AND " . RECIPE_TYPE_SQL;
         $params = [];
         if ($wid) { $sql .= " AND webapp_id = ?"; $params[] = $wid; }
         $rows = $db->query($sql, $params);
@@ -69,7 +73,7 @@ try {
         "SELECT id, webapp_id, space_id, media_url, LEFT(content, 60) AS head
          FROM posts
          WHERE is_ai_generated = 1 AND DATE(created_at) = CURDATE()
-           AND metadata LIKE '%\"type\":\"daily_recipe\"%'
+           AND " . RECIPE_TYPE_SQL . "
          ORDER BY id DESC"
     );
     foreach ($rows as $r) {
