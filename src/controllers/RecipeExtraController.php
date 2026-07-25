@@ -1,18 +1,19 @@
 <?php
 /**
- * glulando.de — RecipeExtraController v1.1 (25.07.2026)
+ * glulando.de — RecipeExtraController v1.2 (25.07.2026)
+ * v1.2: + Punkte-Kreislauf (Idee 7): fuer die erste abgehakte Mahlzeit des
+ *       Tages gibt es Punkte (Default 5, per webapp_settings
+ *       'mealplan_log_points' anpassbar, 0 = aus). Damit schliesst sich der
+ *       Kreis: kochen -> abhaken -> Punkte -> Wochenplan freischalten.
+ *       Tages-Dedup ueber gamification_points.reference_type='meal_log_day'.
  * v1.1: + Mahlzeiten-Log (Idee 5) und Ernaehrungs-Praeferenzen (Idee 6).
  * v1.0: Kuehlschrank-Treffer.
  *
- * Bewusst eigener Controller, damit MealPlanController klein bleibt.
- *
  *  POST /api/v1/recipes/match      — Kuehlschrank-Treffer
- *        Body: {items:["Zucchini", ...]} -> {matches:[{id,title,have,total,percent,missing[]}]}
  *  GET  /api/v1/recipes/log        — heutige Mahlzeiten + Tagessumme
- *  POST /api/v1/recipes/log        — Mahlzeit an/abhaken
- *        Body: {recipe_id, slot, on:true|false} -> aktualisierte Tagesliste
+ *  POST /api/v1/recipes/log        — Mahlzeit an/abhaken {recipe_id, slot, on}
  *  GET  /api/v1/recipes/prefs      — Ernaehrungsform + Ausschlussliste
- *  POST /api/v1/recipes/prefs      — speichern  Body: {diet, avoid}
+ *  POST /api/v1/recipes/prefs      — speichern {diet, avoid}
  *
  * Das Mahlzeiten-Log liegt in einer EIGENEN Tabelle (meal_log) — das
  * bestehende Tagebuch (diary_entries, Streak-Logik, Widget, Cron) wird
@@ -27,9 +28,12 @@ use Glulando\Services\MealPlanService;
 use Glulando\Services\RecipeMatchService;
 use Glulando\Services\RecipeSpaceHelper;
 use Glulando\Services\FoodPrefsHelper;
+use Glulando\Services\GamificationService;
 
 class RecipeExtraController
 {
+    private const LOG_POINTS_DEFAULT = 5;
+
     private Database $db;
 
     public function __construct() { $this->db = Database::getInstance(); }
@@ -85,6 +89,7 @@ class RecipeExtraController
                  AND slot = ? AND recipe_id = ?",
                 [$uid, $wid, $slot, $rid]
             );
+            // Bereits gutgeschriebene Tagespunkte bleiben bestehen (kein Punkte-Ping-Pong).
             Response::success($this->todayData($wid, $uid), 'Eintrag entfernt');
             return;
         }
@@ -103,7 +108,10 @@ class RecipeExtraController
             Response::error('Konnte nicht gespeichert werden.', 500);
             return;
         }
-        Response::success($this->todayData($wid, $uid), 'Gespeichert');
+
+        $data = $this->todayData($wid, $uid);
+        $data['points_awarded'] = $this->awardDailyLogPoints($wid, $uid);
+        Response::success($data, 'Gespeichert');
     }
 
     /** ═══ Idee 6: Praeferenzen ═══ */
@@ -137,6 +145,42 @@ class RecipeExtraController
     }
 
     /** ═══ Helfer ═══ */
+
+    /** Punkte fuer die erste abgehakte Mahlzeit des Tages. 0 = nichts vergeben. */
+    private function awardDailyLogPoints(int $wid, int $uid): int
+    {
+        try {
+            $pts = self::LOG_POINTS_DEFAULT;
+            $s = $this->db->queryOne(
+                "SELECT setting_value FROM webapp_settings
+                 WHERE webapp_id = ? AND setting_key = 'mealplan_log_points' LIMIT 1",
+                [$wid]
+            );
+            if ($s !== null && $s->setting_value !== null && $s->setting_value !== '') {
+                $pts = max(0, (int)$s->setting_value);
+            }
+            if ($pts < 1) return 0;
+
+            $done = $this->db->queryOne(
+                "SELECT id FROM gamification_points
+                 WHERE webapp_id = ? AND user_id = ? AND reference_type = 'meal_log_day'
+                   AND DATE(created_at) = CURDATE() LIMIT 1",
+                [$wid, $uid]
+            );
+            if ($done) return 0;
+
+            $this->db->insert(
+                "INSERT INTO gamification_points (webapp_id, user_id, points, type, reason, reference_type, reference_id)
+                 VALUES (?,?,?,'earn',?,'meal_log_day',0)",
+                [$wid, $uid, $pts, 'Mahlzeit aus dem Plan abgehakt']
+            );
+            (new GamificationService())->updateLevel($wid, $uid);
+            return $pts;
+        } catch (\Throwable $e) {
+            error_log('[MealLogPoints] ' . $e->getMessage());
+            return 0;
+        }
+    }
 
     private function todayData(int $wid, int $uid): array
     {
