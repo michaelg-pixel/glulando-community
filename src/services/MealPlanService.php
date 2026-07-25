@@ -1,21 +1,23 @@
 <?php
 /**
- * glulando.de — MealPlanService v1.1 (25.07.2026)
- * v1.1: + Einkaufsliste nach Supermarkt-Abteilung sortiert/gruppiert
- *       (ShoppingCategoryHelper, rein deterministisch).
- *       + Meal-Prep-Hinweise: Rezepte, die mehrfach im Plan vorkommen, werden
- *       mit ihren Tagen ausgewiesen ("einmal kochen, zweimal essen").
+ * glulando.de — MealPlanService v1.2 (25.07.2026)
+ * v1.2: + Persoenliche Praeferenzen (FoodPrefsHelper): Rezepte, die nicht zur
+ *       Ernaehrungsform passen oder eine ausgeschlossene Zutat enthalten,
+ *       werden DETERMINISTISCH entfernt, bevor die KI plant. Zusaetzlich
+ *       Hinweistext im Prompt. Bleiben zu wenige Rezepte uebrig, gibt es eine
+ *       klare Meldung statt eines schlechten Plans.
+ * v1.1: + Einkaufsliste nach Supermarkt-Abteilung (ShoppingCategoryHelper)
+ *       + Meal-Prep-Hinweise (mehrfach verwendete Rezepte mit ihren Tagen).
  * v1.0: 7-Tage-Plan aus den gesammelten Rezepten.
  *
- * WICHTIG — kein Halluzinieren: die KI erfindet KEINE Rezepte. Sie bekommt
- * die Liste der real vorhandenen Rezept-Posts (ID, Titel, Mahlzeit, kcal,
- * Makros) und darf ausschliesslich diese IDs auf die Tage verteilen.
- * Titel, Zutaten und Naehrwerte im Plan stammen danach 1:1 aus der DB.
- * Die Einkaufsliste wird deterministisch aus den Zutaten berechnet (kein AI).
+ * WICHTIG — kein Halluzinieren: die KI erfindet KEINE Rezepte. Sie bekommt die
+ * Liste real vorhandener Rezept-Posts (ID, Titel, Mahlzeit, kcal, Makros) und
+ * darf ausschliesslich diese IDs auf die Tage verteilen. Titel, Zutaten und
+ * Naehrwerte stammen danach 1:1 aus der DB, die Einkaufsliste wird
+ * deterministisch berechnet.
  *
- * Datenquelle: posts.metadata (ab DailyRecipePostService v1.4 strukturiert).
- * Aeltere Posts ohne strukturierte Metadaten werden per
- * RecipeSpaceHelper::parse() aus dem Text nachgeparst.
+ * Datenquelle: posts.metadata (ab DailyRecipePostService v1.4 strukturiert);
+ * aeltere Posts werden per RecipeSpaceHelper::parse() nachgeparst.
  */
 
 namespace Glulando\Services;
@@ -75,15 +77,21 @@ class MealPlanService
         return $out;
     }
 
-    /**
-     * Plan erzeugen. Gibt ['ok'=>true,'plan'=>[...]] oder ['ok'=>false,'error'=>..,'code'=>..].
-     */
+    /** Plan erzeugen: ['ok'=>true,'plan'=>[...]] oder ['ok'=>false,'error'=>..,'code'=>..]. */
     public static function generate(int $wid, int $userId, int $portions = 2, ?int $kcalTarget = null, string $source = 'free', int $pointsSpent = 0): array
     {
-        $recipes = self::recipes($wid);
+        $db      = Database::getInstance();
+        $all     = self::recipes($wid);
+        $prefs   = FoodPrefsHelper::load($db, $wid, $userId);
+        $recipes = FoodPrefsHelper::filter($all, $prefs);
+
         if (count($recipes) < self::MIN_RECIPES) {
-            return ['ok' => false, 'code' => 422,
-                    'error' => 'Es sind erst ' . count($recipes) . ' Rezepte gesammelt. Ab ' . self::MIN_RECIPES . ' Rezepten kann die KI einen Wochenplan bauen.'];
+            $msg = count($all) >= self::MIN_RECIPES
+                ? 'Mit deinen Ernährungs-Einstellungen passen nur ' . count($recipes) . ' der ' . count($all)
+                  . ' Rezepte. Lockere die Einstellungen oder warte auf weitere Rezepte.'
+                : 'Es sind erst ' . count($all) . ' Rezepte gesammelt. Ab ' . self::MIN_RECIPES
+                  . ' Rezepten kann die KI einen Wochenplan bauen.';
+            return ['ok' => false, 'code' => 422, 'error' => $msg];
         }
 
         $byId = [];
@@ -104,6 +112,8 @@ class MealPlanService
         $sys .= "\n- 7 Tage (Montag bis Sonntag), pro Tag die Slots: Frühstück, Mittagessen, Abendessen.";
         $sys .= "\n- Passe die Zuordnung zur Mahlzeit an (Frühstücks-Rezepte morgens usw.). Reicht die Auswahl nicht, darfst du Rezepte mehrfach verwenden — aber nie zweimal am selben Tag und möglichst nicht an zwei Tagen hintereinander.";
         if ($kcalTarget) $sys .= "\n- Zieh-Wert: ca. {$kcalTarget} kcal pro Tag. Wähle die Kombination so, dass die Tagessumme möglichst nah dran liegt.";
+        $hint = FoodPrefsHelper::promptHint($prefs);
+        if ($hint !== '') $sys .= "\n- Persönliche Vorgaben des Mitglieds: " . $hint;
         $sys .= "\n\nANTWORTE NUR mit reinem JSON, ohne Markdown, ohne Text davor oder danach:";
         $sys .= "\n{\"titel\":\"kurzer Plantitel\",\"tage\":[{\"tag\":\"Montag\",\"mahlzeiten\":[{\"slot\":\"Frühstück\",\"id\":123}]}],\"tipp\":\"ein kurzer Praxistipp\"}";
 
@@ -129,25 +139,16 @@ class MealPlanService
             $sum = ['kcal' => 0, 'protein' => 0, 'carbs' => 0, 'fat' => 0];
             foreach ((array)($d['mahlzeiten'] ?? []) as $mm) {
                 $rid = (int)($mm['id'] ?? 0);
-                if (!isset($byId[$rid])) continue;              // Halluzination -> raus
+                if (!isset($byId[$rid])) continue;              // Halluzination/gefiltert -> raus
                 $r = $byId[$rid];
                 $slot = (string)($mm['slot'] ?? '');
                 if (!in_array($slot, self::SLOTS, true)) $slot = $r['meal'] ?: 'Mahlzeit';
-                $meals[] = [
-                    'slot'  => $slot,
-                    'id'    => $rid,
-                    'title' => $r['title'],
-                    'kcal'  => $r['kcal'],
-                ];
+                $meals[] = ['slot' => $slot, 'id' => $rid, 'title' => $r['title'], 'kcal' => $r['kcal']];
                 foreach (['kcal','protein','carbs','fat'] as $k) $sum[$k] += (int)$r[$k];
                 $used[$rid] = ($used[$rid] ?? 0) + 1;
             }
             if (!$meals) continue;
-            $days[] = [
-                'day'    => self::DAYS[$i] ?? (string)($d['tag'] ?? ('Tag ' . ($i + 1))),
-                'meals'  => $meals,
-                'totals' => $sum,
-            ];
+            $days[] = ['day' => self::DAYS[$i] ?? (string)($d['tag'] ?? ('Tag ' . ($i + 1))), 'meals' => $meals, 'totals' => $sum];
         }
         if (count($days) < 3) {
             return ['ok' => false, 'code' => 502, 'error' => 'Der Plan war unvollständig. Bitte erneut versuchen.'];
@@ -158,7 +159,6 @@ class MealPlanService
         $title = trim((string)($data['titel'] ?? '')) ?: 'Wochenplan';
         $tipp  = trim((string)($data['tipp'] ?? ''));
 
-        $db = Database::getInstance();
         $planId = $db->insert(
             "INSERT INTO meal_plans (webapp_id, user_id, title, kcal_target, portions, days, shopping, source, points_spent, created_at)
              VALUES (?,?,?,?,?,?,?,?,?,NOW())",
@@ -171,20 +171,12 @@ class MealPlanService
         );
 
         return ['ok' => true, 'plan' => [
-            'id'       => (int)$planId,
-            'title'    => $title,
-            'tipp'     => $tipp,
-            'portions' => $portions,
-            'days'     => $days,
-            'prep'     => $prep,
-            'shopping' => $shopping,
+            'id' => (int)$planId, 'title' => $title, 'tipp' => $tipp, 'portions' => $portions,
+            'days' => $days, 'prep' => $prep, 'shopping' => $shopping,
         ]];
     }
 
-    /**
-     * v1.1: Meal-Prep — Rezepte, die mehrfach im Plan vorkommen, einmal
-     * vorkochen. Liefert Titel + die betroffenen Tage, nach Haeufigkeit sortiert.
-     */
+    /** Meal-Prep: mehrfach verwendete Rezepte mit ihren Tagen. */
     private static function prepHints(array $byId, array $days): array
     {
         $map = [];
@@ -204,10 +196,7 @@ class MealPlanService
         return array_slice($out, 0, 5);
     }
 
-    /**
-     * Kumulierte Einkaufsliste, skaliert auf die Wunschportionen und nach
-     * Supermarkt-Abteilung sortiert (v1.1).
-     */
+    /** Kumulierte Einkaufsliste, skaliert und nach Supermarkt-Abteilung sortiert. */
     private static function shoppingList(array $byId, array $used, int $portions): array
     {
         $agg = [];
@@ -238,7 +227,7 @@ class MealPlanService
         return $out;
     }
 
-    /** JSON aus AI-Antwort holen (auch wenn in ```-Bloecken oder mit Text drumherum). */
+    /** JSON aus AI-Antwort holen (auch in ```-Bloecken oder mit Text drumherum). */
     private static function decodeJson(string $raw): ?array
     {
         $raw = trim(preg_replace('/```(?:json)?/i', '', $raw));
