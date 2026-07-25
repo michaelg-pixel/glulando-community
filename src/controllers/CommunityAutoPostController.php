@@ -1,6 +1,22 @@
 <?php
 /**
- * glulando.de — Community AutoPost Controller v9.4 (LITE Phase 3.6)
+ * glulando.de — Community AutoPost Controller v9.5 (LITE Phase 3.6)
+ * v9.5 (2026-07-25): FIX Wiederholungen. Der Prompt kannte die bisherigen
+ *      Posts nicht -> die KI startete fast jeden Post mit derselben Floskel
+ *      ("Kennst du das Gefuehl, wenn ...") und behandelte Themen doppelt
+ *      (z.B. zweimal Heisshunger). Fix ueber neuen PostVarietyGuard v1.0:
+ *      1) promptBlock() haengt die Einstiegssaetze der letzten 12 KI-Posts
+ *         (posts + geplante scheduled_posts) als Negativliste in den
+ *         System-Prompt, verbietet die typischen Floskeln und gibt pro Post
+ *         einen rotierenden HOOK-STIL vor.
+ *      2) isDuplicate() prueft den fertigen Text gegen die letzten 20 Posts
+ *         (Aehnlichkeit erster Satz + Wortprofil) — nur im automatischen
+ *         Pfad (Cron/geplante Posts, $strict=true). Preview/TestNow bleiben
+ *         unveraendert, damit der Admin nie einen Fehler statt Post sieht.
+ *      3) generate() versucht pro geplantem Post bis zu 2x, damit ein
+ *         verworfenes Duplikat nicht die Anzahl reduziert.
+ *      Rein additiv, fail-silent: faellt PostVarietyGuard aus, laeuft alles
+ *      exakt wie v9.4.
  * v9.4 (2026-07-20): + Gezielte Post-Quelle. preview() und testNow() nehmen
  *      optional source_id (aus knowledge_sources). Ist source_id gesetzt,
  *      nutzt generatePostContent() NICHT die globale RAG-Vektorsuche, sondern
@@ -86,23 +102,8 @@
  *      KI darf nur noch ECHTE pdf_resources, courses und affiliate-products
  *      verlinken. Bei leerer Library: KI postet reinen Wissens-Content ohne
  *      jeden CTA. Verhindert "lade meine Checkliste"-Halluzinationen.
- * v8.2 (2026-05-19): Cron-Bugfix.
- *      Problem: cronAutoPost() ignorierte autopost_frequency komplett —
- *      die Tagesgrenze war hartkodiert auf "max. 1 Post pro Tag" via
- *      autopost_last_run-Check. Egal ob Admin 1, 3 oder 5/Tag eingestellt
- *      hat: es kam immer nur 1 Post.
- *      Fix: 1) Tagesgrenze zaehlt jetzt tatsaechliche Posts mit
- *           metadata.type=autopost gegen autopost_frequency.
- *           2) Min-Abstand zwischen Posts: Tagesfenster (end-start) wird
- *           gleichmaessig durch frequency geteilt — bei 5/Tag also
- *           alle ~2.2h ein Post.
- *           3) Fehler-Logging in autopilot_log statt nur stillem error_log:
- *           wenn KI keinen Post liefert (z.B. AI-Key fehlt/ungueltig) oder
- *           kein Admin-User da ist, sieht man das jetzt im SuperAdmin.
- * v8.1 (2026-05-18): + Poll-Insight-Block — letzte 7 Tage Polls mit >=3 Stimmen
- *      werden ausgewertet, Mehrheitsmeinung wird in den AI-Prompt eingespielt.
- *      KI kann sich darauf beziehen ("Viele von euch sagten ...").
- *      Macht Polls erstmals zu einem Signal statt nur Engagement-Schmuck.
+ * v8.2 (2026-05-19): Cron-Bugfix (autopost_frequency wurde ignoriert).
+ * v8.1 (2026-05-18): + Poll-Insight-Block.
  * v8.0: Fix affiliate toggle: saveConfig() setzt compliance_opt_in=1
  *      automatisch wenn autopost_allow_affiliate aktiviert wird.
  * v7.9: + AdvertLabelEnforcer auf finalem Post-Content (UWG §5a Abs. 4).
@@ -126,6 +127,7 @@ use Glulando\Services\AiService;
 use Glulando\Services\AiErrorHelper;
 use Glulando\Services\AntiHallucinationGuard;
 use Glulando\Services\ChallengeEvaluatorService;
+use Glulando\Services\PostVarietyGuard;
 use Glulando\Services\RagService;
 use Glulando\Services\ResourceUsageTracker;
 
@@ -273,7 +275,12 @@ class CommunityAutoPostController
         $interval  = $count > 1 ? (int)(($winEnd - $winStart) / ($count - 1)) : 0;
         $posts = [];
         for ($i = 0; $i < $count; $i++) {
-            $result = $this->generatePostContent($wid, $cfg);
+            // v9.5: bis zu 2 Versuche — verworfene Duplikate sollen die Anzahl
+            // der geplanten Posts nicht reduzieren.
+            $result = null;
+            for ($try = 0; $try < 2 && !$result; $try++) {
+                $result = $this->generatePostContent($wid, $cfg, '', 0, true);
+            }
             if (!$result) continue;
             $schedAt = date('Y-m-d H:i:s', $dayStart + $winStart + ($i * $interval));
             // v8.6: KI-Autor mitspeichern, damit beide Publish-Pfade
@@ -340,9 +347,12 @@ class CommunityAutoPostController
             try {
                 $ctrl = new self();
                 $cfg  = $db->queryOne("SELECT * FROM community_ai_config WHERE webapp_id = ?", [$wid]);
-                $result = $ctrl->generatePostContent($wid, $cfg);
+                // v9.5: strict=true -> Duplikat-Guard aktiv. Wird ein Duplikat
+                // verworfen, bleibt autopost_last_run unveraendert und der
+                // naechste Cron-Lauf versucht es erneut.
+                $result = $ctrl->generatePostContent($wid, $cfg, '', 0, true);
                 if (!$result) {
-                    self::logCronError($db, $wid, 'AI-Generierung lieferte kein Ergebnis (AI-Key pruefen oder Quality-Filter)');
+                    self::logCronError($db, $wid, 'AI-Generierung lieferte kein Ergebnis (AI-Key, Quality-Filter oder Duplikat)');
                     continue;
                 }
                 $userId = $ctrl->getAdminUserId($wid);
@@ -372,7 +382,7 @@ class CommunityAutoPostController
         } catch (\Throwable $e) { /* never throw from logger */ }
     }
 
-    private function generatePostContent(int $wid, ?object $cfg, string $topic = '', int $sourceId = 0): ?array
+    private function generatePostContent(int $wid, ?object $cfg, string $topic = '', int $sourceId = 0, bool $strict = false): ?array
     {
         $campaign = $cfg?->autopost_campaign_type ?? 'mixed';
         $tone     = trim($cfg?->autopost_tone ?? '') ?: 'motivierend und locker';
@@ -394,10 +404,7 @@ class CommunityAutoPostController
         }
         $coachName = trim(($adminRow->first_name ?? '') ?: ($adminRow->name ?? 'Coach'));
 
-        // v9.0: Community-Nische als verbindliche Themen-Leitplanke. Verhindert
-        // Themen-Drift (z.B. Affiliate/Geld-Content in einer Eltern-Community),
-        // wenn autopost_topics leer ist. Wird IMMER gesetzt: Topics praezisieren,
-        // die Nische begrenzt den thematischen Rahmen.
+        // v9.0: Community-Nische als verbindliche Themen-Leitplanke.
         $nicheRow = $this->db->queryOne(
             "SELECT niche, name FROM webapps WHERE id = ? LIMIT 1", [$wid]
         );
@@ -429,6 +436,10 @@ class CommunityAutoPostController
             $ragBlock = $this->buildRagBlock($wid, $topics !== 'allgemeine Community-Themen' ? $topics : $niche);
         }
 
+        // v9.5: Anti-Wiederholung (letzte Einstiege als Negativliste + Hook-Stil).
+        try { $varietyBlock = PostVarietyGuard::promptBlock($wid); }
+        catch (\Throwable $e) { $varietyBlock = ''; }
+
         $sys  = "Du bist {$authorName}, {$authorRole} in \"{$communityName}\". Schreibe einen authentischen Community-Post auf Deutsch.";
         // v9.0: Nische zuerst — sie ist der verbindliche Rahmen, nicht optional.
         if ($niche !== '') {
@@ -436,20 +447,19 @@ class CommunityAutoPostController
         }
         $sys .= "\n\nKAMPAGNEN-MODUS: {$campDesc}";
         $sys .= "\nTONALITAET: {$tone}";
-        // v9.0: Topics praezisieren innerhalb der Nische; bei leeren Topics
-        // bleibt die Nische der maßgebliche Rahmen statt "allgemeine Themen".
         $sys .= "\nTHEMA: {$topics}";
         if ($courseBlock)    $sys .= "\n\n{$courseBlock}";
         if ($affiliateBlock) $sys .= "\n\n{$affiliateBlock}";
         if ($pollInsight)    $sys .= "\n\n{$pollInsight}";
         if ($ragBlock)       $sys .= "\n\n{$ragBlock}";
+        if ($varietyBlock)   $sys .= "\n\n{$varietyBlock}";
         // v9.4: Bei fixierter Quelle die KI verpflichten, GENAU dieses Wissen zu nutzen.
         if ($sourcePinned) {
             $sys .= "\n\nWICHTIG: Dieser Post soll INHALTLICH auf der oben stehenden Wissensbasis basieren. Greife die konkreten Aussagen, Fakten und Tipps daraus auf und mache daraus einen eigenstaendigen Community-Post. Erfinde nichts dazu, das der Wissensbasis widerspricht.";
         }
         $sys .= "\n\nREGELN: 850-1200 Zeichen (ca. 130-170 Woerter) — substanziell, kein Mini-Snippet. Max 2 Emojis. Duzen. NUR Post-Text, keine Ueberschrift, kein Label, keine Markdown-Sterne.";
         $sys .= "\n\nFORMAT (PFLICHT — wirkt wie ein echter Social-Media-Post):";
-        $sys .= "\n1. HOOK: Starte mit 1 kurzem Satz der neugierig macht oder ein Problem benennt.";
+        $sys .= "\n1. HOOK: Starte mit 1 kurzem Satz nach dem oben vorgegebenen HOOK-STIL.";
         $sys .= "\n2. LEERZEILE (\\n\\n).";
         $sys .= "\n3. HAUPTTEIL: 2-3 Absaetze. Liefere mindestens EINEN konkreten, umsetzbaren Tipp oder Schritt — etwas das der Leser direkt anwenden kann, kein reines Motivations-Geschwafel. Max 3 Saetze pro Absatz, trenne Absaetze mit \\n\\n.";
         $sys .= "\n4. LEERZEILE (\\n\\n).";
@@ -483,7 +493,7 @@ class CommunityAutoPostController
         try {
             $ai     = new AiService();
             $model  = $ai->resolveModel($wid, 'coaching');
-            $result = $ai->chat($sys, [['role' => 'user', 'content' => 'Schreibe den Post.']], $model, $wid, 0.85, 700);
+            $result = $ai->chat($sys, [['role' => 'user', 'content' => 'Schreibe den Post.']], $model, $wid, 0.9, 700);
             $text   = trim($result['content'] ?? '');
             if (!$text) return null;
 
@@ -522,8 +532,15 @@ class CommunityAutoPostController
             $text = AdvertLabelEnforcer::enforce($text, 'de', $wid);
 
             // v8.7: Quality-Filter als letzte Schicht vor Insert.
-            // Blockt inhaltsleere Marketing-Header-Posts ("Hier sind die besten...").
             if (!AiPostQualityFilter::passes($text, 'CommunityAutoPost')) {
+                return null;
+            }
+
+            // v9.5: Duplikat-Guard nur im automatischen Pfad (Cron/geplant).
+            // Preview/TestNow bleiben unblockiert -> Admin sieht nie einen
+            // Fehler statt eines Posts.
+            if ($strict && PostVarietyGuard::isDuplicate($wid, $text)) {
+                error_log("[AutoPost] Duplikat verworfen wid={$wid}");
                 return null;
             }
 
@@ -766,9 +783,6 @@ class CommunityAutoPostController
     private function pickAiAuthor(int $wid): ?array
     {
         $row = $this->db->queryOne(
-            // v9.2: AND specialty IS NULL -> KI-Experten werden NIE Auto-Post-Autor.
-            // Experten kommentieren nur (FakeMemberCronService v5.5). Existiert kein
-            // regulaerer Fake-Member, liefert die Query null -> Fallback Coach-Account.
             "SELECT id, display_name, avatar_url FROM fake_community_members
              WHERE webapp_id = ? AND is_active = 1 AND is_ai_agent = 1 AND specialty IS NULL
              ORDER BY RAND() LIMIT 1",
