@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando — Member Spaces Ext Routes v1.3
+ * glulando — Member Spaces Ext Routes v1.4
+ * v1.4 25.07.2026: + POST /recipes/match (RecipeExtraController) — Kuehlschrank-
+ *   Treffer gegen die gesammelten Rezepte, deterministisch, ohne AI-Call.
  * v1.3 25.07.2026: + POST /mealplan/settings (SuperAdmin-only, Rollencheck im
  *   Controller). Steht ebenfalls VOR der Wildcard /mealplan/{id}.
  * v1.2 25.07.2026: + Ernaehrungsplan-Routen (/mealplan/*). Sie liegen bewusst
@@ -22,6 +24,7 @@
 use Glulando\Controllers\SpacesController;
 use Glulando\Controllers\SpaceCheckoutController;
 use Glulando\Controllers\MealPlanController;
+use Glulando\Controllers\RecipeExtraController;
 use Glulando\Middleware\AuthMiddleware;
 
 return function ($router) {
@@ -40,5 +43,8 @@ return function ($router) {
         $r->post('/mealplan/settings', [MealPlanController::class, 'saveSettings']);
         $r->post('/mealplan/generate', [MealPlanController::class, 'generate']);
         $r->get('/mealplan/{id}', [MealPlanController::class, 'show']);
+
+        // v1.4: Kuehlschrank-Treffer
+        $r->post('/recipes/match', [RecipeExtraController::class, 'match']);
     }, [new AuthMiddleware()]);
 };
