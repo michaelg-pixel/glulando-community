@@ -1,5 +1,10 @@
 /**
- * member-tool-space-theme-patch.js v1.2
+ * member-tool-space-theme-patch.js v1.3
+ * v1.3: Tool-Overlay Close-Button. Die Kopfleiste (nur X, volle Breite) fraß
+ *       auf dem Handy ~46px Höhe und wirkte losgelöst. Jetzt: Leiste liegt
+ *       absolut über dem iframe (transparent), der X sitzt als runder
+ *       Floating-Button oben rechts — sichtbar auf hellen wie dunklen
+ *       Tool-Seiten, mit Safe-Area-Abstand. Reines CSS, keine Logik-Änderung.
  * v1.2: FIX Layout-Bug. Die Icon-Regeln zielten auf `.wast-card>div:first-child`
  *       — das ist aber die KOPFZEILE (Icon + Badge, display:flex). Sie wurde
  *       dadurch auf 46px gequetscht, der Preis-/Punkte-Badge brach um und lief
@@ -67,11 +72,31 @@ st.textContent =
   '#wast-overlay>div,#gl-tpw-frame>div{border-radius:20px!important;' +
     'box-shadow:0 24px 70px rgba(0,0,0,.35)!important;}' +
 
+  /* ══ v1.3: Floating Close-Icon oben rechts ═════════ */
+  '#wast-overlay>div{position:relative!important;}' +
+  /* Kopfleiste aus dem Flow nehmen -> iframe nutzt volle Hoehe */
+  '#wast-overlay>div>div:first-child{' +
+    'position:absolute!important;top:0;right:0;left:auto;width:auto!important;' +
+    'padding:8px!important;padding-top:calc(8px + env(safe-area-inset-top,0px))!important;' +
+    'background:transparent!important;border-bottom:none!important;z-index:6;' +
+  '}' +
+  '#wast-overlay #wast-close{' +
+    'width:36px;height:36px;display:flex;align-items:center;justify-content:center;' +
+    'border-radius:50%!important;background:rgba(17,24,39,.55)!important;' +
+    'color:#fff!important;font-size:1.05rem!important;padding:0!important;' +
+    'border:1px solid rgba(255,255,255,.22)!important;' +
+    'box-shadow:0 2px 10px rgba(0,0,0,.3);backdrop-filter:blur(4px);' +
+    'transition:background .15s,transform .15s;' +
+  '}' +
+  '#wast-overlay #wast-close:hover{background:rgba(17,24,39,.8)!important;}' +
+  '#wast-overlay #wast-close:active{transform:scale(.92);}' +
+
   /* Mobile */
   '@media(max-width:480px){' +
     '#wast-grid{grid-template-columns:repeat(2,1fr)!important;gap:10px!important;}' +
     '.wast-card{padding:13px!important;min-height:120px!important;}' +
     '.wast-card>div:first-child>div:first-child{width:40px!important;height:40px!important;font-size:20px!important;}' +
+    '#wast-overlay #wast-close{width:40px;height:40px;font-size:1.15rem!important;}' +
   '}' +
 
   /* ══ DARK MODE (body.dark) ═════════════════════════ */
@@ -117,8 +142,7 @@ st.textContent =
   'body.dark #wast-overlay>div,body.dark #gl-tpw-frame>div{' +
     'background:var(--wad-panel,#111b21)!important;}' +
   'body.dark #wast-overlay>div>div:first-child{' +
-    'border-bottom-color:var(--wad-bdr,#2a3942)!important;}' +
-  'body.dark #wast-close{color:var(--wad-text,#e9edef)!important;}';
+    'border-bottom-color:transparent!important;background:transparent!important;}';
 document.head.appendChild(st);
 
 })();
