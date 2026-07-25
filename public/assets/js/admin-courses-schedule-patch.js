@@ -1,26 +1,27 @@
 /**
- * admin-courses-schedule-patch.js v1.1  (25.07.2026)
+ * admin-courses-schedule-patch.js v1.2  (25.07.2026)
  *
- * Zeitgesteuertes Veroeffentlichen von Kursen auf /admin/courses.
- * Fuegt jeder Kurs-Karte einen 🕒-Button hinzu. Im Bottom-Sheet setzt der
- * Admin ein Datum + Uhrzeit — der Kurs bleibt bis dahin Entwurf und geht
- * dann automatisch live (Cron, minutely).
+ * Zeitgesteuertes Veroeffentlichen von KURSEN und BUNDLES auf /admin/courses.
+ * Fuegt jeder Karte einen 🕒-Button hinzu. Im Bottom-Sheet setzt der Admin
+ * Datum + Uhrzeit — Kurs/Bundle bleibt bis dahin Entwurf und geht dann
+ * automatisch live (Cron, minutely).
  *
  * Backend: GET  /admin/courses/schedule
- *          POST /admin/courses/{id}/schedule  {publish_at: "..."|null}
+ *          POST /admin/courses/{id}/schedule          {publish_at|null}
+ *          POST /admin/courses/bundles/{id}/schedule  {publish_at|null}
  *
  * Rein additiv (kein Eingriff in admin-courses.js). Mobil-optimiert:
  * Bottom-Sheet, grosse Tap-Targets, Schnellwahl-Chips.
  *
+ * v1.2: + Bundle-Support (.b-edit / .b-del als Anker).
  * v1.1: MutationObserver haengt sich NIE an document.body mit subtree
- *       (CPU-Freeze-Risiko). Stattdessen Retry, bis #page-content bzw.
- *       #c-list existiert.
+ *       (CPU-Freeze-Risiko). Stattdessen Retry, bis #page-content existiert.
  */
 (function () {
     'use strict';
 
     var FLAG = 'data-glsched';
-    var schedules = {};   // id -> "YYYY-MM-DD HH:MM:SS"
+    var schedules = { course: {}, bundle: {} };   // kind -> id -> "YYYY-MM-DD HH:MM:SS"
     var loaded = false;
 
     function esc(s) {
@@ -71,9 +72,12 @@
     function loadSchedules() {
         if (typeof API === 'undefined' || !API.get) return;
         API.get('/admin/courses/schedule').then(function (res) {
-            schedules = {};
+            schedules = { course: {}, bundle: {} };
             ((res && res.schedules) || []).forEach(function (s) {
-                schedules[String(s.id)] = s.publish_at;
+                schedules.course[String(s.id)] = s.publish_at;
+            });
+            ((res && res.bundle_schedules) || []).forEach(function (s) {
+                schedules.bundle[String(s.id)] = s.publish_at;
             });
             loaded = true;
             paintButtons();
@@ -82,41 +86,49 @@
 
     /* --- Buttons ------------------------------------------------------- */
 
-    function injectButtons() {
-        var list = document.getElementById('c-list');
-        if (!list) return;
-        list.querySelectorAll('.c-edit').forEach(function (editBtn) {
+    function makeBtn(kind, id) {
+        var btn = document.createElement('button');
+        btn.className = 'btn btn-ghost gls-btn';
+        btn.type = 'button';
+        btn.dataset.id = String(id);
+        btn.dataset.kind = kind;
+        btn.title = 'Zeitgesteuert veröffentlichen';
+        btn.style.cssText = 'padding:6px 8px;font-size:12px;white-space:nowrap';
+        btn.textContent = '🕒';
+        btn.addEventListener('click', function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            openModal(kind, String(id));
+        });
+        return btn;
+    }
+
+    function injectFor(editSel, delSel, kind) {
+        document.querySelectorAll(editSel).forEach(function (editBtn) {
             var actions = editBtn.parentElement;
             if (!actions || actions.hasAttribute(FLAG)) return;
             var id = editBtn.dataset.id;
             if (!id) return;
             actions.setAttribute(FLAG, '1');
 
-            var btn = document.createElement('button');
-            btn.className = 'btn btn-ghost gls-btn';
-            btn.type = 'button';
-            btn.dataset.id = id;
-            btn.title = 'Zeitgesteuert veröffentlichen';
-            btn.style.cssText = 'padding:6px 8px;font-size:12px;white-space:nowrap';
-            btn.textContent = '🕒';
-
-            var delBtn = actions.querySelector('.c-del');
+            var btn = makeBtn(kind, id);
+            var delBtn = actions.querySelector(delSel);
             if (delBtn) actions.insertBefore(btn, delBtn);
             else actions.appendChild(btn);
-
-            btn.addEventListener('click', function (e) {
-                e.preventDefault();
-                e.stopPropagation();
-                openModal(id);
-            });
         });
+    }
+
+    function injectButtons() {
+        injectFor('.c-edit[data-id]', '.c-del[data-id]', 'course');
+        injectFor('.b-edit[data-id]', '.b-del[data-id]', 'bundle');
         paintButtons();
     }
 
     /** Button-Label je nach Planungsstatus aktualisieren */
     function paintButtons() {
         document.querySelectorAll('.gls-btn').forEach(function (btn) {
-            var at = schedules[String(btn.dataset.id)];
+            var kind = btn.dataset.kind || 'course';
+            var at = (schedules[kind] || {})[String(btn.dataset.id)];
             if (at) {
                 btn.textContent = '🕒 ' + shortLabel(at);
                 btn.style.background = 'rgba(245,158,11,.14)';
@@ -157,8 +169,10 @@
         return toInput(d);
     }
 
-    function openModal(courseId) {
-        var current = schedules[String(courseId)] || '';
+    function openModal(kind, id) {
+        var isBundle = kind === 'bundle';
+        var label = isBundle ? 'Bundle' : 'Kurs';
+        var current = (schedules[kind] || {})[String(id)] || '';
         var curDate = parseServer(current);
         var now = new Date();
         now.setMinutes(now.getMinutes() + 5);
@@ -173,11 +187,14 @@
                 + 'background:transparent;font-size:13px;cursor:pointer">' + esc(c.l) + '</button>';
         }).join('');
 
+        var note = isBundle
+            ? 'Das Bundle bleibt bis zum Termin ein <strong>Entwurf</strong> und wird dann automatisch live geschaltet.'
+            : 'Der Kurs bleibt bis zum Termin ein <strong>Entwurf</strong> und geht dann automatisch live. '
+              + 'Deine Mitglieder bekommen zum Start die „Neuer Kurs“-Benachrichtigung.';
+
         var m = makeModal(
-            '<h3 style="margin:0 0 4px">🕒 Zeitgesteuert veröffentlichen</h3>' +
-            '<p style="color:var(--text-muted,#64748b);font-size:13px;margin:0 0 16px">' +
-            'Der Kurs bleibt bis zum Termin ein <strong>Entwurf</strong> und geht dann automatisch live. ' +
-            'Deine Mitglieder bekommen zum Start die „Neuer Kurs“-Benachrichtigung.</p>' +
+            '<h3 style="margin:0 0 4px">🕒 ' + label + ' zeitgesteuert veröffentlichen</h3>' +
+            '<p style="color:var(--text-muted,#64748b);font-size:13px;margin:0 0 16px">' + note + '</p>' +
             (current
                 ? '<div style="background:rgba(245,158,11,.12);color:#b45309;border-radius:10px;padding:10px 12px;font-size:13px;margin-bottom:14px">'
                     + 'Aktuell geplant für <strong>' + esc(longLabel(current)) + '</strong></div>'
@@ -215,26 +232,31 @@
             }
             var b = m.querySelector('.gls-save');
             b.disabled = true; b.textContent = '⏳ Speichere…';
-            save(courseId, v, m, b, 'Planen');
+            save(kind, id, v, m, b, 'Planen');
         };
 
         var clr = m.querySelector('.gls-clear');
         if (clr) {
             clr.onclick = function () {
                 clr.disabled = true; clr.textContent = '⏳ Entferne…';
-                save(courseId, null, m, clr, 'Planung entfernen');
+                save(kind, id, null, m, clr, 'Planung entfernen');
             };
         }
     }
 
-    function save(courseId, value, modal, btn, btnLabel) {
-        API.post('/admin/courses/' + courseId + '/schedule', { publish_at: value })
+    function save(kind, id, value, modal, btn, btnLabel) {
+        var path = kind === 'bundle'
+            ? '/admin/courses/bundles/' + id + '/schedule'
+            : '/admin/courses/' + id + '/schedule';
+
+        API.post(path, { publish_at: value })
             .then(function (r) {
+                if (!schedules[kind]) schedules[kind] = {};
                 if (value) {
-                    schedules[String(courseId)] = (r && r.publish_at) || value;
+                    schedules[kind][String(id)] = (r && r.publish_at) || value;
                     Toast.success('Veröffentlichung geplant');
                 } else {
-                    delete schedules[String(courseId)];
+                    delete schedules[kind][String(id)];
                     Toast.success('Planung entfernt');
                 }
                 paintButtons();
