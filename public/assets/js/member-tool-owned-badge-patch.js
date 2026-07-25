@@ -1,6 +1,7 @@
 /**
- * member-tool-owned-badge-patch.js v1.0
- * Markiert im Tool-Grid (#wast-grid) alle Tools, die der Member bereits
+ * member-tool-owned-badge-patch.js v1.1
+ * v1.1: markCards() entfernt Klasse wieder, wenn ein Tool nicht (mehr) besitzt.
+ * v1.0: Markiert im Tool-Grid (#wast-grid) alle Tools, die der Member bereits
  * freigeschaltet/gekauft hat (GET /tools/my-access -> tool_ids):
  *   - gruener Badge "Freigeschaltet" statt Preis-/Punkte-Badge
  *   - gruener Rahmen + Akzentleiste auf der Karte
@@ -14,7 +15,7 @@
 'use strict';
 
 var STYLE_ID = 'gl-tool-owned-css';
-var owned = null;        // Set<number> | null (noch nicht geladen)
+var owned = null;        // Map<id,true> | null (noch nicht geladen)
 var loading = false;
 var dirty = false;       // nach Klick/Kauf neu laden
 var lastLoad = 0;
@@ -70,7 +71,11 @@ function markCards() {
     var card = cards[i];
     var id = card.dataset.id;
     if (!id) continue;
-    if (!owned[String(id)]) { card.dataset.glOwned = '0'; continue; }
+    if (!owned[String(id)]) {
+      card.dataset.glOwned = '0';
+      card.classList.remove('gl-tool-owned');
+      continue;
+    }
     card.dataset.glOwned = '1';
     card.classList.add('gl-tool-owned');
     var head = card.firstElementChild;
