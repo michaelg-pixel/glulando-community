@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando — Member Spaces Ext Routes v1.1
+ * glulando — Member Spaces Ext Routes v1.2
+ * v1.2 25.07.2026: + Ernaehrungsplan-Routen (/mealplan/*). Sie liegen bewusst
+ *   hier statt in einer eigenen Datei, weil dieser Loader bereits sicher in
+ *   api.php eingebunden ist — api.php wird dafuer nicht angefasst.
+ *   WICHTIG: statische Routen (/mealplan/config, /mealplan/my) stehen VOR
+ *   der Wildcard /mealplan/{id} (Projektregel Routen-Reihenfolge).
  * v1.1 04.06.2026: + GET/POST /spaces/{id}/posts + POST /spaces/{id}/quality-check.
  *   Diese Routen lebten bisher nur in routes-member-spaces.php, die NICHT im
  *   api.php-Loader eingebunden ist. Der Mobile-WA-Space-Feed (Basis-Renderer in
@@ -14,6 +19,7 @@
 
 use Glulando\Controllers\SpacesController;
 use Glulando\Controllers\SpaceCheckoutController;
+use Glulando\Controllers\MealPlanController;
 use Glulando\Middleware\AuthMiddleware;
 
 return function ($router) {
@@ -25,5 +31,11 @@ return function ($router) {
         $r->get('/spaces/{id}/posts', [SpacesController::class, 'memberFeed']);
         $r->post('/spaces/{id}/posts', [SpacesController::class, 'createSpacePost']);
         $r->post('/spaces/{id}/quality-check', [SpacesController::class, 'qualityPreCheck']);
+
+        // v1.2: Ernaehrungsplan (statische Routen zuerst!)
+        $r->get('/mealplan/config', [MealPlanController::class, 'config']);
+        $r->get('/mealplan/my', [MealPlanController::class, 'my']);
+        $r->post('/mealplan/generate', [MealPlanController::class, 'generate']);
+        $r->get('/mealplan/{id}', [MealPlanController::class, 'show']);
     }, [new AuthMiddleware()]);
 };
