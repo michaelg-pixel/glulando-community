@@ -1,21 +1,20 @@
 <?php
 /**
- * glulando.de — MealPlan Push Runner v1.0 (25.07.2026)
+ * glulando.de — MealPlan Push Runner v1.1 (25.07.2026)
+ * v1.1: BUGFIX JSON-Spalte — posts.metadata ist vom Typ JSON, das LIKE-Muster
+ *      hat nie gematcht. Jetzt JSON_UNQUOTE(JSON_EXTRACT(metadata,'$.type')).
+ * v1.0: zwei Push-Trigger rund um den Wochenplan.
  *
- * Idee 3/7 (Rezepte & Ernaehrungsplaene): zwei Push-Trigger rund um den
- * Wochenplan. Wird stuendlich aus daily-recipe-runner.php aufgerufen, feuert
- * aber nur in engen Zeitfenstern und maximal 1x pro Tag und Nutzer:
+ * Wird stuendlich aus daily-recipe-runner.php aufgerufen, feuert aber nur in
+ * engen Zeitfenstern und maximal 1x pro Tag und Nutzer:
  *
  *  1) SONNTAG 18:00-18:59 — "Plane deine Woche": nur an Mitglieder, die sich
  *     nachweislich fuer Rezepte interessieren (schon mal einen Plan erstellt
- *     ODER in den letzten 30 Tagen ein Tagesrezept geliked). Bewusst kein
- *     Rundumschlag an alle Mitglieder.
+ *     ODER in den letzten 30 Tagen ein Tagesrezept geliked).
  *  2) TAEGLICH 09:00-09:59 — "Heute im Plan": an Nutzer mit einem Plan aus
  *     den letzten 7 Tagen, mit den Mahlzeiten des heutigen Wochentags.
  *
  * Idempotenz ueber mealplan_push_sent (unique user+webapp+datum+art).
- * Fail-silent pro Nutzer; PushService liefert still nichts, wenn kein
- * Push-Abo existiert.
  */
 
 use Glulando\Core\Database;
@@ -74,7 +73,7 @@ function mealPlanWeeklyPush(Database $db, $push): int
             SELECT p.webapp_id, l.user_id
             FROM likes l
             JOIN posts p ON p.id = l.post_id
-            WHERE p.metadata LIKE '%\"type\":\"daily_recipe\"%'
+            WHERE JSON_UNQUOTE(JSON_EXTRACT(p.metadata, '$.type')) = 'daily_recipe'
               AND l.created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)
          ) x
          JOIN webapps w ON w.id = x.webapp_id AND w.status = 'active'
