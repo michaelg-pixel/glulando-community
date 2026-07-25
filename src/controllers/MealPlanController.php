@@ -1,14 +1,14 @@
 <?php
 /**
- * glulando.de — MealPlanController v1.1 (25.07.2026)
+ * glulando.de — MealPlanController v1.2 (25.07.2026)
+ * v1.2: show() liefert jetzt auch die Meal-Prep-Hinweise (prep) mit — noetig
+ *       fuer die "Meine Pläne"-Auswahl und den PDF-Export
+ *       (member-mealplan-pdf.js). Reine Ergaenzung, kein Verhalten geaendert.
  * v1.1: + SuperAdmin-Einstellungen direkt im Wochenplan-Sheet.
  *       config() liefert zusaetzlich is_superadmin; POST /mealplan/settings
  *       schreibt Modus + Punktepreis nach webapp_settings. Bewusst NUR fuer
- *       role='superadmin' — Tenant-Admins bekommen die Felder nicht zu sehen
- *       und koennen sie auch per Direktaufruf nicht setzen (403).
+ *       role='superadmin' (403 fuer alle anderen).
  * v1.0: Config / Generate / Liste / Detail.
- *
- * Phase 2 Tagesrezept: 7-Tage-Ernaehrungsplan aus den gesammelten Rezepten.
  *
  *  GET  /api/v1/mealplan/config    — Zugangsmodus, Punktepreis, Guthaben, Rezeptanzahl
  *  POST /api/v1/mealplan/settings  — (SuperAdmin) Modus + Punktepreis speichern
@@ -19,9 +19,7 @@
  * Zugangsmodell (webapp_settings):
  *   mealplan_access       = 'free' | 'points'   (Default: free)
  *   mealplan_points_cost  = int                 (Default: 100, nur bei 'points')
- * Bezahl-Monetarisierung laeuft ueber den bestehenden Space-Paywall:
- * steht der Space "Rezepte" auf paid/credits, sehen nur zahlende Mitglieder
- * die Rezepte und damit auch den Wochenplan-Button.
+ * Bezahl-Monetarisierung laeuft ueber den bestehenden Space-Paywall.
  *
  * Punktabzug identisch zu SpacePaymentService::unlockByPoints
  * (gamification_points, type='spend' + GamificationService::updateLevel).
@@ -169,6 +167,7 @@ class MealPlanController
             'tipp'       => $days['tipp'] ?? '',
             'portions'   => (int)$row->portions,
             'days'       => $days['days'] ?? [],
+            'prep'       => $days['prep'] ?? [],
             'shopping'   => json_decode((string)$row->shopping, true) ?: [],
             'created_at' => $row->created_at,
         ]]);
