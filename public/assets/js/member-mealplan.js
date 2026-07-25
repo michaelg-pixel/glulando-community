@@ -1,11 +1,10 @@
 /**
- * member-mealplan.js v1.2 (25.07.2026)
- * v1.2: + Einkaufsliste nach Supermarkt-Abteilung gruppiert (Feld cat vom
- *       Backend, Reihenfolge = Laufrichtung im Laden).
- *       + Meal-Prep-Box: Rezepte, die mehrfach im Plan vorkommen, mit ihren
- *       Tagen ("einmal kochen, mehrfach essen"). Beides auch im Teilen-Text.
- * v1.1: + SuperAdmin-Box im Sheet (nur wenn /mealplan/config is_superadmin=true):
- *       Modus kostenlos/Punkte + Punktepreis speichern (POST /mealplan/settings).
+ * member-mealplan.js v1.3 (25.07.2026)
+ * v1.3: Mahlzeiten-Zeilen tragen jetzt data-rid + data-slot. Damit kann
+ *       member-mealplan-extras.js den "gegessen"-Haken additiv anhaengen,
+ *       ohne dass diese Datei weiter waechst.
+ * v1.2: + Einkaufsliste nach Supermarkt-Abteilung gruppiert, + Meal-Prep-Box.
+ * v1.1: + SuperAdmin-Box im Sheet (Modus kostenlos/Punkte + Punktepreis).
  * v1.0: Phase 2 Tagesrezept — KI-Wochenplan aus den gesammelten Rezepten.
  * Haengt sich additiv an das Rezept-Widget (.gl-recipe-box) und oeffnet ein
  * Overlay: Portionen + kcal-Ziel waehlen -> POST /mealplan/generate ->
@@ -36,7 +35,7 @@ css.textContent =
  '.gl-mp-go:disabled{opacity:.5}'+
  '.gl-mp-day{border:1px solid #d1fae5;background:#f0fdf4;border-radius:12px;padding:10px;margin-top:8px}'+
  '.gl-mp-day h4{margin:0 0 6px;font-size:14px;font-weight:800;color:#065f46}'+
- '.gl-mp-meal{display:flex;justify-content:space-between;gap:8px;font-size:13px;padding:4px 0;border-bottom:1px solid #dcfce7}'+
+ '.gl-mp-meal{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13px;padding:4px 0;border-bottom:1px solid #dcfce7}'+
  '.gl-mp-meal:last-child{border-bottom:none}'+
  '.gl-mp-slot{color:#059669;font-weight:700;flex:0 0 90px}'+
  '.gl-mp-sum{margin-top:6px;font-size:11px;color:#047857;font-weight:700}'+
@@ -107,7 +106,8 @@ function renderPlan(plan){
     (plan.days || []).forEach(function(d){
         h += '<div class="gl-mp-day"><h4>' + esc(d.day) + '</h4>';
         (d.meals || []).forEach(function(m){
-            h += '<div class="gl-mp-meal"><span class="gl-mp-slot">' + esc(m.slot) + '</span><span>' + esc(m.title) + '</span></div>';
+            h += '<div class="gl-mp-meal" data-rid="' + (parseInt(m.id, 10) || 0) + '" data-slot="' + esc(m.slot) + '">'+
+                 '<span class="gl-mp-slot">' + esc(m.slot) + '</span><span>' + esc(m.title) + '</span></div>';
         });
         if (d.totals && d.totals.kcal) {
             h += '<div class="gl-mp-sum">ca. ' + d.totals.kcal + ' kcal · ' + d.totals.protein + ' g Eiweiß · '
@@ -276,5 +276,5 @@ setTimeout(scan, 1500);
 setTimeout(scan, 3000);
 setInterval(scan, 4000);
 
-console.log('[gl-mealplan] v1.2 ready');
+console.log('[gl-mealplan] v1.3 ready');
 })();
