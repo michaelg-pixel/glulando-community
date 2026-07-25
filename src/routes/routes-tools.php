@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando — Tool Generator Routes v1.7
+ * glulando — Tool Generator Routes v1.8
+ * v1.8: + PUT /admin/tools/generated/{id}/ai-mode (ToolAiModeController) —
+ *       schaltet ein Bestands-Tool auf tool_type='ki_powered' um. Ohne diesen
+ *       Schalter blieb jedes Tool 'static' und das Regenerieren konnte den
+ *       Live-KI-Block nie einbauen.
  * v1.7: + Member POST /api/v1/tools/{id}/redeem-points (ToolSalesController::
  *       redeemWithPoints) — Tool mit Gamification-Punkten freischalten.
  *       Static /my-access bleibt vor den {id}-Wildcards.
@@ -22,6 +26,7 @@
 use Glulando\Controllers\ToolGeneratorController;
 use Glulando\Controllers\ToolSalesController;
 use Glulando\Controllers\ToolAiController;
+use Glulando\Controllers\ToolAiModeController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -43,6 +48,7 @@ return function ($router) {
         $r->put('/tools/generated/{id}/link-course', [ToolGeneratorController::class, 'linkCourse']);
         $r->put('/tools/generated/{id}/link-space', [ToolGeneratorController::class, 'linkSpace']);
         $r->put('/tools/generated/{id}/pricing', [ToolSalesController::class, 'setPricing']);
+        $r->put('/tools/generated/{id}/ai-mode', [ToolAiModeController::class, 'setMode']); // v1.8
         $r->delete('/tools/generated/{id}', [ToolGeneratorController::class, 'delete']);
     }, [new AuthMiddleware(), RoleMiddleware::admin()]);
 
