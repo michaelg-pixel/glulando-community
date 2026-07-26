@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Community AutoPost Controller v7.2
+ * glulando.de — Community AutoPost Controller v7.3
+ * v7.3: FIX cronAutoPost() respektiert autopost_frequency
+ *        → Tageszaehler (COUNT posts metadata.type='autopost') statt 1x/Tag-Guard
+ *        → Mindestabstand = Zeitfenster / frequency
  * v7.2: + FORMAT-Regeln im Prompt: Hook + Absaetze + Frage am Ende
  *        → bessere Lesbarkeit fuer KI-Coach Posts (\n\n zwischen Absaetzen)
  * v7.1: + Polls (KI darf Umfragen erzeugen → metadata.poll)
@@ -156,11 +159,22 @@ class CommunityAutoPostController
 
     /* ═══ CRON: Automatisches Posten ═══ */
 
+    /**
+     * v7.3: Respektiert autopost_frequency (= Posts pro Tag).
+     *
+     * Zwei Bremsen statt des alten "1x pro Tag"-Guards:
+     *   1. Tageszaehler — wie viele autopost-Posts existieren heute schon?
+     *   2. Mindestabstand — Zeitfenster / frequency (5 Min Toleranz fuer Cron-Drift)
+     *
+     * Der Tageszaehler liest den echten Ist-Zustand aus posts und ist damit
+     * unabhaengig davon, ob autopost_last_run korrekt geschrieben wurde.
+     */
     public static function cronAutoPost(): int
     {
         $db = Database::getInstance();
         $configs = $db->query(
-            "SELECT webapp_id, autopost_days, autopost_time, autopost_time_end, autopost_last_run
+            "SELECT webapp_id, autopost_days, autopost_time, autopost_time_end,
+                    autopost_frequency, autopost_last_run
              FROM community_ai_config WHERE autopost_enabled = 1"
         );
         $today = (int)date('N'); $now = date('H:i'); $count = 0;
@@ -171,7 +185,22 @@ class CommunityAutoPostController
             $tStart = $row->autopost_time ?: '09:00';
             $tEnd   = $row->autopost_time_end ?: '20:00';
             if ($now < $tStart || $now > $tEnd) continue;
-            if ($row->autopost_last_run && date('Y-m-d', strtotime($row->autopost_last_run)) === date('Y-m-d')) continue;
+
+            $freq = max(1, min(24, (int)($row->autopost_frequency ?? 1)));
+
+            // 1. Tages-Kontingent aufgebraucht?
+            $doneRow = $db->queryOne(
+                "SELECT COUNT(*) AS c FROM posts
+                 WHERE webapp_id = ? AND DATE(created_at) = CURDATE()
+                   AND JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.type')) = 'autopost'", [$wid]
+            );
+            if ((int)($doneRow->c ?? 0) >= $freq) continue;
+
+            // 2. Mindestabstand seit letztem Post eingehalten?
+            $winSec  = max(3600, strtotime($tEnd) - strtotime($tStart));
+            $slotSec = (int)($winSec / $freq) - 300;
+            if ($row->autopost_last_run && strtotime($row->autopost_last_run) > time() - $slotSec) continue;
+
             try {
                 $ctrl = new self();
                 $cfg = $db->queryOne("SELECT * FROM community_ai_config WHERE webapp_id = ?", [$wid]);
