@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — AiComplianceTextRules v1.1
+ * glulando.de — AiComplianceTextRules v1.2
  *
  * Zentrale Pflicht-Regeln fuer KI-generierten Text in der Community.
  * Wird ans Ende JEDES System-Prompts gehaengt, der einen Reply, Comment,
@@ -10,8 +10,9 @@
  *   - EU KI-VO Art. 5  (Manipulationsverbot, Schutzbeduerftige)
  *   - EU KI-VO Art. 50 (Transparenzpflicht KI-Inhalte)
  *   - UWG (Schleichwerbungs-Verbot, Werbekennzeichnung)
+ *   - HWG §3 / UWG §5 (Irrefuehrende Gesundheitsaussagen)
  *
- * Sechs Regeln:
+ * Sieben Regeln:
  *   1. IDENTITAET     — KI darf sich nicht als echter Mensch ausgeben.
  *   2. WERBUNG        — Affiliate-/Produktlinks immer mit "(Werbung)".
  *   3. PREISAUSSAGEN  — Keine absoluten "kostenlos!"-Behauptungen.
@@ -20,7 +21,16 @@
  *      Gegenfrage, kein Themen-Drift ins Spezialgebiet, nichts erfinden.
  *   6. ANGEBOTE NUR AUF NACHFRAGE — Produkt/Preis/Link nur wenn der Member
  *      ausdruecklich danach fragt.
+ *   7. KEINE WIRKUNGSBEHAUPTUNGEN — keine physiologischen Kausalaussagen.
  *
+ * v1.2 (2026-07-26): + Regel 7 (Gesundheits-/Wirkungsbehauptungen).
+ *      Behebt: Auto-Post behauptete "Obst ... haelt den Blutzuckerspiegel
+ *      stabil und verhindert Heisshungerattacken" — fachlich falsch (Obst
+ *      HEBT den Blutzucker; nur die Kurve ist durch Ballaststoffe flacher)
+ *      und als Wirkaussage ein HWG/UWG-Risiko. Der MedicalClaimGuard greift
+ *      hier nicht, weil er eine Zahl/Einheit im Fenster voraussetzt.
+ *      Regel 7 ist bewusst neutral formuliert, damit sie auch in
+ *      Nicht-Gesundheits-Nischen (Marketing, Business) unschaedlich bleibt.
  * v1.1 (2026-05-27): + Regel 5 (Antwortqualitaet) + Regel 6 (Angebote nur
  *      auf Nachfrage). Behebt: Experten antworten am Thema vorbei und pitchen
  *      ungefragt Produkte mit ggf. toten Links.
@@ -87,7 +97,14 @@ class AiComplianceTextRules
              . "\n6. ANGEBOTE NUR AUF NACHFRAGE:\n"
              . "   - Nenne ein Produkt, einen Preis oder einen Link NUR, wenn der Member ausdruecklich nach einer Empfehlung, einem Produkt oder einem Preis fragt.\n"
              . "   - Sonst: KEIN Produkt, KEIN Link, KEINE Werbung — beantworte einfach die Frage.\n"
-             . "   - Haenge NIE ein Angebot an, das thematisch nicht zur Frage passt.\n";
+             . "   - Haenge NIE ein Angebot an, das thematisch nicht zur Frage passt.\n"
+             . "\n7. KEINE WIRKUNGSBEHAUPTUNGEN (HWG/UWG):\n"
+             . "   - Behaupte NICHT, dass ein Lebensmittel, Nahrungsergaenzungsmittel, eine Uebung oder ein Verhalten eine bestimmte koerperliche Wirkung hat.\n"
+             . "   - Verboten sind Kausalaussagen zu Blutzucker, Insulin, Stoffwechsel, Hormonen, Fettverbrennung, Entgiftung, Immunsystem, Schlaf oder Heilung — auch positiv gemeinte (\"haelt den Blutzucker stabil\", \"kurbelt den Stoffwechsel an\", \"verhindert Heisshunger\").\n"
+             . "   - Erlaubt sind: Alltagstipps, Erfahrungsberichte, Rezepte, Zubereitung, Organisation, Motivation und Fragen an die Community.\n"
+             . "   - Nenne KEINE Laborwerte, Grenzwerte, Kalorien- oder Naehrwertziele und deute keine Messwerte.\n"
+             . "   - Bei gesundheitlichen Fragen: freundlich an Aerztin/Arzt oder Ernaehrungsfachkraft verweisen.\n"
+             . "   - Im Zweifel: Aussage weglassen und stattdessen eine Frage an die Community stellen.\n";
     }
 
     private static function blockEN(string $personaType, string $coachName): string
@@ -129,6 +146,13 @@ class AiComplianceTextRules
              . "\n6. OFFERS ONLY ON REQUEST:\n"
              . "   - Mention a product, price or link ONLY if the member explicitly asks for a recommendation, product or price.\n"
              . "   - Otherwise: no product, no link, no ad — just answer the question.\n"
-             . "   - Never attach an offer that doesn't match the question.\n";
+             . "   - Never attach an offer that doesn't match the question.\n"
+             . "\n7. NO HEALTH EFFECT CLAIMS:\n"
+             . "   - Do NOT claim that a food, supplement, exercise or behaviour causes a specific physiological effect.\n"
+             . "   - Forbidden: causal statements about blood sugar, insulin, metabolism, hormones, fat burning, detox, immune system, sleep or healing — including well-meant ones (\"keeps your blood sugar stable\", \"boosts your metabolism\", \"prevents cravings\").\n"
+             . "   - Allowed: everyday tips, personal experiences, recipes, preparation, organisation, motivation and questions to the community.\n"
+             . "   - Do NOT state lab values, thresholds, calorie or macro targets, and do not interpret measurements.\n"
+             . "   - For health questions: kindly refer to a doctor or qualified nutritionist.\n"
+             . "   - When in doubt: drop the statement and ask the community a question instead.\n";
     }
 }
