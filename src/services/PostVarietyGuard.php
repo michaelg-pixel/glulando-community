@@ -1,6 +1,17 @@
 <?php
 /**
- * glulando.de — PostVarietyGuard v1.1 (2026-07-25)
+ * glulando.de — PostVarietyGuard v1.2 (2026-07-26)
+ *
+ * v1.2 (2026-07-26): + Kampagnen-Phase. promptBlock() haengt am Ende
+ *      CampaignPhaseService::block($wid) an. Damit wird der Kampagnen-Modus
+ *      aus /admin/community-autopost bei Modi mit Dramaturgie (launch,
+ *      storytelling, expert_series, onboarding, value_8020) zu einer echten
+ *      Sequenz statt einer einzelnen Prompt-Zeile. Bewusst hier eingehaengt:
+ *      promptBlock() ist die EINE Stelle, durch die alle Auto-Post-Pfade
+ *      laufen (Vorschau, Jetzt testen, Generieren, Cron) — so bleibt der
+ *      grosse CommunityAutoPostController unangetastet.
+ *      Eigener try/catch: ein Fehler dort darf die Anti-Wiederholung nicht
+ *      mitreissen.
  *
  * Verhindert Wiederholungen bei KI-Auto-Posts (gleiche Hook-Floskel,
  * gleiches Thema zweimal). Drei Schichten:
@@ -82,6 +93,11 @@ class PostVarietyGuard
                   . "\"Kennst du das?\", \"Wer kennt es nicht\", \"Hand aufs Herz\", \"Mal ehrlich\". "
                   . 'Nicht jeder Post darf mit einer rhetorischen Frage beginnen.';
             $out .= "\nHOOK-STIL FUER DIESEN POST: {$style}";
+
+            // v1.2: Kampagnen-Phase (eigener Guard — darf den Block nie kippen).
+            try { $out .= CampaignPhaseService::block($wid); }
+            catch (\Throwable $e) { /* fail-silent */ }
+
             return $out;
         } catch (\Throwable $e) {
             return '';
