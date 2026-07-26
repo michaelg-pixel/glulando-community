@@ -1,28 +1,28 @@
 <?php
 /**
- * glulando.de — CampaignPhaseService v1.0 (2026-07-26)
+ * glulando.de — CampaignPhaseService v1.1 (2026-07-26)
  *
- * PROBLEM: Der Kampagnen-Modus unter /admin/community-autopost war bisher nur
- * EINE Zeile im System-Prompt ("KAMPAGNEN-MODUS: ..."). Fuer Modi mit
- * Dramaturgie (Launch, Storytelling, Expert-Serie, Onboarding, 80/20) reicht
- * das nicht: jeder Post wird isoliert erzeugt, die KI weiss nicht, in welchem
- * Schritt der Serie sie steht -> keine echte Kampagne, nur ein Stil.
+ * v1.1: + Serien-Gedaechtnis. Bei Kampagnen mit durchgehendem Handlungsstrang
+ *      (SERIES: storytelling, launch) bekommt die KI ab Phase 2 die bisherigen
+ *      Posts des laufenden Bogens als Kontext (storyContext()) — sonst erzaehlt
+ *      jeder Post eine andere Geschichte. Zusaetzlich seriesActive(): waehrend
+ *      eines laufenden Bogens setzt PostVarietyGuard (v1.3) den Themen-/
+ *      Duplikat-Schutz aus, weil eine Serie ABSICHTLICH beim selben Thema
+ *      bleibt und sonst verworfen wuerde. Ausserhalb der Serie (Phase 1 = neuer
+ *      Bogen) greift der Schutz wieder voll.
  *
- * LOESUNG: Feste Phasen pro Kampagne. Welche Phase dran ist, ergibt sich
- * deterministisch aus der Anzahl bereits belegter Auto-Post-Themen
- * (Tabelle autopost_topics_used) modulo Phasenanzahl. Der Zaehler waechst mit
- * jedem echten Auto-Post (insertPost) und jedem geplanten Post (generate),
- * also laufen Batch-Generierung UND Cron sauber durch die Phasen.
+ * v1.0 (2026-07-26): Kampagnen-Modus aus /admin/community-autopost wird zur
+ * echten Sequenz statt einer einzelnen Prompt-Zeile. Welche Phase dran ist,
+ * ergibt sich deterministisch aus der Anzahl belegter Auto-Post-Themen
+ * (Tabelle autopost_topics_used) modulo Phasenanzahl. Kein State, keine
+ * Migration, kein Cron, kein Frontend-Eingriff. Der Zyklus laeuft endlos —
+ * nach der letzten Phase beginnt der Bogen neu (Evergreen).
  *
- * Kein State, keine Migration, kein Cron, kein Frontend-Eingriff.
- * Der Zyklus laeuft endlos (nach der letzten Phase beginnt der Bogen neu) —
- * fuer eine Evergreen-Community gewollt.
- *
- * EINBINDUNG: PostVarietyGuard::promptBlock() (v1.2) haengt block() an den
+ * EINBINDUNG: PostVarietyGuard::promptBlock() haengt block() an den
  * System-Prompt JEDES Auto-Posts an — Vorschau, "Jetzt testen", "Posts
  * generieren" und Cron laufen alle durch diese eine Stelle.
  *
- * Fail-silent: jeder Fehler -> '' (Post wird exakt wie vorher erzeugt).
+ * Fail-silent: jeder Fehler -> '' / false (Post laeuft exakt wie vorher).
  */
 
 namespace Glulando\Services;
@@ -31,6 +31,15 @@ use Glulando\Core\Database;
 
 class CampaignPhaseService
 {
+    /** Kampagnen mit durchgehendem Handlungsstrang (Serien-Logik). */
+    private const SERIES = ['storytelling', 'launch'];
+
+    /** Zeichen pro Vorgaenger-Post im Serien-Kontext. */
+    private const CTX_CHARS = 400;
+
+    /** Per-Request-Cache: webapp_id => ['camp','total','idx'] | null */
+    private static array $state = [];
+
     /**
      * Kampagnen MIT Dramaturgie. Modi ohne Phasen (mixed, engagement) sind
      * bewusst NICHT enthalten -> block() liefert dort ''.
@@ -44,22 +53,22 @@ class CampaignPhaseService
             ['l' => 'LAST CALL',   'd' => 'Letzter Aufruf. Fasse den Nutzen in 2 Saetzen zusammen und mache einen klaren, ruhigen Call-to-Action. Kein kuenstlicher Druck, keine erfundene Deadline.'],
         ],
         'storytelling' => [
-            ['l' => 'AUSGANGSLAGE','d' => 'Erzaehle den Startpunkt einer Geschichte: die Situation, wie sie war. Konkret, bildhaft, in der Ich- oder Beobachter-Perspektive.'],
+            ['l' => 'AUSGANGSLAGE','d' => 'Erzaehle den Startpunkt einer NEUEN Geschichte: die Situation, wie sie war. Konkret, bildhaft, mit einer klar benannten Hauptperson (z.B. "ein Mitglied", "ich damals"). Diese Person traegt die naechsten Posts.'],
             ['l' => 'TIEFPUNKT',   'd' => 'Der Konflikt: was nicht funktioniert hat, welcher Irrtum teuer war, wo es gehakt hat. Ehrlich, ohne Drama.'],
             ['l' => 'WENDEPUNKT',  'd' => 'Der Moment der Veraenderung: welche Einsicht oder welcher konkrete Schritt hat den Unterschied gemacht.'],
             ['l' => 'AUFLOESUNG',  'd' => 'Wie es ausgegangen ist — und die uebertragbare Lehre daraus als konkret umsetzbarer Tipp fuer die Community.'],
         ],
         'expert_series' => [
-            ['l' => 'GRUNDLAGEN',      'd' => 'Erklaere das Fundament des Themas so, dass ein Einsteiger es versteht. Ein Begriff, sauber erklaert, mit Beispiel.'],
-            ['l' => 'PRAXIS',          'd' => 'Anwendung: eine konkrete Schritt-fuer-Schritt-Anleitung, die der Leser heute umsetzen kann.'],
-            ['l' => 'FEHLER',          'd' => 'Die haeufigsten Fehler und Fallstricke bei diesem Thema — und wie man sie vermeidet.'],
-            ['l' => 'PROFI-LEVEL',     'd' => 'Fortgeschrittener Kniff, Feinjustierung oder Ausnahme von der Regel. Fuer die, die die Basics schon koennen.'],
+            ['l' => 'GRUNDLAGEN',  'd' => 'Erklaere das Fundament des Themas so, dass ein Einsteiger es versteht. Ein Begriff, sauber erklaert, mit Beispiel.'],
+            ['l' => 'PRAXIS',      'd' => 'Anwendung: eine konkrete Schritt-fuer-Schritt-Anleitung, die der Leser heute umsetzen kann.'],
+            ['l' => 'FEHLER',      'd' => 'Die haeufigsten Fehler und Fallstricke bei diesem Thema — und wie man sie vermeidet.'],
+            ['l' => 'PROFI-LEVEL', 'd' => 'Fortgeschrittener Kniff, Feinjustierung oder Ausnahme von der Regel. Fuer die, die die Basics schon koennen.'],
         ],
         'onboarding' => [
-            ['l' => 'WILLKOMMEN',   'd' => 'Begruesse die neuen Mitglieder und erklaere in 2 Saetzen, worum es in dieser Community geht und was sie hier gewinnen.'],
+            ['l' => 'WILLKOMMEN',    'd' => 'Begruesse die neuen Mitglieder und erklaere in 2 Saetzen, worum es in dieser Community geht und was sie hier gewinnen.'],
             ['l' => 'ERSTE SCHRITTE','d' => 'Gib genau EINEN ersten Schritt vor, den ein neues Mitglied jetzt machen soll (z.B. sich vorstellen, ein Ziel nennen). Klar und niedrigschwellig.'],
-            ['l' => 'KULTUR',       'd' => 'Erklaere, wie hier miteinander umgegangen wird: was erwuenscht ist, wie man Fragen stellt, was hier nicht passiert.'],
-            ['l' => 'AKTIVIERUNG',  'd' => 'Hole die stillen Mitleser ab: eine leichte, konkrete Frage, die jeder in einem Satz beantworten kann.'],
+            ['l' => 'KULTUR',        'd' => 'Erklaere, wie hier miteinander umgegangen wird: was erwuenscht ist, wie man Fragen stellt, was hier nicht passiert.'],
+            ['l' => 'AKTIVIERUNG',   'd' => 'Hole die stillen Mitleser ab: eine leichte, konkrete Frage, die jeder in einem Satz beantworten kann.'],
         ],
         // 80/20 als echter Rhythmus: 4 reine Mehrwert-Posts, dann 1 Empfehlung.
         'value_8020' => [
@@ -78,27 +87,28 @@ class CampaignPhaseService
     public static function block(int $wid): string
     {
         try {
-            if ($wid < 1) return '';
-            $row = Database::getInstance()->queryOne(
-                "SELECT autopost_campaign_type FROM community_ai_config WHERE webapp_id = ?",
-                [$wid]
-            );
-            $camp = trim((string)($row->autopost_campaign_type ?? ''));
-            if ($camp === '' || !isset(self::$PHASES[$camp])) return '';
+            $st = self::state($wid);
+            if (!$st) return '';
 
-            $phases = self::$PHASES[$camp];
-            $total  = count($phases);
-            if ($total < 1) return '';
-            $idx    = self::counter($wid) % $total;
-            $phase  = $phases[$idx];
-            $step   = $idx + 1;
+            $phase = self::$PHASES[$st['camp']][$st['idx']] ?? null;
+            if (!$phase) return '';
+            $step  = $st['idx'] + 1;
+            $total = $st['total'];
 
             $out  = "\n\nKAMPAGNEN-PHASE (PFLICHT): Schritt {$step} von {$total} — {$phase['l']}";
             $out .= "\n{$phase['d']}";
             $out .= "\nSchreibe GENAU diese Phase. Greife spaeteren Phasen nicht vor und wiederhole"
                   . ' fruehere nicht. Der Post muss trotzdem fuer sich alleine verstaendlich sein —'
                   . ' niemand hat zwingend die vorherigen Posts gelesen.';
-            if ($step > 1) {
+
+            if (self::isSeries($st['camp'])) {
+                if ($st['idx'] > 0) {
+                    $out .= self::storyContext($wid, $st['idx']);
+                } else {
+                    $out .= "\nDies ist der START eines neuen Bogens — beginne bewusst etwas Neues"
+                          . ' und knuepfe NICHT an die letzten Posts an.';
+                }
+            } elseif ($step > 1) {
                 $out .= "\nEin kurzer Anschluss an die Serie ist erlaubt (max. ein Halbsatz),"
                       . ' aber kein Rueckblick-Absatz und keine Nummerierung im Text.';
             }
@@ -107,6 +117,109 @@ class CampaignPhaseService
             error_log('[CampaignPhase] ' . $e->getMessage());
             return '';
         }
+    }
+
+    /**
+     * true, wenn gerade ein Serien-Bogen LAEUFT (Phase 2+ einer SERIES-
+     * Kampagne). PostVarietyGuard setzt dann Themen-/Duplikat-Schutz aus,
+     * damit die Fortsetzung nicht als Wiederholung verworfen wird.
+     */
+    public static function seriesActive(int $wid): bool
+    {
+        try {
+            $st = self::state($wid);
+            return $st !== null && $st['idx'] > 0 && self::isSeries($st['camp']);
+        } catch (\Throwable $e) {
+            return false;
+        }
+    }
+
+    private static function isSeries(string $camp): bool
+    {
+        return in_array($camp, self::SERIES, true);
+    }
+
+    /** Bisherige Posts des laufenden Bogens (chronologisch) als Prompt-Block. */
+    private static function storyContext(int $wid, int $n): string
+    {
+        try {
+            $n   = max(1, min(6, $n));
+            $db  = Database::getInstance();
+            $all = [];
+
+            $rows = $db->query(
+                "SELECT content, created_at FROM posts
+                 WHERE webapp_id = ? AND is_ai_generated = 1
+                   AND JSON_UNQUOTE(JSON_EXTRACT(metadata, '\$.type')) = 'autopost'
+                 ORDER BY created_at DESC LIMIT {$n}",
+                [$wid]
+            );
+            foreach (($rows ?: []) as $r) {
+                $all[] = ['t' => (string)($r->created_at ?? ''), 'c' => (string)($r->content ?? '')];
+            }
+
+            try {
+                $sp = $db->query(
+                    "SELECT content, created_at FROM scheduled_posts
+                     WHERE webapp_id = ? AND is_ai_generated = 1 AND status = 'scheduled'
+                     ORDER BY created_at DESC LIMIT {$n}",
+                    [$wid]
+                );
+                foreach (($sp ?: []) as $r) {
+                    $all[] = ['t' => (string)($r->created_at ?? ''), 'c' => (string)($r->content ?? '')];
+                }
+            } catch (\Throwable $e) { /* optional */ }
+
+            if (empty($all)) return '';
+            usort($all, static fn($a, $b) => strcmp($b['t'], $a['t']));
+            $all = array_reverse(array_slice($all, 0, $n));
+
+            $lines = [];
+            foreach ($all as $r) {
+                $c = trim(preg_replace('/\s+/', ' ', $r['c']) ?? '');
+                if ($c === '') continue;
+                $lines[] = '[' . (count($lines) + 1) . '] ' . mb_substr($c, 0, self::CTX_CHARS);
+            }
+            if (empty($lines)) return '';
+
+            return "\n\nBISHERIGE POSTS DIESES BOGENS (chronologisch):\n" . implode("\n", $lines)
+                 . "\nFuehre GENAU diese Geschichte weiter: dieselben Personen, dieselbe Situation,"
+                 . ' derselbe rote Faden. Erfinde keinen neuen Fall und starte kein neues Thema.'
+                 . ' Wiederhole die bisherigen Posts nicht — knuepfe an und gehe einen Schritt weiter.';
+        } catch (\Throwable $e) {
+            error_log('[CampaignPhase] storyContext: ' . $e->getMessage());
+            return '';
+        }
+    }
+
+    /** Kampagne + aktuelle Phase, pro Request gecacht. */
+    private static function state(int $wid): ?array
+    {
+        if (array_key_exists($wid, self::$state)) return self::$state[$wid];
+        $out = null;
+        try {
+            if ($wid > 0) {
+                $row  = Database::getInstance()->queryOne(
+                    "SELECT autopost_campaign_type FROM community_ai_config WHERE webapp_id = ?",
+                    [$wid]
+                );
+                $camp = trim((string)($row->autopost_campaign_type ?? ''));
+                if ($camp !== '' && isset(self::$PHASES[$camp])) {
+                    $total = count(self::$PHASES[$camp]);
+                    if ($total > 0) {
+                        $out = [
+                            'camp'  => $camp,
+                            'total' => $total,
+                            'idx'   => self::counter($wid) % $total,
+                        ];
+                    }
+                }
+            }
+        } catch (\Throwable $e) {
+            error_log('[CampaignPhase] state: ' . $e->getMessage());
+            $out = null;
+        }
+        return self::$state[$wid] = $out;
     }
 
     /**
