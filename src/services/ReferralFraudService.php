@@ -1,6 +1,19 @@
 <?php
 /**
- * glulando — ReferralFraudService v2.4
+ * glulando — ReferralFraudService v2.5
+ * v2.5 26.07.2026 KRITISCHER BUGFIX: cronProcessPending() ist seit Einfuehrung
+ *       bei JEDEM Lauf mit SQL-Error abgebrochen -> KEIN einziger Reward wurde
+ *       je ausgezahlt oder geblockt (alle Eintraege seit 11.05.2026 hingen auf
+ *       'pending_review'). Ursache: countMemberActivity()/countActiveDays()
+ *       fragten `coaching_messages` mit den Spalten user_id / webapp_id / role
+ *       ab. Die Tabelle hat diese Spalten NICHT (real: session_id, sender_id,
+ *       is_ai_generated). Korrektur: JOIN auf coaching_sessions
+ *       (s.webapp_id, m.sender_id, m.is_ai_generated = 0).
+ *       Zusaetzlich:
+ *       - Orphan-Guard: geloeschter Geworbener -> 'blocked' + Flag user_deleted
+ *         (sonst bleiben Karteileichen dauerhaft als "In Pruefung" im Member-UI).
+ *       - Row-Isolation: try/catch pro Datensatz, damit ein defekter Eintrag
+ *         nicht mehr den gesamten Batch killt (genau das ist hier passiert).
  * v2.4: Kalibrierung Anti-Fraud. Zwei Schwellen statt einer:
  *       REVIEW_THRESHOLD (3) = ab hier auffaellig, aber 48h-Pruefung laeuft.
  *       BLOCK_THRESHOLD  (6) = harte Signale -> Sofort-Block.
@@ -173,68 +186,88 @@ class ReferralFraudService
 
     public function cronProcessPending(): array
     {
+        // v2.5: LEFT JOIN users -> geloeschte Geworbene erkennbar (uid IS NULL)
         $pending = $this->db->query(
-            "SELECT ar.id, ar.affiliate_id, ar.webapp_id, ar.referred_user_id, ar.fraud_score, ar.fraud_flags
+            "SELECT ar.id, ar.affiliate_id, ar.webapp_id, ar.referred_user_id,
+                    ar.fraud_score, ar.fraud_flags, u.id AS uid
              FROM affiliate_rewards ar
+             LEFT JOIN users u ON u.id = ar.referred_user_id
              WHERE ar.status = 'pending_review' AND ar.reward_type = 'community_join'
                AND ar.created_at <= DATE_SUB(NOW(), INTERVAL 48 HOUR)
              LIMIT 50"
         );
 
-        $results = ['granted' => 0, 'blocked' => 0];
+        $results = ['granted' => 0, 'blocked' => 0, 'errors' => 0];
 
         foreach ($pending as $r) {
-            $flags = json_decode($r->fraud_flags ?: '[]', true);
-            if (!is_array($flags)) $flags = [];
-            $score = (int)$r->fraud_score;
+            // v2.5: Row-Isolation — ein defekter Datensatz darf den Batch nicht stoppen
+            try {
+                $flags = json_decode($r->fraud_flags ?: '[]', true);
+                if (!is_array($flags)) $flags = [];
+                $score = (int)$r->fraud_score;
 
-            $activityCount = $this->countMemberActivity((int)$r->referred_user_id, (int)$r->webapp_id);
-            if ($activityCount < 2) {
-                $flags[] = 'insufficient_activity';
-                $score += 3;
-            }
+                // v2.5: Orphan — Geworbener existiert nicht mehr (Account geloescht)
+                if (empty($r->uid)) {
+                    $flags[] = 'user_deleted';
+                    $this->db->query(
+                        "UPDATE affiliate_rewards SET status = 'blocked', fraud_flags = ? WHERE id = ?",
+                        [json_encode($flags), $r->id]
+                    );
+                    $results['blocked']++;
+                    continue;
+                }
 
-            $activeDays = $this->countActiveDays((int)$r->referred_user_id, (int)$r->webapp_id);
-            if ($activeDays < 2) {
-                $flags[] = 'single_day_only';
-                $score += 2;
-            }
+                $activityCount = $this->countMemberActivity((int)$r->referred_user_id, (int)$r->webapp_id);
+                if ($activityCount < 2) {
+                    $flags[] = 'insufficient_activity';
+                    $score += 3;
+                }
 
-            // v2.4: Gegen BLOCK_THRESHOLD (6) pruefen, nicht mehr gegen 3.
-            // same_ip (3) + insufficient_activity (3) = 6 -> blockiert.
-            // same_ip (3) + echte Aktivitaet                = 3 -> gewaehrt.
-            if ($score >= self::BLOCK_THRESHOLD) {
+                $activeDays = $this->countActiveDays((int)$r->referred_user_id, (int)$r->webapp_id);
+                if ($activeDays < 2) {
+                    $flags[] = 'single_day_only';
+                    $score += 2;
+                }
+
+                // v2.4: Gegen BLOCK_THRESHOLD (6) pruefen, nicht mehr gegen 3.
+                // same_ip (3) + insufficient_activity (3) = 6 -> blockiert.
+                // same_ip (3) + echte Aktivitaet                = 3 -> gewaehrt.
+                if ($score >= self::BLOCK_THRESHOLD) {
+                    $this->db->query(
+                        "UPDATE affiliate_rewards SET status = 'blocked', fraud_score = ?, fraud_flags = ? WHERE id = ?",
+                        [$score, json_encode($flags), $r->id]
+                    );
+                    $results['blocked']++;
+                    continue;
+                }
+
+                $settings = $this->getSettings((int)$r->webapp_id);
+                $credits  = $settings['reward_credits'];
+
+                // v2.3: Status ZUERST auf 'granted' setzen (idempotent), DANN auszahlen.
+                // Falls grantReward() crashed -> bleibt status='granted' mit credits_granted=0,
+                // wird beim naechsten Cron NICHT erneut verarbeitet (Schutz vor Doppelvergabe).
                 $this->db->query(
-                    "UPDATE affiliate_rewards SET status = 'blocked', fraud_score = ?, fraud_flags = ? WHERE id = ?",
+                    "UPDATE affiliate_rewards SET status = 'granted', credits_granted = 0, fraud_score = ?, fraud_flags = ? WHERE id = ?",
                     [$score, json_encode($flags), $r->id]
                 );
-                $results['blocked']++;
-                continue;
-            }
 
-            $settings = $this->getSettings((int)$r->webapp_id);
-            $credits  = $settings['reward_credits'];
-
-            // v2.3: Status ZUERST auf 'granted' setzen (idempotent), DANN auszahlen.
-            // Falls grantReward() crashed -> bleibt status='granted' mit credits_granted=0,
-            // wird beim naechsten Cron NICHT erneut verarbeitet (Schutz vor Doppelvergabe).
-            $this->db->query(
-                "UPDATE affiliate_rewards SET status = 'granted', credits_granted = 0, fraud_score = ?, fraud_flags = ? WHERE id = ?",
-                [$score, json_encode($flags), $r->id]
-            );
-
-            $actualXp = $this->grantReward(
-                (int)$r->affiliate_id, (int)$r->webapp_id, $credits,
-                (int)$r->referred_user_id
-            );
-
-            if ($actualXp > 0) {
-                $this->db->query(
-                    "UPDATE affiliate_rewards SET credits_granted = ? WHERE id = ?",
-                    [$actualXp, $r->id]
+                $actualXp = $this->grantReward(
+                    (int)$r->affiliate_id, (int)$r->webapp_id, $credits,
+                    (int)$r->referred_user_id
                 );
+
+                if ($actualXp > 0) {
+                    $this->db->query(
+                        "UPDATE affiliate_rewards SET credits_granted = ? WHERE id = ?",
+                        [$actualXp, $r->id]
+                    );
+                }
+                $results['granted']++;
+            } catch (\Throwable $e) {
+                $results['errors']++;
+                error_log("[Referral] reward #{$r->id} failed: " . $e->getMessage());
             }
-            $results['granted']++;
         }
 
         return $results;
@@ -250,7 +283,14 @@ class ReferralFraudService
             [$userId, $webappId]
         );
         $count += min(2, (int)($comments[0]->cnt ?? 0));
-        $chats = $this->db->query("SELECT COUNT(*) as cnt FROM coaching_messages WHERE user_id = ? AND webapp_id = ? AND role = 'user'", [$userId, $webappId]);
+        // v2.5 FIX: coaching_messages hat kein user_id/webapp_id/role.
+        // Real: session_id -> coaching_sessions.webapp_id, sender_id, is_ai_generated
+        $chats = $this->db->query(
+            "SELECT COUNT(*) as cnt FROM coaching_messages m
+             JOIN coaching_sessions s ON s.id = m.session_id
+             WHERE m.sender_id = ? AND s.webapp_id = ? AND m.is_ai_generated = 0",
+            [$userId, $webappId]
+        );
         $count += min(1, (int)($chats[0]->cnt ?? 0));
         $course = $this->db->query(
             "SELECT COUNT(*) as cnt FROM course_progress cp JOIN courses c ON c.id = cp.course_id WHERE cp.user_id = ? AND c.webapp_id = ?",
@@ -268,8 +308,12 @@ class ReferralFraudService
             if ($u[0]->created_at) $days[substr($u[0]->created_at, 0, 10)] = true;
             if ($u[0]->last_login_at) $days[substr($u[0]->last_login_at, 0, 10)] = true;
         }
+        // v2.5 FIX: siehe countMemberActivity()
         $chats = $this->db->query(
-            "SELECT DISTINCT DATE(created_at) as d FROM coaching_messages WHERE user_id = ? AND webapp_id = ? AND role = 'user' ORDER BY d DESC LIMIT 7",
+            "SELECT DISTINCT DATE(m.created_at) as d FROM coaching_messages m
+             JOIN coaching_sessions s ON s.id = m.session_id
+             WHERE m.sender_id = ? AND s.webapp_id = ? AND m.is_ai_generated = 0
+             ORDER BY d DESC LIMIT 7",
             [$userId, $webappId]
         );
         foreach ($chats as $c) { if ($c->d) $days[$c->d] = true; }
