@@ -1,5 +1,5 @@
 /**
- * member-notification-bell.js v1.0
+ * member-notification-bell.js v1.1
  * Glocken-/In-App-Benachrichtigungen für Member (kein Push, kein Opt-in nötig).
  * - Festes Glocken-Icon oben rechts, LINKS neben dem DM-Icon (#gl-dm-hdr).
  * - Badge zeigt ungelesene Anzahl (/notifications/unread-count, alle 30s).
@@ -8,6 +8,16 @@
  * - "Alle gelesen"-Button.
  * - Hüpf-Animation, wenn eine NEUE Benachrichtigung reinkommt (Unread steigt).
  * Nur für Member auf /dashboard sichtbar (analog member-dm-header-icon.js).
+ *
+ * v1.1 (2026-07-26): Post-Benachrichtigungen öffnen den Beitrag jetzt DIREKT
+ *   im Feed (Scroll + Highlight) statt in einer separaten Detail-Ansicht.
+ *   - Link wird normalisiert: "/posts/{id}" und "?openPost={id}" -> Post-ID.
+ *   - Auf /dashboard: Query-Param setzen + community-wa-open-post-from-url.js
+ *     erneut ausführen (gleiches Muster wie community-wa-sw-open-url-patch.js).
+ *     Kein Full-Reload, kein Kontextverlust.
+ *   - Guard (__glOpenPostGuard) wird zurückgesetzt, damit derselbe Post auch
+ *     mehrfach hintereinander geöffnet werden kann.
+ *   - Andere Links (z.B. /rewards) laufen unverändert über den Router.
  *
  * Nutzt die bereits existierende NotificationController-API:
  *   GET   /notifications?limit=6        -> { notifications: [...] }
@@ -86,6 +96,56 @@ function ago(ts){
   if(d<86400)return Math.floor(d/3600)+'h';return Math.floor(d/86400)+'d';}catch(e){return '';}
 }
 
+/* ─── v1.1: Post-Deep-Link im Feed öffnen ─── */
+
+/** Holt die Post-ID aus "/dashboard?openPost=12" ODER "/posts/12". */
+function postIdFromLink(link){
+ if(!link)return null;
+ var s=String(link);
+ var m=s.match(/[?&]openPost=(\d+)/)||s.match(/^\/posts\/(\d+)/);
+ return m?m[1]:null;
+}
+
+/** Setzt einen Query-Param in die aktuelle URL (ohne Reload). */
+function setParam(key,val){
+ try{
+  var u=new URL(location.href);
+  u.searchParams.set(key,val);
+  history.replaceState({},'',u.pathname+u.search+(u.hash||''));
+ }catch(e){}
+}
+
+/** Lädt den vorhandenen Deep-Link-Handler erneut (Muster wie SW-Patch). */
+function rerunOpenPostHandler(){
+ try{
+  var s=document.createElement('script');
+  s.src='/assets/js/community-wa-open-post-from-url.js?t='+Date.now();
+  s.async=false;
+  s.onload=function(){try{s.remove();}catch(e){}};
+  s.onerror=function(){try{s.remove();}catch(e){}};
+  document.body.appendChild(s);
+ }catch(e){}
+}
+
+/** Zentrale Navigation für Benachrichtigungs-Klicks. */
+function goTo(link){
+ var pid=postIdFromLink(link);
+ if(!pid){
+  if(link&&typeof Router!=='undefined'&&Router.navigate)Router.navigate(link);
+  return;
+ }
+ if(location.pathname==='/dashboard'){
+  setParam('openPost',pid);
+  // Guard zurücksetzen -> derselbe Post kann erneut geöffnet werden
+  try{if(window.__glOpenPostGuard)window.__glOpenPostGuard.pid=0;}catch(e){}
+  rerunOpenPostHandler();
+ }else{
+  // Bell ist nur auf /dashboard sichtbar; Fallback mit Full-Load,
+  // damit der Deep-Link-Handler sicher anläuft.
+  location.href='/dashboard?openPost='+pid;
+ }
+}
+
 var cached=[];
 var _lastUnread=null;
 var dropOpen=false;
@@ -160,7 +220,7 @@ function openDrop(){
    var n=cached.find(function(x){return String(x.id)===String(id);});
    if(n&&!n.is_read){n.is_read=true;_lastUnread=Math.max(0,(_lastUnread||1)-1);setBadge(_lastUnread);}
    closeDrop();
-   if(link&&typeof Router!=='undefined'&&Router.navigate)Router.navigate(link);
+   goTo(link);
   });
  });
 }
