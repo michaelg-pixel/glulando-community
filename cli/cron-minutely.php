@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — Cron: Minutely v2.1
+ * glulando.de — Cron: Minutely v2.2
+ * v2.2 (26.07.2026): + CampaignPin (campaign-pin-runner.php). Haelt den
+ *         LAST-CALL-Post einer Kampagne bis zum Countdown-Ende oben im Feed
+ *         (is_pinned=1 + boost_until=countdown_target). Das Entpinnen macht
+ *         der bereits vorhandene runBoostCleanup() -> kein Extra-Job.
+ *         MUSS nach runBoostCleanup() stehen: der Pin setzt boost_until immer
+ *         in die Zukunft, der Cleanup raeumt nur Abgelaufenes ab.
  * v2.1 (16.07.2026): + Webinar-Sequenz-Mails (WebinarSequenceService). Pro
  *         Webinar anpassbare Follow-up-Kette nach DOI/Termin
  *         (webinars.followup_sequence). Dedup ueber webinar_email_log
@@ -65,6 +71,12 @@ runBulkAvatarQueue();
 // v1.8: Boost-Cleanup (abgelaufene Post-Boosts wieder einsortieren)
 require_once __DIR__ . '/../src/cron/boost-cleanup-runner.php';
 runBoostCleanup();
+
+// v2.2: Kampagnen-Last-Call bis Countdown-Ende oben halten.
+//        Nach dem Cleanup, damit frisch gesetzte (zukuenftige) boost_until-
+//        Werte nicht im selben Lauf geprueft werden.
+require_once __DIR__ . '/../src/cron/campaign-pin-runner.php';
+runCampaignPin();
 
 // v2.0/2.1: Webinar-Mails — Reminder (24h/1h vorher) + Evergreen Nachher-Mails
 //       (Replay + No-Show) + anpassbare Follow-up-Sequenz (followup_sequence).
