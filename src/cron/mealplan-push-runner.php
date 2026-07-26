@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — MealPlan Push Runner v1.1 (25.07.2026)
+ * glulando.de — MealPlan Push Runner v1.2
+ * v1.2 (26.07.2026): LOCK-HAERTUNG — glCronLock() statt direktem fopen auf
+ *      /tmp. Grund: eine von root angelegte Lock-Datei sperrte den Cron-User
+ *      'glulando' stumm aus (siehe daily-recipe-runner v1.3).
  * v1.1: BUGFIX JSON-Spalte — posts.metadata ist vom Typ JSON, das LIKE-Muster
  *      hat nie gematcht. Jetzt JSON_UNQUOTE(JSON_EXTRACT(metadata,'$.type')).
  * v1.0: zwei Push-Trigger rund um den Wochenplan.
@@ -19,6 +22,8 @@
 
 use Glulando\Core\Database;
 
+require_once __DIR__ . '/lock-helper.php';
+
 function runMealPlanPush(): void
 {
     $hour = (int)date('G');
@@ -28,9 +33,8 @@ function runMealPlanPush(): void
     elseif ($hour === 9)           $kind = 'today';
     if (!$kind) return;
 
-    $lockFile = sys_get_temp_dir() . '/glulando_mealplan_push.lock';
-    $fp = @fopen($lockFile, 'c');
-    if (!$fp || !flock($fp, LOCK_EX | LOCK_NB)) { if ($fp) fclose($fp); return; }
+    $fp = glCronLock('mealplan_push');
+    if (!$fp) return;
 
     try {
         $db = Database::getInstance();
@@ -58,8 +62,7 @@ function runMealPlanPush(): void
     } catch (\Throwable $e) {
         error_log('[MealPlanPush] ' . $e->getMessage());
     } finally {
-        flock($fp, LOCK_UN);
-        fclose($fp);
+        glCronUnlock($fp);
     }
 }
 
