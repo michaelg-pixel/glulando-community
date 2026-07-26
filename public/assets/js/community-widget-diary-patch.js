@@ -1,11 +1,13 @@
 /**
- * community-widget-diary-patch.js v1.0 (20.07.2026)
+ * community-widget-diary-patch.js v1.1 (26.07.2026)
  * Rendert das 'diary_checkin'-Widget in der Widget-Sidebar/Drawer.
  * Die Basis (community-widgets-sidebar.js) rendert unbekannte Typen als
  * <div class="cw-empty">diary_checkin</div> -> dieser Patch ersetzt den
  * Body durch Streak + Heute-Status + Gewichts-Sparkline + CTA -> /diary.
  * Daten: GET /diary/status (60s Cache). Kein MutationObserver (CPU!),
  * leichter 1s-Poll nur auf Widget-Routen, analog Basis-Pattern.
+ * v1.1: Klick auf CTA schliesst den Widget-Drawer (mobile), damit die
+ *       Tagebuch-Ansicht sichtbar wird.
  */
 (function () {
   'use strict';
@@ -74,7 +76,7 @@
         '<span class="gl-cwdy-streak">\uD83D\uDD25 ' + streak + '</span>' + state +
       '</div>' +
       sparkline(weights) +
-      '<a class="cw-cta" href="/diary" data-link>' + cta + '</a>';
+      '<a class="cw-cta gl-cwdy-cta" href="/diary" data-link>' + cta + '</a>';
   }
 
   function findPendingCards() {
@@ -99,6 +101,20 @@
       p.empty.outerHTML = bodyHtml(d);
     });
   }
+
+  /* v1.1: Drawer schliessen, damit /diary sichtbar wird (mobile). */
+  function closeWidgetDrawer() {
+    var d = document.getElementById('cw-drawer');
+    var b = document.getElementById('cw-backdrop');
+    if (d) d.classList.remove('cw-d-open');
+    if (b) b.classList.remove('cw-d-open');
+  }
+
+  document.addEventListener('click', function (e) {
+    var t = e.target;
+    if (!t || !t.closest) return;
+    if (t.closest('.gl-cwdy-cta')) closeWidgetDrawer();
+  }, true);
 
   setInterval(function () {
     if (typeof State === 'undefined' || !State.user) return;
