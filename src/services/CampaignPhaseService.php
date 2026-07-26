@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando.de — CampaignPhaseService v1.1 (2026-07-26)
+ * glulando.de — CampaignPhaseService v1.2 (2026-07-26)
+ *
+ * v1.2: FIX Batch-Generierung. v1.1 cachte die Phase pro Request — bei
+ *      "Posts generieren" (3-10 Posts in EINEM Request) bekamen dadurch alle
+ *      Posts dieselbe Phase. Cache entfernt: state() liest bei jedem Aufruf
+ *      neu, der Zaehler waechst durch claimTopic() zwischen den Posts, also
+ *      laeuft ein Batch sauber durch die Phasen 1,2,3...
+ *      Kosten: 2 winzige SELECTs pro Post — vernachlaessigbar gegen den AI-Call.
  *
  * v1.1: + Serien-Gedaechtnis. Bei Kampagnen mit durchgehendem Handlungsstrang
  *      (SERIES: storytelling, launch) bekommt die KI ab Phase 2 die bisherigen
@@ -11,12 +18,12 @@
  *      bleibt und sonst verworfen wuerde. Ausserhalb der Serie (Phase 1 = neuer
  *      Bogen) greift der Schutz wieder voll.
  *
- * v1.0 (2026-07-26): Kampagnen-Modus aus /admin/community-autopost wird zur
- * echten Sequenz statt einer einzelnen Prompt-Zeile. Welche Phase dran ist,
- * ergibt sich deterministisch aus der Anzahl belegter Auto-Post-Themen
- * (Tabelle autopost_topics_used) modulo Phasenanzahl. Kein State, keine
- * Migration, kein Cron, kein Frontend-Eingriff. Der Zyklus laeuft endlos —
- * nach der letzten Phase beginnt der Bogen neu (Evergreen).
+ * v1.0: Kampagnen-Modus aus /admin/community-autopost wird zur echten Sequenz
+ * statt einer einzelnen Prompt-Zeile. Welche Phase dran ist, ergibt sich
+ * deterministisch aus der Anzahl belegter Auto-Post-Themen (Tabelle
+ * autopost_topics_used) modulo Phasenanzahl. Kein State, keine Migration,
+ * kein Cron, kein Frontend-Eingriff. Der Zyklus laeuft endlos — nach der
+ * letzten Phase beginnt der Bogen neu (Evergreen).
  *
  * EINBINDUNG: PostVarietyGuard::promptBlock() haengt block() an den
  * System-Prompt JEDES Auto-Posts an — Vorschau, "Jetzt testen", "Posts
@@ -36,9 +43,6 @@ class CampaignPhaseService
 
     /** Zeichen pro Vorgaenger-Post im Serien-Kontext. */
     private const CTX_CHARS = 400;
-
-    /** Per-Request-Cache: webapp_id => ['camp','total','idx'] | null */
-    private static array $state = [];
 
     /**
      * Kampagnen MIT Dramaturgie. Modi ohne Phasen (mixed, engagement) sind
@@ -192,34 +196,31 @@ class CampaignPhaseService
         }
     }
 
-    /** Kampagne + aktuelle Phase, pro Request gecacht. */
+    /**
+     * Kampagne + aktuelle Phase. v1.2: BEWUSST ohne Cache — der Zaehler muss
+     * sich innerhalb eines Batch-Requests nach jedem claimTopic() aendern.
+     */
     private static function state(int $wid): ?array
     {
-        if (array_key_exists($wid, self::$state)) return self::$state[$wid];
-        $out = null;
         try {
-            if ($wid > 0) {
-                $row  = Database::getInstance()->queryOne(
-                    "SELECT autopost_campaign_type FROM community_ai_config WHERE webapp_id = ?",
-                    [$wid]
-                );
-                $camp = trim((string)($row->autopost_campaign_type ?? ''));
-                if ($camp !== '' && isset(self::$PHASES[$camp])) {
-                    $total = count(self::$PHASES[$camp]);
-                    if ($total > 0) {
-                        $out = [
-                            'camp'  => $camp,
-                            'total' => $total,
-                            'idx'   => self::counter($wid) % $total,
-                        ];
-                    }
-                }
-            }
+            if ($wid < 1) return null;
+            $row  = Database::getInstance()->queryOne(
+                "SELECT autopost_campaign_type FROM community_ai_config WHERE webapp_id = ?",
+                [$wid]
+            );
+            $camp = trim((string)($row->autopost_campaign_type ?? ''));
+            if ($camp === '' || !isset(self::$PHASES[$camp])) return null;
+            $total = count(self::$PHASES[$camp]);
+            if ($total < 1) return null;
+            return [
+                'camp'  => $camp,
+                'total' => $total,
+                'idx'   => self::counter($wid) % $total,
+            ];
         } catch (\Throwable $e) {
             error_log('[CampaignPhase] state: ' . $e->getMessage());
-            $out = null;
+            return null;
         }
-        return self::$state[$wid] = $out;
     }
 
     /**
