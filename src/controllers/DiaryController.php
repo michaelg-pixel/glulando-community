@@ -1,6 +1,11 @@
 <?php
 /**
- * DiaryController v1.8
+ * DiaryController v1.9
+ * v1.9: Share-Punkte ueber die Earn-Rule 'diary_share' (20 P, max_per_day=1)
+ *       statt hardcodiert 5 P. Vorteile: reference_type='diary_share' (sauber
+ *       getrennt vom taeglichen Check-in), Punkte-Notification, Multiplier/
+ *       Perks und Achievement-Check greifen. Fehlt die Regel (fremde Tenants
+ *       ohne Seed), faellt der Code auf den alten Direkt-Insert (5 P) zurueck.
  * v1.8: + Onboarding-Punkte. Beim ERSTEN Check-in ueberhaupt wird einmalig
  *       die earn_rule 'diary_use' (+50 P, is_once=1) via GamificationService
  *       vergeben. Dadurch schreibt der Insert das korrekte reference_type =
@@ -313,7 +318,28 @@ class DiaryController
             [$wid, $space ? (int)$space->id : null, $uid, $content, $mediaUrl, $mediaType]
         );
         $this->db->execute("UPDATE diary_entries SET shared_post_id = ? WHERE id = ?", [$postId, $entryId]);
-        $this->awardPoints($uid, $wid, $streak, 5, 'Tagebuch-Erfolg geteilt');
+
+        // v1.9: Punkte fuers Teilen ueber die Earn-Rule 'diary_share'
+        // (20 P, max 1/Tag) -> eigenes reference_type, Notification, Multiplier
+        // und Achievement-Check. Nur wenn die Regel existiert; sonst Fallback
+        // auf den alten Direkt-Insert (5 P), damit Tenants ohne Seed nicht
+        // leer ausgehen. Fail-silent: blockiert das Teilen nie.
+        $shareRule = null;
+        try {
+            $shareRule = $this->db->queryOne(
+                "SELECT id FROM gamification_earn_rules
+                 WHERE action_key = 'diary_share' AND (webapp_id = ? OR webapp_id = 0) AND status = 'active'
+                 ORDER BY webapp_id DESC LIMIT 1",
+                [$wid]
+            );
+        } catch (\Throwable $ex) { /* Tabelle fehlt -> Fallback */ }
+
+        if ($shareRule) {
+            try { (new GamificationService())->award($wid, $uid, 'diary_share', (int)$postId); }
+            catch (\Throwable $ex) { error_log('[Diary] diary_share award: ' . $ex->getMessage()); }
+        } else {
+            $this->awardPoints($uid, $wid, $streak, 5, 'Tagebuch-Erfolg geteilt');
+        }
 
         // v1.5: KI-Coach wuerdigt den geteilten Erfolg mit einem Kommentar.
         // Nur bei NEUEM Post (nicht im Update-Pfad) -> keine Doppel-Kommentare.
