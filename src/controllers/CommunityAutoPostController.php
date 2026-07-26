@@ -1,6 +1,18 @@
 <?php
 /**
- * glulando.de — Community AutoPost Controller v9.6 (LITE Phase 3.6)
+ * glulando.de — Community AutoPost Controller v9.7 (LITE Phase 3.6)
+ * v9.7 (2026-07-26): FIX Tageslimit wurde NIE geprueft. cronAutoPost() zaehlte
+ *      die heutigen Posts mit "metadata LIKE '%\"type\":\"autopost\"%'".
+ *      MySQL normalisiert JSON-Spalten aber MIT Leerzeichen
+ *      ({"type": "autopost"}) -> der LIKE traf nie, $todayPosted war immer 0
+ *      und autopost_frequency wurde ignoriert (Posts liefen stuendlich).
+ *      Jetzt: JSON_UNQUOTE(JSON_EXTRACT(metadata,'$.type')) = 'autopost'.
+ *      Zusaetzlich feste Slot-Verteilung: die N Posts werden gleichmaessig
+ *      ueber das gesamte Fenster (autopost_time .. autopost_time_end) verteilt
+ *      (Slot i = Start + i * (Fenster / (N-1))), statt nur "Mindestabstand seit
+ *      letztem Lauf". Verpasste Slots holt der naechste Cron-Lauf nach.
+ *      Ausserdem Zeit-Strings auf HH:MM normalisiert (robust gegen TIME-Spalten
+ *      im Format HH:MM:SS).
  * v9.6 (2026-07-25): + Deterministischer Themen-Ledger. Die KI muss jetzt in
  *      der ersten Zeile "THEMA:kurz-slug" liefern (Vorgabe kommt aus
  *      PostVarietyGuard v1.1). extractTopic() zieht die Zeile raus und
@@ -271,25 +283,41 @@ class CommunityAutoPostController
             $freq = max(1, (int)($row->autopost_frequency ?: 1));
             $days = array_map('intval', explode(',', $row->autopost_days ?: '1,3,5'));
             if (!in_array($today, $days)) continue;
-            $tStart = $row->autopost_time     ?: '09:00';
-            $tEnd   = $row->autopost_time_end ?: '20:00';
+            // v9.7: auf HH:MM normalisieren (robust gegen HH:MM:SS aus TIME-Spalten).
+            $tStart = substr(($row->autopost_time     ?: '09:00'), 0, 5);
+            $tEnd   = substr(($row->autopost_time_end ?: '20:00'), 0, 5);
             if ($now < $tStart || $now > $tEnd) continue;
 
+            // v9.7: JSON-Spalten werden von MySQL mit Leerzeichen normalisiert
+            // ({"type": "autopost"}) -> der alte LIKE '%"type":"autopost"%'
+            // traf NIE und das Tageslimit war wirkungslos.
             $todayRow = $db->queryOne(
                 "SELECT COUNT(*) AS c FROM posts
                  WHERE webapp_id = ? AND is_ai_generated = 1
                    AND DATE(created_at) = CURDATE()
-                   AND metadata LIKE '%\"type\":\"autopost\"%'",
+                   AND JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.type')) = 'autopost'",
                 [$wid]
             );
             $todayPosted = $todayRow ? (int)$todayRow->c : 0;
             if ($todayPosted >= $freq) continue;
 
-            $winSec = max(3600, strtotime($tEnd) - strtotime($tStart));
-            $gapSec = (int)floor($winSec / $freq);
-            if ($row->autopost_last_run) {
+            // v9.7: Feste Slots — die N Posts werden gleichmaessig ueber das
+            // GESAMTE Fenster verteilt. Slot i = Start + i * (Fenster/(N-1)),
+            // d.h. Post 1 zum Fensterstart, Post N zum Fensterende.
+            // 30 Min Vorlauf-Toleranz, weil der Cron nur stuendlich laeuft.
+            $startTs = strtotime(date('Y-m-d ') . $tStart);
+            $endTs   = strtotime(date('Y-m-d ') . $tEnd);
+            if (!$startTs) $startTs = time();
+            if (!$endTs || $endTs <= $startTs) $endTs = $startTs + 3600;
+            $slotSec  = $freq > 1 ? (int)floor(($endTs - $startTs) / ($freq - 1)) : 0;
+            $targetTs = $startTs + ($todayPosted * $slotSec);
+            if (time() < $targetTs - 1800) continue;
+
+            // Doppel-Post innerhalb eines Slots verhindern (z.B. wenn der Cron
+            // mehrfach pro Stunde laeuft).
+            if ($slotSec > 0 && $row->autopost_last_run) {
                 $sinceLast = time() - strtotime($row->autopost_last_run);
-                if ($sinceLast < (int)($gapSec * 0.9)) continue;
+                if ($sinceLast < (int)($slotSec * 0.5)) continue;
             }
 
             try {
