@@ -1,6 +1,14 @@
 /**
- * glulando SPA — Werbelink Status-Patch v1.2
+ * glulando SPA — Werbelink Status-Patch v1.3
  *
+ * v1.3: BUGFIX KPI-Widerspruch. Die Kachel "Einladungen" las ausschliesslich
+ *       stats.total_referrals (= affiliates.total_sales). Dieser Zaehler wird
+ *       erst bei status='granted' erhoeht. Ergebnis: oben stand "Einladungen 0",
+ *       waehrend darunter 2 Einladungen gelistet waren — fuer den Member sieht
+ *       das nach einem Datenfehler aus. Jetzt: Maximum aus total_referrals und
+ *       der tatsaechlich gelisteten Anzahl. Zusaetzlich Label-Praezisierung
+ *       "Punkte" -> bleibt, aber "Einladungen" zaehlt nun alle eingegangenen.
+ *       Keine Aenderung an Datenquelle, Layout oder Modal-Mechanik.
  * v1.2: KEIN Routen-Sprung mehr. "Details ansehen" oeffnet jetzt ein Modal
  *       ueber dem Feed statt Router.navigate('/referral'). Grund: Die
  *       /referral-Seite bricht aus dem Community-Layout aus (eigener Shell,
@@ -202,10 +210,15 @@
         var c = countByStatus(cached.recent_rewards);
         var pts = parseInt(cached.xp_per_referral || 0, 10);
 
+        // v1.3: total_sales zaehlt nur gutgeschriebene Einladungen. Damit die
+        // KPI nicht der Liste darunter widerspricht, das Maximum verwenden.
+        var listed = c.granted + c.pending + c.blocked;
+        var invites = Math.max(parseInt(st.total_referrals || 0, 10), listed);
+
         var kpi = '<div class="gl-ref-kpi">' +
             '<div><div class="gl-ref-kpi-n">' + (parseInt(st.total_clicks || 0, 10)) +
                 '</div><div class="gl-ref-kpi-l">Klicks</div></div>' +
-            '<div><div class="gl-ref-kpi-n">' + (parseInt(st.total_referrals || 0, 10)) +
+            '<div><div class="gl-ref-kpi-n">' + invites +
                 '</div><div class="gl-ref-kpi-l">Einladungen</div></div>' +
             '<div><div class="gl-ref-kpi-n" style="color:#00a884">' +
                 (parseInt(st.credits_earned || 0, 10)) +
