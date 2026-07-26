@@ -1,12 +1,21 @@
 /**
- * member-onboarding-tour.js v1.5 (23.07.2026)
+ * member-onboarding-tour.js v1.6 (26.07.2026)
  *
+ * v1.6: FIX Werbelink-Step fiel auf Mobile still aus. Der Step (v1.5) sucht
+ *       eine SICHTBARE .cw-card. Auf dem Handy liegen die Widgets im
+ *       Widgets-Panel/Drawer — waehrend der Tour auf /dashboard ist das zu,
+ *       also lieferte findReferralWidget() null und der Step wurde durch
+ *       "Ziel fehlt -> skippen" kommentarlos verschluckt. Genau der Schritt,
+ *       der am wichtigsten ist (Empfehlungsprogramm = viraler Loop).
+ *       Neu: Steps koennen "noSkip:true" + "altText" tragen. Fehlt das Ziel,
+ *       wird der Step NICHT uebersprungen, sondern zentriert ohne Spotlight
+ *       gezeigt — mit altText, der den Weg zum Widget beschreibt.
+ *       Generischer Mechanismus, gilt fuer jeden Step. Nur der Werbelink-Step
+ *       nutzt ihn aktuell; alle anderen verhalten sich unveraendert.
  * v1.5: + Werbelink-Step (my_referral). Zeigt auf die Werbelink-Karte in der
  *       rechten Widget-Sidebar (gerendert von community-widgets-sidebar.js).
  *       Das Widget wird seit UserWidgetController v1.8 jedem Member
- *       automatisch angelegt, ist also normalerweise vorhanden. Fehlt es
- *       oder ist es (z.B. auf Mobile im Drawer) nicht sichtbar, wird der
- *       Step wie gehabt automatisch uebersprungen.
+ *       automatisch angelegt, ist also normalerweise vorhanden.
  * v1.4: + Abnehm-Tagebuch-Widget als LETZTER inhaltlicher Step (vor dem
  *       Abschluss). Zeigt direkt auf das Tagebuch-Widget in der rechten
  *       Sidebar (.cw-card[data-gl-dy], gerendert von
@@ -35,7 +44,8 @@
  * + POST /engagement/tour-complete (deaktiviert alte Desktop-Tour)
  * + localStorage gl_obtour_done.
  *
- * Schritte mit fehlendem Selektor werden uebersprungen.
+ * Schritte mit fehlendem Selektor werden uebersprungen — ausser sie
+ * tragen noSkip:true (dann zentriert ohne Spotlight, siehe v1.6).
  */
 (function(){
 'use strict';
@@ -111,9 +121,10 @@ function findDiaryWidget(){
 /**
  * v1.5: Findet die Werbelink-Karte (my_referral) in der rechten Sidebar.
  * Die Karte traegt keine eigene data-Marke, daher Identifikation ueber den
- * Label-Text im Karten-Kopf (".cw-h" -> "Mein Werbelink"). Zusaetzliche
- * Absicherung: die Karte enthaelt einen Kopieren-Button (.cw-cta).
- * Nur sichtbare Karten qualifizieren.
+ * Label-Text im Karten-Kopf (".cw-h" -> "Mein Werbelink").
+ * Nur sichtbare Karten qualifizieren. Auf Mobile liegt die Karte im
+ * Widgets-Drawer und ist waehrend der Tour meist NICHT sichtbar — deshalb
+ * traegt der Step seit v1.6 noSkip:true + altText.
  */
 function findReferralWidget(){
     var cards=document.querySelectorAll('.cw-card');
@@ -141,8 +152,11 @@ function steps(){
           text:'\uD83D\uDCAC <b>Der Feed</b><br>Hier findest du alle Beitr\u00E4ge. Kommentiere und like \u2014 daf\u00FCr gibt\u0027s Punkte!' },
         { sel:'#m-rew-chip',
           text:'\u2B50 <b>Deine Punkte & dein Level</b><br>Sammle Punkte durch Aktivit\u00E4t, steige im Level auf und l\u00F6se Punkte gegen Belohnungen ein.' },
-        { find:findReferralWidget,
-          text:'\uD83C\uDF81 <b>Dein pers\u00F6nlicher Einladungslink</b><br>Lade eine Freundin ein \u2014 f\u00FCr jede, die beitritt, bekommst du Punkte. Einfach Link kopieren und per WhatsApp teilen! \uD83C\uDF1F' },
+        // v1.6: noSkip — dieser Step MUSS gezeigt werden, auch wenn das
+        // Widget im Mobile-Drawer liegt und damit nicht sichtbar ist.
+        { find:findReferralWidget, noSkip:true,
+          text:'\uD83C\uDF81 <b>Dein pers\u00F6nlicher Einladungslink</b><br>Lade eine Freundin ein \u2014 f\u00FCr jede, die beitritt, bekommst du Punkte. Einfach Link kopieren und per WhatsApp teilen! \uD83C\uDF1F',
+          altText:'\uD83C\uDF81 <b>Dein pers\u00F6nlicher Einladungslink</b><br>Lade eine Freundin ein \u2014 f\u00FCr jede, die beitritt, bekommst du Punkte. Du findest deinen Link jederzeit in deinen <b>Widgets</b> unter \u201EMein Werbelink\u201C. \uD83C\uDF1F' },
         { find:findDiaryWidget,
           text:'\uD83D\uDCD3 <b>Dein Abnehm-Tagebuch</b><br>Dein wichtigstes Werkzeug: Check hier jeden Tag in 2 Minuten ein. Der KI-Coach erkennt deine Muster \u2014 f\u00FCr deinen ersten Check-in gibt\u0027s <b>+50 Punkte</b>! \uD83D\uDD25' },
         { sel:null,
@@ -239,7 +253,12 @@ function startTour(){
 
         var hasTarget=!!(s.sel || s.find);
         var el=hasTarget?visibleTarget(s):null;
-        if(hasTarget && !el){ idx++; show(); return; } // Ziel fehlt -> Schritt skippen
+        // v1.6: Ziel fehlt -> normal skippen, ausser der Step ist als
+        // noSkip markiert (dann zentriert ohne Spotlight zeigen).
+        if(hasTarget && !el && !s.noSkip){ idx++; show(); return; }
+
+        // v1.6: ohne sichtbares Ziel ggf. den erklaerenden Alternativtext
+        var txt=(!el && s.altText) ? s.altText : s.text;
 
         if(el){
             var r=el.getBoundingClientRect();
@@ -249,6 +268,7 @@ function startTour(){
             spot.style.left=(r.left-pad)+'px';
             spot.style.width=(r.width+pad*2)+'px';
             spot.style.height=Math.min(r.height+pad*2, window.innerHeight*0.5)+'px';
+            bub.style.transform='';
             // Bubble unterhalb, sonst oberhalb
             var below=r.bottom+pad+12;
             if(below+170<window.innerHeight){
@@ -258,7 +278,8 @@ function startTour(){
                 bub.style.bottom=(window.innerHeight-r.top+pad+12)+'px';
             }
         } else {
-            // Abschluss-Schritt: zentriert, kein Spotlight
+            // Kein Ziel (Abschluss-Schritt oder noSkip ohne Widget):
+            // zentriert, kein Spotlight
             spot.style.display='none';
             bub.style.top='50%'; bub.style.bottom='auto';
             bub.style.transform='translateY(-50%)';
@@ -266,7 +287,7 @@ function startTour(){
 
         var isLast=(idx===st.length-1);
         bub.innerHTML=
-            '<div class="gl-obt-txt">'+s.text+'</div>'+
+            '<div class="gl-obt-txt">'+txt+'</div>'+
             '<div class="gl-obt-row">'+
             '<div class="gl-obt-dots">'+st.map(function(_,i){
                 return '<span class="gl-obt-dot'+(i===idx?' on':'')+'"></span>';
@@ -327,5 +348,5 @@ var bootInt=setInterval(async function(){
     startWhenWelcomeClosed();
 },900);
 
-window.__glObtourLoaded='1.5';
+window.__glObtourLoaded='1.6';
 })();
