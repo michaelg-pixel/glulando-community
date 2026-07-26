@@ -1,17 +1,23 @@
 <?php
 /**
- * glulando.de — PostVarietyGuard v1.2 (2026-07-26)
+ * glulando.de — PostVarietyGuard v1.3 (2026-07-26)
+ *
+ * v1.3 (2026-07-26): Serien-Ausnahme. Bei laufendem Serien-Bogen
+ *      (CampaignPhaseService::seriesActive() -> storytelling/launch ab Phase 2)
+ *      werden isTopicBlocked() und die Aehnlichkeits-Heuristik in isDuplicate()
+ *      ausgesetzt. Grund: eine Serie bleibt ABSICHTLICH beim selben Thema und
+ *      denselben Personen — der Themen-Ledger haette jede Fortsetzung als
+ *      Wiederholung verworfen. Der Schutz greift wieder voll, sobald ein neuer
+ *      Bogen beginnt (Phase 1) oder eine Nicht-Serien-Kampagne laeuft.
+ *      Die Floskel-Sperre (BANNED_HOOKS) bleibt IMMER aktiv.
  *
  * v1.2 (2026-07-26): + Kampagnen-Phase. promptBlock() haengt am Ende
  *      CampaignPhaseService::block($wid) an. Damit wird der Kampagnen-Modus
- *      aus /admin/community-autopost bei Modi mit Dramaturgie (launch,
- *      storytelling, expert_series, onboarding, value_8020) zu einer echten
+ *      aus /admin/community-autopost bei Modi mit Dramaturgie zu einer echten
  *      Sequenz statt einer einzelnen Prompt-Zeile. Bewusst hier eingehaengt:
  *      promptBlock() ist die EINE Stelle, durch die alle Auto-Post-Pfade
  *      laufen (Vorschau, Jetzt testen, Generieren, Cron) — so bleibt der
  *      grosse CommunityAutoPostController unangetastet.
- *      Eigener try/catch: ein Fehler dort darf die Anti-Wiederholung nicht
- *      mitreissen.
  *
  * Verhindert Wiederholungen bei KI-Auto-Posts (gleiche Hook-Floskel,
  * gleiches Thema zweimal). Drei Schichten:
@@ -67,8 +73,12 @@ class PostVarietyGuard
     public static function promptBlock(int $wid, int $limit = 12): string
     {
         try {
-            $recent = self::recent($wid, $limit);
-            $slugs  = self::usedSlugs($wid, 40);
+            // v1.3: In einer laufenden Serie ist Wiederholung gewollt — dann
+            // keine Negativliste, sonst arbeitet der Prompt gegen sich selbst.
+            $series = self::seriesActive($wid);
+
+            $recent = $series ? [] : self::recent($wid, $limit);
+            $slugs  = $series ? [] : self::usedSlugs($wid, 40);
             $style  = self::HOOK_STYLES[array_rand(self::HOOK_STYLES)];
 
             $out = 'ANTI-WIEDERHOLUNG (PFLICHT):';
@@ -104,6 +114,13 @@ class PostVarietyGuard
         }
     }
 
+    /** v1.3: Laeuft gerade ein Serien-Bogen? Fail-silent -> false. */
+    private static function seriesActive(int $wid): bool
+    {
+        try { return CampaignPhaseService::seriesActive($wid); }
+        catch (\Throwable $e) { return false; }
+    }
+
     // ------------------------------------------------------------ Themen-ID
 
     /**
@@ -127,6 +144,9 @@ class PostVarietyGuard
     public static function isTopicBlocked(int $wid, string $slug): bool
     {
         try {
+            // v1.3: Serien-Fortsetzung darf beim selben Thema bleiben.
+            if (self::seriesActive($wid)) return false;
+
             $slug = self::slugify($slug);
             if ($slug === '') return false;
             $new = self::slugTokens($slug);
@@ -190,9 +210,13 @@ class PostVarietyGuard
             $newHook = self::norm(self::firstLine($text));
             if ($newHook === '') return false;
 
+            // Floskel-Sperre gilt IMMER, auch in einer Serie.
             foreach (self::BANNED_HOOKS as $b) {
                 if (strpos($newHook, $b) === 0) return true;
             }
+
+            // v1.3: Serien-Fortsetzung ist absichtlich thematisch nah.
+            if (self::seriesActive($wid)) return false;
 
             $newWords = self::topWords($text);
             foreach (self::recent($wid, $limit) as $old) {
