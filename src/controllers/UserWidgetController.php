@@ -1,13 +1,18 @@
 <?php
 /**
- * UserWidgetController v1.8
+ * UserWidgetController v1.9
+ * v1.9: LOCKED_WIDGETS - "Mein Werbelink" (my_referral) ist fest verankert.
+ *       - delete() verweigert das Entfernen gesperrter Widgets (403).
+ *       - update() ignoriert is_active=0 fuer gesperrte Widgets (Bypass-Schutz).
+ *       - ensureAutoWidgets() reaktiviert ein frueher soft-geloeschtes
+ *         gesperrtes Widget wieder (is_active = 1), damit es bei allen
+ *         Bestands-Membern zurueckkommt.
+ *       - list() liefert 'locked' => true, damit das Frontend das X ausblendet.
  * v1.8: Auto-Provisioning fuer Standard-Widgets (AUTO_WIDGETS).
  *       - list() legt fehlende Standard-Widgets einmalig an (my_referral),
  *         damit Member den Werbelink sofort sehen ohne ihn selbst
  *         hinzuzufuegen.
- *       - delete() ist jetzt Soft-Delete (is_active = 0). Ohne das wuerde
- *         ensureAutoWidgets() ein vom Member entferntes Widget bei jedem
- *         Reload neu anlegen -> es liesse sich nie loeschen.
+ *       - delete() ist Soft-Delete (is_active = 0).
  *       - create() reaktiviert ein soft-geloeschtes Widget statt 409 zu
  *         werfen (sonst koennte der Member es nie wieder hinzufuegen).
  * v1.7: wReferral liefert ds24_affiliate_id (affiliates.digistore_vendor_id)
@@ -48,13 +53,19 @@ class UserWidgetController
      */
     private const AUTO_WIDGETS = ['my_referral'];
 
+    /**
+     * v1.9: Widget-Typen die der Member nicht entfernen darf.
+     * Werden von ensureAutoWidgets() aktiv gehalten.
+     */
+    private const LOCKED_WIDGETS = ['my_referral'];
+
     public function __construct() { $this->db = Database::getInstance(); }
 
     public function catalog(array $params): void
     {
         $items = [];
         foreach (self::CATALOG as $type => $info) {
-            $items[] = ['type' => $type] + $info;
+            $items[] = ['type' => $type, 'locked' => in_array($type, self::LOCKED_WIDGETS, true)] + $info;
         }
         Response::success(['catalog' => $items]);
     }
@@ -81,6 +92,7 @@ class UserWidgetController
                 'type' => $r->widget_type,
                 'label' => $meta['label'] ?? $r->widget_type,
                 'icon' => $meta['icon'] ?? '?',
+                'locked' => in_array($r->widget_type, self::LOCKED_WIDGETS, true),
                 'config' => $cfg,
                 'data' => $data,
             ];
@@ -89,9 +101,9 @@ class UserWidgetController
     }
 
     /**
-     * v1.8: Legt Standard-Widgets einmalig pro User+WebApp an.
-     * Existiert die Zeile bereits - auch mit is_active = 0, weil der Member
-     * sie bewusst entfernt hat - passiert nichts. Fail-silent: ein Fehler
+     * v1.8/v1.9: Legt Standard-Widgets einmalig pro User+WebApp an.
+     * Gesperrte Typen (LOCKED_WIDGETS) werden zusaetzlich reaktiviert,
+     * falls sie frueher soft-geloescht wurden. Fail-silent: ein Fehler
      * hier darf das Laden der Widget-Liste niemals verhindern.
      */
     private function ensureAutoWidgets(int $uid, int $wid): void
@@ -100,10 +112,15 @@ class UserWidgetController
             if (!isset(self::CATALOG[$type])) continue;
             try {
                 $ex = $this->db->queryOne(
-                    "SELECT id FROM user_widgets WHERE user_id = ? AND webapp_id = ? AND widget_type = ? LIMIT 1",
+                    "SELECT id, is_active FROM user_widgets WHERE user_id = ? AND webapp_id = ? AND widget_type = ? LIMIT 1",
                     [$uid, $wid, $type]
                 );
-                if ($ex) continue;
+                if ($ex) {
+                    if ((int)$ex->is_active === 0 && in_array($type, self::LOCKED_WIDGETS, true)) {
+                        $this->db->execute("UPDATE user_widgets SET is_active = 1 WHERE id = ?", [(int)$ex->id]);
+                    }
+                    continue;
+                }
                 $this->db->execute(
                     "INSERT INTO user_widgets (user_id, webapp_id, widget_type, position, is_active) VALUES (?, ?, ?, 1, 1)",
                     [$uid, $wid, $type]
@@ -150,12 +167,16 @@ class UserWidgetController
     {
         [$user, $wid] = $this->ctx();
         $id = (int)($params['id'] ?? 0);
-        $w = $this->db->queryOne("SELECT id FROM user_widgets WHERE id = ? AND user_id = ?", [$id, (int)$user->sub]);
+        $w = $this->db->queryOne("SELECT id, widget_type FROM user_widgets WHERE id = ? AND user_id = ?", [$id, (int)$user->sub]);
         if (!$w) { Response::error('Widget nicht gefunden.', 404); return; }
+        $locked = in_array($w->widget_type, self::LOCKED_WIDGETS, true);
         $d = $this->json();
         $fields = []; $vals = [];
         if (array_key_exists('position', $d))   { $fields[] = 'position = ?';   $vals[] = (int)$d['position']; }
-        if (array_key_exists('is_active', $d))  { $fields[] = 'is_active = ?';  $vals[] = (int)$d['is_active']; }
+        // v1.9: gesperrte Widgets duerfen nicht per is_active=0 deaktiviert werden
+        if (array_key_exists('is_active', $d) && !($locked && (int)$d['is_active'] === 0)) {
+            $fields[] = 'is_active = ?';  $vals[] = (int)$d['is_active'];
+        }
         if (array_key_exists('config', $d))     { $fields[] = 'config = ?';     $vals[] = json_encode($d['config']); }
         if (empty($fields)) { Response::error('Keine Aenderungen.', 422); return; }
         $vals[] = $id;
@@ -167,11 +188,21 @@ class UserWidgetController
      * v1.8: Soft-Delete. Die Zeile bleibt als Marker erhalten, damit
      * ensureAutoWidgets() ein bewusst entferntes Standard-Widget nicht
      * beim naechsten Reload wieder anlegt.
+     * v1.9: Gesperrte Widgets (LOCKED_WIDGETS) koennen nicht entfernt werden.
      */
     public function delete(array $params): void
     {
         [$user] = $this->ctx();
         $id = (int)($params['id'] ?? 0);
+        $w = $this->db->queryOne(
+            "SELECT id, widget_type FROM user_widgets WHERE id = ? AND user_id = ?",
+            [$id, (int)$user->sub]
+        );
+        if (!$w) { Response::error('Widget nicht gefunden.', 404); return; }
+        if (in_array($w->widget_type, self::LOCKED_WIDGETS, true)) {
+            Response::error('Dieses Widget ist fest verankert und kann nicht entfernt werden.', 403);
+            return;
+        }
         $this->db->execute(
             "UPDATE user_widgets SET is_active = 0 WHERE id = ? AND user_id = ?",
             [$id, (int)$user->sub]
