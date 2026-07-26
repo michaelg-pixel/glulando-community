@@ -1,20 +1,18 @@
 <?php
 /**
- * glulando.de — Support Service v3.1
+ * glulando.de — Support Service v3.2
+ * v3.2: FIX abgeschnittene KI-Antworten. gemini-2.5-flash hat Thinking per Default
+ *       aktiv; die Thinking-Tokens zaehlen gegen maxOutputTokens (800) — dadurch
+ *       wurde die sichtbare Antwort mitten im Satz gekappt (finishReason=MAX_TOKENS).
+ *       Fix: thinkingConfig.thinkingBudget=0, maxOutputTokens 2048, alle parts
+ *       zusammenfuegen, finishReason loggen. Zusaetzlich estimateConfidence
+ *       praeziser (kein Fehlalarm mehr bei jedem Wort "admin"/"mensch").
  * v3.1: + Struktur-Regel im System-Prompt. Bei chaotischen/langen Anfragen mit
  *       mehreren Fragen zerlegt die KI zuerst in nummerierte Einzelpunkte und
- *       beantwortet Punkt fuer Punkt. Behebt "KI kommt ins Schlingen" bei
- *       wahllosem Fliesstext. Reine Prompt-Aenderung, keine Logik-Aenderung.
- * v3.0: callAiProvider() mit Auto-Fallback. Wenn der eingestellte Provider keinen Key hat,
- *       wird automatisch ein anderer Provider mit Key probiert (anthropic -> openai -> gemini).
- *       Verhindert "KI-Support nicht konfiguriert"-Fehler bei Tenants die nur einen
- *       Provider hinterlegt haben (z.B. nur OpenAI) aber als Default 'gemini' im Code steht.
+ *       beantwortet Punkt fuer Punkt.
+ * v3.0: callAiProvider() mit Auto-Fallback (anthropic -> openai -> gemini).
  * v2.9: FIX Push-Link — Frontend-Route ist /admin/support (kein /tickets/{id}!).
- *       Push-Link jetzt /admin/support?ticket={id}. Email-Link zur korrekten
- *       Tenant-Subdomain (vorher hart auf glulando.de = falsche Domain).
- * v2.8: FIX escalateTicket() — Push direkt via PushService (agent_push_queue
- *       gibt es nicht). FIX notifications-Spalte 'message' statt 'body'.
- *       NEW detectAdminReferral() fuer Sicherheits-Verweise.
+ * v2.8: FIX escalateTicket() — Push direkt via PushService.
  * v2.7: FIX Gemini-Model auf gemini-2.5-flash
  * v2.5: escalateTicket() sendet Push + Email an Admins, dedupe ueber 1h
  */
@@ -40,6 +38,9 @@ class SupportService
         'openai'    => 'openai',
         'gemini'    => 'gemini',
     ];
+
+    /** v3.2: Zentrales Output-Limit fuer alle Provider. */
+    private const MAX_OUTPUT_TOKENS = 2048;
 
     private Database $db;
 
@@ -85,7 +86,8 @@ class SupportService
         $sp .= "- Nutze das interne Wissen um SPEZIFISCHE Antworten zu geben.\n";
         $sp .= "- Beziehe dich auf den Kursfortschritt und Credit-Stand des Members wenn relevant.\n";
         $sp .= "- Verweise auf konkrete Kurse/Videos wenn die Frage dazu passt.\n";
-        $sp .= "- Halte Antworten kurz (max 4-5 Saetze) aber hilfreich.\n";
+        $sp .= "- Halte Antworten kurz (max 4-5 Saetze) aber hilfreich. Schreibe IMMER "
+             . "vollstaendige Saetze und beende deine Antwort sauber.\n";
         $sp .= "- Wenn du dir unsicher bist, sag ehrlich dass du an einen Menschen weiterleitest.\n";
         $sp .= "- Bei Kuendigung, Refund oder technischen Bugs: Empfiehl menschlichen Support.\n";
         $sp .= "- Sei empathisch bei frustrierten Usern.\n";
@@ -327,7 +329,6 @@ class SupportService
 
     /**
      * v3.0: Auto-Fallback. Wenn der gewuenschte Provider keinen Key hat, probier andere durch.
-     * Verhindert "KI-Support nicht konfiguriert"-Fehler wenn IRGENDEIN Provider verfuegbar ist.
      */
     private function callAiProvider(string $provider, string $sp, array $messages, int $webappId): string
     {
@@ -358,6 +359,10 @@ class SupportService
         return 'KI-Support nicht konfiguriert. Bitte wende dich an den Admin.';
     }
 
+    /**
+     * v3.2: thinkingBudget=0 (sonst fressen Thinking-Tokens das Output-Limit und
+     * die Antwort bricht mitten im Satz ab) + alle parts zusammenfuegen.
+     */
     private function callGemini(?string $apiKey, string $sp, array $messages): string
     {
         if (empty($apiKey)) return 'KI-Support nicht konfiguriert. Bitte wende dich an den Admin.';
@@ -368,19 +373,37 @@ class SupportService
         $payload = json_encode([
             'system_instruction' => ['parts' => [['text' => $sp]]],
             'contents' => $contents,
-            'generationConfig' => ['maxOutputTokens' => 800, 'temperature' => 0.7],
+            'generationConfig' => [
+                'maxOutputTokens' => self::MAX_OUTPUT_TOKENS,
+                'temperature'     => 0.7,
+                'thinkingConfig'  => ['thinkingBudget' => 0],
+            ],
         ]);
         $url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={$apiKey}";
         $ch = curl_init($url);
         curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true,
-            CURLOPT_HTTPHEADER => ['Content-Type: application/json'], CURLOPT_POSTFIELDS => $payload, CURLOPT_TIMEOUT => 30]);
+            CURLOPT_HTTPHEADER => ['Content-Type: application/json'], CURLOPT_POSTFIELDS => $payload, CURLOPT_TIMEOUT => 40]);
         $body = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
         if ($code !== 200) {
             error_log("SupportService callGemini HTTP {$code}: " . substr((string)$body, 0, 300));
             return 'Ich kann gerade nicht antworten. Ein Mensch wird sich kuemmern.';
         }
         $data = json_decode($body, true);
-        return $data['candidates'][0]['content']['parts'][0]['text'] ?? 'Keine Antwort generiert.';
+        $cand = $data['candidates'][0] ?? [];
+        $text = '';
+        foreach (($cand['content']['parts'] ?? []) as $part) {
+            if (!empty($part['text'])) $text .= $part['text'];
+        }
+        $text = trim($text);
+        $finish = $cand['finishReason'] ?? '';
+        if ($text === '') {
+            error_log("SupportService callGemini leere Antwort, finishReason={$finish}");
+            return 'Ich kann gerade nicht antworten. Ein Mensch wird sich kuemmern.';
+        }
+        if ($finish === 'MAX_TOKENS') {
+            error_log("SupportService callGemini MAX_TOKENS erreicht — Antwort evtl. gekuerzt.");
+        }
+        return $text;
     }
 
     private function callOpenAi(?string $apiKey, string $sp, array $messages): string
@@ -388,18 +411,20 @@ class SupportService
         if (empty($apiKey)) return 'KI-Support nicht konfiguriert.';
         $apiMessages = [['role' => 'system', 'content' => $sp]];
         foreach ($messages as $msg) $apiMessages[] = ['role' => $msg['role'], 'content' => $msg['content']];
-        $payload = json_encode(['model' => 'gpt-4o-mini', 'messages' => $apiMessages, 'max_tokens' => 800, 'temperature' => 0.7]);
+        $payload = json_encode(['model' => 'gpt-4o-mini', 'messages' => $apiMessages,
+            'max_tokens' => self::MAX_OUTPUT_TOKENS, 'temperature' => 0.7]);
         $ch = curl_init('https://api.openai.com/v1/chat/completions');
         curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true,
             CURLOPT_HTTPHEADER => ['Content-Type: application/json', "Authorization: Bearer {$apiKey}"],
-            CURLOPT_POSTFIELDS => $payload, CURLOPT_TIMEOUT => 30]);
+            CURLOPT_POSTFIELDS => $payload, CURLOPT_TIMEOUT => 40]);
         $body = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
         if ($code !== 200) {
             error_log("SupportService callOpenAi HTTP {$code}: " . substr((string)$body, 0, 300));
             return 'Ich kann gerade nicht antworten. Ein Mensch wird sich kuemmern.';
         }
         $data = json_decode($body, true);
-        return $data['choices'][0]['message']['content'] ?? 'Keine Antwort generiert.';
+        $text = trim((string)($data['choices'][0]['message']['content'] ?? ''));
+        return $text !== '' ? $text : 'Keine Antwort generiert.';
     }
 
     private function callClaude(?string $apiKey, string $sp, array $messages): string
@@ -407,23 +432,37 @@ class SupportService
         if (empty($apiKey)) return 'KI-Support nicht konfiguriert.';
         $apiMessages = [];
         foreach ($messages as $msg) $apiMessages[] = ['role' => $msg['role'], 'content' => $msg['content']];
-        $payload = json_encode(['model' => 'claude-haiku-4-5-20251001', 'system' => $sp, 'messages' => $apiMessages, 'max_tokens' => 800]);
+        $payload = json_encode(['model' => 'claude-haiku-4-5-20251001', 'system' => $sp,
+            'messages' => $apiMessages, 'max_tokens' => self::MAX_OUTPUT_TOKENS]);
         $ch = curl_init('https://api.anthropic.com/v1/messages');
         curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true,
             CURLOPT_HTTPHEADER => ['Content-Type: application/json', "x-api-key: {$apiKey}", 'anthropic-version: 2023-06-01'],
-            CURLOPT_POSTFIELDS => $payload, CURLOPT_TIMEOUT => 30]);
+            CURLOPT_POSTFIELDS => $payload, CURLOPT_TIMEOUT => 40]);
         $body = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
         if ($code !== 200) {
             error_log("SupportService callClaude HTTP {$code}: " . substr((string)$body, 0, 300));
             return 'Ich kann gerade nicht antworten. Ein Mensch wird sich kuemmern.';
         }
         $data = json_decode($body, true);
-        return $data['content'][0]['text'] ?? 'Keine Antwort generiert.';
+        $text = '';
+        foreach (($data['content'] ?? []) as $block) {
+            if (($block['type'] ?? '') === 'text' && !empty($block['text'])) $text .= $block['text'];
+        }
+        $text = trim($text);
+        return $text !== '' ? $text : 'Keine Antwort generiert.';
     }
 
+    /**
+     * v3.2: Praezisere Indikatoren. Vorher loeste jedes Vorkommen von "admin"
+     * oder "mensch" eine Fehl-Eskalation aus (z.B. bei "Admin-Bereich").
+     */
     private function estimateConfidence(string $response, string $question): float
     {
-        $indicators = ['nicht sicher','weiss nicht','kann ich nicht','leite dich weiter','mensch','admin','nicht verfuegbar','nicht konfiguriert','unsicher','keine antwort'];
+        $indicators = [
+            'nicht sicher', 'weiss nicht', 'kann ich nicht', 'leite dich weiter',
+            'an einen menschen', 'menschlichen support', 'wende dich an den admin',
+            'nicht verfuegbar', 'nicht konfiguriert', 'unsicher', 'keine antwort',
+        ];
         $lower = mb_strtolower($response);
         foreach ($indicators as $i) { if (str_contains($lower, $i)) return 0.3; }
         $wc = str_word_count($response);
