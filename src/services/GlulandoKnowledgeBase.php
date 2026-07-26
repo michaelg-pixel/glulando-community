@@ -1,11 +1,12 @@
 <?php
 /**
- * glulando.de — Glulando Knowledge Base v1.3
- * v1.3: Preis-Angaben entfernt (Modell ist gekoppelt an Kurs/Coaching, zu komplex
- *       fuer starre KI-Regel). KI nennt KEINE Preise/Zahlen mehr und eskaliert
- *       Preis-/Vertragsfragen an den Menschen. + FAQ Rechtstexte-Generator &
- *       Cookie-Banner (Admin -> Rechtliches), damit Faelle wie fehlende
- *       AGB/Widerruf KI-loesbar werden.
+ * glulando.de — Glulando Knowledge Base v1.4
+ * v1.4: + FAQ "Wie erstelle ich meinen eigenen API-Key?" (OpenAI/Gemini/Anthropic)
+ *       inkl. Schritt-fuer-Schritt + Guthaben-Hinweis. Sicherheitsregel praezisiert:
+ *       Anleitungen zum SELBST-Erstellen sind ERLAUBT, nur konkrete Key-Werte
+ *       bleiben tabu. Vorher hat die KI die Frage faelschlich als Sicherheitsthema
+ *       abgeblockt statt zu helfen.
+ * v1.3: Preis-Angaben entfernt. + FAQ Rechtstexte-Generator & Cookie-Banner.
  * v1.2: + Security-Block: KI gibt KEINE sensiblen Daten preis.
  * v1.1: + getGlobalGuardBlock().
  * v1.0: Initial. Zentrales Produktwissen fuer Support-KI.
@@ -51,6 +52,13 @@ NIEMALS preisgeben oder bestaetigen:
 - Interne Server-Pfade, Dateisystem-Strukturen, Code-Geheimnisse
 - DSGVO-Personendaten anderer Tenants oder Member
 
+AUSDRUECKLICH ERLAUBT (kein Sicherheitsthema, bitte HILF hier konkret):
+- Erklaeren WIE ein User sich SELBST einen eigenen API-Key erstellt
+  (OpenAI, Google Gemini, Anthropic, ElevenLabs, Bunny.net usw.) —
+  inkl. Schritt-fuer-Schritt-Anleitung und offizieller Links.
+- Erklaeren WO im Admin-Bereich der eigene Key eingetragen wird.
+Nur die konkreten Key-WERTE selbst nennst du nie.
+
 NIEMALS eigenstaendig entscheiden — IMMER an Mensch eskalieren:
 - Preis-, Tarif- und Vertragsfragen ("was kostet", "welcher Preis",
   "Abo", "Laufzeit", "Verlaengerung") — NIEMALS Zahlen/Preise nennen
@@ -79,7 +87,7 @@ SECURITY;
     }
 
     /**
-     * Produktwissen-Block (v1.3 — ohne Preisangaben).
+     * Produktwissen-Block (v1.4).
      */
     public static function getProductBlock(): string
     {
@@ -134,6 +142,34 @@ INTEGRATIONEN (verfuegbar fuer Admins):
 - OpenAI / Gemini / Claude (KI-Provider fuer Coach-Agent)
 
 HAEUFIGE FRAGEN (FAQ):
+
+F: "Wo bekomme ich einen AI-/API-Key? Wie erstelle ich ihn?"
+A: Glulando arbeitet nach dem BYOK-Prinzip (Bring Your Own Key) — jeder Admin
+   nutzt seinen eigenen KI-Key. Beantworte diese Frage IMMER hilfreich mit
+   dieser Anleitung (das ist kein Sicherheitsthema):
+
+   Google Gemini (guenstigster Einstieg, Gratis-Kontingent):
+   1. https://aistudio.google.com/apikey oeffnen, mit Google-Konto einloggen
+   2. "Create API key" klicken, Projekt waehlen
+   3. Key kopieren (wird nur einmal vollstaendig angezeigt)
+
+   OpenAI (ChatGPT):
+   1. https://platform.openai.com/api-keys oeffnen, registrieren/einloggen
+   2. "Create new secret key" klicken, Key kopieren
+   3. Unter "Billing" Guthaben aufladen (typisch ab ca. 5 USD) — ohne
+      Guthaben liefert der Key nur Fehler
+   Wichtig: Ein ChatGPT-Plus-Abo ist NICHT dasselbe wie API-Guthaben.
+
+   Anthropic (Claude):
+   1. https://console.anthropic.com/settings/keys oeffnen
+   2. "Create Key" klicken, Guthaben unter "Billing" aufladen
+
+   Danach in Glulando eintragen:
+   Admin-Bereich -> Integrationen -> passenden Provider waehlen -> Key
+   einfuegen -> speichern. Der Key wird verschluesselt gespeichert und
+   ist nur fuer die eigene Community aktiv.
+   Zusatz: Im Videokurs ist der Ablauf ebenfalls Schritt fuer Schritt gezeigt.
+   Den Key bitte niemals im Chat oder in der Community posten.
 
 F: "Wie erstelle ich eine Community?"
 A: Nach dem Kauf erhaelst du Zugang zu glulando.de/signup und kannst
@@ -193,6 +229,8 @@ SUPPORT-ESKALATION ZWINGEND BEI:
 - DSGVO-Auskunftsersuchen
 - API-Integrations-Fehler (spezifische Fehlermeldungen)
 - Sicherheitsthemen (siehe Sicherheitsregeln oben)
+HINWEIS: Die reine Frage "wie erstelle ich einen API-Key" ist KEIN
+Eskalationsgrund — die beantwortest du selbst mit der Anleitung oben.
 
 TONFALL REGELN:
 - Du bist der Glulando Support-Agent, sprich als "wir" (das Glulando-Team).
@@ -221,6 +259,12 @@ PREISE: NIEMALS Zahlen/Tarife nennen — Preis-/Vertragsfragen immer an den
 menschlichen Support (Michael) eskalieren. Zahlung via Digistore24.
 Rechtstexte + Cookie-Banner: Admin -> "Rechtliches" (/admin/legal), per KI
 generieren, dann "Speichern & Veroeffentlichen". Externe Texte einfuegbar.
+API-KEY (BYOK): Frage "wo bekomme ich einen AI-/API-Key" IMMER selbst
+beantworten, nicht eskalieren. Gemini: https://aistudio.google.com/apikey
+(Gratis-Kontingent). OpenAI: https://platform.openai.com/api-keys + Guthaben
+aufladen (ChatGPT-Plus zaehlt NICHT). Claude: https://console.anthropic.com/settings/keys
+Danach Admin -> Integrationen -> Provider -> Key einfuegen -> speichern.
+Key niemals im Chat posten; konkrete Key-Werte nennst du nie.
 URLs: https://glulando.de (Info), https://glulando.de/signup (Admin nach Kauf),
       https://app.glulando.de (App), https://glulando.de/partner (Affiliate).
 Eskaliere bei: Preis/Vertrag, Refund, Kuendigung, Bugs, DSGVO, API-Fehlern, Sicherheit.
