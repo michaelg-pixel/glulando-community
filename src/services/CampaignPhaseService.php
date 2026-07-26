@@ -1,13 +1,22 @@
 <?php
 /**
- * glulando.de — CampaignPhaseService v1.2 (2026-07-26)
+ * glulando.de — CampaignPhaseService v1.3 (2026-07-26)
+ *
+ * v1.3: FIX Serie konnte haengenbleiben. Der Phasen-Zaehler ist COUNT() auf
+ *      autopost_topics_used, und dort ist (webapp_id, topic_slug) UNIQUE —
+ *      liefert die KI in einer Serie zweimal denselben Slug (wahrscheinlich,
+ *      weil dieselbe Geschichte weitererzaehlt wird), kommt keine neue Zeile
+ *      dazu, der Zaehler steht und die Serie bleibt ewig in derselben Phase.
+ *      Ab Phase 2 verlangt der Prompt daher einen Slug mit Suffix
+ *      "-schritt-N". Phase 1 behaelt einen freien Slug (neuer Bogen, sonst
+ *      wuerde das Wort "schritt" die Token-Ueberschneidung im wieder aktiven
+ *      Themen-Ledger unnoetig hochziehen).
  *
  * v1.2: FIX Batch-Generierung. v1.1 cachte die Phase pro Request — bei
  *      "Posts generieren" (3-10 Posts in EINEM Request) bekamen dadurch alle
  *      Posts dieselbe Phase. Cache entfernt: state() liest bei jedem Aufruf
  *      neu, der Zaehler waechst durch claimTopic() zwischen den Posts, also
  *      laeuft ein Batch sauber durch die Phasen 1,2,3...
- *      Kosten: 2 winzige SELECTs pro Post — vernachlaessigbar gegen den AI-Call.
  *
  * v1.1: + Serien-Gedaechtnis. Bei Kampagnen mit durchgehendem Handlungsstrang
  *      (SERIES: storytelling, launch) bekommt die KI ab Phase 2 die bisherigen
@@ -15,8 +24,7 @@
  *      jeder Post eine andere Geschichte. Zusaetzlich seriesActive(): waehrend
  *      eines laufenden Bogens setzt PostVarietyGuard (v1.3) den Themen-/
  *      Duplikat-Schutz aus, weil eine Serie ABSICHTLICH beim selben Thema
- *      bleibt und sonst verworfen wuerde. Ausserhalb der Serie (Phase 1 = neuer
- *      Bogen) greift der Schutz wieder voll.
+ *      bleibt und sonst verworfen wuerde.
  *
  * v1.0: Kampagnen-Modus aus /admin/community-autopost wird zur echten Sequenz
  * statt einer einzelnen Prompt-Zeile. Welche Phase dran ist, ergibt sich
@@ -108,6 +116,9 @@ class CampaignPhaseService
             if (self::isSeries($st['camp'])) {
                 if ($st['idx'] > 0) {
                     $out .= self::storyContext($wid, $st['idx']);
+                    // v1.3: Slug pro Schritt eindeutig halten (siehe Header).
+                    $out .= "\nDEIN THEMA-SLUG MUSS auf \"-schritt-{$step}\" enden,"
+                          . " Format: THEMA:zwei-woerter-schritt-{$step}";
                 } else {
                     $out .= "\nDies ist der START eines neuen Bogens — beginne bewusst etwas Neues"
                           . ' und knuepfe NICHT an die letzten Posts an.';
