@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Community AutoPost Controller v7.3
+ * glulando.de — Community AutoPost Controller v7.4
+ * v7.4: FIX Cron laeuft nur noch fuer existierende, aktive WebApps
+ *        → JOIN webapps (status='active') statt reinem autopost_enabled-Filter
+ *        → Admin-Check VOR dem KI-Call (kein Token-Verbrauch fuer Karteileichen)
  * v7.3: FIX cronAutoPost() respektiert autopost_frequency
  *        → Tageszaehler (COUNT posts metadata.type='autopost') statt 1x/Tag-Guard
  *        → Mindestabstand = Zeitfenster / frequency
@@ -160,9 +163,12 @@ class CommunityAutoPostController
     /* ═══ CRON: Automatisches Posten ═══ */
 
     /**
-     * v7.3: Respektiert autopost_frequency (= Posts pro Tag).
+     * v7.4: Nur existierende WebApps mit status='active'.
+     *       community_ai_config wird beim Loeschen einer WebApp nicht mit
+     *       aufgeraeumt — ohne JOIN laeuft der Cron durch Karteileichen.
+     *       Ausserdem: Admin-Check vor dem KI-Call statt danach.
      *
-     * Zwei Bremsen statt des alten "1x pro Tag"-Guards:
+     * v7.3: Respektiert autopost_frequency (= Posts pro Tag).
      *   1. Tageszaehler — wie viele autopost-Posts existieren heute schon?
      *   2. Mindestabstand — Zeitfenster / frequency (5 Min Toleranz fuer Cron-Drift)
      *
@@ -173,9 +179,11 @@ class CommunityAutoPostController
     {
         $db = Database::getInstance();
         $configs = $db->query(
-            "SELECT webapp_id, autopost_days, autopost_time, autopost_time_end,
-                    autopost_frequency, autopost_last_run
-             FROM community_ai_config WHERE autopost_enabled = 1"
+            "SELECT c.webapp_id, c.autopost_days, c.autopost_time, c.autopost_time_end,
+                    c.autopost_frequency, c.autopost_last_run
+             FROM community_ai_config c
+             JOIN webapps w ON w.id = c.webapp_id AND w.status = 'active'
+             WHERE c.autopost_enabled = 1"
         );
         $today = (int)date('N'); $now = date('H:i'); $count = 0;
         foreach ($configs as $row) {
@@ -203,11 +211,13 @@ class CommunityAutoPostController
 
             try {
                 $ctrl = new self();
+                // Autor zuerst pruefen — sonst verbrennt der KI-Call Tokens fuer
+                // einen Post, der mangels Admin ohnehin verworfen wird.
+                $userId = $ctrl->getAdminUserId($wid);
+                if (!$userId) continue;
                 $cfg = $db->queryOne("SELECT * FROM community_ai_config WHERE webapp_id = ?", [$wid]);
                 $result = $ctrl->generatePostContent($wid, $cfg);
                 if (!$result) continue;
-                $userId = $ctrl->getAdminUserId($wid);
-                if (!$userId) continue;
                 $ctrl->insertPost($wid, $userId, $result);
                 $db->execute("UPDATE community_ai_config SET autopost_last_run = NOW() WHERE webapp_id = ?", [$wid]);
                 $count++;
