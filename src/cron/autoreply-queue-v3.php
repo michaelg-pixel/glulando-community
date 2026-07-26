@@ -1,6 +1,11 @@
 <?php
 /**
- * processAutoReplyQueue v4.5 — Community-First + Admin-Reply-Guard + Smalltalk + Coach-First
+ * processAutoReplyQueue v4.6 — Community-First + Admin-Reply-Guard + Smalltalk + Coach-First
+ * v4.6 (2026-07-26): Deep-Link-Fix in notifyMemberOfReply(). In-App-Notification
+ *      und Push zeigten auf "/posts/{id}" -> das oeffnete eine separate
+ *      Detail-Seite statt den Beitrag im Feed. Jetzt "/dashboard?openPost={id}"
+ *      (analog CommentNotificationService v1.3) -> community-wa-open-post-from-url.js
+ *      scrollt im Feed zum Beitrag und hebt ihn hervor.
  * v4.5 (2026-06-14): Coach-First-Guard adminWroteLastUnder(). Hat der echte
  *      Admin/Coach den LETZTEN Beitrag unter dem Kommentar (manuell) geschrieben
  *      und der Member nicht mehr reagiert, legt der KI-Coach NICHT nach.
@@ -281,8 +286,12 @@ function notifyMemberOfReply(\Glulando\Core\Database $db, int $webappId, int $me
         }
         $preview = mb_substr(strip_tags($replyText), 0, 80);
         if (mb_strlen($replyText) > 80) $preview .= '...';
-        $db->insert("INSERT INTO notifications (user_id, webapp_id, type, title, message, link, is_read, created_at) VALUES (?, ?, 'coach_reply', ?, ?, ?, 0, NOW())", [$memberId, $webappId, "{$coachName} hat geantwortet", $preview, "/posts/{$postId}"]);
+
+        // v4.6: Deep-Link in den Feed (Scroll + Highlight) statt Detail-Seite.
+        $link = "/dashboard?openPost={$postId}";
+
+        $db->insert("INSERT INTO notifications (user_id, webapp_id, type, title, message, link, is_read, created_at) VALUES (?, ?, 'coach_reply', ?, ?, ?, 0, NOW())", [$memberId, $webappId, "{$coachName} hat geantwortet", $preview, $link]);
         $push = new \Glulando\Services\PushService();
-        $push->sendToUser($memberId, $webappId, ['title' => "{$coachName} hat geantwortet", 'body' => $preview, 'icon' => '/assets/img/icon-192.png', 'badge' => '/assets/img/badge-72.png', 'tag' => "coach-reply-{$postId}", 'data' => ['url' => "/posts/{$postId}"]]);
+        $push->sendToUser($memberId, $webappId, ['title' => "{$coachName} hat geantwortet", 'body' => $preview, 'icon' => '/assets/img/icon-192.png', 'badge' => '/assets/img/badge-72.png', 'tag' => "coach-reply-{$postId}", 'data' => ['url' => $link]]);
     } catch (\Throwable $e) { error_log("[AutoReply] Notification: " . $e->getMessage()); }
 }
