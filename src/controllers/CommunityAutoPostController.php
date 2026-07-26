@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Community AutoPost Controller v7.4
+ * glulando.de — Community AutoPost Controller v7.5
+ * v7.5: + Serien-Kontext gegen Dubletten
+ *        → letzte KI-Posts (14 Tage) gehen als "schon gepostet" in den Prompt
+ *        → Themen-Rotation: pro Post EIN Schwerpunktthema, reihum durch die Liste
+ *        → explizites Variations-Gebot fuer den Einstieg
  * v7.4: FIX Cron laeuft nur noch fuer existierende, aktive WebApps
  *        → JOIN webapps (status='active') statt reinem autopost_enabled-Filter
  *        → Admin-Check VOR dem KI-Call (kein Token-Verbrauch fuer Karteileichen)
@@ -8,10 +12,7 @@
  *        → Tageszaehler (COUNT posts metadata.type='autopost') statt 1x/Tag-Guard
  *        → Mindestabstand = Zeitfenster / frequency
  * v7.2: + FORMAT-Regeln im Prompt: Hook + Absaetze + Frage am Ende
- *        → bessere Lesbarkeit fuer KI-Coach Posts (\n\n zwischen Absaetzen)
- * v7.1: + Polls (KI darf Umfragen erzeugen → metadata.poll)
- *        + Challenges aktiviert (forceTrackChallenge nach Insert)
- *        + Punkte statt Credits in KI-Prompt
+ * v7.1: + Polls, Challenges, Punkte statt Credits im Prompt
  * v7.0: cronAutoPost() + Kurs/Produkt-Integration mit Links
  */
 
@@ -146,9 +147,12 @@ class CommunityAutoPostController
         $winEnd    = strtotime($timeEnd) - strtotime('today');
         $interval  = $count > 1 ? (int)(($winEnd - $winStart) / ($count - 1)) : 0;
         $posts = [];
+        $drafts = [];
         for ($i = 0; $i < $count; $i++) {
-            $result = $this->generatePostContent($wid, $cfg);
+            // $i als Rotations-Offset + bereits erzeugte Entwuerfe als Dubletten-Sperre
+            $result = $this->generatePostContent($wid, $cfg, '', $i, $drafts);
             if (!$result) continue;
+            $drafts[] = $result['content'];
             $schedAt = date('Y-m-d H:i:s', $dayStart + $winStart + ($i * $interval));
             $spId = $this->db->insert(
                 "INSERT INTO scheduled_posts (webapp_id, user_id, content, media_url, media_type, status, scheduled_at, recurrence) VALUES (?,?,?,NULL,'none','scheduled',?,'none')",
@@ -171,9 +175,6 @@ class CommunityAutoPostController
      * v7.3: Respektiert autopost_frequency (= Posts pro Tag).
      *   1. Tageszaehler — wie viele autopost-Posts existieren heute schon?
      *   2. Mindestabstand — Zeitfenster / frequency (5 Min Toleranz fuer Cron-Drift)
-     *
-     * Der Tageszaehler liest den echten Ist-Zustand aus posts und ist damit
-     * unabhaengig davon, ob autopost_last_run korrekt geschrieben wurde.
      */
     public static function cronAutoPost(): int
     {
@@ -230,12 +231,21 @@ class CommunityAutoPostController
 
     /* ═══ Post-Generierung ═══ */
 
-    private function generatePostContent(int $wid, ?object $cfg, string $topic = ''): ?array
+    /**
+     * @param string $topic     Explizites Thema (Preview) — hebelt die Rotation aus
+     * @param int    $rotOffset Verschiebt die Themen-Rotation (fuer Batch-Generierung)
+     * @param array  $drafts    Noch nicht gespeicherte Entwuerfe aus demselben Batch
+     */
+    private function generatePostContent(int $wid, ?object $cfg, string $topic = '', int $rotOffset = 0, array $drafts = []): ?array
     {
         $campaign = $cfg?->autopost_campaign_type ?? 'mixed';
         $tone     = trim($cfg?->autopost_tone ?? '') ?: 'motivierend und locker';
-        $topics   = trim($topic ?: ($cfg?->autopost_topics ?? '')) ?: 'allgemeine Community-Themen';
         $campDesc = self::$CAMPAIGNS[$campaign] ?? self::$CAMPAIGNS['mixed'];
+
+        // v7.5: EIN Schwerpunktthema pro Post statt der kompletten Liste
+        $topicsRaw = trim($cfg?->autopost_topics ?? '');
+        $topics    = trim($topic) ?: $this->pickTopic($topicsRaw, $wid, $rotOffset);
+        if ($topics === '') $topics = 'allgemeine Community-Themen';
 
         $adminRow  = $this->db->queryOne(
             "SELECT u.name, u.first_name FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role = 'admin' LIMIT 1", [$wid]
@@ -247,13 +257,18 @@ class CommunityAutoPostController
         $allowPolls    = (int)($cfg?->autopost_allow_polls ?? 0);
         $allowChall    = (int)($cfg?->autopost_allow_challenges ?? 0);
         $courseBlock   = ($useCourses || $useProducts) ? $this->buildCourseBlock($wid, $useCourses, $useProducts) : '';
+        $recentBlock   = $this->buildRecentPostsBlock($wid, 8, $drafts);
 
         $sys  = "Du bist {$coachName}, Coach dieser Community. Schreibe einen authentischen Community-Post auf Deutsch.";
         $sys .= "\n\nKAMPAGNEN-MODUS: {$campDesc}";
         $sys .= "\nTONALITAET: {$tone}";
-        $sys .= "\nTHEMA: {$topics}";
+        $sys .= "\nTHEMA (Schwerpunkt fuer genau diesen Post): {$topics}";
         if ($courseBlock) $sys .= "\n\n{$courseBlock}";
+        if ($recentBlock) $sys .= "\n\n{$recentBlock}";
         $sys .= "\n\nREGELN: Max 800 Zeichen. Max 2 Emojis. Duzen. NUR Post-Text, keine Ueberschrift, kein Label, keine Markdown-Sterne.";
+        $sys .= "\n\nVARIATION (PFLICHT): Der Einstieg muss sich klar von den oben gelisteten Posts unterscheiden.";
+        $sys .= "\nVerbotene Einstiege: \"Mir faellt auf\", \"Viele von uns\", \"Kennst du das\" sowie jede Formulierung aus der Liste oben.";
+        $sys .= "\nWechsle die Bauform: mal eine konkrete Szene, mal eine Zahl, mal eine direkte Frage, mal ein Satz aus einem Gespraech, mal ein Widerspruch zu einer verbreiteten Annahme.";
         $sys .= "\n\nFORMAT (PFLICHT — wirkt wie ein echter Social-Media-Post):";
         $sys .= "\n1. HOOK: Starte mit 1 kurzem Satz der neugierig macht oder ein Problem benennt.";
         $sys .= "\n2. LEERZEILE (\\n\\n).";
@@ -279,7 +294,7 @@ class CommunityAutoPostController
         try {
             $ai     = new AiService();
             $model  = $ai->resolveModel($wid, 'coaching');
-            $result = $ai->chat($sys, [['role' => 'user', 'content' => 'Schreibe den Post.']], $model, $wid, 0.85, 500);
+            $result = $ai->chat($sys, [['role' => 'user', 'content' => 'Schreibe den Post.']], $model, $wid, 0.9, 500);
             $text   = trim($result['content'] ?? '');
             if (!$text) return null;
 
@@ -307,6 +322,55 @@ class CommunityAutoPostController
             error_log("[AutoPost] AI Error wid={$wid}: " . $e->getMessage());
             return null;
         }
+    }
+
+    /**
+     * v7.5: Themen-Rotation.
+     * Zaehlt die bisherigen AutoPosts und waehlt daraus reihum ein Thema aus der
+     * Komma-Liste. Damit ist die gesamte Liste einmal durch, bevor sich eines
+     * wiederholt — statt dass die KI bei jedem Call frei aus 15 Themen greift
+     * und dabei zu den immer gleichen zwei oder drei tendiert.
+     */
+    private function pickTopic(string $topicsRaw, int $wid, int $offset = 0): string
+    {
+        $list = array_values(array_filter(array_map('trim', explode(',', $topicsRaw)), fn($t) => $t !== ''));
+        if (count($list) < 2) return $topicsRaw;
+        $done = $this->db->queryOne(
+            "SELECT COUNT(*) AS c FROM posts
+             WHERE webapp_id = ?
+               AND JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.type')) = 'autopost'", [$wid]
+        );
+        $idx = ((int)($done->c ?? 0) + $offset) % count($list);
+        return $list[$idx];
+    }
+
+    /**
+     * v7.5: Anti-Dubletten-Kontext.
+     * Liefert die Einstiegszeilen der letzten AutoPosts, damit die KI weiss,
+     * was sie schon geschrieben hat. Ohne das entsteht keine Serie, sondern
+     * eine Reihe unabhaengiger Posts mit denselben Satzanfaengen.
+     */
+    private function buildRecentPostsBlock(int $wid, int $limit = 8, array $drafts = []): string
+    {
+        $limit = max(1, min(20, $limit));
+        $rows = $this->db->query(
+            "SELECT content FROM posts
+             WHERE webapp_id = ?
+               AND JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.type')) = 'autopost'
+               AND created_at >= DATE_SUB(NOW(), INTERVAL 14 DAY)
+             ORDER BY created_at DESC LIMIT {$limit}", [$wid]
+        );
+        $lines = [];
+        foreach ($drafts as $d) {
+            $first = trim(explode("\n", trim((string)$d))[0]);
+            if ($first !== '') $lines[] = '- ' . mb_substr($first, 0, 110);
+        }
+        foreach ($rows as $r) {
+            $first = trim(explode("\n", trim((string)$r->content))[0]);
+            if ($first !== '') $lines[] = '- ' . mb_substr($first, 0, 110);
+        }
+        if (empty($lines)) return '';
+        return "BEREITS GEPOSTET (letzte 14 Tage) — weder Thema noch Einstieg wiederholen:\n" . implode("\n", $lines);
     }
 
     private function buildCourseBlock(int $wid, bool $courses, bool $products): string
