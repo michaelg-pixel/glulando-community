@@ -1,18 +1,26 @@
 <?php
 /**
- * glulando.de — Daily Recipe Runner v1.2
+ * glulando.de — Daily Recipe Runner v1.3
+ * v1.3 (26.07.2026): LOCK-HAERTUNG. Vorfall 23.–26.07.2026: ein Handlauf als
+ *      root legte /tmp/glulando_daily_recipe.lock (root:root, 664) an. Der
+ *      Cron laeuft als 'glulando' und konnte die Datei danach nicht mehr
+ *      oeffnen -> @fopen false -> stummes exit(0). Ergebnis: 3 Tage kein
+ *      Tagesrezept, ohne eine einzige Logzeile. Lock laeuft jetzt ueber
+ *      glCronLock() (storage/locks/ im Projekt, /tmp-Fallback mit UID im
+ *      Dateinamen, lautes Log statt stummem Abbruch).
  * v1.2 (25.07.2026): + runMealPlanPush() (mealplan-push-runner.php) —
  *      Sonntag 18 Uhr "Plane deine Woche", taeglich 9 Uhr "Dein Plan fuer
  *      heute". Zeitfenster + Idempotenz liegen im Runner selbst.
  * v1.1 (19.07.2026): + DailyRecipeRecapService (Sonntags-Wochenplan).
  * v1.0 (19.07.2026): Standalone-Runner: postet 1x taeglich ein Tagesrezept
- * (Text + Bild) pro Community mit aktiver 'Tagesrezept-Koechin'. Wird aus
- * cron.sh (hourly) NACH run.php aufgerufen — bewusst NICHT in run.php
- * verdrahtet, damit das Feature vollstaendig unabhaengig bleibt.
+ * (Text + Bild) pro Community mit aktiver 'Tagesrezept-Koechin'. Wird aus der
+ * Crontab (hourly) aufgerufen — bewusst NICHT in run.php verdrahtet, damit
+ * das Feature vollstaendig unabhaengig bleibt.
  * Aufruf: php8.5 src/cron/daily-recipe-runner.php
  */
 
 require_once __DIR__ . '/../../vendor/autoload.php';
+require_once __DIR__ . '/lock-helper.php';
 require_once __DIR__ . '/mealplan-push-runner.php';
 
 $envFile = __DIR__ . '/../../.env';
@@ -25,13 +33,9 @@ if (file_exists($envFile)) {
     }
 }
 
-// File-Lock gegen Parallel-Laeufe (Muster wie publishScheduledPosts v6.4)
-$lockFile = sys_get_temp_dir() . '/glulando_daily_recipe.lock';
-$fp = @fopen($lockFile, 'c');
-if (!$fp || !flock($fp, LOCK_EX | LOCK_NB)) {
-    if ($fp) fclose($fp);
-    exit(0);
-}
+// v1.3: Lock ueber Helper — meldet sich, wenn er nicht schreiben kann.
+$fp = glCronLock('daily_recipe');
+if (!$fp) exit(0);
 
 try {
     $count = \Glulando\Services\DailyRecipePostService::cronRun();
@@ -54,6 +58,5 @@ try {
 } catch (\Throwable $e) {
     echo "  MealPlan-Push Error: " . $e->getMessage() . "\n";
 } finally {
-    flock($fp, LOCK_UN);
-    fclose($fp);
+    glCronUnlock($fp);
 }
