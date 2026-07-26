@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Community Campaign Controller v1.7 (24.07.2026)
+ * glulando.de — Community Campaign Controller v1.8 (26.07.2026)
  *
  * Kampagne auf Knopfdruck: generiert eine mehrteilige, verkaufsstarke
  * Post-Serie (Story-Arc) rund um einen Videokurs und plant sie zeitversetzt
@@ -19,6 +19,23 @@
  *    GET /community/campaign-slots?post_id=X liefert {limit, sold, remaining,
  *    sold_out}. Bei 0 -> Frontend deaktiviert Button + zeigt "Ausverkauft".
  *
+ * v1.8: TIMING-FIX — Der LAST CALL wurde bisher stur im Tagesraster geplant
+ *       (Start + n*Abstand) und der Countdown erst AB diesem Post gestartet.
+ *       Folge: Der Last-Call-Post lag z.B. 48h vor Ende im Feed, rutschte
+ *       binnen Stunden nach unten und das Angebot verschwand in der Masse,
+ *       waehrend der Timer noch lief. Zwei Aenderungen:
+ *       (1) COUNTDOWN-ANKER = ERSTER Verkaufs-Post ('offer'), nicht mehr der
+ *           letzte. Der Angebots-Post zeigt den Timer damit von Anfang an
+ *           tickend; die Aktion endet countdown_hours nach dem Angebot.
+ *       (2) LAST CALL wird RUECKWAERTS vom Aktionsende geplant:
+ *           scheduled_at = countdown_ende - final_hours (Default 12h),
+ *           statt im Tagesraster. Damit passt die Dramaturgie immer zum
+ *           Timer, unabhaengig von Abstand und Anzahl der Posts.
+ *       Ergaenzend (ausserhalb dieser Datei): src/cron/campaign-pin-runner.php
+ *       pinnt den Last-Call-Post nach dem Publish bis zum Countdown-Ende
+ *       (is_pinned=1 + boost_until=countdown_target); entpinnt wird er vom
+ *       bestehenden runBoostCleanup(). Erkennung ueber cta_style='fire',
+ *       das ausschliesslich der Beat 'lastcall' setzt (siehe insertScheduled).
  * v1.7: PREIS-WAHRHEIT-FIX — Die KI erzeugte fuer einen Kurs mit 97 EUR den
  *       Verknappungstext "Nur diese Woche kostenlos!" (Vorfall 24.07.2026).
  *       Unwahre Preisangabe = UWG-Risiko (§ 5 irrefuehrende Werbung).
@@ -74,7 +91,7 @@ class CommunityCampaignController
     /**
      * POST /admin/community-autopost/campaign
      * Body: course_id, start_date, interval_days, daily_time, arc, tone,
-     *       countdown_hours (0=aus), limit_slots (0=aus), dry_run
+     *       countdown_hours (0=aus), limit_slots (0=aus), final_hours, dry_run
      */
     public function generate(array $params = []): void
     {
@@ -103,6 +120,9 @@ class CommunityCampaignController
         $cdHours   = min(max((int)($in['countdown_hours'] ?? 0), 0), 720);
         $limitSlots = min(max((int)($in['limit_slots'] ?? 0), 0), 100000);
 
+        // v1.8: Vorlauf des Last Calls vor dem Aktionsende (Default 12h).
+        $finalHours = min(max((int)($in['final_hours'] ?? 12), 1), 72);
+
         // v1.7: Effektiver Preis fuer die Wahrheitspruefung der Verknappung.
         $effPrice = ScarcityClaimGuard::effectivePrice($course);
 
@@ -119,16 +139,34 @@ class CommunityCampaignController
         /* v1.5: $ts ist lokaler Unix-Timestamp (strtotime nutzt PHP-TZ Berlin).
            DB-Inserts erfolgen mit gmdate() (UTC), Vorschau mit date() (Lokal). */
         $ts = strtotime("$startDate $time");
-        $lastSellIdx = -1;
-        foreach ($beats as $i => $b) { if (in_array($b, ['offer','lastcall'], true)) $lastSellIdx = $i; }
-        $lastSellTs = $lastSellIdx >= 0 ? $ts + ($lastSellIdx * $interval * 86400) : $ts;
+
+        /* v1.8: Countdown-Anker = ERSTER Verkaufs-Post ('offer'). Fehlt dieser
+           Beat, faellt der Anker auf 'lastcall' zurueck; gibt es gar keinen
+           Verkaufs-Post, auf den Serienstart. */
+        $offerIdx    = array_search('offer', $beats, true);
+        $lastCallIdx = array_search('lastcall', $beats, true);
+        $anchorIdx   = $offerIdx !== false ? (int)$offerIdx : ($lastCallIdx !== false ? (int)$lastCallIdx : -1);
+        $anchorTs    = $anchorIdx >= 0 ? $ts + ($anchorIdx * $interval * 86400) : $ts;
 
         $cdEndTs = 0;
         if ($cdHours > 0) {
-            $cdEndTs = $lastSellTs + $cdHours * 3600;
+            $cdEndTs = $anchorTs + $cdHours * 3600;
         } elseif ($course->launch_price_until && strtotime($course->launch_price_until . ' UTC') > time()) {
             $cdEndTs = strtotime($course->launch_price_until . ' UTC');
         }
+
+        /* v1.8: Last Call rueckwaerts vom Aktionsende planen statt im Raster.
+           Clamps: mindestens 1h nach dem Angebots-Post, immer vor dem Ende.
+           Passt beides nicht (z.B. sehr kurzer Countdown), bleibt es beim
+           regulaeren Raster (lastCallTs = 0). */
+        $lastCallTs = 0;
+        if ($lastCallIdx !== false && $cdEndTs > 0) {
+            $lastCallTs = $cdEndTs - $finalHours * 3600;
+            $minTs = $anchorTs + 3600;
+            if ($lastCallTs < $minTs)  $lastCallTs = $minTs;
+            if ($lastCallTs >= $cdEndTs) $lastCallTs = 0;
+        }
+
         $countdownUtc   = $cdEndTs > 0 ? gmdate('Y-m-d H:i:s', $cdEndTs) : null; // v1.5: UTC fuer DB
         $countdownLocal = $cdEndTs > 0 ? date('Y-m-d H:i:s', $cdEndTs) : null;   // Lokal fuer Vorschau
         $ctaExpiresUtc  = $countdownUtc;
@@ -141,6 +179,8 @@ class CommunityCampaignController
             $beat    = $beats[$i] ?? 'value';
             $isSell  = in_array($beat, ['offer','lastcall'], true);
             $postTs  = $ts + ($i * $interval * 86400);
+            // v1.8: Last Call haengt am Aktionsende, nicht am Tagesraster.
+            if ($beat === 'lastcall' && $lastCallTs > 0) $postTs = $lastCallTs;
             $schedAtUtc   = gmdate('Y-m-d H:i:s', $postTs); // v1.5: UTC fuer DB
             $schedAtLocal = date('Y-m-d H:i:s', $postTs);   // Lokal fuer Vorschau
 
@@ -177,6 +217,11 @@ class CommunityCampaignController
                 if ($countdownLocal)     $row['countdown_until'] = $countdownLocal;
                 if ($limitSlots > 0) { $row['slot_limit'] = $limitSlots; $row['slot_sold'] = $soldNow; }
                 if ($scarcityText !== '') $row['scarcity_text'] = mb_substr($scarcityText, 0, 120);
+                // v1.8: Vorschau-Hinweis fuer den Admin.
+                if ($beat === 'lastcall' && $lastCallTs > 0) {
+                    $row['pinned_until'] = $countdownLocal;
+                    $row['note'] = "Laeuft {$finalHours}h vor Ende und bleibt bis zum Ablauf oben im Feed.";
+                }
             }
 
             if (!$dryRun) {
@@ -191,11 +236,13 @@ class CommunityCampaignController
         }
 
         Response::success([
-            'posts'   => $planned,
-            'count'   => count($planned),
-            'arc'     => $arcKey,
-            'dry_run' => $dryRun,
-            'course'  => ['id' => (int)$course->id, 'title' => $course->title],
+            'posts'         => $planned,
+            'count'         => count($planned),
+            'arc'           => $arcKey,
+            'dry_run'       => $dryRun,
+            'countdown_end' => $countdownLocal,
+            'final_hours'   => $finalHours,
+            'course'        => ['id' => (int)$course->id, 'title' => $course->title],
         ], $dryRun ? 'Vorschau erstellt.' : count($planned) . ' Posts als Kampagne geplant.');
     }
 
@@ -397,6 +444,8 @@ class CommunityCampaignController
             if ($link) {
                 $ctaUrl     = $link;
                 $ctaTextOut = $ctaText;
+                /* v1.8: 'fire' markiert den Last Call. campaign-pin-runner.php
+                   erkennt den Post daran und pinnt ihn bis Countdown-Ende. */
                 $ctaStyle   = $beat === 'lastcall' ? 'fire' : 'sunset';
             }
             if ($countdown) {
