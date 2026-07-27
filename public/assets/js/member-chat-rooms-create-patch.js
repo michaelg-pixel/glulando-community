@@ -1,5 +1,9 @@
 /**
- * member-chat-rooms-create-patch.js v1.4
+ * member-chat-rooms-create-patch.js v1.5
+ * v1.5: DARK-MODE-FIX — Invite-Link-Input nutzte var(--bg-hover) (hell) +
+ *       var(--text) (hell) => weisser Kasten mit unsichtbarem Text.
+ *       Jetzt eigene Klasse .cg-inv-url mit expliziten Farben + body.dark-Override.
+ *       Auch "Weiter zur Gruppe" + Karte dark-safe.
  * v1.4: BUGFIX — Endlos-Observer entfernt (verursachte Remove/Re-Inject-Loop
  *       mit composer-extras/poll-Observern). Quell-Guard sitzt jetzt in
  *       member-wa-composer-extras.js v2.9. Hier nur noch: einmaliges Aufräumen
@@ -15,6 +19,27 @@
 
 var _origShow = window.showCreateGroupModal;
 if(!_origShow) return;
+
+/* ── v1.5: Dark-safe Styles fuer das Invite-Modal ── */
+function injectInviteCSS(){
+ if(document.getElementById('cg-inv-css')) return;
+ var s = document.createElement('style');
+ s.id = 'cg-inv-css';
+ s.textContent =
+  '#cg-invite-modal .cg-inv-card{background:#fff;color:#111827;border-radius:16px;width:100%;'+
+  'max-width:440px;padding:24px;box-shadow:0 20px 60px rgba(0,0,0,.3)}'+
+  '#cg-invite-modal .cg-inv-sub{margin:0;font-size:13px;color:#6b7280}'+
+  '#cg-invite-modal .cg-inv-url{flex:1;min-width:0;padding:10px 12px;border:1px solid #d1d5db;'+
+  'border-radius:10px;font-size:13px;background:#f3f4f6;color:#111827;font-family:monospace}'+
+  '#cg-invite-modal .cg-inv-done{padding:10px 28px;border-radius:10px;border:1px solid #d1d5db;'+
+  'background:none;cursor:pointer;font-size:14px;font-weight:600;color:#111827;font-family:inherit}'+
+  /* Dark Mode */
+  'body.dark #cg-invite-modal .cg-inv-card{background:#1e2d3d;color:#e7edf3}'+
+  'body.dark #cg-invite-modal .cg-inv-sub{color:#9fb2c4}'+
+  'body.dark #cg-invite-modal .cg-inv-url{background:#12202e;border-color:#33475b;color:#e7edf3}'+
+  'body.dark #cg-invite-modal .cg-inv-done{border-color:#33475b;color:#e7edf3}';
+ document.head.appendChild(s);
+}
 
 /* ── Default Öffentlich ── */
 function applyVisibilityDefault(){
@@ -166,23 +191,24 @@ window.showCreateGroupModal = async function(){
 };
 
 function showInviteLinkModal(link, groupName, roomId){
+ injectInviteCSS();
  document.getElementById('cg-invite-modal')?.remove();
  var ov = document.createElement('div');
  ov.id = 'cg-invite-modal';
  ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:1010;display:flex;align-items:center;justify-content:center;padding:16px';
  ov.innerHTML =
-  '<div style="background:var(--bg-card,#fff);border-radius:16px;width:100%;max-width:440px;padding:24px;box-shadow:0 20px 60px rgba(0,0,0,.3)">'+
+  '<div class="cg-inv-card">'+
    '<div style="text-align:center;margin-bottom:16px">'+
     '<div style="font-size:40px;margin-bottom:8px">&#128279;</div>'+
     '<h3 style="margin:0 0 4px;font-size:17px;font-weight:700">Gruppe erstellt!</h3>'+
-    '<p style="margin:0;font-size:13px;color:var(--text-muted)">Teile diesen Link, um Leute in <strong>'+H.esc(groupName)+'</strong> einzuladen:</p>'+
+    '<p class="cg-inv-sub">Teile diesen Link, um Leute in <strong>'+H.esc(groupName)+'</strong> einzuladen:</p>'+
    '</div>'+
    '<div style="display:flex;gap:8px;margin-bottom:16px">'+
-    '<input id="cg-invite-url" readonly value="'+H.esc(link)+'" style="flex:1;padding:10px 12px;border:1px solid var(--border,#e5e7eb);border-radius:10px;font-size:13px;background:var(--bg-hover,#f3f4f6);font-family:monospace;color:var(--text)">'+
+    '<input id="cg-invite-url" class="cg-inv-url" readonly value="'+H.esc(link)+'">'+
     '<button id="cg-copy-link" style="padding:10px 16px;border-radius:10px;border:none;background:var(--primary,#3b82f6);color:#fff;font-weight:600;cursor:pointer;font-size:13px;white-space:nowrap">Kopieren</button>'+
    '</div>'+
    '<div style="text-align:center">'+
-    '<button id="cg-invite-done" style="padding:10px 28px;border-radius:10px;border:1px solid var(--border,#e5e7eb);background:none;cursor:pointer;font-size:14px;font-weight:600;color:var(--text);font-family:inherit">Weiter zur Gruppe</button>'+
+    '<button id="cg-invite-done" class="cg-inv-done">Weiter zur Gruppe</button>'+
    '</div>'+
   '</div>';
  document.body.appendChild(ov);
