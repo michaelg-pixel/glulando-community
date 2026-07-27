@@ -1,5 +1,5 @@
 /**
- * member-bundle-points-patch.js v1.0
+ * member-bundle-points-patch.js v1.1
  *
  * Bundle mit Gamification-Punkten freischalten.
  * Ergaenzt die Bundle-Verkaufsseite (/bundles/:slug, gerendert von
@@ -8,6 +8,9 @@
  *
  * Backend: GET /bundles/{slug}/points-info + POST /bundles/{slug}/redeem-points
  *          (MemberBundleEnrollController) -> schaltet ALLE Kurse des Bundles frei.
+ *
+ * v1.1: render() liefert true, wenn die Box schon existiert -> verhindert
+ *       wiederholtes Nachladen (API-Loop) im Intervall.
  *
  * Kein MutationObserver (CPU-Guard): leichtgewichtiges Intervall mit Guards.
  * Mobile-optimiert.
@@ -19,20 +22,13 @@
     var _slugDone = null;   // Slug, fuer den bereits geladen/injiziert wurde
     var _busy = false;
 
-    function esc(s) {
-        if (typeof H !== 'undefined' && H.esc) return H.esc(s == null ? '' : s);
-        return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
-            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-        });
-    }
-
     function currentSlug() {
         var m = (location.pathname || '').match(/^\/bundles\/([^\/?#]+)/);
         return m ? decodeURIComponent(m[1]) : '';
     }
 
     function toast(type, msg) {
-        try { Toast[type](msg); } catch (e) { /* still */ }
+        try { Toast[type](msg); } catch (e) {}
     }
 
     function ctaContainer() {
@@ -46,8 +42,9 @@
     }
 
     function render(info, slug) {
+        if (document.getElementById(BOX_ID)) return true; // bereits vorhanden
         var host = ctaContainer();
-        if (!host || document.getElementById(BOX_ID)) return false;
+        if (!host) return false;
 
         var cost = parseInt(info.points_unlock_cost, 10) || 0;
         var bal = parseInt(info.balance, 10) || 0;
@@ -145,7 +142,4 @@
         setInterval(tick, 800);
     }
     boot();
-
-    // Sicherheitsnetz: nur zur eindeutigen Kennzeichnung (siehe gl--Prefix-Regel)
-    document.documentElement.classList.add('gl-bundle-points-ready');
 })();
