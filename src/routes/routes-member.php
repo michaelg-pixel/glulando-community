@@ -1,7 +1,8 @@
 <?php
 /**
- * glulando — Member Routes v9.0 (Lite)
- * v9.0 27.07.2026: + POST /chat-rooms/messages/{id}/react + GET /chat-rooms/{id}/reactions —
+ * glulando — Member Routes v9.0.1 (Lite)
+ * v9.0.1 27.07.2026: Reaktions-GET auf /chat-rooms/messages/reactions (statisch, ohne room_id).
+ * v9.0 27.07.2026: + POST /chat-rooms/messages/{id}/react + GET /chat-rooms/messages/reactions —
  *      Reaktionen auf Gruppen-/DM-Nachrichten (ChatRoomReactionController).
  * v8.9 13.06.2026: + GET /member/welcome-popup + POST /member/welcome-popup/seen —
  *      einmaliges Begruessungs-Video-Popup beim ersten Member-Login
@@ -158,15 +159,15 @@ return function ($router) {
         $r->delete('/chat/memory/{key}', [ChatController::class, 'deleteMemoryKey']);
 
         // === CHAT-ROOMS ===
+        // v9.0.1: statische Segmente zuerst, danach Wildcards
         $r->get('/chat-rooms/unread-count', [ChatRoomController::class, 'unreadCount']);
+        $r->get('/chat-rooms/messages/reactions', [ChatRoomReactionController::class, 'forMessages']);
+        $r->post('/chat-rooms/messages/{id}/react', [ChatRoomReactionController::class, 'toggle']);
         $r->post('/chat-rooms/dm/{id}', [ChatRoomController::class, 'startDm']);
         $r->post('/chat-rooms/join/{id}', [ChatRoomInviteController::class, 'joinViaToken']);
-        // v9.0: Reaktionen — statische Segmente vor Wildcards
-        $r->post('/chat-rooms/messages/{id}/react', [ChatRoomReactionController::class, 'toggle']);
         $r->get('/chat-rooms', [ChatRoomController::class, 'index']);
         $r->post('/chat-rooms', [ChatRoomController::class, 'create']);
         $r->delete('/chat-rooms/{id}/delete-group', [ChatRoomController::class, 'deleteGroup']);
-        $r->get('/chat-rooms/{id}/reactions', [ChatRoomReactionController::class, 'forRoom']);
         $r->get('/chat-rooms/{id}/feed', [ChatRoomFeedController::class, 'feed']);
         $r->post('/chat-rooms/{id}/feed', [ChatRoomFeedController::class, 'createPost']);
         $r->get('/chat-rooms/{id}/messages', [ChatRoomMessageController::class, 'getMessages']);
