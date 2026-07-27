@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — ChatRoom Extras Controller v1.0 (27.07.2026)
+ * glulando — ChatRoom Extras Controller v1.0.1 (27.07.2026)
+ * v1.0.1: toten Dedup-Query in fromPost() entfernt (ungueltige Spalte room_id).
  *
  *  POST /chat-rooms/{id}/summary            — "Was habe ich verpasst?" (KI)
  *  POST /chat-rooms/from-post/{id}          — Diskussions-Gruppe aus einem Feed-Post
@@ -112,13 +113,6 @@ class ChatRoomExtrasController
         if (!$this->allow($u->sub, 'group_create', self::GROUPS_PER_DAY)) {
             Response::error('Tageslimit fuer neue Gruppen erreicht.', 429); return;
         }
-
-        $existing = $this->db->queryOne(
-            "SELECT room_id FROM chat_ai_usage WHERE kind = 'group_from_post' AND ref_id = ? AND webapp_id = ? LIMIT 0",
-            [$postId, $wid]
-        );
-        // (kein Spaltenkonflikt: bewusst kein Reuse — jeder startet seine eigene Runde)
-        unset($existing);
 
         $name = trim(preg_replace('/\s+/', ' ', (string) ($post->content ?? '')));
         $name = $name !== '' ? mb_substr($name, 0, 60) : 'Diskussion';
