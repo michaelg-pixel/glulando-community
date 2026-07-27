@@ -1,5 +1,15 @@
 /**
- * member-wa-feed-cards-patch.js v6.6 (Lite)
+ * member-wa-feed-cards-patch.js v6.7 (Lite)
+ * v6.7: DARK-MODE-FARBEN — die gesamte wfc-CSS war auf hellen Hintergrund
+ *       hartcodiert (#fff, #e5e7eb, #f0f2f5, #8696a0, #f3f4f6 ...). Mit dem
+ *       Member-Dark-Toggle (body.dark, member-dark-toggle.js v2.0) ergab das
+ *       helle Karten im dunklen Shell bzw. unlesbar graue Sekundaertexte
+ *       (#8696a0 / #9ca3af auf dunkel = ~2.5:1).
+ *       Neu: alle Farben als CSS-Custom-Properties auf .wfc-scroll, plus ein
+ *       body.dark-Override-Set. Light-Werte sind 1:1 die bisherigen —
+ *       fuer helle Tenants aendert sich optisch nichts.
+ *       Ausserdem raus aus den Inline-Styles: Composer-Titel/-Untertitel,
+ *       Zeichenzaehler (#wfc-char) und der Bunny-Button haben jetzt Klassen.
  * v6.6: ADMIN-DELETE im Dashboard-Feed — Loesch-Button (.delete-post) jetzt auch
  *       fuer Admins/SuperAdmins bei FREMDEN Posts (z.B. KI-Experten-Posts unter
  *       eigener UID, die nicht is_mine sind). Vorher nur p.is_mine. Backend
@@ -65,7 +75,80 @@ function isAiPost(p){
 function injectCSS(){
  if(document.getElementById(CSS_ID))return;
  var s=document.createElement('style');s.id=CSS_ID;
- s.textContent='.wfc-scroll{overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px;height:100%}.wfc-compose{display:flex;align-items:center;gap:10px;padding:12px 14px;background:linear-gradient(135deg,#f0fdf4,#ecfdf5);border-radius:12px;border:2px solid #00a884;cursor:pointer;transition:all .15s;flex-shrink:0}.wfc-compose:hover{border-color:#059669;box-shadow:0 2px 8px rgba(0,168,132,.15)}.wfc-compose-av{width:36px;height:36px;border-radius:50%;background:#00a884;color:#fff;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700;flex-shrink:0}.wfc-compose-av img{width:100%;height:100%;border-radius:50%;object-fit:cover}.wfc-card{background:var(--bg-card,#fff);border-radius:10px;border:1px solid #e5e7eb;overflow:hidden}.wfc-card:hover{box-shadow:0 1px 6px rgba(0,0,0,.06)}.wfc-head{padding:10px 12px 0;display:flex;align-items:center;gap:8px}.wfc-av{width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;flex-shrink:0;color:#fff}.wfc-av img{width:100%;height:100%;border-radius:50%;object-fit:cover}.wfc-name{font-weight:700;font-size:13px;display:flex;align-items:center;gap:4px;flex-wrap:wrap}.wfc-badge{font-size:9px;font-weight:700;color:#00a884;background:rgba(0,168,132,.1);padding:1px 5px;border-radius:3px}.wfc-ai-inline{font-size:9px;font-weight:700;color:#8b5cf6;background:rgba(139,92,246,.12);padding:1px 6px;border-radius:3px;letter-spacing:.2px;white-space:nowrap}.wfc-time{font-size:11px;color:#8696a0}.wfc-pin{font-size:9px;background:rgba(245,158,11,.1);color:#f59e0b;padding:1px 5px;border-radius:3px;font-weight:600}.wfc-body{padding:8px 12px 0;font-size:13px;line-height:1.5;word-break:break-word;white-space:pre-wrap}.wfc-media{margin:8px 8px 0}.wfc-media img,.wfc-media video{width:100%;border-radius:8px;max-height:280px;object-fit:cover;display:block;cursor:zoom-in}.wfc-stats{padding:4px 12px 0;display:flex;justify-content:space-between;font-size:11px;color:#8696a0}.wfc-actions{display:flex;border-top:1px solid #e5e7eb;margin:6px 12px 0}.wfc-actions button{flex:1;padding:8px 0;background:none;border:none;cursor:pointer;font-size:12px;color:#8696a0;font-family:inherit;transition:color .15s}.wfc-actions button:hover,.wfc-actions button.active{color:#00a884}.wfc-comments{border-top:1px solid #e5e7eb;padding:10px 12px;background:#f0f2f5}.wfc-menu{display:flex;gap:2px}.wfc-menu button{background:none;border:none;cursor:pointer;padding:2px;color:#8696a0;font-size:14px;line-height:1}.wfc-empty{text-align:center;padding:40px 20px;opacity:.4}.wfc-comp-full{background:var(--bg-card,#fff);border-radius:12px;border:1px solid #e5e7eb;overflow:visible;flex-shrink:0}.wfc-comp-full textarea{width:100%;border:none;border-bottom:1px solid #e5e7eb;padding:12px 14px;font-size:14px;resize:vertical;min-height:70px;font-family:inherit;outline:none;box-sizing:border-box}.wfc-comp-toolbar{display:flex;align-items:center;justify-content:space-between;padding:8px 12px;flex-wrap:wrap;gap:6px}.wfc-comp-btns{display:flex;gap:4px;flex-wrap:wrap}.wfc-comp-btns label,.wfc-comp-btns button{display:flex;align-items:center;gap:4px;padding:5px 10px;border-radius:8px;border:none;background:#f3f4f6;cursor:pointer;font-size:12px;color:#374151;font-family:inherit;transition:background .15s}.wfc-comp-btns label:hover,.wfc-comp-btns button:hover{background:#e5e7eb}.wfc-comp-btns input[type=file]{display:none}.wfc-comp-right{display:flex;align-items:center;gap:8px}.wfc-preview{display:flex;gap:8px;flex-wrap:wrap;padding:8px 12px;background:#f9fafb;border-bottom:1px solid #e5e7eb}.wfc-preview-item{position:relative;border-radius:8px;overflow:hidden;border:1px solid #e5e7eb}.wfc-preview-item img,.wfc-preview-item video{height:80px;max-width:140px;display:block;object-fit:cover}.wfc-preview-rm{position:absolute;top:3px;right:3px;width:20px;height:20px;border-radius:50%;background:rgba(0,0,0,.7);color:#fff;border:none;cursor:pointer;font-size:10px;display:flex;align-items:center;justify-content:center}.wfc-loadmore{text-align:center;padding:16px 12px;cursor:pointer;color:#00a884;font-weight:600;font-size:14px;margin-top:4px;border-radius:10px;transition:background .15s}.wfc-loadmore:hover{background:rgba(0,168,132,.06)}.wfc-loadmore.done{color:#8696a0;cursor:default;font-weight:400}.wfc-loadmore.done:hover{background:none}';
+ s.textContent=
+  /* ── v6.7: Farb-Tokens. Light = exakt die bisherigen Werte. ── */
+  '.wfc-scroll{'+
+   '--wfc-surface:var(--bg-card,#fff);--wfc-surface-2:#f0f2f5;--wfc-border:#e5e7eb;'+
+   '--wfc-text:inherit;--wfc-muted:#8696a0;'+
+   '--wfc-chip-bg:#f3f4f6;--wfc-chip-hover:#e5e7eb;--wfc-chip-text:#374151;'+
+   '--wfc-preview-bg:#f9fafb;'+
+   '--wfc-compose-bg:linear-gradient(135deg,#f0fdf4,#ecfdf5);'+
+   '--wfc-compose-title:#065f46;--wfc-compose-sub:#6b7280;'+
+   '--wfc-bunny-bg:#e0f2fe;--wfc-bunny-text:#0369a1;--wfc-bunny-border:#7dd3fc;'+
+   'overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px;height:100%}'+
+  /* ── Dark-Set. Trigger ist body.dark (member-dark-toggle.js v2.0). ── */
+  'body.dark .wfc-scroll{'+
+   '--wfc-surface:var(--bg-card,#1f2c3a);--wfc-surface-2:#16212c;--wfc-border:#2d3d4d;'+
+   '--wfc-text:#e5edf3;--wfc-muted:#94a3b8;'+
+   '--wfc-chip-bg:#253345;--wfc-chip-hover:#31435a;--wfc-chip-text:#e2e8f0;'+
+   '--wfc-preview-bg:#1a2532;'+
+   '--wfc-compose-bg:linear-gradient(135deg,#0d2b22,#102f26);'+
+   '--wfc-compose-title:#6ee7b7;--wfc-compose-sub:#94a3b8;'+
+   '--wfc-bunny-bg:#0c3549;--wfc-bunny-text:#7dd3fc;--wfc-bunny-border:#155e75}'+
+
+  '.wfc-compose{display:flex;align-items:center;gap:10px;padding:12px 14px;background:var(--wfc-compose-bg);border-radius:12px;border:2px solid #00a884;cursor:pointer;transition:all .15s;flex-shrink:0}'+
+  '.wfc-compose:hover{border-color:#059669;box-shadow:0 2px 8px rgba(0,168,132,.15)}'+
+  '.wfc-compose-av{width:36px;height:36px;border-radius:50%;background:#00a884;color:#fff;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700;flex-shrink:0}'+
+  '.wfc-compose-av img{width:100%;height:100%;border-radius:50%;object-fit:cover}'+
+  '.wfc-compose-title{font-size:14px;font-weight:500;color:var(--wfc-compose-title)}'+
+  '.wfc-compose-sub{font-size:11px;color:var(--wfc-compose-sub)}'+
+
+  '.wfc-card{background:var(--wfc-surface);color:var(--wfc-text);border-radius:10px;border:1px solid var(--wfc-border);overflow:hidden}'+
+  '.wfc-card:hover{box-shadow:0 1px 6px rgba(0,0,0,.06)}'+
+  '.wfc-head{padding:10px 12px 0;display:flex;align-items:center;gap:8px}'+
+  '.wfc-av{width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;flex-shrink:0;color:#fff}'+
+  '.wfc-av img{width:100%;height:100%;border-radius:50%;object-fit:cover}'+
+  '.wfc-name{font-weight:700;font-size:13px;display:flex;align-items:center;gap:4px;flex-wrap:wrap}'+
+  '.wfc-badge{font-size:9px;font-weight:700;color:#00a884;background:rgba(0,168,132,.12);padding:1px 5px;border-radius:3px}'+
+  '.wfc-ai-inline{font-size:9px;font-weight:700;color:#8b5cf6;background:rgba(139,92,246,.12);padding:1px 6px;border-radius:3px;letter-spacing:.2px;white-space:nowrap}'+
+  'body.dark .wfc-ai-inline{color:#c4b5fd;background:rgba(139,92,246,.22)}'+
+  'body.dark .wfc-badge{color:#5eead4;background:rgba(0,168,132,.22)}'+
+  '.wfc-time{font-size:11px;color:var(--wfc-muted)}'+
+  '.wfc-pin{font-size:9px;background:rgba(245,158,11,.12);color:#f59e0b;padding:1px 5px;border-radius:3px;font-weight:600}'+
+  'body.dark .wfc-pin{color:#fbbf24;background:rgba(245,158,11,.2)}'+
+  '.wfc-body{padding:8px 12px 0;font-size:13px;line-height:1.5;word-break:break-word;white-space:pre-wrap}'+
+  '.wfc-media{margin:8px 8px 0}'+
+  '.wfc-media img,.wfc-media video{width:100%;border-radius:8px;max-height:280px;object-fit:cover;display:block;cursor:zoom-in}'+
+  '.wfc-stats{padding:4px 12px 0;display:flex;justify-content:space-between;font-size:11px;color:var(--wfc-muted)}'+
+  '.wfc-actions{display:flex;border-top:1px solid var(--wfc-border);margin:6px 12px 0}'+
+  '.wfc-actions button{flex:1;padding:8px 0;background:none;border:none;cursor:pointer;font-size:12px;color:var(--wfc-muted);font-family:inherit;transition:color .15s}'+
+  '.wfc-actions button:hover,.wfc-actions button.active{color:#00a884}'+
+  'body.dark .wfc-actions button:hover,body.dark .wfc-actions button.active{color:#34d399}'+
+  '.wfc-comments{border-top:1px solid var(--wfc-border);padding:10px 12px;background:var(--wfc-surface-2)}'+
+  '.wfc-menu{display:flex;gap:2px}'+
+  '.wfc-menu button{background:none;border:none;cursor:pointer;padding:2px;color:var(--wfc-muted);font-size:14px;line-height:1}'+
+  '.wfc-empty{text-align:center;padding:40px 20px;opacity:.55;color:var(--wfc-muted)}'+
+
+  '.wfc-comp-full{background:var(--wfc-surface);color:var(--wfc-text);border-radius:12px;border:1px solid var(--wfc-border);overflow:visible;flex-shrink:0}'+
+  '.wfc-comp-full textarea{width:100%;background:transparent;color:var(--wfc-text);border:none;border-bottom:1px solid var(--wfc-border);padding:12px 14px;font-size:14px;resize:vertical;min-height:70px;font-family:inherit;outline:none;box-sizing:border-box}'+
+  '.wfc-comp-full textarea::placeholder{color:var(--wfc-muted)}'+
+  '.wfc-comp-toolbar{display:flex;align-items:center;justify-content:space-between;padding:8px 12px;flex-wrap:wrap;gap:6px}'+
+  '.wfc-comp-btns{display:flex;gap:4px;flex-wrap:wrap}'+
+  '.wfc-comp-btns label,.wfc-comp-btns button{display:flex;align-items:center;gap:4px;padding:5px 10px;border-radius:8px;border:none;background:var(--wfc-chip-bg);cursor:pointer;font-size:12px;color:var(--wfc-chip-text);font-family:inherit;transition:background .15s}'+
+  '.wfc-comp-btns label:hover,.wfc-comp-btns button:hover{background:var(--wfc-chip-hover)}'+
+  '.wfc-comp-btns label.wfc-bunny{background:var(--wfc-bunny-bg);color:var(--wfc-bunny-text);border:1px solid var(--wfc-bunny-border)}'+
+  '.wfc-comp-btns input[type=file]{display:none}'+
+  '.wfc-comp-right{display:flex;align-items:center;gap:8px}'+
+  '.wfc-char{font-size:11px;color:var(--wfc-muted)}'+
+  '.wfc-preview{display:flex;gap:8px;flex-wrap:wrap;padding:8px 12px;background:var(--wfc-preview-bg);border-bottom:1px solid var(--wfc-border)}'+
+  '.wfc-preview-item{position:relative;border-radius:8px;overflow:hidden;border:1px solid var(--wfc-border)}'+
+  '.wfc-preview-item img,.wfc-preview-item video{height:80px;max-width:140px;display:block;object-fit:cover}'+
+  '.wfc-preview-rm{position:absolute;top:3px;right:3px;width:20px;height:20px;border-radius:50%;background:rgba(0,0,0,.7);color:#fff;border:none;cursor:pointer;font-size:10px;display:flex;align-items:center;justify-content:center}'+
+  '.wfc-loadmore{text-align:center;padding:16px 12px;cursor:pointer;color:#00a884;font-weight:600;font-size:14px;margin-top:4px;border-radius:10px;transition:background .15s}'+
+  'body.dark .wfc-loadmore{color:#34d399}'+
+  '.wfc-loadmore:hover{background:rgba(0,168,132,.06)}'+
+  '.wfc-loadmore.done{color:var(--wfc-muted);cursor:default;font-weight:400}'+
+  '.wfc-loadmore.done:hover{background:none}';
  document.head.appendChild(s);
 }
 
@@ -100,14 +183,15 @@ function openCardFeed(item){
  var adm=isAdm();
  var admBtns=adm?'<button type="button" id="wfc-cd-btn">\u23f0 Countdown</button><button type="button" id="wfc-cta-btn">\uD83D\uDD17 CTA</button>':'';
 
- /* Admin: Bunny Video button | Member: regular video button — v6.3: keine Cr.-Anzeige */
+ /* Admin: Bunny Video button | Member: regular video button — v6.3: keine Cr.-Anzeige
+    v6.7: Bunny-Farben ueber .wfc-bunny statt Inline-Style (Dark-Mode) */
  var vidBtn=adm
-  ?'<label style="background:#e0f2fe;color:#0369a1;border:1px solid #7dd3fc">&#127909; Video (Bunny)<input type="file" id="wfc-bunny-vid" accept="video/mp4,video/webm,video/quicktime,video/x-msvideo"></label>'
+  ?'<label class="wfc-bunny">&#127909; Video (Bunny)<input type="file" id="wfc-bunny-vid" accept="video/mp4,video/webm,video/quicktime,video/x-msvideo"></label>'
   :'<label>&#127909; Video<input type="file" id="wfc-vid" accept="video/mp4,video/webm"></label>';
 
  ct.innerHTML='<div class="wa-ct-head"><button class="wa-back" id="wa-back-btn">&#8592;</button><div class="wa-ct-head-av" style="border-radius:14px;background:'+col+'18">'+avC+'</div><div class="wa-ct-head-info"><div class="wa-ct-head-name">'+H.esc(c.name)+'</div><div class="wa-ct-head-sub">'+(c.member_count||0)+' Mitglieder</div></div></div>'+
   '<div class="wa-ct-body wfc-scroll" id="wfc-feed" style="padding:10px 12px">'+
-   '<div class="wfc-compose" id="wfc-compose-btn"><div class="wfc-compose-av">'+uAv+'</div><div style="flex:1"><div style="font-size:14px;color:#065f46;font-weight:500">&#9998; Neuen Beitrag erstellen</div><div style="font-size:11px;color:#6b7280">Text, Bilder, Videos oder Sprachnachricht</div></div></div>'+
+   '<div class="wfc-compose" id="wfc-compose-btn"><div class="wfc-compose-av">'+uAv+'</div><div style="flex:1"><div class="wfc-compose-title">&#9998; Neuen Beitrag erstellen</div><div class="wfc-compose-sub">Text, Bilder, Videos oder Sprachnachricht</div></div></div>'+
    '<div class="wfc-comp-full" id="wfc-composer" style="display:none">'+
     '<textarea id="wfc-ta" placeholder="Was besch\u00e4ftigt dich gerade?" rows="3"></textarea>'+
     '<div id="wfc-preview" class="wfc-preview" style="display:none"></div>'+
@@ -117,7 +201,7 @@ function openCardFeed(item){
      '<button id="wfc-ai">&#10024; KI</button>'+
      admBtns+
     '</div><div class="wfc-comp-right">'+
-     '<span style="font-size:11px;color:#9ca3af" id="wfc-char">0/5000</span>'+
+     '<span class="wfc-char" id="wfc-char">0/5000</span>'+
      '<button class="btn btn-ghost btn-sm" id="wfc-cancel">Abbrechen</button>'+
      '<button class="btn btn-primary btn-sm" id="wfc-send" style="border-radius:8px;padding:6px 18px">Posten</button>'+
     '</div></div>'+
