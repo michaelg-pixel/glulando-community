@@ -1,23 +1,26 @@
 /**
- * glulando - SuperAdmin Plans & Billing: DS24-Mapping Editor v1.1 (27.07.2026)
+ * glulando - SuperAdmin Plans & Billing: DS24-Mapping Editor v1.2 (27.07.2026)
  *
- * Macht den bisher read-only Tab "DS24-Mapping" schreibfaehig.
+ * Macht den bisher read-only Tab "DS24-Mapping" schreibfähig.
  * Neu: Feld "Zugangsdauer" (access_weeks) - leer = unbefristet.
  *
+ * v1.2: Echte Umlaute in allen sichtbaren Texten. Die ae/ue/oe-Schreibweise
+ *       ist eine PHP-Regel dieses Projekts (braced \u{XXXX} nur in
+ *       Double-Quotes) - in JS-Dateien gibt es das Problem nicht.
  * v1.1: Direkter fetch statt API-Wrapper.
  *   Grund 1: API.post ist im Projekt nirgends belegt (nur get/patch/del).
  *   Grund 2: Der Wrapper schluckt Server-Fehlermeldungen (bekannt aus
  *            superadmin-wp-licenses-trial-patch v1.1, "BUG #2"). Ohne den
- *            direkten fetch waeren Validierungstexte wie "DS24 Produkt-ID
- *            bereits vergeben" fuer den Nutzer unsichtbar.
+ *            direkten fetch wären Validierungstexte wie "DS24 Produkt-ID
+ *            bereits vergeben" für den Nutzer unsichtbar.
  *
  * Endpoints (SuperAdminProductMappingController):
  *   GET/POST    /api/v1/superadmin/billing/mappings
  *   PATCH/DEL   /api/v1/superadmin/billing/mappings/{id}
  *
  * Architektur: Ersetzt NUR den Tab-Button "mappings" durch einen Klon
- * (Klon verliert die Listener der Basisdatei) und haengt den eigenen
- * Renderer an. superadmin-finance-tabs.js bleibt unveraendert.
+ * (Klon verliert die Listener der Basisdatei) und hängt den eigenen
+ * Renderer an. superadmin-finance-tabs.js bleibt unverändert.
  *
  * Bewusst KEIN MutationObserver auf document.body mit subtree:true
  * (Projekt-Regel: CPU-Freeze). Stattdessen gedrosseltes, gegardetes Polling.
@@ -33,7 +36,7 @@
         : String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' })[c]);
 
     const LEVEL_LABEL = { free: 'Gratis', member: 'Member', premium: 'Premium' };
-    const BILL_LABEL  = { monthly: 'monatlich', yearly: 'jaehrlich', lifetime: 'Lifetime', one_time: 'Einmalzahlung' };
+    const BILL_LABEL  = { monthly: 'monatlich', yearly: 'jährlich', lifetime: 'Lifetime', one_time: 'Einmalzahlung' };
     const PATH = '/superadmin/billing/mappings';
 
     let cache = { mappings: [], webapps: [] };
@@ -101,7 +104,7 @@
     function emptyHtml() {
         return `<div class="empty-state" style="padding:28px;"><div class="icon">&#128722;</div>
             <h3>Noch keine Produkte</h3>
-            <p class="text-sm text-muted">Lege dein erstes DS24-Produkt an, damit Kaeufe automatisch Zugang freischalten.</p></div>`;
+            <p class="text-sm text-muted">Lege dein erstes DS24-Produkt an, damit Käufe automatisch Zugang freischalten.</p></div>`;
     }
 
     function weeksLabel(w) {
@@ -131,7 +134,7 @@
                 </div>
                 <div style="display:flex;gap:8px;margin-top:12px;">
                     <button class="btn btn-secondary btn-sm gl-map-edit" data-id="${r.id}">Bearbeiten</button>
-                    <button class="btn btn-ghost btn-sm gl-map-del" data-id="${r.id}" style="color:#EF4444;margin-left:auto;">&#128465; Loeschen</button>
+                    <button class="btn btn-ghost btn-sm gl-map-del" data-id="${r.id}" style="color:#EF4444;margin-left:auto;">&#128465; Löschen</button>
                 </div>
             </div>
         </div>`;
@@ -145,15 +148,15 @@
             b.addEventListener('click', async () => {
                 const id = parseInt(b.dataset.id, 10);
                 const row = cache.mappings.find(m => String(m.id) === String(id));
-                if (!confirm('Produkt "' + (row ? row.label : id) + '" wirklich loeschen?\n\nBereits vergebene Zugaenge bleiben bestehen - kuenftige Kaeufe dieser ID werden aber nicht mehr zugeordnet.')) return;
+                if (!confirm('Produkt "' + (row ? row.label : id) + '" wirklich löschen?\n\nBereits vergebene Zugänge bleiben bestehen – künftige Käufe dieser ID werden aber nicht mehr zugeordnet.')) return;
                 b.disabled = true;
                 try {
                     await req('DELETE', PATH + '/' + id);
-                    if (window.Toast) Toast.success('Produkt geloescht');
+                    if (window.Toast) Toast.success('Produkt gelöscht');
                     editId = null;
                     await render(host);
                 } catch (err) {
-                    if (window.Toast) Toast.error(err.message || 'Loeschen fehlgeschlagen');
+                    if (window.Toast) Toast.error(err.message || 'Löschen fehlgeschlagen');
                     b.disabled = false;
                 }
             });
@@ -201,7 +204,7 @@
                         <select class="form-input" id="gl-m-bill">
                             ${opt('one_time', r.billing_type || 'one_time', 'Einmalzahlung')}
                             ${opt('monthly', r.billing_type, 'monatlich')}
-                            ${opt('yearly', r.billing_type, 'jaehrlich')}
+                            ${opt('yearly', r.billing_type, 'jährlich')}
                             ${opt('lifetime', r.billing_type, 'Lifetime')}
                         </select></div>
                     <div><label class="text-sm text-muted">Community</label>
@@ -212,12 +215,12 @@
 
                 <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
                     <input type="checkbox" id="gl-m-active" ${(editId === 0 || r.active) ? 'checked' : ''}>
-                    <span class="text-sm">Aktiv (Kaeufe dieser ID werden zugeordnet)</span>
+                    <span class="text-sm">Aktiv (Käufe dieser ID werden zugeordnet)</span>
                 </label>
 
                 <p class="text-xs text-muted" style="margin:0;line-height:1.5;">
                     Zugangsdauer leer lassen bei Lifetime-Produkten. Bei Upgrade oder
-                    Verlaengerung werden die Wochen zur bestehenden Laufzeit addiert.
+                    Verlängerung werden die Wochen zur bestehenden Laufzeit addiert.
                 </p>
 
                 <div style="display:flex;gap:10px;flex-wrap:wrap;">
@@ -246,7 +249,7 @@
 
         if (!payload.digistore_product_id) { if (window.Toast) Toast.error('DS24 Produkt-ID fehlt'); return; }
         if (!payload.label)                { if (window.Toast) Toast.error('Bezeichnung fehlt'); return; }
-        if (!payload.webapp_id)            { if (window.Toast) Toast.error('Bitte Community waehlen'); return; }
+        if (!payload.webapp_id)            { if (window.Toast) Toast.error('Bitte Community wählen'); return; }
 
         btn.disabled = true; const orig = btn.innerHTML; btn.innerHTML = 'Speichert...';
         try {
@@ -262,7 +265,7 @@
         btn.disabled = false; btn.innerHTML = orig;
     }
 
-    /* ════════ Tab-Button uebernehmen ════════ */
+    /* ════════ Tab-Button übernehmen ════════ */
     function patchTab() {
         const tabsEl = document.querySelector('.gl-fin-tabs');
         const content = document.getElementById('gl-fin-content');
@@ -272,7 +275,7 @@
         if (!btn) return false;
         if (btn.dataset.glMapPatched === '1') return true;
 
-        /* Klon uebernimmt Optik, verliert aber die Listener der Basisdatei */
+        /* Klon übernimmt Optik, verliert aber die Listener der Basisdatei */
         const clone = btn.cloneNode(true);
         clone.dataset.glMapPatched = '1';
         btn.replaceWith(clone);
@@ -308,7 +311,7 @@
         if (patchTab() || tries > 40) clearInterval(boot);
     }, 250);
 
-    /* SPA-Rueckkehr auf die Seite: leichtgewichtiger Guard */
+    /* SPA-Rückkehr auf die Seite: leichtgewichtiger Guard */
     setInterval(() => {
         if (location.pathname.indexOf('/superadmin/finance') === 0 ||
             location.pathname.indexOf('/superadmin/revenue') === 0) {
@@ -316,5 +319,5 @@
         }
     }, 800);
 
-    console.log('[SA Mapping-Editor v1.1] Loaded');
+    console.log('[SA Mapping-Editor v1.2] Loaded');
 })();
