@@ -1,15 +1,17 @@
 <?php
 /**
- * glulando.de — Member Bundle Enroll Controller v1.1
+ * glulando.de — Member Bundle Enroll Controller v1.2
  *
  * Bundle mit Gamification-Punkten freischalten. Ein Punkte-Abzug schaltet
  * ALLE im Bundle enthaltenen Kurse frei (course_enrollments, source='points').
  *
  * Routes:
- *   GET  /api/v1/bundles/{slug}/points-info     (Kosten + Punktestand)
- *   POST /api/v1/bundles/{slug}/redeem-points   (Einloesen)
+ *   GET  /api/v1/bundles/{slug}/points-info     (Kosten + Punktestand, Member)
+ *   POST /api/v1/bundles/{slug}/redeem-points   (Einloesen, Member)
+ *   GET  /api/v1/admin/bundle-points/{id}       (Admin: aktuelle Kosten lesen)
  *   POST /api/v1/admin/bundle-points/{id}       (Admin: Kosten setzen)
  *
+ * v1.2: + adminGetPoints (Vorbelegung des Feldes im Bundle-Modal).
  * v1.1: Umlaute direkt als UTF-8 (in Single-Quote-Strings wird \u{} NICHT
  *       aufgeloest und waere als Text sichtbar).
  * v1.0: Analog zu MemberCourseEnrollController v1.4 (gleiche Punkte-Logik,
@@ -134,8 +136,24 @@ class MemberBundleEnrollController
     }
 
     // ───────────────────────────────────────────────────────────────
-    // POST /admin/bundle-points/{id}  (admin-gated im Controller)
+    // Admin: Punkte-Kosten lesen / setzen (Rollen-Check hier im Controller)
     // ───────────────────────────────────────────────────────────────
+    public function adminGetPoints(array $params): void
+    {
+        $this->uid();
+        if (!$this->isAdmin()) { Response::error('Kein Zugriff', 403); return; }
+
+        $id  = (int)($params['id'] ?? 0);
+        $wid = (int)($GLOBALS['webapp_id'] ?? 0);
+        $row = $this->db->queryOne(
+            "SELECT points_unlock_cost FROM course_bundles WHERE id = ? AND webapp_id = ?",
+            [$id, $wid]
+        );
+        if (!$row) { Response::error('Bundle nicht gefunden', 404); return; }
+
+        Response::success(['points_unlock_cost' => (int)($row->points_unlock_cost ?? 0)]);
+    }
+
     public function adminSetPoints(array $params): void
     {
         $this->uid();
