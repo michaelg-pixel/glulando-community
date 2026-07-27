@@ -1,18 +1,24 @@
 <?php
 /**
- * glulando.de - Transformation Access Service v1.0 (27.07.2026)
+ * glulando.de - Transformation Access Service v1.1 (27.07.2026)
  *
  * Ergaenzt den bestehenden Kauf-Flow (CoursePaymentService) um das,
- * was dort fehlt: Zugangsstufe, Laufzeit und VIP-Space.
+ * was dort fehlt: Zugangsstufe, Laufzeit, VIP-Space und befristete Kurse.
  *
  * Der Kurs-Teil (User anlegen, Enrollments, Login-Token, Mail) bleibt
  * komplett beim CoursePaymentService - hier wird NICHTS davon dupliziert.
+ *
+ * v1.1: + course_enrollments.expires_at wird auf dasselbe Datum gesetzt wie
+ *       users.paid_access_until - aber NUR fuer die Enrollments dieser
+ *       Bestellung (Filter auf order_id). Dauerhaft gekaufte Kurse desselben
+ *       Users bleiben dadurch garantiert unbefristet. Der Ablauf-Cron
+ *       entzieht spaeter exakt die befristeten Enrollments.
  *
  * Quelle der Regeln: digistore_product_mappings (SuperAdmin -> Billing).
  *   access_level  -> users.access_level (nur Upstufung, nie Abstufung)
  *   access_weeks  -> users.paid_access_until (ADDITIV, daher funktionieren
  *                    Upgrade 12->24 und Verlaengerung mit derselben Logik)
- *   NULL/0 Wochen -> unbefristet, paid_access_until bleibt unangetastet
+ *   NULL/0 Wochen -> unbefristet, nichts wird befristet
  *
  * VIP-Space: greift, wenn ein community_spaces-Eintrag dieselbe
  * digistore_product_id traegt. expires_at folgt der Laufzeit.
@@ -62,7 +68,7 @@ class TransformationAccessService
     }
 
     /**
-     * Wendet Stufe + Laufzeit + VIP-Space an.
+     * Wendet Stufe + Laufzeit + Kursbefristung + VIP-Space an.
      * Returns true, wenn eine Regel gegriffen hat.
      */
     public static function grant(int $userId, string $productId, string $orderId): bool
@@ -93,6 +99,9 @@ class TransformationAccessService
                 );
             }
 
+            $row   = $db->queryOne("SELECT paid_access_until FROM users WHERE id = ?", [$userId]);
+            $until = ($weeks > 0 && !empty($row->paid_access_until)) ? (string)$row->paid_access_until : null;
+
             // ── Stufe nur anheben, nie senken ───────────────────────
             $newLevel = (string)($m->access_level ?? 'member');
             if (isset(self::RANK[$newLevel])) {
@@ -104,12 +113,14 @@ class TransformationAccessService
                 }
             }
 
-            // ── VIP-Space (optional) ────────────────────────────────
-            self::joinSpace($userId, $productId, $orderId, $weeks);
+            // ── Kurse dieser Bestellung befristen ───────────────────
+            self::expireEnrollments($userId, $orderId, $until);
 
-            $until = $db->queryOne("SELECT paid_access_until FROM users WHERE id = ?", [$userId]);
+            // ── VIP-Space (optional) ────────────────────────────────
+            self::joinSpace($userId, $productId, $orderId, $until);
+
             error_log("[TransformAccess] User {$userId} \u{2192} {$newLevel}, +{$weeks}W, bis "
-                . (string)($until->paid_access_until ?? 'unbefristet') . " (Order {$orderId})");
+                . ($until ?: 'unbefristet') . " (Order {$orderId})");
 
             return true;
         } catch (\Throwable $e) {
@@ -152,10 +163,26 @@ class TransformationAccessService
     }
 
     /**
+     * Setzt das Ablaufdatum auf den Enrollments GENAU DIESER Bestellung.
+     * Ohne Laufzeit ($until = null) passiert nichts - der Kurs bleibt dauerhaft.
+     */
+    private static function expireEnrollments(int $userId, string $orderId, ?string $until): void
+    {
+        if ($until === null || $orderId === '') return;
+
+        Database::getInstance()->execute(
+            "UPDATE course_enrollments
+             SET expires_at = ?
+             WHERE user_id = ? AND order_id = ? AND status = 'active'",
+            [$until, $userId, $orderId]
+        );
+    }
+
+    /**
      * Space beitreten, dessen digistore_product_id zum Produkt passt.
      * Ohne passenden Space passiert nichts (kein Fehler).
      */
-    private static function joinSpace(int $userId, string $productId, string $orderId, int $weeks): void
+    private static function joinSpace(int $userId, string $productId, string $orderId, ?string $until): void
     {
         $db = Database::getInstance();
 
@@ -169,10 +196,6 @@ class TransformationAccessService
 
         $spaceId = (int)$space->id;
 
-        // expires_at folgt der Nutzer-Laufzeit (NULL = unbefristet)
-        $u = $db->queryOne("SELECT paid_access_until FROM users WHERE id = ?", [$userId]);
-        $expires = ($weeks > 0 && !empty($u->paid_access_until)) ? $u->paid_access_until : null;
-
         $existing = $db->queryOne(
             "SELECT id FROM community_space_members WHERE space_id = ? AND user_id = ?",
             [$spaceId, $userId]
@@ -184,7 +207,7 @@ class TransformationAccessService
                  SET payment_status = 'active', payment_type = 'once',
                      digistore_order_id = ?, digistore_product_id = ?, expires_at = ?
                  WHERE id = ?",
-                [$orderId, $productId, $expires, (int)$existing->id]
+                [$orderId, $productId, $until, (int)$existing->id]
             );
         } else {
             $db->insert(
@@ -192,10 +215,10 @@ class TransformationAccessService
                     (space_id, user_id, role, payment_status, payment_type,
                      digistore_order_id, digistore_product_id, expires_at, joined_at)
                  VALUES (?, ?, 'member', 'active', 'once', ?, ?, ?, NOW())",
-                [$spaceId, $userId, $orderId, $productId, $expires]
+                [$spaceId, $userId, $orderId, $productId, $until]
             );
         }
 
-        error_log("[TransformAccess] Space {$spaceId} \u{2192} User {$userId} (bis " . ($expires ?: 'unbefristet') . ')');
+        error_log("[TransformAccess] Space {$spaceId} \u{2192} User {$userId} (bis " . ($until ?: 'unbefristet') . ')');
     }
 }
