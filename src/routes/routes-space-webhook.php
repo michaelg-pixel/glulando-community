@@ -1,8 +1,16 @@
 <?php
 /**
- * glulando — Space Digistore24 Webhook Route v1.1
+ * glulando — Digistore24 Webhook Routes v1.2
  *
- * Empfaengt die DS24-IPN fuer kostenpflichtige Spaces.
+ * v1.2 27.07.2026: + Transformations-Webhook
+ *   /api/webhooks/digistore24/transformation
+ *   Eigener Endpunkt fuer die Programm-Produkte (Bundle + Laufzeit + Stufe +
+ *   VIP-Space). Bewusst hier mit registriert, weil diese Datei nachweislich
+ *   geladen wird (die Space-Webhooks laufen produktiv darueber) — so entsteht
+ *   keine Abhaengigkeit von einem ungeprueften Route-Loader.
+ *   Siehe TransformationDigistoreController: Der allgemeine Member-Webhook
+ *   ueberspringt die Bundle-Pruefung, sobald ein Mapping-Eintrag existiert —
+ *   deshalb brauchen genau diese Produkte einen eigenen Weg.
  *
  * v1.1 27.05.2026: Primaerer Endpoint jetzt /api/webhooks/digistore24/space —
  *   konsistent mit den uebrigen DS24-Webhooks (.../digistore24/member,
@@ -15,13 +23,20 @@
  * Public (kein Auth) — DS24 ruft serverseitig auf.
  */
 use Glulando\Controllers\SpaceDigistoreController;
+use Glulando\Controllers\TransformationDigistoreController;
 
 return function ($router) {
-    // Primaer (neu, konsistent mit member/features)
+    // ── Space-Kaeufe (unveraendert) ─────────────────────────────
     $router->post('/api/webhooks/digistore24/space',    [SpaceDigistoreController::class, 'webhook']);
     $router->post('/api/v1/webhooks/digistore24/space', [SpaceDigistoreController::class, 'webhook']);
 
     // Alias (Rueckwaertskompatibilitaet — bereits konfigurierte Produkte)
     $router->post('/api/webhooks/digistore', [SpaceDigistoreController::class, 'webhook']);
     $router->post('/webhooks/digistore',     [SpaceDigistoreController::class, 'webhook']);
+
+    // ── v1.2: Transformations-Programme ─────────────────────────
+    // Diese URL NUR bei den Programm-Produkten (12 Wochen / 6 Monate)
+    // als IPN-Adresse in Digistore24 eintragen.
+    $router->post('/api/webhooks/digistore24/transformation',    [TransformationDigistoreController::class, 'webhook']);
+    $router->post('/api/v1/webhooks/digistore24/transformation', [TransformationDigistoreController::class, 'webhook']);
 };
