@@ -1,13 +1,19 @@
 <?php
 /**
- * glulando.de - Transformation Access Service v1.1 (27.07.2026)
+ * glulando.de - Transformation Access Service v1.2 (27.07.2026)
  *
  * Ergaenzt den bestehenden Kauf-Flow (CoursePaymentService) um das,
- * was dort fehlt: Zugangsstufe, Laufzeit, VIP-Space und befristete Kurse.
+ * was dort fehlt: Zugangsstufe, Laufzeit, VIP-Spaces und befristete Kurse.
  *
  * Der Kurs-Teil (User anlegen, Enrollments, Login-Token, Mail) bleibt
  * komplett beim CoursePaymentService - hier wird NICHTS davon dupliziert.
  *
+ * v1.2: joinSpace() traegt jetzt in ALLE Spaces mit dieser Produkt-ID ein
+ *       (vorher LIMIT 1). Ein Programm braucht in der Regel zwei Spaces:
+ *       einen vom Typ 'feed' fuer den Austausch und einen vom Typ 'event'
+ *       fuer die Live-Calls - der Termin-Composer erscheint nur in
+ *       space_type='event'. Mit LIMIT 1 waere die Kaeuferin in einem der
+ *       beiden gelandet und im anderen nicht.
  * v1.1: + course_enrollments.expires_at wird auf dasselbe Datum gesetzt wie
  *       users.paid_access_until - aber NUR fuer die Enrollments dieser
  *       Bestellung (Filter auf order_id). Dauerhaft gekaufte Kurse desselben
@@ -19,9 +25,6 @@
  *   access_weeks  -> users.paid_access_until (ADDITIV, daher funktionieren
  *                    Upgrade 12->24 und Verlaengerung mit derselben Logik)
  *   NULL/0 Wochen -> unbefristet, nichts wird befristet
- *
- * VIP-Space: greift, wenn ein community_spaces-Eintrag dieselbe
- * digistore_product_id traegt. expires_at folgt der Laufzeit.
  *
  * Fail-silent: Jeder Fehler wird geloggt, aber nie nach oben geworfen.
  * Ein Problem hier darf einen bezahlten Kauf niemals platzen lassen.
@@ -59,7 +62,7 @@ class TransformationAccessService
     /**
      * Soll die Welcome-Mail in die Community statt in den Mitgliederbereich
      * zeigen? Ja, sobald das Produkt eine befristete Laufzeit hat - dann ist
-     * die Community (Space, Q&A, KI) Teil des Produkts.
+     * die Community (Spaces, Q&A, KI) Teil des Produkts.
      */
     public static function isCommunityProduct(string $productId): bool
     {
@@ -68,7 +71,7 @@ class TransformationAccessService
     }
 
     /**
-     * Wendet Stufe + Laufzeit + Kursbefristung + VIP-Space an.
+     * Wendet Stufe + Laufzeit + Kursbefristung + Spaces an.
      * Returns true, wenn eine Regel gegriffen hat.
      */
     public static function grant(int $userId, string $productId, string $orderId): bool
@@ -116,11 +119,11 @@ class TransformationAccessService
             // ── Kurse dieser Bestellung befristen ───────────────────
             self::expireEnrollments($userId, $orderId, $until);
 
-            // ── VIP-Space (optional) ────────────────────────────────
-            self::joinSpace($userId, $productId, $orderId, $until);
+            // ── Alle Spaces dieser Produkt-ID ───────────────────────
+            $spaces = self::joinSpaces($userId, $productId, $orderId, $until);
 
             error_log("[TransformAccess] User {$userId} \u{2192} {$newLevel}, +{$weeks}W, bis "
-                . ($until ?: 'unbefristet') . " (Order {$orderId})");
+                . ($until ?: 'unbefristet') . ", {$spaces} Space(s) (Order {$orderId})");
 
             return true;
         } catch (\Throwable $e) {
@@ -130,7 +133,7 @@ class TransformationAccessService
     }
 
     /**
-     * Refund/Chargeback: Laufzeit sofort beenden und Space sperren.
+     * Refund/Chargeback: Laufzeit sofort beenden und Spaces sperren.
      * Enrollments werden bereits vom CoursePaymentService entzogen.
      */
     public static function revoke(string $orderId): bool
@@ -138,6 +141,7 @@ class TransformationAccessService
         if ($orderId === '') return false;
         try {
             $db = Database::getInstance();
+            // Trifft ALLE Space-Mitgliedschaften dieser Bestellung.
             $db->execute(
                 "UPDATE community_space_members
                  SET payment_status = 'cancelled', expires_at = NOW()
@@ -179,46 +183,52 @@ class TransformationAccessService
     }
 
     /**
-     * Space beitreten, dessen digistore_product_id zum Produkt passt.
-     * Ohne passenden Space passiert nichts (kein Fehler).
+     * v1.2: Traegt den User in ALLE aktiven Spaces mit dieser Produkt-ID ein.
+     * Typischer Fall: ein 'feed'-Space fuer den Austausch + ein 'event'-Space
+     * fuer die Live-Calls. Ohne passenden Space passiert nichts (kein Fehler).
+     * Returns: Anzahl der eingetragenen Spaces.
      */
-    private static function joinSpace(int $userId, string $productId, string $orderId, ?string $until): void
+    private static function joinSpaces(int $userId, string $productId, string $orderId, ?string $until): int
     {
         $db = Database::getInstance();
 
-        $space = $db->queryOne(
+        $spaces = $db->query(
             "SELECT id FROM community_spaces
-             WHERE digistore_product_id = ? AND status = 'active'
-             LIMIT 1",
+             WHERE digistore_product_id = ? AND status = 'active'",
             [$productId]
         );
-        if (!$space) return;
+        if (empty($spaces)) return 0;
 
-        $spaceId = (int)$space->id;
+        $count = 0;
+        foreach ($spaces as $space) {
+            $spaceId = (int)$space->id;
 
-        $existing = $db->queryOne(
-            "SELECT id FROM community_space_members WHERE space_id = ? AND user_id = ?",
-            [$spaceId, $userId]
-        );
-
-        if ($existing) {
-            $db->execute(
-                "UPDATE community_space_members
-                 SET payment_status = 'active', payment_type = 'once',
-                     digistore_order_id = ?, digistore_product_id = ?, expires_at = ?
-                 WHERE id = ?",
-                [$orderId, $productId, $until, (int)$existing->id]
+            $existing = $db->queryOne(
+                "SELECT id FROM community_space_members WHERE space_id = ? AND user_id = ?",
+                [$spaceId, $userId]
             );
-        } else {
-            $db->insert(
-                "INSERT INTO community_space_members
-                    (space_id, user_id, role, payment_status, payment_type,
-                     digistore_order_id, digistore_product_id, expires_at, joined_at)
-                 VALUES (?, ?, 'member', 'active', 'once', ?, ?, ?, NOW())",
-                [$spaceId, $userId, $orderId, $productId, $until]
-            );
+
+            if ($existing) {
+                $db->execute(
+                    "UPDATE community_space_members
+                     SET payment_status = 'active', payment_type = 'once',
+                         digistore_order_id = ?, digistore_product_id = ?, expires_at = ?
+                     WHERE id = ?",
+                    [$orderId, $productId, $until, (int)$existing->id]
+                );
+            } else {
+                $db->insert(
+                    "INSERT INTO community_space_members
+                        (space_id, user_id, role, payment_status, payment_type,
+                         digistore_order_id, digistore_product_id, expires_at, joined_at)
+                     VALUES (?, ?, 'member', 'active', 'once', ?, ?, ?, NOW())",
+                    [$spaceId, $userId, $orderId, $productId, $until]
+                );
+            }
+            $count++;
         }
 
-        error_log("[TransformAccess] Space {$spaceId} \u{2192} User {$userId} (bis " . ($until ?: 'unbefristet') . ')');
+        error_log("[TransformAccess] {$count} Space(s) \u{2192} User {$userId} (bis " . ($until ?: 'unbefristet') . ')');
+        return $count;
     }
 }
