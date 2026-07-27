@@ -1,15 +1,29 @@
 /**
- * member-open-space-login-restore-patch.js v1.0
- * Problem: Danke-Seiten (Tool-/Space-Kauf) linken auf /dashboard?openSpace=X.
- * Ist der Member NICHT eingeloggt, leitet der SPA-Guard auf /login und der
- * openSpace-Parameter geht verloren -> Member landet nach Login im Default.
+ * member-open-space-login-restore-patch.js v1.1
+ * Problem: Danke-Seiten (Tool-/Space-Kauf) und Pushes linken auf
+ * /dashboard?openSpace=X. Ist der User NICHT eingeloggt, leitet der SPA-Guard
+ * auf /login und der openSpace-Parameter geht verloren -> man landet nach dem
+ * Login im Default statt im Space.
+ *
+ * v1.1 (27.07.2026): FIX — Deep-Link ging fuer ADMIN/SUPERADMIN verloren
+ *   (gleiche Ursache wie community-wa-open-post-login-restore-patch v1.1).
+ *   Die RESTORE-Schleife verlangte location.pathname === '/dashboard'.
+ *   Nach dem Login landen Admins auf /admin/home, SuperAdmins auf
+ *   /superadmin (Router.homeForRole) -> Bedingung nie wahr, Schleife lief
+ *   2 Min leer, Pending wurde verworfen.
+ *   Jetzt:
+ *     - eingeloggt + noch im Auth-Flow  -> weiter warten
+ *     - eingeloggt + auf /dashboard     -> Space direkt oeffnen (wie bisher)
+ *     - eingeloggt + anderer Pfad       -> harte Navigation auf
+ *       /dashboard?openSpace={sid}; dort uebernimmt
+ *       community-wa-open-space-from-url.js unveraendert.
  *
  * Loesung:
  *  1) CAPTURE (beim Seiten-Parse, vor jedem Redirect): openSpace ohne Token
  *     -> localStorage gl_pending_open_space {sid, ts}, TTL 60 Min.
- *  2) RESTORE: Polling — sobald eingeloggt UND auf /dashboard: Space in der
- *     WhatsApp-Shell oeffnen (Logik analog community-wa-open-space-from-url.js
- *     v2.0: warten auf WaDash + Initial-Open, switchSection('channels'),
+ *  2) RESTORE: Polling — sobald eingeloggt: Space oeffnen bzw. dorthin
+ *     navigieren (Logik analog community-wa-open-space-from-url.js v2.0:
+ *     warten auf WaDash + Initial-Open, switchSection('channels'),
  *     .wa-it[data-id="sp-X"] klicken), danach Pending loeschen.
  *
  * Ist der User bereits eingeloggt, greift weiterhin ausschliesslich
@@ -20,6 +34,10 @@
 
 var KEY = 'gl_pending_open_space';
 var TTL = 60 * 60 * 1000; // 60 Min
+
+/* v1.1: Pfade, auf denen der Login-/Registrierungs-Flow noch laeuft.
+   Solange wir hier stehen, wird NICHT navigiert. */
+var AUTH_PATH_RX = /^\/(login|register|signup|verify-email|verify|reset-password|forgot-password|onboarding)(\/|$)/;
 
 function getToken() {
   try {
@@ -54,7 +72,7 @@ function clearPending() { try { localStorage.removeItem(KEY); } catch (e) {} }
   } catch (e) {}
 })();
 
-// ── 2) RESTORE — nach Login auf /dashboard den Space oeffnen ──
+// ── 2) RESTORE — nach Login den Space oeffnen ──
 function openSpace(sid, done) {
   var tries = 0;
   var iv = setInterval(function () {
@@ -92,7 +110,8 @@ function openSpace(sid, done) {
     if (running) return;
     var pending = readPending();
     if (!pending) { clearInterval(iv); return; }
-    if (location.pathname !== '/dashboard' || !getToken()) return;
+    if (!getToken()) return;                             // noch nicht eingeloggt
+    if (AUTH_PATH_RX.test(location.pathname || '')) return; // Login-Flow laeuft noch
 
     // Wenn openSpace bereits in der URL steht, uebernimmt das Original-Skript
     try {
@@ -100,6 +119,16 @@ function openSpace(sid, done) {
         clearPending(); clearInterval(iv); return;
       }
     } catch (e) {}
+
+    // v1.1: Nicht auf /dashboard (z.B. Admin auf /admin/home) -> hart dorthin
+    // navigieren. Pending VORHER loeschen -> keine Schleife nach dem Reload.
+    if (location.pathname !== '/dashboard') {
+      var sid = pending.sid;
+      clearPending();
+      clearInterval(iv);
+      try { location.replace('/dashboard?openSpace=' + sid); } catch (e) {}
+      return;
+    }
 
     running = true;
     openSpace(pending.sid, function () {
