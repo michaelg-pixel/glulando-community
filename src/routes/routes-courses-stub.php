@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Member Course Routes v2.6
+ * glulando.de — Member Course Routes v2.7
+ * v2.7 27.07.2026: + GET /admin/bundle-points/{id} (Vorbelegung im Modal).
  * v2.6 27.07.2026: + Bundle-Punkte-Einloesung (MemberBundleEnrollController):
  *      GET  /bundles/{slug}/points-info    (Kosten + Punktestand)
  *      POST /bundles/{slug}/redeem-points  (alle Kurse des Bundles freischalten)
@@ -39,9 +40,10 @@ return function ($router) {
         $r->post('/courses/lessons/{id}/complete',   [MemberCourseController::class, 'markComplete']);
         $r->post('/courses/lessons/{id}/uncomplete', [MemberCourseController::class, 'markIncomplete']);
 
-        // v2.6: Bundle-Punkte (eigener Pfad, keine Kollision mit /courses)
+        // v2.6/v2.7: Bundle-Punkte (eigener Pfad, keine Kollision mit /courses)
         $r->get('/bundles/{slug}/points-info',    [MemberBundleEnrollController::class, 'pointsInfo']);
         $r->post('/bundles/{slug}/redeem-points', [MemberBundleEnrollController::class, 'redeemPoints']);
+        $r->get('/admin/bundle-points/{id}',      [MemberBundleEnrollController::class, 'adminGetPoints']);
         $r->post('/admin/bundle-points/{id}',     [MemberBundleEnrollController::class, 'adminSetPoints']);
 
         // Wildcard
