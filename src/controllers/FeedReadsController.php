@@ -1,6 +1,6 @@
-&lt;?php
+<?php
 /**
- * glulando.de — FeedReadsController v1.0 (27.07.2026)
+ * glulando.de — FeedReadsController v1.0.1 (27.07.2026)
  *
  * Zweck: Uebersicht in grossen Communities.
  *  1) Ungelesen-Zaehler pro Space (Badge in Space-Strip / Space-Liste)
@@ -54,9 +54,8 @@ class FeedReadsController
         } catch (\Throwable $e) { $reads = []; }
 
         $fallback = date('Y-m-d H:i:s', strtotime('-' . self::FALLBACK_DAYS . ' days'));
+        $since    = $reads ? min($fallback, min($reads)) : $fallback;
 
-        // Alle Posts der letzten Tage gruppiert nach Space holen (klein genug)
-        $since = min($fallback, $reads ? min($reads) : $fallback);
         try {
             $posts = $this->db->query(
                 "SELECT COALESCE(space_id, 0) AS sid, created_at
@@ -64,8 +63,7 @@ class FeedReadsController
                  WHERE webapp_id = ? AND user_id <> ?
                    AND archived_at IS NULL
                    AND (moderation_status IS NULL OR moderation_status = 'approved')
-                   AND created_at >= ?
-                   AND created_at <= NOW()",
+                   AND created_at >= ? AND created_at <= NOW()",
                 [$wid, $uid, $since]
             );
         } catch (\Throwable $e) { $posts = []; }
@@ -98,8 +96,9 @@ class FeedReadsController
         if (!$user || !$wid) { Response::error('Nicht autorisiert.', 401); return; }
         $uid = (int)$user->sub;
 
-        $body = json_decode(file_get_contents('php://input'), true) ?: [];
-        $sid  = (int)($body['space_id'] ?? $_POST['space_id'] ?? 0);
+        $body = json_decode((string)file_get_contents('php://input'), true);
+        if (!is_array($body)) $body = [];
+        $sid = (int)($body['space_id'] ?? $_POST['space_id'] ?? 0);
         if ($sid < 0) $sid = 0;
 
         try {
@@ -116,7 +115,7 @@ class FeedReadsController
         Response::success(['space_id' => $sid, 'read' => true]);
     }
 
-    /** GET /api/v1/feed-sorted — Feed sortiert (neu | beliebt | ungelesen) */
+    /** GET /api/v1/feed-sorted — Feed sortiert (new | top | unread) */
     public function sorted(array $params = []): void
     {
         $user = $GLOBALS['auth_user'] ?? null;
@@ -128,32 +127,29 @@ class FeedReadsController
         $page  = max(1, (int)($_GET['page'] ?? 1));
         $limit = min(50, max(5, (int)($_GET['limit'] ?? 30)));
         $off   = ($page - 1) * $limit;
-        $sid   = isset($_GET['space_id']) && $_GET['space_id'] !== '' ? (int)$_GET['space_id'] : null;
+        $sid   = (isset($_GET['space_id']) && $_GET['space_id'] !== '') ? (int)$_GET['space_id'] : null;
 
-        $where  = "p.webapp_id = ? AND p.archived_at IS NULL
-                   AND (p.moderation_status IS NULL OR p.moderation_status = 'approved')
-                   AND p.created_at <= NOW()";
-        $args   = [$wid];
+        $where = "p.webapp_id = ? AND p.archived_at IS NULL
+                  AND (p.moderation_status IS NULL OR p.moderation_status = 'approved')
+                  AND p.created_at <= NOW()";
+        $args  = [$wid];
 
         if ($sid !== null) { $where .= " AND p.space_id = ?"; $args[] = $sid; }
 
         if ($sort === 'unread') {
-            $mark = $this->readMark($uid, $wid, $sid ?? 0);
             $where .= " AND p.created_at > ? AND p.user_id <> ?";
-            $args[] = $mark;
+            $args[] = $this->readMark($uid, $wid, $sid ?? 0);
             $args[] = $uid;
-            $order = "p.created_at DESC";
+            $order  = "p.created_at DESC";
         } elseif ($sort === 'top') {
             $where .= " AND p.created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)";
-            $order = "(p.likes_count * 2 + p.comments_count * 3) DESC, p.created_at DESC";
+            $order  = "(p.likes_count * 2 + p.comments_count * 3) DESC, p.created_at DESC";
         } else {
-            $order = "p.is_pinned DESC, p.created_at DESC";
+            $order  = "p.is_pinned DESC, p.created_at DESC";
         }
 
         try {
-            $cnt = $this->db->queryOne(
-                "SELECT COUNT(*) AS c FROM posts p WHERE {$where}", $args
-            );
+            $cnt = $this->db->queryOne("SELECT COUNT(*) AS c FROM posts p WHERE {$where}", $args);
             $totalRows = $cnt ? (int)$cnt->c : 0;
 
             $rows = $this->db->query(
