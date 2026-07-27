@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Course Payment Service v1.4
+ * glulando.de — Course Payment Service v1.5
  *
  * Behandelt Digistore24-Kaeufe von Videokursen + Bundles:
  *  - Resolved Produkt-ID gegen courses.digistore_product_id und
@@ -10,6 +10,16 @@
  *  - Generiert Auto-Login-Token (course_access_tokens)
  *  - Versendet Welcome-Email via Mailjet mit Link zur Dankesseite
  *
+ * v1.5 27.07.2026: + TransformationAccessService-Hook (3 Stellen, additiv).
+ *       1) Nach den Enrollments werden Zugangsstufe + Laufzeit + VIP-Space
+ *          aus digistore_product_mappings angewendet.
+ *       2) Produkte MIT befristeter Laufzeit sind Community-Produkte
+ *          (Space/Q&A/KI sind Teil des Angebots) -> die Welcome-Mail zeigt
+ *          auf die Community-Subdomain statt auf glulando.de/mitglied,
+ *          auch wenn sie auf der Master-Webapp (id=1) liegen.
+ *          Produkte OHNE Laufzeit verhalten sich exakt wie bisher.
+ *       3) Refund entzieht zusaetzlich Laufzeit + Space-Zugang.
+ *       Ohne passenden Mapping-Eintrag aendert sich NICHTS am alten Verhalten.
  * v1.4 25.06.2026: Master-Webapp (webapp_id=1) -> Mitgliederbereich.
  *       sendAccessMail() lenkt Kaeufe auf der Master-Webapp (eigene
  *       Mitglieder-Kurse) jetzt auf https://glulando.de/mitglied statt in die
@@ -81,6 +91,16 @@ class CoursePaymentService
             );
         }
 
+        // v1.5: Zugangsstufe + Laufzeit + VIP-Space (fail-silent).
+        // Ohne Mapping-Eintrag passiert hier nichts.
+        $isCommunityProduct = false;
+        try {
+            TransformationAccessService::grant((int)$user->id, $productId, $orderId);
+            $isCommunityProduct = TransformationAccessService::isCommunityProduct($productId);
+        } catch (\Throwable $e) {
+            error_log('[CoursePayment] Zugangsregel uebersprungen: ' . $e->getMessage());
+        }
+
         // Auto-Login-Token
         $token = $this->createAccessToken(
             (int)$user->id,
@@ -89,7 +109,11 @@ class CoursePaymentService
         );
 
         // Mail senden
-        $this->sendAccessMail($user, $resolved, $token, $orderId, (float)($data['billing_amount'] ?? 0));
+        $this->sendAccessMail(
+            $user, $resolved, $token, $orderId,
+            (float)($data['billing_amount'] ?? 0),
+            $isCommunityProduct
+        );
 
         error_log("[CoursePayment] OK: {$resolved['type']} \u{2192} User {$user->id} (Order {$orderId})");
         return true;
@@ -107,6 +131,15 @@ class CoursePaymentService
             "SELECT id FROM course_enrollments WHERE order_id = ? AND status = 'active'",
             [$orderId]
         );
+
+        // v1.5: Laufzeit + Space-Zugang ebenfalls entziehen (fail-silent).
+        // Laeuft auch dann, wenn es gar keine Enrollments gab.
+        try {
+            TransformationAccessService::revoke($orderId);
+        } catch (\Throwable $e) {
+            error_log('[CoursePayment] Revoke uebersprungen: ' . $e->getMessage());
+        }
+
         if (empty($rows)) return false;
 
         $this->db->execute(
@@ -234,8 +267,14 @@ class CoursePaymentService
     // ───────────────────────────────────────────────────────────────
     // Mail
     // ───────────────────────────────────────────────────────────────
-    private function sendAccessMail(object $user, array $resolved, string $token, string $orderId, float $amount): void
-    {
+    private function sendAccessMail(
+        object $user,
+        array $resolved,
+        string $token,
+        string $orderId,
+        float $amount,
+        bool $forceCommunity = false
+    ): void {
         try {
             $ms = new MailService();
             if (!$ms->isConfigured()) { error_log('[CoursePayment] Mailjet nicht konfiguriert'); return; }
@@ -244,7 +283,9 @@ class CoursePaymentService
             // Mitgliederbereich glulando.de/mitglied. Login per E-Mail + temp.
             // Passwort. ALLE anderen Tenants: Community-Subdomain + Danke-Seite
             // mit Auto-Login-Token (v1.3-Verhalten, unveraendert).
-            $isMaster = ((int)$resolved['webapp_id'] === self::MASTER_WEBAPP_ID);
+            // v1.5: $forceCommunity kippt das gezielt fuer Produkte mit
+            // Laufzeit (Space/Q&A/KI sind dort Teil des Produkts).
+            $isMaster = ((int)$resolved['webapp_id'] === self::MASTER_WEBAPP_ID) && !$forceCommunity;
 
             if ($isMaster) {
                 $base = "https://glulando.de";
