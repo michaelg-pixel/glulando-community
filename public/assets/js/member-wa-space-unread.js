@@ -1,5 +1,5 @@
 /**
- * member-wa-space-unread.js v1.0 (27.07.2026)
+ * member-wa-space-unread.js v1.0.1 (27.07.2026)
  * Ungelesen-Badges pro Space — loest Feed-Ueberflutung bei vielen Mitgliedern.
  *
  * Quelle : GET  /feed-unread   -> {spaces:{id:count}, feed:n, total:n}
@@ -10,8 +10,12 @@
  *   - Desktop Space-Pills (.wa-sdesk-it)  -> Zahl-Chip in der Pill
  *   - Space-Liste links   (.wa-it[data-id^="sp-"]) -> Zahl-Chip rechts
  *
+ * v1.0.1: Signatur beruecksichtigt die Anzahl vorhandener Badges. Der Spaces-Strip
+ *   rendert sein innerHTML periodisch neu und loescht dabei die Badges — vorher
+ *   blieb die Signatur gleich und die Badges kamen nicht zurueck.
+ *
  * Kein MutationObserver auf body (Projektregel) — leichter Repaint-Intervall,
- * der nur DOM-Attribute setzt und bei unveraendertem Stand sofort abbricht.
+ * der bei unveraendertem Stand sofort abbricht.
  */
 (function () {
 'use strict';
@@ -62,20 +66,18 @@ async function load() {
 /* ---------- Zeichnen ---------- */
 function sig() {
   var k = Object.keys(COUNTS).sort();
-  return k.map(function (id) { return id + ':' + COUNTS[id]; }).join(',') + '|f' + FEED_UNREAD;
-}
-
-function clearAll(root) {
-  root.querySelectorAll('.gl-unr-dot,.gl-unr-chip').forEach(function (e) { e.remove(); });
+  var counts = k.map(function (id) { return id + ':' + COUNTS[id]; }).join(',');
+  var slots = document.querySelectorAll('.wa-strip-it,.wa-sdesk-it,.wa-it[data-id^="sp-"]').length;
+  var drawn = document.querySelectorAll('.gl-unr-dot,.gl-unr-chip').length;
+  return counts + '|f' + FEED_UNREAD + '|s' + slots + '|d' + drawn;
 }
 
 function paint() {
   if (!onDash() || isSuper()) return;
-  var s = sig() + '|' + document.querySelectorAll('.wa-strip-it,.wa-sdesk-it,.wa-it[data-id^="sp-"]').length;
+  var s = sig();
   if (s === LAST_SIG) return;
-  LAST_SIG = s;
 
-  clearAll(document);
+  document.querySelectorAll('.gl-unr-dot,.gl-unr-chip').forEach(function (e) { e.remove(); });
 
   // Mobile-Strip
   document.querySelectorAll('.wa-strip-it').forEach(function (el) {
@@ -108,6 +110,8 @@ function paint() {
     b.textContent = fmt(n);
     row.appendChild(b);
   });
+
+  LAST_SIG = sig();
 }
 
 /* ---------- Gelesen markieren ---------- */
