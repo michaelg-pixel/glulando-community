@@ -1,13 +1,17 @@
 <?php
 /**
- * glulando — ChatRoom Invite Controller v1.0
- * Invite-Link generieren + Join via Token
+ * glulando — ChatRoom Invite Controller v1.2
+ * v1.2: + discover() / joinPublic() — oeffentliche Gruppen (is_public=1) finden und beitreten.
+ * v1.1: Beitritt ueber Invite-Link vergibt dem Gruppen-Ersteller Punkte
+ *       (Earn-Rule 'group_invite', fail-silent).
+ * v1.0: Invite-Link generieren + Join via Token
  */
 
 namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
+use Glulando\Services\GamificationService;
 
 class ChatRoomInviteController
 {
@@ -45,23 +49,14 @@ class ChatRoomInviteController
             return;
         }
 
-        // Existierenden Token wiederverwenden oder neuen generieren
         if ($room->invite_token) {
             $token = $room->invite_token;
         } else {
             $token = bin2hex(random_bytes(16));
-            $this->db->execute(
-                "UPDATE chat_rooms SET invite_token = ? WHERE id = ?",
-                [$token, $roomId]
-            );
+            $this->db->execute("UPDATE chat_rooms SET invite_token = ? WHERE id = ?", [$token, $roomId]);
         }
 
-        // Domain ermitteln
-        $webapp = $this->db->queryOne("SELECT subdomain FROM webapps WHERE id = ?", [$wid]);
-        $host = ($webapp->subdomain ?? '') ? $webapp->subdomain . '.glulando.de' : 'glulando.de';
-        $link = 'https://' . $host . '/messages/join/' . $token;
-
-        Response::success(['token' => $token, 'link' => $link]);
+        Response::success(['token' => $token, 'link' => $this->link($wid, $token)]);
     }
 
     /** POST /chat-rooms/{id}/revoke-invite — Token loeschen */
@@ -86,57 +81,136 @@ class ChatRoomInviteController
         Response::success(null, 'Einlade-Link deaktiviert.');
     }
 
-    /** POST /chat-rooms/join/{token} — Beitreten via Invite-Link (auth required) */
+    /** POST /chat-rooms/join/{token} — Beitreten via Invite-Link */
     public function joinViaToken(array $params = []): void
     {
         $u = $this->auth();
         $wid = $this->webappId();
         $token = $params['id'] ?? '';
 
-        if (strlen($token) < 16) {
-            Response::error('Ungueltiger Einlade-Link.', 422);
-            return;
-        }
+        if (strlen($token) < 16) { Response::error('Ungueltiger Einlade-Link.', 422); return; }
 
         $room = $this->db->queryOne(
             "SELECT * FROM chat_rooms WHERE invite_token = ? AND webapp_id = ? AND is_active = 1 AND type = 'group'",
             [$token, $wid]
         );
-        if (!$room) {
-            Response::error('Einlade-Link ungueltig oder abgelaufen.', 404);
-            return;
+        if (!$room) { Response::error('Einlade-Link ungueltig oder abgelaufen.', 404); return; }
+
+        $res = $this->joinRoom($room, (int) $u->sub);
+        if (isset($res['error'])) { Response::error($res['error'], $res['code']); return; }
+
+        if (!$res['already']) {
+            // v1.1: Punkte fuer den Gruppen-Ersteller (fail-silent)
+            $this->awardInviter($wid, (int) $room->created_by, (int) $u->sub);
         }
 
-        // Schon Mitglied?
+        Response::success(
+            ['room_id' => $room->id, 'already_member' => $res['already']],
+            $res['already'] ? 'Du bist bereits Mitglied.' : 'Willkommen in der Gruppe!'
+        );
+    }
+
+    /** GET /chat-rooms/discover — oeffentliche Gruppen des Tenants */
+    public function discover(array $params = []): void
+    {
+        $u = $this->auth();
+        $wid = $this->webappId();
+
+        $rows = $this->db->query(
+            "SELECT cr.id, cr.name, cr.description, cr.avatar_emoji, cr.avatar_url, cr.max_members,
+                    cr.last_message_at,
+                    (SELECT COUNT(*) FROM chat_room_members cm WHERE cm.room_id = cr.id) AS member_count,
+                    (SELECT COUNT(*) FROM chat_room_members cm2 WHERE cm2.room_id = cr.id AND cm2.user_id = ?) AS is_member
+             FROM chat_rooms cr
+             WHERE cr.webapp_id = ? AND cr.type = 'group' AND cr.is_active = 1 AND cr.is_public = 1
+             ORDER BY is_member ASC, member_count DESC, cr.last_message_at DESC
+             LIMIT 50",
+            [$u->sub, $wid]
+        );
+
+        $out = array_map(fn($r) => [
+            'id'           => (int) $r->id,
+            'name'         => $r->name,
+            'description'  => $r->description,
+            'emoji'        => $r->avatar_emoji,
+            'avatar_url'   => $r->avatar_url,
+            'member_count' => (int) $r->member_count,
+            'max_members'  => (int) $r->max_members,
+            'is_member'    => ((int) $r->is_member) > 0,
+            'is_full'      => ((int) $r->member_count) >= ((int) $r->max_members),
+        ], $rows);
+
+        Response::success(['groups' => $out]);
+    }
+
+    /** POST /chat-rooms/{id}/join-public — oeffentlicher Gruppe beitreten */
+    public function joinPublic(array $params = []): void
+    {
+        $u = $this->auth();
+        $wid = $this->webappId();
+        $roomId = (int) ($params['id'] ?? 0);
+
+        $room = $this->db->queryOne(
+            "SELECT * FROM chat_rooms WHERE id = ? AND webapp_id = ? AND type = 'group' AND is_active = 1 AND is_public = 1",
+            [$roomId, $wid]
+        );
+        if (!$room) { Response::error('Gruppe nicht gefunden oder nicht oeffentlich.', 404); return; }
+
+        $res = $this->joinRoom($room, (int) $u->sub);
+        if (isset($res['error'])) { Response::error($res['error'], $res['code']); return; }
+
+        Response::success(
+            ['room_id' => $room->id, 'already_member' => $res['already']],
+            $res['already'] ? 'Du bist bereits Mitglied.' : 'Beigetreten!'
+        );
+    }
+
+    // ── Helpers ──
+
+    /** @return array{already?:bool,error?:string,code?:int} */
+    private function joinRoom(object $room, int $userId): array
+    {
         $already = $this->db->queryOne(
             "SELECT id FROM chat_room_members WHERE room_id = ? AND user_id = ?",
-            [$room->id, $u->sub]
+            [$room->id, $userId]
         );
-        if ($already) {
-            Response::success(['room_id' => $room->id, 'already_member' => true], 'Du bist bereits Mitglied.');
-            return;
-        }
+        if ($already) return ['already' => true];
 
-        // Max Members pruefen
         $count = $this->db->queryOne("SELECT COUNT(*) as c FROM chat_room_members WHERE room_id = ?", [$room->id]);
-        if ((int) ($count->c ?? 0) >= $room->max_members) {
-            Response::error('Gruppe ist voll (' . $room->max_members . ' Mitglieder).', 422);
-            return;
+        if ((int) ($count->c ?? 0) >= (int) $room->max_members) {
+            return ['error' => 'Gruppe ist voll (' . (int) $room->max_members . ' Mitglieder).', 'code' => 422];
         }
 
-        // Beitreten
         $this->db->insert(
             "INSERT INTO chat_room_members (room_id, user_id, role) VALUES (?, ?, 'member')",
-            [$room->id, $u->sub]
+            [$room->id, $userId]
         );
 
-        $userName = $this->db->queryOne("SELECT name FROM users WHERE id = ?", [$u->sub]);
+        $name = $this->db->queryOne("SELECT name FROM users WHERE id = ?", [$userId]);
         $this->db->insert(
             "INSERT INTO chat_room_messages (room_id, sender_id, content, message_type) VALUES (?, ?, ?, 'system')",
-            [$room->id, $u->sub, ($userName->name ?? 'Jemand') . ' ist ueber Einlade-Link beigetreten']
+            [$room->id, $userId, ($name->name ?? 'Jemand') . ' ist der Gruppe beigetreten']
         );
+        $this->db->execute("UPDATE chat_rooms SET last_message_at = NOW() WHERE id = ?", [$room->id]);
 
-        Response::success(['room_id' => $room->id, 'already_member' => false], 'Willkommen in der Gruppe!');
+        return ['already' => false];
+    }
+
+    private function awardInviter(int $wid, int $inviterId, int $joinerId): void
+    {
+        if ($inviterId <= 0 || $inviterId === $joinerId) return;
+        try {
+            (new GamificationService())->award($wid, $inviterId, 'group_invite');
+        } catch (\Throwable $e) {
+            error_log('group_invite award: ' . $e->getMessage());
+        }
+    }
+
+    private function link(int $wid, string $token): string
+    {
+        $webapp = $this->db->queryOne("SELECT subdomain FROM webapps WHERE id = ?", [$wid]);
+        $host = ($webapp->subdomain ?? '') ? $webapp->subdomain . '.glulando.de' : 'glulando.de';
+        return 'https://' . $host . '/messages/join/' . $token;
     }
 
     private function auth(): object
