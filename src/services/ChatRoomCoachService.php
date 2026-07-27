@@ -1,9 +1,12 @@
 <?php
 /**
- * glulando — ChatRoomCoachService v1.0 (27.07.2026)
+ * glulando — ChatRoomCoachService v1.1 (27.07.2026)
+ * v1.1: AiService korrekt als Instanz genutzt ($ai->resolveModel / $ai->chat),
+ *       Ergebnis aus $result['content'] — analog CommunityAiController.
+ * v1.0: KI-Coach als Gruppen-Mitglied.
  *
- * KI-Coach als Gruppen-Mitglied. Antwortet AUSSCHLIESSLICH, wenn er direkt
- * mit @coach / @ki / @ki-coach angesprochen wird — nie ungefragt.
+ * Antwortet AUSSCHLIESSLICH, wenn er direkt mit @coach / @ki-coach
+ * angesprochen wird — nie ungefragt.
  *
  * EU AI Act Art. 50: Antwort wird sichtbar mit KI-Badge praefixiert und
  * chat_room_messages.is_ai = 1 gesetzt.
@@ -20,7 +23,7 @@ class ChatRoomCoachService
 {
     private Database $db;
 
-    private const TRIGGERS   = ['@coach', '@ki-coach', '@kicoach', '@ki '];
+    private const TRIGGERS    = ['@coach', '@ki-coach', '@kicoach', '@ki '];
     private const MAX_PER_DAY = 20;
     private const MIN_GAP_SEC = 15;
     private const CTX_MSGS    = 8;
@@ -53,7 +56,7 @@ class ChatRoomCoachService
             $coachId = $this->coachUserId((int) $room->webapp_id);
             if (!$coachId) return;
 
-            $answer = $this->generate((int) $room->webapp_id, $roomId, $content, (string) ($room->name ?? ''));
+            $answer = $this->generate((int) $room->webapp_id, $roomId, (string) ($room->name ?? ''));
             if ($answer === '') return;
 
             $text = "\u{1F916} KI-Coach\n" . $answer;
@@ -111,7 +114,7 @@ class ChatRoomCoachService
         return $row ? (int) $row->id : 0;
     }
 
-    private function generate(int $wid, int $roomId, string $question, string $groupName): string
+    private function generate(int $wid, int $roomId, string $groupName): string
     {
         $rows = $this->db->query(
             "SELECT m.content, m.is_ai, u.first_name, u.name
@@ -125,22 +128,24 @@ class ChatRoomCoachService
             $who = ((int) $r->is_ai === 1) ? 'KI-Coach' : ($r->first_name ?: $r->name ?: 'Mitglied');
             $ctx[] = $who . ': ' . mb_substr((string) $r->content, 0, 220);
         }
+        if (empty($ctx)) return '';
 
-        $system = "Du bist der KI-Coach der Gruppe \"" . ($groupName ?: 'Community') . "\".\n"
+        $sys = "Du bist der KI-Coach der Gruppe \"" . ($groupName ?: 'Community') . "\".\n"
             . "Antworte auf Deutsch, Du-Form, freundlich und konkret in 2-4 Saetzen.\n"
-            . "Kein Markdown, keine Aufzaehlungen, keine Emojis am Anfang.\n"
-            . "Erfinde keine Fakten, Zahlen oder Versprechen. Was du nicht weisst, sagst du offen.\n"
+            . "Kein Markdown, keine Aufzaehlungen.\n"
+            . "Erfinde keine Fakten, Zahlen, Preise, Links oder Versprechen. Was du nicht weisst, sagst du offen.\n"
             . "Keine medizinische, rechtliche, steuerliche oder Anlageberatung — verweise an Fachleute.\n"
-            . "Bleibe beim Thema der Gruppe.";
+            . "Kein Erfolgsversprechen, keine Garantie. Bleibe beim Thema der Gruppe.";
 
-        $prompt = "Bisheriger Chat:\n" . implode("\n", $ctx) . "\n\nAntworte auf die letzte Frage an dich.";
+        $prompt = "Bisheriger Chat:\n" . implode("\n", $ctx)
+            . "\n\nAntworte auf die letzte Nachricht, in der du angesprochen wurdest.";
 
         try {
             $ai = new AiService();
-            $model = method_exists($ai, 'resolveModel') ? AiService::resolveModel($wid, 'coaching') : null;
-            $out = $ai->chat($system, [['role' => 'user', 'content' => $prompt]], $model, $wid, 0.7, 320);
-            $out = is_array($out) ? ($out['content'] ?? '') : (string) $out;
-            return mb_substr(trim((string) $out), 0, 900);
+            $model = $ai->resolveModel($wid, 'coaching');
+            $result = $ai->chat($sys, [['role' => 'user', 'content' => $prompt]], $model, $wid, 0.7, 320);
+            $out = trim((string) ($result['content'] ?? ''));
+            return mb_substr($out, 0, 900);
         } catch (\Throwable $e) {
             error_log('[ChatCoach AI] ' . $e->getMessage());
             return '';
