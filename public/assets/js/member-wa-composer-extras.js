@@ -1,5 +1,14 @@
 /**
- * member-wa-composer-extras.js v2.9
+ * member-wa-composer-extras.js v3.0
+ * v3.0 (27.07.2026): DARK-MODE — saemtliche Farben lagen als Inline-Styles auf
+ *       den Elementen (Buttons #f3f4f6/#374151, Dialoge #fff/#111b21, Chips
+ *       #f0f2f5, Aktiv-Zustand #d1fae5/#065f46). Inline schlaegt jedes
+ *       Stylesheet, d.h. mit body.dark (member-dark-toggle.js v2.0) blieben
+ *       "Video-Link"/"Geplant" helle Chips und beide Bottom-Sheets strahlend
+ *       weiss. Neu: Klassen + Custom Properties auf body, Dark-Set auf
+ *       body.dark. Light-Werte sind 1:1 die bisherigen.
+ *       Hover/Aktiv laufen jetzt ueber CSS bzw. .wce-active statt ueber
+ *       style.background — dadurch fallen auch die mouseenter/leave-Handler weg.
  * v2.9 (24.05.2026): GUARD — injiziert keine Composer-Buttons mehr in fremde
  *       Modals (z.B. "Neuer Gruppen-Chat" #cg-modal-wrap). Vorher wurde das
  *       Bild-Upload-Input des Modals (cg-av-file) als Anker missbraucht →
@@ -11,9 +20,61 @@
  */
 (function(){
 'use strict';
-console.log('[wce] v2.9 loading...');
+console.log('[wce] v3.0 loading...');
 
 var _embedUrl = null;
+
+/* ─── v3.0: Styles + Farb-Tokens ─── */
+function injectCSS(){
+    if(document.getElementById('wce-css')) return;
+    var s = document.createElement('style');
+    s.id = 'wce-css';
+    s.textContent =
+        'body{--wce-chip-bg:#f3f4f6;--wce-chip-text:#374151;--wce-chip-hover:#e5e7eb;'+
+        '--wce-active-bg:#d1fae5;--wce-active-text:#065f46;'+
+        '--wce-sheet-bg:#fff;--wce-sheet-text:#111b21;--wce-sheet-muted:#54656f;'+
+        '--wce-sheet-border:#d1d7db;--wce-sheet-soft:#f0f2f5}'+
+        'body.dark{--wce-chip-bg:#253345;--wce-chip-text:#e2e8f0;--wce-chip-hover:#31435a;'+
+        '--wce-active-bg:#064e3b;--wce-active-text:#6ee7b7;'+
+        '--wce-sheet-bg:#1f2c3a;--wce-sheet-text:#e5edf3;--wce-sheet-muted:#94a3b8;'+
+        '--wce-sheet-border:#2d3d4d;--wce-sheet-soft:#16212c}'+
+
+        '.wce-btn{background:var(--wce-chip-bg);color:var(--wce-chip-text);border:none;'+
+        'border-radius:8px;padding:6px 12px;cursor:pointer;font-size:13px;'+
+        'display:inline-flex;align-items:center;gap:6px;font-family:inherit;'+
+        'font-weight:500;line-height:1;height:32px;white-space:nowrap;transition:background .15s}'+
+        '.wce-btn:hover{background:var(--wce-chip-hover)}'+
+        '.wce-btn.wce-active{background:var(--wce-active-bg);color:var(--wce-active-text)}'+
+        '.wce-btn-emoji{font-size:15px;line-height:1}'+
+
+        '.wce-ov{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:99999;'+
+        'display:flex;align-items:flex-end;justify-content:center}'+
+        '.wce-sheet{background:var(--wce-sheet-bg);color:var(--wce-sheet-text);'+
+        'border-radius:16px 16px 0 0;padding:20px 18px 28px;width:100%;max-width:520px}'+
+        '.wce-sheet-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}'+
+        '.wce-sheet-head b{font-size:15px;color:var(--wce-sheet-text)}'+
+        '.wce-sheet-close{background:none;border:none;font-size:22px;cursor:pointer;color:var(--wce-sheet-muted)}'+
+        '.wce-hint{font-size:12px;color:var(--wce-sheet-muted);margin-bottom:10px}'+
+        '.wce-label{font-size:12px;color:var(--wce-sheet-muted);display:block;margin-bottom:6px}'+
+        '.wce-input{width:100%;padding:11px 14px;border:1.5px solid var(--wce-sheet-border);'+
+        'border-radius:10px;font-size:14px;box-sizing:border-box;background:var(--wce-sheet-bg);'+
+        'color:var(--wce-sheet-text);font-family:inherit}'+
+        '.wce-input::placeholder{color:var(--wce-sheet-muted)}'+
+        'body.dark .wce-input{color-scheme:dark}'+
+        '.wce-excerpt{background:var(--wce-sheet-soft);border-radius:8px;padding:9px 12px;'+
+        'margin-bottom:14px;font-size:13px;color:var(--wce-sheet-muted);'+
+        'display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}'+
+        '.wce-sq{background:var(--wce-sheet-soft);border:1px solid var(--wce-sheet-border);'+
+        'border-radius:20px;padding:6px 12px;font-size:12px;cursor:pointer;color:var(--wce-sheet-text)}'+
+        '.wce-sq.wce-sq-on{background:#00a884;color:#fff;border-color:#00a884}'+
+        '.wce-summ{text-align:center;font-size:13px;color:#00a884;margin-top:10px;font-weight:600}'+
+        'body.dark .wce-summ{color:#34d399}'+
+        '.wce-cta{margin-top:14px;width:100%;padding:12px;background:#00a884;color:#fff;'+
+        'border:none;border-radius:10px;font-size:15px;font-weight:600;cursor:pointer}'+
+        '.wce-cta:disabled{opacity:.6;cursor:default}';
+    document.head.appendChild(s);
+}
+injectCSS();
 
 function currentWebappId(){
     try{ var v = localStorage.getItem('gl_last_community'); return v ? parseInt(v, 10) || null : null; }
@@ -39,20 +100,19 @@ function showVideoDialog(){
     var old = document.getElementById('wce-vlink-ov'); if(old) old.remove();
     var ov = document.createElement('div');
     ov.id = 'wce-vlink-ov';
-    ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:99999;display:flex;align-items:flex-end;justify-content:center';
+    ov.className = 'wce-ov';
     ov.innerHTML =
-        '<div style="background:#fff;border-radius:16px 16px 0 0;padding:20px 18px 28px;width:100%;max-width:520px">'+
-        '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">'+
-            '<b style="font-size:15px;color:#111b21">📹 Video-Link einfügen</b>'+
-            '<button id="wce-vclose" style="background:none;border:none;font-size:22px;cursor:pointer;color:#54656f">✕</button>'+
+        '<div class="wce-sheet">'+
+        '<div class="wce-sheet-head">'+
+            '<b>📹 Video-Link einfügen</b>'+
+            '<button id="wce-vclose" class="wce-sheet-close">✕</button>'+
         '</div>'+
-        '<div style="font-size:12px;color:#54656f;margin-bottom:10px">YouTube · Vimeo · Wistia · oder https-Link</div>'+
-        '<input id="wce-vurl" type="url" placeholder="https://www.youtube.com/watch?v=..." '+
-            'style="width:100%;padding:11px 14px;border:1.5px solid #d1d7db;border-radius:10px;font-size:14px;box-sizing:border-box;background:#fff;color:#111b21;font-family:inherit">'+
+        '<div class="wce-hint">YouTube · Vimeo · Wistia · oder https-Link</div>'+
+        '<input id="wce-vurl" type="url" class="wce-input" placeholder="https://www.youtube.com/watch?v=...">'+
         '<div id="wce-vprev" style="margin-top:10px;display:none">'+
             '<iframe id="wce-viframe" src="" style="width:100%;height:180px;border-radius:8px;border:none" allowfullscreen></iframe>'+
         '</div>'+
-        '<button id="wce-vsubmit" style="margin-top:14px;width:100%;padding:12px;background:#00a884;color:#fff;border:none;border-radius:10px;font-size:15px;font-weight:600;cursor:pointer">Übernehmen</button>'+
+        '<button id="wce-vsubmit" class="wce-cta">Übernehmen</button>'+
         '</div>';
     document.body.appendChild(ov);
     var inp = ov.querySelector('#wce-vurl');
@@ -82,10 +142,12 @@ function showVideoDialog(){
     setTimeout(function(){ inp.focus(); }, 50);
 }
 
+/* v3.0: Aktiv-Zustand ueber Klasse statt Inline-Farben */
 function markVlinkActive(active){
     document.querySelectorAll('.wce-vlink-btn').forEach(function(b){
-        if(active){ b.style.background='#d1fae5'; b.style.color='#065f46'; b.dataset.wceActive='1'; }
-        else{ b.style.background='#f3f4f6'; b.style.color='#374151'; delete b.dataset.wceActive; }
+        b.classList.toggle('wce-active', !!active);
+        if(active) b.dataset.wceActive = '1';
+        else delete b.dataset.wceActive;
     });
 }
 
@@ -102,26 +164,23 @@ function showScheduleDialog(content, taEl){
     var def = tomorrowAt(9);
     var ov = document.createElement('div');
     ov.id = 'wce-sched-ov';
-    ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:99999;display:flex;align-items:flex-end;justify-content:center';
+    ov.className = 'wce-ov';
     ov.innerHTML =
-        '<div style="background:#fff;border-radius:16px 16px 0 0;padding:20px 18px 28px;width:100%;max-width:520px">'+
-        '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">'+
-            '<b style="font-size:15px;color:#111b21">🕐 Wann posten?</b>'+
-            '<button id="wce-sclose" style="background:none;border:none;font-size:22px;cursor:pointer;color:#54656f">✕</button>'+
+        '<div class="wce-sheet">'+
+        '<div class="wce-sheet-head">'+
+            '<b>🕐 Wann posten?</b>'+
+            '<button id="wce-sclose" class="wce-sheet-close">✕</button>'+
         '</div>'+
-        '<div style="background:#f0f2f5;border-radius:8px;padding:9px 12px;margin-bottom:14px;font-size:13px;color:#54656f;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">'+
-            escHtml(content.substring(0,120))+
-        '</div>'+
+        '<div class="wce-excerpt">'+ escHtml(content.substring(0,120)) +'</div>'+
         '<div style="display:flex;gap:7px;margin-bottom:14px;flex-wrap:wrap">'+
-            '<button class="wce-sq" data-v="'+todayAt(20)+'" style="background:#f0f2f5;border:1px solid #d1d7db;border-radius:20px;padding:6px 12px;font-size:12px;cursor:pointer;color:#111b21">Heute 20:00</button>'+
-            '<button class="wce-sq" data-v="'+tomorrowAt(9)+'" style="background:#f0f2f5;border:1px solid #d1d7db;border-radius:20px;padding:6px 12px;font-size:12px;cursor:pointer;color:#111b21">Morgen 09:00</button>'+
-            '<button class="wce-sq" data-v="'+inHours(2)+'" style="background:#f0f2f5;border:1px solid #d1d7db;border-radius:20px;padding:6px 12px;font-size:12px;cursor:pointer;color:#111b21">In 2 Stunden</button>'+
+            '<button class="wce-sq" data-v="'+todayAt(20)+'">Heute 20:00</button>'+
+            '<button class="wce-sq" data-v="'+tomorrowAt(9)+'">Morgen 09:00</button>'+
+            '<button class="wce-sq" data-v="'+inHours(2)+'">In 2 Stunden</button>'+
         '</div>'+
-        '<label style="font-size:12px;color:#54656f;display:block;margin-bottom:6px">Eigene Zeit:</label>'+
-        '<input type="datetime-local" id="wce-sdt" min="'+min+'" value="'+def+'" '+
-            'style="width:100%;padding:10px 12px;border:1.5px solid #d1d7db;border-radius:10px;font-size:14px;box-sizing:border-box;background:#fff;color:#111b21;font-family:inherit">'+
-        '<div id="wce-ssumm" style="text-align:center;font-size:13px;color:#00a884;margin-top:10px;font-weight:600"></div>'+
-        '<button id="wce-ssubmit" style="margin-top:14px;width:100%;padding:12px;background:#00a884;color:#fff;border:none;border-radius:10px;font-size:15px;font-weight:600;cursor:pointer">📅 Planen</button>'+
+        '<label class="wce-label">Eigene Zeit:</label>'+
+        '<input type="datetime-local" id="wce-sdt" class="wce-input" min="'+min+'" value="'+def+'">'+
+        '<div id="wce-ssumm" class="wce-summ"></div>'+
+        '<button id="wce-ssubmit" class="wce-cta">📅 Planen</button>'+
         '</div>';
     document.body.appendChild(ov);
     var dti = ov.querySelector('#wce-sdt');
@@ -135,8 +194,8 @@ function showScheduleDialog(content, taEl){
     ov.querySelectorAll('.wce-sq').forEach(function(b){
         b.onclick = function(){
             dti.value = b.dataset.v; upd();
-            ov.querySelectorAll('.wce-sq').forEach(function(x){ x.style.background='#f0f2f5'; x.style.color='#111b21'; });
-            b.style.background='#00a884'; b.style.color='#fff';
+            ov.querySelectorAll('.wce-sq').forEach(function(x){ x.classList.remove('wce-sq-on'); });
+            b.classList.add('wce-sq-on');
         };
     });
     ov.querySelector('#wce-sclose').onclick = function(){ ov.remove(); };
@@ -204,15 +263,13 @@ function showScheduleDialog(content, taEl){
 
 /* ─── Inject Buttons ─── */
 
+/* v3.0: keine Inline-Farben mehr, kein mouseenter/leave — alles ueber .wce-btn */
 function makeStyledBtn(emoji, label, title, cls, handler){
     var b = document.createElement('button');
     b.type = 'button';
     b.className = 'wce-btn ' + (cls||'');
     b.title = title;
-    b.style.cssText = 'background:#f3f4f6;border:none;border-radius:8px;padding:6px 12px;cursor:pointer;font-size:13px;display:inline-flex;align-items:center;gap:6px;color:#374151;font-family:inherit;font-weight:500;line-height:1;height:32px;white-space:nowrap';
-    b.innerHTML = '<span style="font-size:15px;line-height:1">'+emoji+'</span><span>'+label+'</span>';
-    b.onmouseenter = function(){ if(!b.dataset.wceActive) b.style.background='#e5e7eb'; };
-    b.onmouseleave = function(){ if(!b.dataset.wceActive) b.style.background='#f3f4f6'; };
+    b.innerHTML = '<span class="wce-btn-emoji">'+emoji+'</span><span>'+label+'</span>';
     b.onclick = function(e){ e.preventDefault(); e.stopPropagation(); handler(); };
     return b;
 }
@@ -278,6 +335,9 @@ function tryInject(taId, sendId){
     });
     v.dataset.wcePos = 'left';
     l.dataset.wcePos = 'left';
+
+    /* v3.0: laufenden Video-Link-Zustand am neu gebauten Button spiegeln */
+    if(_embedUrl){ v.classList.add('wce-active'); v.dataset.wceActive = '1'; }
 
     bildEl.parentNode.insertBefore(v, bildEl.nextSibling);
     bildEl.parentNode.insertBefore(l, v.nextSibling);
@@ -363,13 +423,14 @@ setInterval(function(){
     }
 }, 500);
 
-console.log('[wce] v2.9 ready');
+console.log('[wce] v3.0 ready');
 
 window.wceDebug = function(){
     var bildUpload = findUploadElement('image');
     var videoUpload = findUploadElement('video');
     return {
-        version: '2.9',
+        version: '3.0',
+        dark: document.body.classList.contains('dark'),
         currentWebappId: currentWebappId(),
         wfcTa: !!document.getElementById('wfc-ta'),
         wfcSend: !!document.getElementById('wfc-send'),
