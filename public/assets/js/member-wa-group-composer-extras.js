@@ -1,21 +1,25 @@
 /**
- * member-wa-group-composer-extras.js v1.0
+ * member-wa-group-composer-extras.js v1.1
  * Emoji-Picker fuer den Gruppen-Feed-Composer.
  *
- * Grund: member-emoji-picker-v2.js kennt nur die Composer-Textareas
- * wfc-ta / wa-input / wa-post-ta / cf-post-ta. Der Gruppen-Composer
- * (member-wa-group-feed-patch.js -> #wgf-txt, mobile Route -> #gf-m-txt)
- * ging leer aus. Additiver Patch statt Rewrite der Emoji-Bibliothek.
+ * v1.1: Robustere Anker-Suche (Bild-Label-Zeile -> Posten-Button-Zeile),
+ *       offsetParent-Guard entfernt (lieferte in manchen Layouts null),
+ *       frueheres/haeufigeres Mounten, Marker window.__GLGCE zur Diagnose.
+ * v1.0: Erstversion.
  *
- * Regeln beachtet: kein MutationObserver auf body/subtree (setInterval mit
- * Guard), gl-Prefix bei Klassen, Unicode via \uXXXX, dark-safe via CSS-Vars.
+ * Grund: member-emoji-picker-v2.js kennt nur wfc-ta / wa-input / wa-post-ta /
+ * cf-post-ta. Der Gruppen-Composer (#wgf-txt bzw. #gf-m-txt) ging leer aus.
+ * Additiver Patch statt Rewrite der Emoji-Bibliothek.
+ *
+ * Regeln: kein MutationObserver auf body/subtree, gl-Prefix, \uXXXX-Escapes,
+ * dark-safe ueber CSS-Variablen.
  */
 (function () {
 'use strict';
 
 var TARGETS = [
-    { ta: 'wgf-txt',  anchor: 'wgf-img'  },
-    { ta: 'gf-m-txt', anchor: 'gf-m-img' }
+    { ta: 'wgf-txt',  anchor: 'wgf-img',  post: 'wgf-post'  },
+    { ta: 'gf-m-txt', anchor: 'gf-m-img', post: 'gf-m-post' }
 ];
 
 var EM = [
@@ -34,7 +38,7 @@ function css() {
     var s = document.createElement('style');
     s.id = 'gl-gce-css';
     s.textContent =
-        '.gl-gce-wrap{position:relative;display:inline-flex}' +
+        '.gl-gce-wrap{position:relative;display:inline-flex;flex-shrink:0}' +
         '.gl-gce-btn{background:none;border:none;cursor:pointer;font-size:13px;padding:5px 9px;' +
         'border-radius:8px;line-height:1;display:inline-flex;align-items:center;gap:4px;' +
         'color:var(--text-muted,#54656f);font-family:inherit;font-weight:500;white-space:nowrap;' +
@@ -79,16 +83,26 @@ function insert(taId, em) {
     ta.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
+/* Anker: 1) Zeile mit dem Bild-Label  2) Zeile mit dem Posten-Button */
+function findRow(cfg) {
+    var f = document.getElementById(cfg.anchor);
+    if (f) {
+        var lbl = f.closest('label') || f.parentElement;
+        if (lbl && lbl.parentNode) return lbl.parentNode;
+    }
+    var p = document.getElementById(cfg.post);
+    if (p && p.parentNode) return p.parentNode;
+    return null;
+}
+
 function inject(cfg) {
     var ta = document.getElementById(cfg.ta);
-    if (!ta || !ta.offsetParent) return;
+    if (!ta) return;
+    if (ta.dataset.glGce === '1') return;
 
-    var file = document.getElementById(cfg.anchor);
-    if (!file) return;
-    var lbl = file.closest('label') || file.parentElement;
-    var row = lbl && lbl.parentNode;
+    var row = findRow(cfg);
     if (!row) return;
-    if (row.querySelector('.gl-gce-wrap')) return;
+    if (row.querySelector('.gl-gce-wrap')) { ta.dataset.glGce = '1'; return; }
 
     var wrap = document.createElement('div');
     wrap.className = 'gl-gce-wrap';
@@ -120,7 +134,13 @@ function inject(cfg) {
 
     wrap.appendChild(btn);
     wrap.appendChild(pop);
-    row.appendChild(wrap);
+
+    /* Bei Fallback (Posten-Zeile) vor den Posten-Button setzen */
+    var postBtn = document.getElementById(cfg.post);
+    if (postBtn && postBtn.parentNode === row) row.insertBefore(wrap, postBtn);
+    else row.appendChild(wrap);
+
+    ta.dataset.glGce = '1';
 }
 
 document.addEventListener('click', closeAll);
@@ -133,8 +153,11 @@ function tick() {
 }
 
 css();
-setTimeout(tick, 700);
-setInterval(tick, 1200);
+window.__GLGCE = '1.1';
+setTimeout(tick, 300);
+setTimeout(tick, 900);
+setTimeout(tick, 2000);
+setInterval(tick, 1000);
 
-console.log('[gl-gce] v1.0 ready');
+console.log('[gl-gce] v1.1 ready');
 })();
