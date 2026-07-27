@@ -1,15 +1,25 @@
 /**
- * community-wa-open-post-login-restore-patch.js v1.0
+ * community-wa-open-post-login-restore-patch.js v1.1
  * Problem: Push-Notifications linken auf /dashboard?openPost=X. Ist die
  * Session beim Klick abgelaufen (typisch bei PWA nach Stunden), leitet der
  * SPA-Guard auf /login und der openPost-Parameter geht verloren -> Post
  * oeffnet nie ("Link funktioniert nicht").
  *
+ * v1.1 (27.07.2026): FIX — Deep-Link ging fuer ADMIN/SUPERADMIN verloren.
+ *   Die RESTORE-Schleife wartete auf location.pathname === '/dashboard'.
+ *   Nach dem Login landen Admins aber auf /admin/home und SuperAdmins auf
+ *   /superadmin (Router.homeForRole). Die Bedingung wurde nie wahr, die
+ *   Schleife lief 2 Min leer und der gemerkte Post wurde verworfen — der
+ *   Push-Klick "leitete nicht weiter". Jetzt: es wird nur noch geprueft,
+ *   dass der Login-Flow abgeschlossen ist (Token vorhanden UND kein
+ *   Auth-Pfad mehr). Von dort aus wird hart auf /dashboard?openPost={pid}
+ *   navigiert — unabhaengig von der Rolle.
+ *
  * Loesung (analog member-open-space-login-restore-patch.js):
  *  1) CAPTURE (synchron beim Parse, vor jedem Redirect): openPost ohne Token
  *     -> localStorage gl_pending_open_post {pid, ts}, TTL 60 Min.
- *  2) RESTORE: Polling — sobald eingeloggt UND auf /dashboard OHNE
- *     openPost-Param: harte Navigation auf /dashboard?openPost={pid}.
+ *  2) RESTORE: Polling — sobald eingeloggt UND Auth-Flow verlassen:
+ *     harte Navigation auf /dashboard?openPost={pid}.
  *     Danach uebernimmt das bestehende community-wa-open-post-from-url.js
  *     (Feed-Scroll + Highlight) unveraendert.
  *
@@ -21,6 +31,10 @@
 
 var KEY = 'gl_pending_open_post';
 var TTL = 60 * 60 * 1000; // 60 Min
+
+/* v1.1: Pfade, auf denen der Login-/Registrierungs-Flow noch laeuft.
+   Solange wir hier stehen, wird NICHT navigiert. */
+var AUTH_PATH_RX = /^\/(login|register|signup|verify-email|verify|reset-password|forgot-password|onboarding)(\/|$)/;
 
 function getToken() {
   try {
@@ -63,8 +77,8 @@ function clearPending() { try { localStorage.removeItem(KEY); } catch (e) {} }
     if (++ticks > 240) { clearInterval(iv); return; } // max ~2 Min beobachten
     var pending = readPending();
     if (!pending) { clearInterval(iv); return; }
-    if (!getToken()) return;                      // noch nicht eingeloggt
-    if (location.pathname !== '/dashboard') return; // Login-Flow laeuft noch
+    if (!getToken()) return;                             // noch nicht eingeloggt
+    if (AUTH_PATH_RX.test(location.pathname || '')) return; // Login-Flow laeuft noch
 
     // Steht openPost bereits in der URL, uebernimmt das Original-Skript.
     try {
