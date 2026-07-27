@@ -1,5 +1,16 @@
 /**
- * member-wa-mobile-rewards-chip.js v2.6
+ * member-wa-mobile-rewards-chip.js v2.7
+ * v2.7 (2026-07-27): GUTHABEN vs. GESAMT-XP sichtbar getrennt. Seit
+ *      GamificationService v1.9 ist das Level von den Lifetime-Punkten
+ *      abhaengig, der Stern-Chip zeigt aber das ausgebbare Guthaben
+ *      (verdient - eingeloest). Wer eingeloest hatte, sah im Sheet z.B.
+ *      "Lvl 2" neben "472" bei einer Level-2-Schwelle von 1.000 — das
+ *      wirkte wie ein Bug und fuehrte zu Rueckfragen im Chat. Neu:
+ *      Statistik-Zeile in der Level-Box mit beiden Werten + kurzer
+ *      Erklaerung, wenn bereits Punkte eingeloest wurden.
+ *      Die Gesamt-XP werden aus dem levels-Block abgeleitet
+ *      (next_level_at - points_to_next) — kein Backend-Change noetig.
+ *      Fail-silent: fehlen die Felder, wird nur das Guthaben gezeigt.
  * v2.6 (2026-07-23): LEVEL-LEITER im Sheet. Mitglieder sahen bisher nur ihr
  *      aktuelles Level als Badge — was es noch zu erreichen gibt, war
  *      unsichtbar. Das ist der einzige Weg, auf dem Mitglieder ihre Punkte
@@ -103,6 +114,14 @@ function injectCSS(){
         '.m-rew-lvlbar{background:rgba(255,255,255,.25);border-radius:6px;height:7px;overflow:hidden}',
         '.m-rew-lvlbar-fill{background:#fff;height:100%;width:0;transition:width .5s ease}',
         '.m-rew-lvlbox-next{font-size:12px;opacity:.95;margin-top:7px;line-height:1.4}',
+        // ── v2.7: Guthaben vs. Gesamt-XP ──────────────────────
+        '.m-rew-lvlbox-stats{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;padding-top:10px;',
+        'border-top:1px solid rgba(255,255,255,.28)}',
+        '.m-rew-stat{flex:1 1 46%;min-width:118px;background:rgba(255,255,255,.16);border-radius:9px;',
+        'padding:7px 10px;line-height:1.25}',
+        '.m-rew-stat-val{font-size:15px;font-weight:800;display:block}',
+        '.m-rew-stat-lbl{font-size:11px;opacity:.92;display:block;margin-top:1px}',
+        '.m-rew-lvlbox-hint{font-size:11px;opacity:.9;margin-top:8px;line-height:1.4}',
         '.m-rew-lvltoggle{margin:0 16px 12px;padding:10px 14px;border-radius:12px;',
         'background:#f7f8fa;display:flex;align-items:center;gap:10px;cursor:pointer;',
         'user-select:none;border:1px solid #eaecef}',
@@ -212,7 +231,8 @@ async function openSheet(){
     sheet.innerHTML =
         '<div class="m-rew-sheet-inner">' +
         '<div class="m-rew-sheet-head">' +
-        '<h2>\u{1F381} Belohnungen ' + lvlBig + ' <span class="m-rew-bal-big" id="m-rew-bal-big">\u2026</span></h2>' +
+        '<h2>\u{1F381} Belohnungen ' + lvlBig +
+        ' <span class="m-rew-bal-big" id="m-rew-bal-big" title="Verf\u00FCgbares Guthaben">\u2026</span></h2>' +
         '<button class="m-rew-sheet-x" data-x>\u00D7</button>' +
         '</div>' +
         '<div class="m-rew-sheet-body" id="m-rew-sheet-body">' +
@@ -235,7 +255,8 @@ async function openSheet(){
     var earnRules = (ed && (ed.rules || ed.earn_rules || ed.items)) || [];
     var levels = (rd && rd.levels) || null;   // v2.6
 
-    document.getElementById('m-rew-bal-big').textContent = '\u2B50 ' + fmtPts(balance);
+    var balBig = document.getElementById('m-rew-bal-big');
+    if(balBig) balBig.textContent = '\u2B50 ' + fmtPts(balance);
 
     // v2.6: Header-Badge nachziehen, falls balance() noch nicht gepollt hat
     if(levels && levels.level){
@@ -247,8 +268,9 @@ async function openSheet(){
     }
 
     var body = document.getElementById('m-rew-sheet-body');
+    if(!body) return;
     body.innerHTML =
-        renderLevelSection(levels) +
+        renderLevelSection(levels, balance) +
         renderEarnSection(earnRules) +
         renderRewardsSection(rewards, balance);
 
@@ -300,19 +322,51 @@ async function openSheet(){
     });
 }
 
+// v2.7: Gesamt-XP (Lifetime) aus dem levels-Block ableiten.
+// Bevorzugt das Backend-Feld, sonst rechnerisch aus der naechsten Schwelle.
+// Gibt null zurueck, wenn beides fehlt (z.B. Max-Level bei altem Backend).
+function lifetimeXp(lv){
+    if(!lv) return null;
+    if(typeof lv.lifetime_points === 'number') return lv.lifetime_points;
+    if(typeof lv.next_level_at === 'number' && typeof lv.points_to_next === 'number'){
+        return lv.next_level_at - lv.points_to_next;
+    }
+    return null;
+}
+
 // v2.6: Fortschritt zur naechsten Stufe + aufklappbare Stufen-Leiter.
-// Fehlt der levels-Block (alter Backend-Stand), wird nichts gerendert —
-// das Sheet verhaelt sich dann exakt wie in v2.5.
-function renderLevelSection(lv){
+// v2.7: + Guthaben/Gesamt-XP-Statistik, damit "Lvl 2 bei 472 Punkten"
+//       nicht mehr wie ein Fehler aussieht.
+// Fehlt der levels-Block (alter Backend-Stand), wird nichts gerendert.
+function renderLevelSection(lv, balance){
     if(!lv || !lv.level) return '';
 
     var pct = Math.max(0, Math.min(100, parseInt(lv.level_progress, 10) || 0));
     var isMax = lv.is_max_level === true;
+    var bal = parseInt(balance, 10) || 0;
+    var xp = lifetimeXp(lv);
 
     var nextLine = isMax
         ? '\u{1F451} H\u00F6chste Stufe erreicht'
         : 'Noch <b>' + fmtPts(lv.points_to_next) + '</b> Punkte bis Lvl ' + (lv.level + 1) +
           (lv.next_level_name ? ' \u00B7 ' + escHtml(lv.next_level_name) : '');
+
+    var stats =
+        '<div class="m-rew-lvlbox-stats">' +
+        '<div class="m-rew-stat">' +
+        '<span class="m-rew-stat-val">\u2B50 ' + fmtPts(bal) + '</span>' +
+        '<span class="m-rew-stat-lbl">Guthaben zum Einl\u00F6sen</span>' +
+        '</div>' +
+        (xp === null ? '' :
+            '<div class="m-rew-stat">' +
+            '<span class="m-rew-stat-val">\u{1F3C6} ' + fmtPts(xp) + '</span>' +
+            '<span class="m-rew-stat-lbl">Gesamt-XP (z\u00E4hlt f\u00FCrs Level)</span>' +
+            '</div>') +
+        '</div>';
+
+    var hint = (xp !== null && xp > bal)
+        ? '<div class="m-rew-lvlbox-hint">Eingel\u00F6ste Punkte kosten dich kein Level \u2014 dein Level richtet sich nach den Gesamt-XP.</div>'
+        : '';
 
     var box =
         '<div class="m-rew-lvlbox">' +
@@ -322,6 +376,7 @@ function renderLevelSection(lv){
         '</div>' +
         '<div class="m-rew-lvlbar"><div class="m-rew-lvlbar-fill" data-pct="' + pct + '"></div></div>' +
         '<div class="m-rew-lvlbox-next">' + nextLine + '</div>' +
+        stats + hint +
         '</div>';
 
     var ladder = lv.ladder;
