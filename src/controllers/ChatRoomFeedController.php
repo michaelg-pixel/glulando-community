@@ -1,11 +1,14 @@
 <?php
 /**
- * glulando.de — ChatRoomFeedController v1.3
+ * glulando.de — ChatRoomFeedController v1.4
+ * v1.4 27.07.2026: + reactions (Counts je Typ) + my_reaction im Payload.
+ *       Grundlage fuer die Reaktions-Leiste im Gruppen-Feed (Weg A:
+ *       Gruppen sind Feed-basiert, nicht Chat-basiert).
  * v1.3: media_type 'bunny_video' erlaubt (Video-Link statt Video-Upload,
  *       analog zum Haupt-Feed). Upload bleibt nur fuer Bilder.
  * v1.2: BUGFIX "Kein Zugang." — Zugang erweitert: Gruppen-Owner (created_by)
  *       und Admin/SuperAdmin duerfen immer lesen+posten, auch ohne Eintrag in
- *       chat_room_members. Behebt 403 beim Posten in selbst erstellter Gruppe.
+ *       chat_room_members.
  * v1.1: Bugfix isMember — korrekte Spalte room_id, kein is_active
  * Feed-Posts innerhalb von Gruppen-Chatraeumen
  */
@@ -56,19 +59,34 @@ class ChatRoomFeedController
 
         $postIds = array_column($posts, 'id');
         $myReactions = [];
+        $reactionCounts = [];
         if (!empty($postIds)) {
             $ph = implode(',', array_fill(0, count($postIds), '?'));
+
             $rows = $this->db->query(
                 "SELECT post_id, reaction_type FROM likes WHERE user_id = ? AND post_id IN ({$ph})",
                 array_merge([$user->sub], $postIds)
             );
             foreach ($rows as $r) $myReactions[$r->post_id] = $r->reaction_type;
+
+            // v1.4: Counts je Post und Reaktionstyp
+            $cnt = $this->db->query(
+                "SELECT post_id, reaction_type, COUNT(*) as c
+                 FROM likes WHERE post_id IN ({$ph})
+                 GROUP BY post_id, reaction_type",
+                $postIds
+            );
+            foreach ($cnt as $c) {
+                $pid = (int) $c->post_id;
+                if (!isset($reactionCounts[$pid])) $reactionCounts[$pid] = [];
+                $reactionCounts[$pid][$c->reaction_type] = (int) $c->c;
+            }
         }
 
         $userRecord = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$user->sub]);
         $isAdmin = in_array($userRecord->role ?? '', ['admin', 'superadmin']);
 
-        $items = array_map(function ($p) use ($user, $myReactions, $isAdmin) {
+        $items = array_map(function ($p) use ($user, $myReactions, $reactionCounts, $isAdmin) {
             return [
                 'id' => $p->id, 'content' => $p->content,
                 'media_url' => $p->media_url, 'media_type' => $p->media_type,
@@ -77,6 +95,9 @@ class ChatRoomFeedController
                 'comments_count' => (int) $p->comments_count,
                 'is_pinned' => (bool) $p->is_pinned,
                 'liked_by_me' => isset($myReactions[$p->id]),
+                // v1.4
+                'my_reaction' => $myReactions[$p->id] ?? null,
+                'reactions' => (object) ($reactionCounts[(int) $p->id] ?? []),
                 'is_mine' => (int) $p->user_id === (int) $user->sub,
                 'is_admin' => $isAdmin,
                 'author' => [
@@ -125,7 +146,6 @@ class ChatRoomFeedController
         if (mb_strlen($content) > 5000) {
             Response::error('Max 5000 Zeichen.', 422); return;
         }
-        // v1.3: bunny_video = Video-Link (kein Upload)
         if (!in_array($mediaType, ['image', 'video', 'bunny_video', 'none'])) $mediaType = 'none';
 
         $postId = $this->db->insert(
@@ -142,12 +162,22 @@ class ChatRoomFeedController
             [$postId]
         );
 
+        // v1.4: @Erwaehnungen im Gruppen-Beitrag benachrichtigen (fail-silent)
+        if (!empty($content)) {
+            try {
+                (new \Glulando\Services\ChatRoomMentionService())->handle($roomId, (int) $user->sub, $content);
+            } catch (\Throwable $e) {
+                error_log('[GroupFeed] mention: ' . $e->getMessage());
+            }
+        }
+
         Response::success([
             'post' => [
                 'id' => $post->id, 'content' => $post->content,
                 'media_url' => $post->media_url, 'media_type' => $post->media_type,
                 'likes_count' => 0, 'comments_count' => 0, 'is_pinned' => false,
-                'liked_by_me' => false, 'is_mine' => true,
+                'liked_by_me' => false, 'my_reaction' => null, 'reactions' => new \stdClass(),
+                'is_mine' => true,
                 'author' => ['id' => $post->user_id, 'name' => $post->author_name, 'avatar' => $post->author_avatar, 'role' => $post->author_role],
                 'created_at' => $post->created_at,
             ]
@@ -156,26 +186,18 @@ class ChatRoomFeedController
 
     /**
      * Zugang: Mitglied ODER Gruppen-Ersteller (created_by) ODER Admin/SuperAdmin.
-     * Behebt 403, wenn der Owner-Eintrag in chat_room_members fehlt oder ein
-     * Admin in einer fremden Gruppe posten/lesen will.
      */
     private function hasAccess(int $userId, int $roomId): bool
     {
-        // 1. Direktes Mitglied?
         $m = $this->db->queryOne(
             "SELECT id FROM chat_room_members WHERE user_id = ? AND room_id = ?",
             [$userId, $roomId]
         );
         if ($m) return true;
 
-        // 2. Ersteller der Gruppe?
-        $room = $this->db->queryOne(
-            "SELECT created_by FROM chat_rooms WHERE id = ?",
-            [$roomId]
-        );
+        $room = $this->db->queryOne("SELECT created_by FROM chat_rooms WHERE id = ?", [$roomId]);
         if ($room && (int) $room->created_by === $userId) return true;
 
-        // 3. Admin / SuperAdmin?
         $u = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$userId]);
         if ($u && in_array($u->role ?? '', ['admin', 'superadmin'], true)) return true;
 
