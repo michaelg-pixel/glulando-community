@@ -1,5 +1,5 @@
 /**
- * member-wa-feed-sort.js v1.0 (27.07.2026)
+ * member-wa-feed-sort.js v1.0.1 (27.07.2026)
  * Sortier-Chips ueber dem Aktuelles-Feed: Neu | Beliebt | Ungelesen.
  *
  * "Neu"       -> nativer Renderer (WaDash.switchSection('feed'))
@@ -8,6 +8,11 @@
  *
  * Muster bewusst wie member-wa-feed-search.js: #wa-items wird ersetzt,
  * Rueckkehr ueber switchSection('feed'). Kein Eingriff in den Basis-Renderer.
+ *
+ * v1.0.1 WICHTIG: member-wa-spaces-strip.js erzwingt, dass der Spaces-Strip
+ *   direkt vor #wa-items steht. Diese Leiste haengt sich deshalb VOR den Strip
+ *   (Anker = Strip, sonst #wa-items) — sonst schieben sich beide Module im
+ *   Intervall gegenseitig hin und her (Flackern).
  */
 (function () {
 'use strict';
@@ -34,7 +39,7 @@ function injectCSS() {
     '#' + BAR + '.show{display:flex}',
     '.gl-fs-chip{flex:0 0 auto;padding:5px 12px;border-radius:15px;background:#f0f2f5;color:#54656f;',
     'font-size:12px;font-weight:600;cursor:pointer;border:1px solid transparent;white-space:nowrap;',
-    '-webkit-tap-highlight-color:transparent;user-select:none;transition:background .15s}',
+    '-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;transition:background .15s}',
     '.gl-fs-chip:hover{background:#e9edef}',
     '.gl-fs-chip.active{background:rgba(0,168,132,.12);color:#00a884;border-color:#00a884}',
     'body.dark #' + BAR + '{background:#111b21;border-bottom-color:#222d34}',
@@ -47,9 +52,10 @@ function ensureBar() {
   var list = document.querySelector('.wa-list');
   var items = document.getElementById('wa-items');
   if (!list || !items) return null;
+  var anchor = document.getElementById('wa-spaces-strip') || items;
   var b = document.getElementById(BAR);
   if (b) {
-    if (b.nextSibling !== items) list.insertBefore(b, items);
+    if (b.parentNode !== list || b.nextSibling !== anchor) list.insertBefore(b, anchor);
     return b;
   }
   b = document.createElement('div');
@@ -59,10 +65,11 @@ function ensureBar() {
     '<div class="gl-fs-chip" data-m="top">\uD83D\uDD25 Beliebt</div>',
     '<div class="gl-fs-chip" data-m="unread">Ungelesen</div>'
   ].join('');
-  list.insertBefore(b, items);
+  list.insertBefore(b, anchor);
   b.addEventListener('click', function (e) {
     var chip = e.target.closest('.gl-fs-chip');
     if (!chip) return;
+    e.stopPropagation();
     setMode(chip.dataset.m);
   });
   return b;
@@ -90,7 +97,7 @@ function setMode(m) {
 function itemHtml(p) {
   var a = p.author || {};
   var name = a.name || 'Mitglied';
-  var ini = (name[0] || '?').toUpperCase();
+  var ini = (name.charAt(0) || '?').toUpperCase();
   var av = a.avatar ? '<img src="' + H.esc(a.avatar) + '">' : ini;
   var meta = MODE === 'top'
     ? '\u2764\uFE0F ' + (p.likes_count || 0) + '  \uD83D\uDCAC ' + (p.comments_count || 0)
@@ -117,6 +124,8 @@ async function loadSorted(mode) {
     var d = (r && r.data) ? r.data : r;
     var posts = (d && d.posts) || [];
 
+    if (MODE !== mode) { _loading = false; return; }
+
     if (!posts.length) {
       box.innerHTML = '<div class="wa-empty">' +
         (mode === 'unread' ? 'Alles gelesen \u2713' : 'Noch keine beliebten Beitr\u00e4ge') +
@@ -127,12 +136,12 @@ async function loadSorted(mode) {
 
     box.innerHTML = '';
     posts.forEach(function (p) {
-      var d2 = document.createElement('div');
-      d2.className = 'wa-it';
-      d2.dataset.id = 'fp-' + p.id;
-      if (p.author && p.author.id) d2.dataset.author = '' + p.author.id;
-      d2.innerHTML = itemHtml(p);
-      d2.addEventListener('click', function () {
+      var el = document.createElement('div');
+      el.className = 'wa-it';
+      el.dataset.id = 'fp-' + p.id;
+      if (p.author && p.author.id) el.dataset.author = '' + p.author.id;
+      el.innerHTML = itemHtml(p);
+      el.addEventListener('click', function () {
         try {
           if (typeof WaContent !== 'undefined' && WaContent.open) {
             WaContent.open({
@@ -144,7 +153,7 @@ async function loadSorted(mode) {
           }
         } catch (e) {}
       });
-      box.appendChild(d2);
+      box.appendChild(el);
     });
   } catch (e) {
     box.innerHTML = '<div class="wa-empty">Konnte nicht geladen werden</div>';
@@ -168,7 +177,7 @@ function tick() {
 /* Wechsel auf einen anderen Tab setzt die Sortierung zurueck */
 document.addEventListener('click', function (e) {
   var tab = e.target.closest('[data-s]');
-  if (!tab) return;
+  if (!tab || tab.closest('#' + BAR)) return;
   if (tab.dataset.s !== 'feed' && MODE !== 'new') { MODE = 'new'; paintChips(); }
 }, true);
 
