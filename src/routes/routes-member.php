@@ -1,18 +1,14 @@
 <?php
 /**
- * glulando — Member Routes v9.0.1 (Lite)
- * v9.0.1 27.07.2026: Reaktions-GET auf /chat-rooms/messages/reactions (statisch, ohne room_id).
- * v9.0 27.07.2026: + POST /chat-rooms/messages/{id}/react + GET /chat-rooms/messages/reactions —
- *      Reaktionen auf Gruppen-/DM-Nachrichten (ChatRoomReactionController).
- * v8.9 13.06.2026: + GET /member/welcome-popup + POST /member/welcome-popup/seen —
- *      einmaliges Begruessungs-Video-Popup beim ersten Member-Login
- *      (MemberWelcomePopupController, getrennt vom Admin-Welcome).
- * v8.8 07.06.2026: + GET /referral/ds24-status + POST /referral/ds24-link —
- *      Member hinterlegt optional seine DS24-Affiliate-ID fuer echte Provision.
+ * glulando — Member Routes v9.1 (Lite)
+ * v9.1 27.07.2026: + GET /chat-rooms/discover, POST /chat-rooms/{id}/join-public,
+ *      POST /chat-rooms/{id}/summary, POST /chat-rooms/from-post/{id},
+ *      POST /chat-rooms/messages/{id}/share.
+ * v9.0 27.07.2026: + POST /chat-rooms/messages/{id}/react + GET /chat-rooms/messages/reactions.
+ * v8.9 13.06.2026: + GET /member/welcome-popup + POST /member/welcome-popup/seen.
+ * v8.8 07.06.2026: + GET /referral/ds24-status + POST /referral/ds24-link.
  * v8.7 16.05.2026: + POST /chat-rooms/{id}/pin — Toggle Pin pro Mitglied
- * v8.6 16.05.2026: + POST /privacy/delete-cancel — eingeloggte User koennen
- *      offene DSGVO-Loeschanfrage stornieren ohne Email-Token (Workaround
- *      fuer Unsubscribed-Users, die keine Bestaetigungsmail bekommen).
+ * v8.6 16.05.2026: + POST /privacy/delete-cancel
  * v8.5: + PATCH /users/me/password — dedizierte Passwort-Änderung mit Session-Revoke
  * v8.4: + GET /gamification/perks (eigene aktive Perks) + GET /gamification/perks/public
  * v8.3: + POST /posts/{id}/rsvp  + GET /posts/{id}/rsvps (Event-Posts)
@@ -35,6 +31,7 @@ use Glulando\Controllers\ChatRoomMessageController;
 use Glulando\Controllers\ChatRoomInviteController;
 use Glulando\Controllers\ChatRoomFeedController;
 use Glulando\Controllers\ChatRoomReactionController;
+use Glulando\Controllers\ChatRoomExtrasController;
 use Glulando\Controllers\PostController;
 use Glulando\Controllers\PostRsvpController;
 use Glulando\Controllers\CommentController;
@@ -159,10 +156,13 @@ return function ($router) {
         $r->delete('/chat/memory/{key}', [ChatController::class, 'deleteMemoryKey']);
 
         // === CHAT-ROOMS ===
-        // v9.0.1: statische Segmente zuerst, danach Wildcards
+        // Statische Segmente zuerst, danach Wildcards
         $r->get('/chat-rooms/unread-count', [ChatRoomController::class, 'unreadCount']);
+        $r->get('/chat-rooms/discover', [ChatRoomInviteController::class, 'discover']);
         $r->get('/chat-rooms/messages/reactions', [ChatRoomReactionController::class, 'forMessages']);
         $r->post('/chat-rooms/messages/{id}/react', [ChatRoomReactionController::class, 'toggle']);
+        $r->post('/chat-rooms/messages/{id}/share', [ChatRoomExtrasController::class, 'shareToFeed']);
+        $r->post('/chat-rooms/from-post/{id}', [ChatRoomExtrasController::class, 'fromPost']);
         $r->post('/chat-rooms/dm/{id}', [ChatRoomController::class, 'startDm']);
         $r->post('/chat-rooms/join/{id}', [ChatRoomInviteController::class, 'joinViaToken']);
         $r->get('/chat-rooms', [ChatRoomController::class, 'index']);
@@ -172,6 +172,8 @@ return function ($router) {
         $r->post('/chat-rooms/{id}/feed', [ChatRoomFeedController::class, 'createPost']);
         $r->get('/chat-rooms/{id}/messages', [ChatRoomMessageController::class, 'getMessages']);
         $r->post('/chat-rooms/{id}/messages', [ChatRoomMessageController::class, 'send']);
+        $r->post('/chat-rooms/{id}/summary', [ChatRoomExtrasController::class, 'summary']);
+        $r->post('/chat-rooms/{id}/join-public', [ChatRoomInviteController::class, 'joinPublic']);
         $r->post('/chat-rooms/{id}/invite-link', [ChatRoomInviteController::class, 'generateLink']);
         $r->post('/chat-rooms/{id}/revoke-invite', [ChatRoomInviteController::class, 'revokeLink']);
         $r->post('/chat-rooms/{id}/members', [ChatRoomMessageController::class, 'addMember']);
@@ -227,7 +229,6 @@ return function ($router) {
         // === DSGVO / PRIVACY ===
         $r->get('/privacy/my-data', [ComplianceController::class, 'exportMyData']);
         $r->post('/privacy/delete-request', [ComplianceController::class, 'requestDeletion']);
-        // v8.6: Eingeloggter Cancel (umgeht Mail-Bug fuer unsubscribed Users)
         $r->post('/privacy/delete-cancel', [ComplianceController::class, 'cancelMyDeletion']);
         $r->get('/privacy/delete-status', [ComplianceController::class, 'deletionStatus']);
         $r->get('/privacy/consents', [ComplianceController::class, 'myConsents']);
