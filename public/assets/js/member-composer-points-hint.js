@@ -1,11 +1,19 @@
 /**
- * member-composer-points-hint.js v1.1
+ * member-composer-points-hint.js v1.2
  * Live-Hinweis im Composer: "Noch X Zeichen fuer +N Punkte".
  *
  * Hintergrund: MemberActivityHooks::MIN_POST_CHARS (Backend, v2.8 = 40)
  * vergibt Post-Punkte erst ab 40 bereinigten Zeichen (Anti-Farming).
  * Kurze Posts bekamen wortlos nichts -> wirkte wie ein Bug.
  * Dieser Patch macht die Regel im UI sichtbar, BEVOR gepostet wird.
+ *
+ * v1.2 Kontrast-Fix:
+ *  - Die Farben (#92400e warn / #059669 ok) waren fuer den hellen
+ *    Composer gebaut. Auf dunklen Tenants (#1a2332 o.ae.) ergibt das
+ *    ~2.5:1 — unter jedem lesbaren Minimum.
+ *  - Statt eines Theme-Flags (body.dark ist nicht in allen Tenants
+ *    gesetzt) wird die Helligkeit des tatsaechlichen Hintergrunds
+ *    zur Laufzeit gemessen und die Palette danach gewaehlt.
  *
  * v1.1 Bugfixes (Pre-Deploy-Check):
  *  - API.request() liefert bei Fehlern null ZURUECK (kein reject) -> .catch()
@@ -35,6 +43,13 @@ var TA_IDS = ['wfc-ta', 'wa-post-ta', 'cf-post-ta', 'post-content'];
 
 var HINT_CLASS = 'gl-cph-hint';
 
+/* ── Farbpaletten ──
+   LIGHT: Amber-800 / Emerald-700  — >4.5:1 auf #fff
+   DARK : Amber-400 / Emerald-400  — >7:1 auf #1a2332
+   Eine einzelne Farbe kann beides nicht bedienen, daher zwei Sets. */
+var PAL_LIGHT = { warn: '#92400e', ok: '#047857' };
+var PAL_DARK  = { warn: '#fbbf24', ok: '#34d399' };
+
 /* ── Punkte-Regel einmalig laden (mit Null-Guard) ── */
 function loadPoints() {
     if (typeof API === 'undefined' || !API.get) return;
@@ -62,6 +77,27 @@ function cleanLen(val) {
     return (val || '').replace(/<[^>]*>/g, '').trim().length;
 }
 
+/* ── Relative Helligkeit des ersten deckenden Hintergrunds oberhalb ──
+   Laeuft max. 12 Ebenen hoch; findet er nichts, wird "hell" angenommen
+   (bisheriges Verhalten, also kein Regress fuer helle Tenants). */
+function bgLuminance(el) {
+    var node = el, hops = 0;
+    while (node && node.nodeType === 1 && hops++ < 12) {
+        var bg = '';
+        try { bg = window.getComputedStyle(node).backgroundColor || ''; } catch (e) {}
+        var m = bg.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([\d.]+)\s*)?\)/);
+        if (m && (m[4] === undefined || parseFloat(m[4]) > 0.5)) {
+            return (0.2126 * (+m[1]) + 0.7152 * (+m[2]) + 0.0722 * (+m[3])) / 255;
+        }
+        node = node.parentElement;
+    }
+    return 1;
+}
+
+function paletteFor(el) {
+    return bgLuminance(el) < 0.45 ? PAL_DARK : PAL_LIGHT;
+}
+
 /* ── Hint-Element zu einer Textarea holen/erzeugen ── */
 function getHint(ta) {
     if (!ta.parentNode) return null;
@@ -72,7 +108,7 @@ function getHint(ta) {
     el.className = HINT_CLASS;
     el.style.cssText =
         'font-size:12px;line-height:1.35;margin:6px 2px 0;' +
-        'display:flex;align-items:center;gap:6px;' +
+        'display:flex;align-items:center;gap:6px;font-weight:500;' +
         'font-family:inherit;transition:color .15s;';
     ta.parentNode.insertBefore(el, ta.nextSibling);
     return el;
@@ -90,13 +126,15 @@ function render(ta) {
     if (len === 0) { el.style.display = 'none'; return; }
     el.style.display = 'flex';
 
+    var pal = paletteFor(el);
+
     if (len >= MIN_CHARS) {
-        el.style.color = '#059669';
+        el.style.color = pal.ok;
         el.innerHTML = '\u2713 <span>Dieser Beitrag z\u00e4hlt' +
             (pts ? ' \u2014 <b>+' + pts + ' Punkte</b>' : ' f\u00fcr Punkte') +
             '</span>';
     } else {
-        el.style.color = '#92400e';
+        el.style.color = pal.warn;
         el.innerHTML = '\u270D\uFE0F <span>Noch <b>' + (MIN_CHARS - len) +
             '</b> Zeichen' +
             (pts ? ' f\u00fcr <b>+' + pts + ' Punkte</b>' : ' f\u00fcr Punkte') +
