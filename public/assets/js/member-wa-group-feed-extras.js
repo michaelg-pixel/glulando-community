@@ -1,19 +1,18 @@
 /**
- * member-wa-group-feed-extras.js v1.0 (27.07.2026)
+ * member-wa-group-feed-extras.js v1.1 (27.07.2026)
  *
- * Weg A: Gruppen sind Feed-basiert. Ergaenzt den Gruppen-Feed (#wgf-feed) um:
- *   1. Reaktionen  — Chip-Leiste je Beitrag (POST /posts/{id}/react)
+ * Weg A: Gruppen sind Feed-basiert. Ergaenzt die WhatsApp-Shell um:
+ *   1. Reaktionen  — Chip-Leiste je Gruppen-Beitrag (POST /posts/{id}/react)
+ *   3. Entdecken   — oeffentliche Gruppen im "Neuer Chat"-Modal (.wfn-foot)
  *   7. Verpasst?   — KI-Zusammenfassung im Gruppen-Header
  *   9. Teilen      — Beitrag in den Community-Feed (POST /chat-rooms/posts/{id}/share)
  *
- * Rein additiv: member-wa-group-feed-patch.js bleibt unangetastet.
- * Reaktionsdaten kommen aus der Feed-Antwort (API.get wird mitgelesen).
- * Kein MutationObserver auf body (Projektregel).
+ * Rein additiv: member-wa-group-feed-patch.js und member-wa-fab-new-chat.js
+ * bleiben unangetastet. Kein MutationObserver auf body (Projektregel).
  */
 (function () {
 'use strict';
 
-/* type -> Emoji (Backend: like, fire, lightbulb, clap, target) */
 var TYPES = [
   { t: 'like',      e: '\u2764\uFE0F' },
   { t: 'fire',      e: '\uD83D\uDD25' },
@@ -22,14 +21,11 @@ var TYPES = [
   { t: 'target',    e: '\uD83C\uDFAF' }
 ];
 
-var RX = {};      // postId -> { counts:{type:n}, mine:type|null }
+var RX = {};
 var _pick = null;
 
-function emoji(t) {
-  for (var i = 0; i < TYPES.length; i++) if (TYPES[i].t === t) return TYPES[i].e;
-  return '\u2764\uFE0F';
-}
 function toast(k, m) { if (typeof Toast !== 'undefined' && Toast[k]) Toast[k](m); }
+function esc(t) { return (window.H && H.esc) ? H.esc(t) : String(t == null ? '' : t); }
 function roomId() {
   var it = (typeof WaContent !== 'undefined') ? WaContent._lastItem : null;
   return (it && it.raw && it.raw.id) ? it.raw.id : null;
@@ -60,8 +56,16 @@ function roomId() {
     '.gl-gfx-bd{position:fixed;inset:0;z-index:9490;background:transparent}',
     '#gl-gfx-sum{background:var(--bg-card,#fff);border:1px solid var(--border,#e9edef);',
     'border-radius:12px;padding:12px;margin-bottom:8px;font-size:14px;line-height:1.6;white-space:pre-wrap}',
-    '#gl-gfx-sum .gl-gfx-tag{display:inline-block;font-size:10px;font-weight:700;padding:2px 7px;',
+    '.gl-gfx-tag{display:inline-block;font-size:10px;font-weight:700;padding:2px 7px;',
     'border-radius:8px;background:#eef2ff;color:#4338ca;margin-bottom:6px}',
+    '.wfn-btn-disc{flex:1;background:#f3f4f6;color:#374151;border:none;padding:10px;',
+    'border-radius:10px;font-size:14px;font-weight:600;cursor:pointer}',
+    '.gl-gfx-grp{display:flex;gap:10px;align-items:center;padding:10px 12px;border:1px solid #eee;',
+    'border-radius:12px;margin-bottom:8px}',
+    '.gl-gfx-grp .ic{width:36px;height:36px;border-radius:10px;background:#f0f2f5;display:flex;',
+    'align-items:center;justify-content:center;font-size:18px;flex-shrink:0}',
+    '.gl-gfx-grp .mt{flex:1;min-width:0}.gl-gfx-grp .mt b{display:block;font-size:14px}',
+    '.gl-gfx-grp .mt span{font-size:12px;opacity:.6}',
     '@media(max-width:768px){.gl-gfx-pop{left:8px!important;right:8px!important;bottom:16px!important;',
     'top:auto!important;justify-content:space-around;border-radius:20px}}'
   ].join('');
@@ -92,8 +96,7 @@ function hookApi() {
 /* ---------- Picker ---------- */
 function closePick() {
   if (_pick) { _pick.remove(); _pick = null; }
-  var bd = document.getElementById('gl-gfx-bd');
-  if (bd) bd.remove();
+  document.getElementById('gl-gfx-bd')?.remove();
 }
 
 function openPick(postId, anchor) {
@@ -138,12 +141,10 @@ function react(postId, type) {
 /* ---------- Zeichnen ---------- */
 function paintCard(card) {
   var acts = card.querySelector('.wgf-post-actions');
-  if (!acts) return;
   var pid = card.getAttribute('data-post-id');
-  if (!pid) return;
+  if (!acts || !pid) return;
 
-  var old = acts.querySelector('.gl-gfx-bar');
-  if (old) old.remove();
+  acts.querySelector('.gl-gfx-bar')?.remove();
 
   var data = RX[pid] || { counts: {}, mine: null };
   var bar = document.createElement('div');
@@ -210,9 +211,8 @@ function injectSummaryBtn() {
 
 function loadSummary() {
   var rid = roomId();
-  if (!rid || typeof API === 'undefined') return;
   var feed = document.getElementById('wgf-feed');
-  if (!feed) return;
+  if (!rid || !feed || typeof API === 'undefined') return;
 
   document.getElementById('gl-gfx-sum')?.remove();
   var box = document.createElement('div');
@@ -235,10 +235,61 @@ function loadSummary() {
   });
 }
 
+/* ---------- Entdecken (im "Neuer Chat"-Modal) ---------- */
+function injectDiscoverBtn() {
+  var foot = document.querySelector('#wfn-overlay .wfn-foot');
+  if (!foot || foot.querySelector('.wfn-btn-disc')) return;
+  var b = document.createElement('button');
+  b.className = 'wfn-btn-disc';
+  b.type = 'button';
+  b.textContent = '\uD83D\uDD0D Entdecken';
+  b.addEventListener('click', showDiscover);
+  foot.insertBefore(b, foot.firstChild);
+}
+
+function showDiscover() {
+  var list = document.getElementById('wfn-list');
+  if (!list || typeof API === 'undefined') return;
+  list.innerHTML = '<div class="wfn-empty">Lade Gruppen...</div>';
+
+  API.get('/chat-rooms/discover').then(function (r) {
+    var d = (r && r.data) ? r.data : r;
+    var g = (d && d.groups) || [];
+    if (!g.length) {
+      list.innerHTML = '<div class="wfn-empty">Keine oeffentlichen Gruppen vorhanden.</div>';
+      return;
+    }
+    list.innerHTML = g.map(function (x) {
+      var act = x.is_member ? '<button class="btn btn-ghost btn-sm" data-open="' + x.id + '">Oeffnen</button>'
+        : (x.is_full ? '<span class="wfn-mail">Voll</span>'
+                     : '<button class="wfn-btn-disc" style="flex:0 0 auto;padding:6px 12px" data-join="' + x.id + '">Beitreten</button>');
+      return '<div class="gl-gfx-grp"><div class="ic">' + (x.emoji || '\uD83D\uDC65') + '</div>' +
+        '<div class="mt"><b>' + esc(x.name || 'Gruppe') + '</b><span>' + x.member_count + '/' +
+        x.max_members + ' Mitglieder</span></div>' + act + '</div>';
+    }).join('');
+
+    list.querySelectorAll('[data-join]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var id = b.dataset.join;
+        b.disabled = true; b.textContent = '...';
+        API.post('/chat-rooms/' + id + '/join-public').then(function () {
+          toast('success', 'Beigetreten');
+          location.href = '/dashboard?openRoom=' + id;
+        }).catch(function () { b.disabled = false; b.textContent = 'Beitreten'; toast('error', 'Fehlgeschlagen'); });
+      });
+    });
+    list.querySelectorAll('[data-open]').forEach(function (b) {
+      b.addEventListener('click', function () { location.href = '/dashboard?openRoom=' + b.dataset.open; });
+    });
+  }).catch(function () {
+    list.innerHTML = '<div class="wfn-empty">Konnte nicht geladen werden.</div>';
+  });
+}
+
 /* ---------- Loop ---------- */
 setInterval(function () {
   if (document.hidden || location.pathname !== '/dashboard') return;
-  try { hookApi(); injectSummaryBtn(); paintAll(); } catch (e) {}
+  try { hookApi(); injectSummaryBtn(); injectDiscoverBtn(); paintAll(); } catch (e) {}
 }, 1000);
 
 window.addEventListener('resize', closePick);
