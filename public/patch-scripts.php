@@ -1,10 +1,10 @@
 <?php
 /**
  * One-Time Scripts.json Patcher — nach Ausführung löschen!
- * Fügt admin-launch-push-funnels.js nach admin-launch-nav.js ein
- * Aufruf: /patch-scripts.php?secret=pf2026inject
+ * Fügt member-wa-group-composer-extras.js nach member-wa-group-feed-patch.js ein
+ * Aufruf: /patch-scripts.php?secret=gce2026inject
  */
-if (($_GET['secret'] ?? '') !== 'pf2026inject') { http_response_code(403); die('Forbidden'); }
+if (($_GET['secret'] ?? '') !== 'gce2026inject') { http_response_code(403); die('Forbidden'); }
 
 $file = __DIR__ . '/assets/js/scripts.json';
 if (!file_exists($file)) { die('scripts.json nicht gefunden'); }
@@ -13,29 +13,33 @@ $json = file_get_contents($file);
 $data = json_decode($json, true);
 if (!$data) { die('JSON parse error: ' . json_last_error_msg()); }
 
-$newFile = 'admin-launch-push-funnels.js';
-$afterFile = 'admin-launch-nav.js';
+$newFile   = 'member-wa-group-composer-extras.js';
+$afterFile = 'member-wa-group-feed-patch.js';
 
 // Schon drin?
-if (isset($data['files']) && in_array($newFile, $data['files'])) {
+if (isset($data['files']) && in_array($newFile, $data['files'], true)) {
     die('✅ ' . $newFile . ' ist bereits eingetragen. Kein Update nötig.');
 }
 
-// Einfügen nach admin-launch-nav.js
+// Einfügen nach dem Gruppen-Feed-Patch
 if (isset($data['files'])) {
-    $idx = array_search($afterFile, $data['files']);
+    $idx = array_search($afterFile, $data['files'], true);
     if ($idx !== false) {
         array_splice($data['files'], $idx + 1, 0, [$newFile]);
     } else {
         // Fallback: ans Ende
         $data['files'][] = $newFile;
     }
+} else {
+    die('❌ Kein files-Array in scripts.json');
 }
 
-// Version bumpen: 20260412-v1160 → 20260412-v1161
+// Version bumpen: YYYYMMDD-vNNNN → +1
 $today = date('Ymd');
 if (preg_match('/^(\d{8})-v(\d+)$/', $data['version'] ?? '', $m)) {
     $data['version'] = $today . '-v' . ($m[2] + 1);
+} else {
+    $data['version'] = $today . '-v1';
 }
 
 $out = json_encode($data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
