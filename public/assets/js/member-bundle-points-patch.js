@@ -1,5 +1,5 @@
 /**
- * member-bundle-points-patch.js v1.1
+ * member-bundle-points-patch.js v1.2
  *
  * Bundle mit Gamification-Punkten freischalten.
  * Ergaenzt die Bundle-Verkaufsseite (/bundles/:slug, gerendert von
@@ -9,6 +9,10 @@
  * Backend: GET /bundles/{slug}/points-info + POST /bundles/{slug}/redeem-points
  *          (MemberBundleEnrollController) -> schaltet ALLE Kurse des Bundles frei.
  *
+ * v1.2: Nach erfolgreichem Einloesen wird 'gulu:points-changed' gefeuert,
+ *       damit der Punkte-Chip im Header sofort den neuen Stand zeigt
+ *       (member-points-redeem-refresh-patch.js hoert nur auf
+ *       /gamification/redeem, daher hier selbst dispatchen).
  * v1.1: render() liefert true, wenn die Box schon existiert -> verhindert
  *       wiederholtes Nachladen (API-Loop) im Intervall.
  *
@@ -96,11 +100,19 @@
             var res = await API.post('/bundles/' + encodeURIComponent(slug) + '/redeem-points', {});
             if (res) {
                 toast('success', (res.courses_unlocked || count) + ' Kurse freigeschaltet');
+
+                // v1.2: Punkte-Chip im Header sofort aktualisieren
+                setTimeout(function () {
+                    try { window.dispatchEvent(new CustomEvent('gulu:points-changed')); } catch (e) {}
+                }, 400);
+
+                var rest = (res.remaining === undefined || res.remaining === null) ? null : parseInt(res.remaining, 10);
                 var box = document.getElementById(BOX_ID);
                 if (box) {
                     box.innerHTML =
                         '<div style="text-align:center">' +
-                            '<div style="font-size:14px;color:#5b21b6;font-weight:600;margin-bottom:10px">✓ Freigeschaltet — viel Erfolg!</div>' +
+                            '<div style="font-size:14px;color:#5b21b6;font-weight:600;margin-bottom:4px">✓ Freigeschaltet — viel Erfolg!</div>' +
+                            (rest === null ? '' : '<div style="font-size:12px;color:#6b7280;margin-bottom:10px">−' + cost + ' Punkte · neuer Stand: <strong style="color:#374151">' + rest + '</strong></div>') +
                             '<button id="gl-bp-go" style="width:100%;padding:12px;border:0;border-radius:10px;background:#10b981;color:#fff;font-weight:700;font-size:15px;font-family:inherit;cursor:pointer">▶ Zu meinen Kursen</button>' +
                         '</div>';
                     var go = document.getElementById('gl-bp-go');
