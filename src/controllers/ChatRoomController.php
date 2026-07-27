@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando — ChatRoom Controller v1.9
+ * glulando — ChatRoom Controller v2.0
+ * v2.0: Credit-Check bei Gruppenerstellung entfernt (Lifetime-Modell, keine Credits).
+ *       Invite-Link nutzt jetzt /messages/join/{token} + Tenant-Subdomain
+ *       (identisch zu ChatRoomInviteController). /join-group/ war eine tote Route.
  * v1.9: togglePin() + index() liefert is_pinned, ORDER BY is_pinned DESC zuerst
  * v1.8: leave() deaktiviert DMs bei <=1 Mitglied (kein Partner mehr → sinnlos)
  * v1.7: generate invite_token on group create, return invite_link for secret groups
@@ -19,7 +22,6 @@ class ChatRoomController
     private const MSG_LIMIT = 40;
     private const MAX_MSG = 2000;
     private const MAX_GROUP = 50;
-    private const GROUP_COST = 5;
 
     public function __construct()
     {
@@ -103,10 +105,6 @@ class ChatRoomController
             if (mb_strlen($name) < 2 || mb_strlen($name) > 100) {
                 Response::error('Gruppenname muss 2-100 Zeichen haben.', 422); return;
             }
-            $bal = $this->db->queryOne("SELECT balance FROM user_credits WHERE user_id = ? AND webapp_id = ?", [$u->sub, $wid]);
-            if (((int) ($bal->balance ?? 0)) < self::GROUP_COST) {
-                Response::error('Nicht genug Credits (' . self::GROUP_COST . ' benoetigt).', 422); return;
-            }
 
             $emoji       = mb_substr($in['emoji'] ?? '', 0, 10) ?: null;
             $avatarUrl   = isset($in['avatar_url']) ? mb_substr(trim($in['avatar_url']), 0, 500) : null;
@@ -122,24 +120,12 @@ class ChatRoomController
             );
             $this->db->insert("INSERT INTO chat_room_members (room_id, user_id, role) VALUES (?,?,'owner')", [$roomId, $u->sub]);
             $this->db->insert("INSERT INTO chat_room_messages (room_id, sender_id, content, message_type) VALUES (?,?,?,'system')", [$roomId, $u->sub, 'Gruppe erstellt']);
-            $this->db->execute("UPDATE user_credits SET balance = balance - ?, total_used = total_used + ? WHERE user_id = ? AND webapp_id = ?", [self::GROUP_COST, self::GROUP_COST, $u->sub, $wid]);
-            $this->db->insert(
-                "INSERT INTO credit_transactions (user_id, webapp_id, amount, type, feature_key, description) VALUES (?,?,?,'usage','chat_room_create','Gruppenraum erstellt')",
-                [$u->sub, $wid, self::GROUP_COST]
-            );
             $this->inviteMembers($roomId, $wid, $u->sub, $in['member_ids'] ?? []);
-
-            $inviteLink = null;
-            if (!$isPublic) {
-                $host = $_SERVER['HTTP_HOST'] ?? 'glulando.de';
-                $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
-                $inviteLink = $scheme . '://' . $host . '/join-group/' . $inviteToken;
-            }
 
             Response::success([
                 'room_id' => $roomId,
                 'invite_token' => $inviteToken,
-                'invite_link' => $inviteLink,
+                'invite_link' => $this->buildInviteLink($wid, $inviteToken),
             ], 'Gruppe erstellt.', 201);
         } else {
             Response::error('Nutze POST /chat-rooms/dm/{userId} fuer DMs.', 422);
@@ -289,6 +275,15 @@ class ChatRoomController
     }
 
     // ── Helpers ──
+
+    /** v2.0: Einheitlicher Invite-Link — identisch zu ChatRoomInviteController */
+    private function buildInviteLink(int $wid, string $token): string
+    {
+        $webapp = $this->db->queryOne("SELECT subdomain FROM webapps WHERE id = ?", [$wid]);
+        $sub = $webapp->subdomain ?? '';
+        $host = $sub ? $sub . '.glulando.de' : 'glulando.de';
+        return 'https://' . $host . '/messages/join/' . $token;
+    }
 
     private function inviteMembers(int $roomId, int $wid, int $ownerId, array $ids): void
     {
