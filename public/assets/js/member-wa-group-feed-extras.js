@@ -1,11 +1,18 @@
 /**
- * member-wa-group-feed-extras.js v1.1 (27.07.2026)
+ * member-wa-group-feed-extras.js v1.2 (27.07.2026)
  *
  * Weg A: Gruppen sind Feed-basiert. Ergaenzt die WhatsApp-Shell um:
  *   1. Reaktionen  — Chip-Leiste je Gruppen-Beitrag (POST /posts/{id}/react)
  *   3. Entdecken   — oeffentliche Gruppen im "Neuer Chat"-Modal (.wfn-foot)
  *   7. Verpasst?   — KI-Zusammenfassung im Gruppen-Header
  *   9. Teilen      — Beitrag in den Community-Feed (POST /chat-rooms/posts/{id}/share)
+ *
+ * v1.2: FIX Header-Position des KI-Buttons. Der ⋮-Button
+ *       (member-wa-group-actions.js) hat margin-left:auto und wird
+ *       zeitversetzt (350ms nach open) angehaengt. Je nach Reihenfolge
+ *       rutschte ✨ dadurch an den rechten Rand unter die fixe Icon-Leiste
+ *       (#gl-hdr-row). Jetzt sitzen ✨ und ⋮ deterministisch direkt beim
+ *       Gruppennamen, bei jedem Tick nachgezogen.
  *
  * Rein additiv: member-wa-group-feed-patch.js und member-wa-fab-new-chat.js
  * bleiben unangetastet. Kein MutationObserver auf body (Projektregel).
@@ -58,6 +65,9 @@ function roomId() {
     'border-radius:12px;padding:12px;margin-bottom:8px;font-size:14px;line-height:1.6;white-space:pre-wrap}',
     '.gl-gfx-tag{display:inline-block;font-size:10px;font-weight:700;padding:2px 7px;',
     'border-radius:8px;background:#eef2ff;color:#4338ca;margin-bottom:6px}',
+    /* v1.2: Header-Buttons bleiben beim Titel, nie am rechten Rand */
+    '#wa-ct .wa-ct-head #gl-gfx-sum-btn,#wa-ct .wa-ct-head .wa-grp-del-btn{',
+    'margin-left:2px!important;margin-right:0!important;flex:0 0 auto}',
     '.wfn-btn-disc{flex:1;background:#f3f4f6;color:#374151;border:none;padding:10px;',
     'border-radius:10px;font-size:14px;font-weight:600;cursor:pointer}',
     '.gl-gfx-grp{display:flex;gap:10px;align-items:center;padding:10px 12px;border:1px solid #eee;',
@@ -193,20 +203,33 @@ function paintAll() {
   });
 }
 
-/* ---------- Zusammenfassung ---------- */
+/* ---------- Zusammenfassung (Header-Button) ---------- */
 function injectSummaryBtn() {
   var head = document.querySelector('#wa-ct .wa-ct-head');
-  if (!head || document.getElementById('gl-gfx-sum-btn')) return;
+  if (!head) return;
   if (!document.getElementById('wgf-feed')) return;
 
-  var b = document.createElement('button');
-  b.id = 'gl-gfx-sum-btn';
-  b.type = 'button';
-  b.textContent = '\u2728';
-  b.title = 'Was habe ich verpasst?';
-  b.style.cssText = 'background:none;border:none;cursor:pointer;font-size:19px;padding:4px 8px;flex-shrink:0';
-  b.addEventListener('click', loadSummary);
-  head.appendChild(b);
+  var b = document.getElementById('gl-gfx-sum-btn');
+  if (!b) {
+    b = document.createElement('button');
+    b.id = 'gl-gfx-sum-btn';
+    b.type = 'button';
+    b.textContent = '\u2728';
+    b.title = 'Was habe ich verpasst?';
+    b.style.cssText = 'background:none;border:none;cursor:pointer;font-size:19px;padding:4px 6px';
+    b.addEventListener('click', loadSummary);
+  }
+
+  /* v1.2: Reihenfolge deterministisch — [Titel] [✨] [⋮].
+     Der ⋮-Button traegt margin-left:auto (Inline) und wuerde sich und
+     alles danach an den rechten Rand schieben. */
+  var dots = head.querySelector('.wa-grp-del-btn');
+  if (dots) {
+    dots.style.setProperty('margin-left', '2px', 'important');
+    if (dots.previousElementSibling !== b) head.insertBefore(b, dots);
+  } else if (b.parentNode !== head) {
+    head.appendChild(b);
+  }
 }
 
 function loadSummary() {
