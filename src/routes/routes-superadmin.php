@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando - SuperAdmin Routes v19.1
+ * glulando - SuperAdmin Routes v19.2
+ * v19.2 27.07.2026: + Produkt-Mapping CRUD (SuperAdminProductMappingController):
+ *      GET/POST /billing/mappings, PATCH/DELETE /billing/mappings/{id}.
+ *      Eigener Pfad, damit der read-only Endpoint /billing/product-mappings
+ *      (SuperAdminBillingExtController) unveraendert als Fallback bestehen bleibt.
+ *      Static-Pfad steht vor den {id}-Wildcards -> kein Capture-Konflikt.
  * v19.1 30.06.2026: + Mailjet-Kampagnen (Stufe 2): GET /mailjet-campaigns/lists
  *      + GET /mailjet-campaigns/contacts. Liest Mailjet-Listen/Kontakte fuer
  *      den SuperAdmin-Kampagnen-Bereich. Static-Routen, kein Wildcard-Konflikt.
@@ -45,6 +50,7 @@ use Glulando\Controllers\SuperAdminMailjetCampaignController;
 use Glulando\Controllers\SuperAdminMailStatsController;
 use Glulando\Controllers\SuperAdminBillingExtController;
 use Glulando\Controllers\SuperAdminBillingBulkController;
+use Glulando\Controllers\SuperAdminProductMappingController;
 use Glulando\Controllers\SuperAdminUpsellController;
 use Glulando\Controllers\CustomDomainController;
 use Glulando\Controllers\BillingController;
@@ -171,7 +177,7 @@ return function ($router) {
 
         $r->get('/mail-stats', [SuperAdminMailStatsController::class, 'stats']);
 
-        // v19.1: Mailjet-Kampagnen (Stufe 2) — Listen + Kontakte lesen.
+        // v19.1: Mailjet-Kampagnen (Stufe 2) - Listen + Kontakte lesen.
         // Static-Routen, kein Wildcard-Konflikt.
         $r->get('/mailjet-campaigns/lists',    [SuperAdminMailjetCampaignController::class, 'lists']);
         $r->get('/mailjet-campaigns/contacts', [SuperAdminMailjetCampaignController::class, 'contacts']);
@@ -189,6 +195,13 @@ return function ($router) {
         $r->get('/billing/product-mappings', [SuperAdminBillingExtController::class, 'productMappings']);
         $r->get('/billing/ipn-logs',         [SuperAdminBillingExtController::class, 'ipnLogs']);
         $r->get('/billing/refund-disputes',  [SuperAdminBillingExtController::class, 'refundDisputes']);
+
+        // v19.2: Produkt-Mapping CRUD (inkl. access_weeks).
+        // Static-Pfad zuerst, danach die {id}-Wildcards.
+        $r->get('/billing/mappings',         [SuperAdminProductMappingController::class, 'index']);
+        $r->post('/billing/mappings',        [SuperAdminProductMappingController::class, 'create']);
+        $r->patch('/billing/mappings/{id}',  [SuperAdminProductMappingController::class, 'update']);
+        $r->delete('/billing/mappings/{id}', [SuperAdminProductMappingController::class, 'destroy']);
 
         $r->get('/upsells',   [SuperAdminUpsellController::class, 'index']);
         $r->patch('/upsells', [SuperAdminUpsellController::class, 'update']);
