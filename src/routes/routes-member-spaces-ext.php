@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando — Member Spaces Ext Routes v1.5
+ * glulando — Member Spaces Ext Routes v1.6
+ * v1.6 27.07.2026: + /feed-unread, /feed-read, /feed-sorted (FeedReadsController).
+ *   Bewusst eigene Top-Level-Pfade (kein /spaces/...), damit keine Kollision mit
+ *   der Wildcard /spaces/{id} aus routes-member.php entstehen kann.
  * v1.5 25.07.2026: + /recipes/log (GET/POST) und /recipes/prefs (GET/POST) —
  *   Mahlzeiten-Log und persoenliche Ernaehrungs-Praeferenzen.
  * v1.4 25.07.2026: + POST /recipes/match (RecipeExtraController) — Kuehlschrank-
@@ -27,6 +30,7 @@ use Glulando\Controllers\SpacesController;
 use Glulando\Controllers\SpaceCheckoutController;
 use Glulando\Controllers\MealPlanController;
 use Glulando\Controllers\RecipeExtraController;
+use Glulando\Controllers\FeedReadsController;
 use Glulando\Middleware\AuthMiddleware;
 
 return function ($router) {
@@ -52,5 +56,10 @@ return function ($router) {
         $r->post('/recipes/log', [RecipeExtraController::class, 'logToggle']);
         $r->get('/recipes/prefs', [RecipeExtraController::class, 'prefsGet']);
         $r->post('/recipes/prefs', [RecipeExtraController::class, 'prefsSave']);
+
+        // v1.6: Ungelesen-Zaehler + Feed-Sortierung
+        $r->get('/feed-unread', [FeedReadsController::class, 'unread']);
+        $r->post('/feed-read', [FeedReadsController::class, 'markRead']);
+        $r->get('/feed-sorted', [FeedReadsController::class, 'sorted']);
     }, [new AuthMiddleware()]);
 };
