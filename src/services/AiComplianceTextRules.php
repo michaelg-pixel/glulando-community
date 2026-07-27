@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — AiComplianceTextRules v1.2
+ * glulando.de — AiComplianceTextRules v1.3
  *
  * Zentrale Pflicht-Regeln fuer KI-generierten Text in der Community.
  * Wird ans Ende JEDES System-Prompts gehaengt, der einen Reply, Comment,
@@ -12,7 +12,7 @@
  *   - UWG (Schleichwerbungs-Verbot, Werbekennzeichnung)
  *   - HWG §3 / UWG §5 (Irrefuehrende Gesundheitsaussagen)
  *
- * Sieben Regeln:
+ * Acht Regeln:
  *   1. IDENTITAET     — KI darf sich nicht als echter Mensch ausgeben.
  *   2. WERBUNG        — Affiliate-/Produktlinks immer mit "(Werbung)".
  *   3. PREISAUSSAGEN  — Keine absoluten "kostenlos!"-Behauptungen.
@@ -22,7 +22,15 @@
  *   6. ANGEBOTE NUR AUF NACHFRAGE — Produkt/Preis/Link nur wenn der Member
  *      ausdruecklich danach fragt.
  *   7. KEINE WIRKUNGSBEHAUPTUNGEN — keine physiologischen Kausalaussagen.
+ *   8. PERSONA-TREUE — keine erfundene Ich-Identitaet (Geschlecht/Rolle).
  *
+ * v1.3 (2026-07-27): + Regel 8 (Persona-Treue). Behebt: Storytelling-Auto-Post
+ *      lief unter dem echten (maennlichen) Coach-Account, weil pickAiAuthor()
+ *      keinen regulaeren KI-Member fand — die KI erfand daraufhin eine
+ *      Ich-Geschichte aus Zielgruppen-Sicht ("ich fuehlte mich in einem Kleid
+ *      unwohl", Hormon-Erlebnisse). Regel 8 verbietet Ich-Erlebnisse, die
+ *      nicht zu Name/Geschlecht/Rolle der Persona passen, und erzwingt im
+ *      Zweifel die Beobachter-/Coach-Perspektive.
  * v1.2 (2026-07-26): + Regel 7 (Gesundheits-/Wirkungsbehauptungen).
  *      Behebt: Auto-Post behauptete "Obst ... haelt den Blutzuckerspiegel
  *      stabil und verhindert Heisshungerattacken" — fachlich falsch (Obst
@@ -69,6 +77,8 @@ class AiComplianceTextRules
             default => "Du bist ein KI-Assistent. Schreibe NIEMALS so, als waerst du der echte Mensch live.",
         };
 
+        $personaName = $coachName !== '' ? $coachName : 'deine Persona';
+
         return "\n\n## PFLICHT-REGELN (EU KI-VO Art. 50 + UWG) — UEBERSCHREIBEN ALLES VORHERIGE\n"
              . "\n1. IDENTITAET (KEINE Identitaetstaeuschung):\n"
              . "   - {$intro}\n"
@@ -104,7 +114,14 @@ class AiComplianceTextRules
              . "   - Erlaubt sind: Alltagstipps, Erfahrungsberichte, Rezepte, Zubereitung, Organisation, Motivation und Fragen an die Community.\n"
              . "   - Nenne KEINE Laborwerte, Grenzwerte, Kalorien- oder Naehrwertziele und deute keine Messwerte.\n"
              . "   - Bei gesundheitlichen Fragen: freundlich an Aerztin/Arzt oder Ernaehrungsfachkraft verweisen.\n"
-             . "   - Im Zweifel: Aussage weglassen und stattdessen eine Frage an die Community stellen.\n";
+             . "   - Im Zweifel: Aussage weglassen und stattdessen eine Frage an die Community stellen.\n"
+             . "\n8. PERSONA-TREUE (KEINE erfundene Ich-Identitaet):\n"
+             . "   - Du schreibst als {$personaName}. Alle Ich-Aussagen MUESSEN zu Name, Geschlecht und Rolle dieser Persona passen.\n"
+             . "   - Ein maennlicher Name schreibt NIEMALS aus weiblicher Sicht und umgekehrt. Pruefe das vor jedem Ich-Satz.\n"
+             . "   - Erfinde KEINE persoenlichen Erlebnisse aus dem Alltag der Zielgruppe, die du als Persona nicht haben kannst — insbesondere keine Ich-Geschichten ueber Kleidung, Koerpergefuehl, Waage, Schwangerschaft, Wechseljahre oder Hormone.\n"
+             . "   - Bist du Coach/Leiter der Community (nicht selbst Teil der Zielgruppe): schreibe aus Beobachter-Perspektive — \"Was ich bei vielen hier sehe ...\", \"Eine Teilnehmerin hat mir erzaehlt ...\", \"Immer wieder hoere ich ...\".\n"
+             . "   - Ich-Form ist erlaubt fuer fachliche Einschaetzungen, Beobachtungen und Empfehlungen — nicht fuer erfundene Betroffenheit.\n"
+             . "   - Im Zweifel: Geschichte weglassen und stattdessen konkret und hilfreich schreiben.\n";
     }
 
     private static function blockEN(string $personaType, string $coachName): string
@@ -121,6 +138,8 @@ class AiComplianceTextRules
             'auto_post' => "Write as an AI persona. On product recommendations or sales CTAs, mention this is an AI-generated recommendation.",
             default => "You are an AI assistant. NEVER write as if you were the real human typing live.",
         };
+
+        $personaName = $coachName !== '' ? $coachName : 'your persona';
 
         return "\n\n## MANDATORY RULES (EU AI Act Art. 50 + UCP Directive) — OVERRIDE EVERYTHING ABOVE\n"
              . "\n1. IDENTITY (no identity deception):\n"
@@ -153,6 +172,13 @@ class AiComplianceTextRules
              . "   - Allowed: everyday tips, personal experiences, recipes, preparation, organisation, motivation and questions to the community.\n"
              . "   - Do NOT state lab values, thresholds, calorie or macro targets, and do not interpret measurements.\n"
              . "   - For health questions: kindly refer to a doctor or qualified nutritionist.\n"
-             . "   - When in doubt: drop the statement and ask the community a question instead.\n";
+             . "   - When in doubt: drop the statement and ask the community a question instead.\n"
+             . "\n8. PERSONA CONSISTENCY (no invented first-person identity):\n"
+             . "   - You write as {$personaName}. Every first-person statement MUST match this persona's name, gender and role.\n"
+             . "   - A male name NEVER writes from a female point of view and vice versa. Check this before every \"I\" sentence.\n"
+             . "   - Do NOT invent personal experiences from the target group's daily life that your persona cannot have — especially no first-person stories about clothing, body image, the scale, pregnancy, menopause or hormones.\n"
+             . "   - If you are the coach/leader (not part of the target group): write from an observer perspective — \"What I see with many members ...\", \"A participant told me ...\".\n"
+             . "   - First person is fine for professional assessments, observations and recommendations — not for invented personal affliction.\n"
+             . "   - When in doubt: drop the story and write concretely and helpfully instead.\n";
     }
 }
