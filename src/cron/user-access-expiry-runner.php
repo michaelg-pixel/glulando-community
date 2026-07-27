@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — User Access Expiry Runner v2.0
+ * glulando.de — User Access Expiry Runner v2.1
+ *
+ * v2.1 27.07.2026: + Kurse laufen ab. Enrollments mit gesetztem expires_at
+ *       (nur befristete Produkte, gesetzt vom TransformationAccessService)
+ *       werden auf status='revoked' gestellt. Dauerhaft gekaufte Kurse haben
+ *       expires_at = NULL und bleiben unangetastet.
  *
  * v2.0 27.07.2026: Trennung nach Rolle + Erinnerungen.
  *
@@ -44,8 +49,10 @@ function runUserAccessExpiry(): void
         $down = glAccessExpiryDowngradeMembers($db);
         $susp = glAccessExpirySuspendAdmins($db);
         $sp   = glAccessExpireSpaces($db);
+        $en   = glAccessExpireEnrollments($db);
 
-        error_log("[UserAccessExpiry] Fertig: {$down} Downgrades, {$susp} Admin-Sperren, {$sp} Space-Zugaenge beendet.");
+        error_log("[UserAccessExpiry] Fertig: {$down} Downgrades, {$susp} Admin-Sperren, "
+            . "{$sp} Space-Zugaenge beendet, {$en} Kurs-Zugaenge beendet.");
     } catch (\Throwable $e) {
         error_log('[UserAccessExpiry] Fehler: ' . $e->getMessage());
     }
@@ -256,6 +263,34 @@ function glAccessExpireSpaces(Database $db): int
         return count($rows);
     } catch (\Throwable $e) {
         error_log('[UserAccessExpiry] Space-Ablauf-Fehler: ' . $e->getMessage());
+        return 0;
+    }
+}
+
+/* ═══════════════════════════════════════════════════════════
+   5. Befristete Kurs-Zugaenge beenden (v2.1)
+   Nur Enrollments mit expires_at - dauerhafte Kaeufe haben NULL.
+   ═══════════════════════════════════════════════════════════ */
+function glAccessExpireEnrollments(Database $db): int
+{
+    try {
+        $rows = $db->query(
+            "SELECT id FROM course_enrollments
+             WHERE expires_at IS NOT NULL
+               AND expires_at < NOW()
+               AND status = 'active'
+             LIMIT 1000"
+        );
+        if (empty($rows)) return 0;
+
+        $db->execute(
+            "UPDATE course_enrollments
+             SET status = 'revoked'
+             WHERE expires_at IS NOT NULL AND expires_at < NOW() AND status = 'active'"
+        );
+        return count($rows);
+    } catch (\Throwable $e) {
+        error_log('[UserAccessExpiry] Kurs-Ablauf-Fehler: ' . $e->getMessage());
         return 0;
     }
 }
