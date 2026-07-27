@@ -1,6 +1,20 @@
 <?php
 /**
- * glulando.de — GamificationService v1.8
+ * glulando.de — GamificationService v1.9
+ * v1.9 (27.07.2026): LEVEL ENTKOPPELT VOM GUTHABEN.
+ *       Bisher galt: Level = balance = (verdient − ausgegeben). Wer Punkte
+ *       einloeste (Praemie, Kurs, Bundle), verlor dadurch Level und
+ *       Leaderboard-Position — ein Mitglied wurde also fuer das Nutzen des
+ *       Systems bestraft. Das ist unfair und bremst genau das Verhalten, das
+ *       die Gamification erzeugen soll.
+ *       Neu:
+ *         - LEVEL + xp_total + Leaderboard = LIFETIME-Punkte
+ *           (nur type IN 'earn','admin','refund' — 'spend' zaehlt NICHT dagegen)
+ *         - balance (ausgebbares Guthaben) = verdient − ausgegeben (unveraendert)
+ *       getProfile() liefert zusaetzlich 'lifetime_points' und 'points_spent',
+ *       damit das Frontend beides sauber trennen kann. Der Fortschrittsbalken
+ *       rechnet jetzt mit den Lifetime-Punkten -> er faellt beim Einloesen
+ *       nie zurueck. Einmalige Nachberechnung der Bestandsdaten per SQL.
  * v1.8 (23.07.2026): getLevelLadder() ergaenzt. Das Frontend hatte die
  *       Schwellen dupliziert (GL_LEVEL_LADDER in admin-gamification.js) —
  *       zwei Wahrheiten, die bei der naechsten Aenderung auseinanderlaufen.
@@ -13,7 +27,7 @@
  *       beim Level-Up nie auf null zurueck. Mit den alten engen
  *       Schwellen fiel das kaum auf, mit 15k->40k wird es offensichtlich.
  *       Korrekt ist der Fortschritt INNERHALB der Stufe:
- *         (balance - level_min_at) / (next_level_at - level_min_at)
+ *         (punkte - level_min_at) / (next_level_at - level_min_at)
  *       Dafuer liefert das Profil jetzt 'level_min_at' (untere Schwelle)
  *       und den fertig berechneten 'level_progress' (0-100), damit jedes
  *       Frontend dieselbe Zahl nutzt und der Fehler sich nicht wiederholt.
@@ -92,6 +106,42 @@ class GamificationService
             ];
         }
         return $out;
+    }
+
+    /**
+     * v1.9: Verdiente (Lifetime) und ausgegebene Punkte in EINEM Query.
+     * - earned: Grundlage fuer Level, xp_total, Leaderboard (Ausgaben zaehlen NICHT dagegen)
+     * - spent:  Summe aller Einloesungen
+     * - balance = earned - spent (ausgebbares Guthaben)
+     *
+     * @return array{earned:int,spent:int,balance:int}
+     */
+    private function pointTotals(int $webappId, int $userId): array
+    {
+        $row = $this->db->queryOne(
+            "SELECT
+                COALESCE(SUM(CASE WHEN type IN ('earn','admin','refund') THEN points ELSE 0 END), 0) AS earned,
+                COALESCE(SUM(CASE WHEN type = 'spend' THEN points ELSE 0 END), 0) AS spent
+             FROM gamification_points WHERE user_id = ? AND webapp_id = ?",
+            [$userId, $webappId]
+        );
+        $earned = (int)($row->earned ?? 0);
+        $spent  = (int)($row->spent ?? 0);
+        return [
+            'earned'  => $earned,
+            'spent'   => $spent,
+            'balance' => $earned - $spent,
+        ];
+    }
+
+    /** v1.9: Level-Nummer + Name fuer eine Lifetime-Punktzahl. */
+    private function levelFor(int $lifetimePoints): array
+    {
+        $level = 1; $name = 'Einsteiger';
+        foreach (self::LEVELS as $lv => $info) {
+            if ($lifetimePoints >= $info['min']) { $level = $lv; $name = $info['name']; }
+        }
+        return [$level, $name];
     }
 
     /**
@@ -345,72 +395,67 @@ class GamificationService
     }
 
     /**
-     * Level berechnen und aktualisieren
+     * Level berechnen und aktualisieren.
+     * v1.9: Basis sind die LIFETIME-Punkte (verdient), NICHT das Guthaben —
+     * Einloesungen duerfen kein Level kosten. xp_total (auch Leaderboard-Sortierung)
+     * spiegelt damit die Lebensleistung, nicht den Kontostand.
      */
     public function updateLevel(int $webappId, int $userId): void
     {
-        $bal = $this->db->queryOne(
-            "SELECT COALESCE(SUM(CASE WHEN type IN ('earn','admin','refund') THEN points ELSE -points END), 0) as total
-             FROM gamification_points WHERE user_id = ? AND webapp_id = ?",
-            [$userId, $webappId]
-        );
-        $total = (int)$bal->total;
-        $level = 1; $name = 'Einsteiger';
-
-        foreach (self::LEVELS as $lv => $info) {
-            if ($total >= $info['min']) { $level = $lv; $name = $info['name']; }
-        }
+        $t = $this->pointTotals($webappId, $userId);
+        $lifetime = $t['earned'];
+        [$level, $name] = $this->levelFor($lifetime);
 
         $this->db->execute(
             "INSERT INTO user_gamification (user_id, webapp_id, xp_total, level, level_name)
              VALUES (?, ?, ?, ?, ?)
              ON DUPLICATE KEY UPDATE xp_total = ?, level = ?, level_name = ?",
-            [$userId, $webappId, $total, $level, $name, $total, $level, $name]
+            [$userId, $webappId, $lifetime, $level, $name, $lifetime, $level, $name]
         );
     }
 
     /**
      * Member-Profil laden (Balance, Level, Streak)
      *
+     * v1.9: 'balance' = ausgebbares Guthaben (verdient − ausgegeben).
+     *   Level + Fortschritt rechnen mit 'lifetime_points' (nur verdient),
+     *   damit der Balken beim Einloesen NICHT zurueckfaellt.
      * v1.7: level_min_at + level_progress ergaenzt.
      *   Der Fortschritt MUSS innerhalb der Stufe gerechnet werden:
-     *     (balance - level_min_at) / (next_level_at - level_min_at)
-     *   Nicht balance / next_level_at — sonst startet jede neue Stufe
-     *   bereits bei 20-35% statt bei 0%. Der Wert wird hier zentral
-     *   berechnet, damit alle Frontends dieselbe Zahl verwenden.
+     *     (punkte - level_min_at) / (next_level_at - level_min_at)
      *   Bei Max-Level: next_level_at = null, level_progress = 100.
      * v1.6: max_level + is_max_level
      * v1.5: + effective_multiplier (campaign + user-bonus, additiv)
      */
     public function getProfile(int $webappId, int $userId): array
     {
-        $bal = $this->db->queryOne(
-            "SELECT COALESCE(SUM(CASE WHEN type IN ('earn','admin','refund') THEN points ELSE -points END), 0) as total
-             FROM gamification_points WHERE user_id = ? AND webapp_id = ?",
-            [$userId, $webappId]
-        );
+        $t        = $this->pointTotals($webappId, $userId);
+        $lifetime = $t['earned'];
+        $spent    = $t['spent'];
+        $balance  = $t['balance'];
+
         $gam = $this->db->queryOne(
             "SELECT * FROM user_gamification WHERE user_id = ? AND webapp_id = ?",
             [$userId, $webappId]
         );
 
-        $total = (int)$bal->total;
-        $level = $gam ? (int)$gam->level : 1;
-        if (!isset(self::LEVELS[$level])) $level = 1; // Schutz vor Altdaten
+        // v1.9: Level immer aus den Lifetime-Punkten ableiten — auch wenn
+        // user_gamification noch einen alten (guthabenbasierten) Wert haelt.
+        [$level, $levelName] = $this->levelFor($lifetime);
         $maxLevel = max(array_keys(self::LEVELS));
         $isMax = $level >= $maxLevel;
 
         $levelMin = (int)self::LEVELS[$level]['min'];
         $nextMin  = $isMax ? null : (int)self::LEVELS[$level + 1]['min'];
 
-        // Fortschritt INNERHALB der aktuellen Stufe (0-100)
+        // Fortschritt INNERHALB der aktuellen Stufe (0-100), Basis: Lifetime
         $progress = 100;
         $toNext = 0;
         if (!$isMax) {
             $span = max(1, $nextMin - $levelMin);           // Division durch 0 verhindern
-            $done = max(0, $total - $levelMin);
+            $done = max(0, $lifetime - $levelMin);
             $progress = (int)min(100, max(0, round($done / $span * 100)));
-            $toNext = max(0, $nextMin - $total);
+            $toNext = max(0, $nextMin - $lifetime);
         }
 
         // Aktive Kampagne prüfen (für Frontend-Hinweis)
@@ -457,9 +502,11 @@ class GamificationService
         $stacked = ($campaignFactor > 1.0 && $userBonus > 0);
 
         return [
-            'balance'              => $total,
+            'balance'              => $balance,          // ausgebbares Guthaben
+            'lifetime_points'      => $lifetime,         // v1.9: Basis fuer Level
+            'points_spent'         => $spent,            // v1.9
             'level'                => $level,
-            'level_name'           => $gam->level_name ?? self::LEVELS[$level]['name'],
+            'level_name'           => $levelName,
             'level_min_at'         => $levelMin,
             'next_level_at'        => $nextMin,
             'next_level_name'      => $isMax ? null : self::LEVELS[$level + 1]['name'],
