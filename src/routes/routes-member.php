@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando — Member Routes v8.9 (Lite)
+ * glulando — Member Routes v9.0 (Lite)
+ * v9.0 27.07.2026: + POST /chat-rooms/messages/{id}/react + GET /chat-rooms/{id}/reactions —
+ *      Reaktionen auf Gruppen-/DM-Nachrichten (ChatRoomReactionController).
  * v8.9 13.06.2026: + GET /member/welcome-popup + POST /member/welcome-popup/seen —
  *      einmaliges Begruessungs-Video-Popup beim ersten Member-Login
  *      (MemberWelcomePopupController, getrennt vom Admin-Welcome).
@@ -31,6 +33,7 @@ use Glulando\Controllers\ChatRoomController;
 use Glulando\Controllers\ChatRoomMessageController;
 use Glulando\Controllers\ChatRoomInviteController;
 use Glulando\Controllers\ChatRoomFeedController;
+use Glulando\Controllers\ChatRoomReactionController;
 use Glulando\Controllers\PostController;
 use Glulando\Controllers\PostRsvpController;
 use Glulando\Controllers\CommentController;
@@ -158,9 +161,12 @@ return function ($router) {
         $r->get('/chat-rooms/unread-count', [ChatRoomController::class, 'unreadCount']);
         $r->post('/chat-rooms/dm/{id}', [ChatRoomController::class, 'startDm']);
         $r->post('/chat-rooms/join/{id}', [ChatRoomInviteController::class, 'joinViaToken']);
+        // v9.0: Reaktionen — statische Segmente vor Wildcards
+        $r->post('/chat-rooms/messages/{id}/react', [ChatRoomReactionController::class, 'toggle']);
         $r->get('/chat-rooms', [ChatRoomController::class, 'index']);
         $r->post('/chat-rooms', [ChatRoomController::class, 'create']);
         $r->delete('/chat-rooms/{id}/delete-group', [ChatRoomController::class, 'deleteGroup']);
+        $r->get('/chat-rooms/{id}/reactions', [ChatRoomReactionController::class, 'forRoom']);
         $r->get('/chat-rooms/{id}/feed', [ChatRoomFeedController::class, 'feed']);
         $r->post('/chat-rooms/{id}/feed', [ChatRoomFeedController::class, 'createPost']);
         $r->get('/chat-rooms/{id}/messages', [ChatRoomMessageController::class, 'getMessages']);
