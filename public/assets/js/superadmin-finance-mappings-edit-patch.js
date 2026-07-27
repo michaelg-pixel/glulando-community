@@ -1,8 +1,15 @@
 /**
- * glulando - SuperAdmin Plans & Billing: DS24-Mapping Editor v1.0 (27.07.2026)
+ * glulando - SuperAdmin Plans & Billing: DS24-Mapping Editor v1.1 (27.07.2026)
  *
  * Macht den bisher read-only Tab "DS24-Mapping" schreibfaehig.
  * Neu: Feld "Zugangsdauer" (access_weeks) - leer = unbefristet.
+ *
+ * v1.1: Direkter fetch statt API-Wrapper.
+ *   Grund 1: API.post ist im Projekt nirgends belegt (nur get/patch/del).
+ *   Grund 2: Der Wrapper schluckt Server-Fehlermeldungen (bekannt aus
+ *            superadmin-wp-licenses-trial-patch v1.1, "BUG #2"). Ohne den
+ *            direkten fetch waeren Validierungstexte wie "DS24 Produkt-ID
+ *            bereits vergeben" fuer den Nutzer unsichtbar.
  *
  * Endpoints (SuperAdminProductMappingController):
  *   GET/POST    /api/v1/superadmin/billing/mappings
@@ -27,21 +34,45 @@
 
     const LEVEL_LABEL = { free: 'Gratis', member: 'Member', premium: 'Premium' };
     const BILL_LABEL  = { monthly: 'monatlich', yearly: 'jaehrlich', lifetime: 'Lifetime', one_time: 'Einmalzahlung' };
+    const PATH = '/superadmin/billing/mappings';
 
     let cache = { mappings: [], webapps: [] };
     let editId = null;   // null = Formular zu, 0 = neu, >0 = bearbeiten
 
+    /* ════════ Request-Helper (Server-Fehler bleiben sichtbar) ════════ */
+    async function req(method, path, body) {
+        const token = (typeof State !== 'undefined' && State.token) ? State.token : '';
+        const base  = (typeof API !== 'undefined' && API.base) ? API.base : '/api/v1';
+        const headers = { 'Content-Type': 'application/json', 'Accept': 'application/json' };
+        if (token) headers['Authorization'] = 'Bearer ' + token;
+
+        const opt = { method: method, headers: headers, credentials: 'include' };
+        if (body !== undefined) opt.body = JSON.stringify(body);
+
+        const res = await fetch(base + path, opt);
+        let parsed = null;
+        try { parsed = await res.json(); } catch (e) {}
+
+        if (!res.ok) {
+            const msg = (parsed && (parsed.message || parsed.error)) || 'Anfrage fehlgeschlagen';
+            throw new Error(msg);
+        }
+        return (parsed && parsed.data) ? parsed.data : (parsed || {});
+    }
+
     /* ════════ Render ════════ */
     async function render(host) {
+        if (!host) return;
         host.innerHTML = '<div class="skeleton" style="height:280px"></div>';
         let data;
-        try { data = await API.get('/superadmin/billing/mappings'); }
+        try { data = await req('GET', PATH); }
         catch (e) {
-            host.innerHTML = '<div class="empty-state"><div class="icon">&#9888;</div><h3>Mappings nicht ladbar</h3></div>';
+            host.innerHTML = '<div class="empty-state"><div class="icon">&#9888;</div><h3>Mappings nicht ladbar</h3>'
+                + '<p class="text-sm text-muted">' + esc(e.message || '') + '</p></div>';
             return;
         }
-        cache.mappings = (data && data.mappings) || [];
-        cache.webapps  = (data && data.webapps)  || [];
+        cache.mappings = data.mappings || [];
+        cache.webapps  = data.webapps  || [];
         paint(host);
     }
 
@@ -117,12 +148,12 @@
                 if (!confirm('Produkt "' + (row ? row.label : id) + '" wirklich loeschen?\n\nBereits vergebene Zugaenge bleiben bestehen - kuenftige Kaeufe dieser ID werden aber nicht mehr zugeordnet.')) return;
                 b.disabled = true;
                 try {
-                    await API.del('/superadmin/billing/mappings/' + id);
+                    await req('DELETE', PATH + '/' + id);
                     if (window.Toast) Toast.success('Produkt geloescht');
                     editId = null;
-                    await render(document.getElementById('gl-fin-content'));
+                    await render(host);
                 } catch (err) {
-                    if (window.Toast) Toast.error('Loeschen fehlgeschlagen');
+                    if (window.Toast) Toast.error(err.message || 'Loeschen fehlgeschlagen');
                     b.disabled = false;
                 }
             });
@@ -219,14 +250,14 @@
 
         btn.disabled = true; const orig = btn.innerHTML; btn.innerHTML = 'Speichert...';
         try {
-            if (editId > 0) await API.patch('/superadmin/billing/mappings/' + editId, payload);
-            else            await API.post('/superadmin/billing/mappings', payload);
+            if (editId > 0) await req('PATCH', PATH + '/' + editId, payload);
+            else            await req('POST', PATH, payload);
             if (window.Toast) Toast.success('Gespeichert');
             editId = null;
             await render(host);
             return;
         } catch (err) {
-            if (window.Toast) Toast.error(err?.message || 'Speichern fehlgeschlagen');
+            if (window.Toast) Toast.error(err.message || 'Speichern fehlgeschlagen');
         }
         btn.disabled = false; btn.innerHTML = orig;
     }
@@ -238,7 +269,8 @@
         if (!tabsEl || !content) return false;
 
         const btn = tabsEl.querySelector('[data-tab="mappings"]');
-        if (!btn || btn.dataset.glMapPatched === '1') return true;
+        if (!btn) return false;
+        if (btn.dataset.glMapPatched === '1') return true;
 
         /* Klon uebernimmt Optik, verliert aber die Listener der Basisdatei */
         const clone = btn.cloneNode(true);
@@ -284,5 +316,5 @@
         }
     }, 800);
 
-    console.log('[SA Mapping-Editor v1.0] Loaded');
+    console.log('[SA Mapping-Editor v1.1] Loaded');
 })();
