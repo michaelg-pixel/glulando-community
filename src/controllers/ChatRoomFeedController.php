@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — ChatRoomFeedController v1.2
+ * glulando.de — ChatRoomFeedController v1.3
+ * v1.3: media_type 'bunny_video' erlaubt (Video-Link statt Video-Upload,
+ *       analog zum Haupt-Feed). Upload bleibt nur fuer Bilder.
  * v1.2: BUGFIX "Kein Zugang." — Zugang erweitert: Gruppen-Owner (created_by)
  *       und Admin/SuperAdmin duerfen immer lesen+posten, auch ohne Eintrag in
  *       chat_room_members. Behebt 403 beim Posten in selbst erstellter Gruppe.
@@ -123,7 +125,8 @@ class ChatRoomFeedController
         if (mb_strlen($content) > 5000) {
             Response::error('Max 5000 Zeichen.', 422); return;
         }
-        if (!in_array($mediaType, ['image', 'video', 'none'])) $mediaType = 'none';
+        // v1.3: bunny_video = Video-Link (kein Upload)
+        if (!in_array($mediaType, ['image', 'video', 'bunny_video', 'none'])) $mediaType = 'none';
 
         $postId = $this->db->insert(
             "INSERT INTO posts (webapp_id, user_id, chat_room_id, content, media_url, media_type, likes_count, comments_count, is_pinned, created_at)
