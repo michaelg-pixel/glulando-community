@@ -1,19 +1,21 @@
 <?php
 /**
- * glulando — Member Routes v9.1 (Lite)
+ * glulando — Member Routes v9.2 (Lite)
+ * v9.2 27.07.2026: + POST /chat-rooms/posts/{id}/share — Gruppen-Beitrag in den
+ *      Community-Feed teilen (Weg A: Gruppen sind Feed-basiert).
  * v9.1 27.07.2026: + GET /chat-rooms/discover, POST /chat-rooms/{id}/join-public,
  *      POST /chat-rooms/{id}/summary, POST /chat-rooms/from-post/{id},
  *      POST /chat-rooms/messages/{id}/share.
- * v9.0 27.07.2026: + POST /chat-rooms/messages/{id}/react + GET /chat-rooms/messages/reactions.
- * v8.9 13.06.2026: + GET /member/welcome-popup + POST /member/welcome-popup/seen.
- * v8.8 07.06.2026: + GET /referral/ds24-status + POST /referral/ds24-link.
- * v8.7 16.05.2026: + POST /chat-rooms/{id}/pin — Toggle Pin pro Mitglied
+ * v9.0 27.07.2026: + Reaktionen auf Chat-Nachrichten.
+ * v8.9 13.06.2026: + Member-Welcome-Popup.
+ * v8.8 07.06.2026: + DS24-Affiliate-ID des Members.
+ * v8.7 16.05.2026: + POST /chat-rooms/{id}/pin
  * v8.6 16.05.2026: + POST /privacy/delete-cancel
- * v8.5: + PATCH /users/me/password — dedizierte Passwort-Änderung mit Session-Revoke
- * v8.4: + GET /gamification/perks (eigene aktive Perks) + GET /gamification/perks/public
- * v8.3: + POST /posts/{id}/rsvp  + GET /posts/{id}/rsvps (Event-Posts)
- * v8.2: + GET/POST/PATCH/DELETE /me/widgets — User-eigene Widgets
- * v8.1: + GET /community/widgets — Member Widget-Sidebar
+ * v8.5: + PATCH /users/me/password
+ * v8.4: + GET /gamification/perks
+ * v8.3: + POST /posts/{id}/rsvp + GET /posts/{id}/rsvps
+ * v8.2: + /me/widgets
+ * v8.1: + GET /community/widgets
  */
 
 use Glulando\Controllers\AuthController;
@@ -72,7 +74,7 @@ return function ($router) {
         $r->patch('/users/{id}', [UserController::class, 'update']);
         $r->delete('/users/{id}', [UserController::class, 'delete']);
 
-        // === USER WIDGETS (persoenlich, je Webapp) ===
+        // === USER WIDGETS ===
         $r->get('/me/widgets/catalog', [UserWidgetController::class, 'catalog']);
         $r->get('/me/widgets', [UserWidgetController::class, 'list']);
         $r->post('/me/widgets', [UserWidgetController::class, 'create']);
@@ -102,11 +104,11 @@ return function ($router) {
         $r->delete('/dashboard/widgets', [WebAppController::class, 'removeWidget']);
         $r->patch('/dashboard/widgets/reorder', [WebAppController::class, 'reorderWidgets']);
 
-        // === MEMBER WELCOME-POPUP (einmalig, erster Login) ===
+        // === MEMBER WELCOME-POPUP ===
         $r->get('/member/welcome-popup', [MemberWelcomePopupController::class, 'get']);
         $r->post('/member/welcome-popup/seen', [MemberWelcomePopupController::class, 'markSeen']);
 
-        // === COMMUNITY WIDGETS (Admin-weit, rechte Sidebar im Feed) ===
+        // === COMMUNITY WIDGETS ===
         $r->get('/community/widgets', [CommunityWidgetController::class, 'memberList']);
         $r->get('/community/widgets/catalog', [CommunityWidgetController::class, 'catalog']);
 
@@ -155,13 +157,13 @@ return function ($router) {
         $r->delete('/chat/memory', [ChatController::class, 'clearMemory']);
         $r->delete('/chat/memory/{key}', [ChatController::class, 'deleteMemoryKey']);
 
-        // === CHAT-ROOMS ===
-        // Statische Segmente zuerst, danach Wildcards
+        // === CHAT-ROOMS — statische Segmente zuerst, danach Wildcards ===
         $r->get('/chat-rooms/unread-count', [ChatRoomController::class, 'unreadCount']);
         $r->get('/chat-rooms/discover', [ChatRoomInviteController::class, 'discover']);
         $r->get('/chat-rooms/messages/reactions', [ChatRoomReactionController::class, 'forMessages']);
         $r->post('/chat-rooms/messages/{id}/react', [ChatRoomReactionController::class, 'toggle']);
         $r->post('/chat-rooms/messages/{id}/share', [ChatRoomExtrasController::class, 'shareToFeed']);
+        $r->post('/chat-rooms/posts/{id}/share', [ChatRoomExtrasController::class, 'sharePost']);
         $r->post('/chat-rooms/from-post/{id}', [ChatRoomExtrasController::class, 'fromPost']);
         $r->post('/chat-rooms/dm/{id}', [ChatRoomController::class, 'startDm']);
         $r->post('/chat-rooms/join/{id}', [ChatRoomInviteController::class, 'joinViaToken']);
