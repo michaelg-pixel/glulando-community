@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Member Bundle Enroll Controller v1.0
+ * glulando.de — Member Bundle Enroll Controller v1.1
  *
  * Bundle mit Gamification-Punkten freischalten. Ein Punkte-Abzug schaltet
  * ALLE im Bundle enthaltenen Kurse frei (course_enrollments, source='points').
@@ -10,8 +10,10 @@
  *   POST /api/v1/bundles/{slug}/redeem-points   (Einloesen)
  *   POST /api/v1/admin/bundle-points/{id}       (Admin: Kosten setzen)
  *
- * Analog zu MemberCourseEnrollController v1.4 (gleiche Punkte-Logik,
- * gleiche webapp-Aufloesung). Additiv, kein Eingriff in bestehende Dateien.
+ * v1.1: Umlaute direkt als UTF-8 (in Single-Quote-Strings wird \u{} NICHT
+ *       aufgeloest und waere als Text sichtbar).
+ * v1.0: Analog zu MemberCourseEnrollController v1.4 (gleiche Punkte-Logik,
+ *       gleiche webapp-Aufloesung). Additiv, kein Eingriff in bestehende Dateien.
  */
 
 namespace Glulando\Controllers;
@@ -70,12 +72,12 @@ class MemberBundleEnrollController
 
         $cost = (int)($bundle->points_unlock_cost ?? 0);
         if ($cost <= 0) {
-            Response::error('Dieses Bundle ist nicht \u{00FC}ber Punkte freischaltbar.', 422);
+            Response::error('Dieses Bundle ist nicht über Punkte freischaltbar.', 422);
             return;
         }
 
         $courseIds = $this->courseIds($bundle);
-        if (!$courseIds) { Response::error('Bundle enth\u{00E4}lt keine Kurse.', 422); return; }
+        if (!$courseIds) { Response::error('Bundle enthält keine Kurse.', 422); return; }
 
         if ($this->ownedCount($uid, $wid, $courseIds) >= count($courseIds)) {
             Response::error('Du hast bereits alle Kurse dieses Bundles.', 409);
@@ -87,7 +89,7 @@ class MemberBundleEnrollController
         $balance = (int)($profile['balance'] ?? 0);
         if ($balance < $cost) {
             Response::error(
-                "Nicht genug Punkte. Du hast {$balance}, ben\u{00F6}tigt werden {$cost}.",
+                "Nicht genug Punkte. Du hast {$balance}, benötigt werden {$cost}.",
                 402,
                 ['balance' => $balance, 'required' => $cost]
             );
@@ -121,13 +123,13 @@ class MemberBundleEnrollController
             }
         }
 
-        error_log("[BundleEnroll] Punkte-Eintausch: User {$uid} \u{2192} Bundle {$bundle->id} ({$enrolled} Kurse, -{$cost} Pkt)");
+        error_log("[BundleEnroll] Punkte-Eintausch: User {$uid} -> Bundle {$bundle->id} ({$enrolled} Kurse, -{$cost} Pkt)");
 
         Response::success([
-            'enrolled'        => true,
-            'courses_unlocked'=> $enrolled,
-            'points_spent'    => $cost,
-            'remaining'       => $balance - $cost,
+            'enrolled'         => true,
+            'courses_unlocked' => $enrolled,
+            'points_spent'     => $cost,
+            'remaining'        => $balance - $cost,
         ], "{$enrolled} Kurse freigeschaltet");
     }
 
@@ -142,7 +144,7 @@ class MemberBundleEnrollController
         $id = (int)($params['id'] ?? 0);
         if ($id <= 0) { Response::error('ID fehlt', 400); return; }
 
-        $body = json_decode(file_get_contents('php://input'), true) ?: [];
+        $body = json_decode((string)file_get_contents('php://input'), true) ?: [];
         $cost = max(0, (int)($body['points_unlock_cost'] ?? 0));
 
         $wid = (int)($GLOBALS['webapp_id'] ?? 0);
