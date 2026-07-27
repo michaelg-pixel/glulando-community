@@ -1,5 +1,11 @@
 /**
- * glulando — Chat Rooms Invite Patch v1.1
+ * glulando — Chat Rooms Invite Patch v1.2
+ * v1.2 27.07.2026: Einlade-Link wird beim Oeffnen der Gruppen-Info AUTOMATISCH
+ *      geladen und dauerhaft angezeigt (Owner + Admin) — kein "erstellen"-Klick
+ *      mehr noetig. + "Teilen"-Button (Web Share API, Fallback = Kopieren),
+ *      damit der Ersteller Leute von ausserhalb einladen kann.
+ *      Backend liefert bei jedem Aufruf denselben Token (oder legt einmalig
+ *      einen an) -> Link ist stabil.
  * v1.1: showGroupInfo — Owner sieht "Gruppe loeschen" statt "Verlassen"
  * v1.0: Einlade-Link generieren, kopieren, widerrufen + Join-Route
  */
@@ -31,17 +37,18 @@ Router.add('/messages/join/:id', async function(params, el){
     }
 }, { auth: true });
 
-// ── showGroupInfo Override — v1.1: Owner-Check + Gruppe loeschen ──
+// ── showGroupInfo Override ──
 window.showGroupInfo = function(room){
     if(!room || !room.members) return;
     document.getElementById('cr-info-modal')?.remove();
 
-    // Owner-Check
     var myId = State.user && State.user.id;
     var myMembership = room.members.find(function(m){
         return String(m.id) === String(myId);
     });
-    var isOwner = (myMembership && myMembership.role === 'owner');
+    var myRole  = myMembership && myMembership.role;
+    var isOwner = (myRole === 'owner');
+    var canInvite = (myRole === 'owner' || myRole === 'admin');
 
     var memberHtml = (room.members || []).map(function(m){
         return '<div class="flex items-center gap-2 mb-2">'
@@ -51,15 +58,17 @@ window.showGroupInfo = function(room){
             + '</div>';
     }).join('');
 
-    // Invite-Sektion nur fuer Owner anzeigen
-    var inviteSection = isOwner
+    // v1.2: Sektion immer sichtbar, Inhalt wird sofort nachgeladen
+    var inviteSection = canInvite
         ? '<div id="cr-invite-section" class="mb-3" style="padding:12px;background:var(--bg-hover,rgba(255,255,255,.05));border-radius:10px;">'
-          + '<div class="flex justify-between items-center mb-2"><span class="font-semibold text-sm">Einlade-Link</span></div>'
-          + '<div id="cr-invite-content"><button class="btn btn-primary btn-sm" id="cr-gen-invite" style="width:100%">Einlade-Link erstellen</button></div>'
+          + '<div class="flex justify-between items-center mb-2">'
+          + '<span class="font-semibold text-sm">\uD83D\uDD17 Einlade-Link</span>'
+          + '<span class="text-sm text-muted" style="font-size:11px;">jederzeit teilbar</span>'
+          + '</div>'
+          + '<div id="cr-invite-content"><div class="skeleton" style="height:34px;border-radius:8px"></div></div>'
           + '</div>'
         : '';
 
-    // Footer-Buttons: Owner loescht, andere verlassen
     var footerBtn = isOwner
         ? '<button class="btn btn-danger btn-sm" id="cr-delete-btn">&#128465; Gruppe l&ouml;schen</button>'
         : '<button class="btn btn-secondary btn-sm" id="cr-leave-btn">Verlassen</button>';
@@ -82,28 +91,10 @@ window.showGroupInfo = function(room){
         + '</div>';
     document.body.appendChild(overlay);
 
-    // Einlade-Link generieren (nur Owner)
-    document.getElementById('cr-gen-invite')?.addEventListener('click', async function(){
-        var btn = this;
-        btn.disabled = true;
-        btn.textContent = 'Wird generiert...';
-        try {
-            var res = await API.post('/chat-rooms/' + room.id + '/invite-link');
-            if(res && res.link){
-                showInviteLink(res.link, room.id);
-            } else {
-                Toast.error('Fehler beim Erstellen');
-                btn.disabled = false;
-                btn.textContent = 'Einlade-Link erstellen';
-            }
-        } catch(e){
-            Toast.error('Keine Berechtigung');
-            btn.disabled = false;
-            btn.textContent = 'Einlade-Link erstellen';
-        }
-    });
+    // v1.2: Link sofort holen (Backend gibt bestehenden Token zurueck)
+    if(canInvite) loadInviteLink(room);
 
-    // Owner: Gruppe loeschen via dediziertem Endpoint
+    // Owner: Gruppe loeschen
     document.getElementById('cr-delete-btn')?.addEventListener('click', async function(){
         var roomName = room.name || 'Gruppe';
         if(!confirm('Gruppe "' + roomName + '" wirklich f\u00fcr alle Mitglieder l\u00f6schen?\n\nDies kann nicht r\u00fcckg\u00e4ngig gemacht werden.')) return;
@@ -159,24 +150,86 @@ window.showGroupInfo = function(room){
     });
 };
 
-function showInviteLink(link, roomId){
+/* ── v1.2: Link automatisch laden ── */
+async function loadInviteLink(room){
     var el = document.getElementById('cr-invite-content');
     if(!el) return;
-    el.innerHTML = '<div class="flex gap-2 items-center mb-2">'
-        + '<input class="form-input" id="cr-invite-url" value="' + H.esc(link) + '" readonly style="font-size:12px;padding:6px 10px;flex:1;min-width:0;">'
-        + '<button class="btn btn-primary btn-sm" id="cr-copy-invite" style="flex-shrink:0;white-space:nowrap">Kopieren</button>'
-        + '</div>'
-        + '<button class="btn btn-ghost btn-sm text-danger" id="cr-revoke-invite" style="font-size:11px;padding:4px 8px">Link deaktivieren</button>';
+    try {
+        var res = await API.post('/chat-rooms/' + room.id + '/invite-link');
+        if(res && res.link){
+            showInviteLink(res.link, room.id, room.name || 'Gruppe');
+        } else {
+            el.innerHTML = '<button class="btn btn-primary btn-sm" id="cr-gen-invite" style="width:100%">Einlade-Link erstellen</button>';
+            bindGenerate(room);
+        }
+    } catch(e){
+        el.innerHTML = '<p class="text-sm text-muted" style="margin:0">Link konnte nicht geladen werden.</p>';
+    }
+}
 
-    document.getElementById('cr-copy-invite')?.addEventListener('click', function(){
+function bindGenerate(room){
+    document.getElementById('cr-gen-invite')?.addEventListener('click', async function(){
+        var btn = this;
+        btn.disabled = true;
+        btn.textContent = 'Wird generiert...';
+        try {
+            var res = await API.post('/chat-rooms/' + room.id + '/invite-link');
+            if(res && res.link){
+                showInviteLink(res.link, room.id, room.name || 'Gruppe');
+            } else {
+                Toast.error('Fehler beim Erstellen');
+                btn.disabled = false;
+                btn.textContent = 'Einlade-Link erstellen';
+            }
+        } catch(e){
+            Toast.error('Keine Berechtigung');
+            btn.disabled = false;
+            btn.textContent = 'Einlade-Link erstellen';
+        }
+    });
+}
+
+function showInviteLink(link, roomId, roomName){
+    var el = document.getElementById('cr-invite-content');
+    if(!el) return;
+
+    el.innerHTML = '<input class="form-input" id="cr-invite-url" value="' + H.esc(link) + '" readonly '
+        + 'style="font-size:12px;padding:8px 10px;width:100%;margin-bottom:8px;">'
+        + '<div class="flex gap-2" style="margin-bottom:6px">'
+        + '<button class="btn btn-primary btn-sm" id="cr-copy-invite" style="flex:1">Kopieren</button>'
+        + '<button class="btn btn-secondary btn-sm" id="cr-share-invite" style="flex:1">Teilen</button>'
+        + '</div>'
+        + '<button class="btn btn-ghost btn-sm text-danger" id="cr-revoke-invite" style="font-size:11px;padding:4px 0">Link deaktivieren</button>';
+
+    function copy(){
         var input = document.getElementById('cr-invite-url');
         if(!input) return;
         if(navigator.clipboard){
-            navigator.clipboard.writeText(input.value).then(function(){ Toast.success('Link kopiert!'); });
+            navigator.clipboard.writeText(input.value).then(function(){ Toast.success('Link kopiert!'); })
+                .catch(function(){ fallbackCopy(input); });
         } else {
-            input.select();
-            document.execCommand('copy');
-            Toast.success('Link kopiert!');
+            fallbackCopy(input);
+        }
+    }
+
+    function fallbackCopy(input){
+        input.removeAttribute('readonly');
+        input.select();
+        input.setSelectionRange(0, 99999);
+        try { document.execCommand('copy'); Toast.success('Link kopiert!'); } catch(e){}
+        input.setAttribute('readonly', 'readonly');
+    }
+
+    document.getElementById('cr-copy-invite')?.addEventListener('click', copy);
+
+    document.getElementById('cr-share-invite')?.addEventListener('click', function(){
+        var text = 'Komm in die Gruppe "' + (roomName || 'Gruppe') + '":';
+        if(navigator.share){
+            navigator.share({ title: roomName || 'Gruppen-Einladung', text: text, url: link })
+                .catch(function(){ /* Abbruch durch User */ });
+        } else {
+            copy();
+            Toast.info('Link kopiert \u2014 jetzt einf\u00fcgen und versenden');
         }
     });
 
@@ -184,12 +237,11 @@ function showInviteLink(link, roomId){
         if(!confirm('Link wirklich deaktivieren? Bestehende Links funktionieren dann nicht mehr.')) return;
         await API.post('/chat-rooms/' + roomId + '/revoke-invite');
         Toast.info('Link deaktiviert');
-        el.innerHTML = '<button class="btn btn-primary btn-sm" id="cr-gen-invite" style="width:100%">Neuen Einlade-Link erstellen</button>';
-        document.getElementById('cr-gen-invite')?.addEventListener('click', async function(){
-            this.disabled = true;
-            var res = await API.post('/chat-rooms/' + roomId + '/invite-link');
-            if(res && res.link) showInviteLink(res.link, roomId);
-        });
+        var box = document.getElementById('cr-invite-content');
+        if(box){
+            box.innerHTML = '<button class="btn btn-primary btn-sm" id="cr-gen-invite" style="width:100%">Neuen Einlade-Link erstellen</button>';
+            bindGenerate({ id: roomId, name: roomName });
+        }
     });
 }
 
