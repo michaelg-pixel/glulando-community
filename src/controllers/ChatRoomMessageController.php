@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando — ChatRoom Message Controller v1.1
+ * glulando — ChatRoom Message Controller v1.2
+ * v1.2: + @Mention-Push (ChatRoomMentionService), + KI-Coach auf @coach
+ *       (ChatRoomCoachService), + Rate-Limit gegen Spam, is_ai im Payload.
  * v1.1: + Sales-Chat-Responder Hook (KI antwortet auf Member-Nachrichten in Sales-Rooms)
  * v1.0: Nachrichten senden, laden, bearbeiten, loeschen + Member-Verwaltung
  */
@@ -16,6 +18,9 @@ class ChatRoomMessageController
     private const MSG_LIMIT = 40;
     private const MAX_MSG = 2000;
     private const EDIT_WINDOW = 900;
+
+    /** v1.2: Spam-Schutz — max. N Nachrichten pro Minute je User */
+    private const RATE_PER_MIN = 25;
 
     public function __construct()
     {
@@ -82,6 +87,17 @@ class ChatRoomMessageController
         if (!$this->isMember($roomId, $u->sub)) {
             Response::error('Kein Zugriff.', 403); return;
         }
+
+        // v1.2: Rate-Limit
+        $recent = $this->db->queryOne(
+            "SELECT COUNT(*) c FROM chat_room_messages
+             WHERE sender_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 1 MINUTE)",
+            [$u->sub]
+        );
+        if ((int) ($recent->c ?? 0) >= self::RATE_PER_MIN) {
+            Response::error('Zu viele Nachrichten. Bitte kurz warten.', 429); return;
+        }
+
         $in = $this->input();
         $content = trim($in['content'] ?? '');
         $type = $in['message_type'] ?? 'text';
@@ -106,14 +122,29 @@ class ChatRoomMessageController
 
         Response::success(['message' => $this->fmt($msg, $u->sub)], '', 201);
 
-        // v1.1: Sales-Chat-Responder — KI antwortet nach Response (non-blocking fuer Member)
+        // ── Nachgelagert, nicht blockierend fuer den Absender ──
         if ($type === 'text' && !empty($content)) {
             if (function_exists('fastcgi_finish_request')) fastcgi_finish_request();
+
+            // v1.1: Sales-Chat-Responder
             try {
-                $responder = new \Glulando\Services\SalesChatResponder();
-                $responder->handleMessage($roomId, (int)$u->sub, $content);
+                (new \Glulando\Services\SalesChatResponder())->handleMessage($roomId, (int) $u->sub, $content);
             } catch (\Throwable $e) {
-                error_log("SalesChatResponder Hook: " . $e->getMessage());
+                error_log('SalesChatResponder Hook: ' . $e->getMessage());
+            }
+
+            // v1.2: Push nur bei @Erwaehnung
+            try {
+                (new \Glulando\Services\ChatRoomMentionService())->handle($roomId, (int) $u->sub, $content);
+            } catch (\Throwable $e) {
+                error_log('ChatRoomMention Hook: ' . $e->getMessage());
+            }
+
+            // v1.2: KI-Coach nur bei direkter Ansprache (@coach)
+            try {
+                (new \Glulando\Services\ChatRoomCoachService())->handle($roomId, (int) $u->sub, $content, (int) $msgId);
+            } catch (\Throwable $e) {
+                error_log('ChatRoomCoach Hook: ' . $e->getMessage());
             }
         }
     }
@@ -245,6 +276,7 @@ class ChatRoomMessageController
             'id' => $m->id, 'content' => $m->content, 'message_type' => $m->message_type,
             'media_url' => $m->media_url ?? null, 'reply_to_id' => $m->reply_to_id ?? null,
             'is_mine' => ((int) $m->sender_id) === $myId, 'is_edited' => (bool) ($m->is_edited ?? false),
+            'is_ai' => (bool) ($m->is_ai ?? false),
             'sender' => [
                 'id' => $m->sender_id,
                 'name' => $m->sender_first ?? $m->sender_name ?? '',
