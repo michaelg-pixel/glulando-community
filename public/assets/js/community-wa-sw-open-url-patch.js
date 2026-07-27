@@ -1,5 +1,5 @@
 /**
- * community-wa-sw-open-url-patch.js v1.0 (2026-07-23)
+ * community-wa-sw-open-url-patch.js v1.1 (2026-07-27)
  *
  * PROBLEM: Push-Klick "tut nichts", wenn die Community bereits in einem Tab
  * offen ist. Der Service Worker rief client.navigate('/dashboard?openPost=NN')
@@ -11,6 +11,15 @@
  * LOESUNG: sw.js v2.7 sendet zusaetzlich postMessage({type:'gl-open-url'}).
  * Dieser Patch empfaengt sie, setzt den Query-Param in die URL und triggert
  * die vorhandenen Deep-Link-Handler manuell erneut — ohne Full-Reload.
+ *
+ * v1.1 (27.07.2026): FIX — der Patch feuerte auch, wenn der offene Tab auf
+ *   einem ANDEREN Pfad stand (z.B. Admin auf /admin/home). Dann schrieb
+ *   setParam() '?openPost=NN' in die Admin-URL, und der nachgeladene Handler
+ *   stieg wegen seines eigenen Guards (pathname !== '/dashboard') sofort
+ *   wieder aus — Ergebnis: verschmutzte URL, kein geoeffneter Post.
+ *   Jetzt greift der Patch nur noch, wenn der Tab BEREITS auf /dashboard
+ *   steht. In allen anderen Faellen erledigt client.navigate() im Service
+ *   Worker die echte Navigation (dort feuert 'load' regulaer).
  *
  * Fail-silent: wirft nie, blockiert nichts.
  */
@@ -62,10 +71,16 @@
         var t = parseTarget(href);
         if (!t) return;
 
-        // Anderer Pfad als /dashboard -> normale Navigation dem Browser
+        // Anderer Ziel-Pfad als /dashboard -> normale Navigation dem Browser
         // ueberlassen (sw.js navigate() erledigt das dort korrekt).
         if (t.path !== '/dashboard') return;
         if (!t.post && !t.space) return;
+
+        // v1.1: Nur eingreifen, wenn dieser Tab SCHON auf /dashboard steht.
+        // Sonst wuerde der Param in einer fremden URL landen und der
+        // nachgeladene Handler sofort aussteigen. client.navigate() im SW
+        // uebernimmt diesen Fall zuverlaessig (echter Pfadwechsel -> 'load').
+        if (location.pathname !== '/dashboard') return;
 
         // Doppel-Trigger vermeiden (navigate + postMessage koennen beide feuern)
         var now = Date.now();
