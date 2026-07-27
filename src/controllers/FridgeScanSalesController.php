@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — FridgeScanSalesController v1.1 (23.07.2026)
+ * glulando.de — FridgeScanSalesController v1.2 (27.07.2026)
  *
  * Kauf-Logik fuer den Kuehlschrank-Check: 3 Scans gesamt gratis, danach
  * eigenes DS24-Produkt = Lifetime mit 1 Scan/Tag. Getrennt vom
@@ -11,6 +11,15 @@
  *   static activateFromIpn($data)      -> bool  (Dispatch aus Space- ODER
  *                                                MemberDigistoreController)
  *   static refundFromIpn($data)        -> void
+ *
+ * v1.2 27.07.2026: hasPurchased() erkennt zusaetzlich einen laufenden
+ *   Programm-Zugang (users.paid_access_until in der Zukunft + Stufe
+ *   member/premium). Teilnehmerinnen der 12-/24-Wochen-Programme haben die
+ *   App damit ohne Einzelkauf frei, solange ihr Zugang laeuft — und
+ *   verlieren sie automatisch, sobald er ablaeuft. Ein separater Einzelkauf
+ *   bleibt davon unberuehrt und gilt weiterhin dauerhaft.
+ *   Nebeneffekt (gewollt): checkout() antwortet Programm-Teilnehmerinnen mit
+ *   409 "Du hast bereits Zugang" — sie sollen nichts doppelt kaufen.
  *
  * v1.1 FIXES (Live-Test 23.07.2026 mit 100%-Gutschein):
  *   1) webapp_id blieb im Email-Fallback auf 0 stehen, waehrend
@@ -62,16 +71,35 @@ class FridgeScanSalesController
         return $configured !== '' && $productId !== '' && $productId === $configured;
     }
 
-    /** Hat der Member Lifetime-Zugang gekauft? */
+    /**
+     * Hat der Member Zugang?
+     * a) Einzelkauf (Lifetime) ODER
+     * b) v1.2: laufender Programm-Zugang (paid_access_until in der Zukunft).
+     */
     public static function hasPurchased(int $userId, int $wid): bool
     {
         if ($userId <= 0) return false;
-        $row = Database::getInstance()->queryOne(
+        $db = Database::getInstance();
+
+        $row = $db->queryOne(
             "SELECT id FROM fridge_scan_purchases
              WHERE user_id = ? AND webapp_id = ? AND status = 'active' LIMIT 1",
             [$userId, $wid]
         );
-        return (bool)$row;
+        if ($row) return true;
+
+        // v1.2: Programm-Zugang. Laeuft er ab, faellt die Kundin automatisch
+        // auf die Gratis-Regel zurueck — ohne weiteren Eingriff.
+        $prog = $db->queryOne(
+            "SELECT id FROM users
+             WHERE id = ?
+               AND paid_access_until IS NOT NULL
+               AND paid_access_until > NOW()
+               AND access_level IN ('member','premium')
+             LIMIT 1",
+            [$userId]
+        );
+        return (bool)$prog;
     }
 
     /** POST /api/v1/fridge-scan/checkout — DS24-URL (Pattern aus ToolSalesController). */
