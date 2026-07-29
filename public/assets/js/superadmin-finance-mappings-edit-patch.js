@@ -1,18 +1,21 @@
 /**
- * glulando - SuperAdmin Plans & Billing: DS24-Mapping Editor v1.2 (27.07.2026)
+ * glulando - SuperAdmin Plans & Billing: DS24-Mapping Editor v1.3 (27.07.2026)
  *
  * Macht den bisher read-only Tab "DS24-Mapping" schreibfähig.
- * Neu: Feld "Zugangsdauer" (access_weeks) - leer = unbefristet.
+ * Felder: Zugangsstufe, Zugangsdauer (Wochen), Abrechnung, Community,
+ *         Spaces (Mehrfachauswahl), Aktiv.
  *
- * v1.2: Echte Umlaute in allen sichtbaren Texten. Die ae/ue/oe-Schreibweise
- *       ist eine PHP-Regel dieses Projekts (braced \u{XXXX} nur in
- *       Double-Quotes) - in JS-Dateien gibt es das Problem nicht.
- * v1.1: Direkter fetch statt API-Wrapper.
- *   Grund 1: API.post ist im Projekt nirgends belegt (nur get/patch/del).
- *   Grund 2: Der Wrapper schluckt Server-Fehlermeldungen (bekannt aus
- *            superadmin-wp-licenses-trial-patch v1.1, "BUG #2"). Ohne den
- *            direkten fetch wären Validierungstexte wie "DS24 Produkt-ID
- *            bereits vergeben" für den Nutzer unsichtbar.
+ * v1.3: + Space-Mehrfachauswahl (space_ids). community_spaces.digistore_product_id
+ *       ist ein einzelnes Feld und ordnet einen Space nur EINEM Produkt zu –
+ *       das 12-Wochen- und das 6-Monats-Programm sollen sich aber dieselben
+ *       Räume teilen. Deshalb hängen die Spaces am Mapping.
+ * v1.2: Echte Umlaute in allen sichtbaren Texten.
+ * v1.1: Direkter fetch statt API-Wrapper – der Wrapper verschluckt
+ *       Server-Fehlermeldungen (bekannt aus superadmin-wp-licenses-trial-patch
+ *       v1.1, "BUG #2"). Ohne den direkten fetch wären Validierungstexte wie
+ *       "DS24 Produkt-ID bereits vergeben" für den Nutzer unsichtbar.
+ *       (Korrektur zu v1.1: API.post existiert sehr wohl – die Begründung
+ *       damals war halb falsch, der Grund oben trägt aber weiterhin.)
  *
  * Endpoints (SuperAdminProductMappingController):
  *   GET/POST    /api/v1/superadmin/billing/mappings
@@ -37,10 +40,12 @@
 
     const LEVEL_LABEL = { free: 'Gratis', member: 'Member', premium: 'Premium' };
     const BILL_LABEL  = { monthly: 'monatlich', yearly: 'jährlich', lifetime: 'Lifetime', one_time: 'Einmalzahlung' };
+    const TYPE_LABEL  = { feed: 'Feed', event: 'Termine', course: 'Kurse', resources: 'Material', chat: 'Chat' };
     const PATH = '/superadmin/billing/mappings';
 
-    let cache = { mappings: [], webapps: [] };
+    let cache = { mappings: [], webapps: [], spaces: [] };
     let editId = null;   // null = Formular zu, 0 = neu, >0 = bearbeiten
+    let pickedSpaces = [];
 
     /* ════════ Request-Helper (Server-Fehler bleiben sichtbar) ════════ */
     async function req(method, path, body) {
@@ -63,6 +68,14 @@
         return (parsed && parsed.data) ? parsed.data : (parsed || {});
     }
 
+    /** space_ids kommt als JSON-String aus der DB. */
+    function parseSpaceIds(v) {
+        if (!v) return [];
+        if (Array.isArray(v)) return v.map(Number).filter(Boolean);
+        try { const a = JSON.parse(v); return Array.isArray(a) ? a.map(Number).filter(Boolean) : []; }
+        catch (e) { return []; }
+    }
+
     /* ════════ Render ════════ */
     async function render(host) {
         if (!host) return;
@@ -76,6 +89,7 @@
         }
         cache.mappings = data.mappings || [];
         cache.webapps  = data.webapps  || [];
+        cache.spaces   = data.spaces   || [];
         paint(host);
     }
 
@@ -96,7 +110,9 @@
             </div>
         </div>`;
 
-        host.querySelector('#gl-map-new')?.addEventListener('click', () => { editId = 0; paintForm(host); });
+        host.querySelector('#gl-map-new')?.addEventListener('click', () => {
+            editId = 0; pickedSpaces = []; paintForm(host);
+        });
         bindListActions(host);
         if (editId !== null) paintForm(host);
     }
@@ -116,6 +132,9 @@
     function cardHtml(r) {
         const lvl = r.access_level || 'member';
         const lvlBadge = lvl === 'premium' ? 'warning' : (lvl === 'free' ? 'neutral' : 'info');
+        const sids = parseSpaceIds(r.space_ids);
+        const spaceBadge = sids.length
+            ? `<span class="badge badge-info">&#128101; ${sids.length} Space${sids.length === 1 ? '' : 's'}</span>` : '';
         return `
         <div class="card" data-map-card="${r.id}" style="${r.active ? '' : 'opacity:.6;'}">
             <div class="card-body" style="padding:14px;">
@@ -129,8 +148,8 @@
                 <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;">
                     <span class="badge badge-${lvlBadge}">${esc(LEVEL_LABEL[lvl] || lvl)}</span>
                     <span class="badge badge-neutral">${weeksLabel(r.access_weeks)}</span>
+                    ${spaceBadge}
                     <span class="badge badge-neutral">${esc(BILL_LABEL[r.billing_type] || r.billing_type || '-')}</span>
-                    <span class="badge badge-neutral">${esc(r.webapp_name || ('#' + r.webapp_id))}</span>
                 </div>
                 <div style="display:flex;gap:8px;margin-top:12px;">
                     <button class="btn btn-secondary btn-sm gl-map-edit" data-id="${r.id}">Bearbeiten</button>
@@ -142,7 +161,12 @@
 
     function bindListActions(host) {
         host.querySelectorAll('.gl-map-edit').forEach(b => {
-            b.addEventListener('click', () => { editId = parseInt(b.dataset.id, 10); paintForm(host); });
+            b.addEventListener('click', () => {
+                editId = parseInt(b.dataset.id, 10);
+                const r = cache.mappings.find(m => String(m.id) === String(editId)) || {};
+                pickedSpaces = parseSpaceIds(r.space_ids);
+                paintForm(host);
+            });
         });
         host.querySelectorAll('.gl-map-del').forEach(b => {
             b.addEventListener('click', async () => {
@@ -164,6 +188,23 @@
     }
 
     /* ════════ Formular ════════ */
+    function spacePickerHtml(webappId) {
+        const list = cache.spaces.filter(s => String(s.webapp_id) === String(webappId));
+        if (!list.length) {
+            return '<p class="text-sm text-muted" style="margin:0;">Keine aktiven Spaces in dieser Community.</p>';
+        }
+        return `<div style="max-height:210px;overflow-y:auto;border:1px solid var(--border,#e2e8f0);border-radius:8px;padding:8px;">
+            ${list.map(s => `
+            <label style="display:flex;align-items:center;gap:10px;padding:8px 6px;cursor:pointer;border-radius:6px;">
+                <input type="checkbox" class="gl-m-space" value="${s.id}" ${pickedSpaces.includes(Number(s.id)) ? 'checked' : ''}>
+                <span style="flex:1;min-width:0;">
+                    <span class="text-sm">${esc(s.name || ('#' + s.id))}</span>
+                    <span class="badge badge-neutral" style="margin-left:6px;font-size:10px;">${esc(TYPE_LABEL[s.space_type] || s.space_type || '')}</span>
+                </span>
+            </label>`).join('')}
+        </div>`;
+    }
+
     function paintForm(host) {
         const box = host.querySelector('#gl-map-form');
         if (!box) return;
@@ -213,6 +254,15 @@
                         </select></div>
                 </div>
 
+                <div>
+                    <label class="text-sm text-muted">Schaltet diese Spaces frei</label>
+                    <div id="gl-m-spaces">${spacePickerHtml(wid)}</div>
+                    <p class="text-xs text-muted" style="margin:6px 0 0;">
+                        Mehrere Produkte dürfen dieselben Spaces freischalten – so treffen sich
+                        12-Wochen- und 6-Monats-Teilnehmerinnen im selben Raum.
+                    </p>
+                </div>
+
                 <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
                     <input type="checkbox" id="gl-m-active" ${(editId === 0 || r.active) ? 'checked' : ''}>
                     <span class="text-sm">Aktiv (Käufe dieser ID werden zugeordnet)</span>
@@ -230,9 +280,24 @@
             </div>
         </div>`;
 
+        // Community-Wechsel -> Space-Liste neu aufbauen (Auswahl merken)
+        box.querySelector('#gl-m-webapp')?.addEventListener('change', (e) => {
+            collectSpaces(box);
+            const target = box.querySelector('#gl-m-spaces');
+            if (target) target.innerHTML = spacePickerHtml(e.target.value);
+        });
+
         box.querySelector('#gl-m-cancel')?.addEventListener('click', () => { editId = null; paintForm(host); });
         box.querySelector('#gl-m-save')?.addEventListener('click', () => save(host, box));
         box.querySelector('#gl-m-ds')?.focus();
+    }
+
+    function collectSpaces(box) {
+        const checked = Array.from(box.querySelectorAll('.gl-m-space:checked')).map(c => Number(c.value));
+        // Auswahl anderer Communities nicht verlieren
+        const visible = Array.from(box.querySelectorAll('.gl-m-space')).map(c => Number(c.value));
+        pickedSpaces = pickedSpaces.filter(id => !visible.includes(id)).concat(checked);
+        return pickedSpaces;
     }
 
     async function save(host, box) {
@@ -244,6 +309,7 @@
             access_weeks:         (box.querySelector('#gl-m-weeks')?.value || '').trim(),
             billing_type:         box.querySelector('#gl-m-bill')?.value || 'one_time',
             webapp_id:            parseInt(box.querySelector('#gl-m-webapp')?.value || '0', 10),
+            space_ids:            collectSpaces(box),
             active:               box.querySelector('#gl-m-active')?.checked ? 1 : 0,
         };
 
@@ -256,7 +322,7 @@
             if (editId > 0) await req('PATCH', PATH + '/' + editId, payload);
             else            await req('POST', PATH, payload);
             if (window.Toast) Toast.success('Gespeichert');
-            editId = null;
+            editId = null; pickedSpaces = [];
             await render(host);
             return;
         } catch (err) {
@@ -275,7 +341,6 @@
         if (!btn) return false;
         if (btn.dataset.glMapPatched === '1') return true;
 
-        /* Klon übernimmt Optik, verliert aber die Listener der Basisdatei */
         const clone = btn.cloneNode(true);
         clone.dataset.glMapPatched = '1';
         btn.replaceWith(clone);
@@ -291,8 +356,6 @@
 
         clone.addEventListener('click', () => { editId = null; setActive('mappings'); render(content); });
 
-        /* War "mappings" der gespeicherte Tab, rendert die Basisdatei zuerst
-           ihre read-only Tabelle -> danach einmal nachziehen. */
         let stored = '';
         try { stored = localStorage.getItem('gl_finance_tab') || ''; } catch (_) {}
         if (stored === 'mappings') {
@@ -304,14 +367,12 @@
         return true;
     }
 
-    /* Gedrosseltes Polling statt Body-Observer */
     let tries = 0;
     const boot = setInterval(() => {
         tries++;
         if (patchTab() || tries > 40) clearInterval(boot);
     }, 250);
 
-    /* SPA-Rückkehr auf die Seite: leichtgewichtiger Guard */
     setInterval(() => {
         if (location.pathname.indexOf('/superadmin/finance') === 0 ||
             location.pathname.indexOf('/superadmin/revenue') === 0) {
@@ -319,5 +380,5 @@
         }
     }, 800);
 
-    console.log('[SA Mapping-Editor v1.2] Loaded');
+    console.log('[SA Mapping-Editor v1.3] Loaded');
 })();
