@@ -1,15 +1,17 @@
 /**
- * admin-riddle-post-btn.js v1.1 (29.07.2026)
- * v1.1 Pre-Deploy-Bugfix:
- *      - esc() escaped jetzt < > & " ' (vorher nur "): Sonderzeichen in Frage/
- *        Hinweis haetten das Modal-Markup zerlegt (Textarea-Inhalt!).
- *      - Ablaufdatum: datetime-local braucht das LOKALE Format; beim erneuten
- *        Oeffnen wurde der ISO-String gesetzt -> Feld war leer. Nutzt _expLocal.
+ * admin-riddle-post-btn.js v1.2 (29.07.2026)
+ * v1.2 BUGFIX SICHTBARKEIT: Der Button trug die Klasse `wce-btn`.
+ *      member-wa-composer-extras.js v3.0 raeumt bei jedem Neuaufbau des
+ *      Composers ALLE `.wce-btn` per removeAll() weg (und laeuft ueber einen
+ *      MutationObserver, also sehr oft) -> der Rätsel-Button verschwand
+ *      sofort wieder bzw. war nie zu sehen. Jetzt eigenstaendige Klasse
+ *      `app-rid-btn` (Styling ist ohnehin vollstaendig eigen) + Diagnose-
+ *      Helfer window.glRiddleDebug().
+ * v1.1 Escaping komplett + Ablaufdatum beim Wiederoeffnen erhalten.
  * v1.0 Admin-only "Rätsel"-Button im Composer + Modal.
  *
  * Merkt sich die Konfiguration vor und haengt sie nach dem Posten via
- * POST /community/riddles/{id}/set an den frisch erstellten Post an
- * (identisches Muster wie admin-poll-post-btn.js v1.5).
+ * POST /community/riddles/{id}/set an den frisch erstellten Post an.
  *
  * Bewusst KEIN MutationObserver auf document.body (CPU-Freeze-Risiko):
  * Injection laeuft ueber ein gedrosseltes setInterval mit Guard.
@@ -32,6 +34,7 @@ if (!document.getElementById('app-riddle-css')) {
         '.app-rid-btn{background:#f3f4f6;border:none;border-radius:8px;padding:6px 12px;cursor:pointer;font-size:13px;display:inline-flex;align-items:center;gap:6px;color:#374151;font-family:inherit;font-weight:500;line-height:1;height:32px;white-space:nowrap}'+
         '.app-rid-btn:hover{background:#e5e7eb}'+
         '.app-rid-btn.active{background:#fef3c7;color:#b45309}'+
+        'body.dark .app-rid-btn{background:#253345;color:#e2e8f0}'+
         '.app-rid-ov{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:99999;display:flex;align-items:flex-end;justify-content:center}'+
         '.app-rid-modal{background:#fff;border-radius:16px 16px 0 0;padding:18px 16px 24px;width:100%;max-width:520px;max-height:90vh;overflow-y:auto;-webkit-overflow-scrolling:touch}'+
         '.app-rid-modal h3{margin:0 0 12px;font-size:16px;color:#111b21;display:flex;justify-content:space-between;align-items:center}'+
@@ -45,7 +48,6 @@ if (!document.getElementById('app-riddle-css')) {
     document.head.appendChild(s);
 }
 
-/* v1.1: vollstaendiges Escaping (Attribute UND Textarea-Inhalt) */
 function esc(v){
     return (v == null ? '' : String(v)).replace(/[<>&"']/g, function(c){
         return {'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'}[c];
@@ -58,10 +60,11 @@ function defaultExpiry(){
     return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+'T'+p(d.getHours())+':'+p(d.getMinutes());
 }
 
+/* v1.2: KEINE wce-btn-Klasse mehr (wird sonst von wce v3.0 entfernt) */
 function makeBtn(){
     var b = document.createElement('button');
     b.type = 'button';
-    b.className = 'app-rid-btn wce-btn';
+    b.className = 'app-rid-btn';
     b.title = 'Rätsel erstellen';
     b.dataset.appRiddle = '1';
     b.innerHTML = '<span style="font-size:15px;line-height:1">🧩</span><span>Rätsel</span>';
@@ -171,6 +174,8 @@ function attach(postId, riddle){
 })();
 
 function findAnchor(){
+    var poll = document.querySelector('button[data-app-poll]');
+    if (poll && poll.offsetParent) return poll;
     var wce = document.querySelector('.wce-btn[data-wce-pos="left"]');
     if (wce && wce.offsetParent) return wce;
     var ids = ['wfc-counter-btn', 'wfc-cd-btn', 'wfc-cta-btn'];
@@ -178,8 +183,7 @@ function findAnchor(){
         var el = document.getElementById(ids[i]);
         if (el && el.offsetParent) return el;
     }
-    var poll = document.querySelector('button[data-app-poll]');
-    return (poll && poll.offsetParent) ? poll : null;
+    return null;
 }
 
 function tryInject(){
@@ -196,12 +200,25 @@ function tryInject(){
 
 setTimeout(tryInject, 700);
 setTimeout(tryInject, 2000);
-setInterval(tryInject, 1500);
+setInterval(tryInject, 1200);
 
 var _lastPath = location.pathname;
 setInterval(function(){
     if (location.pathname !== _lastPath) { _lastPath = location.pathname; if (_pending) clearPending(); }
 }, 800);
 
-console.log('[app-riddle] v1.1 ready');
+/* v1.2: Mobile-Diagnose — in der Adresszeile nicht nutzbar, aber ueber die
+   Konsole/Remote-Debug: window.glRiddleDebug() */
+window.glRiddleDebug = function(){
+    return {
+        version: '1.2',
+        isAdmin: isAdmin(),
+        role: (typeof State !== 'undefined' && State.user && State.user.role) || null,
+        anchorFound: !!findAnchor(),
+        btnInDom: document.querySelectorAll('button[data-app-riddle]').length,
+        pending: !!_pending
+    };
+};
+
+console.log('[app-riddle] v1.2 ready');
 })();
