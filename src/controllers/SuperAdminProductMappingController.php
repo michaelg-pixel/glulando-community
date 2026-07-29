@@ -1,13 +1,20 @@
 <?php
 /**
- * glulando.de - SuperAdmin Produkt-Mapping v1.0 (27.07.2026)
+ * glulando.de - SuperAdmin Produkt-Mapping v1.1 (27.07.2026)
  *
  * Schreibende Verwaltung von digistore_product_mappings.
  * Ergaenzt den read-only SuperAdminBillingExtController (bleibt unveraendert).
  *
- * Neu ggue. read-only: Spalte access_weeks (Zugangsdauer in Wochen).
+ * v1.1: + space_ids (JSON-Liste). Damit koennen mehrere Produkte dieselben
+ *       Spaces freischalten - community_spaces.digistore_product_id ist ein
+ *       einzelnes Feld und kann einen Space nur EINEM Produkt zuordnen.
+ *       Das 12-Wochen- und das 6-Monats-Programm sollen sich aber dieselben
+ *       Raeume teilen. index() liefert dafuer zusaetzlich die Space-Liste.
+ *
+ * Felder:
  *   access_weeks = NULL  -> unbefristet (z.B. Lifetime-Produkte)
- *   access_weeks = 12/24 -> befristeter Zugang, additiv bei Upgrade/Verlaengerung
+ *   access_weeks = 12/24 -> befristet, additiv bei Upgrade/Verlaengerung
+ *   space_ids            -> Spaces, die dieser Kauf freischaltet
  *
  * Routen (routes-superadmin.php, Auth + SuperAdmin):
  *   GET    /api/v1/superadmin/billing/mappings
@@ -29,6 +36,7 @@ class SuperAdminProductMappingController
     private const LEVELS  = ['free', 'member', 'premium'];
     private const BILLING = ['monthly', 'yearly', 'lifetime', 'one_time'];
     private const MAX_WEEKS = 520; // 10 Jahre - Schutz vor Tippfehlern
+    private const MAX_SPACES = 20;
 
     private Database $db;
 
@@ -44,8 +52,8 @@ class SuperAdminProductMappingController
     {
         $rows = $this->db->query(
             "SELECT m.id, m.webapp_id, m.product_id, m.digistore_product_id, m.label,
-                    m.plan, m.billing_type, m.access_level, m.access_weeks, m.active,
-                    m.created_at, w.name AS webapp_name
+                    m.plan, m.billing_type, m.access_level, m.access_weeks, m.space_ids,
+                    m.active, m.created_at, w.name AS webapp_name
              FROM digistore_product_mappings m
              LEFT JOIN webapps w ON w.id = m.webapp_id
              ORDER BY m.active DESC, m.id DESC"
@@ -53,9 +61,17 @@ class SuperAdminProductMappingController
 
         $webapps = $this->db->query("SELECT id, name FROM webapps ORDER BY id ASC");
 
+        $spaces = $this->db->query(
+            "SELECT id, webapp_id, name, space_type, access_type
+             FROM community_spaces
+             WHERE status = 'active'
+             ORDER BY webapp_id ASC, sort_order ASC, id ASC"
+        );
+
         Response::success([
             'mappings' => $rows ?: [],
             'webapps'  => $webapps ?: [],
+            'spaces'   => $spaces ?: [],
             'levels'   => self::LEVELS,
             'billing'  => self::BILLING,
             'count'    => is_array($rows) ? count($rows) : 0,
@@ -73,12 +89,12 @@ class SuperAdminProductMappingController
         $this->db->insert(
             "INSERT INTO digistore_product_mappings
                 (webapp_id, product_id, digistore_product_id, label, plan,
-                 billing_type, access_level, access_weeks, active)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                 billing_type, access_level, access_weeks, space_ids, active)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             [
                 $v['webapp_id'], $v['product_id'], $v['digistore_product_id'],
                 $v['label'], $v['plan'], $v['billing_type'],
-                $v['access_level'], $v['access_weeks'], $v['active'],
+                $v['access_level'], $v['access_weeks'], $v['space_ids'], $v['active'],
             ]
         );
 
@@ -102,12 +118,13 @@ class SuperAdminProductMappingController
         $this->db->execute(
             "UPDATE digistore_product_mappings
              SET webapp_id = ?, product_id = ?, digistore_product_id = ?, label = ?,
-                 plan = ?, billing_type = ?, access_level = ?, access_weeks = ?, active = ?
+                 plan = ?, billing_type = ?, access_level = ?, access_weeks = ?,
+                 space_ids = ?, active = ?
              WHERE id = ?",
             [
                 $v['webapp_id'], $v['product_id'], $v['digistore_product_id'],
                 $v['label'], $v['plan'], $v['billing_type'],
-                $v['access_level'], $v['access_weeks'], $v['active'], $id,
+                $v['access_level'], $v['access_weeks'], $v['space_ids'], $v['active'], $id,
             ]
         );
 
@@ -196,6 +213,25 @@ class SuperAdminProductMappingController
             }
         }
 
+        // space_ids: Liste aktiver Spaces (leer erlaubt)
+        $spaceIds = [];
+        $rawSpaces = $in['space_ids'] ?? [];
+        if (is_string($rawSpaces)) $rawSpaces = json_decode($rawSpaces, true) ?: [];
+        if (is_array($rawSpaces)) {
+            foreach ($rawSpaces as $sid) {
+                $i = (int)$sid;
+                if ($i > 0 && !in_array($i, $spaceIds, true)) $spaceIds[] = $i;
+            }
+        }
+        if (count($spaceIds) > self::MAX_SPACES) {
+            return 'Maximal ' . self::MAX_SPACES . ' Spaces pro Produkt.';
+        }
+        foreach ($spaceIds as $sid) {
+            if (!$this->db->queryOne("SELECT id FROM community_spaces WHERE id = ? AND status = 'active'", [$sid])) {
+                return 'Ein gewaehlter Space existiert nicht oder ist inaktiv.';
+            }
+        }
+
         $plan = trim((string)($in['plan'] ?? ''));
         if ($plan === '') $plan = $level;
         $plan = mb_substr($plan, 0, 50);
@@ -209,6 +245,7 @@ class SuperAdminProductMappingController
             'billing_type'         => $billing,
             'access_level'         => $level,
             'access_weeks'         => $weeks,
+            'space_ids'            => empty($spaceIds) ? null : json_encode(array_values($spaceIds)),
             'active'               => !empty($in['active']) ? 1 : 0,
         ];
     }
