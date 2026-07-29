@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — FakeMemberExpertReplyService v3.19 (LITE Phase 3.5)
+ * glulando.de — FakeMemberExpertReplyService v3.20 (LITE Phase 3.5)
+ * v3.20 (2026-07-29): Regex-Fallback fuers Guide-Routing. Bisher entschied
+ *      ALLEIN der QueryIntentClassifier (AI-Call) ueber platform_meta. Faellt
+ *      der aus oder urteilt er falsch, waere "Wo finde ich meine Kurse?" bei
+ *      einem Fachexperten gelandet. Jetzt: looksPlatformQuestion() ODER
+ *      Classifier -> Guide antwortet. Die Admin-Eskalation (wid=1) bleibt
+ *      bewusst am Classifier haengen, damit sie nicht verrauscht.
  * v3.19 (2026-07-29): KI-COMMUNITY-GUIDE fuer Plattform-/Navigationsfragen.
  *      Problem: "Wo finde ich meine Kurse?" -> intent=platform_meta. Bei wid=1
  *      wurde NUR an den Admin eskaliert (continue) -> Member bekam oeffentlich
@@ -163,8 +169,8 @@ class FakeMemberExpertReplyService
 
     /**
      * v3.19: Guenstiger Vorab-Check (kein AI-Call) ob eine Frage nach Navigation,
-     * Zugang oder Plattform-Bedienung klingt. Steuert NUR das Zeitfenster —
-     * die echte Entscheidung trifft weiterhin der QueryIntentClassifier.
+     * Zugang oder Plattform-Bedienung klingt. Steuert das Zeitfenster und ist
+     * seit v3.20 zusaetzlich Fallback fuers Guide-Routing.
      */
     private static function looksPlatformQuestion(string $text): bool
     {
@@ -241,10 +247,11 @@ class FakeMemberExpertReplyService
             // v3.19: Alters-Gate. Plattform-/Navigationsfragen duerfen ab
             // GUIDE_MIN_AGE_MINUTES beantwortet werden, alles andere erst ab
             // $fullAge (Community-First-Delay). Laeuft VOR dem Post-Lock.
+            $looksPlatform = self::looksPlatformQuestion((string)$q->content);
             $askedAt = strtotime((string)($q->created_at ?? ''));
             if ($askedAt) {
                 $ageMin = (int)floor((time() - $askedAt) / 60);
-                if ($ageMin < $fullAge && !self::looksPlatformQuestion((string)$q->content)) continue;
+                if ($ageMin < $fullAge && !$looksPlatform) continue;
             }
 
             if ($maxPerMemberDay > 0) {
@@ -282,10 +289,11 @@ class FakeMemberExpertReplyService
 
             $isPlatform = (($intent['intent'] ?? '') === 'platform_meta');
 
-            // v3.19: Bei Plattform-/Navigationsfragen antwortet der Community-Guide
-            // (fest, kein Score-Zufall). Existiert keiner -> altes Verhalten.
+            // v3.19/v3.20: Bei Plattform-/Navigationsfragen antwortet der
+            // Community-Guide (fest, kein Score-Zufall). Der Regex-Fallback
+            // greift auch, wenn der Classifier ausfaellt oder danebenliegt.
             $agent = null;
-            if ($isPlatform) {
+            if ($isPlatform || $looksPlatform) {
                 $agent = $this->findGuideAgent($agents, (int)$q->post_id);
             }
 
