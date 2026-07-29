@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando — Public Routes v6.23
+ * glulando — Public Routes v6.24
+ * v6.24 29.07.2026: /api/v1/webapp/login-branding liefert jetzt zusaetzlich
+ *        `description` aus der webapps-Tabelle. Grund: Der Untertitel auf
+ *        /login, /forgot-password und /reset-password war im Frontend
+ *        (auth-pages-redesign-patch.js) hart codiert ("Deine Community fuer
+ *        Lernen, Austausch und Wachstum.") und passte damit nicht zur Nische
+ *        des Tenants. Jetzt pflegbar ueber Admin -> Branding/Community-Text.
+ *        Alle bestehenden Felder bleiben unveraendert.
  * v6.23 23.07.2026: Member-DS24-Webhook laeuft jetzt ueber
  *        MemberDigistoreFridgeBridge statt direkt ueber
  *        MemberDigistoreController. Grund: Kuehlschrank-Check-Kaeufe
@@ -111,17 +118,19 @@ return function ($router) {
     $router->get('/api/v1/auth/verify-status', [EmailVerifyController::class, 'status']);
 
     // v6.17: + paid_community + buy_url fuer Pay-First-Flow Frontend-Redirect
+    // v6.24: + description (Untertitel auf Auth-Seiten, pflegbar im Admin)
     $router->get('/api/v1/webapp/login-branding', function () {
         $wid = $GLOBALS['webapp_id'] ?? null;
         if (!$wid) { \Glulando\Core\Response::success(['name' => 'glulando', 'has_branding' => false]); return; }
         $db = \Glulando\Core\Database::getInstance();
-        $b = $db->queryOne("SELECT name, logo_url, login_bg_url, primary_color, favicon_url FROM webapps WHERE id = ?", [$wid]);
+        $b = $db->queryOne("SELECT name, description, logo_url, login_bg_url, primary_color, favicon_url FROM webapps WHERE id = ?", [$wid]);
         if (!$b) { \Glulando\Core\Response::success(['name' => 'glulando', 'has_branding' => false]); return; }
         $a = $db->queryOne("SELECT member_paid_enabled, member_digistore_product_id, member_price_monthly FROM webapp_access_settings WHERE webapp_id = ?", [$wid]);
         $isPaid = $a && (int)$a->member_paid_enabled === 1 && !empty($a->member_digistore_product_id);
         \Glulando\Core\Response::success([
             'has_branding'   => true,
             'name'           => $b->name ?: 'Community',
+            'description'    => $b->description ?: null,
             'logo_url'       => $b->logo_url,
             'login_bg_url'   => $b->login_bg_url,
             'primary_color'  => $b->primary_color ?: '#1E40AF',
