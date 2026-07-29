@@ -1,36 +1,28 @@
 /**
- * glulando SPA — Werbelink Status-Patch v1.3
+ * glulando SPA — Werbelink Status-Patch v1.4
  *
+ * v1.4: BUGFIX Fremd-Daten. `cached` war modulweit und wurde nie
+ *       invalidiert. Bei einem User-Wechsel ohne harten Reload
+ *       (SPA-Login, Impersonate, Session-Restore) blieb die Antwort des
+ *       vorherigen Users im Speicher — ein frisch registriertes Mitglied
+ *       sah dadurch fremde Zaehler (z.B. "2 Gutgeschrieben / 1 Abgelehnt"),
+ *       obwohl sein eigener Link noch nie benutzt wurde.
+ *       Jetzt: Cache ist an die aktuelle User-ID gebunden (cachedUid).
+ *       Bei Abweichung wird sofort verworfen, neu geladen und alle bereits
+ *       injizierten Boxen entfernt. Zusaetzlich verwirft der Response-
+ *       Handler Antworten, die zwischenzeitlich zu einem alten User
+ *       gehoeren (Race bei schnellem Wechsel).
  * v1.3: BUGFIX KPI-Widerspruch. Die Kachel "Einladungen" las ausschliesslich
  *       stats.total_referrals (= affiliates.total_sales). Dieser Zaehler wird
  *       erst bei status='granted' erhoeht. Ergebnis: oben stand "Einladungen 0",
- *       waehrend darunter 2 Einladungen gelistet waren — fuer den Member sieht
- *       das nach einem Datenfehler aus. Jetzt: Maximum aus total_referrals und
- *       der tatsaechlich gelisteten Anzahl. Zusaetzlich Label-Praezisierung
- *       "Punkte" -> bleibt, aber "Einladungen" zaehlt nun alle eingegangenen.
- *       Keine Aenderung an Datenquelle, Layout oder Modal-Mechanik.
- * v1.2: KEIN Routen-Sprung mehr. "Details ansehen" oeffnet jetzt ein Modal
- *       ueber dem Feed statt Router.navigate('/referral'). Grund: Die
- *       /referral-Seite bricht aus dem Community-Layout aus (eigener Shell,
- *       Sidebar/Feed weg) — der Member landet in einer fremd wirkenden
- *       Ansicht und muss zurueck navigieren. Das Modal zeigt dieselben
- *       Infos im Kontext, mobil-optimiert, ohne Layout-Wechsel.
+ *       waehrend darunter 2 Einladungen gelistet waren. Jetzt: Maximum aus
+ *       total_referrals und der tatsaechlich gelisteten Anzahl.
+ * v1.2: KEIN Routen-Sprung mehr. "Details ansehen" oeffnet ein Modal
+ *       ueber dem Feed statt Router.navigate('/referral').
  * v1.1: Robustheits-Fix — Injektor laeuft unabhaengig vom API-Call, 5x Retry.
  *
- * Zeigt im "Mein Werbelink"-Widget (my_referral) den Status der eigenen
- * Einladungen an. Bisher sah der Member nur den Link — ob eine Einladung
- * ankam, geprueft wird oder abgelehnt wurde, war unsichtbar.
- *
- * Datenquelle: GET /referral/my (existiert bereits).
- * Erwartet: { stats: {...}, recent_rewards: [{status, referred_name,
- *            credits_granted, created_at}] }
- * KEINE neue Backend-Route noetig.
- *
- * Mechanik analog member-referral-ds24-patch.js:
- *   - DOM-Poller (Widget wird staendig per innerHTML neu gerendert)
- *   - Event-Delegation auf document (ueberlebt Re-Renders)
- *   - Karten-Erkennung ueber .cw-cta mit Text "Link kopieren"
- *     (siehe renderMyReferral() in community-widgets-sidebar.js)
+ * Datenquelle: GET /referral/my (bereits vorhanden, serverseitig auf den
+ * eigenen affiliates-Datensatz gescoped). KEINE neue Backend-Route noetig.
  */
 (function () {
     'use strict';
@@ -39,6 +31,7 @@
     var BOX_CLASS = 'gl-ref-status';
     var MODAL_ID = 'gl-ref-modal';
     var cached = null;
+    var cachedUid = null;
     var tries = 0;
     var MAX_TRIES = 5;
 
@@ -46,6 +39,29 @@
         return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
             return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
         });
+    }
+
+    /** v1.4: aktuelle User-ID aus dem SPA-State (leer = unbekannt). */
+    function currentUid() {
+        try {
+            var u = (typeof State !== 'undefined' && State.user) ? State.user : null;
+            if (!u) return '';
+            return String(u.id || u.user_id || u.sub || '');
+        } catch (e) { return ''; }
+    }
+
+    function removeBoxes() {
+        var old = document.querySelectorAll('.' + BOX_CLASS);
+        for (var i = 0; i < old.length; i++) old[i].remove();
+    }
+
+    /** v1.4: Cache verwerfen und UI bereinigen (bei User-Wechsel). */
+    function resetCache(uid) {
+        cached = null;
+        cachedUid = uid;
+        tries = 0;
+        removeBoxes();
+        closeModal();
     }
 
     function injectCSS() {
@@ -109,14 +125,23 @@
     }
 
     function loadData() {
+        var uid = currentUid();
+
+        // v1.4: User gewechselt -> alten Cache sofort verwerfen.
+        if (cachedUid !== uid) resetCache(uid);
+
         if (cached || tries >= MAX_TRIES) return;
         tries++;
+
+        var reqUid = uid;
         Promise.resolve(API.get('/referral/my'))
             .then(function (d) {
+                // v1.4: Antwort verwerfen, wenn inzwischen ein anderer User aktiv ist.
+                if (reqUid !== currentUid()) return;
                 if (d && typeof d === 'object') {
                     cached = d;
-                    var old = document.querySelectorAll('.' + BOX_CLASS);
-                    for (var i = 0; i < old.length; i++) old[i].remove();
+                    cachedUid = reqUid;
+                    removeBoxes();
                 }
             })
             .catch(function () { /* Retry uebernimmt der Poller */ });
@@ -142,7 +167,10 @@
     }
 
     function buildHTML() {
-        if (!cached) {
+        // v1.4: Daten nur verwenden, wenn sie zum aktuellen User gehoeren.
+        var valid = cached && cachedUid === currentUid();
+
+        if (!valid) {
             return hintBox('\u{1F4A1}',
                 'Teile deinen Link \u2014 Punkte gibt es, sobald dein ' +
                 'eingeladenes Mitglied aktiv wird.');
@@ -201,7 +229,8 @@
     }
 
     function modalBody() {
-        if (!cached) {
+        // v1.4: gleiche User-Bindung wie im Widget.
+        if (!cached || cachedUid !== currentUid()) {
             return '<div class="gl-ref-note"><span>\u{1F4A1}</span><span>Deine Daten werden ' +
                 'geladen \u2014 versuch es gleich noch einmal.</span></div>';
         }
@@ -210,8 +239,6 @@
         var c = countByStatus(cached.recent_rewards);
         var pts = parseInt(cached.xp_per_referral || 0, 10);
 
-        // v1.3: total_sales zaehlt nur gutgeschriebene Einladungen. Damit die
-        // KPI nicht der Liste darunter widerspricht, das Maximum verwenden.
         var listed = c.granted + c.pending + c.blocked;
         var invites = Math.max(parseInt(st.total_referrals || 0, 10), listed);
 
@@ -341,7 +368,8 @@
             injectCSS();
             loadData();
             setInterval(function () {
-                if (!cached) loadData();
+                // v1.4: User-Wechsel erkennen -> Cache verwerfen + neu laden.
+                if (!cached || cachedUid !== currentUid()) loadData();
                 injectBoxes();
             }, 800);
         }
