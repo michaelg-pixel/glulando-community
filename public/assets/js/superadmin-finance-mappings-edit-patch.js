@@ -1,10 +1,18 @@
 /**
- * glulando - SuperAdmin Plans & Billing: DS24-Mapping Editor v1.3 (27.07.2026)
+ * glulando - SuperAdmin Plans & Billing: DS24-Mapping Editor v1.4 (29.07.2026)
  *
  * Macht den bisher read-only Tab "DS24-Mapping" schreibfähig.
  * Felder: Zugangsstufe, Zugangsdauer (Wochen), Abrechnung, Community,
  *         Spaces (Mehrfachauswahl), Aktiv.
  *
+ * v1.4: FIX – der Dauer-Guard prüfte auf location.pathname beginnend mit
+ *       '/superadmin/finance'. Das trifft nur auf community.glulando.de zu.
+ *       Auf superadmin.glulando.de ist "superadmin" bereits die Domain, der
+ *       Pfad lautet anders → der Guard lief dort nie an, und das Boot-Polling
+ *       (10 s nach Laden) war beim Tab-Klick längst beendet. Ergebnis: auf dem
+ *       Desktop-SuperAdmin blieb die alte read-only Tabelle stehen.
+ *       Jetzt ohne Pfadprüfung – die Anwesenheit von .gl-fin-tabs ist das
+ *       einzige verlässliche Signal, und patchTab() steigt selbst früh aus.
  * v1.3: + Space-Mehrfachauswahl (space_ids). community_spaces.digistore_product_id
  *       ist ein einzelnes Feld und ordnet einen Space nur EINEM Produkt zu –
  *       das 12-Wochen- und das 6-Monats-Programm sollen sich aber dieselben
@@ -367,18 +375,19 @@
         return true;
     }
 
+    /* Schnelles Polling direkt nach dem Laden */
     let tries = 0;
     const boot = setInterval(() => {
         tries++;
         if (patchTab() || tries > 40) clearInterval(boot);
     }, 250);
 
-    setInterval(() => {
-        if (location.pathname.indexOf('/superadmin/finance') === 0 ||
-            location.pathname.indexOf('/superadmin/revenue') === 0) {
-            patchTab();
-        }
-    }, 800);
+    /* v1.4: Dauerhafter Guard OHNE Pfadprüfung.
+       Die alte Prüfung auf '/superadmin/finance' galt nur für
+       community.glulando.de — auf superadmin.glulando.de lautet der Pfad
+       anders, dort lief der Patch deshalb nie an.
+       Kosten pro Tick: ein querySelector, danach greift der dataset-Guard. */
+    setInterval(patchTab, 800);
 
-    console.log('[SA Mapping-Editor v1.3] Loaded');
+    console.log('[SA Mapping-Editor v1.4] Loaded');
 })();
