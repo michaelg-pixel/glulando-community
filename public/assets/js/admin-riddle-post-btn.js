@@ -1,6 +1,12 @@
 /**
- * admin-riddle-post-btn.js v1.0 (29.07.2026)
- * Admin-only "Rätsel"-Button im Composer + Modal.
+ * admin-riddle-post-btn.js v1.1 (29.07.2026)
+ * v1.1 Pre-Deploy-Bugfix:
+ *      - esc() escaped jetzt < > & " ' (vorher nur "): Sonderzeichen in Frage/
+ *        Hinweis haetten das Modal-Markup zerlegt (Textarea-Inhalt!).
+ *      - Ablaufdatum: datetime-local braucht das LOKALE Format; beim erneuten
+ *        Oeffnen wurde der ISO-String gesetzt -> Feld war leer. Nutzt _expLocal.
+ * v1.0 Admin-only "Rätsel"-Button im Composer + Modal.
+ *
  * Merkt sich die Konfiguration vor und haengt sie nach dem Posten via
  * POST /community/riddles/{id}/set an den frisch erstellten Post an
  * (identisches Muster wie admin-poll-post-btn.js v1.5).
@@ -11,7 +17,7 @@
 (function(){
 'use strict';
 
-var _pending = null; // {question, solution, hint, points, expires_at}
+var _pending = null; // {question, solution, hint, points, expires_at, _expLocal}
 
 function isAdmin(){
     try { var r = (State && State.user && State.user.role) || ''; return r === 'admin' || r === 'superadmin'; }
@@ -39,7 +45,12 @@ if (!document.getElementById('app-riddle-css')) {
     document.head.appendChild(s);
 }
 
-function esc(v){ return (v == null ? '' : String(v)).replace(/"/g, '&quot;'); }
+/* v1.1: vollstaendiges Escaping (Attribute UND Textarea-Inhalt) */
+function esc(v){
+    return (v == null ? '' : String(v)).replace(/[<>&"']/g, function(c){
+        return {'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'}[c];
+    });
+}
 
 function defaultExpiry(){
     var d = new Date(); d.setDate(d.getDate() + 3);
@@ -60,7 +71,7 @@ function makeBtn(){
 
 function openModal(){
     var old = document.getElementById('app-rid-ov'); if (old) { old.remove(); return; }
-    var d = _pending || { question:'', solution:'', hint:'', points:20, expires_at: defaultExpiry() };
+    var d = _pending || { question:'', solution:'', hint:'', points:20, _expLocal: defaultExpiry() };
 
     var ov = document.createElement('div');
     ov.id = 'app-rid-ov'; ov.className = 'app-rid-ov';
@@ -77,7 +88,7 @@ function openModal(){
             '<label>Punkte bei richtiger Lösung</label>'+
             '<input type="number" id="app-rid-pts" min="1" max="500" step="1" value="'+esc(d.points)+'">'+
             '<label>Ablaufdatum (optional)</label>'+
-            '<input type="datetime-local" id="app-rid-exp" value="'+esc(d.expires_at || '')+'">'+
+            '<input type="datetime-local" id="app-rid-exp" value="'+esc(d._expLocal || '')+'">'+
             '<div class="app-rid-hint">1 Versuch pro Mitglied und Tag. Die ersten 3 Löser bekommen +25 % Bonus.</div>'+
             '<button class="app-rid-submit" id="app-rid-save">🧩 Übernehmen</button>'+
             (_pending ? '<button class="app-rid-clear" id="app-rid-clear-btn">✕ Vorgemerktes Rätsel entfernen</button>' : '')+
@@ -192,5 +203,5 @@ setInterval(function(){
     if (location.pathname !== _lastPath) { _lastPath = location.pathname; if (_pending) clearPending(); }
 }, 800);
 
-console.log('[app-riddle] v1.0 ready');
+console.log('[app-riddle] v1.1 ready');
 })();
