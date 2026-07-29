@@ -1,6 +1,23 @@
 <?php
 /**
- * glulando.de — FakeMemberExpertReplyService v3.18 (LITE Phase 3.5)
+ * glulando.de — FakeMemberExpertReplyService v3.19 (LITE Phase 3.5)
+ * v3.19 (2026-07-29): KI-COMMUNITY-GUIDE fuer Plattform-/Navigationsfragen.
+ *      Problem: "Wo finde ich meine Kurse?" -> intent=platform_meta. Bei wid=1
+ *      wurde NUR an den Admin eskaliert (continue) -> Member bekam oeffentlich
+ *      keine Antwort; der Post blieb zudem mit ai_commented=1 gesperrt.
+ *      Andere Experten kennen die Navigation nicht -> haetten halluziniert.
+ *      Neu:
+ *      1) Guide-Agent (agent_role='support_agent', specialty='community') wird
+ *         bei platform_meta FEST vorgezogen (kein Score-Zufall, kein Cooldown).
+ *      2) CommunityGuideContextService liefert echte Spaces/Kurse + Deeplinks
+ *         in den System-Prompt -> keine erfundenen Menuepunkte.
+ *      3) Antwortfenster fuer Plattformfragen 15 Min statt 60 Min (Support
+ *         soll nicht warten). Fachfragen bleiben bei 60 Min.
+ *      4) Eskalation an den Admin bleibt erhalten (Info), blockiert aber die
+ *         oeffentliche Guide-Antwort nicht mehr. Ohne Guide-Agent = altes
+ *         Verhalten, aber mit sauberem Unlock des Posts.
+ *      5) findBestAgent() ueberspringt den Guide -> er antwortet nur auf
+ *         Plattformfragen, nie auf Fachfragen.
  * v3.18 (2026-06-16): Mindestalter fix 60 Min (MIN=MAX=60). Vorher random
  *      60-180 -> Antwort konnte bis zu 3h dauern. Wunsch: Experten antworten
  *      spaetestens nach 60 Min. random_int(60,60) bleibt bewusst stehen
@@ -58,6 +75,10 @@ class FakeMemberExpertReplyService
     // nach 60 Min, geben echten Membern aber 60 Min Vorlauf. Obergrenzen 12h/24h.
     private const MIN_AGE_MINUTES = 60;
     private const MAX_AGE_MINUTES = 60;
+
+    // v3.19: Plattform-/Navigationsfragen sind Support — die duerfen nicht 60 Min
+    // warten. Query zieht ab 15 Min, Fachfragen werden im Loop wieder gefiltert.
+    private const GUIDE_MIN_AGE_MINUTES = 15;
 
     private static function userAllowedSql(): string
     {
@@ -140,6 +161,25 @@ class FakeMemberExpertReplyService
         return $hasMention;
     }
 
+    /**
+     * v3.19: Guenstiger Vorab-Check (kein AI-Call) ob eine Frage nach Navigation,
+     * Zugang oder Plattform-Bedienung klingt. Steuert NUR das Zeitfenster —
+     * die echte Entscheidung trifft weiterhin der QueryIntentClassifier.
+     */
+    private static function looksPlatformQuestion(string $text): bool
+    {
+        $t = mb_strtolower(trim($text));
+        if ($t === '') return false;
+        return (bool)preg_match(
+            '/(wo (finde|find|kann|sehe|ist|sind|gibt)|finde ich|wie komme ich|wo genau|'
+            . 'welcher bereich|welchen bereich|menue|men\x{00fc}|navigation|button|'
+            . 'freischalt|freigeschaltet|zugang|zugriff|login|einloggen|passwort|'
+            . 'nicht gefunden|nicht finden|funktioniert nicht|geht nicht|'
+            . 'where (can|do) i find|how do i (get|find|access))/iu',
+            $t
+        );
+    }
+
     public function handleExpertReplies(int $wid): int
     {
         $cfg = $this->db->queryOne("SELECT expert_replies_max_per_day, expert_reply_credit_cost, expert_replies_max_per_member_day FROM community_ai_config WHERE webapp_id = ?", [$wid]);
@@ -149,7 +189,10 @@ class FakeMemberExpertReplyService
 
         // v3.18: Mindestalter fix 60 Min. random_int(60,60)=60 — bewusst belassen,
         // damit die Query-Logik unveraendert bleibt.
-        $minAge = random_int(self::MIN_AGE_MINUTES, self::MAX_AGE_MINUTES);
+        $fullAge = random_int(self::MIN_AGE_MINUTES, self::MAX_AGE_MINUTES);
+        // v3.19: Query zieht bereits ab 15 Min (Plattformfragen). Fachfragen
+        // werden im Loop per Alters-Gate auf $fullAge zurueckgehalten.
+        $minAge = min(self::GUIDE_MIN_AGE_MINUTES, $fullAge);
 
         $todayCount = $this->db->queryOne("SELECT COUNT(*) as cnt FROM fake_member_activities WHERE webapp_id = ? AND activity_type IN ('comment','expert_analysis','strategy') AND fake_member_id IN (SELECT id FROM fake_community_members WHERE webapp_id = ? AND specialty IS NOT NULL) AND DATE(created_at) = CURDATE()", [$wid, $wid]);
         if ((int)($todayCount->cnt ?? 0) >= $maxPerDay) return 0;
@@ -165,7 +208,7 @@ class FakeMemberExpertReplyService
         $userSql = self::userAllowedSql();
 
         $questions = $this->db->query(
-            "SELECT c.id, c.post_id, c.content, c.user_id, c.fake_member_id as asker_fm_id, COALESCE(c.display_name_override, u.name) as asker_name
+            "SELECT c.id, c.post_id, c.content, c.user_id, c.created_at, c.fake_member_id as asker_fm_id, COALESCE(c.display_name_override, u.name) as asker_name
              FROM comments c JOIN users u ON u.id = c.user_id JOIN posts p ON p.id = c.post_id
              WHERE p.webapp_id = ? AND c.created_at >= DATE_SUB(NOW(), INTERVAL 12 HOUR) AND c.created_at <= DATE_SUB(NOW(), INTERVAL ? MINUTE)
                AND c.fake_member_id IS NULL AND c.is_ai_reply = 0 AND {$userSql}
@@ -174,7 +217,7 @@ class FakeMemberExpertReplyService
         );
 
         $postQuestions = $this->db->query(
-            "SELECT p.id as post_id, 0 as id, p.content, p.user_id, p.fake_member_id as asker_fm_id, COALESCE(p.display_name_override, u.name) as asker_name
+            "SELECT p.id as post_id, 0 as id, p.content, p.user_id, p.created_at, p.fake_member_id as asker_fm_id, COALESCE(p.display_name_override, u.name) as asker_name
              FROM posts p JOIN users u ON u.id = p.user_id
              WHERE p.webapp_id = ? AND p.created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR) AND p.created_at <= DATE_SUB(NOW(), INTERVAL ? MINUTE)
                AND p.fake_member_id IS NULL AND p.ai_commented = 0 AND p.is_ai_generated = 0
@@ -194,6 +237,16 @@ class FakeMemberExpertReplyService
 
         foreach ($allQuestions as $q) {
             if ($replied >= $remaining) break;
+
+            // v3.19: Alters-Gate. Plattform-/Navigationsfragen duerfen ab
+            // GUIDE_MIN_AGE_MINUTES beantwortet werden, alles andere erst ab
+            // $fullAge (Community-First-Delay). Laeuft VOR dem Post-Lock.
+            $askedAt = strtotime((string)($q->created_at ?? ''));
+            if ($askedAt) {
+                $ageMin = (int)floor((time() - $askedAt) / 60);
+                if ($ageMin < $fullAge && !self::looksPlatformQuestion((string)$q->content)) continue;
+            }
+
             if ($maxPerMemberDay > 0) {
                 $memberToday = $this->db->queryOne("SELECT COUNT(*) as cnt FROM fake_member_activities fa JOIN fake_community_members fm ON fm.id = fa.fake_member_id AND fm.specialty IS NOT NULL WHERE fa.webapp_id = ? AND DATE(fa.created_at) = CURDATE() AND fa.target_post_id IN (SELECT id FROM posts WHERE user_id = ? AND webapp_id = ?)", [$wid, (int)$q->user_id, $wid]);
                 if ((int)($memberToday->cnt ?? 0) >= $maxPerMemberDay) continue;
@@ -227,8 +280,16 @@ class FakeMemberExpertReplyService
             $intent  = $classifier->classify($wid, $q->content);
             $context = $enforcer->buildEnforcedContext($wid, $q->content, $intent['intent']);
 
-            if (in_array($wid, self::ESCALATE_WEBAPP_IDS, true)
-                && ($intent['intent'] ?? '') === 'platform_meta') {
+            $isPlatform = (($intent['intent'] ?? '') === 'platform_meta');
+
+            // v3.19: Bei Plattform-/Navigationsfragen antwortet der Community-Guide
+            // (fest, kein Score-Zufall). Existiert keiner -> altes Verhalten.
+            $agent = null;
+            if ($isPlatform) {
+                $agent = $this->findGuideAgent($agents, (int)$q->post_id);
+            }
+
+            if ($isPlatform && in_array($wid, self::ESCALATE_WEBAPP_IDS, true)) {
                 try {
                     (new AgentEscalationService())->escalatePostQuestion(
                         $wid, (int)$q->post_id, $isPost ? null : (int)$q->id,
@@ -238,16 +299,26 @@ class FakeMemberExpertReplyService
                 } catch (\Throwable $e) {
                     error_log("[ExpertAgent] Escalation failed: " . $e->getMessage());
                 }
-                continue;
+                // Ohne Guide-Agent bleibt es bei der reinen Eskalation.
+                if (!$agent) {
+                    if ($isPost) $this->db->execute("UPDATE posts SET ai_commented = 0 WHERE id = ?", [$q->post_id]);
+                    continue;
+                }
             }
 
-            $agent = $this->findBestAgent($q->content, (int)$q->post_id, $agents, (int)($q->asker_fm_id ?? 0));
+            if (!$agent) {
+                $agent = $this->findBestAgent($q->content, (int)$q->post_id, $agents, (int)($q->asker_fm_id ?? 0));
+            }
             if (!$agent) { if ($isPost) $this->db->execute("UPDATE posts SET ai_commented = 0 WHERE id = ?", [$q->post_id]); continue; }
 
             $allow = $enforcer->shouldAllowReply($intent['intent'], $context['confidence'], $wid);
             $enforcer->logDecision($wid, $q->content, $context, $allow);
 
-            if (!$allow['allow']) {
+            // v3.19: Der Guide hat echte Plattformdaten (CommunityGuideContextService)
+            // und darf deshalb auch bei schwachem RAG antworten.
+            $isGuide = (($agent->specialty ?? '') === CommunityGuideContextService::GUIDE_SPECIALTY);
+
+            if (!$allow['allow'] && !$isGuide) {
                 if ($isPost) $this->db->execute("UPDATE posts SET ai_commented = 0 WHERE id = ?", [$q->post_id]);
                 continue;
             }
@@ -266,9 +337,12 @@ class FakeMemberExpertReplyService
             $this->db->execute("UPDATE posts SET comments_count = comments_count + 1, last_activity_at = NOW() WHERE id = ?", [$q->post_id]);
             $this->db->execute("UPDATE fake_community_members SET last_activity_at = NOW() WHERE id = ?", [$agent->id]);
 
-            try {
-                (new ContextualAffiliateRecommender())->attemptRecommendation($wid, $agent, $q, (int)$commentId, $reply);
-            } catch (\Throwable $e) { error_log("[ExpertAgent] AffiliateRec: " . $e->getMessage()); }
+            // v3.19: Guide macht keine Affiliate-Empfehlungen (reine Hilfe).
+            if (!$isGuide) {
+                try {
+                    (new ContextualAffiliateRecommender())->attemptRecommendation($wid, $agent, $q, (int)$commentId, $reply);
+                } catch (\Throwable $e) { error_log("[ExpertAgent] AffiliateRec: " . $e->getMessage()); }
+            }
 
             $actType = 'comment';
             if ($agent->can_analyze && $this->isAnalysisRequest($q->content)) $actType = 'expert_analysis';
@@ -281,6 +355,21 @@ class FakeMemberExpertReplyService
         return $replied;
     }
 
+    /**
+     * v3.19: Community-Guide fuer Plattform-/Navigationsfragen.
+     * Kein Cooldown (Support-Rolle), aber max. 1 Kommentar pro Post.
+     */
+    private function findGuideAgent(array $agents, int $postId): ?object
+    {
+        foreach ($agents as $a) {
+            if (($a->specialty ?? '') !== CommunityGuideContextService::GUIDE_SPECIALTY) continue;
+            $already = $this->db->queryOne("SELECT id FROM comments WHERE post_id = ? AND fake_member_id = ? LIMIT 1", [$postId, $a->id]);
+            if ($already) continue;
+            return $a;
+        }
+        return null;
+    }
+
     private function findBestAgent(string $question, int $postId, array $agents, int $excludeFmId): ?object
     {
         $qLower = mb_strtolower($question);
@@ -289,6 +378,8 @@ class FakeMemberExpertReplyService
         $eligible = []; $scored = [];
         foreach ($agents as $a) {
             if ((int)$a->id === $excludeFmId) continue;
+            // v3.19: Guide antwortet ausschliesslich auf Plattformfragen.
+            if (($a->specialty ?? '') === CommunityGuideContextService::GUIDE_SPECIALTY) continue;
             if ($a->last_activity_at && ($now - strtotime($a->last_activity_at)) < self::COOLDOWN_SECONDS) continue;
             $already = $this->db->queryOne("SELECT id FROM comments WHERE post_id = ? AND fake_member_id = ? LIMIT 1", [$postId, $a->id]);
             if ($already) continue;
@@ -337,7 +428,27 @@ class FakeMemberExpertReplyService
         $askerFirst = explode(' ', trim($question->asker_name))[0] ?? '';
         $sys = $this->buildAgentPrompt($agent, $isDE, $wid);
 
-        if ($isDE) {
+        // v3.19: Guide-Modus — kurze, konkrete Navigationsantwort statt
+        // Step-by-Step-Fachantwort.
+        $isGuide = (($agent->specialty ?? '') === CommunityGuideContextService::GUIDE_SPECIALTY)
+                || (($enforcedContext['intent'] ?? '') === 'platform_meta');
+
+        if ($isGuide) {
+            $guideMax = min($maxChars, 900);
+            $sys .= $isDE
+                ? "\n\nMODUS: KURZE HILFE-ANTWORT (Community-Guide)."
+                    . "\n- Beginne mit @{$askerFirst} und beantworte die Frage direkt im ersten Satz."
+                    . "\n- 2-5 Saetze ODER maximal 3 kurze Schritte. MAX {$guideMax} Zeichen."
+                    . "\n- Kein Markdown (kein **bold**, kein ##, keine * Bullets). Plain Text."
+                    . "\n- Nenne den exakten Bereichsnamen + den passenden Link aus der"
+                    . " COMMUNITY-NAVIGATION weiter unten."
+                    . "\n- Keine Fachtipps, kein Verkauf, keine Affiliate-Empfehlung."
+                    . "\n- Wenn du es nicht sicher weisst: ehrlich sagen und ans Team verweisen."
+                : "\n\nMODE: SHORT HELP ANSWER (community guide). 2-5 sentences or max 3 steps."
+                    . " Plain text, no markdown. Max {$guideMax} chars. Use the exact area name"
+                    . " and link from the COMMUNITY NAVIGATION below. No sales, no affiliate.";
+            $maxChars = $guideMax;
+        } elseif ($isDE) {
             $sys .= "\n\nMODUS: KOMPAKTE EXPERTEN-ANTWORT mit Step-by-Step-Anleitung."
                 . "\n\nSTRUKTUR:\n- Kurzer Einstieg (1 Satz, optional mit @{$askerFirst})"
                 . "\n- 3-5 nummerierte Schritte, pro Schritt MAX 120 Woerter."
@@ -366,6 +477,12 @@ class FakeMemberExpertReplyService
             $sys .= "\n\n" . $enforcedContext['context_block'];
         }
 
+        // v3.19: Echte Spaces/Kurse + Deeplinks fuer Navigationsfragen.
+        if ($isGuide) {
+            try { $sys .= CommunityGuideContextService::block($wid, $isDE); }
+            catch (\Throwable $e) { error_log("[ExpertAgent] GuideContext: " . $e->getMessage()); }
+        }
+
         // v3.15: Event-/Termin-Fragen — echte Kalenderdaten in den Prompt geben.
         try {
             if (CommunityEventContextService::isEventQuestion((string)$question->content)) {
@@ -375,7 +492,7 @@ class FakeMemberExpertReplyService
 
         try { $sys .= OfferContextHelper::getOfferBlock($wid); } catch (\Throwable $e) {}
 
-        $skipRecommender = false;
+        $skipRecommender = $isGuide;
         if (!empty($enforcedContext['intent']) && $enforcedContext['intent'] === 'platform_meta') $skipRecommender = true;
         if (!empty($enforcedContext['has_platform_info'])) $skipRecommender = true;
 
@@ -401,7 +518,10 @@ class FakeMemberExpertReplyService
 
         try {
             $ai = new AiService(); $model = $ai->resolveModel($wid, 'coaching');
-            $r = $ai->chat($sys, [['role'=>'user','content'=>"{$question->asker_name} fragt:\n\"{$question->content}\"\n\nDeine kompakte Step-by-Step-Antwort (3-5 Schritte, vollstaendig):"]], $model, $wid, 0.8, 2500);
+            $userMsg = $isGuide
+                ? "{$question->asker_name} fragt:\n\"{$question->content}\"\n\nDeine kurze, konkrete Hilfe-Antwort (mit Bereichsname + Link):"
+                : "{$question->asker_name} fragt:\n\"{$question->content}\"\n\nDeine kompakte Step-by-Step-Antwort (3-5 Schritte, vollstaendig):";
+            $r = $ai->chat($sys, [['role'=>'user','content'=>$userMsg]], $model, $wid, $isGuide ? 0.5 : 0.8, $isGuide ? 900 : 2500);
             $reply = trim($r['content'] ?? '');
             if (empty($reply)) return null;
             $reply = self::stripMarkdown($reply);
@@ -485,7 +605,7 @@ class FakeMemberExpertReplyService
         }
     }
 
-    private static function specialtyLabelDE(string $s): string { return match($s) { 'seo'=>'SEO','copywriting'=>'Copywriting','ads'=>'Bezahlte Werbung','analytics'=>'Datenanalyse','finance'=>'Finanzen','mindset'=>'Mindset','tech'=>'Technik & KI','design'=>'Design & Branding','sales'=>'Vertrieb','strategy'=>'Business-Strategie','content'=>'Content & Social Media','email'=>'E-Mail-Marketing',default=>$s }; }
+    private static function specialtyLabelDE(string $s): string { return match($s) { 'seo'=>'SEO','copywriting'=>'Copywriting','ads'=>'Bezahlte Werbung','analytics'=>'Datenanalyse','finance'=>'Finanzen','mindset'=>'Mindset','tech'=>'Technik & KI','design'=>'Design & Branding','sales'=>'Vertrieb','strategy'=>'Business-Strategie','content'=>'Content & Social Media','email'=>'E-Mail-Marketing','community'=>'Community-Navigation & Hilfe',default=>$s }; }
     private function isAnalysisRequest(string $t): bool { return (bool)preg_match('/(analy|check|bewert|schau.*an|pruef|audit|review|evaluate)/i', $t); }
     private function isStrategyRequest(string $t): bool { return (bool)preg_match('/(strategi|plan|roadmap|schritt|vorgehen|action plan|aktionsplan)/i', $t); }
     private static function enforceCharLimit(string $text, int $max = 2500): string { $text = trim($text, "\"'\xE2\x80\x9C\xE2\x80\x9D"); if (mb_strlen($text) <= $max) return $text; $cut = mb_substr($text, 0, $max); $lastDot = max((int)mb_strrpos($cut, '.'), (int)mb_strrpos($cut, '!'), (int)mb_strrpos($cut, '?')); return $lastDot > 40 ? mb_substr($cut, 0, $lastDot + 1) : $cut; }
