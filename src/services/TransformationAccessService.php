@@ -1,45 +1,44 @@
 <?php
 /**
- * glulando.de - Transformation Access Service v1.4 (29.07.2026)
+ * glulando.de - Transformation Access Service v1.5 (29.07.2026)
  *
  * Ergaenzt den bestehenden Kauf-Flow (CoursePaymentService) um das,
- * was dort fehlt: Zugangsstufe, Laufzeit, Spaces und befristete Kurse.
+ * was dort fehlt: Zugangsstufe, Laufzeit, Spaces und Kurse.
  *
- * Der Kurs-Teil (User anlegen, Enrollments, Login-Token, Mail) bleibt
- * komplett beim CoursePaymentService - hier wird NICHTS davon dupliziert.
- *
+ * v1.5: KURSE KOENNEN JETZT AM MAPPING HAENGEN (course_ids), exakt analog
+ *       zu space_ids. Grund: Bisher liefen Kurse ausschliesslich ueber
+ *       course_bundles.digistore_product_id. Das hatte zwei Nachteile:
+ *         1) Konfiguration an zwei Orten (Bundle + Mapping), beide mit
+ *            derselben DS24-Produkt-ID - fehleranfaellig.
+ *         2) Der allgemeine Member-Webhook prueft Mapping VOR Bundle und
+ *            ueberspringt die Bundle-Pruefung, sobald ein Mapping passt.
+ *            Coaching-Kaeuferinnen bekamen dort Stufe + Spaces, aber keine
+ *            Kurse. Nur der /transformation-Endpunkt lieferte Kurse aus.
+ *       Da grant() auf BEIDEN Webhook-Wegen laeuft, liefert das Mapping die
+ *       Kurse jetzt unabhaengig vom gewaehlten Endpunkt aus.
+ *       Bundles bleiben unveraendert bestehen (Einzelverkauf mit eigener
+ *       Verkaufsseite). Doppelte Enrollments sind ausgeschlossen: der Unique
+ *       Key uq_enrollment (user_id, course_id, webapp_id) greift.
  * v1.4: KURSE LAUFEN NICHT MEHR AB (Produktentscheidung 29.07.2026).
- *       Bisher setzte expireEnrollments() ein Ablaufdatum auf die
- *       Enrollments der Bestellung, sobald das Produkt eine Laufzeit hatte.
- *       Der Tages-Cron (user-access-expiry-runner v2.1, glAccessExpireEnrollments)
- *       hat diese Enrollments danach auf status='revoked' gesetzt - die
- *       Kaeuferin verlor also nach 12 bzw. 24 Wochen ihre Videokurse.
- *       Gewollt ist: Kurse bleiben dauerhaft, NUR die zeitgebundenen
- *       Leistungen enden (Live-Q&A-Space, KI-Kontingent ueber access_level).
- *       Deshalb wird auf den Enrollments kein expires_at mehr gesetzt.
- *       Der Cron bleibt unveraendert - ohne Ablaufdatum fasst er sie nicht an.
+ *       Auf Enrollments wird kein expires_at gesetzt - der Tages-Cron
+ *       (user-access-expiry-runner v2.1) fasst sie dadurch nicht an.
  *       Spaces laufen weiterhin ab (community_space_members.expires_at).
  *       Soll ein kuenftiges Produkt befristete Kurse haben, gehoert die
  *       Befristung wieder hierher - bewusst NICHT in den Cron.
- * v1.3: Spaces koennen jetzt AM MAPPING hinterlegt werden (space_ids).
+ * v1.3: Spaces koennen AM MAPPING hinterlegt werden (space_ids).
  *       Grund: community_spaces.digistore_product_id ist ein einzelnes Feld -
  *       ein Space liesse sich damit nur EINEM Produkt zuordnen. Das
  *       12-Wochen- und das 6-Monats-Programm sollen sich aber dieselben
  *       Raeume teilen (die Teilnehmerinnen sollen sich begegnen).
- *       Beide Quellen werden vereinigt und dedupliziert:
- *         a) community_spaces.digistore_product_id = Produkt (Einzelverkauf
- *            eines Spaces - unveraendert)
- *         b) digistore_product_mappings.space_ids   = JSON-Liste
  * v1.2: joinSpaces() traegt in ALLE passenden Spaces ein (vorher LIMIT 1).
- * v1.1: + course_enrollments.expires_at nur fuer die Enrollments DIESER
- *       Bestellung (Filter auf order_id) - dauerhafte Kaeufe bleiben frei.
- *       (in v1.4 wieder entfernt, siehe oben)
+ * v1.1: + course_enrollments.expires_at (in v1.4 wieder entfernt).
  *
  * Quelle der Regeln: digistore_product_mappings (SuperAdmin -> Billing).
  *   access_level  -> users.access_level (nur Upstufung, nie Abstufung)
  *   access_weeks  -> users.paid_access_until (ADDITIV -> Upgrade und
  *                    Verlaengerung funktionieren mit derselben Logik)
  *   space_ids     -> community_space_members (mit Ablaufdatum)
+ *   course_ids    -> course_enrollments (OHNE Ablaufdatum, siehe v1.4)
  *   NULL/0 Wochen -> unbefristet, nichts wird befristet
  *
  * Fail-silent: Jeder Fehler wird geloggt, aber nie nach oben geworfen.
@@ -62,7 +61,7 @@ class TransformationAccessService
         if ($productId === '') return null;
         try {
             $row = Database::getInstance()->queryOne(
-                "SELECT id, access_level, access_weeks, space_ids, label
+                "SELECT id, webapp_id, access_level, access_weeks, space_ids, course_ids, label
                  FROM digistore_product_mappings
                  WHERE digistore_product_id = ? AND active = 1
                  LIMIT 1",
@@ -87,8 +86,7 @@ class TransformationAccessService
     }
 
     /**
-     * Wendet Stufe + Laufzeit + Spaces an.
-     * v1.4: Kurse werden NICHT mehr befristet - sie bleiben dauerhaft.
+     * Wendet Stufe + Laufzeit + Spaces + Kurse an.
      * Returns true, wenn eine Regel gegriffen hat.
      */
     public static function grant(int $userId, string $productId, string $orderId): bool
@@ -132,15 +130,14 @@ class TransformationAccessService
                 }
             }
 
-            // ── Kurse: BEWUSST KEINE Befristung (v1.4) ──────────────
-            // Videokurse bleiben der Kaeuferin dauerhaft erhalten. Ohne
-            // gesetztes expires_at fasst der Tages-Cron sie nicht an.
-
-            // ── Spaces (beide Quellen vereinigt) ────────────────────
+            // ── Spaces (befristet) ──────────────────────────────────
             $spaces = self::joinSpaces($userId, $productId, $orderId, $until, $m);
 
+            // ── Kurse (unbefristet, siehe v1.4) ─────────────────────
+            $courses = self::joinCourses($userId, $orderId, $m);
+
             error_log("[TransformAccess] User {$userId} \u{2192} {$newLevel}, +{$weeks}W, bis "
-                . ($until ?: 'unbefristet') . ", {$spaces} Space(s) (Order {$orderId})");
+                . ($until ?: 'unbefristet') . ", {$spaces} Space(s), {$courses} Kurs(e) (Order {$orderId})");
 
             return true;
         } catch (\Throwable $e) {
@@ -150,8 +147,10 @@ class TransformationAccessService
     }
 
     /**
-     * Refund/Chargeback: Laufzeit sofort beenden und Spaces sperren.
-     * Enrollments werden bereits vom CoursePaymentService entzogen.
+     * Refund/Chargeback: Laufzeit sofort beenden, Spaces und Kurse sperren.
+     * v1.5: Enrollments dieser Bestellung werden mit entzogen. Bisher verliess
+     * sich revoke() darauf, dass der CoursePaymentService das erledigt - das
+     * gilt aber nur fuer Kurs-/Bundle-Kaeufe, nicht fuer Kurse aus course_ids.
      */
     public static function revoke(string $orderId): bool
     {
@@ -163,6 +162,13 @@ class TransformationAccessService
                 "UPDATE community_space_members
                  SET payment_status = 'cancelled', expires_at = NOW()
                  WHERE digistore_order_id = ?",
+                [$orderId]
+            );
+            // v1.5: Kurse derselben Bestellung entziehen (idempotent).
+            $db->execute(
+                "UPDATE course_enrollments
+                 SET status = 'revoked'
+                 WHERE order_id = ? AND status = 'active'",
                 [$orderId]
             );
             $row = $db->queryOne(
@@ -186,8 +192,20 @@ class TransformationAccessService
     /** JSON-Liste aus mapping.space_ids -> saubere int-Liste. */
     public static function spaceIdsFromMapping(?object $mapping): array
     {
-        if (!$mapping || empty($mapping->space_ids)) return [];
-        $raw = json_decode((string)$mapping->space_ids, true);
+        return self::idsFrom($mapping, 'space_ids');
+    }
+
+    /** JSON-Liste aus mapping.course_ids -> saubere int-Liste. */
+    public static function courseIdsFromMapping(?object $mapping): array
+    {
+        return self::idsFrom($mapping, 'course_ids');
+    }
+
+    /** Gemeinsamer JSON-Parser fuer space_ids/course_ids. */
+    private static function idsFrom(?object $mapping, string $field): array
+    {
+        if (!$mapping || empty($mapping->{$field})) return [];
+        $raw = json_decode((string)$mapping->{$field}, true);
         if (!is_array($raw)) return [];
         $ids = [];
         foreach ($raw as $v) {
@@ -257,6 +275,53 @@ class TransformationAccessService
         }
 
         error_log("[TransformAccess] {$count} Space(s) \u{2192} User {$userId} (bis " . ($until ?: 'unbefristet') . ')');
+        return $count;
+    }
+
+    /**
+     * v1.5: Schreibt Enrollments fuer alle Kurse aus mapping.course_ids.
+     * BEWUSST ohne expires_at - Videokurse bleiben dauerhaft (v1.4).
+     * Die webapp_id wird pro Kurs aus courses gelesen (nicht aus dem Mapping),
+     * damit ein versehentlich fremd zugeordneter Kurs nicht in der falschen
+     * Community landet. Nur veroeffentlichte Kurse werden vergeben.
+     * Ein bereits vorhandenes Enrollment wird reaktiviert, nie dupliziert
+     * (Unique Key uq_enrollment).
+     * Returns: Anzahl der vergebenen Kurse.
+     */
+    private static function joinCourses(int $userId, string $orderId, ?object $mapping): int
+    {
+        $ids = self::courseIdsFromMapping($mapping);
+        if (empty($ids)) return 0;
+
+        $db = Database::getInstance();
+        $count = 0;
+
+        foreach ($ids as $courseId) {
+            try {
+                $course = $db->queryOne(
+                    "SELECT id, webapp_id FROM courses WHERE id = ? AND status = 'published' LIMIT 1",
+                    [$courseId]
+                );
+                if (!$course) continue;
+
+                $db->execute(
+                    "INSERT INTO course_enrollments
+                        (user_id, course_id, webapp_id, source, status, order_id, enrolled_at)
+                     VALUES (?, ?, ?, 'digistore24', 'active', ?, NOW())
+                     ON DUPLICATE KEY UPDATE
+                        status = 'active',
+                        expires_at = NULL,
+                        order_id = COALESCE(VALUES(order_id), order_id)",
+                    [$userId, (int)$course->id, (int)$course->webapp_id, $orderId]
+                );
+                $count++;
+            } catch (\Throwable $e) {
+                // Fail-silent pro Kurs: ein Problem darf die anderen nicht kippen.
+                error_log("[TransformAccess] joinCourses Kurs {$courseId}: " . $e->getMessage());
+            }
+        }
+
+        error_log("[TransformAccess] {$count} Kurs(e) \u{2192} User {$userId} (unbefristet)");
         return $count;
     }
 }
