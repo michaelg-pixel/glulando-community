@@ -1,16 +1,16 @@
 /**
- * community-riddle-render.js v1.0 (29.07.2026)
- * Rendert Rätsel-Posts im Feed (WA-Feed, Space-Feed, Post-Detail) und nimmt
- * das Lösungswort entgegen.
+ * community-riddle-render.js v1.1 (29.07.2026)
+ * v1.1: KOMMENTAR-SPERRE. Solange das Rätsel läuft, wird die Kommentar-UI der
+ *       Karte ausgeblendet (Button, Zähler, offener Kommentarbereich) und statt
+ *       dessen ein Hinweis mit Freigabe-Zeitpunkt gezeigt. Der harte Block
+ *       sitzt im Backend (CommentController v2.9 + RiddleCommentGuard) — das
+ *       hier ist nur die saubere Oberfläche dazu. Nach Ablauf werden die
+ *       Elemente wieder eingeblendet, damit der Coach die Lösung posten kann.
+ * v1.0: Rendering + Lösungs-Eingabe.
  *
  * Backend:
  *  GET  /api/v1/community/riddles/{id}        → Daten OHNE Lösung
  *  POST /api/v1/community/riddles/{id}/solve  → { answer }
- *
- * Regeln (serverseitig erzwungen, hier nur UI):
- *  - 1 Versuch pro Post und Tag
- *  - Punkte einmalig, erste 3 Löser +25 % Bonus
- *  - Admin/Autor sieht nur Statistik, keine Eingabe
  *
  * Kein MutationObserver auf document.body (CPU-Freeze-Risiko) — Scan laeuft
  * ueber API.get-Hook + gedrosseltes Intervall.
@@ -43,7 +43,8 @@ if (!document.getElementById('app-ridr-css')) {
         '.rid-box.dark .rid-meta{color:#fcd34d}'+
         '.rid-state{margin-top:6px;font-size:13px;font-weight:600}'+
         '.rid-ok{color:#047857}.rid-wait{color:#b45309}.rid-off{color:#dc2626}'+
-        '.rid-spoiler{font-size:11px;color:#9ca3af;margin-top:6px}'+
+        '.rid-lock{margin-top:8px;font-size:11px;color:#6b7280;background:rgba(0,0,0,.04);border-radius:8px;padding:6px 9px}'+
+        '.rid-box.dark .rid-lock{color:#cbd5e1;background:rgba(255,255,255,.07)}'+
         '@media(max-width:480px){.rid-box{margin:10px 8px;padding:10px}.rid-row{flex-wrap:wrap}.rid-row button{width:100%}}';
     document.head.appendChild(s);
 }
@@ -60,11 +61,57 @@ function fmtExpiry(iso){
     return 'noch ' + Math.max(1, Math.floor(diff / 60000)) + ' Min.';
 }
 
+function fmtDate(iso){
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    return d.toLocaleDateString('de-DE', { day:'2-digit', month:'2-digit' }) + ' ' +
+           d.toLocaleTimeString('de-DE', { hour:'2-digit', minute:'2-digit' }) + ' Uhr';
+}
+
 function untilMidnight(){
     var n = new Date(), m = new Date(n.getFullYear(), n.getMonth(), n.getDate() + 1, 0, 0, 0);
     var diff = m - n;
     var h = Math.floor(diff / 3600000), mi = Math.floor((diff % 3600000) / 60000);
     return h > 0 ? (h + ' Std. ' + mi + ' Min.') : (mi + ' Min.');
+}
+
+/* ─── v1.1: Kommentar-UI der Karte sperren / freigeben ───
+   Die Feeds rendern Kommentare unterschiedlich (cf-cards, wfc, wa, Detail).
+   Statt jede Variante einzeln zu treffen, werden Elemente anhand ihrer
+   Funktion erkannt: Kommentar-Buttons/Zaehler + der Kommentarbereich selbst.
+   Alles Ausgeblendete wird markiert und nach Ablauf wieder eingeblendet. */
+function commentNodes(card){
+    var out = [];
+    var direct = card.querySelectorAll(
+        '.comment-toggle, .comments-section, [id^="comments-"], ' +
+        '[data-action="comment"], .wfc-comment, .wfc-comment-btn, .wa-comment-btn'
+    );
+    Array.prototype.push.apply(out, Array.prototype.slice.call(direct));
+
+    card.querySelectorAll('button, span, a').forEach(function(el){
+        if (el.closest('.rid-box')) return;                 // eigene Box nie anfassen
+        var t = (el.textContent || '').trim();
+        if (t.length > 40) return;
+        if (/kommentar/i.test(t) || t.indexOf('\uD83D\uDCAC') !== -1) out.push(el);
+    });
+    return out;
+}
+
+function lockComments(card){
+    commentNodes(card).forEach(function(el){
+        if (el.dataset.ridHidden === '1') return;
+        el.dataset.ridHidden = '1';
+        el.dataset.ridPrevDisplay = el.style.display || '';
+        el.style.display = 'none';
+    });
+}
+
+function unlockComments(card){
+    card.querySelectorAll('[data-rid-hidden="1"]').forEach(function(el){
+        el.style.display = el.dataset.ridPrevDisplay || '';
+        delete el.dataset.ridHidden;
+        delete el.dataset.ridPrevDisplay;
+    });
 }
 
 function renderInto(card, pid, d){
@@ -81,7 +128,7 @@ function renderInto(card, pid, d){
     if (d.solved) {
         body = '<div class="rid-state rid-ok">✅ Gelöst – +' + d.my_points + ' Punkte</div>';
     } else if (d.expired) {
-        body = '<div class="rid-state rid-off">⏱️ Rätsel abgelaufen</div>';
+        body = '<div class="rid-state rid-off">⏱️ Rätsel beendet – die Lösung steht in den Kommentaren</div>';
     } else if (d.is_owner) {
         body = '<div class="rid-state rid-wait">👑 Dein Rätsel – ' + solvedTxt + '</div>';
     } else if (d.tried_today) {
@@ -93,13 +140,19 @@ function renderInto(card, pid, d){
                '</div>';
     }
 
+    var lockNote = '';
+    if (d.comments_locked) {
+        lockNote = '<div class="rid-lock">🔒 Kommentare sind gesperrt, damit niemand die Lösung verrät.'+
+                   (d.expires_at ? ' Freigabe: ' + esc(fmtDate(d.expires_at)) : '') + '</div>';
+    }
+
     box.innerHTML =
         '<div class="rid-q">🧩 <span>'+esc(d.question)+'</span></div>'+
         (d.hint ? '<div class="rid-hint">💡 '+esc(d.hint)+'</div>' : '')+
         body+
         '<div class="rid-meta"><span>🏆 '+d.points+' Punkte</span><span>'+esc(solvedTxt)+'</span>'+
             (d.expires_at ? '<span>'+esc(fmtExpiry(d.expires_at))+'</span>' : '')+'</div>'+
-        (d.solved || d.expired || d.is_owner ? '' : '<div class="rid-spoiler">Bitte keine Lösungen in die Kommentare schreiben 🤫</div>');
+        lockNote;
 
     var input = box.querySelector('[data-rid-input]');
     var send  = box.querySelector('[data-rid-send]');
@@ -123,7 +176,7 @@ function renderInto(card, pid, d){
                 }
                 _cache[pid] = d;
                 renderInto(card, pid, d);
-            }).catch(function(err){
+            }).catch(function(){
                 _busy[pid] = false; send.disabled = false; input.disabled = false;
                 toast('error','Versuch nicht möglich – evtl. heute bereits genutzt');
             });
@@ -140,6 +193,9 @@ function renderInto(card, pid, d){
               || card.querySelector('.post-actions');
     if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(box, anchor);
     else card.appendChild(box);
+
+    /* v1.1: Kommentar-UI passend sperren bzw. wieder freigeben */
+    if (d.comments_locked) lockComments(card); else unlockComments(card);
 }
 
 function load(card, pid){
@@ -181,7 +237,12 @@ function scan(){
         if (!pid || seen[pid]) return;
         seen[pid] = 1;
         if (_cache[pid] === false) return;
-        if (card.querySelector('.rid-box[data-post-id="'+pid+'"]')) return;
+        var box = card.querySelector('.rid-box[data-post-id="'+pid+'"]');
+        if (box) {
+            /* Karte kann neu gerendert worden sein -> Sperre nachziehen */
+            if (_cache[pid] && _cache[pid].comments_locked) lockComments(card);
+            return;
+        }
         if (_cache[pid]) { renderInto(card, pid, _cache[pid]); return; }
         load(card, pid);
     });
@@ -232,5 +293,5 @@ setInterval(function(){
     setTimeout(scan, 500); setTimeout(scan, 1500);
 }, 800);
 
-console.log('[riddle-render] v1.0 ready');
+console.log('[riddle-render] v1.1 ready');
 })();
