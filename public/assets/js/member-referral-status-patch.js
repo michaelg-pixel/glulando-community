@@ -1,6 +1,9 @@
 /**
- * glulando SPA — Werbelink Status-Patch v1.4
+ * glulando SPA — Werbelink Status-Patch v1.4.1
  *
+ * v1.4.1: Haertung — waehrend kurzer Phasen ohne State.user (Session-
+ *       Restore) wird der Cache NICHT verworfen und kein Request
+ *       gefeuert. Verhindert Reset-Loop + Request-Schleife im Poller.
  * v1.4: BUGFIX Fremd-Daten. `cached` war modulweit und wurde nie
  *       invalidiert. Bei einem User-Wechsel ohne harten Reload
  *       (SPA-Login, Impersonate, Session-Restore) blieb die Antwort des
@@ -14,8 +17,7 @@
  *       gehoeren (Race bei schnellem Wechsel).
  * v1.3: BUGFIX KPI-Widerspruch. Die Kachel "Einladungen" las ausschliesslich
  *       stats.total_referrals (= affiliates.total_sales). Dieser Zaehler wird
- *       erst bei status='granted' erhoeht. Ergebnis: oben stand "Einladungen 0",
- *       waehrend darunter 2 Einladungen gelistet waren. Jetzt: Maximum aus
+ *       erst bei status='granted' erhoeht. Jetzt: Maximum aus
  *       total_referrals und der tatsaechlich gelisteten Anzahl.
  * v1.2: KEIN Routen-Sprung mehr. "Details ansehen" oeffnet ein Modal
  *       ueber dem Feed statt Router.navigate('/referral').
@@ -41,13 +43,20 @@
         });
     }
 
-    /** v1.4: aktuelle User-ID aus dem SPA-State (leer = unbekannt). */
+    /** v1.4: aktuelle User-ID aus dem SPA-State ('' = noch unbekannt). */
     function currentUid() {
         try {
             var u = (typeof State !== 'undefined' && State.user) ? State.user : null;
             if (!u) return '';
             return String(u.id || u.user_id || u.sub || '');
         } catch (e) { return ''; }
+    }
+
+    /** v1.4.1: true, wenn der Cache zum aktuellen User gehoert. */
+    function cacheValid() {
+        if (!cached) return false;
+        var u = currentUid();
+        return u === '' ? true : cachedUid === u;
     }
 
     function removeBoxes() {
@@ -127,6 +136,9 @@
     function loadData() {
         var uid = currentUid();
 
+        // v1.4.1: State noch nicht bereit -> nichts verwerfen, nichts laden.
+        if (uid === '') return;
+
         // v1.4: User gewechselt -> alten Cache sofort verwerfen.
         if (cachedUid !== uid) resetCache(uid);
 
@@ -137,7 +149,8 @@
         Promise.resolve(API.get('/referral/my'))
             .then(function (d) {
                 // v1.4: Antwort verwerfen, wenn inzwischen ein anderer User aktiv ist.
-                if (reqUid !== currentUid()) return;
+                var now = currentUid();
+                if (now !== '' && now !== reqUid) return;
                 if (d && typeof d === 'object') {
                     cached = d;
                     cachedUid = reqUid;
@@ -168,9 +181,7 @@
 
     function buildHTML() {
         // v1.4: Daten nur verwenden, wenn sie zum aktuellen User gehoeren.
-        var valid = cached && cachedUid === currentUid();
-
-        if (!valid) {
+        if (!cacheValid()) {
             return hintBox('\u{1F4A1}',
                 'Teile deinen Link \u2014 Punkte gibt es, sobald dein ' +
                 'eingeladenes Mitglied aktiv wird.');
@@ -230,7 +241,7 @@
 
     function modalBody() {
         // v1.4: gleiche User-Bindung wie im Widget.
-        if (!cached || cachedUid !== currentUid()) {
+        if (!cacheValid()) {
             return '<div class="gl-ref-note"><span>\u{1F4A1}</span><span>Deine Daten werden ' +
                 'geladen \u2014 versuch es gleich noch einmal.</span></div>';
         }
@@ -369,7 +380,7 @@
             loadData();
             setInterval(function () {
                 // v1.4: User-Wechsel erkennen -> Cache verwerfen + neu laden.
-                if (!cached || cachedUid !== currentUid()) loadData();
+                if (!cacheValid()) loadData();
                 injectBoxes();
             }, 800);
         }
