@@ -1,29 +1,31 @@
 <?php
 /**
- * glulando.de - Transformation Access Service v1.2 (27.07.2026)
+ * glulando.de - Transformation Access Service v1.3 (27.07.2026)
  *
  * Ergaenzt den bestehenden Kauf-Flow (CoursePaymentService) um das,
- * was dort fehlt: Zugangsstufe, Laufzeit, VIP-Spaces und befristete Kurse.
+ * was dort fehlt: Zugangsstufe, Laufzeit, Spaces und befristete Kurse.
  *
  * Der Kurs-Teil (User anlegen, Enrollments, Login-Token, Mail) bleibt
  * komplett beim CoursePaymentService - hier wird NICHTS davon dupliziert.
  *
- * v1.2: joinSpace() traegt jetzt in ALLE Spaces mit dieser Produkt-ID ein
- *       (vorher LIMIT 1). Ein Programm braucht in der Regel zwei Spaces:
- *       einen vom Typ 'feed' fuer den Austausch und einen vom Typ 'event'
- *       fuer die Live-Calls - der Termin-Composer erscheint nur in
- *       space_type='event'. Mit LIMIT 1 waere die Kaeuferin in einem der
- *       beiden gelandet und im anderen nicht.
- * v1.1: + course_enrollments.expires_at wird auf dasselbe Datum gesetzt wie
- *       users.paid_access_until - aber NUR fuer die Enrollments dieser
- *       Bestellung (Filter auf order_id). Dauerhaft gekaufte Kurse desselben
- *       Users bleiben dadurch garantiert unbefristet. Der Ablauf-Cron
- *       entzieht spaeter exakt die befristeten Enrollments.
+ * v1.3: Spaces koennen jetzt AM MAPPING hinterlegt werden (space_ids).
+ *       Grund: community_spaces.digistore_product_id ist ein einzelnes Feld -
+ *       ein Space liesse sich damit nur EINEM Produkt zuordnen. Das
+ *       12-Wochen- und das 6-Monats-Programm sollen sich aber dieselben
+ *       Raeume teilen (die Teilnehmerinnen sollen sich begegnen).
+ *       Beide Quellen werden vereinigt und dedupliziert:
+ *         a) community_spaces.digistore_product_id = Produkt (Einzelverkauf
+ *            eines Spaces - unveraendert)
+ *         b) digistore_product_mappings.space_ids   = JSON-Liste
+ * v1.2: joinSpaces() traegt in ALLE passenden Spaces ein (vorher LIMIT 1).
+ * v1.1: + course_enrollments.expires_at nur fuer die Enrollments DIESER
+ *       Bestellung (Filter auf order_id) - dauerhafte Kaeufe bleiben frei.
  *
  * Quelle der Regeln: digistore_product_mappings (SuperAdmin -> Billing).
  *   access_level  -> users.access_level (nur Upstufung, nie Abstufung)
- *   access_weeks  -> users.paid_access_until (ADDITIV, daher funktionieren
- *                    Upgrade 12->24 und Verlaengerung mit derselben Logik)
+ *   access_weeks  -> users.paid_access_until (ADDITIV -> Upgrade und
+ *                    Verlaengerung funktionieren mit derselben Logik)
+ *   space_ids     -> community_space_members (mit Ablaufdatum)
  *   NULL/0 Wochen -> unbefristet, nichts wird befristet
  *
  * Fail-silent: Jeder Fehler wird geloggt, aber nie nach oben geworfen.
@@ -46,7 +48,7 @@ class TransformationAccessService
         if ($productId === '') return null;
         try {
             $row = Database::getInstance()->queryOne(
-                "SELECT id, access_level, access_weeks, label
+                "SELECT id, access_level, access_weeks, space_ids, label
                  FROM digistore_product_mappings
                  WHERE digistore_product_id = ? AND active = 1
                  LIMIT 1",
@@ -89,8 +91,7 @@ class TransformationAccessService
 
             // ── Laufzeit additiv verlaengern ────────────────────────
             // Laeuft der Zugang noch, wird ab dem alten Ende gerechnet,
-            // sonst ab jetzt. So addieren sich Upgrade + Verlaengerung
-            // korrekt, ohne dass Restlaufzeit verloren geht.
+            // sonst ab jetzt. So geht Restlaufzeit nie verloren.
             if ($weeks > 0) {
                 $db->execute(
                     "UPDATE users
@@ -119,8 +120,8 @@ class TransformationAccessService
             // ── Kurse dieser Bestellung befristen ───────────────────
             self::expireEnrollments($userId, $orderId, $until);
 
-            // ── Alle Spaces dieser Produkt-ID ───────────────────────
-            $spaces = self::joinSpaces($userId, $productId, $orderId, $until);
+            // ── Spaces (beide Quellen vereinigt) ────────────────────
+            $spaces = self::joinSpaces($userId, $productId, $orderId, $until, $m);
 
             error_log("[TransformAccess] User {$userId} \u{2192} {$newLevel}, +{$weeks}W, bis "
                 . ($until ?: 'unbefristet') . ", {$spaces} Space(s) (Order {$orderId})");
@@ -166,6 +167,20 @@ class TransformationAccessService
         }
     }
 
+    /** JSON-Liste aus mapping.space_ids -> saubere int-Liste. */
+    public static function spaceIdsFromMapping(?object $mapping): array
+    {
+        if (!$mapping || empty($mapping->space_ids)) return [];
+        $raw = json_decode((string)$mapping->space_ids, true);
+        if (!is_array($raw)) return [];
+        $ids = [];
+        foreach ($raw as $v) {
+            $i = (int)$v;
+            if ($i > 0) $ids[] = $i;
+        }
+        return array_values(array_unique($ids));
+    }
+
     /**
      * Setzt das Ablaufdatum auf den Enrollments GENAU DIESER Bestellung.
      * Ohne Laufzeit ($until = null) passiert nichts - der Kurs bleibt dauerhaft.
@@ -183,25 +198,38 @@ class TransformationAccessService
     }
 
     /**
-     * v1.2: Traegt den User in ALLE aktiven Spaces mit dieser Produkt-ID ein.
-     * Typischer Fall: ein 'feed'-Space fuer den Austausch + ein 'event'-Space
-     * fuer die Live-Calls. Ohne passenden Space passiert nichts (kein Fehler).
+     * Traegt den User in alle Spaces ein, die zu diesem Produkt gehoeren:
+     *   a) Spaces mit digistore_product_id = Produkt (Einzelverkauf)
+     *   b) Spaces aus mapping.space_ids (mehrere Produkte, gleiche Raeume)
+     * Doppelte werden entfernt, inaktive/geloeschte ignoriert.
      * Returns: Anzahl der eingetragenen Spaces.
      */
-    private static function joinSpaces(int $userId, string $productId, string $orderId, ?string $until): int
-    {
+    private static function joinSpaces(
+        int $userId, string $productId, string $orderId, ?string $until, ?object $mapping
+    ): int {
         $db = Database::getInstance();
+        $ids = [];
 
-        $spaces = $db->query(
+        $byProduct = $db->query(
             "SELECT id FROM community_spaces
              WHERE digistore_product_id = ? AND status = 'active'",
             [$productId]
         );
-        if (empty($spaces)) return 0;
+        foreach (($byProduct ?: []) as $s) { $ids[] = (int)$s->id; }
+
+        foreach (self::spaceIdsFromMapping($mapping) as $id) { $ids[] = $id; }
+
+        $ids = array_values(array_unique(array_filter($ids)));
+        if (empty($ids)) return 0;
 
         $count = 0;
-        foreach ($spaces as $space) {
-            $spaceId = (int)$space->id;
+        foreach ($ids as $spaceId) {
+            // Nur aktive Spaces - schuetzt vor Karteileichen im Mapping.
+            $ok = $db->queryOne(
+                "SELECT id FROM community_spaces WHERE id = ? AND status = 'active'",
+                [$spaceId]
+            );
+            if (!$ok) continue;
 
             $existing = $db->queryOne(
                 "SELECT id FROM community_space_members WHERE space_id = ? AND user_id = ?",
