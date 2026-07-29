@@ -1,12 +1,12 @@
 /**
- * admin-riddle-post-btn.js v1.2 (29.07.2026)
+ * admin-riddle-post-btn.js v1.3 (29.07.2026)
+ * v1.3: Ablaufdatum ist PFLICHT (Backend v1.1 erzwingt es ebenfalls). Grund:
+ *       Kommentare sind bis zum Ablauf gesperrt — ohne Ablauf blieben sie
+ *       dauerhaft zu. Modal erklaert die Sperre jetzt direkt.
  * v1.2 BUGFIX SICHTBARKEIT: Der Button trug die Klasse `wce-btn`.
  *      member-wa-composer-extras.js v3.0 raeumt bei jedem Neuaufbau des
- *      Composers ALLE `.wce-btn` per removeAll() weg (und laeuft ueber einen
- *      MutationObserver, also sehr oft) -> der Rätsel-Button verschwand
- *      sofort wieder bzw. war nie zu sehen. Jetzt eigenstaendige Klasse
- *      `app-rid-btn` (Styling ist ohnehin vollstaendig eigen) + Diagnose-
- *      Helfer window.glRiddleDebug().
+ *      Composers ALLE `.wce-btn` weg -> der Button verschwand sofort wieder.
+ *      Jetzt eigenstaendige Klasse `app-rid-btn` + window.glRiddleDebug().
  * v1.1 Escaping komplett + Ablaufdatum beim Wiederoeffnen erhalten.
  * v1.0 Admin-only "Rätsel"-Button im Composer + Modal.
  *
@@ -42,6 +42,7 @@ if (!document.getElementById('app-riddle-css')) {
         '.app-rid-modal input,.app-rid-modal textarea{width:100%;padding:10px 12px;border:1.5px solid #d1d7db;border-radius:10px;font-size:14px;box-sizing:border-box;background:#fff;color:#111b21;font-family:inherit}'+
         '.app-rid-modal textarea{min-height:70px;resize:vertical}'+
         '.app-rid-hint{font-size:11px;color:#9ca3af;margin-top:4px}'+
+        '.app-rid-lock{font-size:11px;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:8px 10px;margin-top:8px;line-height:1.45}'+
         '.app-rid-submit{margin-top:14px;width:100%;padding:12px;background:#d97706;color:#fff;border:none;border-radius:10px;font-size:15px;font-weight:600;cursor:pointer;font-family:inherit}'+
         '.app-rid-clear{margin-top:8px;width:100%;padding:9px;background:transparent;border:1px solid #e5e7eb;color:#6b7280;border-radius:10px;font-size:13px;cursor:pointer;font-family:inherit}'+
         '@media(min-width:560px){.app-rid-ov{align-items:center}.app-rid-modal{border-radius:16px;max-height:80vh}}';
@@ -54,11 +55,12 @@ function esc(v){
     });
 }
 
-function defaultExpiry(){
-    var d = new Date(); d.setDate(d.getDate() + 3);
-    function p(n){ return n < 10 ? '0'+n : n; }
-    return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+'T'+p(d.getHours())+':'+p(d.getMinutes());
+function pad(n){ return n < 10 ? '0'+n : n; }
+function toLocal(d){
+    return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+'T'+pad(d.getHours())+':'+pad(d.getMinutes());
 }
+function defaultExpiry(){ var d = new Date(); d.setDate(d.getDate() + 3); return toLocal(d); }
+function minExpiry(){ return toLocal(new Date(Date.now() + 5*60000)); }
 
 /* v1.2: KEINE wce-btn-Klasse mehr (wird sonst von wce v3.0 entfernt) */
 function makeBtn(){
@@ -90,8 +92,9 @@ function openModal(){
             '<input type="text" id="app-rid-hint" maxlength="200" placeholder="z.B. Man faltet es zusammen" value="'+esc(d.hint)+'">'+
             '<label>Punkte bei richtiger Lösung</label>'+
             '<input type="number" id="app-rid-pts" min="1" max="500" step="1" value="'+esc(d.points)+'">'+
-            '<label>Ablaufdatum (optional)</label>'+
-            '<input type="datetime-local" id="app-rid-exp" value="'+esc(d._expLocal || '')+'">'+
+            '<label>Rätsel läuft bis (Pflicht)</label>'+
+            '<input type="datetime-local" id="app-rid-exp" min="'+esc(minExpiry())+'" value="'+esc(d._expLocal || defaultExpiry())+'">'+
+            '<div class="app-rid-lock">🔒 Bis zu diesem Zeitpunkt sind die <b>Kommentare gesperrt</b> – niemand kann die Lösung verraten. Danach öffnen sie automatisch und du postest die Auflösung als Kommentar.</div>'+
             '<div class="app-rid-hint">1 Versuch pro Mitglied und Tag. Die ersten 3 Löser bekommen +25 % Bonus.</div>'+
             '<button class="app-rid-submit" id="app-rid-save">🧩 Übernehmen</button>'+
             (_pending ? '<button class="app-rid-clear" id="app-rid-clear-btn">✕ Vorgemerktes Rätsel entfernen</button>' : '')+
@@ -115,12 +118,14 @@ function saveModal(){
     if (!q)   { toast('error','Bitte Rätselfrage eingeben'); return; }
     if (!sol) { toast('error','Bitte Lösungswort eingeben'); return; }
     if (isNaN(pts) || pts < 1 || pts > 500) { toast('error','Punkte: 1 bis 500'); return; }
-    if (exp && new Date(exp).getTime() < Date.now() + 60000) { toast('error','Ablauf muss in der Zukunft liegen'); return; }
+    /* v1.3: Ablauf ist Pflicht — daran haengt die Kommentar-Freigabe */
+    if (!exp) { toast('error','Bitte Laufzeit-Ende wählen (steuert die Kommentar-Freigabe)'); return; }
+    if (new Date(exp).getTime() < Date.now() + 60000) { toast('error','Ende muss in der Zukunft liegen'); return; }
 
     _pending = {
         question: q, solution: sol, hint: hint, points: pts,
-        expires_at: exp ? new Date(exp).toISOString() : null,
-        _expLocal: exp || ''
+        expires_at: new Date(exp).toISOString(),
+        _expLocal: exp
     };
     var ov = document.getElementById('app-rid-ov'); if (ov) ov.remove();
     markBtnActive(true);
@@ -140,7 +145,7 @@ function attach(postId, riddle){
     };
     return API.post('/community/riddles/'+postId+'/set', body).then(function(r){
         if (r === null) { toast('error','Rätsel konnte nicht gesetzt werden'); markBtnActive(false); return; }
-        toast('info','🧩 Rätsel angehängt');
+        toast('info','🧩 Rätsel angehängt – Kommentare bis zum Ende gesperrt');
         markBtnActive(false);
         try { if (window.GLRiddleRender && window.GLRiddleRender.refresh) window.GLRiddleRender.refresh(postId); } catch(e){}
     }).catch(function(){ toast('error','Rätsel-Fehler'); markBtnActive(false); });
@@ -207,11 +212,9 @@ setInterval(function(){
     if (location.pathname !== _lastPath) { _lastPath = location.pathname; if (_pending) clearPending(); }
 }, 800);
 
-/* v1.2: Mobile-Diagnose — in der Adresszeile nicht nutzbar, aber ueber die
-   Konsole/Remote-Debug: window.glRiddleDebug() */
 window.glRiddleDebug = function(){
     return {
-        version: '1.2',
+        version: '1.3',
         isAdmin: isAdmin(),
         role: (typeof State !== 'undefined' && State.user && State.user.role) || null,
         anchorFound: !!findAnchor(),
@@ -220,5 +223,5 @@ window.glRiddleDebug = function(){
     };
 };
 
-console.log('[app-riddle] v1.2 ready');
+console.log('[app-riddle] v1.3 ready');
 })();
