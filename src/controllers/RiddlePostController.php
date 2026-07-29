@@ -1,11 +1,19 @@
 <?php
 /**
- * Riddle Post Controller v1.1 (29.07.2026)
- * v1.1: Ablaufdatum ist jetzt PFLICHT. Grund: die Kommentarsperre
- *       (RiddleCommentGuard) haengt am Ablaufzeitpunkt — ohne Ablauf blieben
- *       die Kommentare dauerhaft zu. Zusaetzlich liefert get() jetzt
- *       'comments_locked', damit das Frontend die Kommentar-UI passend
- *       ausblendet und den Freigabe-Zeitpunkt anzeigen kann.
+ * Riddle Post Controller v1.2 (29.07.2026)
+ * v1.2: KI-KOMMENTARE AN DER QUELLE ABGESCHALTET. Die drei KI-Pfade greifen
+ *       zwar ohnehin nicht auf Admin-Posts zu (FakeMemberExpertReplyService
+ *       filtert u.role IN ('member','free'), SpaceAutoReplyService::handleNewPost
+ *       bricht bei Admin-Autoren ab, autoreply-queue reagiert nur auf
+ *       Member-Kommentare — und die sind waehrend des Raetsels gesperrt).
+ *       EIN Restfall blieb: haengt man ein Raetsel an einen AELTEREN Post, unter
+ *       dem Member bereits kommentiert haben, koennen noch Queue-Eintraege
+ *       pending sein und nach ihrem Delay feuern. Deshalb beim Setzen:
+ *         1) posts.ai_commented = 1  -> projektweiter KI-Kommentar-Lock
+ *         2) offene comment_auto_reply_queue-Eintraege des Posts -> 'skipped'
+ *       Zwei Zeilen an der Quelle statt Guards in drei grossen Cron-Dateien.
+ * v1.1: Ablaufdatum ist Pflicht (die Kommentar-Freigabe haengt daran) +
+ *       'comments_locked' im get()-Response fuer das Frontend.
  * v1.0: Grundfunktion.
  *
  * Raetsel-Posts: Admin haengt an einen Post ein Raetsel mit Loesungswort +
@@ -22,7 +30,7 @@
  *  - Punkte einmalig pro Post (reference_type='riddle_solved')
  *  - Autor bekommt keine Punkte fuer das eigene Raetsel
  *  - Kommentare bis Ablauf gesperrt (RiddleCommentGuard) -> Spoiler-Schutz
- *  - KI-Mitglieder koennen nicht teilnehmen (fake_members haben keinen API-Zugang)
+ *  - KI kommentiert Raetsel-Posts nicht (ai_commented-Lock + Queue-Cancel)
  *
  * Endpoints:
  *  GET    /api/v1/community/riddles/{id}        Daten (ohne Loesung)
@@ -231,10 +239,25 @@ class RiddlePostController
             'expires_at' => date('c', $expTs),
         ];
 
+        // v1.2: ai_commented = 1 setzen -> projektweiter KI-Kommentar-Lock.
         $this->db->execute(
-            "UPDATE posts SET metadata = ? WHERE id = ?",
+            "UPDATE posts SET metadata = ?, ai_commented = 1 WHERE id = ?",
             [json_encode($meta, JSON_UNESCAPED_UNICODE), $postId]
         );
+
+        // v1.2: Bereits eingereihte KI-Antworten fuer diesen Post abbrechen
+        // (Fall: Raetsel wird an einen aelteren Post mit Member-Kommentaren
+        // gehaengt und ein Queue-Eintrag wartet noch auf sein Delay).
+        try {
+            $this->db->execute(
+                "UPDATE comment_auto_reply_queue
+                    SET status = 'skipped', processed_at = NOW()
+                  WHERE post_id = ? AND status = 'pending'",
+                [$postId]
+            );
+        } catch (\Throwable $e) {
+            error_log('[Riddle set] Queue-Cancel: ' . $e->getMessage());
+        }
 
         $out = $meta['riddle'];
         unset($out['hash']);
@@ -255,6 +278,8 @@ class RiddlePostController
         if (!is_array($meta)) $meta = [];
         unset($meta['riddle']);
         $metaJson = empty($meta) ? null : json_encode($meta, JSON_UNESCAPED_UNICODE);
+        // ai_commented bleibt bewusst auf 1: der Post war bereits fuer die KI
+        // gesperrt, ein nachtraeglicher KI-Kommentar waere hier ueberraschend.
         $this->db->execute("UPDATE posts SET metadata = ? WHERE id = ?", [$metaJson, $postId]);
 
         Response::success(null, 'R' . "\u{00E4}" . 'tsel entfernt.');
