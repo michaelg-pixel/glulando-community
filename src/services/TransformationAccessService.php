@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de - Transformation Access Service v1.3 (27.07.2026)
+ * glulando.de - Transformation Access Service v1.4 (29.07.2026)
  *
  * Ergaenzt den bestehenden Kauf-Flow (CoursePaymentService) um das,
  * was dort fehlt: Zugangsstufe, Laufzeit, Spaces und befristete Kurse.
@@ -8,6 +8,19 @@
  * Der Kurs-Teil (User anlegen, Enrollments, Login-Token, Mail) bleibt
  * komplett beim CoursePaymentService - hier wird NICHTS davon dupliziert.
  *
+ * v1.4: KURSE LAUFEN NICHT MEHR AB (Produktentscheidung 29.07.2026).
+ *       Bisher setzte expireEnrollments() ein Ablaufdatum auf die
+ *       Enrollments der Bestellung, sobald das Produkt eine Laufzeit hatte.
+ *       Der Tages-Cron (user-access-expiry-runner v2.1, glAccessExpireEnrollments)
+ *       hat diese Enrollments danach auf status='revoked' gesetzt - die
+ *       Kaeuferin verlor also nach 12 bzw. 24 Wochen ihre Videokurse.
+ *       Gewollt ist: Kurse bleiben dauerhaft, NUR die zeitgebundenen
+ *       Leistungen enden (Live-Q&A-Space, KI-Kontingent ueber access_level).
+ *       Deshalb wird auf den Enrollments kein expires_at mehr gesetzt.
+ *       Der Cron bleibt unveraendert - ohne Ablaufdatum fasst er sie nicht an.
+ *       Spaces laufen weiterhin ab (community_space_members.expires_at).
+ *       Soll ein kuenftiges Produkt befristete Kurse haben, gehoert die
+ *       Befristung wieder hierher - bewusst NICHT in den Cron.
  * v1.3: Spaces koennen jetzt AM MAPPING hinterlegt werden (space_ids).
  *       Grund: community_spaces.digistore_product_id ist ein einzelnes Feld -
  *       ein Space liesse sich damit nur EINEM Produkt zuordnen. Das
@@ -20,6 +33,7 @@
  * v1.2: joinSpaces() traegt in ALLE passenden Spaces ein (vorher LIMIT 1).
  * v1.1: + course_enrollments.expires_at nur fuer die Enrollments DIESER
  *       Bestellung (Filter auf order_id) - dauerhafte Kaeufe bleiben frei.
+ *       (in v1.4 wieder entfernt, siehe oben)
  *
  * Quelle der Regeln: digistore_product_mappings (SuperAdmin -> Billing).
  *   access_level  -> users.access_level (nur Upstufung, nie Abstufung)
@@ -73,7 +87,8 @@ class TransformationAccessService
     }
 
     /**
-     * Wendet Stufe + Laufzeit + Kursbefristung + Spaces an.
+     * Wendet Stufe + Laufzeit + Spaces an.
+     * v1.4: Kurse werden NICHT mehr befristet - sie bleiben dauerhaft.
      * Returns true, wenn eine Regel gegriffen hat.
      */
     public static function grant(int $userId, string $productId, string $orderId): bool
@@ -117,8 +132,9 @@ class TransformationAccessService
                 }
             }
 
-            // ── Kurse dieser Bestellung befristen ───────────────────
-            self::expireEnrollments($userId, $orderId, $until);
+            // ── Kurse: BEWUSST KEINE Befristung (v1.4) ──────────────
+            // Videokurse bleiben der Kaeuferin dauerhaft erhalten. Ohne
+            // gesetztes expires_at fasst der Tages-Cron sie nicht an.
 
             // ── Spaces (beide Quellen vereinigt) ────────────────────
             $spaces = self::joinSpaces($userId, $productId, $orderId, $until, $m);
@@ -179,22 +195,6 @@ class TransformationAccessService
             if ($i > 0) $ids[] = $i;
         }
         return array_values(array_unique($ids));
-    }
-
-    /**
-     * Setzt das Ablaufdatum auf den Enrollments GENAU DIESER Bestellung.
-     * Ohne Laufzeit ($until = null) passiert nichts - der Kurs bleibt dauerhaft.
-     */
-    private static function expireEnrollments(int $userId, string $orderId, ?string $until): void
-    {
-        if ($until === null || $orderId === '') return;
-
-        Database::getInstance()->execute(
-            "UPDATE course_enrollments
-             SET expires_at = ?
-             WHERE user_id = ? AND order_id = ? AND status = 'active'",
-            [$until, $userId, $orderId]
-        );
     }
 
     /**
