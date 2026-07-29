@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — HTTP Response Helper v1.1
+ * glulando.de — HTTP Response Helper v1.2
+ * v1.2: Cache-Control: no-store auf allen JSON-Antworten. Ohne Header
+ *       durften Browser/Proxy/CDN authentifizierte API-Antworten
+ *       heuristisch cachen — bei User-Wechsel im selben Browser konnten
+ *       dadurch fremde Daten (z.B. Referral-Zaehler) angezeigt werden.
  * v1.1: JSON_INVALID_UTF8_SUBSTITUTE verhindert stille Failures bei
  *       ungueltigen UTF-8-Bytes in Transcript-Texten etc.
  *       Fallback-Response wenn json_encode false zurueckgibt.
@@ -14,6 +18,12 @@ class Response
     {
         http_response_code($status);
         header('Content-Type: application/json; charset=utf-8');
+
+        // v1.2: Authentifizierte API-Antworten duerfen nirgends zwischengespeichert werden.
+        if (!headers_sent()) {
+            header('Cache-Control: no-store, no-cache, must-revalidate, private');
+            header('Pragma: no-cache');
+        }
 
         $flags = JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE;
         $encoded = json_encode($data, $flags);
