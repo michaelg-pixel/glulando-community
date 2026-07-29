@@ -1,6 +1,24 @@
 <?php
 /**
- * glulando.de — Member Course Controller v2.7
+ * glulando.de — Member Course Controller v2.8
+ * v2.8 29.07.2026: HARD-GATE fuer Coaching-Kurse. Kurse, die ueber ein aktives
+ *       DS24-Produkt-Mapping vergeben werden (digistore_product_mappings.
+ *       course_ids, siehe TransformationAccessService v1.5), sind KEINE
+ *       Einzelprodukte — sie gehoeren ausschliesslich den Kaeuferinnen des
+ *       jeweiligen Coachings. Bisher blockierte getPlayer() zwar das Abspielen
+ *       (403), aber die Kurskachel erschien weiter in der Kursliste ALLER
+ *       Member und getCourse() lieferte die Verkaufsseite aus — inklusive
+ *       Titel, Beschreibung, Curriculum und Vorschau-Lektionen. Fuer ein
+ *       exklusives 1.500-/2.500-EUR-Programm ist das falsch.
+ *       Jetzt gilt: kein aktives Enrollment + kein Admin -> Kurs existiert
+ *       fuer diesen User nicht (aus der Liste gefiltert, 404 auf Detail und
+ *       Player). Umgesetzt ueber isGatedWithoutAccess(), das den bestehenden
+ *       Plugin-Guard (v1.7) um die Mapping-Pruefung erweitert — die 404-Pfade
+ *       in getCourse()/getPlayer() bleiben dadurch unveraendert.
+ *       course_ids ist eine TEXT-Spalte (kein echtes JSON) -> bewusst
+ *       json_decode in PHP statt JSON_CONTAINS, das auf TEXT nicht greift.
+ *       Fail-safe: bei Fehler KEIN Gate (regulaere Kurse nie faelschlich
+ *       sperren). Additiv, keine Schema-Aenderung.
  * v2.7: + lessons je Modul in getCourse(). Die Sales-View listete bisher NUR
  *       Modulnamen — die Lektionen darunter fehlten komplett, und die als
  *       "Kostenlose Vorschau" markierten Lektionen waren dort nicht als solche
@@ -88,6 +106,9 @@ class MemberCourseController
 {
     private Database $db;
 
+    /** v2.8: Prozess-Cache fuer mappingGatedCourseIds() (Map id => true). */
+    private ?array $gatedIds = null;
+
     public function __construct() { $this->db = Database::getInstance(); }
 
     public function listCourses(array $params): void
@@ -130,10 +151,18 @@ class MemberCourseController
             [$uid, $wid, $uid]
         );
 
+        // v2.8: Coaching-Kurse (aus digistore_product_mappings.course_ids) sind
+        // fuer Nicht-Teilnehmerinnen komplett unsichtbar — nicht nur gesperrt.
+        // Die Filterung laeuft bewusst in PHP: course_ids ist eine TEXT-Spalte,
+        // JSON_CONTAINS greift darauf nicht zuverlaessig.
+        $gated   = $this->mappingGatedCourseIds();
         $isAdmin = $this->isAdmin();
-        foreach ($courses as $c) {
+        $visible = [];
+        foreach (($courses ?: []) as $c) {
             $c->has_access = !empty($c->enrollment_id) || $isAdmin;
+            if (!$c->has_access && isset($gated[(int)$c->id])) continue;
             $c->progress_pct = !empty($c->enrollment_id) ? $this->calcProgress((int)$c->id, $uid) : 0;
+            $visible[] = $c;
         }
 
         // v2.6: + thumbnail_url — Bundle-Karten zeigen das Auto-Cover.
@@ -145,7 +174,7 @@ class MemberCourseController
             [$wid]
         );
 
-        Response::success(['courses' => $courses, 'bundles' => $bundles]);
+        Response::success(['courses' => $visible, 'bundles' => $bundles]);
     }
 
     public function getCourse(array $params): void
@@ -176,9 +205,10 @@ class MemberCourseController
 
         // v1.7: Plugin-gebundener Kurs ohne Lizenz/Enrollment -> 404 (nicht
         // einzeln kaufbar, soll fuer Nicht-Kaeufer gar nicht existieren).
+        // v2.8: gilt jetzt genauso fuer Coaching-Kurse aus dem DS24-Mapping.
         // Admins duerfen zur Vorschau durch.
         if (!$enrollment && !$this->isAdmin()
-            && $this->isPluginGatedWithoutAccess((int)$course->id, $uid)) {
+            && $this->isGatedWithoutAccess((int)$course->id, $uid)) {
             Response::error('Kurs nicht gefunden', 404);
             return;
         }
@@ -307,11 +337,12 @@ class MemberCourseController
         // v1.4: Admin/Owner-Vorschau ohne Enrollment. Sonst 403.
         // v1.7: Bei plugin-gebundenem Kurs ohne Lizenz -> 404 (nicht 403),
         //       damit der Kurs fuer Nicht-Kaeufer wie nicht-existent wirkt.
+        // v2.8: Gleiches Verhalten fuer Coaching-Kurse aus dem DS24-Mapping.
         $isAdminPreview = false;
         if (!$enrollment) {
             if ($this->isAdmin()) {
                 $isAdminPreview = true;
-            } elseif ($this->isPluginGatedWithoutAccess((int)$course->id, $uid)) {
+            } elseif ($this->isGatedWithoutAccess((int)$course->id, $uid)) {
                 Response::error('Kurs nicht gefunden', 404);
                 return;
             } else {
@@ -493,6 +524,73 @@ class MemberCourseController
     // ───────────────────────────────────────────────────────────────
     // Helpers
     // ───────────────────────────────────────────────────────────────
+
+    /**
+     * v2.8: IDs aller Kurse, die ueber ein AKTIVES DS24-Produkt-Mapping
+     * vergeben werden (digistore_product_mappings.course_ids).
+     *
+     * Diese Kurse sind Bestandteil eines Coachings und werden ausschliesslich
+     * ueber TransformationAccessService::grant() per Enrollment freigeschaltet.
+     * Sie sind nicht einzeln kaufbar und sollen fuer alle anderen Mitglieder
+     * gar nicht erst sichtbar sein.
+     *
+     * Bewusst json_decode in PHP statt JSON_CONTAINS: course_ids ist als TEXT
+     * angelegt, nicht als JSON-Spalte — JSON-Funktionen greifen darauf nicht
+     * zuverlaessig (bekannte Projekt-Falle bei DS24-JSON-Spalten).
+     *
+     * Prozess-Cache: der Wert wird pro Request nur einmal geladen; die Tabelle
+     * hat eine Handvoll Zeilen, der Query ist billig.
+     *
+     * Fail-safe: bei Fehler leere Liste = KEIN Gate. Ein Problem hier darf
+     * niemals regulaere Kurse fuer alle Mitglieder unsichtbar machen.
+     *
+     * @return array<int,bool> Map courseId => true
+     */
+    private function mappingGatedCourseIds(): array
+    {
+        if ($this->gatedIds !== null) return $this->gatedIds;
+
+        $out = [];
+        try {
+            $rows = $this->db->query(
+                "SELECT course_ids FROM digistore_product_mappings
+                  WHERE active = 1 AND course_ids IS NOT NULL AND course_ids <> ''"
+            );
+            foreach (($rows ?: []) as $r) {
+                $ids = json_decode((string)($r->course_ids ?? ''), true);
+                if (!is_array($ids)) continue;
+                foreach ($ids as $v) {
+                    $i = (int)$v;
+                    if ($i > 0) $out[$i] = true;
+                }
+            }
+        } catch (\Throwable $e) {
+            error_log('[MemberCourse] mappingGatedCourseIds-Fehler: ' . $e->getMessage());
+            $out = [];
+        }
+
+        $this->gatedIds = $out;
+        return $out;
+    }
+
+    /**
+     * v2.8: Gesamt-Gate fuer die Detail- und Player-Route.
+     * true = dieser Kurs soll fuer diesen User wie nicht-existent wirken (404).
+     *
+     * Aufrufer haben Enrollment und Admin-Rolle bereits ausgeschlossen.
+     * Zwei Quellen:
+     *   1. Coaching-Kurs aus digistore_product_mappings.course_ids (v2.8)
+     *   2. Plugin-gebundener Kurs ohne aktive Lizenz (v1.7)
+     */
+    private function isGatedWithoutAccess(int $courseId, int $uid): bool
+    {
+        if ($courseId <= 0) return false;
+
+        $gated = $this->mappingGatedCourseIds();
+        if (isset($gated[$courseId])) return true;
+
+        return $this->isPluginGatedWithoutAccess($courseId, $uid);
+    }
 
     /**
      * v2.5: Das dem Kurs zugeordnete Tool (generated_tools.linked_course_id)
