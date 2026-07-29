@@ -1,5 +1,5 @@
 /**
- * course-community-bridge-patch.js v1.0
+ * course-community-bridge-patch.js v1.1
  *
  * Problem: Wer per Direktlink aus der Kauf-/Freebie-Mail auf
  * /courses/{slug}/learn landet, sieht nur den Videokurs. Die Community
@@ -11,6 +11,10 @@
  * - Tour bereits gemacht     -> Primaerbutton "Zur Community"
  * Klick navigiert nach /dashboard und feuert dort 'gl:start-onbtour'
  * (Listener aus member-onboarding-tour.js v1.6).
+ *
+ * v1.1: Exportiert window.GlCourseBridge.goCommunity(withTour), damit
+ *       course-player-tour-patch.js im letzten Tour-Schritt dieselbe
+ *       Navigation + Tour-Uebergabe nutzen kann (keine Duplikation).
  *
  * Kein Admin-Setup noetig, kursunabhaengig, fail-safe.
  * Re-Inject via setInterval (Player rendert bei Lektionswechsel neu).
@@ -157,5 +161,7 @@ if (document.readyState === 'loading') {
     boot();
 }
 
-window.__glCcbLoaded = '1.0';
+/* v1.1: Export fuer course-player-tour-patch.js */
+window.GlCourseBridge = { goCommunity: goCommunity };
+window.__glCcbLoaded = '1.1';
 })();
