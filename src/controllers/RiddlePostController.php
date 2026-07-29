@@ -1,6 +1,12 @@
 <?php
 /**
- * Riddle Post Controller v1.0 (29.07.2026)
+ * Riddle Post Controller v1.1 (29.07.2026)
+ * v1.1: Ablaufdatum ist jetzt PFLICHT. Grund: die Kommentarsperre
+ *       (RiddleCommentGuard) haengt am Ablaufzeitpunkt — ohne Ablauf blieben
+ *       die Kommentare dauerhaft zu. Zusaetzlich liefert get() jetzt
+ *       'comments_locked', damit das Frontend die Kommentar-UI passend
+ *       ausblendet und den Freigabe-Zeitpunkt anzeigen kann.
+ * v1.0: Grundfunktion.
  *
  * Raetsel-Posts: Admin haengt an einen Post ein Raetsel mit Loesungswort +
  * Punktwert. Member tragen die Loesung direkt im Post ein; bei Treffer gibt
@@ -15,6 +21,7 @@
  *  - Brute-Force: 1 Versuch/Post/Tag + max. 10 Versuche/Tag global
  *  - Punkte einmalig pro Post (reference_type='riddle_solved')
  *  - Autor bekommt keine Punkte fuer das eigene Raetsel
+ *  - Kommentare bis Ablauf gesperrt (RiddleCommentGuard) -> Spoiler-Schutz
  *  - KI-Mitglieder koennen nicht teilnehmen (fake_members haben keinen API-Zugang)
  *
  * Endpoints:
@@ -73,17 +80,18 @@ class RiddlePostController
         );
 
         Response::success([
-            'has_riddle'     => true,
-            'question'       => (string)($r['question'] ?? ''),
-            'hint'           => (string)($r['hint'] ?? ''),
-            'points'         => (int)($r['points'] ?? 0),
-            'expires_at'     => $r['expires_at'] ?? null,
-            'expired'        => $expired,
-            'solved_count'   => (int)($cnt->c ?? 0),
-            'solved'         => (bool)$solvedRow,
-            'my_points'      => $solvedRow ? (int)$solvedRow->points_awarded : 0,
-            'tried_today'    => (bool)$todayRow,
-            'is_owner'       => ((int)$post->user_id === $uid),
+            'has_riddle'      => true,
+            'question'        => (string)($r['question'] ?? ''),
+            'hint'            => (string)($r['hint'] ?? ''),
+            'points'          => (int)($r['points'] ?? 0),
+            'expires_at'      => $r['expires_at'] ?? null,
+            'expired'         => $expired,
+            'comments_locked' => !$expired,   // v1.1: Spoiler-Schutz bis Ablauf
+            'solved_count'    => (int)($cnt->c ?? 0),
+            'solved'          => (bool)$solvedRow,
+            'my_points'       => $solvedRow ? (int)$solvedRow->points_awarded : 0,
+            'tried_today'     => (bool)$todayRow,
+            'is_owner'        => ((int)$post->user_id === $uid),
         ]);
     }
 
@@ -206,9 +214,12 @@ class RiddlePostController
         if ($points < 1 || $points > self::MAX_POINTS) {
             Response::error('Punkte: 1 bis ' . self::MAX_POINTS . '.', 422); return;
         }
-        if ($expiresAt !== '' && strtotime($expiresAt) === false) {
-            Response::error('Ung' . "\u{00FC}" . 'ltiges Ablaufdatum.', 422); return;
-        }
+
+        // v1.1: Ablauf ist Pflicht — daran haengt die Kommentar-Freigabe.
+        if ($expiresAt === '') { Response::error('Ablaufdatum ist Pflicht.', 422); return; }
+        $expTs = strtotime($expiresAt);
+        if ($expTs === false) { Response::error('Ung' . "\u{00FC}" . 'ltiges Ablaufdatum.', 422); return; }
+        if ($expTs <= time()) { Response::error('Ablauf muss in der Zukunft liegen.', 422); return; }
 
         $meta = $post->metadata ? json_decode($post->metadata, true) : [];
         if (!is_array($meta)) $meta = [];
@@ -217,7 +228,7 @@ class RiddlePostController
             'hint'       => mb_substr($hint, 0, 200),
             'hash'       => hash('sha256', $this->normalize($solution)),
             'points'     => $points,
-            'expires_at' => $expiresAt !== '' ? date('c', strtotime($expiresAt)) : null,
+            'expires_at' => date('c', $expTs),
         ];
 
         $this->db->execute(
