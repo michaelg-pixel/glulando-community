@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando.de — Comment Controller v2.8
+ * glulando.de — Comment Controller v2.9
+ * v2.9 (2026-07-29): + RAETSEL-SPERRE. Solange an einem Post ein Raetsel
+ *      laeuft (metadata.riddle, expires_at in der Zukunft), sind Kommentare
+ *      komplett gesperrt — fuer Member UND Admins. Ohne die Sperre koennte
+ *      jemand die Loesung in die Kommentare schreiben und das Raetsel fuer
+ *      alle entwerten. Nach Ablauf oeffnen die Kommentare automatisch,
+ *      damit der Coach die Loesung posten kann. Logik in
+ *      Services\RiddleCommentGuard (auch von den KI-Pfaden nutzbar).
  * v2.8 (2026-06-12): + MemberActivityHooks::checkPostTraction nach Kommentar
  *      → Post-Autor kann Traction-Bonus erhalten wenn genug echte Member
  *      reagieren/kommentieren. Idempotent + schwellenbasiert im Hook.
@@ -31,6 +38,7 @@ use Glulando\Services\SpaceAiConfigService;
 use Glulando\Services\CommentNotificationService;
 use Glulando\Services\MemberActivityHooks;
 use Glulando\Services\ReplyTriggerHelper;
+use Glulando\Services\RiddleCommentGuard;
 
 class CommentController
 {
@@ -53,6 +61,11 @@ class CommentController
 
         if (!$this->canAccessWebapp((int)$user->sub, (int)$post->webapp_id)) {
             Response::error('Kein Zugang zu dieser Community.', 403); return;
+        }
+
+        // v2.9: Raetsel laeuft -> Kommentare gesperrt (auch fuer Admins)
+        if (RiddleCommentGuard::isLocked($postId)) {
+            Response::error(RiddleCommentGuard::message($postId), 423); return;
         }
 
         $webappId = (int)$post->webapp_id;
