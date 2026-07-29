@@ -1,10 +1,16 @@
 /**
- * glulando - SuperAdmin Plans & Billing: DS24-Mapping Editor v1.4 (29.07.2026)
+ * glulando - SuperAdmin Plans & Billing: DS24-Mapping Editor v1.5 (29.07.2026)
  *
  * Macht den bisher read-only Tab "DS24-Mapping" schreibfähig.
  * Felder: Zugangsstufe, Zugangsdauer (Wochen), Abrechnung, Community,
- *         Spaces (Mehrfachauswahl), Aktiv.
+ *         Spaces (Mehrfachauswahl), Kurse (Mehrfachauswahl), Aktiv.
  *
+ * v1.5: + Kurs-Mehrfachauswahl (course_ids). Kurse hingen bisher an einem
+ *       separaten course_bundle mit derselben DS24-Produkt-ID – ein Produkt
+ *       musste also an zwei Orten gepflegt werden. Jetzt wird ein Produkt
+ *       hier vollständig konfiguriert. Kurse laufen bewusst NICHT ab
+ *       (TransformationAccessService v1.4/v1.5), Spaces schon – deshalb sind
+ *       es zwei getrennte Listen mit unterschiedlichem Hinweistext.
  * v1.4: FIX – der Dauer-Guard prüfte auf location.pathname beginnend mit
  *       '/superadmin/finance'. Das trifft nur auf community.glulando.de zu.
  *       Auf superadmin.glulando.de ist "superadmin" bereits die Domain, der
@@ -22,10 +28,8 @@
  *       Server-Fehlermeldungen (bekannt aus superadmin-wp-licenses-trial-patch
  *       v1.1, "BUG #2"). Ohne den direkten fetch wären Validierungstexte wie
  *       "DS24 Produkt-ID bereits vergeben" für den Nutzer unsichtbar.
- *       (Korrektur zu v1.1: API.post existiert sehr wohl – die Begründung
- *       damals war halb falsch, der Grund oben trägt aber weiterhin.)
  *
- * Endpoints (SuperAdminProductMappingController):
+ * Endpoints (SuperAdminProductMappingController v1.2):
  *   GET/POST    /api/v1/superadmin/billing/mappings
  *   PATCH/DEL   /api/v1/superadmin/billing/mappings/{id}
  *
@@ -51,9 +55,10 @@
     const TYPE_LABEL  = { feed: 'Feed', event: 'Termine', course: 'Kurse', resources: 'Material', chat: 'Chat' };
     const PATH = '/superadmin/billing/mappings';
 
-    let cache = { mappings: [], webapps: [], spaces: [] };
+    let cache = { mappings: [], webapps: [], spaces: [], courses: [] };
     let editId = null;   // null = Formular zu, 0 = neu, >0 = bearbeiten
     let pickedSpaces = [];
+    let pickedCourses = [];
 
     /* ════════ Request-Helper (Server-Fehler bleiben sichtbar) ════════ */
     async function req(method, path, body) {
@@ -76,8 +81,8 @@
         return (parsed && parsed.data) ? parsed.data : (parsed || {});
     }
 
-    /** space_ids kommt als JSON-String aus der DB. */
-    function parseSpaceIds(v) {
+    /** space_ids/course_ids kommen als JSON-String aus der DB. */
+    function parseIds(v) {
         if (!v) return [];
         if (Array.isArray(v)) return v.map(Number).filter(Boolean);
         try { const a = JSON.parse(v); return Array.isArray(a) ? a.map(Number).filter(Boolean) : []; }
@@ -98,6 +103,7 @@
         cache.mappings = data.mappings || [];
         cache.webapps  = data.webapps  || [];
         cache.spaces   = data.spaces   || [];
+        cache.courses  = data.courses  || [];
         paint(host);
     }
 
@@ -119,7 +125,7 @@
         </div>`;
 
         host.querySelector('#gl-map-new')?.addEventListener('click', () => {
-            editId = 0; pickedSpaces = []; paintForm(host);
+            editId = 0; pickedSpaces = []; pickedCourses = []; paintForm(host);
         });
         bindListActions(host);
         if (editId !== null) paintForm(host);
@@ -140,9 +146,12 @@
     function cardHtml(r) {
         const lvl = r.access_level || 'member';
         const lvlBadge = lvl === 'premium' ? 'warning' : (lvl === 'free' ? 'neutral' : 'info');
-        const sids = parseSpaceIds(r.space_ids);
+        const sids = parseIds(r.space_ids);
+        const cids = parseIds(r.course_ids);
         const spaceBadge = sids.length
             ? `<span class="badge badge-info">&#128101; ${sids.length} Space${sids.length === 1 ? '' : 's'}</span>` : '';
+        const courseBadge = cids.length
+            ? `<span class="badge badge-info">&#127891; ${cids.length} Kurs${cids.length === 1 ? '' : 'e'}</span>` : '';
         return `
         <div class="card" data-map-card="${r.id}" style="${r.active ? '' : 'opacity:.6;'}">
             <div class="card-body" style="padding:14px;">
@@ -157,6 +166,7 @@
                     <span class="badge badge-${lvlBadge}">${esc(LEVEL_LABEL[lvl] || lvl)}</span>
                     <span class="badge badge-neutral">${weeksLabel(r.access_weeks)}</span>
                     ${spaceBadge}
+                    ${courseBadge}
                     <span class="badge badge-neutral">${esc(BILL_LABEL[r.billing_type] || r.billing_type || '-')}</span>
                 </div>
                 <div style="display:flex;gap:8px;margin-top:12px;">
@@ -172,7 +182,8 @@
             b.addEventListener('click', () => {
                 editId = parseInt(b.dataset.id, 10);
                 const r = cache.mappings.find(m => String(m.id) === String(editId)) || {};
-                pickedSpaces = parseSpaceIds(r.space_ids);
+                pickedSpaces = parseIds(r.space_ids);
+                pickedCourses = parseIds(r.course_ids);
                 paintForm(host);
             });
         });
@@ -208,6 +219,28 @@
                 <span style="flex:1;min-width:0;">
                     <span class="text-sm">${esc(s.name || ('#' + s.id))}</span>
                     <span class="badge badge-neutral" style="margin-left:6px;font-size:10px;">${esc(TYPE_LABEL[s.space_type] || s.space_type || '')}</span>
+                </span>
+            </label>`).join('')}
+        </div>`;
+    }
+
+    /* v1.5: Kursliste derselben Community. Aufbau bewusst identisch zum
+       Space-Picker, damit die Bedienung nicht neu gelernt werden muss. */
+    function coursePickerHtml(webappId) {
+        const list = cache.courses.filter(c => String(c.webapp_id) === String(webappId));
+        if (!list.length) {
+            return '<p class="text-sm text-muted" style="margin:0;">Keine veröffentlichten Kurse in dieser Community.</p>';
+        }
+        return `<div style="max-height:210px;overflow-y:auto;border:1px solid var(--border,#e2e8f0);border-radius:8px;padding:8px;">
+            <label style="display:flex;align-items:center;gap:10px;padding:6px;cursor:pointer;border-bottom:1px solid var(--border,#e2e8f0);margin-bottom:4px;">
+                <input type="checkbox" id="gl-m-course-all">
+                <span class="text-sm font-semibold">Alle auswählen</span>
+            </label>
+            ${list.map(c => `
+            <label style="display:flex;align-items:center;gap:10px;padding:8px 6px;cursor:pointer;border-radius:6px;">
+                <input type="checkbox" class="gl-m-course" value="${c.id}" ${pickedCourses.includes(Number(c.id)) ? 'checked' : ''}>
+                <span style="flex:1;min-width:0;">
+                    <span class="text-sm">${esc(c.title || ('#' + c.id))}</span>
                 </span>
             </label>`).join('')}
         </div>`;
@@ -268,6 +301,16 @@
                     <p class="text-xs text-muted" style="margin:6px 0 0;">
                         Mehrere Produkte dürfen dieselben Spaces freischalten – so treffen sich
                         12-Wochen- und 6-Monats-Teilnehmerinnen im selben Raum.
+                        Spaces enden mit Ablauf der Zugangsdauer.
+                    </p>
+                </div>
+
+                <div>
+                    <label class="text-sm text-muted">Schaltet diese Kurse frei</label>
+                    <div id="gl-m-courses">${coursePickerHtml(wid)}</div>
+                    <p class="text-xs text-muted" style="margin:6px 0 0;">
+                        Kurse bleiben dauerhaft – auch nach Ablauf der Zugangsdauer.
+                        Nur veröffentlichte Kurse stehen zur Auswahl.
                     </p>
                 </div>
 
@@ -288,16 +331,32 @@
             </div>
         </div>`;
 
-        // Community-Wechsel -> Space-Liste neu aufbauen (Auswahl merken)
+        // Community-Wechsel -> beide Listen neu aufbauen (Auswahl merken)
         box.querySelector('#gl-m-webapp')?.addEventListener('change', (e) => {
             collectSpaces(box);
-            const target = box.querySelector('#gl-m-spaces');
-            if (target) target.innerHTML = spacePickerHtml(e.target.value);
+            collectCourses(box);
+            const sBox = box.querySelector('#gl-m-spaces');
+            if (sBox) sBox.innerHTML = spacePickerHtml(e.target.value);
+            const cBox = box.querySelector('#gl-m-courses');
+            if (cBox) { cBox.innerHTML = coursePickerHtml(e.target.value); bindCourseAll(box); }
         });
 
+        bindCourseAll(box);
         box.querySelector('#gl-m-cancel')?.addEventListener('click', () => { editId = null; paintForm(host); });
         box.querySelector('#gl-m-save')?.addEventListener('click', () => save(host, box));
         box.querySelector('#gl-m-ds')?.focus();
+    }
+
+    /* v1.5: "Alle auswählen" – bei jedem Neuaufbau der Liste neu binden,
+       da innerHTML die alten Listener verwirft. */
+    function bindCourseAll(box) {
+        const all = box.querySelector('#gl-m-course-all');
+        if (!all) return;
+        const boxes = Array.from(box.querySelectorAll('.gl-m-course'));
+        all.checked = boxes.length > 0 && boxes.every(c => c.checked);
+        all.addEventListener('change', () => {
+            boxes.forEach(c => { c.checked = all.checked; });
+        });
     }
 
     function collectSpaces(box) {
@@ -306,6 +365,13 @@
         const visible = Array.from(box.querySelectorAll('.gl-m-space')).map(c => Number(c.value));
         pickedSpaces = pickedSpaces.filter(id => !visible.includes(id)).concat(checked);
         return pickedSpaces;
+    }
+
+    function collectCourses(box) {
+        const checked = Array.from(box.querySelectorAll('.gl-m-course:checked')).map(c => Number(c.value));
+        const visible = Array.from(box.querySelectorAll('.gl-m-course')).map(c => Number(c.value));
+        pickedCourses = pickedCourses.filter(id => !visible.includes(id)).concat(checked);
+        return pickedCourses;
     }
 
     async function save(host, box) {
@@ -318,6 +384,7 @@
             billing_type:         box.querySelector('#gl-m-bill')?.value || 'one_time',
             webapp_id:            parseInt(box.querySelector('#gl-m-webapp')?.value || '0', 10),
             space_ids:            collectSpaces(box),
+            course_ids:           collectCourses(box),
             active:               box.querySelector('#gl-m-active')?.checked ? 1 : 0,
         };
 
@@ -330,7 +397,7 @@
             if (editId > 0) await req('PATCH', PATH + '/' + editId, payload);
             else            await req('POST', PATH, payload);
             if (window.Toast) Toast.success('Gespeichert');
-            editId = null; pickedSpaces = [];
+            editId = null; pickedSpaces = []; pickedCourses = [];
             await render(host);
             return;
         } catch (err) {
@@ -389,5 +456,5 @@
        Kosten pro Tick: ein querySelector, danach greift der dataset-Guard. */
     setInterval(patchTab, 800);
 
-    console.log('[SA Mapping-Editor v1.4] Loaded');
+    console.log('[SA Mapping-Editor v1.5] Loaded');
 })();
