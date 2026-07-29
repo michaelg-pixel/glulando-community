@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — SeoGeneratorService v2.2
+ * glulando.de — SeoGeneratorService v2.3
  * Generiert eine Ratgeber-Seite (seo_pages) aus Keyword (+ optional YouTube-Video):
  *   0. Falls kein Video gesetzt: passendes aus seo_youtube_pool ziehen (Auto-Match)
  *   1. Content via Gemini (aus Transkript ODER Keyword) → strukturiertes JSON
@@ -10,6 +10,15 @@
  *   5. Passenden Freebie-Videokurs aus Bibliothek zuordnen (zusätzlich zum PDF)
  *   6. PDF-Freebie (Lead-Magnet) generieren → freebie_ref setzen
  *
+ * v2.3 29.07.2026:
+ *   - Quality-Gate Tabellen-Check repariert. Alt: str_contains($md, '|') — ein
+ *     einziges Pipe-Zeichen irgendwo im Text (auch in einem Link oder Fliesstext)
+ *     hat gereicht. Folge: 97 von 137 Live-Seiten hatten faktisch KEINE eigene
+ *     Datentabelle, obwohl der Gate 99/100 vergeben hat → fehlendes Original-
+ *     Element = Hauptursache fuer "Gecrawlt, zurzeit nicht indexiert" (GSC).
+ *     Neu: hasRealTable() prueft auf eine echte Markdown-Trennzeile mit
+ *     mindestens 2 Spalten (|---|---|). Fehlt sie → HARD FAIL (draft), nicht
+ *     nur Punktabzug. Prompt fordert die Trennzeile jetzt explizit.
  * v2.2 03.07.2026:
  *   - injectInternalLinks (Longtail): Geschwister-Auswahl nach WENIGSTEN
  *     eingehenden internen Links statt ORDER BY RAND(). Verteilt Link-Equity
@@ -211,6 +220,9 @@ class SeoGeneratorService
         }
         $user .= "\nFinde für diesen Artikel einen eigenen, zum Keyword passenden Einstieg. "
                . "Wiederhole KEINE Standard-Floskel.\n";
+        $user .= "\nPFLICHT: Der Artikel MUSS mindestens eine echte Markdown-Tabelle mit Trennzeile "
+               . "enthalten (Beispiel: | Spalte | Spalte |\\n| --- | --- |\\n| Wert | Wert |). "
+               . "Ohne diese Tabelle wird der Artikel automatisch abgelehnt.\n";
         $user .= "\nErstelle jetzt die Ratgeber-Seite als JSON.";
 
         $payload = [
@@ -286,14 +298,16 @@ class SeoGeneratorService
             . "- Mindestens 900 Wörter, einzigartig, vertrauenswürdig (YMYL).\n"
             . "- Das Ziel-Keyword MUSS in der H1 und im ersten Absatz (Intro) natürlich vorkommen.\n"
             . "- Saubere Gliederung: H1 (genau 1x), dann mehrere H2/H3. Markdown-Format.\n"
-            . "- Mindestens eine echte Vergleichstabelle ODER Beispielrechnung (Markdown-Tabelle mit |).\n"
+            . "- PFLICHT: Mindestens eine echte Markdown-Tabelle mit mindestens 2 Spalten und "
+            . "Trennzeile (| --- | --- |) — als Vergleichstabelle oder Beispielrechnung mit "
+            . "konkreten, realistischen Zahlen. Ein Artikel ohne diese Tabelle wird abgelehnt.\n"
             . "- Mobil-lesbar: kurze Absätze (2-4 Sätze), Zwischenüberschriften, gelegentlich Aufzählungen.\n\n"
             . "Antworte AUSSCHLIESSLICH mit gültigem JSON in genau dieser Struktur:\n"
             . "{\n"
             . "  \"h1\": \"...\",\n"
             . "  \"meta_title\": \"max 60 Zeichen, Keyword vorne\",\n"
             . "  \"meta_desc\": \"max 155 Zeichen, mit Keyword, neugierig machend\",\n"
-            . "  \"content_md\": \"vollständiger Markdown-Artikel ab H1\",\n"
+            . "  \"content_md\": \"vollständiger Markdown-Artikel ab H1, inkl. Markdown-Tabelle\",\n"
             . "  \"image_prompt\": \"englischer Prompt für ein passendes Titelbild, modern, clean, kein Text im Bild\",\n"
             . "  \"image_alt\": \"deutscher Alt-Text fürs Bild\",\n"
             . "  \"faq\": [{\"q\":\"Frage\",\"a\":\"Antwort\"}, ...4 Stück]\n"
@@ -468,7 +482,9 @@ class SeoGeneratorService
         $intro = mb_substr($plain, 0, 600);
         if (!str_contains($intro, $kw)) { $reasons[] = 'Keyword nicht im Intro'; $score -= 15; }
 
-        if (!str_contains($md, '|')) { $reasons[] = 'Keine Tabelle/echtes Element'; $score -= 15; }
+        // v2.3: echte Markdown-Tabelle statt "irgendwo ein Pipe-Zeichen".
+        $hasTable = $this->hasRealTable($md);
+        if (!$hasTable) { $reasons[] = 'Keine echte Tabelle/Beispielrechnung'; $score -= 25; }
 
         if ($linkCount < self::MIN_INTERNAL_LINKS) { $reasons[] = "Zu wenig interne Links ({$linkCount})"; $score -= 15; }
 
@@ -482,15 +498,34 @@ class SeoGeneratorService
         );
         if ($dup) { $reasons[] = 'Duplikat erkannt'; $score -= 40; }
 
-        // Hard-Fail-Kriterien: Score, Mindestlänge, kein Duplikat UND >=3 interne
-        // Links (Backstop — die Injektion garantiert >=3, greift also normal nie).
+        // Hard-Fail-Kriterien: Score, Mindestlänge, kein Duplikat, >=3 interne
+        // Links (Backstop — Injektion garantiert >=3) UND echte Tabelle.
+        // Ohne Original-Element (Tabelle/Beispielrechnung) ist die Seite für
+        // Google austauschbarer KI-Text -> geht als Entwurf in den Review.
         $passed = (
             $score >= 70
             && $words >= self::MIN_WORDS
             && !$dup
             && $linkCount >= self::MIN_INTERNAL_LINKS
+            && $hasTable
         );
         return [$passed, max(0, $score), $reasons];
+    }
+
+    /**
+     * Echte Markdown-Tabelle erkennen: eine Zeile, die nur aus |, -, : und
+     * Leerzeichen besteht und mindestens 2 Spalten-Trenner (---) enthält.
+     * Verhindert False-Positives durch einzelne Pipe-Zeichen im Fließtext.
+     */
+    private function hasRealTable(string $md): bool
+    {
+        foreach (preg_split('/\r?\n/', $md) as $line) {
+            $t = trim($line);
+            if ($t === '' || strpos($t, '-') === false || strpos($t, '|') === false) continue;
+            if (!preg_match('/^\|?[\s:|-]+\|?$/', $t)) continue;
+            if (preg_match_all('/-{3,}/', $t) >= 2) return true;
+        }
+        return false;
     }
 
     /** UTF-8-sichere Wortzählung (str_word_count zählt deutsche Umlaute falsch). */
