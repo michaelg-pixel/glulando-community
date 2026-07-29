@@ -1,10 +1,17 @@
 <?php
 /**
- * glulando.de - SuperAdmin Produkt-Mapping v1.1 (27.07.2026)
+ * glulando.de - SuperAdmin Produkt-Mapping v1.2 (29.07.2026)
  *
  * Schreibende Verwaltung von digistore_product_mappings.
  * Ergaenzt den read-only SuperAdminBillingExtController (bleibt unveraendert).
  *
+ * v1.2: + course_ids (JSON-Liste), exakt analog zu space_ids. Damit wird ein
+ *       Produkt an EINER Stelle vollstaendig konfiguriert: Stufe, Laufzeit,
+ *       Spaces und Kurse. Bisher mussten Kurse ueber ein separates
+ *       course_bundle mit derselben DS24-Produkt-ID gepflegt werden - zwei
+ *       Orte fuer eine Konfiguration. Bundles bleiben unveraendert bestehen
+ *       (Einzelverkauf mit eigener Verkaufsseite).
+ *       index() liefert dafuer zusaetzlich die Kursliste.
  * v1.1: + space_ids (JSON-Liste). Damit koennen mehrere Produkte dieselben
  *       Spaces freischalten - community_spaces.digistore_product_id ist ein
  *       einzelnes Feld und kann einen Space nur EINEM Produkt zuordnen.
@@ -14,7 +21,8 @@
  * Felder:
  *   access_weeks = NULL  -> unbefristet (z.B. Lifetime-Produkte)
  *   access_weeks = 12/24 -> befristet, additiv bei Upgrade/Verlaengerung
- *   space_ids            -> Spaces, die dieser Kauf freischaltet
+ *   space_ids            -> Spaces, die dieser Kauf freischaltet (befristet)
+ *   course_ids           -> Kurse, die dieser Kauf freischaltet (unbefristet)
  *
  * Routen (routes-superadmin.php, Auth + SuperAdmin):
  *   GET    /api/v1/superadmin/billing/mappings
@@ -37,6 +45,7 @@ class SuperAdminProductMappingController
     private const BILLING = ['monthly', 'yearly', 'lifetime', 'one_time'];
     private const MAX_WEEKS = 520; // 10 Jahre - Schutz vor Tippfehlern
     private const MAX_SPACES = 20;
+    private const MAX_COURSES = 50;
 
     private Database $db;
 
@@ -52,7 +61,8 @@ class SuperAdminProductMappingController
     {
         $rows = $this->db->query(
             "SELECT m.id, m.webapp_id, m.product_id, m.digistore_product_id, m.label,
-                    m.plan, m.billing_type, m.access_level, m.access_weeks, m.space_ids,
+                    m.plan, m.billing_type, m.access_level, m.access_weeks,
+                    m.space_ids, m.course_ids,
                     m.active, m.created_at, w.name AS webapp_name
              FROM digistore_product_mappings m
              LEFT JOIN webapps w ON w.id = m.webapp_id
@@ -68,10 +78,21 @@ class SuperAdminProductMappingController
              ORDER BY webapp_id ASC, sort_order ASC, id ASC"
         );
 
+        // v1.2: Nur veroeffentlichte Kurse - der Service vergibt ohnehin
+        // ausschliesslich published Kurse (joinCourses), also gar nicht erst
+        // zur Auswahl stellen, was beim Kauf still uebersprungen wuerde.
+        $courses = $this->db->query(
+            "SELECT id, webapp_id, title, price
+             FROM courses
+             WHERE status = 'published'
+             ORDER BY webapp_id ASC, sort_order ASC, id ASC"
+        );
+
         Response::success([
             'mappings' => $rows ?: [],
             'webapps'  => $webapps ?: [],
             'spaces'   => $spaces ?: [],
+            'courses'  => $courses ?: [],
             'levels'   => self::LEVELS,
             'billing'  => self::BILLING,
             'count'    => is_array($rows) ? count($rows) : 0,
@@ -89,12 +110,13 @@ class SuperAdminProductMappingController
         $this->db->insert(
             "INSERT INTO digistore_product_mappings
                 (webapp_id, product_id, digistore_product_id, label, plan,
-                 billing_type, access_level, access_weeks, space_ids, active)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                 billing_type, access_level, access_weeks, space_ids, course_ids, active)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             [
                 $v['webapp_id'], $v['product_id'], $v['digistore_product_id'],
                 $v['label'], $v['plan'], $v['billing_type'],
-                $v['access_level'], $v['access_weeks'], $v['space_ids'], $v['active'],
+                $v['access_level'], $v['access_weeks'],
+                $v['space_ids'], $v['course_ids'], $v['active'],
             ]
         );
 
@@ -119,12 +141,13 @@ class SuperAdminProductMappingController
             "UPDATE digistore_product_mappings
              SET webapp_id = ?, product_id = ?, digistore_product_id = ?, label = ?,
                  plan = ?, billing_type = ?, access_level = ?, access_weeks = ?,
-                 space_ids = ?, active = ?
+                 space_ids = ?, course_ids = ?, active = ?
              WHERE id = ?",
             [
                 $v['webapp_id'], $v['product_id'], $v['digistore_product_id'],
                 $v['label'], $v['plan'], $v['billing_type'],
-                $v['access_level'], $v['access_weeks'], $v['space_ids'], $v['active'], $id,
+                $v['access_level'], $v['access_weeks'],
+                $v['space_ids'], $v['course_ids'], $v['active'], $id,
             ]
         );
 
@@ -214,21 +237,24 @@ class SuperAdminProductMappingController
         }
 
         // space_ids: Liste aktiver Spaces (leer erlaubt)
-        $spaceIds = [];
-        $rawSpaces = $in['space_ids'] ?? [];
-        if (is_string($rawSpaces)) $rawSpaces = json_decode($rawSpaces, true) ?: [];
-        if (is_array($rawSpaces)) {
-            foreach ($rawSpaces as $sid) {
-                $i = (int)$sid;
-                if ($i > 0 && !in_array($i, $spaceIds, true)) $spaceIds[] = $i;
-            }
-        }
+        $spaceIds = $this->idList($in['space_ids'] ?? []);
         if (count($spaceIds) > self::MAX_SPACES) {
             return 'Maximal ' . self::MAX_SPACES . ' Spaces pro Produkt.';
         }
         foreach ($spaceIds as $sid) {
             if (!$this->db->queryOne("SELECT id FROM community_spaces WHERE id = ? AND status = 'active'", [$sid])) {
                 return 'Ein gewaehlter Space existiert nicht oder ist inaktiv.';
+            }
+        }
+
+        // v1.2: course_ids: Liste veroeffentlichter Kurse (leer erlaubt)
+        $courseIds = $this->idList($in['course_ids'] ?? []);
+        if (count($courseIds) > self::MAX_COURSES) {
+            return 'Maximal ' . self::MAX_COURSES . ' Kurse pro Produkt.';
+        }
+        foreach ($courseIds as $cid) {
+            if (!$this->db->queryOne("SELECT id FROM courses WHERE id = ? AND status = 'published'", [$cid])) {
+                return 'Ein gewaehlter Kurs existiert nicht oder ist nicht veroeffentlicht.';
             }
         }
 
@@ -245,9 +271,26 @@ class SuperAdminProductMappingController
             'billing_type'         => $billing,
             'access_level'         => $level,
             'access_weeks'         => $weeks,
-            'space_ids'            => empty($spaceIds) ? null : json_encode(array_values($spaceIds)),
+            'space_ids'            => empty($spaceIds)  ? null : json_encode(array_values($spaceIds)),
+            'course_ids'           => empty($courseIds) ? null : json_encode(array_values($courseIds)),
             'active'               => !empty($in['active']) ? 1 : 0,
         ];
+    }
+
+    /**
+     * v1.2: Rohwert (Array oder JSON-String) -> saubere, dublettenfreie
+     * int-Liste. Gemeinsam fuer space_ids und course_ids.
+     */
+    private function idList($raw): array
+    {
+        if (is_string($raw)) $raw = json_decode($raw, true) ?: [];
+        if (!is_array($raw)) return [];
+        $out = [];
+        foreach ($raw as $v) {
+            $i = (int)$v;
+            if ($i > 0 && !in_array($i, $out, true)) $out[] = $i;
+        }
+        return $out;
     }
 
     /** Label -> schlanker Key (Umlaute aufgeloest, nur a-z0-9-). */
