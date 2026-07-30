@@ -1,6 +1,18 @@
 <?php
 /**
- * night-task-cron.php v2.1
+ * night-task-cron.php v2.2
+ * v2.2 30.07.2026: nightMorningBriefing() liefert jetzt HANDLUNGSEMPFEHLUNGEN
+ *      statt Floskeln. Vorher bekam die KI nur 3 Werte (neue Member, aktive
+ *      Member, Credit-Balance) — Ergebnis war entsprechend leer:
+ *      "Die Nacht-KI hat 4 aktive Punkte identifiziert... Balance 996.830 —
+ *      ein tolles Fundament!". Der Credit-Stand als Erfolgsmeldung ist zudem
+ *      irrefuehrend (Guthaben != Umsatz).
+ *      Jetzt: echte Geschaeftszahlen (neue/aktive/inaktive Member, Posts 24h,
+ *      Kurs-Einschreibungen + Produktkaeufe 7 Tage inkl. Vorwochen-Vergleich,
+ *      offene Support-Tickets) + Prompt auf genau 3 priorisierte Massnahmen.
+ *      Credit-Stand fliegt aus dem Prompt raus.
+ *      Alle Kennzahlen fail-silent (Default 0), damit das Briefing nie an
+ *      einer einzelnen Query stirbt.
  * v2.1 30.07.2026: BUGFIX — die gesamte Nacht-KI hat NIE gelaufen.
  *      agent_tasks war komplett leer (0 Zeilen, last_task = NULL).
  *      Ursachen (jeweils Spalten, die es nicht gibt):
@@ -8,14 +20,9 @@
  *           kein active, die Spalte heisst status ('active').
  *        2) scheduleMorningBriefings(): admin_id via "u.webapp_id = w.id" —
  *           users hat kein webapp_id. Admin haengt ueber tenant_id am Tenant.
- *        -> Exception vor dem ersten queue() -> kein einziger Task eingeplant
- *           -> Morgen-Briefing, A/B-Auswertung, Funnel-Reparatur,
- *              Umsatz-Prognose, Re-Engagement, Kurs-Analyse: alles tot.
- *      Zusaetzlich dieselbe Spalten-Falle in den Task-Runnern gefixt, die
- *      sonst direkt nach dem Einplanen gescheitert waeren:
- *        - nightMorningBriefing() (users.webapp_id)
- *        - nightChurnCheck()      (users.webapp_id + users.active)
- *        - nightWeeklyReport()    (users.webapp_id + users.active)
+ *        -> Exception vor dem ersten queue() -> kein einziger Task eingeplant.
+ *      Zusaetzlich dieselbe Spalten-Falle in nightMorningBriefing(),
+ *      nightChurnCheck() und nightWeeklyReport() gefixt.
  *      Member-Zuordnung laeuft ueber user_community_memberships,
  *      Status ueber u.status = 'active', Member = role NOT IN
  *      ('superadmin','admin') — Member sind je nach Signup 'member' ODER 'free'.
@@ -262,33 +269,119 @@ function nightRagGapScan(\Glulando\Services\AiService $ai, \Glulando\Core\Databa
     return ['summary' => 'RAG-Lueckenanalyse fertig', 'analysis' => $r['content'], '_credits' => 2];
 }
 
-/** v2.1: Neu-/Aktiv-Zahlen ueber user_community_memberships statt users.webapp_id. */
+/**
+ * v2.2: Kennzahlen-Block fuer das Briefing. Jede Zahl fail-silent (Default 0),
+ * damit eine einzelne fehlschlagende Query nicht das ganze Briefing kippt.
+ * Alle Spalten gegen information_schema verifiziert (30.07.2026).
+ */
+function nightBriefingMetrics(\Glulando\Core\Database $db, int $wid): array
+{
+    $m = [
+        'new_24h'=>0,'new_7d'=>0,'active_24h'=>0,'active_7d'=>0,'total'=>0,
+        'inactive_14d'=>0,'posts_24h'=>0,'posts_human_24h'=>0,
+        'enroll_7d'=>0,'enroll_prev_7d'=>0,'buys_7d'=>0,'buys_prev_7d'=>0,
+        'tickets_open'=>0,
+    ];
+    $mem = "FROM user_community_memberships m JOIN users u ON u.id=m.user_id
+            WHERE m.webapp_id=? AND u.role NOT IN ('superadmin','admin')";
+    try {
+        $r = $db->queryOne(
+            "SELECT
+              (SELECT COUNT(*) {$mem} AND u.created_at>DATE_SUB(NOW(),INTERVAL 24 HOUR)) a,
+              (SELECT COUNT(*) {$mem} AND u.created_at>DATE_SUB(NOW(),INTERVAL 7 DAY)) b,
+              (SELECT COUNT(*) {$mem} AND u.last_login_at>DATE_SUB(NOW(),INTERVAL 24 HOUR)) c,
+              (SELECT COUNT(*) {$mem} AND u.last_login_at>DATE_SUB(NOW(),INTERVAL 7 DAY)) d,
+              (SELECT COUNT(*) {$mem} AND u.status='active') e,
+              (SELECT COUNT(*) {$mem} AND u.status='active'
+                 AND u.last_login_at<DATE_SUB(NOW(),INTERVAL 14 DAY)) f",
+            [$wid,$wid,$wid,$wid,$wid,$wid]
+        );
+        if ($r) {
+            $m['new_24h']=(int)$r->a; $m['new_7d']=(int)$r->b;
+            $m['active_24h']=(int)$r->c; $m['active_7d']=(int)$r->d;
+            $m['total']=(int)$r->e; $m['inactive_14d']=(int)$r->f;
+        }
+    } catch (\Throwable $e) {}
+    try {
+        $r = $db->queryOne(
+            "SELECT COUNT(*) a, SUM(COALESCE(is_ai_generated,0)=0) b FROM posts
+             WHERE webapp_id=? AND created_at>DATE_SUB(NOW(),INTERVAL 24 HOUR)", [$wid]
+        );
+        if ($r) { $m['posts_24h']=(int)$r->a; $m['posts_human_24h']=(int)$r->b; }
+    } catch (\Throwable $e) {}
+    try {
+        $r = $db->queryOne(
+            "SELECT
+              (SELECT COUNT(*) FROM course_enrollments WHERE webapp_id=? AND enrolled_at>DATE_SUB(NOW(),INTERVAL 7 DAY)) a,
+              (SELECT COUNT(*) FROM course_enrollments WHERE webapp_id=? AND enrolled_at BETWEEN DATE_SUB(NOW(),INTERVAL 14 DAY) AND DATE_SUB(NOW(),INTERVAL 7 DAY)) b,
+              (SELECT COUNT(*) FROM product_user_purchases WHERE webapp_id=? AND purchased_at>DATE_SUB(NOW(),INTERVAL 7 DAY)) c,
+              (SELECT COUNT(*) FROM product_user_purchases WHERE webapp_id=? AND purchased_at BETWEEN DATE_SUB(NOW(),INTERVAL 14 DAY) AND DATE_SUB(NOW(),INTERVAL 7 DAY)) d",
+            [$wid,$wid,$wid,$wid]
+        );
+        if ($r) {
+            $m['enroll_7d']=(int)$r->a; $m['enroll_prev_7d']=(int)$r->b;
+            $m['buys_7d']=(int)$r->c;   $m['buys_prev_7d']=(int)$r->d;
+        }
+    } catch (\Throwable $e) {}
+    try {
+        $r = $db->queryOne(
+            "SELECT COUNT(*) a FROM support_tickets
+             WHERE webapp_id=? AND status IN ('open','in_progress','waiting')", [$wid]
+        );
+        if ($r) $m['tickets_open']=(int)$r->a;
+    } catch (\Throwable $e) {}
+    return $m;
+}
+
+/**
+ * v2.2: Briefing mit echten Geschaeftszahlen + Pflicht zu 3 konkreten
+ * Massnahmen. Credit-Stand bewusst NICHT mehr im Prompt (Guthaben ist kein
+ * Erfolgsindikator und wurde von der KI als solcher gefeiert).
+ * v2.1: Member-Zahlen ueber user_community_memberships statt users.webapp_id.
+ */
 function nightMorningBriefing(\Glulando\Services\AiService $ai, \Glulando\Core\Database $db, int $wid): array
 {
-    $o = $db->queryOne(
-        "SELECT
-          (SELECT COUNT(*) FROM user_community_memberships m JOIN users u ON u.id=m.user_id
-            WHERE m.webapp_id=? AND u.created_at>DATE_SUB(NOW(),INTERVAL 12 HOUR)) as nm,
-          (SELECT COUNT(*) FROM user_community_memberships m JOIN users u ON u.id=m.user_id
-            WHERE m.webapp_id=? AND u.last_login_at>DATE_SUB(NOW(),INTERVAL 12 HOUR)) as ao",
-        [$wid,$wid]
-    );
-    $bal = $db->queryOne("SELECT balance FROM webapp_credits WHERE webapp_id=?", [$wid]);
+    $m = nightBriefingMetrics($db, $wid);
 
-    // v2.0: Nacht-Ergebnisse einfliessen lassen
+    // Nacht-Ergebnisse der letzten 12h einfliessen lassen
     $nightResults = $db->query("SELECT task_type, task_result FROM agent_tasks WHERE webapp_id = ? AND status = 'completed' AND completed_at > DATE_SUB(NOW(), INTERVAL 12 HOUR) AND task_type != 'morning_briefing' LIMIT 10", [$wid]) ?: [];
     $nightSummary = '';
     foreach ($nightResults as $nr) {
         $res = json_decode($nr->task_result, true) ?: [];
         $s = $res['summary'] ?? '';
-        if ($s) $nightSummary .= "\n- {$nr->task_type}: {$s}";
+        if ($s) $nightSummary .= "\n- {$nr->task_type}: " . mb_substr($s, 0, 200);
     }
 
-    $prompt = "12h: {$o->nm} neu, {$o->ao} aktiv. Balance: ".($bal->balance??0);
-    if ($nightSummary) $prompt .= "\n\nNacht-KI hat folgendes erledigt:" . $nightSummary;
+    $prompt =
+        "MITGLIEDER\n" .
+        "- Gesamt aktiv: {$m['total']}\n" .
+        "- Neu: {$m['new_24h']} (24h) / {$m['new_7d']} (7 Tage)\n" .
+        "- Eingeloggt: {$m['active_24h']} (24h) / {$m['active_7d']} (7 Tage)\n" .
+        "- Seit 14+ Tagen inaktiv: {$m['inactive_14d']}\n\n" .
+        "AKTIVITAET\n" .
+        "- Posts letzte 24h: {$m['posts_24h']} (davon von echten Mitgliedern: {$m['posts_human_24h']})\n\n" .
+        "VERKAEUFE\n" .
+        "- Kurs-Einschreibungen: {$m['enroll_7d']} (Vorwoche: {$m['enroll_prev_7d']})\n" .
+        "- Produktkaeufe: {$m['buys_7d']} (Vorwoche: {$m['buys_prev_7d']})\n\n" .
+        "SUPPORT\n" .
+        "- Offene Tickets: {$m['tickets_open']}";
+    if ($nightSummary) $prompt .= "\n\nERGEBNISSE DER NACHT-KI:" . $nightSummary;
 
-    $r = $ai->chat("Kurzes Morgen-Briefing (5-8 Saetze, motivierend, deutsch). Zusammenfassung + was die Nacht-KI erledigt hat + Tipp fuer heute.", [['role'=>'user','content'=>$prompt]], '', $wid, 0.6, 800);
-    return ['summary' => $r['content'], '_credits' => 1];
+    $system =
+        "Du bist der Betriebsberater des Community-Betreibers. Schreibe ein kurzes Morgen-Briefing auf Deutsch.\n" .
+        "AUFBAU:\n" .
+        "1) Zwei Saetze Lage: was ist seit gestern passiert (nur Zahlen die wirklich auffallen).\n" .
+        "2) Dann GENAU 3 konkrete Massnahmen fuer heute, nummeriert, nach Wirkung sortiert. " .
+        "Jede Massnahme: was genau zu tun ist und warum (mit Bezug auf eine konkrete Zahl oben).\n" .
+        "REGELN:\n" .
+        "- Keine Floskeln wie 'jeder Schritt zaehlt' oder 'lass uns durchstarten'.\n" .
+        "- Keine Zahl erfinden. Steht etwas auf 0, benenne das als Problem statt es zu beschoenigen.\n" .
+        "- Sind 0 echte Mitglieder-Posts dabei, ist Mitglieder-Aktivierung die wichtigste Massnahme.\n" .
+        "- Sind Verkaeufe 0, nenne einen konkreten Schritt zur Reichweite oder Angebots-Sichtbarkeit.\n" .
+        "- Maximal 130 Woerter insgesamt.";
+
+    $r = $ai->chat($system, [['role'=>'user','content'=>$prompt]], '', $wid, 0.5, 900);
+    return ['summary' => $r['content'], 'metrics' => $m, '_credits' => 1];
 }
 
 function nightExtractText(array $sections): string
