@@ -1,6 +1,24 @@
 <?php
 /**
- * night-task-cron.php v2.0
+ * night-task-cron.php v2.1
+ * v2.1 30.07.2026: BUGFIX — die gesamte Nacht-KI hat NIE gelaufen.
+ *      agent_tasks war komplett leer (0 Zeilen, last_task = NULL).
+ *      Ursachen (jeweils Spalten, die es nicht gibt):
+ *        1) scheduleMorningBriefings(): "WHERE w.active = 1" — webapps hat
+ *           kein active, die Spalte heisst status ('active').
+ *        2) scheduleMorningBriefings(): admin_id via "u.webapp_id = w.id" —
+ *           users hat kein webapp_id. Admin haengt ueber tenant_id am Tenant.
+ *        -> Exception vor dem ersten queue() -> kein einziger Task eingeplant
+ *           -> Morgen-Briefing, A/B-Auswertung, Funnel-Reparatur,
+ *              Umsatz-Prognose, Re-Engagement, Kurs-Analyse: alles tot.
+ *      Zusaetzlich dieselbe Spalten-Falle in den Task-Runnern gefixt, die
+ *      sonst direkt nach dem Einplanen gescheitert waeren:
+ *        - nightMorningBriefing() (users.webapp_id)
+ *        - nightChurnCheck()      (users.webapp_id + users.active)
+ *        - nightWeeklyReport()    (users.webapp_id + users.active)
+ *      Member-Zuordnung laeuft ueber user_community_memberships,
+ *      Status ueber u.status = 'active', Member = role NOT IN
+ *      ('superadmin','admin') — Member sind je nach Signup 'member' ODER 'free'.
  * v2.0: + Video-Queue, A/B Tests, SEO, E-Mail-Opt, Funnel Repair,
  *         Content Planer, RAG Auto-Index, 3D-Thumbnails, Re-Engagement,
  *         Kurs-Analyse, Umsatz-Prognose
@@ -78,6 +96,8 @@ function runNightTasks(): void
 
 /**
  * Daily 5-6 Uhr: Nacht-Jobs fuer ALLE aktiven WebApps einplanen
+ *
+ * v2.1: w.status statt w.active, Admin ueber tenant_id statt users.webapp_id.
  */
 function scheduleMorningBriefings(): void
 {
@@ -87,9 +107,11 @@ function scheduleMorningBriefings(): void
 
         $webapps = $db->query(
             "SELECT w.id as wid, wc.balance,
-                    (SELECT u.id FROM users u WHERE u.webapp_id = w.id AND u.role = 'admin' LIMIT 1) as admin_id
+                    (SELECT u.id FROM users u
+                      WHERE u.tenant_id = w.tenant_id AND u.role = 'admin'
+                      ORDER BY u.id ASC LIMIT 1) as admin_id
              FROM webapps w JOIN webapp_credits wc ON wc.webapp_id = w.id
-             WHERE w.active = 1 AND wc.balance >= 5"
+             WHERE w.status = 'active' AND wc.balance >= 5"
         );
 
         $queued = 0;
@@ -164,7 +186,7 @@ function nightCourseAnalysis(int $wid): array {
     return (new \Glulando\Services\NightContentService())->analyzeCoursePerformance($wid);
 }
 
-// ═══ BESTEHENDE Task-Runner (unveraendert) ═══
+// ═══ BESTEHENDE Task-Runner ═══
 
 function nightAnalyzePage(\Glulando\Services\AiService $ai, \Glulando\Core\Database $db, int $wid, array $in): array
 {
@@ -182,19 +204,42 @@ function nightContentDraft(\Glulando\Services\AiService $ai, int $wid, array $in
     return ['summary' => "{$count} {$type}-Entwuerfe zu \"{$topic}\"", 'drafts' => $r['content'], '_credits' => $count];
 }
 
+/** v2.1: Member ueber user_community_memberships, u.status statt u.active. */
 function nightChurnCheck(\Glulando\Services\AiService $ai, \Glulando\Core\Database $db, int $wid, array $in): array
 {
     $days = (int)($in['inactive_days'] ?? 7);
-    $members = $db->query("SELECT id, name, DATEDIFF(NOW(), last_login_at) as days_inactive FROM users WHERE webapp_id = ? AND role = 'member' AND active = 1 AND last_login_at < DATE_SUB(NOW(), INTERVAL ? DAY) ORDER BY days_inactive DESC LIMIT 20", [$wid, $days]);
+    $members = $db->query(
+        "SELECT u.id, u.name, DATEDIFF(NOW(), u.last_login_at) as days_inactive
+         FROM user_community_memberships m
+         JOIN users u ON u.id = m.user_id
+         WHERE m.webapp_id = ? AND u.status = 'active'
+           AND u.role NOT IN ('superadmin','admin')
+           AND u.last_login_at < DATE_SUB(NOW(), INTERVAL ? DAY)
+         ORDER BY days_inactive DESC LIMIT 20",
+        [$wid, $days]
+    );
     if (empty($members)) return ['summary' => "Keine inaktiven Members seit {$days} Tagen", '_credits' => 1];
     $list = array_map(fn($m) => "{$m->name} ({$m->days_inactive}d)", $members);
     $r = $ai->chat("Fuer jeden inaktiven Member: kurze persoenliche Rueckhol-Nachricht. Deutsch, empathisch.", [['role' => 'user', 'content' => implode("\n", $list)]], '', $wid, 0.7, 1500);
     return ['summary' => count($members) . " Members seit {$days}+ Tagen inaktiv", 'messages' => $r['content'], '_credits' => 2];
 }
 
+/** v2.1: Member-Zahlen ueber user_community_memberships. */
 function nightWeeklyReport(\Glulando\Services\AiService $ai, \Glulando\Core\Database $db, int $wid): array
 {
-    $s = $db->queryOne("SELECT (SELECT COUNT(*) FROM users WHERE webapp_id=? AND role='member' AND created_at>DATE_SUB(NOW(),INTERVAL 7 DAY)) as nm, (SELECT COUNT(*) FROM users WHERE webapp_id=? AND role='member' AND last_login_at>DATE_SUB(NOW(),INTERVAL 7 DAY)) as am, (SELECT COUNT(*) FROM users WHERE webapp_id=? AND role='member' AND active=1) as tm", [$wid,$wid,$wid]);
+    $s = $db->queryOne(
+        "SELECT
+          (SELECT COUNT(*) FROM user_community_memberships m JOIN users u ON u.id=m.user_id
+            WHERE m.webapp_id=? AND u.role NOT IN ('superadmin','admin')
+              AND u.created_at>DATE_SUB(NOW(),INTERVAL 7 DAY)) as nm,
+          (SELECT COUNT(*) FROM user_community_memberships m JOIN users u ON u.id=m.user_id
+            WHERE m.webapp_id=? AND u.role NOT IN ('superadmin','admin')
+              AND u.last_login_at>DATE_SUB(NOW(),INTERVAL 7 DAY)) as am,
+          (SELECT COUNT(*) FROM user_community_memberships m JOIN users u ON u.id=m.user_id
+            WHERE m.webapp_id=? AND u.role NOT IN ('superadmin','admin')
+              AND u.status='active') as tm",
+        [$wid,$wid,$wid]
+    );
     $bal = $db->queryOne("SELECT balance FROM webapp_credits WHERE webapp_id=?", [$wid]);
     $r = $ai->chat("Knapper Wochen-Report (5-8 Saetze). Positives + Handlungsbedarf. Deutsch.", [['role'=>'user','content'=>"Neu: {$s->nm}, Aktiv: {$s->am}, Gesamt: {$s->tm}, Balance: ".($bal->balance??0)]], '', $wid, 0.5, 800);
     return ['summary' => "Report: {$s->nm} neu, {$s->am} aktiv", 'report' => $r['content'], '_credits' => 2];
@@ -217,9 +262,17 @@ function nightRagGapScan(\Glulando\Services\AiService $ai, \Glulando\Core\Databa
     return ['summary' => 'RAG-Lueckenanalyse fertig', 'analysis' => $r['content'], '_credits' => 2];
 }
 
+/** v2.1: Neu-/Aktiv-Zahlen ueber user_community_memberships statt users.webapp_id. */
 function nightMorningBriefing(\Glulando\Services\AiService $ai, \Glulando\Core\Database $db, int $wid): array
 {
-    $o = $db->queryOne("SELECT (SELECT COUNT(*) FROM users WHERE webapp_id=? AND created_at>DATE_SUB(NOW(),INTERVAL 12 HOUR)) as nm, (SELECT COUNT(*) FROM users WHERE webapp_id=? AND last_login_at>DATE_SUB(NOW(),INTERVAL 12 HOUR)) as ao", [$wid,$wid]);
+    $o = $db->queryOne(
+        "SELECT
+          (SELECT COUNT(*) FROM user_community_memberships m JOIN users u ON u.id=m.user_id
+            WHERE m.webapp_id=? AND u.created_at>DATE_SUB(NOW(),INTERVAL 12 HOUR)) as nm,
+          (SELECT COUNT(*) FROM user_community_memberships m JOIN users u ON u.id=m.user_id
+            WHERE m.webapp_id=? AND u.last_login_at>DATE_SUB(NOW(),INTERVAL 12 HOUR)) as ao",
+        [$wid,$wid]
+    );
     $bal = $db->queryOne("SELECT balance FROM webapp_credits WHERE webapp_id=?", [$wid]);
 
     // v2.0: Nacht-Ergebnisse einfliessen lassen
