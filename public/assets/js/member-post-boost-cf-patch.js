@@ -1,18 +1,21 @@
 /**
- * member-post-boost-cf-patch.js v1.2.2
+ * member-post-boost-cf-patch.js v1.2.3
+ *
+ * v1.2.3 (2026-07-30): FAIL-SAFE Krone. Bisher wurde die Krone sofort entfernt,
+ *   sobald EINE /posts/boosted-Antwort den Post nicht enthielt (leere/fehler-
+ *   hafte Antwort, Race, Response-Shape-Abweichung) -> Boost-Countdown
+ *   verschwand mitten in der Session obwohl der Boost noch 24h lief.
+ *   Neu: (a) ungueltige Antwort (kein Array) aendert den Cache gar nicht,
+ *        (b) ein bekannter, noch nicht abgelaufener Boost wird erst nach
+ *            2 aufeinanderfolgenden "nicht gefunden"-Antworten entfernt,
+ *        (c) abgelaufene Zeit entfernt die Krone weiterhin sofort.
  *
  * v1.2.2 (2026-07-30): Krone lag als absolutes Overlay ueber den Post-Icons
  *   (Kommentar/Tag) im Card-Header. Neu: im Card-Layout wird das Badge als
  *   statisches Ribbon GANZ OBEN in die Karte gesetzt (erstes Kind, volle
  *   Breite) — kein Overlap, kein Abschneiden durch overflow:hidden.
  *
- * v1.2 (2026-07-30) — Fix "erst nach 2x Refresh sichtbar":
- *   1) BOOT-RACE: bootInt clearte sobald State.user existierte, init() brach
- *      aber bei noch fehlender role ab -> Patch war die ganze Session tot.
- *   2) KRONE ENTKOPPELT: eigener applyCrowns()-Loop, unabhaengig vom Voucher.
- *   3) FEED-RELOAD nach Boost -> Post steht sofort oben (is_pinned).
- *   4) SOFORT-TIMER direkt in der Krone (statt bis 8s Wartezeit).
- *   5) /posts/boosted-Sync alle 60s -> auch fremde Boosts bleiben aktuell.
+ * v1.2 (2026-07-30) — Fix "erst nach 2x Refresh sichtbar".
  *
  * Zustaendigkeit: Card-Layouts (.wfc-card Dashboard-Feed, .cf-card /feed).
  * Chat-/Bubble-Layouts bleiben bei member-post-boost.js.
@@ -26,6 +29,7 @@
     var CARD_SEL = '.wfc-card[data-post-id],.cf-card[data-post-id]';
     var hasVoucher = false;
     var boostedCache = {};      // postId -> boost_until | null (= nicht geboostet)
+    var missCount = {};         // v1.2.3: aufeinanderfolgende "nicht gefunden"
     var lastStatus = 0;
     var lastList = 0;
 
@@ -118,6 +122,7 @@
             hasVoucher = ((d && d.available_vouchers) || 0) > 0;
             ((d && d.active_boosts) || []).forEach(function (b) {
                 boostedCache[b.id] = b.boost_until;
+                missCount[b.id] = 0;
             });
             applyCrowns();
         } catch (e) { /* silent */ }
@@ -136,12 +141,34 @@
         var sent = ids.slice(0, 50);
         try {
             var d = await API.get('/posts/boosted?ids=' + sent.join(','));
+            // v1.2.3: unbrauchbare Antwort -> Cache NICHT anfassen
+            var list = (d && Object.prototype.toString.call(d.boosted) === '[object Array]')
+                ? d.boosted : null;
+            if (!list) return;
+
             var found = {};
-            ((d && d.boosted) || []).forEach(function (b) {
+            list.forEach(function (b) {
                 boostedCache[b.id] = b.boost_until;
+                missCount[b.id] = 0;
                 found[b.id] = true;
             });
-            sent.forEach(function (id) { if (!found[id]) boostedCache[id] = null; });
+
+            sent.forEach(function (id) {
+                if (found[id]) return;
+                var prev = boostedCache[id];
+                // Unbekannt oder Zeit wirklich abgelaufen -> sofort raus
+                if (!prev || !fmtRemaining(prev)) {
+                    boostedCache[id] = null;
+                    missCount[id] = 0;
+                    return;
+                }
+                // Laufender Boost fehlt in der Antwort -> erst nach 2 Treffern raus
+                missCount[id] = (missCount[id] || 0) + 1;
+                if (missCount[id] >= 2) {
+                    boostedCache[id] = null;
+                    missCount[id] = 0;
+                }
+            });
             applyCrowns();
         } catch (e) { /* silent */ }
     }
@@ -169,6 +196,7 @@
             hasVoucher = false;
             boostedCache[postId] = res.boost_until ||
                 new Date(Date.now() + 24 * 3600 * 1000).toISOString();
+            missCount[postId] = 0;
             card.querySelectorAll('.m-pb-btn-cf').forEach(function (b) { b.remove(); });
             ensureCrown(card, boostedCache[postId]);
             try { window.dispatchEvent(new CustomEvent('gulu:points-changed')); } catch (e) {}
