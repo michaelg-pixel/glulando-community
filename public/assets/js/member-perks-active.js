@@ -1,10 +1,12 @@
 /**
- * member-perks-active.js v1.7
+ * member-perks-active.js v1.8
+ * v1.8: Anbindung an den Event-Bus (gl-rewards-instant-refresh.js).
+ *       Neu: window.GLPerks.refresh() + Listener auf 'gl:reward-redeemed'.
+ *       Damit aktualisieren sich Pills (2x Punkte, Referral-Boost) und die
+ *       Super-Reaktion-Buttons sofort nach JEDER Einloesung — unabhaengig
+ *       davon, welcher API.post-Wrapper gerade aktiv ist.
+ *       KEINE Aenderung an Render-/CSS-Logik.
  * v1.7: Fix — Super-Reaktion war erst nach Seiten-Refresh sichtbar.
- *       Nach erfolgreichem POST /posts/{id}/super-like wird jetzt direkt das
- *       Event 'gl:super-reaction' gefeuert (bzw. window.GLSuperReaction.applied),
- *       statt sich auf die API.post-Monkey-Patch-Kette zu verlassen.
- *       member-super-reaction-display.js rendert daraufhin sofort (optimistisch).
  * v1.6: Fix — Super-Reaktion-Button erschien erst nach Reload nach Einloesung.
  * v1.5: Fix Login->Dashboard-Szenario (Pills erst nach manuellem Refresh).
  * v1.4: Race-Condition-Fix beim ersten /dashboard-Mount (WaContent.open Hook).
@@ -283,6 +285,21 @@ var bootInt = setInterval(function(){
     }
 }, 400);
 setTimeout(function(){ clearInterval(bootInt); }, 30000);
+
+// ─── v1.8: Event-Bus-Anbindung ─────────────────────────────
+// Wird von gl-rewards-instant-refresh.js nach JEDER Einloesung gefeuert.
+function busRefresh(){
+    try{
+        injectCSS();
+        return refreshPerks(true).then(function(){
+            renderStatus();
+            rescanPosts();
+        });
+    } catch(e){ return Promise.resolve(); }
+}
+
+window.GLPerks = { refresh: busRefresh };
+document.addEventListener('gl:reward-redeemed', function(){ busRefresh(); });
 
 // Exposed fuer externe Trigger
 window._renderActivePerks = function(){ renderStatus(); injectSuperLikeButtons(); };
