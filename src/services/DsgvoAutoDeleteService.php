@@ -1,7 +1,18 @@
 <?php
 /**
- * glulando — DSGVO Auto-Delete Service v1.1 (2026-05-16)
+ * glulando — DSGVO Auto-Delete Service v1.2 (2026-07-30)
  *
+ * v1.2: BUGFIX — executeDeletion() ist seit Bau an posts/comments gescheitert:
+ *       "SQLSTATE[23000] Column 'user_id' cannot be null". posts.user_id und
+ *       comments.user_id sind NOT NULL, der Code setzte sie aber auf NULL.
+ *       Folge: JEDE faellige Loeschung schlug fehl (Antrag #2 hing 23 Tage,
+ *       DSGVO Art. 17 Frist!). Fix ohne Schema-Eingriff: user_id bleibt stehen,
+ *       der User-Record wird ohnehin anonymisiert (deleted_{id}@anonymized.local,
+ *       Name "Geloescht DSGVO") -> kein Personenbezug mehr. posts.user_id
+ *       nullable zu machen haette Feed-Queries und JOINs systemweit betroffen.
+ *       + display_name_override / avatar_url_override werden geleert (dort
+ *         steht sonst der Klarname bzw. das Profilbild weiter drin).
+ *       + posts.image_url wird ebenfalls geleert (war nur media_url).
  * v1.1: + Stuck-Recovery in executePending() (faengt Cron-Crashes ab)
  *       + cancelByUserId() — eingeloggte User koennen ohne Email-Token stornieren
  *         (Workaround fuer unsubscribed User, die keine Bestaetigungsmail bekommen)
@@ -189,6 +200,11 @@ class DsgvoAutoDeleteService
     /**
      * Die eigentliche Loeschlogik. Idempotent — kann mehrfach ausgefuehrt werden.
      * Aufbewahrungspflichtige Tabellen (digistore_purchases etc.) werden NICHT angefasst.
+     *
+     * v1.2: posts.user_id / comments.user_id sind NOT NULL und duerfen NICHT auf
+     * NULL gesetzt werden. Der Personenbezug faellt weg, weil der users-Datensatz
+     * am Ende dieser Methode anonymisiert wird. Zusaetzlich werden die
+     * Anzeige-Overrides geleert, da sie den Klarnamen/Avatar duplizieren.
      */
     public static function executeDeletion(int $userId): void
     {
@@ -197,14 +213,15 @@ class DsgvoAutoDeleteService
         $db->execute("DELETE FROM coach_memory WHERE user_id = ?", [$userId]);
         $db->execute("UPDATE support_messages SET message = '[gel\u{00f6}scht]', sender_id = NULL, media_url = NULL WHERE sender_id = ? AND sender_type = 'user'", [$userId]);
         $db->execute("UPDATE support_tickets SET user_id = NULL, satisfaction_comment = NULL WHERE user_id = ?", [$userId]);
-        $db->execute("UPDATE posts SET content = '[gel\u{00f6}scht]', user_id = NULL, media_url = NULL WHERE user_id = ?", [$userId]);
-        $db->execute("UPDATE comments SET content = '[gel\u{00f6}scht]', user_id = NULL WHERE user_id = ?", [$userId]);
+        $db->execute("UPDATE posts SET content = '[gel\u{00f6}scht]', media_url = NULL, image_url = NULL, display_name_override = NULL, avatar_url_override = NULL WHERE user_id = ?", [$userId]);
+        $db->execute("UPDATE comments SET content = '[gel\u{00f6}scht]', media_url = NULL, display_name_override = NULL, avatar_url_override = NULL WHERE user_id = ?", [$userId]);
         $db->execute("DELETE FROM likes WHERE user_id = ?", [$userId]);
         $db->execute("DELETE FROM notifications WHERE user_id = ?", [$userId]);
         $db->execute("DELETE FROM push_subscriptions WHERE user_id = ?", [$userId]);
         $db->execute("DELETE FROM course_progress WHERE user_id = ?", [$userId]);
         $db->execute("DELETE FROM user_intent_profiles WHERE user_id = ?", [$userId]);
         $db->execute("DELETE FROM cookie_consents WHERE user_id = ?", [$userId]);
+        $db->execute("DELETE FROM member_engagement_log WHERE user_id = ?", [$userId]);
         $db->execute(
             "UPDATE users SET email = CONCAT('deleted_', id, '@anonymized.local'),
              first_name = 'Gel\u{00f6}scht', last_name = 'DSGVO', password = '',
