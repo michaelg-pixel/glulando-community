@@ -1,6 +1,17 @@
 <?php
 /**
- * MemberEngagementService.php v3.0
+ * MemberEngagementService.php v3.1
+ * v3.1 30.07.2026 — 3 Bugfixes, der Service war nie lauffaehig:
+ *   1) users.webapp_id EXISTIERT NICHT -> SQLSTATE 42S22 bei jedem Lauf.
+ *      Member-Zuordnung laeuft ueber user_community_memberships (user_id, webapp_id).
+ *   2) users.active EXISTIERT NICHT -> Spalte heisst status enum('active',...).
+ *      Ausserdem sind Member je nach Herkunft role 'member' ODER 'free' ->
+ *      statt role='member' jetzt role NOT IN ('superadmin','admin').
+ *   3) PushService::sendToUser() liefert ein ARRAY (['sent'=>..,'failed'=>..]),
+ *      kein bool. Der alte Truthy-Check hat JEDEN Versuch als 'sent' geloggt,
+ *      auch wenn 0 Pushes rausgingen. Jetzt wird ['sent'] ausgewertet.
+ *   + Template-URL '/community' -> '/dashboard' ('/community' steht in
+ *     PushService::DEAD_ROUTES und haette jeden Push in push_url_issues geloggt).
  * v3.0: Keine KI, keine Credits — reine Hardcoded-Templates, kostenloser Retention-Motor
  * Daily cron: segments members → hardcoded push → logs.
  */
@@ -19,18 +30,18 @@ class MemberEngagementService
     private const TEMPLATES = [
         'welcome' => [
             ['title' => 'Willkommen, {NAME}!', 'body' => 'Entdecke die Community und starte deinen ersten Kurs.', 'url' => '/dashboard'],
-            ['title' => 'Hey {NAME}, schoen dass du da bist!', 'body' => 'Schau dich um und lerne die Community kennen.', 'url' => '/community'],
+            ['title' => 'Hey {NAME}, schoen dass du da bist!', 'body' => 'Schau dich um und lerne die Community kennen.', 'url' => '/dashboard'],
             ['title' => '{NAME}, dein Abenteuer beginnt!', 'body' => 'Starte jetzt mit deinem ersten Kurs.', 'url' => '/courses'],
         ],
         'reactivation' => [
-            ['title' => '{NAME}, wir vermissen dich!', 'body' => 'Es gibt Neues in deiner Community. Schau vorbei!', 'url' => '/community'],
-            ['title' => '{NAME}, es ist viel passiert!', 'body' => 'Neue Inhalte warten auf dich. Komm zurueck!', 'url' => '/community'],
+            ['title' => '{NAME}, wir vermissen dich!', 'body' => 'Es gibt Neues in deiner Community. Schau vorbei!', 'url' => '/dashboard'],
+            ['title' => '{NAME}, es ist viel passiert!', 'body' => 'Neue Inhalte warten auf dich. Komm zurueck!', 'url' => '/dashboard'],
             ['title' => 'Hey {NAME}, alles klar bei dir?', 'body' => 'Deine Community wartet auf dich. Wir freuen uns!', 'url' => '/dashboard'],
         ],
         'nudge' => [
-            ['title' => 'Hey {NAME}, schon gesehen?', 'body' => 'Neue Inhalte warten auf dich. Mach weiter!', 'url' => '/community'],
+            ['title' => 'Hey {NAME}, schon gesehen?', 'body' => 'Neue Inhalte warten auf dich. Mach weiter!', 'url' => '/dashboard'],
             ['title' => '{NAME}, bleib dran!', 'body' => 'Du warst auf einem guten Weg. Weitermachen!', 'url' => '/dashboard'],
-            ['title' => '{NAME}, kurz reinschauen?', 'body' => 'Es dauert nur 5 Minuten. Deine Community freut sich.', 'url' => '/community'],
+            ['title' => '{NAME}, kurz reinschauen?', 'body' => 'Es dauert nur 5 Minuten. Deine Community freut sich.', 'url' => '/dashboard'],
         ],
         'course_reminder' => [
             ['title' => '{NAME}, dein Kurs wartet!', 'body' => 'Mach da weiter, wo du aufgehoert hast.', 'url' => '/courses'],
@@ -39,7 +50,7 @@ class MemberEngagementService
         ],
         'appreciation' => [
             ['title' => 'Danke, {NAME}!', 'body' => 'Du bist ein Vorbild in der Community. Weiter so!', 'url' => '/dashboard'],
-            ['title' => '{NAME}, du rockst das!', 'body' => 'Dein Engagement ist inspirierend. Danke dafuer!', 'url' => '/community'],
+            ['title' => '{NAME}, du rockst das!', 'body' => 'Dein Engagement ist inspirierend. Danke dafuer!', 'url' => '/dashboard'],
             ['title' => 'Stark, {NAME}!', 'body' => 'So viel Einsatz sieht man selten. Chapeau!', 'url' => '/dashboard'],
         ],
     ];
@@ -62,9 +73,13 @@ class MemberEngagementService
     {
         $stats = ['processed' => 0, 'sent' => 0, 'skipped' => 0, 'failed' => 0];
 
+        // v3.1: Member-Count ueber user_community_memberships statt users.webapp_id
         $webapps = $this->db->query(
             "SELECT w.id, w.name,
-                    (SELECT COUNT(*) FROM users u WHERE u.webapp_id = w.id AND u.role = 'member' AND u.active = 1) as member_count
+                    (SELECT COUNT(*) FROM user_community_memberships m
+                     JOIN users u ON u.id = m.user_id
+                     WHERE m.webapp_id = w.id AND u.status = 'active'
+                       AND u.role NOT IN ('superadmin','admin')) as member_count
              FROM webapps w WHERE w.status = 'active'"
         );
 
@@ -83,6 +98,7 @@ class MemberEngagementService
     private function processWebapp(int $wid, int $memberCount): array
     {
         $r = ['processed' => 0, 'sent' => 0, 'skipped' => 0, 'failed' => 0];
+        if ($memberCount < 1) return $r;
 
         $maxToday = max(20, min(500, (int)ceil($memberCount * 0.15)));
         $recentIds = $this->getRecentlyContacted($wid);
@@ -107,16 +123,23 @@ class MemberEngagementService
                 ];
 
                 try {
-                    $ok = $this->push->sendToUser($m['id'], $wid, [
+                    // v3.1: sendToUser liefert array ['sent'=>int,'failed'=>int,...]
+                    $res = $this->push->sendToUser($m['id'], $wid, [
                         'title' => $push['title'],
                         'body'  => $push['body'],
                         'url'   => $push['url'],
                         'tag'   => 'auto-engage-' . $m['id'],
                     ]);
+                    $ok = (int)($res['sent'] ?? 0) > 0;
 
-                    $this->log($wid, $m['id'], $seg, 'push', $push, $ok ? 'sent' : 'failed', $reason);
-                    $ok ? $r['sent']++ : $r['failed']++;
-                    $sent++;
+                    if ($ok) {
+                        $this->log($wid, $m['id'], $seg, 'push', $push, 'sent', $reason);
+                        $r['sent']++;
+                        $sent++;
+                    } else {
+                        // Kein Abo / abgelaufen -> nicht als Fehler werten, kein Cooldown-Log
+                        $r['skipped']++;
+                    }
                 } catch (\Throwable $e) {
                     $this->log($wid, $m['id'], $seg, 'push', [], 'failed', $e->getMessage());
                     $r['failed']++;
@@ -132,12 +155,15 @@ class MemberEngagementService
 
     private function segmentAllMembers(int $wid, array $recentIds): array
     {
+        // v3.1: JOIN ueber user_community_memberships (users hat kein webapp_id)
         $members = $this->db->query(
             "SELECT u.id, u.name, u.first_name, u.last_login_at,
                     DATEDIFF(NOW(), u.created_at) as days_since_join,
                     DATEDIFF(NOW(), u.last_login_at) as days_inactive
-             FROM users u
-             WHERE u.webapp_id = ? AND u.role = 'member' AND u.active = 1",
+             FROM user_community_memberships m
+             JOIN users u ON u.id = m.user_id
+             WHERE m.webapp_id = ? AND u.status = 'active'
+               AND u.role NOT IN ('superadmin','admin')",
             [$wid]
         );
 
@@ -195,7 +221,7 @@ class MemberEngagementService
     {
         $map = [];
         foreach ($allIds as $uid) {
-            $map[$uid] = ['posts' => 0, 'chats' => 0, 'courses_dropped' => 0];
+            $map[(int)$uid] = ['posts' => 0, 'chats' => 0, 'courses_dropped' => 0];
         }
 
         foreach (array_chunk($allIds, 200) as $ids) {
@@ -213,7 +239,7 @@ class MemberEngagementService
                  WHERE c.webapp_id = ? AND cp.user_id IN ({$ph})",
                 array_merge([$wid], $ids)
             );
-            foreach ($courses as $c) { if ($c->dropped) $map[(int)$c->user_id]['courses_dropped']++; }
+            foreach ($courses as $c) { if ($c->dropped && isset($map[(int)$c->user_id])) $map[(int)$c->user_id]['courses_dropped']++; }
         }
 
         return $map;
