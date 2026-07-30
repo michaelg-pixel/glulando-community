@@ -1,12 +1,18 @@
 /**
- * member-post-boost.js v1.2
+ * member-post-boost.js v1.3
  * Post-Boost UI: zeigt Button im eigenen Post + goldenes Highlight bei aktiven Boosts.
  *
+ * v1.3 (2026-07-30): Card-Layouts (.wfc-card Dashboard-Feed, .cf-card /feed) werden
+ *      hier NICHT mehr angefasst — dafuer ist member-post-boost-cf-patch.js v1.2
+ *      zustaendig. Grund: beide Loops liefen im 1,5s-Takt auf denselben Elementen
+ *      mit getrennten Caches. Der hier gepflegte Cache wird beim ersten Scan mit
+ *      `null` vorbelegt und nie invalidiert -> ein nachtraeglich geboosteter Post
+ *      galt dauerhaft als "nicht geboostet", die Krone wurde dem cf-patch wieder
+ *      weggenommen (Krone erst nach Page-Refresh sichtbar).
+ *      Diese Datei bedient jetzt nur noch Chat-/Bubble-Layouts.
  * v1.2 (2026-07-22): Nach erfolgreichem Boost 'gulu:points-changed' feuern, damit
  *      das Punkte-/Budget-Widget sofort aktualisiert wird (vorher erst nach Refresh).
  * v1.1 (2026-05-26): Boot-Race-Fix - clearInterval erst NACH erfolgreichem init().
- *      Vorher: clearInterval feuerte sobald State.user existierte, init() brach
- *      aber bei noch fehlender role ab -> Badge blieb weg bis manuellem Refresh.
  *
  * Flow:
  *  1. Member loest Boost-Reward ein (200 P) → user_perks.post_boost_voucher angelegt
@@ -18,6 +24,9 @@
 (function(){
 'use strict';
 if(typeof API==='undefined') return;
+
+// Card-Feeds gehoeren dem cf-patch — hier bewusst ausgeklammert
+var POST_SEL = '[data-post-id]:not(.wfc-card):not(.cf-card)';
 
 var hasVoucher = false;
 var boostedCache = {}; // postId → boost_until
@@ -124,9 +133,17 @@ function showConfirm(postId, postEl){
                 boostedCache[postId] = res.boost_until || new Date(Date.now()+24*3600*1000).toISOString();
                 applyHighlights();
                 if(postEl) postEl.querySelectorAll('.m-pb-btn').forEach(function(b){ b.remove(); });
-                // v1.2: Punkte-/Budget-Widget sofort aktualisieren (Voucher-Konsum ggf. mit Punktabzug)
+                // v1.2: Punkte-/Budget-Widget sofort aktualisieren
                 try{ window.dispatchEvent(new CustomEvent('gulu:points-changed')); } catch(e){}
                 setTimeout(function(){ refreshVoucher(true); }, 500);
+                // v1.3: Feed neu laden -> Post steht sofort oben (is_pinned)
+                setTimeout(function(){
+                    try{
+                        if(typeof WaContent!=='undefined' && typeof WaContent.reloadCurrent==='function'){
+                            WaContent.reloadCurrent();
+                        }
+                    }catch(e){}
+                }, 700);
             }
         } catch(e){
             modal.remove();
@@ -140,7 +157,7 @@ function injectBoostButtons(){
     if(!hasVoucher) return;
     var myId = getMyId();
     if(!myId) return;
-    var posts = document.querySelectorAll('[data-post-id]:not([data-boost-checked])');
+    var posts = document.querySelectorAll(POST_SEL + ':not([data-boost-checked])');
     posts.forEach(function(p){
         p.setAttribute('data-boost-checked','1');
         var ownerId = parseInt(p.getAttribute('data-user-id') || '0', 10);
@@ -169,7 +186,7 @@ function injectBoostButtons(){
 
 // ─── Highlight an aktiven Posts ────────────────────────────
 function applyHighlights(){
-    var posts = document.querySelectorAll('[data-post-id]');
+    var posts = document.querySelectorAll(POST_SEL);
     var ids = [];
     posts.forEach(function(p){
         var id = parseInt(p.getAttribute('data-post-id'),10);
@@ -184,7 +201,7 @@ function applyHighlights(){
 }
 
 function applyHighlightsNow(){
-    document.querySelectorAll('[data-post-id]').forEach(function(p){
+    document.querySelectorAll(POST_SEL).forEach(function(p){
         var id = parseInt(p.getAttribute('data-post-id'),10);
         if(!id) return;
         var until = boostedCache[id];
@@ -228,7 +245,14 @@ function init(){
             try{
                 var url = String(args[0]||'');
                 if(url.indexOf('/gamification/redeem') !== -1){
-                    Promise.resolve(p).then(function(){ setTimeout(function(){ refreshVoucher(true); }, 500); });
+                    Promise.resolve(p).then(function(){
+                        setTimeout(function(){
+                            document.querySelectorAll('[data-boost-checked]').forEach(function(el){
+                                el.removeAttribute('data-boost-checked');
+                            });
+                            refreshVoucher(true);
+                        }, 500);
+                    });
                 }
             } catch(e){}
             return p;
