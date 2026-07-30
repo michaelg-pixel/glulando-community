@@ -1,6 +1,15 @@
 <?php
 /**
- * CommunityWidgetController v1.13
+ * CommunityWidgetController v1.14
+ * v1.14: FIX Leaderboard zeigte fast niemanden. wLeaderboard() filterte auf
+ *        u.role = 'member'. Member sind je nach Herkunft aber 'member' ODER
+ *        'free' (siehe member-free-role-alias-patch.js, das 'free' bereits
+ *        als Member behandelt). Stand 30.07.2026: von allen Usern mit XP > 0
+ *        hatten nur 2 die Rolle 'member' (max. 325 XP) — der Spitzenreiter
+ *        mit 1.175 XP hat 'free' und fehlte komplett im Ranking.
+ *        Fix: role NOT IN ('superadmin','admin') — damit sind alle echten
+ *        Member drin, Betreiber-Accounts bleiben draussen (ein Coach auf
+ *        Platz 1 demotiviert und verfaelscht das Ranking).
  * v1.13: FIX my_points zeigte falsche naechste Stufe. Der Controller hielt
  *        eine EIGENE Kopie der Level-Schwellen (LEVEL_NEXT_XP: 500/1500/
  *        4000/10000, nur 5 Level). Seit GamificationService v1.6 gelten aber
@@ -209,11 +218,16 @@ class CommunityWidgetController
         ];
     }
 
+    /**
+     * v1.14: role NOT IN ('superadmin','admin') statt role = 'member'.
+     * Member sind je nach Signup-Weg 'member' oder 'free' — mit dem alten
+     * Filter fehlten die meisten (inkl. Spitzenreiter) im Ranking.
+     */
     private function wLeaderboard(int $wid, int $limit): array
     {
         $limit = max(3, min(10, $limit));
         $rows = $this->db->query(
-            "SELECT u.id, u.first_name, u.name, u.avatar_url, g.xp_total, g.level FROM user_gamification g JOIN users u ON u.id = g.user_id WHERE g.webapp_id = ? AND u.role = 'member' AND g.xp_total > 0 ORDER BY g.xp_total DESC LIMIT ?",
+            "SELECT u.id, u.first_name, u.name, u.avatar_url, g.xp_total, g.level FROM user_gamification g JOIN users u ON u.id = g.user_id WHERE g.webapp_id = ? AND u.role NOT IN ('superadmin','admin') AND u.status = 'active' AND g.xp_total > 0 ORDER BY g.xp_total DESC LIMIT ?",
             [$wid, $limit]
         );
         return ['top' => array_map(fn($r) => ['id' => (int)$r->id, 'name' => $r->first_name ?: ($r->name ?? '?'), 'avatar' => $r->avatar_url, 'xp' => (int)$r->xp_total, 'level' => (int)($r->level ?? 1)], $rows)];
