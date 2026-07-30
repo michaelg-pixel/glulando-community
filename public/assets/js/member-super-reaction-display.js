@@ -1,17 +1,16 @@
 /**
- * member-super-reaction-display.js v1.2
- * Visualisiert Super-Reaktionen auf Posts:
- *  - Goldener funkelnder Marker oben rechts INNERHALB der Post-Card
- *  - Kleine Zeile unter dem Post-Body: "Super-reagiert von X, Y"
+ * member-super-reaction-display.js v1.3
+ * Visualisiert Super-Reaktionen auf Posts.
  *
- * v1.2 (Jul 2026): Fix — Badge erschien erst nach Seiten-Refresh.
- *   Ursache: Anzeige haing allein am API.post-Monkey-Patch. Mehrere Skripte
- *   (gamification-post-refresh-patch, member-perks-active) wrappen API.post;
- *   je nach Boot-Reihenfolge wurde der Hook ueberschrieben -> kein Re-Fetch.
- *   Fix: (a) oeffentliches Event 'gl:super-reaction' + window.GLSuperReaction API,
- *        (b) optimistisches Rendern -> Badge sofort sichtbar, danach Korrektur
- *            durch echten Fetch. API.post-Hook bleibt als Fallback.
- * v1.1: Badge-Position korrigiert (top:8px statt -8px wegen overflow:hidden).
+ * v1.3 (Jul 2026): Badge war absolut positioniert (top/right) und lag ohne
+ *   Boost-Ribbon direkt ueber den Header-Icons (Kommentar/Tag). Neu — analog
+ *   zur Krone in member-post-boost-cf-patch v1.2.2: statische Platzierung.
+ *   - Boost-Ribbon vorhanden -> Chip wird IN das Ribbon gehaengt (wie zuvor optisch)
+ *   - kein Ribbon -> eigene schmale, rechtsbuendige Zeile als erstes Kind
+ *   - rehome() im 1500ms-Scan haelt die Position korrekt, wenn das Ribbon
+ *     spaeter erscheint oder verschwindet.
+ * v1.2: Event 'gl:super-reaction' + optimistisches Rendern (sofort sichtbar).
+ * v1.1: Badge-Position korrigiert.
  */
 (function(){
 'use strict';
@@ -26,28 +25,30 @@ function injectCSS(){
     var s = document.createElement('style');
     s.id = 'm-sr-css';
     s.textContent = [
-        '[data-post-id]{position:relative}',
-        '.m-sr-mark{position:absolute;top:8px;right:8px;z-index:5;',
-        'background:linear-gradient(135deg,#FFD700,#FF6B35);color:#fff;',
-        'padding:4px 10px;border-radius:14px;font-size:12px;font-weight:800;',
+        '.m-sr-row{display:flex;justify-content:flex-end;align-items:center;',
+        'padding:6px 10px 0;box-sizing:border-box;width:100%}',
+        '.m-sr-mark{background:linear-gradient(135deg,#FFD700,#FF6B35);color:#fff;',
+        'padding:3px 10px;border-radius:12px;font-size:11.5px;font-weight:800;',
         'box-shadow:0 2px 8px rgba(255,107,53,.35);',
         'display:inline-flex;align-items:center;gap:4px;line-height:1;',
-        'letter-spacing:.2px;',
+        'letter-spacing:.2px;white-space:nowrap;',
         'animation:m-sr-glow 2.4s ease-in-out infinite}',
-        '.m-sr-mark .m-sr-spark{animation:m-sr-spin 3s linear infinite;display:inline-block;font-size:13px}',
+        '.m-pb-crown .m-sr-mark{margin-left:8px;padding:2px 8px;font-size:10.5px}',
+        '.m-sr-mark .m-sr-spark{animation:m-sr-spin 3s linear infinite;display:inline-block;font-size:12px}',
         '@keyframes m-sr-glow{0%,100%{box-shadow:0 2px 8px rgba(255,107,53,.35)}',
         '50%{box-shadow:0 3px 14px rgba(255,215,0,.6)}}',
         '@keyframes m-sr-spin{0%,100%{transform:rotate(0)}25%{transform:rotate(20deg)}75%{transform:rotate(-20deg)}}',
         '@keyframes m-sr-pop{0%{transform:scale(.4);opacity:0}60%{transform:scale(1.12)}100%{transform:scale(1);opacity:1}}',
         '.m-sr-new{animation:m-sr-pop .32s cubic-bezier(.34,1.56,.64,1)}',
-        '@media (max-width:480px){.m-sr-mark{top:6px;right:6px;padding:3px 8px;font-size:11px;border-radius:12px}.m-sr-mark .m-sr-spark{font-size:12px}}',
+        '@media (max-width:480px){.m-sr-mark{padding:3px 8px;font-size:11px}',
+        '.m-sr-row{padding:5px 8px 0}.m-sr-mark .m-sr-spark{font-size:11px}}',
         '.m-sr-line{margin:6px 12px 0;padding:6px 10px;',
         'background:linear-gradient(135deg,rgba(255,215,0,.12),rgba(255,107,53,.1));',
         'border-radius:8px;font-size:11.5px;color:#92400e;font-weight:600;',
         'display:flex;align-items:center;gap:6px;line-height:1.3}',
         '.m-sr-line .m-sr-ico{font-size:13px;flex-shrink:0}',
-        '.m-sr-line a{color:#92400e;text-decoration:none;font-weight:700}',
-        '@media (prefers-color-scheme: dark){.m-sr-line{color:#fbbf24;background:linear-gradient(135deg,rgba(255,215,0,.18),rgba(255,107,53,.15))}.m-sr-line a{color:#fbbf24}}',
+        '@media (prefers-color-scheme: dark){.m-sr-line{color:#fbbf24;',
+        'background:linear-gradient(135deg,rgba(255,215,0,.18),rgba(255,107,53,.15))}}',
     ].join('');
     document.head.appendChild(s);
 }
@@ -62,14 +63,33 @@ function findCard(postId){
     return document.querySelector('[data-post-id="' + postId + '"]');
 }
 
+// v1.3: Chip statisch platzieren — im Boost-Ribbon oder in eigener Zeile
+function placeMark(card, mark){
+    var crown = card.querySelector('.m-pb-crown');
+    if(crown){
+        if(mark.parentNode !== crown) crown.appendChild(mark);
+        var emptyRow = card.querySelector('.m-sr-row');
+        if(emptyRow && !emptyRow.querySelector('.m-sr-mark')) emptyRow.remove();
+        return;
+    }
+    var row = card.querySelector('.m-sr-row');
+    if(!row){
+        row = document.createElement('div');
+        row.className = 'm-sr-row';
+        card.insertBefore(row, card.firstChild);
+    }
+    if(mark.parentNode !== row) row.appendChild(mark);
+    if(card.firstChild !== row) card.insertBefore(row, card.firstChild);
+}
+
 function buildMark(card, count, isNew){
     var old = card.querySelector('.m-sr-mark');
     if(old) old.remove();
-    var mark = document.createElement('div');
+    var mark = document.createElement('span');
     mark.className = 'm-sr-mark' + (isNew ? ' m-sr-new' : '');
     mark.title = count + ' Super-Reaktion' + (count === 1 ? '' : 'en');
     mark.innerHTML = '<span class="m-sr-spark">\u{2728}</span>' + (count > 1 ? count : 'Super');
-    card.appendChild(mark);
+    placeMark(card, mark);
 }
 
 function buildLine(card, txt, isNew){
@@ -84,6 +104,14 @@ function buildLine(card, txt, isNew){
                  card.querySelector('.post-actions');
     if(anchor && anchor.parentNode) anchor.parentNode.insertBefore(line, anchor);
     else card.appendChild(line);
+}
+
+// v1.3: Position korrigieren wenn Ribbon spaeter kommt/geht
+function rehomeMarks(){
+    document.querySelectorAll('.m-sr-mark').forEach(function(mark){
+        var card = mark.closest('[data-post-id]');
+        if(card) placeMark(card, mark);
+    });
 }
 
 function scheduleFetch(){
@@ -112,7 +140,7 @@ function renderForPost(postId, info){
     var card = findCard(postId);
     if(!card) return;
     buildMark(card, info.count, false);
-    if(info.users && info.users.length || info.my){
+    if((info.users && info.users.length) || info.my){
         var names = (info.users || []).slice(0, 3).map(function(u){ return u.name; });
         var rest = info.count - names.length;
         var txt = info.my
@@ -123,7 +151,6 @@ function renderForPost(postId, info){
     }
 }
 
-// v1.2: Sofort-Anzeige ohne auf den Server zu warten
 function renderOptimistic(postId){
     var card = findCard(postId);
     if(!card) return;
@@ -138,11 +165,9 @@ function renderOptimistic(postId){
                                 : 'Du und ' + (count - 1) + ' weitere haben super-reagiert', true);
 }
 
-// v1.2: Server-Wahrheit nachziehen (korrigiert die optimistische Anzeige)
 function refreshPost(postId){
     var id = parseInt(postId, 10);
     if(!id) return;
-    processed.delete(id);
     var card = findCard(id);
     if(card) card.removeAttribute('data-sr-checked');
     [400, 1500].forEach(function(t){
@@ -155,8 +180,7 @@ function refreshPost(postId){
 }
 
 function scanForPosts(){
-    var cards = document.querySelectorAll('[data-post-id]:not([data-sr-checked])');
-    cards.forEach(function(c){
+    document.querySelectorAll('[data-post-id]:not([data-sr-checked])').forEach(function(c){
         c.setAttribute('data-sr-checked', '1');
         var id = parseInt(c.getAttribute('data-post-id'), 10);
         if(!id || processed.has(id)) return;
@@ -167,6 +191,7 @@ function scanForPosts(){
 }
 
 function onSuperReaction(postId){
+    injectCSS();
     renderOptimistic(postId);
     refreshPost(postId);
 }
@@ -175,9 +200,9 @@ function init(){
     if(typeof State === 'undefined' || !State.user) return;
     injectCSS();
     scanForPosts();
-    setInterval(scanForPosts, 1500);
+    setInterval(function(){ scanForPosts(); rehomeMarks(); }, 1500);
 
-    // Fallback-Hook (falls Event nicht gefeuert wird)
+    // Fallback-Hook falls das Event nicht gefeuert wird
     if(typeof window.API !== 'undefined' && window.API.post){
         var origPost = window.API.post;
         window.API.post = function(){
@@ -195,11 +220,7 @@ function init(){
     }
 }
 
-// Oeffentliche API + Event-Bus (unabhaengig von API.post-Wrapping)
-window.GLSuperReaction = {
-    applied: onSuperReaction,
-    refresh: refreshPost
-};
+window.GLSuperReaction = { applied: onSuperReaction, refresh: refreshPost };
 document.addEventListener('gl:super-reaction', function(e){
     var pid = e && e.detail && e.detail.postId;
     if(pid) onSuperReaction(pid);
