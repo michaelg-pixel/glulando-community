@@ -1,5 +1,5 @@
 /**
- * member-post-boost-cf-patch.js v1.2
+ * member-post-boost-cf-patch.js v1.2.1
  *
  * v1.2 (2026-07-30) — Fix "erst nach 2x Refresh sichtbar":
  *   1) BOOT-RACE: bootInt clearte sobald State.user existierte, init() brach
@@ -16,7 +16,12 @@
  *      statt bis zu 8s auf member-post-boost-countdown-patch.js zu warten.
  *   5) Fremde Boosts: /posts/boosted-Sync alle 60s -> Kronen bleiben aktuell.
  *
- * v1.1: Unterstuetzt .wfc-card (Dashboard-Feed) und .cf-card (/feed-Route).
+ * v1.2.1: applyCrowns() fasst nur IDs an, deren Status bekannt ist
+ *   (kein Wettlauf/Flackern mit member-post-boost.js), doppelter
+ *   refreshStatus-Call im Redeem-Hook entfernt.
+ *
+ * Zustaendigkeit: Card-Layouts (.wfc-card Dashboard-Feed, .cf-card /feed).
+ * Chat-/Bubble-Layouts bleiben bei member-post-boost.js.
  */
 (function () {
     'use strict';
@@ -26,7 +31,7 @@
 
     var CARD_SEL = '.wfc-card[data-post-id],.cf-card[data-post-id]';
     var hasVoucher = false;
-    var boostedCache = {};      // postId -> boost_until
+    var boostedCache = {};      // postId -> boost_until | null (= nicht geboostet)
     var lastStatus = 0;
     var lastList = 0;
 
@@ -99,6 +104,7 @@
         document.querySelectorAll(CARD_SEL).forEach(function (card) {
             var id = parseInt(card.getAttribute('data-post-id'), 10);
             if (!id) return;
+            if (!(id in boostedCache)) return;           // Status unbekannt -> nicht anfassen
             if (boostedCache[id]) ensureCrown(card, boostedCache[id]);
             else if (card.classList.contains('m-pb-active')) removeCrown(card);
         });
@@ -136,7 +142,7 @@
                 boostedCache[b.id] = b.boost_until;
                 found[b.id] = true;
             });
-            sent.forEach(function (id) { if (!found[id]) delete boostedCache[id]; });
+            sent.forEach(function (id) { if (!found[id]) boostedCache[id] = null; });
             applyCrowns();
         } catch (e) { /* silent */ }
     }
@@ -238,8 +244,8 @@
                                 document.querySelectorAll('[data-pb-cf]').forEach(function (c) {
                                     c.removeAttribute('data-pb-cf');
                                 });
-                                refreshStatus(true).then ? refreshStatus(true) : refreshStatus(true);
-                                injectButtons();
+                                refreshStatus(true);
+                                setTimeout(injectButtons, 400);
                             }, 800);
                         }).catch(function () {});
                     }
