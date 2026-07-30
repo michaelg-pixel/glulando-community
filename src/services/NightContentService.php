@@ -1,7 +1,19 @@
 <?php
 /**
- * NightContentService v1.0
- * Content-bezogene Nacht-Tasks:
+ * NightContentService v1.1
+ * v1.1 30.07.2026: BUGFIX — users.webapp_id und users.active existieren nicht.
+ *   1) reEngageMembers(): "WHERE u.webapp_id = ? AND u.role='member'
+ *      AND u.active = 1" -> SQLSTATE 42S22, der Task waere beim ersten
+ *      Montags-Lauf sofort gescheitert. Jetzt ueber
+ *      user_community_memberships + u.status='active' +
+ *      role NOT IN ('superadmin','admin') (Member sind je nach Signup
+ *      'member' ODER 'free').
+ *   2) getAdminId(): gleiche Falle. Besonders heikel, weil
+ *      planWeeklyContent() den Rueckgabewert als user_id in scheduled_posts
+ *      schreibt — bei Fehlschlag waeren 7 Posts mit user_id = 0 im Feed
+ *      gelandet (Beitraege ohne Autor). Admin haengt ueber tenant_id am
+ *      Tenant. Zusaetzlich Guard: ohne Admin wird gar nicht erst geplant.
+ * v1.0: Content-bezogene Nacht-Tasks:
  * - Community Content Planer (7 Posts fuer naechste Woche)
  * - RAG Auto-Index (neue Transkripte + Posts in Qdrant)
  * - 3D-Thumbnails fuer Kurse ohne Bild
@@ -30,6 +42,12 @@ class NightContentService
      */
     public function planWeeklyContent(int $wid): array
     {
+        // v1.1: Ohne Admin kein Autor -> gar nicht erst planen.
+        $adminId = $this->getAdminId($wid);
+        if ($adminId <= 0) {
+            return ['planned' => 0, 'error' => 'Kein Admin fuer diese WebApp gefunden', '_credits' => 0];
+        }
+
         // Top-Performing Posts als Inspiration laden
         $topPosts = $this->db->query(
             "SELECT content, likes_count, comments_count FROM posts
@@ -62,7 +80,6 @@ class NightContentService
                 $schedAt->modify("+{$i} days");
                 $schedAt->setTime(rand(8, 11), rand(0, 59)); // Morgens posten
 
-                $adminId = $this->getAdminId($wid);
                 $this->db->insert(
                     "INSERT INTO scheduled_posts (webapp_id, user_id, content, scheduled_at, status, created_at)
                      VALUES (?, ?, ?, ?, 'scheduled', NOW())",
@@ -175,12 +192,18 @@ class NightContentService
 
     /**
      * Member Re-Engagement — personalisierte Nachrichten an inaktive Member
+     *
+     * v1.1: Zuordnung ueber user_community_memberships statt users.webapp_id,
+     * Status ueber u.status (users hat kein active-Feld).
      */
     public function reEngageMembers(int $wid): array
     {
         $inactive = $this->db->query(
             "SELECT u.id, u.name, u.first_name, DATEDIFF(NOW(), u.last_login_at) as days
-             FROM users u WHERE u.webapp_id = ? AND u.role = 'member' AND u.active = 1
+             FROM user_community_memberships m
+             JOIN users u ON u.id = m.user_id
+             WHERE m.webapp_id = ? AND u.status = 'active'
+             AND u.role NOT IN ('superadmin','admin')
              AND u.last_login_at < DATE_SUB(NOW(), INTERVAL 14 DAY)
              AND u.id NOT IN (SELECT user_id FROM notifications WHERE webapp_id = ? AND type = 'reengagement' AND created_at > DATE_SUB(NOW(), INTERVAL 7 DAY))
              ORDER BY u.last_login_at ASC LIMIT 10", [$wid, $wid]
@@ -265,9 +288,15 @@ class NightContentService
         return $chunks;
     }
 
+    /** v1.1: Admin haengt ueber tenant_id am Tenant, nicht ueber users.webapp_id. */
     private function getAdminId(int $wid): int
     {
-        $r = $this->db->queryOne("SELECT u.id FROM users u WHERE u.webapp_id = ? AND u.role = 'admin' LIMIT 1", [$wid]);
+        $r = $this->db->queryOne(
+            "SELECT u.id FROM users u
+             JOIN webapps w ON w.tenant_id = u.tenant_id
+             WHERE w.id = ? AND u.role = 'admin'
+             ORDER BY u.id ASC LIMIT 1", [$wid]
+        );
         return (int)($r->id ?? 0);
     }
 }
