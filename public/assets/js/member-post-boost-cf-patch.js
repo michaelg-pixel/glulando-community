@@ -1,21 +1,34 @@
 /**
- * member-post-boost-cf-patch.js v1.1
+ * member-post-boost-cf-patch.js v1.2
  *
- * v1.1: Unterstützt nun beide aktive Feed-Layouts:
- *       - .wfc-card (member-wa-feed-cards-patch.js, aktiv im Member-Dashboard)
- *       - .cf-card  (community-feed-cards.js, /feed-Route)
- *       Slot je nach Layout: .wfc-menu oder .cf-menu-actions
+ * v1.2 (2026-07-30) — Fix "erst nach 2x Refresh sichtbar":
+ *   1) BOOT-RACE: bootInt clearte sobald State.user existierte, init() brach
+ *      aber bei noch fehlender role ab -> Patch war die ganze Session tot,
+ *      Boost-Button (Krone) tauchte nach Refresh nicht mehr auf.
+ *      Neu: warten bis State.user.role da ist + clear erst nach Boot.
+ *   2) KRONE ENTKOPPELT: Crown-Render lief innerhalb injectButtons() hinter
+ *      "if(!hasVoucher) return". Nach dem Boost (Voucher verbraucht) wurde
+ *      die Krone bei jedem Feed-Re-Render nicht mehr gesetzt.
+ *      Neu: eigener applyCrowns()-Loop, unabhaengig vom Voucher-Status.
+ *   3) FEED-RELOAD: nach erfolgreichem Boost WaContent.reloadCurrent()
+ *      -> Post steht sofort oben (is_pinned), kein manueller Refresh.
+ *   4) SOFORT-TIMER: Restlaufzeit wird direkt in die Krone geschrieben,
+ *      statt bis zu 8s auf member-post-boost-countdown-patch.js zu warten.
+ *   5) Fremde Boosts: /posts/boosted-Sync alle 60s -> Kronen bleiben aktuell.
  *
- * Ergänzt member-post-boost.js: Boost-👑-Button auf eigenen Posts rendern,
- * weil das Original nur wa-msg-* (Chat-Bubble) sucht — nicht die Card-Feeds.
+ * v1.1: Unterstuetzt .wfc-card (Dashboard-Feed) und .cf-card (/feed-Route).
  */
 (function () {
     'use strict';
     if (typeof API === 'undefined') return;
+    if (window.__mPbCfBooted) return;
+    window.__mPbCfBooted = true;
 
+    var CARD_SEL = '.wfc-card[data-post-id],.cf-card[data-post-id]';
     var hasVoucher = false;
-    var boostedCache = {};
-    var lastFetch = 0;
+    var boostedCache = {};      // postId -> boost_until
+    var lastStatus = 0;
+    var lastList = 0;
 
     function getMyId() {
         return (typeof State !== 'undefined' && State.user) ? parseInt(State.user.id || 0, 10) : 0;
@@ -24,41 +37,137 @@
         return typeof State !== 'undefined' && State.user && State.user.role === 'member';
     }
 
-    async function refresh() {
-        var now = Date.now();
-        if (now - lastFetch < 30000) return;
-        lastFetch = now;
+    // ─── CSS: Krone im Card-Layout nicht abschneiden ───────
+    function injectCSS() {
+        if (document.getElementById('m-pb-cf-css')) return;
+        var s = document.createElement('style');
+        s.id = 'm-pb-cf-css';
+        s.textContent = [
+            '.wfc-card.m-pb-active .m-pb-crown,.cf-card.m-pb-active .m-pb-crown{',
+            'top:6px !important;right:8px !important}',
+            '@media (max-width:600px){',
+            '.wfc-card.m-pb-active .m-pb-crown,.cf-card.m-pb-active .m-pb-crown{',
+            'top:5px !important;right:6px !important}}',
+        ].join('');
+        document.head.appendChild(s);
+    }
+
+    // ─── Restlaufzeit formatieren (null = abgelaufen) ──────
+    function fmtRemaining(until) {
+        if (!until) return null;
+        var t = new Date(until).getTime();
+        if (isNaN(t)) t = new Date(String(until).replace(' ', 'T')).getTime();
+        if (isNaN(t)) return null;
+        var diff = t - Date.now();
+        if (diff <= 0) return null;
+        var mins = Math.floor(diff / 60000);
+        var hrs = Math.floor(mins / 60);
+        if (hrs >= 1) return hrs + 'h ' + (mins % 60) + 'min';
+        if (mins >= 1) return mins + 'min';
+        return '<1min';
+    }
+
+    // ─── Krone setzen / entfernen ──────────────────────────
+    function ensureCrown(card, until) {
+        var rem = fmtRemaining(until);
+        if (!rem) { removeCrown(card); return; }
+        card.classList.add('m-pb-active');
+        var crown = card.querySelector('.m-pb-crown');
+        if (!crown) {
+            crown = document.createElement('div');
+            crown.className = 'm-pb-crown';
+            crown.innerHTML = '<span class="m-pb-ico">\u{1F451}</span>Geboostet';
+            card.appendChild(crown);
+        }
+        crown.style.display = '';
+        var t = crown.querySelector('.m-pb-crown-time');
+        if (!t) {
+            t = document.createElement('span');
+            t.className = 'm-pb-crown-time';
+            crown.appendChild(t);
+        }
+        if (t.textContent !== rem) t.textContent = rem;
+    }
+
+    function removeCrown(card) {
+        card.classList.remove('m-pb-active');
+        var c = card.querySelector('.m-pb-crown');
+        if (c) c.remove();
+    }
+
+    function applyCrowns() {
+        document.querySelectorAll(CARD_SEL).forEach(function (card) {
+            var id = parseInt(card.getAttribute('data-post-id'), 10);
+            if (!id) return;
+            if (boostedCache[id]) ensureCrown(card, boostedCache[id]);
+            else if (card.classList.contains('m-pb-active')) removeCrown(card);
+        });
+    }
+
+    // ─── Eigener Status (Voucher + eigene aktive Boosts) ───
+    async function refreshStatus(force) {
+        if (!force && Date.now() - lastStatus < 30000) return;
+        lastStatus = Date.now();
         try {
-            var data = await API.get('/me/boost-status');
-            hasVoucher = ((data && data.available_vouchers) || 0) > 0;
-            var boosts = (data && data.active_boosts) || [];
-            boosts.forEach(function (b) { boostedCache[b.id] = b.boost_until; });
+            var d = await API.get('/me/boost-status');
+            hasVoucher = ((d && d.available_vouchers) || 0) > 0;
+            ((d && d.active_boosts) || []).forEach(function (b) {
+                boostedCache[b.id] = b.boost_until;
+            });
+            applyCrowns();
         } catch (e) { /* silent */ }
     }
 
-    async function applyBoost(postId, postEl, btn) {
+    // ─── Sichtbare Posts abgleichen (auch fremde Boosts) ───
+    async function refreshVisible(force) {
+        if (!force && Date.now() - lastList < 60000) return;
+        var ids = [];
+        document.querySelectorAll(CARD_SEL).forEach(function (c) {
+            var id = parseInt(c.getAttribute('data-post-id'), 10);
+            if (id && ids.indexOf(id) === -1) ids.push(id);
+        });
+        if (!ids.length) return;
+        lastList = Date.now();
+        var sent = ids.slice(0, 50);
+        try {
+            var d = await API.get('/posts/boosted?ids=' + sent.join(','));
+            var found = {};
+            ((d && d.boosted) || []).forEach(function (b) {
+                boostedCache[b.id] = b.boost_until;
+                found[b.id] = true;
+            });
+            sent.forEach(function (id) { if (!found[id]) delete boostedCache[id]; });
+            applyCrowns();
+        } catch (e) { /* silent */ }
+    }
+
+    // ─── Feed neu laden (Post springt nach oben) ───────────
+    function reloadFeed() {
+        try {
+            if (typeof WaContent !== 'undefined' && typeof WaContent.reloadCurrent === 'function') {
+                WaContent.reloadCurrent();
+                setTimeout(function () { lastList = 0; refreshVisible(true); }, 900);
+            }
+        } catch (e) { /* silent */ }
+    }
+
+    // ─── Boost ausloesen ───────────────────────────────────
+    async function applyBoost(postId, card, btn) {
         if (!confirm('Diesen Post 24h boosten? Verbraucht 1 Voucher.')) return;
         btn.disabled = true;
         var orig = btn.innerHTML;
         btn.innerHTML = '\u2026';
         try {
             var res = await API.post('/posts/' + postId + '/boost');
-            if (res) {
-                if (typeof Toast !== 'undefined') Toast.success(res.message || 'Boost aktiv!');
-                boostedCache[postId] = res.boost_until || new Date(Date.now() + 24 * 3600 * 1000).toISOString();
-                postEl.querySelectorAll('.m-pb-btn-cf').forEach(function (b) { b.remove(); });
-                postEl.classList.add('m-pb-active');
-                if (!postEl.querySelector('.m-pb-crown')) {
-                    var crown = document.createElement('div');
-                    crown.className = 'm-pb-crown';
-                    crown.innerHTML = '<span class="m-pb-ico">\u{1F451}</span>Geboostet';
-                    postEl.appendChild(crown);
-                }
-                setTimeout(function () { lastFetch = 0; refresh(); }, 600);
-            } else {
-                btn.disabled = false;
-                btn.innerHTML = orig;
-            }
+            if (!res) { btn.disabled = false; btn.innerHTML = orig; return; }
+            if (typeof Toast !== 'undefined') Toast.success(res.message || 'Boost aktiv!');
+            hasVoucher = false;
+            boostedCache[postId] = res.boost_until ||
+                new Date(Date.now() + 24 * 3600 * 1000).toISOString();
+            card.querySelectorAll('.m-pb-btn-cf').forEach(function (b) { b.remove(); });
+            ensureCrown(card, boostedCache[postId]);
+            try { window.dispatchEvent(new CustomEvent('gulu:points-changed')); } catch (e) {}
+            setTimeout(function () { refreshStatus(true); reloadFeed(); }, 600);
         } catch (e) {
             if (typeof Toast !== 'undefined') Toast.error('Boost fehlgeschlagen');
             btn.disabled = false;
@@ -66,40 +175,30 @@
         }
     }
 
+    // ─── Boost-Button in eigene Karten ─────────────────────
     function injectButtons() {
         if (!hasVoucher) return;
         var myId = getMyId();
         if (!myId) return;
-        // Beide Card-Layouts gleichzeitig erfassen
-        var cards = document.querySelectorAll(
+        document.querySelectorAll(
             '.wfc-card[data-post-id]:not([data-pb-cf]),' +
             ' .cf-card[data-post-id]:not([data-pb-cf])'
-        );
-        cards.forEach(function (p) {
-            p.setAttribute('data-pb-cf', '1');
+        ).forEach(function (p) {
             var ownerId = parseInt(p.getAttribute('data-author-id') || '0', 10);
             if (!ownerId || ownerId !== myId) return;
             var postId = parseInt(p.getAttribute('data-post-id'), 10);
             if (!postId) return;
-            if (boostedCache[postId]) {
-                p.classList.add('m-pb-active');
-                if (!p.querySelector('.m-pb-crown')) {
-                    var crown = document.createElement('div');
-                    crown.className = 'm-pb-crown';
-                    crown.innerHTML = '<span class="m-pb-ico">\u{1F451}</span>Geboostet';
-                    p.appendChild(crown);
-                }
-                return;
-            }
-            // Slot je nach Layout
+            p.setAttribute('data-pb-cf', '1');
+            if (boostedCache[postId]) { ensureCrown(p, boostedCache[postId]); return; }
             var slot = p.querySelector('.wfc-menu') || p.querySelector('.cf-menu-actions');
             if (!slot || slot.querySelector('.m-pb-btn-cf')) return;
             var btn = document.createElement('button');
             btn.className = 'm-pb-btn-cf';
             btn.type = 'button';
             btn.title = 'Post 24h boosten (verbraucht Voucher)';
-            btn.style.cssText = 'background:none;border:none;cursor:pointer;padding:2px;'
-                + 'font-size:14px;color:#F59E0B;line-height:1';
+            btn.setAttribute('aria-label', 'Post boosten');
+            btn.style.cssText = 'background:none;border:none;cursor:pointer;padding:4px;'
+                + 'font-size:15px;color:#F59E0B;line-height:1;min-width:28px;min-height:28px';
             btn.innerHTML = '\u{1F451}';
             btn.addEventListener('click', function (e) {
                 e.stopPropagation();
@@ -109,14 +208,24 @@
         });
     }
 
+    // ─── Init ──────────────────────────────────────────────
+    var booted = false;
     function init() {
+        if (booted) return;
         if (!isMember()) return;
-        refresh();
-        setInterval(injectButtons, 1500);
-        setInterval(refresh, 60000);
+        booted = true;
 
-        // Nach Voucher-Einlösung Marker zurücksetzen, damit Buttons neu erscheinen
-        if (typeof window.API !== 'undefined' && window.API.post) {
+        injectCSS();
+        refreshStatus(true);
+        setTimeout(function () { refreshVisible(true); }, 1200);
+
+        setInterval(function () { injectButtons(); applyCrowns(); }, 1500);
+        setInterval(function () { refreshStatus(false); }, 60000);
+        setInterval(function () { refreshVisible(false); }, 60000);
+
+        // Nach Reward-Einloesung: Marker zuruecksetzen -> Buttons erscheinen sofort
+        if (typeof window.API !== 'undefined' && window.API.post && !window.API.__pbCfRedeemHook) {
+            window.API.__pbCfRedeemHook = true;
             var origPost = window.API.post;
             window.API.post = function () {
                 var args = arguments;
@@ -129,21 +238,22 @@
                                 document.querySelectorAll('[data-pb-cf]').forEach(function (c) {
                                     c.removeAttribute('data-pb-cf');
                                 });
-                                lastFetch = 0;
-                                refresh();
+                                refreshStatus(true).then ? refreshStatus(true) : refreshStatus(true);
+                                injectButtons();
                             }, 800);
-                        });
+                        }).catch(function () {});
                     }
-                } catch (e) { }
+                } catch (e) { /* silent */ }
                 return p;
             };
         }
     }
 
+    // v1.2: erst clearen wenn init() wirklich gebootet hat + auf role warten
+    var tries = 0;
     var bootInt = setInterval(function () {
-        if (typeof State !== 'undefined' && State.user) {
-            clearInterval(bootInt);
-            init();
-        }
+        tries++;
+        if (typeof State !== 'undefined' && State.user && State.user.role) init();
+        if (booted || tries > 120) clearInterval(bootInt);
     }, 500);
 })();
