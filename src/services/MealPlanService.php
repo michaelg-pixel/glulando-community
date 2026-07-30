@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — MealPlanService v1.3 (25.07.2026)
+ * glulando.de — MealPlanService v1.4 (30.07.2026)
+ * v1.4: BUGFIX Einkaufsliste. Zutaten tauchten mehrfach auf, weil der
+ *       Aggregat-Key name|unit war (9 TL Salz vs. 7 Prise Salz) und weil
+ *       Namensvarianten ("Kichererbsen (aus der Dose)" /
+ *       "... (aus der Dose, abgetropft)") als verschiedene Zutaten galten.
+ *       Jetzt uebernimmt IngredientAggregator die Zusammenfassung inkl.
+ *       Einheiten-Umrechnung (Prise/TL/EL, g/kg, ml/l).
  * v1.3: BUGFIX "0 Rezepte gesammelt". posts.metadata ist eine JSON-SPALTE —
  *       MySQL normalisiert den Inhalt zu {"type": "daily_recipe"} MIT
  *       Leerzeichen nach dem Doppelpunkt. Das Muster
@@ -201,25 +207,30 @@ class MealPlanService
     /** Kumulierte Einkaufsliste, skaliert und nach Supermarkt-Abteilung sortiert. */
     private static function shoppingList(array $byId, array $used, int $portions): array
     {
-        $agg = [];
+        $items = [];
         foreach ($used as $rid => $times) {
             $r = $byId[$rid] ?? null;
             if (!$r) continue;
             $factor = ($portions / max(1, (int)$r['portions'])) * $times;
-            foreach ($r['ingredients'] as $ing) {
+            foreach ((array)$r['ingredients'] as $ing) {
                 $name = trim((string)($ing['name'] ?? ''));
                 if ($name === '') continue;
-                $unit = trim((string)($ing['unit'] ?? ''));
-                $key  = mb_strtolower($name) . '|' . mb_strtolower($unit);
-                if (!isset($agg[$key])) $agg[$key] = ['name' => $name, 'unit' => $unit, 'amount' => 0.0];
-                $agg[$key]['amount'] += (float)($ing['amount'] ?? 0) * $factor;
+                $items[] = [
+                    'name'   => $name,
+                    'unit'   => trim((string)($ing['unit'] ?? '')),
+                    'amount' => (float)($ing['amount'] ?? 0) * $factor,
+                ];
             }
         }
+
         $out = [];
-        foreach ($agg as $a) {
-            $a['amount'] = round($a['amount'], 1);
-            $a['cat']    = ShoppingCategoryHelper::categorize($a['name']);
-            $out[] = $a;
+        foreach (IngredientAggregator::aggregate($items) as $a) {
+            $out[] = [
+                'name'   => $a['name'],
+                'unit'   => $a['unit'],
+                'amount' => $a['amount'],
+                'cat'    => ShoppingCategoryHelper::categorize($a['base_name'] ?? $a['name']),
+            ];
         }
         usort($out, function ($x, $y) {
             $rx = ShoppingCategoryHelper::rank($x['cat']);
