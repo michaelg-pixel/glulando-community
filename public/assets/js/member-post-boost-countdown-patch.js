@@ -1,5 +1,5 @@
 /**
- * member-post-boost-countdown-patch.js v1.1
+ * member-post-boost-countdown-patch.js v1.1.1
  *
  * Live-Countdown im Crown-Badge (.m-pb-crown): "Geboostet · 18h 23min".
  *
@@ -14,6 +14,7 @@
  *         nie mehr aufgrund einer fehlenden API-Antwort.
  *   2) MutationObserver auf document.body mit subtree:true (Projektregel:
  *      verboten, CPU-Freeze-Risiko) -> durch getakteten Scan ersetzt.
+ * v1.1.1: doppeltes setInterval in init() entfernt.
  *
  * Zustaendig: Chat-/Bubble-Layouts (Krone ausserhalb von .wfc-card/.cf-card).
  */
@@ -23,12 +24,12 @@
     if (window.__mPbCountdownBooted) return;
     window.__mPbCountdownBooted = true;
 
-    var cache = {};                     // postId -> expiresAt (ms) | 0 = abgelaufen
+    var cache = {};                     // postId -> expiresAt (ms)
     var pending = {};
     var fetchTimer = null;
     var lastFetch = 0;
     var FETCH_THROTTLE = 8000;
-    var REFRESH_INTERVAL = 60000;
+    var SCAN_INTERVAL = 2000;
 
     // ─── CSS ───────────────────────────────────────────────
     function injectCSS() {
@@ -129,8 +130,7 @@
     function init() {
         injectCSS();
         // v1.1: getakteter Scan statt MutationObserver(document.body, subtree)
-        setInterval(updateAll, 2000);
-        setInterval(REFRESH_INTERVAL === 60000 ? updateAll : updateAll, REFRESH_INTERVAL);
+        setInterval(updateAll, SCAN_INTERVAL);
         setTimeout(updateAll, 1500);
     }
 
