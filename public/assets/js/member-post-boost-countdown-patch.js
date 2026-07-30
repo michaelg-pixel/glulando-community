@@ -1,18 +1,21 @@
 /**
- * member-post-boost-countdown-patch.js v1.0
+ * member-post-boost-countdown-patch.js v1.1
  *
- * Live-Countdown im Crown-Badge (.m-pb-crown):
- *  Statt "Geboostet" → "Geboostet · 18h 23min" mit Live-Update.
+ * Live-Countdown im Crown-Badge (.m-pb-crown): "Geboostet · 18h 23min".
  *
- * - Holt boost_until-Zeiten gebatcht via /posts/boosted?ids=...
- * - Aktualisiert alle 60 Sekunden den sichtbaren Text
- * - Versteckt automatisch das Badge wenn Boost abgelaufen ist
- * - MutationObserver erkennt neu eingefuegte Crown-Badges
+ * v1.1 (2026-07-30): Zwei Bugs behoben, die dazu fuehrten, dass die Krone
+ *   mitten in der Session verschwand:
+ *   1) Dieses File UND member-post-boost-cf-patch.js verwalteten dieselbe
+ *      Krone mit getrennten Caches. Eine leere/verzoegerte Antwort hier hat
+ *      die Krone per display:none ausgeblendet, obwohl der Boost noch lief.
+ *      -> Card-Layouts (.wfc-card/.cf-card) gehoeren jetzt allein dem
+ *         cf-patch; hier wird dort nichts mehr angefasst.
+ *      -> Ausblenden passiert nur noch bei wirklich abgelaufener Zeit,
+ *         nie mehr aufgrund einer fehlenden API-Antwort.
+ *   2) MutationObserver auf document.body mit subtree:true (Projektregel:
+ *      verboten, CPU-Freeze-Risiko) -> durch getakteten Scan ersetzt.
  *
- * Non-invasiv: ueberschreibt nur den Text-Knoten im Badge,
- * laesst Icon und Styling der anderen Patches unangetastet.
- *
- * Laedt NACH member-post-boost*.js Files.
+ * Zustaendig: Chat-/Bubble-Layouts (Krone ausserhalb von .wfc-card/.cf-card).
  */
 (function () {
     'use strict';
@@ -20,12 +23,12 @@
     if (window.__mPbCountdownBooted) return;
     window.__mPbCountdownBooted = true;
 
-    var cache = {};                     // postId -> expiresAt (ms)
-    var pending = {};                   // postId -> true (queue for next fetch)
+    var cache = {};                     // postId -> expiresAt (ms) | 0 = abgelaufen
+    var pending = {};
     var fetchTimer = null;
     var lastFetch = 0;
-    var FETCH_THROTTLE = 8000;          // min Abstand zwischen API-Calls (ms)
-    var REFRESH_INTERVAL = 60000;       // Text-Update alle 60s
+    var FETCH_THROTTLE = 8000;
+    var REFRESH_INTERVAL = 60000;
 
     // ─── CSS ───────────────────────────────────────────────
     function injectCSS() {
@@ -43,7 +46,6 @@
         document.head.appendChild(s);
     }
 
-    // ─── Zeit-Format ───────────────────────────────────────
     function formatRemaining(expiresAt) {
         var diff = expiresAt - Date.now();
         if (diff <= 0) return null;
@@ -54,20 +56,20 @@
         return '<1min';
     }
 
-    // ─── Post-ID aus Crown-Element holen ───────────────────
-    function getPostId(crown) {
-        var post = crown.closest && crown.closest('[data-post-id]');
-        return post ? parseInt(post.getAttribute('data-post-id') || '0', 10) : 0;
+    function getCard(crown) {
+        return crown.closest ? crown.closest('[data-post-id]') : null;
     }
 
-    // ─── Gebatchter Fetch ──────────────────────────────────
+    // v1.1: Card-Layouts gehoeren dem cf-patch
+    function ownedByCfPatch(card) {
+        return !!(card && card.classList &&
+            (card.classList.contains('wfc-card') || card.classList.contains('cf-card')));
+    }
+
     function scheduleFetch() {
         if (fetchTimer) return;
         var wait = Math.max(300, FETCH_THROTTLE - (Date.now() - lastFetch));
-        fetchTimer = setTimeout(function () {
-            fetchTimer = null;
-            doFetch();
-        }, wait);
+        fetchTimer = setTimeout(function () { fetchTimer = null; doFetch(); }, wait);
     }
 
     async function doFetch() {
@@ -77,26 +79,23 @@
         lastFetch = Date.now();
         try {
             var data = await API.get('/posts/boosted?ids=' + ids.slice(0, 50).join(','));
-            var boosted = (data && data.boosted) || [];
-            var found = {};
-            boosted.forEach(function (b) {
+            var list = (data && Object.prototype.toString.call(data.boosted) === '[object Array]')
+                ? data.boosted : null;
+            // v1.1: unbrauchbare Antwort -> Cache unveraendert lassen
+            if (!list) return;
+            list.forEach(function (b) {
                 var t = new Date(b.boost_until).getTime();
-                if (!isNaN(t)) {
-                    cache[b.id] = t;
-                    found[b.id] = true;
-                }
-            });
-            // Nicht gefundene = nicht (mehr) geboostet → expired markieren
-            ids.forEach(function (id) {
-                if (!found[id]) cache[id] = 0;
+                if (isNaN(t)) t = new Date(String(b.boost_until).replace(' ', 'T')).getTime();
+                if (!isNaN(t)) cache[b.id] = t;
             });
             updateAll();
         } catch (e) { /* silent */ }
     }
 
-    // ─── Einzelnes Crown updaten ───────────────────────────
     function updateCrown(crown) {
-        var postId = getPostId(crown);
+        var card = getCard(crown);
+        if (!card || ownedByCfPatch(card)) return;      // v1.1: nicht anfassen
+        var postId = parseInt(card.getAttribute('data-post-id') || '0', 10);
         if (!postId) return;
 
         if (!(postId in cache)) {
@@ -105,14 +104,11 @@
             return;
         }
 
-        var expiresAt = cache[postId];
-        var remaining = formatRemaining(expiresAt);
-
+        var remaining = formatRemaining(cache[postId]);
         if (!remaining) {
-            // Boost abgelaufen → Crown ausblenden
+            // v1.1: nur bei echt abgelaufener Zeit ausblenden
             crown.style.display = 'none';
-            var parent = crown.closest('[data-post-id]');
-            if (parent) parent.classList.remove('m-pb-active');
+            card.classList.remove('m-pb-active');
             return;
         }
 
@@ -130,40 +126,11 @@
         document.querySelectorAll('.m-pb-crown').forEach(updateCrown);
     }
 
-    // ─── MutationObserver fuer neue Crowns ─────────────────
-    var scanScheduled = false;
-    function scheduleScan() {
-        if (scanScheduled) return;
-        scanScheduled = true;
-        setTimeout(function () { scanScheduled = false; updateAll(); }, 400);
-    }
-
-    function startObserver() {
-        var obs = new MutationObserver(function (mutations) {
-            for (var i = 0; i < mutations.length; i++) {
-                var m = mutations[i];
-                for (var j = 0; j < m.addedNodes.length; j++) {
-                    var n = m.addedNodes[j];
-                    if (n.nodeType !== 1) continue;
-                    if ((n.classList && n.classList.contains('m-pb-crown')) ||
-                        (n.querySelector && n.querySelector('.m-pb-crown'))) {
-                        scheduleScan();
-                        return;
-                    }
-                }
-            }
-        });
-        obs.observe(document.body, { childList: true, subtree: true });
-    }
-
-    // ─── Init ──────────────────────────────────────────────
     function init() {
         injectCSS();
-        setInterval(updateAll, REFRESH_INTERVAL);
-        // Cache periodisch invalidieren, damit Backend-Aenderungen
-        // (z.B. FIFO-Bump) durchschlagen
-        setInterval(function () { cache = {}; updateAll(); }, 5 * 60000);
-        startObserver();
+        // v1.1: getakteter Scan statt MutationObserver(document.body, subtree)
+        setInterval(updateAll, 2000);
+        setInterval(REFRESH_INTERVAL === 60000 ? updateAll : updateAll, REFRESH_INTERVAL);
         setTimeout(updateAll, 1500);
     }
 
