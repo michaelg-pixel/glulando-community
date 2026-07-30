@@ -1,8 +1,17 @@
 <?php
 /**
- * ContentRecommendPushService v2.2
+ * ContentRecommendPushService v2.3
  * KI-gesteuerte Kurs-Empfehlungen via Push.
  *
+ * v2.3 30.07.2026: BUGFIX — die Member-Query in processWebapp() nutzte
+ *       u.webapp_id und u.active. BEIDE Spalten existieren in users NICHT
+ *       -> SQLSTATE 42S22 bei JEDEM Lauf, der Service lief nie durch
+ *       ("ContentRec Error: Unknown column 'u.webapp_id'" im daily-Cron).
+ *       Fix: Zuordnung ueber user_community_memberships (user_id, webapp_id),
+ *       Status ueber u.status = 'active'. Zusaetzlich role NOT IN
+ *       ('superadmin','admin') statt role = 'member' — Member sind je nach
+ *       Herkunft 'member' ODER 'free'. DISTINCT, weil ein User mehrere
+ *       push_subscriptions haben kann (Desktop + Handy).
  * v2.2 25.06.2026: Webinar-Empfehlungen (webinar_new + webinar_evergreen)
  *       ENTFERNT. Webinare werden NICHT mehr automatisch an Bestandsmember
  *       gepusht — Anmeldung laeuft ueber eigene Landeseiten/Funnel. Nur noch
@@ -76,12 +85,15 @@ class ContentRecommendPushService
 
         $recentlyPushed = $this->getRecentlyRecommended($wid);
 
+        // v2.3: users hat kein webapp_id/active -> Join ueber Mitgliedschaften.
         $members = $this->db->query(
-            "SELECT u.id, u.name, u.first_name, u.last_login_at
-             FROM users u
+            "SELECT DISTINCT u.id, u.name, u.first_name, u.last_login_at
+             FROM user_community_memberships m
+             JOIN users u ON u.id = m.user_id
              JOIN push_subscriptions ps ON ps.user_id = u.id
-               AND ps.webapp_id = u.webapp_id
-             WHERE u.webapp_id = ? AND u.role = 'member' AND u.active = 1
+               AND ps.webapp_id = m.webapp_id
+             WHERE m.webapp_id = ? AND u.status = 'active'
+               AND u.role NOT IN ('superadmin','admin')
              ORDER BY u.last_login_at DESC LIMIT 500", [$wid]
         );
 
