@@ -1,18 +1,18 @@
 <?php
 /**
- * glulando.de — IngredientAggregator v1.0 (30.07.2026)
+ * glulando.de — IngredientAggregator v1.0.1 (30.07.2026)
  *
  * Fasst Zutaten fuer die Einkaufsliste zusammen, auch wenn sie in
  * unterschiedlichen Einheiten oder Namensvarianten vorliegen:
  *   9 TL Salz + 7 Prise Salz            -> 10 TL Salz
  *   12 EL Olivenoel + 6 TL Olivenoel    -> 14 EL Olivenoel
  *   800 g Kichererbsen (aus der Dose)
- *   + 720 g Kichererbsen (abgetropft)   -> 1,5 kg Kichererbsen (aus der Dose)
+ *   + 720 g Kichererbsen (abgetropft)   -> 1,52 kg Kichererbsen (aus der Dose)
  *   400 g Haferflocken + 6 EL Haferfl.  -> 400 g Haferflocken (+ 6 EL)
  *
  * Einheiten werden nur INNERHALB einer Familie umgerechnet
  * (Gewicht / Volumen / Loeffel / Stueck). Bleiben mehrere Familien uebrig,
- * wird die groesste als Hauptmenge gezeigt, der Rest als Zusatz im Namen —
+ * wird die wichtigste als Hauptmenge gezeigt, der Rest als Zusatz im Namen —
  * dadurch bleibt die Zeilenstruktur der Einkaufsliste unveraendert.
  */
 
@@ -29,12 +29,12 @@ class IngredientAggregator
     private const WEIGHT = ['g' => 1.0, 'gr' => 1.0, 'gramm' => 1.0, 'kg' => 1000.0];
     private const VOLUME = ['ml' => 1.0, 'l' => 1000.0, 'liter' => 1000.0, 'tasse' => 240.0, 'tassen' => 240.0];
 
-    /** Reihenfolge, in der eine Familie als Hauptmenge gewaehlt wird. */
+    /** Reihenfolge, in der eine Familie als Hauptmenge gewaehlt wird (Stueck = 3). */
     private const PRIO = ['weight' => 1, 'volume' => 2, 'spoon' => 4];
 
     /**
      * @param array $items Liste aus ['name'=>string,'unit'=>string,'amount'=>float]
-     * @return array Liste aus ['name'=>string,'unit'=>string,'amount'=>float,'base_name'=>string]
+     * @return array Liste aus ['name'=>string,'base_name'=>string,'unit'=>string,'amount'=>float]
      */
     public static function aggregate(array $items): array
     {
@@ -58,23 +58,21 @@ class IngredientAggregator
 
         $out = [];
         foreach ($groups as $g) {
+            if (empty($g['fams'])) continue;
+
             // kuerzester Originalname als Anzeige (meist der sauberste)
             usort($g['names'], fn($a, $b) => mb_strlen($a) <=> mb_strlen($b));
             $display = $g['names'][0];
 
-            $fams = $g['fams'];
-            uasort($fams, function ($a, $b) use ($fams) {
-                return 0; // Reihenfolge unten explizit
-            });
-            $keys = array_keys($fams);
+            $keys = array_keys($g['fams']);
             usort($keys, fn($a, $b) => (self::PRIO[$a] ?? 3) <=> (self::PRIO[$b] ?? 3));
 
-            $main   = array_shift($keys);
-            $primary = self::format($fams[$main]['base'], $fams[$main]['amount']);
+            $main    = array_shift($keys);
+            $primary = self::format($g['fams'][$main]['base'], $g['fams'][$main]['amount']);
 
             $extra = [];
             foreach ($keys as $k) {
-                $f = self::format($fams[$k]['base'], $fams[$k]['amount']);
+                $f = self::format($g['fams'][$k]['base'], $g['fams'][$k]['amount']);
                 if ($f['amount'] <= 0) continue;
                 $extra[] = self::num($f['amount']) . ($f['unit'] !== '' ? ' ' . $f['unit'] : '');
             }
@@ -105,12 +103,11 @@ class IngredientAggregator
     /** @return array{0:string,1:float,2:string} [Familie, Faktor auf Basiseinheit, Basiseinheit] */
     private static function family(string $unit): array
     {
-        $u = mb_strtolower(trim($unit));
-        $u = rtrim($u, '.');
+        $u = rtrim(mb_strtolower(trim($unit)), '.');
         if (isset(self::WEIGHT[$u])) return ['weight', self::WEIGHT[$u], 'g'];
         if (isset(self::VOLUME[$u])) return ['volume', self::VOLUME[$u], 'ml'];
         if (isset(self::SPOON[$u]))  return ['spoon',  self::SPOON[$u],  'tl'];
-        return ['count:' . $u, 1.0, $unit];   // Stueck, Zehen, Handvoll, Dose ...
+        return ['count:' . $u, 1.0, trim($unit)];   // Stueck, Zehen, Handvoll, Dose ...
     }
 
     /** @return array{amount:float,unit:string} */
@@ -139,6 +136,7 @@ class IngredientAggregator
     /** Zahl kurz darstellen (10.0 -> 10). */
     private static function num(float $v): string
     {
-        return rtrim(rtrim(number_format($v, 1, ',', ''), '0'), ',');
+        $s = number_format($v, 1, ',', '');
+        return str_ends_with($s, ',0') ? substr($s, 0, -2) : $s;
     }
 }
