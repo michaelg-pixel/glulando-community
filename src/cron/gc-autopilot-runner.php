@@ -1,18 +1,34 @@
 <?php
 /**
- * gc-autopilot-runner.php v3.1 — Workshop-Video Pipeline
+ * gc-autopilot-runner.php v3.2 — Workshop-Video Pipeline
+ * v3.2 30.07.2026: GroupCoachingAutopilotController existiert im Lite-Branch
+ *      NICHT mehr (beim Umbau entfernt), die Cron-Aufrufe blieben stehen ->
+ *      "Class not found" bei jedem daily- UND jedem minutely-Lauf.
+ *      Fix: class_exists()-Guard statt Aufruf. Kein Funktionsverlust (der
+ *      Aufruf schlug ohnehin fehl), und falls der Controller zurueckkommt,
+ *      greift die Logik automatisch wieder. Die restlichen Bloecke
+ *      (Proposal-Expiry, Post-Unpin, Workshop-Video-Queue) sind davon
+ *      unabhaengig und liefen schon vorher weiter (eigene try/catch).
  * v3.1: + Auto-Unpin abgelaufener Coaching-Posts im Community Feed
  * Daily: Neue Evergreen-Sessions erstellen
  * Minutely: Workshop-Videos generieren + Lifecycle (Auto-Start/End/Pitch)
  */
 
+/** Klassen-Guard: Controller wurde im Lite-Branch entfernt. */
+function gcAutopilotControllerAvailable(): bool
+{
+    return class_exists('\Glulando\Controllers\GroupCoachingAutopilotController');
+}
+
 function runGcAutopilot(): void
 {
-    try {
-        $count = \Glulando\Controllers\GroupCoachingAutopilotController::cronCheck();
-        if ($count > 0) echo "  GC-Autopilot: {$count} neue Sessions erstellt\n";
-    } catch (\Throwable $e) {
-        echo "  GC-Autopilot Error: " . $e->getMessage() . "\n";
+    if (gcAutopilotControllerAvailable()) {
+        try {
+            $count = \Glulando\Controllers\GroupCoachingAutopilotController::cronCheck();
+            if ($count > 0) echo "  GC-Autopilot: {$count} neue Sessions erstellt\n";
+        } catch (\Throwable $e) {
+            echo "  GC-Autopilot Error: " . $e->getMessage() . "\n";
+        }
     }
     try {
         $db = \Glulando\Core\Database::getInstance();
@@ -24,15 +40,17 @@ function runGcAutopilot(): void
 /** Minutely: Auto-Start + Auto-End + Auto-Pitch Lifecycle */
 function runGcLifecycle(): void
 {
-    try {
-        $stats = \Glulando\Controllers\GroupCoachingAutopilotController::cronLifecycle();
-        $parts = [];
-        if ($stats['started']) $parts[] = "{$stats['started']} gestartet";
-        if ($stats['ended']) $parts[] = "{$stats['ended']} beendet";
-        if ($stats['pitched']) $parts[] = "{$stats['pitched']} gepitcht";
-        if (!empty($parts)) echo "  GC-Lifecycle: " . implode(', ', $parts) . "\n";
-    } catch (\Throwable $e) {
-        echo "  GC-Lifecycle Error: " . $e->getMessage() . "\n";
+    if (gcAutopilotControllerAvailable()) {
+        try {
+            $stats = \Glulando\Controllers\GroupCoachingAutopilotController::cronLifecycle();
+            $parts = [];
+            if ($stats['started']) $parts[] = "{$stats['started']} gestartet";
+            if ($stats['ended']) $parts[] = "{$stats['ended']} beendet";
+            if ($stats['pitched']) $parts[] = "{$stats['pitched']} gepitcht";
+            if (!empty($parts)) echo "  GC-Lifecycle: " . implode(', ', $parts) . "\n";
+        } catch (\Throwable $e) {
+            echo "  GC-Lifecycle Error: " . $e->getMessage() . "\n";
+        }
     }
 
     // v3.1: Angepinnte Coaching-Posts entpinnen wenn Session beendet
