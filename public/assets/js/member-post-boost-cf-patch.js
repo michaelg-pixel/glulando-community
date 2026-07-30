@@ -1,24 +1,18 @@
 /**
- * member-post-boost-cf-patch.js v1.2.1
+ * member-post-boost-cf-patch.js v1.2.2
+ *
+ * v1.2.2 (2026-07-30): Krone lag als absolutes Overlay ueber den Post-Icons
+ *   (Kommentar/Tag) im Card-Header. Neu: im Card-Layout wird das Badge als
+ *   statisches Ribbon GANZ OBEN in die Karte gesetzt (erstes Kind, volle
+ *   Breite) — kein Overlap, kein Abschneiden durch overflow:hidden.
  *
  * v1.2 (2026-07-30) — Fix "erst nach 2x Refresh sichtbar":
  *   1) BOOT-RACE: bootInt clearte sobald State.user existierte, init() brach
- *      aber bei noch fehlender role ab -> Patch war die ganze Session tot,
- *      Boost-Button (Krone) tauchte nach Refresh nicht mehr auf.
- *      Neu: warten bis State.user.role da ist + clear erst nach Boot.
- *   2) KRONE ENTKOPPELT: Crown-Render lief innerhalb injectButtons() hinter
- *      "if(!hasVoucher) return". Nach dem Boost (Voucher verbraucht) wurde
- *      die Krone bei jedem Feed-Re-Render nicht mehr gesetzt.
- *      Neu: eigener applyCrowns()-Loop, unabhaengig vom Voucher-Status.
- *   3) FEED-RELOAD: nach erfolgreichem Boost WaContent.reloadCurrent()
- *      -> Post steht sofort oben (is_pinned), kein manueller Refresh.
- *   4) SOFORT-TIMER: Restlaufzeit wird direkt in die Krone geschrieben,
- *      statt bis zu 8s auf member-post-boost-countdown-patch.js zu warten.
- *   5) Fremde Boosts: /posts/boosted-Sync alle 60s -> Kronen bleiben aktuell.
- *
- * v1.2.1: applyCrowns() fasst nur IDs an, deren Status bekannt ist
- *   (kein Wettlauf/Flackern mit member-post-boost.js), doppelter
- *   refreshStatus-Call im Redeem-Hook entfernt.
+ *      aber bei noch fehlender role ab -> Patch war die ganze Session tot.
+ *   2) KRONE ENTKOPPELT: eigener applyCrowns()-Loop, unabhaengig vom Voucher.
+ *   3) FEED-RELOAD nach Boost -> Post steht sofort oben (is_pinned).
+ *   4) SOFORT-TIMER direkt in der Krone (statt bis 8s Wartezeit).
+ *   5) /posts/boosted-Sync alle 60s -> auch fremde Boosts bleiben aktuell.
  *
  * Zustaendigkeit: Card-Layouts (.wfc-card Dashboard-Feed, .cf-card /feed).
  * Chat-/Bubble-Layouts bleiben bei member-post-boost.js.
@@ -42,17 +36,21 @@
         return typeof State !== 'undefined' && State.user && State.user.role === 'member';
     }
 
-    // ─── CSS: Krone im Card-Layout nicht abschneiden ───────
+    // ─── CSS: Badge als Ribbon oben in der Karte ───────────
     function injectCSS() {
         if (document.getElementById('m-pb-cf-css')) return;
         var s = document.createElement('style');
         s.id = 'm-pb-cf-css';
         s.textContent = [
             '.wfc-card.m-pb-active .m-pb-crown,.cf-card.m-pb-active .m-pb-crown{',
-            'top:6px !important;right:8px !important}',
+            'position:static !important;top:auto !important;right:auto !important;',
+            'left:auto !important;bottom:auto !important;',
+            'width:100% !important;box-sizing:border-box !important;',
+            'justify-content:center !important;border-radius:0 !important;',
+            'margin:0 0 2px !important;padding:5px 10px !important}',
             '@media (max-width:600px){',
             '.wfc-card.m-pb-active .m-pb-crown,.cf-card.m-pb-active .m-pb-crown{',
-            'top:5px !important;right:6px !important}}',
+            'padding:4px 8px !important}}',
         ].join('');
         document.head.appendChild(s);
     }
@@ -82,8 +80,9 @@
             crown = document.createElement('div');
             crown.className = 'm-pb-crown';
             crown.innerHTML = '<span class="m-pb-ico">\u{1F451}</span>Geboostet';
-            card.appendChild(crown);
         }
+        // Ribbon immer als erstes Kind -> ueberdeckt keine Header-Icons
+        if (card.firstChild !== crown) card.insertBefore(crown, card.firstChild);
         crown.style.display = '';
         var t = crown.querySelector('.m-pb-crown-time');
         if (!t) {
