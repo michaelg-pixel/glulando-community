@@ -1,6 +1,18 @@
 <?php
 /**
- * glulando.de — Cron Runner v7.5
+ * glulando.de — Cron Runner v7.6
+ * v7.6 30.07.2026: + runMemberEngagement() (daily) — MemberEngagementService
+ *      + member-engagement-cron.php waren seit Bau NIE im Cron verdrahtet
+ *      (weder required noch aufgerufen) -> member_engagement_log blieb leer,
+ *      es ging nie ein Reaktivierungs-Push raus. Zusaetzlich hatte der Service
+ *      3 Bugs (users.webapp_id/users.active existieren nicht, sendToUser()
+ *      liefert array statt bool) -> in MemberEngagementService v3.1 gefixt.
+ *      Segmentiert Member (welcome/reactivation/nudge/course_reminder/
+ *      appreciation) und sendet hardcoded Push-Templates. Schutz im Service:
+ *      3 Tage Cooldown pro Member, max. 15% der Member pro Tenant/Tag,
+ *      max. 2000 pro Lauf. Keine KI-Kosten.
+ *      Manueller Testlauf weiterhin via src/cron/engagement-daily.php
+ *      (eigener File-Lock, KEIN eigener Crontab-Eintrag noetig).
  * v7.5 20.07.2026: + runDiaryReminders() (minutely, feuert nur 19:00-19:04) —
  *      Abend-Push an Member mit aktivem Streak, die heute noch keinen
  *      Tagebuch-Check-in haben (Streak-Retention). Logik/Lock im
@@ -124,6 +136,7 @@ require_once __DIR__ . '/bulk-mail-runner.php';
 require_once __DIR__ . '/push-schedule-runner.php';
 require_once __DIR__ . '/esp-worker-runner.php';
 require_once __DIR__ . '/diary-reminder-runner.php';
+require_once __DIR__ . '/member-engagement-cron.php';
 
 use Glulando\Core\Database;
 
@@ -215,6 +228,7 @@ if ($mode === 'daily') {
     runSeoAutoPilot();
     runEmailSequenceTriggers();
     runWpPluginPromote();
+    runMemberEngagement();
     $cleaned = $db->execute("DELETE FROM comment_auto_reply_queue WHERE created_at < DATE_SUB(NOW(), INTERVAL 7 DAY) AND status IN ('done','skipped','failed')");
     echo "  Auto-Reply Queue: {$cleaned} alte Eintraege\n";
     $bClean = $db->execute("DELETE FROM behavioral_notifications_sent WHERE sent_at < DATE_SUB(NOW(), INTERVAL 90 DAY)");
