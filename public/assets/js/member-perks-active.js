@@ -1,20 +1,12 @@
 /**
- * member-perks-active.js v1.6
- * v1.6: Fix — Super-Reaktion-Button erscheint erst nach Reload nach Einloesung.
- *       Ursache: injectSuperLikeButtons() ueberspringt Posts mit
- *       data-super-checked. Als der Voucher eingeloest wurde, waren alle
- *       sichtbaren Posts schon als "checked" markiert (superLikeCount war 0)
- *       -> Button wurde nie nachtraeglich injiziert. Fix: nach erfolgreichem
- *       Redeem refreshPerks(true) + rescanPosts() (Marker entfernen) sodass
- *       die Buttons sofort auf allen Posts erscheinen.
- * v1.5: Fix Login->Dashboard-Szenario (Pills erscheinen erst nach manuellem Refresh).
- *       1. bootInt: clearInterval erst wenn isMember() true (vorher clearte es zu frueh,
- *          wenn State.user zwar gesetzt aber role noch nicht propagiert war -> init()
- *          returnte ohne booted=true, kein erneuter Versuch mehr).
- *       2. refreshPerks: lastFetch nur nach Erfolg setzen (vorher: bei Fehler 60s
- *          Retry-Sperre -> Pills nie geladen wenn erste API-Call schief ging).
- *       3. Initial-Retries verlaengert auf [300,700,1300,2200,3500,5500]ms.
- *       4. Safety-Cap: bootInt clearInterval nach 30s.
+ * member-perks-active.js v1.7
+ * v1.7: Fix — Super-Reaktion war erst nach Seiten-Refresh sichtbar.
+ *       Nach erfolgreichem POST /posts/{id}/super-like wird jetzt direkt das
+ *       Event 'gl:super-reaction' gefeuert (bzw. window.GLSuperReaction.applied),
+ *       statt sich auf die API.post-Monkey-Patch-Kette zu verlassen.
+ *       member-super-reaction-display.js rendert daraufhin sofort (optimistisch).
+ * v1.6: Fix — Super-Reaktion-Button erschien erst nach Reload nach Einloesung.
+ * v1.5: Fix Login->Dashboard-Szenario (Pills erst nach manuellem Refresh).
  * v1.4: Race-Condition-Fix beim ersten /dashboard-Mount (WaContent.open Hook).
  * v1.3: Selector um .wfc-actions erweitert.
  * v1.2: Selector erweitert um Card-Feed (.cf-card-actions).
@@ -62,6 +54,7 @@ function injectCSS(){
         'border-radius:14px;font-size:11px;font-weight:700;cursor:pointer;line-height:1;',
         'box-shadow:0 2px 6px rgba(255,107,53,.4);font-family:inherit;transition:transform .15s ease}',
         '.wa-reactions .m-pa-super:hover{transform:translateY(-1px)}',
+        '.m-pa-super[disabled]{opacity:.55;cursor:default}',
         '.m-pa-super .m-pa-ico{animation:m-pa-twinkle 2s ease-in-out infinite}',
         '@keyframes m-pa-twinkle{0%,100%{transform:rotate(0)}25%{transform:rotate(15deg)}75%{transform:rotate(-15deg)}}',
     ].join('');
@@ -98,7 +91,6 @@ async function refreshPerks(force){
         success = true;
         renderStatus();
     } catch(e){
-        // v1.5: Bei Fehler lastFetch zuruecksetzen damit naechster Aufruf wieder versucht
         lastFetch = prevLastFetch;
     }
 
@@ -146,6 +138,16 @@ function renderStatus(){
     slot.insertBefore(statusBar, slot.firstChild);
 }
 
+// v1.7: Anzeige-Layer sofort informieren (kein Reload noetig)
+function notifySuperReaction(postId){
+    try{
+        if(window.GLSuperReaction && typeof window.GLSuperReaction.applied === 'function'){
+            window.GLSuperReaction.applied(postId);
+        }
+        document.dispatchEvent(new CustomEvent('gl:super-reaction', { detail: { postId: postId } }));
+    } catch(e){}
+}
+
 function injectSuperLikeButtons(){
     if(superLikeCount <= 0) return;
     var posts = document.querySelectorAll('[data-post-id]:not([data-super-checked])');
@@ -175,10 +177,13 @@ function injectSuperLikeButtons(){
                 if(res){
                     if(typeof Toast !== 'undefined') Toast.success(res.message || 'Super-Reaktion! \u{2728}');
                     superLikeCount = Math.max(0, superLikeCount - 1);
+                    notifySuperReaction(postId);
                     btn.remove();
                     if(superLikeCount === 0){
                         document.querySelectorAll('.m-pa-super').forEach(function(b){ b.remove(); });
                     }
+                } else {
+                    btn.disabled = false;
                 }
             } catch(err){
                 if(typeof Toast !== 'undefined') Toast.error('Fehler');
@@ -193,7 +198,6 @@ function injectSuperLikeButtons(){
 // Posts erneut prueft (z.B. direkt nach Voucher-Einloesung).
 function rescanPosts(){
     document.querySelectorAll('[data-post-id][data-super-checked]').forEach(function(p){
-        // Nur zuruecksetzen wenn noch kein Button drin ist
         if(!p.querySelector('.m-pa-super')) p.removeAttribute('data-super-checked');
     });
     injectSuperLikeButtons();
@@ -225,12 +229,10 @@ function init(){
         injectSuperLikeButtons();
     }, 1500);
 
-    // v1.5: Initial-Retries verlaengert (Dashboard kann spaet mounten bei Login->Redirect)
     [300, 700, 1300, 2200, 3500, 5500].forEach(function(t){
         setTimeout(function(){ renderStatus(); injectSuperLikeButtons(); }, t);
     });
 
-    // v1.5: Falls erste refreshPerks fehlschlug -> extra Retries
     setTimeout(function(){
         if(!activePerks.multiplier && !activePerks.referral_boost) refreshPerks(true);
     }, 1500);
@@ -238,7 +240,6 @@ function init(){
         if(!activePerks.multiplier && !activePerks.referral_boost) refreshPerks(true);
     }, 4000);
 
-    // WaContent-Hook installieren (mit Retry falls WaContent noch nicht da)
     hookWaContent();
     if(!waOpenHooked){
         var hookIv = setInterval(function(){
@@ -256,13 +257,10 @@ function init(){
             try{
                 var url = String(args[0]||'');
                 if(url.indexOf('/gamification/redeem') !== -1){
-                    // v1.6: Nach Einloesung Perks neu laden UND Buttons sofort
-                    // auf allen sichtbaren Posts nachziehen (kein Reload noetig).
                     Promise.resolve(p).then(function(){
                         setTimeout(function(){
                             refreshPerks(true).then(function(){ rescanPosts(); });
                         }, 500);
-                        // zusaetzlicher spaeter Versuch, falls Perk-Commit langsam
                         setTimeout(function(){
                             refreshPerks(true).then(function(){ rescanPosts(); });
                         }, 1600);
@@ -278,14 +276,12 @@ function init(){
     });
 }
 
-// v1.5: bootInt prueft jetzt isMember() (statt nur State.user) -> wartet auf role-Propagation
 var bootInt = setInterval(function(){
     if(isMember()){
         clearInterval(bootInt);
         init();
     }
 }, 400);
-// Safety: nach 30s aufhoeren zu pollen (verhindert endless poll bei Nicht-Members)
 setTimeout(function(){ clearInterval(bootInt); }, 30000);
 
 // Exposed fuer externe Trigger
