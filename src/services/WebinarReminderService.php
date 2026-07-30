@@ -1,7 +1,14 @@
 <?php
 /**
- * WebinarReminderService v1.0
- * Automatische Push + Email Reminder-Serie vor Webinaren.
+ * WebinarReminderService v1.1
+ * v1.1 30.07.2026: BUGFIX — die Empfaenger-Query nutzte users.webapp_id und
+ *   users.active. Beide Spalten existieren nicht -> SQLSTATE 42S22 bei jedem
+ *   Lauf, es ging NIE eine Webinar-Erinnerung raus (48h/24h/1h).
+ *   Fix: Zuordnung ueber user_community_memberships, Status ueber u.status,
+ *   Member = role NOT IN ('superadmin','admin') — Member sind je nach Signup
+ *   'member' ODER 'free'. push_subscriptions haengt jetzt an
+ *   mem.webapp_id statt am nicht existierenden u.webapp_id.
+ * v1.0: Automatische Push + Email Reminder-Serie vor Webinaren.
  *
  * Trigger-Zeitpunkte:
  *   48h vorher  — Ankuendigung + Vorfreude
@@ -81,6 +88,9 @@ class WebinarReminderService
 
     /**
      * Reminders an alle Members einer WebApp senden.
+     *
+     * v1.1: users hat weder webapp_id noch active -> Join ueber
+     * user_community_memberships, Status ueber u.status.
      */
     private function sendReminders(object $w, array $stage): array
     {
@@ -89,9 +99,11 @@ class WebinarReminderService
         // Alle aktiven Members mit Push-Subscription
         $members = $this->db->query(
             "SELECT DISTINCT u.id, u.name, u.first_name, u.email
-             FROM users u
-             JOIN push_subscriptions ps ON ps.user_id = u.id AND ps.webapp_id = u.webapp_id
-             WHERE u.webapp_id = ? AND u.role = 'member' AND u.active = 1
+             FROM user_community_memberships mem
+             JOIN users u ON u.id = mem.user_id
+             JOIN push_subscriptions ps ON ps.user_id = u.id AND ps.webapp_id = mem.webapp_id
+             WHERE mem.webapp_id = ? AND u.status = 'active'
+               AND u.role NOT IN ('superadmin','admin')
              LIMIT 2000",
             [$w->webapp_id]
         );
