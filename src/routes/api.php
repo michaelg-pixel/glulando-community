@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Route Loader v10.43 (Lite)
+ * glulando.de — Route Loader v10.44 (Lite)
+ * v10.44 31.07.2026: + routes-superadmin-consents.php (Nachweis der
+ *         Einwilligungen nach Art. 7 Abs. 1 DSGVO: Liste, Kennzahlen,
+ *         CSV-Export. GET /api/v1/superadmin/consents[/stats|/export],
+ *         Auth + Superadmin, read-only).
  * v10.43 31.07.2026: + routes-nutrition.php (Ernaehrungs-Journal als
  *         Erweiterung des Erfolgs-Tagebuchs: Art.9-Einwilligung, Mahlzeiten-
  *         Eintrag, KI-Wochenanalyse, Art.17-Loeschung. GET /api/v1/nutrition/
@@ -188,6 +192,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-admin-compliance.php')($router);
     (require $dir . '/routes-admin-link-validator.php')($router);
     (require $dir . '/routes-superadmin.php')($router);
+    (require $dir . '/routes-superadmin-consents.php')($router); // v10.44 Einwilligungs-Nachweis
     (require $dir . '/routes-superadmin-platform-courses.php')($router);
     (require $dir . '/routes-superadmin-member-courses.php')($router); // v10.31
     (require $dir . '/routes-superadmin-seo.php')($router); // v10.25
