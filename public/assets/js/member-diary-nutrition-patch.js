@@ -1,5 +1,5 @@
 /**
- * member-diary-nutrition-patch.js v1.0 (31.07.2026)
+ * member-diary-nutrition-patch.js v1.1 (31.07.2026)
  * Ernaehrungs-Journal im Erfolgs-Tagebuch. Additiv: haengt eine eigene Karte
  * unter die Check-in-Karte, member-diary.js bleibt unveraendert.
  *
@@ -9,6 +9,10 @@
  *     ueber POST /nutrition/entry (schreibt in den heutigen Tagebuch-Eintrag).
  *  3) KI-Wochenanalyse (GET /nutrition/week) mit KI-Badge (EU AI Act Art. 50).
  *  4) Widerruf + Loeschen (Art. 17) ueber POST /nutrition/consent {accept:false}.
+ *
+ * v1.1: hoert auf 'gl:consent-changed' (member-diary-consent-patch v1.6) und
+ *       rendert die Karte sofort neu — ein Widerruf ueber die Datenschutz-Karte
+ *       wirkt damit ohne Reload (Art. 7 Abs. 3 DSGVO).
  *
  * Backend: NutritionController v1.0. Fail-silent — bricht das Tagebuch nie.
  */
@@ -229,10 +233,18 @@
       if (r && r.today) {
         S.meals = r.today.meals || null;
         S.water = r.today.water_ml != null ? r.today.water_ml : 0;
-      } else { S.water = 0; }
+      } else { S.meals = null; S.water = 0; }
       render(true);
-    } catch (e) { S.consent = false; }
+    } catch (e) { S.consent = false; render(true); }
   }
+
+  /* Consent-Wechsel an anderer Stelle (Datenschutz-Karte) -> sofort neu laden */
+  window.addEventListener('gl:consent-changed', function () {
+    if (!document.getElementById('gl-dy-body')) return;
+    if (typeof API === 'undefined' || !API.get) return;
+    S.loaded = true;
+    loadStatus();
+  });
 
   function boot() {
     setInterval(function () {
@@ -242,7 +254,7 @@
       if (!S.loaded) { S.loaded = true; loadStatus(); return; }
       render(false);
     }, 800);
-    console.log('[member-diary-nutrition v1.0] active');
+    console.log('[member-diary-nutrition v1.1] active');
   }
 
   if (document.readyState === 'loading') {
