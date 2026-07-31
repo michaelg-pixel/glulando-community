@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando — Erfolgs-Tagebuch Routes v2.0
+ * glulando — Erfolgs-Tagebuch Routes v2.1
+ * v2.1 31.07.2026: + POST /health-consent/delete-diary (Art. 17). Bewusst
+ *       OHNE HealthConsentMiddleware — nach einem Widerruf muss die Loeschung
+ *       weiterhin moeglich sein, sonst waeren die Daten unloeschbar eingesperrt.
  * v2.0 31.07.2026: ART.9-GATE. Das Tagebuch erfasst Gewicht, Hunger, Schlaf,
  *       Stimmung und Fotos -> Gesundheitsdaten nach Art. 9 Abs. 1 DSGVO.
  *       Schreibende Endpoints und die KI-Auswertungen laufen jetzt zusaetzlich
@@ -23,10 +26,13 @@ use Glulando\Middleware\HealthConsentMiddleware;
 
 return function ($router) {
 
-    // ── Einwilligung selbst: nur Auth, sonst waere sie nie erteilbar ──
+    // ── Einwilligung + Loeschung: nur Auth. Beides muss auch nach einem
+    //    Widerruf erreichbar bleiben (Art. 7 Abs. 3 / Art. 17).
+    //    Statische Pfade vor dem allgemeinen POST /health-consent.
     $router->group('/api/v1', function ($r) {
-        $r->get('/health-consent/status', [HealthConsentController::class, 'status']);
-        $r->post('/health-consent',       [HealthConsentController::class, 'save']);
+        $r->get('/health-consent/status',        [HealthConsentController::class, 'status']);
+        $r->post('/health-consent/delete-diary', [HealthConsentController::class, 'deleteDiaryData']);
+        $r->post('/health-consent',              [HealthConsentController::class, 'save']);
     }, [new AuthMiddleware()]);
 
     // ── Lesend: ohne Gate (Zustand + eigene Daten, Art. 15) ──
