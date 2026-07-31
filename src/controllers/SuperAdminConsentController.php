@@ -1,7 +1,11 @@
 <?php
 /**
- * SuperAdminConsentController v1.0 (31.07.2026)
- * Nachweis der Einwilligungen (Art. 7 Abs. 1 DSGVO — Rechenschaftspflicht).
+ * SuperAdminConsentController v1.1 (31.07.2026)
+ * v1.1: + Typ 'course_disclaimer' (Aufklaerung vor Kursstart) und Ausgabe von
+ *       ref_label — der Kurstitel zum Zeitpunkt der Bestaetigung. Ohne diesen
+ *       Bezug waere der Eintrag als Nachweis wertlos, sobald ein Kurs
+ *       umbenannt oder geloescht wird.
+ * v1.0: Nachweis der Einwilligungen (Art. 7 Abs. 1 DSGVO — Rechenschaftspflicht).
  *
  * Liefert den Inhalt von consent_log aufbereitet: wer hat wann welche
  * Einwilligung in welcher Textversion erteilt oder widerrufen, von welcher
@@ -24,8 +28,8 @@ use Glulando\Core\Response;
 
 class SuperAdminConsentController
 {
-    /** Nur diese Typen sind hier relevant (Gesundheitsdaten + KI). */
-    private const TYPES = ['health_diary', 'health_nutrition', 'ai_disclosure', 'ai_profiling'];
+    /** Nur diese Typen sind hier relevant (Gesundheit, Kurse, KI). */
+    private const TYPES = ['health_diary', 'health_nutrition', 'course_disclaimer', 'ai_disclosure', 'ai_profiling'];
 
     private Database $db;
 
@@ -55,14 +59,15 @@ class SuperAdminConsentController
 
         $q = trim((string)($_GET['q'] ?? ''));
         if ($q !== '') {
-            $where[] = '(u.email LIKE ? OR u.name LIKE ?)';
-            $args[] = '%' . $q . '%'; $args[] = '%' . $q . '%';
+            $where[] = '(u.email LIKE ? OR u.name LIKE ? OR c.ref_label LIKE ?)';
+            $args[] = '%' . $q . '%'; $args[] = '%' . $q . '%'; $args[] = '%' . $q . '%';
         }
 
         $wid = (int)($_GET['webapp_id'] ?? 0);
         if ($wid > 0) { $where[] = 'w.id = ?'; $args[] = $wid; }
 
         $sql = "SELECT c.id, c.created_at, c.consent_type, c.version, c.action, c.ip_address,
+                       c.ref_id, c.ref_label,
                        u.id AS user_id, u.email, u.name, w.id AS webapp_id, w.name AS community
                 FROM consent_log c
                 LEFT JOIN users u ON u.id = c.user_id
@@ -89,6 +94,8 @@ class SuperAdminConsentController
                 'version'    => $r->version,
                 'action'     => $r->action,
                 'ip'         => $r->ip_address,
+                'ref_id'     => $r->ref_id !== null ? (int)$r->ref_id : null,
+                'ref_label'  => $r->ref_label,
                 'user_id'    => $r->user_id !== null ? (int)$r->user_id : null,
                 'email'      => $r->email,
                 'name'       => $r->name,
@@ -117,13 +124,15 @@ class SuperAdminConsentController
                 if (isset($out[$r->consent_type])) $out[$r->consent_type]['events'] = (int)$r->c;
             }
 
-            // Aktueller Stand je Nutzer: letzter Eintrag gewinnt
+            // Aktueller Stand je Nutzer: letzter Eintrag gewinnt.
+            // Kurs-Aufklaerungen werden zusaetzlich je Kurs (ref_id) gezaehlt —
+            // ein Mitglied kann mehrere Kurse bestaetigt haben.
             $cur = $this->db->query(
                 "SELECT c.consent_type, c.action, COUNT(*) AS c
                  FROM consent_log c
                  JOIN (
-                   SELECT user_id, consent_type, MAX(id) AS max_id
-                   FROM consent_log GROUP BY user_id, consent_type
+                   SELECT user_id, consent_type, COALESCE(ref_id, 0) AS rid, MAX(id) AS max_id
+                   FROM consent_log GROUP BY user_id, consent_type, COALESCE(ref_id, 0)
                  ) last ON last.max_id = c.id
                  GROUP BY c.consent_type, c.action"
             );
@@ -145,7 +154,8 @@ class SuperAdminConsentController
         $in = implode(',', array_fill(0, count(self::TYPES), '?'));
         try {
             $rows = $this->db->query(
-                "SELECT c.created_at, c.consent_type, c.version, c.action, c.ip_address, c.user_agent,
+                "SELECT c.created_at, c.consent_type, c.ref_label, c.version, c.action,
+                        c.ip_address, c.user_agent,
                         u.id AS user_id, u.email, u.name, w.name AS community
                  FROM consent_log c
                  LEFT JOIN users u ON u.id = c.user_id
@@ -171,7 +181,7 @@ class SuperAdminConsentController
         // BOM, damit Excel die Umlaute korrekt liest
         fwrite($out, "\xEF\xBB\xBF");
         fputcsv($out, ['Zeitpunkt', 'Nutzer-ID', 'Name', 'E-Mail', 'Community',
-                       'Einwilligung', 'Textversion', 'Aktion', 'IP-Adresse', 'Browser'], ';');
+                       'Einwilligung', 'Bezug', 'Textversion', 'Aktion', 'IP-Adresse', 'Browser'], ';');
         foreach ($rows as $r) {
             fputcsv($out, [
                 $r->created_at,
@@ -180,6 +190,7 @@ class SuperAdminConsentController
                 $r->email,
                 $r->community,
                 $r->consent_type,
+                $r->ref_label,
                 $r->version,
                 $r->action === 'accepted' ? 'erteilt' : 'widerrufen',
                 $r->ip_address,
