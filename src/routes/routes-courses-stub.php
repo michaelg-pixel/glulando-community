@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Member Course Routes v2.7
+ * glulando.de — Member Course Routes v2.8
+ * v2.8 31.07.2026: + Kurs-Aufklaerung / dokumentierte Kenntnisnahme
+ *      GET  /courses/{slug}/disclaimer         Status + Text
+ *      POST /courses/{slug}/disclaimer/accept  protokollieren
  * v2.7 27.07.2026: + GET /admin/bundle-points/{id} (Vorbelegung im Modal).
  * v2.6 27.07.2026: + Bundle-Punkte-Einloesung (MemberBundleEnrollController):
  *      GET  /bundles/{slug}/points-info    (Kosten + Punktestand)
@@ -23,6 +26,7 @@ use Glulando\Controllers\MemberBundleEnrollController;
 use Glulando\Controllers\MemberSubscriptionController;
 use Glulando\Controllers\MemberPlatformCoursesController;
 use Glulando\Controllers\CourseCertificateController;
+use Glulando\Controllers\CourseDisclaimerController;
 use Glulando\Middleware\AuthMiddleware;
 
 return function ($router) {
@@ -45,6 +49,10 @@ return function ($router) {
         $r->post('/bundles/{slug}/redeem-points', [MemberBundleEnrollController::class, 'redeemPoints']);
         $r->get('/admin/bundle-points/{id}',      [MemberBundleEnrollController::class, 'adminGetPoints']);
         $r->post('/admin/bundle-points/{id}',     [MemberBundleEnrollController::class, 'adminSetPoints']);
+
+        // v2.8: Aufklaerung vor Kursstart (laenger als /courses/{slug} -> vor Wildcard)
+        $r->get('/courses/{slug}/disclaimer',         [CourseDisclaimerController::class, 'show']);
+        $r->post('/courses/{slug}/disclaimer/accept', [CourseDisclaimerController::class, 'accept']);
 
         // Wildcard
         $r->get('/courses/{slug}',           [MemberCourseController::class, 'getCourse']);
