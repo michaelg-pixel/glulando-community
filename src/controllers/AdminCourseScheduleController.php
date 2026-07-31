@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Admin Course Schedule Controller v1.1
+ * glulando.de — Admin Course Schedule Controller v1.2
  *
  * Zeitgesteuertes Veroeffentlichen von Kursen UND Bundles.
  * Admin setzt courses.publish_at bzw. course_bundles.publish_at (DATETIME) —
@@ -8,6 +8,18 @@
  * schaltet zum Termin live:
  *   Kurs   : status='draft' -> 'published' (+ "Neuer Kurs"-Push)
  *   Bundle : active=0 -> 1
+ *
+ * v1.2 31.07.2026: TIMEZONE-FIX. Der Runner vergleicht publish_at <= NOW(),
+ *      und MySQL laeuft auf UTC (NOW() == UTC_TIMESTAMP()). Gespeichert wurde
+ *      bisher aber date() = PHP-Default-TZ Europe/Berlin -> der Termin lag im
+ *      Sommer 2h in der Zukunft, der Kurs ging 2h ZU SPAET live. Ab jetzt:
+ *      - Speichern  : gmdate() (UTC, wie ScheduledPostController v3.2 /
+ *                     CommunityCampaignController v1.5)
+ *      - Anzeigen   : listSchedules() rechnet UTC -> Lokalzeit zurueck,
+ *                     damit das Frontend unveraendert weiterlaeuft
+ *      - Meldungen  : weiterhin Lokalzeit (date())
+ *      Migration: nicht noetig, zum Zeitpunkt des Fixes gab es keine
+ *      offenen publish_at-Eintraege (Kurse + Bundles je 0 Zeilen).
  *
  * v1.1 25.07.2026: + Bundle-Support (listSchedules liefert beide Typen,
  *      setBundleSchedule fuer course_bundles).
@@ -55,8 +67,9 @@ class AdminCourseScheduleController
         );
 
         Response::success([
-            'schedules'        => $courses ?: [],
-            'bundle_schedules' => $bundles ?: [],
+            // v1.2: DB haelt UTC, Frontend erwartet Lokalzeit.
+            'schedules'        => $this->toLocalRows($courses ?: []),
+            'bundle_schedules' => $this->toLocalRows($bundles ?: []),
         ]);
     }
 
@@ -86,15 +99,14 @@ class AdminCourseScheduleController
         $ts = $this->parseFuture($raw);
         if ($ts === null) return; // Response bereits gesendet
 
-        $dt = date('Y-m-d H:i:s', $ts);
-        // Geplanter Kurs muss bis dahin Entwurf sein, sonst waere er schon live.
+        // v1.2: UTC in die DB, Lokalzeit zurueck an das Frontend.
         $this->db->execute(
             "UPDATE courses SET publish_at = ?, status = 'draft' WHERE id = ?",
-            [$dt, $id]
+            [gmdate('Y-m-d H:i:s', $ts), $id]
         );
 
         Response::success(
-            ['publish_at' => $dt],
+            ['publish_at' => date('Y-m-d H:i:s', $ts)],
             'Veroeffentlichung geplant fuer ' . date('d.m.Y H:i', $ts) . ' Uhr'
         );
     }
@@ -122,15 +134,14 @@ class AdminCourseScheduleController
         $ts = $this->parseFuture($raw);
         if ($ts === null) return;
 
-        $dt = date('Y-m-d H:i:s', $ts);
-        // Bis zum Termin inaktiv (Entwurf).
+        // v1.2: UTC in die DB. Bis zum Termin inaktiv (Entwurf).
         $this->db->execute(
             "UPDATE course_bundles SET publish_at = ?, active = 0 WHERE id = ?",
-            [$dt, $id]
+            [gmdate('Y-m-d H:i:s', $ts), $id]
         );
 
         Response::success(
-            ['publish_at' => $dt],
+            ['publish_at' => date('Y-m-d H:i:s', $ts)],
             'Veroeffentlichung geplant fuer ' . date('d.m.Y H:i', $ts) . ' Uhr'
         );
     }
@@ -138,6 +149,20 @@ class AdminCourseScheduleController
     // ───────────────────────────────────────────────────────────────
     // Helpers
     // ───────────────────────────────────────────────────────────────
+
+    /**
+     * v1.2: publish_at der gelieferten Zeilen von UTC auf Lokalzeit drehen.
+     * Fail-silent: laesst den Originalwert stehen, wenn er nicht parsebar ist.
+     */
+    private function toLocalRows(array $rows): array
+    {
+        foreach ($rows as $r) {
+            if (!isset($r->publish_at) || !$r->publish_at) continue;
+            $ts = strtotime((string)$r->publish_at . ' UTC');
+            if ($ts) $r->publish_at = date('Y-m-d H:i:s', $ts);
+        }
+        return $rows;
+    }
 
     /** Rohwert publish_at aus dem Request-Body */
     private function rawInput()
