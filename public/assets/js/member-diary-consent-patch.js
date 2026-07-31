@@ -1,5 +1,5 @@
 /**
- * member-diary-consent-patch.js v1.1 (31.07.2026)
+ * member-diary-consent-patch.js v1.2 (31.07.2026)
  * Ausdrueckliche Einwilligung (Art. 9 Abs. 2 lit. a DSGVO) fuer das
  * Erfolgs-Tagebuch. Gewicht, Hunger, Schlaf, Stimmung und Fortschrittsfotos
  * sind Gesundheitsdaten — eine allgemeine AGB-Zustimmung reicht dafuer nicht.
@@ -10,10 +10,10 @@
  *  3) sperrt den Check-in-Button, solange nicht eingewilligt wurde,
  *  4) faengt 403 CONSENT_REQUIRED aus dem Backend ab und oeffnet das Sheet.
  *
- * v1.1: "Nicht jetzt" entfernt — ohne Einwilligung ist das Tagebuch nicht
- *       nutzbar. Ersatz: "Zurueck zum Feed" (verlaesst die Ansicht), damit
- *       die Einwilligung freiwillig bleibt (kein Zwang, aber kein Bypass)
- *       und der Member nicht im Sheet feststeckt.
+ * v1.2: "Zurueck zum Feed"-Link entfernt (Route lief ins 404). Schliessen
+ *       jetzt ueber Backdrop-Tap oder ESC -> Tagebuch bleibt gesperrt,
+ *       Hinweis mit "Einwilligung erteilen" bleibt sichtbar.
+ * v1.1: "Nicht jetzt" entfernt — ohne Einwilligung keine Nutzung.
  *
  * Die eigentliche Absicherung ist serverseitig (HealthConsentMiddleware);
  * dieser Patch ist die Benutzerfuehrung dazu, kein Schutzmechanismus.
@@ -21,7 +21,7 @@
 (function () {
   'use strict';
 
-  var S = { consent: null, loaded: false, open: false };
+  var S = { consent: null, loaded: false, open: false, dismissed: false };
 
   function css() {
     if (document.getElementById('gl-dyc-css')) return;
@@ -39,8 +39,6 @@
       '.gl-dyc-btn{display:block;width:100%;min-height:48px;border:0;border-radius:12px;background:#00a884;color:#fff;' +
         'font-weight:800;font-size:15.5px;cursor:pointer;font-family:inherit;margin-top:12px}' +
       '.gl-dyc-btn:disabled{opacity:.55}' +
-      'a.gl-dyc-btn{display:flex;align-items:center;justify-content:center;text-decoration:none;box-sizing:border-box}' +
-      '.gl-dyc-ghost{background:transparent;color:#475569;border:1px solid #e2e8f0;font-weight:600;min-height:44px;font-size:13.5px}' +
       '.gl-dyc-lock{background:#fffbeb;border:1px solid #fde68a;border-radius:12px;padding:11px 13px;margin-top:10px;' +
         'font-size:12.5px;line-height:1.5;color:#92400e}' +
       '.gl-dyc-lock button{background:none;border:0;color:#00a884;font-weight:800;cursor:pointer;font-family:inherit;padding:0;font-size:12.5px}' +
@@ -56,7 +54,7 @@
     ov.className = 'gl-dyc-ov';
     ov.id = 'gl-dyc-ov';
     ov.innerHTML =
-      '<div class="gl-dyc-sheet">' +
+      '<div class="gl-dyc-sheet" id="gl-dyc-sheet">' +
         '<h3>\uD83D\uDCD3 Bevor du startest</h3>' +
         '<p>Dein Erfolgs-Tagebuch speichert Angaben zu deinem K\u00f6rper und Befinden. ' +
           'Solche Angaben gelten rechtlich als <b>Gesundheitsdaten</b> \u2014 daf\u00fcr brauchen wir ' +
@@ -75,20 +73,30 @@
         '<p style="font-size:11.5px;color:#94a3b8">Details in der ' +
           '<a href="/legal/datenschutz" target="_blank" rel="noopener" style="color:#00a884">Datenschutzerkl\u00e4rung</a>.</p>' +
         '<button class="gl-dyc-btn" id="gl-dyc-ok">Einverstanden \u2014 Tagebuch starten</button>' +
-        '<a class="gl-dyc-btn gl-dyc-ghost" id="gl-dyc-back" href="/" data-link>Zur\u00fcck zum Feed</a>' +
       '</div>';
     document.body.appendChild(ov);
 
     var close = function () { ov.remove(); S.open = false; };
 
-    var back = document.getElementById('gl-dyc-back');
-    if (back) back.onclick = function () { close(); };
+    /* Ohne Einwilligung schliessen -> Tagebuch bleibt gesperrt */
+    var dismiss = function () { S.dismissed = true; close(); lock(); };
+
+    ov.addEventListener('click', function (e) {
+      if (e.target === ov) dismiss();
+    });
+    var onKey = function (e) {
+      if (e.key === 'Escape' && document.getElementById('gl-dyc-ov')) {
+        document.removeEventListener('keydown', onKey);
+        dismiss();
+      }
+    };
+    document.addEventListener('keydown', onKey);
 
     document.getElementById('gl-dyc-ok').onclick = async function () {
       var b = this; b.disabled = true; b.textContent = 'Speichert \u2026';
       try {
         await API.post('/health-consent', { accept: true });
-        S.consent = true;
+        S.consent = true; S.dismissed = false;
         close(); unlock();
         if (typeof Toast !== 'undefined') Toast.success('Los geht\u2019s!');
       } catch (e) {
@@ -131,7 +139,7 @@
         return p.catch(function (err) {
           var msg = (err && err.message) || '';
           if (msg.indexOf('CONSENT_REQUIRED') !== -1) {
-            S.consent = false;
+            S.consent = false; S.dismissed = false;
             openSheet();
           }
           throw err;
@@ -155,9 +163,9 @@
       patchApi();
       if (!document.getElementById('gl-dy-body')) return;
       if (!S.loaded) { S.loaded = true; loadStatus(); return; }
-      if (S.consent === false) { lock(); openSheet(); }
+      if (S.consent === false) { lock(); if (!S.dismissed) openSheet(); }
     }, 800);
-    console.log('[member-diary-consent v1.1] active');
+    console.log('[member-diary-consent v1.2] active');
   }
 
   if (document.readyState === 'loading') {
