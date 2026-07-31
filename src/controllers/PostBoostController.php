@@ -1,16 +1,32 @@
 <?php
 /**
- * glulando.de — Post Boost Controller v1.3
+ * glulando.de — Post Boost Controller v1.4
+ *
+ * v1.4 (2026-07-31): BOOST LAEUFT JETZT WIRKLICH AB + POSITION BLEIBT ERHALTEN.
+ *   Problem: apply() setzte is_pinned=1 UND last_activity_at=NOW().
+ *     - is_pinned wurde ausschliesslich vom Cron-Endpoint /boost/cleanup
+ *       zurueckgesetzt — dafuer existiert aber kein Cron-Job. Der Post blieb
+ *       daher dauerhaft ganz oben im Feed, auch Tage nach Boost-Ende.
+ *     - last_activity_at=NOW() verschob den Post zusaetzlich permanent nach
+ *       vorne, statt ihn nach Ablauf an seine urspruengliche Feed-Position
+ *       zurueckkehren zu lassen.
+ *   Fix:
+ *     (a) last_activity_at wird NICHT mehr angefasst -> nach Ablauf sortiert
+ *         der Post wieder nach seinem echten Zeitstempel (Original-Position).
+ *     (b) Der vorherige is_pinned-Wert wird in metadata.boost_prev_pinned
+ *         gesichert und bei Ablauf / Cancel / FIFO-Bump exakt wiederhergestellt.
+ *         Echte Admin-Pins ueberleben einen Boost damit jetzt.
+ *     (c) expireDue(): abgelaufene Boosts werden bei JEDEM Boost-Endpoint
+ *         lazy aufgeraeumt — kein Cron noetig. /posts/boosted wird vom Feed
+ *         ohnehin minuetlich gepollt (member-post-boost-cf-patch.js).
+ *     (d) Ablaufzeit via DATE_ADD(NOW(), INTERVAL 24 HOUR) statt PHP-date().
+ *         PHP-web laeuft auf Europe/Berlin, MySQL auf UTC -> der Boost lief
+ *         real 26 statt 24 Stunden.
+ *   Kein Schema-Change (metadata-JSON existiert bereits).
  *
  * v1.3: + Notification an FIFO-verdraengten Member nach Boost-Bump.
- *         Member erhaelt 'boost_bumped'-Notification mit Hinweis auf
- *         den frisch erstatteten Voucher (best-effort, ausserhalb der
- *         Transaction, schlaegt fehl ohne Boost zu blockieren).
  * v1.2: ATOMARE TRANSAKTION um Voucher-Konsum + Post-Update + FIFO-Bump.
- *         Verhindert "Geistervouchers" bei DB-Fehlern.
- *         FIFO-Voucher-Refund: gekickter Member bekommt frischen Voucher
- *         (perk_type=post_boost_voucher, 30 Tage gueltig, meta.refund_reason).
- * v1.1: FIFO-Limit max. 3 gleichzeitige Boosts pro Community + Slot-Info im status().
+ * v1.1: FIFO-Limit max. 3 gleichzeitige Boosts pro Community + Slot-Info.
  *
  * Endpoints:
  *  POST   /api/v1/posts/{id}/boost
@@ -36,6 +52,7 @@ class PostBoostController
     public function apply(array $params): void
     {
         [$user, $webapp] = $this->auth();
+        $this->expireDue();
         $postId = (int)($params['id'] ?? 0);
 
         $post = $this->db->queryOne(
@@ -46,7 +63,7 @@ class PostBoostController
         if ((int)$post->user_id !== (int)$user->sub) Response::error('Du kannst nur eigene Posts boosten.', 403);
         if ((int)$post->webapp_id !== (int)$webapp->id) Response::error('Falsche Community.', 403);
 
-        if (!empty($post->boost_until) && strtotime($post->boost_until) > time()) {
+        if (!empty($post->boost_until)) {
             Response::error('Dieser Post ist bereits geboostet.', 409);
         }
 
@@ -67,7 +84,12 @@ class PostBoostController
             [$webapp->id]
         );
 
-        $until = date('Y-m-d H:i:s', time() + self::BOOST_HOURS * 3600);
+        // v1.4: Ablaufzeit aus DB-Zeit ableiten (PHP=Berlin, MySQL=UTC).
+        $untilRow = $this->db->queryOne(
+            "SELECT DATE_ADD(NOW(), INTERVAL " . self::BOOST_HOURS . " HOUR) AS u"
+        );
+        $until = $untilRow->u ?? date('Y-m-d H:i:s', time() + self::BOOST_HOURS * 3600);
+
         $meta = is_string($voucher->meta) ? (json_decode($voucher->meta, true) ?: []) : ($voucher->meta ?: []);
         $meta['applied_to_post'] = $postId;
 
@@ -91,10 +113,8 @@ class PostBoostController
                     [$webapp->id]
                 );
                 if ($oldest) {
-                    $this->db->execute(
-                        "UPDATE posts SET is_pinned = 0, boost_until = NULL WHERE id = ?",
-                        [$oldest->id]
-                    );
+                    // v1.4: Original-Pin-Zustand wiederherstellen statt hart 0
+                    $this->clearBoost((int)$oldest->id);
                     $bumpedPostId = (int)$oldest->id;
                     $bumpedUserId = (int)$oldest->user_id;
 
@@ -126,9 +146,18 @@ class PostBoostController
                 [json_encode($meta, JSON_UNESCAPED_UNICODE), $voucher->id]
             );
 
-            // 3. Post boosten
+            // 3. Post boosten.
+            //    WICHTIG: metadata-Zuweisung MUSS vor is_pinned stehen — MySQL
+            //    wertet SET-Ausdruecke von links nach rechts aus, nur so wird
+            //    der ALTE is_pinned-Wert gesichert.
+            //    last_activity_at wird bewusst NICHT gesetzt (v1.4): sonst
+            //    kehrt der Post nach Ablauf nicht an seine Position zurueck.
             $this->db->execute(
-                "UPDATE posts SET is_pinned = 1, boost_until = ?, last_activity_at = NOW() WHERE id = ?",
+                "UPDATE posts
+                 SET metadata    = JSON_SET(COALESCE(metadata, JSON_OBJECT()), '$.boost_prev_pinned', is_pinned),
+                     is_pinned   = 1,
+                     boost_until = ?
+                 WHERE id = ?",
                 [$until, $postId]
             );
 
@@ -141,8 +170,6 @@ class PostBoostController
         }
 
         // ─── Notification an verdraengten Member (v1.3) ─────
-        // Best-effort, ausserhalb Transaction. Fehler hier blockieren
-        // den erfolgreichen Boost nicht.
         if ($bumpedUserId !== null) {
             try {
                 $this->db->execute(
@@ -192,7 +219,7 @@ class PostBoostController
         if ((int)$post->user_id !== (int)$user->sub) Response::error('Nur eigene Posts.', 403);
         if (empty($post->boost_until)) Response::error('Post ist nicht geboostet.', 422);
 
-        $this->db->execute("UPDATE posts SET is_pinned = 0, boost_until = NULL WHERE id = ?", [$postId]);
+        $this->clearBoost($postId);
         Response::success(null, 'Boost beendet.');
     }
 
@@ -200,6 +227,7 @@ class PostBoostController
     public function boosted(array $params): void
     {
         [$user, $webapp] = $this->auth();
+        $this->expireDue();
         $idsRaw = $_GET['ids'] ?? '';
         $ids = array_filter(array_map('intval', explode(',', $idsRaw)));
         if (empty($ids)) { Response::success(['boosted' => []]); return; }
@@ -226,6 +254,7 @@ class PostBoostController
     public function status(array $params): void
     {
         [$user, $webapp] = $this->auth();
+        $this->expireDue();
 
         $voucherCount = $this->db->queryOne(
             "SELECT COUNT(*) AS c FROM user_perks
@@ -257,21 +286,56 @@ class PostBoostController
         ]);
     }
 
-    // ─── Cleanup-Endpoint (Cron) ───────────────────────────
+    // ─── Cleanup-Endpoint (optional, Cron) ─────────────────
     public function cleanup(array $params): void
     {
         $secret = $_GET['secret'] ?? '';
         $expected = $_ENV['CRON_SECRET'] ?? getenv('CRON_SECRET') ?? '';
         if (!$expected || $secret !== $expected) Response::error('Unauthorized', 401);
 
-        $this->db->execute(
-            "UPDATE posts SET is_pinned = 0, boost_until = NULL
-             WHERE boost_until IS NOT NULL AND boost_until <= NOW()"
-        );
+        $this->expireDue();
         Response::success(['cleaned' => 'ok']);
     }
 
     // ─── Helpers ───────────────────────────────────────────
+
+    /**
+     * v1.4: Beendet EINEN Boost und stellt den vorherigen Pin-Zustand
+     * wieder her (metadata.boost_prev_pinned). last_activity_at bleibt
+     * unangetastet -> Post landet wieder an seiner Original-Position.
+     */
+    private function clearBoost(int $postId): void
+    {
+        $this->db->execute(
+            "UPDATE posts
+             SET is_pinned   = COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.boost_prev_pinned')) AS UNSIGNED), 0),
+                 metadata    = JSON_REMOVE(metadata, '$.boost_prev_pinned'),
+                 boost_until = NULL
+             WHERE id = ?",
+            [$postId]
+        );
+    }
+
+    /**
+     * v1.4: Lazy-Cleanup aller abgelaufenen Boosts. Wird von jedem
+     * Boost-Endpoint aufgerufen; /posts/boosted pollt der Feed ohnehin
+     * minuetlich -> kein Cron-Job noetig. Fail-silent.
+     */
+    private function expireDue(): void
+    {
+        try {
+            $this->db->execute(
+                "UPDATE posts
+                 SET is_pinned   = COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.boost_prev_pinned')) AS UNSIGNED), 0),
+                     metadata    = JSON_REMOVE(metadata, '$.boost_prev_pinned'),
+                     boost_until = NULL
+                 WHERE boost_until IS NOT NULL AND boost_until <= NOW()"
+            );
+        } catch (\Throwable $e) {
+            error_log('[PostBoostController::expireDue] ' . $e->getMessage());
+        }
+    }
+
     private function auth(): array
     {
         $user = $GLOBALS['auth_user'] ?? null;
