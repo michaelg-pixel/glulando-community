@@ -1,5 +1,10 @@
 <?php
 // legal-datenschutz.php — DSGVO-konforme Datenschutzerklaerung fuer Glulando Lite
+// v2.4 (2026-07-31): + Abschnitt "Erfolgs-Tagebuch und Ernaehrungs-Journal
+//   (Gesundheitsdaten)" — besondere Kategorien nach Art.9 DSGVO, Rechtsgrundlage
+//   ausschliesslich ausdrueckliche Einwilligung (Art.6 I a i.V.m. Art.9 II a),
+//   KI-Auswertung, Widerruf mit Sofortloeschung, Nachweis nach Art.7 I.
+//   Ergaenzt zusaetzlich Datenkategorien, Rechtsgrundlagen und Speicherdauer.
 // v2.3 (2026-06-01): + Abschnitt "Lizenzvalidierung WordPress-Plugins" (Verify-Endpoint
 //   uebertraegt Key + Domain + Slug/Version; serverseitig IP; Art.6 b/f; Logs 90 Tage)
 // v2.2 (2026-05-09): Stand-Datum angeglichen auf Mai 2026 (Konsistenz mit AGB v2.1)
@@ -48,7 +53,7 @@ footer a{margin:0 4px}
 <div class="hero">
   <div class="badge">Rechtliches</div>
   <h1>Datenschutzerkl&auml;rung</h1>
-  <p style="font-size:14px;color:#888">Gem&auml;&szlig; DSGVO (EU) 2016/679 &mdash; Stand: Juni 2026</p>
+  <p style="font-size:14px;color:#888">Gem&auml;&szlig; DSGVO (EU) 2016/679 &mdash; Stand: Juli 2026</p>
 </div>
 
 <div class="card">
@@ -66,6 +71,7 @@ footer a{margin:0 4px}
     <li><strong>Affiliate-Daten:</strong> Digistore24-ID, Niche, Wunsch-Subdomain</li>
     <li><strong>Zahlungsdaten:</strong> werden ausschlie&szlig;lich von Digistore24 verarbeitet &mdash; wir erhalten keine Zahlungsrohdaten</li>
     <li><strong>KI-Eingaben:</strong> Texte/Bilder, die der Nutzer an die KI sendet (z.B. Support-Chat)</li>
+    <li><strong>Gesundheitsdaten &mdash; nur mit ausdr&uuml;cklicher Einwilligung:</strong> Angaben aus dem Erfolgs-Tagebuch und dem Ern&auml;hrungs-Journal (siehe eigener Abschnitt unten)</li>
     <li><strong>Lizenzdaten (WordPress-Plugins):</strong> Lizenzschl&uuml;ssel, Domain der Installation, Plugin-Slug und -Version</li>
     <li><strong>Nutzungsdaten:</strong> Seitenaufrufe, Interaktionen innerhalb der Plattform</li>
     <li><strong>Server-Logfiles:</strong> IP-Adresse (anonymisiert nach 7 Tagen), Zeitstempel, Browsertyp</li>
@@ -78,8 +84,26 @@ footer a{margin:0 4px}
     <li><strong>Vertragsabwicklung</strong> (Art. 6 Abs. 1 lit. b DSGVO): Bereitstellung der Community-Plattform</li>
     <li><strong>Berechtigte Interessen</strong> (Art. 6 Abs. 1 lit. f DSGVO): Sicherheit, Betrugspr&auml;vention</li>
     <li><strong>Einwilligung</strong> (Art. 6 Abs. 1 lit. a DSGVO): Push-Notifications, Voice-Cloning (falls genutzt)</li>
+    <li><strong>Ausdr&uuml;ckliche Einwilligung</strong> (Art. 6 Abs. 1 lit. a i.&nbsp;V.&nbsp;m. Art. 9 Abs. 2 lit. a DSGVO): Erfolgs-Tagebuch und Ern&auml;hrungs-Journal</li>
     <li><strong>Gesetzliche Pflicht</strong> (Art. 6 Abs. 1 lit. c DSGVO): Buchf&uuml;hrung, Steuerrecht</li>
   </ul>
+</div>
+
+<div class="card">
+  <h2>Erfolgs-Tagebuch und Ern&auml;hrungs-Journal (Gesundheitsdaten)</h2>
+  <p>Innerhalb der Community k&ouml;nnen Mitglieder freiwillig ein Erfolgs-Tagebuch und ein Ern&auml;hrungs-Journal f&uuml;hren. Die dabei erfassten Angaben sind <strong>Gesundheitsdaten</strong> und damit besondere Kategorien personenbezogener Daten im Sinne von Art. 9 Abs. 1 DSGVO. Sie werden deshalb besonders gesch&uuml;tzt und nur unter den nachfolgenden Bedingungen verarbeitet.</p>
+  <p><strong>Welche Daten verarbeitet werden:</strong></p>
+  <ul>
+    <li><strong>Erfolgs-Tagebuch:</strong> Gewicht, Stimmung, Energie, Hunger, Schlaf, freie Textangaben zur Reflexion, optional ein Fortschrittsfoto sowie optional Zielgewicht, Startgewicht und K&ouml;rpergr&ouml;&szlig;e</li>
+    <li><strong>Ern&auml;hrungs-Journal:</strong> freie Textangaben zu Mahlzeiten und Snacks sowie die getrunkene Wassermenge</li>
+  </ul>
+  <p><strong>Rechtsgrundlage:</strong> Die Verarbeitung erfolgt ausschlie&szlig;lich auf Grundlage deiner ausdr&uuml;cklichen Einwilligung nach Art. 6 Abs. 1 lit. a i.&nbsp;V.&nbsp;m. Art. 9 Abs. 2 lit. a DSGVO. Die Nutzung ist vollst&auml;ndig freiwillig. Ohne Einwilligung entstehen dir keine Nachteile &mdash; die Community ist ohne diese Funktionen uneingeschr&auml;nkt nutzbar.</p>
+  <p><strong>Zweck:</strong> Selbstreflexion, Darstellung des eigenen Verlaufs sowie eine KI-gest&uuml;tzte Auswertung, die Zusammenh&auml;nge zwischen Ern&auml;hrung, Schlaf, Energie und Stimmung sichtbar macht.</p>
+  <p><strong>KI-gest&uuml;tzte Auswertung:</strong> F&uuml;r die Auswertung werden die Eintr&auml;ge an den eingesetzten KI-Anbieter &uuml;bermittelt (siehe Abschnitt &bdquo;Drittanbieter &amp; Auftragsverarbeitung&ldquo;). Die &Uuml;bermittlung dient ausschlie&szlig;lich der Erstellung der Auswertung; ein Training der Modelle mit diesen Daten findet vertraglich ausgeschlossen nicht statt. KI-generierte Inhalte sind mit &bdquo;&#129302; KI&ldquo; gekennzeichnet.</p>
+  <p><strong>Keine medizinische Beratung:</strong> Die Auswertung ersetzt keine &auml;rztliche, psychologische oder ern&auml;hrungstherapeutische Beratung, stellt keine Diagnose und trifft keine automatisierte Entscheidung im Einzelfall mit rechtlicher Wirkung im Sinne von Art. 22 DSGVO.</p>
+  <p><strong>Sichtbarkeit:</strong> Deine Eintr&auml;ge sind privat und f&uuml;r andere Mitglieder nicht einsehbar. Eine Ver&ouml;ffentlichung in der Community erfolgt nur, wenn du einen Eintrag aktiv teilst; Gewichtsangaben werden dabei nicht ver&ouml;ffentlicht.</p>
+  <p><strong>Speicherdauer, Widerruf und L&ouml;schung:</strong> Die Daten werden gespeichert, bis du sie selbst l&ouml;schst, deine Einwilligung widerrufst oder dein Konto gel&ouml;scht wird. Der Widerruf ist jederzeit mit Wirkung f&uuml;r die Zukunft in der Anwendung m&ouml;glich. Mit dem Widerruf der Einwilligung in das Ern&auml;hrungs-Journal werden die betreffenden Daten unmittelbar gel&ouml;scht; das &uuml;brige Erfolgs-Tagebuch bleibt davon unber&uuml;hrt und kann separat gel&ouml;scht werden. Die Rechtm&auml;&szlig;igkeit der bis zum Widerruf erfolgten Verarbeitung bleibt unber&uuml;hrt.</p>
+  <p><strong>Nachweis der Einwilligung:</strong> Zur Erf&uuml;llung der Rechenschaftspflicht nach Art. 7 Abs. 1 DSGVO protokollieren wir Zeitpunkt, Version des Einwilligungstextes sowie IP-Adresse und Browserkennung deiner Einwilligung bzw. deines Widerrufs.</p>
 </div>
 
 <div class="card">
@@ -126,6 +150,8 @@ footer a{margin:0 4px}
     <li>Server-Logs: 7 Tage, danach automatische L&ouml;schung</li>
     <li>Affiliate-Daten: solange das Partnerprogramm aktiv ist</li>
     <li>KI-Chat-Verl&auml;ufe: 30 Tage zur Qualit&auml;tssicherung, danach automatisierte L&ouml;schung</li>
+    <li>Tagebuch- und Ern&auml;hrungsdaten: bis zur eigenen L&ouml;schung, zum Widerruf der Einwilligung oder zur Kontol&ouml;schung</li>
+    <li>Einwilligungsprotokolle: 3 Jahre nach Ende der Verarbeitung (Nachweispflicht Art. 7 Abs. 1 DSGVO)</li>
     <li>Lizenz-Validierungs-Logs: max. 90 Tage</li>
     <li>OpenAI API-Eingaben: max. 30 Tage bei OpenAI gespeichert (gem&auml;&szlig; OpenAI DPA)</li>
   </ul>
@@ -155,7 +181,7 @@ footer a{margin:0 4px}
     <li>Die 10 KI-Experten und der KI-Coach sind <strong>keine realen Personen</strong>, sondern KI-Agenten mit fiktiven Namen und KI-generierten Avataren.</li>
     <li>S&auml;mtliche von KI generierten Inhalte sind im Frontend mit dem Hinweis &bdquo;<strong>&#129302; KI</strong>&ldquo; bzw. &bdquo;<strong>&#129302; KI-Support</strong>&ldquo; gekennzeichnet.</li>
     <li>Es findet <strong>keine vollautomatisierte Entscheidungsfindung</strong> im Sinne von Art. 22 DSGVO statt, die rechtliche Wirkungen f&uuml;r Nutzer erzeugt.</li>
-    <li>Eingaben des Nutzers in KI-Funktionen (z.B. Support-Chat) werden zur Generierung der Antwort an den jeweiligen KI-Anbieter &uuml;bermittelt. Anthropic, OpenAI und Google haben sich vertraglich verpflichtet, API-Eingaben <strong>nicht zum Modelltraining</strong> zu verwenden.</li>
+    <li>Eingaben des Nutzers in KI-Funktionen (z.B. Support-Chat, Tagebuch-Auswertung) werden zur Generierung der Antwort an den jeweiligen KI-Anbieter &uuml;bermittelt. Anthropic, OpenAI und Google haben sich vertraglich verpflichtet, API-Eingaben <strong>nicht zum Modelltraining</strong> zu verwenden.</li>
   </ul>
 </div>
 
