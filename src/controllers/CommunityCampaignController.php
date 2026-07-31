@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Community Campaign Controller v1.8 (26.07.2026)
+ * glulando.de — Community Campaign Controller v1.9 (31.07.2026)
  *
  * Kampagne auf Knopfdruck: generiert eine mehrteilige, verkaufsstarke
  * Post-Serie (Story-Arc) rund um einen Videokurs und plant sie zeitversetzt
@@ -19,6 +19,25 @@
  *    GET /community/campaign-slots?post_id=X liefert {limit, sold, remaining,
  *    sold_out}. Bei 0 -> Frontend deaktiviert Button + zeigt "Ausverkauft".
  *
+ * v1.9: ENTWURFS-KOPPLUNG — Bisher musste ein Kurs veroeffentlicht sein, um
+ *       ueberhaupt in der Kampagnen-Auswahl zu erscheinen (courses() filterte
+ *       status='published'). Damit war der Kurs waehrend der gesamten
+ *       Aufwaerm-Phase (Hook/Mehrwert/Story/Einwand/Proof) oeffentlich
+ *       sichtbar — der Angebots-Post war keine Neuigkeit mehr.
+ *       Zwei Aenderungen:
+ *       (1) courses() liefert auch Entwuerfe (Feld 'status'/'is_draft' zur
+ *           Kennzeichnung im Picker).
+ *       (2) Ist der gewaehlte Kurs ein Entwurf, setzt generate() courses.
+ *           publish_at auf den Zeitpunkt des ANGEBOTS-Posts minus 5 Minuten.
+ *           Der bestehende Cron (course-queue-runner.php ::
+ *           runCourseScheduledPublish, minutely) schaltet ihn dann live —
+ *           der Kurs ist online, kurz bevor der erste CTA im Feed landet.
+ *           Der Vorlauf von 5 Minuten verhindert das Rennen zwischen
+ *           Post-Publish und Kurs-Publish.
+ *       publish_at wird als UTC geschrieben (der Runner vergleicht gegen
+ *       NOW(), MySQL laeuft auf UTC) — siehe auch AdminCourseScheduleController
+ *       v1.2, der denselben Fix bekommen hat.
+ *       Fail-silent: schlaegt das UPDATE fehl, bleibt die Kampagne bestehen.
  * v1.8: TIMING-FIX — Der LAST CALL wurde bisher stur im Tagesraster geplant
  *       (Start + n*Abstand) und der Countdown erst AB diesem Post gestartet.
  *       Folge: Der Last-Call-Post lag z.B. 48h vor Ende im Feed, rutschte
@@ -80,6 +99,9 @@ class CommunityCampaignController
 {
     private Database $db;
 
+    /** v1.9: Vorlauf, mit dem ein Entwurfs-Kurs vor dem Angebots-Post live geht. */
+    private const PUBLISH_LEAD_SECONDS = 300;
+
     private const ARCS = [
         'launch' => ['hook','value','story','objection','proof','offer','lastcall'],
         'value'  => ['hook','value','story','value','proof','offer'],
@@ -101,10 +123,11 @@ class CommunityCampaignController
         $courseId = (int)($in['course_id'] ?? 0);
         if (!$courseId) { Response::error('Bitte einen Videokurs waehlen.', 422); return; }
 
+        // v1.9: status mitlesen — entscheidet ueber die publish_at-Kopplung.
         $course = $this->db->queryOne(
             "SELECT id, title, slug, description, sales_headline, sales_bullets,
                     course_goal, target_audience, price, launch_price, launch_price_until,
-                    digistore_product_id, thumbnail_url
+                    digistore_product_id, thumbnail_url, status
              FROM courses WHERE id = ? AND webapp_id = ? LIMIT 1",
             [$courseId, $wid]
         );
@@ -235,15 +258,53 @@ class CommunityCampaignController
             $planned[] = $row;
         }
 
+        // v1.9: Entwurfs-Kurs geht automatisch kurz vor dem Angebots-Post live.
+        $coursePublishAt = $this->scheduleCoursePublish(
+            $wid, $courseId, $course, $beats, $anchorIdx, $anchorTs, $lastCallTs, $dryRun
+        );
+
         Response::success([
-            'posts'         => $planned,
-            'count'         => count($planned),
-            'arc'           => $arcKey,
-            'dry_run'       => $dryRun,
-            'countdown_end' => $countdownLocal,
-            'final_hours'   => $finalHours,
-            'course'        => ['id' => (int)$course->id, 'title' => $course->title],
+            'posts'             => $planned,
+            'count'             => count($planned),
+            'arc'               => $arcKey,
+            'dry_run'           => $dryRun,
+            'countdown_end'     => $countdownLocal,
+            'final_hours'       => $finalHours,
+            'course_publish_at' => $coursePublishAt,
+            'course'            => ['id' => (int)$course->id, 'title' => $course->title, 'status' => $course->status],
         ], $dryRun ? 'Vorschau erstellt.' : count($planned) . ' Posts als Kampagne geplant.');
+    }
+
+    /**
+     * v1.9: Setzt courses.publish_at auf den Zeitpunkt des Verkaufs-Ankers
+     * minus Vorlauf — aber nur, wenn der Kurs ein Entwurf ist. Der Cron
+     * runCourseScheduledPublish() schaltet ihn dann live.
+     * Gibt die geplante Lokalzeit zurueck (auch im dry_run, fuer die Vorschau)
+     * oder null, wenn nichts zu tun ist.
+     * Fail-silent: ein Fehler darf die fertige Kampagne nie kippen.
+     */
+    private function scheduleCoursePublish(int $wid, int $courseId, object $course, array $beats, int $anchorIdx, int $anchorTs, int $lastCallTs, bool $dryRun): ?string
+    {
+        try {
+            if (($course->status ?? '') !== 'draft' || $anchorIdx < 0) return null;
+
+            // Tatsaechlicher Zeitpunkt des Anker-Posts (Last Call haengt am Ende).
+            $publishTs = $anchorTs;
+            if (($beats[$anchorIdx] ?? '') === 'lastcall' && $lastCallTs > 0) $publishTs = $lastCallTs;
+            $publishTs -= self::PUBLISH_LEAD_SECONDS;
+
+            if (!$dryRun) {
+                $this->db->execute(
+                    "UPDATE courses SET publish_at = ?
+                     WHERE id = ? AND webapp_id = ? AND status = 'draft'",
+                    [gmdate('Y-m-d H:i:s', $publishTs), $courseId, $wid]
+                );
+            }
+            return date('Y-m-d H:i:s', $publishTs); // Lokalzeit fuer die Anzeige
+        } catch (\Throwable $e) {
+            error_log("[Campaign] publish_at wid={$wid} course={$courseId}: " . $e->getMessage());
+            return null;
+        }
     }
 
     /**
@@ -507,15 +568,21 @@ class CommunityCampaignController
         return $row ? (int)$row->id : (int)($GLOBALS['auth_user']->sub ?? 0);
     }
 
-    /** Liste der Kurse fuer den Kampagnen-Picker. */
+    /**
+     * Liste der Kurse fuer den Kampagnen-Picker.
+     * v1.9: Entwuerfe sind jetzt waehlbar — sie gehen automatisch mit dem
+     * Angebots-Post live (siehe scheduleCoursePublish). Veroeffentlichte
+     * Kurse stehen oben, damit sich am gewohnten Verhalten nichts aendert.
+     */
     public function courses(array $params = []): void
     {
         $wid  = $this->webappId();
         $rows = $this->db->query(
             "SELECT id, title, slug, price, launch_price, launch_price_until,
-                    digistore_product_id, thumbnail_url, status
-             FROM courses WHERE webapp_id = ? AND status = 'published'
-             ORDER BY updated_at DESC LIMIT 50", [$wid]
+                    digistore_product_id, thumbnail_url, status, publish_at
+             FROM courses
+             WHERE webapp_id = ? AND status IN ('published','draft')
+             ORDER BY (status = 'published') DESC, updated_at DESC LIMIT 50", [$wid]
         );
         $out = [];
         foreach (($rows ?: []) as $r) {
@@ -525,6 +592,8 @@ class CommunityCampaignController
                 'slug'         => $r->slug,
                 'price'        => $r->price,
                 'launch_price' => $r->launch_price,
+                'status'       => $r->status,
+                'is_draft'     => $r->status === 'draft',
                 'has_checkout' => !empty($r->digistore_product_id),
                 'has_thumb'    => !empty($r->thumbnail_url),
             ];
