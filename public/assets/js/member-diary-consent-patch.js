@@ -1,5 +1,5 @@
 /**
- * member-diary-consent-patch.js v1.5 (31.07.2026)
+ * member-diary-consent-patch.js v1.6 (31.07.2026)
  * Ausdrueckliche Einwilligung (Art. 9 Abs. 2 lit. a DSGVO) fuer das
  * Erfolgs-Tagebuch. Gewicht, Hunger, Schlaf, Stimmung und Fortschrittsfotos
  * sind Gesundheitsdaten — eine allgemeine AGB-Zustimmung reicht dafuer nicht.
@@ -10,6 +10,13 @@
  *  3) sperrt den Check-in-Button, solange nicht eingewilligt wurde,
  *  4) faengt 403 CONSENT_REQUIRED aus dem Backend ab und oeffnet das Sheet.
  *
+ * v1.6: Live-Sync (Art. 7 Abs. 3 DSGVO — Widerruf muss sofort wirken).
+ *       Jeder erfolgreiche POST auf /health-consent bzw. /nutrition/consent
+ *       laedt den Status neu und sperrt/entsperrt das Tagebuch SOFORT, ohne
+ *       Reload. Zusaetzlich wird 'gl:consent-changed' gefeuert, damit die
+ *       Ernaehrungs- und Datenschutz-Karte sich ebenfalls neu rendern.
+ *       Nach einem bewussten Widerruf poppt das Sheet nicht automatisch auf
+ *       (S.suppress) — der Nutzer erteilt neu ueber den Lock-Hinweis.
  * v1.5: Overlay-Cleanup entschaerft — es wird erst nach 3 Ticks ohne
  *       Tagebuch-DOM entfernt, damit ein Re-Render das Sheet nicht wegraeumt.
  * v1.4: "Abbrechen und Tagebuch verlassen" komplett entfernt (history.back()
@@ -25,7 +32,7 @@
 (function () {
   'use strict';
 
-  var S = { consent: null, loaded: false, open: false, gone: 0 };
+  var S = { consent: null, loaded: false, open: false, gone: 0, suppress: false };
 
   function css() {
     if (document.getElementById('gl-dyc-css')) return;
@@ -94,7 +101,7 @@
       var b = this; b.disabled = true; b.textContent = 'Speichert \u2026';
       try {
         await API.post('/health-consent', { accept: true });
-        S.consent = true;
+        S.consent = true; S.suppress = false;
         close(); unlock();
         if (typeof Toast !== 'undefined') Toast.success('Los geht\u2019s!');
       } catch (e) {
@@ -115,7 +122,7 @@
       '<div class="gl-dyc-lock" id="gl-dyc-lock">Das Tagebuch ist noch gesperrt. ' +
       '<button id="gl-dyc-reopen">Einwilligung erteilen</button></div>');
     var re = document.getElementById('gl-dyc-reopen');
-    if (re) re.onclick = openSheet;
+    if (re) re.onclick = function () { S.suppress = false; openSheet(); };
   }
 
   function unlock() {
@@ -123,6 +130,30 @@
     if (btn) btn.disabled = false;
     var box = document.getElementById('gl-dyc-lock');
     if (box) box.remove();
+    var ov = document.getElementById('gl-dyc-ov');
+    if (ov && S.consent) { ov.remove(); S.open = false; }
+  }
+
+  function emit() {
+    try { window.dispatchEvent(new CustomEvent('gl:consent-changed')); } catch (e) {}
+  }
+
+  /* Nach jeder Consent-Aenderung: Status neu laden und sofort anwenden. */
+  async function syncNow(isDiary) {
+    if (isDiary) {
+      var was = S.consent;
+      try {
+        var r = await API.get('/health-consent/status');
+        S.consent = !!(r && r.diary);
+      } catch (e) { return emit(); }
+      if (S.consent) { S.suppress = false; unlock(); }
+      else {
+        /* bewusster Widerruf -> sperren, aber Sheet nicht aufzwingen */
+        if (was) S.suppress = true;
+        lock();
+      }
+    }
+    emit();
   }
 
   /* 403 CONSENT_REQUIRED abfangen -> Sheet oeffnen statt roter Fehler */
@@ -133,11 +164,17 @@
     var orig = API.post;
     API.post = function (url, data) {
       var p = orig.apply(API, arguments);
+      var u = String(url || '');
+      var isDiary = u.indexOf('/health-consent') !== -1 && u.indexOf('delete-diary') === -1;
+      var isNutri = u.indexOf('/nutrition/consent') !== -1;
       try {
-        return p.catch(function (err) {
+        return p.then(function (res) {
+          if (isDiary || isNutri) { setTimeout(function () { syncNow(isDiary); }, 0); }
+          return res;
+        }).catch(function (err) {
           var msg = (err && err.message) || '';
           if (msg.indexOf('CONSENT_REQUIRED') !== -1) {
-            S.consent = false;
+            S.consent = false; S.suppress = false;
             openSheet();
           }
           throw err;
@@ -169,9 +206,9 @@
       }
       S.gone = 0;
       if (!S.loaded) { S.loaded = true; loadStatus(); return; }
-      if (S.consent === false) { lock(); openSheet(); }
+      if (S.consent === false) { lock(); if (!S.suppress) openSheet(); }
     }, 800);
-    console.log('[member-diary-consent v1.5] active');
+    console.log('[member-diary-consent v1.6] active');
   }
 
   if (document.readyState === 'loading') {
