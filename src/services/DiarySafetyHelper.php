@@ -1,7 +1,12 @@
 <?php
 /**
- * DiarySafetyHelper v1.0 (31.07.2026)
+ * DiarySafetyHelper v1.1 (31.07.2026)
  * Zentrale Sicherheits-Guardrails fuer das Erfolgs-Tagebuch (Abnehm-Nische).
+ *
+ * v1.1: Tempo-Pruefung erst ab 14 Tagen Zeitraum (vorher 3). Der Einstiegs-
+ *       Wasserverlust in den ersten Wochen ist normal und haette sonst
+ *       faelschlich als "zu schnell" gewertet -> Feier/Punkte waeren neuen
+ *       Mitgliedern grundlos entgangen.
  *
  * Zweck:
  *  1) GUARDRAIL  – ein einziger Prompt-Block, der an ALLE Tagebuch-KI-Prompts
@@ -36,6 +41,9 @@ class DiarySafetyHelper
 
     /** Max. gesunder Gewichtsverlust in % des Koerpergewichts pro Woche. */
     private const MAX_PCT_PER_WEEK = 1.0;
+
+    /** Mindest-Zeitraum in Tagen, bevor das Tempo ueberhaupt bewertet wird. */
+    private const MIN_PACE_DAYS = 14;
 
     /**
      * Sicherheitsregeln fuer alle Tagebuch-KI-Prompts. Wird an den jeweiligen
@@ -106,6 +114,9 @@ class DiarySafetyHelper
      * Erwartet Zeilen mit entry_date + weight (Reihenfolge egal, es zaehlen
      * aeltester und neuester Wert mit Gewicht).
      *
+     * Bewertet wird erst ab MIN_PACE_DAYS Tagen Zeitraum — der anfaengliche
+     * Wasserverlust beim Einstieg ist normal und darf keinen Fehlalarm ausloesen.
+     *
      * Rueckgabe true = unauffaellig (bei zu wenig Daten ebenfalls true).
      */
     public static function paceOk(array $rows): bool
@@ -126,7 +137,7 @@ class DiarySafetyHelper
         $last  = $points[count($points) - 1];
 
         $days = ($last['ts'] - $first['ts']) / 86400;
-        if ($days < 3) return true;            // zu kurzer Zeitraum -> Wasserschwankung
+        if ($days < self::MIN_PACE_DAYS) return true; // Einstiegseffekt/Wasserschwankung
         if ($first['w'] <= 0) return true;
 
         $lostPct = (($first['w'] - $last['w']) / $first['w']) * 100.0;
