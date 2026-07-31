@@ -1,6 +1,25 @@
 <?php
 /**
- * DiaryController v1.9
+ * DiaryController v2.0
+ * v2.0: SICHERHEIT + BUGFIX.
+ *       1) Zielgewicht-Plausibilitaet: neues Feld height_cm; DiarySafetyHelper
+ *          ::targetCheck() prueft gegen BMI 18.5 (Fallback: 78 % vom Start-
+ *          gewicht ohne Groesse). Ziel wird IMMER gespeichert — bei unsicherem
+ *          Ziel entfallen aber Punkte, Meilenstein-Feier und der oeffentliche
+ *          Gratulations-Post. Kein Hard-Block (fuehrt nur zu Falscheingaben).
+ *       2) Tempo-/Muster-Check: celebrationAllowed() kombiniert Ziel, Tempo
+ *          (max. 1 % Koerpergewicht/Woche, bewertet erst ab 14 Tagen) und
+ *          Restriktions-Signal (starker Hunger bei niedriger Energie). Steuert
+ *          milestones() und maybeCompleteGoal().
+ *       3) Alle 6 KI-Prompts laufen ueber DiarySafetyHelper::withGuardrail();
+ *          bei Auffaelligkeiten wird zusaetzlich aiContextNote() angehaengt,
+ *          damit die KI Gewichtsverlust nicht faelschlich lobt.
+ *       4) BUGFIX Timezone: PHP laeuft auf Europe/Berlin, MySQL auf UTC. Die
+ *          Inserts nutzen CURDATE() (UTC), die Streak-Logik nutzte date()
+ *          (Berlin) -> zwischen 00:00 und 02:00 wich das Datum um einen Tag ab
+ *          (Streak brach ab, Gnadentag landete falsch). Alle Datums-Rechnungen
+ *          gehen jetzt ueber today() = MySQL CURDATE(). Zusaetzlich
+ *          strtotime('-1 day') statt -86400 (DST-sicher).
  * v1.9: Share-Punkte ueber die Earn-Rule 'diary_share' (20 P, max_per_day=1)
  *       statt hardcodiert 5 P. Vorteile: reference_type='diary_share' (sauber
  *       getrennt vom taeglichen Check-in), Punkte-Notification, Multiplier/
@@ -55,11 +74,18 @@ namespace Glulando\Controllers;
 use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\AiServiceHelper;
+use Glulando\Services\DiarySafetyHelper;
 use Glulando\Services\GamificationService;
 
 class DiaryController
 {
     private Database $db;
+
+    /** v2.0: Request-Cache fuer MySQL-CURDATE() (Timezone-Fix). */
+    private ?string $todayCache = null;
+
+    /** v2.0: Request-Cache fuer die Feier-Freigabe (spart Doppel-Queries). */
+    private ?bool $celebrateCache = null;
 
     public function __construct() { $this->db = Database::getInstance(); }
 
@@ -90,7 +116,7 @@ class DiaryController
             ], $last7),
             'labels'     => $this->nicheLabels($wid),
             'goal'       => $goal,
-            'milestones' => $this->milestones($streak, $goal),
+            'milestones' => $this->milestones($streak, $goal, $this->celebrationAllowed($uid, $wid, $goal)),
             'freeze'     => $this->freezeStatus($uid, $wid),
         ]);
     }
@@ -107,20 +133,43 @@ class DiaryController
         $target = isset($d['target_weight']) && $d['target_weight'] !== '' ? round((float)$d['target_weight'], 2) : null;
         if ($start !== null  && ($start <= 0  || $start > 500))  $start = null;
         if ($target !== null && ($target <= 0 || $target > 500)) $target = null;
+        // v2.0: Koerpergroesse (optional) — Basis fuer die BMI-Plausibilitaet.
+        $height = isset($d['height_cm']) && $d['height_cm'] !== '' ? (int)$d['height_cm'] : null;
+        if ($height !== null && ($height < 120 || $height > 250)) $height = null;
         $date = null;
         if (!empty($d['target_date']) && preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)$d['target_date'])) {
             $date = (string)$d['target_date'];
         }
         if (!$text && $target === null) { Response::error('Bitte Ziel-Text oder Zielgewicht angeben.', 422); return; }
 
+        // v2.0: Fehlt das Startgewicht, den letzten gemessenen Wert heranziehen,
+        // damit der Fallback-Check (ohne Groesse) ueberhaupt greifen kann.
+        $startForCheck = $start;
+        if ($startForCheck === null) {
+            $cur = $this->db->queryOne(
+                "SELECT weight FROM diary_entries WHERE user_id = ? AND webapp_id = ? AND weight IS NOT NULL
+                 ORDER BY entry_date DESC LIMIT 1",
+                [$uid, $wid]
+            );
+            if ($cur && $cur->weight !== null) $startForCheck = (float)$cur->weight;
+        }
+        $check = DiarySafetyHelper::targetCheck($startForCheck, $target, $height);
+
         $this->db->execute(
-            "INSERT INTO diary_goals (webapp_id, user_id, goal_text, start_weight, target_weight, target_date)
-             VALUES (?, ?, ?, ?, ?, ?)
+            "INSERT INTO diary_goals (webapp_id, user_id, goal_text, start_weight, target_weight, target_date, height_cm)
+             VALUES (?, ?, ?, ?, ?, ?, ?)
              ON DUPLICATE KEY UPDATE goal_text = VALUES(goal_text), start_weight = VALUES(start_weight),
-               target_weight = VALUES(target_weight), target_date = VALUES(target_date)",
-            [$wid, $uid, $text ? mb_substr($text, 0, 300) : null, $start, $target, $date]
+               target_weight = VALUES(target_weight), target_date = VALUES(target_date),
+               height_cm = COALESCE(VALUES(height_cm), height_cm)",
+            [$wid, $uid, $text ? mb_substr($text, 0, 300) : null, $start, $target, $date, $height]
         );
-        Response::success(['goal' => $this->goalWithProgress($uid, $wid)], 'Ziel gespeichert.');
+        $this->celebrateCache = null; // Ziel geaendert -> Freigabe neu bewerten
+
+        Response::success([
+            'goal'        => $this->goalWithProgress($uid, $wid),
+            'safe'        => $check['safe'],
+            'safety_note' => $check['reason'],
+        ], 'Ziel gespeichert.');
     }
 
     // ── CHECK-IN (Upsert pro Tag) ──
@@ -162,6 +211,9 @@ class DiaryController
             );
         }
 
+        // Frische Daten -> Feier-Freigabe neu bewerten
+        $this->celebrateCache = null;
+
         // v1.7: Vor der Streak-Berechnung ggf. einen Gnadentag gewaehren
         // (nur beim ersten Check-in des Tages, fail-silent).
         $freezeApplied = false;
@@ -169,7 +221,8 @@ class DiaryController
 
         $streak = $this->calcStreak($uid, $wid);
 
-        // Punkte nur beim ersten Check-in des Tages
+        // Punkte nur beim ersten Check-in des Tages. Der Check-in selbst wird
+        // immer belohnt (belohnt das Dranbleiben, nicht den Gewichtsverlust).
         if ($isNew) $this->awardPoints($uid, $wid, $streak, 10, 'Tagebuch Check-in');
 
         // v1.8: Einmalige Onboarding-Punkte fuer die ERSTE Tagebuch-Nutzung.
@@ -181,22 +234,25 @@ class DiaryController
             catch (\Throwable $e) { error_log('[Diary] diary_use award: ' . $e->getMessage()); }
         }
 
+        $goal = $this->goalWithProgress($uid, $wid);
+        $mayCelebrate = $this->celebrationAllowed($uid, $wid, $goal);
+
         // KI-Feedback (fail-silent, nur wenn Reflexion/NSV vorhanden)
         $feedback = null;
         if ($qGood || $qBad || $qWhy || $nsv) {
-            $feedback = $this->aiFeedback($wid, $weight, $mood, $energy, $hunger, $sleep, $qGood, $qBad, $qWhy, $nsv);
+            $feedback = $this->aiFeedback($wid, $uid, $weight, $mood, $energy, $hunger, $sleep, $qGood, $qBad, $qWhy, $nsv, $goal);
             if ($feedback) {
                 $this->db->execute("UPDATE diary_entries SET ai_feedback = ? WHERE id = ?", [$feedback, $entryId]);
             }
         }
 
-        $goal = $this->goalWithProgress($uid, $wid);
-
         // v1.6: Zielabschluss (idempotent). Nur wenn Gewicht das Ziel erreicht
         // und noch nicht als abgeschlossen markiert. Vergibt Bonus + Auto-Post.
+        // v2.0: Bei unsicherem Ziel/Tempo wird still abgeschlossen (keine
+        // Punkte, kein oeffentlicher Post, keine Feier im Frontend).
         $goalCompleted = false;
         if ($goal && $goal['progress_pct'] !== null && $goal['progress_pct'] >= 100 && empty($goal['completed'])) {
-            $goalCompleted = $this->maybeCompleteGoal($uid, $wid, $goal);
+            $goalCompleted = $this->maybeCompleteGoal($uid, $wid, $goal, $mayCelebrate);
             if ($goalCompleted) $goal['completed'] = true; // Response-State aktualisieren
         }
 
@@ -206,11 +262,11 @@ class DiaryController
         Response::success([
             'entry_id'       => $entryId,
             'streak'         => $streak,
-            'celebrate'      => $isNew && ($streak > 0 && $streak % 7 === 0),
+            'celebrate'      => $isNew && $mayCelebrate && ($streak > 0 && $streak % 7 === 0),
             'ai_feedback'    => $feedback,
             'has_photo'      => $photo !== null,
-            'milestone'      => $isNew ? $this->milestones($streak, $goal) : null,
-            'goal_completed' => $goalCompleted,
+            'milestone'      => $isNew ? $this->milestones($streak, $goal, $mayCelebrate) : null,
+            'goal_completed' => $goalCompleted && $mayCelebrate,
             'goal'           => $goal,
             'freeze'         => $freeze,
         ], $isNew ? 'Check-in gespeichert.' : 'Eintrag aktualisiert.');
@@ -278,11 +334,13 @@ class DiaryController
         if (!empty($e->q_good)) $parts[] = "\u{2705} " . mb_substr((string)$e->q_good, 0, 400);
         if (!empty($e->nsv))    $parts[] = "\u{1F3C6} Erfolg ohne Waage: " . mb_substr((string)$e->nsv, 0, 300);
 
-        // Ziel-Fortschritt (nur %, Gewichtszahlen bleiben privat)
+        // Ziel-Fortschritt (nur %, Gewichtszahlen bleiben privat).
+        // v2.0: Bei unsicherem Ziel/Tempo keinen Fortschritt oeffentlich feiern.
         $goal = $this->goalWithProgress($uid, $wid);
+        $mayCelebrate = $this->celebrationAllowed($uid, $wid, $goal);
         if ($goal) {
             $gLine = "\u{1F3AF} Mein Ziel: " . ($goal['goal_text'] ?: 'Zielgewicht erreichen');
-            if ($goal['progress_pct'] !== null) $gLine .= " \u{2014} " . $goal['progress_pct'] . "% geschafft!";
+            if ($goal['progress_pct'] !== null && $mayCelebrate) $gLine .= " \u{2014} " . $goal['progress_pct'] . "% geschafft!";
             $parts[] = $gLine;
         }
 
@@ -343,7 +401,7 @@ class DiaryController
 
         // v1.5: KI-Coach wuerdigt den geteilten Erfolg mit einem Kommentar.
         // Nur bei NEUEM Post (nicht im Update-Pfad) -> keine Doppel-Kommentare.
-        $this->aiCoachComment($wid, $postId, $e, $streak, $goal);
+        $this->aiCoachComment($wid, $postId, $e, $streak, $goal, $mayCelebrate);
 
         Response::success([
             'post_id'    => $postId,
@@ -356,7 +414,7 @@ class DiaryController
     {
         [$user, $webapp] = $this->auth();
         $uid = (int)$user->sub; $wid = (int)$webapp->id;
-        $weekStart = date('Y-m-d', strtotime('monday this week'));
+        $weekStart = $this->weekStart();
 
         $cached = $this->db->queryOne(
             "SELECT summary FROM diary_week_summaries WHERE user_id = ? AND webapp_id = ? AND week_start = ?",
@@ -395,10 +453,13 @@ class DiaryController
             $lines[] = "ZIEL des Users: " . ($goal['goal_text'] ?: 'Zielgewicht erreichen') .
                 ($goal['progress_pct'] !== null ? " (Fortschritt: " . $goal['progress_pct'] . "%)" : "");
         }
+        // v2.0: Auffaelligkeiten als Kontext, damit die KI nicht faelschlich lobt.
+        $note = DiarySafetyHelper::aiContextNote($goal['safe'] ?? true, $rows);
+        if ($note !== '') $lines[] = $note;
 
         $role = $this->nicheLabels($wid)['ai_role'];
-        $system = "Du bist " . $role . ". Erstelle aus den Tagebuch-Eintraegen der letzten 7 Tage einen kurzen Wochen-Rueckblick auf Deutsch (max. 140 Woerter): 1) Erkennbare Muster (Zusammenhaenge zwischen Schlaf, Stimmung, Hunger, Erfolgen — gerade Schlaf-Hunger-Zusammenhaenge sind wichtig), 2) Groesster Erfolg der Woche (auch Erfolge ohne Waage wuerdigen), 3) Ein konkreter Tipp fuer naechste Woche, bezogen auf das Ziel des Users falls vorhanden. Keine medizinischen Diagnosen, keine Kalorienvorgaben, motivierender Ton, direkte Anrede (Du).";
-        $result = AiServiceHelper::callRaw($wid, $system, implode("\n", $lines), 0.7, 650);
+        $system = "Du bist " . $role . ". Erstelle aus den Tagebuch-Eintraegen der letzten 7 Tage einen kurzen Wochen-Rueckblick auf Deutsch (max. 140 Woerter): 1) Erkennbare Muster (Zusammenhaenge zwischen Schlaf, Stimmung, Hunger, Erfolgen — gerade Schlaf-Hunger-Zusammenhaenge sind wichtig), 2) Groesster Erfolg der Woche (auch Erfolge ohne Waage wuerdigen), 3) Ein konkreter Tipp fuer naechste Woche, bezogen auf das Ziel des Users falls vorhanden. Motivierender Ton, direkte Anrede (Du).";
+        $result = AiServiceHelper::callRaw($wid, DiarySafetyHelper::withGuardrail($system), implode("\n", $lines), 0.7, 650);
         $summary = ($result['success'] && $result['content'] !== '') ? trim($result['content']) : null;
 
         if ($summary) {
@@ -425,10 +486,16 @@ class DiaryController
             $goal['goal_text'] ?: 'Zielgewicht erreicht',
             $goal['start_weight'] ?? '-', $goal['target_weight'] ?? '-'
         );
-        $system = "Du bist " . $role . ". Das Mitglied hat gerade sein Ziel erreicht. Schlage EIN motivierendes, gesundes Anschlussziel vor (Deutsch, max. 40 Woerter): entweder Gewicht halten/stabilisieren ODER ein neues, realistisches Etappenziel. Konkret und ermutigend, direkte Anrede (Du). Keine medizinischen Diagnosen, keine Kalorienvorgaben, kein Markdown.";
+        // v2.0: War das Ziel bereits unsicher, soll die KI aufs Halten/
+        // Stabilisieren lenken und kein weiteres Abnehmziel vorschlagen.
+        if (empty($goal['safe'])) {
+            $ctx .= "\nHINWEIS: Das bisherige Zielgewicht lag unter dem gesunden Bereich. "
+                . "Schlage ausschliesslich Stabilisieren, Kraftaufbau oder Wohlbefinden vor, kein weiteres Abnehmen.";
+        }
+        $system = "Du bist " . $role . ". Das Mitglied hat gerade sein Ziel erreicht. Schlage EIN motivierendes, gesundes Anschlussziel vor (Deutsch, max. 40 Woerter): entweder Gewicht halten/stabilisieren ODER ein neues, realistisches Etappenziel. Konkret und ermutigend, direkte Anrede (Du). Kein Markdown.";
         $suggestion = null;
         try {
-            $r = AiServiceHelper::callRaw($wid, $system, $ctx, 0.8, 200);
+            $r = AiServiceHelper::callRaw($wid, DiarySafetyHelper::withGuardrail($system), $ctx, 0.8, 200);
             if (($r['success'] ?? false) && trim($r['content'] ?? '') !== '') {
                 $suggestion = trim(str_replace(['**', '##'], '', $r['content']));
             }
@@ -462,13 +529,59 @@ class DiaryController
     // ── INTERN ──
 
     /**
+     * v2.0: Aktuelles Datum aus SICHT DER DATENBANK. PHP laeuft auf
+     * Europe/Berlin, MySQL auf UTC — date() und CURDATE() koennen sich um
+     * einen Tag unterscheiden. Alle Datums-Rechnungen muessen dieselbe Quelle
+     * nutzen wie die Inserts (CURDATE()). Fail-safe: faellt auf date() zurueck.
+     */
+    private function today(): string
+    {
+        if ($this->todayCache !== null) return $this->todayCache;
+        try {
+            $r = $this->db->queryOne("SELECT CURDATE() AS d");
+            $this->todayCache = ($r && !empty($r->d)) ? (string)$r->d : date('Y-m-d');
+        } catch (\Throwable $e) {
+            $this->todayCache = date('Y-m-d');
+        }
+        return $this->todayCache;
+    }
+
+    /** v2.0: Wochenstart (Montag) auf Basis des DB-Datums. */
+    private function weekStart(): string
+    {
+        return date('Y-m-d', strtotime('monday this week', strtotime($this->today())));
+    }
+
+    /**
+     * v2.0: Darf ein Erfolg gefeiert werden? Kombiniert Ziel-Plausibilitaet,
+     * Abnehm-Tempo und Restriktions-Muster der letzten 28 Tage. Ergebnis wird
+     * pro Request gecacht. Fail-safe: true (Feature faellt still aus).
+     */
+    private function celebrationAllowed(int $uid, int $wid, ?array $goal): bool
+    {
+        if ($this->celebrateCache !== null) return $this->celebrateCache;
+        try {
+            $rows = $this->db->query(
+                "SELECT entry_date, weight, hunger, energy FROM diary_entries
+                 WHERE user_id = ? AND webapp_id = ? AND entry_date >= DATE_SUB(CURDATE(), INTERVAL 28 DAY)
+                 ORDER BY entry_date ASC",
+                [$uid, $wid]
+            );
+            $this->celebrateCache = DiarySafetyHelper::mayCelebrate($goal['safe'] ?? true, $rows);
+        } catch (\Throwable $e) {
+            $this->celebrateCache = true;
+        }
+        return $this->celebrateCache;
+    }
+
+    /**
      * v1.7: Freeze-Status fuer die aktuelle Kalenderwoche (Mo-So). Liefert, ob
      * diese Woche noch ein Gnadentag verfuegbar ist. Fail-silent -> Default
      * available=true. 'applied' wird vom Aufrufer gesetzt.
      */
     private function freezeStatus(int $uid, int $wid): array
     {
-        $weekStart = date('Y-m-d', strtotime('monday this week'));
+        $weekStart = $this->weekStart();
         $used = false;
         try {
             $row = $this->db->queryOne(
@@ -490,13 +603,15 @@ class DiaryController
      * verbraucht ist. Der Freeze wird auf das Datum GESTERN gesetzt und traegt
      * die Kalenderwoche von HEUTE (Limit "1 pro Woche"). Idempotent ueber den
      * UNIQUE-Key (user, webapp, freeze_date). Rueckgabe true = neu gewaehrt.
+     * v2.0: Datumsbasis ist jetzt das DB-Datum (Timezone-Fix).
      */
     private function applyStreakFreeze(int $uid, int $wid): bool
     {
         try {
-            $yesterday   = date('Y-m-d', strtotime('-1 day'));
-            $dayBefore   = date('Y-m-d', strtotime('-2 day'));
-            $weekStart   = date('Y-m-d', strtotime('monday this week'));
+            $todayTs     = strtotime($this->today());
+            $yesterday   = date('Y-m-d', strtotime('-1 day', $todayTs));
+            $dayBefore   = date('Y-m-d', strtotime('-2 day', $todayTs));
+            $weekStart   = $this->weekStart();
 
             // Nur wenn gestern KEIN Eintrag, vorgestern aber schon -> echte 1-Tages-Luecke
             $yEntry = $this->db->queryOne(
@@ -553,7 +668,7 @@ class DiaryController
                 $e->mood ?? '-', $e->energy ?? '-', $e->sleep ?? '-',
                 $e->q_good ?? '-', $e->nsv ?? '-', $e->q_why ?? '-'
             );
-            $r = AiServiceHelper::callRaw($wid, $system, $ctx, 0.8, 160);
+            $r = AiServiceHelper::callRaw($wid, DiarySafetyHelper::withGuardrail($system), $ctx, 0.8, 160);
             if (!($r['success'] ?? false) || trim($r['content'] ?? '') === '') return null;
             $line = trim($r['content']);
             $line = str_replace(['**', '##', '"'], '', $line);
@@ -566,8 +681,9 @@ class DiaryController
      * SpaceAutoReplyService v3.6: user_id = Admin, is_ai_reply = 1,
      * display_name_override = "KI-Assistent von {Vorname}", fake_member_id NULL
      * -> Coach-Badge + KI-Badge. Fail-silent, blockiert das Teilen nie.
+     * v2.0: $mayCelebrate steuert, ob der Fortschritt gewuerdigt werden darf.
      */
-    private function aiCoachComment(int $wid, int $postId, object $e, int $streak, ?array $goal): void
+    private function aiCoachComment(int $wid, int $postId, object $e, int $streak, ?array $goal, bool $mayCelebrate = true): void
     {
         try {
             $admin = $this->db->queryOne(
@@ -579,15 +695,20 @@ class DiaryController
             if (!$admin) return;
 
             $role = $this->nicheLabels($wid)['ai_role'];
-            $system = "Du bist " . $role . " und kommentierst einen gerade geteilten Tagebuch-Erfolg eines Community-Mitglieds. Antworte auf Deutsch in max. 45 Woertern: wuerdige den Erfolg persoenlich, greife EIN konkretes Detail auf und gib EINEN kleinen Impuls fuer morgen. Direkte Anrede (Du). Keine medizinischen Diagnosen, keine Kalorienvorgaben, kein Markdown, max 1 Emoji.";
+            $system = "Du bist " . $role . " und kommentierst einen gerade geteilten Tagebuch-Erfolg eines Community-Mitglieds. Antworte auf Deutsch in max. 45 Woertern: wuerdige den Erfolg persoenlich, greife EIN konkretes Detail auf und gib EINEN kleinen Impuls fuer morgen. Direkte Anrede (Du). Kein Markdown, max 1 Emoji.";
             $ctx = sprintf(
                 "Stimmung: %s/5 | Energie: %s/5 | Schlaf: %s/5 | %d Tage Streak\nWas lief gut: %s\nErfolg ohne Waage: %s\nZiel: %s%s",
                 $e->mood ?? '-', $e->energy ?? '-', $e->sleep ?? '-', $streak,
                 $e->q_good ?? '-', $e->nsv ?? '-',
                 $goal['goal_text'] ?? '-',
-                ($goal && $goal['progress_pct'] !== null) ? (' (' . $goal['progress_pct'] . '%)') : ''
+                ($goal && $goal['progress_pct'] !== null && $mayCelebrate) ? (' (' . $goal['progress_pct'] . '%)') : ''
             );
-            $r = AiServiceHelper::callRaw($wid, $system, $ctx, 0.7, 200);
+            if (!$mayCelebrate) {
+                $ctx .= "\nHINWEIS: Lobe hier keinen Gewichtsverlust und keinen Zielfortschritt. "
+                    . "Wuerdige stattdessen das Dranbleiben, frage fuersorglich nach dem Befinden "
+                    . "und betone ausreichendes Essen und Erholung.";
+            }
+            $r = AiServiceHelper::callRaw($wid, DiarySafetyHelper::withGuardrail($system), $ctx, 0.7, 200);
             if (!($r['success'] ?? false) || trim($r['content'] ?? '') === '') return;
             $reply = trim(str_replace(['**', '##'], '', $r['content']));
             if ($reply === '') return;
@@ -613,8 +734,11 @@ class DiaryController
      * v1.4: Meilenstein-Erkennung fuer Feier-Animation. Liefert das aktuell
      * erreichte, hoechste Streak-/Fortschritts-Level (oder null). Frontend
      * feiert nur, wenn der Wert sich seit dem letzten Mal geaendert hat.
+     * v2.0: Ziel-Meilensteine entfallen, wenn die Feier nicht freigegeben ist
+     * (unsicheres Zielgewicht, zu schnelles Tempo, Restriktions-Muster).
+     * Streak-Meilensteine bleiben — sie belohnen Dranbleiben, nicht Abnehmen.
      */
-    private function milestones(int $streak, ?array $goal): ?array
+    private function milestones(int $streak, ?array $goal, bool $mayCelebrate = true): ?array
     {
         $out = null;
         // Streak-Meilensteine (exakt an der Schwelle feiern)
@@ -626,8 +750,8 @@ class DiaryController
                 break;
             }
         }
-        // Ziel-Fortschritts-Stufen
-        if (!$out && $goal && $goal['progress_pct'] !== null) {
+        // Ziel-Fortschritts-Stufen (nur bei freigegebener Feier)
+        if (!$out && $mayCelebrate && $goal && $goal['progress_pct'] !== null) {
             $pct = (int)$goal['progress_pct'];
             $pctLevels = [100 => "Ziel erreicht! Du hast es geschafft! \u{1F389}",
                           75  => "75% geschafft \u{2014} der Endspurt l\u{00E4}uft! \u{1F680}",
@@ -646,12 +770,13 @@ class DiaryController
     /**
      * v1.2: Ziel + Fortschritt. progress_pct = (start - aktuell) / (start - ziel),
      * geklemmt 0-100. Richtung egal (abnehmen ODER zunehmen).
+     * v2.0: + height_cm, 'safe' und 'safety_note' aus DiarySafetyHelper.
      */
     private function goalWithProgress(int $uid, int $wid): ?array
     {
         try {
             $g = $this->db->queryOne(
-                "SELECT goal_text, start_weight, target_weight, target_date, completed_at FROM diary_goals WHERE user_id = ? AND webapp_id = ?",
+                "SELECT goal_text, start_weight, target_weight, target_date, height_cm, completed_at FROM diary_goals WHERE user_id = ? AND webapp_id = ?",
                 [$uid, $wid]
             );
         } catch (\Throwable $e) { return null; }
@@ -660,6 +785,7 @@ class DiaryController
         $pct = null;
         $start  = $g->start_weight  !== null ? (float)$g->start_weight  : null;
         $target = $g->target_weight !== null ? (float)$g->target_weight : null;
+        $height = isset($g->height_cm) && $g->height_cm !== null ? (int)$g->height_cm : null;
         if ($start !== null && $target !== null && abs($start - $target) > 0.01) {
             $cur = $this->db->queryOne(
                 "SELECT weight FROM diary_entries WHERE user_id = ? AND webapp_id = ? AND weight IS NOT NULL ORDER BY entry_date DESC LIMIT 1",
@@ -670,13 +796,17 @@ class DiaryController
                 $pct = max(0, min(100, $pct));
             }
         }
+        $check = DiarySafetyHelper::targetCheck($start, $target, $height);
         return [
             'goal_text'     => $g->goal_text,
             'start_weight'  => $start,
             'target_weight' => $target,
             'target_date'   => $g->target_date,
+            'height_cm'     => $height,
             'progress_pct'  => $pct,
             'completed'     => !empty($g->completed_at),
+            'safe'          => $check['safe'],
+            'safety_note'   => $check['reason'],
         ];
     }
 
@@ -685,8 +815,11 @@ class DiaryController
      * wenn noch NULL -> verhindert Doppel-Ausloesung bei parallelen Requests),
      * vergibt Bonus-Punkte und postet eine Gratulation im Wins-Space (KI-Text,
      * fail-silent). Rueckgabe true = jetzt erstmals abgeschlossen.
+     * v2.0: Ist die Feier nicht freigegeben, wird das Ziel STILL abgeschlossen —
+     * keine Bonus-Punkte, kein oeffentlicher Post. Das Ziel selbst bleibt
+     * erhalten, nur die Belohnung entfaellt.
      */
-    private function maybeCompleteGoal(int $uid, int $wid, array $goal): bool
+    private function maybeCompleteGoal(int $uid, int $wid, array $goal, bool $mayCelebrate = true): bool
     {
         // Atomarer Guard: nur das erste UPDATE gewinnt (affectedRows == 1)
         try {
@@ -697,6 +830,9 @@ class DiaryController
             );
         } catch (\Throwable $e) { return false; }
         if (!$affected) return false; // war schon abgeschlossen
+
+        // v2.0: Ohne Freigabe still abschliessen (keine Belohnung, kein Post).
+        if (!$mayCelebrate) return true;
 
         // 1) Bonus-Punkte
         try {
@@ -728,7 +864,7 @@ class DiaryController
         $system = "Formuliere einen kurzen, freudigen Community-Beitrag (Deutsch, max. 45 Woerter) in ICH-Perspektive eines Mitglieds, das gerade sein Ziel erreicht hat. Beginne mit einem Feier-Emoji. Warm, stolz, echt, kein Marketing, kein Markdown. Nur der Text, keine Anfuehrungszeichen.";
         $content = null;
         try {
-            $r = AiServiceHelper::callRaw($wid, $system, "Erreichtes Ziel: " . $goalText, 0.85, 200);
+            $r = AiServiceHelper::callRaw($wid, DiarySafetyHelper::withGuardrail($system), "Erreichtes Ziel: " . $goalText, 0.85, 200);
             if (($r['success'] ?? false) && trim($r['content'] ?? '') !== '') {
                 $content = trim(str_replace(['**', '##', '"'], '', $r['content']));
             }
@@ -757,7 +893,7 @@ class DiaryController
                 'mood' => null, 'energy' => null, 'sleep' => null,
                 'q_good' => 'Ziel erreicht: ' . $goalText, 'nsv' => null,
             ];
-            $this->aiCoachComment($wid, (int)$postId, $pseudo, 0, $goal);
+            $this->aiCoachComment($wid, (int)$postId, $pseudo, 0, $goal, true);
         }
     }
 
@@ -797,6 +933,8 @@ class DiaryController
      * "vorhanden", wenn ein Eintrag ODER ein Gnadentag (diary_streak_freezes)
      * fuer dieses Datum existiert. Dadurch bricht die Serie bei einem durch
      * Freeze gedeckten Luecken-Tag nicht ab.
+     * v2.0: Datumsbasis ist das DB-Datum (Timezone-Fix), Rueckwaerts-Schritte
+     * ueber strtotime('-1 day') statt -86400 (DST-sicher).
      */
     private function calcStreak(int $uid, int $wid): int
     {
@@ -823,12 +961,13 @@ class DiaryController
         foreach ($freezes as $d => $_) $days[$d] = true;
 
         // Startpunkt: heute oder gestern muss gedeckt sein, sonst Streak 0
-        $todayTs = strtotime(date('Y-m-d'));
+        $todayTs   = strtotime($this->today());
+        $yesterday = date('Y-m-d', strtotime('-1 day', $todayTs));
         $cursor = null;
         if (isset($days[date('Y-m-d', $todayTs)])) {
             $cursor = $todayTs;
-        } elseif (isset($days[date('Y-m-d', $todayTs - 86400)])) {
-            $cursor = $todayTs - 86400;
+        } elseif (isset($days[$yesterday])) {
+            $cursor = strtotime('-1 day', $todayTs);
         } else {
             return 0;
         }
@@ -837,7 +976,7 @@ class DiaryController
         $streak = 0;
         while (isset($days[date('Y-m-d', $cursor)])) {
             $streak++;
-            $cursor -= 86400;
+            $cursor = strtotime('-1 day', $cursor);
         }
         return $streak;
     }
@@ -855,16 +994,30 @@ class DiaryController
         } catch (\Throwable $e) { /* Gamification optional */ }
     }
 
-    private function aiFeedback(int $wid, ?float $weight, ?int $mood, ?int $energy, ?int $hunger, ?int $sleep, ?string $g, ?string $b, ?string $w, ?string $nsv): ?string
+    /**
+     * v2.0: KI-Feedback mit Guardrail + Kontexthinweis bei Auffaelligkeiten.
+     */
+    private function aiFeedback(int $wid, int $uid, ?float $weight, ?int $mood, ?int $energy, ?int $hunger, ?int $sleep, ?string $g, ?string $b, ?string $w, ?string $nsv, ?array $goal = null): ?string
     {
         try {
             $role = $this->nicheLabels($wid)['ai_role'];
-            $system = "Du bist " . $role . ". Antworte auf den heutigen Tagebuch-Eintrag in max. 60 Woertern auf Deutsch: Wuerdige die Reflexion, greife EIN konkretes Detail auf (gerne einen Schlaf-Hunger- oder Stress-Zusammenhang, oder einen Erfolg ohne Waage), gib EINEN kleinen Impuls fuer morgen. Keine medizinischen Diagnosen, keine Kalorienvorgaben, direkte Anrede (Du).";
+            $system = "Du bist " . $role . ". Antworte auf den heutigen Tagebuch-Eintrag in max. 60 Woertern auf Deutsch: Wuerdige die Reflexion, greife EIN konkretes Detail auf (gerne einen Schlaf-Hunger- oder Stress-Zusammenhang, oder einen Erfolg ohne Waage), gib EINEN kleinen Impuls fuer morgen. Direkte Anrede (Du).";
             $userMsg = sprintf(
                 "Messwert: %s | Stimmung: %s/5 | Energie: %s/5 | Hunger: %s/5 | Schlaf: %s/5\nWas lief gut: %s\nWas war schwer: %s\nWarum: %s\nErfolg ohne Waage: %s",
                 $weight ?? '-', $mood ?? '-', $energy ?? '-', $hunger ?? '-', $sleep ?? '-', $g ?? '-', $b ?? '-', $w ?? '-', $nsv ?? '-'
             );
-            $result = AiServiceHelper::callRaw($wid, $system, $userMsg, 0.7, 300);
+            // Auffaelligkeiten der letzten 28 Tage als Kontext ergaenzen
+            try {
+                $recent = $this->db->query(
+                    "SELECT entry_date, weight, hunger, energy FROM diary_entries
+                     WHERE user_id = ? AND webapp_id = ? AND entry_date >= DATE_SUB(CURDATE(), INTERVAL 28 DAY)
+                     ORDER BY entry_date ASC",
+                    [$uid, $wid]
+                );
+                $userMsg .= DiarySafetyHelper::aiContextNote($goal['safe'] ?? true, $recent);
+            } catch (\Throwable $ex) { /* Kontext optional */ }
+
+            $result = AiServiceHelper::callRaw($wid, DiarySafetyHelper::withGuardrail($system), $userMsg, 0.7, 300);
             return ($result['success'] && $result['content'] !== '') ? trim($result['content']) : null;
         } catch (\Throwable $e) { return null; }
     }
