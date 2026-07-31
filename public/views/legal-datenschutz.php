@@ -1,5 +1,7 @@
 <?php
 // legal-datenschutz.php — DSGVO-konforme Datenschutzerklaerung fuer Glulando Lite
+// v2.4.1 (2026-07-31): Sprachkorrektur im Abschnitt Gesundheitsdaten
+//   ("findet vertraglich ausgeschlossen nicht statt" -> "ist vertraglich ausgeschlossen")
 // v2.4 (2026-07-31): + Abschnitt "Erfolgs-Tagebuch und Ernaehrungs-Journal
 //   (Gesundheitsdaten)" — besondere Kategorien nach Art.9 DSGVO, Rechtsgrundlage
 //   ausschliesslich ausdrueckliche Einwilligung (Art.6 I a i.V.m. Art.9 II a),
@@ -99,7 +101,7 @@ footer a{margin:0 4px}
   </ul>
   <p><strong>Rechtsgrundlage:</strong> Die Verarbeitung erfolgt ausschlie&szlig;lich auf Grundlage deiner ausdr&uuml;cklichen Einwilligung nach Art. 6 Abs. 1 lit. a i.&nbsp;V.&nbsp;m. Art. 9 Abs. 2 lit. a DSGVO. Die Nutzung ist vollst&auml;ndig freiwillig. Ohne Einwilligung entstehen dir keine Nachteile &mdash; die Community ist ohne diese Funktionen uneingeschr&auml;nkt nutzbar.</p>
   <p><strong>Zweck:</strong> Selbstreflexion, Darstellung des eigenen Verlaufs sowie eine KI-gest&uuml;tzte Auswertung, die Zusammenh&auml;nge zwischen Ern&auml;hrung, Schlaf, Energie und Stimmung sichtbar macht.</p>
-  <p><strong>KI-gest&uuml;tzte Auswertung:</strong> F&uuml;r die Auswertung werden die Eintr&auml;ge an den eingesetzten KI-Anbieter &uuml;bermittelt (siehe Abschnitt &bdquo;Drittanbieter &amp; Auftragsverarbeitung&ldquo;). Die &Uuml;bermittlung dient ausschlie&szlig;lich der Erstellung der Auswertung; ein Training der Modelle mit diesen Daten findet vertraglich ausgeschlossen nicht statt. KI-generierte Inhalte sind mit &bdquo;&#129302; KI&ldquo; gekennzeichnet.</p>
+  <p><strong>KI-gest&uuml;tzte Auswertung:</strong> F&uuml;r die Auswertung werden die Eintr&auml;ge an den eingesetzten KI-Anbieter &uuml;bermittelt (siehe Abschnitt &bdquo;Drittanbieter &amp; Auftragsverarbeitung&ldquo;). Die &Uuml;bermittlung dient ausschlie&szlig;lich der Erstellung der Auswertung; ein Training der Modelle mit diesen Daten ist vertraglich ausgeschlossen. KI-generierte Inhalte sind mit &bdquo;&#129302; KI&ldquo; gekennzeichnet.</p>
   <p><strong>Keine medizinische Beratung:</strong> Die Auswertung ersetzt keine &auml;rztliche, psychologische oder ern&auml;hrungstherapeutische Beratung, stellt keine Diagnose und trifft keine automatisierte Entscheidung im Einzelfall mit rechtlicher Wirkung im Sinne von Art. 22 DSGVO.</p>
   <p><strong>Sichtbarkeit:</strong> Deine Eintr&auml;ge sind privat und f&uuml;r andere Mitglieder nicht einsehbar. Eine Ver&ouml;ffentlichung in der Community erfolgt nur, wenn du einen Eintrag aktiv teilst; Gewichtsangaben werden dabei nicht ver&ouml;ffentlicht.</p>
   <p><strong>Speicherdauer, Widerruf und L&ouml;schung:</strong> Die Daten werden gespeichert, bis du sie selbst l&ouml;schst, deine Einwilligung widerrufst oder dein Konto gel&ouml;scht wird. Der Widerruf ist jederzeit mit Wirkung f&uuml;r die Zukunft in der Anwendung m&ouml;glich. Mit dem Widerruf der Einwilligung in das Ern&auml;hrungs-Journal werden die betreffenden Daten unmittelbar gel&ouml;scht; das &uuml;brige Erfolgs-Tagebuch bleibt davon unber&uuml;hrt und kann separat gel&ouml;scht werden. Die Rechtm&auml;&szlig;igkeit der bis zum Widerruf erfolgten Verarbeitung bleibt unber&uuml;hrt.</p>
