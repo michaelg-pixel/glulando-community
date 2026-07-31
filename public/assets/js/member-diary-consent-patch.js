@@ -1,5 +1,5 @@
 /**
- * member-diary-consent-patch.js v1.3 (31.07.2026)
+ * member-diary-consent-patch.js v1.4 (31.07.2026)
  * Ausdrueckliche Einwilligung (Art. 9 Abs. 2 lit. a DSGVO) fuer das
  * Erfolgs-Tagebuch. Gewicht, Hunger, Schlaf, Stimmung und Fortschrittsfotos
  * sind Gesundheitsdaten — eine allgemeine AGB-Zustimmung reicht dafuer nicht.
@@ -10,9 +10,10 @@
  *  3) sperrt den Check-in-Button, solange nicht eingewilligt wurde,
  *  4) faengt 403 CONSENT_REQUIRED aus dem Backend ab und oeffnet das Sheet.
  *
- * v1.3: Kein Wegklicken mehr — Backdrop-Tap und ESC schliessen nicht.
- *       Einziger Weg: "Einverstanden" oder "Abbrechen" (verlaesst die
- *       Tagebuch-Ansicht via history.back(), Fallback /dashboard).
+ * v1.4: "Abbrechen und Tagebuch verlassen" komplett entfernt (history.back()
+ *       fuehrte zum Logout). Einziger Button: "Einverstanden". Verlassen geht
+ *       ueber den Browser-Zurueck-Button.
+ * v1.3: Backdrop-Tap und ESC schliessen nicht mehr.
  * v1.2: defekten "Zurueck zum Feed"-Link entfernt.
  * v1.1: "Nicht jetzt" entfernt.
  *
@@ -40,20 +41,11 @@
       '.gl-dyc-btn{display:block;width:100%;min-height:48px;border:0;border-radius:12px;background:#00a884;color:#fff;' +
         'font-weight:800;font-size:15.5px;cursor:pointer;font-family:inherit;margin-top:12px}' +
       '.gl-dyc-btn:disabled{opacity:.55}' +
-      '.gl-dyc-cancel{display:block;width:100%;background:none;border:0;color:#94a3b8;font-size:12.5px;font-weight:600;' +
-        'font-family:inherit;cursor:pointer;padding:12px 0 2px;text-decoration:underline}' +
       '.gl-dyc-lock{background:#fffbeb;border:1px solid #fde68a;border-radius:12px;padding:11px 13px;margin-top:10px;' +
         'font-size:12.5px;line-height:1.5;color:#92400e}' +
       '.gl-dyc-lock button{background:none;border:0;color:#00a884;font-weight:800;cursor:pointer;font-family:inherit;padding:0;font-size:12.5px}' +
       '@media(min-width:560px){.gl-dyc-ov{align-items:center}.gl-dyc-sheet{border-radius:20px}}';
     document.head.appendChild(s);
-  }
-
-  function leaveDiary() {
-    try {
-      if (window.history && window.history.length > 1) { window.history.back(); return; }
-    } catch (e) { /* noop */ }
-    window.location.href = '/dashboard';
   }
 
   function openSheet() {
@@ -83,7 +75,6 @@
         '<p style="font-size:11.5px;color:#94a3b8">Details in der ' +
           '<a href="/legal/datenschutz" target="_blank" rel="noopener" style="color:#00a884">Datenschutzerkl\u00e4rung</a>.</p>' +
         '<button class="gl-dyc-btn" id="gl-dyc-ok">Einverstanden \u2014 Tagebuch starten</button>' +
-        '<button class="gl-dyc-cancel" id="gl-dyc-cancel">Abbrechen und Tagebuch verlassen</button>' +
       '</div>';
     document.body.appendChild(ov);
 
@@ -96,11 +87,6 @@
     ov.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); }
     });
-
-    document.getElementById('gl-dyc-cancel').onclick = function () {
-      close();
-      leaveDiary();
-    };
 
     document.getElementById('gl-dyc-ok').onclick = async function () {
       var b = this; b.disabled = true; b.textContent = 'Speichert \u2026';
@@ -171,11 +157,15 @@
       if (typeof State === 'undefined' || !State.user) return;
       if (typeof API === 'undefined' || !API.get) return;
       patchApi();
-      if (!document.getElementById('gl-dy-body')) return;
+      if (!document.getElementById('gl-dy-body')) {
+        var stale = document.getElementById('gl-dyc-ov');
+        if (stale) { stale.remove(); S.open = false; }
+        return;
+      }
       if (!S.loaded) { S.loaded = true; loadStatus(); return; }
       if (S.consent === false) { lock(); openSheet(); }
     }, 800);
-    console.log('[member-diary-consent v1.3] active');
+    console.log('[member-diary-consent v1.4] active');
   }
 
   if (document.readyState === 'loading') {
