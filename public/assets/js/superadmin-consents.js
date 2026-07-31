@@ -1,16 +1,21 @@
 /**
- * superadmin-consents.js v1.0 (31.07.2026)
+ * superadmin-consents.js v1.1 (31.07.2026)
  * SuperAdmin-Ansicht "Einwilligungen" — Nachweis nach Art. 7 Abs. 1 DSGVO.
+ *
+ * v1.1: + Typ "Kurs-Aufklaerung" (course_disclaimer). Bei diesem Typ wird
+ *       zusaetzlich der Bezug (Kurstitel zum Zeitpunkt der Bestaetigung,
+ *       ref_label) angezeigt und ist mitdurchsuchbar.
+ * v1.0: Erstfassung.
  *
  * Enthaelt Seite UND Sidebar-Link in einer Datei (spart einen scripts.json-
  * Eintrag; Muster wie superadmin-sidebar-*-patch.js).
  *
- * Zeigt je Einwilligungstyp den aktuellen Stand (letzter Eintrag pro Nutzer
- * gewinnt) sowie das vollstaendige Protokoll mit Zeitpunkt, Textversion,
- * Aktion und IP. Read-only — das Protokoll ist der Nachweis und darf aus der
- * UI heraus nicht veraenderbar sein.
+ * Zeigt je Typ den aktuellen Stand (letzter Eintrag pro Nutzer, bei Kursen
+ * pro Nutzer und Kurs) sowie das vollstaendige Protokoll mit Zeitpunkt,
+ * Textversion, Aktion und IP. Read-only — das Protokoll ist der Nachweis und
+ * darf aus der UI heraus nicht veraenderbar sein.
  *
- * Backend: SuperAdminConsentController v1.0.
+ * Backend: SuperAdminConsentController v1.1.
  */
 (function () {
   'use strict';
@@ -21,10 +26,11 @@
   var ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>';
 
   var TYPE_LABEL = {
-    health_diary:     'Erfolgs-Tagebuch',
-    health_nutrition: 'Ern\u00e4hrungs-Journal',
-    ai_disclosure:    'KI-Hinweis',
-    ai_profiling:     'KI-Profiling'
+    health_diary:      'Erfolgs-Tagebuch',
+    health_nutrition:  'Ern\u00e4hrungs-Journal',
+    course_disclaimer: 'Kurs-Aufkl\u00e4rung',
+    ai_disclosure:     'KI-Hinweis',
+    ai_profiling:      'KI-Profiling'
   };
 
   var S = { items: [], offset: 0, limit: 50, type: '', action: '', q: '', done: false, busy: false };
@@ -70,6 +76,7 @@
       '.gl-sac-ok{background:#f0fdf6;color:#15803d;border:1px solid #bbf7d0}' +
       '.gl-sac-no{background:#fef2f2;color:#b91c1c;border:1px solid #fecaca}' +
       '.gl-sac-meta{font-size:11.5px;color:#64748b;margin-top:7px;line-height:1.6}' +
+      '.gl-sac-ref{font-size:11.5px;font-weight:700;color:#0f172a;margin-top:5px;word-break:break-word}' +
       '.gl-sac-empty{text-align:center;color:#94a3b8;font-size:13px;padding:26px 10px}' +
       '@media(max-width:520px){.gl-sac{padding:12px}.gl-sac-in{min-width:100%}}';
     document.head.appendChild(s);
@@ -95,6 +102,7 @@
           '<div class="gl-sac-mail">' + esc(it.email || '') + '</div></div>' +
         '<span class="gl-sac-pill ' + (ok ? 'gl-sac-ok">erteilt' : 'gl-sac-no">widerrufen') + '</span>' +
       '</div>' +
+      (it.ref_label ? '<div class="gl-sac-ref">\uD83D\uDCDA ' + esc(it.ref_label) + '</div>' : '') +
       '<div class="gl-sac-meta">' +
         esc(TYPE_LABEL[it.type] || it.type) + ' \u00b7 Version ' + esc(it.version || '?') + '<br>' +
         esc(dt(it.created_at)) +
@@ -164,14 +172,14 @@
       '<div class="gl-sac">' +
         '<h1 class="page-title">\uD83D\uDD10 Einwilligungen</h1>' +
         '<p class="gl-sac-lead">Nachweis nach Art. 7 Abs. 1 DSGVO. Die gro\u00dfe Zahl ist der ' +
-          '<b>aktuelle Stand</b> (letzter Eintrag pro Mitglied). Das Protokoll darunter ist ' +
-          'vollst\u00e4ndig und nicht editierbar.</p>' +
+          '<b>aktuelle Stand</b> (letzter Eintrag pro Mitglied, bei Kursen pro Mitglied und Kurs). ' +
+          'Das Protokoll darunter ist vollst\u00e4ndig und nicht editierbar.</p>' +
         '<div id="gl-sac-stats"></div>' +
         '<div class="gl-sac-bar">' +
           '<select class="gl-sac-in" id="gl-sac-type"><option value="">Alle Typen</option>' + opts + '</select>' +
           '<select class="gl-sac-in" id="gl-sac-action"><option value="">Erteilt + widerrufen</option>' +
             '<option value="accepted">Nur erteilt</option><option value="revoked">Nur widerrufen</option></select>' +
-          '<input class="gl-sac-in" id="gl-sac-q" placeholder="Name oder E-Mail \u2026">' +
+          '<input class="gl-sac-in" id="gl-sac-q" placeholder="Name, E-Mail oder Kurs \u2026">' +
           '<button class="gl-sac-btn" id="gl-sac-go">Filtern</button>' +
           '<button class="gl-sac-btn sec" id="gl-sac-csv">CSV</button>' +
         '</div>' +
@@ -229,7 +237,7 @@
     new MutationObserver(function () { injectLink(); })
       .observe(app, { childList: true, subtree: true });
     injectLink();
-    console.log('[superadmin-consents v1.0] active');
+    console.log('[superadmin-consents v1.1] active');
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
   else start();
