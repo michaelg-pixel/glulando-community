@@ -1,5 +1,5 @@
 /**
- * member-course-disclaimer-patch.js v1.0 (31.07.2026)
+ * member-course-disclaimer-patch.js v1.1 (31.07.2026)
  *
  * Aufklaerung + dokumentierte Kenntnisnahme vor dem Start eines Kurses.
  * Greift genau einmal pro Kurs und Textversion (Backend entscheidet), nicht
@@ -12,6 +12,11 @@
  *   2) ohne Bestaetigung blockierendes Sheet (kein Klick daneben zum Schliessen),
  *   3) laufende Videos werden pausiert, solange das Sheet offen ist,
  *   4) nach Bestaetigung dauerhafter Kurz-Hinweis ueber dem Kursinhalt.
+ *
+ * v1.1: Zweiter Button "Zurueck zur Uebersicht" entfernt (analog
+ *       member-diary-consent-patch v1.4). Der Router-Sprung auf /courses war
+ *       unzuverlaessig; Verlassen geht ueber den Browser-Zurueck-Button.
+ *       Einziger Button: "Verstanden — Kurs starten".
  *
  * Der Nachweis entsteht serverseitig (consent_log). Dieser Patch ist die
  * Benutzerfuehrung dazu, kein Schutzmechanismus.
@@ -53,8 +58,6 @@
       '.gl-cdc-btn{display:block;width:100%;min-height:48px;border:0;border-radius:12px;background:#00a884;' +
         'color:#fff;font-weight:800;font-size:15.5px;cursor:pointer;font-family:inherit;margin-top:12px}' +
       '.gl-cdc-btn:disabled{opacity:.55}' +
-      '.gl-cdc-ghost{background:transparent;color:#475569;border:1px solid #e2e8f0;font-weight:600;' +
-        'min-height:44px;font-size:13.5px;margin-top:8px}' +
       '.gl-cdc-note{display:flex;gap:8px;align-items:flex-start;background:#f8fafc;border:1px solid #e2e8f0;' +
         'border-radius:12px;padding:9px 12px;margin:10px 12px 0;font-size:11.5px;line-height:1.5;color:#64748b}' +
       '@media(min-width:560px){.gl-cdc-ov{align-items:center}.gl-cdc-sheet{border-radius:20px}}';
@@ -106,13 +109,6 @@
     if (n) n.remove();
   }
 
-  function leave() {
-    try {
-      if (typeof Router !== 'undefined' && Router.navigate) Router.navigate('/courses');
-      else location.href = '/courses';
-    } catch (e) { location.href = '/courses'; }
-  }
-
   function openSheet(d, slug) {
     if (S.open || document.getElementById('gl-cdc-ov')) return;
     css();
@@ -128,13 +124,8 @@
         '<h3>' + esc(d.title || 'Kurz vorab') + '</h3>' +
         bodyHtml(d.body) +
         '<button class="gl-cdc-btn" id="gl-cdc-ok">Verstanden \u2014 Kurs starten</button>' +
-        '<button class="gl-cdc-btn gl-cdc-ghost" id="gl-cdc-no">Zur\u00fcck zur \u00dcbersicht</button>' +
       '</div>';
     document.body.appendChild(ov);
-
-    document.getElementById('gl-cdc-no').onclick = function () {
-      ov.remove(); S.open = false; leave();
-    };
 
     document.getElementById('gl-cdc-ok').onclick = async function () {
       var b = this;
@@ -201,7 +192,7 @@
 
   function boot() {
     setInterval(tick, 800);
-    console.log('[member-course-disclaimer v1.0] active');
+    console.log('[member-course-disclaimer v1.1] active');
   }
 
   if (document.readyState === 'loading') {
