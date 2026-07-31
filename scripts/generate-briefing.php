@@ -12,6 +12,16 @@
  *   - midday:   IMMER Push (Tagesueberblick zur Mittagszeit ist wichtig, auch wenn Admin arbeitet)
  *   - evening:  IMMER Push (Tages-Zusammenfassung, auch wenn Admin gerade aktiv)
  *
+ * v1.4 (2026-07-31): PUSH-FALLBACK + Selbstheilung. Ursache eines stillen
+ *   Totalausfalls: PushService::sendToUser() sucht Abos strikt nach
+ *   (user_id, webapp_id). Registriert der Admin sein Abo unter einer anderen
+ *   (z.B. spaeter geloeschten) webapp_id, findet der Versand 0 Abos, das
+ *   hasSub-Zaehlwerk (ebenfalls webapp-gescoped) meldet 0 -> push_sent=1
+ *   ("nichts zuzustellen") -> nie ein Push, nie ein Retry, kein Fehler im Log.
+ *   Neu: (a) Bei 0 gesendeten wird auf Abos des Admins auf ANDEREN WebApps
+ *   zurueckgefallen; klappt der Versand, wird die webapp_id dauerhaft
+ *   korrigiert (Selbstheilung). (b) hasSub zaehlt jetzt WebApp-uebergreifend.
+ *   (c) Der "kein Abo"-Fall wird als WARN geloggt, nicht mehr stillschweigend.
  * v1.3 (2026-05-22): push_sent wird NICHT mehr blind auf 1 gesetzt. Bisher wurde
  *   das Flag "auch bei 0 gesendeten" gesetzt -> ein Admin OHNE gueltiges Push-Abo
  *   bekam nie ein Briefing, ohne dass es auffiel (push_sent=1 maskierte den
@@ -178,16 +188,47 @@ function sendBriefingPush(Database $db, PushService $push, ?object $admin, int $
     ];
 
     $result = $push->sendToUser($adminId, $wid, $payload);
-    $sent   = $result['sent'] ?? 0;
+    $sent   = (int)($result['sent'] ?? 0);
+
+    // FIX v1.4: Fallback auf Abos des Admins auf ANDEREN WebApps.
+    // Grund: Abo wurde unter alter/geloeschter webapp_id registriert -> der
+    // webapp-gescopte Versand findet nichts. Klappt der Fallback, wird die
+    // webapp_id dauerhaft korrigiert (Selbstheilung, einmalig).
+    if ($sent === 0) {
+        try {
+            $foreign = $db->query(
+                "SELECT * FROM push_subscriptions WHERE user_id = ? AND webapp_id <> ?",
+                [$adminId, $wid]
+            );
+            if (!empty($foreign)) {
+                $res2 = $push->sendToSubscriptionList($wid, $foreign, $payload);
+                $sent = (int)($res2['sent'] ?? 0);
+                if ($sent > 0) {
+                    $db->execute(
+                        "UPDATE push_subscriptions SET webapp_id = ? WHERE user_id = ? AND webapp_id <> ?",
+                        [$wid, $adminId, $wid]
+                    );
+                    echo "[Push] Fallback: {$sent} Push(es) ueber Fremd-Abo gesendet — webapp_id auf {$wid} korrigiert.\n";
+                } else {
+                    echo "[Push] Fallback: " . count($foreign) . " Fremd-Abo(s) gefunden, aber 0 zustellbar.\n";
+                }
+            }
+        } catch (\Throwable $e) {
+            error_log('[Briefing] Push-Fallback fehlgeschlagen: ' . $e->getMessage());
+        }
+    }
+
     echo "[Push] Admin {$adminId}: {$sent} Push(es) gesendet.\n";
 
-    // FIX v1.3: push_sent nur setzen, wenn wirklich gesendet ODER der Admin gar
-    // kein Abo hat (sonst Endlos-Nachsenden). Bei vorhandenem Abo + 0 gesendet
-    // (transienter Fehler) Flag auf 0 lassen -> naechster Lauf versucht erneut.
-    $hasSub = (int)(($db->queryOne(
-        "SELECT COUNT(*) AS c FROM push_subscriptions WHERE user_id = ? AND webapp_id = ?",
-        [$adminId, $wid]
-    )->c) ?? 0);
+    // FIX v1.3/v1.4: push_sent nur setzen, wenn wirklich gesendet ODER der Admin
+    // GAR KEIN Abo hat (webapp-uebergreifend geprueft, sonst Endlos-Nachsenden).
+    // Bei vorhandenem Abo + 0 gesendet (transienter Fehler) Flag auf 0 lassen
+    // -> naechster Lauf versucht erneut.
+    $subRow = $db->queryOne(
+        "SELECT COUNT(*) AS c FROM push_subscriptions WHERE user_id = ?",
+        [$adminId]
+    );
+    $hasSub = (int)($subRow->c ?? 0);
 
     if ($sent > 0 || $hasSub === 0) {
         $db->execute(
@@ -195,7 +236,8 @@ function sendBriefingPush(Database $db, PushService $push, ?object $admin, int $
             [$wid, date('Y-m-d'), $type]
         );
         if ($sent === 0 && $hasSub === 0) {
-            echo "[Push] Admin {$adminId} hat kein Push-Abo — als erledigt markiert (kein Retry).\n";
+            echo "[WARN] Admin {$adminId} hat KEIN Push-Abo (keine WebApp) — Briefing als erledigt markiert, kein Retry. Admin muss Benachrichtigungen in der App aktivieren.\n";
+            error_log("[Briefing] WARN: Admin {$adminId} (WebApp {$wid}) hat kein Push-Abo — {$type}-Briefing ohne Push.");
         }
     } else {
         echo "[Push] Admin {$adminId}: 0 gesendet trotz {$hasSub} Abo(s) — push_sent bleibt 0 (Retry naechster Lauf).\n";
