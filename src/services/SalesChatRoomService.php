@@ -1,6 +1,14 @@
 <?php
 /**
- * glulando.de — Sales Chat Room Service v1.1
+ * glulando.de — Sales Chat Room Service v1.2
+ * v1.2: Compliance + Formatierung
+ *       - EU AI Act Art. 50: alle Nachrichten dieses Services sind KI-generiert
+ *         -> chat_room_messages.is_ai = 1 + sichtbares "KI"-Label in der Nachricht
+ *       - UWG \xC2\xA75a: Werbe-Kennzeichnung + Provisionshinweis (analog SalesReplyService v2.6)
+ *       - Prompt erzwingt Absaetze (Leerzeile alle 2-3 Saetze) statt Textwand
+ *       - Follow-Ups tragen dieselbe Kennzeichnung
+ *       Hinweis: agent_push_queue.action_data wurde per Migration ergaenzt,
+ *       vorher schlug sendPush() mit SQLSTATE 42S22 fehl (kein Notification-Insert).
  * v1.1: Bugfix — null-SQL in processFollowUps, unused var in voice, empty opening guard
  * v1.0: Dedizierte Sales-Chatraeume mit Voice-Clone + Follow-Up + Cleanup
  */
@@ -11,6 +19,10 @@ use Glulando\Core\Database;
 
 class SalesChatRoomService
 {
+    // v1.2: Kennzeichnung (EU AI Act Art. 50 + UWG \xC2\xA75a)
+    private const AI_AD_PREFIX = "\xF0\x9F\xA4\x96 KI \xC2\xB7 \xF0\x9F\x93\xA2 Anzeige\n\n";
+    private const AD_FOOTER    = "\n\n\xE2\x80\x94\n\xE2\x84\xB9\xEF\xB8\x8F Provisionslink \xE2\x80\x94 bei Kauf erh\xC3\xA4lt der Coach eine Verg\xC3\xBCtung.";
+
     private Database $db;
     private AiService $ai;
 
@@ -81,7 +93,13 @@ class SalesChatRoomService
             $this->db->execute("UPDATE sales_chat_rooms SET voice_message_url = ? WHERE id = ?", [$voiceUrl, $salesId]);
         }
 
-        $this->sendPush($wid, $userId, $coachName, $roomId);
+        // v1.2: fail-silent — Push/Notification darf den Raum nie kaputt machen
+        try {
+            $this->sendPush($wid, $userId, $coachName, $roomId);
+        } catch (\Throwable $e) {
+            error_log("SalesChatRoom Push: " . $e->getMessage());
+        }
+
         return $salesId;
     }
 
@@ -163,7 +181,7 @@ class SalesChatRoomService
         $admin = $db->queryOne("SELECT u.id FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role = 'admin' LIMIT 1", [$wid]);
         if ($admin) {
             $db->insert(
-                "INSERT INTO chat_room_messages (room_id, sender_id, content, message_type, created_at) VALUES (?, ?, ?, 'text', NOW())",
+                "INSERT INTO chat_room_messages (room_id, sender_id, content, message_type, is_ai, created_at) VALUES (?, ?, ?, 'text', 1, NOW())",
                 [$room->room_id, $admin->id, "\xF0\x9F\x8E\x89 Glueckwunsch! Du hast den Kurs freigeschaltet. Viel Spass beim Lernen! Der Kurs wartet unter 'Kurse' auf dich."]
             );
         }
@@ -198,10 +216,14 @@ class SalesChatRoomService
             . "Kurs: \"{$course->title}\" ({$course->video_count} Videos"
             . ((float)($course->price ?? 0) > 0 ? ", {$course->price} EUR" : ", kostenlos") . ")\n"
             . "Enrollments: {$course->enrollments}\nCheckout: {$checkoutUrl}\n\n"
+            . "WICHTIG: Diese Nachricht ist eine Produktempfehlung mit Provisionslink (Werbung).\n"
+            . "Die Plattform setzt Kennzeichnung und Provisionshinweis automatisch — schreib sie NICHT selbst.\n\n"
             . "AUFGABE: Warme Eroeffnungsnachricht.\n"
             . "- Sprich {$memberFirst} mit Namen an\n- Bezieh dich auf seinen Beitrag\n"
             . "- Gib einen echten Tipp\n- Empfiehl den Kurs als Vertiefung\n"
-            . "- Ende mit Checkout-Link\n- 150-250 Woerter. Wie WhatsApp.\n- Kein Markdown, max 2 Emojis.";
+            . "- Ende mit Checkout-Link in einer eigenen Zeile\n- 150-250 Woerter. Wie WhatsApp.\n"
+            . "- FORMAT: kurze Absaetze, nach jeweils 2-3 Saetzen eine LEERZEILE. Keine Textwand.\n"
+            . "- Kein Markdown, max 2 Emojis.";
 
         $result = $this->ai->chat($sys,
             [['role' => 'user', 'content' => "Beitrag: \"{$comment}\"\nAufhaenger: {$hook}"]],
@@ -211,7 +233,8 @@ class SalesChatRoomService
         // BUGFIX v1.1: Nur zurueckgeben wenn substantieller Text vorhanden
         if (mb_strlen($msg) < 30) return null;
         if (!str_contains($msg, $checkoutUrl)) $msg .= "\n\n\xF0\x9F\x91\x89 {$checkoutUrl}";
-        return $msg;
+        // v1.2: KI- + Werbe-Kennzeichnung
+        return self::AI_AD_PREFIX . $msg . self::AD_FOOTER;
     }
 
     private function generateVoiceMessage(int $wid, int $courseId, string $memberFirst, string $coachName, object $course, string $hook): ?string
@@ -251,18 +274,23 @@ class SalesChatRoomService
     private function generateFollowUp(int $wid, string $courseTitle, string $checkoutUrl, int $num): ?string
     {
         $templates = [
-            1 => "Hey! Hast du dir \"{$courseTitle}\" schon angeschaut? Viele starten gerade damit und sind begeistert. Hier nochmal der Link: {$checkoutUrl}",
-            2 => "Noch kurz zu \"{$courseTitle}\" — ich will nicht nerven, aber der Kurs passt wirklich perfekt zu deiner Frage. Falls du Bedenken hast, frag mich einfach!",
-            3 => "Letzte Erinnerung: \"{$courseTitle}\" wartet auf dich. Danach melde ich mich nicht mehr dazu. Wenn du Fragen hast bin ich hier \xF0\x9F\x91\x8B {$checkoutUrl}",
+            1 => "Hey! Hast du dir \"{$courseTitle}\" schon angeschaut?\n\nViele starten gerade damit und sind begeistert.\n\n{$checkoutUrl}",
+            2 => "Noch kurz zu \"{$courseTitle}\" — ich will nicht nerven, aber der Kurs passt wirklich gut zu deiner Frage.\n\nFalls du Bedenken hast, frag mich einfach!\n\n{$checkoutUrl}",
+            3 => "Letzte Erinnerung: \"{$courseTitle}\" wartet auf dich. Danach melde ich mich nicht mehr dazu.\n\nWenn du Fragen hast bin ich hier \xF0\x9F\x91\x8B\n\n{$checkoutUrl}",
         ];
-        return $templates[$num] ?? null;
+        if (!isset($templates[$num])) return null;
+        // v1.2: KI- + Werbe-Kennzeichnung auch bei Follow-Ups
+        return self::AI_AD_PREFIX . $templates[$num] . self::AD_FOOTER;
     }
 
-    private function sendMessage(int $roomId, int $senderId, string $content, string $type, ?string $mediaUrl = null): void
+    /**
+     * v1.2: $isAi steuert chat_room_messages.is_ai (EU AI Act Art. 50).
+     */
+    private function sendMessage(int $roomId, int $senderId, string $content, string $type, ?string $mediaUrl = null, int $isAi = 1): void
     {
         $this->db->insert(
-            "INSERT INTO chat_room_messages (room_id, sender_id, content, message_type, media_url, created_at) VALUES (?, ?, ?, ?, ?, NOW())",
-            [$roomId, $senderId, $content, $type, $mediaUrl]
+            "INSERT INTO chat_room_messages (room_id, sender_id, content, message_type, media_url, is_ai, created_at) VALUES (?, ?, ?, ?, ?, ?, NOW())",
+            [$roomId, $senderId, $content, $type, $mediaUrl, $isAi]
         );
         $this->db->execute("UPDATE chat_rooms SET last_message_at = NOW() WHERE id = ?", [$roomId]);
     }
