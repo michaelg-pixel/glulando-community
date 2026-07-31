@@ -1,5 +1,5 @@
 /**
- * admin-community-calendar-campaign-patch.js v1.2 (20.07.2026)
+ * admin-community-calendar-campaign-patch.js v1.3 (31.07.2026)
  *
  * Button "🚀 Kampagne" auf /admin/community-calendar. Modal:
  *   - Videokurs waehlen (GET /admin/community-autopost/campaign/courses)
@@ -12,6 +12,10 @@
  * Verkaufs-Posts bekommen automatisch: CTA-Button (DS24-Checkout > Kursseite),
  * Kurs-Thumbnail als Bild, Countdown mit Button-Deaktivierung, Verknappung.
  *
+ * v1.3: + Entwurfs-Kurse waehlbar (Backend v1.9). Ein Entwurf geht automatisch
+ *       kurz vor dem Angebots-Post live — die Aufwaerm-Posts laufen also,
+ *       waehrend der Kurs noch unsichtbar ist. Picker kennzeichnet Entwuerfe,
+ *       Hinweis + Vorschau zeigen den Live-Termin.
  * v1.2: + Countdown-Dauer + Platzbegrenzung im Modal. Vorschau zeigt Bild-
  *       Hinweis + "Button endet"-Info. v1.1: CTA-Button in Vorschau.
  *
@@ -42,6 +46,7 @@ function injectStyle(){
  '.gl-cmp-img{margin-top:8px;font-size:11px;color:#0369a1;background:rgba(14,165,233,.1);border-radius:6px;padding:4px 8px;display:inline-block}'+
  '.gl-cmp-scar{margin-top:8px;font-size:11px;color:#b45309;background:rgba(245,158,11,.12);border-radius:6px;padding:4px 8px;display:inline-block}'+
  '.gl-cmp-cd{margin-top:8px;font-size:11px;color:#dc2626;font-weight:600}'+
+ '.gl-cmp-live{margin-top:12px;font-size:12px;color:#5b21b6;background:rgba(139,92,246,.12);border-radius:8px;padding:8px 10px;line-height:1.5}'+
  '.gl-cmp-cta{margin-top:10px;display:block;text-align:center;background:linear-gradient(135deg,#f97316,#ef4444);color:#fff;font-weight:700;font-size:13px;padding:10px;border-radius:10px;text-decoration:none}'+
  '.gl-cmp-cta small{display:block;font-weight:400;font-size:10px;opacity:.85;margin-top:2px}'+
  '.gl-cmp-foot{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:18px}'+
@@ -50,6 +55,7 @@ function injectStyle(){
 }
 
 function fmtDate(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+function fmtDT(s){return String(s||'').replace('T',' ').slice(0,16);}
 
 var BEATS={hook:'Hook / Pain',value:'Mehrwert',story:'Story',objection:'Einwand',proof:'Social Proof',offer:'Angebot',lastcall:'Last Call'};
 
@@ -103,12 +109,20 @@ function openModal(){
  ov.querySelector('#gl-cmp-x').onclick=close;
  ov.addEventListener('click',function(e){if(e.target===ov)close();});
 
+ function selectedCourse(){
+  var v=ov.querySelector('#gl-cmp-course').value;
+  return _courses.find(function(x){return String(x.id)===String(v);});
+ }
+
  function updateCourseHint(){
-  var sel=ov.querySelector('#gl-cmp-course');
   var hint=ov.querySelector('#gl-cmp-course-hint');
-  var c=_courses.find(function(x){return String(x.id)===String(sel.value);});
+  var c=selectedCourse();
   if(!c){hint.textContent='';return;}
   var parts=[];
+  // v1.3: Entwurfs-Hinweis zuerst — das ist die wichtigste Info.
+  if(c.is_draft){
+   parts.push('📝 <strong>Entwurf</strong> — der Kurs bleibt unsichtbar und geht automatisch kurz vor dem Angebots-Post live.');
+  }
   parts.push(c.has_checkout
    ? '🛒 CTA führt <strong>direkt zum Digistore24-Checkout</strong> (schnellster Kaufweg).'
    : '🔗 CTA führt zur <strong>Kursseite</strong>. Tipp: DS24-Produkt-ID beim Kurs für Direkt-Checkout.');
@@ -122,8 +136,11 @@ function openModal(){
  API.get('/admin/community-autopost/campaign/courses').then(function(r){
   var sel=ov.querySelector('#gl-cmp-course');
   _courses=(r&&r.courses)||[];
-  if(!_courses.length){sel.innerHTML='<option value="">Keine veröffentlichten Kurse gefunden</option>';return;}
-  sel.innerHTML=_courses.map(function(c){return '<option value="'+c.id+'">'+H.esc(c.title||('Kurs #'+c.id))+'</option>';}).join('');
+  if(!_courses.length){sel.innerHTML='<option value="">Keine Kurse gefunden</option>';return;}
+  sel.innerHTML=_courses.map(function(c){
+   var t=(c.title||('Kurs #'+c.id))+(c.is_draft?'  📝 Entwurf':'');
+   return '<option value="'+c.id+'">'+H.esc(t)+'</option>';
+  }).join('');
   updateCourseHint();
  }).catch(function(){
   ov.querySelector('#gl-cmp-course').innerHTML='<option value="">Fehler beim Laden</option>';
@@ -144,16 +161,19 @@ function openModal(){
   };
  }
 
- function renderPreview(posts){
+ function renderPreview(posts,publishAt){
   var box=ov.querySelector('#gl-cmp-preview');
-  box.innerHTML='<div class="text-sm" style="margin-top:14px;font-weight:600">📋 '+posts.length+' Posts:</div>'+
+  var live=publishAt
+   ? '<div class="gl-cmp-live">📝 Der Kurs ist ein <strong>Entwurf</strong> und geht automatisch am <strong>'+H.esc(fmtDT(publishAt))+'</strong> Uhr live — kurz bevor der Angebots-Post erscheint.</div>'
+   : '';
+  box.innerHTML='<div class="text-sm" style="margin-top:14px;font-weight:600">📋 '+posts.length+' Posts:</div>'+live+
    posts.map(function(p){
     var label=BEATS[p.beat]||p.beat||'Post';
-    var d=(p.scheduled_at||'').replace('T',' ').slice(0,16);
+    var d=fmtDT(p.scheduled_at);
     var extra='';
     if(p.image_url){extra+='<div class="gl-cmp-img">🖼️ Kurs-Bild wird angehängt</div>';}
     if(p.scarcity_text){extra+='<div class="gl-cmp-scar">⏳ '+H.esc(p.scarcity_text)+'</div>';}
-    if(p.countdown_until){extra+='<div class="gl-cmp-cd">🔥 Countdown bis '+H.esc((p.countdown_until||'').slice(0,16))+' — Button wird danach deaktiviert</div>';}
+    if(p.countdown_until){extra+='<div class="gl-cmp-cd">🔥 Countdown bis '+H.esc(fmtDT(p.countdown_until))+' — Button wird danach deaktiviert</div>';}
     if(p.cta_url){
      var badge=p.cta_checkout?'Direkt zum Checkout':'Zur Kursseite';
      extra+='<a class="gl-cmp-cta" href="'+H.esc(p.cta_url)+'" target="_blank" rel="noopener">'+
@@ -172,7 +192,7 @@ function openModal(){
   var btn=this;btn.disabled=true;btn.innerHTML='⏳ KI schreibt…';
   try{
    var r=await API.post('/admin/community-autopost/campaign',pl);
-   if(r&&r.posts&&r.posts.length){renderPreview(r.posts);Toast.success('Vorschau bereit');}
+   if(r&&r.posts&&r.posts.length){renderPreview(r.posts,r.course_publish_at);Toast.success('Vorschau bereit');}
    else Toast.error((r&&r.message)||'Keine Vorschau erhalten');
   }catch(e){Toast.error(e&&e.message?e.message:'KI-Fehler');}
   btn.disabled=false;btn.innerHTML='👁️ Vorschau';
@@ -186,6 +206,10 @@ function openModal(){
    var r=await API.post('/admin/community-autopost/campaign',pl);
    if(r&&r.count){
     Toast.success('✅ '+r.count+' Posts geplant!');
+    // v1.3: Live-Termin des Entwurfs separat bestaetigen.
+    if(r.course_publish_at){
+     setTimeout(function(){Toast.success('📝 Kurs geht am '+fmtDT(r.course_publish_at)+' Uhr live');},600);
+    }
     close();
     if(window.Router&&Router.navigate){Router.navigate('/admin/community-calendar');}
    }else Toast.error((r&&r.message)||'Konnte nicht planen');
