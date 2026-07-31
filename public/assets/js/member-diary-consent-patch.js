@@ -1,5 +1,5 @@
 /**
- * member-diary-consent-patch.js v1.4 (31.07.2026)
+ * member-diary-consent-patch.js v1.5 (31.07.2026)
  * Ausdrueckliche Einwilligung (Art. 9 Abs. 2 lit. a DSGVO) fuer das
  * Erfolgs-Tagebuch. Gewicht, Hunger, Schlaf, Stimmung und Fortschrittsfotos
  * sind Gesundheitsdaten — eine allgemeine AGB-Zustimmung reicht dafuer nicht.
@@ -10,6 +10,8 @@
  *  3) sperrt den Check-in-Button, solange nicht eingewilligt wurde,
  *  4) faengt 403 CONSENT_REQUIRED aus dem Backend ab und oeffnet das Sheet.
  *
+ * v1.5: Overlay-Cleanup entschaerft — es wird erst nach 3 Ticks ohne
+ *       Tagebuch-DOM entfernt, damit ein Re-Render das Sheet nicht wegraeumt.
  * v1.4: "Abbrechen und Tagebuch verlassen" komplett entfernt (history.back()
  *       fuehrte zum Logout). Einziger Button: "Einverstanden". Verlassen geht
  *       ueber den Browser-Zurueck-Button.
@@ -23,7 +25,7 @@
 (function () {
   'use strict';
 
-  var S = { consent: null, loaded: false, open: false };
+  var S = { consent: null, loaded: false, open: false, gone: 0 };
 
   function css() {
     if (document.getElementById('gl-dyc-css')) return;
@@ -158,14 +160,18 @@
       if (typeof API === 'undefined' || !API.get) return;
       patchApi();
       if (!document.getElementById('gl-dy-body')) {
-        var stale = document.getElementById('gl-dyc-ov');
-        if (stale) { stale.remove(); S.open = false; }
+        S.gone++;
+        if (S.gone >= 3) {
+          var stale = document.getElementById('gl-dyc-ov');
+          if (stale) { stale.remove(); S.open = false; }
+        }
         return;
       }
+      S.gone = 0;
       if (!S.loaded) { S.loaded = true; loadStatus(); return; }
       if (S.consent === false) { lock(); openSheet(); }
     }, 800);
-    console.log('[member-diary-consent v1.4] active');
+    console.log('[member-diary-consent v1.5] active');
   }
 
   if (document.readyState === 'loading') {
