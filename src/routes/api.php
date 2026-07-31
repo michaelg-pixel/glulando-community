@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Route Loader v10.42 (Lite)
+ * glulando.de — Route Loader v10.43 (Lite)
+ * v10.43 31.07.2026: + routes-nutrition.php (Ernaehrungs-Journal als
+ *         Erweiterung des Erfolgs-Tagebuchs: Art.9-Einwilligung, Mahlzeiten-
+ *         Eintrag, KI-Wochenanalyse, Art.17-Loeschung. GET /api/v1/nutrition/
+ *         status, /week + POST /nutrition/consent, /entry, /delete).
+ *         Direkt hinter routes-diary.php — schreibt in dieselbe Tabelle.
  * v10.42 24.07.2026: + routes-feed-takeover.php (Feed-Takeover, Top-Belohnung
  *         5.000 P: eigener Post steht 7 Tage ganz oben. Registriert im Block
  *         STATISCHE POST-ROUTEN, damit /posts/{id}/takeover vor den
@@ -147,6 +152,9 @@ return function (\Glulando\Core\Router $router) {
 
     // === ERFOLGS-TAGEBUCH === v10.40
     (require $dir . '/routes-diary.php')($router);
+
+    // === ERNAEHRUNGS-JOURNAL === v10.43
+    (require $dir . '/routes-nutrition.php')($router);
 
     // === COURSES ===
     (require $dir . '/routes-courses-stub.php')($router);
