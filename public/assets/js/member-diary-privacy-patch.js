@@ -1,5 +1,5 @@
 /**
- * member-diary-privacy-patch.js v1.0 (31.07.2026)
+ * member-diary-privacy-patch.js v1.1 (31.07.2026)
  * Erfuellt Art. 7 Abs. 3 DSGVO ("Widerruf so einfach wie die Erteilung") und
  * Art. 17 (Loeschung) fuer das Erfolgs-Tagebuch und das Ernaehrungs-Journal.
  *
@@ -11,6 +11,10 @@
  * Widerruf und Loeschung sind bewusst getrennt: ein Widerruf beendet nur die
  * kuenftige Verarbeitung. Ob die bisherigen Eintraege verschwinden, entscheidet
  * der Nutzer selbst — daran haengen Streak, Punkte und geteilte Beitraege.
+ *
+ * v1.1: hoert auf 'gl:consent-changed' — wird eine Einwilligung an anderer
+ *       Stelle erteilt oder widerrufen (Consent-Sheet, Ernaehrungs-Karte),
+ *       aktualisiert sich diese Karte sofort ohne Reload.
  *
  * Additiv, fail-silent. Backend: HealthConsentController v1.1.
  */
@@ -165,6 +169,13 @@
     }
   }
 
+  /* Consent-Wechsel an anderer Stelle -> Karte sofort aktualisieren */
+  window.addEventListener('gl:consent-changed', function () {
+    if (!document.getElementById('gl-dy-body')) return;
+    if (typeof API === 'undefined' || !API.get) return;
+    load();
+  });
+
   function boot() {
     var loaded = false;
     setInterval(function () {
@@ -174,7 +185,7 @@
       if (!loaded) { loaded = true; load(); return; }
       render(false);
     }, 900);
-    console.log('[member-diary-privacy v1.0] active');
+    console.log('[member-diary-privacy v1.1] active');
   }
 
   if (document.readyState === 'loading') {
