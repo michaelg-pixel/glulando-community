@@ -1,6 +1,12 @@
 <?php
 /**
- * CommunityWidgetController v1.14
+ * CommunityWidgetController v1.15
+ * v1.15: FIX Video-Widget startete automatisch. buildVideoEmbed() lieferte die
+ *        Embed-URL ohne Autoplay-Parameter -> der jeweilige Player entschied
+ *        selbst (Bunny.net ignoriert die Library-Einstellung beim iFrame-Embed
+ *        und startete sofort). Jetzt wird autoplay explizit deaktiviert:
+ *        Bunny: ?autoplay=false&preload=false&responsive=true
+ *        YouTube: ?autoplay=0&rel=0 | Vimeo: ?autoplay=0 | Wistia: ?autoPlay=false
  * v1.14: FIX Leaderboard zeigte fast niemanden. wLeaderboard() filterte auf
  *        u.role = 'member'. Member sind je nach Herkunft aber 'member' ODER
  *        'free' (siehe member-free-role-alias-patch.js, das 'free' bereits
@@ -353,25 +359,32 @@ class CommunityWidgetController
     /**
      * Erkennt Provider + baut Embed-URL.
      * Unterstuetzt: YouTube, Vimeo, Bunny.net (iframe.mediadelivery.net), Wistia.
+     *
+     * v1.15: Autoplay wird bei JEDEM Provider explizit deaktiviert. Ohne
+     * Parameter entscheidet der Player selbst — Bunny.net startete trotz
+     * deaktiviertem Autoplay in der Library-Einstellung sofort, weil die
+     * Einstellung nur fuer den Direct-Play-Link gilt, nicht fuer das iFrame.
+     * preload=false verhindert zusaetzlich das Vorladen (spart Traffic mobil).
+     *
      * @return array{provider:string,embed_url:string}|null
      */
     private static function buildVideoEmbed(string $url): ?array
     {
         // YouTube: youtu.be/ID, youtube.com/watch?v=ID, /embed/ID, /shorts/ID
         if (preg_match('~(?:youtube\.com/(?:watch\?[^"]*?v=|embed/|shorts/)|youtu\.be/)([A-Za-z0-9_-]{6,})~i', $url, $m)) {
-            return ['provider' => 'youtube', 'embed_url' => 'https://www.youtube.com/embed/' . $m[1]];
+            return ['provider' => 'youtube', 'embed_url' => 'https://www.youtube.com/embed/' . $m[1] . '?autoplay=0&rel=0&playsinline=1'];
         }
         // Vimeo: vimeo.com/ID oder player.vimeo.com/video/ID
         if (preg_match('~vimeo\.com/(?:video/)?(\d+)~i', $url, $m)) {
-            return ['provider' => 'vimeo', 'embed_url' => 'https://player.vimeo.com/video/' . $m[1]];
+            return ['provider' => 'vimeo', 'embed_url' => 'https://player.vimeo.com/video/' . $m[1] . '?autoplay=0&playsinline=1'];
         }
         // Bunny.net Stream: iframe.mediadelivery.net/play/LIB/GUID oder /embed/LIB/GUID
         if (preg_match('~mediadelivery\.net/(?:play|embed)/(\d+)/([a-f0-9-]+)~i', $url, $m)) {
-            return ['provider' => 'bunny', 'embed_url' => 'https://iframe.mediadelivery.net/embed/' . $m[1] . '/' . $m[2]];
+            return ['provider' => 'bunny', 'embed_url' => 'https://iframe.mediadelivery.net/embed/' . $m[1] . '/' . $m[2] . '?autoplay=false&preload=false&responsive=true'];
         }
         // Wistia: wistia.com/medias/ID, *.wistia.com/embed/iframe/ID, wi.st/medias/ID
         if (preg_match('~(?:wistia\.com|wi\.st)/(?:medias|embed/(?:iframe|medias))/([A-Za-z0-9]+)~i', $url, $m)) {
-            return ['provider' => 'wistia', 'embed_url' => 'https://fast.wistia.net/embed/iframe/' . $m[1]];
+            return ['provider' => 'wistia', 'embed_url' => 'https://fast.wistia.net/embed/iframe/' . $m[1] . '?autoPlay=false'];
         }
         return null;
     }
