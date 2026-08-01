@@ -1,14 +1,14 @@
 <?php
 /**
- * glulando.de — Sales Chat Room Service v1.2
- * v1.2: Compliance + Formatierung
- *       - EU AI Act Art. 50: alle Nachrichten dieses Services sind KI-generiert
- *         -> chat_room_messages.is_ai = 1 + sichtbares "KI"-Label in der Nachricht
- *       - UWG \xC2\xA75a: Werbe-Kennzeichnung + Provisionshinweis (analog SalesReplyService v2.6)
- *       - Prompt erzwingt Absaetze (Leerzeile alle 2-3 Saetze) statt Textwand
- *       - Follow-Ups tragen dieselbe Kennzeichnung
- *       Hinweis: agent_push_queue.action_data wurde per Migration ergaenzt,
- *       vorher schlug sendPush() mit SQLSTATE 42S22 fehl (kein Notification-Insert).
+ * glulando.de — Sales Chat Room Service v1.3
+ * v1.3: Anti-Nerv-Paket (UX)
+ *       - Max. 2 Follow-Ups statt 3 (Code-Cap, unabhaengig von DB-Wert)
+ *       - Intervalle entzerrt: Opening -> 24h -> 72h (statt 4h/12h/24h)
+ *       - Ruhezeiten: Versand nur 09:00-20:00 Europe/Berlin (DB laeuft UTC)
+ *       - Follow-Up 1 ohne Link/Werbung: reine Rueckfrage + Opt-Out-Angebot
+ *       - Opt-Out: "stopp"/"kein interesse" etc. in Member-Antwort -> Raum beendet
+ *       - Global-Cooldown: max. 1 Sales-Raum pro Member / 7 Tage (alle Kurse)
+ * v1.2: Compliance + Formatierung (EU AI Act Art. 50, UWG §5a)
  * v1.1: Bugfix — null-SQL in processFollowUps, unused var in voice, empty opening guard
  * v1.0: Dedizierte Sales-Chatraeume mit Voice-Clone + Follow-Up + Cleanup
  */
@@ -19,9 +19,22 @@ use Glulando\Core\Database;
 
 class SalesChatRoomService
 {
-    // v1.2: Kennzeichnung (EU AI Act Art. 50 + UWG \xC2\xA75a)
+    // Kennzeichnung (EU AI Act Art. 50 + UWG \xC2\xA75a)
     private const AI_AD_PREFIX = "\xF0\x9F\xA4\x96 KI \xC2\xB7 \xF0\x9F\x93\xA2 Anzeige\n\n";
+    // v1.3: nur KI-Kennzeichnung (Nachricht ohne Werbelink)
+    private const AI_PREFIX    = "\xF0\x9F\xA4\x96 KI\n\n";
     private const AD_FOOTER    = "\n\n\xE2\x80\x94\n\xE2\x84\xB9\xEF\xB8\x8F Provisionslink \xE2\x80\x94 bei Kauf erh\xC3\xA4lt der Coach eine Verg\xC3\xBCtung.";
+
+    // v1.3: harte Obergrenze + Ruhezeiten
+    private const MAX_FOLLOWUPS = 2;
+    private const QUIET_FROM_H  = 20; // ab 20:00 Berlin kein Versand
+    private const QUIET_TO_H    = 9;  // vor 09:00 Berlin kein Versand
+    private const COOLDOWN_DAYS = 7;
+
+    private const STOP_WORDS = [
+        'stopp', 'stop', 'kein interesse', 'nicht interessiert', 'kein bedarf',
+        'bitte nicht mehr', 'nervt', 'lass mich', 'abbestellen', 'keine werbung',
+    ];
 
     private Database $db;
     private AiService $ai;
@@ -39,6 +52,16 @@ class SalesChatRoomService
             [$wid, $userId, $courseId]
         );
         if ($existing) return (int)$existing->id;
+
+        // v1.3: Global-Cooldown — nie zwei Pitches parallel, 7 Tage Pause nach dem letzten
+        $busy = $this->db->queryOne(
+            "SELECT id FROM sales_chat_rooms
+             WHERE webapp_id = ? AND user_id = ?
+               AND (status = 'active' OR created_at > DATE_SUB(NOW(), INTERVAL " . self::COOLDOWN_DAYS . " DAY))
+             LIMIT 1",
+            [$wid, $userId]
+        );
+        if ($busy) return null;
 
         $admin = $this->db->queryOne(
             "SELECT u.id, u.first_name, u.name, w.bubble_coach_name, w.subdomain
@@ -75,10 +98,11 @@ class SalesChatRoomService
         $this->db->execute("INSERT INTO chat_room_members (room_id, user_id, role, joined_at) VALUES (?, ?, 'owner', NOW())", [$roomId, $admin->id]);
         $this->db->execute("INSERT INTO chat_room_members (room_id, user_id, role, joined_at) VALUES (?, ?, 'member', NOW())", [$roomId, $userId]);
 
+        // v1.3: erstes Follow-Up erst nach 24h (vorher 4h)
         $salesId = $this->db->insert(
-            "INSERT INTO sales_chat_rooms (webapp_id, room_id, user_id, course_id, checkout_url, status, next_followup_at, created_at)
-             VALUES (?, ?, ?, ?, ?, 'active', DATE_ADD(NOW(), INTERVAL 4 HOUR), NOW())",
-            [$wid, $roomId, $userId, $courseId, $checkoutUrl]
+            "INSERT INTO sales_chat_rooms (webapp_id, room_id, user_id, course_id, checkout_url, status, max_followups, next_followup_at, created_at)
+             VALUES (?, ?, ?, ?, ?, 'active', ?, DATE_ADD(NOW(), INTERVAL 24 HOUR), NOW())",
+            [$wid, $roomId, $userId, $courseId, $checkoutUrl, self::MAX_FOLLOWUPS]
         );
 
         $openingMsg = $this->generateOpening($wid, $memberFirst, $coachName, $course, $checkoutUrl, $hook, $memberComment);
@@ -93,7 +117,7 @@ class SalesChatRoomService
             $this->db->execute("UPDATE sales_chat_rooms SET voice_message_url = ? WHERE id = ?", [$voiceUrl, $salesId]);
         }
 
-        // v1.2: fail-silent — Push/Notification darf den Raum nie kaputt machen
+        // fail-silent — Push/Notification darf den Raum nie kaputt machen
         try {
             $this->sendPush($wid, $userId, $coachName, $roomId);
         } catch (\Throwable $e) {
@@ -104,11 +128,22 @@ class SalesChatRoomService
     }
 
     /**
-     * Follow-Ups verarbeiten. BUGFIX v1.1: Separate Queries fuer null/nicht-null next_followup_at.
+     * Follow-Ups verarbeiten.
+     * v1.3: Ruhezeiten, Opt-Out-Erkennung, Cap auf MAX_FOLLOWUPS.
      */
     public function processFollowUps(int $limit = 5): array
     {
-        $stats = ['sent' => 0, 'expired' => 0];
+        $stats = ['sent' => 0, 'expired' => 0, 'stopped' => 0, 'deferred' => 0];
+
+        // v1.3: Ruhezeiten (DB laeuft UTC, Zielzone Europe/Berlin)
+        if (!$this->isSendWindowOpen()) {
+            $stats['deferred'] = (int)$this->db->execute(
+                "UPDATE sales_chat_rooms SET next_followup_at = ?
+                 WHERE status = 'active' AND next_followup_at IS NOT NULL AND next_followup_at <= NOW()",
+                [$this->nextWindowStartUtc()]
+            );
+            return $stats;
+        }
 
         $due = $this->db->query(
             "SELECT scr.*, c.title as course_title
@@ -122,17 +157,34 @@ class SalesChatRoomService
 
         foreach ($due ?: [] as $room) {
             $memberReply = $this->db->queryOne(
-                "SELECT id FROM chat_room_messages WHERE room_id = ? AND sender_id = ? AND created_at > ? LIMIT 1",
+                "SELECT id, content FROM chat_room_messages
+                 WHERE room_id = ? AND sender_id = ? AND created_at > ?
+                 ORDER BY id DESC LIMIT 1",
                 [$room->room_id, $room->user_id, $room->created_at]
             );
 
             if ($memberReply) {
+                if ($this->isOptOut((string)($memberReply->content ?? ''))) {
+                    $this->db->execute(
+                        "UPDATE sales_chat_rooms SET status = 'expired', next_followup_at = NULL, archived_at = NOW() WHERE id = ?",
+                        [$room->id]
+                    );
+                    $stats['stopped']++;
+                } else {
+                    // Member ist im Gespraech -> keine automatischen Nachfassen mehr
+                    $this->db->execute("UPDATE sales_chat_rooms SET next_followup_at = NULL WHERE id = ?", [$room->id]);
+                }
+                continue;
+            }
+
+            $maxFollowups = min((int)$room->max_followups, self::MAX_FOLLOWUPS);
+            $followupNum  = (int)$room->followup_count + 1;
+            if ($followupNum > $maxFollowups) {
                 $this->db->execute("UPDATE sales_chat_rooms SET next_followup_at = NULL WHERE id = ?", [$room->id]);
                 continue;
             }
 
-            $followupNum = (int)$room->followup_count + 1;
-            $msg = $this->generateFollowUp($room->webapp_id, $room->course_title, $room->checkout_url, $followupNum);
+            $msg = $this->generateFollowUp($room->course_title, $room->checkout_url, $followupNum, $maxFollowups);
 
             if ($msg) {
                 $admin = $this->db->queryOne(
@@ -143,18 +195,16 @@ class SalesChatRoomService
                 $stats['sent']++;
             }
 
-            // BUGFIX v1.1: Separate Queries statt null-Interpolation
-            $isLastFollowup = $followupNum >= (int)$room->max_followups;
-            if ($isLastFollowup) {
+            if ($followupNum >= $maxFollowups) {
                 $this->db->execute(
                     "UPDATE sales_chat_rooms SET followup_count = ?, next_followup_at = NULL WHERE id = ?",
                     [$followupNum, $room->id]
                 );
             } else {
-                $nextDelay = match ($followupNum) { 1 => 12, 2 => 24, default => 48 };
+                // v1.3: 72h Abstand statt 12/24h
                 $this->db->execute(
-                    "UPDATE sales_chat_rooms SET followup_count = ?, next_followup_at = DATE_ADD(NOW(), INTERVAL ? HOUR) WHERE id = ?",
-                    [$followupNum, $nextDelay, $room->id]
+                    "UPDATE sales_chat_rooms SET followup_count = ?, next_followup_at = DATE_ADD(NOW(), INTERVAL 72 HOUR) WHERE id = ?",
+                    [$followupNum, $room->id]
                 );
             }
         }
@@ -164,7 +214,7 @@ class SalesChatRoomService
              WHERE status = 'active' AND followup_count >= max_followups AND next_followup_at IS NULL
                AND created_at < DATE_SUB(NOW(), INTERVAL 72 HOUR)"
         );
-        $stats['expired'] = $expired;
+        $stats['expired'] = (int)$expired;
 
         return $stats;
     }
@@ -207,9 +257,47 @@ class SalesChatRoomService
 
     // ═══ Private Helpers ═══
 
+    /** v1.3: Sendefenster 09:00-20:00 Europe/Berlin, berechnet auf Basis der DB-Zeit (UTC). */
+    private function isSendWindowOpen(): bool
+    {
+        $h = (int)$this->dbNowBerlin()->format('G');
+        return $h >= self::QUIET_TO_H && $h < self::QUIET_FROM_H;
+    }
+
+    /** Naechster Fensterstart (09:00 Berlin) als UTC-String 'Y-m-d H:i:s'. */
+    private function nextWindowStartUtc(): string
+    {
+        $berlin = $this->dbNowBerlin();
+        $target = (clone $berlin)->setTime(self::QUIET_TO_H, 0, 0);
+        if ($berlin >= $target) $target->modify('+1 day')->setTime(self::QUIET_TO_H, 0, 0);
+        $target->setTimezone(new \DateTimeZone('UTC'));
+        return $target->format('Y-m-d H:i:s');
+    }
+
+    private function dbNowBerlin(): \DateTime
+    {
+        try {
+            $row = $this->db->queryOne("SELECT NOW() AS n");
+            $dt = new \DateTime((string)($row->n ?? 'now'), new \DateTimeZone('UTC'));
+        } catch (\Throwable $e) {
+            $dt = new \DateTime('now', new \DateTimeZone('UTC'));
+        }
+        $dt->setTimezone(new \DateTimeZone('Europe/Berlin'));
+        return $dt;
+    }
+
+    private function isOptOut(string $text): bool
+    {
+        $t = mb_strtolower(trim($text));
+        if ($t === '') return false;
+        foreach (self::STOP_WORDS as $w) {
+            if (str_contains($t, $w)) return true;
+        }
+        return false;
+    }
+
     private function generateOpening(int $wid, string $memberFirst, string $coachName, object $course, string $checkoutUrl, string $hook, string $comment): ?string
     {
-        // BUGFIX v1.1: Guard gegen leeren Kommentar
         if (empty(trim($comment)) && empty(trim($hook))) return null;
 
         $sys = "Du bist Coach '{$coachName}' in einem privaten 1:1 Chat.\n"
@@ -230,10 +318,8 @@ class SalesChatRoomService
             '', $wid, 0.85, 350
         );
         $msg = trim($result['content'] ?? '');
-        // BUGFIX v1.1: Nur zurueckgeben wenn substantieller Text vorhanden
         if (mb_strlen($msg) < 30) return null;
         if (!str_contains($msg, $checkoutUrl)) $msg .= "\n\n\xF0\x9F\x91\x89 {$checkoutUrl}";
-        // v1.2: KI- + Werbe-Kennzeichnung
         return self::AI_AD_PREFIX . $msg . self::AD_FOOTER;
     }
 
@@ -250,7 +336,6 @@ class SalesChatRoomService
             . "Wenn du Fragen hast, schreib mir einfach hier. Bis gleich!";
 
         try {
-            // BUGFIX v1.1: Direkt TtsService mit Voice-Clone-ID erstellen, kein redundanter create()-Check
             $apiKey = IntegrationKeyHelper::getKey('elevenlabs', $wid);
             if (!$apiKey) return null;
 
@@ -271,20 +356,29 @@ class SalesChatRoomService
         return null;
     }
 
-    private function generateFollowUp(int $wid, string $courseTitle, string $checkoutUrl, int $num): ?string
+    /**
+     * v1.3: Follow-Up 1 = reine Rueckfrage OHNE Link/Werbung (nur KI-Label).
+     *       Letztes Follow-Up = ein einziger Link + Werbe-Kennzeichnung + Opt-Out.
+     */
+    private function generateFollowUp(string $courseTitle, string $checkoutUrl, int $num, int $maxFollowups): ?string
     {
-        $templates = [
-            1 => "Hey! Hast du dir \"{$courseTitle}\" schon angeschaut?\n\nViele starten gerade damit und sind begeistert.\n\n{$checkoutUrl}",
-            2 => "Noch kurz zu \"{$courseTitle}\" — ich will nicht nerven, aber der Kurs passt wirklich gut zu deiner Frage.\n\nFalls du Bedenken hast, frag mich einfach!\n\n{$checkoutUrl}",
-            3 => "Letzte Erinnerung: \"{$courseTitle}\" wartet auf dich. Danach melde ich mich nicht mehr dazu.\n\nWenn du Fragen hast bin ich hier \xF0\x9F\x91\x8B\n\n{$checkoutUrl}",
-        ];
-        if (!isset($templates[$num])) return null;
-        // v1.2: KI- + Werbe-Kennzeichnung auch bei Follow-Ups
-        return self::AI_AD_PREFIX . $templates[$num] . self::AD_FOOTER;
+        $isLast = $num >= $maxFollowups;
+
+        if (!$isLast) {
+            $txt = "Kurze Rueckfrage: bist du beim Thema \"{$courseTitle}\" noch dran?\n\n"
+                 . "Wenn ja, schreib mir einfach — dann helfe ich dir direkt weiter.\n\n"
+                 . "Und wenn's gerade nicht passt, antworte mit \"Stopp\", dann lass ich dich damit in Ruhe \xF0\x9F\x91\x8D";
+            return self::AI_PREFIX . $txt;
+        }
+
+        $txt = "Letzte Nachricht dazu, versprochen: falls \"{$courseTitle}\" fuer dich interessant ist, findest du ihn hier.\n\n"
+             . "{$checkoutUrl}\n\n"
+             . "Danach melde ich mich dazu nicht mehr. Bei Fragen bin ich aber jederzeit hier \xF0\x9F\x91\x8B";
+        return self::AI_AD_PREFIX . $txt . self::AD_FOOTER;
     }
 
     /**
-     * v1.2: $isAi steuert chat_room_messages.is_ai (EU AI Act Art. 50).
+     * $isAi steuert chat_room_messages.is_ai (EU AI Act Art. 50).
      */
     private function sendMessage(int $roomId, int $senderId, string $content, string $type, ?string $mediaUrl = null, int $isAi = 1): void
     {
