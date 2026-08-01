@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Community Campaign Controller v1.9 (31.07.2026)
+ * glulando.de — Community Campaign Controller v2.0 (01.08.2026)
  *
  * Kampagne auf Knopfdruck: generiert eine mehrteilige, verkaufsstarke
  * Post-Serie (Story-Arc) rund um einen Videokurs und plant sie zeitversetzt
@@ -18,7 +18,20 @@
  *    (jeder DS24-Kauf schreibt dort ein aktives Enrollment). Endpoint
  *    GET /community/campaign-slots?post_id=X liefert {limit, sold, remaining,
  *    sold_out}. Bei 0 -> Frontend deaktiviert Button + zeigt "Ausverkauft".
+ *  - v2.0: optionaler GUTSCHEIN-CODE
  *
+ * v2.0: GUTSCHEIN-CODE. Ein zeitlich/mengenmaessig begrenztes Angebot laesst
+ *       sich jetzt ueber einen Rabatt-Code bewerben. Der Code wird NICHT hier
+ *       erzeugt — er muss vorher bei Digistore24 (bzw. Stripe) angelegt sein.
+ *       Zwei Wirkungen:
+ *       (1) CTA-URL der Verkaufs-Posts bekommt ?voucher=CODE -> der Code ist
+ *           im DS24-Checkout vorausgefuellt (kein Abtippen, weniger Abbruch,
+ *           besonders mobil). Gleiches URL-Muster wie SalesCouponService.
+ *       (2) Der Code wird DETERMINISTISCH als eigene Zeile an Angebots- und
+ *           Last-Call-Posts angehaengt (inkl. Gueltigkeit aus dem Countdown).
+ *           Bewusst nicht der KI ueberlassen: die erfindet Codes oder laesst
+ *           sie weg. Der Prompt verbietet der KI deshalb, Codes zu nennen.
+ *       Keine Migration: der Code steckt in cta_url + im Post-Text.
  * v1.9: ENTWURFS-KOPPLUNG — Bisher musste ein Kurs veroeffentlicht sein, um
  *       ueberhaupt in der Kampagnen-Auswahl zu erscheinen (courses() filterte
  *       status='published'). Damit war der Kurs waehrend der gesamten
@@ -32,58 +45,24 @@
  *           Der bestehende Cron (course-queue-runner.php ::
  *           runCourseScheduledPublish, minutely) schaltet ihn dann live —
  *           der Kurs ist online, kurz bevor der erste CTA im Feed landet.
- *           Der Vorlauf von 5 Minuten verhindert das Rennen zwischen
- *           Post-Publish und Kurs-Publish.
  *       publish_at wird als UTC geschrieben (der Runner vergleicht gegen
- *       NOW(), MySQL laeuft auf UTC) — siehe auch AdminCourseScheduleController
- *       v1.2, der denselben Fix bekommen hat.
- *       Fail-silent: schlaegt das UPDATE fehl, bleibt die Kampagne bestehen.
- * v1.8: TIMING-FIX — Der LAST CALL wurde bisher stur im Tagesraster geplant
- *       (Start + n*Abstand) und der Countdown erst AB diesem Post gestartet.
- *       Folge: Der Last-Call-Post lag z.B. 48h vor Ende im Feed, rutschte
- *       binnen Stunden nach unten und das Angebot verschwand in der Masse,
- *       waehrend der Timer noch lief. Zwei Aenderungen:
- *       (1) COUNTDOWN-ANKER = ERSTER Verkaufs-Post ('offer'), nicht mehr der
- *           letzte. Der Angebots-Post zeigt den Timer damit von Anfang an
- *           tickend; die Aktion endet countdown_hours nach dem Angebot.
- *       (2) LAST CALL wird RUECKWAERTS vom Aktionsende geplant:
- *           scheduled_at = countdown_ende - final_hours (Default 12h),
- *           statt im Tagesraster. Damit passt die Dramaturgie immer zum
- *           Timer, unabhaengig von Abstand und Anzahl der Posts.
- *       Ergaenzend (ausserhalb dieser Datei): src/cron/campaign-pin-runner.php
- *       pinnt den Last-Call-Post nach dem Publish bis zum Countdown-Ende
- *       (is_pinned=1 + boost_until=countdown_target); entpinnt wird er vom
- *       bestehenden runBoostCleanup(). Erkennung ueber cta_style='fire',
- *       das ausschliesslich der Beat 'lastcall' setzt (siehe insertScheduled).
- * v1.7: PREIS-WAHRHEIT-FIX — Die KI erzeugte fuer einen Kurs mit 97 EUR den
- *       Verknappungstext "Nur diese Woche kostenlos!" (Vorfall 24.07.2026).
- *       Unwahre Preisangabe = UWG-Risiko (§ 5 irrefuehrende Werbung).
- *       Zwei Ebenen: (1) Prompt verbietet Gratis-Behauptungen bei bezahlten
- *       Kursen explizit. (2) ScarcityClaimGuard prueft DETERMINISTISCH nach
- *       der Generierung und ersetzt unzulaessige Gratis-Aussagen durch einen
- *       sicheren Standardtext. Ebene 2 ist die eigentliche Absicherung —
- *       Prompts allein sind nicht verlaesslich.
- * v1.6: KALENDER-FIX — insertScheduled() speichert user_id jetzt auf den
- *       EINGELOGGTEN Ersteller (auth_user->sub), nicht mehr pauschal auf den
- *       Tenant-Owner via adminUserId(). Der Kalender (ScheduledPostController::
- *       index) filtert WHERE user_id = <eingeloggter User>; vorher landete die
- *       Kampagne stets auf User 1 (Owner) und war fuer andere Admins (z.B.
- *       User 18) unsichtbar, obwohl korrekt geplant + gepostet. adminUserId()
- *       bleibt Fallback fuer systemseitige Aufrufe ohne Login.
- * v1.5: TIMEZONE-FIX — DB ist UTC, PHP-Default-TZ Europe/Berlin. Inserts fuer
- *       scheduled_at, countdown_target, countdown_cta_expires jetzt via
- *       gmdate() (wie ScheduledPostController v3.2). Vorher landeten Berlin-
- *       Wallclock-Strings in der UTC-DB -> Cron publizierte 2h (CEST) zu
- *       spaet, Countdown endete 2h zu spaet. Die JSON-Vorschau (dry_run)
- *       zeigt weiterhin Lokalzeit (date()) fuer korrekte Anzeige im Modal.
- * v1.4: + slot_limit in scheduled_posts speichern. + public slots()-Endpoint
- *       fuer echten Restplatz-Zaehler (course_enrollments). Loest den Post ueber
- *       posts.id -> scheduled_posts.published_post_id auf -> kein Eingriff in
- *       den grossen ScheduledPostController noetig.
+ *       NOW(), MySQL laeuft auf UTC).
+ * v1.8: TIMING-FIX — (1) COUNTDOWN-ANKER = ERSTER Verkaufs-Post ('offer'),
+ *       nicht mehr der letzte. (2) LAST CALL wird RUECKWAERTS vom Aktionsende
+ *       geplant: scheduled_at = countdown_ende - final_hours (Default 12h).
+ *       Ergaenzend: src/cron/campaign-pin-runner.php pinnt den Last-Call-Post
+ *       nach dem Publish bis zum Countdown-Ende (Erkennung ueber
+ *       cta_style='fire', das ausschliesslich der Beat 'lastcall' setzt).
+ * v1.7: PREIS-WAHRHEIT-FIX — Prompt verbietet Gratis-Behauptungen bei
+ *       bezahlten Kursen; ScarcityClaimGuard prueft deterministisch nach.
+ * v1.6: KALENDER-FIX — insertScheduled() speichert user_id auf den
+ *       EINGELOGGTEN Ersteller (auth_user->sub), adminUserId() nur Fallback.
+ * v1.5: TIMEZONE-FIX — DB-Inserts via gmdate() (UTC), Vorschau via date().
+ * v1.4: + slot_limit + public slots()-Endpoint (echter Restplatz-Zaehler).
  * v1.3: Thumbnail + countdown_hours + limit_slots (Text) + Formatierung.
  * v1.2: DS24-Checkout + Vorschau-CTA. v1.1: scarcity_hours>0.
  *
- * Rein additiv. DB: 1 neue Spalte scheduled_posts.slot_limit (nullable).
+ * Rein additiv. DB: 1 Spalte scheduled_posts.slot_limit (nullable, seit v1.4).
  */
 
 namespace Glulando\Controllers;
@@ -113,7 +92,8 @@ class CommunityCampaignController
     /**
      * POST /admin/community-autopost/campaign
      * Body: course_id, start_date, interval_days, daily_time, arc, tone,
-     *       countdown_hours (0=aus), limit_slots (0=aus), final_hours, dry_run
+     *       countdown_hours (0=aus), limit_slots (0=aus), final_hours,
+     *       coupon_code (v2.0, optional), coupon_label (v2.0, optional), dry_run
      */
     public function generate(array $params = []): void
     {
@@ -146,16 +126,22 @@ class CommunityCampaignController
         // v1.8: Vorlauf des Last Calls vor dem Aktionsende (Default 12h).
         $finalHours = min(max((int)($in['final_hours'] ?? 12), 1), 72);
 
+        // v2.0: Gutschein-Code. Nur A-Z 0-9 _ - , 3-20 Zeichen, immer Uppercase.
+        $coupon = strtoupper(preg_replace('/[^A-Za-z0-9_\-]/', '', (string)($in['coupon_code'] ?? '')));
+        if (strlen($coupon) < 3 || strlen($coupon) > 20) $coupon = '';
+        // Freitext neben dem Code, z.B. "20 % Rabatt". Wird 1:1 uebernommen.
+        $couponLabel = mb_substr(trim((string)($in['coupon_label'] ?? '')), 0, 40);
+
         // v1.7: Effektiver Preis fuer die Wahrheitspruefung der Verknappung.
         $effPrice = ScarcityClaimGuard::effectivePrice($course);
 
-        $posts = $this->generateSeries($wid, $course, $beats, $tone, $effPrice);
+        $posts = $this->generateSeries($wid, $course, $beats, $tone, $effPrice, $coupon !== '');
         if (!$posts) {
             Response::error('KI konnte die Kampagne nicht erstellen. AI-Key pruefen und erneut versuchen.', 500);
             return;
         }
 
-        $link       = $this->ctaLink($wid, $course);
+        $link       = $this->ctaLink($wid, $course, $coupon);
         $isCheckout = $this->hasCheckout($course);
         $thumb      = trim((string)($course->thumbnail_url ?? '')) ?: null;
 
@@ -179,9 +165,7 @@ class CommunityCampaignController
         }
 
         /* v1.8: Last Call rueckwaerts vom Aktionsende planen statt im Raster.
-           Clamps: mindestens 1h nach dem Angebots-Post, immer vor dem Ende.
-           Passt beides nicht (z.B. sehr kurzer Countdown), bleibt es beim
-           regulaeren Raster (lastCallTs = 0). */
+           Clamps: mindestens 1h nach dem Angebots-Post, immer vor dem Ende. */
         $lastCallTs = 0;
         if ($lastCallIdx !== false && $cdEndTs > 0) {
             $lastCallTs = $cdEndTs - $finalHours * 3600;
@@ -193,6 +177,9 @@ class CommunityCampaignController
         $countdownUtc   = $cdEndTs > 0 ? gmdate('Y-m-d H:i:s', $cdEndTs) : null; // v1.5: UTC fuer DB
         $countdownLocal = $cdEndTs > 0 ? date('Y-m-d H:i:s', $cdEndTs) : null;   // Lokal fuer Vorschau
         $ctaExpiresUtc  = $countdownUtc;
+
+        // v2.0: Gueltigkeits-Hinweis fuer die Code-Zeile (Lokalzeit, deutsch).
+        $couponValidTxt = $cdEndTs > 0 ? date('d.m.Y, H:i', $cdEndTs) : '';
 
         // Bereits verkaufte Plaetze (fuer Vorschau-Anzeige "noch X von Y").
         $soldNow = $limitSlots > 0 ? $this->soldCount($wid, $courseId) : 0;
@@ -206,6 +193,15 @@ class CommunityCampaignController
             if ($beat === 'lastcall' && $lastCallTs > 0) $postTs = $lastCallTs;
             $schedAtUtc   = gmdate('Y-m-d H:i:s', $postTs); // v1.5: UTC fuer DB
             $schedAtLocal = date('Y-m-d H:i:s', $postTs);   // Lokal fuer Vorschau
+
+            // v2.0: Code-Zeile deterministisch anhaengen (nur Verkaufs-Posts).
+            $content = $p['content'];
+            if ($isSell && $coupon !== '') {
+                $line = "\u{1F39F}\u{FE0F} Gutschein-Code: {$coupon}";
+                if ($couponLabel !== '')   $line .= " ({$couponLabel})";
+                if ($couponValidTxt !== '') $line .= " \u{2013} gueltig bis {$couponValidTxt} Uhr";
+                $content = rtrim($content) . "\n\n" . $line;
+            }
 
             // Verknappungstext: Platzbegrenzung (mit echtem Rest) hat Vorrang.
             $scarcityText = '';
@@ -227,7 +223,7 @@ class CommunityCampaignController
             $ctaText = $beat === 'lastcall' ? 'Jetzt sichern' : 'Zum Kurs';
 
             $row = [
-                'content'      => $p['content'],
+                'content'      => $content,
                 'scheduled_at' => $schedAtLocal,
                 'beat'         => $beat,
                 'is_sell'      => $isSell,
@@ -240,6 +236,11 @@ class CommunityCampaignController
                 if ($countdownLocal)     $row['countdown_until'] = $countdownLocal;
                 if ($limitSlots > 0) { $row['slot_limit'] = $limitSlots; $row['slot_sold'] = $soldNow; }
                 if ($scarcityText !== '') $row['scarcity_text'] = mb_substr($scarcityText, 0, 120);
+                // v2.0: Vorschau-Info fuer den Admin.
+                if ($coupon !== '') {
+                    $row['coupon_code']     = $coupon;
+                    $row['coupon_prefilled'] = $isCheckout;
+                }
                 // v1.8: Vorschau-Hinweis fuer den Admin.
                 if ($beat === 'lastcall' && $lastCallTs > 0) {
                     $row['pinned_until'] = $countdownLocal;
@@ -249,7 +250,7 @@ class CommunityCampaignController
 
             if (!$dryRun) {
                 $row['id'] = $this->insertScheduled(
-                    $wid, $p['content'], $schedAtUtc, $beat, $isSell, $courseId,
+                    $wid, $content, $schedAtUtc, $beat, $isSell, $courseId,
                     $link, $ctaText, $countdownUtc, $ctaExpiresUtc, $scarcityText, $scHours,
                     ($isSell ? $thumb : null),
                     ($isSell && $limitSlots > 0 ? $limitSlots : null)
@@ -270,6 +271,7 @@ class CommunityCampaignController
             'dry_run'           => $dryRun,
             'countdown_end'     => $countdownLocal,
             'final_hours'       => $finalHours,
+            'coupon_code'       => $coupon ?: null,
             'course_publish_at' => $coursePublishAt,
             'course'            => ['id' => (int)$course->id, 'title' => $course->title, 'status' => $course->status],
         ], $dryRun ? 'Vorschau erstellt.' : count($planned) . ' Posts als Kampagne geplant.');
@@ -279,8 +281,6 @@ class CommunityCampaignController
      * v1.9: Setzt courses.publish_at auf den Zeitpunkt des Verkaufs-Ankers
      * minus Vorlauf — aber nur, wenn der Kurs ein Entwurf ist. Der Cron
      * runCourseScheduledPublish() schaltet ihn dann live.
-     * Gibt die geplante Lokalzeit zurueck (auch im dry_run, fuer die Vorschau)
-     * oder null, wenn nichts zu tun ist.
      * Fail-silent: ein Fehler darf die fertige Kampagne nie kippen.
      */
     private function scheduleCoursePublish(int $wid, int $courseId, object $course, array $beats, int $anchorIdx, int $anchorTs, int $lastCallTs, bool $dryRun): ?string
@@ -354,7 +354,7 @@ class CommunityCampaignController
     }
 
     /** Ein AI-Call -> komplette Serie als JSON-Array. */
-    private function generateSeries(int $wid, object $course, array $beats, string $tone, float $effPrice = 0.0): ?array
+    private function generateSeries(int $wid, object $course, array $beats, string $tone, float $effPrice = 0.0, bool $hasCoupon = false): ?array
     {
         $bullets = [];
         if (!empty($course->sales_bullets)) {
@@ -407,6 +407,14 @@ class CommunityCampaignController
             $sys .= "- Auch nicht zeitlich begrenzt (\"nur diese Woche kostenlos\" ist VERBOTEN).\n";
             $sys .= "- Verknappung immer ueber Zeit/Plaetze/Aktionspreis, niemals ueber Kostenlosigkeit.\n";
             $sys .= "- Unwahre Preisangaben sind rechtswidrig (irrefuehrende Werbung).\n";
+        }
+
+        // v2.0: Der Code wird deterministisch angehaengt — die KI darf keinen erfinden.
+        if ($hasCoupon) {
+            $sys .= "\n\nGUTSCHEIN-REGEL (NICHT VERLETZEN):\n";
+            $sys .= "Es gibt einen Rabatt-Code. Er wird vom System automatisch als eigene Zeile unter den Verkaufs-Post gesetzt.\n";
+            $sys .= "- Erfinde NIEMALS selbst einen Code und nenne KEINEN konkreten Code im Text.\n";
+            $sys .= "- Du darfst den Rabatt allgemein erwaehnen (z.B. \"mit dem Code unten\"), aber nenne keine Prozentzahl, die dir nicht vorgegeben wurde.\n";
         }
 
         $sys .= "\n\nTONALITAET: {$tone}\n";
@@ -486,9 +494,7 @@ class CommunityCampaignController
     {
         /* v1.6: FIX — user_id = eingeloggter Ersteller, nicht pauschal Tenant-Owner.
            Der Kalender (ScheduledPostController::index) filtert WHERE user_id =
-           <eingeloggter User>. Vorher schrieb adminUserId() stets den Owner
-           (User 1) -> Kampagne war fuer andere Admins (z.B. User 18) im Kalender
-           unsichtbar. adminUserId() bleibt Fallback fuer Aufrufe ohne Login. */
+           <eingeloggter User>. adminUserId() bleibt Fallback ohne Login. */
         $loggedInUid = (int)($GLOBALS['auth_user']->sub ?? 0);
         $userId = $loggedInUid > 0 ? $loggedInUid : $this->adminUserId($wid);
 
@@ -541,10 +547,20 @@ class CommunityCampaignController
         return !empty($course->digistore_product_id) && preg_match('/^[A-Za-z0-9]+$/', (string)$course->digistore_product_id);
     }
 
-    private function ctaLink(int $wid, object $course): ?string
+    /**
+     * CTA-Ziel der Verkaufs-Posts.
+     * v2.0: Bei DS24-Checkout wird ein vorhandener Gutschein-Code als
+     * ?voucher=CODE angehaengt (gleiches Muster wie SalesCouponService) —
+     * der Code ist damit im Checkout vorausgefuellt. Bei der Kursseite
+     * (kein DS24-Produkt) bleibt die URL unveraendert; der Code steht dort
+     * nur im Post-Text.
+     */
+    private function ctaLink(int $wid, object $course, string $coupon = ''): ?string
     {
         if ($this->hasCheckout($course)) {
-            return 'https://www.digistore24.com/product/' . (string)$course->digistore_product_id;
+            $url = 'https://www.digistore24.com/product/' . (string)$course->digistore_product_id;
+            if ($coupon !== '') $url .= '?voucher=' . rawurlencode($coupon);
+            return $url;
         }
         $tn = $this->db->queryOne(
             "SELECT subdomain FROM tenants WHERE id = (SELECT tenant_id FROM webapps WHERE id = ?)", [$wid]
@@ -570,9 +586,8 @@ class CommunityCampaignController
 
     /**
      * Liste der Kurse fuer den Kampagnen-Picker.
-     * v1.9: Entwuerfe sind jetzt waehlbar — sie gehen automatisch mit dem
-     * Angebots-Post live (siehe scheduleCoursePublish). Veroeffentlichte
-     * Kurse stehen oben, damit sich am gewohnten Verhalten nichts aendert.
+     * v1.9: Entwuerfe sind waehlbar — sie gehen automatisch mit dem
+     * Angebots-Post live (siehe scheduleCoursePublish).
      */
     public function courses(array $params = []): void
     {
