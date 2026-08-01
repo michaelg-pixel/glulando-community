@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando.de — FakeMemberExpertReplyService v3.20 (LITE Phase 3.5)
+ * glulando.de — FakeMemberExpertReplyService v3.21 (LITE Phase 3.5)
+ * v3.21 (2026-08-01): FIX Alters-Gate. Seit v3.19 zieht die SQL-Abfrage bereits
+ *      ab 15 Min (Guide-Fenster); die 60-Min-Sperre fuer Fachfragen lief danach
+ *      nur noch in PHP ueber strtotime($q->created_at). MySQL speichert UTC,
+ *      der PHP-Cron laeuft auf Europe/Berlin -> strtotime rechnete +120 Min
+ *      drauf, das Gate hielt nie. Ergebnis: Experten antworteten nach ~15 Min
+ *      statt 60. Jetzt wird das Alter direkt in SQL berechnet
+ *      (TIMESTAMPDIFF(MINUTE, created_at, NOW()) AS age_min) -> zeitzonen-immun.
  * v3.20 (2026-07-29): Regex-Fallback fuers Guide-Routing. Bisher entschied
  *      ALLEIN der QueryIntentClassifier (AI-Call) ueber platform_meta. Faellt
  *      der aus oder urteilt er falsch, waere "Wo finde ich meine Kurse?" bei
@@ -36,23 +43,14 @@
  *      unveraendert. Analog SpaceAutoReplyService v3.9 (KI-Coach).
  * v3.16 (2026-06-07): KI-Experten kennen + verlinken jetzt echte PDF-Resources.
  *      1) AntiHallucinationGuard::block($wid,$isDE) wird in generateExpertResponse()
- *         in den System-Prompt gegeben — identisch zum Auto-Post-Pfad. Bisher
- *         fehlte das komplett: Experten kannten die echten /resources/{id}-PDFs
- *         (aus /admin/courses -> pdf_resources, is_public=1) gar nicht und konnten
- *         sie nur zufaellig/halluziniert erwaehnen.
+ *         in den System-Prompt gegeben — identisch zum Auto-Post-Pfad.
  *      2) AdvertLabelEnforcer::enforce() wird mit $wid aufgerufen -> v1.3/v1.4
- *         autoLinkNamedResources() greift: nennt ein Experte einen echten
- *         Resource-Titel ohne Link, wird der Link automatisch nachgetragen
- *         (kein toter PDF-Verweis mehr + Werbe-Label). Vorher ohne $wid -> Backstop
- *         lief nicht (gleicher Bug wie im Auto-Post bis v8.9).
+ *         autoLinkNamedResources() greift.
  * v3.15 (2026-05-30): + CommunityEventContextService - bei Event-/Termin-Fragen
  *      werden ECHTE kommende Events aus dem Kalender in den Prompt gegeben.
- *      Verhindert Termin-Halluzination ("naechstes Event am X" / "kein Event").
  * v3.14 (2026-05-11): FIX is_ai_reply=1 wird beim INSERT gesetzt → konsistent
  *      mit autoreply-queue-v3.php + EU AI Act Art. 50 (Transparenz).
  * v3.13 (2026-05-09): + AdvertLabelEnforcer auf finalem Reply (UWG §5a Abs. 4).
- *      Garantiert dass jeder externe Link " (Werbung)" traegt - auch wenn die KI
- *      die Compliance-Regel im Prompt vergisst.
  * v3.12: + AiComplianceTextRules am Ende des System-Prompts.
  * v3.11: + OfferContextHelper im Experten-Prompt.
  * v3.10: commentTargetsNonFakeUser - skip wenn @-Mention an Nicht-KI-User
@@ -213,8 +211,11 @@ class FakeMemberExpertReplyService
 
         $userSql = self::userAllowedSql();
 
+        // v3.21: age_min kommt aus MySQL (UTC-konsistent), NICHT mehr aus PHP.
         $questions = $this->db->query(
-            "SELECT c.id, c.post_id, c.content, c.user_id, c.created_at, c.fake_member_id as asker_fm_id, COALESCE(c.display_name_override, u.name) as asker_name
+            "SELECT c.id, c.post_id, c.content, c.user_id, c.created_at,
+                    TIMESTAMPDIFF(MINUTE, c.created_at, NOW()) AS age_min,
+                    c.fake_member_id as asker_fm_id, COALESCE(c.display_name_override, u.name) as asker_name
              FROM comments c JOIN users u ON u.id = c.user_id JOIN posts p ON p.id = c.post_id
              WHERE p.webapp_id = ? AND c.created_at >= DATE_SUB(NOW(), INTERVAL 12 HOUR) AND c.created_at <= DATE_SUB(NOW(), INTERVAL ? MINUTE)
                AND c.fake_member_id IS NULL AND c.is_ai_reply = 0 AND {$userSql}
@@ -223,7 +224,9 @@ class FakeMemberExpertReplyService
         );
 
         $postQuestions = $this->db->query(
-            "SELECT p.id as post_id, 0 as id, p.content, p.user_id, p.created_at, p.fake_member_id as asker_fm_id, COALESCE(p.display_name_override, u.name) as asker_name
+            "SELECT p.id as post_id, 0 as id, p.content, p.user_id, p.created_at,
+                    TIMESTAMPDIFF(MINUTE, p.created_at, NOW()) AS age_min,
+                    p.fake_member_id as asker_fm_id, COALESCE(p.display_name_override, u.name) as asker_name
              FROM posts p JOIN users u ON u.id = p.user_id
              WHERE p.webapp_id = ? AND p.created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR) AND p.created_at <= DATE_SUB(NOW(), INTERVAL ? MINUTE)
                AND p.fake_member_id IS NULL AND p.ai_commented = 0 AND p.is_ai_generated = 0
@@ -247,12 +250,10 @@ class FakeMemberExpertReplyService
             // v3.19: Alters-Gate. Plattform-/Navigationsfragen duerfen ab
             // GUIDE_MIN_AGE_MINUTES beantwortet werden, alles andere erst ab
             // $fullAge (Community-First-Delay). Laeuft VOR dem Post-Lock.
+            // v3.21: age_min aus SQL -> keine Zeitzonen-Verschiebung mehr.
             $looksPlatform = self::looksPlatformQuestion((string)$q->content);
-            $askedAt = strtotime((string)($q->created_at ?? ''));
-            if ($askedAt) {
-                $ageMin = (int)floor((time() - $askedAt) / 60);
-                if ($ageMin < $fullAge && !$looksPlatform) continue;
-            }
+            $ageMin = (int)($q->age_min ?? 0);
+            if ($ageMin < $fullAge && !$looksPlatform) continue;
 
             if ($maxPerMemberDay > 0) {
                 $memberToday = $this->db->queryOne("SELECT COUNT(*) as cnt FROM fake_member_activities fa JOIN fake_community_members fm ON fm.id = fa.fake_member_id AND fm.specialty IS NOT NULL WHERE fa.webapp_id = ? AND DATE(fa.created_at) = CURDATE() AND fa.target_post_id IN (SELECT id FROM posts WHERE user_id = ? AND webapp_id = ?)", [$wid, (int)$q->user_id, $wid]);
@@ -519,9 +520,7 @@ class FakeMemberExpertReplyService
         } catch (\Throwable $e) { error_log("[ExpertAgent] ComplianceRules: " . $e->getMessage()); }
 
         // v3.16: Echte PDF-Resources/Kurse/Affiliates in den Prompt geben, damit
-        // KI-Experten echte Downloads korrekt nennen UND verlinken (statt zu
-        // halluzinieren oder Titel ohne Link zu nennen). Gleiche Schicht wie im
-        // Auto-Post-Pfad (CommunityAutoPostController v8.3).
+        // KI-Experten echte Downloads korrekt nennen UND verlinken.
         try { $sys .= AntiHallucinationGuard::block($wid, $isDE); } catch (\Throwable $e) { error_log("[ExpertAgent] AntiHalluc: " . $e->getMessage()); }
 
         try {
