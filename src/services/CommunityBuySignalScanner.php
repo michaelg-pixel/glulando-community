@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — CommunityBuySignalScanner v1.0
+ * glulando.de — CommunityBuySignalScanner v1.1
+ *
+ * v1.1 (2026-08-01): Reply-Delay 3 Min -> 20-30 Min (randomisiert). Angleichung
+ *      an SalesSignalDetector v4.7 / Community-First-Delay. 3 Min wirkte
+ *      robotic und liess echten Membern keinen Raum zu reagieren.
  *
  * Phase-3-Komponente: Erkennt Kaufsignale in Member-Folge-Kommentaren und
  * leitet an den existierenden SalesReplyService (sales_reply_queue) weiter.
@@ -31,8 +35,12 @@ class CommunityBuySignalScanner
     /** Nur Kaufsignal-Member-Kommentare der letzten N Minuten scannen */
     private const LOOKBACK_MINUTES = 30;
 
-    /** Min. Verzoegerung zwischen Member-Kommentar und Sales-Reply */
+    /** Min. Alter des Member-Kommentars bevor er ueberhaupt gescannt wird */
     private const REPLY_DELAY_MINUTES = 2;
+
+    /** v1.1: Verzoegerung bis die Sales-Antwort gepostet wird (Minuten) */
+    private const POST_DELAY_MIN = 20;
+    private const POST_DELAY_MAX = 30;
 
     public function __construct() { $this->db = Database::getInstance(); }
 
@@ -106,17 +114,20 @@ class CommunityBuySignalScanner
             $courseId = $this->resolveCourseId($wid, (int)$c->post_id, $c->content);
             if (!$courseId) { $stats['skipped']++; continue; }
 
+            // v1.1: randomisierte Verzoegerung 20-30 Min statt fix 3 Min
+            $delayMin = rand(self::POST_DELAY_MIN, self::POST_DELAY_MAX);
+
             // Queue-Entry
             try {
                 $this->db->insert(
                     "INSERT INTO sales_reply_queue
                        (webapp_id, post_id, comment_id, user_id, course_id, member_text, hook, source_type, status, process_after, created_at)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, 'community_comment', 'pending', DATE_ADD(NOW(), INTERVAL 3 MINUTE), NOW())",
+                     VALUES (?, ?, ?, ?, ?, ?, ?, 'community_comment', 'pending', DATE_ADD(NOW(), INTERVAL ? MINUTE), NOW())",
                     [$wid, (int)$c->post_id, (int)$c->comment_id, (int)$c->user_id, $courseId,
-                     mb_substr($c->content, 0, 500), $result['matched_keyword'] ?? $result['signal']]
+                     mb_substr($c->content, 0, 500), $result['matched_keyword'] ?? $result['signal'], $delayMin]
                 );
                 $stats['queued']++;
-                error_log("[BuySignalScanner] wid={$wid} comment={$c->comment_id} signal={$result['signal']} course={$courseId}");
+                error_log("[BuySignalScanner] wid={$wid} comment={$c->comment_id} signal={$result['signal']} course={$courseId} delay={$delayMin}m");
             } catch (\Throwable $e) {
                 error_log("[BuySignalScanner] insert failed: " . $e->getMessage());
                 $stats['skipped']++;
