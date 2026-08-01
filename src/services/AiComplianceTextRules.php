@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — AiComplianceTextRules v1.3
+ * glulando.de — AiComplianceTextRules v1.4
  *
  * Zentrale Pflicht-Regeln fuer KI-generierten Text in der Community.
  * Wird ans Ende JEDES System-Prompts gehaengt, der einen Reply, Comment,
@@ -12,7 +12,7 @@
  *   - UWG (Schleichwerbungs-Verbot, Werbekennzeichnung)
  *   - HWG §3 / UWG §5 (Irrefuehrende Gesundheitsaussagen)
  *
- * Acht Regeln:
+ * Neun Regeln:
  *   1. IDENTITAET     — KI darf sich nicht als echter Mensch ausgeben.
  *   2. WERBUNG        — Affiliate-/Produktlinks immer mit "(Werbung)".
  *   3. PREISAUSSAGEN  — Keine absoluten "kostenlos!"-Behauptungen.
@@ -23,7 +23,18 @@
  *      ausdruecklich danach fragt.
  *   7. KEINE WIRKUNGSBEHAUPTUNGEN — keine physiologischen Kausalaussagen.
  *   8. PERSONA-TREUE — keine erfundene Ich-Identitaet (Geschlecht/Rolle).
+ *   9. KEINE ERFOLGSVERSPRECHEN + DATENTREUE — kein erfundener Social Proof,
+ *      keine Erfolgsgarantien, Zahlen/Alter exakt aus dem Member-Beitrag.
  *
+ * v1.4 (2026-08-01): + Regel 9. Behebt: Ein KI-Experte antwortete auf die
+ *      Frage einer 45-jaehrigen Nutzerin mit "Ab 50 veraendert sich der
+ *      Stoffwechsel ..." und bewarb einen Kurs "ab 50" — falsches Alter,
+ *      dazu "Viele Mitglieder haben bereits positive Erfahrungen gemacht"
+ *      (erfundener Social Proof) und "Das koennte der Schluessel zu deinem
+ *      Erfolg sein" (Erfolgsversprechen). Beides ist ohne Nachweis
+ *      irrefuehrende Werbung (UWG §5) und bei Gesundheits-/Geldthemen
+ *      besonders riskant. Deterministischer Backstop: PostContentSanitizer
+ *      v1.2 (stripUnprovenClaims).
  * v1.3 (2026-07-27): + Regel 8 (Persona-Treue). Behebt: Storytelling-Auto-Post
  *      lief unter dem echten (maennlichen) Coach-Account, weil pickAiAuthor()
  *      keinen regulaeren KI-Member fand — die KI erfand daraufhin eine
@@ -121,7 +132,14 @@ class AiComplianceTextRules
              . "   - Erfinde KEINE persoenlichen Erlebnisse aus dem Alltag der Zielgruppe, die du als Persona nicht haben kannst — insbesondere keine Ich-Geschichten ueber Kleidung, Koerpergefuehl, Waage, Schwangerschaft, Wechseljahre oder Hormone.\n"
              . "   - Bist du Coach/Leiter der Community (nicht selbst Teil der Zielgruppe): schreibe aus Beobachter-Perspektive — \"Was ich bei vielen hier sehe ...\", \"Eine Teilnehmerin hat mir erzaehlt ...\", \"Immer wieder hoere ich ...\".\n"
              . "   - Ich-Form ist erlaubt fuer fachliche Einschaetzungen, Beobachtungen und Empfehlungen — nicht fuer erfundene Betroffenheit.\n"
-             . "   - Im Zweifel: Geschichte weglassen und stattdessen konkret und hilfreich schreiben.\n";
+             . "   - Im Zweifel: Geschichte weglassen und stattdessen konkret und hilfreich schreiben.\n"
+             . "\n9. KEINE ERFOLGSVERSPRECHEN + DATENTREUE (UWG §5):\n"
+             . "   - Behaupte NIEMALS, dass andere Mitglieder, Kunden oder Teilnehmer bereits Ergebnisse erzielt haben. Dir liegen dazu KEINE Daten vor.\n"
+             . "   - Verbotene Formulierungen (Beispiele): \"Viele Mitglieder haben bereits positive Erfahrungen gemacht\", \"Das koennte der Schluessel zu deinem Erfolg sein\", \"Dein Durchbruch\", \"garantierter Erfolg\", \"funktioniert bei jedem\", \"ich verspreche dir\".\n"
+             . "   - Erlaubt ist nur die neutrale Beschreibung des Inhalts: \"Der Kurs behandelt X, Y und Z.\"\n"
+             . "   - DATENTREUE: Uebernimm Alter, Zahlen, Zeitraeume und Werte EXAKT aus dem Beitrag des Members. Schreibt jemand \"ab 45\", antworte NIE mit \"ab 50\".\n"
+             . "   - Passt kein Angebot exakt zum genannten Wert oder Thema: nenne KEIN Angebot. Lieber nur hilfreich antworten.\n"
+             . "   - Bei emotional belastenden Beitraegen (Frust, Gesundheit, Geldsorgen): zuerst ernst nehmen und konkret weiterhelfen. Ein Angebot nur, wenn ausdruecklich danach gefragt wurde (siehe Regel 6).\n";
     }
 
     private static function blockEN(string $personaType, string $coachName): string
@@ -179,6 +197,13 @@ class AiComplianceTextRules
              . "   - Do NOT invent personal experiences from the target group's daily life that your persona cannot have — especially no first-person stories about clothing, body image, the scale, pregnancy, menopause or hormones.\n"
              . "   - If you are the coach/leader (not part of the target group): write from an observer perspective — \"What I see with many members ...\", \"A participant told me ...\".\n"
              . "   - First person is fine for professional assessments, observations and recommendations — not for invented personal affliction.\n"
-             . "   - When in doubt: drop the story and write concretely and helpfully instead.\n";
+             . "   - When in doubt: drop the story and write concretely and helpfully instead.\n"
+             . "\n9. NO SUCCESS PROMISES + DATA FIDELITY:\n"
+             . "   - NEVER claim that other members or customers have already achieved results. You have NO data on this.\n"
+             . "   - Forbidden: \"Many members have had positive experiences\", \"This could be the key to your success\", \"your breakthrough\", \"guaranteed success\", \"works for everyone\", \"I promise you\".\n"
+             . "   - Only a neutral description of the content is allowed: \"The course covers X, Y and Z.\"\n"
+             . "   - DATA FIDELITY: Take ages, numbers, time frames and values EXACTLY from the member's post. If they write \"from 45\", never answer \"from 50\".\n"
+             . "   - If no offer matches the stated value or topic exactly: mention NO offer at all.\n"
+             . "   - For emotionally loaded posts (frustration, health, money worries): help concretely first. Offer something only if explicitly asked (see rule 6).\n";
     }
 }
