@@ -1,5 +1,5 @@
 /**
- * admin-community-calendar-campaign-patch.js v1.3 (31.07.2026)
+ * admin-community-calendar-campaign-patch.js v1.4 (01.08.2026)
  *
  * Button "🚀 Kampagne" auf /admin/community-calendar. Modal:
  *   - Videokurs waehlen (GET /admin/community-autopost/campaign/courses)
@@ -7,17 +7,19 @@
  *   - Startdatum, Uhrzeit, Abstand in Tagen
  *   - Countdown-Dauer (Stunden) -> Button wird nach Ablauf deaktiviert
  *   - Begrenzte Plaetze (Verknappungs-Text)
+ *   - Gutschein-Code + Rabatt-Label (v1.4)
  *   - "Vorschau" (dry_run) / "Kampagne planen"
  *
  * Verkaufs-Posts bekommen automatisch: CTA-Button (DS24-Checkout > Kursseite),
  * Kurs-Thumbnail als Bild, Countdown mit Button-Deaktivierung, Verknappung.
  *
+ * v1.4: + Gutschein-Code (Backend v2.0). Der Code muss vorher bei Digistore24
+ *       angelegt sein — Glulando erzeugt ihn nicht. Wirkung: CTA-URL der
+ *       Verkaufs-Posts bekommt ?voucher=CODE (im Checkout vorausgefuellt) und
+ *       der Code wird als eigene Zeile unter Angebot + Last Call gesetzt.
  * v1.3: + Entwurfs-Kurse waehlbar (Backend v1.9). Ein Entwurf geht automatisch
- *       kurz vor dem Angebots-Post live — die Aufwaerm-Posts laufen also,
- *       waehrend der Kurs noch unsichtbar ist. Picker kennzeichnet Entwuerfe,
- *       Hinweis + Vorschau zeigen den Live-Termin.
- * v1.2: + Countdown-Dauer + Platzbegrenzung im Modal. Vorschau zeigt Bild-
- *       Hinweis + "Button endet"-Info. v1.1: CTA-Button in Vorschau.
+ *       kurz vor dem Angebots-Post live.
+ * v1.2: + Countdown-Dauer + Platzbegrenzung im Modal. v1.1: CTA in Vorschau.
  *
  * Nicht-destruktiv. Mobil optimiert, gl-cmp-Prefix. Max 300 Zeilen.
  */
@@ -45,10 +47,11 @@ function injectStyle(){
  '.gl-cmp-sell{border-color:rgba(34,197,94,.4);background:rgba(34,197,94,.06)}'+
  '.gl-cmp-img{margin-top:8px;font-size:11px;color:#0369a1;background:rgba(14,165,233,.1);border-radius:6px;padding:4px 8px;display:inline-block}'+
  '.gl-cmp-scar{margin-top:8px;font-size:11px;color:#b45309;background:rgba(245,158,11,.12);border-radius:6px;padding:4px 8px;display:inline-block}'+
+ '.gl-cmp-code{margin-top:8px;font-size:11px;color:#166534;background:rgba(34,197,94,.14);border-radius:6px;padding:4px 8px;display:inline-block;font-weight:600}'+
  '.gl-cmp-cd{margin-top:8px;font-size:11px;color:#dc2626;font-weight:600}'+
  '.gl-cmp-live{margin-top:12px;font-size:12px;color:#5b21b6;background:rgba(139,92,246,.12);border-radius:8px;padding:8px 10px;line-height:1.5}'+
  '.gl-cmp-cta{margin-top:10px;display:block;text-align:center;background:linear-gradient(135deg,#f97316,#ef4444);color:#fff;font-weight:700;font-size:13px;padding:10px;border-radius:10px;text-decoration:none}'+
- '.gl-cmp-cta small{display:block;font-weight:400;font-size:10px;opacity:.85;margin-top:2px}'+
+ '.gl-cmp-cta small{display:block;font-weight:400;font-size:10px;opacity:.85;margin-top:2px;word-break:break-all}'+
  '.gl-cmp-foot{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:18px}'+
  '@media(max-width:768px){.gl-cmp-overlay{align-items:flex-end;padding:0}.gl-cmp-box{max-width:100%;border-radius:16px 16px 0 0;max-height:95dvh}.gl-cmp-foot .btn{flex:1;justify-content:center}}';
  document.head.appendChild(st);
@@ -89,9 +92,14 @@ function openModal(){
    '</div>'+
    '<div class="gl-cmp-row">'+
      '<div><label>⏱️ Countdown-Dauer (Std., 0=aus)</label><input type="number" class="form-input" id="gl-cmp-cd" value="48" min="0" max="720" placeholder="z.B. 48"></div>'+
-     '<div><label>🎟️ Begrenzte Plätze (0=aus)</label><input type="number" class="form-input" id="gl-cmp-slots" value="0" min="0" max="100000" placeholder="z.B. 20"></div>'+
+     '<div><label>🪑 Begrenzte Plätze (0=aus)</label><input type="number" class="form-input" id="gl-cmp-slots" value="0" min="0" max="100000" placeholder="z.B. 20"></div>'+
    '</div>'+
    '<div class="text-sm text-muted" style="margin-top:6px;font-size:11px">Der CTA-Button der Verkaufs-Posts wird nach Ablauf des Countdowns automatisch deaktiviert. Plätze erscheinen als Verknappungs-Hinweis.</div>'+
+   '<div class="gl-cmp-row">'+
+     '<div><label>🎟️ Gutschein-Code (optional)</label><input type="text" class="form-input" id="gl-cmp-coupon" maxlength="20" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="z.B. LAUNCH20" style="text-transform:uppercase"></div>'+
+     '<div><label>Rabatt-Text (optional)</label><input type="text" class="form-input" id="gl-cmp-coupon-label" maxlength="40" placeholder="z.B. 20 % Rabatt"></div>'+
+   '</div>'+
+   '<div class="text-sm text-muted" id="gl-cmp-coupon-hint" style="margin-top:6px;font-size:11px">Wichtig: Den Code vorher bei <strong>Digistore24 → Gutscheine</strong> anlegen (gleiche Gültigkeit wie der Countdown). Er wird dann im Checkout vorausgefüllt und unter Angebot + Last Call eingeblendet.</div>'+
    '<div class="gl-cmp-row"><div>'+
      '<label>Tonalität (optional)</label>'+
      '<input type="text" class="form-input" id="gl-cmp-tone" placeholder="z.B. locker, motivierend, ehrlich">'+
@@ -112,6 +120,28 @@ function openModal(){
  function selectedCourse(){
   var v=ov.querySelector('#gl-cmp-course').value;
   return _courses.find(function(x){return String(x.id)===String(v);});
+ }
+
+ // v1.4: Code normalisieren (Uppercase, nur A-Z 0-9 _ -), damit Backend + DS24 matchen.
+ var couponEl=ov.querySelector('#gl-cmp-coupon');
+ couponEl.oninput=function(){
+  var v=this.value.toUpperCase().replace(/[^A-Z0-9_-]/g,'');
+  if(v!==this.value)this.value=v;
+  updateCouponHint();
+ };
+
+ function updateCouponHint(){
+  var hint=ov.querySelector('#gl-cmp-coupon-hint');
+  var code=couponEl.value.trim();
+  if(!code){
+   hint.innerHTML='Wichtig: Den Code vorher bei <strong>Digistore24 → Gutscheine</strong> anlegen (gleiche Gültigkeit wie der Countdown). Er wird dann im Checkout vorausgefüllt und unter Angebot + Last Call eingeblendet.';
+   return;
+  }
+  if(code.length<3){hint.innerHTML='⚠️ Der Code braucht mindestens 3 Zeichen — sonst wird er ignoriert.';return;}
+  var c=selectedCourse();
+  hint.innerHTML=(c&&c.has_checkout)
+   ? '✅ Code <strong>'+H.esc(code)+'</strong> wird im Digistore24-Checkout <strong>vorausgefüllt</strong> und steht im Post. Muss bei DS24 existieren.'
+   : '⚠️ Kein DS24-Produkt beim Kurs — der Code steht nur im Post-Text, wird aber nicht vorausgefüllt.';
  }
 
  function updateCourseHint(){
@@ -141,11 +171,11 @@ function openModal(){
    var t=(c.title||('Kurs #'+c.id))+(c.is_draft?'  📝 Entwurf':'');
    return '<option value="'+c.id+'">'+H.esc(t)+'</option>';
   }).join('');
-  updateCourseHint();
+  updateCourseHint();updateCouponHint();
  }).catch(function(){
   ov.querySelector('#gl-cmp-course').innerHTML='<option value="">Fehler beim Laden</option>';
  });
- ov.querySelector('#gl-cmp-course').onchange=updateCourseHint;
+ ov.querySelector('#gl-cmp-course').onchange=function(){updateCourseHint();updateCouponHint();};
 
  function payload(dry){
   return {
@@ -156,6 +186,8 @@ function openModal(){
    interval_days:parseInt(ov.querySelector('#gl-cmp-int').value)||1,
    countdown_hours:parseInt(ov.querySelector('#gl-cmp-cd').value)||0,
    limit_slots:parseInt(ov.querySelector('#gl-cmp-slots').value)||0,
+   coupon_code:couponEl.value.trim(),
+   coupon_label:ov.querySelector('#gl-cmp-coupon-label').value.trim(),
    tone:ov.querySelector('#gl-cmp-tone').value.trim(),
    dry_run:!!dry
   };
@@ -173,6 +205,10 @@ function openModal(){
     var extra='';
     if(p.image_url){extra+='<div class="gl-cmp-img">🖼️ Kurs-Bild wird angehängt</div>';}
     if(p.scarcity_text){extra+='<div class="gl-cmp-scar">⏳ '+H.esc(p.scarcity_text)+'</div>';}
+    if(p.coupon_code){
+     extra+='<div class="gl-cmp-code">🎟️ Code '+H.esc(p.coupon_code)+
+      (p.coupon_prefilled?' · im Checkout vorausgefüllt':' · nur im Text')+'</div>';
+    }
     if(p.countdown_until){extra+='<div class="gl-cmp-cd">🔥 Countdown bis '+H.esc(fmtDT(p.countdown_until))+' — Button wird danach deaktiviert</div>';}
     if(p.cta_url){
      var badge=p.cta_checkout?'Direkt zum Checkout':'Zur Kursseite';
@@ -186,9 +222,17 @@ function openModal(){
   box.scrollIntoView({behavior:'smooth',block:'nearest'});
  }
 
+ // v1.4: Code muss 3-20 Zeichen haben, sonst wuerde ihn das Backend still verwerfen.
+ function couponValid(pl){
+  if(!pl.coupon_code)return true;
+  if(pl.coupon_code.length<3){Toast.error('Gutschein-Code braucht mindestens 3 Zeichen');return false;}
+  return true;
+ }
+
  ov.querySelector('#gl-cmp-prev').onclick=async function(){
   var pl=payload(true);
   if(!pl.course_id){Toast.error('Bitte einen Kurs wählen');return;}
+  if(!couponValid(pl))return;
   var btn=this;btn.disabled=true;btn.innerHTML='⏳ KI schreibt…';
   try{
    var r=await API.post('/admin/community-autopost/campaign',pl);
@@ -201,6 +245,7 @@ function openModal(){
  ov.querySelector('#gl-cmp-plan').onclick=async function(){
   var pl=payload(false);
   if(!pl.course_id){Toast.error('Bitte einen Kurs wählen');return;}
+  if(!couponValid(pl))return;
   var btn=this;btn.disabled=true;btn.innerHTML='⏳ Plane…';
   try{
    var r=await API.post('/admin/community-autopost/campaign',pl);
