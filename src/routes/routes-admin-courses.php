@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Admin Course Routes v2.1
+ * glulando.de — Admin Course Routes v2.2
+ * v2.2 01.08.2026: + GET/PUT /{id}/disclaimer (AdminCourseDisclaimerController).
+ *      Admin schaltet den Kurs-Disclaimer pro Kurs an/aus und hinterlegt
+ *      optional einen eigenen Text. Bisher war disclaimer_required nur per
+ *      SQL setzbar -> neue Kurse liefen ohne Aufklaerungs-Popup. Steht bei
+ *      den anderen /{id}/*-Routen, kollidiert nicht mit PATCH /{id}.
  * v2.1 25.07.2026: + POST /bundles/{id}/schedule (Bundle zeitgesteuert
  *      veroeffentlichen). Steht VOR /{id}/schedule, damit der Wildcard das
  *      Bundle-Segment nicht schluckt.
@@ -25,6 +30,7 @@
 
 use Glulando\Controllers\AdminCourseController;
 use Glulando\Controllers\AdminCourseBillingController;
+use Glulando\Controllers\AdminCourseDisclaimerController;
 use Glulando\Controllers\AdminCoursePromoController;
 use Glulando\Controllers\AdminCourseScheduleController;
 use Glulando\Controllers\CourseAiAssistController;
@@ -55,6 +61,10 @@ return function ($router) {
         $r->post('',                 [AdminCourseController::class, 'createCourse']);
         $r->patch('/{id}',           [AdminCourseController::class, 'updateCourse']);
         $r->delete('/{id}',          [AdminCourseController::class, 'deleteCourse']);
+
+        // v2.2: Kurs-Disclaimer (Aufklaerung vor Kursstart) an/aus + Text
+        $r->get('/{id}/disclaimer',  [AdminCourseDisclaimerController::class, 'show']);
+        $r->put('/{id}/disclaimer',  [AdminCourseDisclaimerController::class, 'save']);
 
         // v2.0: Termin setzen/entfernen (Kurs)
         $r->post('/{id}/schedule',   [AdminCourseScheduleController::class, 'setSchedule']);
