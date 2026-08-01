@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Sales Signal Detector v4.6
+ * glulando.de — Sales Signal Detector v4.7
+ * v4.7 (2026-08-01): Antwort-Delay 3-8 Min -> 20-30 Min. Angleichung an den
+ *       Community-First-Delay (FakeMemberExpertReplyService v3.21, 60 Min).
+ *       Sales-Replies duerfen schneller sein als Fachantworten, aber 3-8 Min
+ *       wirkte robotic und liess echten Membern keinen Raum zu reagieren.
  * v4.6 (2026-05-06): Member/Free-Filter konsistent + Schutz gegen KI-Comments.
  *       - u.role IN ('member','free') statt nur 'member' (free-Member werden sonst ignoriert)
  *       - c.fake_member_id IS NULL (verhindert SalesSignal-Trigger auf KI-Experten-Comments)
@@ -24,6 +28,10 @@ class SalesSignalDetector
 {
     /** v4.5: Mindest-Relevance fuer eine Kurs-Empfehlung. Darunter -> kein Signal. */
     private const MIN_RELEVANCE = 70;
+
+    /** v4.7: Verzoegerung bis die Sales-Antwort gepostet wird (Minuten). */
+    private const REPLY_DELAY_MIN = 20;
+    private const REPLY_DELAY_MAX = 30;
 
     /** v4.3: Negativ-Keywords — wenn eines vorkommt -> kein Sales-Signal + Opt-out */
     private const NEGATIVE_KEYWORDS = [
@@ -140,7 +148,8 @@ class SalesSignalDetector
                 $courseId = (int)$result['course_id'];
                 $hook = $result['hook'] ?? 'Ich hab einen Tipp fuer dich';
 
-                $delayMin = rand(3, 8);
+                // v4.7: 20-30 Min statt 3-8 Min.
+                $delayMin = rand(self::REPLY_DELAY_MIN, self::REPLY_DELAY_MAX);
                 try {
                     $this->db->insert(
                         "INSERT INTO sales_reply_queue (webapp_id, post_id, comment_id, user_id, course_id, member_text, hook, source_type, process_after, created_at)
