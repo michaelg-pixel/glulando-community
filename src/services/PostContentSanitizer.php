@@ -1,8 +1,19 @@
 <?php
 /**
- * glulando.de — PostContentSanitizer v1.1 (03.06.2026)
+ * glulando.de — PostContentSanitizer v1.2 (01.08.2026)
  *
  * Deterministische 2. Schicht gegen halluzinierte Links/Assets in KI-Texten.
+ *
+ * v1.2 01.08.2026: + stripUnprovenClaims(). Backstop gegen unbelegte
+ *   Erfolgsversprechen und erfundenen Social Proof in KI-Kommentaren, z.B.
+ *   >Viele Mitglieder haben bereits positive Erfahrungen gemacht ... Das
+ *   koennte der Schluessel zu deinem Erfolg sein.< Beides ist ohne Nachweis
+ *   irrefuehrende Werbung (UWG §5) und bei Gesundheits-/Geld-Themen besonders
+ *   riskant. Es werden NUR die betroffenen Saetze entfernt, Zeilenumbrueche
+ *   bleiben erhalten (DELIM_CAPTURE). Notbremsen: max. 50% des Textes duerfen
+ *   wegfallen, Restlaenge >= 40 Zeichen — sonst Originaltext.
+ *   Ausnahme: Saetze mit "nicht garantiert"/"keine Garantie" bleiben stehen
+ *   (das sind gewollte Disclaimer).
  *
  * v1.1 03.06.2026: + stripFakeAssetMentions(). Backstop gegen erfundene,
  *   BENANNTE Assets OHNE Link, z.B. >Nutze dazu die "Nischen-Detektiv: Die
@@ -30,12 +41,38 @@ namespace Glulando\Services;
 
 class PostContentSanitizer
 {
+    /** v1.2: Notbremsen fuer stripUnprovenClaims(). */
+    private const CLAIM_MIN_KEEP_CHARS = 40;
+    private const CLAIM_MAX_REMOVE_RATIO = 0.5;
+
+    /** v1.2: Saetze mit diesen Formulierungen sind gewollte Disclaimer. */
+    private const CLAIM_WHITELIST = '/(nicht garantiert|keine garantie|ohne garantie|no guarantee|individuell verschieden|keine heilversprechen)/iu';
+
+    /** v1.2: Unbelegter Social Proof + Erfolgsversprechen. */
+    private const CLAIM_PATTERNS = [
+        // --- Erfundener Social Proof ---
+        '/(viele|zahlreiche|etliche|hunderte|tausende)\s+(mitglieder|member|teilnehmer\w*|kund\w+|leser\w*|leute|frauen|m(?:ae|\x{00e4})nner)\s+(haben|hatten|berichten|erz(?:ae|\x{00e4})hlen|sagen|schw(?:oe|\x{00f6})ren|konnten)/iu',
+        '/(andere|weitere|einige)\s+(mitglieder|member|teilnehmer\w*)\s+(haben|berichten|erz(?:ae|\x{00e4})hlen)/iu',
+        '/many\s+(members|participants|customers|people)\s+(have|report|say)/i',
+        // --- Erfolgsversprechen ---
+        '/schl(?:ue|\x{00fc})ssel zu (deinem|ihrem|eurem|dem) erfolg/iu',
+        '/key to (your|the) success/i',
+        '/(dein|ihr) (pers(?:oe|\x{00f6})nlicher )?durchbruch/iu',
+        '/(erfolg|ergebnis\w*|resultat\w*|abnehmen|umsatz|einkommen)[^.!?]{0,60}\bgarantiert\b/iu',
+        '/\bgarantiert\b[^.!?]{0,60}(erfolg|ergebnis|abnehmen|umsatz|einkommen)/iu',
+        '/funktioniert (bei|f(?:ue|\x{00fc})r) jed(em|en|er)\b/iu',
+        '/(ich )?verspreche (dir|euch|ihnen)\b/iu',
+        '/du wirst (es )?(definitiv|garantiert|sicher|auf jeden fall)\b/iu',
+        '/endlich (klappt|funktioniert) es\b/iu',
+    ];
+
     public static function clean(string $text): string
     {
         if ($text === '') return $text;
 
         $text = self::stripPlaceholderLinks($text);
         $text = self::stripFakeAssetMentions($text);
+        $text = self::stripUnprovenClaims($text);
 
         return $text;
     }
@@ -136,6 +173,60 @@ class PostContentSanitizer
 
         if ($text === '') return $orig; // Notbremse
         return $text;
+    }
+
+    /**
+     * v1.2: Unbelegte Erfolgsversprechen + erfundenen Social Proof entfernen.
+     *
+     * Arbeitet satzweise. Trennzeichen (inkl. Zeilenumbrueche) werden per
+     * PREG_SPLIT_DELIM_CAPTURE erhalten, damit Absaetze nicht kollabieren.
+     */
+    private static function stripUnprovenClaims(string $text): string
+    {
+        $orig = $text;
+        if (trim($text) === '') return $orig;
+
+        $parts = preg_split('/(?<=[.!?])(\s+)/u', $text, -1, PREG_SPLIT_DELIM_CAPTURE);
+        if (!is_array($parts) || count($parts) < 1) return $orig;
+
+        $out = '';
+        $removed = 0;
+
+        for ($i = 0, $n = count($parts); $i < $n; $i += 2) {
+            $sentence = $parts[$i];
+            $sep = $parts[$i + 1] ?? '';
+
+            if (self::isUnprovenClaim($sentence)) {
+                $removed++;
+                error_log('[PostSanitizer] unproven claim removed: '
+                    . mb_substr(trim($sentence), 0, 80));
+                continue;
+            }
+            $out .= $sentence . $sep;
+        }
+
+        if ($removed === 0) return $orig;
+
+        $out = self::cleanupGaps($out);
+
+        // Notbremsen: nichts kaputt machen.
+        $origLen = mb_strlen(trim($orig));
+        $newLen  = mb_strlen($out);
+        if ($newLen < self::CLAIM_MIN_KEEP_CHARS) return $orig;
+        if ($origLen > 0 && (1 - ($newLen / $origLen)) > self::CLAIM_MAX_REMOVE_RATIO) return $orig;
+
+        return $out;
+    }
+
+    private static function isUnprovenClaim(string $sentence): bool
+    {
+        if (trim($sentence) === '') return false;
+        if (preg_match(self::CLAIM_WHITELIST, $sentence)) return false;
+
+        foreach (self::CLAIM_PATTERNS as $pattern) {
+            if (preg_match($pattern, $sentence)) return true;
+        }
+        return false;
     }
 
     /**
