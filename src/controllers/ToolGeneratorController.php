@@ -1,6 +1,14 @@
 <?php
 /**
- * glulando.de — Tool Generator Controller v2.7
+ * glulando.de — Tool Generator Controller v2.8
+ * v2.8: FIX Kurs-Banner-Layout. Der "Dein Kurs zum Tool"-Banner (v2.4) wurde
+ *       als normales <div> ins Tool-HTML injiziert — das CSS des generierten
+ *       Tools (a/button/div-Regeln, teils !important) hat Flex-Layout und
+ *       Button-Groesse ueberschrieben: der CTA quetschte den Text auf wenige
+ *       Pixel und ueberlagerte ihn. Der Banner laeuft jetzt in einem
+ *       Shadow-DOM-Host (vollstaendige CSS-Isolation), mobil-first mit
+ *       Ellipsis-Text, 44px-Touch-Target und body-padding-bottom, damit der
+ *       Banner keinen Inhalt verdeckt.
  * v2.7: + TAGES-LIMIT-ANZEIGE. Hat ein KI-Tool ein daily_ai_limit, sieht der
  *       Member jetzt oben links eine Pille "Heute noch X von Y Analysen"
  *       (ToolLimitBadge). Nach jedem KI-Call zaehlt sie live runter, bei
@@ -222,10 +230,13 @@ class ToolGeneratorController
     }
 
     /**
-     * v2.4: Dezenten, fixierten "Dein Kurs zum Tool"-Banner vor </body>
-     * injizieren. Deep-Link fuehrt direkt zur Kurs-Lernseite. Mobile-first,
-     * eigene gl-*-Klassen (kein Konflikt mit Tool-HTML), schliessbar.
-     * Wird nur aufgerufen, wenn ein aktiver Kurs zugeordnet ist.
+     * v2.8: "Dein Kurs zum Tool"-Banner vor </body> injizieren — jetzt in
+     * einem Shadow DOM. Grund: das CSS des KI-generierten Tools (globale
+     * a/button/div-Regeln, teils !important) hat das Flex-Layout des alten
+     * Inline-Banners zerschossen; der CTA-Button ueberlagerte den Text.
+     * Shadow DOM isoliert vollstaendig — kein Tool-CSS kann mehr eingreifen.
+     * Mobile-first: Ellipsis-Text, 44px Touch-Target, Body-Padding gegen
+     * Verdeckung, schliessbar. Wird nur bei aktivem Kurs aufgerufen.
      */
     private function injectCourseBanner(string $html, string $slug, string $courseTitle, string $subdomain, string $primary): string
     {
@@ -234,24 +245,36 @@ class ToolGeneratorController
 
         $p = preg_match('/^#[0-9a-f]{6}$/i', $primary) ? $primary : '#6366f1';
         $url = 'https://' . rawurlencode($subdomain) . '.glulando.de/courses/' . rawurlencode($slug) . '/learn';
-        $title = htmlspecialchars(mb_substr($courseTitle, 0, 60), ENT_QUOTES, 'UTF-8');
-        $href = htmlspecialchars($url, ENT_QUOTES, 'UTF-8');
 
-        $banner = '<div id="gl-course-banner" style="position:fixed;left:0;right:0;bottom:0;z-index:2147483000;'
-            . 'display:flex;align-items:center;gap:12px;max-width:560px;margin:0 auto 12px;padding:12px 14px;'
-            . 'background:#0f172a;border:1px solid ' . $p . ';border-radius:16px;'
-            . 'box-shadow:0 8px 30px rgba(15,23,42,.35);font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,sans-serif;'
-            . 'left:12px;right:12px;">'
-            . '<div style="font-size:22px;line-height:1;flex-shrink:0">&#127891;</div>'
-            . '<div style="flex:1;min-width:0;color:#e2e8f0">'
-            . '<div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;color:' . $p . ';margin-bottom:2px">Dein Kurs zum Tool</div>'
-            . '<div style="font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' . $title . '</div>'
-            . '</div>'
-            . '<a href="' . $href . '" style="flex-shrink:0;background:' . $p . ';color:#fff;text-decoration:none;'
-            . 'font-size:13px;font-weight:700;padding:10px 16px;border-radius:10px;min-height:44px;display:inline-flex;align-items:center;">Ansehen &rarr;</a>'
-            . '<button onclick="var b=document.getElementById(\'gl-course-banner\');if(b)b.remove();" aria-label="Schliessen" '
-            . 'style="flex-shrink:0;background:transparent;border:none;color:#64748b;font-size:20px;line-height:1;cursor:pointer;padding:4px 6px;box-shadow:none;min-height:auto">&times;</button>'
-            . '</div>';
+        $flags  = JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE;
+        $jUrl   = json_encode($url, $flags);
+        $jTitle = json_encode(mb_substr($courseTitle, 0, 60), $flags);
+        $jColor = json_encode($p, $flags);
+
+        $banner = <<<GLBANNER
+<div id="gl-course-banner"></div><script>(function(){
+var h=document.getElementById('gl-course-banner');
+if(!h||!h.attachShadow)return;
+var U={$jUrl},T={$jTitle},P={$jColor};
+var r=h.attachShadow({mode:'open'}),s=document.createElement('style');
+s.textContent=":host{all:initial;position:fixed;left:12px;right:12px;bottom:12px;z-index:2147483000;display:block;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif}"
++".b{display:flex;align-items:center;gap:10px;max-width:560px;margin:0 auto;padding:10px 12px;background:#0f172a;border:1px solid "+P+";border-radius:16px;box-shadow:0 8px 30px rgba(15,23,42,.35);box-sizing:border-box}"
++".i{flex:0 0 auto;font-size:20px;line-height:1}"
++".t{flex:1 1 auto;min-width:0;color:#e2e8f0}"
++".e{display:block;font-size:10px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;color:"+P+";white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"
++".n{display:block;font-size:13px;font-weight:600;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"
++".c{flex:0 0 auto;display:inline-flex;align-items:center;background:"+P+";color:#fff;text-decoration:none;font-size:13px;font-weight:700;padding:0 14px;min-height:44px;border-radius:10px;white-space:nowrap}"
++".x{flex:0 0 auto;background:none;border:0;color:#94a3b8;font-size:20px;line-height:1;padding:6px 2px;cursor:pointer}"
++"@media(max-width:360px){.e{display:none}.c{padding:0 10px}}";
+var b=document.createElement('div');b.className='b';
+b.innerHTML='<span class="i">&#127891;</span><div class="t"><span class="e">Dein Kurs zum Tool</span><span class="n"></span></div><a class="c" target="_top" rel="noopener"></a><button class="x" aria-label="Schliessen">&times;</button>';
+b.querySelector('.n').textContent=T;
+var a=b.querySelector('.c');a.href=U;a.textContent='Ansehen \u2192';
+b.querySelector('.x').addEventListener('click',function(){h.remove();try{document.body.style.paddingBottom='';}catch(e){}});
+r.appendChild(s);r.appendChild(b);
+try{document.body.style.paddingBottom='88px';}catch(e){}
+})();</script>
+GLBANNER;
 
         return substr($html, 0, $pos) . $banner . substr($html, $pos);
     }
