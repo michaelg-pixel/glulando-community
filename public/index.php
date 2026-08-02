@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — Application Entry Point v3.48
+ * glulando.de — Application Entry Point v3.49
+ * v3.49 02.08.2026: + /setup Marketing-Route (Done-For-You Sales Page:
+ *         Komplett-Einrichtung 2.500EUR einmalig inkl. 1. Jahr Lizenz,
+ *         danach 99EUR/Monat Betreuung. Ziel: Terminbuchung auf
+ *         community.glulando.de/termin/d4y-gespraech). Ergaenzt in
+ *         $marketingMap. View: views/marketing/setup.php (standalone,
+ *         ohne Nav/Mega-Menue — reine Ad-Landingpage).
  * v3.48 23.07.2026: + Public Dispatch fuer /danke/kuehlschrank-check (DS24
  *         Thank-You-URL nach Kauf des Kuehlschrank-Checks,
  *         FridgeScanThankYouController::show, routes-fridge-thanks.php).
@@ -127,9 +133,8 @@
  *         (app.php), der ohne Auth zur /login weiterleitete.
  * v3.22 17.05.2026: + /sale Marketing-Route (KI-Verkaufsmaschine Sales-Page,
  *         post-launch, einmal 599€). Ergänzt in $marketingMap.
- * v3.21 13.05.2026: + Public Dispatch fuer /kurs/danke/{slug} (DS24
- *         Thank-You-URL fuer Kurs- und Bundle-Kaeufe, analog zu
- *         /danke/space/ und /danke/feature/).
+ * v3.21 13.05.2026: + Public Danke-Seite nach DS24-Kurs- oder Bundle-Kauf
+ *         (/kurs/danke/{slug}, analog zu /danke/space/ und /danke/feature/).
  * v3.20 12.05.2026: + /legal/widerrufsbelehrung im legalMap.
  * v3.19 12.05.2026: + Public Dispatch fuer /danke/feature/{feature_key}.
  * v3.18 10.05.2026: + /testimonials Public Page (Marketing-Domain only).
@@ -504,6 +509,7 @@ if ($host === 'glulando.de' || $host === 'www.glulando.de') {
         '/preise'      => 'pricing.php',
         '/ki-coach'    => 'ki-coach.php',
         '/demo'        => 'demo.php',
+        '/setup'       => 'setup.php',
         '/sale'        => 'sale.php',
         '/optinpilot'  => 'optinpilot.php',
         '/webinar'     => 'webinar.php',
