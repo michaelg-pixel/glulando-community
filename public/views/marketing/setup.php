@@ -1,11 +1,15 @@
 <?php
 /**
  * glulando.de — /setup — Done-For-You Sales Page v1.4
- * v1.4 02.08.2026: Onboarding umgestellt — Formular statt "Material schicken",
- *      persoenliches Uebergabe-Video statt 2h Einzeltermin (Kapazitaet!),
- *      Live-Call + monatliches Onboarding-Webinar prominent beim Monatspreis.
- * v1.3: FIX Leistungsliste (Grid statt Flex, kein Wortumbruch mehr).
- * v1.2: Preismodell getrennt (2.500 EUR Setup + 99 EUR/Monat ab Uebergabe).
+ * v1.4 02.08.2026: Meta-Pixel (consent-gated) via _meta-pixel.php eingebunden.
+ *      Cookie-Balken mit Marketing-Hinweis + Footer-Link "Cookie-Einstellungen".
+ *      Datenschutz-Passus im Footer angepasst (vorher: "keine externen Skripte").
+ * v1.3: FIX Leistungsliste — <strong> wurde im Flex-Container zum
+ *      eigenen Flex-Item und umbrach mitten im Wort ("KI-/Community").
+ *      Umbau auf Grid (21px + 1fr) mit Titel als eigene Zeile ueber der
+ *      Beschreibung. Gleiche Struktur auch im Preisblock.
+ * v1.2: Preismodell getrennt (2.500 EUR Setup + 99 EUR/Monat ab Uebergabe),
+ *      Tool-Kostenvergleich.
  * v1.1: B2B-Klarstellung (Paragraf 14 BGB), Preise zzgl. USt, Rechnung 50/50.
  * v1.0: Erstfassung.
  * Standalone (keine Nav) — reine Ad-Landingpage.
@@ -19,12 +23,12 @@ $VIDEO = '/uploads/glulando-90s.mp4';
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Deine eigene KI-Community — fertig eingerichtet in 10 Tagen | Glulando</title>
-<meta name="description" content="Done-For-You Setup fuer Coaches, Berater und Dienstleister: Ein Formular ausfuellen, den Rest mache ich. Deine KI-Community mit Kursbereich, Webinar-Modul und Page-Builder in 10 Tagen live. Angebot fuer Gewerbetreibende.">
+<meta name="description" content="Done-For-You Setup fuer Coaches, Berater und Dienstleister: Du schickst Logo, Farben und Inhalte, ich liefere deine fertige KI-Community mit Kursbereich, Webinar-Modul und Page-Builder. Angebot fuer Gewerbetreibende.">
 <meta name="robots" content="index,follow">
 <link rel="canonical" href="https://glulando.de/setup">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Deine eigene KI-Community — fertig eingerichtet in 10 Tagen">
-<meta property="og:description" content="Done-For-You Setup direkt vom Entwickler. Ein Formular ausfuellen, den Rest mache ich.">
+<meta property="og:description" content="Done-For-You Setup direkt vom Entwickler. Du schickst dein Material, ich liefere die fertige Plattform.">
 <meta property="og:url" content="https://glulando.de/setup">
 <meta property="og:image" content="https://glulando.de/assets/og-image.png">
 <meta property="og:locale" content="de_DE">
@@ -32,7 +36,7 @@ $VIDEO = '/uploads/glulando-90s.mp4';
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23e8c97a'/%3E%3Ctext x='32' y='44' font-family='system-ui' font-size='34' font-weight='900' fill='%230f0f0f' text-anchor='middle'%3Eg%3C/text%3E%3C/svg%3E">
 <style>
 *,*::before,*::after{margin:0;padding:0;box-sizing:border-box}
-:root{--ink:#0f0f0f;--mute:#5f5f5f;--dim:#8a8a8a;--gold:#e8c97a;--gold-2:#d4b766;--gold-bg:#fdf8ec;--surface:#f7f5f0;--border:#ececea;--r:14px}
+:root{--ink:#0f0f0f;--mute:#5f5f5f;--dim:#8a8a8a;--gold:#e8c97a;--gold-2:#d4b766;--gold-bg:#fdf8ec;--surface:#f7f5f0;--border:#ececea;--border-2:#dad8d2;--r:14px}
 html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
 body{font-family:-apple-system,BlinkMacSystemFont,'Inter','Segoe UI',Roboto,sans-serif;color:var(--ink);background:#fff;line-height:1.62;font-size:17px;overflow-x:hidden}
 img,video{max-width:100%;display:block}
@@ -58,11 +62,14 @@ p{color:var(--mute)}
 .plist{list-style:none;display:grid;gap:12px;margin-top:20px}
 .plist li{background:#fff;border:1px solid var(--border);border-radius:11px;padding:15px 17px;font-size:15.5px;color:var(--mute);display:grid;grid-template-columns:16px 1fr;gap:11px;align-items:start}
 .plist li::before{content:"\2715";color:#c2513c;font-weight:800;line-height:1.6}
+
+/* v1.3: Grid statt Flex — Titel als eigene Zeile, kein Wortumbruch mehr */
 .feat{list-style:none;display:grid;gap:18px;margin-top:24px}
 .feat li{display:grid;grid-template-columns:22px 1fr;gap:13px;align-items:start}
 .feat li::before{content:"\2713";width:22px;height:22px;border-radius:50%;background:var(--gold);color:var(--ink);font-weight:900;font-size:12px;display:grid;place-items:center;margin-top:3px}
 .feat .t{display:block;color:var(--ink);font-weight:700;font-size:16.5px;line-height:1.35;margin-bottom:3px}
 .feat .d{display:block;color:var(--mute);font-size:15.5px;line-height:1.55}
+
 .steps{counter-reset:s;list-style:none;display:grid;gap:16px;margin-top:22px}
 .steps li{counter-increment:s;position:relative;padding-left:52px;min-height:38px}
 .steps li::before{content:counter(s);position:absolute;left:0;top:0;width:36px;height:36px;border-radius:10px;background:var(--ink);color:#fff;font-weight:800;display:grid;place-items:center;font-size:15px}
@@ -83,11 +90,6 @@ p{color:var(--mute)}
 .plus{margin:22px auto;max-width:420px;height:1px;background:var(--border);position:relative}
 .plus::after{content:"+";position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:#fff;padding:0 12px;color:var(--dim);font-weight:800;font-size:18px}
 .pricebox .feat{text-align:left;max-width:480px;margin:26px auto 0}
-.support{margin:22px auto 0;max-width:480px;padding:18px;border-radius:12px;background:var(--gold-bg);border:1px solid var(--gold);text-align:left}
-.support .st{font-weight:800;color:#8a6a1f;font-size:15.5px;margin-bottom:8px}
-.support ul{list-style:none;display:grid;gap:7px}
-.support li{font-size:14.5px;color:#7a5f1c;display:grid;grid-template-columns:16px 1fr;gap:9px;align-items:start}
-.support li::before{content:"\2022";font-weight:900;line-height:1.5}
 .terms{margin-top:24px;padding-top:18px;border-top:1px solid var(--border);font-size:13.5px;color:var(--dim);text-align:left;max-width:480px;margin-left:auto;margin-right:auto}
 .terms strong{color:var(--mute)}
 .faq details{border-bottom:1px solid var(--border);padding:16px 0}
@@ -126,7 +128,7 @@ p{color:var(--mute)}
     <div class="brandbar"><span class="mark">g</span><span>glulando</span></div>
     <div class="eyebrow">Done-For-You &middot; direkt vom Entwickler</div>
     <h1>Deine eigene KI-Community &mdash; fertig eingerichtet, in 10 Tagen live.</h1>
-    <p class="lead">Du f&uuml;llst einmal ein Formular aus: Nische, Logo, Farben, Wunschdomain, deine Kursvideos. Den Rest mache ich. Community, Kursbereich, Webinare, Terminbuchung &mdash; fertig eingerichtet unter deiner Marke.</p>
+    <p class="lead">Du schickst mir Logo, Farben, deine Wunschdomain und deine Inhalte. Ich baue daraus deine komplette Plattform: Community, Kursbereich, Webinare, Terminbuchung. Du musst nichts einrichten und nichts lernen.</p>
     <div class="videobox">
       <video controls preload="metadata" playsinline src="<?= $VIDEO ?>">Dein Browser unterst&uuml;tzt kein Video.</video>
     </div>
@@ -165,7 +167,7 @@ p{color:var(--mute)}
       </div></li>
       <li><div>
         <span class="t">Kurs- &amp; Mitgliederbereich</span>
-        <span class="d">Deine Videos werden eingespielt, Module angelegt, K&auml;ufer nach Kauf automatisch freigeschaltet.</span>
+        <span class="d">Deine Inhalte importiere ich, inklusive Videohosting und automatischer Freischaltung nach Kauf.</span>
       </div></li>
       <li><div>
         <span class="t">Webinar-Modul</span>
@@ -180,16 +182,16 @@ p{color:var(--mute)}
         <span class="d">Landingpages und komplette Funnel per KI erstellen. Ersetzt ClickFunnels.</span>
       </div></li>
       <li><div>
-        <span class="t">Zahlungs- &amp; E-Mail-Anbindung</span>
-        <span class="d">Digistore24 und dein Autoresponder verkn&uuml;pft &mdash; K&auml;ufer landen automatisch im richtigen Bereich.</span>
+        <span class="t">Zahlungsanbindung</span>
+        <span class="d">Digistore24 verkn&uuml;pft &mdash; K&auml;ufer landen automatisch im richtigen Bereich, ohne dass du etwas tust.</span>
       </div></li>
       <li><div>
         <span class="t">DSGVO-Basis</span>
         <span class="d">Hosting in Deutschland, Cookie-Banner, Rechtstexte-Generator und Auftragsverarbeitungsvertrag.</span>
       </div></li>
       <li><div>
-        <span class="t">Pers&ouml;nliches &Uuml;bergabe-Video</span>
-        <span class="d">Ich f&uuml;hre dich in einem Video durch deine fertige Plattform und zeige dir deine ersten drei Schritte. Jederzeit abrufbar, nicht nur einmal geh&ouml;rt.</span>
+        <span class="t">Pers&ouml;nliche &Uuml;bergabe</span>
+        <span class="d">Zwei Stunden Einweisung. Danach kannst du alles selbst bedienen.</span>
       </div></li>
     </ul>
     <div class="me">
@@ -225,9 +227,8 @@ p{color:var(--mute)}
     <ol class="steps">
       <li><h3>Erstgespr&auml;ch, 20 Minuten</h3><p>Wir schauen, ob es f&uuml;r dich &uuml;berhaupt passt. Wenn nicht, sage ich dir das.</p></li>
       <li><h3>Angebot &amp; Rechnung</h3><p>Du bekommst ein schriftliches Angebot und die erste Rechnung. Nach Zahlungseingang geht es los.</p></li>
-      <li><h3>Ein Formular, 20 Minuten deiner Zeit</h3><p>Nische, Logo, Farben, Wunschdomain, Autoresponder-Zugang und die Links zu deinen Kursvideos. Jedes Feld mit Erkl&auml;rung &mdash; du musst nichts wissen, nur eintragen. Mehr brauche ich nicht von dir.</p></li>
-      <li><h3>Ich baue, du machst nichts</h3><p>Einrichtung, Branding, Kursimport, KI-Training auf deine Nische, Zahlungs- und E-Mail-Anbindung, kompletter Test.</p></li>
-      <li><h3>Fertig nach 7&ndash;10 Tagen</h3><p>Du bekommst Zugangsdaten und dein pers&ouml;nliches &Uuml;bergabe-Video. Ab hier l&auml;uft die Plattform &mdash; und erst ab hier die monatliche Geb&uuml;hr.</p></li>
+      <li><h3>Ich baue, du machst nichts</h3><p>Einrichtung, Branding, Inhalte, KI-Training auf deine Nische, Zahlungsanbindung, kompletter Test.</p></li>
+      <li><h3>&Uuml;bergabe nach 7&ndash;10 Tagen</h3><p>Zwei Stunden Einweisung, Schlussrechnung. Ab hier l&auml;uft die Plattform &mdash; und erst ab hier die monatliche Geb&uuml;hr.</p></li>
     </ol>
   </div>
 </section>
@@ -243,28 +244,18 @@ p{color:var(--mute)}
 
       <div class="plus"></div>
 
-      <div class="plabel">Betrieb &amp; Betreuung</div>
+      <div class="plabel">Betrieb</div>
       <div class="amount">99 &euro;<span>/Monat</span></div>
       <div class="vat">zzgl. USt. &middot; ab &Uuml;bergabe &middot; monatlich k&uuml;ndbar</div>
-
-      <div class="support">
-        <div class="st">Du bleibst nicht allein damit</div>
-        <ul>
-          <li>W&ouml;chentlicher Live-Call mit mir &mdash; 60 Minuten Q&amp;A, du kannst jede Woche dabei sein</li>
-          <li>Monatliches Onboarding-Webinar f&uuml;r alle neuen Kunden</li>
-          <li>Videokurs und Erkl&auml;rvideos direkt im Adminbereich, auf jeder Seite</li>
-          <li>Direkter Support &mdash; keine Ticket-Warteschleife</li>
-        </ul>
-      </div>
 
       <ul class="feat">
         <li><div>
           <span class="t">Einmalig enthalten</span>
-          <span class="d">Komplette Einrichtung, Kursimport, Branding, Zahlungs- und E-Mail-Anbindung, dein pers&ouml;nliches &Uuml;bergabe-Video.</span>
+          <span class="d">Komplette Einrichtung, Import deiner Inhalte, Branding, Zahlungsanbindung und zwei Stunden pers&ouml;nliche &Uuml;bergabe.</span>
         </div></li>
         <li><div>
           <span class="t">Monatlich enthalten</span>
-          <span class="d">Hosting in Deutschland, alle Module, Updates, Support, Live-Call und Onboarding-Webinar.</span>
+          <span class="d">Hosting in Deutschland, alle Module, Updates, direkter Support, w&ouml;chentlicher Live-Call und Erkl&auml;rvideos im Adminbereich.</span>
         </div></li>
         <li><div>
           <span class="t">Keine versteckten Kosten</span>
@@ -296,11 +287,6 @@ p{color:var(--mute)}
     </details>
 
     <details>
-      <summary>Wie viel Zeit kostet mich das?</summary>
-      <p>Rund 20 Minuten f&uuml;r das Formular, dazu die Zeit, dein Logo und deine Videolinks zusammenzusuchen. Danach nichts mehr, bis deine Plattform fertig ist. Kein Onboarding-Termin, keine R&uuml;ckfrageschleifen &mdash; das Formular fragt alles ab, was ich brauche, und erkl&auml;rt jedes Feld.</p>
-    </details>
-
-    <details>
       <summary>Warum monatlich und nicht einmalig?</summary>
       <p>Weil Betrieb laufend Geld kostet: Server, Videohosting, KI-Modelle, Updates, Support. Ein Einmalpreis, der das dauerhaft abdeckt, m&uuml;sste ein Vielfaches betragen &mdash; oder der Anbieter geht irgendwann vom Netz. Die 99 &euro; sind kalkuliert, nicht optimistisch. Daf&uuml;r ist die Plattform in f&uuml;nf Jahren noch da.</p>
     </details>
@@ -317,12 +303,7 @@ p{color:var(--mute)}
 
     <details>
       <summary>Brauche ich technische Vorkenntnisse?</summary>
-      <p>Nein. Wenn du eine E-Mail schreiben kannst, kannst du das Formular ausf&uuml;llen und sp&auml;ter die Plattform bedienen. Alles andere zeige ich dir im &Uuml;bergabe-Video und im Live-Call.</p>
-    </details>
-
-    <details>
-      <summary>Was, wenn ich noch keine Kursinhalte habe?</summary>
-      <p>Kein Problem. Die Plattform kann ohne Kurse starten &mdash; Community und KI laufen trotzdem. Kurse legst du sp&auml;ter selbst an, das zeige ich dir im Videokurs. Im Erstgespr&auml;ch kl&auml;ren wir, womit du realistisch anf&auml;ngst.</p>
+      <p>Nein. Du brauchst dein Material und eine Stunde Zeit f&uuml;r die &Uuml;bergabe. Wenn du eine E-Mail schreiben kannst, kannst du die Plattform bedienen.</p>
     </details>
 
     <details>
@@ -337,7 +318,7 @@ p{color:var(--mute)}
 
     <details>
       <summary>Wie viele Kunden nimmst du an?</summary>
-      <p>Begrenzt, weil ich jedes Setup selbst pr&uuml;fe und &uuml;bergebe. Ist der Monat voll, bekommst du einen Platz im n&auml;chsten.</p>
+      <p>Weil ich jedes Setup selbst mache, sind es maximal vier im Monat. Ist der Monat voll, bekommst du einen Termin im n&auml;chsten.</p>
     </details>
   </div>
 </section>
@@ -355,14 +336,16 @@ p{color:var(--mute)}
     <a href="/legal/impressum">Impressum</a>
     <a href="/legal/datenschutz">Datenschutz</a>
     <a href="/legal/agb">AGB</a>
+    <a href="#" onclick="if(window.GlPixel)GlPixel.open();return false">Cookie-Einstellungen</a>
     <a href="/">Zur Hauptseite</a>
     <div class="legalnote">
       <p>Alle Preise verstehen sich zzgl. der gesetzlichen Umsatzsteuer. Das Angebot richtet sich ausschlie&szlig;lich an Unternehmer im Sinne des &sect; 14 BGB (Gewerbetreibende, Freiberufler, juristische Personen) &mdash; nicht an Verbraucher. Ein Verbraucherwiderrufsrecht besteht daher nicht. Die Abrechnung erfolgt per Rechnung mit ausgewiesener Umsatzsteuer. Genannte Fremdanbieter-Preise sind &ouml;ffentliche Listenpreise Dritter und dienen nur der Einordnung; ma&szlig;geblich sind die Angaben der jeweiligen Anbieter.</p>
-      <p style="margin-top:10px">Diese Seite bindet keine externen Skripte ein, setzt keine Cookies und &uuml;bertr&auml;gt keine Daten an Dritte. Das Video wird von unserem eigenen Server in Deutschland ausgeliefert. Erst wenn du auf &bdquo;Erstgespr&auml;ch buchen&ldquo; klickst, wechselst du auf unsere Buchungsseite, auf der du selbst entscheidest, welche Daten du angibst. Details in der <a href="/legal/datenschutz" style="text-decoration:underline">Datenschutzerkl&auml;rung</a>.</p>
+      <p style="margin-top:10px">Das Video wird von unserem eigenen Server in Deutschland ausgeliefert. Marketing-Skripte &mdash; insbesondere der Meta-Pixel von Meta Platforms Ireland Ltd. zur Messung und Optimierung unserer Anzeigen &mdash; werden ausschlie&szlig;lich nach deiner ausdr&uuml;cklichen Einwilligung geladen (Art. 6 Abs. 1 lit. a DSGVO, &sect; 25 Abs. 1 TDDDG). Ohne Einwilligung wird nichts an Dritte &uuml;bertragen. Deine Auswahl kannst du jederzeit &uuml;ber <a href="#" onclick="if(window.GlPixel)GlPixel.open();return false" style="text-decoration:underline">Cookie-Einstellungen</a> &auml;ndern. Details in der <a href="/legal/datenschutz" style="text-decoration:underline">Datenschutzerkl&auml;rung</a>.</p>
       <p style="margin-top:10px">&copy; <?= date('Y') ?> Glulando &middot; Michael Gluska, Berlin &middot; Made in Germany</p>
     </div>
   </div>
 </footer>
 
+<?php $GL_PIXEL_ID = '1633440674139110'; include __DIR__ . '/_meta-pixel.php'; ?>
 </body>
 </html>
