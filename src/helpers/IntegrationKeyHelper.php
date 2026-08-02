@@ -1,12 +1,14 @@
 <?php
 /**
- * glulando.de — Integration Key Helper v1.6 (Helpers)
+ * glulando.de — Integration Key Helper v1.7 (Helpers)
+ * v1.7 02.08.2026: + Blockierbarer Platform-Fallback fuer Bunny.net.
+ *       Neuer Flag: feature_flags.platform_bunny_fallback_blocked=1
+ *       -> getBunnyConfig() ueberspringt Platform- UND .env-Stufe,
+ *          liefert source='blocked', configured=false.
+ *       Tenant MUSS eigenen Bunny-Key + library_id hinterlegen.
+ *       Schuetzt Plattform-Traffickosten bei White-Label-Kunden.
+ *       Generalisiert ueber blockFlagFor(). Symmetrisch zu Services\IntegrationKeyHelper v3.4.
  * v1.6 02.05.2026: + Hard-Disable Plattform-AI-Fallback per Tenant.
- *       Wenn feature_flags.platform_ai_fallback_blocked=1 fuer die Ziel-Webapp,
- *       wird der SuperAdmin-Platform-Fallback fuer AI-Provider uebersprungen.
- *       Greift nach Onboarding-Seeding via KiExpertSeedingService.
- *       NICHT-AI-Provider (mailjet/digistore24/bunny/qdrant) bleiben unberuehrt.
- *       Symmetrisch zu Services\IntegrationKeyHelper v3.3.
  * v1.5: + Owner-Fallback (Stufe 2.5).
  * v1.4: + Platform-Fallback (SuperAdmin-geteilte Keys plattformweit).
  * v1.3: + Bunny.net als Platform-Provider.
@@ -17,8 +19,8 @@
  *  1. Eigene WebApp-Integration
  *  2. Geteilte Tenant-Integration (gleicher tenant_id, share_with_tenant=1)
  *  3. Owner-Fallback: andere Webapps des Users
- *  4. Platform-Fallback (SuperAdmin) — v1.6 BLOCKBAR fuer AI-Provider
- *  5. .env-Fallback (Platform-Default)
+ *  4. Platform-Fallback (SuperAdmin) — BLOCKBAR (AI + Bunny)
+ *  5. .env-Fallback (Platform-Default) — BLOCKBAR (AI + Bunny)
  */
 
 namespace Glulando\Helpers;
@@ -29,11 +31,18 @@ use Glulando\Services\EncryptionService;
 class IntegrationKeyHelper
 {
     /**
-     * v1.6: AI-Provider deren Plattform-Fallback nach Onboarding blockiert wird.
+     * AI-Provider deren Plattform-Fallback nach Onboarding blockiert wird.
      */
     private const AI_PROVIDER_SLUGS = [
         'anthropic', 'openai', 'gemini', 'fal',
         'elevenlabs', 'cartesia', 'deepseek', 'mistral', 'groq', 'cohere',
+    ];
+
+    /**
+     * v1.7: Nicht-AI-Provider mit eigenem Block-Flag.
+     */
+    private const MEDIA_BLOCK_FLAGS = [
+        'bunny' => 'platform_bunny_fallback_blocked',
     ];
 
     private static array $envFallbacks = [
@@ -57,14 +66,29 @@ class IntegrationKeyHelper
     }
 
     /**
-     * v1.6: Prueft ob fuer Ziel-Webapp der AI-Plattform-Fallback blockiert ist.
+     * v1.7: Liefert den zustaendigen feature_flags-Key fuer einen Provider-Slug
+     * oder null, wenn der Provider nicht blockierbar ist.
      */
-    private static function isPlatformAiBlocked(Database $db, int $webappId): bool
+    private static function blockFlagFor(string $providerSlug): ?string
     {
-        if ($webappId <= 1) return false;
-        $row = $db->queryOne(
-            "SELECT 1 FROM feature_flags WHERE webapp_id = ? AND feature = 'platform_ai_fallback_blocked' AND enabled = 1 LIMIT 1",
-            [$webappId]
+        if (in_array($providerSlug, self::AI_PROVIDER_SLUGS, true)) {
+            return 'platform_ai_fallback_blocked';
+        }
+        return self::MEDIA_BLOCK_FLAGS[$providerSlug] ?? null;
+    }
+
+    /**
+     * v1.7: Prueft ob Platform-/ENV-Fallback fuer Provider + Webapp deaktiviert ist.
+     */
+    public static function isPlatformBlocked(int $webappId, string $providerSlug): bool
+    {
+        if ($webappId <= 1) return false; // SuperAdmin/Master nie blocken
+        $flag = self::blockFlagFor($providerSlug);
+        if ($flag === null) return false;
+
+        $row = Database::getInstance()->queryOne(
+            "SELECT 1 FROM feature_flags WHERE webapp_id = ? AND feature = ? AND enabled = 1 LIMIT 1",
+            [$webappId, $flag]
         );
         return (bool)$row;
     }
@@ -84,18 +108,14 @@ class IntegrationKeyHelper
             }
         }
 
-        // v1.6: .env-Fallback fuer AI-Provider auch blockieren wenn Tenant-Block aktiv.
+        // v1.7: .env-Fallback blockieren wenn Tenant-Block aktiv (AI + Bunny).
         $envVar = self::$envFallbacks[$providerSlug]['key'] ?? null;
         if ($envVar) {
-            $isAi = in_array($providerSlug, self::AI_PROVIDER_SLUGS, true);
-            if ($isAi) {
-                $db = Database::getInstance();
-                if (self::isPlatformAiBlocked($db, $webappId)) {
-                    throw new \RuntimeException(
-                        "Plattform-AI-Fallback fuer '{$providerSlug}' wurde nach Onboarding deaktiviert. " .
-                        "Bitte unter Admin → Integrationen einen eigenen API-Key hinterlegen."
-                    );
-                }
+            if (self::isPlatformBlocked($webappId, $providerSlug)) {
+                throw new \RuntimeException(
+                    "Plattform-Fallback fuer '{$providerSlug}' ist fuer diese Community deaktiviert. " .
+                    "Bitte unter Admin → Integrationen einen eigenen API-Key hinterlegen."
+                );
             }
             $envKey = getenv($envVar);
             if ($envKey) return $envKey;
@@ -131,8 +151,10 @@ class IntegrationKeyHelper
     }
 
     /**
-     * Bunny-spezifische Config-Aufloesung. Bunny ist KEIN AI-Provider, daher
-     * NICHT vom v1.6 Hard-Disable betroffen — bleibt komplett unveraendert.
+     * Bunny-spezifische Config-Aufloesung.
+     * v1.7: Platform- und .env-Stufe werden uebersprungen, wenn
+     * feature_flags.platform_bunny_fallback_blocked=1 gesetzt ist.
+     * Eigene / Tenant- / Owner-Keys bleiben immer erlaubt.
      */
     public static function getBunnyConfig(int $webappId): array
     {
@@ -184,6 +206,19 @@ class IntegrationKeyHelper
             if ($owner && !empty($owner->api_key_enc)) {
                 return self::buildBunnyResult($owner, $accountKey, 'owner');
             }
+        }
+
+        // v1.7: Ab hier greift der Block — weder SuperAdmin-Library noch .env.
+        if (self::isPlatformBlocked($webappId, 'bunny')) {
+            error_log("IntegrationKeyHelper: bunny platform_fallback BLOCKED (webapp {$webappId})");
+            return [
+                'library_api_key' => '',
+                'account_api_key' => $accountKey,
+                'library_id'      => '',
+                'cdn_hostname'    => '',
+                'source'          => 'blocked',
+                'configured'      => false,
+            ];
         }
 
         $platform = $db->queryOne(
@@ -247,7 +282,7 @@ class IntegrationKeyHelper
 
     /**
      * Quelle des Keys (fuer UI). Returns: 'webapp'|'tenant'|'owner'|'platform'|'env'|'blocked'|'none'
-     * v1.6: Returns 'blocked' wenn Plattform-Fallback fuer AI-Provider deaktiviert.
+     * v1.7: 'blocked' jetzt auch fuer Bunny.
      */
     public static function getKeySource(string $providerSlug, int $webappId): string
     {
@@ -296,9 +331,8 @@ class IntegrationKeyHelper
             if ($owner) return 'owner';
         }
 
-        // v1.6: Block-Check vor Platform-Fallback fuer AI-Provider
-        $isAi = in_array($providerSlug, self::AI_PROVIDER_SLUGS, true);
-        if ($isAi && self::isPlatformAiBlocked($db, $webappId)) {
+        // v1.7: Block-Check vor Platform-Fallback (AI + Bunny)
+        if (self::isPlatformBlocked($webappId, $providerSlug)) {
             return 'blocked';
         }
 
@@ -386,9 +420,8 @@ class IntegrationKeyHelper
             }
         }
 
-        // 4. v1.4: Platform-Fallback — v1.6: BLOCKBAR fuer AI-Provider
-        $isAi = in_array($providerSlug, self::AI_PROVIDER_SLUGS, true);
-        if ($isAi && self::isPlatformAiBlocked($db, $webappId)) {
+        // 4. Platform-Fallback — v1.7: BLOCKBAR (AI + Bunny)
+        if (self::isPlatformBlocked($webappId, $providerSlug)) {
             error_log("IntegrationKeyHelper: platform_fallback BLOCKED fuer '{$providerSlug}' (webapp {$webappId})");
             return self::$cache[$cacheKey] = null;
         }
