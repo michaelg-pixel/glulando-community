@@ -1,9 +1,10 @@
 <?php
 /**
- * glulando.de — /setup — Done-For-You Sales Page v1.1
- * v1.1 02.08.2026: + B2B-Klarstellung (§ 14 BGB, kein Verbrauchergeschaeft,
- *      kein Widerrufsrecht), Preise zzgl. USt, Abwicklung per Rechnung
- *      (50/50), Datenschutz-Hinweis. Keine externen Skripte, keine Cookies.
+ * glulando.de — /setup — Done-For-You Sales Page v1.2
+ * v1.2 02.08.2026: Preismodell getrennt: 2.500 EUR Setup einmalig (Arbeit)
+ *      + 99 EUR/Monat ab Uebergabe (Lizenz + Betreuung). Kein Gratis-Jahr
+ *      mehr. + Tool-Kostenvergleich als Begruendung. FAQ angepasst.
+ * v1.1: B2B-Klarstellung (Paragraf 14 BGB), Preise zzgl. USt, Rechnung 50/50.
  * v1.0: Erstfassung.
  * Standalone (keine Nav, kein Mega-Menue) — reine Ad-Landingpage.
  * Ziel: Terminbuchung auf community.glulando.de/termin/d4y-gespraech
@@ -29,7 +30,7 @@ $VIDEO = '/uploads/glulando-90s.mp4';
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23e8c97a'/%3E%3Ctext x='32' y='44' font-family='system-ui' font-size='34' font-weight='900' fill='%230f0f0f' text-anchor='middle'%3Eg%3C/text%3E%3C/svg%3E">
 <style>
 *,*::before,*::after{margin:0;padding:0;box-sizing:border-box}
-:root{--ink:#0f0f0f;--mute:#5f5f5f;--dim:#8a8a8a;--gold:#e8c97a;--gold-2:#d4b766;--gold-bg:#fdf8ec;--surface:#f7f5f0;--border:#ececea;--r:14px}
+:root{--ink:#0f0f0f;--mute:#5f5f5f;--dim:#8a8a8a;--gold:#e8c97a;--gold-2:#d4b766;--gold-bg:#fdf8ec;--surface:#f7f5f0;--border:#ececea;--accent:#1a8c63;--r:14px}
 html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
 body{font-family:-apple-system,BlinkMacSystemFont,'Inter','Segoe UI',Roboto,sans-serif;color:var(--ink);background:#fff;line-height:1.62;font-size:17px;overflow-x:hidden}
 img,video{max-width:100%;display:block}
@@ -64,12 +65,19 @@ p{color:var(--mute)}
 .steps li::before{content:counter(s);position:absolute;left:0;top:0;width:36px;height:36px;border-radius:10px;background:var(--ink);color:#fff;font-weight:800;display:grid;place-items:center;font-size:15px}
 .steps h3{margin-bottom:2px}
 .steps p{font-size:15px}
+.cmp{width:100%;border-collapse:collapse;margin-top:22px;font-size:15px;background:#fff;border:1px solid var(--border);border-radius:var(--r);overflow:hidden}
+.cmp td{padding:13px 14px;border-bottom:1px solid var(--border);color:var(--mute);vertical-align:top}
+.cmp td:last-child{text-align:right;white-space:nowrap;font-weight:600;color:var(--ink)}
+.cmp tr:last-child td{border-bottom:none;font-weight:800;background:var(--gold-bg);color:var(--ink)}
+.cmp-note{margin-top:14px;font-size:14px;color:var(--dim)}
+.cmp-win{margin-top:18px;padding:16px 18px;border-radius:12px;background:#e8f5ec;border:1px solid #a8d8be;color:#14684a;font-weight:700;font-size:16px;text-align:center}
 .price{background:var(--surface)}
 .pricebox{background:#fff;border:2px solid var(--gold);border-radius:18px;padding:26px 20px;text-align:center;box-shadow:0 20px 50px -24px rgba(15,15,15,.2)}
-.amount{font-size:clamp(2.1rem,9vw,3rem);font-weight:900;letter-spacing:-.03em;line-height:1;margin:6px 0}
+.amount{font-size:clamp(1.9rem,8vw,2.7rem);font-weight:900;letter-spacing:-.03em;line-height:1.05;margin:4px 0}
 .amount span{font-size:.42em;font-weight:700;color:var(--mute);letter-spacing:0}
-.vat{font-size:14px;color:var(--dim);margin-top:2px}
-.after{font-size:15px;color:var(--mute);margin-top:10px}
+.vat{font-size:13.5px;color:var(--dim);margin-top:2px}
+.plus{margin:20px auto;max-width:420px;height:1px;background:var(--border);position:relative}
+.plus::after{content:"+";position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:#fff;padding:0 12px;color:var(--dim);font-weight:800;font-size:18px}
 .pricebox .checks{text-align:left;max-width:480px;margin:22px auto 0}
 .terms{margin-top:22px;padding-top:18px;border-top:1px solid var(--border);font-size:13.5px;color:var(--dim);text-align:left;max-width:480px;margin-left:auto;margin-right:auto}
 .terms strong{color:var(--mute)}
@@ -88,6 +96,10 @@ p{color:var(--mute)}
 .me{display:flex;gap:16px;align-items:flex-start;border:1px solid var(--border);border-radius:var(--r);padding:20px 18px;margin-top:22px;background:#fff}
 .me .av{width:46px;height:46px;border-radius:50%;background:var(--gold-bg);border:1px solid var(--gold);display:grid;place-items:center;font-size:21px;flex-shrink:0}
 .me p{font-size:15px}
+@media(max-width:520px){
+  .cmp{font-size:14px}
+  .cmp td{padding:11px 12px}
+}
 @media(min-width:720px){
   body{font-size:17.5px}
   section{padding:66px 0}
@@ -118,8 +130,8 @@ p{color:var(--mute)}
     <h2>Warum die meisten nie starten</h2>
     <p>Es liegt fast nie am Angebot. Es liegt daran, dass zwischen Idee und erstem Euro ein Berg Technik steht.</p>
     <ul class="plist">
-      <li>Wochen im Tool-Dschungel: Kursplattform, Community, Webinar, Terminbuchung, Mailtool &mdash; f&uuml;nf Abos, nichts spricht miteinander.</li>
-      <li>Laufende Tool-Kosten, bevor der erste Kunde da ist.</li>
+      <li>Wochen im Tool-Dschungel: Kursplattform, Community, Webinar, Terminbuchung, Funnel-Builder &mdash; f&uuml;nf Abos, nichts spricht miteinander.</li>
+      <li>Mehrere hundert Euro Fixkosten im Monat, bevor der erste Kunde da ist.</li>
       <li>Deine Community l&auml;uft auf Skool oder Facebook &mdash; fremde Plattform, fremde Regeln.</li>
       <li>Die Community bleibt leer, weil niemand als Erster postet.</li>
       <li>Das Setup zieht sich, die Motivation geht, das Projekt bleibt liegen.</li>
@@ -154,12 +166,29 @@ p{color:var(--mute)}
 
 <section class="pains">
   <div class="wrap">
+    <h2>F&uuml;nf Abos &mdash; oder eins</h2>
+    <p>Das ist der Stack, den die meisten heute bezahlen, um dasselbe zu k&ouml;nnen:</p>
+    <table class="cmp">
+      <tr><td>Community-Plattform (Skool, Circle)</td><td>ab 90 &euro;</td></tr>
+      <tr><td>Kurs- &amp; Mitgliederbereich (Elopage, Coachy)</td><td>ab 50 &euro;</td></tr>
+      <tr><td>Webinar-Tool (WebinarJam, Demio)</td><td>ab 40 &euro;</td></tr>
+      <tr><td>Funnel- &amp; Page-Builder (ClickFunnels)</td><td>ab 90 &euro;</td></tr>
+      <tr><td>Terminbuchung (Calendly Pro)</td><td>ab 15 &euro;</td></tr>
+      <tr><td>Zusammen, jeden Monat</td><td>285&ndash;570 &euro;</td></tr>
+    </table>
+    <p class="cmp-note">Listenpreise der Anbieter, Stand 2026, je nach Tarif und Nutzerzahl. Ohne die KI-Funktionen, die dort gar nicht enthalten sind.</p>
+    <div class="cmp-win">Bei Glulando ist all das in 99 &euro;/Monat enthalten.</div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
     <h2>So l&auml;uft es ab</h2>
     <ol class="steps">
       <li><h3>Erstgespr&auml;ch, 20 Minuten</h3><p>Wir schauen, ob es f&uuml;r dich &uuml;berhaupt passt. Wenn nicht, sage ich dir das.</p></li>
       <li><h3>Angebot &amp; Rechnung</h3><p>Du bekommst ein schriftliches Angebot und die erste Rechnung. Nach Zahlungseingang geht es los.</p></li>
       <li><h3>Ich baue, du machst nichts</h3><p>Einrichtung, Branding, Inhalte, KI-Training auf deine Nische, Zahlungsanbindung, kompletter Test.</p></li>
-      <li><h3>&Uuml;bergabe nach 7&ndash;10 Tagen</h3><p>Zwei Stunden Einweisung, Schlussrechnung. Danach ist die Plattform live und geh&ouml;rt dir.</p></li>
+      <li><h3>&Uuml;bergabe nach 7&ndash;10 Tagen</h3><p>Zwei Stunden Einweisung, Schlussrechnung. Ab hier l&auml;uft die Plattform &mdash; und erst ab hier die monatliche Geb&uuml;hr.</p></li>
     </ol>
   </div>
 </section>
@@ -168,19 +197,26 @@ p{color:var(--mute)}
   <div class="wrap">
     <div class="pricebox">
       <div class="eyebrow">Komplettpaket</div>
+
+      <div style="font-size:14px;font-weight:700;color:var(--dim);text-transform:uppercase;letter-spacing:.8px">Einrichtung</div>
       <div class="amount">2.500 &euro;<span> einmalig</span></div>
-      <div class="vat">zzgl. gesetzlicher USt. (2.975 &euro; brutto)</div>
-      <div class="after">Erstes Jahr Software-Lizenz inklusive.<br>Danach 99 &euro;/Monat zzgl. USt. f&uuml;r Betrieb, Updates und Support.</div>
+      <div class="vat">zzgl. USt. &middot; 2.975 &euro; brutto</div>
+
+      <div class="plus"></div>
+
+      <div style="font-size:14px;font-weight:700;color:var(--dim);text-transform:uppercase;letter-spacing:.8px">Betrieb</div>
+      <div class="amount">99 &euro;<span>/Monat</span></div>
+      <div class="vat">zzgl. USt. &middot; ab &Uuml;bergabe &middot; monatlich k&uuml;ndbar</div>
+
       <ul class="checks">
-        <li>Komplette Einrichtung durch mich</li>
-        <li>Deine Inhalte importiert und getestet</li>
-        <li>Zwei Stunden pers&ouml;nliche &Uuml;bergabe</li>
-        <li>Erkl&auml;rvideos direkt im Adminbereich</li>
-        <li>W&ouml;chentlicher Live-Call f&uuml;r Kunden</li>
-        <li>Alle Module inklusive &mdash; keine Zusatzpakete</li>
+        <li><strong>Einmalig:</strong> komplette Einrichtung, Import deiner Inhalte, Branding, Zahlungsanbindung, zwei Stunden pers&ouml;nliche &Uuml;bergabe</li>
+        <li><strong>Monatlich:</strong> Hosting in Deutschland, alle Module, Updates, Support, w&ouml;chentlicher Live-Call, Erkl&auml;rvideos im Adminbereich</li>
+        <li>Keine Zusatzpakete, keine Nutzergrenze, keine Provision auf deine Ums&auml;tze</li>
+        <li>W&auml;hrend der Bauzeit zahlst du keine Monatsgeb&uuml;hr</li>
       </ul>
+
       <div class="terms">
-        <p><strong>Abwicklung:</strong> Zahlung per Rechnung &mdash; 50 % bei Auftragserteilung, 50 % bei &Uuml;bergabe. Zahlungsziel jeweils 7 Tage. Keine Vorkasse per Kreditkarte, kein Abo-Zwang.</p>
+        <p><strong>Abwicklung:</strong> Zahlung per Rechnung &mdash; 50 % bei Auftragserteilung, 50 % bei &Uuml;bergabe. Zahlungsziel jeweils 7 Tage. Die Monatsgeb&uuml;hr wird ab &Uuml;bergabe monatlich in Rechnung gestellt.</p>
         <p style="margin-top:8px"><strong>Zielgruppe:</strong> Das Angebot richtet sich ausschlie&szlig;lich an Unternehmer im Sinne des &sect; 14 BGB. Es besteht kein Verbraucherwiderrufsrecht.</p>
       </div>
       <a href="<?= $BOOK ?>" class="btn">Erstgespr&auml;ch buchen &rarr;</a>
@@ -194,8 +230,13 @@ p{color:var(--mute)}
     <h2>H&auml;ufige Fragen</h2>
 
     <details open>
-      <summary>Auf der Website steht 699 &euro;/Jahr. Warum jetzt 2.500 &euro;?</summary>
-      <p>Weil das zwei verschiedene Dinge sind. Die 699 &euro;/Jahr sind die Software-Lizenz, wenn du alles selbst einrichtest. Die 2.500 &euro; sind meine Arbeit, damit du genau das nicht tun musst &mdash; inklusive erstem Jahr Lizenz. Wenn du technisch fit bist und Zeit hast, nimm die Selbstbedienung. Das sage ich dir auch im Gespr&auml;ch.</p>
+      <summary>Auf der Website steht 699 &euro;/Jahr. Warum jetzt 2.500 &euro; plus 99 &euro;?</summary>
+      <p>Weil das zwei verschiedene Dinge sind. Die 699 &euro;/Jahr sind die reine Software-Lizenz, wenn du alles selbst einrichtest, selbst betreibst und Support &uuml;ber das Hilfecenter l&auml;uft. Die 2.500 &euro; sind meine Arbeit, damit du nichts davon tun musst. Die 99 &euro;/Monat enthalten die Lizenz plus laufende Betreuung: direkter Support, w&ouml;chentlicher Live-Call, Updates und Betrieb. Wenn du technisch fit bist und Zeit hast, nimm die Selbstbedienung &mdash; das sage ich dir auch im Gespr&auml;ch.</p>
+    </details>
+
+    <details>
+      <summary>Warum monatlich und nicht einmalig?</summary>
+      <p>Weil Betrieb laufend Geld kostet: Server, Videohosting, KI-Modelle, Updates, Support. Ein Einmalpreis, der das dauerhaft abdeckt, m&uuml;sste ein Vielfaches betragen &mdash; oder der Anbieter geht irgendwann vom Netz. Die 99 &euro; sind kalkuliert, nicht optimistisch. Daf&uuml;r ist die Plattform in f&uuml;nf Jahren noch da.</p>
     </details>
 
     <details>
@@ -205,7 +246,7 @@ p{color:var(--mute)}
 
     <details>
       <summary>Wie l&auml;uft die Bezahlung?</summary>
-      <p>Per Rechnung mit ausgewiesener Umsatzsteuer &mdash; 50 % bei Auftragserteilung, 50 % nach &Uuml;bergabe, jeweils 7 Tage Zahlungsziel. Die Rechnung ist als Betriebsausgabe absetzbar, die Vorsteuer kannst du ziehen.</p>
+      <p>Per Rechnung mit ausgewiesener Umsatzsteuer &mdash; 50 % bei Auftragserteilung, 50 % nach &Uuml;bergabe, jeweils 7 Tage Zahlungsziel. Die Monatsgeb&uuml;hr wird ab &Uuml;bergabe monatlich abgerechnet. Alles als Betriebsausgabe absetzbar, Vorsteuer ziehbar.</p>
     </details>
 
     <details>
@@ -219,13 +260,8 @@ p{color:var(--mute)}
     </details>
 
     <details>
-      <summary>Was passiert nach dem ersten Jahr?</summary>
-      <p>Du zahlst 99 &euro;/Monat zzgl. USt. f&uuml;r Betrieb, Updates, Support und den Live-Call &mdash; monatlich k&uuml;ndbar. Wenn du nur die Software ohne Betreuung willst, geht auch das zum normalen Lizenzpreis.</p>
-    </details>
-
-    <details>
       <summary>Geh&ouml;ren mir meine Daten und Mitglieder?</summary>
-      <p>Ja. Deine Inhalte, deine Mitglieder, deine Marke. Du kannst jederzeit einen vollst&auml;ndigen Export anfordern.</p>
+      <p>Ja. Deine Inhalte, deine Mitglieder, deine Marke. Du kannst jederzeit einen vollst&auml;ndigen Export anfordern &mdash; auch wenn du k&uuml;ndigst.</p>
     </details>
 
     <details>
@@ -250,7 +286,7 @@ p{color:var(--mute)}
     <a href="/legal/agb">AGB</a>
     <a href="/">Zur Hauptseite</a>
     <div class="legalnote">
-      <p>Alle Preise verstehen sich zzgl. der gesetzlichen Umsatzsteuer. Das Angebot richtet sich ausschlie&szlig;lich an Unternehmer im Sinne des &sect; 14 BGB (Gewerbetreibende, Freiberufler, juristische Personen) &mdash; nicht an Verbraucher. Ein Verbraucherwiderrufsrecht besteht daher nicht. Die Abrechnung erfolgt per Rechnung mit ausgewiesener Umsatzsteuer.</p>
+      <p>Alle Preise verstehen sich zzgl. der gesetzlichen Umsatzsteuer. Das Angebot richtet sich ausschlie&szlig;lich an Unternehmer im Sinne des &sect; 14 BGB (Gewerbetreibende, Freiberufler, juristische Personen) &mdash; nicht an Verbraucher. Ein Verbraucherwiderrufsrecht besteht daher nicht. Die Abrechnung erfolgt per Rechnung mit ausgewiesener Umsatzsteuer. Genannte Fremdanbieter-Preise sind &ouml;ffentliche Listenpreise Dritter und dienen nur der Einordnung; ma&szlig;geblich sind die Angaben der jeweiligen Anbieter.</p>
       <p style="margin-top:10px">Diese Seite bindet keine externen Skripte ein, setzt keine Cookies und &uuml;bertr&auml;gt keine Daten an Dritte. Das Video wird von unserem eigenen Server in Deutschland ausgeliefert. Erst wenn du auf &bdquo;Erstgespr&auml;ch buchen&ldquo; klickst, wechselst du auf unsere Buchungsseite, auf der du selbst entscheidest, welche Daten du angibst. Details in der <a href="/legal/datenschutz" style="text-decoration:underline">Datenschutzerkl&auml;rung</a>.</p>
       <p style="margin-top:10px">&copy; <?= date('Y') ?> Glulando &middot; Michael Gluska, Berlin &middot; Made in Germany</p>
     </div>
