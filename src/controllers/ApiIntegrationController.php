@@ -1,15 +1,17 @@
 <?php
 /**
- * glulando.de — API Integration Controller v3.8
+ * glulando.de — API Integration Controller v3.9
+ * UPD 02.08.2026 (v3.9): + Platform-Shared Bunny-Karte wird ausgeblendet, wenn
+ *                 feature_flags.platform_bunny_fallback_blocked=1 gesetzt ist.
+ *                 Verhindert irrefuehrende "Plattform"-Anzeige, obwohl der
+ *                 Fallback in IntegrationKeyHelper v1.7/v3.4 hart blockiert ist.
+ *                 Tenant muss dann eigenen Bunny-Key + library_id hinterlegen.
  * UPD 26.06.2026 (v3.8): + Bunny-Cards liefern video_quota (VideoQuotaService):
  *                 Anzahl Videos + geschaetzte Stream-Bandbreite/Monat inkl.
  *                 Limits/Prozent/Warn-Flags. Frontend rendert Fortschrittsbalken
  *                 (admin-integrations-video-quota.js).
  * UPD 15.05.2026 (v3.7): index() zeigt Platform-Shared SuperAdmin-Keys WIEDER an,
  *                 aber mit Marker is_platform_shared=true (read-only in UI).
- *                 Loest Sub-Community-Verwirrung: Admin sieht jetzt welche APIs
- *                 via Plattform-Fallback verfuegbar sind. Frontend rendert
- *                 dedizierte read-only Card mit Plattform-Badge.
  * UPD 15.05.2026 (v3.6): + update() propagiert Master-Key bei SuperAdmin-Saves
  *                 automatisch an alle auto_provisioned=1 Kopien.
  * UPD 11.05.2026: index() zeigte KEINE Platform-Shared SuperAdmin-Keys mehr.
@@ -29,6 +31,7 @@ use Glulando\Services\EncryptionService;
 use Glulando\Services\BunnyProvisionService;
 use Glulando\Services\ApiKeyInheritanceService;
 use Glulando\Services\VideoQuotaService;
+use Glulando\Helpers\IntegrationKeyHelper as PlatformKeyGuard;
 
 class ApiIntegrationController
 {
@@ -44,6 +47,7 @@ class ApiIntegrationController
      *   1) Eigene WebApp-Integrationen (editierbar)
      *   2) Owner-Shared aus anderen Communities desselben Admin (read-only, is_shared_from_other)
      *   3) Platform-Shared SuperAdmin-Keys (read-only, is_platform_shared)
+     *      v3.9: Bunny wird hier uebersprungen, wenn der Bunny-Block-Flag gesetzt ist.
      */
     public function index(array $params = []): void
     {
@@ -55,6 +59,11 @@ class ApiIntegrationController
         $videoQuota = null;
         try { $videoQuota = VideoQuotaService::getStatus($webappId); }
         catch (\Throwable $e) { error_log('[ApiIntegration] quota err: ' . $e->getMessage()); }
+
+        // v3.9: Bunny-Platform-Block ermitteln (fail-silent).
+        $bunnyBlocked = false;
+        try { $bunnyBlocked = PlatformKeyGuard::isPlatformBlocked($webappId, 'bunny'); }
+        catch (\Throwable $e) { error_log('[ApiIntegration] bunny block check err: ' . $e->getMessage()); }
 
         // 1) Eigene Integrations dieser Community
         $own = $this->db->query(
@@ -119,6 +128,8 @@ class ApiIntegrationController
                 [$webappId]
             );
             foreach ($platform as $i) {
+                // v3.9: Bunny-Plattform-Karte unterdruecken wenn Fallback geblockt.
+                if ($bunnyBlocked && ($i->slug ?? '') === 'bunny') continue;
                 if ($i->provider_id && in_array((int)$i->provider_id, $seenProviderIds, true)) continue;
                 $result[] = $this->mapIntegration($i, false, [
                     'webapp_id' => (int)$i->src_webapp_id,
@@ -130,7 +141,7 @@ class ApiIntegrationController
             }
         }
 
-        Response::success(['integrations' => $result]);
+        Response::success(['integrations' => $result, 'bunny_platform_blocked' => $bunnyBlocked]);
     }
 
     private function mapIntegration(object $i, bool $isShared, ?array $sharedFrom, bool $isPlatformShared = false, ?array $videoQuota = null): array
