@@ -1,12 +1,15 @@
 <?php
 /**
- * glulando.de — /setup — Done-For-You Sales Page v1.2
- * v1.2 02.08.2026: Preismodell getrennt: 2.500 EUR Setup einmalig (Arbeit)
- *      + 99 EUR/Monat ab Uebergabe (Lizenz + Betreuung). Kein Gratis-Jahr
- *      mehr. + Tool-Kostenvergleich als Begruendung. FAQ angepasst.
+ * glulando.de — /setup — Done-For-You Sales Page v1.3
+ * v1.3 02.08.2026: FIX Leistungsliste — <strong> wurde im Flex-Container zum
+ *      eigenen Flex-Item und umbrach mitten im Wort ("KI-/Community").
+ *      Umbau auf Grid (21px + 1fr) mit Titel als eigene Zeile ueber der
+ *      Beschreibung. Gleiche Struktur auch im Preisblock.
+ * v1.2: Preismodell getrennt (2.500 EUR Setup + 99 EUR/Monat ab Uebergabe),
+ *      Tool-Kostenvergleich.
  * v1.1: B2B-Klarstellung (Paragraf 14 BGB), Preise zzgl. USt, Rechnung 50/50.
  * v1.0: Erstfassung.
- * Standalone (keine Nav, kein Mega-Menue) — reine Ad-Landingpage.
+ * Standalone (keine Nav) — reine Ad-Landingpage.
  * Ziel: Terminbuchung auf community.glulando.de/termin/d4y-gespraech
  */
 $BOOK = 'https://community.glulando.de/termin/d4y-gespraech';
@@ -30,7 +33,7 @@ $VIDEO = '/uploads/glulando-90s.mp4';
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23e8c97a'/%3E%3Ctext x='32' y='44' font-family='system-ui' font-size='34' font-weight='900' fill='%230f0f0f' text-anchor='middle'%3Eg%3C/text%3E%3C/svg%3E">
 <style>
 *,*::before,*::after{margin:0;padding:0;box-sizing:border-box}
-:root{--ink:#0f0f0f;--mute:#5f5f5f;--dim:#8a8a8a;--gold:#e8c97a;--gold-2:#d4b766;--gold-bg:#fdf8ec;--surface:#f7f5f0;--border:#ececea;--accent:#1a8c63;--r:14px}
+:root{--ink:#0f0f0f;--mute:#5f5f5f;--dim:#8a8a8a;--gold:#e8c97a;--gold-2:#d4b766;--gold-bg:#fdf8ec;--surface:#f7f5f0;--border:#ececea;--r:14px}
 html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
 body{font-family:-apple-system,BlinkMacSystemFont,'Inter','Segoe UI',Roboto,sans-serif;color:var(--ink);background:#fff;line-height:1.62;font-size:17px;overflow-x:hidden}
 img,video{max-width:100%;display:block}
@@ -54,12 +57,16 @@ p{color:var(--mute)}
 .btn-note{font-size:13.5px;color:var(--dim);text-align:center;margin-top:10px}
 .pains{background:var(--surface)}
 .plist{list-style:none;display:grid;gap:12px;margin-top:20px}
-.plist li{background:#fff;border:1px solid var(--border);border-radius:11px;padding:15px 17px;font-size:15.5px;color:var(--mute);display:flex;gap:11px;align-items:flex-start}
-.plist li::before{content:"\2715";color:#c2513c;font-weight:800;flex-shrink:0}
-.checks{list-style:none;display:grid;gap:13px;margin-top:20px}
-.checks li{display:flex;gap:12px;align-items:flex-start;font-size:15.5px;color:var(--mute)}
-.checks li::before{content:"\2713";flex-shrink:0;width:21px;height:21px;border-radius:50%;background:var(--gold);color:var(--ink);font-weight:900;font-size:12px;display:grid;place-items:center;margin-top:2px}
-.checks li strong{color:var(--ink);font-weight:700}
+.plist li{background:#fff;border:1px solid var(--border);border-radius:11px;padding:15px 17px;font-size:15.5px;color:var(--mute);display:grid;grid-template-columns:16px 1fr;gap:11px;align-items:start}
+.plist li::before{content:"\2715";color:#c2513c;font-weight:800;line-height:1.6}
+
+/* v1.3: Grid statt Flex — Titel als eigene Zeile, kein Wortumbruch mehr */
+.feat{list-style:none;display:grid;gap:18px;margin-top:24px}
+.feat li{display:grid;grid-template-columns:22px 1fr;gap:13px;align-items:start}
+.feat li::before{content:"\2713";width:22px;height:22px;border-radius:50%;background:var(--gold);color:var(--ink);font-weight:900;font-size:12px;display:grid;place-items:center;margin-top:3px}
+.feat .t{display:block;color:var(--ink);font-weight:700;font-size:16.5px;line-height:1.35;margin-bottom:3px}
+.feat .d{display:block;color:var(--mute);font-size:15.5px;line-height:1.55}
+
 .steps{counter-reset:s;list-style:none;display:grid;gap:16px;margin-top:22px}
 .steps li{counter-increment:s;position:relative;padding-left:52px;min-height:38px}
 .steps li::before{content:counter(s);position:absolute;left:0;top:0;width:36px;height:36px;border-radius:10px;background:var(--ink);color:#fff;font-weight:800;display:grid;place-items:center;font-size:15px}
@@ -73,13 +80,14 @@ p{color:var(--mute)}
 .cmp-win{margin-top:18px;padding:16px 18px;border-radius:12px;background:#e8f5ec;border:1px solid #a8d8be;color:#14684a;font-weight:700;font-size:16px;text-align:center}
 .price{background:var(--surface)}
 .pricebox{background:#fff;border:2px solid var(--gold);border-radius:18px;padding:26px 20px;text-align:center;box-shadow:0 20px 50px -24px rgba(15,15,15,.2)}
+.plabel{font-size:13px;font-weight:700;color:var(--dim);text-transform:uppercase;letter-spacing:.8px}
 .amount{font-size:clamp(1.9rem,8vw,2.7rem);font-weight:900;letter-spacing:-.03em;line-height:1.05;margin:4px 0}
 .amount span{font-size:.42em;font-weight:700;color:var(--mute);letter-spacing:0}
 .vat{font-size:13.5px;color:var(--dim);margin-top:2px}
-.plus{margin:20px auto;max-width:420px;height:1px;background:var(--border);position:relative}
+.plus{margin:22px auto;max-width:420px;height:1px;background:var(--border);position:relative}
 .plus::after{content:"+";position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:#fff;padding:0 12px;color:var(--dim);font-weight:800;font-size:18px}
-.pricebox .checks{text-align:left;max-width:480px;margin:22px auto 0}
-.terms{margin-top:22px;padding-top:18px;border-top:1px solid var(--border);font-size:13.5px;color:var(--dim);text-align:left;max-width:480px;margin-left:auto;margin-right:auto}
+.pricebox .feat{text-align:left;max-width:480px;margin:26px auto 0}
+.terms{margin-top:24px;padding-top:18px;border-top:1px solid var(--border);font-size:13.5px;color:var(--dim);text-align:left;max-width:480px;margin-left:auto;margin-right:auto}
 .terms strong{color:var(--mute)}
 .faq details{border-bottom:1px solid var(--border);padding:16px 0}
 .faq summary{font-weight:700;cursor:pointer;list-style:none;display:flex;justify-content:space-between;gap:14px;font-size:16px}
@@ -93,12 +101,14 @@ p{color:var(--mute)}
 .foot{padding:26px 0 34px;text-align:center;font-size:13px;color:var(--dim);border-top:1px solid var(--border)}
 .foot a{color:var(--mute);margin:0 8px;display:inline-block;padding:6px 0}
 .foot .legalnote{margin-top:16px;font-size:12.5px;color:#9a9a9a;line-height:1.6;text-align:left;max-width:640px;margin-left:auto;margin-right:auto}
-.me{display:flex;gap:16px;align-items:flex-start;border:1px solid var(--border);border-radius:var(--r);padding:20px 18px;margin-top:22px;background:#fff}
-.me .av{width:46px;height:46px;border-radius:50%;background:var(--gold-bg);border:1px solid var(--gold);display:grid;place-items:center;font-size:21px;flex-shrink:0}
+.me{display:grid;grid-template-columns:46px 1fr;gap:16px;align-items:start;border:1px solid var(--border);border-radius:var(--r);padding:20px 18px;margin-top:26px;background:#fff}
+.me .av{width:46px;height:46px;border-radius:50%;background:var(--gold-bg);border:1px solid var(--gold);display:grid;place-items:center;font-size:21px}
 .me p{font-size:15px}
 @media(max-width:520px){
   .cmp{font-size:14px}
   .cmp td{padding:11px 12px}
+  .feat .t{font-size:16px}
+  .feat .d{font-size:15px}
 }
 @media(min-width:720px){
   body{font-size:17.5px}
@@ -130,11 +140,11 @@ p{color:var(--mute)}
     <h2>Warum die meisten nie starten</h2>
     <p>Es liegt fast nie am Angebot. Es liegt daran, dass zwischen Idee und erstem Euro ein Berg Technik steht.</p>
     <ul class="plist">
-      <li>Wochen im Tool-Dschungel: Kursplattform, Community, Webinar, Terminbuchung, Funnel-Builder &mdash; f&uuml;nf Abos, nichts spricht miteinander.</li>
-      <li>Mehrere hundert Euro Fixkosten im Monat, bevor der erste Kunde da ist.</li>
-      <li>Deine Community l&auml;uft auf Skool oder Facebook &mdash; fremde Plattform, fremde Regeln.</li>
-      <li>Die Community bleibt leer, weil niemand als Erster postet.</li>
-      <li>Das Setup zieht sich, die Motivation geht, das Projekt bleibt liegen.</li>
+      <li><span>Wochen im Tool-Dschungel: Kursplattform, Community, Webinar, Terminbuchung, Funnel-Builder &mdash; f&uuml;nf Abos, nichts spricht miteinander.</span></li>
+      <li><span>Mehrere hundert Euro Fixkosten im Monat, bevor der erste Kunde da ist.</span></li>
+      <li><span>Deine Community l&auml;uft auf Skool oder Facebook &mdash; fremde Plattform, fremde Regeln.</span></li>
+      <li><span>Die Community bleibt leer, weil niemand als Erster postet.</span></li>
+      <li><span>Das Setup zieht sich, die Motivation geht, das Projekt bleibt liegen.</span></li>
     </ul>
   </div>
 </section>
@@ -143,16 +153,43 @@ p{color:var(--mute)}
   <div class="wrap">
     <h2>Ich baue es f&uuml;r dich. Fertig.</h2>
     <p>Kein Baukasten, kein Videokurs zum Nachbauen. Ich richte deine Plattform ein und &uuml;bergebe sie dir betriebsbereit.</p>
-    <ul class="checks">
-      <li><strong>Eigene Domain &amp; Branding</strong> &mdash; deine Marke, dein Logo, deine Farben. Kein &bdquo;powered by&ldquo;.</li>
-      <li><strong>KI-Community</strong> &mdash; KI-Coach und Experten posten und antworten ab Tag 1, damit der Feed nie leer ist. Alle KI-Inhalte sind gem&auml;&szlig; EU-KI-VO als solche gekennzeichnet.</li>
-      <li><strong>Kurs- &amp; Mitgliederbereich</strong> &mdash; deine Inhalte importiere ich, inklusive Videohosting.</li>
-      <li><strong>Webinar-Modul</strong> &mdash; automatisierte Webinare mit Anmeldung und E-Mail-Strecke.</li>
-      <li><strong>Terminbuchung</strong> &mdash; eigene Buchungsseite, ersetzt Calendly.</li>
-      <li><strong>Page-Builder</strong> &mdash; Landingpages und Funnel per KI, ersetzt ClickFunnels.</li>
-      <li><strong>Zahlungsanbindung</strong> &mdash; Digistore24 verkn&uuml;pft, K&auml;ufer landen automatisch im richtigen Bereich.</li>
-      <li><strong>DSGVO-Basis</strong> &mdash; Hosting in Deutschland, Cookie-Banner, Rechtstexte-Generator, Auftragsverarbeitungsvertrag.</li>
-      <li><strong>Pers&ouml;nliche &Uuml;bergabe</strong> &mdash; zwei Stunden Einweisung, danach kannst du alles selbst.</li>
+    <ul class="feat">
+      <li><div>
+        <span class="t">Eigene Domain &amp; Branding</span>
+        <span class="d">Deine Marke, dein Logo, deine Farben. Kein &bdquo;powered by&ldquo;.</span>
+      </div></li>
+      <li><div>
+        <span class="t">KI-Community</span>
+        <span class="d">KI-Coach und Experten posten und antworten ab Tag 1, damit der Feed nie leer ist. Alle KI-Inhalte sind gem&auml;&szlig; EU-KI-Verordnung sichtbar gekennzeichnet.</span>
+      </div></li>
+      <li><div>
+        <span class="t">Kurs- &amp; Mitgliederbereich</span>
+        <span class="d">Deine Inhalte importiere ich, inklusive Videohosting und automatischer Freischaltung nach Kauf.</span>
+      </div></li>
+      <li><div>
+        <span class="t">Webinar-Modul</span>
+        <span class="d">Automatisierte Webinare mit Anmeldeseite, Erinnerungen und E-Mail-Strecke. Ersetzt WebinarJam.</span>
+      </div></li>
+      <li><div>
+        <span class="t">Terminbuchung</span>
+        <span class="d">Eigene Buchungsseite unter deiner Domain. Ersetzt Calendly.</span>
+      </div></li>
+      <li><div>
+        <span class="t">Page- &amp; Funnel-Builder</span>
+        <span class="d">Landingpages und komplette Funnel per KI erstellen. Ersetzt ClickFunnels.</span>
+      </div></li>
+      <li><div>
+        <span class="t">Zahlungsanbindung</span>
+        <span class="d">Digistore24 verkn&uuml;pft &mdash; K&auml;ufer landen automatisch im richtigen Bereich, ohne dass du etwas tust.</span>
+      </div></li>
+      <li><div>
+        <span class="t">DSGVO-Basis</span>
+        <span class="d">Hosting in Deutschland, Cookie-Banner, Rechtstexte-Generator und Auftragsverarbeitungsvertrag.</span>
+      </div></li>
+      <li><div>
+        <span class="t">Pers&ouml;nliche &Uuml;bergabe</span>
+        <span class="d">Zwei Stunden Einweisung. Danach kannst du alles selbst bedienen.</span>
+      </div></li>
     </ul>
     <div class="me">
       <div class="av">&#128075;</div>
@@ -198,21 +235,33 @@ p{color:var(--mute)}
     <div class="pricebox">
       <div class="eyebrow">Komplettpaket</div>
 
-      <div style="font-size:14px;font-weight:700;color:var(--dim);text-transform:uppercase;letter-spacing:.8px">Einrichtung</div>
+      <div class="plabel">Einrichtung</div>
       <div class="amount">2.500 &euro;<span> einmalig</span></div>
       <div class="vat">zzgl. USt. &middot; 2.975 &euro; brutto</div>
 
       <div class="plus"></div>
 
-      <div style="font-size:14px;font-weight:700;color:var(--dim);text-transform:uppercase;letter-spacing:.8px">Betrieb</div>
+      <div class="plabel">Betrieb</div>
       <div class="amount">99 &euro;<span>/Monat</span></div>
       <div class="vat">zzgl. USt. &middot; ab &Uuml;bergabe &middot; monatlich k&uuml;ndbar</div>
 
-      <ul class="checks">
-        <li><strong>Einmalig:</strong> komplette Einrichtung, Import deiner Inhalte, Branding, Zahlungsanbindung, zwei Stunden pers&ouml;nliche &Uuml;bergabe</li>
-        <li><strong>Monatlich:</strong> Hosting in Deutschland, alle Module, Updates, Support, w&ouml;chentlicher Live-Call, Erkl&auml;rvideos im Adminbereich</li>
-        <li>Keine Zusatzpakete, keine Nutzergrenze, keine Provision auf deine Ums&auml;tze</li>
-        <li>W&auml;hrend der Bauzeit zahlst du keine Monatsgeb&uuml;hr</li>
+      <ul class="feat">
+        <li><div>
+          <span class="t">Einmalig enthalten</span>
+          <span class="d">Komplette Einrichtung, Import deiner Inhalte, Branding, Zahlungsanbindung und zwei Stunden pers&ouml;nliche &Uuml;bergabe.</span>
+        </div></li>
+        <li><div>
+          <span class="t">Monatlich enthalten</span>
+          <span class="d">Hosting in Deutschland, alle Module, Updates, direkter Support, w&ouml;chentlicher Live-Call und Erkl&auml;rvideos im Adminbereich.</span>
+        </div></li>
+        <li><div>
+          <span class="t">Keine versteckten Kosten</span>
+          <span class="d">Keine Zusatzpakete, keine Nutzergrenze, keine Provision auf deine Ums&auml;tze.</span>
+        </div></li>
+        <li><div>
+          <span class="t">Bauzeit ist frei</span>
+          <span class="d">W&auml;hrend ich einrichte, zahlst du keine Monatsgeb&uuml;hr. Die l&auml;uft erst ab &Uuml;bergabe.</span>
+        </div></li>
       </ul>
 
       <div class="terms">
