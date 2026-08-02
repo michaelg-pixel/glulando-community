@@ -1,16 +1,19 @@
 <?php
 /**
- * Meta-Pixel — consent-gated Include v1.0
+ * Meta-Pixel — consent-gated Include v1.1
  * Einbinden vor </body>:
  *   <?php $GL_PIXEL_ID = '1633440674139110'; include __DIR__.'/_meta-pixel.php'; ?>
  *
  * Verhalten:
- *  - Pixel laedt AUSSCHLIESSLICH nach aktiver Marketing-Einwilligung (DSGVO Art. 6 Abs. 1 lit. a).
+ *  - Pixel laedt AUSSCHLIESSLICH nach aktiver Marketing-Einwilligung
+ *    (Art. 6 Abs. 1 lit. a DSGVO, Paragraf 25 Abs. 1 TDDDG).
  *  - Kein <noscript>-Fallback: ohne JS ist keine Einwilligung moeglich.
  *  - Consent-Key identisch zum Haupt-Layout: localStorage 'gl_cookie_consent'
  *    ('essential' | 'analytics' | 'all'). Marketing nur bei 'all' / 'marketing'.
  *  - Eigener Balken nur, wenn die Seite kein _layout-end.php (#cookieBar) nutzt.
+ *  - Widerruf loescht _fbp/_fbc.
  *  - Trackt PageView + 'Lead' bei Klick auf Terminbuchungs-Links.
+ * v1.1: Cookie-Cleanup bei Widerruf.
  */
 $GL_PIXEL_ID = $GL_PIXEL_ID ?? '1633440674139110';
 ?>
@@ -24,8 +27,7 @@ $GL_PIXEL_ID = $GL_PIXEL_ID ?? '1633440674139110';
 #glPxBar button{padding:11px 16px;border-radius:8px;font-size:13.5px;font-weight:700;cursor:pointer;border:1px solid var(--border-2,#dad8d2);background:#fff;color:#1a1a1a;font-family:inherit}
 #glPxBar button.ok{background:var(--gold,#e8c97a);border-color:var(--gold,#e8c97a);color:#0f0f0f}
 @media(max-width:560px){
-  #glPxBar{padding:14px 14px calc(14px + env(safe-area-inset-bottom))}
-  #glPxBar .inner{gap:12px}
+  #glPxBar{padding:14px 14px calc(14px + env(safe-area-inset-bottom));font-size:13px}
   #glPxBar .acts{width:100%}
   #glPxBar button{flex:1;min-width:140px;padding:13px 12px}
 }
@@ -36,9 +38,9 @@ $GL_PIXEL_ID = $GL_PIXEL_ID ?? '1633440674139110';
     <div class="txt">
       <strong>Cookies &amp; Marketing.</strong> Technisch notwendige Cookies sind immer aktiv.
       Mit &bdquo;Alle akzeptieren&ldquo; erlaubst du zus&auml;tzlich <strong>Marketing-Cookies</strong> &mdash;
-      konkret den <strong>Meta-Pixel</strong> (Facebook/Instagram), mit dem wir die Reichweite unserer Anzeigen messen
-      und optimieren. Dabei werden Daten an Meta Platforms Ireland Ltd. &uuml;bertragen.
-      Widerruf jederzeit m&ouml;glich. <a href="/legal/datenschutz">Datenschutz</a>
+      konkret den <strong>Meta-Pixel</strong> (Facebook/Instagram), mit dem wir messen, welche Anzeigen funktionieren.
+      Dabei werden Daten an Meta Platforms Ireland Ltd. &uuml;bertragen. Widerruf jederzeit m&ouml;glich.
+      <a href="/legal/datenschutz">Datenschutz</a>
     </div>
     <div class="acts">
       <button type="button" onclick="GlPixel.decline()">Nur notwendige</button>
@@ -57,6 +59,13 @@ $GL_PIXEL_ID = $GL_PIXEL_ID ?? '1633440674139110';
   function ok(){ var v = val(); return v === 'all' || v === 'marketing'; }
   function bar(){ return document.getElementById('glPxBar'); }
   function hide(){ var b = bar(); if(b) b.style.display = 'none'; }
+
+  function drop(n){
+    ['/', location.pathname].forEach(function(p){
+      document.cookie = n + '=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=' + p;
+      document.cookie = n + '=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=' + p + '; domain=.' + location.hostname.split('.').slice(-2).join('.');
+    });
+  }
 
   function loadPixel(){
     if(loaded || window.fbq) return;
@@ -80,7 +89,7 @@ $GL_PIXEL_ID = $GL_PIXEL_ID ?? '1633440674139110';
       localStorage.setItem('gl_cookie_consent_at', new Date().toISOString());
     } catch(e){}
     hide();
-    if(ok()) loadPixel();
+    if(ok()) loadPixel(); else { drop('_fbp'); drop('_fbc'); }
   }
 
   window.GlPixel = {
@@ -98,10 +107,10 @@ $GL_PIXEL_ID = $GL_PIXEL_ID ?? '1633440674139110';
     if(a && a.href && a.href.indexOf('/termin/') > -1) window.GlPixel.track('Lead');
   }, true);
 
-  if(ok()){ loadPixel(); return; }          /* Einwilligung liegt vor */
-  if(val()){ return; }                       /* bewusst abgelehnt — nichts zeigen */
+  if(ok()){ loadPixel(); return; }           /* Einwilligung liegt vor */
+  if(val()){ return; }                        /* bewusst abgelehnt */
 
-  if(document.getElementById('cookieBar')){  /* Haupt-Layout regelt Consent */
+  if(document.getElementById('cookieBar')){   /* Haupt-Layout regelt Consent */
     document.addEventListener('gl:consent', function(){ if(ok()) loadPixel(); });
     return;
   }
