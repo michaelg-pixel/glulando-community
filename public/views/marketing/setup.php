@@ -1,10 +1,12 @@
 <?php
 /**
- * glulando.de — /setup — Done-For-You Sales Page v1.0
+ * glulando.de — /setup — Done-For-You Sales Page v1.1
+ * v1.1 02.08.2026: + B2B-Klarstellung (§ 14 BGB, kein Verbrauchergeschaeft,
+ *      kein Widerrufsrecht), Preise zzgl. USt, Abwicklung per Rechnung
+ *      (50/50), Datenschutz-Hinweis. Keine externen Skripte, keine Cookies.
+ * v1.0: Erstfassung.
  * Standalone (keine Nav, kein Mega-Menue) — reine Ad-Landingpage.
  * Ziel: Terminbuchung auf community.glulando.de/termin/d4y-gespraech
- * Angebot: 2.500€ Setup (inkl. 1. Jahr Lizenz), danach 99€/Monat Betreuung.
- * Mobile-first. Design-Tokens identisch zum Marketing-Layout (gold/ink/cream).
  */
 $BOOK = 'https://community.glulando.de/termin/d4y-gespraech';
 $VIDEO = '/uploads/glulando-90s.mp4';
@@ -14,7 +16,7 @@ $VIDEO = '/uploads/glulando-90s.mp4';
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Deine eigene KI-Community — fertig eingerichtet in 10 Tagen | Glulando</title>
-<meta name="description" content="Du schickst Logo, Farben und Inhalte — ich liefere deine fertige KI-Community mit Kursbereich, Webinar-Modul und Page-Builder unter deiner Domain. In 10 Tagen live.">
+<meta name="description" content="Done-For-You Setup fuer Coaches, Berater und Dienstleister: Du schickst Logo, Farben und Inhalte, ich liefere deine fertige KI-Community mit Kursbereich, Webinar-Modul und Page-Builder. Angebot fuer Gewerbetreibende.">
 <meta name="robots" content="index,follow">
 <link rel="canonical" href="https://glulando.de/setup">
 <meta property="og:type" content="website">
@@ -39,6 +41,7 @@ h2{font-size:clamp(1.3rem,4.4vw,2rem);line-height:1.22;letter-spacing:-.02em;fon
 h3{font-size:1.06rem;font-weight:700;margin-bottom:6px}
 p{color:var(--mute)}
 .eyebrow{display:inline-block;padding:6px 14px;border-radius:999px;background:var(--gold-bg);border:1px solid var(--gold);color:#8a6a1f;font-size:13px;font-weight:700;letter-spacing:.3px;margin-bottom:18px}
+.b2b{display:inline-block;padding:5px 12px;border-radius:6px;background:#eef2f7;border:1px solid #d5dee8;color:#3d566e;font-size:12.5px;font-weight:700;margin-bottom:16px}
 .hero{background:linear-gradient(180deg,#fdfcf9,#fff);border-bottom:1px solid var(--border);padding:40px 0 46px;text-align:center}
 .hero p.lead{font-size:clamp(1rem,2.6vw,1.16rem);margin:16px auto 0;max-width:620px}
 .brandbar{display:flex;align-items:center;justify-content:center;gap:9px;font-weight:800;margin-bottom:22px}
@@ -56,7 +59,6 @@ p{color:var(--mute)}
 .checks li{display:flex;gap:12px;align-items:flex-start;font-size:15.5px;color:var(--mute)}
 .checks li::before{content:"\2713";flex-shrink:0;width:21px;height:21px;border-radius:50%;background:var(--gold);color:var(--ink);font-weight:900;font-size:12px;display:grid;place-items:center;margin-top:2px}
 .checks li strong{color:var(--ink);font-weight:700}
-.card{border:1px solid var(--border);border-radius:var(--r);padding:20px 18px;background:#fff}
 .steps{counter-reset:s;list-style:none;display:grid;gap:16px;margin-top:22px}
 .steps li{counter-increment:s;position:relative;padding-left:52px;min-height:38px}
 .steps li::before{content:counter(s);position:absolute;left:0;top:0;width:36px;height:36px;border-radius:10px;background:var(--ink);color:#fff;font-weight:800;display:grid;place-items:center;font-size:15px}
@@ -66,8 +68,11 @@ p{color:var(--mute)}
 .pricebox{background:#fff;border:2px solid var(--gold);border-radius:18px;padding:26px 20px;text-align:center;box-shadow:0 20px 50px -24px rgba(15,15,15,.2)}
 .amount{font-size:clamp(2.1rem,9vw,3rem);font-weight:900;letter-spacing:-.03em;line-height:1;margin:6px 0}
 .amount span{font-size:.42em;font-weight:700;color:var(--mute);letter-spacing:0}
-.after{font-size:15px;color:var(--mute);margin-top:6px}
+.vat{font-size:14px;color:var(--dim);margin-top:2px}
+.after{font-size:15px;color:var(--mute);margin-top:10px}
 .pricebox .checks{text-align:left;max-width:480px;margin:22px auto 0}
+.terms{margin-top:22px;padding-top:18px;border-top:1px solid var(--border);font-size:13.5px;color:var(--dim);text-align:left;max-width:480px;margin-left:auto;margin-right:auto}
+.terms strong{color:var(--mute)}
 .faq details{border-bottom:1px solid var(--border);padding:16px 0}
 .faq summary{font-weight:700;cursor:pointer;list-style:none;display:flex;justify-content:space-between;gap:14px;font-size:16px}
 .faq summary::-webkit-details-marker{display:none}
@@ -79,6 +84,7 @@ p{color:var(--mute)}
 .final p{color:#b9b9b9;max-width:520px;margin:0 auto}
 .foot{padding:26px 0 34px;text-align:center;font-size:13px;color:var(--dim);border-top:1px solid var(--border)}
 .foot a{color:var(--mute);margin:0 8px;display:inline-block;padding:6px 0}
+.foot .legalnote{margin-top:16px;font-size:12.5px;color:#9a9a9a;line-height:1.6;text-align:left;max-width:640px;margin-left:auto;margin-right:auto}
 .me{display:flex;gap:16px;align-items:flex-start;border:1px solid var(--border);border-radius:var(--r);padding:20px 18px;margin-top:22px;background:#fff}
 .me .av{width:46px;height:46px;border-radius:50%;background:var(--gold-bg);border:1px solid var(--gold);display:grid;place-items:center;font-size:21px;flex-shrink:0}
 .me p{font-size:15px}
@@ -103,6 +109,7 @@ p{color:var(--mute)}
     </div>
     <a href="<?= $BOOK ?>" class="btn">Kostenloses Erstgespr&auml;ch buchen &rarr;</a>
     <div class="btn-note">20 Minuten, unverbindlich &middot; du siehst die Plattform live</div>
+    <div style="margin-top:20px"><span class="b2b">Angebot ausschlie&szlig;lich f&uuml;r Gewerbetreibende &middot; Preise zzgl. USt.</span></div>
   </div>
 </header>
 
@@ -112,7 +119,7 @@ p{color:var(--mute)}
     <p>Es liegt fast nie am Angebot. Es liegt daran, dass zwischen Idee und erstem Euro ein Berg Technik steht.</p>
     <ul class="plist">
       <li>Wochen im Tool-Dschungel: Kursplattform, Community, Webinar, Terminbuchung, Mailtool &mdash; f&uuml;nf Abos, nichts spricht miteinander.</li>
-      <li>200 &euro; im Monat an Miete, bevor du den ersten Kunden hast.</li>
+      <li>Laufende Tool-Kosten, bevor der erste Kunde da ist.</li>
       <li>Deine Community l&auml;uft auf Skool oder Facebook &mdash; fremde Plattform, fremde Regeln.</li>
       <li>Die Community bleibt leer, weil niemand als Erster postet.</li>
       <li>Das Setup zieht sich, die Motivation geht, das Projekt bleibt liegen.</li>
@@ -126,12 +133,13 @@ p{color:var(--mute)}
     <p>Kein Baukasten, kein Videokurs zum Nachbauen. Ich richte deine Plattform ein und &uuml;bergebe sie dir betriebsbereit.</p>
     <ul class="checks">
       <li><strong>Eigene Domain &amp; Branding</strong> &mdash; deine Marke, dein Logo, deine Farben. Kein &bdquo;powered by&ldquo;.</li>
-      <li><strong>KI-Community</strong> &mdash; KI-Coach und Experten posten und antworten ab Tag 1, damit der Feed nie leer ist.</li>
+      <li><strong>KI-Community</strong> &mdash; KI-Coach und Experten posten und antworten ab Tag 1, damit der Feed nie leer ist. Alle KI-Inhalte sind gem&auml;&szlig; EU-KI-VO als solche gekennzeichnet.</li>
       <li><strong>Kurs- &amp; Mitgliederbereich</strong> &mdash; deine Inhalte importiere ich, inklusive Videohosting.</li>
       <li><strong>Webinar-Modul</strong> &mdash; automatisierte Webinare mit Anmeldung und E-Mail-Strecke.</li>
       <li><strong>Terminbuchung</strong> &mdash; eigene Buchungsseite, ersetzt Calendly.</li>
       <li><strong>Page-Builder</strong> &mdash; Landingpages und Funnel per KI, ersetzt ClickFunnels.</li>
       <li><strong>Zahlungsanbindung</strong> &mdash; Digistore24 verkn&uuml;pft, K&auml;ufer landen automatisch im richtigen Bereich.</li>
+      <li><strong>DSGVO-Basis</strong> &mdash; Hosting in Deutschland, Cookie-Banner, Rechtstexte-Generator, Auftragsverarbeitungsvertrag.</li>
       <li><strong>Pers&ouml;nliche &Uuml;bergabe</strong> &mdash; zwei Stunden Einweisung, danach kannst du alles selbst.</li>
     </ul>
     <div class="me">
@@ -149,9 +157,9 @@ p{color:var(--mute)}
     <h2>So l&auml;uft es ab</h2>
     <ol class="steps">
       <li><h3>Erstgespr&auml;ch, 20 Minuten</h3><p>Wir schauen, ob es f&uuml;r dich &uuml;berhaupt passt. Wenn nicht, sage ich dir das.</p></li>
-      <li><h3>Du schickst dein Material</h3><p>Logo, Farben, Wunschdomain, deine Kursinhalte. Eine Checkliste bekommst du von mir.</p></li>
+      <li><h3>Angebot &amp; Rechnung</h3><p>Du bekommst ein schriftliches Angebot und die erste Rechnung. Nach Zahlungseingang geht es los.</p></li>
       <li><h3>Ich baue, du machst nichts</h3><p>Einrichtung, Branding, Inhalte, KI-Training auf deine Nische, Zahlungsanbindung, kompletter Test.</p></li>
-      <li><h3>&Uuml;bergabe nach 7&ndash;10 Tagen</h3><p>Zwei Stunden Einweisung. Danach ist die Plattform live und geh&ouml;rt dir.</p></li>
+      <li><h3>&Uuml;bergabe nach 7&ndash;10 Tagen</h3><p>Zwei Stunden Einweisung, Schlussrechnung. Danach ist die Plattform live und geh&ouml;rt dir.</p></li>
     </ol>
   </div>
 </section>
@@ -161,7 +169,8 @@ p{color:var(--mute)}
     <div class="pricebox">
       <div class="eyebrow">Komplettpaket</div>
       <div class="amount">2.500 &euro;<span> einmalig</span></div>
-      <div class="after">Erstes Jahr Software-Lizenz inklusive.<br>Danach 99 &euro;/Monat f&uuml;r Betrieb, Updates und Support.</div>
+      <div class="vat">zzgl. gesetzlicher USt. (2.975 &euro; brutto)</div>
+      <div class="after">Erstes Jahr Software-Lizenz inklusive.<br>Danach 99 &euro;/Monat zzgl. USt. f&uuml;r Betrieb, Updates und Support.</div>
       <ul class="checks">
         <li>Komplette Einrichtung durch mich</li>
         <li>Deine Inhalte importiert und getestet</li>
@@ -170,6 +179,10 @@ p{color:var(--mute)}
         <li>W&ouml;chentlicher Live-Call f&uuml;r Kunden</li>
         <li>Alle Module inklusive &mdash; keine Zusatzpakete</li>
       </ul>
+      <div class="terms">
+        <p><strong>Abwicklung:</strong> Zahlung per Rechnung &mdash; 50 % bei Auftragserteilung, 50 % bei &Uuml;bergabe. Zahlungsziel jeweils 7 Tage. Keine Vorkasse per Kreditkarte, kein Abo-Zwang.</p>
+        <p style="margin-top:8px"><strong>Zielgruppe:</strong> Das Angebot richtet sich ausschlie&szlig;lich an Unternehmer im Sinne des &sect; 14 BGB. Es besteht kein Verbraucherwiderrufsrecht.</p>
+      </div>
       <a href="<?= $BOOK ?>" class="btn">Erstgespr&auml;ch buchen &rarr;</a>
       <div class="btn-note">Kostenlos und unverbindlich</div>
     </div>
@@ -186,23 +199,33 @@ p{color:var(--mute)}
     </details>
 
     <details>
+      <summary>Kann ich das auch als Privatperson buchen?</summary>
+      <p>Nein. Das Angebot richtet sich ausschlie&szlig;lich an Gewerbetreibende, Freiberufler und Unternehmen. Beim Erstgespr&auml;ch brauche ich deine Firmierung und Rechnungsanschrift, bei EU-Kunden au&szlig;erhalb Deutschlands zus&auml;tzlich die USt-IdNr.</p>
+    </details>
+
+    <details>
+      <summary>Wie l&auml;uft die Bezahlung?</summary>
+      <p>Per Rechnung mit ausgewiesener Umsatzsteuer &mdash; 50 % bei Auftragserteilung, 50 % nach &Uuml;bergabe, jeweils 7 Tage Zahlungsziel. Die Rechnung ist als Betriebsausgabe absetzbar, die Vorsteuer kannst du ziehen.</p>
+    </details>
+
+    <details>
       <summary>Brauche ich technische Vorkenntnisse?</summary>
       <p>Nein. Du brauchst dein Material und eine Stunde Zeit f&uuml;r die &Uuml;bergabe. Wenn du eine E-Mail schreiben kannst, kannst du die Plattform bedienen.</p>
     </details>
 
     <details>
-      <summary>Was, wenn ich noch keine Kursinhalte habe?</summary>
-      <p>Kein Problem. Die Plattform kann leer starten und mit dir wachsen. Im Gespr&auml;ch kl&auml;ren wir, womit du realistisch anf&auml;ngst.</p>
+      <summary>Was ist mit DSGVO?</summary>
+      <p>Gehostet wird in Deutschland. Du bekommst einen Auftragsverarbeitungsvertrag, ein konfigurierbares Cookie-Banner und einen Generator f&uuml;r Impressum, Datenschutzerkl&auml;rung, AGB und Widerrufsbelehrung deiner Community. KI-generierte Inhalte werden gem&auml;&szlig; EU-KI-Verordnung sichtbar gekennzeichnet, Affiliate-Empfehlungen gem&auml;&szlig; UWG als Werbung.</p>
     </details>
 
     <details>
       <summary>Was passiert nach dem ersten Jahr?</summary>
-      <p>Du zahlst 99 &euro;/Monat f&uuml;r Betrieb, Updates, Support und den Live-Call &mdash; monatlich k&uuml;ndbar. Wenn du nur die Software ohne Betreuung willst, geht auch das zum normalen Lizenzpreis.</p>
+      <p>Du zahlst 99 &euro;/Monat zzgl. USt. f&uuml;r Betrieb, Updates, Support und den Live-Call &mdash; monatlich k&uuml;ndbar. Wenn du nur die Software ohne Betreuung willst, geht auch das zum normalen Lizenzpreis.</p>
     </details>
 
     <details>
       <summary>Geh&ouml;ren mir meine Daten und Mitglieder?</summary>
-      <p>Ja. Deine Inhalte, deine Mitglieder, deine Marke. Du kannst jederzeit einen vollst&auml;ndigen Export anfordern. Gehostet wird in Deutschland, DSGVO-konform.</p>
+      <p>Ja. Deine Inhalte, deine Mitglieder, deine Marke. Du kannst jederzeit einen vollst&auml;ndigen Export anfordern.</p>
     </details>
 
     <details>
@@ -226,7 +249,11 @@ p{color:var(--mute)}
     <a href="/legal/datenschutz">Datenschutz</a>
     <a href="/legal/agb">AGB</a>
     <a href="/">Zur Hauptseite</a>
-    <p style="margin-top:14px;font-size:12.5px;color:#a8a8a8">Alle Preise zzgl. MwSt. &middot; &copy; <?= date('Y') ?> Glulando &middot; Made in Germany</p>
+    <div class="legalnote">
+      <p>Alle Preise verstehen sich zzgl. der gesetzlichen Umsatzsteuer. Das Angebot richtet sich ausschlie&szlig;lich an Unternehmer im Sinne des &sect; 14 BGB (Gewerbetreibende, Freiberufler, juristische Personen) &mdash; nicht an Verbraucher. Ein Verbraucherwiderrufsrecht besteht daher nicht. Die Abrechnung erfolgt per Rechnung mit ausgewiesener Umsatzsteuer.</p>
+      <p style="margin-top:10px">Diese Seite bindet keine externen Skripte ein, setzt keine Cookies und &uuml;bertr&auml;gt keine Daten an Dritte. Das Video wird von unserem eigenen Server in Deutschland ausgeliefert. Erst wenn du auf &bdquo;Erstgespr&auml;ch buchen&ldquo; klickst, wechselst du auf unsere Buchungsseite, auf der du selbst entscheidest, welche Daten du angibst. Details in der <a href="/legal/datenschutz" style="text-decoration:underline">Datenschutzerkl&auml;rung</a>.</p>
+      <p style="margin-top:10px">&copy; <?= date('Y') ?> Glulando &middot; Michael Gluska, Berlin &middot; Made in Germany</p>
+    </div>
   </div>
 </footer>
 
