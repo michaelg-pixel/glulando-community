@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando — Admin Engagement Routes v5.1
+ * glulando — Admin Engagement Routes v5.2
+ * v5.2: TTS-Route POST /support/tickets/{id}/tts ENTFERNT. Wurde vom Frontend
+ *       nie aufgerufen (admin-support.js nimmt echte Sprachnachrichten via
+ *       MediaRecorder auf und laedt sie ueber /voice-url hoch). Synthetische
+ *       Sprachausgabe waere nach EU-AI-Act Art. 50 Abs. 2 kennzeichnungs-
+ *       pflichtig gewesen — tote Route = unnoetiges Compliance-Risiko.
+ *       SupportController::adminTts bleibt bestehen (nicht mehr erreichbar).
  * v5.1: + GET /gamification/tools-list (aktive Tools fuer Reward-Dropdown 'tool')
  * v5.0: + Kampagnen-Generator: GET /community-autopost/campaign/courses,
  *       POST /community-autopost/campaign (CommunityCampaignController)
@@ -143,7 +149,7 @@ return function ($r) {
     $r->post('/support/tickets/{id}/messages', [SupportController::class, 'adminSendMessage']);
     $r->post('/support/tickets/{id}/escalate', [SupportController::class, 'adminEscalate']);
     $r->post('/support/tickets/{id}/voice-url', [SupportController::class, 'adminVoiceUrl']);
-    $r->post('/support/tickets/{id}/tts', [SupportController::class, 'adminTts']);
+    // v5.2: /support/tickets/{id}/tts entfernt — ungenutzt + Art. 50 Abs. 2 Risiko
     $r->post('/support/tickets/{id}/ai-suggest', [SupportAiSuggestController::class, 'suggest']);
 
     $r->get('/booking/slots', [BookingController::class, 'bookingSlots']);
