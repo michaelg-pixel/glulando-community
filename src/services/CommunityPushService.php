@@ -1,34 +1,34 @@
 <?php
 /**
- * glulando.de — CommunityPushService v1.7 (Lite)
+ * glulando.de — CommunityPushService v1.8 (Lite)
+ * v1.8 (06.08.2026): SKALIERUNG. processCoachPosts() verschickte pro Post an
+ *       maximal 200 Member (hartes LIMIT) — in einer Community mit 1.000+
+ *       Mitgliedern haetten also ueber 80% den Beitrag nie erfahren, ohne
+ *       Fehler, ohne Log, einfach still. Bei Traffic aus Meta-Ads ist das
+ *       binnen Wochen erreicht.
+ *       Neu: Der Versand laeuft ueber MEHRERE Cron-Durchgaenge. Pro Durchlauf
+ *       gehen self::BATCH_RECIPIENTS Pushes raus; wer schon dran war, steht in
+ *       community_push_log und wird beim naechsten Lauf uebersprungen. Erst
+ *       wenn niemand mehr offen ist, wird der Post per Abschluss-Marker
+ *       (user_id = 0) geschlossen.
+ *       Damit einher: Post-Fenster von 10 Minuten auf 6 Stunden erweitert —
+ *       ein Broadcast an 5.000 Member braucht bei 300/Minute rund 17 Minuten
+ *       und war im alten 10-Minuten-Fenster mittendrin aus der Auswahl
+ *       gefallen. Der Abschluss-Marker (nicht die Zeit) beendet den Versand.
+ *       Ebenfalls entfernt: das Zeitfenster in der Marker-Pruefung. Es war auf
+ *       1 Stunde begrenzt — ein Post haette danach erneut verschickt werden
+ *       koennen. Bei 10-Minuten-Fenster fiel das nie auf.
  * v1.7 (06.08.2026): + Ausschluss userbezogener Posts (posts.visible_user_id)
  *       in processCoachPosts(), processReactions() und processSpacePosts().
- *       KRITISCH: processCoachPosts() pusht JEDEN admin-authored Feed-Post an
- *       bis zu 200 Member. Workshop-Funnel-Posts werden vom Admin-Account
- *       angelegt und haetten damit eine Push-Welle an die gesamte Community
- *       ausgeloest — inklusive Titel und Textauszug des personalisierten
- *       Pitch-Posts. Der Workshop-Funnel verschickt seine Pushes selbst und
- *       gezielt (WsfRunner), dieser generische Broadcast darf ihn nie sehen.
- * v1.6: FIX — Reaction-Push linkte auf /dashboard#post-{id}. Der Hash hat
- *       KEINEN Handler in der WA-Shell -> Post oeffnete nie. Korrekt ist
- *       /dashboard?openPost={id} (community-wa-open-post-from-url.js).
- * v1.5: KONSISTENZ-FIX. hasUnlimitedPush() nutzt jetzt FeatureService::hasPurchased()
- *       statt eines direkten feature_flags-Querys. Damit heben — wie bei den
- *       manuellen Broadcasts (PushController) — auch Lifetime-Tenants, der
- *       SuperAdmin-Tenant und feature_purchases-Eintraege das Auto-Post-Limit auf.
- *       Vorher waren diese Kaeufer bei Auto-Posts faelschlich weiter gedrosselt.
- *       tenant_id wird aus webapp_id aufgeloest, Ergebnis pro wid gecacht.
- * v1.4: Typo-Fix "Pinke" -> "Punkte" in Push-Title und -Body (Gamification).
- * v1.3: Feature-Gate fuer Upsell 'unlimited_push_notifications' (DS24 Produkt
- *       690169). Wenn aktiv -> alreadyPushedToday() liefert false, d.h. das
- *       1-Push-pro-Tag-pro-Eventtyp-Limit ist aufgehoben. Cache pro Service-
- *       Instance, ein Query pro webapp_id.
- * v1.2: Trigger-Mapping fuer User-Push-Preferences:
- *        - Coach-Post   -> 'auto_posts'
- *        - Reaction     -> 'replies'
- *        - Space-Post   -> 'auto_posts' (delegiert in SpaceNotificationService)
- *        - Gamification: kein Trigger (Gamification in Lite raus, Code laeuft leer)
- * v1.1: Bugfix — Coach-Post Log per User + Umlaut-Fix in Gamification
+ *       Workshop-Funnel-Posts werden vom Admin-Account angelegt und haetten
+ *       sonst eine Push-Welle an die gesamte Community ausgeloest —
+ *       inklusive Titel und Textauszug des personalisierten Pitch-Posts.
+ * v1.6: FIX — Reaction-Push linkte auf /dashboard#post-{id} (kein Handler).
+ * v1.5: hasUnlimitedPush() nutzt FeatureService::hasPurchased().
+ * v1.4: Typo-Fix "Pinke" -> "Punkte".
+ * v1.3: Feature-Gate 'unlimited_push_notifications' (DS24 690169).
+ * v1.2: Trigger-Mapping fuer User-Push-Preferences.
+ * v1.1: Bugfix — Coach-Post Log per User + Umlaut-Fix.
  * v1.0: Coach-Posts, Gamification, Reactions, Space-Posts Push
  *
  * Minutely Cron. Duplikat-Schutz: community_push_log (auto-created).
@@ -39,10 +39,18 @@ use Glulando\Core\Database;
 
 class CommunityPushService
 {
+    /** Empfaenger pro Cron-Durchlauf und Post. Rest folgt in der naechsten Minute. */
+    private const BATCH_RECIPIENTS = 300;
+
+    /** Wie lange ein Post nach Erstellung noch ausgeliefert wird. */
+    private const POST_WINDOW_HOURS = 6;
+
+    /** Wie viele Posts gleichzeitig in Zustellung sein duerfen. */
+    private const MAX_POSTS_PER_RUN = 3;
+
     private Database $db;
     private PushService $push;
 
-    /** v1.3: Cache fuer unlimited_push_notifications-Flag pro webapp_id */
     private array $unlimitedCache = [];
 
     public function __construct()
@@ -65,8 +73,9 @@ class CommunityPushService
     // ═══ Trigger 1: Coach postet im Haupt-Feed ═══
     private function processCoachPosts(): int
     {
-        // v1.7: p.visible_user_id IS NULL — userbezogene Funnel-Posts duerfen
-        // hier NIE einlaufen (sonst Broadcast an die ganze Community).
+        // Offene Posts: im Fenster, noch ohne Abschluss-Marker (user_id = 0).
+        // Der Marker ist bewusst OHNE Zeitgrenze — sonst koennte ein Post nach
+        // Ablauf der Frist ein zweites Mal verschickt werden.
         $posts = $this->db->query(
             "SELECT p.id, p.webapp_id, p.user_id, LEFT(p.content, 80) as snippet,
                     COALESCE(p.display_name_override, u.first_name, u.name) as coach_name,
@@ -76,9 +85,14 @@ class CommunityPushService
                AND p.fake_member_id IS NULL
                AND " . PostVisibility::sqlPublicOnly('p') . "
                AND u.role IN ('admin','superadmin')
-               AND p.created_at > DATE_SUB(NOW(), INTERVAL 10 MINUTE)
+               AND p.created_at > DATE_SUB(NOW(), INTERVAL " . self::POST_WINDOW_HOURS . " HOUR)
                AND p.moderation_status = 'approved'
-               AND p.id NOT IN (SELECT ref_id FROM community_push_log WHERE event_type = 'coach_post' AND user_id = 0 AND created_at > DATE_SUB(NOW(), INTERVAL 1 HOUR))"
+               AND NOT EXISTS (
+                     SELECT 1 FROM community_push_log l
+                     WHERE l.event_type = 'coach_post' AND l.user_id = 0 AND l.ref_id = p.id
+               )
+             ORDER BY p.created_at ASC
+             LIMIT " . self::MAX_POSTS_PER_RUN
         );
 
         $total = 0;
@@ -93,36 +107,51 @@ class CommunityPushService
             $v = $variants[array_rand($variants)];
             $icon = $this->getIcon($wid);
 
+            // v1.8: Nur Member, die fuer DIESEN Post noch nicht dran waren.
+            // community_push_log ist damit gleichzeitig Fortschrittsanzeige.
             $members = $this->db->query(
                 "SELECT ucm.user_id FROM user_community_memberships ucm
                  WHERE ucm.webapp_id = ? AND ucm.user_id != ?
-                 AND ucm.user_id NOT IN (SELECT u2.id FROM users u2 WHERE u2.role IN ('admin','superadmin') AND u2.tenant_id = (SELECT tenant_id FROM webapps WHERE id = ?))
-                 LIMIT 200",
-                [$wid, (int)$p->user_id, $wid]
+                 AND ucm.user_id NOT IN (
+                       SELECT u2.id FROM users u2
+                       WHERE u2.role IN ('admin','superadmin')
+                         AND u2.tenant_id = (SELECT tenant_id FROM webapps WHERE id = ?)
+                 )
+                 AND NOT EXISTS (
+                       SELECT 1 FROM community_push_log l
+                       WHERE l.event_type = 'coach_post' AND l.ref_id = ? AND l.user_id = ucm.user_id
+                 )
+                 LIMIT " . self::BATCH_RECIPIENTS,
+                [$wid, (int)$p->user_id, $wid, (int)$p->id]
             );
 
             foreach ($members as $m) {
-                if ($this->alreadyPushedToday($wid, (int)$m->user_id, 'coach_post')) continue;
-                try {
-                    // v1.2: Trigger 'auto_posts' -> User-Preferences werden respektiert
-                    // v1.6: Deep-Link auf den konkreten Post statt nur /dashboard
-                    $r = $this->push->sendToUser($m->user_id, $wid, [
-                        'title' => $v['t'], 'body' => $v['b'], 'icon' => $icon,
-                        'tag' => 'coach-post-' . $p->id,
-                        'data' => ['url' => '/dashboard?openPost=' . (int)$p->id],
-                        'actions' => [['action' => 'open', 'title' => 'Ansehen'], ['action' => 'later', 'title' => "Sp\xC3\xA4ter"]],
-                    ], 'auto_posts');
-                    if (($r['sent'] ?? 0) > 0) $total++;
-                } catch (\Throwable $e) {}
+                // Log IMMER schreiben — auch wenn uebersprungen. Sonst wuerde
+                // derselbe Member in jedem Durchlauf erneut geprueft und der
+                // Broadcast kaeme nie ans Ende.
+                if (!$this->alreadyPushedToday($wid, (int)$m->user_id, 'coach_post')) {
+                    try {
+                        $r = $this->push->sendToUser($m->user_id, $wid, [
+                            'title' => $v['t'], 'body' => $v['b'], 'icon' => $icon,
+                            'tag' => 'coach-post-' . $p->id,
+                            'data' => ['url' => '/dashboard?openPost=' . (int)$p->id],
+                            'actions' => [['action' => 'open', 'title' => 'Ansehen'], ['action' => 'later', 'title' => "Sp\xC3\xA4ter"]],
+                        ], 'auto_posts');
+                        if (($r['sent'] ?? 0) > 0) $total++;
+                    } catch (\Throwable $e) {}
+                }
                 $this->logEvent($wid, 'coach_post', (int)$p->id, (int)$m->user_id);
             }
 
-            $this->logEvent($wid, 'coach_post', (int)$p->id);
+            // Abschluss nur, wenn dieser Durchlauf die Liste leer geraeumt hat.
+            if (count($members) < self::BATCH_RECIPIENTS) {
+                $this->logEvent($wid, 'coach_post', (int)$p->id);
+            }
         }
         return $total;
     }
 
-    // ═══ Trigger 2: Gamification (in Lite raus -> kein Trigger noetig, Code laeuft leer) ═══
+    // ═══ Trigger 2: Gamification ═══
     private function processGamificationPoints(): int
     {
         $points = $this->db->query(
@@ -163,8 +192,6 @@ class CommunityPushService
     // ═══ Trigger 3: Reaction auf deinen Post ═══
     private function processReactions(): int
     {
-        // v1.7: userbezogene Posts ausgeschlossen (Konsistenz — Funnel-Posts
-        // haben keinen echten Member als Autor, den man benachrichtigen muesste).
         $reactions = $this->db->query(
             "SELECT l.id, l.post_id, l.user_id as reactor_id, l.reaction_type,
                     p.user_id as post_author_id, p.webapp_id, p.fake_member_id,
@@ -204,8 +231,6 @@ class CommunityPushService
                 : "{$first->reactor_name} und " . ($cnt - 1) . " weitere haben reagiert";
 
             try {
-                // v1.2: Reactions sind Reply-naehe -> Trigger 'replies'
-                // v1.6: FIX Deep-Link /dashboard?openPost={id} (Hash hatte keinen Handler)
                 $r = $this->push->sendToUser($uid, $wid, [
                     'title' => "{$emoji} Neue Reaktion",
                     'body' => $body,
@@ -224,8 +249,6 @@ class CommunityPushService
     // ═══ Trigger 4: Neue Space-Posts (delegiert) ═══
     private function processSpacePosts(): int
     {
-        // v1.7: Konsistenz — ein Funnel-Post koennte theoretisch in einem Space
-        // liegen; dann darf der Space-Broadcast ihn ebenfalls nicht aufgreifen.
         $posts = $this->db->query(
             "SELECT p.id, p.webapp_id, p.space_id FROM posts p
              WHERE p.space_id IS NOT NULL AND p.moderation_status = 'approved'
@@ -248,13 +271,6 @@ class CommunityPushService
 
     // ═══ Helpers ═══
 
-    /**
-     * v1.5: Prueft ob das Webapp das Upsell-Feature 'unlimited_push_notifications'
-     *       freigeschaltet hat. Nutzt FeatureService::hasPurchased() (identisch zu
-     *       PushController) — deckt feature_flags + Lifetime + SuperAdmin +
-     *       feature_purchases ab. tenant_id wird aus webapp_id aufgeloest,
-     *       Ergebnis pro Service-Instance je wid gecacht.
-     */
     private function hasUnlimitedPush(int $wid): bool
     {
         if ($wid <= 0) return false;
@@ -275,7 +291,6 @@ class CommunityPushService
 
     private function alreadyPushedToday(int $wid, int $userId, string $type): bool
     {
-        // v1.3: Upsell 'unlimited_push_notifications' hebt das 1/Tag-Limit auf
         if ($this->hasUnlimitedPush($wid)) return false;
 
         $r = $this->db->queryOne(
