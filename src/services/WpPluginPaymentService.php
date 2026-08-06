@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — WP-Plugin Payment Service v1.2 (06.08.2026)
+ * glulando.de — WP-Plugin Payment Service v1.2.1 (06.08.2026)
+ *
+ * v1.2.1 (06.08.2026): Bundle-Guard — eine Verlaengerung greift nur, wenn
+ *   ALLE im Bundle enthaltenen Plugins bereits lizenziert sind. Sonst
+ *   regulaerer Kauf, damit fehlende Item-Lizenzen tatsaechlich entstehen.
  *
  * v1.2 (06.08.2026): Jahreslizenz-Modell.
  *   - Vor jedem Lizenz-Create wird geprueft, ob der Kaeufer fuer dieses
@@ -90,7 +94,9 @@ class WpPluginPaymentService
 
     /**
      * v1.2: Verlaengert bestehende Lizenz(en) des Kaeufers.
-     * Bundles: jedes enthaltene Plugin wird einzeln geprueft.
+     * Bundles: Verlaengerung nur, wenn der Kaeufer ALLE enthaltenen Plugins
+     * schon besitzt — sonst regulaerer Kauf, damit fehlende Item-Lizenzen
+     * angelegt werden.
      *
      * @return bool true wenn mindestens eine Lizenz verlaengert wurde.
      */
@@ -101,13 +107,18 @@ class WpPluginPaymentService
         if ((int)($plugin->is_bundle ?? 0) === 1) {
             $decoded = json_decode((string)($plugin->bundled_plugin_ids ?? ''), true);
             if (!is_array($decoded) || empty($decoded)) return false;
-            $targetIds = array_values(array_filter(array_map('intval', $decoded)));
+            $targetIds = array_values(array_unique(array_filter(array_map('intval', $decoded))));
             if (empty($targetIds)) return false;
         }
 
         $svc = new WpPluginRenewalService();
-        $renewedKeys = [];
 
+        // Vollstaendigkeits-Check: fehlt auch nur eine Lizenz -> kein Renewal
+        foreach ($targetIds as $pid) {
+            if (!$svc->findRenewable($pid, $email)) return false;
+        }
+
+        $renewedKeys = [];
         foreach ($targetIds as $pid) {
             $res = $svc->renew($pid, $email, $orderId);
             if (!empty($res['renewed'])) {
