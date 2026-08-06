@@ -1,7 +1,12 @@
 <?php
 /**
- * glulando.de — WsfRunnerService v1.1 (06.08.2026)
+ * glulando.de — WsfRunnerService v1.2 (06.08.2026)
  *
+ * v1.2: Kauf-Stopp erkennt den Kauf jetzt primaer ueber
+ *       wsf_sequences.course_id (der Kurs, den der Admin als Angebot
+ *       ausgewaehlt hat). Damit stammen Checkout-Link und Kauf-Erkennung aus
+ *       DERSELBEN Quelle und koennen nicht mehr auseinanderlaufen.
+ *       digistore_product_id bleibt als Fallback fuer Sequenzen ohne Kurs.
  * v1.1: + cancelPurchasedRuns() — Kauf-Stopp. Laeuft bei JEDEM Durchgang,
  *       unabhaengig davon ob gerade ein Schritt faellig ist. Sonst haette ein
  *       Kaeufer seinen 48h-Countdown noch stundenlang vor sich, bis zufaellig
@@ -14,11 +19,6 @@
  *       dieser Entscheidung ist bis zu 1 Minute Verzoegerung (Cron-Takt) —
  *       vertretbar, weil der Kaeufer in dieser Minute ohnehin auf der
  *       DS24-Dankeseite ist.
- *
- * Verarbeitet faellige Schritte des Workshop-Funnels. Bewusst als Service und
- * nicht im Controller, damit CLI-Cron (src/cron/wsf-runner.php, Modus
- * minutely) und der HTTP-Fallback (WsfRunnerController::cron) EXAKT dieselbe
- * Implementierung nutzen.
  *
  * ZEITBASIS: MySQL laeuft auf UTC, due_at ist UTC. Verglichen wird deshalb mit
  * UTC_TIMESTAMP() und NICHT mit PHP-date().
@@ -39,11 +39,7 @@ class WsfRunnerService
     /** Danach gilt ein Schritt als endgueltig fehlgeschlagen. */
     private const MAX_ATTEMPTS = 3;
 
-    /**
-     * Schritte, die laenger als X Stunden ueberfaellig sind, werden
-     * uebersprungen statt nachgeholt. Sonst wuerde nach einem Cron-Ausfall die
-     * komplette Sequenz auf einen Schlag feuern.
-     */
+    /** Ueberfaellige Schritte werden uebersprungen, nicht nachgeholt. */
     private const STALE_HOURS = 12;
 
     /** Fenster fuer die Kauf-Pruefung — aeltere Laeufe sind ohnehin durch. */
@@ -138,14 +134,16 @@ class WsfRunnerService
     }
 
     /**
-     * v1.1: Kauf-Stopp. Beendet aktive Laeufe, deren Teilnehmer seit dem
+     * Kauf-Stopp. Beendet aktive Laeufe, deren Teilnehmer seit dem
      * Workshop-Termin ueber Digistore24 gekauft hat.
      *
-     * Produkt-Zuordnung: Ist an der Sequenz eine digistore_product_id
-     * hinterlegt, zaehlt NUR der Kauf genau dieses Produkts. Ist das Feld leer,
-     * zaehlt jeder DS24-Kurskauf in dieser Community — die grosszuegigere
-     * Variante, aber im Zweifel ist "Funnel zu frueh gestoppt" deutlich
-     * harmloser als "Last-Call an einen Kunden".
+     * Erkennung, in dieser Reihenfolge:
+     *  1) wsf_sequences.course_id gesetzt -> nur der Kauf GENAU dieses Kurses
+     *     zaehlt. Das ist derselbe Kurs, aus dem der Checkout-Link gebaut wird.
+     *  2) sonst digistore_product_id (Alt-Konfiguration ohne Kurs).
+     *  3) sonst jeder DS24-Kurskauf in dieser Community. Grosszuegig, aber im
+     *     Zweifel ist "Funnel zu frueh gestoppt" deutlich harmloser als
+     *     "Last-Call an einen Kunden".
      *
      * @return int Anzahl beendeter Laeufe
      */
@@ -166,9 +164,13 @@ class WsfRunnerService
                            AND ce.webapp_id = r.webapp_id
                            AND ce.source = 'digistore24'
                            AND ce.created_at >= r.start_at
-                           AND (s.digistore_product_id IS NULL
-                                OR s.digistore_product_id = ''
-                                OR c.digistore_product_id = s.digistore_product_id)
+                           AND (
+                                 (s.course_id IS NOT NULL AND ce.course_id = s.course_id)
+                              OR (s.course_id IS NULL AND s.digistore_product_id IS NOT NULL
+                                  AND s.digistore_product_id <> ''
+                                  AND c.digistore_product_id = s.digistore_product_id)
+                              OR (s.course_id IS NULL AND (s.digistore_product_id IS NULL OR s.digistore_product_id = ''))
+                           )
                    )
                  LIMIT 200"
             );
