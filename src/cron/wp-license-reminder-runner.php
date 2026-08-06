@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — WP-Plugin Lizenz-Ablauf-Erinnerungen v1.0.1 (06.08.2026)
+ * glulando.de — WP-Plugin Lizenz-Ablauf-Erinnerungen v1.0.2 (06.08.2026)
  *
- * Laeuft taeglich (src/cron/run.php, mode=daily).
+ * Aufruf: standalone via src/cron/wp-license-reminder.php (taeglich).
  *
  * Drei Stufen je Lizenz-Laufzeit:
  *   t14  — 14 bis 4 Tage vor Ablauf  ("laeuft bald ab")
@@ -15,6 +15,8 @@
  *
  * Ausgenommen: Trials, refunded/suspended, Lizenzen ohne expires_at.
  *
+ * v1.0.2: Eigener flock entfernt — der Lock liegt jetzt im Entry-File
+ *         (glCronLock), sonst droht der /tmp-Root-Ownership-Bug vom 23.07.
  * v1.0.1: Umlaut-Escapes in doppelte Anfuehrungszeichen gefixt
  *         + expireDueLicenses() vorgeschaltet (Status-Hygiene).
  */
@@ -25,13 +27,6 @@ if (!function_exists('runWpLicenseReminders')) {
 
 function runWpLicenseReminders(): void
 {
-    $lockFile = sys_get_temp_dir() . '/glulando_wp_license_reminders.lock';
-    $fp = @fopen($lockFile, 'c');
-    if (!$fp || !flock($fp, LOCK_EX | LOCK_NB)) {
-        if ($fp) fclose($fp);
-        return;
-    }
-
     try {
         $db = Database::getInstance();
 
@@ -84,9 +79,6 @@ function runWpLicenseReminders(): void
         echo "  WP-Lizenz-Reminder: {$sent} gesendet, {$skipped} uebersprungen, {$failed} Fehler\n";
     } catch (\Throwable $e) {
         echo "  WP-Lizenz-Reminder Error: " . $e->getMessage() . "\n";
-    } finally {
-        flock($fp, LOCK_UN);
-        fclose($fp);
     }
 }
 
