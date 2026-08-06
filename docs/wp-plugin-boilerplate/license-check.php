@@ -1,23 +1,23 @@
 <?php
 /**
- * Glulando WP-Plugin License Boilerplate v1.1 (11.06.2026)
+ * Glulando WP-Plugin License Boilerplate v1.2 (06.08.2026)
  *
  * Fuer jedes WordPress-Plugin, das ueber Glulando/DS24 verkauft wird.
  * Diese Klasse einfach kopieren, Konstanten anpassen, im Plugin-Hauptfile laden.
  *
+ * v1.2 — JAHRESLIZENZ:
+ *  - Jede Lizenz laeuft 12 Monate. Der Server liefert expires_at mit; das
+ *    Datum wird lokal gespeichert (OPTION_EXPIRES) und in is_valid() geprueft.
+ *    Damit greift der Ablauf auch, wenn der Verify-Server nicht erreichbar
+ *    ist (z. B. per hosts-Datei geblockt) — Soft-Fail laeuft nicht ewig.
+ *  - Status 'expired' -> Plugin gesperrt. Der Kunde muss die Lizenz neu
+ *    kaufen; der DS24-Kauf verlaengert serverseitig denselben Key. Danach
+ *    "Jetzt erneut pruefen" (oder max. 24 h warten) -> wieder aktiv.
+ *  - Neu: RENEW_URL (DS24-Checkout) + Verlaengern-Button in Notice & Seite.
+ *
  * v1.1 — Domain-Pinning gegen Installations-Klon:
  *  - Bei gueltigem Check wird die gepruefte Domain lokal gepinnt (OPTION_DOMAIN).
- *  - is_valid() vergleicht gepinnte Domain mit aktueller Site-Domain. Wird ein
- *    Plugin-Verzeichnis inkl. wp_options auf eine andere Domain kopiert, faellt
- *    is_valid() sofort auf false — auch ohne Server-Antwort (kein 24h-Fenster).
- *  - Soft-Fail bei Netzwerkfehler greift nur, solange die gepinnte Domain noch
- *    zur aktuellen Site-Domain passt.
- *
- * Was sie macht:
- *  - Admin-Einstellungsseite mit Lizenz-Key-Feld
- *  - Periodischer Check (1x taeglich via wp-cron)
- *  - Admin-Notice wenn Lizenz ungueltig
- *  - Helper: Glulando_License_Check::is_valid() fuer Feature-Gates
+ *  - is_valid() vergleicht gepinnte Domain mit aktueller Site-Domain.
  *
  * Server-Endpoint: POST https://glulando.de/api/v1/wp-plugin/verify
  * Lizenz-Format:   GLPL-XXXX-XXXX-XXXX-XXXX
@@ -31,14 +31,18 @@ class Glulando_License_Check
     const PLUGIN_SLUG    = 'mein-plugin-slug';      // muss zu wp_plugins.slug passen
     const PLUGIN_NAME    = 'Mein Plugin';
     const PLUGIN_VERSION = '1.0.0';
+    // DS24-Checkout fuer die Verlaengerung. Leer lassen -> Fallback Landingpage.
+    const RENEW_URL      = '';                       // z. B. https://www.digistore24.com/product/123456
 
     // ── FIX (NICHT AENDERN) ────────────────────────────────────────
     const VERIFY_URL     = 'https://glulando.de/api/v1/wp-plugin/verify';
     const OPTION_KEY     = 'glulando_license_key';
     const OPTION_STATUS  = 'glulando_license_status';
     const OPTION_LASTCHK = 'glulando_license_last_check';
-    const OPTION_DOMAIN  = 'glulando_license_domain'; // v1.1: gepinnte Domain
-    const CHECK_INTERVAL = 86400; // 24 h
+    const OPTION_DOMAIN  = 'glulando_license_domain';  // v1.1: gepinnte Domain
+    const OPTION_EXPIRES = 'glulando_license_expires';  // v1.2: Ablauf (Unix-TS)
+    const CHECK_INTERVAL = 86400;   // 24 h
+    const GRACE_SECONDS  = 172800;  // 48 h Kulanz gegen Zeitzonen-/Uhr-Abweichung
 
     public static function init()
     {
@@ -56,18 +60,29 @@ class Glulando_License_Check
 
     /**
      * Helper: Im Plugin nutzen um Features hinter Lizenz zu sperren.
-     * v1.1: zusaetzlich Domain-Pin pruefen — verhindert, dass ein kopiertes
-     * Plugin-Verzeichnis (inkl. wp_options) auf einer anderen Domain als gueltig gilt.
+     * Prueft: Status aktiv + Domain-Pin + lokales Ablaufdatum (v1.2).
      */
     public static function is_valid()
     {
         if (get_option(self::OPTION_STATUS, '') !== 'active') return false;
+
+        // v1.2: Lokale Ablauf-Pruefung — greift auch ohne Server-Antwort.
+        $exp = (int)get_option(self::OPTION_EXPIRES, 0);
+        if ($exp > 0 && time() > ($exp + self::GRACE_SECONDS)) return false;
 
         $pinned = (string)get_option(self::OPTION_DOMAIN, '');
         // Kein Pin gesetzt (Altbestand vor v1.1) -> beim naechsten Check wird er gesetzt.
         if ($pinned === '') return true;
 
         return $pinned === self::get_site_domain();
+    }
+
+    /** v1.2: Zielseite fuer die Verlaengerung. */
+    public static function renew_url()
+    {
+        $url = trim((string)self::RENEW_URL);
+        if ($url !== '') return $url;
+        return 'https://glulando.de/plugin/' . rawurlencode(self::PLUGIN_SLUG);
     }
 
     public static function add_menu()
@@ -94,27 +109,45 @@ class Glulando_License_Check
         // Bei Aenderung sofort neu pruefen
         if ($val !== get_option(self::OPTION_KEY)) {
             update_option(self::OPTION_KEY, $val);
-            // Pin zuruecksetzen, damit neuer Key seine Domain frisch bindet
+            // Pin + Ablauf zuruecksetzen, damit der neue Key frisch bindet
             update_option(self::OPTION_DOMAIN, '');
+            update_option(self::OPTION_EXPIRES, 0);
             self::verify_remote();
         }
         return $val;
     }
 
+    /** v1.2: Effektiver Status inkl. lokalem Ablauf + Domain-Mismatch. */
+    private static function effective_status()
+    {
+        $status = (string)get_option(self::OPTION_STATUS, '');
+        if ($status !== 'active') return $status;
+
+        $exp = (int)get_option(self::OPTION_EXPIRES, 0);
+        if ($exp > 0 && time() > ($exp + self::GRACE_SECONDS)) return 'expired';
+
+        $pinned = (string)get_option(self::OPTION_DOMAIN, '');
+        if ($pinned !== '' && $pinned !== self::get_site_domain()) return 'domain_mismatch';
+
+        return 'active';
+    }
+
     public static function render_page()
     {
         if (!current_user_can('manage_options')) return;
-        $key    = get_option(self::OPTION_KEY, '');
-        $status = get_option(self::OPTION_STATUS, 'unknown');
-        $last   = get_option(self::OPTION_LASTCHK, 0);
-        $lastTxt = $last ? human_time_diff($last) . ' ago' : 'noch nie';
+        $key     = get_option(self::OPTION_KEY, '');
+        $last    = (int)get_option(self::OPTION_LASTCHK, 0);
+        $lastTxt = $last ? human_time_diff($last) . ' her' : 'noch nie';
 
-        // v1.1: Domain-Mismatch sichtbar machen
-        $pinned   = (string)get_option(self::OPTION_DOMAIN, '');
-        $current  = self::get_site_domain();
-        $mismatch = ($status === 'active' && $pinned !== '' && $pinned !== $current);
+        $pinned    = (string)get_option(self::OPTION_DOMAIN, '');
+        $current   = self::get_site_domain();
+        $effective = self::effective_status();
+        $mismatch  = ($effective === 'domain_mismatch');
+        $expired   = ($effective === 'expired');
 
-        $effective = $mismatch ? 'domain_mismatch' : $status;
+        $exp    = (int)get_option(self::OPTION_EXPIRES, 0);
+        $expTxt = $exp > 0 ? date_i18n('d.m.Y', $exp) : '—';
+
         $badgeStyle = ($effective === 'active')
             ? 'background:#d4edda;color:#155724;'
             : 'background:#f8d7da;color:#721c24;';
@@ -124,14 +157,27 @@ class Glulando_License_Check
 
             <div style="margin:16px 0;padding:12px 16px;border-radius:6px;<?php echo $badgeStyle; ?>">
                 <strong>Status:</strong> <?php echo esc_html($effective); ?>
+                &nbsp;|&nbsp; <strong>Gültig bis:</strong> <?php echo esc_html($expTxt); ?>
                 &nbsp;|&nbsp; <strong>Letzter Check:</strong> <?php echo esc_html($lastTxt); ?>
             </div>
+
+            <?php if ($expired): ?>
+            <div style="margin:0 0 16px;padding:14px 16px;border-radius:6px;background:#fff3cd;color:#856404;">
+                <p style="margin:0 0 10px">
+                    Deine Jahreslizenz ist abgelaufen — die Premium-Funktionen sind gesperrt.
+                    Nach der Verlängerung bleibt <strong>dein bisheriger Lizenz-Key gültig</strong>,
+                    du musst hier nichts neu eintragen.
+                </p>
+                <a href="<?php echo esc_url(self::renew_url()); ?>" target="_blank" rel="noopener"
+                   class="button button-primary">Lizenz jetzt verlängern &rarr;</a>
+            </div>
+            <?php endif; ?>
 
             <?php if ($mismatch): ?>
             <div style="margin:0 0 16px;padding:12px 16px;border-radius:6px;background:#fff3cd;color:#856404;">
                 Diese Lizenz ist auf <strong><?php echo esc_html($pinned); ?></strong> registriert,
-                laeuft aber auf <strong><?php echo esc_html($current); ?></strong>. Bitte alte Domain
-                im Glulando-Dashboard entfernen oder eine Lizenz fuer diese Domain verwenden.
+                läuft aber auf <strong><?php echo esc_html($current); ?></strong>. Bitte alte Domain
+                im Glulando-Dashboard entfernen oder eine Lizenz für diese Domain verwenden.
             </div>
             <?php endif; ?>
 
@@ -139,26 +185,29 @@ class Glulando_License_Check
                 <?php settings_fields('glulando_license_group'); ?>
                 <table class="form-table">
                     <tr>
-                        <th><label for="<?php echo self::OPTION_KEY; ?>">Lizenz-Key</label></th>
+                        <th><label for="<?php echo esc_attr(self::OPTION_KEY); ?>">Lizenz-Key</label></th>
                         <td>
-                            <input type="text" id="<?php echo self::OPTION_KEY; ?>"
-                                   name="<?php echo self::OPTION_KEY; ?>"
+                            <input type="text" id="<?php echo esc_attr(self::OPTION_KEY); ?>"
+                                   name="<?php echo esc_attr(self::OPTION_KEY); ?>"
                                    value="<?php echo esc_attr($key); ?>"
                                    class="regular-text"
                                    placeholder="GLPL-XXXX-XXXX-XXXX-XXXX"
-                                   style="font-family:monospace;letter-spacing:1px;">
-                            <p class="description">Den Key findest du in der Bestaetigungs-E-Mail von Glulando.</p>
+                                   style="font-family:monospace;letter-spacing:1px;max-width:100%;">
+                            <p class="description">Den Key findest du in der Bestätigungs-E-Mail von Glulando.</p>
                         </td>
                     </tr>
                 </table>
-                <?php submit_button('Speichern &amp; pruefen'); ?>
+                <?php submit_button('Speichern &amp; prüfen'); ?>
             </form>
 
             <hr>
             <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" style="margin-top:20px">
                 <input type="hidden" name="action" value="glulando_verify_now">
                 <?php wp_nonce_field('glulando_verify_now'); ?>
-                <button type="submit" class="button">Jetzt erneut pruefen</button>
+                <button type="submit" class="button">Jetzt erneut prüfen</button>
+                <p class="description" style="margin-top:8px">
+                    Nach einer Verlängerung hier klicken — dann ist das Plugin sofort wieder freigeschaltet.
+                </p>
             </form>
         </div>
         <?php
@@ -174,7 +223,8 @@ class Glulando_License_Check
     }
 
     /**
-     * Ruft den Verify-Endpoint auf und persistiert Status + last_check + Domain-Pin.
+     * Ruft den Verify-Endpoint auf und persistiert Status, last_check,
+     * Domain-Pin und Ablaufdatum.
      */
     public static function verify_remote()
     {
@@ -182,6 +232,7 @@ class Glulando_License_Check
         if ($key === '') {
             update_option(self::OPTION_STATUS, 'no_key');
             update_option(self::OPTION_DOMAIN, '');
+            update_option(self::OPTION_EXPIRES, 0);
             update_option(self::OPTION_LASTCHK, time());
             return;
         }
@@ -207,9 +258,8 @@ class Glulando_License_Check
         update_option(self::OPTION_LASTCHK, time());
 
         if (is_wp_error($resp)) {
-            // Soft-Fail: alten Status nur halten, solange der Pin zur Domain passt.
-            // Wurde die Installation auf eine andere Domain kopiert, faellt is_valid()
-            // ohnehin durch — hier zusaetzlich aktiv entkoppeln.
+            // Soft-Fail: alten Status halten. Domain-Pin und lokales
+            // Ablaufdatum greifen trotzdem (siehe is_valid()).
             $pinned = (string)get_option(self::OPTION_DOMAIN, '');
             if ($pinned !== '' && $pinned !== $domain) {
                 update_option(self::OPTION_STATUS, 'domain_mismatch');
@@ -226,12 +276,17 @@ class Glulando_License_Check
             return;
         }
 
-        // Glulando-API liefert {data:{valid, status, ...}}
+        // Glulando-API liefert {data:{valid, status, expires_at, ...}}
         $payload = isset($data['data']) ? $data['data'] : $data;
         $valid   = !empty($payload['valid']);
         $status  = $valid ? 'active' : (string)($payload['status'] ?? 'invalid');
 
         update_option(self::OPTION_STATUS, $status);
+
+        // v1.2: Ablaufdatum spiegeln (auch bei ungueltiger Lizenz nuetzlich).
+        $expRaw = isset($payload['expires_at']) ? (string)$payload['expires_at'] : '';
+        $expTs  = $expRaw !== '' ? strtotime($expRaw) : 0;
+        update_option(self::OPTION_EXPIRES, $expTs ? (int)$expTs : 0);
 
         // v1.1: Bei gueltiger Lizenz Domain pinnen, sonst Pin loeschen.
         if ($valid) {
@@ -244,32 +299,34 @@ class Glulando_License_Check
     public static function show_admin_notice()
     {
         if (!current_user_can('manage_options')) return;
-        $status = get_option(self::OPTION_STATUS, '');
 
-        // v1.1: Domain-Mismatch auch dann melden, wenn Status noch 'active' ist
-        $pinned  = (string)get_option(self::OPTION_DOMAIN, '');
-        if ($status === 'active' && $pinned !== '' && $pinned !== self::get_site_domain()) {
-            $status = 'domain_mismatch';
-        }
-
+        $status = self::effective_status();
         if ($status === 'active' || $status === '') return;
 
         $url = admin_url('options-general.php?page=glulando-license');
         $msg = [
-            'no_key'         => 'Bitte hinterlege deinen Lizenz-Key fuer ' . self::PLUGIN_NAME . '.',
-            'invalid'        => 'Dein Lizenz-Key fuer ' . self::PLUGIN_NAME . ' ist ungueltig.',
-            'expired'        => 'Deine Lizenz fuer ' . self::PLUGIN_NAME . ' ist abgelaufen.',
-            'refunded'       => 'Deine Lizenz fuer ' . self::PLUGIN_NAME . ' wurde storniert.',
-            'suspended'      => 'Deine Lizenz fuer ' . self::PLUGIN_NAME . ' wurde ausgesetzt.',
-            'domain_limit'   => 'Die Lizenz fuer ' . self::PLUGIN_NAME . ' hat das Domain-Limit erreicht.',
-            'domain_mismatch'=> 'Die Lizenz fuer ' . self::PLUGIN_NAME . ' ist auf eine andere Domain registriert.',
-            'error'          => 'Lizenz-Check fuer ' . self::PLUGIN_NAME . ' fehlgeschlagen.',
+            'no_key'          => 'Bitte hinterlege deinen Lizenz-Key für ' . self::PLUGIN_NAME . '.',
+            'invalid'         => 'Dein Lizenz-Key für ' . self::PLUGIN_NAME . ' ist ungültig.',
+            'expired'         => 'Deine Jahreslizenz für ' . self::PLUGIN_NAME . ' ist abgelaufen — die Funktionen sind gesperrt.',
+            'refunded'        => 'Deine Lizenz für ' . self::PLUGIN_NAME . ' wurde storniert.',
+            'suspended'       => 'Deine Lizenz für ' . self::PLUGIN_NAME . ' wurde ausgesetzt.',
+            'domain_limit'    => 'Die Lizenz für ' . self::PLUGIN_NAME . ' hat das Domain-Limit erreicht.',
+            'domain_mismatch' => 'Die Lizenz für ' . self::PLUGIN_NAME . ' ist auf eine andere Domain registriert.',
+            'error'           => 'Lizenz-Check für ' . self::PLUGIN_NAME . ' fehlgeschlagen.',
         ];
-        $text = $msg[$status] ?? ('Lizenz-Status: ' . $status);
+        $text = isset($msg[$status]) ? $msg[$status] : ('Lizenz-Status: ' . $status);
         ?>
         <div class="notice notice-error">
-            <p><strong><?php echo esc_html($text); ?></strong>
-               <a href="<?php echo esc_url($url); ?>">Jetzt verwalten &rarr;</a></p>
+            <p style="line-height:1.7">
+                <strong><?php echo esc_html($text); ?></strong><br>
+                <?php if ($status === 'expired'): ?>
+                    <a href="<?php echo esc_url(self::renew_url()); ?>" target="_blank" rel="noopener"
+                       class="button button-primary" style="margin-top:6px">Jetzt verlängern &rarr;</a>
+                    <a href="<?php echo esc_url($url); ?>" class="button" style="margin-top:6px">Lizenz verwalten</a>
+                <?php else: ?>
+                    <a href="<?php echo esc_url($url); ?>">Jetzt verwalten &rarr;</a>
+                <?php endif; ?>
+            </p>
         </div>
         <?php
     }
@@ -278,7 +335,7 @@ class Glulando_License_Check
     {
         $url  = get_site_url();
         $host = wp_parse_url($url, PHP_URL_HOST);
-        if (!$host) $host = $_SERVER['HTTP_HOST'] ?? '';
+        if (!$host) $host = isset($_SERVER['HTTP_HOST']) ? $_SERVER['HTTP_HOST'] : '';
         return preg_replace('/^www\./i', '', strtolower((string)$host));
     }
 
@@ -297,5 +354,5 @@ class Glulando_License_Check
 //
 // ── FEATURE-GATE BEISPIEL ─────────────────────────────────────────
 // if (!Glulando_License_Check::is_valid()) {
-//     wp_die('Keine gueltige Lizenz.');
+//     return; // Premium-Feature gesperrt — Notice weist auf Verlaengerung hin
 // }
