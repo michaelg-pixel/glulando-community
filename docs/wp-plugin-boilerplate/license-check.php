@@ -1,12 +1,17 @@
 <?php
 /**
- * Glulando WP-Plugin License Boilerplate v1.3 (06.08.2026)
+ * Glulando WP-Plugin License Boilerplate v1.3.1 (06.08.2026)
  *
  * Fuer jedes WordPress-Plugin, das ueber Glulando/DS24 verkauft wird.
  * Datei unveraendert kopieren — pro Plugin wird NICHTS mehr in dieser Datei
  * angepasst. Die Plugin-Daten kommen ueber register() aus dem Hauptfile.
  *
  * ─────────────────────────────────────────────────────────────────────
+ * v1.3.1 — PHP-Kompatibilitaet: array_key_first() (PHP 7.3+) durch
+ *  array_keys() ersetzt. Die Zeile lief im Normalfall (genau ein Plugin
+ *  installiert) und haette auf PHP-7.2-Hosts jeden Kunden fatal beendet.
+ *  Mindestanforderung damit wieder PHP 7.0 — deckt jede WP-Installation ab.
+ *
  * v1.3 — MEHRERE PLUGINS PARALLEL (kritischer Fix):
  *  Bis v1.2 hatte jedes Plugin eine eigene Kopie derselben Klasse mit
  *  denselben Option-Namen und derselben Menue-Slug. Sobald ein Kunde zwei
@@ -38,7 +43,7 @@ if (!class_exists('Glulando_License_Check')) {
 
 class Glulando_License_Check
 {
-    const LIB_VERSION    = '1.3';
+    const LIB_VERSION    = '1.3.1';
     const VERIFY_URL     = 'https://glulando.de/api/v1/wp-plugin/verify';
     const MENU_SLUG      = 'glulando-license';
     const SETTINGS_GROUP = 'glulando_license_group';
@@ -58,22 +63,22 @@ class Glulando_License_Check
      *       'renew_url' => 'https://www.digistore24.com/product/700807',
      *   ]);
      */
-    public static function register(array $args): void
+    public static function register(array $args)
     {
-        $slug = self::clean_slug($args['slug'] ?? '');
+        $slug = self::clean_slug(isset($args['slug']) ? $args['slug'] : '');
         if ($slug === '') return;
 
         self::$plugins[$slug] = [
-            'name'      => (string)($args['name'] ?? $slug),
-            'version'   => (string)($args['version'] ?? '1.0.0'),
-            'renew_url' => (string)($args['renew_url'] ?? ''),
+            'name'      => (string)(isset($args['name']) ? $args['name'] : $slug),
+            'version'   => (string)(isset($args['version']) ? $args['version'] : '1.0.0'),
+            'renew_url' => (string)(isset($args['renew_url']) ? $args['renew_url'] : ''),
         ];
 
         self::migrate_legacy($slug);
         self::boot();
     }
 
-    private static function boot(): void
+    private static function boot()
     {
         if (self::$booted) return;
         self::$booted = true;
@@ -89,13 +94,13 @@ class Glulando_License_Check
         add_action('glulando_license_daily_check', [__CLASS__, 'verify_all']);
     }
 
-    private static function clean_slug($slug): string
+    private static function clean_slug($slug)
     {
         return strtolower(preg_replace('/[^a-z0-9_\-]/i', '', (string)$slug));
     }
 
     /** Option-Name pro Plugin: glulando_license_key_memberpilot */
-    private static function opt(string $slug, string $field): string
+    private static function opt($slug, $field)
     {
         return 'glulando_license_' . $field . '_' . str_replace('-', '_', $slug);
     }
@@ -105,7 +110,7 @@ class Glulando_License_Check
      * Nur das erste registrierte Plugin darf den Alt-Key beanspruchen —
      * sonst wuerde ein zweites Plugin denselben Key erben und scheitern.
      */
-    private static function migrate_legacy(string $slug): void
+    private static function migrate_legacy($slug)
     {
         $legacyKey = trim((string)get_option('glulando_license_key', ''));
         if ($legacyKey === '') return;
@@ -126,34 +131,39 @@ class Glulando_License_Check
      * Feature-Gate. Slug angeben, wenn mehrere Plugins die Lib teilen:
      *   if (!Glulando_License_Check::is_valid('memberpilot')) return;
      */
-    public static function is_valid(string $slug = ''): bool
+    public static function is_valid($slug = '')
     {
         $slug = self::resolve_slug($slug);
         if ($slug === '') return false;
         return self::effective_status($slug) === 'active';
     }
 
-    public static function renew_url(string $slug = ''): string
+    public static function renew_url($slug = '')
     {
         $slug = self::resolve_slug($slug);
-        $url  = trim((string)(self::$plugins[$slug]['renew_url'] ?? ''));
+        $url  = isset(self::$plugins[$slug]['renew_url'])
+              ? trim((string)self::$plugins[$slug]['renew_url']) : '';
         if ($url !== '') return $url;
         return 'https://glulando.de/plugin/' . rawurlencode($slug);
     }
 
-    /** Ohne Argument: nur eindeutig, wenn genau ein Plugin registriert ist. */
-    private static function resolve_slug(string $slug): string
+    /**
+     * Ohne Argument eindeutig, wenn genau ein Plugin registriert ist.
+     * v1.3.1: array_keys() statt array_key_first() — PHP-7.2-kompatibel.
+     */
+    private static function resolve_slug($slug)
     {
         $slug = self::clean_slug($slug);
         if ($slug !== '' && isset(self::$plugins[$slug])) return $slug;
         if ($slug === '' && count(self::$plugins) === 1) {
-            return (string)array_key_first(self::$plugins);
+            $keys = array_keys(self::$plugins);
+            return (string)$keys[0];
         }
         return $slug;
     }
 
     /** active | no_key | invalid | expired | domain_mismatch | ... */
-    public static function effective_status(string $slug): string
+    public static function effective_status($slug)
     {
         $status = (string)get_option(self::opt($slug, 'status'), '');
         if ($status !== 'active') return $status;
@@ -168,7 +178,7 @@ class Glulando_License_Check
     }
 
     // ── ADMIN-UI ───────────────────────────────────────────────────
-    public static function add_menu(): void
+    public static function add_menu()
     {
         add_options_page(
             'Glulando Lizenzen', 'Glulando Lizenzen',
@@ -176,19 +186,19 @@ class Glulando_License_Check
         );
     }
 
-    public static function register_settings(): void
+    public static function register_settings()
     {
         foreach (array_keys(self::$plugins) as $slug) {
             register_setting(self::SETTINGS_GROUP, self::opt($slug, 'key'), [
                 'type'              => 'string',
                 'sanitize_callback' => function ($val) use ($slug) {
-                    return self::sanitize_key($slug, $val);
+                    return Glulando_License_Check::sanitize_key($slug, $val);
                 },
             ]);
         }
     }
 
-    public static function sanitize_key(string $slug, $val): string
+    public static function sanitize_key($slug, $val)
     {
         $val = strtoupper(trim((string)$val));
         if ($val !== (string)get_option(self::opt($slug, 'key'), '')) {
@@ -200,7 +210,7 @@ class Glulando_License_Check
         return $val;
     }
 
-    public static function render_page(): void
+    public static function render_page()
     {
         if (!current_user_can('manage_options')) return;
         ?>
@@ -231,7 +241,7 @@ class Glulando_License_Check
         <?php
     }
 
-    private static function render_plugin_card(string $slug, array $p): void
+    private static function render_plugin_card($slug, array $p)
     {
         $status  = self::effective_status($slug);
         $key     = get_option(self::opt($slug, 'key'), '');
@@ -279,7 +289,7 @@ class Glulando_License_Check
         <?php
     }
 
-    public static function verify_now_handler(): void
+    public static function verify_now_handler()
     {
         check_admin_referer('glulando_verify_now');
         if (!current_user_can('manage_options')) wp_die('No permission.');
@@ -288,13 +298,13 @@ class Glulando_License_Check
         exit;
     }
 
-    public static function verify_all(): void
+    public static function verify_all()
     {
         foreach (array_keys(self::$plugins) as $slug) self::verify_remote($slug);
     }
 
     // ── SERVER-CHECK ───────────────────────────────────────────────
-    public static function verify_remote(string $slug): void
+    public static function verify_remote($slug)
     {
         $slug = self::resolve_slug($slug);
         if ($slug === '' || !isset(self::$plugins[$slug])) return;
@@ -342,9 +352,10 @@ class Glulando_License_Check
 
         $payload = isset($data['data']) ? $data['data'] : $data;
         $valid   = !empty($payload['valid']);
+        $status  = $valid ? 'active'
+                 : (string)(isset($payload['status']) ? $payload['status'] : 'invalid');
 
-        update_option(self::opt($slug, 'status'),
-            $valid ? 'active' : (string)($payload['status'] ?? 'invalid'));
+        update_option(self::opt($slug, 'status'), $status);
 
         $expRaw = isset($payload['expires_at']) ? (string)$payload['expires_at'] : '';
         $expTs  = $expRaw !== '' ? strtotime($expRaw) : 0;
@@ -354,7 +365,7 @@ class Glulando_License_Check
     }
 
     // ── NOTICES ────────────────────────────────────────────────────
-    public static function show_admin_notices(): void
+    public static function show_admin_notices()
     {
         if (!current_user_can('manage_options')) return;
         $url = admin_url('options-general.php?page=' . self::MENU_SLUG);
@@ -391,7 +402,7 @@ class Glulando_License_Check
         }
     }
 
-    private static function get_site_domain(): string
+    private static function get_site_domain()
     {
         $host = wp_parse_url(get_site_url(), PHP_URL_HOST);
         if (!$host) $host = isset($_SERVER['HTTP_HOST']) ? $_SERVER['HTTP_HOST'] : '';
@@ -405,7 +416,7 @@ class Glulando_License_Check
      * Der Lizenz-Key wird NICHT geloescht, damit Reaktivierung ohne
      * Neueingabe funktioniert.
      */
-    public static function on_deactivate(): void {}
+    public static function on_deactivate() {}
 }
 
 } // class_exists
