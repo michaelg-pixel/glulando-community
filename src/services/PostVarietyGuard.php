@@ -1,6 +1,20 @@
 <?php
 /**
- * glulando.de — PostVarietyGuard v1.3 (2026-07-26)
+ * glulando.de — PostVarietyGuard v1.4 (2026-08-06)
+ *
+ * v1.4 (2026-08-06): recent() schliesst userbezogene Posts aus
+ *      (posts.visible_user_id IS NULL). Workshop-Funnel-Posts tragen
+ *      is_ai_generated = 1 und existieren pro Teilnehmer einzeln — bei 500
+ *      Leads waeren das hunderte nahezu identische Pitch-Texte in der
+ *      Negativliste gewesen. Zwei Folgen, beide schwer:
+ *        1) Der Aehnlichkeits-Guard haette danach fast jedes regulaere Thema
+ *           als Duplikat verworfen (Wort-Overlap dauerhaft ueber Limit) —
+ *           die Auto-Posts der Community waeren stillschweigend versiegt.
+ *        2) Personalisierter Verkaufstext waere als Kontext in den Prompt
+ *           OEFFENTLICHER Posts gewandert.
+ *      Bewusst sqlPublicOnly() (ohne Bind): der Guard laeuft im Cron ohne
+ *      User-Kontext, und Funnel-Posts sind fuer die Varianz-Bewertung der
+ *      Community grundsaetzlich irrelevant.
  *
  * v1.3 (2026-07-26): Serien-Ausnahme. Bei laufendem Serien-Bogen
  *      (CampaignPhaseService::seriesActive() -> storytelling/launch ab Phase 2)
@@ -236,7 +250,13 @@ class PostVarietyGuard
         }
     }
 
-    /** Letzte KI-Posts (veroeffentlicht + geplant). */
+    /**
+     * Letzte KI-Posts (veroeffentlicht + geplant).
+     *
+     * v1.4: userbezogene Posts (Workshop-Funnel) sind ausgeschlossen. Sie
+     * gehoeren nicht zum Community-Content und wuerden die Varianz-Bewertung
+     * sowohl inhaltlich verfaelschen als auch mengenmaessig dominieren.
+     */
     private static function recent(int $wid, int $limit): array
     {
         $limit = max(1, min(40, $limit));
@@ -246,6 +266,7 @@ class PostVarietyGuard
         $rows = $db->query(
             "SELECT content FROM posts
              WHERE webapp_id = ? AND is_ai_generated = 1
+               AND " . PostVisibility::sqlPublicOnly('posts') . "
                AND created_at >= DATE_SUB(NOW(), INTERVAL 45 DAY)
              ORDER BY created_at DESC LIMIT {$limit}",
             [$wid]
