@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando.de — Like/Reaction Controller v2.1
+ * glulando.de — Like/Reaction Controller v2.2
+ * v2.2 (2026-08-06): + Sichtbarkeits-Guard (posts.visible_user_id). Der
+ *      Endpunkt nimmt eine Post-ID aus der URL entgegen — ohne Pruefung
+ *      koennte ein Member durch Durchprobieren von IDs auf einen fremden,
+ *      userbezogenen Workshop-Funnel-Post reagieren. Der Inhalt waere zwar
+ *      nicht lesbar, aber der Teilnehmer saehe eine fremde Reaktion an einem
+ *      Post, den nur er sehen darf. Antwort ist bewusst 404 (nicht 403),
+ *      damit die Existenz des Posts nicht bestaetigt wird.
  * v2.1 (2026-06-12): + MemberActivityHooks::checkPostTraction nach neuer/
  *      gewechselter Reaktion → Post-Autor kann Traction-Bonus erhalten.
  *      Schwellen-/Idempotenz-Logik liegt im Hook. Bei Entfernen kein Trigger.
@@ -16,6 +23,7 @@ namespace Glulando\Controllers;
 use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\MemberActivityHooks;
+use Glulando\Services\PostVisibility;
 
 class LikeController
 {
@@ -51,11 +59,13 @@ class LikeController
         $type = $params['_reaction_type'] ?? ($input['type'] ?? 'like');
         if (!in_array($type, self::VALID_TYPES)) { $type = 'like'; }
 
+        // v2.2: visible_user_id mitladen und pruefen (siehe Kopf).
         $post = $this->db->queryOne(
-            "SELECT id FROM posts WHERE id = ? AND webapp_id = ?",
+            "SELECT id, visible_user_id FROM posts WHERE id = ? AND webapp_id = ?",
             [$postId, $webapp->id]
         );
         if (!$post) { Response::error('Post nicht gefunden.', 404); }
+        if (!PostVisibility::canSee($post, (int)$user->sub)) { Response::error('Post nicht gefunden.', 404); }
 
         $existing = $this->db->queryOne(
             "SELECT id, reaction_type FROM likes WHERE post_id = ? AND user_id = ?",
