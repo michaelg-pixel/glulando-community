@@ -1,7 +1,14 @@
 <?php
 /**
- * glulando.de — WP-Plugin License Service v2.0 (12.06.2026)
+ * glulando.de — WP-Plugin License Service v2.1 (06.08.2026)
  *
+ * v2.1 (06.08.2026): + Bonus-Kurs-Block in License- und Bundle-Mail.
+ *   Der Kurs wurde seit v2.0 zwar automatisch freigeschaltet, aber der
+ *   Kaeufer erfuhr nirgends davon. renderCourseBlock() liefert jetzt einen
+ *   HTML-Block mit Kurstitel + "Kurs starten"-Button. Fail-silent: ohne
+ *   verknuepften/publizierten Kurs oder bei DB-Fehler leerer String, die
+ *   Mails sind dann identisch zu v2.0. Trial-Mail bleibt unveraendert
+ *   (Trial schaltet keinen Kurs frei).
  * v2.0 (12.06.2026): + Auto-Enrollment in den verknuepften Videokurs.
  *   Wenn ein Plugin via linked_course_id auf einen publizierten Kurs
  *   verweist, bekommt der Kaeufer beim Lizenz-Anlegen automatisch ein
@@ -108,10 +115,12 @@ class WpPluginLicenseService
 
         $supportLink  = $this->buildSupportLink($plugin->support_space_id ?? null);
         $downloadLink = $this->buildDownloadLink((int)$plugin->id, $plugin->zip_path ?? null, $licenseKey);
+        // v2.1: Bonus-Kurs-Hinweis (leer wenn kein verknuepfter Kurs).
+        $courseBlock  = $this->renderCourseBlock([(int)$plugin->id]);
 
         $emailSent = $this->sendLicenseEmail($email, (string)$plugin->name, (string)$plugin->slug,
             $licenseKey, (string)($plugin->current_version ?? '1.0.0'),
-            (string)($ipnData['address_first_name'] ?? ''), $supportLink, $downloadLink);
+            (string)($ipnData['address_first_name'] ?? ''), $supportLink, $downloadLink, $courseBlock);
 
         // v1.5: Onboarding-Sequence schedulen
         try { (new WpPluginOnboardingService())->scheduleSequence((int)$licenseId); }
@@ -156,6 +165,7 @@ class WpPluginLicenseService
 
         $plan = mb_substr((string)($ipnData['product_name_intern'] ?? $ipnData['product_name'] ?? 'bundle'), 0, 50);
         $createdLicenses = [];
+        $createdPluginIds = [];
         $firstLicenseId = null;
         $idx = 0;
 
@@ -184,6 +194,7 @@ class WpPluginLicenseService
                 catch (\Throwable $e) { error_log("[WpPluginLicense] Bundle-Auto-Enroll-Fehler ({$item->slug}): " . $e->getMessage()); }
             }
 
+            $createdPluginIds[] = (int)$item->id;
             $createdLicenses[] = [
                 'plugin_name'   => (string)$item->name,
                 'plugin_slug'   => (string)$item->slug,
@@ -198,8 +209,11 @@ class WpPluginLicenseService
             return ['success' => false, 'error' => 'Keine Lizenz erstellbar'];
         }
 
+        // v2.1: Bonus-Kurse ueber alle tatsaechlich lizenzierten Bundle-Items.
+        $courseBlock = $this->renderCourseBlock($createdPluginIds);
+
         $this->sendBundleEmail($email, (string)$bundle->name, $createdLicenses,
-            (string)($ipnData['address_first_name'] ?? ''));
+            (string)($ipnData['address_first_name'] ?? ''), $courseBlock);
 
         if ($firstLicenseId) {
             // v1.5: Onboarding-Sequence NUR EINMAL pro Bundle
@@ -268,6 +282,61 @@ class WpPluginLicenseService
             error_log("[WpPluginLicense] Enroll-Insert-Fehler (User {$userId}, Kurs {$courseId}): " . $e->getMessage());
             return false;
         }
+    }
+
+    /**
+     * v2.1: HTML-Block "Bonus-Videokurs inklusive" fuer die Kauf-Mails.
+     *
+     * Liefert '' wenn keines der uebergebenen Plugins einen publizierten
+     * Kurs verknuepft hat. Fail-silent bei DB-Fehler -> Mail geht dann
+     * unveraendert raus. Link zeigt auf den Player, identisch zu
+     * WpPluginMemberController (/courses/{slug}/learn).
+     *
+     * @param int[] $pluginIds
+     */
+    private function renderCourseBlock(array $pluginIds): string
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $pluginIds))));
+        if (empty($ids)) return '';
+
+        try {
+            $ph = implode(',', array_fill(0, count($ids), '?'));
+            $rows = $this->db->query(
+                "SELECT DISTINCT c.id, c.slug, c.title
+                   FROM wp_plugins p
+                   JOIN courses c ON c.id = p.linked_course_id
+                  WHERE p.id IN ($ph)
+                    AND p.linked_course_id IS NOT NULL
+                    AND c.status = 'published'",
+                $ids
+            );
+        } catch (\Throwable $e) {
+            error_log("[WpPluginLicense] Kurs-Block-Fehler: " . $e->getMessage());
+            return '';
+        }
+        if (empty($rows)) return '';
+
+        $items = '';
+        foreach ($rows as $r) {
+            $titleEsc = htmlspecialchars((string)$r->title, ENT_QUOTES, 'UTF-8');
+            $url      = self::COMMUNITY_BASE_URL . '/courses/' . rawurlencode((string)$r->slug) . '/learn';
+            $urlEsc   = htmlspecialchars($url, ENT_QUOTES, 'UTF-8');
+            $items .= "<div style='margin:12px 0 0'>"
+                    . "<div style='font-weight:600;font-size:14px;color:#1e293b;margin-bottom:8px'>{$titleEsc}</div>"
+                    . "<a href='{$urlEsc}' style='display:inline-block;background:#7e22ce;color:#fff;text-decoration:none;font-weight:600;font-size:14px;padding:10px 20px;border-radius:6px'>"
+                    . "Kurs starten \u{2192}</a>"
+                    . "</div>";
+        }
+
+        $headline = count($rows) > 1 ? 'Bonus-Videokurse inklusive' : 'Bonus-Videokurs inklusive';
+
+        return "<div style='background:#faf5ff;border:1px solid #d8b4fe;border-radius:8px;padding:16px;margin:20px 0;text-align:center'>"
+             . "<div style='font-size:13px;font-weight:700;color:#7e22ce'>\u{1F393} {$headline}</div>"
+             . "<div style='font-size:12.5px;color:#7e22ce;line-height:1.5;margin-top:4px'>"
+             . "Bereits f\u{00fc}r dich freigeschaltet \u{2014} du findest ihn jederzeit unter \u{201E}Meine Plugins\u{201C}."
+             . "</div>"
+             . $items
+             . "</div>";
     }
 
     public function createTrial(int $pluginId, string $email): array
@@ -445,7 +514,8 @@ class WpPluginLicenseService
 
     private function sendLicenseEmail(string $email, string $pluginName, string $pluginSlug,
                                        string $licenseKey, string $version, string $firstName,
-                                       ?string $supportLink = null, ?string $downloadLink = null): bool
+                                       ?string $supportLink = null, ?string $downloadLink = null,
+                                       string $courseBlock = ''): bool
     {
         try {
             $ms = new \Glulando\Services\MailService();
@@ -471,6 +541,7 @@ class WpPluginLicenseService
                 . "<code style='font-size:18px;font-weight:700;color:#1e293b;font-family:monospace'>{$keyEsc}</code></div>"
                 . $downloadBlock
                 . "<p style='font-size:13px;color:#64748b'>WordPress \u{2192} Plugins \u{2192} Neu hinzuf\u{00fc}gen \u{2192} Plugin hochladen \u{2192} .zip ausw\u{00e4}hlen. Danach Lizenz-Key in den Plugin-Einstellungen eintragen.</p>"
+                . $courseBlock
                 . $supportBlock
                 . "<p style='font-size:13px;color:#64748b'>Bei technischen Problemen: <a href='mailto:support@glulando.de'>support@glulando.de</a></p>"
                 . "</td></tr></table></td></tr></table></body></html>";
@@ -482,7 +553,8 @@ class WpPluginLicenseService
         }
     }
 
-    private function sendBundleEmail(string $email, string $bundleName, array $licenses, string $firstName): bool
+    private function sendBundleEmail(string $email, string $bundleName, array $licenses,
+                                      string $firstName, string $courseBlock = ''): bool
     {
         try {
             $ms = new \Glulando\Services\MailService();
@@ -531,6 +603,7 @@ class WpPluginLicenseService
                 . "<p>vielen Dank f\u{00fc}r deinen Bundle-Kauf! Du erh\u{00e4}ltst <strong>{$count} Lizenzen</strong> \u{2014} .zip-Download und Key je Plugin:</p>"
                 . "<div style='margin:18px 0'>{$rows}</div>"
                 . "<p style='font-size:13px;color:#64748b'>WordPress \u{2192} Plugins \u{2192} hochladen \u{2192} Key eintragen. Jede Lizenz funktioniert eigenst\u{00e4}ndig.</p>"
+                . $courseBlock
                 . $supportHint
                 . "<p style='font-size:13px;color:#64748b;margin-top:14px'>Bei technischen Problemen: <a href='mailto:support@glulando.de'>support@glulando.de</a></p>"
                 . "</td></tr></table></td></tr></table></body></html>";
