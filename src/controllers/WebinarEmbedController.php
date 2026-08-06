@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — WebinarEmbedController v1.2
+ * glulando.de — WebinarEmbedController v1.3
  *
  * API fuer das einbettbare Webinar-Anmeldeformular (webinar-embed.js).
  * Erlaubt eigene Anmeldeseiten + Splittest (variant) + WhatsApp-Weg (DMChamp).
@@ -10,12 +10,21 @@
  *   POST /api/v1/webinar-embed/{slug}/register   → register() E-Mail-Anmeldung
  *   POST /api/v1/webinar-embed/{slug}/wa-click   → waClick() WhatsApp-Klick-Tracking
  *
- * Flow E-Mail: Anmeldung speichern → sofort Raum-Link zurueck (?reg=token).
- *   Bestaetigungsmail + Newsletter laufen NACH der Response im Hintergrund
- *   (fastcgi_finish_request), damit langsame Mail-/Autoresponder-Calls den
- *   Browser-fetch nicht blockieren. Newsletter NUR bei Opt-in → consent_log
- *   + AutoresponderService (DSGVO-getrennt vom Webinar-Zugang).
+ * Flow E-Mail: Anmeldung speichern → Community-Zugang anlegen → sofort
+ *   Login-Link zurueck. Bestaetigungsmail + Newsletter laufen NACH der
+ *   Response im Hintergrund (fastcgi_finish_request).
  *
+ * v1.3 06.08.2026: + Community-Zugang bei der Anmeldung
+ *      (WsfLeadOnboardService). Vorher entstand nur eine Zeile in
+ *      webinar_registrations — kein User, keine Mitgliedschaft. Der
+ *      Teilnehmer haette sich ein ZWEITES Mal registrieren muessen
+ *      (Passwort + Double-Opt-in), um den Feed und damit seinen
+ *      Workshop-Post zu sehen. Jetzt: passwortloser Zugang + Mitgliedschaft +
+ *      Einschreibung in den Workshop-Funnel, alles in einem Schritt.
+ *      Die zurueckgegebene URL zeigt auf /zugang?t=…&to=room — der erste
+ *      Klick loggt ein UND fuehrt in den Raum. Ohne Zugang (Fehler oder
+ *      keine Sequenz) faellt es auf den bisherigen Direkt-Link zurueck,
+ *      die Anmeldung scheitert also nie an diesem Schritt.
  * v1.2 25.06.2026: FIX "Verbindung fehlgeschlagen" — afterRegister() lief
  *      synchron VOR der JSON-Antwort; blockierender Mailjet-/Autoresponder-
  *      Call liess den fetch im Browser ins Timeout laufen. Jetzt: Response
@@ -30,6 +39,7 @@ namespace Glulando\Controllers;
 use Glulando\Core\Database;
 use Glulando\Services\AutoresponderService;
 use Glulando\Services\WebinarEmailService;
+use Glulando\Services\WsfLeadOnboardService;
 
 class WebinarEmbedController
 {
@@ -189,7 +199,7 @@ class WebinarEmbedController
         ]);
     }
 
-    /** POST register: E-Mail-Anmeldung. Gibt sofort Raum-Link zurueck. */
+    /** POST register: E-Mail-Anmeldung. Gibt sofort Login-/Raum-Link zurueck. */
     public function register(array $params): void
     {
         $this->cors();
@@ -217,7 +227,7 @@ class WebinarEmbedController
         $wid = (int)$w->webapp_id;
 
         try {
-            $this->db->insert(
+            $regId = (int)$this->db->insert(
                 "INSERT INTO webinar_registrations
                  (webinar_id, webapp_id, name, email, optin_token, token_expires_at,
                   confirmed, selected_date, selected_time, variant, newsletter_optin, source)
@@ -230,8 +240,23 @@ class WebinarEmbedController
             $this->json(['success' => false, 'message' => 'Anmeldung konnte nicht gespeichert werden. Bitte erneut versuchen.'], 500);
         }
 
-        // Raum-Link (sofort rein). Host aus Tenant-Subdomain.
-        $roomUrl = $this->roomUrl($wid, $slug, $token);
+        // v1.3: Community-Zugang + Funnel-Einschreibung. Synchron, weil der
+        // Antwort-Link davon abhaengt — sind aber nur DB-Writes. Schlaegt es
+        // fehl, faellt der Link auf den bisherigen Direkt-Weg zurueck; die
+        // Anmeldung selbst ist zu diesem Zeitpunkt bereits gespeichert.
+        $userId = null;
+        try {
+            $userId = (new WsfLeadOnboardService())->onboard(
+                $w, $wid, $regId, $name, $email, ($date ?: null), ($time ?: null)
+            );
+        } catch (\Throwable $e) {
+            error_log('[WebinarEmbed] lead onboarding failed: ' . $e->getMessage());
+        }
+
+        $host = $this->host($wid);
+        $roomUrl = $userId
+            ? "https://{$host}/zugang?t={$token}&to=room"
+            : $this->roomUrl($wid, $slug, $token);
 
         // 1) Response SOFORT raus + Verbindung schliessen (Browser leitet weiter).
         $this->jsonFlush([
@@ -270,13 +295,18 @@ class WebinarEmbedController
         $this->json(['success' => true]);
     }
 
-    /** Raum-URL je Tenant-Subdomain bauen. */
-    private function roomUrl(int $webappId, string $slug, string $token): string
+    /** Tenant-Host (Subdomain) ermitteln. */
+    private function host(int $webappId): string
     {
         $wa = $this->db->queryOne("SELECT subdomain FROM webapps WHERE id = ?", [$webappId]);
         $sub = strtolower(trim((string)($wa->subdomain ?? '')));
-        $host = ($sub === '' || $sub === 'glulando' || $sub === 'www') ? 'glulando.de' : "{$sub}.glulando.de";
-        return "https://{$host}/webinarraum/{$slug}/live?reg={$token}";
+        return ($sub === '' || $sub === 'glulando' || $sub === 'www') ? 'glulando.de' : "{$sub}.glulando.de";
+    }
+
+    /** Raum-URL je Tenant-Subdomain bauen (Fallback ohne Community-Zugang). */
+    private function roomUrl(int $webappId, string $slug, string $token): string
+    {
+        return "https://" . $this->host($webappId) . "/webinarraum/{$slug}/live?reg={$token}";
     }
 
     /**
