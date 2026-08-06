@@ -1,8 +1,15 @@
 <?php
 /**
- * glulando.de — WsfRunService v1.0 (06.08.2026)
+ * glulando.de — WsfRunService v1.1 (06.08.2026)
  *
- * Workshop-Funnel: Enrollment + Vorberechnung der persoenlichen Zeitachse.
+ * Workshop-Funnel: Enrollment, Zeitachse, Laufsteuerung.
+ *
+ * v1.1: + cancelForPurchase() — beendet den Lauf, sobald der Teilnehmer
+ *       gekauft hat, UND raeumt das Angebot aus seinen Funnel-Posts.
+ *       Ohne das bekaeme ein Kaeufer weiterhin Einwand-Post, Last-Call
+ *       ("noch 8 Stunden") und Push — ausgerechnet direkt nach dem Kauf,
+ *       wo Vertrauen am empfindlichsten ist. Der angepinnte Post haette
+ *       ausserdem weiter einen laufenden Countdown gezeigt.
  *
  * Kernidee: Ein Teilnehmer waehlt bei der Anmeldung einen Termin. Dieser
  * Termin ist sein T0. Alle Schritte der Sequenz (wsf_steps) haben einen
@@ -21,10 +28,6 @@
  * Idempotenz: UNIQUE (sequence_id, registration_id) auf wsf_runs +
  * UNIQUE (run_id, step_id) auf wsf_run_steps. Ein doppelter IPN/Reload
  * erzeugt daher keinen zweiten Funnel.
- *
- * Fail-silent ist hier NICHT durchgaengig gewollt: schlaegt das Enrollment
- * fehl, bekommt der Aufrufer null und kann entscheiden. Der Webinar-Zugang
- * darf davon aber nie abhaengen (Aufrufer wrappt in try/catch).
  */
 
 namespace Glulando\Services;
@@ -49,7 +52,7 @@ class WsfRunService
     public function activeSequence(int $webappId, int $webinarId): ?object
     {
         $row = $this->db->queryOne(
-            "SELECT id, webapp_id, webinar_id, name FROM wsf_sequences
+            "SELECT id, webapp_id, webinar_id, digistore_product_id, name FROM wsf_sequences
              WHERE webapp_id = ? AND webinar_id = ? AND is_active = 1
              ORDER BY id DESC LIMIT 1",
             [$webappId, $webinarId]
@@ -70,7 +73,6 @@ class WsfRunService
         $d = trim((string)$selectedDate);
         $t = trim((string)$selectedTime);
         if ($d === '' || $t === '') return null;
-        // selected_time ist varchar(5) — HH:MM. Defensiv auf 5 Zeichen kappen.
         $t = substr($t, 0, 5);
         if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $d)) return null;
         if (!preg_match('/^\d{2}:\d{2}$/', $t)) return null;
@@ -109,7 +111,6 @@ class WsfRunService
         if ($webappId <= 0 || $sequenceId <= 0 || $userId <= 0) return null;
         if (!preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', $startAtUtc)) return null;
 
-        // Bereits eingeschrieben? (Doppel-IPN, Reload, erneute Anmeldung)
         $existing = $this->findExistingRun($sequenceId, $registrationId, $userId);
         if ($existing) return (int)$existing->id;
 
@@ -147,7 +148,6 @@ class WsfRunService
             return null;
         }
 
-        // Registrierung verknuepfen — best effort, ausserhalb der Transaction.
         if ($registrationId) {
             try {
                 $this->db->execute(
@@ -162,11 +162,6 @@ class WsfRunService
         return $runId;
     }
 
-    /**
-     * Bestehenden Lauf finden. Bei vorhandener registration_id greift der
-     * UNIQUE-Key; ohne sie (z.B. manuelles Enrollment) wird ueber den User
-     * gesucht, damit ein zweiter Klick keinen Parallel-Funnel startet.
-     */
     private function findExistingRun(int $sequenceId, ?int $registrationId, int $userId): ?object
     {
         if ($registrationId) {
@@ -200,12 +195,9 @@ class WsfRunService
     // ────────────────────────────────────────────── Laufsteuerung
 
     /**
-     * Sehquote festhalten. Der Runner verzweigt spaeter darauf
-     * (min_watch_pct/max_watch_pct pro Schritt) — deshalb wird hier nur
-     * gespeichert, nicht bewertet.
-     *
-     * Nur nach oben korrigieren: ein spaeterer Beacon mit kleinerem Wert
-     * (Reload, zweites Geraet) darf den erreichten Fortschritt nicht senken.
+     * Sehquote festhalten. Nur nach oben korrigieren: ein spaeterer Beacon mit
+     * kleinerem Wert (Reload, Zweitgeraet) darf den erreichten Fortschritt
+     * nicht senken.
      */
     public function updateWatchPct(int $runId, int $pct): bool
     {
@@ -223,14 +215,15 @@ class WsfRunService
         }
     }
 
-    /** Lauf abbrechen (z.B. Abmeldung, Refund). Offene Schritte entfallen. */
+    /** Lauf abbrechen. Offene Schritte entfallen. */
     public function cancel(int $runId): bool
     {
         if ($runId <= 0) return false;
         try {
             $this->db->execute("UPDATE wsf_runs SET status = 'cancelled' WHERE id = ?", [$runId]);
             $this->db->execute(
-                "UPDATE wsf_run_steps SET status = 'skipped' WHERE run_id = ? AND status = 'pending'",
+                "UPDATE wsf_run_steps SET status = 'skipped', error_msg = 'Lauf beendet'
+                 WHERE run_id = ? AND status = 'pending'",
                 [$runId]
             );
             return true;
@@ -238,6 +231,54 @@ class WsfRunService
             error_log('[WsfRunService] cancel: ' . $e->getMessage());
             return false;
         }
+    }
+
+    /**
+     * v1.1: Lauf nach einem Kauf beenden.
+     *
+     * Zwei Dinge muessen passieren, sonst wirkt der Funnel wie ein Autopilot,
+     * der seinen Kunden nicht kennt:
+     *  1) Alle offenen Schritte entfallen (Einwand-Post, Last-Call, Push).
+     *  2) Das Angebot verschwindet aus den bereits stehenden Funnel-Posts —
+     *     ein weiterlaufender 48h-Countdown vor einem Kaeufer ist das
+     *     schlechteste denkbare Signal.
+     *
+     * Der Beitragstext bleibt bewusst unveraendert: er ist vom Admin
+     * geschrieben, und ein automatisches Umschreiben waere ein Eingriff in
+     * seine Worte. Entfernt werden nur CTA, Verknappung und Countdown.
+     */
+    public function cancelForPurchase(int $runId): bool
+    {
+        if ($runId <= 0) return false;
+        if (!$this->cancel($runId)) return false;
+
+        try {
+            $rows = $this->db->query(
+                "SELECT DISTINCT post_id FROM wsf_run_steps WHERE run_id = ? AND post_id IS NOT NULL",
+                [$runId]
+            );
+            foreach (($rows ?: []) as $r) {
+                $pid = (int)$r->post_id;
+                if ($pid <= 0) continue;
+                $this->db->execute(
+                    "UPDATE posts
+                     SET metadata = JSON_SET(
+                           JSON_REMOVE(
+                             COALESCE(metadata, JSON_OBJECT()),
+                             '$.cta', '$.scarcity', '$.countdown_target',
+                             '$.countdown_url', '$.countdown_cta_expires', '$.countdown_label'
+                           ),
+                           '$.countdown_expired_text',
+                           'Du hast dir den Zugang gesichert. Viel Erfolg!'
+                         )
+                     WHERE id = ?",
+                    [$pid]
+                );
+            }
+        } catch (\Throwable $e) {
+            error_log('[WsfRunService] cancelForPurchase Aufraeumen: ' . $e->getMessage());
+        }
+        return true;
     }
 
     /**
