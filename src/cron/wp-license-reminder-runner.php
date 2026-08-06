@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — WP-Plugin Lizenz-Ablauf-Erinnerungen v1.0 (06.08.2026)
+ * glulando.de — WP-Plugin Lizenz-Ablauf-Erinnerungen v1.0.1 (06.08.2026)
  *
  * Laeuft taeglich (src/cron/run.php, mode=daily).
  *
@@ -14,6 +14,9 @@
  * automatisch ein frischer Erinnerungs-Zyklus fuer die neue Laufzeit.
  *
  * Ausgenommen: Trials, refunded/suspended, Lizenzen ohne expires_at.
+ *
+ * v1.0.1: Umlaut-Escapes in doppelte Anfuehrungszeichen gefixt
+ *         + expireDueLicenses() vorgeschaltet (Status-Hygiene).
  */
 
 use Glulando\Core\Database;
@@ -31,6 +34,10 @@ function runWpLicenseReminders(): void
 
     try {
         $db = Database::getInstance();
+
+        // Faellige Lizenzen auf 'expired' setzen (haelt die Admin-Sicht sauber).
+        try { (new \Glulando\Services\WpPluginRenewalService())->expireDueLicenses(); }
+        catch (\Throwable $e) { error_log('[WpLicenseReminder] expireDue: ' . $e->getMessage()); }
 
         $rows = $db->query(
             "SELECT l.id, l.license_key, l.customer_email, l.expires_at,
@@ -86,8 +93,8 @@ function runWpLicenseReminders(): void
 /** @return string|null t14 | t3 | post — null = ausserhalb der Fenster */
 function wpLicenseReminderStage(int $daysLeft): ?string
 {
-    if ($daysLeft >= 4 && $daysLeft <= 14) return 't14';
-    if ($daysLeft >= 0 && $daysLeft <= 3)  return 't3';
+    if ($daysLeft >= 4 && $daysLeft <= 14)  return 't14';
+    if ($daysLeft >= 0 && $daysLeft <= 3)   return 't3';
     if ($daysLeft <= -1 && $daysLeft >= -3) return 'post';
     return null;
 }
@@ -114,26 +121,26 @@ function wpLicenseReminderSend(object $r, string $stage, int $daysLeft): bool
 
         if ($stage === 'post') {
             $color   = '#dc2626';
-            $subject = "\u{26A0} " . $nameTx . " ist gesperrt \u{2014} Lizenz abgelaufen";
-            $head    = 'Lizenz abgelaufen';
+            $subject = "\u{26A0} {$nameTx} ist gesperrt \u{2014} Lizenz abgelaufen";
+            $head    = "Lizenz abgelaufen";
             $intro   = "deine Jahreslizenz ist am <strong>{$till}</strong> abgelaufen. "
                      . "Die Premium-Funktionen sind seitdem gesperrt.";
-            $cta     = 'Lizenz jetzt verl&auml;ngern';
+            $cta     = "Lizenz jetzt verl&auml;ngern";
         } elseif ($stage === 't3') {
             $color   = '#ea580c';
-            $tage    = $daysLeft <= 0 ? 'heute' : ($daysLeft === 1 ? 'morgen' : "in {$daysLeft} Tagen");
-            $subject = "\u{23F3} " . $nameTx . " l\u{00e4}uft " . ($daysLeft <= 0 ? 'heute' : "in {$daysLeft} Tagen") . " ab";
-            $head    = 'Letzte Erinnerung';
+            $tage    = $daysLeft <= 0 ? "heute" : ($daysLeft === 1 ? "morgen" : "in {$daysLeft} Tagen");
+            $subject = "\u{23F3} {$nameTx} l\u{00e4}uft {$tage} ab";
+            $head    = "Letzte Erinnerung";
             $intro   = "deine Jahreslizenz l\u{00e4}uft <strong>{$tage}</strong> ab ({$till}). "
                      . "Danach sperren sich die Premium-Funktionen automatisch.";
-            $cta     = 'Jetzt verl&auml;ngern';
+            $cta     = "Jetzt verl&auml;ngern";
         } else {
             $color   = '#1E40AF';
-            $subject = "\u{1F514} " . $nameTx . ": Lizenz l\u{00e4}uft in {$daysLeft} Tagen ab";
-            $head    = 'Deine Lizenz l\u{00e4}uft bald ab';
+            $subject = "\u{1F514} {$nameTx}: Lizenz l\u{00e4}uft in {$daysLeft} Tagen ab";
+            $head    = "Deine Lizenz l\u{00e4}uft bald ab";
             $intro   = "deine Jahreslizenz l\u{00e4}uft am <strong>{$till}</strong> ab "
                      . "(noch {$daysLeft} Tage). Verl\u{00e4}ngere rechtzeitig, dann bleibt alles aktiv.";
-            $cta     = 'Lizenz verl&auml;ngern';
+            $cta     = "Lizenz verl&auml;ngern";
         }
 
         $html = "<!DOCTYPE html><html><body style='margin:0;background:#f4f4f5;font-family:sans-serif'>"
