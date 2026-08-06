@@ -1,31 +1,26 @@
 <?php
 /**
- * glulando.de — Mail Service v2.9
+ * glulando.de — Mail Service v3.0
+ * v3.0 06.08.2026: + SPERRLISTE (MailSuppressionService). send() und
+ *         sendMailjetTemplate() pruefen jetzt VOR dem Versand, ob die Adresse
+ *         gesperrt ist. Zwei Ebenen:
+ *           - hard_bounce/blocked/invalid -> Adresse ist tot, ALLES wird
+ *             geblockt, auch transaktionale Mails. Weitere Versuche waeren
+ *             wirkungslos und schaedigen die Domain-Reputation.
+ *           - spam/unsub -> nur Werbung wird geblockt. Die Adresse lebt, also
+ *             muessen Passwort-Reset und Kurszugang weiter ankommen; sonst
+ *             sperrt eine Spam-Beschwerde jemanden aus seinem eigenen Konto.
+ *         Ohne diese Pruefung sendet das System nach einem Hard Bounce
+ *         unbegrenzt weiter an dieselbe tote Adresse — bei Gmail/GMX/Web.de
+ *         der schnellste Weg in die Drosselung, und zwar fuer ALLE Mails
+ *         inklusive Kurszugaengen und DS24-Bestaetigungen.
+ *         Gefuellt wird die Liste von MailjetEventController (Webhook).
  * v2.9 16.06.2026: + sendCommunityWelcome() + sendCommunityWelcomeFallback().
- *         Willkommens-Mail nach DOI-Bestaetigung mit dynamischem Login-Link
- *         je Community (community_name + login_url werden vom Aufrufer
- *         DoubleOptinService uebergeben). Transaktional — laeuft auch bei
- *         Newsletter-Abmeldung durch (Zugangs-Erinnerung ist Service-Mail).
- * v2.8 14.06.2026: Unsubscribe-Check scope-aware. send() + sendMailjetTemplate()
- *         haben neuen Param $marketing (default false). Nur Marketing-/
- *         Newsletter-/Reaktivierungs-Mails werden bei Abmeldung geblockt
- *         (UnsubscribeService::isUnsubscribed scope 'marketing'). Transaktionale
- *         System-Mails (Passwort-Reset, Zugangsdaten, Verifizierung,
- *         Bestaetigungen) laufen IMMER durch. Behebt: abgemeldete Member
- *         konnten kein Passwort mehr zuruecksetzen / keine Bestaetigung erhalten.
- * v2.7.2: curl_close() entfernt (seit PHP 8.0 wirkungslos, seit 8.5 deprecated
- *         -> erzeugte bei jedem Versand eine Warning im php-error.log).
- * v2.7.1: Bugfix sendAffiliateConfirmation Headline — \u{2713} muss in
- *         doppelten Anfuehrungszeichen stehen (PHP 7+ Escape-Syntax).
- * v2.7: Footer komplett ueberarbeitet (DSGVO/UWG-Compliance):
- *       - Impressum & Datenschutz zeigen jetzt auf eigene Plattform-Pages
- *         (https://glulando.de/legal/impressum bzw. /legal/datenschutz),
- *         gepflegt im legal_pages-Wizard. Externer michael-gluska.de-Link raus.
- *       - Abmeldelink ist jetzt ein 1-Click-Token-Link
- *         (https://glulando.de/unsubscribe?t={hmac-token}).
- *         Vorher: /settings — erforderte Login, nicht UWG-konform.
- *       - List-Unsubscribe Header (RFC 8058) wird gesetzt fuer Mailjet.
- *       - Pre-Send-Check via UnsubscribeService::isUnsubscribed().
+ * v2.8 14.06.2026: Unsubscribe-Check scope-aware ($marketing-Param).
+ * v2.7.2: curl_close() entfernt (seit PHP 8.0 wirkungslos).
+ * v2.7.1: Bugfix sendAffiliateConfirmation Headline.
+ * v2.7: Footer ueberarbeitet (Impressum/Datenschutz auf Plattform-Pages,
+ *       1-Click-Abmeldelink, List-Unsubscribe Header RFC 8058).
  * v2.6: sendAffiliateConfirmation ohne Teilen-Button im Footer
  * v2.5: Mailjet-Keys via MailjetConfigHelper aus webapp_api_configs
  * v2.4: Default-Fallback Absender kontakt@glulando.de
@@ -126,11 +121,6 @@ class MailService
         return $sent;
     }
 
-    /**
-     * v2.9: Willkommens-Mail nach DOI-Bestaetigung mit dynamischem Login-Link
-     *       je Community. Transaktional (laeuft auch bei Newsletter-Abmeldung).
-     *       Community-Name + Login-URL kommen vom Aufrufer (DoubleOptinService).
-     */
     public function sendCommunityWelcome(string $toEmail, string $toName, string $communityName, string $loginUrl, ?int $webappId = null): bool
     {
         $sent = $this->sendByType('community_welcome', $toEmail, $toName, ['community_name' => $communityName, 'login_url' => $loginUrl], $webappId);
@@ -206,12 +196,13 @@ class MailService
     public function sendSupportReply(string $toEmail, string $toName, int $ticketId, string $ticketSubject, string $replyPreview, ?int $webappId = null): bool
     { return $this->sendByType('support_reply', $toEmail, $toName, ['ticket_id' => $ticketId, 'ticket_subject' => $ticketSubject, 'reply_preview' => $replyPreview], $webappId); }
 
-    // ═══ RAW SEND (mit automatischem Legal-Footer + Pre-Send Unsub-Check) ═══
+    // ═══ RAW SEND (Sperrliste + Legal-Footer + Unsub-Check) ═══
 
     /**
      * @param bool $marketing  true = Werbung/Newsletter/Reaktivierung. Wird bei
      *        Abmeldung (scope 'marketing') geblockt. false (default) = transaktionale
-     *        System-Mail, laeuft IMMER durch (Passwort-Reset, Zugangsdaten, etc.).
+     *        System-Mail, laeuft IMMER durch (Passwort-Reset, Zugangsdaten, etc.) —
+     *        AUSSER die Adresse ist als tot gesperrt (hard bounce/blocked).
      */
     public function send(string $toEmail, string $toName, string $subject, string $htmlBody, string $textBody = '', bool $marketing = false): bool
     {
@@ -220,10 +211,14 @@ class MailService
             return false;
         }
 
+        // v3.0: Sperrliste ZUERST. Eine tote Adresse (hard bounce/blocked)
+        // blockt alles; eine Beschwerde/Abmeldung nur Werbung.
+        if (MailSuppressionService::isSuppressed($toEmail, $marketing ? 'marketing' : 'all')) {
+            error_log("MailService: skip {$toEmail} (Sperrliste, marketing=" . ($marketing ? '1' : '0') . ")");
+            return false;
+        }
+
         // v2.8: Unsubscribe-Check NUR fuer Marketing-/Newsletter-/Reaktivierungs-Mails.
-        //       Transaktionale System-Mails (password_reset, member_credentials,
-        //       double_optin, Bestaetigungen) duerfen/muessen weiterhin zugestellt
-        //       werden, auch wenn der Empfaenger den Newsletter abbestellt hat.
         if ($marketing && UnsubscribeService::isUnsubscribed($toEmail, 'marketing')) {
             error_log("MailService: skip {$toEmail} (newsletter unsubscribed)");
             return false;
@@ -256,6 +251,8 @@ class MailService
     public function sendMailjetTemplate(string $toEmail, string $toName, int $templateId, array $variables = [], string $subject = '', bool $marketing = false): bool
     {
         if (!$this->isConfigured()) return false;
+        // v3.0: Sperrliste auch hier — sonst umgeht der Template-Weg den Schutz.
+        if (MailSuppressionService::isSuppressed($toEmail, $marketing ? 'marketing' : 'all')) return false;
         if ($marketing && UnsubscribeService::isUnsubscribed($toEmail, 'marketing')) return false;
         $unsubUrl = UnsubscribeService::makeUrl($toEmail);
         $message = [
@@ -275,12 +272,6 @@ class MailService
 
     // ═══ LEGAL FOOTER ═══
 
-    /**
-     * v2.7: Footer wird nur dann nicht angefuegt, wenn beide Pflicht-Elemente
-     *       (Impressum-Link UND Abmelde-Link) bereits im HTML stehen.
-     *       Vorher: nur "Impressum" reichte — fuehrte zu fehlenden Abmeldelinks
-     *       in PlatformPurchaseMailService-Templates.
-     */
     private function ensureLegalFooter(string $html, string $unsubUrl): string
     {
         $hasImpressum = (stripos($html, 'glulando.de/legal/impressum') !== false)
@@ -338,10 +329,6 @@ class MailService
         return $this->send($toEmail, $toName, $subject, $html);
     }
 
-    /**
-     * v2.9: Fallback-Willkommensmail mit dynamischem Login-Link je Community.
-     *       Wird genutzt, wenn kein DB-Template 'community_welcome' existiert.
-     */
     private function sendCommunityWelcomeFallback(string $toEmail, string $toName, string $communityName, string $loginUrl): bool
     {
         $cn = htmlspecialchars($communityName, ENT_QUOTES, 'UTF-8');
