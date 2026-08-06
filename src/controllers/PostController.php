@@ -1,6 +1,16 @@
 <?php
 /**
- * glulando.de — Post Controller v4.22
+ * glulando.de — Post Controller v4.23
+ * v4.23 (2026-08-06): + SICHTBARKEITSFILTER (posts.visible_user_id).
+ *      Grundlage fuer den Workshop-Funnel (wsf_*): ein Post kann jetzt
+ *      ausschliesslich fuer EINEN User sichtbar sein (visible_user_id gesetzt),
+ *      alle anderen Member sehen ihn nicht. NULL = Verhalten wie bisher.
+ *      Betroffene Lesepfade hier: feed(), show(), bookmarks(), toggleBookmark().
+ *      Der Filter kommt zentral aus Glulando\Services\PostVisibility — bewusst
+ *      NICHT inline dupliziert, weil eine vergessene Stelle einen Leak bedeutet
+ *      (fremder Funnel-/Pitch-Post wird oeffentlich sichtbar).
+ *      show() prueft zusaetzlich serverseitig per canSee(), damit auch der
+ *      Direktlink (/dashboard?openPost={id}) nicht umgangen werden kann.
  * v4.22 (2026-07-24): + CTA-ABLAUF. resolveCta() liefert jetzt zusaetzlich
  *      `expires_at` (aus metadata.countdown_cta_expires) und das serverseitig
  *      berechnete Flag `expired`. Hintergrund: Kampagnen-Posts
@@ -99,6 +109,7 @@ use Glulando\Services\CreditService;
 use Glulando\Services\PremiumContentGuard;
 use Glulando\Services\PostBroadcastService;
 use Glulando\Services\CommunityDisplayNameHelper;
+use Glulando\Services\PostVisibility;
 
 class PostController
 {
@@ -284,6 +295,13 @@ class PostController
         //   Beitraege. Post bleibt zusaetzlich im Space sichtbar (kein Move).
         $where = "p.webapp_id = ? AND (p.space_id IS NULL OR p.space_id IN (SELECT id FROM community_spaces WHERE webapp_id = ? AND space_type = 'event' AND status = 'active') OR JSON_EXTRACT(p.metadata, '$.show_in_feed') = true) AND p.chat_room_id IS NULL AND p.archived_at IS NULL";
         $binds = [$webapp->id, $webapp->id];
+
+        // v4.23: Userbezogene Funnel-Posts nur beim jeweiligen Teilnehmer.
+        // Reihenfolge ist wichtig — Bind direkt nach den webapp_id-Binds und
+        // VOR dem optionalen Such-Bind, passend zur Platzhalter-Position.
+        $where .= " AND " . PostVisibility::sql('p');
+        $binds = array_merge($binds, PostVisibility::bind((int)$user->sub));
+
         if ($search !== '') { $where .= ' AND p.content LIKE ?'; $binds[] = '%' . $search . '%'; }
 
         $total = $this->db->queryOne("SELECT COUNT(*) as cnt FROM posts p WHERE {$where}", $binds);
@@ -368,12 +386,16 @@ class PostController
         return $urls;
     }
 
+    /** v4.23: + Sichtbarkeits-Guard (visible_user_id) beim Bookmark-Toggle. */
     public function toggleBookmark(array $params): void
-    { $user = $this->getAuthUser(); $webapp = $this->getWebApp($user); $postId = (int) ($params['id'] ?? 0); $post = $this->db->queryOne("SELECT id, webapp_id FROM posts WHERE id = ?", [$postId]); if (!$post) Response::error('Post nicht gefunden.', 404); if ((int)$post->webapp_id !== (int)$webapp->id) { $mem = $this->db->queryOne("SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ?", [$user->sub, $post->webapp_id]); if (!$mem) Response::error('Kein Zugang.', 403); } $existing = $this->db->queryOne("SELECT id FROM post_bookmarks WHERE post_id = ? AND user_id = ?", [$postId, $user->sub]); if ($existing) { $this->db->execute("DELETE FROM post_bookmarks WHERE post_id = ? AND user_id = ?", [$postId, $user->sub]); Response::success(['bookmarked' => false]); } else { $this->db->insert("INSERT INTO post_bookmarks (post_id, user_id) VALUES (?, ?)", [$postId, $user->sub]); Response::success(['bookmarked' => true]); } }
+    { $user = $this->getAuthUser(); $webapp = $this->getWebApp($user); $postId = (int) ($params['id'] ?? 0); $post = $this->db->queryOne("SELECT id, webapp_id, visible_user_id FROM posts WHERE id = ?", [$postId]); if (!$post) Response::error('Post nicht gefunden.', 404); if (!PostVisibility::canSee($post, (int)$user->sub)) Response::error('Post nicht gefunden.', 404); if ((int)$post->webapp_id !== (int)$webapp->id) { $mem = $this->db->queryOne("SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ?", [$user->sub, $post->webapp_id]); if (!$mem) Response::error('Kein Zugang.', 403); } $existing = $this->db->queryOne("SELECT id FROM post_bookmarks WHERE post_id = ? AND user_id = ?", [$postId, $user->sub]); if ($existing) { $this->db->execute("DELETE FROM post_bookmarks WHERE post_id = ? AND user_id = ?", [$postId, $user->sub]); Response::success(['bookmarked' => false]); } else { $this->db->insert("INSERT INTO post_bookmarks (post_id, user_id) VALUES (?, ?)", [$postId, $user->sub]); Response::success(['bookmarked' => true]); } }
 
+    /** v4.23: + Sichtbarkeitsfilter (ein Post kann nachtraeglich userbezogen werden). */
     public function bookmarks(): void
-    { $user = $this->getAuthUser(); $webapp = $this->getWebApp($user); $page = max(1, (int) ($_GET['page'] ?? 1)); $limit = 20; $offset = ($page - 1) * $limit; $isFounder = $this->isFounder((int)$user->sub, $webapp); $total = $this->db->queryOne("SELECT COUNT(*) as cnt FROM post_bookmarks pb JOIN posts p ON p.id = pb.post_id WHERE pb.user_id = ? AND p.webapp_id = ? AND p.archived_at IS NULL", [$user->sub, $webapp->id]);
-    $posts = $this->db->query("SELECT p.id, p.user_id, p.content, p.media_url, p.media_type, p.image_url, p.likes_count, p.comments_count, p.is_pinned, p.is_ai_generated, p.created_at, p.linked_type, p.linked_id, p.fake_member_id, p.metadata, COALESCE(p.display_name_override, u.name) as author_name, COALESCE(p.avatar_url_override, u.avatar_url) as author_avatar, CASE WHEN p.fake_member_id IS NOT NULL THEN 'member' ELSE u.role END as author_role FROM post_bookmarks pb JOIN posts p ON p.id = pb.post_id JOIN users u ON u.id = p.user_id WHERE pb.user_id = ? AND p.webapp_id = ? AND p.archived_at IS NULL ORDER BY pb.created_at DESC LIMIT ? OFFSET ?", [$user->sub, $webapp->id, $limit, $offset]);
+    { $user = $this->getAuthUser(); $webapp = $this->getWebApp($user); $page = max(1, (int) ($_GET['page'] ?? 1)); $limit = 20; $offset = ($page - 1) * $limit; $isFounder = $this->isFounder((int)$user->sub, $webapp);
+    $visSql = PostVisibility::sql('p'); $visBind = PostVisibility::bind((int)$user->sub);
+    $total = $this->db->queryOne("SELECT COUNT(*) as cnt FROM post_bookmarks pb JOIN posts p ON p.id = pb.post_id WHERE pb.user_id = ? AND p.webapp_id = ? AND p.archived_at IS NULL AND {$visSql}", array_merge([$user->sub, $webapp->id], $visBind));
+    $posts = $this->db->query("SELECT p.id, p.user_id, p.content, p.media_url, p.media_type, p.image_url, p.likes_count, p.comments_count, p.is_pinned, p.is_ai_generated, p.created_at, p.linked_type, p.linked_id, p.fake_member_id, p.metadata, COALESCE(p.display_name_override, u.name) as author_name, COALESCE(p.avatar_url_override, u.avatar_url) as author_avatar, CASE WHEN p.fake_member_id IS NOT NULL THEN 'member' ELSE u.role END as author_role FROM post_bookmarks pb JOIN posts p ON p.id = pb.post_id JOIN users u ON u.id = p.user_id WHERE pb.user_id = ? AND p.webapp_id = ? AND p.archived_at IS NULL AND {$visSql} ORDER BY pb.created_at DESC LIMIT ? OFFSET ?", array_merge([$user->sub, $webapp->id], $visBind, [$limit, $offset]));
     $salespageUrls = $this->resolveSalespageUrls($posts, $webapp->id);
     $rsvpData = $this->fetchRsvpData(array_column($posts, 'id'), (int)$user->sub);
     $items = array_map(function($p) use ($user, $isFounder, $salespageUrls, $rsvpData) {
@@ -474,8 +496,15 @@ class PostController
         Response::success($responseData, 'Post erstellt', 201);
     }
 
+    /**
+     * v4.23: + Sichtbarkeits-Guard. Der Direktlink (/dashboard?openPost={id})
+     * umgeht den Feed-Filter, deshalb muss show() eigenstaendig pruefen.
+     * Bewusst 404 statt 403 — ein 403 wuerde die Existenz des Posts
+     * bestaetigen und damit verraten, dass ein anderer Teilnehmer im Funnel
+     * ist. SELECT nutzt p.* -> visible_user_id ist enthalten.
+     */
     public function show(array $params): void
-    { $user = $this->getAuthUser(); $webapp = $this->getWebApp($user); $postId = (int) ($params['id'] ?? 0); $post = $this->db->queryOne("SELECT p.*, p.fake_member_id, COALESCE(p.display_name_override, u.name) as author_name, COALESCE(p.avatar_url_override, u.avatar_url) as author_avatar, CASE WHEN p.fake_member_id IS NOT NULL THEN 'member' ELSE u.role END as author_role FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = ?", [$postId]); if (!$post) Response::error('Post nicht gefunden.', 404); if ((int)$post->webapp_id !== (int)$webapp->id) { $mem = $this->db->queryOne("SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ?", [$user->sub, $post->webapp_id]); if (!$mem) Response::error('Kein Zugang.', 403); } $userRecord = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$user->sub]); $isAdmin = in_array($userRecord->role ?? '', ['admin', 'superadmin']); $myLike = $this->db->queryOne("SELECT reaction_type FROM likes WHERE post_id = ? AND user_id = ?", [$postId, $user->sub]); $counts = []; $rows = $this->db->query("SELECT reaction_type, COUNT(*) as cnt FROM likes WHERE post_id = ? GROUP BY reaction_type", [$postId]); foreach ($rows as $r) $counts[$r->reaction_type] = (int) $r->cnt; $comments = $this->db->query("SELECT c.id, c.user_id, c.parent_id, c.content, c.media_url, c.media_type, c.is_ai_reply, c.created_at, c.fake_member_id, COALESCE(c.display_name_override, u.name) as author_name, COALESCE(c.avatar_url_override, u.avatar_url) as author_avatar, CASE WHEN c.fake_member_id IS NOT NULL THEN 'member' ELSE u.role END as author_role FROM comments c JOIN users u ON u.id = c.user_id WHERE c.post_id = ? ORDER BY c.created_at ASC", [$postId]); $commentItems = array_map(function($c) use ($user, $isAdmin) { $isFake = !empty($c->fake_member_id); return ['id' => $c->id, 'parent_id' => $c->parent_id, 'content' => $c->content, 'media_url' => $c->media_url ?? null, 'media_type' => $c->media_type ?? 'none', 'is_ai_reply' => (int)($c->is_ai_reply ?? 0), 'is_mine' => !$isFake && (int)$c->user_id === (int)$user->sub, 'author' => ['id' => $isFake ? (900000 + (int)$c->fake_member_id) : $c->user_id, 'name' => $c->author_name, 'avatar' => $c->author_avatar, 'role' => $c->author_role], 'created_at' => $c->created_at]; }, $comments);
+    { $user = $this->getAuthUser(); $webapp = $this->getWebApp($user); $postId = (int) ($params['id'] ?? 0); $post = $this->db->queryOne("SELECT p.*, p.fake_member_id, COALESCE(p.display_name_override, u.name) as author_name, COALESCE(p.avatar_url_override, u.avatar_url) as author_avatar, CASE WHEN p.fake_member_id IS NOT NULL THEN 'member' ELSE u.role END as author_role FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = ?", [$postId]); if (!$post) Response::error('Post nicht gefunden.', 404); if (!PostVisibility::canSee($post, (int)$user->sub)) Response::error('Post nicht gefunden.', 404); if ((int)$post->webapp_id !== (int)$webapp->id) { $mem = $this->db->queryOne("SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ?", [$user->sub, $post->webapp_id]); if (!$mem) Response::error('Kein Zugang.', 403); } $userRecord = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$user->sub]); $isAdmin = in_array($userRecord->role ?? '', ['admin', 'superadmin']); $myLike = $this->db->queryOne("SELECT reaction_type FROM likes WHERE post_id = ? AND user_id = ?", [$postId, $user->sub]); $counts = []; $rows = $this->db->query("SELECT reaction_type, COUNT(*) as cnt FROM likes WHERE post_id = ? GROUP BY reaction_type", [$postId]); foreach ($rows as $r) $counts[$r->reaction_type] = (int) $r->cnt; $comments = $this->db->query("SELECT c.id, c.user_id, c.parent_id, c.content, c.media_url, c.media_type, c.is_ai_reply, c.created_at, c.fake_member_id, COALESCE(c.display_name_override, u.name) as author_name, COALESCE(c.avatar_url_override, u.avatar_url) as author_avatar, CASE WHEN c.fake_member_id IS NOT NULL THEN 'member' ELSE u.role END as author_role FROM comments c JOIN users u ON u.id = c.user_id WHERE c.post_id = ? ORDER BY c.created_at ASC", [$postId]); $commentItems = array_map(function($c) use ($user, $isAdmin) { $isFake = !empty($c->fake_member_id); return ['id' => $c->id, 'parent_id' => $c->parent_id, 'content' => $c->content, 'media_url' => $c->media_url ?? null, 'media_type' => $c->media_type ?? 'none', 'is_ai_reply' => (int)($c->is_ai_reply ?? 0), 'is_mine' => !$isFake && (int)$c->user_id === (int)$user->sub, 'author' => ['id' => $isFake ? (900000 + (int)$c->fake_member_id) : $c->user_id, 'name' => $c->author_name, 'avatar' => $c->author_avatar, 'role' => $c->author_role], 'created_at' => $c->created_at]; }, $comments);
     $postData = $this->formatPost($post, $user->sub, $myLike->reaction_type ?? null, $counts, $isAdmin);
     $wa = $this->db->queryOne("SELECT id, tenant_id, founder_cutoff_date FROM webapps WHERE id = ?", [$post->webapp_id]);
     $isFounder = $wa ? $this->isFounder((int)$user->sub, $wa) : false;
