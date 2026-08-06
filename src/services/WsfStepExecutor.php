@@ -1,6 +1,16 @@
 <?php
 /**
- * glulando.de — WsfStepExecutor v1.0 (06.08.2026)
+ * glulando.de — WsfStepExecutor v1.1 (06.08.2026)
+ *
+ * v1.1: + Kurs-gesteuertes Angebot. Die Sequenz zeigt jetzt auf einen KURS
+ *       (wsf_sequences.course_id), nicht mehr auf eine hart eingetragene URL.
+ *       Der Checkout-Link wird zur Laufzeit aus courses.digistore_product_id
+ *       gebaut. Vorher lag dieselbe Information an drei Stellen (cta_url im
+ *       Pitch-Schritt, nochmal im Last-Call, Produkt-ID separat fuer den
+ *       Kauf-Stopp) — drei Stellen, die auseinanderlaufen koennen. Jetzt
+ *       waehlt der Admin den Kurs EINMAL, alles andere zieht nach.
+ *       Eine explizit gesetzte payload.cta_url gewinnt weiterhin (z.B. wenn
+ *       der T0-Post in den Webinarraum statt zum Checkout fuehren soll).
  *
  * Fuehrt EINEN faelligen Schritt eines Workshop-Funnels aus. Fuenf Kanaele:
  *
@@ -19,7 +29,6 @@
  * unterschiedlich geparst — resolveScarcity() nutzt strtotime() ohne
  * Zonen-Annahme (Server = Europe/Berlin), resolveCta() parst explizit als
  * UTC. Ein nacktes 'Y-m-d H:i:s' waere je nach Pfad um 1-2 Stunden versetzt.
- * ISO mit Offset ist in BEIDEN Pfaden eindeutig.
  *
  * EU AI ACT Art. 50: jeder KI-erzeugte Post/Kommentar bekommt
  * is_ai_generated / is_ai_reply = 1 plus fake_member_id bzw.
@@ -27,7 +36,7 @@
  *
  * UWG: KI-Experten duerfen erklaeren und einordnen, aber sich NIE als
  * zufriedene Kaeufer ausgeben (Anhang Nr. 23b/23c). Der Text kommt aus der
- * vom Admin gepflegten payload — die Pruefung liegt bewusst dort, nicht hier.
+ * vom Admin gepflegten payload — die Pruefung liegt bewusst dort.
  */
 
 namespace Glulando\Services;
@@ -37,6 +46,7 @@ use Glulando\Core\Database;
 class WsfStepExecutor
 {
     private Database $db;
+    private array $offerCache = [];
     private const CTA_STYLES = ['classic','sunset','purple','gold','dark','outline','fire','neon'];
 
     public function __construct() { $this->db = Database::getInstance(); }
@@ -77,7 +87,7 @@ class WsfStepExecutor
         if (!$adminId) return ['ok' => false, 'post_id' => null, 'error' => 'Kein Admin-User'];
 
         $meta = $this->buildMeta($run, $payload);
-        $meta['type'] = 'wsf';                      // grenzt gegen 'autopost' ab
+        $meta['type'] = 'wsf';
         $meta['wsf_run'] = (int)$run->id;
 
         $isAi   = !empty($payload['ai']) ? 1 : 0;
@@ -104,10 +114,6 @@ class WsfStepExecutor
 
     // ────────────────────────────────────────── post_update
 
-    /**
-     * Patcht den Anker-Post. Bestehende metadata-Keys bleiben erhalten, damit
-     * ein Update nicht versehentlich Video- oder Typ-Informationen loescht.
-     */
     private function doPostUpdate(object $run, object $step, array $payload): array
     {
         $anchorId = (new WsfRunService())->anchorPostId((int)$run->id, $step->anchor_key ?? null);
@@ -121,7 +127,6 @@ class WsfStepExecutor
         $meta = $row->metadata ? (json_decode($row->metadata, true) ?: []) : [];
         if (!is_array($meta)) $meta = [];
 
-        // Angebot beenden: CTA + Verknappung entfernen, Hinweistext setzen.
         if (!empty($payload['clear_offer'])) {
             unset($meta['cta'], $meta['scarcity'], $meta['countdown_target'],
                   $meta['countdown_url'], $meta['countdown_cta_expires'], $meta['countdown_label']);
@@ -186,19 +191,16 @@ class WsfStepExecutor
         $body  = trim((string)($payload['body'] ?? ''));
         if ($title === '') return ['ok' => false, 'post_id' => null, 'error' => 'Push ohne Titel'];
 
-        $url = (string)($payload['url'] ?? '/dashboard');
-        $icon = $this->pushIcon((int)$run->webapp_id);
-
         $res = (new PushService())->sendToUser((int)$run->user_id, (int)$run->webapp_id, [
             'title' => $title,
             'body'  => $body,
-            'icon'  => $icon,
+            'icon'  => $this->pushIcon((int)$run->webapp_id),
             'tag'   => 'wsf-' . (int)$run->id,
-            'data'  => ['url' => $url],
+            'data'  => ['url' => (string)($payload['url'] ?? '/dashboard')],
         ], 'auto_posts');
 
         // 0 Empfaenger ist kein Fehler (Push nicht erlaubt / kein Endgeraet).
-        return ['ok' => true, 'post_id' => null, 'error' => ($res['sent'] ?? 0) > 0 ? null : null];
+        return ['ok' => true, 'post_id' => null, 'error' => null];
     }
 
     // ───────────────────────────────────────────────── email
@@ -208,7 +210,6 @@ class WsfStepExecutor
      * transaktional — der Teilnehmer hat den Termin gebucht und muss ihn auch
      * dann erhalten, wenn er den Newsletter abbestellt hat. Alles NACH dem
      * Workshop ist Werbung und respektiert die Abmeldung (UWG).
-     * Pro Schritt ueberschreibbar via payload.marketing.
      */
     private function doEmail(object $run, object $step, array $payload): array
     {
@@ -225,25 +226,60 @@ class WsfStepExecutor
 
         $name = (string)($u->nm ?: 'Du');
         $ok = (new MailService())->send(
-            (string)$u->email,
-            $name,
+            (string)$u->email, $name,
             str_replace('{{name}}', $name, $subject),
             str_replace('{{name}}', $name, $html),
-            '',
-            $marketing
+            '', $marketing
         );
         return ['ok' => $ok, 'post_id' => null, 'error' => $ok ? null : 'Mailversand fehlgeschlagen'];
     }
 
     // ───────────────────────────────────────────────── Meta
 
-    /** Baut cta / scarcity / countdown aus der payload. Alle Zeiten ISO+Offset. */
+    /**
+     * v1.1: Angebot der Sequenz. Zuerst der am Kurs hinterlegte
+     * DS24-Checkout, dann Kurstitel als Button-Fallback.
+     *
+     * @return array{url:string,title:string}|null
+     */
+    private function sequenceOffer(int $sequenceId): ?array
+    {
+        if ($sequenceId <= 0) return null;
+        if (array_key_exists($sequenceId, $this->offerCache)) return $this->offerCache[$sequenceId];
+
+        $row = $this->db->queryOne(
+            "SELECT c.title, c.digistore_product_id
+             FROM wsf_sequences s
+             JOIN courses c ON c.id = s.course_id
+             WHERE s.id = ? LIMIT 1",
+            [$sequenceId]
+        );
+        $pid = trim((string)($row->digistore_product_id ?? ''));
+        if ($pid === '' || !preg_match('/^[0-9]{3,12}$/', $pid)) {
+            // Kurs ohne DS24-Produkt ist nicht kaufbar -> kein Angebot bauen,
+            // sonst zeigt der Post einen Button ins Leere.
+            return $this->offerCache[$sequenceId] = null;
+        }
+        return $this->offerCache[$sequenceId] = [
+            'url'   => 'https://www.digistore24.com/product/' . $pid,
+            'title' => (string)($row->title ?? ''),
+        ];
+    }
+
+    /** Baut cta / scarcity / countdown. Alle Zeiten ISO+Offset. */
     private function buildMeta(object $run, array $payload): array
     {
         $meta = [];
         $baseTs = strtotime(((string)$run->start_at) . ' UTC') ?: time();
 
+        // Explizite URL gewinnt (z.B. T0-Post -> Webinarraum). Sonst der
+        // Checkout des an der Sequenz hinterlegten Kurses.
         $url = trim((string)($payload['cta_url'] ?? ''));
+        if ($url === '' && !empty($payload['use_offer'])) {
+            $offer = $this->sequenceOffer((int)($run->sequence_id ?? 0));
+            if ($offer) $url = $offer['url'];
+        }
+
         if ($url !== '' && filter_var($url, FILTER_VALIDATE_URL) && preg_match('#^https?://#i', $url)) {
             $cta = ['primary' => [
                 'url'  => mb_substr($url, 0, 500),
