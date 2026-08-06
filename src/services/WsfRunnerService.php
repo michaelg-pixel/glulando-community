@@ -1,22 +1,30 @@
 <?php
 /**
- * glulando.de — WsfRunnerService v1.0 (06.08.2026)
+ * glulando.de — WsfRunnerService v1.1 (06.08.2026)
+ *
+ * v1.1: + cancelPurchasedRuns() — Kauf-Stopp. Laeuft bei JEDEM Durchgang,
+ *       unabhaengig davon ob gerade ein Schritt faellig ist. Sonst haette ein
+ *       Kaeufer seinen 48h-Countdown noch stundenlang vor sich, bis zufaellig
+ *       der naechste Schritt ansteht.
+ *
+ *       Bewusst hier und NICHT im DS24-IPN-Controller: MemberDigistoreController
+ *       ist rund 800 dichte Zeilen und verarbeitet saemtliche Zahlungen der
+ *       Plattform. Ein Eingriff dort haette ein Risiko fuer alle Kaufwege
+ *       bedeutet, um ein Problem eines einzelnen Funnels zu loesen. Der Preis
+ *       dieser Entscheidung ist bis zu 1 Minute Verzoegerung (Cron-Takt) —
+ *       vertretbar, weil der Kaeufer in dieser Minute ohnehin auf der
+ *       DS24-Dankeseite ist.
  *
  * Verarbeitet faellige Schritte des Workshop-Funnels. Bewusst als Service und
  * nicht im Controller, damit CLI-Cron (src/cron/wsf-runner.php, Modus
  * minutely) und der HTTP-Fallback (WsfRunnerController::cron) EXAKT dieselbe
- * Implementierung nutzen — zwei Kopien wuerden frueher oder spaeter
- * auseinanderlaufen.
+ * Implementierung nutzen.
  *
  * ZEITBASIS: MySQL laeuft auf UTC, due_at ist UTC. Verglichen wird deshalb mit
- * UTC_TIMESTAMP() und NICHT mit PHP-date() — der Server laeuft auf
- * Europe/Berlin, ein date()-Vergleich waere je nach Jahreszeit 1-2 Stunden
- * daneben.
+ * UTC_TIMESTAMP() und NICHT mit PHP-date().
  *
  * NEBENLAEUFIGKEIT: Jeder Schritt wird per bedingtem UPDATE auf 'processing'
- * reserviert. Nur wer dabei affectedRows = 1 sieht, fuehrt aus. Damit kann ein
- * ueberlappender Lauf denselben Schritt nicht doppelt feuern (sonst: doppelter
- * Post, doppelte Mail). Gleiches Muster wie publishScheduledPosts (run.php).
+ * reserviert. Nur wer dabei affectedRows = 1 sieht, fuehrt aus.
  */
 
 namespace Glulando\Services;
@@ -34,22 +42,28 @@ class WsfRunnerService
     /**
      * Schritte, die laenger als X Stunden ueberfaellig sind, werden
      * uebersprungen statt nachgeholt. Sonst wuerde nach einem Cron-Ausfall die
-     * komplette Sequenz auf einen Schlag feuern — der Teilnehmer bekaeme
-     * Reminder, Pitch und Last-Call in derselben Minute.
+     * komplette Sequenz auf einen Schlag feuern.
      */
     private const STALE_HOURS = 12;
+
+    /** Fenster fuer die Kauf-Pruefung — aeltere Laeufe sind ohnehin durch. */
+    private const PURCHASE_LOOKBACK_DAYS = 30;
 
     private Database $db;
 
     public function __construct() { $this->db = Database::getInstance(); }
 
     /**
-     * @return array{due:int,sent:int,skipped:int,failed:int,stale:int}
+     * @return array{due:int,sent:int,skipped:int,failed:int,stale:int,purchased:int}
      */
     public function processDue(int $limit = self::BATCH): array
     {
         $limit = max(1, min(1000, $limit));
-        $stats = ['due' => 0, 'sent' => 0, 'skipped' => 0, 'failed' => 0, 'stale' => 0];
+        $stats = ['due' => 0, 'sent' => 0, 'skipped' => 0, 'failed' => 0, 'stale' => 0, 'purchased' => 0];
+
+        // ZUERST die Kaeufer aussortieren — danach sind ihre Schritte nicht
+        // mehr 'pending' und koennen unten gar nicht erst faellig werden.
+        $stats['purchased'] = $this->cancelPurchasedRuns();
 
         $rows = $this->db->query(
             "SELECT rs.id AS rs_id, rs.run_id, rs.step_id, rs.attempts, rs.due_at,
@@ -109,7 +123,6 @@ class WsfRunnerService
                 $this->finish($rsId, 'sent', $res['post_id'] ?? null, null);
                 $stats['sent']++;
             } else {
-                // attempts wurde bereits im claim() hochgezaehlt.
                 $final = ((int)$row->attempts + 1) >= self::MAX_ATTEMPTS;
                 $this->finish($rsId, $final ? 'failed' : 'pending', null, $res['error'] ?? 'unbekannt');
                 if ($final) $stats['failed']++;
@@ -122,6 +135,58 @@ class WsfRunnerService
             $runSvc->closeIfDone((int)$runId);
         }
         return $stats;
+    }
+
+    /**
+     * v1.1: Kauf-Stopp. Beendet aktive Laeufe, deren Teilnehmer seit dem
+     * Workshop-Termin ueber Digistore24 gekauft hat.
+     *
+     * Produkt-Zuordnung: Ist an der Sequenz eine digistore_product_id
+     * hinterlegt, zaehlt NUR der Kauf genau dieses Produkts. Ist das Feld leer,
+     * zaehlt jeder DS24-Kurskauf in dieser Community — die grosszuegigere
+     * Variante, aber im Zweifel ist "Funnel zu frueh gestoppt" deutlich
+     * harmloser als "Last-Call an einen Kunden".
+     *
+     * @return int Anzahl beendeter Laeufe
+     */
+    private function cancelPurchasedRuns(): int
+    {
+        try {
+            $rows = $this->db->query(
+                "SELECT r.id
+                 FROM wsf_runs r
+                 JOIN wsf_sequences s ON s.id = r.sequence_id
+                 WHERE r.status = 'active'
+                   AND r.start_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL " . self::PURCHASE_LOOKBACK_DAYS . " DAY)
+                   AND EXISTS (
+                         SELECT 1
+                         FROM course_enrollments ce
+                         JOIN courses c ON c.id = ce.course_id
+                         WHERE ce.user_id = r.user_id
+                           AND ce.webapp_id = r.webapp_id
+                           AND ce.source = 'digistore24'
+                           AND ce.created_at >= r.start_at
+                           AND (s.digistore_product_id IS NULL
+                                OR s.digistore_product_id = ''
+                                OR c.digistore_product_id = s.digistore_product_id)
+                   )
+                 LIMIT 200"
+            );
+        } catch (\Throwable $e) {
+            error_log('[WsfRunner] cancelPurchasedRuns Query: ' . $e->getMessage());
+            return 0;
+        }
+        if (empty($rows)) return 0;
+
+        $svc = new WsfRunService();
+        $n = 0;
+        foreach ($rows as $r) {
+            if ($svc->cancelForPurchase((int)$r->id)) {
+                $n++;
+                error_log('[WsfRunner] Kauf-Stopp: Lauf ' . (int)$r->id . ' beendet');
+            }
+        }
+        return $n;
     }
 
     /**
