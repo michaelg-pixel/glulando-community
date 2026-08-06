@@ -1,6 +1,15 @@
 <?php
 /**
- * glulando.de - PostAnalyticsController v1.1
+ * glulando.de - PostAnalyticsController v1.2
+ * v1.2 (06.08.2026): + Ausschluss userbezogener Posts (posts.visible_user_id).
+ *      Workshop-Funnel-Posts existieren pro Teilnehmer einzeln (500 Leads x 4
+ *      Steps = 2000 Zeilen). In der Analyse haetten sie die Statistik verzerrt
+ *      und die Top-Liste geflutet — sie sind Funnel-Mechanik, kein
+ *      Community-Content. Zusaetzlich verhindert der Filter in repeat(), dass
+ *      ein personalisierter Pitch-Post versehentlich als oeffentlicher
+ *      scheduled_post geklont wird. Hier reicht sqlPublicOnly() (kein Bind),
+ *      weil userbezogene Posts in der Analyse grundsaetzlich nichts zu suchen
+ *      haben — auch nicht die eigenen.
  * v1.1: FIX SQL - fake_community_members.display_name (nicht .name)
  * v1.0: Analyse + KI-Wiederholung
  *
@@ -14,6 +23,7 @@ namespace Glulando\Controllers;
 use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\AiService;
+use Glulando\Services\PostVisibility;
 
 class PostAnalyticsController
 {
@@ -32,7 +42,7 @@ class PostAnalyticsController
         $type   = ($_GET['type']   ?? 'auto') === 'all' ? 'all' : 'auto';
 
         $days = $period === '7d' ? 7 : 30;
-        $where = "p.webapp_id = ? AND p.created_at > DATE_SUB(NOW(), INTERVAL {$days} DAY) AND p.moderation_status = 'approved'";
+        $where = "p.webapp_id = ? AND p.created_at > DATE_SUB(NOW(), INTERVAL {$days} DAY) AND p.moderation_status = 'approved' AND " . PostVisibility::sqlPublicOnly('p');
         $params = [$webapp->id];
         if ($type === 'auto') {
             $where .= " AND (p.is_ai_generated = 1 OR p.fake_member_id IS NOT NULL)";
@@ -59,7 +69,8 @@ class PostAnalyticsController
             "SELECT COUNT(*) AS total, AVG(comments_count) AS avg_comments, AVG(likes_count) AS avg_likes,
                     SUM(CASE WHEN is_ai_generated = 1 OR fake_member_id IS NOT NULL THEN 1 ELSE 0 END) AS auto_count
                FROM posts p
-              WHERE p.webapp_id = ? AND p.created_at > DATE_SUB(NOW(), INTERVAL {$days} DAY) AND p.moderation_status = 'approved'",
+              WHERE p.webapp_id = ? AND p.created_at > DATE_SUB(NOW(), INTERVAL {$days} DAY) AND p.moderation_status = 'approved'
+                AND " . PostVisibility::sqlPublicOnly('p'),
             [$webapp->id]
         );
 
@@ -67,6 +78,7 @@ class PostAnalyticsController
         $bestHours = $this->db->query(
             "SELECT HOUR(created_at) AS h, AVG(comments_count * 2 + likes_count) AS engagement
                FROM posts WHERE webapp_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL {$days} DAY)
+               AND " . PostVisibility::sqlPublicOnly('posts') . "
                GROUP BY h HAVING COUNT(*) >= 1 ORDER BY engagement DESC LIMIT 3",
             [$webapp->id]
         );
@@ -113,6 +125,9 @@ class PostAnalyticsController
     /**
      * Wiederholt einen Post: KI generiert Variation, neuer scheduled_posts-Eintrag.
      * Body: { scheduled_at?: 'Y-m-d H:i:s', use_ai?: bool (default true) }
+     *
+     * v1.2: userbezogene Posts sind hier ausgeschlossen — ein personalisierter
+     * Funnel-/Pitch-Post darf nicht als oeffentlicher Post geplant werden.
      */
     public function repeat(array $params): void
     {
@@ -121,7 +136,8 @@ class PostAnalyticsController
         $id     = (int)($params['id'] ?? 0);
 
         $post = $this->db->queryOne(
-            "SELECT id, content, media_url, media_type, image_url FROM posts WHERE id = ? AND webapp_id = ?",
+            "SELECT id, content, media_url, media_type, image_url FROM posts
+              WHERE id = ? AND webapp_id = ? AND " . PostVisibility::sqlPublicOnly('posts'),
             [$id, $webapp->id]
         );
         if (!$post) Response::error('Post nicht gefunden.', 404);
