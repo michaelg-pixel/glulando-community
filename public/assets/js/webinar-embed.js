@@ -1,6 +1,13 @@
 /**
- * glulando.de — Webinar-Embed v1.0
+ * glulando.de — Webinar-Embed v1.1
  * Einbettbares Anmeldeformular fuer eigene Landeseiten.
+ *
+ * v1.1 (06.08.2026): TRANSPARENZ (DSGVO Art. 13). Die Anmeldung legt seit
+ *   WebinarEmbedController v1.3 automatisch einen Community-Zugang an
+ *   (WsfLeadOnboardService) — das stand bisher nirgends im Formular. Ein
+ *   Konto, das jemand nicht bewusst angelegt hat, ist weder zulaessig noch
+ *   fair. Die Datenschutz-Checkbox benennt das jetzt ausdruecklich, und der
+ *   Fusszeilen-Hinweis nennt Passwortfreiheit + Abmeldemoeglichkeit.
  *
  * Einbinden:
  *   <div id="gl-webinar" data-webinar="slug" data-variant="A" data-mode="both"></div>
@@ -62,7 +69,11 @@
     if (showEmail) {
       html += '<input class="gl-we-inp" id="gl-we-name" type="text" placeholder="Dein Name" autocomplete="name">';
       html += '<input class="gl-we-inp" id="gl-we-email" type="email" placeholder="Deine E-Mail-Adresse" autocomplete="email">';
-      html += '<label class="gl-we-check"><input type="checkbox" id="gl-we-ds"> <span>Ich stimme der <a href="/legal/datenschutz" target="_blank" rel="noopener">Datenschutzerklärung</a> zu. *</span></label>';
+      // v1.1: Der Community-Zugang wird hier ausdruecklich benannt — er
+      // entsteht mit der Anmeldung und darf keine Ueberraschung sein.
+      html += '<label class="gl-we-check"><input type="checkbox" id="gl-we-ds"> <span>Ich stimme der '
+            + '<a href="/legal/datenschutz" target="_blank" rel="noopener">Datenschutzerklärung</a> zu. '
+            + 'Mit der Anmeldung wird mein kostenloser Community-Zugang erstellt, über den der Workshop stattfindet. *</span></label>';
       html += '<label class="gl-we-check"><input type="checkbox" id="gl-we-nl"> <span>' + esc(d.newsletter_label || 'Ja, ich möchte zusätzlich den Newsletter erhalten.') + '</span></label>';
       html += '<button class="gl-we-btn" id="gl-we-submit">Jetzt kostenlos anmelden →</button>';
       html += '<div class="gl-we-msg" id="gl-we-msg"></div>';
@@ -76,7 +87,7 @@
       html += '<button class="gl-we-wa" id="gl-we-wa">📱 Per WhatsApp anmelden</button>';
     }
 
-    html += '<div class="gl-we-foot">🔒 100% kostenlos · Jederzeit abmeldbar</div>';
+    html += '<div class="gl-we-foot">🔒 Kostenlos · Kein Passwort nötig · Jederzeit abmeldbar</div>';
     html += '</div>';
     mount.innerHTML = html;
 
