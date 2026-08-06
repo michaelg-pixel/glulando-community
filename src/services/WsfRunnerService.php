@@ -1,30 +1,29 @@
 <?php
 /**
- * glulando.de — WsfRunnerService v1.2 (06.08.2026)
+ * glulando.de — WsfRunnerService v1.3 (06.08.2026)
  *
- * v1.2: Kauf-Stopp erkennt den Kauf jetzt primaer ueber
- *       wsf_sequences.course_id (der Kurs, den der Admin als Angebot
- *       ausgewaehlt hat). Damit stammen Checkout-Link und Kauf-Erkennung aus
- *       DERSELBEN Quelle und koennen nicht mehr auseinanderlaufen.
- *       digistore_product_id bleibt als Fallback fuer Sequenzen ohne Kurs.
- * v1.1: + cancelPurchasedRuns() — Kauf-Stopp. Laeuft bei JEDEM Durchgang,
- *       unabhaengig davon ob gerade ein Schritt faellig ist. Sonst haette ein
- *       Kaeufer seinen 48h-Countdown noch stundenlang vor sich, bis zufaellig
- *       der naechste Schritt ansteht.
+ * v1.3: + cancelInactiveRuns() — Laeufe enden, wenn der Teilnehmer die
+ *       Community verlassen hat oder sein Account nicht mehr aktiv ist.
+ *       Vorher lief die Sequenz stur weiter und legte Posts fuer jemanden an,
+ *       der gar nicht mehr da ist. Zusammen mit {{stop_url}} (Executor v1.2)
+ *       gibt es damit einen echten Ausstieg — vorher konnte man Push
+ *       abschalten und den Newsletter abbestellen, die Feed-Posts liefen
+ *       trotzdem weiter.
+ *       Ausserdem: registration_id wandert in den $run, damit der Executor den
+ *       Ausstiegs-Link bauen kann.
+ * v1.2: Kauf-Stopp erkennt den Kauf primaer ueber wsf_sequences.course_id —
+ *       Checkout-Link und Kauf-Erkennung stammen damit aus DERSELBEN Quelle.
+ * v1.1: + cancelPurchasedRuns(). Laeuft bei JEDEM Durchgang, unabhaengig
+ *       davon ob gerade ein Schritt faellig ist. Bewusst hier und NICHT im
+ *       DS24-IPN-Controller: MemberDigistoreController sind ~800 dichte Zeilen
+ *       fuer saemtliche Zahlungen der Plattform. Preis: bis zu 1 Minute
+ *       Verzoegerung — in der der Kaeufer ohnehin auf der DS24-Dankeseite ist.
  *
- *       Bewusst hier und NICHT im DS24-IPN-Controller: MemberDigistoreController
- *       ist rund 800 dichte Zeilen und verarbeitet saemtliche Zahlungen der
- *       Plattform. Ein Eingriff dort haette ein Risiko fuer alle Kaufwege
- *       bedeutet, um ein Problem eines einzelnen Funnels zu loesen. Der Preis
- *       dieser Entscheidung ist bis zu 1 Minute Verzoegerung (Cron-Takt) —
- *       vertretbar, weil der Kaeufer in dieser Minute ohnehin auf der
- *       DS24-Dankeseite ist.
+ * ZEITBASIS: MySQL laeuft auf UTC, due_at ist UTC -> UTC_TIMESTAMP(),
+ * niemals PHP-date().
  *
- * ZEITBASIS: MySQL laeuft auf UTC, due_at ist UTC. Verglichen wird deshalb mit
- * UTC_TIMESTAMP() und NICHT mit PHP-date().
- *
- * NEBENLAEUFIGKEIT: Jeder Schritt wird per bedingtem UPDATE auf 'processing'
- * reserviert. Nur wer dabei affectedRows = 1 sieht, fuehrt aus.
+ * NEBENLAEUFIGKEIT: bedingter Claim auf 'processing'; nur affectedRows = 1
+ * fuehrt aus.
  */
 
 namespace Glulando\Services;
@@ -33,16 +32,9 @@ use Glulando\Core\Database;
 
 class WsfRunnerService
 {
-    /** Obergrenze pro Lauf — schuetzt vor Timeout bei Rueckstau. */
     public const BATCH = 200;
-
-    /** Danach gilt ein Schritt als endgueltig fehlgeschlagen. */
     private const MAX_ATTEMPTS = 3;
-
-    /** Ueberfaellige Schritte werden uebersprungen, nicht nachgeholt. */
     private const STALE_HOURS = 12;
-
-    /** Fenster fuer die Kauf-Pruefung — aeltere Laeufe sind ohnehin durch. */
     private const PURCHASE_LOOKBACK_DAYS = 30;
 
     private Database $db;
@@ -50,20 +42,23 @@ class WsfRunnerService
     public function __construct() { $this->db = Database::getInstance(); }
 
     /**
-     * @return array{due:int,sent:int,skipped:int,failed:int,stale:int,purchased:int}
+     * @return array{due:int,sent:int,skipped:int,failed:int,stale:int,purchased:int,inactive:int}
      */
     public function processDue(int $limit = self::BATCH): array
     {
         $limit = max(1, min(1000, $limit));
-        $stats = ['due' => 0, 'sent' => 0, 'skipped' => 0, 'failed' => 0, 'stale' => 0, 'purchased' => 0];
+        $stats = ['due' => 0, 'sent' => 0, 'skipped' => 0, 'failed' => 0,
+                  'stale' => 0, 'purchased' => 0, 'inactive' => 0];
 
-        // ZUERST die Kaeufer aussortieren — danach sind ihre Schritte nicht
-        // mehr 'pending' und koennen unten gar nicht erst faellig werden.
+        // ZUERST aussortieren, wer keine Nachrichten mehr bekommen darf —
+        // danach sind deren Schritte nicht mehr 'pending'.
         $stats['purchased'] = $this->cancelPurchasedRuns();
+        $stats['inactive']  = $this->cancelInactiveRuns();
 
         $rows = $this->db->query(
             "SELECT rs.id AS rs_id, rs.run_id, rs.step_id, rs.attempts, rs.due_at,
-                    r.id AS r_id, r.webapp_id, r.user_id, r.start_at, r.watch_pct, r.sequence_id,
+                    r.id AS r_id, r.webapp_id, r.user_id, r.start_at, r.watch_pct,
+                    r.sequence_id, r.registration_id,
                     s.step_key, s.channel, s.anchor_key, s.offset_minutes,
                     s.min_watch_pct, s.max_watch_pct, s.payload
              FROM wsf_run_steps rs
@@ -107,6 +102,7 @@ class WsfRunnerService
                 'id' => (int)$row->r_id, 'webapp_id' => (int)$row->webapp_id,
                 'user_id' => (int)$row->user_id, 'start_at' => (string)$row->start_at,
                 'watch_pct' => $pct, 'sequence_id' => (int)$row->sequence_id,
+                'registration_id' => (int)($row->registration_id ?? 0),
             ];
             $step = (object)[
                 'step_key' => (string)$row->step_key, 'channel' => (string)$row->channel,
@@ -134,18 +130,13 @@ class WsfRunnerService
     }
 
     /**
-     * Kauf-Stopp. Beendet aktive Laeufe, deren Teilnehmer seit dem
-     * Workshop-Termin ueber Digistore24 gekauft hat.
-     *
-     * Erkennung, in dieser Reihenfolge:
-     *  1) wsf_sequences.course_id gesetzt -> nur der Kauf GENAU dieses Kurses
-     *     zaehlt. Das ist derselbe Kurs, aus dem der Checkout-Link gebaut wird.
+     * Kauf-Stopp. Erkennung in dieser Reihenfolge:
+     *  1) wsf_sequences.course_id -> nur der Kauf GENAU dieses Kurses zaehlt
+     *     (derselbe Kurs, aus dem der Checkout-Link gebaut wird).
      *  2) sonst digistore_product_id (Alt-Konfiguration ohne Kurs).
      *  3) sonst jeder DS24-Kurskauf in dieser Community. Grosszuegig, aber im
-     *     Zweifel ist "Funnel zu frueh gestoppt" deutlich harmloser als
-     *     "Last-Call an einen Kunden".
-     *
-     * @return int Anzahl beendeter Laeufe
+     *     Zweifel ist "Funnel zu frueh gestoppt" harmloser als "Last-Call an
+     *     einen Kunden".
      */
     private function cancelPurchasedRuns(): int
     {
@@ -175,7 +166,7 @@ class WsfRunnerService
                  LIMIT 200"
             );
         } catch (\Throwable $e) {
-            error_log('[WsfRunner] cancelPurchasedRuns Query: ' . $e->getMessage());
+            error_log('[WsfRunner] cancelPurchasedRuns: ' . $e->getMessage());
             return 0;
         }
         if (empty($rows)) return 0;
@@ -192,9 +183,49 @@ class WsfRunnerService
     }
 
     /**
-     * Bedingter Claim. Nur wenn der Schritt noch 'pending' ist, wird er auf
-     * 'processing' gesetzt — affectedRows entscheidet, wer ausfuehren darf.
+     * v1.3: Laeufe beenden, deren Teilnehmer nicht mehr erreichbar sein will
+     * oder kann:
+     *  - Account nicht mehr 'active' (geloescht, gesperrt, Refund-Suspend)
+     *  - Community-Mitgliedschaft entfernt (ausgetreten oder per Ausstiegs-Link)
+     *
+     * Ohne diese Pruefung wuerde die Sequenz weiter Posts fuer jemanden
+     * anlegen, der gar nicht mehr da ist — unsichtbarer Muell in der DB und
+     * im schlechteren Fall Pushes an einen Menschen, der gehen wollte.
      */
+    private function cancelInactiveRuns(): int
+    {
+        try {
+            $rows = $this->db->query(
+                "SELECT r.id
+                 FROM wsf_runs r
+                 JOIN users u ON u.id = r.user_id
+                 WHERE r.status = 'active'
+                   AND (
+                         u.status <> 'active'
+                      OR NOT EXISTS (
+                             SELECT 1 FROM user_community_memberships m
+                             WHERE m.user_id = r.user_id AND m.webapp_id = r.webapp_id
+                         )
+                   )
+                 LIMIT 200"
+            );
+        } catch (\Throwable $e) {
+            error_log('[WsfRunner] cancelInactiveRuns: ' . $e->getMessage());
+            return 0;
+        }
+        if (empty($rows)) return 0;
+
+        $svc = new WsfRunService();
+        $n = 0;
+        foreach ($rows as $r) {
+            if ($svc->cancel((int)$r->id)) {
+                $n++;
+                error_log('[WsfRunner] Lauf ' . (int)$r->id . ' beendet (inaktiv/ausgetreten)');
+            }
+        }
+        return $n;
+    }
+
     private function claim(int $rsId): bool
     {
         try {
