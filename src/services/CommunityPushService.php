@@ -1,6 +1,14 @@
 <?php
 /**
- * glulando.de — CommunityPushService v1.6 (Lite)
+ * glulando.de — CommunityPushService v1.7 (Lite)
+ * v1.7 (06.08.2026): + Ausschluss userbezogener Posts (posts.visible_user_id)
+ *       in processCoachPosts(), processReactions() und processSpacePosts().
+ *       KRITISCH: processCoachPosts() pusht JEDEN admin-authored Feed-Post an
+ *       bis zu 200 Member. Workshop-Funnel-Posts werden vom Admin-Account
+ *       angelegt und haetten damit eine Push-Welle an die gesamte Community
+ *       ausgeloest — inklusive Titel und Textauszug des personalisierten
+ *       Pitch-Posts. Der Workshop-Funnel verschickt seine Pushes selbst und
+ *       gezielt (WsfRunner), dieser generische Broadcast darf ihn nie sehen.
  * v1.6: FIX — Reaction-Push linkte auf /dashboard#post-{id}. Der Hash hat
  *       KEINEN Handler in der WA-Shell -> Post oeffnete nie. Korrekt ist
  *       /dashboard?openPost={id} (community-wa-open-post-from-url.js).
@@ -57,6 +65,8 @@ class CommunityPushService
     // ═══ Trigger 1: Coach postet im Haupt-Feed ═══
     private function processCoachPosts(): int
     {
+        // v1.7: p.visible_user_id IS NULL — userbezogene Funnel-Posts duerfen
+        // hier NIE einlaufen (sonst Broadcast an die ganze Community).
         $posts = $this->db->query(
             "SELECT p.id, p.webapp_id, p.user_id, LEFT(p.content, 80) as snippet,
                     COALESCE(p.display_name_override, u.first_name, u.name) as coach_name,
@@ -64,6 +74,7 @@ class CommunityPushService
              FROM posts p JOIN users u ON u.id = p.user_id
              WHERE p.space_id IS NULL AND p.chat_room_id IS NULL
                AND p.fake_member_id IS NULL
+               AND " . PostVisibility::sqlPublicOnly('p') . "
                AND u.role IN ('admin','superadmin')
                AND p.created_at > DATE_SUB(NOW(), INTERVAL 10 MINUTE)
                AND p.moderation_status = 'approved'
@@ -152,6 +163,8 @@ class CommunityPushService
     // ═══ Trigger 3: Reaction auf deinen Post ═══
     private function processReactions(): int
     {
+        // v1.7: userbezogene Posts ausgeschlossen (Konsistenz — Funnel-Posts
+        // haben keinen echten Member als Autor, den man benachrichtigen muesste).
         $reactions = $this->db->query(
             "SELECT l.id, l.post_id, l.user_id as reactor_id, l.reaction_type,
                     p.user_id as post_author_id, p.webapp_id, p.fake_member_id,
@@ -161,6 +174,7 @@ class CommunityPushService
              JOIN users u ON u.id = l.user_id
              WHERE l.created_at > DATE_SUB(NOW(), INTERVAL 10 MINUTE)
                AND p.fake_member_id IS NULL
+               AND " . PostVisibility::sqlPublicOnly('p') . "
                AND l.user_id != p.user_id
                AND l.id NOT IN (SELECT ref_id FROM community_push_log WHERE event_type = 'reaction' AND created_at > DATE_SUB(NOW(), INTERVAL 1 HOUR))"
         );
@@ -210,9 +224,12 @@ class CommunityPushService
     // ═══ Trigger 4: Neue Space-Posts (delegiert) ═══
     private function processSpacePosts(): int
     {
+        // v1.7: Konsistenz — ein Funnel-Post koennte theoretisch in einem Space
+        // liegen; dann darf der Space-Broadcast ihn ebenfalls nicht aufgreifen.
         $posts = $this->db->query(
             "SELECT p.id, p.webapp_id, p.space_id FROM posts p
              WHERE p.space_id IS NOT NULL AND p.moderation_status = 'approved'
+               AND " . PostVisibility::sqlPublicOnly('p') . "
                AND p.created_at > DATE_SUB(NOW(), INTERVAL 10 MINUTE)
                AND p.id NOT IN (SELECT ref_id FROM community_push_log WHERE event_type = 'space_post' AND created_at > DATE_SUB(NOW(), INTERVAL 1 HOUR))"
         );
