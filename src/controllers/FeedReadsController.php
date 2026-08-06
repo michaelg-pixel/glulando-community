@@ -1,10 +1,18 @@
 <?php
 /**
- * glulando.de — FeedReadsController v1.0.1 (27.07.2026)
+ * glulando.de — FeedReadsController v1.1 (06.08.2026)
  *
  * Zweck: Uebersicht in grossen Communities.
  *  1) Ungelesen-Zaehler pro Space (Badge in Space-Strip / Space-Liste)
  *  2) Feed-Sortierung: neu | beliebt | ungelesen
+ *
+ * v1.1 (06.08.2026): + PostVisibility-Filter in unread() und sorted().
+ *   Beide Pfade lasen bisher ALLE Posts der Webapp. Userbezogene
+ *   Workshop-Funnel-Posts (posts.visible_user_id) waeren dadurch
+ *   a) im sortierten Feed jedes Members sichtbar gewesen und
+ *   b) im Ungelesen-Badge mitgezaehlt worden — letzteres haette die
+ *   Existenz fremder Funnel-Posts selbst dann verraten, wenn der Post
+ *   nicht gerendert wird.
  *
  * Tabelle: community_reads (user_id, webapp_id, space_id, last_read_at)
  *          space_id = 0  -> Haupt-Feed (Community gesamt)
@@ -22,6 +30,7 @@ namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
+use Glulando\Services\PostVisibility;
 
 class FeedReadsController
 {
@@ -57,14 +66,17 @@ class FeedReadsController
         $since    = $reads ? min($fallback, min($reads)) : $fallback;
 
         try {
+            // v1.1: Tabellenname als Alias — die Query nutzt keinen kurzen
+            // Alias, `posts.visible_user_id` ist daher die korrekte Referenz.
             $posts = $this->db->query(
                 "SELECT COALESCE(space_id, 0) AS sid, created_at
                  FROM posts
                  WHERE webapp_id = ? AND user_id <> ?
                    AND archived_at IS NULL
                    AND (moderation_status IS NULL OR moderation_status = 'approved')
+                   AND " . PostVisibility::sql('posts') . "
                    AND created_at >= ? AND created_at <= NOW()",
-                [$wid, $uid, $since]
+                array_merge([$wid, $uid], PostVisibility::bind($uid), [$since])
             );
         } catch (\Throwable $e) { $posts = []; }
 
@@ -129,10 +141,14 @@ class FeedReadsController
         $off   = ($page - 1) * $limit;
         $sid   = (isset($_GET['space_id']) && $_GET['space_id'] !== '') ? (int)$_GET['space_id'] : null;
 
-        $where = "p.webapp_id = ? AND p.archived_at IS NULL
+        // v1.1: Sichtbarkeitsfilter steht direkt hinter webapp_id, damit die
+        // Bind-Reihenfolge unabhaengig von den optionalen Zusatz-Bedingungen
+        // (space_id, unread) stabil bleibt.
+        $where = "p.webapp_id = ? AND " . PostVisibility::sql('p') . "
+                  AND p.archived_at IS NULL
                   AND (p.moderation_status IS NULL OR p.moderation_status = 'approved')
                   AND p.created_at <= NOW()";
-        $args  = [$wid];
+        $args  = array_merge([$wid], PostVisibility::bind($uid));
 
         if ($sid !== null) { $where .= " AND p.space_id = ?"; $args[] = $sid; }
 
