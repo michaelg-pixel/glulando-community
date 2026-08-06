@@ -25,4 +25,11 @@ if [ "$MODE" = "hourly" ]; then
   $PHP src/cron/daily-recipe-runner.php
 fi
 
+# WP-Plugin Lizenz-Erinnerungen (v1.0, 06.08.2026): T-14 / T-3 / nach Ablauf.
+# Standalone, damit Verlängerungs-Mails unabhängig vom übrigen Cron-Stack
+# laufen. Dedup liegt in wp_plugin_license_reminders — Mehrfachlauf ist safe.
+if [ "$MODE" = "daily" ]; then
+  $PHP src/cron/wp-license-reminder.php
+fi
+
 echo "[$(date '+%Y-%m-%d %H:%M:%S')] Cron: $MODE fertig"
