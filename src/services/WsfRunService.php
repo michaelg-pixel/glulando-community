@@ -1,33 +1,31 @@
 <?php
 /**
- * glulando.de — WsfRunService v1.1 (06.08.2026)
+ * glulando.de — WsfRunService v1.2 (06.08.2026)
  *
  * Workshop-Funnel: Enrollment, Zeitachse, Laufsteuerung.
  *
+ * v1.2: + Tag 'workshop-gekauft' beim Kauf-Stopp. Erst dadurch wird das
+ *       wichtigste Segment ueberhaupt bildbar: wer den Workshop gesehen, aber
+ *       nicht gekauft hat. Ohne diesen Tag liesse sich "gesehen" nur gegen
+ *       "alle" abgrenzen, nicht gegen "gekauft".
  * v1.1: + cancelForPurchase() — beendet den Lauf, sobald der Teilnehmer
  *       gekauft hat, UND raeumt das Angebot aus seinen Funnel-Posts.
  *       Ohne das bekaeme ein Kaeufer weiterhin Einwand-Post, Last-Call
  *       ("noch 8 Stunden") und Push — ausgerechnet direkt nach dem Kauf,
- *       wo Vertrauen am empfindlichsten ist. Der angepinnte Post haette
- *       ausserdem weiter einen laufenden Countdown gezeigt.
+ *       wo Vertrauen am empfindlichsten ist.
  *
  * Kernidee: Ein Teilnehmer waehlt bei der Anmeldung einen Termin. Dieser
  * Termin ist sein T0. Alle Schritte der Sequenz (wsf_steps) haben einen
- * Offset in Minuten relativ zu T0 — negativ = Erinnerung davor, positiv =
- * Recap/Pitch danach. Beim Enrollment werden ALLE Faelligkeiten EINMALIG
- * ausgerechnet und als wsf_run_steps festgeschrieben. Der Runner muss danach
- * nur noch "faellig ja/nein" pruefen und nichts mehr rechnen.
+ * Offset in Minuten relativ zu T0. Beim Enrollment werden ALLE Faelligkeiten
+ * EINMALIG ausgerechnet und festgeschrieben — der Runner prueft danach nur
+ * noch "faellig ja/nein".
  *
  * ZEITZONEN (kritisch): MySQL laeuft auf UTC, PHP-Web auf Europe/Berlin.
- * selected_date/selected_time in webinar_registrations sind die dem Nutzer
- * ANGEZEIGTE Ortszeit (Berlin). Deshalb wird hier explizit Berlin -> UTC
- * konvertiert und ausschliesslich UTC in wsf_runs.start_at / due_at
- * geschrieben. Niemals date() gegen NOW() vergleichen — das ist der bekannte
- * Offset-Bug.
+ * selected_date/selected_time sind die dem Nutzer ANGEZEIGTE Ortszeit
+ * (Berlin). Deshalb explizit Berlin -> UTC konvertieren und ausschliesslich
+ * UTC schreiben. Niemals date() gegen NOW() vergleichen.
  *
- * Idempotenz: UNIQUE (sequence_id, registration_id) auf wsf_runs +
- * UNIQUE (run_id, step_id) auf wsf_run_steps. Ein doppelter IPN/Reload
- * erzeugt daher keinen zweiten Funnel.
+ * Idempotenz: UNIQUE (sequence_id, registration_id) + UNIQUE (run_id, step_id).
  */
 
 namespace Glulando\Services;
@@ -36,23 +34,19 @@ use Glulando\Core\Database;
 
 class WsfRunService
 {
-    /** Ortszeit, in der Termine dem Teilnehmer angezeigt werden. */
     private const LOCAL_TZ = 'Europe/Berlin';
-
-    /** Sicherheitsnetz: mehr Schritte pro Sequenz sind ein Konfigurationsfehler. */
     private const MAX_STEPS = 40;
 
     private Database $db;
 
     public function __construct() { $this->db = Database::getInstance(); }
 
-    // ────────────────────────────────────────────── Sequenz-Aufloesung
+    // ────────────────────────────────────────────── Sequenz
 
-    /** Aktive Sequenz zu einem Webinar. Null, wenn keine hinterlegt/aktiv ist. */
     public function activeSequence(int $webappId, int $webinarId): ?object
     {
         $row = $this->db->queryOne(
-            "SELECT id, webapp_id, webinar_id, digistore_product_id, name FROM wsf_sequences
+            "SELECT id, webapp_id, webinar_id, digistore_product_id, course_id, name FROM wsf_sequences
              WHERE webapp_id = ? AND webinar_id = ? AND is_active = 1
              ORDER BY id DESC LIMIT 1",
             [$webappId, $webinarId]
@@ -60,14 +54,9 @@ class WsfRunService
         return $row ?: null;
     }
 
-    // ────────────────────────────────────────────── Zeit-Aufloesung
+    // ────────────────────────────────────────────── Zeit
 
-    /**
-     * Baut den UTC-Startzeitpunkt aus selected_date + selected_time.
-     * Beide Felder sind Berliner Ortszeit. Fehlt etwas -> null.
-     *
-     * @return string|null 'Y-m-d H:i:s' in UTC
-     */
+    /** @return string|null 'Y-m-d H:i:s' in UTC */
     public function startAtUtc(?string $selectedDate, ?string $selectedTime): ?string
     {
         $d = trim((string)$selectedDate);
@@ -87,7 +76,6 @@ class WsfRunService
         }
     }
 
-    /** Bequemlichkeit: direkt aus einem Registrierungs-Datensatz. */
     public function startAtFromRegistration(object $reg): ?string
     {
         return $this->startAtUtc($reg->selected_date ?? null, $reg->selected_time ?? null);
@@ -95,12 +83,6 @@ class WsfRunService
 
     // ────────────────────────────────────────────── Enrollment
 
-    /**
-     * Legt einen Funnel-Lauf an und schreibt alle Faelligkeiten fest.
-     *
-     * @param string $startAtUtc 'Y-m-d H:i:s' UTC (T0 = gewaehlter Termin)
-     * @return int|null run_id, oder null bei fehlender Sequenz/ungueltigem Input
-     */
     public function enroll(
         int $webappId,
         int $sequenceId,
@@ -178,7 +160,6 @@ class WsfRunService
         return $row ?: null;
     }
 
-    /** Aktive Schritte der Sequenz, chronologisch. */
     private function loadSteps(int $sequenceId): array
     {
         $rows = $this->db->query(
@@ -192,13 +173,9 @@ class WsfRunService
         return $rows ?: [];
     }
 
-    // ────────────────────────────────────────────── Laufsteuerung
+    // ────────────────────────────────────────────── Steuerung
 
-    /**
-     * Sehquote festhalten. Nur nach oben korrigieren: ein spaeterer Beacon mit
-     * kleinerem Wert (Reload, Zweitgeraet) darf den erreichten Fortschritt
-     * nicht senken.
-     */
+    /** Nur nach oben korrigieren — ein Reload darf den Fortschritt nicht senken. */
     public function updateWatchPct(int $runId, int $pct): bool
     {
         if ($runId <= 0) return false;
@@ -234,14 +211,17 @@ class WsfRunService
     }
 
     /**
-     * v1.1: Lauf nach einem Kauf beenden.
+     * Lauf nach einem Kauf beenden.
      *
-     * Zwei Dinge muessen passieren, sonst wirkt der Funnel wie ein Autopilot,
-     * der seinen Kunden nicht kennt:
+     * Drei Dinge muessen passieren:
      *  1) Alle offenen Schritte entfallen (Einwand-Post, Last-Call, Push).
      *  2) Das Angebot verschwindet aus den bereits stehenden Funnel-Posts —
      *     ein weiterlaufender 48h-Countdown vor einem Kaeufer ist das
      *     schlechteste denkbare Signal.
+     *  3) v1.2: Tag 'workshop-gekauft' setzen. Ohne ihn liesse sich spaeter
+     *     nicht zwischen "hat gesehen" und "hat gesehen und gekauft"
+     *     unterscheiden — genau die Trennung, auf der jede sinnvolle
+     *     Nachfass-Kampagne beruht.
      *
      * Der Beitragstext bleibt bewusst unveraendert: er ist vom Admin
      * geschrieben, und ein automatisches Umschreiben waere ein Eingriff in
@@ -250,6 +230,8 @@ class WsfRunService
     public function cancelForPurchase(int $runId): bool
     {
         if ($runId <= 0) return false;
+
+        $run = $this->db->queryOne("SELECT user_id, webapp_id FROM wsf_runs WHERE id = ?", [$runId]);
         if (!$this->cancel($runId)) return false;
 
         try {
@@ -277,6 +259,14 @@ class WsfRunService
             }
         } catch (\Throwable $e) {
             error_log('[WsfRunService] cancelForPurchase Aufraeumen: ' . $e->getMessage());
+        }
+
+        if ($run && (int)$run->user_id > 0 && (int)$run->webapp_id > 0) {
+            try {
+                TagService::tag((int)$run->user_id, (int)$run->webapp_id, 'workshop-gekauft', 'system');
+            } catch (\Throwable $e) {
+                error_log('[WsfRunService] Kauf-Tag: ' . $e->getMessage());
+            }
         }
         return true;
     }
