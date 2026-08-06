@@ -1,38 +1,34 @@
 <?php
 /**
- * glulando.de — WsfJoinController v1.1 (06.08.2026)
+ * glulando.de — WsfJoinController v1.2 (06.08.2026)
  *
- * Magic-Link-Login fuer Workshop-Teilnehmer.
+ * Magic-Link fuer Workshop-Teilnehmer.
  *
- *   GET /zugang?t={optin_token}[&to=room|replay|feed]
+ *   GET /zugang?t={optin_token}[&to=room|replay|feed|stop]
  *
- * v1.1: + Ziel "replay". Die Replay-/No-Show-Mails
- *       (WebinarEmailService) verlinken auf die Aufzeichnung — auch dieser
- *       Weg soll den Teilnehmer eingeloggt zuruecklassen, damit er nach dem
- *       Anschauen direkt im Feed landet und den Funnel sieht.
+ * v1.2: + to=stop — Ausstieg aus dem Funnel. Ein Klick, ohne Login, ohne
+ *       Support. Wichtig: der Ausstieg beendet NUR die Sequenz. Die
+ *       Community-Mitgliedschaft und der Zugang bleiben bestehen — wer keine
+ *       Verkaufs-Beitraege mehr will, will nicht zwangslaeufig raus aus der
+ *       Community. Bewusst KEIN Login davor: wer aussteigen moechte, soll
+ *       nicht erst irgendwo hineingeloggt werden.
+ * v1.1: + Ziel "replay" fuer die Replay-/No-Show-Mails.
  *
- * Der Teilnehmer hat sich ueber das Webinar-Formular angemeldet (Name,
- * E-Mail, Termin) und dabei automatisch einen passwortlosen Community-Zugang
- * bekommen (WsfLeadOnboardService). Dieser Link loggt ihn ein, ohne dass er
- * je ein Passwort setzen muss — genau die zweite Registrierung, die vorher
- * die Huerde war.
- *
- * KEIN ZWEITES AUTH-SYSTEM: es werden exakt dieselben Token erzeugt wie beim
- * normalen Login (Auth::createRefreshTokenWithTtl) und dasselbe
- * Refresh-Cookie gesetzt. Der Access-Token wandert BEWUSST NICHT in die URL —
- * die SPA holt ihn sich beim Laden ueber /auth/refresh aus dem Cookie. So
- * steht kein Token in Browser-History, Referrer oder Server-Logs.
+ * KEIN ZWEITES AUTH-SYSTEM: dieselben Token wie beim normalen Login
+ * (Auth::createRefreshTokenWithTtl) und dasselbe Refresh-Cookie. Der
+ * Access-Token wandert BEWUSST NICHT in die URL — die SPA holt ihn ueber
+ * /auth/refresh aus dem Cookie. So steht kein Token in Browser-History,
+ * Referrer oder Server-Logs.
  *
  * SICHERHEIT:
- *  - Nur Rollen 'free'/'member'. Ein Admin, der sich mit seiner eigenen
- *    Adresse zum Webinar anmeldet, darf NIEMALS per Link eingeloggt werden —
- *    sonst waere der 30 Tage gueltige Token ein Admin-Zugang.
- *  - Redirect-Ziel ist auf feste interne Pfade beschraenkt (kein Open Redirect).
- *  - Token ist an genau eine Anmeldung gebunden und laeuft mit ihr ab.
+ *  - Login-Pfad nur fuer Rollen 'free'/'member'. Ein Admin, der sich mit
+ *    seiner eigenen Adresse zum Webinar anmeldet, darf NIEMALS per Link
+ *    eingeloggt werden — sonst waere der 30-Tage-Token ein Admin-Zugang.
+ *  - Redirect-Ziel auf feste interne Pfade beschraenkt (kein Open Redirect).
+ *  - Token an genau eine Anmeldung gebunden, laeuft mit ihr ab.
  *
  * BEKANNTE SCHWAECHE (bewusst): Wer die Mail weiterleitet, verschenkt seinen
- * Zugang. Fuer einen Lead-Account vertretbar; sobald jemand ein echtes
- * Passwort setzt, sollte der Link-Login fuer ihn abgeschaltet werden.
+ * Zugang. Fuer einen Lead-Account vertretbar.
  */
 
 namespace Glulando\Controllers;
@@ -40,6 +36,7 @@ namespace Glulando\Controllers;
 use Glulando\Core\Auth;
 use Glulando\Core\Database;
 use Glulando\Helpers\AuthCookieHelper;
+use Glulando\Services\WsfRunService;
 
 class WsfJoinController
 {
@@ -58,7 +55,7 @@ class WsfJoinController
         if ($token === '' || strlen($token) < 16) { $this->fail('Link unvollständig.'); return; }
 
         $reg = $this->db->queryOne(
-            "SELECT r.id, r.user_id, r.webapp_id, r.webinar_id, r.token_expires_at,
+            "SELECT r.id, r.user_id, r.webapp_id, r.webinar_id, r.token_expires_at, r.wsf_run_id,
                     w.slug AS webinar_slug, w.replay_available
              FROM webinar_registrations r
              LEFT JOIN webinars w ON w.id = r.webinar_id
@@ -66,6 +63,12 @@ class WsfJoinController
             [$token]
         );
         if (!$reg) { $this->fail('Dieser Link ist nicht gültig.'); return; }
+
+        $to = strtolower(trim((string)($_GET['to'] ?? 'feed')));
+
+        // v1.2: Ausstieg zuerst — bewusst OHNE Login und ohne Ablauf-Pruefung.
+        // Ein abgelaufener Token darf niemanden daran hindern auszusteigen.
+        if ($to === 'stop') { $this->stopFunnel($reg); return; }
 
         if (!empty($reg->token_expires_at) && strtotime((string)$reg->token_expires_at) < time()) {
             $this->fail('Dieser Link ist abgelaufen. Melde dich einfach erneut an.');
@@ -79,7 +82,6 @@ class WsfJoinController
         $user = $this->auth->getUserById((int)$reg->user_id);
         if (!$user) { $this->fail('Zugang nicht gefunden.'); return; }
 
-        // Privilegien-Schutz: Link-Login gilt nur fuer Teilnehmer-Accounts.
         if (!in_array($user->role ?? '', ['free', 'member'], true)) {
             $this->fail('Bitte melde dich wie gewohnt mit deinem Passwort an.');
             return;
@@ -107,7 +109,6 @@ class WsfJoinController
             error_log('[WsfJoin] session prep: ' . $e->getMessage());
         }
 
-        // Gleiche Token wie beim regulaeren Login.
         try {
             $config = require __DIR__ . '/../config/auth.php';
             $ttl = (int)($config['jwt']['remember_me_ttl'] ?? 2592000);
@@ -119,22 +120,42 @@ class WsfJoinController
             return;
         }
 
-        $this->redirect($this->target($reg, $token));
+        $this->redirect($this->target($reg, $token, $to));
+    }
+
+    /**
+     * v1.2: Funnel beenden. Nur die Sequenz — Mitgliedschaft und Zugang
+     * bleiben unangetastet. Idempotent: mehrfaches Klicken ist harmlos.
+     */
+    private function stopFunnel(object $reg): void
+    {
+        $runId = (int)($reg->wsf_run_id ?? 0);
+        if ($runId > 0) {
+            try { (new WsfRunService())->cancel($runId); }
+            catch (\Throwable $e) { error_log('[WsfJoin] stop: ' . $e->getMessage()); }
+        }
+        $host = $this->host((int)$reg->webapp_id);
+        $this->page(
+            'Abgemeldet',
+            'Du bekommst keine weiteren Beiträge zu diesem Workshop.',
+            'Dein Community-Zugang bleibt bestehen — du kannst jederzeit weiter mitlesen.',
+            'https://' . $host . '/dashboard',
+            'Zur Community'
+        );
     }
 
     /** Nur feste interne Ziele — kein Open Redirect. */
-    private function target(object $reg, string $token): string
+    private function target(object $reg, string $token, string $to): string
     {
         $host = $this->host((int)$reg->webapp_id);
-        $to = strtolower(trim((string)($_GET['to'] ?? 'feed')));
         $slug = preg_replace('/[^a-z0-9\-]/i', '', (string)($reg->webinar_slug ?? ''));
 
         if ($slug !== '') {
             if ($to === 'room') {
                 return "https://{$host}/webinarraum/{$slug}/live?reg={$token}";
             }
-            // Replay nur anbieten, wenn das Webinar es erlaubt — sonst wuerde
-            // der Teilnehmer auf einer gesperrten Seite landen.
+            // Replay nur anbieten, wenn das Webinar es erlaubt — sonst landet
+            // der Teilnehmer auf einer gesperrten Seite.
             if ($to === 'replay' && !empty($reg->replay_available)) {
                 return "https://{$host}/webinarraum/{$slug}/replay?reg={$token}";
             }
@@ -156,20 +177,33 @@ class WsfJoinController
         exit;
     }
 
-    /** Schlanke Fehlerseite statt JSON — der Link wird im Browser geoeffnet. */
     private function fail(string $msg): void
     {
-        http_response_code(400);
+        $this->page('Zugang nicht möglich', $msg, '', '', '', 400);
+    }
+
+    /** Schlanke, mobil-optimierte Seite — der Link wird im Browser geoeffnet. */
+    private function page(string $title, string $text, string $sub = '', string $btnUrl = '', string $btnText = '', int $code = 200): void
+    {
+        http_response_code($code);
         header('Content-Type: text/html; charset=UTF-8');
         header('X-Robots-Tag: noindex, nofollow');
-        $m = htmlspecialchars($msg, ENT_QUOTES, 'UTF-8');
+        $e = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
+        $btn = ($btnUrl !== '' && $btnText !== '')
+            ? "<a href='{$e($btnUrl)}' style='display:inline-block;margin-top:20px;background:#10b981;color:#fff;"
+              . "padding:13px 28px;border-radius:50px;font-weight:700;text-decoration:none;font-size:15px'>{$e($btnText)}</a>"
+            : '';
+        $subHtml = $sub !== ''
+            ? "<p style='font-size:13.5px;line-height:1.6;color:#94a3b8;margin:12px 0 0'>{$e($sub)}</p>"
+            : '';
         echo "<!DOCTYPE html><html lang='de'><head><meta charset='utf-8'>"
            . "<meta name='viewport' content='width=device-width,initial-scale=1'>"
-           . "<title>Zugang</title></head>"
-           . "<body style='margin:0;font-family:-apple-system,BlinkMacSystemFont,sans-serif;background:#f4f4f5;'>"
-           . "<div style='max-width:420px;margin:15vh auto;padding:28px 24px;background:#fff;border-radius:12px;text-align:center'>"
-           . "<h1 style='font-size:19px;color:#1e293b;margin:0 0 10px'>Zugang nicht möglich</h1>"
-           . "<p style='font-size:15px;line-height:1.6;color:#475569;margin:0'>{$m}</p>"
+           . "<title>" . $e($title) . "</title></head>"
+           . "<body style='margin:0;font-family:-apple-system,BlinkMacSystemFont,sans-serif;background:#f4f4f5'>"
+           . "<div style='max-width:420px;margin:14vh auto;padding:28px 24px;background:#fff;border-radius:12px;text-align:center'>"
+           . "<h1 style='font-size:19px;color:#1e293b;margin:0 0 10px'>" . $e($title) . "</h1>"
+           . "<p style='font-size:15px;line-height:1.6;color:#475569;margin:0'>" . $e($text) . "</p>"
+           . $subHtml . $btn
            . "</div></body></html>";
         exit;
     }
