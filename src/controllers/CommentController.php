@@ -1,6 +1,15 @@
 <?php
 /**
- * glulando.de — Comment Controller v2.9
+ * glulando.de — Comment Controller v3.0
+ * v3.0 (2026-08-06): + Sichtbarkeits-Guard (posts.visible_user_id). create()
+ *      nimmt eine Post-ID aus der URL — ohne Pruefung koennte ein Member
+ *      durch Durchprobieren von IDs unter einem fremden, userbezogenen
+ *      Workshop-Funnel-Post kommentieren. Der Teilnehmer saehe dann einen
+ *      fremden Kommentar an einem Post, den nur er sehen darf; zusaetzlich
+ *      wuerde der KI-Auto-Reply-Worker auf einen Funnel-Post angesetzt.
+ *      Antwort bewusst 404 (nicht 403), damit die Existenz des Posts nicht
+ *      bestaetigt wird. Der Guard steht VOR canAccessWebapp(), weil er die
+ *      engere Bedingung ist.
  * v2.9 (2026-07-29): + RAETSEL-SPERRE. Solange an einem Post ein Raetsel
  *      laeuft (metadata.riddle, expires_at in der Zukunft), sind Kommentare
  *      komplett gesperrt — fuer Member UND Admins. Ohne die Sperre koennte
@@ -39,6 +48,7 @@ use Glulando\Services\CommentNotificationService;
 use Glulando\Services\MemberActivityHooks;
 use Glulando\Services\ReplyTriggerHelper;
 use Glulando\Services\RiddleCommentGuard;
+use Glulando\Services\PostVisibility;
 
 class CommentController
 {
@@ -53,11 +63,17 @@ class CommentController
         $input   = $this->getJsonInput();
         $postId  = (int) ($params['id'] ?? 0);
 
+        // v3.0: visible_user_id mitladen (siehe Kopf).
         $post = $this->db->queryOne(
-            "SELECT id, webapp_id, user_id, space_id, chat_room_id FROM posts WHERE id = ?",
+            "SELECT id, webapp_id, user_id, space_id, chat_room_id, visible_user_id FROM posts WHERE id = ?",
             [$postId]
         );
         if (!$post) { Response::error('Post nicht gefunden.', 404); return; }
+
+        // v3.0: userbezogener Post -> nur der Adressat darf kommentieren.
+        if (!PostVisibility::canSee($post, (int)$user->sub)) {
+            Response::error('Post nicht gefunden.', 404); return;
+        }
 
         if (!$this->canAccessWebapp((int)$user->sub, (int)$post->webapp_id)) {
             Response::error('Kein Zugang zu dieser Community.', 403); return;
