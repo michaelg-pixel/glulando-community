@@ -1,8 +1,13 @@
 <?php
 /**
- * glulando.de — Webinarraum View v2.5
+ * glulando.de — Webinarraum View v2.6
  * Erwartet: $webinarVar (object), $regVar (object|null), $modeVar ('live'|'replay'),
  *           $scheduleVar (array), $fakeChatsVar (array)
+ * v2.6 06.08.2026: + wsf-room-beacon.js (Workshop-Funnel). Meldet die
+ *      Sehquote an /api/v1/wsf/watch und ergaenzt Rueckweg-Link + Ende-
+ *      Overlay. Rein additiv: eigene Datei, webinar-room.js unveraendert.
+ *      Ohne den Beacon bliebe watch_pct auf 0 und die 40%-Verzweigung der
+ *      Funnel-Sequenz haette keine Wirkung.
  * v2.5 15.07.2026: Chat ohne KI. "Coach antwortet …"-Typing-Element entfernt,
  *      JS-Cache-Bust auf v=8. Der Chat zeigt eingegebene Nachrichten nur noch
  *      an (kein KI-Reply, kein Badge).
@@ -263,5 +268,6 @@ $roomJson = htmlspecialchars(json_encode($roomData, JSON_UNESCAPED_UNICODE | JSO
   </div>
 </div>
 <script src="/assets/js/webinar-room.js?v=8"></script>
+<script src="/assets/js/wsf-room-beacon.js?v=1"></script>
 </body>
 </html>
