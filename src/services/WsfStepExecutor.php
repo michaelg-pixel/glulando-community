@@ -1,0 +1,313 @@
+<?php
+/**
+ * glulando.de — WsfStepExecutor v1.0 (06.08.2026)
+ *
+ * Fuehrt EINEN faelligen Schritt eines Workshop-Funnels aus. Fuenf Kanaele:
+ *
+ *   post         Neuer Post im Feed — NUR fuer den Teilnehmer sichtbar
+ *                (posts.visible_user_id). T0-Post ist angepinnt und traegt
+ *                bewusst noch KEIN Angebot.
+ *   post_update  Patcht einen frueheren Post desselben Laufs (ueber anchor_key).
+ *                Damit erscheint der CTA erst nach dem Workshop AM SELBEN Post
+ *                — Kommentare, Reaktionen und Video-Position bleiben erhalten.
+ *   comment      KI-Experte kommentiert unter dem Anker-Post.
+ *   push         Gezielte Web-Push an genau diesen Teilnehmer.
+ *   email        Mail via Mailjet.
+ *
+ * ZEITFELDER: alle Ablaufzeitpunkte werden als ISO-8601 MIT Offset
+ * geschrieben (gmdate('c')). Grund: posts.metadata wird an zwei Stellen
+ * unterschiedlich geparst — resolveScarcity() nutzt strtotime() ohne
+ * Zonen-Annahme (Server = Europe/Berlin), resolveCta() parst explizit als
+ * UTC. Ein nacktes 'Y-m-d H:i:s' waere je nach Pfad um 1-2 Stunden versetzt.
+ * ISO mit Offset ist in BEIDEN Pfaden eindeutig.
+ *
+ * EU AI ACT Art. 50: jeder KI-erzeugte Post/Kommentar bekommt
+ * is_ai_generated / is_ai_reply = 1 plus fake_member_id bzw.
+ * display_name_override — sonst fehlt das Pflicht-Badge.
+ *
+ * UWG: KI-Experten duerfen erklaeren und einordnen, aber sich NIE als
+ * zufriedene Kaeufer ausgeben (Anhang Nr. 23b/23c). Der Text kommt aus der
+ * vom Admin gepflegten payload — die Pruefung liegt bewusst dort, nicht hier.
+ */
+
+namespace Glulando\Services;
+
+use Glulando\Core\Database;
+
+class WsfStepExecutor
+{
+    private Database $db;
+    private const CTA_STYLES = ['classic','sunset','purple','gold','dark','outline','fire','neon'];
+
+    public function __construct() { $this->db = Database::getInstance(); }
+
+    /**
+     * @return array{ok:bool, post_id:?int, error:?string}
+     */
+    public function execute(object $run, object $step, array $payload): array
+    {
+        try {
+            return match ($step->channel) {
+                'post'        => $this->doPost($run, $payload),
+                'post_update' => $this->doPostUpdate($run, $step, $payload),
+                'comment'     => $this->doComment($run, $step, $payload),
+                'push'        => $this->doPush($run, $payload),
+                'email'       => $this->doEmail($run, $step, $payload),
+                default       => ['ok' => false, 'post_id' => null, 'error' => 'Unbekannter Kanal: ' . $step->channel],
+            };
+        } catch (\Throwable $e) {
+            return ['ok' => false, 'post_id' => null, 'error' => mb_substr($e->getMessage(), 0, 240)];
+        }
+    }
+
+    // ───────────────────────────────────────────────── post
+
+    private function doPost(object $run, array $payload): array
+    {
+        $content = trim((string)($payload['content'] ?? ''));
+        $mediaUrl = $payload['media_url'] ?? null;
+        $mediaType = in_array($payload['media_type'] ?? 'none', ['image','video','bunny_video','none'], true)
+            ? $payload['media_type'] : 'none';
+        if ($mediaType !== 'none' && empty($mediaUrl)) $mediaType = 'none';
+        if ($content === '' && empty($mediaUrl)) {
+            return ['ok' => false, 'post_id' => null, 'error' => 'Post ohne Inhalt'];
+        }
+
+        $adminId = $this->adminUserId((int)$run->webapp_id);
+        if (!$adminId) return ['ok' => false, 'post_id' => null, 'error' => 'Kein Admin-User'];
+
+        $meta = $this->buildMeta($run, $payload);
+        $meta['type'] = 'wsf';                      // grenzt gegen 'autopost' ab
+        $meta['wsf_run'] = (int)$run->id;
+
+        $isAi   = !empty($payload['ai']) ? 1 : 0;
+        $author = $isAi ? $this->pickExpert((int)$run->webapp_id) : null;
+
+        $postId = (int)$this->db->insert(
+            "INSERT INTO posts
+               (webapp_id, visible_user_id, user_id, content, media_url, media_type, image_url,
+                likes_count, comments_count, is_pinned, is_ai_generated, metadata,
+                fake_member_id, display_name_override, avatar_url_override, created_at, last_activity_at)
+             VALUES (?,?,?,?,?,?,?,0,0,?,?,?,?,?,?,NOW(),NOW())",
+            [
+                (int)$run->webapp_id, (int)$run->user_id, $adminId,
+                $content ?: null, $mediaUrl, $mediaType, $payload['image_url'] ?? null,
+                !empty($payload['pinned']) ? 1 : 0, $isAi,
+                json_encode($meta, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                $author['id'] ?? null, $author['name'] ?? null, $author['avatar'] ?? null,
+            ]
+        );
+        return $postId
+            ? ['ok' => true, 'post_id' => $postId, 'error' => null]
+            : ['ok' => false, 'post_id' => null, 'error' => 'INSERT lieferte keine ID'];
+    }
+
+    // ────────────────────────────────────────── post_update
+
+    /**
+     * Patcht den Anker-Post. Bestehende metadata-Keys bleiben erhalten, damit
+     * ein Update nicht versehentlich Video- oder Typ-Informationen loescht.
+     */
+    private function doPostUpdate(object $run, object $step, array $payload): array
+    {
+        $anchorId = (new WsfRunService())->anchorPostId((int)$run->id, $step->anchor_key ?? null);
+        if (!$anchorId) {
+            return ['ok' => false, 'post_id' => null, 'error' => 'Anker-Post nicht gefunden: ' . ($step->anchor_key ?? '-')];
+        }
+
+        $row = $this->db->queryOne("SELECT metadata FROM posts WHERE id = ? AND visible_user_id = ?", [$anchorId, (int)$run->user_id]);
+        if (!$row) return ['ok' => false, 'post_id' => null, 'error' => 'Anker-Post gehoert nicht zu diesem Lauf'];
+
+        $meta = $row->metadata ? (json_decode($row->metadata, true) ?: []) : [];
+        if (!is_array($meta)) $meta = [];
+
+        // Angebot beenden: CTA + Verknappung entfernen, Hinweistext setzen.
+        if (!empty($payload['clear_offer'])) {
+            unset($meta['cta'], $meta['scarcity'], $meta['countdown_target'],
+                  $meta['countdown_url'], $meta['countdown_cta_expires'], $meta['countdown_label']);
+            $meta['countdown_expired_text'] = (string)($payload['expired_text'] ?? 'Dieses Angebot ist abgelaufen.');
+        } else {
+            $meta = array_merge($meta, $this->buildMeta($run, $payload));
+        }
+
+        $sets = ['metadata = ?'];
+        $vals = [json_encode($meta, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)];
+
+        if (isset($payload['content']) && trim((string)$payload['content']) !== '') {
+            $sets[] = 'content = ?';
+            $vals[] = trim((string)$payload['content']);
+        }
+        if (array_key_exists('pinned', $payload)) {
+            $sets[] = 'is_pinned = ?';
+            $vals[] = !empty($payload['pinned']) ? 1 : 0;
+        }
+        // last_activity_at bewusst NICHT anfassen: der Post soll durch ein
+        // stilles Update nicht im Feed nach oben springen.
+        $vals[] = $anchorId;
+        $this->db->execute("UPDATE posts SET " . implode(', ', $sets) . " WHERE id = ?", $vals);
+
+        return ['ok' => true, 'post_id' => $anchorId, 'error' => null];
+    }
+
+    // ─────────────────────────────────────────────── comment
+
+    private function doComment(object $run, object $step, array $payload): array
+    {
+        $content = trim((string)($payload['content'] ?? ''));
+        if ($content === '') return ['ok' => false, 'post_id' => null, 'error' => 'Kommentar ohne Inhalt'];
+
+        $anchorId = (new WsfRunService())->anchorPostId((int)$run->id, $step->anchor_key ?? null);
+        if (!$anchorId) return ['ok' => false, 'post_id' => null, 'error' => 'Anker-Post nicht gefunden'];
+
+        $adminId = $this->adminUserId((int)$run->webapp_id);
+        if (!$adminId) return ['ok' => false, 'post_id' => null, 'error' => 'Kein Admin-User'];
+
+        $expert = $this->pickExpert((int)$run->webapp_id, true);
+
+        $this->db->insert(
+            "INSERT INTO comments
+               (post_id, user_id, parent_id, content, media_url, media_type, is_ai_reply,
+                fake_member_id, display_name_override, avatar_url_override, created_at)
+             VALUES (?,?,NULL,?,NULL,'none',1,?,?,?,NOW())",
+            [$anchorId, $adminId, $content, $expert['id'] ?? null, $expert['name'] ?? null, $expert['avatar'] ?? null]
+        );
+        $this->db->execute(
+            "UPDATE posts SET comments_count = comments_count + 1, last_activity_at = NOW() WHERE id = ?",
+            [$anchorId]
+        );
+        return ['ok' => true, 'post_id' => $anchorId, 'error' => null];
+    }
+
+    // ────────────────────────────────────────────────── push
+
+    private function doPush(object $run, array $payload): array
+    {
+        $title = trim((string)($payload['title'] ?? ''));
+        $body  = trim((string)($payload['body'] ?? ''));
+        if ($title === '') return ['ok' => false, 'post_id' => null, 'error' => 'Push ohne Titel'];
+
+        $url = (string)($payload['url'] ?? '/dashboard');
+        $icon = $this->pushIcon((int)$run->webapp_id);
+
+        $res = (new PushService())->sendToUser((int)$run->user_id, (int)$run->webapp_id, [
+            'title' => $title,
+            'body'  => $body,
+            'icon'  => $icon,
+            'tag'   => 'wsf-' . (int)$run->id,
+            'data'  => ['url' => $url],
+        ], 'auto_posts');
+
+        // 0 Empfaenger ist kein Fehler (Push nicht erlaubt / kein Endgeraet).
+        return ['ok' => true, 'post_id' => null, 'error' => ($res['sent'] ?? 0) > 0 ? null : null];
+    }
+
+    // ───────────────────────────────────────────────── email
+
+    /**
+     * marketing-Flag: Erinnerungen VOR dem Termin (offset <= 0) sind
+     * transaktional — der Teilnehmer hat den Termin gebucht und muss ihn auch
+     * dann erhalten, wenn er den Newsletter abbestellt hat. Alles NACH dem
+     * Workshop ist Werbung und respektiert die Abmeldung (UWG).
+     * Pro Schritt ueberschreibbar via payload.marketing.
+     */
+    private function doEmail(object $run, object $step, array $payload): array
+    {
+        $subject = trim((string)($payload['subject'] ?? ''));
+        $html    = trim((string)($payload['html'] ?? ''));
+        if ($subject === '' || $html === '') return ['ok' => false, 'post_id' => null, 'error' => 'Mail ohne Betreff/Body'];
+
+        $u = $this->db->queryOne("SELECT email, COALESCE(first_name, name) AS nm FROM users WHERE id = ?", [(int)$run->user_id]);
+        if (!$u || empty($u->email)) return ['ok' => false, 'post_id' => null, 'error' => 'Keine E-Mail-Adresse'];
+
+        $marketing = array_key_exists('marketing', $payload)
+            ? (bool)$payload['marketing']
+            : ((int)$step->offset_minutes > 0);
+
+        $name = (string)($u->nm ?: 'Du');
+        $ok = (new MailService())->send(
+            (string)$u->email,
+            $name,
+            str_replace('{{name}}', $name, $subject),
+            str_replace('{{name}}', $name, $html),
+            '',
+            $marketing
+        );
+        return ['ok' => $ok, 'post_id' => null, 'error' => $ok ? null : 'Mailversand fehlgeschlagen'];
+    }
+
+    // ───────────────────────────────────────────────── Meta
+
+    /** Baut cta / scarcity / countdown aus der payload. Alle Zeiten ISO+Offset. */
+    private function buildMeta(object $run, array $payload): array
+    {
+        $meta = [];
+        $baseTs = strtotime(((string)$run->start_at) . ' UTC') ?: time();
+
+        $url = trim((string)($payload['cta_url'] ?? ''));
+        if ($url !== '' && filter_var($url, FILTER_VALIDATE_URL) && preg_match('#^https?://#i', $url)) {
+            $cta = ['primary' => [
+                'url'  => mb_substr($url, 0, 500),
+                'text' => mb_substr(trim((string)($payload['cta_text'] ?? '')) ?: 'Jetzt sichern', 0, 80),
+            ]];
+            $style = trim((string)($payload['cta_style'] ?? ''));
+            if (in_array($style, self::CTA_STYLES, true)) $cta['style'] = $style;
+            $meta['cta'] = $cta;
+        }
+
+        // Deadline in Stunden ab T0 — pro Teilnehmer individuell.
+        $hours = (float)($payload['offer_hours'] ?? 0);
+        if ($hours > 0) {
+            $endTs = $baseTs + (int)round($hours * 3600);
+            $iso = gmdate('c', $endTs);
+            $meta['countdown_target']      = $iso;
+            $meta['countdown_cta_expires'] = $iso;
+            $meta['countdown_label']       = (string)($payload['countdown_label'] ?? 'Bonus endet');
+            $meta['countdown_emoji']       = (string)($payload['countdown_emoji'] ?? "\xF0\x9F\x94\xA5");
+            if (!empty($meta['cta']['primary']['url'])) {
+                $meta['countdown_url'] = $meta['cta']['primary']['url'];
+            }
+            $scarcityText = trim((string)($payload['scarcity_text'] ?? ''));
+            if ($scarcityText !== '') {
+                $meta['scarcity'] = ['text' => mb_substr($scarcityText, 0, 200), 'expires_at' => $iso];
+            }
+        }
+        return $meta;
+    }
+
+    // ────────────────────────────────────────────── Helpers
+
+    /** Technischer Owner der Posts (FK). Anzeige kommt aus den Override-Spalten. */
+    private function adminUserId(int $wid): int
+    {
+        $row = $this->db->queryOne(
+            "SELECT t.owner_user_id AS id FROM webapps w JOIN tenants t ON t.id = w.tenant_id
+             WHERE w.id = ? AND t.owner_user_id IS NOT NULL LIMIT 1", [$wid]
+        );
+        if ($row && (int)$row->id) return (int)$row->id;
+        $row = $this->db->queryOne(
+            "SELECT u.id FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id
+             WHERE w.id = ? AND u.role IN ('admin','superadmin') LIMIT 1", [$wid]
+        );
+        return $row ? (int)$row->id : 0;
+    }
+
+    /** $expertsOnly=true -> nur KI-Experten (specialty gesetzt), die reaktiv antworten. */
+    private function pickExpert(int $wid, bool $expertsOnly = false): ?array
+    {
+        $cond = $expertsOnly ? 'AND specialty IS NOT NULL' : 'AND specialty IS NULL';
+        $row = $this->db->queryOne(
+            "SELECT id, display_name, avatar_url FROM fake_community_members
+             WHERE webapp_id = ? AND is_active = 1 AND is_ai_agent = 1 {$cond}
+             ORDER BY RAND() LIMIT 1",
+            [$wid]
+        );
+        if (!$row || empty($row->display_name)) return null;
+        return ['id' => (int)$row->id, 'name' => $row->display_name, 'avatar' => $row->avatar_url ?: null];
+    }
+
+    private function pushIcon(int $wid): string
+    {
+        $row = $this->db->queryOne("SELECT push_icon_url FROM webapps WHERE id = ?", [$wid]);
+        return ($row && !empty($row->push_icon_url)) ? $row->push_icon_url : '/assets/img/icon-192.png';
+    }
+}
