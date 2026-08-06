@@ -1,10 +1,15 @@
 <?php
 /**
- * glulando.de — WsfJoinController v1.0 (06.08.2026)
+ * glulando.de — WsfJoinController v1.1 (06.08.2026)
  *
  * Magic-Link-Login fuer Workshop-Teilnehmer.
  *
- *   GET /zugang?t={optin_token}[&to=room|feed]
+ *   GET /zugang?t={optin_token}[&to=room|replay|feed]
+ *
+ * v1.1: + Ziel "replay". Die Replay-/No-Show-Mails
+ *       (WebinarEmailService) verlinken auf die Aufzeichnung — auch dieser
+ *       Weg soll den Teilnehmer eingeloggt zuruecklassen, damit er nach dem
+ *       Anschauen direkt im Feed landet und den Funnel sieht.
  *
  * Der Teilnehmer hat sich ueber das Webinar-Formular angemeldet (Name,
  * E-Mail, Termin) und dabei automatisch einen passwortlosen Community-Zugang
@@ -13,10 +18,10 @@
  * die Huerde war.
  *
  * KEIN ZWEITES AUTH-SYSTEM: es werden exakt dieselben Token erzeugt wie beim
- * normalen Login (Auth::createAccessToken / createRefreshTokenWithTtl) und
- * dasselbe Refresh-Cookie gesetzt. Der Access-Token wandert BEWUSST NICHT in
- * die URL — die SPA holt ihn sich beim Laden ueber /auth/refresh aus dem
- * Cookie. So steht kein Token in Browser-History, Referrer oder Server-Logs.
+ * normalen Login (Auth::createRefreshTokenWithTtl) und dasselbe
+ * Refresh-Cookie gesetzt. Der Access-Token wandert BEWUSST NICHT in die URL —
+ * die SPA holt ihn sich beim Laden ueber /auth/refresh aus dem Cookie. So
+ * steht kein Token in Browser-History, Referrer oder Server-Logs.
  *
  * SICHERHEIT:
  *  - Nur Rollen 'free'/'member'. Ein Admin, der sich mit seiner eigenen
@@ -54,7 +59,7 @@ class WsfJoinController
 
         $reg = $this->db->queryOne(
             "SELECT r.id, r.user_id, r.webapp_id, r.webinar_id, r.token_expires_at,
-                    w.slug AS webinar_slug
+                    w.slug AS webinar_slug, w.replay_available
              FROM webinar_registrations r
              LEFT JOIN webinars w ON w.id = r.webinar_id
              WHERE r.optin_token = ? LIMIT 1",
@@ -124,8 +129,15 @@ class WsfJoinController
         $to = strtolower(trim((string)($_GET['to'] ?? 'feed')));
         $slug = preg_replace('/[^a-z0-9\-]/i', '', (string)($reg->webinar_slug ?? ''));
 
-        if ($to === 'room' && $slug !== '') {
-            return "https://{$host}/webinarraum/{$slug}/live?reg={$token}";
+        if ($slug !== '') {
+            if ($to === 'room') {
+                return "https://{$host}/webinarraum/{$slug}/live?reg={$token}";
+            }
+            // Replay nur anbieten, wenn das Webinar es erlaubt — sonst wuerde
+            // der Teilnehmer auf einer gesperrten Seite landen.
+            if ($to === 'replay' && !empty($reg->replay_available)) {
+                return "https://{$host}/webinarraum/{$slug}/replay?reg={$token}";
+            }
         }
         return "https://{$host}/dashboard";
     }
