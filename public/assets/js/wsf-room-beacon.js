@@ -1,0 +1,166 @@
+/**
+ * wsf-room-beacon.js v1.0 (06.08.2026)
+ *
+ * Workshop-Funnel: Sehquote melden + Rueckweg in die Community.
+ *
+ * Laeuft additiv NEBEN webinar-room.js — dort wird nichts angefasst. Bindet
+ * sich nur an vorhandene DOM-Elemente (#glRoom, .gl-wr-brand, #glVideo) und
+ * bricht still ab, wenn eines fehlt.
+ *
+ * WARUM DAS NOETIG IST: Die Funnel-Sequenz verzweigt bei 40% Sehquote
+ * (wsf_steps.min_watch_pct). Ohne diesen Beacon bleibt watch_pct auf 0 und
+ * JEDER Teilnehmer landet im Re-Watch-Zweig statt beim Angebot — die
+ * Verzweigung waere wirkungslos.
+ *
+ * MOBILE: 'beforeunload' feuert auf iOS/Android unzuverlaessig. Deshalb
+ * 'visibilitychange' (hidden) + 'pagehide' und navigator.sendBeacon, das
+ * auch beim Schliessen des Tabs noch zugestellt wird. Zusaetzlich alle 60s
+ * ein Zwischenstand, damit ein Absturz nicht den ganzen Fortschritt kostet.
+ *
+ * Serverseitig wird nur nach oben korrigiert (GREATEST) — ein spaeterer
+ * kleinerer Wert (Reload, Zweitgeraet) senkt die erreichte Quote nicht.
+ */
+(function () {
+  'use strict';
+
+  var roomEl = document.getElementById('glRoom');
+  if (!roomEl) return;
+
+  var token = null;
+  try { token = new URLSearchParams(location.search).get('reg'); } catch (e) { return; }
+  if (!token) return; // ohne Anmelde-Token kein Tracking
+
+  var data = {};
+  try { data = JSON.parse(roomEl.dataset.room || '{}'); } catch (e) { data = {}; }
+
+  var durationSec = Math.max(60, (parseInt(data.duration, 10) || 60) * 60);
+  var mode = data.mode === 'replay' ? 'replay' : 'live';
+  var openedAt = Date.now();
+  var startTs = null;
+  if (mode === 'live' && data.regStart) {
+    var t = Date.parse(data.regStart);
+    if (!isNaN(t)) startTs = t;
+  }
+
+  var lastSent = -1;
+  var ENDPOINT = '/api/v1/wsf/watch';
+
+  // ── Sehquote bestimmen ────────────────────────────────────────
+  function computePct() {
+    var video = document.getElementById('glVideo');
+    // MP4: echte Abspielposition — genauester Wert.
+    if (video && typeof video.currentTime === 'number' && video.duration > 0) {
+      return (video.currentTime / video.duration) * 100;
+    }
+    // YouTube/Bunny/Vimeo laufen im iframe: keine Positionsabfrage moeglich.
+    // Der Raum haelt den Player ohnehin an der Slot-Zeit synchron, deshalb
+    // ist die verstrichene Zeit seit Slot-Start ein belastbarer Ersatz.
+    var base = (startTs !== null) ? startTs : openedAt;
+    var elapsed = (Date.now() - base) / 1000;
+    if (elapsed <= 0) return 0; // Warteraum vor Start
+    return (elapsed / durationSec) * 100;
+  }
+
+  function clamp(p) {
+    p = Math.round(p);
+    if (isNaN(p) || p < 0) return 0;
+    return p > 100 ? 100 : p;
+  }
+
+  // ── Senden ────────────────────────────────────────────────────
+  function send(force) {
+    var pct = clamp(computePct());
+    if (!force && pct <= lastSent) return;
+    lastSent = pct;
+
+    var payload = JSON.stringify({ reg: token, pct: pct });
+    try {
+      if (navigator.sendBeacon) {
+        // Blob mit JSON-Typ: der Endpunkt liest php://input.
+        navigator.sendBeacon(ENDPOINT, new Blob([payload], { type: 'application/json' }));
+        return;
+      }
+    } catch (e) { /* Fallback unten */ }
+
+    try {
+      fetch(ENDPOINT, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: payload,
+        keepalive: true
+      }).catch(function () {});
+    } catch (e) { /* still */ }
+  }
+
+  setInterval(function () { send(false); }, 60000);
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'hidden') send(true);
+  });
+  window.addEventListener('pagehide', function () { send(true); });
+
+  // ── Rueckweg in die Community ─────────────────────────────────
+  var COMMUNITY_URL = '/dashboard';
+
+  function backLink() {
+    var brand = document.querySelector('.gl-wr-brand');
+    if (!brand || !brand.parentNode) return;
+    var a = document.createElement('a');
+    a.href = COMMUNITY_URL;
+    a.textContent = '\u2190 Community';
+    a.style.cssText = 'font-size:12.5px;font-weight:600;color:#6b7280;text-decoration:none;'
+                    + 'margin-right:10px;flex-shrink:0;white-space:nowrap';
+    a.addEventListener('click', function () { send(true); });
+    brand.parentNode.insertBefore(a, brand);
+  }
+
+  // Overlay am Ende: fuehrt aktiv zurueck, statt den Teilnehmer im
+  // abgelaufenen Raum sitzen zu lassen.
+  var endShown = false;
+  function showEnd() {
+    if (endShown) return;
+    endShown = true;
+    send(true);
+
+    var wrap = document.getElementById('glVideoWrap') || document.body;
+    var box = document.createElement('div');
+    box.style.cssText = 'position:absolute;inset:0;z-index:12;display:flex;flex-direction:column;'
+      + 'align-items:center;justify-content:center;text-align:center;padding:24px;'
+      + 'background:rgba(255,255,255,.96);backdrop-filter:blur(4px)';
+    box.innerHTML =
+      '<h2 style="font-size:20px;font-weight:800;color:#111827;margin:0 0 8px">Workshop beendet</h2>'
+      + '<p style="font-size:14px;color:#6b7280;margin:0 0 20px;max-width:320px">'
+      + 'Deine Zusammenfassung wartet in der Community.</p>'
+      + '<a href="' + COMMUNITY_URL + '" style="display:inline-block;background:#10b981;color:#fff;'
+      + 'padding:14px 30px;border-radius:50px;font-weight:800;text-decoration:none;font-size:16px">'
+      + 'Zur Community</a>'
+      + '<div id="wsfEndCd" style="font-size:12px;color:#9ca3af;margin-top:14px"></div>';
+    if (getComputedStyle(wrap).position === 'static') wrap.style.position = 'relative';
+    wrap.appendChild(box);
+
+    var left = 8;
+    var cd = document.getElementById('wsfEndCd');
+    var tick = setInterval(function () {
+      left--;
+      if (cd) cd.textContent = 'Weiter in ' + left + ' Sekunden \u2026';
+      if (left <= 0) { clearInterval(tick); location.href = COMMUNITY_URL; }
+    }, 1000);
+  }
+
+  function watchEnd() {
+    var video = document.getElementById('glVideo');
+    if (video && typeof video.addEventListener === 'function' && video.tagName === 'VIDEO') {
+      video.addEventListener('ended', showEnd);
+    }
+    // Fallback fuer iframe-Player: Slot-Ende ueber die Zeitachse erkennen.
+    setInterval(function () {
+      if (clamp(computePct()) >= 99) showEnd();
+    }, 5000);
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', function () { backLink(); watchEnd(); send(false); });
+  } else {
+    backLink(); watchEnd(); send(false);
+  }
+})();
