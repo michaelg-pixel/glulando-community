@@ -1,42 +1,30 @@
 <?php
 /**
- * glulando.de — WsfStepExecutor v1.1 (06.08.2026)
+ * glulando.de — WsfStepExecutor v1.2 (06.08.2026)
  *
- * v1.1: + Kurs-gesteuertes Angebot. Die Sequenz zeigt jetzt auf einen KURS
- *       (wsf_sequences.course_id), nicht mehr auf eine hart eingetragene URL.
- *       Der Checkout-Link wird zur Laufzeit aus courses.digistore_product_id
- *       gebaut. Vorher lag dieselbe Information an drei Stellen (cta_url im
- *       Pitch-Schritt, nochmal im Last-Call, Produkt-ID separat fuer den
- *       Kauf-Stopp) — drei Stellen, die auseinanderlaufen koennen. Jetzt
- *       waehlt der Admin den Kurs EINMAL, alles andere zieht nach.
- *       Eine explizit gesetzte payload.cta_url gewinnt weiterhin (z.B. wenn
- *       der T0-Post in den Webinarraum statt zum Checkout fuehren soll).
+ * v1.2: + Platzhalter im Text. {{name}} und {{stop_url}} werden pro
+ *       Teilnehmer ersetzt. {{stop_url}} ist der Ausstieg aus dem Funnel —
+ *       ohne ihn haette ein Teilnehmer keinen Weg, die Beitraege loszuwerden:
+ *       Push liesse sich in den Einstellungen abschalten und der Newsletter
+ *       abbestellen, aber die Feed-Posts liefen weiter. Ein Automatismus ohne
+ *       Ausstieg ist kein Funnel, sondern eine Zumutung.
+ * v1.1: + Kurs-gesteuertes Angebot (wsf_sequences.course_id). Der
+ *       Checkout-Link wird zur Laufzeit aus courses.digistore_product_id
+ *       gebaut. Explizite payload.cta_url gewinnt weiterhin.
  *
  * Fuehrt EINEN faelligen Schritt eines Workshop-Funnels aus. Fuenf Kanaele:
+ *   post / post_update / comment / push / email
  *
- *   post         Neuer Post im Feed — NUR fuer den Teilnehmer sichtbar
- *                (posts.visible_user_id). T0-Post ist angepinnt und traegt
- *                bewusst noch KEIN Angebot.
- *   post_update  Patcht einen frueheren Post desselben Laufs (ueber anchor_key).
- *                Damit erscheint der CTA erst nach dem Workshop AM SELBEN Post
- *                — Kommentare, Reaktionen und Video-Position bleiben erhalten.
- *   comment      KI-Experte kommentiert unter dem Anker-Post.
- *   push         Gezielte Web-Push an genau diesen Teilnehmer.
- *   email        Mail via Mailjet.
+ * ZEITFELDER: Ablaufzeitpunkte als ISO-8601 MIT Offset (gmdate('c')).
+ * posts.metadata wird an zwei Stellen unterschiedlich geparst —
+ * resolveScarcity() ohne Zonen-Annahme (Server = Berlin), resolveCta()
+ * explizit als UTC. Ein nacktes 'Y-m-d H:i:s' waere je nach Pfad versetzt.
  *
- * ZEITFELDER: alle Ablaufzeitpunkte werden als ISO-8601 MIT Offset
- * geschrieben (gmdate('c')). Grund: posts.metadata wird an zwei Stellen
- * unterschiedlich geparst — resolveScarcity() nutzt strtotime() ohne
- * Zonen-Annahme (Server = Europe/Berlin), resolveCta() parst explizit als
- * UTC. Ein nacktes 'Y-m-d H:i:s' waere je nach Pfad um 1-2 Stunden versetzt.
- *
- * EU AI ACT Art. 50: jeder KI-erzeugte Post/Kommentar bekommt
- * is_ai_generated / is_ai_reply = 1 plus fake_member_id bzw.
- * display_name_override — sonst fehlt das Pflicht-Badge.
+ * EU AI ACT Art. 50: KI-Posts/-Kommentare bekommen is_ai_generated bzw.
+ * is_ai_reply = 1 plus fake_member_id — sonst fehlt das Pflicht-Badge.
  *
  * UWG: KI-Experten duerfen erklaeren und einordnen, aber sich NIE als
- * zufriedene Kaeufer ausgeben (Anhang Nr. 23b/23c). Der Text kommt aus der
- * vom Admin gepflegten payload — die Pruefung liegt bewusst dort.
+ * zufriedene Kaeufer ausgeben (Anhang Nr. 23b/23c).
  */
 
 namespace Glulando\Services;
@@ -51,9 +39,7 @@ class WsfStepExecutor
 
     public function __construct() { $this->db = Database::getInstance(); }
 
-    /**
-     * @return array{ok:bool, post_id:?int, error:?string}
-     */
+    /** @return array{ok:bool, post_id:?int, error:?string} */
     public function execute(object $run, object $step, array $payload): array
     {
         try {
@@ -74,7 +60,7 @@ class WsfStepExecutor
 
     private function doPost(object $run, array $payload): array
     {
-        $content = trim((string)($payload['content'] ?? ''));
+        $content = $this->personalize(trim((string)($payload['content'] ?? '')), $run);
         $mediaUrl = $payload['media_url'] ?? null;
         $mediaType = in_array($payload['media_type'] ?? 'none', ['image','video','bunny_video','none'], true)
             ? $payload['media_type'] : 'none';
@@ -140,7 +126,7 @@ class WsfStepExecutor
 
         if (isset($payload['content']) && trim((string)$payload['content']) !== '') {
             $sets[] = 'content = ?';
-            $vals[] = trim((string)$payload['content']);
+            $vals[] = $this->personalize(trim((string)$payload['content']), $run);
         }
         if (array_key_exists('pinned', $payload)) {
             $sets[] = 'is_pinned = ?';
@@ -158,7 +144,7 @@ class WsfStepExecutor
 
     private function doComment(object $run, object $step, array $payload): array
     {
-        $content = trim((string)($payload['content'] ?? ''));
+        $content = $this->personalize(trim((string)($payload['content'] ?? '')), $run);
         if ($content === '') return ['ok' => false, 'post_id' => null, 'error' => 'Kommentar ohne Inhalt'];
 
         $anchorId = (new WsfRunService())->anchorPostId((int)$run->id, $step->anchor_key ?? null);
@@ -191,9 +177,9 @@ class WsfStepExecutor
         $body  = trim((string)($payload['body'] ?? ''));
         if ($title === '') return ['ok' => false, 'post_id' => null, 'error' => 'Push ohne Titel'];
 
-        $res = (new PushService())->sendToUser((int)$run->user_id, (int)$run->webapp_id, [
-            'title' => $title,
-            'body'  => $body,
+        (new PushService())->sendToUser((int)$run->user_id, (int)$run->webapp_id, [
+            'title' => $this->personalize($title, $run),
+            'body'  => $this->personalize($body, $run),
             'icon'  => $this->pushIcon((int)$run->webapp_id),
             'tag'   => 'wsf-' . (int)$run->id,
             'data'  => ['url' => (string)($payload['url'] ?? '/dashboard')],
@@ -217,29 +203,70 @@ class WsfStepExecutor
         $html    = trim((string)($payload['html'] ?? ''));
         if ($subject === '' || $html === '') return ['ok' => false, 'post_id' => null, 'error' => 'Mail ohne Betreff/Body'];
 
-        $u = $this->db->queryOne("SELECT email, COALESCE(first_name, name) AS nm FROM users WHERE id = ?", [(int)$run->user_id]);
+        $u = $this->db->queryOne("SELECT email FROM users WHERE id = ?", [(int)$run->user_id]);
         if (!$u || empty($u->email)) return ['ok' => false, 'post_id' => null, 'error' => 'Keine E-Mail-Adresse'];
 
         $marketing = array_key_exists('marketing', $payload)
             ? (bool)$payload['marketing']
             : ((int)$step->offset_minutes > 0);
 
-        $name = (string)($u->nm ?: 'Du');
         $ok = (new MailService())->send(
-            (string)$u->email, $name,
-            str_replace('{{name}}', $name, $subject),
-            str_replace('{{name}}', $name, $html),
+            (string)$u->email, $this->firstName($run),
+            $this->personalize($subject, $run),
+            $this->personalize($html, $run),
             '', $marketing
         );
         return ['ok' => $ok, 'post_id' => null, 'error' => $ok ? null : 'Mailversand fehlgeschlagen'];
     }
 
+    // ────────────────────────────────────── Personalisierung
+
+    /** Ersetzt {{name}} und {{stop_url}} pro Teilnehmer. */
+    private function personalize(string $text, object $run): string
+    {
+        if ($text === '') return '';
+        if (str_contains($text, '{{name}}')) {
+            $text = str_replace('{{name}}', $this->firstName($run), $text);
+        }
+        if (str_contains($text, '{{stop_url}}')) {
+            $text = str_replace('{{stop_url}}', $this->stopUrl($run), $text);
+        }
+        return $text;
+    }
+
+    private function firstName(object $run): string
+    {
+        $u = $this->db->queryOne("SELECT COALESCE(NULLIF(first_name,''), name) AS nm FROM users WHERE id = ?", [(int)$run->user_id]);
+        $nm = trim((string)($u->nm ?? ''));
+        return $nm !== '' ? $nm : 'Du';
+    }
+
+    /**
+     * Ausstiegs-Link. Nutzt den Registrierungs-Token — derselbe Weg wie der
+     * Magic-Link, nur mit to=stop. Ohne Registrierung (manuelles Enrollment)
+     * bleibt der Platzhalter leer statt einen toten Link zu erzeugen.
+     */
+    private function stopUrl(object $run): string
+    {
+        $regId = (int)($run->registration_id ?? 0);
+        if ($regId <= 0) return '';
+        $r = $this->db->queryOne("SELECT optin_token FROM webinar_registrations WHERE id = ?", [$regId]);
+        $tok = trim((string)($r->optin_token ?? ''));
+        if ($tok === '') return '';
+        return 'https://' . $this->host((int)$run->webapp_id) . '/zugang?t=' . urlencode($tok) . '&to=stop';
+    }
+
+    private function host(int $webappId): string
+    {
+        $wa = $this->db->queryOne("SELECT subdomain FROM webapps WHERE id = ?", [$webappId]);
+        $sub = strtolower(trim((string)($wa->subdomain ?? '')));
+        return ($sub === '' || $sub === 'glulando' || $sub === 'www') ? 'glulando.de' : "{$sub}.glulando.de";
+    }
+
     // ───────────────────────────────────────────────── Meta
 
     /**
-     * v1.1: Angebot der Sequenz. Zuerst der am Kurs hinterlegte
-     * DS24-Checkout, dann Kurstitel als Button-Fallback.
-     *
+     * Angebot der Sequenz: DS24-Checkout des am Kurs hinterlegten Produkts.
      * @return array{url:string,title:string}|null
      */
     private function sequenceOffer(int $sequenceId): ?array
@@ -272,8 +299,6 @@ class WsfStepExecutor
         $meta = [];
         $baseTs = strtotime(((string)$run->start_at) . ' UTC') ?: time();
 
-        // Explizite URL gewinnt (z.B. T0-Post -> Webinarraum). Sonst der
-        // Checkout des an der Sequenz hinterlegten Kurses.
         $url = trim((string)($payload['cta_url'] ?? ''));
         if ($url === '' && !empty($payload['use_offer'])) {
             $offer = $this->sequenceOffer((int)($run->sequence_id ?? 0));
