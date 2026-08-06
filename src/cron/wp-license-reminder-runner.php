@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — WP-Plugin Lizenz-Ablauf-Erinnerungen v1.0.2 (06.08.2026)
+ * glulando.de — WP-Plugin Lizenz-Ablauf-Erinnerungen v1.1 (06.08.2026)
  *
  * Aufruf: standalone via src/cron/wp-license-reminder.php (taeglich).
  *
@@ -13,12 +13,15 @@
  * Weil expires_at Teil des Unique-Keys ist, startet nach jeder Verlaengerung
  * automatisch ein frischer Erinnerungs-Zyklus fuer die neue Laufzeit.
  *
- * Ausgenommen: Trials, refunded/suspended, Lizenzen ohne expires_at.
+ * Ausgenommen: Trials, refunded/suspended, Lizenzen ohne expires_at UND
+ * Plugins ohne ds24_product_id (siehe v1.1).
  *
- * v1.0.2: Eigener flock entfernt — der Lock liegt jetzt im Entry-File
- *         (glCronLock), sonst droht der /tmp-Root-Ownership-Bug vom 23.07.
- * v1.0.1: Umlaut-Escapes in doppelte Anfuehrungszeichen gefixt
- *         + expireDueLicenses() vorgeschaltet (Status-Hygiene).
+ * v1.1: KEINE Erinnerung fuer Plugins ohne ds24_product_id. Ohne DS24-Produkt
+ *       gibt es keinen Checkout — eine Mail "Jetzt verlaengern" waere eine
+ *       Zahlungsaufforderung ohne Bezahlmoeglichkeit. Solche Faelle werden
+ *       stattdessen als Warnung geloggt, damit das Produkt nachgetragen wird.
+ * v1.0.2: Eigener flock entfernt — Lock liegt im Entry-File (glCronLock).
+ * v1.0.1: Umlaut-Escapes gefixt + expireDueLicenses() vorgeschaltet.
  */
 
 use Glulando\Core\Database;
@@ -34,6 +37,9 @@ function runWpLicenseReminders(): void
         try { (new \Glulando\Services\WpPluginRenewalService())->expireDueLicenses(); }
         catch (\Throwable $e) { error_log('[WpLicenseReminder] expireDue: ' . $e->getMessage()); }
 
+        // v1.1: Warnen, wenn faellige Lizenzen zu Plugins ohne DS24-Produkt gehoeren.
+        wpLicenseReminderWarnMissingProduct($db);
+
         $rows = $db->query(
             "SELECT l.id, l.license_key, l.customer_email, l.expires_at,
                     DATEDIFF(l.expires_at, NOW()) AS days_left,
@@ -45,6 +51,7 @@ function runWpLicenseReminders(): void
                 AND (l.plan IS NULL OR l.plan <> 'trial')
                 AND l.expires_at IS NOT NULL
                 AND l.customer_email IS NOT NULL AND l.customer_email <> ''
+                AND p.ds24_product_id IS NOT NULL AND p.ds24_product_id <> ''
                 AND l.expires_at BETWEEN DATE_SUB(NOW(), INTERVAL 3 DAY)
                                      AND DATE_ADD(NOW(), INTERVAL 14 DAY)
               ORDER BY l.expires_at ASC
@@ -82,6 +89,42 @@ function runWpLicenseReminders(): void
     }
 }
 
+/**
+ * v1.1: Meldet Lizenzen, die eine Erinnerung braeuchten, deren Plugin aber
+ * kein DS24-Produkt hat. Es wird KEINE Mail verschickt — der Kunde koennte
+ * gar nicht verlaengern. Der Log-Eintrag ist der Hinweis, die ds24_product_id
+ * in wp_plugins nachzutragen.
+ */
+function wpLicenseReminderWarnMissingProduct(Database $db): void
+{
+    try {
+        $rows = $db->query(
+            "SELECT p.slug, COUNT(*) AS cnt
+               FROM wp_plugin_licenses l
+               JOIN wp_plugins p ON p.id = l.plugin_id
+              WHERE l.status IN ('active','expired')
+                AND (l.plan IS NULL OR l.plan <> 'trial')
+                AND l.expires_at IS NOT NULL
+                AND l.customer_email IS NOT NULL AND l.customer_email <> ''
+                AND (p.ds24_product_id IS NULL OR p.ds24_product_id = '')
+                AND l.expires_at BETWEEN DATE_SUB(NOW(), INTERVAL 3 DAY)
+                                     AND DATE_ADD(NOW(), INTERVAL 14 DAY)
+              GROUP BY p.slug"
+        );
+        if (empty($rows)) return;
+
+        foreach ($rows as $r) {
+            $msg = "[WpLicenseReminder] WARNUNG: {$r->cnt} Lizenz(en) von '{$r->slug}' "
+                 . "laufen ab, aber das Plugin hat keine ds24_product_id — "
+                 . "keine Erinnerung verschickt (kein Checkout moeglich).";
+            echo '  ' . $msg . "\n";
+            error_log($msg);
+        }
+    } catch (\Throwable $e) {
+        error_log('[WpLicenseReminder] Warn-Query-Fehler: ' . $e->getMessage());
+    }
+}
+
 /** @return string|null t14 | t3 | post — null = ausserhalb der Fenster */
 function wpLicenseReminderStage(int $daysLeft): ?string
 {
@@ -95,6 +138,7 @@ function wpLicenseReminderUrl(?string $ds24ProductId, string $slug): string
 {
     $pid = trim((string)($ds24ProductId ?? ''));
     if ($pid !== '') return 'https://www.digistore24.com/product/' . rawurlencode($pid);
+    // Sollte ab v1.1 nicht mehr erreicht werden (Query filtert leere IDs raus).
     return 'https://glulando.de/plugin/' . rawurlencode($slug);
 }
 
