@@ -1,6 +1,16 @@
 <?php
 /**
- * glulando.de — Webinar Email Service v1.4
+ * glulando.de — Webinar Email Service v1.5
+ * v1.5 — 2026-08-06: MAGIC-LINK statt nackter Raum-URL. Alle Teilnehmer-Links
+ *         (Bestaetigung, Erinnerung, Replay, No-Show) laufen jetzt ueber
+ *         /zugang?t={optin_token}&to=… — der Klick loggt den Teilnehmer ein
+ *         UND fuehrt ans Ziel. Vorher zeigten die Mails auf /w/{slug}/live:
+ *         der Raum ging auf, aber die Community-Session fehlte. Nach dem
+ *         Workshop landete der Teilnehmer damit ausgeloggt im Feed und sah
+ *         weder seinen Workshop-Post noch den Funnel.
+ *         joinUrl() faellt auf den alten Direkt-Link zurueck, wenn keine
+ *         Registrierung mit Token existiert (z.B. Alt-Datensaetze) — es geht
+ *         also nie eine Mail ohne Link raus.
  * v1.4 — 2026-07-16: EVERGREEN-Fix für Nachher-Mails. sendEvergreenReplays()
  *         und sendEvergreenNoShows() lösen Replay-/No-Show-Follow-up (inkl.
  *         Pitch-Link) pro Teilnehmer auf Basis von selected_date/selected_time
@@ -17,7 +27,7 @@
  *         No-Show-/Reminder-Dedup (NOT EXISTS auf webinar_email_log) konnte
  *         nicht greifen. Jetzt korrektes prepared INSERT inkl. sent_at.
  * v1.1 — 2026-03-13: Funnel-URLs (/w/{slug}/live, /replay) statt /webinars/{id}
- * 
+ *
  * Orchestriert zwei Kanäle:
  * 1. Mailjet (Plattform): Transaktionale Emails (DOI, Webinar-Link, Replay)
  * 2. Admin-Autoresponder: Kontakt + Tags pushen (Erinnerungen macht der Autoresponder)
@@ -78,7 +88,8 @@ class WebinarEmailService
         $webinar = $this->loadWebinar($webinarId);
         if (!$webinar) return false;
 
-        $liveUrl = $this->buildFunnelUrl($webappId, $webinar, 'live', $email);
+        // v1.5: Magic-Link — loggt ein und fuehrt in den Raum.
+        $liveUrl = $this->joinUrl($webappId, $webinarId, $email, 'room', $webinar);
 
         // Echten gebuchten Termin der Registrierung laden (Evergreen-Slot).
         $dateStr = $this->resolveBookedDate($webinarId, $email, $webinar);
@@ -138,7 +149,8 @@ class WebinarEmailService
 
         $sent = 0;
         foreach ($rows as $r) {
-            $liveUrl = $this->buildFunnelUrl($r->webapp_id, $r, 'live', $r->email);
+            // v1.5: Token liegt in der Zeile -> direkt verwenden.
+            $liveUrl = $this->joinUrlFromToken((int)$r->webapp_id, $r->optin_token ?? null, 'room', $r);
             $ok = $this->mail->sendByType('webinar_reminder', $r->email, $r->name ?: 'Teilnehmer', [
                 'webinar_title' => $r->title,
                 'webinar_url'   => $liveUrl,
@@ -169,7 +181,7 @@ class WebinarEmailService
         $sent = 0;
         foreach ($rows as $r) {
             if (empty($r->replay_available)) continue; // nur wenn Replay erlaubt
-            $replayUrl = $this->buildFunnelUrl((int)$r->webapp_id, $r, 'replay', $r->email);
+            $replayUrl = $this->joinUrlFromToken((int)$r->webapp_id, $r->optin_token ?? null, 'replay', $r);
             $ok = $this->mail->sendByType('webinar_replay', $r->email, $r->name ?: 'Teilnehmer', [
                 'webinar_title' => $r->title,
                 'replay_url'    => $replayUrl,
@@ -189,9 +201,8 @@ class WebinarEmailService
         $rows = $this->selectEndedSlots('noshow_followup', $graceMinutes, /*onlyNoShow*/ true);
         $sent = 0;
         foreach ($rows as $r) {
-            $url = !empty($r->replay_available)
-                ? $this->buildFunnelUrl((int)$r->webapp_id, $r, 'replay', $r->email)
-                : $this->buildFunnelUrl((int)$r->webapp_id, $r, 'live', $r->email);
+            $to = !empty($r->replay_available) ? 'replay' : 'room';
+            $url = $this->joinUrlFromToken((int)$r->webapp_id, $r->optin_token ?? null, $to, $r);
             $ok = $this->mail->sendByType('webinar_noshow', $r->email, $r->name ?: 'Teilnehmer', [
                 'webinar_title' => $r->title,
                 'webinar_url'   => $url,
@@ -209,12 +220,14 @@ class WebinarEmailService
      * Teilnehmer-Registrierungen, deren individueller Slot vorbei ist.
      * Slot-Ende = selected_date + selected_time + duration_minutes.
      * Fenster: Slot-Ende zwischen (jetzt - 48h) und (jetzt - graceMinutes).
+     *
+     * v1.5: + wr.optin_token (fuer den Magic-Link).
      */
     private function selectEndedSlots(string $eventType, int $graceMinutes, bool $onlyNoShow): array
     {
         $noShowClause = $onlyNoShow ? ' AND wr.attended = 0' : '';
         return $this->db->query(
-            "SELECT wr.webinar_id, wr.email, wr.name, wr.webapp_id,
+            "SELECT wr.webinar_id, wr.email, wr.name, wr.webapp_id, wr.optin_token,
                     w.title, w.slug, w.replay_available
              FROM webinar_registrations wr
              JOIN webinars w ON w.id = wr.webinar_id
@@ -248,7 +261,7 @@ class WebinarEmailService
         if (!$webinar || !$webinar->replay_available) return 0;
 
         $rows = $this->db->query(
-            "SELECT wr.email, wr.name, wr.webapp_id 
+            "SELECT wr.email, wr.name, wr.webapp_id, wr.optin_token
              FROM webinar_registrations wr
              WHERE wr.webinar_id = ? AND wr.confirmed = 1
                AND NOT EXISTS (
@@ -260,7 +273,7 @@ class WebinarEmailService
 
         $sent = 0;
         foreach ($rows as $r) {
-            $replayUrl = $this->buildFunnelUrl($webinar->webapp_id, $webinar, 'replay', $r->email);
+            $replayUrl = $this->joinUrlFromToken((int)$webinar->webapp_id, $r->optin_token ?? null, 'replay', $webinar);
             $ok = $this->mail->sendByType('webinar_replay', $r->email, $r->name ?: 'Teilnehmer', [
                 'webinar_title' => $webinar->title,
                 'replay_url'    => $replayUrl,
@@ -287,7 +300,7 @@ class WebinarEmailService
         if (!$webinar) return 0;
 
         $rows = $this->db->query(
-            "SELECT wr.email, wr.name, wr.webapp_id
+            "SELECT wr.email, wr.name, wr.webapp_id, wr.optin_token
              FROM webinar_registrations wr
              WHERE wr.webinar_id = ? AND wr.confirmed = 1 AND wr.attended = 0
                AND NOT EXISTS (
@@ -300,9 +313,8 @@ class WebinarEmailService
         $sent = 0;
         foreach ($rows as $r) {
             // NoShow bekommt Replay-Link wenn verfuegbar, sonst Live-Link
-            $url = $webinar->replay_available
-                ? $this->buildFunnelUrl($webinar->webapp_id, $webinar, 'replay', $r->email)
-                : $this->buildFunnelUrl($webinar->webapp_id, $webinar, 'live', $r->email);
+            $to = $webinar->replay_available ? 'replay' : 'room';
+            $url = $this->joinUrlFromToken((int)$webinar->webapp_id, $r->optin_token ?? null, $to, $webinar);
 
             $ok = $this->mail->sendByType('webinar_noshow', $r->email, $r->name ?: 'Teilnehmer', [
                 'webinar_title' => $webinar->title,
@@ -321,19 +333,53 @@ class WebinarEmailService
     }
 
     // ═══════════════════════════════════════════════════════════
-    //  URL BUILDER — Funnel-URLs mit Email-Tracking
+    //  URL BUILDER
     // ═══════════════════════════════════════════════════════════
 
-    private function buildFunnelUrl(int $webappId, object $webinar, string $page, string $email = ''): string
+    /**
+     * v1.5: Magic-Link. Sucht den Registrierungs-Token zur Adresse und baut
+     * /zugang?t=…&to=… — der Klick loggt ein und leitet ans Ziel weiter.
+     */
+    private function joinUrl(int $webappId, int $webinarId, string $email, string $to, object $webinar): string
     {
-        $webapp = $this->db->queryOne("SELECT subdomain FROM webapps WHERE id = ?", [$webappId]);
-        $host = $webapp ? ($webapp->subdomain . '.glulando.de') : 'glulando.de';
-        $slug = $webinar->slug ?? $webinar->id;
-        $url = "https://{$host}/w/{$slug}/{$page}";
-        if ($email) {
-            $url .= '?email=' . urlencode($email);
+        $token = null;
+        try {
+            $reg = $this->db->queryOne(
+                "SELECT optin_token FROM webinar_registrations
+                 WHERE webinar_id = ? AND email = ? AND optin_token IS NOT NULL
+                 ORDER BY id DESC LIMIT 1",
+                [$webinarId, $email]
+            );
+            $token = $reg->optin_token ?? null;
+        } catch (\Throwable $e) {
+            error_log('[WebinarEmail] joinUrl lookup: ' . $e->getMessage());
         }
-        return $url;
+        return $this->joinUrlFromToken($webappId, $token, $to, $webinar);
+    }
+
+    /**
+     * Baut den Magic-Link aus einem bereits vorliegenden Token. Ohne Token
+     * (Alt-Datensaetze) Rueckfall auf den bisherigen Direkt-Link, damit nie
+     * eine Mail ohne funktionierenden Link rausgeht.
+     */
+    private function joinUrlFromToken(int $webappId, ?string $token, string $to, object $webinar): string
+    {
+        $host = $this->host($webappId);
+        $token = trim((string)$token);
+        if ($token !== '') {
+            $to = in_array($to, ['room', 'replay', 'feed'], true) ? $to : 'feed';
+            return "https://{$host}/zugang?t=" . urlencode($token) . "&to=" . $to;
+        }
+        $slug = $webinar->slug ?? ($webinar->id ?? '');
+        $page = ($to === 'replay') ? 'replay' : 'live';
+        return "https://{$host}/w/{$slug}/{$page}";
+    }
+
+    private function host(int $webappId): string
+    {
+        $wa = $this->db->queryOne("SELECT subdomain FROM webapps WHERE id = ?", [$webappId]);
+        $sub = strtolower(trim((string)($wa->subdomain ?? '')));
+        return ($sub === '' || $sub === 'glulando' || $sub === 'www') ? 'glulando.de' : "{$sub}.glulando.de";
     }
 
     // ═══════════════════════════════════════════════════════════
@@ -419,6 +465,7 @@ class WebinarEmailService
             <p>deine Anmeldung zum Webinar <strong>{$w->title}</strong> ist bestätigt!</p>
             {$dateBlock}
             <p><a href='{$url}' style='background:#1E40AF;color:#fff;padding:12px 24px;border-radius:6px;text-decoration:none;font-weight:600;display:inline-block;'>Zum Webinar-Raum 🎬</a></p>
+            <p style='font-size:13px;color:#64748b;'>Dieser Link ist persönlich — bitte nicht weitergeben, er öffnet deinen Zugang.</p>
             <p style='font-size:13px;color:#64748b;'>Falls der Button nicht funktioniert, kopiere diesen Link in deinen Browser:<br><a href='{$url}' style='color:#1E40AF;word-break:break-all;'>{$url}</a></p>
             <p style='color:#64748b;font-size:13px;'>Tipp: Setze dir eine Erinnerung im Kalender.</p>"
         );
