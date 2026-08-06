@@ -1,6 +1,15 @@
 <?php
 /**
- * glulando.de — Cron Runner v7.6
+ * glulando.de — Cron Runner v7.7
+ * v7.7 06.08.2026: + runWorkshopFunnel() (minutely) — verarbeitet die
+ *      persoenlichen Zeitachsen des Workshop-Funnels (wsf_run_steps).
+ *      MUSS minutely laufen: die Sequenz enthaelt Schritte mit Minuten-
+ *      Aufloesung (T-10 Min "Startet gleich", T+50 Min CTA-Einblendung am
+ *      angepinnten Post). Bei stuendlichem Lauf waeren diese wertlos.
+ *      Logik im Service (WsfRunnerService::processDue): atomarer Claim je
+ *      Schritt, Watch-Gate (min/max_watch_pct), Stale-Schutz von 12h damit
+ *      nach einem Cron-Ausfall nicht die ganze Sequenz auf einmal feuert.
+ *      File-Lock im Runner-File. HTTP-Fallback: WsfRunnerController::cron.
  * v7.6 30.07.2026: + runMemberEngagement() (daily) — MemberEngagementService
  *      + member-engagement-cron.php waren seit Bau NIE im Cron verdrahtet
  *      (weder required noch aufgerufen) -> member_engagement_log blieb leer,
@@ -137,6 +146,7 @@ require_once __DIR__ . '/push-schedule-runner.php';
 require_once __DIR__ . '/esp-worker-runner.php';
 require_once __DIR__ . '/diary-reminder-runner.php';
 require_once __DIR__ . '/member-engagement-cron.php';
+require_once __DIR__ . '/wsf-runner.php'; // v7.7 Workshop-Funnel
 
 use Glulando\Core\Database;
 
@@ -176,6 +186,7 @@ if ($mode === 'minutely') {
     runScheduledPushes();
     runWebinarSequences();
     runEspBridgeQueue();
+    runWorkshopFunnel();
     publishScheduledPosts($db);
 }
 
@@ -264,6 +275,8 @@ if ($mode === 'daily') {
     if ($psClean) echo "  Push-Schedule Cleanup: {$psClean} alte Eintraege\n";
     $drClean = $db->execute("DELETE FROM diary_reminders_sent WHERE sent_date < DATE_SUB(CURDATE(), INTERVAL 30 DAY)");
     if ($drClean) echo "  Diary-Reminder Cleanup: {$drClean} alte Eintraege\n";
+    $wsfClean = $db->execute("DELETE rs FROM wsf_run_steps rs JOIN wsf_runs r ON r.id = rs.run_id WHERE r.status IN ('done','cancelled') AND r.updated_at < DATE_SUB(NOW(), INTERVAL 180 DAY)");
+    if ($wsfClean) echo "  Workshop-Funnel Cleanup: {$wsfClean} alte Schritte\n";
     runSalesChatCleanup();
     cleanupGroupInvitations();
 }
