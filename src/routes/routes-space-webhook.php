@@ -1,6 +1,16 @@
 <?php
 /**
- * glulando — Digistore24 Webhook Routes v1.2
+ * glulando — Webhook Routes v1.3 (Digistore24 + Mailjet)
+ *
+ * v1.3 06.08.2026: + Mailjet-Event-Webhook /api/webhooks/mailjet.
+ *   Fuellt aus bounce/blocked/spam/unsub die Sperrliste (mail_suppression)
+ *   und schuetzt damit die Domain-Reputation. Bewusst HIER registriert und
+ *   nicht in einer neuen Datei: dies ist bereits die Webhook-Routendatei und
+ *   sie wird nachweislich geladen (die DS24-Webhooks laufen produktiv
+ *   darueber). So entfaellt ein zweiter Eingriff in den zentralen
+ *   Route-Loader (api.php) in derselben Session.
+ *   Absicherung ueber ?secret= (MAILJET_WEBHOOK_SECRET) im Controller —
+ *   Mailjet signiert Event-Webhooks nicht.
  *
  * v1.2 27.07.2026: + Transformations-Webhook
  *   /api/webhooks/digistore24/transformation
@@ -20,10 +30,11 @@
  *   hinterlegte Produkte). KEINE Kollision mit dem Plattform-Plan-Webhook
  *   (/api/webhooks/digistore24, BillingController), da eigener Subpfad.
  *
- * Public (kein Auth) — DS24 ruft serverseitig auf.
+ * Public (kein Auth) — die Anbieter rufen serverseitig auf.
  */
 use Glulando\Controllers\SpaceDigistoreController;
 use Glulando\Controllers\TransformationDigistoreController;
+use Glulando\Controllers\MailjetEventController;
 
 return function ($router) {
     // ── Space-Kaeufe (unveraendert) ─────────────────────────────
@@ -39,4 +50,9 @@ return function ($router) {
     // als IPN-Adresse in Digistore24 eintragen.
     $router->post('/api/webhooks/digistore24/transformation',    [TransformationDigistoreController::class, 'webhook']);
     $router->post('/api/v1/webhooks/digistore24/transformation', [TransformationDigistoreController::class, 'webhook']);
+
+    // ── v1.3: Mailjet Event-Webhook (Bounce/Blocked/Spam/Unsub) ─
+    // In Mailjet unter "Event Notifications" eintragen, inkl. ?secret=…
+    $router->post('/api/webhooks/mailjet',    [MailjetEventController::class, 'webhook']);
+    $router->post('/api/v1/webhooks/mailjet', [MailjetEventController::class, 'webhook']);
 };
