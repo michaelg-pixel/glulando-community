@@ -1,7 +1,10 @@
 <?php
 /**
- * glulando.de — WP-Plugin License Verify Routes v1.3 (21.05.2026)
+ * glulando.de — WP-Plugin License Verify Routes v1.4 (06.08.2026)
  *
+ * v1.4: + POST /api/v1/wp-plugin/update-check — WordPress-nativer
+ *        Update-Checker. Liefert Versionsinfo oeffentlich, die Paket-URL
+ *        aber nur bei gueltiger, nicht abgelaufener Lizenz.
  * v1.3: FIX — Routen mit vollem /api/v1-Praefix registriert. Der Router
  *        matcht den kompletten Pfad (kein Auto-Praefix). Vorher waren die
  *        Pfade bare (/wp-plugin/...) registriert -> Aufrufe auf
@@ -18,10 +21,12 @@
  */
 use Glulando\Controllers\WpPluginLicenseController;
 use Glulando\Controllers\WpPluginTrialController;
+use Glulando\Controllers\WpPluginUpdateController;
 use Glulando\Controllers\WpPluginZipController;
 
 return function ($router) {
     $router->post('/api/v1/wp-plugin/verify',          [WpPluginLicenseController::class, 'verify']);
-    $router->post('/api/v1/wp-plugin/trial',           [WpPluginTrialController::class,  'publicRequest']);
-    $router->get('/api/v1/wp-plugin/download/{id}',    [WpPluginZipController::class,    'download']);
+    $router->post('/api/v1/wp-plugin/update-check',    [WpPluginUpdateController::class,  'check']);
+    $router->post('/api/v1/wp-plugin/trial',           [WpPluginTrialController::class,   'publicRequest']);
+    $router->get('/api/v1/wp-plugin/download/{id}',    [WpPluginZipController::class,     'download']);
 };
