@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Webapp/Community Cloner v1.0
+ * glulando.de — Webapp/Community Cloner v1.1
+ *
+ * v1.1: .env-Loader nutzt jetzt putenv() — config/database.php liest via getenv().
  *
  * Dupliziert eine komplette Community (Webapp) inkl. Spaces, Posts, Kommentare,
  * Kurse, KI-Experten, Knowledge-Base, Tools, Gamification, Landingpages, Webinare.
@@ -23,7 +25,11 @@ if (file_exists($envFile)) {
     foreach (file($envFile, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) as $line) {
         if (strpos(trim($line), '#') === 0 || !str_contains($line, '=')) continue;
         [$k, $v] = explode('=', $line, 2);
-        $_ENV[trim($k)] = trim($v, " \t\n\r\0\x0B\"'");
+        $k = trim($k);
+        $v = trim($v, " \t\n\r\0\x0B\"'");
+        if ($k === '') continue;
+        $_ENV[$k] = $v;
+        putenv($k . '=' . $v);
     }
 }
 
@@ -43,7 +49,7 @@ if ($ADMIN < 1)                                 { fwrite(STDERR, "FEHLER: --admi
 $db  = Database::getInstance();
 $pdo = $db->getPdo();
 
-echo "=== Webapp-Cloner v1.0 ===\n";
+echo "=== Webapp-Cloner v1.1 ===\n";
 echo "Quelle: webapp #{$SRC}  ->  Ziel: '{$NAME}' ({$SUB}.glulando.de)\n";
 if ($DRY) echo "*** DRY RUN — keine Aenderungen ***\n";
 echo "\n";
