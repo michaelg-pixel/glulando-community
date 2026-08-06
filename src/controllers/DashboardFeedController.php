@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — DashboardFeedController v1.2
+ * glulando.de — DashboardFeedController v1.3
+ * v1.3 (2026-08-06): + PostVisibility-Filter in getRecentPosts(). Die Query
+ *      selektierte bisher alle Admin-Posts der Webapp. Userbezogene
+ *      Workshop-Funnel-Posts (posts.visible_user_id) werden vom Admin-Account
+ *      angelegt und waeren dadurch im Dashboard ALLER Member aufgetaucht —
+ *      also genau der Leak, den visible_user_id verhindern soll.
  * v1.2: Kein start_course mehr — nur continue_course wenn Member aktiv angefangen hat
  * v1.1: welcome_seen per DB-Query statt JWT
  */
@@ -9,6 +14,7 @@ namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
+use Glulando\Services\PostVisibility;
 
 class DashboardFeedController
 {
@@ -31,7 +37,7 @@ class DashboardFeedController
         $result = [
             'welcome'   => $this->getWelcome($uid, $wid),
             'next_step' => $this->getNextStep($uid, $wid),
-            'posts'     => $this->getRecentPosts($wid),
+            'posts'     => $this->getRecentPosts($wid, (int)$uid),
             'webinar'   => $this->getNextWebinar($wid),
             'featured'  => $this->getFeatured($wid),
         ];
@@ -116,7 +122,11 @@ class DashboardFeedController
         ];
     }
 
-    private function getRecentPosts(int $wid): array
+    /**
+     * v1.3: $uid noetig fuer den Sichtbarkeitsfilter. Bind-Reihenfolge:
+     * webapp_id, dann der Platzhalter aus PostVisibility::sql().
+     */
+    private function getRecentPosts(int $wid, int $uid): array
     {
         $rows = $this->db->query(
             "SELECT p.id, p.content, p.image_url, p.media_type,
@@ -127,8 +137,9 @@ class DashboardFeedController
              JOIN users u ON p.user_id = u.id
              LEFT JOIN community_spaces cs ON p.space_id = cs.id
              WHERE p.webapp_id = ? AND u.role = 'admin'
+               AND " . PostVisibility::sql('p') . "
              ORDER BY p.created_at DESC LIMIT 3",
-            [$wid]
+            array_merge([$wid], PostVisibility::bind($uid))
         );
 
         return array_map(function ($r) {
