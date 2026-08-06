@@ -1,15 +1,19 @@
 <?php
 /**
- * glulando.de — WsfLeadOnboardService v1.0 (06.08.2026)
+ * glulando.de — WsfLeadOnboardService v1.1 (06.08.2026)
  *
  * Macht aus einer Webinar-Anmeldung sofort einen Community-Zugang.
+ *
+ * v1.1: + Tag 'workshop-angemeldet' (TagService). Der Einstiegspunkt jeder
+ *       spaeteren Segmentierung — ohne ihn liesse sich nicht unterscheiden,
+ *       wer ueber den Workshop kam und wer regulaer beigetreten ist.
  *
  * WARUM: Bisher erzeugte die Anmeldung nur eine Zeile in
  * webinar_registrations — kein User, keine Mitgliedschaft. Der Lead haette
  * sich ein ZWEITES Mal registrieren muessen (Passwort + Double-Opt-in), um
- * den Feed und damit seinen Workshop-Post zu sehen. Genau diese zweite Huerde
- * faellt hier weg. Das Formular bleibt wie es ist (Name, E-Mail, Termin,
- * Datenschutz) — vereinfacht wird der Schritt DANACH.
+ * den Feed und damit seinen Workshop-Post zu sehen. Genau diese zweite
+ * Huerde faellt hier weg. Das Formular bleibt wie es ist — vereinfacht wird
+ * der Schritt DANACH.
  *
  * PASSWORTLOS: Der User bekommt einen Zufalls-Hash als Passwort, den niemand
  * kennt. Login laeuft ueber den Magic-Link (WsfJoinController). Setzt der
@@ -17,13 +21,11 @@
  *
  * DOUBLE-OPT-IN: email_verified_at bleibt bewusst NULL. Der Community-Zugang
  * ist eine Service-Leistung zur gebuchten Anmeldung und braucht kein DOI;
- * die Marketing-Einwilligung wird davon GETRENNT im consent_log gefuehrt
- * (macht WebinarEmbedController::afterRegister nur bei aktivem Newsletter-
- * Haken). Verifiziert wird beim ersten Magic-Link-Klick.
+ * die Marketing-Einwilligung wird davon GETRENNT im consent_log gefuehrt.
+ * Verifiziert wird beim ersten Magic-Link-Klick.
  *
  * Fail-silent nach aussen: schlaegt hier etwas fehl, darf die Webinar-
  * Anmeldung NIE scheitern — der Teilnehmer kommt in jedem Fall in den Raum.
- * Der Aufrufer wrappt entsprechend in try/catch.
  */
 
 namespace Glulando\Services;
@@ -61,6 +63,7 @@ class WsfLeadOnboardService
         $this->ensureMembership($userId, $webappId);
         $this->linkRegistration($registrationId, $userId);
         $this->logConsent($userId, $tenantId);
+        $this->applyTags($userId, $webappId, $webinar);
         $this->enrollFunnel($webinar, $webappId, $userId, $registrationId, $selectedDate, $selectedTime);
 
         return $userId;
@@ -149,6 +152,23 @@ class WsfLeadOnboardService
             );
         } catch (\Throwable $e) {
             error_log('[WsfLeadOnboard] consent: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * v1.1: Herkunfts-Tags. Zusaetzlich zum allgemeinen 'workshop-angemeldet'
+     * ein Tag pro Webinar-Slug — so laesst sich spaeter unterscheiden, aus
+     * welchem Workshop jemand kam, ohne die Registrierungen zu joinen.
+     */
+    private function applyTags(int $userId, int $webappId, object $webinar): void
+    {
+        try {
+            $keys = ['workshop-angemeldet'];
+            $slug = trim((string)($webinar->slug ?? ''));
+            if ($slug !== '') $keys[] = 'workshop-' . $slug;
+            TagService::tagMany($userId, $webappId, $keys, 'system');
+        } catch (\Throwable $e) {
+            error_log('[WsfLeadOnboard] tags: ' . $e->getMessage());
         }
     }
 
