@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Route Loader v10.44 (Lite)
+ * glulando.de — Route Loader v10.45 (Lite)
+ * v10.45 06.08.2026: + routes-wsf.php (Workshop-Funnel: Cron-Runner
+ *         GET /api/v1/cron/wsf-runner?secret=... und Watch-Beacon
+ *         POST /api/v1/wsf/watch). Beide bewusst ohne Auth-Middleware —
+ *         Cron per CRON_SECRET, Beacon per optin_token. Im PUBLIC-Block,
+ *         statische Pfade, daher keine Kollision mit {id}-Wildcards.
  * v10.44 31.07.2026: + routes-superadmin-consents.php (Nachweis der
  *         Einwilligungen nach Art. 7 Abs. 1 DSGVO: Liste, Kennzahlen,
  *         CSV-Export. GET /api/v1/superadmin/consents[/stats|/export],
@@ -122,6 +127,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-builder-public.php')($router); // v10.32
     (require $dir . '/routes-booking.php')($router); // v10.34 Terminbuchung
     (require $dir . '/routes-esp.php')($router); // v10.37 ESP-Bridge (Inbound + Worker + Admin)
+    (require $dir . '/routes-wsf.php')($router); // v10.45 Workshop-Funnel (Cron + Watch-Beacon)
 
     // === STATISCHE POST-ROUTEN ===
     (require $dir . '/routes-post-boost.php')($router);
