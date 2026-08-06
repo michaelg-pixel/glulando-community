@@ -1,14 +1,17 @@
 <?php
 /**
- * glulando.de — Webinarraum View v2.7
+ * glulando.de — Webinarraum View v2.7.1
  * Erwartet: $webinarVar (object), $regVar (object|null), $modeVar ('live'|'replay'),
  *           $scheduleVar (array), $fakeChatsVar (array)
+ * v2.7.1 06.08.2026: Fix Querformat — `width:auto` zusammen mit `aspect-ratio`
+ *      liess die Player-Box auf 0 kollabieren (Inhalt ist absolut positioniert).
+ *      Jetzt: volle Breite, `aspect-ratio:auto` + feste Hoehe 70dvh.
  * v2.7 06.08.2026: Mobile-Layout ueberarbeitet (nur CSS, kein JS-Change).
  *      Video laeuft randlos (full-bleed) direkt unter dem Header, der Chat
  *      fuellt als statisches Panel den Rest der Hoehe — die grosse weisse
  *      Leerflaeche unter dem Player entfaellt. Chat-Toggle/Close auf Mobil
  *      ausgeblendet (Chat ist dauerhaft sichtbar). Countdown-Overlay
- *      kontrastreicher. Querformat: Player auf 72dvh begrenzt.
+ *      kontrastreicher.
  * v2.6 06.08.2026: + wsf-room-beacon.js (Workshop-Funnel). Meldet die
  *      Sehquote an /api/v1/wsf/watch und ergaenzt Rueckweg-Link + Ende-
  *      Overlay. Rein additiv: eigene Datei, webinar-room.js unveraendert.
@@ -213,10 +216,9 @@ $roomJson = htmlspecialchars(json_encode($roomData, JSON_UNESCAPED_UNICODE | JSO
     .gl-wr-chathead .close{display:none}
     .gl-wr-msgs{padding:12px 14px;gap:10px}
   }
-  /* Handy im Querformat: Player nicht ueber die Bildschirmhoehe schieben */
+  /* Handy im Querformat: Player auf feste Hoehe statt 16:9-Breitenrechnung */
   @media(max-width:860px) and (orientation:landscape){
-    .gl-wr-stage{align-items:center;background:#000}
-    .gl-wr-videowrap{width:auto;max-width:100%;height:auto;max-height:70dvh;border-bottom:0}
+    .gl-wr-videowrap{width:100%;aspect-ratio:auto;height:70dvh;border-bottom:0}
   }
 </style>
 </head>
