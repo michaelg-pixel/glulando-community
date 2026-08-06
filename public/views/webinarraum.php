@@ -1,8 +1,14 @@
 <?php
 /**
- * glulando.de — Webinarraum View v2.6
+ * glulando.de — Webinarraum View v2.7
  * Erwartet: $webinarVar (object), $regVar (object|null), $modeVar ('live'|'replay'),
  *           $scheduleVar (array), $fakeChatsVar (array)
+ * v2.7 06.08.2026: Mobile-Layout ueberarbeitet (nur CSS, kein JS-Change).
+ *      Video laeuft randlos (full-bleed) direkt unter dem Header, der Chat
+ *      fuellt als statisches Panel den Rest der Hoehe — die grosse weisse
+ *      Leerflaeche unter dem Player entfaellt. Chat-Toggle/Close auf Mobil
+ *      ausgeblendet (Chat ist dauerhaft sichtbar). Countdown-Overlay
+ *      kontrastreicher. Querformat: Player auf 72dvh begrenzt.
  * v2.6 06.08.2026: + wsf-room-beacon.js (Workshop-Funnel). Meldet die
  *      Sehquote an /api/v1/wsf/watch und ergaenzt Rueckweg-Link + Ende-
  *      Overlay. Rein additiv: eigene Datei, webinar-room.js unveraendert.
@@ -184,14 +190,33 @@ $roomJson = htmlspecialchars(json_encode($roomData, JSON_UNESCAPED_UNICODE | JSO
   @keyframes glPulse{0%,100%{opacity:1}50%{opacity:.35}}
   @keyframes glFade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
   @keyframes glSlide{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:translateY(0)}}
-  /* Mobile */
+  /* Mobile (v2.7): Video randlos oben, Chat fuellt den Rest — keine Leerflaeche */
   @media(max-width:860px){
-    .gl-wr-chattoggle{display:inline-flex}
-    .gl-wr-chat{position:fixed;left:0;right:0;bottom:0;top:auto;width:100%;height:72dvh;border-left:0;border-top:1px solid var(--gl-line);border-radius:18px 18px 0 0;z-index:20;transform:translateY(100%);box-shadow:0 -8px 30px rgba(0,0,0,.15)}
-    .gl-wr-chat.open{transform:translateY(0)}
-    .gl-wr-chat.collapsed{display:flex}
-    .gl-wr-chathead .close{display:block}
+    .gl-wr-head{padding:9px 12px;gap:8px}
+    .gl-wr-modimg{width:34px;height:34px}
+    .gl-wr-brand{font-size:14px}
     .gl-wr-viewers{display:none}
+    .gl-wr-chattoggle{display:none}
+    .gl-wr-body{flex-direction:column;background:var(--gl-bg)}
+    .gl-wr-stage{flex:0 0 auto;padding:0;gap:0;overflow:visible}
+    .gl-wr-stage:only-child{flex:1 1 auto;justify-content:center}
+    .gl-wr-videowrap{border-radius:0;border:0;border-bottom:1px solid var(--gl-line);box-shadow:none}
+    .gl-wr-cta{margin:12px;border-radius:14px;padding:16px}
+    .gl-wr-cta .t{font-size:16px}
+    .gl-wr-cta a{padding:13px 26px;font-size:15px}
+    .gl-wr-cdoverlay{background:linear-gradient(160deg,rgba(0,0,0,.55),rgba(0,0,0,.78))}
+    .gl-wr-cdoverlay .lbl{font-size:11px;margin-bottom:6px}
+    .gl-wr-cdoverlay .sub{font-size:11px;margin-top:8px}
+    .gl-wr-chat{position:static;width:100%;height:auto;flex:1 1 auto;min-height:0;border-left:0;border-top:0;border-radius:0;transform:none;box-shadow:none;z-index:auto}
+    .gl-wr-chat.collapsed,.gl-wr-chat.open{display:flex;transform:none}
+    .gl-wr-chathead{padding:10px 14px;font-size:13px}
+    .gl-wr-chathead .close{display:none}
+    .gl-wr-msgs{padding:12px 14px;gap:10px}
+  }
+  /* Handy im Querformat: Player nicht ueber die Bildschirmhoehe schieben */
+  @media(max-width:860px) and (orientation:landscape){
+    .gl-wr-stage{align-items:center;background:#000}
+    .gl-wr-videowrap{width:auto;max-width:100%;height:auto;max-height:70dvh;border-bottom:0}
   }
 </style>
 </head>
