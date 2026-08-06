@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — WebinarEmbedController v1.3
+ * glulando.de — WebinarEmbedController v1.4
  *
  * API fuer das einbettbare Webinar-Anmeldeformular (webinar-embed.js).
  * Erlaubt eigene Anmeldeseiten + Splittest (variant) + WhatsApp-Weg (DMChamp).
@@ -10,10 +10,14 @@
  *   POST /api/v1/webinar-embed/{slug}/register   → register() E-Mail-Anmeldung
  *   POST /api/v1/webinar-embed/{slug}/wa-click   → waClick() WhatsApp-Klick-Tracking
  *
- * Flow E-Mail: Anmeldung speichern → Community-Zugang anlegen → sofort
- *   Login-Link zurueck. Bestaetigungsmail + Newsletter laufen NACH der
- *   Response im Hintergrund (fastcgi_finish_request).
- *
+ * v1.4 06.08.2026: FIX Einwilligungs-Nachweis (DSGVO Art. 7 Abs. 1). Der
+ *      consent_log-Eintrag fuer 'marketing_email' wurde mit user_id = 0 und
+ *      tenant_id = 0 geschrieben — im Streitfall war damit NICHT belegbar,
+ *      WER eingewilligt hat. Die Rechenschaftspflicht verlangt genau das.
+ *      Seit v1.3 entsteht bei der Anmeldung ohnehin ein User, dessen ID jetzt
+ *      durchgereicht und zusammen mit der tenant_id gespeichert wird.
+ *      Zusaetzlich wird die Datenschutz-Zustimmung des Pflicht-Hakens
+ *      protokolliert (bisher gar nicht erfasst).
  * v1.3 06.08.2026: + Community-Zugang bei der Anmeldung
  *      (WsfLeadOnboardService). Vorher entstand nur eine Zeile in
  *      webinar_registrations — kein User, keine Mitgliedschaft. Der
@@ -23,8 +27,7 @@
  *      Einschreibung in den Workshop-Funnel, alles in einem Schritt.
  *      Die zurueckgegebene URL zeigt auf /zugang?t=…&to=room — der erste
  *      Klick loggt ein UND fuehrt in den Raum. Ohne Zugang (Fehler oder
- *      keine Sequenz) faellt es auf den bisherigen Direkt-Link zurueck,
- *      die Anmeldung scheitert also nie an diesem Schritt.
+ *      keine Sequenz) faellt es auf den bisherigen Direkt-Link zurueck.
  * v1.2 25.06.2026: FIX "Verbindung fehlgeschlagen" — afterRegister() lief
  *      synchron VOR der JSON-Antwort; blockierender Mailjet-/Autoresponder-
  *      Call liess den fetch im Browser ins Timeout laufen. Jetzt: Response
@@ -83,7 +86,6 @@ class WebinarEmbedController
         if (function_exists('fastcgi_finish_request')) {
             fastcgi_finish_request();
         } else {
-            // Fallback ohne FPM: Output-Buffer leeren.
             while (ob_get_level() > 0) { @ob_end_flush(); }
             @flush();
         }
@@ -109,7 +111,6 @@ class WebinarEmbedController
 
         $dayMap = ['sun'=>0,'mon'=>1,'tue'=>2,'wed'=>3,'thu'=>4,'fri'=>5,'sat'=>6];
 
-        // Pro-Tag-Slots {mon:[...],tue:[...]} bevorzugt; Fallback days[]+times[].
         $bySlots = (isset($sched['slots']) && is_array($sched['slots'])) ? $sched['slots'] : [];
         if (empty($bySlots)) {
             $days  = is_array($sched['days'] ?? null) ? $sched['days'] : [];
@@ -117,7 +118,6 @@ class WebinarEmbedController
             foreach ($days as $dk) { if (is_string($dk) && $times) $bySlots[$dk] = $times; }
         }
 
-        // Fenster: show_days_ahead (0..7). Heute = 0 → mind. heute zeigen.
         $daysAhead = max(0, min(7, (int)($sched['show_days_ahead'] ?? 2)));
 
         // JIT: "naechster Start in X Min"
@@ -165,7 +165,6 @@ class WebinarEmbedController
             }
         }
 
-        // Fallback: kein Schedule → sofort beitreten
         if (empty($slots)) {
             $slots[] = ['type' => 'now', 'label' => 'Sofort starten', 'date' => date('Y-m-d'), 'time' => date('H:i')];
         }
@@ -182,8 +181,7 @@ class WebinarEmbedController
         if (!$w) $this->json(['success' => false, 'message' => 'Webinar nicht gefunden'], 404);
 
         $waUrl = trim((string)($w->whatsapp_optin_url ?? ''));
-        $mode = 'both';
-        if ($waUrl === '') $mode = 'email';
+        $mode = ($waUrl === '') ? 'email' : 'both';
 
         $this->json([
             'success' => true,
@@ -242,8 +240,7 @@ class WebinarEmbedController
 
         // v1.3: Community-Zugang + Funnel-Einschreibung. Synchron, weil der
         // Antwort-Link davon abhaengt — sind aber nur DB-Writes. Schlaegt es
-        // fehl, faellt der Link auf den bisherigen Direkt-Weg zurueck; die
-        // Anmeldung selbst ist zu diesem Zeitpunkt bereits gespeichert.
+        // fehl, faellt der Link auf den bisherigen Direkt-Weg zurueck.
         $userId = null;
         try {
             $userId = (new WsfLeadOnboardService())->onboard(
@@ -264,9 +261,8 @@ class WebinarEmbedController
             'data' => ['room_url' => $roomUrl, 'newsletter' => $newsletter],
         ]);
 
-        // 2) Erst JETZT die langsamen Tasks (Mailjet, Autoresponder) — blockt
-        //    den Browser nicht mehr. Fehler bleiben fail-silent im Log.
-        $this->afterRegister($w, $wid, $name, $email, $newsletter);
+        // 2) Erst JETZT die langsamen Tasks (Mailjet, Autoresponder).
+        $this->afterRegister($w, $wid, $name, $email, $newsletter, $userId);
     }
 
     /** POST wa-click: WhatsApp-Weg-Tracking (Splittest). */
@@ -280,7 +276,6 @@ class WebinarEmbedController
         $body = json_decode(file_get_contents('php://input'), true) ?: [];
         $variant = substr(preg_replace('/[^a-zA-Z0-9_\-]/', '', (string)($body['variant'] ?? '')), 0, 20);
 
-        // Klick als Lead-Signal protokollieren (source=whatsapp_click).
         try {
             $this->db->insert(
                 "INSERT INTO webinar_registrations
@@ -310,10 +305,10 @@ class WebinarEmbedController
     }
 
     /**
-     * Bestaetigungsmail + Newsletter-Opt-in (fail-silent).
+     * Bestaetigungsmail + Einwilligungs-Protokoll (fail-silent).
      * Laeuft NACH der Response (Hintergrund) — darf nichts mehr ausgeben.
      */
-    private function afterRegister(object $w, int $webappId, string $name, string $email, bool $newsletter): void
+    private function afterRegister(object $w, int $webappId, string $name, string $email, bool $newsletter, ?int $userId = null): void
     {
         // Webinar-Bestaetigungsmail (transaktional) via bestehenden Service.
         try {
@@ -324,15 +319,39 @@ class WebinarEmbedController
             error_log('[WebinarEmbed] confirm mail failed: ' . $e->getMessage());
         }
 
+        // v1.4: Einwilligungen zuordenbar protokollieren (Art. 7 Abs. 1).
+        // Ohne user_id/tenant_id war der Eintrag als Nachweis wertlos.
+        $tenantId = 0;
+        try {
+            $wa = $this->db->queryOne("SELECT tenant_id FROM webapps WHERE id = ?", [$webappId]);
+            $tenantId = (int)($wa->tenant_id ?? 0);
+        } catch (\Throwable $e) { /* Default 0 */ }
+
+        $ip = $_SERVER['REMOTE_ADDR'] ?? '';
+        $ua = mb_substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 500);
+
+        // Datenschutz-Pflichthaken — wurde bisher gar nicht erfasst.
+        // WsfLeadOnboardService schreibt ihn bereits, wenn ein Zugang entstand;
+        // hier nur nachziehen, falls das Onboarding ausgefallen ist.
+        if ($userId === null) {
+            try {
+                $this->db->insert(
+                    "INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent)
+                     VALUES (0, ?, 'datenschutz', '1.0', 'accepted', ?, ?)",
+                    [$tenantId, $ip, $ua]
+                );
+            } catch (\Throwable $e) {
+                error_log('[WebinarEmbed] consent datenschutz: ' . $e->getMessage());
+            }
+        }
+
         // Newsletter NUR bei Opt-in: consent_log + Autoresponder
         if ($newsletter) {
             try {
-                $ip = $_SERVER['REMOTE_ADDR'] ?? '';
-                $ua = mb_substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 500);
                 $this->db->insert(
                     "INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent)
-                     VALUES (0, 0, 'marketing_email', '1.0', 'accepted', ?, ?)",
-                    [$ip, $ua]
+                     VALUES (?, ?, 'marketing_email', '1.0', 'accepted', ?, ?)",
+                    [(int)($userId ?? 0), $tenantId, $ip, $ua]
                 );
                 if (class_exists('\\Glulando\\Services\\AutoresponderService')) {
                     (new AutoresponderService())->subscribe($webappId, $email, $name);
