@@ -1,6 +1,14 @@
 <?php
 /**
- * glulando.de — Application Entry Point v3.49
+ * glulando.de — Application Entry Point v3.50
+ * v3.50 06.08.2026: + Public Dispatch fuer /zugang (Magic-Link-Login der
+ *         Workshop-Teilnehmer, WsfJoinController::start, routes-wsf.php).
+ *         Route war im Router registriert, wurde aber fuer Nicht-/api/-Pfade
+ *         nie dispatcht -> fiel in den SPA-Fallback (app.php), Antwort war
+ *         HTTP 200 App-Shell statt Redirect. Gleiche Bug-Klasse wie
+ *         v3.25/v3.43/v3.45. Statischer Pfad -> exakter Vergleich.
+ *         Liegt NACH der Tenant-Resolution (Subdomain-Kontext), der
+ *         Controller loest die Webapp aber selbst ueber die Registrierung auf.
  * v3.49 02.08.2026: + /setup Marketing-Route (Done-For-You Sales Page:
  *         Komplett-Einrichtung 2.500EUR einmalig inkl. 1. Jahr Lizenz,
  *         danach 99EUR/Monat Betreuung. Ziel: Terminbuchung auf
@@ -697,6 +705,14 @@ if (preg_match('#^/tool/[0-9]+$#', $requestPath)) {
 // v3.46: Public Danke-Seite nach DS24-Tool-Kauf (routes-tools.php v1.5,
 // ToolSalesController::thankYou). Analog zu /danke/space/ etc.
 if (preg_match('#^/danke/tool/[0-9]+$#', $requestPath)) {
+    $router->dispatch($method, $uri); exit;
+}
+
+// v3.50: Magic-Link-Login der Workshop-Teilnehmer (/zugang?t=…&to=…).
+// Route in routes-wsf.php (WsfJoinController::start). Ohne diesen Block
+// fiel /zugang in den SPA-Fallback -> HTTP 200 App-Shell statt Redirect,
+// der Teilnehmer waere nie eingeloggt worden. Statischer Pfad.
+if ($requestPath === '/zugang') {
     $router->dispatch($method, $uri); exit;
 }
 
