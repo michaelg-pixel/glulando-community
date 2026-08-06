@@ -1,7 +1,14 @@
 <?php
 /**
- * glulando.de — WP-Plugin Thank-You Controller v1.2 (12.06.2026)
+ * glulando.de — WP-Plugin Thank-You Controller v1.3 (06.08.2026)
  *
+ * v1.3 06.08.2026: + Bonus-Kurs-Hinweis. Hat das gekaufte Plugin ein
+ *       linked_course_id auf einen publizierten Kurs, sieht der Kaeufer
+ *       das JETZT direkt auf der Danke-Seite (eigener Block + zusaetzlicher
+ *       Schritt in der Anleitung). Vorher war der Kurs zwar automatisch
+ *       freigeschaltet (WpPluginLicenseService::enrollLinkedCourse), aber
+ *       der Kaeufer erfuhr nirgends davon. Rein additiv — ohne verknuepften
+ *       Kurs ist die Seite identisch zu v1.2.
  * v1.2 12.06.2026: Ziel-Community-Routing. Wenn das Plugin eine
  *       target_webapp_id gesetzt hat, wird der Kaeufer zur Register-Seite
  *       DIESER Community (eigene Subdomain) geleitet statt zur Haupt-
@@ -32,7 +39,8 @@ class WpPluginThankYouController
 
         $plugin = $this->db->queryOne(
             "SELECT id, slug, name, description, current_version,
-                    cover_url, thank_you_text, status, target_webapp_id
+                    cover_url, thank_you_text, status, target_webapp_id,
+                    linked_course_id
                FROM wp_plugins
               WHERE slug = ?
               LIMIT 1",
@@ -66,10 +74,29 @@ class WpPluginThankYouController
             }
         }
 
-        $this->renderPage($plugin, $buyerEmail, $targetSubdomain);
+        // v1.3: Verknuepften Bonus-Kurs laden (nur wenn published).
+        // Fail-silent: bei DB-Problem bleibt die Seite exakt wie v1.2.
+        $course = null;
+        if (!empty($plugin->linked_course_id)) {
+            try {
+                $course = $this->db->queryOne(
+                    "SELECT c.id, c.title,
+                            (SELECT COUNT(*) FROM course_videos WHERE course_id = c.id) AS lesson_count
+                       FROM courses c
+                      WHERE c.id = ? AND c.status = 'published'
+                      LIMIT 1",
+                    [(int)$plugin->linked_course_id]
+                );
+            } catch (\Throwable $e) {
+                error_log('[WpPluginThankYou] Kurs-Lookup: ' . $e->getMessage());
+                $course = null;
+            }
+        }
+
+        $this->renderPage($plugin, $buyerEmail, $targetSubdomain, $course);
     }
 
-    private function renderPage(object $p, string $buyerEmail = '', string $targetSubdomain = ''): void
+    private function renderPage(object $p, string $buyerEmail = '', string $targetSubdomain = '', ?object $course = null): void
     {
         $meta = [
             'title'       => 'Kauf erfolgreich — ' . $p->name . ' | Glulando',
@@ -89,6 +116,22 @@ class WpPluginThankYouController
         $coverBlock = $cover
             ? '<div style="margin:0 auto 28px;max-width:280px"><img src="' . $cover . '" alt="' . $name . '" style="width:100%;height:auto;border-radius:14px;box-shadow:0 24px 60px -16px rgba(15,15,15,.25);display:block" loading="eager"></div>'
             : '<div style="margin:0 auto 28px;width:280px;height:380px;background:linear-gradient(135deg,#1E3A8A,#1E40AF);border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:96px">&#128268;</div>';
+
+        // v1.3: Bonus-Kurs-Block + zusaetzlicher Anleitungsschritt.
+        // Beide leer, wenn kein verknuepfter Kurs existiert.
+        $courseBlock = '';
+        $courseStep  = '';
+        if ($course) {
+            $courseTitle = htmlspecialchars((string)$course->title, ENT_QUOTES);
+            $lessonCount = (int)($course->lesson_count ?? 0);
+            $lessonTxt   = $lessonCount > 0 ? $lessonCount . ' Lektionen' : 'Videokurs';
+            $courseBlock = '<div style="background:#faf5ff;border:1px solid #d8b4fe;border-radius:10px;padding:18px 22px;margin:22px 0 0;text-align:left">'
+                . '<div style="font-weight:700;font-size:14px;color:#7e22ce;margin-bottom:8px">&#127891; Inklusive: Bonus-Videokurs</div>'
+                . '<p style="font-size:14px;color:var(--ink-2);line-height:1.55;margin:0 0 6px"><strong>' . $courseTitle . '</strong> &middot; ' . $lessonTxt . '</p>'
+                . '<p style="font-size:12.5px;color:var(--mute);line-height:1.55;margin:0">Der Kurs wird deinem Account automatisch freigeschaltet &mdash; sobald du ihn unten mit deiner Kauf-E-Mail erstellst.</p>'
+                . '</div>';
+            $courseStep = '<li>Deinen <strong>Bonus-Kurs</strong> startest du an derselben Stelle &mdash; direkt unter diesem Plugin</li>';
+        }
 
         // Register-Flow statt Login — DSGVO-konformer Account-Aufbau.
         // v1.2: Wenn Ziel-Community gesetzt -> deren Subdomain, sonst app (Haupt).
@@ -132,6 +175,8 @@ class WpPluginThankYouController
 
               <?= $custom ?>
 
+              <?= $courseBlock ?>
+
               <!-- Schritt 1: Account erstellen -->
               <div style="background:#eef2ff;border:1px solid #c7d2fe;border-radius:10px;padding:18px 22px;margin:24px 0 18px;text-align:left">
                 <div style="font-weight:700;font-size:14px;color:#3730a3;margin-bottom:8px">
@@ -150,11 +195,12 @@ class WpPluginThankYouController
               <!-- Schritt 2: Wo finde ich mein Plugin -->
               <div style="background:#f0fdf4;border:1px solid #86efac;border-radius:10px;padding:18px 22px;margin:28px 0 18px;text-align:left">
                 <div style="font-weight:700;font-size:14px;color:#15803d;margin-bottom:10px">
-                  &#128221; Schritt 2: So findest du dein Plugin
+                  &#128221; Schritt 2: So findest du alles
                 </div>
                 <ol style="margin:0;padding-left:20px;font-size:13.5px;color:var(--ink-2);line-height:1.7">
                   <li>Nach dem Login &ouml;ffnest du <strong>Mein Bereich &rarr; Meine Plugins</strong></li>
                   <li>Dort findest du deinen <strong>Lizenz-Schl&uuml;ssel</strong> sowie den Download-Link</li>
+                  <?= $courseStep ?>
                   <li>WordPress-Installation: <em>Plugins &rarr; Neu hinzuf&uuml;gen &rarr; Plugin hochladen</em></li>
                   <li>Nach Aktivierung deinen Lizenz-Schl&uuml;ssel in den Plugin-Einstellungen eintragen</li>
                 </ol>
