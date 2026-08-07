@@ -1,8 +1,17 @@
 <?php
 /**
- * glulando.de — Member DSGVO Audit Controller v1.0 (Lite)
+ * glulando.de — Member DSGVO Audit Controller v1.1 (Lite)
  * Erzeugt eine printbare HTML-Seite mit allen DSGVO-Nachweisen
  * (Registrierung, IP, Consents, Login-Historie). Browser kann "Als PDF speichern".
+ *
+ * v1.1: Consent-Tabelle vollstaendig. Bisher fehlten im PDF vier im System
+ *       protokollierte Consent-Typen (withdrawal_waiver, health_nutrition,
+ *       health_diary, course_disclaimer) — sie erschienen nur als roher
+ *       ENUM-String ohne Klartext-Label. Ausserdem werden jetzt ref_id/
+ *       ref_label geladen und angezeigt, damit bei objektbezogenen Consents
+ *       nachweisbar ist, WORAUF sich die Erklaerung bezog (z.B. welcher Kurs).
+ *       ref_label ist eine Momentaufnahme des Titels und bleibt auch nach
+ *       Umbenennung oder Loeschung des Kurses gueltig.
  */
 
 namespace Glulando\Controllers;
@@ -38,8 +47,10 @@ class MemberAuditController
             return;
         }
 
+        // v1.1: ref_id + ref_label ergaenzt — ohne sie ist bei kursbezogenen
+        // Consents nicht nachweisbar, auf welchen Kurs sie sich bezogen.
         $consents = $this->db->query(
-            "SELECT consent_type, version, action, ip_address, user_agent, created_at
+            "SELECT consent_type, ref_id, ref_label, version, action, ip_address, user_agent, created_at
              FROM consent_log WHERE user_id = ? ORDER BY created_at ASC",
             [$id]
         ) ?: [];
@@ -73,6 +84,11 @@ class MemberAuditController
             'ai_disclosure' => 'KI-Hinweis (EU AI Act Art. 50)',
             'ai_profiling' => 'KI-Tracking / Profiling',
             'push' => 'Push-Benachrichtigungen',
+            // v1.1: bisher fehlend — erschienen nur als roher ENUM-Wert.
+            'withdrawal_waiver' => 'Widerrufsverzicht (§ 356 Abs. 5 BGB)',
+            'health_nutrition' => 'Ernährungsdaten (Art. 9 DSGVO)',
+            'health_diary' => 'Erfolgs-Tagebuch / Gesundheitsdaten (Art. 9 DSGVO)',
+            'course_disclaimer' => 'Gesundheits-Hinweis vor Kursstart (Kenntnisnahme)',
         ];
 
         echo $this->renderHtml($user, $name, $consents, $logins, $tenantName, $genAt, $consentLabels);
@@ -94,10 +110,27 @@ class MemberAuditController
         } else {
             foreach ($consents as $c) {
                 $label = $labels[$c->consent_type] ?? $c->consent_type;
+                // v1.1: Bezugsobjekt (z.B. Kurstitel) als Zusatzzeile, damit die
+                // Erklaerung eindeutig zuordenbar bleibt.
+                $refLine = '';
+                $ref = $c->ref_label ?? null;
+                if (!$ref && !empty($c->ref_id)) {
+                    $ref = '#' . $c->ref_id;
+                }
+                if ($ref) {
+                    $refLine = '<div class="ref">Bezug: ' . $esc($ref) . '</div>';
+                }
+                // Kenntnisnahmen sind keine widerrufbaren Einwilligungen —
+                // im Nachweis darf das nicht vermischt werden.
+                $isNotice = $c->consent_type === 'course_disclaimer';
                 $actionCls = $c->action === 'accepted' ? 'ok' : 'no';
-                $actionText = $c->action === 'accepted' ? '✓ Akzeptiert' : '✗ Widerrufen';
+                if ($c->action === 'accepted') {
+                    $actionText = $isNotice ? '✓ Zur Kenntnis genommen' : '✓ Akzeptiert';
+                } else {
+                    $actionText = '✗ Widerrufen';
+                }
                 $consentHtml .= '<tr>'
-                    . '<td>' . $esc($label) . '</td>'
+                    . '<td>' . $esc($label) . $refLine . '</td>'
                     . '<td class="' . $actionCls . '">' . $actionText . '</td>'
                     . '<td>' . $fmt($c->created_at) . '</td>'
                     . '<td class="mono">' . $esc($c->ip_address ?: '–') . '</td>'
@@ -151,6 +184,7 @@ tr:last-child td{border-bottom:none}
 .mono{font-family:Menlo,Consolas,monospace;font-size:11px;color:#64748b}
 .ok{color:#16a34a;font-weight:600}
 .no{color:#dc2626;font-weight:600}
+.ref{font-size:11px;color:#64748b;margin-top:2px}
 .empty{text-align:center;color:#94a3b8;font-style:italic;padding:14px 0!important}
 .ua{font-size:11px;color:#64748b}
 .foot{margin-top:32px;padding-top:14px;border-top:1px solid #cbd5e1;font-size:11px;color:#94a3b8;text-align:center}
@@ -198,10 +232,10 @@ tr:last-child td{border-bottom:none}
 </div>
 
 <div class="section">
-  <h2>✅ Einwilligungen (Consents)</h2>
+  <h2>✅ Einwilligungen & Kenntnisnahmen</h2>
   <table>
     <thead><tr>
-      <th>Art der Einwilligung</th>
+      <th>Art der Erklärung</th>
       <th>Status</th>
       <th>Zeitpunkt</th>
       <th>IP-Adresse</th>
@@ -225,7 +259,8 @@ tr:last-child td{border-bottom:none}
 
 <div class="foot">
   <strong>Rechtlicher Hinweis:</strong> Dieses Dokument enthält die im System dokumentierten DSGVO-Nachweise zum oben genannten Mitglied.
-  Es dient als Nachweis gemäß Art. 7 Abs. 1 DSGVO (Bedingungen für die Einwilligung) sowie Art. 13/14 DSGVO (Informationspflichten).<br>
+  Es dient als Nachweis gemäß Art. 7 Abs. 1 DSGVO (Bedingungen für die Einwilligung), Art. 9 Abs. 2 lit. a DSGVO (ausdrückliche Einwilligung in die Verarbeitung von Gesundheitsdaten)
+  sowie Art. 13/14 DSGVO (Informationspflichten). Kenntnisnahmen sind Aufklärungsnachweise und keine widerrufbaren Einwilligungen.<br>
   Erstellt: {$genAt} · {$tenantName}
 </div>
 
