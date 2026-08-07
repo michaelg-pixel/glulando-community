@@ -1,5 +1,18 @@
 /**
- * member-onboarding-tour.js v2.1 (07.08.2026)
+ * member-onboarding-tour.js v2.2 (07.08.2026)
+ *
+ * v2.2: TOUR LAEUFT NUR NOCH EINMAL. Bisher hebelte ?tour=1 (Magic-Link aus
+ *   der Mail / Community-Button im Webinarraum) den localStorage-Marker aus —
+ *   jeder erneute Klick startete die Tour wieder von vorn.
+ *   (a) lsDone() bricht jetzt IMMER ab, auch bei ?tour=1.
+ *   (b) Der Marker wird bereits beim START gesetzt (nicht erst am Ende):
+ *       ein Abbruch mitten drin fuehrt sonst beim naechsten Mail-Klick zum
+ *       Neustart. "Einmal gezeigt" reicht.
+ *   (c) ?tour=1 bedeutet nur noch: Rollen-Gate lockern + starten, wenn der
+ *       Checklist-Call fehlschlaegt. Offene Schritte bleiben ohnehin in der
+ *       "Erste Schritte"-Karte ueber der Community-Liste sichtbar
+ *       (member-onboarding-checklist.js) und starten die Tour dort per Klick
+ *       jederzeit erneut (Event gl:start-onbtour, bewusst ohne lsDone-Check).
  *
  * v2.1: DREI FIXES — die Tour lief je nach Einstieg (Mail-Link vs.
  *   "Community"-Button im Webinarraum) unterschiedlich lang bzw. ohne Inhalt.
@@ -30,9 +43,8 @@
  *   generische before()-Aktion mit Wartezeit, tenant-spezifische Steps
  *   bleiben optional.
  * v1.7: + ERZWUNGENER START via ?tour=1 (Workshop-Leads kommen ueber den
- *       Magic-Link direkt in den Feed). Flag haengt localStorage UND
- *       Checklist-Status aus. Wird EINMAL beim Laden gelesen, weil der
- *       SPA-Router die Query spaeter entfernt.
+ *       Magic-Link direkt in den Feed). Wird EINMAL beim Laden gelesen, weil
+ *       der SPA-Router die Query spaeter entfernt.
  * v1.6: Steps mit noSkip:true + altText werden bei fehlendem Ziel zentriert
  *       ohne Spotlight gezeigt statt kommentarlos verschluckt.
  * v1.5–v1.1: Werbelink-, Kurse-, Tagebuch-, Space-Steps; Admin-Guard;
@@ -332,6 +344,7 @@ function startTour(){
     if(ex) ex.remove();
 
     active=true;
+    setLsDone(); // v2.2: gilt ab jetzt als gezeigt (auch bei Abbruch)
     injectCSS();
     loadEarnRules(); // v2.1: laeuft parallel, Step wartet nicht darauf
 
@@ -453,23 +466,23 @@ window.addEventListener('gl:start-onbtour',function(){
 });
 
 // Auto-Start: einmalig, Backend-Check -> dann auf Welcome-Popup-Ende warten
-// v1.7: FORCED (?tour=1) haengt localStorage und Checklist-Status aus.
 var bootInt=setInterval(async function(){
-    if(autoChecked || (lsDone() && !FORCED)){ clearInterval(bootInt); return; }
+    // v2.2: lsDone() gewinnt immer — ?tour=1 haengt den Marker NICHT mehr aus.
+    if(autoChecked || lsDone()){ clearInterval(bootInt); return; }
     if(!FORCED && typeof State!=='undefined' && State.user && !isMember()){ clearInterval(bootInt); return; }
     if(!FORCED && !isMember()) return;
     if(!onDash()) return;
     if(typeof API==='undefined' || typeof API.get!=='function') return;
     autoChecked=true;
     clearInterval(bootInt);
-    if(FORCED){ startWhenWelcomeClosed(); return; }
+    // v2.2: Backend bleibt Quelle der Wahrheit — auch bei ?tour=1.
     try{
         var r=await API.get('/gamification/onboarding-checklist');
         var t=(r && r.tasks || []).find(function(x){ return x.key==='onboarding_tour'; });
         if(t && t.done){ setLsDone(); return; }
-    }catch(e){ return; }
+    }catch(e){ if(!FORCED) return; }
     startWhenWelcomeClosed();
 },900);
 
-window.__glObtourLoaded='2.1';
+window.__glObtourLoaded='2.2';
 })();
