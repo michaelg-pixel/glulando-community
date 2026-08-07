@@ -1,62 +1,41 @@
 /**
- * member-onboarding-tour.js v1.7 (07.08.2026)
+ * member-onboarding-tour.js v2.0 (07.08.2026)
  *
- * v1.7: + ERZWUNGENER START via ?tour=1. Workshop-Leads kommen ueber den
- *       Magic-Link (/zugang?t=…&to=feed) in den Feed und standen dort vor
- *       einer fertigen Community ohne jede Fuehrung — die Tour lief nur,
- *       wenn Rolle, localStorage UND Checklist-Status zufaellig passten.
- *       Genau bei diesen Nutzern ist die Fuehrung aber am wichtigsten, denn
- *       sie haben sich nie regulaer registriert.
- *       Mit ?tour=1 startet die Tour unabhaengig von localStorage und vom
- *       Checklist-Status; auch Admins bekommen sie dann (bewusst, damit der
- *       Flow ueberhaupt testbar ist — ohne Flag bleiben Admins wie bisher
- *       aussen vor). Das Flag wird EINMAL beim Laden gelesen und gemerkt,
- *       weil der SPA-Router die Query-Parameter spaeter entfernen kann.
- * v1.6: FIX Werbelink-Step fiel auf Mobile still aus. Der Step (v1.5) sucht
- *       eine SICHTBARE .cw-card. Auf dem Handy liegen die Widgets im
- *       Widgets-Panel/Drawer — waehrend der Tour auf /dashboard ist das zu,
- *       also lieferte findReferralWidget() null und der Step wurde durch
- *       "Ziel fehlt -> skippen" kommentarlos verschluckt. Genau der Schritt,
- *       der am wichtigsten ist (Empfehlungsprogramm = viraler Loop).
- *       Neu: Steps koennen "noSkip:true" + "altText" tragen. Fehlt das Ziel,
- *       wird der Step NICHT uebersprungen, sondern zentriert ohne Spotlight
- *       gezeigt — mit altText, der den Weg zum Widget beschreibt.
- *       Generischer Mechanismus, gilt fuer jeden Step. Nur der Werbelink-Step
- *       nutzt ihn aktuell; alle anderen verhalten sich unveraendert.
- * v1.5: + Werbelink-Step (my_referral). Zeigt auf die Werbelink-Karte in der
- *       rechten Widget-Sidebar (gerendert von community-widgets-sidebar.js).
- *       Das Widget wird seit UserWidgetController v1.8 jedem Member
- *       automatisch angelegt, ist also normalerweise vorhanden.
- * v1.4: + Abnehm-Tagebuch-Widget als LETZTER inhaltlicher Step (vor dem
- *       Abschluss). Zeigt direkt auf das Tagebuch-Widget in der rechten
- *       Sidebar (.cw-card[data-gl-dy], gerendert von
- *       community-widget-diary-patch.js); Fallback: der /diary-CTA-Link im
- *       Widget bzw. ein sichtbarer a[href="/diary"]. Fehlt beides, wird der
- *       Step wie gehabt automatisch uebersprungen. Abschlusstext verweist
- *       jetzt aufs Tagebuch statt auf den Feed.
- * v1.3: + Kurse-Step (zeigt auf den Kurse-Button in der Navigation:
- *       Rail-Button bzw. Mobile-Tab [data-s="courses"]) — weist neue Member
- *       auf die Videokurse hin. Tagebuch-Step-Text verweist zusaetzlich auf
- *       das Erfolgs-Tagebuch-Widget in der rechten Sidebar. Fehlt ein Ziel,
- *       wird der Step wie gehabt automatisch uebersprungen.
- * v1.2: + 2 Feature-Steps: Erfolgs-Tagebuch-Space und Kuehlschrank-Check-Space.
- * v1.1: (a) Boot-Loop beendet sich sauber fuer Nicht-Member (Admins),
- *       (b) Auto-Start wartet aktiv bis das Welcome-Video-Popup zu ist.
- *
- * Mobile-taugliche Spotlight-Tour fuer neue Member auf /dashboard.
- * Startet automatisch NACH dem Welcome-Video-Popup (#member-welcome-modal)
- * oder manuell via Event 'gl:start-onbtour' (Checklist-Task).
+ * v2.0: TOUR NEU GESCHNITTEN — von "Feature-Rundgang" zu "was tue ich jetzt".
+ *   (1) HANDLUNGS-STEPS ergaenzt: erster Beitrag im Composer (mit dem
+ *       40-Zeichen-Hinweis, ab dem Punkte zaehlen), Kommentieren/Reagieren.
+ *       Vorher endete die Tour mit Feature-Beschreibungen — der neue Member
+ *       wusste danach, was es gibt, aber nicht, was er TUN soll.
+ *   (2) SPACES-STEP fiel oft still aus: gesucht wurde nur die Desktop-Leiste
+ *       (#wa-spaces-strip / -desk). Auf Mobil liegen die Spaces hinter dem
+ *       Tab [data-s="spaces"]. Jetzt mehrere Selektoren + noSkip, der Step
+ *       kann nicht mehr verschwinden.
+ *   (3) WERBELINK-STEP oeffnet den Widget-Drawer aktiv (#cw-toggle), bevor
+ *       er die Karte sucht. Vorher lag die Karte auf Mobil im geschlossenen
+ *       Drawer -> es gab nur den Ersatztext, nie das echte Widget. Der Step
+ *       steht deshalb jetzt als LETZTER inhaltlicher Schritt (der offene
+ *       Drawer wuerde spaetere Spotlights verdecken) und bleibt danach offen,
+ *       damit der Link direkt kopierbar ist.
+ *   (4) Steps koennen eine before()-Aktion mit Wartezeit tragen (generisch).
+ *   (5) Tenant-spezifische Steps (Tagebuch, Kuehlschrank, Kurse) bleiben
+ *       optional: fehlt das Ziel, werden sie uebersprungen. Der Abschlusstext
+ *       ist jetzt tenant-neutral und verweist auf den ersten Beitrag.
+ * v1.7: + ERZWUNGENER START via ?tour=1 (Workshop-Leads kommen ueber den
+ *       Magic-Link direkt in den Feed, ohne je ein Onboarding gesehen zu
+ *       haben). Flag haengt localStorage UND Checklist-Status aus und laesst
+ *       auch Admins zur Tour zu, damit der Flow testbar ist. Es wird EINMAL
+ *       beim Laden gelesen, weil der SPA-Router die Query spaeter entfernt.
+ * v1.6: Steps mit noSkip:true + altText werden bei fehlendem Ziel zentriert
+ *       ohne Spotlight gezeigt statt kommentarlos verschluckt.
+ * v1.5–v1.1: Werbelink-, Kurse-, Tagebuch-, Space-Steps; Admin-Guard;
+ *       Auto-Start wartet auf das Welcome-Video-Popup.
  *
  * Spotlight via box-shadow-Cutout (kein z-index-Hack an Targets).
- * Eigene Overlay-ID gl-onbtour-overlay — bewusst NICHT gl-tour-overlay,
- * da community-widget-tour-conflict-patch.js diese auf Mobile killt.
+ * Overlay-ID gl-onbtour-overlay — bewusst NICHT gl-tour-overlay, da
+ * community-widget-tour-conflict-patch.js diese auf Mobile killt.
  *
  * Abschluss: POST /gamification/onboarding-tour-done (einmalige Punkte)
- * + POST /engagement/tour-complete (deaktiviert alte Desktop-Tour)
- * + localStorage gl_obtour_done.
- *
- * Schritte mit fehlendem Selektor werden uebersprungen — ausser sie
- * tragen noSkip:true (dann zentriert ohne Spotlight, siehe v1.6).
+ * + POST /engagement/tour-complete + localStorage gl_obtour_done.
  */
 (function(){
 'use strict';
@@ -87,9 +66,27 @@ function isVisible(el){
     return r.width>4 && r.height>4 && r.bottom>0 && r.top<window.innerHeight;
 }
 
+/** Ersten sichtbaren Treffer aus einer Selektor-Liste. */
+function firstVisible(sels){
+    for(var i=0;i<sels.length;i++){
+        var list=document.querySelectorAll(sels[i]);
+        for(var j=0;j<list.length;j++){ if(isVisible(list[j])) return list[j]; }
+    }
+    return null;
+}
+
 /**
- * v1.2: Findet ein Space-Element in der Spaces-Leiste per Text-Regex
- * (Name/Title/aria-label). Liefert das kleinste klickbare Eltern-Item.
+ * v2.0: Spaces — Desktop-Leiste ODER Mobile-Tab. Vorher nur die Leiste,
+ * dadurch fiel der Step auf dem Handy komplett aus.
+ */
+function findSpaces(){
+    return firstVisible(['#wa-spaces-strip','#wa-spaces-strip-desk',
+        '[data-s="spaces"]','.wa-spaces-strip','#wa-spaces']);
+}
+
+/**
+ * v1.2: Space in der Leiste per Text-Regex (Name/Title/aria-label).
+ * Liefert das kleinste klickbare Eltern-Item.
  */
 function findSpaceInStrip(re){
     var strips=document.querySelectorAll('#wa-spaces-strip, #wa-spaces-strip-desk');
@@ -107,77 +104,96 @@ function findSpaceInStrip(re){
     return null;
 }
 
-/**
- * v1.3: Findet den sichtbaren Kurse-Navigationsbutton.
- * Desktop: Rail-Button .wa-rb[data-s="courses"]
- * Mobile: Tab .wa-mob-tabs button[data-s="courses"] (nur vorhanden wenn
- *         Kurse als Mobile-Tab konfiguriert ist)
- */
+/** v1.3: Kurse-Navigation (Desktop-Rail bzw. Mobile-Tab). */
 function findCoursesNav(){
-    var cands=document.querySelectorAll('[data-s="courses"]');
-    for(var i=0;i<cands.length;i++){
-        if(isVisible(cands[i])) return cands[i];
-    }
-    return null;
+    return firstVisible(['[data-s="courses"]']);
 }
 
 /**
- * v1.4: Findet das Abnehm-Tagebuch-Widget in der rechten Sidebar.
- * Primaer: die vom Diary-Patch markierte Karte (.cw-card[data-gl-dy]).
- * Fallback: ein sichtbarer Link auf /diary (CTA im Widget). Nur sichtbare
- * Elemente qualifizieren (Widgets koennen im Mobile-Drawer verborgen sein).
+ * v2.0: Post-Composer. Die Textarea-IDs stammen aus
+ * member-wa-composer-extras.js (identisch zu member-composer-points-hint.js).
+ * Gespotlightet wird der umgebende Block, damit der Hinweistext mit im
+ * Ausschnitt liegt.
  */
-function findDiaryWidget(){
-    var cands=document.querySelectorAll('.cw-card[data-gl-dy], a[href="/diary"]');
-    for(var i=0;i<cands.length;i++){
-        if(isVisible(cands[i])) return cands[i];
+function findComposer(){
+    var ids=['wfc-ta','wa-post-ta','cf-post-ta','post-content'];
+    for(var i=0;i<ids.length;i++){
+        var ta=document.getElementById(ids[i]);
+        if(isVisible(ta)) return ta.parentElement || ta;
     }
-    return null;
+    return firstVisible(['#wa-composer','.wfc','.wa-composer','[data-composer]']);
+}
+
+/** v1.4: Abnehm-Tagebuch-Widget bzw. dessen /diary-CTA. */
+function findDiaryWidget(){
+    return firstVisible(['.cw-card[data-gl-dy]','a[href="/diary"]']);
+}
+
+// ── Widget-Drawer (rechte Sidebar / Mobile-Drawer) ────────────────
+// #cw-drawer + #cw-toggle stammen aus community-widgets-sidebar.js,
+// die offen-Klasse cw-d-open aus community-widget-tab-tap-fix.js.
+function widgetsOpen(){
+    var d=document.getElementById('cw-drawer');
+    return !!(d && d.classList.contains('cw-d-open'));
+}
+function openWidgets(){
+    if(widgetsOpen()) return;
+    var t=document.getElementById('cw-toggle');
+    if(t){ try{ t.click(); }catch(e){} }
 }
 
 /**
- * v1.5: Findet die Werbelink-Karte (my_referral) in der rechten Sidebar.
- * Die Karte traegt keine eigene data-Marke, daher Identifikation ueber den
- * Label-Text im Karten-Kopf (".cw-h" -> "Mein Werbelink").
- * Nur sichtbare Karten qualifizieren. Auf Mobile liegt die Karte im
- * Widgets-Drawer und ist waehrend der Tour meist NICHT sichtbar — deshalb
- * traegt der Step seit v1.6 noSkip:true + altText.
+ * v1.5: Werbelink-Karte (my_referral). Die Karte traegt keine data-Marke,
+ * daher ueber den Label-Text im Kartenkopf (".cw-h").
  */
 function findReferralWidget(){
     var cards=document.querySelectorAll('.cw-card');
     for(var i=0;i<cards.length;i++){
-        var c=cards[i];
-        var head=c.querySelector('.cw-h');
+        var head=cards[i].querySelector('.cw-h');
         var txt=(head?head.textContent:'')||'';
-        if(!/werbelink|einladen|referral/i.test(txt)) continue;
-        if(isVisible(c)) return c;
+        if(!/werbelink|einladen|empfehl|referral/i.test(txt)) continue;
+        if(isVisible(cards[i])) return cards[i];
     }
     return null;
 }
 
+/**
+ * v2.0: Reihenfolge = Orientierung -> erste Handlung -> Belohnung ->
+ * Weitergeben. Tenant-spezifische Steps bleiben optional (skippen still).
+ */
 function steps(){
     return [
-        { sel:'#wa-spaces-strip, #wa-spaces-strip-desk',
-          text:'\uD83D\uDCC1 <b>Deine Spaces</b><br>Themenbereiche der Community \u2014 tippe dich durch!' },
-        { find:function(){ return findSpaceInStrip(/tagebuch|diary|erfolgs/); },
-          text:'\uD83D\uDCD3 <b>Dein Erfolgs-Tagebuch</b><br>Check t\u00E4glich in 2 Minuten ein: Der KI-Coach erkennt deine Muster \u2014 und du sammelst Punkte + Streaks! Deinen aktuellen Streak siehst du jederzeit im Tagebuch-Widget rechts. \uD83D\uDD25' },
-        { find:function(){ return findSpaceInStrip(/k\u00fchlschrank|kuehlschrank|kuhlschrank|fridge/); },
-          text:'\uD83E\uDD57 <b>K\u00FChlschrank-Check</b><br>Fotografiere deinen K\u00FChlschrank \u2014 die KI zeigt dir sofort per Ampel, was dich unterst\u00FCtzt. 3 Scans gratis!' },
-        { find:findCoursesNav,
-          text:'\uD83C\uDF93 <b>Deine Kurse</b><br>Hier findest du alle Videokurse \u2014 Schritt f\u00FCr Schritt zum Ziel. Schau als N\u00E4chstes rein!' },
-        { sel:'#wa-items',
-          text:'\uD83D\uDCAC <b>Der Feed</b><br>Hier findest du alle Beitr\u00E4ge. Kommentiere und like \u2014 daf\u00FCr gibt\u0027s Punkte!' },
-        { sel:'#m-rew-chip',
-          text:'\u2B50 <b>Deine Punkte & dein Level</b><br>Sammle Punkte durch Aktivit\u00E4t, steige im Level auf und l\u00F6se Punkte gegen Belohnungen ein.' },
-        // v1.6: noSkip — dieser Step MUSS gezeigt werden, auch wenn das
-        // Widget im Mobile-Drawer liegt und damit nicht sichtbar ist.
-        { find:findReferralWidget, noSkip:true,
-          text:'\uD83C\uDF81 <b>Dein pers\u00F6nlicher Einladungslink</b><br>Lade eine Freundin ein \u2014 f\u00FCr jede, die beitritt, bekommst du Punkte. Einfach Link kopieren und per WhatsApp teilen! \uD83C\uDF1F',
-          altText:'\uD83C\uDF81 <b>Dein pers\u00F6nlicher Einladungslink</b><br>Lade eine Freundin ein \u2014 f\u00FCr jede, die beitritt, bekommst du Punkte. Du findest deinen Link jederzeit in deinen <b>Widgets</b> unter \u201EMein Werbelink\u201C. \uD83C\uDF1F' },
-        { find:findDiaryWidget,
-          text:'\uD83D\uDCD3 <b>Dein Abnehm-Tagebuch</b><br>Dein wichtigstes Werkzeug: Check hier jeden Tag in 2 Minuten ein. Der KI-Coach erkennt deine Muster \u2014 f\u00FCr deinen ersten Check-in gibt\u0027s <b>+50 Punkte</b>! \uD83D\uDD25' },
         { sel:null,
-          text:'\uD83C\uDF89 <b>Du bist startklar!</b><br>Starte am besten gleich mit deinem ersten Eintrag im Abnehm-Tagebuch \u2014 los geht\u0027s!' }
+          text:'\uD83D\uDC4B <b>Willkommen!</b><br>In 60 Sekunden zeige ich dir, wo alles liegt \u2014 und womit du am besten startest.' },
+        { find:findSpaces, noSkip:true,
+          text:'\uD83D\uDCC1 <b>Deine Spaces</b><br>Die Themenbereiche der Community. Tippe dich durch \u2014 jeder Space hat seinen eigenen Feed.',
+          altText:'\uD83D\uDCC1 <b>Deine Spaces</b><br>Die Themenbereiche der Community findest du \u00FCber den Reiter <b>Spaces</b>. Jeder Space hat seinen eigenen Feed.' },
+        { sel:'#wa-items', noSkip:true,
+          text:'\uD83D\uDCAC <b>Der Feed</b><br>Hier laufen alle Beitr\u00E4ge zusammen \u2014 von der Community und von den KI-Experten.',
+          altText:'\uD83D\uDCAC <b>Der Feed</b><br>Hier laufen alle Beitr\u00E4ge zusammen \u2014 von der Community und von den KI-Experten.' },
+        { find:findComposer, noSkip:true,
+          text:'\u270D\uFE0F <b>Schritt 1: Stell dich kurz vor</b><br>Schreib hier deinen ersten Beitrag \u2014 wer du bist und was du dir vornimmst. Ab <b>40 Zeichen</b> gibt es daf\u00FCr Punkte.',
+          altText:'\u270D\uFE0F <b>Schritt 1: Stell dich kurz vor</b><br>Ganz oben im Feed schreibst du deinen ersten Beitrag \u2014 wer du bist und was du dir vornimmst. Ab <b>40 Zeichen</b> gibt es daf\u00FCr Punkte.' },
+        { sel:null,
+          text:'\uD83D\uDC4D <b>Schritt 2: Reagiere und kommentiere</b><br>Unter jedem Beitrag findest du Reaktionen und ein Kommentarfeld. Beides bringt dir Punkte \u2014 und die KI-Experten antworten dir auf deine Fragen.' },
+        { sel:'#m-rew-chip', noSkip:true,
+          text:'\u2B50 <b>Deine Punkte & dein Level</b><br>Jede Aktivit\u00E4t z\u00E4hlt. Mit Punkten steigst du im Level auf und l\u00F6st Belohnungen ein.',
+          altText:'\u2B50 <b>Deine Punkte & dein Level</b><br>Deinen Punktestand siehst du oben in der Leiste. Jede Aktivit\u00E4t z\u00E4hlt \u2014 mit Punkten steigst du im Level auf und l\u00F6st Belohnungen ein.' },
+        { find:findCoursesNav,
+          text:'\uD83C\uDF93 <b>Deine Kurse</b><br>Alle Videokurse liegen hier \u2014 Schritt f\u00FCr Schritt zum Ziel.' },
+        { find:function(){ return findSpaceInStrip(/tagebuch|diary|erfolgs/); },
+          text:'\uD83D\uDCD3 <b>Dein Erfolgs-Tagebuch</b><br>T\u00E4glich 2 Minuten einchecken: Der KI-Coach erkennt deine Muster \u2014 und du sammelst Punkte + Streaks. \uD83D\uDD25' },
+        { find:function(){ return findSpaceInStrip(/k\u00fchlschrank|kuehlschrank|kuhlschrank|fridge/); },
+          text:'\uD83E\uDD57 <b>K\u00FChlschrank-Check</b><br>Fotografiere deinen K\u00FChlschrank \u2014 die KI zeigt dir per Ampel, was dich unterst\u00FCtzt. 3 Scans gratis!' },
+        { find:findDiaryWidget,
+          text:'\uD83D\uDCD3 <b>Tagebuch-Widget</b><br>Hier siehst du deinen Streak auf einen Blick \u2014 f\u00FCr deinen ersten Check-in gibt es <b>+50 Punkte</b>.' },
+        // v2.0: LETZTER inhaltlicher Step — oeffnet den Widget-Drawer und
+        // laesst ihn offen, damit der Link sofort kopierbar ist.
+        { find:findReferralWidget, noSkip:true, before:openWidgets, wait:700,
+          text:'\uD83C\uDF81 <b>Dein pers\u00F6nlicher Einladungslink</b><br>Teile ihn per WhatsApp \u2014 f\u00FCr jede Person, die \u00FCber deinen Link beitritt, bekommst du Punkte. \uD83C\uDF1F',
+          altText:'\uD83C\uDF81 <b>Dein pers\u00F6nlicher Einladungslink</b><br>Du findest ihn jederzeit in deinen <b>Widgets</b> unter \u201EMein Werbelink\u201C. F\u00FCr jede Person, die \u00FCber deinen Link beitritt, bekommst du Punkte. \uD83C\uDF1F' },
+        { sel:null,
+          text:'\uD83C\uDF89 <b>Du bist startklar!</b><br>Dein n\u00E4chster Schritt: Schreib deine kurze Vorstellung in den Feed \u2014 danach l\u00E4uft der Rest von allein.' }
     ];
 }
 
@@ -194,7 +210,7 @@ function injectCSS(){
         '.gl-obt-txt{font-size:14.5px;line-height:1.5;color:#111b21}',
         '.gl-obt-txt b{color:#00a884}',
         '.gl-obt-row{display:flex;align-items:center;justify-content:space-between;margin-top:14px;gap:10px}',
-        '.gl-obt-dots{display:flex;gap:5px}',
+        '.gl-obt-dots{display:flex;gap:5px;flex-wrap:wrap;max-width:120px}',
         '.gl-obt-dot{width:7px;height:7px;border-radius:50%;background:#e2e8f0}',
         '.gl-obt-dot.on{background:#00a884}',
         '.gl-obt-btns{display:flex;gap:8px}',
@@ -209,6 +225,18 @@ function injectCSS(){
     document.head.appendChild(s);
 }
 
+/** v2.0: Abschluss fuehrt in den Composer statt ins Leere. */
+function focusComposer(){
+    var ids=['wfc-ta','wa-post-ta','cf-post-ta','post-content'];
+    for(var i=0;i<ids.length;i++){
+        var ta=document.getElementById(ids[i]);
+        if(ta && isVisible(ta)){
+            try{ ta.scrollIntoView({behavior:'smooth',block:'center'}); ta.focus(); }catch(e){}
+            return;
+        }
+    }
+}
+
 function endTour(completed){
     active=false;
     var ov=document.getElementById(OV_ID);
@@ -217,6 +245,7 @@ function endTour(completed){
     // Alte Desktop-Tour (member-engagement.js) dauerhaft deaktivieren
     API.post('/engagement/tour-complete').catch(function(){});
     if(!completed) return;
+    setTimeout(focusComposer,400);
     API.post('/gamification/onboarding-tour-done').then(function(res){
         var a=res && res.awarded;
         if(a && a.points){
@@ -231,7 +260,6 @@ function endTour(completed){
 
 function startTour(){
     if(active || !onDash() || welcomeOpen()) return;
-    // Fremde/alte Tour-Overlays entfernen (Desktop-Tour aus member-engagement.js)
     var old=document.getElementById('gl-tour-overlay');
     if(old) old.remove();
     var ex=document.getElementById(OV_ID);
@@ -247,34 +275,35 @@ function startTour(){
     document.body.appendChild(ov);
 
     function visibleTarget(s){
-        // v1.2: eigene Finder-Funktion pro Step (z.B. Space in der Leiste)
         if(typeof s.find==='function'){
             try{ return s.find(); }catch(e){ return null; }
         }
         if(!s.sel) return null;
-        var cands=s.sel.split(',');
-        for(var i=0;i<cands.length;i++){
-            var el=document.querySelector(cands[i].trim());
-            if(isVisible(el)) return el;
-        }
-        return null;
+        return firstVisible(s.sel.split(',').map(function(x){ return x.trim(); }));
     }
 
     function show(){
         if(!active) return;
         if(idx>=st.length){ endTour(true); return; }
         var s=st[idx];
+
+        // v2.0: Vorbereitende Aktion (z.B. Widget-Drawer oeffnen), dann warten
+        // bis das UI nachgezogen hat. Laeuft pro Step genau einmal.
+        if(typeof s.before==='function' && !s._prepped){
+            s._prepped=1;
+            try{ s.before(); }catch(e){}
+            setTimeout(show, s.wait||500);
+            return;
+        }
+
         var spot=document.getElementById('gl-obt-spot');
         var bub=document.getElementById('gl-obt-bubble');
         if(!spot || !bub){ endTour(false); return; }
 
         var hasTarget=!!(s.sel || s.find);
         var el=hasTarget?visibleTarget(s):null;
-        // v1.6: Ziel fehlt -> normal skippen, ausser der Step ist als
-        // noSkip markiert (dann zentriert ohne Spotlight zeigen).
         if(hasTarget && !el && !s.noSkip){ idx++; show(); return; }
 
-        // v1.6: ohne sichtbares Ziel ggf. den erklaerenden Alternativtext
         var txt=(!el && s.altText) ? s.altText : s.text;
 
         if(el){
@@ -286,17 +315,14 @@ function startTour(){
             spot.style.width=(r.width+pad*2)+'px';
             spot.style.height=Math.min(r.height+pad*2, window.innerHeight*0.5)+'px';
             bub.style.transform='';
-            // Bubble unterhalb, sonst oberhalb
             var below=r.bottom+pad+12;
-            if(below+170<window.innerHeight){
+            if(below+180<window.innerHeight){
                 bub.style.top=below+'px'; bub.style.bottom='auto';
             } else {
                 bub.style.top='auto';
                 bub.style.bottom=(window.innerHeight-r.top+pad+12)+'px';
             }
         } else {
-            // Kein Ziel (Abschluss-Schritt oder noSkip ohne Widget):
-            // zentriert, kein Spotlight
             spot.style.display='none';
             bub.style.top='50%'; bub.style.bottom='auto';
             bub.style.transform='translateY(-50%)';
@@ -353,7 +379,6 @@ window.addEventListener('gl:start-onbtour',function(){
 // v1.7: FORCED (?tour=1) haengt localStorage und Checklist-Status aus.
 var bootInt=setInterval(async function(){
     if(autoChecked || (lsDone() && !FORCED)){ clearInterval(bootInt); return; }
-    // v1.1: Admins raus — v1.7: ausser bei ?tour=1 (Testbarkeit)
     if(!FORCED && typeof State!=='undefined' && State.user && !isMember()){ clearInterval(bootInt); return; }
     if(!FORCED && !isMember()) return;
     if(!onDash()) return;
@@ -365,9 +390,9 @@ var bootInt=setInterval(async function(){
         var r=await API.get('/gamification/onboarding-checklist');
         var t=(r && r.tasks || []).find(function(x){ return x.key==='onboarding_tour'; });
         if(t && t.done){ setLsDone(); return; }
-    }catch(e){ return; }  // Fehler -> kein Auto-Start, manueller bleibt moeglich
+    }catch(e){ return; }
     startWhenWelcomeClosed();
 },900);
 
-window.__glObtourLoaded='1.7';
+window.__glObtourLoaded='2.0';
 })();
