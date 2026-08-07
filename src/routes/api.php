@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Route Loader v10.45 (Lite)
+ * glulando.de — Route Loader v10.46 (Lite)
+ * v10.46 07.08.2026: + routes-magic-link.php (passwortloser Zugang:
+ *         POST /api/v1/auth/magic Link anfordern + /magic/verify einloesen).
+ *         Statische Pfade im PUBLIC-Block, kein Auth-Middleware — der
+ *         Endpoint IST die Anmeldung. Der Passwort-Login in routes-public.php
+ *         bleibt unveraendert bestehen, Magic Link kommt additiv dazu.
  * v10.45 06.08.2026: + routes-wsf.php (Workshop-Funnel: Cron-Runner
  *         GET /api/v1/cron/wsf-runner?secret=... und Watch-Beacon
  *         POST /api/v1/wsf/watch). Beide bewusst ohne Auth-Middleware —
@@ -106,6 +111,7 @@ return function (\Glulando\Core\Router $router) {
 
     // === PUBLIC / MARKETING ===
     (require $dir . '/routes-public.php')($router);
+    (require $dir . '/routes-magic-link.php')($router); // v10.46 passwortloser Zugang
     (require $dir . '/routes-marketing.php')($router);
     (require $dir . '/routes-partner-ref.php')($router);
     (require $dir . '/routes-unsubscribe.php')($router);
