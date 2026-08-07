@@ -1,6 +1,17 @@
 /**
- * member-onboarding-tour.js v1.6 (26.07.2026)
+ * member-onboarding-tour.js v1.7 (07.08.2026)
  *
+ * v1.7: + ERZWUNGENER START via ?tour=1. Workshop-Leads kommen ueber den
+ *       Magic-Link (/zugang?t=…&to=feed) in den Feed und standen dort vor
+ *       einer fertigen Community ohne jede Fuehrung — die Tour lief nur,
+ *       wenn Rolle, localStorage UND Checklist-Status zufaellig passten.
+ *       Genau bei diesen Nutzern ist die Fuehrung aber am wichtigsten, denn
+ *       sie haben sich nie regulaer registriert.
+ *       Mit ?tour=1 startet die Tour unabhaengig von localStorage und vom
+ *       Checklist-Status; auch Admins bekommen sie dann (bewusst, damit der
+ *       Flow ueberhaupt testbar ist — ohne Flag bleiben Admins wie bisher
+ *       aussen vor). Das Flag wird EINMAL beim Laden gelesen und gemerkt,
+ *       weil der SPA-Router die Query-Parameter spaeter entfernen kann.
  * v1.6: FIX Werbelink-Step fiel auf Mobile still aus. Der Step (v1.5) sucht
  *       eine SICHTBARE .cw-card. Auf dem Handy liegen die Widgets im
  *       Widgets-Panel/Drawer — waehrend der Tour auf /dashboard ist das zu,
@@ -53,6 +64,12 @@ if(typeof API==='undefined') return;
 
 var OV_ID='gl-onbtour-overlay', LS_KEY='gl_obtour_done';
 var active=false, autoChecked=false;
+
+// v1.7: EINMAL beim Laden lesen — der SPA-Router raeumt die Query spaeter weg.
+var FORCED=(function(){
+    try{ return new URLSearchParams(location.search).get('tour')==='1'; }
+    catch(e){ return false; }
+})();
 
 function isMember(){
     return typeof State!=='undefined' && State.user &&
@@ -333,13 +350,17 @@ window.addEventListener('gl:start-onbtour',function(){
 });
 
 // Auto-Start: einmalig, Backend-Check -> dann auf Welcome-Popup-Ende warten
+// v1.7: FORCED (?tour=1) haengt localStorage und Checklist-Status aus.
 var bootInt=setInterval(async function(){
-    if(autoChecked || lsDone()){ clearInterval(bootInt); return; }
-    if(typeof State!=='undefined' && State.user && !isMember()){ clearInterval(bootInt); return; } // v1.1: Admins raus
-    if(!isMember() || !onDash()) return;
+    if(autoChecked || (lsDone() && !FORCED)){ clearInterval(bootInt); return; }
+    // v1.1: Admins raus — v1.7: ausser bei ?tour=1 (Testbarkeit)
+    if(!FORCED && typeof State!=='undefined' && State.user && !isMember()){ clearInterval(bootInt); return; }
+    if(!FORCED && !isMember()) return;
+    if(!onDash()) return;
     if(typeof API==='undefined' || typeof API.get!=='function') return;
     autoChecked=true;
     clearInterval(bootInt);
+    if(FORCED){ startWhenWelcomeClosed(); return; }
     try{
         var r=await API.get('/gamification/onboarding-checklist');
         var t=(r && r.tasks || []).find(function(x){ return x.key==='onboarding_tour'; });
@@ -348,5 +369,5 @@ var bootInt=setInterval(async function(){
     startWhenWelcomeClosed();
 },900);
 
-window.__glObtourLoaded='1.6';
+window.__glObtourLoaded='1.7';
 })();
