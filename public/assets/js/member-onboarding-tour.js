@@ -1,30 +1,38 @@
 /**
- * member-onboarding-tour.js v2.0 (07.08.2026)
+ * member-onboarding-tour.js v2.1 (07.08.2026)
+ *
+ * v2.1: DREI FIXES — die Tour lief je nach Einstieg (Mail-Link vs.
+ *   "Community"-Button im Webinarraum) unterschiedlich lang bzw. ohne Inhalt.
+ *   Beide Wege enden auf /dashboard?tour=1, der Unterschied entstand also
+ *   rein aus dem RENDER-ZEITPUNKT und aus still uebersprungenen Steps.
+ *   (1) START-GUARD: die Tour wartete nur auf das Welcome-Popup, nicht auf
+ *       das gerenderte Dashboard. Beim Sprung aus dem Webinarraum ist die SPA
+ *       noch am Booten -> Spaces/Feed/Rewards-Chip fehlen -> Steps fielen auf
+ *       den Ersatztext zurueck oder verschwanden. Jetzt wird zusaetzlich auf
+ *       ein sichtbares Ziel gewartet (targetReady), max. ~60 s.
+ *   (2) RETRY STATT SOFORT-FALLBACK: Steps koennen `retries` tragen. Ist das
+ *       Ziel beim ersten Versuch nicht sichtbar, wird erneut gesucht statt
+ *       sofort den Ersatztext zu zeigen. Der Werbelink-Step nutzt das —
+ *       der Widget-Drawer laedt seine Karten per API nach, 700 ms reichten
+ *       nicht. findReferralWidget() scrollt die Karte ausserdem aktiv in den
+ *       Viewport (isVisible() schlug sonst fehl, wenn sie unten im Drawer lag)
+ *       -> der Empfehlungslink ist jetzt wirklich sichtbar und kopierbar.
+ *   (3) PUNKTE-UEBERSICHT als eigener Step: laedt die aktiven earn_rules
+ *       (/gamification/earn-rules) und zeigt die Top-5-Aktionen mit Punkten
+ *       direkt in der Blase. Vorher stand die Liste nur im Rewards-Modal
+ *       (member-rewards-earn-info.js) und tauchte in der Tour nie auf.
+ *       Steps koennen dafuer eine html()-Funktion statt festem Text tragen,
+ *       die ERST beim Anzeigen ausgewertet wird (Daten kommen asynchron).
  *
  * v2.0: TOUR NEU GESCHNITTEN — von "Feature-Rundgang" zu "was tue ich jetzt".
- *   (1) HANDLUNGS-STEPS ergaenzt: erster Beitrag im Composer (mit dem
- *       40-Zeichen-Hinweis, ab dem Punkte zaehlen), Kommentieren/Reagieren.
- *       Vorher endete die Tour mit Feature-Beschreibungen — der neue Member
- *       wusste danach, was es gibt, aber nicht, was er TUN soll.
- *   (2) SPACES-STEP fiel oft still aus: gesucht wurde nur die Desktop-Leiste
- *       (#wa-spaces-strip / -desk). Auf Mobil liegen die Spaces hinter dem
- *       Tab [data-s="spaces"]. Jetzt mehrere Selektoren + noSkip, der Step
- *       kann nicht mehr verschwinden.
- *   (3) WERBELINK-STEP oeffnet den Widget-Drawer aktiv (#cw-toggle), bevor
- *       er die Karte sucht. Vorher lag die Karte auf Mobil im geschlossenen
- *       Drawer -> es gab nur den Ersatztext, nie das echte Widget. Der Step
- *       steht deshalb jetzt als LETZTER inhaltlicher Schritt (der offene
- *       Drawer wuerde spaetere Spotlights verdecken) und bleibt danach offen,
- *       damit der Link direkt kopierbar ist.
- *   (4) Steps koennen eine before()-Aktion mit Wartezeit tragen (generisch).
- *   (5) Tenant-spezifische Steps (Tagebuch, Kuehlschrank, Kurse) bleiben
- *       optional: fehlt das Ziel, werden sie uebersprungen. Der Abschlusstext
- *       ist jetzt tenant-neutral und verweist auf den ersten Beitrag.
+ *   Handlungs-Steps (erster Beitrag, Kommentieren/Reagieren), Spaces-Step
+ *   mit Mobile-Tab-Selektor, Werbelink-Step oeffnet den Widget-Drawer,
+ *   generische before()-Aktion mit Wartezeit, tenant-spezifische Steps
+ *   bleiben optional.
  * v1.7: + ERZWUNGENER START via ?tour=1 (Workshop-Leads kommen ueber den
- *       Magic-Link direkt in den Feed, ohne je ein Onboarding gesehen zu
- *       haben). Flag haengt localStorage UND Checklist-Status aus und laesst
- *       auch Admins zur Tour zu, damit der Flow testbar ist. Es wird EINMAL
- *       beim Laden gelesen, weil der SPA-Router die Query spaeter entfernt.
+ *       Magic-Link direkt in den Feed). Flag haengt localStorage UND
+ *       Checklist-Status aus. Wird EINMAL beim Laden gelesen, weil der
+ *       SPA-Router die Query spaeter entfernt.
  * v1.6: Steps mit noSkip:true + altText werden bei fehlendem Ziel zentriert
  *       ohne Spotlight gezeigt statt kommentarlos verschluckt.
  * v1.5–v1.1: Werbelink-, Kurse-, Tagebuch-, Space-Steps; Admin-Guard;
@@ -59,6 +67,12 @@ function lsDone(){ try{ return localStorage.getItem(LS_KEY)==='1'; }catch(e){ re
 function setLsDone(){ try{ localStorage.setItem(LS_KEY,'1'); }catch(e){} }
 function welcomeOpen(){ return !!document.getElementById('member-welcome-modal'); }
 
+function esc(s){
+    return String(s==null?'':s).replace(/[&<>"']/g,function(c){
+        return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+    });
+}
+
 /** Sichtbarkeitspruefung: Element hat Groesse und liegt im Viewport. */
 function isVisible(el){
     if(!el) return false;
@@ -73,6 +87,16 @@ function firstVisible(sels){
         for(var j=0;j<list.length;j++){ if(isVisible(list[j])) return list[j]; }
     }
     return null;
+}
+
+/**
+ * v2.1: Ist das Dashboard soweit gerendert, dass die Tour Ziele findet?
+ * Ohne diese Pruefung startete die Tour beim Sprung aus dem Webinarraum
+ * zu frueh und fiel reihenweise auf Ersatztexte zurueck.
+ */
+function targetReady(){
+    return !!firstVisible(['#wa-items','#wa-spaces-strip','#wa-spaces-strip-desk',
+        '[data-s="spaces"]','#m-rew-chip']);
 }
 
 /**
@@ -145,40 +169,74 @@ function openWidgets(){
 /**
  * v1.5: Werbelink-Karte (my_referral). Die Karte traegt keine data-Marke,
  * daher ueber den Label-Text im Kartenkopf (".cw-h").
+ * v2.1: Karte wird aktiv in den Viewport gescrollt. Im Drawer liegt sie
+ * haeufig unterhalb des sichtbaren Bereichs — isVisible() schlug fehl und
+ * der Step zeigte nur den Ersatztext ohne den echten Link. Der Retry des
+ * Step-Loops misst danach neu.
  */
 function findReferralWidget(){
     var cards=document.querySelectorAll('.cw-card');
+    var hit=null;
     for(var i=0;i<cards.length;i++){
         var head=cards[i].querySelector('.cw-h');
         var txt=(head?head.textContent:'')||'';
         if(!/werbelink|einladen|empfehl|referral/i.test(txt)) continue;
-        if(isVisible(cards[i])) return cards[i];
+        hit=cards[i];
+        break;
     }
-    return null;
+    if(!hit) return null;
+    if(isVisible(hit)) return hit;
+    try{ hit.scrollIntoView({block:'center'}); }catch(e){}
+    return isVisible(hit) ? hit : null;
+}
+
+// ── v2.1: Punkte-Aktionen (earn_rules) fuer den Uebersichts-Step ──
+var EARN_HTML='';
+function loadEarnRules(){
+    if(EARN_HTML || typeof API.get!=='function') return;
+    API.get('/gamification/earn-rules').then(function(r){
+        var rules=(r && (r.rules || r.earn_rules)) || [];
+        if(!rules.length) return;
+        rules.sort(function(a,b){ return (parseInt(b.points,10)||0)-(parseInt(a.points,10)||0); });
+        var li='';
+        rules.slice(0,5).forEach(function(x){
+            li+='<li><span>'+esc(x.icon||'\u2B50')+' '+esc(x.label||'')+'</span>'
+              + '<b>+'+(parseInt(x.points,10)||0)+'</b></li>';
+        });
+        if(li) EARN_HTML='<ul class="gl-obt-earn">'+li+'</ul>';
+    }).catch(function(){});
 }
 
 /**
- * v2.0: Reihenfolge = Orientierung -> erste Handlung -> Belohnung ->
+ * v2.0/v2.1: Reihenfolge = Orientierung -> erste Handlung -> Belohnung ->
  * Weitergeben. Tenant-spezifische Steps bleiben optional (skippen still).
  */
 function steps(){
     return [
         { sel:null,
           text:'\uD83D\uDC4B <b>Willkommen!</b><br>In 60 Sekunden zeige ich dir, wo alles liegt \u2014 und womit du am besten startest.' },
-        { find:findSpaces, noSkip:true,
+        { find:findSpaces, noSkip:true, retries:6,
           text:'\uD83D\uDCC1 <b>Deine Spaces</b><br>Die Themenbereiche der Community. Tippe dich durch \u2014 jeder Space hat seinen eigenen Feed.',
           altText:'\uD83D\uDCC1 <b>Deine Spaces</b><br>Die Themenbereiche der Community findest du \u00FCber den Reiter <b>Spaces</b>. Jeder Space hat seinen eigenen Feed.' },
-        { sel:'#wa-items', noSkip:true,
+        { sel:'#wa-items', noSkip:true, retries:6,
           text:'\uD83D\uDCAC <b>Der Feed</b><br>Hier laufen alle Beitr\u00E4ge zusammen \u2014 von der Community und von den KI-Experten.',
           altText:'\uD83D\uDCAC <b>Der Feed</b><br>Hier laufen alle Beitr\u00E4ge zusammen \u2014 von der Community und von den KI-Experten.' },
-        { find:findComposer, noSkip:true,
+        { find:findComposer, noSkip:true, retries:6,
           text:'\u270D\uFE0F <b>Schritt 1: Stell dich kurz vor</b><br>Schreib hier deinen ersten Beitrag \u2014 wer du bist und was du dir vornimmst. Ab <b>40 Zeichen</b> gibt es daf\u00FCr Punkte.',
           altText:'\u270D\uFE0F <b>Schritt 1: Stell dich kurz vor</b><br>Ganz oben im Feed schreibst du deinen ersten Beitrag \u2014 wer du bist und was du dir vornimmst. Ab <b>40 Zeichen</b> gibt es daf\u00FCr Punkte.' },
         { sel:null,
           text:'\uD83D\uDC4D <b>Schritt 2: Reagiere und kommentiere</b><br>Unter jedem Beitrag findest du Reaktionen und ein Kommentarfeld. Beides bringt dir Punkte \u2014 und die KI-Experten antworten dir auf deine Fragen.' },
-        { sel:'#m-rew-chip', noSkip:true,
+        { sel:'#m-rew-chip', noSkip:true, retries:6,
           text:'\u2B50 <b>Deine Punkte & dein Level</b><br>Jede Aktivit\u00E4t z\u00E4hlt. Mit Punkten steigst du im Level auf und l\u00F6st Belohnungen ein.',
           altText:'\u2B50 <b>Deine Punkte & dein Level</b><br>Deinen Punktestand siehst du oben in der Leiste. Jede Aktivit\u00E4t z\u00E4hlt \u2014 mit Punkten steigst du im Level auf und l\u00F6st Belohnungen ein.' },
+        // v2.1: Uebersicht der Punkte-Aktionen — Text wird erst beim Anzeigen
+        // gebaut, weil die Regeln asynchron nachgeladen werden.
+        { sel:null,
+          html:function(){
+              return '\uD83C\uDFAF <b>Daf\u00FCr bekommst du Punkte</b>'
+                  + (EARN_HTML || '<br>Beitrag schreiben, kommentieren, reagieren, t\u00E4glich vorbeischauen \u2014 und Freunde einladen.')
+                  + '<div class="gl-obt-sm">Die komplette Liste findest du jederzeit unter \u201ERewards\u201C.</div>';
+          } },
         { find:findCoursesNav,
           text:'\uD83C\uDF93 <b>Deine Kurse</b><br>Alle Videokurse liegen hier \u2014 Schritt f\u00FCr Schritt zum Ziel.' },
         { find:function(){ return findSpaceInStrip(/tagebuch|diary|erfolgs/); },
@@ -189,7 +247,8 @@ function steps(){
           text:'\uD83D\uDCD3 <b>Tagebuch-Widget</b><br>Hier siehst du deinen Streak auf einen Blick \u2014 f\u00FCr deinen ersten Check-in gibt es <b>+50 Punkte</b>.' },
         // v2.0: LETZTER inhaltlicher Step — oeffnet den Widget-Drawer und
         // laesst ihn offen, damit der Link sofort kopierbar ist.
-        { find:findReferralWidget, noSkip:true, before:openWidgets, wait:700,
+        // v2.1: retries, weil der Drawer seine Karten per API nachlaedt.
+        { find:findReferralWidget, noSkip:true, before:openWidgets, wait:700, retries:10,
           text:'\uD83C\uDF81 <b>Dein pers\u00F6nlicher Einladungslink</b><br>Teile ihn per WhatsApp \u2014 f\u00FCr jede Person, die \u00FCber deinen Link beitritt, bekommst du Punkte. \uD83C\uDF1F',
           altText:'\uD83C\uDF81 <b>Dein pers\u00F6nlicher Einladungslink</b><br>Du findest ihn jederzeit in deinen <b>Widgets</b> unter \u201EMein Werbelink\u201C. F\u00FCr jede Person, die \u00FCber deinen Link beitritt, bekommst du Punkte. \uD83C\uDF1F' },
         { sel:null,
@@ -209,6 +268,13 @@ function injectCSS(){
         'left:12px;right:12px;margin:0 auto;transition:top .3s ease,bottom .3s ease}',
         '.gl-obt-txt{font-size:14.5px;line-height:1.5;color:#111b21}',
         '.gl-obt-txt b{color:#00a884}',
+        '.gl-obt-earn{list-style:none;margin:10px 0 0;padding:0;font-size:13px;line-height:1.35}',
+        '.gl-obt-earn li{display:flex;align-items:center;justify-content:space-between;gap:10px;',
+        'padding:6px 0;border-bottom:1px solid #eef2f5}',
+        '.gl-obt-earn li:last-child{border-bottom:none}',
+        '.gl-obt-earn li span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+        '.gl-obt-earn li b{color:#00a884;flex-shrink:0}',
+        '.gl-obt-sm{font-size:12px;color:#8696a0;margin-top:8px}',
         '.gl-obt-row{display:flex;align-items:center;justify-content:space-between;margin-top:14px;gap:10px}',
         '.gl-obt-dots{display:flex;gap:5px;flex-wrap:wrap;max-width:120px}',
         '.gl-obt-dot{width:7px;height:7px;border-radius:50%;background:#e2e8f0}',
@@ -267,6 +333,7 @@ function startTour(){
 
     active=true;
     injectCSS();
+    loadEarnRules(); // v2.1: laeuft parallel, Step wartet nicht darauf
 
     var st=steps(), idx=0;
     var ov=document.createElement('div');
@@ -302,9 +369,17 @@ function startTour(){
 
         var hasTarget=!!(s.sel || s.find);
         var el=hasTarget?visibleTarget(s):null;
+
+        // v2.1: Ziel noch nicht da -> erneut versuchen statt sofort Ersatztext.
+        if(hasTarget && !el && (s.retries||0) > (s._tries||0)){
+            s._tries=(s._tries||0)+1;
+            setTimeout(show, 400);
+            return;
+        }
         if(hasTarget && !el && !s.noSkip){ idx++; show(); return; }
 
-        var txt=(!el && s.altText) ? s.altText : s.text;
+        var base=(typeof s.html==='function') ? s.html() : s.text;
+        var txt=(!el && s.altText) ? s.altText : base;
 
         if(el){
             var r=el.getBoundingClientRect();
@@ -350,7 +425,8 @@ function startTour(){
     show();
 }
 
-// v1.1: startet die Tour sobald das Welcome-Popup zu ist (max ~10 Min warten)
+// v1.1/v2.1: startet die Tour sobald das Welcome-Popup zu UND das Dashboard
+// gerendert ist (max ~10 Min warten).
 function startWhenWelcomeClosed(){
     var tries=0;
     var t=setInterval(function(){
@@ -358,6 +434,7 @@ function startWhenWelcomeClosed(){
         if(tries>600){ clearInterval(t); return; }
         if(!onDash()){ clearInterval(t); return; }
         if(welcomeOpen()) return;
+        if(!targetReady() && tries<120) return; // v2.1: Render abwarten (~60s)
         clearInterval(t);
         setTimeout(startTour,800);
     },1000);
@@ -394,5 +471,5 @@ var bootInt=setInterval(async function(){
     startWhenWelcomeClosed();
 },900);
 
-window.__glObtourLoaded='2.0';
+window.__glObtourLoaded='2.1';
 })();
