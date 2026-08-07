@@ -1,6 +1,18 @@
 <?php
 /**
- * glulando.de — Magic Link Controller v1.0
+ * glulando.de — Magic Link Controller v1.1
+ * v1.1 07.08.2026: REFERRAL-FIX. Die Werber-Zuordnung hing bisher allein am
+ *       gl_ref-Cookie. Beim Magic Link klickt der Eingeladene den Bestaetigungs-
+ *       link aber oft in einem ANDEREN Browser-Kontext (Gmail/Instagram oeffnen
+ *       Links im eigenen Webview) -> Cookie weg -> der Werber bekam KEINE
+ *       Punkte, obwohl die Einladung funktioniert hat. Jetzt zweigleisig:
+ *         a) ref_code wird beim Anlegen direkt an users.referred_by_affiliate_id
+ *            geschrieben (ueberlebt jeden Browser-Wechsel),
+ *         b) beim Einloesen wird gl_ref aus diesem Feld rekonstruiert, falls das
+ *            Cookie fehlt -> die bestehende Punkte-/Fraud-Logik im
+ *            EmailVerifyController greift unveraendert.
+ *       Zusaetzlich laeuft PartnerReferralService::applyOnSignup() wie im
+ *       klassischen register() mit (DS24-Partner-Zuordnung).
  * v1.0 07.08.2026: Passwortloser Zugang. Ein Formularfeld (E-Mail), keine
  *       Checkboxen. Zustimmung zu AGB/Datenschutz erfolgt per Inline-Hinweis
  *       ueber dem Button; der Nachweis wird serverseitig mit IP + User-Agent
@@ -28,6 +40,7 @@ use Glulando\Core\Response;
 use Glulando\Services\MagicLinkService;
 use Glulando\Services\DoubleOptinService;
 use Glulando\Services\PaidCommunityCheckService;
+use Glulando\Services\PartnerReferralService;
 use Glulando\Services\TurnstileVerifier;
 use Glulando\Helpers\AuthCookieHelper;
 
@@ -126,8 +139,14 @@ class MagicLinkController
             'campaign' => $this->clip($input['utm_campaign'] ?? null),
         ]);
 
-        if (!empty($input['ref_code']) && empty($_COOKIE['gl_ref'])) {
-            setcookie('gl_ref', trim((string)$input['ref_code']), time() + 2592000, '/', '.glulando.de', true, true);
+        // v1.1: Werber-Zuordnung SOFORT festschreiben — nicht erst beim Klick
+        // auf den Mail-Link. Das Cookie allein reicht nicht, weil der Link oft
+        // in einem anderen Browser geoeffnet wird.
+        $refCode = trim((string)($input['ref_code'] ?? $input['ref'] ?? ''));
+        $this->linkReferral($userId, $refCode);
+
+        if ($refCode !== '' && empty($_COOKIE['gl_ref'])) {
+            setcookie('gl_ref', $refCode, time() + 2592000, '/', '.glulando.de', true, true);
         }
 
         // Bestehender Double-Opt-in-Flow: Beim Klick auf den Link laufen
@@ -171,6 +190,11 @@ class MagicLinkController
 
         if (!$user) {
             if ($token !== null && strlen($token) >= 32 && $reason === 'invalid') {
+                // v1.1: Fehlt das gl_ref-Cookie (anderer Browser beim Mail-Klick),
+                // aus users.referred_by_affiliate_id rekonstruieren. Danach greift
+                // die bestehende Punkte-/Fraud-Logik im EmailVerifyController
+                // unveraendert — sonst ginge die Werber-Gutschrift verloren.
+                $this->restoreRefCookie($token);
                 // Double-Opt-in-Token -> bestehender Verify-Pfad uebernimmt.
                 (new EmailVerifyController())->verify([]);
                 return;
@@ -217,6 +241,68 @@ class MagicLinkController
     }
 
     // ═══ PRIVATE ═══
+
+    /**
+     * v1.1: Schreibt die Werber-Zuordnung direkt an den frisch angelegten User.
+     * Quelle: ref_code aus dem Formular, sonst ein bereits gesetztes gl_ref-
+     * Cookie. Punkte werden hier NICHT vergeben — das passiert erst nach der
+     * E-Mail-Bestaetigung (sonst waere das Programm mit Wegwerf-Adressen
+     * missbrauchbar). Fail-silent: die Anmeldung darf hieran nie scheitern.
+     */
+    private function linkReferral(int $userId, string $refCode): void
+    {
+        $code = $refCode !== '' ? $refCode : trim((string)($_COOKIE['gl_ref'] ?? ''));
+        if ($code === '' || $userId <= 0) return;
+
+        try {
+            $aff = $this->db->queryOne(
+                "SELECT id FROM affiliates WHERE promo_code = ? AND status = 'active' LIMIT 1",
+                [$code]
+            );
+            if ($aff) {
+                $this->db->execute(
+                    "UPDATE users SET referred_by_affiliate_id = ? WHERE id = ? AND referred_by_affiliate_id IS NULL",
+                    [(int)$aff->id, $userId]
+                );
+            }
+        } catch (\Throwable $e) {
+            error_log('[MagicLink] referral link failed u#' . $userId . ': ' . $e->getMessage());
+        }
+
+        // DS24-Partner-Zuordnung (wie im klassischen register()).
+        try {
+            (new PartnerReferralService())->applyOnSignup($userId, $code);
+        } catch (\Throwable $e) {
+            error_log('[MagicLink] partner referral failed u#' . $userId . ': ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * v1.1: Stellt gl_ref aus der DB wieder her, wenn das Cookie beim Einloesen
+     * fehlt. $_COOKIE wird nur prozess-intern gesetzt — das genuegt, weil
+     * EmailVerifyController::trackReferral() im selben Request darauf zugreift.
+     */
+    private function restoreRefCookie(string $token): void
+    {
+        if (!empty($_COOKIE['gl_ref'])) return;
+
+        try {
+            $row = $this->db->queryOne(
+                "SELECT a.promo_code
+                   FROM users u
+                   JOIN affiliates a ON a.id = u.referred_by_affiliate_id
+                  WHERE u.email_verification_token = ?
+                    AND u.email_verified_at IS NULL
+                  LIMIT 1",
+                [$token]
+            );
+            if ($row && !empty($row->promo_code)) {
+                $_COOKIE['gl_ref'] = (string)$row->promo_code;
+            }
+        } catch (\Throwable $e) {
+            error_log('[MagicLink] ref cookie restore failed: ' . $e->getMessage());
+        }
+    }
 
     private function clip($v): ?string
     {
