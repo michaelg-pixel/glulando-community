@@ -1,0 +1,248 @@
+<?php
+/**
+ * glulando.de — Magic Link Controller v1.0
+ * v1.0 07.08.2026: Passwortloser Zugang. Ein Formularfeld (E-Mail), keine
+ *       Checkboxen. Zustimmung zu AGB/Datenschutz erfolgt per Inline-Hinweis
+ *       ueber dem Button; der Nachweis wird serverseitig mit IP + User-Agent
+ *       ins consent_log geschrieben (bei Neuanlage ueber den bestehenden
+ *       DoubleOptinService::confirmToken()).
+ *
+ * WICHTIG: Der Passwort-Login (AuthController::login) bleibt UNVERAENDERT
+ * bestehen. Magic Link kommt additiv dazu, ist kein Ersatz. Admins und
+ * signupAdmin() sind nicht betroffen.
+ *
+ * Endpoints:
+ *   POST /api/v1/auth/magic         -> Link anfordern (Signup UND Login)
+ *   POST /api/v1/auth/magic/verify  -> Token oder 6-stelligen Code einloesen
+ *
+ * Die Anforderung antwortet IMMER generisch ("Postfach pruefen"), damit
+ * nicht ueber die Antwort herausgefunden werden kann, welche E-Mail-Adresse
+ * ein Konto hat (Account-Enumeration).
+ */
+
+namespace Glulando\Controllers;
+
+use Glulando\Core\Auth;
+use Glulando\Core\Database;
+use Glulando\Core\Response;
+use Glulando\Services\MagicLinkService;
+use Glulando\Services\DoubleOptinService;
+use Glulando\Services\PaidCommunityCheckService;
+use Glulando\Services\TurnstileVerifier;
+use Glulando\Helpers\AuthCookieHelper;
+
+class MagicLinkController
+{
+    private Auth $auth;
+    private Database $db;
+    private MagicLinkService $magic;
+
+    private const GENERIC_MSG = 'Wenn die E-Mail-Adresse stimmt, ist dein Link unterwegs. Bitte pr&#xFC;fe dein Postfach (auch den Spam-Ordner).';
+
+    public function __construct()
+    {
+        $this->auth  = new Auth();
+        $this->db    = Database::getInstance();
+        $this->magic = new MagicLinkService();
+    }
+
+    /**
+     * POST /api/v1/auth/magic
+     * Body: { email, _hp?, turnstile_token?, ref_code?, utm_source?, ... }
+     */
+    public function request(array $params = []): void
+    {
+        $input = $this->getJsonInput();
+        $email = strtolower(trim((string)($input['email'] ?? '')));
+
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            Response::error('Bitte gib eine g&#xFC;ltige E-Mail-Adresse ein.', 422);
+        }
+
+        $ip = $_SERVER['REMOTE_ADDR'] ?? null;
+
+        // Honeypot: Bots fuellen das versteckte Feld -> generische Antwort,
+        // damit der Bot keinen Unterschied merkt. Kein Versand.
+        if (!empty($input['_hp'])) {
+            error_log("[MagicLink] honeypot from {$ip} for {$email}");
+            Response::success(['status' => 'sent'], self::GENERIC_MSG);
+        }
+
+        if (TurnstileVerifier::isEnabled()) {
+            $t = $input['turnstile_token'] ?? ($input['cf-turnstile-response'] ?? null);
+            $v = TurnstileVerifier::verify($t, $ip);
+            if (!$v['ok']) {
+                Response::error('Sicherheitspr&#xFC;fung fehlgeschlagen. Bitte lade die Seite neu.', 403);
+            }
+        }
+
+        $host   = $_SERVER['HTTP_HOST'] ?? 'glulando.de';
+        $webapp = $this->auth->resolveTenant($host);
+        if (!$webapp) Response::error('Community nicht gefunden', 404);
+
+        $user = $this->auth->getUserByEmail($email, $webapp->tenant_id);
+
+        // ── Fall A: Konto existiert und ist verifiziert -> Login-Link
+        if ($user && !empty($user->email_verified_at)) {
+            $res = $this->magic->sendLoginLink($user, (int)$webapp->id);
+            if (($res['reason'] ?? '') === 'rate_limit') {
+                Response::error(
+                    'Du hast gerade schon mehrere Links angefordert. Bitte warte ein paar Minuten.',
+                    429,
+                    ['retry_after' => MagicLinkService::RATE_MINUTES * 60]
+                );
+            }
+            Response::success(['status' => 'sent', 'mode' => 'login'], self::GENERIC_MSG);
+        }
+
+        // ── Fall B: Konto existiert, aber noch nicht bestaetigt -> DOI erneut
+        if ($user) {
+            try {
+                (new DoubleOptinService())->resend($email, (int)$webapp->tenant_id, (int)$webapp->id);
+            } catch (\Throwable $e) {
+                error_log('[MagicLink] resend failed: ' . $e->getMessage());
+            }
+            Response::success(['status' => 'sent', 'mode' => 'resend'], self::GENERIC_MSG);
+        }
+
+        // ── Fall C: Neu. Bezahl-Communities duerfen NICHT frei beitreten.
+        $paid = PaidCommunityCheckService::check((int)$webapp->id);
+        if (!empty($paid['paid'])) {
+            $payload = PaidCommunityCheckService::buildPaidErrorPayload($paid, 'de');
+            $buyUrl  = !empty($paid['digistore_product_id'])
+                ? 'https://www.digistore24.com/product/' . urlencode((string)$paid['digistore_product_id'])
+                : ($paid['buy_url'] ?? null);
+            Response::error($payload['message'], 403, [
+                'paid_community' => true,
+                'price_eur'      => $payload['price_eur'] ?? null,
+                'payment_type'   => $payload['payment_type'] ?? null,
+                'buy_url'        => $buyUrl,
+            ]);
+        }
+
+        $userId = $this->magic->createMinimalUser($email, $webapp, [
+            'source'   => $this->clip($input['utm_source']   ?? null),
+            'medium'   => $this->clip($input['utm_medium']   ?? null),
+            'campaign' => $this->clip($input['utm_campaign'] ?? null),
+        ]);
+
+        if (!empty($input['ref_code']) && empty($_COOKIE['gl_ref'])) {
+            setcookie('gl_ref', trim((string)$input['ref_code']), time() + 2592000, '/', '.glulando.de', true, true);
+        }
+
+        // Bestehender Double-Opt-in-Flow: Beim Klick auf den Link laufen
+        // Consent-Log, Membership, Welcome-Post und Autoresponder unveraendert.
+        $optin = new DoubleOptinService();
+        $optin->createToken($userId);
+        $optin->sendVerificationEmail($userId, (int)$webapp->id);
+
+        $this->db->insert(
+            "INSERT INTO audit_log (admin_user_id, action, entity_type, entity_id, ip_address, created_at)
+             VALUES (?, 'email_verification_sent', 'user', ?, ?, NOW())",
+            [$userId, $userId, $ip]
+        );
+
+        Response::success(['status' => 'sent', 'mode' => 'signup'], self::GENERIC_MSG);
+    }
+
+    /**
+     * POST /api/v1/auth/magic/verify
+     * Body: { token } ODER { code, email }
+     *
+     * Reihenfolge: erst magic_links (Login bestehender Member). Kein Treffer
+     * und ein Token liegt vor -> an EmailVerifyController delegieren, denn
+     * dann ist es ein Double-Opt-in-Token (Erstbestaetigung). Dort haengen
+     * Mailjet-Sync, SEO-Lead-Tracking, Plugin-Enrollment und redirect_to
+     * bereits dran; keine Duplizierung dieser Logik hier.
+     */
+    public function verify(array $params = []): void
+    {
+        $input = $this->getJsonInput();
+        $token = isset($input['token']) ? trim((string)$input['token']) : null;
+        $code  = isset($input['code'])  ? trim((string)$input['code'])  : null;
+        $email = isset($input['email']) ? trim((string)$input['email']) : null;
+
+        if (($token === null || $token === '') && ($code === null || $code === '')) {
+            Response::error('Kein Link und kein Code &#xFC;bermittelt.', 422);
+        }
+
+        $reason = null;
+        $user = $this->magic->consume($token, $code, $email, $reason);
+
+        if (!$user) {
+            if ($token !== null && strlen($token) >= 32 && $reason === 'invalid') {
+                // Double-Opt-in-Token -> bestehender Verify-Pfad uebernimmt.
+                (new EmailVerifyController())->verify([]);
+                return;
+            }
+            $msg = match ($reason) {
+                'expired' => 'Dieser Link ist abgelaufen. Fordere einfach einen neuen an.',
+                'used'    => 'Dieser Link wurde bereits verwendet. Fordere einen neuen an.',
+                'blocked' => 'Dieses Konto ist gesperrt. Bitte wende dich an den Support.',
+                default   => 'Dieser Link ist ung&#xFC;ltig. Fordere einen neuen an.',
+            };
+            Response::error($msg, 410, ['reason' => $reason]);
+        }
+
+        $host   = $_SERVER['HTTP_HOST'] ?? 'glulando.de';
+        $webapp = $this->auth->resolveTenant($host);
+
+        if ($webapp) {
+            $this->db->execute(
+                "INSERT IGNORE INTO user_community_memberships (user_id, webapp_id, role, joined_at)
+                 VALUES (?, ?, 'member', NOW())",
+                [(int)$user->id, (int)$webapp->id]
+            );
+        }
+
+        try {
+            $this->db->execute("UPDATE users SET last_login_at = NOW() WHERE id = ?", [(int)$user->id]);
+        } catch (\Throwable $e) {
+            error_log('[MagicLink] last_login_at failed u#' . $user->id . ': ' . $e->getMessage());
+        }
+
+        // 90 Tage eingeloggt bleiben — ueber das Refresh-Cookie, nicht ueber
+        // die Token-Laufzeit (der Mail-Link selbst gilt nur 30 Minuten).
+        $ttl = MagicLinkService::SESSION_DAYS * 86400;
+        $accessToken  = $this->auth->createAccessToken($user);
+        $refreshToken = $this->auth->createRefreshTokenWithTtl((int)$user->id, $ttl);
+        AuthCookieHelper::setRefreshCookie($refreshToken, $ttl);
+
+        Response::success([
+            'user'          => $this->sanitizeUser($user),
+            'access_token'  => $accessToken,
+            'refresh_token' => $refreshToken,
+            'remember_days' => MagicLinkService::SESSION_DAYS,
+        ], 'Willkommen zur&#xFC;ck!');
+    }
+
+    // ═══ PRIVATE ═══
+
+    private function clip($v): ?string
+    {
+        if ($v === null || $v === '') return null;
+        return mb_substr(trim((string)$v), 0, 100);
+    }
+
+    private function getJsonInput(): array
+    {
+        return json_decode(file_get_contents('php://input'), true) ?: [];
+    }
+
+    private function sanitizeUser(object $user): array
+    {
+        return [
+            'id'           => $user->id,
+            'name'         => $user->name,
+            'first_name'   => $user->first_name ?? null,
+            'last_name'    => $user->last_name ?? null,
+            'email'        => $user->email,
+            'role'         => $user->role,
+            'access_level' => $user->access_level,
+            'status'       => $user->status ?? 'active',
+            'avatar_url'   => $user->avatar_url ?? null,
+            'dark_mode'    => (bool)($user->dark_mode ?? false),
+            'created_at'   => $user->created_at,
+        ];
+    }
+}
