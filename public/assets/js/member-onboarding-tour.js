@@ -1,5 +1,16 @@
 /**
- * member-onboarding-tour.js v2.2 (07.08.2026)
+ * member-onboarding-tour.js v2.3 (07.08.2026)
+ *
+ * v2.3: (a) FEED-STEP ZEIGTE DIE FALSCHE SPALTE. Gespotlightet wurde
+ *   #wa-items — das ist im WA-Layout die LINKE Liste (Community-/Chat-Auswahl,
+ *   member-dashboard-wa.js). Der eigentliche Feed liegt in der Mitte in
+ *   #wa-ct. Selektor korrigiert, #wa-items dient nur noch als Render-Signal.
+ *   (b) TOUR KAM TROTZDEM WIEDER. localStorage allein reicht nicht (anderer
+ *   Browser, geleerter Speicher, andere Subdomain als beim ersten Mal). Der
+ *   Server hat dafuer laengst einen Marker: member_tour_status ueber
+ *   GET /engagement/tour-status bzw. POST /engagement/tour-complete. Der wird
+ *   jetzt VOR dem Start abgefragt und beim Start sofort gesetzt — damit gilt
+ *   die Tour geraeteuebergreifend als gezeigt, auch bei Abbruch.
  *
  * v2.2: TOUR LAEUFT NUR NOCH EINMAL. Bisher hebelte ?tour=1 (Magic-Link aus
  *   der Mail / Community-Button im Webinarraum) den localStorage-Marker aus —
@@ -16,39 +27,16 @@
  *
  * v2.1: DREI FIXES — die Tour lief je nach Einstieg (Mail-Link vs.
  *   "Community"-Button im Webinarraum) unterschiedlich lang bzw. ohne Inhalt.
- *   Beide Wege enden auf /dashboard?tour=1, der Unterschied entstand also
- *   rein aus dem RENDER-ZEITPUNKT und aus still uebersprungenen Steps.
- *   (1) START-GUARD: die Tour wartete nur auf das Welcome-Popup, nicht auf
- *       das gerenderte Dashboard. Beim Sprung aus dem Webinarraum ist die SPA
- *       noch am Booten -> Spaces/Feed/Rewards-Chip fehlen -> Steps fielen auf
- *       den Ersatztext zurueck oder verschwanden. Jetzt wird zusaetzlich auf
- *       ein sichtbares Ziel gewartet (targetReady), max. ~60 s.
- *   (2) RETRY STATT SOFORT-FALLBACK: Steps koennen `retries` tragen. Ist das
- *       Ziel beim ersten Versuch nicht sichtbar, wird erneut gesucht statt
- *       sofort den Ersatztext zu zeigen. Der Werbelink-Step nutzt das —
- *       der Widget-Drawer laedt seine Karten per API nach, 700 ms reichten
- *       nicht. findReferralWidget() scrollt die Karte ausserdem aktiv in den
- *       Viewport (isVisible() schlug sonst fehl, wenn sie unten im Drawer lag)
- *       -> der Empfehlungslink ist jetzt wirklich sichtbar und kopierbar.
- *   (3) PUNKTE-UEBERSICHT als eigener Step: laedt die aktiven earn_rules
- *       (/gamification/earn-rules) und zeigt die Top-5-Aktionen mit Punkten
- *       direkt in der Blase. Vorher stand die Liste nur im Rewards-Modal
- *       (member-rewards-earn-info.js) und tauchte in der Tour nie auf.
- *       Steps koennen dafuer eine html()-Funktion statt festem Text tragen,
- *       die ERST beim Anzeigen ausgewertet wird (Daten kommen asynchron).
+ *   (1) START-GUARD: zusaetzlich auf ein sichtbares Ziel warten (targetReady).
+ *   (2) RETRY STATT SOFORT-FALLBACK ueber `retries`; findReferralWidget()
+ *       scrollt die Karte in den Viewport.
+ *   (3) PUNKTE-UEBERSICHT als eigener Step (earn_rules), Steps koennen eine
+ *       html()-Funktion tragen, die erst beim Anzeigen ausgewertet wird.
  *
  * v2.0: TOUR NEU GESCHNITTEN — von "Feature-Rundgang" zu "was tue ich jetzt".
- *   Handlungs-Steps (erster Beitrag, Kommentieren/Reagieren), Spaces-Step
- *   mit Mobile-Tab-Selektor, Werbelink-Step oeffnet den Widget-Drawer,
- *   generische before()-Aktion mit Wartezeit, tenant-spezifische Steps
- *   bleiben optional.
- * v1.7: + ERZWUNGENER START via ?tour=1 (Workshop-Leads kommen ueber den
- *       Magic-Link direkt in den Feed). Wird EINMAL beim Laden gelesen, weil
- *       der SPA-Router die Query spaeter entfernt.
- * v1.6: Steps mit noSkip:true + altText werden bei fehlendem Ziel zentriert
- *       ohne Spotlight gezeigt statt kommentarlos verschluckt.
- * v1.5–v1.1: Werbelink-, Kurse-, Tagebuch-, Space-Steps; Admin-Guard;
- *       Auto-Start wartet auf das Welcome-Video-Popup.
+ * v1.7: + ERZWUNGENER START via ?tour=1 (einmal beim Laden gelesen).
+ * v1.6: noSkip + altText statt kommentarlosem Verschlucken.
+ * v1.5–v1.1: Werbelink-, Kurse-, Tagebuch-, Space-Steps; Admin-Guard.
  *
  * Spotlight via box-shadow-Cutout (kein z-index-Hack an Targets).
  * Overlay-ID gl-onbtour-overlay — bewusst NICHT gl-tour-overlay, da
@@ -230,7 +218,8 @@ function steps(){
         { find:findSpaces, noSkip:true, retries:6,
           text:'\uD83D\uDCC1 <b>Deine Spaces</b><br>Die Themenbereiche der Community. Tippe dich durch \u2014 jeder Space hat seinen eigenen Feed.',
           altText:'\uD83D\uDCC1 <b>Deine Spaces</b><br>Die Themenbereiche der Community findest du \u00FCber den Reiter <b>Spaces</b>. Jeder Space hat seinen eigenen Feed.' },
-        { sel:'#wa-items', noSkip:true, retries:6,
+        // v2.3: Mitte (#wa-ct), NICHT #wa-items (das ist die linke Liste).
+        { sel:'#wa-ct, .wa-ct', noSkip:true, retries:8,
           text:'\uD83D\uDCAC <b>Der Feed</b><br>Hier laufen alle Beitr\u00E4ge zusammen \u2014 von der Community und von den KI-Experten.',
           altText:'\uD83D\uDCAC <b>Der Feed</b><br>Hier laufen alle Beitr\u00E4ge zusammen \u2014 von der Community und von den KI-Experten.' },
         { find:findComposer, noSkip:true, retries:6,
@@ -345,6 +334,9 @@ function startTour(){
 
     active=true;
     setLsDone(); // v2.2: gilt ab jetzt als gezeigt (auch bei Abbruch)
+    // v2.3: serverseitiger Marker (member_tour_status) — ueberlebt
+    // Browserwechsel und geleerten localStorage.
+    try{ API.post('/engagement/tour-complete').catch(function(){}); }catch(e){}
     injectCSS();
     loadEarnRules(); // v2.1: laeuft parallel, Step wartet nicht darauf
 
@@ -475,6 +467,11 @@ var bootInt=setInterval(async function(){
     if(typeof API==='undefined' || typeof API.get!=='function') return;
     autoChecked=true;
     clearInterval(bootInt);
+    // v2.3: Server-Marker zuerst — gilt geraeteuebergreifend.
+    try{
+        var ts=await API.get('/engagement/tour-status');
+        if(ts && ts.completed){ setLsDone(); return; }
+    }catch(e){ /* Endpoint nicht erreichbar -> Checkliste entscheidet */ }
     // v2.2: Backend bleibt Quelle der Wahrheit — auch bei ?tour=1.
     try{
         var r=await API.get('/gamification/onboarding-checklist');
@@ -484,5 +481,5 @@ var bootInt=setInterval(async function(){
     startWhenWelcomeClosed();
 },900);
 
-window.__glObtourLoaded='2.2';
+window.__glObtourLoaded='2.3';
 })();
