@@ -1,6 +1,14 @@
 <?php
 /**
- * glulando.de — Webinar Email Service v1.5
+ * glulando.de — Webinar Email Service v1.6
+ * v1.6 — 2026-08-07: ZWEITE Mail nach der Anmeldung — der Community-Zugang.
+ *         onConfirm() stoesst zusaetzlich WebinarCommunityMailService an.
+ *         Vorher bekam der Teilnehmer NUR den Raum-Link; den Weg in die
+ *         Community fand nur, wer den kleinen Link im Webinarraum entdeckte.
+ *         Bewusst zwei Mails statt zwei Buttons in einer: die Raum-Mail
+ *         behaelt genau ein Ziel, und die Zugangsmail ist spaeter im Postfach
+ *         wiederauffindbar. Fail-silent: schlaegt sie fehl, geht die Raum-Mail
+ *         trotzdem raus.
  * v1.5 — 2026-08-06: MAGIC-LINK statt nackter Raum-URL. Alle Teilnehmer-Links
  *         (Bestaetigung, Erinnerung, Replay, No-Show) laufen jetzt ueber
  *         /zugang?t={optin_token}&to=… — der Klick loggt den Teilnehmer ein
@@ -111,6 +119,16 @@ class WebinarEmailService
         ]);
 
         $this->logEvent($webinarId, $email, 'confirmed', $webappId);
+
+        // v1.6: ZWEITE Mail — Community-Zugang. Eigener Betreff, eigener
+        // Magic-Link (to=feed). Sendet nur, wenn ein Community-Zugang
+        // existiert, und nur einmal pro Teilnehmer + Webinar.
+        try {
+            (new WebinarCommunityMailService())->send($webappId, $webinarId, $email, $name);
+        } catch (\Throwable $e) {
+            error_log('[WebinarEmail] community mail: ' . $e->getMessage());
+        }
+
         return $mailSent;
     }
 
