@@ -1,16 +1,18 @@
 <?php
 // /optinpilot – Workshop-Anmeldeseite (statisch, kein Framework)
+// Texte Meta-Ads-konform: keine Ergebnis-/Einkommensversprechen, keine
+// unterstellten persoenlichen Merkmale, keine falsche Verknappung.
 header('Content-Type: text/html; charset=utf-8');
 ?><!DOCTYPE html>
 <html lang="de">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Kostenloser Workshop: Leads einsammeln &amp; E-Mail-Liste aufbauen | OptinPilot</title>
-<meta name="description" content="Kostenloser Online-Workshop: Wie du mit fertigen Leadmagneten (Videokurse &amp; PDFs) automatisch Leads einsammelst und dir eine eigene Liste aufbaust. Kein Pitch, kein Angebot.">
+<title>Kostenloser Online-Workshop: E-Mail-Liste aufbauen mit Leadmagneten | OptinPilot</title>
+<meta name="description" content="Kostenloser Online-Workshop zum Ansehen: Wie eine E-Mail-Liste aufgebaut wird – mit fertigen Videokursen und PDFs als Leadmagnet und einem internen Empfehlungsprogramm. Ohne Verkaufsangebot.">
 <meta name="theme-color" content="#070b12">
-<meta property="og:title" content="Kostenloser Workshop: Deine E-Mail-Liste auf Autopilot">
-<meta property="og:description" content="Leadmagnet, Optin-Seite, Liste – live gezeigt. 100 % kostenlos, kein Verkauf.">
+<meta property="og:title" content="Kostenloser Online-Workshop: E-Mail-Liste aufbauen">
+<meta property="og:description" content="Leadmagnet, Optin-Strecke, Empfehlungsprogramm – Schritt für Schritt gezeigt. Kostenlos, ohne Verkaufsangebot.">
 <meta property="og:type" content="website">
 <link rel="canonical" href="https://glulando.de/optinpilot/">
 <style>
@@ -65,7 +67,8 @@ p{margin:0 0 14px;color:var(--mut)}
 .mini{font-size:12px;color:#7d8aa1;text-align:center;margin:14px 0 0}
 /* Karten */
 .cards{display:grid;gap:16px}
-@media(min-width:700px){.cards{grid-template-columns:repeat(3,1fr)}.cards.two{grid-template-columns:repeat(2,1fr)}}
+@media(min-width:700px){.cards{grid-template-columns:repeat(2,1fr)}}
+@media(min-width:1000px){.cards.four{grid-template-columns:repeat(4,1fr)}}
 .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:22px}
 .card .n{font-size:12px;font-weight:700;color:var(--acc);letter-spacing:.08em;margin-bottom:8px}
 .card p{margin:0;font-size:15px}
@@ -94,6 +97,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
 .flinks{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 18px}
 .flinks a{color:#9aa8c0;text-decoration:none}
 .flinks a:hover{color:var(--acc)}
+.disc{max-width:720px;margin:0 auto;font-size:12px;line-height:1.6;color:#6f7c93}
 </style>
 </head>
 <body>
@@ -108,14 +112,14 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
 <section class="hero">
   <div class="wrap hgrid">
     <div>
-      <div class="badge"><span class="dot"></span> Kostenlos &middot; Live &amp; online &middot; Kein Verkauf</div>
-      <h1>Wie du <span class="hl">täglich Leads einsammelst</span> – mit Leadmagneten, die du gar nicht selbst erstellen musst</h1>
-      <p class="lead">Im kostenlosen Workshop zeige ich dir Schritt für Schritt, wie du eine E-Mail-Liste aufbaust: fertige Videokurse und PDFs als Leadmagnet, eine Optin-Seite in Minuten – und ein System, das im Hintergrund weiterläuft.</p>
+      <div class="badge"><span class="dot"></span> Kostenlos &middot; Online &middot; Ohne Verkaufsangebot</div>
+      <h1>E-Mail-Liste aufbauen – mit <span class="hl">fertigen Leadmagneten</span> und einem internen Empfehlungsprogramm</h1>
+      <p class="lead">Ein kostenloser Online-Workshop zum Ansehen. Gezeigt wird, wie eine Software für den Aufbau einer E-Mail-Liste eingesetzt wird: Videokurse und PDFs sind bereits als Leadmagnet enthalten, die Optin-Strecke wird eingerichtet – und ein internes Empfehlungsprogramm lädt bestehende Kontakte dazu ein, den Leadmagnet weiterzugeben.</p>
       <ul class="ticks">
-        <li>Für Einsteiger <strong>und</strong> Fortgeschrittene im Online-Business</li>
-        <li>Kein Pitch, kein Angebot, kein Verkaufsgespräch am Ende</li>
-        <li>Alles live am Bildschirm gezeigt – zum Mitmachen</li>
-        <li>Dauer: ca. 60 Minuten inkl. Fragen</li>
+        <li>Für den Einstieg geeignet und für alle, die schon länger online arbeiten</li>
+        <li>Kein Verkaufsangebot und kein Verkaufsgespräch am Ende</li>
+        <li>Jeder Schritt wird am Bildschirm gezeigt</li>
+        <li>Dauer: rund 60 Minuten</li>
       </ul>
     </div>
 
@@ -129,10 +133,10 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
       </div>
 
       <div class="formcard" id="anmeldung">
-        <h3>Platz sichern</h3>
-        <p class="sub">Termin wählen, eintragen, fertig. Du bekommst den Zugangslink sofort per E-Mail.</p>
+        <h3>Kostenlos anmelden</h3>
+        <p class="sub">Startzeit auswählen, Name und E-Mail eintragen. Der Zugangslink kommt per E-Mail.</p>
         <div id="gl-webinar" data-webinar="test" data-variant="A"></div>
-        <p class="mini">100 % kostenlos &middot; Kein Abo &middot; Jederzeit abmeldbar</p>
+        <p class="mini">Kostenlos &middot; Kein Abo &middot; Abmeldung jederzeit möglich</p>
       </div>
     </div>
   </div>
@@ -140,23 +144,28 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
 
 <section>
   <div class="wrap">
-    <h2>Das nimmst du mit</h2>
-    <p class="lead" style="max-width:640px">Drei Bausteine – am Ende weißt du genau, wie dein eigener Lead-Flow aussieht.</p>
-    <div class="cards" style="margin-top:28px">
+    <h2>Inhalte des Workshops</h2>
+    <p class="lead" style="max-width:660px">Vier Bausteine, die im Workshop von Anfang bis Ende durchgegangen werden.</p>
+    <div class="cards four" style="margin-top:28px">
       <div class="card">
         <div class="n">BAUSTEIN 01</div>
         <h3>Der Leadmagnet</h3>
-        <p>Warum dich „noch ein PDF schreiben" ausbremst – und wie du stattdessen mit fertigen Videokursen und PDFs startest, die sofort einsatzbereit sind.</p>
+        <p>Videokurse und PDFs sind in der Software bereits enthalten. Gezeigt wird, wie daraus ein passender Leadmagnet ausgewählt und eingebunden wird.</p>
       </div>
       <div class="card">
         <div class="n">BAUSTEIN 02</div>
         <h3>Die Optin-Strecke</h3>
-        <p>Seite, Formular, Bestätigungsmail, Auslieferung: der komplette Weg vom Klick zum eingetragenen Kontakt – live aufgebaut, mobil optimiert.</p>
+        <p>Seite, Formular, Bestätigungsmail und Auslieferung: der komplette Weg vom Klick bis zum eingetragenen Kontakt – mobil optimiert.</p>
       </div>
       <div class="card">
         <div class="n">BAUSTEIN 03</div>
+        <h3>Das Empfehlungsprogramm</h3>
+        <p>Die Software bringt ein internes Empfehlungsprogramm mit: Eingetragene Kontakte erhalten einen persönlichen Link und können den Leadmagnet weitergeben. Empfehlungen werden automatisch zugeordnet.</p>
+      </div>
+      <div class="card">
+        <div class="n">BAUSTEIN 04</div>
         <h3>Die Liste</h3>
-        <p>Was nach dem Eintrag passiert: Kontakte sammeln, sortieren, wieder ansprechen. So wird aus einzelnen Leads eine Liste, die dir gehört.</p>
+        <p>Was nach dem Eintrag passiert: Kontakte verwalten, nach Interesse sortieren und erneut anschreiben – ohne zusätzliche Tools.</p>
       </div>
     </div>
   </div>
@@ -164,22 +173,22 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
 
 <section class="trust">
   <div class="wrap">
-    <div class="cards two">
+    <div class="cards">
       <div>
-        <h2>Kein Pitch. Wirklich nicht.</h2>
-        <p class="note">Am Ende kommt kein Angebot, kein „nur heute"-Timer und kein Verkaufsgespräch. Der Workshop ist ein Workshop. Du gehst mit einem funktionierenden Plan raus – oder mit gar nichts. Beides ist okay.</p>
-        <p style="margin-top:18px">Ich zeige das System, weil ich es selbst täglich nutze. Wer danach mehr will, findet den Weg von allein.</p>
+        <h2>Ein Workshop, kein Verkaufstermin</h2>
+        <p class="note">Am Ende folgt kein Angebot, kein Countdown und kein Verkaufsgespräch. Der Workshop zeigt die Funktionen und den Ablauf – mehr ist nicht geplant.</p>
+        <p style="margin-top:18px">Gezeigt wird die Software so, wie sie im Alltag eingesetzt wird. Ergebnisse hängen von Umsetzung, Angebot und Zielgruppe ab und lassen sich nicht vorhersagen.</p>
       </div>
       <div class="cards" style="grid-template-columns:1fr">
         <div class="card">
           <div class="ico">🌱</div>
-          <h3>Du bist Einsteiger?</h3>
-          <p>Du brauchst kein eigenes Produkt, keine Technik-Kenntnisse und keine Reichweite. Wir starten bei null – jeder Schritt wird gezeigt, nicht nur erklärt.</p>
+          <h3>Für den Einstieg</h3>
+          <p>Ein eigenes Produkt ist nicht nötig, die Leadmagnete sind enthalten. Technische Vorkenntnisse werden nicht vorausgesetzt – jeder Schritt wird gezeigt.</p>
         </div>
         <div class="card">
           <div class="ico">🚀</div>
-          <h3>Du bist schon dabei?</h3>
-          <p>Dann geht es um Tempo: mehrere Leadmagnete parallel, saubere Trennung der Listen, Automatisierung – und weniger Tools, die du bezahlst.</p>
+          <h3>Für Fortgeschrittene</h3>
+          <p>Mehrere Leadmagnete parallel betreiben, Listen sauber trennen, Abläufe automatisieren und das Empfehlungsprogramm gezielt einsetzen.</p>
         </div>
       </div>
     </div>
@@ -192,7 +201,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
       <div class="ava">MG</div>
       <div style="flex:1;min-width:260px">
         <h3 style="margin-bottom:6px">Michael Gluska</h3>
-        <p>Seit über 10 Jahren im Online-Marketing. Ich baue Software für Coaches und Online-Unternehmer im deutschsprachigen Raum – und zeige im Workshop genau das, was bei mir selbst läuft. Ohne Bühnen-Show, ohne Zahlen-Screenshots.</p>
+        <p>Seit über 10 Jahren im Online-Marketing tätig und Entwickler der Software. Im Workshop wird gezeigt, wie die Funktionen aufgebaut sind und wie sie eingesetzt werden – ohne Erfolgsgeschichten und ohne Zahlen-Screenshots.</p>
       </div>
     </div>
   </div>
@@ -201,14 +210,15 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
 <section style="padding-top:0">
   <div class="wrap" style="max-width:760px">
     <h2>Häufige Fragen</h2>
-    <details><summary>Ist der Workshop wirklich kostenlos?</summary><p>Ja. Keine Kosten, keine Kreditkarte, kein Abo. Du trägst dich mit Name und E-Mail ein und bekommst den Zugangslink.</p></details>
-    <details><summary>Brauche ich Vorkenntnisse oder eine eigene Website?</summary><p>Nein. Wenn du einen Browser bedienen kannst, reicht das. Fortgeschrittene können direkt bei den Automatisierungs-Teilen einsteigen.</p></details>
+    <details><summary>Ist der Workshop kostenlos?</summary><p>Ja. Es entstehen keine Kosten, es wird keine Zahlungsmethode abgefragt und es besteht kein Abo.</p></details>
+    <details><summary>Findet der Workshop live statt?</summary><p>Nein. Der Workshop ist aufgezeichnet und startet zur gewählten Startzeit. Dadurch lässt sich ein Zeitpunkt wählen, der in den eigenen Tag passt.</p></details>
+    <details><summary>Sind Vorkenntnisse oder eine eigene Website nötig?</summary><p>Nein. Es werden keine technischen Vorkenntnisse vorausgesetzt. Wer bereits online arbeitet, kann bei den Abschnitten zur Automatisierung einsteigen.</p></details>
+    <details><summary>Wie funktioniert das Empfehlungsprogramm?</summary><p>Wer sich für einen Leadmagnet einträgt, erhält einen persönlichen Empfehlungslink und kann ihn weitergeben. Neue Eintragungen über diesen Link werden automatisch zugeordnet.</p></details>
     <details><summary>Wird am Ende etwas verkauft?</summary><p>Nein. Es gibt kein Angebot und keine Verkaufspräsentation.</p></details>
-    <details><summary>Was ist, wenn ich den Termin verpasse?</summary><p>Such dir bei der Anmeldung den Termin aus, der dir am besten passt. Es stehen mehrere zur Auswahl.</p></details>
-    <details><summary>Was passiert mit meinen Daten?</summary><p>Deine Daten werden ausschließlich für den Workshop-Zugang genutzt. Newsletter nur, wenn du das aktiv anhakst – abmelden geht jederzeit mit einem Klick.</p></details>
+    <details><summary>Was passiert mit den angegebenen Daten?</summary><p>Name und E-Mail-Adresse werden für den Zugang zum Workshop verwendet. Weitere E-Mails nur bei ausdrücklicher Zustimmung; eine Abmeldung ist jederzeit über den Link in jeder E-Mail möglich. Details in der Datenschutzerklärung.</p></details>
     <div style="margin-top:26px">
-      <a class="btn" href="#anmeldung">Kostenlosen Platz sichern</a>
-      <p class="mini">Die Plätze pro Termin sind begrenzt.</p>
+      <a class="btn" href="#anmeldung">Zur kostenlosen Anmeldung</a>
+      <p class="mini">Kostenlos &middot; Keine Zahlungsdaten erforderlich</p>
     </div>
   </div>
 </section>
@@ -221,11 +231,12 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
       <a href="/legal/agb">AGB</a>
       <a href="/legal/widerrufsbelehrung">Widerrufsbelehrung</a>
     </div>
-    <p style="margin-top:12px">&copy; <?= date('Y') ?> Glulando &middot; Diese Seite ist nicht Teil von Facebook, Instagram oder Meta.</p>
+    <p class="disc" style="margin-top:16px">Hinweis: Dieser Workshop stellt Funktionen einer Software vor. Es werden keine Einkommen, Ergebnisse oder Erfolge zugesichert. Ergebnisse hängen von individuellen Faktoren ab und können nicht vorhergesagt werden.</p>
+    <p style="margin-top:12px">&copy; <?= date('Y') ?> Glulando &middot; Diese Seite steht in keiner Verbindung zu Meta Platforms, Facebook oder Instagram.</p>
   </div>
 </footer>
 
-<div class="bar" id="glBar"><a class="btn" href="#anmeldung">Jetzt kostenlos anmelden</a></div>
+<div class="bar" id="glBar"><a class="btn" href="#anmeldung">Kostenlos anmelden</a></div>
 
 <script src="https://community.glulando.de/assets/js/webinar-embed.js" defer></script>
 <script>
