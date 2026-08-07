@@ -12,7 +12,7 @@ header('Content-Type: text/html; charset=utf-8');
 <meta property="og:title" content="Kostenloser Workshop: Deine E-Mail-Liste auf Autopilot">
 <meta property="og:description" content="Leadmagnet, Optin-Seite, Liste – live gezeigt. 100 % kostenlos, kein Verkauf.">
 <meta property="og:type" content="website">
-<link rel="canonical" href="https://glulando.de/optinpilot">
+<link rel="canonical" href="https://glulando.de/optinpilot/">
 <style>
 *,*::before,*::after{box-sizing:border-box}
 :root{
@@ -91,7 +91,9 @@ details p{margin:12px 0 0;font-size:15px}
 .bar.on{transform:none}
 @media(min-width:900px){.bar{display:none}}
 footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;font-size:13px;color:#7d8aa1}
-footer a{color:#9aa8c0;text-decoration:none;margin:0 8px}
+.flinks{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 18px}
+.flinks a{color:#9aa8c0;text-decoration:none}
+.flinks a:hover{color:var(--acc)}
 </style>
 </head>
 <body>
@@ -213,9 +215,12 @@ footer a{color:#9aa8c0;text-decoration:none;margin:0 8px}
 
 <footer>
   <div class="wrap">
-    <a href="/impressum">Impressum</a>&middot;
-    <a href="/datenschutz">Datenschutz</a>&middot;
-    <a href="/agb">AGB</a>
+    <div class="flinks">
+      <a href="/legal/impressum">Impressum</a>
+      <a href="/legal/datenschutz">Datenschutz</a>
+      <a href="/legal/agb">AGB</a>
+      <a href="/legal/widerrufsbelehrung">Widerrufsbelehrung</a>
+    </div>
     <p style="margin-top:12px">&copy; <?= date('Y') ?> Glulando &middot; Diese Seite ist nicht Teil von Facebook, Instagram oder Meta.</p>
   </div>
 </footer>
