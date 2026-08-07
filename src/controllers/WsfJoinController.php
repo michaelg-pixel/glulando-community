@@ -1,11 +1,18 @@
 <?php
 /**
- * glulando.de — WsfJoinController v1.2 (06.08.2026)
+ * glulando.de — WsfJoinController v1.3 (07.08.2026)
  *
  * Magic-Link fuer Workshop-Teilnehmer.
  *
  *   GET /zugang?t={optin_token}[&to=room|replay|feed|stop]
  *
+ * v1.3: to=feed leitet auf /dashboard?tour=1. Der Teilnehmer kommt ueber
+ *       diesen Link zum ERSTEN Mal in die Community — ohne Registrierung,
+ *       ohne Onboarding, ohne jede Vorstellung davon, was ihn erwartet.
+ *       Das Flag startet die Spotlight-Tour (member-onboarding-tour.js v1.7)
+ *       unabhaengig von localStorage und Checklist-Status. Ohne das Flag lief
+ *       die Tour nur zufaellig — und der Teilnehmer stand vor einer fertigen
+ *       Community, ohne zu wissen, was er als Naechstes tun soll.
  * v1.2: + to=stop — Ausstieg aus dem Funnel. Ein Klick, ohne Login, ohne
  *       Support. Wichtig: der Ausstieg beendet NUR die Sequenz. Die
  *       Community-Mitgliedschaft und der Zugang bleiben bestehen — wer keine
@@ -160,7 +167,8 @@ class WsfJoinController
                 return "https://{$host}/webinarraum/{$slug}/replay?reg={$token}";
             }
         }
-        return "https://{$host}/dashboard";
+        // v1.3: tour=1 -> Spotlight-Tour startet garantiert (siehe Kopf).
+        return "https://{$host}/dashboard?tour=1";
     }
 
     private function host(int $webappId): string
