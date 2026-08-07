@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — WebinarEmbedController v1.4
+ * glulando.de — WebinarEmbedController v1.5
  *
  * API fuer das einbettbare Webinar-Anmeldeformular (webinar-embed.js).
  * Erlaubt eigene Anmeldeseiten + Splittest (variant) + WhatsApp-Weg (DMChamp).
@@ -10,6 +10,19 @@
  *   POST /api/v1/webinar-embed/{slug}/register   → register() E-Mail-Anmeldung
  *   POST /api/v1/webinar-embed/{slug}/wa-click   → waClick() WhatsApp-Klick-Tracking
  *
+ * v1.5 07.08.2026: ZWEI FIXES an der Terminlogik.
+ *   (1) loadWebinar() ignorierte die webapp_id. Slugs sind nur PRO TENANT
+ *       eindeutig ("test" existiert in webapp 1 und 138) — das Formular zog
+ *       also je nach Zeilenreihenfolge die Termine des falschen Webinars,
+ *       und die Anmeldung landete am falschen Datensatz. Jetzt zuerst
+ *       Tenant-Treffer (TenantMiddleware), erst dann eindeutiger Fallback.
+ *   (2) JIT ("Jetzt gleich") wurde nur beim SEITENAUFBAU berechnet. Lag das
+ *       Formular ein paar Minuten offen, war der gewaehlte Start bereits
+ *       vorbei → im Raum Countdown auf den naechsten Tag bzw. Sperrseite
+ *       "Einlass geschlossen". register() prueft den Termin jetzt server-
+ *       seitig und korrigiert abgelaufene Slots auf den naechsten gueltigen
+ *       Start. Zusaetzlich hat der JIT-Start einen Mindestvorlauf (90 s),
+ *       damit "in 1 Min" nicht schon beim Absenden abgelaufen ist.
  * v1.4 06.08.2026: FIX Einwilligungs-Nachweis (DSGVO Art. 7 Abs. 1). Der
  *      consent_log-Eintrag fuer 'marketing_email' wurde mit user_id = 0 und
  *      tenant_id = 0 geschrieben — im Streitfall war damit NICHT belegbar,
@@ -91,12 +104,49 @@ class WebinarEmbedController
         }
     }
 
+    /**
+     * Webinar laden. v1.5: Slugs sind nur pro Tenant eindeutig — deshalb
+     * zuerst im aktuellen Tenant suchen (TenantMiddleware setzt webapp_id
+     * anhand des Hosts, auch bei CORS-Embeds auf Fremdseiten, weil die API
+     * immer ueber die Tenant-Subdomain laeuft). Nur wenn dort nichts liegt,
+     * greift der eindeutige Fallback (aeltester Treffer).
+     */
     private function loadWebinar(string $slug): ?object
     {
+        $wid = (int)($GLOBALS['webapp_id'] ?? 0);
+        if ($wid > 0) {
+            $w = $this->db->queryOne(
+                "SELECT * FROM webinars
+                 WHERE slug = ? AND webapp_id = ? AND status != 'ended' LIMIT 1",
+                [$slug, $wid]
+            );
+            if ($w) return $w;
+        }
         return $this->db->queryOne(
-            "SELECT * FROM webinars WHERE slug = ? AND status != 'ended' LIMIT 1",
+            "SELECT * FROM webinars
+             WHERE slug = ? AND status != 'ended' ORDER BY id ASC LIMIT 1",
             [$slug]
         );
+    }
+
+    /**
+     * Naechster JIT-Start ab jetzt (Raster = interval Minuten).
+     * $minLeadSec verhindert Starts, die schon waehrend des Ausfuellens
+     * ablaufen — "in 1 Min" ist als Termin unbrauchbar.
+     */
+    private function nextJitStart(int $interval, int $minLeadSec = 90): \DateTime
+    {
+        $interval = max(5, $interval);
+        $now  = new \DateTime('now', new \DateTimeZone('Europe/Berlin'));
+        $next = (clone $now)->setTime((int)$now->format('H'), (int)$now->format('i'), 0);
+        $guard = 0;
+        do {
+            $add = $interval - ((int)$next->format('i') % $interval);
+            if ($add <= 0) $add = $interval;
+            $next->modify("+{$add} minutes");
+            $guard++;
+        } while (($next->getTimestamp() - $now->getTimestamp()) < $minLeadSec && $guard < 20);
+        return $next;
     }
 
     /** Naechste Termine aus evergreen_schedule berechnen (pro-Tag-Slots + JIT). */
@@ -122,16 +172,11 @@ class WebinarEmbedController
 
         // JIT: "naechster Start in X Min"
         if (!empty($sched['jit']['enabled'])) {
-            $interval = max(5, (int)($sched['jit']['interval'] ?? 15));
-            $next = new \DateTime('now', new \DateTimeZone('Europe/Berlin'));
-            $min = (int)$next->format('i');
-            $add = $interval - ($min % $interval);
-            if ($add === 0) $add = $interval;
-            $next->modify("+{$add} minutes");
-            $next->setTime((int)$next->format('H'), (int)$next->format('i'), 0);
+            $next = $this->nextJitStart((int)($sched['jit']['interval'] ?? 15));
+            $mins = max(1, (int)ceil(($next->getTimestamp() - time()) / 60));
             $slots[] = [
                 'type'  => 'jit',
-                'label' => 'Jetzt gleich — in ' . $add . ' Min (' . $next->format('H:i') . ' Uhr)',
+                'label' => 'Jetzt gleich — in ' . $mins . ' Min (' . $next->format('H:i') . ' Uhr)',
                 'date'  => $next->format('Y-m-d'),
                 'time'  => $next->format('H:i'),
             ];
@@ -149,6 +194,7 @@ class WebinarEmbedController
                 $times = $bySlots[$dayKey];
                 sort($times);
                 foreach ($times as $t) {
+                    if (count($slots) >= 12) break;
                     $t = trim((string)$t);
                     if (!preg_match('/^([01]?\d|2[0-3]):[0-5]\d$/', $t)) continue;
                     [$h, $m] = array_pad(explode(':', $t), 2, '0');
@@ -170,6 +216,42 @@ class WebinarEmbedController
         }
 
         return $slots;
+    }
+
+    /**
+     * v1.5: Gewaehlten Termin serverseitig gegenpruefen.
+     * Das Formular berechnet die Slots beim Seitenaufbau. Wird es erst
+     * Minuten spaeter abgeschickt, ist der Termin (v.a. der JIT-Slot) laengst
+     * vorbei — der Teilnehmer landet dann im Countdown auf den naechsten Tag
+     * oder auf der Sperrseite. Abgelaufene Termine werden deshalb auf den
+     * naechsten gueltigen Start korrigiert.
+     *
+     * @return array{0:string,1:string} [date 'Y-m-d', time 'H:i']
+     */
+    private function resolveStart(object $w, string $date, string $time): array
+    {
+        $tz  = new \DateTimeZone('Europe/Berlin');
+        $now = new \DateTime('now', $tz);
+
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) && preg_match('/^\d{1,2}:[0-5]\d$/', $time)) {
+            [$h, $m] = array_pad(explode(':', $time), 2, '0');
+            $sel = \DateTime::createFromFormat(
+                'Y-m-d H:i:s',
+                $date . ' ' . sprintf('%02d:%02d:00', (int)$h, (int)$m),
+                $tz
+            );
+            // 30 s Puffer: knapp abgelaufene Slots ebenfalls korrigieren.
+            if ($sel && ($sel->getTimestamp() - $now->getTimestamp()) > 30) {
+                return [$date, sprintf('%02d:%02d', (int)$h, (int)$m)];
+            }
+        }
+
+        foreach ($this->buildSlots($w) as $s) {
+            if (($s['type'] ?? '') === 'now') continue;
+            return [(string)$s['date'], (string)$s['time']];
+        }
+
+        return [$now->format('Y-m-d'), $now->format('H:i')];
     }
 
     /** GET config: Daten fuers Embed-Rendering. */
@@ -221,6 +303,9 @@ class WebinarEmbedController
             $this->json(['success' => false, 'message' => 'Bitte stimme dem Datenschutz zu.'], 422);
         }
 
+        // v1.5: abgelaufenen/veralteten Termin auf naechsten gueltigen Start ziehen.
+        [$date, $time] = $this->resolveStart($w, (string)$date, (string)$time);
+
         $token = bin2hex(random_bytes(16));
         $wid = (int)$w->webapp_id;
 
@@ -258,7 +343,7 @@ class WebinarEmbedController
         // 1) Response SOFORT raus + Verbindung schliessen (Browser leitet weiter).
         $this->jsonFlush([
             'success' => true,
-            'data' => ['room_url' => $roomUrl, 'newsletter' => $newsletter],
+            'data' => ['room_url' => $roomUrl, 'newsletter' => $newsletter, 'start' => $date . ' ' . $time],
         ]);
 
         // 2) Erst JETZT die langsamen Tasks (Mailjet, Autoresponder).
