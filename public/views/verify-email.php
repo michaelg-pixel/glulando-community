@@ -1,7 +1,13 @@
 <?php
 /**
- * glulando — Standalone Zugangs-Seite v2.2
+ * glulando — Standalone Zugangs-Seite v2.3
  * Keine SPA, kein 500-Script-Overhead. Laedt in Millisekunden.
+ *
+ * v2.3 07.08.2026: + Link "Mit Passwort anmelden" (-> /login?pw=1).
+ *   Seit auth-magic-link-patch.js v1.1 leitet /login auf diese Seite um,
+ *   damit der Abmelden-Button nicht wieder im Passwort-Formular landet.
+ *   Ohne diesen Link kaeme niemand mehr an den klassischen Login — weder
+ *   Admins noch Member, die sich ein Passwort gesetzt haben.
  *
  * v2.2 07.08.2026: FIX "Sicherheitspruefung fehlgeschlagen". TURNSTILE_SECRET_KEY
  *   ist in der .env gesetzt, also verlangt MagicLinkController einen gueltigen
@@ -267,7 +273,9 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
       '<p class="hint">In dieser Community sind KI-Experten aktiv; KI-Beitr&auml;ge sind mit &#129302; gekennzeichnet. ' +
       'Mit dem Fortfahren akzeptierst du <a href="/legal/agb" target="_blank">AGB</a> und ' +
       '<a href="/legal/datenschutz" target="_blank">Datenschutz</a>.</p>' +
-      '<button class="link" id="hascode">Ich habe schon einen Code</button>';
+      '<button class="link" id="hascode">Ich habe schon einen Code</button>' +
+      '<div style="margin-top:10px"><a class="link" href="/login?pw=1" ' +
+        'style="font-size:12px;opacity:.75">Mit Passwort anmelden</a></div>';
     body.innerHTML = html;
 
     mountTurnstile();
