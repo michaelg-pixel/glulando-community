@@ -1,5 +1,11 @@
 /**
- * glulando — Admin Course Disclaimer Toggle v1.2 (07.08.2026)
+ * glulando — Admin Course Disclaimer Toggle v1.3 (07.08.2026)
+ *
+ * v1.3: + ⚕️-Icon direkt in der Kurs-Karte auf /admin/courses. Bisher war
+ *       der Hinweis nur IM Editor erreichbar — auf der Uebersicht sah der
+ *       Admin nichts und fand das Feature nicht. Anker ist .c-edit[data-id]
+ *       (gleiches Muster wie admin-course-cert-settings.js), eingefuegt vor
+ *       .c-del. Oeffnet dasselbe Modal.
  *
  * v1.2: FIX mobil unsichtbar. Das Banner wurde als Sibling der Button-Leiste
  *       (#ce-billing) eingehaengt — deren Container ist aber eine Flex-Row
@@ -41,6 +47,7 @@
     window.__glCourseDisclaimerToggle = true;
 
     var FLAG = 'data-gl-disc-added';
+    var CARD_FLAG = 'data-gl-disc-card';
     var HINT_ID = 'gl-disc-hint';
     var state = {};     // courseId -> true = Banner zeigen, false = nein, 'busy' = laeuft
 
@@ -282,11 +289,46 @@
         maybeSuggest(id, host);
     }
 
+    /* v1.3: ⚕️-Icon in der Kurs-Karte der Uebersicht (/admin/courses).
+       Anker .c-edit[data-id], eingefuegt vor .c-del — gleiches Muster wie
+       admin-course-cert-settings.js, kein Eingriff in admin-courses.js. */
+    function scanCards(root) {
+        var scope = root && root.querySelectorAll ? root : document;
+        scope.querySelectorAll('.c-edit[data-id]').forEach(function (editBtn) {
+            var actions = editBtn.parentElement;
+            if (!actions || actions.hasAttribute(CARD_FLAG)) return;
+            var id = parseInt(editBtn.dataset.id, 10);
+            if (!id) return;
+
+            var b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'btn btn-ghost gl-disc-card-btn';
+            b.title = 'Hinweis vor Kursstart (Gesundheit)';
+            b.style.cssText = 'padding:6px 8px;font-size:12px';
+            b.textContent = '\u2695\uFE0F';
+            b.onclick = function (e) {
+                e.preventDefault();
+                e.stopPropagation();
+                openModal(id);
+            };
+
+            var delBtn = actions.querySelector('.c-del[data-id]');
+            if (delBtn) actions.insertBefore(b, delBtn);
+            else actions.appendChild(b);
+            actions.setAttribute(CARD_FLAG, '1');
+        });
+    }
+
     function init() {
         scan();
-        new MutationObserver(function () { scan(); })
-            .observe(document.body, { childList: true, subtree: true });
-        console.log('[admin-course-disclaimer-toggle v1.2] active');
+        scanCards();
+        /* Global statt pro addedNode: robuster, wenn die Karte selbst der
+           hinzugefuegte Knoten ist. CARD_FLAG verhindert Doppelarbeit. */
+        new MutationObserver(function () {
+            scan();
+            scanCards();
+        }).observe(document.body, { childList: true, subtree: true });
+        console.log('[admin-course-disclaimer-toggle v1.3] active');
     }
 
     if (document.readyState === 'loading') {
