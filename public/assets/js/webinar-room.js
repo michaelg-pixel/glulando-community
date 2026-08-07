@@ -1,5 +1,12 @@
 /**
- * glulando.de — Webinar-Room v1.6
+ * glulando.de — Webinar-Room v1.7
+ * v1.7 07.08.2026: FIX "Jetzt gleich" im Raum. slotInfo() kannte JIT gar nicht
+ *      — ohne gebuchten Termin (Vorschau-Link, Direktaufruf ohne ?reg) lief
+ *      der Countdown IMMER auf den naechsten festen Slot, egal ob JIT aktiv
+ *      war. Daher stand dort stets dieselbe Uhrzeit. Jetzt: jitNext() rechnet
+ *      den naechsten X-Minuten-Start (30 s Mindestvorlauf); der frueheste aus
+ *      JIT und festem Slot gewinnt. Ein bereits laufender fester Slot hat
+ *      weiterhin Vorrang, ebenso die individuell gebuchte Zeit (D.regStart).
  * v1.6 15.07.2026: Chat ohne KI. Eine eingegebene Nachricht wird nur lokal
  *      angezeigt und an den Server geloggt — keine Coach-/KI-Antwort mehr,
  *      kein "Coach antwortet …"-Typing. sendMsg() feuert den POST nur noch
@@ -55,6 +62,25 @@
     return !!(s.times && s.times.length && s.days && s.days.length);
   }
 
+  // ── v1.7: naechster JIT-Start ("Jetzt gleich", Raster = interval Min) ──
+  //   Spiegelt WebinarEmbedController::nextJitStart(). 30 s Mindestvorlauf,
+  //   damit der Countdown nicht bei 00:00:02 aufschlaegt.
+  function jitNext() {
+    var s = D.schedule || {};
+    if (!s.jit || !s.jit.enabled) return null;
+    var iv = Math.max(5, parseInt(s.jit.interval, 10) || 15);
+    var now = new Date();
+    var n = new Date(now.getTime()); n.setSeconds(0, 0);
+    var guard = 0;
+    do {
+      var add = iv - (n.getMinutes() % iv);
+      if (add <= 0) add = iv;
+      n = new Date(n.getTime() + add * 60000);
+      guard++;
+    } while ((n.getTime() - now.getTime()) < 30000 && guard < 20);
+    return n;
+  }
+
   // ── Schedule: naechsten/aktuellen Slot finden ───────────────────
   function slotInfo() {
     if (D.mode !== 'live') {
@@ -73,8 +99,9 @@
     }
 
     // 2) Schedule-basierte Slot-Suche (Fallback / kein regStart).
+    var jit = jitNext();
     if (!hasAnySlots()) {
-      return { live: true, offset: 0, synced: false };
+      return jit ? { live: false, start: jit } : { live: true, offset: 0, synced: false };
     }
     var now = new Date(), best = null;
     for (var d = 0; d < 8; d++) {
@@ -90,6 +117,8 @@
         if (slot > now && (!best || slot < best)) best = slot;
       }
     }
+    // v1.7: JIT-Start beruecksichtigen — der fruehere Termin gewinnt.
+    if (jit && (!best || jit < best)) best = jit;
     return best ? { live: false, start: best } : { live: true, offset: 0, synced: false };
   }
 
