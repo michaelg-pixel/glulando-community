@@ -1,6 +1,16 @@
 /**
- * glulando — Benachrichtigungen: Push + Newsletter v2.1
+ * glulando — Benachrichtigungen: Push + Newsletter v2.2
  * 07.08.2026
+ *
+ * v2.2 07.08.2026: Doppelte Push-Abfrage beseitigt. member-push-optin-guard-
+ *   patch.js fragt /push/optin-status rund eine Sekunde nach dem Login ab —
+ *   dieses Sheet erscheint erst nach ~3 Sekunden. Der Guard sah also noch
+ *   kein Opt-in und zeigte seinen eigenen Banner ("Verpasse nichts in der
+ *   Community!"), direkt nachdem der Member hier bereits zugestimmt hatte.
+ *   Loesung ohne Eingriff in die Guard-Datei: dessen eigener Snooze-Key
+ *   (gl_optin_snooze) wird beim Start kurz gesetzt und je nach Ausgang
+ *   wieder freigegeben oder auf 7 Tage verlaengert. Ein bereits sichtbarer
+ *   Banner wird zusaetzlich entfernt, wenn dieses Sheet aufgeht.
  *
  * v2.1 07.08.2026: "Spaeter" bedeutet jetzt spaeter statt nie. Der Button
  *   schickte bisher ein "Nein" zum Newsletter und setzte das Sheet dauerhaft
@@ -114,6 +124,37 @@
     return sendConsent({ postpone: true });
   }
 
+  // ─── Koordination mit dem alten Push-Banner ───
+  // member-push-optin-guard-patch.js respektiert gl_optin_snooze. Wir setzen
+  // den Key beim Start kurz, damit sein Banner nicht vor diesem Sheet
+  // aufpoppt, und geben ihn wieder frei, sobald klar ist, dass hier nichts
+  // kommt. So bleibt der Guard fuer alle anderen Faelle voll funktionsfaehig.
+  var LEGACY_KEY = 'gl_optin_snooze';
+  var holdingLegacy = false;
+
+  function holdLegacy(seconds) {
+    try {
+      localStorage.setItem(LEGACY_KEY, String(Date.now() + seconds * 1000));
+      holdingLegacy = true;
+    } catch (e) {}
+  }
+
+  function releaseLegacy() {
+    if (!holdingLegacy) return;
+    try { localStorage.removeItem(LEGACY_KEY); } catch (e) {}
+    holdingLegacy = false;
+  }
+
+  function snoozeLegacyDays(days) {
+    try { localStorage.setItem(LEGACY_KEY, String(Date.now() + days * 86400000)); } catch (e) {}
+    holdingLegacy = false;
+  }
+
+  function removeLegacyBanner() {
+    var b = document.getElementById('gl-push-optin-bar');
+    if (b) { try { b.remove(); } catch (e) {} }
+  }
+
   function sendConsent(payload) {
     return fetch('/api/v1/consent/marketing', {
       method: 'POST', headers: headers(), credentials: 'include',
@@ -167,6 +208,9 @@
     if (shown || document.getElementById(SHEET_ID)) return;
     shown = true;
     styles();
+    // Falls der Guard schneller war: seinen Banner entfernen, sonst stehen
+    // zwei Push-Abfragen uebereinander.
+    removeLegacyBanner();
 
     var canPush = pushSupported() && Notification.permission !== 'denied';
 
@@ -198,8 +242,19 @@
       var jobs = [setNewsletter(wantMail)];
       if (wantPush) jobs.push(enablePush());
 
-      Promise.all(jobs).then(function () { close(el); })
-                       .catch(function () { close(el); });
+      Promise.all(jobs).then(function (res) {
+        // Push aktiviert -> der Guard sieht das Opt-in serverseitig und
+        // haelt von selbst still, Sperre also freigeben. Push abgelehnt
+        // oder fehlgeschlagen -> 7 Tage Ruhe, damit nicht direkt danach
+        // dieselbe Frage nochmal kommt.
+        var pushOk = wantPush && res && res.length > 1 && res[1] === true;
+        if (pushOk) releaseLegacy(); else snoozeLegacyDays(7);
+        removeLegacyBanner();
+        close(el);
+      }).catch(function () {
+        snoozeLegacyDays(7);
+        close(el);
+      });
     });
 
     document.getElementById('gl-nt-no').addEventListener('click', function () {
@@ -207,6 +262,9 @@
       // erneut, bis eine echte Entscheidung vorliegt. Ueber /profile ist
       // es jederzeit auch vorher erreichbar.
       postpone();
+      // Gleiche Frist fuer den alten Banner — sonst uebernimmt der sofort.
+      snoozeLegacyDays(7);
+      removeLegacyBanner();
       close(el);
     });
   }
@@ -224,9 +282,11 @@
       .then(function (r) { return r.json(); })
       .then(function (res) {
         var d = (res && res.data) || {};
-        if (d.show) setTimeout(openSheet, 1200);
+        if (d.show) { setTimeout(openSheet, 1200); return; }
+        // Kein Sheet -> der Guard darf ungehindert arbeiten.
+        releaseLegacy();
       })
-      .catch(function () { /* still */ });
+      .catch(function () { releaseLegacy(); });
   }
 
   // ─── Dauerhafter Einstieg auf /profile ───
@@ -258,6 +318,10 @@
   }
 
   function boot() {
+    // Sofort und synchron: der Guard startet sein Polling bereits nach ~500ms.
+    // 90 Sekunden reichen, bis dieses Sheet beantwortet ist; danach wird die
+    // Sperre je nach Ausgang freigegeben oder verlaengert.
+    if (inApp() && token()) holdLegacy(90);
     setTimeout(check, 1800);
     setTimeout(profileEntry, 1200);
   }
