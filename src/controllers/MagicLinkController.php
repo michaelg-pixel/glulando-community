@@ -1,6 +1,20 @@
 <?php
 /**
- * glulando.de — Magic Link Controller v1.1
+ * glulando.de — Magic Link Controller v1.2
+ * v1.2 07.08.2026: ROLLEN-REDIRECT. Der Endpoint lieferte kein redirect_to,
+ *       also fiel das Frontend auf den Member-Default /dashboard zurueck —
+ *       ein per Magic Link eingeloggter Admin landete im Community-Feed
+ *       statt im Admin-Dashboard. Auf Mobile gibt es von dort keinen Weg
+ *       zurueck (kein Zurueck-Button im Member-Layout), der Admin sass fest.
+ *       Jetzt: admin/superadmin -> /admin/home (Ziel von
+ *       admin-root-redirect-patch.js), alle anderen -> /dashboard.
+ *       Bewusst ein In-App-Pfad auf derselben Domain, kein Sprung nach
+ *       app.glulando.de: der Access-Token liegt im localStorage der Domain,
+ *       auf der eingeloggt wurde.
+ *       Ausserdem: Membership-Rolle analog AuthController::login v6.5 —
+ *       Tenant-Owner bekommen 'moderator', alle anderen 'member'. Vorher
+ *       vergab der Magic-Login pauschal 'member', ein Coach haette in seiner
+ *       eigenen Community also keine Moderationsrechte gehabt.
  * v1.1 07.08.2026: REFERRAL-FIX. Die Werber-Zuordnung hing bisher allein am
  *       gl_ref-Cookie. Beim Magic Link klickt der Eingeladene den Bestaetigungs-
  *       link aber oft in einem ANDEREN Browser-Kontext (Gmail/Instagram oeffnen
@@ -212,10 +226,21 @@ class MagicLinkController
         $webapp = $this->auth->resolveTenant($host);
 
         if ($webapp) {
+            // v1.2: moderator NUR fuer den Tenant-Owner (identisch zu
+            // AuthController::login v6.5) — nicht fuer jeden Admin-Account.
+            $role = 'member';
+            if (in_array($user->role ?? '', ['admin', 'superadmin'], true)) {
+                $isOwner = $this->db->queryOne(
+                    "SELECT id FROM tenants WHERE id = ? AND owner_user_id = ?",
+                    [$webapp->tenant_id, $user->id]
+                );
+                if ($isOwner) $role = 'moderator';
+            }
             $this->db->execute(
-                "INSERT IGNORE INTO user_community_memberships (user_id, webapp_id, role, joined_at)
-                 VALUES (?, ?, 'member', NOW())",
-                [(int)$user->id, (int)$webapp->id]
+                "INSERT INTO user_community_memberships (user_id, webapp_id, role, joined_at)
+                 VALUES (?, ?, ?, NOW())
+                 ON DUPLICATE KEY UPDATE role = IF(role='moderator', 'moderator', VALUES(role))",
+                [(int)$user->id, (int)$webapp->id, $role]
             );
         }
 
@@ -232,11 +257,15 @@ class MagicLinkController
         $refreshToken = $this->auth->createRefreshTokenWithTtl((int)$user->id, $ttl);
         AuthCookieHelper::setRefreshCookie($refreshToken, $ttl);
 
+        // v1.2: Admins gehoeren ins Admin-Dashboard, nicht in den Member-Feed.
+        $isAdmin = in_array($user->role ?? '', ['admin', 'superadmin'], true);
+
         Response::success([
             'user'          => $this->sanitizeUser($user),
             'access_token'  => $accessToken,
             'refresh_token' => $refreshToken,
             'remember_days' => MagicLinkService::SESSION_DAYS,
+            'redirect_to'   => $isAdmin ? '/admin/home' : '/dashboard',
         ], 'Willkommen zur&#xFC;ck!');
     }
 
