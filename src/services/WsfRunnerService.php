@@ -1,7 +1,19 @@
 <?php
 /**
- * glulando.de — WsfRunnerService v1.3 (06.08.2026)
+ * glulando.de — WsfRunnerService v1.4 (07.08.2026)
  *
+ * v1.4: + cancelDs24ProductRuns() — Kauf-Stopp fuer Angebote, die KEIN Kurs
+ *       sind (Plan-/Abo-/Feature-Produkte wie 693090 oder 696629).
+ *       cancelPurchasedRuns() erkennt den Kauf ausschliesslich ueber
+ *       course_enrollments. Bei einem Nicht-Kurs-Produkt entsteht dort nie
+ *       ein Eintrag — der Kaeufer bekam also weiterhin Einwand-Post,
+ *       Last-Call und Push, mit laufendem Countdown. Genau der Fall, den
+ *       WsfRunService::cancelForPurchase() eigentlich verhindern soll.
+ *       Erkennung jetzt zusaetzlich ueber den DS24-IPN im audit_log:
+ *       Produkt-ID der Sequenz + Kaeufer-Email + Zeitpunkt nach Lauf-Start.
+ *       Bewusst zwei Abfragen statt eines korrelierten EXISTS mit
+ *       JSON-Extraktion: gibt es keine Sequenz mit digistore_product_id,
+ *       wird audit_log gar nicht erst angefasst.
  * v1.3: + cancelInactiveRuns() — Laeufe enden, wenn der Teilnehmer die
  *       Community verlassen hat oder sein Account nicht mehr aktiv ist.
  *       Vorher lief die Sequenz stur weiter und legte Posts fuer jemanden an,
@@ -20,7 +32,8 @@
  *       Verzoegerung — in der der Kaeufer ohnehin auf der DS24-Dankeseite ist.
  *
  * ZEITBASIS: MySQL laeuft auf UTC, due_at ist UTC -> UTC_TIMESTAMP(),
- * niemals PHP-date().
+ * niemals PHP-date(). Auch audit_log.created_at wird per MySQL-NOW()
+ * geschrieben und ist damit UTC — direkt mit wsf_runs.start_at vergleichbar.
  *
  * NEBENLAEUFIGKEIT: bedingter Claim auf 'processing'; nur affectedRows = 1
  * fuehrt aus.
@@ -36,6 +49,8 @@ class WsfRunnerService
     private const MAX_ATTEMPTS = 3;
     private const STALE_HOURS = 12;
     private const PURCHASE_LOOKBACK_DAYS = 30;
+    /** v1.4: Obergrenze der ausgewerteten IPN-Zeilen pro Durchgang. */
+    private const IPN_SCAN_LIMIT = 2000;
 
     private Database $db;
 
@@ -52,8 +67,9 @@ class WsfRunnerService
 
         // ZUERST aussortieren, wer keine Nachrichten mehr bekommen darf —
         // danach sind deren Schritte nicht mehr 'pending'.
-        $stats['purchased'] = $this->cancelPurchasedRuns();
-        $stats['inactive']  = $this->cancelInactiveRuns();
+        $stats['purchased']  = $this->cancelPurchasedRuns();
+        $stats['purchased'] += $this->cancelDs24ProductRuns();
+        $stats['inactive']   = $this->cancelInactiveRuns();
 
         $rows = $this->db->query(
             "SELECT rs.id AS rs_id, rs.run_id, rs.step_id, rs.attempts, rs.due_at,
@@ -130,7 +146,7 @@ class WsfRunnerService
     }
 
     /**
-     * Kauf-Stopp. Erkennung in dieser Reihenfolge:
+     * Kauf-Stopp ueber Kurs-Einschreibungen. Erkennung in dieser Reihenfolge:
      *  1) wsf_sequences.course_id -> nur der Kauf GENAU dieses Kurses zaehlt
      *     (derselbe Kurs, aus dem der Checkout-Link gebaut wird).
      *  2) sonst digistore_product_id (Alt-Konfiguration ohne Kurs).
@@ -176,7 +192,109 @@ class WsfRunnerService
         foreach ($rows as $r) {
             if ($svc->cancelForPurchase((int)$r->id)) {
                 $n++;
-                error_log('[WsfRunner] Kauf-Stopp: Lauf ' . (int)$r->id . ' beendet');
+                error_log('[WsfRunner] Kauf-Stopp (Kurs): Lauf ' . (int)$r->id . ' beendet');
+            }
+        }
+        return $n;
+    }
+
+    /**
+     * v1.4: Kauf-Stopp fuer Nicht-Kurs-Angebote.
+     *
+     * Ist das Funnel-Angebot ein Plan-, Abo- oder Feature-Produkt, entsteht
+     * kein course_enrollments-Eintrag; cancelPurchasedRuns() greift dann nie.
+     * Hier wird stattdessen der rohe DS24-IPN ausgewertet, den
+     * BillingController::digistore24Webhook() ohnehin in audit_log schreibt.
+     *
+     * Bedingungen fuer einen Treffer (alle drei):
+     *  - IPN-Produkt-ID == wsf_sequences.digistore_product_id
+     *  - IPN-Kaeufer-Email == Email des Teilnehmers (case-insensitiv)
+     *  - IPN-Zeitpunkt >= Lauf-Start (frueherer Kauf gehoert nicht zum Lauf)
+     *
+     * Ohne gesetzte digistore_product_id passiert hier NICHTS — kein
+     * Rateverhalten, kein Fallback "irgendein Kauf". Das ist Absicht: die
+     * grosszuegige Fallback-Regel aus cancelPurchasedRuns() waere bei
+     * plattformweiten Produkten viel zu breit.
+     */
+    private function cancelDs24ProductRuns(): int
+    {
+        try {
+            $cands = $this->db->query(
+                "SELECT r.id AS run_id, r.start_at,
+                        s.digistore_product_id AS pid,
+                        LOWER(TRIM(u.email)) AS mail
+                 FROM wsf_runs r
+                 JOIN wsf_sequences s ON s.id = r.sequence_id
+                 JOIN users u ON u.id = r.user_id
+                 WHERE r.status = 'active'
+                   AND r.start_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL " . self::PURCHASE_LOOKBACK_DAYS . " DAY)
+                   AND s.digistore_product_id IS NOT NULL
+                   AND s.digistore_product_id <> ''
+                   AND u.email IS NOT NULL
+                   AND u.email <> ''
+                 LIMIT 200"
+            );
+        } catch (\Throwable $e) {
+            error_log('[WsfRunner] cancelDs24ProductRuns Kandidaten: ' . $e->getMessage());
+            return 0;
+        }
+        if (empty($cands)) return 0;
+
+        // Frueheste Lauf-Startzeit bestimmt, wie weit wir in audit_log zurueck
+        // schauen muessen — mehr nicht.
+        $minStart = null;
+        foreach ($cands as $c) {
+            $ts = strtotime(((string)$c->start_at) . ' UTC');
+            if ($ts === false) continue;
+            if ($minStart === null || $ts < $minStart) $minStart = $ts;
+        }
+        if ($minStart === null) return 0;
+
+        try {
+            $ipns = $this->db->query(
+                "SELECT JSON_UNQUOTE(JSON_EXTRACT(al.new_value, '$.product_id')) AS pid,
+                        LOWER(TRIM(JSON_UNQUOTE(JSON_EXTRACT(al.new_value, '$.email')))) AS mail,
+                        al.created_at
+                 FROM audit_log al
+                 WHERE al.action = 'digistore24_ipn'
+                   AND al.created_at >= ?
+                   AND JSON_UNQUOTE(JSON_EXTRACT(al.old_value, '$.event')) IN ('payment', 'subscription_payment')
+                 ORDER BY al.created_at DESC
+                 LIMIT " . self::IPN_SCAN_LIMIT,
+                [gmdate('Y-m-d H:i:s', $minStart)]
+            );
+        } catch (\Throwable $e) {
+            error_log('[WsfRunner] cancelDs24ProductRuns IPN-Scan: ' . $e->getMessage());
+            return 0;
+        }
+        if (empty($ipns)) return 0;
+
+        // Pro Produkt+Email den SPAETESTEN Kauf merken. Der Vergleich gegen
+        // start_at faellt damit auf einen einzigen Zahlenvergleich zusammen.
+        $latest = [];
+        foreach ($ipns as $row) {
+            $pid  = trim((string)($row->pid ?? ''));
+            $mail = trim((string)($row->mail ?? ''));
+            if ($pid === '' || $pid === 'null' || $mail === '' || $mail === 'null') continue;
+            $ts = strtotime(((string)$row->created_at) . ' UTC');
+            if ($ts === false) continue;
+            $key = $pid . "\0" . $mail;
+            if (!isset($latest[$key]) || $ts > $latest[$key]) $latest[$key] = $ts;
+        }
+        if (empty($latest)) return 0;
+
+        $svc = new WsfRunService();
+        $n = 0;
+        foreach ($cands as $c) {
+            $key = trim((string)$c->pid) . "\0" . trim((string)$c->mail);
+            if (!isset($latest[$key])) continue;
+
+            $startTs = strtotime(((string)$c->start_at) . ' UTC');
+            if ($startTs === false || $latest[$key] < $startTs) continue;
+
+            if ($svc->cancelForPurchase((int)$c->run_id)) {
+                $n++;
+                error_log('[WsfRunner] Kauf-Stopp (DS24-Produkt ' . $c->pid . '): Lauf ' . (int)$c->run_id . ' beendet');
             }
         }
         return $n;
