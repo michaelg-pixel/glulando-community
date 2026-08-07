@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Magic Link Service v1.0
+ * glulando.de — Magic Link Service v1.1
+ * v1.1 07.08.2026: Einloese-URL zeigt auf /verify-email statt /magic. Die
+ *       bestehende Standalone-Seite (public/views/verify-email.php v2.0)
+ *       loest beide Token-Typen ueber /api/v1/auth/magic/verify ein. Damit
+ *       ist KEIN neuer Dispatch-Block in public/index.php noetig — die Datei
+ *       bleibt unangetastet (destruktives Ueberschreiben vermieden).
  * v1.0 07.08.2026: Passwortloser Zugang fuer Member.
  *
  * Zwei Faelle, EIN Endpoint (siehe MagicLinkController):
@@ -197,7 +202,7 @@ class MagicLinkService
     private function sendMail(object $user, int $webappId, string $token, string $code): bool
     {
         $host  = $this->resolveHost($webappId);
-        $url   = "https://{$host}/magic?token=" . $token;
+        $url   = "https://{$host}/verify-email?token=" . $token;
         $name  = $user->first_name ?: ($user->name ?: 'Mitglied');
         $mins  = self::TTL_MINUTES;
 
