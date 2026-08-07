@@ -1,0 +1,209 @@
+<?php
+/**
+ * glulando.de — WebinarCommunityMailService v1.0 (07.08.2026)
+ *
+ * ZWEITE Mail nach der Webinar-Anmeldung: der Community-Zugang.
+ *
+ * WARUM GETRENNT: Die Bestaetigungsmail hat genau EINE Aufgabe — den
+ * Teilnehmer punktgenau in den Webinarraum bringen. Ein zweiter, gleich
+ * grosser Button daneben kostet dort Klickrate. Der Community-Zugang ist ein
+ * eigenes Versprechen und verdient eine eigene Mail mit eigenem Betreff, die
+ * der Teilnehmer auch spaeter noch wiederfindet ("wo war nochmal der Link?").
+ *
+ * ADDITIV: eigene Datei, wird aus WebinarEmailService::onConfirm() im
+ * Hintergrund aufgerufen. Faellt sie aus, geht die Raum-Mail trotzdem raus.
+ *
+ * VORAUSSETZUNG: Es existiert bereits ein Community-Zugang
+ * (webinar_registrations.user_id, angelegt von WsfLeadOnboardService). Ohne
+ * User waere der Magic-Link wertlos — dann wird bewusst NICHTS gesendet,
+ * statt den Teilnehmer auf eine Fehlerseite zu schicken.
+ *
+ * DEDUP: webinar_email_log, event 'community_access'. Mehrfache Anmeldungen
+ * zum selben Webinar erzeugen keine zweite Zugangsmail.
+ *
+ * Template-Weg: sendByType('webinar_community', …) mit den Variablen
+ * community_url, community_name, webinar_title. Fehlt das Template (Normalfall
+ * bis es in email_templates angelegt ist), greift der Fallback unten — es geht
+ * also von Anfang an eine vollstaendige Mail raus.
+ */
+
+namespace Glulando\Services;
+
+use Glulando\Core\Database;
+
+class WebinarCommunityMailService
+{
+    private Database $db;
+    private MailService $mail;
+
+    public function __construct()
+    {
+        $this->db   = Database::getInstance();
+        $this->mail = new MailService();
+    }
+
+    /** @return bool true, wenn eine Mail rausging. */
+    public function send(int $webappId, int $webinarId, string $email, string $name): bool
+    {
+        $email = trim($email);
+        if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) return false;
+
+        $reg = $this->loadRegistration($webinarId, $email);
+        if (!$reg) return false;
+
+        // Ohne Community-Zugang keine Zugangsmail (siehe Kopf).
+        if (empty($reg->user_id) || empty($reg->optin_token)) return false;
+
+        if ($this->alreadySent($webinarId, $email)) return false;
+
+        $host = $this->host($webappId);
+        $url  = 'https://' . $host . '/zugang?t=' . urlencode((string)$reg->optin_token) . '&to=feed';
+
+        $community = $this->communityName($webappId);
+        $title     = (string)($reg->webinar_title ?? 'Workshop');
+        $first     = $this->firstName($name);
+
+        $sent = $this->mail->sendByType('webinar_community', $email, $name, [
+            'community_url'  => $url,
+            'community_name' => $community,
+            'webinar_title'  => $title,
+        ], $webappId);
+
+        if (!$sent) {
+            $sent = $this->fallback($email, $first, $community, $title, $url);
+        }
+
+        if ($sent) $this->logEvent($webinarId, $email, $webappId);
+        return $sent;
+    }
+
+    // ───────────────────────────────────────────── Daten
+
+    private function loadRegistration(int $webinarId, string $email): ?object
+    {
+        try {
+            return $this->db->queryOne(
+                "SELECT r.optin_token, r.user_id, w.title AS webinar_title
+                 FROM webinar_registrations r
+                 LEFT JOIN webinars w ON w.id = r.webinar_id
+                 WHERE r.webinar_id = ? AND r.email = ?
+                 ORDER BY r.id DESC LIMIT 1",
+                [$webinarId, $email]
+            );
+        } catch (\Throwable $e) {
+            error_log('[WebinarCommunityMail] load: ' . $e->getMessage());
+            return null;
+        }
+    }
+
+    private function alreadySent(int $webinarId, string $email): bool
+    {
+        try {
+            $row = $this->db->queryOne(
+                "SELECT id FROM webinar_email_log
+                 WHERE webinar_id = ? AND email = ? AND event = 'community_access' LIMIT 1",
+                [$webinarId, $email]
+            );
+            return (bool)$row;
+        } catch (\Throwable $e) {
+            return false; // im Zweifel senden
+        }
+    }
+
+    private function logEvent(int $webinarId, string $email, int $webappId): void
+    {
+        try {
+            $this->db->insert(
+                "INSERT INTO webinar_email_log (webinar_id, email, event, webapp_id, sent_at)
+                 VALUES (?, ?, 'community_access', ?, NOW())",
+                [$webinarId, $email, $webappId]
+            );
+        } catch (\Throwable $e) {
+            error_log('[WebinarCommunityMail] log: ' . $e->getMessage());
+        }
+    }
+
+    private function communityName(int $webappId): string
+    {
+        try {
+            $wa = $this->db->queryOne("SELECT name FROM webapps WHERE id = ? LIMIT 1", [$webappId]);
+            $n = trim((string)($wa->name ?? ''));
+            if ($n !== '') return $n;
+        } catch (\Throwable $e) { /* Default unten */ }
+        return 'Community';
+    }
+
+    private function host(int $webappId): string
+    {
+        try {
+            $wa = $this->db->queryOne("SELECT subdomain FROM webapps WHERE id = ? LIMIT 1", [$webappId]);
+            $sub = strtolower(trim((string)($wa->subdomain ?? '')));
+            if ($sub !== '' && $sub !== 'glulando' && $sub !== 'www') return "{$sub}.glulando.de";
+        } catch (\Throwable $e) { /* Default unten */ }
+        return 'glulando.de';
+    }
+
+    private function firstName(string $name): string
+    {
+        $n = trim($name);
+        if ($n === '') return 'du';
+        $parts = explode(' ', $n);
+        return mb_substr($parts[0], 0, 40);
+    }
+
+    // ───────────────────────────────────────────── Fallback-Mail
+
+    /**
+     * Mobil-taugliches HTML (eine Spalte, grosser Button). Bewusst
+     * transaktional (kein marketing-Flag): Zugangsinformation zur gebuchten
+     * Anmeldung, keine Werbung.
+     */
+    private function fallback(string $email, string $first, string $community, string $title, string $url): bool
+    {
+        $esc = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
+        $c = $esc($community);
+        $t = $esc($title);
+        $f = $esc($first);
+        $u = $esc($url);
+
+        $subject = "Dein Community-Zugang ist da \u{2705}";
+
+        $html = "<!DOCTYPE html><html lang='de'><head><meta charset='utf-8'>"
+          . "<meta name='viewport' content='width=device-width,initial-scale=1'></head>"
+          . "<body style='margin:0;padding:0;background:#f4f4f5;"
+          . "font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;'>"
+          . "<table role='presentation' width='100%' cellspacing='0' cellpadding='0' style='padding:28px 14px;'>"
+          . "<tr><td align='center'>"
+          . "<table role='presentation' width='560' cellspacing='0' cellpadding='0' "
+          . "style='max-width:560px;width:100%;background:#fff;border-radius:12px;overflow:hidden;'>"
+          . "<tr><td style='background:#0f0f0f;padding:18px 22px;'>"
+          . "<span style='color:#e8c97a;font-size:19px;font-weight:700;'>glulando</span></td></tr>"
+          . "<tr><td style='padding:28px 22px;'>"
+          . "<h1 style='margin:0 0 14px;font-size:21px;line-height:1.3;color:#111827;'>"
+          . "Hallo {$f}, dein Zugang zur {$c} ist aktiv</h1>"
+          . "<p style='margin:0 0 16px;font-size:15px;line-height:1.6;color:#475569;'>"
+          . "Zu deiner Anmeldung f&uuml;r <strong>{$t}</strong> geh&ouml;rt der Zugang zur Community &mdash; "
+          . "dort liegen die Zusammenfassung, deine Fragen und der Austausch mit allen anderen Teilnehmern.</p>"
+          . "<p style='margin:0 0 20px;font-size:15px;line-height:1.6;color:#475569;'>"
+          . "Ein Klick gen&uuml;gt, du wirst automatisch eingeloggt &mdash; kein Passwort n&ouml;tig. "
+          . "Beim ersten Besuch f&uuml;hrt dich eine kurze Tour durch alles Wichtige.</p>"
+          . "<table role='presentation' cellspacing='0' cellpadding='0' style='margin:0 0 22px;'>"
+          . "<tr><td style='background:#10b981;border-radius:50px;'>"
+          . "<a href='{$u}' style='display:inline-block;padding:15px 32px;color:#fff;"
+          . "text-decoration:none;font-weight:800;font-size:16px;'>Zur Community &rarr;</a></td></tr></table>"
+          . "<p style='margin:0 0 8px;font-size:13px;color:#64748b;'>"
+          . "Am besten gleich als Lesezeichen speichern:</p>"
+          . "<div style='background:#f1f5f9;border-radius:8px;padding:12px 14px;margin:0 0 18px;word-break:break-all;'>"
+          . "<a href='{$u}' style='font-size:13px;color:#1a8c63;text-decoration:none;'>{$u}</a></div>"
+          . "<p style='margin:0;font-size:13px;color:#94a3b8;'>"
+          . "Dieser Link ist pers&ouml;nlich &mdash; bitte nicht weitergeben, er &ouml;ffnet deinen Zugang.</p>"
+          . "</td></tr></table></td></tr></table></body></html>";
+
+        try {
+            return $this->mail->send($email, $first, $subject, $html);
+        } catch (\Throwable $e) {
+            error_log('[WebinarCommunityMail] send: ' . $e->getMessage());
+            return false;
+        }
+    }
+}
