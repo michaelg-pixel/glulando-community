@@ -1,22 +1,28 @@
 /**
- * glulando — Admin Course Disclaimer Toggle v1.0 (01.08.2026)
+ * glulando — Admin Course Disclaimer Toggle v1.1 (07.08.2026)
  *
- * Schaltet den Aufklaerungs-Hinweis vor Kursstart pro Kurs an/aus und laesst
- * optional einen eigenen Text hinterlegen. Bis dahin war courses
- * .disclaimer_required nur per SQL setzbar — neue Kurse liefen ohne Popup.
+ * v1.1: + Auto-Vorschlag. Oeffnet ein Admin den Editor eines Kurses mit
+ *       Gesundheitsbezug (Titel/Kategorie/Beschreibung) und der Hinweis ist
+ *       noch AUS, erscheint ein Hinweis-Banner mit 1-Klick-Aktivierung.
+ *       Bisher musste der Admin von dem Feature wissen -> neue Abnehm-/
+ *       Ernaehrungs-Kurse liefen ohne Aufklaerungs-Popup (HWG/UWG-Risiko).
+ *       Bewusst Vorschlag statt Auto-Aktivierung: eine rechtliche
+ *       Einstellung wird nicht still im Hintergrund gesetzt.
+ *       "Spaeter" merkt sich die Ablehnung pro Kurs in der Session.
+ *
+ * v1.0: Schaltet den Aufklaerungs-Hinweis vor Kursstart pro Kurs an/aus und
+ *       laesst optional einen eigenen Text hinterlegen.
  *
  * Endpoints:
  *   GET /admin/courses/{id}/disclaimer
  *   PUT /admin/courses/{id}/disclaimer   { required, text }
+ *   GET /admin/courses/{id}/detail       (nur fuer die Keyword-Erkennung)
  *
  * Additiv: haengt sich als Button neben "💳 Abrechnung" in den Kurs-Editor
  * (#ce-billing als Anker), admin-course-editor.js bleibt unveraendert.
- * Nach jedem render() des Editors wird der Button per MutationObserver neu
- * gesetzt.
  *
- * Hinweis zur Versionierung: aendert sich der Text, zaehlt das Backend
- * disclaimer_version hoch -> bereits bestaetigende Mitglieder muessen erneut
- * bestaetigen. Das Modal weist darauf hin, bevor gespeichert wird.
+ * Versionierung: aendert sich der Text, zaehlt das Backend disclaimer_version
+ * hoch -> bereits bestaetigende Mitglieder muessen erneut bestaetigen.
  *
  * Mobile-optimiert.
  */
@@ -26,6 +32,21 @@
     window.__glCourseDisclaimerToggle = true;
 
     var FLAG = 'data-gl-disc-added';
+    var HINT_ID = 'gl-disc-hint';
+    var checked = {};   // courseId -> bereits geprueft (pro Page-Load)
+
+    /* Gesundheitsbezug: Titel + Kategorie + Beschreibung. Bewusst grosszuegig —
+       ein Fehlalarm kostet einen Klick, ein verpasster Kurs kostet Abmahnung. */
+    var HEALTH_RE = new RegExp(
+        'abnehm|di(\u00e4|ae)t|ern(\u00e4|ae)hrung|gesund|fitness|training|workout|' +
+        'keto|low.?carb|fasten|stoffwechsel|kalorien|zucker|darm|schlaf|' +
+        'r(\u00fc|ue)cken|gelenk|hormon|wechseljahre|schilddr(\u00fc|ue)se|' +
+        'detox|entgift|immun|psych|depress|angst|burnout|stress|sucht|rauchen|' +
+        'alkohol|medikament|supplement|protein|muskel|jojo|k(\u00f6|oe)rperfett|' +
+        'cholesterin|blutdruck|migr(\u00e4|ae)ne|schmerz|therapie|heilung|' +
+        'nahrungserg(\u00e4|ae)nzung|vegan|body|figur|gewicht',
+        'i'
+    );
 
     function esc(s) {
         if (window.H && H.esc) return H.esc(s);
@@ -37,6 +58,15 @@
     function toastOk(m) { if (window.Toast && Toast.success) Toast.success(m); }
     function toastErr(m) { if (window.Toast && Toast.error) Toast.error(m); }
 
+    function dismissed(id) {
+        try { return sessionStorage.getItem('glDiscHint' + id) === '1'; }
+        catch (e) { return false; }
+    }
+    function dismiss(id) {
+        try { sessionStorage.setItem('glDiscHint' + id, '1'); } catch (e) { /* egal */ }
+    }
+
+    // ── MODAL ──
     function openModal(courseId) {
         var m = document.createElement('div');
         m.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:9999;' +
@@ -78,7 +108,7 @@
                     'Aktuelle Textversion: <strong>' + esc(d.version || '1.0') + '</strong>' +
                     (already > 0
                         ? ' \u00b7 bereits ' + already + ' Best\u00e4tigung' + (already === 1 ? '' : 'en') +
-                          '<br>\u26a0\uFE0F Textänderung setzt eine neue Version \u2014 alle Mitglieder ' +
+                          '<br>\u26a0\uFE0F Text\u00e4nderung setzt eine neue Version \u2014 alle Mitglieder ' +
                           'best\u00e4tigen dann erneut.'
                         : '') +
                 '</div>' +
@@ -110,9 +140,8 @@
                         text: txt
                     });
                     if (r) {
-                        toastOk($('disc-on').checked
-                            ? 'Hinweis aktiviert'
-                            : 'Hinweis deaktiviert');
+                        toastOk($('disc-on').checked ? 'Hinweis aktiviert' : 'Hinweis deaktiviert');
+                        if ($('disc-on').checked) removeHint();
                         m.remove();
                     } else {
                         btn.disabled = false;
@@ -128,6 +157,77 @@
             toastErr('Einstellungen konnten nicht geladen werden');
             m.remove();
         });
+    }
+
+    // ── AUTO-VORSCHLAG (v1.1) ──
+    function removeHint() {
+        var el = document.getElementById(HINT_ID);
+        if (el) el.remove();
+    }
+
+    function renderHint(courseId, host) {
+        if (document.getElementById(HINT_ID)) return;
+        var box = document.createElement('div');
+        box.id = HINT_ID;
+        box.style.cssText = 'margin:12px 0;padding:14px;border-radius:12px;' +
+            'background:rgba(245,158,11,.08);border:1px solid rgba(245,158,11,.35);' +
+            'font-size:14px;line-height:1.5';
+        box.innerHTML =
+            '<div style="font-weight:700;margin-bottom:6px">\u2695\uFE0F Gesundheits-Hinweis empfohlen</div>' +
+            '<div class="text-muted" style="font-size:13px;margin-bottom:12px">' +
+                'Dieser Kurs hat Gesundheitsbezug. Ein einmaliges Pop-up vor Kursstart stellt klar, ' +
+                'dass du Erfahrungswissen weitergibst und keine \u00e4rztliche Beratung \u2014 und wird ' +
+                'nachweisbar protokolliert.</div>' +
+            '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
+                '<button class="btn btn-primary" id="gl-disc-hint-on" style="flex:1;min-width:150px">' +
+                    'Hinweis aktivieren</button>' +
+                '<button class="btn btn-ghost" id="gl-disc-hint-cfg" style="flex:1;min-width:120px">' +
+                    'Text ansehen</button>' +
+                '<button class="btn btn-ghost" id="gl-disc-hint-no" style="flex:1;min-width:100px">' +
+                    'Sp\u00e4ter</button>' +
+            '</div>';
+        host.parentElement.insertBefore(box, host.nextSibling);
+
+        document.getElementById('gl-disc-hint-no').onclick = function () {
+            dismiss(courseId);
+            removeHint();
+        };
+        document.getElementById('gl-disc-hint-cfg').onclick = function () {
+            openModal(courseId);
+        };
+        document.getElementById('gl-disc-hint-on').onclick = async function () {
+            var b = this;
+            b.disabled = true;
+            b.textContent = '\u23F3 \u2026';
+            try {
+                await API.put('/admin/courses/' + courseId + '/disclaimer', { required: 1, text: '' });
+                toastOk('Hinweis aktiviert \u2014 Standardtext wird verwendet');
+                dismiss(courseId);
+                removeHint();
+            } catch (e) {
+                toastErr('Aktivieren fehlgeschlagen');
+                b.disabled = false;
+                b.textContent = 'Hinweis aktivieren';
+            }
+        };
+    }
+
+    /* Fail-silent: der Vorschlag darf den Editor nie blockieren. */
+    function maybeSuggest(courseId, host) {
+        if (checked[courseId]) return;
+        checked[courseId] = true;
+        if (dismissed(courseId)) return;
+
+        API.get('/admin/courses/' + courseId + '/disclaimer').then(function (d) {
+            if (!d || parseInt(d.required, 10) === 1) return null;
+            return API.get('/admin/courses/' + courseId + '/detail');
+        }).then(function (r) {
+            if (!r || !r.course) return;
+            var c = r.course;
+            var hay = [c.title, c.category, c.description].join(' ');
+            if (!HEALTH_RE.test(hay)) return;
+            if (document.body.contains(host)) renderHint(courseId, host);
+        }).catch(function () { /* still */ });
     }
 
     /* Kurs-ID aus der Editor-Route /admin/courses/{id}/edit */
@@ -157,13 +257,15 @@
         };
         host.insertBefore(btn, anchor);
         host.setAttribute(FLAG, '1');
+
+        maybeSuggest(id, host);
     }
 
     function init() {
         scan();
         new MutationObserver(function () { scan(); })
             .observe(document.body, { childList: true, subtree: true });
-        console.log('[admin-course-disclaimer-toggle v1.0] active');
+        console.log('[admin-course-disclaimer-toggle v1.1] active');
     }
 
     if (document.readyState === 'loading') {
