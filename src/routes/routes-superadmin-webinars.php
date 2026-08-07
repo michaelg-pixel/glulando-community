@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — SuperAdmin Webinar Routes v1.1
+ * glulando.de — SuperAdmin Webinar Routes v1.2
  * Webinar-Verwaltung (Auth + Superadmin). Static-Pfade VOR Wildcards.
  *   GET    /                Liste
  *   POST   /                anlegen
@@ -12,21 +12,24 @@
  *   POST   /{id}/chats      Fake-Chat anlegen
  *   DELETE /{id}/chats/{cid} Fake-Chat loeschen
  *
+ * v1.2 07.08.2026: + Segment-Versand (SegmentAdminController).
+ *   Fachlich gehoert das nicht zu Webinaren, liegt hier aber aus demselben
+ *   Grund wie der Funnel: diese Route-Gruppe ist nachweislich geladen und
+ *   traegt bereits Auth + Superadmin. Ein weiterer Eingriff in den zentralen
+ *   Route-Loader (api.php) waere Risiko ohne Gegenwert.
+ *   GET  /segments/{wid}          Tags + letzte Auftraege
+ *   POST /segments/{wid}/preview  Segmentgroesse
+ *   POST /segments/{wid}/send     Versand einreihen
+ *   POST /segments/cancel/{id}    Auftrag abbrechen
+ *
  * v1.1 07.08.2026: + Workshop-Funnel-Verwaltung (WsfAdminController).
- *   Bewusst HIER angehaengt statt in einer neuen Route-Datei: die Sequenz
- *   haengt fachlich am Webinar, und der zentrale Route-Loader (api.php)
- *   bleibt unangetastet.
- *   ACHTUNG REIHENFOLGE: /funnel/steps/{sid} steht VOR /{id}/… , sonst
- *   wuerde die {id}-Wildcard den statischen Pfad "funnel" schlucken.
- *   GET    /{id}/funnel           Sequenz + Schritte
- *   POST   /{id}/funnel           Sequenz anlegen/aendern
- *   POST   /{id}/funnel/steps     Schritt anlegen
- *   PATCH  /funnel/steps/{sid}    Schritt aendern
- *   DELETE /funnel/steps/{sid}    Schritt loeschen
+ *   ACHTUNG REIHENFOLGE: statische Praefixe (/funnel/…, /segments/…) stehen
+ *   VOR /{id}/… , sonst schluckt die {id}-Wildcard den statischen Pfad.
  */
 
 use Glulando\Controllers\SuperAdminWebinarController;
 use Glulando\Controllers\WsfAdminController;
+use Glulando\Controllers\SegmentAdminController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -39,6 +42,12 @@ return function ($router) {
         // Funnel-Schritte: statischer Praefix, muss VOR /{id}/… stehen
         $r->patch('/funnel/steps/{sid}',  [WsfAdminController::class, 'updateStep']);
         $r->delete('/funnel/steps/{sid}', [WsfAdminController::class, 'deleteStep']);
+
+        // Segment-Versand: ebenfalls statischer Praefix, VOR /{id}/…
+        $r->post('/segments/cancel/{id}',  [SegmentAdminController::class, 'cancel']);
+        $r->post('/segments/{wid}/preview', [SegmentAdminController::class, 'preview']);
+        $r->post('/segments/{wid}/send',    [SegmentAdminController::class, 'send']);
+        $r->get('/segments/{wid}',          [SegmentAdminController::class, 'index']);
 
         // Sub-Routen VOR der allgemeinen {id}-Route (Reihenfolge wichtig)
         $r->get('/{id}/stats', [SuperAdminWebinarController::class, 'stats']);
