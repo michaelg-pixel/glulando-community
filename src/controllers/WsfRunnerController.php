@@ -1,17 +1,21 @@
 <?php
 /**
- * glulando.de — WsfRunnerController v1.2 (06.08.2026)
+ * glulando.de — WsfRunnerController v1.3 (07.08.2026)
  *
- * v1.2: + Teilnahme-Tags im Watch-Beacon. Sobald die Sehquote bekannt ist,
- *       wird der Kontakt eingeordnet: 'workshop-gesehen' (ab 40%),
- *       'workshop-teilweise' (5-39%), 'workshop-noshow' (unter 5%). Damit
- *       laesst sich spaeter genau das Segment ansprechen, das zaehlt — etwa
- *       "hat gesehen, aber nicht gekauft". Die Schwellen entsprechen den
- *       Verzweigungen der Sequenz, damit Tags und Funnel dieselbe Realitaet
- *       beschreiben.
- * v1.1: Batch-Logik nach WsfRunnerService ausgelagert. Der regulaere Lauf
- *       erfolgt ueber den CLI-Cron (src/cron/wsf-runner.php, minutely). Der
- *       HTTP-Endpunkt bleibt als manueller Ausloeser/Fallback.
+ * v1.3: FIX "attended trotz 0% Sehquote". Der Beacon feuert bereits beim
+ *       Oeffnen der Seite (pct = 0) — bis v1.2 setzte das sofort attended = 1.
+ *       Folgen im Testlauf vom 07.08.:
+ *         - WebinarEmailService::sendEvergreenNoShows() filtert auf
+ *           attended = 0 und haette daher NIE eine No-Show-Mail verschickt.
+ *         - Gleichzeitig vergab der Tag-Pfad korrekt 'workshop-noshow'.
+ *           Zwei Systeme mit widerspruechlicher Wahrheit.
+ *       Neu getrennt:
+ *         room_opened_at  = Raum wurde geoeffnet (jeder Beacon, auch 0%)
+ *         attended        = tatsaechlich zugesehen (ab PARTIAL_PCT)
+ *       "Aufgemacht und sofort weg" ist kein Teilnehmen — und genau diese
+ *       Leute sind die, die eine Erinnerung am dringendsten brauchen.
+ * v1.2: + Teilnahme-Tags im Watch-Beacon (gesehen / teilweise / noshow).
+ * v1.1: Batch-Logik nach WsfRunnerService ausgelagert.
  *
  * Endpunkte:
  *   GET  /api/v1/cron/wsf-runner?secret=...   (manueller Trigger / Fallback)
@@ -56,7 +60,10 @@ class WsfRunnerController
      * Wird per navigator.sendBeacon aus dem Webinarraum gefeuert (auch beim
      * Schliessen des Tabs). Authentifizierung ueber den Registrierungs-Token,
      * NICHT ueber die Session: der Raum ist SSR und der Teilnehmer kann dort
-     * ohne Login sein. Der Token identifiziert genau eine Anmeldung.
+     * ohne Login sein.
+     *
+     * Der 0%-Beacon beim Seitenaufruf ist erwuenscht — er belegt, dass der
+     * Raum geoeffnet wurde. Er darf nur nicht als Teilnahme zaehlen.
      */
     public function watch(array $params = []): void
     {
@@ -74,12 +81,17 @@ class WsfRunnerController
         );
         if (!$reg) { Response::error('Nicht gefunden.', 404); return; }
 
-        // Auch ohne Funnel-Lauf festhalten — die Quote ist fuer die Auswertung
-        // des Webinars unabhaengig vom Funnel nuetzlich.
+        // v1.3: room_opened_at bei JEDEM Beacon (erstmalig), attended erst ab
+        // PARTIAL_PCT. GREATEST beim Prozentwert, damit ein spaeterer
+        // niedrigerer Beacon (Reload, Zweitgeraet) nichts zurueckdreht.
         try {
             $this->db->execute(
-                "UPDATE webinar_registrations SET watch_pct = GREATEST(watch_pct, ?), attended = 1 WHERE id = ?",
-                [$pct, (int)$reg->id]
+                "UPDATE webinar_registrations
+                 SET watch_pct      = GREATEST(watch_pct, ?),
+                     room_opened_at = COALESCE(room_opened_at, NOW()),
+                     attended       = IF(GREATEST(watch_pct, ?) >= ?, 1, attended)
+                 WHERE id = ?",
+                [$pct, $pct, self::PARTIAL_PCT, (int)$reg->id]
             );
         } catch (\Throwable $e) {
             error_log('[WsfRunner] watch reg: ' . $e->getMessage());
@@ -95,11 +107,10 @@ class WsfRunnerController
     }
 
     /**
-     * v1.2: Teilnahme einordnen. Bewusst nur nach OBEN korrigierend — wer
-     * einmal als 'gesehen' markiert ist, faellt durch einen spaeteren
-     * niedrigeren Beacon (Reload, Zweitgeraet) nicht zurueck in 'noshow'.
-     * Deshalb wird der bisherige Hoechstwert aus der Registrierung
-     * mitberuecksichtigt und der alte Tag entfernt.
+     * Teilnahme einordnen. Bewusst nur nach OBEN korrigierend — wer einmal
+     * als 'gesehen' markiert ist, faellt durch einen spaeteren niedrigeren
+     * Beacon nicht zurueck in 'noshow'. Deshalb wird der bisherige
+     * Hoechstwert aus der Registrierung mitberuecksichtigt.
      */
     private function applyWatchTags(object $reg, int $pct): void
     {
