@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando — Tool Generator Routes v1.9
+ * glulando — Tool Generator Routes v2.0
+ * v2.0: + GET /admin/tools/webapps (eigene Communitys des Tenants) und
+ *       + PUT /admin/tools/generated/{id}/link-webapp (Tool verschieben oder
+ *       in eine andere eigene Community kopieren) via ToolWebappController.
+ *       Statische Route /tools/webapps steht vor den {id}-Wildcards.
  * v1.9: + POST /admin/tools/generated/{id}/promote (Tool als Feed-Post) und
  *       + POST /admin/tools/generated/{id}/promote-text (KI-Textvorschlag)
  *       via ToolPromoteController.
@@ -31,6 +35,7 @@ use Glulando\Controllers\ToolSalesController;
 use Glulando\Controllers\ToolAiController;
 use Glulando\Controllers\ToolAiModeController;
 use Glulando\Controllers\ToolPromoteController;
+use Glulando\Controllers\ToolWebappController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -45,6 +50,7 @@ return function ($router) {
     // Admin Tool Generator
     $router->group('/api/v1/admin', function ($r) {
         $r->get('/tools/courses', [ToolGeneratorController::class, 'listCourses']);
+        $r->get('/tools/webapps', [ToolWebappController::class, 'listWebapps']);   // v2.0
         $r->post('/tools/generate', [ToolGeneratorController::class, 'generate']);
         $r->get('/tools/generated', [ToolGeneratorController::class, 'index']);
         $r->get('/tools/generated/{id}', [ToolGeneratorController::class, 'show']);
@@ -53,6 +59,7 @@ return function ($router) {
         $r->post('/tools/generated/{id}/promote-text', [ToolPromoteController::class, 'promoteText']);  // v1.9
         $r->put('/tools/generated/{id}/link-course', [ToolGeneratorController::class, 'linkCourse']);
         $r->put('/tools/generated/{id}/link-space', [ToolGeneratorController::class, 'linkSpace']);
+        $r->put('/tools/generated/{id}/link-webapp', [ToolWebappController::class, 'assign']);          // v2.0
         $r->put('/tools/generated/{id}/pricing', [ToolSalesController::class, 'setPricing']);
         $r->put('/tools/generated/{id}/ai-mode', [ToolAiModeController::class, 'setMode']); // v1.8
         $r->delete('/tools/generated/{id}', [ToolGeneratorController::class, 'delete']);
