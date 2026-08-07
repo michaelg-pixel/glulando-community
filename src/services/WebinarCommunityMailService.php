@@ -1,30 +1,37 @@
 <?php
 /**
- * glulando.de — WebinarCommunityMailService v1.0 (07.08.2026)
+ * glulando.de — WebinarCommunityMailService v1.1 (07.08.2026)
  *
  * ZWEITE Mail nach der Webinar-Anmeldung: der Community-Zugang.
  *
- * WARUM GETRENNT: Die Bestaetigungsmail hat genau EINE Aufgabe — den
- * Teilnehmer punktgenau in den Webinarraum bringen. Ein zweiter, gleich
- * grosser Button daneben kostet dort Klickrate. Der Community-Zugang ist ein
- * eigenes Versprechen und verdient eine eigene Mail mit eigenem Betreff, die
- * der Teilnehmer auch spaeter noch wiederfindet ("wo war nochmal der Link?").
+ * v1.1: + Abschnitt "So funktioniert dein Zugang". Der Teilnehmer hat nie
+ *       ein Passwort vergeben (WsfLeadOnboardService legt passwortlos an) —
+ *       ohne Erklaerung fragt er sich zwangslaeufig, wo seine Zugangsdaten
+ *       bleiben, und der Magic-Link wirkt wie ein Provisorium. Die Mail sagt
+ *       jetzt klar: kein Passwort noetig, Link gilt 90 Tage ab dem letzten
+ *       Besuch und verlaengert sich bei jedem Besuch (WsfJoinController v1.4),
+ *       und wer trotzdem ein festes Passwort will, holt es sich ueber
+ *       "Passwort vergessen" auf der Login-Seite.
+ *
+ * WARUM GETRENNT VON DER RAUM-MAIL: Die Bestaetigungsmail hat genau EINE
+ * Aufgabe — den Teilnehmer punktgenau in den Webinarraum bringen. Ein zweiter,
+ * gleich grosser Button daneben kostet dort Klickrate. Der Community-Zugang
+ * ist ein eigenes Versprechen und verdient eine eigene Mail mit eigenem
+ * Betreff, die spaeter im Postfach wiederauffindbar ist.
  *
  * ADDITIV: eigene Datei, wird aus WebinarEmailService::onConfirm() im
  * Hintergrund aufgerufen. Faellt sie aus, geht die Raum-Mail trotzdem raus.
  *
  * VORAUSSETZUNG: Es existiert bereits ein Community-Zugang
- * (webinar_registrations.user_id, angelegt von WsfLeadOnboardService). Ohne
- * User waere der Magic-Link wertlos — dann wird bewusst NICHTS gesendet,
- * statt den Teilnehmer auf eine Fehlerseite zu schicken.
+ * (webinar_registrations.user_id). Ohne User waere der Magic-Link wertlos —
+ * dann wird bewusst NICHTS gesendet, statt auf eine Fehlerseite zu schicken.
  *
- * DEDUP: webinar_email_log, event 'community_access'. Mehrfache Anmeldungen
- * zum selben Webinar erzeugen keine zweite Zugangsmail.
+ * DEDUP: webinar_email_log, event 'community_access'.
  *
  * Template-Weg: sendByType('webinar_community', …) mit den Variablen
- * community_url, community_name, webinar_title. Fehlt das Template (Normalfall
- * bis es in email_templates angelegt ist), greift der Fallback unten — es geht
- * also von Anfang an eine vollstaendige Mail raus.
+ * community_url, community_name, webinar_title, login_url. Fehlt das Template,
+ * greift der Fallback unten — es geht also von Anfang an eine vollstaendige
+ * Mail raus.
  */
 
 namespace Glulando\Services;
@@ -33,6 +40,9 @@ use Glulando\Core\Database;
 
 class WebinarCommunityMailService
 {
+    /** Muss mit WsfJoinController::TOKEN_DAYS uebereinstimmen. */
+    private const TOKEN_DAYS = 90;
+
     private Database $db;
     private MailService $mail;
 
@@ -56,8 +66,9 @@ class WebinarCommunityMailService
 
         if ($this->alreadySent($webinarId, $email)) return false;
 
-        $host = $this->host($webappId);
-        $url  = 'https://' . $host . '/zugang?t=' . urlencode((string)$reg->optin_token) . '&to=feed';
+        $host     = $this->host($webappId);
+        $url      = 'https://' . $host . '/zugang?t=' . urlencode((string)$reg->optin_token) . '&to=feed';
+        $loginUrl = 'https://' . $host . '/login';
 
         $community = $this->communityName($webappId);
         $title     = (string)($reg->webinar_title ?? 'Workshop');
@@ -67,10 +78,11 @@ class WebinarCommunityMailService
             'community_url'  => $url,
             'community_name' => $community,
             'webinar_title'  => $title,
+            'login_url'      => $loginUrl,
         ], $webappId);
 
         if (!$sent) {
-            $sent = $this->fallback($email, $first, $community, $title, $url);
+            $sent = $this->fallback($email, $first, $community, $title, $url, $loginUrl);
         }
 
         if ($sent) $this->logEvent($webinarId, $email, $webappId);
@@ -158,13 +170,15 @@ class WebinarCommunityMailService
      * transaktional (kein marketing-Flag): Zugangsinformation zur gebuchten
      * Anmeldung, keine Werbung.
      */
-    private function fallback(string $email, string $first, string $community, string $title, string $url): bool
+    private function fallback(string $email, string $first, string $community, string $title, string $url, string $loginUrl): bool
     {
         $esc = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
         $c = $esc($community);
         $t = $esc($title);
         $f = $esc($first);
         $u = $esc($url);
+        $l = $esc($loginUrl);
+        $d = self::TOKEN_DAYS;
 
         $subject = "Dein Community-Zugang ist da \u{2705}";
 
@@ -185,15 +199,30 @@ class WebinarCommunityMailService
           . "Zu deiner Anmeldung f&uuml;r <strong>{$t}</strong> geh&ouml;rt der Zugang zur Community &mdash; "
           . "dort liegen die Zusammenfassung, deine Fragen und der Austausch mit allen anderen Teilnehmern.</p>"
           . "<p style='margin:0 0 20px;font-size:15px;line-height:1.6;color:#475569;'>"
-          . "Ein Klick gen&uuml;gt, du wirst automatisch eingeloggt &mdash; kein Passwort n&ouml;tig. "
-          . "Beim ersten Besuch f&uuml;hrt dich eine kurze Tour durch alles Wichtige.</p>"
-          . "<table role='presentation' cellspacing='0' cellpadding='0' style='margin:0 0 22px;'>"
+          . "Ein Klick gen&uuml;gt &mdash; beim ersten Besuch f&uuml;hrt dich eine kurze Tour durch alles Wichtige.</p>"
+          . "<table role='presentation' cellspacing='0' cellpadding='0' style='margin:0 0 24px;'>"
           . "<tr><td style='background:#10b981;border-radius:50px;'>"
           . "<a href='{$u}' style='display:inline-block;padding:15px 32px;color:#fff;"
           . "text-decoration:none;font-weight:800;font-size:16px;'>Zur Community &rarr;</a></td></tr></table>"
+
+          // v1.1: Die Frage, die sonst garantiert kommt — vorweg beantwortet.
+          . "<div style='background:#f1f5f9;border-radius:10px;padding:16px 18px;margin:0 0 20px;'>"
+          . "<p style='margin:0 0 10px;font-size:14px;font-weight:800;color:#111827;'>"
+          . "So funktioniert dein Zugang</p>"
+          . "<p style='margin:0 0 8px;font-size:14px;line-height:1.6;color:#475569;'>"
+          . "<strong>Du brauchst kein Passwort.</strong> Der Button oben meldet dich automatisch an.</p>"
+          . "<p style='margin:0 0 8px;font-size:14px;line-height:1.6;color:#475569;'>"
+          . "Der Link gilt <strong>{$d} Tage ab deinem letzten Besuch</strong> und verl&auml;ngert sich "
+          . "jedes Mal, wenn du reinschaust. Speichere die Mail am besten &mdash; sie ist dein Schl&uuml;ssel.</p>"
+          . "<p style='margin:0;font-size:14px;line-height:1.6;color:#475569;'>"
+          . "Du h&auml;ttest lieber ein festes Passwort? W&auml;hle auf der "
+          . "<a href='{$l}' style='color:#1a8c63;'>Login-Seite</a> &bdquo;Passwort vergessen&ldquo; und gib "
+          . "genau diese E-Mail-Adresse ein.</p>"
+          . "</div>"
+
           . "<p style='margin:0 0 8px;font-size:13px;color:#64748b;'>"
-          . "Am besten gleich als Lesezeichen speichern:</p>"
-          . "<div style='background:#f1f5f9;border-radius:8px;padding:12px 14px;margin:0 0 18px;word-break:break-all;'>"
+          . "Falls der Button nicht funktioniert:</p>"
+          . "<div style='background:#f8fafc;border-radius:8px;padding:12px 14px;margin:0 0 18px;word-break:break-all;'>"
           . "<a href='{$u}' style='font-size:13px;color:#1a8c63;text-decoration:none;'>{$u}</a></div>"
           . "<p style='margin:0;font-size:13px;color:#94a3b8;'>"
           . "Dieser Link ist pers&ouml;nlich &mdash; bitte nicht weitergeben, er &ouml;ffnet deinen Zugang.</p>"
