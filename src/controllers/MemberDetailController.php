@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Member Detail Controller v3.2
+ * glulando.de — Member Detail Controller v3.3
+ * v3.3: consent_log-Query liefert jetzt auch ref_id + ref_label. Ohne diese
+ *       Felder liess sich bei kurs-/objektbezogenen Consents (course_disclaimer,
+ *       health_diary, health_nutrition) nicht nachweisen, WORAUF sich die
+ *       Kenntnisnahme bezog. ref_label ist eine Momentaufnahme des Titels und
+ *       bleibt gueltig, auch wenn der Kurs spaeter umbenannt/geloescht wird.
  * v3.2: + affiliate_sales (Lite: DS24-Käufe der Member über Admin-Affiliate-Links)
  * v3.1: + phone, gender, bio, avatar_url, utm_medium, utm_campaign, referred_by (Affiliate-Info)
  * v3:   + DSGVO-Dokumentation (Consents, Push, Login-IP), Login-As entfernt
@@ -133,8 +138,10 @@ class MemberDetailController
             }
         }
 
+        // v3.3: ref_id + ref_label ergaenzt — nur damit ist nachweisbar, worauf
+        // sich ein objektbezogener Consent bezog (z.B. welcher Kurs).
         $consents = $this->db->query(
-            "SELECT consent_type, version, action, ip_address, user_agent, created_at
+            "SELECT consent_type, ref_id, ref_label, version, action, ip_address, user_agent, created_at
              FROM consent_log WHERE user_id = ? ORDER BY created_at DESC",
             [$id]
         );
