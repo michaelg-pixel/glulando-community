@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — Marketing Consent Controller v1.0
+ * glulando.de — Marketing Consent Controller v1.1
+ * v1.1 07.08.2026: "Spaeter" ist jetzt wirklich "spaeter", nicht "nie".
+ *       Bisher setzte auch das Wegtippen newsletter_prompt_seen=1 — der
+ *       Member wurde nie wieder gefragt, obwohl er sich gar nicht entschieden
+ *       hatte. Jetzt: { postpone: true } merkt nur den Zeitpunkt, nach
+ *       POSTPONE_DAYS wird erneut gefragt. Endgueltig ist die Sache erst,
+ *       wenn der Member aktiv zugestimmt oder abgelehnt hat.
  * v1.0 07.08.2026: Nachgelagertes Newsletter-Opt-in.
  *
  * Hintergrund: Die Newsletter-Checkbox sass frueher im Registrierungs-
@@ -15,11 +21,12 @@
  *
  * Widerruf laeuft ueber den 1-Klick-Abmeldelink, der ohnehin in jeder Mail
  * steht (UnsubscribeService, RFC 8058) — dafuer braucht es keinen zweiten
- * Schalter im Profil.
+ * Schalter im Profil. Seit UnsubscribeService v1.1 wird auch der Widerruf
+ * im consent_log protokolliert.
  *
  * Endpoints (alle auth-pflichtig):
  *   GET  /api/v1/consent/marketing  -> { show: bool }
- *   POST /api/v1/consent/marketing  -> { accepted: bool }
+ *   POST /api/v1/consent/marketing  -> { accepted: bool } | { postpone: true }
  */
 
 namespace Glulando\Controllers;
@@ -33,6 +40,9 @@ class MarketingConsentController
     private Database $db;
 
     private const CONSENT_VERSION = '1.0';
+
+    /** Nach einem "Spaeter" wird erst nach dieser Frist erneut gefragt. */
+    private const POSTPONE_DAYS = 7;
 
     public function __construct()
     {
@@ -52,8 +62,11 @@ class MarketingConsentController
         $userId = (int)$authUser->sub;
 
         $user = $this->db->queryOne(
-            "SELECT newsletter_prompt_seen, role FROM users WHERE id = ? LIMIT 1",
-            [$userId]
+            "SELECT newsletter_prompt_seen, role,
+                    (newsletter_prompt_at IS NOT NULL
+                     AND newsletter_prompt_at > DATE_SUB(NOW(), INTERVAL ? DAY)) AS snoozed
+               FROM users WHERE id = ? LIMIT 1",
+            [self::POSTPONE_DAYS, $userId]
         );
         if (!$user) Response::error('Benutzer nicht gefunden', 404);
 
@@ -62,6 +75,7 @@ class MarketingConsentController
 
         $show = $isMember
             && (int)($user->newsletter_prompt_seen ?? 0) === 0
+            && (int)($user->snoozed ?? 0) === 0
             && !$this->hasConsent($userId);
 
         Response::success(['show' => $show]);
@@ -69,9 +83,12 @@ class MarketingConsentController
 
     /**
      * POST /api/v1/consent/marketing
-     * Body: { accepted: true|false }
+     * Body: { accepted: true|false } ODER { postpone: true }
      *
-     * Beide Wege setzen newsletter_prompt_seen — die Karte fragt nur einmal.
+     * accepted true/false = Entscheidung -> newsletter_prompt_seen, nie wieder.
+     * postpone = keine Entscheidung -> nur Zeitpunkt merken, nach
+     * POSTPONE_DAYS wird erneut gefragt.
+     *
      * Ein "Nein" wird bewusst NICHT als revoked protokolliert: es gab nie
      * eine Einwilligung, die widerrufen werden koennte.
      */
@@ -82,6 +99,7 @@ class MarketingConsentController
 
         $input    = json_decode(file_get_contents('php://input'), true) ?: [];
         $accepted = !empty($input['accepted']);
+        $postpone = !empty($input['postpone']);
         $userId   = (int)$authUser->sub;
 
         $user = $this->db->queryOne(
@@ -90,8 +108,17 @@ class MarketingConsentController
         );
         if (!$user) Response::error('Benutzer nicht gefunden', 404);
 
+        // v1.1: "Spaeter" — keine Entscheidung, nur vertagen.
+        if ($postpone) {
+            $this->db->execute(
+                "UPDATE users SET newsletter_prompt_at = NOW() WHERE id = ?",
+                [$userId]
+            );
+            Response::success(['postponed' => true, 'days' => self::POSTPONE_DAYS], 'Wir fragen sp&#xE4;ter nochmal.');
+        }
+
         $this->db->execute(
-            "UPDATE users SET newsletter_prompt_seen = 1 WHERE id = ?",
+            "UPDATE users SET newsletter_prompt_seen = 1, newsletter_prompt_at = NOW() WHERE id = ?",
             [$userId]
         );
 
