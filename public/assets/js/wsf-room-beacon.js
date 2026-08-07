@@ -1,7 +1,18 @@
 /**
- * wsf-room-beacon.js v1.0 (06.08.2026)
+ * wsf-room-beacon.js v1.1 (07.08.2026)
  *
  * Workshop-Funnel: Sehquote melden + Rueckweg in die Community.
+ *
+ * v1.1 07.08.2026: FIX Rueckweg. COMMUNITY_URL zeigte hart auf '/dashboard'.
+ *      Das ist die SPA und verlangt eine Session — wer den Raum ueber den
+ *      direkten Raum-Link geoeffnet hat (Alt-Mails, anderer Browser, Cookie
+ *      geblockt), landete beim Klick auf der LOGIN-Seite statt in der
+ *      Community. Jetzt laeuft der Rueckweg ueber den Magic-Link
+ *      /zugang?t={reg}&to=feed — derselbe Token, der ohnehin in der URL
+ *      steht. Der Klick loggt ein UND fuehrt in den Feed; eine bestehende
+ *      Session wird dabei nur erneuert, nicht gestoert.
+ *      Zusaetzlich: Der Link ist jetzt als gruene Pille sichtbar (vorher
+ *      grauer Kleintext, der praktisch uebersehen wurde).
  *
  * Laeuft additiv NEBEN webinar-room.js — dort wird nichts angefasst. Bindet
  * sich nur an vorhandene DOM-Elemente (#glRoom, .gl-wr-brand, #glVideo) und
@@ -100,7 +111,9 @@
   window.addEventListener('pagehide', function () { send(true); });
 
   // ── Rueckweg in die Community ─────────────────────────────────
-  var COMMUNITY_URL = '/dashboard';
+  // v1.1: Magic-Link statt SPA-Pfad. WsfJoinController setzt das Refresh-
+  // Cookie und leitet bei to=feed auf /dashboard des richtigen Tenants.
+  var COMMUNITY_URL = '/zugang?t=' + encodeURIComponent(token) + '&to=feed';
 
   function backLink() {
     var brand = document.querySelector('.gl-wr-brand');
@@ -108,8 +121,10 @@
     var a = document.createElement('a');
     a.href = COMMUNITY_URL;
     a.textContent = '\u2190 Community';
-    a.style.cssText = 'font-size:12.5px;font-weight:600;color:#6b7280;text-decoration:none;'
-                    + 'margin-right:10px;flex-shrink:0;white-space:nowrap';
+    a.style.cssText = 'font-size:12.5px;font-weight:700;color:#1a8c63;text-decoration:none;'
+                    + 'margin-right:10px;flex-shrink:0;white-space:nowrap;'
+                    + 'border:1px solid #a7f3d0;background:#ecfdf5;'
+                    + 'padding:6px 11px;border-radius:999px;line-height:1';
     a.addEventListener('click', function () { send(true); });
     brand.parentNode.insertBefore(a, brand);
   }
