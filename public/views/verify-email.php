@@ -1,7 +1,12 @@
 <?php
 /**
- * glulando — Standalone Zugangs-Seite v2.0
+ * glulando — Standalone Zugangs-Seite v2.1
  * Keine SPA, kein 500-Script-Overhead. Laedt in Millisekunden.
+ *
+ * v2.1 07.08.2026: + Einladungs-Hinweis. Kommt der Besucher ueber den
+ *   Empfehlungslink eines Mitglieds (?ref_code=…), steht das jetzt sichtbar
+ *   ueber dem Feld. Ohne diesen Anker wirkt ein nacktes E-Mail-Feld nach dem
+ *   Klick auf eine persoenliche Empfehlung wie ein Abbruch der Reise.
  *
  * v2.0 07.08.2026: MAGIC LINK. Die Seite kann jetzt drei Dinge:
  *   1. ?token=…  -> Token einloesen (Erstbestaetigung ODER passwortloser
@@ -69,6 +74,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 .field.code{text-align:center;font-family:monospace;font-size:26px;letter-spacing:8px;font-weight:700}
 .hint{font-size:12px;line-height:1.5;color:#94a3b8;margin:14px 0 0}
 .hint a{color:#64748b}
+.invite{background:#f5f3ff;border:1.5px solid #ddd6fe;border-radius:12px;padding:12px 14px;font-size:13px;color:#5b21b6;margin-bottom:16px;line-height:1.5}
 .ok{background:#f0fdf4;border:1.5px solid #bbf7d0;border-radius:12px;padding:14px;font-size:13px;color:#166534;margin-top:16px;text-align:left}
 .coursebox{background:#eef2ff;border:1.5px solid #c7d2fe;border-radius:12px;padding:14px;font-size:13px;color:#3730a3;margin-top:16px}
 .err{background:#fef2f2;border:1.5px solid #fecaca;border-radius:12px;padding:14px;font-size:13px;color:#991b1b;margin:16px 0;text-align:left}
@@ -181,9 +187,14 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
   }
 
   function showRequestForm(errMsg){
-    setHdr('&#128273;', 'Dein Zugang');
+    var invited = !!(p.get('ref_code') || p.get('ref'));
+    setHdr(invited ? '&#127881;' : '&#128273;', invited ? 'Du bist eingeladen' : 'Dein Zugang');
     var html = '';
     if (errMsg) html += '<div class="err">' + esc(errMsg) + '</div>';
+    if (invited && !errMsg) {
+      html += '<div class="invite">&#128231; <strong>Ein Mitglied hat dich eingeladen.</strong><br>' +
+              'Trag nur deine E-Mail ein &mdash; mehr brauchst du nicht.</div>';
+    }
     html +=
       '<p>Gib deine E-Mail-Adresse ein &mdash; wir schicken dir einen Link. Kein Passwort n&ouml;tig.</p>' +
       '<input class="field" type="email" id="em" inputmode="email" autocomplete="email" ' +
