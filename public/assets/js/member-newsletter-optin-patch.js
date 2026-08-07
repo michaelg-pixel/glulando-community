@@ -1,31 +1,36 @@
 /**
- * glulando — Newsletter-Optin Karte v1.0
+ * glulando — Benachrichtigungen: Push + Newsletter v2.0
  * 07.08.2026
  *
- * Ersetzt die weggefallene Newsletter-Checkbox aus dem alten Registrierungs-
- * formular. Statt beim Eintritt zu fragen (wo jedes Haekchen die Conversion
- * kostet), fragt die Karte NACHDEM der Member drin ist und den Feed sieht.
+ * v2.0: Aus der reinen Newsletter-Karte wird ein Bottom-Sheet mit BEIDEN
+ *   Opt-ins. Zwei Gruende:
+ *   1. Push war fuer Member praktisch unerreichbar. member-push-settings.js
+ *      haengt seine Karte an '#telephony-consent-panel' bzw. eine Datenschutz-
+ *      Card auf /profile — Telephony ist im Lite-Cleanup entfernt worden, der
+ *      Anker existiert also nicht mehr und die Karte rendert nie.
+ *   2. Die Feed-Karte aus v1.0 hing an '#page-content'. Auf dem Mobile-Feed
+ *      (WA-Layout) ist das nicht zuverlaessig der richtige Container.
  *
- * - Erscheint einmalig im Dashboard/Feed, wegklickbar.
- * - Antwort wird serverseitig gemerkt (users.newsletter_prompt_seen), die
- *   Karte kommt also auch auf anderen Geraeten nicht wieder.
- * - "Ja" schreibt consent_log (marketing_email, accepted) mit IP + UA und
- *   pusht in den Autoresponder.
- * - Widerruf laeuft ueber den 1-Klick-Abmeldelink in jeder Mail.
+ *   Loesung: fixed positioniertes Sheet direkt an document.body — unabhaengig
+ *   davon, wie der Feed gerade aufgebaut ist. Erscheint EINMALIG kurz nach dem
+ *   Beitritt, fragt beides in einem Zug, laesst sich wegwischen.
  *
- * Additiv: keine bestehende Datei geaendert. Rueckbau = Zeile aus
- * scripts.json entfernen.
+ *   Zusaetzlich: dauerhafter Einstieg auf /profile als Fallback, falls die
+ *   Push-Karte dort fehlt — sonst kaeme man nach einem "Spaeter" nie wieder
+ *   an die Einstellungen.
+ *
+ * v1.0: Newsletter-Karte im Feed (ersetzt die weggefallene Checkbox).
+ *
+ * Additiv: keine bestehende Datei geaendert.
  */
 (function () {
   'use strict';
 
-  var CARD_ID = 'gl-nl-card';
-  var checked = false;
+  var SHEET_ID = 'gl-notify-sheet';
+  var PUSH_API = '/api/v1/push';
+  var shown = false;
 
-  function onFeed() {
-    var p = (location.pathname || '').replace(/\/+$/, '') || '/';
-    return p === '/dashboard' || p === '/feed' || p === '/';
-  }
+  // ─── Helfer ───
 
   function token() {
     try {
@@ -34,121 +39,220 @@
     } catch (e) { return ''; }
   }
 
-  function api(method, body) {
+  function headers() {
+    var h = { 'Content-Type': 'application/json' };
     var t = token();
-    if (!t) return Promise.reject(new Error('no token'));
-    return fetch('/api/v1/consent/marketing', {
-      method: method,
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Bearer ' + t
-      },
-      credentials: 'include',
-      body: body ? JSON.stringify(body) : undefined
-    }).then(function (r) { return r.json(); });
+    if (t) h['Authorization'] = 'Bearer ' + t;
+    return h;
   }
 
-  function mountPoint() {
-    // Anker in der Reihenfolge, in der die verschiedenen Feed-Layouts
-    // gerendert werden. Erster Treffer gewinnt.
-    return document.getElementById('page-content')
-        || document.querySelector('.feed-list')
-        || document.querySelector('.main-content');
+  function inApp() {
+    var p = (location.pathname || '').replace(/\/+$/, '') || '/';
+    if (p.indexOf('/admin') === 0 || p.indexOf('/superadmin') === 0) return false;
+    return p === '/dashboard' || p === '/feed' || p === '/';
   }
 
-  function build() {
-    var wrap = document.createElement('div');
-    wrap.id = CARD_ID;
-    wrap.style.cssText = [
-      'background:linear-gradient(135deg,#f5f3ff,#eef2ff)',
-      'border:1.5px solid #ddd6fe', 'border-radius:14px',
-      'padding:16px 18px', 'margin:0 0 16px', 'font-family:inherit'
-    ].join(';');
-
-    wrap.innerHTML =
-      '<div style="font-size:15px;font-weight:700;color:#4c1d95;margin-bottom:6px;">' +
-        '&#128231; Tipps per E-Mail?' +
-      '</div>' +
-      '<div style="font-size:13px;line-height:1.55;color:#5b21b6;margin-bottom:14px;">' +
-        'Wir schicken dir gelegentlich Impulse und Neuigkeiten aus der Community. ' +
-        'Abmelden geht jederzeit mit einem Klick.' +
-      '</div>' +
-      '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
-        '<button type="button" id="gl-nl-yes" style="flex:1;min-width:130px;background:#6d28d9;color:#fff;' +
-          'border:none;border-radius:10px;padding:12px 16px;font-size:14px;font-weight:600;' +
-          'cursor:pointer;font-family:inherit;">Ja, gerne</button>' +
-        '<button type="button" id="gl-nl-no" style="flex:1;min-width:130px;background:transparent;' +
-          'color:#6b7280;border:1.5px solid #d1d5db;border-radius:10px;padding:12px 16px;' +
-          'font-size:14px;cursor:pointer;font-family:inherit;">Nein, danke</button>' +
-      '</div>';
-
-    return wrap;
+  function pushSupported() {
+    return ('serviceWorker' in navigator) && ('PushManager' in window)
+      && typeof Notification !== 'undefined';
   }
 
-  function done(card, text) {
-    card.innerHTML = '<div style="font-size:14px;color:#4c1d95;padding:4px 0;">' + text + '</div>';
-    setTimeout(function () {
-      card.style.transition = 'opacity .4s';
-      card.style.opacity = '0';
-      setTimeout(function () { try { card.remove(); } catch (e) {} }, 450);
-    }, 2200);
+  function b64ToUint8(s) {
+    var pad = '='.repeat((4 - s.length % 4) % 4);
+    var b64 = (s + pad).replace(/-/g, '+').replace(/_/g, '/');
+    var raw = atob(b64);
+    var arr = new Uint8Array(raw.length);
+    for (var i = 0; i < raw.length; i++) arr[i] = raw.charCodeAt(i);
+    return arr;
   }
 
-  function answer(card, accepted) {
-    var yes = document.getElementById('gl-nl-yes');
-    var no  = document.getElementById('gl-nl-no');
-    if (yes) yes.disabled = true;
-    if (no) no.disabled = true;
+  // ─── Push aktivieren (Logik analog member-push-settings.js) ───
 
-    api('POST', { accepted: accepted })
-      .then(function () {
-        done(card, accepted
-          ? '&#10003; Danke! Du bekommst ab jetzt unsere Tipps.'
-          : 'Alles klar &mdash; wir melden uns nicht per E-Mail.');
+  function enablePush() {
+    if (!pushSupported()) return Promise.resolve(false);
+    return Notification.requestPermission()
+      .then(function (perm) {
+        if (perm !== 'granted') return false;
+        return navigator.serviceWorker.register('/sw.js', { scope: '/' })
+          .then(function (reg) {
+            return fetch(PUSH_API + '/vapid-key')
+              .then(function (r) { return r.json(); })
+              .then(function (d) {
+                var key = d.publicKey || (d.data && d.data.publicKey);
+                if (!key) return false;
+                return reg.pushManager.subscribe({
+                  userVisibleOnly: true,
+                  applicationServerKey: b64ToUint8(key)
+                }).then(function (sub) {
+                  var j = sub.toJSON();
+                  return fetch(PUSH_API + '/subscribe', {
+                    method: 'POST', headers: headers(),
+                    body: JSON.stringify({ endpoint: j.endpoint, keys: j.keys })
+                  }).then(function (res) {
+                    if (res.ok) { try { localStorage.setItem('gl_push_asked', 'yes'); } catch (e) {} }
+                    return res.ok;
+                  });
+                });
+              });
+          });
       })
-      .catch(function () {
-        // Fail-silent: Karte einfach schliessen, kein Fehler-Popup fuer ein
-        // rein optionales Opt-in.
-        try { card.remove(); } catch (e) {}
-      });
+      .catch(function () { return false; });
   }
 
-  function show() {
-    if (document.getElementById(CARD_ID)) return;
-    var host = mountPoint();
-    if (!host) return;
-
-    var card = build();
-    host.insertBefore(card, host.firstChild);
-
-    document.getElementById('gl-nl-yes').addEventListener('click', function () { answer(card, true); });
-    document.getElementById('gl-nl-no').addEventListener('click', function () { answer(card, false); });
+  function setNewsletter(accepted) {
+    return fetch('/api/v1/consent/marketing', {
+      method: 'POST', headers: headers(), credentials: 'include',
+      body: JSON.stringify({ accepted: accepted })
+    }).catch(function () { /* fail-silent */ });
   }
+
+  // ─── Sheet ───
+
+  function styles() {
+    if (document.getElementById('gl-notify-css')) return;
+    var s = document.createElement('style');
+    s.id = 'gl-notify-css';
+    s.textContent =
+      '#' + SHEET_ID + '{position:fixed;left:0;right:0;bottom:0;z-index:99998;background:#fff;' +
+        'border-radius:18px 18px 0 0;box-shadow:0 -8px 40px rgba(0,0,0,.28);padding:20px 18px ' +
+        'calc(18px + env(safe-area-inset-bottom,0px));font-family:-apple-system,BlinkMacSystemFont,sans-serif;' +
+        'transform:translateY(110%);transition:transform .35s cubic-bezier(.16,1,.3,1);max-width:520px;margin:0 auto}' +
+      '#' + SHEET_ID + '.on{transform:translateY(0)}' +
+      '.gl-nt-t{font-size:17px;font-weight:700;color:#111827;margin-bottom:4px}' +
+      '.gl-nt-s{font-size:13px;line-height:1.5;color:#6b7280;margin-bottom:16px}' +
+      '.gl-nt-row{display:flex;align-items:flex-start;gap:12px;padding:12px 0;border-top:1px solid #f1f5f9}' +
+      '.gl-nt-ico{font-size:22px;width:26px;text-align:center;flex-shrink:0;line-height:1.3}' +
+      '.gl-nt-lab{font-weight:600;font-size:14px;color:#111827;margin-bottom:2px}' +
+      '.gl-nt-desc{font-size:12px;line-height:1.45;color:#6b7280}' +
+      '.gl-nt-sw{position:relative;width:44px;height:26px;flex-shrink:0;margin-top:2px}' +
+      '.gl-nt-sw input{opacity:0;width:0;height:0;position:absolute}' +
+      '.gl-nt-sl{position:absolute;inset:0;background:#cbd5e1;border-radius:26px;cursor:pointer;transition:.2s}' +
+      '.gl-nt-sl:before{content:"";position:absolute;height:20px;width:20px;left:3px;top:3px;background:#fff;' +
+        'border-radius:50%;transition:.2s;box-shadow:0 1px 3px rgba(0,0,0,.25)}' +
+      '.gl-nt-sw input:checked + .gl-nt-sl{background:#6d28d9}' +
+      '.gl-nt-sw input:checked + .gl-nt-sl:before{transform:translateX(18px)}' +
+      '.gl-nt-btn{display:block;width:100%;background:#6d28d9;color:#fff;border:none;border-radius:12px;' +
+        'padding:15px;font-size:16px;font-weight:600;cursor:pointer;margin-top:16px;font-family:inherit}' +
+      '.gl-nt-btn:disabled{opacity:.6}' +
+      '.gl-nt-skip{display:block;width:100%;background:none;border:none;color:#9ca3af;font-size:13px;' +
+        'padding:12px;margin-top:4px;cursor:pointer;font-family:inherit}';
+    document.head.appendChild(s);
+  }
+
+  function row(id, icon, label, desc, checked) {
+    return '<div class="gl-nt-row">' +
+      '<div class="gl-nt-ico">' + icon + '</div>' +
+      '<div style="flex:1;min-width:0"><div class="gl-nt-lab">' + label + '</div>' +
+      '<div class="gl-nt-desc">' + desc + '</div></div>' +
+      '<label class="gl-nt-sw"><input type="checkbox" id="' + id + '"' + (checked ? ' checked' : '') + '>' +
+      '<span class="gl-nt-sl"></span></label></div>';
+  }
+
+  function openSheet() {
+    if (shown || document.getElementById(SHEET_ID)) return;
+    shown = true;
+    styles();
+
+    var canPush = pushSupported() && Notification.permission !== 'denied';
+
+    var el = document.createElement('div');
+    el.id = SHEET_ID;
+    el.innerHTML =
+      '<div class="gl-nt-t">&#128276; Nichts verpassen?</div>' +
+      '<div class="gl-nt-s">Du entscheidest, wie wir dich erreichen. Beides l&auml;sst sich jederzeit wieder abschalten.</div>' +
+      (canPush ? row('gl-nt-push', '&#128241;', 'Push aufs Handy',
+        'Wenn jemand auf deinen Beitrag antwortet oder es Neues gibt.', true) : '') +
+      row('gl-nt-mail', '&#128231;', 'Tipps per E-Mail',
+        'Gelegentlich Impulse und Neuigkeiten aus der Community.', true) +
+      '<button class="gl-nt-btn" id="gl-nt-ok">Passt so</button>' +
+      '<button class="gl-nt-skip" id="gl-nt-no">Sp&auml;ter</button>';
+
+    document.body.appendChild(el);
+    requestAnimationFrame(function () { el.classList.add('on'); });
+
+    document.getElementById('gl-nt-ok').addEventListener('click', function () {
+      var btn = this;
+      btn.disabled = true;
+      btn.textContent = 'Einen Moment\u2026';
+
+      var pushEl = document.getElementById('gl-nt-push');
+      var mailEl = document.getElementById('gl-nt-mail');
+      var wantPush = !!(pushEl && pushEl.checked);
+      var wantMail = !!(mailEl && mailEl.checked);
+
+      var jobs = [setNewsletter(wantMail)];
+      if (wantPush) jobs.push(enablePush());
+
+      Promise.all(jobs).then(function () { close(el); })
+                       .catch(function () { close(el); });
+    });
+
+    document.getElementById('gl-nt-no').addEventListener('click', function () {
+      // "Spaeter" heisst: nicht erneut fragen, aber beides bleibt ueber den
+      // Eintrag im Profil jederzeit erreichbar.
+      setNewsletter(false);
+      close(el);
+    });
+  }
+
+  function close(el) {
+    el.classList.remove('on');
+    setTimeout(function () { try { el.remove(); } catch (e) {} }, 400);
+  }
+
+  // ─── Trigger ───
 
   function check() {
-    if (checked || !onFeed() || !token()) return;
-    checked = true;
-    api('GET')
+    if (shown || !inApp() || !token()) return;
+    fetch('/api/v1/consent/marketing', { headers: headers(), credentials: 'include' })
+      .then(function (r) { return r.json(); })
       .then(function (res) {
         var d = (res && res.data) || {};
-        if (d.show) {
-          // Kurz warten, bis der Feed gerendert ist — sonst haengt die Karte
-          // im Skeleton und verschwindet beim naechsten Rerender.
-          setTimeout(show, 900);
-        }
+        if (d.show) setTimeout(openSheet, 1200);
       })
       .catch(function () { /* still */ });
   }
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', function () { setTimeout(check, 1500); });
-  } else {
-    setTimeout(check, 1500);
+  // ─── Dauerhafter Einstieg auf /profile ───
+  // Fallback: nur wenn member-push-settings.js seine Karte NICHT gerendert hat
+  // (deren Anker existiert im Lite-Layout nicht mehr).
+  function profileEntry() {
+    if ((location.pathname || '') !== '/profile') return;
+    if (document.getElementById('push-settings-card')) return;
+    if (document.getElementById('gl-nt-entry')) return;
+
+    var host = document.getElementById('page-content') || document.querySelector('.main-content');
+    if (!host) return;
+
+    styles();
+    var card = document.createElement('div');
+    card.id = 'gl-nt-entry';
+    card.style.cssText = 'background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;' +
+      'padding:16px;margin:16px 0;font-family:inherit;';
+    card.innerHTML =
+      '<div class="gl-nt-lab" style="margin-bottom:8px;">&#128276; Benachrichtigungen</div>' +
+      '<div class="gl-nt-desc" style="margin-bottom:12px;">Push aufs Handy und Tipps per E-Mail verwalten.</div>' +
+      '<button class="gl-nt-btn" id="gl-nt-open" style="margin-top:0;">Einstellen</button>';
+    host.appendChild(card);
+
+    document.getElementById('gl-nt-open').addEventListener('click', function () {
+      shown = false;
+      openSheet();
+    });
   }
 
-  // SPA-Navigation: beim Wechsel in den Feed erneut pruefen.
+  function boot() {
+    setTimeout(check, 1800);
+    setTimeout(profileEntry, 1200);
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot);
+  } else {
+    boot();
+  }
+
   window.addEventListener('popstate', function () {
-    checked = false;
-    setTimeout(check, 800);
+    setTimeout(function () { check(); profileEntry(); }, 900);
   });
 })();
