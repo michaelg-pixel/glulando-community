@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Route Loader v10.46 (Lite)
+ * glulando.de — Route Loader v10.47 (Lite)
+ * v10.47 07.08.2026: + routes-marketing-consent.php (nachgelagertes
+ *         Newsletter-Opt-in: GET/POST /api/v1/consent/marketing, Auth).
+ *         Ersetzt die Checkbox, die mit dem Magic-Link-Zugang aus dem
+ *         Registrierungsformular gefallen ist — ohne sie landete kein neuer
+ *         Member mehr im Autoresponder. Im MEMBER-Block, statische Pfade.
  * v10.46 07.08.2026: + routes-magic-link.php (passwortloser Zugang:
  *         POST /api/v1/auth/magic Link anfordern + /magic/verify einloesen).
  *         Statische Pfade im PUBLIC-Block, kein Auth-Middleware — der
@@ -148,6 +153,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-member-actions.php')($router);
     (require $dir . '/routes-rewards-batch4.php')($router);
     (require $dir . '/routes-wp-plugin-member.php')($router); // v10.21
+    (require $dir . '/routes-marketing-consent.php')($router); // v10.47 Newsletter-Opt-in
 
     // === COMMUNITY ===
     (require $dir . '/routes-community-intel-member.php')($router);
