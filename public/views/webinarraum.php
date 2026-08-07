@@ -1,8 +1,10 @@
 <?php
 /**
- * glulando.de — Webinarraum View v2.7.1
+ * glulando.de — Webinarraum View v2.7.2
  * Erwartet: $webinarVar (object), $regVar (object|null), $modeVar ('live'|'replay'),
  *           $scheduleVar (array), $fakeChatsVar (array)
+ * v2.7.2 07.08.2026: Cache-Bust wsf-room-beacon.js auf v=2 (Community-Link
+ *      laeuft dort jetzt ueber den Magic-Link /zugang statt /dashboard).
  * v2.7.1 06.08.2026: Fix Querformat — `width:auto` zusammen mit `aspect-ratio`
  *      liess die Player-Box auf 0 kollabieren (Inhalt ist absolut positioniert).
  *      Jetzt: volle Breite, `aspect-ratio:auto` + feste Hoehe 70dvh.
@@ -295,6 +297,6 @@ $roomJson = htmlspecialchars(json_encode($roomData, JSON_UNESCAPED_UNICODE | JSO
   </div>
 </div>
 <script src="/assets/js/webinar-room.js?v=8"></script>
-<script src="/assets/js/wsf-room-beacon.js?v=1"></script>
+<script src="/assets/js/wsf-room-beacon.js?v=2"></script>
 </body>
 </html>
