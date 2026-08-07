@@ -1,24 +1,26 @@
 <?php
 /**
- * glulando.de — WsfJoinController v1.3 (07.08.2026)
+ * glulando.de — WsfJoinController v1.4 (07.08.2026)
  *
  * Magic-Link fuer Workshop-Teilnehmer.
  *
  *   GET /zugang?t={optin_token}[&to=room|replay|feed|stop]
  *
- * v1.3: to=feed leitet auf /dashboard?tour=1. Der Teilnehmer kommt ueber
- *       diesen Link zum ERSTEN Mal in die Community — ohne Registrierung,
- *       ohne Onboarding, ohne jede Vorstellung davon, was ihn erwartet.
- *       Das Flag startet die Spotlight-Tour (member-onboarding-tour.js v1.7)
- *       unabhaengig von localStorage und Checklist-Status. Ohne das Flag lief
- *       die Tour nur zufaellig — und der Teilnehmer stand vor einer fertigen
- *       Community, ohne zu wissen, was er als Naechstes tun soll.
- * v1.2: + to=stop — Ausstieg aus dem Funnel. Ein Klick, ohne Login, ohne
- *       Support. Wichtig: der Ausstieg beendet NUR die Sequenz. Die
- *       Community-Mitgliedschaft und der Zugang bleiben bestehen — wer keine
- *       Verkaufs-Beitraege mehr will, will nicht zwangslaeufig raus aus der
- *       Community. Bewusst KEIN Login davor: wer aussteigen moechte, soll
- *       nicht erst irgendwo hineingeloggt werden.
+ * v1.4: ROLLENDE GUELTIGKEIT (90 Tage). Jeder erfolgreiche Klick setzt
+ *       token_expires_at neu auf jetzt + 90 Tage. Der Link ist damit kein
+ *       Wegwerf-Ticket mehr, sondern der dauerhafte Zugang: wer regelmaessig
+ *       reinschaut, kommt immer rein; erst nach 90 Tagen ohne jeden Besuch
+ *       laeuft er ab. Das loest das Zugangsdaten-Problem ohne Passwort —
+ *       der Teilnehmer hat nie eins vergeben, ein zugeschicktes Passwort
+ *       waere eine zusaetzliche Huerde und ein Sicherheitsrisiko.
+ *       Die Ablauf-Seite erklaert jetzt konkret, wie man wieder reinkommt,
+ *       statt nur "Link abgelaufen" zu melden.
+ * v1.3: to=feed leitet auf /dashboard?tour=1 — startet die Spotlight-Tour
+ *       (member-onboarding-tour.js) unabhaengig von localStorage und
+ *       Checklist-Status. Ohne das Flag stand der Teilnehmer vor einer
+ *       fertigen Community, ohne zu wissen, was er tun soll.
+ * v1.2: + to=stop — Ausstieg aus dem Funnel. Beendet NUR die Sequenz;
+ *       Mitgliedschaft und Zugang bleiben bestehen. Bewusst KEIN Login davor.
  * v1.1: + Ziel "replay" fuer die Replay-/No-Show-Mails.
  *
  * KEIN ZWEITES AUTH-SYSTEM: dieselben Token wie beim normalen Login
@@ -30,7 +32,7 @@
  * SICHERHEIT:
  *  - Login-Pfad nur fuer Rollen 'free'/'member'. Ein Admin, der sich mit
  *    seiner eigenen Adresse zum Webinar anmeldet, darf NIEMALS per Link
- *    eingeloggt werden — sonst waere der 30-Tage-Token ein Admin-Zugang.
+ *    eingeloggt werden — sonst waere der Token ein Admin-Zugang.
  *  - Redirect-Ziel auf feste interne Pfade beschraenkt (kein Open Redirect).
  *  - Token an genau eine Anmeldung gebunden, laeuft mit ihr ab.
  *
@@ -47,6 +49,9 @@ use Glulando\Services\WsfRunService;
 
 class WsfJoinController
 {
+    /** Rollende Gueltigkeit des Zugangslinks in Tagen. */
+    private const TOKEN_DAYS = 90;
+
     private Database $db;
     private Auth $auth;
 
@@ -78,7 +83,7 @@ class WsfJoinController
         if ($to === 'stop') { $this->stopFunnel($reg); return; }
 
         if (!empty($reg->token_expires_at) && strtotime((string)$reg->token_expires_at) < time()) {
-            $this->fail('Dieser Link ist abgelaufen. Melde dich einfach erneut an.');
+            $this->expired($reg);
             return;
         }
         if (empty($reg->user_id)) {
@@ -112,6 +117,13 @@ class WsfJoinController
                  ON DUPLICATE KEY UPDATE role = IF(role='moderator','moderator',role)",
                 [$user->id, (int)$reg->webapp_id]
             );
+            // v1.4: rollende Gueltigkeit — jeder Besuch verlaengert den Zugang.
+            $this->db->execute(
+                "UPDATE webinar_registrations
+                 SET token_expires_at = DATE_ADD(NOW(), INTERVAL " . self::TOKEN_DAYS . " DAY)
+                 WHERE id = ?",
+                [(int)$reg->id]
+            );
         } catch (\Throwable $e) {
             error_log('[WsfJoin] session prep: ' . $e->getMessage());
         }
@@ -128,6 +140,23 @@ class WsfJoinController
         }
 
         $this->redirect($this->target($reg, $token, $to));
+    }
+
+    /**
+     * v1.4: Abgelaufener Link. Kein Sackgassen-Fehler: der Teilnehmer hat nie
+     * ein Passwort vergeben, deshalb fuehrt der Weg zurueck ueber
+     * "Passwort vergessen" mit derselben E-Mail-Adresse.
+     */
+    private function expired(object $reg): void
+    {
+        $host = $this->host((int)$reg->webapp_id);
+        $this->page(
+            'Dein Zugangslink ist abgelaufen',
+            'Zugangslinks gelten ' . self::TOKEN_DAYS . ' Tage ab dem letzten Besuch.',
+            'Dein Konto besteht weiter. Setze dir über „Passwort vergessen" mit deiner Anmelde-Adresse ein Passwort — danach kommst du jederzeit normal rein.',
+            'https://' . $host . '/forgot-password',
+            'Neuen Zugang anfordern'
+        );
     }
 
     /**
