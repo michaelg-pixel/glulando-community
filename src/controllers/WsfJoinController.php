@@ -1,11 +1,14 @@
 <?php
 /**
- * glulando.de — WsfJoinController v1.4 (07.08.2026)
+ * glulando.de — WsfJoinController v1.4.1 (07.08.2026)
  *
  * Magic-Link fuer Workshop-Teilnehmer.
  *
  *   GET /zugang?t={optin_token}[&to=room|replay|feed|stop]
  *
+ * v1.4.1: Ablauf-Seite verweist auf /login (dort liegt "Passwort vergessen")
+ *       statt auf einen geratenen Pfad. Ein toter Link auf der Ablauf-Seite
+ *       waere die zweite Sackgasse hintereinander.
  * v1.4: ROLLENDE GUELTIGKEIT (90 Tage). Jeder erfolgreiche Klick setzt
  *       token_expires_at neu auf jetzt + 90 Tage. Der Link ist damit kein
  *       Wegwerf-Ticket mehr, sondern der dauerhafte Zugang: wer regelmaessig
@@ -13,8 +16,6 @@
  *       laeuft er ab. Das loest das Zugangsdaten-Problem ohne Passwort —
  *       der Teilnehmer hat nie eins vergeben, ein zugeschicktes Passwort
  *       waere eine zusaetzliche Huerde und ein Sicherheitsrisiko.
- *       Die Ablauf-Seite erklaert jetzt konkret, wie man wieder reinkommt,
- *       statt nur "Link abgelaufen" zu melden.
  * v1.3: to=feed leitet auf /dashboard?tour=1 — startet die Spotlight-Tour
  *       (member-onboarding-tour.js) unabhaengig von localStorage und
  *       Checklist-Status. Ohne das Flag stand der Teilnehmer vor einer
@@ -143,19 +144,20 @@ class WsfJoinController
     }
 
     /**
-     * v1.4: Abgelaufener Link. Kein Sackgassen-Fehler: der Teilnehmer hat nie
-     * ein Passwort vergeben, deshalb fuehrt der Weg zurueck ueber
-     * "Passwort vergessen" mit derselben E-Mail-Adresse.
+     * v1.4: Abgelaufener Link. Keine Sackgasse: der Teilnehmer hat nie ein
+     * Passwort vergeben, deshalb fuehrt der Weg zurueck ueber
+     * "Passwort vergessen" auf der Login-Seite — mit derselben Adresse,
+     * mit der er sich zum Workshop angemeldet hat.
      */
     private function expired(object $reg): void
     {
         $host = $this->host((int)$reg->webapp_id);
         $this->page(
             'Dein Zugangslink ist abgelaufen',
-            'Zugangslinks gelten ' . self::TOKEN_DAYS . ' Tage ab dem letzten Besuch.',
-            'Dein Konto besteht weiter. Setze dir über „Passwort vergessen" mit deiner Anmelde-Adresse ein Passwort — danach kommst du jederzeit normal rein.',
-            'https://' . $host . '/forgot-password',
-            'Neuen Zugang anfordern'
+            'Zugangslinks gelten ' . self::TOKEN_DAYS . ' Tage ab deinem letzten Besuch.',
+            'Dein Konto besteht weiter. Wähle auf der Login-Seite „Passwort vergessen" und gib die Adresse ein, mit der du dich zum Workshop angemeldet hast — danach kommst du jederzeit normal rein.',
+            'https://' . $host . '/login',
+            'Zur Login-Seite'
         );
     }
 
