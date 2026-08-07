@@ -1,5 +1,14 @@
 /**
- * glulando — Admin Course Disclaimer Toggle v1.1 (07.08.2026)
+ * glulando — Admin Course Disclaimer Toggle v1.2 (07.08.2026)
+ *
+ * v1.2: FIX mobil unsichtbar. Das Banner wurde als Sibling der Button-Leiste
+ *       (#ce-billing) eingehaengt — deren Container ist aber eine Flex-Row
+ *       (justify-between). Das Banner wurde damit selbst zum Flex-Item und
+ *       auf schmalen Screens auf wenige Pixel zusammengedrueckt. Anker jetzt
+ *       #mod-list (voller Content-Breite), + flex-basis:100% als Netz.
+ *       Ausserdem: render() des Editors ersetzt das gesamte innerHTML ->
+ *       Banner verschwand nach jeder Aktion. Ergebnis wird jetzt gecacht und
+ *       ohne erneute API-Calls neu gezeichnet.
  *
  * v1.1: + Auto-Vorschlag. Oeffnet ein Admin den Editor eines Kurses mit
  *       Gesundheitsbezug (Titel/Kategorie/Beschreibung) und der Hinweis ist
@@ -33,7 +42,7 @@
 
     var FLAG = 'data-gl-disc-added';
     var HINT_ID = 'gl-disc-hint';
-    var checked = {};   // courseId -> bereits geprueft (pro Page-Load)
+    var state = {};     // courseId -> true = Banner zeigen, false = nein, 'busy' = laeuft
 
     /* Gesundheitsbezug: Titel + Kategorie + Beschreibung. Bewusst grosszuegig —
        ein Fehlalarm kostet einen Klick, ein verpasster Kurs kostet Abmahnung. */
@@ -141,7 +150,7 @@
                     });
                     if (r) {
                         toastOk($('disc-on').checked ? 'Hinweis aktiviert' : 'Hinweis deaktiviert');
-                        if ($('disc-on').checked) removeHint();
+                        if ($('disc-on').checked) { state[courseId] = false; removeHint(); }
                         m.remove();
                     } else {
                         btn.disabled = false;
@@ -169,9 +178,11 @@
         if (document.getElementById(HINT_ID)) return;
         var box = document.createElement('div');
         box.id = HINT_ID;
+        /* width/flex-basis: falls der Anker doch mal in einer Flex-Row sitzt,
+           bleibt das Banner volle Breite statt zusammengedrueckt (v1.2-Bug). */
         box.style.cssText = 'margin:12px 0;padding:14px;border-radius:12px;' +
             'background:rgba(245,158,11,.08);border:1px solid rgba(245,158,11,.35);' +
-            'font-size:14px;line-height:1.5';
+            'font-size:14px;line-height:1.5;width:100%;flex:1 0 100%;box-sizing:border-box';
         box.innerHTML =
             '<div style="font-weight:700;margin-bottom:6px">\u2695\uFE0F Gesundheits-Hinweis empfohlen</div>' +
             '<div class="text-muted" style="font-size:13px;margin-bottom:12px">' +
@@ -186,9 +197,14 @@
                 '<button class="btn btn-ghost" id="gl-disc-hint-no" style="flex:1;min-width:100px">' +
                     'Sp\u00e4ter</button>' +
             '</div>';
-        host.parentElement.insertBefore(box, host.nextSibling);
+        /* Anker: Modul-Liste = volle Content-Breite. Fallback = Button-Leiste. */
+        var list = document.getElementById('mod-list');
+        if (list && list.parentElement) list.parentElement.insertBefore(box, list);
+        else if (host && host.parentElement) host.parentElement.insertBefore(box, host.nextSibling);
+        else return;
 
         document.getElementById('gl-disc-hint-no').onclick = function () {
+            state[courseId] = false;
             dismiss(courseId);
             removeHint();
         };
@@ -202,6 +218,7 @@
             try {
                 await API.put('/admin/courses/' + courseId + '/disclaimer', { required: 1, text: '' });
                 toastOk('Hinweis aktiviert \u2014 Standardtext wird verwendet');
+                state[courseId] = false;
                 dismiss(courseId);
                 removeHint();
             } catch (e) {
@@ -212,22 +229,26 @@
         };
     }
 
-    /* Fail-silent: der Vorschlag darf den Editor nie blockieren. */
+    /* Fail-silent: der Vorschlag darf den Editor nie blockieren.
+       Ergebnis wird gecacht — der Editor rendert sein innerHTML komplett neu,
+       das Banner muss dann ohne weitere API-Calls zurueckkommen. */
     function maybeSuggest(courseId, host) {
-        if (checked[courseId]) return;
-        checked[courseId] = true;
-        if (dismissed(courseId)) return;
+        if (dismissed(courseId)) { state[courseId] = false; return; }
+        if (state[courseId] === false || state[courseId] === 'busy') return;
+        if (state[courseId] === true) { renderHint(courseId, host); return; }
 
+        state[courseId] = 'busy';
         API.get('/admin/courses/' + courseId + '/disclaimer').then(function (d) {
             if (!d || parseInt(d.required, 10) === 1) return null;
             return API.get('/admin/courses/' + courseId + '/detail');
         }).then(function (r) {
-            if (!r || !r.course) return;
+            if (!r || !r.course) { state[courseId] = false; return; }
             var c = r.course;
             var hay = [c.title, c.category, c.description].join(' ');
-            if (!HEALTH_RE.test(hay)) return;
-            if (document.body.contains(host)) renderHint(courseId, host);
-        }).catch(function () { /* still */ });
+            if (!HEALTH_RE.test(hay)) { state[courseId] = false; return; }
+            state[courseId] = true;
+            renderHint(courseId, host);
+        }).catch(function () { state[courseId] = false; });
     }
 
     /* Kurs-ID aus der Editor-Route /admin/courses/{id}/edit */
@@ -265,7 +286,7 @@
         scan();
         new MutationObserver(function () { scan(); })
             .observe(document.body, { childList: true, subtree: true });
-        console.log('[admin-course-disclaimer-toggle v1.1] active');
+        console.log('[admin-course-disclaimer-toggle v1.2] active');
     }
 
     if (document.readyState === 'loading') {
