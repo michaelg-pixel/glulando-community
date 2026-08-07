@@ -1,6 +1,16 @@
 /**
- * glulando — Magic-Link Auth Patch v1.0
+ * glulando — Magic-Link Auth Patch v1.1
  * 07.08.2026
+ *
+ * v1.1: /login leitet jetzt ebenfalls auf /verify-email. Grund: der
+ *   Abmelden-Button in der Community schickt den Member auf /login — also
+ *   zurueck ins Passwort-Formular, obwohl er nie ein Passwort gesetzt hat.
+ *   Statt jedem einzelnen Logout-Redirect nachzugehen (die stecken verteilt
+ *   in mehreren Dateien), wird die Route selbst umgelenkt.
+ *
+ *   Der Passwort-Login bleibt vollstaendig erreichbar ueber /login?pw=1 —
+ *   dieser Link steht auf der Zugangsseite. Nur so kommen Admins und alle,
+ *   die ein Passwort gesetzt haben, weiterhin an das klassische Formular.
  *
  * Additiv, kein Umbau bestehender Dateien:
  *
@@ -8,8 +18,8 @@
  *     keine Checkboxen). Query-Parameter (ref, utm_*) werden mitgenommen,
  *     damit Affiliate- und Kampagnen-Tracking nicht abreisst.
  *
- *  2. /login     -> zusaetzlicher Button "Ohne Passwort einloggen".
- *     Das Passwort-Formular bleibt UNVERAENDERT bestehen (Admins!).
+ *  2. /login     -> Weiterleitung auf /verify-email, ausser bei ?pw=1.
+ *     Auf /login?pw=1 zusaetzlich der Button "Ohne Passwort einloggen".
  *
  * Rueckbau: Zeile aus scripts.json entfernen. Keine Seiteneffekte.
  */
@@ -34,14 +44,33 @@
     return (location.pathname || '').replace(/\/+$/, '') || '/';
   }
 
-  // ─── 1. /register umleiten ───
+  // ─── 1. /register und /login umleiten ───
+  function wantsPassword() {
+    var q = new URLSearchParams(location.search);
+    return q.get('pw') === '1';
+  }
+
   function maybeRedirect() {
     var p = path();
-    if (p !== '/register' && p !== '/signup') return false;
-    // app.glulando.de/signup ist der ADMIN-Signup (Community-Kauf) — nicht anfassen.
+
+    // app.glulando.de ist die Admin-Oberflaeche (Signup + Login fuer
+    // Community-Kaeufer) — dort bleibt alles unveraendert.
     if (location.hostname === 'app.glulando.de') return false;
-    location.replace(carryParams());
-    return true;
+
+    if (p === '/register' || p === '/signup') {
+      location.replace(carryParams());
+      return true;
+    }
+
+    // v1.1: /login -> Zugangsseite, ausser der Passwort-Weg ist explizit
+    // angefragt (?pw=1). Ohne das landet jeder Abmelde-Vorgang wieder im
+    // Passwort-Formular.
+    if (p === '/login' && !wantsPassword()) {
+      location.replace(carryParams());
+      return true;
+    }
+
+    return false;
   }
 
   if (maybeRedirect()) return;
@@ -51,6 +80,8 @@
 
   function injectLoginOption() {
     if (injected) return;
+    // Nur auf dem bewusst angesteuerten Passwort-Login (/login?pw=1) —
+    // ohne ?pw=1 wurde oben bereits umgeleitet.
     if (path() !== '/login') return;
 
     // Anker: das Passwort-Feld. Ohne Formular kein Sinn.
