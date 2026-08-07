@@ -1,6 +1,12 @@
 /**
- * glulando — Benachrichtigungen: Push + Newsletter v2.0
+ * glulando — Benachrichtigungen: Push + Newsletter v2.1
  * 07.08.2026
+ *
+ * v2.1 07.08.2026: "Spaeter" bedeutet jetzt spaeter statt nie. Der Button
+ *   schickte bisher ein "Nein" zum Newsletter und setzte das Sheet dauerhaft
+ *   still — wer nur wegtippen wollte, wurde nie wieder gefragt. Jetzt geht
+ *   ein { postpone: true } raus; nach 7 Tagen erscheint das Sheet erneut,
+ *   bis der Member sich tatsaechlich entschieden hat.
  *
  * v2.0: Aus der reinen Newsletter-Karte wird ein Bottom-Sheet mit BEIDEN
  *   Opt-ins. Zwei Gruende:
@@ -100,9 +106,18 @@
   }
 
   function setNewsletter(accepted) {
+    return sendConsent({ accepted: accepted });
+  }
+
+  // v2.1: Vertagen statt ablehnen — keine Entscheidung, nur "nicht jetzt".
+  function postpone() {
+    return sendConsent({ postpone: true });
+  }
+
+  function sendConsent(payload) {
     return fetch('/api/v1/consent/marketing', {
       method: 'POST', headers: headers(), credentials: 'include',
-      body: JSON.stringify({ accepted: accepted })
+      body: JSON.stringify(payload)
     }).catch(function () { /* fail-silent */ });
   }
 
@@ -188,9 +203,10 @@
     });
 
     document.getElementById('gl-nt-no').addEventListener('click', function () {
-      // "Spaeter" heisst: nicht erneut fragen, aber beides bleibt ueber den
-      // Eintrag im Profil jederzeit erreichbar.
-      setNewsletter(false);
+      // v2.1: Kein "Nein" — nur vertagen. Nach 7 Tagen fragt das Sheet
+      // erneut, bis eine echte Entscheidung vorliegt. Ueber /profile ist
+      // es jederzeit auch vorher erreichbar.
+      postpone();
       close(el);
     });
   }
