@@ -1,40 +1,35 @@
 /**
- * member-onboarding-tour.js v2.3 (07.08.2026)
+ * member-onboarding-tour.js v2.4 (07.08.2026)
  *
- * v2.3: (a) FEED-STEP ZEIGTE DIE FALSCHE SPALTE. Gespotlightet wurde
- *   #wa-items — das ist im WA-Layout die LINKE Liste (Community-/Chat-Auswahl,
- *   member-dashboard-wa.js). Der eigentliche Feed liegt in der Mitte in
- *   #wa-ct. Selektor korrigiert, #wa-items dient nur noch als Render-Signal.
- *   (b) TOUR KAM TROTZDEM WIEDER. localStorage allein reicht nicht (anderer
- *   Browser, geleerter Speicher, andere Subdomain als beim ersten Mal). Der
- *   Server hat dafuer laengst einen Marker: member_tour_status ueber
- *   GET /engagement/tour-status bzw. POST /engagement/tour-complete. Der wird
- *   jetzt VOR dem Start abgefragt und beim Start sofort gesetzt — damit gilt
- *   die Tour geraeteuebergreifend als gezeigt, auch bei Abbruch.
+ * v2.4: FIX — beim Feed-Step verschwand die Sprechblase komplett.
+ *   Ursache: die Blase wird relativ zum Ziel gesetzt. Passt sie nicht mehr
+ *   darunter, landete sie im else-Zweig ueber dem Ziel:
+ *       bottom = innerHeight - r.top + 18
+ *   #wa-ct (die mittlere Spalte) beginnt aber fast ganz oben und ist fast so
+ *   hoch wie der Bildschirm -> r.top ~ 0 -> bottom ~ innerHeight -> die Blase
+ *   stand vollstaendig OBERHALB des sichtbaren Bereichs. Bei kleinen Zielen
+ *   (Chip, Composer) fiel das nie auf.
+ *   Jetzt: placeBubble() prueft beide Richtungen auf echten Platz und faellt
+ *   sonst auf eine feste Position unten zurueck (der Spotlight ist ohnehin auf
+ *   50% Bildschirmhoehe gedeckelt, unten ist also abgedunkelter Raum frei).
+ *   Zusaetzlich clampBubble() NACH dem Rendern: die Hoehe der Blase steht erst
+ *   mit dem Inhalt fest (z.B. die Punkte-Liste ist deutlich hoeher) — ragt sie
+ *   aus dem Viewport, wird sie zurueckgeholt. Damit kann kein Step mehr
+ *   unsichtbar werden.
  *
- * v2.2: TOUR LAEUFT NUR NOCH EINMAL. Bisher hebelte ?tour=1 (Magic-Link aus
- *   der Mail / Community-Button im Webinarraum) den localStorage-Marker aus —
- *   jeder erneute Klick startete die Tour wieder von vorn.
- *   (a) lsDone() bricht jetzt IMMER ab, auch bei ?tour=1.
- *   (b) Der Marker wird bereits beim START gesetzt (nicht erst am Ende):
- *       ein Abbruch mitten drin fuehrt sonst beim naechsten Mail-Klick zum
- *       Neustart. "Einmal gezeigt" reicht.
- *   (c) ?tour=1 bedeutet nur noch: Rollen-Gate lockern + starten, wenn der
- *       Checklist-Call fehlschlaegt. Offene Schritte bleiben ohnehin in der
- *       "Erste Schritte"-Karte ueber der Community-Liste sichtbar
- *       (member-onboarding-checklist.js) und starten die Tour dort per Klick
- *       jederzeit erneut (Event gl:start-onbtour, bewusst ohne lsDone-Check).
- *
- * v2.1: DREI FIXES — die Tour lief je nach Einstieg (Mail-Link vs.
- *   "Community"-Button im Webinarraum) unterschiedlich lang bzw. ohne Inhalt.
- *   (1) START-GUARD: zusaetzlich auf ein sichtbares Ziel warten (targetReady).
- *   (2) RETRY STATT SOFORT-FALLBACK ueber `retries`; findReferralWidget()
- *       scrollt die Karte in den Viewport.
- *   (3) PUNKTE-UEBERSICHT als eigener Step (earn_rules), Steps koennen eine
- *       html()-Funktion tragen, die erst beim Anzeigen ausgewertet wird.
- *
- * v2.0: TOUR NEU GESCHNITTEN — von "Feature-Rundgang" zu "was tue ich jetzt".
- * v1.7: + ERZWUNGENER START via ?tour=1 (einmal beim Laden gelesen).
+ * v2.3: (a) Feed-Step zeigte die falsche Spalte (#wa-items = linke Liste),
+ *   korrigiert auf #wa-ct. (b) Serverseitiger Marker member_tour_status ueber
+ *   GET /engagement/tour-status + POST /engagement/tour-complete, damit die
+ *   Tour geraeteuebergreifend nur einmal laeuft.
+ * v2.2: TOUR LAEUFT NUR NOCH EINMAL — ?tour=1 haengt den localStorage-Marker
+ *   nicht mehr aus, Marker wird bereits beim START gesetzt. Offene Schritte
+ *   bleiben in der "Erste Schritte"-Karte links sichtbar
+ *   (member-onboarding-checklist.js), die die Tour per Klick erneut startet.
+ * v2.1: Start-Guard (targetReady), Retry statt Sofort-Fallback (`retries`),
+ *   Werbelink-Karte wird in den Viewport gescrollt, Punkte-Uebersicht-Step
+ *   mit html()-Funktion (earn_rules).
+ * v2.0: Tour neu geschnitten — von "Feature-Rundgang" zu "was tue ich jetzt".
+ * v1.7: + erzwungener Start via ?tour=1 (einmal beim Laden gelesen).
  * v1.6: noSkip + altText statt kommentarlosem Verschlucken.
  * v1.5–v1.1: Werbelink-, Kurse-, Tagebuch-, Space-Steps; Admin-Guard.
  *
@@ -266,7 +261,8 @@ function injectCSS(){
         'box-shadow:0 0 0 9999px rgba(15,23,42,.62);transition:all .3s ease;pointer-events:none}',
         '.gl-obt-bubble{position:fixed;background:#fff;border-radius:14px;padding:16px;',
         'box-shadow:0 8px 30px rgba(0,0,0,.3);max-width:320px;z-index:100001;',
-        'left:12px;right:12px;margin:0 auto;transition:top .3s ease,bottom .3s ease}',
+        'left:12px;right:12px;margin:0 auto;max-height:calc(100vh - 32px);overflow-y:auto;',
+        'transition:top .3s ease,bottom .3s ease}',
         '.gl-obt-txt{font-size:14.5px;line-height:1.5;color:#111b21}',
         '.gl-obt-txt b{color:#00a884}',
         '.gl-obt-earn{list-style:none;margin:10px 0 0;padding:0;font-size:13px;line-height:1.35}',
@@ -290,6 +286,39 @@ function injectCSS(){
         '@media(min-width:769px){.gl-obt-bubble{left:auto;right:auto;width:320px}}'
     ].join('');
     document.head.appendChild(s);
+}
+
+/**
+ * v2.4: Blase relativ zum Ziel setzen — mit echtem Platz-Check in BEIDE
+ * Richtungen. Fuellt das Ziel den Bildschirm (z.B. die mittlere Spalte),
+ * gibt es weder unter noch ueber ihm Platz; dann steht die Blase fest unten.
+ * Der Spotlight ist auf 50% Bildschirmhoehe gedeckelt, unten bleibt also
+ * abgedunkelter Raum frei.
+ */
+function placeBubble(bub, r, pad){
+    var H = window.innerHeight, need = 200;
+    bub.style.transform = '';
+    var below = r.bottom + pad + 12;
+    if(H - below >= need){ bub.style.top = below + 'px'; bub.style.bottom = 'auto'; return; }
+    if(r.top - pad - 12 >= need){ bub.style.top = 'auto'; bub.style.bottom = (H - r.top + pad + 12) + 'px'; return; }
+    bub.style.top = 'auto'; bub.style.bottom = '20px';
+}
+
+/**
+ * v2.4: Sicherheitsnetz NACH dem Rendern. Die Hoehe der Blase steht erst mit
+ * dem Inhalt fest (die Punkte-Liste ist z.B. deutlich hoeher als ein
+ * Zweizeiler). Ragt sie aus dem Viewport, wird sie zurueckgeholt — kein Step
+ * darf unsichtbar sein.
+ */
+function clampBubble(bub){
+    var H = window.innerHeight;
+    var br = bub.getBoundingClientRect();
+    if(br.top >= 8 && br.bottom <= H - 8) return;
+    bub.style.transform = '';
+    bub.style.top = 'auto';
+    bub.style.bottom = '20px';
+    br = bub.getBoundingClientRect();
+    if(br.top < 8){ bub.style.bottom = 'auto'; bub.style.top = '8px'; }
 }
 
 /** v2.0: Abschluss fuehrt in den Composer statt ins Leere. */
@@ -394,14 +423,7 @@ function startTour(){
             spot.style.left=(r.left-pad)+'px';
             spot.style.width=(r.width+pad*2)+'px';
             spot.style.height=Math.min(r.height+pad*2, window.innerHeight*0.5)+'px';
-            bub.style.transform='';
-            var below=r.bottom+pad+12;
-            if(below+180<window.innerHeight){
-                bub.style.top=below+'px'; bub.style.bottom='auto';
-            } else {
-                bub.style.top='auto';
-                bub.style.bottom=(window.innerHeight-r.top+pad+12)+'px';
-            }
+            placeBubble(bub, r, pad); // v2.4
         } else {
             spot.style.display='none';
             bub.style.top='50%'; bub.style.bottom='auto';
@@ -419,6 +441,8 @@ function startTour(){
             (isLast?'':'<button class="gl-obt-skip" data-obt-skip>\u00DCberspringen</button>')+
             '<button class="gl-obt-next" data-obt-next>'+(isLast?'Los geht\u0027s! \uD83D\uDE80':'Weiter \u2192')+'</button>'+
             '</div></div>';
+
+        clampBubble(bub); // v2.4: erst jetzt steht die Hoehe fest
 
         bub.querySelector('[data-obt-next]').addEventListener('click',function(){
             if(isLast){ endTour(true); } else { bub.style.transform=''; idx++; show(); }
@@ -481,5 +505,5 @@ var bootInt=setInterval(async function(){
     startWhenWelcomeClosed();
 },900);
 
-window.__glObtourLoaded='2.3';
+window.__glObtourLoaded='2.4';
 })();
