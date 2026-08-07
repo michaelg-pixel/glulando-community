@@ -1,7 +1,16 @@
 <?php
 /**
- * glulando — Standalone Zugangs-Seite v2.1
+ * glulando — Standalone Zugangs-Seite v2.2
  * Keine SPA, kein 500-Script-Overhead. Laedt in Millisekunden.
+ *
+ * v2.2 07.08.2026: FIX "Sicherheitspruefung fehlgeschlagen". TURNSTILE_SECRET_KEY
+ *   ist in der .env gesetzt, also verlangt MagicLinkController einen gueltigen
+ *   Turnstile-Token — diese Seite hat aber nie ein Widget gerendert, es kam
+ *   folglich NIE ein Token an -> jeder Absendeversuch endete in 403.
+ *   Jetzt wird das Widget explizit gerendert (render=explicit + onload), der
+ *   Token beim Absenden mitgeschickt und nach jedem Fehlversuch zurueckgesetzt
+ *   (Turnstile-Tokens sind einmalig). Ohne konfigurierten Site-Key bleibt die
+ *   Seite unveraendert — dann prueft auch das Backend nicht.
  *
  * v2.1 07.08.2026: + Einladungs-Hinweis. Kommt der Besucher ueber den
  *   Empfehlungslink eines Mitglieds (?ref_code=…), steht das jetzt sichtbar
@@ -45,6 +54,15 @@ try {
     }
 } catch (\Throwable $e) {}
 
+// v2.2: Turnstile nur einbinden, wenn wirklich konfiguriert. isEnabled()
+// haengt am SECRET (Backend prueft dann), siteKey() am oeffentlichen Key.
+$turnstileKey = '';
+try {
+    if (\Glulando\Services\TurnstileVerifier::isEnabled()) {
+        $turnstileKey = \Glulando\Services\TurnstileVerifier::siteKey();
+    }
+} catch (\Throwable $e) {}
+
 header('Content-Type: text/html; charset=UTF-8');
 header('Cache-Control: no-store, no-cache, must-revalidate');
 ?><!DOCTYPE html>
@@ -55,6 +73,15 @@ header('Cache-Control: no-store, no-cache, must-revalidate');
 <meta name="robots" content="noindex, nofollow">
 <title>Zugang — <?= htmlspecialchars($brandName) ?></title>
 <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+<?php if ($turnstileKey): ?>
+<script>
+/* Stub MUSS vor dem async geladenen Cloudflare-Script stehen: sonst kann der
+   onload-Callback feuern, bevor das Hauptscript im Body glTsInit definiert
+   hat — das Widget wuerde dann nie gerendert. */
+window.glTsInit = function(){ window.__glTsReady = 1; if (window.__glTsMount) window.__glTsMount(); };
+</script>
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&amp;onload=glTsInit" async defer></script>
+<?php endif; ?>
 <style>
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
 body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:linear-gradient(135deg,#0f172a 0%,#1e293b 100%);min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px;color:#1e293b}
@@ -83,6 +110,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 .btn:disabled{opacity:.55;cursor:not-allowed}
 .link{display:inline-block;margin-top:16px;color:<?= $brandColor ?>;font-size:13px;text-decoration:none;cursor:pointer;background:none;border:none;font-family:inherit}
 .ftr{text-align:center;padding:16px 24px;font-size:12px;color:#94a3b8;border-top:1px solid #f1f5f9}
+.ts{margin-top:14px;display:flex;justify-content:center;min-height:0}
 .hp{position:absolute;left:-9999px;width:1px;height:1px;opacity:0}
 </style>
 </head>
@@ -106,6 +134,9 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 <script>
 (function(){
   var BRAND = <?= json_encode($brandName, JSON_UNESCAPED_UNICODE) ?>;
+  var TS_KEY = <?= json_encode($turnstileKey) ?>;
+  var tsToken = '';
+  var tsWidget = null;
   var p = new URLSearchParams(location.search);
   var token = p.get('token') || '';
   var email = p.get('email') || '';
@@ -118,6 +149,37 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
   // statt strippen — sonst wird aus "ungueltig" ein "ungltig".
   // textarea.innerHTML fuehrt nichts aus; Ausgabe geht danach durch esc().
   function dec(s){ var d=document.createElement('textarea'); d.innerHTML = s||''; return d.value; }
+
+  // ─── Turnstile (nur wenn konfiguriert) ───
+  // Explizites Rendern, weil das Formular per JS nachgebaut wird und das
+  // Auto-Rendering von Cloudflare dann nichts mehr findet.
+  function mountTurnstile(){
+    if (!TS_KEY) return;
+    var el = document.getElementById('ts');
+    if (!el || !window.turnstile || el.getAttribute('data-mounted')) return;
+    el.setAttribute('data-mounted', '1');
+    try {
+      tsWidget = window.turnstile.render(el, {
+        sitekey: TS_KEY,
+        callback: function(t){ tsToken = t || ''; },
+        'expired-callback': function(){ tsToken = ''; },
+        'error-callback': function(){ tsToken = ''; }
+      });
+    } catch (e) { /* Widget optional — Backend entscheidet */ }
+  }
+
+  function resetTurnstile(){
+    tsToken = '';
+    if (tsWidget !== null && window.turnstile) {
+      try { window.turnstile.reset(tsWidget); } catch (e) {}
+    }
+  }
+
+  // Der Stub im <head> hat glTsInit bereits definiert. Hier nur die
+  // Mount-Funktion nachreichen — und sofort mounten, falls Cloudflare
+  // schon fertig geladen war.
+  window.__glTsMount = mountTurnstile;
+  if (window.__glTsReady) mountTurnstile();
 
   function setHdr(icon, title){
     hdr.innerHTML = '<div class="hdr-ico">'+icon+'</div><h1>'+esc(title)+'</h1>';
@@ -200,12 +262,15 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
       '<input class="field" type="email" id="em" inputmode="email" autocomplete="email" ' +
         'autocapitalize="off" spellcheck="false" placeholder="deine@email.de" value="' + esc(email) + '">' +
       '<input class="hp" type="text" id="hp" tabindex="-1" autocomplete="off" aria-hidden="true">' +
+      (TS_KEY ? '<div class="ts" id="ts"></div>' : '') +
       '<button class="btn" id="go">Zugang schicken</button>' +
       '<p class="hint">In dieser Community sind KI-Experten aktiv; KI-Beitr&auml;ge sind mit &#129302; gekennzeichnet. ' +
       'Mit dem Fortfahren akzeptierst du <a href="/legal/agb" target="_blank">AGB</a> und ' +
       '<a href="/legal/datenschutz" target="_blank">Datenschutz</a>.</p>' +
       '<button class="link" id="hascode">Ich habe schon einen Code</button>';
     body.innerHTML = html;
+
+    mountTurnstile();
 
     var inp = document.getElementById('em');
     var btn = document.getElementById('go');
@@ -220,10 +285,25 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
         inp.focus();
         return;
       }
+      // Turnstile laeuft noch (Managed Mode braucht meist unter 1 Sekunde).
+      // Ohne Token wuerde das Backend mit 403 antworten.
+      if (TS_KEY && !tsToken) {
+        btn.disabled = true;
+        btn.textContent = 'Sicherheitspr\u00FCfung l\u00E4uft\u2026';
+        var tries = 0;
+        var wait = setInterval(function(){
+          tries++;
+          if (tsToken) { clearInterval(wait); btn.disabled = false; btn.textContent = 'Zugang schicken'; btn.click(); }
+          else if (tries > 20) { clearInterval(wait); btn.disabled = false; btn.textContent = 'Erneut versuchen'; }
+        }, 400);
+        return;
+      }
+
       btn.disabled = true;
       btn.textContent = 'Wird gesendet\u2026';
 
       var payload = {email: v, _hp: document.getElementById('hp').value};
+      if (tsToken) payload.turnstile_token = tsToken;
       ['utm_source','utm_medium','utm_campaign','ref_code'].forEach(function(k){
         var val = p.get(k) || (k === 'ref_code' ? p.get('ref') : null);
         if (val) payload[k] = val;
@@ -237,6 +317,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
           showPaid(d.message, d.errors.buy_url);
           return;
         }
+        resetTurnstile();
         btn.disabled = false;
         btn.textContent = 'Zugang schicken';
         var box = document.createElement('div');
@@ -245,6 +326,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
         body.insertBefore(box, body.firstChild);
       })
       .catch(function(){
+        resetTurnstile();
         btn.disabled = false;
         btn.textContent = 'Erneut versuchen';
       });
