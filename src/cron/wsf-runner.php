@@ -1,18 +1,29 @@
 <?php
 /**
- * glulando.de — Workshop-Funnel Runner
+ * glulando.de — Workshop-Funnel + Segment-Versand Runner v1.1
  *
- * Minutely-Cron: verarbeitet faellige Schritte der persoenlichen
- * Workshop-Funnel-Zeitachsen (wsf_run_steps).
+ * Minutely-Cron. Zwei Aufgaben, bewusst in EINEM Runner:
  *
- * MINUTELY und nicht stuendlich, weil die Sequenz Schritte mit
- * Minuten-Aufloesung enthaelt (z.B. T-10 Min "Startet gleich", T+50 Min
+ *  1) runWorkshopFunnel()  — faellige Schritte der persoenlichen
+ *     Workshop-Funnel-Zeitachsen (wsf_run_steps).
+ *  2) Segment-Versand      — Bloecke offener Auftraege aus
+ *     segment_broadcasts (Push/Mail an Tag-Segmente).
+ *
+ * WARUM ZUSAMMEN: Beides ist ausgehende Automatisierung im Minutentakt und
+ * teilt dieselben Schutzmechanismen (Sperrliste, Abmeldung, Push-
+ * Einstellungen). Ein zweiter Eintrag im zentralen Cron-Loader (run.php)
+ * haette einen weiteren Eingriff in die kritischste Datei des Projekts
+ * bedeutet — dafuer ist der Nutzen zu gering. Die Trennung liegt in den
+ * Services, nicht in der Cron-Verdrahtung.
+ *
+ * MINUTELY und nicht stuendlich, weil die Funnel-Sequenz Schritte mit
+ * Minuten-Aufloesung enthaelt (T-10 Min "Startet gleich", T+50 Min
  * CTA-Einblendung). Bei stuendlichem Lauf waere die Erinnerung wertlos.
  *
- * File-Lock analog publishScheduledPosts (run.php v6.4): verhindert, dass sich
- * zwei Laeufe ueberholen. Zweite Absicherung liegt im Service selbst
- * (atomarer Claim je Schritt) — Defense-in-Depth, weil ein Lock bei
- * abweichendem tmp-Mount versagen kann.
+ * File-Lock analog publishScheduledPosts (run.php v6.4): verhindert, dass
+ * sich zwei Laeufe ueberholen. Zweite Absicherung liegt in den Services
+ * selbst (atomarer Claim je Schritt, Cursor je Auftrag) — Defense-in-Depth,
+ * weil ein Lock bei abweichendem tmp-Mount versagen kann.
  */
 function runWorkshopFunnel(): void
 {
@@ -23,18 +34,32 @@ function runWorkshopFunnel(): void
         return; // anderer Worker laeuft bereits
     }
     try {
-        $svc = new \Glulando\Services\WsfRunnerService();
-        $s = $svc->processDue();
-        if (($s['due'] ?? 0) > 0) {
-            $parts = [];
-            if ($s['sent'])    $parts[] = "{$s['sent']} gesendet";
-            if ($s['skipped']) $parts[] = "{$s['skipped']} uebersprungen";
-            if ($s['stale'])   $parts[] = "{$s['stale']} ueberfaellig";
-            if ($s['failed'])  $parts[] = "{$s['failed']} fehlgeschlagen";
-            echo "  WorkshopFunnel: " . ($parts ? implode(', ', $parts) : "{$s['due']} faellig") . "\n";
+        // ── 1) Workshop-Funnel ─────────────────────────────────
+        try {
+            $s = (new \Glulando\Services\WsfRunnerService())->processDue();
+            if (($s['due'] ?? 0) > 0 || ($s['purchased'] ?? 0) > 0 || ($s['inactive'] ?? 0) > 0) {
+                $parts = [];
+                if (!empty($s['sent']))      $parts[] = "{$s['sent']} gesendet";
+                if (!empty($s['skipped']))   $parts[] = "{$s['skipped']} uebersprungen";
+                if (!empty($s['stale']))     $parts[] = "{$s['stale']} ueberfaellig";
+                if (!empty($s['failed']))    $parts[] = "{$s['failed']} fehlgeschlagen";
+                if (!empty($s['purchased'])) $parts[] = "{$s['purchased']} Kauf-Stopp";
+                if (!empty($s['inactive']))  $parts[] = "{$s['inactive']} inaktiv";
+                echo "  WorkshopFunnel: " . ($parts ? implode(', ', $parts) : "{$s['due']} faellig") . "\n";
+            }
+        } catch (\Throwable $e) {
+            echo "  WorkshopFunnel Error: " . $e->getMessage() . "\n";
         }
-    } catch (\Throwable $e) {
-        echo "  WorkshopFunnel Error: " . $e->getMessage() . "\n";
+
+        // ── 2) Segment-Versand ─────────────────────────────────
+        try {
+            $b = (new \Glulando\Services\SegmentBroadcastService())->processDue();
+            if (($b['jobs'] ?? 0) > 0) {
+                echo "  SegmentVersand: {$b['jobs']} Auftraege, {$b['sent']} gesendet, {$b['skipped']} uebersprungen\n";
+            }
+        } catch (\Throwable $e) {
+            echo "  SegmentVersand Error: " . $e->getMessage() . "\n";
+        }
     } finally {
         flock($fp, LOCK_UN);
         fclose($fp);
