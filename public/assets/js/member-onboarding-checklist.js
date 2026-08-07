@@ -1,9 +1,18 @@
 /**
- * member-onboarding-checklist.js v1.3 (21.07.2026)
+ * member-onboarding-checklist.js v1.4 (07.08.2026)
  *
+ * v1.4: FIX — die Karte verschwand nach kurzer Zeit dauerhaft, obwohl noch
+ *       Schritte offen waren. Ursache: ein EINZIGER fehlgeschlagener Request
+ *       (Token-Refresh waehrend des SPA-Boots, kurzer Netzaussetzer, 401 beim
+ *       Community-Wechsel) setzte im catch-Zweig `allDone = true`. Diese
+ *       Variable wird in tick() VOR dem Fetch geprueft — die Karte kam danach
+ *       bis zum Reload nie zurueck.
+ *       Jetzt: Fehler lassen den bisherigen Stand unangetastet (allDone bleibt
+ *       wie es war, cache wird nicht ueberschrieben) und der naechste Tick
+ *       versucht es erneut. `allDone` wird ausserdem nur noch aus einer
+ *       ECHTEN Antwort gesetzt.
  * v1.3: KI-Coach-Task entfernt. Ersetzt durch Tagebuch-Task (link='/diary',
  *       vom Backend geliefert) -> laeuft ueber den normalen Router-Zweig.
- *       Toten openCoach()-Code + coach-Sonderfall entfernt.
  * v1.2: KI-Coach-Task (link==='coach') oeffnete den Coach-Chat via
  *       WaContent.openCoach() (entfaellt mit v1.3).
  * v1.1: Render-Hash — Card wird nur neu gerendert wenn sich der Task-Status
@@ -11,12 +20,13 @@
  *
  * "Erste Schritte"-Card fuer neue Member auf /dashboard (WA-Layout).
  * Wird in .wa-list zwischen Spaces-Strip (#wa-spaces-strip) und #wa-items
- * eingehaengt. Zeigt 5 Tasks mit Punkten (Backend leitet Status aus
- * Aktivitaeten ab). Verschwindet automatisch wenn alle Tasks done
- * oder per X dismissed (localStorage gl_obcl_dismissed).
+ * eingehaengt — also links ueber der Community-Auswahl. Zeigt 5 Tasks mit
+ * Punkten (Backend leitet Status aus Aktivitaeten ab). Verschwindet nur wenn
+ * alle Tasks done sind oder per X dismissed (localStorage gl_obcl_dismissed).
  *
  * Task 'onboarding_tour' startet die Spotlight-Tour via Event
- * 'gl:start-onbtour' (member-onboarding-tour.js).
+ * 'gl:start-onbtour' (member-onboarding-tour.js). Das ist bewusst der einzige
+ * Weg, die Tour ein zweites Mal zu sehen.
  * Alle anderen Tasks navigieren via Router auf ihren link.
  *
  * Backend: GET /api/v1/gamification/onboarding-checklist
@@ -69,15 +79,21 @@ function injectCSS(){
     document.head.appendChild(s);
 }
 
+/**
+ * v1.4: Liefert bei einem Fehler den ZULETZT bekannten Stand zurueck statt
+ * "alles erledigt" zu behaupten. Ein Aussetzer darf die Karte nicht killen.
+ */
 async function fetchStatus(force){
     var now=Date.now();
     if(!force && cache && now-lastFetch<COOL) return cache;
     lastFetch=now;
     try{
         var r=await API.get('/gamification/onboarding-checklist');
-        cache=(r && r.tasks)?r:{tasks:[],all_done:true};
-        allDone=!!cache.all_done;
-    }catch(e){ cache={tasks:[],all_done:true}; allDone=true; }
+        if(r && r.tasks){
+            cache=r;
+            allDone=!!r.all_done;
+        }
+    }catch(e){ /* v1.4: Stand unveraendert lassen, naechster Tick versucht es erneut */ }
     return cache;
 }
 
@@ -101,7 +117,7 @@ function render(data){
     var items=document.getElementById('wa-items');
     if(!list || !items){ removeCard(); return; }
 
-    var tasks=data.tasks||[];
+    var tasks=(data && data.tasks) || [];
     if(!tasks.length || data.all_done){ removeCard(); return; }
 
     // v1.1: nur rendern wenn Status sich geaendert hat ODER Card fehlt
@@ -152,7 +168,8 @@ function render(data){
 async function tick(force){
     if(!isMember() || !onDash() || dismissed() || allDone){ removeCard(); return; }
     var data=await fetchStatus(force);
-    if(!onDash()){ removeCard(); return; } // Pfad kann sich waehrend fetch aendern
+    if(!data) return;                                  // v1.4: noch kein Stand -> spaeter erneut
+    if(!onDash()){ removeCard(); return; }             // Pfad kann sich waehrend fetch aendern
     render(data);
 }
 
@@ -174,5 +191,5 @@ window.addEventListener('gulu:points-changed',function(){
     setTimeout(function(){ tick(true); },500);
 });
 
-window.__glObclLoaded='1.3';
+window.__glObclLoaded='1.4';
 })();
