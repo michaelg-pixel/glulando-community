@@ -1,7 +1,16 @@
 <?php
 /**
- * glulando — Standalone Zugangs-Seite v2.3
+ * glulando — Standalone Zugangs-Seite v2.4
  * Keine SPA, kein 500-Script-Overhead. Laedt in Millisekunden.
+ *
+ * v2.4 08.08.2026: + Rechts-Footer (Impressum / Datenschutz / AGB) ueber
+ *   LegalLinksHelper. Diese Seite ist die Login-Seite JEDER Community —
+ *   Diensteanbieter ist also der jeweilige Admin, nicht die Plattform.
+ *   Die Links kommen aus webapps.footer_links; fehlen sie, greift der
+ *   Glulando-Fallback, damit nie eine Seite ohne Impressum ausgeliefert
+ *   wird (§ 5 DDG: staendig verfuegbar). Kein Cookie-Banner noetig —
+ *   hier laufen nur technisch notwendige Cookies (Cloudflare Bot-Schutz,
+ *   Session), die nach § 25 Abs. 2 TDDDG einwilligungsfrei sind.
  *
  * v2.3 07.08.2026: + Link "Mit Passwort anmelden" (-> /login?pw=1).
  *   Seit auth-magic-link-patch.js v1.1 leitet /login auf diese Seite um,
@@ -47,9 +56,9 @@
 $brandColor = '#6366f1';
 $brandName = 'Community';
 $logoUrl = '';
+$wid = (int)($GLOBALS['webapp_id'] ?? 0);
 try {
     $db = \Glulando\Core\Database::getInstance();
-    $wid = $GLOBALS['webapp_id'] ?? 0;
     if ($wid) {
         $b = $db->queryOne("SELECT name, logo_url, primary_color FROM webapps WHERE id = ?", [$wid]);
         if ($b) {
@@ -58,6 +67,12 @@ try {
             $brandColor = $b->primary_color ?: $brandColor;
         }
     }
+} catch (\Throwable $e) {}
+
+// v2.4: Pflichtlinks des jeweiligen Community-Betreibers.
+$legalHtml = '';
+try {
+    $legalHtml = \Glulando\Helpers\LegalLinksHelper::html($wid);
 } catch (\Throwable $e) {}
 
 // v2.2: Turnstile nur einbinden, wenn wirklich konfiguriert. isEnabled()
@@ -115,7 +130,10 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 .btn:active{transform:scale(.98)}
 .btn:disabled{opacity:.55;cursor:not-allowed}
 .link{display:inline-block;margin-top:16px;color:<?= $brandColor ?>;font-size:13px;text-decoration:none;cursor:pointer;background:none;border:none;font-family:inherit}
-.ftr{text-align:center;padding:16px 24px;font-size:12px;color:#94a3b8;border-top:1px solid #f1f5f9}
+.ftr{text-align:center;padding:16px 24px 18px;font-size:12px;color:#94a3b8;border-top:1px solid #f1f5f9;line-height:1.5}
+.ftr-legal{display:block;margin-top:8px}
+.ftr-legal a{display:inline-block;color:#94a3b8;text-decoration:none;padding:4px 2px}
+.ftr-legal a:hover{color:#64748b;text-decoration:underline}
 .ts{margin-top:14px;display:flex;justify-content:center;min-height:0}
 .hp{position:absolute;left:-9999px;width:1px;height:1px;opacity:0}
 </style>
@@ -134,7 +152,10 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
     <div class="spinner"></div>
     <p>Einen Moment&hellip;</p>
   </div>
-  <div class="ftr">&#128274; <?= htmlspecialchars($brandName) ?></div>
+  <div class="ftr">
+    &#128274; <?= htmlspecialchars($brandName) ?>
+    <?php if ($legalHtml): ?><span class="ftr-legal"><?= $legalHtml ?></span><?php endif; ?>
+  </div>
 </div>
 
 <script>
