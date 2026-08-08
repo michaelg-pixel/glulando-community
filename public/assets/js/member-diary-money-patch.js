@@ -1,24 +1,26 @@
 /**
- * member-diary-money-patch.js v1.0 (08.08.2026)
- * Additiver Patch: macht aus dem Erfolgs-Tagebuch ein Momentum-Tagebuch
- * fuer die Nische "online Geld verdienen". Aendert member-diary.js NICHT.
+ * member-diary-money-patch.js v1.1 (08.08.2026)
+ * Additiver Patch: macht aus dem Erfolgs-Tagebuch ein Momentum-Tagebuch fuer
+ * die Nische "online Geld verdienen". Aendert member-diary.js NICHT.
+ * Aktiv nur, wenn GET /diary/status mode = "money" liefert (Widget-Config des
+ * diary_checkin-Widgets, Backend v2.1).
  *
- * Aktiv nur, wenn GET /diary/status mode = "money" liefert (Widget-Config
- * community_widgets.config des diary_checkin-Widgets, Backend v2.1).
- * In allen anderen Communities passiert nichts.
+ * v1.1: KEIN AUFBLITZEN MEHR. v1.0 raeumte erst auf, nachdem /diary/status
+ *       geantwortet hatte - bis dahin waren Ernaehrungs-Journal, Hunger-/
+ *       Schlaf-Slider und das Groessen-Feld kurz sichtbar. Jetzt werden die
+ *       Ausblend-Regeln schon beim Laden des Scripts synchron in den <head>
+ *       geschrieben, also bevor member-diary.js rendert. Der erkannte Mode
+ *       wird in localStorage gecacht; ergibt der Status "weight", wird die
+ *       Vorab-Ausblendung sofort wieder entfernt. Polling anfangs schneller.
  *
- * Was der Patch macht:
- *  1) Check-in: Hunger-/Schlaf-Slider ausblenden, Fokus-Minuten-Feld und
- *     Aktions-Chips ergaenzen, Labels/Platzhalter aus der Config setzen.
- *  2) API.post-Wrapper: haengt focus_min + actions an /diary/checkin an,
- *     ohne die Speicherfunktion von member-diary.js anzufassen.
- *  3) Ziel-Formular: Gewichts- auf Umsatz-Labels umstellen.
- *  4) Verlauf: Einheit kg -> EUR in Meta-Zeilen und Chart-Skala.
- * Fail-silent: jeder Schritt in try/catch, Kernfunktion bricht nie.
+ * Umbau: Hunger/Schlaf raus, Fokus-Minuten + Aktions-Chips rein, Ziel- und
+ * Verlauf-Labels auf Umsatz, focus_min/actions per API.post-Wrapper an den
+ * Check-in, abnehm-spezifische Fremd-Patches raus. Alles fail-silent.
  */
 (function () {
   'use strict';
 
+  var CACHE_KEY = 'gl_diary_mode';
   var CFG = null;          // Labels aus /diary/status
   var ACTIVE = false;      // Money-Mode erkannt
   var CHIPS = ['Content erstellt', 'Mail versendet', 'Angebot gemacht', 'Netzwerk / DM',
@@ -30,6 +32,41 @@
     return d.innerHTML;
   }
   function lbl(k, fb) { return (CFG && CFG[k]) ? CFG[k] : fb; }
+
+  function cachedMode() {
+    try { return localStorage.getItem(CACHE_KEY); } catch (e) { return null; }
+  }
+  function setCachedMode(m) {
+    try {
+      if (m) localStorage.setItem(CACHE_KEY, m);
+      else localStorage.removeItem(CACHE_KEY);
+    } catch (e) {}
+  }
+
+  /**
+   * Synchrone Vorab-Ausblendung. Wird sofort beim Laden geschrieben, damit
+   * abnehm-spezifische Bloecke gar nicht erst sichtbar werden. :has() deckt
+   * alle aktuellen Mobile-Browser ab; faellt es aus, greift weiterhin das
+   * Polling (dann blitzt es hoechstens kurz, aber nichts geht kaputt).
+   */
+  function injectPrehide() {
+    if (document.getElementById('gl-dym-prehide')) return;
+    var css =
+      '#gl-dyn-card{display:none !important}' +
+      '#gl-dy-g-height{display:none !important}' +
+      '.gl-dy-lbl:has(+ #gl-dy-g-height){display:none !important}' +
+      '.gl-dy-slider-row:has(#gl-dy-hunger),.gl-dy-slider-row:has(#gl-dy-sleep){display:none !important}' +
+      '.gl-dy-lbl:has(+ .gl-dy-slider-row #gl-dy-hunger),' +
+      '.gl-dy-lbl:has(+ .gl-dy-slider-row #gl-dy-sleep){display:none !important}';
+    var s = document.createElement('style');
+    s.id = 'gl-dym-prehide';
+    s.textContent = css;
+    (document.head || document.documentElement).appendChild(s);
+  }
+  function removePrehide() {
+    var s = document.getElementById('gl-dym-prehide');
+    if (s) s.remove();
+  }
 
   function injectStyles() {
     if (document.getElementById('gl-dym-styles')) return;
@@ -51,7 +88,7 @@
     document.head.appendChild(s);
   }
 
-  // ── Ausgewaehlte Aktionen aus den Chips lesen ──
+  // ── Eingaben lesen ──
   function selectedActions() {
     var out = [];
     try {
@@ -96,13 +133,11 @@
     injectStyles();
 
     try {
-      // 1) Metrik-Feld: Euro statt Kilogramm
       metric.setAttribute('step', '0.01');
       metric.setAttribute('max', '99999999');
       metric.placeholder = lbl('metric_placeholder', 'z.B. 24,90 \u2014 0 ist auch ein Eintrag');
 
-      // 2) Hunger + Schlaf ausblenden (bleiben im DOM, damit member-diary.js
-      //    weiter darauf zugreifen kann)
+      // Hunger + Schlaf ausblenden (bleiben im DOM fuer member-diary.js)
       ['gl-dy-hunger', 'gl-dy-sleep'].forEach(function (id) {
         var inp = document.getElementById(id);
         if (!inp) return;
@@ -113,7 +148,7 @@
         if (lab && lab.classList.contains('gl-dy-lbl')) lab.classList.add('gl-dym-hide');
       });
 
-      // 3) Fokus-Minuten + Aktions-Chips nach dem Energie-Slider einsetzen
+      // Fokus-Minuten + Aktions-Chips nach dem Energie-Slider
       var energy = document.getElementById('gl-dy-energy');
       var anchor = energy ? energy.closest('.gl-dy-slider-row') : null;
       if (anchor && !document.getElementById('gl-dym-focus')) {
@@ -152,7 +187,7 @@
         });
       }
 
-      // 4) NSV-Feld: "Erfolg ohne Waage" -> "Fortschritt ohne Umsatz"
+      // NSV-Feld umbenennen
       var nsv = document.getElementById('gl-dy-nsv');
       if (nsv) {
         nsv.placeholder = 'Auch ohne Umsatz: Was ist dir heute gelungen?';
@@ -163,7 +198,7 @@
         }
       }
 
-      // 5) Foto-Label: Screenshot statt Fortschritts-Foto
+      // Foto-Label
       var photoBox = document.getElementById('gl-dy-photo-box');
       if (photoBox) {
         var plab = photoBox.previousElementSibling;
@@ -172,13 +207,12 @@
         }
       }
 
-      // 6) Untertitel im Kopfbereich
       var sub = document.querySelector('.gl-dy-head p');
       if (sub) sub.textContent = '2 Minuten am Tag: Umsetzung festhalten, Muster erkennen, dranbleiben.';
     } catch (e) { /* fail-silent */ }
   }
 
-  // ── Ziel-Formular umbauen (erscheint erst nach Klick auf den Stift) ──
+  // ── Ziel-Formular umbauen ──
   function patchGoalForm() {
     var start = document.getElementById('gl-dy-g-start');
     if (!start || start.getAttribute('data-dym') === '1') return;
@@ -202,13 +236,12 @@
     } catch (e) {}
   }
 
-  // ── Verlauf: kg -> EUR in Meta-Zeilen und Chart-Skala ──
+  // ── Verlauf: kg -> EUR ──
   function patchVerlauf() {
     try {
       var body = document.getElementById('gl-dy-body');
       if (!body) return;
-      var nodes = body.querySelectorAll('.gl-dy-e-meta, .gl-dy-chart + div span');
-      nodes.forEach(function (n) {
+      body.querySelectorAll('.gl-dy-e-meta, .gl-dy-chart + div span').forEach(function (n) {
         if (n.getAttribute('data-dym') === '1') return;
         if (n.textContent.indexOf(' kg') === -1) return;
         n.setAttribute('data-dym', '1');
@@ -218,11 +251,10 @@
   }
 
   // ── Abnehm-spezifische Fremd-Patches entfernen ──
-  // member-diary-nutrition-patch.js haengt ein Ernaehrungs-Journal an und
-  // schreibt ueber /nutrition/entry in meals + water_ml - genau die Spalten,
-  // die im Money-Mode Aktionen und Fokus-Minuten tragen. Karte entfernen.
-  // member-diary-goal-safety-patch.js injiziert ein Koerpergroessen-Feld,
-  // das hier keinen Sinn ergibt (Backend ignoriert height_cm im Money-Mode).
+  // member-diary-nutrition-patch.js schreibt ueber /nutrition/entry in
+  // meals + water_ml - genau die Spalten, die im Money-Mode Aktionen und
+  // Fokus-Minuten tragen. member-diary-goal-safety-patch.js injiziert ein
+  // Koerpergroessen-Feld (Backend ignoriert height_cm im Money-Mode).
   function cleanupWeightUi() {
     try {
       var nut = document.getElementById('gl-dyn-card');
@@ -236,36 +268,66 @@
     } catch (e) {}
   }
 
-  // ── Mode ermitteln und Polling starten ──
-  async function boot() {
-    try {
-      if (typeof API === 'undefined' || !API.get) return false;
-      var st = await API.get('/diary/status');
-      if (!st) return false;
-      CFG = st.labels || null;
-      var mode = st.mode || (CFG && CFG.mode) || 'weight';
-      ACTIVE = (mode === 'money');
-    } catch (e) { return false; }
-    if (!ACTIVE) {
-      console.log('[member-diary-money v1.0] inaktiv (mode != money)');
-      return true;
-    }
-    injectStyles();
-    wrapApi();
-    // Intervall-Polling statt MutationObserver (kein CPU-Risiko am body).
-    setInterval(function () {
-      patchCheckin();
-      patchGoalForm();
-      patchVerlauf();
-      cleanupWeightUi();
-    }, 450);
-    console.log('[member-diary-money v1.0] aktiv');
-    return true;
+  function tick() {
+    if (!ACTIVE) return;   // Status hat doch weight ergeben -> nichts anfassen
+    patchCheckin();
+    patchGoalForm();
+    patchVerlauf();
+    cleanupWeightUi();
   }
 
-  // Erst starten, wenn die Diary-Seite ueberhaupt sichtbar ist.
+  function startPolling() {
+    // Erste 6 Sekunden engmaschig (Render-Phase), danach sparsam.
+    var fast = setInterval(tick, 150);
+    setTimeout(function () {
+      clearInterval(fast);
+      setInterval(tick, 600);
+    }, 6000);
+    tick();
+  }
+
+  // ── Mode ermitteln ──
+  async function boot() {
+    var started = false;
+    // Cache -> sofort loslegen, ohne auf das Netz zu warten.
+    if (cachedMode() === 'money') {
+      ACTIVE = true;
+      injectStyles();
+      wrapApi();
+      startPolling();
+      started = true;
+    }
+    try {
+      if (typeof API === 'undefined' || !API.get) { removePrehide(); return; }
+      var st = await API.get('/diary/status');
+      if (!st) { removePrehide(); return; }
+      CFG = st.labels || null;
+      var mode = st.mode || (CFG && CFG.mode) || 'weight';
+      setCachedMode(mode);
+      if (mode !== 'money') {
+        // Community ist doch nicht im Money-Mode -> Vorab-Ausblendung zuruecknehmen
+        ACTIVE = false;
+        removePrehide();
+        console.log('[member-diary-money v1.1] inaktiv (mode != money)');
+        return;
+      }
+      ACTIVE = true;
+      if (!started) {
+        injectStyles();
+        wrapApi();
+        startPolling();
+      }
+      console.log('[member-diary-money v1.1] aktiv');
+    } catch (e) { removePrehide(); }
+  }
+
+  // Vorab-Ausblendung sofort - ausser die Community ist bekannt als weight-Mode.
+  // Ohne Cache lieber kurz zu wenig zeigen als das falsche Tagebuch aufblitzen.
+  if (cachedMode() !== 'weight') injectPrehide();
+
+  // Boot, sobald das Tagebuch gerendert wird.
   (function waitForDiary() {
     if (document.getElementById('gl-dy-body')) { boot(); return; }
-    setTimeout(waitForDiary, 800);
+    setTimeout(waitForDiary, 400);
   })();
 })();
