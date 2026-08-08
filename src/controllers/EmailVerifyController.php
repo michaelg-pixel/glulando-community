@@ -1,15 +1,16 @@
 <?php
 /**
- * glulando.de — Email Verify Controller v1.8
+ * glulando.de — Email Verify Controller v1.9
+ * v1.9 08.08.2026: SUPERADMIN-REDIRECT (analog MagicLinkController v1.3).
+ *        v1.8 schickte admin UND superadmin pauschal nach /admin/home. Der
+ *        Superadmin gehoert aber auf die Plattform-Ebene (/superadmin), nicht
+ *        ins Admin-Dashboard einer einzelnen Community.
  * v1.8 08.08.2026: + Rollen-Redirect (analog MagicLinkController v1.2).
  *        Bisher lieferte dieser Pfad fuer JEDEN frisch verifizierten Account
  *        redirect_to = null -> Member-Dashboard. Ein Admin/Coach, dessen
  *        Account noch nie double-opt-in-bestaetigt war, landete damit nach
  *        dem Klick auf den Bestaetigungslink im Community-Feed statt im
  *        Admin-Dashboard — auf Mobile gibt es von dort keinen Weg zurueck.
- *        Genau der Fall trat beim Superadmin auf, weil der Magic-Link-Flow
- *        bei fehlendem email_verified_at nicht Fall A (Login-Link), sondern
- *        Fall B (DOI-Resend) waehlt und dann hier landet.
  *        Der Plugin-Kurs-Redirect (v1.3) behaelt Vorrang: den Kurs hat der
  *        Nutzer konkret gekauft, das schlaegt das Dashboard.
  * v1.7 26.06.2026: + last_login_at wird beim DOI-Auto-Login gesetzt. Bisher
@@ -72,9 +73,6 @@ use Glulando\Helpers\AuthCookieHelper;
 
 class EmailVerifyController
 {
-    /** v1.8: Rollen mit Admin-Dashboard-Zugang */
-    private const ADMIN_ROLES = ['admin', 'superadmin'];
-
     private Auth $auth;
     private Database $db;
     private DoubleOptinService $optin;
@@ -171,12 +169,16 @@ class EmailVerifyController
             (string)$fullUser->email
         );
 
-        // v1.8: Kein Kurs-Ziel + Admin-Rolle -> Admin-Dashboard statt
-        // Member-Feed. Reihenfolge ist Absicht: ein konkret gekaufter
+        // v1.8/v1.9: Kein Kurs-Ziel + Admin-Rolle -> passende Verwaltungsebene
+        // statt Member-Feed. Reihenfolge ist Absicht: ein konkret gekaufter
         // Plugin-Kurs schlaegt das Dashboard.
-        $isAdmin = in_array((string)($fullUser->role ?? ''), self::ADMIN_ROLES, true);
-        if ($redirectTo === null && $isAdmin) {
-            $redirectTo = '/admin/home';
+        $roleTarget = match ((string)($fullUser->role ?? '')) {
+            'superadmin' => '/superadmin',
+            'admin'      => '/admin/home',
+            default      => null,
+        };
+        if ($redirectTo === null && $roleTarget !== null) {
+            $redirectTo = $roleTarget;
         }
 
         Response::success([
@@ -187,9 +189,9 @@ class EmailVerifyController
             'refresh_token' => $refreshToken,
             'credits'       => (int)($credits->balance ?? 10),
             'redirect_to'   => $redirectTo, // null => Dashboard (Standard)
-            // v1.8: Das Push-Gate ist ein Member-Onboarding-Schritt und hat im
-            // Admin-Dashboard nichts zu suchen.
-            'show_push_gate' => !$isAdmin,
+            // v1.8: Das Push-Gate ist ein Member-Onboarding-Schritt und hat in
+            // den Verwaltungsansichten nichts zu suchen.
+            'show_push_gate' => $roleTarget === null,
         ], 'Email best&#xE4;tigt. Willkommen!');
     }
 
