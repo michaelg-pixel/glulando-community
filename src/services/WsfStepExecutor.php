@@ -1,7 +1,12 @@
 <?php
 /**
- * glulando.de — WsfStepExecutor v1.2 (06.08.2026)
+ * glulando.de — WsfStepExecutor v1.3 (08.08.2026)
  *
+ * v1.3: + {{room_url}}. Erinnerungsmails brauchen einen Link, der den
+ *       Teilnehmer eingeloggt in SEINEN Raum bringt — nur mit reg-Token
+ *       meldet der Beacon die Sehquote zurueck. Ohne Token landet jeder
+ *       im 0-4%-No-Show-Zweig, egal wie lange er zugesehen hat.
+ *       stopUrl() ist zu tokenUrl($run, $to) verallgemeinert.
  * v1.2: + Platzhalter im Text. {{name}} und {{stop_url}} werden pro
  *       Teilnehmer ersetzt. {{stop_url}} ist der Ausstieg aus dem Funnel —
  *       ohne ihn haette ein Teilnehmer keinen Weg, die Beitraege loszuwerden:
@@ -221,7 +226,7 @@ class WsfStepExecutor
 
     // ────────────────────────────────────── Personalisierung
 
-    /** Ersetzt {{name}} und {{stop_url}} pro Teilnehmer. */
+    /** Ersetzt {{name}}, {{stop_url}} und {{room_url}} pro Teilnehmer. */
     private function personalize(string $text, object $run): string
     {
         if ($text === '') return '';
@@ -229,7 +234,10 @@ class WsfStepExecutor
             $text = str_replace('{{name}}', $this->firstName($run), $text);
         }
         if (str_contains($text, '{{stop_url}}')) {
-            $text = str_replace('{{stop_url}}', $this->stopUrl($run), $text);
+            $text = str_replace('{{stop_url}}', $this->tokenUrl($run, 'stop'), $text);
+        }
+        if (str_contains($text, '{{room_url}}')) {
+            $text = str_replace('{{room_url}}', $this->tokenUrl($run, 'room'), $text);
         }
         return $text;
     }
@@ -242,18 +250,21 @@ class WsfStepExecutor
     }
 
     /**
-     * Ausstiegs-Link. Nutzt den Registrierungs-Token — derselbe Weg wie der
-     * Magic-Link, nur mit to=stop. Ohne Registrierung (manuelles Enrollment)
-     * bleibt der Platzhalter leer statt einen toten Link zu erzeugen.
+     * Magic-Link auf Basis des Registrierungs-Tokens.
+     *   to=room -> eingeloggt in den Workshop-Raum (Beacon meldet Sehquote)
+     *   to=stop -> Ausstieg aus dem Funnel
+     * Ohne Registrierung (manuelles Enrollment) bleibt der Platzhalter leer
+     * statt einen toten Link zu erzeugen.
      */
-    private function stopUrl(object $run): string
+    private function tokenUrl(object $run, string $to): string
     {
         $regId = (int)($run->registration_id ?? 0);
         if ($regId <= 0) return '';
         $r = $this->db->queryOne("SELECT optin_token FROM webinar_registrations WHERE id = ?", [$regId]);
         $tok = trim((string)($r->optin_token ?? ''));
         if ($tok === '') return '';
-        return 'https://' . $this->host((int)$run->webapp_id) . '/zugang?t=' . urlencode($tok) . '&to=stop';
+        $to = in_array($to, ['room','stop'], true) ? $to : 'room';
+        return 'https://' . $this->host((int)$run->webapp_id) . '/zugang?t=' . urlencode($tok) . '&to=' . $to;
     }
 
     private function host(int $webappId): string
