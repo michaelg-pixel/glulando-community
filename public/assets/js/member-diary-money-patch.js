@@ -1,5 +1,5 @@
 /**
- * member-diary-money-patch.js v1.1 (08.08.2026)
+ * member-diary-money-patch.js v1.2 (08.08.2026)
  * Additiver Patch: macht aus dem Erfolgs-Tagebuch ein Momentum-Tagebuch fuer
  * die Nische "online Geld verdienen". Aendert member-diary.js NICHT.
  * Aktiv nur, wenn GET /diary/status mode = "money" liefert (Widget-Config des
@@ -12,6 +12,14 @@
  *       geschrieben, also bevor member-diary.js rendert. Der erkannte Mode
  *       wird in localStorage gecacht; ergibt der Status "weight", wird die
  *       Vorab-Ausblendung sofort wieder entfernt. Polling anfangs schneller.
+ *
+ * v1.2: Screenshot-/Beleg-Feld entfernt (im Money-Mode kein Mehrwert, das
+ *       Bild landet ohnehin nur privat). Die Karte "Datenschutz &
+ *       Einwilligungen" (member-diary-privacy-patch.js) zeigt hier keine
+ *       Einwilligungs-Zeilen mehr: das Ernaehrungs-Journal ist im Money-Mode
+ *       gar nicht nutzbar, und die Tagebuch-Einwilligung nach Art. 9 entfaellt
+ *       (HealthConsentMiddleware v1.1) - ein Widerruf-Button ohne Wirkung waere
+ *       irrefuehrend. Der Loesch-Button nach Art. 17 bleibt erhalten.
  *
  * Umbau: Hunger/Schlaf raus, Fokus-Minuten + Aktions-Chips rein, Ziel- und
  * Verlauf-Labels auf Umsatz, focus_min/actions per API.post-Wrapper an den
@@ -57,7 +65,11 @@
       '.gl-dy-lbl:has(+ #gl-dy-g-height){display:none !important}' +
       '.gl-dy-slider-row:has(#gl-dy-hunger),.gl-dy-slider-row:has(#gl-dy-sleep){display:none !important}' +
       '.gl-dy-lbl:has(+ .gl-dy-slider-row #gl-dy-hunger),' +
-      '.gl-dy-lbl:has(+ .gl-dy-slider-row #gl-dy-sleep){display:none !important}';
+      '.gl-dy-lbl:has(+ .gl-dy-slider-row #gl-dy-sleep){display:none !important}' +
+      // v1.2: Screenshot-Feld + Einwilligungs-Zeilen der Datenschutz-Karte
+      '#gl-dy-photo-box,#gl-dy-file{display:none !important}' +
+      '.gl-dy-lbl:has(+ #gl-dy-photo-box){display:none !important}' +
+      '#gl-dyp2 .gl-dyp2-row{display:none !important}';
     var s = document.createElement('style');
     s.id = 'gl-dym-prehide';
     s.textContent = css;
@@ -198,15 +210,6 @@
         }
       }
 
-      // Foto-Label
-      var photoBox = document.getElementById('gl-dy-photo-box');
-      if (photoBox) {
-        var plab = photoBox.previousElementSibling;
-        if (plab && plab.classList.contains('gl-dy-lbl')) {
-          plab.textContent = 'Screenshot / Beleg (optional, nur f\u00fcr dich)';
-        }
-      }
-
       var sub = document.querySelector('.gl-dy-head p');
       if (sub) sub.textContent = '2 Minuten am Tag: Umsetzung festhalten, Muster erkennen, dranbleiben.';
     } catch (e) { /* fail-silent */ }
@@ -265,6 +268,26 @@
         if (hl && hl.classList.contains('gl-dy-lbl')) hl.remove();
         h.remove();
       }
+      // v1.2: Screenshot-/Beleg-Block komplett entfernen
+      var pbox = document.getElementById('gl-dy-photo-box');
+      if (pbox) {
+        var plab = pbox.previousElementSibling;
+        if (plab && plab.classList.contains('gl-dy-lbl')) plab.remove();
+        pbox.remove();
+      }
+      var pfile = document.getElementById('gl-dy-file');
+      if (pfile) pfile.remove();
+      // v1.2: Datenschutz-Karte - Einwilligungs-Zeilen raus, Loeschung bleibt
+      var priv = document.getElementById('gl-dyp2');
+      if (priv && priv.getAttribute('data-dym') !== '1') {
+        priv.setAttribute('data-dym', '1');
+        priv.querySelectorAll('.gl-dyp2-row').forEach(function (r) { r.remove(); });
+        var head = priv.querySelector('.gl-dyp2-h');
+        if (head) head.innerHTML = '\uD83D\uDD12 Deine Daten';
+        var note = priv.querySelector('.gl-dyp2-note');
+        if (note) note.textContent = 'Deine Eintr\u00e4ge sind privat und nur f\u00fcr dich sichtbar. '
+          + 'Beitr\u00e4ge, die du in der Community geteilt hast, bleiben bestehen und kannst du dort selbst entfernen.';
+      }
     } catch (e) {}
   }
 
@@ -308,7 +331,7 @@
         // Community ist doch nicht im Money-Mode -> Vorab-Ausblendung zuruecknehmen
         ACTIVE = false;
         removePrehide();
-        console.log('[member-diary-money v1.1] inaktiv (mode != money)');
+        console.log('[member-diary-money v1.2] inaktiv (mode != money)');
         return;
       }
       ACTIVE = true;
@@ -317,7 +340,7 @@
         wrapApi();
         startPolling();
       }
-      console.log('[member-diary-money v1.1] aktiv');
+      console.log('[member-diary-money v1.2] aktiv');
     } catch (e) { removePrehide(); }
   }
 
