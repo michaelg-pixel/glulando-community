@@ -1,7 +1,10 @@
 <?php
 /**
- * glulando.de — FakeMemberBulkExpertController v2.3
- * v2.3: FIX wid() — active_webapp_id (Community-Switcher) priorisiert über
+ * glulando.de - FakeMemberBulkExpertController v2.4
+ * v2.4: FIX wid() Besitz-Pruefung - Tenant-Zugehoerigkeit zaehlt jetzt auch,
+ *       nicht nur t.owner_user_id. Sonst fiel jeder Admin, der nicht selbst
+ *       Tenant-Owner ist, immer auf die erste Webapp zurueck.
+ * v2.3: FIX wid() - active_webapp_id (Community-Switcher) priorisiert ueber
  *       $GLOBALS['webapp_id'] (Subdomain). Fixt "10 aus Nische" Bulk-Generate
  *       wenn Admin auf einer Subdomain eine andere Community aktiv hat.
  * v2.2: Prompt erlaubt jetzt normale deutsche Umlaute (\u00e4/\u00f6/\u00fc/\u00df)
@@ -97,6 +100,7 @@ class FakeMemberBulkExpertController
             'errors' => $errors,
             'niche' => $niche,
             'avatar_style' => $avatarStyle,
+            'webapp_id' => $wid,
         ], count($created) . ' KI-Experten erstellt.');
     }
 
@@ -265,11 +269,12 @@ class FakeMemberBulkExpertController
     }
 
     /**
-     * v2.3: Resolve webapp_id with correct priority:
+     * v2.4: Resolve webapp_id with correct priority:
      *   1. ?webapp_id= query param (explicit override)
      *   2. users.active_webapp_id (Community-Switcher)
      *   3. $GLOBALS['webapp_id'] (Subdomain default)
      *   4. First active webapp matching user's tenant (last fallback)
+     * Zugriff gilt, wenn der User Tenant-Owner ist ODER zum selben Tenant gehoert.
      */
     private function wid(): int
     {
@@ -289,7 +294,7 @@ class FakeMemberBulkExpertController
         if ($override) {
             $w = $sa
                 ? $this->db->queryOne("SELECT id FROM webapps WHERE id = ? AND status='active'", [$override])
-                : $this->db->queryOne("SELECT w.id FROM webapps w JOIN tenants t ON t.id=w.tenant_id WHERE w.id=? AND t.owner_user_id=? AND w.status='active'", [$override, $uid]);
+                : $this->db->queryOne("SELECT w.id FROM webapps w JOIN tenants t ON t.id=w.tenant_id WHERE w.id=? AND (t.owner_user_id=? OR w.tenant_id=(SELECT tenant_id FROM users WHERE id=?)) AND w.status='active'", [$override, $uid, $uid]);
             if ($w) return (int)$w->id;
         }
         $w = $this->db->queryOne("SELECT w.id FROM webapps w JOIN users u ON u.tenant_id=w.tenant_id WHERE u.id=? AND w.status='active' LIMIT 1", [$uid]);
