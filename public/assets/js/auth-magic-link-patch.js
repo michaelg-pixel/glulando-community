@@ -1,16 +1,33 @@
 /**
- * glulando — Magic-Link Auth Patch v1.1
- * 07.08.2026
+ * glulando — Magic-Link Auth Patch v1.2
+ * 08.08.2026
  *
- * v1.1: /login leitet jetzt ebenfalls auf /verify-email. Grund: der
- *   Abmelden-Button in der Community schickt den Member auf /login — also
- *   zurueck ins Passwort-Formular, obwohl er nie ein Passwort gesetzt hat.
- *   Statt jedem einzelnen Logout-Redirect nachzugehen (die stecken verteilt
- *   in mehreren Dateien), wird die Route selbst umgelenkt.
+ * v1.2: HERKUNFT. Bisher wurden nur utm_*-Parameter weitergereicht, die
+ *   bereits in der URL standen. Organischer SEO-Traffic hat aber keine
+ *   utm_*-Parameter — ein Besucher, der von einer Ratgeber-Seite oder aus
+ *   Google kommt, landete deshalb mit signup_utm_source = NULL in der
+ *   Datenbank. Ergebnis: bei 137 Ratgeber-Seiten war nicht feststellbar,
+ *   welche davon tatsaechlich Mitglieder bringt.
  *
- *   Der Passwort-Login bleibt vollstaendig erreichbar ueber /login?pw=1 —
- *   dieser Link steht auf der Zugangsseite. Nur so kommen Admins und alle,
- *   die ein Passwort gesetzt haben, weiterhin an das klassische Formular.
+ *   Jetzt wird beim Sprung /register -> /verify-email die Herkunft aus
+ *   document.referrer abgeleitet und als utm_source/medium/campaign
+ *   angehaengt. Genau diese drei Felder liest verify-email.php bereits aus
+ *   und schickt sie an POST /api/v1/auth/magic; MagicLinkService schreibt
+ *   sie unveraendert nach users.signup_utm_*. Es ist also KEINE Aenderung
+ *   an der Auth-Seite, am Controller oder am Schema noetig.
+ *
+ *   Echte utm_*-Parameter aus der URL haben immer Vorrang — eine bezahlte
+ *   Kampagne wird nicht vom Referrer ueberschrieben.
+ *
+ *   Bewusst NICHT gespeichert: kein Cookie, kein localStorage, keine
+ *   wiedererkennbare Kennung. Uebergeben wird nur die Herkunftsseite des
+ *   laufenden Klicks — damit bleibt der Vorgang einwilligungsfrei
+ *   (§ 25 Abs. 2 TDDDG) und der Cookie-Banner unberuehrt.
+ *
+ * v1.1: /login leitet ebenfalls auf /verify-email. Grund: der Abmelden-
+ *   Button in der Community schickt den Member auf /login — also zurueck
+ *   ins Passwort-Formular, obwohl er nie ein Passwort gesetzt hat.
+ *   Der Passwort-Login bleibt erreichbar ueber /login?pw=1.
  *
  * Additiv, kein Umbau bestehender Dateien:
  *
@@ -29,6 +46,48 @@
   var TARGET = '/verify-email';
   var KEEP = ['ref', 'ref_code', 'utm_source', 'utm_medium', 'utm_campaign', 'email'];
 
+  // Suchmaschinen -> medium "organic", alles andere -> "referral".
+  var SEARCH = /google|bing|duckduckgo|ecosia|yahoo|startpage|qwant|brave|search\./i;
+
+  /**
+   * v1.2: Herkunft aus document.referrer.
+   * Rueckgabe: {} wenn keine verwertbare Quelle vorliegt (Direktaufruf,
+   * interner Sprung innerhalb der App). Lieber nichts schreiben als eine
+   * Quelle erfinden, die spaeter falsch ausgewertet wird.
+   */
+  function attribution() {
+    var out = {};
+    var r = document.referrer || '';
+    if (!r) return out;
+
+    var host = '', pth = '';
+    try {
+      var u = new URL(r);
+      host = (u.hostname || '').replace(/^www\./i, '');
+      pth = u.pathname || '/';
+    } catch (e) {
+      return out;
+    }
+    if (!host) return out;
+
+    if (/(^|\.)glulando\.de$/i.test(host)) {
+      // Nur Marketing-/Ratgeber-Seiten sind eine echte Quelle. Ein Sprung
+      // aus der App heraus (z.B. Abmelden -> /login) ist keine und wuerde
+      // die Auswertung nur verwaessern.
+      if (pth.indexOf('/ratgeber') !== 0) return out;
+      out.utm_source = 'ratgeber';
+      out.utm_medium = 'seo';
+      out.utm_campaign = pth.slice(0, 100);
+      return out;
+    }
+
+    out.utm_source = host.slice(0, 100);
+    out.utm_medium = SEARCH.test(host) ? 'organic' : 'referral';
+    // Pfad nur wenn aussagekraeftig — "/" sagt nichts.
+    if (pth && pth !== '/') out.utm_campaign = pth.slice(0, 100);
+    return out;
+  }
+
   function carryParams() {
     var src = new URLSearchParams(location.search);
     var out = new URLSearchParams();
@@ -36,6 +95,16 @@
       var v = src.get(k);
       if (v) out.set(k === 'ref' ? 'ref_code' : k, v);
     });
+
+    // Echte Kampagnen-Parameter haben Vorrang; nur wenn keine da sind,
+    // wird die Herkunft aus dem Referrer ergaenzt.
+    if (!out.get('utm_source')) {
+      try {
+        var a = attribution();
+        Object.keys(a).forEach(function (k) { out.set(k, a[k]); });
+      } catch (e) { /* Attribution darf die Anmeldung nie blockieren */ }
+    }
+
     var q = out.toString();
     return TARGET + (q ? '?' + q : '');
   }
