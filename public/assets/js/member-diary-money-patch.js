@@ -1,5 +1,5 @@
 /**
- * member-diary-money-patch.js v1.2 (08.08.2026)
+ * member-diary-money-patch.js v1.3 (08.08.2026)
  * Additiver Patch: macht aus dem Erfolgs-Tagebuch ein Momentum-Tagebuch fuer
  * die Nische "online Geld verdienen". Aendert member-diary.js NICHT.
  * Aktiv nur, wenn GET /diary/status mode = "money" liefert (Widget-Config des
@@ -20,6 +20,13 @@
  *       gar nicht nutzbar, und die Tagebuch-Einwilligung nach Art. 9 entfaellt
  *       (HealthConsentMiddleware v1.1) - ein Widerruf-Button ohne Wirkung waere
  *       irrefuehrend. Der Loesch-Button nach Art. 17 bleibt erhalten.
+ *
+ * v1.3: Kopfzeile umgestellt. Titel und Untertitel kommen aus
+ *       member-diary-space-card.js bzw. member-diary-standalone-header-patch.js
+ *       und waren dort hart auf "Erfolgs-Tagebuch" / "Taeglich reflektieren,
+ *       Muster erkennen" gesetzt. Wird jetzt aus der Widget-Config abgeleitet
+ *       (labels.title ohne fuehrendes "Mein "), egal aus welchem der beiden
+ *       Wege die Kopfzeile stammt.
  *
  * Umbau: Hunger/Schlaf raus, Fokus-Minuten + Aktions-Chips rein, Ziel- und
  * Verlauf-Labels auf Umsatz, focus_min/actions per API.post-Wrapper an den
@@ -253,6 +260,30 @@
     } catch (e) {}
   }
 
+  // ── Kopfzeile (Space-Card bzw. Standalone-Header) ──
+  function headerTitle() {
+    var t = lbl('title', 'Momentum-Tagebuch');
+    return t.replace(/^Mein\s+/i, '');
+  }
+
+  function patchHeader() {
+    try {
+      var sub = 'Umsetzung festhalten, Muster erkennen';
+      document.querySelectorAll('.wa-ct-head-name, .gl-dy-sah-title').forEach(function (n) {
+        if (n.getAttribute('data-dym') === '1') return;
+        if (n.textContent.indexOf('Tagebuch') === -1) return;
+        n.setAttribute('data-dym', '1');
+        n.textContent = headerTitle();
+      });
+      document.querySelectorAll('.wa-ct-head-sub').forEach(function (n) {
+        if (n.getAttribute('data-dym') === '1') return;
+        if (n.textContent.indexOf('reflektieren') === -1) return;
+        n.setAttribute('data-dym', '1');
+        n.textContent = sub;
+      });
+    } catch (e) {}
+  }
+
   // ── Abnehm-spezifische Fremd-Patches entfernen ──
   // member-diary-nutrition-patch.js schreibt ueber /nutrition/entry in
   // meals + water_ml - genau die Spalten, die im Money-Mode Aktionen und
@@ -296,6 +327,7 @@
     patchCheckin();
     patchGoalForm();
     patchVerlauf();
+    patchHeader();
     cleanupWeightUi();
   }
 
@@ -331,7 +363,7 @@
         // Community ist doch nicht im Money-Mode -> Vorab-Ausblendung zuruecknehmen
         ACTIVE = false;
         removePrehide();
-        console.log('[member-diary-money v1.2] inaktiv (mode != money)');
+        console.log('[member-diary-money v1.3] inaktiv (mode != money)');
         return;
       }
       ACTIVE = true;
@@ -340,7 +372,7 @@
         wrapApi();
         startPolling();
       }
-      console.log('[member-diary-money v1.2] aktiv');
+      console.log('[member-diary-money v1.3] aktiv');
     } catch (e) { removePrehide(); }
   }
 
