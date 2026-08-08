@@ -1,32 +1,34 @@
 /**
- * member-diary-money-patch.js v1.3 (08.08.2026)
+ * member-diary-money-patch.js v1.4 (08.08.2026)
  * Additiver Patch: macht aus dem Erfolgs-Tagebuch ein Momentum-Tagebuch fuer
  * die Nische "online Geld verdienen". Aendert member-diary.js NICHT.
  * Aktiv nur, wenn GET /diary/status mode = "money" liefert (Widget-Config des
  * diary_checkin-Widgets, Backend v2.1).
  *
- * v1.1: KEIN AUFBLITZEN MEHR. v1.0 raeumte erst auf, nachdem /diary/status
- *       geantwortet hatte - bis dahin waren Ernaehrungs-Journal, Hunger-/
- *       Schlaf-Slider und das Groessen-Feld kurz sichtbar. Jetzt werden die
- *       Ausblend-Regeln schon beim Laden des Scripts synchron in den <head>
- *       geschrieben, also bevor member-diary.js rendert. Der erkannte Mode
- *       wird in localStorage gecacht; ergibt der Status "weight", wird die
- *       Vorab-Ausblendung sofort wieder entfernt. Polling anfangs schneller.
+ * v1.1: KEIN AUFBLITZEN MEHR. Die Ausblend-Regeln werden schon beim Laden des
+ *       Scripts synchron in den <head> geschrieben, also bevor member-diary.js
+ *       rendert. Der erkannte Mode wird in localStorage gecacht; ergibt der
+ *       Status "weight", wird die Vorab-Ausblendung sofort wieder entfernt.
  *
- * v1.2: Screenshot-/Beleg-Feld entfernt (im Money-Mode kein Mehrwert, das
- *       Bild landet ohnehin nur privat). Die Karte "Datenschutz &
+ * v1.2: Screenshot-/Beleg-Feld entfernt. Die Karte "Datenschutz &
  *       Einwilligungen" (member-diary-privacy-patch.js) zeigt hier keine
  *       Einwilligungs-Zeilen mehr: das Ernaehrungs-Journal ist im Money-Mode
- *       gar nicht nutzbar, und die Tagebuch-Einwilligung nach Art. 9 entfaellt
+ *       nicht nutzbar, und die Tagebuch-Einwilligung nach Art. 9 entfaellt
  *       (HealthConsentMiddleware v1.1) - ein Widerruf-Button ohne Wirkung waere
  *       irrefuehrend. Der Loesch-Button nach Art. 17 bleibt erhalten.
  *
  * v1.3: Kopfzeile umgestellt. Titel und Untertitel kommen aus
  *       member-diary-space-card.js bzw. member-diary-standalone-header-patch.js
  *       und waren dort hart auf "Erfolgs-Tagebuch" / "Taeglich reflektieren,
- *       Muster erkennen" gesetzt. Wird jetzt aus der Widget-Config abgeleitet
- *       (labels.title ohne fuehrendes "Mein "), egal aus welchem der beiden
- *       Wege die Kopfzeile stammt.
+ *       Muster erkennen" gesetzt. Wird jetzt aus der Widget-Config abgeleitet.
+ *
+ * v1.4: Verlauf-Tab. Der wird komplett von member-diary-verlauf-chart-patch.js
+ *       gerendert und hatte "Gewichtsverlauf", "2x gewogen", "kg" usw. hart
+ *       im Code. Statt punktueller Selektoren laeuft jetzt ein TreeWalker mit
+ *       Ersetzungstabelle ueber #gl-dy-body - idempotent, deckt Chart-Titel,
+ *       Trend-Karten, Hinweiskarte und Eintragsliste in einem Rutsch ab.
+ *       Ausserdem: die weissen Chart-/Trend-Karten bekommen im Dark Mode
+ *       passende Farben (waren #fff auf dunklem Grund).
  *
  * Umbau: Hunger/Schlaf raus, Fokus-Minuten + Aktions-Chips rein, Ziel- und
  * Verlauf-Labels auf Umsatz, focus_min/actions per API.post-Wrapper an den
@@ -100,7 +102,11 @@
       '.gl-dym-focus-row input{flex:1}' +
       '.gl-dym-quick{min-height:40px;min-width:48px;padding:0 10px;border:1px solid #e2e8f0;background:#f8fafc;' +
         'color:#475569;border-radius:10px;font-size:12.5px;font-weight:700;cursor:pointer;font-family:inherit}' +
-      '@media(max-width:400px){.gl-dym-chip{font-size:12.5px;padding:8px 11px}}';
+      '@media(max-width:400px){.gl-dym-chip{font-size:12.5px;padding:8px 11px}}' +
+      // v1.4: Chart-/Trend-Karten des Verlauf-Patches im Dark Mode lesbar machen
+      'body.dark .gl-dvc-chart-card,body.dark .gl-dvc-trend-box{background:#111b21;border-color:#2a3942}' +
+      'body.dark .gl-dvc-chart-title,body.dark .gl-dvc-chart-card b{color:#e9edef}' +
+      'body.dark .gl-dvc-chart-card div{color:#aebac1}';
     var s = document.createElement('style');
     s.id = 'gl-dym-styles';
     s.textContent = css;
@@ -246,17 +252,34 @@
     } catch (e) {}
   }
 
-  // ── Verlauf: kg -> EUR ──
+  // ── Verlauf-Tab: Gewichts- auf Umsatz-Sprache ──
+  // Der Tab wird von member-diary-verlauf-chart-patch.js gerendert. Statt
+  // einzelne Selektoren zu treffen, laeuft ein TreeWalker ueber die Textknoten.
+  // Die Ersetzungen sind idempotent: ist "Gewicht" einmal weg, passiert nichts.
+  var TXT = [
+    ['Gewichtsverlauf', 'Umsatzverlauf'],
+    ['dein Gewicht ein', 'deine Einnahmen ein'],
+    ['2\u00d7 gewogen', '2\u00d7 eingetragen'],
+    ['Wiege-Eintrag', 'Umsatz-Eintrag'],
+    ['Fortschritts-Foto', 'Beleg'],
+    [' kg', ' \u20ac']
+  ];
+
   function patchVerlauf() {
     try {
       var body = document.getElementById('gl-dy-body');
       if (!body) return;
-      body.querySelectorAll('.gl-dy-e-meta, .gl-dy-chart + div span').forEach(function (n) {
-        if (n.getAttribute('data-dym') === '1') return;
-        if (n.textContent.indexOf(' kg') === -1) return;
-        n.setAttribute('data-dym', '1');
-        n.textContent = n.textContent.split(' kg').join(' \u20ac');
-      });
+      var walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT, null);
+      var node;
+      while ((node = walker.nextNode())) {
+        var t = node.nodeValue;
+        if (!t || t.length < 3) continue;
+        var out = t;
+        for (var i = 0; i < TXT.length; i++) {
+          if (out.indexOf(TXT[i][0]) !== -1) out = out.split(TXT[i][0]).join(TXT[i][1]);
+        }
+        if (out !== t) node.nodeValue = out;
+      }
     } catch (e) {}
   }
 
@@ -363,7 +386,7 @@
         // Community ist doch nicht im Money-Mode -> Vorab-Ausblendung zuruecknehmen
         ACTIVE = false;
         removePrehide();
-        console.log('[member-diary-money v1.3] inaktiv (mode != money)');
+        console.log('[member-diary-money v1.4] inaktiv (mode != money)');
         return;
       }
       ACTIVE = true;
@@ -372,7 +395,7 @@
         wrapApi();
         startPolling();
       }
-      console.log('[member-diary-money v1.3] aktiv');
+      console.log('[member-diary-money v1.4] aktiv');
     } catch (e) { removePrehide(); }
   }
 
