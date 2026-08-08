@@ -1,6 +1,15 @@
 /**
- * glulando — Magic-Link Auth Patch v1.2
+ * glulando — Magic-Link Auth Patch v1.2.1
  * 08.08.2026
+ *
+ * v1.2.1 Bug-Check vor Deploy:
+ *   - "/ratgeberXYZ" wurde als Ratgeber-Seite gewertet (indexOf-Prefix ohne
+ *     Slash). Jetzt exakter Abgleich auf "/ratgeber" bzw. "/ratgeber/".
+ *   - Subdomains (community./app./tenant.glulando.de) sind die App selbst,
+ *     keine Traffic-Quelle -> werden verworfen. Nur die nackte glulando.de
+ *     ist die Marketing-/SEO-Domain und damit auswertbar.
+ *   - Marketing-Seiten ausserhalb des Ratgebers (z.B. /preise) fielen
+ *     komplett raus. Sie werden jetzt als source=website erfasst.
  *
  * v1.2: HERKUNFT. Bisher wurden nur utm_*-Parameter weitergereicht, die
  *   bereits in der URL standen. Organischer SEO-Traffic hat aber keine
@@ -71,12 +80,14 @@
     if (!host) return out;
 
     if (/(^|\.)glulando\.de$/i.test(host)) {
-      // Nur Marketing-/Ratgeber-Seiten sind eine echte Quelle. Ein Sprung
-      // aus der App heraus (z.B. Abmelden -> /login) ist keine und wuerde
+      // Nur die nackte glulando.de ist die Marketing-/SEO-Domain. Alle
+      // Subdomains (community., app., Tenant-Subdomains) sind die App
+      // selbst — ein Sprung von dort ist keine Traffic-Quelle und wuerde
       // die Auswertung nur verwaessern.
-      if (pth.indexOf('/ratgeber') !== 0) return out;
-      out.utm_source = 'ratgeber';
-      out.utm_medium = 'seo';
+      if (host.toLowerCase() !== 'glulando.de') return out;
+      var isRat = (pth === '/ratgeber' || pth.indexOf('/ratgeber/') === 0);
+      out.utm_source = isRat ? 'ratgeber' : 'website';
+      out.utm_medium = isRat ? 'seo' : 'internal';
       out.utm_campaign = pth.slice(0, 100);
       return out;
     }
