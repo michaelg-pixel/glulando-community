@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de - Community AutoPost Controller v10.0 (LITE Phase 3.6)
+ * glulando.de - Community AutoPost Controller v10.1 (LITE Phase 3.6)
+ *
+ * v10.1 (2026-08-08): FIX Autor-Rotation. pickAiAuthor() nutzte ORDER BY RAND(),
+ *   dadurch konnte derselbe KI-Autor mehrfach hintereinander posten (real:
+ *   4 von 5 Posts von "Peter Marx"). Jetzt deterministische Rotation:
+ *   der Autor mit dem aeltesten letzten Post kommt zuerst dran
+ *   (Least-Recently-Posted), RAND() nur noch als Tiebreaker.
  *
  * v10.0 (2026-08-08): REFACTOR + FIX Community-Kontext.
  *   FIX: webappId() nutzt jetzt WebappContextResolver. Vorher schlug die
@@ -171,14 +177,16 @@ class CommunityAutoPostController
         $winEnd    = strtotime($timeEnd) - strtotime('today');
         $interval  = $count > 1 ? (int)(($winEnd - $winStart) / ($count - 1)) : 0;
         $posts = [];
+        $usedAuthors = [];
         for ($i = 0; $i < $count; $i++) {
             $result = null;
             for ($try = 0; $try < 2 && !$result; $try++) {
-                $result = $this->generatePostContent($wid, $cfg, '', 0, true);
+                $result = $this->generatePostContent($wid, $cfg, '', 0, true, $usedAuthors);
             }
             if (!$result) continue;
             $schedAt = date('Y-m-d H:i:s', $dayStart + $winStart + ($i * $interval));
             $spAuthor = $result['author'] ?? null;
+            if (!empty($spAuthor['id'])) $usedAuthors[] = (int)$spAuthor['id'];
             $spId = $this->db->insert(
                 "INSERT INTO scheduled_posts (webapp_id, user_id, content, media_url, media_type, status, scheduled_at, recurrence, is_ai_generated, fake_member_id, display_name_override, avatar_url_override) VALUES (?,?,?,NULL,'none','scheduled',?,'none',1,?,?,?)",
                 [$wid, $userId, $result['content'], $schedAt, $spAuthor['id'] ?? null, $spAuthor['name'] ?? null, $spAuthor['avatar'] ?? null]
@@ -222,9 +230,9 @@ class CommunityAutoPostController
         return true;
     }
 
-    private function generatePostContent(int $wid, ?object $cfg, string $topic = '', int $sourceId = 0, bool $strict = false): ?array
+    private function generatePostContent(int $wid, ?object $cfg, string $topic = '', int $sourceId = 0, bool $strict = false, array $excludeAuthorIds = []): ?array
     {
-        $author = $this->pickAiAuthor($wid);
+        $author = $this->pickAiAuthor($wid, $excludeAuthorIds);
         $sys = AutoPostPromptBuilder::build($this->db, $wid, $cfg, $topic, $sourceId, $author);
         try {
             $ai     = new AiService();
@@ -291,16 +299,38 @@ class CommunityAutoPostController
         return (int)$postId;
     }
 
-    /** v9.2: NUR regulaere Fake-Member als Auto-Post-Autor (specialty IS NULL). */
-    private function pickAiAuthor(int $wid): ?array
+    /**
+     * v10.1: Autor-Rotation statt Zufall.
+     * NUR regulaere Fake-Member (specialty IS NULL, v9.2). Es gewinnt der
+     * Member, dessen letzter Post am laengsten zurueckliegt; noch nie
+     * verwendete Member zuerst. RAND() nur als Tiebreaker.
+     * $excludeIds: bereits in diesem Batch verwendete Autoren (generate()).
+     */
+    private function pickAiAuthor(int $wid, array $excludeIds = []): ?array
     {
-        $row = $this->db->queryOne(
-            "SELECT id, display_name, avatar_url FROM fake_community_members
-             WHERE webapp_id = ? AND is_active = 1 AND is_ai_agent = 1 AND specialty IS NULL
-             ORDER BY RAND() LIMIT 1",
-            [$wid]
-        );
+        $params = [$wid, $wid];
+        $notIn  = '';
+        $ids    = array_values(array_unique(array_map('intval', $excludeIds)));
+        if (!empty($ids)) {
+            $notIn = ' AND f.id NOT IN (' . implode(',', array_fill(0, count($ids), '?')) . ')';
+            $params = array_merge($params, $ids);
+        }
+
+        $sql = "SELECT f.id, f.display_name, f.avatar_url,
+                       (SELECT MAX(p.created_at) FROM posts p
+                         WHERE p.webapp_id = ? AND p.fake_member_id = f.id) AS last_post
+                  FROM fake_community_members f
+                 WHERE f.webapp_id = ? AND f.is_active = 1 AND f.is_ai_agent = 1
+                   AND f.specialty IS NULL{$notIn}
+                 ORDER BY (last_post IS NOT NULL) ASC, last_post ASC, RAND()
+                 LIMIT 1";
+
+        $row = $this->db->queryOne($sql, $params);
+
+        // Fallback: alle Kandidaten im Batch verbraucht -> ohne Ausschluss neu waehlen.
+        if (!$row && !empty($ids)) return $this->pickAiAuthor($wid);
         if (!$row || empty($row->display_name)) return null;
+
         return [
             'id'     => (int)$row->id,
             'name'   => $row->display_name,
