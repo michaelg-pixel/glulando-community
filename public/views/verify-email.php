@@ -3,17 +3,18 @@
  * glulando — Standalone Zugangs-Seite v2.4
  * Keine SPA, kein 500-Script-Overhead. Laedt in Millisekunden.
  *
- * v2.4 08.08.2026: + Rechts-Footer (Impressum / Datenschutz / AGB) ueber
- *   LegalLinksHelper. Diese Seite ist die Login-Seite JEDER Community —
- *   Diensteanbieter ist also der jeweilige Admin, nicht die Plattform.
- *   Die Links kommen aus webapps.footer_links; fehlen sie, greift der
- *   Glulando-Fallback, damit nie eine Seite ohne Impressum ausgeliefert
- *   wird (§ 5 DDG: staendig verfuegbar). Auch der Consent-Satz ueber dem
- *   Button verlinkt jetzt die Dokumente des jeweiligen Betreibers statt
- *   hart /legal/agb — sonst wuerde der Nutzer AGB akzeptieren, die gar
- *   nicht die des Vertragspartners sind. Kein Cookie-Banner noetig: hier
- *   laufen nur technisch notwendige Cookies (Cloudflare Bot-Schutz,
- *   Session), die nach § 25 Abs. 2 TDDDG einwilligungsfrei sind.
+ * v2.4 08.08.2026: + Rechts-Footer (Impressum / Datenschutz / AGB /
+ *   Widerruf) ueber LegalLinksHelper. Diese Seite ist die Login-Seite
+ *   JEDER Community — Diensteanbieter ist also der jeweilige Admin, nicht
+ *   die Plattform (§ 5 DDG). Die Links zeigen auf die relativen /legal/…-
+ *   Routen, die LegalPageController nach $GLOBALS['webapp_id'] aufloest;
+ *   verlinkt wird nur, was der Betreiber tatsaechlich veroeffentlicht hat.
+ *   Der Consent-Satz ueber dem Button verlinkte bisher hart /legal/agb —
+ *   auf einer Community ohne eigene AGB lief das in einen 404. Jetzt wird
+ *   dort nur noch Text ohne Link ausgegeben.
+ *   Kein Cookie-Banner noetig: hier laufen ausschliesslich technisch
+ *   notwendige Cookies (Cloudflare Bot-Schutz, Session), die nach
+ *   § 25 Abs. 2 TDDDG einwilligungsfrei sind.
  *
  * v2.3 07.08.2026: + Link "Mit Passwort anmelden" (-> /login?pw=1).
  *   Seit auth-magic-link-patch.js v1.1 leitet /login auf diese Seite um,
@@ -72,17 +73,15 @@ try {
     }
 } catch (\Throwable $e) {}
 
-// v2.4: Pflichtlinks des jeweiligen Community-Betreibers.
+// v2.4: Pflichtlinks des jeweiligen Community-Betreibers (aus legal_pages).
 $legalHtml = '';
-$legalMap  = [];
+$urlAgb = '';
+$urlDs  = '';
 try {
-    foreach (\Glulando\Helpers\LegalLinksHelper::forWebapp($wid) as $l) {
-        $legalMap[strtolower($l['label'])] = $l['url'];
-    }
     $legalHtml = \Glulando\Helpers\LegalLinksHelper::html($wid);
+    $urlAgb    = \Glulando\Helpers\LegalLinksHelper::url($wid, 'agb');
+    $urlDs     = \Glulando\Helpers\LegalLinksHelper::url($wid, 'datenschutz');
 } catch (\Throwable $e) {}
-$urlAgb = $legalMap['agb'] ?? '/legal/agb';
-$urlDs  = $legalMap['datenschutz'] ?? '/legal/datenschutz';
 
 // v2.2: Turnstile nur einbinden, wenn wirklich konfiguriert. isEnabled()
 // haengt am SECRET (Backend prueft dann), siteKey() am oeffentlichen Key.
@@ -187,6 +186,12 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
   // statt strippen — sonst wird aus "ungueltig" ein "ungltig".
   // textarea.innerHTML fuehrt nichts aus; Ausgabe geht danach durch esc().
   function dec(s){ var d=document.createElement('textarea'); d.innerHTML = s||''; return d.value; }
+
+  // Nur verlinken, wenn der Betreiber das Dokument veroeffentlicht hat —
+  // sonst liefe der Klick in einen 404 (LegalPageController).
+  function legalRef(url, label){
+    return url ? '<a href="' + esc(url) + '" target="_blank" rel="noopener">' + label + '</a>' : label;
+  }
 
   // ─── Turnstile (nur wenn konfiguriert) ───
   // Explizites Rendern, weil das Formular per JS nachgebaut wird und das
@@ -303,8 +308,8 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
       (TS_KEY ? '<div class="ts" id="ts"></div>' : '') +
       '<button class="btn" id="go">Zugang schicken</button>' +
       '<p class="hint">In dieser Community sind KI-Experten aktiv; KI-Beitr&auml;ge sind mit &#129302; gekennzeichnet. ' +
-      'Mit dem Fortfahren akzeptierst du <a href="' + esc(L_AGB) + '" target="_blank" rel="noopener">AGB</a> und ' +
-      '<a href="' + esc(L_DS) + '" target="_blank" rel="noopener">Datenschutz</a>.</p>' +
+      'Mit dem Fortfahren akzeptierst du ' + legalRef(L_AGB, 'AGB') + ' und ' +
+      legalRef(L_DS, 'Datenschutz') + '.</p>' +
       '<button class="link" id="hascode">Ich habe schon einen Code</button>' +
       '<div style="margin-top:10px"><a class="link" href="/login?pw=1" ' +
         'style="font-size:12px;opacity:.75">Mit Passwort anmelden</a></div>';
