@@ -1,6 +1,18 @@
 <?php
 /**
- * glulando.de — Magic Link Service v1.1
+ * glulando.de — Magic Link Service v1.2
+ * v1.2 08.08.2026: DOKUMENTATIONSPFLICHT. Auf der Zugangsseite steht ueber
+ *       dem Button der Hinweis "In dieser Community sind KI-Experten aktiv;
+ *       KI-Beitraege sind mit 🤖 gekennzeichnet" — die Kenntnisnahme nach
+ *       EU AI Act Art. 50. Angezeigt wurde sie, protokolliert NICHT: im
+ *       consent_log landeten beim Magic-Link-Beitritt nur tos, datenschutz
+ *       und ggf. marketing_email (beide erst beim DOI-Klick). Im DSGVO-
+ *       Nachweis stand deshalb bei jedem so registrierten Mitglied
+ *       "KI-Hinweis: nicht akzeptiert", obwohl der Hinweis sehr wohl
+ *       angezeigt wurde — ein Nachweisproblem, kein Anzeigefehler.
+ *       createMinimalUser() schreibt den Eintrag jetzt im Moment des
+ *       Absendens: genau dann stand der Hinweis auf dem Bildschirm.
+ *       Fail-silent — die Anmeldung darf hieran nie scheitern.
  * v1.1 07.08.2026: Einloese-URL zeigt auf /verify-email statt /magic. Die
  *       bestehende Standalone-Seite (public/views/verify-email.php v2.0)
  *       loest beide Token-Typen ueber /api/v1/auth/magic/verify ein. Damit
@@ -38,6 +50,9 @@ class MagicLinkService
     public const RATE_LIMIT    = 3;
     public const RATE_MINUTES  = 15;
     public const MAX_ATTEMPTS  = 5;
+
+    /** v1.2: Textstand des KI-Hinweises auf der Zugangsseite. */
+    public const AI_NOTICE_VERSION = '1.0';
 
     private Database $db;
 
@@ -177,7 +192,7 @@ class MagicLinkService
         $name  = ucfirst(preg_replace('/[._\-\d]+/', ' ', $local));
         $name  = trim($name) !== '' ? mb_substr(trim($name), 0, 100) : 'Mitglied';
 
-        return (int)$this->db->insert(
+        $userId = (int)$this->db->insert(
             "INSERT INTO users
                 (tenant_id, email, password, name, first_name, role, access_level, status,
                  email_verified_at, tos_accepted_at, registration_ip, signup_webapp_id,
@@ -195,6 +210,41 @@ class MagicLinkService
                 $utm['campaign'] ?? null,
             ]
         );
+
+        $this->logAiNotice($userId, (int)$webapp->tenant_id);
+
+        return $userId;
+    }
+
+    /**
+     * v1.2: Kenntnisnahme des KI-Hinweises (EU AI Act Art. 50) protokollieren.
+     * Zeitpunkt ist bewusst das Absenden des Formulars und nicht der spaetere
+     * DOI-Klick: der Hinweis stand beim Absenden auf dem Bildschirm, beim
+     * Klick in der Mail nicht mehr. AGB/Datenschutz bleiben unveraendert am
+     * DOI haengen (DoubleOptinService::confirmToken).
+     *
+     * Fail-silent: ein fehlgeschlagener Log-Eintrag darf die Anmeldung nicht
+     * abbrechen — der Member haette sonst einen Account ohne Zugangs-Mail.
+     */
+    private function logAiNotice(int $userId, int $tenantId): void
+    {
+        if ($userId <= 0) return;
+        try {
+            $this->db->insert(
+                "INSERT INTO consent_log
+                    (user_id, tenant_id, consent_type, version, action, ip_address, user_agent)
+                 VALUES (?, ?, 'ai_disclosure', ?, 'accepted', ?, ?)",
+                [
+                    $userId,
+                    $tenantId,
+                    self::AI_NOTICE_VERSION,
+                    $_SERVER['REMOTE_ADDR'] ?? null,
+                    mb_substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 500),
+                ]
+            );
+        } catch (\Throwable $e) {
+            error_log('[MagicLink] ai notice log failed u#' . $userId . ': ' . $e->getMessage());
+        }
     }
 
     // ═══ MAIL ═══
