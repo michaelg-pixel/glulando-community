@@ -1,13 +1,18 @@
 <?php
 /**
- * glulando.de — Magic Link Controller v1.2
+ * glulando.de — Magic Link Controller v1.3
+ * v1.3 08.08.2026: SUPERADMIN-REDIRECT. v1.2 schickte admin UND superadmin
+ *       pauschal nach /admin/home — der Superadmin landete also im
+ *       Community-Admin-Dashboard einer einzelnen Community statt in der
+ *       Plattform-Verwaltung. Jetzt getrennt:
+ *         superadmin -> /superadmin  (Plattform-Ebene)
+ *         admin      -> /admin/home  (Community-Ebene)
+ *         sonst      -> /dashboard
  * v1.2 07.08.2026: ROLLEN-REDIRECT. Der Endpoint lieferte kein redirect_to,
  *       also fiel das Frontend auf den Member-Default /dashboard zurueck —
  *       ein per Magic Link eingeloggter Admin landete im Community-Feed
  *       statt im Admin-Dashboard. Auf Mobile gibt es von dort keinen Weg
  *       zurueck (kein Zurueck-Button im Member-Layout), der Admin sass fest.
- *       Jetzt: admin/superadmin -> /admin/home (Ziel von
- *       admin-root-redirect-patch.js), alle anderen -> /dashboard.
  *       Bewusst ein In-App-Pfad auf derselben Domain, kein Sprung nach
  *       app.glulando.de: der Access-Token liegt im localStorage der Domain,
  *       auf der eingeloggt wurde.
@@ -257,19 +262,31 @@ class MagicLinkController
         $refreshToken = $this->auth->createRefreshTokenWithTtl((int)$user->id, $ttl);
         AuthCookieHelper::setRefreshCookie($refreshToken, $ttl);
 
-        // v1.2: Admins gehoeren ins Admin-Dashboard, nicht in den Member-Feed.
-        $isAdmin = in_array($user->role ?? '', ['admin', 'superadmin'], true);
-
         Response::success([
             'user'          => $this->sanitizeUser($user),
             'access_token'  => $accessToken,
             'refresh_token' => $refreshToken,
             'remember_days' => MagicLinkService::SESSION_DAYS,
-            'redirect_to'   => $isAdmin ? '/admin/home' : '/dashboard',
+            'redirect_to'   => self::redirectForRole((string)($user->role ?? '')),
         ], 'Willkommen zur&#xFC;ck!');
     }
 
     // ═══ PRIVATE ═══
+
+    /**
+     * v1.3: Zielseite nach dem Login je Rolle. Ein In-App-Pfad auf derselben
+     * Domain (der Access-Token liegt im localStorage genau dieser Domain).
+     * Der Superadmin verwaltet die Plattform, nicht eine einzelne Community —
+     * /admin/home waere fuer ihn die falsche Ebene.
+     */
+    public static function redirectForRole(string $role): string
+    {
+        return match ($role) {
+            'superadmin' => '/superadmin',
+            'admin'      => '/admin/home',
+            default      => '/dashboard',
+        };
+    }
 
     /**
      * v1.1: Schreibt die Werber-Zuordnung direkt an den frisch angelegten User.
