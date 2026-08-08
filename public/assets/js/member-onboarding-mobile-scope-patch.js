@@ -1,5 +1,5 @@
 /**
- * member-onboarding-mobile-scope-patch.js v1.0 (08.08.2026)
+ * member-onboarding-mobile-scope-patch.js v1.1 (08.08.2026)
  *
  * Behebt zwei Ursachen dafuer, dass neue Mitglieder auf dem Handy WEDER die
  * Willkommens-Tour NOCH die "Erste Schritte"-Karte sehen:
@@ -12,8 +12,11 @@
  *     bereits im ersten Tick ab (lsDone() -> clearInterval), es wird also auch
  *     keine Zeile in member_tour_status geschrieben.
  *     Fix: User-ID aus dem JWT lesen; wechselt sie, werden beide Marker
- *     zurueckgesetzt. Beim ERSTEN Lauf nach dem Deploy wird nichts geloescht —
- *     Bestandsmitglieder sollen die Tour nicht erneut sehen.
+ *     zurueckgesetzt.
+ *     v1.1: Beim ERSTEN Lauf (noch keine gespeicherte User-ID) entscheidet der
+ *     Server: nur wenn /engagement/tour-status KEIN completed meldet, werden
+ *     die Marker geloescht. Bestandsmitglieder sehen die Tour nicht erneut,
+ *     ein aktuell betroffenes Testkonto aber sofort.
  *
  * (B) MOBILE SICHTBARKEIT: Die Karte haengt in .wa-list. Sobald der Feed offen
  *     ist (#wa-shell.wa-show-ct), blendet member-wa-mobile.css .wa-list per
@@ -58,11 +61,37 @@ function applyScope() {
     var last = ls(function () { return localStorage.getItem(K_UID); });
     if (last === String(uid)) return;
     ls(function () { localStorage.setItem(K_UID, String(uid)); });
-    // Erstlauf nach Deploy: Marker unangetastet lassen.
-    if (last === null || last === undefined) return;
+    if (last === null || last === undefined) {
+        // Erstlauf nach Deploy: der Marker kann von einem FREMDEN Account auf
+        // diesem Geraet stammen. Server entscheidet (member_tour_status).
+        verifyOnServer();
+        return;
+    }
+    resetMarkers();
+}
+
+function resetMarkers() {
     ls(function () { localStorage.removeItem(K_TOUR); });
     ls(function () { localStorage.removeItem(K_CL); });
     userChanged = true;
+}
+
+// Einmalige Server-Gegenpruefung beim Erstlauf: nur wenn die Tour laut
+// Backend NICHT abgeschlossen ist, werden die Geraete-Marker geloescht.
+// Bestandsmitglieder sehen die Tour dadurch nicht erneut.
+function verifyOnServer() {
+    var done = ls(function () { return localStorage.getItem(K_TOUR) === '1'; });
+    if (!done) return;
+    var tries = 0;
+    var iv = setInterval(function () {
+        tries++;
+        if (tries > 40) { clearInterval(iv); return; }
+        if (typeof API === 'undefined' || typeof API.get !== 'function') return;
+        clearInterval(iv);
+        API.get('/engagement/tour-status').then(function (r) {
+            if (!(r && r.completed)) resetMarkers();
+        }).catch(function () {});
+    }, 500);
 }
 
 applyScope();
@@ -163,5 +192,5 @@ function tickChip() {
 
 setInterval(tickChip, 900);
 
-window.__glObmcLoaded = '1.0';
+window.__glObmcLoaded = '1.1';
 })();
