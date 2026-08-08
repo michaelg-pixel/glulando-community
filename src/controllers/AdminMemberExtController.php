@@ -1,8 +1,31 @@
 <?php
 /**
- * glulando.de — Admin Member Extensions v4
+ * glulando.de — Admin Member Extensions v5
+ *
+ * v5 08.08.2026: FIX Doppelte Mitglieder in der Liste.
+ *      Der Join lautete bisher:
+ *         LEFT JOIN webapps w ON w.tenant_id = u.tenant_id AND w.status='active'
+ *      Hat ein Tenant MEHRERE aktive Webapps (Multi-Community / Slot-Add-on),
+ *      liefert dieser Join eine Zeile PRO Webapp -> jedes Mitglied stand
+ *      so oft in der Liste, wie der Tenant Communities hat. Live-Beispiel:
+ *      tenant_id=1 hat 2 aktive Webapps (community + leicht-ab-40), also
+ *      erschienen alle 4 Mitglieder dieses Tenants doppelt (15 echte
+ *      Mitglieder -> 19 Tabellenzeilen). Die COUNT-Query hatte denselben
+ *      Join und meldete deshalb ebenfalls zu viele.
+ *
+ *      Jetzt wird GENAU EINE Webapp je Nutzer aufgeloest, und zwar seine
+ *      eigene: active_webapp_id -> signup_webapp_id -> aelteste aktive
+ *      Webapp des Tenants als Fallback fuer Altbestand ohne diese Felder.
+ *      Nebeneffekt (gewollt): die Spalte "Community" zeigt jetzt die
+ *      Community, in der das Mitglied wirklich ist, statt einer beliebigen
+ *      des Tenants. Damit filtert auch ?subdomain= korrekt.
+ *
+ *      Der Join-Ausdruck steht bewusst in einer Konstanten und wird in
+ *      Liste UND Count identisch verwendet, damit beide nie wieder
+ *      auseinanderlaufen koennen.
+ *
  * v4 20.05.2026: + paid_access_until im SELECT (Sub-Cancel-Anzeige in der Liste)
- * v3: AVV entfernt, registration_ip hinzugefügt
+ * v3: AVV entfernt, registration_ip hinzugefuegt
  * v2: SuperAdmin sieht alle Members cross-tenant + Subdomain-Spalte
  */
 
@@ -14,6 +37,18 @@ use Glulando\Core\Response;
 class AdminMemberExtController
 {
     private Database $db;
+
+    /**
+     * v5: Genau EINE Webapp pro Nutzer. Ohne diese Aufloesung multipliziert
+     * ein Tenant mit mehreren Communities jede Mitglieder-Zeile.
+     * Enthaelt keine Platzhalter -> gefahrlos in beide Queries einsetzbar.
+     */
+    private const WEBAPP_JOIN = "LEFT JOIN webapps w ON w.id = COALESCE(
+            u.active_webapp_id,
+            u.signup_webapp_id,
+            (SELECT MIN(w2.id) FROM webapps w2
+              WHERE w2.tenant_id = u.tenant_id AND w2.status = 'active')
+        ) AND w.status = 'active'";
 
     public function __construct()
     {
@@ -75,7 +110,7 @@ class AdminMemberExtController
                     w.subdomain,
                     w.name AS community_name
                 FROM users u
-                LEFT JOIN webapps w ON w.tenant_id = u.tenant_id AND w.status = 'active'
+                " . self::WEBAPP_JOIN . "
                 {$creditJoin}
                 {$wc}
                 ORDER BY u.created_at DESC
@@ -84,8 +119,10 @@ class AdminMemberExtController
         $queryParams = array_merge($creditParams, $qParams);
         $members = $this->db->query($sql, $queryParams);
 
+        // v5: identischer Join wie oben — sonst weicht die Gesamtzahl
+        // von der tatsaechlich gelieferten Liste ab.
         $countSql = "SELECT COUNT(*) as cnt FROM users u
-                     LEFT JOIN webapps w ON w.tenant_id = u.tenant_id AND w.status = 'active'
+                     " . self::WEBAPP_JOIN . "
                      {$wc}";
         $total = $this->db->query($countSql, $qParams);
 
