@@ -1,10 +1,10 @@
 <?php
 /**
- * glulando.de - Fake Community Members Controller v3.9
- * v3.9: Community-Kontext-Fix. communities() zeigt Admins jetzt auch die Webapps
- *       ihres eigenen Tenants (nicht nur selbst-besessene Tenants), damit der
- *       Community-Umschalter erscheint. wid() priorisiert die aktive Community
- *       des Users vor der Host-Subdomain.
+ * glulando.de - Fake Community Members Controller v4.0
+ * v4.0: wid() delegiert an WebappContextResolver (keine kopierte Logik mehr),
+ *       communities() nutzt WebappContextResolver::accessible().
+ *       Verhalten identisch zu v3.9.
+ * v3.9: Community-Kontext-Fix (Tenant-Zugehoerigkeit + Prioritaet).
  * v3.8: Keine Credits fuer Fake Members - AI immer ueber Haupt-Community
  */
 namespace Glulando\Controllers;
@@ -15,6 +15,7 @@ use Glulando\Services\AiService;
 use Glulando\Services\IntegrationKeyHelper;
 use Glulando\Services\FakeMemberCountryHelper;
 use Glulando\Services\FakeMemberPortraitService;
+use Glulando\Services\WebappContextResolver;
 
 class FakeMemberController
 {
@@ -24,9 +25,6 @@ class FakeMemberController
     private static array $COLORS = ['0ea5e9','6366f1','8b5cf6','ec4899','f59e0b','22c55e','14b8a6','ef4444','3b82f6','a855f7','06b6d4','d946ef','f97316','84cc16','10b981'];
 
     public function __construct() { $this->db = Database::getInstance(); }
-
-    private function isSuperAdmin(): bool
-    { return ($GLOBALS['auth_user']->role ?? '') === 'superadmin'; }
 
     private function mainWid(): int
     {
@@ -48,11 +46,10 @@ class FakeMemberController
     {
         $u = $this->auth();
         $activeWid = $this->db->queryOne("SELECT active_webapp_id FROM users WHERE id = ?", [$u->sub]);
-        if ($this->isSuperAdmin()) {
-            $list = $this->db->query("SELECT w.id, w.name, w.emoji, w.subdomain, w.language, w.primary_color, (SELECT COUNT(*) FROM fake_community_members WHERE webapp_id = w.id) as fake_count FROM webapps w WHERE w.status = 'active' ORDER BY w.name ASC");
-        } else {
-            /* v3.9: Admins sehen alle Webapps ihres eigenen Tenants UND selbst-besessener Tenants */
-            $list = $this->db->query("SELECT w.id, w.name, w.emoji, w.subdomain, w.language, w.primary_color, (SELECT COUNT(*) FROM fake_community_members WHERE webapp_id = w.id) as fake_count FROM webapps w JOIN tenants t ON t.id = w.tenant_id WHERE (t.owner_user_id = ? OR w.tenant_id = (SELECT tenant_id FROM users WHERE id = ?)) AND w.status = 'active' AND t.status = 'active' GROUP BY w.id ORDER BY w.name ASC", [$u->sub, $u->sub]);
+        $list = WebappContextResolver::accessible($this->db, $u);
+        foreach ($list as $c) {
+            $cnt = $this->db->queryOne("SELECT COUNT(*) AS c FROM fake_community_members WHERE webapp_id = ?", [(int)$c->id]);
+            $c->fake_count = $cnt ? (int)$cnt->c : 0;
         }
         Response::success(['communities' => $list ?: [], 'active_webapp_id' => (int)($activeWid->active_webapp_id ?? 0)]);
     }
@@ -69,6 +66,7 @@ class FakeMemberController
         $data['credit_cost_per_image'] = 0;
         $data['fal_key_available'] = !empty(IntegrationKeyHelper::getKeySafe('fal', $this->mainWid()));
         $data['countries'] = FakeMemberCountryHelper::countries();
+        $data['webapp_id'] = $wid;
         Response::success(['config' => $data]);
     }
 
@@ -84,7 +82,7 @@ class FakeMemberController
         if (isset($input['fake_members_ai_portraits'])) { $sets[] = 'fake_members_ai_portraits = ?'; $vals[] = (int)$input['fake_members_ai_portraits']; }
         $vals[] = $wid;
         $this->db->execute("UPDATE community_ai_config SET " . implode(', ', $sets) . ", updated_at = NOW() WHERE webapp_id = ?", $vals);
-        Response::success(null, 'Gespeichert.');
+        Response::success(['webapp_id' => $wid], 'Gespeichert.');
     }
 
     public function update(array $params): void
@@ -132,7 +130,7 @@ class FakeMemberController
                 $created[] = ['id' => $id, 'name' => $p['name'], 'persona' => $persona, 'country' => $country, 'active_now' => (bool)$isActive];
                 $existingNames[] = $p['name']; $idx++;
             }
-            Response::success(['created' => $created, 'count' => count($created), 'credits_used' => 0]);
+            Response::success(['created' => $created, 'count' => count($created), 'credits_used' => 0, 'webapp_id' => $wid]);
         } catch (\Throwable $e) { error_log("[FakeMember] generate: " . $e->getMessage()); Response::error('Fehler: ' . $e->getMessage(), 500); }
     }
 
@@ -152,29 +150,11 @@ class FakeMemberController
 
     private function auth(): object { $u = $GLOBALS['auth_user'] ?? null; if (!$u) { Response::error('Auth', 401); exit; } return $u; }
 
-    /**
-     * v3.9: Reihenfolge geaendert.
-     * Vorher: ?webapp_id -> Host-Subdomain -> active_webapp_id
-     * Jetzt:  ?webapp_id -> active_webapp_id -> Host-Subdomain
-     * Grund: Die Host-Subdomain hat die bewusste Community-Auswahl des Users
-     *        ueberstimmt, dadurch zeigte community.glulando.de immer webapp 1.
-     */
+    /** v4.0: delegiert an WebappContextResolver. */
     private function wid(): int
     {
-        $u = $this->auth(); $uid = (int)$u->sub; $sa = $this->isSuperAdmin();
-        $candidates = [];
-        if (!empty($_GET['webapp_id'])) $candidates[] = (int)$_GET['webapp_id'];
-        $activeRow = $this->db->queryOne("SELECT active_webapp_id FROM users WHERE id = ?", [$uid]);
-        if ($activeRow && $activeRow->active_webapp_id) $candidates[] = (int)$activeRow->active_webapp_id;
-        if (!empty($GLOBALS['webapp_id'])) $candidates[] = (int)$GLOBALS['webapp_id'];
-        foreach ($candidates as $override) {
-            if ($override <= 0) continue;
-            if ($sa) { $w = $this->db->queryOne("SELECT id FROM webapps WHERE id = ? AND status = 'active'", [$override]); }
-            else { $w = $this->db->queryOne("SELECT w.id FROM webapps w JOIN tenants t ON t.id = w.tenant_id WHERE w.id = ? AND (t.owner_user_id = ? OR w.tenant_id = (SELECT tenant_id FROM users WHERE id = ?)) AND w.status = 'active'", [$override, $uid, $uid]); }
-            if ($w) return (int)$w->id;
-        }
-        $w = $this->db->queryOne("SELECT w.id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1", [$uid]);
-        if (!$w) { Response::error('WebApp', 404); exit; }
-        return (int)$w->id;
+        $wid = WebappContextResolver::resolve($this->db, $this->auth());
+        if (!$wid) { Response::error('WebApp', 404); exit; }
+        return $wid;
     }
 }
