@@ -8,8 +8,11 @@
  *   Diensteanbieter ist also der jeweilige Admin, nicht die Plattform.
  *   Die Links kommen aus webapps.footer_links; fehlen sie, greift der
  *   Glulando-Fallback, damit nie eine Seite ohne Impressum ausgeliefert
- *   wird (§ 5 DDG: staendig verfuegbar). Kein Cookie-Banner noetig —
- *   hier laufen nur technisch notwendige Cookies (Cloudflare Bot-Schutz,
+ *   wird (§ 5 DDG: staendig verfuegbar). Auch der Consent-Satz ueber dem
+ *   Button verlinkt jetzt die Dokumente des jeweiligen Betreibers statt
+ *   hart /legal/agb — sonst wuerde der Nutzer AGB akzeptieren, die gar
+ *   nicht die des Vertragspartners sind. Kein Cookie-Banner noetig: hier
+ *   laufen nur technisch notwendige Cookies (Cloudflare Bot-Schutz,
  *   Session), die nach § 25 Abs. 2 TDDDG einwilligungsfrei sind.
  *
  * v2.3 07.08.2026: + Link "Mit Passwort anmelden" (-> /login?pw=1).
@@ -71,9 +74,15 @@ try {
 
 // v2.4: Pflichtlinks des jeweiligen Community-Betreibers.
 $legalHtml = '';
+$legalMap  = [];
 try {
+    foreach (\Glulando\Helpers\LegalLinksHelper::forWebapp($wid) as $l) {
+        $legalMap[strtolower($l['label'])] = $l['url'];
+    }
     $legalHtml = \Glulando\Helpers\LegalLinksHelper::html($wid);
 } catch (\Throwable $e) {}
+$urlAgb = $legalMap['agb'] ?? '/legal/agb';
+$urlDs  = $legalMap['datenschutz'] ?? '/legal/datenschutz';
 
 // v2.2: Turnstile nur einbinden, wenn wirklich konfiguriert. isEnabled()
 // haengt am SECRET (Backend prueft dann), siteKey() am oeffentlichen Key.
@@ -162,6 +171,8 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 (function(){
   var BRAND = <?= json_encode($brandName, JSON_UNESCAPED_UNICODE) ?>;
   var TS_KEY = <?= json_encode($turnstileKey) ?>;
+  var L_AGB = <?= json_encode($urlAgb) ?>;
+  var L_DS = <?= json_encode($urlDs) ?>;
   var tsToken = '';
   var tsWidget = null;
   var p = new URLSearchParams(location.search);
@@ -292,8 +303,8 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
       (TS_KEY ? '<div class="ts" id="ts"></div>' : '') +
       '<button class="btn" id="go">Zugang schicken</button>' +
       '<p class="hint">In dieser Community sind KI-Experten aktiv; KI-Beitr&auml;ge sind mit &#129302; gekennzeichnet. ' +
-      'Mit dem Fortfahren akzeptierst du <a href="/legal/agb" target="_blank">AGB</a> und ' +
-      '<a href="/legal/datenschutz" target="_blank">Datenschutz</a>.</p>' +
+      'Mit dem Fortfahren akzeptierst du <a href="' + esc(L_AGB) + '" target="_blank" rel="noopener">AGB</a> und ' +
+      '<a href="' + esc(L_DS) + '" target="_blank" rel="noopener">Datenschutz</a>.</p>' +
       '<button class="link" id="hascode">Ich habe schon einen Code</button>' +
       '<div style="margin-top:10px"><a class="link" href="/login?pw=1" ' +
         'style="font-size:12px;opacity:.75">Mit Passwort anmelden</a></div>';
