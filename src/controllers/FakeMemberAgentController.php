@@ -1,13 +1,17 @@
 <?php
 /**
- * glulando.de — FakeMemberAgentController v4.4
- * v4.4: + has_ai_keys Flag im index() — Frontend zeigt Hinweis-Banner
+ * glulando.de - FakeMemberAgentController v4.5
+ * v4.5: FIX wid() Besitz-Pruefung. Vorher nur t.owner_user_id = uid. Admins, die
+ *       nicht selbst Tenant-Owner sind, fielen dadurch immer auf die erste Webapp
+ *       zurueck - der Community-Switcher hatte keine Wirkung. Jetzt zaehlt auch
+ *       die Tenant-Zugehoerigkeit des Users.
+ * v4.4: + has_ai_keys Flag im index() - Frontend zeigt Hinweis-Banner
  *       wenn keine KI-API-Keys konfiguriert sind (Bulk-Generate braucht KI).
- * v4.3: FIX wid() — active_webapp_id (Community-Switcher) priorisiert über
+ * v4.3: FIX wid() - active_webapp_id (Community-Switcher) priorisiert ueber
  *       $GLOBALS['webapp_id'] (Subdomain).
  * v4.2: + can_generate_images, avatar_style, preferred_time in index/update
  * v4.1: + frameworks, resource_links, specialty_topics, writing_tone
- * v4.0: + createExpert() — create KI expert directly
+ * v4.0: + createExpert() - create KI expert directly
  */
 namespace Glulando\Controllers;
 
@@ -76,10 +80,11 @@ class FakeMemberAgentController
             'community_name' => $webapp->name ?? '',
             'community_description' => $webapp->description ?? '',
             'has_ai_keys' => $hasKeys,
+            'webapp_id' => $wid,
         ]);
     }
 
-    /** POST /api/fake-members/create-expert — create KI expert directly */
+    /** POST /api/fake-members/create-expert - create KI expert directly */
     public function createExpert(): void
     {
         $wid = $this->wid();
@@ -292,7 +297,7 @@ class FakeMemberAgentController
         return AiServiceHelper::callJson($wid, $system, $user, 0.7);
     }
 
-    /** POST /api/fake-members/agents/{id}/demote — fully deletes the expert */
+    /** POST /api/fake-members/agents/{id}/demote - fully deletes the expert */
     public function demote(array $params = []): void
     {
         $id = (int)($params['id'] ?? 0);
@@ -311,11 +316,12 @@ class FakeMemberAgentController
     }
 
     /**
-     * v4.3: Resolve webapp_id with correct priority:
+     * v4.5: Resolve webapp_id with correct priority:
      *   1. ?webapp_id= query param (explicit override)
      *   2. users.active_webapp_id (Community-Switcher)
      *   3. $GLOBALS['webapp_id'] (Subdomain default)
      *   4. First active webapp matching user's tenant (last fallback)
+     * Zugriff gilt, wenn der User Tenant-Owner ist ODER zum selben Tenant gehoert.
      */
     private function wid(): int
     {
@@ -335,7 +341,7 @@ class FakeMemberAgentController
         if ($override) {
             $w = $sa
                 ? $this->db->queryOne("SELECT id FROM webapps WHERE id = ? AND status='active'", [$override])
-                : $this->db->queryOne("SELECT w.id FROM webapps w JOIN tenants t ON t.id=w.tenant_id WHERE w.id=? AND t.owner_user_id=? AND w.status='active'", [$override, $uid]);
+                : $this->db->queryOne("SELECT w.id FROM webapps w JOIN tenants t ON t.id=w.tenant_id WHERE w.id=? AND (t.owner_user_id=? OR w.tenant_id=(SELECT tenant_id FROM users WHERE id=?)) AND w.status='active'", [$override, $uid, $uid]);
             if ($w) return (int)$w->id;
         }
         $w = $this->db->queryOne("SELECT w.id FROM webapps w JOIN users u ON u.tenant_id=w.tenant_id WHERE u.id=? AND w.status='active' LIMIT 1", [$uid]);
