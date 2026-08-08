@@ -1,23 +1,27 @@
 <?php
 /**
- * glulando.de - Legal Links Helper v1.0 (Helpers)
+ * glulando.de - Legal Links Helper v2.0 (Helpers)
  *
- * Liefert die rechtlichen Pflichtlinks (Impressum, Datenschutz, AGB,
- * Widerruf) fuer die AKTUELLE Community. Jede Community hat einen eigenen
- * Betreiber - auf Login-/Auth-Seiten muss dessen Impressum erreichbar sein
- * (\u{00A7} 5 DDG: leicht erkennbar, unmittelbar erreichbar, staendig verfuegbar),
- * nicht das der Plattform.
+ * Liefert die rechtlichen Pflichtlinks fuer Standalone-Seiten ausserhalb
+ * der SPA (verify-email.php, mitglied-login.php etc.).
  *
- * Quelle: webapps.footer_links (JSON). Zwei Formate werden akzeptiert:
- *   A) {"impressum":"https://...","datenschutz":"https://...","agb":"..."}
- *   B) [{"label":"Impressum","url":"https://..."}, ...]
+ * v2.0 08.08.2026: KORREKTUR. v1.0 las webapps.footer_links und fiel auf
+ *   https://glulando.de/legal/... zurueck - beides falsch:
+ *   (1) footer_links ist plattformweit leer und wird nirgends gepflegt.
+ *   (2) Der Hard-Fallback haette Glulandos Impressum in fremde, teils
+ *       bezahlte Communities gehaengt - exakt das Haftungsrisiko, das
+ *       LegalPageController v1.1 bewusst beseitigt hat.
+ *   Single Source of Truth ist legal_pages. Der relative Pfad
+ *   /legal/{type} ist auf jeder Subdomain automatisch tenant-korrekt,
+ *   weil LegalPageController nach $GLOBALS['webapp_id'] aufloest.
+ *   Dieser Helper prueft daher nur noch, WELCHE Seiten der Betreiber
+ *   veroeffentlicht hat - verlinkt wird ausschliesslich Vorhandenes.
+ *   Gleiche Parent-Vererbung wie im Controller ('additional'-Tenants
+ *   erben vom Primary-Tenant desselben Kunden).
  *
- * Fehlt ein Link, greift der Plattform-Fallback auf glulando.de - damit
- * niemals eine Auth-Seite ganz ohne Rechtslinks ausgeliefert wird.
- *
- * Kein Cookie-Banner noetig: auf den Auth-Seiten laufen ausschliesslich
- * technisch notwendige Cookies (Cloudflare Bot-Management, Session),
- * die nach \u{00A7} 25 Abs. 2 TDDDG einwilligungsfrei sind.
+ * Kein Cookie-Banner noetig: auf Auth-Seiten laufen nur technisch
+ * notwendige Cookies (Cloudflare Bot-Schutz, Session), die nach
+ * \u{00A7} 25 Abs. 2 TDDDG einwilligungsfrei sind.
  */
 
 namespace Glulando\Helpers;
@@ -26,25 +30,20 @@ use Glulando\Core\Database;
 
 class LegalLinksHelper
 {
-    /** Reihenfolge = Anzeigereihenfolge im Footer */
-    private const KEYS = [
-        'impressum'   => 'Impressum',
-        'datenschutz' => 'Datenschutz',
-        'agb'         => 'AGB',
-        'widerruf'    => 'Widerruf',
-    ];
+    private const PLATFORM_OWNER_ID = 1;
 
-    /** Plattform-Fallback, wenn der Tenant nichts hinterlegt hat */
-    private const FALLBACK = [
-        'impressum'   => 'https://glulando.de/legal/impressum',
-        'datenschutz' => 'https://glulando.de/legal/datenschutz',
-        'agb'         => 'https://glulando.de/legal/agb',
+    /** page_type => Label, Reihenfolge = Anzeigereihenfolge */
+    private const TYPES = [
+        'impressum'          => 'Impressum',
+        'datenschutz'        => 'Datenschutz',
+        'agb'                => 'AGB',
+        'widerrufsbelehrung' => 'Widerruf',
     ];
 
     private static array $cache = [];
 
     /**
-     * @return array<int,array{label:string,url:string}>
+     * @return array<int,array{type:string,label:string,url:string}>
      */
     public static function forWebapp(int $webappId): array
     {
@@ -52,110 +51,106 @@ class LegalLinksHelper
             return self::$cache[$webappId];
         }
 
-        $raw = [];
+        $found = [];
         try {
-            $row = Database::getInstance()->queryOne(
-                "SELECT footer_links FROM webapps WHERE id = ? LIMIT 1",
-                [$webappId]
-            );
-            if ($row && !empty($row->footer_links)) {
-                $raw = is_string($row->footer_links)
-                    ? (json_decode($row->footer_links, true) ?: [])
-                    : (array)$row->footer_links;
+            $db = Database::getInstance();
+
+            $ids = self::candidateWebappIds($db, $webappId);
+            if ($ids) {
+                $ph  = implode(',', array_fill(0, count($ids), '?'));
+                $row = $db->queryOne(
+                    "SELECT GROUP_CONCAT(DISTINCT page_type) AS types
+                     FROM legal_pages
+                     WHERE webapp_id IN ($ph) AND published = TRUE",
+                    $ids
+                );
+                $found = self::split($row);
+            }
+
+            // Globaler Fallback (webapp_id IS NULL) NUR fuer Plattform-Hosts.
+            if (self::isPlatformWebapp($db, $webappId)) {
+                $row = $db->queryOne(
+                    "SELECT GROUP_CONCAT(DISTINCT page_type) AS types
+                     FROM legal_pages
+                     WHERE webapp_id IS NULL AND published = TRUE"
+                );
+                $found = array_unique(array_merge($found, self::split($row)));
             }
         } catch (\Throwable $e) {
-            $raw = [];
+            $found = [];
         }
 
-        $map = self::normalize(is_array($raw) ? $raw : []);
-
-        // webapp_id <= 1 = Plattform selbst -> eigene relative Routen.
-        $isPlatform = ($webappId <= 1);
-
         $out = [];
-        foreach (self::KEYS as $key => $label) {
-            $url = $map[$key] ?? '';
-            if ($url === '') {
-                if ($isPlatform && $key !== 'widerruf') {
-                    $url = '/legal/' . $key;
-                } elseif (isset(self::FALLBACK[$key])) {
-                    $url = self::FALLBACK[$key];
-                }
-            }
-            if ($url !== '') {
-                $out[] = ['label' => $label, 'url' => $url];
+        foreach (self::TYPES as $type => $label) {
+            if (in_array($type, $found, true)) {
+                $out[] = ['type' => $type, 'label' => $label, 'url' => '/legal/' . $type];
             }
         }
 
         return self::$cache[$webappId] = $out;
     }
 
-    /**
-     * Fertiges, bereits escaptes HTML-Fragment fuer Standalone-Seiten
-     * (verify-email.php, mitglied-login.php etc.).
-     */
+    /** URL eines einzelnen Typs - leerer String, wenn nicht veroeffentlicht. */
+    public static function url(int $webappId, string $type): string
+    {
+        foreach (self::forWebapp($webappId) as $l) {
+            if ($l['type'] === $type) return $l['url'];
+        }
+        return '';
+    }
+
+    /** Fertiges, bereits escaptes HTML-Fragment fuer Standalone-Seiten. */
     public static function html(int $webappId, string $sep = ' &middot; '): string
     {
         $parts = [];
         foreach (self::forWebapp($webappId) as $l) {
-            $parts[] = '<a href="' . htmlspecialchars($l['url'], ENT_QUOTES)
-                     . '" target="_blank" rel="noopener">'
+            $parts[] = '<a href="' . htmlspecialchars($l['url'], ENT_QUOTES) . '">'
                      . htmlspecialchars($l['label']) . '</a>';
         }
         return implode($sep, $parts);
     }
 
-    /**
-     * Beide JSON-Formate auf ein flaches key => url Mapping bringen.
-     */
-    private static function normalize(array $raw): array
+    /** Eigene webapp_id + (bei 'additional') Primary-webapp desselben Kunden. */
+    private static function candidateWebappIds(Database $db, int $webappId): array
     {
-        $map = [];
-        foreach ($raw as $k => $v) {
-            // Format A: assoziativ
-            if (is_string($k) && is_string($v)) {
-                $key = self::matchKey($k);
-                if ($key !== null && self::isSafeUrl($v)) {
-                    $map[$key] = trim($v);
-                }
-                continue;
-            }
-            // Format B: Liste von Objekten
-            if (is_array($v)) {
-                $label = (string)($v['label'] ?? $v['title'] ?? $v['key'] ?? '');
-                $url   = (string)($v['url'] ?? $v['href'] ?? '');
-                $key   = self::matchKey($label);
-                if ($key !== null && self::isSafeUrl($url)) {
-                    $map[$key] = trim($url);
-                }
-            }
+        if ($webappId <= 0) return [];
+        $ids = [$webappId];
+
+        $row = $db->queryOne(
+            "SELECT t.tenant_type, t.parent_tenant_id
+             FROM webapps w JOIN tenants t ON t.id = w.tenant_id
+             WHERE w.id = ? LIMIT 1",
+            [$webappId]
+        );
+        if ($row && ($row->tenant_type ?? null) === 'additional' && !empty($row->parent_tenant_id)) {
+            $parent = $db->queryOne(
+                "SELECT id FROM webapps WHERE tenant_id = ? AND status = 'active'
+                 ORDER BY id ASC LIMIT 1",
+                [(int)$row->parent_tenant_id]
+            );
+            if ($parent) $ids[] = (int)$parent->id;
         }
-        return $map;
+        return array_values(array_unique($ids));
     }
 
-    private static function matchKey(string $label): ?string
+    /** True nur fuer die Glulando-Plattform selbst (Tenant-Owner = user 1). */
+    private static function isPlatformWebapp(Database $db, int $webappId): bool
     {
-        $l = strtolower(trim($label));
-        if ($l === '') return null;
-        if (str_contains($l, 'impressum'))   return 'impressum';
-        if (str_contains($l, 'datenschutz')) return 'datenschutz';
-        if (str_contains($l, 'privacy'))     return 'datenschutz';
-        if (str_contains($l, 'widerruf'))    return 'widerruf';
-        if (str_contains($l, 'agb'))         return 'agb';
-        if (str_contains($l, 'gesch'))       return 'agb'; // Geschaeftsbedingungen
-        if (str_contains($l, 'terms'))       return 'agb';
-        return null;
+        if ($webappId <= 0) return true;
+        $row = $db->queryOne(
+            "SELECT t.owner_user_id FROM webapps w
+             JOIN tenants t ON t.id = w.tenant_id
+             WHERE w.id = ? LIMIT 1",
+            [$webappId]
+        );
+        return $row && (int)$row->owner_user_id === self::PLATFORM_OWNER_ID;
     }
 
-    /**
-     * Nur In-App-Pfade oder http(s)-URLs - kein javascript:, kein //evil.tld.
-     */
-    private static function isSafeUrl(string $url): bool
+    private static function split(?object $row): array
     {
-        $u = trim($url);
-        if ($u === '' || strlen($u) > 500) return false;
-        if ($u[0] === '/' && ($u[1] ?? '') !== '/') return true;
-        return (bool)preg_match('#^https?://#i', $u);
+        $raw = $row->types ?? '';
+        if (!is_string($raw) || $raw === '') return [];
+        return array_values(array_filter(array_map('trim', explode(',', $raw))));
     }
 
     public static function clearCache(): void
