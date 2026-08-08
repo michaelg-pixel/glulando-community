@@ -1,7 +1,11 @@
 <?php
 /**
- * glulando.de — Fake Community Members Controller v3.8
- * v3.8: Keine Credits fuer Fake Members — AI immer ueber Haupt-Community
+ * glulando.de - Fake Community Members Controller v3.9
+ * v3.9: Community-Kontext-Fix. communities() zeigt Admins jetzt auch die Webapps
+ *       ihres eigenen Tenants (nicht nur selbst-besessene Tenants), damit der
+ *       Community-Umschalter erscheint. wid() priorisiert die aktive Community
+ *       des Users vor der Host-Subdomain.
+ * v3.8: Keine Credits fuer Fake Members - AI immer ueber Haupt-Community
  */
 namespace Glulando\Controllers;
 
@@ -47,13 +51,14 @@ class FakeMemberController
         if ($this->isSuperAdmin()) {
             $list = $this->db->query("SELECT w.id, w.name, w.emoji, w.subdomain, w.language, w.primary_color, (SELECT COUNT(*) FROM fake_community_members WHERE webapp_id = w.id) as fake_count FROM webapps w WHERE w.status = 'active' ORDER BY w.name ASC");
         } else {
-            $list = $this->db->query("SELECT w.id, w.name, w.emoji, w.subdomain, w.language, w.primary_color, (SELECT COUNT(*) FROM fake_community_members WHERE webapp_id = w.id) as fake_count FROM webapps w JOIN tenants t ON t.id = w.tenant_id WHERE t.owner_user_id = ? AND w.status = 'active' ORDER BY w.name ASC", [$u->sub]);
+            /* v3.9: Admins sehen alle Webapps ihres eigenen Tenants UND selbst-besessener Tenants */
+            $list = $this->db->query("SELECT w.id, w.name, w.emoji, w.subdomain, w.language, w.primary_color, (SELECT COUNT(*) FROM fake_community_members WHERE webapp_id = w.id) as fake_count FROM webapps w JOIN tenants t ON t.id = w.tenant_id WHERE (t.owner_user_id = ? OR w.tenant_id = (SELECT tenant_id FROM users WHERE id = ?)) AND w.status = 'active' AND t.status = 'active' GROUP BY w.id ORDER BY w.name ASC", [$u->sub, $u->sub]);
         }
         Response::success(['communities' => $list ?: [], 'active_webapp_id' => (int)($activeWid->active_webapp_id ?? 0)]);
     }
 
     public function index(): void
-    { $wid = $this->wid(); $members = $this->db->query("SELECT * FROM fake_community_members WHERE webapp_id = ? ORDER BY is_active DESC, created_at DESC", [$wid]); $stats = $this->db->queryOne("SELECT COUNT(*) as total, SUM(is_active) as active FROM fake_community_members WHERE webapp_id = ?", [$wid]); $countryStats = $this->db->query("SELECT country, COUNT(*) as cnt FROM fake_community_members WHERE webapp_id = ? GROUP BY country ORDER BY cnt DESC", [$wid]); $scheduled = $this->db->queryOne("SELECT COUNT(*) as c FROM fake_community_members WHERE webapp_id = ? AND is_active = 0 AND join_after IS NOT NULL AND join_after > NOW()", [$wid]); $actCount = $this->db->queryOne("SELECT COUNT(*) as c FROM fake_member_activities WHERE webapp_id = ? AND created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)", [$wid]); $realCount = $this->db->queryOne("SELECT COUNT(*) as c FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role = 'member' AND u.last_login_at >= DATE_SUB(NOW(), INTERVAL 14 DAY)", [$wid]); Response::success(['members' => $members ?: [], 'total' => (int)($stats->total ?? 0), 'active' => (int)($stats->active ?? 0), 'country_stats' => $countryStats ?: [], 'scheduled' => (int)($scheduled->c ?? 0), 'activities_7d' => (int)($actCount->c ?? 0), 'real_active_members' => (int)($realCount->c ?? 0)]); }
+    { $wid = $this->wid(); $members = $this->db->query("SELECT * FROM fake_community_members WHERE webapp_id = ? ORDER BY is_active DESC, created_at DESC", [$wid]); $stats = $this->db->queryOne("SELECT COUNT(*) as total, SUM(is_active) as active FROM fake_community_members WHERE webapp_id = ?", [$wid]); $countryStats = $this->db->query("SELECT country, COUNT(*) as cnt FROM fake_community_members WHERE webapp_id = ? GROUP BY country ORDER BY cnt DESC", [$wid]); $scheduled = $this->db->queryOne("SELECT COUNT(*) as c FROM fake_community_members WHERE webapp_id = ? AND is_active = 0 AND join_after IS NOT NULL AND join_after > NOW()", [$wid]); $actCount = $this->db->queryOne("SELECT COUNT(*) as c FROM fake_member_activities WHERE webapp_id = ? AND created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)", [$wid]); $realCount = $this->db->queryOne("SELECT COUNT(*) as c FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role = 'member' AND u.last_login_at >= DATE_SUB(NOW(), INTERVAL 14 DAY)", [$wid]); Response::success(['members' => $members ?: [], 'total' => (int)($stats->total ?? 0), 'active' => (int)($stats->active ?? 0), 'country_stats' => $countryStats ?: [], 'scheduled' => (int)($scheduled->c ?? 0), 'activities_7d' => (int)($actCount->c ?? 0), 'real_active_members' => (int)($realCount->c ?? 0), 'webapp_id' => $wid]); }
 
     public function getConfig(): void
     {
@@ -87,7 +92,7 @@ class FakeMemberController
     if ($nameChanged || !empty($input['refresh_avatar'])) { $gender = $this->guessGender($newName, $m->country ?? 'DE'); $cfg = $this->db->queryOne("SELECT fake_members_ai_portraits FROM community_ai_config WHERE webapp_id = ?", [$wid]); $url = null; if ($cfg && $cfg->fake_members_ai_portraits) { try { $url = (new FakeMemberPortraitService())->generate($this->mainWid(), $newName, $gender, $m->country ?? 'DE', $m->persona_type ?? 'motivator'); } catch (\Throwable $e) {} } if (!$url) $url = $this->generateAvatar($newName, $gender); $sets[] = 'avatar_url = ?'; $vals[] = $url; }
     if (empty($sets)) { Response::error('Keine Aenderungen.', 422); return; } $vals[] = $id; $this->db->execute("UPDATE fake_community_members SET " . implode(', ', $sets) . " WHERE id = ?", $vals); Response::success(null, 'Aktualisiert.'); }
 
-    /** v3.8: Keine Credits — AI ueber mainWid, Daten in $wid */
+    /** v3.8: Keine Credits - AI ueber mainWid, Daten in $wid */
     public function generate(): void
     {
         $wid = $this->wid();
@@ -147,15 +152,25 @@ class FakeMemberController
 
     private function auth(): object { $u = $GLOBALS['auth_user'] ?? null; if (!$u) { Response::error('Auth', 401); exit; } return $u; }
 
+    /**
+     * v3.9: Reihenfolge geaendert.
+     * Vorher: ?webapp_id -> Host-Subdomain -> active_webapp_id
+     * Jetzt:  ?webapp_id -> active_webapp_id -> Host-Subdomain
+     * Grund: Die Host-Subdomain hat die bewusste Community-Auswahl des Users
+     *        ueberstimmt, dadurch zeigte community.glulando.de immer webapp 1.
+     */
     private function wid(): int
     {
         $u = $this->auth(); $uid = (int)$u->sub; $sa = $this->isSuperAdmin();
-        $override = !empty($_GET['webapp_id']) ? (int)$_GET['webapp_id'] : 0;
-        if (!$override && !empty($GLOBALS['webapp_id'])) $override = (int)$GLOBALS['webapp_id'];
-        if (!$override) { $activeRow = $this->db->queryOne("SELECT active_webapp_id FROM users WHERE id = ?", [$uid]); if ($activeRow && $activeRow->active_webapp_id) $override = (int)$activeRow->active_webapp_id; }
-        if ($override) {
+        $candidates = [];
+        if (!empty($_GET['webapp_id'])) $candidates[] = (int)$_GET['webapp_id'];
+        $activeRow = $this->db->queryOne("SELECT active_webapp_id FROM users WHERE id = ?", [$uid]);
+        if ($activeRow && $activeRow->active_webapp_id) $candidates[] = (int)$activeRow->active_webapp_id;
+        if (!empty($GLOBALS['webapp_id'])) $candidates[] = (int)$GLOBALS['webapp_id'];
+        foreach ($candidates as $override) {
+            if ($override <= 0) continue;
             if ($sa) { $w = $this->db->queryOne("SELECT id FROM webapps WHERE id = ? AND status = 'active'", [$override]); }
-            else { $w = $this->db->queryOne("SELECT w.id FROM webapps w JOIN tenants t ON t.id = w.tenant_id WHERE w.id = ? AND t.owner_user_id = ? AND w.status = 'active'", [$override, $uid]); }
+            else { $w = $this->db->queryOne("SELECT w.id FROM webapps w JOIN tenants t ON t.id = w.tenant_id WHERE w.id = ? AND (t.owner_user_id = ? OR w.tenant_id = (SELECT tenant_id FROM users WHERE id = ?)) AND w.status = 'active'", [$override, $uid, $uid]); }
             if ($w) return (int)$w->id;
         }
         $w = $this->db->queryOne("SELECT w.id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1", [$uid]);
