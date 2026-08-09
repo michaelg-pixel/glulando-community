@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Admin Community Routes v1.6
+ * glulando — Admin Community Routes v1.7
+ * v1.7: + GET/PATCH /settings/ai-coach (KI-Coach pro Community)
  * v1.6: + POST /communities/niche-research + POST /communities/seed-fake-members
  * v1.5: + GET /communities/bulk-avatar-status
  * v1.4: + POST /communities/bulk-generate + POST /communities/bulk-create (SuperAdmin KI-Generator)
@@ -12,10 +13,15 @@
 use Glulando\Controllers\CommunityListController;
 use Glulando\Controllers\CommunityBulkController;
 use Glulando\Controllers\CommunityNicheController;
+use Glulando\Controllers\AdminAiCoachMultiController;
 
 return function ($r) {
     // Context-Switch (MUSS vor /{id} stehen!)
     $r->post('/switch-context', [CommunityListController::class, 'switchContext']);
+
+    // v1.7: KI-Coach pro Community (webapp_id als Query-Param)
+    $r->get('/settings/ai-coach', [AdminAiCoachMultiController::class, 'get']);
+    $r->patch('/settings/ai-coach', [AdminAiCoachMultiController::class, 'update']);
 
     // Community-Verwaltung
     $r->get('/communities', [CommunityListController::class, 'list']);
