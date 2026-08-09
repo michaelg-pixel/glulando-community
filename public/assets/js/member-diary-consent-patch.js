@@ -1,8 +1,11 @@
 /**
- * member-diary-consent-patch.js v1.6 (31.07.2026)
- * Ausdrueckliche Einwilligung (Art. 9 Abs. 2 lit. a DSGVO) fuer das
- * Erfolgs-Tagebuch. Gewicht, Hunger, Schlaf, Stimmung und Fortschrittsfotos
- * sind Gesundheitsdaten — eine allgemeine AGB-Zustimmung reicht dafuer nicht.
+ * member-diary-consent-patch.js v1.7 (09.08.2026)
+ * Einwilligung fuer das Tagebuch. Der Hinweistext richtet sich jetzt nach dem
+ * Tagebuch-Modus (GET /diary/status -> mode):
+ *   - "weight": Gesundheitsdaten, Art. 9 Abs. 2 lit. a DSGVO (Gewicht, Fotos)
+ *   - "money" : Momentum-Tagebuch, KEINE Gesundheitsdaten. Gespeichert werden
+ *               Einnahmen, Fokus-Minuten, Aktionen, Stimmung, Energie, Notizen.
+ *               Rechtsgrundlage: Art. 6 Abs. 1 lit. a DSGVO.
  *
  * Additiv: member-diary.js bleibt unveraendert. Der Patch
  *  1) prueft beim Oeffnen von /diary GET /health-consent/status,
@@ -10,21 +13,12 @@
  *  3) sperrt den Check-in-Button, solange nicht eingewilligt wurde,
  *  4) faengt 403 CONSENT_REQUIRED aus dem Backend ab und oeffnet das Sheet.
  *
- * v1.6: Live-Sync (Art. 7 Abs. 3 DSGVO — Widerruf muss sofort wirken).
- *       Jeder erfolgreiche POST auf /health-consent bzw. /nutrition/consent
- *       laedt den Status neu und sperrt/entsperrt das Tagebuch SOFORT, ohne
- *       Reload. Zusaetzlich wird 'gl:consent-changed' gefeuert, damit die
- *       Ernaehrungs- und Datenschutz-Karte sich ebenfalls neu rendern.
- *       Nach einem bewussten Widerruf poppt das Sheet nicht automatisch auf
- *       (S.suppress) — der Nutzer erteilt neu ueber den Lock-Hinweis.
- * v1.5: Overlay-Cleanup entschaerft — es wird erst nach 3 Ticks ohne
- *       Tagebuch-DOM entfernt, damit ein Re-Render das Sheet nicht wegraeumt.
- * v1.4: "Abbrechen und Tagebuch verlassen" komplett entfernt (history.back()
- *       fuehrte zum Logout). Einziger Button: "Einverstanden". Verlassen geht
- *       ueber den Browser-Zurueck-Button.
+ * v1.7: Texte pro Modus. Modus kommt aus /diary/status, Fallback ist der von
+ *       member-diary-money-patch.js gesetzte localStorage-Key 'gl_diary_mode'.
+ * v1.6: Live-Sync (Art. 7 Abs. 3 DSGVO — Widerruf wirkt sofort, ohne Reload).
+ * v1.5: Overlay-Cleanup erst nach 3 Ticks ohne Tagebuch-DOM.
+ * v1.4: "Abbrechen und Tagebuch verlassen" entfernt (fuehrte zum Logout).
  * v1.3: Backdrop-Tap und ESC schliessen nicht mehr.
- * v1.2: defekten "Zurueck zum Feed"-Link entfernt.
- * v1.1: "Nicht jetzt" entfernt.
  *
  * Die eigentliche Absicherung ist serverseitig (HealthConsentMiddleware);
  * dieser Patch ist die Benutzerfuehrung dazu, kein Schutzmechanismus.
@@ -32,7 +26,11 @@
 (function () {
   'use strict';
 
-  var S = { consent: null, loaded: false, open: false, gone: 0, suppress: false };
+  var S = { consent: null, loaded: false, open: false, gone: 0, suppress: false, mode: null };
+
+  function cachedMode() {
+    try { return localStorage.getItem('gl_diary_mode'); } catch (e) { return null; }
+  }
 
   function css() {
     if (document.getElementById('gl-dyc-css')) return;
@@ -57,6 +55,57 @@
     document.head.appendChild(s);
   }
 
+  /* ── Texte pro Modus ────────────────────────────────────────────────── */
+  function sheetHtml() {
+    var money = (S.mode || cachedMode()) === 'money';
+    var privacy = '<p style="font-size:11.5px;color:#94a3b8">Details in der ' +
+      '<a href="/legal/datenschutz" target="_blank" rel="noopener" style="color:#00a884">Datenschutzerkl\u00e4rung</a>.</p>' +
+      '<button class="gl-dyc-btn" id="gl-dyc-ok">Einverstanden \u2014 Tagebuch starten</button>';
+
+    if (money) {
+      return '<div class="gl-dyc-sheet" id="gl-dyc-sheet">' +
+        '<h3>\uD83D\uDCD3 Bevor du startest</h3>' +
+        '<p>Dein Momentum-Tagebuch h\u00e4lt fest, was du t\u00e4glich umsetzt \u2014 damit du deinen ' +
+          'Fortschritt schwarz auf wei\u00df siehst. Daf\u00fcr brauchen wir deine Einwilligung ' +
+          '(Art.\u00a06 Abs.\u00a01 lit.\u00a0a DSGVO).</p>' +
+        '<ul>' +
+          '<li><b>Was gespeichert wird:</b> deine Einnahmen, Fokus-Minuten, die Aktionen des Tages, ' +
+            'Stimmung, Energie, deine Notizen und optional dein Umsatzziel.</li>' +
+          '<li><b>Wof\u00fcr:</b> deine eigene Verlaufs\u00fcbersicht und eine KI-gest\u00fctzte Auswertung, ' +
+            'die Muster zwischen Fokus, Umsetzung und Ergebnis sichtbar macht.</li>' +
+          '<li><b>Sichtbarkeit:</b> deine Eintr\u00e4ge sind privat. Ver\u00f6ffentlicht wird nur, ' +
+            'was du selbst aktiv teilst \u2014 Umsatzzahlen nie.</li>' +
+          '<li><b>Freiwillig:</b> ohne Einwilligung kannst du die Community normal nutzen, ' +
+            'nur das Tagebuch bleibt gesperrt.</li>' +
+          '<li><b>Widerruf:</b> jederzeit m\u00f6glich, mit Wirkung f\u00fcr die Zukunft. ' +
+            'Deine Eintr\u00e4ge kannst du im Tagebuch l\u00f6schen.</li>' +
+        '</ul>' +
+        '<p style="font-size:11.5px;color:#94a3b8">Das Tagebuch ist ein Reflexions-Werkzeug \u2014 ' +
+          'keine Garantie oder Prognose f\u00fcr Einnahmen.</p>' +
+        privacy +
+      '</div>';
+    }
+
+    return '<div class="gl-dyc-sheet" id="gl-dyc-sheet">' +
+      '<h3>\uD83D\uDCD3 Bevor du startest</h3>' +
+      '<p>Dein Erfolgs-Tagebuch speichert Angaben zu deinem K\u00f6rper und Befinden. ' +
+        'Solche Angaben gelten rechtlich als <b>Gesundheitsdaten</b> \u2014 daf\u00fcr brauchen wir ' +
+        'deine ausdr\u00fcckliche Einwilligung (Art.\u00a09 Abs.\u00a02 lit.\u00a0a DSGVO).</p>' +
+      '<ul>' +
+        '<li><b>Was gespeichert wird:</b> Gewicht, Stimmung, Energie, Hunger, Schlaf, deine Notizen ' +
+          'und optional Zielgewicht, K\u00f6rpergr\u00f6\u00dfe und Fortschrittsfotos.</li>' +
+        '<li><b>Wof\u00fcr:</b> deine eigene Verlaufs\u00fcbersicht und eine KI-gest\u00fctzte Auswertung, ' +
+          'die Muster zwischen Schlaf, Energie und Stimmung sichtbar macht.</li>' +
+        '<li><b>Sichtbarkeit:</b> deine Eintr\u00e4ge sind privat. Ver\u00f6ffentlicht wird nur, ' +
+          'was du selbst aktiv teilst \u2014 Gewichtszahlen nie.</li>' +
+        '<li><b>Freiwillig:</b> ohne Einwilligung kannst du die Community normal nutzen, ' +
+          'nur das Tagebuch bleibt gesperrt.</li>' +
+        '<li><b>Widerruf:</b> jederzeit m\u00f6glich, mit Wirkung f\u00fcr die Zukunft.</li>' +
+      '</ul>' +
+      privacy +
+    '</div>';
+  }
+
   function openSheet() {
     if (S.open || document.getElementById('gl-dyc-ov')) return;
     css();
@@ -64,27 +113,7 @@
     var ov = document.createElement('div');
     ov.className = 'gl-dyc-ov';
     ov.id = 'gl-dyc-ov';
-    ov.innerHTML =
-      '<div class="gl-dyc-sheet" id="gl-dyc-sheet">' +
-        '<h3>\uD83D\uDCD3 Bevor du startest</h3>' +
-        '<p>Dein Erfolgs-Tagebuch speichert Angaben zu deinem K\u00f6rper und Befinden. ' +
-          'Solche Angaben gelten rechtlich als <b>Gesundheitsdaten</b> \u2014 daf\u00fcr brauchen wir ' +
-          'deine ausdr\u00fcckliche Einwilligung (Art.\u00a09 Abs.\u00a02 lit.\u00a0a DSGVO).</p>' +
-        '<ul>' +
-          '<li><b>Was gespeichert wird:</b> Gewicht, Stimmung, Energie, Hunger, Schlaf, deine Notizen ' +
-            'und optional Zielgewicht, K\u00f6rpergr\u00f6\u00dfe und Fortschrittsfotos.</li>' +
-          '<li><b>Wof\u00fcr:</b> deine eigene Verlaufs\u00fcbersicht und eine KI-gest\u00fctzte Auswertung, ' +
-            'die Muster zwischen Schlaf, Energie und Stimmung sichtbar macht.</li>' +
-          '<li><b>Sichtbarkeit:</b> deine Eintr\u00e4ge sind privat. Ver\u00f6ffentlicht wird nur, ' +
-            'was du selbst aktiv teilst \u2014 Gewichtszahlen nie.</li>' +
-          '<li><b>Freiwillig:</b> ohne Einwilligung kannst du die Community normal nutzen, ' +
-            'nur das Tagebuch bleibt gesperrt.</li>' +
-          '<li><b>Widerruf:</b> jederzeit m\u00f6glich, mit Wirkung f\u00fcr die Zukunft.</li>' +
-        '</ul>' +
-        '<p style="font-size:11.5px;color:#94a3b8">Details in der ' +
-          '<a href="/legal/datenschutz" target="_blank" rel="noopener" style="color:#00a884">Datenschutzerkl\u00e4rung</a>.</p>' +
-        '<button class="gl-dyc-btn" id="gl-dyc-ok">Einverstanden \u2014 Tagebuch starten</button>' +
-      '</div>';
+    ov.innerHTML = sheetHtml();
     document.body.appendChild(ov);
 
     var close = function () { ov.remove(); S.open = false; };
@@ -183,7 +212,20 @@
     };
   }
 
+  /* Modus ermitteln (Cache zuerst, dann Server) */
+  async function loadMode() {
+    S.mode = cachedMode();
+    try {
+      var st = await API.get('/diary/status');
+      if (st && st.mode) {
+        S.mode = st.mode;
+        try { localStorage.setItem('gl_diary_mode', st.mode); } catch (e) {}
+      }
+    } catch (e) { /* Cache bleibt */ }
+  }
+
   async function loadStatus() {
+    await loadMode();
     try {
       var r = await API.get('/health-consent/status');
       S.consent = !!(r && r.diary);
@@ -208,7 +250,7 @@
       if (!S.loaded) { S.loaded = true; loadStatus(); return; }
       if (S.consent === false) { lock(); if (!S.suppress) openSheet(); }
     }, 800);
-    console.log('[member-diary-consent v1.6] active');
+    console.log('[member-diary-consent v1.7] active');
   }
 
   if (document.readyState === 'loading') {
