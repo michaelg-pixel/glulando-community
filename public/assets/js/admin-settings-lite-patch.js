@@ -1,24 +1,22 @@
 /**
- * admin-settings-lite-patch.js v3.1 (18.07.2026)
+ * admin-settings-lite-patch.js v3.2 (09.08.2026)
  *
+ * v3.2: KI-Coach-Tab ist jetzt MULTI-COMMUNITY-faehig. Ueber ein Dropdown
+ *       waehlt der Admin, fuer WELCHE seiner Communities er Coach-Name,
+ *       Persoenlichkeit und Basis-Prompt setzt. Daten kommen aus dem neuen
+ *       Endpoint /admin/settings/ai-coach (webapp_id als Query-Param).
+ *       Faellt automatisch auf den alten Endpoint /admin/settings/ai zurueck,
+ *       falls das Backend noch nicht deployed ist (dann ohne Auswahl).
  * v3.1: KI-Coach-Tab um zwei frei waehlbare Chat-Anzeigenamen erweitert:
  *       - Coach-Name (agent_name)          -> Name des KI-Coachs im Chat
  *       - Dein Admin-Name (community_admin_name) -> Name deiner eigenen Posts
- *       Beide werden ueber /admin/settings/ai geladen + gespeichert. Leer =
- *       Standard (Klarname bzw. "KI-Coach"). Kein neuer Tab; alle Namen an
- *       einem Ort im bestehenden KI-Coach-Tab.
  * v3.0: FIX "Tabs erst nach Refresh sichtbar" + doppelte E-Mail-Tabs.
- *       Komplett neue, eigenstaendige Tab-Seite mit 4 echten Tabs, die
- *       SOFORT beim Rendern existieren (keine MutationObserver/Intervalle
- *       mehr, die zeitabhaengig injizieren -> war die Race-Condition).
- *         - Allgemein   : Community-Name + Beschreibung (+ #settings-area
- *                         fuer admin-settings-access-mode.js Zugangsmodell-Card)
+ *       Komplett neue, eigenstaendige Tab-Seite mit 4 echten Tabs:
+ *         - Allgemein   : Community-Name + Beschreibung (+ #settings-area)
  *         - KI-Coach    : Name + Persoenlichkeit + Basis-Prompt
  *         - E-Mail      : ruft globale loadEmailTab() aus admin-email-settings.js
- *         - Payment     : ruft window.GLRenderPaymentTab() aus admin-settings-payment.js
- *       Tab-Bar = #settings-tabs, Content = #tab-content (Standard-IDs, damit
- *       die Payment-/DS-Load-Patches ihr Panel weiter andocken koennen).
- * v2.0/1.0: alt (2 Cards bzw. 3 Tabs) - ersetzt.
+ *         - Payment     : ruft window.GLRenderPaymentTab()
+ *       Tab-Bar = #settings-tabs, Content = #tab-content.
  *
  * Router ist last-write-wins -> diese Datei MUSS nach pages.js,
  * admin-email-settings.js und admin-settings-payment.js geladen werden.
@@ -39,6 +37,11 @@
         { key: 'email',   label: '\uD83D\uDCE7 E-Mail' },
         { key: 'payment', label: '\uD83D\uDCB3 Payment' }
     ];
+
+    // KI-Coach: gewaehlte Community + Liste (ueberlebt Tab-Wechsel)
+    var _aiWid = 0;
+    var _aiComs = [];
+    var _aiLegacy = false;
 
     function PageAdminSettingsLite(_, el) {
         Layout.setTitle('Einstellungen');
@@ -103,7 +106,6 @@
         var general = await API.get('/admin/settings/general').catch(function () { return {}; });
         var g = (general && general.general) || general || {};
 
-        // #settings-area: Andockpunkt fuer admin-settings-access-mode.js (Zugangsmodell-Card)
         tc.innerHTML =
             '<div id="settings-area">' +
             '<div class="card">' +
@@ -129,11 +131,39 @@
         });
     }
 
-    // ── Tab: KI-Coach ─────────────────────────────────
+    // ── Tab: KI-Coach (pro Community) ─────────────────
+    function communitySelectHtml() {
+        if (_aiLegacy || !_aiComs || _aiComs.length < 2) return '';
+        var opts = _aiComs.map(function (c) {
+            var label = ((c.emoji ? c.emoji + ' ' : '') + (c.name || ('Community ' + c.id)));
+            return '<option value="' + c.id + '"' + (String(c.id) === String(_aiWid) ? ' selected' : '') + '>' +
+                H.esc(label) + '</option>';
+        }).join('');
+        return '<div class="form-group"><label class="form-label">Community</label>' +
+            '<select class="form-input" id="s-ai-wid" style="width:100%">' + opts + '</select></div>' +
+            '<p class="text-xs text-muted" style="margin:-8px 0 16px">Jede Community hat ihren eigenen KI-Coach. ' +
+            'W&auml;hle hier aus, f&uuml;r welche du die Einstellungen bearbeitest.</p>';
+    }
+
+    async function loadAiSettings() {
+        if (!_aiLegacy) {
+            try {
+                var q = _aiWid ? ('?webapp_id=' + _aiWid) : '';
+                var r = await API.get('/admin/settings/ai-coach' + q);
+                _aiComs = (r && r.communities) || [];
+                _aiWid = (r && r.webapp_id) || _aiWid;
+                return (r && r.ai_settings) || {};
+            } catch (e) {
+                _aiLegacy = true; // Backend (noch) nicht verfuegbar -> Fallback
+            }
+        }
+        var ai = await API.get('/admin/settings/ai').catch(function () { return {}; });
+        return (ai && ai.ai_settings) || ai || {};
+    }
+
     async function renderAi(tc) {
         tc.innerHTML = '<div class="skeleton" style="height:300px"></div>';
-        var ai = await API.get('/admin/settings/ai').catch(function () { return {}; });
-        var aiS = (ai && ai.ai_settings) || ai || {};
+        var aiS = await loadAiSettings();
 
         tc.innerHTML =
             '<div class="card">' +
@@ -142,11 +172,12 @@
             '<div class="card-body">' +
             '<div style="background:rgba(59,130,246,0.06);border:1px solid rgba(59,130,246,0.15);border-radius:10px;padding:12px 14px;font-size:12px;color:#475569;margin-bottom:16px;line-height:1.5">' +
             '&#9432; Der KI-Provider ergibt sich aus deinem API-Key in <a href="/admin/integrations" data-link style="font-weight:600">Integrationen</a>. ' +
-            'Die 10 KI-Experten verwaltest du unter <a href="/admin/community-autopost" data-link style="font-weight:600">AutoPost</a>. ' +
+            'Die KI-Experten verwaltest du unter <a href="/admin/community-autopost" data-link style="font-weight:600">AutoPost</a>. ' +
             'Wie die KI automatisch auf Kommentare reagiert, stellst du unter <a href="/admin/community-ai" data-link style="font-weight:600">Community KI</a> ein.' +
             '</div>' +
+            communitySelectHtml() +
             '<div class="form-group"><label class="form-label">Coach-Name</label>' +
-            '<input class="form-input" id="s-agent-name" value="' + H.esc(aiS.agent_name || 'KI Business Coach') + '"></div>' +
+            '<input class="form-input" id="s-agent-name" maxlength="100" value="' + H.esc(aiS.agent_name || 'KI-Coach') + '"></div>' +
             '<p class="text-xs text-muted" style="margin:-8px 0 14px">Name, unter dem der KI-Coach im Community-Chat postet und kommentiert.</p>' +
             '<div class="form-group"><label class="form-label">Dein Admin-Name im Chat</label>' +
             '<input class="form-input" id="s-admin-name" maxlength="100" placeholder="z.B. Team Glulando" value="' + H.esc(aiS.community_admin_name || '') + '"></div>' +
@@ -155,18 +186,32 @@
             '<textarea class="form-textarea" id="s-persona" rows="4" placeholder="z.B. motivierend, direkt, fokussiert auf Umsetzung">' + H.esc(aiS.agent_persona || '') + '</textarea></div>' +
             '<div class="form-group"><label class="form-label">Basis-Prompt</label>' +
             '<textarea class="form-textarea" id="s-baseprompt" rows="5" placeholder="Wie soll der KI-Coach auf Mitglieder reagieren?">' + H.esc(aiS.base_prompt || '') + '</textarea></div>' +
-            '<button class="btn btn-primary" id="save-ai">&#129302; KI-Coach speichern</button>' +
+            '<button class="btn btn-primary" id="save-ai" style="width:100%;max-width:280px">&#129302; KI-Coach speichern</button>' +
             '</div></div>';
+
+        var sel = document.getElementById('s-ai-wid');
+        if (sel) {
+            sel.addEventListener('change', function () {
+                _aiWid = parseInt(sel.value, 10) || 0;
+                renderAi(tc);
+            });
+        }
 
         document.getElementById('save-ai').addEventListener('click', async function () {
             var btn = this; btn.disabled = true;
+            var payload = {
+                agent_name: document.getElementById('s-agent-name').value.trim(),
+                community_admin_name: document.getElementById('s-admin-name').value.trim(),
+                agent_persona: document.getElementById('s-persona').value.trim(),
+                base_prompt: document.getElementById('s-baseprompt').value.trim()
+            };
             try {
-                await API.patch('/admin/settings/ai', {
-                    agent_name: document.getElementById('s-agent-name').value.trim(),
-                    community_admin_name: document.getElementById('s-admin-name').value.trim(),
-                    agent_persona: document.getElementById('s-persona').value.trim(),
-                    base_prompt: document.getElementById('s-baseprompt').value.trim()
-                });
+                if (_aiLegacy) {
+                    await API.patch('/admin/settings/ai', payload);
+                } else {
+                    payload.webapp_id = _aiWid;
+                    await API.patch('/admin/settings/ai-coach?webapp_id=' + _aiWid, payload);
+                }
                 Toast.success('KI-Coach gespeichert!');
             } catch (e) { Toast.error(e.message || 'Fehler'); }
             btn.disabled = false;
@@ -174,8 +219,6 @@
     }
 
     // ── Tab: E-Mail ───────────────────────────────────
-    // Nutzt die globale Logik aus admin-email-settings.js (loadEmailTab),
-    // gerendert in eine eigene Sub-Tab-Struktur (Autoresponder / KI-Mail).
     function renderEmail(tc) {
         if (typeof loadEmailTab !== 'function') {
             tc.innerHTML = '<div class="card"><div class="card-body" style="color:#ef4444">E-Mail-Modul nicht geladen.</div></div>';
@@ -198,18 +241,16 @@
     }
 
     // ── Tab: Payment ──────────────────────────────────
-    // Nutzt window.GLRenderPaymentTab aus admin-settings-payment.js.
     function renderPayment(tc) {
         if (typeof window.GLRenderPaymentTab !== 'function') {
             tc.innerHTML = '<div class="card"><div class="card-body" style="color:#ef4444">Payment-Modul nicht geladen.</div></div>';
             return;
         }
-        // GLRenderPaymentTab rendert in #tab-content selbst.
         window.GLRenderPaymentTab();
     }
 
     waitFor(function () {
         Router.add('/admin/settings', PageAdminSettingsLite, { auth: true, admin: true });
-        console.log('[Settings-Lite] v3.1 - KI-Coach-Tab mit Chat-Anzeigenamen (Coach + Admin)');
+        console.log('[Settings-Lite] v3.2 - KI-Coach pro Community');
     });
 })();
