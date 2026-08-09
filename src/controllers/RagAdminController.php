@@ -1,13 +1,14 @@
 <?php
 /**
- * glulando.de — RagAdminController v1.3 (05.07.2026)
+ * glulando.de — RagAdminController v1.4 (09.08.2026)
+ * v1.4: wid() delegiert an WebappContextResolver (wie FakeMemberController v4.0).
+ *       Damit wirkt der Community-Switcher / ?webapp_id= auch in der
+ *       KI-Wissensbasis. Vorher haing der Kontext allein an der Subdomain,
+ *       Admins mit mehreren Communities konnten Wissen nicht gezielt zuordnen.
  * v1.3: + GET /knowledge/sources — schlanke Liste aller AKTIVEN Quellen
- *       (id, title, source_type) fuer das Video-Dropdown im AutoPost
- *       ("Post aus genau diesem Video erstellen").
+ *       (id, title, source_type) fuer das Video-Dropdown im AutoPost.
  * v1.2.1: FIX — \u{}-Escapes in Single-Quotes durch UTF-8-Zeichen ersetzt.
- * v1.2: YouTube-Ingest ASYNC (Timeout-Fix: Antwort sofort, Transkription im
- *       Shutdown-Callback nach fastcgi_finish_request). + POST /knowledge/file
- *       (PDF/DOCX/PPTX/TXT/MD via DocumentTextExtractor).
+ * v1.2: YouTube-Ingest ASYNC (Timeout-Fix). + POST /knowledge/file.
  * v1.1: + POST /admin/knowledge/youtube.
  * v1.0: Initial. RagService v2.0 (MySQL-Vektorsuche), RagEnforcer-Anbindung.
  */
@@ -20,6 +21,7 @@ use Glulando\Services\RagService;
 use Glulando\Services\EmbeddingService;
 use Glulando\Services\GeminiYouTubeHelper;
 use Glulando\Services\DocumentTextExtractor;
+use Glulando\Services\WebappContextResolver;
 
 class RagAdminController
 {
@@ -51,6 +53,7 @@ class RagAdminController
             'total_chunks'   => (int)($stats->chunks ?? 0),
             'rag_enabled'    => $settings ? (bool)$settings->rag_enabled : true,
             'embedder_ready' => $embedderReady,
+            'webapp_id'      => $wid,
         ]);
     }
 
@@ -269,11 +272,14 @@ class RagAdminController
         return trim($text);
     }
 
+    /** v1.4: Community-Kontext zentral - ?webapp_id -> active_webapp_id -> Subdomain. */
     private function wid(): int
     {
-        $w = (int)($GLOBALS['webapp_id'] ?? 0);
+        $u = $GLOBALS['auth_user'] ?? null;
+        $w = $u ? WebappContextResolver::resolve($this->db, $u) : null;
+        if (!$w) $w = (int)($GLOBALS['webapp_id'] ?? 0);
         if ($w <= 0) { Response::error('Webapp-Kontext fehlt', 400); exit; }
-        return $w;
+        return (int)$w;
     }
 
     private function json(): array
