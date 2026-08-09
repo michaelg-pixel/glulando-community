@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de - RagAdminCommunityController v1.0 (09.08.2026)
+ * glulando.de - RagAdminCommunityController v1.0.1 (09.08.2026)
  *
  * Community-Zuordnung fuer die KI-Wissensbasis.
  *  - GET  /admin/knowledge/communities        Liste aller zugaenglichen
@@ -12,6 +12,9 @@
  * Warum kopieren statt n:m-Mapping? Retrieval (RagService::retrieve) filtert
  * hart auf knowledge_chunks.webapp_id. Eine Kopie je Community haelt diesen
  * heissen Pfad unveraendert und tenant-sicher.
+ *
+ * v1.0.1: FIX - Chunk-Copy filtert nur auf source_id (global eindeutig);
+ *         $src->webapp_id war nicht selektiert.
  */
 
 namespace Glulando\Controllers;
@@ -31,8 +34,8 @@ class RagAdminCommunityController
     /* GET /admin/knowledge/communities */
     public function communities(): void
     {
-        $u   = $this->auth();
-        $wid = WebappContextResolver::resolve($this->db, $u);
+        $u    = $this->auth();
+        $wid  = WebappContextResolver::resolve($this->db, $u);
         $list = WebappContextResolver::accessible($this->db, $u) ?: [];
 
         foreach ($list as $c) {
@@ -45,8 +48,8 @@ class RagAdminCommunityController
         }
 
         Response::success([
-            'communities'       => $list,
-            'active_webapp_id'  => (int)($wid ?? 0),
+            'communities'      => $list,
+            'active_webapp_id' => (int)($wid ?? 0),
         ]);
     }
 
@@ -61,7 +64,7 @@ class RagAdminCommunityController
 
         $id  = (int)($params['id'] ?? 0);
         $src = $this->db->queryOne(
-            "SELECT id, source_type, title, source_url, raw_text, language, status
+            "SELECT id, webapp_id, source_type, title, source_url, raw_text, language
              FROM knowledge_sources WHERE id = ? AND webapp_id = ? AND status != 'deleted'",
             [$id, $wid]
         );
@@ -87,7 +90,7 @@ class RagAdminCommunityController
         }
 
         $msg = $copied > 0
-            ? ($copied . ' Community' . ($copied > 1 ? 's' : '') . ' zugeordnet')
+            ? ($copied . ' Community zugeordnet')
             : 'Bereits in allen gewaehlten Communities vorhanden';
 
         Response::success(['copied' => $copied, 'skipped' => $skipped, 'denied' => $denied], $msg);
@@ -109,7 +112,7 @@ class RagAdminCommunityController
         );
         if ($dup) return 'exists';
 
-        $newId = $this->db->insert(
+        $newId = (int)$this->db->insert(
             "INSERT INTO knowledge_sources
                 (webapp_id, source_type, title, source_url, status, raw_text,
                  content_hash, language, created_at)
@@ -124,26 +127,25 @@ class RagAdminCommunityController
                 $src->language ?? 'de',
             ]
         );
+        if ($newId <= 0) return 'empty';
 
         // Embeddings 1:1 uebernehmen - kein neuer API-Call noetig.
+        // source_id ist global eindeutig, daher kein webapp_id-Filter noetig.
         $this->db->execute(
             "INSERT INTO knowledge_chunks
                 (webapp_id, source_id, chunk_text, chunk_index, tokens,
                  embedding, embedding_dims, embedded, meta_topic, meta_type, created_at)
              SELECT ?, ?, chunk_text, chunk_index, tokens,
                     embedding, embedding_dims, embedded, meta_topic, meta_type, NOW()
-             FROM knowledge_chunks WHERE source_id = ? AND webapp_id = ?",
-            [$targetWid, $newId, (int)$src->id, (int)$src->webapp_id ?? 0]
+             FROM knowledge_chunks WHERE source_id = ?",
+            [$targetWid, $newId, (int)$src->id]
         );
 
-        $cnt = $this->db->queryOne(
-            "SELECT COUNT(*) AS c FROM knowledge_chunks WHERE source_id = ?",
-            [$newId]
-        );
+        $cnt    = $this->db->queryOne("SELECT COUNT(*) AS c FROM knowledge_chunks WHERE source_id = ?", [$newId]);
         $chunks = $cnt ? (int)$cnt->c : 0;
 
-        // Ohne Chunks waere die Quelle im Retrieval unsichtbar -> als
-        // 'pending' markieren, damit der Admin sie neu indexieren kann.
+        // Ohne Chunks waere die Quelle im Retrieval unsichtbar -> 'pending',
+        // damit der Admin sie gezielt neu indexieren kann.
         $this->db->execute(
             "UPDATE knowledge_sources SET chunks_count = ?, status = ?, updated_at = NOW() WHERE id = ?",
             [$chunks, $chunks > 0 ? 'active' : 'pending', $newId]
