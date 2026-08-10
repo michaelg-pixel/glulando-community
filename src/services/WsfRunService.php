@@ -1,9 +1,20 @@
 <?php
 /**
- * glulando.de — WsfRunService v1.2 (06.08.2026)
+ * glulando.de — WsfRunService v1.3 (10.08.2026)
  *
  * Workshop-Funnel: Enrollment, Zeitachse, Laufsteuerung.
  *
+ * v1.3: FIX "in 1 Stunde geht es los" direkt nach der Anmeldung. Wer sich
+ *       kurz vor dem Termin einschreibt (JIT-Slot in 5 Minuten), hatte die
+ *       Vor-Termin-Schritte (-60 Min, -10 Min) beim Enrollment bereits in
+ *       der Vergangenheit. Der Runner sah sie als faellig und schickte sie
+ *       im selben Moment wie die Bestaetigungsmail — drei Mails in einer
+ *       Minute, zwei davon inhaltlich falsch. Solche Schritte werden jetzt
+ *       beim Enrollment als 'skipped' festgeschrieben. Nachgeholt wird
+ *       nichts: eine Erinnerung, deren Zeitpunkt vorbei ist, hat keinen
+ *       Zweck — der Raum-Link steckt ohnehin in der Bestaetigungsmail.
+ *       Betrifft ausschliesslich Schritte mit negativem Offset; alles ab
+ *       T0 laeuft unveraendert.
  * v1.2: + Tag 'workshop-gekauft' beim Kauf-Stopp. Erst dadurch wird das
  *       wichtigste Segment ueberhaupt bildbar: wer den Workshop gesehen, aber
  *       nicht gekauft hat. Ohne diesen Tag liesse sich "gesehen" nur gegen
@@ -114,12 +125,27 @@ class WsfRunService
             $baseTs = strtotime($startAtUtc . ' UTC');
             if ($baseTs === false) throw new \RuntimeException('start_at nicht parsebar.');
 
+            $nowTs = time();
+
             foreach ($steps as $s) {
-                $dueAt = gmdate('Y-m-d H:i:s', $baseTs + ((int)$s->offset_minutes * 60));
+                $offset = (int)$s->offset_minutes;
+                $dueTs  = $baseTs + ($offset * 60);
+                $dueAt  = gmdate('Y-m-d H:i:s', $dueTs);
+
+                // v1.3: Vor-Termin-Schritt, dessen Zeitpunkt beim Enrollment
+                // schon vorbei ist -> gar nicht erst faellig stellen.
+                $skip = ($offset < 0 && $dueTs <= $nowTs);
+
                 $this->db->execute(
-                    "INSERT IGNORE INTO wsf_run_steps (run_id, step_id, due_at, status, attempts)
-                     VALUES (?, ?, ?, 'pending', 0)",
-                    [$runId, (int)$s->id, $dueAt]
+                    "INSERT IGNORE INTO wsf_run_steps (run_id, step_id, due_at, status, attempts, error_msg)
+                     VALUES (?, ?, ?, ?, 0, ?)",
+                    [
+                        $runId,
+                        (int)$s->id,
+                        $dueAt,
+                        $skip ? 'skipped' : 'pending',
+                        $skip ? 'Zeitpunkt lag bei der Anmeldung bereits in der Vergangenheit' : null,
+                    ]
                 );
             }
 
