@@ -1,9 +1,17 @@
 <?php
 /**
- * glulando.de — WebinarCommunityMailService v1.1 (07.08.2026)
+ * glulando.de — WebinarCommunityMailService v1.2 (10.08.2026)
  *
  * ZWEITE Mail nach der Webinar-Anmeldung: der Community-Zugang.
  *
+ * v1.2: FIX Dedup. Die Sperre galt pro E-Mail + Webinar, also EINMALIG fuer
+ *       immer. Wer sich zu einem spaeteren Termin desselben Evergreen-
+ *       Workshops erneut anmeldet, bekam die Zugangsmail nie wieder — und
+ *       damit auch keinen frischen Magic-Link, obwohl der alte laengst
+ *       abgelaufen sein kann. Gezaehlt wird jetzt pro ANMELDUNG: gesperrt
+ *       ist nur, was seit dem Anlegen dieser Registrierung schon rausging.
+ *       Der eigentliche Zweck der Sperre (kein Doppelversand bei mehrfachem
+ *       onConfirm) bleibt vollstaendig erhalten.
  * v1.1: + Abschnitt "So funktioniert dein Zugang". Der Teilnehmer hat nie
  *       ein Passwort vergeben (WsfLeadOnboardService legt passwortlos an) —
  *       ohne Erklaerung fragt er sich zwangslaeufig, wo seine Zugangsdaten
@@ -26,7 +34,8 @@
  * (webinar_registrations.user_id). Ohne User waere der Magic-Link wertlos —
  * dann wird bewusst NICHTS gesendet, statt auf eine Fehlerseite zu schicken.
  *
- * DEDUP: webinar_email_log, event 'community_access'.
+ * DEDUP: webinar_email_log, event 'community_access', ab created_at der
+ * aktuellen Registrierung.
  *
  * Template-Weg: sendByType('webinar_community', …) mit den Variablen
  * community_url, community_name, webinar_title, login_url. Fehlt das Template,
@@ -64,7 +73,7 @@ class WebinarCommunityMailService
         // Ohne Community-Zugang keine Zugangsmail (siehe Kopf).
         if (empty($reg->user_id) || empty($reg->optin_token)) return false;
 
-        if ($this->alreadySent($webinarId, $email)) return false;
+        if ($this->alreadySent($webinarId, $email, $reg->created_at ?? null)) return false;
 
         $host     = $this->host($webappId);
         $url      = 'https://' . $host . '/zugang?t=' . urlencode((string)$reg->optin_token) . '&to=feed';
@@ -95,7 +104,7 @@ class WebinarCommunityMailService
     {
         try {
             return $this->db->queryOne(
-                "SELECT r.optin_token, r.user_id, w.title AS webinar_title
+                "SELECT r.optin_token, r.user_id, r.created_at, w.title AS webinar_title
                  FROM webinar_registrations r
                  LEFT JOIN webinars w ON w.id = r.webinar_id
                  WHERE r.webinar_id = ? AND r.email = ?
@@ -108,9 +117,23 @@ class WebinarCommunityMailService
         }
     }
 
-    private function alreadySent(int $webinarId, string $email): bool
+    /**
+     * v1.2: Nur Versand SEIT dieser Anmeldung sperrt. Ohne Zeitpunkt
+     * (Alt-Datensatz ohne created_at) greift die alte, strengere Regel —
+     * lieber einmal zu wenig als eine Dublette.
+     */
+    private function alreadySent(int $webinarId, string $email, ?string $since): bool
     {
         try {
+            if (!empty($since)) {
+                $row = $this->db->queryOne(
+                    "SELECT id FROM webinar_email_log
+                     WHERE webinar_id = ? AND email = ? AND event = 'community_access'
+                       AND sent_at >= ? LIMIT 1",
+                    [$webinarId, $email, $since]
+                );
+                return (bool)$row;
+            }
             $row = $this->db->queryOne(
                 "SELECT id FROM webinar_email_log
                  WHERE webinar_id = ? AND email = ? AND event = 'community_access' LIMIT 1",
