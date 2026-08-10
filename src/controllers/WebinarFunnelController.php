@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — WebinarFunnelController v1.1
+ * glulando.de — WebinarFunnelController v1.2
  *
  * SSR-Controller fuer den Evergreen-Webinarraum.
  * Routen (Dispatch in public/index.php, host-fest nach Tenant-Resolution):
@@ -12,6 +12,14 @@
  * webapp_id wird aus $GLOBALS gezogen (nach TenantMiddleware gesetzt).
  * Nur status != 'ended' wird ausgeliefert.
  *
+ * v1.2 10.08.2026: Einlassfenster sperrt Rueckkehrer nicht mehr aus. Wer
+ *      waehrend des Workshops in die Community klickt und danach zurueck
+ *      will, lief nach Ablauf der Grace-Minuten in die Sperrseite — die
+ *      Grace ist aber ein Einlassfenster fuer Verspaetete, kein Rauswurf
+ *      fuer bereits Eingelassene. Jetzt: attended=1 → immer offen.
+ *      Zugleich wird attended erst NACH dem Check gesetzt; vorher markierte
+ *      der Aufruf den Verspaeteten als anwesend, obwohl er gesperrt wurde —
+ *      beim zweiten Versuch kam er dadurch durch.
  * v1.1 26.06.2026: Einlassfenster (join_grace_minutes). Kommt jemand spaeter
  *      als Slot-Start + Grace, wird statt des Raums eine Sperrseite mit dem
  *      naechsten verfuegbaren Termin gezeigt. Grace=0 → Feature aus.
@@ -48,12 +56,6 @@ class WebinarFunnelController
                  WHERE webinar_id = ? AND optin_token = ? LIMIT 1",
                 [(int)$w->id, $token]
             );
-            if ($reg && !$reg->attended) {
-                $this->db->execute(
-                    "UPDATE webinar_registrations SET attended = 1 WHERE id = ?",
-                    [(int)$reg->id]
-                );
-            }
         }
 
         // Wenn Registrierung Pflicht und kein gueltiger Token → zurueck zur Anmeldung
@@ -63,9 +65,18 @@ class WebinarFunnelController
         }
 
         // Einlassfenster: zu spaet → Sperrseite mit naechstem Termin.
+        // v1.2: Muss VOR dem attended-Update stehen — sonst gilt der gerade
+        // Abgewiesene beim naechsten Aufruf als Rueckkehrer.
         if ($this->joinClosed($w, $reg)) {
             $this->renderClosed($w, $slug);
             return;
+        }
+
+        if ($reg && !$reg->attended) {
+            $this->db->execute(
+                "UPDATE webinar_registrations SET attended = 1 WHERE id = ?",
+                [(int)$reg->id]
+            );
         }
 
         $mode = 'live';
@@ -146,6 +157,10 @@ class WebinarFunnelController
         $grace = (int)($sched['join_grace_minutes'] ?? 0);
         if ($grace <= 0) return false;                 // Feature aus
         if (!$reg || empty($reg->selected_time)) return false; // kein fixer Slot
+
+        // v1.2: Wer den Raum schon betreten hat, darf zurueck. Sonst wuerde
+        // ein Abstecher in die Community den Workshop endgueltig beenden.
+        if ((int)($reg->attended ?? 0) === 1) return false;
 
         $time = trim((string)$reg->selected_time);
         if (!preg_match('/^([01]?\d|2[0-3]):[0-5]\d$/', $time)) return false;
