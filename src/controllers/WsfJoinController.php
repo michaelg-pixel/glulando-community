@@ -1,11 +1,17 @@
 <?php
 /**
- * glulando.de — WsfJoinController v1.5 (07.08.2026)
+ * glulando.de — WsfJoinController v1.6 (10.08.2026)
  *
  * Magic-Link fuer Workshop-Teilnehmer.
  *
- *   GET /zugang?t={optin_token}[&to=room|replay|feed|stop]
+ *   GET /zugang?t={optin_token}[&to=room|replay|feed|space|stop][&s={space_id}]
  *
+ * v1.6: + Ziel "space" (mit numerischer Space-ID in `s`). Der Hinweis im
+ *       Webinarraum-Chat schickt Teilnehmer in den passenden Community-Space
+ *       statt nur auf das Dashboard — eine Frage landet damit dort, wo sie
+ *       auch beantwortet wird. Umgesetzt ueber den bestehenden Deep-Link
+ *       /dashboard?openSpace={id} (community-wa-open-space-from-url.js),
+ *       kein neuer Weg. Ohne gueltige ID faellt es auf den Feed zurueck.
  * v1.5: FIX — Teilnehmer landete trotz gesetztem Refresh-Cookie auf /login.
  *       Ursache lag NICHT hier, sondern im SPA-Bootstrap: auth-cross-
  *       subdomain.js loest das Cookie nur ein, wenn location.hash gesetzt
@@ -112,8 +118,12 @@ class WsfJoinController
         $currentHost = strtolower((string)($_SERVER['HTTP_HOST'] ?? ''));
         if (str_contains($currentHost, ':')) { $currentHost = explode(':', $currentHost)[0]; }
         if ($currentHost !== $targetHost && empty($_GET['h'])) {
+            // v1.6: Space-ID mitnehmen, sonst geht das Ziel beim Hostwechsel verloren.
+            $sp = $this->spaceParam();
             $this->redirect('https://' . $targetHost . '/zugang?t=' . urlencode($token)
-                . '&to=' . urlencode($to) . '&h=1');
+                . '&to=' . urlencode($to)
+                . ($sp > 0 ? '&s=' . $sp : '')
+                . '&h=1');
             return;
         }
 
@@ -248,6 +258,13 @@ class WsfJoinController
         );
     }
 
+    /** v1.6: Space-ID aus der URL, streng numerisch. 0 = nicht gesetzt. */
+    private function spaceParam(): int
+    {
+        $raw = preg_replace('/[^0-9]/', '', (string)($_GET['s'] ?? ''));
+        return $raw === '' ? 0 : (int)$raw;
+    }
+
     /** Nur feste interne Ziele — kein Open Redirect. */
     private function target(object $reg, string $token, string $to): string
     {
@@ -264,6 +281,14 @@ class WsfJoinController
                 return "https://{$host}/webinarraum/{$slug}/replay?reg={$token}";
             }
         }
+
+        // v1.6: direkt in den Space. Deep-Link der SPA, ID bleibt numerisch —
+        // die Zugriffspruefung macht wie ueberall die App selbst.
+        if ($to === 'space') {
+            $sp = $this->spaceParam();
+            if ($sp > 0) return "https://{$host}/dashboard?openSpace={$sp}";
+        }
+
         // v1.3: tour=1 -> Spotlight-Tour startet garantiert (siehe Kopf).
         return "https://{$host}/dashboard?tour=1";
     }
