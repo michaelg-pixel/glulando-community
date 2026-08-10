@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Course Payment Service v1.6.1
+ * glulando.de — Course Payment Service v1.7
  *
  * Behandelt Digistore24-Kaeufe von Videokursen + Bundles:
  *  - Resolved Produkt-ID gegen courses.digistore_product_id und
@@ -8,29 +8,37 @@
  *  - Legt Account an wenn Email-Kaeufer noch kein User ist
  *  - Schreibt course_enrollments (bei Bundle: pro enthaltenem Kurs einen)
  *  - Generiert Auto-Login-Token (course_access_tokens)
- *  - Versendet Welcome-Email via Mailjet mit Link zur Dankesseite
+ *  - Versendet Welcome-Email via Mailjet mit Auto-Login-Link (Magic Link)
  *
+ * v1.7 10.08.2026: FIX Zielbereich haengt jetzt an courses.audience, nicht
+ *       mehr allein an webapp_id. Webapp 1 IST die Community
+ *       (community.glulando.de) und enthaelt BEIDE Kurs-Arten:
+ *       audience='community' (Community-Kurse) und audience='mitglied'
+ *       (tenant-loser /mitglied-Bereich). v1.4-v1.6 schickten pauschal ALLE
+ *       Kaeufe auf webapp 1 nach /mitglied — ein Community-Kurs (z.B. "Optin
+ *       Pilot", audience='community') landete damit in einem Bereich, dessen
+ *       Kursliste ausschliesslich audience='mitglied' anzeigt: der Kaeufer sah
+ *       eine LEERE Kursliste. Neu:
+ *         audience='mitglied' -> Magic Link /kurs/danke/zugang?token=...
+ *                                (MemberMagicLoginController -> /mitglied)
+ *         sonst               -> Community-Danke-Seite
+ *                                {subdomain}/kurs/danke/{slug}?token=...
+ *       Gleiche Weiche wie MemberDigistoreController v4.6.
+ *       Ausserdem: Das temporaere Klartext-Passwort entfaellt in BEIDEN
+ *       Zweigen — beide Links loggen ueber das course_access_token
+ *       automatisch ein. Wer ein eigenes Passwort will, nutzt einmalig
+ *       "Passwort vergessen" auf der jeweiligen Login-Seite.
  * v1.6.1 10.08.2026: FIX Magic-Link-URL. v1.6 verlinkte auf
  *       https://glulando.de/kurs/zugang?token=... — dieser Pfad steht NICHT
  *       in der Dispatch-Whitelist von public/index.php und fiel deshalb in
- *       den SPA-Fallback (app.php) -> der Kaeufer landete auf der Login-/
- *       Magic-Link-Seite statt im Kurs. Neuer Pfad:
- *         https://glulando.de/kurs/danke/zugang?token=...
- *       Der Block preg_match('#^/kurs/danke/[a-z0-9][a-z0-9\-_]*$#i', ...)
- *       (index.php v3.21) dispatcht das bereits an den Router; die Route
- *       liegt in routes-magic-link.php und wird vor /kurs/danke/{slug}
- *       registriert -> greift zuerst. Kein Eingriff in index.php noetig.
- * v1.6 10.08.2026: MAGIC LINK statt temporaerem Passwort im Mitgliederbereich.
- *       Die Kauf-Mail fuer Master-Kurse (glulando.de/mitglied) zeigte bisher
- *       ein Klartext-Passwort ("Temporaeres Passwort: fb0f84...") und einen
- *       Button auf /mitglied — der Kaeufer musste das Passwort abtippen.
- *       Der Kauf erzeugt ohnehin schon ein course_access_token (7 Tage); das
- *       wurde im /mitglied-Zweig nur nie genutzt. Jetzt loest
- *       MemberMagicLoginController dieses Token ein, setzt die gl_member-
- *       Cookies und leitet direkt in den Kurs. Kein Passwort mehr in der
- *       Mail; wer spaeter eines will, nutzt "Passwort vergessen" auf
- *       /mitglied. Der Community-Zweig (andere Tenants) bleibt unveraendert
- *       beim bisherigen Danke-Seiten-Flow.
+ *       den SPA-Fallback (app.php) -> der Kaeufer landete auf der Login-Seite.
+ *       Neuer Pfad: /kurs/danke/zugang?token=... (index.php v3.21 dispatcht
+ *       /kurs/danke/* bereits; die Route liegt in routes-magic-link.php und
+ *       wird vor /kurs/danke/{slug} registriert -> greift zuerst).
+ * v1.6 10.08.2026: MAGIC LINK statt temporaerem Passwort. Der Kauf erzeugt
+ *       ohnehin ein course_access_token (7 Tage); im /mitglied-Zweig wurde es
+ *       nur nie genutzt. MemberMagicLoginController loest es ein, setzt die
+ *       gl_member-Cookies und leitet direkt in den Kurs.
  *       Zusaetzlich: Anrede-Bug behoben — bei fehlendem Namen stand in der
  *       Mail "Hallo Hallo,".
  * v1.5 27.07.2026: + TransformationAccessService-Hook (3 Stellen, additiv).
@@ -38,23 +46,13 @@
  *          aus digistore_product_mappings angewendet.
  *       2) Produkte MIT befristeter Laufzeit sind Community-Produkte
  *          (Space/Q&A/KI sind Teil des Angebots) -> die Welcome-Mail zeigt
- *          auf die Community-Subdomain statt auf glulando.de/mitglied,
- *          auch wenn sie auf der Master-Webapp (id=1) liegen.
+ *          auf die Community-Subdomain statt auf glulando.de/mitglied.
  *          Produkte OHNE Laufzeit verhalten sich exakt wie bisher.
  *       3) Refund entzieht zusaetzlich Laufzeit + Space-Zugang.
  *       Ohne passenden Mapping-Eintrag aendert sich NICHTS am alten Verhalten.
  * v1.4 25.06.2026: Master-Webapp (webapp_id=1) -> Mitgliederbereich.
- *       sendAccessMail() lenkt Kaeufe auf der Master-Webapp (eigene
- *       Mitglieder-Kurse) jetzt auf https://glulando.de/mitglied statt in die
- *       Community. (v1.6: Login jetzt per Magic Link statt Passwort.)
- *       Der /mitglied-Login (PlatformMemberAreaController) existiert bereits und
- *       liest course_enrollments auf webapp_id=1. ALLE anderen Tenants bleiben
- *       unveraendert beim Community-Danke-Seiten-Flow mit Auto-Login-Token
- *       (v1.3-Verhalten). Klarer webapp_id===1-Guard, kein Seiteneffekt.
+ *       (v1.7: durch die audience-Weiche ersetzt.)
  * v1.3 02.06.2026: FIX Kaeufer landeten auf /mitglied statt in der Community.
- *       sendAccessMail() nutzt fuer alle Tenants die Community-Subdomain +
- *       Danke-Seite mit Auto-Login-Token. (Fuer Master in v1.4 wieder gezielt
- *       auf /mitglied umgestellt — das war die urspruengliche Absicht.)
  * v1.2: Neu angelegte Kaeufer bekommen email_verified_at = NOW() +
  *       signup_source_type = 'digistore24'. Ein DS24-Kauf belegt eine
  *       echte E-Mail -> Verify ist redundant.
@@ -178,9 +176,9 @@ class CoursePaymentService
     // ───────────────────────────────────────────────────────────────
     private function resolvePurchase(string $productId): ?array
     {
-        // 1. Einzelkurs
+        // 1. Einzelkurs — v1.7: + audience (steuert den Zielbereich).
         $course = $this->db->queryOne(
-            "SELECT id, webapp_id, slug, title, ds24_thankyou_url
+            "SELECT id, webapp_id, slug, title, audience, ds24_thankyou_url
              FROM courses
              WHERE digistore_product_id = ? AND status = 'published'
              LIMIT 1",
@@ -193,11 +191,12 @@ class CoursePaymentService
                 'webapp_id'   => (int)$course->webapp_id,
                 'slug'        => (string)$course->slug,
                 'title'       => (string)$course->title,
+                'audience'    => (string)($course->audience ?? 'community'),
                 'thankyou_url'=> (string)($course->ds24_thankyou_url ?? ''),
             ];
         }
 
-        // 2. Bundle
+        // 2. Bundle — Bundles haben kein audience-Feld: immer Community-Flow.
         $bundle = $this->db->queryOne(
             "SELECT id, webapp_id, slug, name AS title, courses, ds24_thankyou_url
              FROM course_bundles
@@ -215,6 +214,7 @@ class CoursePaymentService
                 'webapp_id'   => (int)$bundle->webapp_id,
                 'slug'        => (string)$bundle->slug,
                 'title'       => (string)$bundle->title,
+                'audience'    => 'community',
                 'thankyou_url'=> (string)($bundle->ds24_thankyou_url ?? ''),
             ];
         }
@@ -241,6 +241,9 @@ class CoursePaymentService
         $first = trim((string)($data['address_first_name'] ?? ''));
         $last  = trim((string)($data['address_last_name'] ?? ''));
         $name  = trim("{$first} {$last}") ?: 'Kursteilnehmer';
+        // Zufalls-Passwort: der Account bekommt seinen Zugang ueber den
+        // Auto-Login-Link; ein eigenes Passwort setzt der Kaeufer bei Bedarf
+        // ueber "Passwort vergessen". Kein Klartext-Versand mehr (v1.7).
         $tempPw = bin2hex(random_bytes(8));
 
         // v1.2: email_verified_at = NOW() (DS24-Kauf belegt echte E-Mail) +
@@ -256,7 +259,6 @@ class CoursePaymentService
         $this->ensureMembership($userId, $webappId);
 
         $user = $this->db->queryOne("SELECT id, email, first_name, last_name FROM users WHERE id = ?", [$userId]);
-        $user->_temp_password = $tempPw;
         return $user;
     }
 
@@ -302,22 +304,24 @@ class CoursePaymentService
             $ms = new MailService();
             if (!$ms->isConfigured()) { error_log('[CoursePayment] Mailjet nicht konfiguriert'); return; }
 
-            // v1.4: Master-Webapp (eigene Mitglieder-Kurse) -> tenant-loser
-            // Mitgliederbereich glulando.de/mitglied.
-            // v1.6/v1.6.1: Login dort per MAGIC LINK
-            // (/kurs/danke/zugang?token=...) statt temporaerem Passwort.
-            // ALLE anderen Tenants: Community-Subdomain + Danke-Seite mit
-            // Auto-Login-Token (v1.3-Verhalten, unveraendert).
-            // v1.5: $forceCommunity kippt das gezielt fuer Produkte mit
-            // Laufzeit (Space/Q&A/KI sind dort Teil des Produkts).
-            $isMaster = ((int)$resolved['webapp_id'] === self::MASTER_WEBAPP_ID) && !$forceCommunity;
+            // v1.7: Weiche haengt an courses.audience, nicht an webapp_id.
+            // Webapp 1 ist die Community und enthaelt beide Kurs-Arten.
+            //   audience='mitglied' -> tenant-loser Mitgliederbereich
+            //   sonst               -> Community-Subdomain
+            // $forceCommunity (v1.5, Produkte mit Laufzeit) kippt es zusaetzlich.
+            $isMemberArea = ($resolved['audience'] ?? 'community') === 'mitglied'
+                && (int)$resolved['webapp_id'] === self::MASTER_WEBAPP_ID
+                && !$forceCommunity;
 
-            if ($isMaster) {
-                $base = "https://glulando.de";
-                $thankUrl = "{$base}/kurs/danke/zugang?token=" . urlencode($token);
+            if ($isMemberArea) {
+                // Magic Link -> MemberMagicLoginController (Cookies + Redirect
+                // in den Kurs). Route: routes-magic-link.php v1.2.
+                $thankUrl = "https://glulando.de/kurs/danke/zugang?token=" . urlencode($token);
                 $ctaLabel = "\u{1F680} Zu deinen Kursen";
-                $loginUrl = "{$base}/mitglied";
+                $loginUrl = "https://glulando.de/mitglied";
             } else {
+                // Community-Danke-Seite mit Auto-Login-Token
+                // (CourseThankYouController: Consent-Gate + Player-Redirect).
                 $subdomain = $this->getSubdomain($resolved['webapp_id']);
                 $base = "https://{$subdomain}.glulando.de";
                 $thankUrl = "{$base}/kurs/danke/" . rawurlencode($resolved['slug']) . "?token=" . urlencode($token);
@@ -330,24 +334,17 @@ class CoursePaymentService
             $greeting = $fullName !== '' ? 'Hallo ' . htmlspecialchars($fullName) : 'Hallo';
             $name     = $fullName !== '' ? $fullName : 'Mitglied';
 
-            $tempPw = $user->_temp_password ?? null;
             $title = htmlspecialchars($resolved['title']);
             $orderIdEsc = htmlspecialchars($orderId);
             $amountFmt = number_format($amount, 2, ',', '.') . ' &euro;';
             $emailEsc = htmlspecialchars((string)$user->email);
 
-            // v1.6: Mitgliederbereich -> Magic-Link-Hinweis (kein Passwort mehr
-            // in der Mail). Community -> unveraendert temporaeres Passwort.
-            if ($isMaster) {
-                $pwBlock = "<p style='margin:0 0 14px;font-size:14px;color:#475569;'><strong>Kein Passwort n&ouml;tig.</strong><br>"
-                    . "<span style='font-size:12px;color:#94a3b8'>Der Button loggt dich automatisch ein &mdash; der Link ist <strong>7 Tage</strong> g&uuml;ltig. "
-                    . "Danach kommst du jederzeit &uuml;ber <a href='{$loginUrl}' style='color:#64748b'>{$loginUrl}</a> rein "
-                    . "(dort einmalig &bdquo;Passwort vergessen&ldquo; nutzen, um ein eigenes Passwort zu setzen).</span></p>";
-            } elseif ($tempPw) {
-                $pwBlock = "<p style='margin:0 0 14px;font-size:14px;color:#475569;'><strong>Tempor&auml;res Passwort:</strong> <code style='background:#f1f5f9;padding:3px 8px;border-radius:4px'>{$tempPw}</code><br><span style='font-size:12px;color:#94a3b8'>F&uuml;r den Login mit deiner E-Mail unter <a href='{$loginUrl}' style='color:#64748b'>{$loginUrl}</a>. Bitte &auml;ndere es nach dem ersten Login.</span></p>";
-            } else {
-                $pwBlock = '';
-            }
+            // v1.7: Kein Klartext-Passwort mehr — beide Links loggen per Token
+            // automatisch ein.
+            $pwBlock = "<p style='margin:0 0 14px;font-size:14px;color:#475569;'><strong>Kein Passwort n&ouml;tig.</strong><br>"
+                . "<span style='font-size:12px;color:#94a3b8'>Der Button loggt dich automatisch ein &mdash; der Link ist <strong>7 Tage</strong> g&uuml;ltig. "
+                . "Danach kommst du jederzeit &uuml;ber <a href='{$loginUrl}' style='color:#64748b'>{$loginUrl}</a> rein "
+                . "(dort einmalig &bdquo;Passwort vergessen&ldquo; nutzen, um ein eigenes Passwort zu setzen).</span></p>";
 
             $subject = "\u{1F393} Dein Zugang zu: {$resolved['title']}";
 
@@ -395,7 +392,7 @@ class CoursePaymentService
 </body></html>";
 
             $ms->send((string)$user->email, $name, $subject, $html);
-            error_log("[CoursePayment] Mail an {$user->email} (Order {$orderId}, Magic: " . ($isMaster ? 'ja' : 'nein') . ")");
+            error_log("[CoursePayment] Mail an {$user->email} (Order {$orderId}, Ziel: " . ($isMemberArea ? '/mitglied' : 'community') . ")");
         } catch (\Throwable $e) {
             error_log('[CoursePayment] Mail-Fehler: ' . $e->getMessage());
         }
