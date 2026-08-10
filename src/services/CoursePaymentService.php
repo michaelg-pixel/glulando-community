@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Course Payment Service v1.5
+ * glulando.de — Course Payment Service v1.6
  *
  * Behandelt Digistore24-Kaeufe von Videokursen + Bundles:
  *  - Resolved Produkt-ID gegen courses.digistore_product_id und
@@ -10,6 +10,19 @@
  *  - Generiert Auto-Login-Token (course_access_tokens)
  *  - Versendet Welcome-Email via Mailjet mit Link zur Dankesseite
  *
+ * v1.6 10.08.2026: MAGIC LINK statt temporaerem Passwort im Mitgliederbereich.
+ *       Die Kauf-Mail fuer Master-Kurse (glulando.de/mitglied) zeigte bisher
+ *       ein Klartext-Passwort ("Temporaeres Passwort: fb0f84...") und einen
+ *       Button auf /mitglied — der Kaeufer musste das Passwort abtippen.
+ *       Der Kauf erzeugt ohnehin schon ein course_access_token (7 Tage); das
+ *       wurde im /mitglied-Zweig nur nie genutzt. Jetzt:
+ *         Button -> https://glulando.de/kurs/zugang?token=...
+ *       (MemberMagicLoginController setzt gl_member-Cookies und leitet direkt
+ *       in den Kurs). Kein Passwort mehr in der Mail; wer spaeter eines will,
+ *       nutzt "Passwort vergessen" auf /mitglied. Der Community-Zweig (andere
+ *       Tenants) bleibt unveraendert beim bisherigen Danke-Seiten-Flow.
+ *       Zusaetzlich: Anrede-Bug behoben — bei fehlendem Namen stand in der
+ *       Mail "Hallo Hallo,".
  * v1.5 27.07.2026: + TransformationAccessService-Hook (3 Stellen, additiv).
  *       1) Nach den Enrollments werden Zugangsstufe + Laufzeit + VIP-Space
  *          aus digistore_product_mappings angewendet.
@@ -23,7 +36,7 @@
  * v1.4 25.06.2026: Master-Webapp (webapp_id=1) -> Mitgliederbereich.
  *       sendAccessMail() lenkt Kaeufe auf der Master-Webapp (eigene
  *       Mitglieder-Kurse) jetzt auf https://glulando.de/mitglied statt in die
- *       Community. Login per E-Mail + temporaerem Passwort (beides in der Mail).
+ *       Community. (v1.6: Login jetzt per Magic Link statt Passwort.)
  *       Der /mitglied-Login (PlatformMemberAreaController) existiert bereits und
  *       liest course_enrollments auf webapp_id=1. ALLE anderen Tenants bleiben
  *       unveraendert beim Community-Danke-Seiten-Flow mit Auto-Login-Token
@@ -280,16 +293,17 @@ class CoursePaymentService
             if (!$ms->isConfigured()) { error_log('[CoursePayment] Mailjet nicht konfiguriert'); return; }
 
             // v1.4: Master-Webapp (eigene Mitglieder-Kurse) -> tenant-loser
-            // Mitgliederbereich glulando.de/mitglied. Login per E-Mail + temp.
-            // Passwort. ALLE anderen Tenants: Community-Subdomain + Danke-Seite
-            // mit Auto-Login-Token (v1.3-Verhalten, unveraendert).
+            // Mitgliederbereich glulando.de/mitglied.
+            // v1.6: Login dort per MAGIC LINK (/kurs/zugang?token=...) statt
+            // temporaerem Passwort. ALLE anderen Tenants: Community-Subdomain +
+            // Danke-Seite mit Auto-Login-Token (v1.3-Verhalten, unveraendert).
             // v1.5: $forceCommunity kippt das gezielt fuer Produkte mit
             // Laufzeit (Space/Q&A/KI sind dort Teil des Produkts).
             $isMaster = ((int)$resolved['webapp_id'] === self::MASTER_WEBAPP_ID) && !$forceCommunity;
 
             if ($isMaster) {
                 $base = "https://glulando.de";
-                $thankUrl = "{$base}/mitglied";
+                $thankUrl = "{$base}/kurs/zugang?token=" . urlencode($token);
                 $ctaLabel = "\u{1F680} Zu deinen Kursen";
                 $loginUrl = "{$base}/mitglied";
             } else {
@@ -300,17 +314,29 @@ class CoursePaymentService
                 $loginUrl = "{$base}/login";
             }
 
-            $name = trim(($user->first_name ?? '') . ' ' . ($user->last_name ?? '')) ?: 'Hallo';
+            // v1.6: Anrede-Fix. Vorher stand bei fehlendem Namen "Hallo Hallo,".
+            $fullName = trim(($user->first_name ?? '') . ' ' . ($user->last_name ?? ''));
+            $greeting = $fullName !== '' ? 'Hallo ' . htmlspecialchars($fullName) : 'Hallo';
+            $name     = $fullName !== '' ? $fullName : 'Mitglied';
+
             $tempPw = $user->_temp_password ?? null;
             $title = htmlspecialchars($resolved['title']);
             $orderIdEsc = htmlspecialchars($orderId);
             $amountFmt = number_format($amount, 2, ',', '.') . ' &euro;';
             $emailEsc = htmlspecialchars((string)$user->email);
 
-            // Echte Umlaut-Entities statt ae/ue-Workaround.
-            $pwBlock = $tempPw
-                ? "<p style='margin:0 0 14px;font-size:14px;color:#475569;'><strong>Tempor&auml;res Passwort:</strong> <code style='background:#f1f5f9;padding:3px 8px;border-radius:4px'>{$tempPw}</code><br><span style='font-size:12px;color:#94a3b8'>F&uuml;r den Login mit deiner E-Mail unter <a href='{$loginUrl}' style='color:#64748b'>{$loginUrl}</a>. Bitte &auml;ndere es nach dem ersten Login.</span></p>"
-                : '';
+            // v1.6: Mitgliederbereich -> Magic-Link-Hinweis (kein Passwort mehr
+            // in der Mail). Community -> unveraendert temporaeres Passwort.
+            if ($isMaster) {
+                $pwBlock = "<p style='margin:0 0 14px;font-size:14px;color:#475569;'><strong>Kein Passwort n&ouml;tig.</strong><br>"
+                    . "<span style='font-size:12px;color:#94a3b8'>Der Button loggt dich automatisch ein &mdash; der Link ist <strong>7 Tage</strong> g&uuml;ltig. "
+                    . "Danach kommst du jederzeit &uuml;ber <a href='{$loginUrl}' style='color:#64748b'>{$loginUrl}</a> rein "
+                    . "(dort einmalig &bdquo;Passwort vergessen&ldquo; nutzen, um ein eigenes Passwort zu setzen).</span></p>";
+            } elseif ($tempPw) {
+                $pwBlock = "<p style='margin:0 0 14px;font-size:14px;color:#475569;'><strong>Tempor&auml;res Passwort:</strong> <code style='background:#f1f5f9;padding:3px 8px;border-radius:4px'>{$tempPw}</code><br><span style='font-size:12px;color:#94a3b8'>F&uuml;r den Login mit deiner E-Mail unter <a href='{$loginUrl}' style='color:#64748b'>{$loginUrl}</a>. Bitte &auml;ndere es nach dem ersten Login.</span></p>";
+            } else {
+                $pwBlock = '';
+            }
 
             $subject = "\u{1F393} Dein Zugang zu: {$resolved['title']}";
 
@@ -322,7 +348,7 @@ class CoursePaymentService
   <tr><td style='background:#0f0f0f;padding:20px 24px;'><span style='color:#e8c97a;font-size:20px;font-weight:700;'>glulando</span></td></tr>
   <tr><td style='padding:32px 24px;'>
     <h1 style='margin:0 0 8px;font-size:22px;color:#1e293b;'>\u{1F389} Willkommen!</h1>
-    <p style='margin:0 0 16px;font-size:15px;color:#475569;'>Hallo {$name},<br>vielen Dank f&uuml;r deinen Kauf. Dein Zugang zu <strong>{$title}</strong> ist sofort aktiv.</p>
+    <p style='margin:0 0 16px;font-size:15px;color:#475569;'>{$greeting},<br>vielen Dank f&uuml;r deinen Kauf. Dein Zugang zu <strong>{$title}</strong> ist sofort aktiv.</p>
 
     {$pwBlock}
 
@@ -358,7 +384,7 @@ class CoursePaymentService
 </body></html>";
 
             $ms->send((string)$user->email, $name, $subject, $html);
-            error_log("[CoursePayment] Mail an {$user->email} (Order {$orderId})");
+            error_log("[CoursePayment] Mail an {$user->email} (Order {$orderId}, Magic: " . ($isMaster ? 'ja' : 'nein') . ")");
         } catch (\Throwable $e) {
             error_log('[CoursePayment] Mail-Fehler: ' . $e->getMessage());
         }
