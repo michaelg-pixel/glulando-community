@@ -1,37 +1,33 @@
 /**
- * member-onboarding-tour.js v2.4 (07.08.2026)
+ * member-onboarding-tour.js v2.5 (10.08.2026)
  *
- * v2.4: FIX — beim Feed-Step verschwand die Sprechblase komplett.
- *   Ursache: die Blase wird relativ zum Ziel gesetzt. Passt sie nicht mehr
- *   darunter, landete sie im else-Zweig ueber dem Ziel:
- *       bottom = innerHeight - r.top + 18
- *   #wa-ct (die mittlere Spalte) beginnt aber fast ganz oben und ist fast so
- *   hoch wie der Bildschirm -> r.top ~ 0 -> bottom ~ innerHeight -> die Blase
- *   stand vollstaendig OBERHALB des sichtbaren Bereichs. Bei kleinen Zielen
- *   (Chip, Composer) fiel das nie auf.
- *   Jetzt: placeBubble() prueft beide Richtungen auf echten Platz und faellt
- *   sonst auf eine feste Position unten zurueck (der Spotlight ist ohnehin auf
- *   50% Bildschirmhoehe gedeckelt, unten ist also abgedunkelter Raum frei).
- *   Zusaetzlich clampBubble() NACH dem Rendern: die Hoehe der Blase steht erst
- *   mit dem Inhalt fest (z.B. die Punkte-Liste ist deutlich hoeher) — ragt sie
- *   aus dem Viewport, wird sie zurueckgeholt. Damit kann kein Step mehr
- *   unsichtbar werden.
+ * v2.5: SICHTBARKEIT. Neue Member haben die Tour uebersehen.
+ *   Ursachen:
+ *   (a) Bei Steps OHNE Ziel (u.a. der erste "Willkommen"-Step) wurde der
+ *       Spotlight auf display:none gesetzt. Die Abdunklung steckt aber im
+ *       box-shadow des Spotlights -> kein Spotlight = KEINE Abdunklung.
+ *       Die Tour sah damit aus wie ein beliebiges kleines Kaestchen.
+ *       Jetzt: eigenes Dim-Layer (.gl-obt-dim), das genau dann eingeblendet
+ *       wird, wenn kein Spotlight aktiv ist.
+ *   (b) Die Blase stand auf Desktop am linken Rand: im Media-Query steht
+ *       left:auto;right:auto, und ohne beide Werte faellt ein fixed-Element
+ *       auf seine statische Position (= linke obere Ecke des Overlays).
+ *       Jetzt: horizontal am Ziel ausgerichtet bzw. zentriert (placeBubbleX).
+ *   (c) Parallel oeffnete das Benachrichtigungs-Sheet
+ *       (member-newsletter-optin-patch.js) bzw. der Push-Banner
+ *       (member-push-optin-guard-patch.js). Member klickten dort herum und
+ *       verloren die Tour aus dem Blick. Jetzt: beide werden waehrend der
+ *       Tour geparkt (display:none) und danach unveraendert wieder
+ *       freigegeben — kein Eingriff in deren Logik.
  *
- * v2.3: (a) Feed-Step zeigte die falsche Spalte (#wa-items = linke Liste),
- *   korrigiert auf #wa-ct. (b) Serverseitiger Marker member_tour_status ueber
- *   GET /engagement/tour-status + POST /engagement/tour-complete, damit die
- *   Tour geraeteuebergreifend nur einmal laeuft.
- * v2.2: TOUR LAEUFT NUR NOCH EINMAL — ?tour=1 haengt den localStorage-Marker
- *   nicht mehr aus, Marker wird bereits beim START gesetzt. Offene Schritte
- *   bleiben in der "Erste Schritte"-Karte links sichtbar
- *   (member-onboarding-checklist.js), die die Tour per Klick erneut startet.
- * v2.1: Start-Guard (targetReady), Retry statt Sofort-Fallback (`retries`),
- *   Werbelink-Karte wird in den Viewport gescrollt, Punkte-Uebersicht-Step
- *   mit html()-Funktion (earn_rules).
- * v2.0: Tour neu geschnitten — von "Feature-Rundgang" zu "was tue ich jetzt".
- * v1.7: + erzwungener Start via ?tour=1 (einmal beim Laden gelesen).
- * v1.6: noSkip + altText statt kommentarlosem Verschlucken.
- * v1.5–v1.1: Werbelink-, Kurse-, Tagebuch-, Space-Steps; Admin-Guard.
+ * v2.4: placeBubble/clampBubble — Blase kann in keinem Step mehr ausserhalb
+ *   des Viewports landen (Feed-Step mit bildschirmhohem Ziel).
+ * v2.3: Feed-Step auf #wa-ct korrigiert; Server-Marker member_tour_status
+ *   ueber /engagement/tour-status + /engagement/tour-complete.
+ * v2.2: Tour laeuft nur einmal (Marker bereits beim START gesetzt).
+ * v2.1: Start-Guard (targetReady), Retry statt Sofort-Fallback, Punkte-Step.
+ * v2.0: Tour neu geschnitten — "was tue ich jetzt" statt Feature-Rundgang.
+ * v1.7–v1.1: ?tour=1, noSkip/altText, Werbelink-/Kurse-/Tagebuch-Steps.
  *
  * Spotlight via box-shadow-Cutout (kein z-index-Hack an Targets).
  * Overlay-ID gl-onbtour-overlay — bewusst NICHT gl-tour-overlay, da
@@ -66,6 +62,37 @@ function esc(s){
     return String(s==null?'':s).replace(/[&<>"']/g,function(c){
         return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
     });
+}
+
+// ── v2.5: konkurrierende Overlays waehrend der Tour parken ────────
+// #gl-notify-sheet  = member-newsletter-optin-patch.js (Push + Newsletter)
+// #gl-push-optin-bar= member-push-optin-guard-patch.js (Push-Banner)
+// Beide behalten ihre Logik, sie werden nur ausgeblendet und danach
+// exakt auf ihren vorherigen display-Wert zurueckgesetzt.
+var PARK_SEL='#gl-notify-sheet,#gl-push-optin-bar';
+var parked=[], parkTimer=null;
+
+function parkOthers(){
+    var list=document.querySelectorAll(PARK_SEL);
+    for(var i=0;i<list.length;i++){
+        var el=list[i];
+        if(el.getAttribute('data-obt-park')) continue;
+        el.setAttribute('data-obt-park','1');
+        parked.push([el, el.style.display]);
+        el.style.display='none';
+    }
+}
+function restoreOthers(){
+    for(var i=0;i<parked.length;i++){
+        var el=parked[i][0];
+        if(!el) continue;
+        try{
+            el.style.display=parked[i][1]||'';
+            el.removeAttribute('data-obt-park');
+        }catch(e){}
+    }
+    parked=[];
+    if(parkTimer){ clearInterval(parkTimer); parkTimer=null; }
 }
 
 /** Sichtbarkeitspruefung: Element hat Groesse und liegt im Viewport. */
@@ -257,10 +284,14 @@ function injectCSS(){
     var s=document.createElement('style'); s.id='gl-onbtour-css';
     s.textContent=[
         '#'+OV_ID+'{position:fixed;inset:0;z-index:100000}',
+        // v2.5: Abdunklung fuer Steps ohne Spotlight (sonst gar kein Dim)
+        '.gl-obt-dim{position:absolute;inset:0;background:rgba(15,23,42,.72);',
+        'opacity:0;transition:opacity .25s ease;pointer-events:none}',
+        '.gl-obt-dim.on{opacity:1}',
         '.gl-obt-spot{position:fixed;border-radius:14px;',
-        'box-shadow:0 0 0 9999px rgba(15,23,42,.62);transition:all .3s ease;pointer-events:none}',
+        'box-shadow:0 0 0 9999px rgba(15,23,42,.72);transition:all .3s ease;pointer-events:none}',
         '.gl-obt-bubble{position:fixed;background:#fff;border-radius:14px;padding:16px;',
-        'box-shadow:0 8px 30px rgba(0,0,0,.3);max-width:320px;z-index:100001;',
+        'box-shadow:0 10px 40px rgba(0,0,0,.45);max-width:340px;z-index:100001;',
         'left:12px;right:12px;margin:0 auto;max-height:calc(100vh - 32px);overflow-y:auto;',
         'transition:top .3s ease,bottom .3s ease}',
         '.gl-obt-txt{font-size:14.5px;line-height:1.5;color:#111b21}',
@@ -283,7 +314,8 @@ function injectCSS(){
         'border-radius:11px;padding:10px 20px;font-size:14px;font-weight:700;cursor:pointer;',
         'min-height:44px;-webkit-tap-highlight-color:transparent}',
         '.gl-obt-next:active{transform:scale(.96)}',
-        '@media(min-width:769px){.gl-obt-bubble{left:auto;right:auto;width:320px}}'
+        // v2.5: Desktop — Breite fest, horizontale Lage setzt placeBubbleX()
+        '@media(min-width:769px){.gl-obt-bubble{width:340px;margin:0}}'
     ].join('');
     document.head.appendChild(s);
 }
@@ -292,8 +324,6 @@ function injectCSS(){
  * v2.4: Blase relativ zum Ziel setzen — mit echtem Platz-Check in BEIDE
  * Richtungen. Fuellt das Ziel den Bildschirm (z.B. die mittlere Spalte),
  * gibt es weder unter noch ueber ihm Platz; dann steht die Blase fest unten.
- * Der Spotlight ist auf 50% Bildschirmhoehe gedeckelt, unten bleibt also
- * abgedunkelter Raum frei.
  */
 function placeBubble(bub, r, pad){
     var H = window.innerHeight, need = 200;
@@ -305,10 +335,25 @@ function placeBubble(bub, r, pad){
 }
 
 /**
+ * v2.5: Horizontale Lage. Ohne left/right faellt ein fixed-Element auf seine
+ * statische Position — auf Desktop klebte die Blase deshalb am linken Rand
+ * und wirkte wie ein Fremdkoerper. Mit Ziel: am Ziel ausgerichtet, in den
+ * Viewport geklemmt. Ohne Ziel: mittig. Auf Mobile bleibt das CSS
+ * (left/right 12px + margin auto) zustaendig.
+ */
+function placeBubbleX(bub, r){
+    if(window.innerWidth < 769){ bub.style.left=''; bub.style.right=''; return; }
+    var W = window.innerWidth;
+    var w = bub.offsetWidth || 340;
+    var x = r ? (r.left + r.width/2 - w/2) : (W/2 - w/2);
+    x = Math.max(12, Math.min(x, W - w - 12));
+    bub.style.left = x + 'px';
+    bub.style.right = 'auto';
+}
+
+/**
  * v2.4: Sicherheitsnetz NACH dem Rendern. Die Hoehe der Blase steht erst mit
- * dem Inhalt fest (die Punkte-Liste ist z.B. deutlich hoeher als ein
- * Zweizeiler). Ragt sie aus dem Viewport, wird sie zurueckgeholt — kein Step
- * darf unsichtbar sein.
+ * dem Inhalt fest. Ragt sie aus dem Viewport, wird sie zurueckgeholt.
  */
 function clampBubble(bub){
     var H = window.innerHeight;
@@ -337,6 +382,7 @@ function endTour(completed){
     active=false;
     var ov=document.getElementById(OV_ID);
     if(ov) ov.remove();
+    restoreOthers(); // v2.5: Push-/Newsletter-Sheet wieder freigeben
     setLsDone();
     // Alte Desktop-Tour (member-engagement.js) dauerhaft deaktivieren
     API.post('/engagement/tour-complete').catch(function(){});
@@ -369,10 +415,21 @@ function startTour(){
     injectCSS();
     loadEarnRules(); // v2.1: laeuft parallel, Step wartet nicht darauf
 
+    // v2.5: konkurrierende Sheets sofort und danach zyklisch parken —
+    // das Newsletter-Sheet oeffnet erst ~3 Sek. nach dem Laden.
+    parkOthers();
+    if(parkTimer) clearInterval(parkTimer);
+    parkTimer=setInterval(function(){
+        if(!active){ clearInterval(parkTimer); parkTimer=null; return; }
+        parkOthers();
+    }, 700);
+
     var st=steps(), idx=0;
     var ov=document.createElement('div');
     ov.id=OV_ID;
-    ov.innerHTML='<div class="gl-obt-spot" id="gl-obt-spot"></div><div class="gl-obt-bubble" id="gl-obt-bubble"></div>';
+    ov.innerHTML='<div class="gl-obt-dim" id="gl-obt-dim"></div>'
+        +'<div class="gl-obt-spot" id="gl-obt-spot"></div>'
+        +'<div class="gl-obt-bubble" id="gl-obt-bubble"></div>';
     document.body.appendChild(ov);
 
     function visibleTarget(s){
@@ -399,6 +456,7 @@ function startTour(){
 
         var spot=document.getElementById('gl-obt-spot');
         var bub=document.getElementById('gl-obt-bubble');
+        var dim=document.getElementById('gl-obt-dim');
         if(!spot || !bub){ endTour(false); return; }
 
         var hasTarget=!!(s.sel || s.find);
@@ -414,10 +472,13 @@ function startTour(){
 
         var base=(typeof s.html==='function') ? s.html() : s.text;
         var txt=(!el && s.altText) ? s.altText : base;
+        var rect=null;
 
         if(el){
             var r=el.getBoundingClientRect();
             var pad=6;
+            rect=r;
+            if(dim) dim.classList.remove('on'); // Spotlight dunkelt selbst ab
             spot.style.display='block';
             spot.style.top=(r.top-pad)+'px';
             spot.style.left=(r.left-pad)+'px';
@@ -426,6 +487,7 @@ function startTour(){
             placeBubble(bub, r, pad); // v2.4
         } else {
             spot.style.display='none';
+            if(dim) dim.classList.add('on'); // v2.5: sonst KEINE Abdunklung
             bub.style.top='50%'; bub.style.bottom='auto';
             bub.style.transform='translateY(-50%)';
         }
@@ -442,7 +504,8 @@ function startTour(){
             '<button class="gl-obt-next" data-obt-next>'+(isLast?'Los geht\u0027s! \uD83D\uDE80':'Weiter \u2192')+'</button>'+
             '</div></div>';
 
-        clampBubble(bub); // v2.4: erst jetzt steht die Hoehe fest
+        placeBubbleX(bub, rect); // v2.5: erst jetzt steht die Breite fest
+        clampBubble(bub);        // v2.4: erst jetzt steht die Hoehe fest
 
         bub.querySelector('[data-obt-next]').addEventListener('click',function(){
             if(isLast){ endTour(true); } else { bub.style.transform=''; idx++; show(); }
@@ -505,5 +568,5 @@ var bootInt=setInterval(async function(){
     startWhenWelcomeClosed();
 },900);
 
-window.__glObtourLoaded='2.4';
+window.__glObtourLoaded='2.5';
 })();
