@@ -1,11 +1,18 @@
 <?php
 /**
- * glulando.de — WebinarLandingController v1.0
+ * glulando.de — WebinarLandingController v1.1
  *
  * SSR-Anmeldeseite fuer das Evergreen-Webinar.
  * Route (Dispatch in public/index.php):
  *   /webinarraum/{slug}          → page()   Anmeldeseite
  *   Alias /w/{slug}
+ *
+ * v1.1 10.08.2026: FIX Legal-Links. Impressum/Datenschutz standen relativ
+ *      (/legal/...) im Footer. Auf Tenant-Subdomains und bei Einbettung
+ *      loesen die gegen den falschen Host auf -> 404. Jetzt absolut auf
+ *      https://glulando.de. Zusaetzlich Cache-Bust am webinar-embed.js
+ *      (?v=1.2), damit der korrigierte Datenschutz-Link in der
+ *      Pflicht-Checkbox sofort ausgeliefert wird (Cloudflare/Browser).
  *
  * v1.0 07.08.2026: Neu. Die Klasse wurde in index.php v3.35 referenziert,
  *      existierte nach dem Lite-Cleanup aber nicht mehr. Folge: jeder Aufruf
@@ -26,6 +33,12 @@ use Glulando\Core\Database;
 
 class WebinarLandingController
 {
+    /** Legal-Seiten liegen immer auf der Hauptdomain, nie auf Subdomains. */
+    private const LEGAL_BASE = 'https://glulando.de';
+
+    /** Cache-Bust fuer das Embed-Script (bei JS-Aenderung hochzaehlen). */
+    private const EMBED_VER = '1.2';
+
     private Database $db;
 
     public function __construct()
@@ -69,6 +82,8 @@ class WebinarLandingController
             $modHtml .= "<span>mit <strong>" . $this->e($mod) . "</strong></span></div>";
         }
 
+        $legal = self::LEGAL_BASE;
+
         header('Content-Type: text/html; charset=UTF-8');
         header('X-Robots-Tag: noindex');
         header('Cache-Control: private, no-cache');
@@ -108,10 +123,10 @@ class WebinarLandingController
            . " data-api='" . $this->e($host) . "'"
            . ($variant !== '' ? " data-variant='" . $this->e($variant) . "'" : "")
            . "></div>"
-           . "<div class='lg'><a href='/legal/impressum'>Impressum</a> · "
-           . "<a href='/legal/datenschutz'>Datenschutz</a></div>"
+           . "<div class='lg'><a href='{$legal}/legal/impressum' target='_blank' rel='noopener'>Impressum</a> · "
+           . "<a href='{$legal}/legal/datenschutz' target='_blank' rel='noopener'>Datenschutz</a></div>"
            . "</div>"
-           . "<script src='/assets/js/webinar-embed.js' defer></script>"
+           . "<script src='/assets/js/webinar-embed.js?v=" . self::EMBED_VER . "' defer></script>"
            . "</body></html>";
     }
 
