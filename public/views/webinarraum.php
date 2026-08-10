@@ -1,8 +1,15 @@
 <?php
 /**
- * glulando.de — Webinarraum View v2.7.2
+ * glulando.de — Webinarraum View v2.8
  * Erwartet: $webinarVar (object), $regVar (object|null), $modeVar ('live'|'replay'),
  *           $scheduleVar (array), $fakeChatsVar (array)
+ * v2.8 10.08.2026: + Space-Hinweis im Chat (wsf-room-chat-hint.js). Der
+ *      Live-Chat ist eine Sackgasse — Nachrichten werden nur geloggt, niemand
+ *      antwortet, nach dem Workshop ist der Raum zu. Wer dort tippt, soll
+ *      seine Frage stattdessen in den passenden Community-Space stellen.
+ *      Ziel-Space steht in webinars.community_space_id; ohne Eintrag zeigt
+ *      der Hinweis auf den Feed. Der Name wird hier einmal aufgeloest, damit
+ *      der Hinweis den Space beim Namen nennen kann.
  * v2.7.2 07.08.2026: Cache-Bust wsf-room-beacon.js auf v=2 (Community-Link
  *      laeuft dort jetzt ueber den Magic-Link /zugang statt /dashboard).
  * v2.7.1 06.08.2026: Fix Querformat — `width:auto` zusammen mit `aspect-ratio`
@@ -61,6 +68,23 @@ if ($reg && !empty($reg->selected_date) && !empty($reg->selected_time)) {
     }
 }
 
+// v2.8: Ziel-Space fuer den Chat-Hinweis. Nur lesen, fail-silent — der Raum
+// darf daran unter keinen Umstaenden scheitern.
+$spaceId = (int)($w->community_space_id ?? 0);
+$spaceName = '';
+if ($spaceId > 0 && class_exists('\\Glulando\\Core\\Database')) {
+    try {
+        $sp = \Glulando\Core\Database::getInstance()->queryOne(
+            "SELECT name FROM community_spaces WHERE id = ? AND webapp_id = ? LIMIT 1",
+            [$spaceId, (int)($w->webapp_id ?? 0)]
+        );
+        $spaceName = trim((string)($sp->name ?? ''));
+    } catch (\Throwable $ex) {
+        $spaceName = '';
+    }
+    if ($spaceName === '') $spaceId = 0; // kein Treffer -> Hinweis zeigt auf den Feed
+}
+
 // v2.1: Moderator-Bild, Warteraum-Slideshow
 $modImg = trim((string)($w->moderator_image_url ?? ''));
 $modName = $e($w->moderator_name ?? '');
@@ -110,6 +134,8 @@ $roomData = [
     'webinarId' => (int)$w->id,
     'regName' => $reg->name ?? '',
     'slides' => $slides,
+    'spaceId' => $spaceId,
+    'spaceName' => $spaceName,
 ];
 $roomJson = htmlspecialchars(json_encode($roomData, JSON_UNESCAPED_UNICODE | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8');
 ?><!DOCTYPE html>
@@ -298,5 +324,8 @@ $roomJson = htmlspecialchars(json_encode($roomData, JSON_UNESCAPED_UNICODE | JSO
 </div>
 <script src="/assets/js/webinar-room.js?v=8"></script>
 <script src="/assets/js/wsf-room-beacon.js?v=2"></script>
+<?php if ($chatEnabled): ?>
+<script src="/assets/js/wsf-room-chat-hint.js?v=1"></script>
+<?php endif; ?>
 </body>
 </html>
