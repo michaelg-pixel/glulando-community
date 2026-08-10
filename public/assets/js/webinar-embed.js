@@ -1,6 +1,13 @@
 /**
- * glulando.de — Webinar-Embed v1.1
+ * glulando.de — Webinar-Embed v1.2
  * Einbettbares Anmeldeformular fuer eigene Landeseiten.
+ *
+ * v1.2 (10.08.2026): FIX Datenschutz-Link. Der Link in der Pflicht-Checkbox
+ *   war relativ (/legal/datenschutz). Da das Formular per Embed auf fremden
+ *   Domains und auf Tenant-Subdomains (z.B. lars-fitness.glulando.de) laeuft,
+ *   loeste der Browser ihn gegen den falschen Host auf -> 404. Jetzt absolut
+ *   auf https://glulando.de/legal/datenschutz. Rechtlich zwingend: die
+ *   Einwilligung ist ohne erreichbare Datenschutzerklaerung nicht wirksam.
  *
  * v1.1 (06.08.2026): TRANSPARENZ (DSGVO Art. 13). Die Anmeldung legt seit
  *   WebinarEmbedController v1.3 automatisch einen Community-Zugang an
@@ -26,6 +33,10 @@
 
   var mount = document.getElementById('gl-webinar');
   if (!mount) return;
+
+  // v1.2: Zentrale Konstante — Datenschutzerklaerung liegt immer auf der
+  // Hauptdomain, nie auf der Embed-/Tenant-Domain.
+  var PRIVACY_URL = 'https://glulando.de/legal/datenschutz';
 
   var slug    = mount.getAttribute('data-webinar') || '';
   var variant = mount.getAttribute('data-variant') || '';
@@ -71,8 +82,9 @@
       html += '<input class="gl-we-inp" id="gl-we-email" type="email" placeholder="Deine E-Mail-Adresse" autocomplete="email">';
       // v1.1: Der Community-Zugang wird hier ausdruecklich benannt — er
       // entsteht mit der Anmeldung und darf keine Ueberraschung sein.
+      // v1.2: absolute URL, damit der Link auf jeder Einbettungsdomain traegt.
       html += '<label class="gl-we-check"><input type="checkbox" id="gl-we-ds"> <span>Ich stimme der '
-            + '<a href="/legal/datenschutz" target="_blank" rel="noopener">Datenschutzerklärung</a> zu. '
+            + '<a href="' + PRIVACY_URL + '" target="_blank" rel="noopener">Datenschutzerklärung</a> zu. '
             + 'Mit der Anmeldung wird mein kostenloser Community-Zugang erstellt, über den der Workshop stattfindet. *</span></label>';
       html += '<label class="gl-we-check"><input type="checkbox" id="gl-we-nl"> <span>' + esc(d.newsletter_label || 'Ja, ich möchte zusätzlich den Newsletter erhalten.') + '</span></label>';
       html += '<button class="gl-we-btn" id="gl-we-submit">Jetzt kostenlos anmelden →</button>';
