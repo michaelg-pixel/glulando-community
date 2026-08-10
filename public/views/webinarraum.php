@@ -1,8 +1,14 @@
 <?php
 /**
- * glulando.de — Webinarraum View v2.8
+ * glulando.de — Webinarraum View v2.9
  * Erwartet: $webinarVar (object), $regVar (object|null), $modeVar ('live'|'replay'),
  *           $scheduleVar (array), $fakeChatsVar (array)
+ * v2.9 10.08.2026: + wsf-room-resume.js. Muss VOR webinar-room.js laufen, weil
+ *      es data-room.regStart zurueckdatiert — daraus rechnet webinar-room.js
+ *      seinen Start-Offset. Behebt: Wer aus dem Raum in die Community klickt
+ *      und ueber den Feed-Post zurueckkommt, landete wieder bei Minute 0, weil
+ *      der Post-CTA keinen ?reg=-Token fuehrt und der Raum ohne Token die
+ *      gebuchte Startzeit nicht kennt.
  * v2.8 10.08.2026: + Space-Hinweis im Chat (wsf-room-chat-hint.js). Der
  *      Live-Chat ist eine Sackgasse — Nachrichten werden nur geloggt, niemand
  *      antwortet, nach dem Workshop ist der Raum zu. Wer dort tippt, soll
@@ -322,6 +328,7 @@ $roomJson = htmlspecialchars(json_encode($roomData, JSON_UNESCAPED_UNICODE | JSO
     <?php endif; ?>
   </div>
 </div>
+<script src="/assets/js/wsf-room-resume.js?v=1"></script>
 <script src="/assets/js/webinar-room.js?v=8"></script>
 <script src="/assets/js/wsf-room-beacon.js?v=2"></script>
 <?php if ($chatEnabled): ?>
