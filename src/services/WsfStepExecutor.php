@@ -1,7 +1,14 @@
 <?php
 /**
- * glulando.de — WsfStepExecutor v1.3 (08.08.2026)
+ * glulando.de — WsfStepExecutor v1.4 (10.08.2026)
  *
+ * v1.4: + reg-Token in Raum-Links. Zeigt eine CTA-URL auf /webinarraum/,
+ *       wird der Registrierungs-Token automatisch angehaengt. Ohne ihn kennt
+ *       der Raum die gebuchte Startzeit nicht, faellt auf den naechsten
+ *       JIT-Slot zurueck und zeigt dem Teilnehmer einen Countdown statt
+ *       seines laufenden Workshops. Zugleich meldet der Beacon ohne Token
+ *       nichts — watch_pct bliebe 0 und jeder landete im No-Show-Zweig.
+ *       Betrifft vor allem t0_post ("Workshop starten") und rewatch_post.
  * v1.3: + {{room_url}}. Erinnerungsmails brauchen einen Link, der den
  *       Teilnehmer eingeloggt in SEINEN Raum bringt — nur mit reg-Token
  *       meldet der Beacon die Sehquote zurueck. Ohne Token landet jeder
@@ -249,6 +256,15 @@ class WsfStepExecutor
         return $nm !== '' ? $nm : 'Du';
     }
 
+    /** Registrierungs-Token des Laufs, '' wenn keiner existiert. */
+    private function regToken(object $run): string
+    {
+        $regId = (int)($run->registration_id ?? 0);
+        if ($regId <= 0) return '';
+        $r = $this->db->queryOne("SELECT optin_token FROM webinar_registrations WHERE id = ?", [$regId]);
+        return trim((string)($r->optin_token ?? ''));
+    }
+
     /**
      * Magic-Link auf Basis des Registrierungs-Tokens.
      *   to=room -> eingeloggt in den Workshop-Raum (Beacon meldet Sehquote)
@@ -258,13 +274,26 @@ class WsfStepExecutor
      */
     private function tokenUrl(object $run, string $to): string
     {
-        $regId = (int)($run->registration_id ?? 0);
-        if ($regId <= 0) return '';
-        $r = $this->db->queryOne("SELECT optin_token FROM webinar_registrations WHERE id = ?", [$regId]);
-        $tok = trim((string)($r->optin_token ?? ''));
+        $tok = $this->regToken($run);
         if ($tok === '') return '';
         $to = in_array($to, ['room','stop'], true) ? $to : 'room';
         return 'https://' . $this->host((int)$run->webapp_id) . '/zugang?t=' . urlencode($tok) . '&to=' . $to;
+    }
+
+    /**
+     * v1.4: Haengt den reg-Token an Raum-Links an. Ohne ihn laedt der Raum
+     * ohne Registrierung — er kennt die gebuchte Startzeit nicht, springt auf
+     * den naechsten JIT-Slot (Countdown statt laufendem Workshop) und der
+     * Sehquoten-Beacon bleibt stumm. Andere Ziele (Checkout, Ressourcen)
+     * bleiben unangetastet.
+     */
+    private function withRegToken(string $url, object $run): string
+    {
+        if ($url === '' || !str_contains($url, '/webinarraum/')) return $url;
+        if (preg_match('/[?&]reg=/', $url)) return $url; // schon gesetzt
+        $tok = $this->regToken($run);
+        if ($tok === '') return $url;
+        return $url . (str_contains($url, '?') ? '&' : '?') . 'reg=' . urlencode($tok);
     }
 
     private function host(int $webappId): string
@@ -315,6 +344,9 @@ class WsfStepExecutor
             $offer = $this->sequenceOffer((int)($run->sequence_id ?? 0));
             if ($offer) $url = $offer['url'];
         }
+        // v1.4: Raum-Links brauchen den reg-Token, sonst startet der Raum ohne
+        // Registrierung. Vor der URL-Validierung, damit der Token mitgeprueft wird.
+        $url = $this->withRegToken($url, $run);
 
         if ($url !== '' && filter_var($url, FILTER_VALIDATE_URL) && preg_match('#^https?://#i', $url)) {
             $cta = ['primary' => [
