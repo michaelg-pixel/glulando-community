@@ -1,6 +1,24 @@
 /**
- * member-welcome-popup.js v1.6 (13.06.2026)
+ * member-welcome-popup.js v1.7 (10.08.2026)
  *
+ * v1.7: KURS-PLAYER-GUARD. Das Skript hatte KEINEN Pfad-Check — der Boot-
+ *       Timer fragte den Endpoint auf jeder Seite und legte das Vollbild-
+ *       Modal ueber die gerade offene Ansicht. Wer per Auto-Login-Link aus
+ *       der Kauf-Mail direkt im Kurs-Player landete (/courses/{slug}/learn),
+ *       sah seinen Kurs also nur kurz, bekam dann das Willkommens-Video
+ *       darueber und wurde ueber dessen einzigen Button ("Stell deine erste
+ *       Frage im Feed") nach /feed -> /dashboard geschickt, wo die grosse
+ *       Willkommenstour startete. Der frisch gekaufte Kurs war weg.
+ *       Jetzt: auf dem Kurs-Player wird NICHT gefragt und NICHT gerendert.
+ *       Das Popup ist damit nicht verloren — der Boot-Timer laeuft weiter
+ *       und holt es beim ersten Dashboard-/Feed-Besuch nach (asked bleibt
+ *       false, solange der Player offen ist).
+ *       Im Player uebernimmt course-player-tour-patch.js: eine 4-Schritt-
+ *       Tour direkt am Video, die am Ende in die Community fuehrt und dort
+ *       die grosse Tour startet. Genau der Weg, den ein Kurs-Kaeufer
+ *       erwartet — erst der gekaufte Inhalt, dann die Community.
+ *       Bestandskunden sind ohnehin nicht betroffen: das Backend liefert
+ *       fuer sie show:false (member_welcome_seen = 1).
  * v1.6: LAYOUT-FIX — 'document.body.style.overflow = hidden' entfernt. Das
  *       stauchte das SPA-Layout (Community hinter dem transparenten Video
  *       sah falsch aus) und liess nach Klick auf den CTA die Feed-Seite
@@ -13,21 +31,9 @@
  *       45s. Hinweistext angepasst.
  * v1.4: FIX — Boot-Bedingung pruefte 'window.API', aber im Lite-Setup ist
  *       API nur als blanke Globale 'API' vorhanden (window.API === undefined).
- *       Dadurch wurde tryShow() nie erreicht. Jetzt durchgaengig 'API' wie
- *       member-coach-dm.js. Verifiziert via Konsole: typeof window.API war
- *       'undefined', typeof API 'object'.
  * v1.3: KRITISCHER FIX — 'if (typeof API === undefined) return;' ganz oben
- *       entfernt. API war beim Laden des Skripts oft noch nicht definiert
- *       (Lade-Reihenfolge im Lite-Setup), wodurch das GESAMTE Skript sofort
- *       abbrach, bevor der Boot-Timer startete. __memberWelcomePopupLoaded
- *       wurde trotzdem gesetzt (am Ende) -> sah aus als laeuft es. Der
- *       setInterval prueft ohnehin selbst auf window.API.
- * v1.2: Trigger nach bewaehrtem Muster aus member-coach-dm.js neu gebaut.
- *       Problem v1.1: das 'done'-Flag + Router-Hook konnten das Popup
- *       dauerhaft sperren, obwohl der Endpoint {show:true} lieferte. Jetzt:
- *       simples setInterval, das auf State.user wartet, EINMAL den Endpoint
- *       fragt und bei show=true sofort rendert. Kein Router-Hook, kein
- *       Frueh-Abbruch. Verifiziert: Endpoint liefert show:true, Rolle 'free'.
+ *       entfernt (brach das gesamte Skript beim Laden ab).
+ * v1.2: Trigger nach Muster aus member-coach-dm.js neu gebaut.
  *
  * Einmaliges Begruessungs-Video-Modal beim ersten Login eines MEMBERS
  * (role member|free). Admins/Superadmins sehen es NIE (Backend liefert
@@ -43,6 +49,15 @@
     var shown = false;   // Modal bereits angezeigt -> nie doppelt
     var asked = false;   // Endpoint bereits erfolgreich gefragt
 
+    // v1.7: Seiten, auf denen das Popup NICHT aufpoppen darf.
+    // /courses/{slug}/learn = Kurs-Player (Ziel des Auto-Login-Links aus der
+    // Kauf-Mail). Dort fuehrt course-player-tour-patch.js durch den Kurs.
+    var LEARN_RE = /^\/courses\/[^\/]+\/learn\/?$/;
+
+    function onCoursePlayer() {
+        try { return LEARN_RE.test(location.pathname); } catch (e) { return false; }
+    }
+
     function isMember() {
         return typeof State !== 'undefined' && State.user &&
                (State.user.role === 'member' || State.user.role === 'free');
@@ -51,6 +66,10 @@
     async function tryShow() {
         if (shown || asked) return;
         if (!isMember()) return;
+        // v1.7: Im Kurs-Player nichts fragen und nichts rendern. 'asked' bleibt
+        // false -> sobald der Kaeufer die Community oeffnet, wird das Popup
+        // vom weiterlaufenden Boot-Timer nachgeholt.
+        if (onCoursePlayer()) return;
         if (typeof API === 'undefined' || typeof API.get !== 'function') return;
 
         var res;
@@ -63,6 +82,9 @@
         // Erfolgreiche Antwort erhalten -> nicht erneut fragen.
         asked = true;
         if (!res || res.show !== true || !res.video) return;
+
+        // v1.7: Zwischen Antwort und Render kann der Nutzer navigiert haben.
+        if (onCoursePlayer()) { asked = false; return; }
 
         shown = true;
         renderModal(res.video);
@@ -216,7 +238,8 @@
 
     // Bewaehrtes Boot-Muster (wie member-coach-dm.js): warte auf State.user,
     // dann tryShow(). Laeuft weiter bis erfolgreich gefragt wurde, damit auch
-    // ein spaeter Login (DOI-Flow) sicher erfasst wird.
+    // ein spaeter Login (DOI-Flow) sicher erfasst wird — und damit das Popup
+    // nach dem Verlassen des Kurs-Players (v1.7) nachgeholt wird.
     var bootInt = setInterval(function () {
         if (shown || asked) { clearInterval(bootInt); return; }
         if (typeof State !== 'undefined' && State.user && typeof API !== 'undefined') {
@@ -224,5 +247,5 @@
         }
     }, 600);
 
-    window.__memberWelcomePopupLoaded = '1.6';
+    window.__memberWelcomePopupLoaded = '1.7';
 })();
