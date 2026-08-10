@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Course Payment Service v1.6
+ * glulando.de — Course Payment Service v1.6.1
  *
  * Behandelt Digistore24-Kaeufe von Videokursen + Bundles:
  *  - Resolved Produkt-ID gegen courses.digistore_product_id und
@@ -10,17 +10,27 @@
  *  - Generiert Auto-Login-Token (course_access_tokens)
  *  - Versendet Welcome-Email via Mailjet mit Link zur Dankesseite
  *
+ * v1.6.1 10.08.2026: FIX Magic-Link-URL. v1.6 verlinkte auf
+ *       https://glulando.de/kurs/zugang?token=... — dieser Pfad steht NICHT
+ *       in der Dispatch-Whitelist von public/index.php und fiel deshalb in
+ *       den SPA-Fallback (app.php) -> der Kaeufer landete auf der Login-/
+ *       Magic-Link-Seite statt im Kurs. Neuer Pfad:
+ *         https://glulando.de/kurs/danke/zugang?token=...
+ *       Der Block preg_match('#^/kurs/danke/[a-z0-9][a-z0-9\-_]*$#i', ...)
+ *       (index.php v3.21) dispatcht das bereits an den Router; die Route
+ *       liegt in routes-magic-link.php und wird vor /kurs/danke/{slug}
+ *       registriert -> greift zuerst. Kein Eingriff in index.php noetig.
  * v1.6 10.08.2026: MAGIC LINK statt temporaerem Passwort im Mitgliederbereich.
  *       Die Kauf-Mail fuer Master-Kurse (glulando.de/mitglied) zeigte bisher
  *       ein Klartext-Passwort ("Temporaeres Passwort: fb0f84...") und einen
  *       Button auf /mitglied — der Kaeufer musste das Passwort abtippen.
  *       Der Kauf erzeugt ohnehin schon ein course_access_token (7 Tage); das
- *       wurde im /mitglied-Zweig nur nie genutzt. Jetzt:
- *         Button -> https://glulando.de/kurs/zugang?token=...
- *       (MemberMagicLoginController setzt gl_member-Cookies und leitet direkt
- *       in den Kurs). Kein Passwort mehr in der Mail; wer spaeter eines will,
- *       nutzt "Passwort vergessen" auf /mitglied. Der Community-Zweig (andere
- *       Tenants) bleibt unveraendert beim bisherigen Danke-Seiten-Flow.
+ *       wurde im /mitglied-Zweig nur nie genutzt. Jetzt loest
+ *       MemberMagicLoginController dieses Token ein, setzt die gl_member-
+ *       Cookies und leitet direkt in den Kurs. Kein Passwort mehr in der
+ *       Mail; wer spaeter eines will, nutzt "Passwort vergessen" auf
+ *       /mitglied. Der Community-Zweig (andere Tenants) bleibt unveraendert
+ *       beim bisherigen Danke-Seiten-Flow.
  *       Zusaetzlich: Anrede-Bug behoben — bei fehlendem Namen stand in der
  *       Mail "Hallo Hallo,".
  * v1.5 27.07.2026: + TransformationAccessService-Hook (3 Stellen, additiv).
@@ -294,16 +304,17 @@ class CoursePaymentService
 
             // v1.4: Master-Webapp (eigene Mitglieder-Kurse) -> tenant-loser
             // Mitgliederbereich glulando.de/mitglied.
-            // v1.6: Login dort per MAGIC LINK (/kurs/zugang?token=...) statt
-            // temporaerem Passwort. ALLE anderen Tenants: Community-Subdomain +
-            // Danke-Seite mit Auto-Login-Token (v1.3-Verhalten, unveraendert).
+            // v1.6/v1.6.1: Login dort per MAGIC LINK
+            // (/kurs/danke/zugang?token=...) statt temporaerem Passwort.
+            // ALLE anderen Tenants: Community-Subdomain + Danke-Seite mit
+            // Auto-Login-Token (v1.3-Verhalten, unveraendert).
             // v1.5: $forceCommunity kippt das gezielt fuer Produkte mit
             // Laufzeit (Space/Q&A/KI sind dort Teil des Produkts).
             $isMaster = ((int)$resolved['webapp_id'] === self::MASTER_WEBAPP_ID) && !$forceCommunity;
 
             if ($isMaster) {
                 $base = "https://glulando.de";
-                $thankUrl = "{$base}/kurs/zugang?token=" . urlencode($token);
+                $thankUrl = "{$base}/kurs/danke/zugang?token=" . urlencode($token);
                 $ctaLabel = "\u{1F680} Zu deinen Kursen";
                 $loginUrl = "{$base}/mitglied";
             } else {
