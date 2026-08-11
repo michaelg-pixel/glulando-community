@@ -1,8 +1,15 @@
 /**
- * glulando.de — superadmin-wlc-leadmail.js v1.5 (11.08.2026)
+ * glulando.de — superadmin-wlc-leadmail.js v1.6 (11.08.2026)
  *
  * Lead-Mail-Kampagnen im SuperAdmin: CSV-Liste hochladen, Sequenz pflegen,
  * starten/pausieren.
+ *
+ * v1.6: Die Ziel-Seite aller Buttons ist ein EINGABEFELD, kein fester Text
+ *   mehr. Nicht jeder Workshop meldet ueber /webinarraum/{slug} an — bei
+ *   OptinPilot laeuft die Anmeldung ueber eine eigene Partnerseite. Leer
+ *   lassen = automatischer Webinarraum-Link (steht als Platzhalter drin).
+ *   Die Vorschau der Mails zieht den Wert live nach, damit man vor dem
+ *   Speichern sieht, wohin der Button zeigt.
  *
  * v1.4: + Mail-Vorschau. Je Mail zwei Ansichten, Vorschau ist die
  *   Voreinstellung — der rohe HTML-Block war zum Pruefen unbrauchbar.
@@ -12,8 +19,6 @@
  *   Seite drumherum ist ein eingeloggtes Superadmin-Dashboard.
  *   srcdoc wird als Property gesetzt, nicht als Attribut im HTML-String:
  *   sonst muesste die komplette Mail attributsicher maskiert werden.
- *   Platzhalter werden mit Beispielwerten gefuellt, {{cta_url}} mit der
- *   echten Anmelde-URL aus der API (nicht im Frontend zusammengebaut).
  *
  * v1.5: FIX "Nicht autorisiert". Der Token steht in State.token, nicht in
  *   localStorage["access_token"] — ohne Header lehnt AuthMiddleware jede
@@ -173,7 +178,7 @@
       document.getElementById('wlcBody').innerHTML = notice(
         '<strong>Noch kein Webinar vorhanden.</strong><br>' +
         'Lege zuerst unter <em>Webinare</em> ein Evergreen-Webinar an \u2014 die Lead-Mails ' +
-        'f\u00fchren immer auf dessen Anmeldeseite.',
+        'brauchen ein Webinar als Bezug.',
         '#78350f', '#fffbeb', '#fde68a');
       return;
     }
@@ -226,8 +231,24 @@
     return s || [];
   }
 
+  /** Automatisch gebauter Webinarraum-Link (Fallback, wenn Feld leer). */
+  function defaultUrl() {
+    var w = st.data && st.data.webinar;
+    return (w && (w.landing_default || w.landing_url)) || '';
+  }
+
+  /** Eigener Wert im Feld gewinnt — sonst der gespeicherte bzw. Standard. */
+  function customUrl() {
+    return (st.data && st.data.campaign && st.data.campaign.landing_url) || '';
+  }
+
   function landingUrl() {
-    return (st.data && st.data.webinar && st.data.webinar.landing_url) || '';
+    var el = document.getElementById('wlcLanding');
+    if (el) {
+      var v = el.value.trim();
+      return v || defaultUrl();
+    }
+    return customUrl() || defaultUrl();
   }
 
   function webinarTitle() {
@@ -281,17 +302,19 @@
 
     var link = card(
       '<label style="' + LB + '">Ziel aller Buttons \u2014 die Anmeldeseite</label>' +
-      '<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;' +
-      'font-family:ui-monospace,monospace;font-size:12.5px;color:#4f46e5;word-break:break-all">' +
-      esc(landingUrl()) + '</div>' +
+      '<input id="wlcLanding" type="url" inputmode="url" autocapitalize="off" spellcheck="false" ' +
+      'value="' + esc(customUrl()) + '" placeholder="' + esc(defaultUrl()) + '" style="' + IN + '">' +
+      '<div style="font-size:12px;color:#6b7280;margin:8px 0 0;word-break:break-all">Aktuelles Ziel: ' +
+      '<span id="wlcTarget" style="color:#4f46e5;font-family:ui-monospace,monospace">' +
+      esc(landingUrl()) + '</span></div>' +
       '<div style="display:flex;gap:8px;margin-top:9px">' +
         '<button id="wlcCopy" style="' + TAB + ';flex:1">Link kopieren</button>' +
-        '<a href="' + esc(landingUrl()) + '" target="_blank" rel="noopener" ' +
-        'style="' + TAB + ';flex:1;text-align:center;text-decoration:none;line-height:22px">Seite \u00f6ffnen</a>' +
+        '<button id="wlcOpen" style="' + TAB + ';flex:1">Seite \u00f6ffnen</button>' +
       '</div>' +
       '<p style="font-size:12px;color:#6b7280;line-height:1.5;margin:9px 0 0">' +
-      'In der echten Mail steht dort <code>/wlc/go?t=\u2026</code> \u2014 der z\u00e4hlt den Klick, ' +
-      'leitet auf genau diese Seite weiter und belegt Name und E-Mail vor.</p>'
+      'Leer lassen = automatischer Webinarraum-Link. In der echten Mail steht ' +
+      '<code>/wlc/go?t=\u2026</code> \u2014 der z\u00e4hlt den Klick, leitet auf genau diese Seite ' +
+      'weiter und belegt Name und E-Mail vor.</p>'
     );
 
     var upload = card(
@@ -319,10 +342,28 @@
     if (tg) tg.addEventListener('click', function () { toggle(running ? 'paused' : 'running'); });
     var cp = document.getElementById('wlcCopy');
     if (cp) cp.addEventListener('click', copyLink);
+    var op = document.getElementById('wlcOpen');
+    if (op) op.addEventListener('click', function () {
+      var u = landingUrl();
+      if (u) window.open(u, '_blank', 'noopener');
+    });
+    var lu = document.getElementById('wlcLanding');
+    // 'change' statt 'input': jede Eingabe wuerde alle Vorschau-Iframes neu
+    // rendern — auf dem Handy spuerbar traege.
+    if (lu) lu.addEventListener('change', refreshTarget);
+
     document.getElementById('wlcFile').addEventListener('change', pickFile);
     document.getElementById('wlcImport').addEventListener('click', doImport);
 
     bindSteps();
+  }
+
+  /** Ziel-Anzeige und alle Mail-Vorschauen auf den neuen Link ziehen. */
+  function refreshTarget() {
+    var t = document.getElementById('wlcTarget');
+    if (t) t.textContent = landingUrl();
+    var frames = document.querySelectorAll('[data-prev]');
+    Array.prototype.forEach.call(frames, function (f) { paint(f.getAttribute('data-prev')); });
   }
 
   function copyLink() {
@@ -453,11 +494,18 @@
   }
 
   function save() {
+    var lu = document.getElementById('wlcLanding');
+    var land = lu ? lu.value.trim() : '';
+    if (land && !/^https:\/\//i.test(land)) {
+      toast('Die Ziel-Seite muss mit https:// beginnen.', true);
+      return;
+    }
     req('POST', BASE + '/' + st.webinarId + '/leadmail', {
       name: document.getElementById('wlcName').value,
       send_from_hour: parseInt(document.getElementById('wlcFrom').value, 10),
       send_to_hour: parseInt(document.getElementById('wlcTo').value, 10),
       hourly_limit: parseInt(document.getElementById('wlcLimit').value, 10),
+      landing_url: land,
       steps: collect()
     }).then(function (r) {
       if (r && r.success) { toast('Gespeichert'); load(); }
