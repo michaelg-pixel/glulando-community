@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — SuperAdmin Webinar Routes v1.2
+ * glulando.de — SuperAdmin Webinar Routes v1.3
  * Webinar-Verwaltung (Auth + Superadmin). Static-Pfade VOR Wildcards.
  *   GET    /                Liste
  *   POST   /                anlegen
@@ -11,6 +11,16 @@
  *   GET    /{id}/chats      Fake-Chats
  *   POST   /{id}/chats      Fake-Chat anlegen
  *   DELETE /{id}/chats/{cid} Fake-Chat loeschen
+ *
+ * v1.3 11.08.2026: + Lead-Mail-Kampagnen (WlcAdminController). CSV-Liste ->
+ *   5-Mail-Sequenz -> Webinar-Anmeldung. Gleiche Begruendung fuer den Ort wie
+ *   bei Funnel und Segmenten: die Gruppe ist geladen und traegt bereits
+ *   Auth + Superadmin.
+ *   GET    /{id}/leadmail          Kampagne + Statistik
+ *   POST   /{id}/leadmail          anlegen/aktualisieren
+ *   POST   /{id}/leadmail/import   CSV einlesen
+ *   PATCH  /leadmail/{cid}         Status running/paused
+ *   DELETE /leadmail/{cid}         loeschen
  *
  * v1.2 07.08.2026: + Segment-Versand (SegmentAdminController).
  *   Fachlich gehoert das nicht zu Webinaren, liegt hier aber aus demselben
@@ -23,13 +33,15 @@
  *   POST /segments/cancel/{id}    Auftrag abbrechen
  *
  * v1.1 07.08.2026: + Workshop-Funnel-Verwaltung (WsfAdminController).
- *   ACHTUNG REIHENFOLGE: statische Praefixe (/funnel/…, /segments/…) stehen
- *   VOR /{id}/… , sonst schluckt die {id}-Wildcard den statischen Pfad.
+ *   ACHTUNG REIHENFOLGE: statische Praefixe (/funnel/…, /segments/…,
+ *   /leadmail/…) stehen VOR /{id}/… , sonst schluckt die {id}-Wildcard den
+ *   statischen Pfad.
  */
 
 use Glulando\Controllers\SuperAdminWebinarController;
 use Glulando\Controllers\WsfAdminController;
 use Glulando\Controllers\SegmentAdminController;
+use Glulando\Controllers\WlcAdminController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -42,6 +54,10 @@ return function ($router) {
         // Funnel-Schritte: statischer Praefix, muss VOR /{id}/… stehen
         $r->patch('/funnel/steps/{sid}',  [WsfAdminController::class, 'updateStep']);
         $r->delete('/funnel/steps/{sid}', [WsfAdminController::class, 'deleteStep']);
+
+        // Lead-Mail-Kampagnen: statischer Praefix, VOR /{id}/…
+        $r->patch('/leadmail/{cid}',  [WlcAdminController::class, 'setStatus']);
+        $r->delete('/leadmail/{cid}', [WlcAdminController::class, 'destroy']);
 
         // Segment-Versand: ebenfalls statischer Praefix, VOR /{id}/…
         $r->post('/segments/cancel/{id}',  [SegmentAdminController::class, 'cancel']);
@@ -59,6 +75,11 @@ return function ($router) {
         $r->get('/{id}/funnel',        [WsfAdminController::class, 'show']);
         $r->post('/{id}/funnel',       [WsfAdminController::class, 'saveSequence']);
         $r->post('/{id}/funnel/steps', [WsfAdminController::class, 'createStep']);
+
+        // Lead-Mails am Webinar — /import VOR der kuerzeren Variante
+        $r->post('/{id}/leadmail/import', [WlcAdminController::class, 'import']);
+        $r->get('/{id}/leadmail',         [WlcAdminController::class, 'show']);
+        $r->post('/{id}/leadmail',        [WlcAdminController::class, 'save']);
 
         // {id}-Wildcards zuletzt
         $r->get('/{id}', [SuperAdminWebinarController::class, 'show']);
