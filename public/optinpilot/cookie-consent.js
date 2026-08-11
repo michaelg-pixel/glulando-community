@@ -19,7 +19,8 @@
 
   var KEY = 'gl_op_consent';
   var VERSION = 1;
-  var PRIVACY_URL = 'https://glulando.de/datenschutz';
+  var PRIVACY_URL = 'https://glulando.de/legal/datenschutz';
+  var IMPRINT_URL = 'https://glulando.de/legal/impressum';
   var ID = 'gl-op-cc';
 
   /* ---------- State ---------- */
@@ -161,7 +162,7 @@
         '</div>' +
         '<p style="margin:14px 0 0;font-size:12px;color:#7d8aa1;text-align:center">' +
           '<a href="' + PRIVACY_URL + '" target="_blank" rel="noopener">Datenschutz</a> &middot; ' +
-          '<a href="/legal/impressum">Impressum</a>' +
+          '<a href="' + IMPRINT_URL + '" target="_blank" rel="noopener">Impressum</a>' +
         '</p>' +
       '</div>';
     document.body.appendChild(ov);
