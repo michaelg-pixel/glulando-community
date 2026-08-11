@@ -1,9 +1,9 @@
 <?php
 /**
- * glulando.de — WlcAdminController v1.0.1 (11.08.2026)
+ * glulando.de — WlcAdminController v1.1 (11.08.2026)
  *
- * Verwaltung der Workshop-Lead-Kampagnen: kalte Liste hochladen, 5-Mail-
- * Sequenz pflegen, starten/pausieren.
+ * Verwaltung der Workshop-Lead-Kampagnen: kalte Liste hochladen, Sequenz
+ * pflegen, starten/pausieren.
  *
  * Endpunkte (unter /api/v1/superadmin/webinars, Auth + Superadmin):
  *   GET    /{id}/leadmail          Kampagne + Statistik zum Webinar
@@ -12,6 +12,9 @@
  *   PATCH  /leadmail/{cid}         Status (running/paused)
  *   DELETE /leadmail/{cid}         Kampagne + Empfaenger loeschen
  *
+ * v1.1: + `only_if` je Schritt (always | no_open | no_click), max. 10 Mails.
+ *       Damit lassen sich Nachfass-Mails nur an die schicken, bei denen keine
+ *       Oeffnung bzw. kein Klick registriert wurde.
  * v1.0.1: created_by wird aus $GLOBALS['auth_user'] gelesen. AuthMiddleware
  *       setzt NUR diesen Schluessel — $GLOBALS['user_id'] existiert nicht und
  *       haette still NULL geschrieben.
@@ -36,7 +39,7 @@ use Glulando\Services\WlcTemplates;
 class WlcAdminController
 {
     private const MAX_CSV_BYTES = 6291456; // 6 MB Rohtext
-    private const MAX_STEPS = 8;
+    private const MAX_STEPS = 10;
 
     private Database $db;
 
@@ -51,16 +54,18 @@ class WlcAdminController
         $c = $this->campaign((int)$w->id);
         $stats = ['pending' => 0, 'done' => 0, 'converted' => 0, 'stopped' => 0, 'failed' => 0];
         $clicks = 0;
+        $opens = 0;
 
         if ($c) {
             $rows = $this->db->query(
-                "SELECT status, COUNT(*) AS n, SUM(clicks) AS c
+                "SELECT status, COUNT(*) AS n, SUM(clicks) AS c, SUM(opens) AS o
                  FROM wlc_recipients WHERE campaign_id = ? GROUP BY status",
                 [(int)$c->id]
             );
             foreach ($rows as $r) {
                 $stats[(string)$r->status] = (int)$r->n;
                 $clicks += (int)$r->c;
+                $opens  += (int)$r->o;
             }
         }
 
@@ -79,9 +84,11 @@ class WlcAdminController
                 'failed'         => (int)$c->failed_count,
                 'steps'          => $this->decodeSteps($c->steps),
             ] : null,
-            'stats'    => $stats,
-            'clicks'   => $clicks,
-            'defaults' => WlcTemplates::defaults(),
+            'stats'      => $stats,
+            'clicks'     => $clicks,
+            'opens'      => $opens,
+            'defaults'   => WlcTemplates::defaults(),
+            'conditions' => WlcTemplates::CONDITIONS,
         ]);
     }
 
@@ -219,7 +226,10 @@ class WlcAdminController
      * Mail, die frueher faellig ist als ihre Vorgaengerin, wuerde im Runner
      * einen negativen Abstand ergeben.
      *
-     * @return array<int,array{offset_hours:int,subject:string,html:string}>
+     * only_if: unbekannte Werte fallen auf 'always' zurueck. Lieber eine Mail
+     * zu viel als eine still verschluckte Sequenz.
+     *
+     * @return array<int,array{offset_hours:int,only_if:string,subject:string,html:string}>
      */
     private function cleanSteps($raw): array
     {
@@ -239,7 +249,15 @@ class WlcAdminController
             if ($off <= $last) $off = $last + 1;
             $last = $off;
 
-            $out[] = ['offset_hours' => $off, 'subject' => $subject, 'html' => $html];
+            $cond = (string)($s['only_if'] ?? 'always');
+            if (!in_array($cond, WlcTemplates::CONDITIONS, true)) $cond = 'always';
+
+            $out[] = [
+                'offset_hours' => $off,
+                'only_if'      => $cond,
+                'subject'      => $subject,
+                'html'         => $html,
+            ];
         }
         return $out;
     }
