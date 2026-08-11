@@ -1,6 +1,15 @@
 /**
- * glulando.de — Webinar-Embed v1.2
+ * glulando.de — Webinar-Embed v1.3
  * Einbettbares Anmeldeformular fuer eigene Landeseiten.
+ *
+ * v1.3 (11.08.2026): FIX veraltete Termine ("naechster Start um 10:00 Uhr",
+ *   obwohl JIT auf 5 Minuten steht). Die Config-Antwort mit der Slot-Liste
+ *   wurde per GET ohne Cache-Header geholt — Cloudflare, Browser-Cache und
+ *   Proxies durften sie damit beliebig lange aufbewahren. Slots sind aber
+ *   sekundengenau zeitabhaengig: eine gecachte Antwort zeigt Termine, die
+ *   laengst vorbei sind, und der Teilnehmer landet im Raum auf dem
+ *   Countdown zum naechsten Tag. Jetzt: Cache-Buster (?_=timestamp) plus
+ *   cache:'no-store' — die Antwort ist damit auf keiner Ebene cachebar.
  *
  * v1.2 (10.08.2026): FIX Datenschutz-Link. Der Link in der Pflicht-Checkbox
  *   war relativ (/legal/datenschutz). Da das Formular per Embed auf fremden
@@ -49,7 +58,9 @@
   injectStyles();
   mount.innerHTML = '<div class="gl-we-box"><div class="gl-we-load">Lädt …</div></div>';
 
-  fetch(API)
+  // v1.3: Cache-Buster + no-store. Die Slot-Liste ist zeitabhaengig und darf
+  // weder im Browser noch am Cloudflare-Edge zwischengespeichert werden.
+  fetch(API + '?_=' + Date.now(), { cache: 'no-store' })
     .then(function (r) { return r.json(); })
     .then(function (res) {
       if (!res || !res.success) { return fail('Webinar nicht gefunden.'); }
