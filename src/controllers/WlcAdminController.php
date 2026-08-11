@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — WlcAdminController v1.2 (11.08.2026)
+ * glulando.de — WlcAdminController v1.3 (11.08.2026)
  *
  * Verwaltung der Workshop-Lead-Kampagnen: kalte Liste hochladen, Sequenz
  * pflegen, starten/pausieren.
@@ -13,17 +13,22 @@
  *   PATCH  /leadmail/{cid}         Status (running/paused)
  *   DELETE /leadmail/{cid}         Kampagne + Empfaenger loeschen
  *
- * v1.2: + webinars() — eigene Auswahlliste, bewusst OHNE Filter auf die
- *       aktuell gewaehlte Community.
+ * v1.3: show() liefert die echte Anmelde-URL des Webinars mit
+ *       (landing_url). Die Vorschau im Editor soll den Link zeigen, auf dem
+ *       der Empfaenger tatsaechlich landet — eine im Frontend
+ *       zusammengebaute URL waere geraten: der Admin sitzt auf einem anderen
+ *       Host als die Community, deren Subdomain hier aufgeloest wird.
+ *       Im echten Versand steht an der Stelle /wlc/go?t=… (Klickzaehlung),
+ *       das leitet auf genau diese Adresse weiter.
  *
- *       Grund: SuperAdminWebinarController::index() filtert auf
- *       $GLOBALS['webapp_id'], und den setzt AuthMiddleware aus
- *       users.active_webapp_id. Steht der Switcher auf einer Community ohne
- *       Webinare, kam eine leere Liste zurueck — im Sheet also ein leeres
- *       Auswahlfeld ohne jede Erklaerung. Fuer eine Kampagne ist die
+ * v1.2: + webinars() — eigene Auswahlliste OHNE Filter auf die aktuell
+ *       gewaehlte Community. SuperAdminWebinarController::index() filtert auf
+ *       $GLOBALS['webapp_id'] (aus users.active_webapp_id). Stand der
+ *       Switcher auf einer Community ohne Webinare, war das Auswahlfeld leer
+ *       und nichts erklaerte, warum. Fuer eine Kampagne ist die
  *       Community-Zuordnung ohnehin unerheblich: die webapp_id wird aus dem
- *       gewaehlten Webinar uebernommen, nicht aus dem Switcher. Die Route
- *       liegt hinter Auth + Superadmin, es entsteht also keine Tenant-Luecke.
+ *       gewaehlten Webinar uebernommen. Die Route liegt hinter Auth +
+ *       Superadmin, es entsteht also keine Tenant-Luecke.
  *
  * v1.1: + `only_if` je Schritt (always | no_open | no_click), max. 10 Mails.
  * v1.0.1: created_by aus $GLOBALS['auth_user'] (AuthMiddleware setzt nur den).
@@ -105,7 +110,12 @@ class WlcAdminController
         }
 
         Response::success([
-            'webinar'  => ['id' => (int)$w->id, 'title' => $w->title, 'slug' => $w->slug],
+            'webinar'  => [
+                'id'          => (int)$w->id,
+                'title'       => $w->title,
+                'slug'        => $w->slug,
+                'landing_url' => $this->landingUrl($w),
+            ],
             'campaign' => $c ? [
                 'id'             => (int)$c->id,
                 'name'           => $c->name,
@@ -247,8 +257,26 @@ class WlcAdminController
     {
         if ($id <= 0) return null;
         return $this->db->queryOne(
-            "SELECT id, webapp_id, title, slug FROM webinars WHERE id = ? LIMIT 1", [$id]
+            "SELECT w.id, w.webapp_id, w.title, w.slug, wa.subdomain
+             FROM webinars w
+             LEFT JOIN webapps wa ON wa.id = w.webapp_id
+             WHERE w.id = ? LIMIT 1",
+            [$id]
         );
+    }
+
+    /**
+     * Anmeldeseite des Webinars auf der Subdomain seiner Community.
+     * Gleiche Aufloesung wie in WlcRunnerService::host() und WlcGoController —
+     * die drei muessen dieselbe Adresse ergeben, sonst zeigt die Vorschau
+     * etwas anderes als die versendete Mail.
+     */
+    private function landingUrl(object $w): string
+    {
+        $sub = strtolower(trim((string)($w->subdomain ?? '')));
+        $host = ($sub === '' || $sub === 'glulando' || $sub === 'www')
+            ? 'glulando.de' : "{$sub}.glulando.de";
+        return 'https://' . $host . '/webinarraum/' . rawurlencode((string)$w->slug);
     }
 
     private function campaign(int $webinarId): ?object
