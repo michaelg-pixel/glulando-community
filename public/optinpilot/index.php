@@ -4,6 +4,7 @@
 // unterstellten persoenlichen Merkmale, keine falsche Verknappung.
 // Bewusst zurueckhaltend: Loesung/Software wird NICHT vorweggenommen,
 // die Seite verkauft nur den Workshop (Problem -> "wird im Workshop gezeigt").
+// TODO: og-image.jpg (1200x630) unter /public/optinpilot/ ablegen.
 header('Content-Type: text/html; charset=utf-8');
 ?><!DOCTYPE html>
 <html lang="de">
@@ -16,6 +17,12 @@ header('Content-Type: text/html; charset=utf-8');
 <meta property="og:title" content="Kostenloser Online-Workshop: Wie eine E-Mail-Liste aufgebaut wird">
 <meta property="og:description" content="Woran der Listenaufbau in der Praxis scheitert – und wie er Schritt für Schritt aussieht. Kostenlos, ohne Verkaufsangebot.">
 <meta property="og:type" content="website">
+<meta property="og:url" content="https://glulando.de/optinpilot/">
+<meta property="og:image" content="https://glulando.de/optinpilot/og-image.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="OptinPilot – kostenloser Online-Workshop">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="canonical" href="https://glulando.de/optinpilot/">
 <style>
 *,*::before,*::after{box-sizing:border-box}
@@ -121,7 +128,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
       <ul class="ticks">
         <li>Was ein Leadmagnet leisten muss, damit sich jemand einträgt</li>
         <li>An welcher Stelle der Weg vom Klick zum Kontakt in der Praxis abreißt</li>
-        <li>Für den Einstieg geeignet und für alle, die schon länger online arbeiten</li>
+        <li>Warum dafür weder eine eigene Domain noch WordPress nötig ist</li>
         <li>Kein Verkaufsangebot und kein Verkaufsgespräch am Ende</li>
         <li>Jeder Schritt wird am Bildschirm gezeigt &middot; Dauer: rund 60 Minuten</li>
       </ul>
@@ -218,7 +225,8 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
     <details><summary>Ist der Workshop kostenlos?</summary><p>Ja. Es entstehen keine Kosten, es wird keine Zahlungsmethode abgefragt und es besteht kein Abo.</p></details>
     <details><summary>Findet der Workshop live statt?</summary><p>Nein. Der Workshop ist aufgezeichnet und startet zur gewählten Startzeit. Dadurch lässt sich ein Zeitpunkt wählen, der in den eigenen Tag passt.</p></details>
     <details><summary>Was genau wird gezeigt?</summary><p>Der komplette Ablauf eines Listenaufbaus am offenen Bildschirm: vom Leadmagnet über die Optin-Strecke bis zur Verwaltung der Kontakte.</p></details>
-    <details><summary>Sind Vorkenntnisse oder eine eigene Website nötig?</summary><p>Nein. Es werden keine technischen Vorkenntnisse vorausgesetzt. Wer bereits online arbeitet, kann bei den Abschnitten zur Automatisierung einsteigen.</p></details>
+    <details><summary>Brauche ich eine eigene Domain oder WordPress?</summary><p>Nein. Der im Workshop gezeigte Weg kommt ohne eigene Domain, ohne Hosting-Paket und ohne WordPress-Installation aus.</p></details>
+    <details><summary>Sind Vorkenntnisse nötig?</summary><p>Nein. Es werden keine technischen Vorkenntnisse vorausgesetzt. Wer bereits online arbeitet, kann bei den Abschnitten zur Automatisierung einsteigen.</p></details>
     <details><summary>Wird am Ende etwas verkauft?</summary><p>Nein. Es gibt kein Angebot und keine Verkaufspräsentation.</p></details>
     <details><summary>Was passiert mit den angegebenen Daten?</summary><p>Name und E-Mail-Adresse werden für den Zugang zum Workshop verwendet. Weitere E-Mails nur bei ausdrücklicher Zustimmung; eine Abmeldung ist jederzeit über den Link in jeder E-Mail möglich. Details in der Datenschutzerklärung.</p></details>
     <div style="margin-top:26px">
