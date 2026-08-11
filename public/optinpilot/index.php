@@ -135,7 +135,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
       <div class="formcard" id="anmeldung">
         <h3>Kostenlos anmelden</h3>
         <p class="sub">Startzeit auswählen, Name und E-Mail eintragen. Der Zugangslink kommt per E-Mail.</p>
-        <div id="gl-webinar" data-webinar="test" data-variant="A"></div>
+        <div id="gl-webinar" data-webinar="optin-pilot" data-variant="A" data-api="community.glulando.de"></div>
         <p class="mini">Kostenlos &middot; Kein Abo &middot; Abmeldung jederzeit möglich</p>
       </div>
     </div>
