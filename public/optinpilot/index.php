@@ -4,6 +4,13 @@
 // unterstellten persoenlichen Merkmale, keine falsche Verknappung.
 // Bewusst zurueckhaltend: Loesung/Software wird NICHT vorweggenommen,
 // die Seite verkauft nur den Workshop (Problem -> "wird im Workshop gezeigt").
+//
+// 11.08.2026: Abgrenzung "Arbeits-Workshop statt Verkaufswebinar" in den
+// Hero geholt (Kasten .nosale). Zugleich die absoluten Aussagen entschaerft:
+// "kein Angebot, kein Countdown" war nicht haltbar, weil der Workshop-Funnel
+// im Anschluss ein befristetes Angebot in die Community stellt. Formuliert
+// wird jetzt, was der Workshop SELBST ist (kein Verkaufsvortrag), nicht was
+// danach nie passiert — sonst UWG §5.
 // TODO: og-image.jpg (1200x630) unter /public/optinpilot/ ablegen.
 header('Content-Type: text/html; charset=utf-8');
 ?><!DOCTYPE html>
@@ -12,10 +19,10 @@ header('Content-Type: text/html; charset=utf-8');
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kostenloser Online-Workshop: Wie eine E-Mail-Liste aufgebaut wird | OptinPilot</title>
-<meta name="description" content="Kostenloser Online-Workshop zum Ansehen: Warum die meisten E-Mail-Listen nicht wachsen – und wie der Aufbau Schritt für Schritt am Bildschirm gezeigt wird. Ohne Verkaufsangebot.">
+<meta name="description" content="Kostenloser Online-Workshop zum Mitarbeiten: Warum die meisten E-Mail-Listen nicht wachsen – und wie der Aufbau Schritt für Schritt am Bildschirm gezeigt wird. Ein Arbeits-Workshop, kein Verkaufsvortrag.">
 <meta name="theme-color" content="#070b12">
 <meta property="og:title" content="Kostenloser Online-Workshop: Wie eine E-Mail-Liste aufgebaut wird">
-<meta property="og:description" content="Woran der Listenaufbau in der Praxis scheitert – und wie er Schritt für Schritt aussieht. Kostenlos, ohne Verkaufsangebot.">
+<meta property="og:description" content="Woran der Listenaufbau in der Praxis scheitert – und wie er Schritt für Schritt aussieht. Ein Arbeits-Workshop, kein Verkaufsvortrag.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://glulando.de/optinpilot/">
 <meta property="og:image" content="https://glulando.de/optinpilot/og-image.jpg">
@@ -60,6 +67,12 @@ p{margin:0 0 14px;color:var(--mut)}
 .ticks{list-style:none;margin:18px 0 0;padding:0;display:grid;gap:10px}
 .ticks li{position:relative;padding-left:30px;color:#c3cede;font-size:15px}
 .ticks li::before{content:"✓";position:absolute;left:0;top:-1px;width:20px;height:20px;border-radius:50%;background:rgba(34,197,94,.15);color:var(--acc);font-size:12px;display:grid;place-items:center;font-weight:700}
+/* Abgrenzung Workshop vs. Verkaufswebinar (Hero) */
+.nosale{margin:22px 0 0;background:rgba(34,197,94,.07);border:1px solid rgba(34,197,94,.28);border-radius:var(--r);padding:16px 18px}
+.nosale .t{display:block;font-weight:700;color:#7ff0a8;font-size:15px;margin-bottom:10px;line-height:1.35}
+.nosale ul{list-style:none;margin:0;padding:0;display:grid;gap:9px}
+.nosale li{position:relative;padding-left:22px;font-size:14px;color:#c3cede;line-height:1.55}
+.nosale li::before{content:"–";position:absolute;left:2px;top:-1px;color:var(--acc);font-weight:800}
 /* Grid Hero */
 .hgrid{display:grid;gap:28px;align-items:start}
 @media(min-width:900px){
@@ -122,14 +135,24 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
 <section class="hero">
   <div class="wrap hgrid">
     <div>
-      <div class="badge"><span class="dot"></span> Kostenlos &middot; Online &middot; Ohne Verkaufsangebot</div>
+      <div class="badge"><span class="dot"></span> Kostenlos &middot; Online &middot; Arbeits-Workshop, kein Verkaufswebinar</div>
       <h1>Wie eine E-Mail-Liste aufgebaut wird – <span class="hl">Schritt für Schritt</span> im kostenlosen Online-Workshop</h1>
       <p class="lead">Die meisten Listen wachsen nicht, weil der Leadmagnet nie fertig wird und die Technik aus vier verschiedenen Tools besteht. Im Workshop wird am offenen Bildschirm gezeigt, wie der Aufbau stattdessen aussehen kann.</p>
+
+      <div class="nosale">
+        <span class="t">Ein echter Workshop – kein Verkaufswebinar</span>
+        <ul>
+          <li>60 Minuten wird gearbeitet, nicht präsentiert: der Ablauf entsteht live am offenen Bildschirm und kann direkt mitgebaut werden.</li>
+          <li>Kein Vortrag, der die ganze Zeit auf eine Verkaufspräsentation hinarbeitet.</li>
+          <li>Kein Verkaufsgespräch, kein Rückruf, keine Zahlungsdaten – weder vorher noch danach.</li>
+          <li>Der Inhalt steht für sich: Was gezeigt wird, ist auch ohne weiteres Produkt umsetzbar.</li>
+        </ul>
+      </div>
+
       <ul class="ticks">
         <li>Was ein Leadmagnet leisten muss, damit sich jemand einträgt</li>
         <li>An welcher Stelle der Weg vom Klick zum Kontakt in der Praxis abreißt</li>
         <li>Warum dafür weder eine eigene Domain noch WordPress nötig ist</li>
-        <li>Kein Verkaufsangebot und kein Verkaufsgespräch am Ende</li>
         <li>Jeder Schritt wird am Bildschirm gezeigt &middot; Dauer: rund 60 Minuten</li>
       </ul>
     </div>
@@ -187,8 +210,8 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
   <div class="wrap">
     <div class="cards">
       <div>
-        <h2>Ein Workshop, kein Verkaufstermin</h2>
-        <p class="note">Am Ende folgt kein Angebot, kein Countdown und kein Verkaufsgespräch. Der Workshop zeigt den Ablauf – mehr ist nicht geplant.</p>
+        <h2>Gearbeitet wird, nicht verkauft</h2>
+        <p class="note">Die 60 Minuten gehören dem Inhalt. Es gibt keine Verkaufspräsentation im Workshop, kein Verkaufsgespräch und keinen Rückruf. Im Anschluss wird die im Workshop eingesetzte Software vorgestellt – ansehen genügt, kaufen muss niemand.</p>
         <p style="margin-top:18px">Gezeigt wird, wie in der Praxis vorgegangen wird. Ergebnisse hängen von Umsetzung, Angebot und Zielgruppe ab und lassen sich nicht vorhersagen.</p>
       </div>
       <div class="cards" style="grid-template-columns:1fr">
@@ -223,11 +246,11 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
   <div class="wrap" style="max-width:760px">
     <h2>Häufige Fragen</h2>
     <details><summary>Ist der Workshop kostenlos?</summary><p>Ja. Es entstehen keine Kosten, es wird keine Zahlungsmethode abgefragt und es besteht kein Abo.</p></details>
+    <details><summary>Ist das ein verkapptes Verkaufswebinar?</summary><p>Nein. Die 60 Minuten bestehen aus gezeigten Arbeitsschritten, nicht aus einer Präsentation, die auf ein Angebot hinführt. Nach dem Workshop wird die eingesetzte Software vorgestellt – ohne Verkaufsgespräch und ohne Rückruf. Wer nur den Inhalt mitnehmen möchte, kann genau das tun.</p></details>
     <details><summary>Findet der Workshop live statt?</summary><p>Nein. Der Workshop ist aufgezeichnet und startet zur gewählten Startzeit. Dadurch lässt sich ein Zeitpunkt wählen, der in den eigenen Tag passt.</p></details>
     <details><summary>Was genau wird gezeigt?</summary><p>Der komplette Ablauf eines Listenaufbaus am offenen Bildschirm: vom Leadmagnet über die Optin-Strecke bis zur Verwaltung der Kontakte.</p></details>
     <details><summary>Brauche ich eine eigene Domain oder WordPress?</summary><p>Nein. Der im Workshop gezeigte Weg kommt ohne eigene Domain, ohne Hosting-Paket und ohne WordPress-Installation aus.</p></details>
     <details><summary>Sind Vorkenntnisse nötig?</summary><p>Nein. Es werden keine technischen Vorkenntnisse vorausgesetzt. Wer bereits online arbeitet, kann bei den Abschnitten zur Automatisierung einsteigen.</p></details>
-    <details><summary>Wird am Ende etwas verkauft?</summary><p>Nein. Es gibt kein Angebot und keine Verkaufspräsentation.</p></details>
     <details><summary>Was passiert mit den angegebenen Daten?</summary><p>Name und E-Mail-Adresse werden für den Zugang zum Workshop verwendet. Weitere E-Mails nur bei ausdrücklicher Zustimmung; eine Abmeldung ist jederzeit über den Link in jeder E-Mail möglich. Details in der Datenschutzerklärung.</p></details>
     <div style="margin-top:26px">
       <a class="btn" href="#anmeldung">Zur kostenlosen Anmeldung</a>
