@@ -3,6 +3,7 @@
 // Direktere Ansprache, Angebot am Ende wird offen genannt. Keine Einkommens-
 // garantien. Bewusst OHNE konkrete Stueckzahlen und ohne Beispielrechnung mit
 // Zahlen – Mechanik wird nur im Prinzip erklaert (UWG-konform).
+// TODO: og-image.jpg (1200x630) unter /public/optinpilot/ ablegen.
 header('Content-Type: text/html; charset=utf-8');
 ?><!DOCTYPE html>
 <html lang="de">
@@ -10,12 +11,18 @@ header('Content-Type: text/html; charset=utf-8');
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kostenloser Workshop: Leadmagnet aufsetzen und E-Mail-Liste aufbauen | OptinPilot</title>
-<meta name="description" content="Kostenloser Workshop, 60 Minuten: Fertiges Freebie aktivieren, Optin-Strecke aufsetzen und Empfehlungen automatisch zuordnen lassen – Schritt für Schritt am offenen Bildschirm.">
+<meta name="description" content="Kostenloser Workshop, 60 Minuten: Woher fertige Leadmagnete und Videokurse kommen, wie ein eigenes Empfehlungsprogramm entsteht – ohne Domain und ohne WordPress.">
 <meta name="robots" content="noindex,follow">
 <meta name="theme-color" content="#070b12">
 <meta property="og:title" content="Kostenloser Workshop: Leadmagnet aufsetzen und Liste aufbauen">
-<meta property="og:description" content="60 Minuten am offenen Bildschirm: Freebie aktivieren, Optin-Strecke einrichten, Empfehlungen automatisch zuordnen. Kostenlos, ohne Verkaufsgespräch.">
+<meta property="og:description" content="60 Minuten am offenen Bildschirm: fertige Leadmagnete, eigenes Empfehlungsprogramm, keine Domain und kein WordPress nötig.">
 <meta property="og:type" content="website">
+<meta property="og:url" content="https://glulando.de/optinpilot/partner">
+<meta property="og:image" content="https://glulando.de/optinpilot/og-image.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="OptinPilot – kostenloser Online-Workshop">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="canonical" href="https://glulando.de/optinpilot/partner">
 <style>
 *,*::before,*::after{box-sizing:border-box}
@@ -113,11 +120,12 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
       <h1>Dein Leadmagnet steht in <span class="hl">Minuten</span> – und jeder Lead kann dir <span class="hlw">weitere Leads</span> bringen</h1>
       <p class="lead">Kein PDF schreiben. Kein Design. Keine Tool-Bastelei. Im Workshop zeige ich dir live, wie du ein fertiges Freebie aktivierst und die Optin-Strecke aufsetzt.</p>
       <ul class="ticks">
-        <li>Fertige Leadmagnete sind enthalten – du musst keinen eigenen Content produzieren</li>
-        <li>Alles in einem System: Seite, Formular, DOI-Mail, Auslieferung, Empfehlungslogik</li>
-        <li>Das eingebaute Empfehlungssystem lässt deine Leads den Leadmagnet weitergeben</li>
-        <li>Am Ende zeige ich dir das Angebot – du entscheidest in Ruhe</li>
+        <li>Woher du fertige Leadmagnete und Videokurse bekommst, ohne selbst welche zu produzieren</li>
+        <li>Wie du dir ein eigenes Empfehlungsprogramm aufbaust, über das deine Leads weiterempfehlen</li>
+        <li>Warum du dafür weder eine eigene Domain noch WordPress brauchst</li>
+        <li>Es geht um die Strategie dahinter – nicht um ein Tool, das du vorher kaufen müsstest</li>
         <li>Jeder Schritt wird am Bildschirm gezeigt, nichts bleibt Theorie</li>
+        <li>Am Ende bekommst du ein Geschenk mit auf den Weg</li>
       </ul>
     </div>
 
@@ -158,10 +166,10 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
   <div class="wrap">
     <h2>Vorher / Nachher</h2>
     <table class="cmp">
-      <thead><tr><th>Klassischer Weg</th><th>Mit OptinPilot</th></tr></thead>
+      <thead><tr><th>Klassischer Weg</th><th>Der Weg aus dem Workshop</th></tr></thead>
       <tbody>
         <tr><td>Freebie-Idee, Text schreiben, designen</td><td>Fertiges Nischen-Freebie auswählen und aktivieren</td></tr>
-        <tr><td>Landingpage bauen und mobil testen</td><td>Vorlage mit Live-Vorschau anpassen</td></tr>
+        <tr><td>Domain kaufen, WordPress aufsetzen, Theme suchen</td><td>Weder Domain noch WordPress nötig</td></tr>
         <tr><td>Formular, Autoresponder, Auslieferung verbinden</td><td>Ist bereits verbunden – DOI inklusive</td></tr>
         <tr><td>Empfehlungen: gar nicht vorgesehen</td><td>Empfehlungslink pro Lead, automatisch zugeordnet</td></tr>
         <tr><td>Zeit bis Start: mehrere Wochen</td><td>Zeit bis Start: deutlich kürzer</td></tr>
@@ -177,12 +185,12 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
       <div class="card">
         <div class="n">SCHRITT 01</div>
         <h3>Freebie aktivieren</h3>
-        <p>Aus den fertigen Leadmagneten wählen – oder eigenen Content hochladen. Beide Wege werden gezeigt.</p>
+        <p>Woher fertige Leadmagnete und Videokurse kommen – oder wie du eigenen Content einbindest. Beide Wege werden gezeigt.</p>
       </div>
       <div class="card">
         <div class="n">SCHRITT 02</div>
         <h3>Optin-Strecke bauen</h3>
-        <p>Seite, Formular, Double-Opt-in und Auslieferung – komplett mobil optimiert und in einem Durchgang eingerichtet.</p>
+        <p>Seite, Formular, Double-Opt-in und Auslieferung – mobil optimiert, ohne eigene Domain und ohne WordPress.</p>
       </div>
       <div class="card">
         <div class="n">SCHRITT 03</div>
@@ -212,8 +220,8 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
     <div class="cards">
       <div>
         <h2>Ehrlich vorab</h2>
-        <p class="note">Am Ende des Workshops zeige ich dir OptinPilot als Angebot. Kein Countdown, kein Druck, kein Verkaufsgespräch – du siehst den Preis und entscheidest selbst. Wenn du nur die Strategie mitnehmen willst: absolut in Ordnung, die 60 Minuten sind auch dann vollständig.</p>
-        <p style="margin-top:18px">Was ich nicht mache: Einkommensversprechen, Kontostand-Screenshots oder „passives Einkommen über Nacht“. OptinPilot liefert Technik, Content und die Empfehlungsmechanik – den Traffic und die Umsetzung bringst du.</p>
+        <p class="note">Am Ende des Workshops stelle ich dir OptinPilot vor – inklusive Preis. Kein Countdown, kein Druck, kein Verkaufsgespräch. Du entscheidest allein und in Ruhe. Wenn du nur die Strategie mitnehmen willst: absolut in Ordnung, die 60 Minuten sind auch dann vollständig.</p>
+        <p style="margin-top:18px">Was ich nicht mache: Einkommensversprechen, Kontostand-Screenshots oder „passives Einkommen über Nacht“. Die Technik und die Empfehlungsmechanik zeige ich dir – den Traffic und die Umsetzung bringst du.</p>
       </div>
       <div class="cards" style="grid-template-columns:1fr">
         <div class="card">
@@ -237,7 +245,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
       <div class="ava">MG</div>
       <div style="flex:1;min-width:260px">
         <h3 style="margin-bottom:6px">Michael Gluska</h3>
-        <p>Seit über 10 Jahren im Online-Marketing und Entwickler von OptinPilot und Glulando. Ich zeige dir das System so, wie ich es selbst einsetze – inklusive der Stellen, an denen die meisten hängen bleiben.</p>
+        <p>Seit über 10 Jahren im Online-Marketing und Entwickler von OptinPilot und Glulando. Ich zeige dir das Vorgehen so, wie ich es selbst einsetze – inklusive der Stellen, an denen die meisten hängen bleiben.</p>
       </div>
     </div>
   </div>
@@ -248,8 +256,9 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
     <h2>Häufige Fragen</h2>
     <details><summary>Kostet der Workshop etwas?</summary><p>Nein. Keine Kosten, keine Zahlungsdaten, kein Abo.</p></details>
     <details><summary>Live oder aufgezeichnet?</summary><p>Aufgezeichnet, aber mit festen Startzeiten. Du wählst den Zeitpunkt, der in deinen Tag passt.</p></details>
+    <details><summary>Brauche ich eine eigene Domain oder WordPress?</summary><p>Nein. Jedes Freebie bekommt eine eigene öffentliche URL. Eine eigene Domain, ein Hosting-Paket oder eine WordPress-Installation sind nicht nötig.</p></details>
+    <details><summary>Brauche ich ein eigenes Produkt oder eigenen Content?</summary><p>Nein. Im Workshop zeige ich, woher fertige Leadmagnete und Videokurse kommen. Wer eigenen Content hat, kann ihn stattdessen einbinden.</p></details>
     <details><summary>Wird verkauft?</summary><p>Am Ende stelle ich OptinPilot inklusive Preis vor. Kein Verkaufsgespräch, kein Anruf – du entscheidest allein.</p></details>
-    <details><summary>Brauche ich eine eigene Website oder ein eigenes Produkt?</summary><p>Nein. Jedes Freebie bekommt eine eigene öffentliche URL, und fertige Leadmagnete sind enthalten.</p></details>
     <details><summary>Kann ich mein bestehendes E-Mail-Tool weiter nutzen?</summary><p>Ja. Leads lassen sich zusätzlich an Mailjet, Brevo, Quentn oder GetResponse übergeben.</p></details>
     <details><summary>Ist das DSGVO-konform?</summary><p>Double-Opt-in, Einwilligungs-Protokollierung und AV-Vertrag sind Teil der Plattform. Für Impressum, Datenschutzerklärung und deine Kommunikation bleibst du verantwortlich – das ist keine Rechtsberatung.</p></details>
     <div style="margin-top:26px">
@@ -268,7 +277,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
       <a href="/legal/widerrufsbelehrung">Widerrufsbelehrung</a>
       <a href="#" data-gl-cookie-settings>Cookie-Einstellungen</a>
     </div>
-    <p class="disc" style="margin-top:16px">Hinweis: Der Workshop stellt eine Software vor. Es werden keine Einkommen oder Ergebnisse zugesichert. Ergebnisse hängen von individuellen Faktoren ab.</p>
+    <p class="disc" style="margin-top:16px">Hinweis: Der Workshop hat informativen Charakter und endet mit der Vorstellung eines kostenpflichtigen Angebots. Es werden keine Einkommen oder Ergebnisse zugesichert. Ergebnisse hängen von individuellen Faktoren ab.</p>
     <p style="margin-top:12px">&copy; <?= date('Y') ?> Glulando</p>
   </div>
 </footer>
