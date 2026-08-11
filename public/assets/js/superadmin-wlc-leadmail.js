@@ -1,23 +1,24 @@
 /**
- * glulando.de — superadmin-wlc-leadmail.js v1.0.1 (11.08.2026)
+ * glulando.de — superadmin-wlc-leadmail.js v1.2 (11.08.2026)
  *
- * Lead-Mail-Kampagnen im SuperAdmin: CSV-Liste hochladen, 5-Mail-Sequenz
- * pflegen, starten/pausieren.
+ * Lead-Mail-Kampagnen im SuperAdmin: CSV-Liste hochladen, Sequenz pflegen,
+ * starten/pausieren.
+ *
+ * v1.2: + Bedingung je Mail (always / no_open / no_click). Damit lassen sich
+ *   Nachfass-Mails auf die beschraenken, bei denen keine Oeffnung bzw. kein
+ *   Klick registriert wurde. Trifft die Bedingung nicht zu, ueberspringt der
+ *   Runner die Mail und geht sofort zur naechsten — der Empfaenger faellt
+ *   NICHT aus der Sequenz.
+ * v1.0.1: esc() maskiert auch Anfuehrungszeichen.
  *
  * BEWUSST OHNE DOM-KOPPLUNG an superadmin-webinars.js — gleiche Begruendung
  * wie bei superadmin-wsf-funnel.js: ein injizierter Button in fremden Karten
- * bricht bei jeder Layout-Aenderung dort. Eigener FAB, eigenes Overlay, Daten
- * ueber die API. Der FAB sitzt oberhalb des Funnel-FAB, damit sich beide auf
- * dem Handy nicht ueberlagern.
- *
- * v1.0.1: esc() maskiert jetzt auch Anfuehrungszeichen. Vorher brach ein
- *   Betreff mit einem doppelten Anfuehrungszeichen das value-Attribut des
- *   Eingabefelds auf — der Rest landete als Roh-Attribut im DOM und war weg.
+ * bricht bei jeder Layout-Aenderung dort. Eigener FAB, eigenes Overlay.
  *
  * ZEICHENSATZ: deutsche Excel-Exporte sind haeufig Windows-1252, nicht UTF-8.
- * Wird beim UTF-8-Lesen ein Ersatzzeichen gefunden, liest der Reader die Datei
- * erneut als windows-1252. Ohne das landen "Mueller" & Co. verstuemmelt in der
- * Anrede — sichtbar erst in der versendeten Mail, also zu spaet.
+ * Findet der Reader beim UTF-8-Lesen ein Ersatzzeichen, liest er erneut als
+ * windows-1252. Sonst landen Umlaute verstuemmelt in der Anrede — sichtbar
+ * erst in der versendeten Mail, also zu spaet.
  *
  * Mobile-first: Vollbild-Sheet, gestapelte Felder, Touch-Ziele >= 44px.
  */
@@ -26,6 +27,12 @@
 
   var BASE = '/api/v1/superadmin/webinars';
   var st = { webinars: [], webinarId: null, data: null, csv: '' };
+
+  var COND = [
+    ['always',   'Immer senden'],
+    ['no_open',  'Nur wenn nicht ge\u00f6ffnet'],
+    ['no_click', 'Nur wenn nicht geklickt']
+  ];
 
   function req(method, path, body) {
     if (window.API && typeof window.API.request === 'function') {
@@ -164,8 +171,9 @@
         pill('Liste', c.total, '#f3f4f6', '#374151') +
         pill('offen', stats.pending, '#eef2ff', '#4338ca') +
         pill('gesendet', c.sent, '#ecfdf5', '#047857') +
-        pill('angemeldet', c.converted, '#fef3c7', '#92400e') +
+        pill('ge\u00f6ffnet', d.opens, '#f0f9ff', '#0369a1') +
         pill('Klicks', d.clicks, '#f5f3ff', '#6d28d9') +
+        pill('angemeldet', c.converted, '#fef3c7', '#92400e') +
         pill('gestoppt', (stats.stopped || 0) + (stats.failed || 0), '#fef2f2', '#b91c1c') +
       '</div>' +
       '<button id="wlcToggle" style="width:100%;margin-top:12px;border:0;border-radius:10px;padding:14px;' +
@@ -188,6 +196,7 @@
       'margin-bottom:14px;font-size:12.5px;line-height:1.55;color:#78350f">' +
       'Zeitpunkte z\u00e4hlen <strong>ab Import</strong>, nicht ab einem Termin \u2014 das Webinar l\u00e4uft evergreen.<br>' +
       'Meldet sich jemand an, stoppen die restlichen Mails automatisch.<br>' +
+      'Trifft eine Bedingung nicht zu, wird nur <em>diese</em> Mail \u00fcbersprungen \u2014 die Sequenz l\u00e4uft weiter.<br>' +
       'Platzhalter: <code>{{name}}</code>, <code>{{titel}}</code>, <code>{{cta_url}}</code>.</div>';
 
     document.getElementById('wlcMain').innerHTML =
@@ -207,16 +216,34 @@
       esc(label) + ': ' + (n || 0) + '</span>';
   }
 
+  function condLabel(v) {
+    for (var i = 0; i < COND.length; i++) { if (COND[i][0] === v) return COND[i][1]; }
+    return COND[0][1];
+  }
+
   function stepCard(s, i) {
     var tage = Math.round((s.offset_hours || 0) / 24 * 10) / 10;
+    var cur = s.only_if || 'always';
+    var opts = COND.map(function (o) {
+      return '<option value="' + o[0] + '"' + (o[0] === cur ? ' selected' : '') + '>' + o[1] + '</option>';
+    }).join('');
+    var condBadge = cur === 'always' ? '' :
+      '<span style="font-size:11px;background:#fff7ed;color:#c2410c;padding:4px 9px;border-radius:20px;font-weight:700">' +
+      esc(condLabel(cur)) + '</span>';
+
     return card(
-      '<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px">' +
-        '<strong style="flex:1;font-size:14px;color:#111827">Mail ' + (i + 1) + '</strong>' +
+      '<div style="display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:10px">' +
+        '<strong style="flex:1;min-width:70px;font-size:14px;color:#111827">Mail ' + (i + 1) + '</strong>' +
+        condBadge +
         '<span style="font-size:11px;background:#eef2ff;color:#4338ca;padding:4px 9px;border-radius:20px;font-weight:700">' +
         (!s.offset_hours ? 'sofort' : 'Tag ' + (tage + 1)) + '</span>' +
       '</div>' +
-      '<label style="' + LB + '">Stunden nach Import</label>' +
-      '<input type="number" min="0" data-f="off" data-i="' + i + '" value="' + (s.offset_hours || 0) + '" style="' + IN + ';margin-bottom:8px">' +
+      '<div style="display:flex;gap:8px;margin-bottom:8px">' +
+        '<div style="flex:1"><label style="' + LB + '">Std. nach Import</label>' +
+        '<input type="number" min="0" data-f="off" data-i="' + i + '" value="' + (s.offset_hours || 0) + '" style="' + IN + '"></div>' +
+        '<div style="flex:1.4"><label style="' + LB + '">Bedingung</label>' +
+        '<select data-f="cond" data-i="' + i + '" style="' + IN + ';background:#fff">' + opts + '</select></div>' +
+      '</div>' +
       '<input data-f="subject" data-i="' + i + '" value="' + esc(s.subject || '') + '" placeholder="Betreff" style="' + IN + ';margin-bottom:8px">' +
       '<textarea data-f="html" data-i="' + i + '" rows="5" placeholder="HTML-Inhalt" ' +
       'style="' + IN + ';font-family:ui-monospace,monospace;font-size:12.5px;resize:vertical">' + esc(s.html || '') + '</textarea>'
@@ -230,9 +257,11 @@
       var i = el.getAttribute('data-i');
       var sub = document.querySelector('[data-f="subject"][data-i="' + i + '"]');
       var htm = document.querySelector('[data-f="html"][data-i="' + i + '"]');
+      var cnd = document.querySelector('[data-f="cond"][data-i="' + i + '"]');
       if (!sub || !htm) return;
       out.push({
         offset_hours: parseInt(el.value, 10) || 0,
+        only_if: cnd ? cnd.value : 'always',
         subject: sub.value,
         html: htm.value
       });
