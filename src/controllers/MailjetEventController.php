@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — MailjetEventController v1.0 (06.08.2026)
+ * glulando.de — MailjetEventController v1.1 (11.08.2026)
  *
  * Empfaengt die Event-Webhooks von Mailjet und pflegt daraus die Sperrliste.
  *
@@ -8,8 +8,27 @@
  *
  * EINRICHTUNG bei Mailjet (Account Settings -> Event Notifications):
  * diese URL fuer die Events "bounce", "blocked", "spam" und "unsub"
- * eintragen. Mailjet sendet einzelne Objekte ODER — bei aktivierter
- * Gruppierung — ein Array davon. Beides wird hier verarbeitet.
+ * eintragen — seit v1.1 zusaetzlich "open". Mailjet sendet einzelne Objekte
+ * ODER — bei aktivierter Gruppierung — ein Array davon. Beides wird hier
+ * verarbeitet.
+ *
+ * v1.1: + Oeffnungen der Lead-Mail-Kampagnen (wlc_recipients.opens).
+ *   Nur dafuer gedacht, die bedingten Nachfass-Schritte (only_if = no_open)
+ *   zu steuern. Bewusst KEIN Einfluss auf Sperrliste oder Versandrecht.
+ *
+ *   Warum die Zahl mit Vorsicht zu geniessen ist: der Zaehlpixel ist kein
+ *   verlaesslicher Messwert mehr. Apple Mail Privacy Protection laedt Bilder
+ *   vorab und meldet eine Oeffnung, ohne dass jemand die Mail gesehen hat;
+ *   Clients mit blockierten Bildern (Outlook per Voreinstellung) melden gar
+ *   nichts, obwohl gelesen wurde. Deshalb steuert die Zahl ausschliesslich
+ *   einen Nachfass mit anderem Betreff — niemals einen Ausschluss.
+ *
+ *   Zuordnung ueber die E-Mail-Adresse, nicht ueber eine CustomID: MailService
+ *   setzt keine. Eine CustomID nachzuruesten hiesse, die zentrale Versand-
+ *   methode der gesamten Plattform anzufassen — dafuer ist der Gewinn zu
+ *   klein. Preis: oeffnet jemand eine ANDERE Mail von glulando, waehrend er
+ *   in einer Kampagne laeuft, zaehlt das hier mit. Folge waere hoechstens
+ *   eine nicht gesendete Nachfass-Mail. Vertretbar.
  *
  * ABSICHERUNG: Mailjet signiert Event-Webhooks nicht. Deshalb ein Secret in
  * der URL (MAILJET_WEBHOOK_SECRET in .env), verglichen mit hash_equals.
@@ -101,8 +120,16 @@ class MailjetEventController
                 $detail = (string)($ev['mj_list_id'] ?? '');
                 break;
 
+            case 'open':
+                // v1.1: nur Zaehlung fuer die bedingten Nachfass-Schritte.
+                // Keine Sperre, daher false als Rueckgabe.
+                $this->trackOpen($email);
+                return false;
+
             default:
-                // sent / open / click interessieren hier nicht.
+                // sent / click interessieren hier nicht. Klicks werden ueber
+                // den eigenen Redirect (/wlc/go) gezaehlt — verlaesslicher
+                // als Mailjets Link-Umschreibung und ohne Doppelzaehlung.
                 return false;
         }
 
@@ -119,6 +146,34 @@ class MailjetEventController
             $this->markMemberUnreachable($email, $reason);
         }
         return $ok;
+    }
+
+    /**
+     * Oeffnung auf laufende Lead-Mail-Empfaenger buchen.
+     *
+     * Nur Empfaenger, an die tatsaechlich schon etwas rausging
+     * (last_sent_at IS NOT NULL) — sonst wuerde eine Oeffnung aus einem
+     * anderen Zusammenhang eine Sequenz beeinflussen, die noch gar nicht
+     * begonnen hat.
+     *
+     * Fail-silent: dieser Webhook darf niemals wegen einer Nebensache
+     * abbrechen. Mailjet wuerde ihn bei Fehlern irgendwann abschalten — und
+     * damit auch die Bounce-Verarbeitung, die wirklich wichtig ist.
+     */
+    private function trackOpen(string $email): void
+    {
+        try {
+            Database::getInstance()->execute(
+                "UPDATE wlc_recipients
+                 SET opens = opens + 1, last_open_at = UTC_TIMESTAMP()
+                 WHERE email = ?
+                   AND status IN ('pending','done')
+                   AND last_sent_at IS NOT NULL",
+                [$email]
+            );
+        } catch (\Throwable $e) {
+            error_log('[MailjetEvent] trackOpen: ' . $e->getMessage());
+        }
     }
 
     /**
