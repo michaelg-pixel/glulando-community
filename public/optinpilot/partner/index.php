@@ -11,11 +11,11 @@ header('Content-Type: text/html; charset=utf-8');
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kostenloser Workshop: Leadmagnet aufsetzen und E-Mail-Liste aufbauen | OptinPilot</title>
-<meta name="description" content="Kostenloser Workshop, 60 Minuten: Woher fertige Leadmagnete und Videokurse kommen, wie ein eigenes Empfehlungsprogramm entsteht – ohne Domain und ohne WordPress.">
+<meta name="description" content="Kostenloser Workshop, 60 Minuten: Woher fertige Leadmagnete und Videokurse kommen, wie ein eigenes Empfehlungsprogramm entsteht – ohne Domain und ohne WordPress. Inklusive Insider-Handbuch für deinen Newsletter.">
 <meta name="robots" content="noindex,follow">
 <meta name="theme-color" content="#070b12">
 <meta property="og:title" content="Kostenloser Workshop: Leadmagnet aufsetzen und Liste aufbauen">
-<meta property="og:description" content="60 Minuten am offenen Bildschirm: fertige Leadmagnete, eigenes Empfehlungsprogramm, keine Domain und kein WordPress nötig.">
+<meta property="og:description" content="60 Minuten am offenen Bildschirm: fertige Leadmagnete, eigenes Empfehlungsprogramm, keine Domain und kein WordPress nötig. Plus Insider-Handbuch für deinen Newsletter.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://glulando.de/optinpilot/partner">
 <meta property="og:image" content="https://glulando.de/optinpilot/og-image.jpg">
@@ -67,6 +67,10 @@ p{margin:0 0 14px;color:var(--mut)}
 .formcard .sub{font-size:14px;margin-bottom:16px}
 #gl-webinar{min-height:180px}
 .mini{font-size:12px;color:#7d8aa1;text-align:center;margin:14px 0 0}
+.gift{margin-top:16px;padding:14px 16px;border:1px solid rgba(245,158,11,.3);background:rgba(245,158,11,.07);border-radius:12px;display:flex;gap:12px;align-items:flex-start}
+.gift .gi{font-size:20px;line-height:1.2;flex:0 0 auto}
+.gift p{margin:0;font-size:13px;color:#c3cede}
+.gift strong{color:#fbd38d}
 .cards{display:grid;gap:16px}
 @media(min-width:700px){.cards{grid-template-columns:repeat(2,1fr)}}
 @media(min-width:1000px){.cards.four{grid-template-columns:repeat(4,1fr)}}
@@ -125,7 +129,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
         <li>Warum du dafür weder eine eigene Domain noch WordPress brauchst</li>
         <li>Es geht um die Strategie dahinter – nicht um ein Tool, das du vorher kaufen müsstest</li>
         <li>Jeder Schritt wird am Bildschirm gezeigt, nichts bleibt Theorie</li>
-        <li>Am Ende bekommst du ein Geschenk mit auf den Weg</li>
+        <li>Zum Abschluss geschenkt: mein Insider-Handbuch für den Newsletter</li>
       </ul>
     </div>
 
@@ -143,6 +147,10 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
         <h3>Platz sichern – kostenlos</h3>
         <p class="sub">Startzeit wählen, Name und E-Mail eintragen. Der Zugangslink kommt sofort per E-Mail.</p>
         <div id="gl-webinar" data-webinar="optin-pilot" data-variant="A" data-api="community.glulando.de"></div>
+        <div class="gift">
+          <span class="gi">🎁</span>
+          <p><strong>Geschenk zum Workshop:</strong> mein Insider-Handbuch für den Newsletter – die Psychologie hinter Betreffzeilen, Öffnungsraten und Klicks. Bekommst du am Ende, ohne Zusatzbedingung.</p>
+        </div>
         <p class="mini">Kostenlos &middot; Keine Zahlungsdaten &middot; Abmeldung jederzeit</p>
       </div>
     </div>
@@ -220,7 +228,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
     <div class="cards">
       <div>
         <h2>Ehrlich vorab</h2>
-        <p class="note">Am Ende des Workshops stelle ich dir OptinPilot vor – inklusive Preis. Kein Countdown, kein Druck, kein Verkaufsgespräch. Du entscheidest allein und in Ruhe. Wenn du nur die Strategie mitnehmen willst: absolut in Ordnung, die 60 Minuten sind auch dann vollständig.</p>
+        <p class="note">Am Ende des Workshops stelle ich dir OptinPilot vor – inklusive Preis. Kein Countdown, kein Druck, kein Verkaufsgespräch. Du entscheidest allein und in Ruhe. Das Handbuch bekommst du unabhängig davon, ob du kaufst oder nicht.</p>
         <p style="margin-top:18px">Was ich nicht mache: Einkommensversprechen, Kontostand-Screenshots oder „passives Einkommen über Nacht“. Die Technik und die Empfehlungsmechanik zeige ich dir – den Traffic und die Umsetzung bringst du.</p>
       </div>
       <div class="cards" style="grid-template-columns:1fr">
@@ -256,6 +264,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
     <h2>Häufige Fragen</h2>
     <details><summary>Kostet der Workshop etwas?</summary><p>Nein. Keine Kosten, keine Zahlungsdaten, kein Abo.</p></details>
     <details><summary>Live oder aufgezeichnet?</summary><p>Aufgezeichnet, aber mit festen Startzeiten. Du wählst den Zeitpunkt, der in deinen Tag passt.</p></details>
+    <details><summary>Was steht im Insider-Handbuch?</summary><p>Wie Betreffzeilen gelesen werden, was Öffnungs- und Klickraten in der Praxis beeinflusst und welche psychologischen Mechanismen dahinterstehen. Kein Theoriewerk – Formulierungen und Beispiele zum direkten Übernehmen.</p></details>
     <details><summary>Brauche ich eine eigene Domain oder WordPress?</summary><p>Nein. Jedes Freebie bekommt eine eigene öffentliche URL. Eine eigene Domain, ein Hosting-Paket oder eine WordPress-Installation sind nicht nötig.</p></details>
     <details><summary>Brauche ich ein eigenes Produkt oder eigenen Content?</summary><p>Nein. Im Workshop zeige ich, woher fertige Leadmagnete und Videokurse kommen. Wer eigenen Content hat, kann ihn stattdessen einbinden.</p></details>
     <details><summary>Wird verkauft?</summary><p>Am Ende stelle ich OptinPilot inklusive Preis vor. Kein Verkaufsgespräch, kein Anruf – du entscheidest allein.</p></details>
