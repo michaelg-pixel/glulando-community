@@ -270,6 +270,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
       <a href="/legal/datenschutz">Datenschutz</a>
       <a href="/legal/agb">AGB</a>
       <a href="/legal/widerrufsbelehrung">Widerrufsbelehrung</a>
+      <a href="#" data-gl-cookie-settings>Cookie-Einstellungen</a>
     </div>
     <p class="disc" style="margin-top:16px">Hinweis: Der Workshop stellt eine Software vor. Es werden keine Einkommen oder Ergebnisse zugesichert. Genannte Rechenbeispiele dienen ausschließlich der Erklärung der Funktionsweise. Ergebnisse hängen von individuellen Faktoren ab.</p>
     <p style="margin-top:12px">&copy; <?= date('Y') ?> Glulando</p>
@@ -279,6 +280,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
 <div class="bar" id="glBar"><a class="btn" href="#anmeldung">Kostenlos anmelden</a></div>
 
 <script src="https://community.glulando.de/assets/js/webinar-embed.js" defer></script>
+<script src="/optinpilot/cookie-consent.js" defer></script>
 <script>
 (function(){
   var bar = document.getElementById('glBar');
