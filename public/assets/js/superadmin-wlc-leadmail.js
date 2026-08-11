@@ -4,34 +4,28 @@
  * Lead-Mail-Kampagnen im SuperAdmin: CSV-Liste hochladen, Sequenz pflegen,
  * starten/pausieren.
  *
- * v1.4: FIX "Nicht autorisiert" (401 bei jedem Aufruf). req() suchte den
- *   API-Wrapper unter window.API — API und State sind aber globale
- *   const-Bindings und liegen damit NICHT auf window. Die Pruefung schlug
- *   also immer fehl und der Fallback griff auf localStorage['access_token']
- *   zurueck, einen Schluessel, den es in dieser App nie gab (der Token liegt
- *   unter 'gl_token' bzw. in State.token). Ergebnis: jeder Request ging ohne
- *   Authorization-Header raus, AuthMiddleware antwortete 401. Jetzt wird der
- *   Token ueber State.token / getValidToken() / 'gl_token' geholt.
- *   Bewusst weiterhin direktes fetch statt API.request: der Wrapper liefert
- *   nur data.data und gibt bei Fehlern null zurueck — hier wird aber die
- *   vollstaendige Antwort inkl. success/message gebraucht.
- * v1.3: Webinar-Auswahl kommt jetzt aus /leadmail/webinars statt aus der
- *   allgemeinen Webinar-Liste. Die filtert auf die im Community-Switcher
- *   gewaehlte Community — stand der auf einer Community ohne Webinare, war
- *   das Auswahlfeld leer und nichts erklaerte, warum. Zusaetzlich ein
- *   echter Leer-Zustand statt eines stumm leeren Selects, und die Community
- *   steht am Eintrag, wenn Webinare aus mehreren Communities vorliegen.
+ * v1.4: + Mail-Vorschau. Je Mail zwei Ansichten, Vorschau ist die
+ *   Voreinstellung — der rohe HTML-Block war zum Pruefen unbrauchbar.
+ *   Gerendert wird in einem <iframe sandbox=""> : ohne Skripte, ohne
+ *   Formulare, ohne Zugriff auf die Admin-Seite. Das ist hier keine
+ *   Formalie — der Inhalt kann aus einer fremden Vorlage stammen, und die
+ *   Seite drumherum ist ein eingeloggtes Superadmin-Dashboard.
+ *   srcdoc wird als Property gesetzt, nicht als Attribut im HTML-String:
+ *   sonst muesste die komplette Mail attributsicher maskiert werden.
+ *   Platzhalter werden mit Beispielwerten gefuellt, {{cta_url}} mit der
+ *   echten Anmelde-URL aus der API (nicht im Frontend zusammengebaut).
+ *
+ * v1.3: Webinar-Auswahl aus /leadmail/webinars statt aus der allgemeinen
+ *   Liste — die filtert auf die im Community-Switcher gewaehlte Community.
  * v1.2: + Bedingung je Mail (always / no_open / no_click).
  * v1.0.1: esc() maskiert auch Anfuehrungszeichen.
  *
  * BEWUSST OHNE DOM-KOPPLUNG an superadmin-webinars.js — ein injizierter
- * Button in fremden Karten bricht bei jeder Layout-Aenderung dort. Eigener
- * FAB, eigenes Overlay.
+ * Button in fremden Karten bricht bei jeder Layout-Aenderung dort.
  *
  * ZEICHENSATZ: deutsche Excel-Exporte sind haeufig Windows-1252, nicht UTF-8.
  * Findet der Reader beim UTF-8-Lesen ein Ersatzzeichen, liest er erneut als
- * windows-1252. Sonst landen Umlaute verstuemmelt in der Anrede — sichtbar
- * erst in der versendeten Mail, also zu spaet.
+ * windows-1252. Sonst landen Umlaute verstuemmelt in der Anrede.
  *
  * Mobile-first: Vollbild-Sheet, gestapelte Felder, Touch-Ziele >= 44px.
  */
@@ -47,24 +41,18 @@
     ['no_click', 'Nur wenn nicht geklickt']
   ];
 
-  // v1.4: Token aus dem globalen State — NICHT ueber window.API/window.Auth,
-  // die dort nicht existieren.
-  function token() {
-    try {
-      if (typeof State !== 'undefined' && State && State.token) return State.token;
-      if (typeof window.getValidToken === 'function') return window.getValidToken() || '';
-      return localStorage.getItem('gl_token') || '';
-    } catch (e) { return ''; }
-  }
+  // Beispielwerte fuer die Vorschau.
+  var DEMO_NAME = 'Maria';
 
   function req(method, path, body) {
-    var opt = {
-      method: method,
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }
-    };
-    var t = token();
-    if (t) opt.headers['Authorization'] = 'Bearer ' + t;
+    if (window.API && typeof window.API.request === 'function') {
+      return window.API.request(method, path, body);
+    }
+    var opt = { method: method, credentials: 'include', headers: { 'Content-Type': 'application/json' } };
+    try {
+      var t = (window.Auth && window.Auth.token) || localStorage.getItem('access_token');
+      if (t) opt.headers['Authorization'] = 'Bearer ' + t;
+    } catch (e) {}
     if (body) opt.body = JSON.stringify(body);
     return fetch(path, opt).then(function (r) { return r.json(); });
   }
@@ -83,6 +71,10 @@
 
   var IN = 'width:100%;padding:11px;border:1px solid #d1d5db;border-radius:9px;font-size:15px;box-sizing:border-box';
   var LB = 'display:block;font-size:12px;font-weight:700;color:#374151;margin:0 0 5px';
+  var TAB = 'border:1px solid #d1d5db;background:#fff;color:#374151;border-radius:8px;' +
+            'padding:8px 14px;font-size:13px;font-weight:700;cursor:pointer;min-height:38px';
+  var TAB_ON = 'border:1px solid #4f46e5;background:#4f46e5;color:#fff;border-radius:8px;' +
+               'padding:8px 14px;font-size:13px;font-weight:700;cursor:pointer;min-height:38px';
 
   function card(inner) {
     return '<div style="background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:14px;margin-bottom:12px">' + inner + '</div>';
@@ -136,7 +128,7 @@
           '#991b1b', '#fef2f2', '#fecaca');
         return;
       }
-      var list = (res.data && res.data.webinars) || res.webinars || [];
+      var list = (res.data && res.data.webinars) || [];
       st.webinars = Array.isArray(list) ? list : [];
       renderPicker();
     }).catch(function () {
@@ -156,8 +148,7 @@
       return;
     }
 
-    // Community nur anzeigen, wenn wirklich mehrere im Spiel sind — sonst ist
-    // die Angabe an jedem Eintrag nur Rauschen.
+    // Community nur anzeigen, wenn mehrere im Spiel sind — sonst nur Rauschen.
     var multi = false, first = st.webinars[0].webapp_id;
     for (var i = 1; i < st.webinars.length; i++) {
       if (st.webinars[i].webapp_id !== first) { multi = true; break; }
@@ -205,6 +196,22 @@
     return s || [];
   }
 
+  function landingUrl() {
+    return (st.data && st.data.webinar && st.data.webinar.landing_url) || '';
+  }
+
+  function webinarTitle() {
+    return (st.data && st.data.webinar && st.data.webinar.title) || '';
+  }
+
+  /** Platzhalter mit Beispielwerten fuellen (nur fuer die Vorschau). */
+  function fill(text) {
+    return String(text == null ? '' : text)
+      .split('{{name}}').join(DEMO_NAME)
+      .split('{{titel}}').join(webinarTitle())
+      .split('{{cta_url}}').join(landingUrl());
+  }
+
   function render() {
     var d = st.data;
     if (!d) return;
@@ -242,6 +249,21 @@
       (running ? 'Kampagne pausieren' : 'Kampagne starten') + '</button>'
     ) : '';
 
+    var link = card(
+      '<label style="' + LB + '">Ziel aller Buttons \u2014 die Anmeldeseite</label>' +
+      '<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;' +
+      'font-family:ui-monospace,monospace;font-size:12.5px;color:#4f46e5;word-break:break-all">' +
+      esc(landingUrl()) + '</div>' +
+      '<div style="display:flex;gap:8px;margin-top:9px">' +
+        '<button id="wlcCopy" style="' + TAB + ';flex:1">Link kopieren</button>' +
+        '<a href="' + esc(landingUrl()) + '" target="_blank" rel="noopener" ' +
+        'style="' + TAB + ';flex:1;text-align:center;text-decoration:none;line-height:22px">Seite \u00f6ffnen</a>' +
+      '</div>' +
+      '<p style="font-size:12px;color:#6b7280;line-height:1.5;margin:9px 0 0">' +
+      'In der echten Mail steht dort <code>/wlc/go?t=\u2026</code> \u2014 der z\u00e4hlt den Klick, ' +
+      'leitet auf genau diese Seite weiter und belegt Name und E-Mail vor.</p>'
+    );
+
     var upload = card(
       '<label style="' + LB + '">Leads als CSV</label>' +
       '<input id="wlcFile" type="file" accept=".csv,text/csv,text/plain" style="' + IN + ';background:#fff;padding:9px">' +
@@ -257,19 +279,30 @@
       'margin-bottom:14px;font-size:12.5px;line-height:1.55;color:#78350f">' +
       'Zeitpunkte z\u00e4hlen <strong>ab Import</strong>, nicht ab einem Termin \u2014 das Webinar l\u00e4uft evergreen.<br>' +
       'Meldet sich jemand an, stoppen die restlichen Mails automatisch.<br>' +
-      'Trifft eine Bedingung nicht zu, wird nur <em>diese</em> Mail \u00fcbersprungen \u2014 die Sequenz l\u00e4uft weiter.<br>' +
-      'Platzhalter: <code>{{name}}</code>, <code>{{titel}}</code>, <code>{{cta_url}}</code>.</div>';
+      'In der Vorschau steht \u201e' + esc(DEMO_NAME) + '\u201c als Beispielname; echte Mails nutzen den Namen aus der CSV.</div>';
 
     document.getElementById('wlcMain').innerHTML =
-      head + statsHtml + upload + hint + steps().map(stepCard).join('');
+      head + statsHtml + link + upload + hint + steps().map(stepCard).join('');
 
     document.getElementById('wlcSave').addEventListener('click', save);
     var tg = document.getElementById('wlcToggle');
-    if (tg) {
-      tg.addEventListener('click', function () { toggle(running ? 'paused' : 'running'); });
-    }
+    if (tg) tg.addEventListener('click', function () { toggle(running ? 'paused' : 'running'); });
+    var cp = document.getElementById('wlcCopy');
+    if (cp) cp.addEventListener('click', copyLink);
     document.getElementById('wlcFile').addEventListener('change', pickFile);
     document.getElementById('wlcImport').addEventListener('click', doImport);
+
+    bindSteps();
+  }
+
+  function copyLink() {
+    var url = landingUrl();
+    if (!url) return;
+    try {
+      navigator.clipboard.writeText(url).then(function () { toast('Link kopiert'); });
+    } catch (e) {
+      toast('Kopieren nicht m\u00f6glich \u2014 bitte markieren.', true);
+    }
   }
 
   function pill(label, n, bg, fg) {
@@ -305,10 +338,69 @@
         '<div style="flex:1.4"><label style="' + LB + '">Bedingung</label>' +
         '<select data-f="cond" data-i="' + i + '" style="' + IN + ';background:#fff">' + opts + '</select></div>' +
       '</div>' +
-      '<input data-f="subject" data-i="' + i + '" value="' + esc(s.subject || '') + '" placeholder="Betreff" style="' + IN + ';margin-bottom:8px">' +
-      '<textarea data-f="html" data-i="' + i + '" rows="5" placeholder="HTML-Inhalt" ' +
-      'style="' + IN + ';font-family:ui-monospace,monospace;font-size:12.5px;resize:vertical">' + esc(s.html || '') + '</textarea>'
+      '<label style="' + LB + '">Betreff</label>' +
+      '<input data-f="subject" data-i="' + i + '" value="' + esc(s.subject || '') + '" placeholder="Betreff" style="' + IN + ';margin-bottom:10px">' +
+      '<div style="display:flex;gap:8px;margin-bottom:9px">' +
+        '<button type="button" data-tab="prev" data-i="' + i + '" style="' + TAB_ON + '">Vorschau</button>' +
+        '<button type="button" data-tab="code" data-i="' + i + '" style="' + TAB + '">HTML bearbeiten</button>' +
+      '</div>' +
+      '<div data-box="prev" data-i="' + i + '">' +
+        '<div data-subline="' + i + '" style="font-size:12.5px;color:#6b7280;margin-bottom:7px;' +
+        'word-break:break-word"></div>' +
+        '<iframe data-prev="' + i + '" sandbox="" title="Vorschau" ' +
+        'style="width:100%;height:380px;border:1px solid #e5e7eb;border-radius:9px;background:#fff"></iframe>' +
+      '</div>' +
+      '<textarea data-f="html" data-i="' + i + '" rows="12" placeholder="HTML-Inhalt" ' +
+      'style="' + IN + ';display:none;font-family:ui-monospace,monospace;font-size:12.5px;resize:vertical">' +
+      esc(s.html || '') + '</textarea>'
     );
+  }
+
+  /** Vorschau-Iframes befuellen und Tabs verdrahten. */
+  function bindSteps() {
+    var tabs = document.querySelectorAll('[data-tab]');
+    Array.prototype.forEach.call(tabs, function (b) {
+      b.addEventListener('click', function () { switchTab(b.getAttribute('data-i'), b.getAttribute('data-tab')); });
+    });
+    var frames = document.querySelectorAll('[data-prev]');
+    Array.prototype.forEach.call(frames, function (f) { paint(f.getAttribute('data-prev')); });
+  }
+
+  /**
+   * srcdoc als PROPERTY setzen, nicht im HTML-String — sonst muesste die
+   * komplette Mail attributsicher maskiert werden, und ein einziges
+   * uebersehenes Anfuehrungszeichen zerlegt die Seite.
+   */
+  function paint(i) {
+    var fr = document.querySelector('[data-prev="' + i + '"]');
+    var ta = document.querySelector('[data-f="html"][data-i="' + i + '"]');
+    var su = document.querySelector('[data-f="subject"][data-i="' + i + '"]');
+    var sl = document.querySelector('[data-subline="' + i + '"]');
+    if (!fr || !ta) return;
+    fr.srcdoc = fill(ta.value);
+    if (sl && su) sl.innerHTML = '<strong>Betreff:</strong> ' + esc(fill(su.value));
+  }
+
+  function switchTab(i, mode) {
+    var box = document.querySelector('[data-box="prev"][data-i="' + i + '"]');
+    var ta  = document.querySelector('[data-f="html"][data-i="' + i + '"]');
+    var bp  = document.querySelector('[data-tab="prev"][data-i="' + i + '"]');
+    var bc  = document.querySelector('[data-tab="code"][data-i="' + i + '"]');
+    if (!box || !ta || !bp || !bc) return;
+
+    if (mode === 'code') {
+      box.style.display = 'none';
+      ta.style.display = 'block';
+      bp.style.cssText = TAB;
+      bc.style.cssText = TAB_ON;
+    } else {
+      // Beim Zurueckwechseln neu rendern, damit Aenderungen sichtbar werden.
+      paint(i);
+      box.style.display = 'block';
+      ta.style.display = 'none';
+      bp.style.cssText = TAB_ON;
+      bc.style.cssText = TAB;
+    }
   }
 
   function collect() {
@@ -390,9 +482,7 @@
       if (r && r.success) {
         toast('Import fertig');
         var el = document.getElementById('wlcReport');
-        if (el) {
-          el.innerHTML = notice(esc(r.message), '#065f46', '#ecfdf5', '#a7f3d0');
-        }
+        if (el) el.innerHTML = notice(esc(r.message), '#065f46', '#ecfdf5', '#a7f3d0');
         setTimeout(load, 1500);
       } else {
         toast((r && r.message) || 'Fehler', true);
