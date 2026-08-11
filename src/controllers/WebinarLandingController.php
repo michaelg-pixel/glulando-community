@@ -1,11 +1,26 @@
 <?php
 /**
- * glulando.de — WebinarLandingController v1.1
+ * glulando.de — WebinarLandingController v1.2
  *
  * SSR-Anmeldeseite fuer das Evergreen-Webinar.
  * Route (Dispatch in public/index.php):
  *   /webinarraum/{slug}          → page()   Anmeldeseite
  *   Alias /w/{slug}
+ *
+ * v1.2 11.08.2026: + Vorbelegung aus ?n= und ?e=. Der Klick-Redirect der
+ *      Lead-Mail-Kampagnen (/wlc/go) haengt Name und E-Mail des Empfaengers
+ *      an — beides hat er ohnehin schon einmal hinterlassen. Auf dem Handy
+ *      kostet jedes Feld, das erneut abgetippt werden muss, Anmeldungen.
+ *
+ *      BEWUSST HIER und NICHT in webinar-embed.js: dieses Script wird auch
+ *      auf fremden Landeseiten eingebettet. Eine Aenderung dort haette
+ *      Auswirkungen, die sich von hier aus nicht ueberblicken lassen. Der
+ *      Fueller haengt sich stattdessen von aussen an das gerenderte Formular
+ *      und laeuft nur auf dieser Seite und nur, wenn Parameter da sind.
+ *
+ *      Er fuellt ausschliesslich LEERE Felder und gibt nach 8 Sekunden auf.
+ *      Werte werden per json_encode eingesetzt, nie per String-Verkettung —
+ *      der Name kommt aus einer hochgeladenen CSV und ist damit Fremdeingabe.
  *
  * v1.1 10.08.2026: FIX Legal-Links. Impressum/Datenschutz standen relativ
  *      (/legal/...) im Footer. Auf Tenant-Subdomains und bei Einbettung
@@ -127,7 +142,56 @@ class WebinarLandingController
            . "<a href='{$legal}/legal/datenschutz' target='_blank' rel='noopener'>Datenschutz</a></div>"
            . "</div>"
            . "<script src='/assets/js/webinar-embed.js?v=" . self::EMBED_VER . "' defer></script>"
+           . $this->prefillScript()
            . "</body></html>";
+    }
+
+    // ── Vorbelegung ──────────────────────────────────────────────────
+
+    /**
+     * Fuellt Name und E-Mail im gerenderten Anmeldeformular vor, wenn ?n=/?e=
+     * gesetzt sind. Gibt einen leeren String zurueck, wenn nichts anliegt —
+     * dann steht auch kein zusaetzliches Script auf der Seite.
+     *
+     * Das Formular wird von webinar-embed.js asynchron aufgebaut, deshalb ein
+     * Intervall statt eines einmaligen Zugriffs. Abbruch nach 8 Sekunden, um
+     * keinen Dauerlaeufer auf der Seite zu hinterlassen.
+     *
+     * Es werden nur LEERE Felder gefuellt: tippt jemand schneller als das
+     * Script laeuft, wird seine Eingabe nicht ueberschrieben. Das input-Event
+     * wird nachgefeuert, damit eine etwaige Validierung im Embed den Wert
+     * mitbekommt.
+     */
+    private function prefillScript(): string
+    {
+        $mail = trim((string)($_GET['e'] ?? ''));
+        $name = trim((string)($_GET['n'] ?? ''));
+
+        if ($mail !== '' && !filter_var($mail, FILTER_VALIDATE_EMAIL)) $mail = '';
+        if ($name !== '') {
+            // Steuerzeichen raus, Laenge begrenzt — der Wert stammt aus einer
+            // hochgeladenen CSV und ist damit Fremdeingabe.
+            $name = mb_substr(preg_replace('/[\x00-\x1F\x7F]/u', '', $name) ?? '', 0, 80);
+        }
+        if ($mail === '' && $name === '') return '';
+
+        $jsMail = json_encode($mail, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
+        $jsName = json_encode($name, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
+
+        return "<script>(function(){"
+             . "var E={$jsMail},N={$jsName},n=0;"
+             . "var iv=setInterval(function(){"
+               . "n++;"
+               . "var b=document.getElementById('gl-webinar');"
+               . "if(!b){if(n>40)clearInterval(iv);return;}"
+               . "var em=b.querySelector('input[type=\"email\"]')||b.querySelector('input[name*=\"mail\" i]');"
+               . "var tx=b.querySelector('input[type=\"text\"]')||b.querySelector('input[name*=\"name\" i]');"
+               . "var hit=false;"
+               . "if(E&&em&&!em.value){em.value=E;em.dispatchEvent(new Event('input',{bubbles:true}));hit=true;}"
+               . "if(N&&tx&&!tx.value){tx.value=N;tx.dispatchEvent(new Event('input',{bubbles:true}));hit=true;}"
+               . "if(hit||n>40)clearInterval(iv);"
+             . "},200);"
+             . "})();</script>";
     }
 
     // ── Helpers ──────────────────────────────────────────────────────
