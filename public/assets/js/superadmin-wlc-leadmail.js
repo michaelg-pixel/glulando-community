@@ -1,0 +1,321 @@
+/**
+ * glulando.de — superadmin-wlc-leadmail.js v1.0 (11.08.2026)
+ *
+ * Lead-Mail-Kampagnen im SuperAdmin: CSV-Liste hochladen, 5-Mail-Sequenz
+ * pflegen, starten/pausieren.
+ *
+ * BEWUSST OHNE DOM-KOPPLUNG an superadmin-webinars.js — gleiche Begruendung
+ * wie bei superadmin-wsf-funnel.js: ein injizierter Button in fremden Karten
+ * bricht bei jeder Layout-Aenderung dort. Eigener FAB, eigenes Overlay, Daten
+ * ueber die API. Der FAB sitzt oberhalb des Funnel-FAB, damit sich beide auf
+ * dem Handy nicht ueberlagern.
+ *
+ * ZEICHENSATZ: deutsche Excel-Exporte sind haeufig Windows-1252, nicht UTF-8.
+ * Wird beim UTF-8-Lesen ein Ersatzzeichen gefunden, liest der Reader die Datei
+ * erneut als windows-1252. Ohne das landen "Mueller" & Co. verstuemmelt in der
+ * Anrede — sichtbar erst in der versendeten Mail, also zu spaet.
+ *
+ * Mobile-first: Vollbild-Sheet, gestapelte Felder, Touch-Ziele >= 44px.
+ */
+(function () {
+  'use strict';
+
+  var BASE = '/api/v1/superadmin/webinars';
+  var st = { webinars: [], webinarId: null, data: null, csv: '' };
+
+  function req(method, path, body) {
+    if (window.API && typeof window.API.request === 'function') {
+      return window.API.request(method, path, body);
+    }
+    var opt = { method: method, credentials: 'include', headers: { 'Content-Type': 'application/json' } };
+    try {
+      var t = (window.Auth && window.Auth.token) || localStorage.getItem('access_token');
+      if (t) opt.headers['Authorization'] = 'Bearer ' + t;
+    } catch (e) {}
+    if (body) opt.body = JSON.stringify(body);
+    return fetch(path, opt).then(function (r) { return r.json(); });
+  }
+
+  function esc(s) {
+    var d = document.createElement('span');
+    d.textContent = s == null ? '' : String(s);
+    return d.innerHTML;
+  }
+
+  function toast(m, err) {
+    if (window.Toast && window.Toast.show) { window.Toast.show(m, err ? 'error' : 'success'); return; }
+    alert(m);
+  }
+
+  var IN = 'width:100%;padding:11px;border:1px solid #d1d5db;border-radius:9px;font-size:15px;box-sizing:border-box';
+  var LB = 'display:block;font-size:12px;font-weight:700;color:#374151;margin:0 0 5px';
+
+  function card(inner) {
+    return '<div style="background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:14px;margin-bottom:12px">' + inner + '</div>';
+  }
+
+  // ── Einstieg ────────────────────────────────────────────────────
+  function mountEntry() {
+    var onPage = location.pathname.indexOf('/superadmin/webinars') === 0;
+    var b = document.getElementById('wlcEntry');
+    if (!onPage) { if (b) b.remove(); return; }
+    if (b) return;
+
+    b = document.createElement('button');
+    b.id = 'wlcEntry';
+    b.type = 'button';
+    b.textContent = '\u2709\uFE0F Lead-Mails';
+    b.style.cssText = 'position:fixed;right:16px;bottom:calc(78px + env(safe-area-inset-bottom));' +
+      'z-index:9000;background:#4f46e5;color:#fff;border:0;border-radius:50px;padding:14px 22px;' +
+      'font-size:15px;font-weight:800;cursor:pointer;min-height:48px;' +
+      'box-shadow:0 8px 24px -6px rgba(79,70,229,.55)';
+    b.addEventListener('click', openSheet);
+    document.body.appendChild(b);
+  }
+
+  function openSheet() {
+    var w = document.createElement('div');
+    w.id = 'wlcSheet';
+    w.style.cssText = 'position:fixed;inset:0;z-index:9500;background:#f4f4f5;overflow-y:auto;' +
+      '-webkit-overflow-scrolling:touch;font-family:-apple-system,BlinkMacSystemFont,sans-serif';
+    w.innerHTML =
+      '<div style="position:sticky;top:0;background:#fff;border-bottom:1px solid #e5e7eb;padding:14px 16px;' +
+      'display:flex;align-items:center;gap:12px;z-index:2">' +
+        '<strong style="flex:1;font-size:16px;color:#111827">Lead-Mails zum Workshop</strong>' +
+        '<button id="wlcClose" style="border:0;background:#f3f4f6;border-radius:8px;width:38px;height:38px;' +
+        'font-size:20px;cursor:pointer;color:#374151">&times;</button>' +
+      '</div>' +
+      '<div id="wlcBody" style="padding:16px;max-width:640px;margin:0 auto">' +
+      '<p style="color:#9ca3af">L\u00e4dt \u2026</p></div>';
+    document.body.appendChild(w);
+    document.getElementById('wlcClose').addEventListener('click', function () { w.remove(); });
+
+    req('GET', BASE).then(function (res) {
+      var list = (res && res.data && (res.data.webinars || res.data)) || [];
+      st.webinars = Array.isArray(list) ? list : [];
+      renderPicker();
+    }).catch(function () {
+      document.getElementById('wlcBody').innerHTML = '<p style="color:#b91c1c">Webinare konnten nicht geladen werden.</p>';
+    });
+  }
+
+  function renderPicker() {
+    var opts = st.webinars.map(function (w) {
+      return '<option value="' + w.id + '">' + esc(w.title || ('Webinar ' + w.id)) + '</option>';
+    }).join('');
+    document.getElementById('wlcBody').innerHTML =
+      '<label style="' + LB + '">Webinar</label>' +
+      '<select id="wlcPick" style="' + IN + ';background:#fff">' + opts + '</select>' +
+      '<div id="wlcMain" style="margin-top:18px"></div>';
+    document.getElementById('wlcPick').addEventListener('change', load);
+    load();
+  }
+
+  function load() {
+    var id = parseInt(document.getElementById('wlcPick').value, 10);
+    if (!id) return;
+    st.webinarId = id;
+    st.csv = '';
+    document.getElementById('wlcMain').innerHTML = '<p style="color:#9ca3af">L\u00e4dt \u2026</p>';
+    req('GET', BASE + '/' + id + '/leadmail').then(function (res) {
+      st.data = (res && res.data) || null;
+      render();
+    }).catch(function () {
+      document.getElementById('wlcMain').innerHTML = '<p style="color:#b91c1c">Fehler beim Laden.</p>';
+    });
+  }
+
+  function steps() {
+    var d = st.data;
+    if (!d) return [];
+    var s = (d.campaign && d.campaign.steps && d.campaign.steps.length) ? d.campaign.steps : d.defaults;
+    return s || [];
+  }
+
+  function render() {
+    var d = st.data;
+    if (!d) return;
+    var c = d.campaign;
+    var running = c && c.status === 'running';
+
+    var head = card(
+      '<label style="' + LB + '">Name</label>' +
+      '<input id="wlcName" value="' + esc(c ? c.name : '') + '" style="' + IN + ';margin-bottom:12px">' +
+      '<div style="display:flex;gap:8px;margin-bottom:12px">' +
+        '<div style="flex:1"><label style="' + LB + '">Versand ab</label>' +
+        '<input id="wlcFrom" type="number" min="0" max="23" value="' + (c ? c.send_from_hour : 9) + '" style="' + IN + '"></div>' +
+        '<div style="flex:1"><label style="' + LB + '">bis (Uhr)</label>' +
+        '<input id="wlcTo" type="number" min="0" max="23" value="' + (c ? c.send_to_hour : 20) + '" style="' + IN + '"></div>' +
+        '<div style="flex:1"><label style="' + LB + '">Mails/Std</label>' +
+        '<input id="wlcLimit" type="number" min="10" max="2000" value="' + (c ? c.hourly_limit : 120) + '" style="' + IN + '"></div>' +
+      '</div>' +
+      '<button id="wlcSave" style="width:100%;background:#4f46e5;color:#fff;border:0;border-radius:10px;' +
+      'padding:14px;font-size:15px;font-weight:700;cursor:pointer">Texte &amp; Einstellungen speichern</button>'
+    );
+
+    var stats = c ? card(
+      '<div style="display:flex;flex-wrap:wrap;gap:8px;font-size:13px">' +
+        pill('Liste', c.total, '#f3f4f6', '#374151') +
+        pill('offen', d.stats.pending || 0, '#eef2ff', '#4338ca') +
+        pill('gesendet', c.sent, '#ecfdf5', '#047857') +
+        pill('angemeldet', c.converted, '#fef3c7', '#92400e') +
+        pill('Klicks', d.clicks || 0, '#f5f3ff', '#6d28d9') +
+        pill('gestoppt', (d.stats.stopped || 0) + (d.stats.failed || 0), '#fef2f2', '#b91c1c') +
+      '</div>' +
+      '<button id="wlcToggle" style="width:100%;margin-top:12px;border:0;border-radius:10px;padding:14px;' +
+      'font-size:15px;font-weight:700;cursor:pointer;color:#fff;background:' + (running ? '#b45309' : '#059669') + '">' +
+      (running ? 'Kampagne pausieren' : 'Kampagne starten') + '</button>'
+    ) : '';
+
+    var upload = card(
+      '<label style="' + LB + '">Leads als CSV</label>' +
+      '<input id="wlcFile" type="file" accept=".csv,text/csv,text/plain" style="' + IN + ';background:#fff;padding:9px">' +
+      '<p style="font-size:12px;color:#6b7280;line-height:1.5;margin:8px 0 10px">' +
+      'Spalten <strong>email</strong> und <strong>name</strong>. Semikolon oder Komma. ' +
+      'Bereits Angemeldete, Abgemeldete und gesperrte Adressen werden automatisch aussortiert.</p>' +
+      '<button id="wlcImport" style="width:100%;background:#111827;color:#fff;border:0;border-radius:10px;' +
+      'padding:14px;font-size:15px;font-weight:700;cursor:pointer" disabled>Erst Datei w\u00e4hlen</button>' +
+      '<div id="wlcReport" style="margin-top:10px"></div>'
+    );
+
+    var hint = '<div style="background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:12px 14px;' +
+      'margin-bottom:14px;font-size:12.5px;line-height:1.55;color:#78350f">' +
+      'Zeitpunkte z\u00e4hlen <strong>ab Import</strong>, nicht ab einem Termin \u2014 das Webinar l\u00e4uft evergreen.<br>' +
+      'Meldet sich jemand an, stoppen die restlichen Mails automatisch.<br>' +
+      'Platzhalter: <code>{{name}}</code>, <code>{{titel}}</code>, <code>{{cta_url}}</code>.</div>';
+
+    document.getElementById('wlcMain').innerHTML =
+      head + stats + upload + hint + steps().map(stepCard).join('');
+
+    document.getElementById('wlcSave').addEventListener('click', save);
+    if (document.getElementById('wlcToggle')) {
+      document.getElementById('wlcToggle').addEventListener('click', function () {
+        toggle(running ? 'paused' : 'running');
+      });
+    }
+    document.getElementById('wlcFile').addEventListener('change', pickFile);
+    document.getElementById('wlcImport').addEventListener('click', doImport);
+  }
+
+  function pill(label, n, bg, fg) {
+    return '<span style="background:' + bg + ';color:' + fg + ';padding:6px 11px;border-radius:20px;font-weight:700">' +
+      esc(label) + ': ' + (n || 0) + '</span>';
+  }
+
+  function stepCard(s, i) {
+    var d = Math.round((s.offset_hours || 0) / 24 * 10) / 10;
+    return card(
+      '<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px">' +
+        '<strong style="flex:1;font-size:14px;color:#111827">Mail ' + (i + 1) + '</strong>' +
+        '<span style="font-size:11px;background:#eef2ff;color:#4338ca;padding:4px 9px;border-radius:20px;font-weight:700">' +
+        (s.offset_hours === 0 ? 'sofort' : 'Tag ' + (d + 1)) + '</span>' +
+      '</div>' +
+      '<label style="' + LB + '">Stunden nach Import</label>' +
+      '<input type="number" min="0" data-f="off" data-i="' + i + '" value="' + (s.offset_hours || 0) + '" style="' + IN + ';margin-bottom:8px">' +
+      '<input data-f="subject" data-i="' + i + '" value="' + esc(s.subject || '') + '" placeholder="Betreff" style="' + IN + ';margin-bottom:8px">' +
+      '<textarea data-f="html" data-i="' + i + '" rows="5" placeholder="HTML-Inhalt" ' +
+      'style="' + IN + ';font-family:ui-monospace,monospace;font-size:12.5px;resize:vertical">' + esc(s.html || '') + '</textarea>'
+    );
+  }
+
+  function collect() {
+    var out = [];
+    var offs = document.querySelectorAll('[data-f="off"]');
+    Array.prototype.forEach.call(offs, function (el) {
+      var i = el.getAttribute('data-i');
+      var sub = document.querySelector('[data-f="subject"][data-i="' + i + '"]');
+      var htm = document.querySelector('[data-f="html"][data-i="' + i + '"]');
+      if (!sub || !htm) return;
+      out.push({
+        offset_hours: parseInt(el.value, 10) || 0,
+        subject: sub.value,
+        html: htm.value
+      });
+    });
+    return out;
+  }
+
+  function save() {
+    req('POST', BASE + '/' + st.webinarId + '/leadmail', {
+      name: document.getElementById('wlcName').value,
+      send_from_hour: parseInt(document.getElementById('wlcFrom').value, 10),
+      send_to_hour: parseInt(document.getElementById('wlcTo').value, 10),
+      hourly_limit: parseInt(document.getElementById('wlcLimit').value, 10),
+      steps: collect()
+    }).then(function (r) {
+      if (r && r.success) { toast('Gespeichert'); load(); }
+      else toast((r && r.message) || 'Fehler', true);
+    });
+  }
+
+  function toggle(status) {
+    if (!st.data || !st.data.campaign) return;
+    req('PATCH', BASE + '/leadmail/' + st.data.campaign.id, { status: status }).then(function (r) {
+      if (r && r.success) { toast(r.message || 'OK'); load(); }
+      else toast((r && r.message) || 'Fehler', true);
+    });
+  }
+
+  // ── CSV lesen (UTF-8 mit Windows-1252-Fallback) ─────────────────
+  function pickFile(e) {
+    var f = e.target.files && e.target.files[0];
+    var btn = document.getElementById('wlcImport');
+    if (!f) { st.csv = ''; btn.disabled = true; btn.textContent = 'Erst Datei w\u00e4hlen'; return; }
+
+    readAs(f, 'utf-8', function (txt) {
+      if (txt.indexOf('\uFFFD') >= 0) {
+        readAs(f, 'windows-1252', function (t2) { setCsv(t2, f); });
+      } else {
+        setCsv(txt, f);
+      }
+    });
+  }
+
+  function readAs(file, enc, cb) {
+    var r = new FileReader();
+    r.onload = function () { cb(String(r.result || '')); };
+    r.onerror = function () { toast('Datei konnte nicht gelesen werden.', true); };
+    r.readAsText(file, enc);
+  }
+
+  function setCsv(txt, f) {
+    st.csv = txt;
+    var btn = document.getElementById('wlcImport');
+    var kb = Math.round(f.size / 1024);
+    btn.disabled = false;
+    btn.textContent = 'Importieren (' + kb + ' KB)';
+  }
+
+  function doImport() {
+    if (!st.csv) return;
+    var btn = document.getElementById('wlcImport');
+    btn.disabled = true;
+    btn.textContent = 'Wird eingelesen \u2026';
+    req('POST', BASE + '/' + st.webinarId + '/leadmail/import', { csv: st.csv }).then(function (r) {
+      if (r && r.success) {
+        toast('Import fertig');
+        var el = document.getElementById('wlcReport');
+        if (el) {
+          el.innerHTML = '<div style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:9px;' +
+            'padding:11px 13px;font-size:13px;color:#065f46;line-height:1.55">' + esc(r.message) + '</div>';
+        }
+        setTimeout(load, 1200);
+      } else {
+        toast((r && r.message) || 'Fehler', true);
+        btn.disabled = false;
+        btn.textContent = 'Erneut versuchen';
+      }
+    }).catch(function () {
+      toast('Import fehlgeschlagen', true);
+      btn.disabled = false;
+      btn.textContent = 'Erneut versuchen';
+    });
+  }
+
+  // SPA: Route wechselt ohne Reload -> beobachten.
+  function tick() { mountEntry(); }
+  document.addEventListener('DOMContentLoaded', tick);
+  window.addEventListener('popstate', tick);
+  setInterval(tick, 1200);
+  tick();
+})();
