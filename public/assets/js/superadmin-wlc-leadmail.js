@@ -1,19 +1,21 @@
 /**
- * glulando.de — superadmin-wlc-leadmail.js v1.2 (11.08.2026)
+ * glulando.de — superadmin-wlc-leadmail.js v1.3 (11.08.2026)
  *
  * Lead-Mail-Kampagnen im SuperAdmin: CSV-Liste hochladen, Sequenz pflegen,
  * starten/pausieren.
  *
- * v1.2: + Bedingung je Mail (always / no_open / no_click). Damit lassen sich
- *   Nachfass-Mails auf die beschraenken, bei denen keine Oeffnung bzw. kein
- *   Klick registriert wurde. Trifft die Bedingung nicht zu, ueberspringt der
- *   Runner die Mail und geht sofort zur naechsten — der Empfaenger faellt
- *   NICHT aus der Sequenz.
+ * v1.3: Webinar-Auswahl kommt jetzt aus /leadmail/webinars statt aus der
+ *   allgemeinen Webinar-Liste. Die filtert auf die im Community-Switcher
+ *   gewaehlte Community — stand der auf einer Community ohne Webinare, war
+ *   das Auswahlfeld leer und nichts erklaerte, warum. Zusaetzlich ein
+ *   echter Leer-Zustand statt eines stumm leeren Selects, und die Community
+ *   steht am Eintrag, wenn Webinare aus mehreren Communities vorliegen.
+ * v1.2: + Bedingung je Mail (always / no_open / no_click).
  * v1.0.1: esc() maskiert auch Anfuehrungszeichen.
  *
- * BEWUSST OHNE DOM-KOPPLUNG an superadmin-webinars.js — gleiche Begruendung
- * wie bei superadmin-wsf-funnel.js: ein injizierter Button in fremden Karten
- * bricht bei jeder Layout-Aenderung dort. Eigener FAB, eigenes Overlay.
+ * BEWUSST OHNE DOM-KOPPLUNG an superadmin-webinars.js — ein injizierter
+ * Button in fremden Karten bricht bei jeder Layout-Aenderung dort. Eigener
+ * FAB, eigenes Overlay.
  *
  * ZEICHENSATZ: deutsche Excel-Exporte sind haeufig Windows-1252, nicht UTF-8.
  * Findet der Reader beim UTF-8-Lesen ein Ersatzzeichen, liest er erneut als
@@ -66,6 +68,11 @@
     return '<div style="background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:14px;margin-bottom:12px">' + inner + '</div>';
   }
 
+  function notice(text, color, bg, border) {
+    return '<div style="background:' + bg + ';border:1px solid ' + border + ';border-radius:10px;' +
+      'padding:13px 15px;font-size:13.5px;line-height:1.55;color:' + color + '">' + text + '</div>';
+  }
+
   // ── Einstieg ────────────────────────────────────────────────────
   function mountEntry() {
     var onPage = location.pathname.indexOf('/superadmin/webinars') === 0;
@@ -102,19 +109,46 @@
     document.body.appendChild(w);
     document.getElementById('wlcClose').addEventListener('click', function () { w.remove(); });
 
-    req('GET', BASE).then(function (res) {
-      var list = (res && res.data && (res.data.webinars || res.data)) || [];
+    req('GET', BASE + '/leadmail/webinars').then(function (res) {
+      if (!res || res.success === false) {
+        document.getElementById('wlcBody').innerHTML = notice(
+          esc((res && res.message) || 'Die Webinare konnten nicht geladen werden.'),
+          '#991b1b', '#fef2f2', '#fecaca');
+        return;
+      }
+      var list = (res.data && res.data.webinars) || [];
       st.webinars = Array.isArray(list) ? list : [];
       renderPicker();
     }).catch(function () {
-      document.getElementById('wlcBody').innerHTML = '<p style="color:#b91c1c">Webinare konnten nicht geladen werden.</p>';
+      document.getElementById('wlcBody').innerHTML = notice(
+        'Die Webinare konnten nicht geladen werden. Bitte Seite neu laden.',
+        '#991b1b', '#fef2f2', '#fecaca');
     });
   }
 
   function renderPicker() {
+    if (!st.webinars.length) {
+      document.getElementById('wlcBody').innerHTML = notice(
+        '<strong>Noch kein Webinar vorhanden.</strong><br>' +
+        'Lege zuerst unter <em>Webinare</em> ein Evergreen-Webinar an \u2014 die Lead-Mails ' +
+        'f\u00fchren immer auf dessen Anmeldeseite.',
+        '#78350f', '#fffbeb', '#fde68a');
+      return;
+    }
+
+    // Community nur anzeigen, wenn wirklich mehrere im Spiel sind — sonst ist
+    // die Angabe an jedem Eintrag nur Rauschen.
+    var multi = false, first = st.webinars[0].webapp_id;
+    for (var i = 1; i < st.webinars.length; i++) {
+      if (st.webinars[i].webapp_id !== first) { multi = true; break; }
+    }
+
     var opts = st.webinars.map(function (w) {
-      return '<option value="' + w.id + '">' + esc(w.title || ('Webinar ' + w.id)) + '</option>';
+      var label = w.title || ('Webinar ' + w.id);
+      if (multi && w.community) label += ' \u2014 ' + w.community;
+      return '<option value="' + w.id + '">' + esc(label) + '</option>';
     }).join('');
+
     document.getElementById('wlcBody').innerHTML =
       '<label style="' + LB + '">Webinar</label>' +
       '<select id="wlcPick" style="' + IN + ';background:#fff">' + opts + '</select>' +
@@ -124,16 +158,23 @@
   }
 
   function load() {
-    var id = parseInt(document.getElementById('wlcPick').value, 10);
+    var el = document.getElementById('wlcPick');
+    var id = el ? parseInt(el.value, 10) : 0;
     if (!id) return;
     st.webinarId = id;
     st.csv = '';
     document.getElementById('wlcMain').innerHTML = '<p style="color:#9ca3af">L\u00e4dt \u2026</p>';
     req('GET', BASE + '/' + id + '/leadmail').then(function (res) {
-      st.data = (res && res.data) || null;
+      if (!res || res.success === false || !res.data) {
+        document.getElementById('wlcMain').innerHTML = notice(
+          esc((res && res.message) || 'Fehler beim Laden.'), '#991b1b', '#fef2f2', '#fecaca');
+        return;
+      }
+      st.data = res.data;
       render();
     }).catch(function () {
-      document.getElementById('wlcMain').innerHTML = '<p style="color:#b91c1c">Fehler beim Laden.</p>';
+      document.getElementById('wlcMain').innerHTML = notice(
+        'Fehler beim Laden.', '#991b1b', '#fef2f2', '#fecaca');
     });
   }
 
@@ -330,8 +371,7 @@
         toast('Import fertig');
         var el = document.getElementById('wlcReport');
         if (el) {
-          el.innerHTML = '<div style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:9px;' +
-            'padding:11px 13px;font-size:13px;color:#065f46;line-height:1.55">' + esc(r.message) + '</div>';
+          el.innerHTML = notice(esc(r.message), '#065f46', '#ecfdf5', '#a7f3d0');
         }
         setTimeout(load, 1500);
       } else {
