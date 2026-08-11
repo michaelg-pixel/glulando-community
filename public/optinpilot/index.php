@@ -29,7 +29,7 @@ a{color:var(--acc2)}
 .wrap{width:100%;max-width:var(--max);margin:0 auto;padding:0 20px}
 section{padding:56px 0}
 h1,h2,h3{line-height:1.2;margin:0 0 14px;letter-spacing:-.02em}
-h1{font-size:clamp(28px,7vw,52px);font-weight:800}
+h1{font-size:clamp(26px,6vw,44px);font-weight:800}
 h2{font-size:clamp(23px,5vw,36px);font-weight:800}
 h3{font-size:18px;font-weight:700}
 p{margin:0 0 14px;color:var(--mut)}
@@ -53,7 +53,10 @@ p{margin:0 0 14px;color:var(--mut)}
 .ticks li::before{content:"✓";position:absolute;left:0;top:-1px;width:20px;height:20px;border-radius:50%;background:rgba(34,197,94,.15);color:var(--acc);font-size:12px;display:grid;place-items:center;font-weight:700}
 /* Grid Hero */
 .hgrid{display:grid;gap:28px;align-items:start}
-@media(min-width:900px){.hgrid{grid-template-columns:1.05fr .95fr;gap:44px}}
+@media(min-width:900px){
+  .hgrid{grid-template-columns:1fr 1fr;gap:40px}
+  .hcol{position:sticky;top:76px}
+}
 /* Video */
 .video{position:relative;aspect-ratio:16/9;border-radius:var(--r);border:1px solid var(--line);background:linear-gradient(160deg,#141d31,#0b1120);overflow:hidden;margin-bottom:22px}
 .video iframe{position:absolute;top:0;left:0;width:100%;height:100%;border:0;display:block}
@@ -112,16 +115,17 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
     <div>
       <div class="badge"><span class="dot"></span> Kostenlos &middot; Online &middot; Ohne Verkaufsangebot</div>
       <h1>E-Mail-Liste aufbauen – mit <span class="hl">fertigen Leadmagneten</span> und einem internen Empfehlungsprogramm</h1>
-      <p class="lead">Ein kostenloser Online-Workshop zum Ansehen. Gezeigt wird, wie eine Software für den Aufbau einer E-Mail-Liste eingesetzt wird: Videokurse und PDFs sind bereits als Leadmagnet enthalten, die Optin-Strecke wird eingerichtet – und ein internes Empfehlungsprogramm lädt bestehende Kontakte dazu ein, den Leadmagnet weiterzugeben.</p>
+      <p class="lead">Ein kostenloser Online-Workshop zum Ansehen. Gezeigt wird, wie eine Software für den Aufbau einer E-Mail-Liste eingesetzt wird – von der Auswahl des Leadmagneten bis zum eingetragenen Kontakt.</p>
       <ul class="ticks">
+        <li>Videokurse und PDFs sind bereits als Leadmagnet enthalten</li>
+        <li>Ein internes Empfehlungsprogramm lädt Kontakte zum Weitergeben ein</li>
         <li>Für den Einstieg geeignet und für alle, die schon länger online arbeiten</li>
         <li>Kein Verkaufsangebot und kein Verkaufsgespräch am Ende</li>
-        <li>Jeder Schritt wird am Bildschirm gezeigt</li>
-        <li>Dauer: rund 60 Minuten</li>
+        <li>Jeder Schritt wird am Bildschirm gezeigt &middot; Dauer: rund 60 Minuten</li>
       </ul>
     </div>
 
-    <div>
+    <div class="hcol">
       <div class="video">
         <iframe
           src="https://iframe.mediadelivery.net/embed/646432/a87372f1-9d59-4aa8-b1a3-11fc951f7184?autoplay=false&amp;preload=true&amp;responsive=true"
