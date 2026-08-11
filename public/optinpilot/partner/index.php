@@ -1,8 +1,9 @@
 <?php
 // /optinpilot/partner – Landingpage fuer eigene E-Mail-Liste (NICHT fuer Meta-Ads!)
-// Direktere Ansprache, Angebot am Ende wird offen genannt. Keine Einkommens-
-// garantien. Bewusst OHNE konkrete Stueckzahlen und ohne Beispielrechnung mit
-// Zahlen – Mechanik wird nur im Prinzip erklaert (UWG-konform).
+// Direktere Ansprache. Kein Verkaufsangebot im Vordergrund – nach dem Workshop
+// fuehrt der Weg in die Community (Austausch, Fragen, Handbuch-Auslieferung).
+// Keine Einkommensgarantien, keine Stueckzahlen, keine Beispielrechnung.
+// Kommerzieller Charakter bleibt im Footer-Hinweis erkennbar (UWG 5a Abs. 4).
 // TODO: og-image.jpg (1200x630) unter /public/optinpilot/ ablegen.
 header('Content-Type: text/html; charset=utf-8');
 ?><!DOCTYPE html>
@@ -11,11 +12,11 @@ header('Content-Type: text/html; charset=utf-8');
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kostenloser Workshop: Leadmagnet aufsetzen und E-Mail-Liste aufbauen | OptinPilot</title>
-<meta name="description" content="Kostenloser Workshop, 60 Minuten: Woher fertige Leadmagnete und Videokurse kommen, wie ein eigenes Empfehlungsprogramm entsteht – ohne Domain und ohne WordPress. Inklusive Insider-Handbuch für deinen Newsletter.">
+<meta name="description" content="Kostenloser Workshop, 60 Minuten: Woher fertige Leadmagnete und Videokurse kommen, wie ein eigenes Empfehlungsprogramm entsteht – ohne Domain und ohne WordPress. Danach Austausch in der Community.">
 <meta name="robots" content="noindex,follow">
 <meta name="theme-color" content="#070b12">
 <meta property="og:title" content="Kostenloser Workshop: Leadmagnet aufsetzen und Liste aufbauen">
-<meta property="og:description" content="60 Minuten am offenen Bildschirm: fertige Leadmagnete, eigenes Empfehlungsprogramm, keine Domain und kein WordPress nötig. Plus Insider-Handbuch für deinen Newsletter.">
+<meta property="og:description" content="60 Minuten am offenen Bildschirm: fertige Leadmagnete, eigenes Empfehlungsprogramm, keine Domain und kein WordPress nötig. Danach Austausch in der Community.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://glulando.de/optinpilot/partner">
 <meta property="og:image" content="https://glulando.de/optinpilot/og-image.jpg">
@@ -129,7 +130,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
         <li>Warum du dafür weder eine eigene Domain noch WordPress brauchst</li>
         <li>Es geht um die Strategie dahinter – nicht um ein Tool, das du vorher kaufen müsstest</li>
         <li>Jeder Schritt wird am Bildschirm gezeigt, nichts bleibt Theorie</li>
-        <li>Zum Abschluss geschenkt: mein Insider-Handbuch für den Newsletter</li>
+        <li>Danach Austausch in der Community – inklusive Insider-Handbuch für deinen Newsletter</li>
       </ul>
     </div>
 
@@ -149,7 +150,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
         <div id="gl-webinar" data-webinar="optin-pilot" data-variant="A" data-api="community.glulando.de"></div>
         <div class="gift">
           <span class="gi">🎁</span>
-          <p><strong>Geschenk zum Workshop:</strong> mein Insider-Handbuch für den Newsletter – die Psychologie hinter Betreffzeilen, Öffnungsraten und Klicks. Bekommst du am Ende, ohne Zusatzbedingung.</p>
+          <p><strong>Für alle Teilnehmer:</strong> mein Insider-Handbuch für den Newsletter – die Psychologie hinter Betreffzeilen, Öffnungsraten und Klicks. Liegt im Anschluss in der Community für dich bereit.</p>
         </div>
         <p class="mini">Kostenlos &middot; Keine Zahlungsdaten &middot; Abmeldung jederzeit</p>
       </div>
@@ -180,7 +181,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
         <tr><td>Domain kaufen, WordPress aufsetzen, Theme suchen</td><td>Weder Domain noch WordPress nötig</td></tr>
         <tr><td>Formular, Autoresponder, Auslieferung verbinden</td><td>Ist bereits verbunden – DOI inklusive</td></tr>
         <tr><td>Empfehlungen: gar nicht vorgesehen</td><td>Empfehlungslink pro Lead, automatisch zugeordnet</td></tr>
-        <tr><td>Zeit bis Start: mehrere Wochen</td><td>Zeit bis Start: deutlich kürzer</td></tr>
+        <tr><td>Fragen danach: niemand da</td><td>Austausch in der Community, wenn du hängst</td></tr>
       </tbody>
     </table>
   </div>
@@ -227,8 +228,9 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
   <div class="wrap">
     <div class="cards">
       <div>
-        <h2>Ehrlich vorab</h2>
-        <p class="note">Am Ende des Workshops stelle ich dir OptinPilot vor – inklusive Preis. Kein Countdown, kein Druck, kein Verkaufsgespräch. Du entscheidest allein und in Ruhe. Das Handbuch bekommst du unabhängig davon, ob du kaufst oder nicht.</p>
+        <h2>Nach dem Workshop geht es weiter</h2>
+        <p class="note">Mit deiner Anmeldung bekommst du Zugang zur Community. Dort liegt das Handbuch für dich bereit, dort kannst du Fragen stellen und siehst, wie andere ihren Leadmagnet aufsetzen. Kein Countdown, kein Druck, kein Verkaufsgespräch, kein Anruf.</p>
+        <p style="margin-top:18px">Der Workshop endet also nicht mit dem Abspann. Wer nach 60 Minuten an einer Stelle hängt, fragt einfach – statt allein weiterzuprobieren.</p>
         <p style="margin-top:18px">Was ich nicht mache: Einkommensversprechen, Kontostand-Screenshots oder „passives Einkommen über Nacht“. Die Technik und die Empfehlungsmechanik zeige ich dir – den Traffic und die Umsetzung bringst du.</p>
       </div>
       <div class="cards" style="grid-template-columns:1fr">
@@ -253,7 +255,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
       <div class="ava">MG</div>
       <div style="flex:1;min-width:260px">
         <h3 style="margin-bottom:6px">Michael Gluska</h3>
-        <p>Seit über 10 Jahren im Online-Marketing und Entwickler von OptinPilot und Glulando. Ich zeige dir das Vorgehen so, wie ich es selbst einsetze – inklusive der Stellen, an denen die meisten hängen bleiben.</p>
+        <p>Seit über 10 Jahren im Online-Marketing und Entwickler von OptinPilot und Glulando. Ich zeige dir das Vorgehen so, wie ich es selbst einsetze – inklusive der Stellen, an denen die meisten hängen bleiben. In der Community bin ich selbst unterwegs und antworte dort.</p>
       </div>
     </div>
   </div>
@@ -264,10 +266,10 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
     <h2>Häufige Fragen</h2>
     <details><summary>Kostet der Workshop etwas?</summary><p>Nein. Keine Kosten, keine Zahlungsdaten, kein Abo.</p></details>
     <details><summary>Live oder aufgezeichnet?</summary><p>Aufgezeichnet, aber mit festen Startzeiten. Du wählst den Zeitpunkt, der in deinen Tag passt.</p></details>
+    <details><summary>Was passiert nach dem Workshop?</summary><p>Du bist in der Community und kannst dich dort austauschen: Fragen stellen, mitlesen, sehen wie andere vorgehen. Das Insider-Handbuch liegt dort für dich bereit.</p></details>
     <details><summary>Was steht im Insider-Handbuch?</summary><p>Wie Betreffzeilen gelesen werden, was Öffnungs- und Klickraten in der Praxis beeinflusst und welche psychologischen Mechanismen dahinterstehen. Kein Theoriewerk – Formulierungen und Beispiele zum direkten Übernehmen.</p></details>
     <details><summary>Brauche ich eine eigene Domain oder WordPress?</summary><p>Nein. Jedes Freebie bekommt eine eigene öffentliche URL. Eine eigene Domain, ein Hosting-Paket oder eine WordPress-Installation sind nicht nötig.</p></details>
     <details><summary>Brauche ich ein eigenes Produkt oder eigenen Content?</summary><p>Nein. Im Workshop zeige ich, woher fertige Leadmagnete und Videokurse kommen. Wer eigenen Content hat, kann ihn stattdessen einbinden.</p></details>
-    <details><summary>Wird verkauft?</summary><p>Am Ende stelle ich OptinPilot inklusive Preis vor. Kein Verkaufsgespräch, kein Anruf – du entscheidest allein.</p></details>
     <details><summary>Kann ich mein bestehendes E-Mail-Tool weiter nutzen?</summary><p>Ja. Leads lassen sich zusätzlich an Mailjet, Brevo, Quentn oder GetResponse übergeben.</p></details>
     <details><summary>Ist das DSGVO-konform?</summary><p>Double-Opt-in, Einwilligungs-Protokollierung und AV-Vertrag sind Teil der Plattform. Für Impressum, Datenschutzerklärung und deine Kommunikation bleibst du verantwortlich – das ist keine Rechtsberatung.</p></details>
     <div style="margin-top:26px">
@@ -286,7 +288,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
       <a href="/legal/widerrufsbelehrung">Widerrufsbelehrung</a>
       <a href="#" data-gl-cookie-settings>Cookie-Einstellungen</a>
     </div>
-    <p class="disc" style="margin-top:16px">Hinweis: Der Workshop hat informativen Charakter und endet mit der Vorstellung eines kostenpflichtigen Angebots. Es werden keine Einkommen oder Ergebnisse zugesichert. Ergebnisse hängen von individuellen Faktoren ab.</p>
+    <p class="disc" style="margin-top:16px">Hinweis: Der Workshop hat informativen Charakter. Mit der Anmeldung erhältst du Zugang zu einer kostenlosen Community, in der auch kostenpflichtige Produkte vorgestellt werden. Es werden keine Einkommen oder Ergebnisse zugesichert; Ergebnisse hängen von individuellen Faktoren ab.</p>
     <p style="margin-top:12px">&copy; <?= date('Y') ?> Glulando</p>
   </div>
 </footer>
