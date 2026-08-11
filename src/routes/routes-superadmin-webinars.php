@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — SuperAdmin Webinar Routes v1.4
+ * glulando.de — SuperAdmin Webinar Routes v1.5
  * Webinar-Verwaltung (Auth + Superadmin). Static-Pfade VOR Wildcards.
  *   GET    /                Liste
  *   POST   /                anlegen
@@ -11,6 +11,11 @@
  *   GET    /{id}/chats      Fake-Chats
  *   POST   /{id}/chats      Fake-Chat anlegen
  *   DELETE /{id}/chats/{cid} Fake-Chat loeschen
+ *
+ * v1.5 11.08.2026: + Test-Versand (WsfTestMailController).
+ *   GET  /{id}/testmail   Test-Adresse + Liste aller Mail-Schritte
+ *   POST /{id}/testmail   Test-Mails an die hinterlegte Adresse
+ *   Steht VOR /{id} — die Wildcard wuerde den Unterpfad sonst schlucken.
  *
  * v1.4 11.08.2026: + GET /leadmail/webinars — Auswahlliste der Lead-Mail-
  *   Verwaltung, ohne Filter auf die aktuell gewaehlte Community. Steht VOR
@@ -41,6 +46,7 @@
 
 use Glulando\Controllers\SuperAdminWebinarController;
 use Glulando\Controllers\WsfAdminController;
+use Glulando\Controllers\WsfTestMailController;
 use Glulando\Controllers\SegmentAdminController;
 use Glulando\Controllers\WlcAdminController;
 use Glulando\Middleware\AuthMiddleware;
@@ -73,6 +79,10 @@ return function ($router) {
         $r->get('/{id}/chats', [SuperAdminWebinarController::class, 'chats']);
         $r->post('/{id}/chats', [SuperAdminWebinarController::class, 'createChat']);
         $r->delete('/{id}/chats/{cid}', [SuperAdminWebinarController::class, 'deleteChat']);
+
+        // Test-Versand (Funnel-Mails + Lead-Mails an eine Testadresse)
+        $r->get('/{id}/testmail',  [WsfTestMailController::class, 'show']);
+        $r->post('/{id}/testmail', [WsfTestMailController::class, 'send']);
 
         // Funnel am Webinar
         $r->get('/{id}/funnel',        [WsfAdminController::class, 'show']);
