@@ -23,7 +23,7 @@ a{color:var(--acc2)}
 .wrap{width:100%;max-width:var(--max);margin:0 auto;padding:0 20px}
 section{padding:52px 0}
 h1,h2,h3{line-height:1.2;margin:0 0 14px;letter-spacing:-.02em}
-h1{font-size:clamp(28px,7vw,50px);font-weight:800}
+h1{font-size:clamp(26px,6vw,44px);font-weight:800}
 h2{font-size:clamp(23px,5vw,34px);font-weight:800}
 h3{font-size:18px;font-weight:700}
 p{margin:0 0 14px;color:var(--mut)}
@@ -45,7 +45,10 @@ p{margin:0 0 14px;color:var(--mut)}
 .ticks li{position:relative;padding-left:30px;color:#c3cede;font-size:15px}
 .ticks li::before{content:"✓";position:absolute;left:0;top:-1px;width:20px;height:20px;border-radius:50%;background:rgba(34,197,94,.15);color:var(--acc);font-size:12px;display:grid;place-items:center;font-weight:700}
 .hgrid{display:grid;gap:28px;align-items:start}
-@media(min-width:900px){.hgrid{grid-template-columns:1.05fr .95fr;gap:44px}}
+@media(min-width:900px){
+  .hgrid{grid-template-columns:1fr 1fr;gap:40px}
+  .hcol{position:sticky;top:76px}
+}
 .video{position:relative;aspect-ratio:16/9;border-radius:var(--r);border:1px solid var(--line);background:linear-gradient(160deg,#141d31,#0b1120);overflow:hidden;margin-bottom:22px}
 .video iframe{position:absolute;top:0;left:0;width:100%;height:100%;border:0;display:block}
 .formcard{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:20px;box-shadow:0 24px 60px -30px rgba(0,0,0,.9)}
@@ -107,16 +110,17 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
     <div>
       <div class="badge"><span class="dot"></span> Kostenlos &middot; 60 Minuten &middot; Sofort startbar</div>
       <h1>Dein Leadmagnet steht in <span class="hl">Minuten</span> – und jeder Lead kann dir <span class="hlw">weitere Leads</span> bringen</h1>
-      <p class="lead">Kein PDF schreiben. Kein Design. Keine Tool-Bastelei. Im Workshop zeige ich dir live, wie du ein fertiges Freebie aktivierst, die Optin-Strecke aufsetzt – und wie das eingebaute Empfehlungssystem dafür sorgt, dass deine Leads deinen Leadmagnet freiwillig weitergeben.</p>
+      <p class="lead">Kein PDF schreiben. Kein Design. Keine Tool-Bastelei. Im Workshop zeige ich dir live, wie du ein fertiges Freebie aktivierst und die Optin-Strecke aufsetzt.</p>
       <ul class="ticks">
         <li>16 fertige Leadmagnete (Videokurs + Workbook + E-Book) sind bereits enthalten</li>
         <li>Alles in einem System: Seite, Formular, DOI-Mail, Auslieferung, Empfehlungslogik</li>
+        <li>Das eingebaute Empfehlungssystem lässt deine Leads den Leadmagnet weitergeben</li>
         <li>Am Ende zeige ich dir das Angebot – du entscheidest in Ruhe</li>
         <li>Jeder Schritt wird am Bildschirm gezeigt, nichts bleibt Theorie</li>
       </ul>
     </div>
 
-    <div>
+    <div class="hcol">
       <div class="video">
         <iframe
           src="https://iframe.mediadelivery.net/embed/646432/a87372f1-9d59-4aa8-b1a3-11fc951f7184?autoplay=false&amp;preload=true&amp;responsive=true"
