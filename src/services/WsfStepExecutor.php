@@ -1,7 +1,16 @@
 <?php
 /**
- * glulando.de — WsfStepExecutor v1.4 (10.08.2026)
+ * glulando.de — WsfStepExecutor v1.5 (11.08.2026)
  *
+ * v1.5: + Fallback fuer {{room_url}}. Laeuft ein Funnel ohne Registrierung
+ *       (manuelles Enrollment, geloeschte Anmeldung), lieferte tokenUrl()
+ *       einen LEEREN String — der Button in der Mail bekam href="" und fuehrte
+ *       ins Nichts. Jetzt zeigt er in dem Fall auf die Anmeldeseite
+ *       (wlc_campaigns.landing_url, sonst /webinarraum/{slug}), dieselbe
+ *       Quelle wie WlcGoController und WsfTestMailController.
+ *       {{stop_url}} bleibt bewusst leer: ohne Token laesst sich der Lauf
+ *       nicht identifizieren, ein Ersatzziel waere geraten. Der von
+ *       MailService angehaengte 1-Klick-Abmeldelink greift weiterhin.
  * v1.4: + reg-Token in Raum-Links. Zeigt eine CTA-URL auf /webinarraum/,
  *       wird der Registrierungs-Token automatisch angehaengt. Ohne ihn kennt
  *       der Raum die gebuchte Startzeit nicht, faellt auf den naechsten
@@ -47,6 +56,7 @@ class WsfStepExecutor
 {
     private Database $db;
     private array $offerCache = [];
+    private array $signupCache = [];
     private const CTA_STYLES = ['classic','sunset','purple','gold','dark','outline','fire','neon'];
 
     public function __construct() { $this->db = Database::getInstance(); }
@@ -269,15 +279,49 @@ class WsfStepExecutor
      * Magic-Link auf Basis des Registrierungs-Tokens.
      *   to=room -> eingeloggt in den Workshop-Raum (Beacon meldet Sehquote)
      *   to=stop -> Ausstieg aus dem Funnel
-     * Ohne Registrierung (manuelles Enrollment) bleibt der Platzhalter leer
-     * statt einen toten Link zu erzeugen.
+     *
+     * v1.5: Ohne Registrierung (manuelles Enrollment) zeigt to=room auf die
+     * Anmeldeseite statt auf einen leeren href — ein Button ins Nichts ist
+     * schlechter als ein Umweg ueber die Terminwahl. to=stop bleibt leer:
+     * ohne Token ist der Lauf nicht identifizierbar.
      */
     private function tokenUrl(object $run, string $to): string
     {
+        $to  = in_array($to, ['room','stop'], true) ? $to : 'room';
         $tok = $this->regToken($run);
-        if ($tok === '') return '';
-        $to = in_array($to, ['room','stop'], true) ? $to : 'room';
+        if ($tok === '') return $to === 'room' ? $this->signupUrl($run) : '';
         return 'https://' . $this->host((int)$run->webapp_id) . '/zugang?t=' . urlencode($tok) . '&to=' . $to;
+    }
+
+    /**
+     * Anmeldeseite des Workshops. Vorrang hat die gepflegte Ziel-Seite
+     * (wlc_campaigns.landing_url) — dieselbe Quelle, die WlcGoController und
+     * WsfTestMailController lesen. Sonst der Webinarraum-Link aus dem Slug.
+     * Nur https, wie dort. Cache je Sequenz: der Runner arbeitet mehrere
+     * Laeufe in einem Durchgang ab.
+     */
+    private function signupUrl(object $run): string
+    {
+        $seqId = (int)($run->sequence_id ?? 0);
+        if (array_key_exists($seqId, $this->signupCache)) return $this->signupCache[$seqId];
+        if ($seqId <= 0) return $this->signupCache[$seqId] = '';
+
+        $row = $this->db->queryOne(
+            "SELECT w.slug,
+                    (SELECT c.landing_url FROM wlc_campaigns c
+                      WHERE c.webinar_id = w.id ORDER BY c.id DESC LIMIT 1) AS landing_url
+             FROM wsf_sequences s
+             JOIN webinars w ON w.id = s.webinar_id
+             WHERE s.id = ? LIMIT 1",
+            [$seqId]
+        );
+        $u = trim((string)($row->landing_url ?? ''));
+        if ($u !== '' && preg_match('#^https://#i', $u)) return $this->signupCache[$seqId] = $u;
+
+        $slug = trim((string)($row->slug ?? ''));
+        return $this->signupCache[$seqId] = $slug !== ''
+            ? 'https://' . $this->host((int)$run->webapp_id) . '/webinarraum/' . rawurlencode($slug)
+            : '';
     }
 
     /**
