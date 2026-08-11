@@ -1,0 +1,261 @@
+<?php
+/**
+ * glulando.de — WlcAdminController v1.0 (11.08.2026)
+ *
+ * Verwaltung der Workshop-Lead-Kampagnen: kalte Liste hochladen, 5-Mail-
+ * Sequenz pflegen, starten/pausieren.
+ *
+ * Endpunkte (unter /api/v1/superadmin/webinars, Auth + Superadmin):
+ *   GET    /{id}/leadmail          Kampagne + Statistik zum Webinar
+ *   POST   /{id}/leadmail          Kampagne anlegen/aktualisieren
+ *   POST   /{id}/leadmail/import   CSV einlesen (Feld "csv" im JSON-Body)
+ *   PATCH  /leadmail/{cid}         Status (running/paused)
+ *   DELETE /leadmail/{cid}         Kampagne + Empfaenger loeschen
+ *
+ * BEWUSST EINE KAMPAGNE JE WEBINAR: zwei parallele Kampagnen auf dieselbe
+ * Liste wuerden denselben Leuten zwei Sequenzen schicken. Ein erneuter Upload
+ * haengt sich an die bestehende Kampagne an, Dubletten faengt der
+ * UNIQUE-Index (campaign_id, email) ab.
+ *
+ * KEIN VERSAND IM CONTROLLER. Alles laeuft ueber den Minuten-Cron
+ * (WlcRunnerService) — sonst haengt der Browser des Admins am Mailversand
+ * und ein Timeout hinterlaesst eine halb verschickte Kampagne.
+ */
+
+namespace Glulando\Controllers;
+
+use Glulando\Core\Database;
+use Glulando\Core\Response;
+use Glulando\Services\WlcImportService;
+use Glulando\Services\WlcTemplates;
+
+class WlcAdminController
+{
+    private const MAX_CSV_BYTES = 6291456; // 6 MB Rohtext
+    private const MAX_STEPS = 8;
+
+    private Database $db;
+
+    public function __construct() { $this->db = Database::getInstance(); }
+
+    /** GET /{id}/leadmail */
+    public function show(array $params): void
+    {
+        $w = $this->webinar((int)($params['id'] ?? 0));
+        if (!$w) { Response::error('Webinar nicht gefunden.', 404); return; }
+
+        $c = $this->campaign((int)$w->id);
+        $stats = ['pending' => 0, 'done' => 0, 'converted' => 0, 'stopped' => 0, 'failed' => 0];
+        $clicks = 0;
+
+        if ($c) {
+            $rows = $this->db->query(
+                "SELECT status, COUNT(*) AS n, SUM(clicks) AS c
+                 FROM wlc_recipients WHERE campaign_id = ? GROUP BY status",
+                [(int)$c->id]
+            );
+            foreach ($rows as $r) {
+                $stats[(string)$r->status] = (int)$r->n;
+                $clicks += (int)$r->c;
+            }
+        }
+
+        Response::success([
+            'webinar'  => ['id' => (int)$w->id, 'title' => $w->title, 'slug' => $w->slug],
+            'campaign' => $c ? [
+                'id'             => (int)$c->id,
+                'name'           => $c->name,
+                'status'         => $c->status,
+                'send_from_hour' => (int)$c->send_from_hour,
+                'send_to_hour'   => (int)$c->send_to_hour,
+                'hourly_limit'   => (int)$c->hourly_limit,
+                'total'          => (int)$c->total_recipients,
+                'sent'           => (int)$c->sent_count,
+                'converted'      => (int)$c->converted_count,
+                'failed'         => (int)$c->failed_count,
+                'steps'          => $this->decodeSteps($c->steps),
+            ] : null,
+            'stats'    => $stats,
+            'clicks'   => $clicks,
+            'defaults' => WlcTemplates::defaults(),
+        ]);
+    }
+
+    /** POST /{id}/leadmail */
+    public function save(array $params): void
+    {
+        $w = $this->webinar((int)($params['id'] ?? 0));
+        if (!$w) { Response::error('Webinar nicht gefunden.', 404); return; }
+
+        $in    = $this->input();
+        $name  = mb_substr(trim((string)($in['name'] ?? '')) ?: ('Lead-Mails: ' . $w->title), 0, 190);
+        $from  = max(0, min(23, (int)($in['send_from_hour'] ?? 9)));
+        $to    = max(0, min(23, (int)($in['send_to_hour'] ?? 20)));
+        $limit = max(10, min(2000, (int)($in['hourly_limit'] ?? 120)));
+
+        $steps = $this->cleanSteps($in['steps'] ?? null);
+        if (empty($steps)) { Response::error('Mindestens eine Mail mit Betreff und Inhalt noetig.', 422); return; }
+
+        $json = json_encode($steps, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        $c = $this->campaign((int)$w->id);
+
+        if ($c) {
+            $this->db->execute(
+                "UPDATE wlc_campaigns
+                 SET name = ?, steps = ?, send_from_hour = ?, send_to_hour = ?, hourly_limit = ?
+                 WHERE id = ?",
+                [$name, $json, $from, $to, $limit, (int)$c->id]
+            );
+            $id = (int)$c->id;
+        } else {
+            $id = (int)$this->db->insert(
+                "INSERT INTO wlc_campaigns
+                   (webapp_id, webinar_id, created_by, name, status, source, steps,
+                    send_from_hour, send_to_hour, hourly_limit)
+                 VALUES (?,?,?,?,'draft','csv',?,?,?,?)",
+                [(int)$w->webapp_id, (int)$w->id, $this->userId(), $name, $json, $from, $to, $limit]
+            );
+        }
+        Response::success(['campaign_id' => $id, 'steps' => count($steps)], 'Gespeichert.');
+    }
+
+    /** POST /{id}/leadmail/import — Body: { "csv": "email;name\n..." } */
+    public function import(array $params): void
+    {
+        $w = $this->webinar((int)($params['id'] ?? 0));
+        if (!$w) { Response::error('Webinar nicht gefunden.', 404); return; }
+
+        $c = $this->campaign((int)$w->id);
+        if (!$c) { Response::error('Erst Kampagne anlegen und Texte speichern.', 422); return; }
+
+        $in  = $this->input();
+        $csv = (string)($in['csv'] ?? '');
+        if ($csv === '') { Response::error('Keine CSV-Daten empfangen.', 422); return; }
+        if (strlen($csv) > self::MAX_CSV_BYTES) {
+            Response::error('Datei zu gross (max. 6 MB). Bitte aufteilen.', 413); return;
+        }
+
+        $svc = new WlcImportService();
+        $parsed = $svc->parse($csv);
+        if ($parsed['error'] !== null) { Response::error($parsed['error'], 422); return; }
+
+        $stats = $svc->import((int)$c->id, (int)$w->webapp_id, (int)$w->id, $parsed['rows']);
+
+        $msg = sprintf(
+            '%d importiert, %d bereits angemeldet, %d gesperrt/abgemeldet, %d Dubletten, %d ungueltig.',
+            $stats['imported'], $stats['registered'], $stats['suppressed'],
+            $stats['duplicate'], $stats['invalid']
+        );
+        Response::success($stats, $msg);
+    }
+
+    /** PATCH /leadmail/{cid} — Body: { "status": "running" | "paused" } */
+    public function setStatus(array $params): void
+    {
+        $cid = (int)($params['cid'] ?? 0);
+        $c = $this->db->queryOne("SELECT id, status, steps FROM wlc_campaigns WHERE id = ?", [$cid]);
+        if (!$c) { Response::error('Kampagne nicht gefunden.', 404); return; }
+
+        $in = $this->input();
+        $status = (string)($in['status'] ?? '');
+        if (!in_array($status, ['running', 'paused'], true)) {
+            Response::error('Status muss running oder paused sein.', 422); return;
+        }
+
+        if ($status === 'running') {
+            // Scharfschalten ohne Texte oder ohne Empfaenger waere Leerlauf —
+            // der Admin haette den Eindruck, es liefe etwas.
+            if (empty($this->decodeSteps($c->steps))) {
+                Response::error('Kampagne hat keine Mails.', 422); return;
+            }
+            $n = $this->db->queryOne(
+                "SELECT COUNT(*) AS n FROM wlc_recipients WHERE campaign_id = ? AND status = 'pending'",
+                [$cid]
+            );
+            if (!$n || (int)$n->n === 0) {
+                Response::error('Keine offenen Empfaenger — bitte erst Liste hochladen.', 422); return;
+            }
+        }
+
+        $this->db->execute("UPDATE wlc_campaigns SET status = ? WHERE id = ?", [$status, $cid]);
+        Response::success(['status' => $status], $status === 'running' ? 'Kampagne laeuft.' : 'Pausiert.');
+    }
+
+    /** DELETE /leadmail/{cid} */
+    public function destroy(array $params): void
+    {
+        $cid = (int)($params['cid'] ?? 0);
+        $c = $this->db->queryOne("SELECT id FROM wlc_campaigns WHERE id = ?", [$cid]);
+        if (!$c) { Response::error('Kampagne nicht gefunden.', 404); return; }
+
+        $this->db->execute("DELETE FROM wlc_recipients WHERE campaign_id = ?", [$cid]);
+        $this->db->execute("DELETE FROM wlc_campaigns WHERE id = ?", [$cid]);
+        Response::success(null, 'Kampagne geloescht.');
+    }
+
+    // ───────────────────────────────────────────── Helpers
+
+    private function webinar(int $id): ?object
+    {
+        if ($id <= 0) return null;
+        return $this->db->queryOne(
+            "SELECT id, webapp_id, title, slug FROM webinars WHERE id = ? LIMIT 1", [$id]
+        );
+    }
+
+    private function campaign(int $webinarId): ?object
+    {
+        return $this->db->queryOne(
+            "SELECT * FROM wlc_campaigns WHERE webinar_id = ? ORDER BY id DESC LIMIT 1", [$webinarId]
+        );
+    }
+
+    /**
+     * Schritte normalisieren. Offsets werden aufsteigend erzwungen — eine
+     * Mail, die frueher faellig ist als ihre Vorgaengerin, wuerde im Runner
+     * einen negativen Abstand ergeben.
+     *
+     * @return array<int,array{offset_hours:int,subject:string,html:string}>
+     */
+    private function cleanSteps($raw): array
+    {
+        if (!is_array($raw)) return [];
+        $out = [];
+        $last = -1;
+        foreach (array_values($raw) as $s) {
+            if (count($out) >= self::MAX_STEPS) break;
+            if (!is_array($s)) continue;
+            $subject = mb_substr(trim((string)($s['subject'] ?? '')), 0, 300);
+            $html    = trim((string)($s['html'] ?? ''));
+            if ($subject === '' || $html === '') continue;
+            if (mb_strlen($html) > 60000) $html = mb_substr($html, 0, 60000);
+
+            $off = (int)($s['offset_hours'] ?? 0);
+            $off = max(0, min(2160, $off)); // max. 90 Tage
+            if ($off <= $last) $off = $last + 1;
+            $last = $off;
+
+            $out[] = ['offset_hours' => $off, 'subject' => $subject, 'html' => $html];
+        }
+        return $out;
+    }
+
+    private function decodeSteps($raw): array
+    {
+        if (is_array($raw)) return array_values($raw);
+        if (!is_string($raw) || $raw === '') return [];
+        $d = json_decode($raw, true);
+        return is_array($d) ? array_values($d) : [];
+    }
+
+    private function userId(): ?int
+    {
+        $uid = (int)($GLOBALS['user_id'] ?? $_SESSION['user_id'] ?? 0);
+        return $uid > 0 ? $uid : null;
+    }
+
+    private function input(): array
+    {
+        return json_decode((string)file_get_contents('php://input'), true) ?: [];
+    }
+}
