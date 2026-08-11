@@ -1,9 +1,16 @@
 <?php
 /**
- * glulando.de — WlcGoController v1.1 (11.08.2026)
+ * glulando.de — WlcGoController v1.2 (11.08.2026)
  *
  * GET /wlc/go?t={token} — Klick aus einer Lead-Mail.
- * Zaehlt den Klick und leitet auf die Anmeldeseite des Webinars weiter.
+ * Zaehlt den Klick und leitet auf die Anmeldeseite weiter.
+ *
+ * v1.2: Ziel ist jetzt `wlc_campaigns.landing_url`, wenn dort etwas steht.
+ *   Die Anmeldung laeuft nicht zwingend ueber /webinarraum/{slug} — bei
+ *   OptinPilot z. B. ueber eine eigene Partnerseite. Ohne dieses Feld musste
+ *   man den Code aendern, um ein anderes Ziel zu setzen. Leer = alter Weg
+ *   (Webinarraum auf der Subdomain der Community), damit bestehende
+ *   Kampagnen unveraendert weiterlaufen.
  *
  * v1.1: + Vorbelegung. Name und E-Mail des Empfaengers werden als ?n= und ?e=
  *   an die Anmeldeseite gehaengt und dort ins Formular gesetzt. Der Lead hat
@@ -42,7 +49,7 @@ class WlcGoController
             try {
                 $db = Database::getInstance();
                 $row = $db->queryOne(
-                    "SELECT r.id, r.email, r.name, w.slug, wa.subdomain
+                    "SELECT r.id, r.email, r.name, c.landing_url, w.slug, wa.subdomain
                      FROM wlc_recipients r
                      JOIN wlc_campaigns c ON c.id = r.campaign_id
                      JOIN webinars w      ON w.id = c.webinar_id
@@ -50,20 +57,27 @@ class WlcGoController
                      WHERE r.token = ? LIMIT 1",
                     [$token]
                 );
-                if ($row && !empty($row->slug)) {
+                if ($row) {
                     $db->execute("UPDATE wlc_recipients SET clicks = clicks + 1 WHERE id = ?", [(int)$row->id]);
-                    $sub  = strtolower(trim((string)($row->subdomain ?? '')));
-                    $host = ($sub === '' || $sub === 'glulando' || $sub === 'www')
-                        ? 'glulando.de' : "{$sub}.glulando.de";
 
-                    $target = 'https://' . $host . '/webinarraum/' . rawurlencode((string)$row->slug);
+                    $custom = trim((string)($row->landing_url ?? ''));
+                    if ($custom !== '' && preg_match('#^https://#i', $custom)) {
+                        $target = $custom;
+                    } elseif (!empty($row->slug)) {
+                        $sub  = strtolower(trim((string)($row->subdomain ?? '')));
+                        $host = ($sub === '' || $sub === 'glulando' || $sub === 'www')
+                            ? 'glulando.de' : "{$sub}.glulando.de";
+                        $target = 'https://' . $host . '/webinarraum/' . rawurlencode((string)$row->slug);
+                    }
 
                     $q = [];
                     $mail = trim((string)($row->email ?? ''));
                     $name = trim((string)($row->name ?? ''));
                     if ($mail !== '') $q['e'] = $mail;
                     if ($name !== '') $q['n'] = mb_substr($name, 0, 80);
-                    if ($q) $target .= '?' . http_build_query($q);
+                    // Die eigene Ziel-URL kann bereits Parameter tragen —
+                    // ein zweites "?" wuerde die Seite unbrauchbar machen.
+                    if ($q) $target .= (strpos($target, '?') === false ? '?' : '&') . http_build_query($q);
                 }
             } catch (\Throwable $e) {
                 error_log('[WlcGo] ' . $e->getMessage());
