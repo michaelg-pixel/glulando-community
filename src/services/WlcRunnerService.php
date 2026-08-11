@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — WlcRunnerService v1.0 (11.08.2026)
+ * glulando.de — WlcRunnerService v1.1 (11.08.2026)
  *
  * Minuetlicher Runner der Workshop-Lead-Kampagnen (kalte Listen -> Webinar).
  *
@@ -9,12 +9,30 @@
  * angemeldet hat, faellt sofort aus der Sequenz. Ab da uebernimmt der
  * Workshop-Funnel (wsf_*) — Erinnerung, Raum, Community, Verkauf. Ohne diesen
  * Abgleich bekaeme ein Teilnehmer parallel zwei Automatismen, einer davon mit
- * "Du warst noch nicht dabei"-Texten. Genau das kann Mailjet nicht leisten.
+ * "Du warst noch nicht dabei"-Texten.
+ *
+ * v1.1: + bedingte Schritte (`only_if`).
+ *   always   — immer senden
+ *   no_open  — nur, wenn keine Oeffnung registriert wurde (opens = 0)
+ *   no_click — nur, wenn nie geklickt wurde (clicks = 0)
+ *   Trifft die Bedingung nicht zu, wird der Schritt UEBERSPRUNGEN und der
+ *   Empfaenger ruecht sofort auf den naechsten vor — er faellt also nicht aus
+ *   der Sequenz, er bekommt nur diese eine Mail nicht.
+ *
+ * WIE VERLAESSLICH SIND DIE SIGNALE:
+ *   clicks — kommt aus dem eigenen Redirect (/wlc/go). Verlaesslich.
+ *   opens  — kommt aus dem Mailjet-Webhook (Zaehlpixel). Systematisch
+ *            verzerrt: Apple Mail Privacy Protection laedt Bilder vorab und
+ *            meldet eine Oeffnung, auch wenn niemand die Mail gelesen hat;
+ *            umgekehrt melden Clients mit blockierten Bildern (Outlook per
+ *            Voreinstellung) nichts, obwohl gelesen wurde. "Keine Oeffnung"
+ *            heisst also NICHT "nicht gelesen". Deshalb steuert no_open nur
+ *            einen Nachfass mit anderem Betreff — nie einen Ausschluss.
  *
  * ZEITBASIS: MySQL laeuft UTC (UTC_TIMESTAMP / gmdate). Das Versandfenster
  * wird dagegen in Europe/Berlin geprueft — 9 bis 20 Uhr meint Ortszeit des
- * Empfaengers, nicht UTC. Deshalb explizit ueber DateTimeZone statt ueber die
- * PHP-Standardzone: im Cron-Kontext ist die nicht garantiert gesetzt.
+ * Empfaengers. Explizit ueber DateTimeZone, weil im Cron-Kontext die
+ * PHP-Standardzone nicht garantiert gesetzt ist.
  *
  * DROSSELUNG: hourly_limit wird auf ein Minutenbudget heruntergerechnet. Ein
  * Schwall an eine kalte Liste ist der schnellste Weg in die Spam-Ordner von
@@ -75,7 +93,7 @@ class WlcRunnerService
 
             $budget = max(1, min(self::MAX_PER_RUN, (int)ceil(((int)$c->hourly_limit ?: 120) / 60)));
             $due = $this->db->query(
-                "SELECT id, email, name, token, step, attempts
+                "SELECT id, email, name, token, step, attempts, clicks, opens
                  FROM wlc_recipients
                  WHERE campaign_id = ? AND status = 'pending' AND next_send_at <= UTC_TIMESTAMP()
                  ORDER BY next_send_at ASC
@@ -90,6 +108,15 @@ class WlcRunnerService
             foreach ($due as $r) {
                 $idx = (int)$r->step;
                 if (!isset($steps[$idx])) { $this->finish((int)$r->id, 'done'); continue; }
+
+                // Bedingter Schritt: Bedingung nicht erfuellt -> nicht senden,
+                // aber sofort auf den naechsten Schritt vorruecken. Der
+                // Empfaenger verlaesst die Sequenz dadurch NICHT.
+                if (!$this->conditionMet($steps[$idx], $r)) {
+                    $this->advance((int)$r->id, $idx, $steps, true);
+                    $stats['skipped']++;
+                    continue;
+                }
 
                 $res = $this->sendOne($mail, $steps[$idx], $r, (string)$c->title, $ctaUrl);
 
@@ -121,6 +148,21 @@ class WlcRunnerService
             $this->closeIfEmpty($cid);
         }
         return $stats;
+    }
+
+    /**
+     * Bedingung eines Schritts pruefen.
+     * Unbekannte Werte gelten als 'always' — ein Tippfehler in der Config
+     * darf keine Mail still verschlucken.
+     *
+     * @param array{only_if?:string} $step
+     */
+    private function conditionMet(array $step, object $r): bool
+    {
+        $cond = (string)($step['only_if'] ?? 'always');
+        if ($cond === 'no_open')  return (int)($r->opens ?? 0) === 0;
+        if ($cond === 'no_click') return (int)($r->clicks ?? 0) === 0;
+        return true;
     }
 
     // ─────────────────────────────────────────── Anmelde-Stopp
@@ -211,21 +253,40 @@ class WlcRunnerService
      * Versandfensters (oder nach Cron-Ausfall) wuerden sonst mehrere Mails
      * direkt hintereinander faellig.
      *
+     * $skipped = true: der Schritt wurde nur uebersprungen, nichts versendet.
+     * Dann darf last_sent_at nicht gesetzt werden — sonst sieht die Statistik
+     * einen Versand, den es nie gab. Der naechste Schritt wird zudem sofort
+     * faellig, damit ein uebersprungener Nachfass keine Wartezeit erzeugt.
+     *
      * @param array<int,array{offset_hours:int}> $steps
      */
-    private function advance(int $rid, int $idx, array $steps): void
+    private function advance(int $rid, int $idx, array $steps, bool $skipped = false): void
     {
         $next = $idx + 1;
         if (!isset($steps[$next])) {
             $this->db->execute(
                 "UPDATE wlc_recipients
-                 SET step = ?, status = 'done', next_send_at = NULL,
-                     last_sent_at = UTC_TIMESTAMP(), attempts = 0, error = NULL
+                 SET step = ?, status = 'done', next_send_at = NULL, attempts = 0, error = NULL,
+                     last_sent_at = CASE WHEN ? = 1 THEN last_sent_at ELSE UTC_TIMESTAMP() END
+                 WHERE id = ?",
+                [$next, $skipped ? 1 : 0, $rid]
+            );
+            return;
+        }
+
+        if ($skipped) {
+            // Uebersprungen: der naechste Schritt wird sofort geprueft. Sein
+            // eigener Offset ist bereits vergangen, sonst waere dieser hier
+            // nicht faellig gewesen.
+            $this->db->execute(
+                "UPDATE wlc_recipients
+                 SET step = ?, attempts = 0, error = NULL, next_send_at = UTC_TIMESTAMP()
                  WHERE id = ?",
                 [$next, $rid]
             );
             return;
         }
+
         $gap = (int)($steps[$next]['offset_hours'] ?? 48) - (int)($steps[$idx]['offset_hours'] ?? 0);
         if ($gap < 1) $gap = 1;
 
@@ -311,7 +372,7 @@ class WlcRunnerService
         return ($sub === '' || $sub === 'glulando' || $sub === 'www') ? 'glulando.de' : "{$sub}.glulando.de";
     }
 
-    /** @return array<int,array{offset_hours:int,subject:string,html:string}> */
+    /** @return array<int,array{offset_hours:int,only_if:string,subject:string,html:string}> */
     private function decodeSteps($raw): array
     {
         if (is_array($raw)) return array_values($raw);
