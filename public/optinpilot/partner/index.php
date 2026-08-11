@@ -1,7 +1,8 @@
 <?php
 // /optinpilot/partner – Landingpage fuer eigene E-Mail-Liste (NICHT fuer Meta-Ads!)
 // Direktere Ansprache, Angebot am Ende wird offen genannt. Keine Einkommens-
-// garantien, Beispielrechnungen sind als solche gekennzeichnet (UWG-konform).
+// garantien. Bewusst OHNE konkrete Stueckzahlen und ohne Beispielrechnung mit
+// Zahlen – Mechanik wird nur im Prinzip erklaert (UWG-konform).
 header('Content-Type: text/html; charset=utf-8');
 ?><!DOCTYPE html>
 <html lang="de">
@@ -73,9 +74,6 @@ p{margin:0 0 14px;color:var(--mut)}
 .cmp th{font-size:13px;color:var(--mut);letter-spacing:.04em;text-transform:uppercase;font-weight:700}
 .cmp td:first-child{color:#8b98ae}
 .cmp td:last-child{color:#eaf0fa;font-weight:600}
-.calc{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:22px}
-.calc .row{display:flex;justify-content:space-between;gap:14px;padding:10px 0;border-bottom:1px solid var(--line);font-size:15px;color:#c3cede}
-.calc .row:last-of-type{border-bottom:0;font-weight:700;color:var(--acc)}
 .host{display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap}
 .ava{width:64px;height:64px;border-radius:50%;background:linear-gradient(140deg,var(--acc),var(--acc2));display:grid;place-items:center;font-weight:800;color:#06210f;font-size:22px;flex:0 0 auto}
 details{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-bottom:10px}
@@ -112,7 +110,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
       <h1>Dein Leadmagnet steht in <span class="hl">Minuten</span> – und jeder Lead kann dir <span class="hlw">weitere Leads</span> bringen</h1>
       <p class="lead">Kein PDF schreiben. Kein Design. Keine Tool-Bastelei. Im Workshop zeige ich dir live, wie du ein fertiges Freebie aktivierst und die Optin-Strecke aufsetzt.</p>
       <ul class="ticks">
-        <li>16 fertige Leadmagnete (Videokurs + Workbook + E-Book) sind bereits enthalten</li>
+        <li>Fertige Leadmagnete sind enthalten – du musst keinen eigenen Content produzieren</li>
         <li>Alles in einem System: Seite, Formular, DOI-Mail, Auslieferung, Empfehlungslogik</li>
         <li>Das eingebaute Empfehlungssystem lässt deine Leads den Leadmagnet weitergeben</li>
         <li>Am Ende zeige ich dir das Angebot – du entscheidest in Ruhe</li>
@@ -163,7 +161,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
         <tr><td>Landingpage bauen und mobil testen</td><td>Vorlage mit Live-Vorschau anpassen</td></tr>
         <tr><td>Formular, Autoresponder, Auslieferung verbinden</td><td>Ist bereits verbunden – DOI inklusive</td></tr>
         <tr><td>Empfehlungen: gar nicht vorgesehen</td><td>Empfehlungslink pro Lead, automatisch zugeordnet</td></tr>
-        <tr><td>Zeit bis Start: 4–6 Wochen</td><td>Zeit bis Start: wenige Minuten</td></tr>
+        <tr><td>Zeit bis Start: mehrere Wochen</td><td>Zeit bis Start: deutlich kürzer</td></tr>
       </tbody>
     </table>
   </div>
@@ -176,7 +174,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
       <div class="card">
         <div class="n">SCHRITT 01</div>
         <h3>Freebie aktivieren</h3>
-        <p>Aus 16 fertigen Leadmagneten wählen – oder eigenen Content hochladen. Beide Wege werden gezeigt.</p>
+        <p>Aus den fertigen Leadmagneten wählen – oder eigenen Content hochladen. Beide Wege werden gezeigt.</p>
       </div>
       <div class="card">
         <div class="n">SCHRITT 02</div>
@@ -186,7 +184,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
       <div class="card">
         <div class="n">SCHRITT 03</div>
         <h3>Belohnungsstufen setzen</h3>
-        <p>1 / 3 / 5 Empfehlungen mit gestaffelten Belohnungen. Warum die erste Stufe niedrig sein muss – und was als Belohnung wirklich zieht.</p>
+        <p>Gestaffelte Belohnungen für Empfehlungen. Warum die erste Stufe niedrig sein muss – und was als Belohnung wirklich zieht.</p>
       </div>
       <div class="card">
         <div class="n">SCHRITT 04</div>
@@ -200,14 +198,9 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
 <section style="padding-top:0">
   <div class="wrap" style="max-width:760px">
     <h2>Die Mechanik hinter dem Empfehlungssystem</h2>
-    <p>Jeder eingetragene Lead bekommt sofort einen persönlichen Link. Teilt er ihn, schaltet er eine Belohnung frei. Was das für deine Liste bedeutet, zeigt diese <strong>Beispielrechnung</strong>:</p>
-    <div class="calc" style="margin-top:18px">
-      <div class="row"><span>Bezahlte Leads (z.&nbsp;B. über Werbung)</span><span>100</span></div>
-      <div class="row"><span>Davon sprechen eine Empfehlung aus (Annahme: jeder Dritte)</span><span>33</span></div>
-      <div class="row"><span>Zusätzliche Leads ohne weitere Werbekosten</span><span>33</span></div>
-      <div class="row"><span>Leads in deiner Liste</span><span>133</span></div>
-    </div>
-    <p class="note" style="margin-top:18px">Reine Modellrechnung zur Erklärung der Mechanik – keine Zusicherung. Die tatsächliche Empfehlungsquote hängt von Nische, Angebot, Belohnung und Traffic ab und kann deutlich darüber oder darunter liegen.</p>
+    <p>Jeder eingetragene Lead bekommt sofort einen persönlichen Link. Teilt er ihn und trägt sich jemand darüber ein, wird die Empfehlung automatisch zugeordnet und schaltet für ihn eine Belohnung frei.</p>
+    <p>Der Unterschied zum klassischen Aufbau: Ein Teil der neuen Kontakte entsteht dann nicht über zusätzliches Werbebudget, sondern über Leute, die bereits in deiner Liste sind. Im Workshop richte ich das live ein und zeige, welche Belohnungen in der Praxis überhaupt Wirkung zeigen.</p>
+    <p class="note" style="margin-top:18px">Wie hoch dieser Anteil ausfällt, hängt von Nische, Angebot, Belohnung und Traffic ab. Eine bestimmte Empfehlungsquote lässt sich nicht zusichern – bei manchen läuft es gut, bei anderen passiert wenig.</p>
   </div>
 </section>
 
@@ -253,7 +246,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
     <details><summary>Kostet der Workshop etwas?</summary><p>Nein. Keine Kosten, keine Zahlungsdaten, kein Abo.</p></details>
     <details><summary>Live oder aufgezeichnet?</summary><p>Aufgezeichnet, aber mit festen Startzeiten. Du wählst den Zeitpunkt, der in deinen Tag passt.</p></details>
     <details><summary>Wird verkauft?</summary><p>Am Ende stelle ich OptinPilot inklusive Preis vor. Kein Verkaufsgespräch, kein Anruf – du entscheidest allein.</p></details>
-    <details><summary>Brauche ich eine eigene Website oder ein eigenes Produkt?</summary><p>Nein. Jedes Freebie bekommt eine eigene öffentliche URL, und 16 fertige Leadmagnete sind enthalten.</p></details>
+    <details><summary>Brauche ich eine eigene Website oder ein eigenes Produkt?</summary><p>Nein. Jedes Freebie bekommt eine eigene öffentliche URL, und fertige Leadmagnete sind enthalten.</p></details>
     <details><summary>Kann ich mein bestehendes E-Mail-Tool weiter nutzen?</summary><p>Ja. Leads lassen sich zusätzlich an Mailjet, Brevo, Quentn oder GetResponse übergeben.</p></details>
     <details><summary>Ist das DSGVO-konform?</summary><p>Double-Opt-in, Einwilligungs-Protokollierung und AV-Vertrag sind Teil der Plattform. Für Impressum, Datenschutzerklärung und deine Kommunikation bleibst du verantwortlich – das ist keine Rechtsberatung.</p></details>
     <div style="margin-top:26px">
@@ -272,7 +265,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
       <a href="/legal/widerrufsbelehrung">Widerrufsbelehrung</a>
       <a href="#" data-gl-cookie-settings>Cookie-Einstellungen</a>
     </div>
-    <p class="disc" style="margin-top:16px">Hinweis: Der Workshop stellt eine Software vor. Es werden keine Einkommen oder Ergebnisse zugesichert. Genannte Rechenbeispiele dienen ausschließlich der Erklärung der Funktionsweise. Ergebnisse hängen von individuellen Faktoren ab.</p>
+    <p class="disc" style="margin-top:16px">Hinweis: Der Workshop stellt eine Software vor. Es werden keine Einkommen oder Ergebnisse zugesichert. Ergebnisse hängen von individuellen Faktoren ab.</p>
     <p style="margin-top:12px">&copy; <?= date('Y') ?> Glulando</p>
   </div>
 </footer>
