@@ -1,8 +1,16 @@
 /**
- * glulando.de — superadmin-wsf-funnel.js v1.0 (07.08.2026)
+ * glulando.de — superadmin-wsf-funnel.js v1.1 (11.08.2026)
  *
  * Workshop-Funnel-Editor im SuperAdmin. Ersetzt die bisherige SQL-Pflege von
  * wsf_sequences / wsf_steps.
+ *
+ * v1.1: FIX "Nicht autorisiert" (401). req() pruefte auf window.API — API und
+ *   State sind aber globale const-Bindings und liegen NICHT auf window. Die
+ *   Pruefung schlug immer fehl, der Fallback las localStorage['access_token'],
+ *   einen Schluessel, den es in dieser App nie gab (Token: State.token bzw.
+ *   'gl_token'). Jeder Request ging damit ohne Authorization-Header raus.
+ *   Bewusst weiter direktes fetch statt API.request: der Wrapper liefert nur
+ *   data.data und bei Fehlern null — hier wird success/message gebraucht.
  *
  * BEWUSST OHNE DOM-KOPPLUNG an superadmin-webinars.js: statt einen Button in
  * dessen Karten zu injizieren (was bei jeder Layout-Aenderung dort bricht),
@@ -27,20 +35,23 @@
   var BASE = '/api/v1/superadmin/webinars';
   var state = { webinars: [], webinarId: null, data: null };
 
-  // ── API-Wrapper: nutzt window.API wenn vorhanden, sonst fetch ────
+  // ── Auth: Token aus dem globalen State, NICHT ueber window.API ───
+  function token() {
+    try {
+      if (typeof State !== 'undefined' && State && State.token) return State.token;
+      if (typeof window.getValidToken === 'function') return window.getValidToken() || '';
+      return localStorage.getItem('gl_token') || '';
+    } catch (e) { return ''; }
+  }
+
   function req(method, path, body) {
-    if (window.API && typeof window.API.request === 'function') {
-      return window.API.request(method, path, body);
-    }
     var opt = {
       method: method,
       credentials: 'include',
-      headers: { 'Content-Type': 'application/json' }
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }
     };
-    try {
-      var t = (window.Auth && window.Auth.token) || localStorage.getItem('access_token');
-      if (t) opt.headers['Authorization'] = 'Bearer ' + t;
-    } catch (e) {}
+    var t = token();
+    if (t) opt.headers['Authorization'] = 'Bearer ' + t;
     if (body) opt.body = JSON.stringify(body);
     return fetch(path, opt).then(function (r) { return r.json(); });
   }
@@ -96,7 +107,12 @@
     document.getElementById('wsfClose').addEventListener('click', function () { w.remove(); });
 
     req('GET', BASE).then(function (res) {
-      var list = (res && res.data && (res.data.webinars || res.data)) || [];
+      if (!res || res.success === false) {
+        document.getElementById('wsfBody').innerHTML =
+          '<p style="color:#b91c1c">' + esc((res && res.message) || 'Webinare konnten nicht geladen werden.') + '</p>';
+        return;
+      }
+      var list = (res.data && (res.data.webinars || res.data)) || res.webinars || [];
       if (!Array.isArray(list)) list = [];
       state.webinars = list;
       renderPicker();
