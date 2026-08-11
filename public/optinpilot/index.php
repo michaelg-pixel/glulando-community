@@ -11,6 +11,10 @@
 // im Anschluss ein befristetes Angebot in die Community stellt. Formuliert
 // wird jetzt, was der Workshop SELBST ist (kein Verkaufsvortrag), nicht was
 // danach nie passiert — sonst UWG §5.
+// Ebenso raus: "kann direkt mitgebaut werden". Die Teilnehmer haben die
+// gezeigte Software waehrend des Workshops nicht — Mitmachen ist also nicht
+// moeglich. Die Seite verspricht daher Zusehen am offenen Bildschirm, nicht
+// Mitarbeiten.
 // TODO: og-image.jpg (1200x630) unter /public/optinpilot/ ablegen.
 header('Content-Type: text/html; charset=utf-8');
 ?><!DOCTYPE html>
@@ -19,7 +23,7 @@ header('Content-Type: text/html; charset=utf-8');
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kostenloser Online-Workshop: Wie eine E-Mail-Liste aufgebaut wird | OptinPilot</title>
-<meta name="description" content="Kostenloser Online-Workshop zum Mitarbeiten: Warum die meisten E-Mail-Listen nicht wachsen – und wie der Aufbau Schritt für Schritt am Bildschirm gezeigt wird. Ein Arbeits-Workshop, kein Verkaufsvortrag.">
+<meta name="description" content="Kostenloser Online-Workshop zum Ansehen: Warum die meisten E-Mail-Listen nicht wachsen – und wie der Aufbau Schritt für Schritt am Bildschirm gezeigt wird. Ein Arbeits-Workshop, kein Verkaufsvortrag.">
 <meta name="theme-color" content="#070b12">
 <meta property="og:title" content="Kostenloser Online-Workshop: Wie eine E-Mail-Liste aufgebaut wird">
 <meta property="og:description" content="Woran der Listenaufbau in der Praxis scheitert – und wie er Schritt für Schritt aussieht. Ein Arbeits-Workshop, kein Verkaufsvortrag.">
@@ -142,10 +146,10 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
       <div class="nosale">
         <span class="t">Ein echter Workshop – kein Verkaufswebinar</span>
         <ul>
-          <li>60 Minuten wird gearbeitet, nicht präsentiert: der Ablauf entsteht live am offenen Bildschirm und kann direkt mitgebaut werden.</li>
+          <li>60 Minuten wird gearbeitet, nicht präsentiert: der komplette Ablauf läuft am offenen Bildschirm ab, statt in Folien beschrieben zu werden.</li>
           <li>Kein Vortrag, der die ganze Zeit auf eine Verkaufspräsentation hinarbeitet.</li>
           <li>Kein Verkaufsgespräch, kein Rückruf, keine Zahlungsdaten – weder vorher noch danach.</li>
-          <li>Der Inhalt steht für sich: Was gezeigt wird, ist auch ohne weiteres Produkt umsetzbar.</li>
+          <li>Keine Erfolgsgeschichten, keine Zahlen-Screenshots, keine Versprechen. Nur der Ablauf.</li>
         </ul>
       </div>
 
@@ -247,6 +251,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
     <h2>Häufige Fragen</h2>
     <details><summary>Ist der Workshop kostenlos?</summary><p>Ja. Es entstehen keine Kosten, es wird keine Zahlungsmethode abgefragt und es besteht kein Abo.</p></details>
     <details><summary>Ist das ein verkapptes Verkaufswebinar?</summary><p>Nein. Die 60 Minuten bestehen aus gezeigten Arbeitsschritten, nicht aus einer Präsentation, die auf ein Angebot hinführt. Nach dem Workshop wird die eingesetzte Software vorgestellt – ohne Verkaufsgespräch und ohne Rückruf. Wer nur den Inhalt mitnehmen möchte, kann genau das tun.</p></details>
+    <details><summary>Muss ich während des Workshops mitarbeiten?</summary><p>Nein. Der Workshop ist zum Zusehen gedacht: Alles läuft am geteilten Bildschirm ab. Es wird keine Software vorausgesetzt, nichts installiert und nichts eingerichtet. Ein Notizblock reicht.</p></details>
     <details><summary>Findet der Workshop live statt?</summary><p>Nein. Der Workshop ist aufgezeichnet und startet zur gewählten Startzeit. Dadurch lässt sich ein Zeitpunkt wählen, der in den eigenen Tag passt.</p></details>
     <details><summary>Was genau wird gezeigt?</summary><p>Der komplette Ablauf eines Listenaufbaus am offenen Bildschirm: vom Leadmagnet über die Optin-Strecke bis zur Verwaltung der Kontakte.</p></details>
     <details><summary>Brauche ich eine eigene Domain oder WordPress?</summary><p>Nein. Der im Workshop gezeigte Weg kommt ohne eigene Domain, ohne Hosting-Paket und ohne WordPress-Installation aus.</p></details>
