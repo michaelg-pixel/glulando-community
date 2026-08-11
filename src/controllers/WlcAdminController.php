@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — WlcAdminController v1.0 (11.08.2026)
+ * glulando.de — WlcAdminController v1.0.1 (11.08.2026)
  *
  * Verwaltung der Workshop-Lead-Kampagnen: kalte Liste hochladen, 5-Mail-
  * Sequenz pflegen, starten/pausieren.
@@ -11,6 +11,10 @@
  *   POST   /{id}/leadmail/import   CSV einlesen (Feld "csv" im JSON-Body)
  *   PATCH  /leadmail/{cid}         Status (running/paused)
  *   DELETE /leadmail/{cid}         Kampagne + Empfaenger loeschen
+ *
+ * v1.0.1: created_by wird aus $GLOBALS['auth_user'] gelesen. AuthMiddleware
+ *       setzt NUR diesen Schluessel — $GLOBALS['user_id'] existiert nicht und
+ *       haette still NULL geschrieben.
  *
  * BEWUSST EINE KAMPAGNE JE WEBINAR: zwei parallele Kampagnen auf dieselbe
  * Liste wuerden denselben Leuten zwei Sequenzen schicken. Ein erneuter Upload
@@ -248,9 +252,13 @@ class WlcAdminController
         return is_array($d) ? array_values($d) : [];
     }
 
+    /** AuthMiddleware legt den Token-Payload in $GLOBALS['auth_user'] ab. */
     private function userId(): ?int
     {
-        $uid = (int)($GLOBALS['user_id'] ?? $_SESSION['user_id'] ?? 0);
+        $u = $GLOBALS['auth_user'] ?? null;
+        $uid = 0;
+        if (is_object($u))    { $uid = (int)($u->id ?? $u->sub ?? 0); }
+        elseif (is_array($u)) { $uid = (int)($u['id'] ?? $u['sub'] ?? 0); }
         return $uid > 0 ? $uid : null;
     }
 
