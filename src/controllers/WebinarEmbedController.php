@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — WebinarEmbedController v1.5
+ * glulando.de — WebinarEmbedController v1.6
  *
  * API fuer das einbettbare Webinar-Anmeldeformular (webinar-embed.js).
  * Erlaubt eigene Anmeldeseiten + Splittest (variant) + WhatsApp-Weg (DMChamp).
@@ -10,6 +10,19 @@
  *   POST /api/v1/webinar-embed/{slug}/register   → register() E-Mail-Anmeldung
  *   POST /api/v1/webinar-embed/{slug}/wa-click   → waClick() WhatsApp-Klick-Tracking
  *
+ * v1.6 11.08.2026: JIT-Vorlauf auf 60 s + Antwort nicht mehr cachebar.
+ *   (1) Der Mindestvorlauf von 90 s liess den JIT-Slot zu frueh auf den
+ *       naechsten Rasterpunkt springen: um 09:44:30 war 09:45 nur 30 s
+ *       entfernt, angezeigt wurde deshalb 09:50 — also "in 6 Min", obwohl
+ *       das Raster auf 5 Minuten steht. Der Vorlauf ist jetzt 60 s. Wer sich
+ *       drei Minuten vor dem Start anmeldet, bekommt auch den Start in drei
+ *       Minuten; erst in der letzten Minute rueckt der Termin weiter.
+ *   (2) resolveStart() nutzte 30 s Puffer, der JIT-Slot 90 s — zwei
+ *       verschiedene Grenzen fuer dieselbe Frage. Beide jetzt 60 s.
+ *   (3) Die Antworten trugen keine Cache-Header. Die Slot-Liste ist
+ *       sekundengenau zeitabhaengig; Cloudflare/Browser/Proxy durften sie
+ *       trotzdem aufbewahren und damit laengst abgelaufene Termine
+ *       ausliefern. Jetzt durchgaengig no-store.
  * v1.5 07.08.2026: ZWEI FIXES an der Terminlogik.
  *   (1) loadWebinar() ignorierte die webapp_id. Slugs sind nur PRO TENANT
  *       eindeutig ("test" existiert in webapp 1 und 138) — das Formular zog
@@ -21,8 +34,7 @@
  *       vorbei → im Raum Countdown auf den naechsten Tag bzw. Sperrseite
  *       "Einlass geschlossen". register() prueft den Termin jetzt server-
  *       seitig und korrigiert abgelaufene Slots auf den naechsten gueltigen
- *       Start. Zusaetzlich hat der JIT-Start einen Mindestvorlauf (90 s),
- *       damit "in 1 Min" nicht schon beim Absenden abgelaufen ist.
+ *       Start.
  * v1.4 06.08.2026: FIX Einwilligungs-Nachweis (DSGVO Art. 7 Abs. 1). Der
  *      consent_log-Eintrag fuer 'marketing_email' wurde mit user_id = 0 und
  *      tenant_id = 0 geschrieben — im Streitfall war damit NICHT belegbar,
@@ -59,6 +71,15 @@ use Glulando\Services\WsfLeadOnboardService;
 
 class WebinarEmbedController
 {
+    /**
+     * v1.6: Mindestvorlauf fuer den JIT-Termin in Sekunden. Innerhalb dieser
+     * Spanne vor dem Start ist eine Anmeldung auf genau diesen Termin nicht
+     * mehr moeglich — sie wuerde waehrend des Absendens ablaufen. Gilt fuer
+     * die Anzeige (buildSlots) UND die Gegenpruefung (resolveStart), damit
+     * beide dieselbe Grenze verwenden.
+     */
+    private const MIN_LEAD_SEC = 60;
+
     private Database $db;
 
     public function __construct()
@@ -66,12 +87,19 @@ class WebinarEmbedController
         $this->db = Database::getInstance();
     }
 
-    /** CORS fuer Embed auf Fremd-Domains. */
+    /**
+     * CORS fuer Embed auf Fremd-Domains.
+     * v1.6: zusaetzlich no-store — die Slot-Liste ist zeitabhaengig und darf
+     * an keiner Stelle (Cloudflare, Browser, Proxy) zwischengespeichert
+     * werden, sonst zeigt das Formular abgelaufene Termine.
+     */
     private function cors(): void
     {
         header('Access-Control-Allow-Origin: *');
         header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
         header('Access-Control-Allow-Headers: Content-Type');
+        header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+        header('Pragma: no-cache');
         if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') { http_response_code(204); exit; }
     }
 
@@ -132,10 +160,12 @@ class WebinarEmbedController
     /**
      * Naechster JIT-Start ab jetzt (Raster = interval Minuten).
      * $minLeadSec verhindert Starts, die schon waehrend des Ausfuellens
-     * ablaufen — "in 1 Min" ist als Termin unbrauchbar.
+     * ablaufen. v1.6: 60 s statt 90 s — bei einem 5-Minuten-Raster sprang
+     * der Termin sonst schon 1,5 Minuten vorher auf den naechsten Punkt.
      */
-    private function nextJitStart(int $interval, int $minLeadSec = 90): \DateTime
+    private function nextJitStart(int $interval, ?int $minLeadSec = null): \DateTime
     {
+        $minLeadSec = $minLeadSec ?? self::MIN_LEAD_SEC;
         $interval = max(5, $interval);
         $now  = new \DateTime('now', new \DateTimeZone('Europe/Berlin'));
         $next = (clone $now)->setTime((int)$now->format('H'), (int)$now->format('i'), 0);
@@ -226,6 +256,10 @@ class WebinarEmbedController
      * oder auf der Sperrseite. Abgelaufene Termine werden deshalb auf den
      * naechsten gueltigen Start korrigiert.
      *
+     * v1.6: Grenze ist jetzt MIN_LEAD_SEC (60 s) statt 30 s — dieselbe
+     * Schwelle wie in der Anzeige. Ein Termin, der in weniger als einer
+     * Minute startet, wird also nicht mehr angenommen und rueckt weiter.
+     *
      * @return array{0:string,1:string} [date 'Y-m-d', time 'H:i']
      */
     private function resolveStart(object $w, string $date, string $time): array
@@ -240,8 +274,7 @@ class WebinarEmbedController
                 $date . ' ' . sprintf('%02d:%02d:00', (int)$h, (int)$m),
                 $tz
             );
-            // 30 s Puffer: knapp abgelaufene Slots ebenfalls korrigieren.
-            if ($sel && ($sel->getTimestamp() - $now->getTimestamp()) > 30) {
+            if ($sel && ($sel->getTimestamp() - $now->getTimestamp()) >= self::MIN_LEAD_SEC) {
                 return [$date, sprintf('%02d:%02d', (int)$h, (int)$m)];
             }
         }
