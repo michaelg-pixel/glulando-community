@@ -1,0 +1,289 @@
+<?php
+// /optinpilot/partner – Landingpage fuer eigene E-Mail-Liste (NICHT fuer Meta-Ads!)
+// Direktere Ansprache, Angebot am Ende wird offen genannt. Keine Einkommens-
+// garantien, Beispielrechnungen sind als solche gekennzeichnet (UWG-konform).
+header('Content-Type: text/html; charset=utf-8');
+?><!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Workshop: Leadmagnet in Minuten statt Wochen – und jeder Lead bringt neue Leads | OptinPilot</title>
+<meta name="description" content="Kostenloser Workshop: Fertige Leadmagnete aktivieren, Optin-Strecke aufsetzen und das eingebaute Empfehlungssystem nutzen, damit Leads weitere Leads bringen.">
+<meta name="robots" content="noindex,follow">
+<meta name="theme-color" content="#070b12">
+<link rel="canonical" href="https://glulando.de/optinpilot/partner">
+<style>
+*,*::before,*::after{box-sizing:border-box}
+:root{--bg:#070b12;--bg2:#0d1320;--card:#121a2b;--line:#1e2a40;--tx:#eaf0fa;--mut:#9aa8c0;--acc:#22c55e;--acc2:#38bdf8;--warn:#f59e0b;--r:16px;--max:1080px}
+html,body{margin:0;padding:0}
+body{background:var(--bg);color:var(--tx);font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;line-height:1.6;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+img{max-width:100%;display:block}
+a{color:var(--acc2)}
+.wrap{width:100%;max-width:var(--max);margin:0 auto;padding:0 20px}
+section{padding:52px 0}
+h1,h2,h3{line-height:1.2;margin:0 0 14px;letter-spacing:-.02em}
+h1{font-size:clamp(28px,7vw,50px);font-weight:800}
+h2{font-size:clamp(23px,5vw,34px);font-weight:800}
+h3{font-size:18px;font-weight:700}
+p{margin:0 0 14px;color:var(--mut)}
+.lead{font-size:clamp(16px,4vw,19px);color:#c3cede}
+.hl{color:var(--acc)}
+.hlw{color:var(--warn)}
+.top{position:sticky;top:0;z-index:40;background:rgba(7,11,18,.85);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.top .wrap{display:flex;align-items:center;justify-content:space-between;height:60px}
+.brand{font-weight:800;letter-spacing:-.02em;font-size:17px}
+.brand span{color:var(--acc)}
+.tag{font-size:12px;color:var(--mut);display:none}
+@media(min-width:640px){.tag{display:block}}
+.hero{position:relative;padding:36px 0 8px}
+.hero::after{content:"";position:absolute;inset:-120px 0 auto;height:420px;background:radial-gradient(60% 60% at 50% 0,rgba(34,197,94,.2),transparent 70%);pointer-events:none;z-index:-1}
+.badge{display:inline-flex;align-items:center;gap:8px;background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.35);color:#fbd38d;font-size:13px;font-weight:600;padding:7px 14px;border-radius:999px;margin-bottom:18px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--warn);box-shadow:0 0 0 0 rgba(245,158,11,.6);animation:p 2s infinite}
+@keyframes p{70%{box-shadow:0 0 0 9px rgba(245,158,11,0)}100%{box-shadow:0 0 0 0 rgba(245,158,11,0)}}
+.ticks{list-style:none;margin:18px 0 0;padding:0;display:grid;gap:10px}
+.ticks li{position:relative;padding-left:30px;color:#c3cede;font-size:15px}
+.ticks li::before{content:"✓";position:absolute;left:0;top:-1px;width:20px;height:20px;border-radius:50%;background:rgba(34,197,94,.15);color:var(--acc);font-size:12px;display:grid;place-items:center;font-weight:700}
+.hgrid{display:grid;gap:28px;align-items:start}
+@media(min-width:900px){.hgrid{grid-template-columns:1.05fr .95fr;gap:44px}}
+.video{position:relative;aspect-ratio:16/9;border-radius:var(--r);border:1px solid var(--line);background:linear-gradient(160deg,#141d31,#0b1120);display:grid;place-items:center;text-align:center;padding:20px;overflow:hidden;margin-bottom:22px}
+.play{width:58px;height:58px;border-radius:50%;background:rgba(34,197,94,.15);border:1px solid rgba(34,197,94,.4);display:grid;place-items:center;margin:0 auto 10px}
+.play::after{content:"";border-left:15px solid var(--acc);border-top:9px solid transparent;border-bottom:9px solid transparent;margin-left:4px}
+.video small{color:var(--mut);font-size:13px}
+.formcard{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:20px;box-shadow:0 24px 60px -30px rgba(0,0,0,.9)}
+.formcard h3{margin-bottom:4px}
+.formcard .sub{font-size:14px;margin-bottom:16px}
+#gl-webinar{min-height:180px}
+.mini{font-size:12px;color:#7d8aa1;text-align:center;margin:14px 0 0}
+.cards{display:grid;gap:16px}
+@media(min-width:700px){.cards{grid-template-columns:repeat(2,1fr)}}
+@media(min-width:1000px){.cards.four{grid-template-columns:repeat(4,1fr)}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:22px}
+.card .n{font-size:12px;font-weight:700;color:var(--acc);letter-spacing:.08em;margin-bottom:8px}
+.card p{margin:0;font-size:15px}
+.ico{font-size:24px;margin-bottom:10px}
+.trust{background:var(--bg2);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.note{border-left:3px solid var(--warn);padding:4px 0 4px 16px;color:#c3cede}
+.pain{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.pain li{position:relative;padding-left:30px;color:#c3cede;font-size:15px}
+.pain li::before{content:"✕";position:absolute;left:0;top:-1px;width:20px;height:20px;border-radius:50%;background:rgba(239,68,68,.15);color:#f87171;font-size:12px;display:grid;place-items:center;font-weight:700}
+.cmp{width:100%;border-collapse:collapse;font-size:15px;margin-top:20px}
+.cmp th,.cmp td{padding:12px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+.cmp th{font-size:13px;color:var(--mut);letter-spacing:.04em;text-transform:uppercase;font-weight:700}
+.cmp td:first-child{color:#8b98ae}
+.cmp td:last-child{color:#eaf0fa;font-weight:600}
+.calc{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:22px}
+.calc .row{display:flex;justify-content:space-between;gap:14px;padding:10px 0;border-bottom:1px solid var(--line);font-size:15px;color:#c3cede}
+.calc .row:last-of-type{border-bottom:0;font-weight:700;color:var(--acc)}
+.host{display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap}
+.ava{width:64px;height:64px;border-radius:50%;background:linear-gradient(140deg,var(--acc),var(--acc2));display:grid;place-items:center;font-weight:800;color:#06210f;font-size:22px;flex:0 0 auto}
+details{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-bottom:10px}
+summary{cursor:pointer;font-weight:600;list-style:none;font-size:15px}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"+";float:right;color:var(--acc);font-weight:700}
+details[open] summary::after{content:"–"}
+details p{margin:12px 0 0;font-size:15px}
+.btn{display:block;width:100%;text-align:center;background:var(--acc);color:#06210f;font-weight:800;font-size:16px;padding:16px 22px;border-radius:12px;text-decoration:none;border:0;min-height:56px}
+.btn:hover{filter:brightness(1.08)}
+.bar{position:fixed;left:0;right:0;bottom:0;z-index:50;padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:rgba(7,11,18,.94);backdrop-filter:blur(10px);border-top:1px solid var(--line);transform:translateY(120%);transition:transform .25s}
+.bar.on{transform:none}
+@media(min-width:900px){.bar{display:none}}
+footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;font-size:13px;color:#7d8aa1}
+.flinks{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 18px}
+.flinks a{color:#9aa8c0;text-decoration:none}
+.flinks a:hover{color:var(--acc)}
+.disc{max-width:720px;margin:0 auto;font-size:12px;line-height:1.6;color:#6f7c93}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <div class="brand">Optin<span>Pilot</span></div>
+    <div class="tag">Workshop für Leser meines Newsletters</div>
+  </div>
+</header>
+
+<section class="hero">
+  <div class="wrap hgrid">
+    <div>
+      <div class="badge"><span class="dot"></span> Kostenlos &middot; 60 Minuten &middot; Sofort startbar</div>
+      <h1>Dein Leadmagnet steht in <span class="hl">Minuten</span> – und jeder Lead kann dir <span class="hlw">weitere Leads</span> bringen</h1>
+      <p class="lead">Kein PDF schreiben. Kein Design. Keine Tool-Bastelei. Im Workshop zeige ich dir live, wie du ein fertiges Freebie aktivierst, die Optin-Strecke aufsetzt – und wie das eingebaute Empfehlungssystem dafür sorgt, dass deine Leads deinen Leadmagnet freiwillig weitergeben.</p>
+      <ul class="ticks">
+        <li>16 fertige Leadmagnete (Videokurs + Workbook + E-Book) sind bereits enthalten</li>
+        <li>Alles in einem System: Seite, Formular, DOI-Mail, Auslieferung, Empfehlungslogik</li>
+        <li>Am Ende zeige ich dir das Angebot – du entscheidest in Ruhe</li>
+        <li>Jeder Schritt wird am Bildschirm gezeigt, nichts bleibt Theorie</li>
+      </ul>
+    </div>
+
+    <div>
+      <div class="video">
+        <div>
+          <div class="play"></div>
+          <small>Kurzes Video zum Workshop folgt in Kürze</small>
+        </div>
+      </div>
+
+      <div class="formcard" id="anmeldung">
+        <h3>Platz sichern – kostenlos</h3>
+        <p class="sub">Startzeit wählen, Name und E-Mail eintragen. Der Zugangslink kommt sofort per E-Mail.</p>
+        <div id="gl-webinar" data-webinar="optin-pilot" data-variant="A" data-api="community.glulando.de"></div>
+        <p class="mini">Kostenlos &middot; Keine Zahlungsdaten &middot; Abmeldung jederzeit</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap" style="max-width:760px">
+    <h2>Warum die meisten Listen nicht wachsen</h2>
+    <p class="lead">Nicht am Willen liegt es. Es sind fast immer die gleichen drei Bremsen:</p>
+    <ul class="pain">
+      <li><strong>Kein fertiges Freebie.</strong> Die Idee steht seit Wochen – geschrieben, designt und veröffentlicht ist sie nie.</li>
+      <li><strong>Technik-Puzzle.</strong> Landingpage, Formular, Autoresponder, Auslieferung: vier Tools, drei Schnittstellen, ein Nachmittag weg.</li>
+      <li><strong>Jeder Lead kostet.</strong> Ohne Empfehlungsmechanik zahlst du für jeden einzelnen Kontakt in deiner Liste – dauerhaft.</li>
+    </ul>
+    <p style="margin-top:22px">Genau an diesen drei Punkten setzt der Workshop an. Kein Motivationsvortrag, sondern der komplette Aufbau am offenen Bildschirm.</p>
+  </div>
+</section>
+
+<section class="trust">
+  <div class="wrap">
+    <h2>Vorher / Nachher</h2>
+    <table class="cmp">
+      <thead><tr><th>Klassischer Weg</th><th>Mit OptinPilot</th></tr></thead>
+      <tbody>
+        <tr><td>Freebie-Idee, Text schreiben, designen</td><td>Fertiges Nischen-Freebie auswählen und aktivieren</td></tr>
+        <tr><td>Landingpage bauen und mobil testen</td><td>Vorlage mit Live-Vorschau anpassen</td></tr>
+        <tr><td>Formular, Autoresponder, Auslieferung verbinden</td><td>Ist bereits verbunden – DOI inklusive</td></tr>
+        <tr><td>Empfehlungen: gar nicht vorgesehen</td><td>Empfehlungslink pro Lead, automatisch zugeordnet</td></tr>
+        <tr><td>Zeit bis Start: 4–6 Wochen</td><td>Zeit bis Start: wenige Minuten</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>Das siehst du im Workshop</h2>
+    <div class="cards four" style="margin-top:24px">
+      <div class="card">
+        <div class="n">SCHRITT 01</div>
+        <h3>Freebie aktivieren</h3>
+        <p>Aus 16 fertigen Leadmagneten wählen – oder eigenen Content hochladen. Beide Wege werden gezeigt.</p>
+      </div>
+      <div class="card">
+        <div class="n">SCHRITT 02</div>
+        <h3>Optin-Strecke bauen</h3>
+        <p>Seite, Formular, Double-Opt-in und Auslieferung – komplett mobil optimiert und in einem Durchgang eingerichtet.</p>
+      </div>
+      <div class="card">
+        <div class="n">SCHRITT 03</div>
+        <h3>Belohnungsstufen setzen</h3>
+        <p>1 / 3 / 5 Empfehlungen mit gestaffelten Belohnungen. Warum die erste Stufe niedrig sein muss – und was als Belohnung wirklich zieht.</p>
+      </div>
+      <div class="card">
+        <div class="n">SCHRITT 04</div>
+        <h3>Liste nutzen</h3>
+        <p>Kontakte segmentieren, erneut anschreiben, an dein E-Mail-Tool übergeben (Mailjet, Brevo, Quentn, GetResponse).</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section style="padding-top:0">
+  <div class="wrap" style="max-width:760px">
+    <h2>Die Mechanik hinter dem Empfehlungssystem</h2>
+    <p>Jeder eingetragene Lead bekommt sofort einen persönlichen Link. Teilt er ihn, schaltet er eine Belohnung frei. Was das für deine Liste bedeutet, zeigt diese <strong>Beispielrechnung</strong>:</p>
+    <div class="calc" style="margin-top:18px">
+      <div class="row"><span>Bezahlte Leads (z.&nbsp;B. über Werbung)</span><span>100</span></div>
+      <div class="row"><span>Davon sprechen eine Empfehlung aus (Annahme: jeder Dritte)</span><span>33</span></div>
+      <div class="row"><span>Zusätzliche Leads ohne weitere Werbekosten</span><span>33</span></div>
+      <div class="row"><span>Leads in deiner Liste</span><span>133</span></div>
+    </div>
+    <p class="note" style="margin-top:18px">Reine Modellrechnung zur Erklärung der Mechanik – keine Zusicherung. Die tatsächliche Empfehlungsquote hängt von Nische, Angebot, Belohnung und Traffic ab und kann deutlich darüber oder darunter liegen.</p>
+  </div>
+</section>
+
+<section class="trust">
+  <div class="wrap">
+    <div class="cards">
+      <div>
+        <h2>Ehrlich vorab</h2>
+        <p class="note">Am Ende des Workshops zeige ich dir OptinPilot als Angebot. Kein Countdown, kein Druck, kein Verkaufsgespräch – du siehst den Preis und entscheidest selbst. Wenn du nur die Strategie mitnehmen willst: absolut in Ordnung, die 60 Minuten sind auch dann vollständig.</p>
+        <p style="margin-top:18px">Was ich nicht mache: Einkommensversprechen, Kontostand-Screenshots oder „passives Einkommen über Nacht“. OptinPilot liefert Technik, Content und die Empfehlungsmechanik – den Traffic und die Umsetzung bringst du.</p>
+      </div>
+      <div class="cards" style="grid-template-columns:1fr">
+        <div class="card">
+          <div class="ico">✅</div>
+          <h3>Passt zu dir, wenn …</h3>
+          <p>… du Coach, Berater, Trainer oder Online-Unternehmer bist, eine Liste aufbauen oder reaktivieren willst und keine Lust auf wochenlange Content-Produktion hast.</p>
+        </div>
+        <div class="card">
+          <div class="ico">🚫</div>
+          <h3>Passt nicht, wenn …</h3>
+          <p>… du eine Ads-Verwaltung suchst, eine Umsatzgarantie erwartest oder niemanden auf deine Seite bringen kannst. Ohne Traffic bringt das beste Freebie nichts.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="host">
+      <div class="ava">MG</div>
+      <div style="flex:1;min-width:260px">
+        <h3 style="margin-bottom:6px">Michael Gluska</h3>
+        <p>Seit über 10 Jahren im Online-Marketing und Entwickler von OptinPilot und Glulando. Ich zeige dir das System so, wie ich es selbst einsetze – inklusive der Stellen, an denen die meisten hängen bleiben.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section style="padding-top:0">
+  <div class="wrap" style="max-width:760px">
+    <h2>Häufige Fragen</h2>
+    <details><summary>Kostet der Workshop etwas?</summary><p>Nein. Keine Kosten, keine Zahlungsdaten, kein Abo.</p></details>
+    <details><summary>Live oder aufgezeichnet?</summary><p>Aufgezeichnet, aber mit festen Startzeiten. Du wählst den Zeitpunkt, der in deinen Tag passt.</p></details>
+    <details><summary>Wird verkauft?</summary><p>Am Ende stelle ich OptinPilot inklusive Preis vor. Kein Verkaufsgespräch, kein Anruf – du entscheidest allein.</p></details>
+    <details><summary>Brauche ich eine eigene Website oder ein eigenes Produkt?</summary><p>Nein. Jedes Freebie bekommt eine eigene öffentliche URL, und 16 fertige Leadmagnete sind enthalten.</p></details>
+    <details><summary>Kann ich mein bestehendes E-Mail-Tool weiter nutzen?</summary><p>Ja. Leads lassen sich zusätzlich an Mailjet, Brevo, Quentn oder GetResponse übergeben.</p></details>
+    <details><summary>Ist das DSGVO-konform?</summary><p>Double-Opt-in, Einwilligungs-Protokollierung und AV-Vertrag sind Teil der Plattform. Für Impressum, Datenschutzerklärung und deine Kommunikation bleibst du verantwortlich – das ist keine Rechtsberatung.</p></details>
+    <div style="margin-top:26px">
+      <a class="btn" href="#anmeldung">Jetzt kostenlos Platz sichern</a>
+      <p class="mini">Kostenlos &middot; Keine Zahlungsdaten erforderlich</p>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <div class="flinks">
+      <a href="/legal/impressum">Impressum</a>
+      <a href="/legal/datenschutz">Datenschutz</a>
+      <a href="/legal/agb">AGB</a>
+      <a href="/legal/widerrufsbelehrung">Widerrufsbelehrung</a>
+    </div>
+    <p class="disc" style="margin-top:16px">Hinweis: Der Workshop stellt eine Software vor. Es werden keine Einkommen oder Ergebnisse zugesichert. Genannte Rechenbeispiele dienen ausschließlich der Erklärung der Funktionsweise. Ergebnisse hängen von individuellen Faktoren ab.</p>
+    <p style="margin-top:12px">&copy; <?= date('Y') ?> Glulando</p>
+  </div>
+</footer>
+
+<div class="bar" id="glBar"><a class="btn" href="#anmeldung">Kostenlos anmelden</a></div>
+
+<script src="https://community.glulando.de/assets/js/webinar-embed.js" defer></script>
+<script>
+(function(){
+  var bar = document.getElementById('glBar');
+  var form = document.getElementById('anmeldung');
+  if(!bar || !form || !('IntersectionObserver' in window)) return;
+  new IntersectionObserver(function(e){
+    bar.classList.toggle('on', !e[0].isIntersecting && window.scrollY > 320);
+  }, {threshold:0}).observe(form);
+})();
+</script>
+</body>
+</html>
