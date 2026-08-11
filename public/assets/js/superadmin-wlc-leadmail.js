@@ -1,9 +1,20 @@
 /**
- * glulando.de — superadmin-wlc-leadmail.js v1.3 (11.08.2026)
+ * glulando.de — superadmin-wlc-leadmail.js v1.4 (11.08.2026)
  *
  * Lead-Mail-Kampagnen im SuperAdmin: CSV-Liste hochladen, Sequenz pflegen,
  * starten/pausieren.
  *
+ * v1.4: FIX "Nicht autorisiert" (401 bei jedem Aufruf). req() suchte den
+ *   API-Wrapper unter window.API — API und State sind aber globale
+ *   const-Bindings und liegen damit NICHT auf window. Die Pruefung schlug
+ *   also immer fehl und der Fallback griff auf localStorage['access_token']
+ *   zurueck, einen Schluessel, den es in dieser App nie gab (der Token liegt
+ *   unter 'gl_token' bzw. in State.token). Ergebnis: jeder Request ging ohne
+ *   Authorization-Header raus, AuthMiddleware antwortete 401. Jetzt wird der
+ *   Token ueber State.token / getValidToken() / 'gl_token' geholt.
+ *   Bewusst weiterhin direktes fetch statt API.request: der Wrapper liefert
+ *   nur data.data und gibt bei Fehlern null zurueck — hier wird aber die
+ *   vollstaendige Antwort inkl. success/message gebraucht.
  * v1.3: Webinar-Auswahl kommt jetzt aus /leadmail/webinars statt aus der
  *   allgemeinen Webinar-Liste. Die filtert auf die im Community-Switcher
  *   gewaehlte Community — stand der auf einer Community ohne Webinare, war
@@ -36,15 +47,24 @@
     ['no_click', 'Nur wenn nicht geklickt']
   ];
 
-  function req(method, path, body) {
-    if (window.API && typeof window.API.request === 'function') {
-      return window.API.request(method, path, body);
-    }
-    var opt = { method: method, credentials: 'include', headers: { 'Content-Type': 'application/json' } };
+  // v1.4: Token aus dem globalen State — NICHT ueber window.API/window.Auth,
+  // die dort nicht existieren.
+  function token() {
     try {
-      var t = (window.Auth && window.Auth.token) || localStorage.getItem('access_token');
-      if (t) opt.headers['Authorization'] = 'Bearer ' + t;
-    } catch (e) {}
+      if (typeof State !== 'undefined' && State && State.token) return State.token;
+      if (typeof window.getValidToken === 'function') return window.getValidToken() || '';
+      return localStorage.getItem('gl_token') || '';
+    } catch (e) { return ''; }
+  }
+
+  function req(method, path, body) {
+    var opt = {
+      method: method,
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }
+    };
+    var t = token();
+    if (t) opt.headers['Authorization'] = 'Bearer ' + t;
     if (body) opt.body = JSON.stringify(body);
     return fetch(path, opt).then(function (r) { return r.json(); });
   }
@@ -116,7 +136,7 @@
           '#991b1b', '#fef2f2', '#fecaca');
         return;
       }
-      var list = (res.data && res.data.webinars) || [];
+      var list = (res.data && res.data.webinars) || res.webinars || [];
       st.webinars = Array.isArray(list) ? list : [];
       renderPicker();
     }).catch(function () {
