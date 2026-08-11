@@ -9,10 +9,13 @@ header('Content-Type: text/html; charset=utf-8');
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Workshop: Leadmagnet in Minuten statt Wochen – und jeder Lead bringt neue Leads | OptinPilot</title>
-<meta name="description" content="Kostenloser Workshop: Fertige Leadmagnete aktivieren, Optin-Strecke aufsetzen und das eingebaute Empfehlungssystem nutzen, damit Leads weitere Leads bringen.">
+<title>Kostenloser Workshop: Leadmagnet aufsetzen und E-Mail-Liste aufbauen | OptinPilot</title>
+<meta name="description" content="Kostenloser Workshop, 60 Minuten: Fertiges Freebie aktivieren, Optin-Strecke aufsetzen und Empfehlungen automatisch zuordnen lassen – Schritt für Schritt am offenen Bildschirm.">
 <meta name="robots" content="noindex,follow">
 <meta name="theme-color" content="#070b12">
+<meta property="og:title" content="Kostenloser Workshop: Leadmagnet aufsetzen und Liste aufbauen">
+<meta property="og:description" content="60 Minuten am offenen Bildschirm: Freebie aktivieren, Optin-Strecke einrichten, Empfehlungen automatisch zuordnen. Kostenlos, ohne Verkaufsgespräch.">
+<meta property="og:type" content="website">
 <link rel="canonical" href="https://glulando.de/optinpilot/partner">
 <style>
 *,*::before,*::after{box-sizing:border-box}
