@@ -1,23 +1,32 @@
 <?php
 /**
- * glulando.de — WlcAdminController v1.1 (11.08.2026)
+ * glulando.de — WlcAdminController v1.2 (11.08.2026)
  *
  * Verwaltung der Workshop-Lead-Kampagnen: kalte Liste hochladen, Sequenz
  * pflegen, starten/pausieren.
  *
  * Endpunkte (unter /api/v1/superadmin/webinars, Auth + Superadmin):
+ *   GET    /leadmail/webinars      Auswahlliste ALLER Webinare
  *   GET    /{id}/leadmail          Kampagne + Statistik zum Webinar
  *   POST   /{id}/leadmail          Kampagne anlegen/aktualisieren
  *   POST   /{id}/leadmail/import   CSV einlesen (Feld "csv" im JSON-Body)
  *   PATCH  /leadmail/{cid}         Status (running/paused)
  *   DELETE /leadmail/{cid}         Kampagne + Empfaenger loeschen
  *
+ * v1.2: + webinars() — eigene Auswahlliste, bewusst OHNE Filter auf die
+ *       aktuell gewaehlte Community.
+ *
+ *       Grund: SuperAdminWebinarController::index() filtert auf
+ *       $GLOBALS['webapp_id'], und den setzt AuthMiddleware aus
+ *       users.active_webapp_id. Steht der Switcher auf einer Community ohne
+ *       Webinare, kam eine leere Liste zurueck — im Sheet also ein leeres
+ *       Auswahlfeld ohne jede Erklaerung. Fuer eine Kampagne ist die
+ *       Community-Zuordnung ohnehin unerheblich: die webapp_id wird aus dem
+ *       gewaehlten Webinar uebernommen, nicht aus dem Switcher. Die Route
+ *       liegt hinter Auth + Superadmin, es entsteht also keine Tenant-Luecke.
+ *
  * v1.1: + `only_if` je Schritt (always | no_open | no_click), max. 10 Mails.
- *       Damit lassen sich Nachfass-Mails nur an die schicken, bei denen keine
- *       Oeffnung bzw. kein Klick registriert wurde.
- * v1.0.1: created_by wird aus $GLOBALS['auth_user'] gelesen. AuthMiddleware
- *       setzt NUR diesen Schluessel — $GLOBALS['user_id'] existiert nicht und
- *       haette still NULL geschrieben.
+ * v1.0.1: created_by aus $GLOBALS['auth_user'] (AuthMiddleware setzt nur den).
  *
  * BEWUSST EINE KAMPAGNE JE WEBINAR: zwei parallele Kampagnen auf dieselbe
  * Liste wuerden denselben Leuten zwei Sequenzen schicken. Ein erneuter Upload
@@ -44,6 +53,32 @@ class WlcAdminController
     private Database $db;
 
     public function __construct() { $this->db = Database::getInstance(); }
+
+    /**
+     * GET /leadmail/webinars — Auswahlliste ueber alle Communities.
+     * Eigene Community zuerst, damit die haeufigsten Faelle oben stehen.
+     */
+    public function webinars(array $params = []): void
+    {
+        $current = (int)($GLOBALS['webapp_id'] ?? 0);
+        $rows = $this->db->query(
+            "SELECT w.id, w.title, w.slug, w.webapp_id, wa.name AS community
+             FROM webinars w
+             LEFT JOIN webapps wa ON wa.id = w.webapp_id
+             WHERE w.status <> 'ended'
+             ORDER BY (w.webapp_id = ?) DESC, w.id DESC
+             LIMIT 200",
+            [$current]
+        );
+
+        Response::success(['webinars' => array_map(fn($r) => [
+            'id'        => (int)$r->id,
+            'title'     => (string)$r->title,
+            'slug'      => (string)$r->slug,
+            'webapp_id' => (int)$r->webapp_id,
+            'community' => (string)($r->community ?? ''),
+        ], $rows ?: [])]);
+    }
 
     /** GET /{id}/leadmail */
     public function show(array $params): void
@@ -119,6 +154,8 @@ class WlcAdminController
             );
             $id = (int)$c->id;
         } else {
+            // webapp_id kommt aus dem WEBINAR, nicht aus dem Community-
+            // Switcher — sonst laege die Kampagne in einer fremden Community.
             $id = (int)$this->db->insert(
                 "INSERT INTO wlc_campaigns
                    (webapp_id, webinar_id, created_by, name, status, source, steps,
