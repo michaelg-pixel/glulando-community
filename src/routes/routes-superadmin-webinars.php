@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — SuperAdmin Webinar Routes v1.3
+ * glulando.de — SuperAdmin Webinar Routes v1.4
  * Webinar-Verwaltung (Auth + Superadmin). Static-Pfade VOR Wildcards.
  *   GET    /                Liste
  *   POST   /                anlegen
@@ -12,8 +12,13 @@
  *   POST   /{id}/chats      Fake-Chat anlegen
  *   DELETE /{id}/chats/{cid} Fake-Chat loeschen
  *
+ * v1.4 11.08.2026: + GET /leadmail/webinars — Auswahlliste der Lead-Mail-
+ *   Verwaltung, ohne Filter auf die aktuell gewaehlte Community. Steht VOR
+ *   /leadmail/{cid}; fuer GET gibt es dort zwar keine Route, die Reihenfolge
+ *   bleibt aber die sichere Variante, falls spaeter eine dazukommt.
+ *
  * v1.3 11.08.2026: + Lead-Mail-Kampagnen (WlcAdminController). CSV-Liste ->
- *   5-Mail-Sequenz -> Webinar-Anmeldung. Gleiche Begruendung fuer den Ort wie
+ *   Mail-Sequenz -> Webinar-Anmeldung. Gleiche Begruendung fuer den Ort wie
  *   bei Funnel und Segmenten: die Gruppe ist geladen und traegt bereits
  *   Auth + Superadmin.
  *   GET    /{id}/leadmail          Kampagne + Statistik
@@ -27,10 +32,6 @@
  *   Grund wie der Funnel: diese Route-Gruppe ist nachweislich geladen und
  *   traegt bereits Auth + Superadmin. Ein weiterer Eingriff in den zentralen
  *   Route-Loader (api.php) waere Risiko ohne Gegenwert.
- *   GET  /segments/{wid}          Tags + letzte Auftraege
- *   POST /segments/{wid}/preview  Segmentgroesse
- *   POST /segments/{wid}/send     Versand einreihen
- *   POST /segments/cancel/{id}    Auftrag abbrechen
  *
  * v1.1 07.08.2026: + Workshop-Funnel-Verwaltung (WsfAdminController).
  *   ACHTUNG REIHENFOLGE: statische Praefixe (/funnel/…, /segments/…,
@@ -56,6 +57,8 @@ return function ($router) {
         $r->delete('/funnel/steps/{sid}', [WsfAdminController::class, 'deleteStep']);
 
         // Lead-Mail-Kampagnen: statischer Praefix, VOR /{id}/…
+        // /leadmail/webinars zuerst — vor der {cid}-Wildcard.
+        $r->get('/leadmail/webinars', [WlcAdminController::class, 'webinars']);
         $r->patch('/leadmail/{cid}',  [WlcAdminController::class, 'setStatus']);
         $r->delete('/leadmail/{cid}', [WlcAdminController::class, 'destroy']);
 
