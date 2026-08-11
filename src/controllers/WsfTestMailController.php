@@ -1,8 +1,18 @@
 <?php
 /**
- * glulando.de — WsfTestMailController v1.0 (11.08.2026)
+ * glulando.de — WsfTestMailController v1.1 (11.08.2026)
  *
  * Test-Versand aller Workshop-Mails an EINE hinterlegte Adresse.
+ *
+ * v1.1 FIX: Die Anmelde-URL kommt jetzt aus den Einstellungen
+ *   (wlc_campaigns.landing_url), nicht mehr automatisch aus dem Webinar-Slug.
+ *   v1.0 baute immer https://{sub}.glulando.de/webinarraum/{slug} — bei
+ *   OptinPilot laeuft die Anmeldung aber ueber eine eigene Partnerseite. Im
+ *   Echtbetrieb war das nie falsch (WlcGoController liest landing_url), nur
+ *   der Test zeigte ein anderes Ziel als die versendete Mail — also genau das,
+ *   was ein Test ausschliessen soll. Zusaetzlich gibt es {{signup_url}} als
+ *   eigenen Platzhalter, damit Funnel-Schritte die Anmeldeseite nicht mehr
+ *   fest verdrahten muessen.
  *
  * Bisher liess sich eine Sequenz nur pruefen, indem man sich selbst als Lead
  * anmeldete (Funnel) bzw. eine CSV mit der eigenen Adresse hochlud
@@ -19,10 +29,10 @@
  * eine getrennte Testfunktion je Quelle waere fuer den Admin nur Verwirrung.
  *
  * PLATZHALTER: {{name}} {{titel}} {{stop_url}} {{room_url}} {{cta_url}}
- * werden wie im Echtbetrieb ersetzt. Existiert fuer die Testadresse eine
- * echte Anmeldung, werden ihre ECHTEN Token-Links gebaut — dann ist der Test
- * auch klickbar. Sonst steht ein erkennbarer Beispiel-Link drin statt eines
- * toten Links, der wie ein Bug aussieht.
+ * {{signup_url}} werden wie im Echtbetrieb ersetzt. Existiert fuer die
+ * Testadresse eine echte Anmeldung, werden ihre ECHTEN Token-Links gebaut —
+ * dann ist der Test auch klickbar. Sonst steht ein erkennbarer Beispiel-Link
+ * drin statt eines toten Links, der wie ein Bug aussieht.
  *
  * marketing = false: Die eigene Adresse steht oft auf der Abmeldeliste
  * (Testabmeldungen). Als Werbung deklariert wuerde der Test still verschluckt
@@ -54,8 +64,9 @@ class WsfTestMailController
 
         $mails = $this->collect($w, 'all');
         Response::success([
-            'email' => $this->savedEmail(),
-            'mails' => array_map(fn($m) => [
+            'email'      => $this->savedEmail(),
+            'signup_url' => $this->signupUrl($w),
+            'mails'      => array_map(fn($m) => [
                 'label'   => $m['label'],
                 'source'  => $m['source'],
                 'subject' => $m['subject'],
@@ -194,21 +205,40 @@ class WsfTestMailController
     /** @return array<string,string> */
     private function vars(object $w, string $email): array
     {
-        $host    = $this->host($w);
-        $landing = 'https://' . $host . '/webinarraum/' . rawurlencode((string)$w->slug);
-        $tok     = $this->regToken((int)$w->id, $email);
+        $host   = $this->host($w);
+        $signup = $this->signupUrl($w);
+        $tok    = $this->regToken((int)$w->id, $email);
 
         return [
-            '{{name}}'     => $this->firstName($email),
-            '{{titel}}'    => (string)$w->title,
-            '{{cta_url}}'  => $landing,
-            '{{room_url}}' => $tok !== ''
+            '{{name}}'       => $this->firstName($email),
+            '{{titel}}'      => (string)$w->title,
+            // Im Echtbetrieb steht hier /wlc/go?t=… (Klickzaehlung), das
+            // leitet auf genau diese Adresse weiter.
+            '{{cta_url}}'    => $signup,
+            '{{signup_url}}' => $signup,
+            '{{room_url}}'   => $tok !== ''
                 ? 'https://' . $host . '/zugang?t=' . urlencode($tok) . '&to=room'
-                : $landing,
-            '{{stop_url}}' => $tok !== ''
+                : $signup,
+            '{{stop_url}}'   => $tok !== ''
                 ? 'https://' . $host . '/zugang?t=' . urlencode($tok) . '&to=stop'
                 : 'https://' . $host . '/zugang?t=BEISPIEL-TOKEN&to=stop',
         ];
+    }
+
+    /**
+     * Anmeldeseite des Workshops. Vorrang hat die in den Einstellungen
+     * gepflegte Ziel-Seite (wlc_campaigns.landing_url) — dieselbe Quelle, die
+     * auch WlcGoController im Echtbetrieb liest. Nur https, wie dort.
+     * Ohne eigenes Ziel gilt der automatisch gebaute Webinarraum-Link.
+     */
+    private function signupUrl(object $w): string
+    {
+        $c = $this->db->queryOne(
+            "SELECT landing_url FROM wlc_campaigns WHERE webinar_id = ? ORDER BY id DESC LIMIT 1", [(int)$w->id]
+        );
+        $u = trim((string)($c->landing_url ?? ''));
+        if ($u !== '' && preg_match('#^https://#i', $u)) return $u;
+        return 'https://' . $this->host($w) . '/webinarraum/' . rawurlencode((string)$w->slug);
     }
 
     /** Echter Token nur, wenn die Testadresse selbst angemeldet ist. */
@@ -238,15 +268,20 @@ class WsfTestMailController
     /**
      * Hinweisblock im Body. Bewusst IN die Mail und nicht nur in den Betreff:
      * beim Durchsehen von zehn Testmails im Postfach ist sonst nicht mehr
-     * erkennbar, welcher Schritt welche Mail war.
+     * erkennbar, welcher Schritt welche Mail war. Die Anmelde-URL steht mit
+     * drin — genau dort lag der Fehler in v1.0.
      */
     private function withBanner(string $html, array $m, array $vars): string
     {
-        $live = str_contains($vars['{{room_url}}'], '/zugang?t=') ? 'echte Token-Links' : 'Beispiel-Links (keine Anmeldung vorhanden)';
+        $live = str_contains($vars['{{room_url}}'], '/zugang?t=')
+            ? 'echte Token-Links'
+            : 'Beispiel-Links (keine Anmeldung vorhanden)';
+
         $b = '<div style="margin:0 0 16px;padding:12px 14px;background:#fffbeb;border:1px solid #fde68a;'
            . 'border-radius:8px;font:13px/1.5 -apple-system,BlinkMacSystemFont,sans-serif;color:#78350f;">'
            . '<strong>TESTVERSAND</strong> &mdash; ' . htmlspecialchars($m['label'], ENT_QUOTES, 'UTF-8')
            . '<br>Platzhalter: ' . htmlspecialchars($live, ENT_QUOTES, 'UTF-8')
+           . '<br>Anmeldeseite: ' . htmlspecialchars($vars['{{signup_url}}'], ENT_QUOTES, 'UTF-8')
            . '</div>';
 
         if (preg_match('/<body[^>]*>/i', $html, $mm)) {
