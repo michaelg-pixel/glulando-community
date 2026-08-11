@@ -1,5 +1,5 @@
 /**
- * glulando.de — superadmin-wlc-leadmail.js v1.4 (11.08.2026)
+ * glulando.de — superadmin-wlc-leadmail.js v1.5 (11.08.2026)
  *
  * Lead-Mail-Kampagnen im SuperAdmin: CSV-Liste hochladen, Sequenz pflegen,
  * starten/pausieren.
@@ -14,6 +14,10 @@
  *   sonst muesste die komplette Mail attributsicher maskiert werden.
  *   Platzhalter werden mit Beispielwerten gefuellt, {{cta_url}} mit der
  *   echten Anmelde-URL aus der API (nicht im Frontend zusammengebaut).
+ *
+ * v1.5: FIX "Nicht autorisiert". Der Token steht in State.token, nicht in
+ *   localStorage["access_token"] — ohne Header lehnt AuthMiddleware jede
+ *   Anfrage ab. Betrifft ALLE Aufrufe des Sheets, nicht nur die Liste.
  *
  * v1.3: Webinar-Auswahl aus /leadmail/webinars statt aus der allgemeinen
  *   Liste — die filtert auf die im Community-Switcher gewaehlte Community.
@@ -44,17 +48,43 @@
   // Beispielwerte fuer die Vorschau.
   var DEMO_NAME = 'Maria';
 
-  function req(method, path, body) {
-    if (window.API && typeof window.API.request === 'function') {
-      return window.API.request(method, path, body);
-    }
-    var opt = { method: method, credentials: 'include', headers: { 'Content-Type': 'application/json' } };
-    try {
-      var t = (window.Auth && window.Auth.token) || localStorage.getItem('access_token');
-      if (t) opt.headers['Authorization'] = 'Bearer ' + t;
-    } catch (e) {}
-    if (body) opt.body = JSON.stringify(body);
-    return fetch(path, opt).then(function (r) { return r.json(); });
+  /**
+   * Eigener Fetch statt API.request(): der Wrapper liefert nur data.data
+   * zurueck und verschluckt success/message. Der Import-Report ("412
+   * importiert, 38 bereits angemeldet, ...") steckt aber genau in message.
+   *
+   * Token kommt aus State.token — dieselbe Quelle wie api-resilience-patch.
+   * Frueher stand hier localStorage['access_token']; den Schluessel gibt es
+   * nicht, also ging gar kein Authorization-Header raus -> "Nicht autorisiert".
+   * Zusaetzlich EIN Refresh-Versuch bei 401, danach aufgeben.
+   */
+  function authToken() {
+    try { if (typeof State !== 'undefined' && State && State.token) return State.token; } catch (e) {}
+    try { if (window.Auth && window.Auth.token) return window.Auth.token; } catch (e) {}
+    return '';
+  }
+
+  function req(method, path, body, retried) {
+    var h = { 'Content-Type': 'application/json', 'Accept': 'application/json' };
+    var t = authToken();
+    if (t) h['Authorization'] = 'Bearer ' + t;
+    var opt = { method: method, headers: h, credentials: 'include' };
+    if (body && method !== 'GET') opt.body = JSON.stringify(body);
+
+    return fetch(path, opt).then(function (r) {
+      return r.json().catch(function () {
+        return { success: false, message: 'Unerwartete Antwort (HTTP ' + r.status + ')' };
+      }).then(function (j) {
+        if (r.status === 401 && !retried && typeof API !== 'undefined'
+            && API && typeof API.refreshToken === 'function') {
+          return API.refreshToken().then(function (ok) {
+            if (!ok) return j;
+            return req(method, path, body, true);
+          }).catch(function () { return j; });
+        }
+        return j;
+      });
+    });
   }
 
   // Auch Quotes maskieren — die Werte landen in value="…"-Attributen.
