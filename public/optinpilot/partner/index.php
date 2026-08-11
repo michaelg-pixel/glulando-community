@@ -46,10 +46,8 @@ p{margin:0 0 14px;color:var(--mut)}
 .ticks li::before{content:"✓";position:absolute;left:0;top:-1px;width:20px;height:20px;border-radius:50%;background:rgba(34,197,94,.15);color:var(--acc);font-size:12px;display:grid;place-items:center;font-weight:700}
 .hgrid{display:grid;gap:28px;align-items:start}
 @media(min-width:900px){.hgrid{grid-template-columns:1.05fr .95fr;gap:44px}}
-.video{position:relative;aspect-ratio:16/9;border-radius:var(--r);border:1px solid var(--line);background:linear-gradient(160deg,#141d31,#0b1120);display:grid;place-items:center;text-align:center;padding:20px;overflow:hidden;margin-bottom:22px}
-.play{width:58px;height:58px;border-radius:50%;background:rgba(34,197,94,.15);border:1px solid rgba(34,197,94,.4);display:grid;place-items:center;margin:0 auto 10px}
-.play::after{content:"";border-left:15px solid var(--acc);border-top:9px solid transparent;border-bottom:9px solid transparent;margin-left:4px}
-.video small{color:var(--mut);font-size:13px}
+.video{position:relative;aspect-ratio:16/9;border-radius:var(--r);border:1px solid var(--line);background:linear-gradient(160deg,#141d31,#0b1120);overflow:hidden;margin-bottom:22px}
+.video iframe{position:absolute;top:0;left:0;width:100%;height:100%;border:0;display:block}
 .formcard{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:20px;box-shadow:0 24px 60px -30px rgba(0,0,0,.9)}
 .formcard h3{margin-bottom:4px}
 .formcard .sub{font-size:14px;margin-bottom:16px}
@@ -120,10 +118,12 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
 
     <div>
       <div class="video">
-        <div>
-          <div class="play"></div>
-          <small>Kurzes Video zum Workshop folgt in Kürze</small>
-        </div>
+        <iframe
+          src="https://iframe.mediadelivery.net/embed/646432/a87372f1-9d59-4aa8-b1a3-11fc951f7184?autoplay=false&amp;preload=true&amp;responsive=true"
+          title="Kurzes Video zum Workshop"
+          loading="lazy"
+          allow="accelerometer;gyroscope;autoplay;encrypted-media;picture-in-picture;"
+          allowfullscreen></iframe>
       </div>
 
       <div class="formcard" id="anmeldung">
