@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — WlcAdminController v1.3 (11.08.2026)
+ * glulando.de — WlcAdminController v1.4 (11.08.2026)
  *
  * Verwaltung der Workshop-Lead-Kampagnen: kalte Liste hochladen, Sequenz
  * pflegen, starten/pausieren.
@@ -12,6 +12,13 @@
  *   POST   /{id}/leadmail/import   CSV einlesen (Feld "csv" im JSON-Body)
  *   PATCH  /leadmail/{cid}         Status (running/paused)
  *   DELETE /leadmail/{cid}         Kampagne + Empfaenger loeschen
+ *
+ * v1.4: Die Ziel-Seite ist je Kampagne pflegbar (`landing_url`). Nicht jeder
+ *       Workshop meldet ueber /webinarraum/{slug} an — bei OptinPilot laeuft
+ *       die Anmeldung ueber eine eigene Partnerseite. Bleibt das Feld leer,
+ *       gilt weiterhin der automatisch gebaute Webinarraum-Link, damit
+ *       bestehende Kampagnen unveraendert weiterlaufen. Nur https, damit in
+ *       einer Werbemail kein ungesicherter Link landet.
  *
  * v1.3: show() liefert die echte Anmelde-URL des Webinars mit
  *       (landing_url). Die Vorschau im Editor soll den Link zeigen, auf dem
@@ -109,12 +116,18 @@ class WlcAdminController
             }
         }
 
+        // Gezeigt wird IMMER das echte Ziel: eigene URL, sonst der
+        // automatisch gebaute Webinarraum-Link.
+        $fallback = $this->landingUrl($w);
+        $custom   = $c ? trim((string)($c->landing_url ?? '')) : '';
+
         Response::success([
             'webinar'  => [
-                'id'          => (int)$w->id,
-                'title'       => $w->title,
-                'slug'        => $w->slug,
-                'landing_url' => $this->landingUrl($w),
+                'id'               => (int)$w->id,
+                'title'            => $w->title,
+                'slug'             => $w->slug,
+                'landing_url'      => $custom !== '' ? $custom : $fallback,
+                'landing_default'  => $fallback,
             ],
             'campaign' => $c ? [
                 'id'             => (int)$c->id,
@@ -123,6 +136,7 @@ class WlcAdminController
                 'send_from_hour' => (int)$c->send_from_hour,
                 'send_to_hour'   => (int)$c->send_to_hour,
                 'hourly_limit'   => (int)$c->hourly_limit,
+                'landing_url'    => $custom,
                 'total'          => (int)$c->total_recipients,
                 'sent'           => (int)$c->sent_count,
                 'converted'      => (int)$c->converted_count,
@@ -149,6 +163,11 @@ class WlcAdminController
         $to    = max(0, min(23, (int)($in['send_to_hour'] ?? 20)));
         $limit = max(10, min(2000, (int)($in['hourly_limit'] ?? 120)));
 
+        $land = $this->cleanUrl($in['landing_url'] ?? '');
+        if ($land === false) {
+            Response::error('Die Ziel-Seite muss mit https:// beginnen.', 422); return;
+        }
+
         $steps = $this->cleanSteps($in['steps'] ?? null);
         if (empty($steps)) { Response::error('Mindestens eine Mail mit Betreff und Inhalt noetig.', 422); return; }
 
@@ -158,9 +177,10 @@ class WlcAdminController
         if ($c) {
             $this->db->execute(
                 "UPDATE wlc_campaigns
-                 SET name = ?, steps = ?, send_from_hour = ?, send_to_hour = ?, hourly_limit = ?
+                 SET name = ?, steps = ?, send_from_hour = ?, send_to_hour = ?, hourly_limit = ?,
+                     landing_url = ?
                  WHERE id = ?",
-                [$name, $json, $from, $to, $limit, (int)$c->id]
+                [$name, $json, $from, $to, $limit, $land, (int)$c->id]
             );
             $id = (int)$c->id;
         } else {
@@ -169,9 +189,9 @@ class WlcAdminController
             $id = (int)$this->db->insert(
                 "INSERT INTO wlc_campaigns
                    (webapp_id, webinar_id, created_by, name, status, source, steps,
-                    send_from_hour, send_to_hour, hourly_limit)
-                 VALUES (?,?,?,?,'draft','csv',?,?,?,?)",
-                [(int)$w->webapp_id, (int)$w->id, $this->userId(), $name, $json, $from, $to, $limit]
+                    send_from_hour, send_to_hour, hourly_limit, landing_url)
+                 VALUES (?,?,?,?,'draft','csv',?,?,?,?,?)",
+                [(int)$w->webapp_id, (int)$w->id, $this->userId(), $name, $json, $from, $to, $limit, $land]
             );
         }
         Response::success(['campaign_id' => $id, 'steps' => count($steps)], 'Gespeichert.');
@@ -263,6 +283,22 @@ class WlcAdminController
              WHERE w.id = ? LIMIT 1",
             [$id]
         );
+    }
+
+    /**
+     * Eigene Ziel-URL pruefen. Leer ist erlaubt (dann gilt der Standard).
+     * Nur https — ein http-Link in einer Werbemail wird von Filtern
+     * abgewertet und bricht die Vorbelegung ueber /wlc/go auf.
+     *
+     * @return string|false  '' = kein eigenes Ziel, false = ungueltig
+     */
+    private function cleanUrl($raw)
+    {
+        $u = trim((string)$raw);
+        if ($u === '') return '';
+        if (mb_strlen($u) > 255) return false;
+        if (!preg_match('#^https://[^\s"\'<>]+$#i', $u)) return false;
+        return $u;
     }
 
     /**
