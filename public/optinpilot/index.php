@@ -7,6 +7,13 @@
 // direkte Zuschreibungen von Situation, Finanzlage oder Misserfolg als
 // "Personal Attributes"-Verstoss.
 //
+// 12.08.2026 (2): data-variant="A" aus dem Embed entfernt. Der feste Wert hat
+// jede Anmeldung auf Variante A gezwungen — ein Splittest ueber ?v=A / ?v=B
+// war damit unmoeglich, und auch das automatische Quellen-Tracking
+// (webinar-embed.js v1.5) kam nie zum Zug. Ohne data-variant gilt:
+// ?v= in der URL gewinnt, sonst wird der Kanal aus utm_source / fbclid /
+// Referrer abgeleitet (META, NEWS, ORGANIC, DIRECT ...).
+//
 // 12.08.2026: Hook konkretisiert – die Seite benennt jetzt, WAS gezeigt wird
 // (fertige Inhalte, Anmeldeseite ohne Domain, automatische Auslieferung,
 // Weiterempfehlung) statt nur das Problem zu umkreisen. Das ist zulaessig,
@@ -186,7 +193,9 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
       <div class="formcard" id="anmeldung">
         <h3>Kostenlos anmelden</h3>
         <p class="sub">Startzeit auswählen, Name und E-Mail eintragen. Der Zugangslink kommt per E-Mail.</p>
-        <div id="gl-webinar" data-webinar="optin-pilot" data-variant="A" data-api="community.glulando.de"></div>
+        <!-- Kein data-variant: ?v=A / ?v=B steuert den Splittest,
+             sonst greift die automatische Kanal-Erkennung. -->
+        <div id="gl-webinar" data-webinar="optin-pilot" data-api="community.glulando.de"></div>
         <p class="mini">Kostenlos &middot; Kein Abo &middot; Kein Verkaufswebinar &middot; Abmeldung jederzeit möglich</p>
       </div>
     </div>
