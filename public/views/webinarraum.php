@@ -1,8 +1,13 @@
 <?php
 /**
- * glulando.de — Webinarraum View v2.9
+ * glulando.de — Webinarraum View v3.0
  * Erwartet: $webinarVar (object), $regVar (object|null), $modeVar ('live'|'replay'),
  *           $scheduleVar (array), $fakeChatsVar (array)
+ * v3.0 12.08.2026: + wsf-room-chat-gate.js. Muss NACH webinar-room.js laufen,
+ *      weil es dessen Warteraum-Chats waehrend der Wartephase unterdrueckt und
+ *      selbst korrekt getaktet ausspielt. Behebt: Wer den Raum lange vor seinem
+ *      Termin oeffnete (z. B. 17 Std), sah sofort "gleich geht's los!"-Chats.
+ *      Bis 15 Min vor Start steht dort jetzt ein Hinweis-Panel, Eingabe gesperrt.
  * v2.9 10.08.2026: + wsf-room-resume.js. Muss VOR webinar-room.js laufen, weil
  *      es data-room.regStart zurueckdatiert — daraus rechnet webinar-room.js
  *      seinen Start-Offset. Behebt: Wer aus dem Raum in die Community klickt
@@ -221,6 +226,7 @@ $roomJson = htmlspecialchars(json_encode($roomData, JSON_UNESCAPED_UNICODE | JSO
   .gl-wr-chatbar{display:flex;gap:8px;padding:12px 14px;border-top:1px solid var(--gl-line);flex-shrink:0;background:var(--gl-panel);padding-bottom:max(12px,env(safe-area-inset-bottom))}
   .gl-wr-chatbar input{flex:1;background:var(--gl-panel2);border:1px solid var(--gl-line);border-radius:10px;padding:11px 14px;color:var(--gl-text);font-size:14px;outline:none}
   .gl-wr-chatbar input:focus{border-color:var(--gl-green);box-shadow:0 0 0 3px rgba(16,185,129,.1)}
+  .gl-wr-chatbar input:disabled{opacity:.6;background:#f3f4f6}
   .gl-wr-chatbar button{background:var(--gl-green);border:0;color:#fff;width:44px;border-radius:10px;font-size:18px;cursor:pointer;flex-shrink:0}
   .gl-wr-chatbar button:disabled{opacity:.5}
   /* Animations */
@@ -332,6 +338,7 @@ $roomJson = htmlspecialchars(json_encode($roomData, JSON_UNESCAPED_UNICODE | JSO
 <script src="/assets/js/webinar-room.js?v=8"></script>
 <script src="/assets/js/wsf-room-beacon.js?v=2"></script>
 <?php if ($chatEnabled): ?>
+<script src="/assets/js/wsf-room-chat-gate.js?v=1"></script>
 <script src="/assets/js/wsf-room-chat-hint.js?v=1"></script>
 <?php endif; ?>
 </body>
