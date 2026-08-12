@@ -1,9 +1,10 @@
 <?php
 // /optinpilot/partner – Landingpage fuer eigene E-Mail-Liste (NICHT fuer Meta-Ads!)
-// Direktere Ansprache. Kein Verkaufsangebot im Vordergrund – nach dem Workshop
-// fuehrt der Weg in die Community (Austausch, Fragen, Handbuch-Auslieferung).
-// Keine Einkommensgarantien, keine Stueckzahlen, keine Beispielrechnung.
-// Kommerzieller Charakter bleibt im Footer-Hinweis erkennbar (UWG 5a Abs. 4).
+// Zielgruppe: EINSTEIGER im Affiliate-Marketing. Sprache bewusst ohne Fachjargon
+// (kein "Freebie", "Optin-Strecke", "DOI", "Lead") – stattdessen Alltagssprache.
+// Verdienst-ZIEL darf benannt werden, aber: keine Betraege, keine Zeitraeume,
+// keine Stueckzahlen, keine Garantien, keine Screenshots (UWG 5 / 5a Abs. 4).
+// Kommerzieller Charakter bleibt im Footer-Hinweis erkennbar.
 // TODO: og-image.jpg (1200x630) unter /public/optinpilot/ ablegen.
 header('Content-Type: text/html; charset=utf-8');
 ?><!DOCTYPE html>
@@ -11,12 +12,12 @@ header('Content-Type: text/html; charset=utf-8');
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Kostenloser Workshop: Leadmagnet aufsetzen und E-Mail-Liste aufbauen | OptinPilot</title>
-<meta name="description" content="Kostenloser Workshop, 60 Minuten: Woher fertige Leadmagnete und Videokurse kommen, wie ein eigenes Empfehlungsprogramm entsteht – ohne Domain und ohne WordPress. Danach Austausch in der Community.">
+<title>Kostenloser Workshop: Die Abkürzung zur eigenen E-Mail-Liste | OptinPilot</title>
+<meta name="description" content="Kostenloser Workshop, 60 Minuten: Wie du eine E-Mail-Liste aufbaust, ohne Technik, ohne eigenes Gratis-Geschenk und ohne Website – der Start für alle, die Affiliate-Produkte bewerben wollen.">
 <meta name="robots" content="noindex,follow">
 <meta name="theme-color" content="#070b12">
-<meta property="og:title" content="Ein Lead, der dir weitere Leads bringt – kostenloser Workshop">
-<meta property="og:description" content="60 Minuten am offenen Bildschirm: schlüsselfertige Leadmagnete, eigenes Empfehlungsprogramm, keine Domain und kein WordPress nötig. Danach Austausch in der Community.">
+<meta property="og:title" content="Die Abkürzung zur eigenen E-Mail-Liste – kostenloser Workshop">
+<meta property="og:description" content="60 Minuten am offenen Bildschirm: E-Mail-Liste aufbauen ohne Technik, ohne eigenes Gratis-Geschenk, ohne Website. Danach Austausch in der Community.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://glulando.de/optinpilot/partner">
 <meta property="og:image" content="https://glulando.de/optinpilot/og-image.jpg">
@@ -121,16 +122,17 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
 <section class="hero">
   <div class="wrap hgrid">
     <div>
-      <div class="badge"><span class="dot"></span> Kostenlos &middot; 60 Minuten &middot; Sofort startbar</div>
-      <h1>Ein Lead. Der dir <span class="hlw">weitere Leads</span> bringt – <span class="hl">ohne einen Cent extra</span></h1>
-      <p class="lead">Wie du an schlüsselfertige Leadmagnete mit eingebautem Empfehlungssystem kommst, zeige ich dir im Workshop Schritt für Schritt am offenen Bildschirm. Werbebudget brauchst du nur für den ersten Kontakt – die Folge-Leads entstehen über Empfehlungen.</p>
+      <div class="badge"><span class="dot"></span> Kostenlos &middot; 60 Minuten &middot; Für Einsteiger</div>
+      <h1>Die <span class="hl">Abkürzung</span> zur eigenen E-Mail-Liste – ohne Technik, ohne eigenes Gratis-Geschenk, ohne <span class="hlw">wochenlange Vorarbeit</span></h1>
+      <p class="lead">Wer Affiliate-Produkte bewerben will, braucht zuerst Menschen, die er erreichen kann. Genau das baue ich im kostenlosen Workshop vor deinen Augen auf: ein fertiges Geschenk zum Verschenken, eine Anmeldeseite und die automatische Auslieferung – alles an einem Nachmittag statt in Wochen.</p>
       <ul class="ticks">
-        <li>Woher du fertige Leadmagnete und Videokurse bekommst, ohne selbst welche zu produzieren</li>
-        <li>Wie du dir ein eigenes Empfehlungsprogramm aufbaust, über das deine Leads weiterempfehlen</li>
-        <li>Warum du dafür weder eine eigene Domain noch WordPress brauchst</li>
-        <li>Es geht um die Strategie dahinter – nicht um ein Tool, das du vorher kaufen müsstest</li>
-        <li>Jeder Schritt wird am Bildschirm gezeigt, nichts bleibt Theorie</li>
-        <li>Danach Austausch in der Community – inklusive Insider-Handbuch für deinen Newsletter</li>
+        <li>Woher du fertige Geschenke und Videokurse bekommst, die du verschenken darfst – ohne selbst etwas zu schreiben</li>
+        <li>Wie deine Anmeldeseite entsteht, ohne dass du eine Website, eine Domain oder WordPress brauchst</li>
+        <li>Wie die E-Mails danach von allein rausgehen, ohne dass du dich um Technik kümmerst</li>
+        <li>Wie Leute, die sich eintragen, dir weitere Anmeldungen bringen können</li>
+        <li>Warum die Liste vor dem ersten Affiliate-Produkt kommt – und nicht danach</li>
+        <li>Jeder Schritt wird am Bildschirm gezeigt. Kein Vortrag, kein Theorieteil</li>
+        <li>Danach Austausch in der Community – inklusive Insider-Handbuch für deine E-Mails</li>
       </ul>
     </div>
 
@@ -150,7 +152,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
         <div id="gl-webinar" data-webinar="optin-pilot" data-variant="A" data-api="community.glulando.de"></div>
         <div class="gift">
           <span class="gi">🎁</span>
-          <p><strong>Für alle Teilnehmer:</strong> mein Insider-Handbuch für den Newsletter – die Psychologie hinter Betreffzeilen, Öffnungsraten und Klicks. Liegt im Anschluss in der Community für dich bereit.</p>
+          <p><strong>Für alle Teilnehmer:</strong> mein Insider-Handbuch für E-Mails – warum manche Betreffzeilen geöffnet werden und andere nicht. Liegt im Anschluss in der Community für dich bereit.</p>
         </div>
         <p class="mini">Kostenlos &middot; Keine Zahlungsdaten &middot; Abmeldung jederzeit</p>
       </div>
@@ -160,28 +162,28 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
 
 <section>
   <div class="wrap" style="max-width:760px">
-    <h2>Warum die meisten Listen nicht wachsen</h2>
+    <h2>Warum die meisten Einsteiger nie eine Liste bekommen</h2>
     <p class="lead">Nicht am Willen liegt es. Es sind fast immer die gleichen drei Bremsen:</p>
     <ul class="pain">
-      <li><strong>Kein fertiges Freebie.</strong> Die Idee steht seit Wochen – geschrieben, designt und veröffentlicht ist sie nie.</li>
-      <li><strong>Technik-Puzzle.</strong> Landingpage, Formular, Autoresponder, Auslieferung: vier Tools, drei Schnittstellen, ein Nachmittag weg.</li>
-      <li><strong>Jeder Lead kostet.</strong> Ohne Empfehlungsmechanik zahlst du für jeden einzelnen Kontakt in deiner Liste – dauerhaft.</li>
+      <li><strong>Es fehlt das Geschenk.</strong> Niemand trägt seine E-Mail-Adresse ein, ohne etwas dafür zu bekommen. Also müsste erst ein PDF oder ein Kurs entstehen – und genau daran scheitert es seit Wochen.</li>
+      <li><strong>Die Technik schreckt ab.</strong> Website, Anmeldeformular, automatische E-Mails: drei, vier Werkzeuge, die irgendwie zusammenpassen sollen. Ein Nachmittag geht drauf, danach läuft es trotzdem nicht.</li>
+      <li><strong>Jeder Kontakt kostet Geld.</strong> Wer nur über Werbeanzeigen wächst, bezahlt für jede einzelne Anmeldung – dauerhaft und aus eigener Tasche.</li>
     </ul>
-    <p style="margin-top:22px">Genau an diesen drei Punkten setzt der Workshop an. Kein Motivationsvortrag, sondern der komplette Aufbau am offenen Bildschirm.</p>
+    <p style="margin-top:22px">Genau an diesen drei Punkten setzt der Workshop an. Ich erkläre nicht, wie es theoretisch ginge – ich baue es am offenen Bildschirm auf, Schritt für Schritt.</p>
   </div>
 </section>
 
 <section class="trust">
   <div class="wrap">
-    <h2>Vorher / Nachher</h2>
+    <h2>Der lange Weg – und die Abkürzung</h2>
     <table class="cmp">
-      <thead><tr><th>Klassischer Weg</th><th>Der Weg aus dem Workshop</th></tr></thead>
+      <thead><tr><th>So machen es die meisten</th><th>Der Weg aus dem Workshop</th></tr></thead>
       <tbody>
-        <tr><td>Freebie-Idee, Text schreiben, designen</td><td>Fertiges Nischen-Freebie auswählen und aktivieren</td></tr>
-        <tr><td>Domain kaufen, WordPress aufsetzen, Theme suchen</td><td>Weder Domain noch WordPress nötig</td></tr>
-        <tr><td>Formular, Autoresponder, Auslieferung verbinden</td><td>Ist bereits verbunden – DOI inklusive</td></tr>
-        <tr><td>Empfehlungen: gar nicht vorgesehen</td><td>Empfehlungslink pro Lead, automatisch zugeordnet</td></tr>
-        <tr><td>Fragen danach: niemand da</td><td>Austausch in der Community, wenn du hängst</td></tr>
+        <tr><td>Wochenlang ein eigenes PDF schreiben und gestalten</td><td>Ein fertiges Geschenk aussuchen und freischalten</td></tr>
+        <tr><td>Domain kaufen, WordPress einrichten, Design suchen</td><td>Weder Website noch Domain nötig</td></tr>
+        <tr><td>Formular, Versandtool und Auslieferung verbinden</td><td>Ist schon miteinander verbunden – rechtssichere Anmeldung inklusive</td></tr>
+        <tr><td>Jede Anmeldung muss über Werbung eingekauft werden</td><td>Wer sich einträgt, kann weitere Anmeldungen mitbringen</td></tr>
+        <tr><td>Bei Problemen: allein weiterprobieren</td><td>Austausch in der Community, wenn du hängst</td></tr>
       </tbody>
     </table>
   </div>
@@ -193,23 +195,23 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
     <div class="cards four" style="margin-top:24px">
       <div class="card">
         <div class="n">SCHRITT 01</div>
-        <h3>Freebie aktivieren</h3>
-        <p>Woher fertige Leadmagnete und Videokurse kommen – oder wie du eigenen Content einbindest. Beide Wege werden gezeigt.</p>
+        <h3>Geschenk aussuchen</h3>
+        <p>Woher fertige E-Books, Checklisten und Videokurse kommen, die du verschenken darfst – oder wie du eigenes Material einbindest, falls du schon etwas hast.</p>
       </div>
       <div class="card">
         <div class="n">SCHRITT 02</div>
-        <h3>Optin-Strecke bauen</h3>
-        <p>Seite, Formular, Double-Opt-in und Auslieferung – mobil optimiert, ohne eigene Domain und ohne WordPress.</p>
+        <h3>Anmeldeseite bauen</h3>
+        <p>Die Seite, auf der sich Leute eintragen. Ohne Website, ohne Domain, ohne WordPress – und auf dem Handy genauso gut lesbar wie am Rechner.</p>
       </div>
       <div class="card">
         <div class="n">SCHRITT 03</div>
-        <h3>Belohnungsstufen setzen</h3>
-        <p>Gestaffelte Belohnungen für Empfehlungen. Warum die erste Stufe niedrig sein muss – und was als Belohnung wirklich zieht.</p>
+        <h3>Weiterempfehlung einschalten</h3>
+        <p>Wer sich eingetragen hat, bekommt einen eigenen Link. Empfiehlt er weiter, schaltet sich für ihn etwas Zusätzliches frei. Ich zeige, was als Belohnung wirklich zieht.</p>
       </div>
       <div class="card">
         <div class="n">SCHRITT 04</div>
         <h3>Liste nutzen</h3>
-        <p>Kontakte segmentieren, erneut anschreiben, an dein E-Mail-Tool übergeben (Mailjet, Brevo, Quentn, GetResponse).</p>
+        <p>Wie du deine Kontakte anschreibst und Affiliate-Angebote sinnvoll platzierst – oder alles an dein E-Mail-Programm übergibst, falls du schon eines nutzt.</p>
       </div>
     </div>
   </div>
@@ -217,10 +219,10 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
 
 <section style="padding-top:0">
   <div class="wrap" style="max-width:760px">
-    <h2>Die Mechanik hinter dem Empfehlungssystem</h2>
-    <p>Jeder eingetragene Lead bekommt sofort einen persönlichen Link. Teilt er ihn und trägt sich jemand darüber ein, wird die Empfehlung automatisch zugeordnet und schaltet für ihn eine Belohnung frei.</p>
-    <p>Der Unterschied zum klassischen Aufbau: Ein Teil der neuen Kontakte entsteht dann nicht über zusätzliches Werbebudget, sondern über Leute, die bereits in deiner Liste sind. Im Workshop richte ich das live ein und zeige, welche Belohnungen in der Praxis überhaupt Wirkung zeigen.</p>
-    <p class="note" style="margin-top:18px">Wie hoch dieser Anteil ausfällt, hängt von Nische, Angebot, Belohnung und Traffic ab. Eine bestimmte Empfehlungsquote lässt sich nicht zusichern – bei manchen läuft es gut, bei anderen passiert wenig.</p>
+    <h2>Wie aus einer Anmeldung weitere werden</h2>
+    <p>Trägt sich jemand für dein Geschenk ein, bekommt er sofort einen persönlichen Link. Schickt er den an Freunde und Bekannte weiter und trägt sich darüber jemand ein, wird das automatisch ihm zugerechnet – und schaltet für ihn eine zusätzliche Belohnung frei.</p>
+    <p>Der Unterschied zum üblichen Vorgehen: Ein Teil der neuen Kontakte entsteht dann nicht über Werbebudget, sondern über Leute, die schon auf deiner Liste stehen. Im Workshop richte ich das live ein.</p>
+    <p class="note" style="margin-top:18px">Wie viele weiterempfehlen, hängt vom Thema, vom Geschenk und von deinen Besuchern ab. Eine bestimmte Quote lässt sich nicht zusichern – bei manchen läuft es gut, bei anderen passiert wenig.</p>
   </div>
 </section>
 
@@ -229,20 +231,20 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
     <div class="cards">
       <div>
         <h2>Nach dem Workshop geht es weiter</h2>
-        <p class="note">Mit deiner Anmeldung bekommst du Zugang zur Community. Dort liegt das Handbuch für dich bereit, dort kannst du Fragen stellen und siehst, wie andere ihren Leadmagnet aufsetzen. Kein Countdown, kein Druck, kein Verkaufsgespräch, kein Anruf.</p>
+        <p class="note">Mit deiner Anmeldung bekommst du Zugang zur Community. Dort liegt das Handbuch für dich bereit, dort kannst du Fragen stellen und siehst, wie andere gerade ihre erste Liste aufbauen. Kein Countdown, kein Druck, kein Verkaufsgespräch, kein Anruf.</p>
         <p style="margin-top:18px">Der Workshop endet also nicht mit dem Abspann. Wer nach 60 Minuten an einer Stelle hängt, fragt einfach – statt allein weiterzuprobieren.</p>
-        <p style="margin-top:18px">Was ich nicht mache: Einkommensversprechen, Kontostand-Screenshots oder „passives Einkommen über Nacht“. Die Technik und die Empfehlungsmechanik zeige ich dir – den Traffic und die Umsetzung bringst du.</p>
+        <p style="margin-top:18px">Was ich nicht mache: Einkommensversprechen, Kontostand-Screenshots oder „passives Einkommen über Nacht“. Ich zeige dir den Aufbau und die Weiterempfehlung. Ob und was du damit verdienst, hängt von dir, deinem Thema und deinen Besuchern ab.</p>
       </div>
       <div class="cards" style="grid-template-columns:1fr">
         <div class="card">
           <div class="ico">✅</div>
           <h3>Passt zu dir, wenn …</h3>
-          <p>… du Coach, Berater, Trainer oder Online-Unternehmer bist, eine Liste aufbauen oder reaktivieren willst und keine Lust auf wochenlange Content-Produktion hast.</p>
+          <p>… du mit Affiliate-Marketing anfangen willst oder es schon versucht hast, ohne dass etwas passiert ist – und keine Lust hast, erst wochenlang eigenen Content zu produzieren.</p>
         </div>
         <div class="card">
           <div class="ico">🚫</div>
           <h3>Passt nicht, wenn …</h3>
-          <p>… du eine Ads-Verwaltung suchst, eine Umsatzgarantie erwartest oder niemanden auf deine Seite bringen kannst. Ohne Traffic bringt das beste Freebie nichts.</p>
+          <p>… du eine Umsatzgarantie erwartest, eine Anzeigen-Betreuung suchst oder gar niemanden auf deine Seite bringen kannst. Ohne Besucher bringt das beste Geschenk nichts.</p>
         </div>
       </div>
     </div>
@@ -264,14 +266,15 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
 <section style="padding-top:0">
   <div class="wrap" style="max-width:760px">
     <h2>Häufige Fragen</h2>
+    <details><summary>Ich bin blutiger Anfänger. Ist das trotzdem etwas für mich?</summary><p>Ja, der Workshop ist genau dafür gemacht. Es wird nichts vorausgesetzt außer einem Rechner oder Handy und einer E-Mail-Adresse. Alles wird von Anfang an gezeigt.</p></details>
+    <details><summary>Warum brauche ich überhaupt eine E-Mail-Liste?</summary><p>Weil du sonst niemanden hast, dem du ein Angebot zeigen kannst. Ein Affiliate-Link nützt nichts, wenn ihn keiner sieht. Die Liste ist die Grundlage – erst danach lohnt sich alles Weitere.</p></details>
     <details><summary>Kostet der Workshop etwas?</summary><p>Nein. Keine Kosten, keine Zahlungsdaten, kein Abo.</p></details>
     <details><summary>Live oder aufgezeichnet?</summary><p>Aufgezeichnet, aber mit festen Startzeiten. Du wählst den Zeitpunkt, der in deinen Tag passt.</p></details>
+    <details><summary>Brauche ich eine eigene Website, eine Domain oder WordPress?</summary><p>Nein. Deine Anmeldeseite bekommt automatisch eine eigene Internetadresse, die du überall weitergeben kannst. Ein Hosting-Paket oder eine WordPress-Installation sind nicht nötig.</p></details>
+    <details><summary>Muss ich das Geschenk selbst schreiben?</summary><p>Nein. Im Workshop zeige ich, woher fertige E-Books, Checklisten und Videokurse kommen, die du verschenken darfst. Wer schon eigenes Material hat, bindet stattdessen das ein.</p></details>
     <details><summary>Was passiert nach dem Workshop?</summary><p>Du bist in der Community und kannst dich dort austauschen: Fragen stellen, mitlesen, sehen wie andere vorgehen. Das Insider-Handbuch liegt dort für dich bereit.</p></details>
-    <details><summary>Was steht im Insider-Handbuch?</summary><p>Wie Betreffzeilen gelesen werden, was Öffnungs- und Klickraten in der Praxis beeinflusst und welche psychologischen Mechanismen dahinterstehen. Kein Theoriewerk – Formulierungen und Beispiele zum direkten Übernehmen.</p></details>
-    <details><summary>Brauche ich eine eigene Domain oder WordPress?</summary><p>Nein. Jedes Freebie bekommt eine eigene öffentliche URL. Eine eigene Domain, ein Hosting-Paket oder eine WordPress-Installation sind nicht nötig.</p></details>
-    <details><summary>Brauche ich ein eigenes Produkt oder eigenen Content?</summary><p>Nein. Im Workshop zeige ich, woher fertige Leadmagnete und Videokurse kommen. Wer eigenen Content hat, kann ihn stattdessen einbinden.</p></details>
-    <details><summary>Kann ich mein bestehendes E-Mail-Tool weiter nutzen?</summary><p>Ja. Leads lassen sich zusätzlich an Mailjet, Brevo, Quentn oder GetResponse übergeben.</p></details>
-    <details><summary>Ist das DSGVO-konform?</summary><p>Double-Opt-in, Einwilligungs-Protokollierung und AV-Vertrag sind Teil der Plattform. Für Impressum, Datenschutzerklärung und deine Kommunikation bleibst du verantwortlich – das ist keine Rechtsberatung.</p></details>
+    <details><summary>Kann ich mein bestehendes E-Mail-Programm weiter nutzen?</summary><p>Ja. Die Kontakte lassen sich zusätzlich an Mailjet, Brevo, Quentn oder GetResponse übergeben.</p></details>
+    <details><summary>Ist das rechtlich sauber?</summary><p>Die doppelte Anmeldebestätigung, die Protokollierung der Einwilligung und der nötige Vertrag zur Datenverarbeitung sind eingebaut. Für Impressum, Datenschutzerklärung und deine eigenen E-Mails bleibst du verantwortlich – das ist keine Rechtsberatung.</p></details>
     <div style="margin-top:26px">
       <a class="btn" href="#anmeldung">Jetzt kostenlos Platz sichern</a>
       <p class="mini">Kostenlos &middot; Keine Zahlungsdaten erforderlich</p>
