@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Bubble Enhanced Cron Jobs v2.0
+ * glulando.de — Bubble Enhanced Cron Jobs v2.1
+ * v2.1 (12.08.2026): FIX runWeeklyReports() — Admin-Lookup nutzte
+ *      `SELECT user_id FROM webapps`, diese Spalte existiert nicht.
+ *      Der Push nach erfolgreichem Report waere nie rausgegangen bzw. haette
+ *      geworfen. Aufloesung jetzt ueber WeeklyReportService::resolveAdminUserId()
+ *      (tenants.owner_user_id). Siehe WeeklyReportService v2.0.
  * v2.0: + Semantic Cache Cleanup, Scheduled Messages, Analytics Cleanup, Guard Log Cleanup, Token Budget Reset
  * v1.0: Habit Reminders, Vision Cleanup, Test-Mode Cleanup, Weekly Reports
  *
@@ -233,18 +238,22 @@ function runWeeklyReports(): void
     try {
         $reportService = new \Glulando\Services\WeeklyReportService();
         $push = new \Glulando\Services\PushService();
-        $db = Database::getInstance();
         $generated = 0;
 
         $webapps = \Glulando\Services\WeeklyReportService::getWebAppsForReport();
         foreach ($webapps as $wa) {
             try {
-                $reportId = $reportService->generate($wa->id);
+                $reportId = $reportService->generate((int)$wa->id);
                 if ($reportId) {
                     $generated++;
-                    $admin = $db->queryOne("SELECT user_id FROM webapps WHERE id = ?", [$wa->id]);
-                    if ($admin) {
-                        $push->send($admin->user_id, $wa->id, 'Dein Wochen-Report ist da!', 'Wochen-Report', '/admin/reports');
+                    // v2.1: webapps.user_id existiert nicht — Admin ueber Tenant-Owner.
+                    $adminId = $reportService->resolveAdminUserId((int)$wa->id);
+                    if ($adminId) {
+                        try {
+                            $push->send($adminId, (int)$wa->id, 'Dein Wochen-Report ist da!', 'Wochen-Report', '/admin/reports');
+                        } catch (\Throwable $e) {
+                            error_log("[WeeklyReports] push webapp#{$wa->id}: " . $e->getMessage());
+                        }
                     }
                 }
             } catch (\Throwable $e) {
