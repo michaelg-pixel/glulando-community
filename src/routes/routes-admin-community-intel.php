@@ -1,12 +1,22 @@
 <?php
 /**
- * Community Intelligence Routes v1.0
- * Admin-Routes fuer alle 8 KI-Community-Features
+ * Community Intelligence Routes v1.1
+ * v1.1 (12.08.2026): + Community-Insights (Bedarfsanalyse: welche Themen,
+ *      welche Kurse, was koennte man verkaufen). Eigener Controller/Service,
+ *      unabhaengig von den 8 alten KI-Features darunter.
+ * v1.0: Admin-Routes fuer die 8 KI-Community-Features
  */
 
 use Glulando\Controllers\CommunityIntelligenceController;
+use Glulando\Controllers\CommunityInsightsController;
 
 return function ($r) {
+    // ─── Community-Insights (Bedarfsanalyse) — static VOR wildcard! ───
+    $r->post('/community-insights/generate', [CommunityInsightsController::class, 'generate']);
+    $r->get('/community-insights', [CommunityInsightsController::class, 'index']);
+    $r->post('/community-insights/{id}/read', [CommunityInsightsController::class, 'markRead']);
+    $r->get('/community-insights/{id}', [CommunityInsightsController::class, 'show']);
+
     // KI-Notifications (Admin wird IMMER informiert)
     $r->get('/community-intel/notifications', [CommunityIntelligenceController::class, 'adminNotifications']);
     $r->post('/community-intel/notifications/{id}/approve', [CommunityIntelligenceController::class, 'adminApprove']);
