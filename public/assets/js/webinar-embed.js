@@ -1,6 +1,18 @@
 /**
- * glulando.de — Webinar-Embed v1.3
+ * glulando.de — Webinar-Embed v1.4
  * Einbettbares Anmeldeformular fuer eigene Landeseiten.
+ *
+ * v1.4 (12.08.2026): SPLITTEST ohne zweite Landeseite. Bisher kam die
+ *   Variante ausschliesslich aus data-variant im HTML — ein echter A/B-Test
+ *   haette also zwei Seitenkopien erzwungen (doppelte Pflege, Duplicate
+ *   Content, und jede Aenderung muss doppelt gemacht werden). Jetzt liest
+ *   das Embed die Variante zusaetzlich aus der URL (?v=A / ?variant=B).
+ *   Damit reicht EINE Seite: in Meta bekommt jede Anzeigengruppe denselben
+ *   Link mit anderem ?v=-Wert. Die Variante wird in sessionStorage gemerkt,
+ *   damit sie einen Reload oder internen Klick ueberlebt — sonst kippen
+ *   Anmeldungen in die "(ohne)"-Zeile der Auswertung und der Test ist wertlos.
+ *   Werte werden hart normalisiert (A–Z, 0–9, max. 8 Zeichen), damit ueber
+ *   den Query-String nichts Fremdes in die Statistik geschrieben wird.
  *
  * v1.3 (11.08.2026): FIX veraltete Termine ("naechster Start um 10:00 Uhr",
  *   obwohl JIT auf 5 Minuten steht). Die Config-Antwort mit der Slot-Liste
@@ -31,9 +43,14 @@
  *
  * data-Attribute:
  *   data-webinar  (Pflicht) Webinar-Slug
- *   data-variant  (optional) Splittest-Variante, z.B. "A" / "B"
+ *   data-variant  (optional) Splittest-Variante, z.B. "A" / "B" — Fallback,
+ *                 wenn in der URL kein ?v= steht
  *   data-mode     (optional) "both" | "email" | "whatsapp" (default: vom Server)
  *   data-api      (optional) API-Basis-Host (default: community.glulando.de)
+ *
+ * Splittest-Nutzung:
+ *   https://deine-seite.de/workshop?v=A   → Variante A
+ *   https://deine-seite.de/workshop?v=B   → Variante B
  *
  * Glulando-Look: hell, Gruen-CTA (#10b981), dezent. Prefix gl-we- (kollisionsfrei).
  */
@@ -48,7 +65,7 @@
   var PRIVACY_URL = 'https://glulando.de/legal/datenschutz';
 
   var slug    = mount.getAttribute('data-webinar') || '';
-  var variant = mount.getAttribute('data-variant') || '';
+  var variant = resolveVariant(mount.getAttribute('data-variant') || '');
   var modeOverride = mount.getAttribute('data-mode') || '';
   var apiHost = mount.getAttribute('data-api') || 'community.glulando.de';
   var API = 'https://' + apiHost + '/api/v1/webinar-embed/' + encodeURIComponent(slug);
@@ -67,6 +84,32 @@
       render(res.data);
     })
     .catch(function () { fail('Verbindung fehlgeschlagen.'); });
+
+  /**
+   * v1.4: Variante bestimmen. Reihenfolge bewusst so:
+   *   1. URL (?v= / ?variant=) — die Ads-Quelle gewinnt immer, sonst koennte
+   *      ein alter sessionStorage-Wert einen frischen Klick verfaelschen.
+   *   2. sessionStorage — haelt die Variante ueber Reload/interne Klicks.
+   *   3. data-variant — statischer Fallback aus dem HTML.
+   */
+  function resolveVariant(fallback) {
+    var key = 'gl-we-v-' + slug;
+    var v = '';
+    try {
+      var q = new URLSearchParams(window.location.search);
+      v = cleanVariant(q.get('v') || q.get('variant') || '');
+    } catch (e) {}
+    if (!v) { try { v = cleanVariant(sessionStorage.getItem(key) || ''); } catch (e) {} }
+    if (!v) { v = cleanVariant(fallback); }
+    if (v) { try { sessionStorage.setItem(key, v); } catch (e) {} }
+    return v;
+  }
+
+  // Nur A–Z / 0–9 / - / _, max. 8 Zeichen. Der Query-String ist Nutzereingabe
+  // und darf die Splittest-Statistik nicht mit Freitext zumuellen.
+  function cleanVariant(s) {
+    return String(s == null ? '' : s).toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 8);
+  }
 
   function fail(msg) {
     mount.innerHTML = '<div class="gl-we-box"><p class="gl-we-err">' + esc(msg) + '</p></div>';
