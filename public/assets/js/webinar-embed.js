@@ -1,6 +1,20 @@
 /**
- * glulando.de — Webinar-Embed v1.4
+ * glulando.de — Webinar-Embed v1.5
  * Einbettbares Anmeldeformular fuer eigene Landeseiten.
+ *
+ * v1.5 (12.08.2026): QUELLEN-TRACKING als Fallback. Bei kleinen Fallzahlen
+ *   ist ein echter A/B-Test statistisch wertlos (unter ~100 Anmeldungen je
+ *   Variante sagt der Unterschied nichts aus). Nuetzlicher ist dann die
+ *   Frage: welcher KANAL liefert Anmelder, die auch erscheinen? Steht keine
+ *   Variante fest (kein ?v=, kein data-variant), leitet das Embed sie jetzt
+ *   automatisch aus utm_source / Klick-IDs / Referrer ab — META, GOOGLE,
+ *   NEWS, ORGANIC usw. Die Splittest-Tabelle im SuperAdmin zeigt damit
+ *   Show-up-Rate je Kanal, ohne dass irgendwo etwas eingetragen werden muss.
+ *   Bewusst nur ein FALLBACK: sobald ?v= oder data-variant gesetzt ist,
+ *   gewinnt der echte Splittest — sonst wuerden sich beide Messungen
+ *   vermischen und keine der beiden waere auswertbar.
+ *   Datenschutz: nur ein grober Kanal-Code, keine Ad-IDs, keine Cookies,
+ *   nichts wird an Dritte gesendet.
  *
  * v1.4 (12.08.2026): SPLITTEST ohne zweite Landeseite. Bisher kam die
  *   Variante ausschliesslich aus data-variant im HTML — ein echter A/B-Test
@@ -38,19 +52,26 @@
  *   Fusszeilen-Hinweis nennt Passwortfreiheit + Abmeldemoeglichkeit.
  *
  * Einbinden:
- *   <div id="gl-webinar" data-webinar="slug" data-variant="A" data-mode="both"></div>
+ *   <div id="gl-webinar" data-webinar="slug" data-mode="both"></div>
  *   <script src="https://community.glulando.de/assets/js/webinar-embed.js" defer></script>
  *
  * data-Attribute:
  *   data-webinar  (Pflicht) Webinar-Slug
- *   data-variant  (optional) Splittest-Variante, z.B. "A" / "B" — Fallback,
- *                 wenn in der URL kein ?v= steht
+ *   data-variant  (optional) feste Splittest-Variante. WEGLASSEN, wenn das
+ *                 automatische Quellen-Tracking greifen soll
+ *   data-autosrc  (optional) "0" schaltet das Quellen-Tracking ab
  *   data-mode     (optional) "both" | "email" | "whatsapp" (default: vom Server)
  *   data-api      (optional) API-Basis-Host (default: community.glulando.de)
  *
- * Splittest-Nutzung:
+ * Splittest (Weg 1):
  *   https://deine-seite.de/workshop?v=A   → Variante A
  *   https://deine-seite.de/workshop?v=B   → Variante B
+ *
+ * Quellen-Tracking (Weg 3, automatisch ohne ?v=):
+ *   ?utm_source=facebook / fbclid=…       → META
+ *   ?utm_source=newsletter                → NEWS
+ *   Referrer google.*                     → ORGANIC
+ *   kein Referrer                         → DIRECT
  *
  * Glulando-Look: hell, Gruen-CTA (#10b981), dezent. Prefix gl-we- (kollisionsfrei).
  */
@@ -65,6 +86,7 @@
   var PRIVACY_URL = 'https://glulando.de/legal/datenschutz';
 
   var slug    = mount.getAttribute('data-webinar') || '';
+  var autoSrc = mount.getAttribute('data-autosrc') !== '0';
   var variant = resolveVariant(mount.getAttribute('data-variant') || '');
   var modeOverride = mount.getAttribute('data-mode') || '';
   var apiHost = mount.getAttribute('data-api') || 'community.glulando.de';
@@ -86,11 +108,12 @@
     .catch(function () { fail('Verbindung fehlgeschlagen.'); });
 
   /**
-   * v1.4: Variante bestimmen. Reihenfolge bewusst so:
+   * Variante bestimmen. Reihenfolge bewusst so:
    *   1. URL (?v= / ?variant=) — die Ads-Quelle gewinnt immer, sonst koennte
    *      ein alter sessionStorage-Wert einen frischen Klick verfaelschen.
    *   2. sessionStorage — haelt die Variante ueber Reload/interne Klicks.
    *   3. data-variant — statischer Fallback aus dem HTML.
+   *   4. v1.5: automatische Kanal-Erkennung — nur wenn nichts davon greift.
    */
   function resolveVariant(fallback) {
     var key = 'gl-we-v-' + slug;
@@ -101,12 +124,55 @@
     } catch (e) {}
     if (!v) { try { v = cleanVariant(sessionStorage.getItem(key) || ''); } catch (e) {} }
     if (!v) { v = cleanVariant(fallback); }
+    if (!v && autoSrc) { v = detectSource(); }
     if (v) { try { sessionStorage.setItem(key, v); } catch (e) {} }
     return v;
   }
 
+  /**
+   * v1.5: Kanal aus utm_source / Klick-ID / Referrer ableiten.
+   * Bewusst grob — es geht um "welcher Kanal liefert Teilnehmer", nicht um
+   * Personenverfolgung. Unbekannte utm_source-Werte werden uebernommen
+   * (normalisiert), damit eigene Kampagnen-Namen nutzbar bleiben.
+   */
+  function detectSource() {
+    var q;
+    try { q = new URLSearchParams(window.location.search); } catch (e) { return 'DIRECT'; }
+
+    var src = String(q.get('utm_source') || '').toLowerCase();
+    if (src) {
+      if (/face|fb|insta|ig\b|meta/.test(src)) return 'META';
+      if (/google|adwords|gads/.test(src))     return 'GOOGLE';
+      if (/news|mail|mailjet|email|list/.test(src)) return 'NEWS';
+      if (/tiktok/.test(src))    return 'TIKTOK';
+      if (/youtube|^yt$/.test(src)) return 'YT';
+      if (/whats|wa\b/.test(src)) return 'WA';
+      return cleanVariant(src) || 'OTHER';
+    }
+
+    // Klick-IDs der Plattformen — gesetzt, auch wenn UTMs vergessen wurden.
+    if (q.get('fbclid')) return 'META';
+    if (q.get('gclid'))  return 'GOOGLE';
+    if (q.get('ttclid')) return 'TIKTOK';
+
+    var ref = '';
+    try { ref = String(document.referrer || '').toLowerCase(); } catch (e) {}
+    if (!ref) return 'DIRECT';
+    // Interner Klick auf der eigenen Seite: kein neuer Kanal. Ohne diese
+    // Pruefung wuerde jede Unterseiten-Navigation als "REF" gezaehlt.
+    try { if (ref.indexOf(window.location.hostname) !== -1) return 'DIRECT'; } catch (e) {}
+    if (/facebook|instagram|fb\.com/.test(ref)) return 'META';
+    if (/google\./.test(ref))    return 'ORGANIC';
+    if (/bing|duckduck|ecosia/.test(ref)) return 'ORGANIC';
+    if (/youtube/.test(ref))     return 'YT';
+    if (/tiktok/.test(ref))      return 'TIKTOK';
+    if (/whatsapp/.test(ref))    return 'WA';
+    return 'REF';
+  }
+
   // Nur A–Z / 0–9 / - / _, max. 8 Zeichen. Der Query-String ist Nutzereingabe
   // und darf die Splittest-Statistik nicht mit Freitext zumuellen.
+  // (DB: webinar_registrations.variant = varchar(20) — 8 passt sicher.)
   function cleanVariant(s) {
     return String(s == null ? '' : s).toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 8);
   }
