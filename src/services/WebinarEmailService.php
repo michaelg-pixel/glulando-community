@@ -1,6 +1,24 @@
 <?php
 /**
- * glulando.de — Webinar Email Service v1.6
+ * glulando.de — Webinar Email Service v1.7
+ * v1.7 — 2026-08-12: DOPPELVERSAND-FIX. Webinare mit aktivem Workshop-Funnel
+ *         (wsf_sequences.is_active = 1) bekamen ihre Erinnerungs-, Replay- und
+ *         No-Show-Mails ZWEIMAL: einmal aus diesem Legacy-Service, einmal aus
+ *         dem WSF-Runner (rem_60m_mail / mail_replay / mail_noshow). Sichtbar
+ *         in webinar_email_log: 13x reminder_1h fuer Webinar 8, das seit
+ *         Anfang August ueber die Sequenz laeuft. Fuer den Teilnehmer heisst
+ *         das zwei fast identische Mails in derselben Minute — das
+ *         beschaedigt Vertrauen und Zustellbarkeit gleichermassen.
+ *         Loesung: Die Cron-Abfragen schliessen Registrierungen aus, deren
+ *         Webinar eine aktive Sequenz hat. Zustaendig ist dann ausschliesslich
+ *         der WSF-Runner, der die Mails ohnehin praeziser taktet (pro
+ *         Teilnehmer statt im 60-Minuten-Fenster) und Sehquoten kennt.
+ *         Webinare OHNE Sequenz laufen voellig unveraendert weiter — deshalb
+ *         die Pruefung in der Abfrage und nicht als globaler Schalter.
+ *         Betrifft: sendReminderBatch(), selectEndedSlots() (= Replay +
+ *         No-Show). Die ID-basierten Legacy-Methoden (sendReplayEmails,
+ *         sendNoShowFollowUp) bleiben unberuehrt: sie werden manuell vom
+ *         Admin ausgeloest, wo ein bewusster Nachversand gewollt sein kann.
  * v1.6 — 2026-08-07: ZWEITE Mail nach der Anmeldung — der Community-Zugang.
  *         onConfirm() stoesst zusaetzlich WebinarCommunityMailService an.
  *         Vorher bekam der Teilnehmer NUR den Raum-Link; den Weg in die
@@ -47,6 +65,19 @@ use Glulando\Core\Database;
 
 class WebinarEmailService
 {
+    /**
+     * v1.7: Ausschluss-Bedingung fuer Webinare mit aktivem Workshop-Funnel.
+     * Als Konstante, damit Reminder- und Nachher-Abfrage nicht auseinander
+     * laufen koennen — genau so ein Auseinanderlaufen hat den Doppelversand
+     * erst entstehen lassen. Erwartet den Registrierungs-Alias `wr`.
+     */
+    private const NO_ACTIVE_FUNNEL = "
+               AND NOT EXISTS (
+                   SELECT 1 FROM wsf_sequences wsq
+                   WHERE wsq.webinar_id = wr.webinar_id
+                     AND wsq.is_active = 1
+               )";
+
     private Database $db;
     private MailService $mail;
     private AutoresponderService $ar;
@@ -134,6 +165,7 @@ class WebinarEmailService
 
     // ═══════════════════════════════════════════════════════════
     //  3. ERINNERUNG — 24h + 1h vorher (Cronjob)
+    //     v1.7: nur fuer Webinare OHNE aktiven Workshop-Funnel.
     // ═══════════════════════════════════════════════════════════
 
     public function sendReminders(): int
@@ -161,7 +193,7 @@ class WebinarEmailService
                    WHERE webinar_id = wr.webinar_id 
                      AND email = wr.email 
                      AND event = ?
-               )",
+               )" . self::NO_ACTIVE_FUNNEL,
             [max(0, $minutesBefore - 30), $minutesBefore + 30, $eventType]
         );
 
@@ -190,6 +222,7 @@ class WebinarEmailService
     //     jetzt-{delayMin}, damit alte Registrierungen nicht rueckwirkend
     //     gemailt werden. Dedup via webinar_email_log (event-Namen bleiben
     //     'replay_sent' / 'noshow_followup' — kompatibel zum alten Weg).
+    //     v1.7: nur fuer Webinare OHNE aktiven Workshop-Funnel.
     // ═══════════════════════════════════════════════════════════
 
     /** Replay-Link an ALLE bestaetigten Teilnehmer, deren Slot vorbei ist. */
@@ -239,6 +272,7 @@ class WebinarEmailService
      * Slot-Ende = selected_date + selected_time + duration_minutes.
      * Fenster: Slot-Ende zwischen (jetzt - 48h) und (jetzt - graceMinutes).
      *
+     * v1.7: + Ausschluss von Webinaren mit aktiver WSF-Sequenz.
      * v1.5: + wr.optin_token (fuer den Magic-Link).
      */
     private function selectEndedSlots(string $eventType, int $graceMinutes, bool $onlyNoShow): array
@@ -264,13 +298,14 @@ class WebinarEmailService
                    WHERE webinar_id = wr.webinar_id
                      AND email = wr.email
                      AND event = ?
-               )",
+               )" . self::NO_ACTIVE_FUNNEL,
             [$graceMinutes, $eventType]
         );
     }
 
     // ═══════════════════════════════════════════════════════════
     //  5. REPLAY (Legacy, ID-basiert) — Link nach Webinar-Ende
+    //     Manuell vom Admin ausgeloest — bewusst OHNE Funnel-Sperre.
     // ═══════════════════════════════════════════════════════════
 
     public function sendReplayEmails(int $webinarId): int
@@ -310,6 +345,7 @@ class WebinarEmailService
 
     // ═══════════════════════════════════════════════════════════
     //  6. NO-SHOW (Legacy, ID-basiert) — Follow-up für Nicht-Teilnehmer
+    //     Manuell vom Admin ausgeloest — bewusst OHNE Funnel-Sperre.
     // ═══════════════════════════════════════════════════════════
 
     public function sendNoShowFollowUp(int $webinarId): int
