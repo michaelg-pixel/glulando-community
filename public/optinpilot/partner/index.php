@@ -15,8 +15,8 @@ header('Content-Type: text/html; charset=utf-8');
 <meta name="description" content="Kostenloser Workshop, 60 Minuten: Woher fertige Leadmagnete und Videokurse kommen, wie ein eigenes Empfehlungsprogramm entsteht – ohne Domain und ohne WordPress. Danach Austausch in der Community.">
 <meta name="robots" content="noindex,follow">
 <meta name="theme-color" content="#070b12">
-<meta property="og:title" content="Kostenloser Workshop: Leadmagnet aufsetzen und Liste aufbauen">
-<meta property="og:description" content="60 Minuten am offenen Bildschirm: fertige Leadmagnete, eigenes Empfehlungsprogramm, keine Domain und kein WordPress nötig. Danach Austausch in der Community.">
+<meta property="og:title" content="Ein Lead, der dir weitere Leads bringt – kostenloser Workshop">
+<meta property="og:description" content="60 Minuten am offenen Bildschirm: schlüsselfertige Leadmagnete, eigenes Empfehlungsprogramm, keine Domain und kein WordPress nötig. Danach Austausch in der Community.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://glulando.de/optinpilot/partner">
 <meta property="og:image" content="https://glulando.de/optinpilot/og-image.jpg">
@@ -122,8 +122,8 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
   <div class="wrap hgrid">
     <div>
       <div class="badge"><span class="dot"></span> Kostenlos &middot; 60 Minuten &middot; Sofort startbar</div>
-      <h1>Dein Leadmagnet steht in <span class="hl">Minuten</span> – und jeder Lead kann dir <span class="hlw">weitere Leads</span> bringen</h1>
-      <p class="lead">Kein PDF schreiben. Kein Design. Keine Tool-Bastelei. Im Workshop zeige ich dir live, wie du ein fertiges Freebie aktivierst und die Optin-Strecke aufsetzt.</p>
+      <h1>Ein Lead. Der dir <span class="hlw">weitere Leads</span> bringt – <span class="hl">ohne einen Cent extra</span></h1>
+      <p class="lead">Wie du an schlüsselfertige Leadmagnete mit eingebautem Empfehlungssystem kommst, zeige ich dir im Workshop Schritt für Schritt am offenen Bildschirm. Werbebudget brauchst du nur für den ersten Kontakt – die Folge-Leads entstehen über Empfehlungen.</p>
       <ul class="ticks">
         <li>Woher du fertige Leadmagnete und Videokurse bekommst, ohne selbst welche zu produzieren</li>
         <li>Wie du dir ein eigenes Empfehlungsprogramm aufbaust, über das deine Leads weiterempfehlen</li>
