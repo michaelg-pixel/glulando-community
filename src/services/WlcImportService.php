@@ -1,20 +1,41 @@
 <?php
 /**
- * glulando.de — WlcImportService v1.0 (11.08.2026)
+ * glulando.de — WlcImportService v1.1 (12.08.2026)
  *
  * CSV-Leads in eine Workshop-Lead-Kampagne einlesen.
  *
  * DER EIGENTLICHE ZWECK ist nicht das Einlesen, sondern das AUSSORTIEREN.
- * Vier Gruppen duerfen die Sequenz nicht bekommen:
+ * Fuenf Gruppen duerfen die Sequenz nicht bekommen:
  *   1) wer sich fuer dieses Webinar bereits angemeldet hat  -> waere peinlich
  *      und wuerde den laufenden Workshop-Funnel (wsf_*) ueberlagern
  *   2) mail_suppression (Hard Bounce, blockiert, Spam-Beschwerde, ungueltig)
  *   3) email_unsubscribes (abgemeldet)
  *   4) Dubletten und syntaktisch kaputte Adressen
+ *   5) Adressen auf reservierten Domains (v1.1, siehe unten)
  *
  * Ohne 2) und 3) wuerde jeder Import die Sperrliste umgehen — MailService
  * blockt zwar spaeter beim Versand, aber dann steht der Lead bereits als
  * Empfaenger in der Statistik und erzeugt bei jedem Lauf einen Fehlversuch.
+ *
+ * v1.1: + Filter gegen reservierte Domains (RFC 2606 / RFC 6761).
+ *   ANLASS: Ein Import aus Mailjet brachte 1.406 von 3.368 Adressen auf
+ *   `@domain.invalid` mit. Das ist Mailjets Platzhalter fuer anonymisierte
+ *   bzw. auf DSGVO-Wunsch geloeschte Kontakte — die urspruengliche Adresse
+ *   ist unwiederbringlich weg. `.invalid` ist per Norm nicht aufloesbar,
+ *   jede dieser Adressen waere ein garantierter Hard Bounce gewesen.
+ *
+ *   WARUM filter_var() das nicht faengt: FILTER_VALIDATE_EMAIL prueft nur
+ *   die Syntax, und `a1234_c5678@domain.invalid` ist syntaktisch
+ *   einwandfrei. Zustellbarkeit prueft es nicht und kann es nicht.
+ *
+ *   WARUM DAS SO TEUER GEWESEN WAERE: 42% Bounce-Quote in kurzer Folge
+ *   kostet nicht nur die Kampagne. Gmail, GMX und Web.de drosseln dann die
+ *   ganze Absenderdomain — also auch Kurszugaenge, Passwort-Resets und
+ *   DS24-Bestaetigungen. Der Schaden traefe zahlende Kunden.
+ *
+ *   Gezaehlt werden diese Adressen als 'invalid', nicht als 'suppressed':
+ *   sie sind nicht gesperrt, sondern existieren gar nicht. Die Unterscheidung
+ *   erhaelt die Aussagekraft der Import-Meldung.
  *
  * ZEITBASIS: MySQL laeuft UTC. Alle Zeitstempel per UTC_TIMESTAMP() bzw.
  * gmdate(), nie per date().
@@ -30,6 +51,16 @@ class WlcImportService
     public const MAX_ROWS = 20000;
 
     private const CHUNK = 500;
+
+    /**
+     * TLDs, die laut RFC 2606 / RFC 6761 niemals im oeffentlichen DNS
+     * existieren. Eine Mail dorthin kann per Definition nicht zugestellt
+     * werden.
+     */
+    private const RESERVED_TLDS = ['invalid', 'test', 'example', 'localhost', 'local'];
+
+    /** Ebenfalls reserviert, aber als vollstaendige Domain (RFC 2606 §3). */
+    private const RESERVED_DOMAINS = ['example.com', 'example.net', 'example.org'];
 
     private Database $db;
 
@@ -107,6 +138,31 @@ class WlcImportService
         return $best;
     }
 
+    /**
+     * Adresse auf einer per Norm nicht existierenden Domain?
+     *
+     * Bewusst KEINE DNS-/MX-Pruefung: bei 20.000 Zeilen waeren das 20.000
+     * Netzaufrufe, und ein temporaer nicht erreichbarer Resolver wuerde
+     * gueltige Empfaenger verwerfen. Diese Liste ist dagegen statisch und
+     * kann keine echte Adresse treffen.
+     */
+    private function isReservedDomain(string $email): bool
+    {
+        $at = strrpos($email, '@');
+        if ($at === false) return true;
+
+        $domain = substr($email, $at + 1);
+        if ($domain === '') return true;
+
+        if (in_array($domain, self::RESERVED_DOMAINS, true)) return true;
+
+        $dot = strrpos($domain, '.');
+        // Kein Punkt -> keine gueltige oeffentliche Domain (z.B. "localhost").
+        $tld = $dot === false ? $domain : substr($domain, $dot + 1);
+
+        return in_array($tld, self::RESERVED_TLDS, true);
+    }
+
     // ─────────────────────────────────────────────────── Import
 
     /**
@@ -118,11 +174,13 @@ class WlcImportService
         $stats = ['imported' => 0, 'registered' => 0, 'suppressed' => 0,
                   'duplicate' => 0, 'invalid' => 0];
 
-        // 1) Syntax + Dubletten innerhalb der Datei.
+        // 1) Syntax + reservierte Domains + Dubletten innerhalb der Datei.
         $clean = [];
         foreach ($rows as $r) {
             $e = strtolower(trim((string)($r['email'] ?? '')));
             if ($e === '' || !filter_var($e, FILTER_VALIDATE_EMAIL)) { $stats['invalid']++; continue; }
+            // v1.1: syntaktisch gueltig, aber per Norm nicht zustellbar.
+            if ($this->isReservedDomain($e)) { $stats['invalid']++; continue; }
             if (isset($clean[$e])) { $stats['duplicate']++; continue; }
             $clean[$e] = mb_substr(trim((string)($r['name'] ?? '')), 0, 150);
         }
