@@ -1,9 +1,19 @@
 <?php
-// /optinpilot – Workshop-Anmeldeseite (statisch, kein Framework)
+// /optinpilot – Workshop-Anmeldeseite fuer META-ADS (statisch, kein Framework)
 // Texte Meta-Ads-konform: keine Ergebnis-/Einkommensversprechen, keine
-// unterstellten persoenlichen Merkmale, keine falsche Verknappung.
-// Bewusst zurueckhaltend: Loesung/Software wird NICHT vorweggenommen,
-// die Seite verkauft nur den Workshop (Problem -> "wird im Workshop gezeigt").
+// unterstellten persoenlichen Merkmale ("du hast keine Liste", "dir fehlt..."),
+// keine falsche Verknappung, kein Vorher/Nachher.
+// Ansprache bewusst UNPERSOENLICH (Passiv / "wird gezeigt") – Meta wertet
+// direkte Zuschreibungen von Situation, Finanzlage oder Misserfolg als
+// "Personal Attributes"-Verstoss.
+//
+// 12.08.2026: Hook konkretisiert – die Seite benennt jetzt, WAS gezeigt wird
+// (fertige Inhalte, Anmeldeseite ohne Domain, automatische Auslieferung,
+// Weiterempfehlung) statt nur das Problem zu umkreisen. Das ist zulaessig,
+// solange keine Ergebnisse zugesichert werden. Zusaetzlich orangefarbene
+// Akzente (--warn) als zweite Signalfarbe neben Gruen.
+// "Kein Verkaufswebinar" an 6 Stellen: Badge, Hero-Kasten, Formularkarte,
+// Trust-Sektion, FAQ, CTA-Zeile.
 //
 // 11.08.2026: Abgrenzung "Arbeits-Workshop statt Verkaufswebinar" in den
 // Hero geholt (Kasten .nosale). Zugleich die absoluten Aussagen entschaerft:
@@ -22,11 +32,11 @@ header('Content-Type: text/html; charset=utf-8');
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Kostenloser Online-Workshop: Wie eine E-Mail-Liste aufgebaut wird | OptinPilot</title>
-<meta name="description" content="Kostenloser Online-Workshop zum Ansehen: Warum die meisten E-Mail-Listen nicht wachsen – und wie der Aufbau Schritt für Schritt am Bildschirm gezeigt wird. Ein Arbeits-Workshop, kein Verkaufsvortrag.">
+<title>Kostenloser Online-Workshop: E-Mail-Liste aufbauen ohne eigenes Freebie | OptinPilot</title>
+<meta name="description" content="Kostenloser Online-Workshop, 60 Minuten zum Ansehen: Wie ein Listenaufbau ohne eigenes Freebie, ohne Website und ohne Technik-Bastelei abläuft – Schritt für Schritt am offenen Bildschirm. Kein Verkaufswebinar.">
 <meta name="theme-color" content="#070b12">
-<meta property="og:title" content="Kostenloser Online-Workshop: Wie eine E-Mail-Liste aufgebaut wird">
-<meta property="og:description" content="Woran der Listenaufbau in der Praxis scheitert – und wie er Schritt für Schritt aussieht. Ein Arbeits-Workshop, kein Verkaufsvortrag.">
+<meta property="og:title" content="E-Mail-Liste aufbauen – ohne eigenes Freebie, ohne Website">
+<meta property="og:description" content="60 Minuten am offenen Bildschirm: woher fertige Inhalte kommen, wie die Anmeldeseite entsteht, wie die Auslieferung automatisch läuft. Kostenlos. Kein Verkaufswebinar.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://glulando.de/optinpilot/">
 <meta property="og:image" content="https://glulando.de/optinpilot/og-image.jpg">
@@ -39,7 +49,7 @@ header('Content-Type: text/html; charset=utf-8');
 *,*::before,*::after{box-sizing:border-box}
 :root{
   --bg:#070b12;--bg2:#0d1320;--card:#121a2b;--line:#1e2a40;
-  --tx:#eaf0fa;--mut:#9aa8c0;--acc:#22c55e;--acc2:#38bdf8;
+  --tx:#eaf0fa;--mut:#9aa8c0;--acc:#22c55e;--acc2:#38bdf8;--warn:#f59e0b;
   --r:16px;--max:1080px;
 }
 html,body{margin:0;padding:0}
@@ -55,6 +65,7 @@ h3{font-size:18px;font-weight:700}
 p{margin:0 0 14px;color:var(--mut)}
 .lead{font-size:clamp(16px,4vw,19px);color:#c3cede}
 .hl{color:var(--acc)}
+.hlw{color:var(--warn)}
 /* Header */
 .top{position:sticky;top:0;z-index:40;background:rgba(7,11,18,.85);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
 .top .wrap{display:flex;align-items:center;justify-content:space-between;height:60px}
@@ -64,13 +75,13 @@ p{margin:0 0 14px;color:var(--mut)}
 @media(min-width:640px){.tag{display:block}}
 /* Hero */
 .hero{position:relative;padding:40px 0 8px}
-.hero::after{content:"";position:absolute;inset:-120px 0 auto;height:420px;background:radial-gradient(60% 60% at 50% 0,rgba(34,197,94,.18),transparent 70%);pointer-events:none;z-index:-1}
-.badge{display:inline-flex;align-items:center;gap:8px;background:rgba(34,197,94,.12);border:1px solid rgba(34,197,94,.35);color:#7ff0a8;font-size:13px;font-weight:600;padding:7px 14px;border-radius:999px;margin-bottom:18px}
-.dot{width:8px;height:8px;border-radius:50%;background:var(--acc);box-shadow:0 0 0 0 rgba(34,197,94,.6);animation:p 2s infinite}
-@keyframes p{70%{box-shadow:0 0 0 9px rgba(34,197,94,0)}100%{box-shadow:0 0 0 0 rgba(34,197,94,0)}}
+.hero::after{content:"";position:absolute;inset:-120px 0 auto;height:460px;background:radial-gradient(55% 55% at 30% 0,rgba(34,197,94,.16),transparent 70%),radial-gradient(45% 50% at 78% 6%,rgba(245,158,11,.13),transparent 72%);pointer-events:none;z-index:-1}
+.badge{display:inline-flex;align-items:center;gap:8px;background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.35);color:#fbd38d;font-size:13px;font-weight:600;padding:7px 14px;border-radius:999px;margin-bottom:18px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--warn);box-shadow:0 0 0 0 rgba(245,158,11,.6);animation:p 2s infinite}
+@keyframes p{70%{box-shadow:0 0 0 9px rgba(245,158,11,0)}100%{box-shadow:0 0 0 0 rgba(245,158,11,0)}}
 .ticks{list-style:none;margin:18px 0 0;padding:0;display:grid;gap:10px}
 .ticks li{position:relative;padding-left:30px;color:#c3cede;font-size:15px}
-.ticks li::before{content:"✓";position:absolute;left:0;top:-1px;width:20px;height:20px;border-radius:50%;background:rgba(34,197,94,.15);color:var(--acc);font-size:12px;display:grid;place-items:center;font-weight:700}
+.ticks li::before{content:"✓";position:absolute;left:0;top:-1px;width:20px;height:20px;border-radius:50%;background:rgba(245,158,11,.15);color:var(--warn);font-size:12px;display:grid;place-items:center;font-weight:700}
 /* Abgrenzung Workshop vs. Verkaufswebinar (Hero) */
 .nosale{margin:22px 0 0;background:rgba(34,197,94,.07);border:1px solid rgba(34,197,94,.28);border-radius:var(--r);padding:16px 18px}
 .nosale .t{display:block;font-weight:700;color:#7ff0a8;font-size:15px;margin-bottom:10px;line-height:1.35}
@@ -97,24 +108,24 @@ p{margin:0 0 14px;color:var(--mut)}
 @media(min-width:700px){.cards{grid-template-columns:repeat(2,1fr)}}
 @media(min-width:1000px){.cards.four{grid-template-columns:repeat(4,1fr)}}
 .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:22px}
-.card .n{font-size:12px;font-weight:700;color:var(--acc);letter-spacing:.08em;margin-bottom:8px}
+.card .n{font-size:12px;font-weight:700;color:var(--warn);letter-spacing:.08em;margin-bottom:8px}
 .card p{margin:0;font-size:15px}
 .ico{font-size:24px;margin-bottom:10px}
 /* Trust-Block */
 .trust{background:var(--bg2);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
-.note{border-left:3px solid var(--acc);padding:4px 0 4px 16px;color:#c3cede}
+.note{border-left:3px solid var(--warn);padding:4px 0 4px 16px;color:#c3cede}
 /* Host */
 .host{display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap}
-.ava{width:64px;height:64px;border-radius:50%;background:linear-gradient(140deg,var(--acc),var(--acc2));display:grid;place-items:center;font-weight:800;color:#06210f;font-size:22px;flex:0 0 auto}
+.ava{width:64px;height:64px;border-radius:50%;background:linear-gradient(140deg,var(--acc),var(--warn));display:grid;place-items:center;font-weight:800;color:#06210f;font-size:22px;flex:0 0 auto}
 /* FAQ */
 details{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-bottom:10px}
 summary{cursor:pointer;font-weight:600;list-style:none;font-size:15px}
 summary::-webkit-details-marker{display:none}
-summary::after{content:"+";float:right;color:var(--acc);font-weight:700}
+summary::after{content:"+";float:right;color:var(--warn);font-weight:700}
 details[open] summary::after{content:"–"}
 details p{margin:12px 0 0;font-size:15px}
 /* CTA Button */
-.btn{display:block;width:100%;text-align:center;background:var(--acc);color:#06210f;font-weight:800;font-size:16px;padding:16px 22px;border-radius:12px;text-decoration:none;border:0}
+.btn{display:block;width:100%;text-align:center;background:var(--acc);color:#06210f;font-weight:800;font-size:16px;padding:16px 22px;border-radius:12px;text-decoration:none;border:0;min-height:56px}
 .btn:hover{filter:brightness(1.08)}
 /* Sticky Mobile Bar */
 .bar{position:fixed;left:0;right:0;bottom:0;z-index:50;padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:rgba(7,11,18,.94);backdrop-filter:blur(10px);border-top:1px solid var(--line);transform:translateY(120%);transition:transform .25s}
@@ -123,7 +134,7 @@ details p{margin:12px 0 0;font-size:15px}
 footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;font-size:13px;color:#7d8aa1}
 .flinks{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 18px}
 .flinks a{color:#9aa8c0;text-decoration:none}
-.flinks a:hover{color:var(--acc)}
+.flinks a:hover{color:var(--warn)}
 .disc{max-width:720px;margin:0 auto;font-size:12px;line-height:1.6;color:#6f7c93}
 </style>
 </head>
@@ -139,9 +150,9 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
 <section class="hero">
   <div class="wrap hgrid">
     <div>
-      <div class="badge"><span class="dot"></span> Kostenlos &middot; Online &middot; Arbeits-Workshop, kein Verkaufswebinar</div>
-      <h1>Wie eine E-Mail-Liste aufgebaut wird – <span class="hl">Schritt für Schritt</span> im kostenlosen Online-Workshop</h1>
-      <p class="lead">Die meisten Listen wachsen nicht, weil der Leadmagnet nie fertig wird und die Technik aus vier verschiedenen Tools besteht. Im Workshop wird am offenen Bildschirm gezeigt, wie der Aufbau stattdessen aussehen kann.</p>
+      <div class="badge"><span class="dot"></span> Kostenlos &middot; 60 Minuten &middot; Kein Verkaufswebinar</div>
+      <h1>E-Mail-Liste aufbauen – <span class="hlw">ohne eigenes Freebie</span>, ohne Website, ohne <span class="hl">Technik-Bastelei</span></h1>
+      <p class="lead">Der übliche Weg dauert Wochen: Inhalt schreiben, gestalten, Website aufsetzen, vier Werkzeuge verbinden. Im kostenlosen Online-Workshop läuft ein anderer Weg am offenen Bildschirm ab – von der Auswahl eines fertigen Inhalts bis zur automatischen Auslieferung an neue Kontakte.</p>
 
       <div class="nosale">
         <span class="t">Ein echter Workshop – kein Verkaufswebinar</span>
@@ -154,9 +165,10 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
       </div>
 
       <ul class="ticks">
-        <li>Was ein Leadmagnet leisten muss, damit sich jemand einträgt</li>
-        <li>An welcher Stelle der Weg vom Klick zum Kontakt in der Praxis abreißt</li>
-        <li>Warum dafür weder eine eigene Domain noch WordPress nötig ist</li>
+        <li>Woher fertige Inhalte zum Verschenken kommen – ohne selbst etwas zu schreiben oder zu gestalten</li>
+        <li>Wie die Anmeldeseite entsteht, ohne eigene Domain und ohne WordPress</li>
+        <li>Wie Bestätigungsmail und Auslieferung danach automatisch ablaufen</li>
+        <li>Wie ein Empfehlungslink funktioniert, über den eingetragene Kontakte weiterempfehlen können</li>
         <li>Jeder Schritt wird am Bildschirm gezeigt &middot; Dauer: rund 60 Minuten</li>
       </ul>
     </div>
@@ -175,7 +187,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
         <h3>Kostenlos anmelden</h3>
         <p class="sub">Startzeit auswählen, Name und E-Mail eintragen. Der Zugangslink kommt per E-Mail.</p>
         <div id="gl-webinar" data-webinar="optin-pilot" data-variant="A" data-api="community.glulando.de"></div>
-        <p class="mini">Kostenlos &middot; Kein Abo &middot; Abmeldung jederzeit möglich</p>
+        <p class="mini">Kostenlos &middot; Kein Abo &middot; Kein Verkaufswebinar &middot; Abmeldung jederzeit möglich</p>
       </div>
     </div>
   </div>
@@ -183,28 +195,28 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
 
 <section>
   <div class="wrap">
-    <h2>Vier Fragen, die im Workshop beantwortet werden</h2>
-    <p class="lead" style="max-width:660px">Der Workshop geht sie von Anfang bis Ende durch – jeweils am Bildschirm statt in der Theorie.</p>
+    <h2>Das wird im Workshop gezeigt</h2>
+    <p class="lead" style="max-width:660px">Vier Schritte, von Anfang bis Ende am offenen Bildschirm – nicht in der Theorie.</p>
     <div class="cards four" style="margin-top:28px">
       <div class="card">
-        <div class="n">FRAGE 01</div>
-        <h3>Woran der Leadmagnet scheitert</h3>
-        <p>Warum die Idee für ein Freebie oft monatelang liegen bleibt und was passieren muss, damit sie tatsächlich online geht.</p>
+        <div class="n">SCHRITT 01</div>
+        <h3>Fertigen Inhalt auswählen</h3>
+        <p>Woher E-Books, Checklisten und Videokurse kommen, die weitergegeben werden dürfen – und wie stattdessen eigenes Material eingebunden wird.</p>
       </div>
       <div class="card">
-        <div class="n">FRAGE 02</div>
-        <h3>Wo die Optin-Strecke reißt</h3>
-        <p>Seite, Formular, Bestätigungsmail, Auslieferung: an welcher Stelle im Ablauf die meisten Interessenten verloren gehen.</p>
+        <div class="n">SCHRITT 02</div>
+        <h3>Anmeldeseite aufsetzen</h3>
+        <p>Wie die Seite entsteht, auf der sich Interessenten eintragen: ohne eigene Domain, ohne Hosting-Paket, ohne WordPress – auf dem Handy wie am Rechner lesbar.</p>
       </div>
       <div class="card">
-        <div class="n">FRAGE 03</div>
-        <h3>Wenn jeder Kontakt Geld kostet</h3>
-        <p>Warum viele Listen nur so lange wachsen, wie Werbebudget da ist – und welcher Hebel daran etwas ändern kann.</p>
+        <div class="n">SCHRITT 03</div>
+        <h3>Auslieferung automatisieren</h3>
+        <p>Bestätigungsmail, Zustellung des Inhalts und Ablage des Kontakts: wie diese Kette einmal eingerichtet wird und danach ohne Zutun läuft.</p>
       </div>
       <div class="card">
-        <div class="n">FRAGE 04</div>
-        <h3>Was nach dem Eintrag passiert</h3>
-        <p>Wie aus einer Adresse ein Leser wird: Kontakte verwalten, nach Interesse sortieren und wieder anschreiben.</p>
+        <div class="n">SCHRITT 04</div>
+        <h3>Empfehlungslink einschalten</h3>
+        <p>Wie jeder eingetragene Kontakt einen eigenen Link bekommt, über den weiterempfohlen werden kann – und welche Belohnung dabei hinterlegt wird.</p>
       </div>
     </div>
   </div>
@@ -216,7 +228,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
       <div>
         <h2>Gearbeitet wird, nicht verkauft</h2>
         <p class="note">Die 60 Minuten gehören dem Inhalt. Es gibt keine Verkaufspräsentation im Workshop, kein Verkaufsgespräch und keinen Rückruf. Im Anschluss wird die im Workshop eingesetzte Software vorgestellt – ansehen genügt, kaufen muss niemand.</p>
-        <p style="margin-top:18px">Gezeigt wird, wie in der Praxis vorgegangen wird. Ergebnisse hängen von Umsetzung, Angebot und Zielgruppe ab und lassen sich nicht vorhersagen.</p>
+        <p style="margin-top:18px">Gezeigt wird, wie in der Praxis vorgegangen wird. Ergebnisse hängen von Umsetzung, Angebot und Zielgruppe ab und lassen sich nicht vorhersagen. Wie viele Kontakte über Empfehlungen dazukommen, ist ebenfalls offen und wird nicht zugesichert.</p>
       </div>
       <div class="cards" style="grid-template-columns:1fr">
         <div class="card">
@@ -227,7 +239,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
         <div class="card">
           <div class="ico">🚀</div>
           <h3>Für Fortgeschrittene</h3>
-          <p>Mehrere Leadmagnete parallel betreiben, Listen sauber trennen und wiederkehrende Abläufe automatisieren.</p>
+          <p>Mehrere Inhalte parallel betreiben, Listen sauber trennen, Kontakte an ein vorhandenes E-Mail-Programm übergeben.</p>
         </div>
       </div>
     </div>
@@ -249,17 +261,18 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
 <section style="padding-top:0">
   <div class="wrap" style="max-width:760px">
     <h2>Häufige Fragen</h2>
-    <details><summary>Ist der Workshop kostenlos?</summary><p>Ja. Es entstehen keine Kosten, es wird keine Zahlungsmethode abgefragt und es besteht kein Abo.</p></details>
     <details><summary>Ist das ein verkapptes Verkaufswebinar?</summary><p>Nein. Die 60 Minuten bestehen aus gezeigten Arbeitsschritten, nicht aus einer Präsentation, die auf ein Angebot hinführt. Nach dem Workshop wird die eingesetzte Software vorgestellt – ohne Verkaufsgespräch und ohne Rückruf. Wer nur den Inhalt mitnehmen möchte, kann genau das tun.</p></details>
+    <details><summary>Ist der Workshop kostenlos?</summary><p>Ja. Es entstehen keine Kosten, es wird keine Zahlungsmethode abgefragt und es besteht kein Abo.</p></details>
+    <details><summary>Was genau wird gezeigt?</summary><p>Der komplette Ablauf in vier Schritten: einen fertigen Inhalt zum Verschenken auswählen, die Anmeldeseite aufsetzen, Bestätigungsmail und Auslieferung automatisieren, den Empfehlungslink für eingetragene Kontakte einschalten.</p></details>
+    <details><summary>Muss vorher ein eigenes Freebie erstellt werden?</summary><p>Nein. Im Workshop wird gezeigt, woher fertige E-Books, Checklisten und Videokurse kommen, die weitergegeben werden dürfen. Wer bereits eigenes Material hat, bindet stattdessen dieses ein.</p></details>
     <details><summary>Muss ich während des Workshops mitarbeiten?</summary><p>Nein. Der Workshop ist zum Zusehen gedacht: Alles läuft am geteilten Bildschirm ab. Es wird keine Software vorausgesetzt, nichts installiert und nichts eingerichtet. Ein Notizblock reicht.</p></details>
     <details><summary>Findet der Workshop live statt?</summary><p>Nein. Der Workshop ist aufgezeichnet und startet zur gewählten Startzeit. Dadurch lässt sich ein Zeitpunkt wählen, der in den eigenen Tag passt.</p></details>
-    <details><summary>Was genau wird gezeigt?</summary><p>Der komplette Ablauf eines Listenaufbaus am offenen Bildschirm: vom Leadmagnet über die Optin-Strecke bis zur Verwaltung der Kontakte.</p></details>
     <details><summary>Brauche ich eine eigene Domain oder WordPress?</summary><p>Nein. Der im Workshop gezeigte Weg kommt ohne eigene Domain, ohne Hosting-Paket und ohne WordPress-Installation aus.</p></details>
     <details><summary>Sind Vorkenntnisse nötig?</summary><p>Nein. Es werden keine technischen Vorkenntnisse vorausgesetzt. Wer bereits online arbeitet, kann bei den Abschnitten zur Automatisierung einsteigen.</p></details>
     <details><summary>Was passiert mit den angegebenen Daten?</summary><p>Name und E-Mail-Adresse werden für den Zugang zum Workshop verwendet. Weitere E-Mails nur bei ausdrücklicher Zustimmung; eine Abmeldung ist jederzeit über den Link in jeder E-Mail möglich. Details in der Datenschutzerklärung.</p></details>
     <div style="margin-top:26px">
       <a class="btn" href="#anmeldung">Zur kostenlosen Anmeldung</a>
-      <p class="mini">Kostenlos &middot; Keine Zahlungsdaten erforderlich</p>
+      <p class="mini">Kostenlos &middot; Keine Zahlungsdaten &middot; Kein Verkaufswebinar</p>
     </div>
   </div>
 </section>
