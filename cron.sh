@@ -3,7 +3,7 @@
 # Usage:
 #   cron.sh hourly   — Stündliche Aufgaben
 #   cron.sh daily    — Tägliche Aufgaben
-#   cron.sh weekly   — Wöchentliche Aufgaben (Stripe Fees → lexoffice)
+#   cron.sh weekly   — Wöchentliche Aufgaben (Stripe Fees → lexoffice, Insights)
 #
 # Crontab-Eintrag:
 #   0 * * * * /home/glulando/htdocs/glulando.de/cron.sh hourly >> /var/log/glulando-cron.log 2>&1
@@ -30,6 +30,14 @@ fi
 # laufen. Dedup liegt in wp_plugin_license_reminders — Mehrfachlauf ist safe.
 if [ "$MODE" = "daily" ]; then
   $PHP src/cron/wp-license-reminder.php
+fi
+
+# Community-Insights / Bedarfsanalyse (v1.0, 12.08.2026): 1x pro Woche je
+# Tenant. Standalone NACH run.php, damit ein Fehler (oder ein KI-Timeout)
+# den restlichen Weekly-Stack nicht kippt. Idempotent über
+# community_insights(webapp_id, period_start) — Mehrfachlauf ist safe.
+if [ "$MODE" = "weekly" ]; then
+  $PHP src/cron/community-insights.php
 fi
 
 echo "[$(date '+%Y-%m-%d %H:%M:%S')] Cron: $MODE fertig"
