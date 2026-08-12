@@ -1,6 +1,23 @@
 <?php
 /**
- * glulando.de — Cron Runner v7.7
+ * glulando.de — Cron Runner v7.8
+ * v7.8 12.08.2026: runPerformanceLearning() aus dem WEEKLY-Lauf entfernt
+ *      (Aufruf auskommentiert, Funktion bleibt fuer spaetere Reaktivierung).
+ *      Grund: Der Service war faktisch tot und warf bei jedem Weekly-Lauf
+ *      einen SQL-Fehler ins Log:
+ *        1) PerformanceLearningService::learnFromCourses/Webinars/Funnels/Vsls
+ *           selektieren nicht-aggregierte Spalten (structure_types,
+ *           content_pitch_ratio, cta_reveal_minute, funnel_step_count) bei
+ *           GROUP BY niche, structure_signature -> Fehler 1055 unter
+ *           sql_mode=only_full_group_by.
+ *        2) Die Datenquelle content_performance hat 0 Zeilen — es gibt nichts
+ *           zu lernen.
+ *        3) indexLearning() ruft QdrantService auf; diese Klasse existiert im
+ *           Repo nicht mehr (RAG laeuft auf MySQL-Vektorsuche). Jeder
+ *           Index-Versuch scheiterte still im catch.
+ *      Reaktivierung: erst wenn content_performance befuellt wird UND die
+ *      Indexierung auf RagService/EmbeddingService umgestellt ist. Dann
+ *      zusaetzlich die GROUP-BY-Queries mit ANY_VALUE() korrigieren.
  * v7.7 06.08.2026: + runWorkshopFunnel() (minutely) — verarbeitet die
  *      persoenlichen Zeitachsen des Workshop-Funnels (wsf_run_steps).
  *      MUSS minutely laufen: die Sequenz enthaelt Schritte mit Minuten-
@@ -281,7 +298,8 @@ if ($mode === 'daily') {
     cleanupGroupInvitations();
 }
 
-if ($mode === 'weekly') { syncStripePayoutFees($db); runWeeklyReports(); runPerformanceLearning(); }
+// v7.8: runPerformanceLearning() bewusst NICHT mehr aufgerufen — siehe Changelog oben.
+if ($mode === 'weekly') { syncStripePayoutFees($db); runWeeklyReports(); }
 echo "  Fertig.\n";
 
 // ═══ Funktionen ═══
@@ -294,6 +312,8 @@ function runEventReminders(): void { try { $svc = new \Glulando\Services\EventRe
 function runAccountabilityPartner(): void { $hour = (int)date('G'); if ($hour < 8 || $hour > 10) return; try { $svc = new \Glulando\Services\AccountabilityPartnerService(); $stats = $svc->runDaily(); if ($stats['sent'] > 0) echo "  Accountability: {$stats['sent']} sent, {$stats['skipped']} skipped\n"; } catch (\Throwable $e) { echo "  Accountability Error: " . $e->getMessage() . "\n"; } }
 function runReferralFraudCheck(): void { try { $svc = new \Glulando\Services\ReferralFraudService(); $stats = $svc->cronProcessPending(); if ($stats['granted'] > 0 || $stats['blocked'] > 0) echo "  Referral-Fraud: {$stats['granted']} granted, {$stats['blocked']} blocked\n"; } catch (\Throwable $e) { echo "  Referral-Fraud Error: " . $e->getMessage() . "\n"; } }
 function runContentMetricsCollector(): void { try { $svc = new \Glulando\Services\ContentMetricsCollector(); $stats = $svc->run(); echo "  Content-Metriken: {$stats['updated']} aktualisiert, {$stats['tracked_new']} neu getrackt, {$stats['skipped']} uebersprungen\n"; } catch (\Throwable $e) { echo "  Content-Metriken Error: " . $e->getMessage() . "\n"; } }
+/* v7.8: bleibt definiert, wird aber nicht mehr aufgerufen (siehe Changelog).
+   Reaktivierung nur zusammen mit ANY_VALUE()-Fix + Umstellung von Qdrant auf RagService. */
 function runPerformanceLearning(): void { try { $svc = new \Glulando\Services\PerformanceLearningService(); $stats = $svc->run(); echo "  Performance-Learning: {$stats['patterns_found']} Muster, {$stats['indexed']} indexiert, {$stats['insights_updated']} Insights\n"; } catch (\Throwable $e) { echo "  Performance-Learning Error: " . $e->getMessage() . "\n"; } }
 function runCommunityAutoPost(): void { try { $count = \Glulando\Controllers\CommunityAutoPostController::cronAutoPost(); if ($count > 0) echo "  AutoPost: {$count} Posts erstellt\n"; } catch (\Throwable $e) { echo "  AutoPost Error: " . $e->getMessage() . "\n"; } }
 function runFakeMemberActivity(): void { try { $svc = new \Glulando\Services\FakeMemberCronService(); $stats = $svc->run(); $total = $stats['posts'] + $stats['comments'] + $stats['reactions']; if ($total > 0 || ($stats['seeded'] ?? 0) > 0) { $parts = []; if ($stats['posts']) $parts[] = "{$stats['posts']}P"; if ($stats['comments']) $parts[] = "{$stats['comments']}C"; if ($stats['reactions']) $parts[] = "{$stats['reactions']}R"; if ($stats['seeded'] ?? 0) $parts[] = "{$stats['seeded']} seeded"; echo "  FM: " . implode(' ', $parts) . "\n"; } } catch (\Throwable $e) { echo "  FM Error: " . $e->getMessage() . "\n"; } }
