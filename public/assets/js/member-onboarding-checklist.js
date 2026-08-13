@@ -1,6 +1,11 @@
 /**
- * member-onboarding-checklist.js v1.4 (07.08.2026)
+ * member-onboarding-checklist.js v1.5 (13.08.2026)
  *
+ * v1.5: FIX — der Tagebuch-Task (link='/diary') navigierte per Router auf die
+ *       alte Standalone-Route. Die rendert im ALTEN Shell (kaputte Sidebar,
+ *       kein Community-Kontext). Jetzt: wenn die WA-Shell offen ist, oeffnet
+ *       der Task das Tagebuch direkt im Feed (window.GlDiaryWaOpen aus
+ *       member-diary-wa-open-patch.js v1.1). Fallback bleibt der Router.
  * v1.4: FIX — die Karte verschwand nach kurzer Zeit dauerhaft, obwohl noch
  *       Schritte offen waren. Ursache: ein EINZIGER fehlgeschlagener Request
  *       (Token-Refresh waehrend des SPA-Boots, kurzer Netzaussetzer, 401 beim
@@ -108,6 +113,16 @@ function handleTask(t){
         try{ window.dispatchEvent(new CustomEvent('gl:start-onbtour')); }catch(e){}
         return;
     }
+    // v1.5: Tagebuch NIE ueber die alte /diary-Route oeffnen (alter Shell,
+    // kaputte Sidebar). In der WA-Shell direkt im Feed rendern.
+    var link=String(t.link||'');
+    if(link.indexOf('/diary')===0
+       && typeof window.GlDiaryWaOpen==='function'
+       && document.getElementById('wa-ct')){
+        try{
+            if(window.GlDiaryWaOpen()!==false) return;
+        }catch(e){}
+    }
     if(typeof Router!=='undefined' && Router.navigate) Router.navigate(t.link);
     else window.location.href=t.link;
 }
@@ -191,5 +206,5 @@ window.addEventListener('gulu:points-changed',function(){
     setTimeout(function(){ tick(true); },500);
 });
 
-window.__glObclLoaded='1.4';
+window.__glObclLoaded='1.5';
 })();
