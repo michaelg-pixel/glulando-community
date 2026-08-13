@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Route Loader v10.47 (Lite)
+ * glulando.de — Route Loader v10.48 (Lite)
+ * v10.48 13.08.2026: + routes-ds24-referral.php (GET /api/v1/me/ds24-referral,
+ *         Auth). Gibt dem eingeloggten Mitglied die serverseitig gespeicherte
+ *         DS24-Partnerkennung zurueck, damit der Kauf-Link in der Community
+ *         auch ohne Cookie korrekt zugeordnet bleibt. Statischer Pfad im
+ *         MEMBER-Block.
  * v10.47 07.08.2026: + routes-marketing-consent.php (nachgelagertes
  *         Newsletter-Opt-in: GET/POST /api/v1/consent/marketing, Auth).
  *         Ersetzt die Checkbox, die mit dem Magic-Link-Zugang aus dem
@@ -154,6 +159,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-rewards-batch4.php')($router);
     (require $dir . '/routes-wp-plugin-member.php')($router); // v10.21
     (require $dir . '/routes-marketing-consent.php')($router); // v10.47 Newsletter-Opt-in
+    (require $dir . '/routes-ds24-referral.php')($router); // v10.48 Partnerkennung des Mitglieds
 
     // === COMMUNITY ===
     (require $dir . '/routes-community-intel-member.php')($router);
