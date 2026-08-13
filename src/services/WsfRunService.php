@@ -1,9 +1,26 @@
 <?php
 /**
- * glulando.de — WsfRunService v1.3 (10.08.2026)
+ * glulando.de — WsfRunService v1.4 (13.08.2026)
  *
  * Workshop-Funnel: Enrollment, Zeitachse, Laufsteuerung.
  *
+ * v1.4: KAUF-STOPP ist nicht mehr ein Rundumschlag.
+ *       Zwei Dinge wurden bisher mitgerissen, die mit dem Verkauf nichts zu
+ *       tun haben:
+ *        1) Der RUECKWEG IN DEN WORKSHOP. Wer waehrend des laufenden
+ *           Workshops kauft (z.B. Minute 16), verlor den Button im
+ *           angepinnten Post — und kam nicht mehr in den Raum zurueck, in
+ *           dem sein Workshop noch lief. Deshalb wird `cta` jetzt nur noch
+ *           entfernt, wenn er NICHT in den Webinarraum zeigt. Nach
+ *           `cta_update` steht dort die Checkout-URL — die verschwindet
+ *           weiterhin. Countdown und Verknappung fliegen immer raus.
+ *        2) Das GESCHENK. `gift_post` wurde als offener Schritt mit
+ *           abgeraeumt; der Kaeufer ging leer aus. Schritte aus
+ *           KEEP_ON_PURCHASE bleiben jetzt faellig, der Lauf bleibt so lange
+ *           `active` und schliesst sich danach ueber closeIfDone() selbst.
+ *       Damit der Runner den Kauf-Stopp nicht jede Minute erneut ausfuehrt
+ *       (der Lauf ist ja noch aktiv), dient der Fehlertext 'Kauf erkannt…'
+ *       als Marker: ist er gesetzt, passiert nichts mehr.
  * v1.3: FIX "in 1 Stunde geht es los" direkt nach der Anmeldung. Wer sich
  *       kurz vor dem Termin einschreibt (JIT-Slot in 5 Minuten), hatte die
  *       Vor-Termin-Schritte (-60 Min, -10 Min) beim Enrollment bereits in
@@ -47,6 +64,17 @@ class WsfRunService
 {
     private const LOCAL_TZ = 'Europe/Berlin';
     private const MAX_STEPS = 40;
+
+    /**
+     * v1.4: Schritte, die ein Kauf NICHT abraeumt.
+     * Das Geschenk ist eine Zusage aus dem Workshop — sie einzuloesen haengt
+     * nicht daran, ob jemand danach kauft. Alles Verkaufende gehoert NICHT
+     * hier hinein (mail_gift enthaelt das Angebot und bleibt gestoppt).
+     */
+    private const KEEP_ON_PURCHASE = ['gift_post'];
+
+    /** v1.4: Marker im error_msg — verhindert wiederholte Kauf-Stopps. */
+    private const PURCHASE_MARK = 'Kauf erkannt';
 
     private Database $db;
 
@@ -239,27 +267,80 @@ class WsfRunService
     /**
      * Lauf nach einem Kauf beenden.
      *
-     * Drei Dinge muessen passieren:
-     *  1) Alle offenen Schritte entfallen (Einwand-Post, Last-Call, Push).
-     *  2) Das Angebot verschwindet aus den bereits stehenden Funnel-Posts —
-     *     ein weiterlaufender 48h-Countdown vor einem Kaeufer ist das
-     *     schlechteste denkbare Signal.
-     *  3) v1.2: Tag 'workshop-gekauft' setzen. Ohne ihn liesse sich spaeter
-     *     nicht zwischen "hat gesehen" und "hat gesehen und gekauft"
-     *     unterscheiden — genau die Trennung, auf der jede sinnvolle
-     *     Nachfass-Kampagne beruht.
+     * Was passiert:
+     *  1) Alle offenen Schritte entfallen — AUSSER KEEP_ON_PURCHASE
+     *     (Geschenk). Bleibt so ein Schritt offen, bleibt der Lauf `active`
+     *     und schliesst sich spaeter ueber closeIfDone() selbst.
+     *  2) Aus den bereits stehenden Funnel-Posts fliegen Countdown und
+     *     Verknappung. Der CTA nur dann, wenn er NICHT in den Webinarraum
+     *     zeigt: waehrend des laufenden Workshops ist das der Rueckweg des
+     *     Teilnehmers, nach `cta_update` dagegen die Checkout-URL.
+     *  3) Tag 'workshop-gekauft' — trennt "hat gesehen" von "hat gekauft".
      *
      * Der Beitragstext bleibt bewusst unveraendert: er ist vom Admin
      * geschrieben, und ein automatisches Umschreiben waere ein Eingriff in
-     * seine Worte. Entfernt werden nur CTA, Verknappung und Countdown.
+     * seine Worte.
+     *
+     * Rueckgabe false, wenn der Kauf-Stopp fuer diesen Lauf schon lief —
+     * der Runner ruft ihn sonst jede Minute erneut auf, solange der Lauf
+     * wegen des Geschenks noch aktiv ist.
      */
     public function cancelForPurchase(int $runId): bool
     {
         if ($runId <= 0) return false;
 
-        $run = $this->db->queryOne("SELECT user_id, webapp_id FROM wsf_runs WHERE id = ?", [$runId]);
-        if (!$this->cancel($runId)) return false;
+        try {
+            $done = $this->db->queryOne(
+                "SELECT 1 AS x FROM wsf_run_steps
+                 WHERE run_id = ? AND error_msg LIKE ? LIMIT 1",
+                [$runId, self::PURCHASE_MARK . '%']
+            );
+            if ($done) return false;
+        } catch (\Throwable $e) {
+            error_log('[WsfRunService] cancelForPurchase Marker: ' . $e->getMessage());
+        }
 
+        $run = $this->db->queryOne("SELECT user_id, webapp_id FROM wsf_runs WHERE id = ?", [$runId]);
+        if (!$run) return false;
+
+        $keep = self::KEEP_ON_PURCHASE;
+        $ph   = implode(',', array_fill(0, count($keep), '?'));
+
+        try {
+            // 1a) Alles Verkaufende stoppen.
+            $this->db->execute(
+                "UPDATE wsf_run_steps rs
+                 JOIN wsf_steps s ON s.id = rs.step_id
+                 SET rs.status = 'skipped', rs.error_msg = ?
+                 WHERE rs.run_id = ? AND rs.status = 'pending'
+                   AND s.step_key NOT IN ({$ph})",
+                array_merge([self::PURCHASE_MARK . ' - Lauf beendet', $runId], $keep)
+            );
+
+            // 1b) Geschenk bleibt faellig, bekommt aber den Marker.
+            $this->db->execute(
+                "UPDATE wsf_run_steps rs
+                 JOIN wsf_steps s ON s.id = rs.step_id
+                 SET rs.error_msg = ?
+                 WHERE rs.run_id = ? AND rs.status = 'pending'
+                   AND s.step_key IN ({$ph})",
+                array_merge([self::PURCHASE_MARK . ' - Geschenk laeuft weiter', $runId], $keep)
+            );
+
+            // 1c) Nur wenn nichts mehr offen ist, endet der Lauf sofort.
+            $open = $this->db->queryOne(
+                "SELECT COUNT(*) AS c FROM wsf_run_steps WHERE run_id = ? AND status = 'pending'",
+                [$runId]
+            );
+            if (!$open || (int)$open->c === 0) {
+                $this->db->execute("UPDATE wsf_runs SET status = 'cancelled' WHERE id = ?", [$runId]);
+            }
+        } catch (\Throwable $e) {
+            error_log('[WsfRunService] cancelForPurchase Schritte: ' . $e->getMessage());
+            return false;
+        }
+
+        // 2) Angebot aus den bestehenden Posts raeumen.
         try {
             $rows = $this->db->query(
                 "SELECT DISTINCT post_id FROM wsf_run_steps WHERE run_id = ? AND post_id IS NOT NULL",
@@ -268,12 +349,13 @@ class WsfRunService
             foreach (($rows ?: []) as $r) {
                 $pid = (int)$r->post_id;
                 if ($pid <= 0) continue;
+
                 $this->db->execute(
                     "UPDATE posts
                      SET metadata = JSON_SET(
                            JSON_REMOVE(
                              COALESCE(metadata, JSON_OBJECT()),
-                             '$.cta', '$.scarcity', '$.countdown_target',
+                             '$.scarcity', '$.countdown_target',
                              '$.countdown_url', '$.countdown_cta_expires', '$.countdown_label'
                            ),
                            '$.countdown_expired_text',
@@ -282,12 +364,24 @@ class WsfRunService
                      WHERE id = ?",
                     [$pid]
                 );
+
+                // CTA nur entfernen, wenn er nicht in den Workshop-Raum fuehrt.
+                $this->db->execute(
+                    "UPDATE posts
+                     SET metadata = JSON_REMOVE(metadata, '$.cta')
+                     WHERE id = ?
+                       AND JSON_EXTRACT(metadata, '$.cta') IS NOT NULL
+                       AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.cta.primary.url')), '')
+                           NOT LIKE '%/webinarraum/%'",
+                    [$pid]
+                );
             }
         } catch (\Throwable $e) {
             error_log('[WsfRunService] cancelForPurchase Aufraeumen: ' . $e->getMessage());
         }
 
-        if ($run && (int)$run->user_id > 0 && (int)$run->webapp_id > 0) {
+        // 3) Segment-Tag.
+        if ((int)$run->user_id > 0 && (int)$run->webapp_id > 0) {
             try {
                 TagService::tag((int)$run->user_id, (int)$run->webapp_id, 'workshop-gekauft', 'system');
             } catch (\Throwable $e) {
