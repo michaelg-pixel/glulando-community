@@ -1,5 +1,10 @@
 /**
- * member-diary-wa-open-patch.js v1.0 (21.07.2026)
+ * member-diary-wa-open-patch.js v1.1 (13.08.2026)
+ *
+ * v1.1: openDiaryInWa() wird als window.GlDiaryWaOpen exportiert, damit
+ *   andere Module (Onboarding-Checkliste "Erste Schritte", Tour) das
+ *   Tagebuch direkt in der WA-Shell oeffnen koennen, statt per
+ *   Router.navigate('/diary') in den alten, kaputten Shell zu springen.
  *
  * Problem: /diary als eigene SPA-Route rendert im ALTEN Shell (leere/kaputte
  * Sidebar, keine Community-Navigation).
@@ -66,6 +71,9 @@
     })();
     return true;
   }
+
+  // v1.1: fuer andere Module (Checkliste, Tour, Widgets)
+  window.GlDiaryWaOpen = openDiaryInWa;
 
   // 3) Klicks auf /diary-Links abfangen, wenn WA-Shell vorhanden
   document.addEventListener('click', function (e) {
