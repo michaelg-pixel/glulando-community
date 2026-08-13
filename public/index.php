@@ -1,14 +1,17 @@
 <?php
 /**
- * glulando.de — Application Entry Point v3.51
- * v3.51 13.08.2026: ROOT-ROUTING — "/" auf glulando.de/www.glulando.de
- *         leitet jetzt (302) auf /optinpilot. Die Optin-Pilot-Landingpage
- *         ist die neue Hauptseite der Marketing-Domain. Die bisherige
- *         Plattform-Startseite (views/marketing/home.php) bleibt unter
- *         /plattform erreichbar (im $marketingMap umgehaengt). Der Redirect
- *         liegt im Marketing-Host-Block VOR $marketingMap. Bewusst 302
- *         (nicht 301), damit die Entscheidung ohne Browser-Cache-Altlasten
- *         zurueckgedreht werden kann.
+ * glulando.de — Application Entry Point v3.52
+ * v3.52 13.08.2026: ROOT-ROUTING ZURUECKGEDREHT — "/" rendert wieder die
+ *         Glulando-Hauptseite (views/marketing/home.php). Der 302-Redirect
+ *         aus v3.51 auf /optinpilot ist entfernt: die KI-Community-Plattform
+ *         ist wieder die Startseite der Marketing-Domain. /plattform bleibt
+ *         als Alias auf dieselbe View bestehen (keine 404 fuer bereits
+ *         verteilte Links). Der Redirect war bewusst 302 — deshalb keine
+ *         Browser-Cache-Altlasten. /optinpilot bleibt unveraendert als
+ *         eigenstaendige Ads-Landingpage erreichbar.
+ *         + Leerer $path ('') wird auf '/' normalisiert.
+ * v3.51 13.08.2026: (rueckgaengig durch v3.52) "/" leitete 302 auf
+ *         /optinpilot, home.php lag nur unter /plattform.
  * v3.50 06.08.2026: + Public Dispatch fuer /zugang (Magic-Link-Login der
  *         Workshop-Teilnehmer, WsfJoinController::start, routes-wsf.php).
  *         Route war im Router registriert, wurde aber fuer Nicht-/api/-Pfade
@@ -519,17 +522,13 @@ if ($host === 'glulando.de' || $host === 'www.glulando.de') {
 
 // MARKETING-PAGES auf glulando.de
 if ($host === 'glulando.de' || $host === 'www.glulando.de') {
-    // v3.51: Startseite = Optin-Pilot-Landingpage.
-    // Muss VOR $marketingMap stehen. Query-String wird durchgereicht
-    // (utm_*, ?v= Split-Test-Variante), damit Ads-Tracking erhalten bleibt.
-    if ($path === '/' || $path === '') {
-        $qs = $_SERVER['QUERY_STRING'] ?? '';
-        header('Location: /optinpilot' . ($qs !== '' ? '?' . $qs : ''), true, 302);
-        exit;
-    }
+    // v3.52: Leerer Pfad auf '/' normalisieren, damit die Startseite auch
+    // dann greift, wenn REQUEST_URI keinen Slash enthaelt.
+    if ($path === '') { $path = '/'; }
 
     $marketingMap = [
-        '/plattform'   => 'home.php',   // v3.51: ehemalige Startseite
+        '/'            => 'home.php',   // v3.52: Startseite = KI-Community-Plattform
+        '/plattform'   => 'home.php',   // Alias (bereits verteilte Links)
         '/features'    => 'features.php',
         '/preise'      => 'pricing.php',
         '/ki-coach'    => 'ki-coach.php',
@@ -548,7 +547,7 @@ if ($host === 'glulando.de' || $host === 'www.glulando.de') {
         exit;
     }
     if ($path === '/founders') {
-        header('Location: https://glulando.de/plattform', true, 301); exit;
+        header('Location: https://glulando.de/', true, 301); exit;
     }
     if (preg_match('#^/features/([a-z0-9][a-z0-9\-]{1,80})$#i', $path, $fMatch)) {
         header('Cache-Control: public, max-age=300, s-maxage=600');
