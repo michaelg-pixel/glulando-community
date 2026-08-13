@@ -2,22 +2,26 @@
 // /partnerprogramm – öffentliche Affiliate-Seite für alle Software-Produkte.
 // Statisch, kein Framework (gleiches Muster wie /optinpilot).
 //
-// 13.08.2026 (3): Umlaute korrigiert. Die ASCII-Schreibweise (ue/ae/oe) war
-//   nur für Code-Kommentare gedacht, nicht für sichtbaren Text – auf einer
-//   Verkaufsseite wirkt sie unprofessionell. Datei ist UTF-8, Charset im Head
-//   gesetzt, also sind echte Umlaute unproblematisch.
+// 13.08.2026 (4): Video eingesetzt + echter DS24-Einladelink für OptinPilot.
+//   Wichtig: 'invite' ist der EINLADELINK (Produkt -> Reiter Links ->
+//   "Affiliates einladen"), NICHT der Promolink und nicht die Bestellseite.
+//   Über ihn registriert sich der Partner und die Partnerschaft wird
+//   automatisch genehmigt. Ein Link kann mehrere Produkte abdecken
+//   (kommagetrennte IDs, z.B. 528000,720612).
+//   Ist kein Einladelink hinterlegt, zeigt die Box "Partnerzugang anfragen"
+//   statt eines toten Buttons.
+// 13.08.2026 (3): Umlaute korrigiert.
 // 13.08.2026 (2): Provision einheitlich 45 %, Produkt-Cover ergänzt.
 //   OptinPilot-Cover kommt aus dem Kurs (courses.id=110).
 //
 // PFLEGE: Alles Änderbare steht im $PRODUCTS-Array unten.
-// TODO Michael: 1) $VIDEO_ID eintragen (Bunny Library 646432)
-//               2) Bewerbungs-Links aus dem DS24-Vendor-Backend eintragen
-//                  (Produkt -> Affiliates -> "Link zur Bewerbung")
-//               3) Werbematerial-Links (Drive/Ordner) eintragen
-//               4) Cover für Glulando + LeadBusiness (sonst Buchstaben-Kachel)
+// TODO Michael: 1) Einladelink für Glulando eintragen ('invite')
+//               2) Werbematerial-Links (Drive/Ordner) eintragen
+//               3) Cover für Glulando + LeadBusiness (sonst Buchstaben-Kachel)
 header('Content-Type: text/html; charset=utf-8');
 
-$VIDEO_ID = '';  // z.B. 'a87372f1-9d59-4aa8-b1a3-11fc951f7184'
+// Bunny Stream, Library 646432
+$VIDEO_ID = '76a752d2-e422-4c87-b04a-5a194155a7e8';
 
 $PRODUCTS = [
   [
@@ -31,7 +35,7 @@ $PRODUCTS = [
     'rate'   => '45 %',
     'payout' => 'ca. 269,55 € pro Verkauf &ndash; und erneut bei jeder Verlängerung',
     'status' => 'live',
-    'signup' => 'https://www.digistore24.com/product/528000',
+    'invite' => 'https://www.digistore24.com/signup/528000,720612/',
     'promo'  => '#material-optinpilot',
     'points' => [
       'Kalter Traffic läuft über einen kostenlosen 60-Minuten-Workshop',
@@ -50,7 +54,7 @@ $PRODUCTS = [
     'rate'   => '45 %',
     'payout' => 'ca. 269,55 € pro Verkauf',
     'status' => 'live',
-    'signup' => 'https://www.digistore24.com/product/693089',
+    'invite' => '',
     'promo'  => '#material-glulando',
     'points' => [
       'Hoher Warenkorb bei einmaliger Zahlung',
@@ -69,7 +73,7 @@ $PRODUCTS = [
     'rate'   => '45 %',
     'payout' => 'Provisionssatz steht fest, Preis folgt zum Start',
     'status' => 'soon',
-    'signup' => '',
+    'invite' => '',
     'promo'  => '',
     'points' => [
       'Vormerken lassen und beim Start als Erster bewerben',
@@ -238,12 +242,15 @@ footer{border-top:1px solid var(--line);padding:26px 0 40px;text-align:center;fo
           <?php foreach ($p['points'] as $pt): ?><li><?= e($pt) ?></li><?php endforeach; ?>
         </ul>
         <div class="acts">
-          <?php if ($p['status'] === 'live' && $p['signup'] !== ''): ?>
-            <a class="btn" href="<?= e($p['signup']) ?>" target="_blank" rel="noopener">Partner werden</a>
-            <a class="btn ghost" href="<?= e($p['promo']) ?>">Werbematerial ansehen</a>
-          <?php else: ?>
+          <?php if ($p['status'] !== 'live'): ?>
             <span class="btn off">Start folgt</span>
             <a class="btn ghost" href="#kontakt">Vormerken lassen</a>
+          <?php elseif ($p['invite'] !== ''): ?>
+            <a class="btn" href="<?= e($p['invite']) ?>" target="_blank" rel="noopener">Partner werden</a>
+            <a class="btn ghost" href="<?= e($p['promo']) ?>">Werbematerial ansehen</a>
+          <?php else: ?>
+            <a class="btn" href="#kontakt">Partnerzugang anfragen</a>
+            <a class="btn ghost" href="<?= e($p['promo']) ?>">Werbematerial ansehen</a>
           <?php endif; ?>
         </div>
       </div>
@@ -258,13 +265,13 @@ footer{border-top:1px solid var(--line);padding:26px 0 40px;text-align:center;fo
     <div class="cards">
       <div class="card">
         <div class="n">SCHRITT 01</div>
-        <h3>Bei Digistore24 bewerben</h3>
-        <p>Kostenloses Digistore24-Konto anlegen (falls noch nicht vorhanden) und über den Button beim gewünschten Produkt bewerben. Die Freischaltung erfolgt manuell.</p>
+        <h3>Partner werden</h3>
+        <p>Der Button führt auf die Digistore24-Anmeldung. Wer dort noch kein Konto hat, legt es kostenlos an; die Partnerschaft wird beim Abschluss automatisch freigeschaltet.</p>
       </div>
       <div class="card">
         <div class="n">SCHRITT 02</div>
         <h3>Link und Material holen</h3>
-        <p>Nach der Freischaltung steht der persönliche Promolink im Digistore24-Konto bereit. Banner, E-Mail-Vorlagen und Textbausteine liegen hier auf der Seite.</p>
+        <p>Der persönliche Promolink steht danach im Digistore24-Konto unter Konto &rarr; Partnerschaften bereit. Banner, E-Mail-Vorlagen und Textbausteine liegen hier auf der Seite.</p>
       </div>
       <div class="card">
         <div class="n">SCHRITT 03</div>
@@ -312,6 +319,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 40px;text-align:center;fo
   <div class="wrap" style="max-width:780px">
     <h2>Häufige Fragen</h2>
     <details><summary>Wie hoch ist die Provision genau?</summary><p>45 % auf den Nettoverkaufspreis, bei allen drei Produkten. Bei OptinPilot wird die Provision bei jeder Jahresverlängerung erneut fällig, solange die Lizenz bestehen bleibt. Maßgeblich sind immer die im Digistore24-Konto hinterlegten Konditionen.</p></details>
+    <details><summary>Ich habe noch kein Digistore24-Konto.</summary><p>Kein Problem: Der Button „Partner werden" führt auf die Digistore24-Registrierung. Das Konto ist kostenlos, und die Partnerschaft für die verknüpften Produkte wird beim Abschluss automatisch genehmigt.</p></details>
     <details><summary>Wann und wie wird ausgezahlt?</summary><p>Auszahlung, Widerrufsfristen und Zahlungsintervalle richten sich nach den Bedingungen von Digistore24. Die Abrechnung erfolgt dort automatisch, ohne Rechnungsstellung an uns.</p></details>
     <details><summary>Der Kauf passiert erst Tage nach dem Klick. Bekomme ich die Provision trotzdem?</summary><p>Ja. Der Interessent meldet sich zuerst zum kostenlosen Workshop an und erhält das Angebot später in der Community. Die Zuordnung wird beim ersten Klick gesetzt und beim Kauf-Link zusätzlich mitgegeben, damit sie auch bei Gerätewechsel bestehen bleibt.</p></details>
     <details><summary>Darf ich mit Zahlen oder Einkommensbeispielen werben?</summary><p>Nein. Aussagen zu Verdienst, Ergebnissen oder Erfolgen sind nicht erlaubt &ndash; weder in Anzeigen noch in E-Mails. Bitte ausschließlich beschreiben, was die Software tut. Bei Verstößen wird die Partnerschaft beendet.</p></details>
