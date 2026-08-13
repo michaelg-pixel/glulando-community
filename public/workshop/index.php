@@ -8,28 +8,29 @@
 //   auf https://glulando.de/). Zusaetzlich weiterhin unter /workshop/
 //   erreichbar. Die bisherige Plattform-Startseite liegt unter /plattform.
 //
+// ANMELDUNG 13.08.2026: Platzhalter raus, echtes Embed drin —
+//   <div id="gl-webinar" data-webinar="community-aufbau-workshop"
+//        data-api="community.glulando.de">
+//   data-api ist PFLICHT: die Seite laeuft auf glulando.de, die Webinar-API
+//   aber auf community.glulando.de. Ohne das Attribut ginge der Call an den
+//   falschen Host und das Formular bliebe leer.
+//   KEIN data-variant setzen — sonst ist der Splittest (?v=A / ?v=B) tot und
+//   auch die automatische Kanal-Erkennung (utm_source / fbclid / Referrer)
+//   kommt nicht zum Zug.
+//
 // FOOTER 13.08.2026: Links "Plattform" und "Preise" entfernt. Der Footer
-//   fuehrt jetzt nur noch Rechtstexte, Partnerprogramm und Cookie-
-//   Einstellungen. Grund: die Seite soll eine reine Workshop-Anmeldeseite
-//   bleiben — ein Preis-Link im Footer macht sie fuer Meta-Ads angreifbar
-//   (Verkaufsseite statt Anmeldeseite) und zieht Klicks aus dem Funnel.
+//   fuehrt nur noch Rechtstexte, Partnerprogramm und Cookie-Einstellungen —
+//   die Seite soll eine reine Workshop-Anmeldeseite bleiben.
 //
 // DESIGN 13.08.2026: Dark Mode analog /optinpilot/ (gleiche Flaechen,
-//   gleiche Kartenlogik), Akzentfarbe aber Glulando-Gold statt Gruen —
-//   damit die Seite dunkel wie die Pilot-Seite wirkt, die Marke aber
-//   erkennbar bleibt.
+//   gleiche Kartenlogik), Akzentfarbe aber Glulando-Gold statt Gruen.
 //
-// BEWUSST NOCH OHNE:
-//   1) Video  -> Platzhalter .vidbox. Sobald das Bunny-Video existiert:
-//      .vidbox-Inhalt ersetzen durch
-//      <iframe src="https://iframe.mediadelivery.net/embed/646432/{VIDEO_ID}?autoplay=false&preload=true&responsive=true"
-//              loading="lazy" allowfullscreen
-//              allow="accelerometer;gyroscope;autoplay;encrypted-media;picture-in-picture;"></iframe>
-//   2) Anmeldeformular -> Platzhalter .soonbox. Sobald Webinar + Sequenz
-//      angelegt sind: .soonbox-Inhalt ersetzen durch
-//      <div id="gl-webinar" data-webinar="{SLUG}" data-api="community.glulando.de"></div>
-//      und unten das auskommentierte webinar-embed.js aktivieren.
-//      KEIN data-variant setzen — sonst ist der Splittest (?v=A/?v=B) tot.
+// NOCH OFFEN:
+//   Video -> Platzhalter .vidbox. Sobald das Bunny-Video existiert,
+//   .vidbox-Inhalt ersetzen durch
+//   <iframe src="https://iframe.mediadelivery.net/embed/646432/{VIDEO_ID}?autoplay=false&preload=true&responsive=true"
+//           loading="lazy" allowfullscreen
+//           allow="accelerometer;gyroscope;autoplay;encrypted-media;picture-in-picture;"></iframe>
 //
 // Texte Meta-Ads-konform: keine Einkommens-/Ergebnisversprechen, keine
 // unterstellten persoenlichen Merkmale, keine falsche Verknappung.
@@ -109,9 +110,7 @@ p{margin:0 0 14px;color:var(--mut)}
 .formcard{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:22px;box-shadow:0 24px 60px -30px rgba(0,0,0,.9)}
 .formcard h3{margin-bottom:4px}
 .formcard .sub{font-size:14px;margin-bottom:16px}
-.soonbox{background:rgba(255,255,255,.03);border:1px dashed var(--line2);border-radius:12px;padding:20px 18px;text-align:center}
-.soonbox .st{font-weight:700;color:#c3cede;font-size:15px;margin-bottom:6px}
-.soonbox p{font-size:14px;margin:0}
+#gl-webinar{min-height:180px}
 .mini{font-size:12px;color:var(--dim);text-align:center;margin:14px 0 0}
 /* Karten */
 .cards{display:grid;gap:16px}
@@ -133,8 +132,6 @@ details[open] summary::after{content:"–"}
 details p{margin:12px 0 0;font-size:15px}
 .btn{display:block;width:100%;text-align:center;background:var(--gold);color:#1a1405;font-weight:800;font-size:16px;padding:16px 22px;border-radius:12px;text-decoration:none;border:0;min-height:56px}
 .btn:hover{background:var(--gold2)}
-.btn-soft{display:inline-block;margin-top:14px;background:transparent;border:1px solid rgba(232,201,122,.45);color:var(--goldsoft);font-weight:700;font-size:14px;padding:11px 18px;border-radius:9px;text-decoration:none}
-.btn-soft:hover{background:rgba(232,201,122,.1)}
 .bar{position:fixed;left:0;right:0;bottom:0;z-index:50;padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:rgba(7,11,18,.94);backdrop-filter:blur(10px);border-top:1px solid var(--line);transform:translateY(120%);transition:transform .25s}
 .bar.on{transform:none}
 @media(min-width:900px){.bar{display:none}}
@@ -189,12 +186,9 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
       <div class="formcard" id="anmeldung">
         <h3>Kostenlos anmelden</h3>
         <p class="sub">Startzeit auswählen, Name und E-Mail eintragen. Der Zugangslink kommt per E-Mail.</p>
-        <!-- Platzhalter: hier kommt <div id="gl-webinar" ...> (siehe Kopf der Datei) -->
-        <div class="soonbox">
-          <div class="st">Die Anmeldung öffnet in Kürze</div>
-          <p>Die Termine für den nächsten Workshop werden gerade eingerichtet. Diese Seite bleibt unter derselben Adresse erreichbar.</p>
-          <a class="btn-soft" href="/plattform">Bis dahin: Glulando ansehen</a>
-        </div>
+        <!-- Kein data-variant: ?v=A / ?v=B steuert den Splittest,
+             sonst greift die automatische Kanal-Erkennung. -->
+        <div id="gl-webinar" data-webinar="community-aufbau-workshop" data-api="community.glulando.de"></div>
         <p class="mini">Kostenlos &middot; Kein Abo &middot; Kein Verkaufswebinar &middot; Abmeldung jederzeit möglich</p>
       </div>
     </div>
@@ -302,8 +296,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
 
 <div class="bar" id="glBar"><a class="btn" href="#anmeldung">Kostenlos anmelden</a></div>
 
-<!-- Aktivieren, sobald das Anmelde-Embed eingesetzt ist:
-<script src="https://community.glulando.de/assets/js/webinar-embed.js" defer></script> -->
+<script src="https://community.glulando.de/assets/js/webinar-embed.js" defer></script>
 <script src="/optinpilot/cookie-consent.js" defer></script>
 <script>
 (function(){
