@@ -1,5 +1,5 @@
 /**
- * gl-ds24-aff.js v1.2 (13.08.2026)
+ * gl-ds24-aff.js v1.3 (13.08.2026)
  *
  * Haelt die Digistore24-Affiliate-Zuordnung ueber den kompletten Funnel:
  *   Affiliate-Promolink -> /optinpilot/ (?aff=) -> Workshop -> Community -> Kauf
@@ -8,21 +8,29 @@
  * Wartezeiten zwischen Klick und Kauf oft nicht. Der Kauf-Link wird im Workshop-
  * Funnel aber erst Tage spaeter in der Community gezeigt.
  *
+ * Drei Quellen, in dieser Reihenfolge:
+ *   1. ?aff= in der URL          (Erstkontakt ueber den Promolink)
+ *   2. Cookie / localStorage     (gleicher Browser, 180 Tage)
+ *   3. Server                    (GET /api/v1/me/ds24-referral, eingeloggt)
+ *
+ * v1.3 – SERVER ALS RUECKFALLEBENE:
+ *   In der Community wird die am User gespeicherte Kennung nachgeladen, wenn
+ *   lokal nichts mehr da ist. Damit ueberlebt die Zuordnung geloeschte Cookies
+ *   und Geraetewechsel — Voraussetzung ist nur, dass das Mitglied eingeloggt
+ *   ist, und genau das ist es beim Kauf-CTA immer.
+ *
  * v1.2 – SERVERSEITIGE SPEICHERUNG:
- *   Der Cookie ist nur noch der Transportweg, nicht mehr der Speicher. Bei der
- *   Workshop-Anmeldung wird die Affiliate-ID an die API mitgeschickt und dort
- *   dauerhaft abgelegt (webinar_registrations.ds24_aff +
- *   users.referral_digistore_id, WebinarEmbedController v1.7). Loescht der
- *   Interessent danach seine Cookies, bleibt die Zuordnung erhalten.
- *   Umgesetzt als Wrapper um window.fetch, damit webinar-embed.js unangetastet
- *   bleibt — das Formular ist der kritischste Pfad im Funnel.
+ *   Bei der Workshop-Anmeldung wird die Affiliate-ID an die API mitgeschickt
+ *   und dort abgelegt (webinar_registrations.ds24_aff +
+ *   users.referral_digistore_id, WebinarEmbedController v1.7). Umgesetzt als
+ *   Wrapper um window.fetch, damit webinar-embed.js unangetastet bleibt — das
+ *   Formular ist der kritischste Pfad im Funnel.
  *
  * v1.1 – Einwilligung (TDDDG §25):
- *   Gespeichert (Cookie + localStorage) wird NUR bei Einwilligung in die
- *   Kategorie "partner" (siehe cookie-consent.js). Ohne Einwilligung bleibt
- *   der Affiliate rein im Arbeitsspeicher und gilt nur fuer diesen Seitenaufruf.
+ *   Im Endgeraet gespeichert (Cookie + localStorage) wird NUR bei Einwilligung
+ *   in die Kategorie "partner" (cookie-consent.js). Ohne Einwilligung bleibt
+ *   der Affiliate im Arbeitsspeicher und gilt nur fuer diesen Seitenaufruf.
  *   Widerruf loescht die Speicherung sofort.
- *   Lesen ist immer erlaubt: In der Community wird nur gelesen.
  *
  * Cookie-Domain: .glulando.de -> gilt auch auf community.glulando.de
  * Laufzeit: 180 Tage
@@ -197,11 +205,42 @@
     };
   })();
 
+  /**
+   * v1.3: Rueckfallebene Server.
+   * Nur in der eingeloggten Community und nur, wenn lokal nichts mehr da ist.
+   * Der Wert kommt aus users.referral_digistore_id — dort steht er seit der
+   * Workshop-Anmeldung. Fehler werden geschluckt: ohne Antwort bleibt es beim
+   * bisherigen Verhalten (DS24-eigener Cookie).
+   */
+  function loadServerAff() {
+    if (location.hostname.indexOf('glulando.de') === -1) return;
+    if (getAff()) return;
+
+    var token = '';
+    try { token = localStorage.getItem('token') || ''; } catch (e) {}
+    if (!token) return;
+
+    fetch('/api/v1/me/ds24-referral', {
+      headers: { 'Authorization': 'Bearer ' + token }
+    })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) {
+        var aff = j && ((j.data && j.data.aff) || j.aff);
+        aff = clean(aff);
+        if (!aff) return;
+        memAff = aff;
+        persist();      // nur mit Einwilligung, sonst bleibt es im Speicher
+        decorateAll();  // bereits gerenderte Kauf-Links nachziehen
+      })
+      .catch(function () {});
+  }
+
   capture();
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', function () { decorateAll(); });
+    document.addEventListener('DOMContentLoaded', function () { decorateAll(); loadServerAff(); });
   } else {
     decorateAll();
+    loadServerAff();
   }
 
   window.GlAff = { get: getAff, campaign: getCam, decorate: decorate, refresh: decorateAll };
