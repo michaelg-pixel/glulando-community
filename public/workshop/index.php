@@ -8,6 +8,12 @@
 //   auf https://glulando.de/). Zusaetzlich weiterhin unter /workshop/
 //   erreichbar. Die bisherige Plattform-Startseite liegt unter /plattform.
 //
+// FOOTER 13.08.2026: Links "Plattform" und "Preise" entfernt. Der Footer
+//   fuehrt jetzt nur noch Rechtstexte, Partnerprogramm und Cookie-
+//   Einstellungen. Grund: die Seite soll eine reine Workshop-Anmeldeseite
+//   bleiben — ein Preis-Link im Footer macht sie fuer Meta-Ads angreifbar
+//   (Verkaufsseite statt Anmeldeseite) und zieht Klicks aus dem Funnel.
+//
 // DESIGN 13.08.2026: Dark Mode analog /optinpilot/ (gleiche Flaechen,
 //   gleiche Kartenlogik), Akzentfarbe aber Glulando-Gold statt Gruen —
 //   damit die Seite dunkel wie die Pilot-Seite wirkt, die Marke aber
@@ -282,8 +288,6 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
 <footer>
   <div class="wrap">
     <div class="flinks">
-      <a href="/plattform">Plattform</a>
-      <a href="/preise">Preise</a>
       <a href="/legal/impressum">Impressum</a>
       <a href="/legal/datenschutz">Datenschutz</a>
       <a href="/legal/agb">AGB</a>
