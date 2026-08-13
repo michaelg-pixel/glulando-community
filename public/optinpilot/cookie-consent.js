@@ -9,6 +9,14 @@
  *  - Widerruf jederzeit ueber Footer-Link "Cookie-Einstellungen"
  *  - Einwilligung wird mit Zeitstempel + Version protokolliert (localStorage)
  *
+ * 13.08.2026 – v2: eigene Kategorie "partner" fuer die Affiliate-/
+ * Provisionszuordnung (gl-ds24-aff.js). Bewusst getrennt vom Meta-Pixel,
+ * weil es ein anderer Zweck ist: Zuordnung eines Verkaufs zum werbenden
+ * Partner, nicht Reichweitenmessung. Ohne diese Einwilligung wird nichts
+ * gespeichert (kein Cookie, kein localStorage).
+ * KEIN VERSION-Bump: Altbestaende haben kein "partner"-Feld und erben den
+ * Marketing-Wert, sonst muesste jeder Besucher erneut entscheiden.
+ *
  * Integration Meta-Pixel (spaeter):
  *   window.addEventListener('gl:consent', function(e){
  *     if (e.detail.marketing) { ...Pixel-Snippet hier laden... }
@@ -30,12 +38,20 @@
       var raw = localStorage.getItem(KEY);
       if (!raw) return null;
       var o = JSON.parse(raw);
-      return (o && o.v === VERSION) ? o : null;
+      if (!o || o.v !== VERSION) return null;
+      // Altbestand ohne eigene Partner-Entscheidung: erbt Marketing
+      if (typeof o.partner !== 'boolean') o.partner = !!o.marketing;
+      return o;
     } catch (e) { return null; }
   }
 
-  function write(marketing) {
-    var o = { v: VERSION, marketing: !!marketing, ts: new Date().toISOString() };
+  function write(marketing, partner) {
+    var o = {
+      v: VERSION,
+      marketing: !!marketing,
+      partner: !!partner,
+      ts: new Date().toISOString()
+    };
     try { localStorage.setItem(KEY, JSON.stringify(o)); } catch (e) {}
     window.glConsent = o;
     try {
@@ -107,7 +123,7 @@
       '<div class="cc-in">' +
         '<div>' +
           '<h2>Cookies &amp; Reichweitenmessung</h2>' +
-          '<p>Technisch notwendige Cookies setzen wir immer. Zusätzlich möchten wir Cookies für Marketing und Reichweitenmessung verwenden (u.&nbsp;a. Meta-Pixel), um die Wirksamkeit unserer Anzeigen zu messen. Dabei können Daten in die USA übertragen werden. Die Einwilligung ist freiwillig und jederzeit widerrufbar. Mehr dazu in der <a href="' + PRIVACY_URL + '" target="_blank" rel="noopener">Datenschutzerklärung</a>.</p>' +
+          '<p>Technisch notwendige Cookies setzen wir immer. Zusätzlich möchten wir Cookies für Marketing und Reichweitenmessung verwenden (u.&nbsp;a. Meta-Pixel) sowie für die Zuordnung einer Empfehlung zum werbenden Partner. Dabei können Daten in die USA übertragen werden. Die Einwilligung ist freiwillig und jederzeit widerrufbar. Mehr dazu in der <a href="' + PRIVACY_URL + '" target="_blank" rel="noopener">Datenschutzerklärung</a>.</p>' +
         '</div>' +
         '<div class="cc-btns">' +
           '<button type="button" class="cc-b cc-b-ok" data-cc="all">Alle akzeptieren</button>' +
@@ -126,8 +142,8 @@
       var b = e.target.closest ? e.target.closest('[data-cc]') : null;
       if (!b) return;
       var a = b.getAttribute('data-cc');
-      if (a === 'all') { write(true); removeBanner(); }
-      else if (a === 'none') { write(false); removeBanner(); }
+      if (a === 'all') { write(true, true); removeBanner(); }
+      else if (a === 'none') { write(false, false); removeBanner(); }
       else if (a === 'settings') { openSettings(); }
     });
   }
@@ -156,6 +172,10 @@
           '<div><b>Marketing &amp; Reichweitenmessung</b><span>Meta-Pixel. Misst, welche Anzeige zur Anmeldung geführt hat. Datenübermittlung in die USA möglich.</span></div>' +
           '<label class="cc-sw"><input type="checkbox" id="cc-mk" ' + (cur && cur.marketing ? 'checked' : '') + ' aria-label="Marketing erlauben"><i></i></label>' +
         '</div>' +
+        '<div class="cc-row">' +
+          '<div><b>Partnerprogramm</b><span>Merkt sich, über welchen Partner du hergekommen bist, damit dessen Empfehlung bei einem späteren Kauf zugeordnet werden kann. Keine Werbeprofile.</span></div>' +
+          '<label class="cc-sw"><input type="checkbox" id="cc-pt" ' + (cur && cur.partner ? 'checked' : '') + ' aria-label="Partnerprogramm erlauben"><i></i></label>' +
+        '</div>' +
         '<div style="display:grid;gap:10px;grid-template-columns:1fr 1fr;margin-top:18px">' +
           '<button type="button" class="cc-b cc-b-ok" data-cc="save">Auswahl speichern</button>' +
           '<button type="button" class="cc-b cc-b-no" data-cc="allmodal">Alle akzeptieren</button>' +
@@ -168,9 +188,10 @@
     document.body.appendChild(ov);
 
     var mk = ov.querySelector('#cc-mk');
+    var pt = ov.querySelector('#cc-pt');
 
-    function done(val) {
-      write(val);
+    function done(marketing, partner) {
+      write(marketing, partner);
       if (ov.parentNode) ov.parentNode.removeChild(ov);
       removeBanner();
     }
@@ -178,8 +199,8 @@
     ov.addEventListener('click', function (e) {
       var b = e.target.closest ? e.target.closest('[data-cc]') : null;
       if (b) {
-        if (b.getAttribute('data-cc') === 'save') return done(!!mk.checked);
-        if (b.getAttribute('data-cc') === 'allmodal') return done(true);
+        if (b.getAttribute('data-cc') === 'save') return done(!!(mk && mk.checked), !!(pt && pt.checked));
+        if (b.getAttribute('data-cc') === 'allmodal') return done(true, true);
       }
       if (e.target === ov && read()) { ov.parentNode.removeChild(ov); }
     });
