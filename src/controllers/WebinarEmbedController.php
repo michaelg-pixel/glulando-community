@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — WebinarEmbedController v1.7
+ * glulando.de — WebinarEmbedController v1.7.1
  *
  * API fuer das einbettbare Webinar-Anmeldeformular (webinar-embed.js).
  * Erlaubt eigene Anmeldeseiten + Splittest (variant) + WhatsApp-Weg (DMChamp).
@@ -10,6 +10,9 @@
  *   POST /api/v1/webinar-embed/{slug}/register   → register() E-Mail-Anmeldung
  *   POST /api/v1/webinar-embed/{slug}/wa-click   → waClick() WhatsApp-Klick-Tracking
  *
+ * v1.7.1 13.08.2026: FIX lockReferral() nutzte query() — das ist im
+ *   Database-Wrapper der SELECT-Weg (fetchAll auf einem UPDATE). Fuer
+ *   schreibende Statements ist execute() vorgesehen.
  * v1.7 13.08.2026: AFFILIATE-ZUORDNUNG SERVERSEITIG.
  *   Bisher lebte die DS24-Affiliate-ID nur im Browser-Cookie. Loescht der
  *   Interessent seine Cookies, wechselt er das Geraet oder greift Safari-ITP,
@@ -423,12 +426,13 @@ class WebinarEmbedController
      * PartnerReferralMapController bereits auswerten.
      * FIRST TOUCH: nur setzen, wenn noch nichts hinterlegt ist.
      * Fail-silent, die Anmeldung darf daran nie scheitern.
+     * v1.7.1: execute() statt query() — query() ist der SELECT-Weg.
      */
     private function lockReferral(?int $userId, string $aff): void
     {
         if (!$userId || $aff === '') return;
         try {
-            $this->db->query(
+            $this->db->execute(
                 "UPDATE users
                     SET referral_digistore_id = ?, referral_locked_at = NOW()
                   WHERE id = ?
