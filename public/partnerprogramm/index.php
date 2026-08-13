@@ -2,24 +2,25 @@
 // /partnerprogramm – öffentliche Affiliate-Seite für alle Software-Produkte.
 // Statisch, kein Framework (gleiches Muster wie /optinpilot).
 //
-// 13.08.2026 (5): Bugfix — im Placeholder-Style stand ein ungültiger Farbwert
-//   (Fremdzeichen statt Hex). Browser verwarfen die Deklaration still.
-// 13.08.2026 (4): Anmeldung ergänzt. Bisher führte "Partner werden" direkt zu
-//   Digistore24 – dadurch landete kein einziger Partner in
-//   affiliate_preregistrations und es gab weder einen Glulando-Promolink noch
-//   eine dokumentierte Einwilligung. Jetzt: Formular -> POST
-//   /api/v1/affiliate/preregister (setzt consent_at, schickt Bestaetigungsmail,
-//   traegt in die Mailjet-Liste ein) -> Promolink + DS24-Bewerbung als Schritt 2.
+// 13.08.2026 (6): Bugfix – die Links in Schritt 2 zeigten auf
+//   digistore24.com/product/{id} und damit auf die KAUF-Seite statt auf die
+//   Affiliate-Bewerbung. Ersetzt durch EINEN Sammel-Signup-Link ($DS24_SIGNUP),
+//   der alle Produkte des Kontos in einem Vorgang zur Bewerbung anbietet.
+// 13.08.2026 (5): Bugfix — ungültiger Farbwert im Placeholder-Style.
+// 13.08.2026 (4): Anmeldung ergänzt (POST /api/v1/affiliate/preregister).
 // 13.08.2026 (3): Umlaute korrigiert.
 // 13.08.2026 (2): Provision einheitlich 45 %, Produkt-Cover ergänzt.
 //
-// PFLEGE: Alles Änderbare steht im $PRODUCTS-Array unten.
+// PFLEGE: Alles Änderbare steht in $DS24_SIGNUP und im $PRODUCTS-Array unten.
 // TODO Michael: 1) $VIDEO_ID eintragen (Bunny Library 646432)
 //               2) Werbematerial-Links (Drive/Ordner) eintragen
 //               3) Cover für Glulando + LeadBusiness (sonst Buchstaben-Kachel)
 header('Content-Type: text/html; charset=utf-8');
 
 $VIDEO_ID = '';  // z.B. 'a87372f1-9d59-4aa8-b1a3-11fc951f7184'
+
+// Sammel-Bewerbung: ein Digistore24-Formular für alle Produkte des Kontos.
+$DS24_SIGNUP = 'https://www.digistore24.com/signup/579146,451108,522562,564003,576933,537777,540636,518670,575455,578298,519182,563914,564185,548342,706402,520874,526994,527006,525882,526450,519968,513032,579083,525883,575288,541456,541901,520430,528089,527271,713768,713813,713806,713802,713811,688674,527269,713799,528090,515452,517944,613762,613807,612883,613231,613159,612661,521035,515994,516174,685858,690166,690169,710144,702273,702312,700807,521717,522889,522890,518721,518842,519382,535676,528000,720612,516873,536004,564670,605796,605768,609558,609559,609561,516872,516408,517947,516432,613818,514949,522559,514886,518167,443108/';
 
 $PRODUCTS = [
   [
@@ -33,7 +34,6 @@ $PRODUCTS = [
     'rate'   => '45 %',
     'payout' => 'ca. 269,55 € pro Verkauf &ndash; und erneut bei jeder Verlängerung',
     'status' => 'live',
-    'signup' => 'https://www.digistore24.com/product/528000',
     'promo'  => '#material-optinpilot',
     'points' => [
       'Kalter Traffic läuft über einen kostenlosen 60-Minuten-Workshop',
@@ -52,7 +52,6 @@ $PRODUCTS = [
     'rate'   => '45 %',
     'payout' => 'ca. 269,55 € pro Verkauf',
     'status' => 'live',
-    'signup' => 'https://www.digistore24.com/product/693089',
     'promo'  => '#material-glulando',
     'points' => [
       'Hoher Warenkorb bei einmaliger Zahlung',
@@ -71,7 +70,6 @@ $PRODUCTS = [
     'rate'   => '45 %',
     'payout' => 'Provisionssatz steht fest, Preis folgt zum Start',
     'status' => 'soon',
-    'signup' => '',
     'promo'  => '',
     'points' => [
       'Vormerken lassen und beim Start als Erster bewerben',
@@ -191,10 +189,10 @@ details p{margin:12px 0 0;font-size:14.5px}
 .linkbox code{flex:1;font-size:13px;color:var(--acc);word-break:break-all;line-height:1.5}
 .cpy{background:var(--acc);color:#06210f;border:0;border-radius:8px;padding:9px 13px;font-size:13px;font-weight:800;cursor:pointer;flex-shrink:0;font-family:inherit}
 .cpy.ok{background:#1f5e3a;color:#fff}
-.ds24list{display:grid;gap:8px;margin-top:14px}
-.ds24list a{display:block;padding:12px 14px;border:1px solid var(--line);border-radius:10px;text-decoration:none;font-size:14px;color:var(--tx);font-weight:600}
-.ds24list a:hover{border-color:var(--acc)}
-.ds24list a span{display:block;font-size:12px;color:var(--mut);font-weight:400;margin-top:2px}
+.ds24box{margin-top:14px}
+.ds24box a{display:block;padding:15px 16px;border:1px solid rgba(245,158,11,.4);background:rgba(245,158,11,.08);border-radius:12px;text-decoration:none;font-size:15px;color:var(--tx);font-weight:700;text-align:center;min-height:50px}
+.ds24box a:hover{border-color:var(--warn)}
+.ds24box a span{display:block;font-size:12.5px;color:var(--mut);font-weight:400;margin-top:4px}
 footer{border-top:1px solid var(--line);padding:26px 0 40px;text-align:center;font-size:13px;color:#7d8aa1}
 .flinks{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 18px}
 .flinks a{color:#9aa8c0;text-decoration:none}
@@ -291,7 +289,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 40px;text-align:center;fo
       <div class="card">
         <div class="n">SCHRITT 02</div>
         <h3>Bei Digistore24 bewerben</h3>
-        <p>Für die Auszahlung braucht es zusätzlich die Freigabe im Digistore24-Konto. Die Links dazu erscheinen nach der Anmeldung. Die Freischaltung erfolgt manuell.</p>
+        <p>Für die Auszahlung braucht es zusätzlich die Freigabe im Digistore24-Konto. Nach der Anmeldung erscheint ein Link, über den sich alle Produkte in einem Vorgang bewerben lassen. Die Freischaltung erfolgt manuell.</p>
       </div>
       <div class="card">
         <div class="n">SCHRITT 03</div>
@@ -336,11 +334,9 @@ footer{border-top:1px solid var(--line);padding:26px 0 40px;text-align:center;fo
         <p id="sf-hint" style="font-size:14.5px">Deine Partner-ID ist hinterlegt. Das ist dein persönlicher Link:</p>
         <div class="linkbox"><code id="sf-link"></code><button type="button" class="cpy" id="sf-cpy">Kopieren</button></div>
         <p style="font-size:13px">Er führt auf den kostenlosen Workshop. Meldet sich jemand dort an, wird deine Kennung dauerhaft am Kontakt gespeichert &ndash; auch wenn der Kauf erst Tage später erfolgt.</p>
-        <p class="note" style="font-size:13.5px;margin-top:18px">Noch ein Schritt: Für die Auszahlung musst du dich zusätzlich bei Digistore24 als Affiliate bewerben.</p>
-        <div class="ds24list">
-          <?php foreach ($PRODUCTS as $p): if ($p['status'] !== 'live' || $p['signup'] === '') continue; ?>
-          <a href="<?= e($p['signup']) ?>" target="_blank" rel="noopener">↗ <?= e($p['name']) ?> bei Digistore24 bewerben<span><?= e($p['price']) ?> &middot; <?= e($p['rate']) ?> auf das Hauptprodukt</span></a>
-          <?php endforeach; ?>
+        <p class="note" style="font-size:13.5px;margin-top:18px">Noch ein Schritt: Für die Auszahlung musst du dich bei Digistore24 als Affiliate bewerben. Über den folgenden Link werden alle Produkte in einem Vorgang beantragt &ndash; das ist die Bewerbung, keine Bestellung.</p>
+        <div class="ds24box">
+          <a href="<?= e($DS24_SIGNUP) ?>" target="_blank" rel="noopener">↗ Jetzt bei Digistore24 als Partner bewerben<span>Alle Produkte in einem Antrag &middot; kostenlos &middot; Freigabe manuell</span></a>
         </div>
       </div>
     </div>
@@ -383,6 +379,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 40px;text-align:center;fo
   <div class="wrap" style="max-width:780px">
     <h2>Häufige Fragen</h2>
     <details><summary>Wie hoch ist die Provision genau?</summary><p>45 % auf den Nettoverkaufspreis des Hauptprodukts, bei allen drei Produkten. Zusatzangebote, die im Bestellprozess oder danach hinzukommen, sind nicht Teil der Provision. Bei OptinPilot wird die Provision bei jeder Jahresverlängerung erneut fällig, solange die Lizenz bestehen bleibt. Maßgeblich sind immer die im Digistore24-Konto hinterlegten Konditionen.</p></details>
+    <details><summary>Muss ich mich für jedes Produkt einzeln bewerben?</summary><p>Nein. Nach der Anmeldung auf dieser Seite erscheint ein Sammel-Link zu Digistore24, über den alle Produkte in einem Vorgang beantragt werden. Der Link ist eine Bewerbung als Partner &ndash; es entstehen keine Kosten und es wird nichts bestellt.</p></details>
     <details><summary>Wann und wie wird ausgezahlt?</summary><p>Auszahlung, Widerrufsfristen und Zahlungsintervalle richten sich nach den Bedingungen von Digistore24. Die Abrechnung erfolgt dort automatisch, ohne Rechnungsstellung an uns.</p></details>
     <details><summary>Der Kauf passiert erst Tage nach dem Klick. Bekomme ich die Provision trotzdem?</summary><p>Ja. Der Interessent meldet sich zuerst zum kostenlosen Workshop an und erhält das Angebot später in der Community. Deine Kennung wird bei der Anmeldung fest am Kontakt gespeichert und beim Kauf-Link mitgegeben &ndash; sie überlebt damit auch gelöschte Cookies und einen Gerätewechsel.</p></details>
     <details><summary>Darf ich mit Zahlen oder Einkommensbeispielen werben?</summary><p>Nein. Aussagen zu Verdienst, Ergebnissen oder Erfolgen sind nicht erlaubt &ndash; weder in Anzeigen noch in E-Mails. Bitte ausschließlich beschreiben, was die Software tut. Bei Verstößen wird die Partnerschaft beendet.</p></details>
