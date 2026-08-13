@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — WebinarEmbedController v1.6
+ * glulando.de — WebinarEmbedController v1.7
  *
  * API fuer das einbettbare Webinar-Anmeldeformular (webinar-embed.js).
  * Erlaubt eigene Anmeldeseiten + Splittest (variant) + WhatsApp-Weg (DMChamp).
@@ -10,6 +10,19 @@
  *   POST /api/v1/webinar-embed/{slug}/register   → register() E-Mail-Anmeldung
  *   POST /api/v1/webinar-embed/{slug}/wa-click   → waClick() WhatsApp-Klick-Tracking
  *
+ * v1.7 13.08.2026: AFFILIATE-ZUORDNUNG SERVERSEITIG.
+ *   Bisher lebte die DS24-Affiliate-ID nur im Browser-Cookie. Loescht der
+ *   Interessent seine Cookies, wechselt er das Geraet oder greift Safari-ITP,
+ *   war die Zuordnung weg — und das faellt im Workshop-Funnel besonders ins
+ *   Gewicht, weil der Kauf-Link erst Tage spaeter in der Community erscheint.
+ *   Jetzt wird die ID bei der Anmeldung mitgeschickt (gl-ds24-aff.js) und
+ *   dauerhaft gespeichert:
+ *     - webinar_registrations.ds24_aff / .ds24_cam  → Lead-Ebene, jede Anmeldung
+ *     - users.referral_digistore_id + referral_locked_at → User-Ebene
+ *       (bestehende Felder, die der Superadmin-Partner-Chip bereits auswertet)
+ *   Auf User-Ebene gilt FIRST TOUCH: ein bereits gesetzter Partner wird nicht
+ *   ueberschrieben. Sonst koennte ein zweiter Affiliate einen fremden Lead
+ *   einfach uebernehmen, indem er ihn ein zweites Mal anmeldet.
  * v1.6 11.08.2026: JIT-Vorlauf auf 60 s + Antwort nicht mehr cachebar.
  *   (1) Der Mindestvorlauf von 90 s liess den JIT-Slot zu frueh auf den
  *       naechsten Rasterpunkt springen: um 09:44:30 war 09:45 nur 30 s
@@ -130,6 +143,17 @@ class WebinarEmbedController
             while (ob_get_level() > 0) { @ob_end_flush(); }
             @flush();
         }
+    }
+
+    /**
+     * v1.7: DS24-Kennungen saeubern. Erlaubt sind die Zeichen, die
+     * Digistore24 fuer Affiliate-IDs und campaignkeys zulaesst; alles andere
+     * fliegt raus, damit nichts Fremdes in die Kauf-URL wandern kann.
+     */
+    private function cleanDs24(string $v): string
+    {
+        $v = preg_replace('/[^A-Za-z0-9._@\-]/', '', trim($v));
+        return substr((string)$v, 0, 64);
     }
 
     /**
@@ -329,6 +353,10 @@ class WebinarEmbedController
         $datenschutz = !empty($body['datenschutz']);
         $newsletter  = !empty($body['newsletter']);
 
+        // v1.7: Affiliate-Zuordnung aus dem Promolink (gl-ds24-aff.js).
+        $aff = $this->cleanDs24((string)($body['aff'] ?? ''));
+        $cam = $this->cleanDs24((string)($body['campaignkey'] ?? ''));
+
         if ($name === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
             $this->json(['success' => false, 'message' => 'Bitte Name und gültige E-Mail angeben.'], 422);
         }
@@ -346,10 +374,12 @@ class WebinarEmbedController
             $regId = (int)$this->db->insert(
                 "INSERT INTO webinar_registrations
                  (webinar_id, webapp_id, name, email, optin_token, token_expires_at,
-                  confirmed, selected_date, selected_time, variant, newsletter_optin, source)
-                 VALUES (?, ?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL 30 DAY), 1, ?, ?, ?, ?, 'email')",
+                  confirmed, selected_date, selected_time, variant, newsletter_optin, source,
+                  ds24_aff, ds24_cam)
+                 VALUES (?, ?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL 30 DAY), 1, ?, ?, ?, ?, 'email', ?, ?)",
                 [(int)$w->id, $wid, $name, $email, $token,
-                 ($date ?: null), ($time ?: null), ($variant ?: null), $newsletter ? 1 : 0]
+                 ($date ?: null), ($time ?: null), ($variant ?: null), $newsletter ? 1 : 0,
+                 ($aff !== '' ? $aff : null), ($cam !== '' ? $cam : null)]
             );
         } catch (\Throwable $e) {
             error_log('[WebinarEmbed] register insert failed: ' . $e->getMessage());
@@ -368,6 +398,9 @@ class WebinarEmbedController
             error_log('[WebinarEmbed] lead onboarding failed: ' . $e->getMessage());
         }
 
+        // v1.7: Partner am User festschreiben (First Touch, siehe Kopf).
+        $this->lockReferral($userId, $aff);
+
         $host = $this->host($wid);
         $roomUrl = $userId
             ? "https://{$host}/zugang?t={$token}&to=room"
@@ -383,6 +416,30 @@ class WebinarEmbedController
         $this->afterRegister($w, $wid, $name, $email, $newsletter, $userId);
     }
 
+    /**
+     * v1.7: DS24-Partner dauerhaft am User hinterlegen.
+     * Genutzt werden die bestehenden Felder referral_digistore_id und
+     * referral_locked_at — dieselben, die der Superadmin-Partner-Chip und
+     * PartnerReferralMapController bereits auswerten.
+     * FIRST TOUCH: nur setzen, wenn noch nichts hinterlegt ist.
+     * Fail-silent, die Anmeldung darf daran nie scheitern.
+     */
+    private function lockReferral(?int $userId, string $aff): void
+    {
+        if (!$userId || $aff === '') return;
+        try {
+            $this->db->query(
+                "UPDATE users
+                    SET referral_digistore_id = ?, referral_locked_at = NOW()
+                  WHERE id = ?
+                    AND (referral_digistore_id IS NULL OR referral_digistore_id = '')",
+                [$aff, $userId]
+            );
+        } catch (\Throwable $e) {
+            error_log('[WebinarEmbed] referral lock failed: ' . $e->getMessage());
+        }
+    }
+
     /** POST wa-click: WhatsApp-Weg-Tracking (Splittest). */
     public function waClick(array $params): void
     {
@@ -393,13 +450,14 @@ class WebinarEmbedController
 
         $body = json_decode(file_get_contents('php://input'), true) ?: [];
         $variant = substr(preg_replace('/[^a-zA-Z0-9_\-]/', '', (string)($body['variant'] ?? '')), 0, 20);
+        $aff = $this->cleanDs24((string)($body['aff'] ?? ''));
 
         try {
             $this->db->insert(
                 "INSERT INTO webinar_registrations
-                 (webinar_id, webapp_id, name, email, confirmed, variant, source)
-                 VALUES (?, ?, 'WhatsApp-Klick', '', 0, ?, 'whatsapp_click')",
-                [(int)$w->id, (int)$w->webapp_id, ($variant ?: null)]
+                 (webinar_id, webapp_id, name, email, confirmed, variant, source, ds24_aff)
+                 VALUES (?, ?, 'WhatsApp-Klick', '', 0, ?, 'whatsapp_click', ?)",
+                [(int)$w->id, (int)$w->webapp_id, ($variant ?: null), ($aff !== '' ? $aff : null)]
             );
         } catch (\Throwable $e) {
             error_log('[WebinarEmbed] wa-click insert failed: ' . $e->getMessage());
