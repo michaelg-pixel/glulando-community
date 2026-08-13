@@ -1,5 +1,11 @@
 /**
- * community-cta-render.js v2.4
+ * community-cta-render.js v2.5
+ * v2.5: + WORKSHOP-RAUM IM SELBEN FENSTER. Der Rueckweg in den laufenden
+ *         Workshop wurde wie jeder andere CTA in einem neuen Tab geoeffnet —
+ *         der Teilnehmer hatte danach zwei Raum-Tabs offen, mit doppeltem
+ *         Video und doppeltem Watch-Beacon. Zeigt der Button auf
+ *         /webinarraum/, wird jetzt im selben Fenster navigiert. Alle
+ *         uebrigen Ziele (Checkout, Kurs, Freebie) bleiben target="_blank".
  * v2.4: + BUTTON BLEIBT SICHTBAR. Zwei Ursachen, warum der CTA (z.B. der
  *         Workshop-Rueckweg im Funnel-Post) nach einiger Zeit verschwand:
  *         1) Re-Render: Aktualisiert der Feed eine Karte (Reaktionen,
@@ -60,6 +66,16 @@ document.head.appendChild(s);
 function esc(s){return String(s||'').replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
 var VALID_STYLES = ['classic','sunset','purple','gold','dark','outline','fire','neon'];
 
+/* v2.5: Der Workshop-Raum ist kein externes Ziel, sondern der Ort, an dem
+   der Teilnehmer gerade war. Ein zweiter Tab bedeutet zwei laufende Videos
+   und zwei Watch-Beacons auf denselben Lauf. */
+function isRoomUrl(url){
+ return /\/webinarraum\//.test(String(url||''));
+}
+function targetAttr(url){
+ return isRoomUrl(url) ? '' : ' target="_blank" rel="noopener"';
+}
+
 /* v2.3: DB liefert UTC ohne Zonen-Suffix -> explizit als UTC parsen
    (gleiches Muster wie community-countdown-post.js v1.5). */
 function parseUtc(s){
@@ -100,10 +116,10 @@ function renderCtaFor(card,cta){
   html+=expiredMarkup();
  } else {
   if(cta.primary&&cta.primary.url){
-   html+='<a class="ccr-btn style-'+style+'" href="'+esc(cta.primary.url)+'" target="_blank" rel="noopener" data-ccr-track="primary">'+esc(cta.primary.text||'Jetzt sichern')+'</a>';
+   html+='<a class="ccr-btn style-'+style+'" href="'+esc(cta.primary.url)+'"'+targetAttr(cta.primary.url)+' data-ccr-track="primary">'+esc(cta.primary.text||'Jetzt sichern')+'</a>';
   }
   if(cta.founder&&cta.founder.url){
-   html+='<a class="ccr-btn founder" href="'+esc(cta.founder.url)+'" target="_blank" rel="noopener" data-ccr-track="founder">'+esc(cta.founder.text||'Bestandskunden')+'</a>';
+   html+='<a class="ccr-btn founder" href="'+esc(cta.founder.url)+'"'+targetAttr(cta.founder.url)+' data-ccr-track="founder">'+esc(cta.founder.text||'Bestandskunden')+'</a>';
   }
  }
  html+='</div>';
