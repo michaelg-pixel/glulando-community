@@ -1,6 +1,24 @@
 <?php
 /**
- * glulando.de — Application Entry Point v3.53
+ * glulando.de — Application Entry Point v3.54
+ * v3.54 13.08.2026: (1) /partner und /magnodesign leiten 301 auf
+ *         /partnerprogramm/. Die alte Seite (views/affiliate-partner.php)
+ *         war inhaltlich abgelaufen: Launch-Countdown auf 31.05.2026,
+ *         30 % Provision, "477 € pro Käufer", Lifetime-Verknappung — alles
+ *         überholt durch /partnerprogramm (45 %, drei Produkte, Anmeldung
+ *         mit Einwilligung). Die View bleibt im Repo, wird aber nicht mehr
+ *         ausgeliefert.
+ *         (2) Der /r/{dsid}-Block leitete fest auf community.glulando.de/
+ *         register. /partnerprogramm verspricht dem Partner aber den
+ *         kostenlosen Workshop als Einstieg — der Traffic landete im
+ *         falschen Funnel. Ziel kommt jetzt aus
+ *         platform_settings.partner_ref_target (Fallback
+ *         https://glulando.de/optinpilot/) und bekommt die Kennung als
+ *         ?aff= mit, damit der Workshop sie bei der Anmeldung dauerhaft
+ *         verankern kann. Alte Ziele bleiben erreichbar:
+ *         ?a=1 → app.glulando.de/signup, ?c=1 → community/register.
+ *         Dieser Block liegt vor dem Router — routes-partner-ref.php greift
+ *         auf glulando.de daher nie; beide Stellen sind jetzt identisch.
  * v3.53 13.08.2026: STARTSEITE = WORKSHOP-ANMELDESEITE. "/" rendert jetzt
  *         public/workshop/index.php (Glulando KI-Community, Dark Mode).
  *         Bewusst require statt Redirect: die Seite wird unter der Root-URL
@@ -337,15 +355,15 @@ if ($host !== 'app.glulando.de' && in_array($path, ['/signup', '/admin/signup'])
     header('Location: https://app.glulando.de/signup', true, 301); exit;
 }
 
-// PARTNER PAGE
-if (($host === 'glulando.de' || $host === 'www.glulando.de') && $path === '/partner') {
-    require __DIR__ . '/views/affiliate-partner.php'; exit;
-}
-if (($host === 'glulando.de' || $host === 'www.glulando.de') && $path === '/magnodesign') {
-    $magnodesignMode = true;
-    $magnodesignDs24Link = 'https://www.digistore24.com/signup/685858,ERWYJyW2dM/Magnodesign';
-    $magnodesignPartnerName = 'Magnodesign';
-    require __DIR__ . '/views/affiliate-partner.php'; exit;
+// ══════════════════════════════════════════════════════════════════
+// v3.54 — PARTNER PAGE: alte Seite abgeloest.
+// views/affiliate-partner.php ist inhaltlich abgelaufen (Launch 05/2026,
+// 30 % Provision, 477-EUR-Claim). /partnerprogramm ist die aktuelle Seite
+// mit 45 %, drei Produkten und Anmeldung inkl. Einwilligung.
+// ══════════════════════════════════════════════════════════════════
+if (($host === 'glulando.de' || $host === 'www.glulando.de')
+    && in_array($path, ['/partner', '/partner/', '/magnodesign', '/magnodesign/'], true)) {
+    header('Location: https://glulando.de/partnerprogramm/', true, 301); exit;
 }
 
 // ══════════════════════════════════════════════════════════════════
@@ -355,17 +373,43 @@ if (($host === 'glulando.de' || $host === 'www.glulando.de') && $path === '/test
     require __DIR__ . '/views/testimonials.php'; exit;
 }
 
-// PARTNER REFERRAL
+// ══════════════════════════════════════════════════════════════════
+// PARTNER REFERRAL — /r/{dsid}
+// v3.54: Standard-Ziel ist der Workshop-Funnel (pflegbar ueber
+// platform_settings.partner_ref_target). Die Kennung geht als ?aff= mit,
+// damit die Workshop-Anmeldung sie dauerhaft am Kontakt verankert.
+// ?a=1 -> Coach-Signup, ?c=1 -> Community-Registrierung.
+// ══════════════════════════════════════════════════════════════════
 if (($host === 'glulando.de' || $host === 'www.glulando.de')
     && preg_match('#^/r/([a-zA-Z0-9_\-]{3,100})$#', $path, $rMatch)) {
     $dsid = (new \Glulando\Services\PartnerReferralService())->validateAndTrackClick($rMatch[1]);
     if (!$dsid) { header('Location: https://glulando.de/', true, 302); exit; }
-    $isAdminFlow = !empty($_GET['a']) || !empty($_GET['admin']);
-    $target = $isAdminFlow
-        ? 'https://app.glulando.de/signup?ref=' . urlencode($dsid)
-        : 'https://community.glulando.de/register?ref=' . urlencode($dsid);
+
+    $isAdminFlow     = !empty($_GET['a']) || !empty($_GET['admin']);
+    $isCommunityFlow = !empty($_GET['c']) || !empty($_GET['community']);
+
+    if ($isAdminFlow) {
+        $target = 'https://app.glulando.de/signup?ref=' . urlencode($dsid);
+    } elseif ($isCommunityFlow) {
+        $target = 'https://community.glulando.de/register?ref=' . urlencode($dsid);
+    } else {
+        $refBase = 'https://glulando.de/optinpilot/';
+        try {
+            $rt = \Glulando\Core\Database::getInstance()->queryOne(
+                "SELECT `value` FROM platform_settings WHERE `key` = 'partner_ref_target' LIMIT 1"
+            );
+            $rtVal = trim((string)($rt->value ?? ''));
+            if ($rtVal !== '' && preg_match('#^https://#i', $rtVal)) { $refBase = $rtVal; }
+        } catch (\Throwable $e) {
+            error_log('[PartnerRef] Ziel-Lookup: ' . $e->getMessage());
+        }
+        $target = $refBase . (str_contains($refBase, '?') ? '&' : '?') . 'aff=' . urlencode($dsid);
+    }
+
     foreach (['utm_source','utm_medium','utm_campaign'] as $utm) {
-        if (!empty($_GET[$utm])) $target .= '&' . $utm . '=' . urlencode((string)$_GET[$utm]);
+        if (!empty($_GET[$utm])) {
+            $target .= (str_contains($target, '?') ? '&' : '?') . $utm . '=' . urlencode((string)$_GET[$utm]);
+        }
     }
     header('Location: ' . $target, true, 302); exit;
 }
