@@ -1,16 +1,20 @@
 <?php
-// /partnerprogramm – oeffentliche Affiliate-Seite fuer alle Software-Produkte.
+// /partnerprogramm – öffentliche Affiliate-Seite für alle Software-Produkte.
 // Statisch, kein Framework (gleiches Muster wie /optinpilot).
 //
-// 13.08.2026 (2): Provision einheitlich 45 %, Produkt-Cover ergaenzt.
+// 13.08.2026 (3): Umlaute korrigiert. Die ASCII-Schreibweise (ue/ae/oe) war
+//   nur für Code-Kommentare gedacht, nicht für sichtbaren Text – auf einer
+//   Verkaufsseite wirkt sie unprofessionell. Datei ist UTF-8, Charset im Head
+//   gesetzt, also sind echte Umlaute unproblematisch.
+// 13.08.2026 (2): Provision einheitlich 45 %, Produkt-Cover ergänzt.
 //   OptinPilot-Cover kommt aus dem Kurs (courses.id=110).
 //
-// PFLEGE: Alles Aenderbare steht im $PRODUCTS-Array unten.
+// PFLEGE: Alles Änderbare steht im $PRODUCTS-Array unten.
 // TODO Michael: 1) $VIDEO_ID eintragen (Bunny Library 646432)
 //               2) Bewerbungs-Links aus dem DS24-Vendor-Backend eintragen
 //                  (Produkt -> Affiliates -> "Link zur Bewerbung")
 //               3) Werbematerial-Links (Drive/Ordner) eintragen
-//               4) Cover fuer Glulando + LeadBusiness (sonst Buchstaben-Kachel)
+//               4) Cover für Glulando + LeadBusiness (sonst Buchstaben-Kachel)
 header('Content-Type: text/html; charset=utf-8');
 
 $VIDEO_ID = '';  // z.B. 'a87372f1-9d59-4aa8-b1a3-11fc951f7184'
@@ -21,17 +25,17 @@ $PRODUCTS = [
     'name'   => 'OptinPilot',
     'claim'  => 'Listenaufbau ohne eigenes Freebie',
     'cover'  => 'https://nebenbei-geld-verdienen.michael-gluska.de/wp-content/uploads/2026/08/Gemini_Generated_Image_8t6ae78t6ae78t6a-removebg-preview.png',
-    'desc'   => 'Software fuer Lead-Generierung: fertige Freebies, Anmeldeseite ohne eigene Domain, automatische Auslieferung und ein Empfehlungssystem fuer die eingetragenen Kontakte.',
+    'desc'   => 'Software für Lead-Generierung: fertige Freebies, Anmeldeseite ohne eigene Domain, automatische Auslieferung und ein Empfehlungssystem für die eingetragenen Kontakte.',
     'price'  => '599 € netto / Jahr',
     'model'  => 'Jahreslizenz &middot; wiederkehrend',
     'rate'   => '45 %',
-    'payout' => 'ca. 269,55 € pro Verkauf &ndash; und erneut bei jeder Verlaengerung',
+    'payout' => 'ca. 269,55 € pro Verkauf &ndash; und erneut bei jeder Verlängerung',
     'status' => 'live',
     'signup' => 'https://www.digistore24.com/product/528000',
     'promo'  => '#material-optinpilot',
     'points' => [
-      'Kalter Traffic laeuft ueber einen kostenlosen 60-Minuten-Workshop',
-      'Zielgruppe: Coaches, Affiliates, Online-Selbststaendige im DACH-Raum',
+      'Kalter Traffic läuft über einen kostenlosen 60-Minuten-Workshop',
+      'Zielgruppe: Coaches, Affiliates, Online-Selbstständige im DACH-Raum',
       'Wiederkehrende Provision statt Einmalzahlung',
     ],
   ],
@@ -40,7 +44,7 @@ $PRODUCTS = [
     'name'   => 'Glulando',
     'claim'  => 'KI-Community als Software',
     'cover'  => '',
-    'desc'   => 'White-Label-Plattform fuer eigene Communities: KI-Experten posten automatisch, Punkte- und Belohnungssystem, Kurse, Spaces und Mitgliederverwaltung &ndash; unter eigener Marke.',
+    'desc'   => 'White-Label-Plattform für eigene Communities: KI-Experten posten automatisch, Punkte- und Belohnungssystem, Kurse, Spaces und Mitgliederverwaltung &ndash; unter eigener Marke.',
     'price'  => '599 € einmalig',
     'model'  => 'Lifetime &middot; kein Abo',
     'rate'   => '45 %',
@@ -59,8 +63,8 @@ $PRODUCTS = [
     'name'   => 'LeadBusiness',
     'claim'  => 'Empfehlungs-Marketing automatisiert',
     'cover'  => '',
-    'desc'   => 'Das dritte Produkt der Reihe. Preis und Starttermin werden hier veroeffentlicht, sobald der Verkauf beginnt.',
-    'price'  => 'in Kuerze',
+    'desc'   => 'Das dritte Produkt der Reihe. Preis und Starttermin werden hier veröffentlicht, sobald der Verkauf beginnt.',
+    'price'  => 'in Kürze',
     'model'  => 'Start folgt',
     'rate'   => '45 %',
     'payout' => 'Provisionssatz steht fest, Preis folgt zum Start',
@@ -81,10 +85,10 @@ function e(string $s): string { return htmlspecialchars($s, ENT_QUOTES, 'UTF-8')
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Partnerprogramm – Software von Glulando bewerben | 45 % Provision</title>
-<meta name="description" content="Partnerprogramm von Glulando: OptinPilot, Glulando KI-Community und LeadBusiness als Affiliate bewerben. 45 % Provision, Abrechnung ueber Digistore24, Werbematerial inklusive.">
+<meta name="description" content="Partnerprogramm von Glulando: OptinPilot, Glulando KI-Community und LeadBusiness als Affiliate bewerben. 45 % Provision, Abrechnung über Digistore24, Werbematerial inklusive.">
 <meta name="theme-color" content="#070b12">
 <meta property="og:title" content="Partnerprogramm – Software von Glulando bewerben">
-<meta property="og:description" content="Drei Software-Produkte fuer den DACH-Markt, 45 % Provision. Abrechnung ueber Digistore24, Werbematerial inklusive.">
+<meta property="og:description" content="Drei Software-Produkte für den DACH-Markt, 45 % Provision. Abrechnung über Digistore24, Werbematerial inklusive.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://glulando.de/partnerprogramm/">
 <link rel="canonical" href="https://glulando.de/partnerprogramm/">
@@ -183,13 +187,13 @@ footer{border-top:1px solid var(--line);padding:26px 0 40px;text-align:center;fo
 <section class="hero">
   <div class="wrap hgrid">
     <div>
-      <div class="badge"><span class="dot"></span> Partnerprogramm &middot; Abrechnung ueber Digistore24</div>
+      <div class="badge"><span class="dot"></span> Partnerprogramm &middot; Abrechnung über Digistore24</div>
       <h1>Drei Software-Produkte <span class="hlw">bewerben</span> &ndash; <span class="hl">45 % Provision</span></h1>
-      <p class="lead">Eigene Software fuer den deutschsprachigen Markt: Lead-Generierung, KI-Communities und Empfehlungs-Marketing. Werbematerial, Landingpages und Funnel sind fertig &ndash; beworben wird nur der Link.</p>
+      <p class="lead">Eigene Software für den deutschsprachigen Markt: Lead-Generierung, KI-Communities und Empfehlungs-Marketing. Werbematerial, Landingpages und Funnel sind fertig &ndash; beworben wird nur der Link.</p>
       <ul class="ticks">
-        <li>45 % auf jedes Produkt &ndash; bei OptinPilot auch auf jede Jahresverlaengerung</li>
-        <li>Abrechnung, Rechnungsstellung und Auszahlung laufen komplett ueber Digistore24</li>
-        <li>Fertige Funnel: kostenloser Workshop fuer kalten Traffic, Community fuer den Verkauf</li>
+        <li>45 % auf jedes Produkt &ndash; bei OptinPilot auch auf jede Jahresverlängerung</li>
+        <li>Abrechnung, Rechnungsstellung und Auszahlung laufen komplett über Digistore24</li>
+        <li>Fertige Funnel: kostenloser Workshop für kalten Traffic, Community für den Verkauf</li>
         <li>Zuordnung bleibt bestehen, auch wenn zwischen Klick und Kauf Tage liegen</li>
       </ul>
     </div>
@@ -197,10 +201,10 @@ footer{border-top:1px solid var(--line);padding:26px 0 40px;text-align:center;fo
       <div class="video">
         <?php if ($VIDEO_ID !== ''): ?>
         <iframe src="https://iframe.mediadelivery.net/embed/646432/<?= e($VIDEO_ID) ?>?autoplay=false&amp;preload=true&amp;responsive=true"
-          title="Partnerprogramm im Ueberblick" loading="lazy"
+          title="Partnerprogramm im Überblick" loading="lazy"
           allow="accelerometer;gyroscope;autoplay;encrypted-media;picture-in-picture;" allowfullscreen></iframe>
         <?php else: ?>
-        <div class="vph">Video folgt in Kuerze.</div>
+        <div class="vph">Video folgt in Kürze.</div>
         <?php endif; ?>
       </div>
     </div>
@@ -210,7 +214,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 40px;text-align:center;fo
 <section id="produkte">
   <div class="wrap">
     <h2>Die Produkte</h2>
-    <p class="lead" style="max-width:680px">Jedes Produkt hat eine eigene Verkaufsstrecke und eigenes Werbematerial. Bewerben laesst sich einzeln oder alles zusammen.</p>
+    <p class="lead" style="max-width:680px">Jedes Produkt hat eine eigene Verkaufsstrecke und eigenes Werbematerial. Bewerben lässt sich einzeln oder alles zusammen.</p>
     <div class="prods">
       <?php foreach ($PRODUCTS as $p): ?>
       <div class="prod<?= $p['status'] === 'soon' ? ' soon' : '' ?>">
@@ -221,7 +225,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 40px;text-align:center;fo
             <span class="ini"><?= e(mb_substr($p['name'], 0, 1)) ?></span>
           <?php endif; ?>
         </div>
-        <span class="pill <?= e($p['status']) ?>"><?= $p['status'] === 'live' ? 'VERFUEGBAR' : 'IN KUERZE' ?></span>
+        <span class="pill <?= e($p['status']) ?>"><?= $p['status'] === 'live' ? 'VERFÜGBAR' : 'IN KÜRZE' ?></span>
         <h3><?= e($p['name']) ?></h3>
         <div class="claim"><?= e($p['claim']) ?></div>
         <p><?= $p['desc'] ?></p>
@@ -250,32 +254,32 @@ footer{border-top:1px solid var(--line);padding:26px 0 40px;text-align:center;fo
 
 <section class="trust">
   <div class="wrap">
-    <h2>So laeuft es ab</h2>
+    <h2>So läuft es ab</h2>
     <div class="cards">
       <div class="card">
         <div class="n">SCHRITT 01</div>
         <h3>Bei Digistore24 bewerben</h3>
-        <p>Kostenloses Digistore24-Konto anlegen (falls noch nicht vorhanden) und ueber den Button beim gewuenschten Produkt bewerben. Die Freischaltung erfolgt manuell.</p>
+        <p>Kostenloses Digistore24-Konto anlegen (falls noch nicht vorhanden) und über den Button beim gewünschten Produkt bewerben. Die Freischaltung erfolgt manuell.</p>
       </div>
       <div class="card">
         <div class="n">SCHRITT 02</div>
         <h3>Link und Material holen</h3>
-        <p>Nach der Freischaltung steht der persoenliche Promolink im Digistore24-Konto bereit. Banner, E-Mail-Vorlagen und Textbausteine liegen hier auf der Seite.</p>
+        <p>Nach der Freischaltung steht der persönliche Promolink im Digistore24-Konto bereit. Banner, E-Mail-Vorlagen und Textbausteine liegen hier auf der Seite.</p>
       </div>
       <div class="card">
         <div class="n">SCHRITT 03</div>
         <h3>Bewerben und abrechnen</h3>
-        <p>Der Link fuehrt auf eine fertige Anmeldeseite. Verkauf, Rechnung, Widerruf und Auszahlung wickelt Digistore24 ab &ndash; ohne eigenen Aufwand.</p>
+        <p>Der Link führt auf eine fertige Anmeldeseite. Verkauf, Rechnung, Widerruf und Auszahlung wickelt Digistore24 ab &ndash; ohne eigenen Aufwand.</p>
       </div>
     </div>
-    <p class="note" style="margin-top:24px">Wichtig zur Zuordnung: Der Promolink muss vollstaendig genutzt werden. Er fuehrt ueber Digistore24 auf die Anmeldeseite und setzt dabei die Zuordnung. Wird die Zieladresse direkt kopiert, entfaellt die Provision.</p>
+    <p class="note" style="margin-top:24px">Wichtig zur Zuordnung: Der Promolink muss vollständig genutzt werden. Er führt über Digistore24 auf die Anmeldeseite und setzt dabei die Zuordnung. Wird die Zieladresse direkt kopiert, entfällt die Provision.</p>
   </div>
 </section>
 
 <section id="material">
   <div class="wrap" style="max-width:780px">
     <h2>Werbematerial</h2>
-    <p>Alle Materialien sind fertig gestaltet und duerfen unveraendert eingesetzt werden. Eigene Aussagen zu Ergebnissen oder Einkommen sind nicht zulaessig.</p>
+    <p>Alle Materialien sind fertig gestaltet und dürfen unverändert eingesetzt werden. Eigene Aussagen zu Ergebnissen oder Einkommen sind nicht zulässig.</p>
 
     <details id="material-optinpilot">
       <summary>OptinPilot &ndash; Banner, Mails, Textbausteine</summary>
@@ -306,12 +310,12 @@ footer{border-top:1px solid var(--line);padding:26px 0 40px;text-align:center;fo
 
 <section style="padding-top:0">
   <div class="wrap" style="max-width:780px">
-    <h2>Haeufige Fragen</h2>
-    <details><summary>Wie hoch ist die Provision genau?</summary><p>45 % auf den Nettoverkaufspreis, bei allen drei Produkten. Bei OptinPilot wird die Provision bei jeder Jahresverlaengerung erneut faellig, solange die Lizenz bestehen bleibt. Massgeblich sind immer die im Digistore24-Konto hinterlegten Konditionen.</p></details>
+    <h2>Häufige Fragen</h2>
+    <details><summary>Wie hoch ist die Provision genau?</summary><p>45 % auf den Nettoverkaufspreis, bei allen drei Produkten. Bei OptinPilot wird die Provision bei jeder Jahresverlängerung erneut fällig, solange die Lizenz bestehen bleibt. Maßgeblich sind immer die im Digistore24-Konto hinterlegten Konditionen.</p></details>
     <details><summary>Wann und wie wird ausgezahlt?</summary><p>Auszahlung, Widerrufsfristen und Zahlungsintervalle richten sich nach den Bedingungen von Digistore24. Die Abrechnung erfolgt dort automatisch, ohne Rechnungsstellung an uns.</p></details>
-    <details><summary>Der Kauf passiert erst Tage nach dem Klick. Bekomme ich die Provision trotzdem?</summary><p>Ja. Der Interessent meldet sich zuerst zum kostenlosen Workshop an und erhaelt das Angebot spaeter in der Community. Die Zuordnung wird beim ersten Klick gesetzt und beim Kauf-Link zusaetzlich mitgegeben, damit sie auch bei Geraetewechsel bestehen bleibt.</p></details>
-    <details><summary>Darf ich mit Zahlen oder Einkommensbeispielen werben?</summary><p>Nein. Aussagen zu Verdienst, Ergebnissen oder Erfolgen sind nicht erlaubt &ndash; weder in Anzeigen noch in E-Mails. Bitte ausschliesslich beschreiben, was die Software tut. Bei Verstoessen wird die Partnerschaft beendet.</p></details>
-    <details><summary>Darf ich bezahlte Anzeigen schalten?</summary><p>Anzeigen auf eigene Kosten sind erlaubt, Markenbegriffe und Domainnamen duerfen dabei aber nicht als Keyword gebucht werden. Cold Mailing ist nicht zulaessig.</p></details>
+    <details><summary>Der Kauf passiert erst Tage nach dem Klick. Bekomme ich die Provision trotzdem?</summary><p>Ja. Der Interessent meldet sich zuerst zum kostenlosen Workshop an und erhält das Angebot später in der Community. Die Zuordnung wird beim ersten Klick gesetzt und beim Kauf-Link zusätzlich mitgegeben, damit sie auch bei Gerätewechsel bestehen bleibt.</p></details>
+    <details><summary>Darf ich mit Zahlen oder Einkommensbeispielen werben?</summary><p>Nein. Aussagen zu Verdienst, Ergebnissen oder Erfolgen sind nicht erlaubt &ndash; weder in Anzeigen noch in E-Mails. Bitte ausschließlich beschreiben, was die Software tut. Bei Verstößen wird die Partnerschaft beendet.</p></details>
+    <details><summary>Darf ich bezahlte Anzeigen schalten?</summary><p>Anzeigen auf eigene Kosten sind erlaubt, Markenbegriffe und Domainnamen dürfen dabei aber nicht als Keyword gebucht werden. Cold Mailing ist nicht zulässig.</p></details>
     <details id="kontakt"><summary>Wie erreiche ich euch?</summary><p>Per E-Mail an <a href="mailto:support@glulando.de">support@glulando.de</a> &ndash; mit Digistore24-ID und dem Produkt, um das es geht.</p></details>
   </div>
 </section>
@@ -324,7 +328,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 40px;text-align:center;fo
       <a href="/legal/agb">AGB</a>
       <a href="/legal/widerrufsbelehrung">Widerrufsbelehrung</a>
     </div>
-    <p class="disc">Hinweis: Die genannten Provisionssaetze sind unverbindliche Angaben zum Stand dieser Seite. Verbindlich sind ausschliesslich die im Digistore24-Konto hinterlegten Konditionen. Es werden keine Einnahmen, Ergebnisse oder Erfolge zugesichert.</p>
+    <p class="disc">Hinweis: Die genannten Provisionssätze sind unverbindliche Angaben zum Stand dieser Seite. Verbindlich sind ausschließlich die im Digistore24-Konto hinterlegten Konditionen. Es werden keine Einnahmen, Ergebnisse oder Erfolge zugesichert.</p>
     <p style="margin-top:12px">&copy; <?= date('Y') ?> Glulando</p>
   </div>
 </footer>
