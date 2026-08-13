@@ -2,22 +2,22 @@
 // /partnerprogramm – öffentliche Affiliate-Seite für alle Software-Produkte.
 // Statisch, kein Framework (gleiches Muster wie /optinpilot).
 //
-// 13.08.2026 (6): Bugfix – die Links in Schritt 2 zeigten auf
-//   digistore24.com/product/{id} und damit auf die KAUF-Seite statt auf die
-//   Affiliate-Bewerbung. Ersetzt durch EINEN Sammel-Signup-Link ($DS24_SIGNUP),
-//   der alle Produkte des Kontos in einem Vorgang zur Bewerbung anbietet.
+// 13.08.2026 (7): Bunny-Video eingebunden. Zusaetzlich Folgekauf-Zuordnung
+//   erklaert (users.referral_digistore_id + DigistoreCheckoutHelper) – bewusst
+//   MIT Bedingung formuliert (DS24-Freigabe je Produkt), keine Zusicherung.
+// 13.08.2026 (6): Bugfix – DS24-Links zeigten auf die Kaufseite statt auf die
+//   Affiliate-Bewerbung. Ersetzt durch EINEN Sammel-Signup-Link ($DS24_SIGNUP).
 // 13.08.2026 (5): Bugfix — ungültiger Farbwert im Placeholder-Style.
 // 13.08.2026 (4): Anmeldung ergänzt (POST /api/v1/affiliate/preregister).
 // 13.08.2026 (3): Umlaute korrigiert.
 // 13.08.2026 (2): Provision einheitlich 45 %, Produkt-Cover ergänzt.
 //
 // PFLEGE: Alles Änderbare steht in $DS24_SIGNUP und im $PRODUCTS-Array unten.
-// TODO Michael: 1) $VIDEO_ID eintragen (Bunny Library 646432)
-//               2) Werbematerial-Links (Drive/Ordner) eintragen
-//               3) Cover für Glulando + LeadBusiness (sonst Buchstaben-Kachel)
+// TODO Michael: 1) Werbematerial-Links (Drive/Ordner) eintragen
+//               2) Cover für Glulando + LeadBusiness (sonst Buchstaben-Kachel)
 header('Content-Type: text/html; charset=utf-8');
 
-$VIDEO_ID = '';  // z.B. 'a87372f1-9d59-4aa8-b1a3-11fc951f7184'
+$VIDEO_ID = '76a752d2-e422-4c87-b04a-5a194155a7e8';  // Bunny Library 646432
 
 // Sammel-Bewerbung: ein Digistore24-Formular für alle Produkte des Kontos.
 $DS24_SIGNUP = 'https://www.digistore24.com/signup/579146,451108,522562,564003,576933,537777,540636,518670,575455,578298,519182,563914,564185,548342,706402,520874,526994,527006,525882,526450,519968,513032,579083,525883,575288,541456,541901,520430,528089,527271,713768,713813,713806,713802,713811,688674,527269,713799,528090,515452,517944,613762,613807,612883,613231,613159,612661,521035,515994,516174,685858,690166,690169,710144,702273,702312,700807,521717,522889,522890,518721,518842,519382,535676,528000,720612,516873,536004,564670,605796,605768,609558,609559,609561,516872,516408,517947,516432,613818,514949,522559,514886,518167,443108/';
@@ -219,7 +219,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 40px;text-align:center;fo
         <li>45 % auf das Hauptprodukt &ndash; bei OptinPilot auch auf jede Jahresverlängerung</li>
         <li>Abrechnung, Rechnungsstellung und Auszahlung laufen komplett über Digistore24</li>
         <li>Fertige Funnel: kostenloser Workshop für kalten Traffic, Community für den Verkauf</li>
-        <li>Deine Partner-ID wird bei der Anmeldung fest gespeichert &ndash; auch bei späterem Kauf</li>
+        <li>Deine Partner-ID bleibt dauerhaft am Kontakt &ndash; auch bei späteren Käufen in der Community</li>
       </ul>
     </div>
     <div>
@@ -379,6 +379,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 40px;text-align:center;fo
   <div class="wrap" style="max-width:780px">
     <h2>Häufige Fragen</h2>
     <details><summary>Wie hoch ist die Provision genau?</summary><p>45 % auf den Nettoverkaufspreis des Hauptprodukts, bei allen drei Produkten. Zusatzangebote, die im Bestellprozess oder danach hinzukommen, sind nicht Teil der Provision. Bei OptinPilot wird die Provision bei jeder Jahresverlängerung erneut fällig, solange die Lizenz bestehen bleibt. Maßgeblich sind immer die im Digistore24-Konto hinterlegten Konditionen.</p></details>
+    <details><summary>Was passiert, wenn mein Kontakt später noch etwas anderes kauft?</summary><p>Deine Partner-ID bleibt dauerhaft am Kontakt gespeichert und wird beim Checkout weiterer Produkte mitgegeben. Ob daraus eine Provision wird, hängt davon ab, ob du bei Digistore24 für das jeweilige Produkt freigeschaltet bist &ndash; deshalb lohnt sich die Bewerbung über den Sammel-Link für alle Produkte. Die Höhe je Produkt ergibt sich aus deinem Digistore24-Konto und kann von den 45 % der drei Hauptprodukte abweichen.</p></details>
     <details><summary>Muss ich mich für jedes Produkt einzeln bewerben?</summary><p>Nein. Nach der Anmeldung auf dieser Seite erscheint ein Sammel-Link zu Digistore24, über den alle Produkte in einem Vorgang beantragt werden. Der Link ist eine Bewerbung als Partner &ndash; es entstehen keine Kosten und es wird nichts bestellt.</p></details>
     <details><summary>Wann und wie wird ausgezahlt?</summary><p>Auszahlung, Widerrufsfristen und Zahlungsintervalle richten sich nach den Bedingungen von Digistore24. Die Abrechnung erfolgt dort automatisch, ohne Rechnungsstellung an uns.</p></details>
     <details><summary>Der Kauf passiert erst Tage nach dem Klick. Bekomme ich die Provision trotzdem?</summary><p>Ja. Der Interessent meldet sich zuerst zum kostenlosen Workshop an und erhält das Angebot später in der Community. Deine Kennung wird bei der Anmeldung fest am Kontakt gespeichert und beim Kauf-Link mitgegeben &ndash; sie überlebt damit auch gelöschte Cookies und einen Gerätewechsel.</p></details>
