@@ -1,6 +1,11 @@
 <?php
 /**
- * Marketing Layout Start v4.5 — Mobile Mega-Menü robust gefixt
+ * Marketing Layout Start v4.6 — Nav-Link "Workshop" (/workshop/) ergaenzt
+ * v4.6: Nav-Link "Workshop" mit Gratis-Badge zwischen "Demo" und "Ratgeber".
+ *       Ziel ist die Workshop-Anmeldeseite der KI-Community (/workshop/,
+ *       eigenstaendige statische Seite unter public/workshop/index.php).
+ *       Bewusst in der Haupt-Nav und nicht nur im Footer, damit der
+ *       Gratis-Einstieg von jeder Marketing-Seite aus erreichbar ist.
  * v4.5: Mega-Links wurden mobil nach links aus dem Viewport geschoben (Text abgeschnitten). Ursache: Grid/zentrierter Ausgleich. Fix: mobil Grid->Block, alles width:100%, linksbündig (justify-content:flex-start), Text-Span flex:1 min-width:0.
  * v4.4: margin:0 -10px Überhang neutralisiert, Feature-Namen in <span> gewickelt.
  * v4.3: Nav-Link "Mitglieder" (/mitglied) ergaenzt.
@@ -75,6 +80,8 @@ section{padding:90px 0;position:relative}
 .nav-link:hover,.nav-link.active{background:var(--surface);color:var(--ink)}
 .nav-link .caret{width:10px;height:10px;transition:transform .2s}
 .nav-item:hover .nav-link .caret{transform:rotate(180deg)}
+/* v4.6: Badge am Nav-Link (z.B. "Gratis" beim Workshop) */
+.navbadge{font-size:9.5px;padding:2px 6px;border-radius:4px;font-weight:800;letter-spacing:.3px;background:#e8f5ec;color:#1a8c63;flex-shrink:0}
 .mega{position:absolute;top:calc(100% + 8px);left:50%;transform:translateX(-50%) translateY(-8px);min-width:540px;background:#fff;border:1px solid var(--border);border-radius:18px;padding:24px;box-shadow:var(--shadow-strong);opacity:0;visibility:hidden;transition:opacity .25s,visibility .25s,transform .25s}
 .nav-item:hover .mega{opacity:1;visibility:visible;transform:translateX(-50%) translateY(0)}
 .mega::before{content:"";position:absolute;top:-8px;left:0;right:0;height:8px}
@@ -177,6 +184,8 @@ ul.checks li::before{content:"✓";flex-shrink:0;width:18px;height:18px;border-r
       <a href="/ki-coach" class="nav-link <?= $activeNav==='ki-coach'?'active':'' ?>">KI-Coach</a>
       <a href="/preise" class="nav-link <?= $activeNav==='pricing'?'active':'' ?>">Preise</a>
       <a href="/demo" class="nav-link <?= $activeNav==='demo'?'active':'' ?>">Demo</a>
+      <!-- v4.6: Workshop-Anmeldeseite (statische Seite unter /workshop/) -->
+      <a href="/workshop/" class="nav-link <?= $activeNav==='workshop'?'active':'' ?>">Workshop<span class="navbadge">Gratis</span></a>
       <a href="/ratgeber/" class="nav-link <?= $activeNav==='ratgeber'?'active':'' ?>">Ratgeber</a>
       <a href="/partner" class="nav-link">Partner</a>
       <a href="/mitglied" class="nav-link <?= $activeNav==='mitglied'?'active':'' ?>">Mitglieder</a>
