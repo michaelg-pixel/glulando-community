@@ -7,6 +7,13 @@
 // direkte Zuschreibungen von Situation, Finanzlage oder Misserfolg als
 // "Personal Attributes"-Verstoss.
 //
+// 13.08.2026 (2): Footer-Link "Partnerprogramm" -> /partnerprogramm/
+// ergaenzt. Bewusst NUR im Footer (nicht im Hero/CTA), damit die Seite fuer
+// Meta-Ads eine reine Workshop-Anmeldeseite bleibt: ein prominenter
+// Verdienst-/Provisions-Hinweis im Sichtbereich waere ein Ergebnisversprechen
+// im Sinne der Meta-Richtlinien. rel="nofollow", damit die Anmeldeseite kein
+// Linkjuice an die Provisionsseite abgibt.
+//
 // 13.08.2026: gl-ds24-aff.js eingebunden. Sichert den Affiliate aus dem
 // DS24-Promolink (?aff=) in einem Cookie auf .glulando.de (180 Tage) und
 // haengt ihn spaeter automatisch an jeden Digistore24-Link – auch in der
@@ -148,7 +155,7 @@ details p{margin:12px 0 0;font-size:15px}
 @media(min-width:900px){.bar{display:none}}
 footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;font-size:13px;color:#7d8aa1}
 .flinks{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 18px}
-.flinks a{color:#9aa8c0;text-decoration:none}
+.flinks a{color:#9aa8c0;text-decoration:none;padding:6px 0;display:inline-block;min-height:32px}
 .flinks a:hover{color:var(--warn)}
 .disc{max-width:720px;margin:0 auto;font-size:12px;line-height:1.6;color:#6f7c93}
 </style>
@@ -301,6 +308,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
       <a href="/legal/datenschutz">Datenschutz</a>
       <a href="/legal/agb">AGB</a>
       <a href="/legal/widerrufsbelehrung">Widerrufsbelehrung</a>
+      <a href="/partnerprogramm/" rel="nofollow">Partnerprogramm</a>
       <a href="#" data-gl-cookie-settings>Cookie-Einstellungen</a>
     </div>
     <p class="disc" style="margin-top:16px">Hinweis: Dieser Workshop hat informativen Charakter. Es werden keine Einkommen, Ergebnisse oder Erfolge zugesichert. Ergebnisse hängen von individuellen Faktoren ab und können nicht vorhergesagt werden.</p>
