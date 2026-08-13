@@ -53,7 +53,7 @@ header('Content-Type: text/html; charset=utf-8');
 <style>
 *,*::before,*::after{box-sizing:border-box}
 :root{
-  --bg:#070b12;--bg2:#0d1320;--card:#121a2b;--line:#1e2a40;
+  --bg:#070b12;--bg2:#0d1320;--card:#121a2b;--line:#1e2a40;--line2:#2a3a56;
   --tx:#eaf0fa;--mut:#9aa8c0;--dim:#7d8aa1;
   --gold:#e8c97a;--gold2:#d4b766;--goldsoft:#f0dfae;--acc2:#38bdf8;
   --r:16px;--max:1120px;
@@ -95,10 +95,7 @@ p{margin:0 0 14px;color:var(--mut)}
 .hgrid{display:grid;gap:28px;align-items:start}
 @media(min-width:900px){.hgrid{grid-template-columns:1fr .85fr;gap:40px}.hcol{position:sticky;top:76px}}
 /* Video-Platzhalter */
-.vidbox{position:relative;aspect-ratio:16/9;border-radius:var(--r);border:1px dashed #2a3category;border-color:#2a3консол}
-</style>
-<style>
-.vidbox{position:relative;aspect-ratio:16/9;border-radius:var(--r);border:1px dashed #2a3a56;background:linear-gradient(160deg,#141d31,#0b1120);overflow:hidden;margin-bottom:20px;display:grid;place-items:center;text-align:center;padding:20px}
+.vidbox{position:relative;aspect-ratio:16/9;border-radius:var(--r);border:1px dashed var(--line2);background:linear-gradient(160deg,#141d31,#0b1120);overflow:hidden;margin-bottom:20px;display:grid;place-items:center;text-align:center;padding:20px}
 .vidbox iframe{position:absolute;inset:0;width:100%;height:100%;border:0;display:block}
 .vidbox .ph{color:var(--dim);font-size:14px;max-width:280px}
 .vidbox .ph b{display:block;color:#c3cede;font-size:15px;margin-bottom:5px}
@@ -106,7 +103,7 @@ p{margin:0 0 14px;color:var(--mut)}
 .formcard{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:22px;box-shadow:0 24px 60px -30px rgba(0,0,0,.9)}
 .formcard h3{margin-bottom:4px}
 .formcard .sub{font-size:14px;margin-bottom:16px}
-.soonbox{background:rgba(255,255,255,.03);border:1px dashed #2a3a56;border-radius:12px;padding:20px 18px;text-align:center}
+.soonbox{background:rgba(255,255,255,.03);border:1px dashed var(--line2);border-radius:12px;padding:20px 18px;text-align:center}
 .soonbox .st{font-weight:700;color:#c3cede;font-size:15px;margin-bottom:6px}
 .soonbox p{font-size:14px;margin:0}
 .mini{font-size:12px;color:var(--dim);text-align:center;margin:14px 0 0}
