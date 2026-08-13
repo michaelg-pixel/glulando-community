@@ -1,6 +1,14 @@
 <?php
 /**
- * glulando.de — Application Entry Point v3.50
+ * glulando.de — Application Entry Point v3.51
+ * v3.51 13.08.2026: ROOT-ROUTING — "/" auf glulando.de/www.glulando.de
+ *         leitet jetzt (302) auf /optinpilot. Die Optin-Pilot-Landingpage
+ *         ist die neue Hauptseite der Marketing-Domain. Die bisherige
+ *         Plattform-Startseite (views/marketing/home.php) bleibt unter
+ *         /plattform erreichbar (im $marketingMap umgehaengt). Der Redirect
+ *         liegt im Marketing-Host-Block VOR $marketingMap. Bewusst 302
+ *         (nicht 301), damit die Entscheidung ohne Browser-Cache-Altlasten
+ *         zurueckgedreht werden kann.
  * v3.50 06.08.2026: + Public Dispatch fuer /zugang (Magic-Link-Login der
  *         Workshop-Teilnehmer, WsfJoinController::start, routes-wsf.php).
  *         Route war im Router registriert, wurde aber fuer Nicht-/api/-Pfade
@@ -511,8 +519,17 @@ if ($host === 'glulando.de' || $host === 'www.glulando.de') {
 
 // MARKETING-PAGES auf glulando.de
 if ($host === 'glulando.de' || $host === 'www.glulando.de') {
+    // v3.51: Startseite = Optin-Pilot-Landingpage.
+    // Muss VOR $marketingMap stehen. Query-String wird durchgereicht
+    // (utm_*, ?v= Split-Test-Variante), damit Ads-Tracking erhalten bleibt.
+    if ($path === '/' || $path === '') {
+        $qs = $_SERVER['QUERY_STRING'] ?? '';
+        header('Location: /optinpilot' . ($qs !== '' ? '?' . $qs : ''), true, 302);
+        exit;
+    }
+
     $marketingMap = [
-        '/'            => 'home.php',
+        '/plattform'   => 'home.php',   // v3.51: ehemalige Startseite
         '/features'    => 'features.php',
         '/preise'      => 'pricing.php',
         '/ki-coach'    => 'ki-coach.php',
@@ -531,7 +548,7 @@ if ($host === 'glulando.de' || $host === 'www.glulando.de') {
         exit;
     }
     if ($path === '/founders') {
-        header('Location: https://glulando.de/', true, 301); exit;
+        header('Location: https://glulando.de/plattform', true, 301); exit;
     }
     if (preg_match('#^/features/([a-z0-9][a-z0-9\-]{1,80})$#i', $path, $fMatch)) {
         header('Cache-Control: public, max-age=300, s-maxage=600');
