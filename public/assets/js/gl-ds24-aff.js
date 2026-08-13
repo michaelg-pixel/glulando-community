@@ -1,5 +1,5 @@
 /**
- * gl-ds24-aff.js v1.0 (13.08.2026)
+ * gl-ds24-aff.js v1.1 (13.08.2026)
  *
  * Haelt die Digistore24-Affiliate-Zuordnung ueber den kompletten Funnel:
  *   Affiliate-Promolink -> /optinpilot/ (?aff=) -> Workshop -> Community -> Kauf
@@ -9,6 +9,15 @@
  * Funnel aber erst Tage spaeter in der Community gezeigt. Dieses Script haengt
  * den Affiliate deshalb ZUSAETZLICH als Parameter an jeden DS24-Link.
  * Es ersetzt den DS24-Cookie nicht, es ergaenzt ihn.
+ *
+ * v1.1 – Einwilligung (TDDDG §25):
+ *   Gespeichert (Cookie + localStorage) wird NUR bei Einwilligung in die
+ *   Kategorie "partner" (siehe cookie-consent.js). Ohne Einwilligung bleibt
+ *   der Affiliate rein im Arbeitsspeicher und gilt nur fuer diesen Seitenaufruf
+ *   – dann greift weiterhin der DS24-eigene Cookie.
+ *   Widerruf loescht die Speicherung sofort.
+ *   Lesen ist immer erlaubt: In der Community (eigenes Banner) wird nur
+ *   gelesen, dort entsteht keine neue Speicherung.
  *
  * Cookie-Domain: .glulando.de -> gilt auch auf community.glulando.de
  * Laufzeit: 180 Tage
@@ -26,12 +35,16 @@
   var AFF_PARAMS = ['aff', 'affiliate', 'ds24aff', 'a_aid', 'partner'];
   var CAM_PARAMS = ['campaignkey', 'cam', 'ds24cam', 'a_bid'];
 
+  // Nur fuer diesen Seitenaufruf, unabhaengig von jeder Speicherung
+  var memAff = '';
+  var memCam = '';
+
   function clean(v) {
     return String(v == null ? '' : v).trim().slice(0, 64).replace(/[^A-Za-z0-9._@-]/g, '');
   }
 
-  function setCookie(name, val) {
-    var exp = new Date(Date.now() + DAYS * 86400000).toUTCString();
+  function setCookie(name, val, days) {
+    var exp = new Date(Date.now() + days * 86400000).toUTCString();
     var base = name + '=' + encodeURIComponent(val) + ';expires=' + exp + ';path=/;SameSite=Lax';
     try {
       if (location.hostname.indexOf('glulando.de') > -1) {
@@ -51,6 +64,32 @@
   function store(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
   function load(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
 
+  /**
+   * true  = Einwilligung erteilt
+   * false = ausdruecklich abgelehnt
+   * null  = keine Consent-Loesung auf dieser Seite (dann nur lesen)
+   */
+  function consentState() {
+    var c = window.glConsent;
+    if (!c) return null;
+    if (typeof c.partner === 'boolean') return c.partner;
+    if (typeof c.marketing === 'boolean') return c.marketing;
+    return null;
+  }
+
+  function persist() {
+    if (consentState() !== true || !memAff) return;
+    setCookie(AFF_KEY, memAff, DAYS);
+    store(AFF_KEY, memAff);
+    if (memCam) { setCookie(CAM_KEY, memCam, DAYS); store(CAM_KEY, memCam); }
+  }
+
+  function clearStored() {
+    setCookie(AFF_KEY, '', -1);
+    setCookie(CAM_KEY, '', -1);
+    try { localStorage.removeItem(AFF_KEY); localStorage.removeItem(CAM_KEY); } catch (e) {}
+  }
+
   function fromUrl(list) {
     var q;
     try { q = new URLSearchParams(location.search); } catch (e) { return ''; }
@@ -61,19 +100,18 @@
     return '';
   }
 
-  // Erster Kontakt: Affiliate aus der URL sichern (First-Touch bleibt bestehen,
-  // ein spaeterer eigener Klick ueberschreibt aber bewusst -> Last-Touch wie DS24)
+  // Affiliate aus der URL uebernehmen. Ein spaeterer Klick ueberschreibt
+  // bewusst den frueheren -> gleiche Logik wie DS24 (Last Touch).
   function capture() {
     var aff = fromUrl(AFF_PARAMS);
     if (!aff) return;
-    setCookie(AFF_KEY, aff);
-    store(AFF_KEY, aff);
-    var cam = fromUrl(CAM_PARAMS);
-    if (cam) { setCookie(CAM_KEY, cam); store(CAM_KEY, cam); }
+    memAff = aff;
+    memCam = fromUrl(CAM_PARAMS);
+    persist();
   }
 
-  function getAff() { return clean(getCookie(AFF_KEY) || load(AFF_KEY)); }
-  function getCam() { return clean(getCookie(CAM_KEY) || load(CAM_KEY)); }
+  function getAff() { return clean(memAff || getCookie(AFF_KEY) || load(AFF_KEY)); }
+  function getCam() { return clean(memCam || getCookie(CAM_KEY) || load(CAM_KEY)); }
 
   function decorate(href) {
     var aff = getAff();
@@ -106,6 +144,13 @@
     var next = decorate(a.getAttribute('href'));
     if (next) a.setAttribute('href', next);
   }, true);
+
+  // Entscheidung faellt erst nach dem Laden (Banner) -> nachziehen bzw. loeschen
+  window.addEventListener('gl:consent', function () {
+    var s = consentState();
+    if (s === true) persist();
+    else if (s === false) clearStored();
+  });
 
   capture();
   if (document.readyState === 'loading') {
