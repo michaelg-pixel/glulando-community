@@ -1,5 +1,17 @@
 /**
- * community-cta-render.js v2.3
+ * community-cta-render.js v2.4
+ * v2.4: + BUTTON BLEIBT SICHTBAR. Zwei Ursachen, warum der CTA (z.B. der
+ *         Workshop-Rueckweg im Funnel-Post) nach einiger Zeit verschwand:
+ *         1) Re-Render: Aktualisiert der Feed eine Karte (Reaktionen,
+ *            Kommentare, Polling), wird der eingefuegte .ccr-wrap mit
+ *            entfernt — das Merkmal card.dataset.ccrRendered blieb aber
+ *            stehen, also wurde NIE neu gerendert. Jetzt entscheidet die
+ *            tatsaechliche Anwesenheit von .ccr-wrap in der Karte.
+ *         2) Race: Laedt der Feed BEVOR der API.get-Hook steht (schneller
+ *            zweiter Seitenaufruf, Assets aus dem Cache), bleibt der
+ *            CTA-Cache leer und kein Button erscheint. Jetzt wird der Feed
+ *            in diesem Fall EINMAL nachgeladen (nur wenn der Cache leer ist
+ *            und Karten im DOM stehen).
  * v2.3: + ANGEBOTS-ABLAUF. Kampagnen-Posts setzen countdown_cta_expires; nach
  *         diesem Zeitpunkt ist die Aktion vorbei. Das Countdown-Widget
  *         (community-countdown-post.js) zeigte dann bereits "Angebot nicht
@@ -75,8 +87,10 @@ function expiredMarkup(){
 }
 
 function renderCtaFor(card,cta){
- if(!cta||card.dataset.ccrRendered)return;
- card.dataset.ccrRendered='1';
+ if(!cta)return;
+ /* v2.4: Anwesenheit statt Merkmal. Ein Feed-Re-Render entfernt den Block,
+    laesst ein dataset-Flag aber stehen — der Button waere dauerhaft weg. */
+ if(card.querySelector('.ccr-wrap'))return;
  var style = VALID_STYLES.indexOf(cta.style) >= 0 ? cta.style : 'classic';
  var expired = isExpired(cta);
  var html='<div class="ccr-wrap">';
@@ -144,12 +158,38 @@ var _ctaCache={};
  };
 })();
 
+function cards(){
+ return document.querySelectorAll('.cf-card[data-post-id], .feed-post[data-post-id]');
+}
+
 function applyAll(){
- document.querySelectorAll('.cf-card[data-post-id], .feed-post[data-post-id]').forEach(function(c){
+ cards().forEach(function(c){
   var id=c.dataset.postId;
   if(id&&_ctaCache[id])renderCtaFor(c,_ctaCache[id]);
  });
 }
+
+/* v2.4: Der Hook greift nur, wenn er VOR dem Feed-Request steht. Bei einem
+   schnellen zweiten Aufruf (Assets aus dem Browser-Cache) kann der Feed
+   frueher da sein — dann bleibt der Cache leer und kein Button erscheint.
+   Genau ein Nachladen, nur wenn Karten stehen und noch nichts gecached ist. */
+var _fallbackDone=false;
+function fallbackFetch(){
+ if(_fallbackDone)return;
+ if(typeof API==='undefined'||!API.get)return;
+ for(var k in _ctaCache){if(Object.prototype.hasOwnProperty.call(_ctaCache,k))return;}
+ if(!cards().length)return;
+ _fallbackDone=true;
+ try{
+  Promise.resolve(API.get('/feed?limit=20')).then(function(r){
+   var posts=(r&&r.posts)||[];
+   posts.forEach(function(po){if(po&&po.id&&po.cta)_ctaCache[po.id]=po.cta;});
+   applyAll();
+  }).catch(function(){});
+ }catch(e){}
+}
+setTimeout(fallbackFetch,1500);
+setTimeout(fallbackFetch,4000);
 
 var mo=new MutationObserver(function(){applyAll();});
 if(document.body)mo.observe(document.body,{childList:true,subtree:true});
