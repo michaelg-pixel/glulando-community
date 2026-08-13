@@ -7,6 +7,12 @@
 // direkte Zuschreibungen von Situation, Finanzlage oder Misserfolg als
 // "Personal Attributes"-Verstoss.
 //
+// 13.08.2026: gl-ds24-aff.js eingebunden. Sichert den Affiliate aus dem
+// DS24-Promolink (?aff=) in einem Cookie auf .glulando.de (180 Tage) und
+// haengt ihn spaeter automatisch an jeden Digistore24-Link – auch in der
+// Community. Ohne das geht die Provision verloren, weil der Kauf-Link erst
+// Tage nach dem Klick gezeigt wird.
+//
 // 12.08.2026 (2): data-variant="A" aus dem Embed entfernt. Der feste Wert hat
 // jede Anmeldung auf Variante A gezwungen — ein Splittest ueber ?v=A / ?v=B
 // war damit unmoeglich, und auch das automatische Quellen-Tracking
@@ -52,6 +58,8 @@ header('Content-Type: text/html; charset=utf-8');
 <meta property="og:image:alt" content="OptinPilot – kostenloser Online-Workshop">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="canonical" href="https://glulando.de/optinpilot/">
+<!-- Affiliate-Zuordnung sichern, bevor der Besucher weiterklickt -->
+<script src="https://community.glulando.de/assets/js/gl-ds24-aff.js"></script>
 <style>
 *,*::before,*::after{box-sizing:border-box}
 :root{
