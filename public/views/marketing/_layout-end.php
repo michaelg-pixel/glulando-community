@@ -1,4 +1,4 @@
-<?php /** Marketing Layout End v2.5 — + Widerrufsbelehrung im Footer (Rechtliches) */ ?>
+<?php /** Marketing Layout End v2.6 — Footer-Link "Partner-Programm" auf /partnerprogramm/ (statt /partner) */ ?>
 <footer style="background:var(--surface);border-top:1px solid var(--border);padding:60px 0 28px">
   <div class="container">
     <div class="grid grid-4" style="gap:40px;margin-bottom:48px">
@@ -33,7 +33,9 @@
         <div style="font-weight:700;margin-bottom:14px;font-size:14px">Ressourcen</div>
         <div style="display:flex;flex-direction:column;gap:10px;color:var(--mute);font-size:14px">
           <a href="/ratgeber/">Ratgeber</a>
-          <a href="/partner">Partner-Programm</a>
+          <!-- v2.6: Ziel ist die neue Partnerseite. Kleinschreibung ist die
+               kanonische URL; /Partnerprogramm leitet per 301 dorthin. -->
+          <a href="/partnerprogramm/">Partnerprogramm</a>
           <a href="https://community.glulando.de/register">Community beitreten</a>
           <a href="https://app.glulando.de/login">Login</a>
         </div>
