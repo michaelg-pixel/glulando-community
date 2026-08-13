@@ -1,23 +1,28 @@
 /**
- * gl-ds24-aff.js v1.1 (13.08.2026)
+ * gl-ds24-aff.js v1.2 (13.08.2026)
  *
  * Haelt die Digistore24-Affiliate-Zuordnung ueber den kompletten Funnel:
  *   Affiliate-Promolink -> /optinpilot/ (?aff=) -> Workshop -> Community -> Kauf
  *
  * Warum noetig: Der DS24-Cookie ueberlebt Geraetewechsel, Safari-ITP und lange
  * Wartezeiten zwischen Klick und Kauf oft nicht. Der Kauf-Link wird im Workshop-
- * Funnel aber erst Tage spaeter in der Community gezeigt. Dieses Script haengt
- * den Affiliate deshalb ZUSAETZLICH als Parameter an jeden DS24-Link.
- * Es ersetzt den DS24-Cookie nicht, es ergaenzt ihn.
+ * Funnel aber erst Tage spaeter in der Community gezeigt.
+ *
+ * v1.2 – SERVERSEITIGE SPEICHERUNG:
+ *   Der Cookie ist nur noch der Transportweg, nicht mehr der Speicher. Bei der
+ *   Workshop-Anmeldung wird die Affiliate-ID an die API mitgeschickt und dort
+ *   dauerhaft abgelegt (webinar_registrations.ds24_aff +
+ *   users.referral_digistore_id, WebinarEmbedController v1.7). Loescht der
+ *   Interessent danach seine Cookies, bleibt die Zuordnung erhalten.
+ *   Umgesetzt als Wrapper um window.fetch, damit webinar-embed.js unangetastet
+ *   bleibt — das Formular ist der kritischste Pfad im Funnel.
  *
  * v1.1 – Einwilligung (TDDDG §25):
  *   Gespeichert (Cookie + localStorage) wird NUR bei Einwilligung in die
  *   Kategorie "partner" (siehe cookie-consent.js). Ohne Einwilligung bleibt
- *   der Affiliate rein im Arbeitsspeicher und gilt nur fuer diesen Seitenaufruf
- *   – dann greift weiterhin der DS24-eigene Cookie.
+ *   der Affiliate rein im Arbeitsspeicher und gilt nur fuer diesen Seitenaufruf.
  *   Widerruf loescht die Speicherung sofort.
- *   Lesen ist immer erlaubt: In der Community (eigenes Banner) wird nur
- *   gelesen, dort entsteht keine neue Speicherung.
+ *   Lesen ist immer erlaubt: In der Community wird nur gelesen.
  *
  * Cookie-Domain: .glulando.de -> gilt auch auf community.glulando.de
  * Laufzeit: 180 Tage
@@ -151,6 +156,46 @@
     if (s === true) persist();
     else if (s === false) clearStored();
   });
+
+  /**
+   * v1.2: Affiliate an die Workshop-Anmeldung anhaengen.
+   * Greift nur bei POSTs auf /webinar-embed/…/register bzw. /wa-click und
+   * nur, wenn der Body JSON ist und noch kein aff enthaelt. Jeder Fehler
+   * faellt auf den Originalaufruf zurueck — die Anmeldung darf hieran unter
+   * keinen Umstaenden scheitern.
+   * Hinweis: Das ist bewusst KEIN Consent-Fall. Die Zuordnung wird hier nicht
+   * im Endgeraet gespeichert, sondern zur Abrechnung der Partnerprovision
+   * uebermittelt — Teil des Anmeldevorgangs, den der Nutzer ausloest.
+   */
+  (function wrapFetch() {
+    if (typeof window.fetch !== 'function' || window.__glAffFetch) return;
+    window.__glAffFetch = true;
+    var orig = window.fetch.bind(window);
+
+    window.fetch = function (input, init) {
+      try {
+        var url = (typeof input === 'string') ? input : (input && input.url) || '';
+        var method = ((init && init.method) || (input && input.method) || 'GET').toUpperCase();
+        var isTarget = method === 'POST' &&
+          url.indexOf('/webinar-embed/') > -1 &&
+          (url.indexOf('/register') > -1 || url.indexOf('/wa-click') > -1);
+
+        if (isTarget && init && typeof init.body === 'string') {
+          var aff = getAff();
+          if (aff) {
+            var data = JSON.parse(init.body);
+            if (data && typeof data === 'object' && !data.aff) {
+              data.aff = aff;
+              var cam = getCam();
+              if (cam && !data.campaignkey) data.campaignkey = cam;
+              init = Object.assign({}, init, { body: JSON.stringify(data) });
+            }
+          }
+        }
+      } catch (e) { /* Originalaufruf bleibt unveraendert */ }
+      return orig(input, init);
+    };
+  })();
 
   capture();
   if (document.readyState === 'loading') {
