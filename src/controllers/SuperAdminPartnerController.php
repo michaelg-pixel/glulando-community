@@ -1,7 +1,9 @@
 <?php
 /**
- * glulando.de — SuperAdmin Partner Controller v1.3
+ * glulando.de — SuperAdmin Partner Controller v1.4
  *
+ * v1.4: Default-Provision 45 % (war 30 %) — Fallback in stats() angepasst,
+ *       passend zur Partnerprogramm-Seite /partnerprogramm.
  * v1.3: + clicks($id) — Einzel-Klick-Log aus partner_clicks
  * v1.2: + exportCsv() (DSGVO-Export als CSV-Download)
  * v1.1: notes NULL-Handling + commission_rate is_numeric
@@ -23,6 +25,9 @@ use Glulando\Core\Response;
 
 class SuperAdminPartnerController
 {
+    /** Standard-Provisionssatz in Prozent (siehe /partnerprogramm). */
+    private const DEFAULT_RATE = 45.0;
+
     private Database $db;
 
     public function __construct()
@@ -81,7 +86,8 @@ class SuperAdminPartnerController
             'suspended'     => (int)($s->suspended ?? 0),
             'total_clicks'  => (int)($s->total_clicks ?? 0),
             'total_signups' => (int)($s->total_signups ?? 0),
-            'avg_rate'      => round((float)($s->avg_rate ?? 30), 2),
+            'avg_rate'      => round((float)($s->avg_rate ?? self::DEFAULT_RATE), 2),
+            'default_rate'  => self::DEFAULT_RATE,
         ]);
     }
 
