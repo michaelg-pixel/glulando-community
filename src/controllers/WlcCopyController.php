@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — WlcCopyController v1.0 (13.08.2026)
+ * glulando.de — WlcCopyController v1.0.1 (13.08.2026)
  *
  * Leads einer bestehenden Lead-Mail-Kampagne in die Kampagne eines ANDEREN
  * Webinars uebernehmen.
@@ -33,6 +33,10 @@
  * eine Weitergabe personenbezogener Daten an einen Dritten — die Einwilligung
  * gilt aber nur gegenueber dem Verantwortlichen, bei dem sie erteilt wurde.
  *
+ * v1.0.1: expliziter Null-Check auf die eigene Kampagne. `?->id ?? 0` haette
+ *   zwar funktioniert, aber die Absicht ist so lesbar, und der Fall "Webinar
+ *   hat noch gar keine Kampagne" ist hier der Normalfall, nicht die Ausnahme.
+ *
  * Endpunkte (unter /api/v1/superadmin/webinars, Auth + Superadmin):
  *   GET  /{id}/leadmail/sources   Waehlbare Quell-Kampagnen mit Anzahl
  *   POST /{id}/leadmail/copy      Body: { "source_campaign_id": 1 }
@@ -59,7 +63,11 @@ class WlcCopyController
         $w = $this->webinar((int)($params['id'] ?? 0));
         if (!$w) { Response::error('Webinar nicht gefunden.', 404); return; }
 
-        $own = (int)($this->campaign((int)$w->id)->id ?? 0);
+        // Die eigene Kampagne muss aus der Auswahl fallen — sonst koennte man
+        // eine Liste auf sich selbst kopieren. Existiert noch keine, ist 0 ein
+        // Wert, den keine Kampagnen-ID annehmen kann.
+        $mine = $this->campaign((int)$w->id);
+        $own  = $mine ? (int)$mine->id : 0;
 
         $rows = $this->db->query(
             "SELECT c.id, c.name, c.webinar_id, wb.title AS webinar_title,
