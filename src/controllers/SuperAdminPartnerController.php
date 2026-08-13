@@ -1,7 +1,13 @@
 <?php
 /**
- * glulando.de — SuperAdmin Partner Controller v1.4
+ * glulando.de — SuperAdmin Partner Controller v1.5
  *
+ * v1.5: index() liefert pro Partner zusaetzlich Klick-Kennzahlen aus
+ *       partner_clicks (clicks_total, unique_ips, clicks_24h). Bisher lagen
+ *       diese Zahlen nur im Einzel-Endpoint /{id}/clicks und waren in der
+ *       Liste unsichtbar — auffaellige Partner fielen erst auf, wenn man
+ *       jeden einzeln geoeffnet hat. Eine zusaetzliche GROUP-BY-Query pro
+ *       Seite (max. 50 IDs), kein N+1.
  * v1.4: Default-Provision 45 % (war 30 %) — Fallback in stats() angepasst,
  *       passend zur Partnerprogramm-Seite /partnerprogramm.
  * v1.3: + clicks($id) — Einzel-Klick-Log aus partner_clicks
@@ -53,6 +59,8 @@ class SuperAdminPartnerController
             $params
         );
 
+        $this->attachClickMetrics($rows);
+
         $total = $this->db->queryOne(
             "SELECT COUNT(*) AS cnt FROM affiliate_preregistrations {$whereSql}",
             $params
@@ -66,6 +74,54 @@ class SuperAdminPartnerController
                 'total' => (int)($total->cnt ?? 0),
             ],
         ]);
+    }
+
+    /**
+     * v1.5: Klick-Kennzahlen aus partner_clicks an die Listenzeilen haengen.
+     *
+     * Eine Query fuer die gesamte Seite. Die IDs stammen aus dem vorherigen
+     * SELECT und sind damit garantiert Integer — Inline-Liste ist hier
+     * unbedenklich und vermeidet eine variable Platzhalter-Konstruktion.
+     * Faellt die Query aus, bleiben die Felder auf 0; die Liste rendert
+     * dann wie vor v1.5.
+     */
+    private function attachClickMetrics(array $rows): void
+    {
+        $ids = [];
+        foreach ($rows as $r) {
+            $r->clicks_total = 0;
+            $r->unique_ips   = 0;
+            $r->clicks_24h   = 0;
+            $ids[] = (int)$r->id;
+        }
+        if (!$ids) return;
+
+        try {
+            $metrics = $this->db->query(
+                "SELECT preregistration_id AS pid,
+                        COUNT(*) AS total,
+                        COUNT(DISTINCT ip_address) AS uips,
+                        SUM(CASE WHEN created_at >= NOW() - INTERVAL 24 HOUR THEN 1 ELSE 0 END) AS h24
+                   FROM partner_clicks
+                  WHERE preregistration_id IN (" . implode(',', $ids) . ")
+                  GROUP BY preregistration_id"
+            );
+        } catch (\Throwable $e) {
+            error_log('[SuperAdminPartner] Klick-Kennzahlen: ' . $e->getMessage());
+            return;
+        }
+
+        $byId = [];
+        foreach ($metrics as $m) {
+            $byId[(int)$m->pid] = $m;
+        }
+        foreach ($rows as $r) {
+            $m = $byId[(int)$r->id] ?? null;
+            if (!$m) continue;
+            $r->clicks_total = (int)$m->total;
+            $r->unique_ips   = (int)$m->uips;
+            $r->clicks_24h   = (int)$m->h24;
+        }
     }
 
     public function stats(): void
