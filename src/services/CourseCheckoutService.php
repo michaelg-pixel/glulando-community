@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Course Checkout Service v1.4
+ * glulando.de — Course Checkout Service v1.5
+ * v1.5: DS24-Checkout laeuft jetzt ueber DigistoreCheckoutHelper — damit wird
+ *       die dauerhaft am User verankerte referral_digistore_id (Partnerprogramm)
+ *       auch bei spaeteren Kurskaeufen als ?affiliate= mitgegeben. Vorher ging
+ *       die Partner-Zuordnung bei jedem Kurskauf verloren.
  * v1.4: + Digistore24 Tier-basierte Checkout-URL (custom=course_{id})
  * v1.3: Webhook triggert Tool-Generation on-demand
  * v1.2: 9 Preisstufen inkl. Platin + Diamond
@@ -9,6 +13,7 @@
 namespace Glulando\Services;
 
 use Glulando\Core\Database;
+use Glulando\Helpers\DigistoreCheckoutHelper;
 
 class CourseCheckoutService
 {
@@ -101,14 +106,14 @@ class CourseCheckoutService
     }
 
     /**
-     * Digistore24 Checkout-URL mit custom=course_{id}
+     * Digistore24 Checkout-URL mit custom=course_{id}.
+     * v1.5: ?affiliate= wird vom DigistoreCheckoutHelper ergaenzt, sofern am
+     * User eine referral_digistore_id verankert ist (Partnerprogramm).
      */
     private function buildDigistoreUrl(string $dsProductId, int $courseId, int $userId): string
     {
-        $params = http_build_query([
-            'custom' => "course_{$courseId}",
-        ]);
-        return "https://www.digistore24.com/product/{$dsProductId}?{$params}";
+        $base = "https://www.digistore24.com/product/{$dsProductId}";
+        return DigistoreCheckoutHelper::buildUrl($base, $userId, "course_{$courseId}");
     }
 
     /**
