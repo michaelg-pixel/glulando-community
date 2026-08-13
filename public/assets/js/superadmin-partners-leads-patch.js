@@ -1,5 +1,5 @@
 /**
- * superadmin-partners-leads-patch.js v1.0 (13.08.2026)
+ * superadmin-partners-leads-patch.js v1.1 (13.08.2026)
  *
  * Zweck: Auf /superadmin/partners standen bisher nur Klicks und der
  * total_signups-Counter aus affiliate_preregistrations. Der Counter laeuft
@@ -9,21 +9,39 @@
  *   Leads      = webinar_registrations mit ds24_aff  (Workshop-Anmeldungen)
  *   Mitglieder = users.referral_digistore_id         (First-Touch, dauerhaft)
  *
- * Quelle: GET /api/v1/superadmin/partner-leads (Ds24ReferralController::leads)
+ * v1.1: + Auffaelligkeits-Hinweis pro Partner. Die Klick-Kennzahlen liegen
+ *   seit SuperAdminPartnerController v1.5 in der Listenantwort
+ *   (clicks_total, unique_ips, clicks_24h). Zwei Signale werden markiert:
+ *     - viele Klicks von genau einer IP  -> Eigenklicks / Bot
+ *     - ungewoehnlicher Klick-Spike 24 h -> plotzliche Traffic-Quelle
+ *   Der Hinweis ist bewusst nur ein Hinweis, keine Sperre — bewertet wird
+ *   von Hand ueber das Klick-Log im Detail-Dialog.
+ *
+ * Quellen: GET /api/v1/superadmin/partner-leads (Ds24ReferralController::leads)
+ *          GET /api/v1/superadmin/partners      (Klick-Kennzahlen)
  *
  * Additiv: superadmin-partners.js wird nicht angefasst. Der Patch beobachtet
  * das DOM und reichert nach jedem Render an (Filter, Suche und Resize rendern
- * neu). Faellt der Endpoint aus, bleibt die Seite unveraendert.
+ * neu). Faellt eine Quelle aus, bleibt der jeweilige Teil unveraendert.
+ *
+ * Hinweis: Die Kennzahlen werden ungefiltert geladen (erste 50 Partner).
+ * Bei mehr als 50 Partnern fehlt der Hinweis auf Folgeseiten — dort hilft
+ * weiterhin das Klick-Log im Detail-Dialog.
  */
 (function () {
   'use strict';
 
   var ROUTE = '/superadmin/partners';
   var MARK = 'plxDone';
-  var cache = null;      // { dsid_lower: {leads, confirmed, members} }
+  var leadMap = null;    // { dsid_lower: {leads, confirmed, members} }
+  var riskMap = null;    // { dsid_lower: {clicks, uips, h24} }
   var loading = false;
   var timer = null;
   var observer = null;
+
+  // Schwellen fuer den Auffaelligkeits-Hinweis
+  var MIN_CLICKS_FOR_IP_FLAG = 5;
+  var SPIKE_24H = 25;
 
   function onRoute() {
     return location.pathname.indexOf(ROUTE) === 0;
@@ -35,12 +53,13 @@
     });
   }
 
-  /** Leads-Map holen (einmal pro Seitenaufruf, danach aus dem Cache). */
-  function fetchLeads() {
-    if (cache || loading) return Promise.resolve(cache);
+  /** Beide Datenquellen holen (einmal pro Seitenaufruf). */
+  function fetchData() {
+    if ((leadMap && riskMap) || loading) return Promise.resolve(leadMap);
     if (typeof API === 'undefined' || !API.get) return Promise.resolve(null);
     loading = true;
-    return Promise.resolve(API.get('/superadmin/partner-leads'))
+
+    var pLeads = Promise.resolve(API.get('/superadmin/partner-leads'))
       .then(function (data) {
         var map = {};
         var list = (data && data.partners) || [];
@@ -53,16 +72,57 @@
             members: parseInt(p.members, 10) || 0
           };
         }
-        cache = map;
-        return cache;
+        leadMap = map;
       })
-      .catch(function () { return null; })
-      .then(function (r) { loading = false; return r; });
+      .catch(function () { leadMap = leadMap || {}; });
+
+    var pRisk = Promise.resolve(API.get('/superadmin/partners'))
+      .then(function (data) {
+        var map = {};
+        var list = (data && data.partners) || [];
+        for (var i = 0; i < list.length; i++) {
+          var p = list[i];
+          if (!p || !p.digistore_id) continue;
+          map[String(p.digistore_id).toLowerCase()] = {
+            clicks: parseInt(p.clicks_total, 10) || 0,
+            uips: parseInt(p.unique_ips, 10) || 0,
+            h24: parseInt(p.clicks_24h, 10) || 0
+          };
+        }
+        riskMap = map;
+      })
+      .catch(function () { riskMap = riskMap || {}; });
+
+    return Promise.all([pLeads, pRisk])
+      .then(function () { loading = false; return leadMap; });
   }
 
-  function statsOf(dsid) {
-    if (!cache || !dsid) return null;
-    return cache[String(dsid).trim().toLowerCase()] || { leads: 0, confirmed: 0, members: 0 };
+  function leadsOf(dsid) {
+    if (!leadMap || !dsid) return null;
+    return leadMap[String(dsid).trim().toLowerCase()] || { leads: 0, confirmed: 0, members: 0 };
+  }
+
+  /**
+   * Liefert einen Hinweistext oder null. Bewusst konservativ: lieber einen
+   * Hinweis zu wenig als einen Partner faelschlich unter Verdacht stellen.
+   */
+  function riskOf(dsid) {
+    if (!riskMap || !dsid) return null;
+    var r = riskMap[String(dsid).trim().toLowerCase()];
+    if (!r) return null;
+    if (r.clicks >= MIN_CLICKS_FOR_IP_FLAG && r.uips <= 1) {
+      return r.clicks + ' Klicks von nur einer IP-Adresse';
+    }
+    if (r.h24 >= SPIKE_24H) {
+      return r.h24 + ' Klicks in den letzten 24 Stunden';
+    }
+    return null;
+  }
+
+  function badge(note) {
+    if (!note) return '';
+    return '<div style="color:var(--warning,#f59e0b);font-size:0.7rem;margin-top:2px" title="' +
+      esc(note) + ' — im Klick-Log pr\u00fcfen">\u26A0 auff\u00e4llig</div>';
   }
 
   /** DS-ID aus einer Zeile/Karte lesen — sie steht im ersten <code>-Element. */
@@ -84,7 +144,8 @@
       if (td.dataset[MARK] === '1') continue;
       var row = td.closest('tr');
       if (!row) continue;
-      var s = statsOf(dsidFrom(row));
+      var dsid = dsidFrom(row);
+      var s = leadsOf(dsid);
       if (!s) continue;
 
       var strong = td.querySelector('strong');
@@ -93,7 +154,8 @@
       td.innerHTML =
         '<div><strong>' + clicks + '</strong> <span class="text-muted">Klicks</span></div>' +
         '<div class="text-muted">' + s.leads + ' Leads &middot; ' + s.members + ' Mitgl.</div>' +
-        '<div class="text-muted" style="font-size:0.7rem">CR ' + rate(s.leads, clicks) + '</div>';
+        '<div class="text-muted" style="font-size:0.7rem">CR ' + rate(s.leads, clicks) + '</div>' +
+        badge(riskOf(dsid));
       td.dataset[MARK] = '1';
     }
   }
@@ -104,7 +166,8 @@
     for (var i = 0; i < cards.length; i++) {
       var card = cards[i];
       if (card.dataset[MARK] === '1') continue;
-      var s = statsOf(dsidFrom(card));
+      var dsid = dsidFrom(card);
+      var s = leadsOf(dsid);
       if (!s) continue;
 
       // Die Zeile mit den Zaehlern erkennt man am Klick-Emoji.
@@ -126,6 +189,14 @@
         '<span>\uD83C\uDFAF ' + s.leads + ' Leads</span>' +
         '<span>\uD83D\uDC64 ' + s.members + ' Mitgl.</span>' +
         '<span>\uD83D\uDCC8 ' + rate(s.leads, clicks) + '</span>';
+
+      var note = riskOf(dsid);
+      if (note) {
+        var warn = document.createElement('div');
+        warn.style.cssText = 'color:var(--warning,#f59e0b);font-size:0.72rem;margin-bottom:8px';
+        warn.textContent = '\u26A0 auff\u00e4llig: ' + note;
+        target.parentNode.insertBefore(warn, target.nextSibling);
+      }
       card.dataset[MARK] = '1';
     }
   }
@@ -136,15 +207,15 @@
    */
   function enrichStats() {
     var box = document.getElementById('pa-stats');
-    if (!box || box.dataset[MARK] === '1' || !cache) return;
+    if (!box || box.dataset[MARK] === '1' || !leadMap) return;
     var grid = box.querySelector('.kpi-grid');
     if (!grid) return;
 
     var leads = 0, members = 0;
-    for (var k in cache) {
-      if (!Object.prototype.hasOwnProperty.call(cache, k)) continue;
-      leads += cache[k].leads;
-      members += cache[k].members;
+    for (var k in leadMap) {
+      if (!Object.prototype.hasOwnProperty.call(leadMap, k)) continue;
+      leads += leadMap[k].leads;
+      members += leadMap[k].members;
     }
 
     var cards = grid.querySelectorAll('.kpi-card');
@@ -170,7 +241,7 @@
 
   function apply() {
     if (!onRoute()) return;
-    fetchLeads().then(function (map) {
+    fetchData().then(function (map) {
       if (!map) return;
       enrichStats();
       enrichRows();
@@ -185,7 +256,7 @@
 
   function watch() {
     if (!onRoute()) {
-      cache = null; // beim Verlassen verwerfen, damit die Zahlen frisch bleiben
+      leadMap = null; riskMap = null; // beim Verlassen verwerfen
       if (observer) { observer.disconnect(); observer = null; }
       return;
     }
