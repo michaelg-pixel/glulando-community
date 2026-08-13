@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — SuperAdmin Webinar Routes v1.5
+ * glulando.de — SuperAdmin Webinar Routes v1.6
  * Webinar-Verwaltung (Auth + Superadmin). Static-Pfade VOR Wildcards.
  *   GET    /                Liste
  *   POST   /                anlegen
@@ -11,6 +11,14 @@
  *   GET    /{id}/chats      Fake-Chats
  *   POST   /{id}/chats      Fake-Chat anlegen
  *   DELETE /{id}/chats/{cid} Fake-Chat loeschen
+ *
+ * v1.6 13.08.2026: + Lead-Uebernahme (WlcCopyController). Ein neues Webinar
+ *   startete bisher zwangslaeufig mit 0 Empfaengern, weil wlc_recipients an
+ *   der campaign_id haengt und der CSV-Upload die einzige Quelle war.
+ *   GET  /{id}/leadmail/sources  waehlbare Quell-Kampagnen
+ *   POST /{id}/leadmail/copy     Uebernahme
+ *   Beide stehen VOR /{id}/leadmail — die kuerzere Route wuerde den
+ *   Unterpfad sonst schlucken.
  *
  * v1.5 11.08.2026: + Test-Versand (WsfTestMailController).
  *   GET  /{id}/testmail   Test-Adresse + Liste aller Mail-Schritte
@@ -49,6 +57,7 @@ use Glulando\Controllers\WsfAdminController;
 use Glulando\Controllers\WsfTestMailController;
 use Glulando\Controllers\SegmentAdminController;
 use Glulando\Controllers\WlcAdminController;
+use Glulando\Controllers\WlcCopyController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -89,7 +98,9 @@ return function ($router) {
         $r->post('/{id}/funnel',       [WsfAdminController::class, 'saveSequence']);
         $r->post('/{id}/funnel/steps', [WsfAdminController::class, 'createStep']);
 
-        // Lead-Mails am Webinar — /import VOR der kuerzeren Variante
+        // Lead-Mails am Webinar — laengere Pfade VOR der kuerzeren Variante
+        $r->get('/{id}/leadmail/sources', [WlcCopyController::class, 'sources']);
+        $r->post('/{id}/leadmail/copy',   [WlcCopyController::class, 'copy']);
         $r->post('/{id}/leadmail/import', [WlcAdminController::class, 'import']);
         $r->get('/{id}/leadmail',         [WlcAdminController::class, 'show']);
         $r->post('/{id}/leadmail',        [WlcAdminController::class, 'save']);
