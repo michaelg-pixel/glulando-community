@@ -2,6 +2,8 @@
 // /partnerprogramm – öffentliche Affiliate-Seite für alle Software-Produkte.
 // Statisch, kein Framework (gleiches Muster wie /optinpilot).
 //
+// 13.08.2026 (5): Bugfix — im Placeholder-Style stand ein ungültiger Farbwert
+//   (Fremdzeichen statt Hex). Browser verwarfen die Deklaration still.
 // 13.08.2026 (4): Anmeldung ergänzt. Bisher führte "Partner werden" direkt zu
 //   Digistore24 – dadurch landete kein einziger Partner in
 //   affiliate_preregistrations und es gab weder einen Glulando-Promolink noch
@@ -176,7 +178,7 @@ details p{margin:12px 0 0;font-size:14.5px}
 .fld label em{font-style:normal;color:#6f7c93;text-transform:none;letter-spacing:0;font-weight:500;margin-left:6px}
 .fld input[type=text],.fld input[type=email]{width:100%;padding:13px 14px;background:var(--bg);border:1px solid var(--line);border-radius:10px;color:var(--tx);font-size:16px;outline:none;font-family:inherit}
 .fld input:focus{border-color:var(--acc)}
-.fld input::placeholder{color:#5a6舒}
+.fld input::placeholder{color:#5a6a86}
 .chk{display:flex;gap:10px;align-items:flex-start;margin:16px 0 18px}
 .chk input{width:20px;height:20px;margin:2px 0 0;flex-shrink:0;accent-color:var(--acc)}
 .chk label{font-size:13px;color:#c3cede;line-height:1.55}
