@@ -1,12 +1,16 @@
 <?php
 /**
- * glulando.de — MemberOnboardingChecklistController v1.2 (21.07.2026)
+ * glulando.de — MemberOnboardingChecklistController v1.3 (13.08.2026)
  *
+ * v1.3: Label 'diary_use' von "Benutze das Abnehm-Tagebuch" auf
+ *       "Nutze das Erfolgs-Tagebuch" umgestellt. Die Nische ist nicht mehr
+ *       Abnehmen, das Tagebuch heisst im Frontend Erfolgs-/Momentum-Tagebuch.
+ *       Die Punktebestaetigung (gamification_earn_rules.label) wurde parallel
+ *       in der DB angepasst — webapp_id=0 ist die Vorlage fuer neue Tenants.
  * v1.2: (a) KI-Coach-Task ersetzt durch Tagebuch-Task 'diary_use'
- *       ("Benutze das Abnehm-Tagebuch", +50 P). Erledigt-Ableitung erfolgt
- *       robust ueber einen echten diary_entries-Eintrag (nicht nur ueber
- *       gamification_points) — so ist der Task auch dann abgehakt, wenn die
- *       Punktevergabe mal fehlschlaegt.
+ *       (+50 P). Erledigt-Ableitung erfolgt robust ueber einen echten
+ *       diary_entries-Eintrag (nicht nur ueber gamification_points) — so ist
+ *       der Task auch dann abgehakt, wenn die Punktevergabe mal fehlschlaegt.
  *       (b) FIX 'community_post': Task wird jetzt aus einem echten Post in der
  *       posts-Tabelle abgeleitet (nicht aus gamification_points). Grund:
  *       MemberActivityHooks vergibt community_post-Punkte erst ab 80 Zeichen
@@ -33,7 +37,7 @@ class MemberOnboardingChecklistController
     private const TASKS = [
         'onboarding_tour'   => ['Mach die Kurz-Tour',                 'tour',       "\u{1F9ED}"],
         'profile_picture'   => ['Lade dein Profilbild hoch',          '/profile',   "\u{1F4F8}"],
-        'diary_use'         => ['Benutze das Abnehm-Tagebuch',        '/diary',     "\u{1F4D3}"],
+        'diary_use'         => ['Nutze das Erfolgs-Tagebuch',         '/diary',     "\u{1F4D3}"],
         'community_comment' => ['Schreib deinen 1. Kommentar',        '/dashboard', "\u{1F4AC}"],
         'community_post'    => ['Erstelle deinen 1. Post',            '/dashboard', "\u{270D}\u{FE0F}"],
     ];
