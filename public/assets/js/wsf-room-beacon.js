@@ -1,7 +1,9 @@
 /**
- * wsf-room-beacon.js v1.3 (14.08.2026)
+ * wsf-room-beacon.js v1.3.1 (14.08.2026)
  *
  * Workshop-Funnel: Sehquote melden + Rueckweg in die Community.
+ *
+ * v1.3.1 14.08.2026: Text im Hinweisband konkreter formuliert.
  *
  * v1.3 14.08.2026: An das VIDEO gekoppelt statt an die Slot-Dauer.
  *      Problem: Die im SuperAdmin eingetragene Dauer (69 Min) ist laenger als
@@ -202,7 +204,7 @@
       + 'padding:10px 14px;box-sizing:border-box;'
       + 'background:linear-gradient(to top,rgba(6,78,59,.94),rgba(6,78,59,.72));'
       + 'color:#ecfdf5;font-size:13px;font-weight:600;line-height:1.35;text-align:center';
-    bar.textContent = 'Gleich geht\u2019s automatisch weiter in die Community \u2014 bleib kurz dran.';
+    bar.textContent = 'In wenigen Minuten wirst du automatisch in die Community weitergeleitet.';
     wrap.appendChild(bar);
   }
 
