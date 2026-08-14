@@ -1,5 +1,18 @@
 /**
- * glulando.de — Webinar-Room v1.7
+ * glulando.de — Webinar-Room v1.8
+ * v1.8 14.08.2026: FIX Video-Neustart am Ende ("Schleife kurz vor Schluss").
+ *      Wenn die eingestellte Dauer laenger ist als das Video (69 Min Slot,
+ *      67:21 Video), lief nach dem Videoende Folgendes: YouTube meldet ENDED,
+ *      der Resync-Timer rechnet weiter gegen die Slot-Zeit, will auf Sekunde
+ *      4050 springen — das liegt hinter dem Videoende — und der Guard startete
+ *      via playVideo() wieder bei 0. Ergebnis: Das Webinar begann sichtbar
+ *      von vorn, bis das Ende-Overlay griff.
+ *      Jetzt: ENDED setzt videoEnded, danach kein Resync und kein Auto-Resume
+ *      mehr. Zusaetzlich zwei DOM-Events fuer wsf-room-beacon.js:
+ *        'gl:webinar-ended'   — echtes Videoende (YT + MP4)
+ *        'gl:webinar-videolen'— echte Videolaenge in Sekunden (detail.sec)
+ *      Damit haengen Vorwarnung und Weiterleitung am Video, nicht mehr an der
+ *      im SuperAdmin eingetragenen Slot-Dauer.
  * v1.7 07.08.2026: FIX "Jetzt gleich" im Raum. slotInfo() kannte JIT gar nicht
  *      — ohne gebuchten Termin (Vorschau-Link, Direktaufruf ohne ?reg) lief
  *      der Countdown IMMER auf den naechsten festen Slot, egal ob JIT aktiv
@@ -36,6 +49,19 @@
   var cdClock = document.getElementById('glCdClock');
   var started = false, ytPlayer = null;
   var playStartMs = 0; // Zeitpunkt des Player-Starts (fuer Anlaufzeit)
+
+  // ── v1.8: Videoende-Zustand + Signale nach aussen ───────────────
+  var videoEnded = false, lenSent = false;
+  function emitEnd() {
+    if (videoEnded) return;
+    videoEnded = true;
+    try { document.dispatchEvent(new CustomEvent('gl:webinar-ended')); } catch (e) {}
+  }
+  function emitLen(sec) {
+    if (lenSent || !(sec > 0)) return;
+    lenSent = true;
+    try { document.dispatchEvent(new CustomEvent('gl:webinar-videolen', { detail: { sec: sec } })); } catch (e) {}
+  }
 
   // ── Gewaehlte Anmeldezeit (ISO 'YYYY-MM-DDTHH:MM:SS') als Date oder null ─
   function regStartDate() {
@@ -199,9 +225,14 @@
     var wrap = document.getElementById('glVideoWrap');
     if (wrap) [].forEach.call(wrap.querySelectorAll('iframe,video'), function (el) { el.style.visibility = 'visible'; });
     if (D.videoType === 'mp4') {
+      // v1.8: echte Laenge + echtes Ende melden.
+      if (video.duration > 0) emitLen(video.duration);
+      video.addEventListener('loadedmetadata', function () { emitLen(video.duration); });
+      video.addEventListener('ended', emitEnd);
       try { if (synced) video.currentTime = offset; video.play(); } catch (e) {}
       if (D.mode === 'live' && synced) {
         video.addEventListener('seeking', function () {
+          if (videoEnded) return; // v1.8: nach dem Ende nicht zurueckspringen
           var inf = slotInfo();
           if (!inf.synced) return;
           var t = inf.offset || 0;
@@ -247,15 +278,28 @@
     };
     setTimeout(initStart, 4000);
     function ytGuard(ev) {
-      if (D.mode !== 'live' || !started) return;
+      // v1.8: Ende zuerst — unabhaengig von Modus und Guard-Bedingungen.
+      if (ev.data === YT.PlayerState.ENDED) { emitEnd(); return; }
+      if (D.mode !== 'live' || !started || videoEnded) return;
       if (ev.data === YT.PlayerState.PAUSED && ytPlayer.playVideo) ytPlayer.playVideo();
     }
+    // v1.8: echte Videolaenge einmalig melden, sobald die API sie kennt.
     setInterval(function () {
-      if (D.mode !== 'live' || !started || !ytPlayer || !ytPlayer.getCurrentTime) return;
+      if (lenSent || !ytPlayer || !ytPlayer.getDuration) return;
+      try { emitLen(ytPlayer.getDuration()); } catch (e) {}
+    }, 3000);
+    setInterval(function () {
+      if (D.mode !== 'live' || !started || videoEnded) return;
+      if (!ytPlayer || !ytPlayer.getCurrentTime) return;
       if (Date.now() - playStartMs < 12000) return;
       var inf = slotInfo();
       if (!inf.synced) return;
       var want = inf.offset || 0, is = ytPlayer.getCurrentTime();
+      // v1.8: Nie hinter das Videoende springen — genau das erzeugte den
+      // Neustart bei Slot-Dauer > Videolaenge.
+      var dur = 0;
+      try { dur = ytPlayer.getDuration ? ytPlayer.getDuration() : 0; } catch (e) {}
+      if (dur > 0 && want >= dur - 2) { emitEnd(); return; }
       if (Math.abs(is - want) > 30) ytPlayer.seekTo(want, true);
     }, 5000);
   } else {
