@@ -1,15 +1,17 @@
 <?php
 /**
- * glulando.de — WebinarChatController v2.0
+ * glulando.de — WebinarChatController v2.1
  *
  * Public-Endpoint fuer den Live-Chat im Webinarraum:
  *   POST /api/v1/webinar-chat/{id}   { message, name }
  *
+ * v2.1 14.08.2026: Der Chat ist keine Sackgasse mehr. Wichtige, ernstgemeinte
+ *      Fragen gehen per Mail an den Veranstalter (WebinarChatNotifyService).
+ *      Begruessungen, Herkunftsangaben und Spassfragen werden verworfen.
+ *      Der Versand laeuft im SHUTDOWN, nachdem die Antwort raus ist — der
+ *      Teilnehmer wartet also nicht auf KI-Filter und Mailversand.
  * v2.0 15.07.2026: KI-Antwort komplett entfernt. Der Chat zeigt eine
- *      eingegebene Nachricht jetzt NUR an (und loggt sie) — keine KI-Antwort,
- *      kein AiService, kein Skript-/Persona-Kontext mehr. Endpoint bestaetigt
- *      nur den Empfang; die Anzeige der eigenen Nachricht macht das Room-JS
- *      bereits lokal. Rate-Limit + Laengenbegrenzung bleiben (Spam-Schutz).
+ *      eingegebene Nachricht nur an (und loggt sie).
  * v1.x: siehe Git-Historie (KI-Q&A-Variante).
  *
  * Public (kein Auth) — daher striktes Limit + Laengenbegrenzung.
@@ -19,6 +21,7 @@ namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
+use Glulando\Services\WebinarChatNotifyService;
 
 class WebinarChatController
 {
@@ -65,14 +68,17 @@ class WebinarChatController
 
         // Webinar laden (Chat muss aktiviert sein)
         $w = $this->db->queryOne(
-            "SELECT id, chat_enabled FROM webinars WHERE id = ? AND status != 'ended' LIMIT 1",
+            "SELECT id, webapp_id, title, chat_enabled
+             FROM webinars WHERE id = ? AND status != 'ended' LIMIT 1",
             [$id]
         );
         if (!$w) { Response::error('Webinar nicht gefunden.', 404); return; }
         if ((int)($w->chat_enabled ?? 0) !== 1) { Response::error('Chat ist deaktiviert.', 403); return; }
 
         $body = json_decode(file_get_contents('php://input'), true);
-        $msg = trim((string)($body['message'] ?? ''));
+        if (!is_array($body)) $body = [];
+        $msg  = trim((string)($body['message'] ?? ''));
+        $name = trim((string)($body['name'] ?? ''));
         if ($msg === '') { Response::error('Leere Nachricht.', 422); return; }
         if (mb_strlen($msg) > self::MAX_LEN) $msg = mb_substr($msg, 0, self::MAX_LEN);
 
@@ -104,9 +110,9 @@ class WebinarChatController
         }
 
         // Loggen (defensiv — Fehler beim Insert darf den Chat nicht brechen).
-        // Keine KI-Antwort mehr: answer bleibt leer.
+        $logId = 0;
         try {
-            $this->db->insert(
+            $logId = $this->db->insert(
                 "INSERT INTO webinar_chat_log (webinar_id, ip, question, answer, created_at)
                  VALUES (?, ?, ?, '', NOW())",
                 [$id, $ip, $msg]
@@ -115,6 +121,35 @@ class WebinarChatController
             error_log('[WebinarChat] log insert failed: ' . $e->getMessage());
         }
 
+        $this->queueNotify(
+            (int)($w->webapp_id ?? 0),
+            $id,
+            (string)($w->title ?? 'Workshop'),
+            $name,
+            $msg,
+            $logId
+        );
+
         Response::success(['ok' => true]);
+    }
+
+    /**
+     * Mail-Weiterleitung nach dem Ausliefern der Antwort. Response::success
+     * beendet das Skript per exit() — Shutdown-Funktionen laufen danach noch.
+     * fastcgi_finish_request() gibt die Verbindung frei, damit der Teilnehmer
+     * nicht auf KI-Filter und SMTP wartet.
+     */
+    private function queueNotify(int $webappId, int $webinarId, string $title,
+                                 string $name, string $msg, int $logId): void
+    {
+        register_shutdown_function(static function () use ($webappId, $webinarId, $title, $name, $msg, $logId) {
+            try {
+                if (function_exists('fastcgi_finish_request')) fastcgi_finish_request();
+                (new WebinarChatNotifyService())
+                    ->maybeNotify($webappId, $webinarId, $title, $name, $msg, $logId);
+            } catch (\Throwable $e) {
+                error_log('[WebinarChat] notify: ' . $e->getMessage());
+            }
+        });
     }
 }
