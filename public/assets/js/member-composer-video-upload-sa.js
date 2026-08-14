@@ -1,5 +1,5 @@
 /**
- * glulando — Composer Video-Upload (SuperAdmin only) v1.0
+ * glulando — Composer Video-Upload (SuperAdmin only) v1.1
  *
  * Erlaubt AUSSCHLIESSLICH dem Plattform-Inhaber, Videos direkt im Community-
  * Composer hochzuladen (auch vom Handy, auch lange Videos).
@@ -9,6 +9,9 @@
  *  2) Datei geht per tus-js-client DIREKT zu Bunny (kein PHP-Limit, GB-faehig,
  *     resumable bei Verbindungsabbruch -> mobil wichtig)
  *  3) Embed-URL wird beim naechsten "Posten" als media_url/bunny_video angehaengt
+ *
+ * v1.1: + renderMedia-Patch — bunny_video/video_link wurden ausserhalb des
+ *       Haupt-Feeds (Space-Feed, Post-Detail, Gruppen-Feed) gar nicht gerendert.
  *
  * Additiver Patch. Keine Aenderung an bestehenden Dateien.
  */
@@ -270,6 +273,42 @@
         };
     })();
 
+    /* ── renderMedia-Patch: bunny_video / video_link ueberall rendern ──
+       community-helpers.js:renderMedia() kennt nur image + media_type='video'.
+       Der Space-Feed, die Post-Detailansicht und der Gruppen-Feed rufen genau
+       diese Funktion auf -> Bunny-Videos blieben unsichtbar (nur der Haupt-Feed
+       in member-wa-feed-cards-patch.js hat einen eigenen bunny_video-Zweig).
+       Hier additiv umschliessen statt community-helpers.js anzufassen. */
+    (function patchRenderMedia() {
+        if (typeof window.renderMedia !== 'function') { setTimeout(patchRenderMedia, 300); return; }
+        if (window.renderMedia.__glvPatched) return;
+        var orig = window.renderMedia;
+        function esc(s) { return (typeof H !== 'undefined' && H.esc) ? H.esc(s) : String(s || ''); }
+        var patched = function (p) {
+            var t = p && p.media_type;
+            if (p && p.media_url && (t === 'bunny_video' || t === 'video_link')) {
+                var u = String(p.media_url);
+                if (/\.(mp4|webm|ogg)(\?|$)/i.test(u)) {
+                    return '<div style="margin:12px 0"><video src="' + esc(u) + '" controls playsinline ' +
+                        'preload="metadata" style="width:100%;max-height:400px;border-radius:8px;' +
+                        'object-fit:contain;background:#000"></video></div>';
+                }
+                if (u.indexOf('mediadelivery.net') !== -1 && u.indexOf('?') === -1) {
+                    u += '?autoplay=false&preload=false';
+                }
+                return '<div style="margin:12px 0;position:relative;width:100%;padding-top:56.25%;' +
+                    'border-radius:8px;overflow:hidden;background:#000">' +
+                    '<iframe src="' + esc(u) + '" style="position:absolute;top:0;left:0;width:100%;' +
+                    'height:100%;border:none" loading="lazy" ' +
+                    'allow="encrypted-media;picture-in-picture;fullscreen" allowfullscreen></iframe></div>';
+            }
+            return orig(p);
+        };
+        patched.__glvPatched = true;
+        window.renderMedia = patched;
+        console.log('[glv] renderMedia patched (bunny_video)');
+    })();
+
     var _t = null;
     var obs = new MutationObserver(function () {
         if (_t) return;
@@ -280,5 +319,5 @@
     setTimeout(inject, 2000);
     setInterval(inject, 3000);
 
-    console.log('[glv] Composer Video-Upload v1.0 ready');
+    console.log('[glv] Composer Video-Upload v1.1 ready');
 })();
