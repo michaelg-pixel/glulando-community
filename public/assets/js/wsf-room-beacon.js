@@ -1,7 +1,19 @@
 /**
- * wsf-room-beacon.js v1.1 (07.08.2026)
+ * wsf-room-beacon.js v1.2 (14.08.2026)
  *
  * Workshop-Funnel: Sehquote melden + Rueckweg in die Community.
+ *
+ * v1.2 14.08.2026: VORWARNUNG vor der automatischen Weiterleitung.
+ *      Bisher sprang das Ende-Overlay ohne Ankuendigung auf. Wer kurz vorher
+ *      den Tab schloss, verpasste den Rueckweg in die Community komplett.
+ *      Jetzt dreistufig:
+ *        1) ab 92 % Laufzeit pulsiert die Community-Pille oben links dezent
+ *           (kein Rot — Rot liest sich im Verkaufskontext als Fehler),
+ *        2) ab 97 % ein Hinweisband am unteren Rand des Players,
+ *        3) danach wie gehabt das Ende-Overlay, Countdown von 8 auf 12 s
+ *           verlaengert (8 s sind am Handy zu knapp, wenn jemand mitschreibt).
+ *      Alles rein additiv im vorhandenen 5-Sekunden-Ticker, keine neuen
+ *      Timer, keine Aenderung an webinar-room.js.
  *
  * v1.1 07.08.2026: FIX Rueckweg. COMMUNITY_URL zeigte hart auf '/dashboard'.
  *      Das ist die SPA und verlangt eine Session — wer den Raum ueber den
@@ -55,6 +67,11 @@
 
   var lastSent = -1;
   var ENDPOINT = '/api/v1/wsf/watch';
+
+  // Schwellen der Vorwarnung (v1.2)
+  var PCT_PULSE = 92;   // Community-Pille faellt auf
+  var PCT_NOTICE = 97;  // Hinweisband unter dem Player
+  var PCT_END = 99;     // Ende-Overlay (iframe-Fallback)
 
   // ── Sehquote bestimmen ────────────────────────────────────────
   function computePct() {
@@ -114,6 +131,7 @@
   // v1.1: Magic-Link statt SPA-Pfad. WsfJoinController setzt das Refresh-
   // Cookie und leitet bei to=feed auf /dashboard des richtigen Tenants.
   var COMMUNITY_URL = '/zugang?t=' + encodeURIComponent(token) + '&to=feed';
+  var backEl = null;
 
   function backLink() {
     var brand = document.querySelector('.gl-wr-brand');
@@ -127,6 +145,53 @@
                     + 'padding:6px 11px;border-radius:999px;line-height:1';
     a.addEventListener('click', function () { send(true); });
     brand.parentNode.insertBefore(a, brand);
+    backEl = a;
+  }
+
+  // ── Stufe 1: Pille faellt auf (v1.2) ──────────────────────────
+  var pulseOn = false;
+  function styleOnce() {
+    if (document.getElementById('gl-wsf-end-style')) return;
+    var s = document.createElement('style');
+    s.id = 'gl-wsf-end-style';
+    s.textContent =
+      '@keyframes glWsfPulse{0%,100%{box-shadow:0 0 0 0 rgba(16,185,129,.55)}'
+      + '50%{box-shadow:0 0 0 7px rgba(16,185,129,0)}}'
+      + '.gl-wsf-pulse{animation:glWsfPulse 1.6s ease-out infinite;'
+      + 'background:#10b981!important;color:#fff!important;border-color:#10b981!important}'
+      + '@keyframes glWsfUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}'
+      + '.gl-wsf-notice{animation:glWsfUp .35s ease-out both}'
+      + '@media (prefers-reduced-motion:reduce){.gl-wsf-pulse,.gl-wsf-notice{animation:none}}';
+    document.head.appendChild(s);
+  }
+
+  function showPulse() {
+    if (pulseOn || !backEl) return;
+    pulseOn = true;
+    styleOnce();
+    backEl.classList.add('gl-wsf-pulse');
+  }
+
+  // ── Stufe 2: Hinweisband unter dem Player (v1.2) ──────────────
+  var noticeOn = false;
+  function showNotice() {
+    if (noticeOn) return;
+    noticeOn = true;
+    styleOnce();
+
+    var wrap = document.getElementById('glVideoWrap');
+    if (!wrap) return;
+    if (getComputedStyle(wrap).position === 'static') wrap.style.position = 'relative';
+
+    var bar = document.createElement('div');
+    bar.className = 'gl-wsf-notice';
+    bar.style.cssText = 'position:absolute;left:0;right:0;bottom:0;z-index:11;'
+      + 'display:flex;align-items:center;justify-content:center;gap:8px;'
+      + 'padding:10px 14px;box-sizing:border-box;'
+      + 'background:linear-gradient(to top,rgba(6,78,59,.94),rgba(6,78,59,.72));'
+      + 'color:#ecfdf5;font-size:13px;font-weight:600;line-height:1.35;text-align:center';
+    bar.textContent = 'Gleich geht\u2019s automatisch weiter in die Community \u2014 bleib kurz dran.';
+    wrap.appendChild(bar);
   }
 
   // Overlay am Ende: fuehrt aktiv zurueck, statt den Teilnehmer im
@@ -153,8 +218,10 @@
     if (getComputedStyle(wrap).position === 'static') wrap.style.position = 'relative';
     wrap.appendChild(box);
 
-    var left = 8;
+    // v1.2: 12 statt 8 Sekunden, Text sofort sichtbar (vorher erst nach 1 s).
+    var left = 12;
     var cd = document.getElementById('wsfEndCd');
+    if (cd) cd.textContent = 'Weiter in ' + left + ' Sekunden \u2026';
     var tick = setInterval(function () {
       left--;
       if (cd) cd.textContent = 'Weiter in ' + left + ' Sekunden \u2026';
@@ -167,9 +234,13 @@
     if (video && typeof video.addEventListener === 'function' && video.tagName === 'VIDEO') {
       video.addEventListener('ended', showEnd);
     }
-    // Fallback fuer iframe-Player: Slot-Ende ueber die Zeitachse erkennen.
+    // Ein Ticker fuer alle drei Stufen. Fallback fuer iframe-Player:
+    // Slot-Ende ueber die Zeitachse erkennen.
     setInterval(function () {
-      if (clamp(computePct()) >= 99) showEnd();
+      var pct = clamp(computePct());
+      if (pct >= PCT_PULSE) showPulse();
+      if (pct >= PCT_NOTICE) showNotice();
+      if (pct >= PCT_END) showEnd();
     }, 5000);
   }
 
