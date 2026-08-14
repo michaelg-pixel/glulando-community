@@ -1,8 +1,15 @@
 <?php
 /**
- * glulando.de — Webinarraum View v3.0
+ * glulando.de — Webinarraum View v3.1
  * Erwartet: $webinarVar (object), $regVar (object|null), $modeVar ('live'|'replay'),
  *           $scheduleVar (array), $fakeChatsVar (array)
+ * v3.1 14.08.2026: Cache-Bust webinar-room.js v=8→v=9, wsf-room-beacon.js
+ *      v=2→v=3. Beide Dateien wurden geaendert (Fix Video-Neustart am Ende +
+ *      Vorwarnung vor der Weiterleitung), die Skript-URL blieb aber gleich —
+ *      Browser und Cloudflare lieferten deshalb weiter die alten Staende und
+ *      die Aenderungen waren im Raum nicht sichtbar. Bei jeder kuenftigen
+ *      Aenderung an diesen Dateien muss die Versionsnummer hier mitgezogen
+ *      werden.
  * v3.0 12.08.2026: + wsf-room-chat-gate.js. Muss NACH webinar-room.js laufen,
  *      weil es dessen Warteraum-Chats waehrend der Wartephase unterdrueckt und
  *      selbst korrekt getaktet ausspielt. Behebt: Wer den Raum lange vor seinem
@@ -335,8 +342,8 @@ $roomJson = htmlspecialchars(json_encode($roomData, JSON_UNESCAPED_UNICODE | JSO
   </div>
 </div>
 <script src="/assets/js/wsf-room-resume.js?v=1"></script>
-<script src="/assets/js/webinar-room.js?v=8"></script>
-<script src="/assets/js/wsf-room-beacon.js?v=2"></script>
+<script src="/assets/js/webinar-room.js?v=9"></script>
+<script src="/assets/js/wsf-room-beacon.js?v=3"></script>
 <?php if ($chatEnabled): ?>
 <script src="/assets/js/wsf-room-chat-gate.js?v=1"></script>
 <script src="/assets/js/wsf-room-chat-hint.js?v=1"></script>
