@@ -1,7 +1,13 @@
 <?php
 /**
- * glulando.de — OfferContextHelper v1.2
+ * glulando.de — OfferContextHelper v1.3
  *
+ * v1.3 (2026-08-14): + payment_note (product_catalog). Zahlungsmodalitaeten
+ *      (z.B. "Ratenzahlung via Klarna moeglich", "alternativ Monatszahlung")
+ *      werden jetzt pro Angebot in den Prompt gegeben. Vorher hatte die KI dazu
+ *      keine Daten und hat Ratenzahlung faelschlich verneint. Neue Regel:
+ *      Zu Zahlungsarten NUR das sagen, was unter "Zahlung" steht — sonst auf
+ *      das Bestellformular verweisen.
  * v1.2 (2026-06-14): FIX "kostenlos"-Falle bei Affiliate-Produkten.
  *      Affiliate-Produkte ohne gepflegten Preis (price_eur=0) wurden bisher als
  *      "kostenlos" an die KI gegeben -> KI bewarb kostenpflichtige DS24-Fremd-
@@ -36,7 +42,7 @@ class OfferContextHelper
         $db = Database::getInstance();
 
         $own = $db->query(
-            "SELECT name, description, price_eur, billing_type, billing_interval, currency,
+            "SELECT name, description, price_eur, billing_type, billing_interval, payment_note, currency,
                     purchase_url, target_audience, benefits, ai_pitch_hint, valid_until
              FROM product_catalog
              WHERE webapp_id = ? AND active = 1
@@ -49,7 +55,7 @@ class OfferContextHelper
         );
 
         $affiliate = $db->query(
-            "SELECT name, description, price_eur, billing_type, currency,
+            "SELECT name, description, price_eur, billing_type, payment_note, currency,
                     affiliate_promo_url, target_audience, benefits, ai_pitch_hint, valid_until
              FROM product_catalog
              WHERE webapp_id = ? AND active = 1
@@ -84,6 +90,10 @@ class OfferContextHelper
         $block .= "bezeichne es NIEMALS als kostenlos, gratis oder umsonst. Sag stattdessen, den genauen ";
         $block .= "Preis findet man auf der verlinkten Seite.\n";
         $block .= "- Bezeichne ein Angebot NUR dann als kostenlos, wenn oben ausdruecklich \"kostenlos\" steht.\n";
+        // v1.3: Zahlungsarten (Raten, Monatszahlung) nur aus payment_note.
+        $block .= "- Bei Fragen zu Ratenzahlung, Monatszahlung oder Zahlungsarten: Antworte AUSSCHLIESSLICH ";
+        $block .= "auf Basis der Zeile \"Zahlung:\" beim jeweiligen Angebot. Steht dort nichts, sage NICHT ";
+        $block .= "\"nicht moeglich\", sondern verweise auf die Zahlungsarten im Bestellformular.\n";
         $block .= "- Wenn nichts passt: Sage \"da gibt es aktuell kein Angebot\" — KEIN erfundener Link.\n";
 
         return $block;
@@ -124,6 +134,10 @@ class OfferContextHelper
 
         $benefits = trim((string)($p->benefits ?? ''));
         if ($benefits !== '') $line .= "  Hilft bei: " . mb_substr($benefits, 0, 160) . "\n";
+
+        // v1.3: Zahlungsmodalitaeten (Raten / Monatszahlung / Klarna).
+        $payment = trim((string)($p->payment_note ?? ''));
+        if ($payment !== '') $line .= "  Zahlung: " . mb_substr($payment, 0, 200) . "\n";
 
         $pitch = trim((string)($p->ai_pitch_hint ?? ''));
         if ($pitch !== '' && $audience === '' && $benefits === '') {
