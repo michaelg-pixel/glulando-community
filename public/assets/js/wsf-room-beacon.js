@@ -1,7 +1,15 @@
 /**
- * wsf-room-beacon.js v1.3.1 (14.08.2026)
+ * wsf-room-beacon.js v1.4 (14.08.2026)
  *
  * Workshop-Funnel: Sehquote melden + Rueckweg in die Community.
+ *
+ * v1.4 14.08.2026: Community-Pille erst NACH dem Video-Start einblenden.
+ *      Bisher stand sie schon im Warteraum oben links. Wer dort klickte,
+ *      landete in der Community — und fand nicht mehr zurueck, weil der
+ *      Rueckweg-Post im Feed erst mit dem Workshop-Start entsteht. Der
+ *      Teilnehmer war damit aus dem Funnel raus, bevor er ihn begonnen hatte.
+ *      Jetzt erscheint die Pille erst, wenn Countdown- und Join-Overlay weg
+ *      sind — dieselbe Start-Erkennung wie in wsf-room-chat-hint.js.
  *
  * v1.3.1 14.08.2026: Text im Hinweisband konkreter formuliert.
  *
@@ -85,6 +93,18 @@
   // 99 % der Slot-Dauer, sonst wuerde der Teilnehmer nie weitergeleitet.
   function pctEndThreshold() { return effLen > 0 ? 100 : 99; }
 
+  // ── Video-Start erkennen (v1.4) ───────────────────────────────
+  function isVisible(el) {
+    if (!el) return false;
+    try { return getComputedStyle(el).display !== 'none'; } catch (e) { return false; }
+  }
+  /** Laeuft das Video? Countdown weg UND Join-Overlay weg. */
+  function playing() {
+    if (isVisible(document.getElementById('glCountdown'))) return false;
+    if (isVisible(document.getElementById('glJoin'))) return false;
+    return true;
+  }
+
   // ── Sehquote bestimmen ────────────────────────────────────────
   function computePct() {
     var video = document.getElementById('glVideo');
@@ -147,6 +167,7 @@
   var backEl = null;
 
   function backLink() {
+    if (backEl) return;
     var brand = document.querySelector('.gl-wr-brand');
     if (!brand || !brand.parentNode) return;
     var a = document.createElement('a');
@@ -159,6 +180,19 @@
     a.addEventListener('click', function () { send(true); });
     brand.parentNode.insertBefore(a, brand);
     backEl = a;
+  }
+
+  /**
+   * v1.4: Pille erst mit dem Video-Start einblenden. Im Warteraum waere sie
+   * eine Falle — der Rueckweg-Post im Feed existiert dort noch nicht.
+   */
+  function armBackLink() {
+    if (playing()) { backLink(); return; }
+    var iv = setInterval(function () {
+      if (!playing()) return;
+      clearInterval(iv);
+      backLink();
+    }, 500);
   }
 
   // ── Stufe 1: Pille faellt auf ─────────────────────────────────
@@ -214,6 +248,7 @@
     if (endShown) return;
     endShown = true;
     send(true);
+    backLink(); // falls der Start nie erkannt wurde: Rueckweg spaetestens jetzt
 
     var wrap = document.getElementById('glVideoWrap') || document.body;
     var box = document.createElement('div');
@@ -256,6 +291,9 @@
 
     // Ein Ticker fuer alle drei Stufen. Fallback fuer iframe-Player ohne API.
     setInterval(function () {
+      // v1.4: Vor dem Start nichts einblenden — im Warteraum laeuft die
+      // Zeitachse sonst gegen einen Start, der noch gar nicht stattfand.
+      if (!playing()) return;
       var pct = clamp(computePct());
       if (pct >= PCT_PULSE) showPulse();
       if (pct >= PCT_NOTICE) showNotice();
@@ -263,9 +301,11 @@
     }, 5000);
   }
 
+  function init() { armBackLink(); watchEnd(); send(false); }
+
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', function () { backLink(); watchEnd(); send(false); });
+    document.addEventListener('DOMContentLoaded', init);
   } else {
-    backLink(); watchEnd(); send(false);
+    init();
   }
 })();
