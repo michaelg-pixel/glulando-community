@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — WebinarChatNotifyService v1.0 (14.08.2026)
+ * glulando.de — WebinarChatNotifyService v1.1 (14.08.2026)
  *
  * WARUM: Der Live-Chat im Workshop war eine Sackgasse — Nachrichten wurden nur
  * geloggt. Bisher bekam der Teilnehmer deshalb den Hinweis, seine Frage in der
@@ -13,6 +13,11 @@
  *      Spassfragen werden verworfen; nur ernstgemeinte Anliegen kommen durch.
  * Faellt die KI aus, wird NICHT gesendet (lieber eine Frage verpassen als das
  * Postfach fluten).
+ *
+ * v1.1: Die Begruessungs-Heuristik greift nur noch bei KURZEN Nachrichten
+ *       (< NOISE_MAX_LEN). "Hallo, wie komme ich an den Zugang" ist eine
+ *       echte Frage und darf nicht am Wort "Hallo" scheitern — laengere Texte
+ *       entscheidet immer die KI.
  *
  * TAGESDECKEL: max. MAX_PER_DAY Mails pro Webinar und Tag. Gezaehlt wird ueber
  * webinar_chat_log.answer = 'mailed' — dieselbe Spalte dient als Markierung,
@@ -28,9 +33,10 @@ use Glulando\Core\Database;
 
 class WebinarChatNotifyService
 {
-    private const TO           = 'kontakt@michael-gluska.de';
-    private const MAX_PER_DAY  = 40;
-    private const MIN_LEN      = 12;
+    private const TO            = 'kontakt@michael-gluska.de';
+    private const MAX_PER_DAY   = 40;
+    private const MIN_LEN       = 12;
+    private const NOISE_MAX_LEN = 45;
 
     private Database $db;
 
@@ -40,13 +46,14 @@ class WebinarChatNotifyService
     }
 
     /**
-     * @param int    $logId  webinar_chat_log.id (0 = unbekannt, dann keine Markierung)
+     * @param int $logId webinar_chat_log.id (0 = unbekannt, dann keine Markierung)
      */
     public function maybeNotify(int $webappId, int $webinarId, string $webinarTitle,
                                 string $name, string $msg, int $logId = 0): void
     {
         try {
             $msg = trim($msg);
+            if ($webappId <= 0) $webappId = 1;
             if (!$this->passesHeuristic($msg)) return;
             if ($this->sentToday($webinarId) >= self::MAX_PER_DAY) return;
             if (!$this->isRelevant($webappId, $msg)) return;
@@ -76,19 +83,20 @@ class WebinarChatNotifyService
 
     private function passesHeuristic(string $msg): bool
     {
-        if (mb_strlen($msg) < self::MIN_LEN) return false;
+        $len = mb_strlen($msg);
+        if ($len < self::MIN_LEN) return false;
 
         // Muss Buchstaben enthalten (reine Emoji-/Zahlenketten raus).
         if (!preg_match('/\p{L}{3,}/u', $msg)) return false;
 
         $l = mb_strtolower($msg, 'UTF-8');
 
-        // Reine Begruessung / Zustimmung / Lob ohne Fragezeichen.
-        if (!str_contains($l, '?')) {
+        // Nur kurze Nachrichten ohne Fragezeichen hier aussortieren.
+        if ($len < self::NOISE_MAX_LEN && !str_contains($l, '?')) {
             $noise = '/^(hallo|hi|hey|hallihallo|moin|servus|guten (morgen|tag|abend)|'
-                   . 'gr(ü|ue)(ß|ss)e?|sch(ö|oe)nen? (tag|abend)|danke[\w\s]*|super|top|'
-                   . 'cool|geil|klasse|perfekt|ja|nein|ok(ay)?|jawohl|bin dabei|bin da|'
-                   . 'test|freue mich|sehr gut|klar)\b/u';
+                   . 'gr(ü|ue)(ß|ss)e?|sch(ö|oe)nen? (tag|abend)|danke|dankeschön|dankeschoen|'
+                   . 'super|top|cool|geil|klasse|perfekt|ja|nein|ok|okay|jawohl|bin dabei|'
+                   . 'bin da|test|freue mich|sehr gut|klar)\b/u';
             if (preg_match($noise, $l)) return false;
         }
         return true;
@@ -107,7 +115,7 @@ class WebinarChatNotifyService
             . "Nachrichten ohne erkennbares Anliegen.\n"
             . "Antworte ausschliesslich mit JA oder NEIN.";
 
-        $res = AiServiceHelper::callRaw($webappId, $system, 'Nachricht: ' . $msg, 0.0, 5);
+        $res = AiServiceHelper::callRaw($webappId, $system, 'Nachricht: ' . $msg, 0.0, 16);
         if (empty($res['success'])) return false;
 
         $out = mb_strtoupper(trim((string)($res['content'] ?? '')), 'UTF-8');
