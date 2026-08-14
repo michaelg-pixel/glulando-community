@@ -1,19 +1,26 @@
 /**
- * wsf-room-beacon.js v1.2 (14.08.2026)
+ * wsf-room-beacon.js v1.3 (14.08.2026)
  *
  * Workshop-Funnel: Sehquote melden + Rueckweg in die Community.
  *
+ * v1.3 14.08.2026: An das VIDEO gekoppelt statt an die Slot-Dauer.
+ *      Problem: Die im SuperAdmin eingetragene Dauer (69 Min) ist laenger als
+ *      das Video (67:21). Alle Schwellen liefen gegen die Slot-Dauer, also
+ *      erschien das Ende-Overlay erst ueber eine Minute nach dem echten
+ *      Videoende — dazwischen lief das Video sichtbar von vorn an.
+ *      webinar-room.js v1.8 meldet jetzt zwei Ereignisse:
+ *        'gl:webinar-videolen' (detail.sec) — echte Videolaenge
+ *        'gl:webinar-ended'                 — echtes Videoende
+ *      Ist die Laenge bekannt, rechnen Pulse/Hinweis/Ende dagegen; das
+ *      Ende-Event blendet das Overlay sofort ein. Die Zeitachse der Slot-Dauer
+ *      bleibt nur noch Fallback, falls der Player keine Laenge liefert
+ *      (Bunny-/Vimeo-iframe ohne API).
+ *
  * v1.2 14.08.2026: VORWARNUNG vor der automatischen Weiterleitung.
- *      Bisher sprang das Ende-Overlay ohne Ankuendigung auf. Wer kurz vorher
- *      den Tab schloss, verpasste den Rueckweg in die Community komplett.
- *      Jetzt dreistufig:
- *        1) ab 92 % Laufzeit pulsiert die Community-Pille oben links dezent
- *           (kein Rot — Rot liest sich im Verkaufskontext als Fehler),
- *        2) ab 97 % ein Hinweisband am unteren Rand des Players,
- *        3) danach wie gehabt das Ende-Overlay, Countdown von 8 auf 12 s
- *           verlaengert (8 s sind am Handy zu knapp, wenn jemand mitschreibt).
- *      Alles rein additiv im vorhandenen 5-Sekunden-Ticker, keine neuen
- *      Timer, keine Aenderung an webinar-room.js.
+ *      1) ab 92 % pulsiert die Community-Pille oben links dezent
+ *         (kein Rot — Rot liest sich im Verkaufskontext als Fehler),
+ *      2) ab 97 % ein Hinweisband am unteren Rand des Players,
+ *      3) danach das Ende-Overlay, Countdown 12 s.
  *
  * v1.1 07.08.2026: FIX Rueckweg. COMMUNITY_URL zeigte hart auf '/dashboard'.
  *      Das ist die SPA und verlangt eine Session — wer den Raum ueber den
@@ -21,19 +28,15 @@
  *      geblockt), landete beim Klick auf der LOGIN-Seite statt in der
  *      Community. Jetzt laeuft der Rueckweg ueber den Magic-Link
  *      /zugang?t={reg}&to=feed — derselbe Token, der ohnehin in der URL
- *      steht. Der Klick loggt ein UND fuehrt in den Feed; eine bestehende
- *      Session wird dabei nur erneuert, nicht gestoert.
- *      Zusaetzlich: Der Link ist jetzt als gruene Pille sichtbar (vorher
- *      grauer Kleintext, der praktisch uebersehen wurde).
+ *      steht. Der Klick loggt ein UND fuehrt in den Feed.
  *
- * Laeuft additiv NEBEN webinar-room.js — dort wird nichts angefasst. Bindet
- * sich nur an vorhandene DOM-Elemente (#glRoom, .gl-wr-brand, #glVideo) und
- * bricht still ab, wenn eines fehlt.
+ * Laeuft additiv NEBEN webinar-room.js. Bindet sich nur an vorhandene
+ * DOM-Elemente (#glRoom, .gl-wr-brand, #glVideo) und bricht still ab, wenn
+ * eines fehlt.
  *
  * WARUM DAS NOETIG IST: Die Funnel-Sequenz verzweigt bei 40% Sehquote
  * (wsf_steps.min_watch_pct). Ohne diesen Beacon bleibt watch_pct auf 0 und
- * JEDER Teilnehmer landet im Re-Watch-Zweig statt beim Angebot — die
- * Verzweigung waere wirkungslos.
+ * JEDER Teilnehmer landet im Re-Watch-Zweig statt beim Angebot.
  *
  * MOBILE: 'beforeunload' feuert auf iOS/Android unzuverlaessig. Deshalb
  * 'visibilitychange' (hidden) + 'pagehide' und navigator.sendBeacon, das
@@ -68,10 +71,17 @@
   var lastSent = -1;
   var ENDPOINT = '/api/v1/wsf/watch';
 
-  // Schwellen der Vorwarnung (v1.2)
+  // v1.3: echte Videolaenge, sobald webinar-room.js sie meldet (0 = unbekannt)
+  var effLen = 0;
+
+  // Schwellen der Vorwarnung
   var PCT_PULSE = 92;   // Community-Pille faellt auf
   var PCT_NOTICE = 97;  // Hinweisband unter dem Player
-  var PCT_END = 99;     // Ende-Overlay (iframe-Fallback)
+
+  // Ende-Fallback: Ist die echte Laenge bekannt, warten wir volle 100 % ab —
+  // das Ende-Event kommt in aller Regel vorher. Ohne Laenge bleibt es bei
+  // 99 % der Slot-Dauer, sonst wuerde der Teilnehmer nie weitergeleitet.
+  function pctEndThreshold() { return effLen > 0 ? 100 : 99; }
 
   // ── Sehquote bestimmen ────────────────────────────────────────
   function computePct() {
@@ -81,12 +91,13 @@
       return (video.currentTime / video.duration) * 100;
     }
     // YouTube/Bunny/Vimeo laufen im iframe: keine Positionsabfrage moeglich.
-    // Der Raum haelt den Player ohnehin an der Slot-Zeit synchron, deshalb
-    // ist die verstrichene Zeit seit Slot-Start ein belastbarer Ersatz.
+    // Der Raum haelt den Player an der Slot-Zeit synchron, deshalb ist die
+    // verstrichene Zeit ein belastbarer Ersatz. Bezugsgroesse ist die echte
+    // Videolaenge, sofern bekannt — sonst die eingetragene Slot-Dauer.
     var base = (startTs !== null) ? startTs : openedAt;
     var elapsed = (Date.now() - base) / 1000;
     if (elapsed <= 0) return 0; // Warteraum vor Start
-    return (elapsed / durationSec) * 100;
+    return (elapsed / (effLen > 0 ? effLen : durationSec)) * 100;
   }
 
   function clamp(p) {
@@ -128,8 +139,8 @@
   window.addEventListener('pagehide', function () { send(true); });
 
   // ── Rueckweg in die Community ─────────────────────────────────
-  // v1.1: Magic-Link statt SPA-Pfad. WsfJoinController setzt das Refresh-
-  // Cookie und leitet bei to=feed auf /dashboard des richtigen Tenants.
+  // Magic-Link statt SPA-Pfad. WsfJoinController setzt das Refresh-Cookie
+  // und leitet bei to=feed auf /dashboard des richtigen Tenants.
   var COMMUNITY_URL = '/zugang?t=' + encodeURIComponent(token) + '&to=feed';
   var backEl = null;
 
@@ -148,7 +159,7 @@
     backEl = a;
   }
 
-  // ── Stufe 1: Pille faellt auf (v1.2) ──────────────────────────
+  // ── Stufe 1: Pille faellt auf ─────────────────────────────────
   var pulseOn = false;
   function styleOnce() {
     if (document.getElementById('gl-wsf-end-style')) return;
@@ -172,7 +183,7 @@
     backEl.classList.add('gl-wsf-pulse');
   }
 
-  // ── Stufe 2: Hinweisband unter dem Player (v1.2) ──────────────
+  // ── Stufe 2: Hinweisband unter dem Player ─────────────────────
   var noticeOn = false;
   function showNotice() {
     if (noticeOn) return;
@@ -185,6 +196,7 @@
 
     var bar = document.createElement('div');
     bar.className = 'gl-wsf-notice';
+    bar.id = 'glWsfNotice';
     bar.style.cssText = 'position:absolute;left:0;right:0;bottom:0;z-index:11;'
       + 'display:flex;align-items:center;justify-content:center;gap:8px;'
       + 'padding:10px 14px;box-sizing:border-box;'
@@ -194,8 +206,7 @@
     wrap.appendChild(bar);
   }
 
-  // Overlay am Ende: fuehrt aktiv zurueck, statt den Teilnehmer im
-  // abgelaufenen Raum sitzen zu lassen.
+  // ── Stufe 3: Ende-Overlay ─────────────────────────────────────
   var endShown = false;
   function showEnd() {
     if (endShown) return;
@@ -218,7 +229,6 @@
     if (getComputedStyle(wrap).position === 'static') wrap.style.position = 'relative';
     wrap.appendChild(box);
 
-    // v1.2: 12 statt 8 Sekunden, Text sofort sichtbar (vorher erst nach 1 s).
     var left = 12;
     var cd = document.getElementById('wsfEndCd');
     if (cd) cd.textContent = 'Weiter in ' + left + ' Sekunden \u2026';
@@ -234,13 +244,20 @@
     if (video && typeof video.addEventListener === 'function' && video.tagName === 'VIDEO') {
       video.addEventListener('ended', showEnd);
     }
-    // Ein Ticker fuer alle drei Stufen. Fallback fuer iframe-Player:
-    // Slot-Ende ueber die Zeitachse erkennen.
+
+    // v1.3: Signale aus webinar-room.js — echte Laenge und echtes Ende.
+    document.addEventListener('gl:webinar-videolen', function (ev) {
+      var sec = ev && ev.detail ? parseFloat(ev.detail.sec) : 0;
+      if (sec > 30) effLen = sec;
+    });
+    document.addEventListener('gl:webinar-ended', function () { showEnd(); });
+
+    // Ein Ticker fuer alle drei Stufen. Fallback fuer iframe-Player ohne API.
     setInterval(function () {
       var pct = clamp(computePct());
       if (pct >= PCT_PULSE) showPulse();
       if (pct >= PCT_NOTICE) showNotice();
-      if (pct >= PCT_END) showEnd();
+      if (pct >= pctEndThreshold()) showEnd();
     }, 5000);
   }
 
