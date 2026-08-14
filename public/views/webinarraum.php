@@ -1,15 +1,20 @@
 <?php
 /**
- * glulando.de — Webinarraum View v3.1
+ * glulando.de — Webinarraum View v3.2
  * Erwartet: $webinarVar (object), $regVar (object|null), $modeVar ('live'|'replay'),
  *           $scheduleVar (array), $fakeChatsVar (array)
+ * v3.2 14.08.2026: Cache-Bust automatisch ueber filemtime() statt handgepflegter
+ *      Versionsnummern. Grund: Bei v3.1 waren zwei geaenderte JS-Dateien im Raum
+ *      wirkungslos, weil nur der Dateiinhalt neu war, die Skript-URL aber gleich
+ *      blieb — Browser und Cloudflare lieferten den alten Stand. Diese Fehler-
+ *      quelle entfaellt jetzt: Der Parameter ist der Aenderungszeitstempel der
+ *      Datei, aendert sich also bei jedem Deploy von selbst. Faellt filemtime()
+ *      aus (Datei fehlt), wird time() genutzt — dann eben ungecacht statt
+ *      veraltet.
+ *      + wsf-room-chat-hint.js reaktiviert (v2.1): Hinweis "Chat ist stumm,
+ *      Fragen werden per E-Mail beantwortet", ~8 s nach Video-Start.
  * v3.1 14.08.2026: Cache-Bust webinar-room.js v=8→v=9, wsf-room-beacon.js
- *      v=2→v=3. Beide Dateien wurden geaendert (Fix Video-Neustart am Ende +
- *      Vorwarnung vor der Weiterleitung), die Skript-URL blieb aber gleich —
- *      Browser und Cloudflare lieferten deshalb weiter die alten Staende und
- *      die Aenderungen waren im Raum nicht sichtbar. Bei jeder kuenftigen
- *      Aenderung an diesen Dateien muss die Versionsnummer hier mitgezogen
- *      werden.
+ *      v=2→v=3 (Fix Video-Neustart am Ende + Vorwarnung vor der Weiterleitung).
  * v3.0 12.08.2026: + wsf-room-chat-gate.js. Muss NACH webinar-room.js laufen,
  *      weil es dessen Warteraum-Chats waehrend der Wartephase unterdrueckt und
  *      selbst korrekt getaktet ausspielt. Behebt: Wer den Raum lange vor seinem
@@ -62,6 +67,19 @@ $schedule = $scheduleVar ?? [];
 $fakeChats = $fakeChatsVar ?? [];
 
 $e = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
+
+/**
+ * v3.2: Asset-URL mit automatischem Cache-Bust.
+ * $rel ist relativ zum public/-Verzeichnis, z. B. 'assets/js/webinar-room.js'.
+ */
+$asset = function (string $rel): string {
+    $rel = ltrim($rel, '/');
+    $abs = __DIR__ . '/../' . $rel;
+    $ver = @filemtime($abs);
+    if (!$ver) $ver = time(); // Datei nicht lesbar -> lieber ungecacht als veraltet
+    return '/' . $rel . '?v=' . $ver;
+};
+
 $title = $e($w->title ?? 'Webinar');
 $videoUrl = (string)($w->video_url ?? '');
 $dur = (int)($w->duration_minutes ?? 60);
@@ -341,12 +359,12 @@ $roomJson = htmlspecialchars(json_encode($roomData, JSON_UNESCAPED_UNICODE | JSO
     <?php endif; ?>
   </div>
 </div>
-<script src="/assets/js/wsf-room-resume.js?v=1"></script>
-<script src="/assets/js/webinar-room.js?v=9"></script>
-<script src="/assets/js/wsf-room-beacon.js?v=3"></script>
+<script src="<?= $asset('assets/js/wsf-room-resume.js') ?>"></script>
+<script src="<?= $asset('assets/js/webinar-room.js') ?>"></script>
+<script src="<?= $asset('assets/js/wsf-room-beacon.js') ?>"></script>
 <?php if ($chatEnabled): ?>
-<script src="/assets/js/wsf-room-chat-gate.js?v=1"></script>
-<script src="/assets/js/wsf-room-chat-hint.js?v=1"></script>
+<script src="<?= $asset('assets/js/wsf-room-chat-gate.js') ?>"></script>
+<script src="<?= $asset('assets/js/wsf-room-chat-hint.js') ?>"></script>
 <?php endif; ?>
 </body>
 </html>
