@@ -1,13 +1,20 @@
 /**
- * register-invite-landing.js v1.0.1  (15.08.2026)
+ * register-invite-landing.js v1.1  (15.08.2026)
  *
- * v1.0.1 FIX: In der H1-Zeile stand "line-height:1.２" — ein Vollbreiten-
- *        Zeichen statt der Ziffer 2. Die CSS-Deklaration war damit ungueltig
- *        und die Ueberschrift fiel auf line-height:normal zurueck.
+ * v1.1 FIX: Die Landeseite erschien nie. Zwei Ursachen, beide in
+ *      auth-magic-link-patch.js v1.2.1 begruendet:
+ *        1) /register wird dort per location.replace auf /verify-email
+ *           umgeleitet (Magic-Link statt Passwort-Formular). Die Pruefung
+ *           auf pathname === '/register' traf also nie zu.
+ *        2) Beim Umleiten wird der Parameter "ref" in "ref_code" umbenannt.
+ *      Jetzt: beide Pfade (/verify-email UND /register) und beide
+ *      Parameternamen werden akzeptiert. Zusaetzlich Fallback auf das
+ *      Cookie gl_ref, das AffiliateController::trackClick beim Klick auf
+ *      /ref/{code} setzt — damit greift die Seite auch, wenn die Parameter
+ *      unterwegs verloren gehen.
+ * v1.0.1 FIX: Vollbreiten-Zeichen in line-height.
  *
- * Einladungs-Landeseite auf /register?ref={code}.
- * Ersetzt register-invite-hero.js (kleiner Banner) durch eine vollwertige
- * Conversion-Seite: Headline, Subheadline, Produktbox mit Cover + Wert,
+ * Einladungs-Landeseite: Headline, Subheadline, Produktbox mit Cover + Wert,
  * Bulletpoints, grosser CTA.
  *
  * WARUM OVERLAY UND KEIN ECHTES MODAL UM DAS FORMULAR:
@@ -16,11 +23,9 @@
  * iframe neu und der bereits geloeste Token faellt weg — im schlimmsten Fall
  * ist die Anmeldung blockiert. Deshalb: die Landeseite legt sich als eigener
  * Layer UEBER die Seite; der CTA blendet sie aus und fuehrt zum echten,
- * unveraenderten Formular (zentriert, Fokus im E-Mail-Feld). Das Formular
- * wird nie angefasst — DOI, Consent, Honeypot und Turnstile bleiben intakt.
+ * unveraenderten Formular (zentriert, Fokus im E-Mail-Feld).
  *
- * Kein MutationObserver auf document.body (Projektregel) — popstate +
- * begrenzte Timeouts + schlankes Interval, das ausserhalb /register nichts tut.
+ * Kein MutationObserver auf document.body (Projektregel).
  *
  * Backend: GET /api/v1/referral/invite/{code} (public, datensparsam).
  */
@@ -38,15 +43,28 @@
         });
     }
 
-    function onRegister() {
-        var p = location.pathname;
-        return p === '/register' || p === '/register/';
+    /* v1.1: /verify-email ist der reale Zielpfad (Magic-Link).
+       /register bleibt als Fallback drin, falls die Umleitung entfaellt. */
+    function onAuthPage() {
+        var p = (location.pathname || '').replace(/\/+$/, '') || '/';
+        return p === '/verify-email' || p === '/register';
     }
 
+    /* v1.1: ref_code (nach der Magic-Link-Umleitung), ref (Direktaufruf),
+       sonst das Cookie gl_ref aus dem /ref/{code}-Klick. */
     function refCode() {
+        var valid = /^[a-zA-Z0-9_\-]{3,100}$/;
         try {
-            var v = new URLSearchParams(location.search).get('ref');
-            if (v && /^[a-zA-Z0-9_\-]{3,100}$/.test(v)) return v;
+            var q = new URLSearchParams(location.search);
+            var v = q.get('ref_code') || q.get('ref');
+            if (v && valid.test(v)) return v;
+        } catch (e) {}
+        try {
+            var m = document.cookie.match(/(?:^|;\s*)gl_ref=([^;]+)/);
+            if (m) {
+                var c = decodeURIComponent(m[1]);
+                if (valid.test(c)) return c;
+            }
         } catch (e) {}
         return null;
     }
@@ -157,7 +175,6 @@
         ov.innerHTML =
             '<div style="max-width:460px;margin:0 auto;padding:0 0 96px">' +
 
-            // Hero
             '<div style="background:linear-gradient(160deg,#0f172a,#1e293b);color:#fff;padding:26px 20px 30px;' +
             'border-radius:0 0 22px 22px">' +
             '<div style="display:inline-flex;align-items:center;gap:7px;background:rgba(255,255,255,.13);' +
@@ -169,7 +186,6 @@
             '<p style="margin:0;font-size:14.5px;line-height:1.5;color:#cbd5e1">' + esc(c.sub) + '</p>' +
             '</div>' +
 
-            // Inhalt
             '<div style="padding:4px 20px 0">' +
             productBox(d.gift) +
             '<ul style="list-style:none;margin:14px 0 0;padding:0">' + bullets + '</ul>' +
@@ -186,7 +202,6 @@
             '</div>' +
             '</div>' +
 
-            // Sticky CTA
             '<div style="position:fixed;left:0;right:0;bottom:0;padding:12px 16px;' +
             'padding-bottom:calc(12px + env(safe-area-inset-bottom,0px));' +
             'background:rgba(248,250,252,.96);border-top:1px solid #e2e8f0;backdrop-filter:blur(8px)">' +
@@ -203,10 +218,13 @@
         return ov;
     }
 
+    function emailInput() {
+        return document.querySelector('input[type="email"]')
+            || document.querySelector('input[name="email"]');
+    }
+
     function focusForm() {
-        var input = document.querySelector(
-            '#page-content input[type="email"], #app input[type="email"], input[name="email"]'
-        );
+        var input = emailInput();
         if (!input) return;
         var card = input.closest('.card') || input.closest('form') || input;
         try { card.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {}
@@ -227,12 +245,12 @@
     }
 
     function show() {
-        if (!onRegister() || dismissed()) return;
+        if (!onAuthPage() || dismissed()) return;
         if (document.getElementById(ID)) return;
         if (!data || !data.found) return;
         // Erst zeigen, wenn das Formular wirklich da ist — sonst fuehrt der
         // CTA ins Leere.
-        if (!document.querySelector('input[type="email"], input[name="email"]')) return;
+        if (!emailInput()) return;
 
         var ov = build(data);
         document.body.appendChild(ov);
@@ -243,7 +261,7 @@
     }
 
     function load() {
-        if (!onRegister() || dismissed()) return;
+        if (!onAuthPage() || dismissed()) return;
         if (data) { show(); return; }
         if (loading) return;
         var code = refCode();
@@ -272,7 +290,7 @@
             }
         }, true);
         setInterval(function () {
-            if (onRegister() && !dismissed() && !document.getElementById(ID)) load();
+            if (onAuthPage() && !dismissed() && !document.getElementById(ID)) load();
         }, 1500);
     }
 
