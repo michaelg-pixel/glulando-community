@@ -1,5 +1,11 @@
 /**
- * glulando — Sidebar Lite Patch v2.22 (16.07.2026)
+ * glulando — Sidebar Lite Patch v2.23 (15.08.2026)
+ * v2.23: + Admin-Link "Empfehlungen" (/admin/referral) direkt unter
+ *        "Punkte & Rewards". Die Seite existierte (admin-referral.js), war
+ *        aber nirgends verlinkt. Dieser Patch baut die .sidebar-nav komplett
+ *        neu (last-write-wins), daher MUSS der Link hier stehen — ein
+ *        separater Inject-Patch wuerde beim naechsten Rebuild verworfen.
+ *        Hash-Praefix v222->v223 + BUILT_FLAG fuer sauberen Rebuild.
  * v2.22: SuperAdmin-Sidebar VOLLSTAENDIG fest verdrahtet. Bisher wurden
  *        Webinare, WP-Plugins, WP-Lizenzen, Mitglieder-Kurse, Testimonials,
  *        SEO-Rankings und Mailjet-Kampagnen NUR von einzelnen MutationObserver-
@@ -47,7 +53,7 @@
 
     var REBUILD_GUARD = false;
     var BUILT_HASH = '';
-    var BUILT_FLAG = 'data-lite-built-v222';
+    var BUILT_FLAG = 'data-lite-built-v223';
 
     // Feature-Gate Videokurse: null=unbekannt, true/false=aufgeloest
     var COURSES_ACCESS = null;
@@ -142,6 +148,7 @@
                 lnk('/admin/booking', 'calendar', 'Termine') +
                 lnk('/admin/push', 'bell', 'Push-Nachrichten') +
                 lnk('/admin/gamification', 'star', 'Punkte & Rewards') +
+                lnk('/admin/referral', 'share', 'Empfehlungen') +
                 lnk('/admin/branding', 'target', 'Branding') +
                 lnk('/admin/integrations', 'plug', 'Integrationen (AI-Key)') +
                 lnk('/admin/partners', 'share', 'Affiliate-Produkte') +
@@ -190,7 +197,7 @@
         if (!nav) return;
         var html = buildHtml();
         if (!html) return;
-        var hash = 'v222_' + (COURSES_ACCESS === true ? 'c1' : 'c0') + '_' + html.length;
+        var hash = 'v223_' + (COURSES_ACCESS === true ? 'c1' : 'c0') + '_' + html.length;
         if (BUILT_HASH === hash && nav.getAttribute(BUILT_FLAG) === '1') {
             cleanupMemberLeaks();
             return;
@@ -201,7 +208,8 @@
             ['data-lite-built','data-lite-built-v23','data-lite-built-v24',
              'data-lite-built-v25','data-lite-built-v26','data-lite-built-v27',
              'data-lite-built-v28','data-lite-built-v29','data-lite-built-v210',
-             'data-lite-built-v211','data-lite-built-v212','data-lite-built-v213']
+             'data-lite-built-v211','data-lite-built-v212','data-lite-built-v213',
+             'data-lite-built-v222']
                 .forEach(function(a){ nav.removeAttribute(a); });
             nav.setAttribute(BUILT_FLAG, '1');
             BUILT_HASH = hash;
@@ -233,7 +241,7 @@
 
     function clearBuiltFlags(nav) {
         if (!nav) return;
-        ['data-lite-built-v222','data-lite-built-v213','data-lite-built-v212','data-lite-built-v211','data-lite-built-v210','data-lite-built-v29','data-lite-built-v28',
+        ['data-lite-built-v223','data-lite-built-v222','data-lite-built-v213','data-lite-built-v212','data-lite-built-v211','data-lite-built-v210','data-lite-built-v29','data-lite-built-v28',
          'data-lite-built','data-lite-built-v23','data-lite-built-v24',
          'data-lite-built-v25','data-lite-built-v26','data-lite-built-v27']
             .forEach(function(a){ nav.removeAttribute(a); });
@@ -279,5 +287,5 @@
         setTimeout(rebuildSidebar, 50);
     });
 
-    console.log('[Sidebar-Lite] v2.22 \u2014 SuperAdmin-Links vollstaendig fest verdrahtet');
+    console.log('[Sidebar-Lite] v2.23 \u2014 + Admin-Link Empfehlungen');
 })();
