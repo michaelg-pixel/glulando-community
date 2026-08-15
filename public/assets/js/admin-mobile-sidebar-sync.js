@@ -1,5 +1,14 @@
 /**
- * admin-mobile-sidebar-sync.js v3.7 (Lite)
+ * admin-mobile-sidebar-sync.js v3.8 (Lite)
+ * v3.8 15.08.2026: + /admin/referral (Empfehlungen, Link-Icon) direkt nach
+ *                  "Punkte & Rewards" — synchron zu sidebar-lite-patch v2.23.
+ *                  Grund: Auf Mobile blendet dieser Patch die .sidebar-nav
+ *                  komplett aus und baut #ams-nav aus der NAV-Liste unten.
+ *                  Ein Link, der nur in sidebar-lite-patch steht, ist auf dem
+ *                  Handy deshalb UNSICHTBAR — genau das war beim
+ *                  Empfehlungs-Programm der Fall. Wer hier einen Admin-Link
+ *                  ergaenzt, muss ihn IMMER an beiden Stellen pflegen.
+ *                  data-v 37 -> 38 erzwingt Rebuild im Browser.
  * v3.7 05.07.2026: + /admin/knowledge (KI-Wissensbasis, DB-Icon) nach
  *                  Videokurse — synchron zu Desktop-Rail v4.3 und
  *                  sidebar-lite-patch v2.18. data-v 36 -> 37 erzwingt Rebuild.
@@ -8,17 +17,8 @@
  *                  sidebar-lite-patch v2.17. data-v 35 -> 36 erzwingt Rebuild.
  * v3.5 13.05.2026: + /admin/courses (Videokurse, Video-Icon) und
  *                  /admin/gamification (Punkte & Rewards, Trophy-Icon).
- *                  Position synchron zu admin-layout-rail.js v4.0:
- *                  zwischen Push-Nachrichten und Affiliate-Produkte.
- *                  data-v 34 -> 35 erzwingt Rebuild im Browser.
- * v3.4 02.05.2026: isAdm() role-aware - Admin/Superadmin sehen Mobile-Nav auch auf
- *                  shared Routes (/profile, /feed, /support, /legal/*, /settings).
- *                  Konsistent zu Desktop sidebar-lite-patch v2.4.
- *                  Ausnahme: /superadmin/* (dort eigenes Layout).
- * v3.3 01.05.2026: Pfade synchron zu admin-layout-rail v3.5
- *                  - /admin/community/calendar -> /admin/community-calendar (Mobile-404 Fix)
- *                  - /admin/partners -> /admin/affiliate-products (Mobile-404 Fix)
- *                  - Reihenfolge an Desktop angeglichen
+ * v3.4 02.05.2026: isAdm() role-aware.
+ * v3.3 01.05.2026: Pfade synchron zu admin-layout-rail v3.5.
  * v3.2 01.05.2026: + Push-Nachrichten Eintrag (Bell), KI-Experten entfernt.
  * v3.1: NAV exakt synchron zu sidebar-lite-patch.js v2.0.
  */
@@ -36,8 +36,10 @@ var SVG_TROPHY='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strok
 var SVG_PUZZLE='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="7" rx="1"/><rect x="3" y="14" width="8" height="7" rx="1"/><rect x="15" y="14" width="6" height="7" rx="1"/></svg>';
 // v3.7: Wissensbasis-Icon (Datenbank)
 var SVG_DB='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>';
+// v3.8: Empfehlungen-Icon (Kettenglied)
+var SVG_LINK='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71"/></svg>';
 
-/* Lite-NAV v3.7: synchron zu sidebar-lite-patch v2.18 / Rail v4.3 */
+/* Lite-NAV v3.8: synchron zu sidebar-lite-patch v2.23 / Rail v4.3 */
 var NAV=[
  {p:'/admin',i:'home',l:'Dashboard'},
  {p:'/dashboard',i:'_community',l:'Community'},
@@ -47,6 +49,7 @@ var NAV=[
  {p:'/admin/courses',i:'_video',l:'Videokurse'},
  {p:'/admin/knowledge',i:'_db',l:'KI-Wissensbasis'},
  {p:'/admin/gamification',i:'_trophy',l:'Punkte & Rewards'},
+ {p:'/admin/referral',i:'_link',l:'Empfehlungen'},
  {p:'/admin/affiliate-products',i:'_shop',l:'Affiliate-Produkte'},
  {p:'/admin/branding',i:'_pal',l:'Branding'},
  {p:'/admin/members',i:'users',l:'Mitglieder'},
@@ -67,6 +70,7 @@ function ico(k){
  if(k==='_trophy')return SVG_TROPHY;
  if(k==='_puzzle')return SVG_PUZZLE;
  if(k==='_db')return SVG_DB;
+ if(k==='_link')return SVG_LINK;
  if(typeof Icons!=='undefined'&&Icons[k])return Icons[k];
  return '';
 }
@@ -132,7 +136,7 @@ function buildNav(){
  if(!sidebar)return;
 
  var existing=document.getElementById('ams-nav');
- if(existing && existing.getAttribute('data-v')==='37'){updateActive();return;}
+ if(existing && existing.getAttribute('data-v')==='38'){updateActive();return;}
  if(existing) existing.remove();
 
  injectCSS();
@@ -140,7 +144,7 @@ function buildNav(){
  var cur=location.pathname;
  var el=document.createElement('div');
  el.id='ams-nav';
- el.setAttribute('data-v','37');
+ el.setAttribute('data-v','38');
 
  NAV.forEach(function(n){
   var a=document.createElement('div');
@@ -196,5 +200,5 @@ var _boot=setInterval(function(){
  if(isAdm())setTimeout(buildNav,150);
 },100);
 
-console.log('[MobileSidebar] v3.7 - + KI-Wissensbasis');
+console.log('[MobileSidebar] v3.8 - + Empfehlungen');
 })();
