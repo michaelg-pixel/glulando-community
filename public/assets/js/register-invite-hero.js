@@ -1,19 +1,20 @@
 /**
- * register-invite-hero.js v1.0  (15.08.2026)
+ * register-invite-hero.js v1.1  (15.08.2026)
  *
- * Auf /register?ref={code}: blendet ueber dem Registrierungsformular einen
- * Einladungs-Block ein — "Marco hat dich eingeladen" + das Willkommens-
+ * v1.1 BUGFIX: v1.0 nutzte einen MutationObserver auf document.body mit
+ *      subtree:true. Das ist projektweit verboten (CPU-Freeze, siehe
+ *      member-course-preview-lessons-patch.js v2.1). Ersetzt durch
+ *      popstate + Link-Klick-Delegation + begrenzte Timeouts und ein
+ *      schlankes Interval, das nur auf /register ueberhaupt etwas tut.
+ * v1.0: Einladungs-Block ueber dem Registrierungsformular.
+ *
+ * Auf /register?ref={code}: "Marco hat dich eingeladen" + das Willkommens-
  * geschenk, das der Werber ausgewaehlt hat.
  *
  * WARUM KEINE EIGENE LANDINGPAGE: Das bestehende Formular traegt DOI,
  * AGB-/Datenschutz-/KI-Einwilligung, Turnstile, Honeypot und Rate-Limit.
  * Ein zweites Formular haette all das dupliziert — Wartungslast und
- * DSGVO-Risiko bei jeder kuenftigen Aenderung. Deshalb: ein Flow, ein
- * Formular, nur ein Kontext-Block davor.
- *
- * Rein additiv, kein Eingriff in registration-pages.js /
- * member-register-consent.js. Der Block wird per Anker am E-Mail-Feld
- * platziert (stabilstes Merkmal, unabhaengig von IDs).
+ * DSGVO-Risiko bei jeder kuenftigen Aenderung.
  *
  * Backend: GET /api/v1/referral/invite/{code} (public, datensparsam).
  */
@@ -107,7 +108,9 @@
     }
 
     function load() {
-        if (loading || data) { inject(); return; }
+        if (!onRegister()) return;
+        if (data) { inject(); return; }
+        if (loading) return;
         var code = refCode();
         if (!code) return;
         loading = true;
@@ -125,12 +128,23 @@
             .catch(function () { loading = false; });
     }
 
-    // SPA: /register wird auch per Navigation erreicht -> beobachten.
-    var obs = new MutationObserver(function () { if (onRegister()) load(); });
-    function start() {
-        obs.observe(document.body, { childList: true, subtree: true });
+    /* v1.1: Kein Observer auf document.body. Stattdessen die Zeitpunkte
+       abdecken, zu denen /register tatsaechlich gerendert wird. */
+    function boot() {
         load();
+        [300, 800, 1600, 2600].forEach(function (ms) { setTimeout(load, ms); });
+        window.addEventListener('popstate', function () { setTimeout(load, 250); });
+        document.addEventListener('click', function (e) {
+            if (e.target && e.target.closest && e.target.closest('a[data-link]')) {
+                setTimeout(load, 250);
+            }
+        }, true);
+        // Schlankes Netz fuer spaete Renders — tut ausserhalb /register nichts.
+        setInterval(function () {
+            if (onRegister() && !document.getElementById('gl-invite-hero')) load();
+        }, 1500);
     }
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
-    else start();
+
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+    else boot();
 })();
