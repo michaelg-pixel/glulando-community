@@ -1,23 +1,26 @@
 <?php
 /**
- * glulando.de — WP-Plugin License Service v2.1 (06.08.2026)
+ * glulando.de — WP-Plugin License Service v2.2 (15.08.2026)
  *
+ * v2.2 (15.08.2026) FIX: enrollLinkedCourse() beruecksichtigt jetzt den
+ *   Preview-Scope (Anfuettern). Bisher galt: existiert bereits ein aktives
+ *   Enrollment -> return false. Seit course_enrollments.scope existiert, kann
+ *   dieses Enrollment aber ein blosser "Einblick" sein (Willkommensgeschenk
+ *   vom Typ preview_{courseId}, nur die Vorschau-Lektionen). Ein Plugin-
+ *   Kaeufer, der denselben Kurs vorher geschenkt bekommen hatte, waere damit
+ *   trotz Kauf auf den Gratis-Lektionen haengen geblieben. Jetzt wird ein
+ *   preview-Enrollment auf scope='full' + source='wp_plugin' hochgestuft;
+ *   ein bestehender Vollzugang bleibt unveraendert (weiterhin idempotent).
+ *   Der INSERT setzt scope='full' explizit. Nur diese eine Methode wurde
+ *   geaendert — Lizenzschluessel, Mails und alle uebrigen Pfade sind
+ *   unveraendert.
  * v2.1 (06.08.2026): + Bonus-Kurs-Block in License- und Bundle-Mail.
- *   Der Kurs wurde seit v2.0 zwar automatisch freigeschaltet, aber der
- *   Kaeufer erfuhr nirgends davon. renderCourseBlock() liefert jetzt einen
- *   HTML-Block mit Kurstitel + "Kurs starten"-Button. Fail-silent: ohne
- *   verknuepften/publizierten Kurs oder bei DB-Fehler leerer String, die
- *   Mails sind dann identisch zu v2.0. Trial-Mail bleibt unveraendert
- *   (Trial schaltet keinen Kurs frei).
  * v2.0 (12.06.2026): + Auto-Enrollment in den verknuepften Videokurs.
  *   Wenn ein Plugin via linked_course_id auf einen publizierten Kurs
  *   verweist, bekommt der Kaeufer beim Lizenz-Anlegen automatisch ein
  *   course_enrollment (source='wp_plugin', status='active') — ABER nur,
  *   wenn der User-Account zu diesem Zeitpunkt schon existiert (user_id).
- *   Im DOI-Flow (Account entsteht erst nach Kauf) holt der
- *   EmailVerifyController das Enrollment nach. Methode enrollLinkedCourse()
- *   ist idempotent (kein Doppel-Enrollment) und wird von beiden Pfaden
- *   geteilt.
+ *   Im DOI-Flow holt der EmailVerifyController das Enrollment nach.
  * v1.9 (21.05.2026): FIX Umlaute/Sonderzeichen in allen Mail-Texten.
  * v1.8 (21.05.2026): createTrial()/createSingleLicense() liefern 'email_sent'.
  * v1.7 (21.05.2026): + Download-Button in License-, Bundle- und Trial-Mail.
@@ -235,8 +238,14 @@ class WpPluginLicenseService
      * v2.0: Legt fuer einen User ein course_enrollment des via
      * wp_plugins.linked_course_id verknuepften Kurses an — idempotent.
      *
+     * v2.2: + Preview-Scope. Ein bestehendes Enrollment mit scope='preview'
+     * ist KEIN Vollzugang, sondern der "Einblick" aus dem Referral-
+     * Willkommensgeschenk. Wer das Plugin kauft, hat den Kurs bezahlt und
+     * muss ihn komplett bekommen — deshalb wird in diesem Fall auf
+     * scope='full' hochgestuft statt still zurueckzukehren. Ein vorhandener
+     * Vollzugang bleibt unangetastet.
+     *
      * Bedingungen: Plugin hat linked_course_id, Kurs ist published.
-     * Doppel-Schutz: existiert bereits ein aktives Enrollment, passiert nichts.
      * Wird von zwei Pfaden geteilt: Lizenz-Kauf (User existiert schon) und
      * EmailVerifyController (DOI-Flow, User entsteht erst nach Kauf).
      *
@@ -262,18 +271,34 @@ class WpPluginLicenseService
         $webappId = (int)$course->webapp_id;
 
         $existing = $this->db->queryOne(
-            "SELECT id FROM course_enrollments
+            "SELECT id, scope FROM course_enrollments
               WHERE course_id = ? AND user_id = ? AND status = 'active'
               LIMIT 1",
             [$courseId, $userId]
         );
-        if ($existing) return false; // schon eingeschrieben -> idempotent
+        if ($existing) {
+            // v2.2: Nur ein Einblick vorhanden -> auf Vollzugang hochstufen.
+            if ((string)($existing->scope ?? 'full') === 'preview') {
+                try {
+                    $this->db->execute(
+                        "UPDATE course_enrollments
+                            SET scope = 'full', source = 'wp_plugin'
+                          WHERE id = ?",
+                        [(int)$existing->id]
+                    );
+                    error_log("[WpPluginLicense] Preview -> Vollzugang: User {$userId} -> Kurs {$courseId} (Plugin {$pluginId})");
+                } catch (\Throwable $e) {
+                    error_log("[WpPluginLicense] Scope-Upgrade-Fehler (User {$userId}, Kurs {$courseId}): " . $e->getMessage());
+                }
+            }
+            return false; // kein NEUES Enrollment -> idempotent
+        }
 
         try {
             $this->db->insert(
                 "INSERT INTO course_enrollments
-                    (user_id, course_id, webapp_id, source, status, enrolled_at, created_at)
-                 VALUES (?, ?, ?, 'wp_plugin', 'active', NOW(), NOW())",
+                    (user_id, course_id, webapp_id, source, scope, status, enrolled_at, created_at)
+                 VALUES (?, ?, ?, 'wp_plugin', 'full', 'active', NOW(), NOW())",
                 [$userId, $courseId, $webappId]
             );
             error_log("[WpPluginLicense] Auto-Enroll: User {$userId} -> Kurs {$courseId} (Plugin {$pluginId})");
