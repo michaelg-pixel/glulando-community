@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando — Admin Routes Loader v6.3
+ * glulando — Admin Routes Loader v6.4
+ * v6.4 (15.08.2026): + routes-admin-referral-gift.php (Willkommensgeschenk-Pool
+ *       fuer das Empfehlungsprogramm / Double-Sided Incentive)
  * v6.3 (20.05.2026): + routes-admin-wp-plugin-promote.php (KI-Experten-Plugin-Posts)
  * v6.2: routes-admin-content.php entfernt
  * v6.1: + routes-admin-widgets.php
@@ -28,6 +30,7 @@ return function ($router) {
         (require $dir . '/routes-admin-generators.php')($r);
         (require $dir . '/routes-admin-services.php')($r);
         (require $dir . '/routes-admin-engagement.php')($r);
+        (require $dir . '/routes-admin-referral-gift.php')($r); // v6.4
         (require $dir . '/routes-admin-funnels.php')($r);
         (require $dir . '/routes-admin-community-intel.php')($r);
         (require $dir . '/routes-admin-communities.php')($r);
