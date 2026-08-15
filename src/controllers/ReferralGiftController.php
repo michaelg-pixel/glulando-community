@@ -1,15 +1,25 @@
 <?php
 /**
- * glulando — ReferralGiftController v1.0
+ * glulando — ReferralGiftController v1.1
  *
- * Admin-Verwaltung des Willkommensgeschenk-Pools (Double-Sided Incentive).
+ * v1.1 15.08.2026: + Member-Endpunkte. Der Werber waehlt aus dem vom Admin
+ *      freigegebenen Pool EIN Geschenk, das seine Eingeladenen bekommen.
+ *      Gespeichert in affiliates.welcome_gift_ref — die Wahl wird bei der
+ *      Einloesung erneut gegen den Pool geprueft, ein alter oder manipulierter
+ *      Wert kann also nichts erzwingen.
+ * v1.0: Admin-Verwaltung des Willkommensgeschenk-Pools.
+ *
  * Bewusst eigener Controller statt Erweiterung von ReferralController
  * (additive Datei, kein Risiko fuer bestehende Referral-Endpunkte).
  *
- * Endpunkte (alle unter /api/v1/admin, Auth + Role admin via Loader):
+ * Admin (Gruppe /api/v1/admin, Auth + Role admin):
  *   GET   /referral/gift-options  — waehlbare Kurse/PDFs dieses Tenants
  *   GET   /referral/gift-config   — aktueller Pool + Standard-Geschenk
  *   PATCH /referral/gift-config   — Pool speichern (mit Whitelist-Pruefung)
+ *
+ * Member (Gruppe /api/v1, Auth):
+ *   GET   /referral/gift-choice   — Pool + eigene Wahl + Link mit ?g=
+ *   POST  /referral/gift-choice   — Wahl speichern
  */
 
 namespace Glulando\Controllers;
@@ -26,6 +36,10 @@ class ReferralGiftController
     {
         $this->db = Database::getInstance();
     }
+
+    // ═══════════════════════════════════════════════════════════
+    // ADMIN
+    // ═══════════════════════════════════════════════════════════
 
     /** GET /api/v1/admin/referral/gift-options */
     public function adminOptions(array $params = []): void
@@ -148,6 +162,136 @@ class ReferralGiftController
         ], empty($skipped)
             ? 'Willkommensgeschenke gespeichert.'
             : 'Gespeichert. Einige Eintraege wurden verworfen (nicht verfuegbar oder Limit erreicht).');
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    // MEMBER (Werber)
+    // ═══════════════════════════════════════════════════════════
+
+    /** GET /api/v1/referral/gift-choice */
+    public function memberGet(array $params = []): void
+    {
+        $auth = $GLOBALS['auth_user'] ?? null;
+        if (!$auth) { Response::error('Nicht autorisiert', 401); return; }
+        $wid = (int) ($GLOBALS['webapp_id'] ?? 0);
+        if ($wid <= 0) { Response::error('WebApp-Kontext fehlt.', 400); return; }
+
+        $pool = ReferralGiftService::pool($wid);
+        if (!$pool['enabled']) { Response::success(['enabled' => false, 'items' => []]); return; }
+
+        $aff = $this->db->queryOne(
+            "SELECT promo_code, welcome_gift_ref FROM affiliates WHERE user_id = ? AND webapp_id = ?",
+            [(int) $auth->sub, $wid]
+        );
+
+        // Aktuelle Wahl erneut gegen den Pool pruefen (Kurs kann depubliziert sein)
+        $current = ReferralGiftService::sanitizeChoice($wid, $aff->welcome_gift_ref ?? null);
+
+        $items = array_map(function ($i) {
+            $i['label'] = ReferralGiftService::label($i);
+            return $i;
+        }, $pool['items']);
+
+        Response::success([
+            'enabled'  => true,
+            'items'    => $items,
+            'current'  => $current['ref'] ?? null,
+            'is_default' => empty($aff->welcome_gift_ref),
+            'link'     => $this->buildLink($wid, $aff->promo_code ?? null, $current['ref'] ?? null),
+        ]);
+    }
+
+    /**
+     * POST /api/v1/referral/gift-choice
+     * Body: { ref: "course_12" }  — leer/null = zurueck zum Standard
+     */
+    public function memberSet(array $params = []): void
+    {
+        $auth = $GLOBALS['auth_user'] ?? null;
+        if (!$auth) { Response::error('Nicht autorisiert', 401); return; }
+        $userId = (int) $auth->sub;
+        $wid = (int) ($GLOBALS['webapp_id'] ?? 0);
+        if ($wid <= 0) { Response::error('WebApp-Kontext fehlt.', 400); return; }
+
+        $pool = ReferralGiftService::pool($wid);
+        if (!$pool['enabled']) { Response::error('Willkommensgeschenk ist nicht aktiv.', 403); return; }
+
+        $data = json_decode(file_get_contents('php://input'), true) ?: [];
+        $raw  = isset($data['ref']) && is_string($data['ref']) ? trim($data['ref']) : '';
+
+        // Leer = Standard verwenden. Sonst MUSS die Wahl im Pool liegen —
+        // ein fremder Ref wird abgelehnt, nicht stillschweigend ersetzt.
+        $store = null;
+        if ($raw !== '') {
+            $found = null;
+            foreach ($pool['items'] as $i) {
+                if ($i['ref'] === $raw) { $found = $i; break; }
+            }
+            if (!$found) { Response::error('Dieses Geschenk steht nicht zur Auswahl.', 422); return; }
+            $store = $found['ref'];
+        }
+
+        $promoCode = $this->ensureAffiliate($userId, $wid);
+        if ($promoCode === null) { Response::error('Referral-Konto konnte nicht angelegt werden.', 500); return; }
+
+        $this->db->execute(
+            "UPDATE affiliates SET welcome_gift_ref = ? WHERE user_id = ? AND webapp_id = ?",
+            [$store, $userId, $wid]
+        );
+
+        $effective = ReferralGiftService::sanitizeChoice($wid, $store);
+
+        Response::success([
+            'current'    => $effective['ref'] ?? null,
+            'is_default' => $store === null,
+            'label'      => ReferralGiftService::label($effective),
+            'link'       => $this->buildLink($wid, $promoCode, $effective['ref'] ?? null),
+        ], $store === null ? 'Standard-Geschenk aktiv.' : 'Geschenk gespeichert.');
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    // HELPERS
+    // ═══════════════════════════════════════════════════════════
+
+    /** Einladungslink inkl. Geschenk-Kennung (?g=) fuer die Landing-Anzeige. */
+    private function buildLink(int $webappId, ?string $promoCode, ?string $giftRef): ?string
+    {
+        if (!$promoCode) return null;
+        $w = $this->db->queryOne("SELECT subdomain FROM webapps WHERE id = ?", [$webappId]);
+        $sub = $w->subdomain ?? 'app';
+        $url = 'https://' . $sub . '.glulando.de/ref/' . rawurlencode($promoCode);
+        if ($giftRef) $url .= '?g=' . rawurlencode($giftRef);
+        return $url;
+    }
+
+    /** Legt bei Bedarf einen affiliates-Eintrag an. Gibt den Promo-Code zurueck. */
+    private function ensureAffiliate(int $userId, int $webappId): ?string
+    {
+        try {
+            $ex = $this->db->queryOne(
+                "SELECT promo_code FROM affiliates WHERE user_id = ? AND webapp_id = ?",
+                [$userId, $webappId]
+            );
+            if ($ex) return (string) $ex->promo_code;
+
+            $u = $this->db->queryOne("SELECT first_name, last_name FROM users WHERE id = ?", [$userId]);
+            $base = strtolower(preg_replace('/[^a-z0-9]/', '', ($u->first_name ?? '') . ($u->last_name ?? '')));
+            $code = ($base ?: 'ref') . rand(100, 999);
+            for ($i = 0; $i < 10; $i++) {
+                $dup = $this->db->queryOne("SELECT id FROM affiliates WHERE promo_code = ?", [$code]);
+                if (!$dup) break;
+                $code = ($base ?: 'ref') . rand(1000, 9999);
+            }
+
+            $this->db->execute(
+                "INSERT INTO affiliates (user_id, webapp_id, promo_code, status) VALUES (?, ?, ?, 'active')",
+                [$userId, $webappId, $code]
+            );
+            return $code;
+        } catch (\Throwable $e) {
+            error_log('[ReferralGift] ensureAffiliate failed u#' . $userId . ': ' . $e->getMessage());
+            return null;
+        }
     }
 
     private function hasRef(array $items, string $ref): bool
