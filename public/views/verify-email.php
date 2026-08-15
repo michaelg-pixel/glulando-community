@@ -1,7 +1,18 @@
 <?php
 /**
- * glulando — Standalone Zugangs-Seite v2.5.1
+ * glulando — Standalone Zugangs-Seite v2.6
  * Keine SPA, kein 500-Script-Overhead. Laedt in Millisekunden.
+ *
+ * v2.6 15.08.2026 LANDESEITE-POLISH (nur Einladungsansicht, Logik unveraendert):
+ *   - Die Einladungsansicht wird jetzt SERVERSEITIG gerendert (kein Spinner-
+ *     Flackern / Layout-Shift mehr). Das JS bindet nur noch die Klicks.
+ *   - Sticky-CTA am unteren Rand, sobald der Haupt-Button aus dem Blick
+ *     scrollt (IntersectionObserver, Fallback: Bar bleibt aus).
+ *   - Kompakterer Header (mobil), dezenter Licht-Verlauf, engere Bullets.
+ *   - Preis als gruenes Badge statt Fliesstext.
+ *   - Social Proof: echte Mitgliederzahl, nur ab $socialMin Mitgliedern.
+ *     Keine geschoenten/erfundenen Zahlen (UWG).
+ *   Turnstile-, Magic-Link- und Referral-Logik sind unangetastet.
  *
  * v2.5.1 15.08.2026 BUGFIX: v2.5 hat das Cookie gl_ref als Quelle fuer die
  *   Einladungs-Erkennung akzeptiert. Dieses Cookie setzt
@@ -13,40 +24,26 @@
  *   nicht der Anzeige. Als Anzeige-Quelle zaehlt jetzt ausschliesslich der
  *   Parameter der aktuellen URL: ?ref_code= (nach der Magic-Link-Umleitung)
  *   oder ?ref= (Direktaufruf). Ohne Parameter -> unveraendertes Formular.
- *   Die Referral-Zuordnung selbst bleibt vollstaendig erhalten, sie laeuft
- *   ueber Cookie + ref_code im Payload und ist von dieser Anzeige unabhaengig.
  *
- * v2.5 15.08.2026: EINLADUNGS-LANDESEITE. Kommt der Besucher ueber den
- *   Empfehlungslink eines Mitglieds, sah er bisher nur ein nacktes E-Mail-Feld
- *   mit einem Hinweiszettel — vom versprochenen Willkommensgeschenk stand
- *   nichts. Jetzt wird zuerst eine Verkaufsansicht gezeigt: Badge mit dem
- *   Vornamen des Werbers, Headline, Produktbox mit Kurs-Cover und
- *   durchgestrichenem Wert, Bulletpoints, grosser CTA. Erst der Klick auf den
- *   CTA blendet das Formular ein (showRequestForm) — dort mountet dann auch
- *   Turnstile, wie bisher.
- *   WICHTIG: Diese Seite ist KEINE SPA-Route und laedt scripts.json nicht.
- *   Ein JS-Patch aus dem Manifest kann hier nichts ausrichten — deshalb steht
- *   die Landeseite direkt in dieser Datei.
- *
- * v2.4 08.08.2026: + Rechts-Footer (Impressum / Datenschutz / AGB /
- *   Widerruf) ueber LegalLinksHelper. Diese Seite ist die Login-Seite
- *   JEDER Community — Diensteanbieter ist also der jeweilige Admin, nicht
- *   die Plattform (§ 5 DDG).
- *
+ * v2.5 15.08.2026: EINLADUNGS-LANDESEITE (Badge, Produktbox, Bullets, CTA).
+ * v2.4 08.08.2026: + Rechts-Footer ueber LegalLinksHelper (§ 5 DDG).
  * v2.3 07.08.2026: + Link "Mit Passwort anmelden" (-> /login?pw=1).
- * v2.2 07.08.2026: FIX "Sicherheitspruefung fehlgeschlagen" (Turnstile
- *   explizit rendern + Token mitschicken + nach Fehlversuch zuruecksetzen).
+ * v2.2 07.08.2026: FIX "Sicherheitspruefung fehlgeschlagen" (Turnstile).
  * v2.1 07.08.2026: + Einladungs-Hinweis (?ref_code=…).
  * v2.0 07.08.2026: MAGIC LINK (Token einloesen / Zugang anfordern / Code).
  * v1.1 12.06.2026: + redirect_to-Auswertung (Plugin-Kurs -> Player).
  * v1.0: Initial.
  */
 
+// Ab wie vielen ECHTEN Mitgliedern die Zahl als Social Proof taugt.
+$socialMin = 50;
+
 // Branding aus aktuellem Tenant
 $brandColor = '#6366f1';
 $brandName = 'Community';
 $logoUrl = '';
 $wid = (int)($GLOBALS['webapp_id'] ?? 0);
+$db = null;
 try {
     $db = \Glulando\Core\Database::getInstance();
     if ($wid) {
@@ -79,23 +76,18 @@ try {
 
 /**
  * v2.5 / v2.5.1: Einladung + Willkommensgeschenk serverseitig aufloesen.
- *
- * Quelle ist AUSSCHLIESSLICH der Parameter der aktuellen URL:
- *   ?ref_code= (nach der Magic-Link-Umleitung) oder ?ref= (Direktaufruf).
- * Bewusst NICHT das Cookie gl_ref: das ueberlebt den Klick um 30 Tage und
- * wuerde jeden spaeteren normalen Login in eine Verkaufsansicht verwandeln
- * (Bug v2.5). Fuer die Werber-Zuordnung bleibt das Cookie zustaendig — die
- * laeuft an anderer Stelle und ist von dieser Anzeige unabhaengig.
- *
+ * Quelle ist AUSSCHLIESSLICH ?ref_code= / ?ref= der aktuellen URL —
+ * bewusst NICHT das 30-Tage-Cookie gl_ref (siehe Bug v2.5).
  * Datensparsam: nur Vorname des Werbers + Geschenk-Anzeige, sonst nichts.
  * Fail-safe: bei jedem Problem bleibt $invite null -> bisheriges Verhalten.
  */
 $invite = null;
+$inviteWid = $wid;
 try {
     $rawCode = $_GET['ref_code'] ?? ($_GET['ref'] ?? '');
     $rawCode = is_string($rawCode) ? trim($rawCode) : '';
     if ($rawCode !== '' && preg_match('/^[a-zA-Z0-9_\-]{3,100}$/', $rawCode)) {
-        $db = \Glulando\Core\Database::getInstance();
+        $db = $db ?: \Glulando\Core\Database::getInstance();
         $row = $db->queryOne(
             "SELECT a.webapp_id, a.welcome_gift_ref, u.first_name, u.name
                FROM affiliates a
@@ -109,6 +101,7 @@ try {
             if ($first === '') $first = trim(explode(' ', (string)($row->name ?? ''))[0]);
 
             $giftWid = (int)($row->webapp_id ?: $wid);
+            $inviteWid = $giftWid;
             $gift = \Glulando\Services\ReferralGiftService::sanitizeChoice(
                 $giftWid,
                 is_string($row->welcome_gift_ref ?? null) ? $row->welcome_gift_ref : null
@@ -131,13 +124,115 @@ try {
     $invite = null;
 }
 
+// v2.6: Echte Mitgliederzahl (nur als Social Proof ab $socialMin).
+$memberCount = 0;
+if ($invite && $db) {
+    try {
+        $mc = $db->queryOne(
+            "SELECT COUNT(*) AS n FROM user_community_memberships WHERE webapp_id = ?",
+            [$inviteWid]
+        );
+        $memberCount = (int)($mc->n ?? 0);
+    } catch (\Throwable $e) { $memberCount = 0; }
+}
+
+/**
+ * v2.6: Einladungsansicht serverseitig bauen (kein Spinner-Flackern).
+ * Nur wenn KEIN Magic-Token in der URL steht — mit Token wird sofort
+ * eingeloest und die Ansicht waere ohnehin nur ein Aufblitzen.
+ */
+$invHdr = '';
+$invBody = '';
+$showInvite = $invite && empty($_GET['token']);
+if ($showInvite) {
+    $g = $invite['gift'];
+    $who = $invite['name'];
+
+    if ($g && ($g['type'] ?? '') === 'preview') {
+        $h1 = 'Schau kostenlos rein';
+        $sub = 'Ein echter Einblick in den Kurs — ohne Kosten, ohne Abo.';
+        $bullets = [
+            'Sofortiger Zugang zu den Gratis-Lektionen',
+            'Kompletter Kursaufbau sichtbar',
+            'Zugang zu ' . $brandName,
+            'Kein Passwort nötig — Anmeldung per Link',
+        ];
+    } elseif ($g) {
+        $h1 = 'Dein Geschenk wartet';
+        $sub = 'Trag deine E-Mail ein und schalte es sofort frei.';
+        $bullets = [
+            'Geschenk direkt nach der Bestätigung freigeschaltet',
+            'Voller Zugang zu ' . $brandName,
+            'Kein Abo, keine versteckten Kosten',
+            'Kein Passwort nötig — Anmeldung per Link',
+        ];
+    } else {
+        $h1 = 'Du bist eingeladen';
+        $sub = 'Trag deine E-Mail ein — mehr brauchst du nicht.';
+        $bullets = [
+            'Austausch mit anderen Mitgliedern',
+            'Inhalte und Kurse im Mitgliederbereich',
+            'Kein Abo, keine versteckten Kosten',
+            'Kein Passwort nötig — Anmeldung per Link',
+        ];
+    }
+
+    $badge = $who ? (htmlspecialchars($who) . ' hat dich eingeladen') : 'Du wurdest eingeladen';
+    $invHdr =
+        '<div class="hdr-badge"><span>&#127881;</span><span>' . $badge . '</span></div>'
+      . '<h1>' . htmlspecialchars($h1) . '</h1>'
+      . '<div class="hdr-sub">' . htmlspecialchars($sub) . '</div>';
+
+    $pbox = '';
+    if ($g) {
+        $media = !empty($g['image'])
+            ? '<img src="' . htmlspecialchars($g['image']) . '" alt="" loading="eager">'
+            : '<span class="pbox-ico">' . htmlspecialchars($g['icon'] ?: '🎁') . '</span>';
+        $valEur = isset($g['value']) ? (float)$g['value'] : 0;
+        $price = $valEur > 0
+            ? '<s>' . number_format($valEur, 2, ',', '.') . ' €</s><b>Für dich 0 €</b>'
+            : '<b>Für dich kostenlos</b>';
+        $pbox =
+            '<div class="pbox">'
+          .   '<div class="pbox-media">' . $media
+          .     '<span class="pbox-tag">Dein Geschenk</span>'
+          .   '</div>'
+          .   '<div class="pbox-in">'
+          .     '<div class="pbox-t">' . htmlspecialchars($g['title']) . '</div>'
+          .     (!empty($g['label']) ? '<div class="pbox-s">' . htmlspecialchars($g['label']) . '</div>' : '')
+          .     '<div class="pbox-p">' . $price . '</div>'
+          .   '</div>'
+          . '</div>';
+    }
+
+    $lis = '';
+    foreach ($bullets as $b) {
+        $lis .= '<li><span class="chk">&#10003;</span><span>' . htmlspecialchars($b) . '</span></li>';
+    }
+
+    $social = ($memberCount >= $socialMin)
+        ? '<p class="social">&#128101; Bereits <strong>' . number_format($memberCount, 0, ',', '.')
+          . '</strong> Mitglieder dabei</p>'
+        : '';
+
+    $invBody =
+        $pbox
+      . '<ul class="blist">' . $lis . '</ul>'
+      . '<div class="trust">&#128274; Anmeldung per E-Mail-Link. Kein Passwort, kein Abo. '
+      . 'Du kannst dich jederzeit wieder abmelden.</div>'
+      . '<button class="btn btn-cta" id="inv-go">Jetzt kostenlos sichern</button>'
+      . '<p class="hint hint-cta">Dauert unter einer Minute</p>'
+      . $social
+      . '<button class="link link-skip" id="inv-skip">Ich habe schon ein Konto</button>';
+}
+
 header('Content-Type: text/html; charset=UTF-8');
 header('Cache-Control: no-store, no-cache, must-revalidate');
 ?><!DOCTYPE html>
 <html lang="de">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <title>Zugang — <?= htmlspecialchars($brandName) ?></title>
 <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
@@ -151,15 +246,18 @@ window.glTsInit = function(){ window.__glTsReady = 1; if (window.__glTsMount) wi
 <style>
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
 body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:linear-gradient(135deg,#0f172a 0%,#1e293b 100%);min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px;color:#1e293b}
+body.gl-sticky{padding-bottom:84px}
 .card{max-width:440px;width:100%;background:#fff;border-radius:20px;box-shadow:0 25px 60px rgba(0,0,0,.3);overflow:hidden;animation:slide .4s cubic-bezier(.16,1,.3,1)}
 @keyframes slide{from{transform:translateY(20px);opacity:0}to{transform:none;opacity:1}}
-.hdr{background:linear-gradient(135deg,<?= $brandColor ?>,<?= $brandColor ?>cc);padding:28px 24px;text-align:center;color:#fff}
+.hdr{position:relative;background:linear-gradient(135deg,<?= $brandColor ?>,<?= $brandColor ?>cc);padding:24px 22px;text-align:center;color:#fff}
+.hdr::after{content:'';position:absolute;inset:0;background:radial-gradient(120% 90% at 50% 0%,rgba(255,255,255,.16),rgba(255,255,255,0) 62%);pointer-events:none}
+.hdr>*{position:relative;z-index:1}
 .hdr-logo{width:56px;height:56px;border-radius:14px;object-fit:cover;margin:0 auto 12px;display:block;border:2px solid rgba(255,255,255,.3)}
-.hdr-ico{font-size:44px;margin-bottom:10px;line-height:1}
-.hdr h1{font-size:21px;font-weight:700;margin:0}
-.hdr .hdr-sub{font-size:13.5px;opacity:.9;margin-top:6px;line-height:1.45}
-.hdr .hdr-badge{display:inline-flex;align-items:center;gap:6px;background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.28);border-radius:999px;padding:5px 11px;font-size:12px;font-weight:600;margin-bottom:12px}
-.body{padding:28px 24px;text-align:center}
+.hdr-ico{font-size:42px;margin-bottom:8px;line-height:1}
+.hdr h1{font-size:21px;font-weight:800;margin:0;line-height:1.25;letter-spacing:-.3px}
+.hdr .hdr-sub{font-size:13px;opacity:.92;margin-top:6px;line-height:1.4}
+.hdr .hdr-badge{display:inline-flex;align-items:center;gap:6px;background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.28);border-radius:999px;padding:5px 11px;font-size:11.5px;font-weight:700;margin-bottom:10px}
+.body{padding:22px 20px 24px;text-align:center}
 .spinner{width:42px;height:42px;border:3px solid #e2e8f0;border-top-color:<?= $brandColor ?>;border-radius:50%;animation:spin .8s linear infinite;margin:0 auto 16px}
 @keyframes spin{to{transform:rotate(360deg)}}
 .body p{color:#64748b;font-size:14px;line-height:1.6;margin-bottom:12px}
@@ -169,6 +267,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 .field.code{text-align:center;font-family:monospace;font-size:26px;letter-spacing:8px;font-weight:700}
 .hint{font-size:12px;line-height:1.5;color:#94a3b8;margin:14px 0 0}
 .hint a{color:#64748b}
+.hint-cta{margin-top:9px}
 .invite{background:#f5f3ff;border:1.5px solid #ddd6fe;border-radius:12px;padding:12px 14px;font-size:13px;color:#5b21b6;margin-bottom:16px;line-height:1.5}
 .ok{background:#f0fdf4;border:1.5px solid #bbf7d0;border-radius:12px;padding:14px;font-size:13px;color:#166534;margin-top:16px;text-align:left}
 .coursebox{background:#eef2ff;border:1.5px solid #c7d2fe;border-radius:12px;padding:14px;font-size:13px;color:#3730a3;margin-top:16px}
@@ -176,49 +275,76 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 .btn{display:block;width:100%;background:<?= $brandColor ?>;color:#fff;border:none;border-radius:12px;padding:15px 24px;font-size:16px;font-weight:600;cursor:pointer;margin-top:14px;text-decoration:none;transition:transform .15s,opacity .15s}
 .btn:active{transform:scale(.98)}
 .btn:disabled{opacity:.55;cursor:not-allowed}
-.btn-cta{background:linear-gradient(135deg,#10b981,#059669);font-weight:800;padding:17px 24px;box-shadow:0 6px 18px rgba(16,185,129,.30)}
+.btn-cta{background:linear-gradient(135deg,#10b981,#059669);font-weight:800;padding:17px 24px;box-shadow:0 8px 20px rgba(16,185,129,.28)}
 .link{display:inline-block;margin-top:16px;color:<?= $brandColor ?>;font-size:13px;text-decoration:none;cursor:pointer;background:none;border:none;font-family:inherit}
+.link-skip{font-size:12px;opacity:.75;margin-top:12px}
+.social{font-size:12.5px;color:#64748b;margin:10px 0 0}
+.social strong{color:#334155}
 .ftr{text-align:center;padding:16px 24px 18px;font-size:12px;color:#94a3b8;border-top:1px solid #f1f5f9;line-height:1.5}
 .ftr-legal{display:block;margin-top:8px}
 .ftr-legal a{display:inline-block;color:#94a3b8;text-decoration:none;padding:4px 2px}
 .ftr-legal a:hover{color:#64748b;text-decoration:underline}
 .ts{margin-top:14px;display:flex;justify-content:center;min-height:0}
 .hp{position:absolute;left:-9999px;width:1px;height:1px;opacity:0}
-/* v2.5 Landeseite */
-.pbox{border:1.5px solid #e2e8f0;border-radius:14px;overflow:hidden;text-align:left;margin:0 0 16px;background:#fff}
-.pbox-media{position:relative;width:100%;aspect-ratio:16/9;background:linear-gradient(135deg,#1e293b,#334155);display:flex;align-items:center;justify-content:center;font-size:44px}
+/* Einladungs-Landeseite */
+.pbox{border:1.5px solid #e2e8f0;border-radius:14px;overflow:hidden;text-align:left;margin:0 0 14px;background:#fff}
+.pbox-media{position:relative;width:100%;aspect-ratio:16/9;background:linear-gradient(135deg,#1e293b,#334155);display:flex;align-items:center;justify-content:center}
 .pbox-media img{width:100%;height:100%;object-fit:cover;display:block}
-.pbox-tag{position:absolute;top:9px;left:9px;background:#10b981;color:#fff;font-size:9.5px;font-weight:800;letter-spacing:.5px;text-transform:uppercase;padding:5px 9px;border-radius:6px}
-.pbox-in{padding:13px 14px}
+.pbox-ico{font-size:42px;line-height:1}
+.pbox-tag{position:absolute;top:9px;left:9px;background:#10b981;color:#fff;font-size:9.5px;font-weight:800;letter-spacing:.5px;text-transform:uppercase;padding:5px 9px;border-radius:6px;box-shadow:0 2px 8px rgba(0,0,0,.25)}
+.pbox-in{padding:12px 14px 13px}
 .pbox-t{font-weight:700;font-size:15px;line-height:1.35;color:#0f172a}
 .pbox-s{font-size:12.5px;color:#64748b;margin-top:3px;line-height:1.4}
-.pbox-p{margin-top:7px;font-size:14px;font-weight:800;color:#10b981}
-.pbox-p s{color:#94a3b8;font-weight:400;font-size:12.5px;margin-right:7px}
+.pbox-p{display:flex;align-items:center;gap:8px;margin-top:9px}
+.pbox-p s{color:#94a3b8;font-size:12.5px}
+.pbox-p b{background:#ecfdf5;border:1px solid #a7f3d0;color:#047857;font-size:12.5px;font-weight:800;padding:4px 10px;border-radius:999px;white-space:nowrap}
 .blist{list-style:none;text-align:left;margin:0;padding:0}
-.blist li{display:flex;align-items:flex-start;gap:10px;margin-bottom:10px;font-size:13.5px;line-height:1.45;color:#334155}
-.blist .chk{flex-shrink:0;width:19px;height:19px;border-radius:50%;background:#dcfce7;color:#16a34a;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;margin-top:1px}
-.trust{margin-top:14px;padding:11px 12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;font-size:12px;color:#64748b;line-height:1.5;text-align:left}
+.blist li{display:flex;align-items:flex-start;gap:9px;margin-bottom:8px;font-size:13px;line-height:1.4;color:#334155}
+.blist li:last-child{margin-bottom:0}
+.blist .chk{flex-shrink:0;width:17px;height:17px;border-radius:50%;background:#dcfce7;color:#16a34a;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:800;margin-top:1px}
+.trust{margin-top:12px;padding:10px 12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;font-size:11.5px;color:#64748b;line-height:1.45;text-align:left}
+/* Sticky-CTA */
+.sticky{position:fixed;left:0;right:0;bottom:0;z-index:50;background:rgba(255,255,255,.97);border-top:1px solid #e2e8f0;box-shadow:0 -6px 20px rgba(0,0,0,.18);padding:10px 16px calc(10px + env(safe-area-inset-bottom,0px));transform:translateY(130%);transition:transform .25s cubic-bezier(.16,1,.3,1)}
+.sticky.on{transform:none}
+.sticky-in{max-width:440px;margin:0 auto}
+.sticky .btn{margin-top:0;padding:15px 20px}
+@media (min-width:480px){.hdr{padding:28px 24px}.hdr h1{font-size:23px}.body{padding:26px 24px}}
 </style>
 </head>
 <body>
 <div class="card">
   <div class="hdr" id="hdr">
-    <?php if ($logoUrl): ?>
-      <img class="hdr-logo" src="<?= htmlspecialchars($logoUrl) ?>" alt="">
+    <?php if ($invHdr): ?>
+      <?= $invHdr ?>
     <?php else: ?>
-      <div class="hdr-ico">&#9993;&#65039;</div>
+      <?php if ($logoUrl): ?>
+        <img class="hdr-logo" src="<?= htmlspecialchars($logoUrl) ?>" alt="">
+      <?php else: ?>
+        <div class="hdr-ico">&#9993;&#65039;</div>
+      <?php endif; ?>
+      <h1 id="hdr-title">Dein Zugang</h1>
     <?php endif; ?>
-    <h1 id="hdr-title">Dein Zugang</h1>
   </div>
   <div class="body" id="body">
-    <div class="spinner"></div>
-    <p>Einen Moment&hellip;</p>
+    <?php if ($invBody): ?>
+      <?= $invBody ?>
+    <?php else: ?>
+      <div class="spinner"></div>
+      <p>Einen Moment&hellip;</p>
+    <?php endif; ?>
   </div>
   <div class="ftr">
     &#128274; <?= htmlspecialchars($brandName) ?>
     <?php if ($legalHtml): ?><span class="ftr-legal"><?= $legalHtml ?></span><?php endif; ?>
   </div>
 </div>
+<?php if ($invBody): ?>
+<div class="sticky" id="sticky">
+  <div class="sticky-in">
+    <button class="btn btn-cta" id="sticky-go">Jetzt kostenlos sichern</button>
+  </div>
+</div>
+<?php endif; ?>
 
 <script>
 (function(){
@@ -273,6 +399,12 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
     hdr.innerHTML = '<div class="hdr-ico">'+icon+'</div><h1>'+esc(title)+'</h1>';
   }
 
+  function hideSticky(){
+    var bar = document.getElementById('sticky');
+    if (bar) bar.classList.remove('on');
+    document.body.classList.remove('gl-sticky');
+  }
+
   function safeTarget(t){
     if (!t || typeof t !== 'string') return '/dashboard';
     if (t.charAt(0) !== '/' || t.charAt(1) === '/') return '/dashboard';
@@ -303,8 +435,8 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
     return;
   }
 
-  // ─── 2. Einladung (nur mit ref-Parameter) -> zuerst die Landeseite ───
-  if (INVITE) { showInvite(); }
+  // ─── 2. Einladungsansicht steht schon im HTML (v2.6) -> nur binden ───
+  if (document.getElementById('inv-go')) { bindInvite(); }
   else { showRequestForm(); }
 
   function redeem(payload){
@@ -336,87 +468,38 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
     .catch(function(){ showRequestForm('Netzwerkfehler. Bitte versuche es erneut.'); });
   }
 
-  /* v2.5: Verkaufsansicht vor dem Formular.
-     Der CTA ruft showRequestForm() — dort mountet Turnstile wie gehabt. */
-  function showInvite(){
-    var g = INVITE.gift;
-    var who = INVITE.name;
+  /* v2.6: Die Verkaufsansicht kommt fertig vom Server. Hier nur Klicks +
+     Sticky-CTA, sobald der Haupt-Button aus dem Sichtfeld scrollt. */
+  function bindInvite(){
+    var go = document.getElementById('inv-go');
+    var skip = document.getElementById('inv-skip');
+    var bar = document.getElementById('sticky');
+    var barGo = document.getElementById('sticky-go');
 
-    var h1, sub, bullets;
-    if (g && g.type === 'preview') {
-      h1 = 'Schau kostenlos rein';
-      sub = 'Ein echter Einblick in den Kurs \u2014 ohne Kosten, ohne Abo.';
-      bullets = [
-        'Sofortiger Zugang zu den Gratis-Lektionen',
-        'Kompletter Kursaufbau sichtbar',
-        'Zugang zu ' + BRAND,
-        'Kein Passwort n\u00F6tig \u2014 Anmeldung per Link'
-      ];
-    } else if (g) {
-      h1 = 'Dein Geschenk wartet';
-      sub = 'Trag deine E-Mail ein und schalte es sofort frei.';
-      bullets = [
-        'Geschenk direkt nach der Best\u00E4tigung freigeschaltet',
-        'Voller Zugang zu ' + BRAND,
-        'Kein Abo, keine versteckten Kosten',
-        'Kein Passwort n\u00F6tig \u2014 Anmeldung per Link'
-      ];
-    } else {
-      h1 = 'Du bist eingeladen';
-      sub = 'Trag deine E-Mail ein \u2014 mehr brauchst du nicht.';
-      bullets = [
-        'Austausch mit anderen Mitgliedern',
-        'Inhalte und Kurse im Mitgliederbereich',
-        'Kein Abo, keine versteckten Kosten',
-        'Kein Passwort n\u00F6tig \u2014 Anmeldung per Link'
-      ];
+    function toForm(){
+      hideSticky();
+      try { window.scrollTo(0, 0); } catch(e){}
+      showRequestForm();
     }
 
-    var badge = who ? (esc(who) + ' hat dich eingeladen') : 'Du wurdest eingeladen';
-    hdr.innerHTML =
-      '<div class="hdr-badge"><span>&#127881;</span><span>' + badge + '</span></div>' +
-      '<h1>' + esc(h1) + '</h1>' +
-      '<div class="hdr-sub">' + esc(sub) + '</div>';
+    go.addEventListener('click', toForm);
+    if (skip) skip.addEventListener('click', toForm);
+    if (barGo) barGo.addEventListener('click', toForm);
 
-    var pbox = '';
-    if (g) {
-      var media = g.image
-        ? '<img src="' + esc(g.image) + '" alt="">'
-        : esc(g.icon || '\uD83C\uDF81');
-      var val = (g.value !== null && g.value !== undefined && parseFloat(g.value) > 0)
-        ? '<s>' + parseFloat(g.value).toFixed(2).replace('.', ',') + ' \u20AC</s>f\u00FCr dich 0 \u20AC'
-        : 'F\u00FCr dich kostenlos';
-      pbox =
-        '<div class="pbox">' +
-          '<div class="pbox-media">' + media +
-            '<span class="pbox-tag">Dein Geschenk</span>' +
-          '</div>' +
-          '<div class="pbox-in">' +
-            '<div class="pbox-t">' + esc(g.title) + '</div>' +
-            (g.label ? '<div class="pbox-s">' + esc(g.label) + '</div>' : '') +
-            '<div class="pbox-p">' + val + '</div>' +
-          '</div>' +
-        '</div>';
+    if (bar && window.IntersectionObserver) {
+      try {
+        var io = new IntersectionObserver(function(entries){
+          var vis = entries[0].isIntersecting;
+          bar.classList.toggle('on', !vis);
+          document.body.classList.toggle('gl-sticky', !vis);
+        }, {threshold: 0.25});
+        io.observe(go);
+      } catch (e) { /* ohne Sticky-Bar bleibt alles nutzbar */ }
     }
-
-    var lis = bullets.map(function(b){
-      return '<li><span class="chk">\u2713</span><span>' + esc(b) + '</span></li>';
-    }).join('');
-
-    body.innerHTML =
-      pbox +
-      '<ul class="blist">' + lis + '</ul>' +
-      '<div class="trust">&#128274; Anmeldung per E-Mail-Link. Kein Passwort, kein Abo. ' +
-      'Du kannst dich jederzeit wieder abmelden.</div>' +
-      '<button class="btn btn-cta" id="inv-go">Jetzt kostenlos sichern</button>' +
-      '<p class="hint" style="margin-top:9px">Dauert unter einer Minute</p>' +
-      '<button class="link" id="inv-skip" style="font-size:12px;opacity:.75">Ich habe schon ein Konto</button>';
-
-    document.getElementById('inv-go').addEventListener('click', function(){ showRequestForm(); });
-    document.getElementById('inv-skip').addEventListener('click', function(){ showRequestForm(); });
   }
 
   function showRequestForm(errMsg){
+    hideSticky();
     var invited = !!(p.get('ref_code') || p.get('ref'));
     setHdr(invited ? '&#127881;' : '&#128273;', invited ? 'Fast geschafft' : 'Dein Zugang');
     var html = '';
