@@ -1,19 +1,23 @@
 <?php
 /**
- * glulando.de — Member Course Enroll Controller v1.4
- * v1.4 16.06.2026: CROSS-COMMUNITY ENROLL via resolveCourseWid() — analog zu
- *       MemberCourseController v2.0. Der Slug wird zuerst in der aktiven Webapp
- *       gesucht; existiert er dort nicht, in den UEBRIGEN Communities des Users
- *       (user_community_memberships, neueste zuerst; Admin: jede published).
- *       Behebt den verbleibenden Bug: Die Sales-View eines Gratis-Kurses aus
- *       einer Zweit-Community wurde dank v2.0 zwar angezeigt, der Enroll-POST
- *       lief aber weiter im Subdomain-Kontext -> 404 "Kurs nicht gefunden" ->
- *       keine Enrollment. Jetzt findet der Enroll denselben Kurs wie die
- *       Anzeige. Unabhaengig von active_webapp_id und vom Frontend. Strikt
- *       membership-gated (kein Fremd-Enroll), fail-safe.
- * v1.3 16.06.2026: wid() akzeptierte optional ?webapp_id= (membership-gated).
- *       Bleibt als Fallback fuer myCourses-aehnliche Calls erhalten, ist aber
- *       fuer Enroll durch resolveCourseWid() ersetzt.
+ * glulando.de — Member Course Enroll Controller v1.5
+ * v1.5 15.08.2026 FIX: PREVIEW-SCOPE beruecksichtigt (Anfuettern).
+ *       Seit course_enrollments.scope existiert, kann ein Mitglied einen
+ *       Kurs bereits als Willkommensgeschenk vom Typ "Einblick" besitzen —
+ *       aktiv, aber mit scope='preview' (nur die Vorschau-Lektionen).
+ *       Beide Freischalt-Wege hatten damit ein Problem:
+ *         1) redeemPoints() lehnte mit 409 "Du hast diesen Kurs bereits" ab,
+ *            sobald IRGENDEIN aktives Enrollment existierte. Der Geworbene
+ *            konnte den Kurs also nicht mit Punkten vervollstaendigen —
+ *            genau der Weg, auf den das Anfuettern hinauslaeuft. Jetzt
+ *            blockt 409 nur noch bei scope='full'.
+ *         2) enrollFree() meldete "Bereits eingeschrieben" und liess ein
+ *            preview-Enrollment unveraendert stehen.
+ *       Beide setzen jetzt scope='full', wenn tatsaechlich freigeschaltet
+ *       wird. Fuer alle bisherigen Enrollments aendert sich nichts
+ *       (DB-Default ist 'full').
+ * v1.4 16.06.2026: CROSS-COMMUNITY ENROLL via resolveCourseWid().
+ * v1.3 16.06.2026: wid() akzeptiert optional ?webapp_id= (membership-gated).
  * v1.2 15.06.2026: enrollFree() lehnt Kurse mit points_unlock_cost > 0 ab (402).
  * v1.1 15.06.2026: + redeemPoints() — Kurs per Gamification-Punkten freischalten.
  * v1.0: Self-Service Enrollment fuer GRATIS-Kurse (price = 0, kein DS24-Produkt).
@@ -40,7 +44,6 @@ class MemberCourseEnrollController
         $uid  = $this->uid();
         $slug = trim((string)($params['slug'] ?? ''));
         if ($slug === '') { Response::error('Slug fehlt', 400); return; }
-        // v1.4: Kurs-Community aufloesen (aktive Webapp -> sonst eigene Communities).
         $wid = $this->resolveCourseWid($slug, $uid);
 
         $course = $this->db->queryOne(
@@ -55,7 +58,6 @@ class MemberCourseEnrollController
         $hasDs24 = trim((string)($course->digistore_product_id ?? '')) !== '';
         $points  = (int)($course->points_unlock_cost ?? 0);
 
-        // v1.2: Punkte-Kurs ist NICHT gratis -> Gratis-Enrollment verweigern.
         if ($points > 0) {
             Response::error(
                 'Dieser Kurs wird mit Punkten freigeschaltet, nicht kostenlos.',
@@ -70,16 +72,20 @@ class MemberCourseEnrollController
         }
 
         // Bereits enrolled? → idempotent
+        // v1.5: + scope. Ein preview-Enrollment wird hier zum Vollzugang,
+        // denn der Kurs ist gratis — ein Teil-Zugang waere sinnlos.
         $existing = $this->db->queryOne(
-            "SELECT id, status FROM course_enrollments
+            "SELECT id, status, scope FROM course_enrollments
              WHERE user_id = ? AND course_id = ? LIMIT 1",
             [$uid, (int)$course->id]
         );
 
         if ($existing) {
-            if ((string)$existing->status !== 'active') {
+            $needsUpdate = ((string)$existing->status !== 'active')
+                || ((string)$existing->scope === 'preview');
+            if ($needsUpdate) {
                 $this->db->execute(
-                    "UPDATE course_enrollments SET status = 'active' WHERE id = ?",
+                    "UPDATE course_enrollments SET status = 'active', scope = 'full' WHERE id = ?",
                     [(int)$existing->id]
                 );
             }
@@ -89,8 +95,8 @@ class MemberCourseEnrollController
 
         $this->db->execute(
             "INSERT INTO course_enrollments
-                (user_id, course_id, webapp_id, source, status, enrolled_at, created_at)
-             VALUES (?, ?, ?, 'free', 'active', NOW(), NOW())",
+                (user_id, course_id, webapp_id, source, scope, status, enrolled_at, created_at)
+             VALUES (?, ?, ?, 'free', 'full', 'active', NOW(), NOW())",
             [$uid, (int)$course->id, $wid]
         );
 
@@ -106,7 +112,6 @@ class MemberCourseEnrollController
         $uid  = $this->uid();
         $slug = trim((string)($params['slug'] ?? ''));
         if ($slug === '') { Response::error('Slug fehlt', 400); return; }
-        // v1.4: Kurs-Community aufloesen.
         $wid = $this->resolveCourseWid($slug, $uid);
 
         $course = $this->db->queryOne(
@@ -123,13 +128,18 @@ class MemberCourseEnrollController
             return;
         }
 
-        // Bereits aktiv eingeschrieben? -> idempotent
+        // v1.5: 409 nur noch bei echtem VOLLZUGANG. Ein aktives Enrollment mit
+        // scope='preview' (Willkommensgeschenk "Einblick") darf per Punkten
+        // vervollstaendigt werden — sonst waere der Geworbene in einer
+        // Sackgasse: angefuettert, aber ohne Weg zum Rest.
         $existing = $this->db->queryOne(
-            "SELECT id, status FROM course_enrollments
+            "SELECT id, status, scope FROM course_enrollments
              WHERE user_id = ? AND course_id = ? LIMIT 1",
             [$uid, (int)$course->id]
         );
-        if ($existing && (string)$existing->status === 'active') {
+        if ($existing
+            && (string)$existing->status === 'active'
+            && (string)$existing->scope !== 'preview') {
             Response::error('Du hast diesen Kurs bereits.', 409);
             return;
         }
@@ -156,19 +166,19 @@ class MemberCourseEnrollController
         );
         $gam->updateLevel($wid, $uid);
 
-        // Enrollment aktivieren (dauerhaft, source='points')
+        // Enrollment aktivieren (dauerhaft, source='points', scope='full')
         if ($existing) {
             $this->db->execute(
                 "UPDATE course_enrollments
-                 SET status = 'active', source = 'points', enrolled_at = NOW()
+                 SET status = 'active', source = 'points', scope = 'full', enrolled_at = NOW()
                  WHERE id = ?",
                 [(int)$existing->id]
             );
         } else {
             $this->db->execute(
                 "INSERT INTO course_enrollments
-                    (user_id, course_id, webapp_id, source, status, enrolled_at, created_at)
-                 VALUES (?, ?, ?, 'points', 'active', NOW(), NOW())",
+                    (user_id, course_id, webapp_id, source, scope, status, enrolled_at, created_at)
+                 VALUES (?, ?, ?, 'points', 'full', 'active', NOW(), NOW())",
                 [$uid, (int)$course->id, $wid]
             );
         }
@@ -184,12 +194,8 @@ class MemberCourseEnrollController
 
     /**
      * v1.4: webapp_id fuer einen Kurs-Slug aufloesen — identische Logik wie
-     * MemberCourseController::resolveCourseWid (v2.0), damit Anzeige und Enroll
-     * IMMER denselben Kurs treffen.
-     *   1. Aktive Webapp (wid()).
-     *   2. Sonst: andere eigene Communities des Users (membership-gated),
-     *      neueste Membership zuerst. Admin/Superadmin: jede published Webapp.
-     * Fail-safe -> aktive Webapp.
+     * MemberCourseController::resolveCourseWid, damit Anzeige und Enroll
+     * IMMER denselben Kurs treffen. Fail-safe -> aktive Webapp.
      */
     private function resolveCourseWid(string $slug, int $uid): int
     {
