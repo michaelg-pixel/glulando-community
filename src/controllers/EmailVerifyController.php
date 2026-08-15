@@ -1,6 +1,14 @@
 <?php
 /**
- * glulando.de — Email Verify Controller v1.9
+ * glulando.de — Email Verify Controller v2.0
+ * v2.0 15.08.2026: + Willkommensgeschenk. Direkt NACH trackReferral() (dort
+ *        wird referred_by_affiliate_id gesetzt) vergibt
+ *        ReferralGiftGrantService::grantOnVerify() das vom Admin freigegebene
+ *        Geschenk an den Geworbenen — Kurs-Enrollment + In-App-Benachrichtigung.
+ *        Bewusst hier und nicht bei der Registrierung: ein Kurs-Zugang hat
+ *        echten Wert, vor bestaetigter E-Mail waere das ein Wegwerf-Account-
+ *        Vektor. Idempotent (users.welcome_gift_granted_at) und fail-silent —
+ *        der Login darf nie scheitern, weil das Geschenk hakt.
  * v1.9 08.08.2026: SUPERADMIN-REDIRECT (analog MagicLinkController v1.3).
  *        v1.8 schickte admin UND superadmin pauschal nach /admin/home. Der
  *        Superadmin gehoert aber auf die Plattform-Ebene (/superadmin), nicht
@@ -68,6 +76,7 @@ use Glulando\Core\Response;
 use Glulando\Services\DoubleOptinService;
 use Glulando\Services\MailjetContactService;
 use Glulando\Services\ReferralFraudService;
+use Glulando\Services\ReferralGiftGrantService;
 use Glulando\Services\WpPluginLicenseService;
 use Glulando\Helpers\AuthCookieHelper;
 
@@ -104,6 +113,15 @@ class EmailVerifyController
 
         // Referral-Tracking nachholen (erst nach Verifikation, damit kein Fraud)
         $this->trackReferral((int)$user->id, (int)($user->signup_webapp_id ?? 0));
+
+        // v2.0: Willkommensgeschenk des Werbers einloesen. MUSS nach
+        // trackReferral() laufen — dort wird referred_by_affiliate_id gesetzt.
+        // Idempotent + fail-silent.
+        try {
+            ReferralGiftGrantService::grantOnVerify((int)$user->id);
+        } catch (\Throwable $e) {
+            error_log('[EmailVerify] welcome gift failed u#' . (int)$user->id . ': ' . $e->getMessage());
+        }
 
         // Auto-Login: Access + Refresh Token
         $fullUser = $this->auth->getUserById((int)$user->id);
