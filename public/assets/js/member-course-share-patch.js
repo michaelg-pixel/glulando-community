@@ -1,12 +1,17 @@
 /**
- * member-course-share-patch.js v1.0  (15.08.2026)
+ * member-course-share-patch.js v1.1  (15.08.2026)
  *
- * Auf der Kurs-Uebersicht (/courses/{slug}) haengt unten eine Karte
- * "Kurs weiterempfehlen". Wer gerade lernt, ist im Moment hoechster
- * Ueberzeugung — dort wirkt eine Empfehlung staerker als im Dashboard.
+ * v1.1 BUGFIX: v1.0 nutzte einen MutationObserver mit subtree auf dem
+ *      Eltern-Element von #page-content (faktisch document.body). Das ist
+ *      projektweit verboten (CPU-Freeze, siehe
+ *      member-course-preview-lessons-patch.js v2.1). Ersetzt durch
+ *      popstate + Link-Klick-Delegation + begrenzte Timeouts und ein
+ *      schlankes Interval, das nur auf /courses/{slug} etwas tut.
+ * v1.0: Karte "Kurs weiterempfehlen" auf der Kurs-Uebersicht.
  *
- * BEWUSST NICHT im Player (/courses/{slug}/learn): waehrend des Lernens
- * soll nichts ablenken.
+ * Wer gerade lernt, ist im Moment hoechster Ueberzeugung — dort wirkt eine
+ * Empfehlung staerker als im Dashboard. BEWUSST NICHT im Player
+ * (/courses/{slug}/learn): waehrend des Lernens soll nichts ablenken.
  *
  * ZWEI VARIANTEN, vom Backend entschieden:
  *  - Kurs steht im Geschenk-Pool  -> "Diesen Kurs verschenken"
@@ -74,18 +79,16 @@
             'style="flex:1;min-width:0;padding:10px 12px;border:1px solid var(--border,#e2e8f0);border-radius:10px;font-size:13px">' +
             '<button class="btn btn-primary" id="glshare-copy" style="white-space:nowrap">Kopieren</button>' +
             '</div>' +
-            '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
+            '<div style="display:flex;gap:8px;flex-wrap:wrap" id="glshare-actions">' +
             '<a class="btn btn-sm" id="glshare-wa" target="_blank" rel="noopener" ' +
             'style="background:#25D366;color:#fff;border:none;text-decoration:none">&#x1F4F1; WhatsApp</a>' +
             '<button class="btn btn-sm btn-outline" id="glshare-texts">&#x270D;&#xFE0F; Fertige Texte</button>' +
-            (d.in_pool ? '' : '') +
             '</div>' +
             '<div id="glshare-textbox" style="display:none;margin-top:12px"></div>' +
             '</div>';
 
         var waText = (d.texts && d.texts[0]) ? d.texts[0].text : d.link;
-        var wa = card.querySelector('#glshare-wa');
-        wa.href = 'https://wa.me/?text=' + encodeURIComponent(waText);
+        card.querySelector('#glshare-wa').href = 'https://wa.me/?text=' + encodeURIComponent(waText);
 
         card.querySelector('#glshare-copy').addEventListener('click', function () {
             var v = card.querySelector('#glshare-link').value;
@@ -130,7 +133,7 @@
             set.className = 'btn btn-sm btn-outline';
             set.id = 'glshare-setgift';
             set.innerHTML = '&#x2B50; Als mein Geschenk setzen';
-            card.querySelector('#glshare-texts').parentNode.appendChild(set);
+            card.querySelector('#glshare-actions').appendChild(set);
             set.addEventListener('click', function () {
                 if (busy) return;
                 busy = true;
@@ -150,12 +153,21 @@
         }
     }
 
-    var obs = new MutationObserver(function () { inject(); });
-    function start() {
-        var root = document.getElementById('page-content') || document.body;
-        obs.observe(root.parentNode || document.body, { childList: true, subtree: true });
+    /* v1.1: Kein Observer auf document.body. */
+    function boot() {
         inject();
+        [400, 900, 1800, 2800].forEach(function (ms) { setTimeout(inject, ms); });
+        window.addEventListener('popstate', function () { setTimeout(inject, 250); });
+        document.addEventListener('click', function (e) {
+            if (e.target && e.target.closest && e.target.closest('a[data-link]')) {
+                setTimeout(inject, 300);
+            }
+        }, true);
+        setInterval(function () {
+            if (slug() && !document.getElementById('glshare-card')) inject();
+        }, 1500);
     }
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
-    else start();
+
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+    else boot();
 })();
