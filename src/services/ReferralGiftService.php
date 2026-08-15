@@ -1,16 +1,15 @@
 <?php
 /**
- * glulando — ReferralGiftService v1.1
+ * glulando — ReferralGiftService v1.2
  *
- * v1.1 15.08.2026: + Geschenk-Typ "preview" (Anfuettern). Statt eines ganzen
- *      Kurses wird nur der Vorschau-Teil verschenkt: der Geworbene bekommt
- *      Zugang zum Kurs-Player, sieht das komplette Curriculum, kann aber nur
- *      die als "Kostenlose Vorschau" markierten Lektionen abspielen. Der Rest
- *      bleibt sichtbar gesperrt — genau das erzeugt den Kaufimpuls.
- *      Quelle der Freigabe ist das bestehende Haekchen course_videos.
- *      is_free_preview im Kurs-Editor — kein neues Feld, keine Editor-Aenderung.
- *      Ref-Format: preview_{courseId}. Nur waehlbar, wenn der Kurs mindestens
- *      eine Vorschau-Lektion MIT Video hat, sonst waere das Geschenk leer.
+ * v1.2 15.08.2026: Die Anzahl der Gratis-Lektionen steht nicht mehr im
+ *      Member-Text. "Einblick in den Kurs X (1 Gratis-Lektion)" macht das
+ *      Geschenk kleiner als es wirkt — und die genaue Zahl interessiert den
+ *      Eingeladenen an dieser Stelle nicht. Ohne Zahl bleibt die Aussage
+ *      trotzdem ehrlich: es ist ausdruecklich ein "Einblick", kein Kurs.
+ *      preview_count bleibt im Rueckgabewert erhalten — das ADMIN-UI zeigt
+ *      die Zahl weiterhin an, dort ist sie wichtig.
+ * v1.1 15.08.2026: + Geschenk-Typ "preview" (Anfuettern).
  * v1.0: Admin-Pool (Kurse / PDF-Resources), Whitelist + Resolver.
  *
  * Zweiseitige Belohnung (Double-Sided Incentive), Baustein 1:
@@ -241,8 +240,12 @@ class ReferralGiftService
      * Ein-Satz-Bezeichnung fuer Banner, Share-Texte und Werber-Dashboard.
      * Bewusst EINE Quelle, damit ueberall exakt derselbe Wortlaut steht.
      *
-     * Beim Typ "preview" wird KEIN Kurswert genannt — der Geworbene bekommt
-     * nicht den Kurs, sondern einen Einblick. Alles andere waere irrefuehrend.
+     * Beim Typ "preview" wird KEIN Kurswert und KEINE Lektionszahl genannt:
+     * - kein Wert, weil der Geworbene nicht den Kurs bekommt, sondern einen
+     *   Einblick — alles andere waere irrefuehrend
+     * - keine Zahl (v1.2), weil sie das Geschenk kleiner wirken laesst als
+     *   es ist und den Eingeladenen an dieser Stelle nicht interessiert.
+     *   Das Wort "Einblick" haelt die Aussage trotzdem ehrlich.
      */
     public static function label(?array $gift): ?string
     {
@@ -251,9 +254,7 @@ class ReferralGiftService
         $type  = $gift['type'] ?? '';
 
         if ($type === 'preview') {
-            $n = (int) ($gift['preview_count'] ?? 0);
-            $lek = $n === 1 ? '1 Gratis-Lektion' : $n . ' Gratis-Lektionen';
-            return 'Einblick in den Kurs "' . $title . '" (' . $lek . ')';
+            return 'Einblick in den Kurs "' . $title . '"';
         }
 
         if ($type === 'course') {
