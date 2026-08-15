@@ -1,10 +1,14 @@
 /**
- * register-invite-landing.js v1.0  (15.08.2026)
+ * register-invite-landing.js v1.0.1  (15.08.2026)
+ *
+ * v1.0.1 FIX: In der H1-Zeile stand "line-height:1.２" — ein Vollbreiten-
+ *        Zeichen statt der Ziffer 2. Die CSS-Deklaration war damit ungueltig
+ *        und die Ueberschrift fiel auf line-height:normal zurueck.
  *
  * Einladungs-Landeseite auf /register?ref={code}.
- * Ersetzt register-invite-hero.js v1.1 (kleiner Banner) durch eine
- * vollwertige Conversion-Seite: Headline, Subheadline, Produktbox mit
- * Cover + Wert, Bulletpoints, grosser CTA.
+ * Ersetzt register-invite-hero.js (kleiner Banner) durch eine vollwertige
+ * Conversion-Seite: Headline, Subheadline, Produktbox mit Cover + Wert,
+ * Bulletpoints, grosser CTA.
  *
  * WARUM OVERLAY UND KEIN ECHTES MODAL UM DAS FORMULAR:
  * Das Anmeldeformular ist Magic-Link + Cloudflare Turnstile. Wuerde man den
@@ -57,7 +61,7 @@
     function money(v) {
         var n = parseFloat(v);
         if (!isFinite(n) || n <= 0) return null;
-        return n.toFixed(2).replace('.', ',') + ' €';
+        return n.toFixed(2).replace('.', ',') + ' \u20AC';
     }
 
     // ── Inhalte ────────────────────────────────────────────────────────
@@ -70,12 +74,12 @@
             return {
                 badge: who ? (who + ' hat dich eingeladen') : 'Du wurdest eingeladen',
                 h1: 'Schau kostenlos rein',
-                sub: 'Du bekommst einen echten Einblick in den Kurs — ohne Kosten, ohne Abo.',
+                sub: 'Du bekommst einen echten Einblick in den Kurs \u2014 ohne Kosten, ohne Abo.',
                 bullets: [
                     'Sofortiger Zugang zu den Gratis-Lektionen',
-                    'Kompletter Kursaufbau sichtbar — du weisst, was dich erwartet',
+                    'Kompletter Kursaufbau sichtbar \u2014 du weisst, was dich erwartet',
                     'Zugang zur Community ' + com,
-                    'Kein Passwort noetig — Anmeldung per Link'
+                    'Kein Passwort n\u00f6tig \u2014 Anmeldung per Link'
                 ]
             };
         }
@@ -85,22 +89,22 @@
                 h1: 'Dein Geschenk wartet',
                 sub: 'Trag deine E-Mail ein und schalte es sofort frei.',
                 bullets: [
-                    'Geschenk direkt nach der Bestaetigung freigeschaltet',
+                    'Geschenk direkt nach der Best\u00e4tigung freigeschaltet',
                     'Voller Zugang zur Community ' + com,
                     'Kein Abo, keine versteckten Kosten',
-                    'Kein Passwort noetig — Anmeldung per Link'
+                    'Kein Passwort n\u00f6tig \u2014 Anmeldung per Link'
                 ]
             };
         }
         return {
             badge: who ? (who + ' hat dich eingeladen') : 'Du wurdest eingeladen',
             h1: 'Willkommen bei ' + com,
-            sub: 'Trag deine E-Mail ein — mehr brauchst du nicht.',
+            sub: 'Trag deine E-Mail ein \u2014 mehr brauchst du nicht.',
             bullets: [
                 'Austausch mit anderen Mitgliedern',
                 'Inhalte und Kurse im Mitgliederbereich',
                 'Kein Abo, keine versteckten Kosten',
-                'Kein Passwort noetig — Anmeldung per Link'
+                'Kein Passwort n\u00f6tig \u2014 Anmeldung per Link'
             ]
         };
     }
@@ -111,13 +115,13 @@
         var cover = g.image
             ? '<img src="' + esc(g.image) + '" alt="" style="width:100%;aspect-ratio:16/9;object-fit:cover;display:block">'
             : '<div style="width:100%;aspect-ratio:16/9;display:flex;align-items:center;justify-content:center;' +
-              'background:linear-gradient(135deg,#1e293b,#334155);font-size:46px">' + esc(g.icon || '🎁') + '</div>';
+              'background:linear-gradient(135deg,#1e293b,#334155);font-size:46px">' + esc(g.icon || '\uD83C\uDF81') + '</div>';
 
         var priceRow = val
             ? '<div style="display:flex;align-items:baseline;gap:8px;margin-top:6px">' +
               '<span style="font-size:13px;color:#94a3b8;text-decoration:line-through">' + esc(val) + '</span>' +
-              '<span style="font-size:15px;font-weight:800;color:#10b981">für dich 0 €</span></div>'
-            : '<div style="margin-top:6px;font-size:14px;font-weight:700;color:#10b981">Für dich kostenlos</div>';
+              '<span style="font-size:15px;font-weight:800;color:#10b981">f\u00fcr dich 0 \u20AC</span></div>'
+            : '<div style="margin-top:6px;font-size:14px;font-weight:700;color:#10b981">F\u00fcr dich kostenlos</div>';
 
         return '<div style="border:1px solid #e2e8f0;border-radius:16px;overflow:hidden;background:#fff;' +
             'box-shadow:0 6px 20px rgba(15,23,42,.07);margin:18px 0">' +
@@ -141,7 +145,7 @@
                 'font-size:14px;line-height:1.45;color:#334155">' +
                 '<span style="flex-shrink:0;width:20px;height:20px;border-radius:50%;background:#dcfce7;' +
                 'color:#16a34a;display:flex;align-items:center;justify-content:center;font-size:12px;' +
-                'font-weight:800;margin-top:1px">✓</span><span>' + esc(b) + '</span></li>';
+                'font-weight:800;margin-top:1px">\u2713</span><span>' + esc(b) + '</span></li>';
         }).join('');
 
         var ov = document.createElement('div');
@@ -159,8 +163,8 @@
             '<div style="display:inline-flex;align-items:center;gap:7px;background:rgba(255,255,255,.13);' +
             'border:1px solid rgba(255,255,255,.22);border-radius:999px;padding:6px 12px;font-size:12px;' +
             'font-weight:600;margin-bottom:14px">' +
-            '<span>🎉</span><span>' + esc(c.badge) + '</span></div>' +
-            '<h1 style="margin:0 0 8px;font-size:26px;line-height:1.２;font-weight:800;letter-spacing:-.4px">' +
+            '<span>\uD83C\uDF89</span><span>' + esc(c.badge) + '</span></div>' +
+            '<h1 style="margin:0 0 8px;font-size:26px;line-height:1.2;font-weight:800;letter-spacing:-.4px">' +
             esc(c.h1) + '</h1>' +
             '<p style="margin:0;font-size:14.5px;line-height:1.5;color:#cbd5e1">' + esc(c.sub) + '</p>' +
             '</div>' +
@@ -172,7 +176,8 @@
 
             '<div style="margin-top:18px;padding:12px 14px;background:#fff;border:1px solid #e2e8f0;' +
             'border-radius:12px;font-size:12.5px;color:#64748b;line-height:1.5">' +
-            '🔒 Anmeldung per E-Mail-Link. Kein Passwort, kein Abo. Du kannst dich jederzeit wieder abmelden.' +
+            '\uD83D\uDD12 Anmeldung per E-Mail-Link. Kein Passwort, kein Abo. ' +
+            'Du kannst dich jederzeit wieder abmelden.' +
             '</div>' +
 
             '<button id="gl-inv-alt" style="display:block;width:100%;margin:16px 0 0;background:transparent;' +
