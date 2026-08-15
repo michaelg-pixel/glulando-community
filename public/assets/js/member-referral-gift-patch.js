@@ -1,24 +1,33 @@
 /**
- * member-referral-gift-patch.js v1.0  (15.08.2026)
+ * member-referral-gift-patch.js v1.1  (15.08.2026)
  *
- * Auf /referral: Karte "Dein Geschenk fuer neue Mitglieder".
+ * v1.1: + WIDGET-VARIANTE. v1.0 haengte ausschliesslich am Link-Block der
+ *       Seite /referral (#ref-link). Auf Mobile arbeitet der Member aber fast
+ *       ausschliesslich mit dem Widget "Mein Werbelink" (.cw-card, my_referral)
+ *       — dort war vom Geschenk nichts zu sehen. Jetzt bekommt die Widget-Karte
+ *       eine kompakte Zeile "Geschenk: … · Aendern". Die vollstaendige Auswahl
+ *       bleibt auf /referral, weil im Widget kein Platz fuer eine Radio-Liste
+ *       ist. Erkennung wie in community-widget-referral-lock-patch.js ueber
+ *       .cw-card in cw-wrap / cw-dash-col / cw-drawer, per Interval statt
+ *       Observer (gleiches Muster wie der Lock-Patch).
+ * v1.0: Karte "Dein Geschenk fuer neue Mitglieder" auf /referral.
+ *
  * Der Werber waehlt EINES der vom Admin freigegebenen Geschenke. Die Wahl
  * landet in affiliates.welcome_gift_ref und haengt zusaetzlich als ?g= am
- * Einladungslink, damit die Registrierungsseite es anzeigen kann.
+ * Einladungslink.
  *
- * Rein additiv: greift NICHT in die Closure von member-referral.js ein,
- * sondern haengt sich per Observer an die gerenderte Seite (#ref-link).
- * Aktualisiert dabei auch den angezeigten Link, den Kopieren-Button und
- * den WhatsApp-Link, damit ueberall dieselbe URL steht.
+ * Rein additiv: greift NICHT in die Closure von member-referral.js oder
+ * community-widgets-sidebar.js ein.
  *
  * Backend: GET/POST /api/v1/referral/gift-choice (ReferralGiftController)
- *
- * Mobil: Karten-Liste mit 56px Tap-Targets, Auswahl per Radio.
  */
 (function () {
     'use strict';
 
     var FLAG = 'data-glgiftpick';
+    var WFLAG = 'data-glgiftwidget';
+    var cache = null;      // gemeinsame Daten fuer Seite + Widget
+    var loading = false;
 
     function esc(s) {
         return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -26,7 +35,18 @@
         });
     }
 
-    // Link ueberall synchron halten (Input, WhatsApp, Copy-Button, QR).
+    function load() {
+        if (cache) return Promise.resolve(cache);
+        if (loading) return Promise.resolve(null);
+        loading = true;
+        return API.get('/referral/gift-choice').then(function (r) {
+            loading = false;
+            cache = r || { enabled: false };
+            return cache;
+        }).catch(function () { loading = false; return null; });
+    }
+
+    // ── Link ueberall synchron halten (nur auf /referral) ───────────────
     function syncLink(url) {
         if (!url) return;
         var inp = document.getElementById('ref-link');
@@ -41,7 +61,7 @@
             copy.addEventListener('click', function () {
                 var v = document.getElementById('ref-link');
                 if (v && v.value) navigator.clipboard.writeText(v.value).catch(function () {});
-            }, true); // capture: laeuft vor dem Original-Handler
+            }, true);
         }
 
         var qr = document.querySelector('#ref-qr-panel img');
@@ -53,7 +73,8 @@
         }
     }
 
-    function inject() {
+    // ── A) Vollstaendige Auswahl auf /referral ──────────────────────────
+    function injectPage() {
         var linkInput = document.getElementById('ref-link');
         if (!linkInput) return;
         var host = linkInput.closest('.card');
@@ -66,15 +87,15 @@
         card.style.display = 'none';
         host.parentNode.insertBefore(card, host.nextSibling);
 
-        API.get('/referral/gift-choice').then(function (res) {
+        load().then(function (res) {
             if (!res || !res.enabled || !res.items || !res.items.length) return;
-            render(card, res);
+            renderPage(card, res);
             card.style.display = '';
             syncLink(res.link);
-        }).catch(function () { /* still: Feature einfach nicht anzeigen */ });
+        });
     }
 
-    function render(card, data) {
+    function renderPage(card, data) {
         var rows = data.items.map(function (i) {
             var checked = (i.ref === data.current) ? ' checked' : '';
             return '<label class="glgift-row" style="display:flex;align-items:center;gap:12px;padding:12px;border:1px solid var(--border,#e2e8f0);border-radius:12px;margin-bottom:8px;cursor:pointer;min-height:56px">' +
@@ -104,7 +125,14 @@
             API.post('/referral/gift-choice', { ref: sel.value }).then(function (r) {
                 if (r) {
                     Toast.success('Geschenk gespeichert!');
+                    if (cache) { cache.current = r.current; cache.link = r.link; }
                     syncLink(r.link);
+                    // Widget-Zeile beim naechsten Tick neu zeichnen
+                    document.querySelectorAll('[' + WFLAG + ']').forEach(function (el) {
+                        el.removeAttribute(WFLAG);
+                        var line = el.querySelector('.glgift-wline');
+                        if (line) line.remove();
+                    });
                 }
                 btn.disabled = false; btn.innerHTML = old;
             }).catch(function (e) {
@@ -114,12 +142,71 @@
         });
     }
 
-    var obs = new MutationObserver(function () { inject(); });
-    function start() {
-        var root = document.getElementById('page-content') || document.body;
-        obs.observe(root, { childList: true, subtree: true });
-        inject();
+    // ── B) Kompakte Zeile im Widget "Mein Werbelink" ────────────────────
+    function referralCards() {
+        var out = [];
+        ['cw-wrap', 'cw-dash-col', 'cw-drawer'].forEach(function (id) {
+            var root = document.getElementById(id);
+            if (!root) return;
+            root.querySelectorAll('.cw-card').forEach(function (c) {
+                if (c.hasAttribute(WFLAG)) return;
+                // Erkennung ueber den Link-Text — unabhaengig von Klassennamen.
+                if ((c.textContent || '').indexOf('/ref/') === -1) return;
+                out.push(c);
+            });
+        });
+        return out;
     }
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
-    else start();
+
+    function injectWidget() {
+        var cards = referralCards();
+        if (!cards.length) return;
+
+        load().then(function (res) {
+            if (!res || !res.enabled) return;
+            var label = null;
+            (res.items || []).forEach(function (i) {
+                if (i.ref === res.current) label = i.label || i.title;
+            });
+            if (!label) return;
+
+            cards.forEach(function (c) {
+                if (c.hasAttribute(WFLAG)) return;
+                c.setAttribute(WFLAG, '1');
+
+                var line = document.createElement('div');
+                line.className = 'glgift-wline';
+                line.style.cssText = 'display:flex;align-items:flex-start;gap:7px;margin-top:10px;' +
+                    'padding:9px 10px;border-radius:9px;background:rgba(16,185,129,.10);' +
+                    'border:1px solid rgba(16,185,129,.25);font-size:12px;line-height:1.45';
+                line.innerHTML =
+                    '<span style="flex-shrink:0">&#x1F381;</span>' +
+                    '<span style="flex:1;min-width:0">' +
+                    '<span style="display:block;opacity:.75">Dein Gast bekommt</span>' +
+                    '<strong style="display:block">' + esc(label) + '</strong>' +
+                    '</span>' +
+                    '<button class="glgift-wedit" style="flex-shrink:0;background:transparent;border:0;' +
+                    'color:inherit;opacity:.7;font-size:12px;text-decoration:underline;cursor:pointer;' +
+                    'padding:2px 4px;min-height:32px;font-family:inherit">&Auml;ndern</button>';
+
+                c.appendChild(line);
+                line.querySelector('.glgift-wedit').addEventListener('click', function (e) {
+                    e.preventDefault(); e.stopPropagation();
+                    if (typeof Router !== 'undefined' && Router.navigate) Router.navigate('/referral');
+                    else location.href = '/referral';
+                });
+            });
+        });
+    }
+
+    function tick() {
+        injectPage();
+        injectWidget();
+    }
+
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', tick);
+    else tick();
+    // Gleiches Muster wie community-widget-referral-lock-patch.js:
+    // schlankes Interval statt Observer auf document.body.
+    setInterval(tick, 1200);
 })();
