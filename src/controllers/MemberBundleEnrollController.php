@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Member Bundle Enroll Controller v1.2
+ * glulando.de — Member Bundle Enroll Controller v1.3
  *
  * Bundle mit Gamification-Punkten freischalten. Ein Punkte-Abzug schaltet
  * ALLE im Bundle enthaltenen Kurse frei (course_enrollments, source='points').
@@ -11,11 +11,19 @@
  *   GET  /api/v1/admin/bundle-points/{id}       (Admin: aktuelle Kosten lesen)
  *   POST /api/v1/admin/bundle-points/{id}       (Admin: Kosten setzen)
  *
+ * v1.3 15.08.2026 FIX: PREVIEW-SCOPE (Anfuettern). ownedCount() zaehlte JEDES
+ *      aktive Enrollment — also auch eines mit scope='preview', das nur die
+ *      Vorschau-Lektionen freigibt (Willkommensgeschenk "Einblick"). Folgen:
+ *        - has_all/can_redeem meldeten faelschlich Vollbesitz
+ *        - redeemPoints() brach mit 409 ab: der Geworbene konnte das Bundle
+ *          nicht mit Punkten vervollstaendigen
+ *      Jetzt zaehlt ownedCount() nur scope='full'. Zusaetzlich setzt der
+ *      Enrollment-Upsert scope='full' — sonst bliebe ein preview-Eintrag
+ *      trotz Punkte-Zahlung gesperrt. Fuer bisherige Enrollments aendert sich
+ *      nichts (DB-Default ist 'full').
  * v1.2: + adminGetPoints (Vorbelegung des Feldes im Bundle-Modal).
- * v1.1: Umlaute direkt als UTF-8 (in Single-Quote-Strings wird \u{} NICHT
- *       aufgeloest und waere als Text sichtbar).
- * v1.0: Analog zu MemberCourseEnrollController v1.4 (gleiche Punkte-Logik,
- *       gleiche webapp-Aufloesung). Additiv, kein Eingriff in bestehende Dateien.
+ * v1.1: Umlaute direkt als UTF-8.
+ * v1.0: Analog zu MemberCourseEnrollController (gleiche Punkte-Logik).
  */
 
 namespace Glulando\Controllers;
@@ -81,6 +89,7 @@ class MemberBundleEnrollController
         $courseIds = $this->courseIds($bundle);
         if (!$courseIds) { Response::error('Bundle enthält keine Kurse.', 422); return; }
 
+        // v1.3: zaehlt nur Vollzugaenge — ein reiner Einblick blockiert nicht.
         if ($this->ownedCount($uid, $wid, $courseIds) >= count($courseIds)) {
             Response::error('Du hast bereits alle Kurse dieses Bundles.', 409);
             return;
@@ -107,16 +116,18 @@ class MemberBundleEnrollController
         );
         $gam->updateLevel($wid, $uid);
 
-        // Alle enthaltenen Kurse freischalten
+        // Alle enthaltenen Kurse freischalten.
+        // v1.3: scope='full' — ein vorhandenes preview-Enrollment MUSS durch
+        // die Punkte-Zahlung zum Vollzugang werden.
         $enrolled = 0;
         foreach ($courseIds as $cid) {
             try {
                 $this->db->execute(
                     "INSERT INTO course_enrollments
-                        (user_id, course_id, webapp_id, source, status, enrolled_at, created_at)
-                     VALUES (?, ?, ?, 'points', 'active', NOW(), NOW())
+                        (user_id, course_id, webapp_id, source, scope, status, enrolled_at, created_at)
+                     VALUES (?, ?, ?, 'points', 'full', 'active', NOW(), NOW())
                      ON DUPLICATE KEY UPDATE
-                        status = 'active', source = 'points', enrolled_at = NOW()",
+                        status = 'active', source = 'points', scope = 'full', enrolled_at = NOW()",
                     [$uid, (int)$cid, $wid]
                 );
                 $enrolled++;
@@ -207,6 +218,11 @@ class MemberBundleEnrollController
         return array_values(array_unique($ids));
     }
 
+    /**
+     * v1.3: Nur VOLLZUGAENGE zaehlen. Ein Enrollment mit scope='preview' ist
+     * ein Einblick (Willkommensgeschenk), kein Besitz — sonst gilt das Bundle
+     * faelschlich als komplett und die Einloesung wird blockiert.
+     */
     private function ownedCount(int $uid, int $wid, array $courseIds): int
     {
         if (!$courseIds) return 0;
@@ -215,6 +231,7 @@ class MemberBundleEnrollController
             $row = $this->db->queryOne(
                 "SELECT COUNT(*) AS n FROM course_enrollments
                   WHERE user_id = ? AND webapp_id = ? AND status = 'active'
+                    AND scope = 'full'
                     AND course_id IN ({$in})",
                 [$uid, $wid]
             );
@@ -237,8 +254,7 @@ class MemberBundleEnrollController
     }
 
     /**
-     * webapp_id fuer einen Bundle-Slug aufloesen — analog
-     * MemberCourseEnrollController::resolveCourseWid. Aktive Webapp zuerst,
+     * webapp_id fuer einen Bundle-Slug aufloesen. Aktive Webapp zuerst,
      * sonst andere eigene Communities (membership-gated). Fail-safe.
      */
     private function resolveBundleWid(string $slug, int $uid): int
