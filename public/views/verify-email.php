@@ -1,58 +1,35 @@
 <?php
 /**
- * glulando — Standalone Zugangs-Seite v2.4
+ * glulando — Standalone Zugangs-Seite v2.5
  * Keine SPA, kein 500-Script-Overhead. Laedt in Millisekunden.
+ *
+ * v2.5 15.08.2026: EINLADUNGS-LANDESEITE. Kommt der Besucher ueber den
+ *   Empfehlungslink eines Mitglieds, sah er bisher nur ein nacktes E-Mail-Feld
+ *   mit einem Hinweiszettel — vom versprochenen Willkommensgeschenk stand
+ *   nichts. Jetzt wird zuerst eine Verkaufsansicht gezeigt: Badge mit dem
+ *   Vornamen des Werbers, Headline, Produktbox mit Kurs-Cover und
+ *   durchgestrichenem Wert, Bulletpoints, grosser CTA. Erst der Klick auf den
+ *   CTA blendet das Formular ein (showRequestForm) — dort mountet dann auch
+ *   Turnstile, wie bisher.
+ *   WICHTIG: Diese Seite ist KEINE SPA-Route und laedt scripts.json nicht.
+ *   Ein JS-Patch aus dem Manifest kann hier nichts ausrichten — deshalb steht
+ *   die Landeseite direkt in dieser Datei.
+ *   Datenquelle serverseitig: affiliates.promo_code (aus ?ref_code=/?ref=
+ *   oder dem Cookie gl_ref) + ReferralGiftService::sanitizeChoice(), also
+ *   dieselbe Whitelist-Pruefung wie bei der spaeteren Einloesung. Faellt
+ *   irgendetwas davon aus, wird einfach das bisherige Formular gezeigt.
  *
  * v2.4 08.08.2026: + Rechts-Footer (Impressum / Datenschutz / AGB /
  *   Widerruf) ueber LegalLinksHelper. Diese Seite ist die Login-Seite
  *   JEDER Community — Diensteanbieter ist also der jeweilige Admin, nicht
- *   die Plattform (§ 5 DDG). Die Links zeigen auf die relativen /legal/…-
- *   Routen, die LegalPageController nach $GLOBALS['webapp_id'] aufloest;
- *   verlinkt wird nur, was der Betreiber tatsaechlich veroeffentlicht hat.
- *   Der Consent-Satz ueber dem Button verlinkte bisher hart /legal/agb —
- *   auf einer Community ohne eigene AGB lief das in einen 404. Jetzt wird
- *   dort nur noch Text ohne Link ausgegeben.
- *   Kein Cookie-Banner noetig: hier laufen ausschliesslich technisch
- *   notwendige Cookies (Cloudflare Bot-Schutz, Session), die nach
- *   § 25 Abs. 2 TDDDG einwilligungsfrei sind.
+ *   die Plattform (§ 5 DDG).
  *
  * v2.3 07.08.2026: + Link "Mit Passwort anmelden" (-> /login?pw=1).
- *   Seit auth-magic-link-patch.js v1.1 leitet /login auf diese Seite um,
- *   damit der Abmelden-Button nicht wieder im Passwort-Formular landet.
- *   Ohne diesen Link kaeme niemand mehr an den klassischen Login — weder
- *   Admins noch Member, die sich ein Passwort gesetzt haben.
- *
- * v2.2 07.08.2026: FIX "Sicherheitspruefung fehlgeschlagen". TURNSTILE_SECRET_KEY
- *   ist in der .env gesetzt, also verlangt MagicLinkController einen gueltigen
- *   Turnstile-Token — diese Seite hat aber nie ein Widget gerendert, es kam
- *   folglich NIE ein Token an -> jeder Absendeversuch endete in 403.
- *   Jetzt wird das Widget explizit gerendert (render=explicit + onload), der
- *   Token beim Absenden mitgeschickt und nach jedem Fehlversuch zurueckgesetzt
- *   (Turnstile-Tokens sind einmalig). Ohne konfigurierten Site-Key bleibt die
- *   Seite unveraendert — dann prueft auch das Backend nicht.
- *
- * v2.1 07.08.2026: + Einladungs-Hinweis. Kommt der Besucher ueber den
- *   Empfehlungslink eines Mitglieds (?ref_code=…), steht das jetzt sichtbar
- *   ueber dem Feld. Ohne diesen Anker wirkt ein nacktes E-Mail-Feld nach dem
- *   Klick auf eine persoenliche Empfehlung wie ein Abbruch der Reise.
- *
- * v2.0 07.08.2026: MAGIC LINK. Die Seite kann jetzt drei Dinge:
- *   1. ?token=…  -> Token einloesen (Erstbestaetigung ODER passwortloser
- *      Login). Beides ueber /api/v1/auth/magic/verify — der Endpoint
- *      erkennt selbst, ob ein magic_links- oder ein Double-Opt-in-Token
- *      vorliegt, und delegiert im zweiten Fall an den bisherigen Pfad.
- *      Die alten Bestaetigungslinks funktionieren damit unveraendert.
- *   2. ohne Token -> ein Feld (E-Mail), Button "Zugang schicken". Keine
- *      Checkboxen: AGB/Datenschutz + KI-Hinweis stehen als Inline-Satz
- *      ueber dem Button, der Nachweis wird serverseitig protokolliert.
- *   3. Code-Eingabe (6 Stellen) als Alternative zum Klick — noetig, weil
- *      Gmail/Instagram Links im eigenen Webview oeffnen und die Session
- *      dort statt im Standardbrowser landet.
- *   Ausserdem: "10 Willkommens-Credits" entfernt (Credits sind retired,
- *   der Text war schlicht falsch).
- *
+ * v2.2 07.08.2026: FIX "Sicherheitspruefung fehlgeschlagen" (Turnstile
+ *   explizit rendern + Token mitschicken + nach Fehlversuch zuruecksetzen).
+ * v2.1 07.08.2026: + Einladungs-Hinweis (?ref_code=…).
+ * v2.0 07.08.2026: MAGIC LINK (Token einloesen / Zugang anfordern / Code).
  * v1.1 12.06.2026: + redirect_to-Auswertung (Plugin-Kurs -> Player).
- *       Nur In-App-Pfade (mit "/" Prefix, ohne "//") -> kein Open-Redirect.
  * v1.0: Initial.
  */
 
@@ -83,14 +60,61 @@ try {
     $urlDs     = \Glulando\Helpers\LegalLinksHelper::url($wid, 'datenschutz');
 } catch (\Throwable $e) {}
 
-// v2.2: Turnstile nur einbinden, wenn wirklich konfiguriert. isEnabled()
-// haengt am SECRET (Backend prueft dann), siteKey() am oeffentlichen Key.
+// v2.2: Turnstile nur einbinden, wenn wirklich konfiguriert.
 $turnstileKey = '';
 try {
     if (\Glulando\Services\TurnstileVerifier::isEnabled()) {
         $turnstileKey = \Glulando\Services\TurnstileVerifier::siteKey();
     }
 } catch (\Throwable $e) {}
+
+/**
+ * v2.5: Einladung + Willkommensgeschenk serverseitig aufloesen.
+ * Reihenfolge der Quellen: ?ref_code= (nach der Magic-Link-Umleitung),
+ * ?ref= (Direktaufruf), Cookie gl_ref (vom /ref/{code}-Klick gesetzt).
+ * Datensparsam: nur Vorname des Werbers + Geschenk-Anzeige, sonst nichts.
+ * Fail-safe: bei jedem Problem bleibt $invite null -> bisheriges Verhalten.
+ */
+$invite = null;
+try {
+    $rawCode = $_GET['ref_code'] ?? $_GET['ref'] ?? ($_COOKIE['gl_ref'] ?? '');
+    $rawCode = is_string($rawCode) ? trim($rawCode) : '';
+    if ($rawCode !== '' && preg_match('/^[a-zA-Z0-9_\-]{3,100}$/', $rawCode)) {
+        $db = \Glulando\Core\Database::getInstance();
+        $row = $db->queryOne(
+            "SELECT a.webapp_id, a.welcome_gift_ref, u.first_name, u.name
+               FROM affiliates a
+               JOIN users u ON u.id = a.user_id
+              WHERE a.promo_code = ? AND a.status = 'active'
+              LIMIT 1",
+            [$rawCode]
+        );
+        if ($row) {
+            $first = trim((string)($row->first_name ?? ''));
+            if ($first === '') $first = trim(explode(' ', (string)($row->name ?? ''))[0]);
+
+            $giftWid = (int)($row->webapp_id ?: $wid);
+            $gift = \Glulando\Services\ReferralGiftService::sanitizeChoice(
+                $giftWid,
+                is_string($row->welcome_gift_ref ?? null) ? $row->welcome_gift_ref : null
+            );
+
+            $invite = [
+                'name' => $first !== '' ? $first : null,
+                'gift' => $gift ? [
+                    'type'  => $gift['type'],
+                    'title' => $gift['title'],
+                    'label' => \Glulando\Services\ReferralGiftService::label($gift),
+                    'image' => $gift['image'] ?: null,
+                    'icon'  => $gift['icon'],
+                    'value' => $gift['value_eur'] ?? null,
+                ] : null,
+            ];
+        }
+    }
+} catch (\Throwable $e) {
+    $invite = null;
+}
 
 header('Content-Type: text/html; charset=UTF-8');
 header('Cache-Control: no-store, no-cache, must-revalidate');
@@ -104,9 +128,7 @@ header('Cache-Control: no-store, no-cache, must-revalidate');
 <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
 <?php if ($turnstileKey): ?>
 <script>
-/* Stub MUSS vor dem async geladenen Cloudflare-Script stehen: sonst kann der
-   onload-Callback feuern, bevor das Hauptscript im Body glTsInit definiert
-   hat — das Widget wuerde dann nie gerendert. */
+/* Stub MUSS vor dem async geladenen Cloudflare-Script stehen. */
 window.glTsInit = function(){ window.__glTsReady = 1; if (window.__glTsMount) window.__glTsMount(); };
 </script>
 <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&amp;onload=glTsInit" async defer></script>
@@ -120,6 +142,8 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 .hdr-logo{width:56px;height:56px;border-radius:14px;object-fit:cover;margin:0 auto 12px;display:block;border:2px solid rgba(255,255,255,.3)}
 .hdr-ico{font-size:44px;margin-bottom:10px;line-height:1}
 .hdr h1{font-size:21px;font-weight:700;margin:0}
+.hdr .hdr-sub{font-size:13.5px;opacity:.9;margin-top:6px;line-height:1.45}
+.hdr .hdr-badge{display:inline-flex;align-items:center;gap:6px;background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.28);border-radius:999px;padding:5px 11px;font-size:12px;font-weight:600;margin-bottom:12px}
 .body{padding:28px 24px;text-align:center}
 .spinner{width:42px;height:42px;border:3px solid #e2e8f0;border-top-color:<?= $brandColor ?>;border-radius:50%;animation:spin .8s linear infinite;margin:0 auto 16px}
 @keyframes spin{to{transform:rotate(360deg)}}
@@ -137,6 +161,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 .btn{display:block;width:100%;background:<?= $brandColor ?>;color:#fff;border:none;border-radius:12px;padding:15px 24px;font-size:16px;font-weight:600;cursor:pointer;margin-top:14px;text-decoration:none;transition:transform .15s,opacity .15s}
 .btn:active{transform:scale(.98)}
 .btn:disabled{opacity:.55;cursor:not-allowed}
+.btn-cta{background:linear-gradient(135deg,#10b981,#059669);font-weight:800;padding:17px 24px;box-shadow:0 6px 18px rgba(16,185,129,.30)}
 .link{display:inline-block;margin-top:16px;color:<?= $brandColor ?>;font-size:13px;text-decoration:none;cursor:pointer;background:none;border:none;font-family:inherit}
 .ftr{text-align:center;padding:16px 24px 18px;font-size:12px;color:#94a3b8;border-top:1px solid #f1f5f9;line-height:1.5}
 .ftr-legal{display:block;margin-top:8px}
@@ -144,6 +169,20 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 .ftr-legal a:hover{color:#64748b;text-decoration:underline}
 .ts{margin-top:14px;display:flex;justify-content:center;min-height:0}
 .hp{position:absolute;left:-9999px;width:1px;height:1px;opacity:0}
+/* v2.5 Landeseite */
+.pbox{border:1.5px solid #e2e8f0;border-radius:14px;overflow:hidden;text-align:left;margin:0 0 16px;background:#fff}
+.pbox-media{position:relative;width:100%;aspect-ratio:16/9;background:linear-gradient(135deg,#1e293b,#334155);display:flex;align-items:center;justify-content:center;font-size:44px}
+.pbox-media img{width:100%;height:100%;object-fit:cover;display:block}
+.pbox-tag{position:absolute;top:9px;left:9px;background:#10b981;color:#fff;font-size:9.5px;font-weight:800;letter-spacing:.5px;text-transform:uppercase;padding:5px 9px;border-radius:6px}
+.pbox-in{padding:13px 14px}
+.pbox-t{font-weight:700;font-size:15px;line-height:1.35;color:#0f172a}
+.pbox-s{font-size:12.5px;color:#64748b;margin-top:3px;line-height:1.4}
+.pbox-p{margin-top:7px;font-size:14px;font-weight:800;color:#10b981}
+.pbox-p s{color:#94a3b8;font-weight:400;font-size:12.5px;margin-right:7px}
+.blist{list-style:none;text-align:left;margin:0;padding:0}
+.blist li{display:flex;align-items:flex-start;gap:10px;margin-bottom:10px;font-size:13.5px;line-height:1.45;color:#334155}
+.blist .chk{flex-shrink:0;width:19px;height:19px;border-radius:50%;background:#dcfce7;color:#16a34a;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;margin-top:1px}
+.trust{margin-top:14px;padding:11px 12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;font-size:12px;color:#64748b;line-height:1.5;text-align:left}
 </style>
 </head>
 <body>
@@ -172,6 +211,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
   var TS_KEY = <?= json_encode($turnstileKey) ?>;
   var L_AGB = <?= json_encode($urlAgb) ?>;
   var L_DS = <?= json_encode($urlDs) ?>;
+  var INVITE = <?= json_encode($invite, JSON_UNESCAPED_UNICODE) ?>;
   var tsToken = '';
   var tsWidget = null;
   var p = new URLSearchParams(location.search);
@@ -182,20 +222,13 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 
   function esc(s){ var d=document.createElement('div'); d.textContent = s||''; return d.innerHTML; }
 
-  // Backend liefert Umlaute als HTML-Entities (&#xFC;). Sauber dekodieren
-  // statt strippen — sonst wird aus "ungueltig" ein "ungltig".
-  // textarea.innerHTML fuehrt nichts aus; Ausgabe geht danach durch esc().
   function dec(s){ var d=document.createElement('textarea'); d.innerHTML = s||''; return d.value; }
 
-  // Nur verlinken, wenn der Betreiber das Dokument veroeffentlicht hat —
-  // sonst liefe der Klick in einen 404 (LegalPageController).
   function legalRef(url, label){
     return url ? '<a href="' + esc(url) + '" target="_blank" rel="noopener">' + label + '</a>' : label;
   }
 
   // ─── Turnstile (nur wenn konfiguriert) ───
-  // Explizites Rendern, weil das Formular per JS nachgebaut wird und das
-  // Auto-Rendering von Cloudflare dann nichts mehr findet.
   function mountTurnstile(){
     if (!TS_KEY) return;
     var el = document.getElementById('ts');
@@ -218,9 +251,6 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
     }
   }
 
-  // Der Stub im <head> hat glTsInit bereits definiert. Hier nur die
-  // Mount-Funktion nachreichen — und sofort mounten, falls Cloudflare
-  // schon fertig geladen war.
   window.__glTsMount = mountTurnstile;
   if (window.__glTsReady) mountTurnstile();
 
@@ -228,7 +258,6 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
     hdr.innerHTML = '<div class="hdr-ico">'+icon+'</div><h1>'+esc(title)+'</h1>';
   }
 
-  // Nur sichere In-App-Pfade erlauben (kein Open-Redirect).
   function safeTarget(t){
     if (!t || typeof t !== 'string') return '/dashboard';
     if (t.charAt(0) !== '/' || t.charAt(1) === '/') return '/dashboard';
@@ -259,8 +288,9 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
     return;
   }
 
-  // ─── 2. Kein Token -> Zugang anfordern ───
-  showRequestForm();
+  // ─── 2. Einladung mit Geschenk -> zuerst die Landeseite ───
+  if (INVITE) { showInvite(); }
+  else { showRequestForm(); }
 
   function redeem(payload){
     post('/api/v1/auth/magic/verify', payload)
@@ -291,14 +321,96 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
     .catch(function(){ showRequestForm('Netzwerkfehler. Bitte versuche es erneut.'); });
   }
 
+  /* v2.5: Verkaufsansicht vor dem Formular.
+     Der CTA ruft showRequestForm() — dort mountet Turnstile wie gehabt. */
+  function showInvite(){
+    var g = INVITE.gift;
+    var who = INVITE.name;
+
+    var h1, sub, bullets;
+    if (g && g.type === 'preview') {
+      h1 = 'Schau kostenlos rein';
+      sub = 'Ein echter Einblick in den Kurs \u2014 ohne Kosten, ohne Abo.';
+      bullets = [
+        'Sofortiger Zugang zu den Gratis-Lektionen',
+        'Kompletter Kursaufbau sichtbar',
+        'Zugang zu ' + BRAND,
+        'Kein Passwort n\u00F6tig \u2014 Anmeldung per Link'
+      ];
+    } else if (g) {
+      h1 = 'Dein Geschenk wartet';
+      sub = 'Trag deine E-Mail ein und schalte es sofort frei.';
+      bullets = [
+        'Geschenk direkt nach der Best\u00E4tigung freigeschaltet',
+        'Voller Zugang zu ' + BRAND,
+        'Kein Abo, keine versteckten Kosten',
+        'Kein Passwort n\u00F6tig \u2014 Anmeldung per Link'
+      ];
+    } else {
+      h1 = 'Du bist eingeladen';
+      sub = 'Trag deine E-Mail ein \u2014 mehr brauchst du nicht.';
+      bullets = [
+        'Austausch mit anderen Mitgliedern',
+        'Inhalte und Kurse im Mitgliederbereich',
+        'Kein Abo, keine versteckten Kosten',
+        'Kein Passwort n\u00F6tig \u2014 Anmeldung per Link'
+      ];
+    }
+
+    var badge = who ? (esc(who) + ' hat dich eingeladen') : 'Du wurdest eingeladen';
+    hdr.innerHTML =
+      '<div class="hdr-badge"><span>&#127881;</span><span>' + badge + '</span></div>' +
+      '<h1>' + esc(h1) + '</h1>' +
+      '<div class="hdr-sub">' + esc(sub) + '</div>';
+
+    var pbox = '';
+    if (g) {
+      var media = g.image
+        ? '<img src="' + esc(g.image) + '" alt="">'
+        : esc(g.icon || '\uD83C\uDF81');
+      var val = (g.value !== null && g.value !== undefined && parseFloat(g.value) > 0)
+        ? '<s>' + parseFloat(g.value).toFixed(2).replace('.', ',') + ' \u20AC</s>f\u00FCr dich 0 \u20AC'
+        : 'F\u00FCr dich kostenlos';
+      pbox =
+        '<div class="pbox">' +
+          '<div class="pbox-media">' + media +
+            '<span class="pbox-tag">Dein Geschenk</span>' +
+          '</div>' +
+          '<div class="pbox-in">' +
+            '<div class="pbox-t">' + esc(g.title) + '</div>' +
+            (g.label ? '<div class="pbox-s">' + esc(g.label) + '</div>' : '') +
+            '<div class="pbox-p">' + val + '</div>' +
+          '</div>' +
+        '</div>';
+    }
+
+    var lis = bullets.map(function(b){
+      return '<li><span class="chk">\u2713</span><span>' + esc(b) + '</span></li>';
+    }).join('');
+
+    body.innerHTML =
+      pbox +
+      '<ul class="blist">' + lis + '</ul>' +
+      '<div class="trust">&#128274; Anmeldung per E-Mail-Link. Kein Passwort, kein Abo. ' +
+      'Du kannst dich jederzeit wieder abmelden.</div>' +
+      '<button class="btn btn-cta" id="inv-go">Jetzt kostenlos sichern</button>' +
+      '<p class="hint" style="margin-top:9px">Dauert unter einer Minute</p>' +
+      '<button class="link" id="inv-skip" style="font-size:12px;opacity:.75">Ich habe schon ein Konto</button>';
+
+    document.getElementById('inv-go').addEventListener('click', function(){ showRequestForm(); });
+    document.getElementById('inv-skip').addEventListener('click', function(){ showRequestForm(); });
+  }
+
   function showRequestForm(errMsg){
-    var invited = !!(p.get('ref_code') || p.get('ref'));
-    setHdr(invited ? '&#127881;' : '&#128273;', invited ? 'Du bist eingeladen' : 'Dein Zugang');
+    var invited = !!(p.get('ref_code') || p.get('ref') || INVITE);
+    setHdr(invited ? '&#127881;' : '&#128273;', invited ? 'Fast geschafft' : 'Dein Zugang');
     var html = '';
     if (errMsg) html += '<div class="err">' + esc(errMsg) + '</div>';
     if (invited && !errMsg) {
-      html += '<div class="invite">&#128231; <strong>Ein Mitglied hat dich eingeladen.</strong><br>' +
-              'Trag nur deine E-Mail ein &mdash; mehr brauchst du nicht.</div>';
+      var giftLine = (INVITE && INVITE.gift)
+        ? 'Danach ist <strong>' + esc(INVITE.gift.label || INVITE.gift.title) + '</strong> f\u00FCr dich freigeschaltet.'
+        : 'Trag nur deine E-Mail ein &mdash; mehr brauchst du nicht.';
+      html += '<div class="invite">&#128231; ' + giftLine + '</div>';
     }
     html +=
       '<p>Gib deine E-Mail-Adresse ein &mdash; wir schicken dir einen Link. Kein Passwort n&ouml;tig.</p>' +
@@ -330,8 +442,6 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
         inp.focus();
         return;
       }
-      // Turnstile laeuft noch (Managed Mode braucht meist unter 1 Sekunde).
-      // Ohne Token wuerde das Backend mit 403 antworten.
       if (TS_KEY && !tsToken) {
         btn.disabled = true;
         btn.textContent = 'Sicherheitspr\u00FCfung l\u00E4uft\u2026';
