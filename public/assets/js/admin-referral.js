@@ -1,5 +1,17 @@
 /**
- * glulando SPA — Admin Referral v2.1
+ * glulando SPA — Admin Referral v2.2
+ * v2.2 15.08.2026: CREDITS ENTFERNT. Die KPI-Karte "Credit-Pool" und das
+ *      Eingabefeld "Bonus-Credits pro Einladung" stammten aus dem alten
+ *      Credit-Modell, das es nicht mehr gibt. Beide waren irrefuehrend:
+ *      reward_credits steht bei allen Communities laengst auf 0, es wurde
+ *      also ohnehin nichts vergeben — die Oberflaeche suggerierte aber eine
+ *      aktive Funktion und einen Pool, aus dem etwas abflisst.
+ *      Beim Speichern wird reward_credits jetzt fest mit 0 uebergeben, damit
+ *      der Standardwert des Controllers (10) nicht versehentlich greift und
+ *      Credit-Vergaben reaktiviert.
+ *      Die KPI "Punkte vergeben" bleibt: dort zaehlt affiliate_rewards
+ *      .credits_granted heute die tatsaechlich gutgeschriebenen PUNKTE
+ *      (siehe ReferralFraudService::grantReward).
  * v2.1: Cross-Link zu Rewards-Shop, KPI "Eingelöste Rewards", Wording "XP" -> "Punkte"
  * v2.0: + Leaderboard Tab mit KI-Tipp
  */
@@ -10,7 +22,7 @@ async function PageAdminReferral(_, el) {
     <div class="flex justify-between items-center mb-4">
         <h1 class="page-title" style="margin:0">&#x1F517; Referral-Programm</h1>
     </div>
-    <div id="ref-stats" class="kpi-grid mb-4">${'<div class="card kpi-card skeleton" style="height:80px"></div>'.repeat(5)}</div>
+    <div id="ref-stats" class="kpi-grid mb-4">${'<div class="card kpi-card skeleton" style="height:80px"></div>'.repeat(4)}</div>
     <div class="tabs mb-4" id="ref-tabs">
         <button class="tab active" data-tab="settings">&#x2699;&#xFE0F; Einstellungen</button>
         <button class="tab" data-tab="members">&#x1F465; Werber</button>
@@ -29,12 +41,12 @@ async function PageAdminReferral(_, el) {
     const rs = data.reward_stats || {};
     const redemptions = gamiStats?.total_redemptions ?? 0;
 
+    // v2.2: Credit-Pool-Karte entfernt (Funktion existiert nicht mehr).
     document.getElementById('ref-stats').innerHTML = `
         <div class="card kpi-card"><div class="kpi-label">Aktive Werber</div><div class="kpi-value">${st.active ?? 0}</div></div>
         <div class="card kpi-card"><div class="kpi-label">Gesamt-Klicks</div><div class="kpi-value">${st.total_clicks ?? 0}</div></div>
         <div class="card kpi-card"><div class="kpi-label">Punkte vergeben</div><div class="kpi-value">&#x2B50; ${rs.credits_granted ?? 0}</div></div>
-        <div class="card kpi-card"><div class="kpi-label">Eingel&ouml;ste Rewards</div><div class="kpi-value">&#x1F381; ${redemptions}</div></div>
-        <div class="card kpi-card"><div class="kpi-label">Credit-Pool</div><div class="kpi-value">&#x1F48E; ${data.admin_credit_pool}</div></div>`;
+        <div class="card kpi-card"><div class="kpi-label">Eingel&ouml;ste Rewards</div><div class="kpi-value">&#x1F381; ${redemptions}</div></div>`;
 
     async function renderTab(tab) {
         document.querySelectorAll('#ref-tabs .tab').forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
@@ -52,14 +64,9 @@ async function PageAdminReferral(_, el) {
                 <span class="font-semibold">Referral-Programm aktivieren</span>
             </div>
             <p class="text-sm text-muted mb-4">Wenn aktiv, k&ouml;nnen deine Mitglieder einen pers&ouml;nlichen Einladungslink teilen. Sobald ein geworbener User der Community beitritt, erh&auml;lt der Werber Punkte &mdash; einl&ouml;sbar im Rewards-Shop.</p>
-            <div class="form-row">
-                <div class="form-group"><label class="form-label">Bonus-Credits pro Einladung</label>
-                    <input class="form-input" id="ref-credits" type="number" min="0" max="1000" value="${s.reward_credits}">
-                    <span class="text-xs text-muted">Werden aus deinem Credit-Pool abgezogen</span></div>
-                <div class="form-group"><label class="form-label">Punkte pro Einladung</label>
-                    <input class="form-input" id="ref-xp" type="number" min="0" max="5000" value="${s.reward_xp}">
-                    <span class="text-xs text-muted">Einl&ouml;sbar im Rewards-Shop (Kurse u. a.)</span></div>
-            </div>
+            <div class="form-group"><label class="form-label">Punkte pro Einladung</label>
+                <input class="form-input" id="ref-xp" type="number" min="0" max="5000" value="${s.reward_xp}" style="max-width:160px;">
+                <span class="text-xs text-muted">Einl&ouml;sbar im Rewards-Shop (Kurse u. a.)</span></div>
             <div class="form-group"><label class="form-label">Max. Belohnungen pro Tag pro Werber</label>
                 <input class="form-input" id="ref-max" type="number" min="1" max="100" value="${s.max_rewards_per_day}" style="max-width:120px;"></div>
             <div class="form-group"><label class="form-label">Willkommenstext (auf der Einladungsseite)</label>
@@ -85,7 +92,9 @@ async function PageAdminReferral(_, el) {
             btn.disabled = true; btn.innerHTML = '<span class="spinner-sm"></span>';
             const res = await API.patch('/admin/referral/settings', {
                 enabled: document.getElementById('ref-enabled').checked,
-                reward_credits: parseInt(document.getElementById('ref-credits').value) || 10,
+                // v2.2: Credits gibt es nicht mehr. Fest 0 senden, sonst greift
+                // der Controller-Default (10) und reaktiviert die Vergabe.
+                reward_credits: 0,
                 reward_xp: parseInt(document.getElementById('ref-xp').value) || 50,
                 max_rewards_per_day: parseInt(document.getElementById('ref-max').value) || 5,
                 welcome_text: document.getElementById('ref-text').value.trim(),
