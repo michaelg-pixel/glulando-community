@@ -1,27 +1,25 @@
 <?php
 /**
- * glulando — ReferralDs24Controller v1.0 (15.08.2026)
+ * glulando — ReferralDs24Controller v1.1 (15.08.2026)
  *
- * DS24-Partnerprogramm je Community. Bis hierher galt: der Werber hinterlegt
- * seinen DS24-Namen, und Ds24VendorLinkTagger setzt ihn in Kauf-Links —
- * aber ausschliesslich bei PLATTFORM-Produkten (globale Liste). Ein
- * Community-Admin mit eigenen DS24-Produkten hatte davon nichts.
- *
- * Dieser Controller gibt dem Admin drei Angaben an die Hand:
- *   ds24_product_ids        Seine eigenen DS24-Produkt-IDs (kommagetrennt).
- *                           Nur bei diesen wird der Werber eingesetzt.
- *   ds24_commission_percent Anzeigewert (0-50). WICHTIG: rein informativ —
- *                           die tatsaechliche Provision stellt der Admin im
- *                           DS24-Produkt ein. Hier steht nur, was dem Member
- *                           angezeigt wird. Weichen die Werte ab, waere das
- *                           ein falsches Versprechen; darum warnt die UI.
- *   ds24_signup_url         Affiliate-Anmeldeseite des Admins bei DS24.
- *                           Wird dem Member als Button gezeigt.
+ * v1.1: + suggest() — sammelt alle DS24-Produkt-IDs, die in DIESER Community
+ *   tatsaechlich hinterlegt sind (Kurse, Bundles, Premium-Spaces, Tools,
+ *   Gruppen-Coachings, Terminprodukte, Community-Zugang). Grund: Die Liste
+ *   ds24_product_ids musste bisher von Hand gepflegt werden. Legt der Admin
+ *   ein neues Produkt an und vergisst den Eintrag, greift der
+ *   Ds24VendorLinkTagger dort nicht — der Werber bekommt stillschweigend
+ *   keine Provision, und niemand merkt es. Mit suggest() zeigt die UI die
+ *   fehlenden IDs an und uebernimmt sie per Klick.
+ *   WICHTIG: Das loest nur die Haelfte. Die Produkte muessen zusaetzlich bei
+ *   Digistore24 im Einladungslink des Vendors enthalten sein, sonst besteht
+ *   gar keine Partnerschaft. Darauf weist die UI hin.
+ * v1.0: Produkt-IDs, Provisionssatz (Anzeige), Affiliate-Anmeldelink.
  *
  * Endpunkte:
- *   GET   /api/v1/admin/referral/ds24   (Auth + Role admin)
+ *   GET   /api/v1/admin/referral/ds24          (Auth + Role admin)
+ *   GET   /api/v1/admin/referral/ds24-suggest
  *   PATCH /api/v1/admin/referral/ds24
- *   GET   /api/v1/referral/ds24-info    (Member: Prozentsatz + Anmeldelink)
+ *   GET   /api/v1/referral/ds24-info           (Member)
  */
 
 namespace Glulando\Controllers;
@@ -66,6 +64,86 @@ class ReferralDs24Controller
     }
 
     /**
+     * GET /api/v1/admin/referral/ds24-suggest
+     * Alle in dieser Community hinterlegten DS24-Produkte + Hinweis, welche
+     * davon noch nicht freigegeben sind.
+     */
+    public function suggest(array $params = []): void
+    {
+        $wid = (int) ($GLOBALS['webapp_id'] ?? 0);
+        if ($wid <= 0) { Response::error('WebApp-Kontext fehlt.', 400); return; }
+
+        $s = $this->db->queryOne(
+            "SELECT ds24_product_ids FROM referral_settings WHERE webapp_id = ?",
+            [$wid]
+        );
+        $current = [];
+        foreach (explode(',', (string) ($s->ds24_product_ids ?? '')) as $v) {
+            $v = trim($v);
+            if ($v !== '') $current[] = $v;
+        }
+
+        // Quelle => Beschriftung. Alle Tabellen sind webapp-gebunden.
+        $sources = [
+            ['sql' => "SELECT digistore_product_id AS pid, title AS label FROM courses
+                        WHERE webapp_id = ? AND digistore_product_id IS NOT NULL AND digistore_product_id <> ''",
+             'type' => 'Kurs'],
+            ['sql' => "SELECT digistore_product_id AS pid, name AS label FROM course_bundles
+                        WHERE webapp_id = ? AND digistore_product_id IS NOT NULL AND digistore_product_id <> ''",
+             'type' => 'Bundle'],
+            ['sql' => "SELECT digistore_product_id AS pid, name AS label FROM community_spaces
+                        WHERE webapp_id = ? AND digistore_product_id IS NOT NULL AND digistore_product_id <> ''",
+             'type' => 'Space'],
+            ['sql' => "SELECT digistore_product_id AS pid, title AS label FROM generated_tools
+                        WHERE webapp_id = ? AND digistore_product_id IS NOT NULL AND digistore_product_id <> ''",
+             'type' => 'Tool'],
+            ['sql' => "SELECT digistore_product_id AS pid, title AS label FROM group_coaching_rooms
+                        WHERE webapp_id = ? AND digistore_product_id IS NOT NULL AND digistore_product_id <> ''",
+             'type' => 'Gruppen-Coaching'],
+            ['sql' => "SELECT digistore_product_id AS pid, title AS label FROM booking_slots
+                        WHERE webapp_id = ? AND digistore_product_id IS NOT NULL AND digistore_product_id <> ''",
+             'type' => 'Termin'],
+            ['sql' => "SELECT member_digistore_product_id AS pid, 'Community-Zugang' AS label
+                         FROM webapp_access_settings
+                        WHERE webapp_id = ? AND member_digistore_product_id IS NOT NULL
+                          AND member_digistore_product_id <> ''",
+             'type' => 'Community'],
+        ];
+
+        $found = [];   // pid => ['id','label','type']
+        foreach ($sources as $src) {
+            try {
+                foreach ($this->db->query($src['sql'], [$wid]) as $r) {
+                    $pid = trim((string) $r->pid);
+                    if ($pid === '' || !preg_match('/^[0-9]{3,12}$/', $pid)) continue;
+                    if (isset($found[$pid])) continue;
+                    $found[$pid] = [
+                        'id'    => $pid,
+                        'label' => trim((string) ($r->label ?? '')) ?: 'Ohne Titel',
+                        'type'  => $src['type'],
+                    ];
+                }
+            } catch (\Throwable $e) {
+                // Eine fehlende/umbenannte Tabelle darf den Vorschlag nicht kippen.
+                error_log('[ReferralDs24] suggest ' . $src['type'] . ': ' . $e->getMessage());
+            }
+        }
+
+        $items   = array_values($found);
+        $missing = [];
+        foreach ($items as $i) {
+            if (!in_array($i['id'], $current, true)) $missing[] = $i['id'];
+        }
+
+        Response::success([
+            'items'       => $items,
+            'current'     => $current,
+            'missing'     => $missing,
+            'all_ids'     => implode(',', array_keys($found)),
+        ]);
+    }
+
+    /**
      * PATCH /api/v1/admin/referral/ds24
      * Body: { product_ids, commission_percent, signup_url }
      */
@@ -96,7 +174,7 @@ class ReferralDs24Controller
             return;
         }
 
-        // Anmeldelink: nur https, sonst leer. Kein http, kein javascript:.
+        // Anmeldelink: nur https, sonst leer.
         $url = trim((string) ($d['signup_url'] ?? ''));
         if ($url !== '') {
             if (!preg_match('#^https://#i', $url) || mb_strlen($url) > 500
@@ -139,8 +217,8 @@ class ReferralDs24Controller
 
     /**
      * GET /api/v1/referral/ds24-info
-     * Liefert Prozentsatz + Anmeldelink fuer das Member-Modal, damit dort
-     * nicht laenger eine fest verdrahtete 10 steht.
+     * Prozentsatz + Anmeldelink fuer das Member-Modal, damit dort nicht
+     * laenger eine fest verdrahtete 10 steht.
      */
     public function memberInfo(array $params = []): void
     {
@@ -162,7 +240,7 @@ class ReferralDs24Controller
             'commission_percent' => $pct,
             'signup_url'         => $url !== '' ? $url : null,
             // Ohne freigegebene Produkte greift der Tagger nicht — das Modal
-            // kann dann einen ehrlicheren Hinweis zeigen statt Provision zu
+            // zeigt dann einen ehrlicheren Hinweis statt Provision zu
             // versprechen, die nie ankommt.
             'active'             => trim((string) ($s->ds24_product_ids ?? '')) !== '',
         ]);
