@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando — Member Spaces Ext Routes v1.6
+ * glulando — Member Spaces Ext Routes v1.7
+ * v1.7 15.08.2026: + /referral/gift-choice (GET/POST, ReferralGiftController).
+ *   Der Werber waehlt daraus EIN vom Admin freigegebenes Willkommensgeschenk
+ *   fuer seine Eingeladenen. Bewusst hier statt in einer eigenen Datei, weil
+ *   dieser Loader bereits sicher in api.php eingebunden ist — api.php wird
+ *   dafuer nicht angefasst (gleiche Begruendung wie v1.2).
+ *   Kein Konflikt mit den /referral/*-Routen aus routes-member.php: alle
+ *   Segmente sind statisch, es gibt dort keine Wildcard /referral/{id}.
  * v1.6 27.07.2026: + /feed-unread, /feed-read, /feed-sorted (FeedReadsController).
  *   Bewusst eigene Top-Level-Pfade (kein /spaces/...), damit keine Kollision mit
  *   der Wildcard /spaces/{id} aus routes-member.php entstehen kann.
@@ -31,6 +38,7 @@ use Glulando\Controllers\SpaceCheckoutController;
 use Glulando\Controllers\MealPlanController;
 use Glulando\Controllers\RecipeExtraController;
 use Glulando\Controllers\FeedReadsController;
+use Glulando\Controllers\ReferralGiftController;
 use Glulando\Middleware\AuthMiddleware;
 
 return function ($router) {
@@ -61,5 +69,9 @@ return function ($router) {
         $r->get('/feed-unread', [FeedReadsController::class, 'unread']);
         $r->post('/feed-read', [FeedReadsController::class, 'markRead']);
         $r->get('/feed-sorted', [FeedReadsController::class, 'sorted']);
+
+        // v1.7: Willkommensgeschenk — Auswahl des Werbers
+        $r->get('/referral/gift-choice', [ReferralGiftController::class, 'memberGet']);
+        $r->post('/referral/gift-choice', [ReferralGiftController::class, 'memberSet']);
     }, [new AuthMiddleware()]);
 };
