@@ -1,22 +1,24 @@
 /**
- * admin-referral-gift-patch.js v1.0  (15.08.2026)
+ * admin-referral-gift-patch.js v1.1  (15.08.2026)
  *
- * Fuegt auf /admin/referral einen 4. Tab "🎁 Geschenk" hinzu.
- * Dort gibt der Admin frei, WELCHE Kurse/PDFs ein Werber als
- * Willkommensgeschenk fuer den Geworbenen verschenken darf (max. 5)
- * und welches davon Standard ist.
+ * v1.1: + Tab "💰 Provision". Das DS24-Partnerprogramm war bis dahin fest
+ *       verdrahtet: nur Plattform-Produkte, immer 10 %, generischer Signup-
+ *       Link. Ein Community-Admin mit eigenen DS24-Produkten konnte gar
+ *       nichts einstellen — der Werber-Tag griff bei seinen Produkten nie.
+ *       Jetzt drei Felder je Community: eigene Produkt-IDs, Provisionssatz
+ *       (0-50, reiner ANZEIGEWERT) und Affiliate-Anmeldelink.
+ * v1.0: Tab "🎁 Geschenk" (Willkommensgeschenk-Pool).
  *
  * Rein additiv: greift NICHT in die Closure von admin-referral.js ein.
- * Der bestehende Tab-Handler kennt 'gift' nicht und macht dafuer nichts —
- * das Rendering uebernimmt der Listener auf dem injizierten Button.
+ * Der bestehende Tab-Handler kennt 'gift'/'ds24' nicht und macht dafuer
+ * nichts — das Rendering uebernehmen die Listener auf den injizierten
+ * Buttons.
  *
- * Backend: ReferralGiftController
- *   GET   /admin/referral/gift-options
- *   GET   /admin/referral/gift-config
- *   PATCH /admin/referral/gift-config
+ * Backend: ReferralGiftController + ReferralDs24Controller
+ *   GET   /admin/referral/gift-options | gift-config | ds24
+ *   PATCH /admin/referral/gift-config  | ds24
  *
- * Mobil: Karten-Liste mit 56px Tap-Targets, Standard-Auswahl als Select
- * (kein verschachteltes Interaktiv-Element im Label).
+ * Mobil: Karten-Liste mit 56px Tap-Targets.
  */
 (function () {
     'use strict';
@@ -36,21 +38,30 @@
         return n.toFixed(2).replace('.', ',') + ' €';
     }
 
-    // ── Tab injizieren ─────────────────────────────────────────
-    function injectTab() {
+    // ── Tabs injizieren ────────────────────────────────────────
+    function injectTabs() {
         var tabs = document.getElementById('ref-tabs');
         if (!tabs || tabs.hasAttribute(FLAG)) return;
         tabs.setAttribute(FLAG, '1');
 
-        var b = document.createElement('button');
-        b.className = 'tab';
-        b.setAttribute('data-tab', 'gift');
-        b.innerHTML = '&#x1F381; Geschenk';
-        tabs.appendChild(b);
-        b.addEventListener('click', function () { renderGift(); });
+        var gift = document.createElement('button');
+        gift.className = 'tab';
+        gift.setAttribute('data-tab', 'gift');
+        gift.innerHTML = '&#x1F381; Geschenk';
+        tabs.appendChild(gift);
+        gift.addEventListener('click', function () { renderGift(); });
+
+        var ds24 = document.createElement('button');
+        ds24.className = 'tab';
+        ds24.setAttribute('data-tab', 'ds24');
+        ds24.innerHTML = '&#x1F4B0; Provision';
+        tabs.appendChild(ds24);
+        ds24.addEventListener('click', function () { renderDs24(); });
     }
 
-    // ── Daten laden ────────────────────────────────────────────
+    // ══════════════════════════════════════════════════════════
+    // TAB 1 — Willkommensgeschenk
+    // ══════════════════════════════════════════════════════════
     function renderGift() {
         var area = document.getElementById('ref-content');
         if (!area) return;
@@ -64,14 +75,13 @@
             var opt = r[1] || {};
             MAX = opt.max_pool || cfg.max_pool || 5;
             var selected = (cfg.pool || []).map(function (p) { return p.ref; });
-            draw(area, opt.options || [], selected, cfg.default || null, !!cfg.enabled);
+            drawGift(area, opt.options || [], selected, cfg.default || null, !!cfg.enabled);
         }).catch(function () {
             area.innerHTML = '<div class="empty-state"><div class="icon">&#x26A0;&#xFE0F;</div><h3>Konnte nicht geladen werden</h3></div>';
         });
     }
 
-    // ── Rendering ──────────────────────────────────────────────
-    function draw(area, options, selected, def, enabled) {
+    function drawGift(area, options, selected, def, enabled) {
         if (!options.length) {
             area.innerHTML =
                 '<div class="card"><div class="card-body" style="text-align:center;padding:32px 20px">' +
@@ -91,8 +101,12 @@
         var rows = options.map(function (o) {
             var isSel = selected.indexOf(o.ref) !== -1;
             var val = money(o.value_eur);
-            var kind = o.type === 'course' ? 'Kurs' : 'PDF';
-            var sub = val ? (kind + ' &middot; Wert ' + esc(val)) : kind;
+            var kind = o.type === 'course' ? 'Kurs'
+                     : (o.type === 'preview' ? 'Einblick' : 'PDF');
+            var sub = (o.type === 'course' && val) ? (kind + ' &middot; Wert ' + esc(val))
+                    : (o.type === 'preview'
+                        ? ('Einblick &middot; ' + (o.preview_count || 0) + ' Gratis-Lektionen')
+                        : kind);
             var warn = (o.type === 'course' && !val)
                 ? '<span style="display:block;font-size:11px;color:var(--warning,#d97706);margin-top:2px">Kein Preis hinterlegt &mdash; im Text erscheint kein Wert</span>'
                 : '';
@@ -183,12 +197,90 @@
         });
     }
 
-    // ── SPA: Seite wird neu gerendert -> Tab nachziehen ────────
-    var obs = new MutationObserver(function () { injectTab(); });
+    // ══════════════════════════════════════════════════════════
+    // TAB 2 — DS24-Provision
+    // ══════════════════════════════════════════════════════════
+    function renderDs24() {
+        var area = document.getElementById('ref-content');
+        if (!area) return;
+        area.innerHTML = '<div class="skeleton" style="height:240px"></div>';
+
+        API.get('/admin/referral/ds24').then(function (d) {
+            drawDs24(area, d || {});
+        }).catch(function () {
+            area.innerHTML = '<div class="empty-state"><div class="icon">&#x26A0;&#xFE0F;</div><h3>Konnte nicht geladen werden</h3></div>';
+        });
+    }
+
+    function drawDs24(area, d) {
+        var max = d.max_percent || 50;
+
+        area.innerHTML =
+            '<div class="card"><div class="card-body" style="max-width:680px">' +
+            '<h3 style="margin:0 0 6px">&#x1F4B0; Partnerprogramm f&uuml;r deine Mitglieder</h3>' +
+            '<p class="text-sm text-muted" style="margin:0 0 16px">Wer &uuml;ber den Empfehlungslink eines Mitglieds ' +
+            'beitritt und danach eines deiner Digistore24-Produkte kauft, bringt dem Werber Provision &mdash; ' +
+            'ausgezahlt direkt von Digistore24, nicht von dir.</p>' +
+
+            '<div class="form-group"><label class="form-label">Deine Digistore24-Produkt-IDs</label>' +
+            '<input class="form-input" id="gld-ids" type="text" inputmode="numeric" ' +
+            'placeholder="z.B. 685858, 690165" value="' + esc(d.product_ids || '') + '" style="width:100%">' +
+            '<span class="text-xs text-muted">Kommagetrennt. <strong>Nur bei diesen Produkten</strong> wird der Werber ' +
+            'als Partner eingesetzt. Ohne Eintrag passiert nichts.</span></div>' +
+
+            '<div class="form-group"><label class="form-label">Provision in % (Anzeige)</label>' +
+            '<input class="form-input" id="gld-pct" type="number" min="0" max="' + max + '" ' +
+            'value="' + (parseInt(d.commission_percent, 10) || 0) + '" style="max-width:140px"></div>' +
+
+            '<div style="display:flex;gap:9px;padding:11px 13px;border-radius:10px;margin:0 0 16px;' +
+            'background:rgba(217,119,6,.09);border:1px solid rgba(217,119,6,.28)">' +
+            '<span style="flex-shrink:0">&#x26A0;&#xFE0F;</span>' +
+            '<span style="font-size:12.5px;line-height:1.5">Dieser Wert wird deinen Mitgliedern nur <strong>angezeigt</strong>. ' +
+            'Die tats&auml;chliche Provision stellst du <strong>im Digistore24-Produkt</strong> ein. ' +
+            'Trag hier denselben Satz ein &mdash; sonst versprichst du etwas, das nicht ausgezahlt wird.</span></div>' +
+
+            '<div class="form-group"><label class="form-label">Affiliate-Anmeldelink (Digistore24)</label>' +
+            '<input class="form-input" id="gld-url" type="url" placeholder="https://www.digistore24.com/signup/..." ' +
+            'value="' + esc(d.signup_url || '') + '" style="width:100%">' +
+            '<span class="text-xs text-muted">Wird dem Mitglied als Button gezeigt. Nur https-Adressen.</span></div>' +
+
+            '<button class="btn btn-primary" id="gld-save">Speichern</button>' +
+            '</div></div>';
+
+        document.getElementById('gld-save').addEventListener('click', function () {
+            var btn = this, old = btn.innerHTML;
+            var pct = parseInt(document.getElementById('gld-pct').value, 10);
+            if (isNaN(pct) || pct < 0 || pct > max) {
+                Toast.error('Provision muss zwischen 0 und ' + max + ' % liegen');
+                return;
+            }
+            btn.disabled = true; btn.innerHTML = '<span class="spinner-sm"></span>';
+
+            API.patch('/admin/referral/ds24', {
+                product_ids: document.getElementById('gld-ids').value,
+                commission_percent: pct,
+                signup_url: document.getElementById('gld-url').value.trim()
+            }).then(function (r) {
+                if (r) {
+                    var sk = (r.skipped || []).length;
+                    if (sk) Toast.error(sk + ' Produkt-ID verworfen (nur Ziffern erlaubt)');
+                    else Toast.success('Partnerprogramm gespeichert!');
+                    if (r.product_ids !== undefined) document.getElementById('gld-ids').value = r.product_ids;
+                }
+                btn.disabled = false; btn.innerHTML = old;
+            }).catch(function (e) {
+                Toast.error((e && e.message) || 'Speichern fehlgeschlagen');
+                btn.disabled = false; btn.innerHTML = old;
+            });
+        });
+    }
+
+    // ── SPA: Seite wird neu gerendert -> Tabs nachziehen ────────
+    var obs = new MutationObserver(function () { injectTabs(); });
     function start() {
         var root = document.getElementById('page-content') || document.body;
         obs.observe(root, { childList: true, subtree: true });
-        injectTab();
+        injectTabs();
     }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
     else start();
