@@ -1,19 +1,28 @@
 <?php
 /**
- * glulando.de — Ds24VendorLinkTagger v1.0
+ * glulando.de — Ds24VendorLinkTagger v1.1
+ *
+ * v1.1 15.08.2026: MANDANTENFAEHIG. Bis v1.0 galt ausschliesslich die globale
+ *   Liste platform_settings.ds24_own_product_ids — also NUR die Produkte der
+ *   Plattform. Ein Community-Admin mit eigenen DS24-Produkten hatte davon
+ *   nichts: bei seinen Produkten wurde der Werber nie eingesetzt, seine
+ *   Mitglieder konnten also gar keine Provision verdienen.
+ *   Jetzt wird zuerst die TENANT-Liste geprueft
+ *   (referral_settings.ds24_product_ids der jeweiligen Webapp) und erst
+ *   danach die Plattform-Liste als Rueckfall. Beide Listen sind
+ *   kommagetrennt. Bestehendes Verhalten bleibt unveraendert, solange ein
+ *   Tenant nichts eingetragen hat.
  *
  * Zweck: Wenn ein eingeloggter Member einen Kauf-Link zu einem EIGENEN
- * DS24-Produkt (Vendor = wir) anklickt, wird die DS24-Affiliate-ID seines
- * WERBERS in den redir-Link gesetzt. So bekommt der Werber 10% Provision auf
- * Kaeufe der von ihm geworbenen Member — ausgezahlt von DS24, nicht von uns.
+ * DS24-Produkt anklickt, wird die DS24-Affiliate-ID seines WERBERS in den
+ * redir-Link gesetzt. Die Provision zahlt DS24 direkt an den Werber, nicht wir.
  *
  * Werber-Quelle: users.referred_by_affiliate_id -> affiliates.digistore_vendor_id
  * (interner /ref/-Empfehlungslink, "Member wirbt Member").
  *
- * Eigenes Produkt = die Produkt-ID im redir-Link steht in unserer Liste eigener
- * Produkt-IDs (platform_settings.ds24_own_product_ids, kommagetrennt).
- * WICHTIG: Erkennung NUR ueber Produkt-ID, NICHT ueber das Vendor-Kuerzel —
- * dasselbe Kuerzel (z.B. fmd2039) bewerben wir auch bei FREMDprodukten, bei
+ * "Eigenes Produkt" = die Produkt-ID im redir-Link steht in der Tenant- ODER
+ * der Plattform-Liste. Erkennung NUR ueber die Produkt-ID, NICHT ueber das
+ * Vendor-Kuerzel — dasselbe Kuerzel bewerben wir auch bei FREMDprodukten, bei
  * denen WIR der Affiliate sind. Dort darf NIE umgeschrieben werden, sonst
  * verschenken wir unsere eigene Provision.
  *
@@ -24,7 +33,7 @@
  *   1. clickerUserId > 0 und Werber vorhanden
  *   2. Werber hat eine nicht-leere, gueltige digistore_vendor_id
  *   3. Es ist ein digistore24.com/redir/-Link
- *   4. Die Produkt-ID steht in ds24_own_product_ids (= eigenes Produkt)
+ *   4. Die Produkt-ID steht in der Tenant- oder Plattform-Liste
  *   5. Werber-ID != Klicker (kein Selbst-Referral)
  *
  * Best-effort: keine Exception verlaesst tag(); im Zweifel Original-URL.
@@ -44,7 +53,7 @@ class Ds24VendorLinkTagger
      *
      * @param string   $promoUrl       Original affiliate_promo_url
      * @param int|null $clickerUserId  Eingeloggter Member (Klicker)
-     * @param int      $webappId       Webapp-Kontext (fuer Werber-Lookup)
+     * @param int      $webappId       Webapp-Kontext (Tenant-Liste + Werber-Lookup)
      * @return string                  Modifizierter oder unveraenderter Link
      */
     public static function tag(string $promoUrl, ?int $clickerUserId, int $webappId): string
@@ -69,8 +78,8 @@ class Ds24VendorLinkTagger
 
             $db = Database::getInstance();
 
-            // Regel 4: nur EIGENE Produkte — Produkt-ID muss in unserer Liste stehen.
-            if (!self::isOwnProduct($db, $productSeg)) {
+            // Regel 4: nur EIGENE Produkte — Tenant-Liste zuerst, dann Plattform.
+            if (!self::isOwnProduct($db, $productSeg, $webappId)) {
                 return $promoUrl;
             }
 
@@ -112,32 +121,53 @@ class Ds24VendorLinkTagger
     }
 
     /**
-     * Prueft ob die Produkt-ID zu unseren eigenen DS24-Produkten gehoert.
-     * Quelle: platform_settings.ds24_own_product_ids (kommagetrennt, z.B.
-     * "685858,690165,690166"). Leer/unkonfiguriert -> false (Tagger inaktiv).
+     * Gehoert die Produkt-ID zu den eigenen DS24-Produkten?
+     *
+     * v1.1: Zwei Quellen, in dieser Reihenfolge:
+     *   1. referral_settings.ds24_product_ids der Webapp (Produkte des Admins)
+     *   2. platform_settings.ds24_own_product_ids (Plattform-Produkte)
+     * Beide kommagetrennt. Beide leer -> false (Tagger inaktiv).
      */
-    private static function isOwnProduct(Database $db, string $productId): bool
+    private static function isOwnProduct(Database $db, string $productId, int $webappId): bool
     {
-        try {
-            $productId = trim($productId);
-            if ($productId === '') {
-                return false;
+        $productId = trim($productId);
+        if ($productId === '') return false;
+
+        // 1) Tenant-Liste
+        if ($webappId > 0) {
+            try {
+                $row = $db->queryOne(
+                    "SELECT ds24_product_ids FROM referral_settings WHERE webapp_id = ? LIMIT 1",
+                    [$webappId]
+                );
+                if ($row && self::listContains((string)($row->ds24_product_ids ?? ''), $productId)) {
+                    return true;
+                }
+            } catch (\Throwable $e) {
+                error_log('[Ds24VendorLinkTagger] Tenant-Liste: ' . $e->getMessage());
             }
+        }
+
+        // 2) Plattform-Liste (Rueckfall)
+        try {
             $row = $db->queryOne(
                 "SELECT `value` FROM platform_settings WHERE `key` = 'ds24_own_product_ids' LIMIT 1"
             );
-            $raw = $row ? trim((string)$row->value) : '';
-            if ($raw === '') {
-                return false;
-            }
-            foreach (explode(',', $raw) as $id) {
-                if (trim($id) !== '' && trim($id) === $productId) {
-                    return true;
-                }
-            }
-            return false;
+            return $row ? self::listContains((string)$row->value, $productId) : false;
         } catch (\Throwable $e) {
             return false;
         }
+    }
+
+    /** Kommagetrennte Liste auf exakten Treffer pruefen. */
+    private static function listContains(string $raw, string $productId): bool
+    {
+        $raw = trim($raw);
+        if ($raw === '') return false;
+        foreach (explode(',', $raw) as $id) {
+            $id = trim($id);
+            if ($id !== '' && $id === $productId) return true;
+        }
+        return false;
     }
 }
