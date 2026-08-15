@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Course Payment Service v1.7
+ * glulando.de — Course Payment Service v1.8
  *
  * Behandelt Digistore24-Kaeufe von Videokursen + Bundles:
  *  - Resolved Produkt-ID gegen courses.digistore_product_id und
@@ -10,52 +10,32 @@
  *  - Generiert Auto-Login-Token (course_access_tokens)
  *  - Versendet Welcome-Email via Mailjet mit Auto-Login-Link (Magic Link)
  *
+ * v1.8 15.08.2026 FIX: scope = 'full' beim Kauf explizit setzen.
+ *       Seit course_enrollments.scope existiert (Anfuettern, v2.9 Player)
+ *       kann ein Mitglied bereits ein Enrollment mit scope='preview' haben —
+ *       naemlich dann, wenn es den Kurs als Willkommensgeschenk vom Typ
+ *       "Einblick" bekommen hat. Der Kauf lief hier in den ON-DUPLICATE-
+ *       Zweig und setzte nur status/order_id/source. scope blieb auf
+ *       'preview' stehen: Der Kaeufer haette BEZAHLT und trotzdem weiterhin
+ *       nur die Gratis-Lektionen gesehen. Genau der Fall, auf den das
+ *       Anfuettern hinauslaeuft. Jetzt wird scope in INSERT und UPDATE
+ *       gesetzt. Fuer alle bisherigen Kaeufe aendert sich nichts
+ *       (DB-Default war schon 'full').
  * v1.7 10.08.2026: FIX Zielbereich haengt jetzt an courses.audience, nicht
  *       mehr allein an webapp_id. Webapp 1 IST die Community
  *       (community.glulando.de) und enthaelt BEIDE Kurs-Arten:
  *       audience='community' (Community-Kurse) und audience='mitglied'
- *       (tenant-loser /mitglied-Bereich). v1.4-v1.6 schickten pauschal ALLE
- *       Kaeufe auf webapp 1 nach /mitglied — ein Community-Kurs (z.B. "Optin
- *       Pilot", audience='community') landete damit in einem Bereich, dessen
- *       Kursliste ausschliesslich audience='mitglied' anzeigt: der Kaeufer sah
- *       eine LEERE Kursliste. Neu:
+ *       (tenant-loser /mitglied-Bereich).
  *         audience='mitglied' -> Magic Link /kurs/danke/zugang?token=...
- *                                (MemberMagicLoginController -> /mitglied)
  *         sonst               -> Community-Danke-Seite
  *                                {subdomain}/kurs/danke/{slug}?token=...
- *       Gleiche Weiche wie MemberDigistoreController v4.6.
- *       Ausserdem: Das temporaere Klartext-Passwort entfaellt in BEIDEN
- *       Zweigen — beide Links loggen ueber das course_access_token
- *       automatisch ein. Wer ein eigenes Passwort will, nutzt einmalig
- *       "Passwort vergessen" auf der jeweiligen Login-Seite.
- * v1.6.1 10.08.2026: FIX Magic-Link-URL. v1.6 verlinkte auf
- *       https://glulando.de/kurs/zugang?token=... — dieser Pfad steht NICHT
- *       in der Dispatch-Whitelist von public/index.php und fiel deshalb in
- *       den SPA-Fallback (app.php) -> der Kaeufer landete auf der Login-Seite.
- *       Neuer Pfad: /kurs/danke/zugang?token=... (index.php v3.21 dispatcht
- *       /kurs/danke/* bereits; die Route liegt in routes-magic-link.php und
- *       wird vor /kurs/danke/{slug} registriert -> greift zuerst).
- * v1.6 10.08.2026: MAGIC LINK statt temporaerem Passwort. Der Kauf erzeugt
- *       ohnehin ein course_access_token (7 Tage); im /mitglied-Zweig wurde es
- *       nur nie genutzt. MemberMagicLoginController loest es ein, setzt die
- *       gl_member-Cookies und leitet direkt in den Kurs.
- *       Zusaetzlich: Anrede-Bug behoben — bei fehlendem Namen stand in der
- *       Mail "Hallo Hallo,".
+ * v1.6.1 10.08.2026: FIX Magic-Link-URL (/kurs/danke/zugang statt /kurs/zugang).
+ * v1.6 10.08.2026: MAGIC LINK statt temporaerem Passwort.
  * v1.5 27.07.2026: + TransformationAccessService-Hook (3 Stellen, additiv).
- *       1) Nach den Enrollments werden Zugangsstufe + Laufzeit + VIP-Space
- *          aus digistore_product_mappings angewendet.
- *       2) Produkte MIT befristeter Laufzeit sind Community-Produkte
- *          (Space/Q&A/KI sind Teil des Angebots) -> die Welcome-Mail zeigt
- *          auf die Community-Subdomain statt auf glulando.de/mitglied.
- *          Produkte OHNE Laufzeit verhalten sich exakt wie bisher.
- *       3) Refund entzieht zusaetzlich Laufzeit + Space-Zugang.
- *       Ohne passenden Mapping-Eintrag aendert sich NICHTS am alten Verhalten.
  * v1.4 25.06.2026: Master-Webapp (webapp_id=1) -> Mitgliederbereich.
- *       (v1.7: durch die audience-Weiche ersetzt.)
  * v1.3 02.06.2026: FIX Kaeufer landeten auf /mitglied statt in der Community.
  * v1.2: Neu angelegte Kaeufer bekommen email_verified_at = NOW() +
- *       signup_source_type = 'digistore24'. Ein DS24-Kauf belegt eine
- *       echte E-Mail -> Verify ist redundant.
+ *       signup_source_type = 'digistore24'.
  * v1.1: (rueckgaengig in v1.3) Master-Webapp -> /mitglied.
  *
  * Refund: setzt enrollment.status = 'revoked' fuer betroffene Käufe.
@@ -98,14 +78,19 @@ class CoursePaymentService
         $orderId = (string)($data['order_id'] ?? '');
         $courseIds = $resolved['course_ids'];
 
-        // Enrollments anlegen
+        // Enrollments anlegen.
+        // v1.8: scope = 'full' explizit — ein evtl. vorhandenes
+        // preview-Enrollment (Willkommensgeschenk "Einblick") MUSS durch den
+        // Kauf zum Vollzugang werden. Ohne diese Zeile bliebe der Kaeufer
+        // trotz Zahlung auf den Gratis-Lektionen sitzen.
         foreach ($courseIds as $cid) {
             $this->db->execute(
                 "INSERT INTO course_enrollments
-                    (user_id, course_id, webapp_id, source, status, order_id, enrolled_at)
-                 VALUES (?, ?, ?, 'digistore24', 'active', ?, NOW())
+                    (user_id, course_id, webapp_id, source, scope, status, order_id, enrolled_at)
+                 VALUES (?, ?, ?, 'digistore24', 'full', 'active', ?, NOW())
                  ON DUPLICATE KEY UPDATE
                     status = 'active',
+                    scope = 'full',
                     order_id = VALUES(order_id),
                     source = 'digistore24'",
                 [$user->id, (int)$cid, $resolved['webapp_id'], $orderId]
@@ -113,7 +98,6 @@ class CoursePaymentService
         }
 
         // v1.5: Zugangsstufe + Laufzeit + VIP-Space (fail-silent).
-        // Ohne Mapping-Eintrag passiert hier nichts.
         $isCommunityProduct = false;
         try {
             TransformationAccessService::grant((int)$user->id, $productId, $orderId);
@@ -153,8 +137,6 @@ class CoursePaymentService
             [$orderId]
         );
 
-        // v1.5: Laufzeit + Space-Zugang ebenfalls entziehen (fail-silent).
-        // Laeuft auch dann, wenn es gar keine Enrollments gab.
         try {
             TransformationAccessService::revoke($orderId);
         } catch (\Throwable $e) {
@@ -229,26 +211,18 @@ class CoursePaymentService
     {
         $user = $this->db->queryOne("SELECT id, email, first_name, last_name FROM users WHERE email = ?", [$email]);
         if ($user) {
-            // Sicherstellen dass User Member dieser Community ist
             $this->ensureMembership((int)$user->id, $webappId);
             return $user;
         }
 
-        // Tenant ueber webapp_id finden
         $tenantRow = $this->db->queryOne("SELECT tenant_id FROM webapps WHERE id = ?", [$webappId]);
         if (!$tenantRow) return null;
 
         $first = trim((string)($data['address_first_name'] ?? ''));
         $last  = trim((string)($data['address_last_name'] ?? ''));
         $name  = trim("{$first} {$last}") ?: 'Kursteilnehmer';
-        // Zufalls-Passwort: der Account bekommt seinen Zugang ueber den
-        // Auto-Login-Link; ein eigenes Passwort setzt der Kaeufer bei Bedarf
-        // ueber "Passwort vergessen". Kein Klartext-Versand mehr (v1.7).
         $tempPw = bin2hex(random_bytes(8));
 
-        // v1.2: email_verified_at = NOW() (DS24-Kauf belegt echte E-Mail) +
-        // signup_source_type = 'digistore24'. Sonst sperrt der Login
-        // den frischen Kaeufer (verlangt email_verified_at != NULL).
         $userId = $this->db->insert(
             "INSERT INTO users (tenant_id, email, password, name, first_name, last_name,
                                 role, status, email_verified_at, signup_source_type, created_at)
@@ -264,7 +238,6 @@ class CoursePaymentService
 
     private function ensureMembership(int $userId, int $webappId): void
     {
-        // user_community_memberships - falls existiert
         try {
             $this->db->execute(
                 "INSERT IGNORE INTO user_community_memberships (user_id, webapp_id, role, joined_at)
@@ -304,24 +277,15 @@ class CoursePaymentService
             $ms = new MailService();
             if (!$ms->isConfigured()) { error_log('[CoursePayment] Mailjet nicht konfiguriert'); return; }
 
-            // v1.7: Weiche haengt an courses.audience, nicht an webapp_id.
-            // Webapp 1 ist die Community und enthaelt beide Kurs-Arten.
-            //   audience='mitglied' -> tenant-loser Mitgliederbereich
-            //   sonst               -> Community-Subdomain
-            // $forceCommunity (v1.5, Produkte mit Laufzeit) kippt es zusaetzlich.
             $isMemberArea = ($resolved['audience'] ?? 'community') === 'mitglied'
                 && (int)$resolved['webapp_id'] === self::MASTER_WEBAPP_ID
                 && !$forceCommunity;
 
             if ($isMemberArea) {
-                // Magic Link -> MemberMagicLoginController (Cookies + Redirect
-                // in den Kurs). Route: routes-magic-link.php v1.2.
                 $thankUrl = "https://glulando.de/kurs/danke/zugang?token=" . urlencode($token);
                 $ctaLabel = "\u{1F680} Zu deinen Kursen";
                 $loginUrl = "https://glulando.de/mitglied";
             } else {
-                // Community-Danke-Seite mit Auto-Login-Token
-                // (CourseThankYouController: Consent-Gate + Player-Redirect).
                 $subdomain = $this->getSubdomain($resolved['webapp_id']);
                 $base = "https://{$subdomain}.glulando.de";
                 $thankUrl = "{$base}/kurs/danke/" . rawurlencode($resolved['slug']) . "?token=" . urlencode($token);
@@ -329,7 +293,6 @@ class CoursePaymentService
                 $loginUrl = "{$base}/login";
             }
 
-            // v1.6: Anrede-Fix. Vorher stand bei fehlendem Namen "Hallo Hallo,".
             $fullName = trim(($user->first_name ?? '') . ' ' . ($user->last_name ?? ''));
             $greeting = $fullName !== '' ? 'Hallo ' . htmlspecialchars($fullName) : 'Hallo';
             $name     = $fullName !== '' ? $fullName : 'Mitglied';
@@ -339,8 +302,6 @@ class CoursePaymentService
             $amountFmt = number_format($amount, 2, ',', '.') . ' &euro;';
             $emailEsc = htmlspecialchars((string)$user->email);
 
-            // v1.7: Kein Klartext-Passwort mehr — beide Links loggen per Token
-            // automatisch ein.
             $pwBlock = "<p style='margin:0 0 14px;font-size:14px;color:#475569;'><strong>Kein Passwort n&ouml;tig.</strong><br>"
                 . "<span style='font-size:12px;color:#94a3b8'>Der Button loggt dich automatisch ein &mdash; der Link ist <strong>7 Tage</strong> g&uuml;ltig. "
                 . "Danach kommst du jederzeit &uuml;ber <a href='{$loginUrl}' style='color:#64748b'>{$loginUrl}</a> rein "
