@@ -1,9 +1,14 @@
 <?php
 /**
- * glulando — ReferralGiftGrantService v1.0
+ * glulando — ReferralGiftGrantService v1.1
  *
- * Baustein 2 der zweiseitigen Belohnung: Einloesung des Willkommens-
- * geschenks beim Double-Opt-in.
+ * v1.1 15.08.2026: + Typ "preview" (Anfuettern). Der Geworbene bekommt ein
+ *      Enrollment mit scope='preview': Kurs-Player offen, komplettes
+ *      Curriculum sichtbar, abspielbar sind aber nur die als "Kostenlose
+ *      Vorschau" markierten Lektionen. Der Rest bleibt mit Schloss sichtbar —
+ *      das erzeugt den Kaufimpuls. Durchgesetzt wird das in
+ *      MemberCourseController::getPlayer() (v2.9), NICHT hier.
+ * v1.0: Einloesung beim Double-Opt-in (Kurs / PDF).
  *
  * WARUM ERST BEIM VERIFY (nicht bei der Registrierung):
  * Ein Kurs-Zugang hat echten Wert. Wuerde er schon beim Absenden des
@@ -14,8 +19,7 @@
  *
  * SICHERHEIT: Die gewaehlte Geschenk-Kennung wird NIE direkt uebernommen,
  * sondern immer durch ReferralGiftService::sanitizeChoice() gegen den vom
- * Admin freigegebenen Pool geprueft. Steht sie nicht drin, greift das
- * Standard-Geschenk. Ein manipulierter Link kann damit nichts erzwingen.
+ * Admin freigegebenen Pool geprueft.
  *
  * IDEMPOTENT: users.welcome_gift_granted_at wird gesetzt; ein zweiter
  * Aufruf tut nichts. Zusaetzlich wird ein bestehendes Enrollment erkannt.
@@ -67,15 +71,19 @@ class ReferralGiftGrantService
         $wid = (int)($aff->webapp_id ?: ($u->signup_webapp_id ?? 0));
         if ($wid <= 0) return ['granted' => false, 'reason' => 'no_webapp'];
 
-        // Vorrang: was am User haengt (spaeter: Link-spezifische Wahl),
+        // Vorrang: was am User haengt (Link-spezifische Wahl),
         // sonst die Standard-Wahl des Werbers. Beides wird geprueft.
         $wanted = $u->welcome_gift_ref ?: $aff->welcome_gift_ref;
         $gift = ReferralGiftService::sanitizeChoice($wid, is_string($wanted) ? $wanted : null);
         if (!$gift) return ['granted' => false, 'reason' => 'gift_disabled'];
 
-        $ok = ($gift['type'] === 'course')
-            ? self::grantCourse($userId, $wid, (int)$gift['id'])
-            : true; // PDF: Zugriff laeuft ueber die Resource-Seite, nichts zu buchen
+        $ok = true;
+        if ($gift['type'] === 'course') {
+            $ok = self::grantCourse($userId, $wid, (int)$gift['id'], 'full');
+        } elseif ($gift['type'] === 'preview') {
+            $ok = self::grantCourse($userId, $wid, (int)$gift['id'], 'preview');
+        }
+        // PDF: Zugriff laeuft ueber die Resource-Seite, nichts zu buchen.
 
         if (!$ok) return ['granted' => false, 'reason' => 'grant_failed'];
 
@@ -93,22 +101,36 @@ class ReferralGiftGrantService
         return ['granted' => true, 'reason' => 'ok', 'gift' => $gift];
     }
 
-    /** Kurs freischalten — idempotent, kein Doppel-Enrollment. */
-    private static function grantCourse(int $userId, int $webappId, int $courseId): bool
+    /**
+     * Kurs freischalten — idempotent, kein Doppel-Enrollment.
+     * $scope: 'full' = kompletter Kurs, 'preview' = nur Vorschau-Lektionen.
+     *
+     * Ein bestehendes Enrollment wird NIE herabgestuft: wer den Kurs bereits
+     * voll hat, behaelt ihn. Ein vorhandenes preview-Enrollment wird dagegen
+     * auf full angehoben, wenn spaeter ein Vollzugang dazukommt.
+     */
+    private static function grantCourse(int $userId, int $webappId, int $courseId, string $scope): bool
     {
         $db = Database::getInstance();
+        $scope = ($scope === 'preview') ? 'preview' : 'full';
+
         try {
             $exists = $db->queryOne(
-                "SELECT id FROM course_enrollments
+                "SELECT id, scope FROM course_enrollments
                  WHERE user_id = ? AND course_id = ? AND status = 'active' LIMIT 1",
                 [$userId, $courseId]
             );
-            if ($exists) return true;
+            if ($exists) {
+                if ($scope === 'full' && (string)$exists->scope === 'preview') {
+                    $db->execute("UPDATE course_enrollments SET scope = 'full' WHERE id = ?", [(int)$exists->id]);
+                }
+                return true;
+            }
 
             $db->execute(
-                "INSERT INTO course_enrollments (user_id, course_id, webapp_id, source, status, enrolled_at)
-                 VALUES (?, ?, ?, 'free', 'active', NOW())",
-                [$userId, $courseId, $webappId]
+                "INSERT INTO course_enrollments (user_id, course_id, webapp_id, source, scope, status, enrolled_at)
+                 VALUES (?, ?, ?, 'free', ?, 'active', NOW())",
+                [$userId, $courseId, $webappId, $scope]
             );
             return true;
         } catch (\Throwable $e) {
@@ -135,9 +157,9 @@ class ReferralGiftGrantService
                 ? $name . ' hat dir ' . $label . ' geschenkt. Viel Spass damit!'
                 : 'Du hast ' . $label . ' als Willkommensgeschenk erhalten. Viel Spass damit!';
 
-            $link = ($gift['type'] === 'course')
-                ? '/courses/' . (int)$gift['id']
-                : '/resources/' . (int)$gift['id'];
+            $link = ($gift['type'] === 'pdf')
+                ? '/resources/' . (int)$gift['id']
+                : '/courses/' . (int)$gift['id'];
 
             $db->execute(
                 "INSERT INTO notifications (user_id, webapp_id, type, title, message, link, is_read, created_at)
