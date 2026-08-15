@@ -1,14 +1,21 @@
 <?php
 /**
- * glulando — Standalone Zugangs-Seite v2.6
+ * glulando — Standalone Zugangs-Seite v2.6.1
  * Keine SPA, kein 500-Script-Overhead. Laedt in Millisekunden.
+ *
+ * v2.6.1 15.08.2026: Header sichtbar aufgewertet — die Tenant-Primaerfarbe
+ *   ist bei vielen Communities ein neutrales Dunkelgrau (#1f2937), darin ging
+ *   der weisse Glow aus v2.6 unter. Jetzt zwei farbige Akzent-Verlaeufe
+ *   (Emerald oben links, Indigo unten rechts), groessere Headline, Logo-Chip
+ *   in der Einladungsansicht, Verlauf ueber dem Produktbild, Label ueber den
+ *   Bullets. Reine Darstellung, keine Logikaenderung.
  *
  * v2.6 15.08.2026 LANDESEITE-POLISH (nur Einladungsansicht, Logik unveraendert):
  *   - Die Einladungsansicht wird jetzt SERVERSEITIG gerendert (kein Spinner-
  *     Flackern / Layout-Shift mehr). Das JS bindet nur noch die Klicks.
  *   - Sticky-CTA am unteren Rand, sobald der Haupt-Button aus dem Blick
  *     scrollt (IntersectionObserver, Fallback: Bar bleibt aus).
- *   - Kompakterer Header (mobil), dezenter Licht-Verlauf, engere Bullets.
+ *   - Kompakterer Header (mobil), engere Bullets.
  *   - Preis als gruenes Badge statt Fliesstext.
  *   - Social Proof: echte Mitgliederzahl, nur ab $socialMin Mitgliedern.
  *     Keine geschoenten/erfundenen Zahlen (UWG).
@@ -178,7 +185,8 @@ if ($showInvite) {
     }
 
     $badge = $who ? (htmlspecialchars($who) . ' hat dich eingeladen') : 'Du wurdest eingeladen';
-    $invHdr =
+    $chip = $logoUrl ? '<img class="hdr-chip" src="' . htmlspecialchars($logoUrl) . '" alt="">' : '';
+    $invHdr = $chip .
         '<div class="hdr-badge"><span>&#127881;</span><span>' . $badge . '</span></div>'
       . '<h1>' . htmlspecialchars($h1) . '</h1>'
       . '<div class="hdr-sub">' . htmlspecialchars($sub) . '</div>';
@@ -217,6 +225,7 @@ if ($showInvite) {
 
     $invBody =
         $pbox
+      . '<p class="blabel">Das bekommst du</p>'
       . '<ul class="blist">' . $lis . '</ul>'
       . '<div class="trust">&#128274; Anmeldung per E-Mail-Link. Kein Passwort, kein Abo. '
       . 'Du kannst dich jederzeit wieder abmelden.</div>'
@@ -247,15 +256,16 @@ window.glTsInit = function(){ window.__glTsReady = 1; if (window.__glTsMount) wi
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
 body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:linear-gradient(135deg,#0f172a 0%,#1e293b 100%);min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px;color:#1e293b}
 body.gl-sticky{padding-bottom:84px}
-.card{max-width:440px;width:100%;background:#fff;border-radius:20px;box-shadow:0 25px 60px rgba(0,0,0,.3);overflow:hidden;animation:slide .4s cubic-bezier(.16,1,.3,1)}
+.card{max-width:440px;width:100%;background:#fff;border-radius:22px;box-shadow:0 25px 60px rgba(0,0,0,.35),0 0 0 1px rgba(255,255,255,.07);overflow:hidden;animation:slide .4s cubic-bezier(.16,1,.3,1)}
 @keyframes slide{from{transform:translateY(20px);opacity:0}to{transform:none;opacity:1}}
 .hdr{position:relative;background:linear-gradient(135deg,<?= $brandColor ?>,<?= $brandColor ?>cc);padding:24px 22px;text-align:center;color:#fff}
-.hdr::after{content:'';position:absolute;inset:0;background:radial-gradient(120% 90% at 50% 0%,rgba(255,255,255,.16),rgba(255,255,255,0) 62%);pointer-events:none}
+.hdr::after{content:'';position:absolute;inset:0;pointer-events:none;background:radial-gradient(85% 70% at 15% -15%,rgba(16,185,129,.42),rgba(16,185,129,0) 62%),radial-gradient(70% 60% at 95% 110%,rgba(99,102,241,.30),rgba(99,102,241,0) 60%)}
 .hdr>*{position:relative;z-index:1}
+.hdr-chip{width:44px;height:44px;border-radius:12px;object-fit:cover;margin:0 auto 10px;display:block;border:1.5px solid rgba(255,255,255,.35);box-shadow:0 4px 14px rgba(0,0,0,.3)}
 .hdr-logo{width:56px;height:56px;border-radius:14px;object-fit:cover;margin:0 auto 12px;display:block;border:2px solid rgba(255,255,255,.3)}
 .hdr-ico{font-size:42px;margin-bottom:8px;line-height:1}
-.hdr h1{font-size:21px;font-weight:800;margin:0;line-height:1.25;letter-spacing:-.3px}
-.hdr .hdr-sub{font-size:13px;opacity:.92;margin-top:6px;line-height:1.4}
+.hdr h1{font-size:25px;font-weight:800;margin:0;line-height:1.2;letter-spacing:-.6px;text-shadow:0 1px 12px rgba(0,0,0,.25)}
+.hdr .hdr-sub{font-size:13px;opacity:.88;margin:7px auto 0;line-height:1.45;max-width:290px}
 .hdr .hdr-badge{display:inline-flex;align-items:center;gap:6px;background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.28);border-radius:999px;padding:5px 11px;font-size:11.5px;font-weight:700;margin-bottom:10px}
 .body{padding:22px 20px 24px;text-align:center}
 .spinner{width:42px;height:42px;border:3px solid #e2e8f0;border-top-color:<?= $brandColor ?>;border-radius:50%;animation:spin .8s linear infinite;margin:0 auto 16px}
@@ -290,14 +300,16 @@ body.gl-sticky{padding-bottom:84px}
 .pbox{border:1.5px solid #e2e8f0;border-radius:14px;overflow:hidden;text-align:left;margin:0 0 14px;background:#fff}
 .pbox-media{position:relative;width:100%;aspect-ratio:16/9;background:linear-gradient(135deg,#1e293b,#334155);display:flex;align-items:center;justify-content:center}
 .pbox-media img{width:100%;height:100%;object-fit:cover;display:block}
+.pbox-media::after{content:'';position:absolute;inset:auto 0 0 0;height:38%;background:linear-gradient(180deg,rgba(15,23,42,0),rgba(15,23,42,.35));pointer-events:none}
 .pbox-ico{font-size:42px;line-height:1}
-.pbox-tag{position:absolute;top:9px;left:9px;background:#10b981;color:#fff;font-size:9.5px;font-weight:800;letter-spacing:.5px;text-transform:uppercase;padding:5px 9px;border-radius:6px;box-shadow:0 2px 8px rgba(0,0,0,.25)}
+.pbox-tag{position:absolute;top:9px;left:9px;background:#10b981;color:#fff;font-size:9.5px;font-weight:800;letter-spacing:.5px;text-transform:uppercase;padding:5px 9px;border-radius:6px;box-shadow:0 2px 8px rgba(0,0,0,.25);z-index:2}
 .pbox-in{padding:12px 14px 13px}
 .pbox-t{font-weight:700;font-size:15px;line-height:1.35;color:#0f172a}
 .pbox-s{font-size:12.5px;color:#64748b;margin-top:3px;line-height:1.4}
 .pbox-p{display:flex;align-items:center;gap:8px;margin-top:9px}
 .pbox-p s{color:#94a3b8;font-size:12.5px}
 .pbox-p b{background:#ecfdf5;border:1px solid #a7f3d0;color:#047857;font-size:12.5px;font-weight:800;padding:4px 10px;border-radius:999px;white-space:nowrap}
+.blabel{text-align:left;font-size:10.5px;font-weight:800;letter-spacing:.9px;text-transform:uppercase;color:#94a3b8;margin:0 0 9px}
 .blist{list-style:none;text-align:left;margin:0;padding:0}
 .blist li{display:flex;align-items:flex-start;gap:9px;margin-bottom:8px;font-size:13px;line-height:1.4;color:#334155}
 .blist li:last-child{margin-bottom:0}
@@ -308,7 +320,7 @@ body.gl-sticky{padding-bottom:84px}
 .sticky.on{transform:none}
 .sticky-in{max-width:440px;margin:0 auto}
 .sticky .btn{margin-top:0;padding:15px 20px}
-@media (min-width:480px){.hdr{padding:28px 24px}.hdr h1{font-size:23px}.body{padding:26px 24px}}
+@media (min-width:480px){.hdr{padding:28px 24px}.hdr h1{font-size:27px}.body{padding:26px 24px}}
 </style>
 </head>
 <body>
