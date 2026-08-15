@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando — Member Spaces Ext Routes v1.7
+ * glulando — Member Spaces Ext Routes v1.8
+ * v1.8 15.08.2026: + /referral/share-context (GET) und /referral/share-gift
+ *   (POST, ReferralShareController) — Teilen aus dem Kurs heraus.
  * v1.7 15.08.2026: + /referral/gift-choice (GET/POST, ReferralGiftController).
  *   Der Werber waehlt daraus EIN vom Admin freigegebenes Willkommensgeschenk
  *   fuer seine Eingeladenen. Bewusst hier statt in einer eigenen Datei, weil
@@ -39,6 +41,7 @@ use Glulando\Controllers\MealPlanController;
 use Glulando\Controllers\RecipeExtraController;
 use Glulando\Controllers\FeedReadsController;
 use Glulando\Controllers\ReferralGiftController;
+use Glulando\Controllers\ReferralShareController;
 use Glulando\Middleware\AuthMiddleware;
 
 return function ($router) {
@@ -73,5 +76,9 @@ return function ($router) {
         // v1.7: Willkommensgeschenk — Auswahl des Werbers
         $r->get('/referral/gift-choice', [ReferralGiftController::class, 'memberGet']);
         $r->post('/referral/gift-choice', [ReferralGiftController::class, 'memberSet']);
+
+        // v1.8: Teilen aus dem Kurs heraus
+        $r->get('/referral/share-context', [ReferralShareController::class, 'context']);
+        $r->post('/referral/share-gift', [ReferralShareController::class, 'setGift']);
     }, [new AuthMiddleware()]);
 };
