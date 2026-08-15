@@ -1,7 +1,20 @@
 <?php
 /**
- * glulando — Standalone Zugangs-Seite v2.5
+ * glulando — Standalone Zugangs-Seite v2.5.1
  * Keine SPA, kein 500-Script-Overhead. Laedt in Millisekunden.
+ *
+ * v2.5.1 15.08.2026 BUGFIX: v2.5 hat das Cookie gl_ref als Quelle fuer die
+ *   Einladungs-Erkennung akzeptiert. Dieses Cookie setzt
+ *   AffiliateController::trackClick beim Klick auf /ref/{code} und es bleibt
+ *   30 TAGE auf .glulando.de liegen. Folge: JEDER spaetere Aufruf von
+ *   /verify-email — also auch der ganz normale Login und der Abmelden-Weg —
+ *   zeigte die Geschenk-Landeseite statt des Formulars.
+ *   Das Cookie dient der spaeteren ZUORDNUNG des Werbers (trackReferral),
+ *   nicht der Anzeige. Als Anzeige-Quelle zaehlt jetzt ausschliesslich der
+ *   Parameter der aktuellen URL: ?ref_code= (nach der Magic-Link-Umleitung)
+ *   oder ?ref= (Direktaufruf). Ohne Parameter -> unveraendertes Formular.
+ *   Die Referral-Zuordnung selbst bleibt vollstaendig erhalten, sie laeuft
+ *   ueber Cookie + ref_code im Payload und ist von dieser Anzeige unabhaengig.
  *
  * v2.5 15.08.2026: EINLADUNGS-LANDESEITE. Kommt der Besucher ueber den
  *   Empfehlungslink eines Mitglieds, sah er bisher nur ein nacktes E-Mail-Feld
@@ -14,10 +27,6 @@
  *   WICHTIG: Diese Seite ist KEINE SPA-Route und laedt scripts.json nicht.
  *   Ein JS-Patch aus dem Manifest kann hier nichts ausrichten — deshalb steht
  *   die Landeseite direkt in dieser Datei.
- *   Datenquelle serverseitig: affiliates.promo_code (aus ?ref_code=/?ref=
- *   oder dem Cookie gl_ref) + ReferralGiftService::sanitizeChoice(), also
- *   dieselbe Whitelist-Pruefung wie bei der spaeteren Einloesung. Faellt
- *   irgendetwas davon aus, wird einfach das bisherige Formular gezeigt.
  *
  * v2.4 08.08.2026: + Rechts-Footer (Impressum / Datenschutz / AGB /
  *   Widerruf) ueber LegalLinksHelper. Diese Seite ist die Login-Seite
@@ -69,15 +78,21 @@ try {
 } catch (\Throwable $e) {}
 
 /**
- * v2.5: Einladung + Willkommensgeschenk serverseitig aufloesen.
- * Reihenfolge der Quellen: ?ref_code= (nach der Magic-Link-Umleitung),
- * ?ref= (Direktaufruf), Cookie gl_ref (vom /ref/{code}-Klick gesetzt).
+ * v2.5 / v2.5.1: Einladung + Willkommensgeschenk serverseitig aufloesen.
+ *
+ * Quelle ist AUSSCHLIESSLICH der Parameter der aktuellen URL:
+ *   ?ref_code= (nach der Magic-Link-Umleitung) oder ?ref= (Direktaufruf).
+ * Bewusst NICHT das Cookie gl_ref: das ueberlebt den Klick um 30 Tage und
+ * wuerde jeden spaeteren normalen Login in eine Verkaufsansicht verwandeln
+ * (Bug v2.5). Fuer die Werber-Zuordnung bleibt das Cookie zustaendig — die
+ * laeuft an anderer Stelle und ist von dieser Anzeige unabhaengig.
+ *
  * Datensparsam: nur Vorname des Werbers + Geschenk-Anzeige, sonst nichts.
  * Fail-safe: bei jedem Problem bleibt $invite null -> bisheriges Verhalten.
  */
 $invite = null;
 try {
-    $rawCode = $_GET['ref_code'] ?? $_GET['ref'] ?? ($_COOKIE['gl_ref'] ?? '');
+    $rawCode = $_GET['ref_code'] ?? ($_GET['ref'] ?? '');
     $rawCode = is_string($rawCode) ? trim($rawCode) : '';
     if ($rawCode !== '' && preg_match('/^[a-zA-Z0-9_\-]{3,100}$/', $rawCode)) {
         $db = \Glulando\Core\Database::getInstance();
@@ -288,7 +303,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
     return;
   }
 
-  // ─── 2. Einladung mit Geschenk -> zuerst die Landeseite ───
+  // ─── 2. Einladung (nur mit ref-Parameter) -> zuerst die Landeseite ───
   if (INVITE) { showInvite(); }
   else { showRequestForm(); }
 
@@ -402,7 +417,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
   }
 
   function showRequestForm(errMsg){
-    var invited = !!(p.get('ref_code') || p.get('ref') || INVITE);
+    var invited = !!(p.get('ref_code') || p.get('ref'));
     setHdr(invited ? '&#127881;' : '&#128273;', invited ? 'Fast geschafft' : 'Dein Zugang');
     var html = '';
     if (errMsg) html += '<div class="err">' + esc(errMsg) + '</div>';
