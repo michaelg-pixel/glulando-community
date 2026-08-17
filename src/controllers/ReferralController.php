@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando — ReferralController v2.3
+ * glulando — ReferralController v2.4
+ * v2.4 17.08.2026: AIDA-Struktur. Die Texte bestehen jetzt aus zwei Teilen:
+ *      WERBEBOTSCHAFT (eine Zeile, der Aufhaenger) + WERBETEXT (ausformuliert
+ *      nach AIDA: Attention, Interest, Desire, Action). Vorher war es EIN
+ *      formloser Satz — ohne erkennbaren Aufbau und ohne klaren Abschluss.
+ *      Ausgeliefert wird beides zusammen im Feld "text" (Botschaft, Leerzeile,
+ *      Text), damit die bestehende Ausgabe in member-referral.js unveraendert
+ *      funktioniert; "botschaft" steht zusaetzlich einzeln im Response.
  * v2.3 17.08.2026: Link-Pflicht. Die KI liess den Einladungslink in
  *      Instagram- und Allgemein-Text teilweise weg — ein Werbetext ohne Link
  *      ist wertlos. Jetzt fordert der Prompt ihn in JEDEM Text, und
@@ -270,22 +277,34 @@ class ReferralController
                 : ' Als Willkommensgeschenk bekommst du ' . $giftLabel . '.')
             : '';
 
+        $fbMsg = $giftLabel ? 'Dein Geschenk wartet: ' . mb_substr((string) ($gift['title'] ?? ''), 0, 40)
+                            : 'Komm in ' . mb_substr($communityName, 0, 40);
+
         $fallback = [
-            ['kanal' => 'WhatsApp', 'text' => "Hey! Ich bin gerade in {$communityName}.{$giftSentence} Schau mal rein: {$referralLink}"],
-            ['kanal' => 'Instagram', 'text' => "\u{1F680} Gerade total begeistert von {$communityName}!{$giftSentence} \u{2728} Hier gehts rein: {$referralLink}"],
-            ['kanal' => 'Allgemein', 'text' => "Ich empfehle {$communityName}.{$giftSentence} Mein Link: {$referralLink}"],
+            ['kanal' => 'WhatsApp', 'botschaft' => $fbMsg,
+             'text' => $fbMsg . "\n\nHey! Ich bin gerade in {$communityName}.{$giftSentence} Schau einfach rein:\n{$referralLink}"],
+            ['kanal' => 'Instagram', 'botschaft' => $fbMsg,
+             'text' => $fbMsg . "\n\n\u{1F680} Gerade total begeistert von {$communityName}!{$giftSentence} \u{2728}\nHier gehts rein:\n{$referralLink}"],
+            ['kanal' => 'Allgemein', 'botschaft' => $fbMsg,
+             'text' => $fbMsg . "\n\nIch empfehle {$communityName}.{$giftSentence} Hier kannst du beitreten:\n{$referralLink}"],
         ];
 
         try {
             $ai = new \Glulando\Services\AiService();
             $model = $ai->resolveModel($webappId, 'coaching');
 
-            $sys = 'Du bist Marketing-Experte. Erstelle 3 Einladungstexte. '
-                 . 'Das Willkommensgeschenk ist der wichtigste Grund beizutreten und MUSS in jedem Text konkret vorkommen. '
+            $sys = 'Du bist Werbetexter. Erstelle 3 Einladungen nach der AIDA-Formel. '
+                 . 'Jede Einladung besteht aus zwei Teilen: '
+                 . '"botschaft" = die Werbebotschaft, EINE Zeile, max 10 Woerter, der Aufhaenger. '
+                 . '"text" = der Werbetext nach AIDA: Attention (Einstieg), Interest (worum es geht), '
+                 . 'Desire (das Geschenk konkret), Action (klare Aufforderung + Link am Ende). '
+                 . 'Das Willkommensgeschenk MUSS in jedem Text konkret vorkommen. '
+                 . 'Der Einladungslink MUSS unveraendert am Ende JEDES Textes stehen. '
                  . 'Erfinde keine Inhalte, Preise oder Versprechen, die nicht im Briefing stehen. '
-                 . 'Der Einladungslink MUSS unveraendert in JEDEM der drei Texte stehen. '
                  . 'Antworte NUR als JSON-Array ohne Backticks: '
-                 . '[{"kanal":"WhatsApp","text":"..."},{"kanal":"Instagram","text":"..."},{"kanal":"Allgemein","text":"..."}]';
+                 . '[{"kanal":"WhatsApp","botschaft":"...","text":"..."},'
+                 . '{"kanal":"Instagram","botschaft":"...","text":"..."},'
+                 . '{"kanal":"Allgemein","botschaft":"...","text":"..."}]';
 
             $giftBlock = '';
             if ($giftLabel) {
@@ -302,11 +321,11 @@ class ReferralController
             }
 
             $prompt = "Name: {$memberName}\nCommunity: {$communityName}\n{$giftBlock}Link: {$referralLink}\n\n"
-                    . "WhatsApp: persoenlich, max 3 Saetze, Geschenk nennen, Link am Ende. "
-                    . "Instagram: 2-3 Emojis, motivierend, Geschenk nennen, Link am Ende. "
-                    . "Allgemein: professionell, 2 Saetze, Geschenk nennen, Link am Ende.";
+                    . "WhatsApp: persoenlich, Du-Form, 3-4 Saetze. "
+                    . "Instagram: 2-3 Emojis, motivierend, kurze Zeilen. "
+                    . "Allgemein: sachlich-professionell, 3-4 Saetze, keine Emojis.";
 
-            $result = $ai->chat($sys, [['role' => 'user', 'content' => $prompt]], $model, $webappId, 0.9, 450);
+            $result = $ai->chat($sys, [['role' => 'user', 'content' => $prompt]], $model, $webappId, 0.9, 900);
             $raw = preg_replace('/```json\s*|```\s*/i', '', trim($result['content'] ?? ''));
             $texts = json_decode($raw, true);
             if (empty($texts) || !is_array($texts)) throw new \Exception('JSON leer');
@@ -319,9 +338,9 @@ class ReferralController
     }
 
     /**
-     * Sicherheitsnetz: ohne Link ist ein Einladungstext wertlos. Die KI laesst
-     * ihn gelegentlich weg — dann wird er hier angehaengt, statt dem Mitglied
-     * einen unbrauchbaren Text zu zeigen.
+     * Botschaft + Text zusammenfuehren und den Link erzwingen.
+     * Ohne Link ist ein Einladungstext wertlos — die KI laesst ihn
+     * gelegentlich weg, dann wird er hier angehaengt.
      */
     private function ensureLink(array $texts, string $link): array
     {
@@ -331,9 +350,14 @@ class ReferralController
             $body = trim((string) ($t['text'] ?? ''));
             if ($body === '') continue;
             if (strpos($body, $link) === false) {
-                $body = rtrim($body) . ' ' . $link;
+                $body = rtrim($body) . "\n" . $link;
             }
-            $out[] = ['kanal' => (string) ($t['kanal'] ?? 'Allgemein'), 'text' => $body];
+            $msg = trim((string) ($t['botschaft'] ?? ''));
+            $out[] = [
+                'kanal'     => (string) ($t['kanal'] ?? 'Allgemein'),
+                'botschaft' => $msg,
+                'text'      => $msg !== '' ? $msg . "\n\n" . $body : $body,
+            ];
         }
         return $out;
     }
