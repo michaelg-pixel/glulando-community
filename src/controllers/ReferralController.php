@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando — ReferralController v2.4
+ * glulando — ReferralController v2.5
+ * v2.5 17.08.2026: AUSFUEHRLICHE, FORMATIERTE TEXTE. Die AIDA-Texte aus v2.4
+ *      waren 3-4 Saetze am Stueck — auf dem Handy eine graue Wand, die
+ *      niemand liest. Jetzt: Zeilenumbrueche, 3 Bullet-Punkte mit Emojis,
+ *      Geschenk-Block und CTA-Zeile mit Link. Token-Limit 1400, sonst
+ *      brechen die laengeren Texte mittendrin ab.
  * v2.4 17.08.2026: AIDA-Struktur. Die Texte bestehen jetzt aus zwei Teilen:
  *      WERBEBOTSCHAFT (eine Zeile, der Aufhaenger) + WERBETEXT (ausformuliert
  *      nach AIDA: Attention, Interest, Desire, Action). Vorher war es EIN
@@ -280,27 +285,46 @@ class ReferralController
         $fbMsg = $giftLabel ? 'Dein Geschenk wartet: ' . mb_substr((string) ($gift['title'] ?? ''), 0, 40)
                             : 'Komm in ' . mb_substr($communityName, 0, 40);
 
+        $fbBullets = "\u{1F4A1} Praxisnahe Inhalte statt leerer Theorie\n"
+                   . "\u{1F91D} Austausch mit Menschen, die dasselbe Ziel haben\n"
+                   . "\u{23F0} Du entscheidest, wann und wie viel du machst";
+        $fbGift = $giftLabel ? "\u{1F381} Dein Willkommensgeschenk:" . $giftSentence . "\n\n" : '';
+
         $fallback = [
             ['kanal' => 'WhatsApp', 'botschaft' => $fbMsg,
-             'text' => $fbMsg . "\n\nHey! Ich bin gerade in {$communityName}.{$giftSentence} Schau einfach rein:\n{$referralLink}"],
+             'text' => $fbMsg . "\n\n\u{1F44B} Hey! Ich bin gerade in {$communityName} und dachte sofort an dich.\n\n"
+                     . "Es geht dort um konkrete Schritte, nicht um Geschwafel. Genau das, was ich lange gesucht habe.\n\n"
+                     . $fbBullets . "\n\n" . $fbGift
+                     . "Schau einfach mal rein:\n{$referralLink}"],
             ['kanal' => 'Instagram', 'botschaft' => $fbMsg,
-             'text' => $fbMsg . "\n\n\u{1F680} Gerade total begeistert von {$communityName}!{$giftSentence} \u{2728}\nHier gehts rein:\n{$referralLink}"],
+             'text' => $fbMsg . "\n\n\u{1F680} Ich bin in {$communityName} \u{2014} und es lohnt sich wirklich.\n\n"
+                     . $fbBullets . "\n\n" . $fbGift
+                     . "\u{1F447} Hier gehts rein:\n{$referralLink}"],
             ['kanal' => 'Allgemein', 'botschaft' => $fbMsg,
-             'text' => $fbMsg . "\n\nIch empfehle {$communityName}.{$giftSentence} Hier kannst du beitreten:\n{$referralLink}"],
+             'text' => $fbMsg . "\n\n\u{2728} Ich moechte dir {$communityName} empfehlen.\n\n"
+                     . "Der Fokus liegt auf umsetzbaren Schritten und echtem Austausch.\n\n"
+                     . $fbBullets . "\n\n" . $fbGift
+                     . "Hier kannst du beitreten:\n{$referralLink}"],
         ];
 
         try {
             $ai = new \Glulando\Services\AiService();
             $model = $ai->resolveModel($webappId, 'coaching');
 
-            $sys = 'Du bist Werbetexter. Erstelle 3 Einladungen nach der AIDA-Formel. '
-                 . 'Jede Einladung besteht aus zwei Teilen: '
-                 . '"botschaft" = die Werbebotschaft, EINE Zeile, max 10 Woerter, der Aufhaenger. '
-                 . '"text" = der Werbetext nach AIDA: Attention (Einstieg), Interest (worum es geht), '
-                 . 'Desire (das Geschenk konkret), Action (klare Aufforderung + Link am Ende). '
-                 . 'Das Willkommensgeschenk MUSS in jedem Text konkret vorkommen. '
-                 . 'Der Einladungslink MUSS unveraendert am Ende JEDES Textes stehen. '
-                 . 'Erfinde keine Inhalte, Preise oder Versprechen, die nicht im Briefing stehen. '
+            $sys = 'Du bist Werbetexter fuer Social Media. Erstelle 3 ausfuehrliche Einladungen '
+                 . 'nach der AIDA-Formel (Attention, Interest, Desire, Action). '
+                 . 'Jede Einladung hat zwei Teile: '
+                 . '"botschaft" = Werbebotschaft, EINE Zeile, max 10 Woerter, mit passendem Emoji. '
+                 . '"text" = ausfuehrlicher Werbetext, 120-180 Woerter, in diesem Aufbau: '
+                 . '(1) Emoji-Einstieg als Aufhaenger, (2) Leerzeile, (3) 2-3 Saetze worum es geht, '
+                 . '(4) Leerzeile, (5) genau 3 kurze Bullet-Punkte, jeder beginnt mit einem passenden Emoji, '
+                 . '(6) Leerzeile, (7) Geschenk-Zeile mit Geschenk-Emoji, (8) Leerzeile, '
+                 . '(9) Aufforderung + der Link in einer eigenen letzten Zeile. '
+                 . 'Nutze echte Zeilenumbrueche (\n) im Text, KEIN Markdown, keine Sternchen, keine Ueberschriften. '
+                 . 'Emojis sparsam und passend, nicht in jeder Zeile. '
+                 . 'Das Willkommensgeschenk MUSS konkret vorkommen. '
+                 . 'Der Einladungslink MUSS unveraendert in der letzten Zeile JEDES Textes stehen. '
+                 . 'Erfinde keine Inhalte, Preise, Zahlen oder Versprechen, die nicht im Briefing stehen. '
                  . 'Antworte NUR als JSON-Array ohne Backticks: '
                  . '[{"kanal":"WhatsApp","botschaft":"...","text":"..."},'
                  . '{"kanal":"Instagram","botschaft":"...","text":"..."},'
@@ -321,11 +345,11 @@ class ReferralController
             }
 
             $prompt = "Name: {$memberName}\nCommunity: {$communityName}\n{$giftBlock}Link: {$referralLink}\n\n"
-                    . "WhatsApp: persoenlich, Du-Form, 3-4 Saetze. "
-                    . "Instagram: 2-3 Emojis, motivierend, kurze Zeilen. "
-                    . "Allgemein: sachlich-professionell, 3-4 Saetze, keine Emojis.";
+                    . "WhatsApp: persoenlich, Du-Form, wie an einen Bekannten geschrieben. "
+                    . "Instagram: energiegeladen, kurze Zeilen, am Ende 3-5 passende Hashtags. "
+                    . "Allgemein (Facebook/Forum/E-Mail): sachlicher Ton, trotzdem mit Struktur und Emojis.";
 
-            $result = $ai->chat($sys, [['role' => 'user', 'content' => $prompt]], $model, $webappId, 0.9, 900);
+            $result = $ai->chat($sys, [['role' => 'user', 'content' => $prompt]], $model, $webappId, 0.9, 1400);
             $raw = preg_replace('/```json\s*|```\s*/i', '', trim($result['content'] ?? ''));
             $texts = json_decode($raw, true);
             if (empty($texts) || !is_array($texts)) throw new \Exception('JSON leer');
