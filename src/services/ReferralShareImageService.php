@@ -1,8 +1,14 @@
 <?php
 /**
- * glulando — ReferralShareImageService v1.1 (17.08.2026)
+ * glulando — ReferralShareImageService v1.2 (17.08.2026)
  *
- * v1.1: Bild-Provider jetzt als Kette Gemini → OpenAI → fal.ai, aufgeloest
+ * v1.2: UEBERLAUF-FIX. wrap() zwang ein zu breites Wort in eine Zeile, und
+ *       die Groessen-Schleife prueft nur die Zeilenzahl — lange Woerter wie
+ *       "Geschaeftsideen" liefen dadurch rechts aus dem Bild. Jetzt wird
+ *       zusaetzlich die BREITESTE Zeile gemessen und so lange verkleinert,
+ *       bis sie passt.
+ *
+ * v1.1: Bild-Provider als Kette Gemini → OpenAI → fal.ai, aufgeloest
  *       ueber die Keys des jeweiligen Admins (AiKeyResolver). v1.0 verlangte
  *       zwingend fal.ai — Tenants mit nur Gemini- oder OpenAI-Key konnten
  *       gar kein Bild erzeugen. Reihenfolge wie im Cover-Generator.
@@ -194,10 +200,13 @@ class ReferralShareImageService
         $pad  = (int) round($w * 0.075);
         $maxW = $w - 2 * $pad;
 
+        // Verkleinern, bis Zeilenzahl UND Zeilenbreite passen. Nur die
+        // Zeilenzahl zu pruefen reichte nicht: ein einzelnes langes Wort
+        // bleibt in seiner Zeile und lief rechts aus dem Bild (v1.2).
         $size = 92; $lines = [];
-        for (; $size >= 44; $size -= 4) {
+        for (; $size >= 34; $size -= 4) {
             $lines = self::wrap($hook, self::FONT_BOLD, $size, $maxW);
-            if (count($lines) <= 4) break;
+            if (count($lines) <= 4 && self::widest($lines, self::FONT_BOLD, $size) <= $maxW) break;
         }
         $lineH = (int) round($size * 1.28);
 
@@ -251,6 +260,18 @@ class ReferralShareImageService
         imagefilledrectangle($img, $x1, $y1, $x1 + $bw, $y1 + $bh, imagecolorallocatealpha($img, 0, 0, 0, 45));
         imagerectangle($img, $x1, $y1, $x1 + $bw, $y1 + $bh, imagecolorallocatealpha($img, 255, 255, 255, 90));
         imagettftext($img, $size, 0, $x1 + 22, $y1 + 38, imagecolorallocate($img, 255, 255, 255), self::FONT_BOLD, self::AI_LABEL);
+    }
+
+    /** Breiteste gerenderte Zeile — Grundlage fuer den Ueberlauf-Schutz. */
+    private static function widest(array $lines, string $font, int $size): int
+    {
+        $max = 0;
+        foreach ($lines as $l) {
+            $b = imagettfbbox($size, 0, $font, $l);
+            $w = $b[2] - $b[0];
+            if ($w > $max) $max = $w;
+        }
+        return $max;
     }
 
     /** Wortweiser Umbruch anhand der echten Textbreite. */
