@@ -1,6 +1,15 @@
 /**
- * admin-referral-gift-patch.js v1.1  (15.08.2026)
+ * admin-referral-gift-patch.js v1.2  (17.08.2026)
  *
+ * v1.2 BUGFIX: v1.1 nutzte einen MutationObserver mit subtree:true auf
+ *      #page-content. Das ist projektweit verboten (CPU-Freeze, siehe
+ *      member-course-share-patch.js v1.1 und
+ *      member-course-preview-lessons-patch.js v2.1). Der Observer feuerte
+ *      bei JEDER DOM-Aenderung der gesamten Admin-Oberflaeche, obwohl nur
+ *      ein einziges Element (#ref-tabs) beobachtet werden sollte. Ersetzt
+ *      durch popstate + Link-Klick-Delegation + begrenzte Timeouts und ein
+ *      schlankes Interval, das nur etwas tut, wenn #ref-tabs neu gerendert
+ *      wurde.
  * v1.1: + Tab "💰 Provision". Das DS24-Partnerprogramm war bis dahin fest
  *       verdrahtet: nur Plattform-Produkte, immer 10 %, generischer Signup-
  *       Link. Ein Community-Admin mit eigenen DS24-Produkten konnte gar
@@ -276,12 +285,23 @@
     }
 
     // ── SPA: Seite wird neu gerendert -> Tabs nachziehen ────────
-    var obs = new MutationObserver(function () { injectTabs(); });
-    function start() {
-        var root = document.getElementById('page-content') || document.body;
-        obs.observe(root, { childList: true, subtree: true });
+    // v1.2: KEIN MutationObserver. injectTabs() ist durch das FLAG-Attribut
+    // idempotent, ein Aufruf kostet nur ein getElementById.
+    function boot() {
         injectTabs();
+        [300, 800, 1600, 2600].forEach(function (ms) { setTimeout(injectTabs, ms); });
+        window.addEventListener('popstate', function () { setTimeout(injectTabs, 250); });
+        document.addEventListener('click', function (e) {
+            if (e.target && e.target.closest && e.target.closest('a[data-link]')) {
+                setTimeout(injectTabs, 300);
+            }
+        }, true);
+        setInterval(function () {
+            var t = document.getElementById('ref-tabs');
+            if (t && !t.hasAttribute(FLAG)) injectTabs();
+        }, 1500);
     }
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
-    else start();
+
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+    else boot();
 })();
