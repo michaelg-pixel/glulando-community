@@ -1,7 +1,13 @@
 <?php
 /**
- * glulando — ReferralShareImageService v1.2 (17.08.2026)
+ * glulando — ReferralShareImageService v1.3 (17.08.2026)
  *
+ * v1.3: KEIN LINK MEHR IM BILD. Ein Link auf einem Story-Bild ist nicht
+ *       klickbar und niemand tippt ihn ab — er kostete nur Platz und machte
+ *       das Motiv unruhig. Der Link gehoert in Bio, Caption oder Sticker.
+ *       Dafuer: groessere Hook-Typografie (bis 120px) und ein deutlich
+ *       kraftvollerer, abstrakterer Hintergrund-Prompt (Kunstwerk statt
+ *       Stock-Grafik).
  * v1.2: UEBERLAUF-FIX. wrap() zwang ein zu breites Wort in eine Zeile, und
  *       die Groessen-Schleife prueft nur die Zeilenzahl — lange Woerter wie
  *       "Geschaeftsideen" liefen dadurch rechts aus dem Bild. Jetzt wird
@@ -54,8 +60,6 @@ class ReferralShareImageService
         int $webappId,
         string $format,
         string $hook,
-        string $linkText,
-        string $communityName,
         ?array $gift = null
     ): array {
         $spec = self::FORMATS[$format] ?? self::FORMATS['story'];
@@ -69,7 +73,7 @@ class ReferralShareImageService
         }
 
         $keys   = AiKeyResolver::resolve($webappId);
-        $prompt = self::buildPrompt($gift, $communityName);
+        $prompt = self::buildPrompt();
         $bg     = self::fetchBackground($keys, $prompt, $spec);
 
         if (!$bg['data']) {
@@ -77,7 +81,7 @@ class ReferralShareImageService
                 ?: 'Kein Bild-Anbieter verfuegbar. Hinterlege einen Gemini-, OpenAI- oder fal.ai-Key in den Integrationen.'];
         }
 
-        $png = self::compose($bg['data'], $w, $h, $hook, $linkText, $gift);
+        $png = self::compose($bg['data'], $w, $h, $hook, $gift);
         if (!$png) return ['success' => false, 'error' => 'Text-Overlay fehlgeschlagen.'];
 
         $name = 'rs_' . substr(md5($hook . microtime(true)), 0, 16) . '.png';
@@ -153,26 +157,35 @@ class ReferralShareImageService
         return null;
     }
 
-    /** Hintergrund-Prompt — abstrakt, damit kein falsches Versprechen entsteht. */
-    private static function buildPrompt(?array $gift, string $communityName): string
+    /**
+     * Hintergrund-Prompt — bewusst ABSTRAKT (keine Icons, keine Objekte, keine
+     * Menschen): konkrete Motive erzeugen Erwartungen, die das Angebot nicht
+     * einloest, und sehen nach Stock-Grafik aus. Ein starkes abstraktes
+     * Kunstwerk laesst dem Hook die Buehne und wirkt hochwertiger.
+     */
+    private static function buildPrompt(): string
     {
         $moods = [
-            'deep navy to violet gradient with soft glowing geometric shapes',
-            'dark teal and warm amber gradient with subtle light rays',
-            'midnight blue backdrop with floating soft bokeh particles',
-            'charcoal background with electric blue light streaks',
+            'explosive burst of liquid ink in electric violet and deep magenta suspended in black space',
+            'massive sweeping wave of molten gold and amber light against pure black',
+            'shattered crystalline shards refracting cyan and blue light in the dark',
+            'dense volumetric smoke pierced by sharp beams of neon teal light',
+            'swirling vortex of iridescent oil-slick colour on a black background',
+            'fractured obsidian surface with glowing orange lava veins',
         ];
-        $topic = trim(preg_replace('/[^\p{L}\p{N} ]+/u', ' ', $gift['title'] ?? $communityName));
 
-        return 'Abstract premium marketing background image. ABSOLUTELY NO TEXT, no letters, no words, '
-             . 'no watermark, no logo anywhere in the image. ' . $moods[array_rand($moods)] . '. '
-             . 'Subtle visual theme inspired by: ' . mb_substr($topic, 0, 60) . '. '
-             . 'Clean composition with plenty of empty dark space in the lower half for a text overlay. '
-             . 'Cinematic lighting, high contrast, modern, professional, 8K.';
+        return 'Abstract fine-art background, gallery quality, extremely bold and striking. '
+             . 'ABSOLUTELY NO TEXT, no letters, no numbers, no icons, no symbols, no objects, '
+             . 'no people, no watermark, no logo anywhere. '
+             . 'Subject: ' . $moods[array_rand($moods)] . '. '
+             . 'The energy and detail are concentrated in the UPPER HALF. '
+             . 'The LOWER HALF fades into deep near-black empty space for a text overlay. '
+             . 'Dramatic high contrast, deep blacks, luminous highlights, cinematic, '
+             . 'ultra sharp, 8K, editorial poster aesthetic.';
     }
 
     /** Hintergrund zuschneiden, abdunkeln, beschriften. */
-    private static function compose(string $binary, int $w, int $h, string $hook, string $linkText, ?array $gift): ?string
+    private static function compose(string $binary, int $w, int $h, string $hook, ?array $gift): ?string
     {
         $src = @imagecreatefromstring($binary);
         if (!$src) return null;
@@ -195,7 +208,6 @@ class ReferralShareImageService
         }
 
         $white  = imagecolorallocate($canvas, 255, 255, 255);
-        $muted  = imagecolorallocate($canvas, 205, 213, 230);
         $accent = imagecolorallocate($canvas, 16, 185, 129);
         $pad  = (int) round($w * 0.075);
         $maxW = $w - 2 * $pad;
@@ -203,7 +215,7 @@ class ReferralShareImageService
         // Verkleinern, bis Zeilenzahl UND Zeilenbreite passen. Nur die
         // Zeilenzahl zu pruefen reichte nicht: ein einzelnes langes Wort
         // bleibt in seiner Zeile und lief rechts aus dem Bild (v1.2).
-        $size = 92; $lines = [];
+        $size = 120; $lines = [];
         for (; $size >= 34; $size -= 4) {
             $lines = self::wrap($hook, self::FONT_BOLD, $size, $maxW);
             if (count($lines) <= 4 && self::widest($lines, self::FONT_BOLD, $size) <= $maxW) break;
@@ -216,19 +228,17 @@ class ReferralShareImageService
                       . mb_substr($gift['title'], 0, 44);
         }
 
-        $blockH = count($lines) * $lineH + ($giftLine ? 90 : 0) + 70;
-        $y = $h - (int) round($h * 0.10) - $blockH;
+        $blockH = count($lines) * $lineH + ($giftLine ? 96 : 0);
+        $y = $h - (int) round($h * 0.11) - $blockH;
 
         foreach ($lines as $line) {
             $y += $lineH;
             self::text($canvas, self::FONT_BOLD, $size, $pad, $y, $line, $white, true);
         }
         if ($giftLine) {
-            $y += 78;
-            self::text($canvas, self::FONT_BOLD, 34, $pad, $y, $giftLine, $accent, false);
+            $y += 86;
+            self::text($canvas, self::FONT_BOLD, 38, $pad, $y, $giftLine, $accent, false);
         }
-        $y += 62;
-        self::text($canvas, self::FONT_REG, 30, $pad, $y, $linkText, $muted, false);
 
         self::aiBadge($canvas, $w, $pad);
 
