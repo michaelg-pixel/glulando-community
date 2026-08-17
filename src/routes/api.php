@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — Route Loader v10.48 (Lite)
+ * glulando.de — Route Loader v10.49 (Lite)
+ * v10.49 17.08.2026: + routes-referral-share.php (Kurs weiterempfehlen /
+ *         verschenken + Geschenk-Wahl des Werbers). Die Controller
+ *         ReferralShareController und die Member-Methoden des
+ *         ReferralGiftController existierten, waren aber NIE registriert —
+ *         alle vier Endpoints liefen ins 404, die Karte im Kursbereich
+ *         verschwand daher still. Statische Pfade im MEMBER-Block.
  * v10.48 13.08.2026: + routes-ds24-referral.php (GET /api/v1/me/ds24-referral,
  *         Auth). Gibt dem eingeloggten Mitglied die serverseitig gespeicherte
  *         DS24-Partnerkennung zurueck, damit der Kauf-Link in der Community
@@ -160,6 +166,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-wp-plugin-member.php')($router); // v10.21
     (require $dir . '/routes-marketing-consent.php')($router); // v10.47 Newsletter-Opt-in
     (require $dir . '/routes-ds24-referral.php')($router); // v10.48 Partnerkennung des Mitglieds
+    (require $dir . '/routes-referral-share.php')($router); // v10.49 Kurs empfehlen/verschenken
 
     // === COMMUNITY ===
     (require $dir . '/routes-community-intel-member.php')($router);
