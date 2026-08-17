@@ -1,6 +1,15 @@
 /**
- * admin-referral-gift-patch.js v1.2  (17.08.2026)
+ * admin-referral-gift-patch.js v1.3  (17.08.2026)
  *
+ * v1.3 UX: Vollzugang und Einblick desselben Kurses schliessen sich jetzt
+ *      gegenseitig aus. Vorher standen beide als eigene Zeile mit IDENTISCHEM
+ *      Titel in der Liste — nur die kleine graue Unterzeile unterschied sie.
+ *      Wer beide anhakte, bekam im Werber-Dialog und in der Standard-Geschenk-
+ *      Auswahl zwei gleich benannte Eintraege und konnte nicht erkennen, welcher
+ *      welcher ist. Jetzt: pro Kurs genau EINE Wahl (Vollzugang ODER Einblick),
+ *      Einblick-Eintraege tragen zusaetzlich das Suffix "— Einblick" in der
+ *      Standard-Geschenk-Auswahl. Bereits gespeicherte Doppel-Auswahlen werden
+ *      beim Laden aufgeloest (Vollzugang gewinnt) und der Admin darauf hingewiesen.
  * v1.2 BUGFIX: v1.1 nutzte einen MutationObserver mit subtree:true auf
  *      #page-content. Das ist projektweit verboten (CPU-Freeze, siehe
  *      member-course-share-patch.js v1.1 und
@@ -45,6 +54,16 @@
         var n = parseFloat(v);
         if (!isFinite(n) || n <= 0) return null;
         return n.toFixed(2).replace('.', ',') + ' €';
+    }
+
+    /**
+     * v1.3: Gruppenschluessel eines Refs. course_12 und preview_12 gehoeren
+     * zum selben Kurs und duerfen nie gleichzeitig gewaehlt sein.
+     * PDFs haben keinen Partner -> null (keine Einschraenkung).
+     */
+    function groupKey(ref) {
+        var m = /^(course|preview)_(\d+)$/.exec(String(ref || ''));
+        return m ? m[2] : null;
     }
 
     // ── Tabs injizieren ────────────────────────────────────────
@@ -107,6 +126,20 @@
             return;
         }
 
+        // v1.3: Alt-Konfigurationen bereinigen — pro Kurs bleibt nur EINE Wahl.
+        // Vollzugang gewinnt, weil er das groessere Geschenk ist.
+        var cleaned = [];
+        var dropped = 0;
+        selected.forEach(function (ref) {
+            var g = groupKey(ref);
+            if (g === null) { cleaned.push(ref); return; }
+            var rival = /^course_/.test(ref) ? ('preview_' + g) : ('course_' + g);
+            if (selected.indexOf(rival) !== -1 && /^preview_/.test(ref)) { dropped++; return; }
+            cleaned.push(ref);
+        });
+        selected = cleaned;
+        if (def && selected.indexOf(def) === -1) def = selected[0] || null;
+
         var rows = options.map(function (o) {
             var isSel = selected.indexOf(o.ref) !== -1;
             var val = money(o.value_eur);
@@ -135,7 +168,8 @@
             '<label class="switch"><input type="checkbox" id="glg-enabled"' + (enabled ? ' checked' : '') + '><span class="slider"></span></label>' +
             '<span class="font-semibold">Willkommensgeschenk aktivieren</span></div>' +
             '<p class="text-sm text-muted mb-4">Der Werber w&auml;hlt beim Teilen <strong>eines</strong> dieser Geschenke aus. ' +
-            'Der Geworbene erh&auml;lt es nach der E-Mail-Best&auml;tigung. Die Punkte des Werbers bleiben davon unber&uuml;hrt.</p>' +
+            'Der Geworbene erh&auml;lt es nach der E-Mail-Best&auml;tigung. Die Punkte des Werbers bleiben davon unber&uuml;hrt. ' +
+            'Pro Kurs ist <strong>entweder</strong> der Vollzugang <strong>oder</strong> der Einblick m&ouml;glich.</p>' +
             '<div id="glg-list">' + rows + '</div>' +
             '<div id="glg-count" class="text-xs text-muted" style="margin-top:6px"></div>' +
             '<div class="form-group" style="margin-top:18px"><label class="form-label">Standard-Geschenk</label>' +
@@ -153,6 +187,12 @@
                 .map(function (c) { return c.getAttribute('data-ref'); });
         }
 
+        /** v1.3: Titel fuer die Standard-Geschenk-Auswahl eindeutig machen. */
+        function optLabel(o, ref) {
+            if (!o) return ref;
+            return o.title + (o.type === 'preview' ? ' \u2014 Einblick' : '');
+        }
+
         function sync(keepDef) {
             var sel = checked();
             cntEl.textContent = sel.length + ' von ' + MAX + ' ausgew\u00e4hlt';
@@ -160,7 +200,7 @@
             defEl.innerHTML = sel.length
                 ? sel.map(function (ref) {
                     var o = options.filter(function (x) { return x.ref === ref; })[0];
-                    return '<option value="' + esc(ref) + '">' + esc(o ? o.title : ref) + '</option>';
+                    return '<option value="' + esc(ref) + '">' + esc(optLabel(o, ref)) + '</option>';
                 }).join('')
                 : '<option value="">&mdash; noch nichts ausgew&auml;hlt &mdash;</option>';
             if (prev && sel.indexOf(prev) !== -1) defEl.value = prev;
@@ -169,6 +209,23 @@
         listEl.addEventListener('change', function (e) {
             var cb = e.target;
             if (!cb.classList || !cb.classList.contains('glg-cb')) return;
+
+            // v1.3: Gegenstueck desselben Kurses abwaehlen (Vollzugang <-> Einblick)
+            if (cb.checked) {
+                var ref = cb.getAttribute('data-ref');
+                var g = groupKey(ref);
+                if (g !== null) {
+                    var rival = /^course_/.test(ref) ? ('preview_' + g) : ('course_' + g);
+                    var other = listEl.querySelector('.glg-cb[data-ref="' + rival + '"]');
+                    if (other && other.checked) {
+                        other.checked = false;
+                        Toast.success(/^course_/.test(ref)
+                            ? 'Vollzugang gew\u00e4hlt \u2014 der Einblick wurde abgew\u00e4hlt.'
+                            : 'Einblick gew\u00e4hlt \u2014 der Vollzugang wurde abgew\u00e4hlt.');
+                    }
+                }
+            }
+
             if (cb.checked && checked().length > MAX) {
                 cb.checked = false;
                 Toast.error('Maximal ' + MAX + ' Geschenke');
@@ -177,6 +234,11 @@
         });
 
         sync(def);
+
+        if (dropped > 0) {
+            Toast.success('Pro Kurs ist nur ein Geschenk m\u00f6glich \u2014 ' + dropped +
+                ' Einblick wurde abgew\u00e4hlt. Zum \u00dcbernehmen speichern.');
+        }
 
         document.getElementById('glg-save').addEventListener('click', function () {
             var btn = this;
