@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando - Referral Share / Gift-Choice / DS24-Info Routes v1.1 (17.08.2026)
+ * glulando - Referral Share / Gift-Choice / DS24-Info Routes v1.2 (17.08.2026)
+ *
+ * v1.2: + POST /referral/ai-image (ReferralShareImageController::create).
+ *   Erzeugt ein teilbares Werbebild zum Einladungslink: KI-Hintergrund,
+ *   Hook passend zum gewaehlten Geschenk, KI-Kennzeichnung fest eingebrannt.
  *
  * v1.1: + GET /referral/ds24-info (ReferralDs24Controller::memberInfo).
  *   Dieselbe Luecke wie unten: member-referral-ds24-patch.js v3.0 wurde
@@ -20,6 +24,7 @@
  *   GET  /api/v1/referral/gift-choice     Pool + eigene Wahl
  *   POST /api/v1/referral/gift-choice     Wahl speichern
  *   GET  /api/v1/referral/ds24-info       Provisionssatz + Anmeldelink
+ *   POST /api/v1/referral/ai-image        KI-Werbebild (Story / Feed-Post)
  *
  * Alle Pfade statisch - keine Kollision mit {id}/{slug}-Wildcards.
  * Registriert in: src/routes/api.php (MEMBER-Block)
@@ -28,6 +33,7 @@
 use Glulando\Controllers\ReferralShareController;
 use Glulando\Controllers\ReferralGiftController;
 use Glulando\Controllers\ReferralDs24Controller;
+use Glulando\Controllers\ReferralShareImageController;
 use Glulando\Middleware\AuthMiddleware;
 
 return function ($router) {
@@ -37,5 +43,6 @@ return function ($router) {
         $r->get('/referral/gift-choice',   [ReferralGiftController::class, 'memberGet']);
         $r->post('/referral/gift-choice',  [ReferralGiftController::class, 'memberSet']);
         $r->get('/referral/ds24-info',     [ReferralDs24Controller::class, 'memberInfo']);
+        $r->post('/referral/ai-image',     [ReferralShareImageController::class, 'create']);
     }, [new AuthMiddleware()]);
 };
