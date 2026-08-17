@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando — ReferralController v2.1
+ * glulando — ReferralController v2.2
+ * v2.2 17.08.2026: aiText() kennt jetzt das gewaehlte Willkommensgeschenk.
+ *      Ein Einladungstext ohne konkretes Angebot ("Werde Teil unserer
+ *      Community") ist beliebig — der Grund beizutreten fehlt. Jetzt wird
+ *      das Geschenk aus ReferralGiftService in Prompt UND Fallback-Texte
+ *      eingebaut, und der Link traegt das ?g=. Beim Typ "preview" wird die
+ *      KI ausdruecklich angewiesen, NICHT den Vollzugang zu versprechen.
  * v2.1: + ds24Status()/ds24Link() — Member hinterlegt optional seine DS24-
  *        Affiliate-ID (affiliates.digistore_vendor_id). Nur dann erhaelt er
  *        10% DS24-Provision auf Kaeufe seiner geworbenen Member (Ds24VendorLinkTagger).
@@ -12,6 +18,7 @@ namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
+use Glulando\Services\ReferralGiftService;
 
 class ReferralController
 {
@@ -228,7 +235,10 @@ class ReferralController
         $rs = $this->db->query("SELECT enabled FROM referral_settings WHERE webapp_id = ? AND enabled = 1", [$webappId]);
         if (empty($rs)) { Response::error('Referral nicht aktiv.', 403); return; }
 
-        $aff = $this->db->query("SELECT promo_code FROM affiliates WHERE user_id = ? AND webapp_id = ?", [$userId, $webappId]);
+        $aff = $this->db->query(
+            "SELECT promo_code, welcome_gift_ref FROM affiliates WHERE user_id = ? AND webapp_id = ?",
+            [$userId, $webappId]
+        );
         if (empty($aff)) { Response::error('Kein Referral-Link.', 404); return; }
 
         $webapp = $this->db->query("SELECT subdomain, name FROM webapps WHERE id = ?", [$webappId]);
@@ -236,27 +246,68 @@ class ReferralController
         $communityName = $webapp[0]->name ?? 'die Community';
         $referralLink = "https://{$subdomain}.glulando.de/ref/{$aff[0]->promo_code}";
 
+        // Geschenk-Kontext: der Einladungstext soll bewerben, was der
+        // Eingeladene konkret bekommt — sonst fehlt der Grund beizutreten.
+        $gift = ReferralGiftService::sanitizeChoice($webappId, $aff[0]->welcome_gift_ref ?? null);
+        $giftLabel = $gift ? ReferralGiftService::label($gift) : null;
+        $giftType  = $gift['type'] ?? '';
+        if ($gift) {
+            $referralLink .= '?g=' . rawurlencode($gift['ref']);
+        }
+
         $u = $this->db->query("SELECT first_name, name FROM users WHERE id = ?", [$userId]);
         $memberName = $u[0]->first_name ?: explode(' ', $u[0]->name ?? 'du')[0];
 
+        // Fallback ohne KI — nennt das Geschenk ebenfalls, sonst waere der
+        // Ausfallpfad schwaecher als der Normalfall.
+        $giftSentence = $giftLabel
+            ? ($giftType === 'preview'
+                ? " Als Willkommensgeschenk bekommst du einen kostenlosen Einblick in den Kurs \u{201E}" . ($gift['title'] ?? '') . "\u{201C}."
+                : ' Als Willkommensgeschenk bekommst du ' . $giftLabel . '.')
+            : '';
+
         $fallback = [
-            ['kanal' => 'WhatsApp', 'text' => "Hey! Ich bin gerade in {$communityName} und wollte dich einladen. Schau mal rein: {$referralLink}"],
-            ['kanal' => 'Instagram', 'text' => "\u{1F680} Gerade total begeistert von {$communityName}! Willst du auch dabei sein? {$referralLink}"],
-            ['kanal' => 'Allgemein', 'text' => "Ich empfehle {$communityName} \u2013 wirklich wertvoll! Mein Link: {$referralLink}"],
+            ['kanal' => 'WhatsApp', 'text' => "Hey! Ich bin gerade in {$communityName}.{$giftSentence} Schau mal rein: {$referralLink}"],
+            ['kanal' => 'Instagram', 'text' => "\u{1F680} Gerade total begeistert von {$communityName}!{$giftSentence} \u{2728} Hier gehts rein: {$referralLink}"],
+            ['kanal' => 'Allgemein', 'text' => "Ich empfehle {$communityName}.{$giftSentence} Mein Link: {$referralLink}"],
         ];
 
         try {
             $ai = new \Glulando\Services\AiService();
             $model = $ai->resolveModel($webappId, 'coaching');
-            $sys = 'Du bist Marketing-Experte. Erstelle 3 Einladungstexte. Antworte NUR als JSON-Array ohne Backticks: [{"kanal":"WhatsApp","text":"..."},{"kanal":"Instagram","text":"..."},{"kanal":"Allgemein","text":"..."}]';
-            $prompt = "Name: {$memberName}\nCommunity: {$communityName}\nLink: {$referralLink}\n\nWhatsApp: persoenlich, max 3 Saetze, Link am Ende. Instagram: 2-3 Emojis, motivierend. Allgemein: professionell, 2 Saetze.";
-            $result = $ai->chat($sys, [['role' => 'user', 'content' => $prompt]], $model, $webappId, 0.9, 400);
+
+            $sys = 'Du bist Marketing-Experte. Erstelle 3 Einladungstexte. '
+                 . 'Das Willkommensgeschenk ist der wichtigste Grund beizutreten und MUSS in jedem Text konkret vorkommen. '
+                 . 'Erfinde keine Inhalte, Preise oder Versprechen, die nicht im Briefing stehen. '
+                 . 'Antworte NUR als JSON-Array ohne Backticks: '
+                 . '[{"kanal":"WhatsApp","text":"..."},{"kanal":"Instagram","text":"..."},{"kanal":"Allgemein","text":"..."}]';
+
+            $giftBlock = '';
+            if ($giftLabel) {
+                $giftBlock = "Willkommensgeschenk fuer den Eingeladenen: {$giftLabel}\n";
+                if ($giftType === 'preview') {
+                    $giftBlock .= "WICHTIG: Das ist ein kostenloser EINBLICK in den Kurs (nur die Gratis-Lektionen), "
+                                . "NICHT der komplette Kurs. Bewirb es als kostenlosen Einblick zum Reinschnuppern, "
+                                . "niemals als Vollzugang.\n";
+                } elseif ($giftType === 'course') {
+                    $giftBlock .= "Das ist der komplette Kurs mit allen Lektionen, geschenkt.\n";
+                }
+            } else {
+                $giftBlock = "Kein Willkommensgeschenk aktiv — wirb mit der Community selbst.\n";
+            }
+
+            $prompt = "Name: {$memberName}\nCommunity: {$communityName}\n{$giftBlock}Link: {$referralLink}\n\n"
+                    . "WhatsApp: persoenlich, max 3 Saetze, Geschenk nennen, Link am Ende. "
+                    . "Instagram: 2-3 Emojis, motivierend, Geschenk nennen. "
+                    . "Allgemein: professionell, 2 Saetze, Geschenk nennen.";
+
+            $result = $ai->chat($sys, [['role' => 'user', 'content' => $prompt]], $model, $webappId, 0.9, 450);
             $raw = preg_replace('/```json\s*|```\s*/i', '', trim($result['content'] ?? ''));
             $texts = json_decode($raw, true);
             if (empty($texts) || !is_array($texts)) throw new \Exception('JSON leer');
-            Response::success(['texts' => $texts, 'link' => $referralLink]);
+            Response::success(['texts' => $texts, 'link' => $referralLink, 'gift' => $giftLabel]);
         } catch (\Throwable $e) {
-            Response::success(['texts' => $fallback, 'link' => $referralLink]);
+            Response::success(['texts' => $fallback, 'link' => $referralLink, 'gift' => $giftLabel]);
         }
     }
 
