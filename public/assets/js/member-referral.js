@@ -1,8 +1,14 @@
 /**
- * glulando SPA — Member Referral v2.4
- * v2.4: Weibliche Ansprache — "Freundin"/"Freundinnen" statt "Freund"/"Freunde"
- *       (Zielgruppe der Community). Betrifft Seitentitel, H1 und Schritt 2
- *       der "So funktioniert's"-Box.
+ * glulando SPA — Member Referral v2.5
+ * v2.5 17.08.2026: NEUTRALE ANSPRACHE. v2.4 hatte die Seite auf "Freundin"/
+ *       "Freundinnen" umgestellt — passend zur damaligen Zielgruppe, aber
+ *       falsch fuer die Community "Online Geld verdienen & Online-Business":
+ *       dort wird nicht nur im Freundeskreis geworben, sondern auch an
+ *       Bekannte und an voellig Fremde (Social Media, Foren, Ads). Die
+ *       weibliche Formulierung schloss beides sprachlich aus und wirkte auf
+ *       maennliche Mitglieder wie ein fremdes Produkt. Jetzt: "Freunde &
+ *       Bekannte", Schritt 2 ohne Geschlecht und ohne Naehe-Annahme.
+ * v2.4: Weibliche Ansprache (ersetzt durch v2.5)
  * v2.3: + 48h-Hinweis (Punkte werden nach Aktivitaets-Pruefung des geworbenen
  *        Mitglieds gutgeschrieben, kann bis zu 48 Std. dauern)
  * v2.2: + Reward-Vorschau-Karte (zeigt Top-Rewards aus dem Shop, einlösbar mit Punkten)
@@ -11,7 +17,7 @@
  */
 
 async function PageMemberReferral(_, el) {
-    Layout.setTitle('Freundinnen einladen');
+    Layout.setTitle('Mitglieder werben');
     el.innerHTML = '<div class="skeleton" style="height:400px"></div>';
 
     // Parallel: Referral-Daten + Reward-Shop (für Vorschau)
@@ -45,7 +51,7 @@ async function PageMemberReferral(_, el) {
         .slice(0, 3);
 
     el.innerHTML = `
-    <h1 class="page-title">&#x1F381; Freundinnen einladen</h1>
+    <h1 class="page-title">&#x1F381; Mitglieder werben</h1>
     ${data.welcome_text ? `<p class="text-muted mb-4" style="max-width:600px;">${H.esc(data.welcome_text)}</p>` : ''}
 
     <div class="card mb-4" style="background:linear-gradient(135deg,var(--primary),var(--primary-dark,#5b21b6));color:#fff;border:none;">
@@ -111,8 +117,8 @@ async function PageMemberReferral(_, el) {
     <div class="card mb-4"><div class="card-body">
         <h3 class="mb-3">So funktioniert&#x2019;s</h3>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;">
-            <div style="text-align:center;padding:12px;"><div style="font-size:28px;margin-bottom:6px;">1&#xFE0F;&#x20E3;</div><div class="font-semibold mb-1">Link teilen</div><div class="text-sm text-muted">Kopiere deinen Link oder nutze WhatsApp/QR-Code</div></div>
-            <div style="text-align:center;padding:12px;"><div style="font-size:28px;margin-bottom:6px;">2&#xFE0F;&#x20E3;</div><div class="font-semibold mb-1">Freundin tritt bei</div><div class="text-sm text-muted">Deine Freundin registriert sich und wird aktives Mitglied</div></div>
+            <div style="text-align:center;padding:12px;"><div style="font-size:28px;margin-bottom:6px;">1&#xFE0F;&#x20E3;</div><div class="font-semibold mb-1">Link teilen</div><div class="text-sm text-muted">Mit Freunden, Bekannten oder &ouml;ffentlich &mdash; per WhatsApp, Social Media oder QR-Code</div></div>
+            <div style="text-align:center;padding:12px;"><div style="font-size:28px;margin-bottom:6px;">2&#xFE0F;&#x20E3;</div><div class="font-semibold mb-1">Jemand tritt bei</div><div class="text-sm text-muted">Wer &uuml;ber deinen Link kommt, registriert sich und wird aktives Mitglied</div></div>
             <div style="text-align:center;padding:12px;"><div style="font-size:28px;margin-bottom:6px;">3&#xFE0F;&#x20E3;</div><div class="font-semibold mb-1">Punkte einl&ouml;sen</div><div class="text-sm text-muted">Du bekommst ${pts} Punkte &mdash; einl&ouml;sbar im Rewards-Shop</div></div>
         </div>
         <div style="margin-top:14px;padding:10px 12px;background:var(--bg-secondary);border-radius:8px;font-size:13px;color:var(--text-muted);display:flex;gap:8px;align-items:flex-start;">
