@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando — ReferralController v2.2
+ * glulando — ReferralController v2.3
+ * v2.3 17.08.2026: Link-Pflicht. Die KI liess den Einladungslink in
+ *      Instagram- und Allgemein-Text teilweise weg — ein Werbetext ohne Link
+ *      ist wertlos. Jetzt fordert der Prompt ihn in JEDEM Text, und
+ *      ensureLink() haengt ihn serverseitig an, falls er trotzdem fehlt.
  * v2.2 17.08.2026: aiText() kennt jetzt das gewaehlte Willkommensgeschenk.
  *      Ein Einladungstext ohne konkretes Angebot ("Werde Teil unserer
  *      Community") ist beliebig — der Grund beizutreten fehlt. Jetzt wird
@@ -279,6 +283,7 @@ class ReferralController
             $sys = 'Du bist Marketing-Experte. Erstelle 3 Einladungstexte. '
                  . 'Das Willkommensgeschenk ist der wichtigste Grund beizutreten und MUSS in jedem Text konkret vorkommen. '
                  . 'Erfinde keine Inhalte, Preise oder Versprechen, die nicht im Briefing stehen. '
+                 . 'Der Einladungslink MUSS unveraendert in JEDEM der drei Texte stehen. '
                  . 'Antworte NUR als JSON-Array ohne Backticks: '
                  . '[{"kanal":"WhatsApp","text":"..."},{"kanal":"Instagram","text":"..."},{"kanal":"Allgemein","text":"..."}]';
 
@@ -298,17 +303,39 @@ class ReferralController
 
             $prompt = "Name: {$memberName}\nCommunity: {$communityName}\n{$giftBlock}Link: {$referralLink}\n\n"
                     . "WhatsApp: persoenlich, max 3 Saetze, Geschenk nennen, Link am Ende. "
-                    . "Instagram: 2-3 Emojis, motivierend, Geschenk nennen. "
-                    . "Allgemein: professionell, 2 Saetze, Geschenk nennen.";
+                    . "Instagram: 2-3 Emojis, motivierend, Geschenk nennen, Link am Ende. "
+                    . "Allgemein: professionell, 2 Saetze, Geschenk nennen, Link am Ende.";
 
             $result = $ai->chat($sys, [['role' => 'user', 'content' => $prompt]], $model, $webappId, 0.9, 450);
             $raw = preg_replace('/```json\s*|```\s*/i', '', trim($result['content'] ?? ''));
             $texts = json_decode($raw, true);
             if (empty($texts) || !is_array($texts)) throw new \Exception('JSON leer');
+            $texts = $this->ensureLink($texts, $referralLink);
+            if (empty($texts)) throw new \Exception('Texte unbrauchbar');
             Response::success(['texts' => $texts, 'link' => $referralLink, 'gift' => $giftLabel]);
         } catch (\Throwable $e) {
             Response::success(['texts' => $fallback, 'link' => $referralLink, 'gift' => $giftLabel]);
         }
+    }
+
+    /**
+     * Sicherheitsnetz: ohne Link ist ein Einladungstext wertlos. Die KI laesst
+     * ihn gelegentlich weg — dann wird er hier angehaengt, statt dem Mitglied
+     * einen unbrauchbaren Text zu zeigen.
+     */
+    private function ensureLink(array $texts, string $link): array
+    {
+        $out = [];
+        foreach ($texts as $t) {
+            if (!is_array($t)) continue;
+            $body = trim((string) ($t['text'] ?? ''));
+            if ($body === '') continue;
+            if (strpos($body, $link) === false) {
+                $body = rtrim($body) . ' ' . $link;
+            }
+            $out[] = ['kanal' => (string) ($t['kanal'] ?? 'Allgemein'), 'text' => $body];
+        }
+        return $out;
     }
 
     // ═══════════════════════════════════════════════════════════
