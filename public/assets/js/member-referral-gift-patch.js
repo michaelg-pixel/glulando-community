@@ -1,15 +1,13 @@
 /**
- * member-referral-gift-patch.js v1.1  (15.08.2026)
+ * member-referral-gift-patch.js v1.2  (17.08.2026)
  *
- * v1.1: + WIDGET-VARIANTE. v1.0 haengte ausschliesslich am Link-Block der
- *       Seite /referral (#ref-link). Auf Mobile arbeitet der Member aber fast
- *       ausschliesslich mit dem Widget "Mein Werbelink" (.cw-card, my_referral)
- *       — dort war vom Geschenk nichts zu sehen. Jetzt bekommt die Widget-Karte
- *       eine kompakte Zeile "Geschenk: … · Aendern". Die vollstaendige Auswahl
- *       bleibt auf /referral, weil im Widget kein Platz fuer eine Radio-Liste
- *       ist. Erkennung wie in community-widget-referral-lock-patch.js ueber
- *       .cw-card in cw-wrap / cw-dash-col / cw-drawer, per Interval statt
- *       Observer (gleiches Muster wie der Lock-Patch).
+ * v1.2: KLARERE AUSWAHL. Bisher stand in jeder Zeile nur der Kurstitel —
+ *       Vollzugang und Vorschau sahen dadurch identisch aus und der Werber
+ *       musste den Kleintext lesen, um den Unterschied zu erkennen. Jetzt
+ *       traegt jede Zeile einen farbigen Typ-Chip ("Voller Kurs" /
+ *       "Nur Vorschau" / "PDF") plus eine Nutzen-Zeile in Klartext.
+ *       Reine Darstellungsaenderung, keine API-Aenderung.
+ * v1.1: + WIDGET-VARIANTE (kompakte Zeile in der Karte "Mein Werbelink").
  * v1.0: Karte "Dein Geschenk fuer neue Mitglieder" auf /referral.
  *
  * Der Werber waehlt EINES der vom Admin freigegebenen Geschenke. Die Wahl
@@ -95,23 +93,62 @@
         });
     }
 
+    /** Typ-Chip + Klartext-Nutzen. Nimmt dem Werber die Rate-Arbeit ab. */
+    function meta(item) {
+        var t = item.type || '';
+        if (t === 'preview') {
+            return {
+                chip: 'Nur Vorschau',
+                bg: 'rgba(59,130,246,.16)',
+                fg: '#60a5fa',
+                desc: 'Die kostenlosen Lektionen des Kurses'
+            };
+        }
+        if (t === 'course') {
+            var v = Number(item.value_eur);
+            var val = (isFinite(v) && v > 0)
+                ? ' \u00b7 Wert ' + v.toFixed(2).replace('.', ',') + ' \u20AC'
+                : '';
+            return {
+                chip: 'Voller Kurs',
+                bg: 'rgba(16,185,129,.16)',
+                fg: '#34d399',
+                desc: 'Kompletter Zugang zu allen Lektionen' + val
+            };
+        }
+        return {
+            chip: 'PDF',
+            bg: 'rgba(148,163,184,.18)',
+            fg: '#94a3b8',
+            desc: 'Sofort-Download nach dem Beitritt'
+        };
+    }
+
     function renderPage(card, data) {
         var rows = data.items.map(function (i) {
+            var m = meta(i);
             var checked = (i.ref === data.current) ? ' checked' : '';
-            return '<label class="glgift-row" style="display:flex;align-items:center;gap:12px;padding:12px;border:1px solid var(--border,#e2e8f0);border-radius:12px;margin-bottom:8px;cursor:pointer;min-height:56px">' +
+            return '<label class="glgift-row" style="display:flex;align-items:flex-start;gap:12px;padding:12px;' +
+                'border:1px solid var(--border,#e2e8f0);border-radius:12px;margin-bottom:8px;cursor:pointer">' +
                 '<input type="radio" name="glgift" class="glgift-rb" value="' + esc(i.ref) + '"' + checked +
-                ' style="width:20px;height:20px;flex-shrink:0">' +
-                '<span style="font-size:20px;flex-shrink:0">' + esc(i.icon || '🎁') + '</span>' +
+                ' style="width:20px;height:20px;flex-shrink:0;margin-top:2px">' +
+                '<span style="font-size:20px;flex-shrink:0;line-height:1.2">' + esc(i.icon || '\uD83C\uDF81') + '</span>' +
                 '<span style="flex:1;min-width:0">' +
-                '<span style="display:block;font-weight:600;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(i.title) + '</span>' +
-                '<span style="display:block;font-size:12px;color:var(--text-muted,#64748b)">' + esc(i.label || '') + '</span>' +
+                '<span style="display:flex;align-items:center;gap:7px;flex-wrap:wrap">' +
+                '<span style="font-weight:600;font-size:14px;word-break:break-word">' + esc(i.title) + '</span>' +
+                '<span style="flex-shrink:0;font-size:10.5px;font-weight:700;letter-spacing:.02em;' +
+                'padding:2px 7px;border-radius:999px;background:' + m.bg + ';color:' + m.fg + '">' +
+                esc(m.chip) + '</span>' +
+                '</span>' +
+                '<span style="display:block;margin-top:3px;font-size:12px;line-height:1.4;' +
+                'color:var(--text-muted,#64748b)">' + esc(m.desc) + '</span>' +
                 '</span></label>';
         }).join('');
 
         card.innerHTML = '<div class="card-body">' +
             '<h3 style="margin:0 0 6px">&#x1F381; Dein Geschenk f&uuml;r neue Mitglieder</h3>' +
-            '<p class="text-sm text-muted" style="margin:0 0 14px">Wer &uuml;ber deinen Link beitritt, bekommt das hier geschenkt &mdash; ' +
-            'sobald die E-Mail best&auml;tigt ist. Deine Punkte bleiben davon unber&uuml;hrt.</p>' +
+            '<p class="text-sm text-muted" style="margin:0 0 14px">W&auml;hle EIN Geschenk. Wer &uuml;ber deinen Link ' +
+            'beitritt, bekommt genau das &mdash; sobald die E-Mail best&auml;tigt ist. Deine Punkte bleiben unber&uuml;hrt.</p>' +
             rows +
             '<button class="btn btn-primary" id="glgift-save" style="margin-top:6px">Auswahl speichern</button>' +
             '</div>';
