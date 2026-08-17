@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando — ReferralShareImageController v1.0 (17.08.2026)
+ * glulando — ReferralShareImageController v1.1 (17.08.2026)
+ *
+ * v1.1: Kein Link mehr ans Bild (Service v1.3) — ein Link im Bild ist nicht
+ *       klickbar. Dafuer schaerferer Hook-Prompt: max 6 Woerter, Neugier
+ *       statt Beschreibung. Der Link steht weiterhin im Response, damit ihn
+ *       das Frontend fuer Caption/Bio anbieten kann.
  *
  * POST /api/v1/referral/ai-image
  * Body: { format: "story"|"post", hook?: "..." }
@@ -8,7 +13,7 @@
  * Erzeugt EIN teilbares Werbebild fuer den Einladungslink. Der Hook kommt
  * aus der KI und bezieht sich auf das gewaehlte Willkommensgeschenk — ohne
  * konkretes Angebot ist ein Werbebild beliebig. Uebergibt der Aufrufer einen
- * eigenen Hook, wird dieser verwendet (max. 90 Zeichen).
+ * eigenen Hook, wird dieser verwendet (max. 70 Zeichen).
  *
  * Eigener Controller statt Erweiterung von ReferralController: Bild-Erzeugung
  * dauert 10-30s und soll die schlanken Text-Endpunkte nicht mitbelasten.
@@ -56,13 +61,13 @@ class ReferralShareImageController
         $communityName = $wa->name ?? 'unsere Community';
 
         $gift = ReferralGiftService::sanitizeChoice($wid, $aff->welcome_gift_ref ?? null);
-        $link = $sub . '.glulando.de/ref/' . $aff->promo_code;
+        $link = 'https://' . $sub . '.glulando.de/ref/' . $aff->promo_code;
 
         $hook = isset($data['hook']) && is_string($data['hook']) ? trim($data['hook']) : '';
         if ($hook === '') $hook = $this->buildHook($wid, $communityName, $gift);
-        $hook = mb_substr($hook, 0, 90);
+        $hook = mb_substr($hook, 0, 70);
 
-        $res = ReferralShareImageService::generate($wid, $format, $hook, $link, $communityName, $gift);
+        $res = ReferralShareImageService::generate($wid, $format, $hook, $gift);
         if (empty($res['success'])) {
             Response::error($res['error'] ?? 'Bild konnte nicht erstellt werden.', 502);
             return;
@@ -75,6 +80,7 @@ class ReferralShareImageController
             'format'   => $format,
             'hook'     => $hook,
             'gift'     => ReferralGiftService::label($gift),
+            'link'     => $link,
             'ai_label' => true,
         ]);
     }
@@ -99,9 +105,11 @@ class ReferralShareImageController
             $ai = new \Glulando\Services\AiService();
             $model = $ai->resolveModel($webappId, 'coaching');
 
-            $sys = 'Du schreibst Werbe-Hooks fuer Social-Media-Bilder auf Deutsch. '
-                 . 'Antworte NUR mit dem Hook-Text, ohne Anfuehrungszeichen, ohne Emojis, ohne Hashtags. '
-                 . 'Maximal 8 Woerter. Kein Versprechen, das nicht im Briefing steht.';
+            $sys = 'Du schreibst knallharte Werbe-Hooks fuer Social-Media-Bilder auf Deutsch. '
+                 . 'MAXIMAL 6 Woerter. Kurze, starke Woerter. '
+                 . 'Der Hook weckt Neugier oder benennt einen klaren Gewinn — er beschreibt nicht. '
+                 . 'Keine Anfuehrungszeichen, keine Emojis, keine Hashtags, kein Punkt am Ende. '
+                 . 'Kein Versprechen, das nicht im Briefing steht, keine erfundenen Zahlen.';
 
             $brief = "Community: {$communityName}\n";
             if ($title !== '') {
@@ -116,7 +124,7 @@ class ReferralShareImageController
             $hook = trim(str_replace(['"', "\n", "\r", '*'], [' ', ' ', ' ', ''], $hook));
             $hook = trim(preg_replace('/\s+/u', ' ', $hook));
 
-            return ($hook !== '' && mb_strlen($hook) <= 90) ? $hook : $fallback;
+            return ($hook !== '' && mb_strlen($hook) <= 70) ? $hook : $fallback;
         } catch (\Throwable $e) {
             error_log('[ReferralShareImage] hook failed: ' . $e->getMessage());
             return $fallback;
