@@ -1,14 +1,15 @@
 <?php
 /**
- * glulando — ReferralGiftService v1.2
+ * glulando — ReferralGiftService v1.3
  *
- * v1.2 15.08.2026: Die Anzahl der Gratis-Lektionen steht nicht mehr im
- *      Member-Text. "Einblick in den Kurs X (1 Gratis-Lektion)" macht das
- *      Geschenk kleiner als es wirkt — und die genaue Zahl interessiert den
- *      Eingeladenen an dieser Stelle nicht. Ohne Zahl bleibt die Aussage
- *      trotzdem ehrlich: es ist ausdruecklich ein "Einblick", kein Kurs.
- *      preview_count bleibt im Rueckgabewert erhalten — das ADMIN-UI zeigt
- *      die Zahl weiterhin an, dort ist sie wichtig.
+ * v1.3 17.08.2026: SELLABLE-GUARD fuer den Typ "preview". Ein Anfuetter-
+ *      Geschenk funktioniert nur, wenn hinter den gesperrten Lektionen auch
+ *      etwas zu KAUFEN ist. Hat ein Kurs weder Preis noch DS24-Produkt-ID,
+ *      sieht der Geworbene ein Schloss ohne Ausweg — Frust statt Kaufimpuls.
+ *      Solche Kurse bieten jetzt keine "preview"-Option mehr an (weder im
+ *      Admin-Pool noch beim Aufloesen). Der Vollzugang bleibt unberuehrt.
+ *      Bereits gespeicherte preview-Refs fallen dadurch still aus dem Pool.
+ * v1.2 15.08.2026: Anzahl der Gratis-Lektionen nicht mehr im Member-Text.
  * v1.1 15.08.2026: + Geschenk-Typ "preview" (Anfuettern).
  * v1.0: Admin-Pool (Kurse / PDF-Resources), Whitelist + Resolver.
  *
@@ -40,9 +41,21 @@ class ReferralGiftService
     }
 
     /**
+     * Kann dieser Kurs ueberhaupt gekauft werden?
+     * Ohne Preis UND ohne DS24-Produkt fuehrt das Schloss ins Leere —
+     * dann ergibt ein "Einblick"-Geschenk keinen Sinn.
+     */
+    private static function isSellable($course): bool
+    {
+        $price = isset($course->price) ? (float) $course->price : 0.0;
+        $ds24  = trim((string) ($course->digistore_product_id ?? ''));
+        return ($price > 0) || ($ds24 !== '');
+    }
+
+    /**
      * Alles, was der Admin freigeben KANN (Auswahlliste im Admin-UI).
-     * Kurse erscheinen doppelt, wenn sie Vorschau-Lektionen haben:
-     * einmal als Vollzugang, einmal als "Gratis-Einblick".
+     * Kurse erscheinen doppelt, wenn sie Vorschau-Lektionen haben UND
+     * verkaeuflich sind: einmal als Vollzugang, einmal als "Gratis-Einblick".
      */
     public static function availableOptions(int $webappId): array
     {
@@ -52,7 +65,7 @@ class ReferralGiftService
 
         try {
             $courses = $db->query(
-                "SELECT c.id, c.title, c.price, c.thumbnail_url,
+                "SELECT c.id, c.title, c.price, c.thumbnail_url, c.digistore_product_id,
                         (SELECT COUNT(*) FROM course_videos v
                           WHERE v.course_id = c.id AND v.is_free_preview = 1
                             AND v.video_url IS NOT NULL AND v.video_url <> '') AS preview_count
@@ -71,7 +84,7 @@ class ReferralGiftService
                     'icon'      => "\u{1F393}",
                 ];
                 $pc = (int) ($c->preview_count ?? 0);
-                if ($pc > 0) {
+                if ($pc > 0 && self::isSellable($c)) {
                     $out[] = [
                         'ref'           => 'preview_' . (int) $c->id,
                         'type'          => 'preview',
@@ -127,7 +140,7 @@ class ReferralGiftService
         try {
             if ($type === 'course' || $type === 'preview') {
                 $r = $db->queryOne(
-                    "SELECT c.id, c.title, c.price, c.thumbnail_url,
+                    "SELECT c.id, c.title, c.price, c.thumbnail_url, c.digistore_product_id,
                             (SELECT COUNT(*) FROM course_videos v
                               WHERE v.course_id = c.id AND v.is_free_preview = 1
                                 AND v.video_url IS NOT NULL AND v.video_url <> '') AS preview_count
@@ -138,9 +151,14 @@ class ReferralGiftService
                 if (!$r) return null;
 
                 $pc = (int) ($r->preview_count ?? 0);
-                // Ein Einblick ohne freigegebene Lektion waere ein leeres
-                // Versprechen -> gilt als nicht verfuegbar.
-                if ($type === 'preview' && $pc < 1) return null;
+                if ($type === 'preview') {
+                    // Ein Einblick ohne freigegebene Lektion waere ein leeres
+                    // Versprechen -> gilt als nicht verfuegbar.
+                    if ($pc < 1) return null;
+                    // Ohne Kaufmoeglichkeit endet der Einblick in einer
+                    // Sackgasse -> ebenfalls nicht verfuegbar (v1.3).
+                    if (!self::isSellable($r)) return null;
+                }
 
                 return [
                     'ref'           => $ref,
