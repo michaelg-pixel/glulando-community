@@ -1,5 +1,14 @@
 /**
- * admin-layout-rail.js v4.5 (LITE)
+ * admin-layout-rail.js v4.6 (LITE)
+ * v4.6 17.08.2026: + NAV "Empfehlungen" (/admin/referral, Share-Icon) direkt
+ *                  nach "Punkte & Rewards". Die Seite war ueber
+ *                  sidebar-lite-patch v2.23 nur im Mobile-Drawer sichtbar; im
+ *                  Desktop-Rail fehlte sie, und die Rail blendet die klassische
+ *                  .sidebar per CSS komplett aus -> auf dem Desktop war der
+ *                  Empfehlungs-/Geschenk-/Provisions-Bereich NUR per direkter
+ *                  URL erreichbar. Gleicher Fehler wie zuvor bei "Termine"
+ *                  (v4.5) und "Funnels & Seiten" (v4.2). data-lite-v 44 -> 45
+ *                  erzwingt Rail-Rebuild. Route: admin-referral.js.
  * v4.5 22.07.2026: + NAV "Termine" (/admin/booking, Kalender-Icon) nach
  *                  Auto-Post-Kalender. Der Termin-/Booking-Bereich (Calendly-Clone)
  *                  war ueber sidebar-lite-patch nur im Mobile-Drawer sichtbar, im
@@ -57,8 +66,10 @@ var SVG_VIDEO='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke
 var SVG_FUNNEL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18l-7 8v6l-4 2v-8L3 5z"/></svg>';
 // v4.3: Wissensbasis-Icon (Datenbank)
 var SVG_DB='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>';
+// v4.6: Share-Icon (drei verbundene Knoten) fuer "Empfehlungen" /admin/referral
+var SVG_SHARE='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.6" y1="10.5" x2="15.4" y2="6.5"/><line x1="8.6" y1="13.5" x2="15.4" y2="17.5"/></svg>';
 
-// === LITE-NAV (15 Eintraege - + Termine nach Auto-Post-Kalender) ===
+// === LITE-NAV (16 Eintraege - + Empfehlungen nach Punkte & Rewards) ===
 var NAV=[
  {p:'/admin/home',i:'home',l:'Home'},
  {p:'/dashboard',i:'_community',l:'Community'},
@@ -68,6 +79,7 @@ var NAV=[
  {p:'/admin/courses',i:'_video',l:'Videokurse'},
  {p:'/admin/knowledge',i:'_db',l:'KI-Wissensbasis'},
  {p:'/admin/gamification',i:'_trophy',l:'Punkte & Rewards'},
+ {p:'/admin/referral',i:'_share',l:'Empfehlungen'},
  {p:'/admin/affiliate-products',i:'_shop',l:'Affiliate-Produkte'},
  {p:'/admin/builder',i:'_funnel',l:'Funnels & Seiten'},
  {p:'/admin/branding',i:'_pal',l:'Branding'},
@@ -89,6 +101,7 @@ function ico(k){
  if(k==='_video')return SVG_VIDEO;
  if(k==='_funnel')return SVG_FUNNEL;
  if(k==='_db')return SVG_DB;
+ if(k==='_share')return SVG_SHARE;
  return(typeof Icons!=='undefined'&&Icons[k])||'';
 }
 // v4.4: /diary + /fridge-scan ergaenzt — Admin-Direktaufruf der Member-Tools
@@ -181,9 +194,9 @@ function injectRail(){
  if(State.user.role !== 'admin' && State.user.role !== 'superadmin') return;
  forceLight();injectCSS();
  var existing = document.getElementById('admin-rail');
- if(existing && existing.getAttribute('data-lite-v') === '44'){updateActive();return;}
+ if(existing && existing.getAttribute('data-lite-v') === '45'){updateActive();return;}
  if(existing) existing.remove();
- var rail=document.createElement('div');rail.id='admin-rail';rail.setAttribute('data-lite-v','44');
+ var rail=document.createElement('div');rail.id='admin-rail';rail.setAttribute('data-lite-v','45');
  var top='<div class="ar-top">'+NAV.map(function(n){
   return '<button class="ar-btn" data-path="'+n.p+'" title="'+n.l+'"><span class="icon">'+ico(n.i)+'</span></button>';
  }).join('')+'</div>';
@@ -242,5 +255,5 @@ var poll=setInterval(function(){
 
 window.AdminRail = { inject: injectRail, remove: removeRail, update: updateActive };
 
-console.log('[AdminRail] v4.5 LITE - + Termine (/admin/booking)');
+console.log('[AdminRail] v4.6 LITE - + Empfehlungen (/admin/referral)');
 })();
