@@ -1,5 +1,11 @@
 /**
- * member-referral-ai-image-patch.js v1.0  (17.08.2026)
+ * member-referral-ai-image-patch.js v1.1  (17.08.2026)
+ *
+ * v1.1: POSITION. v1.0 haengte die Bild-Karte direkt unter die Geschenk-Karte,
+ *       also GANZ OBEN — der Werbetext-Generator lag dadurch weit darunter und
+ *       wurde uebersehen ("ich sehe nur das Bild"). Richtige Reihenfolge ist
+ *       Text zuerst, Bild danach: die Karte haengt jetzt unter der Karte mit
+ *       den KI-Einladungstexten (#ref-ki-btn).
  *
  * Karte "KI-Werbebilder" auf /referral. Der Werber erzeugt ein Story- oder
  * Feed-Bild mit Hook passend zum gewaehlten Willkommensgeschenk.
@@ -24,12 +30,12 @@
     }
 
     function inject() {
-        // Der Anker kann wechseln (Geschenk-Karte erscheint erst spaeter) —
-        // deshalb zusaetzlich zur Host-Markierung auf die Karte selbst pruefen.
+        // Anker: die Karte mit den KI-Einladungstexten. Das Bild ist der
+        // zweite Schritt nach dem Text — nicht umgekehrt.
         if (document.getElementById('glaiimg-card')) return;
-        var linkInput = document.getElementById('ref-link');
-        if (!linkInput) return;
-        var host = document.getElementById('glgift-card') || linkInput.closest('.card');
+        var kiBtn = document.getElementById('ref-ki-btn');
+        if (!kiBtn) return;
+        var host = kiBtn.closest('.card');
         if (!host || host.hasAttribute(FLAG)) return;
         host.setAttribute(FLAG, '1');
 
@@ -39,8 +45,8 @@
         card.innerHTML =
             '<div class="card-body">' +
             '<h3 style="margin:0 0 6px">&#x1F5BC;&#xFE0F; KI-Werbebilder</h3>' +
-            '<p class="text-sm text-muted" style="margin:0 0 14px">Fertiges Bild mit starkem Hook &mdash; ' +
-            'passend zu deinem gew&auml;hlten Geschenk. Jedes Bild ist sichtbar als KI-generiert gekennzeichnet.</p>' +
+            '<p class="text-sm text-muted" style="margin:0 0 14px">Passendes Bild zum Werbetext oben &mdash; ' +
+            'mit starkem Hook und deinem Geschenk. Jedes Bild ist sichtbar als KI-generiert gekennzeichnet.</p>' +
             '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
             '<button class="btn btn-primary glaiimg-go" data-fmt="story" style="flex:1;min-width:140px;min-height:44px">Story 9:16</button>' +
             '<button class="btn btn-secondary glaiimg-go" data-fmt="post" style="flex:1;min-width:140px;min-height:44px">Feed-Post 4:5</button>' +
