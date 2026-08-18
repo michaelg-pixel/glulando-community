@@ -1,7 +1,25 @@
 /**
- * wsf-room-push-ask-patch.js v1.0 (18.08.2026)
+ * wsf-room-push-ask-patch.js v1.1 (18.08.2026)
  *
  * Fragt die Push-Erinnerung im WARTERAUM ab — mit dem gebuchten Termin im Text.
+ *
+ * v1.1 18.08.2026: KARTE WAR AUF MOBIL UNSICHTBAR. v1.0 haengte sie absolut
+ *      positioniert in #glVideoWrap (bottom:12px). Auf Mobil ist der Player
+ *      aber nur der obere Streifen der Seite und traegt das Countdown-Overlay
+ *      ueber die ganze Flaeche — die Karte lag damit im dunkelsten,
+ *      kleinsten Bereich und war praktisch nicht zu erkennen; auf schmalen
+ *      Geraeten reichte die Hoehe nicht einmal fuer beide Buttons.
+ *      Jetzt haengt sie IM FLUSS im Chat-Bereich (#glMsgs), direkt unter dem
+ *      Panel des Chat-Gates. Dort ist auf Mobil die grosse freie Flaeche, und
+ *      inhaltlich passt es: das Gate-Panel sagt bereits "Du bekommst
+ *      rechtzeitig eine Erinnerung" — hier kann der Teilnehmer sie einschalten.
+ *      Kein position:absolute mehr, also keine Ueberdeckung und kein
+ *      z-index-Wettlauf mit Countdown (6), Join (9) oder Beacon-Hinweis (11).
+ *      Fallback auf den Player bleibt, falls der Chat deaktiviert ist
+ *      (chat_enabled=0 -> #glMsgs existiert nicht).
+ *      WICHTIG zum Zusammenspiel: wsf-room-chat-gate.js entfernt in #glMsgs
+ *      alle Knoten mit Klasse .gl-wr-msg ohne data-gate. Diese Karte traegt
+ *      keine dieser Klassen und wird deshalb nicht abgeraeumt.
  *
  * WARUM HIER UND NICHT IM GENERISCHEN BANNER: push-notifications.js laeuft im
  * Webinarraum ueberhaupt nicht (webinarraum.php ist SSR und laedt nur Resume,
@@ -81,47 +99,66 @@
     return n;
   }
 
+  /**
+   * v1.1: Zielcontainer. Bevorzugt der Chat-Bereich — dort ist auf Mobil die
+   * freie Flaeche und der Hinweis auf die Erinnerung steht schon daneben.
+   * Ohne Chat (chat_enabled=0) bleibt der Player als Rueckfallebene.
+   * @return {{node:Element, absolute:boolean}|null}
+   */
+  function host() {
+    var msgs = document.getElementById('glMsgs');
+    if (msgs) return { node: msgs, absolute: false };
+    var wrap = document.getElementById('glVideoWrap');
+    if (wrap) return { node: wrap, absolute: true };
+    if (cd.parentNode) return { node: cd.parentNode, absolute: false };
+    return null;
+  }
+
   function showCard() {
     if (shown || document.getElementById(CARD_ID)) return;
-    if (!cd.parentNode) return;
+    var h = host();
+    if (!h) return;
     shown = true;
 
     var lbl = slotLabel();
 
-    var card = el('div', 'position:absolute;left:12px;right:12px;bottom:12px;z-index:8;'
-      + 'background:#fff;border:1px solid #a7f3d0;border-radius:14px;'
-      + 'padding:14px 16px;box-shadow:0 8px 24px -8px rgba(0,0,0,.35);'
-      + 'font-family:-apple-system,BlinkMacSystemFont,sans-serif;text-align:center');
+    // Im Fluss (Chat) statt absolut (Player) — v1.1.
+    var base = 'background:#fff;border:1px solid #a7f3d0;border-radius:14px;'
+      + 'padding:16px;box-shadow:0 4px 16px -6px rgba(0,0,0,.18);'
+      + 'font-family:-apple-system,BlinkMacSystemFont,sans-serif;text-align:center;'
+      + 'flex-shrink:0';
+    var css = h.absolute
+      ? 'position:absolute;left:12px;right:12px;bottom:12px;z-index:8;' + base
+      : base;
+
+    var card = el('div', css);
     card.id = CARD_ID;
 
-    card.appendChild(el('div', 'font-size:22px;line-height:1;margin-bottom:6px', '\uD83D\uDD14'));
-    card.appendChild(el('div', 'font-size:14.5px;font-weight:800;color:#111827;margin-bottom:4px',
+    card.appendChild(el('div', 'font-size:26px;line-height:1;margin-bottom:8px', '\uD83D\uDD14'));
+    card.appendChild(el('div', 'font-size:15px;font-weight:800;color:#111827;margin-bottom:6px',
       lbl ? ('Dein Platz ' + lbl + ' ist reserviert') : 'Dein Platz ist reserviert'));
-    card.appendChild(el('div', 'font-size:13px;line-height:1.5;color:#6b7280;margin-bottom:12px',
+    card.appendChild(el('div', 'font-size:13px;line-height:1.55;color:#6b7280;margin-bottom:14px',
       'Sollen wir dich 10 Minuten vorher erinnern? Kostenlos und jederzeit abschaltbar.'));
 
     var yes = el('button', 'display:block;width:100%;background:#10b981;color:#fff;border:0;'
-      + 'padding:13px 18px;border-radius:50px;font-size:15px;font-weight:800;cursor:pointer',
+      + 'padding:14px 18px;border-radius:50px;font-size:15px;font-weight:800;cursor:pointer',
       'Ja, erinnere mich');
     yes.type = 'button';
     card.appendChild(yes);
 
     var no = el('button', 'display:block;width:100%;background:none;border:0;color:#9ca3af;'
-      + 'font-size:12.5px;padding:9px 0 2px;cursor:pointer', 'Nein danke');
+      + 'font-size:12.5px;padding:10px 0 0;cursor:pointer', 'Nein danke');
     no.type = 'button';
     card.appendChild(no);
 
-    var status = el('div', 'font-size:12.5px;color:#6b7280;margin-top:8px;display:none');
+    var status = el('div', 'font-size:12.5px;line-height:1.5;color:#6b7280;margin-top:10px;display:none');
     card.appendChild(status);
 
-    var wrap = document.getElementById('glVideoWrap');
-    if (wrap) {
-      try { if (getComputedStyle(wrap).position === 'static') wrap.style.position = 'relative'; }
+    if (h.absolute) {
+      try { if (getComputedStyle(h.node).position === 'static') h.node.style.position = 'relative'; }
       catch (e) {}
-      wrap.appendChild(card);
-    } else {
-      cd.parentNode.appendChild(card);
     }
+    h.node.appendChild(card);
 
     no.addEventListener('click', function () {
       mark();
