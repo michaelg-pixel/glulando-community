@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — PresenceController v1.0
+ * glulando.de — PresenceController v1.1
  *
  * Echtes "Online"-Tracking. Bisher zeigte die Admin-Home-Kachel "Online"
  * die Zahl der HEUTE eingeloggten User (last_login_at) — nicht die
@@ -12,6 +12,7 @@
  *   GET  /api/v1/presence/online   — Live-Zahl + Avatare (Fenster 5 Min)
  *
  * UTC: MySQL laeuft UTC -> durchgaengig UTC_TIMESTAMP() (kein PHP date()).
+ * v1.1: INTERVAL-Werte inline (Platzhalter in INTERVAL sind PDO-riskant).
  */
 
 namespace Glulando\Controllers;
@@ -37,14 +38,16 @@ class PresenceController
         $user = $GLOBALS['auth_user'] ?? null;
         if (!$user || empty($user->sub)) { Response::error('Nicht autorisiert', 401); return; }
 
+        $throttle = (int)self::WRITE_THROTTLE_SEC;
+
         try {
             $this->db->execute(
                 "UPDATE users
                     SET last_seen_at = UTC_TIMESTAMP()
                   WHERE id = ?
                     AND (last_seen_at IS NULL
-                         OR last_seen_at < DATE_SUB(UTC_TIMESTAMP(), INTERVAL ? SECOND))",
-                [(int)$user->sub, self::WRITE_THROTTLE_SEC]
+                         OR last_seen_at < DATE_SUB(UTC_TIMESTAMP(), INTERVAL {$throttle} SECOND))",
+                [(int)$user->sub]
             );
         } catch (\Throwable $e) {
             // Fail-silent: Presence darf die App nie blockieren.
@@ -58,7 +61,12 @@ class PresenceController
     public function online(): void
     {
         $tid = $GLOBALS['tenant_id'] ?? null;
-        if (!$tid) { Response::success(['total_online' => 0, 'users' => [], 'window_min' => self::WINDOW_MIN]); return; }
+        $win = (int)self::WINDOW_MIN;
+
+        if (!$tid) {
+            Response::success(['total_online' => 0, 'users' => [], 'window_min' => $win]);
+            return;
+        }
 
         try {
             $rows = $this->db->query(
@@ -67,10 +75,10 @@ class PresenceController
                   WHERE tenant_id = ?
                     AND role IN ('member','free')
                     AND status = 'active'
-                    AND last_seen_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL ? MINUTE)
+                    AND last_seen_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL {$win} MINUTE)
                   ORDER BY last_seen_at DESC
                   LIMIT 12",
-                [(int)$tid, self::WINDOW_MIN]
+                [(int)$tid]
             ) ?: [];
 
             $total = $this->db->queryOne(
@@ -79,18 +87,18 @@ class PresenceController
                   WHERE tenant_id = ?
                     AND role IN ('member','free')
                     AND status = 'active'
-                    AND last_seen_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL ? MINUTE)",
-                [(int)$tid, self::WINDOW_MIN]
+                    AND last_seen_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL {$win} MINUTE)",
+                [(int)$tid]
             );
         } catch (\Throwable $e) {
             error_log('[Presence] online: ' . $e->getMessage());
-            Response::success(['total_online' => 0, 'users' => [], 'window_min' => self::WINDOW_MIN]);
+            Response::success(['total_online' => 0, 'users' => [], 'window_min' => $win]);
             return;
         }
 
         Response::success([
             'total_online' => (int)($total->cnt ?? 0),
-            'window_min'   => self::WINDOW_MIN,
+            'window_min'   => $win,
             'users'        => array_map(static function ($u) {
                 $label = $u->first_name ?: ($u->name ?: 'Member');
                 return [
