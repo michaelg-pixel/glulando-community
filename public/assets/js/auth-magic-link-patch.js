@@ -1,6 +1,20 @@
 /**
- * glulando — Magic-Link Auth Patch v1.2.1
- * 08.08.2026
+ * glulando — Magic-Link Auth Patch v1.3
+ * 18.08.2026
+ *
+ * v1.3 18.08.2026: MutationObserver ENTFERNT. boot() beobachtete
+ *   document.body mit { childList: true, subtree: true } — bei jedem
+ *   DOM-Update der SPA feuerte der Callback, und der Callback selbst
+ *   ruft injectLoginOption() auf, das wiederum ins DOM schreibt. Auf
+ *   /register und /login lief das bei JEDEM Besucher mit; bei einer
+ *   nachladenden Seite reicht das fuer eine spuerbare CPU-Last bis hin
+ *   zum Einfrieren auf schwachen Mobilgeraeten. Genau das Muster, das
+ *   in diesem Projekt bereits einmal zum Freeze gefuehrt hat.
+ *   Ersetzt durch: setInterval alle 400 ms, Guard-Flag gegen
+ *   Ueberlappung, Selbstabschaltung sobald der Button gesetzt ist bzw.
+ *   nach 20 s. Gleiche Wirkung (SPA rendert die Auth-Seite nach), aber
+ *   feste, kalkulierbare Last statt DOM-getriebener Kaskade.
+ *   Verhalten nach aussen unveraendert.
  *
  * v1.2.1 Bug-Check vor Deploy:
  *   - "/ratgeberXYZ" wurde als Ratgeber-Seite gewertet (indexOf-Prefix ohne
@@ -57,6 +71,10 @@
 
   // Suchmaschinen -> medium "organic", alles andere -> "referral".
   var SEARCH = /google|bing|duckduckgo|ecosia|yahoo|startpage|qwant|brave|search\./i;
+
+  // v1.3: Poll-Steuerung statt MutationObserver.
+  var POLL_MS = 400;
+  var POLL_MAX_MS = 20000;
 
   /**
    * v1.2: Herkunft aus document.referrer.
@@ -204,18 +222,42 @@
     injected = true;
   }
 
-  // SPA: Seite wird nachtraeglich gerendert -> beobachten statt einmal pruefen.
+  // ─── 3. SPA-Nachlauf: fester Takt statt DOM-Beobachtung (v1.3) ───
+  //
+  // Die SPA rendert die Auth-Seite erst nach dem Skript-Start, deshalb
+  // muss nachgefasst werden. Ein Intervall kostet 50 Pruefungen in 20 s
+  // und haelt an, sobald der Button steht — ein subtree-Observer dagegen
+  // feuert bei jeder DOM-Aenderung der gesamten App.
+  var pollTimer = null;
+  var pollBusy = false;
+
+  function stopPoll() {
+    if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+  }
+
+  function startPoll() {
+    stopPoll();
+    var started = Date.now();
+    pollTimer = setInterval(function () {
+      // Guard: eine laufende Pruefung nie ueberholen.
+      if (pollBusy) return;
+      pollBusy = true;
+      try {
+        if (maybeRedirect()) { stopPoll(); return; }
+        injectLoginOption();
+        if (injected || (Date.now() - started) > POLL_MAX_MS) stopPoll();
+      } catch (e) {
+        // Ein Fehler darf nicht dauerhaft weiterticken.
+        stopPoll();
+      } finally {
+        pollBusy = false;
+      }
+    }, POLL_MS);
+  }
+
   function boot() {
     injectLoginOption();
-    try {
-      var mo = new MutationObserver(function () {
-        if (maybeRedirect()) { mo.disconnect(); return; }
-        injectLoginOption();
-      });
-      mo.observe(document.body, { childList: true, subtree: true });
-      // Nach 20s aufhoeren — die Auth-Seite ist dann laengst gerendert.
-      setTimeout(function () { try { mo.disconnect(); } catch (e) {} }, 20000);
-    } catch (e) {}
+    if (!injected) startPoll();
   }
 
   if (document.readyState === 'loading') {
@@ -230,11 +272,17 @@
     if (typeof orig !== 'function') return;
     history[m] = function () {
       var r = orig.apply(this, arguments);
-      setTimeout(function () { injected = false; maybeRedirect() || injectLoginOption(); }, 60);
+      setTimeout(function () {
+        injected = false;
+        if (!maybeRedirect()) { injectLoginOption(); if (!injected) startPoll(); }
+      }, 60);
       return r;
     };
   });
   window.addEventListener('popstate', function () {
-    setTimeout(function () { injected = false; maybeRedirect() || injectLoginOption(); }, 60);
+    setTimeout(function () {
+      injected = false;
+      if (!maybeRedirect()) { injectLoginOption(); if (!injected) startPoll(); }
+    }, 60);
   });
 })();
