@@ -1,14 +1,17 @@
 /**
- * member-referral-layout-patch.js v1.0 (18.08.2026)
+ * member-referral-layout-patch.js v1.1 (18.08.2026)
  *
  * Problem: member-referral-back-btn-patch.js blendet auf /referral die
- * Sidebar aus und setzt .main-content auf width/max-width:100%. Anders als
- * /rewards (dort max-width:680px direkt in der Page) bringt die Referral-
- * Seite keine eigene Breitenbegrenzung mit — der Inhalt klebt dadurch links
- * und laeuft auf Desktop ueber die volle Fensterbreite auseinander.
+ * Sidebar aus und setzt .main-content auf width/max-width:100%. Die
+ * Referral-Seite bringt anders als /rewards keine eigene Breitenbegrenzung
+ * mit — app.css setzt .page-content auf max-width:1200px; margin:0 (bewusst
+ * linksbuendig). Ergebnis: Inhalt klebt links und laeuft breit auseinander.
  *
- * Dieser Patch zentriert den Seiteninhalt (max-width 720px), vereinheitlicht
- * die KPI-Kacheln und macht die Link-Zeile auf schmalen Screens stapelbar.
+ * v1.1: Selektor zusaetzlich auf #page-content (ID, vgl. layout-shell-patch),
+ *       KPI-Kacheln bleiben auch <=480px vertikal (app.css schaltet dort auf
+ *       flex-row + 1 Spalte -> in 3 schmalen Spalten unlesbar), Reward- und
+ *       Schritt-Grids mit sauberem Mobile-Umbruch.
+ *
  * Rein additiv: nur CSS, kein DOM-Umbau, kein MutationObserver (CPU-Freeze!),
  * 500ms-Poll mit Guard, Body-Marker mit gl-Prefix.
  */
@@ -17,6 +20,8 @@
 
 var BODY_CL = 'gl-refpg';
 var CSS_ID  = 'gl-refpg-css';
+var B  = 'body.' + BODY_CL + ' ';
+var PC = B + '.page-content,' + B + '#page-content';
 
 function isReferral() {
     var p = window.location.pathname || '';
@@ -29,37 +34,45 @@ function injectCSS() {
     s.id = CSS_ID;
     s.textContent =
         /* Zentrierte Lesespalte — wirkt mit und ohne Sidebar */
-        'body.' + BODY_CL + ' .page-content{max-width:720px!important;' +
-        'margin-left:auto!important;margin-right:auto!important;' +
-        'width:100%!important;box-sizing:border-box;padding-bottom:40px}' +
+        PC + '{max-width:720px!important;margin-left:auto!important;' +
+        'margin-right:auto!important;width:100%!important;' +
+        'box-sizing:border-box;padding-bottom:40px}' +
 
-        /* Titel + Intro mittig, Intro-Breite begrenzt (inline max-width bleibt) */
-        'body.' + BODY_CL + ' .page-content>h1.page-title{text-align:center;' +
-        'margin:4px 0 10px}' +
-        'body.' + BODY_CL + ' .page-content>h1.page-title+p{text-align:center;' +
+        /* Titel + Intro mittig, Intro-Breite begrenzt */
+        B + '.page-title{text-align:center;margin:4px 0 12px}' +
+        B + '.page-title+p{text-align:center;max-width:560px;' +
         'margin-left:auto!important;margin-right:auto!important}' +
 
-        /* KPI-Kacheln: immer 3 gleiche Spalten, mittig, kompakt */
-        'body.' + BODY_CL + ' .kpi-grid{grid-template-columns:repeat(3,1fr)!important;' +
-        'gap:10px!important}' +
-        'body.' + BODY_CL + ' .kpi-card{text-align:center;padding:14px 8px}' +
-        'body.' + BODY_CL + ' .kpi-label{font-size:12px}' +
-        'body.' + BODY_CL + ' .kpi-value{font-size:22px;line-height:1.2}' +
+        /* KPI-Kacheln: 3 gleiche Spalten, mittig, immer vertikal */
+        B + '.kpi-grid{grid-template-columns:repeat(3,1fr)!important;' +
+        'gap:10px!important;margin-bottom:16px!important}' +
+        B + '.kpi-card{flex-direction:column!important;align-items:center!important;' +
+        'justify-content:center!important;text-align:center;' +
+        'padding:14px 8px!important;gap:4px}' +
+        B + '.kpi-label{font-size:12px;line-height:1.3}' +
+        B + '.kpi-value{font-size:22px;line-height:1.2}' +
 
-        /* Karten-Abstaende vereinheitlichen */
-        'body.' + BODY_CL + ' .card{border-radius:14px}' +
+        /* Karten einheitlich */
+        B + '.card{border-radius:14px}' +
 
         /* QR-Bild nie breiter als die Karte */
-        'body.' + BODY_CL + ' #ref-qr-panel img{max-width:100%;height:auto}' +
+        B + '#ref-qr-panel img{max-width:100%;height:auto;margin:0 auto}' +
 
         /* Mobil: Linkfeld + Kopieren-Button gestapelt, volle Breite */
         '@media(max-width:520px){' +
-        'body.' + BODY_CL + ' #ref-link{flex:1 1 100%!important;min-width:100%!important;' +
+        B + '#ref-link{flex:1 1 100%!important;min-width:100%!important;' +
         'text-align:center}' +
-        'body.' + BODY_CL + ' #ref-copy{width:100%}' +
-        'body.' + BODY_CL + ' .kpi-value{font-size:18px}' +
-        'body.' + BODY_CL + ' .kpi-label{font-size:11px}' +
-        'body.' + BODY_CL + ' .kpi-card{padding:12px 6px}' +
+        B + '#ref-copy{width:100%}' +
+        B + '.kpi-value{font-size:17px}' +
+        B + '.kpi-label{font-size:11px}' +
+        B + '.kpi-card{padding:12px 5px!important}' +
+        B + '.card-body{padding:16px 14px}' +
+        '}' +
+
+        /* Sehr schmal: Reward-/Schritt-Grids auf 2 Spalten statt 160px-Minimum */
+        '@media(max-width:400px){' +
+        B + '.card-body>div[style*="minmax(160px"]{' +
+        'grid-template-columns:1fr 1fr!important}' +
         '}';
     document.head.appendChild(s);
 }
