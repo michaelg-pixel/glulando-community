@@ -1,11 +1,25 @@
 /**
- * glulando — Verify Email Page v1.1
+ * glulando — Verify Email Page v1.2
  * Route: /verify-email?token=...&email=...
  * Auto-verifies token via API, logs user in.
- * v1.1 (02.06.2026): Nach Aktivierung Kaeufer DIREKT in den gekauften Kurs
- *   (Player /courses/:slug/learn) leiten. Genau 1 Kurs mit has_access -> Player.
- *   Sonst (0 oder >1) -> /dashboard. Verhindert das kaputte Onboarding-Dashboard.
- * 20260602-v002
+ *
+ * v1.2 (18.08.2026): FIX "Kurs blitzt kurz auf, dann Feed".
+ *   1) Ziel-Ermittlung war zu eng: nur bei GENAU 1 Kurs mit has_access ging es
+ *      in den Player, sonst /dashboard. Beim Referral-Willkommensgeschenk
+ *      (ReferralGiftGrantService v1.1) entsteht ein Enrollment mit
+ *      scope='preview' -> access_scope='preview'. Sobald der User noch einen
+ *      weiteren Kurs hat, landete er im Feed.
+ *      Jetzt: Geschenk-Kurs (access_scope='preview') hat Vorrang, sonst der
+ *      erste Kurs mit Zugang.
+ *   2) Der Wechsel lief per Router.navigate() MITTEN im Verify-Flow — spaete
+ *      SPA-Resolves (Auth.init/boot-final-resolve) haben die Route danach
+ *      wieder auf /dashboard gezogen: Kurs blitzt auf, dann Feed.
+ *      Jetzt: harter location.replace() auf den Player. Nach dem Reload gibt
+ *      es nur noch EINE Route, kein Rennen mehr. Token liegt bereits im
+ *      localStorage, der Player-Boot (member-course-player-shell-patch /
+ *      boot-final-resolve) faengt den Cold-Start sauber ab.
+ * v1.1 (02.06.2026): Nach Aktivierung Kaeufer DIREKT in den gekauften Kurs.
+ * 20260818-v001
  */
 
 Router.add('/verify-email', async function(_, el) {
@@ -71,11 +85,11 @@ Router.add('/verify-email', async function(_, el) {
                 'Dein Konto ist aktiviert. Du wirst gleich weitergeleitet...'
             );
 
-            // v1.1: Ziel ermitteln — gekaufter Kurs -> direkt in den Player.
+            // v1.2: Ziel ermitteln — Geschenk-/Kaufkurs -> direkt in den Player.
             var target = await resolvePostVerifyTarget();
             setTimeout(function() {
-                Router.navigate(target);
-            }, 1800);
+                goTarget(target);
+            }, 1500);
         } else {
             var msg = data.message || 'Best\u00e4tigung fehlgeschlagen.';
             showResult(false, 'Fehler', msg, email);
@@ -84,17 +98,36 @@ Router.add('/verify-email', async function(_, el) {
         showResult(false, 'Netzwerkfehler', 'Bitte versuche es erneut.', email);
     }
 
-    // v1.1: Genau 1 Kurs mit Zugang -> Player. Sonst -> Dashboard.
+    /**
+     * v1.2: Kurs mit Zugang finden. Prioritaet:
+     *   1. access_scope === 'preview'  -> Referral-Willkommensgeschenk
+     *   2. erster Kurs mit has_access  -> Kauf / Freischaltung
+     *   3. /dashboard
+     */
     async function resolvePostVerifyTarget() {
         try {
             var cr = await API.get('/courses');
             var courses = (cr && cr.courses) || [];
             var owned = courses.filter(function(c) { return c && c.has_access && c.slug; });
-            if (owned.length === 1) {
-                return '/courses/' + encodeURIComponent(owned[0].slug) + '/learn';
+            if (owned.length) {
+                var gift = owned.filter(function(c) { return c.access_scope === 'preview'; });
+                var pick = gift.length ? gift[0] : owned[0];
+                return '/courses/' + encodeURIComponent(pick.slug) + '/learn';
             }
         } catch (e) {}
         return '/dashboard';
+    }
+
+    /**
+     * v1.2: Kurs-Ziel per HARTEM Reload. Router.navigate() aus dem Verify-Flow
+     * heraus wurde von spaeteren Resolves ueberschrieben (Kurs blitzte auf,
+     * dann Feed). Dashboard bleibt SPA-Navigation.
+     */
+    function goTarget(target) {
+        if (target.indexOf('/courses/') === 0) {
+            try { location.replace(target); return; } catch (e) {}
+        }
+        Router.navigate(target);
     }
 
     function showResult(ok, title, text, resendEmail) {
@@ -108,7 +141,7 @@ Router.add('/verify-email', async function(_, el) {
 
         if (ok) {
             html += '<div style="background:#f0fdf4;border:1.5px solid #bbf7d0;border-radius:12px;padding:14px;font-size:13px;color:#166534">' +
-                '\uD83C\uDF89 Du erh\u00e4ltst 10 Willkommens-Credits!</div>';
+                '\uD83C\uDF81 Dein Zugang ist freigeschaltet.</div>';
         } else if (resendEmail) {
             html += '<button id="ve-resend" style="background:' + brandColor + ';color:#fff;border:none;border-radius:12px;padding:12px 24px;font-size:14px;font-weight:600;cursor:pointer;margin-bottom:12px">Best\u00e4tigungs-Mail erneut senden</button>' +
                 '<br><a href="/login" data-link style="color:' + brandColor + ';font-size:13px;text-decoration:none">Zum Login</a>';
