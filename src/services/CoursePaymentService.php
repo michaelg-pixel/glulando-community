@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Course Payment Service v1.8
+ * glulando.de — Course Payment Service v1.9
  *
  * Behandelt Digistore24-Kaeufe von Videokursen + Bundles:
  *  - Resolved Produkt-ID gegen courses.digistore_product_id und
@@ -10,6 +10,18 @@
  *  - Generiert Auto-Login-Token (course_access_tokens)
  *  - Versendet Welcome-Email via Mailjet mit Auto-Login-Link (Magic Link)
  *
+ * v1.9 18.08.2026 FIX: resolvePurchase() waehlte bei MEHRFACH vergebener
+ *       DS24-Produkt-ID (z.B. weil ein Kurs in eine Tenant-Community kopiert
+ *       wurde und die Produkt-ID mitkam) irgendeinen Treffer — praktisch immer
+ *       den mit der KLEINSTEN id, also den Tenant-Klon. Folge: Der Kaeufer
+ *       wurde in die FREMDE Community (webapp_id des Klons) eingeschrieben,
+ *       bekam dort Enrollment + Membership, und im eigenen Dashboard
+ *       (community.glulando.de, webapp_id=1) blieb der gekaufte Kurs GESPERRT.
+ *       Belegt an Order TAX2RMSE / Produkt 702273: Kurs #75 (Webapp 131)
+ *       statt Kurs #126 (Webapp 1).
+ *       Fix: ORDER BY (webapp_id = MASTER) DESC, id DESC -> der Plattform-Kurs
+ *       gewinnt immer, sonst der zuletzt angelegte. Zusaetzlich Warn-Log, wenn
+ *       eine Produkt-ID mehreren Kursen zugeordnet ist. Kein Schema-Eingriff.
  * v1.8 15.08.2026 FIX: scope = 'full' beim Kauf explizit setzen.
  *       Seit course_enrollments.scope existiert (Anfuettern, v2.9 Player)
  *       kann ein Mitglied bereits ein Enrollment mit scope='preview' haben —
@@ -159,14 +171,36 @@ class CoursePaymentService
     private function resolvePurchase(string $productId): ?array
     {
         // 1. Einzelkurs — v1.7: + audience (steuert den Zielbereich).
+        // v1.9: Deterministische Reihenfolge. Ist dieselbe DS24-Produkt-ID
+        // versehentlich mehreren Kursen zugeordnet (Kurs-Kopie in eine
+        // Tenant-Community), gewinnt IMMER der Plattform-Kurs (webapp_id = 1),
+        // danach der zuletzt angelegte. Vorher entschied die Storage-Engine —
+        // faktisch die kleinste id, also der Klon -> Kaeufer landete in der
+        // falschen Community und der Kurs blieb im eigenen Dashboard gesperrt.
         $course = $this->db->queryOne(
             "SELECT id, webapp_id, slug, title, audience, ds24_thankyou_url
              FROM courses
              WHERE digistore_product_id = ? AND status = 'published'
+             ORDER BY (webapp_id = " . self::MASTER_WEBAPP_ID . ") DESC, id DESC
              LIMIT 1",
             [$productId]
         );
         if ($course) {
+            // v1.9: Mehrdeutigkeit sichtbar machen, damit die doppelte
+            // Produkt-ID in den Kursdaten bereinigt werden kann.
+            try {
+                $dupes = $this->db->query(
+                    "SELECT id, webapp_id FROM courses WHERE digistore_product_id = ? AND status = 'published'",
+                    [$productId]
+                );
+                if (is_array($dupes) && count($dupes) > 1) {
+                    $list = [];
+                    foreach ($dupes as $d) { $list[] = '#' . (int)$d->id . '@w' . (int)$d->webapp_id; }
+                    error_log("[CoursePayment] WARN: DS24-Produkt {$productId} ist " . count($dupes)
+                        . " Kursen zugeordnet (" . implode(', ', $list) . ") \u{2192} gewaehlt: #{$course->id} (Webapp {$course->webapp_id})");
+                }
+            } catch (\Throwable $e) { /* Diagnose darf den Kauf nie blockieren */ }
+
             return [
                 'type'        => 'course',
                 'course_ids'  => [(int)$course->id],
@@ -179,10 +213,12 @@ class CoursePaymentService
         }
 
         // 2. Bundle — Bundles haben kein audience-Feld: immer Community-Flow.
+        // v1.9: gleiche deterministische Reihenfolge wie bei Einzelkursen.
         $bundle = $this->db->queryOne(
             "SELECT id, webapp_id, slug, name AS title, courses, ds24_thankyou_url
              FROM course_bundles
              WHERE digistore_product_id = ? AND active = 1
+             ORDER BY (webapp_id = " . self::MASTER_WEBAPP_ID . ") DESC, id DESC
              LIMIT 1",
             [$productId]
         );
