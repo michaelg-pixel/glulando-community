@@ -1,11 +1,17 @@
 <?php
 /**
- * glulando.de — AI Cover Generator Service v5.6
+ * glulando.de — AI Cover Generator Service v5.7
+ * v5.7: TEXT-RENDERING FIX — Erstwahl ist jetzt Nano Banana Pro
+ *       (gemini-3-pro-image-preview): deutlich bessere, korrekte
+ *       Schrift-Darstellung inkl. deutscher Umlaute. Fallback bleibt
+ *       gemini-2.5-flash-image. Zusaetzlich harter Text-Block im Prompt
+ *       mit Buchstaben-fuer-Buchstaben-Referenz (spellOut) gegen
+ *       Vertipper wie "verdidien" statt "verdienen".
+ *       GEMINI_MAX_TRIES 2 -> 1 (Modell-Kette ersetzt den Retry),
+ *       Timeout 120 -> 150s (Pro denkt vor dem Rendern).
  * v5.6: DS24-Variante fuellt das Feld jetzt aus — squarePng() trimmt zuerst
  *       die transparenten Raender weg (Alpha-Bounding-Box) und skaliert die
  *       Box dann formatfuellend (nur ~5% Sicherheitsrand) ins Quadrat.
- *       Vorher blieb viel leerer Platz, weil das freigestellte Bild selbst
- *       schon grosse transparente Raender hatte.
  * v5.5: + Box MITTIG (Prompt) + transparentizeUrl() (DS24, transparent, 500px).
  * v5.4: BREITES FORMAT — imageConfig.aspectRatio="16:9" (Querformat).
  * v5.3: ROBUSTHEIT — callGemini bis zu 2 Versuche pro Modell (Retry).
@@ -26,11 +32,12 @@ class AiCoverGeneratorService
     private const DS24_SIZE  = 500;   // v5.5: DS24-Produktbild max. 500px Breite
 
     // Gemini Bild-Modelle — in Reihenfolge probieren (erstes verfuegbares gewinnt)
-    private const GEMINI_IMAGE_MODELS = ['gemini-2.5-flash-image'];
+    // v5.7: Nano Banana Pro zuerst (bestes Text-Rendering), Flash als Fallback.
+    private const GEMINI_IMAGE_MODELS = ['gemini-3-pro-image-preview', 'gemini-2.5-flash-image'];
 
-    // v5.3: Versuche pro Gemini-Modell (faengt schwankende Antwortzeiten ab)
-    private const GEMINI_MAX_TRIES = 2;
-    private const GEMINI_TIMEOUT   = 120;
+    // v5.7: 1 Versuch pro Modell — die Modell-Kette uebernimmt den Retry.
+    private const GEMINI_MAX_TRIES = 1;
+    private const GEMINI_TIMEOUT   = 150;
 
     private static array $styles = [
         'minimal' => ['label'=>'Minimal Clean', 'tone'=>'light',
@@ -404,6 +411,23 @@ class AiCoverGeneratorService
         return trim($s);
     }
 
+    /**
+     * v5.7: Buchstaben-fuer-Buchstaben-Referenz, z.B.
+     * "Geld verdienen" → "G-e-l-d  /  v-e-r-d-i-e-n-e-n".
+     * Zwingt das Bildmodell zur korrekten Schreibweise.
+     */
+    private static function spellOut(string $s): string
+    {
+        $words = preg_split('/\s+/u', trim($s)) ?: [];
+        $out = [];
+        foreach ($words as $w) {
+            if ($w === '') continue;
+            $chars = preg_split('//u', $w, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+            if ($chars) $out[] = implode('-', $chars);
+        }
+        return implode('  /  ', $out);
+    }
+
     /** Prompt mit zufaelliger Motiv-Pool + Layout-Kombination */
     private static function buildPrompt(string $title, string $desc, string $style, string $topic, string $extra, bool $transparent): string
     {
@@ -431,9 +455,15 @@ class AiCoverGeneratorService
         // Layout-Variante (zufaellig gewaehlt pro Generierung)
         $p .= "Cover LAYOUT for this specific design: {$layout}. ";
 
-        $p .= "The box front cover prominently displays the exact title text: \"{$t}\" "
-            . "in large bold modern sans-serif typography, perfectly spelled, crystal clear and tack sharp. ";
-        if ($d) $p .= "A smaller subtitle line reads exactly: \"{$d}\" in clean readable secondary type. ";
+        // v5.7: Harte Text-Vorgabe — wichtigster Teil des Prompts
+        $p .= "TEXT ON THE BOX COVER — this is the most important requirement of the whole image. ";
+        $p .= "Main title, render it exactly character for character: \"{$t}\". ";
+        $p .= "Letter-by-letter reference for the title (each word separated by a slash): " . self::spellOut($t) . ". ";
+        if ($d) {
+            $p .= "Subtitle line, render it exactly: \"{$d}\". ";
+        }
+        $p .= "Text rules: the language is German. Copy the wording verbatim, do not translate it, do not shorten it, do not rephrase it, do not correct it, and do not invent any additional words, letters, numbers, taglines, brand names or logos anywhere in the image. "
+            . "Keep German umlauts and the sharp s exactly as given. Set the title in large bold modern sans-serif type: tack sharp, high contrast against its background, fully legible, correct letter spacing, no duplicated letters, no missing letters, no garbled or misspelled characters. ";
 
         $p .= "Design quality: designed by an award-winning graphic designer, premium editorial layout, magazine-cover quality with clear visual hierarchy and generous whitespace. ";
         $p .= "Box design colors: {$s['colors']}. ";
@@ -452,9 +482,10 @@ class AiCoverGeneratorService
 
         $p .= "Photorealistic rendering, ultra-sharp focus on readable typography and graphic details, commercial studio photography, 8K. ";
         if ($extra) $p .= "Additional user directions: " . self::escapeForPrompt(mb_substr($extra, 0, 300)) . ". ";
-        $p .= "CRITICAL: (1) All visible text with perfect spelling, exactly as written above. "
-            . "(2) Cover must look professionally designed by a human graphic designer. "
-            . "(3) No watermarks, no fictional brand logos, no distorted elements.";
+        $p .= "CRITICAL: (1) Before rendering, check the spelling of every word on the cover against the exact title and subtitle given above — they must match letter for letter. "
+            . "(2) No other text anywhere in the image. "
+            . "(3) Cover must look professionally designed by a human graphic designer. "
+            . "(4) No watermarks, no fictional brand logos, no distorted elements.";
         return $p;
     }
 
@@ -466,8 +497,8 @@ class AiCoverGeneratorService
     /**
      * Gemini Bild-Generierung. Probiert die Modelle aus GEMINI_IMAGE_MODELS
      * der Reihe nach durch. Header-Auth statt ?key=.
+     * v5.7: Nano Banana Pro zuerst (bestes Text-Rendering).
      * v5.4: imageConfig.aspectRatio="16:9" → breites Querformat.
-     * v5.3: Pro Modell bis zu GEMINI_MAX_TRIES Versuche.
      */
     private static function callGemini(string $key, string $prompt): ?string
     {
@@ -491,9 +522,9 @@ class AiCoverGeneratorService
                     if ($try < self::GEMINI_MAX_TRIES) { usleep(1500000); continue; }
                     break;
                 }
-                // Modell existiert nicht → naechstes Modell (kein Retry sinnvoll)
-                if ($code === 404) {
-                    error_log("[AiCoverGen] Gemini Modell {$model} nicht gefunden (404)");
+                // Modell existiert nicht / kein Zugriff → naechstes Modell
+                if ($code === 404 || $code === 403) {
+                    error_log("[AiCoverGen] Gemini Modell {$model} nicht verfuegbar (HTTP {$code})");
                     break;
                 }
 
@@ -507,7 +538,7 @@ class AiCoverGeneratorService
                     }
                 }
 
-                // HTTP-Antwort ohne Bild — bei 429/5xx Retry, sonst abbrechen
+                // HTTP-Antwort ohne Bild — bei 429/5xx Retry, sonst naechstes Modell
                 error_log("[AiCoverGen] Gemini {$model} HTTP {$code}, kein Bild (Versuch {$try}): " . substr($body, 0, 200));
                 if (($code === 429 || $code >= 500) && $try < self::GEMINI_MAX_TRIES) { usleep(1500000); continue; }
                 break;
