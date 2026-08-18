@@ -1,6 +1,20 @@
 <?php
 /**
- * glulando.de — Application Entry Point v3.54
+ * glulando.de — Application Entry Point v3.55
+ * v3.55 18.08.2026: + Public Dispatch fuer /wlc/go (Klick-Weiterleitung der
+ *         Lead-Mail-Kampagnen, WlcGoController::go, routes-wsf.php v1.2).
+ *         Die Route war im Router registriert, wurde aber fuer Nicht-/api/-
+ *         Pfade nie dispatcht -> jeder Klick aus einer Werbemail fiel in den
+ *         SPA-Fallback (app.php): HTTP 200 App-Shell statt 302 auf die
+ *         Anmeldeseite. Folge: Empfaenger landeten nie auf
+ *         glulando.de/optinpilot/partner/ und `wlc_recipients.clicks` blieb
+ *         plattformweit auf 0 (431 versendete Mails, 228 Oeffnungen,
+ *         0 Klicks — Stand 18.08.2026). Gleiche Bug-Klasse wie v3.25
+ *         (/resources/), v3.45 (/tool/) und v3.50 (/zugang).
+ *         Statischer Pfad -> exakter Vergleich, keine Kollision.
+ *         Liegt NACH der Tenant-Resolution (Mail-Links zeigen auf
+ *         community.glulando.de), der Controller loest Kampagne, Ziel und
+ *         Empfaenger aber selbst ueber den Token auf.
  * v3.54 13.08.2026: (1) /partner und /magnodesign leiten 301 auf
  *         /partnerprogramm/. Die alte Seite (views/affiliate-partner.php)
  *         war inhaltlich abgelaufen: Launch-Countdown auf 31.05.2026,
@@ -110,7 +124,7 @@
  *         /mitglied/kurs/{slug}/lernen (coursePlayer) bzw. /lernen/{lessonId}
  *         (Player ab bestimmter Lektion). Reihenfolge: /info -> /lernen/{id}
  *         -> /lernen -> {slug} (spezifisch vor allgemein).
- * v3.35 25.06.2026: SSR-Webinar-Dispatch matcht jetzt /webinarraum/{slug}/...
+ * v3.35 12.06.2026: SSR-Webinar-Dispatch matcht jetzt /webinarraum/{slug}/...
  *         ALS HAUPT-URL zusaetzlich zum bestehenden /w/{slug}/... (Alias).
  *         Regex erweitert: ^/(?:w|webinarraum)/. Controller-Logik unveraendert
  *         (WebinarLandingController::page + WebinarFunnelController::live/
@@ -786,6 +800,15 @@ if (preg_match('#^/danke/tool/[0-9]+$#', $requestPath)) {
 // fiel /zugang in den SPA-Fallback -> HTTP 200 App-Shell statt Redirect,
 // der Teilnehmer waere nie eingeloggt worden. Statischer Pfad.
 if ($requestPath === '/zugang') {
+    $router->dispatch($method, $uri); exit;
+}
+
+// v3.55: Klick-Weiterleitung der Lead-Mail-Kampagnen (/wlc/go?t=…).
+// Route in routes-wsf.php (WlcGoController::go). Ohne diesen Block fiel
+// jeder Klick aus einer Werbemail in den SPA-Fallback -> App-Shell statt
+// 302 auf die Anmeldeseite, und wlc_recipients.clicks blieb auf 0.
+// Statischer Pfad -> exakter Vergleich.
+if ($requestPath === '/wlc/go') {
     $router->dispatch($method, $uri); exit;
 }
 
