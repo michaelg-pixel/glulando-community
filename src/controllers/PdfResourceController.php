@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — PDF Resource Controller v2.4
+ * glulando.de — PDF Resource Controller v2.5
+ * v2.5 (2026-08-18): view() protokolliert jeden Abruf ueber
+ *      ResourceDownloadLogger. Bisher war nicht messbar, ob ein Freebie
+ *      ueberhaupt abgeholt wird — link_count zaehlt nur Verlinkungen.
+ *      Der Aufruf steht NACH der 404-Pruefung und VOR der Auslieferung,
+ *      wirft nie und laeuft auch fuer die HTML-Variante.
  * v2.4 (2026-06-16): auth() respektiert aktiven Community-Switcher-Kontext.
  *      Vorher nahm auth() immer die *erste* aktive WebApp des Tenants -> beim
  *      Community-Wechsel (TenantMiddleware setzt $GLOBALS['webapp_id'] aus
@@ -38,6 +43,7 @@ use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\ResourceLibraryService;
 use Glulando\Services\AntiHallucinationGuard;
+use Glulando\Services\ResourceDownloadLogger;
 
 class PdfResourceController
 {
@@ -82,6 +88,10 @@ class PdfResourceController
      * GET /resources/{id}
      * Liefert die HTML-Print-Seite direkt aus content_html (kein Filesystem-Zugriff,
      * kein Path-Traversal-Risiko). Bei PDF (file_path endet auf .pdf): Redirect dorthin.
+     *
+     * v2.5: Jeder Abruf wird gezaehlt (ResourceDownloadLogger). Bewusst nach der
+     * 404-Pruefung — sonst zaehlten tote IDs mit — und vor der Auslieferung, weil
+     * readfile() den Puffer beendet.
      */
     public function view(array $params): void
     {
@@ -93,6 +103,8 @@ class PdfResourceController
         );
         if (!$r) { http_response_code(404); echo 'Resource nicht gefunden.'; return; }
 
+        ResourceDownloadLogger::log((int)$r->id, (int)$r->webapp_id);
+
         // Wenn echte PDF existiert: direkt redirecten (Browser downloaded PDF)
         if ($r->file_path && str_ends_with(strtolower((string)$r->file_path), '.pdf')) {
             $root = realpath(__DIR__ . '/../../');
@@ -103,7 +115,7 @@ class PdfResourceController
                 header('Content-Disposition: attachment; filename="' . $clean . '"');
                 header('Content-Length: ' . filesize($abs));
                 header('X-Content-Type-Options: nosniff');
-                header('Cache-Control: private, max-age=3600');
+                header('Cache-Control: private, no-store');
                 readfile($abs);
                 return;
             }
@@ -112,7 +124,7 @@ class PdfResourceController
         // Sonst: HTML-Seite servieren (mit Auto-Print-Option)
         if (!$r->content_html) { http_response_code(410); echo 'Inhalt nicht verfuegbar.'; return; }
         header('Content-Type: text/html; charset=utf-8');
-        header('Cache-Control: private, max-age=3600');
+        header('Cache-Control: private, no-store');
         echo $r->content_html;
     }
 
@@ -160,6 +172,8 @@ class PdfResourceController
         $ext = strtolower(pathinfo($abs, PATHINFO_EXTENSION));
         if (!in_array($ext, ['pdf', 'html'], true)) Response::error('Ungueltiger Dateityp.', 415);
         $cleanName = preg_replace('/[^a-zA-Z0-9._-]+/', '_', $pdf->title) . '.' . $ext;
+
+        ResourceDownloadLogger::log((int)$pdf->id, (int)$webapp->id);
 
         header('Content-Type: ' . ($ext === 'pdf' ? 'application/pdf' : 'text/html; charset=utf-8'));
         header('Content-Disposition: attachment; filename="' . $cleanName . '"');
