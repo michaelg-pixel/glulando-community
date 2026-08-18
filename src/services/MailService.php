@@ -1,6 +1,19 @@
 <?php
 /**
- * glulando.de — Mail Service v3.1
+ * glulando.de — Mail Service v3.2
+ * v3.2 18.08.2026: MESSAGE-UUID PROTOKOLLIEREN. Nach einer erfolgreichen
+ *         Annahme wurde die Mailjet-Antwort komplett verworfen. Damit war
+ *         nach dem Versand nur noch bekannt DASS Mailjet die Nachricht
+ *         angenommen hat — nicht, welche Nachricht es war. Im Mailjet-
+ *         Dashboard laesst sich der weitere Weg (delivered / deferred /
+ *         blocked) aber nur ueber die MessageUUID bzw. MessageID
+ *         nachschlagen. Jeder Fall "Mail kam nicht an" endete deshalb bei
+ *         "angenommen, Rest unbekannt" — genau so am 18.08. bei der
+ *         ausgebliebenen Empfehlungs-Opt-in-Mail (User 325).
+ *         Neu: pro erfolgreich angenommener Nachricht eine Log-Zeile mit
+ *         Empfaenger + UUID + ID, und getLastMessageUuid() fuer Aufrufer,
+ *         die den Wert weiterreichen wollen. Reine Diagnose — kein
+ *         veraendertes Sende- oder Rueckgabeverhalten, kein Schema-Eingriff.
  * v3.1 18.08.2026: post() wertet jetzt den PER-MESSAGE-STATUS aus.
  *         Mailjet antwortet auf /send mit HTTP 200, auch wenn eine einzelne
  *         Nachricht abgelehnt wurde — der Grund steht in Messages[].Status
@@ -60,6 +73,8 @@ class MailService
     private array $templateCache = [];
     /** v3.1: Klartext-Grund des letzten Fehlschlags (leer = kein Fehler). */
     private string $lastError = '';
+    /** v3.2: MessageUUID der zuletzt angenommenen Nachricht (leer = keine). */
+    private string $lastMessageUuid = '';
 
     private const IMPRESSUM_URL   = 'https://glulando.de/legal/impressum';
     private const DATENSCHUTZ_URL = 'https://glulando.de/legal/datenschutz';
@@ -78,6 +93,14 @@ class MailService
 
     /** v3.1: Grund des letzten Fehlschlags, fuer Diagnose im Aufrufer. */
     public function getLastError(): string { return $this->lastError; }
+
+    /**
+     * v3.2: MessageUUID der zuletzt von Mailjet angenommenen Nachricht.
+     * Damit laesst sich der weitere Zustellweg im Mailjet-Dashboard
+     * nachschlagen. Leer, wenn nichts gesendet wurde oder Mailjet keine
+     * UUID geliefert hat.
+     */
+    public function getLastMessageUuid(): string { return $this->lastMessageUuid; }
 
     // ═══ TEMPLATE ENGINE ═══
 
@@ -454,10 +477,17 @@ class MailService
      * Nur wenn mindestens eine Nachricht 'success' meldet, gilt der Aufruf
      * als erfolgreich. Andere Endpunkte ohne Messages-Block bleiben
      * unveraendert bei der reinen HTTP-Bewertung.
+     *
+     * v3.2: Bei Erfolg werden Empfaenger + MessageUUID + MessageID
+     * protokolliert. Ohne die UUID laesst sich im Mailjet-Dashboard nicht
+     * nachvollziehen, was NACH der Annahme passiert ist (zugestellt,
+     * verzoegert, vom Empfaenger-Server abgewiesen) — jede Nachfrage
+     * "Mail kam nicht an" endete sonst bei "angenommen, Rest unbekannt".
      */
     private function post(string $endpoint, array $data): bool
     {
         $this->lastError = '';
+        $this->lastMessageUuid = '';
 
         // Ungueltiges UTF-8 im Mailtext liess json_encode false liefern —
         // CURLOPT_POSTFIELDS bekam dann false und der Versand schlug stumm fehl.
@@ -489,10 +519,25 @@ class MailService
         if (is_array($d) && !empty($d['Messages']) && is_array($d['Messages'])) {
             $ok = 0;
             $reasons = [];
+            $accepted = [];
             foreach ($d['Messages'] as $m) {
                 if (!is_array($m)) continue;
                 $status = strtolower(trim((string)($m['Status'] ?? '')));
-                if ($status === 'success') { $ok++; continue; }
+                if ($status === 'success') {
+                    $ok++;
+                    // v3.2: Empfaenger + UUID einsammeln. Mailjet liefert pro
+                    // Empfaenger einen Eintrag unter To[] zurueck.
+                    $tos = (isset($m['To']) && is_array($m['To'])) ? $m['To'] : [];
+                    foreach ($tos as $t) {
+                        if (!is_array($t)) continue;
+                        $uuid = trim((string)($t['MessageUUID'] ?? ''));
+                        if ($uuid !== '' && $this->lastMessageUuid === '') $this->lastMessageUuid = $uuid;
+                        $accepted[] = trim((string)($t['Email'] ?? '?'))
+                            . ' uuid=' . ($uuid !== '' ? $uuid : '-')
+                            . ' id=' . (string)($t['MessageID'] ?? '-');
+                    }
+                    continue;
+                }
                 $errs = (isset($m['Errors']) && is_array($m['Errors'])) ? $m['Errors'] : [];
                 if ($errs) {
                     foreach ($errs as $e) {
@@ -507,6 +552,9 @@ class MailService
                 $this->lastError = 'Mailjet lehnt ab: ' . mb_substr(implode(' | ', array_slice($reasons, 0, 3)), 0, 240);
                 error_log('MailService: ' . $this->lastError);
                 return false;
+            }
+            if ($accepted) {
+                error_log('MailService: angenommen -> ' . mb_substr(implode(' | ', array_slice($accepted, 0, 5)), 0, 400));
             }
         }
 
