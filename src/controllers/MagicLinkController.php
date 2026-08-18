@@ -1,26 +1,32 @@
 <?php
 /**
- * glulando.de — Magic Link Controller v1.4
+ * glulando.de — Magic Link Controller v1.4.1
+ * v1.4.1 18.08.2026: FIX zu v1.4. mailFailReason() erzeugte eine FRISCHE
+ *       MailService-Instanz und fragte deren getLastError() ab — die kennt
+ *       den Fehler des vorangegangenen Versands aber nicht (Fehler wird pro
+ *       Instanz gehalten). Im Log waere damit immer nur "unbekannt" gelandet,
+ *       also genau die Blindstelle, die v1.4 beseitigen sollte. Jetzt kommt
+ *       der Grund aus der Instanz, die tatsaechlich gesendet hat
+ *       (DoubleOptinService::lastMailError, v1.8). Fall B nutzt zusaetzlich
+ *       das neue 'detail'-Feld aus resend().
  * v1.4 18.08.2026: SENDE-ERGEBNIS AUSWERTEN. Fall C (Neuanlage) verwarf den
  *       Rueckgabewert von DoubleOptinService::sendVerificationEmail() — der
  *       Nutzer bekam IMMER "dein Link ist unterwegs", selbst wenn Mailjet die
  *       Nachricht abgelehnt hat. Im Log stand nichts, in der DB nur ein
- *       audit_log-Eintrag 'email_verification_sent', der damit LOG, aber der
- *       einzige Anhaltspunkt war. Genau diese Blindstelle hat am 18.08. die
- *       Fehlersuche zum ausgebliebenen Empfehlungs-Opt-in unnoetig verlaengert
- *       (User 319/320 ueber /ref/{code} angelegt, Mail nie nachvollziehbar).
+ *       audit_log-Eintrag 'email_verification_sent', der einen Versand
+ *       behauptete, den es womoeglich nie gab. Genau diese Blindstelle hat am
+ *       18.08. die Suche nach dem ausgebliebenen Empfehlungs-Opt-in unnoetig
+ *       verlaengert (User 319/320 ueber /ref/{code} angelegt).
  *       Jetzt:
- *         - Ergebnis wird gepruef; bei false landet der Klartext-Grund aus
- *           MailService v3.1 (getLastError) im Log, inkl. User-ID und Adresse.
- *         - audit_log wird nur noch bei tatsaechlichem Versand als
- *           'email_verification_sent' geschrieben; scheitert der Versand,
- *           steht dort 'email_verification_failed'. Sonst behauptet die
- *           Historie einen Versand, den es nie gab.
+ *         - Ergebnis wird geprueft; bei false landet der Klartext-Grund aus
+ *           MailService v3.1 im Log, inkl. User-ID und Adresse.
+ *         - audit_log schreibt bei Fehlschlag 'email_verification_failed'
+ *           statt '...sent'. Sonst luegt die Historie.
  *         - Ein Eintrag in mail_rate_limits (action 'magic_signup') schliesst
  *           die Luecke, dass dieser Pfad — anders als AuthController::register
  *           — bisher GAR NICHTS protokolliert hat. Damit greift der
- *           Missbrauchs-Zaehler auch hier und die Herkunft bleibt forensisch
- *           nachvollziehbar.
+ *           Missbrauchs-Zaehler auch hier und die Herkunft eines Kontos
+ *           bleibt nachvollziehbar.
  *       Bewusst NICHT geaendert: die Antwort an den Client bleibt generisch
  *       (Account-Enumeration), nur das interne Feld mail_sent kommt dazu.
  *       Es wird NICHT blockierend geprueft (checkRegister) — das waere eine
@@ -170,9 +176,13 @@ class MagicLinkController
                 $r = (new DoubleOptinService())->resend($email, (int)$webapp->tenant_id, (int)$webapp->id);
                 $resent = !empty($r['ok']);
                 if (!$resent) {
+                    // v1.4.1: 'detail' kommt aus DoubleOptinService v1.8 und
+                    // traegt den Mailjet-Klartext.
+                    $detail = trim((string)($r['detail'] ?? ''));
                     error_log('[MagicLink] DOI-Resend NICHT versendet u#' . (int)$user->id
                         . ' wid=' . (int)$webapp->id . ' email=' . $email
-                        . ' grund=' . (string)($r['reason'] ?? 'unbekannt'));
+                        . ' grund=' . (string)($r['reason'] ?? 'unbekannt')
+                        . ($detail !== '' ? ' detail=' . $detail : ''));
                 }
             } catch (\Throwable $e) {
                 error_log('[MagicLink] resend failed: ' . $e->getMessage());
@@ -228,9 +238,11 @@ class MagicLinkController
             error_log('[MagicLink] DOI-Mail Exception u#' . $userId . ': ' . $e->getMessage());
         }
         if (!$sent) {
+            // v1.4.1: Grund aus DER Instanz, die gesendet hat.
+            $reason = trim($optin->lastMailError());
             error_log('[MagicLink] DOI-Mail NICHT versendet u#' . $userId
                 . ' wid=' . (int)$webapp->id . ' email=' . $email
-                . ' grund=' . $this->mailFailReason());
+                . ' grund=' . ($reason !== '' ? $reason : 'unbekannt (siehe MailService-Log)'));
         }
 
         // v1.4: Die Historie darf keinen Versand behaupten, den es nie gab.
@@ -361,25 +373,6 @@ class MagicLinkController
     }
 
     // ═══ PRIVATE ═══
-
-    /**
-     * v1.4: Klartext-Grund des letzten Mailjet-Fehlschlags. MailService v3.1
-     * haelt ihn in getLastError() vor; DoubleOptinService reicht ihn (noch)
-     * nicht durch, deshalb wird hier eine frische Instanz befragt. Liefert die
-     * Instanz nichts, bleibt wenigstens die Konfigurations-Aussage uebrig —
-     * besser als ein leeres Log.
-     */
-    private function mailFailReason(): string
-    {
-        try {
-            $mail = new \Glulando\Services\MailService();
-            if (!$mail->isConfigured()) return 'Mailjet nicht konfiguriert';
-            $last = trim($mail->getLastError());
-            return $last !== '' ? $last : 'unbekannt (siehe MailService-Log)';
-        } catch (\Throwable $e) {
-            return 'Grund nicht ermittelbar: ' . $e->getMessage();
-        }
-    }
 
     /**
      * v1.3: Zielseite nach dem Login je Rolle. Ein In-App-Pfad auf derselben
