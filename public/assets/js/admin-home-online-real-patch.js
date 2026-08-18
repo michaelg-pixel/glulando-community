@@ -1,17 +1,19 @@
 /**
- * admin-home-online-real-patch.js v2.0
+ * admin-home-online-real-patch.js v2.1
  *
  * Die "Online"-Kachel zeigte m.active_today ("heute eingeloggt") als
- * "gerade aktiv". v2.0 nutzt echtes Presence-Tracking:
+ * "gerade aktiv". Ab v2.0 echtes Presence-Tracking:
  *   GET /presence/online -> total_online (users.last_seen_at, 5-Min-Fenster)
  * gespeist vom Heartbeat aus gl-presence-ping.js.
  *
  * Additiv:
  *  - patcht HomeWidgets.renderValue (Widget-Variante .bw-box)
- *  - patcht zusaetzlich die Stat-Kachel (.ask-sv/.ask-ss) auf /admin/home,
- *    erkannt ueber das Label "Online" (kein fixes ID-Rating)
- *  - Fallback auf altes /admin/home-insights/online, falls Presence-Route
- *    (noch) nicht deployed ist
+ *  - patcht die Stat-Kachel (.ask-sv/.ask-ss) auf /admin/home, erkannt
+ *    ueber das Label "Online" + Aufwaerts-Suche nach dem Kachel-Container
+ *  - Fallback auf /admin/home-insights/online, falls Presence-Route noch
+ *    nicht deployed ist
+ *
+ * v2.1: findStatCard() haengt nicht mehr an einer geratenen Container-Klasse.
  */
 (function () {
   if (typeof API === 'undefined') return;
@@ -51,12 +53,15 @@
     };
   }
 
-  /* ── 3) Stat-Kachel finden (Label = "Online") ─────────────────── */
+  /* ── 3) Stat-Kachel finden (Label "Online" -> Container) ──────── */
   function findStatCard() {
     var labels = document.querySelectorAll('.ask-sl');
     for (var i = 0; i < labels.length; i++) {
-      if ((labels[i].textContent || '').trim().toLowerCase() === 'online') {
-        return labels[i].closest('.ask-stat') || labels[i].parentElement;
+      if ((labels[i].textContent || '').trim().toLowerCase() !== 'online') continue;
+      var el = labels[i];
+      for (var d = 0; el && d < 4; d++) {
+        if (el.querySelector && el.querySelector('.ask-sv')) return el;
+        el = el.parentElement;
       }
     }
     return null;
@@ -94,7 +99,6 @@
     if (!exists) return;
 
     _tick++;
-    // erster Fetch sofort, danach alle 60s neu
     if (_liveOnline === null && !_fetching) { fetchLiveOnline(); return; }
     if (_tick % 60 === 0) { fetchLiveOnline(); return; }
 
