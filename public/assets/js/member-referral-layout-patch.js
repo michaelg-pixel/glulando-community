@@ -1,16 +1,20 @@
 /**
- * member-referral-layout-patch.js v1.1 (18.08.2026)
+ * member-referral-layout-patch.js v1.2 (18.08.2026)
  *
- * Problem: member-referral-back-btn-patch.js blendet auf /referral die
- * Sidebar aus und setzt .main-content auf width/max-width:100%. Die
- * Referral-Seite bringt anders als /rewards keine eigene Breitenbegrenzung
- * mit — app.css setzt .page-content auf max-width:1200px; margin:0 (bewusst
- * linksbuendig). Ergebnis: Inhalt klebt links und laeuft breit auseinander.
+ * Problem 1: app.css setzt .page-content auf max-width:1200px; margin:0
+ * (bewusst linksbuendig). Die Referral-Seite bringt keine eigene
+ * Breitenbegrenzung mit -> Inhalt klebt links und laeuft breit auseinander.
  *
- * v1.1: Selektor zusaetzlich auf #page-content (ID, vgl. layout-shell-patch),
- *       KPI-Kacheln bleiben auch <=480px vertikal (app.css schaltet dort auf
- *       flex-row + 1 Spalte -> in 3 schmalen Spalten unlesbar), Reward- und
- *       Schritt-Grids mit sauberem Mobile-Umbruch.
+ * Problem 2 (v1.2): member-referral-back-btn-patch.js blendet die Sidebar nur
+ * fuer Member aus (isMember()). Fuer admin/superadmin blieb die alte, leere
+ * Rail sichtbar — member-wa-nav-cleanup.js raeumt die Nav-Eintraege weg, uebrig
+ * bleiben ein paar verwaiste Icons plus Legal-Footer. Daher blenden wir die
+ * Sidebar hier fuer ALLE Rollen aus. Der Rueckweg ist gesichert: Member haben
+ * den "Community"-Button (back-btn-patch), Admins den fixed "Dashboard"-Chip
+ * (member-admin-back-patch.js).
+ *
+ * v1.1: Selektor zusaetzlich auf #page-content, KPI-Kacheln bleiben <=480px
+ *       vertikal, Reward-/Schritt-Grids mit sauberem Mobile-Umbruch.
  *
  * Rein additiv: nur CSS, kein DOM-Umbau, kein MutationObserver (CPU-Freeze!),
  * 500ms-Poll mit Guard, Body-Marker mit gl-Prefix.
@@ -33,7 +37,14 @@ function injectCSS() {
     var s = document.createElement('style');
     s.id = CSS_ID;
     s.textContent =
-        /* Zentrierte Lesespalte — wirkt mit und ohne Sidebar */
+        /* Alte, leere Sidebar-Rail komplett raus (alle Rollen) */
+        B + '.sidebar,' + B + '.sidebar-backdrop,' +
+        B + '.topbar #menu-toggle,' + B + '.topbar .menu-toggle' +
+        '{display:none!important}' +
+        B + '.main-content{margin-left:0!important;width:100%!important;' +
+        'max-width:100%!important}' +
+
+        /* Zentrierte Lesespalte */
         PC + '{max-width:720px!important;margin-left:auto!important;' +
         'margin-right:auto!important;width:100%!important;' +
         'box-sizing:border-box;padding-bottom:40px}' +
@@ -82,6 +93,10 @@ function tick() {
         injectCSS();
         if (!document.body.classList.contains(BODY_CL)) {
             document.body.classList.add(BODY_CL);
+            // Drawer koennte beim Routenwechsel offen gewesen sein -> Scroll-Lock loesen
+            if (document.body.style.overflow === 'hidden') {
+                document.body.style.overflow = '';
+            }
         }
     } else if (document.body.classList.contains(BODY_CL)) {
         document.body.classList.remove(BODY_CL);
