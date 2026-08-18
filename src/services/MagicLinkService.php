@@ -1,6 +1,25 @@
 <?php
 /**
- * glulando.de — Magic Link Service v1.2
+ * glulando.de — Magic Link Service v1.3
+ * v1.3 18.08.2026: TTL von 30 Minuten auf 4 Stunden. Grund ist die
+ *       Zustellzeit, nicht die Bequemlichkeit: Bei erhoehtem Sendedruck
+ *       (Lead-Kampagne an eine kalte Liste) nehmen die Empfaenger-Server
+ *       Mails nur noch verzoegert an ("deferred") — beobachtet am 18.08.
+ *       mit mehreren Stunden Verzug, unter anderem bei Gmail. Ein Link mit
+ *       30 Minuten Laufzeit ist dann bei Ankunft bereits tot, und der
+ *       6-stellige Code ebenfalls, weil er an dasselbe expires_at haengt.
+ *       Da /login inzwischen auf die Zugangsseite umgeleitet wird, ist das
+ *       der Haupt-Login-Weg: ein abgelaufener Link sperrt Mitglieder aus
+ *       ihrem bezahlten Zugang aus.
+ *       Die Schutzwirkung der kurzen Laufzeit bleibt weitgehend erhalten:
+ *       der Token ist weiterhin EINMALIG, wird nur als SHA-256-Hash
+ *       gespeichert, jede neue Anforderung entwertet alle aelteren offenen
+ *       Tokens, und der Code hat sein Versuchslimit (MAX_ATTEMPTS). Das
+ *       Restrisiko einer weitergeleiteten oder in einem geteilten Postfach
+ *       liegenden Mail steigt von 30 Minuten auf 4 Stunden — bewusst
+ *       abgewogen gegen ausgesperrte Kunden.
+ *       Die Mail nennt die Laufzeit jetzt in Stunden statt in Minuten
+ *       (formatValidity()), damit Text und Technik nicht auseinanderlaufen.
  * v1.2 08.08.2026: DOKUMENTATIONSPFLICHT. Auf der Zugangsseite steht ueber
  *       dem Button der Hinweis "In dieser Community sind KI-Experten aktiv;
  *       KI-Beitraege sind mit 🤖 gekennzeichnet" — die Kenntnisnahme nach
@@ -28,10 +47,11 @@
  *  b) E-Mail bekannt + verifiziert -> Login-Token aus `magic_links`.
  *
  * Sicherheit:
- *  - Token 30 Min gueltig, EINMALIG, nur als SHA-256-Hash gespeichert.
- *    Die 90 Tage "eingeloggt bleiben" kommen aus dem Refresh-Cookie,
- *    NICHT aus der Token-Laufzeit (ein Dauer-Link in einer Mail waere
- *    ein Generalschluessel: Weiterleitung/geteiltes Postfach = Fremdzugang).
+ *  - Token 4 Stunden gueltig (v1.3), EINMALIG, nur als SHA-256-Hash
+ *    gespeichert. Die 90 Tage "eingeloggt bleiben" kommen aus dem
+ *    Refresh-Cookie, NICHT aus der Token-Laufzeit (ein Dauer-Link in einer
+ *    Mail waere ein Generalschluessel: Weiterleitung/geteiltes Postfach =
+ *    Fremdzugang).
  *  - 6-stelliger Code als Alternative in derselben Mail. Rettet die Faelle
  *    In-App-Browser (Gmail-App oeffnet eigenen Webview -> Session landet
  *    dort statt im Standardbrowser).
@@ -45,7 +65,8 @@ use Glulando\Core\Database;
 
 class MagicLinkService
 {
-    public const TTL_MINUTES   = 30;
+    /** v1.3: 4 Stunden statt 30 Minuten — siehe Kopfkommentar. */
+    public const TTL_MINUTES   = 240;
     public const SESSION_DAYS  = 90;
     public const RATE_LIMIT    = 3;
     public const RATE_MINUTES  = 15;
@@ -59,6 +80,21 @@ class MagicLinkService
     public function __construct()
     {
         $this->db = Database::getInstance();
+    }
+
+    /**
+     * v1.3: Laufzeit fuer die Mail lesbar formatieren. Bei 240 Minuten
+     * "4 Stunden" statt "240 Minuten" — sonst liest sich der Hinweis wie
+     * ein Fehler. Faellt bei krummen Werten auf Minuten zurueck.
+     */
+    public static function formatValidity(): string
+    {
+        $m = self::TTL_MINUTES;
+        if ($m >= 120 && $m % 60 === 0) {
+            return intdiv($m, 60) . ' Stunden';
+        }
+        if ($m === 60) return '1 Stunde';
+        return $m . ' Minuten';
     }
 
     // ═══ ANFORDERN ═══
@@ -136,8 +172,9 @@ class MagicLinkService
                 [$code, trim($email)]
             );
             // Falscher Code -> Fehlversuch zaehlen. Ab MAX_ATTEMPTS wird der
-            // offene Eintrag entwertet. Ohne das waeren 6 Stellen bei 30 Min
-            // Laufzeit durchprobierbar, sobald die E-Mail bekannt ist.
+            // offene Eintrag entwertet. Das ist bei der laengeren Laufzeit
+            // (v1.3) noch wichtiger als vorher: der Code steht jetzt 4
+            // Stunden statt 30 Minuten zum Durchprobieren bereit.
             if (!$row) $this->registerFailedCode(trim($email));
         }
 
@@ -254,7 +291,8 @@ class MagicLinkService
         $host  = $this->resolveHost($webappId);
         $url   = "https://{$host}/verify-email?token=" . $token;
         $name  = $user->first_name ?: ($user->name ?: 'Mitglied');
-        $mins  = self::TTL_MINUTES;
+        // v1.3: lesbare Laufzeit ("4 Stunden") statt roher Minutenzahl.
+        $valid = self::formatValidity();
 
         $html = "<!DOCTYPE html><html><head><meta charset='utf-8'></head>"
               . "<body style='margin:0;padding:0;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,sans-serif;'>"
@@ -272,7 +310,7 @@ class MagicLinkService
               . "</td></tr></table>"
               . "<p style='margin:0 0 8px;font-size:14px;color:#475569;text-align:center;'>Button geht nicht? Gib diesen Code auf der Login-Seite ein:</p>"
               . "<p style='margin:0 0 24px;text-align:center;font-family:monospace;font-size:30px;letter-spacing:8px;color:#1e293b;font-weight:700;'>{$code}</p>"
-              . "<p style='font-size:13px;line-height:1.5;color:#94a3b8;'>Link und Code sind <strong>{$mins} Minuten</strong> g&uuml;ltig und nur einmal verwendbar. "
+              . "<p style='font-size:13px;line-height:1.5;color:#94a3b8;'>Link und Code sind <strong>{$valid}</strong> g&uuml;ltig und nur einmal verwendbar. "
               . "Falls du das nicht angefordert hast, ignoriere diese E-Mail einfach.</p>"
               . "<p style='font-size:12px;color:#94a3b8;word-break:break-all;'>{$url}</p>"
               . "</td></tr></table></td></tr></table></body></html>";
