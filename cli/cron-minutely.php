@@ -1,6 +1,18 @@
 <?php
 /**
- * glulando.de — Cron: Minutely v2.2
+ * glulando.de — Cron: Minutely v2.3
+ * v2.3 (18.08.2026): + error_log-Ziel gesetzt. Nur public/index.php hat
+ *         bisher ini_set('error_log', storage/logs/php-error.log) gesetzt.
+ *         Im CLI-Kontext fehlte das: error_log() schrieb nach stderr, und
+ *         der Crontab-Aufruf leitet stderr nirgendwohin -> alle Meldungen
+ *         aus Cron-Jobs waren verloren. Konkret betraf das die
+ *         "MailService: angenommen -> ... uuid=..."-Zeilen der Kampagnen-
+ *         Mails (WlcRunnerService laeuft ausschliesslich hier), aber auch
+ *         jede Fehlermeldung der uebrigen Minutenjobs. Genau diese Blind-
+ *         stelle hat am 18.08. die Pruefung des getrennten Werbe-Absenders
+ *         verhindert — im Log standen nur Web-Requests.
+ *         Dasselbe Ziel wie im Web, damit alles in EINER Datei liegt.
+ *         Reine Diagnose, keine Logik geaendert.
  * v2.2 (26.07.2026): + CampaignPin (campaign-pin-runner.php). Haelt den
  *         LAST-CALL-Post einer Kampagne bis zum Countdown-Ende oben im Feed
  *         (is_pinned=1 + boost_until=countdown_target). Das Entpinnen macht
@@ -40,6 +52,15 @@
  */
 
 $argv = ['cron', 'minutely'];
+
+// v2.3: Logziel wie im Web. Ohne diese Zeile schreibt error_log() im CLI
+// nach stderr — und das verschwindet im Crontab-Aufruf spurlos.
+// Verzeichnis defensiv anlegen, damit ein fehlender Ordner den Cron nicht
+// stoert (der Web-Pfad legt ihn nicht an).
+$glLogDir = __DIR__ . '/../storage/logs';
+if (!is_dir($glLogDir)) { @mkdir($glLogDir, 0775, true); }
+ini_set('log_errors', '1');
+ini_set('error_log', $glLogDir . '/php-error.log');
 
 $lockFile = '/tmp/glulando_cron_minutely.lock';
 if (file_exists($lockFile) && (time() - filemtime($lockFile)) < 120) {
