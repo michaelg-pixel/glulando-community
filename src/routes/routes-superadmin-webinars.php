@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — SuperAdmin Webinar Routes v1.6
+ * glulando.de — SuperAdmin Webinar Routes v1.7
  * Webinar-Verwaltung (Auth + Superadmin). Static-Pfade VOR Wildcards.
  *   GET    /                Liste
  *   POST   /                anlegen
@@ -8,9 +8,14 @@
  *   PATCH  /{id}            aktualisieren
  *   DELETE /{id}            loeschen (soft: status=ended)
  *   GET    /{id}/stats      Splittest-Auswertung
+ *   GET    /{id}/gift-kpi   Geschenk-Downloads
  *   GET    /{id}/chats      Fake-Chats
  *   POST   /{id}/chats      Fake-Chat anlegen
  *   DELETE /{id}/chats/{cid} Fake-Chat loeschen
+ *
+ * v1.7 18.08.2026: + Geschenk-KPI (WsfGiftKpiController). Bisher war nicht
+ *   messbar, ob das Freebie nach dem Workshop abgeholt wird. Steht bei den
+ *   uebrigen /{id}/…-Unterpfaden, also VOR der {id}-Wildcard.
  *
  * v1.6 13.08.2026: + Lead-Uebernahme (WlcCopyController). Ein neues Webinar
  *   startete bisher zwangslaeufig mit 0 Empfaengern, weil wlc_recipients an
@@ -55,6 +60,7 @@
 use Glulando\Controllers\SuperAdminWebinarController;
 use Glulando\Controllers\WsfAdminController;
 use Glulando\Controllers\WsfTestMailController;
+use Glulando\Controllers\WsfGiftKpiController;
 use Glulando\Controllers\SegmentAdminController;
 use Glulando\Controllers\WlcAdminController;
 use Glulando\Controllers\WlcCopyController;
@@ -85,6 +91,7 @@ return function ($router) {
 
         // Sub-Routen VOR der allgemeinen {id}-Route (Reihenfolge wichtig)
         $r->get('/{id}/stats', [SuperAdminWebinarController::class, 'stats']);
+        $r->get('/{id}/gift-kpi', [WsfGiftKpiController::class, 'show']);
         $r->get('/{id}/chats', [SuperAdminWebinarController::class, 'chats']);
         $r->post('/{id}/chats', [SuperAdminWebinarController::class, 'createChat']);
         $r->delete('/{id}/chats/{cid}', [SuperAdminWebinarController::class, 'deleteChat']);
