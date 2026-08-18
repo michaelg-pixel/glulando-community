@@ -1,7 +1,15 @@
 <?php
 /**
- * glulando.de — WsfStepExecutor v1.5 (11.08.2026)
+ * glulando.de — WsfStepExecutor v1.6 (18.08.2026)
  *
+ * v1.6: + reg-Token an Ressourcen-Links. Der Geschenk-Link zeigt auf
+ *       /resources/{id} und war bisher anonym — es liess sich nicht sagen,
+ *       WER das Freebie abgeholt hat, nur DASS die Datei ausgeliefert wurde.
+ *       Jetzt haengt der Token an: in cta_url (withRegToken) und zusaetzlich
+ *       in Beitrags- und Mailtexten (tagResourceLinks), weil der Link in
+ *       mail_gift im HTML-Body steht und gar nicht durch buildMeta laeuft.
+ *       ResourceDownloadLogger loest daraus Registrierung, Lauf und User auf.
+ *       Ein bereits gesetztes reg= wird nie ueberschrieben.
  * v1.5: + Fallback fuer {{room_url}}. Laeuft ein Funnel ohne Registrierung
  *       (manuelles Enrollment, geloeschte Anmeldung), lieferte tokenUrl()
  *       einen LEEREN String — der Button in der Mail bekam href="" und fuehrte
@@ -243,7 +251,7 @@ class WsfStepExecutor
 
     // ────────────────────────────────────── Personalisierung
 
-    /** Ersetzt {{name}}, {{stop_url}} und {{room_url}} pro Teilnehmer. */
+    /** Ersetzt {{name}}, {{stop_url}}, {{room_url}} und markiert Geschenk-Links. */
     private function personalize(string $text, object $run): string
     {
         if ($text === '') return '';
@@ -256,7 +264,33 @@ class WsfStepExecutor
         if (str_contains($text, '{{room_url}}')) {
             $text = str_replace('{{room_url}}', $this->tokenUrl($run, 'room'), $text);
         }
-        return $text;
+        return $this->tagResourceLinks($text, $run);
+    }
+
+    /**
+     * v1.6: Haengt den reg-Token an jeden /resources/{id}-Link im Text.
+     * Betrifft vor allem den Geschenk-Button in der mail_gift-HTML — der steht
+     * im Body und laeuft nie durch buildMeta(). Ohne Token waere die Abholung
+     * anonym und die Abhol-Quote nicht berechenbar. Ein vorhandenes reg=
+     * bleibt unangetastet.
+     */
+    private function tagResourceLinks(string $text, object $run): string
+    {
+        if ($text === '' || !str_contains($text, '/resources/')) return $text;
+        $tok = $this->regToken($run);
+        if ($tok === '') return $text;
+        $enc = urlencode($tok);
+
+        $out = preg_replace_callback(
+            '#(https?://[A-Za-z0-9.\-]+/resources/\d+)((?:\?|&)[^"\'\s<>]*)?#',
+            static function (array $m) use ($enc): string {
+                $q = $m[2] ?? '';
+                if ($q !== '' && preg_match('/[?&]reg=/', $q)) return $m[0];
+                return $m[1] . $q . ($q === '' ? '?' : '&') . 'reg=' . $enc;
+            },
+            $text
+        );
+        return is_string($out) ? $out : $text;
     }
 
     private function firstName(object $run): string
@@ -328,12 +362,15 @@ class WsfStepExecutor
      * v1.4: Haengt den reg-Token an Raum-Links an. Ohne ihn laedt der Raum
      * ohne Registrierung — er kennt die gebuchte Startzeit nicht, springt auf
      * den naechsten JIT-Slot (Countdown statt laufendem Workshop) und der
-     * Sehquoten-Beacon bleibt stumm. Andere Ziele (Checkout, Ressourcen)
-     * bleiben unangetastet.
+     * Sehquoten-Beacon bleibt stumm.
+     * v1.6: gilt zusaetzlich fuer /resources/ (Geschenk-Button im Post), damit
+     * die Abholung einem Teilnehmer zugeordnet werden kann. Andere Ziele
+     * (Checkout) bleiben unangetastet.
      */
     private function withRegToken(string $url, object $run): string
     {
-        if ($url === '' || !str_contains($url, '/webinarraum/')) return $url;
+        if ($url === '') return $url;
+        if (!str_contains($url, '/webinarraum/') && !str_contains($url, '/resources/')) return $url;
         if (preg_match('/[?&]reg=/', $url)) return $url; // schon gesetzt
         $tok = $this->regToken($run);
         if ($tok === '') return $url;
@@ -388,8 +425,8 @@ class WsfStepExecutor
             $offer = $this->sequenceOffer((int)($run->sequence_id ?? 0));
             if ($offer) $url = $offer['url'];
         }
-        // v1.4: Raum-Links brauchen den reg-Token, sonst startet der Raum ohne
-        // Registrierung. Vor der URL-Validierung, damit der Token mitgeprueft wird.
+        // v1.4/v1.6: Raum- und Ressourcen-Links brauchen den reg-Token.
+        // Vor der URL-Validierung, damit der Token mitgeprueft wird.
         $url = $this->withRegToken($url, $run);
 
         if ($url !== '' && filter_var($url, FILTER_VALIDATE_URL) && preg_match('#^https?://#i', $url)) {
