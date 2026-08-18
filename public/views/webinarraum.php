@@ -1,8 +1,18 @@
 <?php
 /**
- * glulando.de — Webinarraum View v3.2
+ * glulando.de — Webinarraum View v3.3
  * Erwartet: $webinarVar (object), $regVar (object|null), $modeVar ('live'|'replay'),
  *           $scheduleVar (array), $fakeChatsVar (array)
+ * v3.3 18.08.2026: + wsf-room-push-ask-patch.js. Fragt im Warteraum die
+ *      Push-Erinnerung ab, mit dem gebuchten Termin im Text. Grund: die
+ *      10-Minuten-Erinnerung laeuft ueber Push (wsf_steps rem_10m_push) und
+ *      waere der einzige Kanal ohne Mailjet-Warteschlange — nur hatten am
+ *      18.08. 1 von 36 Mitgliedern Push aktiv. Das generische Banner aus
+ *      push-notifications.js kann das nicht loesen: dieses Skript laeuft im
+ *      Raum gar nicht (der Raum ist SSR und laedt nur die Dateien hier
+ *      unten), und im Dashboard fragt es 5 s nach Login ohne jeden Bezug zur
+ *      Handlung. Reihenfolge unkritisch — das Patch bindet sich nur an
+ *      #glCountdown und #glVideoWrap und blendet sich mit dem Video-Start ab.
  * v3.2 14.08.2026: Cache-Bust automatisch ueber filemtime() statt handgepflegter
  *      Versionsnummern. Grund: Bei v3.1 waren zwei geaenderte JS-Dateien im Raum
  *      wirkungslos, weil nur der Dateiinhalt neu war, die Skript-URL aber gleich
@@ -362,6 +372,7 @@ $roomJson = htmlspecialchars(json_encode($roomData, JSON_UNESCAPED_UNICODE | JSO
 <script src="<?= $asset('assets/js/wsf-room-resume.js') ?>"></script>
 <script src="<?= $asset('assets/js/webinar-room.js') ?>"></script>
 <script src="<?= $asset('assets/js/wsf-room-beacon.js') ?>"></script>
+<script src="<?= $asset('assets/js/wsf-room-push-ask-patch.js') ?>"></script>
 <?php if ($chatEnabled): ?>
 <script src="<?= $asset('assets/js/wsf-room-chat-gate.js') ?>"></script>
 <script src="<?= $asset('assets/js/wsf-room-chat-hint.js') ?>"></script>
