@@ -1,6 +1,30 @@
 <?php
 /**
- * glulando.de — Magic Link Controller v1.3
+ * glulando.de — Magic Link Controller v1.4
+ * v1.4 18.08.2026: SENDE-ERGEBNIS AUSWERTEN. Fall C (Neuanlage) verwarf den
+ *       Rueckgabewert von DoubleOptinService::sendVerificationEmail() — der
+ *       Nutzer bekam IMMER "dein Link ist unterwegs", selbst wenn Mailjet die
+ *       Nachricht abgelehnt hat. Im Log stand nichts, in der DB nur ein
+ *       audit_log-Eintrag 'email_verification_sent', der damit LOG, aber der
+ *       einzige Anhaltspunkt war. Genau diese Blindstelle hat am 18.08. die
+ *       Fehlersuche zum ausgebliebenen Empfehlungs-Opt-in unnoetig verlaengert
+ *       (User 319/320 ueber /ref/{code} angelegt, Mail nie nachvollziehbar).
+ *       Jetzt:
+ *         - Ergebnis wird gepruef; bei false landet der Klartext-Grund aus
+ *           MailService v3.1 (getLastError) im Log, inkl. User-ID und Adresse.
+ *         - audit_log wird nur noch bei tatsaechlichem Versand als
+ *           'email_verification_sent' geschrieben; scheitert der Versand,
+ *           steht dort 'email_verification_failed'. Sonst behauptet die
+ *           Historie einen Versand, den es nie gab.
+ *         - Ein Eintrag in mail_rate_limits (action 'magic_signup') schliesst
+ *           die Luecke, dass dieser Pfad — anders als AuthController::register
+ *           — bisher GAR NICHTS protokolliert hat. Damit greift der
+ *           Missbrauchs-Zaehler auch hier und die Herkunft bleibt forensisch
+ *           nachvollziehbar.
+ *       Bewusst NICHT geaendert: die Antwort an den Client bleibt generisch
+ *       (Account-Enumeration), nur das interne Feld mail_sent kommt dazu.
+ *       Es wird NICHT blockierend geprueft (checkRegister) — das waere eine
+ *       Verhaltensaenderung am Live-Funnel und gehoert in einen eigenen Schritt.
  * v1.3 08.08.2026: SUPERADMIN-REDIRECT. v1.2 schickte admin UND superadmin
  *       pauschal nach /admin/home — der Superadmin landete also im
  *       Community-Admin-Dashboard einer einzelnen Community statt in der
@@ -58,6 +82,7 @@ use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\MagicLinkService;
 use Glulando\Services\DoubleOptinService;
+use Glulando\Services\MailRateLimiter;
 use Glulando\Services\PaidCommunityCheckService;
 use Glulando\Services\PartnerReferralService;
 use Glulando\Services\TurnstileVerifier;
@@ -124,17 +149,39 @@ class MagicLinkController
                     ['retry_after' => MagicLinkService::RATE_MINUTES * 60]
                 );
             }
-            Response::success(['status' => 'sent', 'mode' => 'login'], self::GENERIC_MSG);
+            // v1.4: Ein fehlgeschlagener Login-Link ist genauso unsichtbar wie
+            // eine fehlgeschlagene DOI-Mail — deshalb hier ebenfalls ins Log.
+            if (empty($res['ok'])) {
+                error_log('[MagicLink] Login-Link NICHT versendet u#' . (int)$user->id
+                    . ' wid=' . (int)$webapp->id . ' email=' . $email
+                    . ' grund=' . (string)($res['reason'] ?? 'unbekannt'));
+            }
+            Response::success([
+                'status'    => 'sent',
+                'mode'      => 'login',
+                'mail_sent' => !empty($res['ok']),
+            ], self::GENERIC_MSG);
         }
 
         // ── Fall B: Konto existiert, aber noch nicht bestaetigt -> DOI erneut
         if ($user) {
+            $resent = false;
             try {
-                (new DoubleOptinService())->resend($email, (int)$webapp->tenant_id, (int)$webapp->id);
+                $r = (new DoubleOptinService())->resend($email, (int)$webapp->tenant_id, (int)$webapp->id);
+                $resent = !empty($r['ok']);
+                if (!$resent) {
+                    error_log('[MagicLink] DOI-Resend NICHT versendet u#' . (int)$user->id
+                        . ' wid=' . (int)$webapp->id . ' email=' . $email
+                        . ' grund=' . (string)($r['reason'] ?? 'unbekannt'));
+                }
             } catch (\Throwable $e) {
                 error_log('[MagicLink] resend failed: ' . $e->getMessage());
             }
-            Response::success(['status' => 'sent', 'mode' => 'resend'], self::GENERIC_MSG);
+            Response::success([
+                'status'    => 'sent',
+                'mode'      => 'resend',
+                'mail_sent' => $resent,
+            ], self::GENERIC_MSG);
         }
 
         // ── Fall C: Neu. Bezahl-Communities duerfen NICHT frei beitreten.
@@ -172,15 +219,57 @@ class MagicLinkController
         // Consent-Log, Membership, Welcome-Post und Autoresponder unveraendert.
         $optin = new DoubleOptinService();
         $optin->createToken($userId);
-        $optin->sendVerificationEmail($userId, (int)$webapp->id);
 
-        $this->db->insert(
-            "INSERT INTO audit_log (admin_user_id, action, entity_type, entity_id, ip_address, created_at)
-             VALUES (?, 'email_verification_sent', 'user', ?, ?, NOW())",
-            [$userId, $userId, $ip]
-        );
+        // v1.4: Ergebnis auswerten statt verwerfen.
+        $sent = false;
+        try {
+            $sent = $optin->sendVerificationEmail($userId, (int)$webapp->id);
+        } catch (\Throwable $e) {
+            error_log('[MagicLink] DOI-Mail Exception u#' . $userId . ': ' . $e->getMessage());
+        }
+        if (!$sent) {
+            error_log('[MagicLink] DOI-Mail NICHT versendet u#' . $userId
+                . ' wid=' . (int)$webapp->id . ' email=' . $email
+                . ' grund=' . $this->mailFailReason());
+        }
 
-        Response::success(['status' => 'sent', 'mode' => 'signup'], self::GENERIC_MSG);
+        // v1.4: Die Historie darf keinen Versand behaupten, den es nie gab.
+        try {
+            $this->db->insert(
+                "INSERT INTO audit_log (admin_user_id, action, entity_type, entity_id, ip_address, created_at)
+                 VALUES (?, ?, 'user', ?, ?, NOW())",
+                [
+                    $userId,
+                    $sent ? 'email_verification_sent' : 'email_verification_failed',
+                    $userId,
+                    $ip,
+                ]
+            );
+        } catch (\Throwable $e) {
+            error_log('[MagicLink] audit_log failed u#' . $userId . ': ' . $e->getMessage());
+        }
+
+        // v1.4: Dieser Pfad hat bisher NICHTS in mail_rate_limits geschrieben —
+        // anders als AuthController::register. Damit lief der Missbrauchs-
+        // Zaehler leer und im Nachhinein liess sich nicht mehr rekonstruieren,
+        // ueber welchen Weg ein Konto entstanden ist. Nur protokollieren,
+        // nicht blockieren.
+        try {
+            (new MailRateLimiter())->record(
+                $ip,
+                (int)$webapp->id,
+                $email,
+                $sent ? 'magic_signup' : 'magic_signup_fail'
+            );
+        } catch (\Throwable $e) {
+            error_log('[MagicLink] rate log failed u#' . $userId . ': ' . $e->getMessage());
+        }
+
+        Response::success([
+            'status'    => 'sent',
+            'mode'      => 'signup',
+            'mail_sent' => $sent,
+        ], self::GENERIC_MSG);
     }
 
     /**
@@ -272,6 +361,25 @@ class MagicLinkController
     }
 
     // ═══ PRIVATE ═══
+
+    /**
+     * v1.4: Klartext-Grund des letzten Mailjet-Fehlschlags. MailService v3.1
+     * haelt ihn in getLastError() vor; DoubleOptinService reicht ihn (noch)
+     * nicht durch, deshalb wird hier eine frische Instanz befragt. Liefert die
+     * Instanz nichts, bleibt wenigstens die Konfigurations-Aussage uebrig —
+     * besser als ein leeres Log.
+     */
+    private function mailFailReason(): string
+    {
+        try {
+            $mail = new \Glulando\Services\MailService();
+            if (!$mail->isConfigured()) return 'Mailjet nicht konfiguriert';
+            $last = trim($mail->getLastError());
+            return $last !== '' ? $last : 'unbekannt (siehe MailService-Log)';
+        } catch (\Throwable $e) {
+            return 'Grund nicht ermittelbar: ' . $e->getMessage();
+        }
+    }
 
     /**
      * v1.3: Zielseite nach dem Login je Rolle. Ein In-App-Pfad auf derselben
