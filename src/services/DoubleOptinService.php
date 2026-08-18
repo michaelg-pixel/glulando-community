@@ -1,6 +1,19 @@
 <?php
 /**
- * glulando.de — Double Opt-in Service v1.7
+ * glulando.de — Double Opt-in Service v1.8
+ * v1.8 18.08.2026: FEHLERGRUND DURCHREICHEN. sendVerificationEmail() lieferte
+ *       nur true/false. Der Klartext-Grund eines Fehlschlags steckte in der
+ *       gekapselten MailService-Instanz ($this->mail) und war von aussen nicht
+ *       erreichbar — Aufrufer wie MagicLinkController konnten also nur
+ *       protokollieren DASS es schiefging, nicht WARUM. Genau daran hing am
+ *       18.08. die Suche nach der ausgebliebenen Empfehlungs-Opt-in-Mail.
+ *       Neu:
+ *         - lastMailError(): Klartext von MailService v3.1 (getLastError),
+ *           plus eigener Grund, wenn der Versand gar nicht erst startete
+ *           (User weg / kein Token).
+ *         - resend() gibt bei Mail-Fehlschlag 'reason' => 'mail_failed'
+ *           zurueck; vorher kam nur ['ok'=>false] ohne jede Erklaerung.
+ *       Signaturen und Verhalten sonst unveraendert — reine Diagnose.
  * v1.7 24.07.2026: BUGFIX Willkommens-Post — falscher Name im Text.
  *       postWelcomeGreeting() setzte display_name_override korrekt aus der DB
  *       (fake_community_members #418), im Post-TEXT stand der Vorname aber
@@ -57,6 +70,9 @@ class DoubleOptinService
     private Database $db;
     private MailService $mail;
 
+    /** v1.8: Grund, wenn der Versand gar nicht erst bis Mailjet kam. */
+    private string $preSendError = '';
+
     public const TOKEN_TTL_HOURS = 48;
     public const RESEND_LIMIT = 3;
     public const RESEND_WINDOW_SECONDS = 3600;
@@ -71,6 +87,17 @@ class DoubleOptinService
     {
         $this->db = Database::getInstance();
         $this->mail = new MailService();
+    }
+
+    /**
+     * v1.8: Klartext-Grund des letzten fehlgeschlagenen Versands.
+     * Leerer String = kein Fehler bekannt. Reihenfolge: eigener Grund
+     * (Versand startete nie) vor dem Mailjet-Grund aus MailService v3.1.
+     */
+    public function lastMailError(): string
+    {
+        if ($this->preSendError !== '') return $this->preSendError;
+        return $this->mail->getLastError();
     }
 
     public function createToken(int $userId): string
@@ -100,11 +127,22 @@ class DoubleOptinService
 
     public function sendVerificationEmail(int $userId, int $webappId): bool
     {
+        $this->preSendError = '';
+
         $user = $this->db->queryOne(
             "SELECT id, email, first_name, name, email_verification_token FROM users WHERE id = ?",
             [$userId]
         );
-        if (!$user || !$user->email_verification_token) return false;
+        // v1.8: Diese beiden Faelle sahen bisher wie ein Mailjet-Fehler aus,
+        // sind aber keiner — der Versand startete nie.
+        if (!$user) {
+            $this->preSendError = 'User #' . $userId . ' nicht gefunden';
+            return false;
+        }
+        if (!$user->email_verification_token) {
+            $this->preSendError = 'Kein Verifikations-Token gesetzt (createToken vergessen?)';
+            return false;
+        }
 
         $name = $user->first_name ?: ($user->name ?: 'Nutzer');
         $url = $this->buildVerifyUrl($webappId, $user->email_verification_token, $user->email);
@@ -139,8 +177,12 @@ class DoubleOptinService
                 "INSERT INTO audit_log (admin_user_id, action, entity_type, entity_id, created_at) VALUES (?, 'email_verification_sent', 'user', ?, NOW())",
                 [$user->id, $user->id]
             );
+            return ['ok' => true, 'reason' => 'sent'];
         }
-        return ['ok' => $sent];
+
+        // v1.8: Vorher kam hier nur ['ok'=>false] — ohne jeden Hinweis, was
+        // schiefging. Der Aufrufer konnte den Fehlschlag nicht einordnen.
+        return ['ok' => false, 'reason' => 'mail_failed', 'detail' => $this->lastMailError()];
     }
 
     public function confirmToken(string $token): ?object
