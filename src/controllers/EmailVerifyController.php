@@ -1,6 +1,21 @@
 <?php
 /**
- * glulando.de — Email Verify Controller v2.0
+ * glulando.de — Email Verify Controller v2.1
+ * v2.1 18.08.2026: + GESCHENK-REDIRECT. Der Geworbene klickt auf ein
+ *        konkretes Versprechen ("Einblick in den Kurs X"), bestaetigt seine
+ *        Mail — und landete im Community-Feed, wo von diesem Kurs nichts zu
+ *        sehen ist. Grund: redirect_to entstand ausschliesslich aus
+ *        resolvePluginCourseRedirect() (WP-Plugin-Lizenzen, v1.3). Das
+ *        Willkommensgeschenk kam erst in v2.0 dazu und war beim Redirect
+ *        nie beruecksichtigt. Der staerkste Moment des Referral-Funnels
+ *        verpuffte damit genau an der Stelle, an der das Versprechen
+ *        eingeloest wird (belegt an User #361, welcome_gift_ref=preview_126,
+ *        Geschenk vergeben, Ziel trotzdem Dashboard).
+ *        Reihenfolge bewusst: gekaufter Plugin-Kurs schlaegt Geschenk,
+ *        Geschenk schlaegt Rollen-Ziel. Aufloesung ueber
+ *        ReferralGiftService::resolve() — also gegen den Admin-Pool UND die
+ *        webapp geprueft, kein Vertrauen in gespeicherte Refs.
+ *        Fail-silent: der Login darf nie scheitern, weil das Ziel hakt.
  * v2.0 15.08.2026: + Willkommensgeschenk. Direkt NACH trackReferral() (dort
  *        wird referred_by_affiliate_id gesetzt) vergibt
  *        ReferralGiftGrantService::grantOnVerify() das vom Admin freigegebene
@@ -54,7 +69,7 @@
  * v1.2 23.05.2026: + SEO-Lead Conversion-Tracking. Wenn die verifizierte
  *        E-Mail einem offenen seo_leads-Eintrag entspricht, wird
  *        converted_to_user_id gesetzt (rein statistisch, fail-silent,
- *        keine rechtliche Funktion). Schliesst die Funnel-Brücke
+ *        keine rechtliche Funktion). Schliesst die Funnel-Bruecke
  *        Ratgeber-Lead -> bewusster /register-Consent -> Member.
  * v1.1: + Mailjet Contact-List Sync nach erfolgreichem Double-Opt-in
  *        (Member landet automatisch in Liste "Glulando" / ID 10583213)
@@ -77,6 +92,7 @@ use Glulando\Services\DoubleOptinService;
 use Glulando\Services\MailjetContactService;
 use Glulando\Services\ReferralFraudService;
 use Glulando\Services\ReferralGiftGrantService;
+use Glulando\Services\ReferralGiftService;
 use Glulando\Services\WpPluginLicenseService;
 use Glulando\Helpers\AuthCookieHelper;
 
@@ -187,6 +203,15 @@ class EmailVerifyController
             (string)$fullUser->email
         );
 
+        // v2.1: Kein gekaufter Plugin-Kurs -> Willkommensgeschenk als Ziel.
+        // Der Geworbene ist genau wegen dieses Versprechens hier.
+        if ($redirectTo === null) {
+            $redirectTo = $this->resolveGiftRedirect(
+                (int)$fullUser->id,
+                (int)($user->signup_webapp_id ?? 0)
+            );
+        }
+
         // v1.8/v1.9: Kein Kurs-Ziel + Admin-Rolle -> passende Verwaltungsebene
         // statt Member-Feed. Reihenfolge ist Absicht: ein konkret gekaufter
         // Plugin-Kurs schlaegt das Dashboard.
@@ -295,6 +320,67 @@ class EmailVerifyController
     }
 
     // ═══ PRIVATE ═══
+
+    /**
+     * v2.1: Zielpfad des Willkommensgeschenks.
+     *
+     * Der Ref wird NICHT blind aus users.welcome_gift_ref uebernommen, sondern
+     * ueber ReferralGiftService::resolve() gegen webapp UND Veroeffentlichungs-
+     * status geprueft — ein zwischenzeitlich depublizierter Kurs fuehrte sonst
+     * in eine 404 statt ins Dashboard.
+     *
+     * Voraussetzung ist ein tatsaechlich vergebenes Geschenk
+     * (welcome_gift_granted_at gesetzt); ohne Enrollment waere der Player-
+     * Aufruf ein 403.
+     *
+     * Rueckgabe ist immer ein relativer In-App-Pfad, nie eine externe URL.
+     */
+    private function resolveGiftRedirect(int $userId, int $webappId): ?string
+    {
+        if ($userId <= 0) return null;
+
+        try {
+            $row = $this->db->queryOne(
+                "SELECT welcome_gift_ref, welcome_gift_granted_at, signup_webapp_id
+                   FROM users WHERE id = ? LIMIT 1",
+                [$userId]
+            );
+            if (!$row || empty($row->welcome_gift_ref) || empty($row->welcome_gift_granted_at)) {
+                return null;
+            }
+
+            $wid = $webappId > 0 ? $webappId : (int)($row->signup_webapp_id ?? 0);
+            if ($wid <= 0) return null;
+
+            $gift = ReferralGiftService::resolve($wid, (string)$row->welcome_gift_ref);
+            if (!$gift || empty($gift['id'])) return null;
+
+            // PDF-Geschenk: oeffentliche Ressourcen-Seite.
+            if (($gift['type'] ?? '') === 'pdf') {
+                return '/resources/' . (int)$gift['id'];
+            }
+
+            // Kurs bzw. Einblick: direkt in den Player. Beim Typ "preview"
+            // sind die Gratis-Lektionen frei, der Rest zeigt das Kauf-Gate —
+            // genau der Weg, den das Geschenk verspricht.
+            $c = $this->db->queryOne(
+                "SELECT slug FROM courses
+                  WHERE id = ? AND webapp_id = ? AND status = 'published'
+                  LIMIT 1",
+                [(int)$gift['id'], $wid]
+            );
+            $slug = (string)($c->slug ?? '');
+            if ($slug === '' || !preg_match('/^[a-z0-9][a-z0-9\-]{0,199}$/i', $slug)) {
+                return null;
+            }
+
+            return '/courses/' . rawurlencode($slug) . '/learn';
+
+        } catch (\Throwable $e) {
+            error_log('[EmailVerify] gift redirect failed u#' . $userId . ': ' . $e->getMessage());
+            return null;
+        }
+    }
 
     /**
      * v1.4: Holt fuer alle aktiven WP-Plugin-Lizenzen des Users (Matching ueber
