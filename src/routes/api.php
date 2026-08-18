@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — Route Loader v10.49 (Lite)
+ * glulando.de — Route Loader v10.50 (Lite)
+ * v10.50 18.08.2026: + routes-superadmin-mail-quota.php (Mailjet-Kontingent:
+ *         GET/PATCH /api/v1/superadmin/mailjet/quota). Zeigt Ist-Verbrauch
+ *         des Monats aus der Mailjet-API gegen das gebuchte Kontingent,
+ *         plus Prognose und bereits eingeplante Funnel-/Kampagnen-Mails.
+ *         BEWUSST vor routes-superadmin.php — dort liegen die bestehenden
+ *         /superadmin/mailjet-Pfade, statisch soll zuerst greifen.
  * v10.49 17.08.2026: + routes-referral-share.php (Kurs weiterempfehlen /
  *         verschenken + Geschenk-Wahl des Werbers). Die Controller
  *         ReferralShareController und die Member-Methoden des
@@ -222,6 +228,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-admin-platform-support.php')($router);
     (require $dir . '/routes-admin-compliance.php')($router);
     (require $dir . '/routes-admin-link-validator.php')($router);
+    (require $dir . '/routes-superadmin-mail-quota.php')($router); // v10.50 Mailjet-Kontingent
     (require $dir . '/routes-superadmin.php')($router);
     (require $dir . '/routes-superadmin-consents.php')($router); // v10.44 Einwilligungs-Nachweis
     (require $dir . '/routes-superadmin-platform-courses.php')($router);
