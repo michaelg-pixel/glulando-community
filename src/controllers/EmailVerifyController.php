@@ -1,6 +1,17 @@
 <?php
 /**
- * glulando.de — Email Verify Controller v2.1
+ * glulando.de — Email Verify Controller v2.1.1
+ * v2.1.1 18.08.2026: FIX zu v2.1. Der Geschenk-Typ "preview" wurde auf
+ *        /courses/{slug}/learn geleitet — den Player fuer VOLLZUGANG. Ein
+ *        Enrollment mit scope='preview' besteht dessen Zugriffspruefung
+ *        nicht, die SPA warf den Gast sofort wieder ins Dashboard ("Kurs
+ *        blitzt auf, dann Feed", belegt an User #362).
+ *        Die Vorschau-Erfahrung liegt auf der KURSSEITE /courses/{slug}:
+ *        member-course-preview-lessons-patch.js rendert dort das komplette
+ *        Curriculum, macht die als "Kostenlose Vorschau" markierten
+ *        Lektionen abspielbar und laesst den Rest mit Schloss stehen —
+ *        inklusive Kauf-CTA. Genau dorthin gehoert der Geworbene.
+ *        Vollzugang (Typ "course") bleibt unveraendert beim Player.
  * v2.1 18.08.2026: + GESCHENK-REDIRECT. Der Geworbene klickt auf ein
  *        konkretes Versprechen ("Einblick in den Kurs X"), bestaetigt seine
  *        Mail — und landete im Community-Feed, wo von diesem Kurs nichts zu
@@ -9,8 +20,7 @@
  *        Willkommensgeschenk kam erst in v2.0 dazu und war beim Redirect
  *        nie beruecksichtigt. Der staerkste Moment des Referral-Funnels
  *        verpuffte damit genau an der Stelle, an der das Versprechen
- *        eingeloest wird (belegt an User #361, welcome_gift_ref=preview_126,
- *        Geschenk vergeben, Ziel trotzdem Dashboard).
+ *        eingeloest wird.
  *        Reihenfolge bewusst: gekaufter Plugin-Kurs schlaegt Geschenk,
  *        Geschenk schlaegt Rollen-Ziel. Aufloesung ueber
  *        ReferralGiftService::resolve() — also gegen den Admin-Pool UND die
@@ -322,7 +332,7 @@ class EmailVerifyController
     // ═══ PRIVATE ═══
 
     /**
-     * v2.1: Zielpfad des Willkommensgeschenks.
+     * v2.1 / v2.1.1: Zielpfad des Willkommensgeschenks.
      *
      * Der Ref wird NICHT blind aus users.welcome_gift_ref uebernommen, sondern
      * ueber ReferralGiftService::resolve() gegen webapp UND Veroeffentlichungs-
@@ -330,8 +340,15 @@ class EmailVerifyController
      * in eine 404 statt ins Dashboard.
      *
      * Voraussetzung ist ein tatsaechlich vergebenes Geschenk
-     * (welcome_gift_granted_at gesetzt); ohne Enrollment waere der Player-
-     * Aufruf ein 403.
+     * (welcome_gift_granted_at gesetzt).
+     *
+     * ZIEL JE TYP (v2.1.1):
+     *   preview -> /courses/{slug}      Kursseite mit Curriculum: Gratis-
+     *                                   Lektionen abspielbar, Rest gesperrt,
+     *                                   Kauf-CTA sichtbar. Der Player wuerde
+     *                                   ein preview-Enrollment abweisen.
+     *   course  -> /courses/{slug}/learn  Vollzugang, direkt in den Player.
+     *   pdf     -> /resources/{id}
      *
      * Rueckgabe ist immer ein relativer In-App-Pfad, nie eine externe URL.
      */
@@ -355,14 +372,13 @@ class EmailVerifyController
             $gift = ReferralGiftService::resolve($wid, (string)$row->welcome_gift_ref);
             if (!$gift || empty($gift['id'])) return null;
 
+            $type = (string)($gift['type'] ?? '');
+
             // PDF-Geschenk: oeffentliche Ressourcen-Seite.
-            if (($gift['type'] ?? '') === 'pdf') {
+            if ($type === 'pdf') {
                 return '/resources/' . (int)$gift['id'];
             }
 
-            // Kurs bzw. Einblick: direkt in den Player. Beim Typ "preview"
-            // sind die Gratis-Lektionen frei, der Rest zeigt das Kauf-Gate —
-            // genau der Weg, den das Geschenk verspricht.
             $c = $this->db->queryOne(
                 "SELECT slug FROM courses
                   WHERE id = ? AND webapp_id = ? AND status = 'published'
@@ -374,7 +390,10 @@ class EmailVerifyController
                 return null;
             }
 
-            return '/courses/' . rawurlencode($slug) . '/learn';
+            // v2.1.1: preview endet auf der Kursseite, nicht im Player.
+            return ($type === 'preview')
+                ? '/courses/' . rawurlencode($slug)
+                : '/courses/' . rawurlencode($slug) . '/learn';
 
         } catch (\Throwable $e) {
             error_log('[EmailVerify] gift redirect failed u#' . $userId . ': ' . $e->getMessage());
