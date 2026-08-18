@@ -1,6 +1,25 @@
 <?php
 /**
- * glulando.de — Mail Service v3.2
+ * glulando.de — Mail Service v3.3
+ * v3.3 18.08.2026: GETRENNTER ABSENDER FUER WERBUNG. Kampagnen-Mails
+ *         (WlcRunnerService, Reaktivierung, Nurture — alles mit
+ *         $marketing = true) liefen bisher unter derselben Absenderadresse
+ *         wie Passwort-Reset, Magic Link, Double-Opt-in und Kurszugang.
+ *         Ein Versand an eine kalte Liste beschaedigt damit die Reputation
+ *         GENAU DES Absenders, von dem auch die Zugangsmails kommen — die
+ *         Empfaenger-Provider sortieren dann alles davon in den Spam-Ordner,
+ *         inklusive der Mails, die ein zahlender Kunde braucht, um in seinen
+ *         Kurs zu kommen. Beobachtet am 18.08.: nach rund 480 Kampagnen-
+ *         Mails kamen Magic-Link- und DOI-Mails auch bei Gmail nicht mehr an.
+ *         Neu: MAIL_FROM_EMAIL_MARKETING / MAIL_FROM_NAME_MARKETING in der
+ *         .env. Ist die Adresse gesetzt, gehen ALLE Mails mit
+ *         $marketing = true darueber; alles Transaktionale bleibt beim
+ *         bisherigen Absender.
+ *         WICHTIG: Ohne gesetzte .env-Variable aendert sich NICHTS — dann
+ *         gilt weiterhin der eine Absender. Das ist Absicht: eine bei
+ *         Mailjet nicht freigeschaltete Absenderadresse wuerde jede
+ *         Kampagnen-Mail scheitern lassen. Erst in Mailjet anlegen und
+ *         verifizieren, dann in die .env eintragen.
  * v3.2 18.08.2026: MESSAGE-UUID PROTOKOLLIEREN. Nach einer erfolgreichen
  *         Annahme wurde die Mailjet-Antwort komplett verworfen. Damit war
  *         nach dem Versand nur noch bekannt DASS Mailjet die Nachricht
@@ -68,6 +87,9 @@ class MailService
     private string $apiSecret;
     private string $fromEmail;
     private string $fromName;
+    /** v3.3: Absender fuer $marketing=true. Leer = kein getrennter Absender. */
+    private string $marketingFromEmail = '';
+    private string $marketingFromName = '';
     private string $baseUrl = 'https://api.mailjet.com/v3.1';
     private Database $db;
     private array $templateCache = [];
@@ -86,7 +108,18 @@ class MailService
         $this->apiSecret = $cfg['secret'];
         $this->fromEmail = getenv('MAIL_FROM_EMAIL') ?: 'kontakt@glulando.de';
         $this->fromName  = getenv('MAIL_FROM_NAME') ?: 'glulando';
-        $this->db        = Database::getInstance();
+
+        // v3.3: Getrennter Werbe-Absender. Bewusst OHNE Default-Adresse —
+        // eine nicht bei Mailjet verifizierte Absenderadresse laesst jede
+        // Kampagnen-Mail scheitern. Solange die Variable leer ist, bleibt
+        // alles beim bisherigen Verhalten.
+        $mFrom = trim((string)(getenv('MAIL_FROM_EMAIL_MARKETING') ?: ''));
+        if ($mFrom !== '' && filter_var($mFrom, FILTER_VALIDATE_EMAIL)) {
+            $this->marketingFromEmail = $mFrom;
+            $this->marketingFromName  = trim((string)(getenv('MAIL_FROM_NAME_MARKETING') ?: '')) ?: $this->fromName;
+        }
+
+        $this->db = Database::getInstance();
     }
 
     public function isConfigured(): bool { return !empty($this->apiKey) && !empty($this->apiSecret); }
@@ -101,6 +134,22 @@ class MailService
      * UUID geliefert hat.
      */
     public function getLastMessageUuid(): string { return $this->lastMessageUuid; }
+
+    /**
+     * v3.3: Absender-Block je nach Art der Mail.
+     * Werbung nur dann ueber die eigene Adresse, wenn eine gueltige
+     * konfiguriert ist — sonst bleibt es beim Standard-Absender.
+     */
+    private function fromBlock(bool $marketing): array
+    {
+        if ($marketing && $this->marketingFromEmail !== '') {
+            return ['Email' => $this->marketingFromEmail, 'Name' => $this->marketingFromName];
+        }
+        return ['Email' => $this->fromEmail, 'Name' => $this->fromName];
+    }
+
+    /** v3.3: Ist ein getrennter Werbe-Absender aktiv? (fuer Admin-Anzeigen) */
+    public function hasSeparateMarketingSender(): bool { return $this->marketingFromEmail !== ''; }
 
     // ═══ TEMPLATE ENGINE ═══
 
@@ -246,6 +295,7 @@ class MailService
      *        Abmeldung (scope 'marketing') geblockt. false (default) = transaktionale
      *        System-Mail, laeuft IMMER durch (Passwort-Reset, Zugangsdaten, etc.) —
      *        AUSSER die Adresse ist als tot gesperrt (hard bounce/blocked).
+     *        v3.3: steuert zusaetzlich den Absender (siehe fromBlock()).
      */
     public function send(string $toEmail, string $toName, string $subject, string $htmlBody, string $textBody = '', bool $marketing = false): bool
     {
@@ -277,7 +327,8 @@ class MailService
 
         $payload = [
             'Messages' => [[
-                'From'     => ['Email' => $this->fromEmail, 'Name' => $this->fromName],
+                // v3.3: Werbung ueber den getrennten Absender, sofern konfiguriert.
+                'From'     => $this->fromBlock($marketing),
                 'To'       => [['Email' => $toEmail, 'Name' => $toName]],
                 'Subject'  => $subject,
                 'HTMLPart' => $htmlBody,
@@ -311,7 +362,8 @@ class MailService
         }
         $unsubUrl = UnsubscribeService::makeUrl($toEmail);
         $message = [
-            'From' => ['Email' => $this->fromEmail, 'Name' => $this->fromName],
+            // v3.3: gleicher Absender-Wechsel wie in send().
+            'From' => $this->fromBlock($marketing),
             'To' => [['Email' => $toEmail, 'Name' => $toName]],
             'TemplateID' => $templateId,
             'TemplateLanguage' => true,
