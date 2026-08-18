@@ -1,6 +1,21 @@
 <?php
 /**
- * glulando.de — Mail Service v3.0
+ * glulando.de — Mail Service v3.1
+ * v3.1 18.08.2026: post() wertet jetzt den PER-MESSAGE-STATUS aus.
+ *         Mailjet antwortet auf /send mit HTTP 200, auch wenn eine einzelne
+ *         Nachricht abgelehnt wurde — der Grund steht in Messages[].Status
+ *         bzw. Messages[].Errors. Bisher wurde nur der HTTP-Code geprueft:
+ *         jede so abgelehnte Mail galt als versendet, die Oberflaeche meldete
+ *         Erfolg und im Log stand nichts. Genau diese Luecke hat am 18.08. die
+ *         Fehlersuche beim Workshop-Testversand um Stunden verlaengert.
+ *         Zusaetzlich:
+ *           - json_encode-Fehler (ungueltiges UTF-8 im Mailtext) fuehrte
+ *             vorher zu POSTFIELDS=false und damit zu einem stummen Fehlschlag.
+ *             Wird jetzt vor dem Aufruf abgefangen und benannt.
+ *           - getLastError() gibt Aufrufern den Klartext-Grund, damit
+ *             Diagnose nicht mehr nur im Log landet.
+ *         Verhalten sonst unveraendert: true nur, wenn mindestens eine
+ *         Nachricht den Status 'success' hat.
  * v3.0 06.08.2026: + SPERRLISTE (MailSuppressionService). send() und
  *         sendMailjetTemplate() pruefen jetzt VOR dem Versand, ob die Adresse
  *         gesperrt ist. Zwei Ebenen:
@@ -43,6 +58,8 @@ class MailService
     private string $baseUrl = 'https://api.mailjet.com/v3.1';
     private Database $db;
     private array $templateCache = [];
+    /** v3.1: Klartext-Grund des letzten Fehlschlags (leer = kein Fehler). */
+    private string $lastError = '';
 
     private const IMPRESSUM_URL   = 'https://glulando.de/legal/impressum';
     private const DATENSCHUTZ_URL = 'https://glulando.de/legal/datenschutz';
@@ -58,6 +75,9 @@ class MailService
     }
 
     public function isConfigured(): bool { return !empty($this->apiKey) && !empty($this->apiSecret); }
+
+    /** v3.1: Grund des letzten Fehlschlags, fuer Diagnose im Aufrufer. */
+    public function getLastError(): string { return $this->lastError; }
 
     // ═══ TEMPLATE ENGINE ═══
 
@@ -206,7 +226,10 @@ class MailService
      */
     public function send(string $toEmail, string $toName, string $subject, string $htmlBody, string $textBody = '', bool $marketing = false): bool
     {
+        $this->lastError = '';
+
         if (!$this->isConfigured()) {
+            $this->lastError = 'Mailjet nicht konfiguriert';
             error_log('MailService: Mailjet nicht konfiguriert');
             return false;
         }
@@ -214,12 +237,14 @@ class MailService
         // v3.0: Sperrliste ZUERST. Eine tote Adresse (hard bounce/blocked)
         // blockt alles; eine Beschwerde/Abmeldung nur Werbung.
         if (MailSuppressionService::isSuppressed($toEmail, $marketing ? 'marketing' : 'all')) {
+            $this->lastError = 'Adresse steht auf der Sperrliste';
             error_log("MailService: skip {$toEmail} (Sperrliste, marketing=" . ($marketing ? '1' : '0') . ")");
             return false;
         }
 
         // v2.8: Unsubscribe-Check NUR fuer Marketing-/Newsletter-/Reaktivierungs-Mails.
         if ($marketing && UnsubscribeService::isUnsubscribed($toEmail, 'marketing')) {
+            $this->lastError = 'Adresse hat den Newsletter abbestellt';
             error_log("MailService: skip {$toEmail} (newsletter unsubscribed)");
             return false;
         }
@@ -250,10 +275,17 @@ class MailService
      */
     public function sendMailjetTemplate(string $toEmail, string $toName, int $templateId, array $variables = [], string $subject = '', bool $marketing = false): bool
     {
-        if (!$this->isConfigured()) return false;
+        $this->lastError = '';
+        if (!$this->isConfigured()) { $this->lastError = 'Mailjet nicht konfiguriert'; return false; }
         // v3.0: Sperrliste auch hier — sonst umgeht der Template-Weg den Schutz.
-        if (MailSuppressionService::isSuppressed($toEmail, $marketing ? 'marketing' : 'all')) return false;
-        if ($marketing && UnsubscribeService::isUnsubscribed($toEmail, 'marketing')) return false;
+        if (MailSuppressionService::isSuppressed($toEmail, $marketing ? 'marketing' : 'all')) {
+            $this->lastError = 'Adresse steht auf der Sperrliste';
+            return false;
+        }
+        if ($marketing && UnsubscribeService::isUnsubscribed($toEmail, 'marketing')) {
+            $this->lastError = 'Adresse hat den Newsletter abbestellt';
+            return false;
+        }
         $unsubUrl = UnsubscribeService::makeUrl($toEmail);
         $message = [
             'From' => ['Email' => $this->fromEmail, 'Name' => $this->fromName],
@@ -415,13 +447,69 @@ class MailService
 
     // ═══ HTTP (Mailjet API) ═══
 
+    /**
+     * v3.1: Erfolg heisst NICHT "HTTP 200". Mailjet antwortet auf /send auch
+     * dann mit 200, wenn eine Nachricht abgelehnt wurde — erkennbar nur an
+     * Messages[].Status ('success' vs 'error') und Messages[].Errors.
+     * Nur wenn mindestens eine Nachricht 'success' meldet, gilt der Aufruf
+     * als erfolgreich. Andere Endpunkte ohne Messages-Block bleiben
+     * unveraendert bei der reinen HTTP-Bewertung.
+     */
     private function post(string $endpoint, array $data): bool
     {
+        $this->lastError = '';
+
+        // Ungueltiges UTF-8 im Mailtext liess json_encode false liefern —
+        // CURLOPT_POSTFIELDS bekam dann false und der Versand schlug stumm fehl.
+        $json = json_encode($data);
+        if ($json === false) {
+            $this->lastError = 'Payload nicht kodierbar: ' . json_last_error_msg();
+            error_log('MailService: ' . $this->lastError);
+            return false;
+        }
+
         $ch = curl_init($this->baseUrl . $endpoint);
-        curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => json_encode($data), CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 15, CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_HTTPHEADER => ['Content-Type: application/json'], CURLOPT_USERPWD => "{$this->apiKey}:{$this->apiSecret}"]);
+        curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => $json, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 15, CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_HTTPHEADER => ['Content-Type: application/json'], CURLOPT_USERPWD => "{$this->apiKey}:{$this->apiSecret}"]);
         $body = curl_exec($ch); $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE); $error = curl_error($ch);
-        if ($error) { error_log("MailService cURL: {$error}"); return false; }
-        if ($httpCode >= 400) { $d = json_decode($body, true); error_log("MailService ({$httpCode}): " . ($d['Messages'][0]['Errors'][0]['ErrorMessage'] ?? "HTTP {$httpCode}")); return false; }
+
+        if ($error) {
+            $this->lastError = 'cURL: ' . $error;
+            error_log("MailService cURL: {$error}");
+            return false;
+        }
+
+        $d = json_decode((string)$body, true);
+
+        if ($httpCode >= 400) {
+            $this->lastError = "HTTP {$httpCode}: " . (string)($d['Messages'][0]['Errors'][0]['ErrorMessage'] ?? $d['ErrorMessage'] ?? "HTTP {$httpCode}");
+            error_log('MailService: ' . $this->lastError);
+            return false;
+        }
+
+        if (is_array($d) && !empty($d['Messages']) && is_array($d['Messages'])) {
+            $ok = 0;
+            $reasons = [];
+            foreach ($d['Messages'] as $m) {
+                if (!is_array($m)) continue;
+                $status = strtolower(trim((string)($m['Status'] ?? '')));
+                if ($status === 'success') { $ok++; continue; }
+                $errs = (isset($m['Errors']) && is_array($m['Errors'])) ? $m['Errors'] : [];
+                if ($errs) {
+                    foreach ($errs as $e) {
+                        if (!is_array($e)) continue;
+                        $reasons[] = trim((string)($e['ErrorCode'] ?? '') . ' ' . (string)($e['ErrorMessage'] ?? ''));
+                    }
+                } else {
+                    $reasons[] = 'Status ' . ($status !== '' ? $status : 'unbekannt');
+                }
+            }
+            if ($ok === 0) {
+                $this->lastError = 'Mailjet lehnt ab: ' . mb_substr(implode(' | ', array_slice($reasons, 0, 3)), 0, 240);
+                error_log('MailService: ' . $this->lastError);
+                return false;
+            }
+        }
+
         return true;
     }
 }
