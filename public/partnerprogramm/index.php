@@ -2,6 +2,9 @@
 // /partnerprogramm – öffentliche Affiliate-Seite für alle Software-Produkte.
 // Statisch, kein Framework (gleiches Muster wie /optinpilot).
 //
+// 19.08.2026 (8): Alle Aussagen zu "Jahreslizenz" / "wiederkehrende Provision"
+//   bei OptinPilot entfernt (Hero-Tick, Produktkachel, FAQ). Preis bleibt
+//   599 € netto ohne Laufzeitangabe, bis das Modell final steht.
 // 13.08.2026 (7): Bunny-Video eingebunden. Zusaetzlich Folgekauf-Zuordnung
 //   erklaert (users.referral_digistore_id + DigistoreCheckoutHelper) – bewusst
 //   MIT Bedingung formuliert (DS24-Freigabe je Produkt), keine Zusicherung.
@@ -29,16 +32,16 @@ $PRODUCTS = [
     'claim'  => 'Listenaufbau ohne eigenes Freebie',
     'cover'  => 'https://nebenbei-geld-verdienen.michael-gluska.de/wp-content/uploads/2026/08/Gemini_Generated_Image_8t6ae78t6ae78t6a-removebg-preview.png',
     'desc'   => 'Software für Lead-Generierung: fertige Freebies, Anmeldeseite ohne eigene Domain, automatische Auslieferung und ein Empfehlungssystem für die eingetragenen Kontakte.',
-    'price'  => '599 € netto / Jahr',
-    'model'  => 'Jahreslizenz &middot; wiederkehrend',
+    'price'  => '599 € netto',
+    'model'  => 'Software-Lizenz',
     'rate'   => '45 %',
-    'payout' => 'ca. 269,55 € pro Verkauf &ndash; und erneut bei jeder Verlängerung',
+    'payout' => 'ca. 269,55 € pro Verkauf',
     'status' => 'live',
     'promo'  => '#material-optinpilot',
     'points' => [
       'Kalter Traffic läuft über einen kostenlosen 60-Minuten-Workshop',
       'Zielgruppe: Coaches, Affiliates, Online-Selbstständige im DACH-Raum',
-      'Wiederkehrende Provision statt Einmalzahlung',
+      '45 % auf den Nettopreis des Hauptprodukts',
     ],
   ],
   [
@@ -216,7 +219,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 40px;text-align:center;fo
       <h1>Drei Software-Produkte <span class="hlw">bewerben</span> &ndash; <span class="hl">45 % Provision</span></h1>
       <p class="lead">Eigene Software für den deutschsprachigen Markt: Lead-Generierung, KI-Communities und Empfehlungs-Marketing. Werbematerial, Landingpages und Funnel sind fertig &ndash; beworben wird nur der Link.</p>
       <ul class="ticks">
-        <li>45 % auf das Hauptprodukt &ndash; bei OptinPilot auch auf jede Jahresverlängerung</li>
+        <li>45 % Provision auf das Hauptprodukt &ndash; bei allen drei Produkten</li>
         <li>Abrechnung, Rechnungsstellung und Auszahlung laufen komplett über Digistore24</li>
         <li>Fertige Funnel: kostenloser Workshop für kalten Traffic, Community für den Verkauf</li>
         <li>Deine Partner-ID bleibt dauerhaft am Kontakt &ndash; auch bei späteren Käufen in der Community</li>
@@ -378,7 +381,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 40px;text-align:center;fo
 <section style="padding-top:0">
   <div class="wrap" style="max-width:780px">
     <h2>Häufige Fragen</h2>
-    <details><summary>Wie hoch ist die Provision genau?</summary><p>45 % auf den Nettoverkaufspreis des Hauptprodukts, bei allen drei Produkten. Zusatzangebote, die im Bestellprozess oder danach hinzukommen, sind nicht Teil der Provision. Bei OptinPilot wird die Provision bei jeder Jahresverlängerung erneut fällig, solange die Lizenz bestehen bleibt. Maßgeblich sind immer die im Digistore24-Konto hinterlegten Konditionen.</p></details>
+    <details><summary>Wie hoch ist die Provision genau?</summary><p>45 % auf den Nettoverkaufspreis des Hauptprodukts, bei allen drei Produkten. Zusatzangebote, die im Bestellprozess oder danach hinzukommen, sind nicht Teil der Provision. Maßgeblich sind immer die im Digistore24-Konto hinterlegten Konditionen.</p></details>
     <details><summary>Was passiert, wenn mein Kontakt später noch etwas anderes kauft?</summary><p>Deine Partner-ID bleibt dauerhaft am Kontakt gespeichert und wird beim Checkout weiterer Produkte mitgegeben. Ob daraus eine Provision wird, hängt davon ab, ob du bei Digistore24 für das jeweilige Produkt freigeschaltet bist &ndash; deshalb lohnt sich die Bewerbung über den Sammel-Link für alle Produkte. Die Höhe je Produkt ergibt sich aus deinem Digistore24-Konto und kann von den 45 % der drei Hauptprodukte abweichen.</p></details>
     <details><summary>Muss ich mich für jedes Produkt einzeln bewerben?</summary><p>Nein. Nach der Anmeldung auf dieser Seite erscheint ein Sammel-Link zu Digistore24, über den alle Produkte in einem Vorgang beantragt werden. Der Link ist eine Bewerbung als Partner &ndash; es entstehen keine Kosten und es wird nichts bestellt.</p></details>
     <details><summary>Wann und wie wird ausgezahlt?</summary><p>Auszahlung, Widerrufsfristen und Zahlungsintervalle richten sich nach den Bedingungen von Digistore24. Die Abrechnung erfolgt dort automatisch, ohne Rechnungsstellung an uns.</p></details>
