@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Workshop-Funnel + Segment-Versand + Lead-Mails Runner v1.2
+ * glulando.de — Workshop-Funnel + Segment-Versand + Lead-Mails Runner v1.3
  *
  * Minutely-Cron. Drei Aufgaben, bewusst in EINEM Runner:
  *
@@ -28,6 +28,8 @@
  * sich zwei Laeufe ueberholen. Zweite Absicherung liegt in den Services
  * selbst (atomarer Claim je Schritt, Cursor je Auftrag) — Defense-in-Depth,
  * weil ein Lock bei abweichendem tmp-Mount versagen kann.
+ *
+ * v1.3 (19.08.2026): + runWsfHeartbeatCheck() — siehe unten.
  */
 function runWorkshopFunnel(): void
 {
@@ -82,5 +84,75 @@ function runWorkshopFunnel(): void
     } finally {
         flock($fp, LOCK_UN);
         fclose($fp);
+    }
+}
+
+/**
+ * v1.3 — Waechter fuer den minuetlichen Lauf. Gehoert in den STUENDLICHEN
+ * Cron (cli/cron-hourly.php), niemals hierher in den minuetlichen Block:
+ * ein Runner, der nicht laeuft, kann seinen eigenen Ausfall nicht melden.
+ * Genau daran ist der Ausfall vom 19.08.2026 vier Stunden lang unbemerkt
+ * geblieben — der Crontab-Eintrag "* * * * * cron-minutely.php" fehlte
+ * komplett, waehrend alle stuendlichen Jobs normal weiterliefen. Aufgefallen
+ * ist es erst, weil ein angepinnter Workshop-Post im Feed fehlte.
+ *
+ * WsfRunnerService::heartbeat() schreibt bei jedem Durchgang
+ * platform_settings['wsf_runner_last_run'] (UTC). Ist der Wert aelter als
+ * $maxMinutes, steht der minuetliche Cron.
+ *
+ * Ein Alarm hoechstens alle 3 Stunden — ein Cron-Ausfall wird nicht dadurch
+ * besser behoben, dass stuendlich dieselbe Mail eintrifft.
+ */
+function runWsfHeartbeatCheck(int $maxMinutes = 15): void
+{
+    try {
+        $db = \Glulando\Core\Database::getInstance();
+
+        $row  = $db->queryOne("SELECT `value` AS v FROM platform_settings WHERE `key` = 'wsf_runner_last_run'");
+        $last = ($row && !empty($row->v)) ? (string)$row->v : '';
+        $lastTs = $last !== '' ? strtotime($last . ' UTC') : false;
+
+        // Noch nie gelaufen -> kein Alarm. Der Schluessel entsteht beim ersten
+        // Durchgang; sonst wuerde jede Neuinstallation sofort Alarm schlagen.
+        if ($lastTs === false) return;
+
+        $ageMin = (int)floor((time() - $lastTs) / 60);
+        if ($ageMin <= $maxMinutes) return;
+
+        $alert   = $db->queryOne("SELECT `value` AS v FROM platform_settings WHERE `key` = 'wsf_runner_alert_at'");
+        $alertTs = ($alert && !empty($alert->v)) ? strtotime((string)$alert->v . ' UTC') : false;
+        if ($alertTs !== false && (time() - $alertTs) < 10800) return;
+
+        $due = $db->queryOne(
+            "SELECT COUNT(*) AS c FROM wsf_run_steps WHERE status = 'pending' AND due_at <= UTC_TIMESTAMP()"
+        );
+        $dueCount = (int)($due->c ?? 0);
+
+        $msg = "Der minuetliche Cron liefert seit {$ageMin} Minuten kein Lebenszeichen. "
+             . "Faellige Funnel-Schritte: {$dueCount}.";
+        echo "  WSF-Heartbeat: ALARM — {$msg}\n";
+
+        $db->execute(
+            "INSERT INTO platform_settings (`key`, `value`) VALUES ('wsf_runner_alert_at', UTC_TIMESTAMP())
+             ON DUPLICATE KEY UPDATE `value` = UTC_TIMESTAMP()"
+        );
+
+        try {
+            $mail = new \Glulando\Services\MailService();
+            $mail->sendRaw(
+                $_ENV['SUPERADMIN_EMAIL'] ?? 'michael@glulando.de',
+                'SuperAdmin',
+                'Alarm: Workshop-Funnel steht still',
+                "<p>{$msg}</p>"
+                . "<p>Letztes Lebenszeichen (UTC): {$last}</p>"
+                . "<p>Pruefen:<br><code>crontab -l | grep minutely</code></p>"
+                . "<p>Erwarteter Eintrag:<br><code>* * * * * /usr/bin/php8.5 "
+                . "/home/glulando/htdocs/glulando.de/cli/cron-minutely.php</code></p>"
+            );
+        } catch (\Throwable $e) {
+            echo "  WSF-Heartbeat Mailfehler: " . $e->getMessage() . "\n";
+        }
+    } catch (\Throwable $e) {
+        echo "  WSF-Heartbeat Error: " . $e->getMessage() . "\n";
     }
 }
