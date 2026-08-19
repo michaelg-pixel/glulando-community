@@ -1,5 +1,23 @@
 /**
- * member-onboarding-tour-ref-patch.js v2.0 (23.07.2026)
+ * member-onboarding-tour-ref-patch.js v2.1 (19.08.2026)
+ *
+ * v2.1 BUGFIX "Kurs blitzt auf, dann Feed":
+ *   Wer ueber /ref/{code} mit Willkommensgeschenk (Kurs/Einblick) kam, wurde
+ *   nach dem Double-Opt-in korrekt in den Kurs geleitet — und von GENAU DIESEM
+ *   Patch nach ~1 Sekunde per Router.navigate('/dashboard') wieder herausgeholt.
+ *   v2.0 kannte nur zwei Zustaende: "auf /dashboard" oder "woanders -> hin
+ *   navigieren". Die Kurs-Route ist aber kein Umweg, sondern das eingeloeste
+ *   Versprechen des Einladungslinks. Das Geschenk war damit faktisch nicht
+ *   erlebbar.
+ *   Jetzt: auf /courses/... wird NICHT navigiert und NICHT gestartet — der
+ *   Patch wartet nur. Verloren geht nichts:
+ *     - im Player uebernimmt course-player-tour-patch.js (4-Schritt-Tour,
+ *       letzter Schritt fuehrt selbst in die Community und startet dort die
+ *       grosse Tour),
+ *     - verlaesst der Member den Kurs innerhalb der Beobachtungszeit, greift
+ *       der bisherige Weg unveraendert,
+ *     - sonst startet die Tour beim naechsten Besuch (kein done-Flag gesetzt).
+ *   Analog zum Kurs-Player-Guard in member-welcome-popup.js v1.7.
  *
  * v2.0: V1.0 hat nicht gegriffen. Neu-Implementierung mit aktivem Warten
  *       statt fester Timeouts, plus eigenem Start-Pfad.
@@ -28,8 +46,8 @@
  *   - Start erfolgt ueber das Event 'gl:start-onbtour' (Basisdatei) und
  *     ist gegen Doppelstart durch deren internes active-Flag geschuetzt.
  *
- * Respektiert: localStorage gl_obtour_done, Welcome-Popup, nur member/free.
- * Laedt NACH member-onboarding-tour.js.
+ * Respektiert: localStorage gl_obtour_done, Welcome-Popup, Kurs-Routen,
+ * nur member/free. Laedt NACH member-onboarding-tour.js.
  */
 (function () {
 'use strict';
@@ -40,6 +58,9 @@ var LS_DONE = 'gl_obtour_done';
 var SS_TRY  = 'gl_obtour_ref_try';   // 1x pro Session/Tab
 var _ran    = false;
 
+/* v2.1: Kurs-Seite UND Kurs-Player. Dort hat dieser Patch nichts verloren. */
+var COURSE_RX = /^\/courses(\/|$)/;
+
 function isMember() {
     try {
         return typeof State !== 'undefined' && State.user &&
@@ -47,6 +68,7 @@ function isMember() {
     } catch (e) { return false; }
 }
 function onDash()      { return location.pathname === '/dashboard'; }
+function onCourse()    { try { return COURSE_RX.test(location.pathname || ''); } catch (e) { return false; } }
 function welcomeOpen() { return !!document.getElementById('member-welcome-modal'); }
 function tourOpen()    { return !!document.getElementById('gl-onbtour-overlay'); }
 function lsDone()      { try { return localStorage.getItem(LS_DONE) === '1'; } catch (e) { return false; } }
@@ -87,6 +109,7 @@ function startWhenReady() {
         n++;
         if (n > 120) { clearInterval(iv); return; }
         if (lsDone() || tourOpen()) { clearInterval(iv); return; }
+        if (onCourse()) return;         // v2.1: Kurs nie unterbrechen
         if (!onDash()) return;          // Router noch nicht umgeschaltet
         if (welcomeOpen()) return;      // Welcome-Video laeuft noch
         if (!targetReady()) return;     // Dashboard noch nicht gerendert
@@ -123,8 +146,14 @@ async function run() {
     var wait = setInterval(function () {
         n++;
         if (n > 120) { clearInterval(wait); return; }
+        if (lsDone() || tourOpen()) { clearInterval(wait); return; }
+        // v2.1: Solange der Geworbene im Kurs ist, passiert NICHTS. Kein
+        // Navigieren, kein Abbruch — verlaesst er den Kurs, greift der
+        // bisherige Weg; bleibt er drin, startet die Tour spaeter.
+        if (onCourse()) return;
         if (welcomeOpen()) return;
         clearInterval(wait);
+        if (onDash()) { startWhenReady(); return; }
         if (typeof Router !== 'undefined' && Router.navigate) {
             try { Router.navigate('/dashboard'); } catch (e) {}
         }
@@ -139,9 +168,10 @@ var boot = setInterval(function () {
     if (tries > 120 || _ran || lsDone()) { clearInterval(boot); return; }
     if (typeof State === 'undefined' || !State.user) return;
     if (!isMember()) { clearInterval(boot); return; }   // Admins raus
+    if (onCourse()) return;   // v2.1: im Kurs gar nicht erst anlaufen
     clearInterval(boot);
     run();
 }, 500);
 
-window.__glObtourRefPatch = '2.0';
+window.__glObtourRefPatch = '2.1';
 })();
