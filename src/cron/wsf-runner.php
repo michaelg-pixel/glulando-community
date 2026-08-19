@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Workshop-Funnel + Segment-Versand + Lead-Mails Runner v1.3
+ * glulando.de — Workshop-Funnel + Segment-Versand + Lead-Mails Runner v1.4
  *
  * Minutely-Cron. Drei Aufgaben, bewusst in EINEM Runner:
  *
@@ -29,6 +29,11 @@
  * selbst (atomarer Claim je Schritt, Cursor je Auftrag) — Defense-in-Depth,
  * weil ein Lock bei abweichendem tmp-Mount versagen kann.
  *
+ * v1.4 (19.08.2026): + WsfCustomStopService VOR dem Versand. Erkennt Kaeufer
+ *      an der DS24-Kennung custom=wsf{run_id} (WsfStepExecutor v1.7) und
+ *      damit unabhaengig von der Kaeufer-E-Mail. Reihenfolge ist wesentlich:
+ *      laeuft der Stopp erst nach processDue(), geht der Last-Call in
+ *      derselben Minute noch an einen Kunden raus.
  * v1.3 (19.08.2026): + runWsfHeartbeatCheck() — siehe unten.
  */
 function runWorkshopFunnel(): void
@@ -40,6 +45,16 @@ function runWorkshopFunnel(): void
         return; // anderer Worker laeuft bereits
     }
     try {
+        // ── 0) Kauf-Stopp ueber die custom-Kennung ─────────────
+        // Dritter, adressunabhaengiger Weg neben Kurs-Einschreibung und
+        // Produkt-ID+E-Mail (beide in WsfRunnerService). Bewusst zuerst.
+        try {
+            $c = (new \Glulando\Services\WsfCustomStopService())->processDue();
+            if ($c > 0) echo "  WorkshopFunnel: {$c} Kauf-Stopp (custom)\n";
+        } catch (\Throwable $e) {
+            echo "  WorkshopFunnel CustomStop Error: " . $e->getMessage() . "\n";
+        }
+
         // ── 1) Workshop-Funnel ─────────────────────────────────
         try {
             $s = (new \Glulando\Services\WsfRunnerService())->processDue();
