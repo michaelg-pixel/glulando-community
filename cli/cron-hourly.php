@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando.de — Cron: Hourly v2.2
+ * glulando.de — Cron: Hourly v2.3
+ * v2.3 (19.08.2026): + runWsfHeartbeatCheck() — prueft, ob der MINUETLICHE
+ *      Cron noch laeuft, und alarmiert per Mail. Bewusst hier: am 19.08.
+ *      fehlte der Crontab-Eintrag fuer cron-minutely.php, der Workshop-Funnel
+ *      stand vier Stunden still, waehrend alle stuendlichen Jobs normal
+ *      liefen. Ein Runner kann seinen eigenen Ausfall nicht melden — die
+ *      Pruefung muss also von aussen kommen. Definiert in
+ *      src/cron/wsf-runner.php (ueber run.php bereits geladen).
  * v2.2 (08.07.2026): + Booking-Reminder (24h-Erinnerung Terminbuchung)
  * v2.1 (20.05.2026): + WP-Plugin Onboarding Mails (Day 1/3/7/14)
  * v2.0: + Archive-Countdown-Runner
@@ -66,3 +73,8 @@ runWpPluginOnboarding();
 // v2.2: Booking 24h-Reminder (Terminbuchung)
 require_once __DIR__ . '/../src/cron/booking-reminder-runner.php';
 runBookingReminders();
+
+// v2.3: Waechter fuer den minuetlichen Cron (Funktion aus src/cron/wsf-runner.php)
+if (function_exists('runWsfHeartbeatCheck')) {
+    runWsfHeartbeatCheck();
+}
