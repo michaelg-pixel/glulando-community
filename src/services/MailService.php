@@ -1,6 +1,23 @@
 <?php
 /**
- * glulando.de — Mail Service v3.3
+ * glulando.de — Mail Service v3.4
+ * v3.4 19.08.2026: GETRENNTES MAILJET-UNTERKONTO FUER WERBUNG.
+ *         v3.3 hat nur den ABSENDER getrennt — gesendet wurde weiterhin
+ *         ueber denselben API-Schluessel. Damit teilen sich Kampagne und
+ *         Systemmails Statistik, Sperrliste und Absender-Reputation des
+ *         Kontos: sinkt die Reputation durch eine kalte Liste, trifft es
+ *         die Zugangs- und Bestaetigungsmails mit.
+ *         Neu: Sind MAILJET_API_KEY_MARKETING / MAILJET_API_SECRET_MARKETING
+ *         gesetzt, laufen alle Mails mit $marketing = true ueber das
+ *         Unterkonto; alles Transaktionale bleibt beim Hauptkonto.
+ *         Aufloesung ueber MailjetConfigHelper v1.1.
+ *         Ohne die Variablen aendert sich NICHTS — dann sendet wie bisher
+ *         ein einziger Schluessel.
+ *         WICHTIG bei der Einrichtung: Unterkonten haben EIGENE Absender-
+ *         listen. Ist kontakt@michael-gluska.de dort nicht validiert, lehnt
+ *         Mailjet jede Kampagnen-Mail ab. DKIM/SPF gelten domainweit.
+ *         GRENZE: Das Unterkonto trennt Reputation, Statistik und Sperrliste,
+ *         teilt sich aber Zahlungsplan und IP-Pool mit dem Hauptkonto.
  * v3.3 18.08.2026: GETRENNTER ABSENDER FUER WERBUNG. Kampagnen-Mails
  *         (WlcRunnerService, Reaktivierung, Nurture — alles mit
  *         $marketing = true) liefen bisher unter derselben Absenderadresse
@@ -85,6 +102,9 @@ class MailService
 {
     private string $apiKey;
     private string $apiSecret;
+    /** v3.4: Zugangsdaten des Werbe-Unterkontos. Leer = kein getrenntes Konto. */
+    private string $mktApiKey = '';
+    private string $mktApiSecret = '';
     private string $fromEmail;
     private string $fromName;
     /** v3.3: Absender fuer $marketing=true. Leer = kein getrennter Absender. */
@@ -108,6 +128,18 @@ class MailService
         $this->apiSecret = $cfg['secret'];
         $this->fromEmail = getenv('MAIL_FROM_EMAIL') ?: 'kontakt@glulando.de';
         $this->fromName  = getenv('MAIL_FROM_NAME') ?: 'glulando';
+
+        // v3.4: Unterkonto fuer Werbung, sofern hinterlegt. Beide Schluessel
+        // werden EINMAL aufgeloest; die Auswahl passiert dann pro Nachricht
+        // in post(), weil dieselbe Instanz beides senden koennen muss
+        // (WlcRunnerService haelt genau eine MailService-Instanz).
+        if (MailjetConfigHelper::hasMarketingAccount()) {
+            $mCfg = MailjetConfigHelper::resolve(null, true);
+            if ($mCfg['key'] !== '' && $mCfg['secret'] !== '') {
+                $this->mktApiKey    = $mCfg['key'];
+                $this->mktApiSecret = $mCfg['secret'];
+            }
+        }
 
         // v3.3: Getrennter Werbe-Absender. Bewusst OHNE Default-Adresse —
         // eine nicht bei Mailjet verifizierte Absenderadresse laesst jede
@@ -150,6 +182,9 @@ class MailService
 
     /** v3.3: Ist ein getrennter Werbe-Absender aktiv? (fuer Admin-Anzeigen) */
     public function hasSeparateMarketingSender(): bool { return $this->marketingFromEmail !== ''; }
+
+    /** v3.4: Laeuft Werbung ueber ein eigenes Mailjet-Unterkonto? */
+    public function hasSeparateMarketingAccount(): bool { return $this->mktApiKey !== ''; }
 
     // ═══ TEMPLATE ENGINE ═══
 
@@ -296,6 +331,7 @@ class MailService
      *        System-Mail, laeuft IMMER durch (Passwort-Reset, Zugangsdaten, etc.) —
      *        AUSSER die Adresse ist als tot gesperrt (hard bounce/blocked).
      *        v3.3: steuert zusaetzlich den Absender (siehe fromBlock()).
+     *        v3.4: steuert zusaetzlich das Mailjet-Konto (siehe post()).
      */
     public function send(string $toEmail, string $toName, string $subject, string $htmlBody, string $textBody = '', bool $marketing = false): bool
     {
@@ -341,7 +377,7 @@ class MailService
             ]],
         ];
 
-        return $this->post('/send', $payload);
+        return $this->post('/send', $payload, $marketing);
     }
 
     /**
@@ -374,7 +410,11 @@ class MailService
             ],
         ];
         if ($subject) $message['Subject'] = $subject;
-        return $this->post('/send', ['Messages' => [$message]]);
+        // v3.4: Template-Weg nutzt dasselbe Konto wie send().
+        // ACHTUNG: Mailjet-Templates gehoeren zum Konto, in dem sie angelegt
+        // wurden — eine TemplateID aus dem Hauptkonto existiert im Unterkonto
+        // nicht. Werbe-Templates muessen dort separat angelegt werden.
+        return $this->post('/send', ['Messages' => [$message]], $marketing);
     }
 
     // ═══ LEGAL FOOTER ═══
@@ -535,11 +575,22 @@ class MailService
      * nachvollziehen, was NACH der Annahme passiert ist (zugestellt,
      * verzoegert, vom Empfaenger-Server abgewiesen) — jede Nachfrage
      * "Mail kam nicht an" endete sonst bei "angenommen, Rest unbekannt".
+     *
+     * v3.4: $marketing waehlt das Mailjet-Konto. Ist kein Unterkonto
+     * hinterlegt, wird still das Hauptkonto genutzt — die Trennung ist
+     * optional, ihr Fehlen darf nie einen Versand verhindern. Im Log steht
+     * das verwendete Konto, sonst waere bei gemischten Absendern nicht
+     * nachvollziehbar, welcher Schluessel gesendet hat.
      */
-    private function post(string $endpoint, array $data): bool
+    private function post(string $endpoint, array $data, bool $marketing = false): bool
     {
         $this->lastError = '';
         $this->lastMessageUuid = '';
+
+        $useMarketing = $marketing && $this->mktApiKey !== '' && $this->mktApiSecret !== '';
+        $key    = $useMarketing ? $this->mktApiKey    : $this->apiKey;
+        $secret = $useMarketing ? $this->mktApiSecret : $this->apiSecret;
+        $konto  = $useMarketing ? 'werbung' : 'system';
 
         // Ungueltiges UTF-8 im Mailtext liess json_encode false liefern —
         // CURLOPT_POSTFIELDS bekam dann false und der Versand schlug stumm fehl.
@@ -551,12 +602,12 @@ class MailService
         }
 
         $ch = curl_init($this->baseUrl . $endpoint);
-        curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => $json, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 15, CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_HTTPHEADER => ['Content-Type: application/json'], CURLOPT_USERPWD => "{$this->apiKey}:{$this->apiSecret}"]);
+        curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => $json, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 15, CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_HTTPHEADER => ['Content-Type: application/json'], CURLOPT_USERPWD => "{$key}:{$secret}"]);
         $body = curl_exec($ch); $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE); $error = curl_error($ch);
 
         if ($error) {
             $this->lastError = 'cURL: ' . $error;
-            error_log("MailService cURL: {$error}");
+            error_log("MailService cURL ({$konto}): {$error}");
             return false;
         }
 
@@ -564,7 +615,7 @@ class MailService
 
         if ($httpCode >= 400) {
             $this->lastError = "HTTP {$httpCode}: " . (string)($d['Messages'][0]['Errors'][0]['ErrorMessage'] ?? $d['ErrorMessage'] ?? "HTTP {$httpCode}");
-            error_log('MailService: ' . $this->lastError);
+            error_log("MailService ({$konto}): " . $this->lastError);
             return false;
         }
 
@@ -602,11 +653,11 @@ class MailService
             }
             if ($ok === 0) {
                 $this->lastError = 'Mailjet lehnt ab: ' . mb_substr(implode(' | ', array_slice($reasons, 0, 3)), 0, 240);
-                error_log('MailService: ' . $this->lastError);
+                error_log("MailService ({$konto}): " . $this->lastError);
                 return false;
             }
             if ($accepted) {
-                error_log('MailService: angenommen -> ' . mb_substr(implode(' | ', array_slice($accepted, 0, 5)), 0, 400));
+                error_log("MailService [{$konto}]: angenommen -> " . mb_substr(implode(' | ', array_slice($accepted, 0, 5)), 0, 400));
             }
         }
 
