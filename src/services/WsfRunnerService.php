@@ -1,6 +1,28 @@
 <?php
 /**
- * glulando.de — WsfRunnerService v1.4 (07.08.2026)
+ * glulando.de — WsfRunnerService v1.5 (19.08.2026)
+ *
+ * v1.5: ZWEI Korrekturen aus dem Cron-Ausfall vom 19.08.2026.
+ *
+ *       1) cancelInactiveRuns() nutzte "JOIN users". Ist der Teilnehmer-
+ *          Account GELOESCHT, liefert der INNER JOIN keine Zeile — der Lauf
+ *          wurde also nie beendet, obwohl der Mensch gar nicht mehr
+ *          existiert. Folge: seine E-Mail-Schritte liefen dreimal auf
+ *          "Keine E-Mail-Adresse" und blieben danach als Leichen liegen; bei
+ *          jedem Durchgang wurden sie erneut selektiert. Genau das war der
+ *          Grund fuer die 12 dauerhaft haengenden Schritte.
+ *          Jetzt LEFT JOIN + "u.id IS NULL" als eigene Abbruchbedingung.
+ *
+ *       2) + heartbeat(): schreibt bei JEDEM Durchgang platform_settings
+ *          'wsf_runner_last_run' (UTC). Damit ist ein Stillstand messbar.
+ *          Am 19.08. fehlte der minuetliche Crontab-Eintrag komplett — der
+ *          Funnel stand 4 Stunden still und es fiel erst auf, weil ein
+ *          angepinnter Workshop-Post fehlte. Die Auswertung liegt bewusst
+ *          NICHT hier, sondern im stuendlichen Lauf
+ *          (runWsfHeartbeatCheck in src/cron/wsf-runner.php): ein Runner
+ *          kann seinen eigenen Ausfall nicht melden.
+ *          Der Schreibvorgang steht VOR dem Leer-Return, sonst waere ein
+ *          ereignisloser Durchgang von einem Ausfall nicht zu unterscheiden.
  *
  * v1.4: + cancelDs24ProductRuns() — Kauf-Stopp fuer Angebote, die KEIN Kurs
  *       sind (Plan-/Abo-/Feature-Produkte wie 693090 oder 696629).
@@ -51,6 +73,8 @@ class WsfRunnerService
     private const PURCHASE_LOOKBACK_DAYS = 30;
     /** v1.4: Obergrenze der ausgewerteten IPN-Zeilen pro Durchgang. */
     private const IPN_SCAN_LIMIT = 2000;
+    /** v1.5: Schluessel des Lebenszeichens in platform_settings. */
+    public const HEARTBEAT_KEY = 'wsf_runner_last_run';
 
     private Database $db;
 
@@ -64,6 +88,10 @@ class WsfRunnerService
         $limit = max(1, min(1000, $limit));
         $stats = ['due' => 0, 'sent' => 0, 'skipped' => 0, 'failed' => 0,
                   'stale' => 0, 'purchased' => 0, 'inactive' => 0];
+
+        // v1.5: Lebenszeichen ZUERST — ein Durchgang ohne faellige Schritte
+        // ist ein gesunder Durchgang und muss als solcher erkennbar sein.
+        $this->heartbeat();
 
         // ZUERST aussortieren, wer keine Nachrichten mehr bekommen darf —
         // danach sind deren Schritte nicht mehr 'pending'.
@@ -143,6 +171,25 @@ class WsfRunnerService
             $runSvc->closeIfDone((int)$runId);
         }
         return $stats;
+    }
+
+    /**
+     * v1.5: Lebenszeichen des Runners. Bewusst ein einzelnes UPSERT ohne
+     * Transaktion — schlaegt es fehl, ist das kein Grund den Versand zu
+     * stoppen, deshalb wird der Fehler nur geloggt.
+     */
+    private function heartbeat(): void
+    {
+        try {
+            $this->db->execute(
+                "INSERT INTO platform_settings (`key`, `value`)
+                 VALUES (?, UTC_TIMESTAMP())
+                 ON DUPLICATE KEY UPDATE `value` = UTC_TIMESTAMP()",
+                [self::HEARTBEAT_KEY]
+            );
+        } catch (\Throwable $e) {
+            error_log('[WsfRunner] heartbeat: ' . $e->getMessage());
+        }
     }
 
     /**
@@ -301,9 +348,11 @@ class WsfRunnerService
     }
 
     /**
-     * v1.3: Laeufe beenden, deren Teilnehmer nicht mehr erreichbar sein will
-     * oder kann:
-     *  - Account nicht mehr 'active' (geloescht, gesperrt, Refund-Suspend)
+     * v1.3/v1.5: Laeufe beenden, deren Teilnehmer nicht mehr erreichbar sein
+     * will oder kann:
+     *  - Account GELOESCHT (v1.5: u.id IS NULL — vorher fiel dieser Fall durch
+     *    den INNER JOIN komplett raus und der Lauf blieb ewig aktiv)
+     *  - Account nicht mehr 'active' (gesperrt, Refund-Suspend)
      *  - Community-Mitgliedschaft entfernt (ausgetreten oder per Ausstiegs-Link)
      *
      * Ohne diese Pruefung wuerde die Sequenz weiter Posts fuer jemanden
@@ -316,10 +365,11 @@ class WsfRunnerService
             $rows = $this->db->query(
                 "SELECT r.id
                  FROM wsf_runs r
-                 JOIN users u ON u.id = r.user_id
+                 LEFT JOIN users u ON u.id = r.user_id
                  WHERE r.status = 'active'
                    AND (
-                         u.status <> 'active'
+                         u.id IS NULL
+                      OR u.status <> 'active'
                       OR NOT EXISTS (
                              SELECT 1 FROM user_community_memberships m
                              WHERE m.user_id = r.user_id AND m.webapp_id = r.webapp_id
@@ -338,7 +388,7 @@ class WsfRunnerService
         foreach ($rows as $r) {
             if ($svc->cancel((int)$r->id)) {
                 $n++;
-                error_log('[WsfRunner] Lauf ' . (int)$r->id . ' beendet (inaktiv/ausgetreten)');
+                error_log('[WsfRunner] Lauf ' . (int)$r->id . ' beendet (inaktiv/geloescht/ausgetreten)');
             }
         }
         return $n;
