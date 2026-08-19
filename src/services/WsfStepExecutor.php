@@ -1,7 +1,21 @@
 <?php
 /**
- * glulando.de — WsfStepExecutor v1.6 (18.08.2026)
+ * glulando.de — WsfStepExecutor v1.7 (19.08.2026)
  *
+ * v1.7: + custom-Kennung an DS24-Checkout-Links (withDs24Custom /
+ *       tagCheckoutLinks). Jeder Kauf-Link traegt jetzt
+ *       ?custom=wsf{run_id}; Digistore24 spiegelt diesen Wert unveraendert
+ *       im IPN zurueck.
+ *       WARUM: Der Kauf-Stopp erkannte einen Kaeufer bisher nur ueber
+ *       Kurs-Einschreibung oder Produkt-ID + E-Mail-Adresse. Kauft jemand
+ *       mit einer anderen Adresse als der, mit der er in der Community ist —
+ *       PayPal-Adresse, Firmen-Adresse, Zweitkonto — griff keine der beiden
+ *       Regeln. Folge: der Kunde bekam Einwand-Post, Last-Call und Push mit
+ *       laufendem Countdown fuer ein Produkt, das er bereits bezahlt hat.
+ *       Die custom-Kennung ist an den LAUF gebunden, nicht an eine Person,
+ *       und damit unabhaengig von der verwendeten Adresse.
+ *       Zwei Wege noetig, weil Kauf-Links an zwei Stellen entstehen:
+ *       in buildMeta (Button am Post) und roh im HTML der Verkaufsmails.
  * v1.6: + reg-Token an Ressourcen-Links. Der Geschenk-Link zeigt auf
  *       /resources/{id} und war bisher anonym — es liess sich nicht sagen,
  *       WER das Freebie abgeholt hat, nur DASS die Datei ausgeliefert wurde.
@@ -66,6 +80,8 @@ class WsfStepExecutor
     private array $offerCache = [];
     private array $signupCache = [];
     private const CTA_STYLES = ['classic','sunset','purple','gold','dark','outline','fire','neon'];
+    /** v1.7: Praefix der custom-Kennung. Muss zu WsfRunnerService passen. */
+    public const CUSTOM_PREFIX = 'wsf';
 
     public function __construct() { $this->db = Database::getInstance(); }
 
@@ -251,7 +267,7 @@ class WsfStepExecutor
 
     // ────────────────────────────────────── Personalisierung
 
-    /** Ersetzt {{name}}, {{stop_url}}, {{room_url}} und markiert Geschenk-Links. */
+    /** Ersetzt {{name}}, {{stop_url}}, {{room_url}}, markiert Geschenk- und Kauf-Links. */
     private function personalize(string $text, object $run): string
     {
         if ($text === '') return '';
@@ -264,7 +280,7 @@ class WsfStepExecutor
         if (str_contains($text, '{{room_url}}')) {
             $text = str_replace('{{room_url}}', $this->tokenUrl($run, 'room'), $text);
         }
-        return $this->tagResourceLinks($text, $run);
+        return $this->tagCheckoutLinks($this->tagResourceLinks($text, $run), $run);
     }
 
     /**
@@ -291,6 +307,55 @@ class WsfStepExecutor
             $text
         );
         return is_string($out) ? $out : $text;
+    }
+
+    /**
+     * v1.7: Haengt die custom-Kennung an DS24-Kauf-Links im FLIESSTEXT an.
+     * Notwendig, weil die Verkaufsmails (mail_gift, mail_lastcall,
+     * mail_objection, mail_final) den Checkout-Link roh im HTML tragen — der
+     * laeuft nie durch buildMeta(). Ohne diese Stelle waere der Kauf-Stopp
+     * genau bei den Mails blind, ueber die die meisten Kaeufe laufen.
+     */
+    private function tagCheckoutLinks(string $text, object $run): string
+    {
+        if ($text === '' || !str_contains($text, 'digistore24.com') && !str_contains($text, 'checkout-ds24.com')) {
+            return $text;
+        }
+        $tag = $this->ds24Custom($run);
+        if ($tag === '') return $text;
+
+        $out = preg_replace_callback(
+            '#https?://(?:www\.)?(?:digistore24\.com|checkout-ds24\.com)/[^\s"\'<>]*#i',
+            static function (array $m) use ($tag): string {
+                $u = $m[0];
+                if (preg_match('/[?&]custom=/i', $u)) return $u;
+                return $u . (str_contains($u, '?') ? '&' : '?') . 'custom=' . $tag;
+            },
+            $text
+        );
+        return is_string($out) ? $out : $text;
+    }
+
+    /**
+     * Kennung, die Digistore24 unveraendert im IPN zurueckliefert.
+     * An den LAUF gebunden, nicht an eine Person — deshalb greift der
+     * Kauf-Stopp auch, wenn mit einer fremden Adresse bezahlt wird.
+     */
+    private function ds24Custom(object $run): string
+    {
+        $id = (int)($run->id ?? 0);
+        return $id > 0 ? self::CUSTOM_PREFIX . $id : '';
+    }
+
+    /** v1.7: custom-Kennung fuer eine einzelne (Button-)URL. */
+    private function withDs24Custom(string $url, object $run): string
+    {
+        if ($url === '') return $url;
+        if (!preg_match('#^https?://(?:www\.)?(?:digistore24\.com|checkout-ds24\.com)/#i', $url)) return $url;
+        if (preg_match('/[?&]custom=/i', $url)) return $url;
+        $tag = $this->ds24Custom($run);
+        if ($tag === '') return $url;
+        return $url . (str_contains($url, '?') ? '&' : '?') . 'custom=' . $tag;
     }
 
     private function firstName(object $run): string
@@ -365,7 +430,8 @@ class WsfStepExecutor
      * Sehquoten-Beacon bleibt stumm.
      * v1.6: gilt zusaetzlich fuer /resources/ (Geschenk-Button im Post), damit
      * die Abholung einem Teilnehmer zugeordnet werden kann. Andere Ziele
-     * (Checkout) bleiben unangetastet.
+     * (Checkout) bleiben unangetastet — die bekommen in v1.7 stattdessen die
+     * custom-Kennung ueber withDs24Custom().
      */
     private function withRegToken(string $url, object $run): string
     {
@@ -426,8 +492,10 @@ class WsfStepExecutor
             if ($offer) $url = $offer['url'];
         }
         // v1.4/v1.6: Raum- und Ressourcen-Links brauchen den reg-Token.
-        // Vor der URL-Validierung, damit der Token mitgeprueft wird.
+        // v1.7: DS24-Kauf-Links bekommen stattdessen die custom-Kennung.
+        // Beides VOR der URL-Validierung, damit der Zusatz mitgeprueft wird.
         $url = $this->withRegToken($url, $run);
+        $url = $this->withDs24Custom($url, $run);
 
         if ($url !== '' && filter_var($url, FILTER_VALIDATE_URL) && preg_match('#^https?://#i', $url)) {
             $cta = ['primary' => [
