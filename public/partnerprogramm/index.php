@@ -2,12 +2,12 @@
 // /partnerprogramm – öffentliche Affiliate-Seite für alle Software-Produkte.
 // Statisch, kein Framework (gleiches Muster wie /optinpilot).
 //
+// 19.08.2026 (9): Glulando auf status 'soon' gesetzt (nicht verfuegbar).
+//   Aktuell bewerbbar: nur OptinPilot.
 // 19.08.2026 (8): Alle Aussagen zu "Jahreslizenz" / "wiederkehrende Provision"
-//   bei OptinPilot entfernt (Hero-Tick, Produktkachel, FAQ). Preis bleibt
-//   599 € netto ohne Laufzeitangabe, bis das Modell final steht.
+//   bei OptinPilot entfernt (Hero-Tick, Produktkachel, FAQ).
 // 13.08.2026 (7): Bunny-Video eingebunden. Zusaetzlich Folgekauf-Zuordnung
-//   erklaert (users.referral_digistore_id + DigistoreCheckoutHelper) – bewusst
-//   MIT Bedingung formuliert (DS24-Freigabe je Produkt), keine Zusicherung.
+//   erklaert (users.referral_digistore_id + DigistoreCheckoutHelper).
 // 13.08.2026 (6): Bugfix – DS24-Links zeigten auf die Kaufseite statt auf die
 //   Affiliate-Bewerbung. Ersetzt durch EINEN Sammel-Signup-Link ($DS24_SIGNUP).
 // 13.08.2026 (5): Bugfix — ungültiger Farbwert im Placeholder-Style.
@@ -16,8 +16,7 @@
 // 13.08.2026 (2): Provision einheitlich 45 %, Produkt-Cover ergänzt.
 //
 // PFLEGE: Alles Änderbare steht in $DS24_SIGNUP und im $PRODUCTS-Array unten.
-// TODO Michael: 1) Werbematerial-Links (Drive/Ordner) eintragen
-//               2) Cover für Glulando + LeadBusiness (sonst Buchstaben-Kachel)
+// status: 'live' = bewerbbar | 'soon' = nicht verfuegbar
 header('Content-Type: text/html; charset=utf-8');
 
 $VIDEO_ID = '76a752d2-e422-4c87-b04a-5a194155a7e8';  // Bunny Library 646432
@@ -49,17 +48,17 @@ $PRODUCTS = [
     'name'   => 'Glulando',
     'claim'  => 'KI-Community als Software',
     'cover'  => '',
-    'desc'   => 'White-Label-Plattform für eigene Communities: KI-Experten posten automatisch, Punkte- und Belohnungssystem, Kurse, Spaces und Mitgliederverwaltung &ndash; unter eigener Marke.',
-    'price'  => '599 € einmalig',
-    'model'  => 'Lifetime &middot; kein Abo',
+    'desc'   => 'White-Label-Plattform für eigene Communities: KI-Experten posten automatisch, Punkte- und Belohnungssystem, Kurse, Spaces und Mitgliederverwaltung &ndash; unter eigener Marke. Für Partner aktuell noch nicht freigegeben.',
+    'price'  => 'in Kürze',
+    'model'  => 'Start folgt',
     'rate'   => '45 %',
-    'payout' => 'ca. 269,55 € pro Verkauf',
-    'status' => 'live',
-    'promo'  => '#material-glulando',
+    'payout' => 'Provisionssatz steht fest, Freigabe folgt',
+    'status' => 'soon',
+    'promo'  => '',
     'points' => [
+      'Vormerken lassen und beim Start als Erster bewerben',
       'Hoher Warenkorb bei einmaliger Zahlung',
       'Zielgruppe: Coaches, Marketer, Betreiber bestehender Gruppen',
-      'Demo-Community zum Ansehen vorhanden',
     ],
   ],
   [
@@ -88,10 +87,10 @@ function e(string $s): string { return htmlspecialchars($s, ENT_QUOTES, 'UTF-8')
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Partnerprogramm – Software von Glulando bewerben | 45 % Provision</title>
-<meta name="description" content="Partnerprogramm von Glulando: OptinPilot, Glulando KI-Community und LeadBusiness als Affiliate bewerben. 45 % Provision, Abrechnung über Digistore24, Werbematerial inklusive.">
+<meta name="description" content="Partnerprogramm von Glulando: OptinPilot als Affiliate bewerben. 45 % Provision, Abrechnung über Digistore24, Werbematerial inklusive. Weitere Produkte folgen.">
 <meta name="theme-color" content="#070b12">
 <meta property="og:title" content="Partnerprogramm – Software von Glulando bewerben">
-<meta property="og:description" content="Drei Software-Produkte für den DACH-Markt, 45 % Provision. Abrechnung über Digistore24, Werbematerial inklusive.">
+<meta property="og:description" content="Software für den DACH-Markt bewerben, 45 % Provision. Abrechnung über Digistore24, Werbematerial inklusive.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://glulando.de/partnerprogramm/">
 <link rel="canonical" href="https://glulando.de/partnerprogramm/">
@@ -216,10 +215,10 @@ footer{border-top:1px solid var(--line);padding:26px 0 40px;text-align:center;fo
   <div class="wrap hgrid">
     <div>
       <div class="badge"><span class="dot"></span> Partnerprogramm &middot; Abrechnung über Digistore24</div>
-      <h1>Drei Software-Produkte <span class="hlw">bewerben</span> &ndash; <span class="hl">45 % Provision</span></h1>
-      <p class="lead">Eigene Software für den deutschsprachigen Markt: Lead-Generierung, KI-Communities und Empfehlungs-Marketing. Werbematerial, Landingpages und Funnel sind fertig &ndash; beworben wird nur der Link.</p>
+      <h1>Software bewerben &ndash; <span class="hl">45 % Provision</span></h1>
+      <p class="lead">Eigene Software für den deutschsprachigen Markt. Werbematerial, Landingpages und Funnel sind fertig &ndash; beworben wird nur der Link. Aktuell freigegeben ist <span class="hlw">OptinPilot</span>, weitere Produkte folgen.</p>
       <ul class="ticks">
-        <li>45 % Provision auf das Hauptprodukt &ndash; bei allen drei Produkten</li>
+        <li>45 % Provision auf den Nettopreis des Hauptprodukts</li>
         <li>Abrechnung, Rechnungsstellung und Auszahlung laufen komplett über Digistore24</li>
         <li>Fertige Funnel: kostenloser Workshop für kalten Traffic, Community für den Verkauf</li>
         <li>Deine Partner-ID bleibt dauerhaft am Kontakt &ndash; auch bei späteren Käufen in der Community</li>
@@ -242,7 +241,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 40px;text-align:center;fo
 <section id="produkte">
   <div class="wrap">
     <h2>Die Produkte</h2>
-    <p class="lead" style="max-width:680px">Jedes Produkt hat eine eigene Verkaufsstrecke und eigenes Werbematerial. Bewerben lässt sich einzeln oder alles zusammen.</p>
+    <p class="lead" style="max-width:680px">Jedes Produkt hat eine eigene Verkaufsstrecke und eigenes Werbematerial. Bewerbbar ist derzeit OptinPilot &ndash; für die übrigen Produkte kann man sich vormerken lassen.</p>
     <div class="prods">
       <?php foreach ($PRODUCTS as $p): ?>
       <div class="prod<?= $p['status'] === 'soon' ? ' soon' : '' ?>">
@@ -253,7 +252,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 40px;text-align:center;fo
             <span class="ini"><?= e(mb_substr($p['name'], 0, 1)) ?></span>
           <?php endif; ?>
         </div>
-        <span class="pill <?= e($p['status']) ?>"><?= $p['status'] === 'live' ? 'VERFÜGBAR' : 'IN KÜRZE' ?></span>
+        <span class="pill <?= e($p['status']) ?>"><?= $p['status'] === 'live' ? 'VERFÜGBAR' : 'NICHT VERFÜGBAR' ?></span>
         <h3><?= e($p['name']) ?></h3>
         <div class="claim"><?= e($p['claim']) ?></div>
         <p><?= $p['desc'] ?></p>
@@ -270,7 +269,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 40px;text-align:center;fo
             <a class="btn" href="#anmelden">Partner werden</a>
             <a class="btn ghost" href="<?= e($p['promo']) ?>">Werbematerial ansehen</a>
           <?php else: ?>
-            <span class="btn off">Start folgt</span>
+            <span class="btn off">Noch nicht verfügbar</span>
             <a class="btn ghost" href="#kontakt">Vormerken lassen</a>
           <?php endif; ?>
         </div>
@@ -292,7 +291,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 40px;text-align:center;fo
       <div class="card">
         <div class="n">SCHRITT 02</div>
         <h3>Bei Digistore24 bewerben</h3>
-        <p>Für die Auszahlung braucht es zusätzlich die Freigabe im Digistore24-Konto. Nach der Anmeldung erscheint ein Link, über den sich alle Produkte in einem Vorgang bewerben lassen. Die Freischaltung erfolgt manuell.</p>
+        <p>Für die Auszahlung braucht es zusätzlich die Freigabe im Digistore24-Konto. Nach der Anmeldung erscheint ein Link, über den sich die Produkte in einem Vorgang bewerben lassen. Die Freischaltung erfolgt manuell.</p>
       </div>
       <div class="card">
         <div class="n">SCHRITT 03</div>
@@ -337,9 +336,9 @@ footer{border-top:1px solid var(--line);padding:26px 0 40px;text-align:center;fo
         <p id="sf-hint" style="font-size:14.5px">Deine Partner-ID ist hinterlegt. Das ist dein persönlicher Link:</p>
         <div class="linkbox"><code id="sf-link"></code><button type="button" class="cpy" id="sf-cpy">Kopieren</button></div>
         <p style="font-size:13px">Er führt auf den kostenlosen Workshop. Meldet sich jemand dort an, wird deine Kennung dauerhaft am Kontakt gespeichert &ndash; auch wenn der Kauf erst Tage später erfolgt.</p>
-        <p class="note" style="font-size:13.5px;margin-top:18px">Noch ein Schritt: Für die Auszahlung musst du dich bei Digistore24 als Affiliate bewerben. Über den folgenden Link werden alle Produkte in einem Vorgang beantragt &ndash; das ist die Bewerbung, keine Bestellung.</p>
+        <p class="note" style="font-size:13.5px;margin-top:18px">Noch ein Schritt: Für die Auszahlung musst du dich bei Digistore24 als Affiliate bewerben. Über den folgenden Link werden die Produkte in einem Vorgang beantragt &ndash; das ist die Bewerbung, keine Bestellung.</p>
         <div class="ds24box">
-          <a href="<?= e($DS24_SIGNUP) ?>" target="_blank" rel="noopener">↗ Jetzt bei Digistore24 als Partner bewerben<span>Alle Produkte in einem Antrag &middot; kostenlos &middot; Freigabe manuell</span></a>
+          <a href="<?= e($DS24_SIGNUP) ?>" target="_blank" rel="noopener">↗ Jetzt bei Digistore24 als Partner bewerben<span>Ein Antrag &middot; kostenlos &middot; Freigabe manuell</span></a>
         </div>
       </div>
     </div>
@@ -361,11 +360,9 @@ footer{border-top:1px solid var(--line);padding:26px 0 40px;text-align:center;fo
     </details>
 
     <details id="material-glulando">
-      <summary>Glulando &ndash; Banner, Mails, Textbausteine</summary>
+      <summary>Glulando &ndash; folgt zur Freigabe</summary>
       <div class="mat">
-        <a href="/" target="_blank" rel="noopener">Verkaufsseite ansehen</a>
-        <a href="#kontakt">Banner-Set anfordern</a>
-        <a href="#kontakt">E-Mail-Vorlagen anfordern</a>
+        <a href="#kontakt">Zur Vormerkung</a>
       </div>
     </details>
 
@@ -381,9 +378,9 @@ footer{border-top:1px solid var(--line);padding:26px 0 40px;text-align:center;fo
 <section style="padding-top:0">
   <div class="wrap" style="max-width:780px">
     <h2>Häufige Fragen</h2>
-    <details><summary>Wie hoch ist die Provision genau?</summary><p>45 % auf den Nettoverkaufspreis des Hauptprodukts, bei allen drei Produkten. Zusatzangebote, die im Bestellprozess oder danach hinzukommen, sind nicht Teil der Provision. Maßgeblich sind immer die im Digistore24-Konto hinterlegten Konditionen.</p></details>
-    <details><summary>Was passiert, wenn mein Kontakt später noch etwas anderes kauft?</summary><p>Deine Partner-ID bleibt dauerhaft am Kontakt gespeichert und wird beim Checkout weiterer Produkte mitgegeben. Ob daraus eine Provision wird, hängt davon ab, ob du bei Digistore24 für das jeweilige Produkt freigeschaltet bist &ndash; deshalb lohnt sich die Bewerbung über den Sammel-Link für alle Produkte. Die Höhe je Produkt ergibt sich aus deinem Digistore24-Konto und kann von den 45 % der drei Hauptprodukte abweichen.</p></details>
-    <details><summary>Muss ich mich für jedes Produkt einzeln bewerben?</summary><p>Nein. Nach der Anmeldung auf dieser Seite erscheint ein Sammel-Link zu Digistore24, über den alle Produkte in einem Vorgang beantragt werden. Der Link ist eine Bewerbung als Partner &ndash; es entstehen keine Kosten und es wird nichts bestellt.</p></details>
+    <details><summary>Wie hoch ist die Provision genau?</summary><p>45 % auf den Nettoverkaufspreis des Hauptprodukts. Zusatzangebote, die im Bestellprozess oder danach hinzukommen, sind nicht Teil der Provision. Maßgeblich sind immer die im Digistore24-Konto hinterlegten Konditionen.</p></details>
+    <details><summary>Welche Produkte kann ich aktuell bewerben?</summary><p>Freigegeben ist derzeit OptinPilot. Glulando und LeadBusiness sind noch nicht für Partner verfügbar &ndash; wer sich vormerken lässt, wird zur Freigabe informiert.</p></details>
+    <details><summary>Was passiert, wenn mein Kontakt später noch etwas anderes kauft?</summary><p>Deine Partner-ID bleibt dauerhaft am Kontakt gespeichert und wird beim Checkout weiterer Produkte mitgegeben. Ob daraus eine Provision wird, hängt davon ab, ob du bei Digistore24 für das jeweilige Produkt freigeschaltet bist. Die Höhe je Produkt ergibt sich aus deinem Digistore24-Konto und kann abweichen.</p></details>
     <details><summary>Wann und wie wird ausgezahlt?</summary><p>Auszahlung, Widerrufsfristen und Zahlungsintervalle richten sich nach den Bedingungen von Digistore24. Die Abrechnung erfolgt dort automatisch, ohne Rechnungsstellung an uns.</p></details>
     <details><summary>Der Kauf passiert erst Tage nach dem Klick. Bekomme ich die Provision trotzdem?</summary><p>Ja. Der Interessent meldet sich zuerst zum kostenlosen Workshop an und erhält das Angebot später in der Community. Deine Kennung wird bei der Anmeldung fest am Kontakt gespeichert und beim Kauf-Link mitgegeben &ndash; sie überlebt damit auch gelöschte Cookies und einen Gerätewechsel.</p></details>
     <details><summary>Darf ich mit Zahlen oder Einkommensbeispielen werben?</summary><p>Nein. Aussagen zu Verdienst, Ergebnissen oder Erfolgen sind nicht erlaubt &ndash; weder in Anzeigen noch in E-Mails. Bitte ausschließlich beschreiben, was die Software tut. Bei Verstößen wird die Partnerschaft beendet.</p></details>
