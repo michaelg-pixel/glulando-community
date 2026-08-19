@@ -1,15 +1,19 @@
 <?php
 /**
- * glulando.de — SuperAdmin Partner Controller v1.5
+ * glulando.de — SuperAdmin Partner Controller v1.6
  *
+ * v1.6: SIGNUPS werden live aus users.referral_digistore_id gezaehlt.
+ *       Der Zaehler affiliate_preregistrations.total_signups wurde nur im
+ *       Community-Registrierungsweg hochgezaehlt (PartnerReferralService).
+ *       Der Workshop-Weg verankert den Partner direkt am User
+ *       (WebinarEmbedController::lockReferral) und liess den Zaehler stehen —
+ *       in der Partner-Liste stand daher 0, obwohl Leads da waren.
+ *       Gezaehlt wird jetzt dort, wo die Wahrheit liegt: an den Usern.
+ *       Betrifft index(), stats() und exportCsv(). Die Spalte bleibt in der
+ *       DB erhalten (Altbestand), wird aber nicht mehr ausgeliefert.
  * v1.5: index() liefert pro Partner zusaetzlich Klick-Kennzahlen aus
- *       partner_clicks (clicks_total, unique_ips, clicks_24h). Bisher lagen
- *       diese Zahlen nur im Einzel-Endpoint /{id}/clicks und waren in der
- *       Liste unsichtbar — auffaellige Partner fielen erst auf, wenn man
- *       jeden einzeln geoeffnet hat. Eine zusaetzliche GROUP-BY-Query pro
- *       Seite (max. 50 IDs), kein N+1.
- * v1.4: Default-Provision 45 % (war 30 %) — Fallback in stats() angepasst,
- *       passend zur Partnerprogramm-Seite /partnerprogramm.
+ *       partner_clicks (clicks_total, unique_ips, clicks_24h).
+ * v1.4: Default-Provision 45 % (war 30 %).
  * v1.3: + clicks($id) — Einzel-Klick-Log aus partner_clicks
  * v1.2: + exportCsv() (DSGVO-Export als CSV-Download)
  * v1.1: notes NULL-Handling + commission_rate is_numeric
@@ -60,6 +64,7 @@ class SuperAdminPartnerController
         );
 
         $this->attachClickMetrics($rows);
+        $this->attachSignups($rows);
 
         $total = $this->db->queryOne(
             "SELECT COUNT(*) AS cnt FROM affiliate_preregistrations {$whereSql}",
@@ -124,6 +129,46 @@ class SuperAdminPartnerController
         }
     }
 
+    /**
+     * v1.6: total_signups aus users ersetzen.
+     * Wird der Zaehler nicht gepflegt (Workshop-Weg), zeigt die Liste sonst 0.
+     */
+    private function attachSignups(array $rows): void
+    {
+        $map = $this->signupMap();
+        foreach ($rows as $r) {
+            $key = strtolower((string)($r->digistore_id ?? ''));
+            $r->total_signups = $map[$key] ?? 0;
+        }
+    }
+
+    /**
+     * Signups je Partner: ein User zaehlt, sobald seine referral_digistore_id
+     * gesetzt ist. Keine Parameter noetig — die Menge der Partner ist klein,
+     * eine gruppierte Query deckt alle Seiten ab.
+     *
+     * @return array<string,int> digistore_id (lowercase) => Anzahl
+     */
+    private function signupMap(): array
+    {
+        $map = [];
+        try {
+            $rows = $this->db->query(
+                "SELECT LOWER(referral_digistore_id) AS aff, COUNT(*) AS cnt
+                   FROM users
+                  WHERE referral_digistore_id IS NOT NULL
+                    AND referral_digistore_id <> ''
+                  GROUP BY LOWER(referral_digistore_id)"
+            );
+            foreach ($rows as $r) {
+                $map[(string)$r->aff] = (int)$r->cnt;
+            }
+        } catch (\Throwable $e) {
+            error_log('[SuperAdminPartner] Signup-Map: ' . $e->getMessage());
+        }
+        return $map;
+    }
+
     public function stats(): void
     {
         $s = $this->db->queryOne(
@@ -131,17 +176,26 @@ class SuperAdminPartnerController
                     SUM(CASE WHEN status='active'    THEN 1 ELSE 0 END) AS active,
                     SUM(CASE WHEN status='suspended' THEN 1 ELSE 0 END) AS suspended,
                     SUM(total_clicks)  AS total_clicks,
-                    SUM(total_signups) AS total_signups,
                     AVG(commission_rate) AS avg_rate
                FROM affiliate_preregistrations"
         );
+
+        // v1.6: Signups live — nur Partner, die auch angemeldet sind.
+        $signups = 0;
+        foreach ($this->signupMap() as $aff => $cnt) {
+            $exists = $this->db->queryOne(
+                "SELECT id FROM affiliate_preregistrations WHERE LOWER(digistore_id) = ? LIMIT 1",
+                [$aff]
+            );
+            if ($exists) $signups += $cnt;
+        }
 
         Response::success([
             'total'         => (int)($s->total ?? 0),
             'active'        => (int)($s->active ?? 0),
             'suspended'     => (int)($s->suspended ?? 0),
             'total_clicks'  => (int)($s->total_clicks ?? 0),
-            'total_signups' => (int)($s->total_signups ?? 0),
+            'total_signups' => $signups,
             'avg_rate'      => round((float)($s->avg_rate ?? self::DEFAULT_RATE), 2),
             'default_rate'  => self::DEFAULT_RATE,
         ]);
@@ -155,6 +209,11 @@ class SuperAdminPartnerController
             [$id]
         );
         if (!$row) { Response::error('Partner nicht gefunden.', 404); return; }
+
+        // v1.6: auch im Detail den echten Wert zeigen.
+        $map = $this->signupMap();
+        $row->total_signups = $map[strtolower((string)$row->digistore_id)] ?? 0;
+
         Response::success(['partner' => $row]);
     }
 
@@ -293,6 +352,8 @@ class SuperAdminPartnerController
             $params
         );
 
+        $map = $this->signupMap();
+
         $filename = 'glulando-partner-' . date('Y-m-d') . '.csv';
         header('Content-Type: text/csv; charset=utf-8');
         header('Content-Disposition: attachment; filename="' . $filename . '"');
@@ -311,7 +372,8 @@ class SuperAdminPartnerController
                 $r->commission_rate, $r->status,
                 $r->ip_address ?? '', $r->user_agent ?? '',
                 $r->consent_at ?? '', $r->created_at ?? '',
-                $r->total_clicks, $r->total_signups,
+                $r->total_clicks,
+                $map[strtolower((string)$r->digistore_id)] ?? 0,
                 $r->notes ?? '',
             ], ';');
         }
