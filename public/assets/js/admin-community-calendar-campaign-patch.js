@@ -1,31 +1,28 @@
 /**
- * admin-community-calendar-campaign-patch.js v1.4 (01.08.2026)
+ * admin-community-calendar-campaign-patch.js v1.5 (20.08.2026)
  *
  * Button "🚀 Kampagne" auf /admin/community-calendar. Modal:
- *   - Videokurs waehlen (GET /admin/community-autopost/campaign/courses)
+ *   - ZIEL waehlen: Videokurs ODER Affiliate-Produkt (v1.5)
  *   - Bogen-Typ (Launch 7 / Mehrwert 6 / Schnell 5)
  *   - Startdatum, Uhrzeit, Abstand in Tagen
  *   - Countdown-Dauer (Stunden) -> Button wird nach Ablauf deaktiviert
- *   - Begrenzte Plaetze (Verknappungs-Text)
- *   - Gutschein-Code + Rabatt-Label (v1.4)
+ *   - Begrenzte Plaetze (nur Kurs) / Gutschein-Code (nur Kurs)
  *   - "Vorschau" (dry_run) / "Kampagne planen"
  *
- * Verkaufs-Posts bekommen automatisch: CTA-Button (DS24-Checkout > Kursseite),
- * Kurs-Thumbnail als Bild, Countdown mit Button-Deaktivierung, Verknappung.
+ * v1.5: + AFFILIATE-PRODUKTE als Kampagnen-Ziel.
+ *       GET  /admin/community-autopost/campaign/products
+ *       POST /admin/community-autopost/campaign-product
+ *       Im Produkt-Modus entfallen Gutschein-Code (fremdes Produkt) und
+ *       Platzbegrenzung (kein Kauf-Zaehler). Der CTA laeuft ueber den
+ *       getrackten Affiliate-Redirect, Verkaufs-Posts bekommen automatisch
+ *       die Provisions-Offenlegung.
+ * v1.4: + Gutschein-Code. v1.3: Entwurfs-Kurse. v1.2: Countdown + Plaetze.
  *
- * v1.4: + Gutschein-Code (Backend v2.0). Der Code muss vorher bei Digistore24
- *       angelegt sein — Glulando erzeugt ihn nicht. Wirkung: CTA-URL der
- *       Verkaufs-Posts bekommt ?voucher=CODE (im Checkout vorausgefuellt) und
- *       der Code wird als eigene Zeile unter Angebot + Last Call gesetzt.
- * v1.3: + Entwurfs-Kurse waehlbar (Backend v1.9). Ein Entwurf geht automatisch
- *       kurz vor dem Angebots-Post live.
- * v1.2: + Countdown-Dauer + Platzbegrenzung im Modal. v1.1: CTA in Vorschau.
- *
- * Nicht-destruktiv. Mobil optimiert, gl-cmp-Prefix. Max 300 Zeilen.
+ * Nicht-destruktiv. Mobil optimiert, gl-cmp-Prefix.
  */
 (function(){
 'use strict';
-var _last='',_injected=false,_courses=[];
+var _last='',_injected=false,_courses=[],_products=[];
 
 function isPage(){return location.pathname==='/admin/community-calendar';}
 
@@ -71,11 +68,23 @@ function openModal(){
   '<div class="gl-cmp-head"><h3>🚀 Kampagne planen</h3>'+
    '<button class="btn btn-ghost btn-sm" id="gl-cmp-x" style="width:32px;height:32px;padding:0;border-radius:50%;font-size:18px">✕</button></div>'+
   '<div class="gl-cmp-body">'+
-   '<p class="text-sm text-muted" style="margin:0 0 4px">Die KI erstellt eine verkaufsstarke Post-Serie rund um deinen Videokurs — von der Neugier bis zum Verkauf.</p>'+
+   '<p class="text-sm text-muted" style="margin:0 0 4px">Die KI erstellt eine verkaufsstarke Post-Serie — von der Neugier bis zum Verkauf.</p>'+
    '<div class="gl-cmp-row"><div>'+
+     '<label>Ziel der Kampagne</label>'+
+     '<select class="form-input" id="gl-cmp-target">'+
+       '<option value="course">🎓 Eigener Videokurs</option>'+
+       '<option value="product">🤝 Affiliate-Produkt</option>'+
+     '</select>'+
+   '</div></div>'+
+   '<div class="gl-cmp-row" id="gl-cmp-wrap-course"><div>'+
      '<label>Videokurs</label>'+
      '<select class="form-input" id="gl-cmp-course"><option value="">Lade Kurse…</option></select>'+
      '<div class="text-sm text-muted" id="gl-cmp-course-hint" style="margin-top:5px;font-size:11px"></div>'+
+   '</div></div>'+
+   '<div class="gl-cmp-row" id="gl-cmp-wrap-product" style="display:none"><div>'+
+     '<label>Affiliate-Produkt</label>'+
+     '<select class="form-input" id="gl-cmp-product"><option value="">Lade Produkte…</option></select>'+
+     '<div class="text-sm text-muted" id="gl-cmp-product-hint" style="margin-top:5px;font-size:11px"></div>'+
    '</div></div>'+
    '<div class="gl-cmp-row"><div>'+
      '<label>Kampagnen-Typ</label>'+
@@ -92,10 +101,10 @@ function openModal(){
    '</div>'+
    '<div class="gl-cmp-row">'+
      '<div><label>⏱️ Countdown-Dauer (Std., 0=aus)</label><input type="number" class="form-input" id="gl-cmp-cd" value="48" min="0" max="720" placeholder="z.B. 48"></div>'+
-     '<div><label>🪑 Begrenzte Plätze (0=aus)</label><input type="number" class="form-input" id="gl-cmp-slots" value="0" min="0" max="100000" placeholder="z.B. 20"></div>'+
+     '<div id="gl-cmp-slots-wrap"><label>🪑 Begrenzte Plätze (0=aus)</label><input type="number" class="form-input" id="gl-cmp-slots" value="0" min="0" max="100000" placeholder="z.B. 20"></div>'+
    '</div>'+
-   '<div class="text-sm text-muted" style="margin-top:6px;font-size:11px">Der CTA-Button der Verkaufs-Posts wird nach Ablauf des Countdowns automatisch deaktiviert. Plätze erscheinen als Verknappungs-Hinweis.</div>'+
-   '<div class="gl-cmp-row">'+
+   '<div class="text-sm text-muted" id="gl-cmp-cd-hint" style="margin-top:6px;font-size:11px">Der CTA-Button der Verkaufs-Posts wird nach Ablauf des Countdowns automatisch deaktiviert. Plätze erscheinen als Verknappungs-Hinweis.</div>'+
+   '<div class="gl-cmp-row" id="gl-cmp-row-coupon">'+
      '<div><label>🎟️ Gutschein-Code (optional)</label><input type="text" class="form-input" id="gl-cmp-coupon" maxlength="20" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="z.B. LAUNCH20" style="text-transform:uppercase"></div>'+
      '<div><label>Rabatt-Text (optional)</label><input type="text" class="form-input" id="gl-cmp-coupon-label" maxlength="40" placeholder="z.B. 20 % Rabatt"></div>'+
    '</div>'+
@@ -117,9 +126,16 @@ function openModal(){
  ov.querySelector('#gl-cmp-x').onclick=close;
  ov.addEventListener('click',function(e){if(e.target===ov)close();});
 
+ function mode(){return ov.querySelector('#gl-cmp-target').value;}
+ function isProduct(){return mode()==='product';}
+
  function selectedCourse(){
   var v=ov.querySelector('#gl-cmp-course').value;
   return _courses.find(function(x){return String(x.id)===String(v);});
+ }
+ function selectedProduct(){
+  var v=ov.querySelector('#gl-cmp-product').value;
+  return _products.find(function(x){return String(x.id)===String(v);});
  }
 
  // v1.4: Code normalisieren (Uppercase, nur A-Z 0-9 _ -), damit Backend + DS24 matchen.
@@ -149,7 +165,6 @@ function openModal(){
   var c=selectedCourse();
   if(!c){hint.textContent='';return;}
   var parts=[];
-  // v1.3: Entwurfs-Hinweis zuerst — das ist die wichtigste Info.
   if(c.is_draft){
    parts.push('📝 <strong>Entwurf</strong> — der Kurs bleibt unsichtbar und geht automatisch kurz vor dem Angebots-Post live.');
   }
@@ -160,6 +175,57 @@ function openModal(){
    ? '🖼️ Kurs-Bild wird auf die Verkaufs-Posts gesetzt.'
    : '🖼️ Kein Kurs-Bild hinterlegt — Verkaufs-Posts bleiben ohne Bild.');
   hint.innerHTML=parts.join('<br>');
+ }
+
+ function updateProductHint(){
+  var hint=ov.querySelector('#gl-cmp-product-hint');
+  var p=selectedProduct();
+  if(!p){hint.textContent='';return;}
+  var parts=['🔗 CTA läuft über den <strong>getrackten Affiliate-Link</strong> (Klicks landen in der Statistik).'];
+  parts.push(p.has_thumb?'🖼️ Produkt-Bild wird auf die Verkaufs-Posts gesetzt.':'🖼️ Kein Produkt-Bild hinterlegt — Posts bleiben ohne Bild.');
+  parts.push(p.has_price
+   ? '💶 Preis laut Katalog: '+H.esc(String(p.price_eur))+' €.'
+   : '💶 Kein Preis hinterlegt — die KI nennt keinen Preis (kein „kostenlos“-Versprechen).');
+  parts.push('📢 Verkaufs-Posts bekommen automatisch die <strong>Provisions-Kennzeichnung</strong>.');
+  if(p.expired)parts.push('⚠️ Produkt-Gültigkeit ist abgelaufen — bitte im Katalog prüfen.');
+  hint.innerHTML=parts.join('<br>');
+ }
+
+ function applyMode(){
+  var prod=isProduct();
+  ov.querySelector('#gl-cmp-wrap-course').style.display=prod?'none':'';
+  ov.querySelector('#gl-cmp-wrap-product').style.display=prod?'':'none';
+  ov.querySelector('#gl-cmp-row-coupon').style.display=prod?'none':'';
+  ov.querySelector('#gl-cmp-coupon-hint').style.display=prod?'none':'';
+  ov.querySelector('#gl-cmp-slots-wrap').style.display=prod?'none':'';
+  ov.querySelector('#gl-cmp-cd-hint').innerHTML=prod
+   ? 'Der CTA-Button wird nach Ablauf des Countdowns automatisch deaktiviert. Gutschein und Plätze gibt es nur bei eigenen Kursen.'
+   : 'Der CTA-Button der Verkaufs-Posts wird nach Ablauf des Countdowns automatisch deaktiviert. Plätze erscheinen als Verknappungs-Hinweis.';
+  if(prod)loadProducts();
+ }
+
+ var _prodFetching=false;
+ function renderProducts(){
+  var sel=ov.querySelector('#gl-cmp-product');
+  if(!_products.length){sel.innerHTML='<option value="">Keine Affiliate-Produkte gefunden</option>';return;}
+  sel.innerHTML=_products.map(function(p){
+   return '<option value="'+p.id+'">'+H.esc(p.name||('Produkt #'+p.id))+'</option>';
+  }).join('');
+  updateProductHint();
+ }
+
+ function loadProducts(){
+  if(_products.length){renderProducts();return;}
+  if(_prodFetching)return;
+  _prodFetching=true;
+  API.get('/admin/community-autopost/campaign/products').then(function(r){
+   _prodFetching=false;
+   _products=(r&&r.products)||[];
+   renderProducts();
+  }).catch(function(){
+   _prodFetching=false;
+   ov.querySelector('#gl-cmp-product').innerHTML='<option value="">Fehler beim Laden</option>';
+  });
  }
 
  // Kurse laden
@@ -175,22 +241,42 @@ function openModal(){
  }).catch(function(){
   ov.querySelector('#gl-cmp-course').innerHTML='<option value="">Fehler beim Laden</option>';
  });
+
  ov.querySelector('#gl-cmp-course').onchange=function(){updateCourseHint();updateCouponHint();};
+ ov.querySelector('#gl-cmp-product').onchange=updateProductHint;
+ ov.querySelector('#gl-cmp-target').onchange=function(){ov.querySelector('#gl-cmp-preview').innerHTML='';applyMode();};
 
  function payload(dry){
-  return {
-   course_id:parseInt(ov.querySelector('#gl-cmp-course').value)||0,
+  var base={
    arc:ov.querySelector('#gl-cmp-arc').value,
    start_date:ov.querySelector('#gl-cmp-start').value,
    daily_time:ov.querySelector('#gl-cmp-time').value,
    interval_days:parseInt(ov.querySelector('#gl-cmp-int').value)||1,
    countdown_hours:parseInt(ov.querySelector('#gl-cmp-cd').value)||0,
-   limit_slots:parseInt(ov.querySelector('#gl-cmp-slots').value)||0,
-   coupon_code:couponEl.value.trim(),
-   coupon_label:ov.querySelector('#gl-cmp-coupon-label').value.trim(),
    tone:ov.querySelector('#gl-cmp-tone').value.trim(),
    dry_run:!!dry
   };
+  if(isProduct()){
+   base.product_id=parseInt(ov.querySelector('#gl-cmp-product').value)||0;
+  }else{
+   base.course_id=parseInt(ov.querySelector('#gl-cmp-course').value)||0;
+   base.limit_slots=parseInt(ov.querySelector('#gl-cmp-slots').value)||0;
+   base.coupon_code=couponEl.value.trim();
+   base.coupon_label=ov.querySelector('#gl-cmp-coupon-label').value.trim();
+  }
+  return base;
+ }
+
+ function endpoint(){return isProduct()?'/admin/community-autopost/campaign-product':'/admin/community-autopost/campaign';}
+
+ function validate(pl){
+  if(isProduct()){
+   if(!pl.product_id){Toast.error('Bitte ein Affiliate-Produkt wählen');return false;}
+   return true;
+  }
+  if(!pl.course_id){Toast.error('Bitte einen Kurs wählen');return false;}
+  if(pl.coupon_code&&pl.coupon_code.length<3){Toast.error('Gutschein-Code braucht mindestens 3 Zeichen');return false;}
+  return true;
  }
 
  function renderPreview(posts,publishAt){
@@ -203,7 +289,7 @@ function openModal(){
     var label=BEATS[p.beat]||p.beat||'Post';
     var d=fmtDT(p.scheduled_at);
     var extra='';
-    if(p.image_url){extra+='<div class="gl-cmp-img">🖼️ Kurs-Bild wird angehängt</div>';}
+    if(p.image_url){extra+='<div class="gl-cmp-img">🖼️ Bild wird angehängt</div>';}
     if(p.scarcity_text){extra+='<div class="gl-cmp-scar">⏳ '+H.esc(p.scarcity_text)+'</div>';}
     if(p.coupon_code){
      extra+='<div class="gl-cmp-code">🎟️ Code '+H.esc(p.coupon_code)+
@@ -211,7 +297,7 @@ function openModal(){
     }
     if(p.countdown_until){extra+='<div class="gl-cmp-cd">🔥 Countdown bis '+H.esc(fmtDT(p.countdown_until))+' — Button wird danach deaktiviert</div>';}
     if(p.cta_url){
-     var badge=p.cta_checkout?'Direkt zum Checkout':'Zur Kursseite';
+     var badge=p.cta_checkout?'Direkt zum Checkout':(isProduct()?'Getrackter Affiliate-Link':'Zur Kursseite');
      extra+='<a class="gl-cmp-cta" href="'+H.esc(p.cta_url)+'" target="_blank" rel="noopener">'+
       H.esc(p.cta_text||'Jetzt sichern')+'<small>'+badge+' → '+H.esc(p.cta_url)+'</small></a>';
     }
@@ -222,20 +308,12 @@ function openModal(){
   box.scrollIntoView({behavior:'smooth',block:'nearest'});
  }
 
- // v1.4: Code muss 3-20 Zeichen haben, sonst wuerde ihn das Backend still verwerfen.
- function couponValid(pl){
-  if(!pl.coupon_code)return true;
-  if(pl.coupon_code.length<3){Toast.error('Gutschein-Code braucht mindestens 3 Zeichen');return false;}
-  return true;
- }
-
  ov.querySelector('#gl-cmp-prev').onclick=async function(){
   var pl=payload(true);
-  if(!pl.course_id){Toast.error('Bitte einen Kurs wählen');return;}
-  if(!couponValid(pl))return;
+  if(!validate(pl))return;
   var btn=this;btn.disabled=true;btn.innerHTML='⏳ KI schreibt…';
   try{
-   var r=await API.post('/admin/community-autopost/campaign',pl);
+   var r=await API.post(endpoint(),pl);
    if(r&&r.posts&&r.posts.length){renderPreview(r.posts,r.course_publish_at);Toast.success('Vorschau bereit');}
    else Toast.error((r&&r.message)||'Keine Vorschau erhalten');
   }catch(e){Toast.error(e&&e.message?e.message:'KI-Fehler');}
@@ -244,14 +322,12 @@ function openModal(){
 
  ov.querySelector('#gl-cmp-plan').onclick=async function(){
   var pl=payload(false);
-  if(!pl.course_id){Toast.error('Bitte einen Kurs wählen');return;}
-  if(!couponValid(pl))return;
+  if(!validate(pl))return;
   var btn=this;btn.disabled=true;btn.innerHTML='⏳ Plane…';
   try{
-   var r=await API.post('/admin/community-autopost/campaign',pl);
+   var r=await API.post(endpoint(),pl);
    if(r&&r.count){
     Toast.success('✅ '+r.count+' Posts geplant!');
-    // v1.3: Live-Termin des Entwurfs separat bestaetigen.
     if(r.course_publish_at){
      setTimeout(function(){Toast.success('📝 Kurs geht am '+fmtDT(r.course_publish_at)+' Uhr live');},600);
     }
@@ -261,6 +337,8 @@ function openModal(){
   }catch(e){Toast.error(e&&e.message?e.message:'Fehler beim Planen');}
   btn.disabled=false;btn.innerHTML='📅 Kampagne planen';
  };
+
+ applyMode();
 }
 
 function inject(){
