@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Onboarding Backfill v1.0 (20.08.2026)
+ * glulando.de — Onboarding Backfill v1.1 (20.08.2026)
  *
  * EINMALIGER Nachhol-Lauf fuer Member, die nie eine Community-Begruessung
  * bekommen haben (Ursache: OnboardingSequenceService Day-0 lief nur 1x/Tag
@@ -14,18 +14,35 @@
  * Danach werden alle als day_number=0 completed markiert -> der stuendliche
  * Runner begruesst sie nicht erneut, neue Member laufen normal weiter.
  *
+ * v1.1: .env-Loader ergaenzt — ohne ihn liefen die DB-Credentials ins Leere.
+ *
  * Aufruf:
  *   php8.5 cli/onboarding-backfill-welcome.php 1 --dry-run
  *   php8.5 cli/onboarding-backfill-welcome.php 1
  */
 
-require __DIR__ . '/../vendor/autoload.php';
+require_once __DIR__ . '/../vendor/autoload.php';
+
+$envFile = __DIR__ . '/../.env';
+if (file_exists($envFile)) {
+    foreach (file($envFile, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) as $line) {
+        if (str_starts_with(trim($line), '#') || !str_contains($line, '=')) continue;
+        [$k, $v] = explode('=', $line, 2);
+        $k = trim($k); $v = trim($v, " \t\n\r\0\x0B\"'");
+        if (!isset($_ENV[$k])) { $_ENV[$k] = $v; putenv("{$k}={$v}"); }
+    }
+}
 
 use Glulando\Core\Database;
 
 $wid    = (int)($argv[1] ?? 1);
 $dryRun = in_array('--dry-run', $argv, true);
-$db     = Database::getInstance();
+
+try {
+    $db = Database::getInstance();
+} catch (\Throwable $e) {
+    echo "FEHLER DB: " . $e->getMessage() . "\n"; exit(1);
+}
 
 echo "Onboarding-Backfill webapp #{$wid}" . ($dryRun ? ' [DRY-RUN]' : '') . "\n";
 
@@ -48,7 +65,7 @@ $members = $db->query(
 if (empty($members)) { echo "Nichts zu tun.\n"; exit(0); }
 echo "Gefunden: " . count($members) . " Member\n";
 
-// 2) Experte + Space
+// 2) Experte + Space + Admin
 $agent = $db->queryOne(
     "SELECT id, display_name, avatar_url FROM fake_community_members
      WHERE webapp_id = ? AND is_active = 1 AND specialty IS NOT NULL
@@ -79,6 +96,7 @@ foreach ($members as $m) {
     $n = trim((string)($m->first_name ?: $m->name));
     if ($n !== '') $names[] = $n;
 }
+$names    = array_values(array_unique($names));
 $nameList = implode(', ', array_slice($names, 0, 60));
 if (count($names) > 60) $nameList .= ' und weitere';
 
@@ -114,6 +132,7 @@ try {
          VALUES (?, ?, 'post', ?, ?, NOW())",
         [$wid, $agent->id, $postId, mb_substr($content, 0, 200)]
     );
+    $db->execute("UPDATE fake_community_members SET last_activity_at = NOW() WHERE id = ?", [$agent->id]);
 } catch (\Throwable $e) {}
 
 // 4) Pro Member: Notification + Push + Markierung
