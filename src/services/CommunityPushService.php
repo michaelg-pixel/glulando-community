@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — CommunityPushService v1.8 (Lite)
+ * glulando.de — CommunityPushService v1.9 (Lite)
+ * v1.9 (20.08.2026): UMFRAGE-PUSH. Poll-Posts loesten zwar einen Push aus,
+ *       der Body kam aber aus posts.content — bei einer Umfrage steht dort
+ *       meist nur "Kurze Umfrage...". Die eigentliche Frage liegt in
+ *       metadata.poll.question und blieb unsichtbar. Ergebnis: Push ohne
+ *       Anreiz, 0 Stimmen. Neu: Bei erkanntem Poll wird die Frage als Body
+ *       gesetzt, Titel "Umfrage von {Coach}", Action "Jetzt abstimmen".
  * v1.8 (06.08.2026): SKALIERUNG. processCoachPosts() verschickte pro Post an
  *       maximal 200 Member (hartes LIMIT) — in einer Community mit 1.000+
  *       Mitgliedern haetten also ueber 80% den Beitrag nie erfahren, ohne
@@ -79,7 +85,7 @@ class CommunityPushService
         $posts = $this->db->query(
             "SELECT p.id, p.webapp_id, p.user_id, LEFT(p.content, 80) as snippet,
                     COALESCE(p.display_name_override, u.first_name, u.name) as coach_name,
-                    p.media_type
+                    p.media_type, p.metadata
              FROM posts p JOIN users u ON u.id = p.user_id
              WHERE p.space_id IS NULL AND p.chat_room_id IS NULL
                AND p.fake_member_id IS NULL
@@ -99,12 +105,31 @@ class CommunityPushService
         foreach ($posts as $p) {
             $wid = (int)$p->webapp_id;
             $hasVideo = ($p->media_type ?? '') === 'video';
+            $pollQuestion = $this->extractPollQuestion($p->metadata ?? null);
 
-            $variants = [
-                ['t' => "{$p->coach_name} hat gepostet", 'b' => mb_substr($p->snippet, 0, 60) . '...'],
-                ['t' => "Neuer Beitrag von {$p->coach_name}" . ($hasVideo ? " \xF0\x9F\x8E\xAC" : ''), 'b' => mb_substr($p->snippet, 0, 60) . '...'],
-            ];
-            $v = $variants[array_rand($variants)];
+            if ($pollQuestion !== null) {
+                // Umfrage: Die Frage steht in metadata.poll.question, nicht im
+                // Post-Text. Ohne diesen Zweig lautete der Push nur
+                // "Kurze Umfrage..." — kein Grund zum Antippen.
+                $v = [
+                    't' => "\xF0\x9F\x93\x8A Umfrage von {$p->coach_name}",
+                    'b' => mb_substr($pollQuestion, 0, 90) . (mb_strlen($pollQuestion) > 90 ? '...' : ''),
+                ];
+                $actions = [
+                    ['action' => 'open', 'title' => 'Jetzt abstimmen'],
+                    ['action' => 'later', 'title' => "Sp\xC3\xA4ter"],
+                ];
+            } else {
+                $variants = [
+                    ['t' => "{$p->coach_name} hat gepostet", 'b' => mb_substr($p->snippet, 0, 60) . '...'],
+                    ['t' => "Neuer Beitrag von {$p->coach_name}" . ($hasVideo ? " \xF0\x9F\x8E\xAC" : ''), 'b' => mb_substr($p->snippet, 0, 60) . '...'],
+                ];
+                $v = $variants[array_rand($variants)];
+                $actions = [
+                    ['action' => 'open', 'title' => 'Ansehen'],
+                    ['action' => 'later', 'title' => "Sp\xC3\xA4ter"],
+                ];
+            }
             $icon = $this->getIcon($wid);
 
             // v1.8: Nur Member, die fuer DIESEN Post noch nicht dran waren.
@@ -135,7 +160,7 @@ class CommunityPushService
                             'title' => $v['t'], 'body' => $v['b'], 'icon' => $icon,
                             'tag' => 'coach-post-' . $p->id,
                             'data' => ['url' => '/dashboard?openPost=' . (int)$p->id],
-                            'actions' => [['action' => 'open', 'title' => 'Ansehen'], ['action' => 'later', 'title' => "Sp\xC3\xA4ter"]],
+                            'actions' => $actions,
                         ], 'auto_posts');
                         if (($r['sent'] ?? 0) > 0) $total++;
                     } catch (\Throwable $e) {}
@@ -270,6 +295,29 @@ class CommunityPushService
     }
 
     // ═══ Helpers ═══
+
+    /**
+     * Liest metadata.poll.question. Gibt null zurueck, wenn der Post keine
+     * Umfrage ist. Akzeptiert JSON-String (PDO) und bereits dekodierte Werte.
+     */
+    private function extractPollQuestion($metadata): ?string
+    {
+        if (empty($metadata)) return null;
+
+        if (is_string($metadata)) {
+            $meta = json_decode($metadata, true);
+        } elseif (is_object($metadata)) {
+            $meta = json_decode(json_encode($metadata), true);
+        } elseif (is_array($metadata)) {
+            $meta = $metadata;
+        } else {
+            return null;
+        }
+        if (!is_array($meta) || !isset($meta['poll']) || !is_array($meta['poll'])) return null;
+
+        $q = trim((string)($meta['poll']['question'] ?? ''));
+        return $q !== '' ? $q : null;
+    }
 
     private function hasUnlimitedPush(int $wid): bool
     {
