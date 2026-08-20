@@ -1,7 +1,16 @@
 <?php
 /**
- * glulando.de — MemberOnboardingChecklistController v1.3 (13.08.2026)
+ * glulando.de — MemberOnboardingChecklistController v1.4 (20.08.2026)
  *
+ * v1.4: + Task 'push_enabled' (Benachrichtigungen aktivieren, +15 P).
+ *       Grund: der Soft-Ask-Banner ist einmalig und leicht zu uebersehen —
+ *       in webapp_id=1 hatten nur 7 von 45 Membern ein Push-Abo. Die
+ *       Checkliste ist der dauerhafte Einstiegspunkt. Der Task steht bewusst
+ *       an Position 2: Push wirkt auf alle spaeteren Schritte zurueck.
+ *       Erledigt-Ableitung robust ueber push_subscriptions (nicht nur ueber
+ *       gamification_points) — ein Abo ohne Punktevergabe zaehlt trotzdem.
+ *       Link 'push' ist ein Sonderfall (kein Router-Ziel), den das Frontend
+ *       ueber window.GlPushOptin() abfaengt.
  * v1.3: Label 'diary_use' von "Benutze das Abnehm-Tagebuch" auf
  *       "Nutze das Erfolgs-Tagebuch" umgestellt. Die Nische ist nicht mehr
  *       Abnehmen, das Tagebuch heisst im Frontend Erfolgs-/Momentum-Tagebuch.
@@ -18,7 +27,7 @@
  * v1.1: FIX ai_coach_chat-Link (entfaellt mit v1.2).
  *
  * "Erste Schritte"-Checkliste fuer neue Member. Tasks werden aus vorhandenen
- * Aktivitaeten abgeleitet (Punkte, Posts, Tagebuch-Eintraege, Avatar).
+ * Aktivitaeten abgeleitet (Punkte, Posts, Tagebuch-Eintraege, Avatar, Push).
  *
  * Routes (registriert in routes-gamification-earn.php, AuthMiddleware):
  *   GET  /api/v1/gamification/onboarding-checklist
@@ -36,6 +45,7 @@ class MemberOnboardingChecklistController
     /** action_key => [label, link, icon] — Reihenfolge = Anzeige-Reihenfolge */
     private const TASKS = [
         'onboarding_tour'   => ['Mach die Kurz-Tour',                 'tour',       "\u{1F9ED}"],
+        'push_enabled'      => ['Benachrichtigungen aktivieren',      'push',       "\u{1F514}"],
         'profile_picture'   => ['Lade dein Profilbild hoch',          '/profile',   "\u{1F4F8}"],
         'diary_use'         => ['Nutze das Erfolgs-Tagebuch',         '/diary',     "\u{1F4D3}"],
         'community_comment' => ['Schreib deinen 1. Kommentar',        '/dashboard', "\u{1F4AC}"],
@@ -78,6 +88,20 @@ class MemberOnboardingChecklistController
         if (!in_array('profile_picture', $done, true)) {
             $u = $this->db->queryOne("SELECT avatar_url FROM users WHERE id = ?", [$uid]);
             if ($u && !empty($u->avatar_url)) $done[] = 'profile_picture';
+        }
+
+        // v1.4: Ein bestehendes Push-Abo zaehlt, auch ohne Punkte-Eintrag.
+        // Ein Member, der schon vor Einfuehrung dieses Tasks aktiviert hat,
+        // soll den Haken sofort sehen und nicht erneut aufgefordert werden.
+        if (!in_array('push_enabled', $done, true)) {
+            try {
+                $s = $this->db->queryOne(
+                    "SELECT id FROM push_subscriptions
+                     WHERE user_id = ? AND webapp_id = ? LIMIT 1",
+                    [$uid, $wid]
+                );
+                if ($s) $done[] = 'push_enabled';
+            } catch (\Throwable $ex) { /* ignore */ }
         }
 
         // v1.2: Tagebuch-Nutzung robust ueber einen echten Eintrag ableiten
