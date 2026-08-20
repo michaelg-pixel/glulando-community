@@ -1,8 +1,32 @@
 <?php
 /**
- * glulando.de — OnboardingSequenceService v1.1
- * v1.1: + Day 0 — Sofortige Community-Begrüssung via Fake Expert (Post + Push)
- *         Informiert Member was Experten können und animiert zum Schreiben.
+ * glulando.de — OnboardingSequenceService v1.2
+ * v1.2 (20.08.2026) — vier Fixes an der Community-Begruessung (Day 0):
+ *   1) ZEITFENSTER: 'created_at >= NOW() - 2 HOUR' -> 7 TAGE.
+ *      Zusammen mit dem 1x-taeglichen Cron (10:00) wurde faktisch nur
+ *      begruesst, wer sich zwischen 08:00 und 10:00 registriert hat.
+ *      Alle anderen fielen dauerhaft raus und wurden NIE nachgeholt.
+ *      Das 7-Tage-Fenster ist zugleich der Nachhol-Lauf: unbegruesste
+ *      Bestands-Member der letzten Woche werden automatisch abgearbeitet.
+ *      Idempotenz unveraendert ueber NOT EXISTS(agent_onboarding day_number=0).
+ *   2) DURCHSATZ: LIMIT bleibt bewusst bei 10 pro Lauf (Flood-Schutz im Feed),
+ *      dafuer laeuft der Runner jetzt stuendlich 8-20 Uhr (v1.1) -> bis zu
+ *      130/Tag. ORDER BY created_at DESC: neueste Member zuerst.
+ *   3) ECHTE BENACHRICHTIGUNG: Das '@Name' im Post ist reiner Text und
+ *      erzeugt KEINE Mention. Der Begruesste hat seinen eigenen Welcome-Post
+ *      bisher praktisch nie gesehen. Jetzt: notifications-Eintrag + Push,
+ *      beide mit Deep-Link /dashboard?openPost={id} (Muster aus
+ *      CommentNotificationService v1.3). Der alte Push ging auf '/feed' —
+ *      das steht in PushService::DEAD_ROUTES und wurde auf '/dashboard'
+ *      umgeschrieben, der Post oeffnete also nie.
+ *   4) KEIN AGENT = KEINE MARKIERUNG: Ohne aktiven Fake-Experten wurde kein
+ *      Post erstellt, der Member aber trotzdem als 'begruesst' markiert und
+ *      damit dauerhaft ausgeschlossen. Jetzt Early-Return.
+ *   + BUGFIX Days 1-7: markCompleted() wurde nur fuer Day 0 aufgerufen.
+ *     Die 'done'-Pruefung verlangt completed_at IS NOT NULL -> sie griff nie,
+ *     jeder Lauf feuerte den Tages-Push erneut. Bei 1x/Tag unauffaellig, beim
+ *     stuendlichen Runner (v1.1) waeren es 13 Pushes/Tag/Member gewesen.
+ * v1.1: + Day 0 — Sofortige Community-Begruessung via Fake Expert (Post + Push)
  * v1.0: 7-Tage automatische Begleitung neuer Members.
  */
 
@@ -16,6 +40,11 @@ class OnboardingSequenceService
     private AiService $ai;
     private CreditService $credits;
     private SmartPushService $push;
+
+    /** v1.2: Wie weit zurueck werden unbegruesste Member nachgeholt. */
+    private const DAY0_LOOKBACK_DAYS = 7;
+    /** v1.2: Max. Begruessungen pro Lauf — Flood-Schutz im Feed. */
+    private const DAY0_LIMIT_PER_RUN = 10;
 
     public function __construct()
     {
@@ -43,24 +72,29 @@ class OnboardingSequenceService
     {
         $stats = ['processed' => 0, 'skipped' => 0];
 
-        // v1.1: Day 0 — Members der letzten 2 Stunden sofort begrüssen
+        // v1.2: Day 0 — alle noch unbegruessten Member der letzten 7 Tage,
+        // neueste zuerst, gedeckelt pro Lauf.
         $newMembers = $this->db->query(
             "SELECT u.id, u.first_name, u.name FROM users u
              WHERE u.tenant_id = (SELECT tenant_id FROM webapps WHERE id = ?)
              AND u.role IN ('member','free')
-             AND u.created_at >= DATE_SUB(NOW(), INTERVAL 2 HOUR)
+             AND u.created_at >= DATE_SUB(NOW(), INTERVAL " . self::DAY0_LOOKBACK_DAYS . " DAY)
              AND NOT EXISTS (
                SELECT 1 FROM agent_onboarding ao
                WHERE ao.webapp_id = ? AND ao.user_id = u.id AND ao.day_number = 0
-             ) LIMIT 10",
+             )
+             ORDER BY u.created_at DESC
+             LIMIT " . self::DAY0_LIMIT_PER_RUN,
             [$wid, $wid]
         );
         foreach ($newMembers as $m) {
             $name = $m->first_name ?: $m->name ?: 'Neues Mitglied';
-            $ok = $this->day0CommunityWelcome($wid, $m->id, $name);
+            $ok = $this->day0CommunityWelcome($wid, (int)$m->id, $name);
             if ($ok) {
-                $this->markCompleted($wid, $m->id, 0, $ok['step_type'], $ok['content']);
+                $this->markCompleted($wid, (int)$m->id, 0, $ok['step_type'], $ok['content']);
                 $stats['processed']++;
+            } else {
+                $stats['skipped']++;
             }
             usleep(200000);
         }
@@ -86,8 +120,10 @@ class OnboardingSequenceService
             if ($done) { $stats['skipped']++; continue; }
             $creditCost = in_array($dayNum, [5, 6]) ? 0 : 1;
             if ($creditCost > 0 && !$this->webappHasCredits($wid, $creditCost)) { $stats['skipped']++; continue; }
-            $result = $this->executeDay($wid, $m->id, $dayNum, $memberName, $coachName);
+            $result = $this->executeDay($wid, (int)$m->id, $dayNum, $memberName, $coachName);
             if ($result) {
+                // v1.2 BUGFIX: ohne markCompleted() wiederholte sich jeder Tag bei jedem Lauf.
+                $this->markCompleted($wid, (int)$m->id, $dayNum, $result['step_type'], $result['content']);
                 if ($creditCost > 0) $this->deductCredits($wid, $creditCost, "Onboarding Tag {$dayNum}: {$memberName}");
                 $stats['processed']++;
             } else {
@@ -99,21 +135,23 @@ class OnboardingSequenceService
     }
 
     /**
-     * v1.1 — Day 0: Sofortige Community-Begrüssung durch Fake Expert
-     * Post im Feed + Push an Member mit Capabilities-Übersicht
+     * Day 0: Sofortige Community-Begruessung durch Fake Expert.
+     * Post im Vorstellungs-Space + echte Benachrichtigung + Push mit Deep-Link.
      */
     private function day0CommunityWelcome(int $wid, int $userId, string $memberName): ?array
     {
         $adminId = $this->getAdminId($wid);
         if (!$adminId) return null;
 
-        // Passenden Expert-Agent wählen
+        // Passenden Expert-Agent waehlen
         $agent = $this->db->queryOne(
             "SELECT id, display_name, avatar_url, specialty FROM fake_community_members
              WHERE webapp_id = ? AND is_active = 1 AND specialty IS NOT NULL
              ORDER BY RAND() LIMIT 1",
             [$wid]
         );
+        // v1.2: Ohne Agent kein Post -> Member NICHT als begruesst markieren.
+        if (!$agent) return null;
 
         // Welche Specialties gibt es in dieser Community?
         $specs = $this->db->query(
@@ -132,8 +170,7 @@ class OnboardingSequenceService
         );
         $spaceId = $space ? (int)$space->id : null;
 
-        // Welcome-Post aufbauen
-        $agentName = $agent ? $agent->display_name : 'Das Community-Team';
+        $agentName = $agent->display_name;
         $specList  = !empty($specLabels)
             ? implode(', ', array_slice($specLabels, 0, 6))
             : 'Mindset, Strategie, Gewohnheiten';
@@ -149,36 +186,59 @@ class OnboardingSequenceService
             . "**Unsere Experten in dieser Community:** {$specList}\n\n"
             . "Worüber möchtest du als Erstes sprechen? 👇";
 
-        // Post von Fake Expert in den Feed schreiben
-        $postId = null;
-        if ($agent) {
-            $postId = $this->db->insert(
-                "INSERT INTO posts (webapp_id, user_id, content, space_id, fake_member_id,
-                  display_name_override, avatar_url_override, likes_count, comments_count,
-                  is_pinned, created_at, last_activity_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 0, NOW(), NOW())",
-                [$wid, $adminId, $postContent, $spaceId, $agent->id,
-                 $agent->display_name, $agent->avatar_url]
-            );
-            if ($postId) {
-                $this->db->insert(
-                    "INSERT INTO fake_member_activities (webapp_id, fake_member_id, activity_type, target_post_id, content, created_at)
-                     VALUES (?, ?, 'post', ?, ?, NOW())",
-                    [$wid, $agent->id, $postId, mb_substr($postContent, 0, 200)]
-                );
-                $this->db->execute(
-                    "UPDATE fake_community_members SET last_activity_at = NOW() WHERE id = ?",
-                    [$agent->id]
-                );
-            }
-        }
+        $postId = $this->db->insert(
+            "INSERT INTO posts (webapp_id, user_id, content, space_id, fake_member_id,
+              display_name_override, avatar_url_override, likes_count, comments_count,
+              is_pinned, is_ai_generated, created_at, last_activity_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 1, NOW(), NOW())",
+            [$wid, $adminId, $postContent, $spaceId, $agent->id,
+             $agent->display_name, $agent->avatar_url]
+        );
+        if (!$postId) return null;
 
-        // Push an neues Member
-        $pushBody = "Du wurdest von {$agentName} begrüßt! Schau in den Feed — "
-            . "und schreib was dich beschäftigt. Unsere Experten sind da.";
-        $this->push->schedule($wid, $userId, 'onboarding_day0', '👋 Willkommen!', $pushBody, '/feed');
+        try {
+            $this->db->insert(
+                "INSERT INTO fake_member_activities (webapp_id, fake_member_id, activity_type, target_post_id, content, created_at)
+                 VALUES (?, ?, 'post', ?, ?, NOW())",
+                [$wid, $agent->id, $postId, mb_substr($postContent, 0, 200)]
+            );
+            $this->db->execute(
+                "UPDATE fake_community_members SET last_activity_at = NOW() WHERE id = ?",
+                [$agent->id]
+            );
+        } catch (\Throwable $e) { error_log('[Onboarding day0] activity: ' . $e->getMessage()); }
+
+        $this->notifyWelcome($wid, $userId, $agentName, (int)$postId);
 
         return ['step_type' => 'community_welcome', 'content' => $postContent];
+    }
+
+    /**
+     * v1.2: Echte Benachrichtigung statt reinem Text-"@Name".
+     * In-App-Notification + Push, beide mit /dashboard?openPost={id}.
+     */
+    private function notifyWelcome(int $wid, int $userId, string $agentName, int $postId): void
+    {
+        $link  = "/dashboard?openPost={$postId}";
+        $msg   = "{$agentName} hat dich in der Vorstellungsrunde begrüßt. Sag kurz Hallo!";
+
+        try {
+            $this->db->insert(
+                "INSERT INTO notifications (user_id, webapp_id, type, title, message, link, is_read, created_at)
+                 VALUES (?, ?, 'mention', ?, ?, ?, 0, NOW())",
+                [$userId, $wid, '👋 Willkommen!', $msg, $link]
+            );
+        } catch (\Throwable $e) { error_log('[Onboarding day0] notify: ' . $e->getMessage()); }
+
+        try {
+            (new PushService())->sendToUser($userId, $wid, [
+                'title' => '👋 Willkommen in der Community!',
+                'body'  => $msg,
+                'url'   => $link,
+                'data'  => ['url' => $link, 'type' => 'welcome'],
+                'tag'   => "welcome-{$postId}",
+            ]);
+        } catch (\Throwable $e) { error_log('[Onboarding day0] push: ' . $e->getMessage()); }
     }
 
     private function specialtyLabel(string $spec): string
@@ -252,7 +312,7 @@ class OnboardingSequenceService
             $url  = '/courses/' . $course->id;
         } else {
             $body = "Hey {$name}! Tag 2 — schau dich in der Community um. Im Feed findest du Tipps und kannst Fragen stellen.";
-            $url  = '/feed';
+            $url  = '/dashboard';
         }
         $this->push->schedule($wid, $userId, 'onboarding_day2', $coach, $body, $url);
         return ['step_type' => 'first_lesson', 'content' => $body];
@@ -273,7 +333,7 @@ class OnboardingSequenceService
         }
         $body = "Du bist jetzt 2 Tage dabei! Ich habe dir einen Vorstellungstext vorbereitet — du kannst ihn anpassen.";
         try { (new SessionContextService())->set($userId, $wid, 'onboarding_intro_text', ['text' => $introText], 86400 * 3); } catch (\Exception $e) {}
-        $this->push->schedule($wid, $userId, 'onboarding_day3', $coach, $body, '/feed');
+        $this->push->schedule($wid, $userId, 'onboarding_day3', $coach, $body, '/dashboard');
         return ['step_type' => 'community_intro', 'content' => $introText];
     }
 
@@ -321,7 +381,7 @@ class OnboardingSequenceService
             $url  = '/chat-rooms';
         } else {
             $body = "{$name}, schau in der Community vorbei — dort findest du Gleichgesinnte.";
-            $url  = '/feed';
+            $url  = '/dashboard';
         }
         $this->push->schedule($wid, $userId, 'onboarding_day6', $coach, $body, $url);
         return ['step_type' => 'buddy_match', 'content' => $body];
@@ -362,7 +422,7 @@ class OnboardingSequenceService
             $days[$s->day_number] = ['type' => $s->step_type, 'completed' => (bool)$s->completed_at, 'skipped' => (bool)$s->skipped];
             if ($s->completed_at) $completed++;
         }
-        return ['total_days' => 7, 'completed_days' => $completed, 'progress_pct' => round(($completed / max(1,count($days))) * 100), 'days' => $days];
+        return ['total_days' => 7, 'completed_days' => $completed, 'progress_pct' => round(($completed / max(1, count($days))) * 100), 'days' => $days];
     }
 
     private function getAdminId(int $wid): ?int
