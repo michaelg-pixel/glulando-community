@@ -1,5 +1,5 @@
 /**
- * member-push-resubscribe-patch.js v1.0 (20.08.2026)
+ * member-push-resubscribe-patch.js v1.1 (20.08.2026)
  *
  * PROBLEM: Meldet FCM/APNs eine Subscription als abgelaufen (410), loescht der
  * Server die Zeile. Der Browser behaelt sein lokales Abo und push-notifications.js
@@ -20,6 +20,10 @@
  *   3) Zusaetzlich: VAPID-Key-Abgleich. Wurde der Server-Key rotiert, ist jedes
  *      alte Abo unbrauchbar -> ebenfalls neu anlegen.
  *   4) Kennt der Server das Abo gar nicht (known=false), einmal nachreichen.
+ *
+ * v1.1: KEIN Auto-Subscribe mehr, wenn gar kein lokales Abo existiert. Das ist
+ *       der Zustand nach einem bewussten "Alle aus" im Profil und darf nicht
+ *       ueberschrieben werden. Der Patch repariert nur, er wirbt nicht.
  *
  * Laeuft einmal pro Tab-Session, nur bei erteilter Permission, nur eingeloggt.
  * Kein UI, keine Nachfrage — der Member merkt nichts ausser dass Push wieder geht.
@@ -121,15 +125,10 @@ async function run() {
 
     var sub = await reg.pushManager.getSubscription();
 
-    // Kein lokales Abo -> frisch anlegen (Basisdatei tut das auch, doppelt schadet nicht)
+    // v1.1: Kein lokales Abo -> NICHT anlegen. Das waere der Zustand nach einem
+    // bewussten "Alle aus" in den Profil-Einstellungen (member-push-settings.js
+    // ruft dort sub.unsubscribe()). Dieser Patch repariert nur kaputte Abos.
     if (!sub) {
-        try {
-            sub = await reg.pushManager.subscribe({
-                userVisibleOnly: true,
-                applicationServerKey: urlB64ToUint8(vd.publicKey)
-            });
-            await pushSubscriptionToServer(sub);
-        } catch (e) {}
         try { sessionStorage.setItem(SESSION_FLAG, '1'); } catch (e) {}
         return;
     }
@@ -176,5 +175,5 @@ if (document.readyState === 'loading') {
     waitForAuth();
 }
 
-window.__glPushResubscribe = '1.0';
+window.__glPushResubscribe = '1.1';
 })();
