@@ -1,12 +1,19 @@
 /**
- * glulando — Member Push Settings v2.1 (Lite)
+ * glulando — Member Push Settings v2.2 (Lite)
+ * v2.2: MutationObserver auf document.body mit subtree:true entfernt.
+ *  Der Observer feuerte bei JEDER DOM-Aenderung der gesamten SPA — Feed-Render,
+ *  Chat-Nachrichten, Toasts — und lief dabei jedes Mal durch location + einen
+ *  getElementById. Auf schwaecheren Mobilgeraeten summiert sich das zu
+ *  spuerbaren Rucklern; im Projekt ist dieses Muster deshalb verboten.
+ *  Ersetzt durch setInterval (1s) mit Idempotenz-Guard: gleiche Wirkung,
+ *  konstante und vorhersagbare Last, unabhaengig davon wie aktiv das UI ist.
  * v2.1: BUGFIXES
  *  - Lokaler Prefs-State + Save-Queue verhindern Race Condition bei Multi-Toggle
  *  - Toast nur einmal alle 1.5s (kein Spam bei mehreren Toggles)
  * v2.0: Per-Trigger-Toggles (replies / auto_posts / admin_pushes / affiliate)
  * v1.0: Globaler An/Aus-Toggle
  *
- * Cache-bust: 20260501-v210
+ * Cache-bust: 20260820-v220
  */
 (function() {
 'use strict';
@@ -298,14 +305,24 @@ async function renderPushStatus() {
     });
 }
 
-// Watch for profile page navigation
-var obs = new MutationObserver(function() {
+/**
+ * v2.2: Route-Watcher ohne MutationObserver.
+ * Vorher lief ein Observer auf document.body mit subtree:true — er feuerte bei
+ * jeder DOM-Aenderung irgendwo in der App. Jetzt ein fester 1s-Takt mit
+ * Idempotenz-Guard; die Card-ID verhindert doppeltes Einfuegen.
+ */
+var _injecting = false;
+setInterval(function() {
+    if (_injecting) return;
     var path = location.hash ? location.hash.replace('#', '') : location.pathname;
-    if (path === '/profile' && !document.getElementById('push-settings-card')) {
-        setTimeout(injectPushCard, 300);
-    }
-});
-obs.observe(document.body, { childList: true, subtree: true });
+    if (path !== '/profile') return;
+    if (document.getElementById('push-settings-card')) return;
+    _injecting = true;
+    setTimeout(function() {
+        try { injectPushCard(); } catch (e) {}
+        _injecting = false;
+    }, 300);
+}, 1000);
 
 if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', function() { setTimeout(injectPushCard, 800); });
