@@ -1,6 +1,14 @@
 <?php
 /**
- * glulando.de — PushService v2.9
+ * glulando.de — PushService v3.0
+ * v3.0: + markDeadEndpoint() — meldet ein Push-Dienst eine Subscription als
+ *        abgelaufen (410), wurde die Zeile bisher nur geloescht. Der Browser
+ *        erfuhr davon nie und schickte sein totes Abo beim naechsten Login
+ *        wieder hoch: Zeile wieder da, Versand meldet "sent", angezeigt wird
+ *        nichts. Jetzt wird das Endpoint zusaetzlich (SHA-256) in
+ *        push_dead_endpoints vermerkt; der Client fragt via
+ *        /api/v1/push/endpoint-status nach und legt ein frisches Abo an.
+ *        Rein additiv — der bisherige DELETE bleibt unveraendert.
  * v2.9: fixUrl() erweitert (zentraler Link-Wächter, siehe v2.7):
  *        - DEAD_ROUTES + '/feed' und '/community' -> '/dashboard'
  *        - Legacy-Rewrites: '/posts/{id}' + '/community/post/{id}' ->
@@ -226,6 +234,34 @@ class PushService
     }
 
     /**
+     * v3.0: Vermerkt ein vom Push-Dienst als abgelaufen gemeldetes Endpoint.
+     * Der Client fragt es via /api/v1/push/endpoint-status ab und legt dann ein
+     * frisches Abo an. Wird VOR dem DELETE gerufen, damit die user_id noch
+     * ermittelbar ist. Best-effort — wirft nie, blockiert nie den Versand.
+     */
+    private function markDeadEndpoint(string $endpoint): void
+    {
+        if ($endpoint === '') return;
+        try {
+            $userId = null;
+            $row = $this->db->queryOne(
+                "SELECT user_id FROM push_subscriptions WHERE endpoint = ? LIMIT 1",
+                [$endpoint]
+            );
+            if ($row) $userId = (int)($row->user_id ?? 0) ?: null;
+
+            $this->db->execute(
+                "INSERT INTO push_dead_endpoints (endpoint_hash, endpoint, user_id)
+                 VALUES (?, ?, ?)
+                 ON DUPLICATE KEY UPDATE created_at = CURRENT_TIMESTAMP",
+                [hash('sha256', $endpoint), mb_substr($endpoint, 0, 500), $userId]
+            );
+        } catch (\Throwable $e) {
+            error_log('[PushService] markDeadEndpoint: ' . $e->getMessage());
+        }
+    }
+
+    /**
      * v2.4: Filtert Subscriptions basierend auf User-Push-Preferences.
      * Bei $trigger=null kein Filter (Backwards Compatible).
      * Cache pro Request, damit Bulk-Sends keine N+1 Query erzeugen.
@@ -273,6 +309,15 @@ class PushService
                  p256dh = VALUES(p256dh), auth = VALUES(auth), user_agent = VALUES(user_agent)",
             [$userId, $webappId, $endpoint, $p256dh, $auth, $ua]
         );
+
+        // v3.0: Frisches Abo -> eventuelle Dead-Markierung dieses Endpoints faellt weg.
+        try {
+            $this->db->execute(
+                "DELETE FROM push_dead_endpoints WHERE endpoint_hash = ?",
+                [hash('sha256', $endpoint)]
+            );
+        } catch (\Throwable $e) { /* best-effort */ }
+
         return true;
     }
 
@@ -435,6 +480,8 @@ class PushService
             } else {
                 $failed++;
                 if ($report->isSubscriptionExpired()) {
+                    // v3.0: erst vermerken (user_id noch auflösbar), dann loeschen
+                    $this->markDeadEndpoint((string)$report->getEndpoint());
                     $this->db->execute(
                         "DELETE FROM push_subscriptions WHERE endpoint = ?",
                         [$report->getEndpoint()]
