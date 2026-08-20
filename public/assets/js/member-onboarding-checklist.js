@@ -1,6 +1,14 @@
 /**
- * member-onboarding-checklist.js v1.5 (13.08.2026)
+ * member-onboarding-checklist.js v1.6 (20.08.2026)
  *
+ * v1.6: + Task-Zweig fuer link==='push' (Benachrichtigungen aktivieren,
+ *       Backend v1.4). 'push' ist bewusst KEIN Router-Ziel: der Opt-in muss
+ *       synchron aus diesem Klick heraus laufen, weil
+ *       Notification.requestPermission() eine echte User-Geste verlangt.
+ *       Ohne diesen Zweig wuerde Router.navigate('push') ins Leere laufen.
+ *       Umgesetzt wird der Opt-in von window.GlPushOptin()
+ *       (member-push-reask-patch.js v1.1); fehlt die Funktion, passiert
+ *       nichts statt einer kaputten Navigation.
  * v1.5: FIX — der Tagebuch-Task (link='/diary') navigierte per Router auf die
  *       alte Standalone-Route. Die rendert im ALTEN Shell (kaputte Sidebar,
  *       kein Community-Kontext). Jetzt: wenn die WA-Shell offen ist, oeffnet
@@ -25,7 +33,7 @@
  *
  * "Erste Schritte"-Card fuer neue Member auf /dashboard (WA-Layout).
  * Wird in .wa-list zwischen Spaces-Strip (#wa-spaces-strip) und #wa-items
- * eingehaengt — also links ueber der Community-Auswahl. Zeigt 5 Tasks mit
+ * eingehaengt — also links ueber der Community-Auswahl. Zeigt die Tasks mit
  * Punkten (Backend leitet Status aus Aktivitaeten ab). Verschwindet nur wenn
  * alle Tasks done sind oder per X dismissed (localStorage gl_obcl_dismissed).
  *
@@ -113,9 +121,22 @@ function handleTask(t){
         try{ window.dispatchEvent(new CustomEvent('gl:start-onbtour')); }catch(e){}
         return;
     }
+    var link=String(t.link||'');
+
+    // v1.6: Push-Opt-in laeuft direkt hier — Notification.requestPermission()
+    // verlangt eine User-Geste, ein Umweg ueber den Router wuerde sie
+    // verlieren (und '/push' existiert als Route ohnehin nicht).
+    if(link==='push'){
+        if(typeof window.GlPushOptin==='function'){
+            try{
+                window.GlPushOptin().then(function(ok){ if(ok) tick(true); });
+            }catch(e){}
+        }
+        return;
+    }
+
     // v1.5: Tagebuch NIE ueber die alte /diary-Route oeffnen (alter Shell,
     // kaputte Sidebar). In der WA-Shell direkt im Feed rendern.
-    var link=String(t.link||'');
     if(link.indexOf('/diary')===0
        && typeof window.GlDiaryWaOpen==='function'
        && document.getElementById('wa-ct')){
@@ -206,5 +227,5 @@ window.addEventListener('gulu:points-changed',function(){
     setTimeout(function(){ tick(true); },500);
 });
 
-window.__glObclLoaded='1.5';
+window.__glObclLoaded='1.6';
 })();
