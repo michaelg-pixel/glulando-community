@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando — Push Notification Routes v3.0
+ * glulando — Push Notification Routes v3.1
+ * v3.1: + /endpoint-status (PushHealthController::endpointStatus) — der Client
+ *        fragt, ob sein eigenes Abo vom Push-Dienst als abgelaufen gemeldet
+ *        wurde. Ohne das schickt der Browser sein totes Abo endlos wieder hoch
+ *        und Pushes gehen still verloren (Versand meldet "sent", nichts kommt an).
  * v3.0: + /optin-status (PushOptinStatusController::status) — liefert das
  *        serverseitige push_optin des Members. Notwendig, weil
  *        Notification.permission an der Origin haengt und nicht am User:
@@ -28,6 +32,7 @@ use Glulando\Controllers\PushFunnelController;
 use Glulando\Controllers\PushRegisterController;
 use Glulando\Controllers\PushPreferencesController;
 use Glulando\Controllers\PushOptinStatusController;
+use Glulando\Controllers\PushHealthController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -46,6 +51,9 @@ return function ($router) {
         $r->post('/reward-optin', [PushController::class, 'rewardOptin']);
         $r->post('/invite-notify', [PushController::class, 'inviteNotify']);
         $r->get('/subscriber-count', [PushController::class, 'subscriberCount']);
+
+        // v3.1: Health-Check des eigenen Abos (Re-Subscribe-Mechanik)
+        $r->post('/endpoint-status', [PushHealthController::class, 'endpointStatus']);
 
         // v3.0: echtes Opt-in des Members (Quelle der Wahrheit fuer den Client)
         $r->get('/optin-status', [PushOptinStatusController::class, 'status']);
