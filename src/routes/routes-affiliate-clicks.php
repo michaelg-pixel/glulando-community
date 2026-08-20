@@ -1,6 +1,15 @@
 <?php
 /**
- * routes-affiliate-clicks.php v1.5
+ * routes-affiliate-clicks.php v1.6
+ * v1.6 20.08.2026: + Kampagnen-Generator fuer AFFILIATE-PRODUKTE
+ *        GET  /api/v1/admin/community-autopost/campaign/products
+ *        POST /api/v1/admin/community-autopost/campaign-product
+ *        (CommunityCampaignProductController). Bewusst hier statt in
+ *        routes-admin-engagement.php: dieser Loader ist klein, bereits
+ *        eingebunden und thematisch (Affiliate) passend — die grosse
+ *        Engagement-Routendatei wird dafuer nicht angefasst. Keine Kollision
+ *        mit den Kurs-Kampagnen-Routen (/campaign/courses, /campaign), da
+ *        beide Pfade statisch und eindeutig sind.
  * v1.5 15.08.2026: + GET /api/v1/referral/invite/{code} (PUBLIC, kein Auth,
  *        ReferralInviteController). Liefert Vorname des Werbers, Community-
  *        Name und das Willkommensgeschenk fuer den Einladungs-Hero auf
@@ -23,6 +32,7 @@
 use Glulando\Controllers\AffiliateClickController;
 use Glulando\Controllers\CommunityWidgetController;
 use Glulando\Controllers\ReferralInviteController;
+use Glulando\Controllers\CommunityCampaignProductController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -46,5 +56,11 @@ return function ($router) {
     $router->group('/api/v1/admin/affiliate-products', function ($r) {
         $r->get('/stats-overview', [AffiliateClickController::class, 'statsOverview']);
         $r->get('/{id}/stats',     [AffiliateClickController::class, 'stats']);
+    }, [new AuthMiddleware(), RoleMiddleware::admin()]);
+
+    // ADMIN v1.6: Kampagnen-Generator fuer Affiliate-Produkte
+    $router->group('/api/v1/admin/community-autopost', function ($r) {
+        $r->get('/campaign/products',  [CommunityCampaignProductController::class, 'products']);
+        $r->post('/campaign-product',  [CommunityCampaignProductController::class, 'generate']);
     }, [new AuthMiddleware(), RoleMiddleware::admin()]);
 };
