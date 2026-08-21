@@ -1,17 +1,29 @@
 /**
- * glulando — Benachrichtigungen: Push + Newsletter v2.3
+ * glulando — Benachrichtigungen: Push + Newsletter v2.4
  * 21.08.2026
  *
- * v2.3 21.08.2026: PUNKTE SICHTBAR MACHEN. Das Sheet fragt beide Kanaele ab,
- *   belohnt wurde aber nur Push (Earn-Rule 'push_enabled', vergeben von
- *   member-push-reward-patch.js) — und selbst das stand nirgends dran. Die
- *   E-Mail-Zeile hatte gar keinen Anreiz.
- *   Neu: der Status-Endpoint liefert points_mail + points_push (Earn-Rules,
- *   keine Zahlen im Frontend dupliziert). Beide Zeilen bekommen einen
- *   "+X Punkte"-Chip, nach dem Zusagen kommt ein Toast mit der Summe und
- *   'gulu:points-changed' feuert, damit Widgets/Chips sofort nachziehen.
- *   Punkte fuer E-Mail vergibt der Server (MarketingConsentController v1.2),
- *   Punkte fuer Push wie bisher der Push-Reward-Patch.
+ * v2.4 21.08.2026: FIX — Push-Punkte kamen nicht an. Vergeben hat sie bisher
+ *   allein member-push-reward-patch.js: der pollt Notification.permission und
+ *   ruft ~2,5 s nach 'granted' /push/reward-optin. Der Server prueft dort aber
+ *   auf eine EXISTIERENDE Zeile in push_subscriptions — und die entsteht erst,
+ *   wenn pushManager.subscribe() durch ist und /push/subscribe geantwortet hat.
+ *   Real gemessen lagen dazwischen 31 Sekunden (Consent 06:59:55, Subscription
+ *   07:00:26). Der Call kam also zu frueh -> 'no_subscription' -> keine Punkte.
+ *   Der Patch setzt danach sein _autoChecked-Flag und versucht es in derselben
+ *   Session nicht erneut.
+ *   Loesung hier, ohne fremde Datei anzufassen: das Sheet ruft reward-optin
+ *   SELBST, direkt nachdem /push/subscribe mit ok geantwortet hat — zu diesem
+ *   Zeitpunkt steht die Subscription garantiert. Anschliessend wird der
+ *   localStorage-Guard des anderen Patches gesetzt, damit dort kein zweiter
+ *   Toast fuer dieselbe Sache aufpoppt.
+ *   Der Toast meldet jetzt die Gesamtsumme beider Kanaele.
+ *
+ * v2.3 21.08.2026: PUNKTE SICHTBAR MACHEN. Der Status-Endpoint liefert
+ *   points_mail + points_push (Earn-Rules, keine Zahlen im Frontend
+ *   dupliziert). Beide Zeilen bekommen einen "+X"-Chip, nach dem Zusagen
+ *   kommt ein Toast und 'gulu:points-changed' feuert, damit Widgets/Chips
+ *   sofort nachziehen. Punkte fuer E-Mail vergibt der Server
+ *   (MarketingConsentController v1.2).
  *
  * v2.2 07.08.2026: Doppelte Push-Abfrage beseitigt. member-push-optin-guard-
  *   patch.js fragt /push/optin-status rund eine Sekunde nach dem Login ab —
@@ -68,6 +80,12 @@
       if (typeof State !== 'undefined' && State.token) return State.token;
       return localStorage.getItem('gl_token') || '';
     } catch (e) { return ''; }
+  }
+
+  function userId() {
+    try {
+      return (typeof State !== 'undefined' && State.user && State.user.id) ? State.user.id : 0;
+    } catch (e) { return 0; }
   }
 
   function headers() {
@@ -138,6 +156,38 @@
           });
       })
       .catch(function () { return false; });
+  }
+
+  /**
+   * v2.4: Push-Punkte anfordern. Wird NUR aufgerufen, wenn /push/subscribe
+   * bereits mit ok geantwortet hat — der serverseitige Subscription-Check
+   * in rewardOptin() kann dann nicht mehr ins Leere laufen.
+   * Der Endpoint antwortet mit rohem JSON (kein data-Wrapper), deshalb beide
+   * Formen abfangen. Doppelvergabe verhindert die Earn-Rule (is_once).
+   */
+  function awardPush() {
+    return fetch(PUSH_API + '/reward-optin', {
+      method: 'POST', headers: headers(), credentials: 'include', body: '{}'
+    })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        var d = (j && j.data) || j || {};
+        // awarded ODER already -> der Reward-Patch muss nicht mehr nachlegen
+        if (d.awarded || d.already) markPushRewardDone();
+        return (d.awarded && d.points > 0) ? parseInt(d.points, 10) : 0;
+      })
+      .catch(function () { return 0; });
+  }
+
+  /**
+   * Guard von member-push-reward-patch.js setzen. Der Patch prueft diesen
+   * Key vor seinem eigenen Auto-Award — so bleibt es bei EINER Meldung.
+   */
+  function markPushRewardDone() {
+    try {
+      var uid = userId();
+      if (uid) localStorage.setItem('gl_push_reward_done_' + uid, '1');
+    } catch (e) {}
   }
 
   /**
@@ -297,15 +347,17 @@
         if (pushOk) releaseLegacy(); else snoozeLegacyDays(7);
         removeLegacyBanner();
 
-        // v2.3: Punkte-Feedback. Die Push-Punkte vergibt member-push-reward-
-        // patch.js mit eigenem Toast — hier nur die E-Mail-Punkte melden,
-        // sonst stehen zwei Meldungen fuer dieselbe Sache uebereinander.
         var mailPts = parseInt(res && res[0], 10) || 0;
-        if (mailPts > 0) {
-          toast('\uD83D\uDCE7 E-Mail-Tipps aktiv \u2014 +' + mailPts + ' Punkte!');
-          pointsChanged();
-        }
-        close(el);
+
+        // v2.4: Push-Punkte erst JETZT anfordern — die Subscription steht.
+        return (pushOk ? awardPush() : Promise.resolve(0)).then(function (pushPts) {
+          var sum = mailPts + (parseInt(pushPts, 10) || 0);
+          if (sum > 0) {
+            toast('\uD83C\uDF89 Aktiviert \u2014 +' + sum + ' Punkte gutgeschrieben!');
+            pointsChanged();
+          }
+          close(el);
+        });
       }).catch(function () {
         snoozeLegacyDays(7);
         close(el);
