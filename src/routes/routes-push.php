@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando — Push Notification Routes v3.1
+ * glulando — Push Notification Routes v3.2
+ * v3.2: + /optin-confirm (PushOptinConfirmController::confirm) — schreibt
+ *        users.push_optin nach einem BEWUSSTEN Opt-in. Ohne das lieferte
+ *        /optin-status dauerhaft opted_in=false, der Guard-Patch loeschte
+ *        die frische Subscription wieder und der Banner kam endlos zurueck.
  * v3.1: + /endpoint-status (PushHealthController::endpointStatus) — der Client
  *        fragt, ob sein eigenes Abo vom Push-Dienst als abgelaufen gemeldet
  *        wurde. Ohne das schickt der Browser sein totes Abo endlos wieder hoch
@@ -32,6 +36,7 @@ use Glulando\Controllers\PushFunnelController;
 use Glulando\Controllers\PushRegisterController;
 use Glulando\Controllers\PushPreferencesController;
 use Glulando\Controllers\PushOptinStatusController;
+use Glulando\Controllers\PushOptinConfirmController;
 use Glulando\Controllers\PushHealthController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
@@ -57,6 +62,9 @@ return function ($router) {
 
         // v3.0: echtes Opt-in des Members (Quelle der Wahrheit fuer den Client)
         $r->get('/optin-status', [PushOptinStatusController::class, 'status']);
+
+        // v3.2: Opt-in nach bewusster Nutzeraktion persistieren
+        $r->post('/optin-confirm', [PushOptinConfirmController::class, 'confirm']);
 
         // Lite: per-trigger preferences (member-side)
         $r->get('/preferences', [PushPreferencesController::class, 'get']);
