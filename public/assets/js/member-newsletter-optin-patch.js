@@ -1,64 +1,44 @@
 /**
- * glulando — Benachrichtigungen: Push + Newsletter v2.4
+ * glulando — Benachrichtigungen: Push + Newsletter v2.5
  * 21.08.2026
  *
- * v2.4 21.08.2026: FIX — Push-Punkte kamen nicht an. Vergeben hat sie bisher
- *   allein member-push-reward-patch.js: der pollt Notification.permission und
- *   ruft ~2,5 s nach 'granted' /push/reward-optin. Der Server prueft dort aber
- *   auf eine EXISTIERENDE Zeile in push_subscriptions — und die entsteht erst,
- *   wenn pushManager.subscribe() durch ist und /push/subscribe geantwortet hat.
- *   Real gemessen lagen dazwischen 31 Sekunden (Consent 06:59:55, Subscription
- *   07:00:26). Der Call kam also zu frueh -> 'no_subscription' -> keine Punkte.
- *   Der Patch setzt danach sein _autoChecked-Flag und versucht es in derselben
- *   Session nicht erneut.
- *   Loesung hier, ohne fremde Datei anzufassen: das Sheet ruft reward-optin
- *   SELBST, direkt nachdem /push/subscribe mit ok geantwortet hat — zu diesem
- *   Zeitpunkt steht die Subscription garantiert. Anschliessend wird der
- *   localStorage-Guard des anderen Patches gesetzt, damit dort kein zweiter
- *   Toast fuer dieselbe Sache aufpoppt.
- *   Der Toast meldet jetzt die Gesamtsumme beider Kanaele.
+ * v2.5 21.08.2026: NUR NOCH ZEIGEN, WAS ES WIRKLICH GIBT.
+ *   Das Sheet warb mit "+50" fuer Push und "+50" fuer E-Mail — auch dann,
+ *   wenn die Push-Aktivierung im Browser scheiterte (Permission verweigert,
+ *   Prompt ignoriert, iOS ohne installierte PWA). Der Member sah also 100,
+ *   bekam 50, und die Frage kam nie wieder. Belegt: user 409/410 haben
+ *   newsletter_optin-Punkte, aber keine Zeile in push_subscriptions.
+ *   Neu:
+ *     - Der Status-Endpoint (MarketingConsentController v1.3) liefert
+ *       mail_active + push_active. Erledigte Zeilen werden ausgeblendet,
+ *       die Summe oben zaehlt nur noch offene Kanaele.
+ *     - Fehlt die Push-Subscription, zeigt der Server das Sheet nach ein
+ *       paar Tagen erneut — dann nur mit der Push-Zeile. Wegklicken heisst
+ *       damit wieder "spaeter" statt "nie".
+ *     - Scheitert die Aktivierung, sagt das Sheet das offen, statt still
+ *       zu schliessen und die Punkte schuldig zu bleiben.
  *
- * v2.3 21.08.2026: PUNKTE SICHTBAR MACHEN. Der Status-Endpoint liefert
- *   points_mail + points_push (Earn-Rules, keine Zahlen im Frontend
- *   dupliziert). Beide Zeilen bekommen einen "+X"-Chip, nach dem Zusagen
- *   kommt ein Toast und 'gulu:points-changed' feuert, damit Widgets/Chips
- *   sofort nachziehen. Punkte fuer E-Mail vergibt der Server
- *   (MarketingConsentController v1.2).
+ * v2.4 21.08.2026: Push-Punkte kamen nicht an. member-push-reward-patch.js
+ *   rief /push/reward-optin ~2,5 s nach 'granted' — die Subscription stand
+ *   real erst 31 s spaeter, der Server antwortete 'no_subscription'. Fix:
+ *   das Sheet ruft reward-optin SELBST, direkt nach ok von /push/subscribe,
+ *   und setzt danach den localStorage-Guard des anderen Patches.
  *
- * v2.2 07.08.2026: Doppelte Push-Abfrage beseitigt. member-push-optin-guard-
- *   patch.js fragt /push/optin-status rund eine Sekunde nach dem Login ab —
- *   dieses Sheet erscheint erst nach ~3 Sekunden. Der Guard sah also noch
- *   kein Opt-in und zeigte seinen eigenen Banner ("Verpasse nichts in der
- *   Community!"), direkt nachdem der Member hier bereits zugestimmt hatte.
- *   Loesung ohne Eingriff in die Guard-Datei: dessen eigener Snooze-Key
- *   (gl_optin_snooze) wird beim Start kurz gesetzt und je nach Ausgang
- *   wieder freigegeben oder auf 7 Tage verlaengert. Ein bereits sichtbarer
- *   Banner wird zusaetzlich entfernt, wenn dieses Sheet aufgeht.
+ * v2.3 21.08.2026: Punktwerte kommen aus den Earn-Rules (Server), nicht aus
+ *   dem Code. Chips + Toast + 'gulu:points-changed'.
  *
- * v2.1 07.08.2026: "Spaeter" bedeutet jetzt spaeter statt nie. Der Button
- *   schickte bisher ein "Nein" zum Newsletter und setzte das Sheet dauerhaft
- *   still — wer nur wegtippen wollte, wurde nie wieder gefragt. Jetzt geht
- *   ein { postpone: true } raus; nach 7 Tagen erscheint das Sheet erneut,
- *   bis der Member sich tatsaechlich entschieden hat.
+ * v2.2 07.08.2026: Doppelte Push-Abfrage beseitigt — der Snooze-Key des
+ *   Guards (gl_optin_snooze) wird beim Start kurz gesetzt und je nach
+ *   Ausgang freigegeben oder verlaengert.
  *
- * v2.0: Aus der reinen Newsletter-Karte wird ein Bottom-Sheet mit BEIDEN
- *   Opt-ins. Zwei Gruende:
- *   1. Push war fuer Member praktisch unerreichbar. member-push-settings.js
- *      haengt seine Karte an '#telephony-consent-panel' bzw. eine Datenschutz-
- *      Card auf /profile — Telephony ist im Lite-Cleanup entfernt worden, der
- *      Anker existiert also nicht mehr und die Karte rendert nie.
- *   2. Die Feed-Karte aus v1.0 hing an '#page-content'. Auf dem Mobile-Feed
- *      (WA-Layout) ist das nicht zuverlaessig der richtige Container.
+ * v2.1 07.08.2026: "Spaeter" bedeutet spaeter statt nie ({ postpone: true }).
  *
- *   Loesung: fixed positioniertes Sheet direkt an document.body — unabhaengig
- *   davon, wie der Feed gerade aufgebaut ist. Erscheint EINMALIG kurz nach dem
- *   Beitritt, fragt beides in einem Zug, laesst sich wegwischen.
+ * v2.0: Bottom-Sheet mit BEIDEN Opt-ins an document.body — unabhaengig vom
+ *   Feed-Layout. Die Push-Karte aus member-push-settings.js rendert im Lite-
+ *   Layout nicht mehr (Anker entfernt), die Feed-Karte aus v1.0 hing am
+ *   falschen Container. Zusaetzlich: dauerhafter Einstieg auf /profile.
  *
- *   Zusaetzlich: dauerhafter Einstieg auf /profile als Fallback, falls die
- *   Push-Karte dort fehlt — sonst kaeme man nach einem "Spaeter" nie wieder
- *   an die Einstellungen.
- *
- * v1.0: Newsletter-Karte im Feed (ersetzt die weggefallene Checkbox).
+ * v1.0: Newsletter-Karte im Feed.
  *
  * Additiv: keine bestehende Datei geaendert.
  */
@@ -72,6 +52,10 @@
   // v2.3: Punktwerte kommen aus den Earn-Rules (Server), nicht aus dem Code.
   var ptsMail = 0;
   var ptsPush = 0;
+
+  // v2.5: Ist-Zustand vom Server — was ist schon erledigt?
+  var mailActive = false;
+  var pushActive = false;
 
   // ─── Helfer ───
 
@@ -121,6 +105,14 @@
     } catch (e) {}
   }
 
+  function toastInfo(msg) {
+    try {
+      if (typeof Toast === 'undefined') return;
+      if (Toast.info) Toast.info(msg);
+      else if (Toast.error) Toast.error(msg);
+    } catch (e) {}
+  }
+
   function pointsChanged() {
     try { window.dispatchEvent(new Event('gulu:points-changed')); } catch (e) {}
   }
@@ -161,9 +153,7 @@
   /**
    * v2.4: Push-Punkte anfordern. Wird NUR aufgerufen, wenn /push/subscribe
    * bereits mit ok geantwortet hat — der serverseitige Subscription-Check
-   * in rewardOptin() kann dann nicht mehr ins Leere laufen.
-   * Der Endpoint antwortet mit rohem JSON (kein data-Wrapper), deshalb beide
-   * Formen abfangen. Doppelvergabe verhindert die Earn-Rule (is_once).
+   * kann dann nicht mehr ins Leere laufen.
    */
   function awardPush() {
     return fetch(PUSH_API + '/reward-optin', {
@@ -172,7 +162,6 @@
       .then(function (r) { return r.json(); })
       .then(function (j) {
         var d = (j && j.data) || j || {};
-        // awarded ODER already -> der Reward-Patch muss nicht mehr nachlegen
         if (d.awarded || d.already) markPushRewardDone();
         return (d.awarded && d.points > 0) ? parseInt(d.points, 10) : 0;
       })
@@ -180,8 +169,8 @@
   }
 
   /**
-   * Guard von member-push-reward-patch.js setzen. Der Patch prueft diesen
-   * Key vor seinem eigenen Auto-Award — so bleibt es bei EINER Meldung.
+   * Guard von member-push-reward-patch.js setzen — so bleibt es bei EINER
+   * Meldung fuer dieselbe Sache.
    */
   function markPushRewardDone() {
     try {
@@ -192,7 +181,6 @@
 
   /**
    * v2.3: liefert die tatsaechlich vergebenen Punkte zurueck (0 wenn keine).
-   * Die Earn-Rule ist is_once — der Server vergibt nie doppelt.
    */
   function setNewsletter(accepted) {
     return sendConsent({ accepted: accepted })
@@ -212,10 +200,6 @@
   }
 
   // ─── Koordination mit dem alten Push-Banner ───
-  // member-push-optin-guard-patch.js respektiert gl_optin_snooze. Wir setzen
-  // den Key beim Start kurz, damit sein Banner nicht vor diesem Sheet
-  // aufpoppt, und geben ihn wieder frei, sobald klar ist, dass hier nichts
-  // kommt. So bleibt der Guard fuer alle anderen Faelle voll funktionsfaehig.
   var LEGACY_KEY = 'gl_optin_snooze';
   var holdingLegacy = false;
 
@@ -300,25 +284,33 @@
 
   function openSheet() {
     if (shown || document.getElementById(SHEET_ID)) return;
+
+    // v2.5: Nur offene Kanaele anbieten. Punkte gibt es je Kanal genau
+    // einmal — was schon aktiv ist, darf weder Zeile noch Chip bekommen.
+    var showPush = pushSupported() && Notification.permission !== 'denied' && !pushActive;
+    var showMail = !mailActive;
+    if (!showPush && !showMail) { releaseLegacy(); return; }
+
     shown = true;
     styles();
-    // Falls der Guard schneller war: seinen Banner entfernen, sonst stehen
-    // zwei Push-Abfragen uebereinander.
     removeLegacyBanner();
 
-    var canPush = pushSupported() && Notification.permission !== 'denied';
-    var total = (canPush ? ptsPush : 0) + ptsMail;
+    var total = (showPush ? ptsPush : 0) + (showMail ? ptsMail : 0);
+    var pushOnly = showPush && !showMail;
 
     var el = document.createElement('div');
     el.id = SHEET_ID;
     el.innerHTML =
-      '<div class="gl-nt-t">&#128276; Nichts verpassen?</div>' +
-      '<div class="gl-nt-s">Du entscheidest, wie wir dich erreichen. Beides l&auml;sst sich jederzeit wieder abschalten.' +
+      '<div class="gl-nt-t">&#128276; ' + (pushOnly ? 'Push noch aktivieren?' : 'Nichts verpassen?') + '</div>' +
+      '<div class="gl-nt-s">' +
+        (pushOnly
+          ? 'Die Benachrichtigungen sind noch nicht aktiv. Jederzeit wieder abschaltbar.'
+          : 'Du entscheidest, wie wir dich erreichen. Alles l&auml;sst sich jederzeit wieder abschalten.') +
         (total > 0 ? ' Daf&uuml;r gibt es <b>+' + total + ' Punkte</b>.' : '') + '</div>' +
-      (canPush ? row('gl-nt-push', '&#128241;', 'Push aufs Handy',
+      (showPush ? row('gl-nt-push', '&#128241;', 'Push aufs Handy',
         'Wenn jemand auf deinen Beitrag antwortet oder es Neues gibt.', true, ptsPush) : '') +
-      row('gl-nt-mail', '&#128231;', 'Tipps per E-Mail',
-        'Gelegentlich Impulse und Neuigkeiten aus der Community.', true, ptsMail) +
+      (showMail ? row('gl-nt-mail', '&#128231;', 'Tipps per E-Mail',
+        'Gelegentlich Impulse und Neuigkeiten aus der Community.', true, ptsMail) : '') +
       '<button class="gl-nt-btn" id="gl-nt-ok">Passt so</button>' +
       '<button class="gl-nt-skip" id="gl-nt-no">Sp&auml;ter</button>';
 
@@ -335,42 +327,42 @@
       var wantPush = !!(pushEl && pushEl.checked);
       var wantMail = !!(mailEl && mailEl.checked);
 
-      var jobs = [setNewsletter(wantMail)];
+      // Ohne Mail-Zeile darf kein Consent gesendet werden — dann wird nur
+      // der Zeitpunkt vermerkt (Server zaehlt die Push-Nachfrage mit).
+      var jobs = [showMail ? setNewsletter(wantMail) : postpone().then(function () { return 0; })];
       if (wantPush) jobs.push(enablePush());
 
       Promise.all(jobs).then(function (res) {
-        // Push aktiviert -> der Guard sieht das Opt-in serverseitig und
-        // haelt von selbst still, Sperre also freigeben. Push abgelehnt
-        // oder fehlgeschlagen -> 7 Tage Ruhe, damit nicht direkt danach
-        // dieselbe Frage nochmal kommt.
         var pushOk = wantPush && res && res.length > 1 && res[1] === true;
-        if (pushOk) releaseLegacy(); else snoozeLegacyDays(7);
+        if (pushOk) releaseLegacy(); else snoozeLegacyDays(3);
         removeLegacyBanner();
 
         var mailPts = parseInt(res && res[0], 10) || 0;
 
-        // v2.4: Push-Punkte erst JETZT anfordern — die Subscription steht.
         return (pushOk ? awardPush() : Promise.resolve(0)).then(function (pushPts) {
           var sum = mailPts + (parseInt(pushPts, 10) || 0);
           if (sum > 0) {
             toast('\uD83C\uDF89 Aktiviert \u2014 +' + sum + ' Punkte gutgeschrieben!');
             pointsChanged();
           }
+          // v2.5: Ehrlich bleiben, wenn der Browser die Freigabe verweigert
+          // hat — sonst bleibt der beworbene Bonus unerklaert offen.
+          if (wantPush && !pushOk) {
+            toastInfo('Push wurde nicht aktiviert \u2014 die Punkte daf\u00fcr sind noch offen.');
+          }
           close(el);
         });
       }).catch(function () {
-        snoozeLegacyDays(7);
+        snoozeLegacyDays(3);
         close(el);
       });
     });
 
     document.getElementById('gl-nt-no').addEventListener('click', function () {
-      // v2.1: Kein "Nein" — nur vertagen. Nach 7 Tagen fragt das Sheet
-      // erneut, bis eine echte Entscheidung vorliegt. Ueber /profile ist
-      // es jederzeit auch vorher erreichbar.
+      // v2.1: Kein "Nein" — nur vertagen. Der Server fragt nach ein paar
+      // Tagen erneut, bis eine echte Entscheidung vorliegt.
       postpone();
-      // Gleiche Frist fuer den alten Banner — sonst uebernimmt der sofort.
-      snoozeLegacyDays(7);
+      snoozeLegacyDays(3);
       removeLegacyBanner();
       close(el);
     });
@@ -388,8 +380,10 @@
       .then(function (r) { return r.json(); })
       .then(function (res) {
         var d = (res && res.data) || {};
-        ptsMail = parseInt(d.points_mail, 10) || 0;
-        ptsPush = parseInt(d.points_push, 10) || 0;
+        ptsMail    = parseInt(d.points_mail, 10) || 0;
+        ptsPush    = parseInt(d.points_push, 10) || 0;
+        mailActive = !!d.mail_active;
+        pushActive = !!d.push_active;
         return d;
       });
   }
@@ -399,15 +393,12 @@
     fetchStatus()
       .then(function (d) {
         if (d.show) { setTimeout(openSheet, 1200); return; }
-        // Kein Sheet -> der Guard darf ungehindert arbeiten.
         releaseLegacy();
       })
       .catch(function () { releaseLegacy(); });
   }
 
   // ─── Dauerhafter Einstieg auf /profile ───
-  // Fallback: nur wenn member-push-settings.js seine Karte NICHT gerendert hat
-  // (deren Anker existiert im Lite-Layout nicht mehr).
   function profileEntry() {
     if ((location.pathname || '') !== '/profile') return;
     if (document.getElementById('push-settings-card')) return;
@@ -429,16 +420,11 @@
 
     document.getElementById('gl-nt-open').addEventListener('click', function () {
       shown = false;
-      // v2.3: Punktwerte nachladen, damit die Chips auch hier stimmen.
-      // Faellt der Call aus, oeffnet das Sheet trotzdem — nur ohne Chips.
       fetchStatus().then(openSheet).catch(openSheet);
     });
   }
 
   function boot() {
-    // Sofort und synchron: der Guard startet sein Polling bereits nach ~500ms.
-    // 90 Sekunden reichen, bis dieses Sheet beantwortet ist; danach wird die
-    // Sperre je nach Ausgang freigegeben oder verlaengert.
     if (inApp() && token()) holdLegacy(90);
     setTimeout(check, 1800);
     setTimeout(profileEntry, 1200);
