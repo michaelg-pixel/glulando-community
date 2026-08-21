@@ -1,9 +1,17 @@
 <?php
 /**
- * glulando.de — WebinarCommunityMailService v1.2 (10.08.2026)
+ * glulando.de — WebinarCommunityMailService v1.3 (21.08.2026)
  *
  * ZWEITE Mail nach der Webinar-Anmeldung: der Community-Zugang.
  *
+ * v1.3: + KI-Transparenzhinweis (Art. 50 EU AI Act) in der Zugangsmail und
+ *       Protokollierung als consent_log 'ai_disclosure'. Der Workshop-Optin
+ *       fragt den Hinweis bewusst NICHT ab — jeder zusaetzliche Haken im
+ *       Formular kostet Anmeldungen, und Art. 50 verlangt ohnehin nur
+ *       Information, keine Einwilligung. Die Zugangsmail ist der erste
+ *       Moment, in dem der Lead ueberhaupt Community-Funktionen sieht; dort
+ *       gehoert der Hinweis hin. Geloggt wird erst NACH erfolgreichem
+ *       Versand — kein Nachweis fuer eine Mail, die nie rausging.
  * v1.2: FIX Dedup. Die Sperre galt pro E-Mail + Webinar, also EINMALIG fuer
  *       immer. Wer sich zu einem spaeteren Termin desselben Evergreen-
  *       Workshops erneut anmeldet, bekam die Zugangsmail nie wieder — und
@@ -38,9 +46,9 @@
  * aktuellen Registrierung.
  *
  * Template-Weg: sendByType('webinar_community', …) mit den Variablen
- * community_url, community_name, webinar_title, login_url. Fehlt das Template,
- * greift der Fallback unten — es geht also von Anfang an eine vollstaendige
- * Mail raus.
+ * community_url, community_name, webinar_title, login_url, privacy_url.
+ * Fehlt das Template, greift der Fallback unten — es geht also von Anfang an
+ * eine vollstaendige Mail raus.
  */
 
 namespace Glulando\Services;
@@ -51,6 +59,9 @@ class WebinarCommunityMailService
 {
     /** Muss mit WsfJoinController::TOKEN_DAYS uebereinstimmen. */
     private const TOKEN_DAYS = 90;
+
+    /** Version des KI-Hinweistextes (consent_log.version). */
+    private const AI_NOTICE_VERSION = '1.0';
 
     private Database $db;
     private MailService $mail;
@@ -75,9 +86,10 @@ class WebinarCommunityMailService
 
         if ($this->alreadySent($webinarId, $email, $reg->created_at ?? null)) return false;
 
-        $host     = $this->host($webappId);
-        $url      = 'https://' . $host . '/zugang?t=' . urlencode((string)$reg->optin_token) . '&to=feed';
-        $loginUrl = 'https://' . $host . '/login';
+        $host       = $this->host($webappId);
+        $url        = 'https://' . $host . '/zugang?t=' . urlencode((string)$reg->optin_token) . '&to=feed';
+        $loginUrl   = 'https://' . $host . '/login';
+        $privacyUrl = 'https://' . $host . '/datenschutz';
 
         $community = $this->communityName($webappId);
         $title     = (string)($reg->webinar_title ?? 'Workshop');
@@ -88,13 +100,17 @@ class WebinarCommunityMailService
             'community_name' => $community,
             'webinar_title'  => $title,
             'login_url'      => $loginUrl,
+            'privacy_url'    => $privacyUrl,
         ], $webappId);
 
         if (!$sent) {
-            $sent = $this->fallback($email, $first, $community, $title, $url, $loginUrl);
+            $sent = $this->fallback($email, $first, $community, $title, $url, $loginUrl, $privacyUrl);
         }
 
-        if ($sent) $this->logEvent($webinarId, $email, $webappId);
+        if ($sent) {
+            $this->logEvent($webinarId, $email, $webappId);
+            $this->logAiDisclosure((int)$reg->user_id);
+        }
         return $sent;
     }
 
@@ -158,6 +174,38 @@ class WebinarCommunityMailService
         }
     }
 
+    /**
+     * v1.3: KI-Transparenzhinweis dokumentieren. Einmal pro User — ein
+     * zweiter Eintrag bei erneuter Anmeldung zum selben Evergreen-Workshop
+     * bringt keinen zusaetzlichen Nachweis, blaeht das Audit-Log aber auf.
+     * Fail-silent: der Mailversand ist bereits erfolgt und darf hier nicht
+     * nachtraeglich als Fehler gelten.
+     */
+    private function logAiDisclosure(int $userId): void
+    {
+        if ($userId <= 0) return;
+        try {
+            $exists = $this->db->queryOne(
+                "SELECT id FROM consent_log
+                 WHERE user_id = ? AND consent_type = 'ai_disclosure' LIMIT 1",
+                [$userId]
+            );
+            if ($exists) return;
+
+            $u = $this->db->queryOne("SELECT tenant_id FROM users WHERE id = ? LIMIT 1", [$userId]);
+            if (!$u) return;
+
+            $this->db->insert(
+                "INSERT INTO consent_log
+                   (user_id, tenant_id, consent_type, ref_label, version, action, ip_address, user_agent, created_at)
+                 VALUES (?, ?, 'ai_disclosure', 'welcome_mail', ?, 'accepted', ?, 'system/mail', NOW())",
+                [$userId, (int)($u->tenant_id ?? 0), self::AI_NOTICE_VERSION, $_SERVER['REMOTE_ADDR'] ?? '']
+            );
+        } catch (\Throwable $e) {
+            error_log('[WebinarCommunityMail] ai_disclosure: ' . $e->getMessage());
+        }
+    }
+
     private function communityName(int $webappId): string
     {
         try {
@@ -193,7 +241,7 @@ class WebinarCommunityMailService
      * transaktional (kein marketing-Flag): Zugangsinformation zur gebuchten
      * Anmeldung, keine Werbung.
      */
-    private function fallback(string $email, string $first, string $community, string $title, string $url, string $loginUrl): bool
+    private function fallback(string $email, string $first, string $community, string $title, string $url, string $loginUrl, string $privacyUrl): bool
     {
         $esc = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
         $c = $esc($community);
@@ -201,6 +249,7 @@ class WebinarCommunityMailService
         $f = $esc($first);
         $u = $esc($url);
         $l = $esc($loginUrl);
+        $p = $esc($privacyUrl);
         $d = self::TOKEN_DAYS;
 
         $subject = "Dein Community-Zugang ist da \u{2705}";
@@ -247,8 +296,20 @@ class WebinarCommunityMailService
           . "Falls der Button nicht funktioniert:</p>"
           . "<div style='background:#f8fafc;border-radius:8px;padding:12px 14px;margin:0 0 18px;word-break:break-all;'>"
           . "<a href='{$u}' style='font-size:13px;color:#1a8c63;text-decoration:none;'>{$u}</a></div>"
-          . "<p style='margin:0;font-size:13px;color:#94a3b8;'>"
+          . "<p style='margin:0 0 16px;font-size:13px;color:#94a3b8;'>"
           . "Dieser Link ist pers&ouml;nlich &mdash; bitte nicht weitergeben, er &ouml;ffnet deinen Zugang.</p>"
+
+          // v1.3: Transparenzhinweis nach Art. 50 EU AI Act. Bewusst am Ende
+          // und in Fussnoten-Groesse: Pflichtinformation, kein Verkaufsargument.
+          . "<div style='border-top:1px solid #e2e8f0;padding-top:14px;'>"
+          . "<p style='margin:0;font-size:12px;line-height:1.6;color:#94a3b8;'>"
+          . "<strong style='color:#64748b;'>Hinweis zu KI-Systemen (Art.&nbsp;50 EU AI Act):</strong> "
+          . "In der {$c} kommen KI-gest&uuml;tzte Funktionen zum Einsatz &mdash; etwa Assistenten im Chat, "
+          . "Empfehlungen und teilweise automatisch erstellte Inhalte. Solche Inhalte sind als KI-generiert "
+          . "gekennzeichnet. Alle Details findest du in der "
+          . "<a href='{$p}' style='color:#1a8c63;'>Datenschutzerkl&auml;rung</a>.</p>"
+          . "</div>"
+
           . "</td></tr></table></td></tr></table></body></html>";
 
         try {
