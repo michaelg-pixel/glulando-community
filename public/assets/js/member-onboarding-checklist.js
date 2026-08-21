@@ -1,46 +1,27 @@
 /**
- * member-onboarding-checklist.js v1.6 (20.08.2026)
+ * member-onboarding-checklist.js v1.7 (21.08.2026)
  *
- * v1.6: + Task-Zweig fuer link==='push' (Benachrichtigungen aktivieren,
- *       Backend v1.4). 'push' ist bewusst KEIN Router-Ziel: der Opt-in muss
- *       synchron aus diesem Klick heraus laufen, weil
- *       Notification.requestPermission() eine echte User-Geste verlangt.
- *       Ohne diesen Zweig wuerde Router.navigate('push') ins Leere laufen.
- *       Umgesetzt wird der Opt-in von window.GlPushOptin()
- *       (member-push-reask-patch.js v1.1); fehlt die Funktion, passiert
- *       nichts statt einer kaputten Navigation.
- * v1.5: FIX — der Tagebuch-Task (link='/diary') navigierte per Router auf die
- *       alte Standalone-Route. Die rendert im ALTEN Shell (kaputte Sidebar,
- *       kein Community-Kontext). Jetzt: wenn die WA-Shell offen ist, oeffnet
- *       der Task das Tagebuch direkt im Feed (window.GlDiaryWaOpen aus
- *       member-diary-wa-open-patch.js v1.1). Fallback bleibt der Router.
- * v1.4: FIX — die Karte verschwand nach kurzer Zeit dauerhaft, obwohl noch
- *       Schritte offen waren. Ursache: ein EINZIGER fehlgeschlagener Request
- *       (Token-Refresh waehrend des SPA-Boots, kurzer Netzaussetzer, 401 beim
- *       Community-Wechsel) setzte im catch-Zweig `allDone = true`. Diese
- *       Variable wird in tick() VOR dem Fetch geprueft — die Karte kam danach
- *       bis zum Reload nie zurueck.
- *       Jetzt: Fehler lassen den bisherigen Stand unangetastet (allDone bleibt
- *       wie es war, cache wird nicht ueberschrieben) und der naechste Tick
- *       versucht es erneut. `allDone` wird ausserdem nur noch aus einer
- *       ECHTEN Antwort gesetzt.
- * v1.3: KI-Coach-Task entfernt. Ersetzt durch Tagebuch-Task (link='/diary',
- *       vom Backend geliefert) -> laeuft ueber den normalen Router-Zweig.
- * v1.2: KI-Coach-Task (link==='coach') oeffnete den Coach-Chat via
- *       WaContent.openCoach() (entfaellt mit v1.3).
- * v1.1: Render-Hash — Card wird nur neu gerendert wenn sich der Task-Status
- *       aendert. Vorher: innerHTML-Reset bei jedem Tick (Flackern moeglich).
+ * v1.7: + Task-Zweig fuer link==='newsletter' (E-Mail-Tipps aktivieren,
+ *       Backend v1.5). Wie 'push' kein Router-Ziel: der Klick oeffnet das
+ *       Benachrichtigungs-Sheet ueber window.GlNotifySheet()
+ *       (member-newsletter-optin-patch.js v2.6). Fehlt die Funktion,
+ *       passiert nichts statt einer kaputten Navigation.
+ * v1.6: + Task-Zweig fuer link==='push'. 'push' ist bewusst KEIN Router-Ziel:
+ *       Notification.requestPermission() verlangt eine echte User-Geste.
+ *       Umgesetzt von window.GlPushOptin() (member-push-reask-patch.js v1.1).
+ * v1.5: FIX — Tagebuch-Task oeffnet in der WA-Shell direkt im Feed
+ *       (window.GlDiaryWaOpen), nicht mehr die alte Standalone-Route.
+ * v1.4: FIX — ein einzelner fehlgeschlagener Request setzte allDone=true und
+ *       die Karte kam bis zum Reload nie zurueck. Jetzt bleibt der letzte
+ *       Stand bei Fehlern unangetastet.
+ * v1.3: KI-Coach-Task entfernt, Tagebuch-Task ergaenzt.
+ * v1.2: KI-Coach-Task (entfaellt mit v1.3).
+ * v1.1: Render-Hash — Card wird nur bei Statusaenderung neu gerendert.
  *
  * "Erste Schritte"-Card fuer neue Member auf /dashboard (WA-Layout).
  * Wird in .wa-list zwischen Spaces-Strip (#wa-spaces-strip) und #wa-items
- * eingehaengt — also links ueber der Community-Auswahl. Zeigt die Tasks mit
- * Punkten (Backend leitet Status aus Aktivitaeten ab). Verschwindet nur wenn
- * alle Tasks done sind oder per X dismissed (localStorage gl_obcl_dismissed).
- *
- * Task 'onboarding_tour' startet die Spotlight-Tour via Event
- * 'gl:start-onbtour' (member-onboarding-tour.js). Das ist bewusst der einzige
- * Weg, die Tour ein zweites Mal zu sehen.
- * Alle anderen Tasks navigieren via Router auf ihren link.
+ * eingehaengt. Verschwindet nur wenn alle Tasks done sind oder per X
+ * dismissed (localStorage gl_obcl_dismissed).
  *
  * Backend: GET /api/v1/gamification/onboarding-checklist
  */
@@ -131,6 +112,16 @@ function handleTask(t){
             try{
                 window.GlPushOptin().then(function(ok){ if(ok) tick(true); });
             }catch(e){}
+        }
+        return;
+    }
+
+    // v1.7: E-Mail-Opt-in ueber das Benachrichtigungs-Sheet. Ebenfalls kein
+    // Router-Ziel — die Einwilligung wird dort erteilt und protokolliert.
+    if(link==='newsletter'){
+        if(typeof window.GlNotifySheet==='function'){
+            try{ window.GlNotifySheet(); }catch(e){}
+            setTimeout(function(){ tick(true); }, 4000);
         }
         return;
     }
@@ -227,5 +218,5 @@ window.addEventListener('gulu:points-changed',function(){
     setTimeout(function(){ tick(true); },500);
 });
 
-window.__glObclLoaded='1.6';
+window.__glObclLoaded='1.7';
 })();
