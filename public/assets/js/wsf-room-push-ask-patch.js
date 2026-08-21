@@ -1,33 +1,39 @@
 /**
- * wsf-room-push-ask-patch.js v1.1 (18.08.2026)
+ * wsf-room-push-ask-patch.js v1.2 (21.08.2026)
  *
  * Fragt die Push-Erinnerung im WARTERAUM ab — mit dem gebuchten Termin im Text.
  *
- * v1.1 18.08.2026: KARTE WAR AUF MOBIL UNSICHTBAR. v1.0 haengte sie absolut
- *      positioniert in #glVideoWrap (bottom:12px). Auf Mobil ist der Player
- *      aber nur der obere Streifen der Seite und traegt das Countdown-Overlay
- *      ueber die ganze Flaeche — die Karte lag damit im dunkelsten,
- *      kleinsten Bereich und war praktisch nicht zu erkennen; auf schmalen
- *      Geraeten reichte die Hoehe nicht einmal fuer beide Buttons.
- *      Jetzt haengt sie IM FLUSS im Chat-Bereich (#glMsgs), direkt unter dem
- *      Panel des Chat-Gates. Dort ist auf Mobil die grosse freie Flaeche, und
- *      inhaltlich passt es: das Gate-Panel sagt bereits "Du bekommst
- *      rechtzeitig eine Erinnerung" — hier kann der Teilnehmer sie einschalten.
- *      Kein position:absolute mehr, also keine Ueberdeckung und kein
- *      z-index-Wettlauf mit Countdown (6), Join (9) oder Beacon-Hinweis (11).
- *      Fallback auf den Player bleibt, falls der Chat deaktiviert ist
- *      (chat_enabled=0 -> #glMsgs existiert nicht).
- *      WICHTIG zum Zusammenspiel: wsf-room-chat-gate.js entfernt in #glMsgs
- *      alle Knoten mit Klasse .gl-wr-msg ohne data-gate. Diese Karte traegt
- *      keine dieser Klassen und wird deshalb nicht abgeraeumt.
+ * v1.2 21.08.2026: TEXT ABHAENGIG VOM VORLAUF. Die Slots sind "einer in 5
+ *      Minuten, dazu zwei feste Termine am Tag". Beim Sofort-Slot war die
+ *      Karte sinnlos: sie bot eine Erinnerung "10 Minuten vorher" an, die
+ *      rechnerisch nie mehr kommen kann. Wer das liest, lehnt zu Recht ab —
+ *      und genau durch diesen Warteraum laeuft der groesste Teil der
+ *      Teilnehmer. Ab jetzt zwei Varianten:
+ *        - Vorlauf > 30 Min: unveraendert, Erinnerung 10 Minuten vorher
+ *          (Step rem_10m_push).
+ *        - Vorlauf <= 30 Min: kein Erinnerungs-Versprechen mehr, sondern der
+ *          Nutzen DANACH — Geschenk und Antworten aus dem Workshop. Das ist
+ *          gedeckt: die Follow-up-Posts laufen ueber den Community-Feed und
+ *          loesen seit member-wa-notify-members-toggle.js v1.4 einen Push aus.
+ *      Nichts wird versprochen, was das System nicht auch liefert.
+ *
+ * v1.1 18.08.2026: KARTE WAR AUF MOBIL UNSICHTBAR. Sie hing absolut
+ *      positioniert in #glVideoWrap — auf Mobil ist der Player nur der obere
+ *      Streifen und traegt das Countdown-Overlay, die Karte lag also im
+ *      kleinsten, dunkelsten Bereich. Jetzt haengt sie IM FLUSS in #glMsgs
+ *      (Chat), dort ist auf Mobil die freie Flaeche und das Gate-Panel nennt
+ *      die Erinnerung bereits. Kein position:absolute mehr, also kein
+ *      z-index-Wettlauf mit Countdown/Join/Beacon. Player bleibt Fallback,
+ *      falls chat_enabled=0. Hinweis: wsf-room-chat-gate.js raeumt in #glMsgs
+ *      nur .gl-wr-msg ohne data-gate ab — diese Karte traegt die Klasse nicht.
  *
  * WARUM HIER UND NICHT IM GENERISCHEN BANNER: push-notifications.js laeuft im
  * Webinarraum ueberhaupt nicht (webinarraum.php ist SSR und laedt nur Resume,
  * Room, Beacon und Chat-Gate). Und selbst im Dashboard fragt es 5 Sekunden
  * nach Login mit "Verpasse keine wichtigen Updates" — ohne Bezug zu dem, was
  * der Nutzer gerade tut. Ergebnis am 18.08.: 1 von 36 Mitgliedern hatte Push
- * aktiv. Hier steht dagegen ein konkreter Nutzen mit konkretem Termin, direkt
- * nachdem sich der Teilnehmer festgelegt hat.
+ * aktiv. Hier steht dagegen ein konkreter Nutzen, direkt nachdem sich der
+ * Teilnehmer festgelegt hat.
  *
  * WAS DAVON ABHAENGT: Die 10-Minuten-Erinnerung laeuft ueber Push
  * (wsf_steps rem_10m_push). Push kennt keine Mailjet-Warteschlange und ist in
@@ -74,21 +80,65 @@
   try { if (localStorage.getItem(KEY)) return; } catch (e) {}
 
   var CARD_ID = 'glWsfPushAsk';
+  var LEAD_MIN = 30;          // v1.2: ab hier lohnt die 10-Minuten-Erinnerung
   var shown = false, done = false;
+
+  // ── Slot als Date (lokale Zeit, wie im Markup geliefert) ──────
+  function slotDate() {
+    var m = slot.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
+    if (!m) return null;
+    var dt = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], 0);
+    return isNaN(dt.getTime()) ? null : dt;
+  }
+
+  /** v1.2: Minuten bis zum Start, null wenn unbekannt. */
+  function minutesUntil() {
+    var dt = slotDate();
+    if (!dt) return null;
+    return Math.round((dt.getTime() - Date.now()) / 60000);
+  }
 
   // ── Terminformat fuer den Text ────────────────────────────────
   function slotLabel() {
-    var m = slot.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
-    if (!m) return '';
-    var dt = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], 0);
-    if (isNaN(dt.getTime())) return '';
+    var dt = slotDate();
+    if (!dt) return '';
     var days = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
     var today = new Date();
     var sameDay = dt.getFullYear() === today.getFullYear()
       && dt.getMonth() === today.getMonth()
       && dt.getDate() === today.getDate();
     var when = sameDay ? 'heute' : days[dt.getDay()];
-    return when + ' um ' + m[4] + ':' + m[5] + ' Uhr';
+    var hh = ('0' + dt.getHours()).slice(-2);
+    var mm = ('0' + dt.getMinutes()).slice(-2);
+    return when + ' um ' + hh + ':' + mm + ' Uhr';
+  }
+
+  /**
+   * v1.2: Textvariante nach Vorlauf.
+   * soon = Sofort-Slot -> Nutzen liegt NACH dem Workshop, nicht davor.
+   */
+  function copy() {
+    var mins = minutesUntil();
+    var soon = (mins === null) || (mins <= LEAD_MIN);
+    if (soon) {
+      return {
+        icon: '\uD83C\uDF81',
+        head: 'Gleich geht es los',
+        sub: 'Nach dem Workshop bekommst du dein Geschenk und die wichtigsten '
+           + 'Antworten. Sollen wir dir Bescheid geben? Kostenlos und jederzeit '
+           + 'abschaltbar.',
+        yes: 'Ja, Bescheid geben',
+        ok: '\u2705 Aktiv \u2014 du h\u00F6rst von uns, sobald es etwas f\u00FCr dich gibt.'
+      };
+    }
+    var lbl = slotLabel();
+    return {
+      icon: '\uD83D\uDD14',
+      head: lbl ? ('Dein Platz ' + lbl + ' ist reserviert') : 'Dein Platz ist reserviert',
+      sub: 'Sollen wir dich 10 Minuten vorher erinnern? Kostenlos und jederzeit abschaltbar.',
+      yes: 'Ja, erinnere mich',
+      ok: '\u2705 Erinnerung aktiv \u2014 du bekommst 10 Minuten vorher eine Benachrichtigung.'
+    };
   }
 
   // ── Karte ─────────────────────────────────────────────────────
@@ -120,7 +170,7 @@
     if (!h) return;
     shown = true;
 
-    var lbl = slotLabel();
+    var C = copy();
 
     // Im Fluss (Chat) statt absolut (Player) — v1.1.
     var base = 'background:#fff;border:1px solid #a7f3d0;border-radius:14px;'
@@ -134,15 +184,13 @@
     var card = el('div', css);
     card.id = CARD_ID;
 
-    card.appendChild(el('div', 'font-size:26px;line-height:1;margin-bottom:8px', '\uD83D\uDD14'));
-    card.appendChild(el('div', 'font-size:15px;font-weight:800;color:#111827;margin-bottom:6px',
-      lbl ? ('Dein Platz ' + lbl + ' ist reserviert') : 'Dein Platz ist reserviert'));
-    card.appendChild(el('div', 'font-size:13px;line-height:1.55;color:#6b7280;margin-bottom:14px',
-      'Sollen wir dich 10 Minuten vorher erinnern? Kostenlos und jederzeit abschaltbar.'));
+    card.appendChild(el('div', 'font-size:26px;line-height:1;margin-bottom:8px', C.icon));
+    card.appendChild(el('div', 'font-size:15px;font-weight:800;color:#111827;margin-bottom:6px', C.head));
+    card.appendChild(el('div', 'font-size:13px;line-height:1.55;color:#6b7280;margin-bottom:14px', C.sub));
 
     var yes = el('button', 'display:block;width:100%;background:#10b981;color:#fff;border:0;'
       + 'padding:14px 18px;border-radius:50px;font-size:15px;font-weight:800;cursor:pointer',
-      'Ja, erinnere mich');
+      C.yes);
     yes.type = 'button';
     card.appendChild(yes);
 
@@ -175,8 +223,7 @@
         if (ok) {
           mark();
           yes.style.display = 'none';
-          status.textContent = '\u2705 Erinnerung aktiv \u2014 du bekommst 10 Minuten vorher '
-            + 'eine Benachrichtigung.';
+          status.textContent = C.ok;
           status.style.display = 'block';
           setTimeout(remove, 4000);
           return;
@@ -185,7 +232,7 @@
         // naechsten Besuch erneut angeboten wird.
         done = false;
         yes.disabled = false;
-        yes.textContent = 'Ja, erinnere mich';
+        yes.textContent = C.yes;
         no.style.display = 'block';
         status.textContent = 'Das hat nicht geklappt. Du bekommst die Erinnerung per E-Mail.';
         status.style.display = 'block';
