@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Behavioral AI Engine v2.4
+ * glulando.de — Behavioral AI Engine v2.5
+ * v2.5: + Trigger 'content_interest' — mehrfach angesehen, nicht gekauft.
+ *        Quelle: member_view_log (ViewTrackController + gl-view-tracker.js).
+ *        Deckt bezahlte Kurse UND bezahlte/Credit-Spaces ab (UNION ALL),
+ *        Dedupe auf 1 Ziel je Member (meistgesehenes gewinnt).
  * v2.4: + Trigger 'video_abandoned' — nutzt video_watch_log (Bunny-GUID) +
  *        course_videos-Mapping. Push wenn Member >=60s in einem Kursvideo war,
  *        seit >=4h nicht zurueckkam (Fenster 48h) und den Kurs nicht
@@ -100,6 +104,7 @@ class BehavioralEngineService
             'first_course_started' => $this->qFirstCourse($w),
             'welcome_new'          => $this->qWelcomeNew($w, (int)($c['hours'] ?? 48)),
             'video_abandoned'      => $this->qVideoAbandoned($w, (int)($c['min_seconds'] ?? 60), (int)($c['gap_hours'] ?? 4)),
+            'content_interest'     => $this->qContentInterest($w, (int)($c['min_views'] ?? 3), (int)($c['days'] ?? 14)),
             'streak_at_risk'       => [], // gamification_balances existiert nicht
             default => [],
         };
@@ -298,6 +303,66 @@ class BehavioralEngineService
         );
     }
 
+    /**
+     * v2.5: Kaufinteresse ohne Kauf — mehrfach angesehen, nicht freigeschaltet.
+     * Quelle: member_view_log (gefuellt von ViewTrackController).
+     * Zweig 1: bezahlte Kurse (price > 0) ohne aktives course_enrollment.
+     * Zweig 2: paid/credits-Spaces ohne aktive community_space_members-Zeile.
+     * Dedupe in PHP: je Member nur das meistgesehene Ziel.
+     */
+    private function qContentInterest(int $w, int $minViews, int $days): array
+    {
+        $tid = $this->tid($w);
+
+        $rows = $this->db->query(
+            "SELECT * FROM (
+               SELECT v.user_id, u.name, u.first_name, u.email,
+                      c.title AS course_title, c.id AS course_id,
+                      'course' AS kind, SUM(v.view_count) AS views
+                 FROM member_view_log v
+                 JOIN users u ON u.id = v.user_id
+                 JOIN courses c ON c.id = v.target_id AND c.webapp_id = ?
+                WHERE v.webapp_id = ? AND v.target_type = 'course'
+                  AND v.view_date > DATE_SUB(UTC_DATE(), INTERVAL ? DAY)
+                  AND u.tenant_id = ? AND u.role = 'member' AND u.status = 'active'
+                  AND c.status = 'published' AND c.price > 0
+                  AND NOT EXISTS (SELECT 1 FROM course_enrollments ce
+                                   WHERE ce.user_id = v.user_id AND ce.course_id = c.id
+                                     AND ce.status = 'active' AND ce.scope = 'full')
+                GROUP BY v.user_id, u.name, u.first_name, u.email, c.id, c.title
+               HAVING views >= ?
+               UNION ALL
+               SELECT v.user_id, u.name, u.first_name, u.email,
+                      s.name AS course_title, s.id AS course_id,
+                      'space' AS kind, SUM(v.view_count) AS views
+                 FROM member_view_log v
+                 JOIN users u ON u.id = v.user_id
+                 JOIN community_spaces s ON s.id = v.target_id AND s.webapp_id = ?
+                WHERE v.webapp_id = ? AND v.target_type = 'space'
+                  AND v.view_date > DATE_SUB(UTC_DATE(), INTERVAL ? DAY)
+                  AND u.tenant_id = ? AND u.role = 'member' AND u.status = 'active'
+                  AND s.status = 'active' AND s.is_archived = 0
+                  AND s.access_type IN ('paid','credits')
+                  AND NOT EXISTS (SELECT 1 FROM community_space_members sm
+                                   WHERE sm.user_id = v.user_id AND sm.space_id = s.id
+                                     AND sm.payment_status = 'active')
+                GROUP BY v.user_id, u.name, u.first_name, u.email, s.id, s.name
+               HAVING views >= ?
+             ) x ORDER BY x.views DESC",
+            [$w, $w, $days, $tid, $minViews, $w, $w, $days, $tid, $minViews]
+        );
+
+        // Je Member nur ein Ziel (Liste ist nach views DESC sortiert).
+        $out = []; $seen = [];
+        foreach ($rows as $r) {
+            $uid = (int)$r->user_id;
+            if (isset($seen[$uid])) continue;
+            $seen[$uid] = true;
+            $out[] = $r;
+        }
+        return $out;
+    }
+
     // ═══ COOLDOWN + SENDEN ═══
 
     private function inCooldown(int $uid, int $wid, string $key, int $hours): bool
@@ -310,6 +375,15 @@ class BehavioralEngineService
     {
         $postId = (int)($user->post_id ?? 0);
         $courseId = (int)($user->course_id ?? 0);
+
+        // v2.5: content_interest liefert Kurse UND Spaces -> Ziel nach kind.
+        if ($ruleKey === 'content_interest') {
+            if (($user->kind ?? '') === 'space') {
+                return $courseId ? "/dashboard?openSpace={$courseId}" : '/dashboard';
+            }
+            return $courseId ? "/courses/{$courseId}" : '/courses';
+        }
+
         return match ($ruleKey) {
             'first_post' => $postId ? "/post/{$postId}" : '/feed',
             'course_paused_3d', 'course_done', 'first_course', 'video_abandoned' => $courseId ? "/courses/{$courseId}" : '/courses',
@@ -414,6 +488,7 @@ class BehavioralEngineService
             ['quiz_failed','course','Quiz nicht bestanden','Ermutigende Chat-Nachricht','quiz_failed','{}','chat','Kein Problem, {name}! Das Quiz war knifflig. Soll ich dir das Thema nochmal erklaeren?',24],
             ['course_done','course','Kurs abgeschlossen','Glueckwunsch-Push','course_completed','{}','push','Glueckwunsch {name}! "{course_title}" abgeschlossen! Was moechtest du als naechstes lernen?',24],
             ['video_abandoned','course','Video abgebrochen','Kursvideo angefangen, nicht beendet','video_abandoned','{"min_seconds":60,"gap_hours":4}','push','{name}, du warst bei "{course_title}" mittendrin — mach genau da weiter, wo du aufgehoert hast!',72],
+            ['content_interest','course','Interesse ohne Kauf','Mehrfach angesehen, nicht freigeschaltet','content_interest','{"min_views":3,"days":14}','push','{name}, "{course_title}" scheint dich zu interessieren — schau es dir in Ruhe an.',336],
             ['first_post','community','Erster Post','Community-Willkommen','first_post','{}','chat','Super, dein erster Beitrag! Hast du schon andere Members entdeckt?',168],
             ['active_week','community','Aktive Woche','5+ Beitraege Belohnung','active_week','{"min_actions":5}','push','Wow {name}, du warst diese Woche super aktiv! Weiter so!',168],
             ['credits_low','credits','Credits niedrig','Erinnerung','credits_low','{"threshold":10}','push','Dein Credit-Guthaben wird knapp ({balance} uebrig). Sichere dir Nachschub!',168],
