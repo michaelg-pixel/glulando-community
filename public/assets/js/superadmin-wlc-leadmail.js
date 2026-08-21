@@ -1,8 +1,14 @@
 /**
- * glulando.de — superadmin-wlc-leadmail.js v1.6 (11.08.2026)
+ * glulando.de — superadmin-wlc-leadmail.js v1.7 (21.08.2026)
  *
  * Lead-Mail-Kampagnen im SuperAdmin: CSV-Liste hochladen, Sequenz pflegen,
  * starten/pausieren.
+ *
+ * v1.7: Badge "gestoppt" aus der Statistik-Zeile entfernt. Der Wert
+ *   (stopped + failed) beschreibt Empfaenger, die aus der Sequenz
+ *   genommen wurden — er gehoert nicht in dieselbe Reihe wie Liste,
+ *   gesendet, geoeffnet, Klicks und angemeldet, weil er keine Stufe
+ *   desselben Trichters ist und die Zeile nur unruhig macht.
  *
  * v1.6: Die Ziel-Seite aller Buttons ist ein EINGABEFELD, kein fester Text
  *   mehr. Nicht jeder Workshop meldet ueber /webinarraum/{slug} an — bei
@@ -285,6 +291,7 @@
       'padding:14px;font-size:15px;font-weight:700;cursor:pointer">Texte &amp; Einstellungen speichern</button>'
     );
 
+    // "gestoppt" (stopped + failed) bewusst nicht in dieser Reihe — siehe v1.7.
     var statsHtml = c ? card(
       '<div style="display:flex;flex-wrap:wrap;gap:8px;font-size:13px">' +
         pill('Liste', c.total, '#f3f4f6', '#374151') +
@@ -293,7 +300,6 @@
         pill('ge\u00f6ffnet', d.opens, '#f0f9ff', '#0369a1') +
         pill('Klicks', d.clicks, '#f5f3ff', '#6d28d9') +
         pill('angemeldet', c.converted, '#fef3c7', '#92400e') +
-        pill('gestoppt', (stats.stopped || 0) + (stats.failed || 0), '#fef2f2', '#b91c1c') +
       '</div>' +
       '<button id="wlcToggle" style="width:100%;margin-top:12px;border:0;border-radius:10px;padding:14px;' +
       'font-size:15px;font-weight:700;cursor:pointer;color:#fff;background:' + (running ? '#b45309' : '#059669') + '">' +
