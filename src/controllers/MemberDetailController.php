@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Member Detail Controller v3.3
+ * glulando.de — Member Detail Controller v3.4
+ * v3.4: + webinars-Sektion: Webinar-Registrierungen inkl. watch_pct (Sehdauer),
+ *       attended, room_opened_at. Match via user_id ODER Email, da Workshop-
+ *       Registrierung oft VOR der Community-Registrierung erfolgt.
  * v3.3: consent_log-Query liefert jetzt auch ref_id + ref_label. Ohne diese
  *       Felder liess sich bei kurs-/objektbezogenen Consents (course_disclaimer,
  *       health_diary, health_nutrition) nicht nachweisen, WORAUF sich die
@@ -105,6 +108,22 @@ class MemberDetailController
             [$id, $webappId]
         );
 
+        // v3.4: Webinar-Teilnahme (Workshop-Funnel). Match via user_id ODER Email,
+        // da die Webinar-Registrierung meist VOR dem Community-Account erfolgt
+        // und user_id in webinar_registrations dann NULL ist.
+        $webinars = [];
+        try {
+            $webinars = $this->db->query(
+                "SELECT w.title, w.duration_minutes, wr.attended, wr.watch_pct,
+                        wr.room_opened_at, wr.registered_at
+                 FROM webinar_registrations wr
+                 JOIN webinars w ON w.id = wr.webinar_id
+                 WHERE wr.webapp_id = ? AND (wr.user_id = ? OR wr.email = ?)
+                 ORDER BY wr.registered_at DESC LIMIT 5",
+                [$webappId, $id, $user->email]
+            ) ?: [];
+        } catch (\Throwable $e) { $webinars = []; }
+
         // v3.2: Affiliate-Sales (DS24-Käufe via Admin-Affiliate-Links) — Lite-Hauptfeature
         $affiliateSales = [];
         $affiliateSummary = ['count' => 0, 'total_sale' => 0.0, 'total_commission' => 0.0];
@@ -180,6 +199,7 @@ class MemberDetailController
             ],
             'courses'   => $courses ?: [],
             'purchases' => $purchases ?: [],
+            'webinars'  => $webinars,
             'affiliate_sales' => $affiliateSales,
             'affiliate_summary' => $affiliateSummary,
             'acquisition' => [
