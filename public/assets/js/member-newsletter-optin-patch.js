@@ -1,6 +1,17 @@
 /**
- * glulando — Benachrichtigungen: Push + Newsletter v2.2
- * 07.08.2026
+ * glulando — Benachrichtigungen: Push + Newsletter v2.3
+ * 21.08.2026
+ *
+ * v2.3 21.08.2026: PUNKTE SICHTBAR MACHEN. Das Sheet fragt beide Kanaele ab,
+ *   belohnt wurde aber nur Push (Earn-Rule 'push_enabled', vergeben von
+ *   member-push-reward-patch.js) — und selbst das stand nirgends dran. Die
+ *   E-Mail-Zeile hatte gar keinen Anreiz.
+ *   Neu: der Status-Endpoint liefert points_mail + points_push (Earn-Rules,
+ *   keine Zahlen im Frontend dupliziert). Beide Zeilen bekommen einen
+ *   "+X Punkte"-Chip, nach dem Zusagen kommt ein Toast mit der Summe und
+ *   'gulu:points-changed' feuert, damit Widgets/Chips sofort nachziehen.
+ *   Punkte fuer E-Mail vergibt der Server (MarketingConsentController v1.2),
+ *   Punkte fuer Push wie bisher der Push-Reward-Patch.
  *
  * v2.2 07.08.2026: Doppelte Push-Abfrage beseitigt. member-push-optin-guard-
  *   patch.js fragt /push/optin-status rund eine Sekunde nach dem Login ab —
@@ -46,6 +57,10 @@
   var PUSH_API = '/api/v1/push';
   var shown = false;
 
+  // v2.3: Punktwerte kommen aus den Earn-Rules (Server), nicht aus dem Code.
+  var ptsMail = 0;
+  var ptsPush = 0;
+
   // ─── Helfer ───
 
   function token() {
@@ -82,6 +97,16 @@
     return arr;
   }
 
+  function toast(msg) {
+    try {
+      if (typeof Toast !== 'undefined' && Toast.success) Toast.success(msg);
+    } catch (e) {}
+  }
+
+  function pointsChanged() {
+    try { window.dispatchEvent(new Event('gulu:points-changed')); } catch (e) {}
+  }
+
   // ─── Push aktivieren (Logik analog member-push-settings.js) ───
 
   function enablePush() {
@@ -115,8 +140,20 @@
       .catch(function () { return false; });
   }
 
+  /**
+   * v2.3: liefert die tatsaechlich vergebenen Punkte zurueck (0 wenn keine).
+   * Die Earn-Rule ist is_once — der Server vergibt nie doppelt.
+   */
   function setNewsletter(accepted) {
-    return sendConsent({ accepted: accepted });
+    return sendConsent({ accepted: accepted })
+      .then(function (res) {
+        if (!res || !res.json) return 0;
+        return res.json().then(function (j) {
+          var d = (j && j.data) || {};
+          return parseInt(d.points, 10) || 0;
+        }).catch(function () { return 0; });
+      })
+      .catch(function () { return 0; });
   }
 
   // v2.1: Vertagen statt ablehnen — keine Entscheidung, nur "nicht jetzt".
@@ -180,6 +217,8 @@
       '.gl-nt-ico{font-size:22px;width:26px;text-align:center;flex-shrink:0;line-height:1.3}' +
       '.gl-nt-lab{font-weight:600;font-size:14px;color:#111827;margin-bottom:2px}' +
       '.gl-nt-desc{font-size:12px;line-height:1.45;color:#6b7280}' +
+      '.gl-nt-pts{display:inline-block;margin-left:6px;background:#22c55e;color:#fff;font-size:11px;' +
+        'font-weight:800;padding:2px 7px;border-radius:999px;vertical-align:middle;white-space:nowrap}' +
       '.gl-nt-sw{position:relative;width:44px;height:26px;flex-shrink:0;margin-top:2px}' +
       '.gl-nt-sw input{opacity:0;width:0;height:0;position:absolute}' +
       '.gl-nt-sl{position:absolute;inset:0;background:#cbd5e1;border-radius:26px;cursor:pointer;transition:.2s}' +
@@ -195,10 +234,15 @@
     document.head.appendChild(s);
   }
 
-  function row(id, icon, label, desc, checked) {
+  function chip(points) {
+    if (!points || points <= 0) return '';
+    return '<span class="gl-nt-pts">+' + points + '</span>';
+  }
+
+  function row(id, icon, label, desc, checked, points) {
     return '<div class="gl-nt-row">' +
       '<div class="gl-nt-ico">' + icon + '</div>' +
-      '<div style="flex:1;min-width:0"><div class="gl-nt-lab">' + label + '</div>' +
+      '<div style="flex:1;min-width:0"><div class="gl-nt-lab">' + label + chip(points) + '</div>' +
       '<div class="gl-nt-desc">' + desc + '</div></div>' +
       '<label class="gl-nt-sw"><input type="checkbox" id="' + id + '"' + (checked ? ' checked' : '') + '>' +
       '<span class="gl-nt-sl"></span></label></div>';
@@ -213,16 +257,18 @@
     removeLegacyBanner();
 
     var canPush = pushSupported() && Notification.permission !== 'denied';
+    var total = (canPush ? ptsPush : 0) + ptsMail;
 
     var el = document.createElement('div');
     el.id = SHEET_ID;
     el.innerHTML =
       '<div class="gl-nt-t">&#128276; Nichts verpassen?</div>' +
-      '<div class="gl-nt-s">Du entscheidest, wie wir dich erreichen. Beides l&auml;sst sich jederzeit wieder abschalten.</div>' +
+      '<div class="gl-nt-s">Du entscheidest, wie wir dich erreichen. Beides l&auml;sst sich jederzeit wieder abschalten.' +
+        (total > 0 ? ' Daf&uuml;r gibt es <b>+' + total + ' Punkte</b>.' : '') + '</div>' +
       (canPush ? row('gl-nt-push', '&#128241;', 'Push aufs Handy',
-        'Wenn jemand auf deinen Beitrag antwortet oder es Neues gibt.', true) : '') +
+        'Wenn jemand auf deinen Beitrag antwortet oder es Neues gibt.', true, ptsPush) : '') +
       row('gl-nt-mail', '&#128231;', 'Tipps per E-Mail',
-        'Gelegentlich Impulse und Neuigkeiten aus der Community.', true) +
+        'Gelegentlich Impulse und Neuigkeiten aus der Community.', true, ptsMail) +
       '<button class="gl-nt-btn" id="gl-nt-ok">Passt so</button>' +
       '<button class="gl-nt-skip" id="gl-nt-no">Sp&auml;ter</button>';
 
@@ -250,6 +296,15 @@
         var pushOk = wantPush && res && res.length > 1 && res[1] === true;
         if (pushOk) releaseLegacy(); else snoozeLegacyDays(7);
         removeLegacyBanner();
+
+        // v2.3: Punkte-Feedback. Die Push-Punkte vergibt member-push-reward-
+        // patch.js mit eigenem Toast — hier nur die E-Mail-Punkte melden,
+        // sonst stehen zwei Meldungen fuer dieselbe Sache uebereinander.
+        var mailPts = parseInt(res && res[0], 10) || 0;
+        if (mailPts > 0) {
+          toast('\uD83D\uDCE7 E-Mail-Tipps aktiv \u2014 +' + mailPts + ' Punkte!');
+          pointsChanged();
+        }
         close(el);
       }).catch(function () {
         snoozeLegacyDays(7);
@@ -276,12 +331,21 @@
 
   // ─── Trigger ───
 
-  function check() {
-    if (shown || !inApp() || !token()) return;
-    fetch('/api/v1/consent/marketing', { headers: headers(), credentials: 'include' })
+  function fetchStatus() {
+    return fetch('/api/v1/consent/marketing', { headers: headers(), credentials: 'include' })
       .then(function (r) { return r.json(); })
       .then(function (res) {
         var d = (res && res.data) || {};
+        ptsMail = parseInt(d.points_mail, 10) || 0;
+        ptsPush = parseInt(d.points_push, 10) || 0;
+        return d;
+      });
+  }
+
+  function check() {
+    if (shown || !inApp() || !token()) return;
+    fetchStatus()
+      .then(function (d) {
         if (d.show) { setTimeout(openSheet, 1200); return; }
         // Kein Sheet -> der Guard darf ungehindert arbeiten.
         releaseLegacy();
@@ -313,7 +377,9 @@
 
     document.getElementById('gl-nt-open').addEventListener('click', function () {
       shown = false;
-      openSheet();
+      // v2.3: Punktwerte nachladen, damit die Chips auch hier stimmen.
+      // Faellt der Call aus, oeffnet das Sheet trotzdem — nur ohne Chips.
+      fetchStatus().then(openSheet).catch(openSheet);
     });
   }
 
