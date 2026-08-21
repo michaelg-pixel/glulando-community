@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Behavioral AI Engine v2.3
+ * glulando.de — Behavioral AI Engine v2.4
+ * v2.4: + Trigger 'video_abandoned' — nutzt video_watch_log (Bunny-GUID) +
+ *        course_videos-Mapping. Push wenn Member >=60s in einem Kursvideo war,
+ *        seit >=4h nicht zurueckkam (Fenster 48h) und den Kurs nicht
+ *        abgeschlossen hat. Rein additiv, keine bestehende Logik geaendert.
  * v2.3: FIX — users.tenant_id statt webapp_id, users.status statt active
  *        FIX — course_progress hat kein webapp_id/progress_percent
  *        FIX — gamification_balances existiert nicht → streak_warning deaktiviert
@@ -95,6 +99,7 @@ class BehavioralEngineService
             'login_streak'         => $this->qLoginStreak($w, (int)($c['days'] ?? 7)),
             'first_course_started' => $this->qFirstCourse($w),
             'welcome_new'          => $this->qWelcomeNew($w, (int)($c['hours'] ?? 48)),
+            'video_abandoned'      => $this->qVideoAbandoned($w, (int)($c['min_seconds'] ?? 60), (int)($c['gap_hours'] ?? 4)),
             'streak_at_risk'       => [], // gamification_balances existiert nicht
             default => [],
         };
@@ -256,6 +261,43 @@ class BehavioralEngineService
         );
     }
 
+    /**
+     * v2.4: Kursvideo angefangen, aber nicht zurueckgekehrt.
+     * video_watch_log.video_id = Bunny-GUID, Mapping via course_videos.video_url LIKE.
+     * Bedingungen: >=min_seconds gesehen (48h-Fenster), letzte Aktivitaet >=gap_hours her,
+     * Kurs nicht abgeschlossen, Video nicht fast fertig (falls duration_seconds bekannt).
+     * COLLATE-Fix noetig (video_watch_log utf8mb4_general_ci vs course_videos utf8mb4_0900_ai_ci).
+     * GROUP BY user: 1 Push pro Member, meistgesehenes Video gewinnt.
+     */
+    private function qVideoAbandoned(int $w, int $minSec, int $gapH): array
+    {
+        $tid = $this->tid($w);
+        return $this->db->query(
+            "SELECT vw.user_id, u.name, u.first_name, u.email,
+                    SUBSTRING_INDEX(GROUP_CONCAT(c.title ORDER BY vw.total_sec DESC, c.id ASC SEPARATOR '||'), '||', 1) as course_title,
+                    CAST(SUBSTRING_INDEX(GROUP_CONCAT(c.id ORDER BY vw.total_sec DESC, c.id ASC), ',', 1) AS UNSIGNED) as course_id,
+                    SUBSTRING_INDEX(GROUP_CONCAT(cv.title ORDER BY vw.total_sec DESC, c.id ASC SEPARATOR '||'), '||', 1) as video_title
+             FROM (
+                 SELECT user_id, video_id, SUM(seconds_watched) as total_sec, MAX(created_at) as last_watch
+                 FROM video_watch_log
+                 WHERE webapp_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 48 HOUR)
+                 GROUP BY user_id, video_id
+             ) vw
+             JOIN users u ON u.id = vw.user_id
+             JOIN course_videos cv ON cv.video_url COLLATE utf8mb4_general_ci LIKE CONCAT('%', vw.video_id, '%')
+             JOIN courses c ON c.id = cv.course_id
+             WHERE u.tenant_id = ? AND u.role = 'member' AND u.status = 'active'
+               AND c.webapp_id = ?
+               AND vw.total_sec >= ?
+               AND vw.last_watch < DATE_SUB(NOW(), INTERVAL ? HOUR)
+               AND (cv.duration_seconds = 0 OR cv.duration_seconds IS NULL OR vw.total_sec < cv.duration_seconds * 0.9)
+               AND NOT EXISTS (SELECT 1 FROM course_progress cp
+                               WHERE cp.user_id = vw.user_id AND cp.course_id = c.id AND cp.completed = 1)
+             GROUP BY vw.user_id, u.name, u.first_name, u.email",
+            [$w, $tid, $w, $minSec, $gapH]
+        );
+    }
+
     // ═══ COOLDOWN + SENDEN ═══
 
     private function inCooldown(int $uid, int $wid, string $key, int $hours): bool
@@ -270,7 +312,7 @@ class BehavioralEngineService
         $courseId = (int)($user->course_id ?? 0);
         return match ($ruleKey) {
             'first_post' => $postId ? "/post/{$postId}" : '/feed',
-            'course_paused_3d', 'course_done', 'first_course' => $courseId ? "/courses/{$courseId}" : '/courses',
+            'course_paused_3d', 'course_done', 'first_course', 'video_abandoned' => $courseId ? "/courses/{$courseId}" : '/courses',
             'quiz_failed' => '/courses',
             'credits_low', 'never_bought' => '/credits',
             'referral_milestone', 'referral_social_active', 'referral_happy_user' => '/referral',
@@ -351,8 +393,8 @@ class BehavioralEngineService
     private function personalize(string $tpl, object $u): string
     {
         return str_replace(
-            ['{name}', '{first_name}', '{course_title}', '{progress}', '{score}', '{balance}', '{quiz_title}', '{streak}', '{activity}'],
-            [$u->first_name ?: $u->name ?: 'du', $u->first_name ?: $u->name ?: 'du', $u->course_title ?? '', $u->progress ?? '', $u->score ?? '', $u->balance ?? '', $u->quiz_title ?? '', $u->streak ?? '', $u->activity ?? ''],
+            ['{name}', '{first_name}', '{course_title}', '{video_title}', '{progress}', '{score}', '{balance}', '{quiz_title}', '{streak}', '{activity}'],
+            [$u->first_name ?: $u->name ?: 'du', $u->first_name ?: $u->name ?: 'du', $u->course_title ?? '', $u->video_title ?? '', $u->progress ?? '', $u->score ?? '', $u->balance ?? '', $u->quiz_title ?? '', $u->streak ?? '', $u->activity ?? ''],
             $tpl
         );
     }
@@ -371,6 +413,7 @@ class BehavioralEngineService
             ['course_paused_3d','course','Kurs pausiert','Kurs pausiert seit 3 Tagen','course_paused','{"days":3}','push','Du warst bei "{course_title}" dran — nur noch ein kleines Stueck!',72],
             ['quiz_failed','course','Quiz nicht bestanden','Ermutigende Chat-Nachricht','quiz_failed','{}','chat','Kein Problem, {name}! Das Quiz war knifflig. Soll ich dir das Thema nochmal erklaeren?',24],
             ['course_done','course','Kurs abgeschlossen','Glueckwunsch-Push','course_completed','{}','push','Glueckwunsch {name}! "{course_title}" abgeschlossen! Was moechtest du als naechstes lernen?',24],
+            ['video_abandoned','course','Video abgebrochen','Kursvideo angefangen, nicht beendet','video_abandoned','{"min_seconds":60,"gap_hours":4}','push','{name}, du warst bei "{course_title}" mittendrin — mach genau da weiter, wo du aufgehoert hast!',72],
             ['first_post','community','Erster Post','Community-Willkommen','first_post','{}','chat','Super, dein erster Beitrag! Hast du schon andere Members entdeckt?',168],
             ['active_week','community','Aktive Woche','5+ Beitraege Belohnung','active_week','{"min_actions":5}','push','Wow {name}, du warst diese Woche super aktiv! Weiter so!',168],
             ['credits_low','credits','Credits niedrig','Erinnerung','credits_low','{"threshold":10}','push','Dein Credit-Guthaben wird knapp ({balance} uebrig). Sichere dir Nachschub!',168],
