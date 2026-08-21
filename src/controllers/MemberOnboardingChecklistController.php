@@ -1,33 +1,30 @@
 <?php
 /**
- * glulando.de — MemberOnboardingChecklistController v1.4 (20.08.2026)
+ * glulando.de — MemberOnboardingChecklistController v1.5 (21.08.2026)
  *
- * v1.4: + Task 'push_enabled' (Benachrichtigungen aktivieren, +15 P).
- *       Grund: der Soft-Ask-Banner ist einmalig und leicht zu uebersehen —
- *       in webapp_id=1 hatten nur 7 von 45 Membern ein Push-Abo. Die
- *       Checkliste ist der dauerhafte Einstiegspunkt. Der Task steht bewusst
- *       an Position 2: Push wirkt auf alle spaeteren Schritte zurueck.
- *       Erledigt-Ableitung robust ueber push_subscriptions (nicht nur ueber
- *       gamification_points) — ein Abo ohne Punktevergabe zaehlt trotzdem.
- *       Link 'push' ist ein Sonderfall (kein Router-Ziel), den das Frontend
+ * v1.5: + Task 'newsletter_optin' (E-Mail-Tipps aktivieren). Der Member
+ *       bekam die Punkte ueber das Benachrichtigungs-Sheet, in der
+ *       Checkliste tauchte der Schritt aber gar nicht auf — es sah aus, als
+ *       waere nichts passiert. Jetzt steht er direkt neben dem Push-Task.
+ *       Erledigt-Ableitung robust ueber consent_log (marketing_email,
+ *       accepted), nicht nur ueber gamification_points: eine erteilte
+ *       Einwilligung zaehlt auch dann, wenn die Punktevergabe mal
+ *       fehlgeschlagen ist.
+ *       Link 'newsletter' ist wie 'push' KEIN Router-Ziel — das Frontend
+ *       oeffnet damit das Benachrichtigungs-Sheet (window.GlNotifySheet).
+ * v1.4: + Task 'push_enabled' (Benachrichtigungen aktivieren). Der Soft-Ask-
+ *       Banner ist einmalig und leicht zu uebersehen — in webapp_id=1 hatten
+ *       nur 7 von 45 Membern ein Push-Abo. Erledigt-Ableitung ueber
+ *       push_subscriptions. Link 'push' ist ein Sonderfall, den das Frontend
  *       ueber window.GlPushOptin() abfaengt.
- * v1.3: Label 'diary_use' von "Benutze das Abnehm-Tagebuch" auf
- *       "Nutze das Erfolgs-Tagebuch" umgestellt. Die Nische ist nicht mehr
- *       Abnehmen, das Tagebuch heisst im Frontend Erfolgs-/Momentum-Tagebuch.
- *       Die Punktebestaetigung (gamification_earn_rules.label) wurde parallel
- *       in der DB angepasst — webapp_id=0 ist die Vorlage fuer neue Tenants.
- * v1.2: (a) KI-Coach-Task ersetzt durch Tagebuch-Task 'diary_use'
- *       (+50 P). Erledigt-Ableitung erfolgt robust ueber einen echten
- *       diary_entries-Eintrag (nicht nur ueber gamification_points) — so ist
- *       der Task auch dann abgehakt, wenn die Punktevergabe mal fehlschlaegt.
- *       (b) FIX 'community_post': Task wird jetzt aus einem echten Post in der
- *       posts-Tabelle abgeleitet (nicht aus gamification_points). Grund:
- *       MemberActivityHooks vergibt community_post-Punkte erst ab 80 Zeichen
- *       (Anti-Farming) — kurze erste Posts liessen den Task nie "done" werden.
+ * v1.3: Label 'diary_use' auf "Nutze das Erfolgs-Tagebuch" umgestellt.
+ * v1.2: (a) KI-Coach-Task ersetzt durch Tagebuch-Task 'diary_use'.
+ *       (b) FIX 'community_post': aus der posts-Tabelle abgeleitet, weil die
+ *       Punktevergabe erst ab 80 Zeichen greift (Anti-Farming).
  * v1.1: FIX ai_coach_chat-Link (entfaellt mit v1.2).
  *
  * "Erste Schritte"-Checkliste fuer neue Member. Tasks werden aus vorhandenen
- * Aktivitaeten abgeleitet (Punkte, Posts, Tagebuch-Eintraege, Avatar, Push).
+ * Aktivitaeten abgeleitet (Punkte, Posts, Tagebuch, Avatar, Push, Consent).
  *
  * Routes (registriert in routes-gamification-earn.php, AuthMiddleware):
  *   GET  /api/v1/gamification/onboarding-checklist
@@ -46,6 +43,7 @@ class MemberOnboardingChecklistController
     private const TASKS = [
         'onboarding_tour'   => ['Mach die Kurz-Tour',                 'tour',       "\u{1F9ED}"],
         'push_enabled'      => ['Benachrichtigungen aktivieren',      'push',       "\u{1F514}"],
+        'newsletter_optin'  => ['E-Mail-Tipps aktivieren',            'newsletter', "\u{1F4E7}"],
         'profile_picture'   => ['Lade dein Profilbild hoch',          '/profile',   "\u{1F4F8}"],
         'diary_use'         => ['Nutze das Erfolgs-Tagebuch',         '/diary',     "\u{1F4D3}"],
         'community_comment' => ['Schreib deinen 1. Kommentar',        '/dashboard', "\u{1F4AC}"],
@@ -91,8 +89,6 @@ class MemberOnboardingChecklistController
         }
 
         // v1.4: Ein bestehendes Push-Abo zaehlt, auch ohne Punkte-Eintrag.
-        // Ein Member, der schon vor Einfuehrung dieses Tasks aktiviert hat,
-        // soll den Haken sofort sehen und nicht erneut aufgefordert werden.
         if (!in_array('push_enabled', $done, true)) {
             try {
                 $s = $this->db->queryOne(
@@ -104,8 +100,20 @@ class MemberOnboardingChecklistController
             } catch (\Throwable $ex) { /* ignore */ }
         }
 
-        // v1.2: Tagebuch-Nutzung robust ueber einen echten Eintrag ableiten
-        // (unabhaengig von der Punktevergabe). Tabelle fehlt -> fail-silent.
+        // v1.5: Erteilte Marketing-Einwilligung zaehlt, auch ohne Punkte.
+        if (!in_array('newsletter_optin', $done, true)) {
+            try {
+                $c = $this->db->queryOne(
+                    "SELECT action FROM consent_log
+                      WHERE user_id = ? AND consent_type = 'marketing_email'
+                      ORDER BY id DESC LIMIT 1",
+                    [$uid]
+                );
+                if ($c && ($c->action ?? '') === 'accepted') $done[] = 'newsletter_optin';
+            } catch (\Throwable $ex) { /* ignore */ }
+        }
+
+        // v1.2: Tagebuch-Nutzung robust ueber einen echten Eintrag ableiten.
         if (!in_array('diary_use', $done, true)) {
             try {
                 $e = $this->db->queryOne(
@@ -116,9 +124,7 @@ class MemberOnboardingChecklistController
             } catch (\Throwable $ex) { /* ignore */ }
         }
 
-        // v1.2: Erster Post robust ueber die posts-Tabelle ableiten. Die
-        // Punktevergabe (community_post) greift erst ab 80 Zeichen (Anti-
-        // Farming) — der Task soll aber schon beim ersten echten Post haken.
+        // v1.2: Erster Post robust ueber die posts-Tabelle ableiten.
         if (!in_array('community_post', $done, true)) {
             $p = $this->db->queryOne(
                 "SELECT id FROM posts
