@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando.de — Cron: Hourly v2.3
+ * glulando.de — Cron: Hourly v2.4
+ * v2.4 (21.08.2026): + runMailQuotaAlert() — warnt per Mail, wenn die
+ *      Hochrechnung 70/85/95 % des Mailjet-Kontingents erreicht. BEWUSST
+ *      warn-only: kein Throttle, kein Blocker im Sendepfad. Ein Zaehl-
+ *      oder Klassifikationsfehler wuerde sonst transaktionale Mails
+ *      (Zugangsdaten, Double-Opt-in) unterdruecken — das Risiko ist
+ *      groesser als der Nutzen. Definiert in
+ *      src/cron/mail-quota-alert-runner.php.
  * v2.3 (19.08.2026): + runWsfHeartbeatCheck() — prueft, ob der MINUETLICHE
  *      Cron noch laeuft, und alarmiert per Mail. Bewusst hier: am 19.08.
  *      fehlte der Crontab-Eintrag fuer cron-minutely.php, der Workshop-Funnel
@@ -78,3 +85,7 @@ runBookingReminders();
 if (function_exists('runWsfHeartbeatCheck')) {
     runWsfHeartbeatCheck();
 }
+
+// v2.4: Mail-Kontingent-Warnung (warn-only, blockiert nichts)
+require_once __DIR__ . '/../src/cron/mail-quota-alert-runner.php';
+runMailQuotaAlert();
