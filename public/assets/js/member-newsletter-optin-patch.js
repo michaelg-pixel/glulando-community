@@ -1,20 +1,24 @@
 /**
- * glulando — Benachrichtigungen: Push + Newsletter v2.5
+ * glulando — Benachrichtigungen: Push + Newsletter v2.6
  * 21.08.2026
+ *
+ * v2.6 21.08.2026: + window.GlNotifySheet() als oeffentlicher Einstieg. Die
+ *   "Erste Schritte"-Checkliste (member-onboarding-checklist.js v1.7) oeffnet
+ *   damit den E-Mail-Task direkt, statt ins Leere zu navigieren. Ausserdem:
+ *   ist bereits alles aktiv, sagt das Sheet das kurz, statt gar nicht zu
+ *   reagieren (toter "Einstellen"-Button auf /profile).
  *
  * v2.5 21.08.2026: NUR NOCH ZEIGEN, WAS ES WIRKLICH GIBT.
  *   Das Sheet warb mit "+50" fuer Push und "+50" fuer E-Mail — auch dann,
  *   wenn die Push-Aktivierung im Browser scheiterte (Permission verweigert,
- *   Prompt ignoriert, iOS ohne installierte PWA). Der Member sah also 100,
- *   bekam 50, und die Frage kam nie wieder. Belegt: user 409/410 haben
- *   newsletter_optin-Punkte, aber keine Zeile in push_subscriptions.
+ *   Prompt ignoriert, iOS ohne installierte PWA, Inkognito-Fenster). Der
+ *   Member sah also 100, bekam 50, und die Frage kam nie wieder.
  *   Neu:
  *     - Der Status-Endpoint (MarketingConsentController v1.3) liefert
  *       mail_active + push_active. Erledigte Zeilen werden ausgeblendet,
  *       die Summe oben zaehlt nur noch offene Kanaele.
  *     - Fehlt die Push-Subscription, zeigt der Server das Sheet nach ein
- *       paar Tagen erneut — dann nur mit der Push-Zeile. Wegklicken heisst
- *       damit wieder "spaeter" statt "nie".
+ *       paar Tagen erneut — dann nur mit der Push-Zeile.
  *     - Scheitert die Aktivierung, sagt das Sheet das offen, statt still
  *       zu schliessen und die Punkte schuldig zu bleiben.
  *
@@ -34,9 +38,7 @@
  * v2.1 07.08.2026: "Spaeter" bedeutet spaeter statt nie ({ postpone: true }).
  *
  * v2.0: Bottom-Sheet mit BEIDEN Opt-ins an document.body — unabhaengig vom
- *   Feed-Layout. Die Push-Karte aus member-push-settings.js rendert im Lite-
- *   Layout nicht mehr (Anker entfernt), die Feed-Karte aus v1.0 hing am
- *   falschen Container. Zusaetzlich: dauerhafter Einstieg auf /profile.
+ *   Feed-Layout. Zusaetzlich: dauerhafter Einstieg auf /profile.
  *
  * v1.0: Newsletter-Karte im Feed.
  *
@@ -109,7 +111,7 @@
     try {
       if (typeof Toast === 'undefined') return;
       if (Toast.info) Toast.info(msg);
-      else if (Toast.error) Toast.error(msg);
+      else if (Toast.success) Toast.success(msg);
     } catch (e) {}
   }
 
@@ -152,8 +154,7 @@
 
   /**
    * v2.4: Push-Punkte anfordern. Wird NUR aufgerufen, wenn /push/subscribe
-   * bereits mit ok geantwortet hat — der serverseitige Subscription-Check
-   * kann dann nicht mehr ins Leere laufen.
+   * bereits mit ok geantwortet hat.
    */
   function awardPush() {
     return fetch(PUSH_API + '/reward-optin', {
@@ -168,10 +169,7 @@
       .catch(function () { return 0; });
   }
 
-  /**
-   * Guard von member-push-reward-patch.js setzen — so bleibt es bei EINER
-   * Meldung fuer dieselbe Sache.
-   */
+  /** Guard von member-push-reward-patch.js setzen — eine Meldung genuegt. */
   function markPushRewardDone() {
     try {
       var uid = userId();
@@ -179,9 +177,7 @@
     } catch (e) {}
   }
 
-  /**
-   * v2.3: liefert die tatsaechlich vergebenen Punkte zurueck (0 wenn keine).
-   */
+  /** v2.3: liefert die tatsaechlich vergebenen Punkte zurueck (0 wenn keine). */
   function setNewsletter(accepted) {
     return sendConsent({ accepted: accepted })
       .then(function (res) {
@@ -282,14 +278,19 @@
       '<span class="gl-nt-sl"></span></label></div>';
   }
 
-  function openSheet() {
+  function openSheet(fromUser) {
     if (shown || document.getElementById(SHEET_ID)) return;
 
     // v2.5: Nur offene Kanaele anbieten. Punkte gibt es je Kanal genau
     // einmal — was schon aktiv ist, darf weder Zeile noch Chip bekommen.
     var showPush = pushSupported() && Notification.permission !== 'denied' && !pushActive;
     var showMail = !mailActive;
-    if (!showPush && !showMail) { releaseLegacy(); return; }
+    if (!showPush && !showMail) {
+      releaseLegacy();
+      // v2.6: Auf Klick hin nicht wortlos nichts tun.
+      if (fromUser) toastInfo('Alles schon aktiv \u2014 Push und E-Mail sind eingeschaltet.');
+      return;
+    }
 
     shown = true;
     styles();
@@ -334,7 +335,8 @@
 
       Promise.all(jobs).then(function (res) {
         var pushOk = wantPush && res && res.length > 1 && res[1] === true;
-        if (pushOk) releaseLegacy(); else snoozeLegacyDays(3);
+        if (pushOk) { pushActive = true; releaseLegacy(); } else snoozeLegacyDays(3);
+        if (showMail && wantMail) mailActive = true;
         removeLegacyBanner();
 
         var mailPts = parseInt(res && res[0], 10) || 0;
@@ -343,8 +345,9 @@
           var sum = mailPts + (parseInt(pushPts, 10) || 0);
           if (sum > 0) {
             toast('\uD83C\uDF89 Aktiviert \u2014 +' + sum + ' Punkte gutgeschrieben!');
-            pointsChanged();
           }
+          // Checkliste/Widgets ziehen nach, auch wenn nur der Status wechselte.
+          pointsChanged();
           // v2.5: Ehrlich bleiben, wenn der Browser die Freigabe verweigert
           // hat — sonst bleibt der beworbene Bonus unerklaert offen.
           if (wantPush && !pushOk) {
@@ -359,8 +362,6 @@
     });
 
     document.getElementById('gl-nt-no').addEventListener('click', function () {
-      // v2.1: Kein "Nein" — nur vertagen. Der Server fragt nach ein paar
-      // Tagen erneut, bis eine echte Entscheidung vorliegt.
       postpone();
       snoozeLegacyDays(3);
       removeLegacyBanner();
@@ -392,11 +393,22 @@
     if (shown || !inApp() || !token()) return;
     fetchStatus()
       .then(function (d) {
-        if (d.show) { setTimeout(openSheet, 1200); return; }
+        if (d.show) { setTimeout(function () { openSheet(false); }, 1200); return; }
         releaseLegacy();
       })
       .catch(function () { releaseLegacy(); });
   }
+
+  /**
+   * v2.6: Oeffentlicher Einstieg — genutzt von der "Erste Schritte"-Checkliste
+   * und vom /profile-Button. Laedt den Status frisch, damit die Chips stimmen.
+   */
+  window.GlNotifySheet = function () {
+    shown = false;
+    return fetchStatus()
+      .then(function () { openSheet(true); })
+      .catch(function () { openSheet(true); });
+  };
 
   // ─── Dauerhafter Einstieg auf /profile ───
   function profileEntry() {
@@ -419,8 +431,7 @@
     host.appendChild(card);
 
     document.getElementById('gl-nt-open').addEventListener('click', function () {
-      shown = false;
-      fetchStatus().then(openSheet).catch(openSheet);
+      window.GlNotifySheet();
     });
   }
 
