@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — OnboardingSequenceService v1.2
+ * glulando.de — OnboardingSequenceService v1.3
+ * v1.3 (21.08.2026) — Day-0-Post-Text ist nicht mehr statisch.
+ *   Bisher war jeder Willkommens-Post wortgleich; bei mehreren Neuanmeldungen
+ *   pro Tag standen identische Posts untereinander im Feed. Jetzt liefert
+ *   WelcomePostVariants::build() abwechselnde Texte (6 Varianten, Rotation
+ *   ueber die Anzahl bisheriger Day-0-Posts der Webapp). Kein KI-Call.
  * v1.2 (20.08.2026) — vier Fixes an der Community-Begruessung (Day 0):
  *   1) ZEITFENSTER: 'created_at >= NOW() - 2 HOUR' -> 7 TAGE.
  *      Zusammen mit dem 1x-taeglichen Cron (10:00) wurde faktisch nur
@@ -175,16 +180,18 @@ class OnboardingSequenceService
             ? implode(', ', array_slice($specLabels, 0, 6))
             : 'Mindset, Strategie, Gewohnheiten';
 
-        $postContent = "@{$memberName} Herzlich willkommen in der Community! 🎉\n\n"
-            . "Ich bin {$agentName} — schön dass du da bist.\n\n"
-            . "**Was du hier direkt machen kannst:**\n"
-            . "✅ Schreib einfach was dich gerade beschäftigt — unsere Experten antworten dir\n"
-            . "✅ Stell eine Frage und bekomme einen konkreten Plan oder eine Checkliste\n"
-            . "✅ Bitte um eine Analyse deiner Situation\n"
-            . "✅ Hol dir ein Template, eine Vorlage oder eine Berechnung\n"
-            . "✅ Nutze den KI-Coach-Chat für persönliche Begleitung\n\n"
-            . "**Unsere Experten in dieser Community:** {$specList}\n\n"
-            . "Worüber möchtest du als Erstes sprechen? 👇";
+        // v1.3: Rotierender Text statt immer demselben Post.
+        $seed = 0;
+        try {
+            $row = $this->db->queryOne(
+                "SELECT COUNT(*) AS c FROM agent_onboarding WHERE webapp_id = ? AND day_number = 0",
+                [$wid]
+            );
+            $seed = (int)($row->c ?? 0);
+        } catch (\Throwable $e) {
+            $seed = $userId;
+        }
+        $postContent = WelcomePostVariants::build($memberName, $agentName, $specList, $seed);
 
         $postId = $this->db->insert(
             "INSERT INTO posts (webapp_id, user_id, content, space_id, fake_member_id,
