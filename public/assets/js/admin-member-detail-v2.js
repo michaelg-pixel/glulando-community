@@ -1,5 +1,7 @@
 /**
- * admin-member-detail-v2.js v3.4 (Lite-Cleanup)
+ * admin-member-detail-v2.js v3.5 (Lite-Cleanup)
+ * v3.5:   + Workshop/Webinar-Sektion: Sehdauer (watch_pct + Minuten),
+ *         Fortschrittsbalken, "Heisser Lead"-Badge ab 80% Sehdauer.
  * v3.4:   DSGVO-Sektion an Consent-Typen des /join-Gates angeglichen:
  *         - KI-Zeile erkennt jetzt 'ai_disclosure' ODER 'ai_profiling'
  *         - + Widerruf-Verzicht-Zeile (withdrawal_waiver, §356 BGB)
@@ -81,6 +83,10 @@ function injectCSS(){
         '.amd2-sale-row{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid rgba(128,128,128,.08);font-size:12px;gap:8px}',
         '.amd2-sale-row:last-child{border-bottom:none}',
         '.amd2-sale-empty{text-align:center;font-size:12px;opacity:.55;padding:14px 0}',
+        '.amd2-web-row{padding:8px 0;border-bottom:1px solid rgba(128,128,128,.08)}',
+        '.amd2-web-row:last-child{border-bottom:none}',
+        '.amd2-web-track{height:6px;border-radius:3px;background:rgba(128,128,128,.15);margin-top:6px;overflow:hidden}',
+        '.amd2-web-fill{height:100%;border-radius:3px;transition:width .4s}',
         '.amd2-dsgvo-row{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid rgba(128,128,128,.1);font-size:12px}',
         '.amd2-dsgvo-row:last-child{border-bottom:none}',
         '.amd2-dsgvo-ok{color:#16a34a;font-weight:700}.dark .amd2-dsgvo-ok{color:#4ade80}',
@@ -162,6 +168,9 @@ function renderDetail(d,ins,ov,mid){
 
     html+=renderChart(beh.act_weekly||[]);
 
+    // v3.5: Workshop/Webinar-Teilnahme direkt nach dem Chart — wichtigstes Lead-Signal
+    html+=renderWebinars(d.webinars||[]);
+
     if(ai.profile){
         html+='<div class="amd2-sec"><p class="amd2-sh"><span>\uD83E\uDD16 KI-Analyse</span></p><div class="amd2-ai"><p>'+esc(ai.profile)+'</p>';
         var tags='';
@@ -219,6 +228,26 @@ function renderDetail(d,ins,ov,mid){
 
     bd.innerHTML=html;
     bindActions(mid,name,ov);
+}
+
+// v3.5: Workshop/Webinar-Sektion mit Sehdauer + Heisser-Lead-Badge
+function renderWebinars(list){
+    if(!list||!list.length)return '';
+    var rows=list.map(function(w){
+        var pct=Math.max(0,Math.min(100,parseInt(w.watch_pct)||0));
+        var durMin=parseInt(w.duration_minutes)||0;
+        var mins=durMin?Math.round(pct/100*durMin):null;
+        var col=pct>=80?'#16a34a':(pct>=40?'#f59e0b':'#ef4444');
+        var badge=pct>=80?' <span class="amd2-tag amd2-tg" style="margin-left:4px">\uD83D\uDD25 Hei\u00dfer Lead</span>':'';
+        return '<div class="amd2-web-row">'+
+            '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px">'+
+            '<div style="font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0">'+esc(w.title||'Webinar')+badge+'</div>'+
+            '<div style="white-space:nowrap;font-weight:700;color:'+col+'">'+pct+'%'+(mins!==null?' \u00b7 '+mins+' Min':'')+'</div></div>'+
+            '<div class="amd2-web-track"><div class="amd2-web-fill" style="width:'+pct+'%;background:'+col+'"></div></div>'+
+            '<div style="font-size:10px;opacity:.5;margin-top:4px">'+(w.attended?'Teilgenommen':'Nur registriert')+' \u00b7 '+fmtRel(w.room_opened_at||w.registered_at)+'</div>'+
+            '</div>';
+    }).join('');
+    return '<div class="amd2-sec"><p class="amd2-sh"><span>\uD83C\uDFA5 Workshop / Webinar</span></p><div class="amd2-card" style="padding:6px 14px">'+rows+'</div></div>';
 }
 
 function renderAffiliateSales(sales,sum){
