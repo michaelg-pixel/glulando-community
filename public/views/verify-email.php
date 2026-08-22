@@ -1,7 +1,19 @@
 <?php
 /**
- * glulando — Standalone Zugangs-Seite v2.6.1
+ * glulando — Standalone Zugangs-Seite v2.7
  * Keine SPA, kein 500-Script-Overhead. Laedt in Millisekunden.
+ *
+ * v2.7 22.08.2026: + ZIEL-SPACE. Steht ?openSpace={id} in der URL (z.B. der
+ *   Link unter einem YouTube-Video, der in einen bestimmten Space fuehren
+ *   soll), wird die Zahl beim Anfordern als open_space mitgeschickt.
+ *   MagicLinkController v1.5 merkt sie serverseitig am Konto vor
+ *   (users.signup_open_space) und liefert sie beim Einloesen als
+ *   redirect_to zurueck — auch dann, wenn der Mail-Link in einem anderen
+ *   Browser geoeffnet wird (Gmail-/Instagram-Webview), wo localStorage und
+ *   damit der bisherige Weg /dashboard?openSpace= verloren gehen.
+ *   Nur eine reine Ziffernfolge wird uebergeben, nie ein Pfad. safeTarget()
+ *   bleibt unveraendert und laesst weiterhin ausschliesslich relative
+ *   In-App-Pfade durch.
  *
  * v2.6.1 15.08.2026: Header sichtbar aufgewertet — die Tenant-Primaerfarbe
  *   ist bei vielen Communities ein neutrales Dunkelgrau (#1f2937), darin ging
@@ -373,6 +385,14 @@ body.gl-sticky{padding-bottom:84px}
   var body = document.getElementById('body');
   var hdr = document.getElementById('hdr');
 
+  /* v2.7: Ziel-Space aus der Kampagnen-URL. Nur eine reine Ziffernfolge —
+     alles andere wird verworfen. Der Server prueft zusaetzlich, ob der
+     Space in dieser Community existiert und aktiv ist. */
+  var openSpace = (function(){
+    var v = p.get('openSpace') || p.get('open_space') || '';
+    return /^[0-9]{1,18}$/.test(v) ? v : '';
+  })();
+
   function esc(s){ var d=document.createElement('div'); d.textContent = s||''; return d.innerHTML; }
 
   function dec(s){ var d=document.createElement('textarea'); d.innerHTML = s||''; return d.value; }
@@ -573,6 +593,9 @@ body.gl-sticky{padding-bottom:84px}
         var val = p.get(k) || (k === 'ref_code' ? p.get('ref') : null);
         if (val) payload[k] = val;
       });
+      // v2.7: Ziel-Space serverseitig vormerken (ueberlebt den Browserwechsel
+      // beim Klick auf den Mail-Link).
+      if (openSpace) payload.open_space = openSpace;
 
       post('/api/v1/auth/magic', payload)
       .then(function(res){
