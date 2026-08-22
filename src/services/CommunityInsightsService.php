@@ -1,12 +1,22 @@
 <?php
 /**
- * glulando.de — CommunityInsightsService v1.0 (12.08.2026)
+ * glulando.de — CommunityInsightsService v1.1 (22.08.2026)
  * Bedarfsanalyse: "Was wollen meine Member — welche Themen, welche Kurse,
  * was koennte ich verkaufen?" Sammelt echte Member-Aeusserungen der letzten
  * 30 Tage (Posts, Kommentare, KI-Chat, Support-Betreffs), 1 KI-Call,
  * Ergebnis in `community_insights` (1 Datensatz je Woche).
  * DSGVO: nur Inhalte, KEINE Namen/Mails/IDs an die KI. KI-eigene Inhalte
  * (Experten/Fake-Member) werden ausgeschlossen.
+ *
+ * v1.1 (22.08.2026): + UMFRAGE-ERGEBNISSE als Signalquelle.
+ *       Umfragen sind das haerteste Bedarfs-Signal einer Community: ein Klick
+ *       ist eine bewusste Entscheidung, waehrend Posts/Kommentare nur die
+ *       lautesten Mitglieder abbilden. Bisher wurden Poll-Votes ueberhaupt
+ *       nicht ausgewertet. Jetzt: aktive + abgelaufene Umfragen der letzten
+ *       POLL_WINDOW_DAYS (90) Tage inkl. Stimmenverteilung je Option gehen
+ *       als eigener Block in den KI-Prompt, mit Hinweis auf hoehere
+ *       Gewichtung. Nur Umfragen mit mindestens einer Stimme.
+ *       Rein additiv — bestehende Quellen, Speicherung und Schema unveraendert.
  */
 
 namespace Glulando\Services;
@@ -21,6 +31,10 @@ class CommunityInsightsService
     private const MAX_ITEMS   = 50;  // Schnipsel je Quelle (Token-Limit)
     private const MAX_LEN     = 240; // Zeichen je Schnipsel
     private const MIN_SAMPLE  = 5;   // darunter keine Analyse
+
+    /** v1.1: Umfragen laufen laenger als der 30-Tage-Textzyklus. */
+    private const POLL_WINDOW_DAYS = 90;
+    private const MAX_POLLS        = 10;
 
     public function __construct() { $this->db = Database::getInstance(); }
 
@@ -46,7 +60,8 @@ class CommunityInsightsService
         $sample = $this->collectSample($wid);
 
         $count = count($sample['posts']) + count($sample['comments'])
-               + count($sample['chats']) + count($sample['tickets']);
+               + count($sample['chats']) + count($sample['tickets'])
+               + count($sample['polls']); // v1.1
 
         if ($count < self::MIN_SAMPLE) {
             return $this->store($wid, $period, $stats, $sample, null,
@@ -103,7 +118,8 @@ class CommunityInsightsService
     private function collectSample(int $wid): array
     {
         $d = self::WINDOW_DAYS; $lim = self::MAX_ITEMS;
-        $out = ['posts' => [], 'comments' => [], 'chats' => [], 'tickets' => [], 'courses' => []];
+        $out = ['posts' => [], 'comments' => [], 'chats' => [], 'tickets' => [],
+                'courses' => [], 'polls' => []];
 
         $out['posts'] = $this->pluck(
             "SELECT content FROM posts
@@ -135,6 +151,66 @@ class CommunityInsightsService
             "SELECT title AS content FROM courses
               WHERE webapp_id = ? AND status = 'published' ORDER BY id DESC LIMIT 30", [$wid]);
 
+        $out['polls'] = $this->collectPolls($wid); // v1.1
+
+        return $out;
+    }
+
+    /**
+     * v1.1: Umfragen + Stimmenverteilung als lesbare Zeilen.
+     * Format: "Frage? | Option A: 7 (58%), Option B: 5 (42%) | 12 Stimmen"
+     * Nur Umfragen mit mindestens einer Stimme — leere Umfragen sind kein Signal.
+     */
+    private function collectPolls(int $wid): array
+    {
+        $d = self::POLL_WINDOW_DAYS; $lim = self::MAX_POLLS;
+        try {
+            $rows = $this->db->query(
+                "SELECT id, metadata FROM posts
+                  WHERE webapp_id = ? AND archived_at IS NULL
+                    AND metadata IS NOT NULL
+                    AND JSON_EXTRACT(metadata, '$.poll') IS NOT NULL
+                    AND created_at >= DATE_SUB(NOW(), INTERVAL {$d} DAY)
+                  ORDER BY created_at DESC LIMIT {$lim}", [$wid]) ?: [];
+        } catch (\Throwable $e) {
+            error_log('[Insights] polls: ' . $e->getMessage());
+            return [];
+        }
+
+        $out = [];
+        foreach ($rows as $r) {
+            $meta = json_decode((string)($r->metadata ?? ''), true);
+            $poll = is_array($meta) ? ($meta['poll'] ?? null) : null;
+            if (!$poll || empty($poll['options']) || !is_array($poll['options'])) continue;
+
+            $opts = array_values($poll['options']);
+            $counts = array_fill(0, count($opts), 0);
+
+            try {
+                $vr = $this->db->query(
+                    "SELECT option_idx, COUNT(*) AS c FROM post_poll_votes
+                      WHERE post_id = ? GROUP BY option_idx", [(int)$r->id]) ?: [];
+            } catch (\Throwable $e) { continue; }
+
+            foreach ($vr as $v) {
+                $i = (int)$v->option_idx;
+                if ($i >= 0 && $i < count($counts)) $counts[$i] = (int)$v->c;
+            }
+
+            $total = array_sum($counts);
+            if ($total < 1) continue;
+
+            $parts = [];
+            foreach ($opts as $i => $o) {
+                $c = $counts[$i];
+                $p = (int)round(($c / $total) * 100);
+                $parts[] = mb_substr(trim(strip_tags((string)$o)), 0, 80) . ": {$c} ({$p}%)";
+            }
+
+            $q = trim(strip_tags((string)($poll['question'] ?? 'Umfrage')));
+            $out[] = mb_substr($q, 0, 200) . ' | ' . implode(', ', $parts)
+                   . ' | ' . $total . ' Stimmen';
+        }
         return $out;
     }
 
@@ -173,6 +249,7 @@ class CommunityInsightsService
         $user = "COMMUNITY: " . ($app->name ?? '-') . "\n"
             . "NISCHE: " . ($app->niche ?: 'unbekannt') . "\n"
             . "ZAHLEN (30 Tage): " . json_encode($stats, JSON_UNESCAPED_UNICODE) . "\n\n"
+            . $this->block('UMFRAGE-ERGEBNISSE (echte Abstimmungen — staerkstes Bedarfssignal, hoeher gewichten als Einzelaeusserungen; bei unter 5 Stimmen nur als Tendenz behandeln)', $sample['polls'])
             . $this->block('MEMBER-POSTS', $sample['posts'])
             . $this->block('MEMBER-KOMMENTARE', $sample['comments'])
             . $this->block('FRAGEN AN DEN KI-COACH', $sample['chats'])
@@ -182,10 +259,13 @@ class CommunityInsightsService
             . "1. top_themen: max. 5 Themen, die die Mitglieder wirklich beschaeftigen.\n"
             . "2. offene_fragen: max. 5 Fragen, die haeufig auftauchen.\n"
             . "3. kaufsignale: max. 5 konkrete Hinweise auf Zahlungsbereitschaft (nur wenn belegt, sonst leeres Array).\n"
-            . "4. kurs_ideen: max. 3 Kurse, die auf der Datenlage basieren und noch nicht existieren.\n"
+            . "4. kurs_ideen: max. 3 Kurse, die auf der Datenlage basieren und noch nicht existieren. "
+            . "Wenn eine Umfrage eine klare Mehrheitsoption zeigt, muss mindestens eine Kursidee genau dieses Problem loesen.\n"
             . "5. produkt_ideen: max. 3 weitere Angebote (typ z.B. Vorlage, Tool, Gruppen-Coaching, Affiliate-Produkt).\n"
-            . "6. naechste_schritte: max. 3 konkrete Handlungen fuer diese Woche.\n"
-            . "7. zusammenfassung: max. 3 Saetze Klartext fuer den Admin.\n"
+            . "6. naechste_schritte: max. 3 konkrete Handlungen fuer diese Woche. "
+            . "Beziehe dich, wo moeglich, auf die Umfrage-Ergebnisse (z.B. Folge-Post, Freebie oder Kursmodul zur meistgewaehlten Option).\n"
+            . "7. zusammenfassung: max. 3 Saetze Klartext fuer den Admin. "
+            . "Nenne darin das Ergebnis der wichtigsten Umfrage, falls vorhanden.\n"
             . "Wenn ein Punkt nicht belegbar ist: leeres Array. Lieber weniger als erfunden.\n\n"
             . "JSON-Schema (exakt diese Schluessel):\n" . $schema;
 
@@ -217,6 +297,10 @@ class CommunityInsightsService
         foreach (array_merge($sample['posts'], $sample['comments'], $sample['chats']) as $t) {
             if (str_contains($t, '?')) $questions++;
         }
+
+        /* v1.1: Umfragen-Anzahl in stats_json mitschreiben, damit im Admin
+           sichtbar ist, worauf die Analyse beruht. */
+        $stats['polls_analyzed'] = count($sample['polls'] ?? []);
 
         $this->db->execute(
             "INSERT INTO community_insights
