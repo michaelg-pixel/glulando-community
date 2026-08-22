@@ -1,6 +1,20 @@
 /**
- * community-poll-render.js v2.7 (26.05.2026)
+ * community-poll-render.js v2.8 (22.08.2026)
  *
+ * v2.8: KLEINE-STICHPROBEN-FIX. Der Balken zeigte immer count/total — bei der
+ *       ersten Stimme stand eine Option damit auf 100% und war randvoll, bei
+ *       zwei Stimmen auf 50/50. Optisch wirkte eine frische Umfrage dadurch
+ *       wie eine abgeschlossene ("nach drei Klicks ist der Balken voll"),
+ *       obwohl von 91 Mitgliedern erst 2 abgestimmt hatten.
+ *       Neu: unter MIN_VOTES_FOR_PCT (5) Stimmen
+ *         - KEINE Prozentangabe, stattdessen die absolute Stimmenzahl
+ *         - Balken skaliert an der staerksten Option statt an 100%, und
+ *           zusaetzlich gedeckelt (SMALL_N_MAX_FILL), damit auch die
+ *           fuehrende Option nie voll aussieht
+ *         - dezenter Hinweis, ab wann Prozente erscheinen
+ *       Ab 5 Stimmen unveraendert wie bisher (echte Prozente, 0-100%).
+ *       Reines Rendering — Backend, DB und gespeicherte Votes bleiben gleich,
+ *       die Umstellung wirkt daher sofort auch auf bestehende Umfragen.
  * v2.7: STICKY-FALSE-FIX (Kernursache "Umfrage erscheint nie"). Bisher setzte
  *       EIN einziger Fehlschlag von GET /polls/{id} (Race mit /set, Timing,
  *       kurzzeitiger Auth/Netz, Space-Feed-Reload) _cache[pid]=false DAUERHAFT
@@ -32,6 +46,11 @@ var _miss = {};      // v2.7: pid -> Anzahl Fehlschlaege (vor endgueltigem false
 var MISS_MAX = 6;    // v2.7: so oft retryen bevor "kein Poll" feststeht (~18s bei 3s-Scan)
 var _ioObserved = new WeakSet();
 var _io = null;
+
+/* v2.8: ab wie vielen Stimmen Prozente aussagekraeftig sind */
+var MIN_VOTES_FOR_PCT = 5;
+/* v2.8: max. Balkenfuellung solange die Stichprobe klein ist (in %) */
+var SMALL_N_MAX_FILL = 70;
 
 /* v2.4: Farb-Themes – matcht Backend-Whitelist */
 var COLOR_THEMES = {
@@ -68,13 +87,15 @@ if (!document.getElementById('app-pollr-css')) {
         '.poll-box.dark .poll-opt-pct{color:#c4b5fd}'+
         '.poll-box .poll-meta{margin-top:8px;font-size:11px;color:#6b7280;display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px}'+
         '.poll-box.dark .poll-meta{color:#a78bfa}'+
+        '.poll-box .poll-earlynote{margin-top:6px;font-size:10.5px;color:#9ca3af;line-height:1.4}'+
+        '.poll-box.dark .poll-earlynote{color:#8b7fc7}'+
         '.poll-box .poll-expired{color:#dc2626;font-weight:600}'+
         '.poll-box .poll-admin-badge{font-size:10px;background:var(--poll-badge);color:var(--poll-dark);padding:1px 6px;border-radius:6px;font-weight:600;margin-left:auto}'+
         '@media(max-width:480px){.poll-box{margin:10px 8px;padding:10px}}';
     document.head.appendChild(s);
 }
 
-console.log('[poll-render] v2.7 loaded');
+console.log('[poll-render] v2.8 loaded');
 
 function isDarkContext(node){ return !!(node && node.closest && node.closest('.wa-bubble-wrap')); }
 function pct(part, total){ if (!total) return 0; return Math.round((part / total) * 100); }
@@ -120,16 +141,35 @@ function renderInto(card, postId, data){
     var admin = isAdmin();
     var showResults = hasVoted || data.expired || admin;
 
+    /* v2.8: Prozente erst ab MIN_VOTES_FOR_PCT — davor absolute Zahlen und
+       ein an der staerksten Option skalierter, gedeckelter Balken. */
+    var counts = data.counts || [];
+    var showPct = total >= MIN_VOTES_FOR_PCT;
+    var maxCount = 0;
+    for (var mi = 0; mi < counts.length; mi++) {
+        if ((counts[mi] || 0) > maxCount) maxCount = counts[mi] || 0;
+    }
+
+    function fillWidth(count){
+        if (!count) return 0;
+        if (showPct) return pct(count, total);
+        if (!maxCount) return 0;
+        return Math.round((count / maxCount) * SMALL_N_MAX_FILL);
+    }
+    function valueLabel(count){
+        if (showPct) return pct(count, total) + '% (' + count + ')';
+        return count + (count === 1 ? ' Stimme' : ' Stimmen');
+    }
+
     var optsHtml = (data.options || []).map(function(o, i){
-        var count = (data.counts || [])[i] || 0;
-        var p = pct(count, total);
+        var count = counts[i] || 0;
         var voted = data.my_vote === i;
         var disabled = !canVote;
         return '<div class="poll-opt'+(voted?' voted':'')+(disabled?' disabled':'')+'" data-idx="'+i+'">'+
-            (showResults ? '<div class="poll-fill" style="width:'+p+'%"></div>' : '')+
+            (showResults ? '<div class="poll-fill" style="width:'+fillWidth(count)+'%"></div>' : '')+
             '<div class="poll-opt-row">'+
                 '<span class="poll-opt-label">'+esc(o)+(voted ? ' ✓' : '')+'</span>'+
-                (showResults ? '<span class="poll-opt-pct">'+p+'% ('+count+')</span>' : '')+
+                (showResults ? '<span class="poll-opt-pct">'+valueLabel(count)+'</span>' : '')+
             '</div>'+
         '</div>';
     }).join('');
@@ -137,10 +177,17 @@ function renderInto(card, postId, data){
     var expiryText = data.expired ? '<span class="poll-expired">Umfrage abgelaufen</span>' : (fmtExpiry(data.expires_at) || '');
     var adminBadge = (admin && !hasVoted && !data.expired) ? '<span class="poll-admin-badge">Live</span>' : '';
 
+    /* v2.8: erklaert die fehlenden Prozente — nur solange Ergebnisse sichtbar
+       sind, die Stichprobe klein ist und ueberhaupt schon abgestimmt wurde. */
+    var earlyNote = (showResults && !showPct && total > 0)
+        ? '<div class="poll-earlynote">Prozentwerte erscheinen ab '+MIN_VOTES_FOR_PCT+' Stimmen.</div>'
+        : '';
+
     box.innerHTML =
         '<div class="poll-q">📊 '+esc(data.question || 'Umfrage')+adminBadge+'</div>'+
         '<div class="poll-opts">'+optsHtml+'</div>'+
-        '<div class="poll-meta"><span>'+total+' Stimme'+(total===1?'':'n')+'</span><span>'+expiryText+'</span></div>';
+        '<div class="poll-meta"><span>'+total+' Stimme'+(total===1?'':'n')+'</span><span>'+expiryText+'</span></div>'+
+        earlyNote;
 
     if (canVote) {
         box.querySelectorAll('.poll-opt').forEach(function(el){
@@ -356,5 +403,5 @@ setInterval(function(){
     });
 }, 20000);
 
-console.log('[poll-render] v2.7 ready');
+console.log('[poll-render] v2.8 ready');
 })();
