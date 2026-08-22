@@ -1,6 +1,19 @@
 <?php
 /**
- * glulando.de — Email Verify Controller v2.1.1
+ * glulando.de — Email Verify Controller v2.2
+ * v2.2 22.08.2026: + ZIEL-SPACE. Wer ueber einen externen Kanal
+ *        (YouTube-Video, Newsletter) mit einem konkreten Versprechen kommt
+ *        — "die Aufloesung liegt im Space X" — landete nach der
+ *        Bestaetigung im allgemeinen Feed. Der Weg /dashboard?openSpace={id}
+ *        traegt das Ziel im localStorage und geht verloren, sobald der
+ *        Mail-Link in einem anderen Browser-Kontext geoeffnet wird
+ *        (Gmail-/Instagram-Webview). Deshalb wird die Absicht jetzt beim
+ *        Anfordern serverseitig vermerkt (MagicLinkController v1.5,
+ *        users.signup_open_space) und hier EINMALIG verbraucht.
+ *        Reihenfolge bewusst zuletzt: gekaufter Plugin-Kurs, Geschenk und
+ *        die Verwaltungsebene von Admin/Superadmin haben allesamt Vorrang —
+ *        der Ziel-Space greift nur dort, wo sonst das Mitglieder-Dashboard
+ *        stuende. Fail-silent, ohne Vormerkung bleibt alles wie bisher.
  * v2.1.1 18.08.2026: FIX zu v2.1. Der Geschenk-Typ "preview" wurde auf
  *        /courses/{slug}/learn geleitet — den Player fuer VOLLZUGANG. Ein
  *        Enrollment mit scope='preview' besteht dessen Zugriffspruefung
@@ -103,6 +116,7 @@ use Glulando\Services\MailjetContactService;
 use Glulando\Services\ReferralFraudService;
 use Glulando\Services\ReferralGiftGrantService;
 use Glulando\Services\ReferralGiftService;
+use Glulando\Services\SignupSpaceRedirectService;
 use Glulando\Services\WpPluginLicenseService;
 use Glulando\Helpers\AuthCookieHelper;
 
@@ -232,6 +246,13 @@ class EmailVerifyController
         };
         if ($redirectTo === null && $roleTarget !== null) {
             $redirectTo = $roleTarget;
+        }
+
+        // v2.2: Zuletzt der beim Anfordern vorgemerkte Ziel-Space. Greift nur
+        // dort, wo sonst das Mitglieder-Dashboard stuende — Kurs, Geschenk und
+        // Verwaltungsebene behalten Vorrang. Fail-silent im Service.
+        if ($redirectTo === null) {
+            $redirectTo = SignupSpaceRedirectService::consume((int)$fullUser->id);
         }
 
         Response::success([
