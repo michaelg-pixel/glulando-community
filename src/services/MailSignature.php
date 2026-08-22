@@ -1,6 +1,16 @@
 <?php
 /**
- * glulando.de — Mail Signature v1.0
+ * glulando.de — Mail Signature v1.1
+ * v1.1 22.08.2026: PHOTO_URL auf die neue Avatar-Datei gezogen.
+ *         v1.0 zeigte auf user_avatar_18_1786118191.png — den Stand VOR dem
+ *         Neu-Upload. Die Datei existierte weiterhin, lieferte aber das alte
+ *         Logo: in der Community war das neue Foto zu sehen, in den Mails
+ *         nicht. Der Avatar-Upload vergibt bei jedem Speichern einen neuen
+ *         Dateinamen mit Zeitstempel, die alte Datei bleibt liegen.
+ *         MERKE: Wird das Profilbild erneut gewechselt, zeigt diese Konstante
+ *         wieder auf eine veraltete Datei. Aktuellen Wert holen mit
+ *           SELECT avatar_url FROM users WHERE id = 18;
+ *
  * v1.0 22.08.2026: Persoenliche Absender-Signatur (Foto + Gruss) fuer JEDE
  *         ausgehende Mail. Eingebunden an genau zwei Stellen in MailService:
  *           - buildEmailHtml()    -> Fallback-/System-Mails (innerhalb der Karte)
@@ -14,15 +24,20 @@
  *   einer Information sein — der Gruss steht als Text daneben, nicht im Bild.
  *   width/height als HTML-Attribute (nicht nur CSS), weil Outlook das
  *   style-Attribut bei Bildern teilweise ignoriert und sonst die volle
- *   Dateigroesse (160px) rendert.
+ *   Dateigroesse rendert.
  */
 
 namespace Glulando\Services;
 
 class MailSignature
 {
-    /** Datei liegt unter public/uploads/avatars/ — Hauptdomain, nicht community. */
-    private const PHOTO_URL = 'https://glulando.de/uploads/avatars/user_avatar_18_1786118191.png';
+    /**
+     * Datei liegt unter public/uploads/avatars/ — Hauptdomain, nicht community:
+     * glulando.de traegt Impressum und Datenschutz, auf die der Footer ohnehin
+     * zeigt, und passt damit zur Absenderdomain. Spamfilter bewerten Bild- und
+     * Absenderdomain im Zusammenhang.
+     */
+    private const PHOTO_URL = 'https://glulando.de/uploads/avatars/user_avatar_18_1787392523.jpg';
     private const SENDER    = 'Michael Gluska';
     private const MARKER    = 'gl-mail-sig';
 
@@ -30,6 +45,12 @@ class MailSignature
     public static function isPresent(string $html): bool
     {
         return str_contains($html, self::MARKER);
+    }
+
+    /** Aktuelle Foto-URL — fuer Diagnose im CLI-Test. */
+    public static function photoUrl(): string
+    {
+        return self::PHOTO_URL;
     }
 
     /**
