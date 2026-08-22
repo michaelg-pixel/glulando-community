@@ -1,6 +1,23 @@
 <?php
 /**
- * glulando.de — PostBroadcastService v1.3
+ * glulando.de — PostBroadcastService v1.4
+ * v1.4 (2026-08-22): + DRITTER KANAL: E-MAIL (opt-in, getrennt vom Push).
+ *      Bisher erreichte ein Admin-Post nur Push + Glocke. Wer die App tagelang
+ *      nicht oeffnet und Push abgelehnt hat, erfuhr von einem neuen Video
+ *      schlicht nie. Neu: Ist im Composer zusaetzlich "E-Mail" aktiviert,
+ *      wird ein Job in post_mail_queue gelegt; der Minuten-Cron versendet
+ *      daraus die Mail mit Cover + Direktlink (PostMailNotifyService).
+ *      WARUM DAS FLAG HIER AUS DEM REQUEST GELESEN WIRD und nicht als
+ *      Parameter durchgereicht: PostController ist eine sehr grosse Datei;
+ *      ein Vollschreiben nur fuer eine Flag-Weitergabe ist das groessere
+ *      Risiko als dieser eng begrenzte Body-Zugriff. Der Aufrufpfad ist
+ *      eindeutig — broadcastNewPost() laeuft ausschliesslich im
+ *      POST /posts-Request (notify_members=1). Cron-/Autopost-Aufrufe haben
+ *      keinen JSON-Body, dort greift der Zweig nie.
+ *      $alsoMail ist trotzdem als expliziter Parameter vorhanden: sobald der
+ *      Controller das Flag einmal durchreicht, gewinnt der explizite Weg.
+ *      KEIN Tages-Cap fuer Mail: der Kanal ist bereits doppelt opt-in
+ *      (Admin-Schalter + Newsletter-Einwilligung des Empfaengers).
  * v1.3 (2026-08-21): TAGES-CAP FUER DEN PUSH-KANAL + Logging in push_send_log.
  *      Anlass: Die Workshop-Slots laufen alle 5 Minuten. Nach jedem Slot
  *      wandert ein Follow-up-Post ("hier ist dein Geschenk") in den Feed, und
@@ -31,12 +48,13 @@
  * Benachrichtigt aktive Community-Member ueber einen neuen (Admin-)Post —
  * z.B. wenn ein Kurs in die Community gepostet wird.
  *
- * Zwei Kanaele:
+ * Drei Kanaele:
  *   1. In-App-Notification (notifications-Tabelle) fuer ALLE aktiven Member
  *      der Community (ausser dem Autor selbst). Kein Limit — kostet den
  *      Member nichts und wird nur beim Oeffnen der App gesehen.
  *   2. Web-Push an alle Subscriber via PushService::sendToSegment('all').
  *      Limitiert auf MAX_PUSH_PER_DAY je webapp_id und Tag.
+ *   3. E-Mail (v1.4, opt-in): Job in post_mail_queue, Versand im Minuten-Cron.
  *
  * Opt-in: Wird NUR aufgerufen, wenn der Admin beim Posten "Member
  * benachrichtigen" aktiviert (PostController -> notify_members=true).
@@ -65,11 +83,13 @@ class PostBroadcastService
     public function __construct() { $this->db = Database::getInstance(); }
 
     /**
-     * @return array{notified:int,pushed:int,push_skipped:bool}
+     * @param bool|null $alsoMail v1.4: true/false setzt den Mail-Kanal explizit,
+     *                            null = aus dem Request-Body ableiten.
+     * @return array{notified:int,pushed:int,push_skipped:bool,mail_queued:bool}
      */
-    public function broadcastNewPost(int $webappId, int $postId, int $authorUserId, string $rawContent, ?string $link = null): array
+    public function broadcastNewPost(int $webappId, int $postId, int $authorUserId, string $rawContent, ?string $link = null, ?bool $alsoMail = null): array
     {
-        $out = ['notified' => 0, 'pushed' => 0, 'push_skipped' => false];
+        $out = ['notified' => 0, 'pushed' => 0, 'push_skipped' => false, 'mail_queued' => false];
 
         try {
             $title   = $this->buildTitle($webappId);
@@ -98,6 +118,19 @@ class PostBroadcastService
                     $out['notified']++;
                 } catch (\Throwable $e) {
                     // einzelne Inserts duerfen den Rest nicht stoppen
+                }
+            }
+
+            // 3) v1.4: E-Mail-Kanal (opt-in). Steht VOR dem Push-Cap-Return,
+            //    damit ein ausgeschoepftes Push-Kontingent die Mail nicht
+            //    unterschlaegt — beides sind getrennte Entscheidungen.
+            if ($alsoMail === null) $alsoMail = $this->wantsMailFromRequest();
+            if ($alsoMail) {
+                try {
+                    PostMailNotifyService::queue($webappId, $postId);
+                    $out['mail_queued'] = true;
+                } catch (\Throwable $e) {
+                    error_log('[PostBroadcast] mail queue: ' . $e->getMessage());
                 }
             }
 
@@ -133,6 +166,25 @@ class PostBroadcastService
         }
 
         return $out;
+    }
+
+    /**
+     * v1.4: notify_email aus dem JSON-Body des laufenden POST /posts-Requests.
+     * php://input ist seit PHP 5.6 mehrfach lesbar, der Controller hat den
+     * Body also bereits verarbeitet — wir lesen nur nach. Kein Body (CLI/Cron)
+     * oder kein Flag -> false. Wirft nie.
+     */
+    private function wantsMailFromRequest(): bool
+    {
+        try {
+            if (PHP_SAPI === 'cli') return false;
+            $raw = @file_get_contents('php://input');
+            if (!is_string($raw) || $raw === '' || strlen($raw) > 200000) return false;
+            $in = json_decode($raw, true);
+            return is_array($in) && !empty($in['notify_email']);
+        } catch (\Throwable $e) {
+            return false;
+        }
     }
 
     /**
