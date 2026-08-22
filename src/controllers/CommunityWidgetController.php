@@ -1,48 +1,45 @@
 <?php
 /**
- * CommunityWidgetController v1.15
- * v1.15: FIX Video-Widget startete automatisch. buildVideoEmbed() lieferte die
- *        Embed-URL ohne Autoplay-Parameter -> der jeweilige Player entschied
- *        selbst (Bunny.net ignoriert die Library-Einstellung beim iFrame-Embed
- *        und startete sofort). Jetzt wird autoplay explizit deaktiviert:
- *        Bunny: ?autoplay=false&preload=false&responsive=true
- *        YouTube: ?autoplay=0&rel=0 | Vimeo: ?autoplay=0 | Wistia: ?autoPlay=false
- * v1.14: FIX Leaderboard zeigte fast niemanden. wLeaderboard() filterte auf
- *        u.role = 'member'. Member sind je nach Herkunft aber 'member' ODER
- *        'free' (siehe member-free-role-alias-patch.js, das 'free' bereits
- *        als Member behandelt). Stand 30.07.2026: von allen Usern mit XP > 0
- *        hatten nur 2 die Rolle 'member' (max. 325 XP) — der Spitzenreiter
- *        mit 1.175 XP hat 'free' und fehlte komplett im Ranking.
- *        Fix: role NOT IN ('superadmin','admin') — damit sind alle echten
- *        Member drin, Betreiber-Accounts bleiben draussen (ein Coach auf
- *        Platz 1 demotiviert und verfaelscht das Ranking).
- * v1.13: FIX my_points zeigte falsche naechste Stufe. Der Controller hielt
- *        eine EIGENE Kopie der Level-Schwellen (LEVEL_NEXT_XP: 500/1500/
- *        4000/10000, nur 5 Level). Seit GamificationService v1.6 gelten aber
- *        1000/5000/15000/40000/80000/150000/300000 mit 8 Leveln. Folge: Das
- *        Widget zeigte dauerhaft "500" als naechstes Ziel und passte sich beim
- *        Level-Up nie an. Zusaetzlich rechnete das Frontend den Balken als
- *        xp_total/next_level_xp statt Fortschritt INNERHALB der Stufe.
- *        Fix: Kopie geloescht, wMyPoints() liest jetzt aus
- *        GamificationService::getProfile() (single source of truth) und
- *        liefert level_min_at / level_progress / points_to_next / is_max_level
- *        ans Frontend.
- * v1.12: + Widget-Typ 'diary_checkin' (Erfolgs-Tagebuch: Streak + Heute-Status
- *        + Gewichts-Sparkline). Daten via DiaryController::widgetData().
+ * CommunityWidgetController v1.16
+ * v1.16: LEADERBOARD MISST JETZT ECHTE AKTIVITAET, NICHT ONBOARDING.
+ *        Bisher sortierte wLeaderboard() nach user_gamification.xp_total —
+ *        also nach LIFETIME-Punkten aus ALLEN Quellen. Ein frisch
+ *        registriertes Mitglied sammelte damit in ~15 Minuten 240 Punkte
+ *        (Tour 30 + Push 50 + Newsletter 50 + Profilbild 40 + Tagebuch 60 +
+ *        Logins 10) und stand auf Platz 2 — ohne je einen Beitrag oder
+ *        Kommentar geschrieben zu haben. Das Ranking zeigte also
+ *        Onboarding-Vollstaendigkeit statt Engagement und war fuer die
+ *        anderen Member wertlos bis demotivierend.
+ *        Neu: Ranking wird live aus gamification_points berechnet und
+ *        beruecksichtigt NUR Beitrags-/Beteiligungs-Aktionen
+ *        (community_post, community_comment, post_got_traction, top_post,
+ *        helpful_answer, success_story) der letzten 30 Tage.
+ *        Punktelogik + Level bleiben UNVERAENDERT — nur die Anzeige aendert
+ *        sich. Fenster = rollende 30 Tage statt Kalendermonat, damit das
+ *        Widget am Monatsersten nicht leer dasteht.
+ *        Response-Shape bleibt identisch (id/name/avatar/xp/level) ->
+ *        keine Frontend-Aenderung noetig.
+ * v1.15: FIX Video-Widget startete automatisch — Autoplay wird jetzt bei
+ *        jedem Provider explizit deaktiviert (Bunny ignorierte die
+ *        Library-Einstellung beim iFrame-Embed).
+ * v1.14: FIX Leaderboard-Filter role = 'member' -> role NOT IN
+ *        ('superadmin','admin'), da Member je nach Signup-Weg 'member'
+ *        ODER 'free' sind.
+ * v1.13: my_points liest Level-Schwellen aus GamificationService::getProfile()
+ *        (single source of truth) statt eigener veralteter Kopie.
+ * v1.12: + Widget-Typ 'diary_checkin'.
  * v1.11: + Widget-Typ 'video' (YouTube, Vimeo, Bunny.net, Wistia).
- *        Admin fuegt Video-Link ein -> wVideo() baut embed_url + provider.
- *        Frontend rendert iframe in der Sidebar.
  * v1.10: wMyPoints - korrekte Level-Schwellen statt $level * 100.
- * v1.9: wNextEvents - laufende Events bleiben sichtbar bis starts_at + duration.
- * v1.8: next_events liefert image + post_url.
- * v1.7: next_events liefert formatiertes 'date'-Feld.
- * v1.6: next_events liest Events aus posts.metadata.event.
- * v1.5: + 5 neue Widget-Typen via WidgetService + Click-Tracking.
- * v1.4: catalog() -> catalogItems() (Methoden-Konflikt).
- * v1.3: Umlaute + about_admin via Widget-Config editierbar.
- * v1.2: Fix wOnlineNow.
- * v1.1: + ?webapp_id=X Query-Param-Override fuer Member.
- * v1.0: Widgets fuer rechte Sidebar im Feed.
+ * v1.9:  wNextEvents - laufende Events bleiben sichtbar bis starts_at + duration.
+ * v1.8:  next_events liefert image + post_url.
+ * v1.7:  next_events liefert formatiertes 'date'-Feld.
+ * v1.6:  next_events liest Events aus posts.metadata.event.
+ * v1.5:  + 5 neue Widget-Typen via WidgetService + Click-Tracking.
+ * v1.4:  catalog() -> catalogItems() (Methoden-Konflikt).
+ * v1.3:  Umlaute + about_admin via Widget-Config editierbar.
+ * v1.2:  Fix wOnlineNow.
+ * v1.1:  + ?webapp_id=X Query-Param-Override fuer Member.
+ * v1.0:  Widgets fuer rechte Sidebar im Feed.
  */
 namespace Glulando\Controllers;
 
@@ -55,12 +52,31 @@ class CommunityWidgetController
 {
     private Database $db;
 
+    /**
+     * v1.16: Aktionen, die im Leaderboard zaehlen. Bewusst NUR Beitraege und
+     * Beteiligung — Onboarding-Boni (push_enabled, newsletter_optin,
+     * profile_picture, onboarding_tour, diary_use) und passive Aktionen
+     * (daily_login, video_complete) bleiben aussen vor, sonst rankt das
+     * Widget Neuanmeldungen statt aktiver Member.
+     */
+    private const LEADERBOARD_ACTIONS = [
+        'community_post',
+        'community_comment',
+        'post_got_traction',
+        'top_post',
+        'helpful_answer',
+        'success_story',
+    ];
+
+    /** v1.16: Zeitfenster des Rankings in Tagen (rollend). */
+    private const LEADERBOARD_DAYS = 30;
+
     /** Widget-Katalog (single source of truth) */
     private static function catalogItems(): array
     {
         return [
             'about_admin'            => ['label' => "\u{00DC}ber den Coach",          'icon' => "\u{1F9D1}", 'desc' => 'Foto, Bio, Social-Links'],
-            'leaderboard'            => ['label' => 'Top 5 des Monats',                'icon' => "\u{1F3C6}", 'desc' => 'Punkte-Ranking'],
+            'leaderboard'            => ['label' => 'Top 5 des Monats',                'icon' => "\u{1F3C6}", 'desc' => 'Aktivste Member (30 Tage)'],
             'my_points'              => ['label' => 'Meine Punkte',                    'icon' => "\u{2B50}",  'desc' => 'Eigener Stand + Level'],
             'online_now'             => ['label' => 'Online jetzt',                    'icon' => "\u{1F465}", 'desc' => 'Aktive Member'],
             'recommendation'         => ['label' => 'Empfehlung des Tages',            'icon' => "\u{1F4B0}", 'desc' => '1 Affiliate-Produkt'],
@@ -225,18 +241,56 @@ class CommunityWidgetController
     }
 
     /**
-     * v1.14: role NOT IN ('superadmin','admin') statt role = 'member'.
-     * Member sind je nach Signup-Weg 'member' oder 'free' — mit dem alten
-     * Filter fehlten die meisten (inkl. Spitzenreiter) im Ranking.
+     * v1.16: Ranking nach Content-Aktivitaet der letzten 30 Tage.
+     * Basis ist NICHT mehr user_gamification.xp_total (Lifetime, alle Quellen),
+     * sondern die Summe der Punkte aus LEADERBOARD_ACTIONS im Zeitfenster.
+     * 'spend' wird ausgeschlossen, damit Einloesungen das Ranking nicht senken.
+     * Level kommt weiterhin aus user_gamification (Lifetime) — es beschreibt
+     * den Gesamtfortschritt, nicht die Monatsaktivitaet.
+     *
+     * v1.14: role NOT IN ('superadmin','admin'), da Member 'member' ODER 'free' sind.
      */
     private function wLeaderboard(int $wid, int $limit): array
     {
         $limit = max(3, min(10, $limit));
-        $rows = $this->db->query(
-            "SELECT u.id, u.first_name, u.name, u.avatar_url, g.xp_total, g.level FROM user_gamification g JOIN users u ON u.id = g.user_id WHERE g.webapp_id = ? AND u.role NOT IN ('superadmin','admin') AND u.status = 'active' AND g.xp_total > 0 ORDER BY g.xp_total DESC LIMIT ?",
-            [$wid, $limit]
-        );
-        return ['top' => array_map(fn($r) => ['id' => (int)$r->id, 'name' => $r->first_name ?: ($r->name ?? '?'), 'avatar' => $r->avatar_url, 'xp' => (int)$r->xp_total, 'level' => (int)($r->level ?? 1)], $rows)];
+        $ph = implode(',', array_fill(0, count(self::LEADERBOARD_ACTIONS), '?'));
+
+        $sql = "SELECT u.id, u.first_name, u.name, u.avatar_url,
+                       COALESCE(ug.level, 1) AS level,
+                       SUM(p.points) AS xp
+                FROM gamification_points p
+                JOIN users u ON u.id = p.user_id
+                LEFT JOIN user_gamification ug ON ug.user_id = u.id AND ug.webapp_id = p.webapp_id
+                WHERE p.webapp_id = ?
+                  AND p.type IN ('earn','admin','refund')
+                  AND p.reference_type IN ($ph)
+                  AND p.created_at >= DATE_SUB(NOW(), INTERVAL " . self::LEADERBOARD_DAYS . " DAY)
+                  AND u.role NOT IN ('superadmin','admin')
+                  AND u.status = 'active'
+                GROUP BY u.id, u.first_name, u.name, u.avatar_url, ug.level
+                HAVING xp > 0
+                ORDER BY xp DESC, u.id ASC
+                LIMIT ?";
+
+        $args = array_merge([$wid], self::LEADERBOARD_ACTIONS, [$limit]);
+
+        try {
+            $rows = $this->db->query($sql, $args);
+        } catch (\Throwable $e) {
+            error_log('wLeaderboard failed: ' . $e->getMessage());
+            $rows = [];
+        }
+
+        return [
+            'period_days' => self::LEADERBOARD_DAYS,
+            'top' => array_map(fn($r) => [
+                'id'     => (int)$r->id,
+                'name'   => $r->first_name ?: ($r->name ?? '?'),
+                'avatar' => $r->avatar_url,
+                'xp'     => (int)$r->xp,
+                'level'  => (int)($r->level ?? 1),
+            ], $rows),
+        ];
     }
 
     /**
@@ -244,12 +298,6 @@ class CommunityWidgetController
      * Schwellen-Kopie mehr. Damit passt sich das Widget automatisch an,
      * sobald ein Level erreicht wird, und bleibt bei kuenftigen
      * Rebalances synchron.
-     *
-     * Liefert zusaetzlich:
-     *   level_min_at   untere Schwelle der aktuellen Stufe
-     *   level_progress Fortschritt INNERHALB der Stufe (0-100)
-     *   points_to_next fehlende Punkte bis zur naechsten Stufe
-     *   is_max_level   true wenn Endlevel erreicht (next_level_xp = null)
      *
      * Fail-silent: faellt bei Fehler auf die DB-Rohwerte zurueck, damit das
      * Widget nie die ganze Sidebar-Response killt.
