@@ -1,6 +1,26 @@
 <?php
 /**
- * glulando.de — Magic Link Controller v1.4.1
+ * glulando.de — Magic Link Controller v1.5
+ * v1.5 22.08.2026: + ZIEL-SPACE. Ein Besucher, der ueber einen externen
+ *       Kanal (YouTube-Video, Newsletter) mit einem konkreten Versprechen
+ *       kommt ("die Aufloesung liegt im Space X"), landete nach der
+ *       Anmeldung pauschal im Feed. Der bestehende Weg
+ *       /dashboard?openSpace={id} traegt das Ziel im localStorage
+ *       (member-open-space-login-restore-patch.js) und geht deshalb
+ *       verloren, sobald der Mail-Link in einem anderen Browser-Kontext
+ *       geoeffnet wird (Gmail-/Instagram-Webview) — dieselbe Ursache wie
+ *       beim Referral-Bug in v1.1.
+ *       Jetzt wird die Absicht serverseitig am User vermerkt
+ *       (SignupSpaceRedirectService -> users.signup_open_space) und beim
+ *       Einloesen EINMALIG verbraucht.
+ *       Bewusst eng gefasst:
+ *         - nur eine Ganzzahl, nie ein Pfad aus der URL -> kein
+ *           Open-Redirect,
+ *         - nur wenn der Space in DIESER webapp existiert und aktiv ist,
+ *         - nur wenn das Rollenziel ohnehin /dashboard waere; Admin und
+ *           Superadmin behalten ihre Verwaltungsebene,
+ *         - fail-silent: die Anmeldung darf hieran nie scheitern.
+ *       Ohne den Parameter aendert sich das Verhalten in keinem Punkt.
  * v1.4.1 18.08.2026: FIX zu v1.4. mailFailReason() erzeugte eine FRISCHE
  *       MailService-Instanz und fragte deren getLastError() ab — die kennt
  *       den Fehler des vorangegangenen Versands aber nicht (Fehler wird pro
@@ -91,6 +111,7 @@ use Glulando\Services\DoubleOptinService;
 use Glulando\Services\MailRateLimiter;
 use Glulando\Services\PaidCommunityCheckService;
 use Glulando\Services\PartnerReferralService;
+use Glulando\Services\SignupSpaceRedirectService;
 use Glulando\Services\TurnstileVerifier;
 use Glulando\Helpers\AuthCookieHelper;
 
@@ -111,7 +132,7 @@ class MagicLinkController
 
     /**
      * POST /api/v1/auth/magic
-     * Body: { email, _hp?, turnstile_token?, ref_code?, utm_source?, ... }
+     * Body: { email, _hp?, turnstile_token?, ref_code?, open_space?, utm_source?, ... }
      */
     public function request(array $params = []): void
     {
@@ -143,7 +164,18 @@ class MagicLinkController
         $webapp = $this->auth->resolveTenant($host);
         if (!$webapp) Response::error('Community nicht gefunden', 404);
 
+        // v1.5: Ziel-Space aus dem Formular. Wird weiter unten je Fall am
+        // User vermerkt — der Wert selbst wird im Service validiert.
+        $openSpaceRaw = $input['open_space'] ?? ($input['openSpace'] ?? null);
+
         $user = $this->auth->getUserByEmail($email, $webapp->tenant_id);
+
+        // v1.5: Auch bestehende Konten (Fall A und B) bekommen das Ziel
+        // vorgemerkt — ein Mitglied, das auf denselben Video-Link klickt,
+        // erwartet dieselbe Seite wie ein Neuzugang.
+        if ($user) {
+            SignupSpaceRedirectService::store((int)$user->id, $openSpaceRaw, (int)$webapp->id);
+        }
 
         // ── Fall A: Konto existiert und ist verifiziert -> Login-Link
         if ($user && !empty($user->email_verified_at)) {
@@ -214,6 +246,11 @@ class MagicLinkController
             'medium'   => $this->clip($input['utm_medium']   ?? null),
             'campaign' => $this->clip($input['utm_campaign'] ?? null),
         ]);
+
+        // v1.5: Ziel-Space am frisch angelegten Konto vermerken. Muss VOR
+        // dem Mailversand stehen — der Klick auf den Link kann in einem
+        // anderen Browser passieren, dort ist nichts mehr bekannt.
+        SignupSpaceRedirectService::store($userId, $openSpaceRaw, (int)$webapp->id);
 
         // v1.1: Werber-Zuordnung SOFORT festschreiben — nicht erst beim Klick
         // auf den Mail-Link. Das Cookie allein reicht nicht, weil der Link oft
@@ -363,12 +400,21 @@ class MagicLinkController
         $refreshToken = $this->auth->createRefreshTokenWithTtl((int)$user->id, $ttl);
         AuthCookieHelper::setRefreshCookie($refreshToken, $ttl);
 
+        // v1.5: Ziel-Space nur dann, wenn das Rollenziel ohnehin das
+        // Mitglieder-Dashboard waere. Admin/Superadmin behalten ihre
+        // Verwaltungsebene — sonst saessen sie auf Mobile wieder fest.
+        $redirect = self::redirectForRole((string)($user->role ?? ''));
+        if ($redirect === '/dashboard') {
+            $space = SignupSpaceRedirectService::consume((int)$user->id);
+            if ($space !== null) $redirect = $space;
+        }
+
         Response::success([
             'user'          => $this->sanitizeUser($user),
             'access_token'  => $accessToken,
             'refresh_token' => $refreshToken,
             'remember_days' => MagicLinkService::SESSION_DAYS,
-            'redirect_to'   => self::redirectForRole((string)($user->role ?? '')),
+            'redirect_to'   => $redirect,
         ], 'Willkommen zur&#xFC;ck!');
     }
 
