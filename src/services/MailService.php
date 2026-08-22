@@ -1,6 +1,23 @@
 <?php
 /**
- * glulando.de — Mail Service v3.4
+ * glulando.de — Mail Service v3.5
+ * v3.5 22.08.2026: PERSOENLICHE SIGNATUR IN JEDER MAIL (MailSignature v1.0).
+ *         Bisher endeten die Kampagnen- und Workshop-Mails direkt im
+ *         Rechtstext — ohne Gruss, ohne Absender-Gesicht. Bei einer kalten
+ *         Liste ist das genau die Stelle, an der Vertrauen entsteht oder
+ *         eben nicht.
+ *         Eingebaut an GENAU ZWEI Stellen, damit kein einziges Mail-Template
+ *         angefasst werden muss:
+ *           - buildEmailHtml()    -> innerhalb der Karte, nach dem CTA
+ *           - ensureLegalFooter() -> ueber ensureSignature(), fuer alle
+ *             Payload-Mails (WSF/WLC), die keine eigene HTML-Huelle haben
+ *         Reihenfolge im fertigen HTML: [Inhalt] [Signatur] [Rechtstext].
+ *         Doppeltes Einfuegen ist ueber den Marker gl-mail-sig ausgeschlossen:
+ *         buildEmailHtml() setzt die Signatur selbst, ensureSignature()
+ *         erkennt das und ueberspringt.
+ *         WICHTIG: ensureSignature() laeuft VOR dem Frueh-Ausstieg in
+ *         ensureLegalFooter(). Sonst bekaemen ausgerechnet die Mails mit
+ *         vollstaendigem eigenen Footer keine Signatur.
  * v3.4 19.08.2026: GETRENNTES MAILJET-UNTERKONTO FUER WERBUNG.
  *         v3.3 hat nur den ABSENDER getrennt — gesendet wurde weiterhin
  *         ueber denselben API-Schluessel. Damit teilen sich Kampagne und
@@ -417,10 +434,31 @@ class MailService
         return $this->post('/send', ['Messages' => [$message]], $marketing);
     }
 
-    // ═══ LEGAL FOOTER ═══
+    // ═══ SIGNATUR + LEGAL FOOTER ═══
+
+    /**
+     * v3.5: Persoenliche Signatur (Foto + Gruss) anhaengen, sofern noch nicht
+     * vorhanden. buildEmailHtml() setzt sie bereits selbst INNERHALB der Karte —
+     * dort wuerde ein zweiter Block hinter der Karte auf grauem Grund landen.
+     * Der Marker aus MailSignature verhindert genau das.
+     */
+    private function ensureSignature(string $html): string
+    {
+        if (MailSignature::isPresent($html)) return $html;
+
+        $sig = MailSignature::html();
+        if (str_contains($html, '</body>')) {
+            return str_replace('</body>', $sig . '</body>', $html);
+        }
+        return $html . $sig;
+    }
 
     private function ensureLegalFooter(string $html, string $unsubUrl): string
     {
+        // v3.5: VOR dem Frueh-Ausstieg. Mails mit vollstaendigem eigenen Footer
+        // (Impressum + Unsub) wuerden sonst als einzige ohne Signatur rausgehen.
+        $html = $this->ensureSignature($html);
+
         $hasImpressum = (stripos($html, 'glulando.de/legal/impressum') !== false)
                      || (stripos($html, '/legal/impressum') !== false);
         $hasUnsub     = stripos($html, '/unsubscribe?t=') !== false;
@@ -535,6 +573,11 @@ class MailService
             $ctaBlock = "<table role='presentation' cellspacing='0' cellpadding='0' style='margin:24px auto;'><tr><td style='background-color:#4f46e5;border-radius:8px;padding:14px 28px;'><a href='{$ctaUrl}' style='color:#fff;text-decoration:none;font-weight:600;font-size:16px;'>{$ctaText}</a></td></tr></table>";
         }
 
+        // v3.5: Signatur INNERHALB der weissen Karte, direkt nach dem CTA.
+        // Wuerde sie erst in ensureSignature() angehaengt, landete sie hinter
+        // der Karte auf grauem Grund.
+        $sigBlock = MailSignature::html();
+
         $unsubUrl = $recipientEmail ? UnsubscribeService::makeUrl($recipientEmail) : (rtrim(getenv('APP_URL') ?: 'https://glulando.de', '/') . '/unsubscribe');
 
         return "<!DOCTYPE html><html><head><meta charset='utf-8'></head>
@@ -547,6 +590,7 @@ class MailService
             <h1 style='margin:0 0 16px;font-size:22px;color:#1e293b;'>{$headline}</h1>
             <div style='font-size:15px;line-height:1.6;color:#475569;'>{$body}</div>
             {$ctaBlock}
+            {$sigBlock}
         </td></tr>
         <tr><td style='padding:16px 24px;background-color:#f8fafc;font-size:11px;color:#94a3b8;text-align:center;line-height:1.6;'>
             <a href='{$unsubUrl}' style='color:#64748b;text-decoration:underline;'>Vom Newsletter abmelden (1 Klick)</a><br><br>
