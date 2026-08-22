@@ -1,35 +1,17 @@
 /**
- * community-poll-render.js v2.9 (22.08.2026)
+ * community-poll-render.js v3.0 (22.08.2026)
  *
- * v2.9: KORREKTUR zu v2.8. Die dortige Skalierung "an der staerksten Option"
- *       war falsch gedacht: bei Gleichstand (1:1) bekamen BEIDE Optionen
- *       SMALL_N_MAX_FILL (70%) — also mehr Fuellung als die 50% vorher.
- *       Richtig ist die Skalierung an der SCHWELLE: count / MIN_VOTES_FOR_PCT.
- *       1 Stimme = 20%, 2 = 40%, 3 = 60%, 4 = 80%. Der Balken waechst damit
- *       mit der Beteiligung, statt bei der ersten Stimme auszuschlagen, und
- *       geht nahtlos in die echte Prozentdarstellung ab 5 Stimmen ueber.
- * v2.8: KLEINE-STICHPROBEN-FIX. Der Balken zeigte immer count/total — bei der
- *       ersten Stimme stand eine Option damit auf 100% und war randvoll, bei
- *       zwei Stimmen auf 50/50. Optisch wirkte eine frische Umfrage dadurch
- *       wie eine abgeschlossene ("nach drei Klicks ist der Balken voll"),
- *       obwohl von 91 Mitgliedern erst 2 abgestimmt hatten.
- *       Unter MIN_VOTES_FOR_PCT (5) Stimmen daher: keine Prozentangabe,
- *       stattdessen die absolute Stimmenzahl + dezenter Hinweis, ab wann
- *       Prozente erscheinen. Ab 5 Stimmen unveraendert wie bisher.
- *       Reines Rendering — Backend, DB und gespeicherte Votes bleiben gleich,
- *       die Umstellung wirkt daher sofort auch auf bestehende Umfragen.
- * v2.7: STICKY-FALSE-FIX (Kernursache "Umfrage erscheint nie"). Bisher setzte
- *       EIN einziger Fehlschlag von GET /polls/{id} (Race mit /set, Timing,
- *       kurzzeitiger Auth/Netz, Space-Feed-Reload) _cache[pid]=false DAUERHAFT
- *       -> der Post wurde nie wieder geprueft, auch nachdem die Umfrage laengst
- *       in der DB stand. Folge: Autopost-Polls UND manuell angehaengte Polls
- *       blieben unsichtbar.
- *       Fix: Fehlschlag zaehlt nur als Miss (_miss[pid]); erst nach MISS_MAX (6)
- *       Versuchen gilt "kein Poll" als endgueltig (_cache=false). Der periodische
- *       Scan laeuft jetzt EAGER (3s) und zieht Misses aktiv nach -> Race heilt
- *       sich selbst in wenigen Sekunden, unabhaengig vom Feed/Pfad.
- *       Zusaetzlich: API.get-Hook feuert nun auch bei /spaces/{id}/feed
- *       (Space-Feed laedt nicht ueber /feed) -> sofortiger Scan im Space.
+ * v3.0: ERGEBNISSE FUER ALLE SICHTBAR. Bisher sahen nur Mitglieder das
+ *       Ergebnis, die selbst abgestimmt hatten (bzw. Admins / abgelaufene
+ *       Umfragen). Alle anderen sahen nur nackte Optionen ohne Balken und
+ *       ohne Stimmenzahl. Jetzt: sobald mindestens eine Stimme vorliegt,
+ *       sieht JEDES Mitglied den aktuellen Stand. Bei 0 Stimmen bleiben die
+ *       Ergebnisse ausgeblendet (sonst nur "0 Stimmen"-Rauschen).
+ *       Abstimmen bleibt unveraendert moeglich; die Kleine-Stichproben-Logik
+ *       aus v2.8/v2.9 daempft weiterhin den Bandwagon-Effekt.
+ * v2.9: Balkenskalierung an der Schwelle (count / MIN_VOTES_FOR_PCT).
+ * v2.8: Prozente erst ab MIN_VOTES_FOR_PCT (5) Stimmen, darunter absolute Zahlen.
+ * v2.7: Sticky-False-Fix (Miss-Zaehler statt sofortigem "kein Poll").
  * v2.6: window.GLPollRender.refresh(pid) gegen Race nach nachtraeglichem /set.
  * v2.5: WA-FEED FIX — .wfc-stats als Anker + MutationObserver auf neue Cards.
  * v2.4: CSS-Variablen für Farb-Theming (data.color, Default lila).
@@ -97,7 +79,7 @@ if (!document.getElementById('app-pollr-css')) {
     document.head.appendChild(s);
 }
 
-console.log('[poll-render] v2.9 loaded');
+console.log('[poll-render] v3.0 loaded');
 
 function isDarkContext(node){ return !!(node && node.closest && node.closest('.wa-bubble-wrap')); }
 function pct(part, total){ if (!total) return 0; return Math.round((part / total) * 100); }
@@ -141,7 +123,10 @@ function renderInto(card, postId, data){
     var hasVoted = data.my_vote != null;
     var canVote = !data.expired;
     var admin = isAdmin();
-    var showResults = hasVoted || data.expired || admin;
+
+    /* v3.0: Ergebnisse fuer ALLE sichtbar, sobald mindestens eine Stimme da
+       ist. Vorher nur nach eigener Stimme / abgelaufen / Admin. */
+    var showResults = total > 0 || hasVoted || data.expired || admin;
 
     /* v2.8/v2.9: Prozente erst ab MIN_VOTES_FOR_PCT. Darunter absolute Zahlen
        und ein an der Schwelle skalierter Balken (1 Stimme = 20%, 2 = 40% ...),
@@ -176,10 +161,15 @@ function renderInto(card, postId, data){
     var adminBadge = (admin && !hasVoted && !data.expired) ? '<span class="poll-admin-badge">Live</span>' : '';
 
     /* v2.8: erklaert die fehlenden Prozente — nur solange Ergebnisse sichtbar
-       sind, die Stichprobe klein ist und ueberhaupt schon abgestimmt wurde. */
-    var earlyNote = (showResults && !showPct && total > 0)
-        ? '<div class="poll-earlynote">Prozentwerte erscheinen ab '+MIN_VOTES_FOR_PCT+' Stimmen.</div>'
-        : '';
+       sind, die Stichprobe klein ist und ueberhaupt schon abgestimmt wurde.
+       v3.0: zusaetzlicher Hinweis fuer Mitglieder, die noch nicht gewaehlt haben. */
+    var earlyNote = '';
+    if (showResults && !showPct && total > 0) {
+        earlyNote = '<div class="poll-earlynote">Prozentwerte erscheinen ab '+MIN_VOTES_FOR_PCT+' Stimmen.'+
+            (!hasVoted && canVote ? ' Stimme jetzt ab – tippe auf eine Option.' : '')+'</div>';
+    } else if (showResults && !hasVoted && canVote) {
+        earlyNote = '<div class="poll-earlynote">Du hast noch nicht abgestimmt – tippe auf eine Option.</div>';
+    }
 
     box.innerHTML =
         '<div class="poll-q">📊 '+esc(data.question || 'Umfrage')+adminBadge+'</div>'+
@@ -383,9 +373,12 @@ setInterval(function(){
    bis Poll erscheint oder MISS_MAX erreicht ist. Danach Ruhe (false/Box). */
 setInterval(function(){ scan(true); }, 3000);
 
+/* v3.0: Live-Refresh sichtbarer Umfragen jetzt fuer ALLE (vorher nur Admin),
+   damit Mitglieder neue Stimmen ohne Reload sehen. Intervall 30s (statt 20s),
+   nur sichtbare Boxen, nur wenn Tab aktiv -> minimale Last. */
 setInterval(function(){
-    if (!isAdmin()) return;
     if (typeof API === 'undefined' || !API.get) return;
+    if (document.hidden) return;
     dedupeBoxes();
     var boxes = document.querySelectorAll('.poll-box[data-post-id]');
     boxes.forEach(function(box){
@@ -399,7 +392,7 @@ setInterval(function(){
             renderInto(card, pid, d);
         }).catch(function(){});
     });
-}, 20000);
+}, 30000);
 
-console.log('[poll-render] v2.9 ready');
+console.log('[poll-render] v3.0 ready');
 })();
