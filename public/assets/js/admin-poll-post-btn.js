@@ -1,5 +1,15 @@
 /**
- * admin-poll-post-btn.js v1.5
+ * admin-poll-post-btn.js v1.6
+ * v1.6 (22.08.2026): 3 Aenderungen.
+ *       1) Default-Laufzeit 7 -> 5 Tage (defaultExpiry). Nach Ablauf blockt
+ *          das Backend neue Stimmen (410), der Renderer zeigt das Ergebnis.
+ *       2) Hinweistext nennt die 5 Punkte, die Teilnehmer laut
+ *          PollPostController v1.6 einmalig gutgeschrieben bekommen.
+ *       3) MUTATIONOBSERVER ENTFERNT. Der Observer lief auf document.body mit
+ *          subtree:true und feuerte bei JEDER DOM-Aenderung im Feed -> genau
+ *          das CPU-Freeze-Muster, das in admin-riddle-post-btn.js v1.2 schon
+ *          beseitigt wurde. Ersetzt durch gedrosseltes setInterval mit Guard
+ *          (tryInject bricht sofort ab, wenn der Button schon sichtbar ist).
  * v1.5: RACE-FIX — nach erfolgreichem /set window.GLPollRender.refresh(postId)
  *       aufrufen. Der Feed wird in sendPost() oft SCHON neu geladen bevor /set
  *       durchlaeuft -> poll-render cached has_poll:false (sticky) -> Umfrage
@@ -14,6 +24,11 @@
 'use strict';
 
 var _pending = null; // {question, options, expires_at, color}
+
+/* v1.6: Default-Laufzeit in Tagen */
+var DEFAULT_DAYS = 5;
+/* v1.6: muss mit PollPostController::POINTS_PER_VOTE uebereinstimmen */
+var VOTE_POINTS = 5;
 
 /* v1.4: Farb-Presets – Keys müssen mit Backend-Whitelist matchen */
 var COLORS = {
@@ -57,7 +72,8 @@ if (!document.getElementById('app-poll-css')) {
         '.app-poll-submit{margin-top:14px;width:100%;padding:12px;background:#7c3aed;color:#fff;border:none;border-radius:10px;font-size:15px;font-weight:600;cursor:pointer;font-family:inherit}'+
         '.app-poll-submit:disabled{opacity:.5;cursor:not-allowed}'+
         '.app-poll-clear{margin-top:8px;width:100%;padding:9px;background:transparent;border:1px solid #e5e7eb;color:#6b7280;border-radius:10px;font-size:13px;cursor:pointer;font-family:inherit}'+
-        '.app-poll-hint{font-size:11px;color:#9ca3af;margin-top:2px}'+
+        '.app-poll-hint{font-size:11px;color:#9ca3af;margin-top:2px;line-height:1.45}'+
+        '.app-poll-pts{font-size:11px;color:#6d28d9;background:#f5f3ff;border:1px solid #ddd6fe;border-radius:8px;padding:8px 10px;margin-top:8px;line-height:1.45}'+
         '@media(min-width:560px){.app-poll-ov{align-items:center}.app-poll-modal{border-radius:16px;max-height:80vh}}';
     document.head.appendChild(s);
 }
@@ -102,9 +118,10 @@ function openModal(){
             '<button class="app-poll-add" id="app-poll-add-opt">+ Option hinzufügen</button>'+
             '<label>Farbe</label>'+
             colorSwatchesHtml(def.color)+
-            '<label>Ablaufdatum</label>'+
+            '<label>Läuft bis</label>'+
             '<input type="datetime-local" id="app-poll-exp">'+
-            '<div class="app-poll-hint">Nach Ablauf können keine neuen Stimmen mehr abgegeben werden.</div>'+
+            '<div class="app-poll-hint">Voreingestellt sind '+DEFAULT_DAYS+' Tage. Danach schließt die Umfrage automatisch – es können keine neuen Stimmen mehr abgegeben werden, das Ergebnis bleibt sichtbar.</div>'+
+            '<div class="app-poll-pts">⭐ Teilnehmer erhalten <b>'+VOTE_POINTS+' Punkte</b> – einmalig pro Umfrage. Ein späteres Umstimmen bringt keine weiteren Punkte.</div>'+
             '<button class="app-poll-submit" id="app-poll-save">📊 Übernehmen</button>'+
             clearBtn+
         '</div>';
@@ -167,8 +184,9 @@ function getSelectedColor(){
     return COLORS[c] ? c : 'purple';
 }
 
+/* v1.6: 5 statt 7 Tage */
 function defaultExpiry(){
-    var d = new Date(); d.setDate(d.getDate() + 7);
+    var d = new Date(); d.setDate(d.getDate() + DEFAULT_DAYS);
     function pad(n){ return n < 10 ? '0'+n : n; }
     return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+'T'+pad(d.getHours())+':'+pad(d.getMinutes());
 }
@@ -242,7 +260,7 @@ function attachPoll(postId, poll){
                         if (!ps.length) { markBtnActive(false); return; }
                         var target = ps.find(function(p){ return !p.is_pinned; }) || ps[0];
                         attachPoll(target.id, poll);
-                    });
+                    }).catch(function(){ markBtnActive(false); });
                 }, 800);
             }).catch(function(){ markBtnActive(false); });
         }
@@ -273,10 +291,12 @@ function tryInject(){
     if (_pending) markBtnActive(true);
 }
 
-var _obs = new MutationObserver(function(){ tryInject(); });
-_obs.observe(document.body, { childList: true, subtree: true });
+/* v1.6: KEIN MutationObserver mehr (CPU-Freeze-Risiko) — gedrosseltes Polling
+   wie in admin-riddle-post-btn.js v1.2. tryInject() bricht sofort ab, solange
+   der Button sichtbar ist, kostet also im Normalfall einen querySelector. */
 setTimeout(tryInject, 600);
 setTimeout(tryInject, 1800);
+setInterval(tryInject, 1200);
 
 var _lastPath = location.pathname;
 setInterval(function(){
@@ -286,5 +306,5 @@ setInterval(function(){
     }
 }, 600);
 
-console.log('[app-poll] v1.5 ready');
+console.log('[app-poll] v1.6 ready');
 })();
