@@ -1,7 +1,44 @@
 /**
- * wsf-room-beacon.js v1.4 (14.08.2026)
+ * wsf-room-beacon.js v1.5 (22.08.2026)
  *
  * Workshop-Funnel: Sehquote melden + Rueckweg in die Community.
+ *
+ * v1.5 22.08.2026: SEHQUOTE WAR REINE WANDUHRZEIT — jetzt gedeckelt durch
+ *      die tatsaechlich SICHTBARE Zeit.
+ *      Bisher rechnete computePct() bei iframe-Playern (Bunny/Vimeo/YouTube)
+ *      ausschliesslich mit der verstrichenen Zeit. Ob jemand zusieht, ging
+ *      nicht ein: Tab offen lassen, Handy sperren, weggehen — nach der
+ *      Videolaenge stand 100 %.
+ *      Schwerer wog der Live-Modus: Bezugspunkt war regStart (Slot-Beginn),
+ *      NICHT der Moment des Raum-Oeffnens. Wer 60 Minuten nach Slotbeginn
+ *      kurz reinklickte, bekam sofort ~90 % zugerechnet und sendete das beim
+ *      Verlassen ab. Serverseitig wird nur nach oben korrigiert (GREATEST),
+ *      also blieb der Wert stehen.
+ *      Messbare Folge am 22.08. in sequence_id=1: 40 Laeufe bei 80-100 %,
+ *      aber nur 9 bei 40-79 %. Eine echte Zuschauerkurve faellt monoton ab
+ *      und macht am Ende keinen Sprung nach oben. Gegenprobe: 49 Teilnehmer
+ *      mit >=40 %, aber nur 22 Geschenk-Abholer — das Geschenk wird im Video
+ *      angekuendigt, wer wirklich zusieht holt es fast immer ab.
+ *      Folge fuer den Funnel: Teilnehmer landeten im Pitch-Zweig
+ *      (min_watch_pct 40), ohne das Angebot je gehoert zu haben. Die
+ *      Verkaufsquote war damit nicht auswertbar.
+ *
+ *      LOESUNG — zwei getrennte Groessen:
+ *        computeTimelinePct() = Position im Video (Wanduhr, wie bisher).
+ *          Steuert Pulse, Hinweisband und Ende-Overlay. Muss an der Wanduhr
+ *          haengen, weil der Live-Stream synchron weiterlaeuft, auch wenn
+ *          der Teilnehmer wegklickt.
+ *        computeWatchPct() = MIN(Videoposition, sichtbare Zeit).
+ *          Das ist der Wert, der gemeldet wird. Niemand kann mehr eine
+ *          hoehere Quote erreichen, als er den Tab im Vordergrund hatte.
+ *      visibleSec zaehlt sekundenweise und NUR wenn document.visibilityState
+ *      'visible' ist UND das Video laeuft (Countdown/Join-Overlay weg).
+ *      Deckt iframe und MP4 gleichermassen ab: bei pausiertem MP4 laeuft die
+ *      sichtbare Zeit zwar weiter, aber currentTime steht — dann greift die
+ *      Position als Deckel.
+ *      ERWARTUNG: Die Sehquoten fallen ab sofort deutlich niedriger aus.
+ *      Das ist der Zweck. Alte Werte in wsf_runs bleiben unberuehrt und sind
+ *      nicht mit neuen vergleichbar.
  *
  * v1.4 14.08.2026: Community-Pille erst NACH dem Video-Start einblenden.
  *      Bisher stand sie schon im Warteraum oben links. Wer dort klickte,
@@ -84,6 +121,9 @@
   // v1.3: echte Videolaenge, sobald webinar-room.js sie meldet (0 = unbekannt)
   var effLen = 0;
 
+  // v1.5: tatsaechlich im Vordergrund verbrachte Sekunden bei laufendem Video.
+  var visibleSec = 0;
+
   // Schwellen der Vorwarnung
   var PCT_PULSE = 92;   // Community-Pille faellt auf
   var PCT_NOTICE = 97;  // Hinweisband unter dem Player
@@ -105,8 +145,25 @@
     return true;
   }
 
-  // ── Sehquote bestimmen ────────────────────────────────────────
-  function computePct() {
+  // ── v1.5: sichtbare Zeit mitzaehlen ───────────────────────────
+  // Bewusst 1s-Takt: Browser drosseln Timer in HINTERGRUND-Tabs stark, was
+  // hier aber egal ist — dort wird ohnehin nicht gezaehlt. Im Vordergrund
+  // laeuft der Takt zuverlaessig genug fuer eine Prozentangabe.
+  setInterval(function () {
+    if (document.visibilityState !== 'visible') return;
+    if (!playing()) return;
+    visibleSec += 1;
+  }, 1000);
+
+  /** Bezugslaenge fuer Prozentangaben. */
+  function refLen() {
+    var video = document.getElementById('glVideo');
+    if (video && video.tagName === 'VIDEO' && video.duration > 0) return video.duration;
+    return effLen > 0 ? effLen : durationSec;
+  }
+
+  // ── Position im Video (Zeitachse, steuert die Overlays) ───────
+  function computeTimelinePct() {
     var video = document.getElementById('glVideo');
     // MP4: echte Abspielposition — genauester Wert.
     if (video && typeof video.currentTime === 'number' && video.duration > 0) {
@@ -122,6 +179,18 @@
     return (elapsed / (effLen > 0 ? effLen : durationSec)) * 100;
   }
 
+  /**
+   * v1.5: Der gemeldete Wert. Die Videoposition allein sagt nur, wie weit der
+   * Stream gelaufen ist — nicht, ob jemand hingesehen hat. Deshalb zusaetzlich
+   * durch die sichtbare Zeit gedeckelt.
+   */
+  function computeWatchPct() {
+    var ref = refLen();
+    var visPct = ref > 0 ? (visibleSec / ref) * 100 : 0;
+    var posPct = computeTimelinePct();
+    return Math.min(posPct, visPct);
+  }
+
   function clamp(p) {
     p = Math.round(p);
     if (isNaN(p) || p < 0) return 0;
@@ -130,7 +199,7 @@
 
   // ── Senden ────────────────────────────────────────────────────
   function send(force) {
-    var pct = clamp(computePct());
+    var pct = clamp(computeWatchPct());
     if (!force && pct <= lastSent) return;
     lastSent = pct;
 
@@ -290,11 +359,15 @@
     document.addEventListener('gl:webinar-ended', function () { showEnd(); });
 
     // Ein Ticker fuer alle drei Stufen. Fallback fuer iframe-Player ohne API.
+    // v1.5: bewusst die ZEITACHSE, nicht die Sehquote — der Stream laeuft
+    // synchron weiter, auch wenn der Teilnehmer zwischendurch wegklickt.
+    // Wuerde hier die gedeckelte Quote stehen, saehe jemand mit Unterbrechung
+    // das Ende-Overlay nie und bliebe im leeren Player haengen.
     setInterval(function () {
       // v1.4: Vor dem Start nichts einblenden — im Warteraum laeuft die
       // Zeitachse sonst gegen einen Start, der noch gar nicht stattfand.
       if (!playing()) return;
-      var pct = clamp(computePct());
+      var pct = clamp(computeTimelinePct());
       if (pct >= PCT_PULSE) showPulse();
       if (pct >= PCT_NOTICE) showNotice();
       if (pct >= pctEndThreshold()) showEnd();
