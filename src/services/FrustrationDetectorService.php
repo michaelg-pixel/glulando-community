@@ -1,13 +1,14 @@
 <?php
 /**
- * FrustrationDetectorService v1.0
+ * FrustrationDetectorService v1.1
  *
- * Erkennt frustrierte / haengengebliebene Mitglieder und stellt eine
- * empathische Nachricht des KI-Coaches in agent_proactive_queue.
+ * v1.1: Leitsignal ist jetzt "silent_active" - Mitglied loggt sich ein, tut aber
+ *       nichts (kein Post, Kommentar, Like, Kursfortschritt). Das ist in einer
+ *       jungen Community der Normalfall, nicht der Kursabbruch.
+ *       MAX_PER_RUN 25 -> 5 (gestaffelte Ansprache statt Massen-Push).
+ *       Ziel: Vertrauen aufbauen, kein Verkauf. Erst Frage, dann Hilfe.
  *
- * Additiv: greift NICHT in ProactiveAgentService ein, schreibt selbst in die
- * Queue (Texte sind signalspezifisch, buildMessage() passt nicht).
- *
+ * Additiv: greift NICHT in ProactiveAgentService ein, schreibt selbst in die Queue.
  * Delivery: Agent-Bubble pollt /api/v1/agent/proactive/pending
  *
  * Cron (1x taeglich):
@@ -25,7 +26,7 @@ class FrustrationDetectorService
     private const THRESHOLD     = 50;
     private const HIGH_RISK     = 80;
     private const COOLDOWN_DAYS = 7;
-    private const MAX_PER_RUN   = 25;
+    private const MAX_PER_RUN   = 5;
 
     /**
      * Hauptlauf. $dryRun = true -> nur analysieren, nichts schreiben.
@@ -35,6 +36,7 @@ class FrustrationDetectorService
         $db  = Database::getInstance();
         $out = ['checked' => 0, 'detected' => 0, 'queued' => 0, 'high_risk' => 0, 'items' => []];
 
+        // Neueste Mitglieder zuerst - die sind am ehesten zurueckzuholen
         $members = $db->query(
             "SELECT u.id, u.name, u.first_name, u.last_login_at
              FROM user_community_memberships m
@@ -43,13 +45,14 @@ class FrustrationDetectorService
                AND u.status = 'active'
                AND u.role IN ('member','free')
                AND m.joined_at < DATE_SUB(NOW(), INTERVAL 3 DAY)
+             ORDER BY m.joined_at DESC
              LIMIT 500",
             [$webappId]
         );
         if (!$members) return $out;
 
         foreach ($members as $m) {
-            if ($out['queued'] >= self::MAX_PER_RUN) break;
+            if (!$dryRun && $out['queued'] >= self::MAX_PER_RUN) break;
 
             $userId = (int)($m->id ?? 0);
             if ($userId <= 0) continue;
@@ -93,6 +96,25 @@ class FrustrationDetectorService
     }
 
     /**
+     * Zaehlt echte Eigenaktivitaet des Mitglieds (keine KI-/Fake-Inhalte).
+     */
+    private static function countActions(int $userId, int $webappId): int
+    {
+        $db  = Database::getInstance();
+        $row = $db->queryOne(
+            "SELECT
+               (SELECT COUNT(*) FROM comments c
+                 WHERE c.user_id = ? AND c.fake_member_id IS NULL AND c.is_ai_reply = 0)
+             + (SELECT COUNT(*) FROM posts p
+                 WHERE p.user_id = ? AND p.webapp_id = ?)
+             + (SELECT COUNT(*) FROM likes l WHERE l.user_id = ?)
+             + (SELECT COUNT(*) FROM course_progress cp WHERE cp.user_id = ?) AS actions",
+            [$userId, $userId, $webappId, $userId, $userId]
+        );
+        return (int)($row->actions ?? 0);
+    }
+
+    /**
      * Signale sammeln und gewichten.
      */
     private static function analyze(int $userId, int $webappId, ?string $lastLogin): array
@@ -102,15 +124,15 @@ class FrustrationDetectorService
         $reasons = [];
         $ctx     = [];
 
-        // 1. Kurs nie begonnen
-        $any = $db->queryOne("SELECT COUNT(*) AS c FROM course_progress WHERE user_id = ?", [$userId]);
-        $hasProgress = (int)($any->c ?? 0) > 0;
+        $actions = self::countActions($userId, $webappId);
+        $ctx['actions'] = $actions;
 
-        if (!$hasProgress) {
-            $score += 20;
-            $reasons[] = 'never_started';
+        if ($actions === 0) {
+            // Leitsignal: da, aber voellig still
+            $score += 60;
+            $reasons[] = 'silent_active';
         } else {
-            // 2. Lektion eingefroren: angefangen, seit 10+ Tagen kein Fortschritt
+            // Lektion eingefroren: angefangen, seit 10+ Tagen kein Fortschritt
             $stuck = $db->queryOne(
                 "SELECT course_id, video_id, progress_percent
                  FROM course_progress
@@ -126,12 +148,11 @@ class FrustrationDetectorService
                 $score += 30;
                 $reasons[]        = 'stuck_lesson';
                 $ctx['course_id'] = (int)($stuck->course_id ?? 0);
-                $ctx['video_id']  = (string)($stuck->video_id ?? '');
                 $ctx['progress']  = (int)round((float)($stuck->progress_percent ?? 0));
                 $ctx['course']    = self::courseTitle($ctx['course_id']);
             }
 
-            // 3. Dieselbe Lektion an 3+ Tagen ohne Abschluss
+            // Dieselbe Lektion an 3+ Tagen ohne Abschluss
             $rep = $db->queryOne(
                 "SELECT w.video_id, COUNT(DISTINCT w.watch_date) AS days
                  FROM video_watch_log w
@@ -157,19 +178,19 @@ class FrustrationDetectorService
             }
         }
 
-        // 4. Inaktiv 7-30 Tage, danach uebernimmt Winback
+        // Inaktiv 7-45 Tage
         if ($lastLogin) {
             $ts = strtotime($lastLogin);
-            if ($ts && $ts < strtotime('-7 days') && $ts > strtotime('-30 days')) {
+            if ($ts && $ts < strtotime('-7 days') && $ts > strtotime('-45 days')) {
                 $score += 25;
-                $reasons[] = 'inactive';
+                $reasons[]        = 'inactive';
                 $ctx['days_away'] = (int)floor((time() - $ts) / 86400);
             }
         }
 
-        // 5. Support-Ticket liegt seit 48h+ offen
+        // Support-Ticket liegt seit 48h+ offen
         $ticket = $db->queryOne(
-            "SELECT id, subject FROM support_tickets
+            "SELECT id FROM support_tickets
              WHERE user_id = ?
                AND webapp_id = ?
                AND status IN ('open','waiting')
@@ -188,7 +209,7 @@ class FrustrationDetectorService
     }
 
     /**
-     * Empathischer Text. Regel: erst Frage, kein Ratschlag, kein Verkauf.
+     * Empathischer Text. Regel: erst Frage, kein Ratschlag, KEIN Verkauf.
      */
     private static function buildMessage(array $sig, string $name): ?array
     {
@@ -196,7 +217,6 @@ class FrustrationDetectorService
         $ctx = $sig['ctx'];
         $r   = $sig['reasons'];
 
-        // Staerkstes Signal bestimmt den Text
         if (in_array('open_ticket', $r, true)) {
             return [
                 'text' => "{$hi} deine Support-Anfrage liegt noch offen - sorry, das ist aergerlich. "
@@ -227,12 +247,21 @@ class FrustrationDetectorService
             ];
         }
 
-        if (in_array('never_started', $r, true)) {
+        if (in_array('silent_active', $r, true)) {
+            $away = in_array('inactive', $r, true);
+            $text = $away
+                ? "{$hi} du warst eine Weile nicht da - kein Vorwurf, das Leben kommt dazwischen. "
+                  . "Bevor du wieder reinschaust: Sag mir in einem Satz, woran du gerade arbeitest. "
+                  . "Dann zeig ich dir gezielt die ein, zwei Sachen hier, die dir wirklich helfen - "
+                  . "und wenn nichts dabei ist, sag ich dir das ehrlich."
+                : "{$hi} du schaust regelmaessig rein, aber ich hab den Eindruck, du hast noch nicht gefunden, "
+                  . "wonach du suchst. Sag mir in einem Satz, woran du gerade arbeitest. "
+                  . "Dann zeig ich dir gezielt die ein, zwei Sachen hier, die dir wirklich weiterhelfen - "
+                  . "und wenn nichts dabei ist, sag ich dir das auch ehrlich.";
             return [
-                'text' => "{$hi} du bist seit einer Weile dabei, hast aber noch nicht richtig angefangen. "
-                        . "Meistens ist einfach unklar, wo man startet. Wobei kann ich dich abholen?",
-                'push' => 'Noch nicht gestartet? Ich helfe dir beim ersten Schritt.',
-                'priority' => 6,
+                'text'     => $text,
+                'push'     => 'Woran arbeitest du gerade? Ich zeig dir den passenden Einstieg.',
+                'priority' => 8,
             ];
         }
 
@@ -273,7 +302,7 @@ class FrustrationDetectorService
     }
 
     /**
-     * Admin-Uebersicht: wer wurde zuletzt als frustriert erkannt.
+     * Admin-Uebersicht: wer wurde zuletzt angesprochen.
      */
     public static function getRecent(int $webappId, int $limit = 30): array
     {
