@@ -1,18 +1,21 @@
 /**
- * community-poll-render.js v2.8 (22.08.2026)
+ * community-poll-render.js v2.9 (22.08.2026)
  *
+ * v2.9: KORREKTUR zu v2.8. Die dortige Skalierung "an der staerksten Option"
+ *       war falsch gedacht: bei Gleichstand (1:1) bekamen BEIDE Optionen
+ *       SMALL_N_MAX_FILL (70%) — also mehr Fuellung als die 50% vorher.
+ *       Richtig ist die Skalierung an der SCHWELLE: count / MIN_VOTES_FOR_PCT.
+ *       1 Stimme = 20%, 2 = 40%, 3 = 60%, 4 = 80%. Der Balken waechst damit
+ *       mit der Beteiligung, statt bei der ersten Stimme auszuschlagen, und
+ *       geht nahtlos in die echte Prozentdarstellung ab 5 Stimmen ueber.
  * v2.8: KLEINE-STICHPROBEN-FIX. Der Balken zeigte immer count/total — bei der
  *       ersten Stimme stand eine Option damit auf 100% und war randvoll, bei
  *       zwei Stimmen auf 50/50. Optisch wirkte eine frische Umfrage dadurch
  *       wie eine abgeschlossene ("nach drei Klicks ist der Balken voll"),
  *       obwohl von 91 Mitgliedern erst 2 abgestimmt hatten.
- *       Neu: unter MIN_VOTES_FOR_PCT (5) Stimmen
- *         - KEINE Prozentangabe, stattdessen die absolute Stimmenzahl
- *         - Balken skaliert an der staerksten Option statt an 100%, und
- *           zusaetzlich gedeckelt (SMALL_N_MAX_FILL), damit auch die
- *           fuehrende Option nie voll aussieht
- *         - dezenter Hinweis, ab wann Prozente erscheinen
- *       Ab 5 Stimmen unveraendert wie bisher (echte Prozente, 0-100%).
+ *       Unter MIN_VOTES_FOR_PCT (5) Stimmen daher: keine Prozentangabe,
+ *       stattdessen die absolute Stimmenzahl + dezenter Hinweis, ab wann
+ *       Prozente erscheinen. Ab 5 Stimmen unveraendert wie bisher.
  *       Reines Rendering — Backend, DB und gespeicherte Votes bleiben gleich,
  *       die Umstellung wirkt daher sofort auch auf bestehende Umfragen.
  * v2.7: STICKY-FALSE-FIX (Kernursache "Umfrage erscheint nie"). Bisher setzte
@@ -47,10 +50,9 @@ var MISS_MAX = 6;    // v2.7: so oft retryen bevor "kein Poll" feststeht (~18s b
 var _ioObserved = new WeakSet();
 var _io = null;
 
-/* v2.8: ab wie vielen Stimmen Prozente aussagekraeftig sind */
+/* v2.8: ab wie vielen Stimmen Prozente aussagekraeftig sind.
+   v2.9: dient zugleich als Bezugsgroesse fuer die Balkenbreite darunter. */
 var MIN_VOTES_FOR_PCT = 5;
-/* v2.8: max. Balkenfuellung solange die Stichprobe klein ist (in %) */
-var SMALL_N_MAX_FILL = 70;
 
 /* v2.4: Farb-Themes – matcht Backend-Whitelist */
 var COLOR_THEMES = {
@@ -95,7 +97,7 @@ if (!document.getElementById('app-pollr-css')) {
     document.head.appendChild(s);
 }
 
-console.log('[poll-render] v2.8 loaded');
+console.log('[poll-render] v2.9 loaded');
 
 function isDarkContext(node){ return !!(node && node.closest && node.closest('.wa-bubble-wrap')); }
 function pct(part, total){ if (!total) return 0; return Math.round((part / total) * 100); }
@@ -141,20 +143,16 @@ function renderInto(card, postId, data){
     var admin = isAdmin();
     var showResults = hasVoted || data.expired || admin;
 
-    /* v2.8: Prozente erst ab MIN_VOTES_FOR_PCT — davor absolute Zahlen und
-       ein an der staerksten Option skalierter, gedeckelter Balken. */
+    /* v2.8/v2.9: Prozente erst ab MIN_VOTES_FOR_PCT. Darunter absolute Zahlen
+       und ein an der Schwelle skalierter Balken (1 Stimme = 20%, 2 = 40% ...),
+       damit die erste Stimme nicht sofort einen vollen Balken erzeugt. */
     var counts = data.counts || [];
     var showPct = total >= MIN_VOTES_FOR_PCT;
-    var maxCount = 0;
-    for (var mi = 0; mi < counts.length; mi++) {
-        if ((counts[mi] || 0) > maxCount) maxCount = counts[mi] || 0;
-    }
 
     function fillWidth(count){
         if (!count) return 0;
         if (showPct) return pct(count, total);
-        if (!maxCount) return 0;
-        return Math.round((count / maxCount) * SMALL_N_MAX_FILL);
+        return Math.min(100, Math.round((count / MIN_VOTES_FOR_PCT) * 100));
     }
     function valueLabel(count){
         if (showPct) return pct(count, total) + '% (' + count + ')';
@@ -403,5 +401,5 @@ setInterval(function(){
     });
 }, 20000);
 
-console.log('[poll-render] v2.8 ready');
+console.log('[poll-render] v2.9 ready');
 })();
