@@ -1,18 +1,15 @@
 <?php
 /**
- * FrustrationDetectorService v1.1
+ * FrustrationDetectorService v1.2
  *
- * v1.1: Leitsignal ist jetzt "silent_active" - Mitglied loggt sich ein, tut aber
- *       nichts (kein Post, Kommentar, Like, Kursfortschritt). Das ist in einer
- *       jungen Community der Normalfall, nicht der Kursabbruch.
- *       MAX_PER_RUN 25 -> 5 (gestaffelte Ansprache statt Massen-Push).
- *       Ziel: Vertrauen aufbauen, kein Verkauf. Erst Frage, dann Hilfe.
+ * v1.2: ZUSTELLUNG KORRIGIERT. agent_proactive_queue wird nur von der Admin-Bubble
+ *       gepollt - Mitglieder sahen nichts. Jetzt dreifach:
+ *       1. chat_messages (agent_key 'coach', role assistant) -> steht im Coach-Chat
+ *       2. notifications (Glocke, Badge) -> sichtbar auch ohne Bubble
+ *       3. Push -> holt den Member rein
+ * v1.1: Leitsignal silent_active, MAX_PER_RUN 5, Vertrauens-Ton statt Kurs-Fokus.
  *
- * Additiv: greift NICHT in ProactiveAgentService ein, schreibt selbst in die Queue.
- * Delivery: Agent-Bubble pollt /api/v1/agent/proactive/pending
- *
- * Cron (1x taeglich):
- *   \Glulando\Services\FrustrationDetectorService::run(1);
+ * Cron (1x taeglich): \Glulando\Services\FrustrationDetectorService::run(1);
  */
 
 namespace Glulando\Services;
@@ -21,16 +18,14 @@ use Glulando\Core\Database;
 
 class FrustrationDetectorService
 {
-    public const EVENT = 'member_frustrated';
+    public const EVENT     = 'coach_checkin';
+    private const AGENT_KEY = 'coach';
 
     private const THRESHOLD     = 50;
     private const HIGH_RISK     = 80;
     private const COOLDOWN_DAYS = 7;
     private const MAX_PER_RUN   = 5;
 
-    /**
-     * Hauptlauf. $dryRun = true -> nur analysieren, nichts schreiben.
-     */
     public static function run(int $webappId, bool $dryRun = false): array
     {
         $db  = Database::getInstance();
@@ -58,7 +53,7 @@ class FrustrationDetectorService
             if ($userId <= 0) continue;
             $out['checked']++;
 
-            if (!$dryRun && self::isSuppressed($userId)) continue;
+            if (!$dryRun && self::isSuppressed($userId, $webappId)) continue;
 
             $sig = self::analyze($userId, $webappId, $m->last_login_at ?? null);
             if ($sig['score'] < self::THRESHOLD) continue;
@@ -77,22 +72,36 @@ class FrustrationDetectorService
 
             if ($dryRun) continue;
 
-            $ctx = $sig['ctx'];
-            $ctx['score']   = $sig['score'];
-            $ctx['reasons'] = $sig['reasons'];
-
-            $db->insert(
-                "INSERT INTO agent_proactive_queue
-                    (webapp_id, user_id, trigger_event, message, context_json, priority)
-                 VALUES (?, ?, ?, ?, ?, ?)",
-                [$webappId, $userId, self::EVENT, $msg['text'], json_encode($ctx), $msg['priority']]
-            );
+            self::deliver($userId, $webappId, $msg);
             $out['queued']++;
-
-            self::sendPush($userId, $webappId, $msg['push']);
         }
 
         return $out;
+    }
+
+    /**
+     * Dreifache Zustellung: Coach-Chat, Glocke, Push.
+     */
+    private static function deliver(int $userId, int $webappId, array $msg): void
+    {
+        $db = Database::getInstance();
+
+        // 1. In den Coach-Chat legen - Member sieht sie beim Oeffnen, KI hat den Kontext
+        $db->insert(
+            "INSERT INTO chat_messages (webapp_id, user_id, agent_key, role, content)
+             VALUES (?, ?, ?, 'assistant', ?)",
+            [$webappId, $userId, self::AGENT_KEY, $msg['text']]
+        );
+
+        // 2. Glocke - sichtbar auch ohne Bubble
+        $db->insert(
+            "INSERT INTO notifications (user_id, webapp_id, type, title, message, link)
+             VALUES (?, ?, ?, ?, ?, ?)",
+            [$userId, $webappId, self::EVENT, 'Nachricht von deinem Coach', $msg['push'], '/dashboard']
+        );
+
+        // 3. Push
+        self::sendPush($userId, $webappId, $msg['push']);
     }
 
     /**
@@ -114,9 +123,6 @@ class FrustrationDetectorService
         return (int)($row->actions ?? 0);
     }
 
-    /**
-     * Signale sammeln und gewichten.
-     */
     private static function analyze(int $userId, int $webappId, ?string $lastLogin): array
     {
         $db      = Database::getInstance();
@@ -128,13 +134,11 @@ class FrustrationDetectorService
         $ctx['actions'] = $actions;
 
         if ($actions === 0) {
-            // Leitsignal: da, aber voellig still
             $score += 60;
             $reasons[] = 'silent_active';
         } else {
-            // Lektion eingefroren: angefangen, seit 10+ Tagen kein Fortschritt
             $stuck = $db->queryOne(
-                "SELECT course_id, video_id, progress_percent
+                "SELECT course_id, progress_percent
                  FROM course_progress
                  WHERE user_id = ?
                    AND completed = 0
@@ -152,7 +156,6 @@ class FrustrationDetectorService
                 $ctx['course']    = self::courseTitle($ctx['course_id']);
             }
 
-            // Dieselbe Lektion an 3+ Tagen ohne Abschluss
             $rep = $db->queryOne(
                 "SELECT w.video_id, COUNT(DISTINCT w.watch_date) AS days
                  FROM video_watch_log w
@@ -178,7 +181,6 @@ class FrustrationDetectorService
             }
         }
 
-        // Inaktiv 7-45 Tage
         if ($lastLogin) {
             $ts = strtotime($lastLogin);
             if ($ts && $ts < strtotime('-7 days') && $ts > strtotime('-45 days')) {
@@ -188,7 +190,6 @@ class FrustrationDetectorService
             }
         }
 
-        // Support-Ticket liegt seit 48h+ offen
         $ticket = $db->queryOne(
             "SELECT id FROM support_tickets
              WHERE user_id = ?
@@ -222,7 +223,6 @@ class FrustrationDetectorService
                 'text' => "{$hi} deine Support-Anfrage liegt noch offen - sorry, das ist aergerlich. "
                         . "Erzaehl mir kurz, worum es geht. Vielleicht kann ich dir sofort weiterhelfen.",
                 'push' => 'Deine Anfrage liegt noch offen - ich kuemmere mich.',
-                'priority' => 9,
             ];
         }
 
@@ -234,7 +234,6 @@ class FrustrationDetectorService
                 'text' => "{$hi} ich hab gesehen, du bist {$where} mittendrin steckengeblieben{$pct}. "
                         . "Das passiert an der Stelle oft und liegt nicht an dir. Was hakt gerade?",
                 'push' => 'Du bist mittendrin steckengeblieben - was hakt?',
-                'priority' => 7,
             ];
         }
 
@@ -243,7 +242,6 @@ class FrustrationDetectorService
                 'text' => "{$hi} du warst jetzt mehrfach an derselben Lektion dran, ohne sie zu Ende zu bringen. "
                         . "Sag mir kurz, woran es liegt: zu schnell, zu abstrakt, oder fehlt das konkrete Beispiel?",
                 'push' => 'Haengst du an einer Lektion fest?',
-                'priority' => 7,
             ];
         }
 
@@ -251,18 +249,13 @@ class FrustrationDetectorService
             $away = in_array('inactive', $r, true);
             $text = $away
                 ? "{$hi} du warst eine Weile nicht da - kein Vorwurf, das Leben kommt dazwischen. "
-                  . "Bevor du wieder reinschaust: Sag mir in einem Satz, woran du gerade arbeitest. "
-                  . "Dann zeig ich dir gezielt die ein, zwei Sachen hier, die dir wirklich helfen - "
-                  . "und wenn nichts dabei ist, sag ich dir das ehrlich."
+                  . "Sag mir in einem Satz, woran du gerade arbeitest. Dann zeig ich dir gezielt die ein, "
+                  . "zwei Sachen hier, die dir wirklich helfen - und wenn nichts dabei ist, sag ich dir das ehrlich."
                 : "{$hi} du schaust regelmaessig rein, aber ich hab den Eindruck, du hast noch nicht gefunden, "
-                  . "wonach du suchst. Sag mir in einem Satz, woran du gerade arbeitest. "
-                  . "Dann zeig ich dir gezielt die ein, zwei Sachen hier, die dir wirklich weiterhelfen - "
-                  . "und wenn nichts dabei ist, sag ich dir das auch ehrlich.";
-            return [
-                'text'     => $text,
-                'push'     => 'Woran arbeitest du gerade? Ich zeig dir den passenden Einstieg.',
-                'priority' => 8,
-            ];
+                  . "wonach du suchst. Sag mir in einem Satz, woran du gerade arbeitest. Dann zeig ich dir gezielt "
+                  . "die ein, zwei Sachen hier, die dir wirklich weiterhelfen - und wenn nichts dabei ist, "
+                  . "sag ich dir das auch ehrlich.";
+            return ['text' => $text, 'push' => 'Woran arbeitest du gerade? Ich zeig dir den passenden Einstieg.'];
         }
 
         if (in_array('inactive', $r, true)) {
@@ -270,7 +263,6 @@ class FrustrationDetectorService
                 'text' => "{$hi} du warst laenger nicht da - kein Vorwurf. "
                         . "Falls dich etwas ausgebremst hat, wuerde ich es gern wissen. Was war der Grund?",
                 'push' => 'Lange nicht gesehen - alles ok bei dir?',
-                'priority' => 5,
             ];
         }
 
@@ -278,43 +270,37 @@ class FrustrationDetectorService
     }
 
     /**
-     * Cooldown + Spam-Schutz, gleiche Logik wie ProactiveAgentService.
+     * Cooldown: max 1 Check-in pro Member alle 7 Tage.
      */
-    private static function isSuppressed(int $userId): bool
+    private static function isSuppressed(int $userId, int $webappId): bool
     {
         $db = Database::getInstance();
-
         $recent = $db->queryOne(
-            "SELECT id FROM agent_proactive_queue
-             WHERE user_id = ? AND trigger_event = ?
+            "SELECT id FROM notifications
+             WHERE user_id = ? AND webapp_id = ? AND type = ?
                AND created_at > DATE_SUB(NOW(), INTERVAL " . self::COOLDOWN_DAYS . " DAY)
              LIMIT 1",
-            [$userId, self::EVENT]
+            [$userId, $webappId, self::EVENT]
         );
-        if ($recent) return true;
-
-        $pending = $db->queryOne(
-            "SELECT COUNT(*) AS cnt FROM agent_proactive_queue
-             WHERE user_id = ? AND delivered = 0",
-            [$userId]
-        );
-        return (int)($pending->cnt ?? 0) >= 3;
+        return (bool)$recent;
     }
 
     /**
-     * Admin-Uebersicht: wer wurde zuletzt angesprochen.
+     * Admin-Uebersicht: wer wurde angesprochen, wer hat geantwortet.
      */
     public static function getRecent(int $webappId, int $limit = 30): array
     {
         $db = Database::getInstance();
         $limit = max(1, min(100, $limit));
         return $db->query(
-            "SELECT q.id, q.user_id, u.name, u.email, q.message, q.context_json,
-                    q.delivered, q.created_at
-             FROM agent_proactive_queue q
-             JOIN users u ON u.id = q.user_id
-             WHERE q.webapp_id = ? AND q.trigger_event = ?
-             ORDER BY q.created_at DESC
+            "SELECT n.id, n.user_id, u.name, u.email, n.is_read, n.created_at,
+                    (SELECT COUNT(*) FROM chat_messages cm
+                      WHERE cm.user_id = n.user_id AND cm.webapp_id = n.webapp_id
+                        AND cm.role = 'user' AND cm.created_at > n.created_at) AS antworten
+             FROM notifications n
+             JOIN users u ON u.id = n.user_id
+             WHERE n.webapp_id = ? AND n.type = ?
+             ORDER BY n.created_at DESC
              LIMIT {$limit}",
             [$webappId, self::EVENT]
         );
@@ -350,7 +336,7 @@ class FrustrationDetectorService
                 'title' => 'Dein KI-Coach',
                 'body'  => $body,
                 'url'   => '/dashboard',
-                'tag'   => 'gl-frustration-' . $webappId,
+                'tag'   => 'gl-coach-checkin-' . $webappId,
             ]);
         } catch (\Throwable $e) { /* silent */ }
     }
