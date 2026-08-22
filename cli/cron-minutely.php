@@ -1,6 +1,14 @@
 <?php
 /**
- * glulando.de — Cron: Minutely v2.4
+ * glulando.de — Cron: Minutely v2.5
+ * v2.5 (22.08.2026): + Post-Mail-Benachrichtigung (PostMailNotifyService).
+ *         Aktiviert der Admin im Composer zusaetzlich "E-Mail", legt
+ *         PostBroadcastService einen Job in post_mail_queue; hier wird er in
+ *         Baetchen von 30 Mails pro Minute abgearbeitet. Gleiche Begruendung
+ *         wie beim Kurs-Publish: synchroner Versand wuerde den Composer
+ *         blockieren. Steht direkt hinter dem Kurs-Job, ebenfalls defensiv
+ *         umschlossen — beide Jobs teilen sich die Minute, ohne die uebrigen
+ *         Runner zu verzoegern (jeweils ~5 Sekunden bei vollem Batch).
  * v2.4 (22.08.2026): + Kurs-Publish-Benachrichtigung
  *         (CoursePublishNotifyService). Veroeffentlicht der Admin einen Kurs,
  *         legt der Controller-Hook einen Job in course_publish_queue; hier
@@ -132,4 +140,13 @@ try {
     (new \Glulando\Services\CoursePublishNotifyService())->run();
 } catch (\Throwable $e) {
     error_log('cron-minutely course publish notify error: ' . $e->getMessage());
+}
+
+// v2.5: Post-Mail -> E-Mail zu einem Community-Post (z.B. neues Video).
+//       Push + Glocke sind zu diesem Zeitpunkt schon im Post-Request raus;
+//       hier laeuft nur der Mailversand nach. Wie oben in Baetchen von 30.
+try {
+    (new \Glulando\Services\PostMailNotifyService())->run();
+} catch (\Throwable $e) {
+    error_log('cron-minutely post mail notify error: ' . $e->getMessage());
 }
