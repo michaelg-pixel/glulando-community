@@ -1,6 +1,22 @@
 <?php
 /**
- * Poll Post Controller v1.5
+ * Poll Post Controller v1.6
+ * v1.6 (22.08.2026): + PUNKTE FUER UMFRAGE-TEILNAHME.
+ *       vote() schreibt jetzt einmalig POINTS_PER_VOTE (5) Punkte gut.
+ *       Aufbau bewusst identisch zu RiddlePostController::awardPoints():
+ *         - Dedup ueber gamification_points (reference_type='poll_vote',
+ *           reference_id=post_id) -> Umstimmen gibt KEINE weiteren Punkte.
+ *           Der Vote selbst bleibt aenderbar (ON DUPLICATE KEY UPDATE),
+ *           nur die Gutschrift ist einmalig.
+ *         - Autor der Umfrage bekommt keine Punkte (analog Raetsel).
+ *         - Abgelaufene Umfragen: greift nicht, weil der 410-Guard vorher
+ *           abbricht.
+ *         - Notification type='gamification_points' wird bewusst erzeugt:
+ *           member-points-toast.js pollt NUR notifications. Ohne diesen
+ *           Eintrag saehe der Member seine Punkte gar nicht. Kein Spam-
+ *           Risiko, da durch den Dedup max. 1 Notification pro Umfrage.
+ *       vote() liefert zusaetzlich 'points_awarded' zurueck (Frontend kann
+ *       optional sofort reagieren, statt auf den 30s-Poll zu warten).
  * v1.5 (26.05.2026): CROSS-COMMUNITY-FIX (analog ScheduledPostController v3.3).
  *       set()/get()/vote()/remove() loesten die Webapp ueber $GLOBALS['webapp_id']
  *       (= Subdomain-Webapp) auf und verglichen post.webapp_id dagegen. Beim
@@ -22,6 +38,7 @@ namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
+use Glulando\Services\GamificationService;
 
 class PollPostController
 {
@@ -29,6 +46,9 @@ class PollPostController
 
     /** v1.2: Whitelist erlaubter Farb-Keys. JS-Renderer kennt die Mapping-Tabelle. */
     private const ALLOWED_COLORS = ['purple','blue','green','pink','orange','teal'];
+
+    /** v1.6: Fixer Punktwert fuer die Teilnahme an einer Umfrage. */
+    private const POINTS_PER_VOTE = 5;
 
     public function __construct() { $this->db = Database::getInstance(); }
 
@@ -82,6 +102,7 @@ class PollPostController
             'my_vote'    => $myVote ? (int)$myVote->option_idx : null,
             'expired'    => $expired,
             'color'      => $color,
+            'vote_points' => self::POINTS_PER_VOTE,
         ]);
     }
 
@@ -96,8 +117,10 @@ class PollPostController
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
         $optIdx = isset($input['option_idx']) ? (int)$input['option_idx'] : -1;
 
+        /* v1.6: user_id mitladen — der Autor bekommt keine Punkte fuer die
+           eigene Umfrage (analog RiddlePostController). */
         $post = $this->db->queryOne(
-            "SELECT id, webapp_id, metadata FROM posts WHERE id = ?", [$postId]
+            "SELECT id, webapp_id, user_id, metadata FROM posts WHERE id = ?", [$postId]
         );
         if (!$post) { Response::error('Post nicht gefunden.', 404); return; }
         $this->assertPostAccess($user, $post);
@@ -121,6 +144,15 @@ class PollPostController
             [$postId, $user->sub, $optIdx]
         );
 
+        /* v1.6: Punkte einmalig gutschreiben. Bewusst NACH dem Vote-Insert,
+           damit ein Fehler in der Gamification die Stimme nie verhindert. */
+        $awarded = 0;
+        if ((int)$post->user_id !== (int)$user->sub) {
+            $awarded = $this->awardVotePoints(
+                (int)$post->webapp_id, (int)$user->sub, $postId
+            );
+        }
+
         $counts = array_fill(0, $optCount, 0);
         $rows = $this->db->query(
             "SELECT option_idx, COUNT(*) AS c FROM post_poll_votes WHERE post_id = ? GROUP BY option_idx",
@@ -132,9 +164,10 @@ class PollPostController
         }
 
         Response::success([
-            'counts'  => $counts,
-            'total'   => array_sum($counts),
-            'my_vote' => $optIdx,
+            'counts'         => $counts,
+            'total'          => array_sum($counts),
+            'my_vote'        => $optIdx,
+            'points_awarded' => $awarded,
         ], 'Stimme gespeichert.');
     }
 
@@ -215,6 +248,53 @@ class PollPostController
         $this->db->execute("UPDATE posts SET metadata = ? WHERE id = ?", [$metaJson, $postId]);
 
         Response::success(null, 'Umfrage entfernt.');
+    }
+
+    // ─── intern ──────────────────────────────────────────────────
+
+    /**
+     * v1.6: Punkte fuer die Umfrage-Teilnahme — einmalig pro Post und User.
+     * Gibt die tatsaechlich gutgeschriebenen Punkte zurueck (0 = bereits
+     * erhalten oder Fehler). Fehler werden bewusst geschluckt: eine
+     * fehlgeschlagene Gutschrift darf die Stimmabgabe nie zurueckrollen.
+     */
+    private function awardVotePoints(int $webappId, int $userId, int $postId): int
+    {
+        try {
+            $dup = $this->db->queryOne(
+                "SELECT id FROM gamification_points
+                  WHERE user_id = ? AND webapp_id = ? AND reference_type = 'poll_vote' AND reference_id = ?",
+                [$userId, $webappId, $postId]
+            );
+            if ($dup) return 0;
+
+            $points = self::POINTS_PER_VOTE;
+            $label  = "\u{1F4CA} An Umfrage teilgenommen";
+
+            $this->db->insert(
+                "INSERT INTO gamification_points (webapp_id, user_id, points, type, reason, reference_type, reference_id)
+                 VALUES (?, ?, ?, 'earn', ?, 'poll_vote', ?)",
+                [$webappId, $userId, $points, $label, $postId]
+            );
+
+            /* member-points-toast.js pollt ausschliesslich /notifications —
+               ohne diesen Eintrag bliebe die Gutschrift fuer den Member
+               unsichtbar. Durch den Dedup oben max. 1 Eintrag pro Umfrage. */
+            $this->db->insert(
+                "INSERT INTO notifications (user_id, webapp_id, type, title, message, link)
+                 VALUES (?, ?, 'gamification_points', ?, ?, '/rewards')",
+                [$userId, $webappId, "\u{2B50} +{$points} Punkte", "Danke f\u{00FC}r deine Stimme: +{$points} Punkte"]
+            );
+
+            $gam = new GamificationService();
+            $gam->updateStreak($webappId, $userId);
+            $gam->updateLevel($webappId, $userId);
+
+            return $points;
+        } catch (\Throwable $e) {
+            error_log('[Poll awardVotePoints] ' . $e->getMessage());
+            return 0;
+        }
     }
 
     private function getAuthUser(): object
