@@ -1,6 +1,15 @@
 <?php
 /**
- * glulando.de — Cron: Minutely v2.3
+ * glulando.de — Cron: Minutely v2.4
+ * v2.4 (22.08.2026): + Kurs-Publish-Benachrichtigung
+ *         (CoursePublishNotifyService). Veroeffentlicht der Admin einen Kurs,
+ *         legt der Controller-Hook einen Job in course_publish_queue; hier
+ *         wird er abgearbeitet: Push + Glocke einmalig, danach die E-Mails in
+ *         Baetchen von 30 pro Minute. Bewusst NICHT im Publish-Request selbst
+ *         — ein synchroner Versand an alle Mitglieder wuerde die Admin-
+ *         Oberflaeche minutenlang blockieren und bei Timeout mitten in der
+ *         Liste abbrechen. Ganz am Ende, damit ein Mail-Problem die uebrigen
+ *         Minutenjobs nicht verzoegert; defensiv umschlossen.
  * v2.3 (18.08.2026): + error_log-Ziel gesetzt. Nur public/index.php hat
  *         bisher ini_set('error_log', storage/logs/php-error.log) gesetzt.
  *         Im CLI-Kontext fehlte das: error_log() schrieb nach stderr, und
@@ -113,4 +122,14 @@ try {
     $webinarSeq->sendDueSequenceMails();
 } catch (\Throwable $e) {
     error_log('cron-minutely webinar mails error: ' . $e->getMessage());
+}
+
+// v2.4: Kurs-Publish -> Push + Glocke + E-Mail an die Mitglieder.
+//       Steht bewusst zuletzt: der Batch darf bis zu ~5 Sekunden brauchen
+//       (30 Mails mit Drossel) und soll die uebrigen Minutenjobs nicht
+//       verzoegern. Ohne offenen Job kostet der Aufruf eine Query.
+try {
+    (new \Glulando\Services\CoursePublishNotifyService())->run();
+} catch (\Throwable $e) {
+    error_log('cron-minutely course publish notify error: ' . $e->getMessage());
 }
