@@ -1,12 +1,15 @@
 <?php
 /**
- * glulando.de - AutoPostContentParser v1.1
+ * glulando.de - AutoPostContentParser v1.2
  *
  * Zerlegt die KI-Rohantwort eines Auto-Posts in Content + Steuer-Felder
  * (THEMA, KURS_ID, AFFILIATE_ID, POLL, CHALLENGE) und faehrt die
  * Schutzschichten: Themen-Ledger, Werbekennzeichnung, Quality-Filter,
  * Duplikat-Guard. Ausgelagert aus CommunityAutoPostController v9.7.
  *
+ * v1.2: Fester CTA-Text pro Produkt. Wenn product_catalog.cta_label gesetzt
+ *       ist, gewinnt dieser IMMER gegen das von der KI erfundene Label ->
+ *       einheitlicher Button-Text ueber alle Posts hinweg.
  * v1.1: Platzhalter-Guard fuer das Affiliate-Button-Label. Die KI hat den
  *       Prompt-Platzhalter ("KurzLabel", "Label", "CTA", ...) teils woertlich
  *       uebernommen -> stand als Button-Text im Feed. Solche Labels werden
@@ -15,6 +18,8 @@
  * Gibt null zurueck, wenn der Post verworfen werden soll.
  */
 namespace Glulando\Services;
+
+use Glulando\Core\Database;
 
 class AutoPostContentParser
 {
@@ -57,6 +62,13 @@ class AutoPostContentParser
             }
             $text = trim(preg_replace('/\n?AFFILIATE_ID:\d+(?:\s*\|\s*BUTTON:[^\r\n|]+)?/i', '', $text));
         }
+
+        // v1.2: Vom Admin gesetzter fester CTA-Text schlaegt das KI-Label.
+        if ($affiliateId) {
+            $fixed = self::fixedCtaLabel($wid, $affiliateId);
+            if ($fixed !== null) $affiliateBtnLabel = $fixed;
+        }
+
         if (preg_match('/POLL:(.+)/i', $text, $m)) {
             $raw = trim($m[1]);
             if ($raw !== '0' && strpos($raw, '|') !== false) {
@@ -95,6 +107,28 @@ class AutoPostContentParser
             'author'                 => $author,
             'topic_slug'             => $topicSlug,
         ];
+    }
+
+    /**
+     * v1.2: Liefert den vom Admin fest hinterlegten CTA-Text des Produkts
+     * (product_catalog.cta_label) oder null. Best-effort — ein DB-Fehler
+     * darf den Post nie verhindern.
+     */
+    private static function fixedCtaLabel(int $wid, int $productId): ?string
+    {
+        try {
+            $row = Database::getInstance()->queryOne(
+                "SELECT cta_label FROM product_catalog
+                 WHERE id = ? AND webapp_id = ? AND category = 'affiliate' LIMIT 1",
+                [$productId, $wid]
+            );
+        } catch (\Throwable $e) {
+            error_log('[AutoPost] cta_label lookup failed: ' . $e->getMessage());
+            return null;
+        }
+        if (!$row) return null;
+        $lbl = trim((string)($row->cta_label ?? ''));
+        return $lbl !== '' ? mb_substr($lbl, 0, 30) : null;
     }
 
     /**
