@@ -84,7 +84,7 @@ class CommunityWidgetController
     {
         return [
             'about_admin'            => ['label' => "\u{00DC}ber den Coach",          'icon' => "\u{1F9D1}", 'desc' => 'Foto, Bio, Social-Links'],
-            'leaderboard'            => ['label' => 'Top 5 Aktivste (30 Tage)',       'icon' => "\u{1F3C6}", 'desc' => 'Ranking nach Beitr\u{00E4}gen & Kommentaren'],
+            'leaderboard'            => ['label' => 'Top 5 Aktivste (30 Tage)',       'icon' => "\u{1F3C6}", 'desc' => "Ranking nach Beitr\u{00E4}gen & Kommentaren"],
             'my_points'              => ['label' => 'Meine Punkte',                    'icon' => "\u{2B50}",  'desc' => 'Eigener Stand + Level'],
             'online_now'             => ['label' => 'Online jetzt',                    'icon' => "\u{1F465}", 'desc' => 'Aktive Member'],
             'recommendation'         => ['label' => 'Empfehlung des Tages',            'icon' => "\u{1F4B0}", 'desc' => '1 Affiliate-Produkt'],
@@ -95,7 +95,7 @@ class CommunityWidgetController
             'trending_posts'         => ['label' => 'Trending Posts',                  'icon' => "\u{1F4C8}", 'desc' => 'Top 3 der letzten 7 Tage'],
             'next_events'            => ['label' => "N\u{00E4}chste Events",           'icon' => "\u{1F4C5}", 'desc' => 'Kommende Termine'],
             'video'                  => ['label' => 'Video',                           'icon' => "\u{1F3AC}", 'desc' => 'YouTube, Vimeo, Bunny, Wistia'],
-            'diary_checkin'          => ['label' => 'Erfolgs-Tagebuch',                'icon' => "\u{1F4D3}", 'desc' => 'T\u{00E4}glicher Check-in + Streak'],
+            'diary_checkin'          => ['label' => 'Erfolgs-Tagebuch',                'icon' => "\u{1F4D3}", 'desc' => "T\u{00E4}glicher Check-in + Streak"],
         ];
     }
 
