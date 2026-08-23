@@ -1,6 +1,14 @@
 <?php
 /**
- * CommunityWidgetController v1.16
+ * CommunityWidgetController v1.17
+ * v1.17: LABEL-FIX Leaderboard. Titel sagte "Top 5 des Monats", gerankt wird
+ *        aber seit v1.16 die Content-Aktivitaet der letzten 30 Tage (rollend).
+ *        Das fuehrte zu Rueckfragen ("wo sind die Member mit mehr Punkten?"),
+ *        weil Onboarding-Boni (Push, Newsletter, Profilbild, Tour) bewusst
+ *        NICHT zaehlen. Label + desc benennen jetzt exakt, was gemessen wird.
+ *        Nur Text, keine Logikaenderung. Frontend liest label aus der API
+ *        (community-widgets-sidebar.js v4.2 -> esc(w.label)), daher keine
+ *        JS-Aenderung noetig.
  * v1.16: LEADERBOARD MISST JETZT ECHTE AKTIVITAET, NICHT ONBOARDING.
  *        Bisher sortierte wLeaderboard() nach user_gamification.xp_total —
  *        also nach LIFETIME-Punkten aus ALLEN Quellen. Ein frisch
@@ -76,7 +84,7 @@ class CommunityWidgetController
     {
         return [
             'about_admin'            => ['label' => "\u{00DC}ber den Coach",          'icon' => "\u{1F9D1}", 'desc' => 'Foto, Bio, Social-Links'],
-            'leaderboard'            => ['label' => 'Top 5 des Monats',                'icon' => "\u{1F3C6}", 'desc' => 'Aktivste Member (30 Tage)'],
+            'leaderboard'            => ['label' => 'Top 5 Aktivste (30 Tage)',       'icon' => "\u{1F3C6}", 'desc' => 'Ranking nach Beitr\u{00E4}gen & Kommentaren'],
             'my_points'              => ['label' => 'Meine Punkte',                    'icon' => "\u{2B50}",  'desc' => 'Eigener Stand + Level'],
             'online_now'             => ['label' => 'Online jetzt',                    'icon' => "\u{1F465}", 'desc' => 'Aktive Member'],
             'recommendation'         => ['label' => 'Empfehlung des Tages',            'icon' => "\u{1F4B0}", 'desc' => '1 Affiliate-Produkt'],
