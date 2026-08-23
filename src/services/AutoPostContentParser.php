@@ -1,11 +1,16 @@
 <?php
 /**
- * glulando.de - AutoPostContentParser v1.0
+ * glulando.de - AutoPostContentParser v1.1
  *
  * Zerlegt die KI-Rohantwort eines Auto-Posts in Content + Steuer-Felder
  * (THEMA, KURS_ID, AFFILIATE_ID, POLL, CHALLENGE) und faehrt die
  * Schutzschichten: Themen-Ledger, Werbekennzeichnung, Quality-Filter,
  * Duplikat-Guard. Ausgelagert aus CommunityAutoPostController v9.7.
+ *
+ * v1.1: Platzhalter-Guard fuer das Affiliate-Button-Label. Die KI hat den
+ *       Prompt-Platzhalter ("KurzLabel", "Label", "CTA", ...) teils woertlich
+ *       uebernommen -> stand als Button-Text im Feed. Solche Labels werden
+ *       jetzt verworfen; das Frontend nutzt dann seinen Default-CTA.
  *
  * Gibt null zurueck, wenn der Post verworfen werden soll.
  */
@@ -13,6 +18,13 @@ namespace Glulando\Services;
 
 class AutoPostContentParser
 {
+    /** Woertlich uebernommene Prompt-Platzhalter (normalisiert, ohne Sonderzeichen) */
+    private const LABEL_PLACEHOLDERS = [
+        'kurzlabel', 'label', 'button', 'buttonlabel', 'buttontext',
+        'cta', 'ctatext', 'ctalabel', 'platzhalter', 'beispiel',
+        'deinlabel', 'produktname', 'name', 'xyz', 'abc', 'text',
+    ];
+
     public static function parse(int $wid, string $text, ?array $author, bool $strict = false): ?array
     {
         $text = trim($text);
@@ -41,8 +53,7 @@ class AutoPostContentParser
         if (preg_match('/AFFILIATE_ID:(\d+)(?:\s*\|\s*BUTTON:\s*([^\r\n|]+))?/i', $text, $m)) {
             $affiliateId = (int)$m[1] ?: null;
             if (!empty($m[2])) {
-                $lbl = trim($m[2]);
-                if ($lbl !== '' && $lbl !== '0') $affiliateBtnLabel = mb_substr($lbl, 0, 30);
+                $affiliateBtnLabel = self::cleanButtonLabel($m[2]);
             }
             $text = trim(preg_replace('/\n?AFFILIATE_ID:\d+(?:\s*\|\s*BUTTON:[^\r\n|]+)?/i', '', $text));
         }
@@ -84,5 +95,25 @@ class AutoPostContentParser
             'author'                 => $author,
             'topic_slug'             => $topicSlug,
         ];
+    }
+
+    /**
+     * v1.1: Bereinigt das KI-Button-Label. Gibt null zurueck, wenn das Label
+     * leer, zu kurz oder ein woertlich uebernommener Prompt-Platzhalter ist.
+     * null => Frontend nutzt seinen Default-CTA.
+     */
+    private static function cleanButtonLabel(string $raw): ?string
+    {
+        $lbl = trim($raw);
+        // Umschliessende Anfuehrungszeichen / eckige Klammern entfernen
+        $lbl = trim($lbl, " \t\"'`[]<>");
+        if ($lbl === '' || $lbl === '0') return null;
+
+        $norm = mb_strtolower($lbl, 'UTF-8');
+        $norm = preg_replace('/[^a-z0-9]+/u', '', $norm) ?? '';
+        if ($norm === '' || mb_strlen($lbl) < 3) return null;
+        if (in_array($norm, self::LABEL_PLACEHOLDERS, true)) return null;
+
+        return mb_substr($lbl, 0, 30);
     }
 }
