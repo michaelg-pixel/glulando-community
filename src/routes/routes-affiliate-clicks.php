@@ -1,6 +1,12 @@
 <?php
 /**
- * routes-affiliate-clicks.php v1.6
+ * routes-affiliate-clicks.php v1.7
+ * v1.7 23.08.2026: + fester CTA-Button-Text pro Affiliate-Produkt
+ *        GET   /api/v1/admin/affiliate-products/cta-labels
+ *        PATCH /api/v1/admin/affiliate-products/{id}/cta-label
+ *        (AdminAffiliateCtaController). WICHTIG: die statische Route
+ *        /cta-labels steht VOR /{id}/stats und /{id}/cta-label, sonst
+ *        wuerde die Wildcard "cta-labels" als {id} schlucken.
  * v1.6 20.08.2026: + Kampagnen-Generator fuer AFFILIATE-PRODUKTE
  *        GET  /api/v1/admin/community-autopost/campaign/products
  *        POST /api/v1/admin/community-autopost/campaign-product
@@ -30,6 +36,7 @@
  */
 
 use Glulando\Controllers\AffiliateClickController;
+use Glulando\Controllers\AdminAffiliateCtaController;
 use Glulando\Controllers\CommunityWidgetController;
 use Glulando\Controllers\ReferralInviteController;
 use Glulando\Controllers\CommunityCampaignProductController;
@@ -52,10 +59,13 @@ return function ($router) {
         $r->post('/widgets/click', [CommunityWidgetController::class, 'trackClick']);
     }, [new AuthMiddleware()]);
 
-    // ADMIN: Stats — STATIC vor WILDCARD!
+    // ADMIN: Stats + CTA-Label — STATIC vor WILDCARD!
     $router->group('/api/v1/admin/affiliate-products', function ($r) {
         $r->get('/stats-overview', [AffiliateClickController::class, 'statsOverview']);
+        // v1.7: statisch, muss vor jeder {id}-Wildcard stehen
+        $r->get('/cta-labels',     [AdminAffiliateCtaController::class, 'labels']);
         $r->get('/{id}/stats',     [AffiliateClickController::class, 'stats']);
+        $r->patch('/{id}/cta-label', [AdminAffiliateCtaController::class, 'save']);
     }, [new AuthMiddleware(), RoleMiddleware::admin()]);
 
     // ADMIN v1.6: Kampagnen-Generator fuer Affiliate-Produkte
