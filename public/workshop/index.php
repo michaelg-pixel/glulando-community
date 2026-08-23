@@ -25,12 +25,11 @@
 // DESIGN 13.08.2026: Dark Mode analog /optinpilot/ (gleiche Flaechen,
 //   gleiche Kartenlogik), Akzentfarbe aber Glulando-Gold statt Gruen.
 //
-// NOCH OFFEN:
-//   Video -> Platzhalter .vidbox. Sobald das Bunny-Video existiert,
-//   .vidbox-Inhalt ersetzen durch
-//   <iframe src="https://iframe.mediadelivery.net/embed/646432/{VIDEO_ID}?autoplay=false&preload=true&responsive=true"
-//           loading="lazy" allowfullscreen
-//           allow="accelerometer;gyroscope;autoplay;encrypted-media;picture-in-picture;"></iframe>
+// VIDEO 23.08.2026: Platzhalter ".vidbox" ersetzt durch das Bunny-Stream-
+//   Embed (Library 646432, Video 3ad15090-3bb2-499a-949c-b10c8319e134).
+//   loading="lazy" + preload=true, kein Autoplay (Ton/Datenvolumen mobil).
+//   Position unveraendert: rechte Hero-Spalte ueber der Anmeldekarte,
+//   mobil stapelt es sich ueber dem Formular.
 //
 // Texte Meta-Ads-konform: keine Einkommens-/Ergebnisversprechen, keine
 // unterstellten persoenlichen Merkmale, keine falsche Verknappung.
@@ -54,6 +53,7 @@ header('Content-Type: text/html; charset=utf-8');
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="canonical" href="https://glulando.de/">
+<link rel="preconnect" href="https://iframe.mediadelivery.net">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23e8c97a'/%3E%3Ctext x='32' y='44' font-family='system-ui' font-size='34' font-weight='900' fill='%230f0f0f' text-anchor='middle'%3Eg%3C/text%3E%3C/svg%3E">
 <!-- Affiliate-Zuordnung sichern, bevor der Besucher weiterklickt -->
 <script src="https://community.glulando.de/assets/js/gl-ds24-aff.js"></script>
@@ -101,11 +101,10 @@ p{margin:0 0 14px;color:var(--mut)}
 .nosale li::before{content:"–";position:absolute;left:2px;top:-1px;color:var(--gold);font-weight:800}
 .hgrid{display:grid;gap:28px;align-items:start}
 @media(min-width:900px){.hgrid{grid-template-columns:1fr .85fr;gap:40px}.hcol{position:sticky;top:76px}}
-/* Video-Platzhalter */
-.vidbox{position:relative;aspect-ratio:16/9;border-radius:var(--r);border:1px dashed var(--line2);background:linear-gradient(160deg,#141d31,#0b1120);overflow:hidden;margin-bottom:20px;display:grid;place-items:center;text-align:center;padding:20px}
+/* Video (Bunny Stream) */
+.vidbox{position:relative;aspect-ratio:16/9;border-radius:var(--r);border:1px solid var(--line2);background:#0b1120;overflow:hidden;margin-bottom:20px;box-shadow:0 24px 60px -34px rgba(0,0,0,.9)}
 .vidbox iframe{position:absolute;inset:0;width:100%;height:100%;border:0;display:block}
-.vidbox .ph{color:var(--dim);font-size:14px;max-width:280px}
-.vidbox .ph b{display:block;color:#c3cede;font-size:15px;margin-bottom:5px}
+.vidcap{font-size:12px;color:var(--dim);text-align:center;margin:-8px 0 18px}
 /* Karte Anmeldung */
 .formcard{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:22px;box-shadow:0 24px 60px -30px rgba(0,0,0,.9)}
 .formcard h3{margin-bottom:4px}
@@ -178,10 +177,16 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
     </div>
 
     <div class="hcol">
-      <!-- Platzhalter: hier kommt das Bunny-Video (siehe Kopf der Datei) -->
+      <!-- Bunny Stream, Library 646432 -->
       <div class="vidbox">
-        <div class="ph"><b>Video folgt in Kürze</b>Ein kurzer Einblick in den Workshop wird gerade aufgezeichnet.</div>
+        <iframe
+          src="https://iframe.mediadelivery.net/embed/646432/3ad15090-3bb2-499a-949c-b10c8319e134?autoplay=false&amp;preload=true&amp;responsive=true"
+          title="Kurzer Einblick in den Workshop"
+          loading="lazy"
+          allowfullscreen
+          allow="accelerometer;gyroscope;autoplay;encrypted-media;picture-in-picture;"></iframe>
       </div>
+      <p class="vidcap">Kurzer Einblick: worum es im Workshop geht</p>
 
       <div class="formcard" id="anmeldung">
         <h3>Kostenlos anmelden</h3>
