@@ -1,11 +1,22 @@
 /**
- * member-composer-points-hint.js v1.2
+ * member-composer-points-hint.js v1.3
  * Live-Hinweis im Composer: "Noch X Zeichen fuer +N Punkte".
  *
  * Hintergrund: MemberActivityHooks::MIN_POST_CHARS (Backend, v2.8 = 40)
  * vergibt Post-Punkte erst ab 40 bereinigten Zeichen (Anti-Farming).
  * Kurze Posts bekamen wortlos nichts -> wirkte wie ein Bug.
  * Dieser Patch macht die Regel im UI sichtbar, BEVOR gepostet wird.
+ *
+ * v1.3 (23.08.2026): ERSTER-POST-AUSNAHME sichtbar gemacht.
+ *  Backend (MemberActivityHooks::onPostCreated v2.7): der ERSTE echte Post
+ *  eines Members gibt IMMER Punkte, unabhaengig von MIN_CHARS. Der Composer
+ *  zeigte diese Ausnahme bisher NICHT an -> ein neuer Member sah beim
+ *  allerersten Post eine Zeichen-Huerde ("Noch 23 Zeichen..."), die fuer
+ *  genau diesen Post gar nicht galt, und brach ab statt zu posten.
+ *  Status kommt aus der ohnehin schon geladenen Onboarding-Checkliste
+ *  (Task 'community_post'.done). null = noch nicht geladen -> altes
+ *  Verhalten (kein Regress), true = erster Post -> immer "zaehlt"-Hinweis,
+ *  false = normale 40-Zeichen-Regel wie bisher.
  *
  * v1.2 Kontrast-Fix:
  *  - Die Farben (#92400e warn / #059669 ok) waren fuer den hellen
@@ -36,6 +47,11 @@ var MIN_CHARS = 40;
 
 /* Punkte aus earn-rules; null = noch unbekannt -> generischer Text. */
 var POST_POINTS = null;
+
+/* v1.3: Ist der naechste Post der ERSTE echte Post des Users?
+   null = noch nicht geladen (altes Verhalten), true = ja (Backend vergibt
+   immer Punkte, MemberActivityHooks v2.7), false = normale MIN_CHARS-Regel. */
+var IS_FIRST_POST = null;
 
 /* Post-Composer-Textareas (aus member-wa-composer-extras.js).
    NICHT 'wa-input' — das ist die einzeilige Chat-Leiste, kein Post-Composer. */
@@ -70,6 +86,28 @@ function loadPoints() {
             }
         }
     }).catch(function () { /* still */ });
+}
+
+/* ── v1.3: Erster-Post-Status laden (mit Null-Guard, analog loadPoints).
+   Nutzt die ohnehin vorhandene Onboarding-Checkliste (kein neuer Endpoint). ── */
+function loadFirstPostStatus() {
+    if (typeof API === 'undefined' || !API.get) return;
+    var p;
+    try { p = API.get('/gamification/onboarding-checklist'); } catch (e) { return; }
+    if (!p || typeof p.then !== 'function') return;
+
+    p.then(function (data) {
+        if (!data) return;
+        var tasks = data.tasks || (data.data && data.data.tasks);
+        if (!Array.isArray(tasks)) return;
+        for (var i = 0; i < tasks.length; i++) {
+            if (tasks[i] && tasks[i].key === 'community_post') {
+                IS_FIRST_POST = !tasks[i].done;
+                refreshAll();
+                return;
+            }
+        }
+    }).catch(function () { /* still: bleibt null -> altes Verhalten */ });
 }
 
 /* ── Bereinigte Laenge wie im Backend (strip_tags + trim) ── */
@@ -128,6 +166,18 @@ function render(ta) {
 
     var pal = paletteFor(el);
 
+    /* v1.3: Backend-Ausnahme (MemberActivityHooks v2.7) — der erste echte
+       Post eines Members gibt IMMER Punkte, egal wie kurz. Ohne diesen Fall
+       zeigte der Composer beim ersten Post eine Zeichen-Huerde, die fuer
+       diesen Post technisch gar nicht existierte. */
+    if (IS_FIRST_POST === true) {
+        el.style.color = pal.ok;
+        el.innerHTML = '\u2713 <span>Dein erster Beitrag z\u00e4hlt immer' +
+            (pts ? ' \u2014 <b>+' + pts + ' Punkte</b>' : ' f\u00fcr Punkte') +
+            '</span>';
+        return;
+    }
+
     if (len >= MIN_CHARS) {
         el.style.color = pal.ok;
         el.innerHTML = '\u2713 <span>Dieser Beitrag z\u00e4hlt' +
@@ -185,12 +235,18 @@ function whenApiReady(cb) {
 /* ── Init ── */
 function init() {
     whenApiReady(loadPoints);
+    whenApiReady(loadFirstPostStatus);
     scan();
     _scanTimer = setInterval(scan, 1200);
 
     /* Nach erfolgreichem Post: Hint neu bewerten (Textarea wurde geleert) */
     document.addEventListener('glPointsRefresh', function () {
         setTimeout(refreshAll, 300);
+        /* v1.3: Nach dem ersten Post ist community_post erledigt -> Status
+           neu laden, damit ab dem 2. Post wieder die normale 40-Zeichen-
+           Regel angezeigt wird. */
+        IS_FIRST_POST = null;
+        setTimeout(loadFirstPostStatus, 600);
     });
 }
 
