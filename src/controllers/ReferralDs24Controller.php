@@ -1,7 +1,16 @@
 <?php
 /**
- * glulando — ReferralDs24Controller v1.1 (15.08.2026)
+ * glulando — ReferralDs24Controller v1.2 (24.08.2026)
  *
+ * v1.2 BUGFIX: Der Affiliate-Anmeldelink wurde abgelehnt, obwohl er korrekt
+ *   war. Zwei Ursachen: (a) Digistore24-Signup-Links enthalten ALLE Produkt-
+ *   IDs kommagetrennt im Pfad und werden dadurch schnell laenger als die alte
+ *   Grenze von 500 Zeichen; (b) FILTER_VALIDATE_URL kippt bei Zeichen, die
+ *   beim Copy&Paste mitkommen (Leerzeichen, Zeilenumbruch, Umlaute im
+ *   Namens-Segment). Jetzt: Whitespace wird entfernt, Grenze 1000 Zeichen
+ *   (Spalte per ALTER auf VARCHAR(1000)), Pruefung nur noch auf https +
+ *   plausible Domain. Ausserdem getrennte Fehlermeldungen, damit erkennbar
+ *   ist, WAS nicht stimmt.
  * v1.1: + suggest() — sammelt alle DS24-Produkt-IDs, die in DIESER Community
  *   tatsaechlich hinterlegt sind (Kurse, Bundles, Premium-Spaces, Tools,
  *   Gruppen-Coachings, Terminprodukte, Community-Zugang). Grund: Die Liste
@@ -31,6 +40,9 @@ class ReferralDs24Controller
 {
     /** Obergrenze laut Vorgabe: hoehere Saetze sind praktisch nie sinnvoll. */
     private const MAX_PERCENT = 50;
+
+    /** Muss zur Spaltenbreite passen: referral_settings.ds24_signup_url VARCHAR(1000). */
+    private const MAX_URL_LEN = 1000;
 
     private Database $db;
 
@@ -174,12 +186,21 @@ class ReferralDs24Controller
             return;
         }
 
-        // Anmeldelink: nur https, sonst leer.
+        // Anmeldelink: nur https. Bewusst tolerant — DS24-Signup-Links
+        // enthalten alle Produkt-IDs kommagetrennt im Pfad und teils einen
+        // Namens-Zusatz. Eine strenge RFC-Pruefung (FILTER_VALIDATE_URL) hat
+        // korrekte Links abgelehnt.
         $url = trim((string) ($d['signup_url'] ?? ''));
         if ($url !== '') {
-            if (!preg_match('#^https://#i', $url) || mb_strlen($url) > 500
-                || !filter_var($url, FILTER_VALIDATE_URL)) {
-                Response::error('Anmeldelink muss eine vollstaendige https-Adresse sein.', 422);
+            // Copy&Paste bringt gern Zeilenumbrueche/Leerzeichen mit.
+            $url = preg_replace('/\s+/u', '', $url);
+
+            if (mb_strlen($url) > self::MAX_URL_LEN) {
+                Response::error('Anmeldelink ist zu lang (max. ' . self::MAX_URL_LEN . ' Zeichen).', 422);
+                return;
+            }
+            if (!preg_match('#^https://[a-z0-9\-]+(\.[a-z0-9\-]+)+(/|\?|$)#iu', $url)) {
+                Response::error('Anmeldelink muss mit https:// und einer gueltigen Domain beginnen.', 422);
                 return;
             }
         }
