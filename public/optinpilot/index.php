@@ -7,6 +7,10 @@
 // direkte Zuschreibungen von Situation, Finanzlage oder Misserfolg als
 // "Personal Attributes"-Verstoss.
 //
+// 24.08.2026: scroll-fx.js eingebunden (Reveal-Effekte beim Scrollen,
+// Lesefortschritt, Card-Hover). Rein additiv, fail-silent, respektiert
+// prefers-reduced-motion. Hero und Sticky-Bar bleiben unberuehrt.
+//
 // 13.08.2026 (2): Footer-Link "Partnerprogramm" -> /partnerprogramm/
 // ergaenzt. Bewusst NUR im Footer (nicht im Hero/CTA), damit die Seite fuer
 // Meta-Ads eine reine Workshop-Anmeldeseite bleibt: ein prominenter
@@ -320,6 +324,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
 
 <script src="https://community.glulando.de/assets/js/webinar-embed.js" defer></script>
 <script src="/optinpilot/cookie-consent.js" defer></script>
+<script src="/optinpilot/scroll-fx.js?v=1" defer></script>
 <script>
 (function(){
   var bar = document.getElementById('glBar');
