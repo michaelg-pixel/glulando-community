@@ -1,14 +1,19 @@
 <?php
 /**
- * glulando.de — FakeMemberExpertReplyService v3.22 (LITE Phase 3.5)
+ * glulando.de — FakeMemberExpertReplyService v3.23 (LITE Phase 3.5)
+ * v3.23 (2026-08-24): + Smalltalk-Gate (AiReplyPostGuard::worthAnswering).
+ *      Die SQL-Trigger-Regex greift schon bei Fuellwoertern ("was ", "wie ") —
+ *      dadurch antwortete ein Experte auf "Hoert sich spannend an, was du da
+ *      vorhast." mit einer Step-by-Step-Anleitung. Kommentare ohne Fragezeichen
+ *      UND ohne echte Frage-/Hilfe-Absicht werden jetzt uebersprungen.
+ *      Betrifft nur den Kommentar-Pfad; Member-Posts laufen unveraendert.
  * v3.22 (2026-08-24): + AiReplyPostGuard. Unter EIGENEN Video-Beitraegen des
  *      Coaches (Admin/Superadmin + Video) antworten KI-Experten nicht mehr —
- *      weder auf den Post noch auf Kommentare darunter. Auslöser: unter einem
- *      Wochen-Update-Video hatte ein Member nur Smalltalk kommentiert
- *      ("Hoert sich spannend an, was du da vorhast") — das Wort "was " traf die
- *      Frage-Regex und ein Experte antwortete mit einer Step-by-Step-Anleitung.
- *      Der Guard greift VOR dem Post-Lock, damit ai_commented unberuehrt bleibt.
- *      Q&A-Videos lassen sich per metadata {"ai_replies":true} freischalten.
+ *      weder auf den Post noch auf Kommentare darunter. Der Guard greift VOR
+ *      dem Post-Lock, damit ai_commented unberuehrt bleibt. Seit Guard v1.1
+ *      sperrt er zusaetzlich Posts, unter denen eine KI-Antwort geloescht wurde
+ *      (sonst schrieb der Cron im Minutentakt eine neue).
+ *      Q&A-Videos: metadata {"ai_replies":true}.
  * v3.21 (2026-08-01): FIX Alters-Gate. Seit v3.19 zieht die SQL-Abfrage bereits
  *      ab 15 Min (Guide-Fenster); die 60-Min-Sperre fuer Fachfragen lief danach
  *      nur noch in PHP ueber strtotime($q->created_at). MySQL speichert UTC,
@@ -23,41 +28,19 @@
  *      Classifier -> Guide antwortet. Die Admin-Eskalation (wid=1) bleibt
  *      bewusst am Classifier haengen, damit sie nicht verrauscht.
  * v3.19 (2026-07-29): KI-COMMUNITY-GUIDE fuer Plattform-/Navigationsfragen.
- *      Problem: "Wo finde ich meine Kurse?" -> intent=platform_meta. Bei wid=1
- *      wurde NUR an den Admin eskaliert (continue) -> Member bekam oeffentlich
- *      keine Antwort; der Post blieb zudem mit ai_commented=1 gesperrt.
- *      Andere Experten kennen die Navigation nicht -> haetten halluziniert.
- *      Neu:
  *      1) Guide-Agent (agent_role='support_agent', specialty='community') wird
  *         bei platform_meta FEST vorgezogen (kein Score-Zufall, kein Cooldown).
  *      2) CommunityGuideContextService liefert echte Spaces/Kurse + Deeplinks
  *         in den System-Prompt -> keine erfundenen Menuepunkte.
- *      3) Antwortfenster fuer Plattformfragen 15 Min statt 60 Min (Support
- *         soll nicht warten). Fachfragen bleiben bei 60 Min.
- *      4) Eskalation an den Admin bleibt erhalten (Info), blockiert aber die
- *         oeffentliche Guide-Antwort nicht mehr. Ohne Guide-Agent = altes
- *         Verhalten, aber mit sauberem Unlock des Posts.
- *      5) findBestAgent() ueberspringt den Guide -> er antwortet nur auf
- *         Plattformfragen, nie auf Fachfragen.
- * v3.18 (2026-06-16): Mindestalter fix 60 Min (MIN=MAX=60). Vorher random
- *      60-180 -> Antwort konnte bis zu 3h dauern. Wunsch: Experten antworten
- *      spaetestens nach 60 Min. random_int(60,60) bleibt bewusst stehen
- *      (kein Logik-Umbau noetig). Obergrenzen (12h/24h) unveraendert.
- * v3.17 (2026-06-14): Community-First-Delay fuer KI-Experten. Bisher antworteten
- *      Experten schon ab 3 Min Alter -> wirkte unnatuerlich + gab echten Membern
- *      keinen Raum, selbst zu antworten. Jetzt randomisiertes Mindestalter pro
- *      Cron-Lauf (MIN_AGE_MINUTES..MAX_AGE_MINUTES, default 60-180). Beide
- *      Frage-Queries nutzen dasselbe gewuerfelte Fenster. Obergrenzen (12h/24h)
- *      unveraendert. Analog SpaceAutoReplyService v3.9 (KI-Coach).
- * v3.16 (2026-06-07): KI-Experten kennen + verlinken jetzt echte PDF-Resources.
- *      1) AntiHallucinationGuard::block($wid,$isDE) wird in generateExpertResponse()
- *         in den System-Prompt gegeben — identisch zum Auto-Post-Pfad.
- *      2) AdvertLabelEnforcer::enforce() wird mit $wid aufgerufen -> v1.3/v1.4
- *         autoLinkNamedResources() greift.
- * v3.15 (2026-05-30): + CommunityEventContextService - bei Event-/Termin-Fragen
- *      werden ECHTE kommende Events aus dem Kalender in den Prompt gegeben.
- * v3.14 (2026-05-11): FIX is_ai_reply=1 wird beim INSERT gesetzt → konsistent
- *      mit autoreply-queue-v3.php + EU AI Act Art. 50 (Transparenz).
+ *      3) Antwortfenster fuer Plattformfragen 15 Min statt 60 Min.
+ *      4) Eskalation an den Admin bleibt erhalten, blockiert aber die
+ *         oeffentliche Guide-Antwort nicht mehr.
+ *      5) findBestAgent() ueberspringt den Guide.
+ * v3.18 (2026-06-16): Mindestalter fix 60 Min (MIN=MAX=60).
+ * v3.17 (2026-06-14): Community-First-Delay fuer KI-Experten.
+ * v3.16 (2026-06-07): KI-Experten kennen + verlinken echte PDF-Resources.
+ * v3.15 (2026-05-30): + CommunityEventContextService bei Event-/Termin-Fragen.
+ * v3.14 (2026-05-11): FIX is_ai_reply=1 beim INSERT (EU AI Act Art. 50).
  * v3.13 (2026-05-09): + AdvertLabelEnforcer auf finalem Reply (UWG §5a Abs. 4).
  * v3.12: + AiComplianceTextRules am Ende des System-Prompts.
  * v3.11: + OfferContextHelper im Experten-Prompt.
@@ -255,10 +238,15 @@ class FakeMemberExpertReplyService
         foreach ($allQuestions as $q) {
             if ($replied >= $remaining) break;
 
-            // v3.22: Unter eigenen Video-Beitraegen des Coaches schweigen die
-            // Experten komplett (auch bei Kommentaren darunter). Steht VOR dem
-            // Post-Lock, damit ai_commented unveraendert bleibt.
+            // v3.22: Coach-Videopost oder bereits geloeschte KI-Antwort -> nichts
+            // schreiben. Steht VOR dem Post-Lock, damit ai_commented unberuehrt bleibt.
             if (AiReplyPostGuard::isBlocked((int)$q->post_id)) continue;
+
+            $isCommentQuestion = ((int)($q->id ?? 0) > 0);
+
+            // v3.23: Smalltalk unter einem Beitrag ("Hoert sich spannend an, was
+            // du da vorhast") ist keine Frage -> Experten halten sich raus.
+            if ($isCommentQuestion && !AiReplyPostGuard::worthAnswering((string)$q->content)) continue;
 
             // v3.19: Alters-Gate. Plattform-/Navigationsfragen duerfen ab
             // GUIDE_MIN_AGE_MINUTES beantwortet werden, alles andere erst ab
@@ -274,7 +262,7 @@ class FakeMemberExpertReplyService
             }
             if ($creditCost > 0 && $this->getBalance($wid) < $creditCost) break;
 
-            $isPost = ((int)($q->id ?? 0) === 0);
+            $isPost = !$isCommentQuestion;
             $targetId = $isPost ? null : (int)$q->id;
 
             if (!$isPost && $this->commentTargetsNonFakeUser((string)$q->content, $agents)) {
