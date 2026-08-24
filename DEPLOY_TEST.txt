@@ -1,3 +1,0 @@
-Auto-Deploy Test 2026-08-24
-Wenn diese Datei auf dem Server liegt, funktioniert der Workflow.
-Kann geloescht werden.
