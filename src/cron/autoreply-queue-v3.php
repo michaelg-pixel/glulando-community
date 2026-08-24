@@ -1,6 +1,12 @@
 <?php
 /**
- * processAutoReplyQueue v4.6 — Community-First + Admin-Reply-Guard + Smalltalk + Coach-First
+ * processAutoReplyQueue v4.7 — Community-First + Admin-Reply-Guard + Smalltalk + Coach-First
+ * v4.7 (2026-08-24): + AiReplyPostGuard. Unter eigenen Video-Beitraegen des
+ *      Coaches (Admin/Superadmin + Video) antwortet der KI-Coach nicht mehr auf
+ *      Kommentare. Auslöser: unter einem Wochen-Update-Video kam nur Smalltalk
+ *      ("Hoert sich spannend an") — Trigger 'question' feuerte trotzdem und es
+ *      standen zwei KI-Antworten (Coach + Experte) unter dem Video.
+ *      Freischaltbar pro Post: posts.metadata {"ai_replies":true} (Q&A-Videos).
  * v4.6 (2026-07-26): Deep-Link-Fix in notifyMemberOfReply(). In-App-Notification
  *      und Push zeigten auf "/posts/{id}" -> das oeffnete eine separate
  *      Detail-Seite statt den Beitrag im Feed. Jetzt "/dashboard?openPost={id}"
@@ -164,6 +170,14 @@ function processAutoReplyQueueV3(\Glulando\Core\Database $db): void
         // v3.8: KI antwortet NIE auf KI. Quell-Kommentar von Fake-Member/KI -> skip.
         if (!empty($item->fake_member_id) || (int)($item->is_ai_reply ?? 0) === 1) {
             $db->execute("UPDATE comment_auto_reply_queue SET status = 'skipped', processed_at = NOW() WHERE id = ?", [$item->id]);
+            $skip++; continue;
+        }
+
+        // v4.7: Eigenes Video des Coaches -> keine KI-Antwort im Thread.
+        // Freischaltbar pro Post: posts.metadata {"ai_replies":true}.
+        if (\Glulando\Services\AiReplyPostGuard::isBlocked((int)$item->post_id)) {
+            $db->execute("UPDATE comment_auto_reply_queue SET status = 'skipped', processed_at = NOW() WHERE id = ?", [$item->id]);
+            echo "    Queue #{$item->id}: SKIP -> Coach-Videopost (KI-Antworten aus)\n";
             $skip++; continue;
         }
 
