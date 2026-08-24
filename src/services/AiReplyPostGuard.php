@@ -1,11 +1,11 @@
 <?php
 /**
- * glulando.de — AiReplyPostGuard v1.2
+ * glulando.de — AiReplyPostGuard v1.2.1
  *
  * Zentraler Stopp-Schalter fuer KI-Antworten unter einem Beitrag.
  * Eingebunden in:
- *   - FakeMemberExpertReplyService (KI-Experten, Post- + Kommentar-Pfad)
- *   - src/cron/autoreply-queue-v3.php v4.7 (KI-Coach, Kommentar-Pfad)
+ *   - FakeMemberExpertReplyService v3.23 (KI-Experten, Post- + Kommentar-Pfad)
+ *   - src/cron/autoreply-queue-v3.php v4.8 (KI-Coach, Kommentar-Pfad)
  *
  * REGEL 1 — Eigene Video-Beitraege des Coaches (v1.0):
  *   Post-Autor ist admin/superadmin UND der Post enthaelt ein Video
@@ -27,6 +27,11 @@
  *   antwortete ein Experte auf "Hoert sich spannend an, was du da vorhast."
  *   mit einer Step-by-Step-Anleitung. Ohne Fragezeichen UND ohne echte
  *   Frage-/Hilfe-Absicht haelt sich die KI jetzt raus.
+ *
+ * v1.2.1 FIX: QUESTION_RE wurde mit vorangestelltem Leerzeichen geprueft, damit
+ *   scheiterte der Satzanfang-Anker (^). "Wie starte ich damit" ohne Fragezeichen
+ *   waere faelschlich als Smalltalk durchgefallen. Jetzt wird der getrimmte Text
+ *   direkt geprueft; Muster um weitere Bitten ("kann mir", "hat jemand") ergaenzt.
  */
 
 namespace Glulando\Services;
@@ -45,12 +50,14 @@ class AiReplyPostGuard
         . 'sehr gut|gut gemacht|weiter so|sehe ich auch so|genau so|stimmt|'
         . 'bin dabei|ich auch|kenne ich|viel erfolg|daumen)/iu';
 
-    /** Echte Frage- oder Hilfe-Absicht. */
-    private const QUESTION_RE = '/(^|[.!?\n]\s*)(wie |was ist|was kann|was mache|was soll|was bedeutet|'
-        . 'wo finde|wo kann|wo gibt|wann |warum |wieso |welche[rsn]? |wer |'
-        . 'kann ich|kann man|koennt|gibt es|hat jemand|weiss jemand|'
+    /** Echte Frage-Absicht (Satzanfang oder nach Satzzeichen). */
+    private const QUESTION_RE = '/(^|[.!?\n]\s*)(wie |was ist|was kann|was mache|was soll|'
+        . 'was bedeutet|wo finde|wo kann|wo gibt|wann |warum |wieso |welche[rsn]? |wer |'
+        . 'kann ich|kann man|kann mir|kannst du|koennt|gibt es|hat jemand|hat einer|'
+        . 'weiss jemand|wei\x{00df} jemand|'
         . 'how |what |where |when |why |which |can i|is there|does anyone)/iu';
 
+    /** Hilfe-/Problem-Absicht (an beliebiger Stelle). */
     private const HELP_RE = '/(brauche hilfe|braucht hilfe|bitte um hilfe|hilfe bei|'
         . 'komme nicht weiter|verstehe (das )?nicht|keine ahnung wie|funktioniert nicht|'
         . 'geht nicht|klappt nicht|fehler|problem mit|habt ihr (einen |nen )?tipp|'
@@ -92,7 +99,7 @@ class AiReplyPostGuard
     }
 
     /**
-     * REGEL 3: Lohnt sich eine Experten-Antwort auf diesen Kommentar?
+     * REGEL 3: Lohnt sich eine KI-Antwort auf diesen Kommentar?
      * false = Smalltalk / Zustimmung -> KI haelt sich raus.
      */
     public static function worthAnswering(string $text): bool
@@ -100,18 +107,16 @@ class AiReplyPostGuard
         $t = trim($text);
         if ($t === '') return false;
 
+        $isHelp     = (bool)preg_match(self::HELP_RE, $t);
+        $isAsking   = (bool)preg_match(self::QUESTION_RE, $t);
         $hasQuestionMark = str_contains($t, '?');
-        $isQuestion = $hasQuestionMark
-            || (bool)preg_match(self::QUESTION_RE, ' ' . $t)
-            || (bool)preg_match(self::HELP_RE, $t);
 
-        if (!$isQuestion) return false;
+        if (!$isHelp && !$isAsking && !$hasQuestionMark) return false;
 
-        // Kurze Zustimmung mit rhetorischem Fragezeichen ("Cool, oder?")
-        if (!preg_match(self::HELP_RE, $t)
+        // Kurze Zustimmung mit rhetorischem Fragezeichen ("Cool, oder?").
+        if (!$isHelp && !$isAsking
             && mb_strlen($t) < 90
-            && preg_match(self::SMALLTALK_RE, $t)
-            && !preg_match(self::QUESTION_RE, ' ' . $t)) {
+            && preg_match(self::SMALLTALK_RE, $t)) {
             return false;
         }
 
