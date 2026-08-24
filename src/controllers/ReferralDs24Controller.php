@@ -1,7 +1,15 @@
 <?php
 /**
- * glulando — ReferralDs24Controller v1.2 (24.08.2026)
+ * glulando — ReferralDs24Controller v1.3 (24.08.2026)
  *
+ * v1.3 UX: suggest() schlug auch Produkte vor, die gar nicht verkauft werden
+ *   koennen — Kurse im Status draft und den Community-Zugang, obwohl
+ *   member_paid_enabled = 0 ist. Ergebnis: Die Warnliste zeigte "3 Produkte
+ *   noch nicht freigegeben", obwohl kein einziges davon jemals eine Provision
+ *   ausloesen kann. Eine Warnung, die auf nichts zeigt, wird ignoriert — und
+ *   dann faellt auch die echte nicht mehr auf. Jetzt nur noch:
+ *     - Kurse mit status = 'published'
+ *     - Community-Zugang nur bei member_paid_enabled = 1
  * v1.2 BUGFIX: Der Affiliate-Anmeldelink wurde abgelehnt, obwohl er korrekt
  *   war. Zwei Ursachen: (a) Digistore24-Signup-Links enthalten ALLE Produkt-
  *   IDs kommagetrennt im Pfad und werden dadurch schnell laenger als die alte
@@ -77,8 +85,8 @@ class ReferralDs24Controller
 
     /**
      * GET /api/v1/admin/referral/ds24-suggest
-     * Alle in dieser Community hinterlegten DS24-Produkte + Hinweis, welche
-     * davon noch nicht freigegeben sind.
+     * Alle in dieser Community hinterlegten UND verkaufbaren DS24-Produkte
+     * + Hinweis, welche davon noch nicht freigegeben sind.
      */
     public function suggest(array $params = []): void
     {
@@ -96,9 +104,11 @@ class ReferralDs24Controller
         }
 
         // Quelle => Beschriftung. Alle Tabellen sind webapp-gebunden.
+        // v1.3: Nur was auch tatsaechlich verkauft werden kann.
         $sources = [
             ['sql' => "SELECT digistore_product_id AS pid, title AS label FROM courses
-                        WHERE webapp_id = ? AND digistore_product_id IS NOT NULL AND digistore_product_id <> ''",
+                        WHERE webapp_id = ? AND status = 'published'
+                          AND digistore_product_id IS NOT NULL AND digistore_product_id <> ''",
              'type' => 'Kurs'],
             ['sql' => "SELECT digistore_product_id AS pid, name AS label FROM course_bundles
                         WHERE webapp_id = ? AND digistore_product_id IS NOT NULL AND digistore_product_id <> ''",
@@ -117,7 +127,8 @@ class ReferralDs24Controller
              'type' => 'Termin'],
             ['sql' => "SELECT member_digistore_product_id AS pid, 'Community-Zugang' AS label
                          FROM webapp_access_settings
-                        WHERE webapp_id = ? AND member_digistore_product_id IS NOT NULL
+                        WHERE webapp_id = ? AND member_paid_enabled = 1
+                          AND member_digistore_product_id IS NOT NULL
                           AND member_digistore_product_id <> ''",
              'type' => 'Community'],
         ];
