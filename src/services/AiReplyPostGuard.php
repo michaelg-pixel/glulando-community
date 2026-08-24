@@ -1,29 +1,32 @@
 <?php
 /**
- * glulando.de — AiReplyPostGuard v1.1
+ * glulando.de — AiReplyPostGuard v1.2
  *
  * Zentraler Stopp-Schalter fuer KI-Antworten unter einem Beitrag.
  * Eingebunden in:
- *   - FakeMemberExpertReplyService v3.22 (KI-Experten, Post- + Kommentar-Pfad)
+ *   - FakeMemberExpertReplyService (KI-Experten, Post- + Kommentar-Pfad)
  *   - src/cron/autoreply-queue-v3.php v4.7 (KI-Coach, Kommentar-Pfad)
  *
  * REGEL 1 — Eigene Video-Beitraege des Coaches (v1.0):
  *   Post-Autor ist admin/superadmin UND der Post enthaelt ein Video
  *   -> keine KI-Antwort, auch nicht auf Kommentare darunter.
- *   Ein Wochen-Update-Video ist kein Support-Fall.
- *   Opt-in fuer Q&A-Videos ("Stell hier deine Fragen"):
- *     UPDATE posts
- *        SET metadata = JSON_SET(COALESCE(metadata,'{}'), '$.ai_replies', true)
+ *   Opt-in fuer Q&A-Videos:
+ *     UPDATE posts SET metadata = JSON_SET(COALESCE(metadata,'{}'),'$.ai_replies',true)
  *      WHERE id = <POST_ID>;
  *
  * REGEL 2 — Geloeschte KI-Antwort = Veto (v1.1):
- *   Loescht der Admin eine KI-Antwort, war sie unerwuenscht. Bisher sah der
- *   Cron danach wieder "Frage ohne KI-Antwort" und schrieb im naechsten Lauf
- *   eine neue -> Endlosschleife im Minutentakt.
- *   fake_member_activities bleibt beim Loeschen des Kommentars bestehen. Gibt
- *   es mehr Experten-Aktivitaeten als noch vorhandene KI-Kommentare, wurde
- *   mindestens eine geloescht -> Post dauerhaft gesperrt.
+ *   fake_member_activities bleibt beim Loeschen des Kommentars bestehen. Gibt es
+ *   mehr Experten-Aktivitaeten als noch vorhandene KI-Kommentare, wurde
+ *   mindestens eine geloescht -> Post dauerhaft gesperrt (sonst schreibt der
+ *   Cron im Minutentakt eine neue).
  *   Wieder freigeben: DELETE FROM fake_member_activities WHERE target_post_id = <ID>;
+ *
+ * REGEL 3 — Smalltalk ist keine Frage (v1.2):
+ *   worthAnswering() prueft den Kommentartext. Die SQL-Trigger-Regex im
+ *   Experten-Service greift schon bei Fuellwoertern wie "was " — dadurch
+ *   antwortete ein Experte auf "Hoert sich spannend an, was du da vorhast."
+ *   mit einer Step-by-Step-Anleitung. Ohne Fragezeichen UND ohne echte
+ *   Frage-/Hilfe-Absicht haelt sich die KI jetzt raus.
  */
 
 namespace Glulando\Services;
@@ -32,19 +35,30 @@ use Glulando\Core\Database;
 
 class AiReplyPostGuard
 {
-    /** Video-Hoster, die im media_url auftauchen koennen. */
     private const VIDEO_HOSTS = ['youtube.', 'youtu.be', 'mediadelivery.net', 'vimeo.'];
-
-    /** Rollen, deren Beitraege als "Coach-Beitrag" gelten. */
     private const OWNER_ROLES = ['admin', 'superadmin'];
-
-    /** Aktivitaetstypen, die einen Experten-Kommentar erzeugt haben. */
     private const REPLY_ACTIVITIES = "'comment','expert_analysis','strategy'";
+
+    /** Reine Zustimmung / Lob / Reaktion — kein Support-Fall. */
+    private const SMALLTALK_RE = '/(spannend|interessant|freu|gespannt|danke|dankeschoen|'
+        . 'super|toll|klasse|stark|mega|cool|top|geil|nice|glueckwunsch|gratulation|'
+        . 'sehr gut|gut gemacht|weiter so|sehe ich auch so|genau so|stimmt|'
+        . 'bin dabei|ich auch|kenne ich|viel erfolg|daumen)/iu';
+
+    /** Echte Frage- oder Hilfe-Absicht. */
+    private const QUESTION_RE = '/(^|[.!?\n]\s*)(wie |was ist|was kann|was mache|was soll|was bedeutet|'
+        . 'wo finde|wo kann|wo gibt|wann |warum |wieso |welche[rsn]? |wer |'
+        . 'kann ich|kann man|koennt|gibt es|hat jemand|weiss jemand|'
+        . 'how |what |where |when |why |which |can i|is there|does anyone)/iu';
+
+    private const HELP_RE = '/(brauche hilfe|braucht hilfe|bitte um hilfe|hilfe bei|'
+        . 'komme nicht weiter|verstehe (das )?nicht|keine ahnung wie|funktioniert nicht|'
+        . 'geht nicht|klappt nicht|fehler|problem mit|habt ihr (einen |nen )?tipp|'
+        . 'welchen tipp|empfehlung|empfehlt ihr|was empfehl|need help|stuck)/iu';
 
     /**
      * true = KI darf unter diesem Post NICHT (mehr) kommentieren.
-     * Faellt bei jedem Fehler bewusst auf false zurueck, damit ein Query-Fehler
-     * nicht den regulaeren Betrieb blockiert.
+     * Faellt bei Fehlern bewusst auf false zurueck.
      */
     public static function isBlocked(int $postId): bool
     {
@@ -62,14 +76,12 @@ class AiReplyPostGuard
             );
             if (!$post) return false;
 
-            // Regel 1: Coach-Videopost ohne Opt-in.
             if (in_array($post->role ?? '', self::OWNER_ROLES, true)
                 && self::hasVideo($post)
                 && !self::isOptedIn($post->metadata ?? null)) {
                 return true;
             }
 
-            // Regel 2: Es wurde bereits eine KI-Antwort geloescht.
             if (self::aiReplyWasDeleted($db, $postId)) return true;
 
             return false;
@@ -80,9 +92,33 @@ class AiReplyPostGuard
     }
 
     /**
-     * Mehr protokollierte Experten-Antworten als noch vorhandene KI-Kommentare
-     * -> der Admin hat mindestens eine geloescht. Kein neuer Versuch.
+     * REGEL 3: Lohnt sich eine Experten-Antwort auf diesen Kommentar?
+     * false = Smalltalk / Zustimmung -> KI haelt sich raus.
      */
+    public static function worthAnswering(string $text): bool
+    {
+        $t = trim($text);
+        if ($t === '') return false;
+
+        $hasQuestionMark = str_contains($t, '?');
+        $isQuestion = $hasQuestionMark
+            || (bool)preg_match(self::QUESTION_RE, ' ' . $t)
+            || (bool)preg_match(self::HELP_RE, $t);
+
+        if (!$isQuestion) return false;
+
+        // Kurze Zustimmung mit rhetorischem Fragezeichen ("Cool, oder?")
+        if (!preg_match(self::HELP_RE, $t)
+            && mb_strlen($t) < 90
+            && preg_match(self::SMALLTALK_RE, $t)
+            && !preg_match(self::QUESTION_RE, ' ' . $t)) {
+            return false;
+        }
+
+        return true;
+    }
+
+    /** Mehr protokollierte Experten-Antworten als noch vorhandene KI-Kommentare. */
     private static function aiReplyWasDeleted(Database $db, int $postId): bool
     {
         $types = self::REPLY_ACTIVITIES;
@@ -99,7 +135,6 @@ class AiReplyPostGuard
         return (int)($row->acts ?? 0) > (int)($row->ai_comments ?? 0);
     }
 
-    /** Enthaelt der Post ein Video? */
     private static function hasVideo(object $post): bool
     {
         if (in_array($post->media_type ?? '', ['video', 'bunny_video'], true)) return true;
@@ -113,7 +148,6 @@ class AiReplyPostGuard
         return false;
     }
 
-    /** metadata-JSON: {"ai_replies": true} hebt Regel 1 fuer diesen Post auf. */
     private static function isOptedIn($metadata): bool
     {
         if (empty($metadata)) return false;
