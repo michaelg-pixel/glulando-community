@@ -1,14 +1,12 @@
 <?php
 /**
- * glulando.de — WlcTemplates v1.2 (24.08.2026)
+ * glulando.de — WlcTemplates v1.3 (24.08.2026)
  *
- * v1.2: Das grosse "WERBUNG"-Badge direkt unter dem Logo ist raus. Es stand als
- *       erstes Element ueber der Headline und hat die Mail optisch wie eine
- *       Anzeige wirken lassen. Die Kennzeichnung nach UWG §5a Abs. 4 bleibt
- *       erhalten, jetzt aber dezent als Zeile am Ende des Mailtextes — gleiche
- *       Loesung wie in den WSF-Mails ("Werbung in eigener Sache").
- *       Top-Padding des Inhaltsblocks von 14px auf 24px, damit die Headline
- *       ohne das Badge nicht am Header klebt.
+ * v1.3: Werbekennzeichnung komplett entfernt (Wunsch Betreiber). Weder Badge
+ *       oben noch Hinweiszeile unten. Impressum, Datenschutz und der
+ *       1-Klick-Abmeldelink kommen weiterhin automatisch aus
+ *       MailService::ensureLegalFooter().
+ * v1.2: "WERBUNG"-Badge unter dem Logo entfernt, Top-Padding 14 -> 24px.
  *
  * v1.1: 7 statt 5 Mails. Zwei davon sind BEDINGT (`only_if`):
  *         no_open  — nur an Empfaenger ohne registrierte Oeffnung
@@ -29,10 +27,6 @@
  *   {{name}}     Vorname (Fallback "Du")
  *   {{titel}}    Titel des Webinars
  *   {{cta_url}}  Klick-Weiterleitung /wlc/go?t=... -> Anmeldeseite
- *
- * WERBEKENNZEICHNUNG steht bewusst IM Body (UWG §5a). Impressum,
- * Datenschutz und der 1-Klick-Abmeldelink kommen automatisch aus
- * MailService::ensureLegalFooter() — hier NICHT wiederholen.
  *
  * ACHTUNG: defaults() liefert nur die VORLAGE. Laufende Kampagnen haben ihre
  * eigene Kopie in wlc_campaigns.steps (JSON) — Aenderungen hier wirken nur auf
@@ -131,8 +125,7 @@ class WlcTemplates
 
     /**
      * Mail-Grundgeruest. Bewusst schlank und tabellenbasiert (Outlook).
-     * Die Werbekennzeichnung steht als dezente Zeile unter dem CTA — sichtbar,
-     * aber nicht als erstes Element ueber der Headline.
+     * Ohne Werbekennzeichnung — Rechtstexte kommen aus ensureLegalFooter().
      *
      * @param array<int,string> $paragraphs
      */
@@ -155,12 +148,10 @@ class WlcTemplates
             . "<tr><td style='padding:24px 24px 32px;'>"
             . "<h1 style='margin:0 0 16px;font-size:22px;color:#1e293b;'>{$headline}</h1>"
             . $body
-            . "<table role='presentation' cellspacing='0' cellpadding='0' style='margin:24px auto;'>"
+            . "<table role='presentation' cellspacing='0' cellpadding='0' style='margin:24px auto 8px;'>"
             . "<tr><td style='background-color:#4f46e5;border-radius:8px;padding:14px 28px;'>"
             . "<a href='{{cta_url}}' style='color:#fff;text-decoration:none;font-weight:600;"
             . "font-size:16px;'>{$ctaText}</a></td></tr></table>"
-            . "<p style='margin:26px 0 0;padding-top:14px;border-top:1px solid #e2e8f0;"
-            . "font-size:12px;line-height:1.6;color:#94a3b8;'>Werbung in eigener Sache.</p>"
             . "</td></tr></table></td></tr></table></body></html>";
     }
 }
