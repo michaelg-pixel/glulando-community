@@ -1,28 +1,29 @@
 <?php
 /**
- * glulando.de — AiReplyPostGuard v1.0
+ * glulando.de — AiReplyPostGuard v1.1
  *
- * Zweck: Unter EIGENEN Video-Beitraegen des Coaches (Admin/Superadmin) sollen
- * weder KI-Experten noch der KI-Coach kommentieren. Ein Wochen-Update-Video
- * ist kein Support-Fall — eine KI-Antwort darunter wirkt unnatuerlich und
- * bringt dem Member keinen Mehrwert.
- *
- * Blockiert wird, wenn ALLE Punkte zutreffen:
- *   1) Post-Autor hat Rolle admin/superadmin
- *   2) Post enthaelt ein Video (media_type video/bunny_video ODER
- *      media_url auf YouTube/Bunny/Vimeo)
- *   3) Kein Opt-in im metadata-JSON
- *
- * Opt-in fuer Frage-/Q&A-Videos (z.B. "Stell hier deine Fragen"):
- *   UPDATE posts
- *      SET metadata = JSON_SET(COALESCE(metadata, '{}'), '$.ai_replies', true)
- *    WHERE id = <POST_ID>;
- *
+ * Zentraler Stopp-Schalter fuer KI-Antworten unter einem Beitrag.
  * Eingebunden in:
- *   - FakeMemberExpertReplyService (KI-Experten, Post- + Kommentar-Pfad)
- *   - src/cron/autoreply-queue-v3.php (KI-Coach, Kommentar-Pfad)
- * Der Post-Pfad des KI-Coaches (SpaceAutoReplyService::handleNewPost) schliesst
- * Admin-Posts bereits selbst aus.
+ *   - FakeMemberExpertReplyService v3.22 (KI-Experten, Post- + Kommentar-Pfad)
+ *   - src/cron/autoreply-queue-v3.php v4.7 (KI-Coach, Kommentar-Pfad)
+ *
+ * REGEL 1 — Eigene Video-Beitraege des Coaches (v1.0):
+ *   Post-Autor ist admin/superadmin UND der Post enthaelt ein Video
+ *   -> keine KI-Antwort, auch nicht auf Kommentare darunter.
+ *   Ein Wochen-Update-Video ist kein Support-Fall.
+ *   Opt-in fuer Q&A-Videos ("Stell hier deine Fragen"):
+ *     UPDATE posts
+ *        SET metadata = JSON_SET(COALESCE(metadata,'{}'), '$.ai_replies', true)
+ *      WHERE id = <POST_ID>;
+ *
+ * REGEL 2 — Geloeschte KI-Antwort = Veto (v1.1):
+ *   Loescht der Admin eine KI-Antwort, war sie unerwuenscht. Bisher sah der
+ *   Cron danach wieder "Frage ohne KI-Antwort" und schrieb im naechsten Lauf
+ *   eine neue -> Endlosschleife im Minutentakt.
+ *   fake_member_activities bleibt beim Loeschen des Kommentars bestehen. Gibt
+ *   es mehr Experten-Aktivitaeten als noch vorhandene KI-Kommentare, wurde
+ *   mindestens eine geloescht -> Post dauerhaft gesperrt.
+ *   Wieder freigeben: DELETE FROM fake_member_activities WHERE target_post_id = <ID>;
  */
 
 namespace Glulando\Services;
@@ -37,10 +38,13 @@ class AiReplyPostGuard
     /** Rollen, deren Beitraege als "Coach-Beitrag" gelten. */
     private const OWNER_ROLES = ['admin', 'superadmin'];
 
+    /** Aktivitaetstypen, die einen Experten-Kommentar erzeugt haben. */
+    private const REPLY_ACTIVITIES = "'comment','expert_analysis','strategy'";
+
     /**
-     * true = KI darf unter diesem Post NICHT kommentieren.
-     * Faellt bei jedem Fehler bewusst auf false zurueck (kein Blockieren des
-     * regulaeren Betriebs durch einen Query-Fehler).
+     * true = KI darf unter diesem Post NICHT (mehr) kommentieren.
+     * Faellt bei jedem Fehler bewusst auf false zurueck, damit ein Query-Fehler
+     * nicht den regulaeren Betrieb blockiert.
      */
     public static function isBlocked(int $postId): bool
     {
@@ -58,15 +62,41 @@ class AiReplyPostGuard
             );
             if (!$post) return false;
 
-            if (!in_array($post->role ?? '', self::OWNER_ROLES, true)) return false;
-            if (!self::hasVideo($post)) return false;
-            if (self::isOptedIn($post->metadata ?? null)) return false;
+            // Regel 1: Coach-Videopost ohne Opt-in.
+            if (in_array($post->role ?? '', self::OWNER_ROLES, true)
+                && self::hasVideo($post)
+                && !self::isOptedIn($post->metadata ?? null)) {
+                return true;
+            }
 
-            return true;
+            // Regel 2: Es wurde bereits eine KI-Antwort geloescht.
+            if (self::aiReplyWasDeleted($db, $postId)) return true;
+
+            return false;
         } catch (\Throwable $e) {
             error_log('[AiReplyPostGuard] ' . $e->getMessage());
             return false;
         }
+    }
+
+    /**
+     * Mehr protokollierte Experten-Antworten als noch vorhandene KI-Kommentare
+     * -> der Admin hat mindestens eine geloescht. Kein neuer Versuch.
+     */
+    private static function aiReplyWasDeleted(Database $db, int $postId): bool
+    {
+        $types = self::REPLY_ACTIVITIES;
+        $row = $db->queryOne(
+            "SELECT
+                (SELECT COUNT(*) FROM fake_member_activities
+                  WHERE target_post_id = ? AND activity_type IN ({$types})) AS acts,
+                (SELECT COUNT(*) FROM comments
+                  WHERE post_id = ? AND fake_member_id IS NOT NULL) AS ai_comments",
+            [$postId, $postId]
+        );
+        if (!$row) return false;
+
+        return (int)($row->acts ?? 0) > (int)($row->ai_comments ?? 0);
     }
 
     /** Enthaelt der Post ein Video? */
@@ -83,7 +113,7 @@ class AiReplyPostGuard
         return false;
     }
 
-    /** metadata-JSON: {"ai_replies": true} hebt die Sperre fuer diesen Post auf. */
+    /** metadata-JSON: {"ai_replies": true} hebt Regel 1 fuer diesen Post auf. */
     private static function isOptedIn($metadata): bool
     {
         if (empty($metadata)) return false;
