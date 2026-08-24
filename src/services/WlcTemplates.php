@@ -1,8 +1,14 @@
 <?php
 /**
- * glulando.de — WlcTemplates v1.1 (11.08.2026)
+ * glulando.de — WlcTemplates v1.2 (24.08.2026)
  *
- * Standardtexte der Lead-Sequenz fuer kalte Listen (Workshop-Lead-Kampagne).
+ * v1.2: Das grosse "WERBUNG"-Badge direkt unter dem Logo ist raus. Es stand als
+ *       erstes Element ueber der Headline und hat die Mail optisch wie eine
+ *       Anzeige wirken lassen. Die Kennzeichnung nach UWG §5a Abs. 4 bleibt
+ *       erhalten, jetzt aber dezent als Zeile am Ende des Mailtextes — gleiche
+ *       Loesung wie in den WSF-Mails ("Werbung in eigener Sache").
+ *       Top-Padding des Inhaltsblocks von 14px auf 24px, damit die Headline
+ *       ohne das Badge nicht am Header klebt.
  *
  * v1.1: 7 statt 5 Mails. Zwei davon sind BEDINGT (`only_if`):
  *         no_open  — nur an Empfaenger ohne registrierte Oeffnung
@@ -27,6 +33,10 @@
  * WERBEKENNZEICHNUNG steht bewusst IM Body (UWG §5a). Impressum,
  * Datenschutz und der 1-Klick-Abmeldelink kommen automatisch aus
  * MailService::ensureLegalFooter() — hier NICHT wiederholen.
+ *
+ * ACHTUNG: defaults() liefert nur die VORLAGE. Laufende Kampagnen haben ihre
+ * eigene Kopie in wlc_campaigns.steps (JSON) — Aenderungen hier wirken nur auf
+ * neu angelegte Kampagnen. Bestehende Kampagnen per UPDATE nachziehen.
  */
 
 namespace Glulando\Services;
@@ -120,9 +130,9 @@ class WlcTemplates
     }
 
     /**
-     * Mail-Grundgeruest. Bewusst schlank und tabellenbasiert (Outlook), mit
-     * der Werbekennzeichnung ganz oben — sie muss vor dem Inhalt stehen, nicht
-     * im Kleingedruckten.
+     * Mail-Grundgeruest. Bewusst schlank und tabellenbasiert (Outlook).
+     * Die Werbekennzeichnung steht als dezente Zeile unter dem CTA — sichtbar,
+     * aber nicht als erstes Element ueber der Headline.
      *
      * @param array<int,string> $paragraphs
      */
@@ -142,15 +152,15 @@ class WlcTemplates
             . "style='background-color:#fff;border-radius:8px;overflow:hidden;'>"
             . "<tr><td style='background-color:#0f0f0f;padding:20px 24px;'>"
             . "<span style='color:#e8c97a;font-size:20px;font-weight:700;'>glulando</span></td></tr>"
-            . "<tr><td style='padding:10px 24px 0;'>"
-            . "<span style='font-size:11px;color:#94a3b8;letter-spacing:.5px;'>WERBUNG</span></td></tr>"
-            . "<tr><td style='padding:14px 24px 32px;'>"
+            . "<tr><td style='padding:24px 24px 32px;'>"
             . "<h1 style='margin:0 0 16px;font-size:22px;color:#1e293b;'>{$headline}</h1>"
             . $body
             . "<table role='presentation' cellspacing='0' cellpadding='0' style='margin:24px auto;'>"
             . "<tr><td style='background-color:#4f46e5;border-radius:8px;padding:14px 28px;'>"
             . "<a href='{{cta_url}}' style='color:#fff;text-decoration:none;font-weight:600;"
             . "font-size:16px;'>{$ctaText}</a></td></tr></table>"
+            . "<p style='margin:26px 0 0;padding-top:14px;border-top:1px solid #e2e8f0;"
+            . "font-size:12px;line-height:1.6;color:#94a3b8;'>Werbung in eigener Sache.</p>"
             . "</td></tr></table></td></tr></table></body></html>";
     }
 }
