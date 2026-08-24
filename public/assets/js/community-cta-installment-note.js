@@ -1,5 +1,10 @@
 /**
- * community-cta-installment-note.js v1.0
+ * community-cta-installment-note.js v1.1
+ *
+ * v1.1: Konkrete Raten statt allgemeinem Hinweis. Ein Betrag, den der Leser
+ *       sofort einordnen kann ("4 x 155 EUR"), nimmt die Preishuerde besser
+ *       als der blosse Hinweis, dass Raten moeglich sind.
+ * v1.0: Initial.
  *
  * Haengt unter den CTA-Button eines Angebots-Posts einen hervorgehobenen
  * Hinweis auf die Ratenzahlung. Rein additiv — community-cta-render.js
@@ -16,12 +21,15 @@
  *
  * KEIN MutationObserver auf document.body (CPU-Freeze bei grossen Feeds),
  * stattdessen ein sparsames Intervall mit Guard-Flag pro Wrapper.
+ *
+ * Raten muessen im DS24-Produkt als Zahlungsplan aktiv sein, sonst zeigt
+ * der Hinweis auf eine Option, die im Checkout nicht auftaucht.
  */
 (function () {
   'use strict';
 
   var PRODUCTS = ['528000'];               // Optin Pilot
-  var TEXT = 'Auch in Raten zahlbar — Ratenoption direkt im Checkout w\u00e4hlbar';
+  var TEXT = 'Auch in Raten: 4 \u00d7 155 \u20ac oder 6 \u00d7 110 \u20ac (netto) \u2014 im Checkout w\u00e4hlbar';
 
   if (document.getElementById('ccr-inst-css')) return;
   var st = document.createElement('style');
