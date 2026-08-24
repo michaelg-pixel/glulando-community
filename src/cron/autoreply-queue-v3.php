@@ -1,12 +1,16 @@
 <?php
 /**
- * processAutoReplyQueue v4.7 — Community-First + Admin-Reply-Guard + Smalltalk + Coach-First
+ * processAutoReplyQueue v4.8 — Community-First + Admin-Reply-Guard + Smalltalk + Coach-First
+ * v4.8 (2026-08-24): + Smalltalk-Gate (AiReplyPostGuard::worthAnswering).
+ *      Der Trigger 'question' feuert schon bei Fuellwoertern ("was ", "wie ").
+ *      Reine Zustimmung ("Hoert sich spannend an, was du da vorhast") bekommt
+ *      jetzt keine KI-Antwort mehr. Ausnahme: direkte Ansprache
+ *      (tagged/admin_mention/expert_mention oder target_fake_member_id).
  * v4.7 (2026-08-24): + AiReplyPostGuard. Unter eigenen Video-Beitraegen des
  *      Coaches (Admin/Superadmin + Video) antwortet der KI-Coach nicht mehr auf
- *      Kommentare. Auslöser: unter einem Wochen-Update-Video kam nur Smalltalk
- *      ("Hoert sich spannend an") — Trigger 'question' feuerte trotzdem und es
- *      standen zwei KI-Antworten (Coach + Experte) unter dem Video.
- *      Freischaltbar pro Post: posts.metadata {"ai_replies":true} (Q&A-Videos).
+ *      Kommentare. Seit Guard v1.1 sperrt er zusaetzlich Posts, unter denen eine
+ *      KI-Antwort geloescht wurde. Freischaltbar pro Post:
+ *      posts.metadata {"ai_replies":true}.
  * v4.6 (2026-07-26): Deep-Link-Fix in notifyMemberOfReply(). In-App-Notification
  *      und Push zeigten auf "/posts/{id}" -> das oeffnete eine separate
  *      Detail-Seite statt den Beitrag im Feed. Jetzt "/dashboard?openPost={id}"
@@ -25,42 +29,22 @@
  *        "+1", "genau") stoppt die KI NICHT -> die eigentliche Frage wird
  *        weiterhin beantwortet. Spiegelt SpaceAutoReplyService v4.1 (Post-Pfad).
  * v4.3 (2026-06-13): Admin-Reply-Guard. Der Member-Vorrang-Check zaehlt jetzt
- *      AUCH den manuellen Admin/Coach-Reply als menschliche Antwort (vorher
- *      ueber user_id <> adminId ausgeschlossen). Hat der echte Coach persoenlich
- *      geantwortet, haelt sich der KI-Coach zurueck -> keine Doppel-Antwort.
+ *      AUCH den manuellen Admin/Coach-Reply als menschliche Antwort. Hat der
+ *      echte Coach persoenlich geantwortet, haelt sich der KI-Coach zurueck.
  *      Unterscheidung manuell vs. KI: is_ai_reply=0 + fake_member_id NULL =
- *      Mensch (Member ODER Admin). KI-Coach (is_ai_reply=1) und KI-Experten
- *      (fake_member_id gesetzt) zaehlen weiterhin NICHT. Funktion umbenannt:
- *      realMemberRepliedToComment -> humanRepliedToComment. Stellt der Member
- *      DANACH eine neue Frage, ist das ein neuer Kommentar mit eigenem
- *      parent_id -> eigener Queue-Eintrag, vom Guard nicht blockiert.
+ *      Mensch (Member ODER Admin). Funktion umbenannt:
+ *      realMemberRepliedToComment -> humanRepliedToComment.
  * v4.2 (2026-06-13): Member-Vorrang. Vor dem Standard-KI-Coach-Reply wird
  *      geprueft, ob ein ECHTER Member bereits auf denselben Kommentar geantwortet
- *      hat (parent_id = comment_id). Falls ja -> Queue-Eintrag 'skipped', die
- *      Community hat uebernommen. Ausnahme: direkte Ansprache an die KI
- *      (target_fake_member_id gesetzt ODER trigger_reason expert_mention/
- *      tagged/admin_mention) -> wird IMMER beantwortet. Spiegelt
- *      SpaceAutoReplyService v3.9 (Post-Pfad).
- * v4.1 (2026-06-02): FIX KI-Coach-Name. Standard-Pfad baute "KI-Assistent von
- *      {Vorname}" faelschlich aus author_first_name/author_name -> das ist der
- *      MEMBER (c.user_id), nicht der Admin. Ergebnis: "KI-Assistent von Markus".
- *      Jetzt wird der Vorname ueber adminFirstName($db, $adminId) aus dem
- *      Admin-User gezogen -> immer "KI-Assistent von {Admin}". fake_member_id
- *      bleibt NULL, is_ai_reply=1 (Coach+KI-Badge), Avatar = Coach-Foto.
- * v4.0 (2026-05-30): Standard-Pfad reicht jetzt comment_id an buildAiReply durch,
- *      damit der Parent-Kommentar-Kontext gezogen wird (verhindert erfundene
- *      Listen bei Rueckfragen wie "erklaer step 3"). Targeted-Pfad zieht den
- *      Parent-Kontext bereits seit TargetedExpertReplyService v1.1.
- * v3.9 (2026-05-27): KI-Coach-Reply laeuft nicht mehr unter dem Klarnamen des
- *      Coaches. Standard-Pfad (Admin antwortet) setzt jetzt display_name_override
- *      = "KI-Assistent von {Vorname}". fake_member_id bleibt NULL -> author_role
- *      = users.role ('admin') -> "Coach"-Badge bleibt, zusammen mit is_ai_reply=1
- *      ("KI"-Badge) ergibt das sichtbar einen KI-Coach. Avatar bleibt das
- *      Coach-Foto (Override NULL -> COALESCE faellt auf users.avatar_url zurueck).
- *      Notifications nutzen denselben Namen.
- * v3.8 (2026-05-22): GUARD — KI antwortet NIE auf einen KI-Kommentar. Wenn der
- *      Quell-Kommentar selbst von einem KI stammt (fake_member_id gesetzt ODER
- *      is_ai_reply=1), wird der Queue-Eintrag uebersprungen.
+ *      hat (parent_id = comment_id). Falls ja -> Queue-Eintrag 'skipped'.
+ *      Ausnahme: direkte Ansprache an die KI.
+ * v4.1 (2026-06-02): FIX KI-Coach-Name. Der Vorname kommt jetzt ueber
+ *      adminFirstName($db, $adminId) aus dem Admin-User -> immer
+ *      "KI-Assistent von {Admin}", nicht vom Member.
+ * v4.0 (2026-05-30): Standard-Pfad reicht comment_id an buildAiReply durch,
+ *      damit der Parent-Kommentar-Kontext gezogen wird.
+ * v3.9 (2026-05-27): KI-Coach-Reply laeuft nicht mehr unter dem Klarnamen.
+ * v3.8 (2026-05-22): GUARD — KI antwortet NIE auf einen KI-Kommentar.
  * v3.7 (2026-05-10): Bei target_fake_member_id != NULL antwortet GENAU dieser
  *      Fake-Experte (TargetedExpertReplyService).
  * v3.6: Credit-Check entfernt (Lite-Flat).
@@ -86,9 +70,7 @@ function adminFirstName(\Glulando\Core\Database $db, int $adminId): string
  * v4.5: Hat der echte Admin/Coach (manuell) den LETZTEN Beitrag unter diesem
  * Kommentar-Thread geschrieben? Betrachtet den Quell-Kommentar + alle direkten
  * Antworten darauf (parent_id = comment_id), sortiert nach Zeit. Ist der
- * juengste Beitrag ein manueller Admin/Coach-Beitrag (role admin/superadmin,
- * is_ai_reply=0, fake_member_id NULL), haelt sich die KI zurueck — der Coach
- * hat uebernommen und der Member hat (noch) nicht reagiert. Kein KI-Nachlegen.
+ * juengste Beitrag ein manueller Admin/Coach-Beitrag, haelt sich die KI zurueck.
  */
 function adminWroteLastUnder(\Glulando\Core\Database $db, int $commentId): bool
 {
@@ -115,12 +97,8 @@ function adminWroteLastUnder(\Glulando\Core\Database $db, int $commentId): bool
 /**
  * v4.4: Hat ein MENSCH substanziell auf denselben Kommentar geantwortet?
  * "Mensch" = fake_member_id NULL und is_ai_reply = 0, nicht der Kommentar-Autor.
- * Pro Treffer:
  *   - Admin/Coach (role admin/superadmin) -> zaehlt IMMER.
- *   - Member -> zaehlt nur, wenn der Kommentar substanziell ist
- *     (ReplyTriggerHelper::isSubstantialAnswer), sonst Smalltalk -> ignorieren.
- * KI-Coach (is_ai_reply=1) und KI-Experten (fake_member_id gesetzt) zaehlen
- * NICHT. Trifft zu -> KI haelt sich zurueck (kein Doppel-Reply, Community-First).
+ *   - Member -> zaehlt nur bei ReplyTriggerHelper::isSubstantialAnswer().
  */
 function humanRepliedToComment(\Glulando\Core\Database $db, int $commentId, int $authorUserId): bool
 {
@@ -173,11 +151,21 @@ function processAutoReplyQueueV3(\Glulando\Core\Database $db): void
             $skip++; continue;
         }
 
-        // v4.7: Eigenes Video des Coaches -> keine KI-Antwort im Thread.
-        // Freischaltbar pro Post: posts.metadata {"ai_replies":true}.
+        // v4.7: Coach-Videopost oder bereits geloeschte KI-Antwort -> nichts schreiben.
         if (\Glulando\Services\AiReplyPostGuard::isBlocked((int)$item->post_id)) {
             $db->execute("UPDATE comment_auto_reply_queue SET status = 'skipped', processed_at = NOW() WHERE id = ?", [$item->id]);
-            echo "    Queue #{$item->id}: SKIP -> Coach-Videopost (KI-Antworten aus)\n";
+            echo "    Queue #{$item->id}: SKIP -> Post fuer KI-Antworten gesperrt\n";
+            $skip++; continue;
+        }
+
+        // v4.8: Direkte Ansprache an die KI wird immer beantwortet, sonst muss der
+        // Kommentar eine echte Frage/Hilfe-Absicht enthalten.
+        $isDirect = in_array($item->trigger_reason ?? '', ['tagged', 'admin_mention', 'expert_mention'], true)
+                 || (int)($item->target_fake_member_id ?? 0) > 0;
+
+        if (!$isDirect && !\Glulando\Services\AiReplyPostGuard::worthAnswering((string)($item->comment_content ?? ''))) {
+            $db->execute("UPDATE comment_auto_reply_queue SET status = 'skipped', processed_at = NOW() WHERE id = ?", [$item->id]);
+            echo "    Queue #{$item->id}: SKIP -> Smalltalk, keine Frage\n";
             $skip++; continue;
         }
 
@@ -240,8 +228,7 @@ function processAutoReplyQueueV3(\Glulando\Core\Database $db): void
 
             // v4.5: Coach-First — hat der echte Admin/Coach zuletzt (manuell) unter
             // diesem Kommentar geschrieben und der Member nicht mehr reagiert, legt
-            // die KI NICHT nach. Ausnahme: direkte Ansprache (tagged/admin_mention).
-            $isDirect = in_array($item->trigger_reason ?? '', ['tagged', 'admin_mention'], true);
+            // die KI NICHT nach. Ausnahme: direkte Ansprache.
             if (!$isDirect && adminWroteLastUnder($db, (int)$item->comment_id)) {
                 $db->execute("UPDATE comment_auto_reply_queue SET status = 'skipped', processed_at = NOW() WHERE id = ?", [$item->id]);
                 echo "    Queue #{$item->id}: SKIP -> Coach hat zuletzt geschrieben, Member still\n";
@@ -249,9 +236,6 @@ function processAutoReplyQueueV3(\Glulando\Core\Database $db): void
             }
 
             // v4.3/v4.4: Community-First + Admin-Reply-Guard + Smalltalk-Heuristik.
-            // Hat ein Mensch substanziell geantwortet (Coach immer, Member nur bei
-            // echtem Inhalt), haelt sich die KI zurueck. Ausnahme: direkte
-            // Ansprache an die KI (tagged/admin_mention).
             if (!$isDirect && humanRepliedToComment($db, (int)$item->comment_id, (int)$item->comment_user_id)) {
                 $db->execute("UPDATE comment_auto_reply_queue SET status = 'skipped', processed_at = NOW() WHERE id = ?", [$item->id]);
                 echo "    Queue #{$item->id}: SKIP -> Mensch (Member/Coach) hat substanziell geantwortet\n";
