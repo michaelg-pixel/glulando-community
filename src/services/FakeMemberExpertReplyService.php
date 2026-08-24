@@ -1,6 +1,14 @@
 <?php
 /**
- * glulando.de — FakeMemberExpertReplyService v3.21 (LITE Phase 3.5)
+ * glulando.de — FakeMemberExpertReplyService v3.22 (LITE Phase 3.5)
+ * v3.22 (2026-08-24): + AiReplyPostGuard. Unter EIGENEN Video-Beitraegen des
+ *      Coaches (Admin/Superadmin + Video) antworten KI-Experten nicht mehr —
+ *      weder auf den Post noch auf Kommentare darunter. Auslöser: unter einem
+ *      Wochen-Update-Video hatte ein Member nur Smalltalk kommentiert
+ *      ("Hoert sich spannend an, was du da vorhast") — das Wort "was " traf die
+ *      Frage-Regex und ein Experte antwortete mit einer Step-by-Step-Anleitung.
+ *      Der Guard greift VOR dem Post-Lock, damit ai_commented unberuehrt bleibt.
+ *      Q&A-Videos lassen sich per metadata {"ai_replies":true} freischalten.
  * v3.21 (2026-08-01): FIX Alters-Gate. Seit v3.19 zieht die SQL-Abfrage bereits
  *      ab 15 Min (Guide-Fenster); die 60-Min-Sperre fuer Fachfragen lief danach
  *      nur noch in PHP ueber strtotime($q->created_at). MySQL speichert UTC,
@@ -246,6 +254,11 @@ class FakeMemberExpertReplyService
 
         foreach ($allQuestions as $q) {
             if ($replied >= $remaining) break;
+
+            // v3.22: Unter eigenen Video-Beitraegen des Coaches schweigen die
+            // Experten komplett (auch bei Kommentaren darunter). Steht VOR dem
+            // Post-Lock, damit ai_commented unveraendert bleibt.
+            if (AiReplyPostGuard::isBlocked((int)$q->post_id)) continue;
 
             // v3.19: Alters-Gate. Plattform-/Navigationsfragen duerfen ab
             // GUIDE_MIN_AGE_MINUTES beantwortet werden, alles andere erst ab
