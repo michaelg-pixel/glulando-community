@@ -311,6 +311,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
 
 <script src="https://community.glulando.de/assets/js/webinar-embed.js" defer></script>
 <script src="/optinpilot/cookie-consent.js" defer></script>
+<script src="/optinpilot/scroll-fx.js?v=1" defer></script>
 <script>
 (function(){
   var bar = document.getElementById('glBar');
