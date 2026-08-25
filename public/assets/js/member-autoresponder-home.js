@@ -1,26 +1,24 @@
 /**
- * member-autoresponder-home.js v2.1 (25.08.2026)
+ * member-autoresponder-home.js v2.2 (25.08.2026)
  *
- * v2.1: Das Diagramm wird IMMER gezeichnet. Bisher verschwand es bei lauter
- *       Nullen und wurde durch einen Satz ersetzt — dadurch fehlte auf einem
- *       frischen Konto genau das Element, das den Bereich lesbar macht.
- *       Jetzt bleiben Raster und Achsen stehen und der Leerzustand steht als
- *       Beschriftung darin. Zusaetzlich: Block "Letzte Kampagnen"
- *       (member-autoresponder-campaigns.js).
+ * v2.2: Kennzahlen sind Einstiege, keine Anzeigen. Ein Klick auf
+ *       "Best\u00e4tigt", "Neu (7 Tage)" oder "Abgemeldet" oeffnet die
+ *       Kontaktliste bereits gefiltert. Dazu die Erste-Schritte-Liste
+ *       (member-autoresponder-onboarding.js) ganz oben, solange nicht alles
+ *       eingerichtet ist. "In Sequenzen" bleibt bewusst ohne Klick — dafuer
+ *       gibt es noch keinen Filter, und ein Klick ins Leere ist schlimmer
+ *       als keiner.
+ * v2.1: Diagramm wird immer gezeichnet, Block "Letzte Kampagnen".
  * v2.0: Echtes Diagramm statt Balkenband — Saeulen fuer Zugaenge, Linie fuer
  *       Abmeldungen, gemeinsame Skala. Getrennte Skalen waeren huebscher und
  *       irrefuehrend: nur im selben Massstab ist ablesbar, ob die Liste netto
- *       waechst. Dazu Farbakzente statt reinem Grau.
+ *       waechst.
  * v1.0: Kontingent, Kennzahlen, Balkenband, Tags, Bereichsnavigation.
  *
  * Backend: GET /api/v1/member/autoresponder/overview
  *
  * KEINE PLATZHALTERZAHLEN: Versand-Kennzahlen werden erst gezeigt, wenn
- * tatsaechlich versendet wurde. Eine Kennzahl, die wie eine Messung
- * aussieht, aber keine ist, entwertet auch die echten Zahlen daneben.
- *
- * Das Diagramm ist handgezeichnetes SVG — eine Chart-Bibliothek fuer 30
- * Datenpunkte waere unverhaeltnismaessig.
+ * tatsaechlich versendet wurde.
  */
 (function () {
   'use strict';
@@ -42,12 +40,15 @@
     var css =
       '.gl-arh-kpis{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:8px}' +
       '.gl-arh-kpi{position:relative;overflow:hidden;background:var(--card-bg,#fff);' +
-        'border:1px solid var(--border,#e5e7eb);border-radius:12px;padding:12px 11px 12px 14px}' +
+        'border:1px solid var(--border,#e5e7eb);border-radius:12px;padding:12px 11px 12px 14px;' +
+        'text-align:left;font-family:inherit;width:100%;display:block}' +
       '.gl-arh-kpi::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;' +
         'background:#cbd5e1}' +
       '.gl-arh-kpi.t1::before{background:linear-gradient(180deg,#4F46E5,#7C3AED)}' +
       '.gl-arh-kpi.t2::before{background:#10B981}' +
       '.gl-arh-kpi.t3::before{background:#F59E0B}' +
+      '.gl-arh-kpi.go{cursor:pointer}' +
+      '.gl-arh-kpi.go:hover{border-color:#c7d2fe;box-shadow:0 3px 10px rgba(79,70,229,.1)}' +
       '.gl-arh-kpi b{display:block;font-size:21px;font-weight:700;color:var(--text,#0f172a);' +
         'line-height:1.15;letter-spacing:-.4px}' +
       '.gl-arh-kpi small{display:block;font-size:11px;color:var(--text-muted,#94a3b8);' +
@@ -84,9 +85,16 @@
     document.head.appendChild(s);
   }
 
-  function kpi(value, label, tone, warn) {
-    return '<div class="gl-arh-kpi ' + (tone || '') + (warn ? ' warn' : '') + '">' +
-      '<b>' + value + '</b><small>' + esc(label) + '</small></div>';
+  /**
+   * @param f Filter fuer die Kontaktliste, z.B. {status:'confirmed'} oder
+   *          {days:7}. Ohne f wird die Karte nicht klickbar.
+   */
+  function kpi(value, label, tone, f, warn) {
+    var go = f ? ' go' : '';
+    var tag = f ? 'button' : 'div';
+    var attr = f ? ' type="button" data-f=\'' + JSON.stringify(f) + '\'' : '';
+    return '<' + tag + ' class="gl-arh-kpi ' + (tone || '') + go + (warn ? ' warn' : '') +
+      '"' + attr + '><b>' + value + '</b><small>' + esc(label) + '</small></' + tag + '>';
   }
 
   /**
@@ -172,8 +180,9 @@
         '</div></div>';
     }
     return '<div class="gl-arh-kpis">' +
-      kpi(h.bounce_rate + '%', 'Unzustellbar', 't3', h.bounce_rate >= 5) +
-      kpi(h.complaint_rate + '%', 'Beschwerden', 't3', h.complaint_rate >= 0.1) +
+      kpi(h.bounce_rate + '%', 'Unzustellbar', 't3', { status: 'bounced' }, h.bounce_rate >= 5) +
+      kpi(h.complaint_rate + '%', 'Beschwerden', 't3', { status: 'complained' },
+          h.complaint_rate >= 0.1) +
       '</div>' +
       (h.warn ? '<div class="gl-ar-card" style="border-color:#fca5a5;background:rgba(220,38,38,.04)">' +
         '<div class="gl-ar-note" style="color:#b91c1c">Diese Werte sind zu hoch. ' +
@@ -192,9 +201,19 @@
     }).join('') + '</div>';
   }
 
-  function campaigns(list) {
-    var C = window.GLAutoresponderCampaigns;
-    return C && C.block ? C.block(list) : '';
+  function ext(name, arg) {
+    var m = window[name];
+    return m && m.block ? m.block(arg) : '';
+  }
+
+  /** Zur gefilterten Kontaktliste springen. */
+  function openContacts(f) {
+    var g = G();
+    if (window.GLAutoresponderContacts &&
+        window.GLAutoresponderContacts.presetFilter) {
+      window.GLAutoresponderContacts.presetFilter(f);
+    }
+    if (g.nav) g.nav(g.CONTACTS);
   }
 
   async function render(root) {
@@ -215,16 +234,17 @@
 
     root.innerHTML =
       (g.head ? g.head('\u00dcbersicht') : '') +
+      ext('GLAutoresponderOnboarding', r) +
       (g.quota ? g.quota(r.usage) : '') +
 
       '<div class="gl-arh-kpis">' +
-        kpi(c.confirmed || 0, 'Best\u00e4tigt', 't2') +
-        kpi(w.new_7 || 0, 'Neu (7 Tage)', 't1') +
-        kpi(w.new_30 || 0, 'Neu (30 Tage)', 't1') +
+        kpi(c.confirmed || 0, 'Best\u00e4tigt', 't2', { status: 'confirmed' }) +
+        kpi(w.new_7 || 0, 'Neu (7 Tage)', 't1', { days: 7 }) +
+        kpi(w.new_30 || 0, 'Neu (30 Tage)', 't1', { days: 30 }) +
       '</div>' +
       '<div class="gl-arh-kpis">' +
-        kpi(c.pending || 0, 'Offen', 't3') +
-        kpi(w.unsub_30 || 0, 'Abgemeldet (30 T.)', 't3') +
+        kpi(c.pending || 0, 'Offen', 't3', { status: 'pending' }) +
+        kpi(w.unsub_30 || 0, 'Abgemeldet (30 T.)', 't3', { status: 'unsubscribed' }) +
         kpi(s.sequences || 0, 'In Sequenzen', 't1') +
       '</div>' +
 
@@ -238,7 +258,7 @@
       tags(r.tags) +
 
       '<div class="gl-arh-sec">Letzte Kampagnen</div>' +
-      campaigns(r.campaigns) +
+      ext('GLAutoresponderCampaigns', r.campaigns) +
 
       '<div class="gl-arh-sec">Bereiche</div>' +
       (g.tiles ? g.tiles() : '') +
@@ -250,17 +270,24 @@
           'dass deine Mails ankommen und unter deinem Namen zugestellt werden.</div></div>'
         : '');
 
-    // Ein Klick auf ein Tag oeffnet die Kontaktliste bereits gefiltert —
-    // die Kennzahl ist damit ein Einstieg statt nur einer Anzeige.
     root.addEventListener('click', function (e) {
-      var t = e.target.closest ? e.target.closest('.gl-arh-tag') : null;
-      if (t) {
-        var key = t.getAttribute('data-tag') || '';
-        if (window.GLAutoresponderContacts) window.GLAutoresponderContacts.presetTag(key);
-        if (g.nav) g.nav(g.CONTACTS);
+      var cl = e.target.closest ? e.target.closest.bind(e.target) : null;
+      if (!cl) return;
+
+      var k = cl('.gl-arh-kpi.go');
+      if (k) {
+        var f = null;
+        try { f = JSON.parse(k.getAttribute('data-f') || 'null'); } catch (err) { f = null; }
+        if (f) openContacts(f);
         return;
       }
-      var tile = e.target.closest ? e.target.closest('.gl-ar-tile') : null;
+      var t = cl('.gl-arh-tag');
+      if (t) { openContacts({ tag: t.getAttribute('data-tag') || '' }); return; }
+
+      var o = cl('.gl-aron-s[data-go]');
+      if (o && g.nav) { g.nav(o.getAttribute('data-go')); return; }
+
+      var tile = cl('.gl-ar-tile');
       if (tile && g.nav) g.nav(tile.getAttribute('data-go') || g.HOME);
     });
   }
