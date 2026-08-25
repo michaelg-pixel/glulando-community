@@ -1,5 +1,9 @@
 /**
- * member-ar-canvas.js v1.1 (25.08.2026)
+ * member-ar-canvas.js v1.2 (25.08.2026)
+ * v1.2: Nach dem Ablegen oeffnen sich die Felder NICHT mehr von selbst.
+ *       Das Element wird nur markiert. Reihenfolge: ablegen -> verbinden
+ *       (Plus-Knopf am Ausgang) -> antippen zum Bearbeiten. Der gelbe
+ *       Rand zeigt weiterhin, wo noch etwas fehlt.
  * v1.1: Nimmt Elemente aus der linken Schiene entgegen — per Ziehen
  *       (HTML5-Drop) und per Antippen (markiertes Element, dann Stelle
  *       antippen). Beides landet an der echten Zeigerposition.
@@ -10,8 +14,7 @@
  *
  * BEDIENUNG: Kaesten werden per Pointer-Events verschoben (Maus und Finger
  * gleich). Verbinden laeuft ueber den "+"-Knopf am Ausgang — Linien zu
- * ziehen waere auf dem Telefon kaum treffbar. Neue Elemente kommen aus der
- * Schiene: per HTML5-Drag (Maus) oder per Antippen (Finger).
+ * ziehen waere auf dem Telefon kaum treffbar.
  *
  * Die Flaeche selbst laesst sich schieben (Ziehen ins Leere) und zoomen.
  * Zustand steckt in S.view.
@@ -215,9 +218,9 @@
       var n = window.GLArPalette.drop(S, type, p.x, p.y);
       window.GLArPalette.clear();
       if (!n) return;
+      // Nur markieren. Verbinden kommt zuerst, bearbeitet wird per Antippen.
+      S.sel = n.key;
       S.draw();
-      // Direkt in die Felder: ein leeres Element kann nichts tun.
-      if (n.type !== 'end' && window.GLArNodeEditor) window.GLArNodeEditor.open(S, n.key);
     }
 
     // Ohne preventDefault im dragover laesst der Browser gar nicht ablegen.
