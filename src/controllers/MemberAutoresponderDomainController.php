@@ -1,6 +1,12 @@
 <?php
 /**
- * MemberAutoresponderDomainController v1.0 (25.08.2026)
+ * MemberAutoresponderDomainController v1.1 (25.08.2026)
+ * v1.1: DKIM wird jetzt tatsaechlich bereitgestellt. Bisher zeigte die
+ *       Oberflaeche dauerhaft "wird vorbereitet", weil `dkim_tokens`
+ *       niemand fuellte. Sobald der Inhaberschafts-TXT gefunden wurde,
+ *       legt check() die SES-Identitaet an und liefert die drei CNAMEs
+ *       im selben Antwortpaket zurueck.
+ * v1.0: Erstfassung.
  *
  * Absenderdomain des Autoresponder-Kunden: eintragen, DNS-Eintraege
  * abholen, pruefen, wieder entfernen.
@@ -24,6 +30,7 @@ namespace Glulando\Controllers;
 use Glulando\Core\Response;
 use Glulando\Services\AutoresponderAccountService;
 use Glulando\Services\SendingDomainService;
+use Glulando\Services\SesIdentityService;
 
 class MemberAutoresponderDomainController
 {
@@ -98,12 +105,21 @@ class MemberAutoresponderDomainController
 
         $state = SendingDomainService::state($acc, true);
 
-        Response::success(
-            $state,
-            $state['status'] === 'verified'
-                ? 'Domain bestätigt. Du kannst jetzt unter deiner eigenen Adresse senden.'
-                : 'Noch nicht alle Einträge gefunden. Das kann je nach Anbieter bis zu einigen Stunden dauern.'
-        );
+        // Inhaberschaft steht, DKIM fehlt noch → Identitaet bei SES anlegen.
+        // Erst jetzt, damit ein Tippfehler keine verwaiste Identitaet erzeugt.
+        $justPrepared = false;
+        if (empty($acc->dkim_tokens) && ($state['checks']['owner'] ?? false) === true) {
+            $p = SesIdentityService::provision($acc);
+            if (!empty($p['ok'])) {
+                $fresh = AutoresponderAccountService::forUser((int)$acc->user_id);
+                if ($fresh) {
+                    $state = $this->withKnownChecks($fresh, $state['checks']);
+                    $justPrepared = true;
+                }
+            }
+        }
+
+        Response::success($state, $this->checkMessage($state, $justPrepared));
     }
 
     /**
@@ -131,6 +147,36 @@ class MemberAutoresponderDomainController
     }
 
     // ────────────────────────────────────────────── intern
+
+    /**
+     * Zustand mit den neuen DKIM-Eintraegen neu aufbauen, ohne ein zweites
+     * Mal DNS abzufragen (das waere langsam und fuer die eben erzeugten
+     * CNAMEs ohnehin ergebnislos). Bekannte Ergebnisse werden uebernommen,
+     * die neuen Eintraege stehen auf "fehlt noch".
+     */
+    private function withKnownChecks(object $fresh, array $known): array
+    {
+        $state  = SendingDomainService::state($fresh, false);
+        $checks = [];
+        foreach ($state['records'] as $r) {
+            $key = (string)($r['key'] ?? '');
+            if ($key === '') continue;
+            $checks[$key] = array_key_exists($key, $known) ? $known[$key] : false;
+        }
+        $state['checks'] = $checks;
+        return $state;
+    }
+
+    private function checkMessage(array $state, bool $justPrepared): string
+    {
+        if (($state['status'] ?? '') === 'verified') {
+            return 'Domain bestätigt. Du kannst jetzt unter deiner eigenen Adresse senden.';
+        }
+        if ($justPrepared) {
+            return 'Inhaberschaft bestätigt. Jetzt noch die drei DKIM-Einträge setzen.';
+        }
+        return 'Noch nicht alle Einträge gefunden. Das kann je nach Anbieter bis zu einigen Stunden dauern.';
+    }
 
     private function account(): ?object
     {
