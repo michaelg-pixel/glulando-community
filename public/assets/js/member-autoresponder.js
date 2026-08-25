@@ -1,5 +1,13 @@
 /**
- * member-autoresponder.js v2.0 (25.08.2026)
+ * member-autoresponder.js v2.1 (25.08.2026)
+ * v2.1: FARBSCHEMA. Lila/Indigo raus, Petrol (Teal/Cyan) rein. Die
+ *       Akzentfarben lagen verstreut in fuenf Dateien; statt fuenf Dateien
+ *       anzufassen, definiert diese Shell die Palette an EINER Stelle und
+ *       ueberschreibt die alten Werte gezielt (siehe theme()). Das ist
+ *       bewusst mit !important geloest: die Stylesheets der Unterseiten
+ *       werden erst beim Rendern eingehaengt, kaemen also SPAETER in den
+ *       Kopf und wuerden bei gleicher Spezifitaet gewinnen.
+ *       Neue Palette an einer Stelle aenderbar: Konstante C weiter unten.
  * v2.0: Umbau zum Arbeitsbereich mit eigener Navigation. Die Startseite ist
  *       jetzt das KPI-Dashboard (member-autoresponder-home.js), die
  *       Kontaktliste liegt eine Ebene tiefer
@@ -26,6 +34,20 @@
   var CONTACTS = '/autoresponder/kontakte';
   var _shell = false;
 
+  // ── Palette ──────────────────────────────────────────────────────
+  // Petrol als Leitfarbe, Bernstein bleibt Warn-/Abmeldefarbe. Beide
+  // liegen weit auseinander im Farbkreis und sind auch bei Rotgruen-
+  // schwaeche unterscheidbar.
+  var C = {
+    main: '#0891B2',   // Knoepfe, aktive Zustaende
+    lite: '#22D3EE',   // Verlauf hell
+    dark: '#0E7490',   // Verlauf dunkel, Text auf Hell
+    soft: '#ECFEFF',   // Chip-Hintergrund
+    softT: '#155E75',  // Text auf soft
+    av: '#CFFAFE',     // Avatarkreis
+    ring: '#a5f3fc'    // Rahmen bei Hover
+  };
+
   function esc(s) {
     if (typeof H !== 'undefined' && H.esc) return H.esc(s);
     return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
@@ -37,6 +59,51 @@
     return location.pathname === HOME || location.pathname.indexOf(HOME + '/') === 0;
   }
 
+  /**
+   * Farbkorrektur fuer die Unterseiten. Nur Farbwerte, keine Geometrie —
+   * damit hier nichts kaputtgeht, wenn eine Unterseite ihr Layout aendert.
+   */
+  function theme() {
+    var I = '!important';
+    return (
+      /* Navigationsschiene */
+      '.gl-arn-dot{background:linear-gradient(135deg,' + C.lite + ',' + C.main + ')' + I + '}' +
+      '#gl-ar-rail .gl-arn-i.on{background:linear-gradient(135deg,' + C.main + ',' + C.dark + ')' + I +
+        ';box-shadow:0 4px 12px rgba(8,145,178,.32)' + I + '}' +
+      '#gl-arn-dark[aria-pressed="true"] .gl-arn-sw{background:' + C.main + I + '}' +
+      /* Startseite */
+      '.gl-arh-kpi.t1::before{background:linear-gradient(180deg,' + C.lite + ',' + C.main + ')' + I + '}' +
+      '.gl-arh-kpi.go:hover{border-color:' + C.ring + I +
+        ';box-shadow:0 3px 10px rgba(8,145,178,.12)' + I + '}' +
+      '.gl-arh-net b{color:' + C.dark + I + '}' +
+      '.gl-arh-net b.neg{color:#dc2626' + I + '}' +
+      '.gl-arh-tag{background:' + C.soft + I + ';color:' + C.softT + I + '}' +
+      '.gl-arh-leg span:first-child i{background:linear-gradient(180deg,' + C.lite + ',' +
+        C.main + ')' + I + '}' +
+      /* Saeulen im Diagramm: Farbverlauf steckt im SVG, per stop-color erreichbar */
+      '#glArGrad stop:first-child{stop-color:' + C.lite + I + '}' +
+      '#glArGrad stop:last-child{stop-color:' + C.main + I + '}' +
+      '.gl-ar-wrap .gl-ar-bar i{background:linear-gradient(90deg,' + C.lite + ',' + C.main + ')' + I + '}' +
+      /* Erste Schritte */
+      '.gl-aron{background:linear-gradient(135deg,' + C.main + ',' + C.dark + ')' + I + '}' +
+      /* Kontaktliste */
+      '.gl-arc-add{background:' + C.main + I + '}' +
+      '.gl-arc-chip.on{background:' + C.main + I + ';border-color:' + C.main + I + '}' +
+      '.gl-arc-tagbar{background:' + C.soft + I + ';color:' + C.softT + I + '}' +
+      '.gl-arc-tagbar button{color:' + C.softT + I + '}' +
+      '.gl-arc-av{background:' + C.av + I + ';color:' + C.softT + I + '}' +
+      '.gl-arc-more{color:' + C.main + I + '}' +
+      /* Detail-Sheet */
+      '.gl-ard-tag{background:' + C.soft + I + ';color:' + C.softT + I + '}' +
+      '.gl-ard-seg button.on{background:' + C.main + I + ';border-color:' + C.main + I + '}' +
+      '.gl-ard-go{background:' + C.main + I + '}' +
+      /* Dark Mode: nach den Hellwerten, damit es hier gewinnt */
+      'body.gl-ar-dark .gl-arh-tag,body.gl-ar-dark .gl-arc-tagbar{' +
+        'background:rgba(34,211,238,.16)' + I + ';color:' + C.ring + I + '}' +
+      'body.gl-ar-dark .gl-arc-tagbar button{color:' + C.ring + I + '}'
+    );
+  }
+
   function injectStyles() {
     if (document.getElementById('gl-ar-styles')) return;
     var css =
@@ -46,7 +113,7 @@
       '.gl-ar-hero{text-align:center;padding:44px 20px}' +
       '.gl-ar-hero h2{font-size:20px;font-weight:700;margin:12px 0 8px;color:var(--text,#1e293b)}' +
       '.gl-ar-hero p{font-size:14px;line-height:1.6;color:var(--text-muted,#64748b);margin:0 auto 20px;max-width:400px}' +
-      '.gl-ar-btn{background:#1E40AF;color:#fff;border:0;font-weight:700;font-size:14px;padding:12px 22px;border-radius:10px;cursor:pointer;font-family:inherit}' +
+      '.gl-ar-btn{background:' + C.main + ';color:#fff;border:0;font-weight:700;font-size:14px;padding:12px 22px;border-radius:10px;cursor:pointer;font-family:inherit}' +
       '.gl-ar-btn:disabled{opacity:.55;cursor:default}' +
       '.gl-ar-card{background:var(--card-bg,#fff);border:1px solid var(--border,#e5e7eb);border-radius:12px;padding:14px}' +
       '.gl-ar-empty{padding:40px 18px;text-align:center;color:var(--text-muted,#94a3b8);font-size:14px;line-height:1.6}' +
@@ -54,7 +121,7 @@
       '.gl-ar-quota-top{display:flex;justify-content:space-between;font-size:12.5px;color:var(--text-muted,#64748b);margin-bottom:7px}' +
       '.gl-ar-quota-top b{color:var(--text,#1e293b);font-size:13px}' +
       '.gl-ar-bar{height:6px;border-radius:99px;background:#e2e8f0;overflow:hidden}' +
-      '.gl-ar-bar i{display:block;height:100%;background:#1E40AF;border-radius:99px;transition:width .3s}' +
+      '.gl-ar-bar i{display:block;height:100%;background:' + C.main + ';border-radius:99px;transition:width .3s}' +
       '.gl-ar-bar.warn i{background:#d97706}.gl-ar-bar.full i{background:#dc2626}' +
       '.gl-ar-tiles{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:14px}' +
       '.gl-ar-tile{display:flex;align-items:center;gap:10px;padding:14px 13px;background:var(--card-bg,#fff);border:1px solid var(--border,#e5e7eb);border-radius:12px;cursor:pointer;text-align:left;font-family:inherit;color:var(--text,#1e293b)}' +
@@ -66,7 +133,8 @@
       'body.' + IMMERSIVE + ' .main-content{margin-left:0 !important}' +
       'body.' + IMMERSIVE + ' #page-content{padding:60px 0 80px !important;max-width:none !important}' +
       '#gl-ar-back{position:fixed;top:14px;left:14px;z-index:10000;background:#fff;color:#0f172a;padding:8px 14px;border-radius:8px;border:1px solid #e2e8f0;font-size:13px;font-weight:600;box-shadow:0 2px 6px rgba(0,0,0,.06);cursor:pointer;font-family:inherit}' +
-      '@media(max-width:480px){.gl-ar-wrap{padding:12px}.gl-ar-tiles{grid-template-columns:1fr}}';
+      '@media(max-width:480px){.gl-ar-wrap{padding:12px}.gl-ar-tiles{grid-template-columns:1fr}}' +
+      theme();
     var s = document.createElement('style');
     s.id = 'gl-ar-styles';
     s.textContent = css;
@@ -228,6 +296,7 @@
   window.GLAutoresponder = {
     HOME: HOME,
     CONTACTS: CONTACTS,
+    COLORS: C,
     esc: esc,
     quota: quota,
     tiles: tiles,
