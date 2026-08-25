@@ -1,15 +1,18 @@
 <?php
 /**
- * Scripts.json Patcher fuer member-ar-flows.js — NACH GEBRAUCH LOESCHEN!
+ * Scripts.json Patcher fuer die Kampagnen-Buehne — NACH GEBRAUCH LOESCHEN!
  *
- * Traegt member-ar-flows.js direkt NACH member-autoresponder-nav.js ein und
- * bumpt die Version (Cache-Busting fuer ?v=).
+ * Traegt member-ar-flows.js, member-ar-stage.js, member-ar-canvas.js und
+ * member-ar-node-editor.js nach member-autoresponder-nav.js ein und bumpt
+ * die Version (Cache-Busting fuer ?v=).
  *
  * Aufruf: /patch-ar-flows.php?secret=arflow2026
  *
  * WARUM EIN SKRIPT STATT HANDARBEIT: scripts.json hat ueber 700 Eintraege.
  * Read-Modify-Write in einem Rutsch schliesst aus, dass beim Neuschreiben
  * ein Eintrag verlorengeht oder zwei Aenderungen sich ueberholen.
+ * Mehrfaches Aufrufen ist unschaedlich — vorhandene Eintraege werden
+ * uebersprungen, nur die Version steigt.
  */
 if (($_GET['secret'] ?? '') !== 'arflow2026') { http_response_code(403); die('Forbidden'); }
 
@@ -23,16 +26,24 @@ $key = isset($data['scripts']) && is_array($data['scripts']) ? 'scripts'
      : (isset($data['files']) && is_array($data['files']) ? 'files' : null);
 if ($key === null) { die('Kein scripts/files-Array in scripts.json'); }
 
-$newFile   = 'member-ar-flows.js';
-$afterFile = 'member-autoresponder-nav.js';
+// Reihenfolge: Liste zuerst, dann Buehne, Zeichnen, Editor. Untereinander
+// egal (alle registrieren nur window-Objekte), aber so bleibt es lesbar.
+$add = [
+    'member-ar-flows.js',
+    'member-ar-stage.js',
+    'member-ar-canvas.js',
+    'member-ar-node-editor.js',
+];
+$after = 'member-autoresponder-nav.js';
+$done  = [];
 
-if (in_array($newFile, $data[$key], true)) {
-    $msg = 'Hinweis: ' . $newFile . ' war bereits eingetragen.';
-} else {
-    $idx = array_search($afterFile, $data[$key], true);
+foreach ($add as $newFile) {
+    if (in_array($newFile, $data[$key], true)) { continue; }
+    $idx = array_search($after, $data[$key], true);
     if ($idx !== false) { array_splice($data[$key], $idx + 1, 0, [$newFile]); }
     else { $data[$key][] = $newFile; }
-    $msg = 'OK: ' . $newFile . ' eingefuegt.';
+    $after  = $newFile;   // naechste Datei dahinter einreihen
+    $done[] = $newFile;
 }
 
 $today = date('Ymd');
@@ -46,7 +57,7 @@ $out = json_encode($data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 if ($out === false) { die('JSON encode fehlgeschlagen - Datei NICHT veraendert'); }
 file_put_contents($file, $out);
 
-echo $msg;
+echo $done ? ('OK: ' . implode(', ', $done)) : 'Hinweis: alle Eintraege waren bereits vorhanden.';
 echo '<br>Neue Version: ' . $data['version'];
 echo '<br>Eintraege gesamt: ' . count($data[$key]);
 echo '<br><strong>Danach loeschen: public/patch-ar-flows.php</strong>';
