@@ -1,6 +1,18 @@
 <?php
 /**
- * glulando.de — Sales Reply Service v2.6
+ * glulando.de — Sales Reply Service v2.7
+ * v2.7: + KURS-CTA ZEIGT IN DEN KURSE-SPACE.
+ *       Ohne Stripe/DS24-Produkt lieferte buildCheckoutUrl bisher
+ *       "{base}/courses/{ID}". Die SPA-Route /courses/{slug} loest aber
+ *       AUSSCHLIESSLICH ueber den Slug auf (MemberCourseController::
+ *       getCourse) — die numerische ID endete in "Kurs nicht gefunden".
+ *       Ausserdem ist die Standalone-Kursseite gar nicht das gewuenschte
+ *       Ziel: der Interessent soll im Feed bleiben. Jetzt wird der
+ *       Community-Space vom Typ 'course' verlinkt
+ *       ("{base}/dashboard?openSpace={id}") — dieser Weg ist im Frontend
+ *       bereits etabliert (community-wa-open-space-from-url.js).
+ *       Fallback-Kette: DS24/Stripe unveraendert -> Kurse-Space ->
+ *       /courses/{slug} -> /courses.
  * v2.6: + UWG \xC2\xA75a / KI-VO Werbe-Kennzeichnung im Reply
  *       - Prefix "\xF0\x9F\x93\xA2 Anzeige" wird automatisch dem Reply vorangestellt
  *       - Disclosure-Footer (Provisionshinweis) wird angeh\xC3\xA4ngt
@@ -104,8 +116,9 @@ class SalesReplyService
             }
         }
 
+        // v2.7: slug mitlesen (Fallback-Ziel, wenn kein Kurse-Space existiert)
         $course = $this->db->queryOne(
-            "SELECT c.id, c.title, c.description, c.price, c.access_level, c.target_audience,
+            "SELECT c.id, c.title, c.slug, c.description, c.price, c.access_level, c.target_audience,
                     c.launch_price, c.launch_price_until, c.free_preview_count,
                     c.stripe_price_id, c.digistore_product_id, c.niche,
                     (SELECT COUNT(*) FROM course_enrollments ce WHERE ce.course_id = c.id) as enrollments,
@@ -314,6 +327,24 @@ class SalesReplyService
         $base = "https://{$sub}.glulando.de";
         if (!empty($course->stripe_price_id)) return "{$base}/courses/{$course->id}/checkout";
         if (!empty($course->digistore_product_id)) return "https://www.digistore24.com/product/{$course->digistore_product_id}";
-        return "{$base}/courses/{$course->id}";
+
+        // v2.7: Kein externer Checkout -> Kurse-Space im Feed statt Standalone-Seite.
+        // Die numerische Kurs-ID war hier nie aufloesbar (Route erwartet den Slug).
+        try {
+            $space = $this->db->queryOne(
+                "SELECT id FROM community_spaces
+                  WHERE webapp_id = ? AND space_type = 'course' AND status = 'active'
+                  ORDER BY sort_order ASC, id ASC LIMIT 1",
+                [$wid]
+            );
+            if ($space && (int)$space->id > 0) {
+                return "{$base}/dashboard?openSpace=" . (int)$space->id;
+            }
+        } catch (\Throwable $e) {
+            error_log('[SalesReply] Kurse-Space-Lookup fehlgeschlagen: ' . $e->getMessage());
+        }
+
+        $slug = trim((string)($course->slug ?? ''));
+        return $slug !== '' ? "{$base}/courses/{$slug}" : "{$base}/courses";
     }
 }
