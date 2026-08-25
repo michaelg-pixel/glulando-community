@@ -1,7 +1,11 @@
 <?php
 /**
- * glulando.de — AutoresponderStatsService v1.1 (25.08.2026)
+ * glulando.de — AutoresponderStatsService v1.2 (25.08.2026)
  *
+ * v1.2: + recentCampaigns() — die letzten Aussendungen mit ihren Kennzahlen.
+ *       Bewusst NUR Empfaenger, Zugestellt und Fehler: bulk_mail_recipients
+ *       kennt keine Oeffnungen und keine Klicks. Eine Oeffnungsrate liesse
+ *       sich hier nicht berechnen, nur erfinden.
  * v1.1: growthSeries() liefert je Tag zusaetzlich `u` — die Abmeldungen.
  *       Zugaenge allein sagen nichts ueber das Wachstum einer Liste; erst im
  *       Verhaeltnis zu den Abmeldungen wird sichtbar, ob sie netto waechst.
@@ -12,11 +16,9 @@
  *       genug, fuer Abrechnung nicht.
  * v1.0: Kennzahlen fuer die Startseite.
  *
- * GRUNDSATZ: Nur messen, was tatsaechlich gemessen wurde. Solange kein
- * Versand ueber das System laeuft, gibt es keine Oeffnungs- oder Klickrate —
- * dann meldet dieser Service `sending = false` und die Oberflaeche zeigt
- * einen Hinweis statt Nullen. Eine Kennzahl, die wie eine Messung aussieht,
- * aber keine ist, zerstoert das Vertrauen in alle Zahlen daneben.
+ * GRUNDSATZ: Nur messen, was tatsaechlich gemessen wurde. Eine Kennzahl,
+ * die wie eine Messung aussieht, aber keine ist, zerstoert das Vertrauen in
+ * alle Zahlen daneben.
  *
  * Alle Abfragen sind auf `webapp_id` gefiltert — der Mandant kommt vom
  * Aufrufer, nie aus dem Request.
@@ -184,6 +186,59 @@ class AutoresponderStatsService
             $out[] = ['d' => $d, 'c' => $new[$d] ?? 0, 'u' => $off[$d] ?? 0];
         }
         return $out;
+    }
+
+    /**
+     * Letzte Aussendungen mit ihren Kennzahlen.
+     *
+     * KEINE Oeffnungs- oder Klickrate: bulk_mail_recipients speichert nur
+     * sent/failed/skipped. Was hier steht, ist gemessen — der Rest fehlt,
+     * bis Tracking existiert.
+     *
+     * Sortiert nach dem fachlich relevanten Zeitpunkt, nicht nach created_at:
+     * eine vor Wochen angelegte, gestern versendete Kampagne gehoert nach oben.
+     *
+     * @return array<int,array<string,mixed>>
+     */
+    public static function recentCampaigns(int $webappId, int $limit = 5): array
+    {
+        if ($webappId <= 0) return [];
+        $limit = max(1, min(20, $limit));
+
+        try {
+            $rows = Database::getInstance()->query(
+                "SELECT id, subject, campaign_type, status,
+                        total_recipients, sent_count, failed_count,
+                        COALESCE(finished_at, started_at, scheduled_at, created_at) AS ts
+                 FROM bulk_mail_campaigns
+                 WHERE webapp_id = ?
+                 ORDER BY ts DESC
+                 LIMIT {$limit}",
+                [$webappId]
+            ) ?: [];
+
+            return array_map(function ($r) {
+                $total = (int)$r->total_recipients;
+                $sent  = (int)$r->sent_count;
+                return [
+                    'id'      => (int)$r->id,
+                    'subject' => (string)$r->subject,
+                    'type'    => (string)$r->campaign_type,
+                    'status'  => (string)$r->status,
+                    'total'   => $total,
+                    'sent'    => $sent,
+                    'failed'  => (int)$r->failed_count,
+                    // null statt 0, solange nichts zugestellt werden konnte —
+                    // "0 %" und "noch nichts gelaufen" sind nicht dasselbe.
+                    'rate'    => $total > 0 ? round($sent / $total * 100) : null,
+                    'ts'      => $r->ts !== null ? (string)$r->ts : null,
+                ];
+            }, $rows);
+
+        } catch (\Throwable $e) {
+            error_log('[ARStats] recentCampaigns: ' . $e->getMessage());
+            return [];
+        }
     }
 
     /** Die groessten Tags — zeigt, wie die Liste segmentiert ist. */
