@@ -1,6 +1,8 @@
 <?php
 /**
- * MemberAutoresponderController v1.4 (25.08.2026)
+ * MemberAutoresponderController v1.5 (25.08.2026)
+ * v1.5: contacts() reicht `days` durch — damit fuehren die Kennzahlen der
+ *       Startseite ("Neu, 7 Tage") direkt in die gefilterte Liste.
  * v1.4: overview() liefert zusaetzlich `campaigns` — die letzten
  *       Aussendungen mit ihren Kennzahlen.
  * v1.3: + overview() — Kennzahlen der Startseite. Liefert Kontakt-, Wachstums-
@@ -127,6 +129,7 @@ class MemberAutoresponderController
             'q'      => $_GET['q']      ?? '',
             'status' => $_GET['status'] ?? '',
             'tag'    => $_GET['tag']    ?? '',
+            'days'   => (int)($_GET['days']   ?? 0),
             'limit'  => (int)($_GET['limit']  ?? 50),
             'offset' => (int)($_GET['offset'] ?? 0),
         ]);
