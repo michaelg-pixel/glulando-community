@@ -1,6 +1,8 @@
 <?php
 /**
- * MemberAutoresponderController v1.3 (25.08.2026)
+ * MemberAutoresponderController v1.4 (25.08.2026)
+ * v1.4: overview() liefert zusaetzlich `campaigns` — die letzten
+ *       Aussendungen mit ihren Kennzahlen.
  * v1.3: + overview() — Kennzahlen der Startseite. Liefert Kontakt-, Wachstums-
  *       und Zustellbarkeitswerte plus Verlauf und groesste Tags.
  * v1.2: status() meldet Hermes ueber hermesRuns() statt ueber das Flag —
@@ -78,12 +80,13 @@ class MemberAutoresponderController
         $wid = (int)$acc->webapp_id;
 
         Response::success([
-            'usage'   => AutoresponderAccountService::contactUsage($acc),
-            'stats'   => AutoresponderStatsService::overview($wid),
-            'series'  => AutoresponderStatsService::growthSeries($wid, 30),
-            'tags'    => AutoresponderStatsService::topTags($wid, 6),
-            'hermes'  => AutoresponderAccountService::hermesRuns($acc),
-            'domain'  => [
+            'usage'     => AutoresponderAccountService::contactUsage($acc),
+            'stats'     => AutoresponderStatsService::overview($wid),
+            'series'    => AutoresponderStatsService::growthSeries($wid, 30),
+            'tags'      => AutoresponderStatsService::topTags($wid, 6),
+            'campaigns' => AutoresponderStatsService::recentCampaigns($wid, 5),
+            'hermes'    => AutoresponderAccountService::hermesRuns($acc),
+            'domain'    => [
                 'name'     => $acc->sending_domain,
                 'verified' => $acc->domain_verified_at !== null,
             ],
