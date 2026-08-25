@@ -1,8 +1,21 @@
 <?php
 /**
- * glulando.de — PostContentSanitizer v1.2 (01.08.2026)
+ * glulando.de — PostContentSanitizer v1.3 (25.08.2026)
  *
  * Deterministische 2. Schicht gegen halluzinierte Links/Assets in KI-Texten.
+ *
+ * v1.3 25.08.2026: + fixCourseLinks(). Zentrale Reparatur toter Kurs-Links.
+ *   KI-Texte enthielten "/courses/{ID}" (z.B. "Schau dir das an: /courses/76").
+ *   Die SPA-Route /courses/{slug} loest AUSSCHLIESSLICH ueber den Slug auf
+ *   (MemberCourseController::getCourse) — die numerische ID landete immer bei
+ *   "Kurs nicht gefunden". Jetzt wird jede numerische Kurs-ID beim Speichern
+ *   auf ein tatsaechlich erreichbares Ziel umgeschrieben:
+ *     1. Community-Space vom Typ 'course' -> /dashboard?openSpace={id}
+ *        (Leser bleibt im Feed, kein Wechsel in die Standalone-Ansicht)
+ *     2. sonst /courses/{slug}
+ *   Absolute wie relative Links werden erfasst, der Host bleibt erhalten.
+ *   /courses/{ID}/checkout bleibt UNANGETASTET (negative Lookahead).
+ *   Pro Aufruf gecacht, fail-safe: bei DB-Fehler bleibt der Text unveraendert.
  *
  * v1.2 01.08.2026: + stripUnprovenClaims(). Backstop gegen unbelegte
  *   Erfolgsversprechen und erfundenen Social Proof in KI-Kommentaren, z.B.
@@ -45,6 +58,9 @@ class PostContentSanitizer
     private const CLAIM_MIN_KEEP_CHARS = 40;
     private const CLAIM_MAX_REMOVE_RATIO = 0.5;
 
+    /** v1.3: Aufgeloeste Kurs-Ziele pro Request. */
+    private static array $courseTargetCache = [];
+
     /** v1.2: Saetze mit diesen Formulierungen sind gewollte Disclaimer. */
     private const CLAIM_WHITELIST = '/(nicht garantiert|keine garantie|ohne garantie|no guarantee|individuell verschieden|keine heilversprechen)/iu';
 
@@ -70,11 +86,74 @@ class PostContentSanitizer
     {
         if ($text === '') return $text;
 
+        $text = self::fixCourseLinks($text);
         $text = self::stripPlaceholderLinks($text);
         $text = self::stripFakeAssetMentions($text);
         $text = self::stripUnprovenClaims($text);
 
         return $text;
+    }
+
+    /**
+     * v1.3: "/courses/{ID}" -> erreichbares Ziel (Kurse-Space bevorzugt).
+     *
+     * Der negative Lookahead schuetzt laengere Pfade: /courses/12/checkout und
+     * /courses/12/player bleiben unveraendert. Ein bereits korrekter
+     * Slug-Link (/courses/mein-kurs) matcht ohnehin nicht.
+     */
+    private static function fixCourseLinks(string $text): string
+    {
+        if (!preg_match('#/courses/\d+#', $text)) return $text;
+
+        $out = preg_replace_callback(
+            '#(https?://[a-z0-9\.\-]+)?/courses/(\d+)(?![\w/\-])#i',
+            static function ($m) {
+                $target = self::resolveCourseTarget((int)$m[2]);
+                if ($target === null) return $m[0];
+                return ($m[1] ?? '') . $target;
+            },
+            $text
+        );
+
+        if (!is_string($out) || $out === '') return $text;   // Notbremse
+        if ($out !== $text) error_log('[PostSanitizer] numerischer Kurs-Link umgeschrieben');
+        return $out;
+    }
+
+    /** v1.3: Ziel fuer eine Kurs-ID. null = unbekannt -> Text unveraendert. */
+    private static function resolveCourseTarget(int $courseId): ?string
+    {
+        if ($courseId <= 0) return null;
+        if (array_key_exists($courseId, self::$courseTargetCache)) {
+            return self::$courseTargetCache[$courseId];
+        }
+
+        $target = null;
+        try {
+            $db = \Glulando\Core\Database::getInstance();
+            $course = $db->queryOne(
+                "SELECT webapp_id, slug FROM courses WHERE id = ?",
+                [$courseId]
+            );
+            if ($course) {
+                $space = $db->queryOne(
+                    "SELECT id FROM community_spaces
+                      WHERE webapp_id = ? AND space_type = 'course' AND status = 'active'
+                      ORDER BY sort_order ASC, id ASC LIMIT 1",
+                    [(int)$course->webapp_id]
+                );
+                if ($space && (int)$space->id > 0) {
+                    $target = '/dashboard?openSpace=' . (int)$space->id;
+                } elseif (!empty($course->slug)) {
+                    $target = '/courses/' . $course->slug;
+                }
+            }
+        } catch (\Throwable $e) {
+            error_log('[PostSanitizer] Kurs-Link-Aufloesung fehlgeschlagen: ' . $e->getMessage());
+        }
+
+        self::$courseTargetCache[$courseId] = $target;
+        return $target;
     }
 
     /**
