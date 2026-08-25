@@ -1,0 +1,447 @@
+<?php
+/**
+ * ArFlowRunnerService v1.0 (25.08.2026)
+ *
+ * Fuehrt die grafischen Kampagnen aus (Phase 3 zu AutoresponderFlowService).
+ * Zwei Aufgaben je Lauf:
+ *   1. EINSCHREIBEN — Kontakte, auf die das Startelement passt
+ *   2. WEITERSCHALTEN — faellige Laeufe einen Knoten weiterbewegen
+ *
+ * WARUM EIN KNOTEN PRO LAUF: jeder Schritt schreibt seinen Zustand nach
+ * ar_flow_runs. Bricht der Cron mitten im Ablauf ab, steht der Kontakt auf
+ * dem letzten erledigten Knoten — nichts wird doppelt gesendet.
+ *
+ * ATOMARER CLAIM: vor der Verarbeitung wird wait_until um 5 Minuten
+ * vorgeschoben. Zwei parallele Laeufe koennen denselben Kontakt damit nicht
+ * gleichzeitig anfassen; ein Absturz laesst ihn spaetestens nach 5 Minuten
+ * wieder frei.
+ *
+ * ZUSTAND: ar_flow_runs.ctx (JSON) haelt den Zeiger in einer Sequenz
+ * (`seq`) und den Zeitpunkt des Eintritts in den aktuellen Knoten (`since`).
+ *
+ * VERSAND laeuft ueber MailService (Mailjet). Der SES-Zweig kommt spaeter
+ * additiv dazu — siehe AUTORESPONDER_SES_KONZEPT.md.
+ */
+
+namespace Glulando\Services;
+
+use Glulando\Core\Database;
+
+class ArFlowRunnerService
+{
+    /** Hoechstens so viele Laeufe je Aufruf — der Cron laeuft minuetlich. */
+    private const BATCH = 150;
+
+    /** Diese Kontaktzustaende werden nie angeschrieben. */
+    private const BLOCKED = ['unsubscribed', 'bounced', 'complained'];
+
+    private static array $graphCache = [];
+
+    // ────────────────────────────────────────────── Cron-Einstieg
+
+    public static function tick(): array
+    {
+        $stats = ['enrolled' => 0, 'steps' => 0, 'mails' => 0, 'done' => 0];
+        try {
+            $stats['enrolled'] = self::enrollDue();
+        } catch (\Throwable $e) {
+            error_log('[ArRun] enroll: ' . $e->getMessage());
+        }
+        try {
+            $r = self::advanceDue();
+            $stats['steps'] = $r['steps'];
+            $stats['mails'] = $r['mails'];
+            $stats['done']  = $r['done'];
+        } catch (\Throwable $e) {
+            error_log('[ArRun] advance: ' . $e->getMessage());
+        }
+        return $stats;
+    }
+
+    // ────────────────────────────────────────────── Einschreiben
+
+    /**
+     * Sucht zu jedem aktiven Startelement passende Kontakte.
+     *
+     * WARUM SUCHEN STATT NUR HOOKS: ein Tag kann vergeben worden sein, bevor
+     * die Kampagne aktiv war. Die Suche holt diese Kontakte nach; Hooks
+     * (enroll/onTagAdded) bleiben fuer den sofortigen Start.
+     */
+    private static function enrollDue(): int
+    {
+        $db = Database::getInstance();
+        $starts = $db->query(
+            "SELECT f.id AS flow_id, f.webapp_id, f.created_at, n.node_key, n.type, n.config
+               FROM ar_flows f
+               JOIN ar_flow_nodes n ON n.flow_id = f.id AND n.type LIKE 'start\\_%'
+              WHERE f.status = 'active'"
+        );
+        $n = 0;
+        foreach ($starts ?: [] as $s) {
+            $cfg = json_decode((string)$s->config, true) ?: [];
+            $wid = (int)$s->webapp_id;
+            $rows = [];
+
+            if ($s->type === 'start_tag') {
+                $tag = TagService::normalizeKey((string)($cfg['tag'] ?? ''));
+                if ($tag === '') continue;
+                $rows = $db->query(
+                    "SELECT c.id FROM contacts c
+                       JOIN contact_tag_assignments a ON a.contact_id = c.id
+                       JOIN contact_tags t ON t.id = a.tag_id AND t.tag_key = ?
+                      WHERE c.webapp_id = ? AND c.status = 'confirmed'
+                        AND NOT EXISTS (SELECT 1 FROM ar_flow_runs r
+                                         WHERE r.flow_id = ? AND r.contact_id = c.id)
+                      LIMIT 200",
+                    [$tag, $wid, (int)$s->flow_id]
+                );
+            } elseif ($s->type === 'start_doi') {
+                // Nur Bestaetigungen ab Anlage der Kampagne — sonst wuerde eine
+                // neue Kampagne die gesamte Altliste anschreiben.
+                $rows = $db->query(
+                    "SELECT c.id FROM contacts c
+                      WHERE c.webapp_id = ? AND c.status = 'confirmed'
+                        AND c.consent_at >= ?
+                        AND NOT EXISTS (SELECT 1 FROM ar_flow_runs r
+                                         WHERE r.flow_id = ? AND r.contact_id = c.id)
+                      LIMIT 200",
+                    [$wid, (string)$s->created_at, (int)$s->flow_id]
+                );
+            } else {
+                continue; // start_purchase und start_manual kommen ueber Hooks
+            }
+
+            foreach ($rows ?: [] as $c) {
+                if (self::start((int)$s->flow_id, (int)$c->id, $wid, (string)$s->node_key)) $n++;
+            }
+        }
+        return $n;
+    }
+
+    /** Hook: Tag vergeben. Startet jede aktive Kampagne mit diesem Tag. */
+    public static function onTagAdded(int $contactId, int $wid, string $tagKey): int
+    {
+        $key = TagService::normalizeKey($tagKey);
+        if ($contactId <= 0 || $wid <= 0 || $key === '') return 0;
+        return self::byStart($contactId, $wid, 'start_tag', $key);
+    }
+
+    /** Hook: DOI bestaetigt. */
+    public static function onConfirmed(int $contactId, int $wid): int
+    {
+        return self::byStart($contactId, $wid, 'start_doi', null);
+    }
+
+    /** Hook: Digistore24-Kauf verbucht. Produkt-Id leer = jeder Kauf zaehlt. */
+    public static function onPurchase(int $contactId, int $wid, string $productId = ''): int
+    {
+        return self::byStart($contactId, $wid, 'start_purchase', null, $productId);
+    }
+
+    private static function byStart(int $cid, int $wid, string $type, ?string $tag, string $product = ''): int
+    {
+        try {
+            $rows = Database::getInstance()->query(
+                "SELECT f.id AS flow_id, n.node_key, n.config
+                   FROM ar_flows f
+                   JOIN ar_flow_nodes n ON n.flow_id = f.id AND n.type = ?
+                  WHERE f.status = 'active' AND f.webapp_id = ?",
+                [$type, $wid]
+            );
+            $n = 0;
+            foreach ($rows ?: [] as $r) {
+                $cfg = json_decode((string)$r->config, true) ?: [];
+                if ($tag !== null && TagService::normalizeKey((string)($cfg['tag'] ?? '')) !== $tag) continue;
+                $want = trim((string)($cfg['product_id'] ?? ''));
+                if ($type === 'start_purchase' && $want !== '' && $want !== $product) continue;
+                if (self::start((int)$r->flow_id, $cid, $wid, (string)$r->node_key)) $n++;
+            }
+            return $n;
+        } catch (\Throwable $e) {
+            error_log('[ArRun] byStart: ' . $e->getMessage());
+            return 0;
+        }
+    }
+
+    /** Legt den Lauf an. Doppelte Einschreibung faengt die UNIQUE-Regel ab. */
+    public static function start(int $flowId, int $contactId, int $wid, string $startKey = ''): bool
+    {
+        if ($flowId <= 0 || $contactId <= 0 || $wid <= 0) return false;
+        try {
+            $db = Database::getInstance();
+            $c = $db->queryOne(
+                "SELECT status FROM contacts WHERE id = ? AND webapp_id = ? LIMIT 1", [$contactId, $wid]
+            );
+            if (!$c || in_array((string)$c->status, self::BLOCKED, true)) return false;
+
+            if ($startKey === '') {
+                $s = $db->queryOne(
+                    "SELECT node_key FROM ar_flow_nodes WHERE flow_id = ? AND type LIKE 'start\\_%' LIMIT 1",
+                    [$flowId]
+                );
+                if (!$s) return false;
+                $startKey = (string)$s->node_key;
+            }
+            $exists = $db->queryOne(
+                "SELECT id FROM ar_flow_runs WHERE flow_id = ? AND contact_id = ? LIMIT 1",
+                [$flowId, $contactId]
+            );
+            if ($exists) return false;
+
+            $db->execute(
+                "INSERT INTO ar_flow_runs (flow_id, webapp_id, contact_id, current_key, wait_until, status, ctx)
+                 VALUES (?, ?, ?, ?, NOW(), 'active', ?)",
+                [$flowId, $wid, $contactId, $startKey, json_encode(['since' => time()])]
+            );
+            return true;
+        } catch (\Throwable $e) {
+            error_log('[ArRun] start: ' . $e->getMessage());
+            return false;
+        }
+    }
+
+    // ────────────────────────────────────────────── Weiterschalten
+
+    private static function advanceDue(): array
+    {
+        $db = Database::getInstance();
+        $out = ['steps' => 0, 'mails' => 0, 'done' => 0];
+
+        $runs = $db->query(
+            "SELECT r.* FROM ar_flow_runs r
+               JOIN ar_flows f ON f.id = r.flow_id AND f.status = 'active'
+              WHERE r.status = 'active' AND (r.wait_until IS NULL OR r.wait_until <= NOW())
+              ORDER BY r.wait_until ASC LIMIT " . self::BATCH
+        );
+
+        foreach ($runs ?: [] as $r) {
+            // Atomarer Claim: wer die Zeile bekommt, verarbeitet sie allein.
+            $claim = $db->execute(
+                "UPDATE ar_flow_runs SET wait_until = DATE_ADD(NOW(), INTERVAL 5 MINUTE)
+                  WHERE id = ? AND status = 'active'
+                    AND (wait_until IS NULL OR wait_until <= NOW())",
+                [(int)$r->id]
+            );
+            if ($claim !== 1) continue;
+
+            try {
+                $res = self::step($r);
+                $out['steps']++;
+                if (!empty($res['mail'])) $out['mails']++;
+                if (!empty($res['done'])) $out['done']++;
+            } catch (\Throwable $e) {
+                error_log('[ArRun] step #' . $r->id . ': ' . $e->getMessage());
+                // Ein kaputter Knoten darf den Kontakt nicht in Dauerschleife
+                // schicken — Lauf anhalten statt endlos wiederholen.
+                $db->execute("UPDATE ar_flow_runs SET status = 'stopped' WHERE id = ?", [(int)$r->id]);
+            }
+        }
+        return $out;
+    }
+
+    /** Verarbeitet genau einen Knoten und setzt den Lauf weiter. */
+    private static function step(object $run): array
+    {
+        $db = Database::getInstance();
+        $g  = self::graph((int)$run->flow_id);
+        $n  = $g['nodes'][(string)$run->current_key] ?? null;
+        if (!$n) { self::finish($run, 'done'); return ['done' => 1]; }
+
+        $c = $db->queryOne(
+            "SELECT id, email, name, status FROM contacts WHERE id = ? LIMIT 1", [(int)$run->contact_id]
+        );
+        if (!$c || in_array((string)$c->status, self::BLOCKED, true)) {
+            self::finish($run, 'stopped');
+            return ['done' => 1];
+        }
+
+        $cfg  = $n['config'];
+        $type = $n['type'];
+        $ctx  = json_decode((string)($run->ctx ?? '{}'), true) ?: [];
+        $mail = 0;
+
+        switch ($type) {
+            case 'mail':
+                $mail = self::sendMail($c, $cfg) ? 1 : 0;
+                break;
+
+            case 'sequence':
+                $steps = is_array($cfg['steps'] ?? null) ? $cfg['steps'] : [];
+                $i = (int)($ctx['seq'] ?? 0);
+                if ($i < count($steps)) {
+                    $s = $steps[$i];
+                    // Der Abstand gehoert zu der Mail, VOR der gewartet wird.
+                    $due = self::delaySeconds((int)($s['delay_amount'] ?? 0), (string)($s['delay_unit'] ?? 'days'));
+                    $since = (int)($ctx['since'] ?? time());
+                    if (time() < $since + $due) {
+                        self::wait($run, $since + $due, $ctx);
+                        return [];
+                    }
+                    $mail = self::sendMail($c, $s) ? 1 : 0;
+                    $ctx['seq'] = $i + 1;
+                    $ctx['since'] = time();
+                    if ($ctx['seq'] < count($steps)) {
+                        $nx = $steps[$ctx['seq']];
+                        $d  = self::delaySeconds((int)($nx['delay_amount'] ?? 0), (string)($nx['delay_unit'] ?? 'days'));
+                        self::wait($run, time() + $d, $ctx);
+                        return ['mail' => $mail];
+                    }
+                }
+                break;
+
+            case 'wait':
+                $due = self::delaySeconds((int)($cfg['amount'] ?? 1), (string)($cfg['unit'] ?? 'days'));
+                $since = (int)($ctx['since'] ?? time());
+                if (time() < $since + $due) { self::wait($run, $since + $due, $ctx); return []; }
+                break;
+
+            case 'wait_until':
+                $ts = self::nextSlot((int)($cfg['weekday'] ?? 0), (int)($cfg['hour'] ?? 9));
+                if (time() < $ts && empty($ctx['slotted'])) {
+                    $ctx['slotted'] = 1;
+                    self::wait($run, $ts, $ctx);
+                    return [];
+                }
+                unset($ctx['slotted']);
+                break;
+
+            case 'tag_add':
+                TagService::assign((int)$run->webapp_id, (int)$c->id, (string)($cfg['tag'] ?? ''));
+                break;
+
+            case 'tag_remove':
+                TagService::remove((int)$run->webapp_id, (int)$c->id, (string)($cfg['tag'] ?? ''));
+                break;
+
+            case 'end':
+                self::finish($run, 'done');
+                return ['done' => 1];
+        }
+
+        // Ausgang bestimmen. Verzweigungen entscheiden hier, alles andere geht
+        // ueber den einzigen Ausgang weiter.
+        $port = 'out';
+        if ($type === 'condition') $port = self::condition($run, $c, $cfg) ? 'yes' : 'no';
+        if ($type === 'split') {
+            $p = max(1, min(99, (int)($cfg['percent'] ?? 50)));
+            $port = (random_int(1, 100) <= $p) ? 'yes' : 'no';
+        }
+
+        $next = $g['edges'][(string)$run->current_key . '|' . $port] ?? null;
+        if (!$next) { self::finish($run, 'done'); return ['mail' => $mail, 'done' => 1]; }
+
+        Database::getInstance()->execute(
+            "UPDATE ar_flow_runs SET current_key = ?, wait_until = NOW(), ctx = ?, updated_at = NOW()
+              WHERE id = ?",
+            [$next, json_encode(['since' => time()]), (int)$run->id]
+        );
+        return ['mail' => $mail];
+    }
+
+    /**
+     * Bedingung pruefen. Oeffnungen und Klicks werden fuer Flow-Mails noch
+     * nicht erfasst — diese Faelle laufen deshalb bewusst ueber "Nein" statt
+     * ein Ergebnis vorzutaeuschen.
+     */
+    private static function condition(object $run, object $c, array $cfg): bool
+    {
+        $check = (string)($cfg['check'] ?? 'opened');
+        if ($check === 'has_tag') {
+            return TagService::has((int)$run->webapp_id, (int)$c->id, (string)($cfg['tag'] ?? ''));
+        }
+        if ($check === 'purchased') {
+            try {
+                $r = Database::getInstance()->queryOne(
+                    "SELECT id FROM contacts WHERE id = ?
+                       AND JSON_EXTRACT(meta, '$.purchased') IS NOT NULL LIMIT 1",
+                    [(int)$c->id]
+                );
+                return (bool)$r;
+            } catch (\Throwable $e) {
+                return false;
+            }
+        }
+        return false;
+    }
+
+    // ────────────────────────────────────────────── Bausteine
+
+    private static function sendMail(object $c, array $s): bool
+    {
+        $subject = trim((string)($s['subject'] ?? ''));
+        $body    = trim((string)($s['body_html'] ?? ''));
+        if ($subject === '' || $body === '' || empty($c->email)) return false;
+
+        $name = (string)($c->name ?? '');
+        $html = str_replace(['{name}', '{email}'], [$name ?: 'du', (string)$c->email], $body);
+        $cta  = trim((string)($s['cta_url'] ?? ''));
+        if ($cta !== '') {
+            $txt = trim((string)($s['cta_text'] ?? '')) ?: 'Jetzt ansehen';
+            $html .= "<p style='margin:22px 0'><a href='" . htmlspecialchars($cta, ENT_QUOTES) .
+                "' style='background:#0891B2;color:#fff;padding:12px 22px;border-radius:8px;" .
+                "text-decoration:none;font-weight:600'>" . htmlspecialchars($txt, ENT_QUOTES) . "</a></p>";
+        }
+        try {
+            (new MailService())->send((string)$c->email, $name, $subject, $html);
+            return true;
+        } catch (\Throwable $e) {
+            error_log('[ArRun] mail: ' . $e->getMessage());
+            return false;
+        }
+    }
+
+    private static function delaySeconds(int $amount, string $unit): int
+    {
+        $amount = max(0, min(365, $amount));
+        return $amount * (['minutes' => 60, 'hours' => 3600, 'days' => 86400][$unit] ?? 86400);
+    }
+
+    /** Naechster Zeitpunkt fuer Wochentag (0 = jeder Tag) und Stunde. */
+    private static function nextSlot(int $weekday, int $hour): int
+    {
+        $tz = new \DateTimeZone('Europe/Berlin');
+        $d  = new \DateTime('now', $tz);
+        $d->setTime(max(0, min(23, $hour)), 0);
+        if ($d->getTimestamp() <= time()) $d->modify('+1 day');
+        if ($weekday >= 1 && $weekday <= 7) {
+            for ($i = 0; $i < 7 && (int)$d->format('N') !== $weekday; $i++) $d->modify('+1 day');
+        }
+        return $d->getTimestamp();
+    }
+
+    private static function wait(object $run, int $ts, array $ctx): void
+    {
+        Database::getInstance()->execute(
+            "UPDATE ar_flow_runs SET wait_until = ?, ctx = ?, updated_at = NOW() WHERE id = ?",
+            [date('Y-m-d H:i:s', $ts), json_encode($ctx), (int)$run->id]
+        );
+    }
+
+    private static function finish(object $run, string $status): void
+    {
+        Database::getInstance()->execute(
+            "UPDATE ar_flow_runs SET status = ?, updated_at = NOW() WHERE id = ?",
+            [$status, (int)$run->id]
+        );
+    }
+
+    /** Graph einmal je Lauf laden — sonst eine Abfrage je Kontakt. */
+    private static function graph(int $flowId): array
+    {
+        if (isset(self::$graphCache[$flowId])) return self::$graphCache[$flowId];
+        $db = Database::getInstance();
+        $nodes = [];
+        foreach ($db->query("SELECT node_key, type, config FROM ar_flow_nodes WHERE flow_id = ?", [$flowId]) ?: [] as $n) {
+            $cfg = json_decode((string)$n->config, true);
+            $nodes[(string)$n->node_key] = [
+                'type' => (string)$n->type,
+                'config' => is_array($cfg) ? $cfg : [],
+            ];
+        }
+        $edges = [];
+        foreach ($db->query("SELECT from_key, from_port, to_key FROM ar_flow_edges WHERE flow_id = ?", [$flowId]) ?: [] as $e) {
+            $edges[$e->from_key . '|' . $e->from_port] = (string)$e->to_key;
+        }
+        return self::$graphCache[$flowId] = ['nodes' => $nodes, 'edges' => $edges];
+    }
+}
