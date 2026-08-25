@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — SendingDomainService v1.0 (25.08.2026)
+ * glulando.de — SendingDomainService v1.1 (25.08.2026)
+ * v1.1: Umlaute direkt als UTF-8. In einfachen Anfuehrungszeichen wird
+ *       \u00e4 NICHT ausgewertet — der Kunde haette "bestaetigen" als
+ *       "best\u00e4tigen" gelesen. Zusaetzlich Umlautdomains (IDN) ueber
+ *       idn_to_ascii, sofern die intl-Erweiterung vorhanden ist.
+ * v1.0: Erstfassung.
  *
  * Absenderdomain eines Autoresponder-Kontos: eintragen, DNS pruefen,
  * freischalten.
@@ -72,8 +77,12 @@ class SendingDomainService
             ];
         }
 
-        $records = self::records($domain, (string)($acc->domain_token ?? ''), (string)($acc->dkim_tokens ?? ''));
-        $checks  = $live ? self::check($acc, $domain, $records) : [];
+        $records = self::records(
+            $domain,
+            (string)($acc->domain_token ?? ''),
+            (string)($acc->dkim_tokens ?? '')
+        );
+        $checks = $live ? self::check($records) : [];
 
         if ($live) {
             $status = self::deriveStatus($checks);
@@ -161,22 +170,21 @@ class SendingDomainService
             'host'     => self::TXT_HOST . '.' . $domain,
             'short'    => self::TXT_HOST,
             'value'    => 'glulando-verify=' . $token,
-            'title'    => 'Inhaberschaft best\u00e4tigen',
-            'note'     => 'Beweist, dass die Domain dir geh\u00f6rt.',
+            'title'    => 'Inhaberschaft bestätigen',
+            'note'     => 'Beweist, dass die Domain dir gehört.',
             'required' => true,
         ]];
 
-        $parts = array_values(array_filter(explode(',', $dkim)));
+        $parts = array_values(array_filter(array_map('trim', explode(',', $dkim))));
         if ($parts) {
             foreach ($parts as $i => $t) {
-                $t = trim($t);
                 $out[] = [
                     'key'      => 'dkim' . ($i + 1),
                     'type'     => 'CNAME',
                     'host'     => $t . '._domainkey.' . $domain,
                     'short'    => $t . '._domainkey',
                     'value'    => $t . '.dkim.amazonses.com',
-                    'title'    => 'DKIM ' . ($i + 1) . ' von 3',
+                    'title'    => 'DKIM ' . ($i + 1) . ' von ' . count($parts),
                     'note'     => 'Signiert deine Mails. Ohne DKIM landen sie im Spam.',
                     'required' => true,
                 ];
@@ -189,7 +197,7 @@ class SendingDomainService
                 'short'         => '',
                 'value'         => '',
                 'title'         => 'DKIM-Signatur',
-                'note'          => 'Wird vorbereitet, sobald die Inhaberschaft best\u00e4tigt ist.',
+                'note'          => 'Wird vorbereitet, sobald die Inhaberschaft bestätigt ist.',
                 'required'      => true,
                 'pending_setup' => true,
             ];
@@ -203,7 +211,7 @@ class SendingDomainService
             'value'    => 'v=DMARC1; p=none; rua=mailto:dmarc@' . $domain,
             'title'    => 'DMARC (empfohlen)',
             'note'     => 'Startet im Beobachtungsmodus und blockiert nichts. '
-                        . 'Sch\u00e4rfer stellen erst nach einigen Wochen.',
+                        . 'Schärfer stellen erst nach einigen Wochen.',
             'required' => false,
         ];
 
@@ -211,12 +219,13 @@ class SendingDomainService
     }
 
     /**
-     * DNS abfragen. Ergebnis je Record-Key: true = gefunden und korrekt.
+     * DNS abfragen. Ergebnis je Record-Key: true = gefunden, false = fehlt,
+     * null = noch nicht pruefbar.
      *
-     * Es wird bewusst auf "enthaelt" statt "ist gleich" geprueft: viele
-     * Anbieter haengen Anfuehrungszeichen an oder splitten lange TXT-Werte.
+     * Bewusst "enthaelt" statt "ist gleich": viele Anbieter haengen
+     * Anfuehrungszeichen an oder splitten lange TXT-Werte.
      */
-    private static function check(object $acc, string $domain, array $records): array
+    private static function check(array $records): array
     {
         $out = [];
         foreach ($records as $r) {
@@ -262,13 +271,14 @@ class SendingDomainService
     /**
      * Gesamtstand. `verified` erst, wenn ALLE Pflichteintraege stehen —
      * DKIM allein reicht nicht, Inhaberschaft allein auch nicht.
+     * DMARC bleibt aussen vor, es ist freiwillig.
      */
     private static function deriveStatus(array $checks): string
     {
         if ($checks === []) return 'pending';
         $hasNull = false;
         foreach ($checks as $k => $v) {
-            if ($k === 'dmarc') continue;          // freiwillig
+            if ($k === 'dmarc') continue;
             if ($v === null) { $hasNull = true; continue; }
             if ($v === false) return 'pending';
         }
@@ -294,7 +304,11 @@ class SendingDomainService
 
     // ────────────────────────────────────────────── Hilfen
 
-    /** https://, www., Pfade, Ports und Grossschreibung entfernen. */
+    /**
+     * https://, www., Pfade, Ports und Grossschreibung entfernen.
+     * Umlautdomains werden nach Punycode uebersetzt — DNS kennt keine
+     * Umlaute, eine Pruefung auf "müller.de" wuerde sonst immer scheitern.
+     */
     public static function normalize(string $raw): string
     {
         $d = mb_strtolower(trim($raw));
@@ -302,8 +316,15 @@ class SendingDomainService
         $d = explode('/', $d)[0];
         $d = explode('?', $d)[0];
         $d = explode(':', $d)[0];
-        $d = preg_replace('/^www\./', '', $d);
-        return trim((string)$d, ". \t\n\r\0\x0B");
+        $d = preg_replace('/^www\./', '', (string)$d);
+        $d = trim((string)$d, ". \t\n\r\0\x0B");
+
+        if ($d !== '' && !preg_match('/^[a-z0-9.\-]+$/', $d) && function_exists('idn_to_ascii')) {
+            $ascii = @idn_to_ascii($d, IDNA_DEFAULT, INTL_IDNA_VARIANT_UTS46);
+            if (is_string($ascii) && $ascii !== '') $d = mb_strtolower($ascii);
+        }
+
+        return $d;
     }
 
     private static function newToken(): string
