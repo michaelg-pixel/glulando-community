@@ -1,7 +1,8 @@
 /**
- * glulando — Voice Polish Patch v1.0 (NUR SuperAdmin)
+ * glulando — Voice Polish Patch v1.1 (nur Inhaber)
+ * v1.1: + #wfd-input (WA-Post-Detail) + generische "Kommentar..."-Felder
+ *       + Freigabe ueber User-ID-Allowlist (1, 18) zusaetzlich zu superadmin
  * Diktieren -> KI korrigiert Rechtschreibung/Grammatik -> nur noch Posten.
- * Buttons in: WA-Chat (#wa-input), Kommentare (ci-*, #dc-input), Composer (#post-content)
  * Kein MutationObserver (CPU) — Injection per setInterval mit Guard.
  * Max 300 Zeilen.
  */
@@ -11,18 +12,23 @@
     var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     var SILENCE = 3500;
     var BTN = 'gl-vp-btn';
+    var ALLOWED_IDS = [1, 18];
 
     var rec = null, listening = false, curInput = null, curBtn = null, silTimer = null, buf = '';
 
     function isOwner() {
-        try { return typeof State !== 'undefined' && State.user && State.user.role === 'superadmin'; }
-        catch (e) { return false; }
+        try {
+            if (typeof State === 'undefined' || !State.user) return false;
+            if (State.user.role === 'superadmin') return true;
+            return ALLOWED_IDS.indexOf(parseInt(State.user.id, 10)) !== -1;
+        } catch (e) { return false; }
     }
     function token() {
         try { return (typeof State !== 'undefined' && State.token) || localStorage.getItem('token') || ''; }
         catch (e) { return ''; }
     }
     function toast(kind, msg) { if (window.Toast && typeof Toast[kind] === 'function') Toast[kind](msg); }
+    function byId(id) { return document.getElementById(id); }
 
     function setBtn(btn, state) {
         if (!btn) return;
@@ -129,9 +135,9 @@
 
     function attach(input, before) {
         if (!input || input.dataset.glVp === '1') return;
-        input.dataset.glVp = '1';
         var parent = input.parentElement;
         if (!parent) return;
+        input.dataset.glVp = '1';
         var b = makeBtn(input);
         if (before && before.parentElement === parent) parent.insertBefore(b, before);
         else parent.insertBefore(b, input.nextSibling);
@@ -140,15 +146,11 @@
     function inject() {
         if (!isOwner()) return;
 
-        // WhatsApp-Chat
-        var wa = document.getElementById('wa-input');
-        if (wa) attach(wa, document.getElementById('wa-action-btn'));
+        attach(byId('wa-input'), byId('wa-action-btn'));   // WhatsApp-Chat
+        attach(byId('dc-input'), byId('dc-send'));         // Post-Detail (Classic)
+        attach(byId('wfd-input'), byId('wfd-send'));       // Post-Detail (WA-Feed)
 
-        // Post-Detail-Kommentar
-        var dc = document.getElementById('dc-input');
-        if (dc) attach(dc, document.getElementById('dc-send'));
-
-        // Feed-Kommentare
+        // Feed-Kommentare (ci-*)
         var list = document.querySelectorAll('input[id^="ci-"]');
         for (var i = 0; i < list.length; i++) {
             var inp = list[i];
@@ -156,14 +158,21 @@
             attach(inp, inp.parentElement ? inp.parentElement.querySelector('.send-c') : null);
         }
 
+        // Generisch: alle Kommentarfelder
+        var gen = document.querySelectorAll('input[placeholder^="Kommentar"],textarea[placeholder^="Kommentar"],input[placeholder^="Antwort"]');
+        for (var k = 0; k < gen.length; k++) {
+            var g = gen[k];
+            if (g.closest && g.closest('#gl-agent-bubble-wrap')) continue;
+            attach(g, g.parentElement ? g.parentElement.querySelector('button') : null);
+        }
+
         // Composer
-        var pc = document.getElementById('post-content');
-        if (pc) {
-            var ai = document.getElementById('ai-assist-btn');
-            if (ai && ai.parentElement && !pc.dataset.glVp) {
+        var pc = byId('post-content');
+        if (pc && pc.dataset.glVp !== '1') {
+            var ai = byId('ai-assist-btn');
+            if (ai && ai.parentElement) {
                 pc.dataset.glVp = '1';
-                var b = makeBtn(pc);
-                ai.parentElement.insertBefore(b, ai.nextSibling);
+                ai.parentElement.insertBefore(makeBtn(pc), ai.nextSibling);
             } else {
                 attach(pc, null);
             }
@@ -171,7 +180,7 @@
     }
 
     function boot() {
-        if (!document.getElementById('gl-vp-css')) {
+        if (!byId('gl-vp-css')) {
             var s = document.createElement('style');
             s.id = 'gl-vp-css';
             s.textContent =
