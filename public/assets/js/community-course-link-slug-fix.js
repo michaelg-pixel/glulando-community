@@ -1,16 +1,23 @@
 /**
- * glulando — Community Course Link Slug Fix v1.1
+ * glulando — Community Course Link Slug Fix v1.2
  *
- * v1.1: + Initial-Load + Hashchange-Handler. Push-Notifications oeffnen
- *        URLs direkt via Service Worker (clients.openWindow), das umgeht
- *        den DOM-Klick-Capture komplett. Jetzt: bei Page-Load + Hash-Change
- *        wird Hash auf /courses/{numeric_id} geprueft und sofort zum Slug
- *        umgeleitet (oder zur Uebersicht wenn ID unbekannt).
+ * v1.2: GARANTIERTE NAVIGATION. Der Fix hat den Klick zwar abgefangen
+ *       (preventDefault), die anschliessende Navigation lief aber ueber
+ *       window.location.hash — die App ist jedoch History-Mode (Pfad, kein
+ *       Hash). Stand Router.go im Moment des Klicks noch nicht bereit
+ *       (Sales-CTA-Button im Kommentar wird sehr frueh gerendert), passierte
+ *       schlicht GAR NICHTS: der Button war tot. Jetzt:
+ *         1) Router.go versuchen
+ *         2) nach 350 ms pruefen, ob der Pfad wirklich gewechselt hat
+ *         3) sonst harte Navigation via location.assign (funktioniert immer)
+ *       Unbekannter Kurs -> Kursuebersicht statt stiller Abbruch.
  *
+ * v1.1: + Initial-Load + Hashchange-Handler (Push oeffnet URL direkt).
  * v1.0: Klick-Capture: greift VOR dem SPA-Router (data-link Handler).
  *
  * Behebt: Backend liefert bei Kursen ohne salespage_id Fallback "/courses/{ID}".
- * SPA-Route /courses/:slug erwartet aber den slug → API.get('/courses/47') 404.
+ * API-Route /courses/{slug} loest AUSSCHLIESSLICH ueber den Slug auf
+ * (MemberCourseController::getCourse) -> numerische ID = 404.
  *
  * Mobile-optimiert, unsichtbar fuer User, kein UI-Eingriff.
  */
@@ -18,87 +25,102 @@
     if (window.__glCourseSlugFix) return;
     window.__glCourseSlugFix = true;
 
-    let cache = null;
-    let pending = null;
+    var cache = null;
+    var pending = null;
 
-    async function loadSlugs() {
-        if (cache) return cache;
+    function loadSlugs() {
+        if (cache) return Promise.resolve(cache);
         if (pending) return pending;
-        pending = (async () => {
-            try {
-                const r = await (window.API && API.get ? API.get('/courses') : Promise.reject('no-api'));
-                const map = {};
-                (r?.courses || []).forEach(c => {
+        pending = (function () {
+            var req = (window.API && API.get)
+                ? Promise.resolve(API.get('/courses'))
+                : Promise.reject('no-api');
+            return req.then(function (r) {
+                var map = {};
+                ((r && r.courses) || []).forEach(function (c) {
                     if (c && c.id && c.slug) map[c.id] = c.slug;
                 });
                 cache = map;
-            } catch (e) {
-                cache = {};
-            }
-            pending = null;
-            return cache;
+                pending = null;
+                return cache;
+            }).catch(function () {
+                cache = null;      // v1.2: Fehler NICHT cachen -> naechster Klick darf erneut
+                pending = null;
+                return {};
+            });
         })();
         return pending;
     }
 
-    // v1.1: Hash extrahieren (Hash-Router) ODER Pfad (History-Mode-Fallback)
+    // Kurs-ID aus Pfad (History-Mode) ODER Hash (Fallback alter Links)
     function currentCourseId() {
-        const hash = window.location.hash || '';
-        const path = window.location.pathname || '';
-        // Hash-Match: #/courses/47  oder  #/courses/47/
-        let m = hash.match(/^#\/courses\/(\d+)\/?$/);
+        var path = window.location.pathname || '';
+        var m = path.match(/^\/courses\/(\d+)\/?$/);
         if (m) return parseInt(m[1], 10);
-        // Pfad-Match (falls SPA ohne Hash laeuft): /courses/47
-        m = path.match(/^\/courses\/(\d+)\/?$/);
-        if (m) return parseInt(m[1], 10);
-        return 0;
+        m = (window.location.hash || '').match(/^#\/courses\/(\d+)\/?$/);
+        return m ? parseInt(m[1], 10) : 0;
     }
 
-    async function resolveAndRedirect(id) {
-        const map = await loadSlugs();
-        const slug = map[id];
-        if (slug) {
-            // Slug bekannt → Router.go (Hash-Mode) oder pathname-Replace
+    /**
+     * v1.2: Navigation, die nicht scheitern kann.
+     * Router.go zuerst (SPA, kein Reload) — schlaegt sie fehl oder ist der
+     * Router noch nicht da, uebernimmt die harte Navigation.
+     */
+    function navigate(target) {
+        var moved = false;
+        try {
             if (window.Router && typeof Router.go === 'function') {
-                Router.go('/courses/' + encodeURIComponent(slug));
-            } else {
-                window.location.hash = '#/courses/' + encodeURIComponent(slug);
+                Router.go(target);
+                moved = true;
             }
-        } else {
-            // Kurs nicht im Cache (geloescht?) → zur Uebersicht
-            if (window.Router && typeof Router.go === 'function') Router.go('/courses');
-            else window.location.hash = '#/courses';
-            if (window.Toast && Toast.info) Toast.info('Kurs nicht mehr verfuegbar');
-        }
+        } catch (e) { moved = false; }
+
+        if (!moved) { window.location.assign(target); return; }
+
+        setTimeout(function () {
+            var now = window.location.pathname || '';
+            if (now.indexOf(target) !== 0) window.location.assign(target);
+        }, 350);
     }
 
-    // v1.1: Initial-Load (Push-Notification oeffnet URL direkt)
+    function resolveAndRedirect(id) {
+        loadSlugs().then(function (map) {
+            var slug = map[id];
+            if (slug) {
+                navigate('/courses/' + encodeURIComponent(slug));
+            } else {
+                if (window.Toast && Toast.info) Toast.info('Kurs nicht mehr verf\u00fcgbar');
+                navigate('/courses');
+            }
+        });
+    }
+
+    // Initial-Load (Push-Notification / neuer Tab oeffnet URL direkt)
     function checkAndRedirect() {
-        const id = currentCourseId();
+        var id = currentCourseId();
         if (id > 0) resolveAndRedirect(id);
     }
 
-    // Bei DOMReady + bei Hash-Aenderungen (z.B. PWA-Navigation aus Push)
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', checkAndRedirect);
     } else {
-        // Boot bereits durch → kurz warten bis API + Router verfuegbar
         setTimeout(checkAndRedirect, 300);
     }
     window.addEventListener('hashchange', checkAndRedirect);
 
-    // Klick-Capture (v1.0): greift VOR dem SPA-Router bei DOM-Klicks
-    document.addEventListener('click', async function (e) {
-        const a = e.target.closest('a[href]');
+    // Klick-Capture: greift VOR dem SPA-Router
+    document.addEventListener('click', function (e) {
+        var a = e.target.closest ? e.target.closest('a[href]') : null;
         if (!a) return;
-        const href = a.getAttribute('href') || '';
-        // Match: /courses/47, #/courses/47, optional Trailing /
-        // v1.1: zusaetzlich absolute URLs auf eigene Domain
-        let m = href.match(/(?:^|#)\/courses\/(\d+)\/?$/);
+        var href = a.getAttribute('href') || '';
+
+        var m = href.match(/(?:^|#)\/courses\/(\d+)\/?$/);
         if (!m) {
-            // Absolute URL auf gleiche Origin?
+            // Absolute URL auf denselben Host? Fremde Hosts NICHT abfangen —
+            // dort liegt ein anderer Kursbestand, der Ziel-Host loest die ID
+            // beim Laden selbst auf (checkAndRedirect).
             try {
-                const u = new URL(href, window.location.origin);
+                var u = new URL(href, window.location.origin);
                 if (u.origin === window.location.origin) {
                     m = u.pathname.match(/^\/courses\/(\d+)\/?$/);
                 }
@@ -106,7 +128,7 @@
         }
         if (!m) return;
 
-        const id = parseInt(m[1], 10);
+        var id = parseInt(m[1], 10);
         if (!id || id <= 0) return;
 
         e.preventDefault();
