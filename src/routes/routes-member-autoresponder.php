@@ -1,6 +1,8 @@
 <?php
 /**
- * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.4 (25.08.2026)
+ * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.5 (25.08.2026)
+ * v1.5: Graph-Speichern zusaetzlich per POST. Nicht jede Fassung des
+ *       JS-Clients kennt API.put; derselbe Controller nimmt beides an.
  * v1.4: + Grafische Kampagnen (MemberAutoresponderFlowController)
  * v1.3: + Sequenzen und Schritte (MemberAutoresponderSequenceController)
  * v1.2: + GET /overview (Kennzahlen der Startseite)
@@ -60,7 +62,8 @@ return function ($router) {
         $r->get('/flows/catalog', [MemberAutoresponderFlowController::class, 'catalog']);
         $r->post('/flows',        [MemberAutoresponderFlowController::class, 'store']);
 
-        $r->put('/flows/{id}/graph', [MemberAutoresponderFlowController::class, 'saveGraph']);
+        $r->put('/flows/{id}/graph',  [MemberAutoresponderFlowController::class, 'saveGraph']);
+        $r->post('/flows/{id}/graph', [MemberAutoresponderFlowController::class, 'saveGraph']);
 
         $r->get('/flows/{id}',    [MemberAutoresponderFlowController::class, 'show']);
         $r->patch('/flows/{id}',  [MemberAutoresponderFlowController::class, 'update']);
