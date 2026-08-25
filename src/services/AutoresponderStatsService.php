@@ -1,8 +1,16 @@
 <?php
 /**
- * glulando.de — AutoresponderStatsService v1.0 (25.08.2026)
+ * glulando.de — AutoresponderStatsService v1.1 (25.08.2026)
  *
- * Kennzahlen fuer die Startseite des Autoresponders.
+ * v1.1: growthSeries() liefert je Tag zusaetzlich `u` — die Abmeldungen.
+ *       Zugaenge allein sagen nichts ueber das Wachstum einer Liste; erst im
+ *       Verhaeltnis zu den Abmeldungen wird sichtbar, ob sie netto waechst.
+ *       Datenlage: contacts hat kein unsubscribed_at. Als Zeitpunkt dient
+ *       updated_at bei status='unsubscribed'. Das ist eine Naeherung — der
+ *       Status ist praktisch endgueltig, spaetere Aenderungen an der Zeile
+ *       koennen den Tag aber verschieben. Fuer eine Verlaufskurve genau
+ *       genug, fuer Abrechnung nicht.
+ * v1.0: Kennzahlen fuer die Startseite.
  *
  * GRUNDSATZ: Nur messen, was tatsaechlich gemessen wurde. Solange kein
  * Versand ueber das System laeuft, gibt es keine Oeffnungs- oder Klickrate —
@@ -130,27 +138,42 @@ class AutoresponderStatsService
     }
 
     /**
-     * Neuzugaenge je Tag fuer den Verlauf.
+     * Verlauf je Tag: `c` = Neuzugaenge, `u` = Abmeldungen.
      *
      * Fuellt fehlende Tage mit 0 auf — sonst zeichnet das Frontend eine
      * Linie, die Luecken ueberspringt und dadurch Wachstum vortaeuscht.
      *
-     * @return array<int,array{d:string,c:int}>
+     * @return array<int,array{d:string,c:int,u:int}>
      */
     public static function growthSeries(int $webappId, int $days = 30): array
     {
         $days = max(7, min(90, $days));
-        $map  = [];
+        $new  = [];
+        $off  = [];
 
         try {
-            $rows = Database::getInstance()->query(
+            $db = Database::getInstance();
+
+            $rows = $db->query(
                 "SELECT DATE(created_at) AS d, COUNT(*) AS c
                  FROM contacts
                  WHERE webapp_id = ? AND created_at >= DATE_SUB(CURDATE(), INTERVAL {$days} DAY)
                  GROUP BY DATE(created_at)",
                 [$webappId]
             ) ?: [];
-            foreach ($rows as $r) $map[(string)$r->d] = (int)$r->c;
+            foreach ($rows as $r) $new[(string)$r->d] = (int)$r->c;
+
+            // Naeherung ueber updated_at — siehe Kopfkommentar v1.1.
+            $rows = $db->query(
+                "SELECT DATE(updated_at) AS d, COUNT(*) AS c
+                 FROM contacts
+                 WHERE webapp_id = ? AND status = 'unsubscribed'
+                   AND updated_at >= DATE_SUB(CURDATE(), INTERVAL {$days} DAY)
+                 GROUP BY DATE(updated_at)",
+                [$webappId]
+            ) ?: [];
+            foreach ($rows as $r) $off[(string)$r->d] = (int)$r->c;
+
         } catch (\Throwable $e) {
             error_log('[ARStats] growthSeries: ' . $e->getMessage());
         }
@@ -158,7 +181,7 @@ class AutoresponderStatsService
         $out = [];
         for ($i = $days - 1; $i >= 0; $i--) {
             $d = date('Y-m-d', strtotime("-{$i} days"));
-            $out[] = ['d' => $d, 'c' => $map[$d] ?? 0];
+            $out[] = ['d' => $d, 'c' => $new[$d] ?? 0, 'u' => $off[$d] ?? 0];
         }
         return $out;
     }
