@@ -2,7 +2,7 @@
 
 **Stand:** 25.08.2026 | **Ergänzung zu:** `AUTORESPONDER_SES_KONZEPT.md` §5
 **Referenz:** Quentn (Screenshots vom 25.08.2026)
-**Status:** Zielbild, keine Umsetzung
+**Status:** Zielbild, Umsetzung schrittweise
 
 ---
 
@@ -18,26 +18,95 @@ nicht durch einen Canvas müssen.
 
 ---
 
-## 2. Bereiche (Zielbild)
+## 2. Navigation
+
+Der Autoresponder ist ein eigener Arbeitsbereich mit eigener Navigation —
+nicht eine Seite im Mitgliederbereich. Sobald Sequenzen, Vorlagen,
+Automationen und Absender dazukommen, trägt eine einzelne Ansicht das nicht.
+
+### Desktop
+
+Linke Spalte, gruppiert:
+
+```
+ÜBERSICHT
+  Start            KPIs, letzte Kampagnen
+  Kontakte         Liste, Suche, Tags
+  Sequenzen
+  Automationen
+  Statistiken
+
+EINSTELLUNGEN
+  Absender         Adressen + Domain-Verifizierung
+  Abmeldethemen
+  Vorlagen
+```
+
+### Mobil
+
+**Keine Seitenspalte.** Die Startseite ist gleichzeitig das Menü: KPI-Block
+oben, darunter Kacheln zu den Bereichen. Zurück führt immer zur Startseite.
+
+Begründung: Ein aufklappbares Seitenmenü auf dem Telefon kostet zwei
+Berührungen je Bereichswechsel und verdeckt den Inhalt. Kacheln sind ein
+Tap und zeigen nebenbei, was es überhaupt gibt.
+
+---
+
+## 3. Startseite (KPIs)
+
+Erste Ansicht nach dem Öffnen. Zeigt den Zustand der Liste, nicht nur ihre Größe.
+
+### Immer sichtbar
+
+| Kennzahl | Quelle |
+|---|---|
+| Kontakte gesamt / Kontingent | `contacts`, `autoresponder_accounts.contacts_limit` |
+| Neu (7 / 30 Tage) | `contacts.created_at` |
+| Bestätigt / offen | `contacts.status` |
+| Abmeldungen (30 Tage) | `contacts.status = unsubscribed` |
+| Unzustellbar (30 Tage) | `contacts.status IN (bounced, complained)` |
+| Verlauf Neuzugänge | Tageswerte, 30 Tage |
+
+### Erst sobald über das System versendet wird
+
+Versendet, Öffnungsrate, Klickrate, Bounce-Quote, Beschwerdequote,
+letzte Kampagnen mit Einzelwerten.
+
+> **Keine Platzhalterzahlen.** Solange kein Versand über das System läuft,
+> stehen dort keine Nullen und keine Beispielwerte, sondern ein Hinweis.
+> Eine Kennzahl, die aussieht wie eine Messung, aber keine ist, zerstört das
+> Vertrauen in alle anderen Zahlen daneben.
+
+### Warnschwellen
+
+Bounce-Quote über 5 % oder Beschwerdequote über 0,1 % werden hervorgehoben,
+nicht nur angezeigt. Das sind die Werte, ab denen AWS eingreift — der Kunde
+muss sie sehen, bevor wir ihn abschalten müssen.
+
+---
+
+## 4. Bereiche
 
 | Bereich | Inhalt | Stufe |
 |---|---|---|
+| **Start** | KPIs, Verlauf, letzte Kampagnen | 1 |
 | **Kontakte** | Liste, Suche, Filter, Tags, Detail | 1 ✅ |
 | **Sequenzen** | Schritte, Wartezeiten, Betreff, Inhalt | 1 |
 | **Vorlagen** | Eigene + mitgelieferte + Entwürfe | 2 |
 | **Automationen** | Ereignis → Aktion, Liste und Canvas | 2 / 3 |
-| **Absender** | Adressen, Domain-Verifizierung, DKIM-Status | 3 |
-| **Abmeldethemen** | Themenbezogene Abmeldung | 2 |
 | **Statistiken** | Öffnungen, Klicks, Bounces, Abmeldungen | 2 |
+| **Absender** | Adressen, Domain-Verifizierung, DKIM-Status | 2 |
+| **Abmeldethemen** | Themenbezogene Abmeldung | 2 |
 
 ---
 
-## 3. Elementkatalog
+## 5. Elementkatalog
 
 Direkt aus dem Datenmodell in `AUTORESPONDER_SES_KONZEPT.md` §5.2 ableitbar.
 `trigger_type` bzw. `action_type` als Schlüssel, `*_config` als JSON.
 
-### 3.1 Ereignisse (Trigger)
+### 5.1 Ereignisse (Trigger)
 
 | Element | Auslöser |
 |---|---|
@@ -57,7 +126,7 @@ als eigene Elemente. Ein generisches **Webhook empfangen** deckt alle ab.
 Ein Dutzend Logos in der Seitenleiste sieht nach Leistungsumfang aus, ist aber
 zwölfmal Pflege für dieselbe Funktion.
 
-### 3.2 Aktionen
+### 5.2 Aktionen
 
 | Element | Wirkung |
 |---|---|
@@ -75,14 +144,13 @@ zwölfmal Pflege für dieselbe Funktion.
 
 ---
 
-## 4. Übernehmen — und was bewusst anders
+## 6. Übernehmen — und was bewusst anders
 
-### 4.1 Übernehmen
+### 6.1 Übernehmen
 
 **Abmeldethemen.** Abmeldung je Thema statt alles-oder-nichts
 (z. B. „Angebote" abbestellen, „Kurs-Updates" behalten). Rechtlich sauberer,
 und der Kontakt bleibt erreichbar statt vollständig verloren.
-Umsetzung: Themen-Tabelle je Mandant, Abmeldung schreibt themenbezogen.
 Der vollständige Widerruf bleibt daneben **immer** in einem Klick erreichbar —
 sonst wird aus der Themenwahl eine Hürde.
 
@@ -93,7 +161,14 @@ bestätigte Adresse, aber Fehlerseite.
 **Statusmodus.** Ansicht, die zeigt, wie viele Kontakte gerade an welchem
 Element stehen. Ohne das ist eine Automation eine Blackbox.
 
-### 4.2 Bewusst anders
+### 6.2 Bewusst anders
+
+**Absenderdomain: immer beim Kunden.** Die Referenz vergibt eine Adresse auf
+eigener Versanddomain mit Zufallspräfix. Das senkt die Einstiegshürde, verlagert
+die Reputation aber zum Anbieter. **Entscheidung: eigene Domain mit DKIM ab der
+ersten Mail, auch im Free-Tier** (siehe `AUTORESPONDER_PREISSTAFFEL.md` §3).
+Beschwerden treffen dann den Versender, nicht die Plattform — und wer eine
+Domain verifiziert, legt keinen Wegwerf-Account an.
 
 **Elemente benennen sich selbst.** In der Referenz heißen alle Elemente
 „Unbenanntes Element" — bei zwanzig Elementen ist der Ablauf unlesbar.
@@ -111,7 +186,7 @@ es steht nicht da.
 
 ---
 
-## 5. KI-Kampagnengenerator (Stufe 3)
+## 7. KI-Kampagnengenerator (Stufe 3)
 
 **Eingabe:** Zielgruppe (Tag-Segment), Ziel („Freebie ausliefern und zum
 Workshop einladen"), optional die Verkaufsseite als URL.
@@ -133,16 +208,9 @@ Tags — als **Entwurf**, nicht veröffentlicht.
 
 ---
 
-## 6. Offene Entscheidungen
+## 8. Offene Punkte
 
-- [ ] **Absenderadresse im Free-Tier.** Referenz vergibt eine Adresse auf
-      eigener Versanddomain mit Zufallspräfix je Nutzer und Weiterleitung.
-      Das senkt die Einstiegshürde erheblich, verlagert die Reputation aber
-      zu uns. **Vorschlag:** Free über unsere Versand-Subdomain mit Präfix je
-      Nutzer und hartem Volumenlimit, eigene Domain ab der ersten Zahlstufe
-      verpflichtend. Widerspricht `AUTORESPONDER_PREISSTAFFEL.md` §3 —
-      dort ist eigene Domain ab der ersten Mail Pflicht. Muss entschieden
-      und in einem der beiden Dokumente angeglichen werden.
 - [ ] Umfang der mitgelieferten Vorlagen zum Start
 - [ ] Statistiken: eigene Erfassung oder SES-Events über SNS
 - [ ] Klick-Tracking: eigene Weiterleitungsdomain nötig
+- [ ] Abmeldethemen: Datenmodell festlegen (Themen-Tabelle je Mandant)
