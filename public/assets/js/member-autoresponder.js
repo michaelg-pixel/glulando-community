@@ -1,5 +1,11 @@
 /**
- * member-autoresponder.js v2.3 (25.08.2026)
+ * member-autoresponder.js v2.4 (25.08.2026)
+ * v2.4: + Bereich "Absenderdomain" (/autoresponder/domain). Steht in den
+ *       Kacheln bewusst NICHT an erster Stelle: ohne Kontakte gibt es
+ *       nichts zu senden, die Domain wird erst vor der ersten Aussendung
+ *       gebraucht. Die Reihenfolge folgt dem Arbeitsablauf, nicht der
+ *       technischen Wichtigkeit. Gerendert wird in
+ *       member-autoresponder-domain.js.
  * v2.3: + Bereich "Kampagnen" (/autoresponder/kampagnen). Die grafische
  *       Buehne selbst bekommt bewusst KEINE eigene Route — sie legt sich
  *       als Vollbild-Ebene ueber die Liste und haelt ungespeicherte
@@ -42,6 +48,7 @@
   var CONTACTS = '/autoresponder/kontakte';
   var SEQUENCES = '/autoresponder/sequenzen';
   var FLOWS = '/autoresponder/kampagnen';
+  var DOMAIN = '/autoresponder/domain';
   var _shell = false;
 
   // ── Palette ──────────────────────────────────────────────────────
@@ -208,7 +215,8 @@
     var items = [
       ['\uD83D\uDC65', 'Kontakte', 'Liste, Suche, Tags', CONTACTS],
       ['\u26A1', 'Sequenzen', 'Automatisch anschreiben', SEQUENCES],
-      ['\uD83E\uDDE9', 'Kampagnen', 'Abl\u00e4ufe mit Verzweigung', FLOWS]
+      ['\uD83E\uDDE9', 'Kampagnen', 'Abl\u00e4ufe mit Verzweigung', FLOWS],
+      ['\uD83C\uDF10', 'Absenderdomain', 'Damit Mails ankommen', DOMAIN]
     ];
     return '<div class="gl-ar-tiles">' + items.map(function (i) {
       return '<button class="gl-ar-tile" data-go="' + i[3] + '">' +
@@ -334,12 +342,28 @@
     }
   }
 
+  async function PageDomain(_, el) {
+    if (typeof Layout !== 'undefined' && Layout.setTitle) Layout.setTitle('Absenderdomain');
+    injectStyles();
+    manageShell();
+    frame(el);
+    var ok = await guard(function () { PageDomain(_, el); });
+    if (!ok) return;
+    if (window.GLArDomain) {
+      window.GLArDomain.render(document.getElementById('gl-ar-root'));
+    } else {
+      document.getElementById('gl-ar-root').innerHTML =
+        '<div class="gl-ar-empty">Bereich wird gerade geladen. Bitte neu laden.</div>';
+    }
+  }
+
   // Von den Unterseiten genutzt.
   window.GLAutoresponder = {
     HOME: HOME,
     CONTACTS: CONTACTS,
     SEQUENCES: SEQUENCES,
     FLOWS: FLOWS,
+    DOMAIN: DOMAIN,
     COLORS: C,
     esc: esc,
     quota: quota,
@@ -353,6 +377,7 @@
     Router.add(CONTACTS, PageContacts, { auth: true });
     Router.add(SEQUENCES, PageSequences, { auth: true });
     Router.add(FLOWS, PageFlows, { auth: true });
+    Router.add(DOMAIN, PageDomain, { auth: true });
     Router.add(HOME, PageHome, { auth: true });
   }
 
