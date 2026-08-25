@@ -1,5 +1,9 @@
 /**
- * member-ar-stage.js v1.0 (25.08.2026)
+ * member-ar-stage.js v1.1 (25.08.2026)
+ * v1.1: Elemente liegen jetzt als Schiene links auf der Buehne
+ *       (GLArPalette) statt hinter einem Knopf in der Fussleiste.
+ *       Neu: addNodeAt() fuer echte Ablagekoordinaten, setStart() zum
+ *       Austauschen des Startelements.
  *
  * Vollbild-Buehne einer Kampagne. Haelt den Zustand (Knoten, Kanten) im
  * Speicher, zeichnen tut GLArCanvas, bearbeiten GLArNodeEditor.
@@ -47,7 +51,10 @@
         'flex-shrink:0;line-height:1}' +
       '.gl-arst-b.pri{background:#0891B2;border-color:#0891B2;color:#fff}' +
       '.gl-arst-b:disabled{opacity:.5;cursor:default}' +
+      '.gl-arst-body{flex:1;display:flex;min-height:0}' +
       '.gl-arst-host{flex:1;position:relative;overflow:hidden;touch-action:none}' +
+      /* Auf schmalen Geraeten liegt die Schiene unter der Flaeche. */
+      '@media(max-width:760px){.gl-arst-body{flex-direction:column}}' +
       '.gl-arst-foot{display:flex;gap:8px;padding:9px 12px;background:#fff;' +
         'border-top:1px solid #e2e8f0;flex-shrink:0;align-items:center}' +
       '.gl-arst-foot .sp{flex:1}' +
@@ -128,9 +135,11 @@
         '<span class="gl-arst-st" id="gl-arst-state">Gespeichert</span>' +
         '<button class="gl-arst-b pri" data-act="save">Speichern</button>' +
       '</div>' +
-      '<div class="gl-arst-host" id="gl-arst-host"></div>' +
+      '<div class="gl-arst-body">' +
+        '<aside id="gl-arp"></aside>' +
+        '<div class="gl-arst-host" id="gl-arst-host"></div>' +
+      '</div>' +
       '<div class="gl-arst-foot">' +
-        '<button class="gl-arst-b" data-act="add">+ Element</button>' +
         '<button class="gl-arst-b" data-act="tidy">Anordnen</button>' +
         '<span class="sp"></span>' +
         '<span class="gl-arst-hint">Element antippen zum Bearbeiten, ' +
@@ -224,6 +233,42 @@
       return n;
     };
 
+    /** Ablage per Ziehen: Koordinaten kommen von der Buehne. */
+    S.addNodeAt = function (type, x, y) {
+      var m = meta(S, type);
+      if (!m || S.isStart(type)) return null;
+      var n = {
+        key: nextKey(S.nodes), type: type, config: {},
+        x: Math.max(0, Math.round(x / 10) * 10),
+        y: Math.max(0, Math.round(y / 10) * 10)
+      };
+      S.nodes.push(n);
+      S.markDirty();
+      return n;
+    };
+
+    /**
+     * Startelement austauschen statt ein zweites anzulegen. Die Kanten des
+     * alten Starts bleiben erhalten — der Ablauf dahinter aendert sich ja
+     * nicht, nur der Ausloeser.
+     */
+    S.setStart = function (type) {
+      if (!S.isStart(type)) return null;
+      var cur = null;
+      S.nodes.forEach(function (n) { if (S.isStart(n.type)) cur = n; });
+      if (!cur) {
+        var n0 = { key: nextKey(S.nodes), type: type, config: {}, x: 80, y: 80 };
+        S.nodes.push(n0);
+        S.markDirty();
+        return n0;
+      }
+      if (cur.type === type) return cur;
+      cur.type = type;
+      cur.config = {};   // Tag/Produkt des alten Ausloesers passt nicht mehr
+      S.markDirty();
+      return cur;
+    };
+
     /** Je Ausgang genau ein Weg — ein zweiter ersetzt den ersten. */
     S.connect = function (from, port, to) {
       if (from === to) return;
@@ -288,13 +333,10 @@
       if (a === 'close') close();
       else if (a === 'save') save(S);
       else if (a === 'tidy') { layout(S); S.draw(); }
-      else if (a === 'add') {
-        if (window.GLArNodeEditor) window.GLArNodeEditor.palette(S, null, 'out');
-        else err('Elementauswahl wird noch geladen');
-      }
     });
 
     markState(S);
+    if (window.GLArPalette) window.GLArPalette.render(document.getElementById('gl-arp'), S);
     S.draw();
   }
 
