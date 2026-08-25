@@ -1,5 +1,9 @@
 /**
- * member-ar-seq-editor.js v2.0 (25.08.2026)
+ * member-ar-seq-editor.js v2.1 (25.08.2026)
+ * v2.1: Die Wartezeit steht jetzt AUCH im Mail-Blatt — vorher liess sie
+ *       sich nur ueber das Plus oberhalb einer schon vorhandenen Mail
+ *       setzen, unten getippt kam nur eine Meldung. Und "Warten" am Ende
+ *       legt die zugehoerige Mail gleich mit an, statt abzuweisen.
  * v2.0: EIGENE BUEHNE statt Liste. Die Sequenz oeffnet sich als eigene
  *       Ebene mit festem Start-Element oben; darunter haengen E-Mails und
  *       Wartezeiten als Kette. Wie bei Quentn gehoert der Start zur
@@ -65,6 +69,12 @@
     return 'nach ' + a + ' ' + (UNITS[s.delay_unit] || 'Tage');
   }
 
+  function unitOpts(u) {
+    return ['minutes', 'hours', 'days'].map(function (k) {
+      return '<option value="' + k + '"' + (u === k ? ' selected' : '') + '>' + UNITS[k] + '</option>';
+    }).join('');
+  }
+
   function link(plusIndex) {
     return '<div class="gl-sqs-ln"></div>' +
       '<button class="gl-sqs-plus" type="button" data-act="add" data-i="' + plusIndex +
@@ -125,7 +135,12 @@
 
   function mailSheet(st, i, paint) {
     var s = st.steps[i];
-    var inner = '<div class="gl-sqs-lbl">Betreff</div>' +
+    var inner = '<div class="gl-sqs-lbl">Wartezeit vor dieser Mail</div><div class="gl-sqs-two">' +
+        '<input class="gl-sqs-in" id="sq-amount" type="number" min="0" max="365" value="' +
+          (+s.delay_amount || 0) + '">' +
+        '<select class="gl-sqs-sel" id="sq-unit">' + unitOpts(s.delay_unit || 'days') +
+        '</select></div>' +
+      '<div class="gl-sqs-lbl">Betreff</div>' +
       '<input class="gl-sqs-in" id="sq-subject" maxlength="200" value="' + esc(s.subject) + '">' +
       '<div class="gl-sqs-lbl">Text</div>' +
       '<textarea class="gl-sqs-ta" id="sq-body_html">' + esc(s.body_html) + '</textarea>' +
@@ -136,6 +151,10 @@
           esc(s.cta_text) + '"></div>' +
       '<div class="gl-sqs-note">{name} wird durch den Vornamen ersetzt.</div>';
     modal('E-Mail', inner, function (bg) {
+      var a = parseInt(v(bg, 'amount'), 10);
+      s.delay_amount = Math.max(0, Math.min(365, isNaN(a) ? 0 : a));
+      var un = v(bg, 'unit');
+      if (UNITS[un]) s.delay_unit = un;
       s.subject = v(bg, 'subject');
       s.body_html = v(bg, 'body_html');
       s.cta_url = v(bg, 'cta_url');
@@ -150,11 +169,7 @@
     var inner = '<div class="gl-sqs-lbl">Wartezeit vor dieser Mail</div><div class="gl-sqs-two">' +
       '<input class="gl-sqs-in" id="sq-amount" type="number" min="1" max="365" value="' +
         (+s.delay_amount || 1) + '">' +
-      '<select class="gl-sqs-sel" id="sq-unit">' +
-        ['minutes', 'hours', 'days'].map(function (k) {
-          return '<option value="' + k + '"' + (u === k ? ' selected' : '') + '>' +
-            UNITS[k] + '</option>';
-        }).join('') + '</select></div>' +
+      '<select class="gl-sqs-sel" id="sq-unit">' + unitOpts(u) + '</select></div>' +
       '<div class="gl-sqs-note">0 bedeutet: sofort, sobald der Kontakt an dieser Stelle ankommt.</div>';
     modal('Warten', inner, function (bg) {
       var a = parseInt(v(bg, 'amount'), 10);
@@ -168,8 +183,8 @@
   function addSheet(st, at, paint) {
     var inner = '<div class="gl-sqs-row"><button type="button" data-new="mail">\u2709\uFE0F E-Mail</button>' +
       '<button type="button" data-new="wait">\u23F3 Warten</button></div>' +
-      '<div class="gl-sqs-note">Warten geh\u00f6rt immer zu der Mail darunter \u2014 ' +
-        'es braucht also eine Mail an dieser Stelle.</div>';
+      '<div class="gl-sqs-note">Warten geh\u00f6rt immer zu der Mail darunter. ' +
+        'Fehlt sie noch, wird sie gleich mit angelegt.</div>';
     var bg = document.createElement('div');
     bg.className = 'gl-sqs-bg';
     bg.innerHTML = '<div class="gl-sqs-m"><div class="gl-sqs-mh"><b>Einf\u00fcgen</b></div>' +
@@ -196,8 +211,17 @@
         mailSheet(st, at, paint);
         return;
       }
-      // Warten ohne folgende Mail waere im Datenmodell nicht abbildbar.
-      if (at >= st.steps.length) { warn('F\u00fcge hier erst eine E-Mail ein'); return; }
+      // Warten ohne folgende Mail gibt es im Datenmodell nicht — also legen
+      // wir die Mail gleich mit an, statt den Nutzer abzuweisen.
+      if (at >= st.steps.length) {
+        if (st.steps.length >= MAX) { warn('Mehr als ' + MAX + ' Mails sind nicht m\u00f6glich'); return; }
+        st.steps.push({
+          subject: '', body_html: '', cta_url: '', cta_text: '',
+          delay_amount: 1, delay_unit: 'days'
+        });
+        at = st.steps.length - 1;
+      }
+      paint();
       waitSheet(st, at, paint);
     });
   }
