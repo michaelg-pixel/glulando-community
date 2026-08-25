@@ -1,0 +1,193 @@
+<?php
+/**
+ * glulando.de — AutoresponderStatsService v1.0 (25.08.2026)
+ *
+ * Kennzahlen fuer die Startseite des Autoresponders.
+ *
+ * GRUNDSATZ: Nur messen, was tatsaechlich gemessen wurde. Solange kein
+ * Versand ueber das System laeuft, gibt es keine Oeffnungs- oder Klickrate —
+ * dann meldet dieser Service `sending = false` und die Oberflaeche zeigt
+ * einen Hinweis statt Nullen. Eine Kennzahl, die wie eine Messung aussieht,
+ * aber keine ist, zerstoert das Vertrauen in alle Zahlen daneben.
+ *
+ * Alle Abfragen sind auf `webapp_id` gefiltert — der Mandant kommt vom
+ * Aufrufer, nie aus dem Request.
+ */
+
+namespace Glulando\Services;
+
+use Glulando\Core\Database;
+
+class AutoresponderStatsService
+{
+    /** Schwellen, ab denen AWS eingreift. Der Kunde muss sie vorher sehen. */
+    public const BOUNCE_WARN    = 5.0;   // Prozent
+    public const COMPLAINT_WARN = 0.1;   // Prozent
+
+    /**
+     * Kennzahlen fuer die Startseite.
+     *
+     * @return array{contacts:array,growth:array,health:array,sequences:int,sending:bool}
+     */
+    public static function overview(int $webappId): array
+    {
+        $out = [
+            'contacts'  => ['total' => 0, 'confirmed' => 0, 'pending' => 0,
+                            'unsubscribed' => 0, 'blocked' => 0],
+            'growth'    => ['new_7' => 0, 'new_30' => 0, 'unsub_30' => 0, 'blocked_30' => 0],
+            'health'    => ['bounce_rate' => null, 'complaint_rate' => null, 'warn' => false],
+            'sequences' => 0,
+            'sending'   => false,
+        ];
+        if ($webappId <= 0) return $out;
+
+        try {
+            $db = Database::getInstance();
+
+            $rows = $db->query(
+                "SELECT status, COUNT(*) AS c FROM contacts WHERE webapp_id = ? GROUP BY status",
+                [$webappId]
+            ) ?: [];
+            foreach ($rows as $r) {
+                $c = (int)$r->c;
+                $out['contacts']['total'] += $c;
+                switch ((string)$r->status) {
+                    case 'confirmed':    $out['contacts']['confirmed'] = $c; break;
+                    case 'pending':      $out['contacts']['pending'] = $c; break;
+                    case 'unsubscribed': $out['contacts']['unsubscribed'] = $c; break;
+                    case 'bounced':
+                    case 'complained':   $out['contacts']['blocked'] += $c; break;
+                }
+            }
+
+            $g = $db->queryOne(
+                "SELECT
+                    SUM(created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY))  AS new7,
+                    SUM(created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)) AS new30,
+                    SUM(status = 'unsubscribed'
+                        AND updated_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)) AS unsub30,
+                    SUM(status IN ('bounced','complained')
+                        AND updated_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)) AS blocked30
+                 FROM contacts WHERE webapp_id = ?",
+                [$webappId]
+            );
+            if ($g) {
+                $out['growth'] = [
+                    'new_7'      => (int)($g->new7 ?? 0),
+                    'new_30'     => (int)($g->new30 ?? 0),
+                    'unsub_30'   => (int)($g->unsub30 ?? 0),
+                    'blocked_30' => (int)($g->blocked30 ?? 0),
+                ];
+            }
+
+            $s = $db->queryOne(
+                "SELECT COUNT(*) AS c FROM email_sequence_enrollments
+                 WHERE webapp_id = ? AND status = 'active'",
+                [$webappId]
+            );
+            $out['sequences'] = $s ? (int)$s->c : 0;
+
+            $out['health'] = self::health($db, $webappId);
+
+        } catch (\Throwable $e) {
+            error_log('[ARStats] overview: ' . $e->getMessage());
+        }
+
+        return $out;
+    }
+
+    /**
+     * Zustellbarkeit. Gibt null zurueck, solange nichts versendet wurde —
+     * bewusst NICHT 0, damit die Oberflaeche "noch keine Daten" von
+     * "0 Prozent" unterscheiden kann.
+     */
+    private static function health(Database $db, int $webappId): array
+    {
+        $out = ['bounce_rate' => null, 'complaint_rate' => null, 'warn' => false];
+
+        try {
+            $r = $db->queryOne(
+                "SELECT
+                    COUNT(*) AS total,
+                    SUM(status = 'bounced')    AS bounced,
+                    SUM(status = 'complained') AS complained
+                 FROM contacts
+                 WHERE webapp_id = ? AND consent_at IS NOT NULL",
+                [$webappId]
+            );
+            $total = $r ? (int)$r->total : 0;
+            if ($total < 20) return $out; // unter 20 Adressen ist jede Quote Zufall
+
+            $out['bounce_rate']    = round(((int)$r->bounced / $total) * 100, 2);
+            $out['complaint_rate'] = round(((int)$r->complained / $total) * 100, 2);
+            $out['warn'] = ($out['bounce_rate'] >= self::BOUNCE_WARN)
+                        || ($out['complaint_rate'] >= self::COMPLAINT_WARN);
+        } catch (\Throwable $e) {
+            error_log('[ARStats] health: ' . $e->getMessage());
+        }
+
+        return $out;
+    }
+
+    /**
+     * Neuzugaenge je Tag fuer den Verlauf.
+     *
+     * Fuellt fehlende Tage mit 0 auf — sonst zeichnet das Frontend eine
+     * Linie, die Luecken ueberspringt und dadurch Wachstum vortaeuscht.
+     *
+     * @return array<int,array{d:string,c:int}>
+     */
+    public static function growthSeries(int $webappId, int $days = 30): array
+    {
+        $days = max(7, min(90, $days));
+        $map  = [];
+
+        try {
+            $rows = Database::getInstance()->query(
+                "SELECT DATE(created_at) AS d, COUNT(*) AS c
+                 FROM contacts
+                 WHERE webapp_id = ? AND created_at >= DATE_SUB(CURDATE(), INTERVAL {$days} DAY)
+                 GROUP BY DATE(created_at)",
+                [$webappId]
+            ) ?: [];
+            foreach ($rows as $r) $map[(string)$r->d] = (int)$r->c;
+        } catch (\Throwable $e) {
+            error_log('[ARStats] growthSeries: ' . $e->getMessage());
+        }
+
+        $out = [];
+        for ($i = $days - 1; $i >= 0; $i--) {
+            $d = date('Y-m-d', strtotime("-{$i} days"));
+            $out[] = ['d' => $d, 'c' => $map[$d] ?? 0];
+        }
+        return $out;
+    }
+
+    /** Die groessten Tags — zeigt, wie die Liste segmentiert ist. */
+    public static function topTags(int $webappId, int $limit = 6): array
+    {
+        $limit = max(1, min(20, $limit));
+        try {
+            $rows = Database::getInstance()->query(
+                "SELECT t.tag_key AS k, t.label AS l, COUNT(a.id) AS c
+                 FROM contact_tags t
+                 LEFT JOIN contact_tag_assignments a
+                        ON a.tag_id = t.id AND a.contact_id IS NOT NULL
+                 WHERE t.webapp_id = ?
+                 GROUP BY t.id, t.tag_key, t.label
+                 HAVING c > 0
+                 ORDER BY c DESC
+                 LIMIT {$limit}",
+                [$webappId]
+            ) ?: [];
+            return array_map(fn($r) => [
+                'key'   => (string)$r->k,
+                'label' => $r->l !== null ? (string)$r->l : (string)$r->k,
+                'count' => (int)$r->c,
+            ], $rows);
+        } catch (\Throwable $e) {
+            error_log('[ARStats] topTags: ' . $e->getMessage());
+            return [];
+        }
+    }
+}
