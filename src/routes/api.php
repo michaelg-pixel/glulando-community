@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — Route Loader v10.50 (Lite)
+ * glulando.de — Route Loader v10.51 (Lite)
+ * v10.51 25.08.2026: + routes-member-autoresponder.php (Kundenzugang zum
+ *         Autoresponder im Mitgliederbereich: /api/v1/member/autoresponder/*).
+ *         Nur AuthMiddleware — der Zugang wird NICHT ueber eine Rolle,
+ *         sondern im Controller ueber autoresponder_accounts geprueft.
+ *         Ohne Kauf kein Konto, ohne Konto 403. Eigener Praefix, daher
+ *         keine Kollision mit den /api/v1-Wildcards aus routes-member.php.
  * v10.50 18.08.2026: + routes-superadmin-mail-quota.php (Mailjet-Kontingent:
  *         GET/PATCH /api/v1/superadmin/mailjet/quota). Zeigt Ist-Verbrauch
  *         des Monats aus der Mailjet-API gegen das gebuchte Kontingent,
@@ -173,6 +179,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-marketing-consent.php')($router); // v10.47 Newsletter-Opt-in
     (require $dir . '/routes-ds24-referral.php')($router); // v10.48 Partnerkennung des Mitglieds
     (require $dir . '/routes-referral-share.php')($router); // v10.49 Kurs empfehlen/verschenken
+    (require $dir . '/routes-member-autoresponder.php')($router); // v10.51 Autoresponder-Kundenzugang
 
     // === COMMUNITY ===
     (require $dir . '/routes-community-intel-member.php')($router);
