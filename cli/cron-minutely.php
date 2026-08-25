@@ -1,6 +1,14 @@
 <?php
 /**
- * glulando.de — Cron: Minutely v2.5
+ * glulando.de — Cron: Minutely v2.6
+ * v2.6 (25.08.2026): + CampaignSalesCleanup (campaign-pin-runner.php v1.1).
+ *         Eine Kampagne enthaelt zwei Verkaufs-Posts (Angebot + Last Call).
+ *         Erschien der Last Call, stand der Angebots-Post vom Vortag weiter
+ *         im Feed -> zwei Pitches derselben Aktion untereinander. Der neue
+ *         Job archiviert den aelteren Verkaufs-Post, sobald ein neuerer
+ *         derselben Kampagne (gleiche cta_url) veroeffentlicht ist.
+ *         MUSS direkt NACH runCampaignPin() stehen: erst wird der neue
+ *         Last Call gepinnt, dann verliert der alte Post Pin + Sichtbarkeit.
  * v2.5 (22.08.2026): + Post-Mail-Benachrichtigung (PostMailNotifyService).
  *         Aktiviert der Admin im Composer zusaetzlich "E-Mail", legt
  *         PostBroadcastService einen Job in post_mail_queue; hier wird er in
@@ -115,6 +123,11 @@ runBoostCleanup();
 //        Werte nicht im selben Lauf geprueft werden.
 require_once __DIR__ . '/../src/cron/campaign-pin-runner.php';
 runCampaignPin();
+
+// v2.6: Nur EIN Verkaufs-Post pro Kampagne im Feed. Direkt nach dem Pin,
+//        damit der neue Last Call bereits oben steht, bevor der aeltere
+//        Angebots-Post archiviert wird.
+runCampaignSalesCleanup();
 
 // v2.0/2.1: Webinar-Mails — Reminder (24h/1h vorher) + Evergreen Nachher-Mails
 //       (Replay + No-Show) + anpassbare Follow-up-Sequenz (followup_sequence).
