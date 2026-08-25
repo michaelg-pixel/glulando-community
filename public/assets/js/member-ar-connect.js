@@ -1,13 +1,17 @@
 /**
- * member-ar-connect.js v1.0 (25.08.2026)
+ * member-ar-connect.js v1.1 (25.08.2026)
+ * v1.1: Zeiger gilt jetzt auch fuer die Elementeschiene links, und das
+ *       Bearbeitungsblatt sitzt am Rechner mittig statt am unteren Rand.
+ *       Auf schmalen Geraeten bleibt es unten — dort ist die Bildmitte mit
+ *       dem Daumen nicht erreichbar.
  *
  * Zwei Dinge, die auf der Kampagnen-Buehne gefehlt haben:
  *
- * 1) VERBINDEN PER ZIEHEN. Vom "+"-Knopf eines Elements laesst sich jetzt
- *    eine Linie auf ein anderes Element ziehen. Loslassen auf leerer
- *    Flaeche oeffnet die Elementauswahl und haengt das neue Element direkt
- *    an. Ein reiner Tipp auf "+" verhaelt sich unveraendert (Blatt oeffnet)
- *    — das bleibt der zuverlaessige Weg auf dem Telefon.
+ * 1) VERBINDEN PER ZIEHEN. Vom "+"-Knopf eines Elements laesst sich eine
+ *    Linie auf ein anderes Element ziehen. Loslassen auf leerer Flaeche
+ *    oeffnet die Elementauswahl und haengt das neue Element direkt an. Ein
+ *    reiner Tipp auf "+" verhaelt sich unveraendert (Blatt oeffnet) — das
+ *    bleibt der zuverlaessige Weg auf dem Telefon.
  *
  * 2) SICHTBARER ZEIGER. Helle System-Zeiger verschwinden auf der hellen
  *    Flaeche. Deshalb ein eigener Zeiger: dunkle Fuellung, weisser Rand —
@@ -30,11 +34,18 @@
   function styles() {
     if (document.getElementById('gl-arlk-styles')) return;
     var css =
-      '.gl-arcv,.gl-arcv.pan,.gl-arcv-pane,.gl-arcv-n,.gl-arcv-p{cursor:' + ARROW + ' !important}' +
+      '.gl-arcv,.gl-arcv.pan,.gl-arcv-pane,.gl-arcv-n,.gl-arcv-p,' +
+        '#gl-arp,#gl-arp *{cursor:' + ARROW + ' !important}' +
       '.gl-arcv-lnk{position:absolute;top:0;left:0;overflow:visible;pointer-events:none;' +
         'display:none}' +
       '.gl-arcv-n.gl-arcv-tgt{border-color:#0891B2 !important;' +
-        'box-shadow:0 0 0 3px rgba(8,145,178,.32) !important}';
+        'box-shadow:0 0 0 3px rgba(8,145,178,.32) !important}' +
+      /* Am Rechner mittig — unten am Rand wirkt das Blatt wie eine
+         Statusleiste und verdeckt den Kasten, den man gerade bearbeitet.
+         Auf dem Telefon bleibt es unten (Daumenreichweite). */
+      '@media(min-width:761px){' +
+        '.gl-arne-bg{align-items:center}' +
+        '.gl-arne{border-radius:16px;max-height:82vh}}';
     var s = document.createElement('style');
     s.id = 'gl-arlk-styles';
     s.textContent = css;
