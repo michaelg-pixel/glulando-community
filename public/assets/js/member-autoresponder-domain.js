@@ -1,5 +1,18 @@
 /**
- * member-autoresponder-domain.js v1.0 (25.08.2026)
+ * member-autoresponder-domain.js v1.1 (25.08.2026)
+ * v1.1: Vier Fehler aus der Erstfassung behoben:
+ *       1. bind() haengte bei JEDEM Neuzeichnen einen weiteren Click-Handler
+ *          an denselben Container — nach drei Durchlaeufen waere ein Klick
+ *          dreifach ausgefuehrt worden (Domain dreimal gespeichert). Jetzt
+ *          genau einmal, gemerkt am Container selbst.
+ *       2. Der Zustand lag im Modul und ueberlebte den Seitenwechsel. Wer
+ *          den Bereich verliess und zurueckkam, sah den alten Stand. Jetzt
+ *          wird bei jedem Aufruf frisch geladen.
+ *       3. Toast.error/success wurden losgeloest aufgerufen — je nach
+ *          Fassung braucht die Methode ihr Objekt.
+ *       4. Autofokus im Eingabefeld entfernt: auf dem Telefon springt sonst
+ *          beim Oeffnen die Tastatur auf und schiebt die Erklaerung weg.
+ * v1.0: Erstfassung.
  *
  * Assistent fuer die Absenderdomain. Drei Zustaende, immer nur einer
  * sichtbar — auf dem Telefon ist eine lange Liste aus Eingabe, Eintraegen
@@ -41,10 +54,12 @@
 
   function toast(kind, msg) {
     if (typeof Toast === 'undefined' || !msg) return;
-    (kind === 'error' ? Toast.error : Toast.success)(msg);
+    if (kind === 'error') { if (Toast.error) Toast.error(msg); }
+    else if (Toast.success) Toast.success(msg);
   }
 
   // ── Anbieterhilfe ────────────────────────────────────────────────
+  var HELP_DEFAULT = 'Dort findest du die Eintragsmaske meist unter "DNS".';
   var HELP = {
     'all-inkl': 'KAS → Domain → DNS-Einstellungen → "Neuer Eintrag"',
     'ionos': 'Domains & SSL → Domain → DNS → "Eintrag hinzufügen"',
@@ -89,7 +104,7 @@
       '.gl-dom-note{font-size:11.5px;line-height:1.55;color:var(--text-muted,#94a3b8);margin-top:9px}' +
       '.gl-dom-soon{font-size:12.5px;line-height:1.6;color:var(--text-muted,#94a3b8);' +
         'background:#f8fafc;border-radius:9px;padding:10px 11px}' +
-      '.gl-dom-sel{width:100%;box-sizing:border-box;padding:10px 11px;font-size:14px;' +
+      '.gl-dom-sel{width:100%;box-sizing:border-box;padding:10px 11px;font-size:16px;' +
         'font-family:inherit;border:1px solid var(--border,#e2e8f0);border-radius:10px;' +
         'background:var(--card-bg,#fff);color:var(--text,#0f172a)}' +
       '.gl-dom-hint{font-size:12px;line-height:1.6;color:var(--text-muted,#64748b);margin-top:7px}' +
@@ -118,7 +133,7 @@
   function field(label, value) {
     return '<div class="gl-dom-lbl">' + esc(label) + '</div>' +
       '<div class="gl-dom-val"><code>' + esc(value) + '</code>' +
-      '<button class="gl-dom-cp" data-cp="' + esc(value) + '">Kopieren</button></div>';
+      '<button class="gl-dom-cp" type="button" data-cp="' + esc(value) + '">Kopieren</button></div>';
   }
 
   function record(r, checks) {
@@ -148,8 +163,7 @@
       opts.map(function (o) {
         return '<option value="' + o[0] + '">' + esc(o[1]) + '</option>';
       }).join('') + '</select>' +
-      '<div class="gl-dom-hint" id="gl-dom-hint">Dort findest du die Eintragsmaske ' +
-      'meist unter "DNS".</div></div>';
+      '<div class="gl-dom-hint" id="gl-dom-hint">' + esc(HELP_DEFAULT) + '</div></div>';
   }
 
   // ── Ansichten ────────────────────────────────────────────────────
@@ -162,14 +176,16 @@
       'autocapitalize="off" autocorrect="off" spellcheck="false" ' +
       'placeholder="deine-firma.de">' +
       '<div class="gl-dom-err" id="gl-dom-err" style="display:none"></div>' +
-      '<button class="gl-dom-btn" id="gl-dom-save">Weiter</button>' +
+      '<button class="gl-dom-btn" type="button" id="gl-dom-save">Weiter</button>' +
       '<div class="gl-dom-note">Ohne https:// und ohne www. Eine Freemail-Adresse ' +
       '(GMX, Web.de, Gmail) funktioniert nicht.</div></div>';
   }
 
   function viewPending(s) {
-    var req = s.records.filter(function (r) { return r.required; });
-    var ok = req.filter(function (r) { return s.checks[r.key] === true; }).length;
+    var recs = s.records || [];
+    var req = recs.filter(function (r) { return r.required; });
+    var checks = s.checks || {};
+    var ok = req.filter(function (r) { return checks[r.key] === true; }).length;
 
     return '<div class="gl-ar-card" style="margin-bottom:12px">' +
       '<div class="gl-ar-quota-top"><span>Domain <b>' + esc(s.domain) + '</b></span>' +
@@ -178,9 +194,9 @@
       'DNS deiner Domain. Danach unten prüfen — je nach Anbieter dauert es ' +
       'einige Minuten bis Stunden, bis sie sichtbar sind.</p></div>' +
       providerBox() +
-      s.records.map(function (r) { return record(r, s.checks || {}); }).join('') +
-      '<button class="gl-dom-btn" id="gl-dom-check">Jetzt prüfen</button>' +
-      '<button class="gl-dom-btn ghost" id="gl-dom-change">Andere Domain verwenden</button>';
+      recs.map(function (r) { return record(r, checks); }).join('') +
+      '<button class="gl-dom-btn" type="button" id="gl-dom-check">Jetzt prüfen</button>' +
+      '<button class="gl-dom-btn ghost" type="button" id="gl-dom-change">Andere Domain verwenden</button>';
   }
 
   function viewOk(s) {
@@ -190,7 +206,7 @@
       '<div class="gl-ar-card"><p class="gl-dom-lead" style="margin:0">' +
       'Lass die Einträge stehen. Werden sie gelöscht, verlierst du die ' +
       'Zustellbarkeit — meist ohne sichtbare Fehlermeldung.</p></div>' +
-      '<button class="gl-dom-btn ghost" id="gl-dom-change">Andere Domain verwenden</button>';
+      '<button class="gl-dom-btn ghost" type="button" id="gl-dom-change">Andere Domain verwenden</button>';
   }
 
   // ── Verhalten ────────────────────────────────────────────────────
@@ -200,63 +216,75 @@
       btn.textContent = 'Kopiert';
       setTimeout(function () { btn.textContent = old; }, 1400);
     }
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(done).catch(function () { fallback(); });
-    } else fallback();
-
     function fallback() {
       var ta = document.createElement('textarea');
       ta.value = text;
       ta.style.cssText = 'position:fixed;top:-2000px;opacity:0';
       document.body.appendChild(ta);
       ta.select();
-      try { document.execCommand('copy'); done(); } catch (e) { toast('error', 'Kopieren nicht möglich'); }
+      try { document.execCommand('copy'); done(); }
+      catch (e) { toast('error', 'Kopieren nicht möglich'); }
       ta.remove();
     }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done).catch(fallback);
+    } else fallback();
   }
 
-  function bind(root, rerender) {
-    root.addEventListener('click', function (e) {
-      var t = e.target;
-      if (!t || !t.closest) return;
+  /**
+   * Delegierter Klick-Handler — genau EINMAL je Container. Der Container
+   * wird bei jedem Seitenaufruf neu erzeugt, die Markierung verschwindet
+   * also von selbst mit ihm.
+   */
+  function bindOnce(root, rerender) {
+    if (!root.__glDomBound) {
+      root.__glDomBound = true;
+      root.addEventListener('click', function (e) {
+        var t = e.target;
+        if (!t || !t.closest) return;
 
-      var cp = t.closest('.gl-dom-cp');
-      if (cp) { copy(cp.getAttribute('data-cp') || '', cp); return; }
+        var cp = t.closest('.gl-dom-cp');
+        if (cp) { copy(cp.getAttribute('data-cp') || '', cp); return; }
+        if (t.closest('#gl-dom-save'))   { submit(rerender); return; }
+        var chk = t.closest('#gl-dom-check');
+        if (chk) { runCheck(chk, rerender); return; }
+        if (t.closest('#gl-dom-change')) {
+          _state = { status: 'none', domain: null, records: [], checks: {} };
+          rerender();
+        }
+      });
 
-      var save = t.closest('#gl-dom-save');
-      if (save) { submit(rerender); return; }
+      root.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' && e.target && e.target.id === 'gl-dom-input') {
+          e.preventDefault();
+          submit(rerender);
+        }
+      });
+    }
 
-      var chk = t.closest('#gl-dom-check');
-      if (chk) { runCheck(chk, rerender); return; }
-
-      var chg = t.closest('#gl-dom-change');
-      if (chg) { _state = { status: 'none', records: [], checks: {} }; rerender(); return; }
-    });
-
+    // Diese Elemente entstehen bei jedem Zeichnen neu.
     var prov = root.querySelector('#gl-dom-prov');
     if (prov) prov.addEventListener('change', function () {
       var h = root.querySelector('#gl-dom-hint');
-      if (h) h.textContent = HELP[prov.value] || 'Dort findest du die Eintragsmaske meist unter "DNS".';
+      if (h) h.textContent = HELP[prov.value] || HELP_DEFAULT;
     });
+  }
 
-    var inp = root.querySelector('#gl-dom-input');
-    if (inp) {
-      inp.focus();
-      inp.addEventListener('keydown', function (e) {
-        if (e.key === 'Enter') { e.preventDefault(); submit(rerender); }
-      });
-    }
+  function showErr(msg) {
+    var el = document.getElementById('gl-dom-err');
+    if (!el) { toast('error', msg); return; }
+    el.textContent = msg;
+    el.style.display = 'block';
   }
 
   async function submit(rerender) {
     if (_busy) return;
     var inp = document.getElementById('gl-dom-input');
-    var err = document.getElementById('gl-dom-err');
     var btn = document.getElementById('gl-dom-save');
     if (!inp) return;
 
     var val = (inp.value || '').trim();
-    if (!val) { show(err, 'Bitte eine Domain eintragen.'); return; }
+    if (!val) { showErr('Bitte eine Domain eintragen.'); return; }
 
     _busy = true;
     if (btn) { btn.disabled = true; btn.textContent = 'Wird gespeichert\u2026'; }
@@ -265,23 +293,17 @@
     try {
       r = await API.post(API_BASE, { domain: val });
     } catch (ex) {
-      msg = (ex && (ex.message || ex.error)) || 'Domain konnte nicht gespeichert werden.';
+      msg = (ex && (ex.message || ex.error)) || '';
     }
     _busy = false;
 
     if (!r) {
       if (btn) { btn.disabled = false; btn.textContent = 'Weiter'; }
-      show(err, msg || 'Domain konnte nicht gespeichert werden.');
+      showErr(msg || 'Domain konnte nicht gespeichert werden. Bitte Schreibweise prüfen.');
       return;
     }
     _state = r;
     rerender();
-  }
-
-  function show(el, msg) {
-    if (!el) { toast('error', msg); return; }
-    el.textContent = msg;
-    el.style.display = 'block';
   }
 
   async function runCheck(btn, rerender) {
@@ -300,32 +322,38 @@
       toast('error', 'Prüfung gerade nicht möglich.');
       return;
     }
-    var wasOk = r.status === 'verified';
+
+    var done = r.status === 'verified';
     _state = r;
     rerender();
-    toast(wasOk ? 'success' : 'error', wasOk
-      ? 'Domain bestätigt.'
-      : 'Noch nicht alle Einträge gefunden.');
+    toast(done ? 'success' : 'error',
+      done ? 'Domain bestätigt.' : 'Noch nicht alle Einträge gefunden.');
   }
 
   // ── Einstieg ─────────────────────────────────────────────────────
+  /**
+   * Bewusst bei JEDEM Aufruf frisch laden: der Stand kann sich zwischen
+   * zwei Besuchen geaendert haben (DNS ist inzwischen sichtbar), und ein
+   * gemerkter Zustand haette den alten Stand gezeigt.
+   */
   async function render(root) {
     if (!root) return;
     styles();
 
     var G = window.GLAutoresponder || {};
+
     function paint() {
       var s = _state || { status: 'none', records: [], checks: {} };
       var body = s.status === 'verified' ? viewOk(s)
                : (s.status === 'pending' && s.domain) ? viewPending(s)
                : viewNone();
       root.innerHTML = (G.head ? G.head('Absenderdomain') : '') + body;
-      bind(root, paint);
+      bindOnce(root, paint);
     }
 
-    if (!_state) {
-      try { _state = await API.get(API_BASE); } catch (e) { _state = null; }
-    }
+    _state = null;
+    try { _state = await API.get(API_BASE); } catch (e) { _state = null; }
+
     if (!_state) {
       root.innerHTML = '<div class="gl-ar-empty">Bereich gerade nicht erreichbar.</div>';
       return;
