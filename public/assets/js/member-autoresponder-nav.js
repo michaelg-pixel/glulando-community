@@ -1,6 +1,8 @@
 /**
- * member-autoresponder-nav.js v1.1 (25.08.2026)
+ * member-autoresponder-nav.js v1.2 (25.08.2026)
  *
+ * v1.2: + Eintrag "Sequenzen". Reihenfolge folgt dem Arbeitsablauf:
+ *       erst Kontakte sammeln, dann automatisch anschreiben.
  * v1.1: SCROLL-FIX. Der Bereich blendet die App-Huelle aus. Die Huelle
  *       scrollt normalerweise ueber .main-content mit fester Hoehe; sobald
  *       Sidebar und Topbar weg sind, behaelt dieser Container seine Hoehe
@@ -31,6 +33,7 @@
 
   var HOME = '/autoresponder';
   var CONTACTS = '/autoresponder/kontakte';
+  var SEQUENCES = '/autoresponder/sequenzen';
   var KEY = 'gl_ar_dark';
   var DARK = 'gl-ar-dark';
   var HASNAV = 'gl-ar-hasnav';
@@ -43,6 +46,10 @@
     'stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
     '<path d="M16 20v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="3.4"/>' +
     '<path d="M22 20v-2a4 4 0 0 0-3-3.8"/><path d="M16.5 3.6a4 4 0 0 1 0 6.8"/></svg>';
+  var IC_FLOW = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" ' +
+    'stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+    '<circle cx="6" cy="5" r="2.4"/><circle cx="6" cy="19" r="2.4"/><circle cx="18" cy="12" r="2.4"/>' +
+    '<path d="M8.2 6.4 15.8 11"/><path d="M8.2 17.6 15.8 13"/></svg>';
 
   function onAr() {
     return location.pathname === HOME || location.pathname.indexOf(HOME + '/') === 0;
@@ -162,6 +169,7 @@
       '<div class="gl-arn-lbl">Bereiche</div>' +
       item(IC_HOME, '\u00dcbersicht', HOME) +
       item(IC_USERS, 'Kontakte', CONTACTS) +
+      item(IC_FLOW, 'Sequenzen', SEQUENCES) +
       '<div class="gl-arn-sp"></div>' +
       '<div class="gl-arn-foot">' +
         '<button class="gl-arn-i" id="gl-arn-dark" aria-pressed="false">' +
