@@ -1,22 +1,23 @@
 /**
- * glulando — Community Course Link Slug Fix v1.3
+ * glulando — Community Course Link Slug Fix v1.4
  *
- * v1.3: KURS-CTA BLEIBT IM FEED. Ein Kurs-Link aus einem Beitrag oder
- *       Kommentar (Sales-CTA der KI-Antwort) fuehrte auf die Standalone-Seite
- *       /courses/{slug} — dort steht die alte Shell mit dem kaputten linken
- *       Menue. Jetzt oeffnet ein solcher Link den Community-Space vom Typ
- *       'course' ("Kurse") direkt in der Feed-Shell:
- *         - bereits im /dashboard -> Space in-app oeffnen (kein Reload)
- *         - sonst -> /dashboard?openSpace={id}
- *       Greift NUR bei Links in Beitrags-/Kommentar-Inhalten und CTA-Buttons,
- *       damit Kurskacheln IM Space weiterhin normal in den Kurs fuehren.
- *       Kein Kurs-Space vorhanden -> altes Verhalten (Slug-Aufloesung).
+ * v1.4: ZWEI FEHLER AUS v1.3 BEHOBEN.
+ *       1) Der CTA-Button im Kommentar traegt die Klasse .gl-spcta
+ *          (community-salespage-cta-restyle.js) und sitzt in .cf-card /
+ *          .feed-post — nicht in den in v1.3 geprueften Text-Containern.
+ *          Der Link galt deshalb NICHT als Feed-Link und lief weiter auf
+ *          die Standalone-Kursseite. Erkennung jetzt ueber CTA-Klassen +
+ *          Feed-Karten-Container.
+ *       2) Die API antwortet gewrappt ({success,message,data:{...}}). Je
+ *          nach API-Wrapper kam der Kursbestand als r.data.courses an ->
+ *          Slug-Map leer -> Fallback auf die Kursliste /courses. Beide
+ *          Formen werden jetzt gelesen.
  *
+ * v1.3: Kurs-CTA aus dem Feed oeffnet den Space vom Typ 'course'.
  * v1.2: Garantierte Navigation (Router.go -> Pfad-Check -> location.assign).
- * v1.1: + Initial-Load + Hashchange-Handler (Push oeffnet URL direkt).
- * v1.0: Klick-Capture: greift VOR dem SPA-Router.
+ * v1.1: + Initial-Load-Handler. v1.0: Klick-Capture vor dem SPA-Router.
  *
- * Mobile-optimiert, unsichtbar fuer User, kein UI-Eingriff.
+ * Mobile-optimiert, kein UI-Eingriff, kein MutationObserver.
  */
 (function () {
     if (window.__glCourseSlugFix) return;
@@ -33,40 +34,46 @@
             : Promise.reject('no-api');
     }
 
+    /** v1.4: Liste aus r.KEY oder r.data.KEY lesen (API-Wrapper-sicher). */
+    function pick(r, key) {
+        if (r && Array.isArray(r[key])) return r[key];
+        if (r && r.data && Array.isArray(r.data[key])) return r.data[key];
+        return [];
+    }
+
     function loadSlugs() {
         if (slugCache) return Promise.resolve(slugCache);
         if (slugPending) return slugPending;
         slugPending = apiGet('/courses').then(function (r) {
             var map = {};
-            ((r && r.courses) || []).forEach(function (c) {
+            pick(r, 'courses').forEach(function (c) {
                 if (c && c.id && c.slug) map[c.id] = c.slug;
             });
             slugCache = map; slugPending = null;
             return slugCache;
         }).catch(function () {
-            slugCache = null; slugPending = null;   // Fehler nicht cachen
+            slugCache = null; slugPending = null;
             return {};
         });
         return slugPending;
     }
 
-    /** v1.3: ID des Community-Space vom Typ 'course'. 0 = keiner vorhanden. */
+    /** ID des Community-Space vom Typ 'course'. 0 = keiner vorhanden. */
     function loadCourseSpaceId() {
         if (spaceCache !== null) return Promise.resolve(spaceCache);
         if (spacePending) return spacePending;
         spacePending = apiGet('/spaces').then(function (r) {
-            var list = (r && r.spaces) || [];
-            var hit = null;
-            for (var i = 0; i < list.length; i++) {
+            var list = pick(r, 'spaces'), hit = null, i;
+            for (i = 0; i < list.length; i++) {
                 if (list[i] && String(list[i].space_type) === 'course') { hit = list[i]; break; }
             }
             if (!hit) {
-                for (var j = 0; j < list.length; j++) {
-                    var n = String((list[j] && list[j].slug) || '') + ' ' + String((list[j] && list[j].name) || '');
-                    if (/kurs/i.test(n)) { hit = list[j]; break; }
+                for (i = 0; i < list.length; i++) {
+                    var n = String((list[i] && list[i].slug) || '') + ' ' + String((list[i] && list[i].name) || '');
+                    if (/kurs/i.test(n)) { hit = list[i]; break; }
                 }
             }
-            spaceCache = hit ? parseInt(hit.id, 10) || 0 : 0;
+            spaceCache = hit ? (parseInt(hit.id, 10) || 0) : 0;
             spacePending = null;
             return spaceCache;
         }).catch(function () {
@@ -89,12 +96,11 @@
         }, 350);
     }
 
-    /** v1.3: Space in der Feed-Shell oeffnen, sonst harte Navigation. */
+    /** Space in der Feed-Shell oeffnen, sonst harte Navigation. */
     function openSpace(sid) {
         var hard = function () { window.location.assign('/dashboard?openSpace=' + sid); };
         if (window.location.pathname !== '/dashboard'
             || typeof WaDash === 'undefined' || !WaDash.switchSection) { hard(); return; }
-
         try { WaDash.switchSection('channels'); } catch (e) { hard(); return; }
 
         var tries = 0;
@@ -110,15 +116,22 @@
         }, 200);
     }
 
-    /** Fallback: numerische ID -> Slug -> Standalone-Kursseite. */
-    function openCoursePage(seg) {
+    /** Kurse-Space oeffnen; kein Space -> Standalone-Kursseite. */
+    function openCourseSpaceOr(seg) {
+        loadCourseSpaceId().then(function (sid) {
+            if (sid > 0) openSpace(sid); else openCoursePage(seg, true);
+        });
+    }
+
+    /** Standalone-Kursseite (numerische ID -> Slug aufloesen). */
+    function openCoursePage(seg, noSpaceFallback) {
         if (!/^\d+$/.test(seg)) { navigate('/courses/' + seg); return; }
         var id = parseInt(seg, 10);
         loadSlugs().then(function (map) {
             var slug = map[id];
             if (slug) { navigate('/courses/' + encodeURIComponent(slug)); return; }
-            if (window.Toast && Toast.info) Toast.info('Kurs nicht mehr verf\u00fcgbar');
-            navigate('/courses');
+            if (noSpaceFallback) { navigate('/courses'); return; }
+            openCourseSpaceOr(seg);   // Slug unbekannt -> lieber in den Space
         });
     }
 
@@ -126,7 +139,7 @@
 
     function checkAndRedirect() {
         var m = (window.location.pathname || '').match(/^\/courses\/(\d+)\/?$/);
-        if (m) openCoursePage(m[1]);
+        if (m) openCoursePage(m[1], false);
     }
 
     if (document.readyState === 'loading') {
@@ -137,24 +150,24 @@
 
     /* ---------- Klick-Capture ---------- */
 
-    var CONTENT_SEL = '.comment-text, .comment-body, .cn-text, .post-text, .wa-msg-text, .cf-card-text, .ccr-wrap';
+    // v1.4: CTA-Buttons (restyled/gerendert) + Feed-Karten und Textcontainer
+    var CTA_CLASSES = ['gl-spcta', 'sales-cta-btn', 'ccr-btn'];
+    var CONTENT_SEL = '.cf-card, .feed-post, .wfc-card, .wfc-body, .post-content, '
+                    + '.comment-text, .comment-body, .cn-text, .post-text, .wa-msg-text, .ccr-wrap';
     var RESERVED = ['platform', 'my', 'lessons'];
 
-    /**
-     * Nur Links AUS Beitrags-/Kommentar-Inhalten bzw. CTA-Buttons umleiten.
-     * Kurskacheln im Space selbst muessen weiterhin in den Kurs fuehren.
-     */
     function isFeedContentLink(a) {
-        if (a.classList.contains('sales-cta-btn') || a.classList.contains('ccr-btn')) return true;
+        for (var i = 0; i < CTA_CLASSES.length; i++) {
+            if (a.classList.contains(CTA_CLASSES[i])) return true;
+        }
         return !!(a.closest && a.closest(CONTENT_SEL));
     }
 
-    /** Kurs-Segment aus dem Anchor (nur eigene Origin, genau /courses/{seg}). */
+    /** Kurs-Segment aus dem Anchor (eigene Origin, genau /courses/{seg}). */
     function courseSegment(a) {
-        var href = a.getAttribute('href') || '';
         var path = '';
         try {
-            var u = new URL(href, window.location.origin);
+            var u = new URL(a.getAttribute('href') || '', window.location.origin);
             if (u.origin !== window.location.origin) return '';
             path = u.pathname;
         } catch (_) { return ''; }
@@ -180,12 +193,7 @@
         e.preventDefault();
         e.stopPropagation();
 
-        if (!fromFeed) { openCoursePage(seg); return; }
-
-        // v1.3: aus dem Feed heraus -> Kurse-Space oeffnen, Feed bleibt stehen.
-        loadCourseSpaceId().then(function (sid) {
-            if (sid > 0) openSpace(sid);
-            else openCoursePage(seg);
-        });
+        if (fromFeed) openCourseSpaceOr(seg);
+        else openCoursePage(seg, false);
     }, true);
 })();
