@@ -1,12 +1,13 @@
 /**
- * member-ar-canvas.js v1.2 (25.08.2026)
+ * member-ar-canvas.js v1.3 (25.08.2026)
+ * v1.3: ANTIPPEN OEFFNETE AUF DEM TELEFON NICHT. Ein Kasten galt schon ab
+ *       3 px Bewegung als verschoben — beim Fingertipp ist das praktisch
+ *       immer der Fall, der Tipp wurde also als Zug gewertet und die
+ *       Felder blieben zu. Schwelle jetzt nach Eingabeart: Maus 3 px,
+ *       Finger 12 px. Ausserdem Sinnbild und Fehlerrand fuer die Sequenz.
  * v1.2: Nach dem Ablegen oeffnen sich die Felder NICHT mehr von selbst.
- *       Das Element wird nur markiert. Reihenfolge: ablegen -> verbinden
- *       (Plus-Knopf am Ausgang) -> antippen zum Bearbeiten. Der gelbe
- *       Rand zeigt weiterhin, wo noch etwas fehlt.
- * v1.1: Nimmt Elemente aus der linken Schiene entgegen — per Ziehen
- *       (HTML5-Drop) und per Antippen (markiertes Element, dann Stelle
- *       antippen). Beides landet an der echten Zeigerposition.
+ *       Reihenfolge: ablegen -> verbinden -> antippen zum Bearbeiten.
+ * v1.1: Nimmt Elemente aus der Schiene entgegen.
  *
  * Zeichnet den Kampagnen-Graphen: Kaesten frei auf der Flaeche, Kanten als
  * SVG-Kurven darunter. Wird von member-ar-stage.js ueber GLArCanvas
@@ -34,8 +35,8 @@
 
   var IC = {
     start_doi: '\u2709', start_tag: '\uD83C\uDFF7', start_purchase: '\uD83D\uDCB3',
-    start_manual: '\u270B', mail: '\u2709\uFE0F', wait: '\u23F3', tag_add: '\uD83C\uDFF7',
-    tag_remove: '\u2702', condition: '\u2753', end: '\u23F9'
+    start_manual: '\u270B', sequence: '\uD83D\uDCEC', mail: '\u2709\uFE0F', wait: '\u23F3',
+    tag_add: '\uD83C\uDFF7', tag_remove: '\u2702', condition: '\u2753', end: '\u23F9'
   };
 
   function styles() {
@@ -86,6 +87,10 @@
   function sub(S, n) {
     var c = n.config || {};
     if (n.type === 'mail') return c.subject || 'Betreff fehlt';
+    if (n.type === 'sequence') {
+      var st = c.steps || [];
+      return st.length ? (st.length + (st.length === 1 ? ' Mail' : ' Mails')) : 'Noch keine Mail';
+    }
     if (n.type === 'wait') {
       var u = { minutes: 'Minuten', hours: 'Stunden', days: 'Tage' }[c.unit || 'days'];
       return (c.amount || 1) + ' ' + u;
@@ -105,6 +110,7 @@
   function incomplete(n) {
     var c = n.config || {};
     if (n.type === 'mail') return !c.subject || !c.body_html;
+    if (n.type === 'sequence') return !(c.steps && c.steps.length);
     if (n.type === 'start_tag' || n.type === 'tag_add' || n.type === 'tag_remove') return !c.tag;
     if (n.type === 'condition' && c.check === 'has_tag') return !c.tag;
     return false;
@@ -254,19 +260,25 @@
         drag = { pan: true, sx: e.clientX, sy: e.clientY, ox: S.view.x, oy: S.view.y };
         area.classList.add('pan');
       }
+      // Der Finger wackelt beim Tippen. 3 px waren zu wenig — damit galt
+      // jeder Tipp als Zug und die Felder oeffneten nie.
+      drag.slop = (e.pointerType === 'mouse') ? 3 : 12;
       area.setPointerCapture(e.pointerId);
     });
 
     area.addEventListener('pointermove', function (e) {
       if (!drag) return;
       var dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
-      if (Math.abs(dx) > 3 || Math.abs(dy) > 3) moved = true;
+      var slop = drag.slop || 3;
+      if (Math.abs(dx) > slop || Math.abs(dy) > slop) moved = true;
       if (drag.pan) {
         S.view.x = drag.ox + dx;
         S.view.y = drag.oy + dy;
         apply(S);
         return;
       }
+      // Vor der Schwelle nicht mitziehen, sonst zappelt der Kasten beim Tipp.
+      if (!moved) return;
       var n = S.node(drag.key);
       if (!n) return;
       n.x = Math.max(0, Math.round((drag.ox + dx / S.view.z) / 10) * 10);
