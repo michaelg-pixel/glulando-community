@@ -1,12 +1,16 @@
 /**
- * member-ar-node-editor.js v1.0 (25.08.2026)
+ * member-ar-node-editor.js v1.1 (25.08.2026)
+ * v1.1: Das Blatt sitzt auf dem Rechner MITTIG im Bild — an der Fussleiste
+ *       klebend war es vom Bedienrand kaum zu unterscheiden. Auf dem
+ *       Telefon bleibt es unten, weil dort nur der untere Rand mit dem
+ *       Daumen erreichbar ist.
+ *       Ausserdem: Nach dem Anlegen eines Elements oeffnen sich die Felder
+ *       NICHT mehr von selbst. Reihenfolge ist jetzt: setzen -> verbinden
+ *       -> antippen zum Bearbeiten.
  *
  * Zwei Blaetter fuer die Buehne:
  *   palette(S, fromKey, port) — Element auswaehlen und anhaengen
  *   open(S, key)              — Element bearbeiten oder loeschen
- *
- * Beides als Bottom-Sheet: der untere Bildschirmrand ist auf dem Telefon
- * mit dem Daumen erreichbar, die Mitte nicht.
  *
  * NICHTS WIRD HIER GESPEICHERT. Alle Aenderungen laufen in den Zustand der
  * Buehne; gespeichert wird der Gesamtgraph mit einem Klick. So bleibt ein
@@ -29,17 +33,20 @@
   function styles() {
     if (document.getElementById('gl-arne-styles')) return;
     var css =
+      /* Mittig im Bild, mit Luft zum Rand — sonst klebt das Blatt am
+         unteren Bedienstreifen und wirkt wie ein Teil davon. */
       '.gl-arne-bg{position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:10070;' +
-        'display:flex;align-items:flex-end;justify-content:center}' +
-      '.gl-arne{background:#fff;width:100%;max-width:560px;border-radius:18px 18px 0 0;' +
-        'max-height:88vh;overflow-y:auto;animation:glArneUp .18s ease}' +
-      '@keyframes glArneUp{from{transform:translateY(20px);opacity:.6}to{transform:none;opacity:1}}' +
+        'display:flex;align-items:center;justify-content:center;padding:20px 16px}' +
+      '.gl-arne{background:#fff;width:100%;max-width:560px;border-radius:16px;' +
+        'max-height:84vh;overflow-y:auto;box-shadow:0 18px 50px rgba(15,23,42,.28);' +
+        'animation:glArneUp .18s ease}' +
+      '@keyframes glArneUp{from{transform:translateY(14px);opacity:.6}to{transform:none;opacity:1}}' +
       '.gl-arne-h{display:flex;align-items:center;justify-content:space-between;gap:8px;' +
         'padding:15px 18px 9px;position:sticky;top:0;background:#fff;z-index:2}' +
       '.gl-arne-h b{font-size:15px;color:#0f172a}' +
       '.gl-arne-x{background:none;border:0;font-size:22px;line-height:1;cursor:pointer;' +
         'color:#94a3b8;padding:0 4px;font-family:inherit}' +
-      '.gl-arne-b{padding:0 18px 26px}' +
+      '.gl-arne-b{padding:0 18px 22px}' +
       '.gl-arne-lbl{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;' +
         'color:#94a3b8;margin:15px 0 7px}' +
       '.gl-arne-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}' +
@@ -59,6 +66,11 @@
       '.gl-arne-row button.pri{background:#0891B2;color:#fff;border-color:#0891B2}' +
       '.gl-arne-row button.dan{color:#dc2626}' +
       '.gl-arne-note{font-size:11.5px;color:#94a3b8;margin-top:9px;line-height:1.55}' +
+      /* Telefon: unten andocken, dort liegt der Daumen. */
+      '@media(max-width:760px){' +
+        '.gl-arne-bg{align-items:flex-end;padding:0}' +
+        '.gl-arne{border-radius:18px 18px 0 0;max-height:88vh}' +
+        '.gl-arne-grid{grid-template-columns:1fr}}' +
       'body.gl-ar-dark .gl-arne,body.gl-ar-dark .gl-arne-h{background:#111C33}' +
       'body.gl-ar-dark .gl-arne-h b,body.gl-ar-dark .gl-arne-p{color:#f1f5f9}' +
       'body.gl-ar-dark .gl-arne-p,body.gl-ar-dark .gl-arne-in,body.gl-ar-dark .gl-arne-sel,' +
@@ -126,9 +138,10 @@
         var n = S.addNode(a.getAttribute('data-add'), fromKey, port);
         bg.remove();
         if (!n) return;
+        // Kein Zwangs-Editor: das Element steht erst da, bearbeitet wird
+        // es durch Antippen. Der gelbe Rand zeigt, dass noch etwas fehlt.
+        S.sel = n.key;
         S.draw();
-        // Direkt in die Felder: ein leeres Element kann nichts tun.
-        if (n.type !== 'end') open(S, n.key);
         return;
       }
       if (e.target.id === 'gl-arne-dolink') {
