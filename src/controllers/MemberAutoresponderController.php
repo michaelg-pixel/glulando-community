@@ -1,0 +1,228 @@
+<?php
+/**
+ * MemberAutoresponderController v1.0 (25.08.2026)
+ *
+ * Kunden-Oberflaeche des Autoresponders im Mitgliederbereich.
+ *
+ * UNTERSCHIED ZU ContactController: dort greift RoleMiddleware::admin() und
+ * die webapp_id kommt aus der Session. Hier ist der Nutzer ein normales
+ * Mitglied — die webapp_id kommt ausschliesslich aus seinem
+ * autoresponder_accounts-Eintrag. Er kann also nur seinen eigenen Mandanten
+ * sehen, unabhaengig davon, was der Request behauptet.
+ *
+ * Die Fachlogik ist dieselbe wie im Admin (ContactService /
+ * ContactQueryService). Nur der Zugang unterscheidet sich.
+ */
+namespace Glulando\Controllers;
+
+use Glulando\Core\Response;
+use Glulando\Services\AutoresponderAccountService;
+use Glulando\Services\ContactService;
+use Glulando\Services\ContactQueryService;
+use Glulando\Services\TagService;
+
+class MemberAutoresponderController
+{
+    /**
+     * GET /member/autoresponder/status
+     *
+     * Einstiegspunkt der Oberflaeche. Liefert auch dann eine Antwort, wenn
+     * noch kein Konto existiert — das Frontend zeigt dann den Kaufhinweis
+     * statt eines Fehlers.
+     */
+    public function status(array $params): void
+    {
+        $userId = $this->userId();
+        $acc = AutoresponderAccountService::forUser($userId);
+
+        if (!$acc) {
+            Response::success(['active' => false]);
+            return;
+        }
+
+        Response::success([
+            'active'  => true,
+            'tier'    => $acc->tier,
+            'hermes'  => (bool)$acc->hermes_active,
+            'domain'  => $acc->sending_domain,
+            'domain_verified' => $acc->domain_verified_at !== null,
+            'usage'   => AutoresponderAccountService::contactUsage($acc),
+            'counts'  => ContactQueryService::counts((int)$acc->webapp_id),
+        ]);
+    }
+
+    /** GET /member/autoresponder/contacts */
+    public function contacts(array $params): void
+    {
+        $acc = $this->account();
+        if (!$acc) return;
+
+        $res = ContactQueryService::search((int)$acc->webapp_id, [
+            'q'      => $_GET['q']      ?? '',
+            'status' => $_GET['status'] ?? '',
+            'tag'    => $_GET['tag']    ?? '',
+            'limit'  => (int)($_GET['limit']  ?? 50),
+            'offset' => (int)($_GET['offset'] ?? 0),
+        ]);
+
+        Response::success([
+            'contacts' => $res['rows'],
+            'total'    => $res['total'],
+            'usage'    => AutoresponderAccountService::contactUsage($acc),
+        ]);
+    }
+
+    /** GET /member/autoresponder/tags */
+    public function tags(array $params): void
+    {
+        $acc = $this->account();
+        if (!$acc) return;
+        Response::success(['tags' => TagService::listTags((int)$acc->webapp_id)]);
+    }
+
+    /** GET /member/autoresponder/contacts/{id} */
+    public function show(array $params): void
+    {
+        $acc = $this->account();
+        if (!$acc) return;
+        $c = $this->owned((int)($params['id'] ?? 0), (int)$acc->webapp_id);
+        if (!$c) return;
+
+        Response::success([
+            'contact' => $c,
+            'tags'    => ContactService::tagsOf((int)$c->id, (int)$acc->webapp_id),
+        ]);
+    }
+
+    /**
+     * POST /member/autoresponder/contacts
+     *
+     * Hier greift die Kontingentgrenze. Bewusst VOR dem Schreiben geprueft
+     * und mit Klartext beantwortet — ein stiller Fehlschlag waere als
+     * Ausfall wahrgenommen.
+     */
+    public function store(array $params): void
+    {
+        $acc = $this->account();
+        if (!$acc) return;
+
+        $usage = AutoresponderAccountService::contactUsage($acc);
+        if ($usage['exceeded']) {
+            Response::error(
+                "Kontaktgrenze erreicht ({$usage['limit']}). Bitte Stufe wechseln.",
+                402
+            );
+            return;
+        }
+
+        $d = $this->json();
+        $email = trim((string)($d['email'] ?? ''));
+        if (!ContactService::isValidEmail(ContactService::normalizeEmail($email))) {
+            Response::error("Ung\u{00FC}ltige E-Mail-Adresse.", 422);
+            return;
+        }
+
+        $id = ContactService::upsert((int)$acc->webapp_id, $email, [
+            'name'   => $d['name'] ?? null,
+            'status' => 'pending',
+            'source' => 'manual',
+        ]);
+
+        if (!$id) { Response::error('Kontakt konnte nicht angelegt werden.', 422); return; }
+        Response::success(['id' => $id], 'Kontakt angelegt.', 201);
+    }
+
+    /** PATCH /member/autoresponder/contacts/{id} */
+    public function update(array $params): void
+    {
+        $acc = $this->account();
+        if (!$acc) return;
+        $c = $this->owned((int)($params['id'] ?? 0), (int)$acc->webapp_id);
+        if (!$c) return;
+
+        $status = (string)($this->json()['status'] ?? '');
+        // Bewusst eingeschraenkt: 'bounced' und 'complained' entstehen nur
+        // aus echten Zustellereignissen, nie durch einen Klick im UI.
+        if (!in_array($status, ['pending','confirmed','unsubscribed'], true)) {
+            Response::error('Unbekannter Status.', 422);
+            return;
+        }
+
+        ContactService::setStatus((int)$acc->webapp_id, (string)$c->email, $status);
+        Response::success(null, 'Status aktualisiert.');
+    }
+
+    /** POST /member/autoresponder/contacts/{id}/tag */
+    public function addTag(array $params): void
+    {
+        $acc = $this->account();
+        if (!$acc) return;
+        $c = $this->owned((int)($params['id'] ?? 0), (int)$acc->webapp_id);
+        if (!$c) return;
+
+        $d = $this->json();
+        $key = TagService::normalizeKey((string)($d['key'] ?? ''));
+        if ($key === '') { Response::error('Tag fehlt.', 422); return; }
+
+        ContactService::tag((int)$c->id, (int)$acc->webapp_id, $key, 'member', $d['label'] ?? null);
+        Response::success(
+            ['tags' => ContactService::tagsOf((int)$c->id, (int)$acc->webapp_id)],
+            'Tag gesetzt.'
+        );
+    }
+
+    /** DELETE /member/autoresponder/contacts/{id}/tag/{key} */
+    public function removeTag(array $params): void
+    {
+        $acc = $this->account();
+        if (!$acc) return;
+        $c = $this->owned((int)($params['id'] ?? 0), (int)$acc->webapp_id);
+        if (!$c) return;
+
+        $key = TagService::normalizeKey((string)($params['key'] ?? ''));
+        if ($key === '') { Response::error('Tag fehlt.', 422); return; }
+
+        ContactService::untag((int)$c->id, (int)$acc->webapp_id, $key);
+        Response::success(
+            ['tags' => ContactService::tagsOf((int)$c->id, (int)$acc->webapp_id)],
+            'Tag entfernt.'
+        );
+    }
+
+    // ────────────────────────────────────────────── intern
+
+    /**
+     * Konto des angemeldeten Nutzers. Antwortet selbst mit 403, wenn keins
+     * existiert — kein Kauf, kein Zugang.
+     */
+    private function account(): ?object
+    {
+        $acc = AutoresponderAccountService::forUser($this->userId());
+        if (!$acc) {
+            Response::error('Kein Autoresponder-Zugang vorhanden.', 403);
+            return null;
+        }
+        return $acc;
+    }
+
+    /** Kontakt laden und gegen den eigenen Mandanten pruefen. */
+    private function owned(int $id, int $wid): ?object
+    {
+        if ($id <= 0) { Response::error('Kontakt nicht gefunden.', 404); return null; }
+        $c = ContactService::get($id);
+        if (!$c || (int)$c->webapp_id !== $wid) {
+            Response::error('Kontakt nicht gefunden.', 404);
+            return null;
+        }
+        return $c;
+    }
+
+    private function userId(): int
+    {
+        $user = $GLOBALS['auth_user'] ?? null;
+        if (!$user) { Response::error('Nicht autorisiert', 401); exit; }
+        return (int)$user->sub;
+    }
+
+    private function json(): array { return json_decode(file_get_contents('php://input'), true) ?: []; }
+}
