@@ -1,6 +1,12 @@
 <?php
 /**
- * MemberAutoresponderController v1.5 (25.08.2026)
+ * MemberAutoresponderController v1.6 (25.08.2026)
+ * v1.6: addTag() meldet die Tag-Vergabe an AutoresponderSequenceService —
+ *       das ist der Ausloeser fuer Sequenzen vom Typ `tag_added`. Bewusst
+ *       hier und nicht in ContactService::tag(): dort haengen auch Importe
+ *       und Systemvorgaenge dran, die keine Serie starten sollen. Der
+ *       Rueckgabewert wird mitgeschickt, damit die Oberflaeche einen
+ *       Hinweis zeigen kann statt still etwas anzustossen.
  * v1.5: contacts() reicht `days` durch — damit fuehren die Kennzahlen der
  *       Startseite ("Neu, 7 Tage") direkt in die gefilterte Liste.
  * v1.4: overview() liefert zusaetzlich `campaigns` — die letzten
@@ -25,6 +31,7 @@ namespace Glulando\Controllers;
 
 use Glulando\Core\Response;
 use Glulando\Services\AutoresponderAccountService;
+use Glulando\Services\AutoresponderSequenceService;
 use Glulando\Services\AutoresponderStatsService;
 use Glulando\Services\ContactService;
 use Glulando\Services\ContactQueryService;
@@ -221,7 +228,14 @@ class MemberAutoresponderController
         Response::success(['status' => $status], 'Status aktualisiert.');
     }
 
-    /** POST /member/autoresponder/contacts/{id}/tag */
+    /**
+     * POST /member/autoresponder/contacts/{id}/tag
+     *
+     * v1.6: Nach dem Setzen wird geprueft, ob eine aktive Sequenz auf genau
+     * diesen Tag hoert. `started` sagt der Oberflaeche, wie viele Serien
+     * dadurch angelaufen sind — sonst waere der Versand eine unsichtbare
+     * Nebenwirkung eines harmlos wirkenden Klicks.
+     */
     public function addTag(array $params): void
     {
         $acc = $this->account();
@@ -234,9 +248,17 @@ class MemberAutoresponderController
         if ($key === '') { Response::error('Tag fehlt.', 422); return; }
 
         ContactService::tag((int)$c->id, (int)$acc->webapp_id, $key, 'member', $d['label'] ?? null);
+
+        $started = AutoresponderSequenceService::onTagAdded(
+            (int)$c->id, (int)$acc->webapp_id, $key
+        );
+
         Response::success(
-            ['tags' => ContactService::tagsOf((int)$c->id, (int)$acc->webapp_id)],
-            'Tag gesetzt.'
+            [
+                'tags'    => ContactService::tagsOf((int)$c->id, (int)$acc->webapp_id),
+                'started' => $started,
+            ],
+            $started > 0 ? 'Tag gesetzt. Sequenz gestartet.' : 'Tag gesetzt.'
         );
     }
 
