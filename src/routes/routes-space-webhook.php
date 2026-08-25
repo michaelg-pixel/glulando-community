@@ -1,6 +1,15 @@
 <?php
 /**
- * glulando — Webhook Routes v1.4 (Digistore24 + Mailjet)
+ * glulando — Webhook Routes v1.5 (Digistore24 + Mailjet)
+ *
+ * v1.5 25.08.2026: + Autoresponder-IPN je Mandant
+ *   /api/webhooks/digistore24/ar/{webappId}
+ *   Aus einem Kauf wird ein Kontakt mit Kauf-Tag; Kampagnen mit dem
+ *   Startelement "Kauf ueber Digistore24" starten fuer diesen Kontakt.
+ *   Bewusst mit webapp_id in der URL: hier laufen Kaeufe FREMDER Produkte
+ *   auf, die keinen Plattform-Zugang ausloesen duerfen. Die Signatur wird
+ *   gegen die IPN-Passphrase des jeweiligen Mandanten geprueft; fehlt sie,
+ *   wird abgelehnt (siehe ArDigistoreController).
  *
  * v1.4 25.08.2026: + Hermes-Abo-Webhook /api/webhooks/digistore24/hermes.
  *   Eigener Endpunkt, weil Hermes ein Abo je NUTZER ist und auf dessen
@@ -14,34 +23,27 @@
  *   und schuetzt damit die Domain-Reputation. Bewusst HIER registriert und
  *   nicht in einer neuen Datei: dies ist bereits die Webhook-Routendatei und
  *   sie wird nachweislich geladen (die DS24-Webhooks laufen produktiv
- *   darueber). So entfaellt ein zweiter Eingriff in den zentralen
- *   Route-Loader (api.php) in derselben Session.
- *   Absicherung ueber ?secret= (MAILJET_WEBHOOK_SECRET) im Controller —
- *   Mailjet signiert Event-Webhooks nicht.
+ *   darueber). Absicherung ueber ?secret= (MAILJET_WEBHOOK_SECRET) im
+ *   Controller — Mailjet signiert Event-Webhooks nicht.
  *
  * v1.2 27.07.2026: + Transformations-Webhook
  *   /api/webhooks/digistore24/transformation
  *   Eigener Endpunkt fuer die Programm-Produkte (Bundle + Laufzeit + Stufe +
- *   VIP-Space). Bewusst hier mit registriert, weil diese Datei nachweislich
- *   geladen wird (die Space-Webhooks laufen produktiv darueber) — so entsteht
- *   keine Abhaengigkeit von einem ungeprueften Route-Loader.
- *   Siehe TransformationDigistoreController: Der allgemeine Member-Webhook
- *   ueberspringt die Bundle-Pruefung, sobald ein Mapping-Eintrag existiert —
- *   deshalb brauchen genau diese Produkte einen eigenen Weg.
+ *   VIP-Space). Siehe TransformationDigistoreController: Der allgemeine
+ *   Member-Webhook ueberspringt die Bundle-Pruefung, sobald ein
+ *   Mapping-Eintrag existiert — deshalb brauchen genau diese Produkte einen
+ *   eigenen Weg.
  *
  * v1.1 27.05.2026: Primaerer Endpoint jetzt /api/webhooks/digistore24/space —
- *   konsistent mit den uebrigen DS24-Webhooks (.../digistore24/member,
- *   .../digistore24/features). Behebt den "fehlende 24"-Bug im
- *   "Space bearbeiten"-Modal. Die alten /digistore-Pfade bleiben als
- *   Alias erhalten (Rueckwaertskompatibilitaet fuer bereits bei DS24
- *   hinterlegte Produkte). KEINE Kollision mit dem Plattform-Plan-Webhook
- *   (/api/webhooks/digistore24, BillingController), da eigener Subpfad.
+ *   konsistent mit den uebrigen DS24-Webhooks. Die alten /digistore-Pfade
+ *   bleiben als Alias erhalten (Rueckwaertskompatibilitaet).
  *
  * Public (kein Auth) — die Anbieter rufen serverseitig auf.
  */
 use Glulando\Controllers\SpaceDigistoreController;
 use Glulando\Controllers\TransformationDigistoreController;
 use Glulando\Controllers\HermesDigistoreController;
+use Glulando\Controllers\ArDigistoreController;
 use Glulando\Controllers\MailjetEventController;
 
 return function ($router) {
@@ -54,18 +56,21 @@ return function ($router) {
     $router->post('/webhooks/digistore',     [SpaceDigistoreController::class, 'webhook']);
 
     // ── v1.2: Transformations-Programme ─────────────────────────
-    // Diese URL NUR bei den Programm-Produkten (12 Wochen / 6 Monate)
-    // als IPN-Adresse in Digistore24 eintragen.
     $router->post('/api/webhooks/digistore24/transformation',    [TransformationDigistoreController::class, 'webhook']);
     $router->post('/api/v1/webhooks/digistore24/transformation', [TransformationDigistoreController::class, 'webhook']);
 
-    // ── v1.4: Hermes-Abo (49,90 EUR/Monat) ──────────────────────
+    // ── v1.4: Hermes-Abo ────────────────────────────────────────
     // Diese URL NUR beim Hermes-Produkt als IPN-Adresse eintragen.
     $router->post('/api/webhooks/digistore24/hermes',    [HermesDigistoreController::class, 'webhook']);
     $router->post('/api/v1/webhooks/digistore24/hermes', [HermesDigistoreController::class, 'webhook']);
 
+    // ── v1.5: Autoresponder-Kaeufe je Mandant ───────────────────
+    // Statische Pfade stehen oben, diese Wildcard darf sie nicht einfangen —
+    // deshalb hier am Ende der DS24-Gruppe.
+    $router->post('/api/webhooks/digistore24/ar/{webappId}',    [ArDigistoreController::class, 'webhook']);
+    $router->post('/api/v1/webhooks/digistore24/ar/{webappId}', [ArDigistoreController::class, 'webhook']);
+
     // ── v1.3: Mailjet Event-Webhook (Bounce/Blocked/Spam/Unsub) ─
-    // In Mailjet unter "Event Notifications" eintragen, inkl. ?secret=…
     $router->post('/api/webhooks/mailjet',    [MailjetEventController::class, 'webhook']);
     $router->post('/api/v1/webhooks/mailjet', [MailjetEventController::class, 'webhook']);
 };
