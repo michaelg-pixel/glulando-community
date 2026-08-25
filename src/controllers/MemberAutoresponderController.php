@@ -1,6 +1,9 @@
 <?php
 /**
- * MemberAutoresponderController v1.0 (25.08.2026)
+ * MemberAutoresponderController v1.1 (25.08.2026)
+ * v1.1: + activate() — Free-Tier wird bewusst per Klick angelegt, nicht
+ *       automatisch beim Oeffnen. Sonst entstuenden Mandanten fuer jeden,
+ *       der den Bereich einmal aufruft.
  *
  * Kunden-Oberflaeche des Autoresponders im Mitgliederbereich.
  *
@@ -27,7 +30,7 @@ class MemberAutoresponderController
      * GET /member/autoresponder/status
      *
      * Einstiegspunkt der Oberflaeche. Liefert auch dann eine Antwort, wenn
-     * noch kein Konto existiert — das Frontend zeigt dann den Kaufhinweis
+     * noch kein Konto existiert — das Frontend zeigt dann den Startbildschirm
      * statt eines Fehlers.
      */
     public function status(array $params): void
@@ -36,19 +39,47 @@ class MemberAutoresponderController
         $acc = AutoresponderAccountService::forUser($userId);
 
         if (!$acc) {
-            Response::success(['active' => false]);
+            Response::success([
+                'active'         => false,
+                'free_contacts'  => AutoresponderAccountService::FREE_CONTACTS,
+                'free_mails'     => AutoresponderAccountService::FREE_MAILS,
+            ]);
             return;
         }
 
         Response::success([
-            'active'  => true,
-            'tier'    => $acc->tier,
-            'hermes'  => (bool)$acc->hermes_active,
-            'domain'  => $acc->sending_domain,
+            'active'          => true,
+            'tier'            => $acc->tier,
+            'hermes'          => (bool)$acc->hermes_active,
+            'domain'          => $acc->sending_domain,
             'domain_verified' => $acc->domain_verified_at !== null,
-            'usage'   => AutoresponderAccountService::contactUsage($acc),
-            'counts'  => ContactQueryService::counts((int)$acc->webapp_id),
+            'usage'           => AutoresponderAccountService::contactUsage($acc),
+            'counts'          => ContactQueryService::counts((int)$acc->webapp_id),
         ]);
+    }
+
+    /**
+     * POST /member/autoresponder/activate
+     *
+     * Legt den kostenlosen Zugang an. Idempotent — ein zweiter Aufruf gibt
+     * das bestehende Konto zurueck und erzeugt keinen zweiten Mandanten.
+     */
+    public function activate(array $params): void
+    {
+        $acc = AutoresponderAccountService::ensureFor(
+            $this->userId(),
+            (int)($GLOBALS['webapp_id'] ?? 0)
+        );
+
+        if (!$acc) {
+            Response::error('Zugang konnte nicht angelegt werden.', 500);
+            return;
+        }
+
+        Response::success([
+            'tier'  => $acc->tier,
+            'usage' => AutoresponderAccountService::contactUsage($acc),
+        ], 'Autoresponder aktiviert.', 201);
     }
 
     /** GET /member/autoresponder/contacts */
@@ -193,7 +224,7 @@ class MemberAutoresponderController
 
     /**
      * Konto des angemeldeten Nutzers. Antwortet selbst mit 403, wenn keins
-     * existiert — kein Kauf, kein Zugang.
+     * existiert — nicht aktiviert, kein Zugang.
      */
     private function account(): ?object
     {
