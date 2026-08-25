@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando — Webhook + Zaehl-Routen v1.7 (Digistore24, Mailjet, SES, Tracking)
+ * glulando — Webhook + Zaehl-Routen v1.8 (Digistore24, Mailjet, SES, Tracking)
+ *
+ * v1.8 25.08.2026: + Abmeldung aus Kundenkampagnen
+ *   GET/POST /ab/{token} — meldet den KONTAKT ab, nicht die Adresse
+ *   plattformweit. Kurzer Pfad, weil er in jeder Kampagnenmail steht.
+ *   POST liegt auf demselben Pfad fuer den spaeteren List-Unsubscribe-Kopf.
  *
  * v1.7 25.08.2026: + SES-Ereignisse ueber Amazon SNS
  *   POST /api/webhooks/ses — Bounces und Beschwerden landen in
@@ -43,6 +48,7 @@ use Glulando\Controllers\TransformationDigistoreController;
 use Glulando\Controllers\HermesDigistoreController;
 use Glulando\Controllers\ArDigistoreController;
 use Glulando\Controllers\ArTrackController;
+use Glulando\Controllers\ArUnsubController;
 use Glulando\Controllers\MailjetEventController;
 use Glulando\Controllers\SnsEventController;
 
@@ -72,6 +78,10 @@ return function ($router) {
     // Kurze Pfade mit Absicht: sie stehen in jeder Mail.
     $router->get('/t/o/{token}', [ArTrackController::class, 'open']);
     $router->get('/t/c/{token}', [ArTrackController::class, 'click']);
+
+    // ── v1.8: Abmeldung aus Kundenkampagnen ─────────────────────
+    $router->get('/ab/{token}',  [ArUnsubController::class, 'handle']);
+    $router->post('/ab/{token}', [ArUnsubController::class, 'handle']);
 
     // ── v1.3: Mailjet Event-Webhook (Bounce/Blocked/Spam/Unsub) ─
     $router->post('/api/webhooks/mailjet',    [MailjetEventController::class, 'webhook']);
