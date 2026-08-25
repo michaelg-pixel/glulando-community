@@ -1,14 +1,17 @@
 /**
- * member-ar-canvas.js v1.0 (25.08.2026)
+ * member-ar-canvas.js v1.1 (25.08.2026)
+ * v1.1: Nimmt Elemente aus der linken Schiene entgegen — per Ziehen
+ *       (HTML5-Drop) und per Antippen (markiertes Element, dann Stelle
+ *       antippen). Beides landet an der echten Zeigerposition.
  *
  * Zeichnet den Kampagnen-Graphen: Kaesten frei auf der Flaeche, Kanten als
  * SVG-Kurven darunter. Wird von member-ar-stage.js ueber GLArCanvas
  * aufgerufen und arbeitet auf dessen Zustand (S).
  *
- * BEDIENUNG bewusst ohne HTML5-Drag&Drop: Pointer-Events funktionieren auf
- * Maus und Finger gleich. Verschieben per Ziehen, Verbinden ueber den
- * "+"-Knopf am Ausgang (oeffnet die Elementauswahl) — kein Ziehen von
- * Linien, das auf dem Telefon kaum treffbar waere.
+ * BEDIENUNG: Kaesten werden per Pointer-Events verschoben (Maus und Finger
+ * gleich). Verbinden laeuft ueber den "+"-Knopf am Ausgang — Linien zu
+ * ziehen waere auf dem Telefon kaum treffbar. Neue Elemente kommen aus der
+ * Schiene: per HTML5-Drag (Maus) oder per Antippen (Finger).
  *
  * Die Flaeche selbst laesst sich schieben (Ziehen ins Leere) und zoomen.
  * Zustand steckt in S.view.
@@ -181,24 +184,63 @@
     S._pane = host.querySelector('#gl-arcv-pane');
     apply(S);
 
-    var drag = null;   // Kasten verschieben oder Flaeche schieben
+    var drag = null;       // Kasten verschieben oder Flaeche schieben
     var moved = false;
-    var pending = false;
+    var rafOpen = false;   // Kanten-Neuzeichnung schon angefordert?
 
     // Kanten nur einmal je Bildaufbau neu zeichnen. Ein Neuaufbau pro
     // Mausbewegung wuerde beim Ziehen sichtbar ruckeln.
     function redrawEdges(st) {
-      if (pending) return;
-      pending = true;
+      if (rafOpen) return;
+      rafOpen = true;
       requestAnimationFrame(function () {
-        pending = false;
+        rafOpen = false;
         var old = st._pane.querySelector('.gl-arcv-svg');
         if (old) old.outerHTML = svg(st);
       });
     }
 
+    /** Bildschirmpunkt in Buehnenkoordinaten (Mitte des Kastens). */
+    function toStage(clientX, clientY) {
+      var r = area.getBoundingClientRect();
+      return {
+        x: (clientX - r.left - S.view.x) / S.view.z - W / 2,
+        y: (clientY - r.top - S.view.y) / S.view.z - H / 2
+      };
+    }
+
+    function place(type, clientX, clientY) {
+      if (!window.GLArPalette) return;
+      var p = toStage(clientX, clientY);
+      var n = window.GLArPalette.drop(S, type, p.x, p.y);
+      window.GLArPalette.clear();
+      if (!n) return;
+      S.draw();
+      // Direkt in die Felder: ein leeres Element kann nichts tun.
+      if (n.type !== 'end' && window.GLArNodeEditor) window.GLArNodeEditor.open(S, n.key);
+    }
+
+    // Ohne preventDefault im dragover laesst der Browser gar nicht ablegen.
+    area.addEventListener('dragover', function (e) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+    });
+
+    area.addEventListener('drop', function (e) {
+      e.preventDefault();
+      var type = '';
+      try { type = e.dataTransfer.getData('text/plain'); } catch (x) { type = ''; }
+      if (type) place(type, e.clientX, e.clientY);
+    });
+
     area.addEventListener('pointerdown', function (e) {
       if (e.target.closest('[data-port]') || e.target.closest('[data-z]')) return;
+      // Markiertes Element aus der Schiene: der Tipp ist die Ablage, kein Ziehen.
+      var pend = window.GLArPalette && window.GLArPalette.pending();
+      if (pend && !e.target.closest('.gl-arcv-n')) {
+        place(pend, e.clientX, e.clientY);
+        return;
+      }
       moved = false;
       var nEl = e.target.closest('.gl-arcv-n');
       if (nEl) {
