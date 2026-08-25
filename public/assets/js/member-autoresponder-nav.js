@@ -1,6 +1,8 @@
 /**
- * member-autoresponder-nav.js v1.2 (25.08.2026)
+ * member-autoresponder-nav.js v1.3 (25.08.2026)
  *
+ * v1.3: + Eintrag "Kampagnen" (grafische Ablaeufe). Steht NACH Sequenzen:
+ *       die Sequenz ist der schnelle Einstieg, die Kampagne der Ausbau.
  * v1.2: + Eintrag "Sequenzen". Reihenfolge folgt dem Arbeitsablauf:
  *       erst Kontakte sammeln, dann automatisch anschreiben.
  * v1.1: SCROLL-FIX. Der Bereich blendet die App-Huelle aus. Die Huelle
@@ -34,6 +36,7 @@
   var HOME = '/autoresponder';
   var CONTACTS = '/autoresponder/kontakte';
   var SEQUENCES = '/autoresponder/sequenzen';
+  var FLOWS = '/autoresponder/kampagnen';
   var KEY = 'gl_ar_dark';
   var DARK = 'gl-ar-dark';
   var HASNAV = 'gl-ar-hasnav';
@@ -50,6 +53,10 @@
     'stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
     '<circle cx="6" cy="5" r="2.4"/><circle cx="6" cy="19" r="2.4"/><circle cx="18" cy="12" r="2.4"/>' +
     '<path d="M8.2 6.4 15.8 11"/><path d="M8.2 17.6 15.8 13"/></svg>';
+  var IC_GRAPH = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" ' +
+    'stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+    '<rect x="3" y="3" width="7" height="6" rx="1.5"/><rect x="14" y="15" width="7" height="6" rx="1.5"/>' +
+    '<rect x="3" y="15" width="7" height="6" rx="1.5"/><path d="M6.5 9v6"/><path d="M10 18h4"/></svg>';
 
   function onAr() {
     return location.pathname === HOME || location.pathname.indexOf(HOME + '/') === 0;
@@ -170,6 +177,7 @@
       item(IC_HOME, '\u00dcbersicht', HOME) +
       item(IC_USERS, 'Kontakte', CONTACTS) +
       item(IC_FLOW, 'Sequenzen', SEQUENCES) +
+      item(IC_GRAPH, 'Kampagnen', FLOWS) +
       '<div class="gl-arn-sp"></div>' +
       '<div class="gl-arn-foot">' +
         '<button class="gl-arn-i" id="gl-arn-dark" aria-pressed="false">' +
