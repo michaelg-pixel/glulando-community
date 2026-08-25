@@ -1,6 +1,9 @@
 <?php
 /**
- * AutoresponderFlowSchema v1.0 (25.08.2026)
+ * AutoresponderFlowSchema v1.1 (25.08.2026)
+ * v1.1: Acht weitere Aufgabenelemente — Push, Kampagne starten/stoppen,
+ *       Webhook, A/B-Split, Warten bis Zeitpunkt, Zugang freischalten,
+ *       Benachrichtigung an den Betreiber.
  *
  * Bauplan der grafischen Kampagnen: Knotenkatalog, Reinigung und Pruefung.
  *
@@ -8,6 +11,11 @@
  * Validierung gleichzeitig. Er wird auch vom Hermes-Generator (Phase 4) und
  * vom Runner (Phase 3) gebraucht — dort ohne jeden Datenbankzugriff.
  * Diese Klasse ist deshalb bewusst zustandslos.
+ *
+ * WARUM DER SPLIT yes/no BENUTZT: die Buehne zeichnet zwei Ausgaenge fest
+ * als linken und rechten Port. Ein eigenes Portpaar (a/b) haette dort Kanten
+ * erzeugt, die diese Pruefung anschliessend verwirft. Beschriftet wird der
+ * Split in der Oberflaeche mit A und B.
  */
 
 namespace Glulando\Services;
@@ -39,12 +47,28 @@ class AutoresponderFlowSchema
              'hint' => '{name} wird durch den Vornamen ersetzt.', 'ports' => ['out']],
             ['type' => 'wait',       'group' => 'action', 'label' => 'Warten',
              'hint' => 'Pause vor dem naechsten Schritt.', 'ports' => ['out']],
+            ['type' => 'wait_until', 'group' => 'action', 'label' => 'Warten bis Zeitpunkt',
+             'hint' => 'Wartet auf Wochentag und Uhrzeit.', 'ports' => ['out']],
             ['type' => 'tag_add',    'group' => 'action', 'label' => 'Tag setzen',
              'hint' => 'Markiert den Kontakt.', 'ports' => ['out']],
             ['type' => 'tag_remove', 'group' => 'action', 'label' => 'Tag entfernen',
              'hint' => 'Nimmt eine Markierung zurueck.', 'ports' => ['out']],
             ['type' => 'condition',  'group' => 'action', 'label' => 'Bedingung',
              'hint' => 'Teilt den Weg in Ja und Nein.', 'ports' => ['yes', 'no']],
+            ['type' => 'split',      'group' => 'action', 'label' => 'A/B-Split',
+             'hint' => 'Teilt den Strom zufaellig in zwei Wege.', 'ports' => ['yes', 'no']],
+            ['type' => 'push',       'group' => 'action', 'label' => 'Push senden',
+             'hint' => 'Nur an Kontakte mit Push-Erlaubnis.', 'ports' => ['out']],
+            ['type' => 'grant',      'group' => 'action', 'label' => 'Zugang freischalten',
+             'hint' => 'Kurs oder Space fuer den Kontakt oeffnen.', 'ports' => ['out']],
+            ['type' => 'webhook',    'group' => 'action', 'label' => 'Webhook senden',
+             'hint' => 'Schickt die Kontaktdaten an eine Adresse.', 'ports' => ['out']],
+            ['type' => 'flow_start', 'group' => 'action', 'label' => 'Kampagne starten',
+             'hint' => 'Bucht den Kontakt in eine andere Kampagne.', 'ports' => ['out']],
+            ['type' => 'flow_stop',  'group' => 'action', 'label' => 'Kampagne stoppen',
+             'hint' => 'Nimmt den Kontakt aus einer Kampagne.', 'ports' => ['out']],
+            ['type' => 'notify_owner', 'group' => 'action', 'label' => 'Dich benachrichtigen',
+             'hint' => 'Meldung an dich, nicht an den Kontakt.', 'ports' => ['out']],
             ['type' => 'end',        'group' => 'action', 'label' => 'Ende',
              'hint' => 'Kontakt verlaesst die Kampagne.', 'ports' => []],
         ];
@@ -121,6 +145,18 @@ class AutoresponderFlowSchema
             if ($n['type'] === 'start_tag' && ($n['config']['tag'] ?? '') === '') {
                 return ['ok' => false, 'msg' => 'Dem Startelement fehlt der Tag.'];
             }
+            if ($n['type'] === 'webhook' && ($n['config']['url'] ?? '') === '') {
+                return ['ok' => false, 'msg' => 'Dem Webhook fehlt eine gueltige https-Adresse.'];
+            }
+            if ($n['type'] === 'push' && trim((string)($n['config']['title'] ?? '')) === '') {
+                return ['ok' => false, 'msg' => 'Der Push-Nachricht fehlt der Titel.'];
+            }
+            if ($n['type'] === 'grant' && (int)($n['config']['ref_id'] ?? 0) <= 0) {
+                return ['ok' => false, 'msg' => 'Beim Freischalten fehlt die Kurs- oder Space-Nummer.'];
+            }
+            if ($n['type'] === 'flow_start' && (int)($n['config']['flow_id'] ?? 0) <= 0) {
+                return ['ok' => false, 'msg' => 'Es fehlt die Nummer der zu startenden Kampagne.'];
+            }
         }
 
         $start = array_values($starts)[0]['key'];
@@ -193,12 +229,54 @@ class AutoresponderFlowSchema
                 $amt  = max(1, min(365, (int)($c['amount'] ?? 1)));
                 return ['amount' => $amt, 'unit' => $unit];
 
+            // 0 = jeder Tag. 1..7 = Montag bis Sonntag (ISO-Zaehlung).
+            case 'wait_until':
+                return [
+                    'weekday' => max(0, min(7, (int)($c['weekday'] ?? 0))),
+                    'hour'    => max(0, min(23, (int)($c['hour'] ?? 9))),
+                ];
+
             case 'condition':
                 $check = in_array(($c['check'] ?? 'opened'), ['opened', 'clicked', 'has_tag', 'purchased'], true)
                     ? (string)$c['check'] : 'opened';
                 $out = ['check' => $check, 'within_hours' => max(1, min(720, (int)($c['within_hours'] ?? 48)))];
                 if ($check === 'has_tag') $out['tag'] = TagService::normalizeKey((string)($c['tag'] ?? ''));
                 return $out;
+
+            // Anteil, der ueber den A-Ausgang laeuft. 100 waere kein Split.
+            case 'split':
+                return ['percent' => max(1, min(99, (int)($c['percent'] ?? 50)))];
+
+            case 'push':
+                return [
+                    'title' => mb_substr(trim((string)($c['title'] ?? '')), 0, 60),
+                    'body'  => mb_substr(trim((string)($c['body'] ?? '')), 0, 160),
+                    'url'   => mb_substr(trim((string)($c['url'] ?? '')), 0, 300),
+                ];
+
+            case 'grant':
+                $kind = in_array(($c['kind'] ?? 'course'), ['course', 'space'], true)
+                    ? (string)$c['kind'] : 'course';
+                return ['kind' => $kind, 'ref_id' => max(0, (int)($c['ref_id'] ?? 0))];
+
+            // Nur https: ein Webhook traegt Kontaktdaten, unverschluesselt
+            // waere das ein Datenschutzproblem, kein Komfortproblem.
+            case 'webhook':
+                $u = trim((string)($c['url'] ?? ''));
+                if (!preg_match('~^https://~i', $u)) $u = '';
+                return ['url' => mb_substr($u, 0, 500)];
+
+            case 'flow_start':
+            case 'flow_stop':
+                return ['flow_id' => max(0, (int)($c['flow_id'] ?? 0))];
+
+            case 'notify_owner':
+                $ch = in_array(($c['channel'] ?? 'mail'), ['mail', 'push'], true)
+                    ? (string)$c['channel'] : 'mail';
+                return [
+                    'channel' => $ch,
+                    'text'    => mb_substr(trim((string)($c['text'] ?? '')), 0, 200),
+                ];
         }
         return [];
     }
