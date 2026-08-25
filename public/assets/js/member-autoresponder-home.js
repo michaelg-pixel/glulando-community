@@ -1,24 +1,26 @@
 /**
- * member-autoresponder-home.js v2.0 (25.08.2026)
+ * member-autoresponder-home.js v2.1 (25.08.2026)
  *
- * v2.0: Aus dem Balkenband wird ein echtes Diagramm — Zugaenge als Saeulen,
- *       Abmeldungen als Linie darueber, gemeinsame Skala. Getrennte Skalen
- *       waeren huebscher und irrefuehrend: nur im selben Massstab ist
- *       ablesbar, ob die Liste netto waechst. Dazu Farbakzente (Indigo fuer
- *       Zugaenge, Amber fuer Abmeldungen) statt reinem Grau und Klassen, die
- *       member-autoresponder-nav.js im Dark Mode umfaerben kann.
+ * v2.1: Das Diagramm wird IMMER gezeichnet. Bisher verschwand es bei lauter
+ *       Nullen und wurde durch einen Satz ersetzt — dadurch fehlte auf einem
+ *       frischen Konto genau das Element, das den Bereich lesbar macht.
+ *       Jetzt bleiben Raster und Achsen stehen und der Leerzustand steht als
+ *       Beschriftung darin. Zusaetzlich: Block "Letzte Kampagnen"
+ *       (member-autoresponder-campaigns.js).
+ * v2.0: Echtes Diagramm statt Balkenband — Saeulen fuer Zugaenge, Linie fuer
+ *       Abmeldungen, gemeinsame Skala. Getrennte Skalen waeren huebscher und
+ *       irrefuehrend: nur im selben Massstab ist ablesbar, ob die Liste netto
+ *       waechst. Dazu Farbakzente statt reinem Grau.
  * v1.0: Kontingent, Kennzahlen, Balkenband, Tags, Bereichsnavigation.
  *
  * Backend: GET /api/v1/member/autoresponder/overview
  *
- * KEINE PLATZHALTERZAHLEN: Versand-Kennzahlen (Oeffnungen, Klicks) werden
- * erst gezeigt, wenn tatsaechlich versendet wurde. Eine Kennzahl, die wie
- * eine Messung aussieht, aber keine ist, entwertet auch die echten Zahlen
- * daneben.
+ * KEINE PLATZHALTERZAHLEN: Versand-Kennzahlen werden erst gezeigt, wenn
+ * tatsaechlich versendet wurde. Eine Kennzahl, die wie eine Messung
+ * aussieht, aber keine ist, entwertet auch die echten Zahlen daneben.
  *
- * Das Diagramm ist handgezeichnetes SVG. Eine Chart-Bibliothek fuer 30
- * Datenpunkte zu laden waere unverhaeltnismaessig, und ein festes viewBox
- * skaliert auf dem Telefon sauber mit.
+ * Das Diagramm ist handgezeichnetes SVG — eine Chart-Bibliothek fuer 30
+ * Datenpunkte waere unverhaeltnismaessig.
  */
 (function () {
   'use strict';
@@ -56,7 +58,9 @@
         'color:var(--text-muted,#94a3b8);margin:20px 0 8px}' +
       '.gl-arh-ch{width:100%;height:auto;display:block;overflow:visible}' +
       '.gl-arh-ch-grid{stroke:#e2e8f0;stroke-width:1}' +
-      '.gl-arh-ch-y{font-size:11px;fill:currentColor;opacity:.55}' +
+      '.gl-arh-ch-y,.gl-arh-ch-e{font-size:11px;fill:currentColor;opacity:.55;' +
+        'font-family:inherit}' +
+      '.gl-arh-ch-e{font-size:13px;opacity:.45}' +
       '.gl-arh-leg{display:flex;gap:14px;flex-wrap:wrap;margin-bottom:10px;font-size:11.5px;' +
         'color:var(--text-muted,#64748b);font-weight:600}' +
       '.gl-arh-leg span{display:inline-flex;align-items:center;gap:6px}' +
@@ -87,7 +91,8 @@
 
   /**
    * Saeulen = Zugaenge, Linie = Abmeldungen, gemeinsame Skala.
-   * Bei durchgehend 0 wird bewusst kein leeres Achsenkreuz gezeichnet.
+   * Auch ohne Daten wird das Raster gezeichnet — ein leerer Bereich soll
+   * erkennbar leer sein, nicht kaputt.
    */
   function chart(series) {
     if (!series || !series.length) return '';
@@ -99,10 +104,8 @@
       if (p.c > max) max = p.c;
       if ((p.u || 0) > max) max = p.u || 0;
     }
-    if (max <= 0) {
-      return '<div class="gl-ar-note">In den letzten 30 Tagen sind keine neuen ' +
-        'Kontakte dazugekommen und niemand hat sich abgemeldet.</div>';
-    }
+    var empty = max <= 0;
+    if (empty) max = 1;
 
     var y = function (v) { return BASE - (v / max) * (BASE - TOP); };
     var bars = '', dots = '', hov = '', pts = [];
@@ -138,16 +141,18 @@
         '<span><i style="background:linear-gradient(180deg,#6366F1,#4F46E5)"></i>Neue Kontakte</span>' +
         '<span><i style="background:#F59E0B"></i>Abmeldungen</span></div>' +
       '<svg class="gl-arh-ch" viewBox="0 0 ' + W + ' ' + (BASE + 12) + '" ' +
-        'preserveAspectRatio="none" role="img" aria-label="Verlauf der letzten Tage">' +
+        'role="img" aria-label="Verlauf der letzten 30 Tage">' +
         '<defs><linearGradient id="glArGrad" x1="0" y1="0" x2="0" y2="1">' +
         '<stop offset="0" stop-color="#6366F1"/><stop offset="1" stop-color="#4F46E5"/>' +
         '</linearGradient></defs>' +
         grid +
-        '<text class="gl-arh-ch-y" x="2" y="' + (TOP - 2) + '">' + max + '</text>' +
-        bars +
-        '<polyline points="' + pts.join(' ') + '" fill="none" stroke="#F59E0B" ' +
-        'stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>' +
-        dots + hov +
+        (empty
+          ? '<text class="gl-arh-ch-e" x="' + (W / 2) + '" y="85" text-anchor="middle">' +
+            'Noch keine Bewegung in diesem Zeitraum</text>'
+          : '<text class="gl-arh-ch-y" x="2" y="' + (TOP - 2) + '">' + max + '</text>' +
+            bars +
+            '<polyline points="' + pts.join(' ') + '" fill="none" stroke="#F59E0B" ' +
+            'stroke-width="2" stroke-linejoin="round"/>' + dots + hov) +
       '</svg>' +
       '<div class="gl-arh-xax"><span>' + esc(fmtD(series[0].d)) + '</span>' +
         '<span>' + esc(fmtD(series[Math.floor(n / 2)].d)) + '</span><span>heute</span></div>';
@@ -185,6 +190,11 @@
       return '<button class="gl-arh-tag" data-tag="' + esc(t.key) + '">' +
         esc(t.label) + ' <em>' + t.count + '</em></button>';
     }).join('') + '</div>';
+  }
+
+  function campaigns(list) {
+    var C = window.GLAutoresponderCampaigns;
+    return C && C.block ? C.block(list) : '';
   }
 
   async function render(root) {
@@ -226,6 +236,9 @@
 
       '<div class="gl-arh-sec">Gr\u00f6\u00dfte Tags</div>' +
       tags(r.tags) +
+
+      '<div class="gl-arh-sec">Letzte Kampagnen</div>' +
+      campaigns(r.campaigns) +
 
       '<div class="gl-arh-sec">Bereiche</div>' +
       (g.tiles ? g.tiles() : '') +
