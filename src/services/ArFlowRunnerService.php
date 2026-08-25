@@ -1,6 +1,10 @@
 <?php
 /**
- * ArFlowRunnerService v1.0 (25.08.2026)
+ * ArFlowRunnerService v1.1 (25.08.2026)
+ * v1.1: Tags werden ueber contact_id gesetzt. TagService arbeitet auf
+ *       user_id — Kontakte haben aber keinen Account. Die Zuordnung laeuft
+ *       deshalb direkt auf contact_tag_assignments.contact_id; die
+ *       Tag-Definition kommt weiter aus TagService::ensureTag.
  *
  * Fuehrt die grafischen Kampagnen aus (Phase 3 zu AutoresponderFlowService).
  * Zwei Aufgaben je Lauf:
@@ -16,8 +20,8 @@
  * gleichzeitig anfassen; ein Absturz laesst ihn spaetestens nach 5 Minuten
  * wieder frei.
  *
- * ZUSTAND: ar_flow_runs.ctx (JSON) haelt den Zeiger in einer Sequenz
- * (`seq`) und den Zeitpunkt des Eintritts in den aktuellen Knoten (`since`).
+ * ZUSTAND: ar_flow_runs.ctx (JSON) haelt den Zeiger in einer Sequenz (`seq`)
+ * und den Eintritt in den aktuellen Knoten (`since`).
  *
  * VERSAND laeuft ueber MailService (Mailjet). Der SES-Zweig kommt spaeter
  * additiv dazu — siehe AUTORESPONDER_SES_KONZEPT.md.
@@ -64,8 +68,8 @@ class ArFlowRunnerService
      * Sucht zu jedem aktiven Startelement passende Kontakte.
      *
      * WARUM SUCHEN STATT NUR HOOKS: ein Tag kann vergeben worden sein, bevor
-     * die Kampagne aktiv war. Die Suche holt diese Kontakte nach; Hooks
-     * (enroll/onTagAdded) bleiben fuer den sofortigen Start.
+     * die Kampagne aktiv war. Die Suche holt diese Kontakte nach; die Hooks
+     * bleiben fuer den sofortigen Start.
      */
     private static function enrollDue(): int
     {
@@ -132,7 +136,7 @@ class ArFlowRunnerService
         return self::byStart($contactId, $wid, 'start_doi', null);
     }
 
-    /** Hook: Digistore24-Kauf verbucht. Produkt-Id leer = jeder Kauf zaehlt. */
+    /** Hook: Digistore24-Kauf verbucht. Leere Produkt-Id = jeder Kauf zaehlt. */
     public static function onPurchase(int $contactId, int $wid, string $productId = ''): int
     {
         return self::byStart($contactId, $wid, 'start_purchase', null, $productId);
@@ -163,7 +167,7 @@ class ArFlowRunnerService
         }
     }
 
-    /** Legt den Lauf an. Doppelte Einschreibung faengt die UNIQUE-Regel ab. */
+    /** Legt den Lauf an. Ein Kontakt laeuft je Kampagne nur einmal. */
     public static function start(int $flowId, int $contactId, int $wid, string $startKey = ''): bool
     {
         if ($flowId <= 0 || $contactId <= 0 || $wid <= 0) return false;
@@ -258,6 +262,7 @@ class ArFlowRunnerService
         $cfg  = $n['config'];
         $type = $n['type'];
         $ctx  = json_decode((string)($run->ctx ?? '{}'), true) ?: [];
+        $wid  = (int)$run->webapp_id;
         $mail = 0;
 
         switch ($type) {
@@ -271,14 +276,12 @@ class ArFlowRunnerService
                 if ($i < count($steps)) {
                     $s = $steps[$i];
                     // Der Abstand gehoert zu der Mail, VOR der gewartet wird.
-                    $due = self::delaySeconds((int)($s['delay_amount'] ?? 0), (string)($s['delay_unit'] ?? 'days'));
+                    $due   = self::delaySeconds((int)($s['delay_amount'] ?? 0), (string)($s['delay_unit'] ?? 'days'));
                     $since = (int)($ctx['since'] ?? time());
-                    if (time() < $since + $due) {
-                        self::wait($run, $since + $due, $ctx);
-                        return [];
-                    }
+                    if (time() < $since + $due) { self::wait($run, $since + $due, $ctx); return []; }
+
                     $mail = self::sendMail($c, $s) ? 1 : 0;
-                    $ctx['seq'] = $i + 1;
+                    $ctx['seq']   = $i + 1;
                     $ctx['since'] = time();
                     if ($ctx['seq'] < count($steps)) {
                         $nx = $steps[$ctx['seq']];
@@ -290,14 +293,14 @@ class ArFlowRunnerService
                 break;
 
             case 'wait':
-                $due = self::delaySeconds((int)($cfg['amount'] ?? 1), (string)($cfg['unit'] ?? 'days'));
+                $due   = self::delaySeconds((int)($cfg['amount'] ?? 1), (string)($cfg['unit'] ?? 'days'));
                 $since = (int)($ctx['since'] ?? time());
                 if (time() < $since + $due) { self::wait($run, $since + $due, $ctx); return []; }
                 break;
 
             case 'wait_until':
                 $ts = self::nextSlot((int)($cfg['weekday'] ?? 0), (int)($cfg['hour'] ?? 9));
-                if (time() < $ts && empty($ctx['slotted'])) {
+                if (empty($ctx['slotted']) && time() < $ts) {
                     $ctx['slotted'] = 1;
                     self::wait($run, $ts, $ctx);
                     return [];
@@ -306,11 +309,11 @@ class ArFlowRunnerService
                 break;
 
             case 'tag_add':
-                TagService::assign((int)$run->webapp_id, (int)$c->id, (string)($cfg['tag'] ?? ''));
+                self::tagAdd($wid, (int)$c->id, (string)($cfg['tag'] ?? ''));
                 break;
 
             case 'tag_remove':
-                TagService::remove((int)$run->webapp_id, (int)$c->id, (string)($cfg['tag'] ?? ''));
+                self::tagDrop($wid, (int)$c->id, (string)($cfg['tag'] ?? ''));
                 break;
 
             case 'end':
@@ -321,7 +324,7 @@ class ArFlowRunnerService
         // Ausgang bestimmen. Verzweigungen entscheiden hier, alles andere geht
         // ueber den einzigen Ausgang weiter.
         $port = 'out';
-        if ($type === 'condition') $port = self::condition($run, $c, $cfg) ? 'yes' : 'no';
+        if ($type === 'condition') $port = self::condition($wid, (int)$c->id, $cfg) ? 'yes' : 'no';
         if ($type === 'split') {
             $p = max(1, min(99, (int)($cfg['percent'] ?? 50)));
             $port = (random_int(1, 100) <= $p) ? 'yes' : 'no';
@@ -330,7 +333,7 @@ class ArFlowRunnerService
         $next = $g['edges'][(string)$run->current_key . '|' . $port] ?? null;
         if (!$next) { self::finish($run, 'done'); return ['mail' => $mail, 'done' => 1]; }
 
-        Database::getInstance()->execute(
+        $db->execute(
             "UPDATE ar_flow_runs SET current_key = ?, wait_until = NOW(), ctx = ?, updated_at = NOW()
               WHERE id = ?",
             [$next, json_encode(['since' => time()]), (int)$run->id]
@@ -340,21 +343,19 @@ class ArFlowRunnerService
 
     /**
      * Bedingung pruefen. Oeffnungen und Klicks werden fuer Flow-Mails noch
-     * nicht erfasst — diese Faelle laufen deshalb bewusst ueber "Nein" statt
+     * nicht erfasst — diese Faelle laufen deshalb bewusst ueber "Nein", statt
      * ein Ergebnis vorzutaeuschen.
      */
-    private static function condition(object $run, object $c, array $cfg): bool
+    private static function condition(int $wid, int $cid, array $cfg): bool
     {
         $check = (string)($cfg['check'] ?? 'opened');
-        if ($check === 'has_tag') {
-            return TagService::has((int)$run->webapp_id, (int)$c->id, (string)($cfg['tag'] ?? ''));
-        }
+        if ($check === 'has_tag') return self::tagHas($wid, $cid, (string)($cfg['tag'] ?? ''));
         if ($check === 'purchased') {
             try {
                 $r = Database::getInstance()->queryOne(
                     "SELECT id FROM contacts WHERE id = ?
                        AND JSON_EXTRACT(meta, '$.purchased') IS NOT NULL LIMIT 1",
-                    [(int)$c->id]
+                    [$cid]
                 );
                 return (bool)$r;
             } catch (\Throwable $e) {
@@ -362,6 +363,58 @@ class ArFlowRunnerService
             }
         }
         return false;
+    }
+
+    // ────────────────────────────────────────────── Tags am Kontakt
+
+    private static function tagAdd(int $wid, int $cid, string $key): void
+    {
+        $k = TagService::normalizeKey($key);
+        if ($k === '' || $cid <= 0) return;
+        $tid = TagService::ensureTag($wid, $k);
+        if (!$tid) return;
+        try {
+            Database::getInstance()->execute(
+                "INSERT IGNORE INTO contact_tag_assignments (tag_id, contact_id, webapp_id, source, created_at)
+                 VALUES (?, ?, ?, 'flow', NOW())",
+                [$tid, $cid, $wid]
+            );
+        } catch (\Throwable $e) {
+            error_log('[ArRun] tagAdd: ' . $e->getMessage());
+        }
+    }
+
+    private static function tagDrop(int $wid, int $cid, string $key): void
+    {
+        $k = TagService::normalizeKey($key);
+        if ($k === '' || $cid <= 0) return;
+        try {
+            Database::getInstance()->execute(
+                "DELETE a FROM contact_tag_assignments a
+                   JOIN contact_tags t ON t.id = a.tag_id
+                  WHERE a.contact_id = ? AND t.webapp_id = ? AND t.tag_key = ?",
+                [$cid, $wid, $k]
+            );
+        } catch (\Throwable $e) {
+            error_log('[ArRun] tagDrop: ' . $e->getMessage());
+        }
+    }
+
+    private static function tagHas(int $wid, int $cid, string $key): bool
+    {
+        $k = TagService::normalizeKey($key);
+        if ($k === '' || $cid <= 0) return false;
+        try {
+            $r = Database::getInstance()->queryOne(
+                "SELECT a.id FROM contact_tag_assignments a
+                   JOIN contact_tags t ON t.id = a.tag_id
+                  WHERE a.contact_id = ? AND t.webapp_id = ? AND t.tag_key = ? LIMIT 1",
+                [$cid, $wid, $k]
+            );
+            return (bool)$r;
+        } catch (\Throwable $e) {
+            return false;
+        }
     }
 
     // ────────────────────────────────────────────── Bausteine
@@ -373,7 +426,7 @@ class ArFlowRunnerService
         if ($subject === '' || $body === '' || empty($c->email)) return false;
 
         $name = (string)($c->name ?? '');
-        $html = str_replace(['{name}', '{email}'], [$name ?: 'du', (string)$c->email], $body);
+        $html = str_replace(['{name}', '{email}'], [$name !== '' ? $name : 'du', (string)$c->email], $body);
         $cta  = trim((string)($s['cta_url'] ?? ''));
         if ($cta !== '') {
             $txt = trim((string)($s['cta_text'] ?? '')) ?: 'Jetzt ansehen';
@@ -433,10 +486,7 @@ class ArFlowRunnerService
         $nodes = [];
         foreach ($db->query("SELECT node_key, type, config FROM ar_flow_nodes WHERE flow_id = ?", [$flowId]) ?: [] as $n) {
             $cfg = json_decode((string)$n->config, true);
-            $nodes[(string)$n->node_key] = [
-                'type' => (string)$n->type,
-                'config' => is_array($cfg) ? $cfg : [],
-            ];
+            $nodes[(string)$n->node_key] = ['type' => (string)$n->type, 'config' => is_array($cfg) ? $cfg : []];
         }
         $edges = [];
         foreach ($db->query("SELECT from_key, from_port, to_key FROM ar_flow_edges WHERE flow_id = ?", [$flowId]) ?: [] as $e) {
