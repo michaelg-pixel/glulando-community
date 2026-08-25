@@ -1,6 +1,11 @@
 <?php
 /**
- * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.6 (25.08.2026)
+ * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.7 (25.08.2026)
+ * v1.7: + Absenderdomain (MemberAutoresponderDomainController).
+ *       /domain/check steht VOR /domain — auch wenn beide statisch sind,
+ *       bleibt damit die Reihenfolge "spezifisch vor allgemein" im ganzen
+ *       Block einheitlich und ein spaeterer Wildcard-Zusatz kann nichts
+ *       einfangen.
  * v1.6: + POST /flows/{id}/status als Zwilling zu PATCH /flows/{id}.
  *       PUT und PATCH kommen nicht ueberall durch (Proxy, WAF, aeltere
  *       Client-Fassungen ohne API.patch). Speichern und Veroeffentlichen
@@ -21,6 +26,7 @@
 use Glulando\Controllers\MemberAutoresponderController;
 use Glulando\Controllers\MemberAutoresponderSequenceController;
 use Glulando\Controllers\MemberAutoresponderFlowController;
+use Glulando\Controllers\MemberAutoresponderDomainController;
 use Glulando\Middleware\AuthMiddleware;
 
 return function ($router) {
@@ -30,6 +36,12 @@ return function ($router) {
         $r->get('/overview',  [MemberAutoresponderController::class, 'overview']);
         $r->post('/activate', [MemberAutoresponderController::class, 'activate']);
         $r->get('/tags',      [MemberAutoresponderController::class, 'tags']);
+
+        // ── Absenderdomain ────────────────────────────────────────
+        $r->post('/domain/check', [MemberAutoresponderDomainController::class, 'check']);
+        $r->get('/domain',        [MemberAutoresponderDomainController::class, 'show']);
+        $r->post('/domain',       [MemberAutoresponderDomainController::class, 'store']);
+        $r->delete('/domain',     [MemberAutoresponderDomainController::class, 'destroy']);
 
         $r->get('/contacts',  [MemberAutoresponderController::class, 'contacts']);
         $r->post('/contacts', [MemberAutoresponderController::class, 'store']);
