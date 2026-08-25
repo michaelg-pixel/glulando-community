@@ -1,20 +1,19 @@
 <?php
 /**
- * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.5 (25.08.2026)
- * v1.5: Graph-Speichern zusaetzlich per POST. Nicht jede Fassung des
- *       JS-Clients kennt API.put; derselbe Controller nimmt beides an.
+ * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.6 (25.08.2026)
+ * v1.6: + POST /flows/{id}/status als Zwilling zu PATCH /flows/{id}.
+ *       PUT und PATCH kommen nicht ueberall durch (Proxy, WAF, aeltere
+ *       Client-Fassungen ohne API.patch). Speichern und Veroeffentlichen
+ *       duerfen daran nicht scheitern, deshalb fuer beides ein POST-Weg auf
+ *       denselben Controller.
+ * v1.5: Graph-Speichern zusaetzlich per POST.
  * v1.4: + Grafische Kampagnen (MemberAutoresponderFlowController)
  * v1.3: + Sequenzen und Schritte (MemberAutoresponderSequenceController)
  * v1.2: + GET /overview (Kennzahlen der Startseite)
  * v1.1: + POST /activate (Free-Tier per Klick anlegen)
  *
- * Eigener Loader statt Anhaengen an routes-member-spaces-ext.php, weil dies
- * ein eigenstaendiges Produkt ist und spaeter um Automationen, Formulare und
- * Domain-Verifizierung waechst.
- *
  * Nur AuthMiddleware — der Zugang wird NICHT ueber eine Rolle geprueft,
- * sondern im Controller ueber autoresponder_accounts. Nicht aktiviert,
- * kein Zugang.
+ * sondern im Controller ueber autoresponder_accounts.
  *
  * Wird in api.php (MEMBER-Block) eingebunden.
  */
@@ -42,7 +41,6 @@ return function ($router) {
         $r->delete('/contacts/{id}/tag/{key}', [MemberAutoresponderController::class, 'removeTag']);
 
         // ── Sequenzen ─────────────────────────────────────────────
-        // Liste und Anlegen zuerst, danach die Wildcard-Varianten.
         $r->get('/sequences',  [MemberAutoresponderSequenceController::class, 'index']);
         $r->post('/sequences', [MemberAutoresponderSequenceController::class, 'store']);
 
@@ -64,6 +62,9 @@ return function ($router) {
 
         $r->put('/flows/{id}/graph',  [MemberAutoresponderFlowController::class, 'saveGraph']);
         $r->post('/flows/{id}/graph', [MemberAutoresponderFlowController::class, 'saveGraph']);
+
+        // Status schalten (Entwurf / aktiv / pausiert) — POST-Zwilling zu PATCH.
+        $r->post('/flows/{id}/status', [MemberAutoresponderFlowController::class, 'update']);
 
         $r->get('/flows/{id}',    [MemberAutoresponderFlowController::class, 'show']);
         $r->patch('/flows/{id}',  [MemberAutoresponderFlowController::class, 'update']);
