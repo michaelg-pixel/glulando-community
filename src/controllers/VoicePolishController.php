@@ -1,8 +1,9 @@
 <?php
 /**
- * glulando.de — Voice Polish Controller v1.0
+ * glulando.de — Voice Polish Controller v1.1
  * Korrigiert diktierten Text (Rechtschreibung/Grammatik/Zeichensetzung).
- * NUR SuperAdmin (persoenliches Werkzeug) — kein Credit-Verbrauch.
+ * v1.1: Freigabe = Rolle superadmin ODER User-ID-Allowlist (Inhaber-Accounts).
+ * NUR persoenliches Werkzeug — kein Credit-Verbrauch.
  * POST /api/v1/ai/voice-polish  Body: { "text": "..." }
  */
 
@@ -14,12 +15,18 @@ use Glulando\Services\AiKeyResolver;
 class VoicePolishController
 {
     private const MAX_CHARS = 3000;
+    private const ALLOWED_USER_IDS = [1, 18];
 
     public function polish(): void
     {
         $u = $GLOBALS['auth_user'] ?? null;
         if (!$u) { Response::error('Nicht autorisiert.', 401); return; }
-        if (($u->role ?? '') !== 'superadmin') { Response::error('Nicht verfuegbar.', 403); return; }
+
+        $uid  = (int)($u->sub ?? 0);
+        $role = (string)($u->role ?? '');
+        if ($role !== 'superadmin' && !in_array($uid, self::ALLOWED_USER_IDS, true)) {
+            Response::error('Nicht verfuegbar.', 403); return;
+        }
 
         $in   = json_decode(file_get_contents('php://input'), true) ?: [];
         $text = trim((string)($in['text'] ?? ''));
@@ -70,8 +77,7 @@ class VoicePolishController
         ];
         $resp = $this->post($url, ['Content-Type: application/json'], $payload);
         if ($resp === null) return null;
-        $t = $resp['candidates'][0]['content']['parts'][0]['text'] ?? '';
-        $t = $this->clean((string)$t);
+        $t = $this->clean((string)($resp['candidates'][0]['content']['parts'][0]['text'] ?? ''));
         return $t !== '' ? $t : null;
     }
 
@@ -89,8 +95,7 @@ class VoicePolishController
             $payload
         );
         if ($resp === null) return null;
-        $t = $resp['choices'][0]['message']['content'] ?? '';
-        $t = $this->clean((string)$t);
+        $t = $this->clean((string)($resp['choices'][0]['message']['content'] ?? ''));
         return $t !== '' ? $t : null;
     }
 
