@@ -1,7 +1,17 @@
 /**
- * member-autoresponder-nav.js v1.0 (25.08.2026)
+ * member-autoresponder-nav.js v1.1 (25.08.2026)
  *
- * Linke Navigation des Autoresponder-Arbeitsbereichs samt Dark Mode.
+ * v1.1: SCROLL-FIX. Der Bereich blendet die App-Huelle aus. Die Huelle
+ *       scrollt normalerweise ueber .main-content mit fester Hoehe; sobald
+ *       Sidebar und Topbar weg sind, behaelt dieser Container seine Hoehe
+ *       bzw. sein overflow und die laenger gewordene Startseite wurde
+ *       unten abgeschnitten — ohne Scrollbalken. Die Regeln unter
+ *       "Scrollbarkeit" heben das fuer body.gl-ar-immersive auf.
+ *       Bewusst breit formuliert (height/max-height/overflow/position),
+ *       weil je nach Viewport eine andere dieser Eigenschaften klemmt, und
+ *       eng begrenzt auf die Body-Klasse dieses Bereichs, damit der Rest
+ *       der App unberuehrt bleibt.
+ * v1.0: Linke Navigation des Arbeitsbereichs samt Dark Mode.
  *
  * WARUM EIGENE DATEI: member-autoresponder.js blendet die App-Huelle aus
  * (Immersive). Dadurch fehlte jede Orientierung ausser dem Zurueck-Knopf.
@@ -52,6 +62,14 @@
   function styles() {
     if (document.getElementById('gl-arn-styles')) return;
     var css =
+      /* ── Scrollbarkeit (siehe Kopfkommentar v1.1) ────────────── */
+      'html.' + HASNAV + ',body.' + HASNAV + '{height:auto !important;' +
+        'min-height:100% !important;overflow-y:auto !important}' +
+      'body.gl-ar-immersive .main-content{height:auto !important;' +
+        'min-height:100vh !important;max-height:none !important;' +
+        'overflow:visible !important;position:static !important}' +
+      'body.gl-ar-immersive #page-content{height:auto !important;' +
+        'max-height:none !important;overflow:visible !important}' +
       /* ── Schiene ─────────────────────────────────────────────── */
       '#gl-ar-rail{position:fixed;top:0;left:0;bottom:0;width:224px;z-index:10001;' +
         'background:#0F172A;color:#94a3b8;display:flex;flex-direction:column;' +
@@ -80,7 +98,7 @@
       '#gl-arn-dark[aria-pressed="true"] .gl-arn-sw{background:#4F46E5}' +
       '#gl-arn-dark[aria-pressed="true"] .gl-arn-sw::after{transform:translateX(15px)}' +
       /* ── Mobil: Schublade ────────────────────────────────────── */
-      '#gl-ar-menu{position:fixed;top:14px;right:14px;z-index:10000;width:40px;height:40px;' +
+      '#gl-ar-menu{position:fixed;top:14px;right:14px;z-index:10002;width:40px;height:40px;' +
         'border-radius:10px;border:1px solid var(--border,#e2e8f0);background:#fff;color:#0f172a;' +
         'cursor:pointer;font-size:17px;line-height:1;box-shadow:0 2px 6px rgba(0,0,0,.06)}' +
       '#gl-ar-scrim{position:fixed;inset:0;z-index:10000;background:rgba(15,23,42,.45);' +
@@ -91,7 +109,8 @@
         'body.' + HASNAV + ' #gl-ar-back{display:none !important}}' +
       /* ── Dark Mode (nur in diesem Bereich) ───────────────────── */
       'body.' + DARK + '.gl-ar-immersive{background:#0B1220}' +
-      'body.' + DARK + '.gl-ar-immersive #page-content{background:#0B1220}' +
+      'body.' + DARK + '.gl-ar-immersive .main-content,' +
+        'body.' + DARK + '.gl-ar-immersive #page-content{background:#0B1220}' +
       'body.' + DARK + ' #gl-ar-rail{background:#060B16}' +
       'body.' + DARK + ' .gl-ar-head h1,body.' + DARK + ' .gl-ar-hero h2{color:#f1f5f9}' +
       'body.' + DARK + ' .gl-ar-card,body.' + DARK + ' .gl-ar-tile,' +
@@ -187,6 +206,7 @@
       if (el) el.remove();
     });
     document.body.classList.remove(HASNAV, DARK);
+    document.documentElement.classList.remove(HASNAV);
   }
 
   function sync() {
@@ -194,6 +214,8 @@
       styles();
       build();
       document.body.classList.add(HASNAV);
+      // Auch am <html>-Element: je nach Viewport klemmt dort das overflow.
+      document.documentElement.classList.add(HASNAV);
       if (isDark() && !document.body.classList.contains(DARK)) setDark(true);
       markActive();
     } else if (document.getElementById('gl-ar-rail') ||
