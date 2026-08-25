@@ -1,24 +1,19 @@
 /**
- * member-ar-canvas.js v1.3 (25.08.2026)
- * v1.3: ANTIPPEN OEFFNETE AUF DEM TELEFON NICHT. Ein Kasten galt schon ab
- *       3 px Bewegung als verschoben — beim Fingertipp ist das praktisch
- *       immer der Fall, der Tipp wurde also als Zug gewertet und die
- *       Felder blieben zu. Schwelle jetzt nach Eingabeart: Maus 3 px,
- *       Finger 12 px. Ausserdem Sinnbild und Fehlerrand fuer die Sequenz.
- * v1.2: Nach dem Ablegen oeffnen sich die Felder NICHT mehr von selbst.
- *       Reihenfolge: ablegen -> verbinden -> antippen zum Bearbeiten.
- * v1.1: Nimmt Elemente aus der Schiene entgegen.
+ * member-ar-canvas.js v1.4 (25.08.2026)
+ * v1.4: ZWEITER WEG ZUM OEFFNEN. Bisher haing das Oeffnen der Felder
+ *       allein an pointerup. Bricht der Browser die Zeigerkette ab
+ *       (Pointer-Capture, Geste vom System uebernommen, kein pointerup),
+ *       passierte beim Antippen gar nichts. Jetzt oeffnet zusaetzlich ein
+ *       normaler Klick auf den Kasten — der kommt auf dem Telefon auch
+ *       dann, wenn die Zeigerereignisse verlorengehen. Doppeltes Oeffnen
+ *       ist ueber eine kurze Sperre ausgeschlossen.
+ *       Fehlt der Editor ganz, gibt es jetzt eine Meldung statt Stille.
+ * v1.3: Tipp-Schwelle nach Eingabeart (Maus 3 px, Finger 12 px).
+ * v1.2: Nach dem Ablegen oeffnen sich die Felder nicht mehr von selbst.
  *
  * Zeichnet den Kampagnen-Graphen: Kaesten frei auf der Flaeche, Kanten als
  * SVG-Kurven darunter. Wird von member-ar-stage.js ueber GLArCanvas
  * aufgerufen und arbeitet auf dessen Zustand (S).
- *
- * BEDIENUNG: Kaesten werden per Pointer-Events verschoben (Maus und Finger
- * gleich). Verbinden laeuft ueber den "+"-Knopf am Ausgang — Linien zu
- * ziehen waere auf dem Telefon kaum treffbar.
- *
- * Die Flaeche selbst laesst sich schieben (Ziehen ins Leere) und zoomen.
- * Zustand steckt in S.view.
  *
  * Kein MutationObserver.
  */
@@ -196,6 +191,21 @@
     var drag = null;       // Kasten verschieben oder Flaeche schieben
     var moved = false;
     var rafOpen = false;   // Kanten-Neuzeichnung schon angefordert?
+    var lastOpen = 0;      // Sperre gegen doppeltes Oeffnen
+
+    /** Einziger Weg in den Editor — beide Ausloeser laufen hier durch. */
+    function openNode(k) {
+      var now = Date.now();
+      if (now - lastOpen < 400) return;     // pointerup UND click: nur einmal
+      lastOpen = now;
+      S.sel = k;
+      if (window.GLArNodeEditor && typeof window.GLArNodeEditor.open === 'function') {
+        window.GLArNodeEditor.open(S, k);
+        return;
+      }
+      // Stille waere hier das Schlimmste: der Nutzer tippt und raetselt.
+      if (typeof Toast !== 'undefined') Toast.error('Editor nicht geladen \u2014 Seite neu laden');
+    }
 
     // Kanten nur einmal je Bildaufbau neu zeichnen. Ein Neuaufbau pro
     // Mausbewegung wuerde beim Ziehen sichtbar ruckeln.
@@ -263,7 +273,8 @@
       // Der Finger wackelt beim Tippen. 3 px waren zu wenig — damit galt
       // jeder Tipp als Zug und die Felder oeffneten nie.
       drag.slop = (e.pointerType === 'mouse') ? 3 : 12;
-      area.setPointerCapture(e.pointerId);
+      // Faengt der Browser das Erfassen ab, laeuft der Rest trotzdem weiter.
+      try { area.setPointerCapture(e.pointerId); } catch (x) { /* egal */ }
     });
 
     area.addEventListener('pointermove', function (e) {
@@ -295,10 +306,7 @@
       area.classList.remove('pan');
       if (wasNode && moved) S.markDirty();
       drag = null;
-      if (wasNode && !moved) {
-        S.sel = wasNode;
-        if (window.GLArNodeEditor) window.GLArNodeEditor.open(S, wasNode);
-      }
+      if (wasNode && !moved) openNode(wasNode);
     }
     area.addEventListener('pointerup', endDrag);
     area.addEventListener('pointercancel', endDrag);
@@ -312,10 +320,17 @@
         return;
       }
       var p = e.target.closest ? e.target.closest('[data-port]') : null;
-      if (!p) return;
-      if (window.GLArNodeEditor) {
-        window.GLArNodeEditor.palette(S, p.getAttribute('data-from'), p.getAttribute('data-port'));
+      if (p) {
+        if (window.GLArNodeEditor) {
+          window.GLArNodeEditor.palette(S, p.getAttribute('data-from'), p.getAttribute('data-port'));
+        }
+        return;
       }
+      // Zweiter Weg in den Editor. Der Klick kommt auch dann, wenn die
+      // Zeigerkette abgebrochen wurde — die Sperre in openNode verhindert,
+      // dass beide Wege zusammen zweimal oeffnen.
+      var nEl = e.target.closest ? e.target.closest('.gl-arcv-n') : null;
+      if (nEl && !moved) openNode(nEl.getAttribute('data-k'));
     });
 
     area.addEventListener('wheel', function (e) {
