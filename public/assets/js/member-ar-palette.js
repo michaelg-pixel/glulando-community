@@ -1,22 +1,23 @@
 /**
- * member-ar-palette.js v1.2 (25.08.2026)
- * v1.2: EIGENES ZIEHEN statt HTML5-Drag. `draggable` auf einem <button>
- *       startet je nach Browser gar keinen Zug und auf dem Telefon nie —
- *       deshalb jetzt Pointer-Events: ein mitlaufendes Schattenbild folgt
- *       dem Zeiger, Loslassen auf der Flaeche setzt das Element.
- *       Ausserdem: sichtbarer Hinweisstreifen, solange eine Kachel
- *       vorgemerkt ist (Tipp-Weg), und die Flaeche leuchtet beim
- *       Darueberziehen auf.
+ * member-ar-palette.js v1.3 (25.08.2026)
+ * v1.3: TIPPEN AUF DEM TELEFON GING VERLOREN. Ein Tipp mit dem Finger
+ *       wackelt fast immer ein paar Pixel; v1.2 hat das als Zug gewertet,
+ *       ueber der Schiene losgelassen (also nicht auf der Flaeche), nichts
+ *       abgelegt und den folgenden Klick verschluckt — es passierte gar
+ *       nichts. Jetzt: hoehere Schwelle fuer den Finger, und ein Zug, der
+ *       NICHT auf der Flaeche endet, merkt die Kachel einfach vor.
+ * v1.2: Eigenes Ziehen per Pointer-Events statt HTML5-Drag (`draggable`
+ *       auf einem <button> startet je nach Browser gar nichts, auf Touch nie).
  * v1.1: Dunkler Zustand unter dem Zeiger.
  *
- * Elementeschiene links auf der Buehne. Zwei Gruppen: Ereigniselemente
- * (womit startet der Ablauf) und Aufgabenelemente (was passiert dann).
+ * Elementeschiene links auf der Buehne (auf dem Telefon unter der Flaeche).
  *
  * ZWEI WEGE, EIN ELEMENT ZU SETZEN:
  *   Ziehen  — Kachel auf die Flaeche ziehen (Maus wie Finger)
  *   Tippen  — Kachel antippen (markiert), dann auf die Flaeche tippen
- * Der zweite Weg bleibt, weil Ziehen ueber eine waagerecht scrollende
- * Schiene auf dem Telefon vom Browser abgebrochen werden kann.
+ * Beide Wege enden in placeAt(). Der Tipp-Weg ist auf dem Telefon der
+ * verlaessliche, weil der Browser einen Zug ueber eine scrollende Schiene
+ * jederzeit abbrechen darf.
  *
  * EREIGNISELEMENTE ersetzen den vorhandenen Start, statt einen zweiten
  * anzulegen — mehr als ein Startpunkt ist im Modell nicht vorgesehen.
@@ -41,8 +42,8 @@
     tag_add: '\uD83C\uDFF7', tag_remove: '\u2702', condition: '\u2753', end: '\u23F9'
   };
 
-  var _pending = null;    // angetippte Kachel, wartet auf Ablageort
-  var _noClick = false;   // nach einem Zug den folgenden Klick verschlucken
+  var _pending = null;    // vorgemerkte Kachel, wartet auf Ablageort
+  var _noClick = false;   // nach einem echten Zug den folgenden Klick verschlucken
 
   function styles() {
     if (document.getElementById('gl-arp-styles')) return;
@@ -120,6 +121,14 @@
     if (on) on.classList.remove('on');
   }
 
+  /** Kachel vormerken: der naechste Tipp auf die Flaeche legt sie ab. */
+  function setPending(host, t) {
+    clearPending(host);
+    _pending = t.getAttribute('data-type');
+    t.classList.add('on');
+    tipOn();
+  }
+
   function area() { return document.getElementById('gl-arcv'); }
 
   function inside(a, x, y) {
@@ -127,16 +136,17 @@
     return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
   }
 
-  /** Ablegen an der Zeigerposition. Rechnet Zoom und Verschiebung heraus. */
+  /** Ablegen an der Zeigerposition. Gibt zurueck, ob es geklappt hat. */
   function placeAt(S, type, cx, cy) {
     var a = area();
-    if (!a || !inside(a, cx, cy)) return;
+    if (!a || !inside(a, cx, cy)) return false;
     var r = a.getBoundingClientRect();
     var v = S.view || { x: 0, y: 0, z: 1 };
     var n = drop(S, type, (cx - r.left - v.x) / v.z - W / 2, (cy - r.top - v.y) / v.z - H / 2);
-    if (!n) return;
+    if (!n) return false;
     S.sel = n.key;
     S.draw();
+    return true;
   }
 
   function ghost(t) {
@@ -152,12 +162,15 @@
     var t = e.target.closest ? e.target.closest('[data-type]') : null;
     if (!t || e.button > 0) return;
     var type = t.getAttribute('data-type');
+    // Der Finger wackelt beim Tippen. 6 px waren zu wenig — damit wurde
+    // jeder Tipp zum Zug und lief ins Leere.
+    var slop = (e.pointerType === 'mouse') ? 6 : 16;
     var sx = e.clientX, sy = e.clientY;
     var moved = false, g = null;
 
     function move(ev) {
       if (!moved) {
-        if (Math.abs(ev.clientX - sx) < 6 && Math.abs(ev.clientY - sy) < 6) return;
+        if (Math.abs(ev.clientX - sx) < slop && Math.abs(ev.clientY - sy) < slop) return;
         moved = true;
         clearPending(host);
         g = ghost(t);
@@ -177,11 +190,13 @@
       if (a) a.classList.remove('gl-arp-over');
       if (g) g.remove();
       if (!moved) return;              // reiner Tipp: der Klick-Weg uebernimmt
-      _noClick = true;                 // sonst markiert der Klick die Kachel
-      // Falls kein Klick folgt, darf die Sperre nicht haengenbleiben —
-      // sonst schluckt sie irgendwann den naechsten echten Tipp.
+      _noClick = true;                 // sonst wertet der Klick den Zug nochmal
+      // Falls kein Klick folgt, darf die Sperre nicht haengenbleiben.
       setTimeout(function () { _noClick = false; }, 400);
-      placeAt(S, type, ev.clientX, ev.clientY);
+      if (ev.type === 'pointercancel') { setPending(host, t); return; }
+      // Nicht auf der Flaeche losgelassen? Dann war es gemeint wie ein Tipp:
+      // Kachel vormerken statt kommentarlos nichts zu tun.
+      if (!placeAt(S, type, ev.clientX, ev.clientY)) setPending(host, t);
     }
 
     try { t.setPointerCapture(e.pointerId); } catch (x) { /* aeltere Browser */ }
@@ -225,12 +240,8 @@
       if (!t) return;
       // Zweiter Tipp auf dieselbe Kachel hebt die Auswahl wieder auf.
       var was = _pending === t.getAttribute('data-type');
-      clearPending(host);
-      if (!was) {
-        _pending = t.getAttribute('data-type');
-        t.classList.add('on');
-        tipOn();
-      }
+      if (was) { clearPending(host); return; }
+      setPending(host, t);
     });
   }
 
