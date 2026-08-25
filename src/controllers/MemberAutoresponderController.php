@@ -1,12 +1,13 @@
 <?php
 /**
- * MemberAutoresponderController v1.2 (25.08.2026)
+ * MemberAutoresponderController v1.3 (25.08.2026)
+ * v1.3: + overview() — Kennzahlen der Startseite. Liefert Kontakt-, Wachstums-
+ *       und Zustellbarkeitswerte plus Verlauf und groesste Tags.
  * v1.2: status() meldet Hermes ueber hermesRuns() statt ueber das Flag —
  *       das Flag allein wuerde nach dem letzten bezahlten Monat weiterhin
  *       "aktiv" melden. Zusaetzlich hermes_until im Status.
  * v1.1: + activate() — Free-Tier wird bewusst per Klick angelegt, nicht
- *       automatisch beim Oeffnen. Sonst entstuenden Mandanten fuer jeden,
- *       der den Bereich einmal aufruft.
+ *       automatisch beim Oeffnen.
  *
  * Kunden-Oberflaeche des Autoresponders im Mitgliederbereich.
  *
@@ -15,14 +16,12 @@
  * Mitglied — die webapp_id kommt ausschliesslich aus seinem
  * autoresponder_accounts-Eintrag. Er kann also nur seinen eigenen Mandanten
  * sehen, unabhaengig davon, was der Request behauptet.
- *
- * Die Fachlogik ist dieselbe wie im Admin (ContactService /
- * ContactQueryService). Nur der Zugang unterscheidet sich.
  */
 namespace Glulando\Controllers;
 
 use Glulando\Core\Response;
 use Glulando\Services\AutoresponderAccountService;
+use Glulando\Services\AutoresponderStatsService;
 use Glulando\Services\ContactService;
 use Glulando\Services\ContactQueryService;
 use Glulando\Services\TagService;
@@ -61,6 +60,33 @@ class MemberAutoresponderController
             'domain_verified' => $acc->domain_verified_at !== null,
             'usage'           => AutoresponderAccountService::contactUsage($acc),
             'counts'          => ContactQueryService::counts((int)$acc->webapp_id),
+        ]);
+    }
+
+    /**
+     * GET /member/autoresponder/overview — Kennzahlen der Startseite.
+     *
+     * `sending` sagt der Oberflaeche, ob Versand-Kennzahlen ueberhaupt
+     * existieren koennen. Solange nichts versendet wurde, zeigt sie einen
+     * Hinweis statt Nullen.
+     */
+    public function overview(array $params): void
+    {
+        $acc = $this->account();
+        if (!$acc) return;
+
+        $wid = (int)$acc->webapp_id;
+
+        Response::success([
+            'usage'   => AutoresponderAccountService::contactUsage($acc),
+            'stats'   => AutoresponderStatsService::overview($wid),
+            'series'  => AutoresponderStatsService::growthSeries($wid, 30),
+            'tags'    => AutoresponderStatsService::topTags($wid, 6),
+            'hermes'  => AutoresponderAccountService::hermesRuns($acc),
+            'domain'  => [
+                'name'     => $acc->sending_domain,
+                'verified' => $acc->domain_verified_at !== null,
+            ],
         ]);
     }
 
