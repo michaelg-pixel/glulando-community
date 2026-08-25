@@ -1,22 +1,26 @@
 /**
- * gl-video-fullscreen-fix.js v1.0
+ * gl-video-fullscreen-fix.js v1.1
  *
- * Fix: Der Vollbild-Button in eingebetteten Videoplayern (Bunny Stream,
- * YouTube, Vimeo, Loom) hatte keine Wirkung.
+ * v1.1: FIX "Vollbild blitzt kurz auf und schliesst sofort wieder".
+ *       Beim Eintritt in den Vollbildmodus feuert der Browser ein
+ *       window-`resize`-Event. member-course-player.js (und weitere
+ *       Render-Module) haengen daran ein komplettes Re-Render
+ *       (el.innerHTML = ...). Dabei wird das Player-Iframe aus dem DOM
+ *       entfernt -> der Browser verlaesst den Vollbildmodus sofort.
+ *       Loesung: waehrend des Vollbilds (und ~1,2s um jeden
+ *       fullscreenchange herum) wird das resize-Event abgefangen und
+ *       nicht an nachfolgende Listener weitergereicht.
+ *       Wichtig: Dieser Listener wird beim Boot registriert und ist
+ *       damit VOR den Render-Listenern in der Reihe.
+ *       Ausserdem entfernt: das kuenstliche resize-Dispatch aus v1.0
+ *       (hat den Effekt zusaetzlich ausgeloest).
  *
- * Zwei Ursachen, beide hier behoben:
- *  1) Iframes ohne (bzw. mit unvollstaendigem) `allow`/`allowfullscreen`:
- *     Cross-Origin-Player duerfen requestFullscreen() dann nicht aufrufen.
- *     -> Attribute werden nachgetragen; nur wenn wirklich gefehlt hat, wird
- *        das iframe einmalig neu geladen (Permissions-Policy wird nur beim
- *        Laden ausgewertet).
- *  2) Die Player-Iframes tragen Inline-Styles (position:absolute;inset:0)
- *     in einem Wrapper mit overflow:hidden. In mehreren Browsern gewinnt
- *     der Inline-Style gegen die UA-Regeln fuer :fullscreen -> das Video
- *     bleibt im Wrapper "gefangen". -> CSS-Override mit !important.
+ * v1.0: allow/allowfullscreen-Attribute nachtragen + CSS-Override fuer
+ *       :fullscreen (Inline-Styles position:absolute schlagen sonst die
+ *       UA-Regeln -> Video bleibt im 16:9-Wrapper gefangen).
  *
- * Additiv, fail-safe, mobil-optimiert. Kein MutationObserver (Projektregel),
- * stattdessen setInterval mit Marker-Guard.
+ * Gilt fuer alle Player: Bunny Stream, YouTube, Vimeo, Loom.
+ * Additiv, fail-safe, mobil-optimiert. Kein MutationObserver.
  */
 (function () {
 'use strict';
@@ -36,7 +40,7 @@ var BASE_ALLOW = 'autoplay;encrypted-media;picture-in-picture;fullscreen';
 /* --- 1) CSS-Override ---------------------------------------------
    WICHTIG: :fullscreen und :-webkit-full-screen MUESSEN in getrennten
    Regeln stehen. In einem gemeinsamen Selektor verwirft ein Browser,
-   der eine der beiden Varianten nicht kennt, die komplette Regel. */
+   der eine der Varianten nicht kennt, die komplette Regel. */
 function injectCss() {
     if (document.getElementById('gl-video-fs-css')) return;
     if (!document.head) return;
@@ -83,16 +87,15 @@ function patch(f) {
 
     var hadAllow = f.hasAttribute('allow');
     var oldAllow = f.getAttribute('allow') || '';
-    var newAllow = buildAllow(oldAllow);
 
-    /* Reload nur, wenn die Berechtigung vorher wirklich gefehlt hat.
-       (allow ohne fullscreen  ODER  weder allow noch allowfullscreen) */
+    /* Reload nur, wenn die Berechtigung vorher wirklich gefehlt hat
+       (Permissions-Policy wird ausschliesslich beim Laden ausgewertet). */
     var wasMissing = hadAllow
         ? (oldAllow.toLowerCase().indexOf('fullscreen') === -1)
         : !f.hasAttribute('allowfullscreen');
 
     try {
-        f.setAttribute('allow', newAllow);
+        f.setAttribute('allow', buildAllow(oldAllow));
         f.setAttribute('allowfullscreen', '');
         f.setAttribute('webkitallowfullscreen', '');
         f.setAttribute('mozallowfullscreen', '');
@@ -117,24 +120,56 @@ function tick() {
     } catch (e) {} finally { _busy = false; }
 }
 
-/* --- 4) Nach Vollbild-Ende Layout neu berechnen -------------------
-   Der Kurs-Player sperrt body auf 100vh/overflow:hidden. Ein resize-
-   Event stellt den Scroll-Kontext sicher wieder her. */
+/* --- 4) v1.1: Re-Render waehrend Vollbild verhindern ---------------- */
+var _suppressUntil = 0;
+
+function fsElement() {
+    return document.fullscreenElement
+        || document.webkitFullscreenElement
+        || document.mozFullScreenElement
+        || document.msFullscreenElement
+        || null;
+}
+
+function onResizeCapture(e) {
+    if (fsElement() || Date.now() < _suppressUntil) {
+        try { e.stopImmediatePropagation(); } catch (err) {}
+        try { e.stopPropagation(); } catch (err2) {}
+    }
+}
+
 function onFsChange() {
-    var el = document.fullscreenElement || document.webkitFullscreenElement || null;
-    if (el) return;
-    try { window.dispatchEvent(new Event('resize')); } catch (e) {}
+    /* Puffer um den Uebergang: das resize-Event kann vor ODER nach
+       fullscreenchange feuern -- beide Reihenfolgen sind abgedeckt. */
+    _suppressUntil = Date.now() + 1200;
+}
+
+var _bound = false;
+function bindFsGuards() {
+    if (_bound) return;
+    _bound = true;
+    /* Capture=true + Registrierung beim Boot => laeuft vor den
+       resize-Listenern der Render-Module (die erst beim Routen-Render
+       registriert werden). */
+    window.addEventListener('resize', onResizeCapture, true);
+    document.addEventListener('fullscreenchange', onFsChange, true);
+    document.addEventListener('webkitfullscreenchange', onFsChange, true);
+    document.addEventListener('mozfullscreenchange', onFsChange, true);
+    document.addEventListener('MSFullscreenChange', onFsChange, true);
 }
 
 function boot() {
+    bindFsGuards();
     injectCss();
     tick();
     setTimeout(tick, 300);
     setTimeout(tick, 1200);
     setInterval(tick, 1000);
-    document.addEventListener('fullscreenchange', onFsChange);
-    document.addEventListener('webkitfullscreenchange', onFsChange);
 }
+
+/* Guards so frueh wie moeglich binden (vor DOMContentLoaded),
+   damit sie in der Listener-Reihenfolge ganz vorne stehen. */
+try { bindFsGuards(); } catch (e) {}
 
 if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', boot);
@@ -142,5 +177,5 @@ if (document.readyState === 'loading') {
     boot();
 }
 
-console.log('[gl-video-fullscreen-fix] v1.0 ready');
+console.log('[gl-video-fullscreen-fix] v1.1 ready');
 })();
