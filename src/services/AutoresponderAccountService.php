@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — AutoresponderAccountService v1.0 (25.08.2026)
+ * glulando.de — AutoresponderAccountService v1.1 (25.08.2026)
+ * v1.1: setHermes() ersetzt durch hermesActivate()/hermesStop() mit Laufzeit.
+ *       Ein reiner An/Aus-Schalter reicht bei einem Monatsabo nicht — ohne
+ *       Ablaufdatum liefe Hermes nach dem letzten Rebill unbegrenzt weiter.
  *
  * Legt fuer jeden Autoresponder-Nutzer einen EIGENEN Mandanten an
  * (Tenant + Webapp) und loest ihn spaeter wieder auf.
@@ -17,12 +20,10 @@
  * Oberflaeche liegt im Mitgliederbereich der Community, in der gekauft wurde.
  *
  * Der Nutzer bleibt Mitglied seiner Ursprungs-Community. Sein `users`-Datensatz
- * wird NICHT veraendert — kein Tenant-Wechsel, keine Rollenaenderung. Sonst
- * wuerde er aus seiner Community herausfallen.
+ * wird NICHT veraendert — kein Tenant-Wechsel, keine Rollenaenderung.
  *
  * Fail-silent nach aussen: Fehler werden geloggt und als null gemeldet, nie
- * als Ausnahme durchgereicht. Ein Provisioning-Fehler darf keinen Kauf
- * abbrechen — die Zuordnung kann nachgeholt werden.
+ * als Ausnahme durchgereicht.
  */
 
 namespace Glulando\Services;
@@ -35,12 +36,19 @@ class AutoresponderAccountService
     public const FREE_CONTACTS = 500;
     public const FREE_MAILS    = 2500;
 
+    /**
+     * Karenz nach dem rechnerischen Ablauf. Ein verspaeteter Rebill darf
+     * den Zugang nicht am selben Tag abschalten — das trifft sonst
+     * zahlende Kunden wegen einer Bankverzoegerung.
+     */
+    private const HERMES_GRACE_DAYS = 3;
+
     /** Praefix des internen Subdomain-Namensraums. Nie oeffentlich erreichbar. */
     private const SUB_PREFIX = 'ar-';
 
     /**
      * Konto des Nutzers holen. Gibt null zurueck, wenn keins existiert —
-     * das ist der Normalfall vor dem Kauf und kein Fehler.
+     * das ist der Normalfall vor der Aktivierung und kein Fehler.
      */
     public static function forUser(int $userId): ?object
     {
@@ -54,6 +62,23 @@ class AutoresponderAccountService
             return $row ?: null;
         } catch (\Throwable $e) {
             error_log('[ARAccount] forUser: ' . $e->getMessage());
+            return null;
+        }
+    }
+
+    /** Konto ueber die Kaeufer-E-Mail finden — Einstieg fuer DS24-Webhooks. */
+    public static function forEmail(string $email): ?object
+    {
+        $email = mb_strtolower(trim($email));
+        if ($email === '') return null;
+        try {
+            $u = Database::getInstance()->queryOne(
+                "SELECT id FROM users WHERE LOWER(email) = ? LIMIT 1",
+                [$email]
+            );
+            return $u ? self::forUser((int)$u->id) : null;
+        } catch (\Throwable $e) {
+            error_log('[ARAccount] forEmail: ' . $e->getMessage());
             return null;
         }
     }
@@ -135,22 +160,75 @@ class AutoresponderAccountService
         }
     }
 
-    /** Hermes-Abo setzen oder beenden. Beruehrt die Kontaktgrenzen nicht. */
-    public static function setHermes(int $userId, bool $active): bool
+    // ────────────────────────────────────────────── Hermes
+
+    /**
+     * Hermes freischalten oder verlaengern.
+     *
+     * Legt bei Bedarf zuerst das Konto an — wer Hermes kauft, ohne den
+     * Autoresponder vorher aktiviert zu haben, soll nicht ins Leere laufen.
+     *
+     * @param string|null $paidUntil Naechstes Zahldatum aus dem IPN.
+     *                               Ohne Angabe: ein Monat ab jetzt.
+     */
+    public static function hermesActivate(int $userId, ?string $paidUntil = null, ?string $orderId = null): bool
+    {
+        if ($userId <= 0) return false;
+        if (!self::ensureFor($userId)) return false;
+
+        $ts = $paidUntil ? strtotime($paidUntil) : false;
+        if ($ts === false) $ts = strtotime('+1 month');
+        $until = date('Y-m-d H:i:s', $ts + (self::HERMES_GRACE_DAYS * 86400));
+
+        try {
+            Database::getInstance()->execute(
+                "UPDATE autoresponder_accounts
+                 SET hermes_active = 1,
+                     hermes_until = ?,
+                     hermes_order_id = COALESCE(?, hermes_order_id),
+                     updated_at = NOW()
+                 WHERE user_id = ?",
+                [$until, $orderId !== null ? mb_substr($orderId, 0, 60) : null, $userId]
+            );
+            return true;
+        } catch (\Throwable $e) {
+            error_log('[ARAccount] hermesActivate: ' . $e->getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * Hermes beenden (Erstattung, Rueckbuchung, Kuendigungsende).
+     *
+     * Der Autoresponder selbst laeuft weiter — er ist ein eigenes Produkt.
+     * Nur der Agent wird abgeschaltet.
+     */
+    public static function hermesStop(int $userId): bool
     {
         if ($userId <= 0) return false;
         try {
             Database::getInstance()->execute(
-                "UPDATE autoresponder_accounts SET hermes_active = ?, updated_at = NOW()
+                "UPDATE autoresponder_accounts
+                 SET hermes_active = 0, hermes_until = NULL, updated_at = NOW()
                  WHERE user_id = ?",
-                [$active ? 1 : 0, $userId]
+                [$userId]
             );
             return true;
         } catch (\Throwable $e) {
-            error_log('[ARAccount] setHermes: ' . $e->getMessage());
+            error_log('[ARAccount] hermesStop: ' . $e->getMessage());
             return false;
         }
     }
+
+    /** Laeuft Hermes fuer dieses Konto gerade? Prueft auch das Ablaufdatum. */
+    public static function hermesRuns(object $account): bool
+    {
+        if (empty($account->hermes_active)) return false;
+        if (empty($account->hermes_until)) return true;
+        return strtotime((string)$account->hermes_until) > time();
+    }
+
+    // ────────────────────────────────────────────── Stufen & Kontingent
 
     /** Stufe und Grenzen setzen (nach Kauf oder automatischem Stufenwechsel). */
     public static function setTier(int $userId, string $tier, int $contactsLimit, int $mailsLimit): bool
