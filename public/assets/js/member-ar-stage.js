@@ -1,22 +1,22 @@
 /**
- * member-ar-stage.js v1.1 (25.08.2026)
- * v1.1: Elemente liegen jetzt als Schiene links auf der Buehne
- *       (GLArPalette) statt hinter einem Knopf in der Fussleiste.
- *       Neu: addNodeAt() fuer echte Ablagekoordinaten, setStart() zum
- *       Austauschen des Startelements.
+ * member-ar-stage.js v1.2 (25.08.2026)
+ * v1.2: VEROEFFENTLICHEN auf der Buehne. Bisher liess sich eine Kampagne nur
+ *       zeichnen und speichern — den Status auf "aktiv" zu setzen gab es in
+ *       der Oberflaeche nicht, also lief nie etwas los. Der Knopf speichert
+ *       erst den Graphen und schaltet dann den Status; lehnt das Backend ab
+ *       (fehlendes Startelement, Mail ohne Text, Kreis im Ablauf), steht der
+ *       Grund im Klartext da.
+ *       Ausserdem: der Zustand zeigt jetzt Entwurf/Aktiv/Pausiert statt nur
+ *       gespeichert/ungespeichert.
+ * v1.1: Elementeschiene links (GLArPalette).
  *
  * Vollbild-Buehne einer Kampagne. Haelt den Zustand (Knoten, Kanten) im
  * Speicher, zeichnen tut GLArCanvas, bearbeiten GLArNodeEditor.
  *
- * Backend: GET /flows/{id}, PUT|POST /flows/{id}/graph
+ * Backend: GET /flows/{id}, PUT|POST /flows/{id}/graph, PATCH /flows/{id}
  *
  * WARUM KEINE EIGENE ROUTE: ungespeicherte Aenderungen leben hier im
  * Speicher. Ein Routenwechsel (oder Zurueck-Wisch) wuerde sie verlieren.
- * Als Ebene ueber der Liste kann das Schliessen abgefangen werden.
- *
- * WARUM DER GESAMTGRAPH GESPEICHERT WIRD: Teilschreibungen wuerden bei
- * zwei offenen Fenstern Kanten hinterlassen, deren Knoten es nicht mehr
- * gibt. Das Backend erwartet deshalb immer den kompletten Stand.
  *
  * Kein MutationObserver.
  */
@@ -37,34 +37,25 @@
   function styles() {
     if (document.getElementById('gl-arst-styles')) return;
     var css =
-      '.gl-arst{position:fixed;inset:0;z-index:10060;background:#F1F5F9;' +
-        'display:flex;flex-direction:column;font-family:inherit}' +
-      '.gl-arst-bar{display:flex;align-items:center;gap:8px;padding:9px 12px;' +
-        'background:#fff;border-bottom:1px solid #e2e8f0;flex-shrink:0}' +
-      '.gl-arst-name{flex:1;min-width:0;font-size:14px;font-weight:700;color:#0f172a;' +
-        'overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
-      '.gl-arst-st{font-size:11px;font-weight:600;padding:3px 8px;border-radius:99px;' +
-        'background:#ECFEFF;color:#155E75;flex-shrink:0}' +
+      '.gl-arst{position:fixed;inset:0;z-index:10060;background:#F1F5F9;display:flex;flex-direction:column;font-family:inherit}' +
+      '.gl-arst-bar{display:flex;align-items:center;gap:8px;padding:9px 12px;background:#fff;border-bottom:1px solid #e2e8f0;flex-shrink:0}' +
+      '.gl-arst-name{flex:1;min-width:0;font-size:14px;font-weight:700;color:#0f172a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
+      '.gl-arst-st{font-size:11px;font-weight:600;padding:3px 8px;border-radius:99px;background:#ECFEFF;color:#155E75;flex-shrink:0}' +
       '.gl-arst-st.dirty{background:#FEF3C7;color:#92400E}' +
-      '.gl-arst-b{border:1px solid #e2e8f0;background:#fff;color:#334155;border-radius:9px;' +
-        'padding:8px 12px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;' +
-        'flex-shrink:0;line-height:1}' +
+      '.gl-arst-st.live{background:#DCFCE7;color:#166534}' +
+      '.gl-arst-b{border:1px solid #e2e8f0;background:#fff;color:#334155;border-radius:9px;padding:8px 12px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;flex-shrink:0;line-height:1}' +
       '.gl-arst-b.pri{background:#0891B2;border-color:#0891B2;color:#fff}' +
+      '.gl-arst-b.go{background:#16a34a;border-color:#16a34a;color:#fff}' +
       '.gl-arst-b:disabled{opacity:.5;cursor:default}' +
       '.gl-arst-body{flex:1;display:flex;min-height:0}' +
       '.gl-arst-host{flex:1;position:relative;overflow:hidden;touch-action:none}' +
-      /* Auf schmalen Geraeten liegt die Schiene unter der Flaeche. */
       '@media(max-width:760px){.gl-arst-body{flex-direction:column}}' +
-      '.gl-arst-foot{display:flex;gap:8px;padding:9px 12px;background:#fff;' +
-        'border-top:1px solid #e2e8f0;flex-shrink:0;align-items:center}' +
+      '.gl-arst-foot{display:flex;gap:8px;padding:9px 12px;background:#fff;border-top:1px solid #e2e8f0;flex-shrink:0;align-items:center}' +
       '.gl-arst-foot .sp{flex:1}' +
-      '.gl-arst-hint{font-size:11.5px;color:#94a3b8;line-height:1.4;min-width:0;' +
-        'overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
-      '@media(max-width:560px){.gl-arst-b{padding:8px 10px;font-size:12.5px}' +
-        '.gl-arst-hint{display:none}}' +
+      '.gl-arst-hint{font-size:11.5px;color:#94a3b8;line-height:1.4;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
+      '@media(max-width:560px){.gl-arst-b{padding:8px 10px;font-size:12.5px}.gl-arst-hint{display:none}}' +
       'body.gl-ar-dark .gl-arst{background:#0B1220}' +
-      'body.gl-ar-dark .gl-arst-bar,body.gl-ar-dark .gl-arst-foot{background:#111C33;' +
-        'border-color:#1e2d4d}' +
+      'body.gl-ar-dark .gl-arst-bar,body.gl-ar-dark .gl-arst-foot{background:#111C33;border-color:#1e2d4d}' +
       'body.gl-ar-dark .gl-arst-name{color:#f1f5f9}' +
       'body.gl-ar-dark .gl-arst-b{background:#0B1220;color:#e2e8f0;border-color:#1e2d4d}' +
       'body.gl-ar-dark .gl-arst-b.pri{background:#0891B2;border-color:#0891B2;color:#fff}';
@@ -89,11 +80,7 @@
     return null;
   }
 
-  /**
-   * Automatische Anordnung: Ebene = Abstand zum Start, Geschwister
-   * nebeneinander. Wird fuer neue und von Hermes erzeugte Kampagnen
-   * gebraucht — dort gibt es noch keine sinnvollen Koordinaten.
-   */
+  /** Ebene = Abstand zum Start, Geschwister nebeneinander. */
   function layout(S) {
     var start = null;
     S.nodes.forEach(function (n) { if (STARTS.indexOf(n.type) >= 0) start = n; });
@@ -119,7 +106,7 @@
       if (d === undefined) d = 99; // nicht verbunden: eigene Spur unten
       perRow[d] = perRow[d] || 0;
       n.x = 60 + perRow[d] * 240;
-      n.y = 50 + d * 150;
+      n.y = 50 + d * 160;
       perRow[d]++;
     });
     S.markDirty();
@@ -132,7 +119,7 @@
       '<div class="gl-arst-bar">' +
         '<button class="gl-arst-b" data-act="close">\u2190</button>' +
         '<div class="gl-arst-name">' + esc(S.flow.name) + '</div>' +
-        '<span class="gl-arst-st" id="gl-arst-state">Gespeichert</span>' +
+        '<span class="gl-arst-st" id="gl-arst-state">Entwurf</span>' +
         '<button class="gl-arst-b pri" data-act="save">Speichern</button>' +
       '</div>' +
       '<div class="gl-arst-body">' +
@@ -141,6 +128,7 @@
       '</div>' +
       '<div class="gl-arst-foot">' +
         '<button class="gl-arst-b" data-act="tidy">Anordnen</button>' +
+        '<button class="gl-arst-b go" data-act="publish" id="gl-arst-pub">Ver\u00f6ffentlichen</button>' +
         '<span class="sp"></span>' +
         '<span class="gl-arst-hint">Element antippen zum Bearbeiten, ' +
           '\u201e+\u201c am Rand verbindet weiter.</span>' +
@@ -150,12 +138,18 @@
 
   function markState(S) {
     var b = document.getElementById('gl-arst-state');
-    if (!b) return;
-    b.textContent = S._dirty ? 'Nicht gespeichert' : 'Gespeichert';
-    b.classList.toggle('dirty', !!S._dirty);
+    if (b) {
+      var live = S.flow.status === 'active';
+      b.textContent = S._dirty ? 'Nicht gespeichert'
+        : (live ? 'Aktiv' : (S.flow.status === 'paused' ? 'Pausiert' : 'Entwurf'));
+      b.classList.toggle('dirty', !!S._dirty);
+      b.classList.toggle('live', !S._dirty && live);
+    }
+    var p = document.getElementById('gl-arst-pub');
+    if (p) p.textContent = S.flow.status === 'active' ? 'Pausieren' : 'Ver\u00f6ffentlichen';
   }
 
-  async function save(S) {
+  async function save(S, quiet) {
     var btn = S.el.querySelector('[data-act="save"]');
     btn.disabled = true;
     btn.textContent = 'Speichert\u2026';
@@ -175,11 +169,44 @@
     if (!res) { err(msg || 'Speichern fehlgeschlagen'); return false; }
 
     S._dirty = false;
-    markState(S);
     S.changed = true;
     // warn = gespeichert, aber noch nicht startklar. Kein Fehler, nur Hinweis.
-    if (res.warn) err(res.warn); else ok('Gespeichert');
+    if (res.warn) { S.flow.status = 'draft'; err(res.warn); }
+    else if (!quiet) ok('Gespeichert');
+    markState(S);
     return true;
+  }
+
+  /**
+   * Erst speichern, dann Status schalten. Andernfalls wuerde das Backend den
+   * zuletzt gespeicherten (womoeglich aelteren) Graphen pruefen und der
+   * Nutzer bekaeme eine Meldung, die nicht zu dem passt, was er sieht.
+   */
+  async function publish(S) {
+    var btn = document.getElementById('gl-arst-pub');
+    var toActive = S.flow.status !== 'active';
+    if (toActive && !(await save(S, true))) return;
+
+    btn.disabled = true;
+    var old = btn.textContent;
+    btn.textContent = '\u2026';
+    var res = null, msg = '';
+    try {
+      var send = (API && typeof API.patch === 'function') ? API.patch : API.post;
+      res = await send('/member/autoresponder/flows/' + S.id,
+        { status: toActive ? 'active' : 'paused' });
+    } catch (e) {
+      res = null;
+      msg = (e && e.message) ? e.message : '';
+    }
+    btn.disabled = false;
+    btn.textContent = old;
+    if (!res) { err(msg || 'Ver\u00f6ffentlichen fehlgeschlagen'); return; }
+
+    S.flow.status = toActive ? 'active' : 'paused';
+    S.changed = true;
+    markState(S);
+    ok(toActive ? 'Kampagne l\u00e4uft' : 'Kampagne pausiert');
   }
 
   async function open(id, onClose) {
@@ -223,9 +250,8 @@
         type: type,
         config: {},
         x: base ? base.x + (port === 'no' ? 200 : 0) : 320,
-        // Ohne Vorgaenger versetzt ablegen, sonst stapeln sich die Kaesten
-        // deckungsgleich uebereinander und wirken wie ein einziger.
-        y: base ? base.y + 150 : 220 + (S.nodes.length % 6) * 30
+        // Ohne Vorgaenger versetzt ablegen, sonst stapeln sich die Kaesten.
+        y: base ? base.y + 160 : 220 + (S.nodes.length % 6) * 30
       };
       S.nodes.push(n);
       if (fromKey) S.connect(fromKey, port || 'out', n.key);
@@ -249,8 +275,7 @@
 
     /**
      * Startelement austauschen statt ein zweites anzulegen. Die Kanten des
-     * alten Starts bleiben erhalten — der Ablauf dahinter aendert sich ja
-     * nicht, nur der Ausloeser.
+     * alten Starts bleiben — der Ablauf dahinter aendert sich ja nicht.
      */
     S.setStart = function (type) {
       if (!S.isStart(type)) return null;
@@ -332,6 +357,7 @@
       var a = b.getAttribute('data-act');
       if (a === 'close') close();
       else if (a === 'save') save(S);
+      else if (a === 'publish') publish(S);
       else if (a === 'tidy') { layout(S); S.draw(); }
     });
 
