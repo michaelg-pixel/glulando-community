@@ -1,5 +1,9 @@
 /**
- * member-hermes-autoresponder.js v1.0 (25.08.2026)
+ * member-hermes-autoresponder.js v1.1 (25.08.2026)
+ * v1.1: Zustandsfarbe der Kugel. Rot, wenn etwas schieflaeuft
+ *       (Zustellwerte im roten Bereich, Kontingent voll), gruen, wenn
+ *       alles eingerichtet ist. Die Farbe bleibt stehen, solange der
+ *       Zustand besteht — die Sprechblase kommt nur einmal.
  *
  * Haengt Hermes an den Autoresponder-Bereich: Overlay beim ersten Besuch,
  * danach gedockte Kugel, die den Fortschritt beobachtet.
@@ -7,6 +11,10 @@
  * GRUNDREGEL: Hermes meldet sich bei ZUSTANDSWECHSEL, nicht bei
  * Seitenaufrufen. Jeder Hinweis genau einmal je Sitzung (Dedupe im
  * Bubble-Modul). Ein Agent, der bei jedem Klick redet, wird ignoriert.
+ *
+ * WARUM FARBE UND TEXT GETRENNT SIND: eine Warnung, die dauerhaft als
+ * Sprechblase im Bild steht, wird weggeklickt und danach nicht mehr
+ * gesehen. Die Farbe traegt den Dauerzustand, der Text den Anlass.
  *
  * Wer "eigene Software" gewaehlt hat, bekommt KEINE Schritt-Hinweise zum
  * Autoresponder. Hermes bleibt trotzdem erreichbar.
@@ -26,12 +34,52 @@
     return location.pathname === HOME || location.pathname.indexOf(HOME + '/') === 0;
   }
   function hz() { return window.GLHermes || null; }
+  function mood(m) {
+    var o = window.GLHermesOrb;
+    if (o && o.setMood) o.setMood(m);
+  }
+
+  // ── Stoerung erkennen ────────────────────────────────────────────
+  /**
+   * Zustaende, bei denen Handeln noetig ist. Bewusst nur harte,
+   * nachpruefbare Werte — eine Warnung, die auf Vermutung beruht,
+   * entwertet alle folgenden.
+   */
+  function trouble(ov) {
+    var s = (ov && ov.stats) || {};
+    var h = s.health || {};
+    var u = ov && ov.usage;
+
+    if (h.bounce_rate >= 5) {
+      return {
+        key: 'w_bounce',
+        text: 'Deine unzustellbaren Adressen liegen bei ' + h.bounce_rate + ' %. ' +
+              'Ab 5 % drosseln Anbieter die Zustellung. Bereinige die Liste, ' +
+              'bevor du weiter versendest.',
+        act: { label: 'Betroffene ansehen', go: HOME + '/kontakte' }
+      };
+    }
+    if (h.complaint_rate >= 0.1) {
+      return {
+        key: 'w_compl',
+        text: 'Die Beschwerdequote liegt bei ' + h.complaint_rate + ' %. Ab 0,1 % ' +
+              'wird es kritisch. Meist liegt es an zu seltenem Versand oder ' +
+              'Empf\u00e4ngern, die dich nicht mehr einordnen k\u00f6nnen.',
+        act: { label: 'Betroffene ansehen', go: HOME + '/kontakte' }
+      };
+    }
+    if (u && u.limit > 0 && u.used >= u.limit) {
+      return {
+        key: 'w_quota',
+        text: 'Dein Kontingent ist voll (' + u.used + ' von ' + u.limit + ' Kontakten). ' +
+              'Neue Anmeldungen laufen ins Leere, bis du die Stufe wechselst.'
+      };
+    }
+    return null;
+  }
 
   // ── Schritt bestimmen ────────────────────────────────────────────
-  /**
-   * Liefert {key,text,act}. Reihenfolge = Reihenfolge der Ersten Schritte
-   * auf der Startseite, damit Agent und Oberflaeche nicht auseinanderlaufen.
-   */
+  /** Liefert {key,text,act}. Immer genau der naechste Schritt, nie mehrere. */
   function nextStep(active, ov) {
     if (!active) {
       return {
@@ -83,6 +131,7 @@
     }
     return {
       key: 'done',
+      done: true,
       text: 'Deine Basis l\u00e4uft. Ab jetzt geht es nicht mehr ums Einrichten, ' +
             'sondern um Rhythmus: regelm\u00e4\u00dfig schreiben, Zahlen lesen, ' +
             'nachsteuern.'
@@ -102,8 +151,11 @@
       if (active) {
         ov = await API.get('/member/autoresponder/overview').catch(function () { return null; });
       }
-      var step = nextStep(active, ov);
-      if (step && hz()) hz().say(step.key, step.text, step.act);
+
+      var bad = active ? trouble(ov) : null;
+      var step = bad || nextStep(active, ov);
+      mood(bad ? 'alert' : (step.done ? 'ok' : null));
+      if (hz()) hz().say(step.key, step.text, step.act);
     } catch (e) { /* still — der Bereich muss ohne Hermes funktionieren */ }
     _busy = false;
   }
@@ -113,7 +165,7 @@
     if (!hz()) return;
     if (w === 'ar') {
       hz().say('hi', 'Gut. Ich beobachte ab jetzt deine Schritte und melde mich ' +
-        'nur, wenn etwas ansteht.');
+        'nur, wenn etwas ansteht. Wird die Kugel rot, l\u00e4uft etwas schief.');
       setTimeout(check, 4000);
     } else if (w === 'ext') {
       hz().say('ext', 'Verstanden \u2014 beim Versand halte ich mich raus. Frag ' +
@@ -143,6 +195,7 @@
     } else if (!here && _on) {
       _on = false;
       if (_poll) { clearInterval(_poll); _poll = null; }
+      mood(null);
       if (hz()) hz().undock();
       var ov = document.getElementById('gl-hz-ov');
       if (ov) ov.remove();
