@@ -1,6 +1,7 @@
 <?php
 /**
- * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.3 (25.08.2026)
+ * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.4 (25.08.2026)
+ * v1.4: + Grafische Kampagnen (MemberAutoresponderFlowController)
  * v1.3: + Sequenzen und Schritte (MemberAutoresponderSequenceController)
  * v1.2: + GET /overview (Kennzahlen der Startseite)
  * v1.1: + POST /activate (Free-Tier per Klick anlegen)
@@ -18,6 +19,7 @@
 
 use Glulando\Controllers\MemberAutoresponderController;
 use Glulando\Controllers\MemberAutoresponderSequenceController;
+use Glulando\Controllers\MemberAutoresponderFlowController;
 use Glulando\Middleware\AuthMiddleware;
 
 return function ($router) {
@@ -50,5 +52,18 @@ return function ($router) {
         $r->get('/sequences/{id}',    [MemberAutoresponderSequenceController::class, 'show']);
         $r->patch('/sequences/{id}',  [MemberAutoresponderSequenceController::class, 'update']);
         $r->delete('/sequences/{id}', [MemberAutoresponderSequenceController::class, 'destroy']);
+
+        // ── Grafische Kampagnen (Buehne) ──────────────────────────
+        // /flows/catalog MUSS vor /flows/{id} stehen, sonst faengt die
+        // Wildcard das Wort "catalog" als Id ein.
+        $r->get('/flows',         [MemberAutoresponderFlowController::class, 'index']);
+        $r->get('/flows/catalog', [MemberAutoresponderFlowController::class, 'catalog']);
+        $r->post('/flows',        [MemberAutoresponderFlowController::class, 'store']);
+
+        $r->put('/flows/{id}/graph', [MemberAutoresponderFlowController::class, 'saveGraph']);
+
+        $r->get('/flows/{id}',    [MemberAutoresponderFlowController::class, 'show']);
+        $r->patch('/flows/{id}',  [MemberAutoresponderFlowController::class, 'update']);
+        $r->delete('/flows/{id}', [MemberAutoresponderFlowController::class, 'destroy']);
     }, [new AuthMiddleware()]);
 };
