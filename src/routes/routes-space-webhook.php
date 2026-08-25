@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando — Webhook Routes v1.3 (Digistore24 + Mailjet)
+ * glulando — Webhook Routes v1.4 (Digistore24 + Mailjet)
+ *
+ * v1.4 25.08.2026: + Hermes-Abo-Webhook /api/webhooks/digistore24/hermes.
+ *   Eigener Endpunkt, weil Hermes ein Abo je NUTZER ist und auf dessen
+ *   eigenen Autoresponder-Mandanten wirkt — die bestehenden Webhooks
+ *   arbeiten dagegen webapp-/tenantbezogen ueber feature_purchases.
+ *   Bewusst hier registriert: diese Datei wird nachweislich geladen, so
+ *   entfaellt ein weiterer Eingriff in api.php.
  *
  * v1.3 06.08.2026: + Mailjet-Event-Webhook /api/webhooks/mailjet.
  *   Fuellt aus bounce/blocked/spam/unsub die Sperrliste (mail_suppression)
@@ -34,6 +41,7 @@
  */
 use Glulando\Controllers\SpaceDigistoreController;
 use Glulando\Controllers\TransformationDigistoreController;
+use Glulando\Controllers\HermesDigistoreController;
 use Glulando\Controllers\MailjetEventController;
 
 return function ($router) {
@@ -50,6 +58,11 @@ return function ($router) {
     // als IPN-Adresse in Digistore24 eintragen.
     $router->post('/api/webhooks/digistore24/transformation',    [TransformationDigistoreController::class, 'webhook']);
     $router->post('/api/v1/webhooks/digistore24/transformation', [TransformationDigistoreController::class, 'webhook']);
+
+    // ── v1.4: Hermes-Abo (49,90 EUR/Monat) ──────────────────────
+    // Diese URL NUR beim Hermes-Produkt als IPN-Adresse eintragen.
+    $router->post('/api/webhooks/digistore24/hermes',    [HermesDigistoreController::class, 'webhook']);
+    $router->post('/api/v1/webhooks/digistore24/hermes', [HermesDigistoreController::class, 'webhook']);
 
     // ── v1.3: Mailjet Event-Webhook (Bounce/Blocked/Spam/Unsub) ─
     // In Mailjet unter "Event Notifications" eintragen, inkl. ?secret=…
