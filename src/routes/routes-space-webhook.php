@@ -1,6 +1,14 @@
 <?php
 /**
- * glulando — Webhook + Zaehl-Routen v1.6 (Digistore24, Mailjet, Tracking)
+ * glulando — Webhook + Zaehl-Routen v1.7 (Digistore24, Mailjet, SES, Tracking)
+ *
+ * v1.7 25.08.2026: + SES-Ereignisse ueber Amazon SNS
+ *   POST /api/webhooks/ses — Bounces und Beschwerden landen in
+ *   mail_suppression. Muss VOR dem ersten Kampagnenversand ueber SES
+ *   erreichbar sein: AWS setzt den Versand bei 5 % Bounces oder 0,1 %
+ *   Beschwerden aus, und ohne diese Rueckmeldung faellt das erst auf,
+ *   wenn nichts mehr rausgeht.
+ *   Public ohne Auth — jede Meldung wird im Controller signaturgeprueft.
  *
  * v1.6 25.08.2026: + Zaehlpixel und Klick-Weiterleitung der Kampagnen-Mails
  *   GET /t/o/{token}.gif  und  GET /t/c/{token}?u=…
@@ -36,6 +44,7 @@ use Glulando\Controllers\HermesDigistoreController;
 use Glulando\Controllers\ArDigistoreController;
 use Glulando\Controllers\ArTrackController;
 use Glulando\Controllers\MailjetEventController;
+use Glulando\Controllers\SnsEventController;
 
 return function ($router) {
     // ── Space-Kaeufe (unveraendert) ─────────────────────────────
@@ -67,4 +76,10 @@ return function ($router) {
     // ── v1.3: Mailjet Event-Webhook (Bounce/Blocked/Spam/Unsub) ─
     $router->post('/api/webhooks/mailjet',    [MailjetEventController::class, 'webhook']);
     $router->post('/api/v1/webhooks/mailjet', [MailjetEventController::class, 'webhook']);
+
+    // ── v1.7: SES-Ereignisse ueber SNS ──────────────────────────
+    // Diese Adresse als HTTPS-Ziel im SNS-Thema eintragen. SNS schickt
+    // zuerst eine Bestaetigungsanfrage; der Controller quittiert sie selbst.
+    $router->post('/api/webhooks/ses',    [SnsEventController::class, 'webhook']);
+    $router->post('/api/v1/webhooks/ses', [SnsEventController::class, 'webhook']);
 };
