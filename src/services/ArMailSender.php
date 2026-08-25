@@ -1,0 +1,260 @@
+<?php
+/**
+ * glulando.de — ArMailSender v1.0 (25.08.2026)
+ *
+ * Versendet Kampagnenmails EINES Autoresponder-Kunden ueber Amazon SES,
+ * unter dessen eigener Absenderdomain und mit dessen Impressum.
+ *
+ * ABGRENZUNG zu MailService: der sendet unter glulando.de ueber Mailjet und
+ * haengt das glulando-Impressum an. Fuer Kundenkampagnen ist beides falsch —
+ * rechtlich (fremdes Impressum unter fremder Werbung) und fuer die
+ * Zustellbarkeit (Beschwerden wuerden auf unsere Domain schlagen).
+ * MailService bleibt unveraendert und weiter zustaendig fuer alles
+ * Transaktionale.
+ *
+ * DREI SPERREN VOR JEDEM VERSAND — jede einzelne bricht ab:
+ *   1. Domain nicht bestaetigt  → gar nichts geht raus
+ *   2. Adresse auf der Sperrliste (Bounce/Beschwerde)
+ *   3. Monatskontingent erschoepft → Versand PAUSIERT, nicht still verworfen
+ *
+ * Der Grund kommt als Text zurueck (`reason`), damit die Oberflaeche dem
+ * Kunden sagen kann, WARUM nichts passiert ist.
+ *
+ * OFFEN: List-Unsubscribe-Kopf (RFC 8058). Der Abmeldelink im Fuss ist
+ * rechtlich ausreichend; der Kopf ist ein Zustellbarkeitsvorteil und kommt
+ * dazu, sobald AwsSesClient eigene Kopfzeilen unterstuetzt.
+ */
+
+namespace Glulando\Services;
+
+use Glulando\Core\Database;
+
+class ArMailSender
+{
+    /** Absender-Postfach, solange der Kunde keins gewaehlt hat. */
+    private const DEFAULT_LOCAL = 'kontakt';
+
+    private static array $accCache = [];
+
+    /**
+     * Eine Kampagnenmail senden.
+     *
+     * @return array{ok:bool,reason:string,message_id:string}
+     */
+    public static function send(int $webappId, array $to, string $subject, string $html): array
+    {
+        $email = strtolower(trim((string)($to['email'] ?? '')));
+        $name  = trim((string)($to['name'] ?? ''));
+        $cid   = (int)($to['contact_id'] ?? 0);
+
+        if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            return self::out(false, 'Empfängeradresse ungültig.');
+        }
+        if (trim($subject) === '' || trim($html) === '') {
+            return self::out(false, 'Betreff oder Inhalt fehlt.');
+        }
+
+        $acc = self::account($webappId);
+        if (!$acc) return self::out(false, 'Kein Autoresponder-Konto zu diesem Bereich.');
+
+        $ready = self::ready($acc);
+        if (!$ready['ok']) return self::out(false, $ready['reason']);
+
+        // Sperrliste: eine tote oder beschwerdefuehrende Adresse wird nie
+        // wieder angeschrieben — auch nicht von einem anderen Mandanten.
+        // Die Reputation haengt an unserem AWS-Konto, nicht am Kunden.
+        if (MailSuppressionService::isSuppressed($email, 'marketing')) {
+            return self::out(false, 'Adresse steht auf der Sperrliste.');
+        }
+
+        $domain = (string)$acc->sending_domain;
+        $local  = self::localPart((string)($acc->from_local ?? ''));
+        $from   = $local . '@' . $domain;
+
+        $body = self::withFooter($html, $acc, $cid, $email);
+
+        $res = (new AwsSesClient())->send([
+            'from'      => $from,
+            'from_name' => trim((string)($acc->from_name ?? '')) ?: $domain,
+            'reply_to'  => (string)($acc->reply_to ?? ''),
+            'to'        => $email,
+            'subject'   => $subject,
+            'html'      => $body,
+            'text'      => self::plain($body),
+        ]);
+
+        if (empty($res['ok'])) {
+            return self::out(false, $res['error'] ?: 'Versand fehlgeschlagen.');
+        }
+
+        self::countUp((int)$acc->user_id);
+        return self::out(true, '', (string)($res['message_id'] ?? ''));
+    }
+
+    /**
+     * Darf dieses Konto gerade senden? Auch fuer die Oberflaeche gedacht —
+     * der Kunde soll den Grund VOR dem Start einer Kampagne sehen.
+     *
+     * @return array{ok:bool,reason:string}
+     */
+    public static function ready(object $acc): array
+    {
+        if ((string)($acc->status ?? '') !== 'active') {
+            return ['ok' => false, 'reason' => 'Konto ist nicht aktiv.'];
+        }
+        if ((string)($acc->domain_status ?? 'none') !== 'verified' || empty($acc->sending_domain)) {
+            return ['ok' => false, 'reason' => 'Absenderdomain ist noch nicht bestätigt.'];
+        }
+        if (!(new AwsSesClient())->configured()) {
+            return ['ok' => false, 'reason' => 'Versand ist derzeit nicht verfügbar.'];
+        }
+        if (self::quotaExceeded($acc)) {
+            return ['ok' => false, 'reason' => 'Monatskontingent erreicht. Versand pausiert.'];
+        }
+        return ['ok' => true, 'reason' => ''];
+    }
+
+    /** Verbrauch des laufenden Monats. Fuer Anzeige und Warnhinweis. */
+    public static function usage(object $acc): array
+    {
+        $limit = (int)($acc->mails_limit_month ?? 0);
+        $used  = ((string)($acc->mails_month ?? '') === date('Y-m'))
+            ? (int)($acc->mails_sent_month ?? 0)
+            : 0;
+        return [
+            'used'     => $used,
+            'limit'    => $limit,
+            'left'     => max(0, $limit - $used),
+            'exceeded' => $limit > 0 && $used >= $limit,
+        ];
+    }
+
+    // ────────────────────────────────────────────── Abmeldung
+
+    /** Signierter, mandantensicherer Abmelde-Schluessel je Kontakt. */
+    public static function unsubToken(int $contactId): string
+    {
+        if ($contactId <= 0) return '';
+        return $contactId . '.' . substr(hash_hmac('sha256', 'ar-unsub-' . $contactId, self::secret()), 0, 24);
+    }
+
+    /** @return int Kontakt-Id bei gueltigem Schluessel, sonst 0. */
+    public static function verifyUnsub(string $token): int
+    {
+        if (!str_contains($token, '.')) return 0;
+        [$id, $sig] = explode('.', $token, 2);
+        $id = (int)$id;
+        if ($id <= 0) return 0;
+        return hash_equals(substr(hash_hmac('sha256', 'ar-unsub-' . $id, self::secret()), 0, 24), $sig) ? $id : 0;
+    }
+
+    // ────────────────────────────────────────────── intern
+
+    private static function account(int $webappId): ?object
+    {
+        if ($webappId <= 0) return null;
+        if (array_key_exists($webappId, self::$accCache)) return self::$accCache[$webappId];
+        try {
+            $row = Database::getInstance()->queryOne(
+                "SELECT * FROM autoresponder_accounts WHERE webapp_id = ? LIMIT 1",
+                [$webappId]
+            );
+            return self::$accCache[$webappId] = ($row ?: null);
+        } catch (\Throwable $e) {
+            error_log('[ArMail] account: ' . $e->getMessage());
+            return self::$accCache[$webappId] = null;
+        }
+    }
+
+    private static function quotaExceeded(object $acc): bool
+    {
+        $u = self::usage($acc);
+        return $u['exceeded'];
+    }
+
+    /**
+     * Zaehler hochsetzen. Der Monatswechsel setzt still zurueck — ohne
+     * eigenen Cron und ohne dass ein vergessener Job den Versand blockiert.
+     */
+    private static function countUp(int $userId): void
+    {
+        if ($userId <= 0) return;
+        try {
+            Database::getInstance()->execute(
+                "UPDATE autoresponder_accounts
+                    SET mails_sent_month = IF(mails_month = ?, mails_sent_month + 1, 1),
+                        mails_month = ?,
+                        updated_at = NOW()
+                  WHERE user_id = ?",
+                [date('Y-m'), date('Y-m'), $userId]
+            );
+        } catch (\Throwable $e) {
+            error_log('[ArMail] countUp: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Abmeldelink und Impressum anhaengen. Beides ist Pflicht in jeder
+     * Werbemail (§ 7 UWG, § 5 TMG). Fehlt das Impressum des Kunden, wird
+     * trotzdem gesendet — aber mit deutlichem Hinweis im Fuss, damit die
+     * Luecke auffaellt und nicht unbemerkt bleibt.
+     */
+    private static function withFooter(string $html, object $acc, int $contactId, string $email): string
+    {
+        $base  = rtrim(getenv('APP_URL') ?: 'https://glulando.de', '/');
+        $token = self::unsubToken($contactId);
+        $url   = $token !== ''
+            ? $base . '/ab/' . rawurlencode($token)
+            : $base . '/unsubscribe?t=' . urlencode(UnsubscribeService::makeToken($email));
+
+        $imprint = trim((string)($acc->imprint ?? ''));
+        $imprint = $imprint !== ''
+            ? nl2br(htmlspecialchars($imprint, ENT_QUOTES, 'UTF-8'))
+            : '<em>Impressum noch nicht hinterlegt.</em>';
+
+        $footer = '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" '
+            . 'style="margin-top:28px;"><tr><td align="center" style="padding:16px;border-top:1px solid #e2e8f0;">'
+            . '<p style="margin:0 0 8px;font-size:11px;line-height:1.6;color:#94a3b8;'
+            . 'font-family:-apple-system,BlinkMacSystemFont,sans-serif;">'
+            . '<a href="' . $url . '" style="color:#64748b;text-decoration:underline;">Abmelden</a></p>'
+            . '<p style="margin:0;font-size:11px;line-height:1.6;color:#94a3b8;'
+            . 'font-family:-apple-system,BlinkMacSystemFont,sans-serif;">' . $imprint . '</p>'
+            . '</td></tr></table>';
+
+        return str_contains($html, '</body>')
+            ? str_replace('</body>', $footer . '</body>', $html)
+            : $html . $footer;
+    }
+
+    /** Textfassung — ohne sie landen HTML-only-Mails schneller im Spam. */
+    private static function plain(string $html): string
+    {
+        $t = preg_replace('#<(br|/p|/div|/tr)[^>]*>#i', "\n", $html);
+        $t = strip_tags((string)$t);
+        $t = html_entity_decode($t, ENT_QUOTES, 'UTF-8');
+        $t = preg_replace("/\n{3,}/", "\n\n", (string)$t);
+        return trim((string)$t);
+    }
+
+    /**
+     * Nur erlaubte Zeichen im Postfachnamen. Ein ungeprueftes Feld landet
+     * sonst direkt im Absenderkopf.
+     */
+    private static function localPart(string $raw): string
+    {
+        $l = strtolower(trim($raw));
+        $l = preg_replace('/[^a-z0-9._\-]/', '', $l) ?? '';
+        $l = trim($l, '.-_');
+        return $l !== '' ? mb_substr($l, 0, 64) : self::DEFAULT_LOCAL;
+    }
+
+    private static function secret(): string
+    {
+        return (string)(getenv('ENCRYPTION_KEY') ?: getenv('JWT_SECRET') ?: 'glulando-ar');
+    }
+
+    private static function out(bool $ok, string $reason, string $id = ''): array
+    {
+        return ['ok' => $ok, 'reason' => $reason, 'message_id' => $id];
+    }
+}
