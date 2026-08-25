@@ -1,26 +1,21 @@
 /**
- * member-ar-palette.js v1.3 (25.08.2026)
- * v1.3: TIPPEN AUF DEM TELEFON GING VERLOREN. Ein Tipp mit dem Finger
- *       wackelt fast immer ein paar Pixel; v1.2 hat das als Zug gewertet,
- *       ueber der Schiene losgelassen (also nicht auf der Flaeche), nichts
- *       abgelegt und den folgenden Klick verschluckt — es passierte gar
- *       nichts. Jetzt: hoehere Schwelle fuer den Finger, und ein Zug, der
- *       NICHT auf der Flaeche endet, merkt die Kachel einfach vor.
- * v1.2: Eigenes Ziehen per Pointer-Events statt HTML5-Drag (`draggable`
- *       auf einem <button> startet je nach Browser gar nichts, auf Touch nie).
- * v1.1: Dunkler Zustand unter dem Zeiger.
+ * member-ar-palette.js v1.4 (25.08.2026)
+ * v1.4: EREIGNISELEMENTE WAREN UNSICHTBAR. Sie legen keinen neuen Kasten
+ *       an, sondern tauschen den vorhandenen Start aus — der blieb aber an
+ *       seiner alten Stelle (oft ausserhalb des Bildausschnitts). Auf dem
+ *       Telefon sah das aus, als passiere nichts. Jetzt springt der Start
+ *       an die Stelle, an der abgelegt wurde, und seine Felder oeffnen
+ *       sich gleich: der Ausloeser braucht fast immer eine Angabe (Tag,
+ *       Produkt), und seine alte Angabe wurde beim Wechsel verworfen.
+ * v1.3: Fingerwackeln nicht mehr als Zug werten.
+ * v1.2: Eigenes Ziehen per Pointer-Events statt HTML5-Drag.
  *
  * Elementeschiene links auf der Buehne (auf dem Telefon unter der Flaeche).
  *
  * ZWEI WEGE, EIN ELEMENT ZU SETZEN:
  *   Ziehen  — Kachel auf die Flaeche ziehen (Maus wie Finger)
  *   Tippen  — Kachel antippen (markiert), dann auf die Flaeche tippen
- * Beide Wege enden in placeAt(). Der Tipp-Weg ist auf dem Telefon der
- * verlaessliche, weil der Browser einen Zug ueber eine scrollende Schiene
- * jederzeit abbrechen darf.
- *
- * EREIGNISELEMENTE ersetzen den vorhandenen Start, statt einen zweiten
- * anzulegen — mehr als ein Startpunkt ist im Modell nicht vorgesehen.
+ * Beide Wege enden in drop().
  *
  * Kein MutationObserver.
  */
@@ -60,12 +55,8 @@
       '.gl-arp-t.on{background:#0f172a;border-color:#0891B2;color:#fff;box-shadow:0 0 0 3px rgba(8,145,178,.28)}' +
       '.gl-arp-t i{font-style:normal;font-size:15px;flex-shrink:0}' +
       '.gl-arp-note{font-size:10.5px;color:#94a3b8;line-height:1.45;padding:6px 4px 2px}' +
-      /* Schattenbild am Zeiger. Ohne Zeigerereignisse, sonst faengt es das
-         Loslassen ab und nichts wird abgelegt. */
       '.gl-arp-ghost{position:fixed;z-index:10090;pointer-events:none;transform:translate(-50%,-50%);display:flex;align-items:center;gap:8px;padding:9px 12px;border-radius:10px;background:#0f172a;color:#fff;font-size:12.5px;font-weight:600;box-shadow:0 8px 22px rgba(15,23,42,.35)}' +
       '.gl-arcv.gl-arp-over{outline:2px dashed #0891B2;outline-offset:-6px}' +
-      /* Hinweis, solange eine Kachel vorgemerkt ist — sonst tippt man auf
-         die Kachel und glaubt, es sei nichts passiert. */
       '.gl-arp-tip{position:fixed;left:50%;bottom:72px;transform:translateX(-50%);z-index:10085;background:#0f172a;color:#fff;font-size:12.5px;font-weight:600;padding:9px 14px;border-radius:99px;box-shadow:0 8px 22px rgba(15,23,42,.35);pointer-events:none}' +
       '@media(max-width:760px){' +
         '#gl-arp{width:auto;order:2;border-right:0;border-top:1px solid #e2e8f0;max-height:32vh;padding:6px 8px}' +
@@ -190,12 +181,10 @@
       if (a) a.classList.remove('gl-arp-over');
       if (g) g.remove();
       if (!moved) return;              // reiner Tipp: der Klick-Weg uebernimmt
-      _noClick = true;                 // sonst wertet der Klick den Zug nochmal
-      // Falls kein Klick folgt, darf die Sperre nicht haengenbleiben.
+      _noClick = true;
       setTimeout(function () { _noClick = false; }, 400);
       if (ev.type === 'pointercancel') { setPending(host, t); return; }
-      // Nicht auf der Flaeche losgelassen? Dann war es gemeint wie ein Tipp:
-      // Kachel vormerken statt kommentarlos nichts zu tun.
+      // Nicht auf der Flaeche losgelassen? Dann war es gemeint wie ein Tipp.
       if (!placeAt(S, type, ev.clientX, ev.clientY)) setPending(host, t);
     }
 
@@ -217,8 +206,8 @@
       group('ev', 'Ereigniselemente', ev, '') +
       group('ac', 'Aufgabenelemente', ac, ' act') +
       '<div class="gl-arp-note">Element auf die Fl\u00e4che ziehen \u2014 oder antippen ' +
-        'und dann die Stelle antippen. Danach \u00fcber das Plus verbinden, ' +
-        'zum Bearbeiten den Kasten antippen.</div>';
+        'und dann die Stelle antippen. Ein Ereigniselement ersetzt den ' +
+        'vorhandenen Start, statt einen zweiten anzulegen.</div>';
 
     // Nur einmal binden: render() kann mehrfach laufen (Patch-Dateien
     // huellen es ein), doppelte Handler wuerden jeden Tipp zweimal werten.
@@ -246,13 +235,33 @@
   }
 
   /**
-   * Legt das Element ab. Ereigniselemente ersetzen den Start, alle anderen
-   * kommen als neuer Knoten an die angegebene Stelle.
+   * Legt das Element ab.
+   *
+   * AUFGABENELEMENTE kommen als neuer Knoten an die Ablagestelle.
+   *
+   * EREIGNISELEMENTE ersetzen den vorhandenen Start — mehr als ein
+   * Startpunkt ist im Modell nicht vorgesehen. Damit das sichtbar wird,
+   * springt der Start an die Ablagestelle; sonst bleibt er irgendwo oben
+   * links liegen und es wirkt, als sei nichts passiert. Seine Felder
+   * oeffnen sich gleich, weil die alte Angabe (Tag, Produkt) beim Wechsel
+   * des Ausloesers verworfen wird.
    */
   function drop(S, type, x, y) {
     if (!type || !S.meta(type)) return null;
-    if (S.isStart(type)) return S.setStart(type);
-    return S.addNodeAt(type, x, y);
+    if (!S.isStart(type)) return S.addNodeAt(type, x, y);
+
+    var n = S.setStart(type);
+    if (!n) return null;
+    n.x = Math.max(0, Math.round(x / 10) * 10);
+    n.y = Math.max(0, Math.round(y / 10) * 10);
+    S.markDirty();
+    // Nach dem Neuzeichnen oeffnen, sonst waere das Blatt vor dem Kasten da.
+    setTimeout(function () {
+      if (window.GLArNodeEditor && typeof window.GLArNodeEditor.open === 'function') {
+        window.GLArNodeEditor.open(S, n.key);
+      }
+    }, 0);
+    return n;
   }
 
   function pending() { return _pending; }
