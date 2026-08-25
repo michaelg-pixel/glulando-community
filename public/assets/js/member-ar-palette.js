@@ -1,5 +1,11 @@
 /**
- * member-ar-palette.js v1.0 (25.08.2026)
+ * member-ar-palette.js v1.1 (25.08.2026)
+ * v1.1: Die Kachel unter dem Zeiger wird DUNKEL — vorher war nur ein
+ *       zarter Rahmen zu sehen und man wusste bei zehn Kacheln nicht,
+ *       auf welcher man steht. Die angetippte (vorgemerkte) Kachel bleibt
+ *       dunkel mit Ring, damit sich beides unterscheidet.
+ *       Hinweistext an die neue Reihenfolge angepasst: setzen, verbinden,
+ *       dann bearbeiten.
  *
  * Elementeschiene links auf der Buehne. Zwei Gruppen: Ereigniselemente
  * (womit startet der Ablauf) und Aufgabenelemente (was passiert dann).
@@ -50,9 +56,16 @@
       '.gl-arp-g.zu .gl-arp-l{display:none}' +
       '.gl-arp-t{display:flex;align-items:center;gap:8px;padding:9px 10px;text-align:left;' +
         'border:1px solid #e2e8f0;border-radius:10px;background:#fff;cursor:grab;' +
-        'font-family:inherit;color:#0f172a;font-size:12.5px;font-weight:600;line-height:1.25}' +
-      '.gl-arp-t:hover{border-color:#a5f3fc;box-shadow:0 2px 6px rgba(8,145,178,.12)}' +
-      '.gl-arp-t.on{border-color:#0891B2;box-shadow:0 0 0 3px rgba(8,145,178,.18)}' +
+        'font-family:inherit;color:#0f172a;font-size:12.5px;font-weight:600;line-height:1.25;' +
+        'transition:background .12s,color .12s,border-color .12s}' +
+      /* Dunkel unter dem Zeiger: bei zehn Kacheln muss ohne Suchen klar
+         sein, auf welcher man gerade steht. */
+      '.gl-arp-t:hover,.gl-arp-t:focus-visible{background:#0f172a;border-color:#0f172a;' +
+        'color:#fff;outline:none}' +
+      '.gl-arp-t:active{cursor:grabbing}' +
+      /* Vorgemerkt (angetippt): dunkel bleibend, zusaetzlich mit Ring. */
+      '.gl-arp-t.on{background:#0f172a;border-color:#0891B2;color:#fff;' +
+        'box-shadow:0 0 0 3px rgba(8,145,178,.28)}' +
       '.gl-arp-t i{font-style:normal;font-size:15px;flex-shrink:0}' +
       '.gl-arp-note{font-size:10.5px;color:#94a3b8;line-height:1.45;padding:6px 4px 2px}' +
       /* ── Mobil: Schiene wandert unter die Flaeche ─────────────── */
@@ -65,9 +78,16 @@
         '.gl-arp-l{flex-direction:row;flex-wrap:nowrap;overflow-x:auto;gap:7px;' +
           'padding-bottom:2px}' +
         '.gl-arp-t{flex-shrink:0;cursor:pointer}' +
+        // Auf dem Telefon gibt es kein Schweben — Hover-Regeln wuerden nach
+        // dem Tippen haengenbleiben und wie eine Auswahl aussehen.
+        '.gl-arp-t:hover{background:#fff;border-color:#e2e8f0;color:#0f172a}' +
+        '.gl-arp-t.on{background:#0f172a;border-color:#0891B2;color:#fff}' +
         '.gl-arp-note{display:none}}' +
       'body.gl-ar-dark #gl-arp{background:#111C33;border-color:#1e2d4d}' +
       'body.gl-ar-dark .gl-arp-t{background:#0B1220;border-color:#1e2d4d;color:#e2e8f0}' +
+      // Schwarz auf dunklem Grund waere unsichtbar — dort hellt die Kachel auf.
+      'body.gl-ar-dark .gl-arp-t:hover,body.gl-ar-dark .gl-arp-t.on{background:#0891B2;' +
+        'border-color:#22D3EE;color:#fff}' +
       'body.gl-ar-dark .gl-arp-h{background:rgba(34,211,238,.16);color:#a5f3fc}' +
       'body.gl-ar-dark .gl-arp-h.act{background:rgba(245,158,11,.18);color:#fcd34d}';
     var s = document.createElement('style');
@@ -105,8 +125,9 @@
     host.innerHTML =
       group('ev', 'Ereigniselemente', ev, '') +
       group('ac', 'Aufgabenelemente', ac, ' act') +
-      '<div class="gl-arp-note">Element auf die Fl\u00e4che ziehen \u2014 ' +
-        'oder antippen und dann die Stelle antippen.</div>';
+      '<div class="gl-arp-note">Element auf die Fl\u00e4che ziehen (oder antippen ' +
+        'und die Stelle antippen). Danach \u00fcber das Plus verbinden \u2014 ' +
+        'zum Bearbeiten den Kasten antippen.</div>';
 
     host.addEventListener('click', function (e) {
       var f = e.target.closest ? e.target.closest('[data-fold]') : null;
