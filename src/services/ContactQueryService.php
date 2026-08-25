@@ -1,8 +1,13 @@
 <?php
 /**
- * glulando.de — ContactQueryService v1.0 (25.08.2026)
+ * glulando.de — ContactQueryService v1.1 (25.08.2026)
  *
- * Lesende Seite von ContactService: Segmente, Zaehlungen, Admin-Suche.
+ * v1.1: search() kennt `days` — Neuzugaenge der letzten N Tage. Damit
+ *       koennen die Kennzahlen der Startseite ("Neu, 7 Tage") direkt in
+ *       die gefilterte Liste fuehren. Bezugsfeld ist bewusst created_at:
+ *       "neu" heisst dazugekommen, nicht zuletzt geaendert.
+ * v1.0: Lesende Seite von ContactService.
+ *
  * Getrennt gehalten, damit die schreibende Seite klein und pruefbar bleibt.
  *
  * Fail-silent: jede Methode liefert im Fehlerfall ein leeres Ergebnis, nie
@@ -93,8 +98,8 @@ class ContactQueryService
     }
 
     /**
-     * Kontaktliste fuers Admin-UI.
-     * @param array $f q, status, tag, limit, offset
+     * Kontaktliste fuers UI.
+     * @param array $f q, status, tag, days, limit, offset
      * @return array{rows:array,total:int}
      */
     public static function search(int $webappId, array $f = []): array
@@ -127,6 +132,13 @@ class ContactQueryService
                                         JOIN contact_tags t ON t.id = a.tag_id
                                         WHERE a.contact_id = c.id AND t.webapp_id = c.webapp_id AND t.tag_key = ?)";
                 $args[] = $tag;
+            }
+            // Gedeckelt und als Ganzzahl interpoliert — INTERVAL nimmt in
+            // MySQL keinen Platzhalter entgegen.
+            $days = (int)($f['days'] ?? 0);
+            if ($days > 0) {
+                $days = min(365, $days);
+                $where .= " AND c.created_at >= DATE_SUB(NOW(), INTERVAL {$days} DAY)";
             }
 
             $cnt   = $db->queryOne("SELECT COUNT(*) AS c FROM contacts c WHERE {$where}", $args);
