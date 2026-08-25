@@ -1,5 +1,9 @@
 /**
- * member-autoresponder.js v2.1 (25.08.2026)
+ * member-autoresponder.js v2.2 (25.08.2026)
+ * v2.2: + Bereich "Sequenzen" (/autoresponder/sequenzen). Route und Kachel
+ *       liegen hier, das Rendern in member-autoresponder-sequences.js. Die
+ *       neuen Unterseiten bringen ihre Farben selbst mit (Petrol direkt im
+ *       CSS), deshalb waechst theme() nicht mit.
  * v2.1: FARBSCHEMA. Lila/Indigo raus, Petrol (Teal/Cyan) rein. Die
  *       Akzentfarben lagen verstreut in fuenf Dateien; statt fuenf Dateien
  *       anzufassen, definiert diese Shell die Palette an EINER Stelle und
@@ -32,6 +36,7 @@
   var IMMERSIVE = 'gl-ar-immersive';
   var HOME = '/autoresponder';
   var CONTACTS = '/autoresponder/kontakte';
+  var SEQUENCES = '/autoresponder/sequenzen';
   var _shell = false;
 
   // ── Palette ──────────────────────────────────────────────────────
@@ -196,7 +201,8 @@
   function tiles() {
     // Nur Bereiche, die es gibt. Waechst mit den Ausbaustufen.
     var items = [
-      ['\uD83D\uDC65', 'Kontakte', 'Liste, Suche, Tags', CONTACTS]
+      ['\uD83D\uDC65', 'Kontakte', 'Liste, Suche, Tags', CONTACTS],
+      ['\u26A1', 'Sequenzen', 'Automatisch anschreiben', SEQUENCES]
     ];
     return '<div class="gl-ar-tiles">' + items.map(function (i) {
       return '<button class="gl-ar-tile" data-go="' + i[3] + '">' +
@@ -292,10 +298,26 @@
     }
   }
 
+  async function PageSequences(_, el) {
+    if (typeof Layout !== 'undefined' && Layout.setTitle) Layout.setTitle('Sequenzen');
+    injectStyles();
+    manageShell();
+    frame(el);
+    var ok = await guard(function () { PageSequences(_, el); });
+    if (!ok) return;
+    if (window.GLAutoresponderSequences) {
+      window.GLAutoresponderSequences.render(document.getElementById('gl-ar-root'));
+    } else {
+      document.getElementById('gl-ar-root').innerHTML =
+        '<div class="gl-ar-empty">Bereich wird gerade geladen. Bitte neu laden.</div>';
+    }
+  }
+
   // Von den Unterseiten genutzt.
   window.GLAutoresponder = {
     HOME: HOME,
     CONTACTS: CONTACTS,
+    SEQUENCES: SEQUENCES,
     COLORS: C,
     esc: esc,
     quota: quota,
@@ -305,8 +327,9 @@
   };
 
   if (typeof Router !== 'undefined' && Router.add) {
-    // Statische Unterroute vor der Startseite registrieren.
+    // Statische Unterrouten VOR der Startseite registrieren.
     Router.add(CONTACTS, PageContacts, { auth: true });
+    Router.add(SEQUENCES, PageSequences, { auth: true });
     Router.add(HOME, PageHome, { auth: true });
   }
 
