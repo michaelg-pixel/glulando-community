@@ -1,5 +1,10 @@
 /**
- * member-autoresponder-onboarding.js v1.0 (25.08.2026)
+ * member-autoresponder-onboarding.js v1.1 (25.08.2026)
+ * v1.1: Der Schritt "Absenderdomain" hat jetzt eine Oberflaeche und damit
+ *       ein Ziel (/autoresponder/domain) statt des Zustands "bald". Der
+ *       Haken kommt weiterhin ausschliesslich aus domain.verified, also
+ *       aus echten DNS-Antworten.
+ * v1.0: Erstfassung.
  *
  * "Erste Schritte" auf der Autoresponder-Startseite: welche Schritte in
  * welcher Reihenfolge, was davon schon erledigt ist.
@@ -94,7 +99,7 @@
         d: 'Ohne eigene Domain landen deine Mails im Spam oder kommen gar nicht an. ' +
            'DKIM beweist dem Empf\u00e4nger, dass die Mail wirklich von dir stammt.',
         done: domainOk,
-        soon: true
+        go: '/autoresponder/domain'
       },
       {
         t: 'Erste Mail schreiben und senden',
