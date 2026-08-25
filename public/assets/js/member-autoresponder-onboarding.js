@@ -1,9 +1,15 @@
 /**
  * member-autoresponder-onboarding.js v1.1 (25.08.2026)
- * v1.1: Der Schritt "Absenderdomain" hat jetzt eine Oberflaeche und damit
- *       ein Ziel (/autoresponder/domain) statt des Zustands "bald". Der
- *       Haken kommt weiterhin ausschliesslich aus domain.verified, also
- *       aus echten DNS-Antworten.
+ *
+ * v1.1: Der Schritt "Absenderdomain" war als "bald" ohne Link markiert.
+ *       Seit member-autoresponder.js v2.4 gibt es die Route
+ *       /autoresponder/domain samt Oberflaeche (member-autoresponder-domain.js)
+ *       und Backend (MemberAutoresponderDomainController). Der Hinweis war
+ *       also veraltet — und ausgerechnet der wichtigste Schritt war damit
+ *       aus der Anleitung heraus nicht erreichbar.
+ *       Schritt 4 (erste Aussendung) bleibt bewusst auf "bald": der Versand
+ *       ueber SES ist noch nicht angeschlossen. Ein Link dorthin waere genau
+ *       der erfundene Fortschritt, den diese Datei vermeiden soll.
  * v1.0: Erstfassung.
  *
  * "Erste Schritte" auf der Autoresponder-Startseite: welche Schritte in
@@ -17,6 +23,11 @@
  * Schritte ohne fertige Oberflaeche bekommen bewusst KEINEN Link, sondern
  * den Zustand "in Vorbereitung". Ein Knopf, der ins Leere fuehrt, kostet
  * mehr Vertrauen als ein ehrlicher Hinweis.
+ *
+ * Die Klicks werden NICHT hier gebunden, sondern in
+ * member-autoresponder-home.js (Handler auf `.gl-aron-s[data-go]`). Diese
+ * Datei liefert nur HTML — deshalb kann sie mehrfach gerendert werden,
+ * ohne Handler zu stapeln.
  *
  * Blendet sich aus, sobald alle verfuegbaren Schritte erledigt sind —
  * eine Anleitung, die man nicht mehr braucht, ist nur noch Ballast.
@@ -60,11 +71,20 @@
       '.gl-aron-t small{display:block;font-size:11.5px;opacity:.75;margin-top:2px;' +
         'line-height:1.45}' +
       '.gl-aron-soon{font-size:10px;font-weight:700;text-transform:uppercase;' +
-        'letter-spacing:.4px;opacity:.7;flex-shrink:0;margin-top:3px}';
+        'letter-spacing:.4px;opacity:.7;flex-shrink:0;margin-top:3px}' +
+      /* Pfeil nur bei anklickbaren Schritten — auf dem Telefon ist sonst
+         nicht erkennbar, welche Zeile etwas tut und welche nur informiert. */
+      '.gl-aron-go{font-size:15px;line-height:1;opacity:.7;flex-shrink:0;margin-top:3px}';
     var s = document.createElement('style');
     s.id = 'gl-aron-styles';
     s.textContent = css;
     document.head.appendChild(s);
+  }
+
+  /** Pfad eines Bereichs, mit Rueckfallwert falls die Shell fehlt. */
+  function path(key, fallback) {
+    var g = window.GLAutoresponder || {};
+    return g[key] || fallback;
   }
 
   /**
@@ -79,27 +99,29 @@
     var domainOk = !!(r && r.domain && r.domain.verified);
     var sentOne = camps.some(function (x) { return x.status === 'sent' && x.sent > 0; });
 
+    var CONTACTS = path('CONTACTS', '/autoresponder/kontakte');
+
     var steps = [
       {
         t: 'Kontakte sammeln',
         d: 'Ohne Empf\u00e4nger l\u00e4uft nichts. Kontakte kommen aus deinen ' +
            'Anmeldeformularen oder du legst sie von Hand an.',
         done: (c.total || 0) > 0,
-        go: '/autoresponder/kontakte'
+        go: CONTACTS
       },
       {
         t: 'Mit Tags ordnen',
         d: 'Tags sind die Grundlage daf\u00fcr, gezielt statt an alle zu senden. ' +
            'Gezielte Mails werden seltener abbestellt.',
         done: tags.length > 0,
-        go: '/autoresponder/kontakte'
+        go: CONTACTS
       },
       {
         t: 'Absenderdomain mit DKIM verbinden',
         d: 'Ohne eigene Domain landen deine Mails im Spam oder kommen gar nicht an. ' +
            'DKIM beweist dem Empf\u00e4nger, dass die Mail wirklich von dir stammt.',
         done: domainOk,
-        go: '/autoresponder/domain'
+        go: path('DOMAIN', '/autoresponder/domain')
       },
       {
         t: 'Erste Mail schreiben und senden',
@@ -116,15 +138,16 @@
   }
 
   function step(x, i) {
-    var cls = 'gl-aron-s' + (x.done ? ' done' : (x.go ? ' go' : ''));
-    var attr = (!x.done && x.go) ? ' data-go="' + x.go + '"' : '';
-    var tag = 'div';
-    if (!x.done && x.go) tag = 'button';
+    var clickable = !x.done && !!x.go;
+    var cls = 'gl-aron-s' + (x.done ? ' done' : (clickable ? ' go' : ''));
+    var attr = clickable ? ' data-go="' + esc(x.go) + '"' : '';
+    var tag = clickable ? 'button' : 'div';
 
     return '<' + tag + ' class="' + cls + '"' + attr +
-      (tag === 'button' ? ' type="button"' : '') + '>' +
+      (clickable ? ' type="button"' : '') + '>' +
       '<span class="gl-aron-n">' + (x.done ? '\u2713' : (i + 1)) + '</span>' +
       '<span class="gl-aron-t"><b>' + esc(x.t) + '</b><small>' + esc(x.d) + '</small></span>' +
+      (clickable ? '<span class="gl-aron-go">\u2192</span>' : '') +
       (!x.done && x.soon ? '<span class="gl-aron-soon">bald</span>' : '') +
       '</' + tag + '>';
   }
