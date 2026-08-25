@@ -1,19 +1,21 @@
 /**
- * member-ar-seq-editor.js v1.0 (25.08.2026)
+ * member-ar-seq-editor.js v2.0 (25.08.2026)
+ * v2.0: EIGENE BUEHNE statt Liste. Die Sequenz oeffnet sich als eigene
+ *       Ebene mit festem Start-Element oben; darunter haengen E-Mails und
+ *       Wartezeiten als Kette. Wie bei Quentn gehoert der Start zur
+ *       Sequenz und laesst sich nicht entfernen.
  *
- * Bearbeitet das Element "E-Mail-Sequenz" (Knotentyp `sequence`): mehrere
- * Mails mit Abstaenden in EINEM Kasten, statt einer langen Kette aus
- * Mail/Warten/Mail auf der Buehne.
+ * WARUM KETTE STATT FREIER FLAECHE: innerhalb einer Sequenz wird nicht
+ * verzweigt (das Backend kennt dort nur eine Reihe). Eine frei
+ * verschiebbare Flaeche haette Freiheit vorgetaeuscht, die es nicht gibt.
  *
- * WARUM LISTE STATT ZWEITER BUEHNE: innerhalb einer Sequenz wird nicht
- * verzweigt — der Ablauf ist immer eine Reihe. Eine Liste mit Hoch/Runter
- * ist mit dem Daumen treffsicher, eine zweite Zoom-Flaeche waere es nicht.
+ * DATENMODELL (AutoresponderFlowSchema, 'sequence'): config.steps[] mit
+ * subject, body_html, cta_url, cta_text, delay_amount, delay_unit.
+ * Der Abstand gehoert zu der Mail, VOR der gewartet wird — ein
+ * Warten-Kasten ist also der Abstand der Mail darunter, und Warten ohne
+ * folgende Mail gibt es nicht.
  *
- * ABSTAND GILT ZUR VORHERIGEN MAIL. 0 = sofort beim Eintritt.
- * Feldnamen entsprechen exakt AutoresponderFlowSchema::cleanConfig().
- *
- * ADDITIV: haengt sich vor GLArNodeEditor.open und vor GLArCanvas.render.
- * Muss in scripts.json NACH beiden stehen. Kein MutationObserver.
+ * ADDITIV, kein MutationObserver.
  */
 (function () {
   'use strict';
@@ -30,41 +32,29 @@
   var warn = function (m) { if (typeof Toast !== 'undefined') Toast.error(m); };
 
   function styles() {
-    if (document.getElementById('gl-arsq-styles')) return;
+    if (document.getElementById('gl-sqs-styles')) return;
     var css =
-      '.gl-arsq-bg{position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:10075;display:flex;align-items:center;justify-content:center;padding:20px 16px}' +
-      '.gl-arsq{background:#fff;width:100%;max-width:600px;border-radius:16px;max-height:84vh;overflow-y:auto;box-shadow:0 18px 50px rgba(15,23,42,.28)}' +
-      '.gl-arsq-h{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:15px 18px 9px;position:sticky;top:0;background:#fff;z-index:2}' +
-      '.gl-arsq-h b{font-size:15px;color:#0f172a}' +
-      '.gl-arsq-x{background:none;border:0;font-size:22px;line-height:1;cursor:pointer;color:#94a3b8;padding:0 4px;font-family:inherit}' +
-      '.gl-arsq-b{padding:0 18px 22px}' +
-      '.gl-arsq-s{border:1px solid #e2e8f0;border-radius:11px;margin-bottom:8px;overflow:hidden}' +
-      '.gl-arsq-s.warn{border-color:#f59e0b}' +
-      '.gl-arsq-top{display:flex;align-items:center;gap:8px;padding:10px 11px;cursor:pointer}' +
-      '.gl-arsq-num{width:22px;height:22px;border-radius:50%;background:#ECFEFF;color:#155E75;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0}' +
-      '.gl-arsq-txt{flex:1;min-width:0}' +
-      '.gl-arsq-txt b{display:block;font-size:13px;color:#0f172a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
-      '.gl-arsq-txt span{display:block;font-size:11px;color:#94a3b8;margin-top:2px}' +
-      '.gl-arsq-ic{border:0;background:none;font-size:15px;line-height:1;cursor:pointer;color:#94a3b8;padding:4px;font-family:inherit;flex-shrink:0}' +
-      '.gl-arsq-ic:disabled{opacity:.25;cursor:default}' +
-      '.gl-arsq-f{padding:2px 11px 12px;border-top:1px solid #f1f5f9}' +
-      '.gl-arsq-lbl{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;color:#94a3b8;margin:12px 0 6px}' +
-      '.gl-arsq-in,.gl-arsq-sel,.gl-arsq-ta{width:100%;box-sizing:border-box;padding:10px 12px;font-size:14px;border:1px solid #e2e8f0;border-radius:9px;background:#fff;color:#1e293b;font-family:inherit}' +
-      '.gl-arsq-ta{min-height:120px;resize:vertical;line-height:1.6}' +
-      '.gl-arsq-two{display:flex;gap:8px}.gl-arsq-two>*{flex:1;min-width:0}' +
-      '.gl-arsq-row{display:flex;gap:8px;margin-top:14px}' +
-      '.gl-arsq-row button{flex:1;padding:12px;border-radius:9px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit;border:1px solid #e2e8f0;background:#fff;color:#64748b}' +
-      '.gl-arsq-row button.pri{background:#0891B2;color:#fff;border-color:#0891B2}' +
-      '.gl-arsq-row button.dan{color:#dc2626}' +
-      '.gl-arsq-note{font-size:11.5px;color:#94a3b8;margin-top:9px;line-height:1.55}' +
-      '@media(max-width:760px){.gl-arsq-bg{align-items:flex-end;padding:0}.gl-arsq{border-radius:18px 18px 0 0;max-height:88vh}}' +
-      'body.gl-ar-dark .gl-arsq,body.gl-ar-dark .gl-arsq-h{background:#111C33}' +
-      'body.gl-ar-dark .gl-arsq-h b,body.gl-ar-dark .gl-arsq-txt b{color:#f1f5f9}' +
-      'body.gl-ar-dark .gl-arsq-s,body.gl-ar-dark .gl-arsq-f{border-color:#1e2d4d}' +
-      'body.gl-ar-dark .gl-arsq-in,body.gl-ar-dark .gl-arsq-sel,body.gl-ar-dark .gl-arsq-ta,body.gl-ar-dark .gl-arsq-row button{background:#0B1220;border-color:#1e2d4d;color:#e2e8f0}' +
-      'body.gl-ar-dark .gl-arsq-row button.pri{background:#0891B2;border-color:#0891B2;color:#fff}';
+      '.gl-sqs{position:fixed;inset:0;z-index:10078;background:#F1F5F9;display:flex;flex-direction:column;font-family:inherit}.gl-sqs-bar{display:flex;align-items:center;gap:8px;padding:9px 12px;background:#fff;border-bottom:1px solid #e2e8f0;flex-shrink:0}' +
+      '.gl-sqs-bar b{flex:1;min-width:0;font-size:14px;color:#0f172a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.gl-sqs-b{border:1px solid #e2e8f0;background:#fff;color:#334155;border-radius:9px;padding:8px 12px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit;flex-shrink:0;line-height:1}' +
+      '.gl-sqs-b.pri{background:#0891B2;border-color:#0891B2;color:#fff}.gl-sqs-b.dan{color:#dc2626}' +
+      '.gl-sqs-body{flex:1;overflow-y:auto;padding:18px 14px 28px;background-image:radial-gradient(#cbd5e1 1px,transparent 1px);background-size:22px 22px}.gl-sqs-col{max-width:420px;margin:0 auto;display:flex;flex-direction:column;align-items:center}' +
+      '.gl-sqs-n{width:100%;box-sizing:border-box;display:flex;align-items:center;gap:9px;padding:11px 12px;background:#fff;border:1px solid #e2e8f0;border-radius:12px;box-shadow:0 2px 6px rgba(15,23,42,.08);cursor:pointer;text-align:left;font-family:inherit}.gl-sqs-n.st{border-left:4px solid #0891B2;cursor:default}' +
+      '.gl-sqs-n.warnbox{border-color:#f59e0b}.gl-sqs-n i{font-style:normal;font-size:16px;flex-shrink:0}' +
+      '.gl-sqs-n .tx{flex:1;min-width:0}.gl-sqs-n .tx b{display:block;font-size:13px;font-weight:700;color:#0f172a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
+      '.gl-sqs-n .tx span{display:block;font-size:11px;color:#94a3b8;margin-top:2px}.gl-sqs-x{border:0;background:none;color:#94a3b8;font-size:18px;line-height:1;padding:4px;cursor:pointer;font-family:inherit;flex-shrink:0}' +
+      '.gl-sqs-ln{width:2px;height:16px;background:#cbd5e1}.gl-sqs-plus{width:26px;height:26px;border-radius:50%;border:1px solid #cbd5e1;background:#fff;color:#0891B2;font-size:15px;line-height:1;cursor:pointer;font-family:inherit;padding:0;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 3px rgba(15,23,42,.12)}' +
+      '.gl-sqs-hint{font-size:11.5px;color:#94a3b8;text-align:center;margin-top:14px;line-height:1.5}.gl-sqs-bg{position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:10082;display:flex;align-items:center;justify-content:center;padding:20px 16px}' +
+      '.gl-sqs-m{background:#fff;width:100%;max-width:560px;border-radius:16px;max-height:84vh;overflow-y:auto;box-shadow:0 18px 50px rgba(15,23,42,.28)}.gl-sqs-mh{display:flex;padding:15px 18px 9px;position:sticky;top:0;background:#fff}' +
+      '.gl-sqs-mh b{font-size:15px;color:#0f172a}.gl-sqs-mb{padding:0 18px 22px}' +
+      '.gl-sqs-lbl{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;color:#94a3b8;margin:14px 0 6px}.gl-sqs-in,.gl-sqs-sel,.gl-sqs-ta{width:100%;box-sizing:border-box;padding:10px 12px;font-size:14px;border:1px solid #e2e8f0;border-radius:9px;background:#fff;color:#1e293b;font-family:inherit}' +
+      '.gl-sqs-ta{min-height:130px;resize:vertical;line-height:1.6}.gl-sqs-two{display:flex;gap:8px}.gl-sqs-two>*{flex:1;min-width:0}' +
+      '.gl-sqs-row{display:flex;gap:8px;margin-top:16px}.gl-sqs-row button{flex:1;padding:12px;border-radius:9px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit;border:1px solid #e2e8f0;background:#fff;color:#64748b}' +
+      '.gl-sqs-row button.pri{background:#0891B2;color:#fff;border-color:#0891B2}.gl-sqs-note{font-size:11.5px;color:#94a3b8;margin-top:9px;line-height:1.55}' +
+      '@media(max-width:760px){.gl-sqs-bg{align-items:flex-end;padding:0}.gl-sqs-m{border-radius:18px 18px 0 0;max-height:88vh}}body.gl-ar-dark .gl-sqs{background:#0B1220}' +
+      'body.gl-ar-dark .gl-sqs-bar,body.gl-ar-dark .gl-sqs-n,body.gl-ar-dark .gl-sqs-m,body.gl-ar-dark .gl-sqs-mh{background:#111C33;border-color:#1e2d4d}body.gl-ar-dark .gl-sqs-bar b,body.gl-ar-dark .gl-sqs-n .tx b,body.gl-ar-dark .gl-sqs-mh b{color:#f1f5f9}' +
+      'body.gl-ar-dark .gl-sqs-b,body.gl-ar-dark .gl-sqs-in,body.gl-ar-dark .gl-sqs-sel,body.gl-ar-dark .gl-sqs-ta,body.gl-ar-dark .gl-sqs-row button{background:#0B1220;border-color:#1e2d4d;color:#e2e8f0}body.gl-ar-dark .gl-sqs-b.pri,body.gl-ar-dark .gl-sqs-row button.pri{background:#0891B2;border-color:#0891B2;color:#fff}';
     var s = document.createElement('style');
-    s.id = 'gl-arsq-styles';
+    s.id = 'gl-sqs-styles';
     s.textContent = css;
     document.head.appendChild(s);
   }
@@ -75,66 +65,141 @@
     return 'nach ' + a + ' ' + (UNITS[s.delay_unit] || 'Tage');
   }
 
-  function form(s) {
-    var u = s.delay_unit || 'days';
-    return '<div class="gl-arsq-f">' +
-      '<div class="gl-arsq-lbl">Abstand zur vorherigen Mail</div>' +
-      '<div class="gl-arsq-two"><input class="gl-arsq-in" id="sq-delay_amount" type="number" min="0" max="365" ' +
-          'value="' + (+s.delay_amount || 0) + '"><select class="gl-arsq-sel" id="sq-delay_unit">' +
-          ['minutes', 'hours', 'days'].map(function (k) {
-            return '<option value="' + k + '"' + (u === k ? ' selected' : '') + '>' +
-              UNITS[k] + '</option>';
-          }).join('') +
-        '</select></div>' +
-      '<div class="gl-arsq-lbl">Betreff</div>' +
-      '<input class="gl-arsq-in" id="sq-subject" maxlength="200" value="' +
-        esc(s.subject || '') + '">' +
-      '<div class="gl-arsq-lbl">Text</div>' +
-      '<textarea class="gl-arsq-ta" id="sq-body_html">' + esc(s.body_html || '') + '</textarea>' +
-      '<div class="gl-arsq-lbl">Button (optional)</div>' +
-      '<div class="gl-arsq-two"><input class="gl-arsq-in" id="sq-cta_url" placeholder="https://\u2026" value="' +
-          esc(s.cta_url || '') + '"><input class="gl-arsq-in" id="sq-cta_text" maxlength="100" placeholder="Beschriftung" ' +
-          'value="' + esc(s.cta_text || '') + '">' +
-      '</div>' +
-      '<div class="gl-arsq-note">{name} wird durch den Vornamen ersetzt.</div></div>';
+  function link(plusIndex) {
+    return '<div class="gl-sqs-ln"></div>' +
+      '<button class="gl-sqs-plus" type="button" data-act="add" data-i="' + plusIndex +
+        '" aria-label="Element einf\u00fcgen">+</button>' +
+      '<div class="gl-sqs-ln"></div>';
   }
 
-  function list(st) {
-    if (!st.steps.length) {
-      return '<div class="gl-arsq-note">Noch keine Mail. Die erste Mail geht raus, sobald der Kontakt die Sequenz betritt.</div>';
-    }
-    return st.steps.map(function (s, i) {
+  function chain(st) {
+    var h = '<div class="gl-sqs-n st"><i>\u25B6</i><span class="tx"><b>Start</b>' +
+      '<span>Kontakt betritt die Sequenz</span></span></div>';
+    st.steps.forEach(function (s, i) {
+      h += link(i);
+      if ((+s.delay_amount || 0) > 0) {
+        h += '<div class="gl-sqs-n" data-act="wait" data-i="' + i + '"><i>\u23F3</i>' +
+          '<span class="tx"><b>' + (+s.delay_amount) + ' ' +
+            esc(UNITS[s.delay_unit] || 'Tage') + ' warten</b>' +
+          '<span>vor der n\u00e4chsten Mail</span></span>' +
+          '<button class="gl-sqs-x" type="button" data-act="nowait" data-i="' + i +
+            '" aria-label="Wartezeit entfernen">\u00d7</button></div>' +
+          '<div class="gl-sqs-ln"></div>';
+      }
       var bad = !String(s.subject || '').trim() || !String(s.body_html || '').trim();
-      return '<div class="gl-arsq-s' + (bad ? ' warn' : '') + '"><div class="gl-arsq-top" data-act="edit" data-i="' + i + '">' +
-          '<span class="gl-arsq-num">' + (i + 1) + '</span>' +
-          '<span class="gl-arsq-txt"><b>' + esc(s.subject || 'Betreff fehlt') + '</b>' +
-            '<span>' + delayLabel(s) + '</span></span>' +
-          '<button class="gl-arsq-ic" type="button" data-act="up" data-i="' + i + '"' +
-            (i === 0 ? ' disabled' : '') + ' aria-label="Nach oben">\u25b2</button>' +
-          '<button class="gl-arsq-ic" type="button" data-act="down" data-i="' + i + '"' +
-            (i === st.steps.length - 1 ? ' disabled' : '') + ' aria-label="Nach unten">\u25bc</button>' +
-          '<button class="gl-arsq-ic" type="button" data-act="del" data-i="' + i + '" ' +
-            'aria-label="Mail entfernen">\u00d7</button></div>' + (st.open === i ? form(s) : '') + '</div>';
-    }).join('');
-  }
-
-  /** Felder der offenen Mail in den Zustand uebernehmen, bevor neu gezeichnet wird. */
-  function harvest(bg, st) {
-    if (st.open < 0 || !st.steps[st.open]) return;
-    var s = st.steps[st.open];
-    ['subject', 'body_html', 'cta_url', 'cta_text'].forEach(function (k) {
-      var el = bg.querySelector('#sq-' + k);
-      if (el) s[k] = String(el.value).trim();
+      h += '<div class="gl-sqs-n' + (bad ? ' warnbox' : '') + '" data-act="mail" data-i="' + i +
+        '"><i>\u2709\uFE0F</i><span class="tx"><b>' + esc(s.subject || 'Betreff fehlt') + '</b>' +
+        '<span>' + delayLabel(s) + '</span></span>' +
+        '<button class="gl-sqs-x" type="button" data-act="del" data-i="' + i +
+          '" aria-label="Mail entfernen">\u00d7</button></div>';
     });
-    var a = bg.querySelector('#sq-delay_amount');
-    if (a) s.delay_amount = Math.max(0, Math.min(365, parseInt(a.value, 10) || 0));
-    var u = bg.querySelector('#sq-delay_unit');
-    if (u && UNITS[u.value]) s.delay_unit = u.value;
+    h += link(st.steps.length);
+    return h;
   }
 
-  function paint(bg, st) {
-    var box = bg.querySelector('#sq-list');
-    if (box) box.innerHTML = list(st);
+  /** Kleines Blatt fuer die Felder. onOk bekommt das Blatt, schliessen macht modal. */
+  function modal(title, inner, onOk) {
+    var bg = document.createElement('div');
+    bg.className = 'gl-sqs-bg';
+    bg.innerHTML = '<div class="gl-sqs-m"><div class="gl-sqs-mh"><b>' + esc(title) +
+      '</b></div><div class="gl-sqs-mb">' + inner +
+      '<div class="gl-sqs-row"><button type="button" data-m="x">Abbrechen</button>' +
+      '<button type="button" class="pri" data-m="ok">\u00dcbernehmen</button></div></div></div>';
+    document.body.appendChild(bg);
+    bg.addEventListener('click', function (e) {
+      if (e.target === bg || (e.target.getAttribute && e.target.getAttribute('data-m') === 'x')) {
+        bg.remove();
+        return;
+      }
+      if (e.target.getAttribute && e.target.getAttribute('data-m') === 'ok') {
+        if (onOk(bg) !== false) bg.remove();
+      }
+    });
+    return bg;
+  }
+
+  function v(bg, id) {
+    var el = bg.querySelector('#sq-' + id);
+    return el ? String(el.value).trim() : '';
+  }
+
+  function mailSheet(st, i, paint) {
+    var s = st.steps[i];
+    var inner = '<div class="gl-sqs-lbl">Betreff</div>' +
+      '<input class="gl-sqs-in" id="sq-subject" maxlength="200" value="' + esc(s.subject) + '">' +
+      '<div class="gl-sqs-lbl">Text</div>' +
+      '<textarea class="gl-sqs-ta" id="sq-body_html">' + esc(s.body_html) + '</textarea>' +
+      '<div class="gl-sqs-lbl">Button (optional)</div><div class="gl-sqs-two">' +
+        '<input class="gl-sqs-in" id="sq-cta_url" placeholder="https://\u2026" value="' +
+          esc(s.cta_url) + '">' +
+        '<input class="gl-sqs-in" id="sq-cta_text" maxlength="100" placeholder="Beschriftung" value="' +
+          esc(s.cta_text) + '"></div>' +
+      '<div class="gl-sqs-note">{name} wird durch den Vornamen ersetzt.</div>';
+    modal('E-Mail', inner, function (bg) {
+      s.subject = v(bg, 'subject');
+      s.body_html = v(bg, 'body_html');
+      s.cta_url = v(bg, 'cta_url');
+      s.cta_text = v(bg, 'cta_text');
+      paint();
+    });
+  }
+
+  function waitSheet(st, i, paint) {
+    var s = st.steps[i];
+    var u = s.delay_unit || 'days';
+    var inner = '<div class="gl-sqs-lbl">Wartezeit vor dieser Mail</div><div class="gl-sqs-two">' +
+      '<input class="gl-sqs-in" id="sq-amount" type="number" min="1" max="365" value="' +
+        (+s.delay_amount || 1) + '">' +
+      '<select class="gl-sqs-sel" id="sq-unit">' +
+        ['minutes', 'hours', 'days'].map(function (k) {
+          return '<option value="' + k + '"' + (u === k ? ' selected' : '') + '>' +
+            UNITS[k] + '</option>';
+        }).join('') + '</select></div>' +
+      '<div class="gl-sqs-note">0 bedeutet: sofort, sobald der Kontakt an dieser Stelle ankommt.</div>';
+    modal('Warten', inner, function (bg) {
+      var a = parseInt(v(bg, 'amount'), 10);
+      s.delay_amount = Math.max(0, Math.min(365, isNaN(a) ? 0 : a));
+      var un = v(bg, 'unit');
+      if (UNITS[un]) s.delay_unit = un;
+      paint();
+    });
+  }
+
+  function addSheet(st, at, paint) {
+    var inner = '<div class="gl-sqs-row"><button type="button" data-new="mail">\u2709\uFE0F E-Mail</button>' +
+      '<button type="button" data-new="wait">\u23F3 Warten</button></div>' +
+      '<div class="gl-sqs-note">Warten geh\u00f6rt immer zu der Mail darunter \u2014 ' +
+        'es braucht also eine Mail an dieser Stelle.</div>';
+    var bg = document.createElement('div');
+    bg.className = 'gl-sqs-bg';
+    bg.innerHTML = '<div class="gl-sqs-m"><div class="gl-sqs-mh"><b>Einf\u00fcgen</b></div>' +
+      '<div class="gl-sqs-mb">' + inner +
+      '<div class="gl-sqs-row"><button type="button" data-m="x">Abbrechen</button></div>' +
+      '</div></div>';
+    document.body.appendChild(bg);
+    bg.addEventListener('click', function (e) {
+      if (e.target === bg || (e.target.getAttribute && e.target.getAttribute('data-m') === 'x')) {
+        bg.remove();
+        return;
+      }
+      var b = e.target.closest ? e.target.closest('[data-new]') : null;
+      if (!b) return;
+      var kind = b.getAttribute('data-new');
+      bg.remove();
+      if (kind === 'mail') {
+        if (st.steps.length >= MAX) { warn('Mehr als ' + MAX + ' Mails sind nicht m\u00f6glich'); return; }
+        st.steps.splice(at, 0, {
+          subject: '', body_html: '', cta_url: '', cta_text: '',
+          delay_amount: at === 0 ? 0 : 1, delay_unit: 'days'
+        });
+        paint();
+        mailSheet(st, at, paint);
+        return;
+      }
+      // Warten ohne folgende Mail waere im Datenmodell nicht abbildbar.
+      if (at >= st.steps.length) { warn('F\u00fcge hier erst eine E-Mail ein'); return; }
+      waitSheet(st, at, paint);
+    });
   }
 
   function openSeq(S, key) {
@@ -145,7 +210,6 @@
     // Eigene Kopie: Abbrechen darf den Knoten nicht schon veraendert haben.
     var raw = (n.config && Array.isArray(n.config.steps)) ? n.config.steps : [];
     var st = {
-      open: -1,
       steps: raw.map(function (s) {
         return {
           subject: s.subject || '', body_html: s.body_html || '',
@@ -155,77 +219,54 @@
       })
     };
 
-    var bg = document.createElement('div');
-    bg.className = 'gl-arsq-bg';
-    bg.innerHTML = '<div class="gl-arsq"><div class="gl-arsq-h"><b>E-Mail-Sequenz</b>' +
-      '<button class="gl-arsq-x" type="button" data-act="x">\u00d7</button></div>' +
-      '<div class="gl-arsq-b"><div id="sq-list"></div>' +
-      '<div class="gl-arsq-row"><button type="button" data-act="add">+ Mail hinzuf\u00fcgen</button></div>' +
-      '<div class="gl-arsq-row"><button type="button" data-act="x">Abbrechen</button><button type="button" class="pri" data-act="ok">\u00dcbernehmen</button></div>' +
-      '<div class="gl-arsq-row"><button type="button" class="dan" data-act="delnode">Sequenz l\u00f6schen</button></div>' +
-      '<div class="gl-arsq-note">Der Abstand gilt jeweils zur vorherigen Mail. Verzweigt wird ausserhalb der Sequenz \u2014 mit Bedingung oder Split.</div>' +
-      '</div></div>';
-    document.body.appendChild(bg);
-    paint(bg, st);
+    var el = document.createElement('div');
+    el.className = 'gl-sqs';
+    el.innerHTML = '<div class="gl-sqs-bar">' +
+        '<button class="gl-sqs-b" data-act="close">\u2190</button>' +
+        '<b>E-Mail-Sequenz</b>' +
+        '<button class="gl-sqs-b dan" data-act="delnode">L\u00f6schen</button>' +
+        '<button class="gl-sqs-b pri" data-act="ok">\u00dcbernehmen</button></div>' +
+      '<div class="gl-sqs-body"><div class="gl-sqs-col" id="sq-col"></div>' +
+      '<div class="gl-sqs-hint">Der Start geh\u00f6rt zur Sequenz und bleibt. ' +
+        '\u00dcber das Plus f\u00fcgst du E-Mails und Wartezeiten ein.</div></div>';
+    document.body.appendChild(el);
 
-    bg.addEventListener('click', function (e) {
-      if (e.target === bg) { bg.remove(); return; }
+    function paint() {
+      var c = el.querySelector('#sq-col');
+      if (c) c.innerHTML = chain(st);
+    }
+    paint();
+
+    el.addEventListener('click', function (e) {
       var b = e.target.closest ? e.target.closest('[data-act]') : null;
       if (!b) return;
       var act = b.getAttribute('data-act');
       var i = parseInt(b.getAttribute('data-i'), 10);
 
-      if (act === 'x') { bg.remove(); return; }
-
-      if (act === 'edit') {
-        harvest(bg, st);
-        st.open = (st.open === i) ? -1 : i;
-        paint(bg, st);
-        return;
-      }
-      if (act === 'up' || act === 'down') {
-        harvest(bg, st);
-        var j = act === 'up' ? i - 1 : i + 1;
-        if (j < 0 || j >= st.steps.length) return;
-        var tmp = st.steps[i]; st.steps[i] = st.steps[j]; st.steps[j] = tmp;
-        // Die offene Mail wandert mit, sonst klappt ploetzlich eine andere auf.
-        if (st.open === i) st.open = j; else if (st.open === j) st.open = i;
-        paint(bg, st);
+      if (act === 'close') { el.remove(); return; }
+      if (act === 'add') { addSheet(st, i, paint); return; }
+      if (act === 'mail') { mailSheet(st, i, paint); return; }
+      if (act === 'wait') { waitSheet(st, i, paint); return; }
+      if (act === 'nowait') {
+        st.steps[i].delay_amount = 0;
+        paint();
         return;
       }
       if (act === 'del') {
-        harvest(bg, st);
         if (!confirm('Diese Mail aus der Sequenz entfernen?')) return;
         st.steps.splice(i, 1);
-        if (st.open === i) st.open = -1;
-        else if (st.open > i) st.open--;
-        paint(bg, st);
-        return;
-      }
-      if (act === 'add') {
-        harvest(bg, st);
-        if (st.steps.length >= MAX) { warn('Mehr als ' + MAX + ' Mails sind nicht m\u00f6glich'); return; }
-        // Erste Mail sofort, jede weitere standardmaessig einen Tag spaeter.
-        st.steps.push({
-          subject: '', body_html: '', cta_url: '', cta_text: '',
-          delay_amount: st.steps.length === 0 ? 0 : 1, delay_unit: 'days'
-        });
-        st.open = st.steps.length - 1;
-        paint(bg, st);
-        var f = bg.querySelector('#sq-subject');
-        if (f) f.focus();
+        paint();
         return;
       }
       if (act === 'delnode') {
-        if (!confirm('Element wirklich entfernen?')) return;
-        bg.remove();
+        if (!confirm('Ganze Sequenz vom Ablauf entfernen?')) return;
+        el.remove();
         S.removeNode(key);
         return;
       }
       if (act === 'ok') {
-        harvest(bg, st);
-        // Leere Mails wuerde das Backend ohnehin verwerfen — hier schon raus,
-        // damit der Kasten nicht mehr Mails anzeigt, als gespeichert werden.
+        // Leere Mails wuerde das Backend verwerfen — hier schon raus, damit
+        // der Kasten nicht mehr anzeigt, als gespeichert wird.
         var keep = st.steps.filter(function (s) {
           return String(s.subject).trim() !== '' || String(s.body_html).trim() !== '';
         });
@@ -234,14 +275,14 @@
         });
         n.config = { steps: keep };
         S.markDirty();
-        bg.remove();
+        el.remove();
         S.draw();
         if (luecke) warn('Eine Mail hat noch keinen Betreff oder Text');
       }
     });
   }
 
-  // ── Kasten auf der Buehne beschriften: "3 Mails, letzte nach 5 Tagen" ──
+  // ── Kasten auf der Hauptbuehne beschriften ────────────────────────
   function label(host, S) {
     (S.nodes || []).forEach(function (n) {
       if (n.type !== 'sequence') return;
@@ -255,17 +296,16 @@
     });
   }
 
-  // ── Anbindung. Wiederholversuch, weil die Ladereihenfolge der Dateien
-  //    nicht garantiert ist — wie in member-ar-ext.js. Kein Observer.
+  // ── Anbindung mit Wiederholversuch (Ladereihenfolge nicht garantiert) ──
   function wrapEditor() {
     var E = window.GLArNodeEditor;
     if (!E || E._sqPatched) return !!E;
     var orig = E.open;
     if (typeof orig !== 'function') return false;
-    E.open = function (S, key) {
-      var n = (S && S.node) ? S.node(key) : null;
-      if (n && n.type === 'sequence') return openSeq(S, key);
-      return orig(S, key);
+    E.open = function (S, k) {
+      var nd = (S && S.node) ? S.node(k) : null;
+      if (nd && nd.type === 'sequence') return openSeq(S, k);
+      return orig(S, k);
     };
     E._sqPatched = true;
     return true;
