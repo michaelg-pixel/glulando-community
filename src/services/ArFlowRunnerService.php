@@ -1,13 +1,15 @@
 <?php
 /**
- * ArFlowRunnerService v1.1 (25.08.2026)
- * v1.1: Tags werden ueber contact_id gesetzt. TagService arbeitet auf
- *       user_id — Kontakte haben aber keinen Account. Die Zuordnung laeuft
- *       deshalb direkt auf contact_tag_assignments.contact_id; die
- *       Tag-Definition kommt weiter aus TagService::ensureTag.
+ * ArFlowRunnerService v1.2 (25.08.2026)
+ * v1.2: TRACKING. Jede Mail wird registriert (ArTrackingService), Links
+ *       laufen ueber die Zaehl-Weiterleitung, am Ende haengt das Zaehlpixel.
+ *       Damit funktionieren die Bedingungen "Mail geoeffnet" und "Link
+ *       geklickt" wirklich — und sie WARTEN jetzt bis zum Ende des
+ *       Zeitfensters, statt sofort auf Nein zu gehen. Ein Kontakt, der die
+ *       Mail zwei Stunden spaeter oeffnet, muss noch in den Ja-Weg kommen.
+ * v1.1: Tags ueber contact_id statt TagService(user_id).
  *
- * Fuehrt die grafischen Kampagnen aus (Phase 3 zu AutoresponderFlowService).
- * Zwei Aufgaben je Lauf:
+ * Fuehrt die grafischen Kampagnen aus. Zwei Aufgaben je Lauf:
  *   1. EINSCHREIBEN — Kontakte, auf die das Startelement passt
  *   2. WEITERSCHALTEN — faellige Laeufe einen Knoten weiterbewegen
  *
@@ -259,15 +261,16 @@ class ArFlowRunnerService
             return ['done' => 1];
         }
 
-        $cfg  = $n['config'];
-        $type = $n['type'];
-        $ctx  = json_decode((string)($run->ctx ?? '{}'), true) ?: [];
-        $wid  = (int)$run->webapp_id;
-        $mail = 0;
+        $cfg   = $n['config'];
+        $type  = $n['type'];
+        $ctx   = json_decode((string)($run->ctx ?? '{}'), true) ?: [];
+        $wid   = (int)$run->webapp_id;
+        $mail  = 0;
+        $force = '';   // von einer Verzweigung erzwungener Ausgang
 
         switch ($type) {
             case 'mail':
-                $mail = self::sendMail($c, $cfg) ? 1 : 0;
+                $mail = self::sendMail($run, $c, $cfg, 0) ? 1 : 0;
                 break;
 
             case 'sequence':
@@ -280,7 +283,7 @@ class ArFlowRunnerService
                     $since = (int)($ctx['since'] ?? time());
                     if (time() < $since + $due) { self::wait($run, $since + $due, $ctx); return []; }
 
-                    $mail = self::sendMail($c, $s) ? 1 : 0;
+                    $mail = self::sendMail($run, $c, $s, $i) ? 1 : 0;
                     $ctx['seq']   = $i + 1;
                     $ctx['since'] = time();
                     if ($ctx['seq'] < count($steps)) {
@@ -316,15 +319,18 @@ class ArFlowRunnerService
                 self::tagDrop($wid, (int)$c->id, (string)($cfg['tag'] ?? ''));
                 break;
 
+            case 'condition':
+                $r = self::condition($run, (int)$c->id, $cfg, $ctx);
+                if ($r === null) return [];   // Fenster laeuft noch, spaeter erneut
+                $force = $r;
+                break;
+
             case 'end':
                 self::finish($run, 'done');
                 return ['done' => 1];
         }
 
-        // Ausgang bestimmen. Verzweigungen entscheiden hier, alles andere geht
-        // ueber den einzigen Ausgang weiter.
-        $port = 'out';
-        if ($type === 'condition') $port = self::condition($wid, (int)$c->id, $cfg) ? 'yes' : 'no';
+        $port = $force !== '' ? $force : 'out';
         if ($type === 'split') {
             $p = max(1, min(99, (int)($cfg['percent'] ?? 50)));
             $port = (random_int(1, 100) <= $p) ? 'yes' : 'no';
@@ -342,27 +348,46 @@ class ArFlowRunnerService
     }
 
     /**
-     * Bedingung pruefen. Oeffnungen und Klicks werden fuer Flow-Mails noch
-     * nicht erfasst — diese Faelle laufen deshalb bewusst ueber "Nein", statt
-     * ein Ergebnis vorzutaeuschen.
+     * Bedingung pruefen.
+     *
+     * WARTEN STATT SOFORT NEIN: trifft die Bedingung noch nicht zu, das
+     * Zeitfenster laeuft aber noch, bleibt der Kontakt stehen und wird
+     * spaeter erneut geprueft. Sonst landete jeder im Nein-Weg, nur weil er
+     * die Mail nicht in derselben Minute geoeffnet hat.
+     *
+     * @return string|null 'yes' | 'no' | null (= weiter warten)
      */
-    private static function condition(int $wid, int $cid, array $cfg): bool
+    private static function condition(object $run, int $cid, array $cfg, array $ctx): ?string
     {
         $check = (string)($cfg['check'] ?? 'opened');
-        if ($check === 'has_tag') return self::tagHas($wid, $cid, (string)($cfg['tag'] ?? ''));
-        if ($check === 'purchased') {
+        $hours = max(1, min(720, (int)($cfg['within_hours'] ?? 48)));
+        $since = (int)($ctx['since'] ?? time());
+        $hit   = false;
+
+        if ($check === 'has_tag') {
+            $hit = self::tagHas((int)$run->webapp_id, $cid, (string)($cfg['tag'] ?? ''));
+        } elseif ($check === 'purchased') {
             try {
                 $r = Database::getInstance()->queryOne(
                     "SELECT id FROM contacts WHERE id = ?
                        AND JSON_EXTRACT(meta, '$.purchased') IS NOT NULL LIMIT 1",
                     [$cid]
                 );
-                return (bool)$r;
+                $hit = (bool)$r;
             } catch (\Throwable $e) {
-                return false;
+                $hit = false;
             }
+        } else {
+            $hit = ArTrackingService::did($check, (int)$run->flow_id, $cid, $hours);
         }
-        return false;
+
+        if ($hit) return 'yes';
+        if (time() < $since + $hours * 3600) {
+            // Stuendlich nachsehen reicht — die Entscheidung ist nicht eilig.
+            self::wait($run, min($since + $hours * 3600, time() + 3600), $ctx);
+            return null;
+        }
+        return 'no';
     }
 
     // ────────────────────────────────────────────── Tags am Kontakt
@@ -419,7 +444,12 @@ class ArFlowRunnerService
 
     // ────────────────────────────────────────────── Bausteine
 
-    private static function sendMail(object $c, array $s): bool
+    /**
+     * Mail senden — mit Zaehlung. Die Registrierung passiert VOR dem Versand,
+     * damit das Pixel bereits einen gueltigen Schluessel hat. Faellt die
+     * Zaehlung aus, geht die Mail trotzdem raus, nur ungetrackt.
+     */
+    private static function sendMail(object $run, object $c, array $s, int $seq): bool
     {
         $subject = trim((string)($s['subject'] ?? ''));
         $body    = trim((string)($s['body_html'] ?? ''));
@@ -434,6 +464,17 @@ class ArFlowRunnerService
                 "' style='background:#0891B2;color:#fff;padding:12px 22px;border-radius:8px;" .
                 "text-decoration:none;font-weight:600'>" . htmlspecialchars($txt, ENT_QUOTES) . "</a></p>";
         }
+
+        try {
+            $token = ArTrackingService::register(
+                (int)$run->webapp_id, (int)$run->flow_id, (string)$run->current_key,
+                (int)$run->id, (int)$c->id, $seq
+            );
+            if ($token !== '') $html = ArTrackingService::decorate($html, $token);
+        } catch (\Throwable $e) {
+            error_log('[ArRun] track: ' . $e->getMessage());
+        }
+
         try {
             (new MailService())->send((string)$c->email, $name, $subject, $html);
             return true;
