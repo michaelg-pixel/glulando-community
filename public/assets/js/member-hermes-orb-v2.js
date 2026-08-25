@@ -1,5 +1,14 @@
 /**
- * member-hermes-orb-v2.js v1.1 (25.08.2026)
+ * member-hermes-orb-v2.js v1.2 (25.08.2026)
+ * Zeichnung ausgelagert nach member-hermes-orb-art.js.
+ * v1.2: Zustandsfarben (normal / Warnung / erledigt) ueber CSS-Variablen,
+ *       staerkere Animation (Druckwellen, schnellere Ringe) und ein
+ *       Antipp-Hinweis an der angedockten Kugel.
+ *
+ *       WARUM VARIABLEN STATT NEUZEICHNEN: ein Farbwechsel darf den
+ *       laufenden Zustand nicht wegwerfen. Mit Variablen aendert sich nur
+ *       die Darstellung, das SVG bleibt stehen — kein Flackern, keine
+ *       neu startenden Animationen.
  * v1.1: Violett-Palette (Halo, Glaskoerper, Ringe) und groessere Kugel auf
  *       Desktop. Groesse ueber min(px, vh) — auf flachen Notebooks schrumpft
  *       sie automatisch, statt die Wegewahl aus dem Bild zu schieben.
@@ -23,13 +32,6 @@
  */
 (function () {
   'use strict';
-
-  // Palette nach Vorlage: Violett fuehrt, Cyan ist nur Akzent im Gesicht.
-  var VIOLET = '#8B5CF6';
-  var PLUM = '#A855F7';
-  var LILAC = '#C4B5FD';
-  var CYAN = '#22D3EE';
-  var LIGHT = '#7DF9FF';
 
   // ── Zusatzstile ──────────────────────────────────────────────────
   function styles() {
@@ -57,9 +59,56 @@
       '.gl-hz-orb.gl-hz-dock{width:66px;height:66px;' +
         'filter:drop-shadow(0 8px 20px rgba(139,92,246,.45))}' +
       'body .gl-hz-say{bottom:calc(94px + env(safe-area-inset-bottom,0px))}' +
+      /* Zustandsfarben */
+      '.gl-hz-orb{--hz-halo:#A855F7;--hz-glow:#8B5CF6;--hz-edge:#C4B5FD;' +
+        '--hz-deep:#6D28D9;--hz-tint:#F5F3FF;--hz-body:#DDD6FE;--hz-face:#241B4D;' +
+        '--hz-acc:#22D3EE;--hz-eye:#7DF9FF}' +
+      'body.gl-hz-m-alert .gl-hz-orb{--hz-halo:#F87171;--hz-glow:#EF4444;' +
+        '--hz-edge:#FCA5A5;--hz-deep:#B91C1C;--hz-tint:#FFF1F2;--hz-body:#FECDD3;' +
+        '--hz-face:#4C0519;--hz-acc:#FB7185;--hz-eye:#FFE4E6}' +
+      'body.gl-hz-m-ok .gl-hz-orb{--hz-halo:#34D399;--hz-glow:#10B981;' +
+        '--hz-edge:#6EE7B7;--hz-deep:#047857;--hz-tint:#ECFDF5;--hz-body:#A7F3D0;' +
+        '--hz-face:#052E1B;--hz-acc:#2DD4BF;--hz-eye:#CCFBF1}' +
+      'body.gl-hz-m-alert .gl-hz-orb.gl-hz-dock{' +
+        'filter:drop-shadow(0 8px 22px rgba(239,68,68,.55))}' +
+      'body.gl-hz-m-ok .gl-hz-orb.gl-hz-dock{' +
+        'filter:drop-shadow(0 8px 20px rgba(16,185,129,.45))}' +
+      /* Staerkere Bewegung: Ringe schneller als im Grundzustand */
+      '.gl-hz-orb .gl-hz-r1{animation-duration:11s}' +
+      '.gl-hz-orb .gl-hz-r2{animation-duration:7s}' +
+      'body.gl-hz-m-alert .gl-hz-orb .gl-hz-r1{animation-duration:5s}' +
+      'body.gl-hz-m-alert .gl-hz-orb .gl-hz-r2{animation-duration:3.2s}' +
+      /* Druckwellen nach aussen */
+      '.gl-hz-wave{animation:glhzW 3s ease-out infinite;transform-box:view-box;' +
+        'transform-origin:50% 50%;opacity:0}' +
+      '.gl-hz-wave.w2{animation-delay:1.5s}' +
+      '@keyframes glhzW{0%{transform:scale(.82);opacity:.55}' +
+        '70%{opacity:.12}100%{transform:scale(1.3);opacity:0}}' +
+      'body.gl-hz-m-alert .gl-hz-wave{animation-duration:1.5s}' +
+      /* Antipp-Hinweis an der angedockten Kugel */
+      '.gl-hz-tip{position:fixed;z-index:10802;right:92px;font-family:inherit;' +
+        'bottom:calc(32px + env(safe-area-inset-bottom,0px));background:#0f172a;' +
+        'color:#fff;border:0;border-radius:99px;font-size:12px;font-weight:650;' +
+        'padding:9px 14px;cursor:pointer;white-space:nowrap;' +
+        'box-shadow:0 6px 18px rgba(15,23,42,.28);opacity:0;' +
+        'transform:translateX(8px);transition:opacity .3s,transform .3s}' +
+      '.gl-hz-tip.in{opacity:1;transform:none;animation:glhzN 1.8s ease-in-out infinite}' +
+      '@keyframes glhzN{0%,100%{transform:translateX(0)}50%{transform:translateX(5px)}}' +
+      '.gl-hz-tip::after{content:"";position:absolute;right:-5px;top:50%;' +
+        'margin-top:-5px;border:5px solid transparent;border-left-color:#0f172a}' +
+      'body.gl-hz-m-alert .gl-hz-tip{background:#b91c1c}' +
+      'body.gl-hz-m-alert .gl-hz-tip::after{border-left-color:#b91c1c}' +
+      /* Antipp-Hinweis im Overlay */
+      '.gl-hz-tap{position:absolute;left:50%;bottom:-6px;transform:translateX(-50%);' +
+        'background:rgba(255,255,255,.16);color:#fff;font-size:11.5px;font-weight:650;' +
+        'padding:5px 12px;border-radius:99px;white-space:nowrap;pointer-events:none;' +
+        'animation:glhzT 2s ease-in-out infinite}' +
+      '@keyframes glhzT{0%,100%{transform:translateX(-50%) translateY(0);opacity:.75}' +
+        '50%{transform:translateX(-50%) translateY(-4px);opacity:1}}' +
       '@media(max-width:480px){' +
         '.gl-hz-orb.gl-hz-big{width:min(184px,30vh);height:min(184px,30vh)}' +
         '.gl-hz-orb.gl-hz-dock{width:58px;height:58px}' +
+        '.gl-hz-tip{right:84px;bottom:calc(28px + env(safe-area-inset-bottom,0px))}' +
         'body .gl-hz-say{bottom:calc(86px + env(safe-area-inset-bottom,0px))}}';
     var s = document.createElement('style');
     s.id = 'gl-hz2-css';
@@ -67,87 +116,10 @@
     document.head.appendChild(s);
   }
 
-  // ── Kugel ────────────────────────────────────────────────────────
-  /**
-   * @param uid eindeutiges Kuerzel — Verlaufs-IDs muessen je Instanz
-   *            verschieden sein, sonst greifen zwei gleichzeitig
-   *            sichtbare Kugeln auf denselben Verlauf zu.
-   * @param bot false = nur Glaskoerper (Miniatur in der Kopfzeile)
-   */
+  // Zeichnung liegt in member-hermes-orb-art.js.
   function svg(uid, bot) {
-    var u = String(uid || 'a');
-    var g = function (n) { return 'gl' + u + n; };
-    var s =
-      '<svg viewBox="0 0 100 100" aria-hidden="true">' +
-      '<defs>' +
-        '<radialGradient id="' + g('h') + '" cx="50%" cy="50%">' +
-          '<stop offset="50%" stop-color="' + PLUM + '" stop-opacity=".34"/>' +
-          '<stop offset="76%" stop-color="' + VIOLET + '" stop-opacity=".16"/>' +
-          '<stop offset="100%" stop-color="' + VIOLET + '" stop-opacity="0"/>' +
-        '</radialGradient>' +
-        '<radialGradient id="' + g('s') + '" cx="34%" cy="27%">' +
-          '<stop offset="0%" stop-color="#F5F3FF" stop-opacity=".58"/>' +
-          '<stop offset="44%" stop-color="' + LILAC + '" stop-opacity=".26"/>' +
-          '<stop offset="100%" stop-color="#6D28D9" stop-opacity=".34"/>' +
-        '</radialGradient>' +
-        '<linearGradient id="' + g('b') + '" x1="0" y1="0" x2="0" y2="1">' +
-          '<stop offset="0%" stop-color="#ffffff" stop-opacity=".97"/>' +
-          '<stop offset="100%" stop-color="#DDD6FE" stop-opacity=".93"/>' +
-        '</linearGradient>' +
-      '</defs>' +
-      /* Halo */
-      '<circle cx="50" cy="50" r="49" fill="url(#' + g('h') + ')"/>' +
-      /* Glaskoerper */
-      '<circle cx="50" cy="50" r="38" fill="url(#' + g('s') + ')"/>' +
-      '<circle cx="50" cy="50" r="38" fill="none" stroke="' + LILAC + '" ' +
-        'stroke-opacity=".6" stroke-width=".9"/>' +
-      '<ellipse cx="37" cy="32" rx="13" ry="7.5" fill="#fff" fill-opacity=".2" ' +
-        'transform="rotate(-28 37 32)"/>' +
-      /* Umlaufende Ringe — Klassen stammen aus member-hermes-bubble.js */
-      '<g class="gl-hz-r1" fill="none" stroke="' + PLUM + '" stroke-opacity=".6">' +
-        '<circle cx="50" cy="50" r="45" stroke-width=".9" stroke-dasharray="14 10"/>' +
-        '<circle cx="95" cy="50" r="2.2" fill="' + PLUM + '" stroke="none"/>' +
-      '</g>' +
-      '<g class="gl-hz-r2" fill="none" stroke="' + CYAN + '" stroke-opacity=".34">' +
-        '<circle cx="50" cy="50" r="43" stroke-width=".7" stroke-dasharray="4 8"/>' +
-      '</g>';
-
-    if (bot !== false) {
-      s +=
-        '<g class="gl-hz-bot">' +
-          /* Antenne */
-          '<path d="M50 30v-6" stroke="' + LILAC + '" stroke-width="1.6" ' +
-            'stroke-linecap="round" fill="none"/>' +
-          '<circle cx="50" cy="22" r="5" fill="' + PLUM + '" fill-opacity=".26"/>' +
-          '<circle cx="50" cy="22" r="2.5" fill="' + PLUM + '"/>' +
-          /* Seitenmodule */
-          '<rect x="26" y="43" width="5" height="10" rx="2.5" ' +
-            'fill="url(#' + g('b') + ')"/>' +
-          '<rect x="69" y="43" width="5" height="10" rx="2.5" ' +
-            'fill="url(#' + g('b') + ')"/>' +
-          /* Kopf */
-          '<rect x="32" y="30" width="36" height="30" rx="11" ' +
-            'fill="url(#' + g('b') + ')"/>' +
-          '<rect x="32" y="30" width="36" height="30" rx="11" fill="none" ' +
-            'stroke="' + VIOLET + '" stroke-opacity=".34" stroke-width=".8"/>' +
-          /* Gesichtsfeld */
-          '<rect x="36" y="35" width="28" height="19" rx="8" fill="#241B4D"/>' +
-          '<circle cx="45" cy="43" r="5" fill="' + CYAN + '" fill-opacity=".22"/>' +
-          '<circle cx="55" cy="43" r="5" fill="' + CYAN + '" fill-opacity=".22"/>' +
-          '<ellipse class="gl-hz-eye" cx="45" cy="43" rx="2.5" ry="2.9" ' +
-            'fill="' + LIGHT + '"/>' +
-          '<ellipse class="gl-hz-eye" cx="55" cy="43" rx="2.5" ry="2.9" ' +
-            'fill="' + LIGHT + '"/>' +
-          '<path d="M45.5 48.6q4.5 2.8 9 0" fill="none" stroke="' + LIGHT +
-            '" stroke-opacity=".75" stroke-width="1.2" stroke-linecap="round"/>' +
-          /* Rumpf */
-          '<path d="M38 62h24a8 8 0 0 1 8 8v4H30v-4a8 8 0 0 1 8-8z" ' +
-            'fill="url(#' + g('b') + ')"/>' +
-          '<circle cx="50" cy="68" r="4" fill="#241B4D"/>' +
-          '<circle cx="50" cy="68" r="1.9" fill="' + CYAN + '"/>' +
-        '</g>';
-    }
-    return s + '</svg>';
+    var a = window.GLHermesArt;
+    return a && a.svg ? a.svg(uid, bot) : '';
   }
 
   // ── Austausch in bestehenden Kugeln ──────────────────────────────
@@ -158,9 +130,71 @@
       var el = list[i];
       var old = el.querySelector('svg');
       if (!old) continue;
+      var markup = svg('o' + (++_n), true);
+      if (!markup) continue;   // Kunst-Datei fehlt: alte Kugel stehen lassen
       el.setAttribute('data-hz2', '1');
-      old.outerHTML = svg('o' + (++_n), true);
+      old.outerHTML = markup;
+      // Im Overlay steht die Kugel allein da — ohne Hinweis ist nicht
+      // erkennbar, dass sie angetippt werden will.
+      if (el.classList.contains('gl-hz-big') && !el.querySelector('.gl-hz-tap')) {
+        var t = document.createElement('span');
+        t.className = 'gl-hz-tap';
+        t.textContent = 'Antippen';
+        el.appendChild(t);
+      }
     }
+    tipCheck();
+  }
+
+  // ── Zustand ──────────────────────────────────────────────────────
+  /**
+   * @param m 'alert' (etwas laeuft schief) | 'ok' (erledigt) | sonst normal.
+   * Nur die Farbe wechselt, der laufende Zustand bleibt unangetastet.
+   */
+  function setMood(m) {
+    var c = document.body.classList;
+    c.remove('gl-hz-m-alert');
+    c.remove('gl-hz-m-ok');
+    if (m === 'alert') c.add('gl-hz-m-alert');
+    else if (m === 'ok') c.add('gl-hz-m-ok');
+  }
+
+  // ── Antipp-Hinweis ───────────────────────────────────────────────
+  var _tipDone = false, _tipT = null;
+
+  function hideTip() {
+    var t = document.getElementById('gl-hz-tip');
+    if (!t) return;
+    t.removeAttribute('id');
+    t.classList.remove('in');
+    setTimeout(function () { if (t.parentNode) t.remove(); }, 300);
+  }
+
+  function showTip() {
+    _tipT = null;
+    var d = document.getElementById('gl-hz-dock');
+    // Nicht anzeigen, wenn Hermes ohnehin gerade spricht — zwei Hinweise
+    // nebeneinander heben sich gegenseitig auf.
+    if (!d || document.getElementById('gl-hz-say') ||
+        document.getElementById('gl-hz-tip')) return;
+    _tipDone = true;
+
+    var t = document.createElement('button');
+    t.className = 'gl-hz-tip';
+    t.id = 'gl-hz-tip';
+    t.type = 'button';
+    t.textContent = 'Tippe mich an';
+    t.addEventListener('click', function () { hideTip(); d.click(); });
+    document.body.appendChild(t);
+    requestAnimationFrame(function () { t.classList.add('in'); });
+    setTimeout(hideTip, 9000);
+  }
+
+  function tipCheck() {
+    var d = document.getElementById('gl-hz-dock');
+    if (!d) { _tipDone = false; hideTip(); return; }
+    if (_tipDone || _tipT || document.getElementById('gl-hz-say')) return;
+    _tipT = setTimeout(showTip, 2200);
   }
 
   // ── Sprechblase als Chat-Karte ───────────────────────────────────
@@ -178,6 +212,7 @@
     g._hz2 = true;
     g.say = function (key, text, act) {
       orig.call(g, key, text, act);
+      hideTip();
       var el = document.getElementById('gl-hz-say');
       // Kopfzeile nur, wenn die Blase wirklich gerendert wurde — say()
       // bricht bei Wiederholungen still ab.
@@ -195,7 +230,7 @@
 
   // Nach aussen gegeben, damit andere Module dieselbe Kugel nutzen
   // koennen (z. B. spaeter im Dashboard-Widget).
-  window.GLHermesOrb = { svg: svg };
+  window.GLHermesOrb = { svg: svg, setMood: setMood, hideTip: hideTip };
 
   // ── Start ────────────────────────────────────────────────────────
   styles();
