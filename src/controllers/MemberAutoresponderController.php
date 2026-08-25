@@ -1,6 +1,9 @@
 <?php
 /**
- * MemberAutoresponderController v1.1 (25.08.2026)
+ * MemberAutoresponderController v1.2 (25.08.2026)
+ * v1.2: status() meldet Hermes ueber hermesRuns() statt ueber das Flag —
+ *       das Flag allein wuerde nach dem letzten bezahlten Monat weiterhin
+ *       "aktiv" melden. Zusaetzlich hermes_until im Status.
  * v1.1: + activate() — Free-Tier wird bewusst per Klick angelegt, nicht
  *       automatisch beim Oeffnen. Sonst entstuenden Mandanten fuer jeden,
  *       der den Bereich einmal aufruft.
@@ -50,7 +53,10 @@ class MemberAutoresponderController
         Response::success([
             'active'          => true,
             'tier'            => $acc->tier,
-            'hermes'          => (bool)$acc->hermes_active,
+            // hermesRuns() prueft auch das Ablaufdatum — das Flag allein
+            // wuerde nach dem letzten bezahlten Monat weiter "aktiv" melden.
+            'hermes'          => AutoresponderAccountService::hermesRuns($acc),
+            'hermes_until'    => $acc->hermes_until,
             'domain'          => $acc->sending_domain,
             'domain_verified' => $acc->domain_verified_at !== null,
             'usage'           => AutoresponderAccountService::contactUsage($acc),
@@ -180,7 +186,7 @@ class MemberAutoresponderController
         }
 
         ContactService::setStatus((int)$acc->webapp_id, (string)$c->email, $status);
-        Response::success(null, 'Status aktualisiert.');
+        Response::success(['status' => $status], 'Status aktualisiert.');
     }
 
     /** POST /member/autoresponder/contacts/{id}/tag */
