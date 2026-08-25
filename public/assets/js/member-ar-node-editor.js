@@ -1,0 +1,285 @@
+/**
+ * member-ar-node-editor.js v1.0 (25.08.2026)
+ *
+ * Zwei Blaetter fuer die Buehne:
+ *   palette(S, fromKey, port) — Element auswaehlen und anhaengen
+ *   open(S, key)              — Element bearbeiten oder loeschen
+ *
+ * Beides als Bottom-Sheet: der untere Bildschirmrand ist auf dem Telefon
+ * mit dem Daumen erreichbar, die Mitte nicht.
+ *
+ * NICHTS WIRD HIER GESPEICHERT. Alle Aenderungen laufen in den Zustand der
+ * Buehne; gespeichert wird der Gesamtgraph mit einem Klick. So bleibt ein
+ * halb gebauter Ablauf im Entwurf, statt haeppchenweise im Backend zu
+ * landen.
+ *
+ * Kein MutationObserver.
+ */
+(function () {
+  'use strict';
+
+  var esc = function (s) {
+    if (window.GLAutoresponder && window.GLAutoresponder.esc) return window.GLAutoresponder.esc(s);
+    return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
+    });
+  };
+  var err = function (m) { if (typeof Toast !== 'undefined') Toast.error(m); };
+
+  function styles() {
+    if (document.getElementById('gl-arne-styles')) return;
+    var css =
+      '.gl-arne-bg{position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:10070;' +
+        'display:flex;align-items:flex-end;justify-content:center}' +
+      '.gl-arne{background:#fff;width:100%;max-width:560px;border-radius:18px 18px 0 0;' +
+        'max-height:88vh;overflow-y:auto;animation:glArneUp .18s ease}' +
+      '@keyframes glArneUp{from{transform:translateY(20px);opacity:.6}to{transform:none;opacity:1}}' +
+      '.gl-arne-h{display:flex;align-items:center;justify-content:space-between;gap:8px;' +
+        'padding:15px 18px 9px;position:sticky;top:0;background:#fff;z-index:2}' +
+      '.gl-arne-h b{font-size:15px;color:#0f172a}' +
+      '.gl-arne-x{background:none;border:0;font-size:22px;line-height:1;cursor:pointer;' +
+        'color:#94a3b8;padding:0 4px;font-family:inherit}' +
+      '.gl-arne-b{padding:0 18px 26px}' +
+      '.gl-arne-lbl{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;' +
+        'color:#94a3b8;margin:15px 0 7px}' +
+      '.gl-arne-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}' +
+      '.gl-arne-p{display:flex;align-items:center;gap:9px;padding:11px 12px;text-align:left;' +
+        'border:1px solid #e2e8f0;border-radius:11px;background:#fff;cursor:pointer;' +
+        'font-family:inherit;color:#0f172a}' +
+      '.gl-arne-p b{font-size:13px;font-weight:700;display:block}' +
+      '.gl-arne-p span.d{font-size:11px;color:#94a3b8;display:block;margin-top:2px;line-height:1.35}' +
+      '.gl-arne-in,.gl-arne-sel,.gl-arne-ta{width:100%;box-sizing:border-box;padding:10px 12px;' +
+        'font-size:14px;border:1px solid #e2e8f0;border-radius:9px;background:#fff;color:#1e293b;' +
+        'font-family:inherit}' +
+      '.gl-arne-ta{min-height:130px;resize:vertical;line-height:1.6}' +
+      '.gl-arne-two{display:flex;gap:8px}.gl-arne-two>*{flex:1;min-width:0}' +
+      '.gl-arne-row{display:flex;gap:8px;margin-top:16px}' +
+      '.gl-arne-row button{flex:1;padding:12px;border-radius:9px;font-size:13px;font-weight:700;' +
+        'cursor:pointer;font-family:inherit;border:1px solid #e2e8f0;background:#fff;color:#64748b}' +
+      '.gl-arne-row button.pri{background:#0891B2;color:#fff;border-color:#0891B2}' +
+      '.gl-arne-row button.dan{color:#dc2626}' +
+      '.gl-arne-note{font-size:11.5px;color:#94a3b8;margin-top:9px;line-height:1.55}' +
+      'body.gl-ar-dark .gl-arne,body.gl-ar-dark .gl-arne-h{background:#111C33}' +
+      'body.gl-ar-dark .gl-arne-h b,body.gl-ar-dark .gl-arne-p{color:#f1f5f9}' +
+      'body.gl-ar-dark .gl-arne-p,body.gl-ar-dark .gl-arne-in,body.gl-ar-dark .gl-arne-sel,' +
+        'body.gl-ar-dark .gl-arne-ta{background:#0B1220;border-color:#1e2d4d;color:#e2e8f0}' +
+      'body.gl-ar-dark .gl-arne-row button{background:#0B1220;border-color:#1e2d4d;color:#cbd5e1}' +
+      'body.gl-ar-dark .gl-arne-row button.pri{background:#0891B2;border-color:#0891B2;color:#fff}';
+    var s = document.createElement('style');
+    s.id = 'gl-arne-styles';
+    s.textContent = css;
+    document.head.appendChild(s);
+  }
+
+  function sheet(title, inner) {
+    var bg = document.createElement('div');
+    bg.className = 'gl-arne-bg';
+    bg.innerHTML = '<div class="gl-arne"><div class="gl-arne-h"><b>' + esc(title) +
+      '</b><button class="gl-arne-x" type="button">\u00d7</button></div>' +
+      '<div class="gl-arne-b">' + inner + '</div></div>';
+    document.body.appendChild(bg);
+    bg.addEventListener('click', function (e) {
+      if (e.target === bg || e.target.classList.contains('gl-arne-x')) bg.remove();
+    });
+    return bg;
+  }
+
+  // ── Palette ──────────────────────────────────────────────────────
+  function palette(S, fromKey, port) {
+    styles();
+    var acts = S.catalog.filter(function (c) { return c.group === 'action'; });
+    var cards = acts.map(function (c) {
+      return '<button class="gl-arne-p" data-add="' + esc(c.type) + '"><span>' +
+        '<b>' + esc(c.label) + '</b><span class="d">' + esc(c.hint) + '</span></span></button>';
+    }).join('');
+
+    // Bereits belegter Ausgang: der neue Weg ersetzt den alten. Das steht
+    // dabei, sonst wirkt das spurlose Verschwinden der Kante wie ein Fehler.
+    var busy = fromKey && S.edgeAt(fromKey, port);
+    var others = fromKey ? S.nodes.filter(function (n) {
+      return n.key !== fromKey && !S.isStart(n.type);
+    }) : [];
+
+    var inner = '<div class="gl-arne-lbl">Neues Element</div>' +
+      '<div class="gl-arne-grid">' + cards + '</div>' +
+      (others.length
+        ? '<div class="gl-arne-lbl">Oder mit vorhandenem verbinden</div>' +
+          '<select class="gl-arne-sel" id="gl-arne-link">' +
+            '<option value="">\u2013 ausw\u00e4hlen \u2013</option>' +
+            others.map(function (n) {
+              var m = S.meta(n.type);
+              return '<option value="' + esc(n.key) + '">' + esc(m ? m.label : n.type) +
+                ' (' + esc(n.key) + ')</option>';
+            }).join('') +
+          '</select>' +
+          '<div class="gl-arne-row"><button type="button" class="pri" id="gl-arne-dolink">' +
+            'Verbinden</button></div>'
+        : '') +
+      (busy ? '<div class="gl-arne-note">Dieser Ausgang ist bereits verbunden. ' +
+        'Die neue Verbindung ersetzt die bestehende.</div>' : '');
+
+    var bg = sheet(fromKey ? 'Weiter geht es mit\u2026' : 'Element hinzuf\u00fcgen', inner);
+
+    bg.addEventListener('click', function (e) {
+      var a = e.target.closest ? e.target.closest('[data-add]') : null;
+      if (a) {
+        var n = S.addNode(a.getAttribute('data-add'), fromKey, port);
+        bg.remove();
+        if (!n) return;
+        S.draw();
+        // Direkt in die Felder: ein leeres Element kann nichts tun.
+        if (n.type !== 'end') open(S, n.key);
+        return;
+      }
+      if (e.target.id === 'gl-arne-dolink') {
+        var sel = bg.querySelector('#gl-arne-link');
+        var to = sel ? sel.value : '';
+        if (!to) { err('Bitte ein Element w\u00e4hlen'); return; }
+        S.connect(fromKey, port, to);
+        bg.remove();
+        S.draw();
+      }
+    });
+  }
+
+  // ── Felder je Typ ────────────────────────────────────────────────
+  function fields(S, n) {
+    var c = n.config || {};
+    var t = n.type;
+
+    if (t === 'mail') {
+      return '<div class="gl-arne-lbl">Betreff</div>' +
+        '<input class="gl-arne-in" id="f-subject" maxlength="200" value="' +
+          esc(c.subject || '') + '">' +
+        '<div class="gl-arne-lbl">Text</div>' +
+        '<textarea class="gl-arne-ta" id="f-body">' + esc(c.body_html || '') + '</textarea>' +
+        '<div class="gl-arne-note">{name} wird durch den Vornamen ersetzt. ' +
+          'Einfacher HTML-Text ist erlaubt.</div>' +
+        '<div class="gl-arne-lbl">Button (optional)</div>' +
+        '<div class="gl-arne-two">' +
+          '<input class="gl-arne-in" id="f-cta_url" placeholder="https://\u2026" value="' +
+            esc(c.cta_url || '') + '">' +
+          '<input class="gl-arne-in" id="f-cta_text" maxlength="100" placeholder="Beschriftung" ' +
+            'value="' + esc(c.cta_text || '') + '">' +
+        '</div>';
+    }
+    if (t === 'wait') {
+      var u = c.unit || 'days';
+      return '<div class="gl-arne-lbl">Wartezeit</div><div class="gl-arne-two">' +
+        '<input class="gl-arne-in" id="f-amount" type="number" min="1" max="365" value="' +
+          (c.amount || 1) + '">' +
+        '<select class="gl-arne-sel" id="f-unit">' +
+          ['minutes|Minuten', 'hours|Stunden', 'days|Tage'].map(function (o) {
+            var p = o.split('|');
+            return '<option value="' + p[0] + '"' + (u === p[0] ? ' selected' : '') + '>' +
+              p[1] + '</option>';
+          }).join('') +
+        '</select></div>';
+    }
+    if (t === 'start_tag' || t === 'tag_add' || t === 'tag_remove') {
+      return '<div class="gl-arne-lbl">Tag</div>' +
+        '<input class="gl-arne-in" id="f-tag" maxlength="60" placeholder="z.\u00a0B. interessent" ' +
+          'value="' + esc(c.tag || '') + '">';
+    }
+    if (t === 'start_purchase') {
+      return '<div class="gl-arne-lbl">Digistore24-Produkt (optional)</div>' +
+        '<input class="gl-arne-in" id="f-product_id" maxlength="40" placeholder="Produkt-ID" ' +
+          'value="' + esc(c.product_id || '') + '">' +
+        '<div class="gl-arne-note">Leer lassen, wenn jeder Kauf z\u00e4hlen soll.</div>';
+    }
+    if (t === 'condition') {
+      var ch = c.check || 'opened';
+      return '<div class="gl-arne-lbl">Pr\u00fcfen ob</div>' +
+        '<select class="gl-arne-sel" id="f-check">' +
+          ['opened|Mail ge\u00f6ffnet', 'clicked|Link geklickt', 'has_tag|Tag vorhanden',
+           'purchased|Gekauft'].map(function (o) {
+            var p = o.split('|');
+            return '<option value="' + p[0] + '"' + (ch === p[0] ? ' selected' : '') + '>' +
+              p[1] + '</option>';
+          }).join('') +
+        '</select>' +
+        '<div class="gl-arne-lbl">Innerhalb von (Stunden)</div>' +
+        '<input class="gl-arne-in" id="f-within_hours" type="number" min="1" max="720" value="' +
+          (c.within_hours || 48) + '">' +
+        '<div id="f-tagbox"' + (ch === 'has_tag' ? '' : ' style="display:none"') + '>' +
+          '<div class="gl-arne-lbl">Tag</div>' +
+          '<input class="gl-arne-in" id="f-tag" maxlength="60" value="' + esc(c.tag || '') + '">' +
+        '</div>' +
+        '<div class="gl-arne-note">Trifft die Bedingung zu, geht es \u00fcber "Ja" weiter, ' +
+          'sonst \u00fcber "Nein".</div>';
+    }
+    return '<div class="gl-arne-note">Dieses Element hat keine Einstellungen.</div>';
+  }
+
+  function collect(bg, n) {
+    var v = function (id) {
+      var el = bg.querySelector('#f-' + id);
+      return el ? el.value : undefined;
+    };
+    var c = {};
+    ['subject', 'body_html', 'cta_url', 'cta_text', 'tag', 'product_id', 'check', 'unit']
+      .forEach(function (k) {
+        var val = v(k === 'body_html' ? 'body' : k);
+        if (val !== undefined) c[k] = String(val).trim();
+      });
+    ['amount', 'within_hours'].forEach(function (k) {
+      var val = v(k);
+      if (val !== undefined) c[k] = parseInt(val, 10) || 1;
+    });
+    // has_tag ist der einzige Fall, in dem die Bedingung einen Tag braucht.
+    if (n.type === 'condition' && c.check !== 'has_tag') delete c.tag;
+    return c;
+  }
+
+  function open(S, key) {
+    styles();
+    var n = S.node(key);
+    if (!n) return;
+    var m = S.meta(n.type) || { label: n.type, ports: ['out'] };
+
+    var links = (m.ports || []).filter(function (p) { return !!S.edgeAt(n.key, p); })
+      .map(function (p) {
+        var lbl = p === 'yes' ? 'Ja-Weg' : (p === 'no' ? 'Nein-Weg' : 'Verbindung');
+        return '<div class="gl-arne-row"><button type="button" data-cut="' + p + '">' +
+          lbl + ' l\u00f6sen</button></div>';
+      }).join('');
+
+    var inner = fields(S, n) +
+      '<div class="gl-arne-row">' +
+        '<button type="button" data-x="1">Abbrechen</button>' +
+        '<button type="button" class="pri" id="gl-arne-ok">\u00dcbernehmen</button>' +
+      '</div>' + links +
+      (S.isStart(n.type) ? '' :
+        '<div class="gl-arne-row"><button type="button" class="dan" data-del="1">' +
+          'Element l\u00f6schen</button></div>');
+
+    var bg = sheet(m.label, inner);
+
+    var ch = bg.querySelector('#f-check');
+    if (ch) ch.onchange = function () {
+      var box = bg.querySelector('#f-tagbox');
+      if (box) box.style.display = ch.value === 'has_tag' ? '' : 'none';
+    };
+
+    bg.addEventListener('click', function (e) {
+      var el = e.target;
+      if (el.id === 'gl-arne-ok') {
+        n.config = collect(bg, n);
+        S.markDirty();
+        bg.remove();
+        S.draw();
+        return;
+      }
+      if (el.getAttribute && el.getAttribute('data-x')) { bg.remove(); return; }
+      var cut = el.getAttribute && el.getAttribute('data-cut');
+      if (cut) { S.disconnect(n.key, cut); bg.remove(); S.draw(); return; }
+      if (el.getAttribute && el.getAttribute('data-del')) {
+        if (!confirm('Element wirklich entfernen?')) return;
+        bg.remove();
+        S.removeNode(n.key);
+      }
+    });
+  }
+
+  window.GLArNodeEditor = { open: open, palette: palette };
+})();
