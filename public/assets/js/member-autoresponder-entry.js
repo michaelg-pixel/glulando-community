@@ -1,9 +1,12 @@
 /**
- * member-autoresponder-entry.js v1.0 (25.08.2026)
+ * member-autoresponder-entry.js v1.1 (25.08.2026)
+ * v1.1: Space-Erkennung prueft Slug UND Name. Die Admin-UI vergibt Slugs
+ *       teilweise automatisch ("allgemeiner-feed-3") — eine reine
+ *       Slug-Erkennung waere dort still ausgefallen.
  *
  * Einstiegspunkte zum Autoresponder:
- *   1. Space-Karte — Admin legt einen Space mit Slug "autoresponder" oder
- *      "hermes" an, dieser zeigt dann die Produktkarte. Keine DB-Config noetig.
+ *   1. Space-Karte — Space mit "autoresponder" oder "hermes" im Slug oder
+ *      Namen zeigt die Produktkarte. Keine DB-Config noetig.
  *      Muster wie member-diary-space-card.js.
  *   2. Sidebar-Link — erscheint erst, wenn der Zugang aktiviert wurde.
  *
@@ -16,6 +19,7 @@
   'use strict';
 
   var PATH = '/autoresponder';
+  var MATCH = /autoresponder|hermes/;
   var _checked = false;
 
   function esc(str) {
@@ -33,7 +37,10 @@
   // ── 1. Space-Karte ───────────────────────────────────────────────
   function isArSpace(s) {
     if (!s) return false;
-    return /autoresponder|hermes/.test((s.slug || '').toLowerCase());
+    // Slug UND Name pruefen: die Admin-UI vergibt Slugs nicht immer aus
+    // dem Namen, ein neu angelegter Space kann "allgemeiner-feed-4" heissen.
+    return MATCH.test((s.slug || '').toLowerCase())
+        || MATCH.test((s.name || '').toLowerCase());
   }
 
   function cardHtml() {
