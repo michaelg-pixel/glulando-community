@@ -1,9 +1,12 @@
 /**
- * member-autoresponder-contacts.js v1.0 (25.08.2026)
+ * member-autoresponder-contacts.js v1.1 (25.08.2026)
  *
- * Bereich "Kontakte": Suche, Statusfilter, Tagfilter, Liste, Nachladen.
- * Aus member-autoresponder.js v1.0 herausgeloest, damit keine Datei zu
- * gross wird.
+ * v1.1: + presetFilter() — die Startseite kann jetzt mit Status UND
+ *       Zeitraum hierher springen ("Neu, 7 Tage"). Der aktive Filter steht
+ *       sichtbar als Leiste ueber der Liste und laesst sich mit einem Klick
+ *       loesen; ein stiller Filter waere als leere Liste missverstanden
+ *       worden. presetTag() bleibt als Sonderfall bestehen.
+ * v1.0: Suche, Statusfilter, Tagfilter, Liste, Nachladen.
  *
  * Backend: GET /api/v1/member/autoresponder/contacts
  * Detail-Sheet: member-autoresponder-detail.js
@@ -31,18 +34,18 @@
   };
 
   // Modul-State, bewusst nicht im Browser-Speicher.
-  var S = { q: '', status: '', tag: '', offset: 0, total: 0 };
+  var S = { q: '', status: '', tag: '', days: 0, offset: 0, total: 0 };
 
   function styles() {
     if (document.getElementById('gl-arc-styles')) return;
     var css =
       '.gl-arc-tools{display:flex;gap:7px;margin-bottom:10px}' +
       '.gl-arc-search{flex:1;min-width:0;padding:10px 12px;font-size:14px;border:1px solid var(--border,#e2e8f0);border-radius:9px;background:var(--card-bg,#fff);color:var(--text,#1e293b);font-family:inherit}' +
-      '.gl-arc-add{flex-shrink:0;background:#1E40AF;color:#fff;border:0;border-radius:9px;padding:0 15px;font-size:19px;cursor:pointer;font-family:inherit}' +
+      '.gl-arc-add{flex-shrink:0;background:#4F46E5;color:#fff;border:0;border-radius:9px;padding:0 15px;font-size:19px;cursor:pointer;font-family:inherit}' +
       '.gl-arc-chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:9px;margin-bottom:4px;-webkit-overflow-scrolling:touch;scrollbar-width:none}' +
       '.gl-arc-chips::-webkit-scrollbar{display:none}' +
       '.gl-arc-chip{flex-shrink:0;padding:6px 13px;font-size:12.5px;border-radius:99px;border:1px solid var(--border,#e2e8f0);background:var(--card-bg,#fff);color:var(--text-muted,#64748b);cursor:pointer;white-space:nowrap;font-family:inherit}' +
-      '.gl-arc-chip.on{background:#1E40AF;color:#fff;border-color:#1E40AF;font-weight:600}' +
+      '.gl-arc-chip.on{background:#4F46E5;color:#fff;border-color:#4F46E5;font-weight:600}' +
       '.gl-arc-tagbar{display:flex;align-items:center;gap:8px;background:#eef2ff;color:#3730a3;border-radius:9px;padding:8px 12px;margin-bottom:9px;font-size:12.5px;font-weight:600}' +
       '.gl-arc-tagbar button{margin-left:auto;background:none;border:0;color:#3730a3;font-size:16px;cursor:pointer;font-family:inherit;line-height:1}' +
       '.gl-arc-row{display:flex;align-items:center;gap:11px;padding:12px 13px;background:var(--card-bg,#fff);border:1px solid var(--border,#e5e7eb);border-radius:11px;margin-bottom:7px;cursor:pointer}' +
@@ -55,7 +58,12 @@
       '.gl-arc-d-confirmed{background:#16a34a}.gl-arc-d-pending{background:#d97706}' +
       '.gl-arc-d-unsubscribed{background:#94a3b8}.gl-arc-d-bounced{background:#dc2626}' +
       '.gl-arc-d-complained{background:#dc2626}' +
-      '.gl-arc-more{width:100%;padding:11px;margin-top:4px;font-size:13px;border:1px solid var(--border,#e2e8f0);border-radius:9px;background:var(--card-bg,#fff);color:#1E40AF;font-weight:600;cursor:pointer;font-family:inherit}';
+      '.gl-arc-more{width:100%;padding:11px;margin-top:4px;font-size:13px;border:1px solid var(--border,#e2e8f0);border-radius:9px;background:var(--card-bg,#fff);color:#4F46E5;font-weight:600;cursor:pointer;font-family:inherit}' +
+      'body.gl-ar-dark .gl-arc-row,body.gl-ar-dark .gl-arc-search,' +
+        'body.gl-ar-dark .gl-arc-chip,body.gl-ar-dark .gl-arc-more{background:#111C33;border-color:#1e2d4d}' +
+      'body.gl-ar-dark .gl-arc-mail{color:#e2e8f0}' +
+      'body.gl-ar-dark .gl-arc-tagbar{background:rgba(99,102,241,.18);color:#c7d2fe}' +
+      'body.gl-ar-dark .gl-arc-tagbar button{color:#c7d2fe}';
     var s = document.createElement('style');
     s.id = 'gl-arc-styles';
     s.textContent = css;
@@ -82,9 +90,13 @@
     }).join('') + '</div>';
   }
 
-  function tagBar() {
-    if (!S.tag) return '';
-    return '<div class="gl-arc-tagbar">Gefiltert nach: ' + esc(S.tag) +
+  /** Zeigt Tag- und Zeitfilter an. Der Statusfilter hat eigene Chips. */
+  function filterBar() {
+    var parts = [];
+    if (S.tag) parts.push('Tag: ' + esc(S.tag));
+    if (S.days) parts.push('dazugekommen in den letzten ' + S.days + ' Tagen');
+    if (!parts.length) return '';
+    return '<div class="gl-arc-tagbar">Gefiltert: ' + parts.join(' \u00b7 ') +
       '<button id="gl-arc-tagx" type="button" title="Filter entfernen">\u00d7</button></div>';
   }
 
@@ -96,7 +108,8 @@
     var qs = '?limit=' + PAGE + '&offset=' + S.offset +
       (S.q ? '&q=' + encodeURIComponent(S.q) : '') +
       (S.status ? '&status=' + encodeURIComponent(S.status) : '') +
-      (S.tag ? '&tag=' + encodeURIComponent(S.tag) : '');
+      (S.tag ? '&tag=' + encodeURIComponent(S.tag) : '') +
+      (S.days ? '&days=' + S.days : '');
 
     var r = null;
     try { r = await API.get('/member/autoresponder/contacts' + qs); } catch (e) { r = null; }
@@ -111,7 +124,7 @@
 
     if (!append) {
       box.innerHTML = html || '<div class="gl-ar-empty">' +
-        (S.q || S.status || S.tag
+        (S.q || S.status || S.tag || S.days
           ? 'Keine Kontakte f\u00fcr diesen Filter.'
           : 'Noch keine Kontakte.<br>Sie entstehen automatisch aus deinen Anmeldeformularen.') +
         '</div>';
@@ -136,7 +149,7 @@
 
     root.innerHTML =
       (g.head ? g.head('Kontakte') : '') +
-      tagBar() +
+      filterBar() +
       '<div class="gl-arc-tools">' +
         '<input class="gl-arc-search" id="gl-arc-q" placeholder="E-Mail oder Name suchen\u2026">' +
         '<button class="gl-arc-add" id="gl-arc-add" title="Kontakt hinzuf\u00fcgen">+</button>' +
@@ -166,14 +179,14 @@
     load(false);
 
     // Listener nur EINMAL je Element binden. render() wird beim Entfernen
-    // des Tag-Filters erneut aufgerufen — ohne diese Sperre haette das
-    // Element danach zwei Listener und jeder Klick wuerde doppelt feuern.
+    // des Filters erneut aufgerufen — ohne diese Sperre haette das Element
+    // danach zwei Listener und jeder Klick wuerde doppelt feuern.
     if (root.dataset.glArcBound === '1') return;
     root.dataset.glArcBound = '1';
 
     root.addEventListener('click', function (e) {
       if (e.target.id === 'gl-arc-tagx') {
-        S.tag = ''; S.offset = 0;
+        S.tag = ''; S.days = 0; S.offset = 0;
         render(root);
         return;
       }
@@ -200,13 +213,29 @@
     });
   }
 
-  /** Von der Startseite gesetzt, bevor dorthin navigiert wird. */
-  function presetTag(key) {
-    S.tag = key || '';
+  /**
+   * Von der Startseite gesetzt, BEVOR dorthin navigiert wird.
+   * Setzt den kompletten Filterzustand zurueck und dann neu — sonst
+   * ueberlagern sich zwei Kennzahl-Klicks zu einem Filter, den niemand
+   * gewaehlt hat.
+   */
+  function presetFilter(f) {
+    f = f || {};
     S.q = '';
-    S.status = '';
+    S.status = f.status || '';
+    S.tag = f.tag || '';
+    S.days = parseInt(f.days, 10) > 0 ? parseInt(f.days, 10) : 0;
     S.offset = 0;
   }
 
-  window.GLAutoresponderContacts = { render: render, presetTag: presetTag };
+  /** Sonderfall Tag — bleibt fuer bestehende Aufrufer erhalten. */
+  function presetTag(key) {
+    presetFilter({ tag: key || '' });
+  }
+
+  window.GLAutoresponderContacts = {
+    render: render,
+    presetTag: presetTag,
+    presetFilter: presetFilter
+  };
 })();
