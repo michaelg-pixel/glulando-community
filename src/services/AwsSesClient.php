@@ -1,6 +1,15 @@
 <?php
 /**
- * glulando.de — AwsSesClient v1.0 (25.08.2026)
+ * glulando.de — AwsSesClient v1.1 (25.08.2026)
+ * v1.1: Zwei Korrekturen vor dem ersten Einsatz.
+ *       1) SES meldet eine bereits vorhandene Identitaet je nach Fall als
+ *          400 AlreadyExistsException, nicht nur als 409. Beides gilt jetzt
+ *          als "vorhanden" und liest den Bestand, statt einen Fehler zu
+ *          zeigen — ein zweiter Klick darf den Ablauf nicht blockieren.
+ *       2) X-Amz-Content-Sha256 wurde mitgesendet, aber nicht mitsigniert.
+ *          Ein nicht gedeckter Kopf ist eine Signatur-Falle; SES v2 braucht
+ *          ihn nicht. Entfernt.
+ * v1.0: Erstfassung.
  *
  * Schmaler Zugang zur Amazon-SES-API v2. Bewusst OHNE AWS-SDK:
  * das SDK zieht ueber 100 Pakete nach und wird nur fuer vier Aufrufe
@@ -116,8 +125,8 @@ class AwsSesClient
      * Domain bei SES anlegen. Antwort enthaelt die drei DKIM-Tokens,
      * die der Kunde als CNAME setzen muss.
      *
-     * Existiert die Identitaet bereits (AlreadyExists), wird sie gelesen
-     * statt als Fehler gemeldet — sonst blockiert ein zweiter Klick den Ablauf.
+     * Existiert die Identitaet bereits, wird sie gelesen statt als Fehler
+     * gemeldet — sonst blockiert ein zweiter Klick den Ablauf.
      *
      * @return array{ok:bool,status:int,body:array,error:string,tokens:array}
      */
@@ -131,7 +140,7 @@ class AwsSesClient
             'DkimSigningAttributes' => ['NextSigningKeyLength' => 'RSA_2048_BIT'],
         ]);
 
-        if (!$r['ok'] && $r['status'] === 409) {
+        if (!$r['ok'] && self::isAlreadyExists($r)) {
             return $this->getIdentity($domain);
         }
 
@@ -255,11 +264,12 @@ class AwsSesClient
         $k = hash_hmac('sha256', 'aws4_request', $k, true);
         $signature = hash_hmac('sha256', $toSign, $k);
 
+        // Nur signierte Koepfe senden. Ein zusaetzlicher, nicht gedeckter
+        // Kopf wuerde die Signatur je nach Dienst ungueltig machen.
         return [
             'Content-Type: application/json',
             'Host: ' . $this->host,
             'X-Amz-Date: ' . $now,
-            'X-Amz-Content-Sha256: ' . $hash,
             'Authorization: ' . self::ALGO
                 . ' Credential=' . $this->key . '/' . $scope
                 . ', SignedHeaders=' . $signedHdr
@@ -268,6 +278,14 @@ class AwsSesClient
     }
 
     // ────────────────────────────────────────────── Hilfen
+
+    /** SES meldet den Fall mal als 409, mal als 400 mit Typ im Rumpf. */
+    private static function isAlreadyExists(array $r): bool
+    {
+        if ((int)($r['status'] ?? 0) === 409) return true;
+        $hay = strtolower(($r['error'] ?? '') . ' ' . json_encode($r['body'] ?? []));
+        return str_contains($hay, 'alreadyexists');
+    }
 
     private static function tokensOf(array $body): array
     {
