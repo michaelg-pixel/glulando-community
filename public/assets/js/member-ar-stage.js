@@ -1,19 +1,17 @@
 /**
- * member-ar-stage.js v1.2 (25.08.2026)
- * v1.2: VEROEFFENTLICHEN auf der Buehne. Bisher liess sich eine Kampagne nur
- *       zeichnen und speichern — den Status auf "aktiv" zu setzen gab es in
- *       der Oberflaeche nicht, also lief nie etwas los. Der Knopf speichert
- *       erst den Graphen und schaltet dann den Status; lehnt das Backend ab
- *       (fehlendes Startelement, Mail ohne Text, Kreis im Ablauf), steht der
- *       Grund im Klartext da.
- *       Ausserdem: der Zustand zeigt jetzt Entwurf/Aktiv/Pausiert statt nur
- *       gespeichert/ungespeichert.
+ * member-ar-stage.js v1.3 (25.08.2026)
+ * v1.3: SPEICHERN UND VEROEFFENTLICHEN LAUFEN JETZT UEBER POST.
+ *       Vorher: PUT fuer den Graphen, PATCH fuer den Status. Beides kommt
+ *       nicht zuverlaessig durch — Proxys und Firewalls lassen gerne nur
+ *       GET/POST durch, und nicht jede Fassung des API-Clients kennt
+ *       API.put/API.patch (dann ist der Aufruf schlicht undefined und
+ *       scheitert lautlos). Das Backend nimmt beide Wege entgegen
+ *       (POST /flows/{id}/graph, POST /flows/{id}/status).
+ * v1.2: Veroeffentlichen/Pausieren auf der Buehne.
  * v1.1: Elementeschiene links (GLArPalette).
  *
  * Vollbild-Buehne einer Kampagne. Haelt den Zustand (Knoten, Kanten) im
  * Speicher, zeichnen tut GLArCanvas, bearbeiten GLArNodeEditor.
- *
- * Backend: GET /flows/{id}, PUT|POST /flows/{id}/graph, PATCH /flows/{id}
  *
  * WARUM KEINE EIGENE ROUTE: ungespeicherte Aenderungen leben hier im
  * Speicher. Ein Routenwechsel (oder Zurueck-Wisch) wuerde sie verlieren.
@@ -155,10 +153,9 @@
     btn.textContent = 'Speichert\u2026';
     var res = null, msg = '';
     try {
-      // API.put ist nicht in jeder Fassung des Clients vorhanden — das
-      // Backend nimmt denselben Pfad auch per POST entgegen.
-      var send = (API && typeof API.put === 'function') ? API.put : API.post;
-      res = await send('/member/autoresponder/flows/' + S.id + '/graph',
+      // Bewusst POST: PUT kommt nicht ueberall durch, und nicht jede Fassung
+      // des Clients hat API.put ueberhaupt. Das Backend nimmt beides.
+      res = await API.post('/member/autoresponder/flows/' + S.id + '/graph',
         { nodes: S.nodes, edges: S.edges });
     } catch (e) {
       res = null;
@@ -192,8 +189,7 @@
     btn.textContent = '\u2026';
     var res = null, msg = '';
     try {
-      var send = (API && typeof API.patch === 'function') ? API.patch : API.post;
-      res = await send('/member/autoresponder/flows/' + S.id,
+      res = await API.post('/member/autoresponder/flows/' + S.id + '/status',
         { status: toActive ? 'active' : 'paused' });
     } catch (e) {
       res = null;
@@ -201,6 +197,9 @@
     }
     btn.disabled = false;
     btn.textContent = old;
+    // Das Backend lehnt unfertige Ablaeufe mit Klartext ab ("Es fehlt ein
+    // Startelement", "Der Ablauf laeuft im Kreis"). Der Text steht bereits
+    // im Toast des API-Clients — hier nur der Notnagel.
     if (!res) { err(msg || 'Ver\u00f6ffentlichen fehlgeschlagen'); return; }
 
     S.flow.status = toActive ? 'active' : 'paused';
