@@ -1,6 +1,7 @@
 <?php
 /**
- * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.1 (25.08.2026)
+ * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.2 (25.08.2026)
+ * v1.2: + GET /overview (Kennzahlen der Startseite)
  * v1.1: + POST /activate (Free-Tier per Klick anlegen)
  *
  * Eigener Loader statt Anhaengen an routes-member-spaces-ext.php, weil dies
@@ -21,6 +22,7 @@ return function ($router) {
     $router->group('/api/v1/member/autoresponder', function ($r) {
         // Statische Routen VOR Wildcards.
         $r->get('/status',    [MemberAutoresponderController::class, 'status']);
+        $r->get('/overview',  [MemberAutoresponderController::class, 'overview']);
         $r->post('/activate', [MemberAutoresponderController::class, 'activate']);
         $r->get('/tags',      [MemberAutoresponderController::class, 'tags']);
 
