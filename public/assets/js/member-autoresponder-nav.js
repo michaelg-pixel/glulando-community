@@ -1,6 +1,10 @@
 /**
- * member-autoresponder-nav.js v1.3 (25.08.2026)
+ * member-autoresponder-nav.js v1.4 (25.08.2026)
  *
+ * v1.4: + Eintrag "Absenderdomain". Steht als letzter Bereich, aber ueber
+ *       dem Fussbereich: er wird selten aufgerufen (einmal einrichten,
+ *       danach nie wieder) und darf die taeglich genutzten Eintraege nicht
+ *       nach unten druecken.
  * v1.3: + Eintrag "Kampagnen" (grafische Ablaeufe). Steht NACH Sequenzen:
  *       die Sequenz ist der schnelle Einstieg, die Kampagne der Ausbau.
  * v1.2: + Eintrag "Sequenzen". Reihenfolge folgt dem Arbeitsablauf:
@@ -37,6 +41,7 @@
   var CONTACTS = '/autoresponder/kontakte';
   var SEQUENCES = '/autoresponder/sequenzen';
   var FLOWS = '/autoresponder/kampagnen';
+  var DOMAIN = '/autoresponder/domain';
   var KEY = 'gl_ar_dark';
   var DARK = 'gl-ar-dark';
   var HASNAV = 'gl-ar-hasnav';
@@ -57,6 +62,10 @@
     'stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
     '<rect x="3" y="3" width="7" height="6" rx="1.5"/><rect x="14" y="15" width="7" height="6" rx="1.5"/>' +
     '<rect x="3" y="15" width="7" height="6" rx="1.5"/><path d="M6.5 9v6"/><path d="M10 18h4"/></svg>';
+  var IC_GLOBE = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" ' +
+    'stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+    '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/>' +
+    '<path d="M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18z"/></svg>';
 
   function onAr() {
     return location.pathname === HOME || location.pathname.indexOf(HOME + '/') === 0;
@@ -178,6 +187,8 @@
       item(IC_USERS, 'Kontakte', CONTACTS) +
       item(IC_FLOW, 'Sequenzen', SEQUENCES) +
       item(IC_GRAPH, 'Kampagnen', FLOWS) +
+      '<div class="gl-arn-lbl">Einrichtung</div>' +
+      item(IC_GLOBE, 'Absenderdomain', DOMAIN) +
       '<div class="gl-arn-sp"></div>' +
       '<div class="gl-arn-foot">' +
         '<button class="gl-arn-i" id="gl-arn-dark" aria-pressed="false">' +
