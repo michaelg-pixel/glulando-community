@@ -1,12 +1,16 @@
 <?php
 /**
- * MemberAutoresponderFlowController v1.0 (25.08.2026)
+ * MemberAutoresponderFlowController v1.1 (25.08.2026)
+ * v1.1: show() liefert Kennzahlen je Knoten mit (gesendet / geoeffnet /
+ *       geklickt / wartend). Die Buehne zeigt sie als Chips im Kasten an,
+ *       sobald sie da sind — ohne Zahlen bleibt die Zeile leer, statt
+ *       Nullen zu malen, die wie Messwerte aussehen.
  *
  * Grafische Kampagnen im Kundenzugang des Autoresponders.
  *
  * WARUM EIGENER CONTROLLER: MemberAutoresponderSequenceController bedient die
  * lineare Sequenz. Beides parallel in einer Datei wuerde die Zustaendigkeiten
- * vermischen — der Graph waechst noch um Statistik und Hermes-Import.
+ * vermischen.
  *
  * Die webapp_id kommt ausschliesslich aus autoresponder_accounts, nie aus dem
  * Request. Ein Mitglied sieht damit nur den eigenen Mandanten.
@@ -14,6 +18,7 @@
 namespace Glulando\Controllers;
 
 use Glulando\Core\Response;
+use Glulando\Services\ArTrackingService;
 use Glulando\Services\AutoresponderAccountService;
 use Glulando\Services\AutoresponderFlowService as Flow;
 use Glulando\Services\AutoresponderFlowSchema as Schema;
@@ -49,10 +54,11 @@ class MemberAutoresponderFlowController
         $acc = $this->account();
         if (!$acc) return;
 
-        $flow = Flow::get((int)($params['id'] ?? 0), (int)$acc->webapp_id);
+        $id = (int)($params['id'] ?? 0);
+        $flow = Flow::get($id, (int)$acc->webapp_id);
         if (!$flow) { Response::error('Kampagne nicht gefunden.', 404); return; }
 
-        Response::success(['flow' => $flow, 'catalog' => Schema::catalog()]);
+        Response::success(['flow' => $this->withStats($id, $flow), 'catalog' => Schema::catalog()]);
     }
 
     /** POST /member/autoresponder/flows */
@@ -69,6 +75,7 @@ class MemberAutoresponderFlowController
 
     /**
      * PATCH /member/autoresponder/flows/{id}
+     * POST  /member/autoresponder/flows/{id}/status
      *
      * Der Service liefert bei abgelehnten Aenderungen einen Klartext (z. B.
      * "Es fehlt ein Startelement"). Der wird durchgereicht — ein allgemeines
@@ -86,7 +93,7 @@ class MemberAutoresponderFlowController
     }
 
     /**
-     * PUT /member/autoresponder/flows/{id}/graph
+     * PUT|POST /member/autoresponder/flows/{id}/graph
      *
      * Immer der Gesamtstand. Teilschreibungen wuerden bei zwei offenen
      * Fenstern Kanten hinterlassen, deren Knoten es nicht mehr gibt.
@@ -106,8 +113,9 @@ class MemberAutoresponderFlowController
         );
         if (!$res['ok']) { Response::error($res['msg'], 422); return; }
 
+        $flow = Flow::get($id, (int)$acc->webapp_id);
         Response::success(
-            ['flow' => Flow::get($id, (int)$acc->webapp_id), 'warn' => $res['warn'] ?? ''],
+            ['flow' => $flow ? $this->withStats($id, $flow) : null, 'warn' => $res['warn'] ?? ''],
             $res['msg']
         );
     }
@@ -126,6 +134,28 @@ class MemberAutoresponderFlowController
     }
 
     // ────────────────────────────────────────────── intern
+
+    /**
+     * Haengt die Kennzahlen an die Knoten. Nur Knoten MIT Zahlen bekommen
+     * ein stats-Feld — die Buehne zeigt sonst eine Zeile mit Nullen, und
+     * eine gemalte Null sieht aus wie ein gemessener Wert.
+     */
+    private function withStats(int $flowId, array $flow): array
+    {
+        try {
+            $stats = ArTrackingService::statsFor($flowId);
+        } catch (\Throwable $e) {
+            return $flow;
+        }
+        if (!$stats) return $flow;
+
+        $flow['nodes'] = array_map(static function ($n) use ($stats) {
+            $s = $stats[$n['key']] ?? null;
+            if ($s) $n['stats'] = $s;
+            return $n;
+        }, $flow['nodes'] ?? []);
+        return $flow;
+    }
 
     private function account(): ?object
     {
