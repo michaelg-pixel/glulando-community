@@ -1,11 +1,12 @@
 <?php
 /**
- * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.2 (25.08.2026)
+ * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.3 (25.08.2026)
+ * v1.3: + Sequenzen und Schritte (MemberAutoresponderSequenceController)
  * v1.2: + GET /overview (Kennzahlen der Startseite)
  * v1.1: + POST /activate (Free-Tier per Klick anlegen)
  *
  * Eigener Loader statt Anhaengen an routes-member-spaces-ext.php, weil dies
- * ein eigenstaendiges Produkt ist und spaeter um Sequenzen, Automationen und
+ * ein eigenstaendiges Produkt ist und spaeter um Automationen, Formulare und
  * Domain-Verifizierung waechst.
  *
  * Nur AuthMiddleware — der Zugang wird NICHT ueber eine Rolle geprueft,
@@ -16,6 +17,7 @@
  */
 
 use Glulando\Controllers\MemberAutoresponderController;
+use Glulando\Controllers\MemberAutoresponderSequenceController;
 use Glulando\Middleware\AuthMiddleware;
 
 return function ($router) {
@@ -34,5 +36,19 @@ return function ($router) {
 
         $r->post('/contacts/{id}/tag',         [MemberAutoresponderController::class, 'addTag']);
         $r->delete('/contacts/{id}/tag/{key}', [MemberAutoresponderController::class, 'removeTag']);
+
+        // ── Sequenzen ─────────────────────────────────────────────
+        // Liste und Anlegen zuerst, danach die Wildcard-Varianten.
+        $r->get('/sequences',  [MemberAutoresponderSequenceController::class, 'index']);
+        $r->post('/sequences', [MemberAutoresponderSequenceController::class, 'store']);
+
+        // Tiefere Pfade vor den flacheren: /sequences/{id}/steps darf nicht
+        // versehentlich von /sequences/{id} eingefangen werden.
+        $r->post('/sequences/{id}/steps',            [MemberAutoresponderSequenceController::class, 'saveStep']);
+        $r->delete('/sequences/{id}/steps/{stepId}', [MemberAutoresponderSequenceController::class, 'deleteStep']);
+
+        $r->get('/sequences/{id}',    [MemberAutoresponderSequenceController::class, 'show']);
+        $r->patch('/sequences/{id}',  [MemberAutoresponderSequenceController::class, 'update']);
+        $r->delete('/sequences/{id}', [MemberAutoresponderSequenceController::class, 'destroy']);
     }, [new AuthMiddleware()]);
 };
