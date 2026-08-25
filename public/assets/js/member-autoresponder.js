@@ -1,5 +1,9 @@
 /**
- * member-autoresponder.js v2.2 (25.08.2026)
+ * member-autoresponder.js v2.3 (25.08.2026)
+ * v2.3: + Bereich "Kampagnen" (/autoresponder/kampagnen). Die grafische
+ *       Buehne selbst bekommt bewusst KEINE eigene Route — sie legt sich
+ *       als Vollbild-Ebene ueber die Liste und haelt ungespeicherte
+ *       Aenderungen im Speicher. Ein Routenwechsel waere Datenverlust.
  * v2.2: + Bereich "Sequenzen" (/autoresponder/sequenzen). Route und Kachel
  *       liegen hier, das Rendern in member-autoresponder-sequences.js. Die
  *       neuen Unterseiten bringen ihre Farben selbst mit (Petrol direkt im
@@ -37,6 +41,7 @@
   var HOME = '/autoresponder';
   var CONTACTS = '/autoresponder/kontakte';
   var SEQUENCES = '/autoresponder/sequenzen';
+  var FLOWS = '/autoresponder/kampagnen';
   var _shell = false;
 
   // ── Palette ──────────────────────────────────────────────────────
@@ -202,7 +207,8 @@
     // Nur Bereiche, die es gibt. Waechst mit den Ausbaustufen.
     var items = [
       ['\uD83D\uDC65', 'Kontakte', 'Liste, Suche, Tags', CONTACTS],
-      ['\u26A1', 'Sequenzen', 'Automatisch anschreiben', SEQUENCES]
+      ['\u26A1', 'Sequenzen', 'Automatisch anschreiben', SEQUENCES],
+      ['\uD83E\uDDE9', 'Kampagnen', 'Abl\u00e4ufe mit Verzweigung', FLOWS]
     ];
     return '<div class="gl-ar-tiles">' + items.map(function (i) {
       return '<button class="gl-ar-tile" data-go="' + i[3] + '">' +
@@ -313,11 +319,27 @@
     }
   }
 
+  async function PageFlows(_, el) {
+    if (typeof Layout !== 'undefined' && Layout.setTitle) Layout.setTitle('Kampagnen');
+    injectStyles();
+    manageShell();
+    frame(el);
+    var ok = await guard(function () { PageFlows(_, el); });
+    if (!ok) return;
+    if (window.GLArFlows) {
+      window.GLArFlows.render(document.getElementById('gl-ar-root'));
+    } else {
+      document.getElementById('gl-ar-root').innerHTML =
+        '<div class="gl-ar-empty">Bereich wird gerade geladen. Bitte neu laden.</div>';
+    }
+  }
+
   // Von den Unterseiten genutzt.
   window.GLAutoresponder = {
     HOME: HOME,
     CONTACTS: CONTACTS,
     SEQUENCES: SEQUENCES,
+    FLOWS: FLOWS,
     COLORS: C,
     esc: esc,
     quota: quota,
@@ -330,6 +352,7 @@
     // Statische Unterrouten VOR der Startseite registrieren.
     Router.add(CONTACTS, PageContacts, { auth: true });
     Router.add(SEQUENCES, PageSequences, { auth: true });
+    Router.add(FLOWS, PageFlows, { auth: true });
     Router.add(HOME, PageHome, { auth: true });
   }
 
