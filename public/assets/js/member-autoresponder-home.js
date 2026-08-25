@@ -1,18 +1,24 @@
 /**
- * member-autoresponder-home.js v1.0 (25.08.2026)
+ * member-autoresponder-home.js v2.0 (25.08.2026)
  *
- * Startseite des Autoresponders: Kontingent, Kennzahlen, Verlauf,
- * groesste Tags, Bereichsnavigation.
+ * v2.0: Aus dem Balkenband wird ein echtes Diagramm — Zugaenge als Saeulen,
+ *       Abmeldungen als Linie darueber, gemeinsame Skala. Getrennte Skalen
+ *       waeren huebscher und irrefuehrend: nur im selben Massstab ist
+ *       ablesbar, ob die Liste netto waechst. Dazu Farbakzente (Indigo fuer
+ *       Zugaenge, Amber fuer Abmeldungen) statt reinem Grau und Klassen, die
+ *       member-autoresponder-nav.js im Dark Mode umfaerben kann.
+ * v1.0: Kontingent, Kennzahlen, Balkenband, Tags, Bereichsnavigation.
+ *
  * Backend: GET /api/v1/member/autoresponder/overview
  *
  * KEINE PLATZHALTERZAHLEN: Versand-Kennzahlen (Oeffnungen, Klicks) werden
- * erst gezeigt, wenn tatsaechlich versendet wurde. Vorher steht dort ein
- * Hinweis. Eine Kennzahl, die wie eine Messung aussieht, aber keine ist,
- * entwertet auch die echten Zahlen daneben.
+ * erst gezeigt, wenn tatsaechlich versendet wurde. Eine Kennzahl, die wie
+ * eine Messung aussieht, aber keine ist, entwertet auch die echten Zahlen
+ * daneben.
  *
- * Der Verlauf ist bewusst ein schlichtes Balkenband statt eines Diagramms:
- * auf dem Telefon ist eine Achsenbeschriftung ohnehin nicht lesbar, und
- * eine Bibliothek dafuer zu laden waere unverhaeltnismaessig.
+ * Das Diagramm ist handgezeichnetes SVG. Eine Chart-Bibliothek fuer 30
+ * Datenpunkte zu laden waere unverhaeltnismaessig, und ein festes viewBox
+ * skaliert auf dem Telefon sauber mit.
  */
 (function () {
   'use strict';
@@ -25,28 +31,48 @@
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
     });
   }
+  function fmtD(d) {
+    return String(d || '').slice(8) + '.' + String(d || '').slice(5, 7) + '.';
+  }
 
   function styles() {
     if (document.getElementById('gl-arh-styles')) return;
     var css =
-      '.gl-arh-kpis{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:12px}' +
-      '.gl-arh-kpi{background:var(--card-bg,#fff);border:1px solid var(--border,#e5e7eb);border-radius:12px;padding:12px 11px}' +
-      '.gl-arh-kpi b{display:block;font-size:20px;font-weight:700;color:var(--text,#1e293b);line-height:1.2}' +
-      '.gl-arh-kpi small{display:block;font-size:11px;color:var(--text-muted,#94a3b8);margin-top:3px;line-height:1.3}' +
+      '.gl-arh-kpis{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:8px}' +
+      '.gl-arh-kpi{position:relative;overflow:hidden;background:var(--card-bg,#fff);' +
+        'border:1px solid var(--border,#e5e7eb);border-radius:12px;padding:12px 11px 12px 14px}' +
+      '.gl-arh-kpi::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;' +
+        'background:#cbd5e1}' +
+      '.gl-arh-kpi.t1::before{background:linear-gradient(180deg,#4F46E5,#7C3AED)}' +
+      '.gl-arh-kpi.t2::before{background:#10B981}' +
+      '.gl-arh-kpi.t3::before{background:#F59E0B}' +
+      '.gl-arh-kpi b{display:block;font-size:21px;font-weight:700;color:var(--text,#0f172a);' +
+        'line-height:1.15;letter-spacing:-.4px}' +
+      '.gl-arh-kpi small{display:block;font-size:11px;color:var(--text-muted,#94a3b8);' +
+        'margin-top:3px;line-height:1.3}' +
       '.gl-arh-kpi.warn{border-color:#fca5a5;background:rgba(220,38,38,.04)}' +
       '.gl-arh-kpi.warn b{color:#b91c1c}' +
-      '.gl-arh-sec{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;' +
-        'color:var(--text-muted,#94a3b8);margin:18px 0 8px}' +
-      '.gl-arh-spark{display:flex;align-items:flex-end;gap:2px;height:56px}' +
-      '.gl-arh-spark i{flex:1;background:#c7d2fe;border-radius:2px 2px 0 0;min-height:2px}' +
-      '.gl-arh-spark i.on{background:#1E40AF}' +
-      '.gl-arh-sparkx{display:flex;justify-content:space-between;font-size:10.5px;' +
+      '.gl-arh-sec{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;' +
+        'color:var(--text-muted,#94a3b8);margin:20px 0 8px}' +
+      '.gl-arh-ch{width:100%;height:auto;display:block;overflow:visible}' +
+      '.gl-arh-ch-grid{stroke:#e2e8f0;stroke-width:1}' +
+      '.gl-arh-ch-y{font-size:11px;fill:currentColor;opacity:.55}' +
+      '.gl-arh-leg{display:flex;gap:14px;flex-wrap:wrap;margin-bottom:10px;font-size:11.5px;' +
+        'color:var(--text-muted,#64748b);font-weight:600}' +
+      '.gl-arh-leg span{display:inline-flex;align-items:center;gap:6px}' +
+      '.gl-arh-leg i{width:9px;height:9px;border-radius:3px;display:inline-block}' +
+      '.gl-arh-xax{display:flex;justify-content:space-between;font-size:10.5px;' +
         'color:var(--text-muted,#94a3b8);margin-top:6px}' +
+      '.gl-arh-net{margin-top:10px;padding-top:10px;border-top:1px dashed var(--border,#e5e7eb);' +
+        'font-size:12px;color:var(--text-muted,#64748b)}' +
+      '.gl-arh-net b{color:#4F46E5;font-weight:700}' +
+      '.gl-arh-net b.neg{color:#dc2626}' +
       '.gl-arh-tags{display:flex;flex-wrap:wrap;gap:6px}' +
       '.gl-arh-tag{display:inline-flex;align-items:center;gap:6px;padding:6px 11px;font-size:12px;' +
         'border-radius:99px;background:#eef2ff;color:#3730a3;font-weight:600;cursor:pointer;' +
         'border:0;font-family:inherit}' +
       '.gl-arh-tag em{font-style:normal;opacity:.65;font-weight:500}' +
+      '.gl-ar-wrap .gl-ar-bar i{background:linear-gradient(90deg,#4F46E5,#8B5CF6)}' +
       '@media(max-width:380px){.gl-arh-kpis{grid-template-columns:1fr 1fr}}';
     var s = document.createElement('style');
     s.id = 'gl-arh-styles';
@@ -54,28 +80,83 @@
     document.head.appendChild(s);
   }
 
-  function kpi(value, label, warn) {
-    return '<div class="gl-arh-kpi' + (warn ? ' warn' : '') + '">' +
+  function kpi(value, label, tone, warn) {
+    return '<div class="gl-arh-kpi ' + (tone || '') + (warn ? ' warn' : '') + '">' +
       '<b>' + value + '</b><small>' + esc(label) + '</small></div>';
   }
 
-  function spark(series) {
+  /**
+   * Saeulen = Zugaenge, Linie = Abmeldungen, gemeinsame Skala.
+   * Bei durchgehend 0 wird bewusst kein leeres Achsenkreuz gezeichnet.
+   */
+  function chart(series) {
     if (!series || !series.length) return '';
-    var max = 0, i;
-    for (i = 0; i < series.length; i++) if (series[i].c > max) max = series[i].c;
+    var W = 600, TOP = 12, BASE = 150;
+    var n = series.length, sw = W / n, i, p, max = 0;
+
+    for (i = 0; i < n; i++) {
+      p = series[i];
+      if (p.c > max) max = p.c;
+      if ((p.u || 0) > max) max = p.u || 0;
+    }
     if (max <= 0) {
       return '<div class="gl-ar-note">In den letzten 30 Tagen sind keine neuen ' +
-        'Kontakte dazugekommen.</div>';
+        'Kontakte dazugekommen und niemand hat sich abgemeldet.</div>';
     }
-    var bars = series.map(function (p, idx) {
-      var h = Math.max(2, Math.round(p.c / max * 100));
-      var last = idx >= series.length - 7;
-      return '<i class="' + (last ? 'on' : '') + '" style="height:' + h + '%" title="' +
-        esc(p.d) + ': ' + p.c + '"></i>';
-    }).join('');
-    var first = series[0].d.slice(8) + '.' + series[0].d.slice(5, 7) + '.';
-    return '<div class="gl-arh-spark">' + bars + '</div>' +
-      '<div class="gl-arh-sparkx"><span>' + first + '</span><span>heute</span></div>';
+
+    var y = function (v) { return BASE - (v / max) * (BASE - TOP); };
+    var bars = '', dots = '', hov = '', pts = [];
+
+    for (i = 0; i < n; i++) {
+      p = series[i];
+      var cx = i * sw + sw / 2;
+      var u = p.u || 0;
+      var h = p.c > 0 ? Math.max(3, BASE - y(p.c)) : 0;
+      if (h > 0) {
+        bars += '<rect x="' + (cx - sw * 0.3).toFixed(1) + '" y="' + (BASE - h).toFixed(1) +
+          '" width="' + (sw * 0.6).toFixed(1) + '" height="' + h.toFixed(1) +
+          '" rx="2" fill="url(#glArGrad)"/>';
+      }
+      pts.push(cx.toFixed(1) + ',' + y(u).toFixed(1));
+      if (u > 0) {
+        dots += '<circle cx="' + cx.toFixed(1) + '" cy="' + y(u).toFixed(1) +
+          '" r="3.2" fill="#F59E0B"/>';
+      }
+      hov += '<rect x="' + (i * sw).toFixed(1) + '" y="0" width="' + sw.toFixed(1) +
+        '" height="' + BASE + '" fill="transparent"><title>' + esc(fmtD(p.d)) + ' \u2014 ' +
+        p.c + ' neu, ' + u + ' abgemeldet</title></rect>';
+    }
+
+    var grid = '';
+    [0, 0.5, 1].forEach(function (f) {
+      var gy = (TOP + (BASE - TOP) * f).toFixed(1);
+      grid += '<line class="gl-arh-ch-grid" x1="0" y1="' + gy + '" x2="' + W + '" y2="' + gy +
+        '" stroke-dasharray="' + (f === 1 ? '0' : '3 4') + '"/>';
+    });
+
+    return '<div class="gl-arh-leg">' +
+        '<span><i style="background:linear-gradient(180deg,#6366F1,#4F46E5)"></i>Neue Kontakte</span>' +
+        '<span><i style="background:#F59E0B"></i>Abmeldungen</span></div>' +
+      '<svg class="gl-arh-ch" viewBox="0 0 ' + W + ' ' + (BASE + 12) + '" ' +
+        'preserveAspectRatio="none" role="img" aria-label="Verlauf der letzten Tage">' +
+        '<defs><linearGradient id="glArGrad" x1="0" y1="0" x2="0" y2="1">' +
+        '<stop offset="0" stop-color="#6366F1"/><stop offset="1" stop-color="#4F46E5"/>' +
+        '</linearGradient></defs>' +
+        grid +
+        '<text class="gl-arh-ch-y" x="2" y="' + (TOP - 2) + '">' + max + '</text>' +
+        bars +
+        '<polyline points="' + pts.join(' ') + '" fill="none" stroke="#F59E0B" ' +
+        'stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>' +
+        dots + hov +
+      '</svg>' +
+      '<div class="gl-arh-xax"><span>' + esc(fmtD(series[0].d)) + '</span>' +
+        '<span>' + esc(fmtD(series[Math.floor(n / 2)].d)) + '</span><span>heute</span></div>';
+  }
+
+  function net(w) {
+    var v = (w.new_30 || 0) - (w.unsub_30 || 0);
+    return '<div class="gl-arh-net">Netto 30 Tage: <b class="' + (v < 0 ? 'neg' : '') + '">' +
+      (v > 0 ? '+' : '') + v + '</b> Kontakte</div>';
   }
 
   function health(h) {
@@ -85,12 +166,11 @@
         'Dann stehen hier \u00d6ffnungen, Klicks, Bounces und Beschwerden.' +
         '</div></div>';
     }
-    var warn = h.warn;
     return '<div class="gl-arh-kpis">' +
-      kpi(h.bounce_rate + '%', 'Unzustellbar', h.bounce_rate >= 5) +
-      kpi(h.complaint_rate + '%', 'Beschwerden', h.complaint_rate >= 0.1) +
+      kpi(h.bounce_rate + '%', 'Unzustellbar', 't3', h.bounce_rate >= 5) +
+      kpi(h.complaint_rate + '%', 'Beschwerden', 't3', h.complaint_rate >= 0.1) +
       '</div>' +
-      (warn ? '<div class="gl-ar-card" style="border-color:#fca5a5;background:rgba(220,38,38,.04)">' +
+      (h.warn ? '<div class="gl-ar-card" style="border-color:#fca5a5;background:rgba(220,38,38,.04)">' +
         '<div class="gl-ar-note" style="color:#b91c1c">Diese Werte sind zu hoch. ' +
         'Ab 5 % unzustellbaren Adressen oder 0,1 % Beschwerden drosseln Anbieter ' +
         'die Zustellung. Bereinige die Liste, bevor du weiter versendest.</div></div>' : '');
@@ -124,22 +204,22 @@
     var w = s.growth || {};
 
     root.innerHTML =
-      (g.head ? g.head('Autoresponder') : '') +
+      (g.head ? g.head('\u00dcbersicht') : '') +
       (g.quota ? g.quota(r.usage) : '') +
 
       '<div class="gl-arh-kpis">' +
-        kpi(c.confirmed || 0, 'Best\u00e4tigt') +
-        kpi(w.new_7 || 0, 'Neu (7 Tage)') +
-        kpi(w.new_30 || 0, 'Neu (30 Tage)') +
+        kpi(c.confirmed || 0, 'Best\u00e4tigt', 't2') +
+        kpi(w.new_7 || 0, 'Neu (7 Tage)', 't1') +
+        kpi(w.new_30 || 0, 'Neu (30 Tage)', 't1') +
       '</div>' +
       '<div class="gl-arh-kpis">' +
-        kpi(c.pending || 0, 'Offen') +
-        kpi(w.unsub_30 || 0, 'Abgemeldet (30 T.)') +
-        kpi(s.sequences || 0, 'In Sequenzen') +
+        kpi(c.pending || 0, 'Offen', 't3') +
+        kpi(w.unsub_30 || 0, 'Abgemeldet (30 T.)', 't3') +
+        kpi(s.sequences || 0, 'In Sequenzen', 't1') +
       '</div>' +
 
-      '<div class="gl-arh-sec">Neue Kontakte, 30 Tage</div>' +
-      '<div class="gl-ar-card">' + spark(r.series) + '</div>' +
+      '<div class="gl-arh-sec">Verlauf, 30 Tage</div>' +
+      '<div class="gl-ar-card">' + chart(r.series) + net(w) + '</div>' +
 
       '<div class="gl-arh-sec">Zustellbarkeit</div>' +
       health(s.health) +
