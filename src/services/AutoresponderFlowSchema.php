@@ -1,6 +1,7 @@
 <?php
 /**
- * AutoresponderFlowSchema v1.1 (25.08.2026)
+ * AutoresponderFlowSchema v1.2 (25.08.2026)
+ * v1.2: Sequenz-Element — mehrere Mails samt Abstaenden in einem Knoten.
  * v1.1: Acht weitere Aufgabenelemente — Push, Kampagne starten/stoppen,
  *       Webhook, A/B-Split, Warten bis Zeitpunkt, Zugang freischalten,
  *       Benachrichtigung an den Betreiber.
@@ -16,6 +17,10 @@
  * als linken und rechten Port. Ein eigenes Portpaar (a/b) haette dort Kanten
  * erzeugt, die diese Pruefung anschliessend verwirft. Beschriftet wird der
  * Split in der Oberflaeche mit A und B.
+ *
+ * WARUM DIE SEQUENZ KEINE VERZWEIGUNG KANN: sie ersetzt die lange Kette aus
+ * Mail/Warten/Mail. Sobald ein Element beides koennte, waere die Uebersicht
+ * wieder dahin — verzweigt wird ausserhalb, mit Bedingung oder Split.
  */
 
 namespace Glulando\Services;
@@ -23,6 +28,9 @@ namespace Glulando\Services;
 class AutoresponderFlowSchema
 {
     public const MAX_NODES = 60;
+
+    /** Hoechstens so viele Mails in einer Sequenz — darueber wird sie unpflegbar. */
+    public const MAX_SEQ_STEPS = 20;
 
     /** Start-Knoten: genau einer je Kampagne. */
     private const EVENTS = ['start_doi', 'start_tag', 'start_purchase', 'start_manual'];
@@ -43,6 +51,8 @@ class AutoresponderFlowSchema
             ['type' => 'start_manual',   'group' => 'event',  'label' => 'Nur manuell',
              'hint' => 'Du buchst Kontakte selbst ein.', 'ports' => ['out']],
 
+            ['type' => 'sequence',   'group' => 'action', 'label' => 'E-Mail-Sequenz',
+             'hint' => "Mehrere Mails mit Abst\u{00E4}nden in einem Element.", 'ports' => ['out']],
             ['type' => 'mail',       'group' => 'action', 'label' => 'E-Mail senden',
              'hint' => '{name} wird durch den Vornamen ersetzt.', 'ports' => ['out']],
             ['type' => 'wait',       'group' => 'action', 'label' => 'Warten',
@@ -133,12 +143,26 @@ class AutoresponderFlowSchema
         if (count($starts) > 1)   return ['ok' => false, 'msg' => 'Es darf nur ein Startelement geben.'];
 
         $mails = array_filter($nodes, static fn($n) => $n['type'] === 'mail');
-        if (!$mails) return ['ok' => false, 'msg' => 'Ohne E-Mail sendet die Kampagne nichts.'];
+        $seqs  = array_filter($nodes, static fn($n) => $n['type'] === 'sequence');
+        if (!$mails && !$seqs) {
+            return ['ok' => false, 'msg' => 'Ohne E-Mail sendet die Kampagne nichts.'];
+        }
 
         foreach ($mails as $m) {
             if (trim((string)($m['config']['subject'] ?? '')) === ''
                 || trim((string)($m['config']['body_html'] ?? '')) === '') {
                 return ['ok' => false, 'msg' => 'Eine E-Mail hat noch keinen Betreff oder Text.'];
+            }
+        }
+        foreach ($seqs as $s) {
+            $steps = $s['config']['steps'] ?? [];
+            if (!$steps) return ['ok' => false, 'msg' => 'Eine Sequenz enthaelt noch keine Mail.'];
+            foreach ($steps as $st) {
+                if (trim((string)($st['subject'] ?? '')) === ''
+                    || trim((string)($st['body_html'] ?? '')) === '') {
+                    return ['ok' => false,
+                        'msg' => 'Eine Mail in der Sequenz hat keinen Betreff oder Text.'];
+                }
             }
         }
         foreach ($nodes as $n) {
@@ -222,6 +246,29 @@ class AutoresponderFlowSchema
                     'cta_url'   => mb_substr(trim((string)($c['cta_url'] ?? '')), 0, 500),
                     'cta_text'  => mb_substr(trim((string)($c['cta_text'] ?? '')), 0, 100),
                 ];
+
+            // Der Abstand gilt jeweils zur vorherigen Mail. 0 heisst: sofort.
+            case 'sequence':
+                $raw = is_array($c['steps'] ?? null) ? $c['steps'] : [];
+                $steps = [];
+                foreach ($raw as $s) {
+                    if (!is_array($s)) continue;
+                    $subject = mb_substr(trim((string)($s['subject'] ?? '')), 0, 200);
+                    $body    = mb_substr(trim((string)($s['body_html'] ?? '')), 0, 20000);
+                    if ($subject === '' && $body === '') continue;
+                    $unit = in_array(($s['delay_unit'] ?? 'days'), ['minutes', 'hours', 'days'], true)
+                        ? (string)$s['delay_unit'] : 'days';
+                    $steps[] = [
+                        'subject'      => $subject,
+                        'body_html'    => $body,
+                        'cta_url'      => mb_substr(trim((string)($s['cta_url'] ?? '')), 0, 500),
+                        'cta_text'     => mb_substr(trim((string)($s['cta_text'] ?? '')), 0, 100),
+                        'delay_amount' => max(0, min(365, (int)($s['delay_amount'] ?? 0))),
+                        'delay_unit'   => $unit,
+                    ];
+                    if (count($steps) >= self::MAX_SEQ_STEPS) break;
+                }
+                return ['steps' => $steps];
 
             case 'wait':
                 $unit = in_array(($c['unit'] ?? 'days'), ['minutes', 'hours', 'days'], true)
