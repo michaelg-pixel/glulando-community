@@ -1,6 +1,29 @@
 <?php
 /**
- * glulando.de — Scheduled Post Controller v3.7
+ * glulando.de — Scheduled Post Controller v3.8
+ * v3.8 (26.08.2026): + E-MAIL-BENACHRICHTIGUNG FUER GEPLANTE POSTS.
+ *      Luecke bis v3.7: Der Composer-Schalter "E-Mail: AN" wurde nur in
+ *      PostController::create() ausgewertet (notify_email=1 ->
+ *      PostMailNotifyService::queue()). Beim Planen ging der Wert verloren —
+ *      scheduled_posts hatte die Spalte nicht — und der Publish-Pfad im Cron
+ *      (run.php::publishScheduledPosts) kannte den Mail-Job nicht. Ergebnis:
+ *      Push + Glocke gingen raus, die Mail nie.
+ *      Neu: Spalte scheduled_posts.notify_email (TINYINT, Default 0) wird in
+ *      store()/update() gespeichert und beim Publish in die post_mail_queue
+ *      uebergeben.
+ *      WARUM UEBER EIN STATIC-FLAG und nicht direkt im Cron: beide
+ *      Publish-Pfade (publishNow + run.php) rufen erst
+ *      buildPublishMetadata($sp) und danach sendPublishPush($wid,$postId,...)
+ *      auf. buildPublishMetadata sieht die Zeile (und damit notify_email),
+ *      sendPublishPush kennt die neue post_id. Das Flag ueberbrueckt genau
+ *      diese Luecke — so bleibt run.php (grosse, kritische Datei) unberuehrt
+ *      und der Mailversand haengt an EINER Stelle.
+ *      Sicherungen: Flag wird bei jedem buildPublishMetadata-Aufruf neu
+ *      gesetzt und beim Verbrauch sofort zurueckgesetzt; PostMailNotifyService
+ *      ::queue() ist idempotent (INSERT IGNORE auf UNIQUE(webapp_id,post_id))
+ *      und fail-silent. Wiederkehrende Posts (generateRecurring) erben
+ *      notify_email BEWUSST NICHT — eine Serie wuerde sonst die ganze Liste
+ *      mehrfach anmailen.
  * v3.7 (24.07.2026): + SCARCITY-PREIS-GUARD. buildPublishMetadata() prueft den
  *      scarcity_text jetzt via ScarcityClaimGuard::sanitizeForPost() gegen den
  *      echten Preis des verknuepften Produkts, BEVOR er nach posts.metadata
@@ -58,6 +81,7 @@ namespace Glulando\Controllers;
 use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\ScarcityClaimGuard;
+use Glulando\Services\PostMailNotifyService;
 
 class ScheduledPostController
 {
@@ -69,6 +93,11 @@ class ScheduledPostController
     private const VALID_BANNER_COLORS = ['green','blue','purple','red','orange','dark'];
     private const PAST_TOLERANCE_SEC = 7200;
     private const MAX_SCARCITY_HOURS = 720;
+
+    /* v3.8: Bruecke zwischen buildPublishMetadata() (kennt die Zeile) und
+       sendPublishPush() (kennt die neue post_id). Wird bei jedem
+       buildPublishMetadata-Aufruf neu gesetzt und beim Verbrauch geleert. */
+    private static int $mailNotifyPending = 0;
 
     /* v3.5: CTA-Phrasen, die ohne echten Link sinnlos sind (Kleinschreibung). */
     private const DEAD_CTA_PHRASES = [
@@ -91,7 +120,7 @@ class ScheduledPostController
                     sp.published_post_id, sp.recurrence, sp.recurrence_end, sp.linked_type, sp.linked_id,
                     sp.scarcity_text, sp.scarcity_hours, sp.cta_url, sp.cta_text, sp.cta_style,
                     sp.countdown_target, sp.countdown_label, sp.countdown_emoji, sp.countdown_cta_expires,
-                    sp.countdown_banner_color,
+                    sp.countdown_banner_color, sp.notify_email,
                     sp.is_ai_generated, sp.fake_member_id, sp.display_name_override, sp.avatar_url_override, sp.seeding_source,
                     CASE
                         WHEN sp.linked_type = 'course' THEN (SELECT title FROM courses WHERE id = sp.linked_id LIMIT 1)
@@ -129,6 +158,8 @@ class ScheduledPostController
                 'countdown_emoji' => $p->countdown_emoji ?? null,
                 'countdown_cta_expires' => $p->countdown_cta_expires ?? null,
                 'countdown_banner_color' => $p->countdown_banner_color ?? 'green',
+                // v3.8: E-Mail-Benachrichtigung (Composer-Schalter)
+                'notify_email' => (int)($p->notify_email ?? 0),
                 // v3.4: KI-Seeding-Felder
                 'is_ai_generated' => (int)($p->is_ai_generated ?? 0),
                 'fake_member_id' => $p->fake_member_id ? (int)$p->fake_member_id : null,
@@ -155,6 +186,9 @@ class ScheduledPostController
         $linkedType = in_array($input['linked_type'] ?? '', self::VALID_LINKED) ? $input['linked_type'] : null;
         $linkedId = $linkedType ? ((int)($input['linked_id'] ?? 0) ?: null) : null;
         $imageUrl = $input['image_url'] ?? null;
+        /* v3.8: E-Mail-Schalter aus dem Composer. Default 0 — eine Mail an die
+           ganze Liste muss bewusst ausgeloest werden. */
+        $notifyEmail = !empty($input['notify_email']) ? 1 : 0;
         [$scarcityText, $scarcityHours] = $this->sanitizeScarcity($input);
         [$ctaUrl, $ctaText, $ctaStyle] = $this->sanitizeCta($input);
         [$cdTarget, $cdLabel, $cdEmoji, $cdCtaExpires, $cdBannerColor] = $this->sanitizeCountdown($input);
@@ -178,8 +212,8 @@ class ScheduledPostController
 
         /* v3.2: gmdate() statt date() → schreibt UTC in die UTC-DB */
         $parentId = $this->db->insert(
-            "INSERT INTO scheduled_posts (webapp_id, user_id, content, media_url, media_type, image_url, status, scheduled_at, recurrence, recurrence_end, linked_type, linked_id, scarcity_text, scarcity_hours, cta_url, cta_text, cta_style, countdown_target, countdown_label, countdown_emoji, countdown_cta_expires, countdown_banner_color) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            [$webapp->id, $user->sub, $content, $input['media_url'] ?? null, $input['media_type'] ?? null, $imageUrl, $status, gmdate('Y-m-d H:i:s', $ts), $recurrence, $recurrenceEnd, $linkedType, $linkedId, $scarcityText, $scarcityHours, $ctaUrl, $ctaText, $ctaStyle, $cdTarget, $cdLabel, $cdEmoji, $cdCtaExpires, $cdBannerColor]
+            "INSERT INTO scheduled_posts (webapp_id, user_id, content, media_url, media_type, image_url, status, notify_email, scheduled_at, recurrence, recurrence_end, linked_type, linked_id, scarcity_text, scarcity_hours, cta_url, cta_text, cta_style, countdown_target, countdown_label, countdown_emoji, countdown_cta_expires, countdown_banner_color) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [$webapp->id, $user->sub, $content, $input['media_url'] ?? null, $input['media_type'] ?? null, $imageUrl, $status, $notifyEmail, gmdate('Y-m-d H:i:s', $ts), $recurrence, $recurrenceEnd, $linkedType, $linkedId, $scarcityText, $scarcityHours, $ctaUrl, $ctaText, $ctaStyle, $cdTarget, $cdLabel, $cdEmoji, $cdCtaExpires, $cdBannerColor]
         );
 
         if ($recurrence !== 'none') {
@@ -231,7 +265,9 @@ class ScheduledPostController
         return [gmdate('Y-m-d H:i:s', $tts), $label ?: 'Launch Countdown', $emoji ?: "\xF0\x9F\x9A\x80", $ctaExpOut, $color];
     }
 
-    /* v3.2: gmdate() statt date() → UTC */
+    /* v3.2: gmdate() statt date() → UTC
+       v3.8: notify_email wird BEWUSST NICHT vererbt — eine wiederkehrende Serie
+             wuerde sonst die ganze Liste mehrfach anmailen. */
     private function generateRecurring(int $wid, int $uid, int $parentId, string $content, ?string $mediaUrl, ?string $mediaType, ?string $imageUrl, string $status, int $startTs, string $recurrence, ?string $endDate, ?string $linkedType = null, ?int $linkedId = null, ?string $scarcityText = null, ?int $scarcityHours = null, ?string $ctaUrl = null, ?string $ctaText = null, ?string $ctaStyle = null): void
     {
         /* Countdown wird bewusst NICHT auf wiederkehrende Posts kopiert. */
@@ -269,6 +305,8 @@ class ScheduledPostController
             }
         }
         if (isset($input['status']) && in_array($input['status'], ['draft', 'scheduled'])) { $sets[] = 'status = ?'; $vals[] = $input['status']; }
+        /* v3.8: E-Mail-Schalter nachtraeglich aenderbar (solange nicht published) */
+        if (array_key_exists('notify_email', $input)) { $sets[] = 'notify_email = ?'; $vals[] = !empty($input['notify_email']) ? 1 : 0; }
         if (isset($input['media_url'])) { $sets[] = 'media_url = ?'; $vals[] = $input['media_url']; $sets[] = 'media_type = ?'; $vals[] = $input['media_type'] ?? null; }
         if (array_key_exists('image_url', $input)) { $sets[] = 'image_url = ?'; $vals[] = $input['image_url']; }
         if (array_key_exists('linked_type', $input)) {
@@ -364,6 +402,7 @@ class ScheduledPostController
         if (!$sp) Response::error('Nicht gefunden oder bereits veroeffentlicht.', 404);
 
         // v3.5: buildPublishMetadata bereinigt $sp->content (Dead-CTA-Guard) als Seiteneffekt.
+        // v3.8: setzt zusaetzlich das Mail-Flag fuer sendPublishPush().
         $metadataJson = self::buildPublishMetadata($sp);
         $linkedTypeOut = !empty($sp->cta_url) ? null : $sp->linked_type;
         $linkedIdOut = !empty($sp->cta_url) ? null : $sp->linked_id;
@@ -446,9 +485,13 @@ class ScheduledPostController
              Preis des verknuepften Produkts geprueft, BEVOR er nach
              posts.metadata kopiert wird. Das Feed-Banner liest aus
              posts.metadata — ohne diese Pruefung wandert eine falsche
-             Gratis-Behauptung dauerhaft in den veroeffentlichten Post. */
+             Gratis-Behauptung dauerhaft in den veroeffentlichten Post.
+       v3.8: + merkt sich notify_email fuer sendPublishPush() (siehe Kopf). */
     public static function buildPublishMetadata(object $sp): ?string
     {
+        // v3.8: Flag bei JEDEM Aufruf neu setzen (kein Leak zwischen Cron-Zeilen).
+        self::$mailNotifyPending = (int)($sp->notify_email ?? 0) === 1 ? 1 : 0;
+
         // v3.5: Dead-CTA-Guard zuerst — mutiert $sp->content im aufrufenden Scope.
         if (isset($sp->content)) {
             $sp->content = self::stripDeadCta((string)$sp->content, $sp);
@@ -492,6 +535,15 @@ class ScheduledPostController
 
     public static function sendPublishPush(int $webappId, int $postId, string $content): void
     {
+        /* v3.8: E-Mail-Job zuerst — er darf nicht an einem Fehler in der
+           Notification-Schleife haengen bleiben. queue() ist idempotent und
+           fail-silent, der eigentliche Versand laeuft im Minuten-Cron
+           (PostMailNotifyService). */
+        if (self::$mailNotifyPending === 1) {
+            self::$mailNotifyPending = 0;
+            try { PostMailNotifyService::queue($webappId, $postId); } catch (\Throwable $e) {}
+        }
+
         $db = Database::getInstance();
         $members = $db->query("SELECT DISTINCT user_id FROM user_community_memberships WHERE webapp_id = ? AND (muted = 0 OR muted IS NULL)", [$webappId]);
         $preview = mb_substr(trim(strip_tags($content)), 0, 100);
