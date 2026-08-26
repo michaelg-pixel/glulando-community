@@ -1,6 +1,16 @@
 <?php
 /**
- * glulando — Webhook + Zaehl-Routen v1.8 (Digistore24, Mailjet, SES, Tracking)
+ * glulando — Webhook + Zaehl-Routen v1.9 (Digistore24, Mailjet, SES, Tracking)
+ *
+ * v1.9 26.08.2026: + Oeffentliche Anmeldung mit Double-Opt-in
+ *   POST /api/v1/ar/optin/{webappId} — Formular auf der Seite des Kunden
+ *   traegt einen Kontakt als `pending` ein und schickt die
+ *   Bestaetigungsmail ueber dessen eigene Absenderdomain.
+ *   GET  /api/v1/ar/ok/{token} — Bestaetigung aus dieser Mail.
+ *   BEWUSST unter /api/v1/: index.php gibt nur diesen Praefix ohne eigenen
+ *   Dispatch-Block an den Router. Ein kuerzerer Pfad (wie /ar/ok/…) liefe
+ *   in den SPA-Fallback und der Klick waere wirkungslos.
+ *   CORS fuer den POST ist in CorsMiddleware v1.2 freigegeben.
  *
  * v1.8 25.08.2026: + Abmeldung aus Kundenkampagnen
  *   GET/POST /ab/{token} — meldet den KONTAKT ab, nicht die Adresse
@@ -47,6 +57,7 @@ use Glulando\Controllers\SpaceDigistoreController;
 use Glulando\Controllers\TransformationDigistoreController;
 use Glulando\Controllers\HermesDigistoreController;
 use Glulando\Controllers\ArDigistoreController;
+use Glulando\Controllers\ArOptinController;
 use Glulando\Controllers\ArTrackController;
 use Glulando\Controllers\ArUnsubController;
 use Glulando\Controllers\MailjetEventController;
@@ -73,6 +84,10 @@ return function ($router) {
     // Statische Pfade stehen oben, diese Wildcard darf sie nicht einfangen.
     $router->post('/api/webhooks/digistore24/ar/{webappId}',    [ArDigistoreController::class, 'webhook']);
     $router->post('/api/v1/webhooks/digistore24/ar/{webappId}', [ArDigistoreController::class, 'webhook']);
+
+    // ── v1.9: Oeffentliche Anmeldung mit Double-Opt-in ──────────
+    $router->post('/api/v1/ar/optin/{webappId}', [ArOptinController::class, 'submit']);
+    $router->get('/api/v1/ar/ok/{token}',        [ArOptinController::class, 'confirm']);
 
     // ── v1.6: Zaehlpixel + Klick-Weiterleitung ──────────────────
     // Kurze Pfade mit Absicht: sie stehen in jeder Mail.
