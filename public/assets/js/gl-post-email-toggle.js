@@ -1,7 +1,23 @@
 /**
- * gl-post-email-toggle.js v1.0 (22.08.2026)
+ * gl-post-email-toggle.js v1.1 (26.08.2026)
  *
- * Zweiter Composer-Schalter neben "Benachrichtigen: AN/AUS":
+ * v1.1: + GEPLANTE POSTS. Der Schalter wirkte bisher nur beim Sofort-Posten
+ *       (POST /posts). Beim Planen (POST /community/schedule-post, gesetzt in
+ *       member-wa-composer-extras.js) ging der Zustand verloren -> der Beitrag
+ *       erschien spaeter mit Push + Glocke, aber ohne Mail.
+ *       Neu: notify_email=1 wird auch an den Schedule-Endpoint gehaengt.
+ *       Serverseitig: scheduled_posts.notify_email -> beim Publish
+ *       PostMailNotifyService::queue() (ScheduledPostController v3.8).
+ *       Zwei Unterschiede zum Sofort-Post, bewusst:
+ *       1) KEIN notify_members: geplante Posts pushen ohnehin immer
+ *          (sendPublishPush laeuft im Cron unabhaengig vom Toggle).
+ *       2) composerOpen()-Pruefung entfaellt: waehrend das Planen-Sheet offen
+ *          ist, kann der Composer verdeckt sein. _mail ist ausschliesslich
+ *          ueber diesen Button setzbar, der Pfad ist also eindeutig genug.
+ *       Nach erfolgreichem Planen wird der Schalter zurueckgesetzt (AUS),
+ *       damit der naechste Beitrag nicht versehentlich die Liste anmailt.
+ *
+ * v1.0 (22.08.2026): Zweiter Composer-Schalter neben "Benachrichtigen: AN/AUS":
  *   "E-Mail: AN/AUS" — schickt zum Post zusaetzlich eine E-Mail an die
  *   Mitglieder (Backend: PostBroadcastService v1.4 -> post_mail_queue ->
  *   PostMailNotifyService im Minuten-Cron).
@@ -14,10 +30,10 @@
  *   Empfaenger nichts. Eine Mail an die ganze Liste kostet Aufmerksamkeit und
  *   Zustellreputation — die soll bewusst ausgeloest werden, nicht versehentlich.
  *
- * KOPPLUNG: Der Mailversand haengt serverseitig am notify_members-Pfad
- *   (broadcastNewPost). Ist E-Mail aktiv, wird notify_members deshalb hier
- *   mitgesetzt — sonst waere der Schalter wirkungslos, sobald der Admin den
- *   Push-Toggle ausgeschaltet hat.
+ * KOPPLUNG (nur Sofort-Post): Der Mailversand haengt serverseitig am
+ *   notify_members-Pfad (broadcastNewPost). Ist E-Mail aktiv, wird
+ *   notify_members deshalb mitgesetzt — sonst waere der Schalter wirkungslos,
+ *   sobald der Admin den Push-Toggle ausgeschaltet hat.
  *
  * Admin-only. gl-Praefix fuer alle Marker/CSS. Kein MutationObserver.
  */
@@ -63,7 +79,7 @@ function makeBtn(){
   b.type='button';
   b.className='gl-pmt-btn';
   b.dataset.glPmt='1';
-  b.title='Zusaetzlich eine E-Mail an die Mitglieder senden. Versand startet nach dem Senden (bis zu 1 Minute Verzoegerung).';
+  b.title='Zusaetzlich eine E-Mail an die Mitglieder senden. Versand startet nach dem Senden bzw. zum geplanten Zeitpunkt (bis zu 1 Minute Verzoegerung).';
   label(b);
   b.onclick=function(e){
     e.preventDefault();e.stopPropagation();
@@ -98,7 +114,8 @@ function tryInject(){
 }
 
 /* /posts-Hook: notify_email nur anhaengen wenn aktiv — und dann zwingend
-   notify_members mit, weil der Mail-Job am Broadcast-Pfad haengt. */
+   notify_members mit, weil der Mail-Job am Broadcast-Pfad haengt.
+   v1.1: /community/schedule-post analog, aber ohne notify_members. */
 (function hook(){
   if(typeof API==='undefined'||!API.post){setTimeout(hook,200);return;}
   if(API._glPmtHooked)return;API._glPmtHooked=true;
@@ -109,14 +126,25 @@ function tryInject(){
   }
   API.post=function(path,body,opts){
     var isPost=(path==='/posts'||path==='posts') && composerOpen();
+    var isSched=(path==='/community/schedule-post'||path==='community/schedule-post');
     if(isPost&&_mail&&body){
       body.notify_email=1;
       body.notify_members=1;
+    }
+    if(isSched&&_mail&&body){
+      body.notify_email=1;
     }
     var p=orig(path,body,opts);
     if(isPost&&_mail){
       Promise.resolve(p).then(function(){
         if(typeof Toast!=='undefined') Toast.success('\u2709\uFE0F E-Mail wird versendet');
+      }).catch(function(){});
+    }
+    if(isSched&&_mail){
+      Promise.resolve(p).then(function(){
+        if(typeof Toast!=='undefined') Toast.success('\u2709\uFE0F E-Mail geht zum geplanten Zeitpunkt raus');
+        _mail=false;   // Schutz: naechster Beitrag mailt nicht versehentlich
+        repaint();
       }).catch(function(){});
     }
     return p;
@@ -128,5 +156,5 @@ setTimeout(tryInject,2100);
 setTimeout(tryInject,3600);
 setInterval(tryInject,900);
 
-console.log('[gl-pmt] v1.0 ready (default OFF)');
+console.log('[gl-pmt] v1.1 ready (default OFF, schedule supported)');
 })();
