@@ -1,6 +1,10 @@
 <?php
 /**
- * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.12 (26.08.2026)
+ * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.13 (26.08.2026)
+ * v1.13: + POST /flows/ai (ArFunnelAiController). Erzeugt aus dem Link einer
+ *       Verkaufsseite eine komplette Kampagne. Die Route steht VOR allen
+ *       /flows/{id}-Wildcards, sonst faengt die Wildcard das Wort "ai" als
+ *       Id ein.
  * v1.12: + Formular-Editor (MemberArFormsController) auf /forms. Der alte
  *       Pfad /form (Einbettungscode fuer ein schlichtes Standardformular)
  *       bleibt unveraendert — wer nur ein Feld braucht, soll nicht durch
@@ -42,6 +46,7 @@ use Glulando\Controllers\MemberAutoresponderHealthController;
 use Glulando\Controllers\MemberAutoresponderFormController;
 use Glulando\Controllers\MemberArSendersController;
 use Glulando\Controllers\MemberArFormsController;
+use Glulando\Controllers\ArFunnelAiController;
 use Glulando\Middleware\AuthMiddleware;
 
 return function ($router) {
@@ -113,11 +118,14 @@ return function ($router) {
         $r->delete('/sequences/{id}', [MemberAutoresponderSequenceController::class, 'destroy']);
 
         // ── Grafische Kampagnen (Buehne) ──────────────────────────
-        // /flows/catalog MUSS vor /flows/{id} stehen, sonst faengt die
-        // Wildcard das Wort "catalog" als Id ein.
+        // /flows/catalog und /flows/ai MUESSEN vor /flows/{id} stehen, sonst
+        // faengt die Wildcard die Worte "catalog" bzw. "ai" als Id ein.
         $r->get('/flows',         [MemberAutoresponderFlowController::class, 'index']);
         $r->get('/flows/catalog', [MemberAutoresponderFlowController::class, 'catalog']);
         $r->post('/flows',        [MemberAutoresponderFlowController::class, 'store']);
+
+        // Komplette Kampagne aus dem Link einer Verkaufsseite.
+        $r->post('/flows/ai', [ArFunnelAiController::class, 'generate']);
 
         $r->put('/flows/{id}/graph',  [MemberAutoresponderFlowController::class, 'saveGraph']);
         $r->post('/flows/{id}/graph', [MemberAutoresponderFlowController::class, 'saveGraph']);
