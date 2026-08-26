@@ -1,6 +1,14 @@
 <?php
 /**
- * glulando.de — Webinar Email Service v1.7
+ * glulando.de — Webinar Email Service v1.8
+ * v1.8 — 2026-08-26: Community-Zugangsmail NICHT MEHR SOFORT. onConfirm()
+ *         loest sie nicht mehr direkt aus; zustaendig ist jetzt
+ *         WebinarCommunityMailQueue (minuetlicher Cron, 60 Minuten nach der
+ *         Bestaetigung). Grund: Raum-Mail und Zugangsmail trafen in derselben
+ *         Minute ein — zwei Mails desselben Absenders im Sekundenabstand
+ *         wirken wie ein Doppelversand und nehmen der wichtigeren Mail
+ *         (Webinarraum) die Klickrate. Die Zugangsmail selbst bleibt
+ *         unveraendert (WebinarCommunityMailService), inklusive Dedup.
  * v1.7 — 2026-08-12: DOPPELVERSAND-FIX. Webinare mit aktivem Workshop-Funnel
  *         (wsf_sequences.is_active = 1) bekamen ihre Erinnerungs-, Replay- und
  *         No-Show-Mails ZWEIMAL: einmal aus diesem Legacy-Service, einmal aus
@@ -26,7 +34,7 @@
  *         Bewusst zwei Mails statt zwei Buttons in einer: die Raum-Mail
  *         behaelt genau ein Ziel, und die Zugangsmail ist spaeter im Postfach
  *         wiederauffindbar. Fail-silent: schlaegt sie fehl, geht die Raum-Mail
- *         trotzdem raus.
+ *         trotzdem raus.  (Versand seit v1.8 zeitversetzt.)
  * v1.5 — 2026-08-06: MAGIC-LINK statt nackter Raum-URL. Alle Teilnehmer-Links
  *         (Bestaetigung, Erinnerung, Replay, No-Show) laufen jetzt ueber
  *         /zugang?t={optin_token}&to=… — der Klick loggt den Teilnehmer ein
@@ -151,14 +159,12 @@ class WebinarEmailService
 
         $this->logEvent($webinarId, $email, 'confirmed', $webappId);
 
-        // v1.6: ZWEITE Mail — Community-Zugang. Eigener Betreff, eigener
-        // Magic-Link (to=feed). Sendet nur, wenn ein Community-Zugang
-        // existiert, und nur einmal pro Teilnehmer + Webinar.
-        try {
-            (new WebinarCommunityMailService())->send($webappId, $webinarId, $email, $name);
-        } catch (\Throwable $e) {
-            error_log('[WebinarEmail] community mail: ' . $e->getMessage());
-        }
+        // v1.8: Die Community-Zugangsmail geht hier BEWUSST NICHT mehr raus.
+        // Sie folgt 60 Minuten spaeter aus dem minuetlichen Cron
+        // (WebinarCommunityMailQueue::sendDue), damit die Raum-Mail ihren
+        // Moment allein hat. Faelligkeit haengt am 'confirmed'-Eintrag, den
+        // die Zeile darueber gerade geschrieben hat — Reihenfolge ist also
+        // wesentlich und darf nicht getauscht werden.
 
         return $mailSent;
     }
