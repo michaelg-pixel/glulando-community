@@ -1,6 +1,9 @@
 <?php
 /**
- * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.15 (26.08.2026)
+ * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.16 (26.08.2026)
+ * v1.16: + POST /flows/{id}/delete als Zwilling zu DELETE /flows/{id}.
+ *       Gleicher Grund wie bei /status: DELETE kommt nicht durch jeden
+ *       Proxy, und nicht jede Fassung des API-Clients hat API.delete.
  * v1.15: + POST /flows/ai/rewrite — eine einzelne Mail neu schreiben lassen.
  *       Steht bei den anderen tiefen /flows/ai-Pfaden, also vor /flows/ai.
  * v1.14: + POST /flows/ai/preview — Entwurf der KI-Kampagne ansehen, bevor
@@ -139,6 +142,9 @@ return function ($router) {
 
         // Status schalten (Entwurf / aktiv / pausiert) — POST-Zwilling zu PATCH.
         $r->post('/flows/{id}/status', [MemberAutoresponderFlowController::class, 'update']);
+
+        // Loeschen — POST-Zwilling zu DELETE, aus demselben Grund.
+        $r->post('/flows/{id}/delete', [MemberAutoresponderFlowController::class, 'destroy']);
 
         $r->get('/flows/{id}',    [MemberAutoresponderFlowController::class, 'show']);
         $r->patch('/flows/{id}',  [MemberAutoresponderFlowController::class, 'update']);
