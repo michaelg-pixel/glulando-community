@@ -1,9 +1,30 @@
 /**
- * member-ar-form-embed.js v1.0 (26.08.2026)
+ * member-ar-form-embed.js v1.1 (26.08.2026)
  *
- * Der fehlende Ausgang des Formular-Baukastens: ein Knopf "Einbetten", der
- * den fertigen Code fuer die eigene Seite zeigt. Backend seit heute da
- * (ArFormRenderController, /api/v1/ar/f/{id}).
+ * v1.1: + Der alte Menuepunkt "Anmeldeformular" wird ausgeblendet. Er und
+ *       "Formulare" standen direkt nebeneinander und versprachen dasselbe —
+ *       zwei Wege zum gleichen Ziel sind kein Angebot, sondern eine Frage,
+ *       die der Kunde nicht beantworten kann. Der Baukasten kann alles, was
+ *       der Schnell-Code konnte, und seit v1.0 auch das Einbetten.
+ *
+ *       AUSGEBLENDET STATT ENTFERNT: die Schiene und die Startseite haengen
+ *       ihre Eintraege im 500ms-Takt wieder ein (member-autoresponder-
+ *       form.js). Ein Entfernen per DOM waere ein Dauerkampf zweier
+ *       Intervalle mit sichtbarem Flackern. Eine CSS-Regel gewinnt einmal
+ *       und bleibt.
+ *
+ *       DIE ROUTE /autoresponder/formular BLEIBT BESTEHEN. Wer den Code von
+ *       dort schon auf seiner Seite hat, darf nicht ins Leere laufen; die
+ *       Seite ist weiterhin direkt aufrufbar.
+ *
+ *       WICHTIG FUER DIE REIHENFOLGE: member-ar-form-builder.js haengt
+ *       "Formulare" hinter den Eintrag "Anmeldeformular". Der bleibt im
+ *       Dokument stehen (nur unsichtbar), die Reihenfolge stimmt also
+ *       weiterhin.
+ *
+ * v1.0: Der fehlende Ausgang des Formular-Baukastens: ein Knopf
+ *       "Einbetten", der den fertigen Code fuer die eigene Seite zeigt.
+ *       Backend: ArFormRenderController, /api/v1/ar/f/{id}.
  *
  * WARUM ADDITIV: member-ar-form-builder.js zeichnet den Editor bei jeder
  * Aenderung neu (paint()). Ein Knopf im Markup haette bedeutet, diese
@@ -21,6 +42,18 @@
   'use strict';
 
   var BTN = 'gl-fbe-btn';
+  var OLD = '/autoresponder/formular';
+
+  /* ── v1.1: doppelten Eintrag verstecken ────────────────────────── */
+  (function hideDupe() {
+    if (document.getElementById('gl-fbe-hide')) return;
+    var s = document.createElement('style');
+    s.id = 'gl-fbe-hide';
+    s.textContent =
+      '#gl-ar-rail [data-go="' + OLD + '"]{display:none !important}' +
+      '.gl-ar-tile[data-go="' + OLD + '"]{display:none !important}';
+    (document.head || document.documentElement).appendChild(s);
+  })();
 
   function form() {
     var b = window.GLArFormBuilder;
