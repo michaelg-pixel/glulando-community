@@ -1,12 +1,19 @@
 <?php
 /**
- * ArFunnelGraph v1.1 (26.08.2026)
+ * ArFunnelGraph v1.2 (26.08.2026)
+ * v1.2: WORAN DER ERFOLG GEMESSEN WIRD, IST JETZT EIGENSTAENDIG. Bisher
+ *       hing es an der Funnel-Art. Das war falsch: bei einem fremden
+ *       Affiliate-Produkt gibt es zwar einen Kauf, aber der IPN geht an den
+ *       Verkaeufer, nicht an uns — contacts.meta.purchased bleibt leer und
+ *       ALLE landen im Nein-Weg, auch die Kaeufer. Deshalb entscheidet
+ *       $measure getrennt: 'purchase' (eigenes Produkt mit eingerichtetem
+ *       IPN) oder 'click' (Klick auf den Angebotslink). Die Dankes-Mail
+ *       haengt daran mit — "Danke fuer deinen Kauf" nach einem blossen
+ *       Klick waere gelogen.
  * v1.1: ZWEI FUNNEL-ARTEN. Bei einer Freebie-/Anmeldeseite ergibt eine
  *       Kauf-Bedingung keinen Sinn — es gibt nichts zu kaufen. Dort wird
  *       stattdessen auf "Link geklickt" geprueft und in interessiert/kalt
  *       einsortiert; die Dankes-Mail nach dem Kauf entfaellt.
- *       Das Geruest bleibt sonst dasselbe, nur Pruefung, Tags und die
- *       Kauf-Mail haengen am Typ.
  *
  * Das Geruest der KI-Kampagne: Elemente und Verbindungen. Fest verdrahtet,
  * damit AutoresponderFlowSchema::validate den Ablauf nie ablehnt — kein
@@ -28,10 +35,12 @@ namespace Glulando\Services;
 class ArFunnelGraph
 {
     /**
-     * @param array $d Entwurf aus ArFunnelAiService::clean()
+     * @param array  $d       Entwurf aus ArFunnelAiService::clean()
+     * @param string $measure 'purchase' (eigener IPN) oder 'click'
      * @return array{nodes:array,edges:array}
      */
-    public static function build(string $start, array $d, int $hour = 9): array
+    public static function build(string $start, array $d, int $hour = 9,
+                                 string $measure = 'purchase'): array
     {
         $hour = max(0, min(23, $hour));
         $slug = $d['tag'];
@@ -54,10 +63,12 @@ class ArFunnelGraph
         $seq2 = $d['seq2'];
         $hasSeq2 = count($seq2) > 0;
 
-        // Freebie-Seite: es gibt keinen Kauf, auf den man pruefen koennte.
-        $lead  = ($d['type'] ?? 'sale') === 'lead';
-        $check = $lead ? 'clicked' : 'purchased';
-        if ($lead) {
+        // Ohne eigenen IPN ist kein Kauf messbar — dann wird der Klick auf
+        // den Angebotslink zum Signal. Der Runner zaehlt ihn, weil alle
+        // Links in den Funnel-Mails ueber die Zaehl-Weiterleitung laufen.
+        $click = $measure === 'click';
+        $check = $click ? 'clicked' : 'purchased';
+        if ($click) {
             $tBuy = mb_substr('interessiert-' . $slug, 0, 40);
             $tNo  = mb_substr('kalt-' . $slug, 0, 40);
         }
@@ -93,9 +104,9 @@ class ArFunnelGraph
             ['from' => 'n14', 'port' => 'out', 'to' => 'n15'],
         ];
 
-        // Dankes-Mail nach dem Kauf. Bei einer Freebie-Strecke gibt es
-        // keinen Kauf — dort endet der Ja-Weg direkt.
-        if (!$lead) {
+        // Dankes-Mail nur, wenn der Kauf wirklich gemessen wird. Sonst
+        // bekaeme sie jeder, der nur geklickt hat.
+        if (!$click) {
             $n[] = ['key' => 'n9', 'type' => 'mail', 'config' => [
                 'subject'   => $d['thanks']['subject'],
                 'body_html' => $d['thanks']['body_html'],
