@@ -7,6 +7,14 @@
 // direkte Zuschreibungen von Situation, Finanzlage oder Misserfolg als
 // "Personal Attributes"-Verstoss.
 //
+// 26.08.2026: Alle "Kein Verkaufswebinar"-Aussagen entfernt (Badge, Hero-Kasten,
+// Formularkarte, Trust-Sektion, FAQ, CTA-Zeile, Meta-Tags). Im Workshop wird ein
+// Angebot vorgestellt – die Aussage waere irrefuehrend gewesen (UWG 5).
+// Neuer Fokus: Anmeldung/Teilnahme kostenlos, keine Zahlungsdaten, kein Abo.
+// Der Hinweis, dass die eingesetzte Software vorgestellt wird, bleibt zwingend
+// stehen (UWG 5a Abs. 4 – kommerzieller Zweck muss erkennbar sein).
+// CSS-Klasse .nosale -> .freebox umbenannt (Inhalt ist jetzt der Kosten-Hinweis).
+//
 // 24.08.2026: scroll-fx.js eingebunden (Reveal-Effekte beim Scrollen,
 // Lesefortschritt, Card-Hover). Rein additiv, fail-silent, respektiert
 // prefers-reduced-motion. Hero und Sticky-Bar bleiben unberuehrt.
@@ -36,19 +44,11 @@
 // Weiterempfehlung) statt nur das Problem zu umkreisen. Das ist zulaessig,
 // solange keine Ergebnisse zugesichert werden. Zusaetzlich orangefarbene
 // Akzente (--warn) als zweite Signalfarbe neben Gruen.
-// "Kein Verkaufswebinar" an 6 Stellen: Badge, Hero-Kasten, Formularkarte,
-// Trust-Sektion, FAQ, CTA-Zeile.
 //
-// 11.08.2026: Abgrenzung "Arbeits-Workshop statt Verkaufswebinar" in den
-// Hero geholt (Kasten .nosale). Zugleich die absoluten Aussagen entschaerft:
-// "kein Angebot, kein Countdown" war nicht haltbar, weil der Workshop-Funnel
-// im Anschluss ein befristetes Angebot in die Community stellt. Formuliert
-// wird jetzt, was der Workshop SELBST ist (kein Verkaufsvortrag), nicht was
-// danach nie passiert — sonst UWG §5.
-// Ebenso raus: "kann direkt mitgebaut werden". Die Teilnehmer haben die
-// gezeigte Software waehrend des Workshops nicht — Mitmachen ist also nicht
-// moeglich. Die Seite verspricht daher Zusehen am offenen Bildschirm, nicht
-// Mitarbeiten.
+// 11.08.2026: Hinweis "kann direkt mitgebaut werden" entfernt. Die Teilnehmer
+// haben die gezeigte Software waehrend des Workshops nicht — Mitmachen ist
+// also nicht moeglich. Die Seite verspricht daher Zusehen am offenen
+// Bildschirm, nicht Mitarbeiten.
 // TODO: og-image.jpg (1200x630) unter /public/optinpilot/ ablegen.
 header('Content-Type: text/html; charset=utf-8');
 ?><!DOCTYPE html>
@@ -57,10 +57,10 @@ header('Content-Type: text/html; charset=utf-8');
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kostenloser Online-Workshop: E-Mail-Liste aufbauen ohne eigenes Freebie | OptinPilot</title>
-<meta name="description" content="Kostenloser Online-Workshop, 60 Minuten zum Ansehen: Wie ein Listenaufbau ohne eigenes Freebie, ohne Website und ohne Technik-Bastelei abläuft – Schritt für Schritt am offenen Bildschirm. Kein Verkaufswebinar.">
+<meta name="description" content="Kostenloser Online-Workshop, 60 Minuten zum Ansehen: Wie ein Listenaufbau ohne eigenes Freebie, ohne Website und ohne Technik-Bastelei abläuft – Schritt für Schritt am offenen Bildschirm. Anmeldung kostenlos, ohne Zahlungsdaten.">
 <meta name="theme-color" content="#070b12">
 <meta property="og:title" content="E-Mail-Liste aufbauen – ohne eigenes Freebie, ohne Website">
-<meta property="og:description" content="60 Minuten am offenen Bildschirm: woher fertige Inhalte kommen, wie die Anmeldeseite entsteht, wie die Auslieferung automatisch läuft. Kostenlos. Kein Verkaufswebinar.">
+<meta property="og:description" content="60 Minuten am offenen Bildschirm: woher fertige Inhalte kommen, wie die Anmeldeseite entsteht, wie die Auslieferung automatisch läuft. Kostenlos, ohne Zahlungsdaten.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://glulando.de/optinpilot/">
 <meta property="og:image" content="https://glulando.de/optinpilot/og-image.jpg">
@@ -108,12 +108,12 @@ p{margin:0 0 14px;color:var(--mut)}
 .ticks{list-style:none;margin:18px 0 0;padding:0;display:grid;gap:10px}
 .ticks li{position:relative;padding-left:30px;color:#c3cede;font-size:15px}
 .ticks li::before{content:"✓";position:absolute;left:0;top:-1px;width:20px;height:20px;border-radius:50%;background:rgba(245,158,11,.15);color:var(--warn);font-size:12px;display:grid;place-items:center;font-weight:700}
-/* Abgrenzung Workshop vs. Verkaufswebinar (Hero) */
-.nosale{margin:22px 0 0;background:rgba(34,197,94,.07);border:1px solid rgba(34,197,94,.28);border-radius:var(--r);padding:16px 18px}
-.nosale .t{display:block;font-weight:700;color:#7ff0a8;font-size:15px;margin-bottom:10px;line-height:1.35}
-.nosale ul{list-style:none;margin:0;padding:0;display:grid;gap:9px}
-.nosale li{position:relative;padding-left:22px;font-size:14px;color:#c3cede;line-height:1.55}
-.nosale li::before{content:"–";position:absolute;left:2px;top:-1px;color:var(--acc);font-weight:800}
+/* Kosten-Hinweis (Hero) */
+.freebox{margin:22px 0 0;background:rgba(34,197,94,.07);border:1px solid rgba(34,197,94,.28);border-radius:var(--r);padding:16px 18px}
+.freebox .t{display:block;font-weight:700;color:#7ff0a8;font-size:15px;margin-bottom:10px;line-height:1.35}
+.freebox ul{list-style:none;margin:0;padding:0;display:grid;gap:9px}
+.freebox li{position:relative;padding-left:22px;font-size:14px;color:#c3cede;line-height:1.55}
+.freebox li::before{content:"–";position:absolute;left:2px;top:-1px;color:var(--acc);font-weight:800}
 /* Grid Hero */
 .hgrid{display:grid;gap:28px;align-items:start}
 @media(min-width:900px){
@@ -176,17 +176,17 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
 <section class="hero">
   <div class="wrap hgrid">
     <div>
-      <div class="badge"><span class="dot"></span> Kostenlos &middot; 60 Minuten &middot; Kein Verkaufswebinar</div>
+      <div class="badge"><span class="dot"></span> Kostenlos &middot; 60 Minuten &middot; Ohne Vorkenntnisse</div>
       <h1>E-Mail-Liste aufbauen – <span class="hlw">ohne eigenes Freebie</span>, ohne Website, ohne <span class="hl">Technik-Bastelei</span></h1>
       <p class="lead">Der übliche Weg dauert Wochen: Inhalt schreiben, gestalten, Website aufsetzen, vier Werkzeuge verbinden. Im kostenlosen Online-Workshop läuft ein anderer Weg am offenen Bildschirm ab – von der Auswahl eines fertigen Inhalts bis zur automatischen Auslieferung an neue Kontakte.</p>
 
-      <div class="nosale">
-        <span class="t">Ein echter Workshop – kein Verkaufswebinar</span>
+      <div class="freebox">
+        <span class="t">Die Anmeldung ist kostenlos</span>
         <ul>
+          <li>Keine Kosten für die Teilnahme, keine Kreditkarte, keine Zahlungsdaten.</li>
+          <li>Kein Abo, kein Vertrag, nichts, was später gekündigt werden müsste.</li>
+          <li>Name und E-Mail-Adresse genügen – der Zugangslink kommt sofort per E-Mail.</li>
           <li>60 Minuten wird gearbeitet, nicht präsentiert: der komplette Ablauf läuft am offenen Bildschirm ab, statt in Folien beschrieben zu werden.</li>
-          <li>Kein Vortrag, der die ganze Zeit auf eine Verkaufspräsentation hinarbeitet.</li>
-          <li>Kein Verkaufsgespräch, kein Rückruf, keine Zahlungsdaten – weder vorher noch danach.</li>
-          <li>Keine Erfolgsgeschichten, keine Zahlen-Screenshots, keine Versprechen. Nur der Ablauf.</li>
         </ul>
       </div>
 
@@ -215,7 +215,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
         <!-- Kein data-variant: ?v=A / ?v=B steuert den Splittest,
              sonst greift die automatische Kanal-Erkennung. -->
         <div id="gl-webinar" data-webinar="optin-pilot" data-api="community.glulando.de"></div>
-        <p class="mini">Kostenlos &middot; Kein Abo &middot; Kein Verkaufswebinar &middot; Abmeldung jederzeit möglich</p>
+        <p class="mini">Kostenlos &middot; Keine Zahlungsdaten &middot; Kein Abo &middot; Abmeldung jederzeit möglich</p>
       </div>
     </div>
   </div>
@@ -254,8 +254,8 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
   <div class="wrap">
     <div class="cards">
       <div>
-        <h2>Gearbeitet wird, nicht verkauft</h2>
-        <p class="note">Die 60 Minuten gehören dem Inhalt. Es gibt keine Verkaufspräsentation im Workshop, kein Verkaufsgespräch und keinen Rückruf. Im Anschluss wird die im Workshop eingesetzte Software vorgestellt – ansehen genügt, kaufen muss niemand.</p>
+        <h2>60 Minuten am offenen Bildschirm</h2>
+        <p class="note">Die Zeit gehört dem Inhalt: gezeigt wird der komplette Ablauf, Schritt für Schritt. Die Teilnahme ist kostenlos, es werden keine Zahlungsdaten abgefragt. Im Workshop wird auch die dabei eingesetzte Software vorgestellt.</p>
         <p style="margin-top:18px">Gezeigt wird, wie in der Praxis vorgegangen wird. Ergebnisse hängen von Umsetzung, Angebot und Zielgruppe ab und lassen sich nicht vorhersagen. Wie viele Kontakte über Empfehlungen dazukommen, ist ebenfalls offen und wird nicht zugesichert.</p>
       </div>
       <div class="cards" style="grid-template-columns:1fr">
@@ -289,8 +289,8 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
 <section style="padding-top:0">
   <div class="wrap" style="max-width:760px">
     <h2>Häufige Fragen</h2>
-    <details><summary>Ist das ein verkapptes Verkaufswebinar?</summary><p>Nein. Die 60 Minuten bestehen aus gezeigten Arbeitsschritten, nicht aus einer Präsentation, die auf ein Angebot hinführt. Nach dem Workshop wird die eingesetzte Software vorgestellt – ohne Verkaufsgespräch und ohne Rückruf. Wer nur den Inhalt mitnehmen möchte, kann genau das tun.</p></details>
-    <details><summary>Ist der Workshop kostenlos?</summary><p>Ja. Es entstehen keine Kosten, es wird keine Zahlungsmethode abgefragt und es besteht kein Abo.</p></details>
+    <details><summary>Was kostet die Teilnahme?</summary><p>Nichts. Anmeldung und Workshop sind kostenlos: keine Kreditkarte, keine Zahlungsdaten, kein Abo, keine versteckten Kosten.</p></details>
+    <details><summary>Muss ich später etwas kündigen?</summary><p>Nein. Es entsteht kein Vertrag und kein laufendes Abo. Eine Abmeldung aus den E-Mails ist jederzeit mit einem Klick möglich.</p></details>
     <details><summary>Was genau wird gezeigt?</summary><p>Der komplette Ablauf in vier Schritten: einen fertigen Inhalt zum Verschenken auswählen, die Anmeldeseite aufsetzen, Bestätigungsmail und Auslieferung automatisieren, den Empfehlungslink für eingetragene Kontakte einschalten.</p></details>
     <details><summary>Muss vorher ein eigenes Freebie erstellt werden?</summary><p>Nein. Im Workshop wird gezeigt, woher fertige E-Books, Checklisten und Videokurse kommen, die weitergegeben werden dürfen. Wer bereits eigenes Material hat, bindet stattdessen dieses ein.</p></details>
     <details><summary>Muss ich während des Workshops mitarbeiten?</summary><p>Nein. Der Workshop ist zum Zusehen gedacht: Alles läuft am geteilten Bildschirm ab. Es wird keine Software vorausgesetzt, nichts installiert und nichts eingerichtet. Ein Notizblock reicht.</p></details>
@@ -300,7 +300,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
     <details><summary>Was passiert mit den angegebenen Daten?</summary><p>Name und E-Mail-Adresse werden für den Zugang zum Workshop verwendet. Weitere E-Mails nur bei ausdrücklicher Zustimmung; eine Abmeldung ist jederzeit über den Link in jeder E-Mail möglich. Details in der Datenschutzerklärung.</p></details>
     <div style="margin-top:26px">
       <a class="btn" href="#anmeldung">Zur kostenlosen Anmeldung</a>
-      <p class="mini">Kostenlos &middot; Keine Zahlungsdaten &middot; Kein Verkaufswebinar</p>
+      <p class="mini">Kostenlos &middot; Keine Zahlungsdaten &middot; Kein Abo</p>
     </div>
   </div>
 </section>
@@ -315,7 +315,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
       <a href="/partnerprogramm/" rel="nofollow">Partnerprogramm</a>
       <a href="#" data-gl-cookie-settings>Cookie-Einstellungen</a>
     </div>
-    <p class="disc" style="margin-top:16px">Hinweis: Dieser Workshop hat informativen Charakter. Es werden keine Einkommen, Ergebnisse oder Erfolge zugesichert. Ergebnisse hängen von individuellen Faktoren ab und können nicht vorhergesagt werden.</p>
+    <p class="disc" style="margin-top:16px">Hinweis: Dieser Workshop hat informativen Charakter; die Teilnahme ist kostenlos. Im Rahmen des Workshops werden auch kostenpflichtige Produkte vorgestellt. Es werden keine Einkommen, Ergebnisse oder Erfolge zugesichert. Ergebnisse hängen von individuellen Faktoren ab und können nicht vorhergesagt werden.</p>
     <p style="margin-top:12px">&copy; <?= date('Y') ?> Glulando &middot; Diese Seite steht in keiner Verbindung zu Meta Platforms, Facebook oder Instagram.</p>
   </div>
 </footer>
