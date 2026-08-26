@@ -1,8 +1,12 @@
 /**
- * member-autoresponder-doi.js v1.0 (26.08.2026)
+ * member-autoresponder-doi.js v1.1 (26.08.2026)
  *
  * Bereich "Bestaetigungsmail": Betreff, Ueberschrift, Text, Knopf.
  * Backend: GET/POST /api/v1/member/autoresponder/doi
+ *
+ * v1.1: Vorschau zeigt den Ersatz-Textlink unter dem Knopf (ArDoiMailService
+ *       v1.1). Die Vorschau muss zeigen, was wirklich rausgeht — sonst
+ *       waere sie eine zweite, falsche Wahrheit.
  *
  * EIGENE SEITE statt Teil der Absender-Seite: dort steht, WER sendet,
  * hier WAS in der ersten Mail steht. Zwei Vorgaenge, zwei Seiten.
@@ -85,7 +89,9 @@
       '.gl-doi-body{font-size:14px;line-height:1.65;margin:0 0 14px;white-space:pre-wrap}' +
       '.gl-doi-cta{display:inline-block;background:#0891B2;color:#fff;font-weight:700;' +
         'font-size:14px;padding:11px 18px;border-radius:10px}' +
-      '.gl-doi-fix{font-size:11.5px;color:#94a3b8;line-height:1.6;margin:13px 0 0}' +
+      '.gl-doi-alt{font-size:12px;color:#64748b;line-height:1.6;margin:13px 0 0}' +
+      '.gl-doi-alt u{color:#0E7490;font-weight:600}' +
+      '.gl-doi-fix{font-size:11.5px;color:#94a3b8;line-height:1.6;margin:9px 0 0}' +
       '.gl-doi-err{font-size:12.5px;color:#dc2626;line-height:1.5;margin-top:9px}' +
       '.gl-doi-empty{padding:40px 18px;text-align:center;font-size:14px;line-height:1.6;' +
         'color:var(--text-muted,#94a3b8)}' +
@@ -144,7 +150,10 @@
         '<p class="gl-doi-head" id="gl-doi-p-head" style="display:none"></p>' +
         '<div class="gl-doi-body" id="gl-doi-p-body"></div>' +
         '<span class="gl-doi-cta" id="gl-doi-p-cta"></span>' +
-        '<p class="gl-doi-fix">Falls der Knopf nicht funktioniert: [Best\u00e4tigungslink]<br>' +
+        '<p class="gl-doi-alt">Der Knopf funktioniert nicht? Dann nutze diesen Link: ' +
+        '<u>Anmeldung best\u00e4tigen</u></p>' +
+        '<p class="gl-doi-fix">Oder kopiere diese Adresse in deinen Browser: ' +
+        '[Best\u00e4tigungslink]<br>' +
         'Du hast dich nicht angemeldet? Dann ignoriere diese Mail einfach.<br>' +
         'Darunter: dein Impressum und der Abmeldelink.</p>' +
       '</div></div>';
