@@ -1,6 +1,10 @@
 <?php
 /**
- * ArFunnelAiService v1.4 (26.08.2026)
+ * ArFunnelAiService v1.5 (26.08.2026)
+ * v1.5: MESSGROESSE getrennt vom Funnel-Typ. Bei einem fremden
+ *       Affiliate-Produkt kommt kein IPN bei uns an — dort kann nur der
+ *       Klick gemessen werden. Der Aufrufer entscheidet ('purchase' oder
+ *       'click'); ohne Angabe gilt: Freebie-Seite -> Klick, sonst Kauf.
  * v1.4: FUNNEL-ART WIRD ERKANNT. Eine Freebie- oder Anmeldeseite braucht
  *       eine andere Strecke als eine Verkaufsseite: erst ausliefern, dann
  *       Vertrauen aufbauen, erst am Ende ein Hinweis. Die KI stuft die
@@ -17,9 +21,6 @@
  *         verschweigen (erfinden darf sie ihn ohnehin nie).
  *       • Beim Start "Kauf ueber Digistore24" traegt die Kampagne die echte
  *         Produkt-Id — sonst wuerde JEDER Kauf des Mandanten sie ausloesen.
- *       Die Kauf-BEDINGUNG bleibt bewusst produktunabhaengig: der Runner
- *       prueft dort nur contacts.meta.purchased, eine Produkt-Id waere dort
- *       Zierde ohne Wirkung.
  * v1.1: Entwurf und Aufbau getrennt (draft/graph).
  *
  * Baut aus einer Angebotsseite (URL) einen kompletten Kampagnen-Graphen
@@ -80,7 +81,8 @@ class ArFunnelAiService
      *
      * @return array{ok:bool,msg:string,name?:string,nodes?:array,edges?:array}
      */
-    public static function graph(array $draft, string $start, string $url, int $hour = 9): array
+    public static function graph(array $draft, string $start, string $url,
+                                 int $hour = 9, string $measure = ''): array
     {
         $d = self::clean($draft, $url);
         // Zwei Mails sind das Minimum: die erste wird ein eigenes Element,
@@ -89,7 +91,12 @@ class ArFunnelAiService
         if (count($d['seq1']) < 2) {
             return ['ok' => false, 'msg' => 'Der Entwurf braucht mindestens zwei Mails.'];
         }
-        $g = ArFunnelGraph::build($start, $d, $hour);
+        // Ohne Angabe die naheliegende Wahl: eine Freebie-Seite hat keinen
+        // Kauf, auf den man warten koennte.
+        if (!in_array($measure, ['purchase', 'click'], true)) {
+            $measure = $d['type'] === 'lead' ? 'click' : 'purchase';
+        }
+        $g = ArFunnelGraph::build($start, $d, $hour, $measure);
         return [
             'ok'    => true,
             'msg'   => 'Kampagne erstellt.',
