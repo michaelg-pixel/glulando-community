@@ -1,5 +1,8 @@
 /**
- * member-ar-ai-funnel.js v1.3 (26.08.2026)
+ * member-ar-ai-funnel.js v1.4 (26.08.2026)
+ * v1.4: FUNNEL-ART. Erkennt die KI eine Freebie- oder Anmeldeseite, zeigt
+ *       die Vorschau eine Aufbau-Strecke statt einer Verkaufsstrecke —
+ *       ohne Kaufabfrage und ohne Dankes-Mail nach dem Kauf.
  * v1.3: VERSANDZEIT. Die erste Mail geht sofort raus, alle weiteren zu
  *       einer festen Uhrzeit — sonst landen sie irgendwann nachts, weil
  *       die Wartezeiten ab dem Eintritt rechnen. Waehlbar in der Vorschau.
@@ -10,8 +13,8 @@
  *         treffen, bevor irgendetwas ueber das Angebot bekannt war.
  * v1.1: Vorschau statt Blindflug, Absender-Vorabpruefung.
  *
- * "KI-Funnel": Link einer Verkaufsseite eingeben, die komplette Kampagne
- * entsteht auf der Buehne — Tags, Sequenzen, Wartezeiten, Kauf-Bedingung.
+ * "KI-Funnel": Link einer Angebotsseite eingeben, die komplette Kampagne
+ * entsteht auf der Buehne — Tags, Sequenzen, Wartezeiten, Bedingung.
  *
  * Backend: POST /member/autoresponder/flows/ai/preview  -> Entwurf
  *          POST /member/autoresponder/flows/ai          -> anlegen
@@ -122,7 +125,7 @@
     var t = [];
     if (p.source === 'ds24') t.push('Digistore24-Produkt ' + p.id);
     else if (p.source === 'amazon') t.push('Amazon-Partnerlink');
-    else t.push('Verkaufsseite mit Partner-Kennung');
+    else t.push('Seite mit Partner-Kennung');
     if (p.name) t.push(p.name);
     var pr = Number(p.price) || 0;
     if (pr > 0) t.push(pr.toFixed(2).replace('.', ',') + ' \u20ac');
@@ -135,9 +138,10 @@
     return '<div class="gl-araf-box" id="gl-araf-box">' +
       '<div class="gl-araf-h">\u2728 Funnel aus Verkaufsseite</div>' +
       '<div class="gl-araf-sub">Die KI liest die Seite und schl\u00e4gt die komplette ' +
-        'Kampagne vor: Tags, Verkaufssequenz, Nachfass-Strecke, Kauf-Pr\u00fcfung und ' +
-        'Dankes-Mail. Du siehst den Entwurf, bevor etwas angelegt wird.</div>' +
-      '<div class="gl-araf-lbl" style="margin-top:0">Link zur Verkaufsseite</div>' +
+        'Kampagne vor: Tags, Mail-Strecke, Wartezeiten, Pr\u00fcfung und Abschluss. ' +
+        'Verkaufsseite oder Freebie-Seite erkennt sie selbst. Du siehst den Entwurf, ' +
+        'bevor etwas angelegt wird.</div>' +
+      '<div class="gl-araf-lbl" style="margin-top:0">Link zur Seite</div>' +
       '<input class="gl-araf-in" id="gl-araf-url" type="url" inputmode="url" ' +
         'autocomplete="off" placeholder="https://\u2026" value="' + esc(lastUrl) + '">' +
       '<div class="gl-araf-sub" style="margin:6px 0 0">Promolinks von Digistore24 werden ' +
@@ -156,7 +160,7 @@
   /** Fortschritt in Worten. Der Aufruf dauert bis zu einer Minute. */
   function ticker(box) {
     var steps = [
-      'Verkaufsseite wird gelesen\u2026',
+      'Seite wird gelesen\u2026',
       'Angebot und Zielgruppe werden erfasst\u2026',
       'Mails werden geschrieben \u2014 das dauert bis zu einer Minute\u2026',
       'Fast fertig\u2026'
@@ -177,15 +181,21 @@
     var s1 = draft.seq1 || [], s2 = draft.seq2 || [], th = draft.thanks || {};
     var p = draft.product || {};
     var note = productNote(p);
+    // Freebie-Seite: es gibt keinen Kauf, auf den geprueft werden koennte.
+    var isLead = draft.type === 'lead';
     // Der Kauf-Start ergibt nur mit echter Produktnummer Sinn — sonst
     // wuerde ihn JEDER Kauf des Mandanten ausloesen.
     var buyStart = p.source === 'ds24' && p.id;
 
     wrap.innerHTML = '<div class="gl-araf-box" id="gl-araf-box">' +
       '<div class="gl-araf-h">Entwurf</div>' +
-      '<div class="gl-araf-sub">' + (s1.length + s2.length + 1) + ' Mails. ' +
+      '<div class="gl-araf-sub">' + (s1.length + s2.length + (isLead ? 0 : 1)) + ' Mails \u00b7 ' +
+        (isLead ? 'Aufbau-Strecke' : 'Verkaufsstrecke') + '. ' +
         'Nach dem Anlegen kannst du jede einzelne auf der B\u00fchne \u00e4ndern.</div>' +
       (note ? '<div class="gl-araf-ds">' + esc(note) + '</div>' : '') +
+      (isLead ? '<div class="gl-araf-ds">Erkannt: Seite mit kostenlosem Angebot. ' +
+        'Die Strecke liefert erst aus und baut Vertrauen auf \u2014 statt einer ' +
+        'Kaufabfrage wird sortiert, wer die Links anklickt.</div>' : '') +
       '<div class="gl-araf-lbl" style="margin-top:0">Name der Kampagne</div>' +
       '<input class="gl-araf-in" id="gl-araf-name" maxlength="120" value="' +
         esc(draft.name) + '">' +
@@ -207,12 +217,13 @@
       '<div class="gl-araf-sub" style="margin:6px 0 0">Mail 1 geht sofort raus. ' +
         'Alle weiteren laufen \u00fcber ein Zeitfenster \u2014 so kommt nichts ' +
         'mitten in der Nacht an.</div>' +
-      '<div class="gl-araf-sec">Verkaufssequenz</div>' +
+      '<div class="gl-araf-sec">' +
+        (isLead ? 'Auslieferung und Aufbau' : 'Verkaufssequenz') + '</div>' +
       s1.map(mailRow).join('') +
       (s2.length ? '<div class="gl-araf-sec">Nachfassen \u2014 wenn kein Kauf</div>' +
         s2.map(mailRow).join('') : '') +
-      '<div class="gl-araf-sec">Nach dem Kauf</div>' +
-      mailRow({ subject: th.subject, body_html: th.body_html, delay_amount: 0 }, 0) +
+      (isLead ? '' : '<div class="gl-araf-sec">Nach dem Kauf</div>' +
+        mailRow({ subject: th.subject, body_html: th.body_html, delay_amount: 0 }, 0)) +
       '<div class="gl-araf-row">' +
         '<button type="button" id="gl-araf-back">Zur\u00fcck</button>' +
         '<button type="button" class="pri" id="gl-araf-apply">Kampagne anlegen</button>' +
@@ -243,7 +254,7 @@
     var url = (document.getElementById('gl-araf-url').value || '').trim();
     var extra = (document.getElementById('gl-araf-extra').value || '').trim();
     if (!/^https?:\/\/.{6,}/i.test(url)) {
-      err('Bitte den vollst\u00e4ndigen Link zur Verkaufsseite eingeben');
+      err('Bitte den vollst\u00e4ndigen Link zur Seite eingeben');
       return;
     }
     lastUrl = url;
