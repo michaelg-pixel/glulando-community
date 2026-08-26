@@ -1,6 +1,13 @@
 <?php
 /**
- * ArFlowRunnerService v1.2 (25.08.2026)
+ * ArFlowRunnerService v1.3 (26.08.2026)
+ * v1.3: FORMULAR-BINDUNG. Das Startelement "Anmeldung bestaetigt" kann
+ *       jetzt auf EIN Anmeldeformular begrenzt werden (`config.form_id`).
+ *       Erkannt wird die Herkunft an `contacts.source_detail = 'form:{id}'`,
+ *       gesetzt beim Eintrag (ArOptinController v1.3). Ohne Nummer bleibt
+ *       alles wie bisher: jede bestaetigte Anmeldung startet die Kampagne.
+ *       Notwendig, weil ein Kunde mit zwei Freebies sonst beide Abfolgen
+ *       an jeden Kontakt schickt.
  * v1.2: TRACKING. Jede Mail wird registriert (ArTrackingService), Links
  *       laufen ueber die Zaehl-Weiterleitung, am Ende haengt das Zaehlpixel.
  *       Damit funktionieren die Bedingungen "Mail geoeffnet" und "Link
@@ -104,14 +111,26 @@ class ArFlowRunnerService
             } elseif ($s->type === 'start_doi') {
                 // Nur Bestaetigungen ab Anlage der Kampagne — sonst wuerde eine
                 // neue Kampagne die gesamte Altliste anschreiben.
+                //
+                // Ist ein Formular hinterlegt, zaehlen nur Anmeldungen von
+                // genau dort. Die Herkunft steht in source_detail.
+                $fid  = max(0, (int)($cfg['form_id'] ?? 0));
+                $par  = [$wid, (string)$s->created_at];
+                $only = '';
+                if ($fid > 0) {
+                    $only = ' AND c.source_detail = ?';
+                    $par[] = 'form:' . $fid;
+                }
+                $par[] = (int)$s->flow_id;
+
                 $rows = $db->query(
                     "SELECT c.id FROM contacts c
                       WHERE c.webapp_id = ? AND c.status = 'confirmed'
-                        AND c.consent_at >= ?
+                        AND c.consent_at >= ?" . $only . "
                         AND NOT EXISTS (SELECT 1 FROM ar_flow_runs r
                                          WHERE r.flow_id = ? AND r.contact_id = c.id)
                       LIMIT 200",
-                    [$wid, (string)$s->created_at, (int)$s->flow_id]
+                    $par
                 );
             } else {
                 continue; // start_purchase und start_manual kommen ueber Hooks
@@ -147,19 +166,33 @@ class ArFlowRunnerService
     private static function byStart(int $cid, int $wid, string $type, ?string $tag, string $product = ''): int
     {
         try {
-            $rows = Database::getInstance()->query(
+            $db = Database::getInstance();
+            $rows = $db->query(
                 "SELECT f.id AS flow_id, n.node_key, n.config
                    FROM ar_flows f
                    JOIN ar_flow_nodes n ON n.flow_id = f.id AND n.type = ?
                   WHERE f.status = 'active' AND f.webapp_id = ?",
                 [$type, $wid]
             );
+            if (!$rows) return 0;
+
+            // Herkunft nur EINMAL holen, und nur wenn sie gebraucht wird.
+            $origin = null;
+            if ($type === 'start_doi') {
+                $r = $db->queryOne("SELECT source_detail FROM contacts WHERE id = ? LIMIT 1", [$cid]);
+                $origin = $r ? (string)($r->source_detail ?? '') : '';
+            }
+
             $n = 0;
-            foreach ($rows ?: [] as $r) {
+            foreach ($rows as $r) {
                 $cfg = json_decode((string)$r->config, true) ?: [];
                 if ($tag !== null && TagService::normalizeKey((string)($cfg['tag'] ?? '')) !== $tag) continue;
                 $want = trim((string)($cfg['product_id'] ?? ''));
                 if ($type === 'start_purchase' && $want !== '' && $want !== $product) continue;
+                if ($type === 'start_doi') {
+                    $fid = max(0, (int)($cfg['form_id'] ?? 0));
+                    if ($fid > 0 && $origin !== 'form:' . $fid) continue;
+                }
                 if (self::start((int)$r->flow_id, $cid, $wid, (string)$r->node_key)) $n++;
             }
             return $n;
