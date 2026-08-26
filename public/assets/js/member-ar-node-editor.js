@@ -1,5 +1,12 @@
 /**
- * member-ar-node-editor.js v1.2 (26.08.2026)
+ * member-ar-node-editor.js v1.3 (26.08.2026)
+ * v1.3: FORMULAR-AUSWAHL im Startelement "Anmeldung bestaetigt". Ohne sie
+ *       startete die Kampagne fuer JEDE bestaetigte Anmeldung des Kontos —
+ *       wer zwei Freebies betreibt, schickte beide Abfolgen an jeden
+ *       Kontakt. "Alle Anmeldungen" (0) bleibt die Vorgabe, damit
+ *       bestehende Kampagnen sich nicht stillschweigend aendern.
+ *       Die Liste kommt erst beim Oeffnen des Blattes — sie hat auf der
+ *       Buehne nichts zu suchen und waere dort ein Ladevorgang zuviel.
  * v1.2: GEISTERKLICK AUF DEM TELEFON. Das Blatt entsteht im pointerup.
  *       Danach schickt der Browser noch ein click-Ereignis hinterher —
  *       und trifft dabei die eben eingefuegte Overlay-Flaeche, weil sie
@@ -172,11 +179,54 @@
     });
   }
 
+  // ── Formularliste nachladen ──────────────────────────────────────
+  /**
+   * Die Auswahl steht zuerst mit der gespeicherten Nummer da und wird dann
+   * durch die echten Namen ersetzt. Faellt der Abruf aus, bleibt die
+   * gespeicherte Bindung sichtbar und erhalten — sie darf durch einen
+   * Netzfehler nicht stillschweigend auf "alle" zurueckfallen.
+   */
+  function fillForms(bg) {
+    var sel = bg.querySelector('#f-form_id');
+    if (!sel || typeof API === 'undefined') return;
+    var cur = parseInt(sel.getAttribute('data-cur') || '0', 10) || 0;
+
+    Promise.resolve(API.get('/member/autoresponder/forms')).then(function (r) {
+      var list = (r && r.forms) || [];
+      if (!bg.parentNode || !list.length) return;
+      var found = false;
+      var html = '<option value="0"' + (cur ? '' : ' selected') + '>Alle Anmeldungen</option>';
+      list.forEach(function (f) {
+        var id = parseInt(f.id, 10) || 0;
+        if (id === cur) found = true;
+        html += '<option value="' + id + '"' + (id === cur ? ' selected' : '') + '>' +
+          esc(f.name) + (f.status === 'live' ? '' : ' (Entwurf)') + '</option>';
+      });
+      if (cur && !found) {
+        html += '<option value="' + cur + '" selected>Formular #' + cur +
+          ' (nicht mehr vorhanden)</option>';
+      }
+      sel.innerHTML = html;
+    }).catch(function () { /* gespeicherte Auswahl bleibt stehen */ });
+  }
+
   // ── Felder je Typ ────────────────────────────────────────────────
   function fields(S, n) {
     var c = n.config || {};
     var t = n.type;
 
+    if (t === 'start_doi') {
+      var fid = parseInt(c.form_id || 0, 10) || 0;
+      return '<div class="gl-arne-lbl">Anmeldeformular</div>' +
+        '<select class="gl-arne-sel" id="f-form_id" data-cur="' + fid + '">' +
+          '<option value="0"' + (fid ? '' : ' selected') + '>Alle Anmeldungen</option>' +
+          (fid ? '<option value="' + fid + '" selected>Formular #' + fid + '</option>' : '') +
+        '</select>' +
+        '<div class="gl-arne-note">Die Kampagne startet dann nur f\u00fcr Kontakte, ' +
+          'die sich \u00fcber dieses Formular eingetragen und den Best\u00e4tigungslink ' +
+          'geklickt haben. "Alle Anmeldungen" nimmt jede best\u00e4tigte Anmeldung ' +
+          'dieses Kontos.</div>';
+    }
     if (t === 'mail') {
       return '<div class="gl-arne-lbl">Betreff</div>' +
         '<input class="gl-arne-in" id="f-subject" maxlength="200" value="' +
@@ -256,6 +306,10 @@
       var val = v(k);
       if (val !== undefined) c[k] = parseInt(val, 10) || 1;
     });
+    // Getrennt: 0 ist hier ein gueltiger Wert ("alle Anmeldungen") und darf
+    // nicht wie oben auf 1 hochgezogen werden.
+    var fid = v('form_id');
+    if (fid !== undefined) c.form_id = parseInt(fid, 10) || 0;
     // has_tag ist der einzige Fall, in dem die Bedingung einen Tag braucht.
     if (n.type === 'condition' && c.check !== 'has_tag') delete c.tag;
     return c;
@@ -284,6 +338,8 @@
           'Element l\u00f6schen</button></div>');
 
     var bg = sheet(m.label, inner);
+
+    if (n.type === 'start_doi') fillForms(bg);
 
     var ch = bg.querySelector('#f-check');
     if (ch) ch.onchange = function () {
