@@ -1,5 +1,10 @@
 /**
- * member-ar-ai-funnel.js v1.4 (26.08.2026)
+ * member-ar-ai-funnel.js v1.5 (26.08.2026)
+ * v1.5: WORAN WIRD DER ERFOLG GEMESSEN. Bei einem fremden Affiliate-Link
+ *       kommt der Digistore24-IPN beim VERKAEUFER an, nicht bei uns —
+ *       ein Kauf ist dort nicht messbar. Wer das nicht weiss, waehlt
+ *       "Gekauft" und wundert sich, warum alle im Nein-Weg landen.
+ *       Deshalb eine eigene Auswahl mit Klartext daneben.
  * v1.4: FUNNEL-ART. Erkennt die KI eine Freebie- oder Anmeldeseite, zeigt
  *       die Vorschau eine Aufbau-Strecke statt einer Verkaufsstrecke —
  *       ohne Kaufabfrage und ohne Dankes-Mail nach dem Kauf.
@@ -41,6 +46,7 @@
   var busy = false;
   var draft = null;      // Entwurf der KI, reist beim Anlegen zurueck
   var lastUrl = '';
+  var measure = '';      // 'purchase' oder 'click' — Wahl bleibt beim Neuzeichnen
 
   function styles() {
     if (document.getElementById('gl-araf-styles')) return;
@@ -183,13 +189,18 @@
     var note = productNote(p);
     // Freebie-Seite: es gibt keinen Kauf, auf den geprueft werden koennte.
     var isLead = draft.type === 'lead';
+    // Vorgabe: bei einem Digistore24-Promolink ist der Affiliate-Fall der
+    // haeufigere. Falsch herum waere es teuer — "Gekauft" ohne eigenen IPN
+    // schickt am Ende ALLE in den Nein-Weg, auch die Kaeufer.
+    if (!measure) measure = (isLead || p.source === 'ds24') ? 'click' : 'purchase';
+    var byClick = measure === 'click';
     // Der Kauf-Start ergibt nur mit echter Produktnummer Sinn — sonst
     // wuerde ihn JEDER Kauf des Mandanten ausloesen.
     var buyStart = p.source === 'ds24' && p.id;
 
     wrap.innerHTML = '<div class="gl-araf-box" id="gl-araf-box">' +
       '<div class="gl-araf-h">Entwurf</div>' +
-      '<div class="gl-araf-sub">' + (s1.length + s2.length + (isLead ? 0 : 1)) + ' Mails \u00b7 ' +
+      '<div class="gl-araf-sub">' + (s1.length + s2.length + (byClick ? 0 : 1)) + ' Mails \u00b7 ' +
         (isLead ? 'Aufbau-Strecke' : 'Verkaufsstrecke') + '. ' +
         'Nach dem Anlegen kannst du jede einzelne auf der B\u00fchne \u00e4ndern.</div>' +
       (note ? '<div class="gl-araf-ds">' + esc(note) + '</div>' : '') +
@@ -217,12 +228,25 @@
       '<div class="gl-araf-sub" style="margin:6px 0 0">Mail 1 geht sofort raus. ' +
         'Alle weiteren laufen \u00fcber ein Zeitfenster \u2014 so kommt nichts ' +
         'mitten in der Nacht an.</div>' +
+      (isLead ? '' :
+        '<div class="gl-araf-lbl">Woran wird der Erfolg gemessen?</div>' +
+        '<select class="gl-araf-sel" id="gl-araf-measure">' +
+          '<option value="purchase"' + (byClick ? '' : ' selected') + '>' +
+            'Kauf \u2014 mein eigenes Produkt mit Digistore24-IPN</option>' +
+          '<option value="click"' + (byClick ? ' selected' : '') + '>' +
+            'Klick auf den Angebotslink \u2014 fremdes Produkt als Affiliate</option>' +
+        '</select>' +
+        '<div class="gl-araf-sub" style="margin:6px 0 0">Bei einem fremden Produkt ' +
+          'geht die Kaufmeldung an den Verk\u00e4ufer, nicht an dich \u2014 ein Kauf ' +
+          'ist dann nicht messbar. Die Kampagne sortiert stattdessen nach Klick auf ' +
+          'den Angebotslink.</div>') +
       '<div class="gl-araf-sec">' +
         (isLead ? 'Auslieferung und Aufbau' : 'Verkaufssequenz') + '</div>' +
       s1.map(mailRow).join('') +
-      (s2.length ? '<div class="gl-araf-sec">Nachfassen \u2014 wenn kein Kauf</div>' +
+      (s2.length ? '<div class="gl-araf-sec">Nachfassen \u2014 wenn ' +
+        (byClick ? 'kein Klick' : 'kein Kauf') + '</div>' +
         s2.map(mailRow).join('') : '') +
-      (isLead ? '' : '<div class="gl-araf-sec">Nach dem Kauf</div>' +
+      (byClick ? '' : '<div class="gl-araf-sec">Nach dem Kauf</div>' +
         mailRow({ subject: th.subject, body_html: th.body_html, delay_amount: 0 }, 0)) +
       '<div class="gl-araf-row">' +
         '<button type="button" id="gl-araf-back">Zur\u00fcck</button>' +
@@ -234,9 +258,19 @@
     document.getElementById('gl-araf-back').onclick = function () {
       if (busy) return;
       draft = null;
+      measure = '';
       openForm(root);
     };
     document.getElementById('gl-araf-apply').onclick = function () { apply(root); };
+
+    // Die Auswahl aendert, was unten steht (Dankes-Mail, Beschriftungen).
+    // Deshalb neu zeichnen statt nur den Wert zu merken.
+    var mEl = document.getElementById('gl-araf-measure');
+    if (mEl) mEl.onchange = function () {
+      if (busy) return;
+      measure = mEl.value === 'click' ? 'click' : 'purchase';
+      preview(root);
+    };
   }
 
   // ────────────────────────────────────────────── Aufrufe
@@ -301,7 +335,8 @@
     var hour = hourEl ? parseInt(hourEl.value, 10) : 9;
 
     var out = await post('/member/autoresponder/flows/ai',
-      { url: lastUrl, start: start, draft: draft, hour: isNaN(hour) ? 9 : hour });
+      { url: lastUrl, start: start, draft: draft,
+        hour: isNaN(hour) ? 9 : hour, measure: measure });
 
     busy = false;
     btn = document.getElementById('gl-araf-apply') || btn;
@@ -316,6 +351,7 @@
     if (out.r.warn) err(out.r.warn);
 
     draft = null;
+    measure = '';
     var b = document.getElementById('gl-araf-box');
     if (b) b.remove();
     var reload = function () { if (root && window.GLArFlows) window.GLArFlows.render(root); };
@@ -360,6 +396,7 @@
       var wrap = document.getElementById('gl-arf-formwrap');
       if (wrap) wrap.innerHTML = '';
       draft = null;
+      measure = '';
       return;
     }
     if (draft) { preview(root); return; }
