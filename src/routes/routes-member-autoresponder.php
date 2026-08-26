@@ -1,6 +1,8 @@
 <?php
 /**
- * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.14 (26.08.2026)
+ * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.15 (26.08.2026)
+ * v1.15: + POST /flows/ai/rewrite — eine einzelne Mail neu schreiben lassen.
+ *       Steht bei den anderen tiefen /flows/ai-Pfaden, also vor /flows/ai.
  * v1.14: + POST /flows/ai/preview — Entwurf der KI-Kampagne ansehen, bevor
  *       etwas angelegt wird. Steht VOR /flows/ai (tiefere Pfade zuerst).
  * v1.13: + POST /flows/ai (ArFunnelAiController). Erzeugt aus dem Link einer
@@ -127,8 +129,9 @@ return function ($router) {
         $r->post('/flows',        [MemberAutoresponderFlowController::class, 'store']);
 
         // Komplette Kampagne aus dem Link einer Verkaufsseite.
-        // Der tiefere Pfad zuerst, sonst faengt /flows/ai den Vorschau-Aufruf.
+        // Die tieferen Pfade zuerst, sonst faengt /flows/ai sie ein.
         $r->post('/flows/ai/preview', [ArFunnelAiController::class, 'preview']);
+        $r->post('/flows/ai/rewrite', [ArFunnelAiController::class, 'rewrite']);
         $r->post('/flows/ai',         [ArFunnelAiController::class, 'generate']);
 
         $r->put('/flows/{id}/graph',  [MemberAutoresponderFlowController::class, 'saveGraph']);
