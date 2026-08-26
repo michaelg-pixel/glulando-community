@@ -1,0 +1,264 @@
+<?php
+/**
+ * ArFunnelAiService v1.0 (26.08.2026)
+ *
+ * Baut aus einer Verkaufsseite (URL) einen kompletten Kampagnen-Graphen
+ * fuer die Buehne: Tags setzen/entfernen, Sequenzen, Wartezeiten,
+ * Kauf-Bedingung und Abschluss.
+ *
+ * WARUM DIE KI NICHT DEN GRAPHEN BAUT: ein von der KI erfundener Graph
+ * kann Kreise, doppelte Startelemente oder Kanten ins Nichts enthalten —
+ * AutoresponderFlowSchema::validate wuerde ihn ablehnen, und der Nutzer
+ * saehe nur eine Fehlermeldung. Deshalb steht das Geruest hier fest im
+ * Code (immer gueltig), die KI liefert ausschliesslich die Inhalte.
+ *
+ * WARUM KEINE LINKS AUS DER KI: Sprachmodelle erfinden URLs. Der Link zur
+ * Verkaufsseite wird serverseitig eingesetzt, die KI schreibt nur den
+ * Platzhalter {{LINK}}.
+ */
+
+namespace Glulando\Services;
+
+class ArFunnelAiService
+{
+    private const TIMEOUT = 12;
+    private const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+        . '(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+
+    /**
+     * @return array{ok:bool,msg:string,name?:string,nodes?:array,edges?:array}
+     */
+    public static function build(int $wid, string $url, string $start, string $extra = ''): array
+    {
+        $page = self::readPage($url);
+        if ($page === '') {
+            return ['ok' => false, 'msg' => 'Die Verkaufsseite konnte nicht gelesen werden.'];
+        }
+
+        $data = self::ask($wid, $page, $url, $extra);
+        if (!$data) {
+            return ['ok' => false, 'msg' => 'Die KI hat keine verwertbare Antwort geliefert.'];
+        }
+
+        $seq1 = self::steps($data['seq1'] ?? [], $url, 5);
+        $seq2 = self::steps($data['seq2'] ?? [], $url, 3);
+        if (count($seq1) < 2) {
+            return ['ok' => false, 'msg' => 'Die KI hat zu wenige Mails geliefert.'];
+        }
+
+        $slug = TagService::normalizeKey((string)($data['tag'] ?? '')) ?: 'angebot';
+        $slug = mb_substr($slug, 0, 24);
+        $name = mb_substr(trim((string)($data['name'] ?? '')), 0, 120) ?: 'Verkaufs-Kampagne';
+
+        $thanks = is_array($data['thanks'] ?? null) ? $data['thanks'] : [];
+
+        return [
+            'ok'    => true,
+            'msg'   => 'Kampagne erstellt.',
+            'name'  => $name,
+            'nodes' => self::nodes($start, $slug, $seq1, $seq2, $thanks, $url),
+            'edges' => self::edges(),
+        ];
+    }
+
+    // ────────────────────────────────────────────── Graph
+
+    private static function nodes(string $start, string $slug, array $seq1,
+                                  array $seq2, array $thanks, string $url): array
+    {
+        $tagLead = mb_substr('funnel-' . $slug, 0, 40);
+        $tagBuy  = mb_substr('kunde-' . $slug, 0, 40);
+        $tagNo   = mb_substr('kein-kauf-' . $slug, 0, 40);
+
+        $startCfg = [];
+        if ($start === 'start_tag') $startCfg = ['tag' => mb_substr('lead-' . $slug, 0, 40)];
+
+        $body = self::linkify((string)($thanks['body_html'] ?? ''), $url);
+        if ($body === '') {
+            $body = '<p>Hallo {name},</p><p>vielen Dank f&uuml;r deinen Kauf. '
+                . 'Du bekommst gleich eine separate Mail mit deinen Zugangsdaten.</p>';
+        }
+
+        return [
+            ['key' => 'n1',  'type' => $start,       'config' => $startCfg, 'x' => 300, 'y' => 40],
+            ['key' => 'n2',  'type' => 'tag_add',    'config' => ['tag' => $tagLead], 'x' => 300, 'y' => 200],
+            ['key' => 'n3',  'type' => 'sequence',   'config' => ['steps' => $seq1], 'x' => 300, 'y' => 360],
+            ['key' => 'n4',  'type' => 'condition',
+             'config' => ['check' => 'purchased', 'within_hours' => 168], 'x' => 300, 'y' => 600],
+
+            // Ja-Weg: Kaeufer
+            ['key' => 'n5',  'type' => 'tag_add',    'config' => ['tag' => $tagBuy], 'x' => 60,  'y' => 1120],
+            ['key' => 'n6',  'type' => 'tag_remove', 'config' => ['tag' => $tagLead], 'x' => 60, 'y' => 1280],
+            ['key' => 'n7',  'type' => 'mail', 'config' => [
+                'subject'   => mb_substr(trim((string)($thanks['subject'] ?? '')), 0, 200)
+                                ?: 'Willkommen an Bord',
+                'body_html' => $body,
+                'cta_url'   => '',
+                'cta_text'  => '',
+            ], 'x' => 60, 'y' => 1440],
+
+            // Nein-Weg: Nachfassen
+            ['key' => 'n8',  'type' => 'sequence',   'config' => ['steps' => $seq2], 'x' => 560, 'y' => 800],
+            ['key' => 'n9',  'type' => 'condition',
+             'config' => ['check' => 'purchased', 'within_hours' => 72], 'x' => 560, 'y' => 960],
+            ['key' => 'n10', 'type' => 'tag_add',    'config' => ['tag' => $tagNo], 'x' => 560, 'y' => 1120],
+            ['key' => 'n11', 'type' => 'tag_remove', 'config' => ['tag' => $tagLead], 'x' => 560, 'y' => 1280],
+
+            ['key' => 'n12', 'type' => 'end',        'config' => [], 'x' => 300, 'y' => 1620],
+        ];
+    }
+
+    /** Fest verdrahtet — der Ablauf ist damit garantiert kreisfrei. */
+    private static function edges(): array
+    {
+        return [
+            ['from' => 'n1',  'port' => 'out', 'to' => 'n2'],
+            ['from' => 'n2',  'port' => 'out', 'to' => 'n3'],
+            ['from' => 'n3',  'port' => 'out', 'to' => 'n4'],
+            ['from' => 'n4',  'port' => 'yes', 'to' => 'n5'],
+            ['from' => 'n4',  'port' => 'no',  'to' => 'n8'],
+            ['from' => 'n5',  'port' => 'out', 'to' => 'n6'],
+            ['from' => 'n6',  'port' => 'out', 'to' => 'n7'],
+            ['from' => 'n7',  'port' => 'out', 'to' => 'n12'],
+            ['from' => 'n8',  'port' => 'out', 'to' => 'n9'],
+            ['from' => 'n9',  'port' => 'yes', 'to' => 'n5'],
+            ['from' => 'n9',  'port' => 'no',  'to' => 'n10'],
+            ['from' => 'n10', 'port' => 'out', 'to' => 'n11'],
+            ['from' => 'n11', 'port' => 'out', 'to' => 'n12'],
+        ];
+    }
+
+    // ────────────────────────────────────────────── KI
+
+    private static function ask(int $wid, string $page, string $url, string $extra): ?array
+    {
+        $system = "Du bist Verkaufstexter fuer den deutschen Markt (DACH). "
+            . "Du bekommst den Text einer Verkaufsseite und schreibst daraus eine "
+            . "komplette E-Mail-Verkaufsstrecke in DEUTSCH, Du-Form, warm und konkret.\n\n"
+            . "REGELN:\n"
+            . "- seq1 = 5 Mails: 1) Einstieg und Nutzen 2) Problem und Loesung "
+            . "3) Beweis/Beispiel 4) Einwaende entkraeften 5) klare Kaufaufforderung.\n"
+            . "- seq2 = 3 Mails fuer alle, die nicht gekauft haben: letzte Einwaende, "
+            . "Zusammenfassung, letzte Erinnerung.\n"
+            . "- thanks = 1 kurze Dankes-Mail nach dem Kauf.\n"
+            . "- body_html: einfaches HTML, nur <p>, <strong>, <ul>, <li>, <br>. "
+            . "150 bis 300 Woerter je Mail. {name} wird durch den Vornamen ersetzt.\n"
+            . "- Setze in jede Mail von seq1 und seq2 genau EINMAL den Platzhalter "
+            . "{{LINK}} an der Stelle, an der der Link zum Angebot stehen soll. "
+            . "ERFINDE NIEMALS URLs, Preise, Zahlen, Studien oder Testimonials, die "
+            . "nicht im Seitentext stehen.\n"
+            . "- Keine Heils-, Gesundheits- oder Einkommensversprechen (UWG). "
+            . "Keine Wortkombinationen wie 'garantiert reich' oder 'sicheres Einkommen'.\n"
+            . "- delay_amount/delay_unit ist der Abstand zur VORHERIGEN Mail. "
+            . "Erste Mail: 0. Danach 1 bis 2 Tage.\n\n"
+            . "Antworte AUSSCHLIESSLICH mit validem JSON, ohne Markdown:\n"
+            . '{"name":"Kampagnenname","tag":"kurz-slug-des-produkts",'
+            . '"seq1":[{"subject":"","body_html":"","delay_amount":0,"delay_unit":"days"}],'
+            . '"seq2":[{"subject":"","body_html":"","delay_amount":1,"delay_unit":"days"}],'
+            . '"thanks":{"subject":"","body_html":""}}';
+
+        $user = "Verkaufsseite: " . $url . "\n\nSeitentext:\n" . $page;
+        if ($extra !== '') $user .= "\n\nZusaetzliche Vorgabe des Nutzers:\n" . mb_substr($extra, 0, 600);
+
+        try {
+            $ai  = new AiService();
+            $res = $ai->chat($system, [['role' => 'user', 'content' => $user]],
+                $ai->resolveModel($wid), $wid, 0.7, 8000);
+        } catch (\Throwable $e) {
+            error_log('[ArFunnelAi] ai: ' . $e->getMessage());
+            return null;
+        }
+
+        $d = self::parseJson((string)($res['content'] ?? ''));
+        return is_array($d) ? $d : null;
+    }
+
+    private static function parseJson(string $t)
+    {
+        $t = preg_replace('/^```(?:json)?\s*|\s*```$/m', '', trim($t));
+        $d = json_decode($t, true);
+        if (is_array($d)) return $d;
+        $s = strcspn($t, '{');
+        $e = strrpos($t, '}');
+        if ($e !== false && $e > $s) return json_decode(substr($t, $s, $e - $s + 1), true);
+        return null;
+    }
+
+    // ────────────────────────────────────────────── Inhalte
+
+    /** Rohschritte der KI in das Format der Sequenz bringen. */
+    private static function steps($raw, string $url, int $max): array
+    {
+        if (!is_array($raw)) return [];
+        $out = [];
+        foreach ($raw as $i => $s) {
+            if (!is_array($s)) continue;
+            $subject = mb_substr(trim((string)($s['subject'] ?? '')), 0, 200);
+            $body    = self::linkify((string)($s['body_html'] ?? ''), $url);
+            if ($subject === '' || $body === '') continue;
+            $unit = in_array(($s['delay_unit'] ?? 'days'), ['minutes', 'hours', 'days'], true)
+                ? (string)$s['delay_unit'] : 'days';
+            $out[] = [
+                'subject'      => $subject,
+                'body_html'    => $body,
+                'cta_url'      => $url,
+                'cta_text'     => 'Zum Angebot',
+                'delay_amount' => count($out) === 0 ? 0 : max(0, min(30, (int)($s['delay_amount'] ?? 1))),
+                'delay_unit'   => $unit,
+            ];
+            if (count($out) >= $max) break;
+        }
+        return $out;
+    }
+
+    /**
+     * Platzhalter durch den echten Link ersetzen. Fehlt er, wird der Link
+     * angehaengt — eine Verkaufsmail ohne Link waere sinnlos.
+     */
+    private static function linkify(string $html, string $url): string
+    {
+        $html = trim(mb_substr($html, 0, 18000));
+        if ($html === '') return '';
+        $a = '<p><a href="' . htmlspecialchars($url, ENT_QUOTES, 'UTF-8') . '">'
+            . 'Hier geht es zum Angebot</a></p>';
+        if (strpos($html, '{{LINK}}') !== false) {
+            return str_replace('{{LINK}}', $a, $html);
+        }
+        return $html . $a;
+    }
+
+    // ────────────────────────────────────────────── Seite lesen
+
+    /** Sichtbaren Text der Verkaufsseite holen. Leer, wenn es nicht klappt. */
+    private static function readPage(string $url): string
+    {
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_FOLLOWLOCATION => true,
+            CURLOPT_MAXREDIRS      => 5,
+            CURLOPT_TIMEOUT        => self::TIMEOUT,
+            CURLOPT_CONNECTTIMEOUT => 6,
+            CURLOPT_USERAGENT      => self::UA,
+            CURLOPT_ENCODING       => '',
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_HTTPHEADER     => [
+                'Accept: text/html,application/xhtml+xml,*/*;q=0.8',
+                'Accept-Language: de-DE,de;q=0.9',
+            ],
+        ]);
+        $body = curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+        if ($body === false || $code < 200 || $code >= 400) return '';
+
+        $body = preg_replace('#<(script|style|noscript|svg)[^>]*>.*?</\1>#is', ' ', (string)$body);
+        $body = preg_replace('#<(br|/p|/div|/h[1-6]|/li)[^>]*>#i', "\n", (string)$body);
+        $txt  = html_entity_decode(strip_tags((string)$body), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $txt  = preg_replace('/[ \t]+/', ' ', $txt);
+        $txt  = preg_replace('/\n\s*\n+/', "\n", (string)$txt);
+        $txt  = trim((string)$txt);
+
+        return mb_strlen($txt) < 250 ? '' : mb_substr($txt, 0, 7000);
+    }
+}
