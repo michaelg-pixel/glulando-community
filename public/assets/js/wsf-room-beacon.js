@@ -1,84 +1,48 @@
 /**
- * wsf-room-beacon.js v1.5 (22.08.2026)
+ * wsf-room-beacon.js v1.6 (26.08.2026)
  *
  * Workshop-Funnel: Sehquote melden + Rueckweg in die Community.
  *
- * v1.5 22.08.2026: SEHQUOTE WAR REINE WANDUHRZEIT — jetzt gedeckelt durch
- *      die tatsaechlich SICHTBARE Zeit.
- *      Bisher rechnete computePct() bei iframe-Playern (Bunny/Vimeo/YouTube)
- *      ausschliesslich mit der verstrichenen Zeit. Ob jemand zusieht, ging
- *      nicht ein: Tab offen lassen, Handy sperren, weggehen — nach der
- *      Videolaenge stand 100 %.
- *      Schwerer wog der Live-Modus: Bezugspunkt war regStart (Slot-Beginn),
- *      NICHT der Moment des Raum-Oeffnens. Wer 60 Minuten nach Slotbeginn
- *      kurz reinklickte, bekam sofort ~90 % zugerechnet und sendete das beim
- *      Verlassen ab. Serverseitig wird nur nach oben korrigiert (GREATEST),
- *      also blieb der Wert stehen.
- *      Messbare Folge am 22.08. in sequence_id=1: 40 Laeufe bei 80-100 %,
- *      aber nur 9 bei 40-79 %. Eine echte Zuschauerkurve faellt monoton ab
- *      und macht am Ende keinen Sprung nach oben. Gegenprobe: 49 Teilnehmer
- *      mit >=40 %, aber nur 22 Geschenk-Abholer — das Geschenk wird im Video
- *      angekuendigt, wer wirklich zusieht holt es fast immer ab.
- *      Folge fuer den Funnel: Teilnehmer landeten im Pitch-Zweig
- *      (min_watch_pct 40), ohne das Angebot je gehoert zu haben. Die
- *      Verkaufsquote war damit nicht auswertbar.
+ * v1.6 26.08.2026: COMMUNITY-PILLE OBEN LINKS ENTFERNT.
+ *      Sie war ein Ausstieg mitten im Workshop: Wer waehrend des Videos
+ *      klickte, verliess den Funnel, obwohl er am Ende ohnehin automatisch
+ *      in die Community geleitet wird (Ende-Overlay, Countdown 12 s, danach
+ *      location.href). Entfallen sind damit backLink()/armBackLink() und die
+ *      Pulse-Stufe (PCT_PULSE), die nur die Pille betraf. Das Hinweisband
+ *      ab 97 % und das Ende-Overlay bleiben unveraendert — die Weiterleitung
+ *      wird also weiterhin angekuendigt und ausgefuehrt.
  *
- *      LOESUNG — zwei getrennte Groessen:
- *        computeTimelinePct() = Position im Video (Wanduhr, wie bisher).
- *          Steuert Pulse, Hinweisband und Ende-Overlay. Muss an der Wanduhr
- *          haengen, weil der Live-Stream synchron weiterlaeuft, auch wenn
+ * v1.5 22.08.2026: Sehquote war reine Wanduhrzeit — jetzt gedeckelt durch die
+ *      tatsaechlich SICHTBARE Zeit. Zwei getrennte Groessen:
+ *        computeTimelinePct() = Position im Video (Wanduhr). Steuert die
+ *          Overlays, weil der Live-Stream synchron weiterlaeuft, auch wenn
  *          der Teilnehmer wegklickt.
- *        computeWatchPct() = MIN(Videoposition, sichtbare Zeit).
- *          Das ist der Wert, der gemeldet wird. Niemand kann mehr eine
- *          hoehere Quote erreichen, als er den Tab im Vordergrund hatte.
- *      visibleSec zaehlt sekundenweise und NUR wenn document.visibilityState
- *      'visible' ist UND das Video laeuft (Countdown/Join-Overlay weg).
- *      Deckt iframe und MP4 gleichermassen ab: bei pausiertem MP4 laeuft die
- *      sichtbare Zeit zwar weiter, aber currentTime steht — dann greift die
- *      Position als Deckel.
- *      ERWARTUNG: Die Sehquoten fallen ab sofort deutlich niedriger aus.
- *      Das ist der Zweck. Alte Werte in wsf_runs bleiben unberuehrt und sind
- *      nicht mit neuen vergleichbar.
+ *        computeWatchPct() = MIN(Videoposition, sichtbare Zeit). Das ist der
+ *          gemeldete Wert. Niemand erreicht mehr eine hoehere Quote, als er
+ *          den Tab im Vordergrund hatte.
+ *      visibleSec zaehlt nur bei document.visibilityState 'visible' UND
+ *      laufendem Video. Hintergrund: Am 22.08. lagen in sequence_id=1 40 von
+ *      49 Laeufen bei 80-100 %, aber nur 22 holten das im Video angekuendigte
+ *      Geschenk ab — die Quote war nicht auswertbar, Teilnehmer landeten im
+ *      Pitch-Zweig (min_watch_pct 40) ohne das Angebot gehoert zu haben.
+ *      Alte Werte in wsf_runs bleiben unberuehrt und sind nicht vergleichbar.
  *
- * v1.4 14.08.2026: Community-Pille erst NACH dem Video-Start einblenden.
- *      Bisher stand sie schon im Warteraum oben links. Wer dort klickte,
- *      landete in der Community — und fand nicht mehr zurueck, weil der
- *      Rueckweg-Post im Feed erst mit dem Workshop-Start entsteht. Der
- *      Teilnehmer war damit aus dem Funnel raus, bevor er ihn begonnen hatte.
- *      Jetzt erscheint die Pille erst, wenn Countdown- und Join-Overlay weg
- *      sind — dieselbe Start-Erkennung wie in wsf-room-chat-hint.js.
- *
+ * v1.4 14.08.2026: Community-Pille erst nach Video-Start eingeblendet
+ *      (mit v1.6 ganz entfallen).
  * v1.3.1 14.08.2026: Text im Hinweisband konkreter formuliert.
- *
- * v1.3 14.08.2026: An das VIDEO gekoppelt statt an die Slot-Dauer.
- *      Problem: Die im SuperAdmin eingetragene Dauer (69 Min) ist laenger als
- *      das Video (67:21). Alle Schwellen liefen gegen die Slot-Dauer, also
- *      erschien das Ende-Overlay erst ueber eine Minute nach dem echten
- *      Videoende — dazwischen lief das Video sichtbar von vorn an.
- *      webinar-room.js v1.8 meldet jetzt zwei Ereignisse:
+ * v1.3 14.08.2026: An das VIDEO gekoppelt statt an die Slot-Dauer. Die im
+ *      SuperAdmin eingetragene Dauer (69 Min) ist laenger als das Video
+ *      (67:21) — das Ende-Overlay kam zu spaet, dazwischen lief das Video
+ *      sichtbar von vorn. webinar-room.js v1.8 meldet jetzt:
  *        'gl:webinar-videolen' (detail.sec) — echte Videolaenge
  *        'gl:webinar-ended'                 — echtes Videoende
- *      Ist die Laenge bekannt, rechnen Pulse/Hinweis/Ende dagegen; das
- *      Ende-Event blendet das Overlay sofort ein. Die Zeitachse der Slot-Dauer
- *      bleibt nur noch Fallback, falls der Player keine Laenge liefert
- *      (Bunny-/Vimeo-iframe ohne API).
- *
- * v1.2 14.08.2026: VORWARNUNG vor der automatischen Weiterleitung.
- *      1) ab 92 % pulsiert die Community-Pille oben links dezent
- *         (kein Rot — Rot liest sich im Verkaufskontext als Fehler),
- *      2) ab 97 % ein Hinweisband am unteren Rand des Players,
- *      3) danach das Ende-Overlay, Countdown 12 s.
- *
- * v1.1 07.08.2026: FIX Rueckweg. COMMUNITY_URL zeigte hart auf '/dashboard'.
- *      Das ist die SPA und verlangt eine Session — wer den Raum ueber den
- *      direkten Raum-Link geoeffnet hat (Alt-Mails, anderer Browser, Cookie
- *      geblockt), landete beim Klick auf der LOGIN-Seite statt in der
- *      Community. Jetzt laeuft der Rueckweg ueber den Magic-Link
- *      /zugang?t={reg}&to=feed — derselbe Token, der ohnehin in der URL
- *      steht. Der Klick loggt ein UND fuehrt in den Feed.
+ *      Die Slot-Dauer ist nur noch Fallback fuer iframe-Player ohne API.
+ * v1.2 14.08.2026: Vorwarnung vor der automatischen Weiterleitung.
+ * v1.1 07.08.2026: FIX Rueckweg ueber Magic-Link /zugang?t={reg}&to=feed
+ *      statt hart '/dashboard' (dort landete man ohne Session im Login).
  *
  * Laeuft additiv NEBEN webinar-room.js. Bindet sich nur an vorhandene
- * DOM-Elemente (#glRoom, .gl-wr-brand, #glVideo) und bricht still ab, wenn
+ * DOM-Elemente (#glRoom, #glVideo, #glVideoWrap) und bricht still ab, wenn
  * eines fehlt.
  *
  * WARUM DAS NOETIG IST: Die Funnel-Sequenz verzweigt bei 40% Sehquote
@@ -124,8 +88,7 @@
   // v1.5: tatsaechlich im Vordergrund verbrachte Sekunden bei laufendem Video.
   var visibleSec = 0;
 
-  // Schwellen der Vorwarnung
-  var PCT_PULSE = 92;   // Community-Pille faellt auf
+  // Schwelle der Vorwarnung (v1.6: Pulse-Stufe entfallen mit der Pille)
   var PCT_NOTICE = 97;  // Hinweisband unter dem Player
 
   // Ende-Fallback: Ist die echte Laenge bekannt, warten wir volle 100 % ab —
@@ -133,7 +96,7 @@
   // 99 % der Slot-Dauer, sonst wuerde der Teilnehmer nie weitergeleitet.
   function pctEndThreshold() { return effLen > 0 ? 100 : 99; }
 
-  // ── Video-Start erkennen (v1.4) ───────────────────────────────
+  // ── Video-Start erkennen ──────────────────────────────────────
   function isVisible(el) {
     if (!el) return false;
     try { return getComputedStyle(el).display !== 'none'; } catch (e) { return false; }
@@ -147,8 +110,7 @@
 
   // ── v1.5: sichtbare Zeit mitzaehlen ───────────────────────────
   // Bewusst 1s-Takt: Browser drosseln Timer in HINTERGRUND-Tabs stark, was
-  // hier aber egal ist — dort wird ohnehin nicht gezaehlt. Im Vordergrund
-  // laeuft der Takt zuverlaessig genug fuer eine Prozentangabe.
+  // hier aber egal ist — dort wird ohnehin nicht gezaehlt.
   setInterval(function () {
     if (document.visibilityState !== 'visible') return;
     if (!playing()) return;
@@ -171,8 +133,7 @@
     }
     // YouTube/Bunny/Vimeo laufen im iframe: keine Positionsabfrage moeglich.
     // Der Raum haelt den Player an der Slot-Zeit synchron, deshalb ist die
-    // verstrichene Zeit ein belastbarer Ersatz. Bezugsgroesse ist die echte
-    // Videolaenge, sofern bekannt — sonst die eingetragene Slot-Dauer.
+    // verstrichene Zeit ein belastbarer Ersatz.
     var base = (startTs !== null) ? startTs : openedAt;
     var elapsed = (Date.now() - base) / 1000;
     if (elapsed <= 0) return 0; // Warteraum vor Start
@@ -229,66 +190,24 @@
   });
   window.addEventListener('pagehide', function () { send(true); });
 
-  // ── Rueckweg in die Community ─────────────────────────────────
+  // ── Rueckweg in die Community (nur am Ende) ───────────────────
   // Magic-Link statt SPA-Pfad. WsfJoinController setzt das Refresh-Cookie
   // und leitet bei to=feed auf /dashboard des richtigen Tenants.
+  // v1.6: KEIN Dauerlink mehr im Raum — nur noch im Ende-Overlay.
   var COMMUNITY_URL = '/zugang?t=' + encodeURIComponent(token) + '&to=feed';
-  var backEl = null;
 
-  function backLink() {
-    if (backEl) return;
-    var brand = document.querySelector('.gl-wr-brand');
-    if (!brand || !brand.parentNode) return;
-    var a = document.createElement('a');
-    a.href = COMMUNITY_URL;
-    a.textContent = '\u2190 Community';
-    a.style.cssText = 'font-size:12.5px;font-weight:700;color:#1a8c63;text-decoration:none;'
-                    + 'margin-right:10px;flex-shrink:0;white-space:nowrap;'
-                    + 'border:1px solid #a7f3d0;background:#ecfdf5;'
-                    + 'padding:6px 11px;border-radius:999px;line-height:1';
-    a.addEventListener('click', function () { send(true); });
-    brand.parentNode.insertBefore(a, brand);
-    backEl = a;
-  }
-
-  /**
-   * v1.4: Pille erst mit dem Video-Start einblenden. Im Warteraum waere sie
-   * eine Falle — der Rueckweg-Post im Feed existiert dort noch nicht.
-   */
-  function armBackLink() {
-    if (playing()) { backLink(); return; }
-    var iv = setInterval(function () {
-      if (!playing()) return;
-      clearInterval(iv);
-      backLink();
-    }, 500);
-  }
-
-  // ── Stufe 1: Pille faellt auf ─────────────────────────────────
-  var pulseOn = false;
   function styleOnce() {
     if (document.getElementById('gl-wsf-end-style')) return;
     var s = document.createElement('style');
     s.id = 'gl-wsf-end-style';
     s.textContent =
-      '@keyframes glWsfPulse{0%,100%{box-shadow:0 0 0 0 rgba(16,185,129,.55)}'
-      + '50%{box-shadow:0 0 0 7px rgba(16,185,129,0)}}'
-      + '.gl-wsf-pulse{animation:glWsfPulse 1.6s ease-out infinite;'
-      + 'background:#10b981!important;color:#fff!important;border-color:#10b981!important}'
-      + '@keyframes glWsfUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}'
+      '@keyframes glWsfUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}'
       + '.gl-wsf-notice{animation:glWsfUp .35s ease-out both}'
-      + '@media (prefers-reduced-motion:reduce){.gl-wsf-pulse,.gl-wsf-notice{animation:none}}';
+      + '@media (prefers-reduced-motion:reduce){.gl-wsf-notice{animation:none}}';
     document.head.appendChild(s);
   }
 
-  function showPulse() {
-    if (pulseOn || !backEl) return;
-    pulseOn = true;
-    styleOnce();
-    backEl.classList.add('gl-wsf-pulse');
-  }
-
-  // ── Stufe 2: Hinweisband unter dem Player ─────────────────────
+  // ── Stufe 1: Hinweisband unter dem Player ─────────────────────
   var noticeOn = false;
   function showNotice() {
     if (noticeOn) return;
@@ -311,13 +230,12 @@
     wrap.appendChild(bar);
   }
 
-  // ── Stufe 3: Ende-Overlay ─────────────────────────────────────
+  // ── Stufe 2: Ende-Overlay ─────────────────────────────────────
   var endShown = false;
   function showEnd() {
     if (endShown) return;
     endShown = true;
     send(true);
-    backLink(); // falls der Start nie erkannt wurde: Rueckweg spaetestens jetzt
 
     var wrap = document.getElementById('glVideoWrap') || document.body;
     var box = document.createElement('div');
@@ -358,23 +276,20 @@
     });
     document.addEventListener('gl:webinar-ended', function () { showEnd(); });
 
-    // Ein Ticker fuer alle drei Stufen. Fallback fuer iframe-Player ohne API.
+    // Ein Ticker fuer beide Stufen. Fallback fuer iframe-Player ohne API.
     // v1.5: bewusst die ZEITACHSE, nicht die Sehquote — der Stream laeuft
     // synchron weiter, auch wenn der Teilnehmer zwischendurch wegklickt.
-    // Wuerde hier die gedeckelte Quote stehen, saehe jemand mit Unterbrechung
-    // das Ende-Overlay nie und bliebe im leeren Player haengen.
     setInterval(function () {
-      // v1.4: Vor dem Start nichts einblenden — im Warteraum laeuft die
-      // Zeitachse sonst gegen einen Start, der noch gar nicht stattfand.
+      // Vor dem Start nichts einblenden — im Warteraum laeuft die Zeitachse
+      // sonst gegen einen Start, der noch gar nicht stattfand.
       if (!playing()) return;
       var pct = clamp(computeTimelinePct());
-      if (pct >= PCT_PULSE) showPulse();
       if (pct >= PCT_NOTICE) showNotice();
       if (pct >= pctEndThreshold()) showEnd();
     }, 5000);
   }
 
-  function init() { armBackLink(); watchEnd(); send(false); }
+  function init() { watchEnd(); send(false); }
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', init);
