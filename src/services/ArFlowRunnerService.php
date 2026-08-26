@@ -1,6 +1,14 @@
 <?php
 /**
- * ArFlowRunnerService v1.3 (26.08.2026)
+ * ArFlowRunnerService v1.4 (26.08.2026)
+ * v1.4: SAISON-WEICHE. Der Knoten `season` haengt am Kalender statt an der
+ *       Eintrittszeit. Drei Faelle:
+ *         - laufender Monat groesser als der eingestellte -> sofort NEIN,
+ *           der Monatsblock wird uebersprungen
+ *         - Termin noch vor uns -> warten bis dahin, danach JA
+ *         - Termin im laufenden Monat bereits vorbei -> sofort JA
+ *       Dadurch steigt ein Kontakt, der im Juni eintraegt, in einer
+ *       Jahresstrecke auch im Juni ein und nicht im naechsten Januar.
  * v1.3: FORMULAR-BINDUNG. Das Startelement "Anmeldung bestaetigt" kann
  *       jetzt auf EIN Anmeldeformular begrenzt werden (`config.form_id`).
  *       Erkannt wird die Herkunft an `contacts.source_detail = 'form:{id}'`,
@@ -342,6 +350,30 @@ class ArFlowRunnerService
                     return [];
                 }
                 unset($ctx['slotted']);
+                break;
+
+            // Saison-Weiche: haengt am Kalender, nicht an der Eintrittszeit.
+            case 'season':
+                $sm = max(1, min(12, (int)($cfg['month'] ?? 1)));
+                $sd = max(1, min(28, (int)($cfg['day'] ?? 1)));
+                $sh = max(0, min(23, (int)($cfg['hour'] ?? 9)));
+                $tz  = new \DateTimeZone('Europe/Berlin');
+                $now = new \DateTime('now', $tz);
+                if ((int)$now->format('n') > $sm) {
+                    // Monat in diesem Jahr vorbei — Block ueberspringen.
+                    $force = 'no';
+                    break;
+                }
+                $t = new \DateTime('now', $tz);
+                $t->setDate((int)$now->format('Y'), $sm, $sd);
+                $t->setTime($sh, 0);
+                if (empty($ctx['slotted']) && $t->getTimestamp() > time()) {
+                    $ctx['slotted'] = 1;
+                    self::wait($run, $t->getTimestamp(), $ctx);
+                    return [];
+                }
+                unset($ctx['slotted']);
+                $force = 'yes';
                 break;
 
             case 'tag_add':
