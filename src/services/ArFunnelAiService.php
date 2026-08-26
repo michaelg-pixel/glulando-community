@@ -1,6 +1,10 @@
 <?php
 /**
- * ArFunnelAiService v1.3 (26.08.2026)
+ * ArFunnelAiService v1.4 (26.08.2026)
+ * v1.4: FUNNEL-ART WIRD ERKANNT. Eine Freebie- oder Anmeldeseite braucht
+ *       eine andere Strecke als eine Verkaufsseite: erst ausliefern, dann
+ *       Vertrauen aufbauen, erst am Ende ein Hinweis. Die KI stuft die
+ *       Seite ein ("sale" oder "lead"), ArFunnelGraph baut danach.
  * v1.3: Das Geruest (Elemente und Verbindungen) liegt jetzt in
  *       ArFunnelGraph. Hier bleiben Seite lesen, KI und Textreinigung —
  *       zwei Themen in einer Datei waren ueber 400 Zeilen und jede
@@ -18,9 +22,9 @@
  *       Zierde ohne Wirkung.
  * v1.1: Entwurf und Aufbau getrennt (draft/graph).
  *
- * Baut aus einer Verkaufsseite (URL) einen kompletten Kampagnen-Graphen
+ * Baut aus einer Angebotsseite (URL) einen kompletten Kampagnen-Graphen
  * fuer die Buehne: Tags setzen/entfernen, Sequenzen, Wartezeiten,
- * Kauf-Bedingung und Abschluss.
+ * Bedingung und Abschluss.
  *
  * WARUM DIE KI NICHT DEN GRAPHEN BAUT: ein von der KI erfundener Graph
  * kann Kreise, doppelte Startelemente oder Kanten ins Nichts enthalten —
@@ -29,8 +33,8 @@
  * (ArFunnelGraph, immer gueltig), die KI liefert nur die Inhalte.
  *
  * WARUM KEINE LINKS AUS DER KI: Sprachmodelle erfinden URLs. Der Link zur
- * Verkaufsseite wird serverseitig eingesetzt, die KI schreibt nur den
- * Platzhalter {{LINK}}.
+ * Seite wird serverseitig eingesetzt, die KI schreibt nur den Platzhalter
+ * {{LINK}}.
  */
 
 namespace Glulando\Services;
@@ -42,7 +46,7 @@ class ArFunnelAiService
         . '(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
     /**
-     * Schritt 1: Verkaufsseite lesen und Texte schreiben lassen.
+     * Schritt 1: Seite lesen und Texte schreiben lassen.
      *
      * @return array{ok:bool,msg:string,draft?:array}
      */
@@ -50,7 +54,7 @@ class ArFunnelAiService
     {
         $page = self::readPage($url);
         if ($page === '') {
-            return ['ok' => false, 'msg' => 'Die Verkaufsseite konnte nicht gelesen werden.'];
+            return ['ok' => false, 'msg' => 'Die Seite konnte nicht gelesen werden.'];
         }
 
         $prod = self::product($url);
@@ -147,6 +151,10 @@ class ArFunnelAiService
         return [
             'name'    => mb_substr(trim((string)($in['name'] ?? '')), 0, 120) ?: 'Verkaufs-Kampagne',
             'tag'     => mb_substr($slug, 0, 24),
+            // Unbekanntes faellt auf "sale" zurueck: eine fehlende
+            // Verkaufsmail auf einer Verkaufsseite waegt schwerer als eine
+            // Kauf-Pruefung, die auf einer Freebie-Seite nie zutrifft.
+            'type'    => ($in['type'] ?? '') === 'lead' ? 'lead' : 'sale',
             'product' => self::cleanProduct($in['product'] ?? []),
             'seq1'    => self::steps($in['seq1'] ?? [], $url, 5),
             'seq2'    => self::steps($in['seq2'] ?? [], $url, 3),
@@ -187,10 +195,10 @@ class ArFunnelAiService
 
     /**
      * Platzhalter durch den echten Link ersetzen. Fehlt er UND ist noch kein
-     * Link im Text, wird einer angehaengt — eine Verkaufsmail ohne Link
-     * waere sinnlos. Die Pruefung auf <a macht den Aufruf wiederholbar:
-     * beim zweiten Durchlauf (Entwurf zurueck aus dem Browser) entsteht
-     * kein doppelter Link.
+     * Link im Text, wird einer angehaengt — eine Mail ohne Link waere
+     * sinnlos. Die Pruefung auf <a macht den Aufruf wiederholbar: beim
+     * zweiten Durchlauf (Entwurf zurueck aus dem Browser) entsteht kein
+     * doppelter Link.
      */
     private static function linkify(string $html, string $url): string
     {
@@ -207,15 +215,28 @@ class ArFunnelAiService
 
     private static function ask(int $wid, string $page, string $url, string $extra, array $prod): ?array
     {
-        $system = "Du bist Verkaufstexter fuer den deutschen Markt (DACH). "
-            . "Du bekommst den Text einer Verkaufsseite und schreibst daraus eine "
-            . "komplette E-Mail-Verkaufsstrecke in DEUTSCH, Du-Form, warm und konkret.\n\n"
-            . "REGELN:\n"
+        $system = "Du bist E-Mail-Texter fuer den deutschen Markt (DACH). "
+            . "Du bekommst den Text einer Angebotsseite und schreibst daraus eine "
+            . "komplette E-Mail-Strecke in DEUTSCH, Du-Form, warm und konkret.\n\n"
+            . "SCHRITT 1 — Art der Seite bestimmen:\n"
+            . "- sale: die Seite verkauft etwas (Preis, Kaufen-Knopf, Bestellung).\n"
+            . "- lead: die Seite verschenkt etwas gegen die E-Mail-Adresse "
+            . "(Freebie, PDF, Checkliste, Webinar-Anmeldung, Warteliste).\n"
+            . "Im Zweifel sale.\n\n"
+            . "SCHRITT 2 — Mails schreiben.\n\n"
+            . "BEI sale:\n"
             . "- seq1 = 5 Mails: 1) Einstieg und Nutzen 2) Problem und Loesung "
             . "3) Beweis/Beispiel 4) Einwaende entkraeften 5) klare Kaufaufforderung.\n"
             . "- seq2 = 3 Mails fuer alle, die nicht gekauft haben: letzte Einwaende, "
             . "Zusammenfassung, letzte Erinnerung.\n"
-            . "- thanks = 1 kurze Dankes-Mail nach dem Kauf.\n"
+            . "- thanks = 1 kurze Dankes-Mail nach dem Kauf.\n\n"
+            . "BEI lead:\n"
+            . "- seq1 = 4 Mails: 1) das Versprochene ausliefern, Link zuerst, kurz halten "
+            . "2) erster schneller Nutzen daraus 3) haeufigster Fehler oder Missverstaendnis "
+            . "4) weicher Hinweis auf den naechsten Schritt.\n"
+            . "- seq2 = leeres Array. thanks: subject und body_html leer lassen.\n"
+            . "- KEINE Kaufaufforderung, kein Preis, keine Dringlichkeit.\n\n"
+            . "IMMER:\n"
             . "- body_html: einfaches HTML, nur <p>, <strong>, <ul>, <li>, <br>. "
             . "150 bis 300 Woerter je Mail. {name} wird durch den Vornamen ersetzt.\n"
             . "- Setze in jede Mail von seq1 und seq2 genau EINMAL den Platzhalter "
@@ -227,12 +248,12 @@ class ArFunnelAiService
             . "- delay_amount/delay_unit ist der Abstand zur VORHERIGEN Mail. "
             . "Erste Mail: 0. Danach 1 bis 2 Tage.\n\n"
             . "Antworte AUSSCHLIESSLICH mit validem JSON, ohne Markdown:\n"
-            . '{"name":"Kampagnenname","tag":"kurz-slug-des-produkts",'
+            . '{"name":"Kampagnenname","type":"sale","tag":"kurz-slug-des-produkts",'
             . '"seq1":[{"subject":"","body_html":"","delay_amount":0,"delay_unit":"days"}],'
             . '"seq2":[{"subject":"","body_html":"","delay_amount":1,"delay_unit":"days"}],'
             . '"thanks":{"subject":"","body_html":""}}';
 
-        $user = "Verkaufsseite: " . $url . "\n\nSeitentext:\n" . $page;
+        $user = "Seite: " . $url . "\n\nSeitentext:\n" . $page;
 
         // Gesicherte Angaben aus dem Haendlersystem. Nur was hier steht, darf
         // als Zahl genannt werden — alles andere waere geraten.
@@ -273,7 +294,7 @@ class ArFunnelAiService
 
     // ────────────────────────────────────────────── Seite lesen
 
-    /** Sichtbaren Text der Verkaufsseite holen. Leer, wenn es nicht klappt. */
+    /** Sichtbaren Text der Seite holen. Leer, wenn es nicht klappt. */
     private static function readPage(string $url): string
     {
         $ch = curl_init($url);
