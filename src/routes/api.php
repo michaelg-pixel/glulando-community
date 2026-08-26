@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — Route Loader v10.51 (Lite)
+ * glulando.de — Route Loader v10.52 (Lite)
+ * v10.52 26.08.2026: + routes-hermes.php (KI-Agent Hermes im Mitgliederbereich:
+ *         /api/v1/member/hermes/*). Nur AuthMiddleware — die Freischaltung
+ *         wird NICHT ueber eine Rolle geprueft, sondern im Controller ueber
+ *         member_agent_state. Ohne Zeile kein Zugang, ohne Zugang 403.
+ *         Eigener Praefix, daher keine Kollision mit den /api/v1-Wildcards
+ *         aus routes-member.php.
  * v10.51 25.08.2026: + routes-member-autoresponder.php (Kundenzugang zum
  *         Autoresponder im Mitgliederbereich: /api/v1/member/autoresponder/*).
  *         Nur AuthMiddleware — der Zugang wird NICHT ueber eine Rolle,
@@ -180,6 +186,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-ds24-referral.php')($router); // v10.48 Partnerkennung des Mitglieds
     (require $dir . '/routes-referral-share.php')($router); // v10.49 Kurs empfehlen/verschenken
     (require $dir . '/routes-member-autoresponder.php')($router); // v10.51 Autoresponder-Kundenzugang
+    (require $dir . '/routes-hermes.php')($router); // v10.52 KI-Agent Hermes
 
     // === COMMUNITY ===
     (require $dir . '/routes-community-intel-member.php')($router);
