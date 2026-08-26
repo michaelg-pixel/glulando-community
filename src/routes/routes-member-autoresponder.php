@@ -1,6 +1,9 @@
 <?php
 /**
- * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.8 (26.08.2026)
+ * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.9 (26.08.2026)
+ * v1.9: + Zustellbarkeit (MemberAutoresponderHealthController). Nur lesend —
+ *       Sperren werden ausschliesslich aus echten Zustellereignissen
+ *       gesetzt, nie per Klick aufgehoben. Deshalb bewusst kein DELETE.
  * v1.8: + Absenderangaben (MemberAutoresponderSenderController). Steht VOR
  *       dem Domain-Block: erst WER sendet, dann WOHER. Beide Pfade sind
  *       statisch, die Reihenfolge ist also nur Lesbarkeit — sie folgt der
@@ -32,6 +35,7 @@ use Glulando\Controllers\MemberAutoresponderSequenceController;
 use Glulando\Controllers\MemberAutoresponderFlowController;
 use Glulando\Controllers\MemberAutoresponderDomainController;
 use Glulando\Controllers\MemberAutoresponderSenderController;
+use Glulando\Controllers\MemberAutoresponderHealthController;
 use Glulando\Middleware\AuthMiddleware;
 
 return function ($router) {
@@ -41,6 +45,9 @@ return function ($router) {
         $r->get('/overview',  [MemberAutoresponderController::class, 'overview']);
         $r->post('/activate', [MemberAutoresponderController::class, 'activate']);
         $r->get('/tags',      [MemberAutoresponderController::class, 'tags']);
+
+        // ── Zustellbarkeit (Kontingent, Quoten, Sperrliste) ──────────
+        $r->get('/health', [MemberAutoresponderHealthController::class, 'show']);
 
         // ── Absenderangaben (Postfach, Name, Antwort-an, Impressum) ──
         $r->get('/sender',  [MemberAutoresponderSenderController::class, 'show']);
