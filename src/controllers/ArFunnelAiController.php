@@ -1,9 +1,10 @@
 <?php
 /**
- * ArFunnelAiController v1.4 (26.08.2026)
- * v1.4: Versandzeit (hour) wird durchgereicht. Der Wert wird im Service
- *       auf 0..23 begrenzt — hier bewusst keine zweite Pruefung, sonst
- *       stehen zwei Wahrheiten im Code.
+ * ArFunnelAiController v1.5 (26.08.2026)
+ * v1.5: measure wird durchgereicht ('purchase' oder 'click'). Ungueltiges
+ *       laesst der Service auf die naheliegende Wahl fallen — deshalb hier
+ *       keine zweite Pruefung, sonst stehen zwei Wahrheiten im Code.
+ * v1.4: Versandzeit (hour) wird durchgereicht.
  * v1.3: + POST /flows/ai/rewrite — EINE Mail neu schreiben lassen. Sitzt
  *       hier, weil der Aufruf denselben Zugang und dieselbe Mandanten-
  *       pruefung braucht; die Textarbeit macht ArMailAiService.
@@ -17,7 +18,7 @@
  *
  * POST /api/v1/member/autoresponder/flows/ai/preview  {url, extra}
  * POST /api/v1/member/autoresponder/flows/ai/rewrite  {subject, body_html, ...}
- * POST /api/v1/member/autoresponder/flows/ai          {url, start, hour, draft?}
+ * POST /api/v1/member/autoresponder/flows/ai          {url, start, hour, measure, draft?}
  *
  * WARUM EIGENER CONTROLLER: MemberAutoresponderFlowController pflegt den
  * Graphen. Die Erzeugung braucht KI, HTTP nach aussen und einen eigenen
@@ -94,7 +95,8 @@ class ArFunnelAiController
 
         $start = (string)($in['start'] ?? 'start_doi');
         if (!in_array($start, self::STARTS, true)) $start = 'start_doi';
-        $hour = isset($in['hour']) ? (int)$in['hour'] : 9;
+        $hour    = isset($in['hour']) ? (int)$in['hour'] : 9;
+        $measure = (string)($in['measure'] ?? '');
 
         // Mit Entwurf: der teure Teil ist schon gelaufen. Ohne: alles in einem Zug.
         $draft = is_array($in['draft'] ?? null) ? $in['draft'] : null;
@@ -104,7 +106,7 @@ class ArFunnelAiController
             $draft = $d['draft'];
         }
 
-        $res = ArFunnelAiService::graph($draft, $start, $url, $hour);
+        $res = ArFunnelAiService::graph($draft, $start, $url, $hour, $measure);
         if (!$res['ok']) { Response::error($res['msg'], 422); return; }
 
         $id = Flow::create($ctx['wid'], $ctx['uid'], [
