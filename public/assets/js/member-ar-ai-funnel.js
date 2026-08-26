@@ -1,11 +1,11 @@
 /**
- * member-ar-ai-funnel.js v1.1 (26.08.2026)
- * v1.1: • VORSCHAU STATT BLINDFLUG. Erst Betreffzeilen und Zeitplan zeigen,
- *         dann anlegen. Wer nach einer Minute eine fertige Kampagne mit neun
- *         unpassenden Mails vorfindet, loescht sie komplett.
- *       • ABSENDER-VORABPRUEFUNG. Ohne bestaetigte Absenderdomain kann die
- *         Kampagne nichts senden. Das steht jetzt VOR dem KI-Aufruf da,
- *         nicht erst beim Veroeffentlichen.
+ * member-ar-ai-funnel.js v1.2 (26.08.2026)
+ * v1.2: • DIGISTORE24-LINK WIRD ERKANNT. Produktname und Preis stehen im
+ *         Entwurf; bei einer echten Produktnummer kommt der Start
+ *         "Kauf ueber Digistore24" dazu (fuer Upsell-Strecken).
+ *       • DIE STARTAUSWAHL WANDERT IN DIE VORSCHAU. Vorher musste man sie
+ *         treffen, bevor irgendetwas ueber das Angebot bekannt war.
+ * v1.1: Vorschau statt Blindflug, Absender-Vorabpruefung.
  *
  * "KI-Funnel": Link einer Verkaufsseite eingeben, die komplette Kampagne
  * entsteht auf der Buehne — Tags, Sequenzen, Wartezeiten, Kauf-Bedingung.
@@ -35,7 +35,6 @@
   var busy = false;
   var draft = null;      // Entwurf der KI, reist beim Anlegen zurueck
   var lastUrl = '';
-  var lastStart = 'start_doi';
 
   function styles() {
     if (document.getElementById('gl-araf-styles')) return;
@@ -64,6 +63,8 @@
         'border-radius:9px;padding:9px 11px;line-height:1.45}' +
       '.gl-araf-warn{font-size:12px;color:#92400E;background:#FEF3C7;border-radius:9px;' +
         'padding:9px 11px;line-height:1.45;margin-bottom:12px}' +
+      '.gl-araf-ds{font-size:12px;color:#166534;background:#DCFCE7;border-radius:9px;' +
+        'padding:9px 11px;line-height:1.45;margin-bottom:12px}' +
       '.gl-araf-sec{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;' +
         'color:var(--text-muted,#94a3b8);margin:14px 0 7px}' +
       '.gl-araf-m{display:flex;gap:9px;padding:9px 0;border-top:1px solid var(--border,#eef2f7)}' +
@@ -83,7 +84,8 @@
       'body.gl-ar-dark .gl-araf-d{background:rgba(148,163,184,.14);color:#cbd5e1}' +
       'body.gl-ar-dark .gl-araf-in,body.gl-ar-dark .gl-araf-sel,body.gl-ar-dark .gl-araf-ta{' +
         'background:#0B1220;color:#e2e8f0;border-color:#1e2d4d}' +
-      'body.gl-ar-dark .gl-araf-st{background:rgba(34,211,238,.14);color:#a5f3fc}';
+      'body.gl-ar-dark .gl-araf-st{background:rgba(34,211,238,.14);color:#a5f3fc}' +
+      'body.gl-ar-dark .gl-araf-ds{background:rgba(22,163,74,.16);color:#bbf7d0}';
     var s = document.createElement('style');
     s.id = 'gl-araf-styles';
     s.textContent = css;
@@ -111,6 +113,19 @@
       '<div class="gl-araf-d">' + esc(delayLbl(s)) + '</div></div>';
   }
 
+  /** Was aus dem Link erkannt wurde. Leer, wenn es kein Haendlerlink war. */
+  function productNote(p) {
+    if (!p || !p.id) return '';
+    var t = [];
+    if (p.source === 'ds24') t.push('Digistore24-Produkt ' + p.id);
+    else if (p.source === 'amazon') t.push('Amazon-Partnerlink');
+    else t.push('Verkaufsseite mit Partner-Kennung');
+    if (p.name) t.push(p.name);
+    var pr = Number(p.price) || 0;
+    if (pr > 0) t.push(pr.toFixed(2).replace('.', ',') + ' \u20ac');
+    return 'Erkannt: ' + t.join(' \u00b7 ');
+  }
+
   // ────────────────────────────────────────────── Schritt 1: Eingabe
 
   function form() {
@@ -122,12 +137,8 @@
       '<div class="gl-araf-lbl" style="margin-top:0">Link zur Verkaufsseite</div>' +
       '<input class="gl-araf-in" id="gl-araf-url" type="url" inputmode="url" ' +
         'autocomplete="off" placeholder="https://\u2026" value="' + esc(lastUrl) + '">' +
-      '<div class="gl-araf-lbl">Start</div>' +
-      '<select class="gl-araf-sel" id="gl-araf-start">' +
-        '<option value="start_doi">Anmeldung best\u00e4tigt</option>' +
-        '<option value="start_tag">Tag wird vergeben</option>' +
-        '<option value="start_manual">Nur manuell</option>' +
-      '</select>' +
+      '<div class="gl-araf-sub" style="margin:6px 0 0">Promolinks von Digistore24 werden ' +
+        'erkannt \u2014 Produktname und Preis kommen dann automatisch dazu.</div>' +
       '<div class="gl-araf-lbl">Wunsch an die KI (optional)</div>' +
       '<textarea class="gl-araf-ta" id="gl-araf-extra" maxlength="600" ' +
         'placeholder="z.\u00a0B. Zielgruppe, Tonfall, Angebot endet am \u2026"></textarea>' +
@@ -161,14 +172,28 @@
     var wrap = document.getElementById('gl-arf-formwrap');
     if (!wrap || !draft) return;
     var s1 = draft.seq1 || [], s2 = draft.seq2 || [], th = draft.thanks || {};
+    var p = draft.product || {};
+    var note = productNote(p);
+    // Der Kauf-Start ergibt nur mit echter Produktnummer Sinn — sonst
+    // wuerde ihn JEDER Kauf des Mandanten ausloesen.
+    var buyStart = p.source === 'ds24' && p.id;
 
     wrap.innerHTML = '<div class="gl-araf-box" id="gl-araf-box">' +
       '<div class="gl-araf-h">Entwurf</div>' +
       '<div class="gl-araf-sub">' + (s1.length + s2.length + 1) + ' Mails. ' +
         'Nach dem Anlegen kannst du jede einzelne auf der B\u00fchne \u00e4ndern.</div>' +
+      (note ? '<div class="gl-araf-ds">' + esc(note) + '</div>' : '') +
       '<div class="gl-araf-lbl" style="margin-top:0">Name der Kampagne</div>' +
       '<input class="gl-araf-in" id="gl-araf-name" maxlength="120" value="' +
         esc(draft.name) + '">' +
+      '<div class="gl-araf-lbl">Wann startet die Kampagne?</div>' +
+      '<select class="gl-araf-sel" id="gl-araf-start">' +
+        '<option value="start_doi">Anmeldung best\u00e4tigt</option>' +
+        '<option value="start_tag">Tag wird vergeben (lead-' + esc(draft.tag) + ')</option>' +
+        (buyStart ? '<option value="start_purchase">Kauf von Produkt ' +
+          esc(p.id) + '</option>' : '') +
+        '<option value="start_manual">Nur manuell</option>' +
+      '</select>' +
       '<div class="gl-araf-sec">Verkaufssequenz</div>' +
       s1.map(mailRow).join('') +
       (s2.length ? '<div class="gl-araf-sec">Nachfassen \u2014 wenn kein Kauf</div>' +
@@ -204,7 +229,6 @@
     if (busy) return;
     var url = (document.getElementById('gl-araf-url').value || '').trim();
     var extra = (document.getElementById('gl-araf-extra').value || '').trim();
-    lastStart = document.getElementById('gl-araf-start').value;
     if (!/^https?:\/\/.{6,}/i.test(url)) {
       err('Bitte den vollst\u00e4ndigen Link zur Verkaufsseite eingeben');
       return;
@@ -240,7 +264,9 @@
   async function apply(root) {
     if (busy || !draft) return;
     var nameEl = document.getElementById('gl-araf-name');
+    var startEl = document.getElementById('gl-araf-start');
     if (nameEl && nameEl.value.trim()) draft.name = nameEl.value.trim();
+    var start = startEl ? startEl.value : 'start_doi';
 
     var btn = document.getElementById('gl-araf-apply');
     busy = true;
@@ -248,7 +274,7 @@
     btn.textContent = 'Legt an\u2026';
 
     var out = await post('/member/autoresponder/flows/ai',
-      { url: lastUrl, start: lastStart, draft: draft });
+      { url: lastUrl, start: start, draft: draft });
 
     busy = false;
     btn = document.getElementById('gl-araf-apply') || btn;
@@ -281,7 +307,6 @@
     wrap.innerHTML = form();
 
     var url = document.getElementById('gl-araf-url');
-    document.getElementById('gl-araf-start').value = lastStart;
     document.getElementById('gl-araf-cancel').onclick = function () {
       if (busy) return;
       wrap.innerHTML = '';
