@@ -1,6 +1,8 @@
 <?php
 /**
- * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.13 (26.08.2026)
+ * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.14 (26.08.2026)
+ * v1.14: + POST /flows/ai/preview — Entwurf der KI-Kampagne ansehen, bevor
+ *       etwas angelegt wird. Steht VOR /flows/ai (tiefere Pfade zuerst).
  * v1.13: + POST /flows/ai (ArFunnelAiController). Erzeugt aus dem Link einer
  *       Verkaufsseite eine komplette Kampagne. Die Route steht VOR allen
  *       /flows/{id}-Wildcards, sonst faengt die Wildcard das Wort "ai" als
@@ -125,7 +127,9 @@ return function ($router) {
         $r->post('/flows',        [MemberAutoresponderFlowController::class, 'store']);
 
         // Komplette Kampagne aus dem Link einer Verkaufsseite.
-        $r->post('/flows/ai', [ArFunnelAiController::class, 'generate']);
+        // Der tiefere Pfad zuerst, sonst faengt /flows/ai den Vorschau-Aufruf.
+        $r->post('/flows/ai/preview', [ArFunnelAiController::class, 'preview']);
+        $r->post('/flows/ai',         [ArFunnelAiController::class, 'generate']);
 
         $r->put('/flows/{id}/graph',  [MemberAutoresponderFlowController::class, 'saveGraph']);
         $r->post('/flows/{id}/graph', [MemberAutoresponderFlowController::class, 'saveGraph']);
