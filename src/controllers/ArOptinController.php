@@ -1,7 +1,20 @@
 <?php
 /**
- * ArOptinController v1.2 (26.08.2026)
+ * ArOptinController v1.3 (26.08.2026)
  *
+ * v1.3: HERKUNFT WIRD FESTGEHALTEN. Das Formular schickt seine Nummer als
+ *       `form_id` mit (ArFormRenderController v1.2); sie landet in
+ *       `contacts.source_detail` als `form:{id}`. Damit kann eine Kampagne
+ *       mit dem Startelement "Anmeldung bestaetigt" an genau EIN Formular
+ *       gebunden werden — vorher startete sie fuer jede Anmeldung des
+ *       Mandanten, und wer zwei Freebies betreibt, schickte beide Abfolgen
+ *       an jeden Kontakt.
+ *       GEPRUEFT WIRD SIE: das Formular muss demselben Mandanten gehoeren.
+ *       Ein manipulierter Aufruf koennte sonst eine fremde Nummer
+ *       behaupten und sich in die falsche Kampagne einbuchen.
+ *       Ausserdem: nach der Bestaetigung laeuft jetzt auch der Hook der
+ *       grafischen Kampagnen (ArFlowRunnerService::onConfirmed). Bisher
+ *       fand der Cron diese Kontakte zwar — aber erst beim naechsten Lauf.
  * v1.2: Betreff und Text der Bestaetigungsmail kommen jetzt aus dem Konto
  *       (ArDoiMailService), nicht mehr fest aus dieser Datei. Sie ist die
  *       erste — und bei ausbleibendem Klick die einzige — Nachricht, die
@@ -43,6 +56,7 @@ namespace Glulando\Controllers;
 use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\ArDoiMailService;
+use Glulando\Services\ArFlowRunnerService;
 use Glulando\Services\ArFormCatalog;
 use Glulando\Services\ArMailSender;
 use Glulando\Services\AutoresponderAccountService;
@@ -64,7 +78,7 @@ class ArOptinController
 
     /**
      * POST /api/v1/ar/optin/{webappId}
-     * Body: { email, name?, tag?, source?, meta?, website? }
+     * Body: { email, name?, tag?, source?, form_id?, meta?, website? }
      *
      * `website` ist eine Honigfalle: ein im Formular verstecktes Feld, das
      * nur automatische Ausfueller befuellen. Ist es gesetzt, antworten wir
@@ -121,7 +135,7 @@ class ArOptinController
             'name'          => $d['name'] ?? null,
             'status'        => 'pending',
             'source'        => 'form',
-            'source_detail' => mb_substr(trim((string)($d['source'] ?? '')), 0, 190) ?: null,
+            'source_detail' => $this->origin($d, $wid),
             'consent_ip'    => $this->ip(),
             'meta'          => $this->meta($d['meta'] ?? null),
         ]);
@@ -161,6 +175,14 @@ class ArOptinController
         if ((string)$c->status === 'pending') {
             ContactService::confirm($wid, (string)$c->email, $this->ip());
             AutoresponderSequenceService::onConfirmed($id, $wid);
+            // Grafische Kampagnen sofort starten. Der Cron faende den
+            // Kontakt zwar auch — aber erst beim naechsten Durchlauf, und
+            // eine Willkommensmail duldet keine Wartezeit.
+            try {
+                ArFlowRunnerService::onConfirmed($id, $wid);
+            } catch (\Throwable $e) {
+                error_log('[ArOptin] flowHook: ' . $e->getMessage());
+            }
         }
 
         $this->page('Anmeldung bestätigt',
@@ -168,6 +190,39 @@ class ArOptinController
     }
 
     // ────────────────────────────────────────────── intern
+
+    /**
+     * Herkunft des Kontakts. `form:{id}`, wenn eine gueltige Formular-Nummer
+     * mitkam — daran haengt die Bindung der Kampagnen. Sonst der Hostname
+     * der Seite, auf der das Formular stand.
+     *
+     * GEPRUEFT WIRD GEGEN DEN MANDANTEN: der Aufruf kommt von einer fremden
+     * Seite und kann jede Zahl behaupten. Ohne Pruefung liesse sich ein Lead
+     * in die Kampagne eines anderen Formulars einschleusen.
+     */
+    private function origin(array $d, int $wid): ?string
+    {
+        $fid = max(0, (int)($d['form_id'] ?? 0));
+        if ($fid > 0 && $this->formBelongs($fid, $wid)) return 'form:' . $fid;
+
+        $src = mb_substr(trim((string)($d['source'] ?? '')), 0, 190);
+        return $src !== '' ? $src : null;
+    }
+
+    private function formBelongs(int $formId, int $wid): bool
+    {
+        if ($formId <= 0 || $wid <= 0) return false;
+        try {
+            $r = Database::getInstance()->queryOne(
+                "SELECT id FROM ar_forms WHERE id = ? AND webapp_id = ? LIMIT 1",
+                [$formId, $wid]
+            );
+            return (bool)$r;
+        } catch (\Throwable $e) {
+            error_log('[ArOptin] formBelongs: ' . $e->getMessage());
+            return false;
+        }
+    }
 
     /**
      * Zusatzfelder saeubern. WEISSE LISTE: nur Schluessel, die in
