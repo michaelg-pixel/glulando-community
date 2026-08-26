@@ -1,8 +1,17 @@
 <?php
 /**
- * ArOptinController v1.0 (26.08.2026)
+ * ArOptinController v1.1 (26.08.2026)
  *
- * Oeffentliche Anmeldung fuer Autoresponder-Kontakte, mit Double-Opt-in.
+ * v1.1: + Zusatzfelder aus dem Formular-Baukasten (`meta`). Der Editor
+ *       erlaubt Firma, PLZ, Telefon und weitere Felder — hier kamen bisher
+ *       nur E-Mail und Name an, alles andere fiel still weg. Uebernommen
+ *       wird ausschliesslich, was in ArFormCatalog als `store = meta`
+ *       steht: eine weisse Liste, kein freies Ablegen beliebiger Daten
+ *       durch einen manipulierten Aufruf.
+ *       ContactService::upsert schreibt `meta` nur beim ANLEGEN — ein
+ *       zweiter Eintrag derselben Adresse ueberschreibt vorhandene Angaben
+ *       also nicht. Das ist gewollt: der aeltere Nachweis bleibt gueltig.
+ * v1.0: Oeffentliche Anmeldung fuer Autoresponder-Kontakte, mit DOI.
  *
  * DIE LUECKE, DIE DAS SCHLIESST: Kontakte entstanden bisher nur durch
  * Digistore24-Kaeufe oder manuelle Eingabe. Ein Kunde konnte also keine
@@ -26,6 +35,7 @@ namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
+use Glulando\Services\ArFormCatalog;
 use Glulando\Services\ArMailSender;
 use Glulando\Services\AutoresponderAccountService;
 use Glulando\Services\AutoresponderSequenceService;
@@ -41,9 +51,12 @@ class ArOptinController
     /** Gueltigkeit des Bestaetigungslinks. */
     private const TTL_DAYS = 14;
 
+    /** Hoechstens so viele Zusatzfelder je Anmeldung. */
+    private const META_MAX = 20;
+
     /**
      * POST /api/v1/ar/optin/{webappId}
-     * Body: { email, name?, tag?, source?, website? }
+     * Body: { email, name?, tag?, source?, meta?, website? }
      *
      * `website` ist eine Honigfalle: ein im Formular verstecktes Feld, das
      * nur automatische Ausfueller befuellen. Ist es gesetzt, antworten wir
@@ -102,6 +115,7 @@ class ArOptinController
             'source'        => 'form',
             'source_detail' => mb_substr(trim((string)($d['source'] ?? '')), 0, 190) ?: null,
             'consent_ip'    => $this->ip(),
+            'meta'          => $this->meta($d['meta'] ?? null),
         ]);
         if ($id <= 0) { Response::error('Anmeldung fehlgeschlagen.', 422); return; }
 
@@ -146,6 +160,33 @@ class ArOptinController
     }
 
     // ────────────────────────────────────────────── intern
+
+    /**
+     * Zusatzfelder saeubern. WEISSE LISTE: nur Schluessel, die in
+     * ArFormCatalog mit `store = meta` stehen, werden uebernommen. Alles
+     * andere waere eine offene Tuer, beliebige Daten in `contacts.meta`
+     * abzulegen — der Aufruf kommt von einer fremden Seite.
+     */
+    private function meta($raw): ?array
+    {
+        if (!is_array($raw) || !$raw) return null;
+
+        $allow = [];
+        foreach (ArFormCatalog::catalog() as $c) {
+            if (($c['store'] ?? '') === 'meta' && isset($c['key'])) $allow[(string)$c['key']] = true;
+        }
+
+        $out = [];
+        foreach ($raw as $k => $v) {
+            if (count($out) >= self::META_MAX) break;
+            $k = (string)$k;
+            if (!isset($allow[$k]) || is_array($v) || is_object($v)) continue;
+            $v = trim(strip_tags((string)$v));
+            if ($v === '') continue;
+            $out[$k] = mb_substr($v, 0, 200);
+        }
+        return $out ?: null;
+    }
 
     /**
      * Bestaetigungsmail. Schlaegt sie fehl (Domain noch nicht bestaetigt,
