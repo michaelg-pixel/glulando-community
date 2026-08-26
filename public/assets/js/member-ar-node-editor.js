@@ -1,5 +1,11 @@
 /**
- * member-ar-node-editor.js v1.3 (26.08.2026)
+ * member-ar-node-editor.js v1.4 (26.08.2026)
+ * v1.4: SAISON-WEICHE bearbeitbar. Ohne eigene Felder haette das neue
+ *       Element "keine Einstellungen" gezeigt — der Monat waere dann nur
+ *       ueber den KI-Aufbau setzbar gewesen und nachtraeglich gar nicht.
+ *       Die Stunde wird getrennt eingesammelt, weil 0 (Mitternacht) ein
+ *       gueltiger Wert ist und von der Sammelroutine sonst auf 1 gezogen
+ *       wuerde.
  * v1.3: FORMULAR-AUSWAHL im Startelement "Anmeldung bestaetigt". Ohne sie
  *       startete die Kampagne fuer JEDE bestaetigte Anmeldung des Kontos —
  *       wer zwei Freebies betreibt, schickte beide Abfolgen an jeden
@@ -40,6 +46,9 @@
     });
   };
   var err = function (m) { if (typeof Toast !== 'undefined') Toast.error(m); };
+
+  var MONTHS = ['Januar', 'Februar', 'M\u00e4rz', 'April', 'Mai', 'Juni', 'Juli',
+    'August', 'September', 'Oktober', 'November', 'Dezember'];
 
   function styles() {
     if (document.getElementById('gl-arne-styles')) return;
@@ -256,6 +265,27 @@
           }).join('') +
         '</select></div>';
     }
+    if (t === 'season') {
+      var mo = parseInt(c.month || 1, 10) || 1;
+      var hr = (c.hour === 0 || c.hour) ? parseInt(c.hour, 10) : 9;
+      return '<div class="gl-arne-lbl">Kalendermonat</div>' +
+        '<select class="gl-arne-sel" id="f-month">' +
+          MONTHS.map(function (name, i) {
+            return '<option value="' + (i + 1) + '"' + (mo === i + 1 ? ' selected' : '') + '>' +
+              esc(name) + '</option>';
+          }).join('') +
+        '</select>' +
+        '<div class="gl-arne-lbl">Tag im Monat und Uhrzeit</div><div class="gl-arne-two">' +
+          '<input class="gl-arne-in" id="f-day" type="number" min="1" max="28" value="' +
+            (parseInt(c.day || 1, 10) || 1) + '">' +
+          '<input class="gl-arne-in" id="f-hour" type="number" min="0" max="23" value="' +
+            hr + '">' +
+        '</div>' +
+        '<div class="gl-arne-note">Liegt der Termin noch vor uns, wartet die Kampagne ' +
+          'bis dahin und geht \u00fcber "Ja" weiter. Ist der Monat in diesem Jahr schon ' +
+          'vorbei, geht es sofort \u00fcber "Nein" \u2014 der Block wird \u00fcbersprungen. ' +
+          'H\u00f6chster Tag ist der 28., damit der Termin in jedem Monat existiert.</div>';
+    }
     if (t === 'start_tag' || t === 'tag_add' || t === 'tag_remove') {
       return '<div class="gl-arne-lbl">Tag</div>' +
         '<input class="gl-arne-in" id="f-tag" maxlength="60" placeholder="z.\u00a0B. interessent" ' +
@@ -302,7 +332,7 @@
         var val = v(k === 'body_html' ? 'body' : k);
         if (val !== undefined) c[k] = String(val).trim();
       });
-    ['amount', 'within_hours'].forEach(function (k) {
+    ['amount', 'within_hours', 'month', 'day'].forEach(function (k) {
       var val = v(k);
       if (val !== undefined) c[k] = parseInt(val, 10) || 1;
     });
@@ -310,6 +340,9 @@
     // nicht wie oben auf 1 hochgezogen werden.
     var fid = v('form_id');
     if (fid !== undefined) c.form_id = parseInt(fid, 10) || 0;
+    // Ebenso die Stunde: 0 Uhr ist ein echter Zeitpunkt.
+    var hr = v('hour');
+    if (hr !== undefined) c.hour = Math.max(0, Math.min(23, parseInt(hr, 10) || 0));
     // has_tag ist der einzige Fall, in dem die Bedingung einen Tag braucht.
     if (n.type === 'condition' && c.check !== 'has_tag') delete c.tag;
     return c;
