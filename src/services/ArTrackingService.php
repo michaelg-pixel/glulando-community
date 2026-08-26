@@ -1,6 +1,15 @@
 <?php
 /**
- * ArTrackingService v1.0 (25.08.2026)
+ * ArTrackingService v1.1 (26.08.2026)
+ *
+ * v1.1: Pixel- und Klick-Adressen liegen jetzt unter /api/v1/t/… statt
+ *       unter /t/…. Grund: index.php gibt Nicht-/api/-Pfade nur an den
+ *       Router weiter, wenn dort ein eigener Dispatch-Block steht — fuer
+ *       /t/o/ und /t/c/ fehlte er. Jede Oeffnung waere im SPA-Fallback
+ *       gelandet (kein Bild), jeder Klick haette die App-Huelle statt der
+ *       Weiterleitung bekommen. Die kurzen Pfade bleiben registriert und
+ *       koennen zurueckgeholt werden, sobald index.php den Block hat
+ *       (kurze Pfade werden von Spamfiltern besser bewertet).
  *
  * Oeffnungen und Klicks fuer die Mails der grafischen Kampagnen.
  *
@@ -37,11 +46,14 @@ use Glulando\Core\Database;
 
 class ArTrackingService
 {
+    /** Praefix der Zaehl-Adressen. Siehe Kopfkommentar v1.1. */
+    private const PREFIX = '/api/v1';
+
     /** Basisadresse fuer Pixel und Klick-Weiterleitung. */
     private static function base(): string
     {
         $host = $_ENV['APP_HOST'] ?? ($_SERVER['HTTP_HOST'] ?? 'glulando.de');
-        return 'https://' . $host;
+        return 'https://' . $host . self::PREFIX;
     }
 
     /**
@@ -83,7 +95,11 @@ class ArTrackingService
             '~href=(["\'])(https?://[^"\']+)\1~i',
             static function ($m) use ($base, $token) {
                 $url = $m[2];
-                if (stripos($url, '/unsubscribe') !== false || stripos($url, '/abmelden') !== false) {
+                // Abmeldung nie ueber die Zaehlung: /unsubscribe, /abmelden
+                // und der Kurzpfad /ab/ der Kundenkampagnen.
+                if (stripos($url, '/unsubscribe') !== false
+                    || stripos($url, '/abmelden') !== false
+                    || stripos($url, '/ab/') !== false) {
                     return $m[0];
                 }
                 return 'href="' . $base . '/t/c/' . $token . '?u=' . urlencode($url) . '"';
