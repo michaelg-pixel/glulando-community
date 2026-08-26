@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — Workshop-Funnel + Segment-Versand + Lead-Mails Runner v1.4
+ * glulando.de — Workshop-Funnel + Segment-Versand + Lead-Mails Runner v1.5
  *
- * Minutely-Cron. Drei Aufgaben, bewusst in EINEM Runner:
+ * Minutely-Cron. Vier Aufgaben, bewusst in EINEM Runner:
  *
  *  1) runWorkshopFunnel()  — faellige Schritte der persoenlichen
  *     Workshop-Funnel-Zeitachsen (wsf_run_steps).
@@ -10,8 +10,9 @@
  *     segment_broadcasts (Push/Mail an Tag-Segmente).
  *  3) Lead-Mail-Kampagnen  — 5-Mail-Sequenz an importierte Listen, die zur
  *     Webinar-Anmeldung fuehren soll (wlc_campaigns / wlc_recipients).
+ *  4) Community-Zugangsmail — 60 Minuten nach der Anmeldebestaetigung.
  *
- * WARUM ZUSAMMEN: Alles drei ist ausgehende Automatisierung im Minutentakt und
+ * WARUM ZUSAMMEN: Alles ist ausgehende Automatisierung im Minutentakt und
  * teilt dieselben Schutzmechanismen (Sperrliste, Abmeldung, Push-
  * Einstellungen). Ein zweiter Eintrag im zentralen Cron-Loader (run.php)
  * haette einen weiteren Eingriff in die kritischste Datei des Projekts
@@ -29,6 +30,13 @@
  * selbst (atomarer Claim je Schritt, Cursor je Auftrag) — Defense-in-Depth,
  * weil ein Lock bei abweichendem tmp-Mount versagen kann.
  *
+ * v1.5 (26.08.2026): + WebinarCommunityMailQueue. Die Community-Zugangsmail
+ *      ging bisher in derselben Minute raus wie die Bestaetigung mit dem
+ *      Webinarlink — zwei Mails desselben Absenders im Sekundenabstand
+ *      wirken wie ein Doppelversand und nehmen der wichtigeren Mail die
+ *      Klickrate. Sie folgt jetzt 60 Minuten spaeter. Bewusst ANS ENDE des
+ *      Laufs: reine Nachzuegler-Zustellung, sie darf die zeitkritischen
+ *      Funnel-Schritte nicht verzoegern.
  * v1.4 (19.08.2026): + WsfCustomStopService VOR dem Versand. Erkennt Kaeufer
  *      an der DS24-Kennung custom=wsf{run_id} (WsfStepExecutor v1.7) und
  *      damit unabhaengig von der Kaeufer-E-Mail. Reihenfolge ist wesentlich:
@@ -95,6 +103,14 @@ function runWorkshopFunnel(): void
             }
         } catch (\Throwable $e) {
             echo "  LeadMails Error: " . $e->getMessage() . "\n";
+        }
+
+        // ── 4) Community-Zugangsmail (60 Min nach Bestaetigung) ─
+        try {
+            $cm = (new \Glulando\Services\WebinarCommunityMailQueue())->sendDue();
+            if ($cm > 0) echo "  CommunityZugang: {$cm} gesendet\n";
+        } catch (\Throwable $e) {
+            echo "  CommunityZugang Error: " . $e->getMessage() . "\n";
         }
     } finally {
         flock($fp, LOCK_UN);
