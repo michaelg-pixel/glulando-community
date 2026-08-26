@@ -1,6 +1,14 @@
 <?php
 /**
- * AutoresponderFlowSchema v1.3 (26.08.2026)
+ * AutoresponderFlowSchema v1.4 (26.08.2026)
+ * v1.4: SAISON-WEICHE. Alle bisherigen Warte-Elemente rechnen relativ ab
+ *       Eintritt. Fuer eine Jahresstrecke ist das falsch: wer im Juni
+ *       eintraegt, bekaeme sonst "Neujahrsvorsaetze" im Juni. Die
+ *       Saison-Weiche haengt am KALENDER: liegt der Monat noch vor uns,
+ *       wartet sie bis dahin und geht ueber Ja weiter; ist er in diesem
+ *       Jahr schon vorbei, geht sie sofort ueber Nein und der Monatsblock
+ *       wird uebersprungen. Damit steigt jeder Kontakt automatisch im
+ *       richtigen Monat ein, ohne Kreis im Ablauf.
  * v1.3: start_doi bekommt eine optionale `form_id`. Bisher startete das
  *       Element fuer JEDE bestaetigte Anmeldung des Mandanten — wer zwei
  *       Freebies mit zwei Kampagnen betreibt, bekam beide Abfolgen an
@@ -63,6 +71,9 @@ class AutoresponderFlowSchema
              'hint' => 'Pause vor dem naechsten Schritt.', 'ports' => ['out']],
             ['type' => 'wait_until', 'group' => 'action', 'label' => 'Warten bis Zeitpunkt',
              'hint' => 'Wartet auf Wochentag und Uhrzeit.', 'ports' => ['out']],
+            ['type' => 'season',     'group' => 'action', 'label' => 'Saison-Weiche',
+             'hint' => "Wartet bis zum Kalendermonat. Ist er vorbei, geht es \u{00FC}ber Nein weiter.",
+             'ports' => ['yes', 'no']],
             ['type' => 'tag_add',    'group' => 'action', 'label' => 'Tag setzen',
              'hint' => 'Markiert den Kontakt.', 'ports' => ['out']],
             ['type' => 'tag_remove', 'group' => 'action', 'label' => 'Tag entfernen',
@@ -291,6 +302,16 @@ class AutoresponderFlowSchema
                 return [
                     'weekday' => max(0, min(7, (int)($c['weekday'] ?? 0))),
                     'hour'    => max(0, min(23, (int)($c['hour'] ?? 9))),
+                ];
+
+            // Kalendermonat. Tag hoechstens 28, damit der Termin in jedem
+            // Monat existiert — der 30. Februar waere sonst ein stiller
+            // Ueberlauf in den Maerz.
+            case 'season':
+                return [
+                    'month' => max(1, min(12, (int)($c['month'] ?? 1))),
+                    'day'   => max(1, min(28, (int)($c['day'] ?? 1))),
+                    'hour'  => max(0, min(23, (int)($c['hour'] ?? 9))),
                 ];
 
             case 'condition':
