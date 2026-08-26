@@ -1,6 +1,13 @@
 <?php
 /**
- * ArFunnelAiService v1.0 (26.08.2026)
+ * ArFunnelAiService v1.1 (26.08.2026)
+ * v1.1: ENTWURF UND AUFBAU GETRENNT. draft() liefert nur die Texte, graph()
+ *       baut daraus die Elemente. Grund: wer nach 60 Sekunden eine fertige
+ *       Kampagne mit neun unpassenden Mails vorfindet, loescht sie komplett.
+ *       Jetzt entscheidet der Nutzer vor dem Anlegen.
+ *       Der Entwurf reist ueber den Browser zurueck — eine Zwischenablage
+ *       auf dem Server waere ein weiterer Zustand, der ablaufen, verwaisen
+ *       und mandantenweise abgesichert werden muesste.
  *
  * Baut aus einer Verkaufsseite (URL) einen kompletten Kampagnen-Graphen
  * fuer die Buehne: Tags setzen/entfernen, Sequenzen, Wartezeiten,
@@ -26,9 +33,11 @@ class ArFunnelAiService
         . '(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
     /**
-     * @return array{ok:bool,msg:string,name?:string,nodes?:array,edges?:array}
+     * Schritt 1: Verkaufsseite lesen und Texte schreiben lassen.
+     *
+     * @return array{ok:bool,msg:string,draft?:array}
      */
-    public static function build(int $wid, string $url, string $start, string $extra = ''): array
+    public static function draft(int $wid, string $url, string $extra = ''): array
     {
         $page = self::readPage($url);
         if ($page === '') {
@@ -40,32 +49,108 @@ class ArFunnelAiService
             return ['ok' => false, 'msg' => 'Die KI hat keine verwertbare Antwort geliefert.'];
         }
 
-        $seq1 = self::steps($data['seq1'] ?? [], $url, 5);
-        $seq2 = self::steps($data['seq2'] ?? [], $url, 3);
-        if (count($seq1) < 2) {
+        $d = self::clean($data, $url);
+        if (count($d['seq1']) < 2) {
             return ['ok' => false, 'msg' => 'Die KI hat zu wenige Mails geliefert.'];
         }
+        return ['ok' => true, 'msg' => 'Entwurf erstellt.', 'draft' => $d];
+    }
 
-        $slug = TagService::normalizeKey((string)($data['tag'] ?? '')) ?: 'angebot';
-        $slug = mb_substr($slug, 0, 24);
-        $name = mb_substr(trim((string)($data['name'] ?? '')), 0, 120) ?: 'Verkaufs-Kampagne';
-
-        $thanks = is_array($data['thanks'] ?? null) ? $data['thanks'] : [];
-
+    /**
+     * Schritt 2: Elemente und Verbindungen aus dem Entwurf.
+     *
+     * Der Entwurf kommt aus dem Browser zurueck und wird deshalb erneut
+     * durch clean() geschickt — alles andere waere Vertrauen in Daten,
+     * die zwischendurch veraendert worden sein koennen.
+     *
+     * @return array{ok:bool,msg:string,name?:string,nodes?:array,edges?:array}
+     */
+    public static function graph(array $draft, string $start, string $url): array
+    {
+        $d = self::clean($draft, $url);
+        if (count($d['seq1']) < 1) {
+            return ['ok' => false, 'msg' => "Der Entwurf enth\u{00E4}lt keine Mail mehr."];
+        }
         return [
             'ok'    => true,
             'msg'   => 'Kampagne erstellt.',
-            'name'  => $name,
-            'nodes' => self::nodes($start, $slug, $seq1, $seq2, $thanks, $url),
+            'name'  => $d['name'],
+            'nodes' => self::nodes($start, $d, $url),
             'edges' => self::edges(),
         ];
     }
 
+    // ────────────────────────────────────────────── Entwurf
+
+    /** Vereinheitlicht KI-Antwort und zurueckgereichten Entwurf gleichermassen. */
+    private static function clean(array $in, string $url): array
+    {
+        $slug = TagService::normalizeKey((string)($in['tag'] ?? '')) ?: 'angebot';
+        $th   = is_array($in['thanks'] ?? null) ? $in['thanks'] : [];
+
+        return [
+            'name'   => mb_substr(trim((string)($in['name'] ?? '')), 0, 120) ?: 'Verkaufs-Kampagne',
+            'tag'    => mb_substr($slug, 0, 24),
+            'seq1'   => self::steps($in['seq1'] ?? [], $url, 5),
+            'seq2'   => self::steps($in['seq2'] ?? [], $url, 3),
+            'thanks' => [
+                'subject'   => mb_substr(trim((string)($th['subject'] ?? '')), 0, 200)
+                                ?: 'Willkommen an Bord',
+                'body_html' => self::linkify((string)($th['body_html'] ?? ''), $url)
+                                ?: '<p>Hallo {name},</p><p>vielen Dank f&uuml;r deinen Kauf. '
+                                 . 'Du bekommst gleich eine separate Mail mit allen Zugangsdaten.</p>',
+            ],
+        ];
+    }
+
+    /** Rohschritte in das Format der Sequenz bringen. */
+    private static function steps($raw, string $url, int $max): array
+    {
+        if (!is_array($raw)) return [];
+        $out = [];
+        foreach ($raw as $s) {
+            if (!is_array($s)) continue;
+            $subject = mb_substr(trim((string)($s['subject'] ?? '')), 0, 200);
+            $body    = self::linkify((string)($s['body_html'] ?? ''), $url);
+            if ($subject === '' || $body === '') continue;
+            $unit = in_array(($s['delay_unit'] ?? 'days'), ['minutes', 'hours', 'days'], true)
+                ? (string)$s['delay_unit'] : 'days';
+            $out[] = [
+                'subject'      => $subject,
+                'body_html'    => $body,
+                'cta_url'      => $url,
+                'cta_text'     => 'Zum Angebot',
+                'delay_amount' => count($out) === 0 ? 0 : max(0, min(30, (int)($s['delay_amount'] ?? 1))),
+                'delay_unit'   => $unit,
+            ];
+            if (count($out) >= $max) break;
+        }
+        return $out;
+    }
+
+    /**
+     * Platzhalter durch den echten Link ersetzen. Fehlt er UND ist noch kein
+     * Link im Text, wird einer angehaengt — eine Verkaufsmail ohne Link
+     * waere sinnlos. Die Pruefung auf <a macht den Aufruf wiederholbar:
+     * beim zweiten Durchlauf (Entwurf zurueck aus dem Browser) entsteht
+     * kein doppelter Link.
+     */
+    private static function linkify(string $html, string $url): string
+    {
+        $html = trim(mb_substr($html, 0, 18000));
+        if ($html === '') return '';
+        $a = '<p><a href="' . htmlspecialchars($url, ENT_QUOTES, 'UTF-8') . '">'
+            . 'Hier geht es zum Angebot</a></p>';
+        if (strpos($html, '{{LINK}}') !== false) return str_replace('{{LINK}}', $a, $html);
+        if (stripos($html, '<a ') !== false) return $html;
+        return $html . $a;
+    }
+
     // ────────────────────────────────────────────── Graph
 
-    private static function nodes(string $start, string $slug, array $seq1,
-                                  array $seq2, array $thanks, string $url): array
+    private static function nodes(string $start, array $d, string $url): array
     {
+        $slug    = $d['tag'];
         $tagLead = mb_substr('funnel-' . $slug, 0, 40);
         $tagBuy  = mb_substr('kunde-' . $slug, 0, 40);
         $tagNo   = mb_substr('kein-kauf-' . $slug, 0, 40);
@@ -73,32 +158,25 @@ class ArFunnelAiService
         $startCfg = [];
         if ($start === 'start_tag') $startCfg = ['tag' => mb_substr('lead-' . $slug, 0, 40)];
 
-        $body = self::linkify((string)($thanks['body_html'] ?? ''), $url);
-        if ($body === '') {
-            $body = '<p>Hallo {name},</p><p>vielen Dank f&uuml;r deinen Kauf. '
-                . 'Du bekommst gleich eine separate Mail mit deinen Zugangsdaten.</p>';
-        }
-
         return [
             ['key' => 'n1',  'type' => $start,       'config' => $startCfg, 'x' => 300, 'y' => 40],
             ['key' => 'n2',  'type' => 'tag_add',    'config' => ['tag' => $tagLead], 'x' => 300, 'y' => 200],
-            ['key' => 'n3',  'type' => 'sequence',   'config' => ['steps' => $seq1], 'x' => 300, 'y' => 360],
+            ['key' => 'n3',  'type' => 'sequence',   'config' => ['steps' => $d['seq1']], 'x' => 300, 'y' => 360],
             ['key' => 'n4',  'type' => 'condition',
              'config' => ['check' => 'purchased', 'within_hours' => 168], 'x' => 300, 'y' => 600],
 
             // Ja-Weg: Kaeufer
-            ['key' => 'n5',  'type' => 'tag_add',    'config' => ['tag' => $tagBuy], 'x' => 60,  'y' => 1120],
+            ['key' => 'n5',  'type' => 'tag_add',    'config' => ['tag' => $tagBuy], 'x' => 60, 'y' => 1120],
             ['key' => 'n6',  'type' => 'tag_remove', 'config' => ['tag' => $tagLead], 'x' => 60, 'y' => 1280],
             ['key' => 'n7',  'type' => 'mail', 'config' => [
-                'subject'   => mb_substr(trim((string)($thanks['subject'] ?? '')), 0, 200)
-                                ?: 'Willkommen an Bord',
-                'body_html' => $body,
+                'subject'   => $d['thanks']['subject'],
+                'body_html' => $d['thanks']['body_html'],
                 'cta_url'   => '',
                 'cta_text'  => '',
             ], 'x' => 60, 'y' => 1440],
 
             // Nein-Weg: Nachfassen
-            ['key' => 'n8',  'type' => 'sequence',   'config' => ['steps' => $seq2], 'x' => 560, 'y' => 800],
+            ['key' => 'n8',  'type' => 'sequence',   'config' => ['steps' => $d['seq2']], 'x' => 560, 'y' => 800],
             ['key' => 'n9',  'type' => 'condition',
              'config' => ['check' => 'purchased', 'within_hours' => 72], 'x' => 560, 'y' => 960],
             ['key' => 'n10', 'type' => 'tag_add',    'config' => ['tag' => $tagNo], 'x' => 560, 'y' => 1120],
@@ -182,49 +260,6 @@ class ArFunnelAiService
         $e = strrpos($t, '}');
         if ($e !== false && $e > $s) return json_decode(substr($t, $s, $e - $s + 1), true);
         return null;
-    }
-
-    // ────────────────────────────────────────────── Inhalte
-
-    /** Rohschritte der KI in das Format der Sequenz bringen. */
-    private static function steps($raw, string $url, int $max): array
-    {
-        if (!is_array($raw)) return [];
-        $out = [];
-        foreach ($raw as $i => $s) {
-            if (!is_array($s)) continue;
-            $subject = mb_substr(trim((string)($s['subject'] ?? '')), 0, 200);
-            $body    = self::linkify((string)($s['body_html'] ?? ''), $url);
-            if ($subject === '' || $body === '') continue;
-            $unit = in_array(($s['delay_unit'] ?? 'days'), ['minutes', 'hours', 'days'], true)
-                ? (string)$s['delay_unit'] : 'days';
-            $out[] = [
-                'subject'      => $subject,
-                'body_html'    => $body,
-                'cta_url'      => $url,
-                'cta_text'     => 'Zum Angebot',
-                'delay_amount' => count($out) === 0 ? 0 : max(0, min(30, (int)($s['delay_amount'] ?? 1))),
-                'delay_unit'   => $unit,
-            ];
-            if (count($out) >= $max) break;
-        }
-        return $out;
-    }
-
-    /**
-     * Platzhalter durch den echten Link ersetzen. Fehlt er, wird der Link
-     * angehaengt — eine Verkaufsmail ohne Link waere sinnlos.
-     */
-    private static function linkify(string $html, string $url): string
-    {
-        $html = trim(mb_substr($html, 0, 18000));
-        if ($html === '') return '';
-        $a = '<p><a href="' . htmlspecialchars($url, ENT_QUOTES, 'UTF-8') . '">'
-            . 'Hier geht es zum Angebot</a></p>';
-        if (strpos($html, '{{LINK}}') !== false) {
-            return str_replace('{{LINK}}', $a, $html);
-        }
-        return $html . $a;
     }
 
     // ────────────────────────────────────────────── Seite lesen
