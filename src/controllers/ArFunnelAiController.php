@@ -1,6 +1,10 @@
 <?php
 /**
- * ArFunnelAiController v1.1 (26.08.2026)
+ * ArFunnelAiController v1.2 (26.08.2026)
+ * v1.2: start_purchase als Startelement zugelassen. Sinnvoll fuer
+ *       Upsell-Strecken nach einem Kauf. Die Produkt-Id setzt der Service
+ *       aus dem erkannten Digistore24-Link — der Client kann sie nicht
+ *       vorgeben, sonst waere fremde Zuordnung moeglich.
  * v1.1: + POST /flows/ai/preview — Entwurf zeigen, bevor etwas angelegt
  *       wird. generate() nimmt den Entwurf entgegen und spart sich dann
  *       den zweiten KI-Aufruf. Ohne Entwurf laeuft es weiter in einem Zug.
@@ -24,7 +28,7 @@ use Glulando\Services\AutoresponderFlowService as Flow;
 
 class ArFunnelAiController
 {
-    private const STARTS = ['start_doi', 'start_tag', 'start_manual'];
+    private const STARTS = ['start_doi', 'start_tag', 'start_purchase', 'start_manual'];
 
     /** POST /flows/ai/preview — nur Texte, es wird nichts gespeichert. */
     public function preview(array $params = []): void
