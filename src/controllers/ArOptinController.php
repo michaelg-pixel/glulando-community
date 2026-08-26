@@ -1,7 +1,14 @@
 <?php
 /**
- * ArOptinController v1.1 (26.08.2026)
+ * ArOptinController v1.2 (26.08.2026)
  *
+ * v1.2: Betreff und Text der Bestaetigungsmail kommen jetzt aus dem Konto
+ *       (ArDoiMailService), nicht mehr fest aus dieser Datei. Sie ist die
+ *       erste — und bei ausbleibendem Klick die einzige — Nachricht, die
+ *       ein neuer Kontakt vom Kunden bekommt; ein fremder Ton kostet genau
+ *       hier die meisten Anmeldungen. Knopf, Ersatzlink und der Hinweis
+ *       "nicht angemeldet?" bleiben unveraenderbar: sie sind der Nachweis
+ *       der Einwilligung.
  * v1.1: + Zusatzfelder aus dem Formular-Baukasten (`meta`). Der Editor
  *       erlaubt Firma, PLZ, Telefon und weitere Felder — hier kamen bisher
  *       nur E-Mail und Name an, alles andere fiel still weg. Uebernommen
@@ -35,6 +42,7 @@ namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
+use Glulando\Services\ArDoiMailService;
 use Glulando\Services\ArFormCatalog;
 use Glulando\Services\ArMailSender;
 use Glulando\Services\AutoresponderAccountService;
@@ -192,6 +200,9 @@ class ArOptinController
      * Bestaetigungsmail. Schlaegt sie fehl (Domain noch nicht bestaetigt,
      * Kontingent voll), bleibt der Kontakt als `pending` stehen — die
      * Anmeldung ist damit nicht verloren, nur unbestaetigt.
+     *
+     * Betreff und Text kommen aus dem Konto (ArDoiMailService); fehlen sie,
+     * greift dort die Vorgabe.
      */
     private function sendConfirm(object $acc, int $contactId, string $email, string $name): bool
     {
@@ -201,25 +212,14 @@ class ArOptinController
         // eigenen Dispatch-Block in den SPA-Fallback laufen.
         $url  = $base . '/api/v1/ar/ok/' . rawurlencode($this->token($contactId));
         $who  = trim((string)($acc->from_name ?? '')) ?: (string)$acc->sending_domain;
-        $hi   = trim($name) !== '' ? 'Hallo ' . htmlspecialchars(trim($name), ENT_QUOTES, 'UTF-8') : 'Hallo';
 
-        $html = '<div style="font-family:-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;'
-            . 'font-size:15px;line-height:1.65;color:#0f172a">'
-            . '<p>' . $hi . ',</p>'
-            . '<p>bitte bestätige kurz deine Anmeldung. Ein Klick genügt — '
-            . 'ohne Bestätigung schicken wir dir nichts.</p>'
-            . '<p style="margin:22px 0"><a href="' . $url . '" '
-            . 'style="background:#0891B2;color:#fff;text-decoration:none;font-weight:700;'
-            . 'padding:13px 22px;border-radius:10px;display:inline-block">Anmeldung bestätigen</a></p>'
-            . '<p style="font-size:12.5px;color:#64748b">Falls der Knopf nicht funktioniert: '
-            . '<br>' . $url . '</p>'
-            . '<p style="font-size:12.5px;color:#64748b">Du hast dich nicht angemeldet? '
-            . 'Dann ignoriere diese Mail einfach — ohne Klick passiert nichts.</p></div>';
+        $cfg  = ArDoiMailService::forAccount($acc);
+        $html = ArDoiMailService::html($acc, $url, $name);
 
         $res = ArMailSender::send(
             (int)$acc->webapp_id,
             ['email' => $email, 'contact_id' => $contactId],
-            'Bitte bestätige deine Anmeldung',
+            $cfg['subject'],
             $html
         );
 
