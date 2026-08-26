@@ -1,33 +1,26 @@
 <?php
 /**
- * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.11 (26.08.2026)
+ * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.12 (26.08.2026)
+ * v1.12: + Formular-Editor (MemberArFormsController) auf /forms. Der alte
+ *       Pfad /form (Einbettungscode fuer ein schlichtes Standardformular)
+ *       bleibt unveraendert — wer nur ein Feld braucht, soll nicht durch
+ *       einen Editor muessen. /forms steht davor, /forms/{id} hinter der
+ *       statischen Sammelroute.
  * v1.11: + Mehrfach-Absender (MemberArSendersController) auf /senders und
  *       /domains. Die alten Einzahl-Pfade /sender und /domain bleiben
  *       registriert und unveraendert — bestehende Oberflaechen und der
- *       laufende Versand duerfen davon nichts merken. Die neuen Pfade
- *       stehen VOR den alten, damit beim Lesen sofort sichtbar ist, welcher
- *       Weg der aktuelle ist. Ein Konflikt besteht nicht: /senders und
- *       /sender sind verschiedene statische Pfade.
+ *       laufende Versand duerfen davon nichts merken.
  * v1.10: + Anmeldeformular (MemberAutoresponderFormController). Nur lesend —
  *       die Seite zeigt den Einbettungscode. Die Anmeldungen selbst nimmt
  *       der oeffentliche ArOptinController entgegen (routes-space-webhook).
  * v1.9: + Zustellbarkeit (MemberAutoresponderHealthController). Nur lesend —
  *       Sperren werden ausschliesslich aus echten Zustellereignissen
  *       gesetzt, nie per Klick aufgehoben. Deshalb bewusst kein DELETE.
- * v1.8: + Absenderangaben (MemberAutoresponderSenderController). Steht VOR
- *       dem Domain-Block: erst WER sendet, dann WOHER. Beide Pfade sind
- *       statisch, die Reihenfolge ist also nur Lesbarkeit — sie folgt der
- *       Reihenfolge im Menue, damit Route und Oberflaeche zusammenpassen.
+ * v1.8: + Absenderangaben (MemberAutoresponderSenderController).
  * v1.7: + Absenderdomain (MemberAutoresponderDomainController).
- *       /domain/check steht VOR /domain — auch wenn beide statisch sind,
- *       bleibt damit die Reihenfolge "spezifisch vor allgemein" im ganzen
- *       Block einheitlich und ein spaeterer Wildcard-Zusatz kann nichts
- *       einfangen.
  * v1.6: + POST /flows/{id}/status als Zwilling zu PATCH /flows/{id}.
  *       PUT und PATCH kommen nicht ueberall durch (Proxy, WAF, aeltere
- *       Client-Fassungen ohne API.patch). Speichern und Veroeffentlichen
- *       duerfen daran nicht scheitern, deshalb fuer beides ein POST-Weg auf
- *       denselben Controller.
+ *       Client-Fassungen ohne API.patch).
  * v1.5: Graph-Speichern zusaetzlich per POST.
  * v1.4: + Grafische Kampagnen (MemberAutoresponderFlowController)
  * v1.3: + Sequenzen und Schritte (MemberAutoresponderSequenceController)
@@ -48,6 +41,7 @@ use Glulando\Controllers\MemberAutoresponderSenderController;
 use Glulando\Controllers\MemberAutoresponderHealthController;
 use Glulando\Controllers\MemberAutoresponderFormController;
 use Glulando\Controllers\MemberArSendersController;
+use Glulando\Controllers\MemberArFormsController;
 use Glulando\Middleware\AuthMiddleware;
 
 return function ($router) {
@@ -58,7 +52,14 @@ return function ($router) {
         $r->post('/activate', [MemberAutoresponderController::class, 'activate']);
         $r->get('/tags',      [MemberAutoresponderController::class, 'tags']);
 
-        // ── Anmeldeformular (Einbettungscode) ───────────────────────
+        // ── Formular-Editor (gestaltete Formulare) ───────────────────
+        $r->get('/forms',  [MemberArFormsController::class, 'index']);
+        $r->post('/forms', [MemberArFormsController::class, 'save']);
+
+        $r->get('/forms/{id}',    [MemberArFormsController::class, 'show']);
+        $r->delete('/forms/{id}', [MemberArFormsController::class, 'destroy']);
+
+        // ── Einbettungscode fuer das Standardformular (Altbestand) ───
         $r->get('/form', [MemberAutoresponderFormController::class, 'show']);
 
         // ── Zustellbarkeit (Kontingent, Quoten, Sperrliste) ──────────
