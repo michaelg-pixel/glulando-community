@@ -1,6 +1,18 @@
 <?php
 /**
- * CommunityWidgetController v1.17
+ * CommunityWidgetController v1.18
+ * v1.18: FIX Widget "Online jetzt" zeigte 0, waehrend die Admin-Kachel 4
+ *        aktive Member meldete. Grund: wOnlineNow() filterte auf
+ *        users.last_login_at (Zeitpunkt des LOGINS) bzw. sessions.last_activity.
+ *        Wer morgens einloggt und mittags aktiv ist, faellt damit raus.
+ *        Zusaetzlich verglich der Code PHP-time() (Serverzeit) gegen eine
+ *        UTC-Datenbank -> Fenster war um den TZ-Offset verschoben.
+ *        Neu: identische Quelle wie /presence/online (PresenceController) —
+ *        users.last_seen_at, gespeist vom SPA-Heartbeat, 5-Minuten-Fenster,
+ *        durchgaengig UTC_TIMESTAMP(). Filter role IN ('member','free') +
+ *        status='active' spiegelt die Admin-Kachel, damit beide Zahlen
+ *        immer uebereinstimmen. Response-Shape unveraendert
+ *        (online[] / total) -> keine Frontend-Aenderung noetig.
  * v1.17: LABEL-FIX Leaderboard. Titel sagte "Top 5 des Monats", gerankt wird
  *        aber seit v1.16 die Content-Aktivitaet der letzten 30 Tage (rollend).
  *        Das fuehrte zu Rueckfragen ("wo sind die Member mit mehr Punkten?"),
@@ -78,6 +90,9 @@ class CommunityWidgetController
 
     /** v1.16: Zeitfenster des Rankings in Tagen (rollend). */
     private const LEADERBOARD_DAYS = 30;
+
+    /** v1.18: Presence-Fenster in Minuten — identisch zu PresenceController. */
+    private const ONLINE_WINDOW_MIN = 5;
 
     /** Widget-Katalog (single source of truth) */
     private static function catalogItems(): array
@@ -353,26 +368,56 @@ class CommunityWidgetController
         }
     }
 
+    /**
+     * v1.18: Echte Praesenz statt Login-Zeitpunkt.
+     * Quelle = users.last_seen_at (Heartbeat aus gl-presence-ping.js, alle 60s
+     * bei sichtbarem Tab) — exakt dieselbe Basis wie GET /presence/online und
+     * damit wie die Admin-Kachel "Online". Fenster + Rollenfilter sind
+     * bewusst identisch, sonst driften die beiden Zahlen wieder auseinander.
+     * INTERVAL-Wert inline (Platzhalter in INTERVAL sind PDO-riskant),
+     * Zeitbasis durchgaengig UTC_TIMESTAMP().
+     * Fail-silent: leeres Widget statt 500er in der Sidebar-Response.
+     */
     private function wOnlineNow(int $wid, int $limit): array
     {
         $limit = max(3, min(20, $limit));
-        $threshold = time() - 300;
-        $rows = $this->db->query(
-            "SELECT u.id, u.first_name, u.name, u.avatar_url, u.last_login_at
-             FROM users u
-             WHERE u.tenant_id = (SELECT tenant_id FROM webapps WHERE id = ?)
-               AND (u.last_login_at >= FROM_UNIXTIME(?)
-                    OR EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = u.id AND s.last_activity >= ?))
-             ORDER BY u.last_login_at DESC
-             LIMIT ?",
-            [$wid, $threshold, $threshold, $limit]
-        );
-        $count = $this->db->queryOne(
-            "SELECT COUNT(*) as c FROM users u WHERE u.tenant_id = (SELECT tenant_id FROM webapps WHERE id = ?) AND (u.last_login_at >= FROM_UNIXTIME(?) OR EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = u.id AND s.last_activity >= ?))",
-            [$wid, $threshold, $threshold]
-        );
-        $list = array_map(fn($r) => ['id' => (int)$r->id, 'name' => $r->first_name ?: ($r->name ?? '?'), 'avatar' => $r->avatar_url], $rows);
-        return ['online' => $list, 'total' => (int)($count->c ?? count($list))];
+        $win   = (int)self::ONLINE_WINDOW_MIN;
+
+        $where = "u.tenant_id = (SELECT tenant_id FROM webapps WHERE id = ?)
+                  AND u.role IN ('member','free')
+                  AND u.status = 'active'
+                  AND u.last_seen_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL {$win} MINUTE)";
+
+        try {
+            $rows = $this->db->query(
+                "SELECT u.id, u.first_name, u.name, u.avatar_url
+                   FROM users u
+                  WHERE {$where}
+                  ORDER BY u.last_seen_at DESC
+                  LIMIT {$limit}",
+                [$wid]
+            ) ?: [];
+
+            $count = $this->db->queryOne(
+                "SELECT COUNT(*) as c FROM users u WHERE {$where}",
+                [$wid]
+            );
+        } catch (\Throwable $e) {
+            error_log('wOnlineNow failed: ' . $e->getMessage());
+            return ['online' => [], 'total' => 0, 'window_min' => $win];
+        }
+
+        $list = array_map(fn($r) => [
+            'id'     => (int)$r->id,
+            'name'   => $r->first_name ?: ($r->name ?? '?'),
+            'avatar' => $r->avatar_url,
+        ], $rows);
+
+        return [
+            'online'     => $list,
+            'total'      => (int)($count->c ?? count($list)),
+            'window_min' => $win,
+        ];
     }
 
     private function wRecommendation(int $wid, array $cfg): ?array
