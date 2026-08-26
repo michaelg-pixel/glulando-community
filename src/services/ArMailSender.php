@@ -1,6 +1,16 @@
 <?php
 /**
- * glulando.de — ArMailSender v1.0 (25.08.2026)
+ * glulando.de — ArMailSender v1.1 (26.08.2026)
+ *
+ * v1.1: Der Abmeldelink zeigt jetzt auf /api/v1/ab/… statt auf /ab/….
+ *       Grund: index.php gibt Nicht-/api/-Pfade nur an den Router weiter,
+ *       wenn dort ein eigener Dispatch-Block steht — fuer /ab/ fehlte er.
+ *       Der Klick waere in der App-Huelle gelandet und die Abmeldung
+ *       waere wirkungslos geblieben. Ein nicht funktionierender
+ *       Abmeldelink ist der teuerste Fehler im ganzen Versandweg
+ *       (§ 7 UWG, Beschwerden statt Abmeldungen). Der kurze Pfad bleibt
+ *       registriert und kann zurueckgeholt werden, sobald index.php einen
+ *       Dispatch-Block hat.
  *
  * Versendet Kampagnenmails EINES Autoresponder-Kunden ueber Amazon SES,
  * unter dessen eigener Absenderdomain und mit dessen Impressum.
@@ -33,6 +43,9 @@ class ArMailSender
 {
     /** Absender-Postfach, solange der Kunde keins gewaehlt hat. */
     private const DEFAULT_LOCAL = 'kontakt';
+
+    /** Praefix des Abmeldepfads. Siehe Kopfkommentar v1.1. */
+    private const UNSUB_PATH = '/api/v1/ab/';
 
     private static array $accCache = [];
 
@@ -195,7 +208,7 @@ class ArMailSender
 
     /**
      * Abmeldelink und Impressum anhaengen. Beides ist Pflicht in jeder
-     * Werbemail (§ 7 UWG, § 5 TMG). Fehlt das Impressum des Kunden, wird
+     * Werbemail (§ 7 UWG, § 5 DDG). Fehlt das Impressum des Kunden, wird
      * trotzdem gesendet — aber mit deutlichem Hinweis im Fuss, damit die
      * Luecke auffaellt und nicht unbemerkt bleibt.
      */
@@ -204,7 +217,7 @@ class ArMailSender
         $base  = rtrim(getenv('APP_URL') ?: 'https://glulando.de', '/');
         $token = self::unsubToken($contactId);
         $url   = $token !== ''
-            ? $base . '/ab/' . rawurlencode($token)
+            ? $base . self::UNSUB_PATH . rawurlencode($token)
             : $base . '/unsubscribe?t=' . urlencode(UnsubscribeService::makeToken($email));
 
         $imprint = trim((string)($acc->imprint ?? ''));
