@@ -1,12 +1,16 @@
 /**
- * member-ar-node-editor.js v1.1 (25.08.2026)
- * v1.1: Das Blatt sitzt auf dem Rechner MITTIG im Bild — an der Fussleiste
- *       klebend war es vom Bedienrand kaum zu unterscheiden. Auf dem
- *       Telefon bleibt es unten, weil dort nur der untere Rand mit dem
- *       Daumen erreichbar ist.
- *       Ausserdem: Nach dem Anlegen eines Elements oeffnen sich die Felder
- *       NICHT mehr von selbst. Reihenfolge ist jetzt: setzen -> verbinden
- *       -> antippen zum Bearbeiten.
+ * member-ar-node-editor.js v1.2 (26.08.2026)
+ * v1.2: GEISTERKLICK AUF DEM TELEFON. Das Blatt entsteht im pointerup.
+ *       Danach schickt der Browser noch ein click-Ereignis hinterher —
+ *       und trifft dabei die eben eingefuegte Overlay-Flaeche, weil sie
+ *       nun unter dem Finger liegt. Deren eigener Handler ("Klick neben
+ *       das Blatt schliesst es") hat das Blatt sofort wieder entfernt.
+ *       Sichtbar war davon nichts: es sah aus, als passiere beim Antippen
+ *       eines Elements gar nichts.
+ *       Jetzt verschluckt das Blatt in seinen ersten 350 ms alle Klicks —
+ *       in der Zeit kann kein Mensch bewusst getippt haben, wohl aber der
+ *       Browser sein Nachzuegler-Ereignis geschickt haben.
+ * v1.1: Blatt mittig auf dem Rechner; kein Zwangs-Editor nach dem Anlegen.
  *
  * Zwei Blaetter fuer die Buehne:
  *   palette(S, fromKey, port) — Element auswaehlen und anhaengen
@@ -90,6 +94,19 @@
       '</b><button class="gl-arne-x" type="button">\u00d7</button></div>' +
       '<div class="gl-arne-b">' + inner + '</div></div>';
     document.body.appendChild(bg);
+
+    // Nachzuegler-Klick abfangen. Das Blatt entsteht im pointerup; der
+    // danach folgende click landet auf der frisch eingefuegten Flaeche und
+    // wuerde sie sofort wieder schliessen. In der Abfangphase, damit auch
+    // Zusatzmodule (member-ar-ext.js) nichts davon mitbekommen.
+    var born = Date.now();
+    bg.addEventListener('click', function (e) {
+      if (Date.now() - born < 350) {
+        e.stopImmediatePropagation();
+        e.preventDefault();
+      }
+    }, true);
+
     bg.addEventListener('click', function (e) {
       if (e.target === bg || e.target.classList.contains('gl-arne-x')) bg.remove();
     });
