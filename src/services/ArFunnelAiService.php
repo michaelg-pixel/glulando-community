@@ -1,6 +1,12 @@
 <?php
 /**
- * ArFunnelAiService v1.2 (26.08.2026)
+ * ArFunnelAiService v1.3 (26.08.2026)
+ * v1.3: Das Geruest (Elemente und Verbindungen) liegt jetzt in
+ *       ArFunnelGraph. Hier bleiben Seite lesen, KI und Textreinigung —
+ *       zwei Themen in einer Datei waren ueber 400 Zeilen und jede
+ *       Aenderung am Ablauf ein Risiko fuer die Textseite.
+ *       Neu im Ablauf: die erste Mail geht sofort raus, alle weiteren
+ *       laufen ueber ein Zeitfenster (Standard 9 Uhr).
  * v1.2: DIGISTORE24-LINK WIRD ERKANNT. Aus einem Promolink kommen
  *       Produkt-Id, Name und Preis. Zwei Folgen:
  *       • Die KI bekommt den echten Preis als Tatsache und muss ihn nicht
@@ -19,8 +25,8 @@
  * WARUM DIE KI NICHT DEN GRAPHEN BAUT: ein von der KI erfundener Graph
  * kann Kreise, doppelte Startelemente oder Kanten ins Nichts enthalten —
  * AutoresponderFlowSchema::validate wuerde ihn ablehnen, und der Nutzer
- * saehe nur eine Fehlermeldung. Deshalb steht das Geruest hier fest im
- * Code (immer gueltig), die KI liefert ausschliesslich die Inhalte.
+ * saehe nur eine Fehlermeldung. Deshalb steht das Geruest fest im Code
+ * (ArFunnelGraph, immer gueltig), die KI liefert nur die Inhalte.
  *
  * WARUM KEINE LINKS AUS DER KI: Sprachmodelle erfinden URLs. Der Link zur
  * Verkaufsseite wird serverseitig eingesetzt, die KI schreibt nur den
@@ -70,18 +76,22 @@ class ArFunnelAiService
      *
      * @return array{ok:bool,msg:string,name?:string,nodes?:array,edges?:array}
      */
-    public static function graph(array $draft, string $start, string $url): array
+    public static function graph(array $draft, string $start, string $url, int $hour = 9): array
     {
         $d = self::clean($draft, $url);
-        if (count($d['seq1']) < 1) {
-            return ['ok' => false, 'msg' => "Der Entwurf enth\u{00E4}lt keine Mail mehr."];
+        // Zwei Mails sind das Minimum: die erste wird ein eigenes Element,
+        // aus dem Rest entsteht die Sequenz. Eine leere Sequenz wuerde das
+        // Backend beim Aktivieren zu Recht ablehnen.
+        if (count($d['seq1']) < 2) {
+            return ['ok' => false, 'msg' => 'Der Entwurf braucht mindestens zwei Mails.'];
         }
+        $g = ArFunnelGraph::build($start, $d, $hour);
         return [
             'ok'    => true,
             'msg'   => 'Kampagne erstellt.',
             'name'  => $d['name'],
-            'nodes' => self::nodes($start, $d),
-            'edges' => self::edges(),
+            'nodes' => $g['nodes'],
+            'edges' => $g['edges'],
         ];
     }
 
@@ -191,71 +201,6 @@ class ArFunnelAiService
         if (strpos($html, '{{LINK}}') !== false) return str_replace('{{LINK}}', $a, $html);
         if (stripos($html, '<a ') !== false) return $html;
         return $html . $a;
-    }
-
-    // ────────────────────────────────────────────── Graph
-
-    private static function nodes(string $start, array $d): array
-    {
-        $slug    = $d['tag'];
-        $tagLead = mb_substr('funnel-' . $slug, 0, 40);
-        $tagBuy  = mb_substr('kunde-' . $slug, 0, 40);
-        $tagNo   = mb_substr('kein-kauf-' . $slug, 0, 40);
-
-        $startCfg = [];
-        if ($start === 'start_tag') {
-            $startCfg = ['tag' => mb_substr('lead-' . $slug, 0, 40)];
-        } elseif ($start === 'start_purchase' && $d['product']['source'] === 'ds24') {
-            // Ohne Produkt-Id wuerde jeder beliebige Kauf die Kampagne starten.
-            $startCfg = ['product_id' => $d['product']['id']];
-        }
-
-        return [
-            ['key' => 'n1',  'type' => $start,       'config' => $startCfg, 'x' => 300, 'y' => 40],
-            ['key' => 'n2',  'type' => 'tag_add',    'config' => ['tag' => $tagLead], 'x' => 300, 'y' => 200],
-            ['key' => 'n3',  'type' => 'sequence',   'config' => ['steps' => $d['seq1']], 'x' => 300, 'y' => 360],
-            ['key' => 'n4',  'type' => 'condition',
-             'config' => ['check' => 'purchased', 'within_hours' => 168], 'x' => 300, 'y' => 600],
-
-            // Ja-Weg: Kaeufer
-            ['key' => 'n5',  'type' => 'tag_add',    'config' => ['tag' => $tagBuy], 'x' => 60, 'y' => 1120],
-            ['key' => 'n6',  'type' => 'tag_remove', 'config' => ['tag' => $tagLead], 'x' => 60, 'y' => 1280],
-            ['key' => 'n7',  'type' => 'mail', 'config' => [
-                'subject'   => $d['thanks']['subject'],
-                'body_html' => $d['thanks']['body_html'],
-                'cta_url'   => '',
-                'cta_text'  => '',
-            ], 'x' => 60, 'y' => 1440],
-
-            // Nein-Weg: Nachfassen
-            ['key' => 'n8',  'type' => 'sequence',   'config' => ['steps' => $d['seq2']], 'x' => 560, 'y' => 800],
-            ['key' => 'n9',  'type' => 'condition',
-             'config' => ['check' => 'purchased', 'within_hours' => 72], 'x' => 560, 'y' => 960],
-            ['key' => 'n10', 'type' => 'tag_add',    'config' => ['tag' => $tagNo], 'x' => 560, 'y' => 1120],
-            ['key' => 'n11', 'type' => 'tag_remove', 'config' => ['tag' => $tagLead], 'x' => 560, 'y' => 1280],
-
-            ['key' => 'n12', 'type' => 'end',        'config' => [], 'x' => 300, 'y' => 1620],
-        ];
-    }
-
-    /** Fest verdrahtet — der Ablauf ist damit garantiert kreisfrei. */
-    private static function edges(): array
-    {
-        return [
-            ['from' => 'n1',  'port' => 'out', 'to' => 'n2'],
-            ['from' => 'n2',  'port' => 'out', 'to' => 'n3'],
-            ['from' => 'n3',  'port' => 'out', 'to' => 'n4'],
-            ['from' => 'n4',  'port' => 'yes', 'to' => 'n5'],
-            ['from' => 'n4',  'port' => 'no',  'to' => 'n8'],
-            ['from' => 'n5',  'port' => 'out', 'to' => 'n6'],
-            ['from' => 'n6',  'port' => 'out', 'to' => 'n7'],
-            ['from' => 'n7',  'port' => 'out', 'to' => 'n12'],
-            ['from' => 'n8',  'port' => 'out', 'to' => 'n9'],
-            ['from' => 'n9',  'port' => 'yes', 'to' => 'n5'],
-            ['from' => 'n9',  'port' => 'no',  'to' => 'n10'],
-            ['from' => 'n10', 'port' => 'out', 'to' => 'n11'],
-            ['from' => 'n11', 'port' => 'out', 'to' => 'n12'],
-        ];
     }
 
     // ────────────────────────────────────────────── KI
