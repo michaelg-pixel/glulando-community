@@ -2,6 +2,13 @@
 /**
  * glulando.de — CORS Middleware
  *
+ * v1.2 26.08.2026: Public-Embed-Ausnahme auch fuer /api/v1/ar/optin/*.
+ *   Das Anmeldeformular des Autoresponders liegt auf der Seite des Kunden,
+ *   also auf einer Fremd-Domain. Ohne diese Ausnahme haette der Browser den
+ *   POST geblockt (Preflight ohne Allow-Origin) — der Besucher saehe nur
+ *   "Verbindung fehlgeschlagen". Keine Credentials, der Endpunkt legt
+ *   ausschliesslich unbestaetigte Kontakte an.
+ *
  * v1.1 25.06.2026: Public-Embed-Ausnahme. Endpoints unter
  *   /api/v1/webinar-embed/* sind bewusst fuer beliebige Fremd-Domains
  *   gedacht (einbettbares Anmeldeformular). Dort wird Allow-Origin: *
@@ -54,7 +61,8 @@ class CorsMiddleware
     /** Public-Embed-Endpoints, die auf Fremd-Domains laufen duerfen. */
     private function isPublicEmbedPath(string $path): bool
     {
-        return str_starts_with($path, '/api/v1/webinar-embed/');
+        return str_starts_with($path, '/api/v1/webinar-embed/')
+            || str_starts_with($path, '/api/v1/ar/optin/');
     }
 
     private function isAllowedOrigin(string $origin): bool
