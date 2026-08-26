@@ -1,17 +1,22 @@
 /**
- * member-ar-ai-funnel.js v1.0 (26.08.2026)
+ * member-ar-ai-funnel.js v1.1 (26.08.2026)
+ * v1.1: • VORSCHAU STATT BLINDFLUG. Erst Betreffzeilen und Zeitplan zeigen,
+ *         dann anlegen. Wer nach einer Minute eine fertige Kampagne mit neun
+ *         unpassenden Mails vorfindet, loescht sie komplett.
+ *       • ABSENDER-VORABPRUEFUNG. Ohne bestaetigte Absenderdomain kann die
+ *         Kampagne nichts senden. Das steht jetzt VOR dem KI-Aufruf da,
+ *         nicht erst beim Veroeffentlichen.
  *
  * "KI-Funnel": Link einer Verkaufsseite eingeben, die komplette Kampagne
  * entsteht auf der Buehne — Tags, Sequenzen, Wartezeiten, Kauf-Bedingung.
  *
- * Backend: POST /member/autoresponder/flows/ai
+ * Backend: POST /member/autoresponder/flows/ai/preview  -> Entwurf
+ *          POST /member/autoresponder/flows/ai          -> anlegen
  *
  * WARUM EIN EIGENES BLATT: member-ar-flows.js baut seine Liste bei jeder
- * Aenderung neu auf. Ein Eingriff in der Datei selbst haette sie ueber die
- * Grenze wachsen lassen, ein Ueberschreiben von GLArFlows.render haette den
+ * Aenderung neu auf. Ein Ueberschreiben von GLArFlows.render haette den
  * internen reload-Aufruf nicht erwischt (der zeigt auf die lokale Funktion).
- * Deshalb ein leiser Waechter, der den Knopf nach jedem Neuaufbau wieder
- * setzt.
+ * Deshalb ein leiser Waechter, der den Knopf nach jedem Neuaufbau setzt.
  *
  * Kein MutationObserver — Intervall mit Wachflagge.
  */
@@ -20,8 +25,17 @@
 
   var ok = function (m) { if (typeof Toast !== 'undefined') Toast.success(m); };
   var err = function (m) { if (typeof Toast !== 'undefined') Toast.error(m); };
+  var esc = function (s) {
+    if (window.GLAutoresponder && window.GLAutoresponder.esc) return window.GLAutoresponder.esc(s);
+    return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
+    });
+  };
 
   var busy = false;
+  var draft = null;      // Entwurf der KI, reist beim Anlegen zurueck
+  var lastUrl = '';
+  var lastStart = 'start_doi';
 
   function styles() {
     if (document.getElementById('gl-araf-styles')) return;
@@ -48,9 +62,25 @@
       '.gl-araf-row button:disabled{opacity:.55;cursor:default}' +
       '.gl-araf-st{margin-top:12px;font-size:12px;color:#155E75;background:#ECFEFF;' +
         'border-radius:9px;padding:9px 11px;line-height:1.45}' +
+      '.gl-araf-warn{font-size:12px;color:#92400E;background:#FEF3C7;border-radius:9px;' +
+        'padding:9px 11px;line-height:1.45;margin-bottom:12px}' +
+      '.gl-araf-sec{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;' +
+        'color:var(--text-muted,#94a3b8);margin:14px 0 7px}' +
+      '.gl-araf-m{display:flex;gap:9px;padding:9px 0;border-top:1px solid var(--border,#eef2f7)}' +
+      '.gl-araf-no{flex-shrink:0;width:22px;height:22px;border-radius:50%;background:#ECFEFF;' +
+        'color:#155E75;font-size:11px;font-weight:700;display:flex;align-items:center;' +
+        'justify-content:center;margin-top:1px}' +
+      '.gl-araf-mb{flex:1;min-width:0}' +
+      '.gl-araf-ms{font-size:13px;font-weight:600;color:var(--text,#1e293b);line-height:1.35}' +
+      '.gl-araf-mx{font-size:11px;color:var(--text-muted,#94a3b8);margin-top:3px;line-height:1.45;' +
+        'display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}' +
+      '.gl-araf-d{flex-shrink:0;font-size:10px;font-weight:700;color:#64748b;background:#F1F5F9;' +
+        'border-radius:99px;padding:3px 7px;align-self:flex-start;margin-top:1px;white-space:nowrap}' +
       '@media(max-width:560px){.gl-araf-btn{margin-right:6px;padding:9px 10px;font-size:12.5px}}' +
       'body.gl-ar-dark .gl-araf-box{background:#111C33;border-color:#1e2d4d}' +
-      'body.gl-ar-dark .gl-araf-h{color:#f1f5f9}' +
+      'body.gl-ar-dark .gl-araf-h,body.gl-ar-dark .gl-araf-ms{color:#f1f5f9}' +
+      'body.gl-ar-dark .gl-araf-m{border-color:#1e2d4d}' +
+      'body.gl-ar-dark .gl-araf-d{background:rgba(148,163,184,.14);color:#cbd5e1}' +
       'body.gl-ar-dark .gl-araf-in,body.gl-ar-dark .gl-araf-sel,body.gl-ar-dark .gl-araf-ta{' +
         'background:#0B1220;color:#e2e8f0;border-color:#1e2d4d}' +
       'body.gl-ar-dark .gl-araf-st{background:rgba(34,211,238,.14);color:#a5f3fc}';
@@ -60,15 +90,38 @@
     document.head.appendChild(s);
   }
 
-  function panel() {
+  /** Reiner Text aus dem Mail-HTML, gekuerzt fuer die Vorschauzeile. */
+  function plain(html) {
+    var d = document.createElement('div');
+    d.innerHTML = String(html || '');
+    var t = (d.textContent || '').replace(/\s+/g, ' ').trim();
+    return t.length > 140 ? t.slice(0, 140) + '\u2026' : t;
+  }
+
+  function delayLbl(s) {
+    if (!s.delay_amount) return 'sofort';
+    var u = { minutes: 'Min', hours: 'Std', days: s.delay_amount === 1 ? 'Tag' : 'Tage' };
+    return '+' + s.delay_amount + ' ' + (u[s.delay_unit] || 'Tage');
+  }
+
+  function mailRow(s, i) {
+    return '<div class="gl-araf-m"><div class="gl-araf-no">' + (i + 1) + '</div>' +
+      '<div class="gl-araf-mb"><div class="gl-araf-ms">' + esc(s.subject) + '</div>' +
+      '<div class="gl-araf-mx">' + esc(plain(s.body_html)) + '</div></div>' +
+      '<div class="gl-araf-d">' + esc(delayLbl(s)) + '</div></div>';
+  }
+
+  // ────────────────────────────────────────────── Schritt 1: Eingabe
+
+  function form() {
     return '<div class="gl-araf-box" id="gl-araf-box">' +
       '<div class="gl-araf-h">\u2728 Funnel aus Verkaufsseite</div>' +
-      '<div class="gl-araf-sub">Die KI liest die Seite und legt die komplette Kampagne an: ' +
-        'Tags, Verkaufssequenz, Nachfass-Strecke, Kauf-Pr\u00fcfung und Dankes-Mail. ' +
-        'Danach kannst du jede Mail auf der B\u00fchne \u00e4ndern.</div>' +
+      '<div class="gl-araf-sub">Die KI liest die Seite und schl\u00e4gt die komplette ' +
+        'Kampagne vor: Tags, Verkaufssequenz, Nachfass-Strecke, Kauf-Pr\u00fcfung und ' +
+        'Dankes-Mail. Du siehst den Entwurf, bevor etwas angelegt wird.</div>' +
       '<div class="gl-araf-lbl" style="margin-top:0">Link zur Verkaufsseite</div>' +
       '<input class="gl-araf-in" id="gl-araf-url" type="url" inputmode="url" ' +
-        'autocomplete="off" placeholder="https://\u2026">' +
+        'autocomplete="off" placeholder="https://\u2026" value="' + esc(lastUrl) + '">' +
       '<div class="gl-araf-lbl">Start</div>' +
       '<select class="gl-araf-sel" id="gl-araf-start">' +
         '<option value="start_doi">Anmeldung best\u00e4tigt</option>' +
@@ -80,7 +133,7 @@
         'placeholder="z.\u00a0B. Zielgruppe, Tonfall, Angebot endet am \u2026"></textarea>' +
       '<div class="gl-araf-row">' +
         '<button type="button" id="gl-araf-cancel">Abbrechen</button>' +
-        '<button type="button" class="pri" id="gl-araf-go">Funnel erstellen</button>' +
+        '<button type="button" class="pri" id="gl-araf-go">Vorschau erstellen</button>' +
       '</div>' +
       '<div id="gl-araf-status"></div>' +
     '</div>';
@@ -92,7 +145,7 @@
       'Verkaufsseite wird gelesen\u2026',
       'Angebot und Zielgruppe werden erfasst\u2026',
       'Mails werden geschrieben \u2014 das dauert bis zu einer Minute\u2026',
-      'Kampagne wird auf der B\u00fchne aufgebaut\u2026'
+      'Fast fertig\u2026'
     ];
     var i = 0;
     box.innerHTML = '<div class="gl-araf-st">' + steps[0] + '</div>';
@@ -102,19 +155,61 @@
     }, 9000);
   }
 
-  function reloadList(root) {
-    if (root && window.GLArFlows) window.GLArFlows.render(root);
+  // ────────────────────────────────────────────── Schritt 2: Vorschau
+
+  function preview(root) {
+    var wrap = document.getElementById('gl-arf-formwrap');
+    if (!wrap || !draft) return;
+    var s1 = draft.seq1 || [], s2 = draft.seq2 || [], th = draft.thanks || {};
+
+    wrap.innerHTML = '<div class="gl-araf-box" id="gl-araf-box">' +
+      '<div class="gl-araf-h">Entwurf</div>' +
+      '<div class="gl-araf-sub">' + (s1.length + s2.length + 1) + ' Mails. ' +
+        'Nach dem Anlegen kannst du jede einzelne auf der B\u00fchne \u00e4ndern.</div>' +
+      '<div class="gl-araf-lbl" style="margin-top:0">Name der Kampagne</div>' +
+      '<input class="gl-araf-in" id="gl-araf-name" maxlength="120" value="' +
+        esc(draft.name) + '">' +
+      '<div class="gl-araf-sec">Verkaufssequenz</div>' +
+      s1.map(mailRow).join('') +
+      (s2.length ? '<div class="gl-araf-sec">Nachfassen \u2014 wenn kein Kauf</div>' +
+        s2.map(mailRow).join('') : '') +
+      '<div class="gl-araf-sec">Nach dem Kauf</div>' +
+      mailRow({ subject: th.subject, body_html: th.body_html, delay_amount: 0 }, 0) +
+      '<div class="gl-araf-row">' +
+        '<button type="button" id="gl-araf-back">Zur\u00fcck</button>' +
+        '<button type="button" class="pri" id="gl-araf-apply">Kampagne anlegen</button>' +
+      '</div>' +
+      '<div id="gl-araf-status"></div>' +
+    '</div>';
+
+    document.getElementById('gl-araf-back').onclick = function () {
+      if (busy) return;
+      draft = null;
+      openForm(root);
+    };
+    document.getElementById('gl-araf-apply').onclick = function () { apply(root); };
   }
 
-  async function run(root) {
+  // ────────────────────────────────────────────── Aufrufe
+
+  async function post(path, body) {
+    try {
+      return { r: await API.post(path, body), m: '' };
+    } catch (e) {
+      return { r: null, m: (e && e.message) ? e.message : '' };
+    }
+  }
+
+  async function makeDraft(root) {
     if (busy) return;
     var url = (document.getElementById('gl-araf-url').value || '').trim();
-    var start = document.getElementById('gl-araf-start').value;
     var extra = (document.getElementById('gl-araf-extra').value || '').trim();
+    lastStart = document.getElementById('gl-araf-start').value;
     if (!/^https?:\/\/.{6,}/i.test(url)) {
       err('Bitte den vollst\u00e4ndigen Link zur Verkaufsseite eingeben');
       return;
     }
+    lastUrl = url;
 
     var btn = document.getElementById('gl-araf-go');
     var box = document.getElementById('gl-araf-status');
@@ -123,63 +218,109 @@
     btn.textContent = 'Arbeitet\u2026';
     var tick = ticker(box);
 
-    var res = null, msg = '';
-    try {
-      res = await API.post('/member/autoresponder/flows/ai',
-        { url: url, start: start, extra: extra });
-    } catch (e) {
-      res = null;
-      msg = (e && e.message) ? e.message : '';
-    }
+    var out = await post('/member/autoresponder/flows/ai/preview', { url: url, extra: extra });
 
     clearInterval(tick);
     busy = false;
-    // Die Liste kann sich waehrend des Wartens neu aufgebaut haben — dann
-    // zeigen btn und box auf entfernte Knoten.
+    // Die Liste kann sich waehrend des Wartens neu aufgebaut haben.
     btn = document.getElementById('gl-araf-go') || btn;
     box = document.getElementById('gl-araf-status') || box;
     btn.disabled = false;
-    btn.textContent = 'Funnel erstellen';
+    btn.textContent = 'Vorschau erstellen';
 
-    if (!res || !res.id) {
+    if (!out.r || !out.r.draft) {
       box.innerHTML = '';
-      err(msg || 'Der Funnel konnte nicht erstellt werden');
+      err(out.m || 'Der Entwurf konnte nicht erstellt werden');
       return;
     }
-    ok('Kampagne erstellt \u2014 bitte alle Mails pr\u00fcfen');
-    if (res.warn) err(res.warn);
-
-    var b = document.getElementById('gl-araf-box');
-    if (b) b.remove();
-    if (window.GLArStage) window.GLArStage.open(res.id, function () { reloadList(root); });
-    else reloadList(root);
+    draft = out.r.draft;
+    preview(root);
   }
 
-  function openPanel(root) {
+  async function apply(root) {
+    if (busy || !draft) return;
+    var nameEl = document.getElementById('gl-araf-name');
+    if (nameEl && nameEl.value.trim()) draft.name = nameEl.value.trim();
+
+    var btn = document.getElementById('gl-araf-apply');
+    busy = true;
+    btn.disabled = true;
+    btn.textContent = 'Legt an\u2026';
+
+    var out = await post('/member/autoresponder/flows/ai',
+      { url: lastUrl, start: lastStart, draft: draft });
+
+    busy = false;
+    btn = document.getElementById('gl-araf-apply') || btn;
+    btn.disabled = false;
+    btn.textContent = 'Kampagne anlegen';
+
+    if (!out.r || !out.r.id) {
+      err(out.m || 'Die Kampagne konnte nicht angelegt werden');
+      return;
+    }
+    ok('Kampagne angelegt \u2014 bitte alle Mails pr\u00fcfen');
+    if (out.r.warn) err(out.r.warn);
+
+    draft = null;
+    var b = document.getElementById('gl-araf-box');
+    if (b) b.remove();
+    var reload = function () { if (root && window.GLArFlows) window.GLArFlows.render(root); };
+    if (window.GLArStage) window.GLArStage.open(out.r.id, reload);
+    else reload();
+  }
+
+  /**
+   * Versandbereitschaft VOR dem KI-Aufruf. Ohne bestaetigte Absenderdomain
+   * kann die Kampagne spaeter nichts senden — das jetzt zu sagen kostet eine
+   * schnelle Abfrage und spart einen teuren, nutzlosen KI-Lauf.
+   */
+  async function openForm(root) {
     var wrap = document.getElementById('gl-arf-formwrap');
     if (!wrap) return;
-    if (document.getElementById('gl-araf-box')) { wrap.innerHTML = ''; return; }
-    wrap.innerHTML = panel();
+    wrap.innerHTML = form();
+
+    var url = document.getElementById('gl-araf-url');
+    document.getElementById('gl-araf-start').value = lastStart;
     document.getElementById('gl-araf-cancel').onclick = function () {
       if (busy) return;
       wrap.innerHTML = '';
     };
-    document.getElementById('gl-araf-go').onclick = function () { run(root); };
-    document.getElementById('gl-araf-url').focus();
+    document.getElementById('gl-araf-go').onclick = function () { makeDraft(root); };
+    if (url) url.focus();
+
+    var h = null;
+    try { h = await API.get('/member/autoresponder/health'); } catch (e) { h = null; }
+    if (!h || h.send_ready !== false) return;
+    var box = document.getElementById('gl-araf-box');
+    if (!box) return;
+    var w = document.createElement('div');
+    w.className = 'gl-araf-warn';
+    w.textContent = 'Versand noch nicht m\u00f6glich: ' +
+      (h.reason || 'Es fehlt eine best\u00e4tigte Absenderdomain.') +
+      ' Der Entwurf l\u00e4sst sich trotzdem erstellen.';
+    box.insertBefore(w, box.children[2] || null);
   }
 
-  /**
-   * Waechter: setzt den Knopf nach jedem Neuaufbau der Liste wieder.
-   * Zwei Abfragen je Durchlauf — guenstiger als jede Alternative ohne
-   * Eingriff in member-ar-flows.js.
-   */
+  function toggle(root) {
+    if (document.getElementById('gl-araf-box')) {
+      if (busy) return;
+      var wrap = document.getElementById('gl-arf-formwrap');
+      if (wrap) wrap.innerHTML = '';
+      draft = null;
+      return;
+    }
+    if (draft) { preview(root); return; }
+    openForm(root);
+  }
+
+  /** Waechter: setzt den Knopf nach jedem Neuaufbau der Liste wieder. */
   function watch() {
     var anchor = document.getElementById('gl-arf-new');
     if (!anchor || document.getElementById('gl-araf-btn')) return;
     styles();
-    var root = null;
     var wrap = document.getElementById('gl-arf-formwrap');
-    if (wrap && wrap.parentNode) root = wrap.parentNode;
+    var root = (wrap && wrap.parentNode) ? wrap.parentNode : null;
 
     var b = document.createElement('button');
     b.id = 'gl-araf-btn';
@@ -187,7 +328,7 @@
     b.className = 'gl-araf-btn';
     b.textContent = '\u2728 KI-Funnel';
     b.setAttribute('aria-label', 'Funnel aus einer Verkaufsseite erstellen');
-    b.onclick = function () { openPanel(root); };
+    b.onclick = function () { toggle(root); };
     anchor.parentNode.insertBefore(b, anchor);
   }
 
