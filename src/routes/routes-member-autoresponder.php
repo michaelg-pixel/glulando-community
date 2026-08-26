@@ -1,6 +1,9 @@
 <?php
 /**
- * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.9 (26.08.2026)
+ * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.10 (26.08.2026)
+ * v1.10: + Anmeldeformular (MemberAutoresponderFormController). Nur lesend —
+ *       die Seite zeigt den Einbettungscode. Die Anmeldungen selbst nimmt
+ *       der oeffentliche ArOptinController entgegen (routes-space-webhook).
  * v1.9: + Zustellbarkeit (MemberAutoresponderHealthController). Nur lesend —
  *       Sperren werden ausschliesslich aus echten Zustellereignissen
  *       gesetzt, nie per Klick aufgehoben. Deshalb bewusst kein DELETE.
@@ -36,6 +39,7 @@ use Glulando\Controllers\MemberAutoresponderFlowController;
 use Glulando\Controllers\MemberAutoresponderDomainController;
 use Glulando\Controllers\MemberAutoresponderSenderController;
 use Glulando\Controllers\MemberAutoresponderHealthController;
+use Glulando\Controllers\MemberAutoresponderFormController;
 use Glulando\Middleware\AuthMiddleware;
 
 return function ($router) {
@@ -45,6 +49,9 @@ return function ($router) {
         $r->get('/overview',  [MemberAutoresponderController::class, 'overview']);
         $r->post('/activate', [MemberAutoresponderController::class, 'activate']);
         $r->get('/tags',      [MemberAutoresponderController::class, 'tags']);
+
+        // ── Anmeldeformular (Einbettungscode) ───────────────────────
+        $r->get('/form', [MemberAutoresponderFormController::class, 'show']);
 
         // ── Zustellbarkeit (Kontingent, Quoten, Sperrliste) ──────────
         $r->get('/health', [MemberAutoresponderHealthController::class, 'show']);
