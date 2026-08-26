@@ -1,6 +1,9 @@
 <?php
 /**
- * ArFunnelAiController v1.3 (26.08.2026)
+ * ArFunnelAiController v1.4 (26.08.2026)
+ * v1.4: Versandzeit (hour) wird durchgereicht. Der Wert wird im Service
+ *       auf 0..23 begrenzt — hier bewusst keine zweite Pruefung, sonst
+ *       stehen zwei Wahrheiten im Code.
  * v1.3: + POST /flows/ai/rewrite — EINE Mail neu schreiben lassen. Sitzt
  *       hier, weil der Aufruf denselben Zugang und dieselbe Mandanten-
  *       pruefung braucht; die Textarbeit macht ArMailAiService.
@@ -14,7 +17,7 @@
  *
  * POST /api/v1/member/autoresponder/flows/ai/preview  {url, extra}
  * POST /api/v1/member/autoresponder/flows/ai/rewrite  {subject, body_html, ...}
- * POST /api/v1/member/autoresponder/flows/ai          {url, start, draft?}
+ * POST /api/v1/member/autoresponder/flows/ai          {url, start, hour, draft?}
  *
  * WARUM EIGENER CONTROLLER: MemberAutoresponderFlowController pflegt den
  * Graphen. Die Erzeugung braucht KI, HTTP nach aussen und einen eigenen
@@ -91,6 +94,7 @@ class ArFunnelAiController
 
         $start = (string)($in['start'] ?? 'start_doi');
         if (!in_array($start, self::STARTS, true)) $start = 'start_doi';
+        $hour = isset($in['hour']) ? (int)$in['hour'] : 9;
 
         // Mit Entwurf: der teure Teil ist schon gelaufen. Ohne: alles in einem Zug.
         $draft = is_array($in['draft'] ?? null) ? $in['draft'] : null;
@@ -100,7 +104,7 @@ class ArFunnelAiController
             $draft = $d['draft'];
         }
 
-        $res = ArFunnelAiService::graph($draft, $start, $url);
+        $res = ArFunnelAiService::graph($draft, $start, $url, $hour);
         if (!$res['ok']) { Response::error($res['msg'], 422); return; }
 
         $id = Flow::create($ctx['wid'], $ctx['uid'], [
