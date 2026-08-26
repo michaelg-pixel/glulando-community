@@ -1,5 +1,8 @@
 /**
- * member-ar-ai-funnel.js v1.2 (26.08.2026)
+ * member-ar-ai-funnel.js v1.3 (26.08.2026)
+ * v1.3: VERSANDZEIT. Die erste Mail geht sofort raus, alle weiteren zu
+ *       einer festen Uhrzeit — sonst landen sie irgendwann nachts, weil
+ *       die Wartezeiten ab dem Eintritt rechnen. Waehlbar in der Vorschau.
  * v1.2: • DIGISTORE24-LINK WIRD ERKANNT. Produktname und Preis stehen im
  *         Entwurf; bei einer echten Produktnummer kommt der Start
  *         "Kauf ueber Digistore24" dazu (fuer Upsell-Strecken).
@@ -194,6 +197,16 @@
           esc(p.id) + '</option>' : '') +
         '<option value="start_manual">Nur manuell</option>' +
       '</select>' +
+      '<div class="gl-araf-lbl">Versandzeit der Folge-Mails</div>' +
+      '<select class="gl-araf-sel" id="gl-araf-hour">' +
+        [7, 9, 11, 14, 18].map(function (h) {
+          return '<option value="' + h + '"' + (h === 9 ? ' selected' : '') + '>' +
+            h + ':00 Uhr</option>';
+        }).join('') +
+      '</select>' +
+      '<div class="gl-araf-sub" style="margin:6px 0 0">Mail 1 geht sofort raus. ' +
+        'Alle weiteren laufen \u00fcber ein Zeitfenster \u2014 so kommt nichts ' +
+        'mitten in der Nacht an.</div>' +
       '<div class="gl-araf-sec">Verkaufssequenz</div>' +
       s1.map(mailRow).join('') +
       (s2.length ? '<div class="gl-araf-sec">Nachfassen \u2014 wenn kein Kauf</div>' +
@@ -273,8 +286,11 @@
     btn.disabled = true;
     btn.textContent = 'Legt an\u2026';
 
+    var hourEl = document.getElementById('gl-araf-hour');
+    var hour = hourEl ? parseInt(hourEl.value, 10) : 9;
+
     var out = await post('/member/autoresponder/flows/ai',
-      { url: lastUrl, start: start, draft: draft });
+      { url: lastUrl, start: start, draft: draft, hour: isNaN(hour) ? 9 : hour });
 
     busy = false;
     btn = document.getElementById('gl-araf-apply') || btn;
