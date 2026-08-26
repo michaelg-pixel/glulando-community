@@ -1,6 +1,10 @@
 <?php
 /**
- * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.16 (26.08.2026)
+ * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.17 (26.08.2026)
+ * v1.17: + GET/POST /doi (MemberArDoiController) — Betreff und Text der
+ *       Bestaetigungsmail. Sie ist die erste Nachricht, die ein neuer
+ *       Kontakt vom Kunden bekommt; bisher stand sie fest im Quelltext.
+ *       Statische Route, steht vor allen Wildcards.
  * v1.16: + POST /flows/{id}/delete als Zwilling zu DELETE /flows/{id}.
  *       Gleicher Grund wie bei /status: DELETE kommt nicht durch jeden
  *       Proxy, und nicht jede Fassung des API-Clients hat API.delete.
@@ -53,6 +57,7 @@ use Glulando\Controllers\MemberAutoresponderHealthController;
 use Glulando\Controllers\MemberAutoresponderFormController;
 use Glulando\Controllers\MemberArSendersController;
 use Glulando\Controllers\MemberArFormsController;
+use Glulando\Controllers\MemberArDoiController;
 use Glulando\Controllers\ArFunnelAiController;
 use Glulando\Middleware\AuthMiddleware;
 
@@ -63,6 +68,10 @@ return function ($router) {
         $r->get('/overview',  [MemberAutoresponderController::class, 'overview']);
         $r->post('/activate', [MemberAutoresponderController::class, 'activate']);
         $r->get('/tags',      [MemberAutoresponderController::class, 'tags']);
+
+        // ── Bestaetigungsmail (Double-Opt-in) ────────────────────────
+        $r->get('/doi',  [MemberArDoiController::class, 'show']);
+        $r->post('/doi', [MemberArDoiController::class, 'save']);
 
         // ── Formular-Editor (gestaltete Formulare) ───────────────────
         $r->get('/forms',  [MemberArFormsController::class, 'index']);
