@@ -1,6 +1,15 @@
 <?php
 /**
- * glulando — Webhook + Zaehl-Routen v2.1 (Digistore24, Mailjet, SES, Tracking)
+ * glulando — Webhook + Zaehl-Routen v2.2 (Digistore24, Mailjet, SES, Tracking)
+ *
+ * v2.2 26.08.2026: + Interne Dankeseite nach dem Formular-Eintrag
+ *   GET /api/v1/ar/danke/{id} — erklaert dem Besucher den naechsten
+ *   Schritt: Postfach oeffnen, SPAM- und Werbeordner pruefen, Link
+ *   klicken. Ohne diesen Hinweis bleibt ein grosser Teil der Anmeldungen
+ *   `pending` — und ein unbestaetigter Kontakt darf nach § 7 UWG nie
+ *   angeschrieben werden.
+ *   Steht VOR keiner Wildcard mit gleichem Praefix; /ar/f/, /ar/form/ und
+ *   /ar/ok/ sind eigene Aeste.
  *
  * v2.1 26.08.2026: + Auslieferung der gebauten Anmeldeformulare
  *   GET /api/v1/ar/f/{id}       — JavaScript-Einbettung fuer fremde Seiten
@@ -79,6 +88,7 @@ use Glulando\Controllers\HermesDigistoreController;
 use Glulando\Controllers\ArDigistoreController;
 use Glulando\Controllers\ArOptinController;
 use Glulando\Controllers\ArFormRenderController;
+use Glulando\Controllers\ArThanksController;
 use Glulando\Controllers\ArTrackController;
 use Glulando\Controllers\ArUnsubController;
 use Glulando\Controllers\MailjetEventController;
@@ -115,6 +125,9 @@ return function ($router) {
     $router->get('/api/v1/ar/f/{id}/hit', [ArFormRenderController::class, 'hit']);
     $router->get('/api/v1/ar/f/{id}',     [ArFormRenderController::class, 'script']);
     $router->get('/api/v1/ar/form/{id}',  [ArFormRenderController::class, 'page']);
+
+    // ── v2.2: Interne Dankeseite nach dem Eintrag ───────────────
+    $router->get('/api/v1/ar/danke/{id}', [ArThanksController::class, 'page']);
 
     // ── v2.0: Zaehlung + Abmeldung unter /api/v1 (erreichbar) ───
     // Diese Adressen stehen in den versendeten Mails. Siehe Kopf v2.0.
