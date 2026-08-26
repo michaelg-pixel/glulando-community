@@ -1,6 +1,10 @@
 <?php
 /**
- * AutoresponderFlowSchema v1.2 (25.08.2026)
+ * AutoresponderFlowSchema v1.3 (26.08.2026)
+ * v1.3: start_doi bekommt eine optionale `form_id`. Bisher startete das
+ *       Element fuer JEDE bestaetigte Anmeldung des Mandanten — wer zwei
+ *       Freebies mit zwei Kampagnen betreibt, bekam beide Abfolgen an
+ *       jeden Kontakt. 0 = wie bisher, jede Anmeldung.
  * v1.2: Sequenz-Element — mehrere Mails samt Abstaenden in einem Knoten.
  * v1.1: Acht weitere Aufgabenelemente — Push, Kampagne starten/stoppen,
  *       Webhook, A/B-Split, Warten bis Zeitpunkt, Zugang freischalten,
@@ -238,6 +242,12 @@ class AutoresponderFlowSchema
 
             case 'start_purchase':
                 return ['product_id' => mb_substr(trim((string)($c['product_id'] ?? '')), 0, 40)];
+
+            // 0 = jede bestaetigte Anmeldung. Eine Nummer bindet die Kampagne
+            // an genau EIN Anmeldeformular — sonst bekommt ein Kontakt, der
+            // sich fuer Freebie A eintraegt, auch die Kampagne zu Freebie B.
+            case 'start_doi':
+                return ['form_id' => max(0, (int)($c['form_id'] ?? 0))];
 
             case 'mail':
                 return [
