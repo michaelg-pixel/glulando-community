@@ -1,6 +1,20 @@
 <?php
 /**
- * glulando.de — ArMailSender v1.2 (26.08.2026)
+ * glulando.de — ArMailSender v1.3 (26.08.2026)
+ *
+ * v1.3: Der Versandweg ist nicht mehr fest auf Amazon SES verdrahtet.
+ *       ArTransport entscheidet je Konto (Spalte `provider`, sonst
+ *       .env AR_PROVIDER, sonst 'ses'), ob SES oder ein eigener
+ *       Postal-Server sendet. Bestehende Konten aendern ihr Verhalten
+ *       NICHT — ohne gesetzten Wert bleibt es bei SES.
+ *       Grund: SES verweigert derzeit den Produktionszugriff. Ohne Weiche
+ *       waere ein Anbieterwechsel ein Umbau statt einer Einstellung.
+ *       Dabei erledigt: der Abmelde-Link wird einmal gebaut und sowohl in
+ *       den Fuss als auch — sofern der Weg es kann — in den
+ *       List-Unsubscribe-Kopf (RFC 8058) gegeben. Gmail und Yahoo
+ *       erwarten ihn bei Werbemails; er senkt Beschwerden, weil Abmelden
+ *       leichter wird als der Spam-Knopf.
+ *       Mailjet und Mailgun sind davon nicht beruehrt.
  *
  * v1.2: Mehrere Absender je Konto. Wer sendet, entscheidet jetzt
  *       ArSenderService::resolve() — wahlweise eine bestimmte Adresse
@@ -21,8 +35,8 @@
  *       der teuerste Fehler im ganzen Versandweg (§ 7 UWG, Beschwerden
  *       statt Abmeldungen).
  *
- * Versendet Kampagnenmails EINES Autoresponder-Kunden ueber Amazon SES,
- * unter dessen eigener Absenderdomain und mit dessen Impressum.
+ * Versendet Kampagnenmails EINES Autoresponder-Kunden unter dessen eigener
+ * Absenderdomain und mit dessen Impressum.
  *
  * ABGRENZUNG zu MailService: der sendet unter glulando.de ueber Mailjet und
  * haengt das glulando-Impressum an. Fuer Kundenkampagnen ist beides falsch —
@@ -34,15 +48,11 @@
  * VIER SPERREN VOR JEDEM VERSAND — jede einzelne bricht ab:
  *   1. Kein sendefaehiger Absender (Domain nicht bestaetigt)
  *   2. Adresse auf der Sperrliste (Bounce/Beschwerde)
- *   3. AWS nicht eingerichtet
+ *   3. Versandweg nicht eingerichtet
  *   4. Monatskontingent erschoepft → Versand PAUSIERT, nicht still verworfen
  *
  * Der Grund kommt als Text zurueck (`reason`), damit die Oberflaeche dem
  * Kunden sagen kann, WARUM nichts passiert ist.
- *
- * OFFEN: List-Unsubscribe-Kopf (RFC 8058). Der Abmeldelink im Fuss ist
- * rechtlich ausreichend; der Kopf ist ein Zustellbarkeitsvorteil und kommt
- * dazu, sobald AwsSesClient eigene Kopfzeilen unterstuetzt.
  */
 
 namespace Glulando\Services;
@@ -83,7 +93,7 @@ class ArMailSender
 
         // Sperrliste: eine tote oder beschwerdefuehrende Adresse wird nie
         // wieder angeschrieben — auch nicht von einem anderen Mandanten.
-        // Die Reputation haengt an unserem AWS-Konto, nicht am Kunden.
+        // Die Reputation haengt an unserem Versandweg, nicht am Kunden.
         if (MailSuppressionService::isSuppressed($email, 'marketing')) {
             return self::out(false, 'Adresse steht auf der Sperrliste.');
         }
@@ -91,9 +101,14 @@ class ArMailSender
         $s = ArSenderService::resolve($acc, $senderId);
         if (empty($s['ok'])) return self::out(false, (string)$s['reason']);
 
-        $body = self::withFooter($html, self::imprintFor($acc, $s), $cid, $email);
+        // Einmal gebaut, zweimal verwendet: sichtbar im Fuss (Pflicht) und
+        // im List-Unsubscribe-Kopf (Zustellbarkeit). Zwei getrennte Links
+        // waeren eine Fehlerquelle — abmelden muss ueberall dasselbe tun.
+        $unsubUrl = self::unsubUrl($cid, $email);
 
-        $res = (new AwsSesClient())->send([
+        $body = self::withFooter($html, self::imprintFor($acc, $s), $unsubUrl);
+
+        $res = ArTransport::client($acc)->send([
             'from'      => (string)$s['from'],
             'from_name' => (string)$s['from_name'],
             'reply_to'  => (string)($s['reply_to'] ?? ''),
@@ -101,6 +116,7 @@ class ArMailSender
             'subject'   => $subject,
             'html'      => $body,
             'text'      => self::plain($body),
+            'unsub_url' => $unsubUrl,
         ]);
 
         if (empty($res['ok'])) {
@@ -130,7 +146,7 @@ class ArMailSender
             return ['ok' => false, 'reason' => (string)$s['reason']];
         }
 
-        if (!(new AwsSesClient())->configured()) {
+        if (!ArTransport::client($acc)->configured()) {
             return ['ok' => false, 'reason' => 'Versand ist derzeit nicht verfügbar.'];
         }
         if (self::quotaExceeded($acc)) {
@@ -171,6 +187,20 @@ class ArMailSender
         $id = (int)$id;
         if ($id <= 0) return 0;
         return hash_equals(substr(hash_hmac('sha256', 'ar-unsub-' . $id, self::secret()), 0, 24), $sig) ? $id : 0;
+    }
+
+    /**
+     * Voller Abmelde-Link. Ohne Kontakt-Id (z. B. Testversand) faellt er auf
+     * den adressbasierten Weg zurueck, damit nie eine Mail ohne Abmeldung
+     * hinausgeht.
+     */
+    public static function unsubUrl(int $contactId, string $email): string
+    {
+        $base  = rtrim(getenv('APP_URL') ?: 'https://glulando.de', '/');
+        $token = self::unsubToken($contactId);
+        return $token !== ''
+            ? $base . self::UNSUB_PATH . rawurlencode($token)
+            : $base . '/unsubscribe?t=' . urlencode(UnsubscribeService::makeToken($email));
     }
 
     // ────────────────────────────────────────────── intern
@@ -237,13 +267,9 @@ class ArMailSender
      * gesendet — aber mit deutlichem Hinweis im Fuss, damit die Luecke
      * auffaellt und nicht unbemerkt bleibt.
      */
-    private static function withFooter(string $html, string $imprint, int $contactId, string $email): string
+    private static function withFooter(string $html, string $imprint, string $unsubUrl): string
     {
-        $base  = rtrim(getenv('APP_URL') ?: 'https://glulando.de', '/');
-        $token = self::unsubToken($contactId);
-        $url   = $token !== ''
-            ? $base . self::UNSUB_PATH . rawurlencode($token)
-            : $base . '/unsubscribe?t=' . urlencode(UnsubscribeService::makeToken($email));
+        $url = $unsubUrl !== '' ? htmlspecialchars($unsubUrl, ENT_QUOTES, 'UTF-8') : '#';
 
         $imprint = trim($imprint) !== ''
             ? nl2br(htmlspecialchars($imprint, ENT_QUOTES, 'UTF-8'))
