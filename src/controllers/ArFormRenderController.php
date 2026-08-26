@@ -1,11 +1,19 @@
 <?php
 /**
- * ArFormRenderController v1.0 (26.08.2026)
+ * ArFormRenderController v1.1 (26.08.2026)
  *
- * Liefert die im Editor gebauten Anmeldeformulare nach draussen. Bis hierher
- * war der Baukasten eine Sackgasse: man konnte ein Formular gestalten und
- * auf "Live" stellen, aber es gab keinen Weg, es auf eine Seite zu bekommen.
- * ArFormService verweist seit v1.0 auf diesen Controller — er fehlte.
+ * v1.1: + Weiterleitung auf die interne Dankeseite (/api/v1/ar/danke/{id}).
+ *       Bisher blieb der Besucher nach dem Absenden auf der fremden Seite
+ *       und sah eine Zeile Text — der entscheidende Hinweis auf den SPAM-
+ *       Ordner fehlte, und ohne Klick auf den Bestaetigungslink bleibt der
+ *       Kontakt `pending` (§ 7 UWG: kein Versand ohne Nachweis).
+ *       Eine eigene Ziel-Adresse im Formular (`redirect_url`) hat weiterhin
+ *       Vorrang — wer eine eigene Dankeseite gebaut hat, behaelt sie.
+ *       FIX dabei: Weiterleitung und Zaehlung liefen frueher AUCH bei einer
+ *       abgelehnten Anmeldung (z. B. ungueltige Adresse, 422). Der Besucher
+ *       landete auf der Dankeseite, ohne eingetragen zu sein. Jetzt zaehlt
+ *       und leitet nur, was der Server bestaetigt hat.
+ * v1.0: Liefert die im Editor gebauten Anmeldeformulare nach draussen.
  *
  * ZWEI WEGE, EIN AUFBAU:
  *   GET /api/v1/ar/f/{id}      → JavaScript-Einbettung fuer fremde Seiten
@@ -107,6 +115,7 @@ class ArFormRenderController
             'id'  => $id,
             'url' => $base . '/api/v1/ar/optin/' . $wid,
             'hit' => $base . '/api/v1/ar/f/' . $id . '/hit',
+            'thx' => $base . '/api/v1/ar/danke/' . $id,
             'tag' => (string)($s['tag'] ?? ''),
             'red' => (string)($s['redirect_url'] ?? ''),
             'okt' => (string)($s['success_text'] ?? 'Bitte bestätige den Link in deiner E-Mail.'),
@@ -151,14 +160,20 @@ fo.addEventListener('submit',function(e){
  say('Wird gesendet\u2026');
  fetch(C.url,{method:'POST',headers:{'Content-Type':'application/json'},
   body:JSON.stringify(body)})
- .then(function(r){return r.json().catch(function(){return null;});})
- .then(function(j){
+ .then(function(r){
+  return r.json().catch(function(){return null;})
+   .then(function(j){return {ok:r.ok,j:j};});})
+ .then(function(res){
+  var j=res.j;
   if(b){b.disabled=false;}
+  if(!res.ok||(j&&j.success===false)){
+   say((j&&j.message)||'Bitte pr\u00fcfe deine Eingaben.');return;}
   try{if(navigator.sendBeacon){navigator.sendBeacon(C.hit);}
    else{fetch(C.hit,{mode:'no-cors'});}}catch(x){}
-  if(C.red){location.href=C.red;return;}
   fo.reset();
-  say((j&&j.message)||C.okt);})
+  say((j&&j.message)||C.okt);
+  var go=C.red||C.thx;
+  if(go){location.href=go;}})
  .catch(function(){
   if(b){b.disabled=false;}
   say('Gerade nicht m\u00f6glich. Bitte sp\u00e4ter erneut.');});
