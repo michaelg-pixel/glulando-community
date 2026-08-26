@@ -1,6 +1,12 @@
 <?php
 /**
- * ArFunnelGraph v1.0 (26.08.2026)
+ * ArFunnelGraph v1.1 (26.08.2026)
+ * v1.1: ZWEI FUNNEL-ARTEN. Bei einer Freebie-/Anmeldeseite ergibt eine
+ *       Kauf-Bedingung keinen Sinn — es gibt nichts zu kaufen. Dort wird
+ *       stattdessen auf "Link geklickt" geprueft und in interessiert/kalt
+ *       einsortiert; die Dankes-Mail nach dem Kauf entfaellt.
+ *       Das Geruest bleibt sonst dasselbe, nur Pruefung, Tags und die
+ *       Kauf-Mail haengen am Typ.
  *
  * Das Geruest der KI-Kampagne: Elemente und Verbindungen. Fest verdrahtet,
  * damit AutoresponderFlowSchema::validate den Ablauf nie ablehnt — kein
@@ -48,6 +54,14 @@ class ArFunnelGraph
         $seq2 = $d['seq2'];
         $hasSeq2 = count($seq2) > 0;
 
+        // Freebie-Seite: es gibt keinen Kauf, auf den man pruefen koennte.
+        $lead  = ($d['type'] ?? 'sale') === 'lead';
+        $check = $lead ? 'clicked' : 'purchased';
+        if ($lead) {
+            $tBuy = mb_substr('interessiert-' . $slug, 0, 40);
+            $tNo  = mb_substr('kalt-' . $slug, 0, 40);
+        }
+
         $n = [
             ['key' => 'n1', 'type' => $start,    'config' => $startCfg, 'x' => 300, 'y' => 40],
             ['key' => 'n2', 'type' => 'tag_add', 'config' => ['tag' => $tLead], 'x' => 300, 'y' => 180],
@@ -56,17 +70,11 @@ class ArFunnelGraph
              'config' => ['weekday' => 0, 'hour' => $hour], 'x' => 300, 'y' => 460],
             ['key' => 'n5', 'type' => 'sequence', 'config' => ['steps' => $seq1], 'x' => 300, 'y' => 600],
             ['key' => 'n6', 'type' => 'condition',
-             'config' => ['check' => 'purchased', 'within_hours' => 168], 'x' => 300, 'y' => 840],
+             'config' => ['check' => $check, 'within_hours' => 168], 'x' => 300, 'y' => 840],
 
-            // Ja-Weg: Kaeufer
+            // Ja-Weg: Kaeufer bzw. Interessenten
             ['key' => 'n7', 'type' => 'tag_add',    'config' => ['tag' => $tBuy], 'x' => 40, 'y' => 1480],
             ['key' => 'n8', 'type' => 'tag_remove', 'config' => ['tag' => $tLead], 'x' => 40, 'y' => 1620],
-            ['key' => 'n9', 'type' => 'mail', 'config' => [
-                'subject'   => $d['thanks']['subject'],
-                'body_html' => $d['thanks']['body_html'],
-                'cta_url'   => '',
-                'cta_text'  => '',
-            ], 'x' => 40, 'y' => 1760],
 
             ['key' => 'n13', 'type' => 'tag_add',    'config' => ['tag' => $tNo], 'x' => 580, 'y' => 1480],
             ['key' => 'n14', 'type' => 'tag_remove', 'config' => ['tag' => $tLead], 'x' => 580, 'y' => 1620],
@@ -81,11 +89,24 @@ class ArFunnelGraph
             ['from' => 'n5', 'port' => 'out', 'to' => 'n6'],
             ['from' => 'n6', 'port' => 'yes', 'to' => 'n7'],
             ['from' => 'n7', 'port' => 'out', 'to' => 'n8'],
-            ['from' => 'n8', 'port' => 'out', 'to' => 'n9'],
-            ['from' => 'n9', 'port' => 'out', 'to' => 'n15'],
             ['from' => 'n13', 'port' => 'out', 'to' => 'n14'],
             ['from' => 'n14', 'port' => 'out', 'to' => 'n15'],
         ];
+
+        // Dankes-Mail nach dem Kauf. Bei einer Freebie-Strecke gibt es
+        // keinen Kauf — dort endet der Ja-Weg direkt.
+        if (!$lead) {
+            $n[] = ['key' => 'n9', 'type' => 'mail', 'config' => [
+                'subject'   => $d['thanks']['subject'],
+                'body_html' => $d['thanks']['body_html'],
+                'cta_url'   => '',
+                'cta_text'  => '',
+            ], 'x' => 40, 'y' => 1760];
+            $e[] = ['from' => 'n8', 'port' => 'out', 'to' => 'n9'];
+            $e[] = ['from' => 'n9', 'port' => 'out', 'to' => 'n15'];
+        } else {
+            $e[] = ['from' => 'n8', 'port' => 'out', 'to' => 'n15'];
+        }
 
         // Nachfass-Strecke nur, wenn es Mails dafuer gibt. Eine leere Sequenz
         // wuerde das Backend beim Aktivieren zu Recht ablehnen.
@@ -95,7 +116,7 @@ class ArFunnelGraph
             $n[] = ['key' => 'n11', 'type' => 'sequence',
                 'config' => ['steps' => $seq2], 'x' => 580, 'y' => 1180];
             $n[] = ['key' => 'n12', 'type' => 'condition',
-                'config' => ['check' => 'purchased', 'within_hours' => 72], 'x' => 580, 'y' => 1340];
+                'config' => ['check' => $check, 'within_hours' => 72], 'x' => 580, 'y' => 1340];
 
             $e[] = ['from' => 'n6',  'port' => 'no',  'to' => 'n10'];
             $e[] = ['from' => 'n10', 'port' => 'out', 'to' => 'n11'];
