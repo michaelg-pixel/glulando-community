@@ -1,16 +1,25 @@
 <?php
 /**
- * glulando.de — ArMailSender v1.1 (26.08.2026)
+ * glulando.de — ArMailSender v1.2 (26.08.2026)
  *
- * v1.1: Der Abmeldelink zeigt jetzt auf /api/v1/ab/… statt auf /ab/….
- *       Grund: index.php gibt Nicht-/api/-Pfade nur an den Router weiter,
- *       wenn dort ein eigener Dispatch-Block steht — fuer /ab/ fehlte er.
- *       Der Klick waere in der App-Huelle gelandet und die Abmeldung
- *       waere wirkungslos geblieben. Ein nicht funktionierender
- *       Abmeldelink ist der teuerste Fehler im ganzen Versandweg
- *       (§ 7 UWG, Beschwerden statt Abmeldungen). Der kurze Pfad bleibt
- *       registriert und kann zurueckgeholt werden, sobald index.php einen
- *       Dispatch-Block hat.
+ * v1.2: Mehrere Absender je Konto. Wer sendet, entscheidet jetzt
+ *       ArSenderService::resolve() — wahlweise eine bestimmte Adresse
+ *       (`$senderId`, z. B. die einer Sequenz) oder der Standard des
+ *       Kontos. Hat ein Konto noch keine Zeile in `ar_senders`, greift
+ *       dort der Altbestand aus autoresponder_accounts; der Versand
+ *       bestehender Kampagnen aendert sich dadurch NICHT.
+ *       Das Impressum kommt aus derselben Quelle: eine Domain darf ein
+ *       eigenes fuehren (zwei Marken, zwei Anbieter), sonst gilt das des
+ *       Kontos. Der Fuss baut nur noch auf einem fertigen Text auf und
+ *       kennt die Herkunft nicht mehr.
+ *
+ * v1.1: Der Abmeldelink zeigt auf /api/v1/ab/… statt auf /ab/…. Grund:
+ *       index.php gibt Nicht-/api/-Pfade nur an den Router weiter, wenn
+ *       dort ein eigener Dispatch-Block steht — fuer /ab/ fehlte er. Der
+ *       Klick waere in der App-Huelle gelandet und die Abmeldung waere
+ *       wirkungslos geblieben. Ein nicht funktionierender Abmeldelink ist
+ *       der teuerste Fehler im ganzen Versandweg (§ 7 UWG, Beschwerden
+ *       statt Abmeldungen).
  *
  * Versendet Kampagnenmails EINES Autoresponder-Kunden ueber Amazon SES,
  * unter dessen eigener Absenderdomain und mit dessen Impressum.
@@ -22,10 +31,11 @@
  * MailService bleibt unveraendert und weiter zustaendig fuer alles
  * Transaktionale.
  *
- * DREI SPERREN VOR JEDEM VERSAND — jede einzelne bricht ab:
- *   1. Domain nicht bestaetigt  → gar nichts geht raus
+ * VIER SPERREN VOR JEDEM VERSAND — jede einzelne bricht ab:
+ *   1. Kein sendefaehiger Absender (Domain nicht bestaetigt)
  *   2. Adresse auf der Sperrliste (Bounce/Beschwerde)
- *   3. Monatskontingent erschoepft → Versand PAUSIERT, nicht still verworfen
+ *   3. AWS nicht eingerichtet
+ *   4. Monatskontingent erschoepft → Versand PAUSIERT, nicht still verworfen
  *
  * Der Grund kommt als Text zurueck (`reason`), damit die Oberflaeche dem
  * Kunden sagen kann, WARUM nichts passiert ist.
@@ -41,9 +51,6 @@ use Glulando\Core\Database;
 
 class ArMailSender
 {
-    /** Absender-Postfach, solange der Kunde keins gewaehlt hat. */
-    private const DEFAULT_LOCAL = 'kontakt';
-
     /** Praefix des Abmeldepfads. Siehe Kopfkommentar v1.1. */
     private const UNSUB_PATH = '/api/v1/ab/';
 
@@ -52,12 +59,13 @@ class ArMailSender
     /**
      * Eine Kampagnenmail senden.
      *
+     * @param int|null $senderId Bestimmte Absenderadresse (z. B. die einer
+     *                           Sequenz). null = Standard des Kontos.
      * @return array{ok:bool,reason:string,message_id:string}
      */
-    public static function send(int $webappId, array $to, string $subject, string $html): array
+    public static function send(int $webappId, array $to, string $subject, string $html, ?int $senderId = null): array
     {
         $email = strtolower(trim((string)($to['email'] ?? '')));
-        $name  = trim((string)($to['name'] ?? ''));
         $cid   = (int)($to['contact_id'] ?? 0);
 
         if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
@@ -70,7 +78,7 @@ class ArMailSender
         $acc = self::account($webappId);
         if (!$acc) return self::out(false, 'Kein Autoresponder-Konto zu diesem Bereich.');
 
-        $ready = self::ready($acc);
+        $ready = self::ready($acc, $senderId);
         if (!$ready['ok']) return self::out(false, $ready['reason']);
 
         // Sperrliste: eine tote oder beschwerdefuehrende Adresse wird nie
@@ -80,16 +88,15 @@ class ArMailSender
             return self::out(false, 'Adresse steht auf der Sperrliste.');
         }
 
-        $domain = (string)$acc->sending_domain;
-        $local  = self::localPart((string)($acc->from_local ?? ''));
-        $from   = $local . '@' . $domain;
+        $s = ArSenderService::resolve($acc, $senderId);
+        if (empty($s['ok'])) return self::out(false, (string)$s['reason']);
 
-        $body = self::withFooter($html, $acc, $cid, $email);
+        $body = self::withFooter($html, self::imprintFor($acc, $s), $cid, $email);
 
         $res = (new AwsSesClient())->send([
-            'from'      => $from,
-            'from_name' => trim((string)($acc->from_name ?? '')) ?: $domain,
-            'reply_to'  => (string)($acc->reply_to ?? ''),
+            'from'      => (string)$s['from'],
+            'from_name' => (string)$s['from_name'],
+            'reply_to'  => (string)($s['reply_to'] ?? ''),
             'to'        => $email,
             'subject'   => $subject,
             'html'      => $body,
@@ -110,14 +117,19 @@ class ArMailSender
      *
      * @return array{ok:bool,reason:string}
      */
-    public static function ready(object $acc): array
+    public static function ready(object $acc, ?int $senderId = null): array
     {
         if ((string)($acc->status ?? '') !== 'active') {
             return ['ok' => false, 'reason' => 'Konto ist nicht aktiv.'];
         }
-        if ((string)($acc->domain_status ?? 'none') !== 'verified' || empty($acc->sending_domain)) {
-            return ['ok' => false, 'reason' => 'Absenderdomain ist noch nicht bestätigt.'];
+
+        // Prueft in einem Schritt: gibt es einen Absender, und ist dessen
+        // Domain bestaetigt? Der Altbestand wird dort mit abgedeckt.
+        $s = ArSenderService::resolve($acc, $senderId);
+        if (empty($s['ok'])) {
+            return ['ok' => false, 'reason' => (string)$s['reason']];
         }
+
         if (!(new AwsSesClient())->configured()) {
             return ['ok' => false, 'reason' => 'Versand ist derzeit nicht verfügbar.'];
         }
@@ -179,6 +191,19 @@ class ArMailSender
         }
     }
 
+    /**
+     * Welches Impressum unter diese Mail gehoert. Ein eigenes an der Domain
+     * schlaegt das des Kontos — wer unter zwei Marken sendet, braucht zwei
+     * Anschriften. Ohne beides bleibt der Text leer und der Fuss weist
+     * sichtbar darauf hin.
+     */
+    private static function imprintFor(object $acc, array $sender): string
+    {
+        $own = trim((string)($sender['imprint'] ?? ''));
+        if ($own !== '') return $own;
+        return trim((string)($acc->imprint ?? ''));
+    }
+
     private static function quotaExceeded(object $acc): bool
     {
         $u = self::usage($acc);
@@ -208,11 +233,11 @@ class ArMailSender
 
     /**
      * Abmeldelink und Impressum anhaengen. Beides ist Pflicht in jeder
-     * Werbemail (§ 7 UWG, § 5 DDG). Fehlt das Impressum des Kunden, wird
-     * trotzdem gesendet — aber mit deutlichem Hinweis im Fuss, damit die
-     * Luecke auffaellt und nicht unbemerkt bleibt.
+     * Werbemail (§ 7 UWG, § 5 DDG). Fehlt das Impressum, wird trotzdem
+     * gesendet — aber mit deutlichem Hinweis im Fuss, damit die Luecke
+     * auffaellt und nicht unbemerkt bleibt.
      */
-    private static function withFooter(string $html, object $acc, int $contactId, string $email): string
+    private static function withFooter(string $html, string $imprint, int $contactId, string $email): string
     {
         $base  = rtrim(getenv('APP_URL') ?: 'https://glulando.de', '/');
         $token = self::unsubToken($contactId);
@@ -220,8 +245,7 @@ class ArMailSender
             ? $base . self::UNSUB_PATH . rawurlencode($token)
             : $base . '/unsubscribe?t=' . urlencode(UnsubscribeService::makeToken($email));
 
-        $imprint = trim((string)($acc->imprint ?? ''));
-        $imprint = $imprint !== ''
+        $imprint = trim($imprint) !== ''
             ? nl2br(htmlspecialchars($imprint, ENT_QUOTES, 'UTF-8'))
             : '<em>Impressum noch nicht hinterlegt.</em>';
 
@@ -247,18 +271,6 @@ class ArMailSender
         $t = html_entity_decode($t, ENT_QUOTES, 'UTF-8');
         $t = preg_replace("/\n{3,}/", "\n\n", (string)$t);
         return trim((string)$t);
-    }
-
-    /**
-     * Nur erlaubte Zeichen im Postfachnamen. Ein ungeprueftes Feld landet
-     * sonst direkt im Absenderkopf.
-     */
-    private static function localPart(string $raw): string
-    {
-        $l = strtolower(trim($raw));
-        $l = preg_replace('/[^a-z0-9._\-]/', '', $l) ?? '';
-        $l = trim($l, '.-_');
-        return $l !== '' ? mb_substr($l, 0, 64) : self::DEFAULT_LOCAL;
     }
 
     private static function secret(): string
