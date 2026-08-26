@@ -1,13 +1,16 @@
 <?php
 /**
- * ArFunnelAiService v1.1 (26.08.2026)
- * v1.1: ENTWURF UND AUFBAU GETRENNT. draft() liefert nur die Texte, graph()
- *       baut daraus die Elemente. Grund: wer nach 60 Sekunden eine fertige
- *       Kampagne mit neun unpassenden Mails vorfindet, loescht sie komplett.
- *       Jetzt entscheidet der Nutzer vor dem Anlegen.
- *       Der Entwurf reist ueber den Browser zurueck — eine Zwischenablage
- *       auf dem Server waere ein weiterer Zustand, der ablaufen, verwaisen
- *       und mandantenweise abgesichert werden muesste.
+ * ArFunnelAiService v1.2 (26.08.2026)
+ * v1.2: DIGISTORE24-LINK WIRD ERKANNT. Aus einem Promolink kommen
+ *       Produkt-Id, Name und Preis. Zwei Folgen:
+ *       • Die KI bekommt den echten Preis als Tatsache und muss ihn nicht
+ *         verschweigen (erfinden darf sie ihn ohnehin nie).
+ *       • Beim Start "Kauf ueber Digistore24" traegt die Kampagne die echte
+ *         Produkt-Id — sonst wuerde JEDER Kauf des Mandanten sie ausloesen.
+ *       Die Kauf-BEDINGUNG bleibt bewusst produktunabhaengig: der Runner
+ *       prueft dort nur contacts.meta.purchased, eine Produkt-Id waere dort
+ *       Zierde ohne Wirkung.
+ * v1.1: Entwurf und Aufbau getrennt (draft/graph).
  *
  * Baut aus einer Verkaufsseite (URL) einen kompletten Kampagnen-Graphen
  * fuer die Buehne: Tags setzen/entfernen, Sequenzen, Wartezeiten,
@@ -44,11 +47,13 @@ class ArFunnelAiService
             return ['ok' => false, 'msg' => 'Die Verkaufsseite konnte nicht gelesen werden.'];
         }
 
-        $data = self::ask($wid, $page, $url, $extra);
+        $prod = self::product($url);
+        $data = self::ask($wid, $page, $url, $extra, $prod);
         if (!$data) {
             return ['ok' => false, 'msg' => 'Die KI hat keine verwertbare Antwort geliefert.'];
         }
 
+        $data['product'] = $prod;
         $d = self::clean($data, $url);
         if (count($d['seq1']) < 2) {
             return ['ok' => false, 'msg' => 'Die KI hat zu wenige Mails geliefert.'];
@@ -75,8 +80,49 @@ class ArFunnelAiService
             'ok'    => true,
             'msg'   => 'Kampagne erstellt.',
             'name'  => $d['name'],
-            'nodes' => self::nodes($start, $d, $url),
+            'nodes' => self::nodes($start, $d),
             'edges' => self::edges(),
+        ];
+    }
+
+    // ────────────────────────────────────────────── Produkt
+
+    /**
+     * Erkennt Digistore24-, Custom-Domain- und Amazon-Links. Kein Treffer
+     * ist der Normalfall und kein Fehler — dann bleibt alles leer.
+     */
+    private static function product(string $url): array
+    {
+        $out = ['id' => '', 'name' => '', 'price' => 0.0, 'source' => ''];
+        try {
+            $p = Ds24SalesPageFetcher::parsePromolink($url);
+            if (!$p) return $out;
+
+            $id = preg_replace('/[^a-zA-Z0-9_-]/', '', (string)($p['product_id'] ?? ''));
+            $out['id'] = mb_substr((string)$id, 0, 40);
+            // Nur eine reine Zahl ist eine echte Digistore24-Produktnummer.
+            // cd_/az_ sind Ersatzschluessel und taugen nicht fuer den IPN.
+            $out['source'] = preg_match('/^\d+$/', $out['id']) ? 'ds24'
+                : (strncmp($out['id'], 'az_', 3) === 0 ? 'amazon' : 'custom');
+
+            $f = (new Ds24SalesPageFetcher())->fetchByPromolink($url);
+            $out['name']  = mb_substr(trim((string)($f['name'] ?? '')), 0, 120);
+            $out['price'] = round((float)($f['price_eur'] ?? 0), 2);
+        } catch (\Throwable $e) {
+            error_log('[ArFunnelAi] product: ' . $e->getMessage());
+        }
+        return $out;
+    }
+
+    private static function cleanProduct($in): array
+    {
+        $p = is_array($in) ? $in : [];
+        $src = (string)($p['source'] ?? '');
+        return [
+            'id'     => mb_substr(preg_replace('/[^a-zA-Z0-9_-]/', '', (string)($p['id'] ?? '')), 0, 40),
+            'name'   => mb_substr(trim((string)($p['name'] ?? '')), 0, 120),
+            'price'  => max(0.0, min(99999.0, round((float)($p['price'] ?? 0), 2))),
+            'source' => in_array($src, ['ds24', 'amazon', 'custom'], true) ? $src : '',
         ];
     }
 
@@ -89,11 +135,12 @@ class ArFunnelAiService
         $th   = is_array($in['thanks'] ?? null) ? $in['thanks'] : [];
 
         return [
-            'name'   => mb_substr(trim((string)($in['name'] ?? '')), 0, 120) ?: 'Verkaufs-Kampagne',
-            'tag'    => mb_substr($slug, 0, 24),
-            'seq1'   => self::steps($in['seq1'] ?? [], $url, 5),
-            'seq2'   => self::steps($in['seq2'] ?? [], $url, 3),
-            'thanks' => [
+            'name'    => mb_substr(trim((string)($in['name'] ?? '')), 0, 120) ?: 'Verkaufs-Kampagne',
+            'tag'     => mb_substr($slug, 0, 24),
+            'product' => self::cleanProduct($in['product'] ?? []),
+            'seq1'    => self::steps($in['seq1'] ?? [], $url, 5),
+            'seq2'    => self::steps($in['seq2'] ?? [], $url, 3),
+            'thanks'  => [
                 'subject'   => mb_substr(trim((string)($th['subject'] ?? '')), 0, 200)
                                 ?: 'Willkommen an Bord',
                 'body_html' => self::linkify((string)($th['body_html'] ?? ''), $url)
@@ -148,7 +195,7 @@ class ArFunnelAiService
 
     // ────────────────────────────────────────────── Graph
 
-    private static function nodes(string $start, array $d, string $url): array
+    private static function nodes(string $start, array $d): array
     {
         $slug    = $d['tag'];
         $tagLead = mb_substr('funnel-' . $slug, 0, 40);
@@ -156,7 +203,12 @@ class ArFunnelAiService
         $tagNo   = mb_substr('kein-kauf-' . $slug, 0, 40);
 
         $startCfg = [];
-        if ($start === 'start_tag') $startCfg = ['tag' => mb_substr('lead-' . $slug, 0, 40)];
+        if ($start === 'start_tag') {
+            $startCfg = ['tag' => mb_substr('lead-' . $slug, 0, 40)];
+        } elseif ($start === 'start_purchase' && $d['product']['source'] === 'ds24') {
+            // Ohne Produkt-Id wuerde jeder beliebige Kauf die Kampagne starten.
+            $startCfg = ['product_id' => $d['product']['id']];
+        }
 
         return [
             ['key' => 'n1',  'type' => $start,       'config' => $startCfg, 'x' => 300, 'y' => 40],
@@ -208,7 +260,7 @@ class ArFunnelAiService
 
     // ────────────────────────────────────────────── KI
 
-    private static function ask(int $wid, string $page, string $url, string $extra): ?array
+    private static function ask(int $wid, string $page, string $url, string $extra, array $prod): ?array
     {
         $system = "Du bist Verkaufstexter fuer den deutschen Markt (DACH). "
             . "Du bekommst den Text einer Verkaufsseite und schreibst daraus eine "
@@ -224,7 +276,7 @@ class ArFunnelAiService
             . "- Setze in jede Mail von seq1 und seq2 genau EINMAL den Platzhalter "
             . "{{LINK}} an der Stelle, an der der Link zum Angebot stehen soll. "
             . "ERFINDE NIEMALS URLs, Preise, Zahlen, Studien oder Testimonials, die "
-            . "nicht im Seitentext stehen.\n"
+            . "nicht im Seitentext oder in den bekannten Angaben stehen.\n"
             . "- Keine Heils-, Gesundheits- oder Einkommensversprechen (UWG). "
             . "Keine Wortkombinationen wie 'garantiert reich' oder 'sicheres Einkommen'.\n"
             . "- delay_amount/delay_unit ist der Abstand zur VORHERIGEN Mail. "
@@ -236,7 +288,19 @@ class ArFunnelAiService
             . '"thanks":{"subject":"","body_html":""}}';
 
         $user = "Verkaufsseite: " . $url . "\n\nSeitentext:\n" . $page;
-        if ($extra !== '') $user .= "\n\nZusaetzliche Vorgabe des Nutzers:\n" . mb_substr($extra, 0, 600);
+
+        // Gesicherte Angaben aus dem Haendlersystem. Nur was hier steht, darf
+        // als Zahl genannt werden — alles andere waere geraten.
+        $facts = [];
+        if ($prod['name'] !== '')  $facts[] = 'Produktname: ' . $prod['name'];
+        if ($prod['price'] > 0)    $facts[] = 'Preis: ' . number_format($prod['price'], 2, ',', '.') . ' EUR';
+        if ($facts) {
+            $user .= "\n\nBekannte Angaben (gesichert, duerfen genannt werden):\n"
+                . implode("\n", $facts);
+        }
+        if ($extra !== '') {
+            $user .= "\n\nZusaetzliche Vorgabe des Nutzers:\n" . mb_substr($extra, 0, 600);
+        }
 
         try {
             $ai  = new AiService();
