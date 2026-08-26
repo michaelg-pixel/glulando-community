@@ -4,9 +4,10 @@
 // (kein "Freebie", "Optin-Strecke", "DOI", "Lead") – stattdessen Alltagssprache.
 // Verdienst-ZIEL darf benannt werden, aber: keine Betraege, keine Zeitraeume,
 // keine Stueckzahlen, keine Garantien, keine Screenshots (UWG 5 / 5a Abs. 4).
-// "Kein Verkaufswebinar" gilt fuer den Workshop SELBST – der Community-Hinweis
-// im Footer (dort werden auch kostenpflichtige Produkte vorgestellt) bleibt
-// zwingend stehen, sonst waere die Aussage irrefuehrend (UWG 5a Abs. 4).
+// 26.08.2026: Alle "Kein Verkaufswebinar"-Aussagen entfernt – im Workshop wird
+// ein Angebot vorgestellt, die Aussage waere irrefuehrend gewesen. Fokus jetzt
+// auf: Anmeldung + Teilnahme kostenlos, keine Zahlungsdaten, kein Abo.
+// Der Produkt-Hinweis im Footer-Disclaimer bleibt zwingend stehen (UWG 5a Abs. 4).
 // TODO: og-image.jpg (1200x630) unter /public/optinpilot/ ablegen.
 header('Content-Type: text/html; charset=utf-8');
 ?><!DOCTYPE html>
@@ -15,11 +16,11 @@ header('Content-Type: text/html; charset=utf-8');
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kostenloser Workshop: Die Abkürzung zur eigenen E-Mail-Liste | OptinPilot</title>
-<meta name="description" content="Kostenloser Workshop, 60 Minuten: Wie du eine E-Mail-Liste aufbaust, ohne Technik, ohne eigenes Gratis-Geschenk und ohne Website. Kein Verkaufswebinar – der Start für alle, die Affiliate-Produkte bewerben wollen.">
+<meta name="description" content="Kostenloser Workshop, 60 Minuten: Wie du eine E-Mail-Liste aufbaust, ohne Technik, ohne eigenes Gratis-Geschenk und ohne Website. Anmeldung in 30 Sekunden – der Start für alle, die Affiliate-Produkte bewerben wollen.">
 <meta name="robots" content="noindex,follow">
 <meta name="theme-color" content="#070b12">
 <meta property="og:title" content="Die Abkürzung zur eigenen E-Mail-Liste – kostenloser Workshop">
-<meta property="og:description" content="60 Minuten am offenen Bildschirm: E-Mail-Liste aufbauen ohne Technik, ohne eigenes Gratis-Geschenk, ohne Website. Kein Verkaufswebinar. Danach Austausch in der Community.">
+<meta property="og:description" content="60 Minuten am offenen Bildschirm: E-Mail-Liste aufbauen ohne Technik, ohne eigenes Gratis-Geschenk, ohne Website. Anmeldung kostenlos. Danach Austausch in der Community.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://glulando.de/optinpilot/partner">
 <meta property="og:image" content="https://glulando.de/optinpilot/og-image.jpg">
@@ -59,10 +60,10 @@ p{margin:0 0 14px;color:var(--mut)}
 .ticks{list-style:none;margin:18px 0 0;padding:0;display:grid;gap:10px}
 .ticks li{position:relative;padding-left:30px;color:#c3cede;font-size:15px}
 .ticks li::before{content:"✓";position:absolute;left:0;top:-1px;width:20px;height:20px;border-radius:50%;background:rgba(34,197,94,.15);color:var(--acc);font-size:12px;display:grid;place-items:center;font-weight:700}
-.nosell{margin-top:18px;padding:14px 16px;border:1px solid rgba(56,189,248,.3);background:rgba(56,189,248,.07);border-radius:12px;display:flex;gap:12px;align-items:flex-start}
-.nosell .ni{font-size:20px;line-height:1.2;flex:0 0 auto}
-.nosell p{margin:0;font-size:14px;color:#c3cede}
-.nosell strong{color:#7dd3fc}
+.freeinfo{margin-top:18px;padding:14px 16px;border:1px solid rgba(56,189,248,.3);background:rgba(56,189,248,.07);border-radius:12px;display:flex;gap:12px;align-items:flex-start}
+.freeinfo .ni{font-size:20px;line-height:1.2;flex:0 0 auto}
+.freeinfo p{margin:0;font-size:14px;color:#c3cede}
+.freeinfo strong{color:#7dd3fc}
 .hgrid{display:grid;gap:28px;align-items:start}
 @media(min-width:900px){
   .hgrid{grid-template-columns:1fr 1fr;gap:40px}
@@ -128,7 +129,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
 <section class="hero">
   <div class="wrap hgrid">
     <div>
-      <div class="badge"><span class="dot"></span> Kostenlos &middot; 60 Minuten &middot; Kein Verkaufswebinar</div>
+      <div class="badge"><span class="dot"></span> Kostenlos &middot; 60 Minuten &middot; Ohne Vorkenntnisse</div>
       <h1>Die <span class="hl">Abkürzung</span> zur eigenen E-Mail-Liste – ohne Technik, ohne eigenes Gratis-Geschenk, ohne <span class="hlw">wochenlange Vorarbeit</span></h1>
       <p class="lead">Wer Affiliate-Produkte bewerben will, braucht zuerst Menschen, die er erreichen kann. Genau das baue ich im kostenlosen Workshop vor deinen Augen auf: ein fertiges Geschenk zum Verschenken, eine Anmeldeseite und die automatische Auslieferung – alles an einem Nachmittag statt in Wochen.</p>
       <ul class="ticks">
@@ -140,9 +141,9 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
         <li>Jeder Schritt wird am Bildschirm gezeigt. Kein Vortrag, kein Theorieteil</li>
         <li>Danach Austausch in der Community – inklusive Insider-Handbuch für deine E-Mails</li>
       </ul>
-      <div class="nosell">
-        <span class="ni">🙅</span>
-        <p><strong>Kein Verkaufswebinar.</strong> Am Ende kommt keine Preisfolie, kein Countdown und kein „nur heute“. Die 60 Minuten bestehen aus dem Aufbau am Bildschirm – nicht aus einem Vortrag, der auf ein Angebot zuläuft.</p>
+      <div class="freeinfo">
+        <span class="ni">🎟️</span>
+        <p><strong>Die Anmeldung ist kostenlos.</strong> Keine Zahlungsdaten, keine Kreditkarte, kein Abo, keine versteckten Kosten. Name und E-Mail genügen – der Zugangslink kommt sofort.</p>
       </div>
     </div>
 
@@ -164,7 +165,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
           <span class="gi">🎁</span>
           <p><strong>Für alle Teilnehmer:</strong> mein Insider-Handbuch für E-Mails – warum manche Betreffzeilen geöffnet werden und andere nicht. Liegt im Anschluss in der Community für dich bereit.</p>
         </div>
-        <p class="mini">Kostenlos &middot; Keine Zahlungsdaten &middot; Kein Verkaufsgespräch &middot; Abmeldung jederzeit</p>
+        <p class="mini">Kostenlos &middot; Keine Zahlungsdaten &middot; Kein Abo &middot; Abmeldung jederzeit</p>
       </div>
     </div>
   </div>
@@ -241,7 +242,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
     <div class="cards">
       <div>
         <h2>Nach dem Workshop geht es weiter</h2>
-        <p class="note">Mit deiner Anmeldung bekommst du Zugang zur Community. Dort liegt das Handbuch für dich bereit, dort kannst du Fragen stellen und siehst, wie andere gerade ihre erste Liste aufbauen. Kein Countdown, kein Druck, kein Verkaufsgespräch, kein Anruf.</p>
+        <p class="note">Mit deiner Anmeldung bekommst du Zugang zur kostenlosen Community. Dort liegt das Handbuch für dich bereit, dort kannst du Fragen stellen und siehst, wie andere gerade ihre erste Liste aufbauen.</p>
         <p style="margin-top:18px">Der Workshop endet also nicht mit dem Abspann. Wer nach 60 Minuten an einer Stelle hängt, fragt einfach – statt allein weiterzuprobieren.</p>
         <p style="margin-top:18px">Was ich nicht mache: Einkommensversprechen, Kontostand-Screenshots oder „passives Einkommen über Nacht“. Ich zeige dir den Aufbau und die Weiterempfehlung. Ob und was du damit verdienst, hängt von dir, deinem Thema und deinen Besuchern ab.</p>
       </div>
@@ -276,10 +277,10 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
 <section style="padding-top:0">
   <div class="wrap" style="max-width:760px">
     <h2>Häufige Fragen</h2>
-    <details><summary>Wird im Workshop etwas verkauft?</summary><p>Nein. Es ist kein Verkaufswebinar: keine Preisfolie am Ende, kein Countdown, kein Verkaufsgespräch und kein Anruf. Die 60 Minuten bestehen aus dem Aufbau am Bildschirm. Danach kommst du in die kostenlose Community – dort werden auch kostenpflichtige Produkte vorgestellt, ansehen musst du dir davon nichts.</p></details>
+    <details><summary>Was kostet die Teilnahme?</summary><p>Nichts. Die Anmeldung und der Workshop sind kostenlos: keine Zahlungsdaten, keine Kreditkarte, kein Abo, keine versteckten Kosten. Auch der anschließende Zugang zur Community kostet dich nichts.</p></details>
+    <details><summary>Muss ich etwas kündigen?</summary><p>Nein. Es entsteht kein Vertrag und kein laufendes Abo. Du kannst dich jederzeit mit einem Klick aus den E-Mails abmelden.</p></details>
     <details><summary>Ich bin blutiger Anfänger. Ist das trotzdem etwas für mich?</summary><p>Ja, der Workshop ist genau dafür gemacht. Es wird nichts vorausgesetzt außer einem Rechner oder Handy und einer E-Mail-Adresse. Alles wird von Anfang an gezeigt.</p></details>
     <details><summary>Warum brauche ich überhaupt eine E-Mail-Liste?</summary><p>Weil du sonst niemanden hast, dem du ein Angebot zeigen kannst. Ein Affiliate-Link nützt nichts, wenn ihn keiner sieht. Die Liste ist die Grundlage – erst danach lohnt sich alles Weitere.</p></details>
-    <details><summary>Kostet der Workshop etwas?</summary><p>Nein. Keine Kosten, keine Zahlungsdaten, kein Abo.</p></details>
     <details><summary>Live oder aufgezeichnet?</summary><p>Aufgezeichnet, aber mit festen Startzeiten. Du wählst den Zeitpunkt, der in deinen Tag passt.</p></details>
     <details><summary>Brauche ich eine eigene Website, eine Domain oder WordPress?</summary><p>Nein. Deine Anmeldeseite bekommt automatisch eine eigene Internetadresse, die du überall weitergeben kannst. Ein Hosting-Paket oder eine WordPress-Installation sind nicht nötig.</p></details>
     <details><summary>Muss ich das Geschenk selbst schreiben?</summary><p>Nein. Im Workshop zeige ich, woher fertige E-Books, Checklisten und Videokurse kommen, die du verschenken darfst. Wer schon eigenes Material hat, bindet stattdessen das ein.</p></details>
@@ -288,7 +289,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
     <details><summary>Ist das rechtlich sauber?</summary><p>Die doppelte Anmeldebestätigung, die Protokollierung der Einwilligung und der nötige Vertrag zur Datenverarbeitung sind eingebaut. Für Impressum, Datenschutzerklärung und deine eigenen E-Mails bleibst du verantwortlich – das ist keine Rechtsberatung.</p></details>
     <div style="margin-top:26px">
       <a class="btn" href="#anmeldung">Jetzt kostenlos Platz sichern</a>
-      <p class="mini">Kostenlos &middot; Keine Zahlungsdaten &middot; Kein Verkaufswebinar</p>
+      <p class="mini">Kostenlos &middot; Keine Zahlungsdaten &middot; Kein Abo</p>
     </div>
   </div>
 </section>
@@ -302,7 +303,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
       <a href="/legal/widerrufsbelehrung">Widerrufsbelehrung</a>
       <a href="#" data-gl-cookie-settings>Cookie-Einstellungen</a>
     </div>
-    <p class="disc" style="margin-top:16px">Hinweis: Der Workshop hat informativen Charakter. Mit der Anmeldung erhältst du Zugang zu einer kostenlosen Community, in der auch kostenpflichtige Produkte vorgestellt werden. Es werden keine Einkommen oder Ergebnisse zugesichert; Ergebnisse hängen von individuellen Faktoren ab.</p>
+    <p class="disc" style="margin-top:16px">Hinweis: Der Workshop hat informativen Charakter; Anmeldung und Teilnahme sind kostenlos. Im Workshop sowie in der anschließenden kostenlosen Community werden auch kostenpflichtige Produkte vorgestellt. Es werden keine Einkommen oder Ergebnisse zugesichert; Ergebnisse hängen von individuellen Faktoren ab.</p>
     <p style="margin-top:12px">&copy; <?= date('Y') ?> Glulando</p>
   </div>
 </footer>
