@@ -7,13 +7,15 @@
 // direkte Zuschreibungen von Situation, Finanzlage oder Misserfolg als
 // "Personal Attributes"-Verstoss.
 //
+// 26.08.2026 (2): Kosten-Hinweis-Box (.freebox) im Hero komplett entfernt
+// (HTML + CSS). Die Aussagen "kostenlos / keine Zahlungsdaten / kein Abo"
+// stehen weiterhin im Badge, in der Formularkarte (.mini), in der
+// Trust-Sektion und in der FAQ – der Pflichthinweis auf den kommerziellen
+// Zweck (UWG 5a Abs. 4) bleibt in Trust-Sektion und Footer-Disclaimer.
+//
 // 26.08.2026: Alle "Kein Verkaufswebinar"-Aussagen entfernt (Badge, Hero-Kasten,
 // Formularkarte, Trust-Sektion, FAQ, CTA-Zeile, Meta-Tags). Im Workshop wird ein
 // Angebot vorgestellt – die Aussage waere irrefuehrend gewesen (UWG 5).
-// Neuer Fokus: Anmeldung/Teilnahme kostenlos, keine Zahlungsdaten, kein Abo.
-// Der Hinweis, dass die eingesetzte Software vorgestellt wird, bleibt zwingend
-// stehen (UWG 5a Abs. 4 – kommerzieller Zweck muss erkennbar sein).
-// CSS-Klasse .nosale -> .freebox umbenannt (Inhalt ist jetzt der Kosten-Hinweis).
 //
 // 24.08.2026: scroll-fx.js eingebunden (Reveal-Effekte beim Scrollen,
 // Lesefortschritt, Card-Hover). Rein additiv, fail-silent, respektiert
@@ -108,12 +110,6 @@ p{margin:0 0 14px;color:var(--mut)}
 .ticks{list-style:none;margin:18px 0 0;padding:0;display:grid;gap:10px}
 .ticks li{position:relative;padding-left:30px;color:#c3cede;font-size:15px}
 .ticks li::before{content:"✓";position:absolute;left:0;top:-1px;width:20px;height:20px;border-radius:50%;background:rgba(245,158,11,.15);color:var(--warn);font-size:12px;display:grid;place-items:center;font-weight:700}
-/* Kosten-Hinweis (Hero) */
-.freebox{margin:22px 0 0;background:rgba(34,197,94,.07);border:1px solid rgba(34,197,94,.28);border-radius:var(--r);padding:16px 18px}
-.freebox .t{display:block;font-weight:700;color:#7ff0a8;font-size:15px;margin-bottom:10px;line-height:1.35}
-.freebox ul{list-style:none;margin:0;padding:0;display:grid;gap:9px}
-.freebox li{position:relative;padding-left:22px;font-size:14px;color:#c3cede;line-height:1.55}
-.freebox li::before{content:"–";position:absolute;left:2px;top:-1px;color:var(--acc);font-weight:800}
 /* Grid Hero */
 .hgrid{display:grid;gap:28px;align-items:start}
 @media(min-width:900px){
@@ -179,16 +175,6 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
       <div class="badge"><span class="dot"></span> Kostenlos &middot; 60 Minuten &middot; Ohne Vorkenntnisse</div>
       <h1>E-Mail-Liste aufbauen – <span class="hlw">ohne eigenes Freebie</span>, ohne Website, ohne <span class="hl">Technik-Bastelei</span></h1>
       <p class="lead">Der übliche Weg dauert Wochen: Inhalt schreiben, gestalten, Website aufsetzen, vier Werkzeuge verbinden. Im kostenlosen Online-Workshop läuft ein anderer Weg am offenen Bildschirm ab – von der Auswahl eines fertigen Inhalts bis zur automatischen Auslieferung an neue Kontakte.</p>
-
-      <div class="freebox">
-        <span class="t">Die Anmeldung ist kostenlos</span>
-        <ul>
-          <li>Keine Kosten für die Teilnahme, keine Kreditkarte, keine Zahlungsdaten.</li>
-          <li>Kein Abo, kein Vertrag, nichts, was später gekündigt werden müsste.</li>
-          <li>Name und E-Mail-Adresse genügen – der Zugangslink kommt sofort per E-Mail.</li>
-          <li>60 Minuten wird gearbeitet, nicht präsentiert: der komplette Ablauf läuft am offenen Bildschirm ab, statt in Folien beschrieben zu werden.</li>
-        </ul>
-      </div>
 
       <ul class="ticks">
         <li>Woher fertige Inhalte zum Verschenken kommen – ohne selbst etwas zu schreiben oder zu gestalten</li>
