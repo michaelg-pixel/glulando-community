@@ -1,6 +1,9 @@
 <?php
 /**
- * ArFunnelAiController v1.2 (26.08.2026)
+ * ArFunnelAiController v1.3 (26.08.2026)
+ * v1.3: + POST /flows/ai/rewrite — EINE Mail neu schreiben lassen. Sitzt
+ *       hier, weil der Aufruf denselben Zugang und dieselbe Mandanten-
+ *       pruefung braucht; die Textarbeit macht ArMailAiService.
  * v1.2: start_purchase als Startelement zugelassen. Sinnvoll fuer
  *       Upsell-Strecken nach einem Kauf. Die Produkt-Id setzt der Service
  *       aus dem erkannten Digistore24-Link — der Client kann sie nicht
@@ -10,6 +13,7 @@
  *       den zweiten KI-Aufruf. Ohne Entwurf laeuft es weiter in einem Zug.
  *
  * POST /api/v1/member/autoresponder/flows/ai/preview  {url, extra}
+ * POST /api/v1/member/autoresponder/flows/ai/rewrite  {subject, body_html, ...}
  * POST /api/v1/member/autoresponder/flows/ai          {url, start, draft?}
  *
  * WARUM EIGENER CONTROLLER: MemberAutoresponderFlowController pflegt den
@@ -23,6 +27,7 @@ namespace Glulando\Controllers;
 
 use Glulando\Core\Response;
 use Glulando\Services\ArFunnelAiService;
+use Glulando\Services\ArMailAiService;
 use Glulando\Services\AutoresponderAccountService;
 use Glulando\Services\AutoresponderFlowService as Flow;
 
@@ -44,6 +49,34 @@ class ArFunnelAiController
         if (!$res['ok']) { Response::error($res['msg'], 502); return; }
 
         Response::success(['draft' => $res['draft'], 'url' => $url], 'Entwurf erstellt.');
+    }
+
+    /**
+     * POST /flows/ai/rewrite — eine einzelne Mail ueberarbeiten.
+     *
+     * Bewusst zustandslos: Text rein, Text raus. Uebernommen wird erst,
+     * wenn der Nutzer im Editor auf "Uebernehmen" tippt — so kann eine
+     * misslungene Fassung nichts ueberschreiben.
+     */
+    public function rewrite(array $params = []): void
+    {
+        $ctx = $this->context();
+        if (!$ctx) return;
+
+        $in  = $ctx['in'];
+        $res = ArMailAiService::rewrite(
+            $ctx['wid'],
+            (string)($in['subject'] ?? ''),
+            (string)($in['body_html'] ?? ''),
+            (string)($in['instruction'] ?? ''),
+            (string)($in['cta_url'] ?? '')
+        );
+        if (!$res['ok']) { Response::error($res['msg'], 502); return; }
+
+        Response::success(
+            ['subject' => $res['subject'], 'body_html' => $res['body_html']],
+            $res['msg']
+        );
     }
 
     /** POST /flows/ai — legt die Kampagne an. */
