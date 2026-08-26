@@ -1,8 +1,18 @@
 <?php
 /**
- * glulando.de — ArDoiMailService v1.0 (26.08.2026)
+ * glulando.de — ArDoiMailService v1.1 (26.08.2026)
  *
  * Betreff und Inhalt der Bestaetigungsmail (Double-Opt-in) je Konto.
+ *
+ * v1.1: Der Ersatzweg unter dem Knopf ist jetzt ein ECHTER Link, nicht nur
+ *       die abgedruckte Adresse. Viele Programme wandeln blossen Text
+ *       nicht in einen Verweis um (Outlook im Nur-Text-Modus, einige
+ *       Firmenpostfaecher, Apple Mail bei umbrochenen Adressen) — dort war
+ *       der Ersatzweg bisher nur zum Abtippen. Wer den Knopf nicht sieht,
+ *       weil Bilder oder Formatierungen unterdrueckt werden, hat jetzt
+ *       zwei klickbare Wege. Die Adresse bleibt zusaetzlich lesbar
+ *       abgedruckt: bei reinem Text ist sie dann wenigstens kopierbar.
+ * v1.0: Erste Fassung, Texte je Konto aenderbar.
  *
  * WARUM UEBERHAUPT AENDERBAR: die Bestaetigungsmail ist die erste Nachricht,
  * die ein neuer Kontakt vom Kunden bekommt — und die einzige, die er
@@ -121,10 +131,30 @@ class ArDoiMailService
             . 'style="background:#0891B2;color:#fff;text-decoration:none;font-weight:700;'
             . 'padding:13px 22px;border-radius:10px;display:inline-block">'
             . self::e($c['button']) . '</a></p>'
-            . '<p style="font-size:12.5px;color:#64748b">Falls der Knopf nicht funktioniert: '
-            . '<br>' . $u . '</p>'
+            . self::fallback($u)
             . '<p style="font-size:12.5px;color:#64748b">Du hast dich nicht angemeldet? '
             . 'Dann ignoriere diese Mail einfach — ohne Klick passiert nichts.</p></div>';
+    }
+
+    /**
+     * Ersatzweg unter dem Knopf: EIN schlichter Textlink plus die
+     * abgedruckte Adresse.
+     *
+     * Der Link ist bewusst unterstrichen und blau — er soll auch dann als
+     * Verweis erkennbar sein, wenn das Programm Farben zurueckhaelt.
+     * `word-break` verhindert, dass die lange Adresse die Mail auf dem
+     * Handy in die Breite zieht.
+     */
+    private static function fallback(string $u): string
+    {
+        return '<p style="font-size:12.5px;color:#64748b;margin:0 0 12px">'
+            . 'Der Knopf funktioniert nicht? Dann nutze diesen Link: '
+            . '<a href="' . $u . '" style="color:#0E7490;text-decoration:underline;'
+            . 'font-weight:600">Anmeldung bestätigen</a></p>'
+            . '<p style="font-size:12px;color:#94a3b8;line-height:1.5;margin:0 0 18px;'
+            . 'word-break:break-all">Oder kopiere diese Adresse in deinen Browser:<br>'
+            . '<a href="' . $u . '" style="color:#94a3b8;text-decoration:underline">'
+            . $u . '</a></p>';
     }
 
     // ────────────────────────────────────────────── intern
