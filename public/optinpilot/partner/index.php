@@ -4,6 +4,9 @@
 // (kein "Freebie", "Optin-Strecke", "DOI", "Lead") – stattdessen Alltagssprache.
 // Verdienst-ZIEL darf benannt werden, aber: keine Betraege, keine Zeitraeume,
 // keine Stueckzahlen, keine Garantien, keine Screenshots (UWG 5 / 5a Abs. 4).
+// 26.08.2026 (2): Kosten-Hinweis-Box (.freeinfo) im Hero entfernt (HTML + CSS).
+// Die Aussagen "kostenlos / keine Zahlungsdaten / kein Abo" stehen weiterhin im
+// Badge, in der Formularkarte (.mini), in der FAQ und im Footer-Disclaimer.
 // 26.08.2026: Alle "Kein Verkaufswebinar"-Aussagen entfernt – im Workshop wird
 // ein Angebot vorgestellt, die Aussage waere irrefuehrend gewesen. Fokus jetzt
 // auf: Anmeldung + Teilnahme kostenlos, keine Zahlungsdaten, kein Abo.
@@ -60,10 +63,6 @@ p{margin:0 0 14px;color:var(--mut)}
 .ticks{list-style:none;margin:18px 0 0;padding:0;display:grid;gap:10px}
 .ticks li{position:relative;padding-left:30px;color:#c3cede;font-size:15px}
 .ticks li::before{content:"✓";position:absolute;left:0;top:-1px;width:20px;height:20px;border-radius:50%;background:rgba(34,197,94,.15);color:var(--acc);font-size:12px;display:grid;place-items:center;font-weight:700}
-.freeinfo{margin-top:18px;padding:14px 16px;border:1px solid rgba(56,189,248,.3);background:rgba(56,189,248,.07);border-radius:12px;display:flex;gap:12px;align-items:flex-start}
-.freeinfo .ni{font-size:20px;line-height:1.2;flex:0 0 auto}
-.freeinfo p{margin:0;font-size:14px;color:#c3cede}
-.freeinfo strong{color:#7dd3fc}
 .hgrid{display:grid;gap:28px;align-items:start}
 @media(min-width:900px){
   .hgrid{grid-template-columns:1fr 1fr;gap:40px}
@@ -141,10 +140,6 @@ footer{border-top:1px solid var(--line);padding:26px 0 96px;text-align:center;fo
         <li>Jeder Schritt wird am Bildschirm gezeigt. Kein Vortrag, kein Theorieteil</li>
         <li>Danach Austausch in der Community – inklusive Insider-Handbuch für deine E-Mails</li>
       </ul>
-      <div class="freeinfo">
-        <span class="ni">🎟️</span>
-        <p><strong>Die Anmeldung ist kostenlos.</strong> Keine Zahlungsdaten, keine Kreditkarte, kein Abo, keine versteckten Kosten. Name und E-Mail genügen – der Zugangslink kommt sofort.</p>
-      </div>
     </div>
 
     <div class="hcol">
