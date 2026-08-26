@@ -1,6 +1,10 @@
 <?php
 /**
- * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.7 (25.08.2026)
+ * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.8 (26.08.2026)
+ * v1.8: + Absenderangaben (MemberAutoresponderSenderController). Steht VOR
+ *       dem Domain-Block: erst WER sendet, dann WOHER. Beide Pfade sind
+ *       statisch, die Reihenfolge ist also nur Lesbarkeit — sie folgt der
+ *       Reihenfolge im Menue, damit Route und Oberflaeche zusammenpassen.
  * v1.7: + Absenderdomain (MemberAutoresponderDomainController).
  *       /domain/check steht VOR /domain — auch wenn beide statisch sind,
  *       bleibt damit die Reihenfolge "spezifisch vor allgemein" im ganzen
@@ -27,6 +31,7 @@ use Glulando\Controllers\MemberAutoresponderController;
 use Glulando\Controllers\MemberAutoresponderSequenceController;
 use Glulando\Controllers\MemberAutoresponderFlowController;
 use Glulando\Controllers\MemberAutoresponderDomainController;
+use Glulando\Controllers\MemberAutoresponderSenderController;
 use Glulando\Middleware\AuthMiddleware;
 
 return function ($router) {
@@ -36,6 +41,10 @@ return function ($router) {
         $r->get('/overview',  [MemberAutoresponderController::class, 'overview']);
         $r->post('/activate', [MemberAutoresponderController::class, 'activate']);
         $r->get('/tags',      [MemberAutoresponderController::class, 'tags']);
+
+        // ── Absenderangaben (Postfach, Name, Antwort-an, Impressum) ──
+        $r->get('/sender',  [MemberAutoresponderSenderController::class, 'show']);
+        $r->post('/sender', [MemberAutoresponderSenderController::class, 'save']);
 
         // ── Absenderdomain ────────────────────────────────────────
         $r->post('/domain/check', [MemberAutoresponderDomainController::class, 'check']);
