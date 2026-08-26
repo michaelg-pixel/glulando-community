@@ -1,6 +1,13 @@
 <?php
 /**
- * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.10 (26.08.2026)
+ * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.11 (26.08.2026)
+ * v1.11: + Mehrfach-Absender (MemberArSendersController) auf /senders und
+ *       /domains. Die alten Einzahl-Pfade /sender und /domain bleiben
+ *       registriert und unveraendert — bestehende Oberflaechen und der
+ *       laufende Versand duerfen davon nichts merken. Die neuen Pfade
+ *       stehen VOR den alten, damit beim Lesen sofort sichtbar ist, welcher
+ *       Weg der aktuelle ist. Ein Konflikt besteht nicht: /senders und
+ *       /sender sind verschiedene statische Pfade.
  * v1.10: + Anmeldeformular (MemberAutoresponderFormController). Nur lesend —
  *       die Seite zeigt den Einbettungscode. Die Anmeldungen selbst nimmt
  *       der oeffentliche ArOptinController entgegen (routes-space-webhook).
@@ -40,6 +47,7 @@ use Glulando\Controllers\MemberAutoresponderDomainController;
 use Glulando\Controllers\MemberAutoresponderSenderController;
 use Glulando\Controllers\MemberAutoresponderHealthController;
 use Glulando\Controllers\MemberAutoresponderFormController;
+use Glulando\Controllers\MemberArSendersController;
 use Glulando\Middleware\AuthMiddleware;
 
 return function ($router) {
@@ -56,11 +64,26 @@ return function ($router) {
         // ── Zustellbarkeit (Kontingent, Quoten, Sperrliste) ──────────
         $r->get('/health', [MemberAutoresponderHealthController::class, 'show']);
 
-        // ── Absenderangaben (Postfach, Name, Antwort-an, Impressum) ──
+        // ── Mehrere Absender und Domains (aktueller Weg) ─────────────
+        // Eine Antwort fuer die ganze Seite: /senders liefert beides.
+        $r->get('/senders',  [MemberArSendersController::class, 'index']);
+        $r->post('/senders', [MemberArSendersController::class, 'saveSender']);
+
+        // Tiefere Pfade vor den flacheren.
+        $r->post('/senders/{id}/default', [MemberArSendersController::class, 'makeDefault']);
+        $r->delete('/senders/{id}',       [MemberArSendersController::class, 'deleteSender']);
+
+        $r->post('/domains', [MemberArSendersController::class, 'addDomain']);
+
+        $r->post('/domains/{id}/check',   [MemberArSendersController::class, 'checkDomain']);
+        $r->post('/domains/{id}/imprint', [MemberArSendersController::class, 'saveImprint']);
+        $r->delete('/domains/{id}',       [MemberArSendersController::class, 'deleteDomain']);
+
+        // ── Einzelner Absender (Altbestand, weiter in Betrieb) ───────
         $r->get('/sender',  [MemberAutoresponderSenderController::class, 'show']);
         $r->post('/sender', [MemberAutoresponderSenderController::class, 'save']);
 
-        // ── Absenderdomain ────────────────────────────────────────
+        // ── Einzelne Absenderdomain (Altbestand, weiter in Betrieb) ──
         $r->post('/domain/check', [MemberAutoresponderDomainController::class, 'check']);
         $r->get('/domain',        [MemberAutoresponderDomainController::class, 'show']);
         $r->post('/domain',       [MemberAutoresponderDomainController::class, 'store']);
