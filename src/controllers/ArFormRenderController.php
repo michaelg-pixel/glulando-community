@@ -1,7 +1,14 @@
 <?php
 /**
- * ArFormRenderController v1.1 (26.08.2026)
+ * ArFormRenderController v1.2 (26.08.2026)
  *
+ * v1.2: Das Formular schickt seine eigene Nummer als `form_id` mit. Damit
+ *       kann eine Kampagne mit dem Startelement "Anmeldung bestaetigt" an
+ *       GENAU dieses Formular gebunden werden. Ohne die Nummer startete
+ *       jede solche Kampagne fuer jede Anmeldung des Mandanten — wer zwei
+ *       Freebies betreibt, verschickte beide Abfolgen an jeden Kontakt.
+ *       Gespeichert wird sie in `contacts.source_detail` als `form:{id}`
+ *       (ArOptinController v1.3).
  * v1.1: + Weiterleitung auf die interne Dankeseite (/api/v1/ar/danke/{id}).
  *       Bisher blieb der Besucher nach dem Absenden auf der fremden Seite
  *       und sah eine Zeile Text — der entscheidende Hinweis auf den SPAM-
@@ -131,6 +138,9 @@ class ArFormRenderController
      * Der Ablauf im Browser des Besuchers. Bewusst ohne Abhaengigkeiten und
      * ohne modernes Sprachniveau — der Code laeuft auf fremden Seiten und
      * darf dort nichts voraussetzen.
+     *
+     * `form_id` ist die Nummer DIESES Formulars (C.id). Der Server prueft
+     * sie gegen den Mandanten — sie ist ein Hinweis, keine Vollmacht.
      */
     private const RUNTIME = <<<'JS'
 var m=document.getElementById('glf-'+C.id);
@@ -143,7 +153,7 @@ var ms=m.querySelector('[data-glf-msg]');
 function say(t){if(ms){ms.textContent=t;}}
 fo.addEventListener('submit',function(e){
  e.preventDefault();
- var body={website:'',tag:C.tag,source:location.hostname},meta={};
+ var body={website:'',tag:C.tag,form_id:C.id,source:location.hostname},meta={};
  var d=new FormData(fo);
  d.forEach(function(v,k){
   if(k==='website'){body.website=v;return;}
