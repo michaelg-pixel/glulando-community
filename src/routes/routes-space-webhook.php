@@ -1,21 +1,33 @@
 <?php
 /**
- * glulando — Webhook + Zaehl-Routen v1.9 (Digistore24, Mailjet, SES, Tracking)
+ * glulando — Webhook + Zaehl-Routen v2.0 (Digistore24, Mailjet, SES, Tracking)
+ *
+ * v2.0 26.08.2026: FIX — Abmeldung und Zaehlung waren nicht erreichbar.
+ *   /ab/{token}, /t/o/{token} und /t/c/{token} sind seit v1.6/v1.8 im
+ *   Router registriert, aber index.php gibt Nicht-/api/-Pfade nur weiter,
+ *   wenn dort ein eigener Dispatch-Block steht. Fuer diese drei fehlte er
+ *   — jeder Aufruf waere im SPA-Fallback (app.php) gelandet: Abmeldelink
+ *   ohne Wirkung (§ 7 UWG), Zaehlpixel ohne Bild, Klick ohne Weiterleitung.
+ *   Gleiche Fehlerklasse wie index.php v3.25 (/resources/), v3.45 (/tool/)
+ *   und v3.55 (/wlc/go).
+ *   Behoben ohne Eingriff in index.php: dieselben Controller haengen
+ *   zusaetzlich unter /api/v1/… — dieser Praefix wird immer dispatcht.
+ *   ArMailSender v1.1 und ArTrackingService v1.1 erzeugen ab sofort die
+ *   /api/v1-Adressen. Die kurzen Pfade bleiben registriert: sie schaden
+ *   nicht und funktionieren sofort, sobald index.php einen Dispatch-Block
+ *   bekommt (kurze Pfade werden von Spamfiltern besser bewertet).
  *
  * v1.9 26.08.2026: + Oeffentliche Anmeldung mit Double-Opt-in
  *   POST /api/v1/ar/optin/{webappId} — Formular auf der Seite des Kunden
  *   traegt einen Kontakt als `pending` ein und schickt die
  *   Bestaetigungsmail ueber dessen eigene Absenderdomain.
  *   GET  /api/v1/ar/ok/{token} — Bestaetigung aus dieser Mail.
- *   BEWUSST unter /api/v1/: index.php gibt nur diesen Praefix ohne eigenen
- *   Dispatch-Block an den Router. Ein kuerzerer Pfad (wie /ar/ok/…) liefe
- *   in den SPA-Fallback und der Klick waere wirkungslos.
  *   CORS fuer den POST ist in CorsMiddleware v1.2 freigegeben.
  *
  * v1.8 25.08.2026: + Abmeldung aus Kundenkampagnen
  *   GET/POST /ab/{token} — meldet den KONTAKT ab, nicht die Adresse
- *   plattformweit. Kurzer Pfad, weil er in jeder Kampagnenmail steht.
- *   POST liegt auf demselben Pfad fuer den spaeteren List-Unsubscribe-Kopf.
+ *   plattformweit. POST liegt auf demselben Pfad fuer den spaeteren
+ *   List-Unsubscribe-Kopf.
  *
  * v1.7 25.08.2026: + SES-Ereignisse ueber Amazon SNS
  *   POST /api/webhooks/ses — Bounces und Beschwerden landen in
@@ -27,10 +39,6 @@
  *
  * v1.6 25.08.2026: + Zaehlpixel und Klick-Weiterleitung der Kampagnen-Mails
  *   GET /t/o/{token}.gif  und  GET /t/c/{token}?u=…
- *   Bewusst sehr kurze Pfade: sie stehen in jeder versendeten Mail und
- *   werden von Spamfiltern mitbewertet. Public, ohne Auth — der Empfaenger
- *   ist nicht angemeldet. Registriert in dieser Datei, weil sie nachweislich
- *   geladen wird (die DS24-Webhooks laufen produktiv darueber).
  *
  * v1.5 25.08.2026: + Autoresponder-IPN je Mandant
  *   /api/webhooks/digistore24/ar/{webappId} — aus einem Kauf wird ein
@@ -89,12 +97,16 @@ return function ($router) {
     $router->post('/api/v1/ar/optin/{webappId}', [ArOptinController::class, 'submit']);
     $router->get('/api/v1/ar/ok/{token}',        [ArOptinController::class, 'confirm']);
 
-    // ── v1.6: Zaehlpixel + Klick-Weiterleitung ──────────────────
-    // Kurze Pfade mit Absicht: sie stehen in jeder Mail.
+    // ── v2.0: Zaehlung + Abmeldung unter /api/v1 (erreichbar) ───
+    // Diese Adressen stehen in den versendeten Mails. Siehe Kopf v2.0.
+    $router->get('/api/v1/t/o/{token}', [ArTrackController::class, 'open']);
+    $router->get('/api/v1/t/c/{token}', [ArTrackController::class, 'click']);
+    $router->get('/api/v1/ab/{token}',  [ArUnsubController::class, 'handle']);
+    $router->post('/api/v1/ab/{token}', [ArUnsubController::class, 'handle']);
+
+    // ── v1.6/v1.8: kurze Pfade (bleiben registriert, siehe Kopf v2.0) ──
     $router->get('/t/o/{token}', [ArTrackController::class, 'open']);
     $router->get('/t/c/{token}', [ArTrackController::class, 'click']);
-
-    // ── v1.8: Abmeldung aus Kundenkampagnen ─────────────────────
     $router->get('/ab/{token}',  [ArUnsubController::class, 'handle']);
     $router->post('/ab/{token}', [ArUnsubController::class, 'handle']);
 
