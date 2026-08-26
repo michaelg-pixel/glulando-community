@@ -1,5 +1,12 @@
 /**
- * member-ar-canvas.js v1.6 (25.08.2026)
+ * member-ar-canvas.js v1.7 (26.08.2026)
+ * v1.7: FESTGEFAHRENER VERBINDE-ZUSTAND. Endete ein Zug vom "+" ausserhalb
+ *       der Buehne (Elementeschiene, Fussleiste, Fensterrand), kam nie ein
+ *       pointerup an — "link" blieb gesetzt und ab da lief JEDER weitere
+ *       Klick in endLink() statt in den Editor. Symptom: Kaesten liessen
+ *       sich nicht mehr oeffnen, ohne jede Meldung. Jetzt raeumt jeder neue
+ *       pointerdown zuerst den alten Zustand ab, und der Editor-Aufruf
+ *       laeuft in einem try/catch mit sichtbarer Meldung.
  * v1.6: • ZIEHEN ZUM VERBINDEN. Vom "+" am Kasten auf einen bestehenden
  *         Kasten ziehen. Bisher legte das "+" immer ein NEUES Element an —
  *         zwei vorhandene Kaesten liessen sich ueberhaupt nicht verbinden.
@@ -282,11 +289,17 @@
       if (now - lastOpen < 400) return;
       lastOpen = now;
       S.sel = k;
-      if (window.GLArNodeEditor && typeof window.GLArNodeEditor.open === 'function') {
-        window.GLArNodeEditor.open(S, k);
+      if (!window.GLArNodeEditor || typeof window.GLArNodeEditor.open !== 'function') {
+        err('Editor nicht geladen \u2014 Seite neu laden');
         return;
       }
-      err('Editor nicht geladen \u2014 Seite neu laden');
+      // Ohne Fangnetz waere ein Fehler im Blatt nicht von "nichts passiert"
+      // zu unterscheiden.
+      try {
+        window.GLArNodeEditor.open(S, k);
+      } catch (x) {
+        err('Element l\u00e4sst sich nicht \u00f6ffnen \u2014 Seite neu laden');
+      }
     }
 
     function redrawEdges(st) {
@@ -346,7 +359,16 @@
       if (type) place(type, e.clientX, e.clientY);
     });
 
+    /** Haengengebliebenen Zug abraeumen. Ohne das blockiert ein einziger
+     *  ins Leere gelaufener Verbinde-Zug die ganze Buehne. */
+    function resetGesture() {
+      if (link) { link = null; tmpLine(''); clearTgt(); }
+      drag = null;
+      area.classList.remove('pan');
+    }
+
     area.addEventListener('pointerdown', function (e) {
+      resetGesture();
       var pb = e.target.closest ? e.target.closest('[data-port]') : null;
       if (pb) {
         // Verbinden faengt hier an. Der Klick danach wird verschluckt,
