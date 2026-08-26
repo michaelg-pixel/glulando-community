@@ -1,6 +1,18 @@
 <?php
 /**
- * glulando — Webhook + Zaehl-Routen v2.0 (Digistore24, Mailjet, SES, Tracking)
+ * glulando — Webhook + Zaehl-Routen v2.1 (Digistore24, Mailjet, SES, Tracking)
+ *
+ * v2.1 26.08.2026: + Auslieferung der gebauten Anmeldeformulare
+ *   GET /api/v1/ar/f/{id}       — JavaScript-Einbettung fuer fremde Seiten
+ *   GET /api/v1/ar/f/{id}/hit   — zaehlt eine erfolgreiche Anmeldung
+ *   GET /api/v1/ar/form/{id}    — eigenstaendige Seite zum Verlinken
+ *   Damit bekommt der Formular-Editor endlich einen Ausgang: bis hierher
+ *   liess sich ein Formular bauen und auf "Live" stellen, aber nicht
+ *   einbinden — ArFormService verwies auf einen Controller, den es nicht
+ *   gab. Die Anmeldung selbst nimmt weiterhin ArOptinController entgegen,
+ *   hier wird nichts davon nachgebaut.
+ *   REIHENFOLGE: /f/{id}/hit steht VOR /f/{id}, sonst faengt die Wildcard
+ *   das Wort "hit" als Id ein — gleiche Falle wie bei /flows/catalog.
  *
  * v2.0 26.08.2026: FIX — Abmeldung und Zaehlung waren nicht erreichbar.
  *   /ab/{token}, /t/o/{token} und /t/c/{token} sind seit v1.6/v1.8 im
@@ -66,6 +78,7 @@ use Glulando\Controllers\TransformationDigistoreController;
 use Glulando\Controllers\HermesDigistoreController;
 use Glulando\Controllers\ArDigistoreController;
 use Glulando\Controllers\ArOptinController;
+use Glulando\Controllers\ArFormRenderController;
 use Glulando\Controllers\ArTrackController;
 use Glulando\Controllers\ArUnsubController;
 use Glulando\Controllers\MailjetEventController;
@@ -96,6 +109,12 @@ return function ($router) {
     // ── v1.9: Oeffentliche Anmeldung mit Double-Opt-in ──────────
     $router->post('/api/v1/ar/optin/{webappId}', [ArOptinController::class, 'submit']);
     $router->get('/api/v1/ar/ok/{token}',        [ArOptinController::class, 'confirm']);
+
+    // ── v2.1: Auslieferung der gebauten Formulare ───────────────
+    // Der tiefere Pfad zuerst, siehe Kopf v2.1.
+    $router->get('/api/v1/ar/f/{id}/hit', [ArFormRenderController::class, 'hit']);
+    $router->get('/api/v1/ar/f/{id}',     [ArFormRenderController::class, 'script']);
+    $router->get('/api/v1/ar/form/{id}',  [ArFormRenderController::class, 'page']);
 
     // ── v2.0: Zaehlung + Abmeldung unter /api/v1 (erreichbar) ───
     // Diese Adressen stehen in den versendeten Mails. Siehe Kopf v2.0.
