@@ -1,28 +1,30 @@
 /**
- * member-ar-canvas.js v1.5 (25.08.2026)
- * v1.5: Drei Ergaenzungen an den Kaesten auf der Buehne:
- *       • VERBINDUNG LOESEN direkt an der Linie — ein kleines Kreuz sitzt
- *         auf der Mitte jeder Kante. Vorher musste man den Kasten oeffnen
- *         und dort "Verbindung loesen" suchen.
- *       • KREUZ OBEN RECHTS an jedem Kasten (ausser dem Start, den es
- *         genau einmal geben muss) — entfernt das Element.
- *       • KPI-ZEILE, sobald das Backend Zahlen mitliefert (n.stats).
- *         Ohne Zahlen bleibt die Zeile leer; erfunden wird nichts.
- * v1.4: Klick als zweiter Weg in den Editor.
- * v1.3: Tipp-Schwelle nach Eingabeart.
+ * member-ar-canvas.js v1.6 (25.08.2026)
+ * v1.6: • ZIEHEN ZUM VERBINDEN. Vom "+" am Kasten auf einen bestehenden
+ *         Kasten ziehen. Bisher legte das "+" immer ein NEUES Element an —
+ *         zwei vorhandene Kaesten liessen sich ueberhaupt nicht verbinden.
+ *         Loslassen auf freier Flaeche oeffnet weiterhin die Auswahl.
+ *         Kreise werden abgelehnt, bevor sie entstehen: das Backend wuerde
+ *         sie erst beim Veroeffentlichen bemaengeln, und dann ist die
+ *         Ursache nicht mehr zu sehen.
+ *       • SEQUENZ-CONTAINER. Die Sequenz zeigt ihre Mails gestapelt im
+ *         Kasten (Nummer, Betreff, Abstand). Dafuer haben Kaesten jetzt
+ *         eine variable Hoehe — alle Masse laufen ueber hOf().
+ * v1.5: Kreuz an Kante und Kasten, KPI-Zeile.
  *
  * Kein MutationObserver.
  */
 (function () {
   'use strict';
 
-  var W = 200, H = 92;                // Kastenmass (Platz fuer die KPI-Zeile)
+  var W = 200, H0 = 92;
   var esc = function (s) {
     if (window.GLAutoresponder && window.GLAutoresponder.esc) return window.GLAutoresponder.esc(s);
     return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
     });
   };
+  var err = function (m) { if (typeof Toast !== 'undefined') Toast.error(m); };
 
   var IC = {
     start_doi: '\u2709', start_tag: '\uD83C\uDFF7', start_purchase: '\uD83D\uDCB3',
@@ -37,21 +39,28 @@
       '.gl-arcv.pan{cursor:grabbing}' +
       '.gl-arcv-pane{position:absolute;top:0;left:0;transform-origin:0 0}' +
       '.gl-arcv-svg{position:absolute;top:0;left:0;overflow:visible;pointer-events:none}' +
-      '.gl-arcv-n{position:absolute;width:' + W + 'px;height:' + H + 'px;box-sizing:border-box;padding:9px 11px;background:#fff;border:1px solid #e2e8f0;border-radius:12px;cursor:grab;box-shadow:0 2px 6px rgba(15,23,42,.08);touch-action:none;user-select:none}' +
+      '.gl-arcv-n{position:absolute;width:' + W + 'px;box-sizing:border-box;padding:9px 11px;background:#fff;border:1px solid #e2e8f0;border-radius:12px;cursor:grab;box-shadow:0 2px 6px rgba(15,23,42,.08);touch-action:none;user-select:none;overflow:hidden}' +
       '.gl-arcv-n.sel{border-color:#0891B2;box-shadow:0 0 0 3px rgba(8,145,178,.18)}' +
       '.gl-arcv-n.ev{border-left:4px solid #0891B2}' +
       '.gl-arcv-n.warn{border-color:#f59e0b}' +
+      /* Ziel beim Verbinden — kraeftiger als die Auswahl, damit klar ist, wo die Linie landet. */
+      '.gl-arcv-n.tgt{border-color:#16a34a;box-shadow:0 0 0 4px rgba(22,163,74,.22)}' +
       '.gl-arcv-t{display:flex;align-items:center;gap:7px;font-size:12.5px;font-weight:700;color:#0f172a;padding-right:20px}' +
       '.gl-arcv-s{font-size:11px;color:#94a3b8;margin-top:3px;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
-      /* KPI: eigene Zeile, damit sie den Kurztext nicht verdraengt. */
       '.gl-arcv-k{display:flex;gap:5px;margin-top:6px;flex-wrap:nowrap;overflow:hidden}' +
       '.gl-arcv-k span{font-size:9.5px;font-weight:700;color:#155E75;background:#ECFEFF;border-radius:99px;padding:2px 6px;white-space:nowrap}' +
+      /* Sequenz-Container: eine Zeile je Mail. */
+      '.gl-arcv-sq{margin-top:4px;display:flex;flex-direction:column;gap:2px}' +
+      '.gl-arcv-sqi{display:flex;align-items:center;gap:5px;font-size:10px;line-height:15px;height:15px;background:#F8FAFC;border-radius:5px;padding:0 5px;color:#475569}' +
+      '.gl-arcv-sqi b{color:#0891B2;flex-shrink:0}' +
+      '.gl-arcv-sqi span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
+      '.gl-arcv-sqi em{font-style:normal;color:#94a3b8;flex-shrink:0}' +
+      '.gl-arcv-sqi.more{justify-content:center;color:#94a3b8;background:none}' +
       '.gl-arcv-del{position:absolute;top:4px;right:4px;width:20px;height:20px;border:0;border-radius:6px;background:none;color:#cbd5e1;font-size:15px;line-height:1;cursor:pointer;font-family:inherit;padding:0;display:flex;align-items:center;justify-content:center}' +
       '.gl-arcv-del:hover{background:#fee2e2;color:#dc2626}' +
-      '.gl-arcv-p{position:absolute;width:22px;height:22px;border-radius:50%;border:1px solid #cbd5e1;background:#fff;color:#0891B2;font-size:14px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;font-family:inherit;padding:0;box-shadow:0 1px 3px rgba(15,23,42,.12)}' +
+      '.gl-arcv-p{position:absolute;width:22px;height:22px;border-radius:50%;border:1px solid #cbd5e1;background:#fff;color:#0891B2;font-size:14px;line-height:1;cursor:crosshair;display:flex;align-items:center;justify-content:center;font-family:inherit;padding:0;box-shadow:0 1px 3px rgba(15,23,42,.12);touch-action:none}' +
       '.gl-arcv-p.done{color:#94a3b8}' +
       '.gl-arcv-pl{position:absolute;font-size:9.5px;font-weight:700;color:#64748b;background:#fff;padding:0 3px;border-radius:4px}' +
-      /* Kreuz auf der Kantenmitte — loest genau diese Verbindung. */
       '.gl-arcv-cut{position:absolute;width:20px;height:20px;border-radius:50%;border:1px solid #e2e8f0;background:#fff;color:#94a3b8;font-size:13px;line-height:1;cursor:pointer;font-family:inherit;padding:0;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 3px rgba(15,23,42,.12)}' +
       '.gl-arcv-cut:hover{border-color:#dc2626;color:#dc2626}' +
       '.gl-arcv-zoom{position:absolute;right:10px;bottom:10px;display:flex;flex-direction:column;gap:6px;z-index:3}' +
@@ -60,6 +69,7 @@
       'body.gl-ar-dark .gl-arcv-n{background:#111C33;border-color:#1e2d4d}' +
       'body.gl-ar-dark .gl-arcv-t{color:#f1f5f9}' +
       'body.gl-ar-dark .gl-arcv-k span{background:rgba(34,211,238,.16);color:#a5f3fc}' +
+      'body.gl-ar-dark .gl-arcv-sqi{background:rgba(148,163,184,.12);color:#cbd5e1}' +
       'body.gl-ar-dark .gl-arcv-p,body.gl-ar-dark .gl-arcv-cut,body.gl-ar-dark .gl-arcv-zoom button{background:#111C33;border-color:#1e2d4d;color:#22D3EE}' +
       'body.gl-ar-dark .gl-arcv-pl{background:#0B1220;color:#94a3b8}';
     var s = document.createElement('style');
@@ -68,14 +78,35 @@
     document.head.appendChild(s);
   }
 
+  /** Sichtbare Zeilen im Sequenz-Container (hoechstens vier plus Sammelzeile). */
+  function seqRows(n) {
+    var st = (n.config && n.config.steps) || [];
+    return Math.max(1, Math.min(4, st.length)) + (st.length > 4 ? 1 : 0);
+  }
+
+  /** Kastenhoehe. Nur die Sequenz waechst — alles andere bleibt kompakt. */
+  function hOf(n) {
+    if (n.type !== 'sequence') return H0;
+    return 60 + seqRows(n) * 17 + (n.stats ? 20 : 0);
+  }
+
+  function seqHtml(n) {
+    var st = (n.config && n.config.steps) || [];
+    if (!st.length) return '<div class="gl-arcv-s">Noch keine Mail</div>';
+    var u = { minutes: 'Min', hours: 'Std', days: 'Tage' };
+    var h = st.slice(0, 4).map(function (s, i) {
+      var d = !s.delay_amount ? 'sofort' : (s.delay_amount + ' ' + (u[s.delay_unit] || 'Tage'));
+      return '<div class="gl-arcv-sqi"><b>' + (i + 1) + '</b><span>' +
+        esc(s.subject || 'Betreff fehlt') + '</span><em>' + esc(d) + '</em></div>';
+    }).join('');
+    if (st.length > 4) h += '<div class="gl-arcv-sqi more">+' + (st.length - 4) + ' weitere</div>';
+    return '<div class="gl-arcv-sq">' + h + '</div>';
+  }
+
   /** Kurzbeschreibung im Kasten — was das Element konkret tut. */
   function sub(S, n) {
     var c = n.config || {};
     if (n.type === 'mail') return c.subject || 'Betreff fehlt';
-    if (n.type === 'sequence') {
-      var st = c.steps || [];
-      return st.length ? (st.length + (st.length === 1 ? ' Mail' : ' Mails')) : 'Noch keine Mail';
-    }
     if (n.type === 'wait') {
       var u = { minutes: 'Minuten', hours: 'Stunden', days: 'Tage' }[c.unit || 'days'];
       return (c.amount || 1) + ' ' + u;
@@ -92,9 +123,8 @@
   }
 
   /**
-   * KPI-Zeile. Zeigt NUR, was das Backend in n.stats mitschickt — gibt es
-   * keine Zahlen, bleibt die Zeile leer. Eine erfundene Null waere hier
-   * schlimmer als gar nichts: sie sieht aus wie ein gemessener Wert.
+   * KPI-Zeile. Zeigt NUR, was das Backend in n.stats mitschickt — eine
+   * erfundene Null saehe aus wie ein gemessener Wert.
    */
   function kpi(n) {
     var s = n.stats;
@@ -134,18 +164,20 @@
         (y + 22) + 'px">' + label + '</span>' : '') +
       '<button class="gl-arcv-p' + (has ? ' done' : '') + '" data-port="' + name +
       '" data-from="' + n.key + '" style="left:' + x + 'px;top:' + y + 'px" ' +
-      'aria-label="Weiter verbinden">' + (has ? '\u21bb' : '+') + '</button>';
+      'aria-label="Auf ein Element ziehen zum Verbinden">' + (has ? '\u21bb' : '+') + '</button>';
   }
 
   function box(S, n) {
     var m = S.meta(n.type) || { label: n.type, ports: ['out'] };
+    var hh = hOf(n);
     var cls = 'gl-arcv-n' + (S.isStart(n.type) ? ' ev' : '') +
       (S.sel === n.key ? ' sel' : '') + (incomplete(n) ? ' warn' : '');
     var h = '<div class="' + cls + '" data-k="' + n.key + '" ' +
-      'style="left:' + n.x + 'px;top:' + n.y + 'px">' +
+      'style="left:' + n.x + 'px;top:' + n.y + 'px;height:' + hh + 'px">' +
       '<div class="gl-arcv-t"><span>' + (IC[n.type] || '\u2022') + '</span>' +
       '<span>' + esc(m.label) + '</span></div>' +
-      '<div class="gl-arcv-s">' + esc(sub(S, n)) + '</div>' + kpi(n) +
+      (n.type === 'sequence' ? seqHtml(n)
+        : '<div class="gl-arcv-s">' + esc(sub(S, n)) + '</div>') + kpi(n) +
       // Der Start bleibt: ohne ihn hat die Kampagne keinen Einstieg.
       (S.isStart(n.type) ? '' :
         '<button class="gl-arcv-del" type="button" data-del="' + n.key +
@@ -153,24 +185,21 @@
 
     var ports = m.ports || [];
     if (ports.length === 1) {
-      h += port(S, n, 'out', W / 2 - 11, H - 6, '');
+      h += port(S, n, 'out', W / 2 - 11, hh - 6, '');
     } else if (ports.length === 2) {
-      h += port(S, n, 'yes', 28, H - 6, 'Ja') + port(S, n, 'no', W - 50, H - 6, 'Nein');
+      h += port(S, n, 'yes', 28, hh - 6, 'Ja') + port(S, n, 'no', W - 50, hh - 6, 'Nein');
     }
     return h + '</div>';
   }
 
   /** Ansatzpunkt einer Kante am Ausgang. */
   function fromXY(a, p) {
-    return { x: a.x + (p === 'yes' ? 39 : (p === 'no' ? W - 39 : W / 2)), y: a.y + H };
+    return { x: a.x + (p === 'yes' ? 39 : (p === 'no' ? W - 39 : W / 2)), y: a.y + hOf(a) };
   }
 
-  /** Kante als weiche Kurve von Unterkante zu Oberkante. */
-  function edgePath(a, b, p) {
-    var s = fromXY(a, p);
-    var x2 = b.x + W / 2, y2 = b.y;
-    var dy = Math.max(30, (y2 - s.y) / 2);
-    return 'M' + s.x + ' ' + s.y + ' C' + s.x + ' ' + (s.y + dy) + ' ' +
+  function curve(sx, sy, x2, y2) {
+    var dy = Math.max(30, (y2 - sy) / 2);
+    return 'M' + sx + ' ' + sy + ' C' + sx + ' ' + (sy + dy) + ' ' +
       x2 + ' ' + (y2 - dy) + ' ' + x2 + ' ' + y2;
   }
 
@@ -179,19 +208,21 @@
     S.edges.forEach(function (e) {
       var a = S.node(e.from), b = S.node(e.to);
       if (!a || !b) return;
+      var s = fromXY(a, e.port);
       var col = e.port === 'no' ? '#f59e0b' : (e.port === 'yes' ? '#16a34a' : '#94a3b8');
-      p += '<path d="' + edgePath(a, b, e.port) + '" fill="none" stroke="' + col +
+      p += '<path d="' + curve(s.x, s.y, b.x + W / 2, b.y) + '" fill="none" stroke="' + col +
         '" stroke-width="2" marker-end="url(#glArrow)"/>';
     });
     return '<svg class="gl-arcv-svg" width="4000" height="4000"><defs>' +
       '<marker id="glArrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" ' +
-      'orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="#94a3b8"/></marker></defs>' + p + '</svg>';
+      'orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="#94a3b8"/></marker></defs>' + p +
+      '<path id="gl-arcv-tmp" fill="none" stroke="#0891B2" stroke-width="2" ' +
+      'stroke-dasharray="5 4" d=""/></svg>';
   }
 
   /**
    * Kreuze auf den Kantenmitten. Eigene Knoepfe statt Klick auf die Linie:
    * eine 2 px breite Kurve ist mit dem Finger nicht zu treffen.
-   * Bei dieser Kurve liegt die Mitte genau zwischen Anfang und Ende.
    */
   function cuts(S) {
     var h = '';
@@ -199,19 +230,28 @@
       var a = S.node(e.from), b = S.node(e.to);
       if (!a || !b) return;
       var s = fromXY(a, e.port);
-      var x = (s.x + b.x + W / 2) / 2 - 10;
-      var y = (s.y + b.y) / 2 - 10;
       h += '<button class="gl-arcv-cut" type="button" data-cut="' + e.from + '|' + e.port +
-        '" style="left:' + x + 'px;top:' + y + 'px" aria-label="Verbindung l\u00f6sen">\u00d7</button>';
+        '" style="left:' + ((s.x + b.x + W / 2) / 2 - 10) + 'px;top:' +
+        ((s.y + b.y) / 2 - 10) + 'px" aria-label="Verbindung l\u00f6sen">\u00d7</button>';
     });
     return h;
   }
 
+  /** Laesst sich b von a aus erreichen? Verhindert Kreise vor dem Anlegen. */
+  function reaches(S, a, b) {
+    var next = {}, seen = {}, q = [a];
+    S.edges.forEach(function (e) { (next[e.from] = next[e.from] || []).push(e.to); });
+    while (q.length) {
+      var c = q.shift();
+      if (c === b) return true;
+      (next[c] || []).forEach(function (t) { if (!seen[t]) { seen[t] = true; q.push(t); } });
+    }
+    return false;
+  }
+
   function apply(S) {
-    var pane = S._pane;
-    if (!pane) return;
-    var v = S.view;
-    pane.style.transform = 'translate(' + v.x + 'px,' + v.y + 'px) scale(' + v.z + ')';
+    if (!S._pane) return;
+    S._pane.style.transform = 'translate(' + S.view.x + 'px,' + S.view.y + 'px) scale(' + S.view.z + ')';
   }
 
   function render(host, S) {
@@ -231,9 +271,12 @@
     S._pane = host.querySelector('#gl-arcv-pane');
     apply(S);
 
-    var drag = null, moved = false, rafOpen = false, lastOpen = 0;
+    var drag = null, link = null, moved = false, rafOpen = false, lastOpen = 0;
+    // Nach einem echten Zieh-Vorgang folgt noch ein click. Ohne diese Marke
+    // wuerde er den Editor des Zielkastens aufreissen, direkt nachdem die
+    // Verbindung entstanden ist.
+    var noClick = false;
 
-    /** Einziger Weg in den Editor — beide Ausloeser laufen hier durch. */
     function openNode(k) {
       var now = Date.now();
       if (now - lastOpen < 400) return;
@@ -243,10 +286,9 @@
         window.GLArNodeEditor.open(S, k);
         return;
       }
-      if (typeof Toast !== 'undefined') Toast.error('Editor nicht geladen \u2014 Seite neu laden');
+      err('Editor nicht geladen \u2014 Seite neu laden');
     }
 
-    // Kanten und Kreuze nur einmal je Bildaufbau neu zeichnen.
     function redrawEdges(st) {
       if (rafOpen) return;
       rafOpen = true;
@@ -260,22 +302,36 @@
       });
     }
 
-    function toStage(clientX, clientY) {
+    /** Zeigerposition in Buehnenkoordinaten. */
+    function stagePt(cx, cy) {
       var r = area.getBoundingClientRect();
-      return {
-        x: (clientX - r.left - S.view.x) / S.view.z - W / 2,
-        y: (clientY - r.top - S.view.y) / S.view.z - H / 2
-      };
+      return { x: (cx - r.left - S.view.x) / S.view.z, y: (cy - r.top - S.view.y) / S.view.z };
     }
 
     function place(type, clientX, clientY) {
       if (!window.GLArPalette) return;
-      var p = toStage(clientX, clientY);
-      var n = window.GLArPalette.drop(S, type, p.x, p.y);
+      var p = stagePt(clientX, clientY);
+      var n = window.GLArPalette.drop(S, type, p.x - W / 2, p.y - 46);
       window.GLArPalette.clear();
       if (!n) return;
       S.sel = n.key;
       S.draw();
+    }
+
+    /** Kasten unter dem Zeiger — waehrend des Ziehens per Trefferpunkt. */
+    function nodeAt(cx, cy) {
+      var el = document.elementFromPoint(cx, cy);
+      return el && el.closest ? el.closest('.gl-arcv-n') : null;
+    }
+
+    function tmpLine(d) {
+      var p = S._pane.querySelector('#gl-arcv-tmp');
+      if (p) p.setAttribute('d', d);
+    }
+
+    function clearTgt() {
+      var t = S._pane.querySelector('.gl-arcv-n.tgt');
+      if (t) t.classList.remove('tgt');
     }
 
     area.addEventListener('dragover', function (e) {
@@ -291,14 +347,20 @@
     });
 
     area.addEventListener('pointerdown', function (e) {
-      // Knoepfe im Kasten sind keine Ziehflaeche.
-      if (e.target.closest('[data-port]') || e.target.closest('[data-z]') ||
-          e.target.closest('[data-del]') || e.target.closest('[data-cut]')) return;
-      var pend = window.GLArPalette && window.GLArPalette.pending();
-      if (pend && !e.target.closest('.gl-arcv-n')) {
-        place(pend, e.clientX, e.clientY);
+      var pb = e.target.closest ? e.target.closest('[data-port]') : null;
+      if (pb) {
+        // Verbinden faengt hier an. Der Klick danach wird verschluckt,
+        // damit die Auswahl nicht zusaetzlich aufgeht.
+        link = { from: pb.getAttribute('data-from'), port: pb.getAttribute('data-port'),
+          sx: e.clientX, sy: e.clientY, moved: false,
+          slop: (e.pointerType === 'mouse') ? 4 : 12 };
+        try { area.setPointerCapture(e.pointerId); } catch (x) { /* egal */ }
         return;
       }
+      if (e.target.closest('[data-z]') || e.target.closest('[data-del]') ||
+          e.target.closest('[data-cut]')) return;
+      var pend = window.GLArPalette && window.GLArPalette.pending();
+      if (pend && !e.target.closest('.gl-arcv-n')) { place(pend, e.clientX, e.clientY); return; }
       moved = false;
       var nEl = e.target.closest('.gl-arcv-n');
       if (nEl) {
@@ -315,6 +377,22 @@
     });
 
     area.addEventListener('pointermove', function (e) {
+      if (link) {
+        if (!link.moved) {
+          if (Math.abs(e.clientX - link.sx) < link.slop &&
+              Math.abs(e.clientY - link.sy) < link.slop) return;
+          link.moved = true;
+        }
+        e.preventDefault();
+        var a = S.node(link.from);
+        if (!a) return;
+        var s = fromXY(a, link.port), p = stagePt(e.clientX, e.clientY);
+        tmpLine(curve(s.x, s.y, p.x, p.y));
+        clearTgt();
+        var t = nodeAt(e.clientX, e.clientY);
+        if (t && t.getAttribute('data-k') !== link.from) t.classList.add('tgt');
+        return;
+      }
       if (!drag) return;
       var dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
       if (Math.abs(dx) > (drag.slop || 3) || Math.abs(dy) > (drag.slop || 3)) moved = true;
@@ -334,7 +412,33 @@
       redrawEdges(S);
     });
 
-    function endDrag() {
+    /** Auswahl neuer Elemente — der Weg, wenn ins Leere losgelassen wird. */
+    function askNew(from, prt) {
+      if (window.GLArNodeEditor) window.GLArNodeEditor.palette(S, from, prt);
+    }
+
+    function endLink(e) {
+      var L = link;
+      link = null;
+      tmpLine('');
+      clearTgt();
+      if (!L.moved) { askNew(L.from, L.port); return; }   // reiner Tipp wie bisher
+      noClick = true;
+      setTimeout(function () { noClick = false; }, 400);
+      var t = e.type === 'pointercancel' ? null : nodeAt(e.clientX, e.clientY);
+      var to = t ? t.getAttribute('data-k') : '';
+      if (!to) { askNew(L.from, L.port); return; }
+      if (to === L.from) return;
+      var tn = S.node(to);
+      if (!tn) return;
+      if (S.isStart(tn.type)) { err('Das Startelement hat keinen Eingang'); return; }
+      if (reaches(S, to, L.from)) { err('Das w\u00fcrde einen Kreis ergeben'); return; }
+      S.connect(L.from, L.port, to);
+      S.draw();
+    }
+
+    function endDrag(e) {
+      if (link) { endLink(e); return; }
       if (!drag) return;
       var wasNode = !drag.pan ? drag.key : null;
       area.classList.remove('pan');
@@ -346,6 +450,10 @@
     area.addEventListener('pointercancel', endDrag);
 
     area.addEventListener('click', function (e) {
+      if (noClick) { noClick = false; return; }
+      // Ausgaenge werden vollstaendig ueber pointerup bedient — sonst ginge
+      // die Auswahl nach dem Verbinden ein zweites Mal auf.
+      if (e.target.closest && e.target.closest('[data-port]')) return;
       var z = e.target.closest ? e.target.closest('[data-z]') : null;
       if (z) {
         S.view.z = Math.max(0.4, Math.min(1.6, S.view.z + (+z.getAttribute('data-z') * 0.15)));
@@ -364,13 +472,6 @@
       if (del) {
         if (!confirm('Element wirklich entfernen?')) return;
         S.removeNode(del.getAttribute('data-del'));
-        return;
-      }
-      var p = e.target.closest ? e.target.closest('[data-port]') : null;
-      if (p) {
-        if (window.GLArNodeEditor) {
-          window.GLArNodeEditor.palette(S, p.getAttribute('data-from'), p.getAttribute('data-port'));
-        }
         return;
       }
       var nEl = e.target.closest ? e.target.closest('.gl-arcv-n') : null;
