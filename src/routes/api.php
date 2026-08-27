@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — Route Loader v10.52 (Lite)
+ * glulando.de — Route Loader v10.53 (Lite)
+ * v10.53 27.08.2026: + routes-mail-spamcheck.php (POST /api/v1/member/mail/
+ *         spamcheck). Prueft eine Mail vor dem Versand auf Spam-Merkmale.
+ *         Bewusst NICHT unter /member/autoresponder/ — dieselbe Pruefung
+ *         wird auch dort gebraucht, wo jemand ohne eigenen Autoresponder
+ *         eine Mail schreibt. Steht VOR routes-member.php, damit der
+ *         statische Pfad nicht von einer dortigen Wildcard gefangen wird.
  * v10.52 26.08.2026: + routes-hermes.php (KI-Agent Hermes im Mitgliederbereich:
  *         /api/v1/member/hermes/*). Nur AuthMiddleware — die Freischaltung
  *         wird NICHT ueber eine Rolle geprueft, sondern im Controller ueber
@@ -176,6 +182,9 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-coach-dm.php')($router);
 
     // === MEMBER ===
+    // Statischer Pfad VOR routes-member.php — sonst faengt ihn dort eine
+    // Wildcard ein.
+    (require $dir . '/routes-mail-spamcheck.php')($router); // v10.53 Spam-Pruefung
     (require $dir . '/routes-member.php')($router);
     (require $dir . '/routes-member-spaces-ext.php')($router); // v10.23
     (require $dir . '/routes-member-upload.php')($router);
