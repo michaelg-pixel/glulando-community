@@ -1,13 +1,24 @@
 /**
- * admin-bulk-mail.js v1.5
+ * admin-bulk-mail.js v1.6 (27.08.2026)
  * Rundmail-Oberflaeche (Reaktivierung an alle / Werbung nur Opt-in) +
  * Spam-Indikator + KI-Texter + Test-Mail.
  *
+ * v1.6 27.08.2026: ZWEI BEREINIGUNGEN.
+ *      1. MutationObserver auf document.body mit subtree:true ENTFERNT.
+ *         Er rief bei jeder DOM-Aenderung irgendwo auf der Seite tryInject
+ *         auf — bei einem lebhaften Feed sind das Hunderte Aufrufe je
+ *         Sekunde und die Oberflaeche friert ein. Der setInterval daneben
+ *         tat bereits genau dasselbe alle 800 ms; der Observer war reine
+ *         Doppelarbeit mit Risiko.
+ *      2. Der Spam-Indikator rechnete hier eigene Punkte (100 = gut),
+ *         waehrend der Autoresponder seit heute serverseitig prueft
+ *         (0 = gut). Zwei Zahlensysteme fuer dieselbe Frage sind schlimmer
+ *         als keins — wer beide sieht, glaubt keinem. Jetzt ruft auch die
+ *         Rundmail MailSpamScoreService ueber /member/mail/spamcheck auf.
+ *         Die Wortliste im Quelltext entfaellt damit; sie steht jetzt an
+ *         einer Stelle im Backend.
  * v1.5 13.06.2026: Render in beliebigen Container moeglich + global als
- *      window.GlulandoBulkMail.render(container) exponiert. So kann die
- *      LITE-Settings-Seite (/admin/settings) die Oberflaeche direkt einbinden
- *      (siehe admin-bulk-mail-settings-card.js). Tab-Einklinken in
- *      /admin/settings/email bleibt als Fallback erhalten.
+ *      window.GlulandoBulkMail.render(container) exponiert.
  * v1.4 13.06.2026: PageAdminEmailSettings-Patch (Tab erschien erst nach Reload).
  * v1.2 13.06.2026: + Spam-Indikator + KI-Texter.
  * v1.1 13.06.2026: + Test-Mail.
@@ -21,17 +32,8 @@
     var DEFAULT_TEST_EMAIL = 'michael.gluska@gmail.com';
     var activeContainerId = 'email-tab-content'; // wird beim Render gesetzt
 
-    // ---- Spam-Wortliste (DE/EN, gaengige Trigger) ----
-    var SPAM_WORDS = [
-        'gratis', 'kostenlos', '100%', 'garantiert', 'risikofrei', 'gewinn',
-        'gewinnen', 'reich werden', 'schnell geld', 'sofort geld', 'cash',
-        'bonus', 'rabatt', 'sonderangebot', 'nur heute', 'jetzt zuschlagen',
-        'klicke hier', 'klick hier', 'jetzt kaufen', 'dringend', 'letzte chance',
-        'exklusiv', 'wunder', 'unglaublich', 'viagra', 'gewicht verlieren',
-        'abnehmen', 'kredit', 'schuldenfrei', 'million', 'millionaer',
-        'free', 'winner', 'cash', 'cheap', 'order now', 'buy now', 'click here',
-        'limited time', 'act now', 'guarantee', 'no risk', 'amazing'
-    ];
+    var spamTimer = null;
+    var spamLast = '';
 
     function injectTab() {
         var tabs = document.getElementById('email-tabs');
@@ -125,7 +127,7 @@
                 '<textarea class="form-input" id="bm-body" rows="6" placeholder="Deine Nachricht an die Members\u2026" style="resize:vertical"></textarea>' +
             '</div>' +
 
-            // Spam-Indikator
+            // Spam-Indikator (Serverpruefung, siehe Kopfkommentar v1.6)
             '<div id="bm-spam" style="border-radius:8px;padding:10px 14px;margin-bottom:16px;font-size:13px;line-height:1.5;background:#f8fafc;border:1px solid rgba(0,0,0,0.07)">' +
                 '<span class="text-muted">Spam-Check: Schreibe Betreff und Text, um die Zustellbarkeit zu pr\u00fcfen.</span>' +
             '</div>' +
@@ -173,8 +175,8 @@
         $('bm-schedule').addEventListener('change', function (e) {
             $('bm-datetime-wrap').style.display = e.target.value === 'scheduled' ? 'block' : 'none';
         });
-        $('bm-subject').addEventListener('input', updateSpam);
-        $('bm-body').addEventListener('input', updateSpam);
+        $('bm-subject').addEventListener('input', kickSpam);
+        $('bm-body').addEventListener('input', kickSpam);
         $('bm-send-btn').addEventListener('click', submitCampaign);
         $('bm-test-btn').addEventListener('click', sendTest);
         $('bm-ai-gen').addEventListener('click', function () { aiDraft('generate'); });
@@ -182,6 +184,7 @@
 
         updateTypeHint();
         updateCount();
+        spamLast = '';
         updateSpam();
     }
 
@@ -236,79 +239,79 @@
         }
     }
 
-    // ---- Spam-Score: rein clientseitig, ehrlich, ohne Garantie ----
-    function updateSpam() {
+    // ---- Spam-Check: serverseitig, gleiche Regeln wie im Autoresponder ----
+
+    /** Nicht bei jedem Tastendruck — sonst eine Anfrage je Buchstabe. */
+    function kickSpam() {
+        clearTimeout(spamTimer);
+        spamTimer = setTimeout(updateSpam, 1200);
+    }
+
+    function spamNote(text) {
         var box = $('bm-spam');
         if (!box) return;
-        var subject = ($('bm-subject').value || '');
-        var body = ($('bm-body').value || '');
-        var text = (subject + ' ' + body);
-        var lower = text.toLowerCase();
+        box.style.background = '#f8fafc';
+        box.style.borderColor = 'rgba(0,0,0,0.07)';
+        box.innerHTML = '<span class="text-muted">' + esc(text) + '</span>';
+    }
 
-        if (text.trim().length < 3) {
-            box.style.background = '#f8fafc';
-            box.style.borderColor = 'rgba(0,0,0,0.07)';
-            box.innerHTML = '<span class="text-muted">Spam-Check: Schreibe Betreff und Text, um die Zustellbarkeit zu pr\u00fcfen.</span>';
+    async function updateSpam() {
+        var box = $('bm-spam');
+        if (!box) return;
+        var subEl = $('bm-subject'), bodyEl = $('bm-body');
+        if (!subEl || !bodyEl) return;
+
+        var subject = subEl.value || '';
+        var body = bodyEl.value || '';
+
+        if (!subject.trim() && !body.trim()) {
+            spamNote('Spam-Check: Schreibe Betreff und Text, um die Zustellbarkeit zu pr\u00fcfen.');
+            spamLast = '';
+            return;
+        }
+        var key = subject + '\u0000' + body;
+        if (key === spamLast) return;
+        spamLast = key;
+
+        spamNote('Spam-Check l\u00e4uft\u2026');
+
+        var res = null;
+        try {
+            res = await API.post('/member/mail/spamcheck', { subject: subject, body_html: body });
+        } catch (e) { res = null; }
+
+        box = $('bm-spam');
+        if (!box) return;                       // Tab zwischenzeitlich gewechselt
+        if (!res || typeof res.score === 'undefined') {
+            spamNote('Spam-Check gerade nicht m\u00f6glich.');
+            spamLast = '';
             return;
         }
 
-        var issues = [];
-        var penalty = 0;
+        var color, bg;
+        if (res.level === 'good') { color = '#16a34a'; bg = 'rgba(22,163,74,0.08)'; }
+        else if (res.level === 'warn') { color = '#d97706'; bg = 'rgba(217,119,6,0.08)'; }
+        else { color = '#dc2626'; bg = 'rgba(220,38,38,0.08)'; }
 
-        // 1) Spam-Woerter
-        var hits = [];
-        SPAM_WORDS.forEach(function (w) {
-            if (lower.indexOf(w) !== -1) hits.push(w);
-        });
-        if (hits.length) {
-            penalty += Math.min(hits.length * 8, 32);
-            issues.push('Spam-typische W\u00f6rter: ' + esc(hits.slice(0, 5).join(', ')));
+        var st = res.stats || {};
+        var html = '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:' +
+            ((res.issues && res.issues.length) ? '6px' : '0') + '">' +
+            '<span style="font-weight:700;color:' + color + '">' + esc(res.label || '') + '</span>' +
+            '<span class="text-muted" style="font-size:12px">\u00b7 ' + (st.words || 0) +
+            ' W\u00f6rter \u00b7 ' + (st.links || 0) + ' Links</span></div>';
+
+        if (res.issues && res.issues.length) {
+            html += '<ul style="margin:0;padding-left:18px;color:#475569">';
+            res.issues.forEach(function (i) {
+                html += '<li><strong>' + esc(i.title) + '</strong> \u2014 ' + esc(i.hint) + '</li>';
+            });
+            html += '</ul>';
+        } else {
+            html += '<div class="text-sm text-muted">Keine offensichtlichen Spam-Ausl\u00f6ser gefunden.</div>';
         }
-
-        // 2) Ausrufezeichen
-        var ex = (text.match(/!/g) || []).length;
-        if (ex >= 3) { penalty += 12; issues.push('Zu viele Ausrufezeichen (' + ex + ') \u2014 wirkt schreierisch.'); }
-
-        // 3) GROSSBUCHSTABEN-Woerter (>=3 Zeichen, komplett CAPS)
-        var capsWords = (text.match(/\b[A-Z\u00C4\u00D6\u00DC]{3,}\b/g) || []).length;
-        if (capsWords >= 2) { penalty += 14; issues.push('Mehrere W\u00f6rter komplett in GROSSBUCHSTABEN.'); }
-
-        // 4) Betreff-Laenge
-        if (subject.length > 60) { penalty += 8; issues.push('Betreff ist lang (' + subject.length + ' Zeichen) \u2014 unter 55 ist ideal.'); }
-        if (subject.trim().length > 0 && subject.length < 10) { penalty += 6; issues.push('Betreff sehr kurz \u2014 wirkt schnell wie Spam.'); }
-
-        // 5) Link-Dichte
-        var links = (text.match(/https?:\/\//gi) || []).length;
-        if (links >= 4) { penalty += 12; issues.push('Viele Links (' + links + ') \u2014 weniger ist besser zustellbar.'); }
-
-        // 6) Nur-Grossbuchstaben-Betreff
-        if (subject.length > 6 && subject === subject.toUpperCase()) {
-            penalty += 14; issues.push('Betreff ist komplett in Gro\u00dfbuchstaben.');
-        }
-
-        // 7) Body sehr kurz / nur Link
-        if (body.replace(/https?:\/\/\S+/gi, '').trim().length < 40 && body.length > 0) {
-            penalty += 8; issues.push('Sehr wenig Text \u2014 reine Link-Mails landen oft im Spam.');
-        }
-
-        var score = Math.max(0, 100 - penalty); // 100 = top
-        var color, bg, label;
-        if (score >= 80) { color = '#16a34a'; bg = 'rgba(22,163,74,0.08)'; label = 'Gute Zustellbarkeit'; }
-        else if (score >= 55) { color = '#d97706'; bg = 'rgba(217,119,6,0.08)'; label = 'Mittel \u2014 noch optimierbar'; }
-        else { color = '#dc2626'; bg = 'rgba(220,38,38,0.08)'; label = 'Hohes Spam-Risiko'; }
 
         box.style.background = bg;
         box.style.borderColor = color;
-        var html = '<div style="display:flex;align-items:center;gap:8px;margin-bottom:' + (issues.length ? '6px' : '0') + '">' +
-            '<span style="font-weight:700;color:' + color + '">Spam-Score: ' + score + '/100</span>' +
-            '<span style="color:' + color + ';font-size:12px">\u00b7 ' + label + '</span></div>';
-        if (issues.length) {
-            html += '<ul style="margin:0;padding-left:18px;color:#475569">';
-            issues.forEach(function (i) { html += '<li>' + i + '</li>'; });
-            html += '</ul>';
-        } else {
-            html += '<div class="text-sm text-muted">Keine offensichtlichen Spam-Ausl\u00f6ser im Text gefunden.</div>';
-        }
         box.innerHTML = html;
     }
 
@@ -430,12 +433,11 @@
     };
 
     // ---- Fallback: Tab in /admin/settings/email einklinken (falls genutzt) ----
+    // KEIN MutationObserver — siehe Kopfkommentar v1.6. Der Takt genuegt.
     function tryInject() {
         var tabs = document.getElementById('email-tabs');
         if (tabs && !tabs.querySelector('[data-tab="' + TAB_KEY + '"]')) injectTab();
     }
-    var obs = new MutationObserver(tryInject);
-    obs.observe(document.body, { childList: true, subtree: true });
     setInterval(tryInject, 800);
     tryInject();
 })();
