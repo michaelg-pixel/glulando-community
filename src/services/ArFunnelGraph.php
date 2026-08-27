@@ -1,6 +1,13 @@
 <?php
 /**
- * ArFunnelGraph v1.2 (26.08.2026)
+ * ArFunnelGraph v1.3 (27.08.2026)
+ * v1.3: NACH DER BEDINGUNG WIRD WIEDER GESENDET. Bisher endete der
+ *       Ja-Weg bei einer Freebie-Kampagne nach zwei Tag-Elementen — der
+ *       Kontakt hatte geklickt, also Interesse gezeigt, und bekam
+ *       daraufhin nichts mehr. Das war der teuerste Punkt im ganzen
+ *       Ablauf. Jetzt haengt dort `seq3`: die Strecke fuer Klicker.
+ *       Der Nein-Weg hatte das ueber `seq2` schon, wurde bei `lead` aber
+ *       nie gefuellt — das behebt ArFunnelAiService.
  * v1.2: WORAN DER ERFOLG GEMESSEN WIRD, IST JETZT EIGENSTAENDIG. Bisher
  *       hing es an der Funnel-Art. Das war falsch: bei einem fremden
  *       Affiliate-Produkt gibt es zwar einen Kauf, aber der IPN geht an den
@@ -73,6 +80,15 @@ class ArFunnelGraph
             $tNo  = mb_substr('kalt-' . $slug, 0, 40);
         }
 
+        // Klicker-Strecke: nur sinnvoll, wenn der Klick das Signal war. Bei
+        // gemessenem Kauf steht dort die Dankes-Mail — beides zusammen waere
+        // eine Verkaufsstrecke an jemanden, der bereits gekauft hat.
+        $seq3 = is_array($d['seq3'] ?? null) ? $d['seq3'] : [];
+        $hasSeq3 = $click && count($seq3) > 0;
+        if ($hasSeq3) $seq3[0]['delay_amount'] = 0;   // sofort im Zeitfenster
+
+        $endY = $hasSeq3 ? 2180 : 1900;
+
         $n = [
             ['key' => 'n1', 'type' => $start,    'config' => $startCfg, 'x' => 300, 'y' => 40],
             ['key' => 'n2', 'type' => 'tag_add', 'config' => ['tag' => $tLead], 'x' => 300, 'y' => 180],
@@ -89,7 +105,7 @@ class ArFunnelGraph
 
             ['key' => 'n13', 'type' => 'tag_add',    'config' => ['tag' => $tNo], 'x' => 580, 'y' => 1480],
             ['key' => 'n14', 'type' => 'tag_remove', 'config' => ['tag' => $tLead], 'x' => 580, 'y' => 1620],
-            ['key' => 'n15', 'type' => 'end',        'config' => [], 'x' => 300, 'y' => 1900],
+            ['key' => 'n15', 'type' => 'end',        'config' => [], 'x' => 300, 'y' => $endY],
         ];
 
         $e = [
@@ -104,9 +120,10 @@ class ArFunnelGraph
             ['from' => 'n14', 'port' => 'out', 'to' => 'n15'],
         ];
 
-        // Dankes-Mail nur, wenn der Kauf wirklich gemessen wird. Sonst
-        // bekaeme sie jeder, der nur geklickt hat.
+        // Was nach dem Ja-Weg passiert. Genau eine der drei Moeglichkeiten,
+        // sonst haette n8 zwei Ausgaenge — sanitize wirft den zweiten weg.
         if (!$click) {
+            // Dankes-Mail nur bei wirklich gemessenem Kauf.
             $n[] = ['key' => 'n9', 'type' => 'mail', 'config' => [
                 'subject'   => $d['thanks']['subject'],
                 'body_html' => $d['thanks']['body_html'],
@@ -115,6 +132,15 @@ class ArFunnelGraph
             ], 'x' => 40, 'y' => 1760];
             $e[] = ['from' => 'n8', 'port' => 'out', 'to' => 'n9'];
             $e[] = ['from' => 'n9', 'port' => 'out', 'to' => 'n15'];
+        } elseif ($hasSeq3) {
+            // Wer geklickt hat, kennt das Angebot — hier wird vertieft.
+            $n[] = ['key' => 'n16', 'type' => 'wait_until',
+                'config' => ['weekday' => 0, 'hour' => $hour], 'x' => 40, 'y' => 1760];
+            $n[] = ['key' => 'n17', 'type' => 'sequence',
+                'config' => ['steps' => $seq3], 'x' => 40, 'y' => 1900];
+            $e[] = ['from' => 'n8',  'port' => 'out', 'to' => 'n16'];
+            $e[] = ['from' => 'n16', 'port' => 'out', 'to' => 'n17'];
+            $e[] = ['from' => 'n17', 'port' => 'out', 'to' => 'n15'];
         } else {
             $e[] = ['from' => 'n8', 'port' => 'out', 'to' => 'n15'];
         }
