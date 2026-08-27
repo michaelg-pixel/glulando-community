@@ -1,21 +1,22 @@
 /**
- * member-ar-ai-mail.js v1.1 (27.08.2026)
+ * member-ar-ai-mail.js v1.2 (27.08.2026)
  *
- * v1.1: + drittes Feldpaar sqp-* — die Sequenz-Schritte liegen seit
- *       member-autoresponder-seq-detail.js v2.0 auf einer eigenen
- *       Vollbild-Seite statt im Popup und benutzen eigene Kennungen.
- *       Ohne diesen Eintrag fehlte dort "Neu schreiben" komplett.
- * v1.0: "Neu schreiben" in beiden Mail-Blaettern: im Element-Editor der
- *       Buehne (member-ar-node-editor.js) und im Sequenz-Knoten
- *       (member-ar-seq-editor.js).
+ * v1.2: SCHREIBEN STATT NUR UEBERARBEITEN. Bei leerem Textfeld heisst der
+ *       Knopf "Mail schreiben" und die KI verfasst die Mail von Grund auf
+ *       — Thema ist der Betreff oder der eingetippte Wunsch. Steht schon
+ *       Text da, bleibt alles wie bisher ("Neu schreiben"). Der Knopf
+ *       wechselt seine Beschriftung beim Tippen, damit nie unklar ist,
+ *       was gleich passiert.
+ * v1.1: + drittes Feldpaar sqp-* (Sequenz-Schritte, Vollbild-Seite).
+ * v1.0: "Neu schreiben" in beiden Mail-Blaettern.
  *
  * Backend: POST /member/autoresponder/flows/ai/rewrite
+ *          Leerer body_html schaltet dort in den Schreibmodus
+ *          (ArMailAiService v1.1) — es gibt bewusst keine zweite Route.
  *
  * WARUM EIN EIGENES BLATT STATT EINGRIFF: die Editoren sind fertig und
- * laufen. Ein Eingriff haette gewachsene Dateien angefasst, um an jeweils
- * einer Stelle einen Knopf zu setzen. Der Waechter findet die Textfelder
- * ueber ihre Kennungen und haengt sich an — faellt er aus, bleiben alle
- * Editoren unveraendert benutzbar.
+ * laufen. Der Waechter findet die Textfelder ueber ihre Kennungen und
+ * haengt sich an — faellt er aus, bleiben alle Editoren benutzbar.
  *
  * Kein MutationObserver — Intervall mit Wachflagge am Feld selbst.
  */
@@ -32,6 +33,22 @@
     { body: 'sqp-body_html', subject: 'sqp-subject', cta: 'sqp-cta_url' }
   ];
 
+  var A = '<!--glbody-->';
+  var Z = '<!--/glbody-->';
+
+  /**
+   * Nur der Rumpf zaehlt. Eine gewaehlte Vorlage schreibt einen Rahmen in
+   * das Feld — ohne diese Bereinigung waere das Feld nie "leer" und der
+   * Schreibmodus nie erreichbar.
+   */
+  function inner(v) {
+    v = String(v || '');
+    var a = v.indexOf(A);
+    var z = v.lastIndexOf(Z);
+    if (a !== -1 && z !== -1 && z > a) v = v.slice(a + A.length, z);
+    return v.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim();
+  }
+
   function styles() {
     if (document.getElementById('gl-arai-styles')) return;
     var css =
@@ -41,7 +58,7 @@
         'font-family:inherit}' +
       '.gl-arai button{flex-shrink:0;padding:9px 12px;border-radius:9px;font-size:12.5px;' +
         'font-weight:700;cursor:pointer;font-family:inherit;border:1px solid #e2e8f0;' +
-        'background:#111C33;color:#fff;line-height:1.2}' +
+        'background:#111C33;color:#fff;line-height:1.2;white-space:nowrap}' +
       '.gl-arai button:disabled{opacity:.55;cursor:default}' +
       '@media(max-width:480px){.gl-arai{flex-direction:column}.gl-arai button{width:100%}}' +
       'body.gl-ar-dark .gl-arai input{background:#0B1220;border-color:#1e2d4d;color:#e2e8f0}';
@@ -51,16 +68,18 @@
     document.head.appendChild(s);
   }
 
-  async function run(set, btn, wish) {
+  async function run(set, btn, inp) {
     var bodyEl = document.getElementById(set.body);
     var subEl  = document.getElementById(set.subject);
     var ctaEl  = document.getElementById(set.cta);
     if (!bodyEl) return;
 
-    var body = bodyEl.value || '';
-    var sub  = subEl ? (subEl.value || '') : '';
-    if (!body.trim() && !sub.trim()) {
-      err('Bitte zuerst Betreff oder Text eingeben');
+    var body = inner(bodyEl.value) === '' ? '' : (bodyEl.value || '');
+    var sub  = subEl ? (subEl.value || '').trim() : '';
+    var wish = (inp.value || '').trim();
+
+    if (!body && !sub && !wish) {
+      err('Bitte ein Thema eintippen oder einen Betreff setzen');
       return;
     }
 
@@ -87,15 +106,24 @@
     btn.textContent = old;
 
     if (!res || !res.body_html) {
-      err(msg || 'Die Mail konnte nicht neu geschrieben werden');
+      err(msg || 'Die Mail konnte nicht geschrieben werden');
       return;
     }
     var b2 = document.getElementById(set.body);
     var s2 = document.getElementById(set.subject);
     if (!b2) { err('Das Fenster wurde geschlossen \u2014 nichts \u00fcbernommen'); return; }
-    b2.value = res.body_html;
+
+    // Rahmen der Vorlage erhalten: nur der Rumpf wird ersetzt.
+    var cur = String(b2.value || '');
+    var a = cur.indexOf(A), z = cur.lastIndexOf(Z);
+    b2.value = (a !== -1 && z !== -1 && z > a)
+      ? cur.slice(0, a + A.length) + res.body_html + cur.slice(z)
+      : res.body_html;
+
     if (s2 && res.subject) s2.value = res.subject;
-    ok('Neu geschrieben \u2014 bitte durchlesen');
+    // Editor und Spam-Ampel horchen auf dieses Ereignis.
+    try { b2.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {}
+    ok('Fertig \u2014 bitte durchlesen');
   }
 
   function attach(set) {
@@ -110,24 +138,42 @@
     var inp = document.createElement('input');
     inp.type = 'text';
     inp.maxLength = 400;
-    inp.placeholder = 'Was soll anders sein? (optional)';
-    inp.setAttribute('aria-label', 'Wunsch an die KI');
+    inp.setAttribute('aria-label', 'Thema oder Wunsch an die KI');
 
     var btn = document.createElement('button');
     btn.type = 'button';
     btn.id = 'gl-arai-btn-' + set.body;
-    btn.textContent = '\u2728 Neu schreiben';
+
+    // Leeres Feld = schreiben, gefuelltes Feld = ueberarbeiten. Der Knopf
+    // sagt beides selbst, sonst tippt jemand ein Thema ein und bekommt
+    // eine Ueberarbeitung seines halben Satzes.
+    function label() {
+      var empty = inner(bodyEl.value) === '';
+      btn.textContent = empty ? '\u2728 Mail schreiben' : '\u2728 Neu schreiben';
+      inp.placeholder = empty
+        ? 'Worum soll es gehen?'
+        : 'Was soll anders sein? (optional)';
+    }
+    label();
+
     // Die Blaetter horchen auf Klicks im ganzen Fenster und wuerden den
     // Knopf sonst als "Uebernehmen" oder "Schliessen" deuten.
     btn.onclick = function (e) {
       e.stopPropagation();
-      run(set, btn, (inp.value || '').trim());
+      run(set, btn, inp);
     };
     inp.onclick = function (e) { e.stopPropagation(); };
+    bodyEl.addEventListener('input', label);
 
     row.appendChild(inp);
     row.appendChild(btn);
     if (bodyEl.parentNode) bodyEl.parentNode.insertBefore(row, bodyEl.nextSibling);
+
+    // Vorlagenwechsel setzt den Feldwert ohne Tastendruck.
+    var t = setInterval(function () {
+      if (!document.body.contains(bodyEl)) { clearInterval(t); return; }
+      label();
+    }, 900);
   }
 
   setInterval(function () {
