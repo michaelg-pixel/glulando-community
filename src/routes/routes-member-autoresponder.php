@@ -1,6 +1,12 @@
 <?php
 /**
- * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.22 (27.08.2026)
+ * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.23 (27.08.2026)
+ * v1.23: + Kontakt-Erweiterungen (MemberArContactsExtController): Export,
+ *       Sammelaktionen, endgueltiges Loeschen. /contacts/export und
+ *       /contacts/bulk sind statisch und stehen VOR /contacts/{id}, sonst
+ *       faengt die Wildcard die Worte "export" und "bulk" als Id ein.
+ *       /contacts/{id}/delete ist tiefer als /contacts/{id} und steht
+ *       deshalb ebenfalls davor.
  * v1.22: + POST /sender/test (Testmail an die eigene Kontoadresse). Steht
  *       VOR /sender, damit die Reihenfolge auch dann stimmt, wenn der
  *       Router spaeter auf Praefixe umgestellt wird.
@@ -82,6 +88,7 @@ use Glulando\Controllers\MemberArDoiController;
 use Glulando\Controllers\MemberArAiKeyController;
 use Glulando\Controllers\MemberArImportController;
 use Glulando\Controllers\MemberArTagsController;
+use Glulando\Controllers\MemberArContactsExtController;
 use Glulando\Controllers\ArFunnelAiController;
 use Glulando\Controllers\ArYearFunnelController;
 use Glulando\Middleware\AuthMiddleware;
@@ -175,11 +182,20 @@ return function ($router) {
         $r->post('/domain',       [MemberAutoresponderDomainController::class, 'store']);
         $r->delete('/domain',     [MemberAutoresponderDomainController::class, 'destroy']);
 
-        $r->get('/contacts',  [MemberAutoresponderController::class, 'contacts']);
-        $r->post('/contacts', [MemberAutoresponderController::class, 'store']);
+        // ── Kontakte ──────────────────────────────────────────────
+        // /contacts/export und /contacts/bulk sind statisch und MUESSEN
+        // vor /contacts/{id} stehen, sonst werden die Worte als Id gelesen.
+        $r->get('/contacts',         [MemberAutoresponderController::class, 'contacts']);
+        $r->get('/contacts/export',  [MemberArContactsExtController::class, 'export']);
+        $r->post('/contacts/bulk',   [MemberArContactsExtController::class, 'bulk']);
+        $r->post('/contacts',        [MemberAutoresponderController::class, 'store']);
 
-        $r->get('/contacts/{id}',   [MemberAutoresponderController::class, 'show']);
-        $r->patch('/contacts/{id}', [MemberAutoresponderController::class, 'update']);
+        // Tiefer als /contacts/{id} — muss deshalb davor stehen.
+        $r->post('/contacts/{id}/delete', [MemberArContactsExtController::class, 'destroy']);
+
+        $r->get('/contacts/{id}',    [MemberAutoresponderController::class, 'show']);
+        $r->patch('/contacts/{id}',  [MemberAutoresponderController::class, 'update']);
+        $r->delete('/contacts/{id}', [MemberArContactsExtController::class, 'destroy']);
 
         $r->post('/contacts/{id}/tag',         [MemberAutoresponderController::class, 'addTag']);
         $r->delete('/contacts/{id}/tag/{key}', [MemberAutoresponderController::class, 'removeTag']);
