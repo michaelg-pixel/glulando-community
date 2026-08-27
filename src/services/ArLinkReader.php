@@ -1,33 +1,41 @@
 <?php
 /**
- * ArLinkReader v1.0 (27.08.2026)
+ * ArLinkReader v1.1 (27.08.2026)
+ * v1.1: Grenze von 20 auf 100 Links. Eine Affiliate-Bibliothek mit hundert
+ *       Promolinks ist der Regelfall, nicht die Ausnahme. Gelesen wird
+ *       dann nicht mehr in einem Rutsch — der Import ruft readMany
+ *       stueckweise auf (siehe ar_year_jobs), sonst laeuft ein einzelner
+ *       Aufruf in die Zeitgrenze des Webservers.
  *
- * Liest viele Angebotsseiten auf einmal — Grundlage der Jahres-Kampagne.
+ * Liest viele Angebotsseiten auf einmal — Grundlage der Dauer-Kampagne.
  *
  * WARUM PARALLEL: nacheinander braucht ein Dutzend Seiten leicht eine halbe
  * Minute, und der Nutzer sitzt die ganze Zeit vor einem Ladebalken. Mit
- * curl_multi laufen sechs Abrufe gleichzeitig; die Gesamtdauer richtet sich
+ * curl_multi laufen acht Abrufe gleichzeitig; die Gesamtdauer richtet sich
  * dann nach der langsamsten Seite eines Buendels, nicht nach der Summe.
  *
  * WARUM KEIN PREIS-ABRUF: Ds24SalesPageFetcher::fetchByPromolink macht je
  * Link einen weiteren Aufruf ins Haendlersystem. Bei einem einzelnen Funnel
- * ist das richtig, bei zwanzig Links verdoppelt es die Wartezeit. Die
+ * ist das richtig, bei hundert Links verdoppelt es die Wartezeit. Die
  * Produkt-Id kommt aus dem Link selbst (ohne Netz), Preis und Produktname
  * stehen ohnehin im Seitentext, den die KI liest.
  *
- * WARUM NUR EIN AUSZUG JE SEITE: der Plan-Aufruf bekommt alle Seiten
- * gemeinsam. Volle Seitentexte waeren zusammen weit ueber dem Fenster;
- * fuer die Frage "in welchen Monat gehoert das Angebot" genuegt der Anfang.
+ * WARUM NUR EIN AUSZUG JE SEITE: die Klassifikation bekommt die Seiten
+ * buendelweise. Volle Seitentexte waeren zusammen weit ueber dem Fenster;
+ * fuer die Frage "welches Thema, welche Saison" genuegt der Anfang.
  */
 
 namespace Glulando\Services;
 
 class ArLinkReader
 {
-    /** Mehr Links passen nicht sinnvoll in zwoelf Monate. */
-    public const MAX_LINKS = 20;
+    /** Obergrenze je Kampagne. */
+    public const MAX_LINKS = 100;
 
-    private const PARALLEL = 6;
+    /** So viele Seiten holt ein Aufruf von readMany hoechstens. */
+    public const CHUNK = 20;
+
+    private const PARALLEL = 8;
     private const TIMEOUT  = 10;
     private const EXCERPT  = 1200;
     private const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
@@ -52,12 +60,16 @@ class ArLinkReader
     }
 
     /**
-     * Alle Seiten lesen.
+     * Seiten lesen. Mehr als CHUNK Adressen werden abgeschnitten — der
+     * Aufrufer arbeitet die Liste in Stuecken ab und haelt seinen Zeiger
+     * selbst. Ohne diese Deckelung liefe ein Import mit hundert Links in
+     * die Zeitgrenze und faenge beim naechsten Versuch wieder von vorn an.
      *
-     * @return array Liste aus ['url','title','text','product'=>[...],'ok'=>bool]
+     * @return array Liste aus ['url','title','text','product','ok']
      */
     public static function readMany(array $urls): array
     {
+        $urls = array_slice(array_values($urls), 0, self::CHUNK);
         $out = [];
         foreach (array_chunk($urls, self::PARALLEL) as $chunk) {
             foreach (self::batch($chunk) as $row) $out[] = $row;
