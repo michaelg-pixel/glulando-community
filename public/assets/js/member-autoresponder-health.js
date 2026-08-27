@@ -1,40 +1,45 @@
 /**
- * member-autoresponder-health.js v1.0 (26.08.2026)
+ * member-autoresponder-health.js v2.0 (27.08.2026)
  *
- * Bereich "Zustellbarkeit": Versandkontingent, Bounce-/Beschwerdequote,
- * Sperrliste. Backend: GET /api/v1/member/autoresponder/health
+ * v2.0: - ZUSTAND EINDEUTIG: der Streifen oben liest jetzt `state` vom
+ *         Server (ok|hold|paused|blocked). Vorher stand dort "Versand
+ *         laeuft", waehrend die Aufwaermkarte direkt darunter
+ *         "Eingefroren" meldete.
+ *       - QUOTEN SIND ROLLIEREND: der Server liefert ein 30-Tage-Fenster
+ *         gegen tatsaechlich gesendete Mails. Die Beschriftung sagt das
+ *         jetzt auch — eine Prozentzahl ohne Zeitraum ist wertlos.
+ *       - ANTWORT WIRD GETEILT: window.GLHealthData haelt die letzte
+ *         Antwort, window.GLHealth bietet reload/data. Die Zusatzkarten
+ *         holen dieselben Daten damit nicht ein zweites Mal.
+ *       - + Suche und CSV-Export in der Sperrliste. Ohne Suche war eine
+ *         einzelne Adresse bei 2.000 Kontakten nicht auffindbar.
+ * v1.0: Kontingent, Quoten, Sperrliste.
  *
- * WARUM: ArMailSender pausiert bei erschoepftem Kontingent und ueberspringt
- * gesperrte Adressen — bisher unsichtbar. Wer das erst am Ausbleiben der
- * Mails merkt, erlebt es als Ausfall.
+ * Backend: GET /member/autoresponder/health[/export]
  *
  * KEIN FREIGEBEN IM UI: eine gesperrte Adresse bleibt gesperrt. Ein Knopf
  * "wieder anschreiben" waere die schnellste Art, die Reputation zu
- * verlieren — sie haengt an unserem AWS-Konto, nicht am einzelnen Kunden.
+ * verlieren — sie haengt an unserem Versandweg, nicht am einzelnen Kunden.
  *
- * Eigenes CSS (Praefix gl-hlt-) fuer den Direktaufruf. Kein
- * MutationObserver (CPU-Freeze). Seitengroesse 25, wie im Controller.
+ * Eigenes CSS (Praefix gl-hlt-). Kein MutationObserver (CPU-Freeze).
  */
 (function () {
   'use strict';
 
   var PATH = '/autoresponder/zustellbarkeit';
   var API_BASE = '/member/autoresponder/health';
-  var S = { status: '', offset: 0, total: 0 };
-
-  function G() { return window.GLAutoresponder || {}; }
+  var S = { status: '', q: '', offset: 0, total: 0 };
+  var qTimer = null;
 
   function esc(s) {
-    var g = G();
+    var g = window.GLAutoresponder || {};
     if (g.esc) return g.esc(s);
     return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
     });
   }
 
-  var ST = {
-    bounced: 'Unzustellbar', complained: 'Beschwerde', unsubscribed: 'Abgemeldet'
-  };
+  var ST = { bounced: 'Unzustellbar', complained: 'Beschwerde', unsubscribed: 'Abgemeldet' };
   var RS = {
     hard_bounce: 'Adresse existiert nicht',
     blocked: 'Vom Anbieter abgewiesen',
@@ -47,6 +52,10 @@
     if (!ts) return '';
     var d = String(ts);
     return d.slice(8, 10) + '.' + d.slice(5, 7) + '.' + d.slice(0, 4);
+  }
+
+  function nf(n) {
+    return String(n == null ? 0 : n).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
   }
 
   // ── Styles ───────────────────────────────────────────────────────
@@ -69,7 +78,9 @@
       '.gl-hlt-kpi small{display:block;font-size:11px;line-height:1.4;margin-top:3px;color:var(--text-muted,#94a3b8)}' +
       '.gl-hlt-kpi.bad{border-color:#fca5a5;background:rgba(220,38,38,.04)}.gl-hlt-kpi.bad b{color:#b91c1c}' +
       '.gl-hlt-st{display:flex;gap:9px;align-items:flex-start;font-size:12.5px;line-height:1.6;border-radius:11px;padding:11px 12px;margin-bottom:12px}' +
-      '.gl-hlt-st.ok{background:#ECFEFF;color:#155E75}.gl-hlt-st.no{background:#FFF7ED;color:#9A3412}' +
+      '.gl-hlt-st.ok{background:#ECFEFF;color:#155E75}' +
+      '.gl-hlt-st.hold{background:#FFFBEB;color:#92400E}' +
+      '.gl-hlt-st.no{background:#FFF7ED;color:#9A3412}' +
       '.gl-hlt-warn{border-color:#fca5a5;background:rgba(220,38,38,.04)}.gl-hlt-warn .gl-hlt-note{color:#b91c1c}' +
       '.gl-hlt-chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:9px;-webkit-overflow-scrolling:touch;scrollbar-width:none}' +
       '.gl-hlt-chips::-webkit-scrollbar{display:none}' +
@@ -77,6 +88,15 @@
         'border:1px solid var(--border,#e2e8f0);background:var(--card-bg,#fff);' +
         'color:var(--text-muted,#64748b);cursor:pointer;white-space:nowrap;font-family:inherit}' +
       '.gl-hlt-chip.on{background:#0891B2;color:#fff;border-color:#0891B2;font-weight:600}' +
+      '.gl-hlt-tools{display:flex;gap:7px;margin-bottom:9px}' +
+      '.gl-hlt-q{flex:1;min-width:0;padding:10px 12px;font-size:14px;font-family:inherit;' +
+        'border:1px solid var(--border,#e2e8f0);border-radius:9px;background:var(--card-bg,#fff);' +
+        'color:var(--text,#1e293b);-webkit-appearance:none}' +
+      '.gl-hlt-q:focus{outline:none;border-color:#0891B2}' +
+      '.gl-hlt-exp{flex-shrink:0;padding:10px 13px;font-size:13px;font-weight:600;cursor:pointer;' +
+        'border:1px solid var(--border,#e2e8f0);border-radius:9px;background:var(--card-bg,#fff);' +
+        'color:#0E7490;font-family:inherit}' +
+      '.gl-hlt-exp[disabled]{opacity:.5}' +
       '.gl-hlt-row{display:flex;align-items:center;gap:11px;padding:11px 13px;background:var(--card-bg,#fff);border:1px solid var(--border,#e5e7eb);border-radius:11px;margin-bottom:7px}' +
       '.gl-hlt-info{flex:1;min-width:0}' +
       '.gl-hlt-mail{font-size:13.5px;font-weight:600;color:var(--text,#1e293b);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
@@ -89,10 +109,12 @@
         'body.gl-ar-dark .gl-hlt-mail,body.gl-ar-dark .gl-hlt-top b{color:#e2e8f0}' +
       'body.gl-ar-dark .gl-hlt-card,body.gl-ar-dark .gl-hlt-kpi,' +
         'body.gl-ar-dark .gl-hlt-row,body.gl-ar-dark .gl-hlt-chip,' +
+        'body.gl-ar-dark .gl-hlt-q,body.gl-ar-dark .gl-hlt-exp,' +
         'body.gl-ar-dark .gl-hlt-more{background:#111C33;border-color:#1e2d4d}' +
+      'body.gl-ar-dark .gl-hlt-q{color:#e2e8f0}' +
       'body.gl-ar-dark .gl-hlt-bar{background:#1e2d4d}' +
       'body.gl-ar-dark .gl-hlt-st.ok{background:rgba(34,211,238,.16);color:#a5f3fc}' +
-      'body.gl-ar-dark .gl-hlt-st.no{background:rgba(245,158,11,.16);color:#fcd34d}';
+      'body.gl-ar-dark .gl-hlt-st.hold,body.gl-ar-dark .gl-hlt-st.no{background:rgba(245,158,11,.16);color:#fcd34d}';
     var s = document.createElement('style');
     s.id = 'gl-hlt-styles';
     s.textContent = css;
@@ -100,10 +122,18 @@
   }
 
   // ── Bausteine ────────────────────────────────────────────────────
-  function status(d) {
-    if (d.send_ready) {
-      return '<div class="gl-hlt-st ok"><span>\u2713</span>' +
-        '<span><b>Versand l\u00e4uft.</b> Kontingent und Quoten sind im gr\u00fcnen Bereich.</span></div>';
+
+  /** Ein Streifen, ein Zustand. Widerspruchsfrei zur Aufwaermkarte. */
+  function statusBar(d) {
+    var st = d.state || (d.send_ready ? 'ok' : 'blocked');
+    if (st === 'ok') {
+      return '<div class="gl-hlt-st ok"><span>\u2713</span><span><b>Versand l\u00e4uft.</b> ' +
+        'Kontingent und Quoten sind im gr\u00fcnen Bereich.</span></div>';
+    }
+    if (st === 'hold') {
+      return '<div class="gl-hlt-st hold"><span>\u23F8</span><span><b>Versand l\u00e4uft, ' +
+        'Menge eingefroren.</b> Die Tagesmenge steigt vorerst nicht weiter \u2014 ' +
+        'die Quoten sind grenzwertig.</span></div>';
     }
     return '<div class="gl-hlt-st no"><span>!</span><span><b>Versand pausiert.</b> ' +
       esc(d.reason || 'Bitte Einrichtung pr\u00fcfen.') + '</span></div>';
@@ -112,7 +142,7 @@
   function quota(m) {
     var cls = m.pct >= 100 ? ' full' : (m.pct >= 80 ? ' warn' : '');
     return '<div class="gl-hlt-card">' +
-      '<div class="gl-hlt-top"><span><b>' + m.used + '</b> von ' + m.limit +
+      '<div class="gl-hlt-top"><span><b>' + nf(m.used) + '</b> von ' + nf(m.limit) +
         ' Mails</span><span>' + m.pct + '%</span></div>' +
       '<div class="gl-hlt-bar' + cls + '"><i style="width:' + m.pct + '%"></i></div>' +
       '<div class="gl-hlt-note">' + (m.exceeded
@@ -125,11 +155,12 @@
   function pct(v) { return (v === null || v === undefined) ? '\u2013' : v + '%'; }
 
   function rates(r) {
+    var days = r.days || 30;
     if (!r.measurable) {
       return '<div class="gl-hlt-card"><div class="gl-hlt-note" style="margin-top:0">' +
-        'Quoten werden ab ' + r.min_base + ' Kontakten mit Einwilligung berechnet. ' +
-        'Darunter sagt eine Prozentzahl mehr \u00fcber den Zufall aus als \u00fcber ' +
-        'deine Liste.</div></div>';
+        'In den letzten ' + days + ' Tagen wurden ' + nf(r.sent || 0) + ' Mails gesendet. ' +
+        'Quoten werden ab ' + nf(r.min_base) + ' berechnet \u2014 darunter sagt eine ' +
+        'Prozentzahl mehr \u00fcber den Zufall aus als \u00fcber deine Zustellung.</div></div>';
     }
     var bBad = r.bounce >= r.bounce_warn;
     var cBad = r.complaint >= r.complaint_warn;
@@ -138,6 +169,9 @@
         '<small>Unzustellbar<br>Grenze ' + r.bounce_warn + '%</small></div>' +
       '<div class="gl-hlt-kpi' + (cBad ? ' bad' : '') + '"><b>' + pct(r.complaint) + '</b>' +
         '<small>Beschwerden<br>Grenze ' + r.complaint_warn + '%</small></div></div>' +
+      '<div class="gl-hlt-note">Bezogen auf ' + nf(r.sent) + ' gesendete Mails der letzten ' +
+        days + ' Tage. \u00c4ltere Ereignisse z\u00e4hlen nicht mehr mit \u2014 die Werte ' +
+        'k\u00f6nnen dadurch auch wieder fallen.</div>' +
       (r.warn
         ? '<div class="gl-hlt-card gl-hlt-warn" style="margin-top:9px">' +
           '<div class="gl-hlt-note" style="margin-top:0">Diese Werte sind zu hoch. ' +
@@ -156,6 +190,13 @@
     }).join('') + '</div>';
   }
 
+  function tools() {
+    return '<div class="gl-hlt-tools">' +
+      '<input class="gl-hlt-q" id="gl-hlt-q" type="search" autocomplete="off" ' +
+        'placeholder="Adresse suchen\u2026" value="' + esc(S.q) + '">' +
+      '<button class="gl-hlt-exp" id="gl-hlt-exp" type="button">CSV</button></div>';
+  }
+
   function row(c) {
     var parts = [ST[c.status] || c.status];
     if (c.reason && RS[c.reason] && c.reason !== 'unsub') parts.push(RS[c.reason]);
@@ -167,9 +208,18 @@
   }
 
   // ── Laden ────────────────────────────────────────────────────────
+  function qs() {
+    return '?offset=' + S.offset +
+      (S.status ? '&status=' + encodeURIComponent(S.status) : '') +
+      (S.q ? '&q=' + encodeURIComponent(S.q) : '');
+  }
+
   async function fetchData() {
-    var qs = '?offset=' + S.offset + (S.status ? '&status=' + encodeURIComponent(S.status) : '');
-    try { return await API.get(API_BASE + qs); } catch (e) { return null; }
+    try {
+      var d = await API.get(API_BASE + qs());
+      if (d) window.GLHealthData = d;
+      return d;
+    } catch (e) { return null; }
   }
 
   async function loadList(append) {
@@ -193,8 +243,9 @@
       box.insertAdjacentHTML('beforeend', html);
     } else {
       box.innerHTML = html || '<div class="gl-hlt-empty">' +
-        (S.status ? 'Keine Eintr\u00e4ge in dieser Kategorie.'
-                  : 'Noch keine gesperrten oder abgemeldeten Adressen.') + '</div>';
+        (S.q ? 'Keine Adresse gefunden.'
+             : (S.status ? 'Keine Eintr\u00e4ge in dieser Kategorie.'
+                         : 'Noch keine gesperrten oder abgemeldeten Adressen.')) + '</div>';
     }
 
     var shown = S.offset + list.length;
@@ -205,14 +256,47 @@
     }
   }
 
+  /** CSV im Browser bauen — ein einfacher Link traegt das JWT nicht. */
+  async function exportCsv(btn) {
+    if (!btn || btn.disabled) return;
+    var label = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = '\u2026';
+
+    var res = null;
+    try {
+      res = await API.get(API_BASE + '/export' + qs().replace(/offset=\d+/, 'offset=0'));
+    } catch (e) { res = null; }
+
+    btn.disabled = false;
+    btn.textContent = label;
+    if (!res || !res.csv) {
+      if (window.Toast && Toast.error) Toast.error('Export gerade nicht m\u00f6glich.');
+      return;
+    }
+
+    try {
+      var url = URL.createObjectURL(new Blob([res.csv], { type: 'text/csv;charset=utf-8' }));
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = res.filename || 'sperrliste.csv';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+    } catch (e) {
+      if (window.Toast && Toast.error) Toast.error('Download nicht m\u00f6glich.');
+    }
+  }
+
   function view(root, d) {
     root.innerHTML = '<div class="gl-hlt-wrap">' +
       '<h1 class="gl-hlt-h1">Zustellbarkeit</h1>' +
-      status(d) +
+      statusBar(d) +
       '<div class="gl-hlt-sec">Versand diesen Monat</div>' + quota(d.mails) +
       '<div class="gl-hlt-sec">Quoten</div>' + rates(d.rates) +
-      '<div class="gl-hlt-sec">Gesperrt und abgemeldet</div>' +
-      chips() +
+      '<div class="gl-hlt-sec" id="gl-hlt-sec-list">Gesperrt und abgemeldet</div>' +
+      chips() + tools() +
       '<div id="gl-hlt-list"></div>' +
       '<div class="gl-hlt-note">Gesperrte Adressen werden nie wieder ' +
         'angeschrieben \u2014 auch nicht versehentlich durch eine neue Kampagne. ' +
@@ -223,8 +307,8 @@
     loadList(false);
   }
 
-  // Delegierter Handler genau EINMAL je Container — er ueberlebt das
-  // Neuzeichnen, ein zweiter wuerde jeden Klick doppelt ausloesen.
+  // Delegierte Handler genau EINMAL je Container — sie ueberleben das
+  // Neuzeichnen, ein zweiter Satz wuerde jeden Klick doppelt ausloesen.
   function bind(root) {
     if (root.__glHltBound) return;
     root.__glHltBound = true;
@@ -243,10 +327,24 @@
         loadList(false);
         return;
       }
+      if (t.closest('#gl-hlt-exp')) { exportCsv(t.closest('#gl-hlt-exp')); return; }
       if (t.closest('#gl-hlt-more')) {
         S.offset += 25;
         loadList(true);
       }
+    });
+
+    // Nicht bei jedem Tastendruck laden.
+    root.addEventListener('input', function (e) {
+      if (!e.target || e.target.id !== 'gl-hlt-q') return;
+      var v = e.target.value || '';
+      clearTimeout(qTimer);
+      qTimer = setTimeout(function () {
+        if (v === S.q) return;
+        S.q = v;
+        S.offset = 0;
+        loadList(false);
+      }, 350);
     });
   }
 
@@ -254,6 +352,7 @@
     if (!el) return;
     styles();
     S.status = '';
+    S.q = '';
     S.offset = 0;
 
     el.innerHTML = '<div class="gl-hlt-wrap">' +
@@ -268,6 +367,13 @@
     }
     view(el, d);
   }
+
+  // Fuer die Zusatzkarten: dieselbe Antwort, kein zweiter Aufruf.
+  window.GLHealth = {
+    path: PATH,
+    data: function () { return window.GLHealthData || null; },
+    reload: function () { return loadList(false); }
+  };
 
   async function Page(_, el) {
     if (typeof Layout !== 'undefined' && Layout.setTitle) Layout.setTitle('Zustellbarkeit');
