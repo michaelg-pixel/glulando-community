@@ -1,30 +1,22 @@
 <?php
 /**
- * ArMailAiService v1.1 (27.08.2026)
+ * ArMailAiService v1.2 (27.08.2026)
  *
- * v1.1: SCHREIBMODUS. Bisher konnte die KI nur ueberarbeiten, was schon
- *       dastand — wer ein leeres Feld vor sich hatte, bekam die Absage
- *       "Es gibt noch keinen Text". Genau dort wird die KI aber am
- *       dringendsten gebraucht. Ist der Textteil leer, gilt der Betreff
- *       (oder der Wunsch) als THEMA und die Mail wird von Grund auf
- *       geschrieben. Der Ueberarbeitungsweg bleibt unveraendert.
- * v1.0: Schreibt EINE Mail neu — Kampagnen-Editor und Sequenz-Editor.
+ * v1.2: + subjects() — DREI Betreffvarianten zu einem fertigen Text. Der
+ *       Betreff entscheidet, ob die Mail geoeffnet wird; ihn zusammen mit
+ *       dem Text in einem Zug schreiben zu lassen heisst, ihn nebenbei zu
+ *       behandeln. Getrennt und zur Auswahl gestellt bekommt er das
+ *       Gewicht, das er verdient.
+ * v1.1: Schreibmodus — leerer Textteil laesst die Mail neu entstehen.
+ * v1.0: Schreibt EINE Mail neu.
  *
  * WARUM NICHT IN ArFunnelAiService: der baut ganze Strecken, laeuft eine
- * Minute und liest Verkaufsseiten. Hier geht es um einen kurzen Aufruf auf
- * vorhandenem Text. Zusammengelegt waere die Datei ueber 400 Zeilen und
- * jede Aenderung an der einen Haelfte ein Risiko fuer die andere.
- *
- * WARUM KEINE ZWEITE ROUTE FUER DAS SCHREIBEN: Controller und Route
- * bleiben unberuehrt. Der Unterschied ist eine Eigenschaft der Eingabe
- * (Text da oder nicht), keine zweite Faehigkeit. Eine zweite Route waere
- * ein zweiter Ort, an dem Mandantenpruefung und Fehlerweg gepflegt werden
- * muessten.
+ * Minute und liest Verkaufsseiten. Hier geht es um kurze Aufrufe auf
+ * vorhandenem Text.
  *
  * LINKS BLEIBEN: das Modell bekommt die Anweisung, vorhandene <a>-Links
  * unveraendert zu uebernehmen. Verschwindet der Link trotzdem, wird der
- * bekannte Button-Link wieder angehaengt — eine Verkaufsmail ohne Link
- * waere unbrauchbar.
+ * bekannte Button-Link wieder angehaengt.
  */
 
 namespace Glulando\Services;
@@ -65,18 +57,9 @@ class ArMailAiService
             ? self::userWrite($subject !== '' ? $subject : $instruction, $instruction, $ctaUrl)
             : self::userRewrite($subject, $body, $instruction);
 
-        try {
-            $ai  = new AiService();
-            $res = $ai->chat($system, [['role' => 'user', 'content' => $user]],
-                $ai->resolveModel($wid), $wid, 0.75, 2500);
-        } catch (\Throwable $e) {
-            error_log('[ArMailAi] ai: ' . $e->getMessage());
-            return ['ok' => false, 'msg' => 'Die KI ist gerade nicht erreichbar.'];
-        }
-
-        $d = self::parseJson((string)($res['content'] ?? ''));
+        $d = self::ask($wid, $system, $user, 2500);
         if (!is_array($d)) {
-            return ['ok' => false, 'msg' => 'Die KI hat keine verwertbare Antwort geliefert.'];
+            return ['ok' => false, 'msg' => 'Die KI ist gerade nicht erreichbar.'];
         }
 
         $newSub  = trim(mb_substr((string)($d['subject'] ?? ''), 0, 200));
@@ -98,6 +81,55 @@ class ArMailAiService
             'subject'   => $newSub !== '' ? $newSub : $subject,
             'body_html' => $newBody,
         ];
+    }
+
+    /**
+     * Drei Betreffvarianten mit unterschiedlicher Ansprache.
+     *
+     * BEWUSST DREI: bei zwei faellt die Wahl auf die laengere, bei fuenf
+     * faellt sie gar nicht. Drei unterschiedliche Winkel sind vergleichbar,
+     * ohne zu laehmen.
+     *
+     * @return array{ok:bool,msg:string,subjects?:array<int,string>}
+     */
+    public static function subjects(int $wid, string $subject, string $body): array
+    {
+        $subject = trim(mb_substr($subject, 0, 200));
+        $body    = trim(mb_substr(self::plain($body), 0, 6000));
+
+        if ($body === '' && $subject === '') {
+            return ['ok' => false, 'msg' => 'Bitte zuerst den Text der Mail schreiben.'];
+        }
+
+        $system = "Du bist E-Mail-Marketer fuer den deutschen Markt (DACH). "
+            . "Du lieferst GENAU DREI Betreffzeilen zu einer fertigen Mail.\n\n"
+            . "REGELN:\n"
+            . "- Jeder Betreff hoechstens 60 Zeichen, damit er auf dem Telefon ganz zu sehen ist.\n"
+            . "- Drei verschiedene Winkel: (1) klarer Nutzen, (2) Neugier/Frage, (3) konkret "
+            . "und persoenlich.\n"
+            . "- ERFINDE KEINE Zahlen, Preise, Fristen oder Ergebnisse, die nicht im Text stehen.\n"
+            . "- Keine Grossbuchstaben-Woerter, hoechstens ein Ausrufezeichen, hoechstens ein Emoji.\n"
+            . "- Keine typischen Spam-Woerter (gratis, garantiert, jetzt kaufen, letzte Chance).\n"
+            . "- {name} ist erlaubt und wird durch den Vornamen ersetzt.\n\n"
+            . 'Antworte AUSSCHLIESSLICH mit validem JSON, ohne Markdown: {"subjects":["","",""]}';
+
+        $user = ($subject !== '' ? "Bisheriger Betreff: " . $subject . "\n\n" : '')
+            . "Text der Mail:\n" . $body;
+
+        $d = self::ask($wid, $system, $user, 500);
+        if (!is_array($d)) {
+            return ['ok' => false, 'msg' => 'Die KI ist gerade nicht erreichbar.'];
+        }
+
+        $out = [];
+        foreach ((array)($d['subjects'] ?? []) as $s) {
+            $s = trim(preg_replace('/\s+/u', ' ', (string)$s) ?? '');
+            if ($s !== '') $out[] = mb_substr($s, 0, 120);
+            if (count($out) >= 3) break;
+        }
+        if (!$out) return ['ok' => false, 'msg' => 'Die KI hat keine Vorschlaege geliefert.'];
+
+        return ['ok' => true, 'msg' => 'Vorschlaege erstellt.', 'subjects' => $out];
     }
 
     // ────────────────────────────────────────────── Anweisungen
@@ -162,6 +194,29 @@ class ArMailAiService
     }
 
     // ────────────────────────────────────────────── intern
+
+    /** Ein Aufruf, ein geparstes Ergebnis. Null bedeutet: nichts Brauchbares. */
+    private static function ask(int $wid, string $system, string $user, int $maxTokens)
+    {
+        try {
+            $ai  = new AiService();
+            $res = $ai->chat($system, [['role' => 'user', 'content' => $user]],
+                $ai->resolveModel($wid), $wid, 0.75, $maxTokens);
+        } catch (\Throwable $e) {
+            error_log('[ArMailAi] ai: ' . $e->getMessage());
+            return null;
+        }
+        return self::parseJson((string)($res['content'] ?? ''));
+    }
+
+    /** HTML zu lesbarem Text — der Betreff soll zum Inhalt passen, nicht zum Markup. */
+    private static function plain(string $html): string
+    {
+        $t = preg_replace('#<(br|/p|/div|/li)[^>]*>#i', "\n", $html);
+        $t = strip_tags((string)$t);
+        $t = html_entity_decode((string)$t, ENT_QUOTES, 'UTF-8');
+        return trim(preg_replace('/[ \t]+/u', ' ', (string)$t) ?? '');
+    }
 
     private static function parseJson(string $t)
     {
