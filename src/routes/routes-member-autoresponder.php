@@ -1,6 +1,10 @@
 <?php
 /**
- * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.18 (27.08.2026)
+ * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.19 (27.08.2026)
+ * v1.19: + /ai-keys (MemberArAiKeyController) — der Kunde hinterlegt seinen
+ *       eigenen KI-Schluessel. Die statischen Pfade /ai-keys/test und
+ *       /ai-keys/delete stehen VOR /ai-keys/{provider}, sonst faengt die
+ *       Wildcard die Worte "test" und "delete" als Anbieternamen ein.
  * v1.18: + POST /flows/year und GET /flows/{id}/year (ArYearFunnelController)
  *       — Dauer-Kampagne mit Angebotsmotor. /flows/year steht bei den
  *       uebrigen statischen /flows-Pfaden VOR /flows/{id}, sonst faengt die
@@ -63,6 +67,7 @@ use Glulando\Controllers\MemberAutoresponderFormController;
 use Glulando\Controllers\MemberArSendersController;
 use Glulando\Controllers\MemberArFormsController;
 use Glulando\Controllers\MemberArDoiController;
+use Glulando\Controllers\MemberArAiKeyController;
 use Glulando\Controllers\ArFunnelAiController;
 use Glulando\Controllers\ArYearFunnelController;
 use Glulando\Middleware\AuthMiddleware;
@@ -74,6 +79,17 @@ return function ($router) {
         $r->get('/overview',  [MemberAutoresponderController::class, 'overview']);
         $r->post('/activate', [MemberAutoresponderController::class, 'activate']);
         $r->get('/tags',      [MemberAutoresponderController::class, 'tags']);
+
+        // ── Eigener KI-Zugang (Anthropic, OpenAI, Gemini) ────────────
+        // Die tieferen, statischen Pfade zuerst — sonst faengt
+        // /ai-keys/{provider} die Worte "test" und "delete" ein.
+        $r->post('/ai-keys/test',   [MemberArAiKeyController::class, 'test']);
+        $r->post('/ai-keys/delete', [MemberArAiKeyController::class, 'destroy']);
+
+        $r->get('/ai-keys',  [MemberArAiKeyController::class, 'index']);
+        $r->post('/ai-keys', [MemberArAiKeyController::class, 'save']);
+
+        $r->delete('/ai-keys/{provider}', [MemberArAiKeyController::class, 'destroy']);
 
         // ── Bestaetigungsmail (Double-Opt-in) ────────────────────────
         $r->get('/doi',  [MemberArDoiController::class, 'show']);
