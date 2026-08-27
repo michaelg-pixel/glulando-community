@@ -1,6 +1,29 @@
 <?php
 /**
- * glulando — Webhook + Zaehl-Routen v2.2 (Digistore24, Mailjet, SES, Tracking)
+ * glulando — Webhook + Zaehl-Routen v2.3 (Digistore24, Mailjet, SES, Tracking)
+ *
+ * v2.3 27.08.2026: + Digistore24 S2S-Postback fuer AFFILIATE-Verkaeufe
+ *   GET|POST /api/v1/webhooks/ds24-postback/{webappId}
+ *   Meldet Kaeufe zurueck, die aus einem Klick in einer Kampagnen-Mail
+ *   entstanden sind. Ohne diesen Weg endet die Messung beim Klick — der
+ *   Checkout liegt bei Digistore24, nicht hier.
+ *   ABGRENZUNG zu /api/webhooks/digistore24/ar/{webappId}: dort meldet
+ *   Digistore24 den Verkauf EIGENER Produkte des Mandanten (mit
+ *   Kaeuferdaten, Signatur, Kontaktanlage). Hier geht es um FREMDE
+ *   Produkte, die der Mandant als Affiliate bewirbt — ohne Kaeuferdaten,
+ *   ohne Signatur, Zuordnung nur ueber die Klick-Kennung `cid`.
+ *   Zwei Vorgaenge, zwei Endpunkte, keine gemeinsame Logik.
+ *   Die Wildcard {webappId} liegt auf einem eigenen, statischen Praefix
+ *   (/webhooks/ds24-postback/) und kann nichts anderes einfangen.
+ *
+ *   Zusaetzlich die Kundenansicht dazu (mit Auth):
+ *   GET /api/v1/member/autoresponder/ds24        — Adresse zum Eintragen
+ *   GET /api/v1/member/autoresponder/ds24/sales  — verbuchte Verkaeufe
+ *   Bewusst hier statt in routes-member-autoresponder.php: dieser Loader
+ *   ist klein und bereits sicher eingebunden, die grosse Routendatei des
+ *   Autoresponders wird dafuer nicht angefasst. Beide Pfade sind statisch
+ *   und kollidieren mit keiner {id}-Wildcard; der tiefere Pfad /ds24/sales
+ *   steht zuerst.
  *
  * v2.2 26.08.2026: + Interne Dankeseite nach dem Formular-Eintrag
  *   GET /api/v1/ar/danke/{id} — erklaert dem Besucher den naechsten
@@ -81,11 +104,13 @@
  *   alte /digistore-Pfade bleiben als Alias.
  *
  * Public (kein Auth) — die Anbieter bzw. Mailprogramme rufen direkt auf.
+ * Einzige Ausnahme: der /member/-Block am Ende (v2.3).
  */
 use Glulando\Controllers\SpaceDigistoreController;
 use Glulando\Controllers\TransformationDigistoreController;
 use Glulando\Controllers\HermesDigistoreController;
 use Glulando\Controllers\ArDigistoreController;
+use Glulando\Controllers\ArDs24PostbackController;
 use Glulando\Controllers\ArOptinController;
 use Glulando\Controllers\ArFormRenderController;
 use Glulando\Controllers\ArThanksController;
@@ -93,6 +118,7 @@ use Glulando\Controllers\ArTrackController;
 use Glulando\Controllers\ArUnsubController;
 use Glulando\Controllers\MailjetEventController;
 use Glulando\Controllers\SnsEventController;
+use Glulando\Middleware\AuthMiddleware;
 
 return function ($router) {
     // ── Space-Kaeufe (unveraendert) ─────────────────────────────
@@ -111,10 +137,18 @@ return function ($router) {
     $router->post('/api/webhooks/digistore24/hermes',    [HermesDigistoreController::class, 'webhook']);
     $router->post('/api/v1/webhooks/digistore24/hermes', [HermesDigistoreController::class, 'webhook']);
 
-    // ── v1.5: Autoresponder-Kaeufe je Mandant ───────────────────
+    // ── v1.5: Autoresponder-Kaeufe je Mandant (EIGENE Produkte) ─
     // Statische Pfade stehen oben, diese Wildcard darf sie nicht einfangen.
     $router->post('/api/webhooks/digistore24/ar/{webappId}',    [ArDigistoreController::class, 'webhook']);
     $router->post('/api/v1/webhooks/digistore24/ar/{webappId}', [ArDigistoreController::class, 'webhook']);
+
+    // ── v2.3: S2S-Postback fuer FREMDE Produkte (Affiliate) ─────
+    // Eigener Praefix, siehe Kopf v2.3. GET und POST, weil Digistore24
+    // je nach Einstellung anders aufruft.
+    $router->get('/api/v1/webhooks/ds24-postback/{webappId}',  [ArDs24PostbackController::class, 'receive']);
+    $router->post('/api/v1/webhooks/ds24-postback/{webappId}', [ArDs24PostbackController::class, 'receive']);
+    $router->get('/api/webhooks/ds24-postback/{webappId}',     [ArDs24PostbackController::class, 'receive']);
+    $router->post('/api/webhooks/ds24-postback/{webappId}',    [ArDs24PostbackController::class, 'receive']);
 
     // ── v1.9: Oeffentliche Anmeldung mit Double-Opt-in ──────────
     $router->post('/api/v1/ar/optin/{webappId}', [ArOptinController::class, 'submit']);
@@ -151,4 +185,11 @@ return function ($router) {
     // zuerst eine Bestaetigungsanfrage; der Controller quittiert sie selbst.
     $router->post('/api/webhooks/ses',    [SnsEventController::class, 'webhook']);
     $router->post('/api/v1/webhooks/ses', [SnsEventController::class, 'webhook']);
+
+    // ── v2.3: Kundenansicht zum Postback (MIT Auth) ─────────────
+    // Tieferer Pfad zuerst.
+    $router->group('/api/v1/member/autoresponder', function ($r) {
+        $r->get('/ds24/sales', [ArDs24PostbackController::class, 'sales']);
+        $r->get('/ds24',       [ArDs24PostbackController::class, 'info']);
+    }, [new AuthMiddleware()]);
 };
