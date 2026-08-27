@@ -1,6 +1,11 @@
 <?php
 /**
- * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.17 (26.08.2026)
+ * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.18 (27.08.2026)
+ * v1.18: + POST /flows/year und GET /flows/{id}/year (ArYearFunnelController)
+ *       — Dauer-Kampagne mit Angebotsmotor. /flows/year steht bei den
+ *       uebrigen statischen /flows-Pfaden VOR /flows/{id}, sonst faengt die
+ *       Wildcard das Wort "year" als Id ein. /flows/{id}/year ist tiefer
+ *       als /flows/{id} und steht deshalb ebenfalls davor.
  * v1.17: + GET/POST /doi (MemberArDoiController) — Betreff und Text der
  *       Bestaetigungsmail. Sie ist die erste Nachricht, die ein neuer
  *       Kontakt vom Kunden bekommt; bisher stand sie fest im Quelltext.
@@ -59,6 +64,7 @@ use Glulando\Controllers\MemberArSendersController;
 use Glulando\Controllers\MemberArFormsController;
 use Glulando\Controllers\MemberArDoiController;
 use Glulando\Controllers\ArFunnelAiController;
+use Glulando\Controllers\ArYearFunnelController;
 use Glulando\Middleware\AuthMiddleware;
 
 return function ($router) {
@@ -134,8 +140,8 @@ return function ($router) {
         $r->delete('/sequences/{id}', [MemberAutoresponderSequenceController::class, 'destroy']);
 
         // ── Grafische Kampagnen (Buehne) ──────────────────────────
-        // /flows/catalog und /flows/ai MUESSEN vor /flows/{id} stehen, sonst
-        // faengt die Wildcard die Worte "catalog" bzw. "ai" als Id ein.
+        // /flows/catalog, /flows/ai und /flows/year MUESSEN vor /flows/{id}
+        // stehen, sonst faengt die Wildcard diese Worte als Id ein.
         $r->get('/flows',         [MemberAutoresponderFlowController::class, 'index']);
         $r->get('/flows/catalog', [MemberAutoresponderFlowController::class, 'catalog']);
         $r->post('/flows',        [MemberAutoresponderFlowController::class, 'store']);
@@ -145,6 +151,12 @@ return function ($router) {
         $r->post('/flows/ai/preview', [ArFunnelAiController::class, 'preview']);
         $r->post('/flows/ai/rewrite', [ArFunnelAiController::class, 'rewrite']);
         $r->post('/flows/ai',         [ArFunnelAiController::class, 'generate']);
+
+        // Dauer-Kampagne mit Angebotsmotor (viele Links, laeuft ueber Monate).
+        $r->post('/flows/year', [ArYearFunnelController::class, 'create']);
+
+        // Tiefer als /flows/{id} — muss deshalb davor stehen.
+        $r->get('/flows/{id}/year', [ArYearFunnelController::class, 'status']);
 
         $r->put('/flows/{id}/graph',  [MemberAutoresponderFlowController::class, 'saveGraph']);
         $r->post('/flows/{id}/graph', [MemberAutoresponderFlowController::class, 'saveGraph']);
