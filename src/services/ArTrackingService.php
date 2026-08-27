@@ -1,7 +1,14 @@
 <?php
 /**
- * ArTrackingService v1.2 (27.08.2026)
+ * ArTrackingService v1.3 (27.08.2026)
  *
+ * v1.3: KLICK AUF EINEN BESTIMMTEN LINK (didUrl). Bisher liess sich nur
+ *       fragen "hat der Kontakt irgendwo geklickt". Wer zwei Angebote in
+ *       einer Strecke bewirbt, konnte die Gruppen damit nicht trennen.
+ *       Die Antwort lag laengst in ar_mail_events.url — sie wurde nur nie
+ *       ausgewertet. Gesucht wird nach einem Textstueck der Adresse, nicht
+ *       nach der ganzen: an echten Links haengen Kampagnen- und
+ *       Partnerparameter, exakt gleich waere keine Adresse je.
  * v1.2: Oeffnung und Klick werden zusaetzlich an den Angebotsmotor
  *       gemeldet (ArOfferPicker::markReaction). Ohne diese Meldung saehe
  *       der Motor nichts: das Interesse bliebe leer, jeder Kontakt liefe
@@ -190,15 +197,52 @@ class ArTrackingService
     public static function did(string $what, int $flowId, int $contactId, int $hours): bool
     {
         $col = $what === 'clicked' ? 'clicked_at' : 'opened_at';
+        $h   = max(1, min(720, $hours));
         try {
             $r = Database::getInstance()->queryOne(
                 "SELECT id FROM ar_mail_sends
                   WHERE flow_id = ? AND contact_id = ? AND {$col} IS NOT NULL
-                    AND {$col} >= DATE_SUB(NOW(), INTERVAL ? HOUR) LIMIT 1",
-                [$flowId, $contactId, max(1, min(720, $hours))]
+                    AND {$col} >= DATE_SUB(NOW(), INTERVAL {$h} HOUR) LIMIT 1",
+                [$flowId, $contactId]
             );
             return (bool)$r;
         } catch (\Throwable $e) {
+            return false;
+        }
+    }
+
+    /**
+     * Hat der Kontakt einen Link angeklickt, dessen Adresse dieses
+     * Textstueck enthaelt?
+     *
+     * WARUM UEBER ar_mail_events UND NICHT UEBER ar_mail_sends: an der
+     * Sendung steht nur, DASS geklickt wurde. Welche Adresse es war, steht
+     * ausschliesslich am Ereignis.
+     *
+     * Ein leeres Textstueck ergibt bewusst "nein" statt "ja": ein "%%"
+     * traefe auf jeden Klick zu und die Bedingung waere still wirkungslos.
+     * Die Sonderzeichen von LIKE werden maskiert, sonst wuerde ein
+     * Unterstrich in der Adresse zum Platzhalter.
+     */
+    public static function didUrl(int $flowId, int $contactId, string $needle, int $hours): bool
+    {
+        $needle = trim($needle);
+        if ($needle === '' || $flowId <= 0 || $contactId <= 0) return false;
+        $like = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $needle) . '%';
+        $h    = max(1, min(720, $hours));
+        try {
+            $r = Database::getInstance()->queryOne(
+                "SELECT e.id FROM ar_mail_events e
+                   JOIN ar_mail_sends s ON s.id = e.send_id
+                  WHERE s.flow_id = ? AND s.contact_id = ? AND e.type = 'click'
+                    AND e.url LIKE ?
+                    AND e.created_at >= DATE_SUB(NOW(), INTERVAL {$h} HOUR)
+                  LIMIT 1",
+                [$flowId, $contactId, $like]
+            );
+            return (bool)$r;
+        } catch (\Throwable $e) {
+            error_log('[ArTrack] didUrl: ' . $e->getMessage());
             return false;
         }
     }
