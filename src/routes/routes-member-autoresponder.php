@@ -1,6 +1,10 @@
 <?php
 /**
- * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.23 (27.08.2026)
+ * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.24 (27.08.2026)
+ * v1.24: + GET /forms/flows (MemberArFormFlowsController): welche Kampagne
+ *       startet fuer welches Anmeldeformular. Statischer Pfad, steht
+ *       deshalb VOR /forms/{id} — sonst faengt die Wildcard das Wort
+ *       "flows" als Id ein.
  * v1.23: + Kontakt-Erweiterungen (MemberArContactsExtController): Export,
  *       Sammelaktionen, endgueltiges Loeschen. /contacts/export und
  *       /contacts/bulk sind statisch und stehen VOR /contacts/{id}, sonst
@@ -84,6 +88,7 @@ use Glulando\Controllers\MemberAutoresponderHealthController;
 use Glulando\Controllers\MemberAutoresponderFormController;
 use Glulando\Controllers\MemberArSendersController;
 use Glulando\Controllers\MemberArFormsController;
+use Glulando\Controllers\MemberArFormFlowsController;
 use Glulando\Controllers\MemberArDoiController;
 use Glulando\Controllers\MemberArAiKeyController;
 use Glulando\Controllers\MemberArImportController;
@@ -143,8 +148,10 @@ return function ($router) {
         $r->post('/doi', [MemberArDoiController::class, 'save']);
 
         // ── Formular-Editor (gestaltete Formulare) ───────────────────
-        $r->get('/forms',  [MemberArFormsController::class, 'index']);
-        $r->post('/forms', [MemberArFormsController::class, 'save']);
+        // /forms/flows ist statisch und MUSS vor /forms/{id} stehen.
+        $r->get('/forms',       [MemberArFormsController::class, 'index']);
+        $r->get('/forms/flows', [MemberArFormFlowsController::class, 'index']);
+        $r->post('/forms',      [MemberArFormsController::class, 'save']);
 
         $r->get('/forms/{id}',    [MemberArFormsController::class, 'show']);
         $r->delete('/forms/{id}', [MemberArFormsController::class, 'destroy']);
