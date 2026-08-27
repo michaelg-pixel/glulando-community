@@ -1,6 +1,13 @@
 <?php
 /**
- * ArFlowRunnerService v1.4 (27.08.2026)
+ * ArFlowRunnerService v1.5 (27.08.2026)
+ * v1.5: ANGEBOTSMOTOR. Der Knoten `offer_engine` sendet nicht einen festen
+ *       Text, sondern fragt bei jedem Termin ArOfferPicker, welches Angebot
+ *       zu diesem Kontakt passt. Der Kontakt BLEIBT dabei im Knoten stehen
+ *       und wird nur mit einem neuen Wartezeitpunkt versehen — anders als
+ *       alle uebrigen Knoten, die nach der Arbeit weiterschalten. Ueber den
+ *       Ausgang geht es erst, wenn der Motor fertig ist: kein Kontakt mehr
+ *       erreichbar (Drosselung auf Stopp) oder nichts Sendbares uebrig.
  * v1.4: SAISON UND JAHRESLAUF.
  *       • Knoten `season` — haengt einen Monatsblock an einen Kalendermonat.
  *         Ja = senden, Nein = ueberspringen. Die Rechnung steht in
@@ -11,21 +18,9 @@
  *         Januar-Block.
  *       • Der Laufzustand reicht `sn` (gesendete Monatsbloecke) und
  *         `rounds` (Jahresdurchlaeufe) jetzt von Knoten zu Knoten weiter.
- *         Bisher wurde ctx bei jedem Wechsel auf `since` zurueckgesetzt —
- *         beides waere sofort verloren gewesen.
- * v1.3: FORMULAR-BINDUNG. Das Startelement "Anmeldung bestaetigt" kann
- *       jetzt auf EIN Anmeldeformular begrenzt werden (`config.form_id`).
- *       Erkannt wird die Herkunft an `contacts.source_detail = 'form:{id}'`,
- *       gesetzt beim Eintrag (ArOptinController v1.3). Ohne Nummer bleibt
- *       alles wie bisher: jede bestaetigte Anmeldung startet die Kampagne.
- *       Notwendig, weil ein Kunde mit zwei Freebies sonst beide Abfolgen
- *       an jeden Kontakt schickt.
- * v1.2: TRACKING. Jede Mail wird registriert (ArTrackingService), Links
- *       laufen ueber die Zaehl-Weiterleitung, am Ende haengt das Zaehlpixel.
- *       Damit funktionieren die Bedingungen "Mail geoeffnet" und "Link
- *       geklickt" wirklich — und sie WARTEN jetzt bis zum Ende des
- *       Zeitfensters, statt sofort auf Nein zu gehen. Ein Kontakt, der die
- *       Mail zwei Stunden spaeter oeffnet, muss noch in den Ja-Weg kommen.
+ * v1.3: FORMULAR-BINDUNG fuer start_doi (`config.form_id`).
+ * v1.2: TRACKING — Zaehlpixel und Zaehl-Weiterleitung, Bedingungen warten
+ *       bis zum Ende ihres Zeitfensters.
  * v1.1: Tags ueber contact_id statt TagService(user_id).
  *
  * Fuehrt die grafischen Kampagnen aus. Zwei Aufgaben je Lauf:
@@ -60,6 +55,10 @@ class ArFlowRunnerService
 
     /** Diese Kontaktzustaende werden nie angeschrieben. */
     private const BLOCKED = ['unsubscribed', 'bounced', 'complained'];
+
+    /** Frueheste und spaeteste Versandstunde (Europe/Berlin). */
+    private const SEND_FROM = 6;
+    private const SEND_TO   = 21;
 
     private static array $graphCache = [];
 
@@ -341,6 +340,18 @@ class ArFlowRunnerService
                 }
                 break;
 
+            /**
+             * Angebotsmotor. Einziger Knoten, in dem ein Kontakt stehen
+             * bleibt — er sendet ueber Monate hinweg immer wieder aus
+             * derselben Stelle. Weitergeschaltet wird erst, wenn er nichts
+             * mehr zu tun hat.
+             */
+            case 'offer_engine':
+                $o = self::offerStep($run, $c, $cfg, $ctx);
+                if ($o['stay']) return ['mail' => $o['mail']];
+                $mail = $o['mail'];
+                break;
+
             case 'wait':
                 $due   = self::delaySeconds((int)($cfg['amount'] ?? 1), (string)($cfg['unit'] ?? 'days'));
                 $since = (int)($ctx['since'] ?? time());
@@ -363,8 +374,7 @@ class ArFlowRunnerService
              * Kein Merker noetig — ArSeasonNode rechnet den Zielzeitpunkt bei
              * jedem Aufruf neu. Wacht der Lauf zur Zielzeit auf, liegt der
              * Termin in der Vergangenheit und der laufende Monat stimmt, also
-             * wird gesendet. Ein Flag wie bei wait_until waere hier nur eine
-             * zweite Wahrheit neben dem Kalender.
+             * wird gesendet.
              */
             case 'season':
                 $s = ArSeasonNode::decide($cfg, $ctx);
@@ -413,11 +423,93 @@ class ArFlowRunnerService
         return ['mail' => $mail];
     }
 
+    // ────────────────────────────────────────────── Angebotsmotor
+
+    /**
+     * Ein Versandtermin des Motors.
+     *
+     * @return array{stay:bool,mail:int} stay = Kontakt bleibt im Knoten
+     */
+    private static function offerStep(object $run, object $c, array $cfg, array $ctx): array
+    {
+        $flowId = (int)$run->flow_id;
+        $cid    = (int)$c->id;
+        $days   = (is_array($cfg['days'] ?? null) && $cfg['days']) ? $cfg['days'] : [1, 2, 4, 5];
+        $hour   = max(0, min(23, (int)($cfg['hour'] ?? 9)));
+
+        // Nachtruhe. Betrifft in der Praxis nur den Eintritt in den Knoten —
+        // danach liegt jeder Termin ohnehin auf der eingestellten Stunde.
+        $now = (int)(new \DateTime('now', new \DateTimeZone('Europe/Berlin')))->format('G');
+        if ($now < self::SEND_FROM || $now > self::SEND_TO) {
+            self::wait($run, self::nextOfferSlot($days, $hour, 0), $ctx);
+            return ['stay' => true, 'mail' => 0];
+        }
+
+        $cad = ArOfferPicker::cadence($flowId, $cid);
+        if ($cad['mode'] === 'stop') return ['stay' => false, 'mail' => 0];
+
+        $pick = ArOfferPicker::pick($flowId, $cid);
+        if (!$pick) {
+            // Bibliothek noch im Aufbau, oder alles kuerzlich gesendet.
+            // Halber Tag Pause und erneut versuchen; irgendwann ist gut.
+            $miss = (int)($ctx['miss'] ?? 0) + 1;
+            if ($miss > 30) return ['stay' => false, 'mail' => 0];
+            $ctx['miss'] = $miss;
+            self::wait($run, time() + 43200, $ctx);
+            return ['stay' => true, 'mail' => 0];
+        }
+        unset($ctx['miss']);
+
+        $offer = $pick['offer'];
+        $tpl   = $pick['mail'];
+        // Fortlaufende Nummer je Kontakt: sie geht als Sequenznummer in die
+        // Zaehlung und haelt die Tracking-Schluessel auseinander.
+        $seq  = (int)($ctx['n'] ?? 0);
+        $sent = self::sendMail($run, $c, [
+            'subject'   => (string)$tpl->subject,
+            'body_html' => (string)$tpl->body_html,
+            'cta_url'   => (string)$offer->url,
+            'cta_text'  => 'Hier ansehen',
+        ], $seq);
+
+        if ($sent) {
+            ArOfferPicker::record($flowId, $cid, (int)$offer->id, (int)$tpl->id);
+            $ctx['n'] = $seq + 1;
+        }
+        self::wait($run, self::nextOfferSlot($days, $hour, (int)$cad['every_days']), $ctx);
+        return ['stay' => true, 'mail' => $sent ? 1 : 0];
+    }
+
+    /**
+     * Naechster Versandtermin des Motors.
+     *
+     * Mindestens ein Tag Abstand, bei gedrosselten Kontakten entsprechend
+     * mehr. Danach wird auf den naechsten erlaubten Wochentag vorgerueckt.
+     */
+    private static function nextOfferSlot(array $days, int $hour, int $everyDays): int
+    {
+        $allow = [];
+        foreach ($days as $d) {
+            $v = (int)$d;
+            if ($v >= 1 && $v <= 7) $allow[$v] = true;
+        }
+
+        $d = new \DateTime('now', new \DateTimeZone('Europe/Berlin'));
+        $d->modify('+' . max(1, min(30, $everyDays)) . ' day');
+        $d->setTime(max(0, min(23, $hour)), 0);
+        if (!$allow) return $d->getTimestamp();
+
+        for ($i = 0; $i < 7 && !isset($allow[(int)$d->format('N')]); $i++) {
+            $d->modify('+1 day');
+        }
+        return $d->getTimestamp();
+    }
+
     /**
      * Was einen Knotenwechsel ueberdauert.
      *
-     * `seq` bleibt bewusst draussen: der Zeiger gehoert zu genau einer
-     * Sequenz und muesste im naechsten Knoten wieder bei null stehen.
+     * `seq`, `n` und `miss` bleiben bewusst draussen: sie gehoeren zu genau
+     * einem Knoten und muessten im naechsten wieder bei null stehen.
      * `sn` und `rounds` beschreiben dagegen den Lauf als Ganzes.
      */
     private static function carry(array $ctx): array
