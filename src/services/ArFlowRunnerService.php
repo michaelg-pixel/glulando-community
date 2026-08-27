@@ -1,14 +1,18 @@
 <?php
 /**
- * ArFlowRunnerService v1.4 (26.08.2026)
- * v1.4: SAISON-WEICHE. Der Knoten `season` haengt am Kalender statt an der
- *       Eintrittszeit. Drei Faelle:
- *         - laufender Monat groesser als der eingestellte -> sofort NEIN,
- *           der Monatsblock wird uebersprungen
- *         - Termin noch vor uns -> warten bis dahin, danach JA
- *         - Termin im laufenden Monat bereits vorbei -> sofort JA
- *       Dadurch steigt ein Kontakt, der im Juni eintraegt, in einer
- *       Jahresstrecke auch im Juni ein und nicht im naechsten Januar.
+ * ArFlowRunnerService v1.4 (27.08.2026)
+ * v1.4: SAISON UND JAHRESLAUF.
+ *       • Knoten `season` — haengt einen Monatsblock an einen Kalendermonat.
+ *         Ja = senden, Nein = ueberspringen. Die Rechnung steht in
+ *         ArSeasonNode; hier bleibt nur das Warten und Weiterschalten.
+ *       • `end` kann die Kette neu starten (`config.restart`). Ohne das
+ *         endet eine Jahres-Kampagne im Dezember endgueltig, und ein
+ *         Kontakt, der im Juni eingestiegen ist, saehe nie einen
+ *         Januar-Block.
+ *       • Der Laufzustand reicht `sn` (gesendete Monatsbloecke) und
+ *         `rounds` (Jahresdurchlaeufe) jetzt von Knoten zu Knoten weiter.
+ *         Bisher wurde ctx bei jedem Wechsel auf `since` zurueckgesetzt —
+ *         beides waere sofort verloren gewesen.
  * v1.3: FORMULAR-BINDUNG. Das Startelement "Anmeldung bestaetigt" kann
  *       jetzt auf EIN Anmeldeformular begrenzt werden (`config.form_id`).
  *       Erkannt wird die Herkunft an `contacts.source_detail = 'form:{id}'`,
@@ -38,7 +42,8 @@
  * wieder frei.
  *
  * ZUSTAND: ar_flow_runs.ctx (JSON) haelt den Zeiger in einer Sequenz (`seq`)
- * und den Eintritt in den aktuellen Knoten (`since`).
+ * und den Eintritt in den aktuellen Knoten (`since`). `sn` und `rounds`
+ * ueberdauern den Knotenwechsel — siehe carry().
  *
  * VERSAND laeuft ueber MailService (Mailjet). Der SES-Zweig kommt spaeter
  * additiv dazu — siehe AUTORESPONDER_SES_KONZEPT.md.
@@ -352,28 +357,25 @@ class ArFlowRunnerService
                 unset($ctx['slotted']);
                 break;
 
-            // Saison-Weiche: haengt am Kalender, nicht an der Eintrittszeit.
+            /**
+             * Saison: gehoert dieser Monatsblock ueberhaupt in die Gegenwart?
+             *
+             * Kein Merker noetig — ArSeasonNode rechnet den Zielzeitpunkt bei
+             * jedem Aufruf neu. Wacht der Lauf zur Zielzeit auf, liegt der
+             * Termin in der Vergangenheit und der laufende Monat stimmt, also
+             * wird gesendet. Ein Flag wie bei wait_until waere hier nur eine
+             * zweite Wahrheit neben dem Kalender.
+             */
             case 'season':
-                $sm = max(1, min(12, (int)($cfg['month'] ?? 1)));
-                $sd = max(1, min(28, (int)($cfg['day'] ?? 1)));
-                $sh = max(0, min(23, (int)($cfg['hour'] ?? 9)));
-                $tz  = new \DateTimeZone('Europe/Berlin');
-                $now = new \DateTime('now', $tz);
-                if ((int)$now->format('n') > $sm) {
-                    // Monat in diesem Jahr vorbei — Block ueberspringen.
-                    $force = 'no';
-                    break;
-                }
-                $t = new \DateTime('now', $tz);
-                $t->setDate((int)$now->format('Y'), $sm, $sd);
-                $t->setTime($sh, 0);
-                if (empty($ctx['slotted']) && $t->getTimestamp() > time()) {
-                    $ctx['slotted'] = 1;
-                    self::wait($run, $t->getTimestamp(), $ctx);
+                $s = ArSeasonNode::decide($cfg, $ctx);
+                if ($s['port'] === 'yes' && $s['ts'] > time()) {
+                    self::wait($run, $s['ts'], $ctx);
                     return [];
                 }
-                unset($ctx['slotted']);
-                $force = 'yes';
+                if ($s['port'] === 'yes') {
+                    $ctx['sn'] = (int)($ctx['sn'] ?? 0) + 1;
+                }
+                $force = $s['port'];
                 break;
 
             case 'tag_add':
@@ -391,8 +393,7 @@ class ArFlowRunnerService
                 break;
 
             case 'end':
-                self::finish($run, 'done');
-                return ['done' => 1];
+                return self::atEnd($run, $g, $cfg, $ctx);
         }
 
         $port = $force !== '' ? $force : 'out';
@@ -407,9 +408,59 @@ class ArFlowRunnerService
         $db->execute(
             "UPDATE ar_flow_runs SET current_key = ?, wait_until = NOW(), ctx = ?, updated_at = NOW()
               WHERE id = ?",
-            [$next, json_encode(['since' => time()]), (int)$run->id]
+            [$next, json_encode(self::carry($ctx)), (int)$run->id]
         );
         return ['mail' => $mail];
+    }
+
+    /**
+     * Was einen Knotenwechsel ueberdauert.
+     *
+     * `seq` bleibt bewusst draussen: der Zeiger gehoert zu genau einer
+     * Sequenz und muesste im naechsten Knoten wieder bei null stehen.
+     * `sn` und `rounds` beschreiben dagegen den Lauf als Ganzes.
+     */
+    private static function carry(array $ctx): array
+    {
+        $out = ['since' => time()];
+        foreach (['sn', 'rounds'] as $k) {
+            if (!empty($ctx[$k])) $out[$k] = (int)$ctx[$k];
+        }
+        return $out;
+    }
+
+    /**
+     * Ende der Kette. Bei einer Jahres-Kampagne darf sie von vorn beginnen,
+     * damit ein im Juni eingestiegener Kontakt die Monate Januar bis Mai
+     * im Folgejahr noch erhaelt.
+     *
+     * WARUM `sn` DEN NEUSTART UEBERLEBT: ohne den Merker wuerde der
+     * Saison-Knoten jeden bereits verstrichenen Monat als "Einstieg
+     * verpasst" werten und ueberspringen. Am 31. Dezember waeren das alle
+     * zwoelf — die Kette liefe in Sekunden erneut ans Ende. Mit dem Merker
+     * wartet sie stattdessen auf das naechste Vorkommen.
+     */
+    private static function atEnd(object $run, array $g, array $cfg, array $ctx): array
+    {
+        $max    = max(0, min(5, (int)($cfg['restart'] ?? 0)));
+        $rounds = (int)($ctx['rounds'] ?? 0);
+        if ($max > 0 && $rounds < $max) {
+            $startKey = '';
+            foreach ($g['nodes'] as $key => $node) {
+                if (strncmp((string)$node['type'], 'start_', 6) === 0) { $startKey = (string)$key; break; }
+            }
+            if ($startKey !== '') {
+                Database::getInstance()->execute(
+                    "UPDATE ar_flow_runs SET current_key = ?, wait_until = NOW(), ctx = ?, updated_at = NOW()
+                      WHERE id = ?",
+                    [$startKey, json_encode(['since' => time(), 'rounds' => $rounds + 1, 'sn' => 1]),
+                     (int)$run->id]
+                );
+                return [];
+            }
+        }
+        self::finish($run, 'done');
+        return ['done' => 1];
     }
 
     /**
