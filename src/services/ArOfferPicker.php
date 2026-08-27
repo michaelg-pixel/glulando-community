@@ -1,6 +1,10 @@
 <?php
 /**
- * ArOfferPicker v1.0 (27.08.2026)
+ * ArOfferPicker v1.1 (27.08.2026)
+ * v1.1: markReaction bekommt die Kampagne mit. Ohne sie traf der Vermerk
+ *       die juengste Sendung des Kontakts ueberhaupt — bei jemandem, der in
+ *       zwei Dauer-Kampagnen laeuft, waere die Reaktion in der falschen
+ *       gelandet und haette dort Interesse vorgetaeuscht.
  *
  * Waehlt fuer EINEN Kontakt das naechste Angebot aus der Bibliothek einer
  * Dauer-Kampagne — und bestimmt, ob er ueberhaupt noch angeschrieben wird.
@@ -57,8 +61,7 @@ class ArOfferPicker
     public static function cadence(int $flowId, int $contactId): array
     {
         $rows = self::history($flowId, $contactId);
-        $n = count($rows);
-        if ($n === 0) {
+        if (!$rows) {
             return ['mode' => 'normal', 'every_days' => 0, 'reason' => ''];
         }
 
@@ -139,20 +142,25 @@ class ArOfferPicker
     }
 
     /**
-     * Reaktion vermerken. Wird von ArTrackingService aufgerufen, sobald
-     * ein Zaehlpixel oder eine Weiterleitung anschlaegt.
+     * Reaktion vermerken. Aufruf aus ArTrackingService, sobald ein
+     * Zaehlpixel oder eine Weiterleitung anschlaegt.
+     *
+     * WARUM DIE JUENGSTE SENDUNG: eine Zuordnung ueber die Mail-Id waere
+     * genauer, liegt im Zaehldienst aber nicht vor — dort ist nur bekannt,
+     * zu welcher Kampagne und welchem Kontakt die Mail gehoerte. Da der
+     * Motor demselben Kontakt fruehestens nach einem Tag erneut schreibt,
+     * ist die juengste Sendung praktisch immer die gemeinte.
      */
-    public static function markReaction(int $contactId, string $kind): void
+    public static function markReaction(int $flowId, int $contactId, string $kind): void
     {
+        if ($flowId <= 0 || $contactId <= 0) return;
         $col = $kind === 'clicked' ? 'clicked_at' : 'opened_at';
         try {
-            // Nur die juengste Sendung dieses Kontakts. Eine Zuordnung ueber
-            // die Mail-Id waere genauer, liegt aber im Zaehldienst nicht vor.
             Database::getInstance()->execute(
                 "UPDATE ar_year_sends SET {$col} = NOW()
-                  WHERE contact_id = ? AND {$col} IS NULL
+                  WHERE flow_id = ? AND contact_id = ? AND {$col} IS NULL
                   ORDER BY sent_at DESC LIMIT 1",
-                [$contactId]
+                [$flowId, $contactId]
             );
         } catch (\Throwable $e) {
             error_log('[ArOfferPicker] mark: ' . $e->getMessage());
