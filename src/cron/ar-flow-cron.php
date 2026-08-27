@@ -1,6 +1,12 @@
 <?php
 /**
- * ar-flow-cron.php v1.1 (27.08.2026)
+ * ar-flow-cron.php v1.2 (27.08.2026)
+ * v1.2: + Wochenauswertung (ArYearCoachService). Sie prueft selbst, ob
+ *       eine Kampagne faellig ist — der Zeitstempel in ar_year_jobs ist
+ *       zugleich die Sperre. Ein eigener Wochen-Cron waere eine zweite
+ *       Stelle, an der etwas fehlschlagen kann, und wuerde bei einem
+ *       ausgefallenen Lauf eine ganze Woche verlieren. So holt der
+ *       naechste Durchgang es nach.
  * v1.1: Zusaetzlich die Hintergrundarbeit der Dauer-Kampagnen — Links
  *       einlesen (ArYearImportService) und Mailtexte schreiben
  *       (ArYearMailService). Beides gehoert hierher, weil es denselben
@@ -76,6 +82,16 @@ try {
     if ($n) echo date('Y-m-d H:i:s') . "  ArYear: {$n} Mails geschrieben\n";
 } catch (\Throwable $e) {
     echo date('Y-m-d H:i:s') . '  ArYear Texte Fehler: ' . $e->getMessage() . "\n";
+}
+
+// ── Wochenauswertung. Der Dienst sucht sich selbst eine faellige Kampagne
+//    und tut nichts, wenn keine ansteht — deshalb kein eigener Zeitplan.
+try {
+    if (\Glulando\Services\ArYearCoachService::tick()) {
+        echo date('Y-m-d H:i:s') . "  ArYear: Wochenbericht erstellt\n";
+    }
+} catch (\Throwable $e) {
+    echo date('Y-m-d H:i:s') . '  ArYear Bericht Fehler: ' . $e->getMessage() . "\n";
 }
 
 flock($fp, LOCK_UN);
