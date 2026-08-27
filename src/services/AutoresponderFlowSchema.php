@@ -1,14 +1,16 @@
 <?php
 /**
- * AutoresponderFlowSchema v1.4 (26.08.2026)
- * v1.4: SAISON-WEICHE. Alle bisherigen Warte-Elemente rechnen relativ ab
- *       Eintritt. Fuer eine Jahresstrecke ist das falsch: wer im Juni
- *       eintraegt, bekaeme sonst "Neujahrsvorsaetze" im Juni. Die
- *       Saison-Weiche haengt am KALENDER: liegt der Monat noch vor uns,
- *       wartet sie bis dahin und geht ueber Ja weiter; ist er in diesem
- *       Jahr schon vorbei, geht sie sofort ueber Nein und der Monatsblock
- *       wird uebersprungen. Damit steigt jeder Kontakt automatisch im
- *       richtigen Monat ein, ohne Kreis im Ablauf.
+ * AutoresponderFlowSchema v1.4 (27.08.2026)
+ * v1.4: SAISON-KNOTEN. Ein neuer Knoten `season` haengt einen Monatsblock
+ *       an einen Kalendermonat: ja = senden (ggf. nach Warten bis zum
+ *       Monatsersten), nein = ueberspringen. Damit steigt jeder Kontakt
+ *       einer Jahres-Kampagne im richtigen Monat ein — ohne ihn wuerde
+ *       jemand, der im Juni zustimmt, die Neujahrs-Strecke im Juni
+ *       bekommen. Rechnung in ArSeasonNode.
+ *       Dazu bekommt `end` ein optionales `restart`: die Kette darf von
+ *       vorn beginnen, sonst endet eine Jahres-Kampagne im Dezember
+ *       endgueltig und der Kontakt sieht nie einen Januar-Block.
+ *       MAX_NODES auf 80: zwoelf Monatsbloecke brauchen mehr Platz.
  * v1.3: start_doi bekommt eine optionale `form_id`. Bisher startete das
  *       Element fuer JEDE bestaetigte Anmeldung des Mandanten — wer zwei
  *       Freebies mit zwei Kampagnen betreibt, bekam beide Abfolgen an
@@ -39,7 +41,12 @@ namespace Glulando\Services;
 
 class AutoresponderFlowSchema
 {
-    public const MAX_NODES = 60;
+    /**
+     * Zwoelf Monatsbloecke einer Jahres-Kampagne belegen allein rund 35
+     * Knoten. 60 waere dafuer zu knapp; oberhalb von 80 wird die Buehne
+     * auf dem Telefon unbedienbar.
+     */
+    public const MAX_NODES = 80;
 
     /** Hoechstens so viele Mails in einer Sequenz — darueber wird sie unpflegbar. */
     public const MAX_SEQ_STEPS = 20;
@@ -71,8 +78,8 @@ class AutoresponderFlowSchema
              'hint' => 'Pause vor dem naechsten Schritt.', 'ports' => ['out']],
             ['type' => 'wait_until', 'group' => 'action', 'label' => 'Warten bis Zeitpunkt',
              'hint' => 'Wartet auf Wochentag und Uhrzeit.', 'ports' => ['out']],
-            ['type' => 'season',     'group' => 'action', 'label' => 'Saison-Weiche',
-             'hint' => "Wartet bis zum Kalendermonat. Ist er vorbei, geht es \u{00FC}ber Nein weiter.",
+            ['type' => 'season',     'group' => 'action', 'label' => 'Saison (Monat)',
+             'hint' => "Ja = im Monat senden, Nein = Block \u{00FC}berspringen.",
              'ports' => ['yes', 'no']],
             ['type' => 'tag_add',    'group' => 'action', 'label' => 'Tag setzen',
              'hint' => 'Markiert den Kontakt.', 'ports' => ['out']],
@@ -304,9 +311,8 @@ class AutoresponderFlowSchema
                     'hour'    => max(0, min(23, (int)($c['hour'] ?? 9))),
                 ];
 
-            // Kalendermonat. Tag hoechstens 28, damit der Termin in jedem
-            // Monat existiert — der 30. Februar waere sonst ein stiller
-            // Ueberlauf in den Maerz.
+            // Der Tag bleibt bei 28 gedeckelt: der Februar hat nie mehr, und
+            // ein 31. April rutschte in DateTime stillschweigend in den Mai.
             case 'season':
                 return [
                     'month' => max(1, min(12, (int)($c['month'] ?? 1))),
@@ -355,6 +361,13 @@ class AutoresponderFlowSchema
                     'channel' => $ch,
                     'text'    => mb_substr(trim((string)($c['text'] ?? '')), 0, 200),
                 ];
+
+            // 0 = endgueltig Schluss (Normalfall). Eine Zahl erlaubt so viele
+            // weitere Durchlaeufe — gedacht fuer Jahres-Kampagnen, die im
+            // Dezember sonst enden und nie einen Januar-Block zeigen.
+            // Die Obergrenze verhindert eine Dauerschleife bei Fehlbedienung.
+            case 'end':
+                return ['restart' => max(0, min(5, (int)($c['restart'] ?? 0)))];
         }
         return [];
     }
