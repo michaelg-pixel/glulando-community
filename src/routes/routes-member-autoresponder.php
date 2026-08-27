@@ -1,6 +1,11 @@
 <?php
 /**
- * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.19 (27.08.2026)
+ * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.20 (27.08.2026)
+ * v1.20: + /imports (MemberArImportController) — Listenimport in Schritten:
+ *       Auftrag anlegen, Zeilen anhaengen, pruefen, uebernehmen. Die tiefen
+ *       Pfade /imports/{id}/rows|check|commit|cancel stehen VOR /imports/{id},
+ *       sonst faengt die Wildcard die Worte "rows", "check", "commit" und
+ *       "cancel" als Id ein.
  * v1.19: + /ai-keys (MemberArAiKeyController) — der Kunde hinterlegt seinen
  *       eigenen KI-Schluessel. Die statischen Pfade /ai-keys/test und
  *       /ai-keys/delete stehen VOR /ai-keys/{provider}, sonst faengt die
@@ -68,6 +73,7 @@ use Glulando\Controllers\MemberArSendersController;
 use Glulando\Controllers\MemberArFormsController;
 use Glulando\Controllers\MemberArDoiController;
 use Glulando\Controllers\MemberArAiKeyController;
+use Glulando\Controllers\MemberArImportController;
 use Glulando\Controllers\ArFunnelAiController;
 use Glulando\Controllers\ArYearFunnelController;
 use Glulando\Middleware\AuthMiddleware;
@@ -79,6 +85,19 @@ return function ($router) {
         $r->get('/overview',  [MemberAutoresponderController::class, 'overview']);
         $r->post('/activate', [MemberAutoresponderController::class, 'activate']);
         $r->get('/tags',      [MemberAutoresponderController::class, 'tags']);
+
+        // ── Listenimport (Auftrag, Zeilen, Pruefung, Uebernahme) ─────
+        // Die tieferen Pfade zuerst — sonst faengt /imports/{id} die
+        // Worte "rows", "check", "commit" und "cancel" als Id ein.
+        $r->get('/imports',  [MemberArImportController::class, 'index']);
+        $r->post('/imports', [MemberArImportController::class, 'store']);
+
+        $r->post('/imports/{id}/rows',   [MemberArImportController::class, 'rows']);
+        $r->post('/imports/{id}/check',  [MemberArImportController::class, 'check']);
+        $r->post('/imports/{id}/commit', [MemberArImportController::class, 'commit']);
+        $r->post('/imports/{id}/cancel', [MemberArImportController::class, 'cancel']);
+
+        $r->get('/imports/{id}', [MemberArImportController::class, 'show']);
 
         // ── Eigener KI-Zugang (Anthropic, OpenAI, Gemini) ────────────
         // Die tieferen, statischen Pfade zuerst — sonst faengt
