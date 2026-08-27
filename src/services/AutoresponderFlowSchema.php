@@ -1,6 +1,14 @@
 <?php
 /**
- * AutoresponderFlowSchema v1.4 (27.08.2026)
+ * AutoresponderFlowSchema v1.5 (27.08.2026)
+ * v1.5: ANGEBOTSMOTOR. Neuer Knoten `offer_engine`. Er steht fuer eine
+ *       Dauer-Kampagne, die nicht aus einer festen Mailkette besteht,
+ *       sondern bei jedem Versandtermin neu entscheidet, welches Angebot
+ *       aus der Bibliothek zu diesem Kontakt passt. Ein fester Graph
+ *       koennte das nicht: bei hundert Angeboten gibt es zu viele moegliche
+ *       Reihenfolgen, um sie als Elemente zu zeichnen.
+ *       Der Motor zaehlt in validate() als Mailquelle — sonst verweigerte
+ *       die Pruefung eine Kampagne, die sehr wohl sendet.
  * v1.4: SAISON-KNOTEN. Ein neuer Knoten `season` haengt einen Monatsblock
  *       an einen Kalendermonat: ja = senden (ggf. nach Warten bis zum
  *       Monatsersten), nein = ueberspringen. Damit steigt jeder Kontakt
@@ -74,6 +82,8 @@ class AutoresponderFlowSchema
              'hint' => "Mehrere Mails mit Abst\u{00E4}nden in einem Element.", 'ports' => ['out']],
             ['type' => 'mail',       'group' => 'action', 'label' => 'E-Mail senden',
              'hint' => '{name} wird durch den Vornamen ersetzt.', 'ports' => ['out']],
+            ['type' => 'offer_engine', 'group' => 'action', 'label' => 'Angebotsmotor',
+             'hint' => "W\u{00E4}hlt laufend das passende Angebot je Kontakt.", 'ports' => ['out']],
             ['type' => 'wait',       'group' => 'action', 'label' => 'Warten',
              'hint' => 'Pause vor dem naechsten Schritt.', 'ports' => ['out']],
             ['type' => 'wait_until', 'group' => 'action', 'label' => 'Warten bis Zeitpunkt',
@@ -166,7 +176,10 @@ class AutoresponderFlowSchema
 
         $mails = array_filter($nodes, static fn($n) => $n['type'] === 'mail');
         $seqs  = array_filter($nodes, static fn($n) => $n['type'] === 'sequence');
-        if (!$mails && !$seqs) {
+        // Der Angebotsmotor sendet ebenfalls — seine Texte stehen nur nicht
+        // im Ablauf, sondern in der Bibliothek der Kampagne.
+        $engines = array_filter($nodes, static fn($n) => $n['type'] === 'offer_engine');
+        if (!$mails && !$seqs && !$engines) {
             return ['ok' => false, 'msg' => 'Ohne E-Mail sendet die Kampagne nichts.'];
         }
 
@@ -185,6 +198,11 @@ class AutoresponderFlowSchema
                     return ['ok' => false,
                         'msg' => 'Eine Mail in der Sequenz hat keinen Betreff oder Text.'];
                 }
+            }
+        }
+        foreach ($engines as $e) {
+            if (!($e['config']['days'] ?? [])) {
+                return ['ok' => false, 'msg' => 'Dem Angebotsmotor fehlt mindestens ein Versandtag.'];
             }
         }
         foreach ($nodes as $n) {
@@ -273,6 +291,25 @@ class AutoresponderFlowSchema
                     'body_html' => mb_substr(trim((string)($c['body_html'] ?? '')), 0, 20000),
                     'cta_url'   => mb_substr(trim((string)($c['cta_url'] ?? '')), 0, 500),
                     'cta_text'  => mb_substr(trim((string)($c['cta_text'] ?? '')), 0, 100),
+                ];
+
+            /**
+             * Versandtage als ISO-Wochentage (1 = Montag). Ohne mindestens
+             * einen Tag saende der Motor nie — deshalb faellt eine leere
+             * Auswahl auf Montag, Dienstag, Donnerstag, Freitag zurueck.
+             * Samstag und Sonntag sind erlaubt, aber nicht vorgegeben.
+             */
+            case 'offer_engine':
+                $days = [];
+                foreach ((is_array($c['days'] ?? null) ? $c['days'] : []) as $d) {
+                    $v = (int)$d;
+                    if ($v >= 1 && $v <= 7) $days[] = $v;
+                }
+                $days = array_values(array_unique($days));
+                sort($days);
+                return [
+                    'days' => $days ?: [1, 2, 4, 5],
+                    'hour' => max(0, min(23, (int)($c['hour'] ?? 9))),
                 ];
 
             // Der Abstand gilt jeweils zur vorherigen Mail. 0 heisst: sofort.
