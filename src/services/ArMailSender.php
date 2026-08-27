@@ -1,6 +1,18 @@
 <?php
 /**
- * glulando.de — ArMailSender v1.3 (26.08.2026)
+ * glulando.de — ArMailSender v1.4 (27.08.2026)
+ *
+ * v1.4: FUENFTE SPERRE — automatisches Aufwaermen (ArWarmupService).
+ *       Jedes Konto hat eine Tagesmenge, die ueber Stufen waechst und bei
+ *       schlechten Quoten einfriert oder stoppt. Grund: eine frische
+ *       Absenderdomain hat bei den Anbietern keinen Ruf. Wer am ersten Tag
+ *       eine importierte Liste mit 25.000 Adressen anschreibt, wird nicht
+ *       langsamer zugestellt, sondern dauerhaft als Massenversender
+ *       eingestuft. Die Bremse sitzt bewusst HIER und nicht im Ablauf einer
+ *       einzelnen Kampagne — sonst wuerde sie umgangen, sobald jemand einen
+ *       zweiten Versandweg baut.
+ *       Der Zaehler laeuft nur bei tatsaechlich abgeschicktem Versand hoch,
+ *       nicht bei Fehlversuchen.
  *
  * v1.3: Der Versandweg ist nicht mehr fest auf Amazon SES verdrahtet.
  *       ArTransport entscheidet je Konto (Spalte `provider`, sonst
@@ -45,11 +57,12 @@
  * MailService bleibt unveraendert und weiter zustaendig fuer alles
  * Transaktionale.
  *
- * VIER SPERREN VOR JEDEM VERSAND — jede einzelne bricht ab:
+ * FUENF SPERREN VOR JEDEM VERSAND — jede einzelne bricht ab:
  *   1. Kein sendefaehiger Absender (Domain nicht bestaetigt)
  *   2. Adresse auf der Sperrliste (Bounce/Beschwerde)
  *   3. Versandweg nicht eingerichtet
  *   4. Monatskontingent erschoepft → Versand PAUSIERT, nicht still verworfen
+ *   5. Tagesmenge des Aufwaermens erreicht oder Quoten ueber der Grenze
  *
  * Der Grund kommt als Text zurueck (`reason`), damit die Oberflaeche dem
  * Kunden sagen kann, WARUM nichts passiert ist.
@@ -124,6 +137,7 @@ class ArMailSender
         }
 
         self::countUp((int)$acc->user_id);
+        ArWarmupService::countUp((int)$acc->webapp_id);
         return self::out(true, '', (string)($res['message_id'] ?? ''));
     }
 
@@ -151,6 +165,13 @@ class ArMailSender
         }
         if (self::quotaExceeded($acc)) {
             return ['ok' => false, 'reason' => 'Monatskontingent erreicht. Versand pausiert.'];
+        }
+
+        // Zuletzt geprueft, weil diese Sperre taeglich von selbst faellt —
+        // sie soll die dauerhaften Einrichtungsfehler nicht verdecken.
+        $w = ArWarmupService::gate($acc);
+        if (!$w['ok']) {
+            return ['ok' => false, 'reason' => $w['reason']];
         }
         return ['ok' => true, 'reason' => ''];
     }
