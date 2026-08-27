@@ -1,6 +1,10 @@
 <?php
 /**
- * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.20 (27.08.2026)
+ * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.21 (27.08.2026)
+ * v1.21: + Merkmale verwalten (MemberArTagsController). /tags/manage steht
+ *       VOR /tags/{id}, sonst faengt die Wildcard das Wort "manage" als Id
+ *       ein. Das bestehende GET /tags (schlanke Liste fuer den Filter im
+ *       Kontaktbereich) bleibt unveraendert — es hat andere Aufrufer.
  * v1.20: + /imports (MemberArImportController) — Listenimport in Schritten:
  *       Auftrag anlegen, Zeilen anhaengen, pruefen, uebernehmen. Die tiefen
  *       Pfade /imports/{id}/rows|check|commit|cancel stehen VOR /imports/{id},
@@ -74,6 +78,7 @@ use Glulando\Controllers\MemberArFormsController;
 use Glulando\Controllers\MemberArDoiController;
 use Glulando\Controllers\MemberArAiKeyController;
 use Glulando\Controllers\MemberArImportController;
+use Glulando\Controllers\MemberArTagsController;
 use Glulando\Controllers\ArFunnelAiController;
 use Glulando\Controllers\ArYearFunnelController;
 use Glulando\Middleware\AuthMiddleware;
@@ -84,7 +89,20 @@ return function ($router) {
         $r->get('/status',    [MemberAutoresponderController::class, 'status']);
         $r->get('/overview',  [MemberAutoresponderController::class, 'overview']);
         $r->post('/activate', [MemberAutoresponderController::class, 'activate']);
-        $r->get('/tags',      [MemberAutoresponderController::class, 'tags']);
+
+        // ── Merkmale (Tags) ──────────────────────────────────────────
+        // /tags = schlanke Liste fuer den Filter (Altbestand, unveraendert).
+        // /tags/manage = Verwaltung mit Zaehlern. Beide statisch und VOR
+        // /tags/{id}, sonst faengt die Wildcard das Wort "manage" ein.
+        $r->get('/tags',        [MemberAutoresponderController::class, 'tags']);
+        $r->get('/tags/manage', [MemberArTagsController::class, 'index']);
+        $r->post('/tags',       [MemberArTagsController::class, 'store']);
+
+        // Tiefer als /tags/{id} — muss deshalb davor stehen.
+        $r->post('/tags/{id}/delete', [MemberArTagsController::class, 'destroy']);
+
+        $r->patch('/tags/{id}',  [MemberArTagsController::class, 'update']);
+        $r->delete('/tags/{id}', [MemberArTagsController::class, 'destroy']);
 
         // ── Listenimport (Auftrag, Zeilen, Pruefung, Uebernahme) ─────
         // Die tieferen Pfade zuerst — sonst faengt /imports/{id} die
