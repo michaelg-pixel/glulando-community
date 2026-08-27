@@ -1,26 +1,20 @@
 /**
- * member-ar-spam-check.js v1.1 (27.08.2026)
+ * member-ar-spam-check.js v1.2 (27.08.2026)
  *
- * v1.1: BUGFIX Platzierung. v1.0 haengte die Ampel mit appendChild an das
- *       Elternelement des Textfelds — das ist in allen drei Blaettern der
- *       gesamte Rumpf, nicht die Feldgruppe. Die Ampel landete dadurch
- *       UNTER der Knopfleiste "Zur\u00fcck / Speichern" und damit ausserhalb
- *       des Blickfelds. Jetzt direkt hinter dem Textfeld.
+ * v1.2: GRAFISCHE ANZEIGE. Der farbige Punkt aus v1.1 war zu leise — man
+ *       sah eine Farbe, aber nicht, WIE weit die Mail vom gruenen Bereich
+ *       entfernt ist. Jetzt: Zahl in einem farbigen Feld, ein Balken mit
+ *       den beiden Schwellen (20 und 45, dieselben wie im Backend) und
+ *       die Hinweise darunter. Der Balken wandert weich, damit man beim
+ *       Umformulieren sieht, dass sich etwas bewegt.
+ * v1.1: Platzierung direkt hinter dem Textfeld.
  * v1.0: Spam-Ampel unter jedem Mail-Textfeld.
  *
- * Zeigt vor dem Versand, wie wahrscheinlich die Mail aussortiert wird, und
- * nennt die Gruende im Klartext.
- *
  * Backend: POST /member/mail/spamcheck (MailSpamScoreService)
- *
- * WARUM WAECHTER STATT EINGRIFF: dieselbe Ampel soll unter jedem Feld
- * erscheinen, in dem eine Mail entsteht. Faellt dieses Blatt aus, bleiben
- * alle Editoren unveraendert benutzbar.
+ * Werte: score 0..100 (klein = gut), level good|warn|bad, label, issues, stats.
  *
  * NICHT BEI JEDEM TASTENDRUCK: geprueft wird 1,2 Sekunden nach der letzten
- * Eingabe und nur, wenn sich der Inhalt wirklich geaendert hat. Sonst
- * waere die Ampel ein Dauerfeuer aus Anfragen und der Wert spraenge bei
- * jedem halben Wort.
+ * Eingabe und nur, wenn sich der Inhalt wirklich geaendert hat.
  *
  * DIE AMPEL BLOCKIERT NICHTS. Sie ist ein Hinweis. Ein Grenzwert, der den
  * Versand verhindert, wuerde frueher oder spaeter eine gute Mail aufhalten.
@@ -48,24 +42,43 @@
   function styles() {
     if (document.getElementById('gl-arsp-styles')) return;
     var css =
-      '.gl-arsp{margin-top:9px;padding:11px 12px;border:1px solid #e2e8f0;border-radius:10px;' +
+      '.gl-arsp{margin-top:9px;padding:12px;border:1px solid #e2e8f0;border-radius:11px;' +
         'background:#fff;font-size:12.5px;line-height:1.5;color:#64748b}' +
-      '.gl-arsp-t{display:flex;align-items:center;gap:9px}' +
-      '.gl-arsp-d{width:10px;height:10px;border-radius:50%;background:#cbd5e1;flex-shrink:0}' +
-      '.gl-arsp-l{flex:1;min-width:0;font-weight:700;color:#334155;font-size:13px}' +
-      '.gl-arsp-s{flex-shrink:0;font-size:11.5px;color:#94a3b8}' +
-      '.gl-arsp.good .gl-arsp-d{background:#10B981}' +
-      '.gl-arsp.warn .gl-arsp-d{background:#F59E0B}' +
-      '.gl-arsp.bad  .gl-arsp-d{background:#DC2626}' +
+      '.gl-arsp-t{display:flex;align-items:center;gap:11px}' +
+      '.gl-arsp-n{flex-shrink:0;width:48px;height:48px;border-radius:12px;background:#f1f5f9;' +
+        'color:#94a3b8;display:flex;flex-direction:column;align-items:center;' +
+        'justify-content:center;line-height:1;transition:background .3s,color .3s}' +
+      '.gl-arsp-n b{font-size:17px;font-weight:800}' +
+      '.gl-arsp-n i{font-size:8px;font-style:normal;font-weight:700;letter-spacing:.5px;' +
+        'margin-top:3px;opacity:.8}' +
+      '.gl-arsp-c{flex:1;min-width:0}' +
+      '.gl-arsp-l{font-weight:700;color:#334155;font-size:13.5px;overflow:hidden;' +
+        'text-overflow:ellipsis;white-space:nowrap}' +
+      '.gl-arsp-bar{position:relative;height:9px;border-radius:99px;background:#e2e8f0;' +
+        'margin-top:8px;overflow:hidden}' +
+      '.gl-arsp-fill{height:100%;width:0;border-radius:99px;background:#cbd5e1;' +
+        'transition:width .35s ease,background .35s ease}' +
+      '.gl-arsp-tick{position:absolute;top:0;bottom:0;width:2px;background:#fff;opacity:.9}' +
+      '.gl-arsp-s{font-size:11px;color:#94a3b8;margin-top:6px}' +
+      '.gl-arsp.good .gl-arsp-n{background:#ECFDF5;color:#047857}' +
+      '.gl-arsp.warn .gl-arsp-n{background:#FFFBEB;color:#B45309}' +
+      '.gl-arsp.bad  .gl-arsp-n{background:#FEF2F2;color:#B91C1C}' +
+      '.gl-arsp.good .gl-arsp-fill{background:#10B981}' +
+      '.gl-arsp.warn .gl-arsp-fill{background:#F59E0B}' +
+      '.gl-arsp.bad  .gl-arsp-fill{background:#DC2626}' +
       '.gl-arsp.good .gl-arsp-l{color:#047857}' +
       '.gl-arsp.warn .gl-arsp-l{color:#B45309}' +
       '.gl-arsp.bad  .gl-arsp-l{color:#B91C1C}' +
-      '.gl-arsp-u{list-style:none;margin:10px 0 0;padding:0}' +
+      '.gl-arsp-u{list-style:none;margin:11px 0 0;padding:0}' +
       '.gl-arsp-u li{padding:7px 0;border-top:1px solid #f1f5f9}' +
       '.gl-arsp-u b{display:block;color:#334155;font-size:12.5px;margin-bottom:2px}' +
       '.gl-arsp-u span{color:#94a3b8;font-size:11.5px}' +
+      '@media(max-width:400px){.gl-arsp-n{width:42px;height:42px}.gl-arsp-n b{font-size:15px}}' +
       'body.gl-ar-dark .gl-arsp{background:#111C33;border-color:#1e2d4d;color:#94a3b8}' +
       'body.gl-ar-dark .gl-arsp-l,body.gl-ar-dark .gl-arsp-u b{color:#e2e8f0}' +
+      'body.gl-ar-dark .gl-arsp-bar{background:#1e2d4d}' +
+      'body.gl-ar-dark .gl-arsp-n{background:#0B1220}' +
+      'body.gl-ar-dark .gl-arsp-tick{background:#111C33}' +
       'body.gl-ar-dark .gl-arsp-u li{border-color:#1e2d4d}';
     var s = document.createElement('style');
     s.id = 'gl-arsp-styles';
@@ -73,28 +86,53 @@
     document.head.appendChild(s);
   }
 
+  /** Balken samt Schwellenmarken. 20 und 45 sind die Grenzen im Backend. */
+  function bar(pct) {
+    return '<div class="gl-arsp-bar">' +
+      '<div class="gl-arsp-fill" style="width:' + pct + '%"></div>' +
+      '<span class="gl-arsp-tick" style="left:20%"></span>' +
+      '<span class="gl-arsp-tick" style="left:45%"></span>' +
+    '</div>';
+  }
+
   function render(box, r) {
     box.className = 'gl-arsp ' + (r.level || '');
+
+    var sc = parseInt(r.score, 10);
+    if (isNaN(sc)) sc = 0;
+    if (sc < 0) sc = 0;
+    if (sc > 100) sc = 100;
+
     var st = r.stats || {};
-    var meta = (st.words || 0) + ' W\u00f6rter \u00b7 ' + (st.links || 0) +
-      (st.links === 1 ? ' Link' : ' Links');
+    var w = parseInt(st.words, 10) || 0;
+    var li = parseInt(st.links, 10) || 0;
+    var meta = w + (w === 1 ? ' Wort' : ' W\u00f6rter') + ' \u00b7 ' +
+      li + (li === 1 ? ' Link' : ' Links') + ' \u00b7 Spam-Risiko ' + sc + ' von 100';
 
     var list = (r.issues || []).map(function (i) {
       return '<li><b>' + esc(i.title) + '</b><span>' + esc(i.hint) + '</span></li>';
     }).join('');
 
     box.innerHTML = '<div class="gl-arsp-t">' +
-      '<span class="gl-arsp-d"></span>' +
-      '<span class="gl-arsp-l">' + esc(r.label || '') + '</span>' +
-      '<span class="gl-arsp-s">' + esc(meta) + '</span></div>' +
+        '<div class="gl-arsp-n"><b>' + sc + '</b><i>RISIKO</i></div>' +
+        '<div class="gl-arsp-c">' +
+          '<div class="gl-arsp-l">' + esc(r.label || '') + '</div>' +
+          bar(sc) +
+          '<div class="gl-arsp-s">' + esc(meta) + '</div>' +
+        '</div>' +
+      '</div>' +
       (list ? '<ul class="gl-arsp-u">' + list + '</ul>' : '');
   }
 
   function pending(box, text) {
     box.className = 'gl-arsp';
-    box.innerHTML = '<div class="gl-arsp-t"><span class="gl-arsp-d"></span>' +
-      '<span class="gl-arsp-l" style="font-weight:600;color:#94a3b8">' +
-      esc(text) + '</span></div>';
+    box.innerHTML = '<div class="gl-arsp-t">' +
+        '<div class="gl-arsp-n"><b>\u2013</b><i>RISIKO</i></div>' +
+        '<div class="gl-arsp-c">' +
+          '<div class="gl-arsp-l" style="font-weight:600;color:#94a3b8">' + esc(text) + '</div>' +
+          bar(0) +
+        '</div>' +
+      '</div>';
   }
 
   async function run(set, box) {
@@ -107,7 +145,7 @@
     var key = sub + '\u0000' + body;
 
     if (!body.trim() && !sub.trim()) {
-      pending(box, 'Spam-Pr\u00fcfung startet, sobald Text da ist');
+      pending(box, 'Pr\u00fcfung startet, sobald Text da ist');
       box._last = '';
       return;
     }
@@ -145,9 +183,7 @@
 
     // Direkt hinter das Textfeld. NICHT an das Elternelement anhaengen —
     // das ist der gesamte Rumpf des Blattes, die Ampel laege dann unter
-    // der Knopfleiste. Die KI-Zeile setzt sich ebenfalls hierhin; welche
-    // von beiden naeher am Feld steht, haengt an der Reihenfolge und ist
-    // ohne Belang.
+    // der Knopfleiste.
     el.insertAdjacentElement('afterend', box);
 
     var t = null;
