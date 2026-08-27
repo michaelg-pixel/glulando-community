@@ -1,6 +1,13 @@
 <?php
 /**
- * ArTrackController v1.0 (25.08.2026)
+ * ArTrackController v1.1 (27.08.2026)
+ *
+ * v1.1: Fuehrt zu Digistore24 weitergeleitete Klicks eine Klick-Kennung
+ *       mit (`cid`). Ohne sie kann Digistore24 einen spaeteren Kauf nicht
+ *       zurueckmelden — die Messung endet sonst beim Klick.
+ *       Bewusst hier und nicht in ArTrackingService: die Zaehlung selbst
+ *       bleibt unberuehrt, und faellt die Kennung aus, geht der Klick
+ *       trotzdem ans Ziel (siehe ArSalesService::withCid).
  *
  * Zaehlpixel und Klick-Weiterleitung fuer Kampagnen-Mails.
  *
@@ -16,6 +23,7 @@
 namespace Glulando\Controllers;
 
 use Glulando\Services\ArTrackingService;
+use Glulando\Services\ArSalesService;
 
 class ArTrackController
 {
@@ -43,6 +51,10 @@ class ArTrackController
         $u = (string)($_GET['u'] ?? '');
         $to = '';
         try { $to = ArTrackingService::click($t, $u); } catch (\Throwable $e) { $to = $u; }
+
+        // v1.1: Klick-Kennung fuer Digistore24. Fehlertolerant — der
+        // Dienst gibt das Ziel unveraendert zurueck, wenn etwas klemmt.
+        try { $to = ArSalesService::withCid($to, $t); } catch (\Throwable $e) { /* Ziel bleibt */ }
 
         // Ohne gueltiges Ziel zur Startseite statt auf eine Fehlerseite —
         // ein Klick in der Mail soll nie in einer Sackgasse enden.
