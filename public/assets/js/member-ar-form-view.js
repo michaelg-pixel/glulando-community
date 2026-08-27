@@ -1,13 +1,31 @@
 /**
- * member-ar-form-view.js v1.0 (26.08.2026)
+ * member-ar-form-view.js v1.1 (27.08.2026)
  *
  * Darstellung des Formular-Editors: Aussehen (CSS), Vorschau eines
  * Elements, Buehne und Palette. Herausgeloest aus member-ar-form-builder.js,
  * damit dort nur die Bedienlogik steht und keine Datei zu gross wird.
  *
+ * v1.1: ZWEI FEHLER AN DER EINSTELLUNG "SPALTEN".
+ *   (1) Sie hatte keinerlei Wirkung: die Buehne las `width` je Element,
+ *       `design.columns` wurde nirgends ausgewertet — weder hier noch im
+ *       ausgelieferten Formular. Jetzt gilt: bei zwei Spalten stehen
+ *       Eingabefelder paarweise nebeneinander. Ueberschrift, Textabsatz,
+ *       Bild, Trennlinie, Abstand, mehrzeilige Felder und Haekchen
+ *       bleiben ganzzeilig — sie nebeneinander zu stellen sieht auf dem
+ *       Telefon zerrissen aus. Eine ausdrueckliche Feldbreite ("Ganze
+ *       Zeile") hat weiterhin Vorrang.
+ *   (2) Im Dark Mode war die Auswahl unsichtbar: die Regel
+ *       `body.gl-ar-dark .gl-fp-sg` (Spezifitaet 0,2,1) uebertrumpfte
+ *       `.gl-fp-sg.on` (0,2,0) und faerbte den aktiven Knopf wieder
+ *       dunkel. Der Klick wirkte dadurch wie ohne Reaktion. Die
+ *       Gegenregel steht hier statt in member-ar-form-props.js, damit
+ *       jene Datei unangetastet bleibt; geladen wird dieses Blatt nur im
+ *       Editor, wo auch das Eigenschaftsblatt aufgeht.
+ *
  * WICHTIG: die Vorschau baut bewusst DIESELBE Struktur wie das spaetere
  * oeffentliche Formular. Was der Kunde hier sieht, bekommt der Besucher
  * auch — ein Editor, dessen Vorschau luegt, ist schlimmer als keiner.
+ * Die Spaltenregel steht deshalb wortgleich in ArFormRenderController.
  *
  * Alle Klassen tragen den Praefix gl-fb-. Generische Namen koennen von
  * eingespielten Fremdstilen ueberschrieben werden und zerlegen dann das
@@ -18,6 +36,9 @@
  */
 (function () {
   'use strict';
+
+  /** Feldarten, die sich paarweise nebeneinander vertragen. */
+  var PAIRABLE = { text: 1, email: 1, tel: 1, url: 1, date: 1, select: 1 };
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
@@ -106,6 +127,8 @@
       'body.gl-ar-dark .gl-fb-nin,body.gl-ar-dark .gl-fb-t,body.gl-ar-dark .gl-fb-p' +
         '{background:#0B1220;border-color:#1e2d4d;color:#e2e8f0}' +
       'body.gl-ar-dark .gl-fb-stage{border-color:#1e2d4d;background:#0B1220}' +
+      /* Auswahl im Eigenschaftsblatt sichtbar halten (siehe Kopf v1.1) */
+      'body.gl-ar-dark .gl-fp-sg.on{background:#0891B2;border-color:#0891B2;color:#fff}' +
       '@media(min-width:820px){.gl-fb{padding-bottom:120px}}';
     var s = document.createElement('style');
     s.id = 'gl-fb-styles';
@@ -157,15 +180,28 @@
   }
 
   /**
+   * Halbe Breite? Ausdrueckliche Feldbreite zuerst, sonst entscheidet die
+   * Spalteneinstellung. Gestaltungselemente und lange Eingaben bleiben
+   * immer ganzzeilig — dieselbe Regel wie in ArFormRenderController.
+   */
+  function isHalf(el, cols) {
+    if (!PAIRABLE[el.type]) return false;
+    if (el.width === 'half') return true;
+    return cols === 2;
+  }
+
+  /**
    * Die ganze Buehne. Einwilligungshaken und Knopf haengen fest am Ende —
    * sie sind keine Bausteine, weil ein Formular ohne sie nicht
    * absendbar (und nicht rechtssicher) waere.
    */
   function stage(form) {
     var d = form.design || {};
+    var cols = (parseInt(d.columns, 10) === 2) ? 2 : 1;
     var html = '';
+
     (form.fields || []).forEach(function (el, i) {
-      var half = el.width === 'half' && el.type !== 'headline' && el.type !== 'text_block';
+      var half = isHalf(el, cols);
       html += '<div class="gl-fb-el' + (half ? ' gl-fb-half' : '') + '" data-i="' + i + '"' +
         ' draggable="true">' + preview(el, d) +
         '<div class="gl-fb-tools">' +
