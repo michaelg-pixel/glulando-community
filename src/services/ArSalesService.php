@@ -1,7 +1,12 @@
 <?php
 /**
- * ArSalesService v1.1 (27.08.2026)
+ * ArSalesService v1.2 (27.08.2026)
  *
+ * v1.2: Nach der Verbuchung wird ArPurchaseStopService angestossen —
+ *       ein Kaeufer soll die Verkaufsmails zu diesem Produkt nicht
+ *       weiter bekommen. Bewusst NACH dem Speichern und in einem
+ *       eigenen try/catch: der Verkauf ist dann schon sicher abgelegt,
+ *       ein Problem beim Stoppen darf ihn nicht entwerten.
  * v1.1: Host-Pruefung als Endungsvergleich statt fester Liste — sonst
  *       faellt jede Landes- oder Unterdomain durchs Raster und der Kauf
  *       waere nicht mehr zuzuordnen. Zusaetzlich Klammern um die
@@ -20,6 +25,7 @@
  *   2. Digistore24 merkt sich die Kennung bis zum Kauf.
  *   3. Beim Kauf ruft Digistore24 die Postback-Adresse des Mandanten auf.
  *   4. Hier wird der Kauf auf Sendung, Kampagne und Kontakt zurueckgefuehrt.
+ *   5. Der Kontakt bekommt dieses Angebot nicht mehr (v1.2).
  *
  * KEINE SIGNATUR: anders als der Verkaeufer-IPN traegt das Affiliate-
  * Postback kein `sha_sign`. Abgesichert wird ueber einen Schluessel in der
@@ -181,11 +187,25 @@ class ArSalesService
                     json_encode($in, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                 ]
             );
-            return true;
         } catch (\Throwable $e) {
             error_log('[ArSales] record: ' . $e->getMessage());
             return false;
         }
+
+        // v1.2: Werbung fuer ein gekauftes Produkt beenden.
+        // Beide Wege sind in sich wiederholbar — eine doppelte Zustellung
+        // richtet hier nichts an.
+        try {
+            if ($status === 'sale') {
+                ArPurchaseStopService::onSale($wid, $contactId, $flowId, $product, $order);
+            } elseif ($status === 'refund' || $status === 'chargeback') {
+                ArPurchaseStopService::onRefund($wid, $contactId, $product);
+            }
+        } catch (\Throwable $e) {
+            error_log('[ArSales] stop: ' . $e->getMessage());
+        }
+
+        return true;
     }
 
     /**
