@@ -1,6 +1,11 @@
 <?php
 /**
- * ArYearCoachService v1.0 (27.08.2026)
+ * ArYearCoachService v1.1 (27.08.2026)
+ * v1.1: Die Liste der schwaechsten Angebote entfaellt bei kleinen
+ *       Bibliotheken. Bei sechs Angeboten haetten "beste fuenf" und
+ *       "schwaechste fuenf" einander ueberlappt — dieselben Zeilen zweimal
+ *       im Prompt, einmal als Vorbild und einmal als Problemfall. Der
+ *       Bericht waere entsprechend widerspruechlich geworden.
  *
  * Woechentliche Auswertung einer Dauer-Kampagne. Hier arbeitet die KI —
  * einmal je Kampagne und Woche, nicht bei jedem Versand.
@@ -43,6 +48,9 @@ class ArYearCoachService
     /** Glaettung: entspricht der Annahme "unbekannt ist etwa durchschnittlich". */
     private const SMOOTH = 20;
 
+    /** Unter so vielen Angeboten waere eine Liste der Schwaechsten sinnlos. */
+    private const MIN_FOR_LOW = 9;
+
     /**
      * Eine faellige Kampagne auswerten. Rueckgabe: 1 wenn etwas passiert ist.
      * Bewusst nur eine je Lauf — der Cron laeuft minuetlich, Eile besteht
@@ -65,31 +73,35 @@ class ArYearCoachService
         if (!$flow) return 0;
 
         $flowId = (int)$flow->id;
-        self::touch($flowId, (int)$flow->webapp_id, (int)$flow->owner_user_id, 'running');
+        $wid    = (int)$flow->webapp_id;
+        $uid    = (int)$flow->owner_user_id;
+
+        // Sofort stempeln: der Zeitstempel ist zugleich die Sperre. Ohne ihn
+        // liefe die Auswertung bei jedem Cron-Durchgang erneut.
+        self::touch($flowId, $wid, $uid, 'running');
 
         try {
             $rows = self::numbers($flowId);
-            if (!$rows) { self::touch($flowId, (int)$flow->webapp_id,
-                (int)$flow->owner_user_id, 'done', 'Noch keine Sendungen.'); return 1; }
+            if (!$rows) {
+                self::touch($flowId, $wid, $uid, 'done', 'Noch keine Sendungen.');
+                return 1;
+            }
 
             $changed = self::rescore($rows);
             $topics  = self::byTopic($rows);
-            $text    = self::advise((int)$flow->webapp_id, (string)$flow->name,
-                $rows, $topics, $changed);
+            $text    = self::advise($wid, (string)$flow->name, $rows, $topics, $changed);
 
-            if ($text !== '' && (int)$flow->owner_user_id > 0) {
+            if ($text !== '' && $uid > 0) {
                 (new HermesService())->addStep(
-                    (int)$flow->owner_user_id, (int)$flow->webapp_id,
+                    $uid, $wid,
                     'Wochenbericht: ' . mb_substr((string)$flow->name, 0, 60),
                     ['detail' => $text, 'phase' => 'offer', 'due_days' => 7]
                 );
             }
-            self::touch($flowId, (int)$flow->webapp_id, (int)$flow->owner_user_id,
-                'done', $changed . ' Angebote neu bewertet');
+            self::touch($flowId, $wid, $uid, 'done', $changed . ' Angebote neu bewertet');
         } catch (\Throwable $e) {
             error_log('[ArYearCoach] ' . $e->getMessage());
-            self::touch($flowId, (int)$flow->webapp_id, (int)$flow->owner_user_id,
-                'done', 'Fehler bei der Auswertung');
+            self::touch($flowId, $wid, $uid, 'done', 'Fehler bei der Auswertung');
         }
         return 1;
     }
@@ -203,7 +215,12 @@ class ArYearCoachService
                 . (int)$r->sent . ' Sendungen, ' . (int)$r->clicks . ' Klicks';
         };
         $top = implode("\n", array_map($line, array_slice($sorted, 0, 5)));
-        $low = implode("\n", array_map($line, array_slice($sorted, -5)));
+        // Bei kleiner Bibliothek stuenden dieselben Angebote oben als
+        // Vorbild und unten als Problemfall — der Bericht widerspraeche
+        // sich selbst. Dann lieber nur die Besten zeigen.
+        $low = count($sorted) >= self::MIN_FOR_LOW
+            ? implode("\n", array_map($line, array_slice($sorted, -4)))
+            : '';
 
         $tl = [];
         foreach ($topics as $k => $v) {
@@ -228,11 +245,12 @@ class ArYearCoachService
             . "- Keine Einkommensversprechen.";
 
         $user = 'Kampagne: ' . $name . "\n"
+            . 'Angebote: ' . count($rows) . "\n"
             . 'Gesamt: ' . $sent . ' Sendungen, ' . $clicks . " Klicks\n"
             . 'Neu bewertet: ' . $changed . " Angebote\n\n"
-            . "Beste Angebote:\n" . $top . "\n\n"
-            . "Schwaechste Angebote:\n" . $low . "\n\n"
-            . "Nach Schlagwort:\n" . implode("\n", $tl)
+            . "Beste Angebote:\n" . $top
+            . ($low !== '' ? "\n\nSchwaechste Angebote:\n" . $low : '')
+            . "\n\nNach Schlagwort:\n" . implode("\n", $tl)
             . ($dead ? "\n\nOhne einen einzigen Klick trotz vieler Sendungen:\n- "
                 . implode("\n- ", array_slice($dead, 0, 6)) : '');
 
