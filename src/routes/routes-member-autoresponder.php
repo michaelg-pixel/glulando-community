@@ -1,6 +1,10 @@
 <?php
 /**
- * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.24 (27.08.2026)
+ * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.25 (27.08.2026)
+ * v1.25: + GET /health/export (CSV der Sperrliste). Statischer Pfad, steht
+ *       VOR /health — /health hat zwar keinen Wildcard-Nachbarn, aber die
+ *       Reihenfolge bleibt damit auch dann richtig, wenn spaeter ein
+ *       /health/{id} dazukommt.
  * v1.24: + GET /forms/flows (MemberArFormFlowsController): welche Kampagne
  *       startet fuer welches Anmeldeformular. Statischer Pfad, steht
  *       deshalb VOR /forms/{id} — sonst faengt die Wildcard das Wort
@@ -160,7 +164,9 @@ return function ($router) {
         $r->get('/form', [MemberAutoresponderFormController::class, 'show']);
 
         // ── Zustellbarkeit (Kontingent, Quoten, Sperrliste) ──────────
-        $r->get('/health', [MemberAutoresponderHealthController::class, 'show']);
+        // /health/export ist der tiefere Pfad und steht deshalb zuerst.
+        $r->get('/health/export', [MemberAutoresponderHealthController::class, 'export']);
+        $r->get('/health',        [MemberAutoresponderHealthController::class, 'show']);
 
         // ── Mehrere Absender und Domains (aktueller Weg) ─────────────
         // Eine Antwort fuer die ganze Seite: /senders liefert beides.
