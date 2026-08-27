@@ -1,6 +1,11 @@
 <?php
 /**
- * ArSalesService v1.0 (27.08.2026)
+ * ArSalesService v1.1 (27.08.2026)
+ *
+ * v1.1: Host-Pruefung als Endungsvergleich statt fester Liste — sonst
+ *       faellt jede Landes- oder Unterdomain durchs Raster und der Kauf
+ *       waere nicht mehr zuzuordnen. Zusaetzlich Klammern um die
+ *       Mischung aus `??` und `?:` (PHP 8 ist dort streng).
  *
  * Affiliate-Verkaeufe aus Kampagnen-Mails messbar machen.
  *
@@ -37,19 +42,15 @@ use Glulando\Core\Database;
 
 class ArSalesService
 {
-    /** Hosts, an die eine Klick-Kennung angehaengt wird. */
-    private const HOSTS = [
-        'digistore24.com', 'www.digistore24.com',
-        'digistore24.de',  'www.digistore24.de',
-        'checkout.digistore24.com', 'go.digistore24.com',
-    ];
+    /** Domain-Endungen, an die eine Klick-Kennung angehaengt wird. */
+    private const HOST_SUFFIXES = ['digistore24.com', 'digistore24.de', 'digistore24.eu'];
 
     // ─────────────────────────────────────────── Adresse + Schluessel
 
     /** Schluessel je Mandant. Deterministisch, nicht gespeichert. */
     public static function key(int $wid): string
     {
-        $secret = (string)($_ENV['JWT_SECRET'] ?? getenv('JWT_SECRET') ?: '');
+        $secret = (string)($_ENV['JWT_SECRET'] ?? (getenv('JWT_SECRET') ?: ''));
         return substr(hash_hmac('sha256', 'ds24pb:' . $wid, $secret), 0, 24);
     }
 
@@ -71,10 +72,19 @@ class ArSalesService
 
     // ─────────────────────────────────────────── Klick-Kennung
 
+    /**
+     * Endungsvergleich statt fester Liste: www., checkout., go. und
+     * kuenftige Unterdomains sollen ohne Nachpflege mitzaehlen. Der Punkt
+     * vor der Endung verhindert, dass "meindigistore24.com" mitgeht.
+     */
     public static function isDs24(string $url): bool
     {
         $host = strtolower((string)parse_url($url, PHP_URL_HOST));
-        return $host !== '' && in_array($host, self::HOSTS, true);
+        if ($host === '') return false;
+        foreach (self::HOST_SUFFIXES as $s) {
+            if ($host === $s || str_ends_with($host, '.' . $s)) return true;
+        }
+        return false;
     }
 
     /**
@@ -112,7 +122,7 @@ class ArSalesService
     private static function status(string $event): string
     {
         $e = strtolower(trim($event));
-        if ($e === '' ) return 'sale';
+        if ($e === '') return 'sale';
         if (strpos($e, 'test') !== false)       return 'test';
         if (strpos($e, 'refund') !== false)     return 'refund';
         if (strpos($e, 'chargeback') !== false) return 'chargeback';
@@ -141,12 +151,16 @@ class ArSalesService
 
         $commission = self::money($in['amount'] ?? null);
         $amount     = self::money($in['gross'] ?? null);
-        if ($commission !== null && ($status === 'refund' || $status === 'chargeback')) {
-            $commission = -abs($commission);
-            if ($amount !== null) $amount = -abs($amount);
+        if ($status === 'refund' || $status === 'chargeback') {
+            if ($commission !== null) $commission = -abs($commission);
+            if ($amount !== null)     $amount     = -abs($amount);
         }
 
-        $currency = strtoupper(substr(trim((string)($in['currency'] ?? 'EUR')), 0, 3)) ?: 'EUR';
+        $currency = strtoupper(substr(trim((string)($in['currency'] ?? '')), 0, 3));
+        if ($currency === '') $currency = 'EUR';
+
+        $product = mb_substr(trim((string)($in['product'] ?? '')), 0, 60);
+        $pname   = mb_substr(trim((string)($in['pname'] ?? '')), 0, 190);
 
         try {
             Database::getInstance()->execute(
@@ -161,8 +175,8 @@ class ArSalesService
                     mb_substr($order, 0, 100),
                     mb_substr($event !== '' ? $event : 'payment', 0, 40),
                     max(0, (int)($in['seq'] ?? 0)),
-                    mb_substr(trim((string)($in['product'] ?? '')), 0, 60) ?: null,
-                    mb_substr(trim((string)($in['pname'] ?? '')), 0, 190) ?: null,
+                    $product !== '' ? $product : null,
+                    $pname !== '' ? $pname : null,
                     $amount, $commission, $currency, $status,
                     json_encode($in, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                 ]
