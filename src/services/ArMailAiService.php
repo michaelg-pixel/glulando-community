@@ -1,7 +1,17 @@
 <?php
 /**
- * ArMailAiService v1.2 (27.08.2026)
+ * ArMailAiService v1.3 (27.08.2026)
  *
+ * v1.3: "NEU SCHREIBEN" LIEFERTE OFT NICHTS. Das Modell soll den ganzen
+ *       Mailtext in ein JSON-Feld pressen. Wurde die Antwort knapp
+ *       (2500 Tokens reichen fuer eine lange Mail mit Vorlagenrahmen
+ *       nicht), brach das JSON mitten im Text ab — json_decode scheiterte,
+ *       und der Kunde sah nur "Die KI ist gerade nicht erreichbar",
+ *       obwohl ein fast fertiger Text vorlag.
+ *       Jetzt: 4000 Tokens, Eingabe auf 8000 Zeichen begrenzt, und wenn
+ *       das JSON nicht aufgeht, wird der Text aus der Rohantwort
+ *       herausgezogen (salvage) statt alles wegzuwerfen. Antwortet das
+ *       Modell in reinem Klartext, wird daraus HTML gemacht.
  * v1.2: + subjects() — DREI Betreffvarianten zu einem fertigen Text. Der
  *       Betreff entscheidet, ob die Mail geoeffnet wird; ihn zusammen mit
  *       dem Text in einem Zug schreiben zu lassen heisst, ihn nebenbei zu
@@ -39,7 +49,7 @@ class ArMailAiService
                                    string $instruction = '', string $ctaUrl = ''): array
     {
         $subject     = trim(mb_substr($subject, 0, 200));
-        $body        = trim(mb_substr($body, 0, 12000));
+        $body        = trim(mb_substr($body, 0, 8000));
         $instruction = trim(mb_substr($instruction, 0, 400));
 
         // Ohne Betreff, ohne Text und ohne Wunsch fehlt jeder Anhaltspunkt.
@@ -57,15 +67,22 @@ class ArMailAiService
             ? self::userWrite($subject !== '' ? $subject : $instruction, $instruction, $ctaUrl)
             : self::userRewrite($subject, $body, $instruction);
 
-        $d = self::ask($wid, $system, $user, 2500);
-        if (!is_array($d)) {
+        $raw = self::ask($wid, $system, $user, 4000);
+        if ($raw === null || trim($raw) === '') {
             return ['ok' => false, 'msg' => 'Die KI ist gerade nicht erreichbar.'];
         }
+
+        // Erst sauber lesen, sonst retten was da ist. Eine abgeschnittene
+        // Antwort ist immer noch besser als gar keine.
+        $d = self::parseJson($raw);
+        if (!is_array($d)) $d = self::salvage($raw);
 
         $newSub  = trim(mb_substr((string)($d['subject'] ?? ''), 0, 200));
         $newBody = trim(mb_substr((string)($d['body_html'] ?? ''), 0, 18000));
         if ($newBody === '') {
-            return ['ok' => false, 'msg' => 'Die KI hat keinen Text geliefert.'];
+            error_log('[ArMailAi] unlesbar: ' . mb_substr($raw, 0, 300));
+            return ['ok' => false, 'msg' => 'Die KI hat keinen brauchbaren Text geliefert. '
+                . 'Bitte noch einmal versuchen.'];
         }
 
         // Link gerettet, falls das Modell ihn unterschlagen hat.
@@ -116,14 +133,22 @@ class ArMailAiService
         $user = ($subject !== '' ? "Bisheriger Betreff: " . $subject . "\n\n" : '')
             . "Text der Mail:\n" . $body;
 
-        $d = self::ask($wid, $system, $user, 500);
-        if (!is_array($d)) {
+        $raw = self::ask($wid, $system, $user, 600);
+        if ($raw === null || trim($raw) === '') {
             return ['ok' => false, 'msg' => 'Die KI ist gerade nicht erreichbar.'];
         }
 
+        $d    = self::parseJson($raw);
+        $list = is_array($d) ? (array)($d['subjects'] ?? []) : [];
+        // Antwortet das Modell in Zeilen statt in JSON, sind die Zeilen die
+        // Vorschlaege. Wegwerfen waere hier reine Formstrenge.
+        if (!$list) $list = self::lines($raw);
+
         $out = [];
-        foreach ((array)($d['subjects'] ?? []) as $s) {
+        foreach ($list as $s) {
             $s = trim(preg_replace('/\s+/u', ' ', (string)$s) ?? '');
+            $s = trim($s, "-*\"' \t");
+            $s = preg_replace('/^\d+[\.\)]\s*/', '', $s) ?? $s;
             if ($s !== '') $out[] = mb_substr($s, 0, 120);
             if (count($out) >= 3) break;
         }
@@ -142,6 +167,7 @@ class ArMailAiService
             . "- Inhalt und Angebot bleiben dieselben. ERFINDE KEINE Preise, Zahlen, "
             . "Studien, Testimonials oder URLs, die nicht schon im Text stehen.\n"
             . "- Vorhandene <a href=\"...\">-Links unveraendert uebernehmen.\n"
+            . "- Hoechstens 300 Woerter, damit die Antwort vollstaendig bleibt.\n"
             . self::FORM;
     }
 
@@ -195,8 +221,8 @@ class ArMailAiService
 
     // ────────────────────────────────────────────── intern
 
-    /** Ein Aufruf, ein geparstes Ergebnis. Null bedeutet: nichts Brauchbares. */
-    private static function ask(int $wid, string $system, string $user, int $maxTokens)
+    /** Ein Aufruf, die Rohantwort. Null bedeutet: die KI war nicht erreichbar. */
+    private static function ask(int $wid, string $system, string $user, int $maxTokens): ?string
     {
         try {
             $ai  = new AiService();
@@ -206,7 +232,61 @@ class ArMailAiService
             error_log('[ArMailAi] ai: ' . $e->getMessage());
             return null;
         }
-        return self::parseJson((string)($res['content'] ?? ''));
+        return (string)($res['content'] ?? '');
+    }
+
+    /**
+     * Rettung fuer Antworten, die kein gueltiges JSON sind — meist, weil
+     * das Modell mitten im Text an die Token-Grenze gestossen ist. Betreff
+     * und Rumpf werden einzeln herausgezogen; ein angefangenes Escape am
+     * Ende faellt weg, sonst scheitert das Entschluesseln daran.
+     *
+     * @return array{subject:string,body_html:string}
+     */
+    private static function salvage(string $t): array
+    {
+        $out = ['subject' => '', 'body_html' => ''];
+
+        if (preg_match('/"subject"\s*:\s*"((?:[^"\\\\]|\\\\.)*)"/s', $t, $m)) {
+            $v = json_decode('"' . $m[1] . '"');
+            if (is_string($v)) $out['subject'] = $v;
+        }
+        if (preg_match('/"body_html"\s*:\s*"((?:[^"\\\\]|\\\\.)*)/s', $t, $m)) {
+            $frag = preg_replace('/\\\\u[0-9a-fA-F]{0,3}$|\\\\$/', '', $m[1]);
+            $v = json_decode('"' . (string)$frag . '"');
+            if (is_string($v)) $out['body_html'] = $v;
+        }
+        if ($out['body_html'] === '') $out['body_html'] = self::toHtml($t);
+
+        return $out;
+    }
+
+    /** Klartext-Antwort in einfaches HTML. Leer, wenn es nach JSON aussieht. */
+    private static function toHtml(string $t): string
+    {
+        $t = trim(preg_replace('/```[a-z]*/i', '', $t) ?? '');
+        if ($t === '' || strpos($t, '{') === 0) return '';
+        if (stripos($t, '<p') !== false || stripos($t, '<br') !== false) return $t;
+
+        $out = '';
+        foreach (preg_split('/\n{2,}/', $t) ?: [] as $p) {
+            $p = trim($p);
+            if ($p === '') continue;
+            $out .= '<p>' . nl2br(htmlspecialchars($p, ENT_NOQUOTES, 'UTF-8')) . '</p>';
+        }
+        return $out;
+    }
+
+    /** Zeilen einer Klartext-Antwort, leere und Codezaeune entfernt. */
+    private static function lines(string $t): array
+    {
+        $out = [];
+        foreach (preg_split('/\r?\n/', $t) ?: [] as $l) {
+            $l = trim($l);
+            if ($l === '' || strpos($l, '```') === 0 || strpos($l, '{') === 0) continue;
+            $out[] = $l;
+        }
+        return $out;
     }
 
     /** HTML zu lesbarem Text — der Betreff soll zum Inhalt passen, nicht zum Markup. */
