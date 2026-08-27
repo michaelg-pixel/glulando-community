@@ -1,5 +1,10 @@
 /**
- * member-ar-node-editor.js v1.4 (26.08.2026)
+ * member-ar-node-editor.js v1.5 (27.08.2026)
+ * v1.5: BEDINGUNG AUF EINEN BESTIMMTEN LINK. Neue Auswahl "Bestimmten Link
+ *       geklickt" mit einem Feld fuer das Textstueck der Adresse. Ohne das
+ *       Feld liesse sich die neue Pruefung nur ueber die Datenbank setzen.
+ *       Das Textstueck wird getrennt eingesammelt: es darf Schraegstriche
+ *       und Punkte enthalten und geht deshalb nicht durch die Tag-Reinigung.
  * v1.4: SAISON-WEICHE bearbeitbar. Ohne eigene Felder haette das neue
  *       Element "keine Einstellungen" gezeigt — der Monat waere dann nur
  *       ueber den KI-Aufbau setzbar gewesen und nachtraeglich gar nicht.
@@ -301,7 +306,8 @@
       var ch = c.check || 'opened';
       return '<div class="gl-arne-lbl">Pr\u00fcfen ob</div>' +
         '<select class="gl-arne-sel" id="f-check">' +
-          ['opened|Mail ge\u00f6ffnet', 'clicked|Link geklickt', 'has_tag|Tag vorhanden',
+          ['opened|Mail ge\u00f6ffnet', 'clicked|Irgendein Link geklickt',
+           'clicked_url|Bestimmten Link geklickt', 'has_tag|Tag vorhanden',
            'purchased|Gekauft'].map(function (o) {
             var p = o.split('|');
             return '<option value="' + p[0] + '"' + (ch === p[0] ? ' selected' : '') + '>' +
@@ -315,8 +321,18 @@
           '<div class="gl-arne-lbl">Tag</div>' +
           '<input class="gl-arne-in" id="f-tag" maxlength="60" value="' + esc(c.tag || '') + '">' +
         '</div>' +
+        '<div id="f-urlbox"' + (ch === 'clicked_url' ? '' : ' style="display:none"') + '>' +
+          '<div class="gl-arne-lbl">Der Link enth\u00e4lt</div>' +
+          '<input class="gl-arne-in" id="f-url_contains" maxlength="120" ' +
+            'placeholder="z.\u00a0B. /partner/" value="' + esc(c.url_contains || '') + '">' +
+          '<div class="gl-arne-note">Ein Textst\u00fcck der Adresse gen\u00fcgt \u2014 nicht ' +
+            'die ganze URL. An echten Links h\u00e4ngen Kampagnen- und Partnerparameter, ' +
+            'exakt gleich w\u00e4re keine Adresse. Beispiel: "/partner/" trifft auf ' +
+            'glulando.de/optinpilot/partner/?src=mail zu.</div>' +
+        '</div>' +
         '<div class="gl-arne-note">Trifft die Bedingung zu, geht es \u00fcber "Ja" weiter, ' +
-          'sonst \u00fcber "Nein".</div>';
+          'sonst \u00fcber "Nein". Bis das Zeitfenster abgelaufen ist, wartet die Kampagne ' +
+          'und pr\u00fcft st\u00fcndlich nach.</div>';
     }
     return '<div class="gl-arne-note">Dieses Element hat keine Einstellungen.</div>';
   }
@@ -343,8 +359,14 @@
     // Ebenso die Stunde: 0 Uhr ist ein echter Zeitpunkt.
     var hr = v('hour');
     if (hr !== undefined) c.hour = Math.max(0, Math.min(23, parseInt(hr, 10) || 0));
+    // Das Textstueck der Adresse steht bewusst nicht in der Sammelliste
+    // oben: dort landet alles im selben Topf, und ein "/partner/" darf
+    // nicht wie ein Tag behandelt werden.
+    var uc = v('url_contains');
+    if (uc !== undefined) c.url_contains = String(uc).trim();
     // has_tag ist der einzige Fall, in dem die Bedingung einen Tag braucht.
     if (n.type === 'condition' && c.check !== 'has_tag') delete c.tag;
+    if (n.type === 'condition' && c.check !== 'clicked_url') delete c.url_contains;
     return c;
   }
 
@@ -378,11 +400,24 @@
     if (ch) ch.onchange = function () {
       var box = bg.querySelector('#f-tagbox');
       if (box) box.style.display = ch.value === 'has_tag' ? '' : 'none';
+      var ubox = bg.querySelector('#f-urlbox');
+      if (ubox) ubox.style.display = ch.value === 'clicked_url' ? '' : 'none';
     };
 
     bg.addEventListener('click', function (e) {
       var el = e.target;
       if (el.id === 'gl-arne-ok') {
+        // Ohne Textstueck traefe die Pruefung auf alles oder nichts zu.
+        // Das Backend weist sie ohnehin ab — hier steht es frueher und
+        // ohne verlorene Eingaben.
+        if (n.type === 'condition') {
+          var cv = bg.querySelector('#f-check');
+          var uv = bg.querySelector('#f-url_contains');
+          if (cv && cv.value === 'clicked_url' && (!uv || !uv.value.trim())) {
+            err('Bitte angeben, was der Link enthalten soll');
+            return;
+          }
+        }
         n.config = collect(bg, n);
         S.markDirty();
         bg.remove();
