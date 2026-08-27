@@ -1,0 +1,159 @@
+<?php
+/**
+ * ArDs24PostbackController v1.0 (27.08.2026)
+ *
+ * Zwei Seiten derselben Sache:
+ *   receive()  oeffentlich  — Digistore24 meldet einen Kauf
+ *   info()     Kunde        — zeigt die Adresse, die er dort eintraegt
+ *   sales()    Kunde        — die verbuchten Verkaeufe
+ *
+ * ANTWORT IMMER "OK" MIT 200. Digistore24 wiederholt sonst stundenlang.
+ * Auch ein unbrauchbares Postback wird quittiert — wiederholen wuerde das
+ * gleiche unbrauchbare Postback erzeugen. Was fehlt, steht im Log.
+ *
+ * AUSNAHME: ein falscher Schluessel bekommt 403. Er ist kein Fehler in der
+ * Uebertragung, sondern eine fremde Anfrage.
+ *
+ * GET UND POST: Digistore24 ruft je nach Einstellung anders auf. Es wird
+ * aus beiden Quellen gelesen, GET hat Vorrang (dort stehen die
+ * Platzhalter aus der hinterlegten Adresse).
+ */
+
+namespace Glulando\Controllers;
+
+use Glulando\Core\Database;
+use Glulando\Core\Response;
+use Glulando\Services\ArSalesService;
+use Glulando\Services\AutoresponderAccountService;
+
+class ArDs24PostbackController
+{
+    /** GET|POST /api/v1/webhooks/ds24-postback/{webappId} */
+    public function receive(array $params = []): void
+    {
+        $wid = (int)($params['webappId'] ?? 0);
+        $k   = (string)($_GET['k'] ?? $_POST['k'] ?? '');
+
+        if ($wid <= 0 || !ArSalesService::checkKey($wid, $k)) {
+            http_response_code(403);
+            header('Content-Type: text/plain');
+            echo 'FORBIDDEN';
+            exit;
+        }
+
+        $in = array_merge(is_array($_POST) ? $_POST : [], is_array($_GET) ? $_GET : []);
+        unset($in['k']);
+
+        // Platzhalter, die Digistore24 nicht ersetzt hat, sind wertlos.
+        foreach ($in as $key => $val) {
+            if (is_string($val) && preg_match('~^\{.*\}$~', trim($val))) $in[$key] = '';
+        }
+
+        try {
+            ArSalesService::record($wid, $in);
+        } catch (\Throwable $e) {
+            error_log('[Ds24Postback] ' . $e->getMessage());
+        }
+
+        header('Content-Type: text/plain');
+        header('Cache-Control: no-store');
+        echo 'OK';
+        exit;
+    }
+
+    // ────────────────────────────────────────────── Kundenansicht
+
+    /** GET /api/v1/member/autoresponder/ds24 */
+    public function info(array $params = []): void
+    {
+        $acc = $this->account();
+        if (!$acc) return;
+        $wid = (int)$acc->webapp_id;
+
+        Response::success([
+            'postback_url' => ArSalesService::postbackUrl($wid),
+            'totals'       => $this->totals($wid),
+            'steps'        => [
+                'Bei Digistore24 oben links auf die Ansicht „Affiliate" wechseln.',
+                'Konto → S2S-Postback → neue Anbindung hinzufügen.',
+                'Adresse unten einfügen, alle Partnerschaften und alle Bestell-Ereignisse wählen.',
+                'Währung EUR wählen, Anbindung auf aktiv stellen, speichern.',
+            ],
+            'hint' => 'Die Klick-Kennung setzt der Autoresponder selbst — '
+                    . 'Digistore24-Links in deinen Mails brauchst du nicht anzupassen.',
+        ]);
+    }
+
+    /** GET /api/v1/member/autoresponder/ds24/sales */
+    public function sales(array $params = []): void
+    {
+        $acc = $this->account();
+        if (!$acc) return;
+        $wid = (int)$acc->webapp_id;
+
+        $days  = isset($_GET['days'])  ? max(1, min(365, (int)$_GET['days']))  : 90;
+        $limit = isset($_GET['limit']) ? max(1, min(200, (int)$_GET['limit'])) : 50;
+
+        $rows = [];
+        try {
+            $rows = Database::getInstance()->query(
+                "SELECT s.id, s.ds_order_id, s.ds_event, s.status, s.product_id,
+                        s.product_name, s.amount, s.commission, s.currency,
+                        s.flow_id, s.contact_id, s.created_at,
+                        f.name AS flow_name
+                   FROM ar_sales s
+                   LEFT JOIN ar_flows f ON f.id = s.flow_id
+                  WHERE s.webapp_id = ?
+                    AND s.created_at >= DATE_SUB(NOW(), INTERVAL ? DAY)
+                  ORDER BY s.created_at DESC
+                  LIMIT {$limit}",
+                [$wid, $days]
+            ) ?: [];
+        } catch (\Throwable $e) {
+            error_log('[Ds24Postback] sales: ' . $e->getMessage());
+        }
+
+        Response::success([
+            'sales'  => $rows,
+            'totals' => $this->totals($wid, $days),
+            'days'   => $days,
+        ]);
+    }
+
+    // ────────────────────────────────────────────── intern
+
+    private function totals(int $wid, int $days = 90): array
+    {
+        $empty = ['count' => 0, 'attributed' => 0, 'commission' => 0.0, 'revenue' => 0.0];
+        try {
+            $r = Database::getInstance()->queryOne(
+                "SELECT COUNT(*) AS c,
+                        SUM(send_id IS NOT NULL) AS att,
+                        COALESCE(SUM(commission), 0) AS com,
+                        COALESCE(SUM(amount), 0) AS rev
+                   FROM ar_sales
+                  WHERE webapp_id = ? AND created_at >= DATE_SUB(NOW(), INTERVAL ? DAY)",
+                [$wid, $days]
+            );
+            if (!$r) return $empty;
+            return [
+                'count'      => (int)$r->c,
+                'attributed' => (int)$r->att,
+                'commission' => round((float)$r->com, 2),
+                'revenue'    => round((float)$r->rev, 2),
+            ];
+        } catch (\Throwable $e) {
+            return $empty;
+        }
+    }
+
+    private function account(): ?object
+    {
+        $user = $GLOBALS['auth_user'] ?? null;
+        if (!$user) { Response::error('Nicht autorisiert', 401); return null; }
+
+        $acc = AutoresponderAccountService::forUser((int)$user->sub);
+        if (!$acc) { Response::error('Kein Autoresponder-Zugang vorhanden.', 403); return null; }
+        return $acc;
+    }
+}
