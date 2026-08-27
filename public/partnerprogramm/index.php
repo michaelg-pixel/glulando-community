@@ -2,23 +2,26 @@
 // /partnerprogramm – öffentliche Affiliate-Seite für alle Software-Produkte.
 // Statisch, kein Framework (gleiches Muster wie /optinpilot).
 //
-// 27.08.2026 (10): Alle Produkte laufen als JAHRESLIZENZ. Provision faellt bei
-//   jeder Verlaengerung erneut an. Ratenzahlung fuer Kunden ergaenzt (Provision
-//   anteilig je bezahlter Rate). Konditionen-Leiste + 2 neue FAQ.
-// 19.08.2026 (9): Glulando auf status 'soon' gesetzt (nicht verfuegbar).
-// 19.08.2026 (8): Aussagen zu "Jahreslizenz" bei OptinPilot entfernt (revidiert in 10).
-// 13.08.2026 (7): Bunny-Video eingebunden. Folgekauf-Zuordnung erklaert.
-// 13.08.2026 (6): Bugfix – EIN Sammel-Signup-Link ($DS24_SIGNUP).
-// 13.08.2026 (5): Bugfix — ungültiger Farbwert im Placeholder-Style.
+// 27.08.2026 (11): Preis 699 EUR netto/Jahr (Provision 314,55 EUR pro Lizenzjahr).
+//   Provisionsrechner (Slider, reines JS), zweiter CTA-Block vor Footer,
+//   FAQPage-JSON-LD, Zuordnung als ID-basiert statt cookie-basiert formuliert.
+// 27.08.2026 (10): Alle Produkte als JAHRESLIZENZ + Ratenzahlung.
+// 19.08.2026 (9): Glulando auf status 'soon' gesetzt.
+// 13.08.2026 (7): Bunny-Video eingebunden.
+// 13.08.2026 (6): EIN Sammel-Signup-Link ($DS24_SIGNUP).
 // 13.08.2026 (4): Anmeldung ergänzt (POST /api/v1/affiliate/preregister).
-// 13.08.2026 (3): Umlaute korrigiert.
-// 13.08.2026 (2): Provision einheitlich 45 %, Produkt-Cover ergänzt.
 //
-// PFLEGE: Alles Änderbare steht in $DS24_SIGNUP und im $PRODUCTS-Array unten.
-// status: 'live' = bewerbbar | 'soon' = nicht verfuegbar
+// PFLEGE: Preis/Provision zentral in $PRICE_NET / $RATE_PCT (auch der Rechner
+// zieht daraus). Produkte im $PRODUCTS-Array. status: 'live' | 'soon'
 header('Content-Type: text/html; charset=utf-8');
 
-$VIDEO_ID = '76a752d2-e422-4c87-b04a-5a194155a7e8';  // Bunny Library 646432
+$VIDEO_ID  = '76a752d2-e422-4c87-b04a-5a194155a7e8';  // Bunny Library 646432
+$PRICE_NET = 699.0;   // Nettopreis pro Lizenzjahr
+$RATE_PCT  = 45;      // Provisionssatz in Prozent
+$PER_SALE  = $PRICE_NET * $RATE_PCT / 100;            // 314,55
+
+function money(float $v): string { return number_format($v, 2, ',', '.'); }
+function e(string $s): string { return htmlspecialchars($s, ENT_QUOTES, 'UTF-8'); }
 
 // Sammel-Bewerbung: ein Digistore24-Formular für alle Produkte des Kontos.
 $DS24_SIGNUP = 'https://www.digistore24.com/signup/579146,451108,522562,564003,576933,537777,540636,518670,575455,578298,519182,563914,564185,548342,706402,520874,526994,527006,525882,526450,519968,513032,579083,525883,575288,541456,541901,520430,528089,527271,713768,713813,713806,713802,713811,688674,527269,713799,528090,515452,517944,613762,613807,612883,613231,613159,612661,521035,515994,516174,685858,690166,690169,710144,702273,702312,700807,521717,522889,522890,518721,518842,519382,535676,528000,720612,516873,536004,564670,605796,605768,609558,609559,609561,516872,516408,517947,516432,613818,514949,522559,514886,518167,443108/';
@@ -30,10 +33,10 @@ $PRODUCTS = [
     'claim'  => 'Listenaufbau ohne eigenes Freebie',
     'cover'  => 'https://nebenbei-geld-verdienen.michael-gluska.de/wp-content/uploads/2026/08/Gemini_Generated_Image_8t6ae78t6ae78t6a-removebg-preview.png',
     'desc'   => 'Software für Lead-Generierung: fertige Freebies, Anmeldeseite ohne eigene Domain, automatische Auslieferung und ein Empfehlungssystem für die eingetragenen Kontakte.',
-    'price'  => '599 € netto / Jahr',
+    'price'  => money($PRICE_NET) . ' € netto / Jahr',
     'model'  => 'Jahreslizenz &middot; Raten möglich',
-    'rate'   => '45 %',
-    'payout' => 'ca. 269,55 € pro Lizenzjahr &ndash; auch bei jeder Verlängerung',
+    'rate'   => $RATE_PCT . ' %',
+    'payout' => money($PER_SALE) . ' € pro Lizenzjahr &ndash; auch bei jeder Verlängerung',
     'status' => 'live',
     'promo'  => '#material-optinpilot',
     'points' => [
@@ -51,7 +54,7 @@ $PRODUCTS = [
     'desc'   => 'White-Label-Plattform für eigene Communities: KI-Experten posten automatisch, Punkte- und Belohnungssystem, Kurse, Spaces und Mitgliederverwaltung &ndash; unter eigener Marke. Für Partner aktuell noch nicht freigegeben.',
     'price'  => 'in Kürze',
     'model'  => 'Jahreslizenz &middot; Start folgt',
-    'rate'   => '45 %',
+    'rate'   => $RATE_PCT . ' %',
     'payout' => 'Provisionssatz steht fest, Freigabe folgt',
     'status' => 'soon',
     'promo'  => '',
@@ -69,7 +72,7 @@ $PRODUCTS = [
     'desc'   => 'Das dritte Produkt der Reihe. Preis und Starttermin werden hier veröffentlicht, sobald der Verkauf beginnt.',
     'price'  => 'in Kürze',
     'model'  => 'Jahreslizenz &middot; Start folgt',
-    'rate'   => '45 %',
+    'rate'   => $RATE_PCT . ' %',
     'payout' => 'Provisionssatz steht fest, Preis folgt zum Start',
     'status' => 'soon',
     'promo'  => '',
@@ -80,18 +83,16 @@ $PRODUCTS = [
     ],
   ],
 ];
-
-function e(string $s): string { return htmlspecialchars($s, ENT_QUOTES, 'UTF-8'); }
 ?><!DOCTYPE html>
 <html lang="de">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Partnerprogramm – Jahreslizenzen bewerben | 45 % Provision, auch bei Verlängerung</title>
-<meta name="description" content="Partnerprogramm von Glulando: Software als Jahreslizenz bewerben. 45 % Provision – auch bei jeder Verlängerung. Ratenzahlung für Kunden möglich, Abrechnung über Digistore24.">
+<meta name="description" content="Partnerprogramm von Glulando: Software als Jahreslizenz bewerben. 45 % Provision – auch bei jeder Verlängerung. Ratenzahlung möglich, Zuordnung über feste Partner-ID, Abrechnung über Digistore24.">
 <meta name="theme-color" content="#070b12">
 <meta property="og:title" content="Partnerprogramm – Jahreslizenzen bewerben, 45 % Provision">
-<meta property="og:description" content="Software als Jahreslizenz bewerben. 45 % Provision, auch bei Verlängerung. Ratenzahlung möglich, Abrechnung über Digistore24.">
+<meta property="og:description" content="Software als Jahreslizenz bewerben. 45 % Provision, auch bei Verlängerung. Zuordnung über feste Partner-ID statt Cookie.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://glulando.de/partnerprogramm/">
 <link rel="canonical" href="https://glulando.de/partnerprogramm/">
@@ -161,6 +162,23 @@ p{margin:0 0 14px;color:var(--mut)}
 .ki{background:var(--bg2);border:1px solid var(--line);border-left:3px solid var(--acc);border-radius:12px;padding:15px 16px}
 .ki b{display:block;font-size:14.5px;color:var(--tx);margin-bottom:4px}
 .ki span{font-size:13.5px;color:var(--mut);line-height:1.55}
+/* Provisionsrechner */
+.calc{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:22px 20px;max-width:720px;margin:0 auto}
+.crow{margin-bottom:20px}
+.crow .cl{display:flex;justify-content:space-between;align-items:baseline;font-size:13.5px;font-weight:700;color:var(--mut);letter-spacing:.03em;margin-bottom:9px}
+.crow .cl b{font-size:17px;color:var(--warn);font-weight:800}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:6px;border-radius:99px;background:var(--line);outline:none;margin:0;padding:0}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:26px;height:26px;border-radius:50%;background:var(--acc);border:3px solid var(--bg);cursor:pointer}
+input[type=range]::-moz-range-thumb{width:22px;height:22px;border-radius:50%;background:var(--acc);border:3px solid var(--bg);cursor:pointer}
+.cout{display:grid;gap:10px;margin-top:22px}
+@media(min-width:560px){.cout{grid-template-columns:1fr 1fr}}
+.cbox{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.cbox.big{border-color:rgba(34,197,94,.42);background:rgba(34,197,94,.07)}
+.cbox .k{font-size:12px;font-weight:700;letter-spacing:.07em;color:var(--mut);text-transform:uppercase}
+.cbox .v{font-size:clamp(21px,5.5vw,27px);font-weight:800;color:var(--tx);line-height:1.15;margin-top:5px}
+.cbox.big .v{color:var(--acc)}
+.cbox .s{font-size:12.5px;color:var(--mut);margin-top:3px}
+.chint{font-size:12.5px;color:#6f7c93;margin:16px 0 0;line-height:1.6}
 .cards{display:grid;gap:16px;margin-top:24px}
 @media(min-width:760px){.cards{grid-template-columns:repeat(3,1fr)}}
 .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:20px}
@@ -201,6 +219,12 @@ details p{margin:12px 0 0;font-size:14.5px}
 .ds24box a{display:block;padding:15px 16px;border:1px solid rgba(245,158,11,.4);background:rgba(245,158,11,.08);border-radius:12px;text-decoration:none;font-size:15px;color:var(--tx);font-weight:700;text-align:center;min-height:50px}
 .ds24box a:hover{border-color:var(--warn)}
 .ds24box a span{display:block;font-size:12.5px;color:var(--mut);font-weight:400;margin-top:4px}
+/* Abschluss-CTA */
+.endcta{background:linear-gradient(160deg,#132437,#0b1120);border:1px solid rgba(34,197,94,.32);border-radius:var(--r);padding:30px 22px;text-align:center;max-width:720px;margin:0 auto}
+.endcta h2{margin-bottom:10px}
+.endcta p{max-width:520px;margin:0 auto 20px}
+.endcta .btn{max-width:340px;margin:0 auto}
+.endcta .sub{font-size:12.5px;color:#6f7c93;margin:14px 0 0}
 footer{border-top:1px solid var(--line);padding:26px 0 40px;text-align:center;font-size:13px;color:#7d8aa1}
 .flinks{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 18px}
 .flinks a{color:#9aa8c0;text-decoration:none}
@@ -221,14 +245,14 @@ footer{border-top:1px solid var(--line);padding:26px 0 40px;text-align:center;fo
   <div class="wrap hgrid">
     <div>
       <div class="badge"><span class="dot"></span> Jahreslizenzen &middot; Abrechnung über Digistore24</div>
-      <h1>Software bewerben &ndash; <span class="hl">45 % Provision</span>, auch bei Verlängerung</h1>
+      <h1>Software bewerben &ndash; <span class="hl"><?= $RATE_PCT ?> % Provision</span>, auch bei Verlängerung</h1>
       <p class="lead">Eigene Software für den deutschsprachigen Markt. Jedes Produkt wird als <span class="hlw">Jahreslizenz</span> verkauft &ndash; verlängert der Kunde, entsteht erneut Provision. Werbematerial, Landingpages und Funnel sind fertig, beworben wird nur der Link.</p>
       <ul class="ticks">
-        <li>45 % Provision auf den Nettopreis des Hauptprodukts</li>
+        <li><?= $RATE_PCT ?> % Provision auf den Nettopreis des Hauptprodukts</li>
         <li>Jahreslizenz: bei jeder Verlängerung fällt die Provision erneut an</li>
-        <li>Kunden können in Raten zahlen &ndash; Provision wird anteilig je Rate ausgezahlt</li>
+        <li>Kunden können in Raten zahlen &ndash; Provision anteilig je bezahlter Rate</li>
+        <li>Zuordnung über eine feste Partner-ID am Kontakt &ndash; unabhängig von Cookies</li>
         <li>Abrechnung, Rechnungsstellung und Auszahlung laufen komplett über Digistore24</li>
-        <li>Deine Partner-ID bleibt dauerhaft am Kontakt &ndash; auch bei späteren Käufen in der Community</li>
       </ul>
     </div>
     <div>
@@ -292,7 +316,47 @@ footer{border-top:1px solid var(--line);padding:26px 0 40px;text-align:center;fo
   </div>
 </section>
 
-<section class="trust">
+<section id="rechner" class="trust">
+  <div class="wrap">
+    <h2 style="text-align:center">Provisionsrechner</h2>
+    <p class="lead" style="text-align:center;max-width:560px;margin:0 auto 24px">Rechenbeispiel auf Basis von <?= money($PRICE_NET) ?> € netto pro Lizenzjahr und <?= $RATE_PCT ?> % Provision.</p>
+
+    <div class="calc">
+      <div class="crow">
+        <div class="cl"><span>Verkaufte Lizenzen pro Jahr</span><b id="ca-v">10</b></div>
+        <input type="range" id="ca-sales" min="1" max="50" step="1" value="10" aria-label="Verkaufte Lizenzen pro Jahr">
+      </div>
+      <div class="crow">
+        <div class="cl"><span>Kunde bleibt … Lizenzjahre</span><b id="ca-y">3</b></div>
+        <input type="range" id="ca-years" min="1" max="5" step="1" value="3" aria-label="Anzahl Lizenzjahre">
+      </div>
+
+      <div class="cout">
+        <div class="cbox">
+          <div class="k">Pro Verkauf &amp; Jahr</div>
+          <div class="v" id="ca-per">–</div>
+          <div class="s"><?= $RATE_PCT ?> % von <?= money($PRICE_NET) ?> € netto</div>
+        </div>
+        <div class="cbox">
+          <div class="k">Erstes Lizenzjahr</div>
+          <div class="v" id="ca-y1">–</div>
+          <div class="s">nur Neuverkäufe</div>
+        </div>
+        <div class="cbox big" style="grid-column:1/-1">
+          <div class="k">Summe über die Laufzeit</div>
+          <div class="v" id="ca-total">–</div>
+          <div class="s" id="ca-sub">–</div>
+        </div>
+      </div>
+
+      <p class="chint">Reines Rechenbeispiel ohne Zusicherung. Es wird angenommen, dass jede Lizenz die eingestellte Laufzeit über verlängert wird. Tatsächliche Verlängerungen, Stornos und Widerrufe sind nicht berücksichtigt. Bei Ratenzahlung verteilt sich derselbe Betrag auf die einzelnen Raten.</p>
+
+      <a class="btn" href="#anmelden" style="margin-top:20px">Partner werden</a>
+    </div>
+  </div>
+</section>
+
+<section>
   <div class="wrap">
     <h2>So läuft es ab</h2>
     <div class="cards">
@@ -312,11 +376,11 @@ footer{border-top:1px solid var(--line);padding:26px 0 40px;text-align:center;fo
         <p>Der Link führt auf den kostenlosen Workshop. Verkauf, Raten, Verlängerung, Rechnung, Widerruf und Auszahlung wickelt Digistore24 ab &ndash; ohne eigenen Aufwand.</p>
       </div>
     </div>
-    <p class="note" style="margin-top:24px">Wichtig zur Zuordnung: Der Promolink muss vollständig genutzt werden. Er setzt deine Kennung beim Klick und speichert sie bei der Workshop-Anmeldung dauerhaft am Kontakt. Wird die Zieladresse direkt kopiert, entfällt die Provision.</p>
+    <p class="note" style="margin-top:24px">Wichtig zur Zuordnung: Der Promolink muss vollständig genutzt werden. Er übergibt deine Kennung, die bei der Workshop-Anmeldung fest am Kontakt gespeichert wird. Wird die Zieladresse direkt kopiert, fehlt die Kennung &ndash; und damit die Provision.</p>
   </div>
 </section>
 
-<section id="anmelden">
+<section id="anmelden" class="trust">
   <div class="wrap">
     <h2 style="text-align:center">Als Partner anmelden</h2>
     <p class="lead" style="text-align:center;max-width:560px;margin:0 auto 24px">Dauert eine Minute. Danach steht dein Promolink bereit.</p>
@@ -358,7 +422,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 40px;text-align:center;fo
   </div>
 </section>
 
-<section id="material" style="padding-top:0">
+<section id="material">
   <div class="wrap" style="max-width:780px">
     <h2>Werbematerial</h2>
     <p>Alle Materialien sind fertig gestaltet und dürfen unverändert eingesetzt werden. Eigene Aussagen zu Ergebnissen oder Einkommen sind nicht zulässig.</p>
@@ -391,16 +455,28 @@ footer{border-top:1px solid var(--line);padding:26px 0 40px;text-align:center;fo
 <section style="padding-top:0">
   <div class="wrap" style="max-width:780px">
     <h2>Häufige Fragen</h2>
-    <details><summary>Wie hoch ist die Provision genau?</summary><p>45 % auf den Nettoverkaufspreis des Hauptprodukts &ndash; im ersten Lizenzjahr und bei jeder Verlängerung. Zusatzangebote, die im Bestellprozess oder danach hinzukommen, sind nicht Teil der Provision. Maßgeblich sind immer die im Digistore24-Konto hinterlegten Konditionen.</p></details>
+    <details><summary>Wie hoch ist die Provision genau?</summary><p><?= $RATE_PCT ?> % auf den Nettoverkaufspreis des Hauptprodukts &ndash; im ersten Lizenzjahr und bei jeder Verlängerung. Bei <?= money($PRICE_NET) ?> € netto sind das <?= money($PER_SALE) ?> € pro Lizenzjahr. Zusatzangebote, die im Bestellprozess oder danach hinzukommen, sind nicht Teil der Provision. Maßgeblich sind immer die im Digistore24-Konto hinterlegten Konditionen.</p></details>
     <details><summary>Was bedeutet Jahreslizenz für meine Provision?</summary><p>Alle Produkte werden als 12-Monats-Lizenz verkauft und verlängern sich danach jährlich. Verlängert der Kunde, wird die Provision zum gleichen Satz erneut ausgezahlt &ndash; solange die Lizenz läuft und du bei Digistore24 für das Produkt freigeschaltet bist. Kündigt der Kunde, endet die Folgeprovision mit dem laufenden Lizenzjahr.</p></details>
     <details><summary>Der Kunde zahlt in Raten &ndash; wann bekomme ich mein Geld?</summary><p>Ratenzahlung ist möglich. Die Provision wird dann nicht auf einen Schlag, sondern anteilig mit jeder bezahlten Rate ausgezahlt. Der Gesamtbetrag bleibt gleich. Bricht der Kunde die Ratenzahlung ab, entfallen die noch offenen Anteile. Die Steuerung der Raten läuft vollständig über Digistore24.</p></details>
+    <details><summary>Wie wird der Verkauf mir zugeordnet?</summary><p>Nicht über ein Cookie. Deine Kennung wird beim Klick auf den Promolink übergeben und bei der Workshop-Anmeldung fest am Kontakt gespeichert. Sie bleibt dort dauerhaft hinterlegt und wird beim Kauf sowie bei jeder Verlängerung mitgegeben. Gelöschte Cookies, ein anderer Browser oder ein Gerätewechsel ändern daran nichts.</p></details>
     <details><summary>Welche Produkte kann ich aktuell bewerben?</summary><p>Freigegeben ist derzeit OptinPilot. Glulando und LeadBusiness sind noch nicht für Partner verfügbar &ndash; wer sich vormerken lässt, wird zur Freigabe informiert.</p></details>
     <details><summary>Was passiert, wenn mein Kontakt später noch etwas anderes kauft?</summary><p>Deine Partner-ID bleibt dauerhaft am Kontakt gespeichert und wird beim Checkout weiterer Produkte mitgegeben. Ob daraus eine Provision wird, hängt davon ab, ob du bei Digistore24 für das jeweilige Produkt freigeschaltet bist. Die Höhe je Produkt ergibt sich aus deinem Digistore24-Konto und kann abweichen.</p></details>
     <details><summary>Wann und wie wird ausgezahlt?</summary><p>Auszahlung, Widerrufsfristen und Zahlungsintervalle richten sich nach den Bedingungen von Digistore24. Die Abrechnung erfolgt dort automatisch, ohne Rechnungsstellung an uns.</p></details>
-    <details><summary>Der Kauf passiert erst Tage nach dem Klick. Bekomme ich die Provision trotzdem?</summary><p>Ja. Der Interessent meldet sich zuerst zum kostenlosen Workshop an und erhält das Angebot später in der Community. Deine Kennung wird bei der Anmeldung fest am Kontakt gespeichert und beim Kauf-Link mitgegeben &ndash; sie überlebt damit auch gelöschte Cookies und einen Gerätewechsel.</p></details>
+    <details><summary>Der Kauf passiert erst Tage nach dem Klick. Bekomme ich die Provision trotzdem?</summary><p>Ja. Der Interessent meldet sich zuerst zum kostenlosen Workshop an und erhält das Angebot später in der Community. Weil die Zuordnung über die gespeicherte Kennung am Kontakt läuft und nicht über ein Cookie, spielt der zeitliche Abstand keine Rolle.</p></details>
     <details><summary>Darf ich mit Zahlen oder Einkommensbeispielen werben?</summary><p>Nein. Aussagen zu Verdienst, Ergebnissen oder Erfolgen sind nicht erlaubt &ndash; weder in Anzeigen noch in E-Mails. Bitte ausschließlich beschreiben, was die Software tut. Bei Verstößen wird die Partnerschaft beendet.</p></details>
     <details><summary>Darf ich bezahlte Anzeigen schalten?</summary><p>Anzeigen auf eigene Kosten sind erlaubt, Markenbegriffe und Domainnamen dürfen dabei aber nicht als Keyword gebucht werden. Cold Mailing ist nicht zulässig.</p></details>
     <details id="kontakt"><summary>Wie erreiche ich euch?</summary><p>Per E-Mail an <a href="mailto:support@glulando.de">support@glulando.de</a> &ndash; mit Digistore24-ID und dem Produkt, um das es geht.</p></details>
+  </div>
+</section>
+
+<section style="padding-top:0">
+  <div class="wrap">
+    <div class="endcta">
+      <h2>Bereit? Dann hol dir deinen Promolink</h2>
+      <p><?= $RATE_PCT ?> % Provision, <?= money($PER_SALE) ?> € pro Lizenzjahr &ndash; und erneut bei jeder Verlängerung. Anmeldung dauert eine Minute, der Link steht sofort bereit.</p>
+      <a class="btn" href="#anmelden">Jetzt Partner werden</a>
+      <p class="sub">Kostenlos &middot; keine Mindestumsätze &middot; Abrechnung über Digistore24</p>
+    </div>
   </div>
 </section>
 
@@ -412,14 +488,54 @@ footer{border-top:1px solid var(--line);padding:26px 0 40px;text-align:center;fo
       <a href="/legal/agb">AGB</a>
       <a href="/legal/widerrufsbelehrung">Widerrufsbelehrung</a>
     </div>
-    <p class="disc">Hinweis: Die genannten Provisionssätze, Laufzeiten und Ratenmodelle sind unverbindliche Angaben zum Stand dieser Seite. Verbindlich sind ausschließlich die im Digistore24-Konto hinterlegten Konditionen. Folgeprovisionen setzen eine laufende Lizenz voraus. Es werden keine Einnahmen, Ergebnisse oder Erfolge zugesichert.</p>
+    <p class="disc">Hinweis: Die genannten Provisionssätze, Preise, Laufzeiten und Ratenmodelle sind unverbindliche Angaben zum Stand dieser Seite. Der Provisionsrechner ist ein reines Rechenbeispiel. Verbindlich sind ausschließlich die im Digistore24-Konto hinterlegten Konditionen. Folgeprovisionen setzen eine laufende Lizenz voraus. Es werden keine Einnahmen, Ergebnisse oder Erfolge zugesichert.</p>
     <p style="margin-top:12px">&copy; <?= date('Y') ?> Glulando</p>
   </div>
 </footer>
 
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[
+{"@type":"Question","name":"Wie hoch ist die Provision genau?","acceptedAnswer":{"@type":"Answer","text":"<?= $RATE_PCT ?> Prozent auf den Nettoverkaufspreis des Hauptprodukts, im ersten Lizenzjahr und bei jeder Verlaengerung. Bei <?= money($PRICE_NET) ?> Euro netto sind das <?= money($PER_SALE) ?> Euro pro Lizenzjahr. Massgeblich sind die im Digistore24-Konto hinterlegten Konditionen."}},
+{"@type":"Question","name":"Was bedeutet Jahreslizenz fuer meine Provision?","acceptedAnswer":{"@type":"Answer","text":"Alle Produkte werden als 12-Monats-Lizenz verkauft und verlaengern sich danach jaehrlich. Verlaengert der Kunde, wird die Provision zum gleichen Satz erneut ausgezahlt, solange die Lizenz laeuft und der Partner bei Digistore24 fuer das Produkt freigeschaltet ist."}},
+{"@type":"Question","name":"Der Kunde zahlt in Raten. Wann wird die Provision ausgezahlt?","acceptedAnswer":{"@type":"Answer","text":"Ratenzahlung ist moeglich. Die Provision wird anteilig mit jeder bezahlten Rate ausgezahlt, der Gesamtbetrag bleibt gleich. Bricht der Kunde die Ratenzahlung ab, entfallen die offenen Anteile. Die Steuerung laeuft ueber Digistore24."}},
+{"@type":"Question","name":"Wie wird der Verkauf zugeordnet?","acceptedAnswer":{"@type":"Answer","text":"Nicht ueber ein Cookie. Die Partner-Kennung wird beim Klick auf den Promolink uebergeben und bei der Workshop-Anmeldung fest am Kontakt gespeichert. Sie wird beim Kauf und bei jeder Verlaengerung mitgegeben. Geloeschte Cookies oder ein Geraetewechsel aendern daran nichts."}},
+{"@type":"Question","name":"Welche Produkte kann ich aktuell bewerben?","acceptedAnswer":{"@type":"Answer","text":"Freigegeben ist derzeit OptinPilot. Glulando und LeadBusiness sind noch nicht fuer Partner verfuegbar. Wer sich vormerken laesst, wird zur Freigabe informiert."}},
+{"@type":"Question","name":"Wann und wie wird ausgezahlt?","acceptedAnswer":{"@type":"Answer","text":"Auszahlung, Widerrufsfristen und Zahlungsintervalle richten sich nach den Bedingungen von Digistore24. Die Abrechnung erfolgt dort automatisch."}},
+{"@type":"Question","name":"Darf ich mit Einkommensbeispielen werben?","acceptedAnswer":{"@type":"Answer","text":"Nein. Aussagen zu Verdienst, Ergebnissen oder Erfolgen sind weder in Anzeigen noch in E-Mails erlaubt. Beworben werden darf ausschliesslich, was die Software leistet."}}
+]}
+</script>
+
 <script>
 (function () {
   'use strict';
+
+  /* ---- Provisionsrechner ---- */
+  var PER = <?= json_encode(round($PER_SALE, 2)) ?>;
+  var sales = document.getElementById('ca-sales');
+  var years = document.getElementById('ca-years');
+  if (sales && years) {
+    var fmt = function (n) {
+      return n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
+    };
+    var calc = function () {
+      var s = parseInt(sales.value, 10) || 1;
+      var y = parseInt(years.value, 10) || 1;
+      var y1 = s * PER;
+      var total = y1 * y;
+      document.getElementById('ca-v').textContent = s;
+      document.getElementById('ca-y').textContent = y;
+      document.getElementById('ca-per').textContent = fmt(PER);
+      document.getElementById('ca-y1').textContent = fmt(y1);
+      document.getElementById('ca-total').textContent = fmt(total);
+      document.getElementById('ca-sub').textContent =
+        s + ' Lizenz' + (s === 1 ? '' : 'en') + ' × ' + y + ' Jahr' + (y === 1 ? '' : 'e');
+    };
+    sales.addEventListener('input', calc);
+    years.addEventListener('input', calc);
+    calc();
+  }
+
+  /* ---- Anmeldung ---- */
   var form = document.getElementById('sf-form');
   if (!form) return;
   var errBox = document.getElementById('sf-err');
