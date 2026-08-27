@@ -1,6 +1,9 @@
 <?php
 /**
- * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.21 (27.08.2026)
+ * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.22 (27.08.2026)
+ * v1.22: + POST /sender/test (Testmail an die eigene Kontoadresse). Steht
+ *       VOR /sender, damit die Reihenfolge auch dann stimmt, wenn der
+ *       Router spaeter auf Praefixe umgestellt wird.
  * v1.21: + Merkmale verwalten (MemberArTagsController). /tags/manage steht
  *       VOR /tags/{id}, sonst faengt die Wildcard das Wort "manage" als Id
  *       ein. Das bestehende GET /tags (schlanke Liste fuer den Filter im
@@ -161,8 +164,10 @@ return function ($router) {
         $r->delete('/domains/{id}',       [MemberArSendersController::class, 'deleteDomain']);
 
         // ── Einzelner Absender (Altbestand, weiter in Betrieb) ───────
-        $r->get('/sender',  [MemberAutoresponderSenderController::class, 'show']);
-        $r->post('/sender', [MemberAutoresponderSenderController::class, 'save']);
+        // /sender/test ist tiefer und steht deshalb zuerst.
+        $r->post('/sender/test', [MemberAutoresponderSenderController::class, 'test']);
+        $r->get('/sender',       [MemberAutoresponderSenderController::class, 'show']);
+        $r->post('/sender',      [MemberAutoresponderSenderController::class, 'save']);
 
         // ── Einzelne Absenderdomain (Altbestand, weiter in Betrieb) ──
         $r->post('/domain/check', [MemberAutoresponderDomainController::class, 'check']);
