@@ -1,9 +1,16 @@
 <?php
 /**
- * MemberAutoresponderHealthController v1.0 (26.08.2026)
+ * MemberAutoresponderHealthController v1.1 (27.08.2026)
+ *
+ * v1.1: + `warmup` in der Antwort (ArWarmupService::state). Das Aufwaermen
+ *       begrenzt die Tagesmenge und stoppt bei schlechten Quoten. Ohne
+ *       Anzeige waere genau das der Fall, in dem der Kunde "es kommt nichts
+ *       an" meldet, obwohl das System absichtlich bremst. Der Aufruf sitzt
+ *       hier und nicht in einem eigenen Endpunkt, weil er dieselbe Frage
+ *       beantwortet wie der Rest der Seite.
  *
  * Bereich "Zustellbarkeit": Versandkontingent, Bounce- und Beschwerdequote,
- * Sperrliste.
+ * Sperrliste, Aufwaermstufe.
  *
  * WARUM EIGENER BEREICH: ArMailSender pausiert den Versand bei erschoepftem
  * Monatskontingent und ueberspringt gesperrte Adressen. Beides passiert
@@ -25,6 +32,7 @@ namespace Glulando\Controllers;
 use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\ArMailSender;
+use Glulando\Services\ArWarmupService;
 use Glulando\Services\AutoresponderAccountService;
 use Glulando\Services\AutoresponderStatsService;
 
@@ -54,6 +62,7 @@ class MemberAutoresponderHealthController
             'mails'         => $this->mails($acc),
             'contacts'      => $counts,
             'rates'         => $this->rates($counts),
+            'warmup'        => ArWarmupService::state($acc),
             'send_ready'    => !empty($ready['ok']),
             'reason'        => (string)($ready['reason'] ?? ''),
             'blocked'       => $list['rows'],
