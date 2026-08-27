@@ -1,6 +1,14 @@
 <?php
 /**
- * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.25 (27.08.2026)
+ * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.26 (27.08.2026)
+ * v1.26: + /engagement (MemberArEngagementController): Listen-Hygiene.
+ *       Zeigt, wer noch reagiert, und bietet zwei Umgangsweisen mit den
+ *       kalten Kontakten — merken (Rueckhol-Kampagne) oder ausmustern.
+ *       Beim eigenen Postal-Server ist das kein Komfort, sondern
+ *       Reputationsschutz: dauerhaft an Nie-Oeffner zu senden senkt die
+ *       Zustellrate, ohne dass je eine Fehlermeldung kommt.
+ *       /engagement/tag und /engagement/retire sind tiefer als
+ *       /engagement und stehen deshalb davor.
  * v1.25: + GET /health/export (CSV der Sperrliste). Statischer Pfad, steht
  *       VOR /health — /health hat zwar keinen Wildcard-Nachbarn, aber die
  *       Reihenfolge bleibt damit auch dann richtig, wenn spaeter ein
@@ -98,6 +106,7 @@ use Glulando\Controllers\MemberArAiKeyController;
 use Glulando\Controllers\MemberArImportController;
 use Glulando\Controllers\MemberArTagsController;
 use Glulando\Controllers\MemberArContactsExtController;
+use Glulando\Controllers\MemberArEngagementController;
 use Glulando\Controllers\ArFunnelAiController;
 use Glulando\Controllers\ArYearFunnelController;
 use Glulando\Middleware\AuthMiddleware;
@@ -108,6 +117,12 @@ return function ($router) {
         $r->get('/status',    [MemberAutoresponderController::class, 'status']);
         $r->get('/overview',  [MemberAutoresponderController::class, 'overview']);
         $r->post('/activate', [MemberAutoresponderController::class, 'activate']);
+
+        // ── Listen-Hygiene (aktiv / lauwarm / kalt) ──────────────────
+        // Die tieferen Pfade zuerst, siehe Kopf v1.26.
+        $r->post('/engagement/tag',    [MemberArEngagementController::class, 'tag']);
+        $r->post('/engagement/retire', [MemberArEngagementController::class, 'retire']);
+        $r->get('/engagement',         [MemberArEngagementController::class, 'index']);
 
         // ── Merkmale (Tags) ──────────────────────────────────────────
         // /tags = schlanke Liste fuer den Filter (Altbestand, unveraendert).
