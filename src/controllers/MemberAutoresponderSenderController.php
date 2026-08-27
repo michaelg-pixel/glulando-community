@@ -1,6 +1,15 @@
 <?php
 /**
- * MemberAutoresponderSenderController v1.0 (26.08.2026)
+ * MemberAutoresponderSenderController v1.1 (27.08.2026)
+ *
+ * v1.1: + test() — eine echte Testmail an die eigene Kontoadresse. Ohne sie
+ *       speichert der Kunde Name und Adresse und erfaehrt erst beim ersten
+ *       Kampagnenversand, wie seine Mail wirklich ankommt. Bewusst der
+ *       normale Weg ueber ArMailSender: derselbe Absender, dasselbe
+ *       Impressum, derselbe Abmeldelink, dieselben fuenf Sperren. Eine
+ *       Sonderroute wuerde genau das nicht testen, worauf es ankommt.
+ *       Der Versand zaehlt deshalb auch auf Kontingent und Aufwaermen —
+ *       eine Sperre wird nicht umgangen, nur weil es ein Test ist.
  *
  * Absenderangaben des Autoresponder-Kunden: Postfach, Anzeigename,
  * Antwort-an und Impressum.
@@ -35,6 +44,9 @@ class MemberAutoresponderSenderController
 
     /** Kurz genug fuer den Mailfuss, lang genug fuer eine vollstaendige Anschrift. */
     private const IMPRINT_MAX = 1200;
+
+    /** Sekunden zwischen zwei Testmails. Schuetzt Ruf und Kontingent. */
+    private const TEST_COOLDOWN = 60;
 
     /** GET /member/autoresponder/sender */
     public function show(array $params): void
@@ -105,6 +117,53 @@ class MemberAutoresponderSenderController
         Response::success($this->state($fresh ?: $acc), 'Absender gespeichert.');
     }
 
+    /**
+     * POST /member/autoresponder/sender/test
+     *
+     * Sendet an die Adresse des angemeldeten Nutzers — NICHT an eine frei
+     * waehlbare. Sonst waere das ein offener Versandweg unter fremder
+     * Absenderdomain.
+     */
+    public function test(array $params): void
+    {
+        $acc = $this->account();
+        if (!$acc) return;
+
+        $ready = ArMailSender::ready($acc);
+        if (empty($ready['ok'])) {
+            Response::error((string)($ready['reason'] ?: 'Versand ist noch nicht möglich.'), 422);
+            return;
+        }
+
+        $to = $this->ownEmail((int)$acc->user_id);
+        if ($to === '') {
+            Response::error('Zu deinem Konto ist keine gültige E-Mail-Adresse hinterlegt.', 422);
+            return;
+        }
+
+        // Wartezeit gegen versehentliches Dauerdruecken. Datei statt Tabelle:
+        // eine eigene Spalte waere fuer eine Minute Sperre zu viel Aufwand.
+        $lock = sys_get_temp_dir() . '/ar-test-' . (int)$acc->user_id;
+        if (is_file($lock) && (time() - (int)@filemtime($lock)) < self::TEST_COOLDOWN) {
+            Response::error('Bitte kurz warten — eine Testmail pro Minute genügt.', 429);
+            return;
+        }
+        @touch($lock);
+
+        $res = ArMailSender::send(
+            (int)$acc->webapp_id,
+            ['email' => $to],
+            'Testmail: so sieht dein Absender aus',
+            $this->testHtml($acc)
+        );
+
+        if (empty($res['ok'])) {
+            Response::error((string)($res['reason'] ?: 'Testmail konnte nicht gesendet werden.'), 422);
+            return;
+        }
+        Response::success(['sent_to' => $to], 'Testmail unterwegs an ' . $to);
+    }
+
     // ────────────────────────────────────────────── intern
 
     /**
@@ -139,6 +198,40 @@ class MemberAutoresponderSenderController
             'send_ready'      => !empty($ready['ok']),
             'reason'          => (string)($ready['reason'] ?? ''),
         ];
+    }
+
+    /** Adresse des angemeldeten Nutzers. Leer, wenn unbrauchbar. */
+    private function ownEmail(int $userId): string
+    {
+        try {
+            $row = Database::getInstance()->queryOne(
+                "SELECT email FROM users WHERE id = ? LIMIT 1",
+                [$userId]
+            );
+        } catch (\Throwable $e) {
+            error_log('[ARSender] ownEmail: ' . $e->getMessage());
+            return '';
+        }
+        $mail = strtolower(trim((string)($row->email ?? '')));
+        return filter_var($mail, FILTER_VALIDATE_EMAIL) ? $mail : '';
+    }
+
+    /**
+     * Inhalt der Testmail. Bewusst schlicht: geprueft werden soll der
+     * Absender, nicht eine Vorlage. Impressum und Abmeldelink haengt
+     * ArMailSender selbst an — genau wie bei einer echten Kampagne.
+     */
+    private function testHtml(object $acc): string
+    {
+        $name = htmlspecialchars(trim((string)($acc->from_name ?? '')), ENT_QUOTES, 'UTF-8');
+        return '<div style="font-family:-apple-system,BlinkMacSystemFont,sans-serif;'
+            . 'font-size:15px;line-height:1.7;color:#0f172a;">'
+            . '<p>Das ist eine Testmail aus deinem Autoresponder.</p>'
+            . '<p>Prüfe bitte drei Dinge: Steht im Posteingang der Name '
+            . '<b>' . ($name !== '' ? $name : 'deines Absenders') . '</b>? '
+            . 'Ist die Absenderadresse richtig? Und stimmt das Impressum unten?</p>'
+            . '<p>Landet diese Mail im Spam, fehlt meist noch ein DNS-Eintrag '
+            . 'deiner Absenderdomain.</p></div>';
     }
 
     /**
