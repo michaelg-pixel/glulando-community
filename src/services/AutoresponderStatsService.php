@@ -1,7 +1,18 @@
 <?php
 /**
- * glulando.de — AutoresponderStatsService v1.2 (25.08.2026)
+ * glulando.de — AutoresponderStatsService v1.3 (27.08.2026)
  *
+ * v1.3: health() rechnet nicht mehr selbst, sondern fragt
+ *       ArDeliverabilityService. Grund: die Uebersicht zeigte die
+ *       Lebenszeit-Quote der Liste (bounced/consent-Kontakte), die Seite
+ *       "Zustellbarkeit" seit v1.2 die rollierende 30-Tage-Quote gegen
+ *       tatsaechlich gesendete Mails. Zwei Seiten, zwei verschiedene
+ *       Zahlen fuer dieselbe Sache — und die aeltere war die falsche: sie
+ *       konnte nur steigen, egal wie sauber der laufende Versand war.
+ *       Die Rueckgabeform bleibt unveraendert (bounce_rate,
+ *       complaint_rate, warn), das Frontend musste deshalb nicht
+ *       angefasst werden. `window_days` und `sent` kommen ergaenzend
+ *       dazu, falls die Oberflaeche den Zeitraum spaeter benennen will.
  * v1.2: + recentCampaigns() — die letzten Aussendungen mit ihren Kennzahlen.
  *       Bewusst NUR Empfaenger, Zugestellt und Fehler: bulk_mail_recipients
  *       kennt keine Oeffnungen und keine Klicks. Eine Oeffnungsrate liesse
@@ -97,7 +108,7 @@ class AutoresponderStatsService
             );
             $out['sequences'] = $s ? (int)$s->c : 0;
 
-            $out['health'] = self::health($db, $webappId);
+            $out['health'] = self::health($webappId);
 
         } catch (\Throwable $e) {
             error_log('[ARStats] overview: ' . $e->getMessage());
@@ -107,36 +118,25 @@ class AutoresponderStatsService
     }
 
     /**
-     * Zustellbarkeit. Gibt null zurueck, solange nichts versendet wurde —
-     * bewusst NICHT 0, damit die Oberflaeche "noch keine Daten" von
-     * "0 Prozent" unterscheiden kann.
+     * Zustellbarkeit — dieselbe Rechnung wie im Bereich "Zustellbarkeit".
+     *
+     * Gibt null zurueck, solange zu wenig versendet wurde. Bewusst NICHT 0,
+     * damit die Oberflaeche "noch keine Daten" von "0 Prozent" unterscheiden
+     * kann; sie zeigt bei null einen erklaerenden Hinweis statt einer Zahl.
      */
-    private static function health(Database $db, int $webappId): array
+    private static function health(int $webappId): array
     {
-        $out = ['bounce_rate' => null, 'complaint_rate' => null, 'warn' => false];
+        $w = ArDeliverabilityService::window($webappId);
 
-        try {
-            $r = $db->queryOne(
-                "SELECT
-                    COUNT(*) AS total,
-                    SUM(status = 'bounced')    AS bounced,
-                    SUM(status = 'complained') AS complained
-                 FROM contacts
-                 WHERE webapp_id = ? AND consent_at IS NOT NULL",
-                [$webappId]
-            );
-            $total = $r ? (int)$r->total : 0;
-            if ($total < 20) return $out; // unter 20 Adressen ist jede Quote Zufall
-
-            $out['bounce_rate']    = round(((int)$r->bounced / $total) * 100, 2);
-            $out['complaint_rate'] = round(((int)$r->complained / $total) * 100, 2);
-            $out['warn'] = ($out['bounce_rate'] >= self::BOUNCE_WARN)
-                        || ($out['complaint_rate'] >= self::COMPLAINT_WARN);
-        } catch (\Throwable $e) {
-            error_log('[ARStats] health: ' . $e->getMessage());
-        }
-
-        return $out;
+        return [
+            'bounce_rate'    => $w['bounce'],
+            'complaint_rate' => $w['complaint'],
+            'warn'           => $w['measurable']
+                                && ($w['bounce'] >= self::BOUNCE_WARN
+                                    || $w['complaint'] >= self::COMPLAINT_WARN),
+            'window_days'    => (int)$w['days'],
+            'sent'           => (int)$w['sent'],
+        ];
     }
 
     /**
