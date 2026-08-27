@@ -1,6 +1,16 @@
 /**
- * member-ar-ai-mail.js v1.2 (27.08.2026)
+ * member-ar-ai-mail.js v1.3 (27.08.2026)
  *
+ * v1.3: NUR DER RUMPF GEHT AN DIE KI. Bisher wanderte der komplette
+ *       Feldinhalt mit — bei einer gewaehlten Vorlage also der ganze
+ *       HTML-Rahmen mit Tabellen und Farben. Das kostete den groessten
+ *       Teil des Antwortbudgets, die Antwort brach mitten im Text ab und
+ *       es kam nichts zurueck. Ausserdem haette das Modell den Rahmen
+ *       mitgeschrieben, der beim Einsetzen ohnehin wieder aussen herum
+ *       gelegt wird — Rahmen im Rahmen.
+ *       Zusaetzlich: die Beschriftung bleibt waehrend des Laufs auf
+ *       "Schreibt…" stehen. Der 900-ms-Abgleich hat sie vorher sofort
+ *       wieder ueberschrieben, sodass der Knopf untaetig wirkte.
  * v1.2: SCHREIBEN STATT NUR UEBERARBEITEN. Bei leerem Textfeld heisst der
  *       Knopf "Mail schreiben" und die KI verfasst die Mail von Grund auf
  *       — Thema ist der Betreff oder der eingetippte Wunsch. Steht schon
@@ -12,7 +22,7 @@
  *
  * Backend: POST /member/autoresponder/flows/ai/rewrite
  *          Leerer body_html schaltet dort in den Schreibmodus
- *          (ArMailAiService v1.1) — es gibt bewusst keine zweite Route.
+ *          (ArMailAiService) — es gibt bewusst keine zweite Route.
  *
  * WARUM EIN EIGENES BLATT STATT EINGRIFF: die Editoren sind fertig und
  * laufen. Der Waechter findet die Textfelder ueber ihre Kennungen und
@@ -36,17 +46,21 @@
   var A = '<!--glbody-->';
   var Z = '<!--/glbody-->';
 
+  /** Das Stueck zwischen den Vorlagen-Markierungen. Ohne sie: alles. */
+  function part(v) {
+    v = String(v || '');
+    var a = v.indexOf(A);
+    var z = v.lastIndexOf(Z);
+    return (a !== -1 && z !== -1 && z > a) ? v.slice(a + A.length, z) : v;
+  }
+
   /**
    * Nur der Rumpf zaehlt. Eine gewaehlte Vorlage schreibt einen Rahmen in
    * das Feld — ohne diese Bereinigung waere das Feld nie "leer" und der
    * Schreibmodus nie erreichbar.
    */
   function inner(v) {
-    v = String(v || '');
-    var a = v.indexOf(A);
-    var z = v.lastIndexOf(Z);
-    if (a !== -1 && z !== -1 && z > a) v = v.slice(a + A.length, z);
-    return v.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim();
+    return part(v).replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim();
   }
 
   function styles() {
@@ -74,7 +88,9 @@
     var ctaEl  = document.getElementById(set.cta);
     if (!bodyEl) return;
 
-    var body = inner(bodyEl.value) === '' ? '' : (bodyEl.value || '');
+    // Nur der Rumpf geht raus — der Vorlagenrahmen bleibt hier und wird
+    // beim Einsetzen unveraendert wieder aussen herum gelegt.
+    var body = inner(bodyEl.value) === '' ? '' : part(bodyEl.value);
     var sub  = subEl ? (subEl.value || '').trim() : '';
     var wish = (inp.value || '').trim();
 
@@ -83,6 +99,7 @@
       return;
     }
 
+    btn.setAttribute('data-busy', '1');
     btn.disabled = true;
     var old = btn.textContent;
     btn.textContent = 'Schreibt\u2026';
@@ -102,6 +119,7 @@
 
     // Das Blatt kann zwischenzeitlich geschlossen worden sein.
     btn = document.getElementById(btn.id) || btn;
+    btn.removeAttribute('data-busy');
     btn.disabled = false;
     btn.textContent = old;
 
@@ -148,6 +166,7 @@
     // sagt beides selbst, sonst tippt jemand ein Thema ein und bekommt
     // eine Ueberarbeitung seines halben Satzes.
     function label() {
+      if (btn.getAttribute('data-busy') === '1') return;   // laeuft gerade
       var empty = inner(bodyEl.value) === '';
       btn.textContent = empty ? '\u2728 Mail schreiben' : '\u2728 Neu schreiben';
       inp.placeholder = empty
@@ -160,6 +179,7 @@
     // Knopf sonst als "Uebernehmen" oder "Schliessen" deuten.
     btn.onclick = function (e) {
       e.stopPropagation();
+      if (btn.disabled) return;
       run(set, btn, inp);
     };
     inp.onclick = function (e) { e.stopPropagation(); };
