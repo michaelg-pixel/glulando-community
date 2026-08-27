@@ -2,14 +2,13 @@
 // /partnerprogramm – öffentliche Affiliate-Seite für alle Software-Produkte.
 // Statisch, kein Framework (gleiches Muster wie /optinpilot).
 //
+// 27.08.2026 (10): Alle Produkte laufen als JAHRESLIZENZ. Provision faellt bei
+//   jeder Verlaengerung erneut an. Ratenzahlung fuer Kunden ergaenzt (Provision
+//   anteilig je bezahlter Rate). Konditionen-Leiste + 2 neue FAQ.
 // 19.08.2026 (9): Glulando auf status 'soon' gesetzt (nicht verfuegbar).
-//   Aktuell bewerbbar: nur OptinPilot.
-// 19.08.2026 (8): Alle Aussagen zu "Jahreslizenz" / "wiederkehrende Provision"
-//   bei OptinPilot entfernt (Hero-Tick, Produktkachel, FAQ).
-// 13.08.2026 (7): Bunny-Video eingebunden. Zusaetzlich Folgekauf-Zuordnung
-//   erklaert (users.referral_digistore_id + DigistoreCheckoutHelper).
-// 13.08.2026 (6): Bugfix – DS24-Links zeigten auf die Kaufseite statt auf die
-//   Affiliate-Bewerbung. Ersetzt durch EINEN Sammel-Signup-Link ($DS24_SIGNUP).
+// 19.08.2026 (8): Aussagen zu "Jahreslizenz" bei OptinPilot entfernt (revidiert in 10).
+// 13.08.2026 (7): Bunny-Video eingebunden. Folgekauf-Zuordnung erklaert.
+// 13.08.2026 (6): Bugfix – EIN Sammel-Signup-Link ($DS24_SIGNUP).
 // 13.08.2026 (5): Bugfix — ungültiger Farbwert im Placeholder-Style.
 // 13.08.2026 (4): Anmeldung ergänzt (POST /api/v1/affiliate/preregister).
 // 13.08.2026 (3): Umlaute korrigiert.
@@ -31,16 +30,17 @@ $PRODUCTS = [
     'claim'  => 'Listenaufbau ohne eigenes Freebie',
     'cover'  => 'https://nebenbei-geld-verdienen.michael-gluska.de/wp-content/uploads/2026/08/Gemini_Generated_Image_8t6ae78t6ae78t6a-removebg-preview.png',
     'desc'   => 'Software für Lead-Generierung: fertige Freebies, Anmeldeseite ohne eigene Domain, automatische Auslieferung und ein Empfehlungssystem für die eingetragenen Kontakte.',
-    'price'  => '599 € netto',
-    'model'  => 'Software-Lizenz',
+    'price'  => '599 € netto / Jahr',
+    'model'  => 'Jahreslizenz &middot; Raten möglich',
     'rate'   => '45 %',
-    'payout' => 'ca. 269,55 € pro Verkauf',
+    'payout' => 'ca. 269,55 € pro Lizenzjahr &ndash; auch bei jeder Verlängerung',
     'status' => 'live',
     'promo'  => '#material-optinpilot',
     'points' => [
+      'Jahreslizenz: Verlängert der Kunde, entsteht erneut Provision',
+      'Kunde kann in Raten zahlen – Provision anteilig je bezahlter Rate',
       'Kalter Traffic läuft über einen kostenlosen 60-Minuten-Workshop',
       'Zielgruppe: Coaches, Affiliates, Online-Selbstständige im DACH-Raum',
-      '45 % auf den Nettopreis des Hauptprodukts',
     ],
   ],
   [
@@ -50,14 +50,14 @@ $PRODUCTS = [
     'cover'  => '',
     'desc'   => 'White-Label-Plattform für eigene Communities: KI-Experten posten automatisch, Punkte- und Belohnungssystem, Kurse, Spaces und Mitgliederverwaltung &ndash; unter eigener Marke. Für Partner aktuell noch nicht freigegeben.',
     'price'  => 'in Kürze',
-    'model'  => 'Start folgt',
+    'model'  => 'Jahreslizenz &middot; Start folgt',
     'rate'   => '45 %',
     'payout' => 'Provisionssatz steht fest, Freigabe folgt',
     'status' => 'soon',
     'promo'  => '',
     'points' => [
       'Vormerken lassen und beim Start als Erster bewerben',
-      'Hoher Warenkorb bei einmaliger Zahlung',
+      'Jahreslizenz – Provision auch bei jeder Verlängerung',
       'Zielgruppe: Coaches, Marketer, Betreiber bestehender Gruppen',
     ],
   ],
@@ -68,13 +68,14 @@ $PRODUCTS = [
     'cover'  => '',
     'desc'   => 'Das dritte Produkt der Reihe. Preis und Starttermin werden hier veröffentlicht, sobald der Verkauf beginnt.',
     'price'  => 'in Kürze',
-    'model'  => 'Start folgt',
+    'model'  => 'Jahreslizenz &middot; Start folgt',
     'rate'   => '45 %',
     'payout' => 'Provisionssatz steht fest, Preis folgt zum Start',
     'status' => 'soon',
     'promo'  => '',
     'points' => [
       'Vormerken lassen und beim Start als Erster bewerben',
+      'Jahreslizenz – Provision auch bei jeder Verlängerung',
       'Gleiche Zielgruppe wie OptinPilot und Glulando',
     ],
   ],
@@ -86,11 +87,11 @@ function e(string $s): string { return htmlspecialchars($s, ENT_QUOTES, 'UTF-8')
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Partnerprogramm – Software von Glulando bewerben | 45 % Provision</title>
-<meta name="description" content="Partnerprogramm von Glulando: OptinPilot als Affiliate bewerben. 45 % Provision, Abrechnung über Digistore24, Werbematerial inklusive. Weitere Produkte folgen.">
+<title>Partnerprogramm – Jahreslizenzen bewerben | 45 % Provision, auch bei Verlängerung</title>
+<meta name="description" content="Partnerprogramm von Glulando: Software als Jahreslizenz bewerben. 45 % Provision – auch bei jeder Verlängerung. Ratenzahlung für Kunden möglich, Abrechnung über Digistore24.">
 <meta name="theme-color" content="#070b12">
-<meta property="og:title" content="Partnerprogramm – Software von Glulando bewerben">
-<meta property="og:description" content="Software für den DACH-Markt bewerben, 45 % Provision. Abrechnung über Digistore24, Werbematerial inklusive.">
+<meta property="og:title" content="Partnerprogramm – Jahreslizenzen bewerben, 45 % Provision">
+<meta property="og:description" content="Software als Jahreslizenz bewerben. 45 % Provision, auch bei Verlängerung. Ratenzahlung möglich, Abrechnung über Digistore24.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://glulando.de/partnerprogramm/">
 <link rel="canonical" href="https://glulando.de/partnerprogramm/">
@@ -155,6 +156,11 @@ p{margin:0 0 14px;color:var(--mut)}
 .btn.ghost:hover{border-color:var(--acc);filter:none}
 .btn.off{background:#1a2438;color:#6f7c93;pointer-events:none}
 .btn[disabled]{opacity:.55;pointer-events:none}
+.kond{display:grid;gap:12px;margin-top:22px}
+@media(min-width:760px){.kond{grid-template-columns:repeat(3,1fr)}}
+.ki{background:var(--bg2);border:1px solid var(--line);border-left:3px solid var(--acc);border-radius:12px;padding:15px 16px}
+.ki b{display:block;font-size:14.5px;color:var(--tx);margin-bottom:4px}
+.ki span{font-size:13.5px;color:var(--mut);line-height:1.55}
 .cards{display:grid;gap:16px;margin-top:24px}
 @media(min-width:760px){.cards{grid-template-columns:repeat(3,1fr)}}
 .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:20px}
@@ -214,13 +220,14 @@ footer{border-top:1px solid var(--line);padding:26px 0 40px;text-align:center;fo
 <section class="hero">
   <div class="wrap hgrid">
     <div>
-      <div class="badge"><span class="dot"></span> Partnerprogramm &middot; Abrechnung über Digistore24</div>
-      <h1>Software bewerben &ndash; <span class="hl">45 % Provision</span></h1>
-      <p class="lead">Eigene Software für den deutschsprachigen Markt. Werbematerial, Landingpages und Funnel sind fertig &ndash; beworben wird nur der Link. Aktuell freigegeben ist <span class="hlw">OptinPilot</span>, weitere Produkte folgen.</p>
+      <div class="badge"><span class="dot"></span> Jahreslizenzen &middot; Abrechnung über Digistore24</div>
+      <h1>Software bewerben &ndash; <span class="hl">45 % Provision</span>, auch bei Verlängerung</h1>
+      <p class="lead">Eigene Software für den deutschsprachigen Markt. Jedes Produkt wird als <span class="hlw">Jahreslizenz</span> verkauft &ndash; verlängert der Kunde, entsteht erneut Provision. Werbematerial, Landingpages und Funnel sind fertig, beworben wird nur der Link.</p>
       <ul class="ticks">
         <li>45 % Provision auf den Nettopreis des Hauptprodukts</li>
+        <li>Jahreslizenz: bei jeder Verlängerung fällt die Provision erneut an</li>
+        <li>Kunden können in Raten zahlen &ndash; Provision wird anteilig je Rate ausgezahlt</li>
         <li>Abrechnung, Rechnungsstellung und Auszahlung laufen komplett über Digistore24</li>
-        <li>Fertige Funnel: kostenloser Workshop für kalten Traffic, Community für den Verkauf</li>
         <li>Deine Partner-ID bleibt dauerhaft am Kontakt &ndash; auch bei späteren Käufen in der Community</li>
       </ul>
     </div>
@@ -241,7 +248,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 40px;text-align:center;fo
 <section id="produkte">
   <div class="wrap">
     <h2>Die Produkte</h2>
-    <p class="lead" style="max-width:680px">Jedes Produkt hat eine eigene Verkaufsstrecke und eigenes Werbematerial. Bewerbbar ist derzeit OptinPilot &ndash; für die übrigen Produkte kann man sich vormerken lassen.</p>
+    <p class="lead" style="max-width:680px">Alle Produkte laufen als Jahreslizenz mit jährlicher Verlängerung. Jedes hat eine eigene Verkaufsstrecke und eigenes Werbematerial. Bewerbbar ist derzeit OptinPilot &ndash; für die übrigen kann man sich vormerken lassen.</p>
     <div class="prods">
       <?php foreach ($PRODUCTS as $p): ?>
       <div class="prod<?= $p['status'] === 'soon' ? ' soon' : '' ?>">
@@ -276,6 +283,12 @@ footer{border-top:1px solid var(--line);padding:26px 0 40px;text-align:center;fo
       </div>
       <?php endforeach; ?>
     </div>
+
+    <div class="kond">
+      <div class="ki"><b>Jahreslizenz statt Einmalkauf</b><span>Jedes Produkt ist eine 12-Monats-Lizenz und verlängert sich anschließend jährlich.</span></div>
+      <div class="ki"><b>Provision bei Verlängerung</b><span>Bleibt der Kunde im Folgejahr, wird die Provision zum gleichen Satz erneut fällig.</span></div>
+      <div class="ki"><b>Ratenzahlung möglich</b><span>Der Kunde kann in Raten zahlen. Die Provision wird dann anteilig je bezahlter Rate ausgezahlt.</span></div>
+    </div>
   </div>
 </section>
 
@@ -296,7 +309,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 40px;text-align:center;fo
       <div class="card">
         <div class="n">SCHRITT 03</div>
         <h3>Bewerben und abrechnen</h3>
-        <p>Der Link führt auf den kostenlosen Workshop. Verkauf, Rechnung, Widerruf und Auszahlung wickelt Digistore24 ab &ndash; ohne eigenen Aufwand.</p>
+        <p>Der Link führt auf den kostenlosen Workshop. Verkauf, Raten, Verlängerung, Rechnung, Widerruf und Auszahlung wickelt Digistore24 ab &ndash; ohne eigenen Aufwand.</p>
       </div>
     </div>
     <p class="note" style="margin-top:24px">Wichtig zur Zuordnung: Der Promolink muss vollständig genutzt werden. Er setzt deine Kennung beim Klick und speichert sie bei der Workshop-Anmeldung dauerhaft am Kontakt. Wird die Zieladresse direkt kopiert, entfällt die Provision.</p>
@@ -378,7 +391,9 @@ footer{border-top:1px solid var(--line);padding:26px 0 40px;text-align:center;fo
 <section style="padding-top:0">
   <div class="wrap" style="max-width:780px">
     <h2>Häufige Fragen</h2>
-    <details><summary>Wie hoch ist die Provision genau?</summary><p>45 % auf den Nettoverkaufspreis des Hauptprodukts. Zusatzangebote, die im Bestellprozess oder danach hinzukommen, sind nicht Teil der Provision. Maßgeblich sind immer die im Digistore24-Konto hinterlegten Konditionen.</p></details>
+    <details><summary>Wie hoch ist die Provision genau?</summary><p>45 % auf den Nettoverkaufspreis des Hauptprodukts &ndash; im ersten Lizenzjahr und bei jeder Verlängerung. Zusatzangebote, die im Bestellprozess oder danach hinzukommen, sind nicht Teil der Provision. Maßgeblich sind immer die im Digistore24-Konto hinterlegten Konditionen.</p></details>
+    <details><summary>Was bedeutet Jahreslizenz für meine Provision?</summary><p>Alle Produkte werden als 12-Monats-Lizenz verkauft und verlängern sich danach jährlich. Verlängert der Kunde, wird die Provision zum gleichen Satz erneut ausgezahlt &ndash; solange die Lizenz läuft und du bei Digistore24 für das Produkt freigeschaltet bist. Kündigt der Kunde, endet die Folgeprovision mit dem laufenden Lizenzjahr.</p></details>
+    <details><summary>Der Kunde zahlt in Raten &ndash; wann bekomme ich mein Geld?</summary><p>Ratenzahlung ist möglich. Die Provision wird dann nicht auf einen Schlag, sondern anteilig mit jeder bezahlten Rate ausgezahlt. Der Gesamtbetrag bleibt gleich. Bricht der Kunde die Ratenzahlung ab, entfallen die noch offenen Anteile. Die Steuerung der Raten läuft vollständig über Digistore24.</p></details>
     <details><summary>Welche Produkte kann ich aktuell bewerben?</summary><p>Freigegeben ist derzeit OptinPilot. Glulando und LeadBusiness sind noch nicht für Partner verfügbar &ndash; wer sich vormerken lässt, wird zur Freigabe informiert.</p></details>
     <details><summary>Was passiert, wenn mein Kontakt später noch etwas anderes kauft?</summary><p>Deine Partner-ID bleibt dauerhaft am Kontakt gespeichert und wird beim Checkout weiterer Produkte mitgegeben. Ob daraus eine Provision wird, hängt davon ab, ob du bei Digistore24 für das jeweilige Produkt freigeschaltet bist. Die Höhe je Produkt ergibt sich aus deinem Digistore24-Konto und kann abweichen.</p></details>
     <details><summary>Wann und wie wird ausgezahlt?</summary><p>Auszahlung, Widerrufsfristen und Zahlungsintervalle richten sich nach den Bedingungen von Digistore24. Die Abrechnung erfolgt dort automatisch, ohne Rechnungsstellung an uns.</p></details>
@@ -397,7 +412,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 40px;text-align:center;fo
       <a href="/legal/agb">AGB</a>
       <a href="/legal/widerrufsbelehrung">Widerrufsbelehrung</a>
     </div>
-    <p class="disc">Hinweis: Die genannten Provisionssätze sind unverbindliche Angaben zum Stand dieser Seite. Verbindlich sind ausschließlich die im Digistore24-Konto hinterlegten Konditionen. Es werden keine Einnahmen, Ergebnisse oder Erfolge zugesichert.</p>
+    <p class="disc">Hinweis: Die genannten Provisionssätze, Laufzeiten und Ratenmodelle sind unverbindliche Angaben zum Stand dieser Seite. Verbindlich sind ausschließlich die im Digistore24-Konto hinterlegten Konditionen. Folgeprovisionen setzen eine laufende Lizenz voraus. Es werden keine Einnahmen, Ergebnisse oder Erfolge zugesichert.</p>
     <p style="margin-top:12px">&copy; <?= date('Y') ?> Glulando</p>
   </div>
 </footer>
