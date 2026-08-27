@@ -1,18 +1,15 @@
 /**
- * member-ar-warmup-card.js v1.1 (27.08.2026)
+ * member-ar-warmup-card.js v1.2 (27.08.2026)
  *
+ * v1.2: KEIN ZWEITER SERVERAUFRUF. Die Karte hat /health ein zweites Mal
+ *       geholt, obwohl die Seitendatei dieselbe Antwort bereits hatte —
+ *       zwei identische Abfragen je Seitenaufruf. Jetzt wird
+ *       window.GLHealth.data() gelesen; der eigene Aufruf bleibt nur als
+ *       Rueckfallebene, falls die Seitendatei fehlt.
  * v1.1: BUGFIX. Ist das Aufwaermen abgeschlossen, wird keine Karte
  *       eingesetzt — die Sperre "Karte schon da" griff dann nie und der
- *       Zeitgeber hat alle 700 ms erneut /health abgefragt. Jetzt merkt
- *       sich die Datei den Versuch je Seitenaufruf und setzt ihn beim
- *       Verlassen der Seite zurueck. Ausserdem: toter Zweig in html()
- *       entfernt.
+ *       Zeitgeber hat alle 700 ms erneut /health abgefragt.
  * v1.0: Zeigt die Aufwaermstufe auf der Seite "Zustellbarkeit".
- *
- * WARUM EIGENE DATEI: member-autoresponder-health.js baut die Seite in
- * einem Zug auf. Ein Eingriff dort haette bedeutet, eine funktionierende
- * Datei anzufassen. Diese Karte haengt sich additiv hinter den
- * Statusstreifen — faellt sie aus, fehlt eine Karte und sonst nichts.
  *
  * WARUM DAS ANGEZEIGT WERDEN MUSS: das Aufwaermen bremst absichtlich. Ohne
  * sichtbare Erklaerung ist "meine Mails gehen nicht raus" die einzig
@@ -101,6 +98,14 @@
       '<div class="gl-warm-note">' + note(w) + '</div></div>';
   }
 
+  /** Erst die geteilte Antwort, dann erst das Netz. */
+  async function data() {
+    var api = window.GLHealth;
+    var d = api && api.data ? api.data() : null;
+    if (d) return d;
+    try { return await API.get('/member/autoresponder/health'); } catch (e) { return null; }
+  }
+
   async function inject() {
     if (location.pathname !== PATH) { tried = false; return; }
     if (busy || tried) return;
@@ -110,8 +115,7 @@
     if (!st || !st.parentNode) return; // Seite noch im Aufbau — spaeter erneut.
 
     busy = true;
-    var d = null;
-    try { d = await API.get('/member/autoresponder/health'); } catch (e) { d = null; }
+    var d = await data();
     busy = false;
     tried = true;
 
