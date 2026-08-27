@@ -1,6 +1,12 @@
 <?php
 /**
- * ArFlowRunnerService v1.5 (27.08.2026)
+ * ArFlowRunnerService v1.6 (27.08.2026)
+ * v1.6: BEDINGUNG AUF EINEN BESTIMMTEN LINK. Die Pruefung `clicked_url`
+ *       fragt nicht mehr nur, OB geklickt wurde, sondern ob die geklickte
+ *       Adresse ein bestimmtes Textstueck enthaelt. Damit lassen sich zwei
+ *       Angebote in einer Strecke auseinanderhalten. Die Arbeit macht
+ *       ArTrackingService::didUrl; hier steht nur die Weiche, weil sonst
+ *       eine SQL-Abfrage in der Ablaufsteuerung landen wuerde.
  * v1.5: ANGEBOTSMOTOR. Der Knoten `offer_engine` sendet nicht einen festen
  *       Text, sondern fragt bei jedem Termin ArOfferPicker, welches Angebot
  *       zu diesem Kontakt passt. Der Kontakt BLEIBT dabei im Knoten stehen
@@ -585,6 +591,12 @@ class ArFlowRunnerService
             } catch (\Throwable $e) {
                 $hit = false;
             }
+        } elseif ($check === 'clicked_url') {
+            // Nicht nur OB geklickt wurde, sondern WORAUF. Die Abfrage steht
+            // in ArTrackingService — hier gehoert nur die Weiche hin.
+            $hit = ArTrackingService::didUrl(
+                (int)$run->flow_id, $cid, (string)($cfg['url_contains'] ?? ''), $hours
+            );
         } else {
             $hit = ArTrackingService::did($check, (int)$run->flow_id, $cid, $hours);
         }
