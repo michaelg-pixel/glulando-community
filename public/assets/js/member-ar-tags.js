@@ -1,9 +1,14 @@
 /**
- * member-ar-tags.js v1.0 (27.08.2026)
+ * member-ar-tags.js v1.1 (27.08.2026)
  *
  * Bereich "Tags": Merkmale anlegen, umbenennen, einfaerben, loeschen.
  * Backend: /api/v1/member/autoresponder/tags/manage (Liste mit Zaehlern),
  * POST /tags, PATCH /tags/{id}, POST /tags/{id}/delete.
+ *
+ * v1.1: Farbwahl zeichnet die Liste NICHT neu, sondern setzt nur die
+ *       Markierung um. Ein Neuzeichnen haette den bereits getippten
+ *       Namen aus dem Eingabefeld geworfen. Loeschfrage steht jetzt
+ *       unter der betroffenen Zeile, nicht darueber.
  *
  * DER SCHLUESSEL IST NICHT EDITIERBAR und wird nur angezeigt. Sequenzen,
  * Kampagnen und Formulare verweisen darauf; eine Aenderung wuerde
@@ -100,7 +105,7 @@
         'align-items:center;justify-content:center;padding:0}' +
       '.gl-tag-ib.danger{color:#DC2626;border-color:rgba(220,38,38,.3)}' +
       '.gl-tag-ask{font-size:12.5px;line-height:1.55;color:#9A3412;background:#FFF7ED;' +
-        'border-radius:10px;padding:10px 11px;margin:2px 0 10px}' +
+        'border-radius:10px;padding:10px 11px;margin:0 0 10px}' +
       '.gl-tag-ask b{display:block;margin-bottom:7px}' +
       '.gl-tag-ask-btns{display:flex;gap:8px}' +
       '.gl-tag-mini{flex:1;border:0;border-radius:9px;padding:9px;font-size:13px;font-weight:700;' +
@@ -162,7 +167,8 @@
         '</div></div>';
     }
 
-    return ask + '<div class="gl-tag-row">' +
+    // Die Frage steht UNTER der Zeile, auf die sie sich bezieht.
+    return '<div class="gl-tag-row"' + (ask ? ' style="border-bottom:0"' : '') + '>' +
       '<span class="gl-tag-dot" style="background:' + esc(t.color || '#94a3b8') + '"></span>' +
       '<div class="gl-tag-main">' +
         '<div class="gl-tag-name">' + esc(t.label) +
@@ -174,10 +180,10 @@
         (t.is_system ? '' :
           '<button class="gl-tag-ib danger" data-del="' + t.id + '" aria-label="L\u00f6schen">' +
           IC_DEL + '</button>') +
-      '</div></div>';
+      '</div></div>' + ask;
   }
 
-  function paint() {
+  function paint(keepNew) {
     if (!_root) return;
     var list = _tags.length
       ? _tags.map(rowView).join('')
@@ -192,7 +198,7 @@
       '<div class="gl-tag-card">' +
         '<label class="gl-tag-lbl" for="gl-tag-new">Neuer Tag</label>' +
         '<input class="gl-tag-in" id="gl-tag-new" type="text" maxlength="60" ' +
-          'placeholder="z.\u2009B. Interessent">' +
+          'placeholder="z.\u2009B. Interessent" value="' + esc(keepNew || '') + '">' +
         palette(_newColor, 'data-nc') +
         '<button class="gl-tag-btn" type="button" id="gl-tag-add">Anlegen</button>' +
       '</div>' +
@@ -210,30 +216,37 @@
     if (ed) { ed.focus(); ed.setSelectionRange(ed.value.length, ed.value.length); }
   }
 
+  /** Farbwahl ohne Neuzeichnen — sonst ginge der getippte Name verloren. */
+  function mark(btn) {
+    var p = btn.parentNode;
+    if (!p) return;
+    var sw = p.querySelectorAll('.gl-tag-sw');
+    for (var i = 0; i < sw.length; i++) sw[i].classList.remove('on');
+    btn.classList.add('on');
+  }
+
   // ── Verhalten ────────────────────────────────────────────────────
   function bind(root) {
     if (root.__glTagBound) return;
     root.__glTagBound = true;
 
     root.addEventListener('click', function (e) {
-      var el = e.target.closest ? e.target : null;
-      if (!el) return;
-      var b = el.closest('button');
+      var b = e.target && e.target.closest ? e.target.closest('button') : null;
       if (!b) return;
 
       var v;
-      if ((v = b.getAttribute('data-nc'))) { _newColor = v; paint(); return; }
-      if ((v = b.getAttribute('data-ec'))) { _editColor = v; paint(); return; }
+      if ((v = b.getAttribute('data-nc'))) { _newColor = v; mark(b); return; }
+      if ((v = b.getAttribute('data-ec'))) { _editColor = v; mark(b); return; }
       if ((v = b.getAttribute('data-edit'))) {
         var t = find(+v);
         _editId = +v; _delId = 0;
         _editColor = (t && t.color) || COLORS[0];
-        paint(); return;
+        paint(newVal()); return;
       }
-      if (b.getAttribute('data-cancel')) { _editId = 0; paint(); return; }
+      if (b.getAttribute('data-cancel')) { _editId = 0; paint(newVal()); return; }
       if ((v = b.getAttribute('data-save'))) { save(+v); return; }
-      if ((v = b.getAttribute('data-del'))) { _delId = +v; _editId = 0; paint(); return; }
-      if (b.getAttribute('data-no')) { _delId = 0; paint(); return; }
+      if ((v = b.getAttribute('data-del'))) { _delId = +v; _editId = 0; paint(newVal()); return; }
+      if (b.getAttribute('data-no')) { _delId = 0; paint(newVal()); return; }
       if ((v = b.getAttribute('data-yes'))) { remove(+v); return; }
       if (b.id === 'gl-tag-add') { add(b); return; }
       if (b.id === 'gl-tag-toc') { nav(CONTACTS_PATH); return; }
@@ -247,6 +260,11 @@
     });
   }
 
+  function newVal() {
+    var el = document.getElementById('gl-tag-new');
+    return el ? el.value : '';
+  }
+
   function find(id) {
     for (var i = 0; i < _tags.length; i++) if (_tags[i].id === id) return _tags[i];
     return null;
@@ -255,13 +273,12 @@
   function apply(res) {
     if (res && res.tags) _tags = res.tags;
     _editId = 0; _delId = 0;
-    paint();
+    paint('');
   }
 
   async function add(btn) {
     if (_busy) return;
-    var el = document.getElementById('gl-tag-new');
-    var label = el ? (el.value || '').trim() : '';
+    var label = newVal().trim();
     if (!label) { toast('error', 'Bitte einen Namen eingeben.'); return; }
 
     _busy = true;
@@ -324,7 +341,7 @@
     }
     _tags = s.tags || [];
     bind(el);
-    paint();
+    paint('');
   }
 
   async function Page(_, el) {
