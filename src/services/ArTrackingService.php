@@ -1,7 +1,14 @@
 <?php
 /**
- * ArTrackingService v1.1 (26.08.2026)
+ * ArTrackingService v1.2 (27.08.2026)
  *
+ * v1.2: Oeffnung und Klick werden zusaetzlich an den Angebotsmotor
+ *       gemeldet (ArOfferPicker::markReaction). Ohne diese Meldung saehe
+ *       der Motor nichts: das Interesse bliebe leer, jeder Kontakt liefe
+ *       dauerhaft im Kaltstart, und die Drosselung fuer Nichtleser griffe
+ *       nie. Der Aufruf ist bewusst fehlertolerant — ein Problem in der
+ *       Kampagnenlogik darf weder das Zaehlpixel noch die Weiterleitung
+ *       zum Angebot kaputtmachen.
  * v1.1: Pixel- und Klick-Adressen liegen jetzt unter /api/v1/t/… statt
  *       unter /t/…. Grund: index.php gibt Nicht-/api/-Pfade nur an den
  *       Router weiter, wenn dort ein eigener Dispatch-Block steht — fuer
@@ -123,6 +130,7 @@ class ArTrackingService
         } catch (\Throwable $e) {
             error_log('[ArTrack] open: ' . $e->getMessage());
         }
+        self::toEngine($s, 'opened');
     }
 
     /**
@@ -151,7 +159,26 @@ class ArTrackingService
         } catch (\Throwable $e) {
             error_log('[ArTrack] click: ' . $e->getMessage());
         }
+        self::toEngine($s, 'clicked');
+        self::toEngine($s, 'opened');
         return $url;
+    }
+
+    /**
+     * Meldung an den Angebotsmotor.
+     *
+     * Bewusst fehlertolerant und ganz am Ende: die Weiterleitung zum
+     * Angebot und das Zaehlpixel sind das, was der Empfaenger merkt. Ein
+     * Fehler in der Kampagnenlogik darf beides nicht aufhalten. Betrifft
+     * nur Kampagnen mit Angebotsmotor; sonst trifft das Update keine Zeile.
+     */
+    private static function toEngine(object $s, string $kind): void
+    {
+        try {
+            ArOfferPicker::markReaction((int)$s->flow_id, (int)$s->contact_id, $kind);
+        } catch (\Throwable $e) {
+            error_log('[ArTrack] engine: ' . $e->getMessage());
+        }
     }
 
     /**
