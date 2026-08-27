@@ -1,5 +1,9 @@
 /**
- * member-ar-ai-funnel.js v1.5 (26.08.2026)
+ * member-ar-ai-funnel.js v1.6 (27.08.2026)
+ * v1.6: KLICKER-STRECKE IN DER VORSCHAU. Der Entwurf enthaelt jetzt eine
+ *       dritte Strecke (seq3) fuer alle, die den Angebotslink geklickt
+ *       haben. Ohne Anzeige waeren das Mails, die der Nutzer erst auf der
+ *       Buehne entdeckt — und die Mailzahl in der Kopfzeile waere falsch.
  * v1.5: WORAN WIRD DER ERFOLG GEMESSEN. Bei einem fremden Affiliate-Link
  *       kommt der Digistore24-IPN beim VERKAEUFER an, nicht bei uns —
  *       ein Kauf ist dort nicht messbar. Wer das nicht weiss, waehlt
@@ -184,7 +188,8 @@
   function preview(root) {
     var wrap = document.getElementById('gl-arf-formwrap');
     if (!wrap || !draft) return;
-    var s1 = draft.seq1 || [], s2 = draft.seq2 || [], th = draft.thanks || {};
+    var s1 = draft.seq1 || [], s2 = draft.seq2 || [], s3 = draft.seq3 || [];
+    var th = draft.thanks || {};
     var p = draft.product || {};
     var note = productNote(p);
     // Freebie-Seite: es gibt keinen Kauf, auf den geprueft werden koennte.
@@ -197,11 +202,14 @@
     // Der Kauf-Start ergibt nur mit echter Produktnummer Sinn — sonst
     // wuerde ihn JEDER Kauf des Mandanten ausloesen.
     var buyStart = p.source === 'ds24' && p.id;
+    // Die Klicker-Strecke laeuft nur, wenn der Klick das Signal ist. Bei
+    // gemessenem Kauf steht dort die Dankes-Mail.
+    var nClick = byClick ? s3.length : 0;
 
     wrap.innerHTML = '<div class="gl-araf-box" id="gl-araf-box">' +
       '<div class="gl-araf-h">Entwurf</div>' +
-      '<div class="gl-araf-sub">' + (s1.length + s2.length + (byClick ? 0 : 1)) + ' Mails \u00b7 ' +
-        (isLead ? 'Aufbau-Strecke' : 'Verkaufsstrecke') + '. ' +
+      '<div class="gl-araf-sub">' + (s1.length + s2.length + nClick + (byClick ? 0 : 1)) +
+        ' Mails \u00b7 ' + (isLead ? 'Aufbau-Strecke' : 'Verkaufsstrecke') + '. ' +
         'Nach dem Anlegen kannst du jede einzelne auf der B\u00fchne \u00e4ndern.</div>' +
       (note ? '<div class="gl-araf-ds">' + esc(note) + '</div>' : '') +
       (isLead ? '<div class="gl-araf-ds">Erkannt: Seite mit kostenlosem Angebot. ' +
@@ -243,6 +251,8 @@
       '<div class="gl-araf-sec">' +
         (isLead ? 'Auslieferung und Aufbau' : 'Verkaufssequenz') + '</div>' +
       s1.map(mailRow).join('') +
+      (nClick ? '<div class="gl-araf-sec">Wenn geklickt \u2014 Interessenten</div>' +
+        s3.map(mailRow).join('') : '') +
       (s2.length ? '<div class="gl-araf-sec">Nachfassen \u2014 wenn ' +
         (byClick ? 'kein Klick' : 'kein Kauf') + '</div>' +
         s2.map(mailRow).join('') : '') +
