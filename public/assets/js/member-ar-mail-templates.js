@@ -1,25 +1,26 @@
 /**
- * member-ar-mail-templates.js v1.1 (27.08.2026)
+ * member-ar-mail-templates.js v1.2 (27.08.2026)
  *
- * Vorlagenleiste ueber jedem Mail-Textfeld des Autoresponders. Der Kunde
- * waehlt entweder eine fertige HTML-Vorlage oder schreibt weiter frei —
- * "Ohne Vorlage" ist bewusst die erste Wahl und der Vorgabezustand.
+ * Vorlagenleiste ueber jedem Mail-Textfeld des Autoresponders.
+ *
+ * NEU IN v1.2 — NUR TEXT: Die erste Marke ist jetzt ein echter Textmodus.
+ * Sie entfernt Rahmen, Farben, Knoepfe und jede Auszeichnung und laesst
+ * genau zwei Dinge stehen: den Text und die anklickbaren Links. So sieht
+ * die Mail aus wie von Hand geschrieben — das kommt am zuverlaessigsten
+ * durch die Filter. Weil dabei Formatierung verloren geht, fragt ein
+ * Dialog einmal nach, sobald wirklich etwas verschwinden wuerde.
  *
  * NEU IN v1.1 — MUSTERTEXT: Die Vorlage ist nur ein Rahmen; sichtbar wird
  * im Editor allein der Rumpf. Bei leerem Feld sah es deshalb so aus, als
  * passiere beim Antippen nichts. Ist das Feld leer, setzt die Vorlage nun
- * einen sauber formatierten Mustertext (Anrede, Absaetze, Gruss) hinein,
- * der sofort ueberschrieben werden kann. Steht schon Text im Feld, bleibt
- * er unangetastet — er wird nur neu eingekleidet.
+ * einen sauber formatierten Mustertext hinein.
  *
  * BESTEHENDER TEXT GEHT NIE VERLOREN: die Vorlage UMSCHLIESST, was schon
  * im Feld steht. Ist das Feld bereits eingekleidet, wird der Rumpf
- * zwischen den Markierungen herausgeloest und neu eingekleidet. Nur bei
- * fremdem HTML ohne Markierung fragt ein Dialog nach.
+ * zwischen den Markierungen herausgeloest und neu eingekleidet.
  *
  * KEIN FUSSBEREICH IN DEN VORLAGEN: Abmeldelink und Impressum haengt
- * ArMailSender::withFooter() selbst an jede Mail. Doppelt waere ein
- * doppelter Abmeldelink — die teuerste Art Fehler in einer Werbemail.
+ * ArMailSender::withFooter() selbst an jede Mail.
  *
  * Kein MutationObserver — Intervall mit Wachflagge am Feld selbst.
  */
@@ -28,7 +29,6 @@
 
   var FIELDS = ['f-body', 'sq-body_html', 'sqp-body_html'];
 
-  // Markierung, an der sich der Rumpf spaeter wiederfinden laesst.
   var A = '<!--glbody-->';
   var Z = '<!--/glbody-->';
 
@@ -38,9 +38,39 @@
   function wrap(inner) { return A + inner + Z; }
 
   /**
-   * Mustertext. Bewusst kurz und branchenneutral: er soll zeigen, wie ein
-   * ordentlich gesetzter Absatz aussieht, und beim ersten Tippen wieder
-   * verschwinden. Inline-Stile, weil Mailprogramme nichts anderes lesen.
+   * Alles bis auf Text, Zeilenumbruch und Link entfernen. Links bleiben
+   * anklickbar — ohne sie waere eine Werbemail wertlos. Ihre Inline-Stile
+   * fallen weg, sonst waere ein Knopf nach dem Umbau immer noch ein Knopf.
+   */
+  function toPlain(h) {
+    var keep = [];
+    var s = String(h == null ? '' : h);
+
+    s = s.replace(/<a\b[^>]*>/gi, function (m) {
+      var u = (m.match(/href\s*=\s*["']([^"']*)["']/i) || [])[1] || '';
+      keep.push('<a href="' + u.replace(/"/g, '&quot;') +
+        '" target="_blank" rel="noopener">');
+      return '\u0001' + (keep.length - 1) + '\u0001';
+    });
+    s = s.replace(/<\/a\s*>/gi, '\u0002');
+
+    s = s.replace(/<\s*br\s*\/?>/gi, '\n');
+    s = s.replace(/<li[^>]*>/gi, '\n- ');
+    s = s.replace(/<\/(p|div|ul|ol|h[1-6]|table|tr)\s*>/gi, '\n\n');
+    s = s.replace(/<[^>]*>/g, '');
+
+    s = s.replace(/&nbsp;/gi, ' ').replace(/&lt;/gi, '<')
+         .replace(/&gt;/gi, '>').replace(/&amp;/gi, '&');
+    s = s.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+    s = s.replace(/\n/g, '<br>');
+
+    return s.replace(/\u0001(\d+)\u0001/g, function (m, i) { return keep[i]; })
+            .replace(/\u0002/g, '</a>');
+  }
+
+  /**
+   * Mustertext. Kurz und branchenneutral: er zeigt, wie ein ordentlich
+   * gesetzter Absatz aussieht, und verschwindet beim ersten Tippen.
    */
   function seed(key) {
     var open = '<p style="' + P + '">Hallo {name},</p>' +
@@ -76,8 +106,9 @@
   var TPL = [
     {
       key: 'none',
-      name: 'Ohne Vorlage',
-      hint: 'Reiner Text. Wirkt pers\u00f6nlich und wird am besten zugestellt.',
+      name: 'Nur Text',
+      hint: 'Reiner Text mit anklickbaren Links \u2014 keine Farben, keine Kn\u00f6pfe. ' +
+        'Wirkt pers\u00f6nlich und wird am besten zugestellt.',
       build: function (b) { return b; }
     },
     {
@@ -141,11 +172,6 @@
     return TPL[0];
   }
 
-  /**
-   * Rumpf aus dem aktuellen Feldinhalt holen. Steckt er zwischen den
-   * Markierungen, kommt er sauber heraus. Sonst gilt der ganze Inhalt als
-   * Rumpf — das stimmt fuer frei geschriebene Mails.
-   */
   function extract(v) {
     var a = v.indexOf(A);
     var z = v.lastIndexOf(Z);
@@ -191,17 +217,22 @@
   function apply(el, box, key) {
     var cur = el.value || '';
     var ex = extract(cur);
+    var body = ex.body;
 
-    // Fremdes HTML ohne Markierung wuerde beim Einkleiden verschachtelt.
-    // Lieber einmal nachfragen als still etwas kaputtmachen.
-    if (!ex.wrapped && key !== 'none' && foreignHtml(cur)) {
+    if (isEmpty(body)) {
+      body = seed(key);
+    } else if (key === 'none') {
+      // Textmodus raeumt wirklich auf. Das ist nicht rueckgaengig zu
+      // machen, also einmal fragen — aber nur, wenn etwas verschwindet.
+      var p = toPlain(body);
+      if (p !== body && !confirm('Formatierung entfernen? Text und Links bleiben, ' +
+          'Farben und Kn\u00f6pfe gehen verloren.')) return;
+      body = p;
+    } else if (!ex.wrapped && foreignHtml(cur)) {
+      // Fremdes HTML ohne Markierung wuerde beim Einkleiden verschachtelt.
       if (!confirm('Im Textfeld steht bereits eigenes HTML. ' +
           'Die Vorlage legt sich darum herum \u2014 fortfahren?')) return;
     }
-
-    // Leeres Feld: Mustertext, sonst sieht der Kunde nach dem Antippen
-    // weiterhin eine leere Flaeche und haelt die Vorlage fuer kaputt.
-    var body = isEmpty(ex.body) ? seed(key) : ex.body;
 
     el.value = tpl(key).build(body);
     el.setAttribute('data-gltpl', key);
@@ -224,8 +255,6 @@
     el.setAttribute('data-glmt', '1');
     styles();
 
-    // Bereits eingekleideter Text: eine Marke vorauswaehlen, damit die
-    // Leiste nicht "Ohne Vorlage" behauptet, obwohl HTML im Feld steht.
     var start = extract(el.value || '').wrapped
       ? (el.getAttribute('data-gltpl') || 'letter')
       : 'none';
@@ -257,5 +286,5 @@
     for (var i = 0; i < FIELDS.length; i++) attach(FIELDS[i]);
   }, 800);
 
-  window.GLArMailTemplates = { list: TPL, extract: extract, seed: seed };
+  window.GLArMailTemplates = { list: TPL, extract: extract, seed: seed, toPlain: toPlain };
 })();
