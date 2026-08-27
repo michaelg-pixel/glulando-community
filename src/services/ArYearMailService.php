@@ -1,0 +1,296 @@
+<?php
+/**
+ * ArYearMailService v1.0 (27.08.2026)
+ *
+ * Schreibt die Textbibliothek der Dauer-Kampagne: je Angebot mehrere
+ * Mails mit unterschiedlichem Aufhaenger.
+ *
+ * WARUM TEXTE JE ANGEBOT UND NICHT JE KONTAKT: bei zweitausend Empfaengern
+ * waere ein eigener Text je Person zweitausend KI-Aufrufe fuer eine einzige
+ * Sendung. Die Bibliothek entsteht einmal; personalisiert wird beim Versand
+ * ueber den Namen und darueber, WELCHE Mail wer bekommt — das ist die
+ * Entscheidung, auf die es ankommt.
+ *
+ * WARUM MEHRERE AUFHAENGER JE ANGEBOT: bei vier Mails die Woche laeuft
+ * dasselbe Angebot im Jahr mehrfach. Mit einem einzigen Text waere das eine
+ * sichtbare Wiederholung. Derselbe Link, aber einmal ueber den Nutzen,
+ * einmal ueber den typischen Fehler, einmal ueber den Vergleich — das liest
+ * sich wie drei verschiedene Mails.
+ *
+ * WARUM JEDE MAIL MEHRWERT UND ANGEBOT ENTHAELT: reine Verkaufsmails im
+ * Wochentakt verbrennen die Liste. Der Aufbau ist deshalb immer derselbe:
+ * erst etwas, das auch ohne Kauf nuetzt, dann das Angebot als logische
+ * Folge daraus.
+ *
+ * WARUM IM HINTERGRUND: hundert Angebote sind hundert Texte. Der Cron
+ * schreibt fuenf je Lauf; der Versand kann derweil schon mit dem beginnen,
+ * was fertig ist — ArOfferPicker uebergeht Angebote ohne Text.
+ */
+
+namespace Glulando\Services;
+
+use Glulando\Core\Database;
+
+class ArYearMailService
+{
+    /** So viele Angebote je Cron-Lauf. Mehr passt nicht ins Fenster. */
+    private const STEP = 5;
+
+    /** Reihenfolge der Aufhaenger. Der erste entsteht zuerst fuer alle. */
+    public const ANGLES = [
+        'nutzen'    => 'Konkreter Nutzen: was der Leser sofort mitnimmt.',
+        'fehler'    => 'Der haeufigste Fehler beim Thema und wie man ihn vermeidet.',
+        'vergleich' => 'Womit Leute es sonst versuchen und warum das oft schiefgeht.',
+        'frage'     => 'Eine typische Leserfrage aufgreifen und beantworten.',
+        'situation' => 'Eine alltaegliche Situation, in der das Thema ploetzlich zaehlt.',
+        'ueberblick' => 'Kurzer Ueberblick ueber die Moeglichkeiten, dann die Empfehlung.',
+    ];
+
+    /** So viele Aufhaenger bekommt jedes Angebot beim Aufbau. */
+    private const INITIAL_ANGLES = 2;
+
+    public static function queue(int $flowId, int $wid, int $userId): int
+    {
+        if ($flowId <= 0) return 0;
+        try {
+            $db = Database::getInstance();
+            $ex = $db->queryOne(
+                "SELECT id FROM ar_year_jobs WHERE flow_id = ? AND kind = 'mails'
+                   AND status IN ('queued','running') LIMIT 1",
+                [$flowId]
+            );
+            if ($ex) return (int)$ex->id;
+            return (int)$db->insert(
+                "INSERT INTO ar_year_jobs (flow_id, webapp_id, user_id, kind, status)
+                 VALUES (?, ?, ?, 'mails', 'queued')",
+                [$flowId, $wid, $userId]
+            );
+        } catch (\Throwable $e) {
+            error_log('[ArYearMail] queue: ' . $e->getMessage());
+            return 0;
+        }
+    }
+
+    /** Ein Stueck abarbeiten. Rueckgabe: Anzahl geschriebener Mails. */
+    public static function tick(): int
+    {
+        $db = Database::getInstance();
+        $job = $db->queryOne(
+            "SELECT * FROM ar_year_jobs
+              WHERE kind = 'mails' AND status IN ('queued','running')
+              ORDER BY id ASC LIMIT 1"
+        );
+        if (!$job) return 0;
+        $db->execute("UPDATE ar_year_jobs SET status = 'running' WHERE id = ?", [(int)$job->id]);
+
+        $flowId = (int)$job->flow_id;
+        $todo = self::pending($flowId, self::STEP);
+        if (!$todo) {
+            $db->execute(
+                "UPDATE ar_year_jobs SET status = 'done', message = ? WHERE id = ?",
+                ['Texte stehen bereit.', (int)$job->id]
+            );
+            return 0;
+        }
+
+        $n = 0;
+        try {
+            $n = self::write($flowId, (int)$job->webapp_id, $todo);
+        } catch (\Throwable $e) {
+            error_log('[ArYearMail] tick: ' . $e->getMessage());
+        }
+
+        $db->execute(
+            "UPDATE ar_year_jobs SET cursor_pos = cursor_pos + ?, status = 'queued', message = ?
+              WHERE id = ?",
+            [$n, ((int)$job->cursor_pos + $n) . ' Mails geschrieben', (int)$job->id]
+        );
+        return $n;
+    }
+
+    // ────────────────────────────────────────────── Auswahl
+
+    /**
+     * Angebote, denen noch ein Aufhaenger fehlt — die duennsten zuerst.
+     * So bekommt erst jedes Angebot einen Text, bevor eines zwei hat.
+     */
+    private static function pending(int $flowId, int $limit): array
+    {
+        try {
+            return Database::getInstance()->query(
+                "SELECT o.*, COUNT(m.id) AS have
+                   FROM ar_year_offers o
+                   LEFT JOIN ar_year_mails m ON m.offer_id = o.id
+                  WHERE o.flow_id = ? AND o.status = 'active'
+                  GROUP BY o.id
+                 HAVING have < " . self::INITIAL_ANGLES . "
+                  ORDER BY have ASC, o.strength DESC, o.id ASC
+                  LIMIT " . max(1, min(20, $limit)),
+                [$flowId]
+            ) ?: [];
+        } catch (\Throwable $e) {
+            error_log('[ArYearMail] pending: ' . $e->getMessage());
+            return [];
+        }
+    }
+
+    /** Welcher Aufhaenger diesem Angebot noch fehlt. */
+    private static function nextAngle(int $offerId): string
+    {
+        try {
+            $rows = Database::getInstance()->query(
+                "SELECT angle FROM ar_year_mails WHERE offer_id = ?", [$offerId]
+            ) ?: [];
+        } catch (\Throwable $e) {
+            return 'nutzen';
+        }
+        $have = [];
+        foreach ($rows as $r) $have[(string)$r->angle] = true;
+        foreach (array_keys(self::ANGLES) as $a) {
+            if (!isset($have[$a])) return $a;
+        }
+        return '';
+    }
+
+    // ────────────────────────────────────────────── Schreiben
+
+    private static function write(int $flowId, int $wid, array $offers): int
+    {
+        $persona = self::persona($flowId);
+        $jobs = [];
+        foreach ($offers as $o) {
+            $angle = self::nextAngle((int)$o->id);
+            if ($angle === '') continue;
+            $jobs[] = ['offer' => $o, 'angle' => $angle];
+        }
+        if (!$jobs) return 0;
+
+        $data = self::ask($wid, $jobs, $persona);
+        if (!is_array($data)) return 0;
+        $items = is_array($data['mails'] ?? null) ? $data['mails'] : [];
+
+        $db = Database::getInstance();
+        $n = 0;
+        foreach ($items as $it) {
+            if (!is_array($it)) continue;
+            $i = (int)($it['i'] ?? -1);
+            if (!isset($jobs[$i])) continue;
+            $o = $jobs[$i]['offer'];
+            $subject = mb_substr(trim((string)($it['subject'] ?? '')), 0, 200);
+            $body    = self::linkify((string)($it['body_html'] ?? ''), (string)$o->url);
+            if ($subject === '' || $body === '') continue;
+            try {
+                // INSERT IGNORE: der eindeutige Schluessel auf (offer_id, angle)
+                // faengt einen doppelt gelaufenen Hintergrundlauf ab.
+                $db->execute(
+                    "INSERT IGNORE INTO ar_year_mails
+                       (flow_id, offer_id, angle, subject, body_html, status)
+                     VALUES (?, ?, ?, ?, ?, 'ready')",
+                    [$flowId, (int)$o->id, $jobs[$i]['angle'], $subject, $body]
+                );
+                $n++;
+            } catch (\Throwable $e) {
+                error_log('[ArYearMail] insert: ' . $e->getMessage());
+            }
+        }
+        return $n;
+    }
+
+    private static function persona(int $flowId): array
+    {
+        try {
+            $r = Database::getInstance()->queryOne(
+                "SELECT persona FROM ar_flows WHERE id = ? LIMIT 1", [$flowId]
+            );
+            $p = $r ? json_decode((string)($r->persona ?? ''), true) : null;
+            return is_array($p) ? $p : [];
+        } catch (\Throwable $e) {
+            return [];
+        }
+    }
+
+    /**
+     * Platzhalter durch den echten Link ersetzen. Fehlt er und steht auch
+     * sonst kein Link im Text, wird einer angehaengt — eine Mail ohne Weg
+     * zum Angebot waere sinnlos.
+     */
+    private static function linkify(string $html, string $url): string
+    {
+        $html = trim(mb_substr($html, 0, 18000));
+        if ($html === '' || !preg_match('~^https?://~i', $url)) return $html;
+        $a = '<p><a href="' . htmlspecialchars($url, ENT_QUOTES, 'UTF-8') . '">'
+            . 'Hier ansehen</a></p>';
+        if (strpos($html, '{{LINK}}') !== false) return str_replace('{{LINK}}', $a, $html);
+        if (stripos($html, '<a ') !== false) return $html;
+        return $html . $a;
+    }
+
+    // ────────────────────────────────────────────── KI
+
+    private static function ask(int $wid, array $jobs, array $persona)
+    {
+        $pers = '';
+        if (!empty($persona['rolle']) || !empty($persona['ton'])) {
+            $pers = "\n\nDU SCHREIBST ALS:\n"
+                . 'Rolle: ' . (string)($persona['rolle'] ?? '') . "\n"
+                . 'Ton: '   . (string)($persona['ton'] ?? '') . "\n"
+                . 'Hintergrund: ' . (string)($persona['story'] ?? '') . "\n"
+                . 'Bleibe in dieser Figur. Sie schreibt das ganze Jahr dieselbe Liste an.';
+        }
+
+        $system = "Du bist E-Mail-Texter fuer den deutschen Markt (DACH). Du schreibst "
+            . "Mails an eine Liste, die diese Figur seit Monaten kennt. Du-Form, warm, "
+            . "konkret, ohne Werbesprache." . $pers . "\n\n"
+            . "AUFBAU JEDER MAIL (verbindlich):\n"
+            . "1. Ein Einstieg, der den Leser in seiner Lage abholt.\n"
+            . "2. Echter Mehrwert: etwas, das auch ohne Kauf nuetzt — eine Regel, ein "
+            . "Vorgehen, eine Einordnung. Das ist der laengste Teil.\n"
+            . "3. Das Angebot als logische Folge daraus, nicht als Bruch.\n"
+            . "4. Genau EINMAL der Platzhalter {{LINK}} an der Stelle, an der der Link "
+            . "stehen soll.\n\n"
+            . "REGELN:\n"
+            . "- 150 bis 280 Woerter. body_html nur mit <p>, <strong>, <ul>, <li>, <br>.\n"
+            . "- {name} wird beim Versand durch den Vornamen ersetzt. Genau einmal "
+            . "verwenden, in der Anrede.\n"
+            . "- Betreff ohne Ausrufezeichen, ohne Grossbuchstabenwoerter, ohne Emoji, "
+            . "unter 60 Zeichen. Neugier statt Schreierei.\n"
+            . "- ERFINDE NIEMALS Zahlen, Preise, Renditen, Studien, Erfolge oder "
+            . "Testimonials. Nur was im Aufhaenger steht, darf genannt werden.\n"
+            . "- Keine Heils-, Gesundheits- oder Einkommensversprechen (UWG). Keine "
+            . "Formulierungen wie 'garantiert', 'sicheres Einkommen', 'risikofrei'.\n"
+            . "- Bei Finanzthemen kein Rat zu einer konkreten Anlageentscheidung; "
+            . "einordnen statt empfehlen.\n\n"
+            . "Antworte AUSSCHLIESSLICH mit validem JSON, ohne Markdown:\n"
+            . '{"mails":[{"i":0,"subject":"","body_html":""}]}'
+            . "\nDas Feld i ist die Nummer aus der Liste. Gib zu JEDEM Eintrag eine Mail.";
+
+        $user = '';
+        foreach ($jobs as $i => $j) {
+            $o = $j['offer'];
+            $user .= "[" . $i . "] " . (string)$o->title . "\n"
+                . 'Aufhaenger: ' . (string)$o->hook . "\n"
+                . 'Blickwinkel dieser Mail: ' . (self::ANGLES[$j['angle']] ?? '') . "\n\n";
+        }
+
+        try {
+            $ai  = new AiService();
+            $res = $ai->chat($system, [['role' => 'user', 'content' => $user]],
+                $ai->resolveModel($wid), $wid, 0.75, 6000);
+        } catch (\Throwable $e) {
+            error_log('[ArYearMail] ai: ' . $e->getMessage());
+            return null;
+        }
+        return self::parseJson((string)($res['content'] ?? ''));
+    }
+
+    private static function parseJson(string $t)
+    {
+        $t = preg_replace('/^```(?:json)?\s*|\s*```$/m', '', trim($t));
+        $d = json_decode($t, true);
+        if (is_array($d)) return $d;
+        $s = strcspn($t, '{');
+        $e = strrpos($t, '}');
+        if ($e !== false && $e > $s) return json_decode(substr($t, $s, $e - $s + 1), true);
+        return null;
+    }
+}
