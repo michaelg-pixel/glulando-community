@@ -1,15 +1,16 @@
 /**
- * member-ar-mail-templates.js v1.0 (27.08.2026)
+ * member-ar-mail-templates.js v1.1 (27.08.2026)
  *
  * Vorlagenleiste ueber jedem Mail-Textfeld des Autoresponders. Der Kunde
  * waehlt entweder eine fertige HTML-Vorlage oder schreibt weiter frei —
  * "Ohne Vorlage" ist bewusst die erste Wahl und der Vorgabezustand.
  *
- * WARUM WAECHTER STATT EINGRIFF: dieselbe Leiste soll in allen drei
- * Mail-Blaettern erscheinen (Buehnen-Element, Sequenz-Knoten, Sequenz-
- * Schritt). Drei gewachsene Dateien anzufassen waere dreimal dasselbe
- * Risiko. Faellt dieses Blatt aus, bleiben alle Editoren unveraendert
- * benutzbar.
+ * NEU IN v1.1 — MUSTERTEXT: Die Vorlage ist nur ein Rahmen; sichtbar wird
+ * im Editor allein der Rumpf. Bei leerem Feld sah es deshalb so aus, als
+ * passiere beim Antippen nichts. Ist das Feld leer, setzt die Vorlage nun
+ * einen sauber formatierten Mustertext (Anrede, Absaetze, Gruss) hinein,
+ * der sofort ueberschrieben werden kann. Steht schon Text im Feld, bleibt
+ * er unangetastet — er wird nur neu eingekleidet.
  *
  * BESTEHENDER TEXT GEHT NIE VERLOREN: die Vorlage UMSCHLIESST, was schon
  * im Feld steht. Ist das Feld bereits eingekleidet, wird der Rumpf
@@ -32,8 +33,45 @@
   var Z = '<!--/glbody-->';
 
   var F = 'font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif';
+  var P = 'margin:0 0 14px';
 
   function wrap(inner) { return A + inner + Z; }
+
+  /**
+   * Mustertext. Bewusst kurz und branchenneutral: er soll zeigen, wie ein
+   * ordentlich gesetzter Absatz aussieht, und beim ersten Tippen wieder
+   * verschwinden. Inline-Stile, weil Mailprogramme nichts anderes lesen.
+   */
+  function seed(key) {
+    var open = '<p style="' + P + '">Hallo {name},</p>' +
+      '<p style="' + P + '">sch\u00f6n, dass du dabei bist. In den n\u00e4chsten Tagen ' +
+      'bekommst du von mir kurze Mails mit einem klaren Schritt \u2014 ohne Umwege.</p>';
+    var close = '<p style="margin:0">Viele Gr\u00fc\u00dfe<br>Dein Team</p>';
+
+    if (key === 'none') {
+      return 'Hallo {name},<br><br>sch\u00f6n, dass du dabei bist. In den n\u00e4chsten Tagen ' +
+        'bekommst du von mir kurze Mails mit einem klaren Schritt.<br><br>' +
+        'Viele Gr\u00fc\u00dfe<br>Dein Team';
+    }
+    if (key === 'cta') {
+      return open +
+        '<p style="' + P + '">Den ersten Schritt findest du direkt hier \u2014 ' +
+        'er dauert keine zwei Minuten.</p>' + close;
+    }
+    if (key === 'news') {
+      return '<p style="' + P + ';font-size:17px;font-weight:700;color:#0f172a">' +
+        'Das Wichtigste dieser Woche</p>' +
+        '<p style="' + P + '">hier sind die drei Punkte, die diese Woche wirklich ' +
+        'z\u00e4hlen. Kurz gehalten, damit es in zwei Minuten gelesen ist.</p>' +
+        '<ul style="margin:0 0 14px;padding-left:20px">' +
+        '<li style="margin-bottom:6px">Erster Punkt</li>' +
+        '<li style="margin-bottom:6px">Zweiter Punkt</li>' +
+        '<li>Dritter Punkt</li></ul>' + close;
+    }
+    return open +
+      '<p style="' + P + '">Heute nur ein Gedanke: Fang mit der kleinsten Sache an, ' +
+      'die du heute noch schaffst.</p>' + close;
+  }
 
   var TPL = [
     {
@@ -96,6 +134,8 @@
     }
   ];
 
+  var NOTE = ' Der Rahmen selbst ist erst in der Vorschau zu sehen.';
+
   function tpl(key) {
     for (var i = 0; i < TPL.length; i++) if (TPL[i].key === key) return TPL[i];
     return TPL[0];
@@ -113,6 +153,13 @@
       return { body: v.slice(a + A.length, z), wrapped: true };
     }
     return { body: v, wrapped: false };
+  }
+
+  /** Leer? Bilder und Links zaehlen als Inhalt, auch ohne Buchstaben. */
+  function isEmpty(h) {
+    var s = String(h == null ? '' : h);
+    if (/<(a|img)[\s>]/i.test(s)) return false;
+    return !s.replace(/<[^>]*>/g, ' ').replace(/&nbsp;/gi, ' ').trim();
   }
 
   /** Sieht der Inhalt nach fremdem, selbstgebautem HTML aus? */
@@ -152,11 +199,18 @@
           'Die Vorlage legt sich darum herum \u2014 fortfahren?')) return;
     }
 
-    el.value = tpl(key).build(ex.body);
+    // Leeres Feld: Mustertext, sonst sieht der Kunde nach dem Antippen
+    // weiterhin eine leere Flaeche und haelt die Vorlage fuer kaputt.
+    var body = isEmpty(ex.body) ? seed(key) : ex.body;
+
+    el.value = tpl(key).build(body);
     el.setAttribute('data-gltpl', key);
 
+    // Spam-Pruefung und Entwurfsspeicher horchen auf Tippen im Feld.
+    try { el.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {}
+
     var hint = box.querySelector('.gl-armt-h');
-    if (hint) hint.textContent = tpl(key).hint;
+    if (hint) hint.textContent = tpl(key).hint + (key === 'none' ? '' : NOTE);
 
     var chips = box.querySelectorAll('.gl-armt-c');
     for (var i = 0; i < chips.length; i++) {
@@ -183,7 +237,8 @@
         return '<button type="button" class="gl-armt-c' + (t.key === start ? ' on' : '') +
           '" data-tpl="' + t.key + '">' + t.name + '</button>';
       }).join('') +
-      '</div><div class="gl-armt-h">' + tpl(start).hint + '</div>';
+      '</div><div class="gl-armt-h">' + tpl(start).hint +
+      (start === 'none' ? '' : NOTE) + '</div>';
 
     // Die Blaetter horchen auf Klicks im ganzen Fenster und wuerden die
     // Marken sonst als "Uebernehmen" oder "Schliessen" deuten.
@@ -202,5 +257,5 @@
     for (var i = 0; i < FIELDS.length; i++) attach(FIELDS[i]);
   }, 800);
 
-  window.GLArMailTemplates = { list: TPL, extract: extract };
+  window.GLArMailTemplates = { list: TPL, extract: extract, seed: seed };
 })();
