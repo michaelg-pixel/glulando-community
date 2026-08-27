@@ -1,0 +1,212 @@
+<?php
+/**
+ * ArSalesService v1.0 (27.08.2026)
+ *
+ * Affiliate-Verkaeufe aus Kampagnen-Mails messbar machen.
+ *
+ * WARUM: bisher endet die Messung beim Klick. Ob aus dem Klick ein Kauf
+ * wurde, weiss nur Digistore24 — der Checkout laeuft dort, nicht hier.
+ * Digistore24 meldet den Kauf per S2S-Postback zurueck, sofern der
+ * Werbelink eine Klick-Kennung (Parameter `cid`) mitfuehrt.
+ *
+ * ABLAUF
+ *   1. Klick auf einen Digistore24-Link in der Mail laeuft ohnehin ueber
+ *      /api/v1/t/c/{token}. Dort wird `cid=g{send_id}` angehaengt.
+ *   2. Digistore24 merkt sich die Kennung bis zum Kauf.
+ *   3. Beim Kauf ruft Digistore24 die Postback-Adresse des Mandanten auf.
+ *   4. Hier wird der Kauf auf Sendung, Kampagne und Kontakt zurueckgefuehrt.
+ *
+ * KEINE SIGNATUR: anders als der Verkaeufer-IPN traegt das Affiliate-
+ * Postback kein `sha_sign`. Abgesichert wird ueber einen Schluessel in der
+ * Adresse, der aus JWT_SECRET je Mandant abgeleitet wird — damit braucht
+ * es kein zusaetzliches Feld in der Datenbank und kein Geheimnis im Repo.
+ *
+ * KEINE KAEUFERDATEN: als Affiliate liefert Digistore24 weder Name noch
+ * E-Mail des Kaeufers. Die Zuordnung laeuft ausschliesslich ueber `cid`.
+ * Ohne `cid` wird der Verkauf trotzdem verbucht, nur ohne Kontaktbezug —
+ * verloren gehen darf er nie.
+ *
+ * IDEMPOTENZ: UNIQUE (webapp_id, ds_order_id, ds_event, pay_seq). Eine
+ * doppelte Zustellung laeuft in den Schluesselkonflikt und wird verworfen.
+ * Ratenzahlungen unterscheiden sich ueber `pay_seq`.
+ */
+
+namespace Glulando\Services;
+
+use Glulando\Core\Database;
+
+class ArSalesService
+{
+    /** Hosts, an die eine Klick-Kennung angehaengt wird. */
+    private const HOSTS = [
+        'digistore24.com', 'www.digistore24.com',
+        'digistore24.de',  'www.digistore24.de',
+        'checkout.digistore24.com', 'go.digistore24.com',
+    ];
+
+    // ─────────────────────────────────────────── Adresse + Schluessel
+
+    /** Schluessel je Mandant. Deterministisch, nicht gespeichert. */
+    public static function key(int $wid): string
+    {
+        $secret = (string)($_ENV['JWT_SECRET'] ?? getenv('JWT_SECRET') ?: '');
+        return substr(hash_hmac('sha256', 'ds24pb:' . $wid, $secret), 0, 24);
+    }
+
+    public static function checkKey(int $wid, string $given): bool
+    {
+        return $given !== '' && hash_equals(self::key($wid), $given);
+    }
+
+    /** Die Adresse, die der Kunde bei Digistore24 hinterlegt. */
+    public static function postbackUrl(int $wid): string
+    {
+        $host = $_ENV['APP_HOST'] ?? ($_SERVER['HTTP_HOST'] ?? 'glulando.de');
+        return 'https://' . $host . '/api/v1/webhooks/ds24-postback/' . $wid
+            . '?k=' . self::key($wid)
+            . '&cid={cid}&order={order_id}&event={order_type}'
+            . '&amount={amount_affiliate}&gross={amount_gross}&currency={currency}'
+            . '&product={product_id}&pname={product_name}&seq={pay_sequence_no}';
+    }
+
+    // ─────────────────────────────────────────── Klick-Kennung
+
+    public static function isDs24(string $url): bool
+    {
+        $host = strtolower((string)parse_url($url, PHP_URL_HOST));
+        return $host !== '' && in_array($host, self::HOSTS, true);
+    }
+
+    /**
+     * Haengt `cid` an einen Digistore24-Link an.
+     *
+     * Bewusst erst nach der Host-Pruefung wird die Datenbank befragt —
+     * die grosse Mehrheit der Klicks geht nicht zu Digistore24 und soll
+     * keine zusaetzliche Abfrage ausloesen.
+     *
+     * Ein bereits vorhandenes `cid` bleibt unangetastet: wer es selbst
+     * setzt, hat einen Grund dafuer.
+     */
+    public static function withCid(string $url, string $token): string
+    {
+        try {
+            if ($url === '' || !self::isDs24($url)) return $url;
+            if (preg_match('~[?&]cid=~i', $url)) return $url;
+            if (!preg_match('~^[a-f0-9]{32}$~', $token)) return $url;
+
+            $s = Database::getInstance()->queryOne(
+                "SELECT id FROM ar_mail_sends WHERE token = ? LIMIT 1", [$token]
+            );
+            if (!$s) return $url;
+
+            return $url . (strpos($url, '?') === false ? '?' : '&') . 'cid=g' . (int)$s->id;
+        } catch (\Throwable $e) {
+            error_log('[ArSales] withCid: ' . $e->getMessage());
+            return $url;   // Weiterleitung geht immer vor
+        }
+    }
+
+    // ─────────────────────────────────────────── Verbuchung
+
+    /** Ereignisname von Digistore24 auf einen Status abbilden. */
+    private static function status(string $event): string
+    {
+        $e = strtolower(trim($event));
+        if ($e === '' ) return 'sale';
+        if (strpos($e, 'test') !== false)       return 'test';
+        if (strpos($e, 'refund') !== false)     return 'refund';
+        if (strpos($e, 'chargeback') !== false) return 'chargeback';
+        if (strpos($e, 'missed') !== false)     return 'missed';
+        return 'sale';
+    }
+
+    /**
+     * Verbucht ein Postback.
+     *
+     * @param array $in cid, order, event, amount, gross, currency,
+     *                  product, pname, seq
+     * @return bool true = gespeichert oder bereits bekannt
+     */
+    public static function record(int $wid, array $in): bool
+    {
+        $order = trim((string)($in['order'] ?? ''));
+        if ($wid <= 0 || $order === '') return false;
+
+        $event  = trim((string)($in['event'] ?? 'payment'));
+        $status = self::status($event);
+        if ($status === 'test') return true;   // Verbindungstest nie verbuchen
+
+        $cid = trim((string)($in['cid'] ?? ''));
+        [$sendId, $flowId, $contactId] = self::resolve($wid, $cid);
+
+        $commission = self::money($in['amount'] ?? null);
+        $amount     = self::money($in['gross'] ?? null);
+        if ($commission !== null && ($status === 'refund' || $status === 'chargeback')) {
+            $commission = -abs($commission);
+            if ($amount !== null) $amount = -abs($amount);
+        }
+
+        $currency = strtoupper(substr(trim((string)($in['currency'] ?? 'EUR')), 0, 3)) ?: 'EUR';
+
+        try {
+            Database::getInstance()->execute(
+                "INSERT IGNORE INTO ar_sales
+                   (webapp_id, send_id, flow_id, contact_id, cid, ds_order_id, ds_event,
+                    pay_seq, product_id, product_name, amount, commission, currency,
+                    status, raw, created_at)
+                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NOW())",
+                [
+                    $wid, $sendId, $flowId, $contactId,
+                    $cid !== '' ? mb_substr($cid, 0, 64) : null,
+                    mb_substr($order, 0, 100),
+                    mb_substr($event !== '' ? $event : 'payment', 0, 40),
+                    max(0, (int)($in['seq'] ?? 0)),
+                    mb_substr(trim((string)($in['product'] ?? '')), 0, 60) ?: null,
+                    mb_substr(trim((string)($in['pname'] ?? '')), 0, 190) ?: null,
+                    $amount, $commission, $currency, $status,
+                    json_encode($in, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                ]
+            );
+            return true;
+        } catch (\Throwable $e) {
+            error_log('[ArSales] record: ' . $e->getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * `cid` aufloesen. Format `g{send_id}`.
+     *
+     * Die Sendung muss demselben Mandanten gehoeren — sonst koennte eine
+     * fremde Kennung einen Verkauf im falschen Mandanten verankern.
+     *
+     * @return array{0:?int,1:?int,2:?int}
+     */
+    private static function resolve(int $wid, string $cid): array
+    {
+        if ($cid === '' || !preg_match('~^g(\d+)$~', $cid, $m)) return [null, null, null];
+        try {
+            $s = Database::getInstance()->queryOne(
+                "SELECT id, flow_id, contact_id FROM ar_mail_sends
+                  WHERE id = ? AND webapp_id = ? LIMIT 1",
+                [(int)$m[1], $wid]
+            );
+            if (!$s) return [null, null, null];
+            return [(int)$s->id, (int)$s->flow_id, (int)$s->contact_id];
+        } catch (\Throwable $e) {
+            return [null, null, null];
+        }
+    }
+
+    /** Betraege kommen mal mit Punkt, mal mit Komma. */
+    private static function money($v): ?float
+    {
+        if ($v === null || $v === '') return null;
+        $s = str_replace([' ', "\xc2\xa0"], '', (string)$v);
+        if (strpos($s, ',') !== false && strpos($s, '.') !== false) {
+            $s = str_replace('.', '', $s);
+        }
+        $s = str_replace(',', '.', $s);
+        return is_numeric($s) ? round((float)$s, 2) : null;
+    }
+}
