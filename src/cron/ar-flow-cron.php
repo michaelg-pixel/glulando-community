@@ -1,6 +1,21 @@
 <?php
 /**
- * ar-flow-cron.php v1.0 (25.08.2026)
+ * ar-flow-cron.php v1.1 (27.08.2026)
+ * v1.1: Zusaetzlich die Hintergrundarbeit der Dauer-Kampagnen — Links
+ *       einlesen (ArYearImportService) und Mailtexte schreiben
+ *       (ArYearMailService). Beides gehoert hierher, weil es denselben
+ *       Kampagnen dient und dieselbe Sperre nutzen kann.
+ *
+ *       WARUM IMPORT UND TEXTE NACH DEM VERSAND LAUFEN: beide rufen die
+ *       KI und lesen fremde Seiten, koennen also zwanzig Sekunden und
+ *       mehr brauchen. Der Versand ist zeitkritisch, sie sind es nicht —
+ *       also zuerst senden, dann bauen. Bricht der Lauf danach in der
+ *       Zeitgrenze ab, ist nur der Aufbau verzoegert, kein Versand.
+ *
+ *       WARUM JE LAUF NUR EIN STUECK: die Auftraege halten ihren Zeiger
+ *       selbst (ar_year_jobs.cursor_pos). Hundert Links brauchen damit
+ *       fuenf Minuten statt eines Aufrufs, der in die Zeitgrenze laeuft
+ *       und beim naechsten Versuch wieder von vorn anfinge.
  *
  * Eigenstaendiger Cron fuer die grafischen Kampagnen (ArFlowRunnerService).
  *
@@ -45,7 +60,23 @@ try {
     }
 } catch (\Throwable $e) {
     echo date('Y-m-d H:i:s') . '  ArFlow Fehler: ' . $e->getMessage() . "\n";
-} finally {
-    flock($fp, LOCK_UN);
-    fclose($fp);
 }
+
+// ── Aufbau der Dauer-Kampagnen. Jeder Schritt eigenstaendig gekapselt:
+//    faellt das Einlesen aus, sollen die Texte trotzdem entstehen.
+try {
+    $n = \Glulando\Services\ArYearImportService::tick();
+    if ($n) echo date('Y-m-d H:i:s') . "  ArYear: {$n} Angebote eingelesen\n";
+} catch (\Throwable $e) {
+    echo date('Y-m-d H:i:s') . '  ArYear Import Fehler: ' . $e->getMessage() . "\n";
+}
+
+try {
+    $n = \Glulando\Services\ArYearMailService::tick();
+    if ($n) echo date('Y-m-d H:i:s') . "  ArYear: {$n} Mails geschrieben\n";
+} catch (\Throwable $e) {
+    echo date('Y-m-d H:i:s') . '  ArYear Texte Fehler: ' . $e->getMessage() . "\n";
+}
+
+flock($fp, LOCK_UN);
+fclose($fp);
