@@ -1,6 +1,17 @@
 <?php
 /**
- * AutoresponderFlowSchema v1.5 (27.08.2026)
+ * AutoresponderFlowSchema v1.6 (27.08.2026)
+ * v1.6: BEDINGUNG AUF EINEN BESTIMMTEN LINK. Bisher kannte die Bedingung
+ *       nur "irgendein Klick in irgendeiner Mail dieser Kampagne". Wer
+ *       zwei Angebote in einer Strecke bewirbt, konnte die beiden Gruppen
+ *       damit nicht trennen. Neu: `clicked_url` mit `url_contains` — ein
+ *       Textstueck, das in der angeklickten Adresse vorkommen muss
+ *       (z. B. "/partner/"). Bewusst ein Teilstueck und keine ganze URL:
+ *       Kampagnen-, Partner- und Sitzungsparameter haengen sonst hinten
+ *       dran und keine Adresse waere je exakt gleich.
+ *       Die Pruefung verlangt das Textstueck, denn eine leere Angabe
+ *       traefe entweder auf alles oder auf nichts zu — beides waere eine
+ *       stille Fehlfunktion statt einer Fehlermeldung.
  * v1.5: ANGEBOTSMOTOR. Neuer Knoten `offer_engine`. Er steht fuer eine
  *       Dauer-Kampagne, die nicht aus einer festen Mailkette besteht,
  *       sondern bei jedem Versandtermin neu entscheidet, welches Angebot
@@ -61,6 +72,9 @@ class AutoresponderFlowSchema
 
     /** Start-Knoten: genau einer je Kampagne. */
     private const EVENTS = ['start_doi', 'start_tag', 'start_purchase', 'start_manual'];
+
+    /** Erlaubte Pruefungen der Bedingung. */
+    private const CHECKS = ['opened', 'clicked', 'clicked_url', 'has_tag', 'purchased'];
 
     /**
      * Katalog der Knoten. Steuert Palette, Ports und Pruefung gleichzeitig —
@@ -221,6 +235,18 @@ class AutoresponderFlowSchema
             if ($n['type'] === 'flow_start' && (int)($n['config']['flow_id'] ?? 0) <= 0) {
                 return ['ok' => false, 'msg' => 'Es fehlt die Nummer der zu startenden Kampagne.'];
             }
+            // Ohne Textstueck traefe die Pruefung auf alles oder nichts zu.
+            if ($n['type'] === 'condition'
+                && ($n['config']['check'] ?? '') === 'clicked_url'
+                && trim((string)($n['config']['url_contains'] ?? '')) === '') {
+                return ['ok' => false,
+                    'msg' => 'Der Bedingung fehlt der Textteil des Links (z. B. /partner/).'];
+            }
+            if ($n['type'] === 'condition'
+                && ($n['config']['check'] ?? '') === 'has_tag'
+                && ($n['config']['tag'] ?? '') === '') {
+                return ['ok' => false, 'msg' => 'Der Bedingung fehlt der Tag.'];
+            }
         }
 
         $start = array_values($starts)[0]['key'];
@@ -357,11 +383,20 @@ class AutoresponderFlowSchema
                     'hour'  => max(0, min(23, (int)($c['hour'] ?? 9))),
                 ];
 
+            /**
+             * `clicked_url` traegt zusaetzlich ein Textstueck der Adresse.
+             * Absichtlich ein Teilstueck: an echten Links haengen Kampagnen-,
+             * Partner- und Sitzungsparameter, eine exakte Adresse traefe
+             * deshalb praktisch nie zu.
+             */
             case 'condition':
-                $check = in_array(($c['check'] ?? 'opened'), ['opened', 'clicked', 'has_tag', 'purchased'], true)
+                $check = in_array(($c['check'] ?? 'opened'), self::CHECKS, true)
                     ? (string)$c['check'] : 'opened';
                 $out = ['check' => $check, 'within_hours' => max(1, min(720, (int)($c['within_hours'] ?? 48)))];
                 if ($check === 'has_tag') $out['tag'] = TagService::normalizeKey((string)($c['tag'] ?? ''));
+                if ($check === 'clicked_url') {
+                    $out['url_contains'] = mb_substr(trim((string)($c['url_contains'] ?? '')), 0, 120);
+                }
                 return $out;
 
             // Anteil, der ueber den A-Ausgang laeuft. 100 waere kein Split.
