@@ -1,16 +1,21 @@
 /**
- * member-ar-ai-mail.js v1.0 (26.08.2026)
+ * member-ar-ai-mail.js v1.1 (27.08.2026)
  *
- * "Neu schreiben" in beiden Mail-Blaettern: im Element-Editor der Buehne
- * (member-ar-node-editor.js) und im Sequenz-Editor (member-ar-seq-editor.js).
+ * v1.1: + drittes Feldpaar sqp-* — die Sequenz-Schritte liegen seit
+ *       member-autoresponder-seq-detail.js v2.0 auf einer eigenen
+ *       Vollbild-Seite statt im Popup und benutzen eigene Kennungen.
+ *       Ohne diesen Eintrag fehlte dort "Neu schreiben" komplett.
+ * v1.0: "Neu schreiben" in beiden Mail-Blaettern: im Element-Editor der
+ *       Buehne (member-ar-node-editor.js) und im Sequenz-Knoten
+ *       (member-ar-seq-editor.js).
  *
  * Backend: POST /member/autoresponder/flows/ai/rewrite
  *
- * WARUM EIN EIGENES BLATT STATT EINGRIFF: beide Editoren sind fertig und
- * laufen. Ein Eingriff haette zwei gewachsene Dateien angefasst, um an
- * jeweils einer Stelle einen Knopf zu setzen. Der Waechter findet die
- * Textfelder ueber ihre Kennungen und haengt sich an — faellt er aus,
- * bleiben beide Editoren unveraendert benutzbar.
+ * WARUM EIN EIGENES BLATT STATT EINGRIFF: die Editoren sind fertig und
+ * laufen. Ein Eingriff haette gewachsene Dateien angefasst, um an jeweils
+ * einer Stelle einen Knopf zu setzen. Der Waechter findet die Textfelder
+ * ueber ihre Kennungen und haengt sich an — faellt er aus, bleiben alle
+ * Editoren unveraendert benutzbar.
  *
  * Kein MutationObserver — Intervall mit Wachflagge am Feld selbst.
  */
@@ -20,10 +25,11 @@
   var ok = function (m) { if (typeof Toast !== 'undefined') Toast.success(m); };
   var err = function (m) { if (typeof Toast !== 'undefined') Toast.error(m); };
 
-  // Die beiden Blaetter benennen ihre Felder unterschiedlich.
+  // Die Blaetter benennen ihre Felder unterschiedlich.
   var SETS = [
-    { body: 'f-body',        subject: 'f-subject',  cta: 'f-cta_url' },
-    { body: 'sq-body_html',  subject: 'sq-subject', cta: 'sq-cta_url' }
+    { body: 'f-body',        subject: 'f-subject',   cta: 'f-cta_url' },
+    { body: 'sq-body_html',  subject: 'sq-subject',  cta: 'sq-cta_url' },
+    { body: 'sqp-body_html', subject: 'sqp-subject', cta: 'sqp-cta_url' }
   ];
 
   function styles() {
@@ -111,7 +117,7 @@
     btn.type = 'button';
     btn.id = 'gl-arai-btn-' + set.body;
     btn.textContent = '\u2728 Neu schreiben';
-    // Beide Blaetter horchen auf Klicks im ganzen Fenster und wuerden den
+    // Die Blaetter horchen auf Klicks im ganzen Fenster und wuerden den
     // Knopf sonst als "Uebernehmen" oder "Schliessen" deuten.
     btn.onclick = function (e) {
       e.stopPropagation();
