@@ -1,6 +1,14 @@
 <?php
 /**
- * ArOfferPicker v1.1 (27.08.2026)
+ * ArOfferPicker v1.2 (27.08.2026)
+ * v1.2: Bereits gekaufte Produkte fallen aus der Auswahl. Der Kaeufer
+ *       bekommt sonst weiter "letzte Chance" fuer etwas, das er schon
+ *       besitzt — der haeufigste Abmeldegrund nach einem Kauf. Gefiltert
+ *       wird in derselben Abfrage (ar_contact_purchases), damit die
+ *       Wertung unveraendert bleibt und keine zusaetzliche Runde noetig
+ *       ist. Angebote ohne Produkt-Id bleiben immer drin: ohne Kennung
+ *       laesst sich ein Kauf nicht zuordnen, und ein stiller Ausschluss
+ *       waere schlimmer als eine Mail zu viel.
  * v1.1: markReaction bekommt die Kampagne mit. Ohne sie traf der Vermerk
  *       die juengste Sendung des Kontakts ueberhaupt — bei jemandem, der in
  *       zwei Dauer-Kampagnen laeuft, waere die Reaktion in der falschen
@@ -92,7 +100,7 @@ class ArOfferPicker
      */
     public static function pick(int $flowId, int $contactId, ?int $month = null): ?array
     {
-        $offers = self::offers($flowId);
+        $offers = self::offers($flowId, $contactId);
         if (!$offers) return null;
 
         $month = $month ?: (int)(new \DateTime('now', new \DateTimeZone('Europe/Berlin')))->format('n');
@@ -258,13 +266,29 @@ class ArOfferPicker
 
     // ────────────────────────────────────────────── Daten
 
-    private static function offers(int $flowId): array
+    /**
+     * Angebote der Kampagne — ohne die, die dieser Kontakt bereits
+     * gekauft hat (v1.2).
+     *
+     * Der Vergleich laeuft ueber webapp_id des Angebots, nicht ueber einen
+     * uebergebenen Wert: so kann eine Sperre nie in einen fremden
+     * Mandanten wirken.
+     */
+    private static function offers(int $flowId, int $contactId = 0): array
     {
         try {
             $rows = Database::getInstance()->query(
-                "SELECT id, url, title, topics, months, strength, hook, product_id
-                   FROM ar_year_offers WHERE flow_id = ? AND status = 'active'",
-                [$flowId]
+                "SELECT o.id, o.url, o.title, o.topics, o.months, o.strength,
+                        o.hook, o.product_id
+                   FROM ar_year_offers o
+                  WHERE o.flow_id = ? AND o.status = 'active'
+                    AND (o.product_id IS NULL OR o.product_id = ''
+                         OR NOT EXISTS (
+                             SELECT 1 FROM ar_contact_purchases p
+                              WHERE p.webapp_id  = o.webapp_id
+                                AND p.contact_id = ?
+                                AND p.product_id = o.product_id))",
+                [$flowId, $contactId]
             ) ?: [];
         } catch (\Throwable $e) {
             error_log('[ArOfferPicker] offers: ' . $e->getMessage());
