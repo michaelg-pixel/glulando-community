@@ -1,6 +1,18 @@
 <?php
 /**
- * glulando — Webhook + Zaehl-Routen v2.3 (Digistore24, Mailjet, SES, Tracking)
+ * glulando — Webhook + Zaehl-Routen v2.4 (Digistore24, Mailjet, Postal, SES, Tracking)
+ *
+ * v2.4 27.08.2026: + Postal-Ereignisse (AKTIVER Versandweg)
+ *   POST /api/webhooks/postal?secret=…  und  /api/v1/webhooks/postal
+ *   Unzustellbarkeit und Beschwerden des eigenen Postal-Servers landen in
+ *   mail_suppression und setzen contacts.status. Das war die fehlende
+ *   Datenquelle: der automatische Stopp (ArWarmupService) misst genau aus
+ *   diesen beiden Quellen — ohne Rueckkanal haette die Bremse nie
+ *   ausgeloest, egal wie schlecht die Zustellung lief.
+ *   Statischer Pfad, faengt keine Wildcard.
+ *   ABGRENZUNG zu /api/webhooks/ses (v1.7): der gehoert zu Amazon SES und
+ *   bleibt als Altbestand registriert. Gesendet wird ueber Postal.
+ *   Public ohne Auth — Absicherung ueber ?secret= im Controller.
  *
  * v2.3 27.08.2026: + Digistore24 S2S-Postback fuer AFFILIATE-Verkaeufe
  *   GET|POST /api/v1/webhooks/ds24-postback/{webappId}
@@ -80,6 +92,7 @@
  *   Beschwerden aus, und ohne diese Rueckmeldung faellt das erst auf,
  *   wenn nichts mehr rausgeht.
  *   Public ohne Auth — jede Meldung wird im Controller signaturgeprueft.
+ *   ALTBESTAND seit v2.4: gesendet wird ueber Postal.
  *
  * v1.6 25.08.2026: + Zaehlpixel und Klick-Weiterleitung der Kampagnen-Mails
  *   GET /t/o/{token}.gif  und  GET /t/c/{token}?u=…
@@ -117,6 +130,7 @@ use Glulando\Controllers\ArThanksController;
 use Glulando\Controllers\ArTrackController;
 use Glulando\Controllers\ArUnsubController;
 use Glulando\Controllers\MailjetEventController;
+use Glulando\Controllers\PostalEventController;
 use Glulando\Controllers\SnsEventController;
 use Glulando\Middleware\AuthMiddleware;
 
@@ -180,7 +194,12 @@ return function ($router) {
     $router->post('/api/webhooks/mailjet',    [MailjetEventController::class, 'webhook']);
     $router->post('/api/v1/webhooks/mailjet', [MailjetEventController::class, 'webhook']);
 
-    // ── v1.7: SES-Ereignisse ueber SNS ──────────────────────────
+    // ── v2.4: Postal-Ereignisse (AKTIVER Versandweg) ────────────
+    // Diese Adresse in Postal unter Webhooks eintragen, mit ?secret=.
+    $router->post('/api/webhooks/postal',    [PostalEventController::class, 'webhook']);
+    $router->post('/api/v1/webhooks/postal', [PostalEventController::class, 'webhook']);
+
+    // ── v1.7: SES-Ereignisse ueber SNS (Altbestand) ─────────────
     // Diese Adresse als HTTPS-Ziel im SNS-Thema eintragen. SNS schickt
     // zuerst eine Bestaetigungsanfrage; der Controller quittiert sie selbst.
     $router->post('/api/webhooks/ses',    [SnsEventController::class, 'webhook']);
