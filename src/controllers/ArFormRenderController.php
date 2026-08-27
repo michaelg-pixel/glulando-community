@@ -1,7 +1,19 @@
 <?php
 /**
- * ArFormRenderController v1.2 (26.08.2026)
+ * ArFormRenderController v1.3 (27.08.2026)
  *
+ * v1.3: DIE EINSTELLUNG "SPALTEN" HATTE KEINE WIRKUNG. Der Editor bot
+ *       "1 Spalte / 2 Spalten" an, `design.columns` wurde beim Ausliefern
+ *       aber nie gelesen — die Breite entschied allein `width` je Feld.
+ *       Jetzt gilt: bei zwei Spalten stehen Eingabefelder paarweise
+ *       nebeneinander. Ueberschrift, Textabsatz, Bild, Trennlinie,
+ *       Abstand, mehrzeilige Felder und Haekchen bleiben ganzzeilig —
+ *       nebeneinander wirken sie auf dem Telefon zerrissen. Eine
+ *       ausdrueckliche halbe Breite am Feld gilt weiterhin auch bei einer
+ *       Spalte.
+ *       DIESELBE REGEL STEHT IN member-ar-form-view.js (isHalf). Weichen
+ *       beide auseinander, luegt die Vorschau — und ein Editor, dessen
+ *       Vorschau luegt, ist schlimmer als keiner.
  * v1.2: Das Formular schickt seine eigene Nummer als `form_id` mit. Damit
  *       kann eine Kampagne mit dem Startelement "Anmeldung bestaetigt" an
  *       GENAU dieses Formular gebunden werden. Ohne die Nummer startete
@@ -48,6 +60,9 @@ use Glulando\Services\ArFormService;
 
 class ArFormRenderController
 {
+    /** Feldarten, die sich paarweise nebeneinander vertragen. */
+    private const PAIRABLE = ['text', 'email', 'tel', 'url', 'date', 'select'];
+
     /** GET /api/v1/ar/f/{id} — JavaScript-Einbettung. */
     public function script(array $params): void
     {
@@ -203,10 +218,11 @@ JS;
         $rad = max(0, min(28, (int)($d['radius'] ?? 12)));
         $w   = max(280, min(760, (int)($d['width'] ?? 460)));
         $sh  = !empty($d['shadow']) ? 'box-shadow:0 8px 28px rgba(15,23,42,.10);' : '';
+        $cols = ((int)($d['columns'] ?? 1) === 2) ? 2 : 1;
 
         $body = '';
         foreach ((array)($p['fields'] ?? []) as $el) {
-            if (is_array($el)) $body .= $this->element($el, $ac, $rad);
+            if (is_array($el)) $body .= $this->element($el, $ac, $rad, $cols);
         }
 
         // Einwilligung und Knopf haengen fest am Ende: ein Formular ohne sie
@@ -239,7 +255,7 @@ JS;
             . $sh . 'box-sizing:border-box;text-align:left">' . $body . '</form>';
     }
 
-    private function element(array $el, string $ac, int $rad): string
+    private function element(array $el, string $ac, int $rad, int $cols = 1): string
     {
         $t = (string)($el['type'] ?? '');
 
@@ -269,7 +285,7 @@ JS;
         $lbl  = $this->e((string)($el['label'] ?? ''));
         $req  = !empty($el['required']) || $key === 'email';
         $ph   = $this->e((string)($el['placeholder'] ?? ''));
-        $half = ((string)($el['width'] ?? 'full') === 'half');
+        $half = $this->isHalf($t, (string)($el['width'] ?? 'full'), $cols);
 
         $st = 'width:100%;box-sizing:border-box;padding:11px 12px;font-size:16px;'
             . 'font-family:inherit;border:1px solid #CBD5E1;border-radius:' . $rad . 'px;'
@@ -304,6 +320,18 @@ JS;
         }
 
         return $this->wrap($head . $in . '<div style="height:10px"></div>', $half);
+    }
+
+    /**
+     * Halbe Breite? Ausdrueckliche Feldbreite zuerst, sonst entscheidet die
+     * Spalteneinstellung. Mehrzeilige Felder und Haekchen bleiben immer
+     * ganzzeilig. Gleiche Regel wie member-ar-form-view.js::isHalf.
+     */
+    private function isHalf(string $type, string $width, int $cols): bool
+    {
+        if (!in_array($type, self::PAIRABLE, true)) return false;
+        if ($width === 'half') return true;
+        return $cols === 2;
     }
 
     /** Halbe Breite ohne Flexbox — inline-block ueberlebt fremdes CSS besser. */
