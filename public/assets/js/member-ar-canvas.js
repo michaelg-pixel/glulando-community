@@ -1,5 +1,11 @@
 /**
- * member-ar-canvas.js v1.7 (26.08.2026)
+ * member-ar-canvas.js v1.8 (27.08.2026)
+ * v1.8: Die neue Pruefung "Bestimmten Link geklickt" braucht eine eigene
+ *       Beschriftung im Kasten. Ohne sie stand dort gar nichts — die
+ *       Zuordnungstabelle kannte den Wert nicht und lieferte undefined.
+ *       Ausserdem gilt der Kasten jetzt als unvollstaendig (gelber Rand),
+ *       solange das Textstueck des Links fehlt; genau das lehnt das
+ *       Backend beim Veroeffentlichen ab.
  * v1.7: FESTGEFAHRENER VERBINDE-ZUSTAND. Endete ein Zug vom "+" ausserhalb
  *       der Buehne (Elementeschiene, Fussleiste, Fensterrand), kam nie ein
  *       pointerup an — "link" blieb gesetzt und ab da lief JEDER weitere
@@ -119,8 +125,12 @@
       return (c.amount || 1) + ' ' + u;
     }
     if (n.type === 'condition') {
+      // Der Text muss auf eine Zeile passen — deshalb bei clicked_url nur
+      // das Textstueck und nicht die Erklaerung dazu.
       return { opened: 'Mail ge\u00f6ffnet', clicked: 'Link geklickt',
-        has_tag: 'Hat Tag ' + (c.tag || '?'), purchased: 'Hat gekauft' }[c.check || 'opened'];
+        clicked_url: 'Link mit ' + (c.url_contains || '?'),
+        has_tag: 'Hat Tag ' + (c.tag || '?'), purchased: 'Hat gekauft' }[c.check || 'opened'] ||
+        'Bedingung';
     }
     if (n.type === 'start_tag' || n.type === 'tag_add' || n.type === 'tag_remove') {
       return c.tag ? c.tag : 'Tag fehlt';
@@ -162,6 +172,9 @@
     if (n.type === 'sequence') return !(c.steps && c.steps.length);
     if (n.type === 'start_tag' || n.type === 'tag_add' || n.type === 'tag_remove') return !c.tag;
     if (n.type === 'condition' && c.check === 'has_tag') return !c.tag;
+    if (n.type === 'condition' && c.check === 'clicked_url') {
+      return !(c.url_contains && String(c.url_contains).trim());
+    }
     return false;
   }
 
