@@ -1,7 +1,13 @@
 /**
- * member-ar-import.js v1.0 (27.08.2026)
+ * member-ar-import.js v1.1 (27.08.2026)
  *
- * Listenimport als Vollbild-Schritte ueber der Kontaktliste.
+ * v1.1: Schreibfehler im Abschlusstext behoben; nach dem Import wird die
+ *       Seite neu geladen statt die Liste von aussen neu zu zeichnen —
+ *       ein Fremdaufruf in fremden Zustand ist die haeufigere Fehlerquelle
+ *       als ein Neuladen. Kopfzeilen-Sonderfall aus dem Parser entfernt,
+ *       er war ueberfluessig (Kopfzeilen enthalten kein @ und fallen
+ *       ohnehin durch).
+ * v1.0: Listenimport als Vollbild-Schritte ueber der Kontaktliste.
  *
  * WARUM ZUSATZDATEI: member-autoresponder-contacts.js bleibt unberuehrt.
  * Der Knopf wird per Intervall eingehaengt (kein MutationObserver — der
@@ -20,7 +26,7 @@
 
   var CHUNK = 2000;
   var B = '/member/autoresponder/imports';
-  var S = { id: 0, rows: [], job: null, busy: false };
+  var S = { id: 0, rows: [], job: null, busy: false, mode: 'doi', risky: false, filename: '' };
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
@@ -82,7 +88,11 @@
 
   // ── Datei lesen ────────────────────────────────────────────────
 
-  /** Nimmt CSV, TSV oder eine Liste je Zeile. Kopfzeile wird uebersprungen. */
+  /**
+   * Nimmt CSV, TSV oder eine Liste je Zeile. Als E-Mail gilt der erste
+   * Abschnitt mit @, als Name der erste ohne. Kopfzeilen fallen von
+   * selbst heraus, weil sie kein @ enthalten.
+   */
   function parse(text) {
     var out = [];
     var lines = String(text || '').split(/\r\n|\r|\n/);
@@ -97,9 +107,7 @@
         if (!mail && p.indexOf('@') > 0) mail = p;
         else if (!name && p.indexOf('@') < 0) name = p;
       }
-      if (!mail) continue;
-      if (i === 0 && /e-?mail/i.test(line) && mail.indexOf('.') < 0) continue;
-      out.push({ email: mail, name: name });
+      if (mail) out.push({ email: mail, name: name });
     }
     return out;
   }
@@ -134,8 +142,7 @@
 
   async function upload() {
     var origin = (document.getElementById('gl-ari-origin') || {}).value || '';
-    var mode = S.mode || 'doi';
-    if (mode === 'direct' && !origin.trim()) {
+    if (S.mode === 'direct' && !origin.trim()) {
       alert('Bitte gib an, woher die Liste stammt.');
       return;
     }
@@ -146,7 +153,7 @@
 
     var r = null;
     try {
-      r = await API.post(B, { filename: S.filename || '', origin: origin, mode: mode });
+      r = await API.post(B, { filename: S.filename || '', origin: origin, mode: S.mode });
     } catch (e) { r = null; }
     if (!r || !r.id) { fail('Der Import konnte nicht angelegt werden.'); return; }
     S.id = r.id;
@@ -237,11 +244,11 @@
       if (r.done) break;
     }
     S.busy = false;
-    var doi = (S.mode || 'doi') === 'doi';
+    var doi = S.mode === 'doi';
     setStep('<div class="gl-ari-c"><h3>Fertig</h3><p>' +
       (S.job.imported || 0) + ' Kontakte wurden angelegt.' +
-      (doi ? ' Sie stehen auf <b>Offen</b> und werden erst angeschrieben, wenn sie ' +
-             'deine Best\u00e4tigungsmail bea\u0301ntwortet haben.'
+      (doi ? ' Sie stehen auf <b>Offen</b> und werden erst angeschrieben, wenn sie deine ' +
+             'Best\u00e4tigungsmail beantwortet haben.'
            : ' Sie stehen auf <b>Best\u00e4tigt</b> und k\u00f6nnen sofort angeschrieben werden.') +
       '</p></div><button class="gl-ari-go" id="gl-ari-done">Zur\u00fcck zu den Kontakten</button>');
   }
@@ -249,7 +256,8 @@
   // ── Startbildschirm ───────────────────────────────────────────
 
   function start() {
-    S = { id: 0, rows: [], job: null, busy: false, mode: 'doi', risky: false, filename: '' };
+    S.id = 0; S.rows = []; S.job = null; S.busy = false;
+    S.mode = 'doi'; S.risky = false; S.filename = '';
     setStep(
       '<div class="gl-ari-c"><h3>Liste ausw\u00e4hlen</h3>' +
       '<p>CSV oder Textdatei. Erkannt werden E-Mail und Name, getrennt durch Komma, ' +
@@ -281,9 +289,7 @@
   function setCount() {
     var el = document.getElementById('gl-ari-count');
     var go = document.getElementById('gl-ari-up');
-    if (el) el.textContent = S.rows.length
-      ? S.rows.length + ' Adressen erkannt'
-      : '';
+    if (el) el.textContent = S.rows.length ? S.rows.length + ' Adressen erkannt' : '';
     if (go) go.disabled = !S.rows.length;
   }
 
@@ -302,6 +308,7 @@
     var p = document.getElementById('gl-ari-paste');
     if (p) p.addEventListener('input', function () {
       if (p.value.trim()) { S.rows = parse(p.value); S.filename = 'Eingef\u00fcgt'; }
+      else { S.rows = []; }
       setCount();
     });
   }
@@ -319,6 +326,8 @@
 
     el.addEventListener('click', function (e) {
       var t = e.target;
+      if (!t || !t.closest) return;
+
       if (t.closest('#gl-ari-close')) {
         if (S.busy && !confirm('Der Vorgang l\u00e4uft noch. Wirklich schlie\u00dfen?')) return;
         el.remove();
@@ -327,27 +336,16 @@
       var m = t.closest('[data-mode]');
       if (m) {
         S.mode = m.getAttribute('data-mode');
-        el.querySelectorAll('[data-mode]').forEach(function (b) { b.classList.remove('on'); });
+        var all = el.querySelectorAll('[data-mode]');
+        for (var i = 0; i < all.length; i++) all[i].classList.remove('on');
         m.classList.add('on');
         return;
       }
       if (t.closest('#gl-ari-up')) { upload(); return; }
-      if (t.closest('#gl-ari-risky')) {
-        S.risky = !S.risky;
-        result();
-        return;
-      }
+      if (t.closest('#gl-ari-risky')) { S.risky = !S.risky; result(); return; }
       if (t.closest('#gl-ari-commit')) { commitAll(); return; }
       if (t.closest('#gl-ari-again')) { start(); return; }
-      if (t.closest('#gl-ari-done')) {
-        el.remove();
-        if (window.GLAutoresponderContacts) {
-          var root = document.getElementById('page-content') || document.body;
-          window.GLAutoresponderContacts.render(root.querySelector('#gl-arc-list') ? root : root);
-        } else {
-          location.reload();
-        }
-      }
+      if (t.closest('#gl-ari-done')) { el.remove(); location.reload(); }
     });
 
     start();
