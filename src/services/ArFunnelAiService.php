@@ -1,6 +1,14 @@
 <?php
 /**
- * ArFunnelAiService v1.5 (26.08.2026)
+ * ArFunnelAiService v1.6 (27.08.2026)
+ * v1.6: NACH DER BEDINGUNG WIRD WIEDER GESENDET. Bei einer Freebie-Seite
+ *       lieferte die KI bisher nur seq1 — danach wurden lediglich Tags
+ *       gesetzt und die Kampagne war zu Ende. Jetzt kommen zwei Strecken
+ *       dazu:
+ *         seq3 = fuer alle, die geklickt haben (Interesse gezeigt)
+ *         seq2 = fuer alle, die nicht geklickt haben (Reaktivierung)
+ *       Bei einer Verkaufsseite bleibt alles wie bisher: seq2 ist die
+ *       Nachfass-Strecke, seq3 leer (dort steht die Dankes-Mail).
  * v1.5: MESSGROESSE getrennt vom Funnel-Typ. Bei einem fremden
  *       Affiliate-Produkt kommt kein IPN bei uns an — dort kann nur der
  *       Klick gemessen werden. Der Aufrufer entscheidet ('purchase' oder
@@ -165,6 +173,9 @@ class ArFunnelAiService
             'product' => self::cleanProduct($in['product'] ?? []),
             'seq1'    => self::steps($in['seq1'] ?? [], $url, 5),
             'seq2'    => self::steps($in['seq2'] ?? [], $url, 3),
+            // Strecke fuer Klicker. Bei einer Verkaufsseite bleibt sie leer,
+            // dort steht auf dem Ja-Weg die Dankes-Mail.
+            'seq3'    => self::steps($in['seq3'] ?? [], $url, 3),
             'thanks'  => [
                 'subject'   => mb_substr(trim((string)($th['subject'] ?? '')), 0, 200)
                                 ?: 'Willkommen an Bord',
@@ -230,34 +241,44 @@ class ArFunnelAiService
             . "- lead: die Seite verschenkt etwas gegen die E-Mail-Adresse "
             . "(Freebie, PDF, Checkliste, Webinar-Anmeldung, Warteliste).\n"
             . "Im Zweifel sale.\n\n"
-            . "SCHRITT 2 — Mails schreiben.\n\n"
+            . "SCHRITT 2 — Mails schreiben. Der Ablauf verzweigt nach seq1 "
+            . "danach, ob der Empfaenger reagiert hat. Beide Wege brauchen Mails.\n\n"
             . "BEI sale:\n"
             . "- seq1 = 5 Mails: 1) Einstieg und Nutzen 2) Problem und Loesung "
             . "3) Beweis/Beispiel 4) Einwaende entkraeften 5) klare Kaufaufforderung.\n"
             . "- seq2 = 3 Mails fuer alle, die nicht gekauft haben: letzte Einwaende, "
             . "Zusammenfassung, letzte Erinnerung.\n"
+            . "- seq3 = leeres Array.\n"
             . "- thanks = 1 kurze Dankes-Mail nach dem Kauf.\n\n"
             . "BEI lead:\n"
             . "- seq1 = 4 Mails: 1) das Versprochene ausliefern, Link zuerst, kurz halten "
             . "2) erster schneller Nutzen daraus 3) haeufigster Fehler oder Missverstaendnis "
-            . "4) weicher Hinweis auf den naechsten Schritt.\n"
-            . "- seq2 = leeres Array. thanks: subject und body_html leer lassen.\n"
-            . "- KEINE Kaufaufforderung, kein Preis, keine Dringlichkeit.\n\n"
+            . "4) weicher Hinweis auf den naechsten Schritt. In seq1 KEINE "
+            . "Kaufaufforderung, kein Preis, keine Dringlichkeit.\n"
+            . "- seq3 = 3 Mails fuer alle, die den Link GEKLICKT haben. Sie haben "
+            . "sich das Angebot bereits angesehen: 1) an das Gesehene anknuepfen und "
+            . "den groessten Nutzen vertiefen 2) ein konkretes Beispiel oder der "
+            . "haeufigste Einwand 3) klare, freundliche Handlungsaufforderung.\n"
+            . "- seq2 = 3 Mails fuer alle, die NICHT geklickt haben: 1) freundlich "
+            . "erinnern und den Nutzen neu formulieren 2) ein anderer Blickwinkel "
+            . "auf dasselbe Problem 3) letzte Erinnerung, ohne Druck.\n"
+            . "- thanks: subject und body_html leer lassen.\n\n"
             . "IMMER:\n"
             . "- body_html: einfaches HTML, nur <p>, <strong>, <ul>, <li>, <br>. "
             . "150 bis 300 Woerter je Mail. {name} wird durch den Vornamen ersetzt.\n"
-            . "- Setze in jede Mail von seq1 und seq2 genau EINMAL den Platzhalter "
+            . "- Setze in jede Mail von seq1, seq2 und seq3 genau EINMAL den Platzhalter "
             . "{{LINK}} an der Stelle, an der der Link zum Angebot stehen soll. "
             . "ERFINDE NIEMALS URLs, Preise, Zahlen, Studien oder Testimonials, die "
             . "nicht im Seitentext oder in den bekannten Angaben stehen.\n"
             . "- Keine Heils-, Gesundheits- oder Einkommensversprechen (UWG). "
             . "Keine Wortkombinationen wie 'garantiert reich' oder 'sicheres Einkommen'.\n"
             . "- delay_amount/delay_unit ist der Abstand zur VORHERIGEN Mail. "
-            . "Erste Mail: 0. Danach 1 bis 2 Tage.\n\n"
+            . "Erste Mail je Strecke: 0. Danach 1 bis 2 Tage.\n\n"
             . "Antworte AUSSCHLIESSLICH mit validem JSON, ohne Markdown:\n"
             . '{"name":"Kampagnenname","type":"sale","tag":"kurz-slug-des-produkts",'
             . '"seq1":[{"subject":"","body_html":"","delay_amount":0,"delay_unit":"days"}],'
             . '"seq2":[{"subject":"","body_html":"","delay_amount":1,"delay_unit":"days"}],'
+            . '"seq3":[{"subject":"","body_html":"","delay_amount":1,"delay_unit":"days"}],'
             . '"thanks":{"subject":"","body_html":""}}';
 
         $user = "Seite: " . $url . "\n\nSeitentext:\n" . $page;
@@ -278,7 +299,7 @@ class ArFunnelAiService
         try {
             $ai  = new AiService();
             $res = $ai->chat($system, [['role' => 'user', 'content' => $user]],
-                $ai->resolveModel($wid), $wid, 0.7, 8000);
+                $ai->resolveModel($wid), $wid, 0.7, 12000);
         } catch (\Throwable $e) {
             error_log('[ArFunnelAi] ai: ' . $e->getMessage());
             return null;
