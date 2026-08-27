@@ -1,9 +1,15 @@
 /**
- * member-ar-spam-check.js v1.0 (27.08.2026)
+ * member-ar-spam-check.js v1.1 (27.08.2026)
  *
- * Spam-Ampel unter jedem Mail-Textfeld. Zeigt vor dem Versand, wie
- * wahrscheinlich die Mail aussortiert wird, und nennt die Gruende im
- * Klartext.
+ * v1.1: BUGFIX Platzierung. v1.0 haengte die Ampel mit appendChild an das
+ *       Elternelement des Textfelds — das ist in allen drei Blaettern der
+ *       gesamte Rumpf, nicht die Feldgruppe. Die Ampel landete dadurch
+ *       UNTER der Knopfleiste "Zur\u00fcck / Speichern" und damit ausserhalb
+ *       des Blickfelds. Jetzt direkt hinter dem Textfeld.
+ * v1.0: Spam-Ampel unter jedem Mail-Textfeld.
+ *
+ * Zeigt vor dem Versand, wie wahrscheinlich die Mail aussortiert wird, und
+ * nennt die Gruende im Klartext.
  *
  * Backend: POST /member/mail/spamcheck (MailSpamScoreService)
  *
@@ -13,11 +19,11 @@
  *
  * NICHT BEI JEDEM TASTENDRUCK: geprueft wird 1,2 Sekunden nach der letzten
  * Eingabe und nur, wenn sich der Inhalt wirklich geaendert hat. Sonst
- * waere die Ampel ein Dauerfeuer aus Anfragen und der Wert sprAenge bei
+ * waere die Ampel ein Dauerfeuer aus Anfragen und der Wert spraenge bei
  * jedem halben Wort.
  *
  * DIE AMPEL BLOCKIERT NICHTS. Sie ist ein Hinweis. Ein Grenzwert, der den
- * Versand verhindert, wuerde frueher oder later eine gute Mail aufhalten.
+ * Versand verhindert, wuerde frueher oder spaeter eine gute Mail aufhalten.
  *
  * Kein MutationObserver — Intervall mit Wachflagge am Feld selbst.
  */
@@ -137,9 +143,12 @@
     // Klicks im Kasten duerfen die Blaetter nicht schliessen.
     box.addEventListener('click', function (e) { e.stopPropagation(); });
 
-    // Ganz ans Ende der Feldgruppe, damit die Vorlagenleiste (darueber)
-    // und die KI-Zeile (direkt unter dem Feld) ihre Plaetze behalten.
-    if (el.parentNode) el.parentNode.appendChild(box);
+    // Direkt hinter das Textfeld. NICHT an das Elternelement anhaengen —
+    // das ist der gesamte Rumpf des Blattes, die Ampel laege dann unter
+    // der Knopfleiste. Die KI-Zeile setzt sich ebenfalls hierhin; welche
+    // von beiden naeher am Feld steht, haengt an der Reihenfolge und ist
+    // ohne Belang.
+    el.insertAdjacentElement('afterend', box);
 
     var t = null;
     var kick = function () {
