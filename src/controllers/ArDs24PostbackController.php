@@ -1,6 +1,11 @@
 <?php
 /**
- * ArDs24PostbackController v1.0 (27.08.2026)
+ * ArDs24PostbackController v1.1 (27.08.2026)
+ *
+ * v1.1: `INTERVAL ? DAY` durch einen direkt eingesetzten, vorher
+ *       begrenzten Zahlenwert ersetzt. Als Platzhalter ist das Intervall
+ *       nicht zuverlaessig — der Wert kommt gebunden als Zeichenkette an.
+ *       Die Zahl ist durch min/max festgelegt, also keine Einfallsstelle.
  *
  * Zwei Seiten derselben Sache:
  *   receive()  oeffentlich  — Digistore24 meldet einen Kauf
@@ -104,10 +109,10 @@ class ArDs24PostbackController
                    FROM ar_sales s
                    LEFT JOIN ar_flows f ON f.id = s.flow_id
                   WHERE s.webapp_id = ?
-                    AND s.created_at >= DATE_SUB(NOW(), INTERVAL ? DAY)
+                    AND s.created_at >= DATE_SUB(NOW(), INTERVAL {$days} DAY)
                   ORDER BY s.created_at DESC
                   LIMIT {$limit}",
-                [$wid, $days]
+                [$wid]
             ) ?: [];
         } catch (\Throwable $e) {
             error_log('[Ds24Postback] sales: ' . $e->getMessage());
@@ -124,16 +129,18 @@ class ArDs24PostbackController
 
     private function totals(int $wid, int $days = 90): array
     {
+        $days  = max(1, min(365, $days));
         $empty = ['count' => 0, 'attributed' => 0, 'commission' => 0.0, 'revenue' => 0.0];
         try {
             $r = Database::getInstance()->queryOne(
                 "SELECT COUNT(*) AS c,
-                        SUM(send_id IS NOT NULL) AS att,
+                        COALESCE(SUM(send_id IS NOT NULL), 0) AS att,
                         COALESCE(SUM(commission), 0) AS com,
                         COALESCE(SUM(amount), 0) AS rev
                    FROM ar_sales
-                  WHERE webapp_id = ? AND created_at >= DATE_SUB(NOW(), INTERVAL ? DAY)",
-                [$wid, $days]
+                  WHERE webapp_id = ?
+                    AND created_at >= DATE_SUB(NOW(), INTERVAL {$days} DAY)",
+                [$wid]
             );
             if (!$r) return $empty;
             return [
