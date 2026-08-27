@@ -1,11 +1,20 @@
 /**
- * member-ar-flows-post-patch.js v1.0 (25.08.2026)
+ * member-ar-flows-post-patch.js v1.1 (27.08.2026)
  *
- * Der Schalter in der Kampagnenliste schaltete den Status per PATCH. Das ist
- * aus zwei Gruenden unzuverlaessig: nicht jede Fassung des API-Clients hat
- * API.patch (dann ist der Aufruf undefined und scheitert lautlos), und
- * PATCH kommt nicht durch jeden Proxy. Dieselbe Stelle laeuft jetzt ueber
- * POST /flows/{id}/status — denselben Controller, anderer Weg.
+ * v1.1: BUGFIX Fremdzugriff. v1.0 fing JEDEN Klick auf ein Element mit
+ *       [data-tog] ab — auch den Schalter in der SEQUENZEN-Liste, der
+ *       dasselbe Attribut benutzt. Ein Klick dort schickte eine
+ *       Sequenz-Id an /flows/{id}/status und brachte "Kampagne nicht
+ *       gefunden." + "Nicht geaendert"; der eigentliche Sequenz-Handler
+ *       kam wegen stopPropagation() nie zum Zug. Jetzt wird zusaetzlich
+ *       auf die Schalter-Klasse .gl-arf-sw geprueft, die es nur in der
+ *       Kampagnenliste gibt (Sequenzen: .gl-ars-sw).
+ * v1.0: Der Schalter in der Kampagnenliste schaltete den Status per PATCH.
+ *       Das ist aus zwei Gruenden unzuverlaessig: nicht jede Fassung des
+ *       API-Clients hat API.patch (dann ist der Aufruf undefined und
+ *       scheitert lautlos), und PATCH kommt nicht durch jeden Proxy.
+ *       Dieselbe Stelle laeuft jetzt ueber POST /flows/{id}/status —
+ *       denselben Controller, anderer Weg.
  *
  * ADDITIV: haengt sich als Klick-Abfang VOR die Liste, statt
  * member-ar-flows.js anzufassen. Muss in scripts.json NACH member-ar-flows.js
@@ -53,9 +62,14 @@
 
   // Capture-Phase: der Handler der Liste liegt auf demselben Container und
   // wuerde sonst zusaetzlich seinen PATCH-Weg gehen.
+  //
+  // WICHTIG: nur Kampagnen-Schalter. [data-tog] allein reicht als Merkmal
+  // NICHT — Sequenzen benutzen dasselbe Attribut. Die Klasse .gl-arf-sw
+  // gibt es ausschliesslich in member-ar-flows.js.
   document.addEventListener('click', function (e) {
     var t = e.target.closest ? e.target.closest('[data-tog]') : null;
     if (!t) return;
+    if (!t.classList || !t.classList.contains('gl-arf-sw')) return;
     e.stopPropagation();
     e.preventDefault();
     toggle(t);
