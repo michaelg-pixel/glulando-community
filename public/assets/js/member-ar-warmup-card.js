@@ -1,7 +1,13 @@
 /**
- * member-ar-warmup-card.js v1.0 (27.08.2026)
+ * member-ar-warmup-card.js v1.1 (27.08.2026)
  *
- * Zeigt die Aufwaermstufe auf der Seite "Zustellbarkeit".
+ * v1.1: BUGFIX. Ist das Aufwaermen abgeschlossen, wird keine Karte
+ *       eingesetzt — die Sperre "Karte schon da" griff dann nie und der
+ *       Zeitgeber hat alle 700 ms erneut /health abgefragt. Jetzt merkt
+ *       sich die Datei den Versuch je Seitenaufruf und setzt ihn beim
+ *       Verlassen der Seite zurueck. Ausserdem: toter Zweig in html()
+ *       entfernt.
+ * v1.0: Zeigt die Aufwaermstufe auf der Seite "Zustellbarkeit".
  *
  * WARUM EIGENE DATEI: member-autoresponder-health.js baut die Seite in
  * einem Zug auf. Ein Eingriff dort haette bedeutet, eine funktionierende
@@ -21,6 +27,7 @@
   var PATH = '/autoresponder/zustellbarkeit';
   var ID = 'gl-warm-card';
   var busy = false;
+  var tried = false;
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
@@ -83,11 +90,8 @@
   }
 
   function html(w) {
-    if (!w || !w.active) {
-      return '<div class="' + ID.replace('gl-', 'gl-') + '"></div>';
-    }
-    var cls = (w.status === 'hold' || w.status === 'paused') ? ' ' + w.status : '';
-    return '<div id="' + ID + '" class="' + cls.trim() + '">' +
+    var cls = (w.status === 'hold' || w.status === 'paused') ? w.status : '';
+    return '<div id="' + ID + '" class="' + cls + '">' +
       '<div class="gl-warm-h"><span>\uD83D\uDD25</span><span>Aufw\u00e4rmen der Domain</span>' +
         '<span class="gl-warm-tag ' + esc(w.status) + '">' +
         esc(TAG[w.status] || w.status) + '</span></div>' +
@@ -98,17 +102,18 @@
   }
 
   async function inject() {
-    if (busy) return;
-    if (location.pathname !== PATH) return;
+    if (location.pathname !== PATH) { tried = false; return; }
+    if (busy || tried) return;
     if (document.getElementById(ID)) return;
 
     var st = document.querySelector('.gl-hlt-wrap .gl-hlt-st');
-    if (!st || !st.parentNode) return;
+    if (!st || !st.parentNode) return; // Seite noch im Aufbau — spaeter erneut.
 
     busy = true;
     var d = null;
     try { d = await API.get('/member/autoresponder/health'); } catch (e) { d = null; }
     busy = false;
+    tried = true;
 
     // Zweite Pruefung: waehrend des Ladens kann die Seite gewechselt haben.
     if (!d || !d.warmup || !d.warmup.active) return;
