@@ -1,7 +1,19 @@
 <?php
 /**
- * ArSalesService v1.2 (27.08.2026)
+ * ArSalesService v1.3 (27.08.2026)
  *
+ * v1.3: Ein zugeordneter Affiliate-Kauf setzt jetzt zusaetzlich
+ *       `contacts.meta.purchased`. Ohne das lief die Verzweigung
+ *       "Gekauft?" im Ablauf immer auf "Nein": sie liest meta.purchased,
+ *       und das schrieb bisher nur der Verkaeufer-IPN (eigene Produkte).
+ *       Der Kaufstopp funktionierte davon unabhaengig — hier geht es
+ *       allein darum, dass die Kampagne den Kauf auch SEHEN kann.
+ *       Gleiche Form wie bei ArDigistoreController (purchased = true),
+ *       damit beide Wege dieselbe Bedingung ausloesen.
+ *       Bei Ruecker­stattung wird der Merker NICHT entfernt — der eigene
+ *       IPN tut das ebenfalls nicht, und ein zurueckgegebenes Fremd-
+ *       produkt darf einen echten Kauf nicht ueberschreiben. Zurueck-
+ *       genommen wird ueber den Kaufstopp, nicht ueber den Merker.
  * v1.2: Nach der Verbuchung wird ArPurchaseStopService angestossen —
  *       ein Kaeufer soll die Verkaufsmails zu diesem Produkt nicht
  *       weiter bekommen. Bewusst NACH dem Speichern und in einem
@@ -25,7 +37,8 @@
  *   2. Digistore24 merkt sich die Kennung bis zum Kauf.
  *   3. Beim Kauf ruft Digistore24 die Postback-Adresse des Mandanten auf.
  *   4. Hier wird der Kauf auf Sendung, Kampagne und Kontakt zurueckgefuehrt.
- *   5. Der Kontakt bekommt dieses Angebot nicht mehr (v1.2).
+ *   5. Der Kontakt bekommt dieses Angebot nicht mehr (v1.2) und gilt im
+ *      Ablauf als Kaeufer (v1.3).
  *
  * KEINE SIGNATUR: anders als der Verkaeufer-IPN traegt das Affiliate-
  * Postback kein `sha_sign`. Abgesichert wird ueber einen Schluessel in der
@@ -205,7 +218,54 @@ class ArSalesService
             error_log('[ArSales] stop: ' . $e->getMessage());
         }
 
+        // v1.3: Kauf am Kontakt vermerken, damit die Verzweigung "Gekauft?"
+        // ihn sieht. Eigener try/catch und ganz am Ende: der Verkauf ist
+        // bereits sicher abgelegt und darf daran nicht mehr scheitern.
+        try {
+            if ($status === 'sale' && $contactId) {
+                self::markPurchased($wid, (int)$contactId, $product, $order);
+            }
+        } catch (\Throwable $e) {
+            error_log('[ArSales] mark: ' . $e->getMessage());
+        }
+
         return true;
+    }
+
+    /**
+     * Setzt den Kauf-Merker am Kontakt.
+     *
+     * WARUM `purchased` UND NICHT NUR EIN TAG: die Bedingung im Ablauf
+     * fragt meta.purchased ab. Ein zusaetzlicher Tag wird hier bewusst
+     * NICHT vergeben — er wuerde beim naechsten Cron-Lauf jede Kampagne
+     * mit dem Startelement "Tag wird vergeben" ausloesen, und das hat
+     * niemand angeordnet.
+     *
+     * JSON_SET statt Auslesen und Zurueckschreiben: so bleiben andere
+     * Felder in meta erhalten, auch wenn zwei Postbacks gleichzeitig
+     * eintreffen. COALESCE faengt einen leeren Kontakt ab (meta ist NULL,
+     * bis zum ersten Mal etwas hineingeschrieben wird).
+     */
+    private static function markPurchased(int $wid, int $contactId, string $product, string $order): void
+    {
+        if ($wid <= 0 || $contactId <= 0) return;
+        Database::getInstance()->execute(
+            "UPDATE contacts
+                SET meta = JSON_SET(COALESCE(meta, JSON_OBJECT()),
+                                    '$.purchased', TRUE,
+                                    '$.purchased_at', ?,
+                                    '$.purchased_product', ?,
+                                    '$.purchased_order', ?),
+                    updated_at = NOW()
+              WHERE id = ? AND webapp_id = ? LIMIT 1",
+            [
+                gmdate('Y-m-d H:i:s'),
+                $product !== '' ? $product : null,
+                mb_substr($order, 0, 100),
+                $contactId,
+                $wid,
+            ]
+        );
     }
 
     /**
