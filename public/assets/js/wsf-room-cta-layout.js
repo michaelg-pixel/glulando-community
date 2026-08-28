@@ -1,5 +1,5 @@
 /**
- * glulando.de — wsf-room-cta-layout.js v1.0 (28.08.2026)
+ * glulando.de — wsf-room-cta-layout.js v1.1 (28.08.2026)
  *
  * Layout-Umschaltung im Webinarraum, sobald der CTA einblendet:
  *  1) Der CTA-Block (#glCta) wandert in die Chat-Spalte. Nachrichtenliste und
@@ -8,6 +8,13 @@
  *  2) Direkt unter dem Videoplayer erscheint eine breite CTA-Leiste ueber die
  *     volle Playerbreite. Bewusst flach gehalten, damit das Video nicht
  *     nennenswert schrumpft.
+ *
+ * v1.1 28.08.2026: Optik. Die Angebotsbox ist nicht mehr gruen, sondern weiss
+ *      (Karte mit Rahmen) — das 3D-Cover steht damit auf weissem Grund statt
+ *      auf einer gruenen Flaeche. Beide CTAs (Box + Leiste unter dem Video)
+ *      sind jetzt knallrot und pulsieren, mit identischem, festem Text:
+ *      "NUR 150 Plätze zur Verfügung." + "Hier sichern". Der Text aus
+ *      webinars.cta_button_text wird dafuer bewusst ueberschrieben.
  *
  * Additiv, eigene Datei. webinar-room.js und wsf-room-cta-patch.js bleiben
  * unangetastet: Das Verschieben per appendChild laesst deren Referenzen auf
@@ -30,30 +37,63 @@
   var chat = document.getElementById('glChat');
   var msgs = document.getElementById('glMsgs');
 
+  var L1 = 'NUR 150 Plätze zur Verfügung.';
+  var L2 = 'Hier sichern';
+
   // ── Styles ────────────────────────────────────────────────────
   var css = document.createElement('style');
   css.textContent =
-    '.gl-wr-ctabar{display:none;align-items:center;justify-content:center;' +
-    'flex-wrap:wrap;gap:4px 12px;width:100%;text-decoration:none;color:#fff;' +
-    'background:linear-gradient(135deg,var(--gl-green2),var(--gl-green));' +
-    'font-weight:800;font-size:17px;line-height:1.25;text-align:center;' +
-    'padding:15px 18px;border-radius:12px;position:relative;overflow:hidden;' +
-    'box-shadow:0 8px 22px -8px rgba(16,185,129,.6);' +
-    'animation:glCtaBarPulse 2.2s ease-in-out infinite}' +
+    /* Angebotsbox: weisse Karte statt gruener Flaeche */
+    '.gl-wr-cta{background:#fff;border:1px solid var(--gl-line);' +
+    'box-shadow:0 10px 28px -14px rgba(0,0,0,.25)}' +
+    '.gl-wr-cta .t{color:var(--gl-text);font-size:17px}' +
+    '.gl-wr-cta .u{color:var(--gl-muted)}' +
+    '.gl-wr-cta .exp{color:#b91c1c}' +
+    '.gl-wr-ctaimg{background:#fff;box-shadow:none;padding:4px}' +
+    /* Roter CTA in der Box */
+    '.gl-wr-cta a{display:block;width:100%;background:linear-gradient(135deg,#e11d1d,#b80f0f);' +
+    'color:#fff;border-radius:14px;padding:14px 18px;box-shadow:0 8px 22px -8px rgba(225,29,29,.7);' +
+    'animation:glCtaRedPulse 1.8s ease-in-out infinite}' +
+    '.gl-wr-cta a .c1,.gl-wr-ctabar .c1{display:block;font-size:12.5px;font-weight:800;' +
+    'letter-spacing:.03em;text-transform:uppercase;opacity:.95;margin-bottom:3px}' +
+    '.gl-wr-cta a .c2,.gl-wr-ctabar .c2{display:block;font-size:18px;font-weight:900}' +
+    /* Breite Leiste unter dem Player */
+    '.gl-wr-ctabar{display:none;flex-direction:column;align-items:center;' +
+    'justify-content:center;gap:2px;width:100%;text-decoration:none;color:#fff;' +
+    'background:linear-gradient(135deg,#e11d1d,#b80f0f);' +
+    'line-height:1.25;text-align:center;padding:13px 18px;border-radius:12px;' +
+    'position:relative;overflow:hidden;' +
+    'box-shadow:0 8px 22px -8px rgba(225,29,29,.7);' +
+    'animation:glCtaRedPulse 1.8s ease-in-out infinite}' +
     '.gl-wr-ctabar.on{display:flex}' +
-    '.gl-wr-ctabar .tm{font-size:12.5px;font-weight:700;color:#fef9c3}' +
+    '.gl-wr-ctabar .tm{font-size:12.5px;font-weight:700;color:#fee2e2}' +
     '.gl-wr-ctabar.off{opacity:.55;pointer-events:none;cursor:default;' +
     'animation:none;box-shadow:none}' +
     '.gl-wr-ctahold{flex:1 1 auto;min-height:0;overflow-y:auto;padding:14px;' +
     'background:var(--gl-panel2)}' +
     '.gl-wr-ctahold .gl-wr-cta{margin:0}' +
-    '@keyframes glCtaBarPulse{0%,100%{box-shadow:0 8px 22px -8px rgba(16,185,129,.55),' +
-    '0 0 0 0 rgba(16,185,129,.4)}50%{box-shadow:0 10px 26px -8px rgba(16,185,129,.7),' +
-    '0 0 0 10px rgba(16,185,129,0)}}' +
-    '@media(max-width:860px){.gl-wr-ctabar{border-radius:0;font-size:16px;padding:14px}' +
+    '@keyframes glCtaRedPulse{0%,100%{box-shadow:0 8px 22px -8px rgba(225,29,29,.6),' +
+    '0 0 0 0 rgba(225,29,29,.45)}50%{box-shadow:0 10px 26px -8px rgba(225,29,29,.8),' +
+    '0 0 0 10px rgba(225,29,29,0)}}' +
+    '@media(max-width:860px){.gl-wr-ctabar{border-radius:0;padding:12px 14px}' +
+    '.gl-wr-ctabar .c2,.gl-wr-cta a .c2{font-size:16px}' +
+    '.gl-wr-ctabar .c1,.gl-wr-cta a .c1{font-size:11.5px}' +
     '.gl-wr-ctahold{padding:12px}}' +
-    '@media(prefers-reduced-motion:reduce){.gl-wr-ctabar{animation:none}}';
+    '@media(prefers-reduced-motion:reduce){.gl-wr-ctabar,.gl-wr-cta a{animation:none}}';
   document.head.appendChild(css);
+
+  // Zwei Textzeilen in ein Element schreiben (ohne innerHTML)
+  function fillLabel(el) {
+    el.textContent = '';
+    var c1 = document.createElement('span');
+    c1.className = 'c1';
+    c1.textContent = L1;
+    var c2 = document.createElement('span');
+    c2.className = 'c2';
+    c2.textContent = '👉 ' + L2;
+    el.appendChild(c1);
+    el.appendChild(c2);
+  }
 
   // ── Breite CTA-Leiste unter dem Player ────────────────────────
   var bar = null;
@@ -66,12 +106,9 @@
     bar.setAttribute('target', '_blank');
     bar.setAttribute('rel', 'noopener');
 
-    var lb = document.createElement('span');
-    lb.className = 'lb';
-    lb.textContent = '👉 ' + (link.textContent || 'Jetzt sichern').trim();
+    fillLabel(bar);
     var tm = document.createElement('span');
     tm.className = 'tm';
-    bar.appendChild(lb);
     bar.appendChild(tm);
 
     if (wrap.nextSibling) stage.insertBefore(bar, wrap.nextSibling);
@@ -110,10 +147,14 @@
     var exp = box.querySelector('.exp');
     var tm = bar.querySelector('.tm');
     if (exp && tm) tm.textContent = exp.textContent || '';
-    if (link.getAttribute('aria-disabled') === 'true' || !link.getAttribute('href')) {
+    var dead = link.getAttribute('aria-disabled') === 'true' || !link.getAttribute('href');
+    if (dead) {
       bar.classList.add('off');
       bar.removeAttribute('href');
     }
+    // wsf-room-cta-patch.js setzt bei Ablauf den Button-Text neu (textContent).
+    // Solange das Angebot laeuft, bleibt unser fester Zwei-Zeilen-Text stehen.
+    if (!dead && !link.querySelector('.c2')) fillLabel(link);
   }
 
   // ── Auf Einblendung warten (Poll statt MutationObserver) ──────
@@ -124,6 +165,7 @@
     if (!vis) return;
     done = true;
     clearInterval(watch);
+    fillLabel(link);
     buildBar();
     moveToChat();
     sync();
