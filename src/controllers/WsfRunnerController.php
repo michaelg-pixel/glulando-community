@@ -1,14 +1,31 @@
 <?php
 /**
- * glulando.de — WsfRunnerController v1.3 (07.08.2026)
+ * glulando.de — WsfRunnerController v1.4 (28.08.2026)
  *
+ * v1.4: NACHHOLEN von Schritten, die nur an der Sehquote gescheitert sind.
+ *       Bisher war ein Schritt endgueltig verloren, sobald der Runner ihn
+ *       zu seiner Faelligkeit mit 'watch_pct X ausserhalb Fenster'
+ *       verworfen hatte. Das trifft genau die Teilnehmer, die den Workshop
+ *       zwar zu Ende sehen, zum Verzweigungszeitpunkt aber noch nicht weit
+ *       genug waren — weil sie spaeter eingestiegen sind, pausiert haben
+ *       oder der Beacon die Quote zu niedrig gemeldet hat (Tab im
+ *       Hintergrund). Fall vom 28.08.2026: Lauf 174 stand bei cta_update
+ *       auf 31 %, das Angebot wurde verworfen, der Teilnehmer sah nur den
+ *       Re-Watch-Beitrag — und konnte danach nichts mehr kaufen, obwohl er
+ *       weiterschaute.
+ *       Jetzt prueft jeder Beacon: gibt es geskippte Schritte, deren
+ *       Sehquoten-Fenster die AKTUELLE Quote enthaelt? Dann werden sie neu
+ *       faellig gestellt und der naechste Runner-Durchgang fuehrt sie aus.
+ *       Vier Sicherungen, damit daraus kein Nachversand-Automat wird:
+ *         1) nur Schritte mit dem Marker 'watch_pct ' — Zeit-Skips (v1.3
+ *            Enrollment), Kauf-Stopps und Fehlversuche bleiben unberuehrt
+ *         2) nur innerhalb von CATCHUP_HOURS nach der urspruenglichen
+ *            Faelligkeit — eine Erinnerung von gestern hat keinen Zweck
+ *         3) nie nach einem erkannten Kauf
+ *         4) nur bei Laeufen mit status = 'active'
+ *       attempts wird zurueckgesetzt, weil der Skip kein Fehlversuch war.
  * v1.3: FIX "attended trotz 0% Sehquote". Der Beacon feuert bereits beim
  *       Oeffnen der Seite (pct = 0) — bis v1.2 setzte das sofort attended = 1.
- *       Folgen im Testlauf vom 07.08.:
- *         - WebinarEmailService::sendEvergreenNoShows() filtert auf
- *           attended = 0 und haette daher NIE eine No-Show-Mail verschickt.
- *         - Gleichzeitig vergab der Tag-Pfad korrekt 'workshop-noshow'.
- *           Zwei Systeme mit widerspruechlicher Wahrheit.
  *       Neu getrennt:
  *         room_opened_at  = Raum wurde geoeffnet (jeder Beacon, auch 0%)
  *         attended        = tatsaechlich zugesehen (ab PARTIAL_PCT)
@@ -35,6 +52,21 @@ class WsfRunnerController
     /** Schwellen identisch zu den Verzweigungen der Sequenz. */
     private const WATCHED_PCT = 40;
     private const PARTIAL_PCT = 5;
+
+    /**
+     * v1.4: Wie lange ein an der Sehquote gescheiterter Schritt nachgeholt
+     * werden darf, gerechnet ab seiner urspruenglichen Faelligkeit.
+     * Bewusst identisch zu WsfRunnerService::STALE_HOURS — ein laenger
+     * zurueckliegender Schritt wuerde dort ohnehin sofort wieder als
+     * ueberfaellig verworfen.
+     */
+    private const CATCHUP_HOURS = 12;
+
+    /** v1.4: Marker, den WsfRunnerService bei einem Sehquoten-Skip schreibt. */
+    private const WATCH_SKIP_MARK = 'watch_pct ';
+
+    /** v1.4: Marker aus WsfRunService::PURCHASE_MARK. */
+    private const PURCHASE_MARK = 'Kauf erkannt';
 
     private Database $db;
 
@@ -99,11 +131,73 @@ class WsfRunnerController
 
         if (!empty($reg->wsf_run_id)) {
             (new WsfRunService())->updateWatchPct((int)$reg->wsf_run_id, $pct);
+            // v1.4: erst NACH updateWatchPct — sonst wird gegen die alte
+            // Quote geprueft und der eben erreichte Sprung faellt durch.
+            $this->catchUpWatchSteps((int)$reg->wsf_run_id);
         }
 
         $this->applyWatchTags($reg, $pct);
 
         Response::success(['pct' => $pct]);
+    }
+
+    /**
+     * v1.4: Schritte reaktivieren, die nur an der Sehquote gescheitert sind
+     * und deren Fenster die inzwischen erreichte Quote enthaelt.
+     *
+     * Die Quote wird bewusst aus wsf_runs gelesen statt aus dem Beacon-Wert:
+     * updateWatchPct() korrigiert nur nach oben, und massgeblich ist der
+     * Hoechststand des Laufs, nicht der Momentwert dieses einen Beacons
+     * (ein Reload meldet kurzzeitig weniger).
+     *
+     * Ausfuehren tut der naechste Runner-Durchgang — hier wird nur wieder
+     * faellig gestellt. Damit bleibt der Beacon schnell (er laeuft per
+     * sendBeacon auch beim Schliessen des Tabs) und die gesamte Versand-
+     * logik an einer Stelle.
+     */
+    private function catchUpWatchSteps(int $runId): void
+    {
+        if ($runId <= 0) return;
+
+        try {
+            $run = $this->db->queryOne(
+                "SELECT watch_pct FROM wsf_runs WHERE id = ? AND status = 'active' LIMIT 1",
+                [$runId]
+            );
+            if (!$run) return;
+            $pct = (int)$run->watch_pct;
+
+            // Nach einem Kauf wird nichts nachgeholt — der Lauf kann wegen
+            // des Geschenks noch 'active' sein (WsfRunService v1.4).
+            $bought = $this->db->queryOne(
+                "SELECT 1 AS x FROM wsf_run_steps
+                 WHERE run_id = ? AND error_msg LIKE ? LIMIT 1",
+                [$runId, self::PURCHASE_MARK . '%']
+            );
+            if ($bought) return;
+
+            $n = (int)$this->db->execute(
+                "UPDATE wsf_run_steps rs
+                 JOIN wsf_steps s ON s.id = rs.step_id AND s.is_active = 1
+                 SET rs.status    = 'pending',
+                     rs.due_at    = UTC_TIMESTAMP(),
+                     rs.attempts  = 0,
+                     rs.error_msg = 'nachgeholt: Sehquote erreicht'
+                 WHERE rs.run_id = ?
+                   AND rs.status = 'skipped'
+                   AND rs.error_msg LIKE ?
+                   AND rs.due_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL " . self::CATCHUP_HOURS . " HOUR)
+                   AND ? >= s.min_watch_pct
+                   AND ? <= s.max_watch_pct",
+                [$runId, self::WATCH_SKIP_MARK . '%', $pct, $pct]
+            );
+
+            if ($n > 0) {
+                error_log("[WsfRunner] Lauf {$runId}: {$n} Schritt(e) nachgeholt (watch_pct {$pct}).");
+            }
+        } catch (\Throwable $e) {
+            error_log('[WsfRunner] catchUpWatchSteps: ' . $e->getMessage());
+        }
     }
 
     /**
