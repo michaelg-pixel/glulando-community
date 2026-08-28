@@ -1,5 +1,5 @@
 /**
- * wsf-room-chat-gate.js v1.0 (12.08.2026)
+ * wsf-room-chat-gate.js v1.1 (28.08.2026)
  *
  * PROBLEM: Wer den Webinarraum lange vor seinem Termin oeffnet (z. B. 17 Std),
  * bekam sofort die Warteraum-Fake-Chats zu sehen ("gleich geht's los!").
@@ -9,13 +9,20 @@
  *
  * LOESUNG (additiv, webinar-room.js bleibt unangetastet):
  *  1) Solange mehr als GATE Sekunden bis zum Start fehlen: Chat-Bereich zeigt
- *     ein Hinweis-Panel ("oeffnet 15 Min vor Beginn"), Eingabe gesperrt.
+ *     ein Hinweis-Panel, Eingabe gesperrt.
  *  2) Ein MutationObserver entfernt waehrend der Wartephase alle fremden
  *     Nachrichten (= die von webinar-room.js gestreuten) — eigene Nachrichten
- *     (.me) und der Space-Hinweis bleiben unberuehrt.
+ *     (.me) bleiben unberuehrt.
  *  3) Ab GATE uebernimmt dieses Skript die Warteraum-Chats selbst und taktet
  *     sie korrekt relativ zum echten Start (show_at_second).
  *  4) Startet der Player, raeumt sich das Skript vollstaendig ab.
+ *
+ * v1.1 28.08.2026: NUR TEXTE. Das Panel versprach "Chat wird 15 Minuten vor
+ *      Start freigeschaltet" — das stimmt seit wsf-room-chat-hint.js v3.0
+ *      nicht mehr: Die Warteraum-Chats laufen weiterhin ab GATE, die EINGABE
+ *      oeffnet aber erst mit dem Workshop selbst. Das Panel sagt jetzt
+ *      dasselbe wie der Platzhalter im Eingabefeld. An der Mechanik ist
+ *      nichts geaendert.
  *
  * Zeitquelle ist der bestehende Countdown (#glCdClock) — damit gilt automatisch
  * dieselbe Start-Logik wie in webinar-room.js (regStart / JIT / Slots).
@@ -33,7 +40,7 @@
   try { D = JSON.parse(root.getAttribute('data-room') || '{}'); } catch (e) { return; }
   if (D.mode !== 'live') return;
 
-  var GATE = 900; // Sekunden vor Start, ab denen der Chat oeffnet
+  var GATE = 900; // Sekunden vor Start, ab denen die Warteraum-Chats laufen
   var pre = (D.fakeChats || [])
     .filter(function (c) { return c.at < 0; })
     .sort(function (a, b) { return a.at - b.at; });
@@ -96,7 +103,7 @@
 
     var h = document.createElement('div');
     h.style.cssText = 'font-size:14px;font-weight:800;color:#111827;margin-bottom:6px';
-    h.textContent = 'Der Live-Chat \u00f6ffnet kurz vor dem Start';
+    h.textContent = 'Der Live-Chat \u00f6ffnet mit dem Workshop';
     panel.appendChild(h);
 
     panelInfo = document.createElement('div');
@@ -112,7 +119,7 @@
 
     msgs.appendChild(panel);
 
-    if (input) { input.disabled = true; input.placeholder = 'Chat \u00f6ffnet kurz vor dem Start'; }
+    if (input) { input.disabled = true; input.placeholder = 'Chat \u00f6ffnet mit dem Start'; }
     if (sendBtn) sendBtn.disabled = true;
   }
 
@@ -131,8 +138,8 @@
 
   function updatePanel(sec) {
     if (!panelInfo) return;
-    panelInfo.textContent = 'Start in ' + human(sec) + '. Der Chat wird '
-      + Math.round(GATE / 60) + ' Minuten vorher freigeschaltet.';
+    panelInfo.textContent = 'Start in ' + human(sec)
+      + '. Sobald der Workshop l\u00e4uft, kannst du hier schreiben.';
   }
 
   // ── Warteraum-Chats korrekt getaktet ausspielen ───────────────────
