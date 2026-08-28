@@ -1,7 +1,19 @@
 <?php
 /**
- * ArMailAiService v1.3 (27.08.2026)
+ * ArMailAiService v1.4 (28.08.2026)
  *
+ * v1.4: DIE KI KENNT JETZT DIE SPAM-AMPEL. Bisher schrieb das Modell
+ *       einen Text, und erst danach schlug der Tacho unter dem Feld aus —
+ *       der Kunde musste selbst raten, welches Wort das Problem war.
+ *       Zwei Aenderungen: die Formregeln nennen die Spam-Merkmale, die
+ *       MailSpamScoreService bewertet, und der fertige Text laeuft durch
+ *       genau diese Pruefung. Faellt er durch (ueber 45), gibt es EINEN
+ *       zweiten Anlauf, in dem die gefundenen Maengel woertlich als
+ *       Vorgabe mitgehen.
+ *       NUR EIN ZWEITER ANLAUF: ein dritter kostet Zeit und Geld, ohne
+ *       dass die Regeln neue Hinweise haetten. Und der zweite Text wird
+ *       nur genommen, wenn er wirklich besser ist — sonst bliebe eine
+ *       schlechtere Mail stehen, weil sie neuer ist.
  * v1.3: "NEU SCHREIBEN" LIEFERTE OFT NICHTS. Das Modell soll den ganzen
  *       Mailtext in ein JSON-Feld pressen. Wurde die Antwort knapp
  *       (2500 Tokens reichen fuer eine lange Mail mit Vorlagenrahmen
@@ -33,17 +45,24 @@ namespace Glulando\Services;
 
 class ArMailAiService
 {
+    /** Ab hier gilt eine Mail als gefaehrdet — dieselbe Schwelle wie im Tacho. */
+    private const SPAM_LIMIT = 45;
+
     /** Gemeinsame Formregeln fuer beide Betriebsarten. */
     private const FORM = "- body_html: einfaches HTML, nur <p>, <strong>, <ul>, <li>, <br>, <a>. "
         . "{name} wird durch den Vornamen ersetzt und darf stehen bleiben.\n"
         . "- Keine Heils-, Gesundheits- oder Einkommensversprechen (UWG).\n"
         . "- Betreff hoechstens 70 Zeichen, kein CLICKBAIT in Grossbuchstaben.\n"
+        . "- SPAMFILTER: keine Reizwoerter wie gratis, kostenlos, garantiert, risikofrei, "
+        . "jetzt kaufen, letzte Chance, schnell reich, Sonderangebot, Rabatt, Gewinn. "
+        . "Keine Woerter in GROSSBUCHSTABEN, hoechstens ein Ausrufezeichen, hoechstens "
+        . "ein Emoji, keine Kurzlinks (bit.ly und aehnliche), mindestens 40 Woerter Text.\n"
         . "- KEIN Abmeldelink und KEIN Impressum — beides haengt der Versand selbst an.\n\n"
         . 'Antworte AUSSCHLIESSLICH mit validem JSON, ohne Markdown: '
         . '{"subject":"","body_html":""}';
 
     /**
-     * @return array{ok:bool,msg:string,subject?:string,body_html?:string}
+     * @return array{ok:bool,msg:string,subject?:string,body_html?:string,spam?:int}
      */
     public static function rewrite(int $wid, string $subject, string $body,
                                    string $instruction = '', string $ctaUrl = ''): array
@@ -84,6 +103,20 @@ class ArMailAiService
             return ['ok' => false, 'msg' => 'Die KI hat keinen brauchbaren Text geliefert. '
                 . 'Bitte noch einmal versuchen.'];
         }
+        if ($newSub === '') $newSub = $subject;
+
+        // ── Gegenprobe mit derselben Pruefung, die der Tacho anzeigt ──
+        // Ein Text, den die eigene Ampel rot faerbt, darf nicht als
+        // fertiger Vorschlag durchgereicht werden.
+        $chk = MailSpamScoreService::check($newSub, $newBody);
+        if ($chk['score'] > self::SPAM_LIMIT) {
+            $fix = self::retry($wid, $system, $user, $chk, $newSub);
+            if ($fix !== null) {
+                $newSub  = $fix['subject'] !== '' ? $fix['subject'] : $newSub;
+                $newBody = $fix['body_html'];
+                $chk     = $fix['check'];
+            }
+        }
 
         // Link gerettet, falls das Modell ihn unterschlagen hat.
         $cta = trim($ctaUrl);
@@ -92,12 +125,59 @@ class ArMailAiService
                 . 'Hier geht es zum Angebot</a></p>';
         }
 
+        $msg = $compose ? 'Mail geschrieben.' : 'Neu geschrieben.';
+        if ($chk['score'] > self::SPAM_LIMIT) {
+            $msg .= ' Achtung: die Spam-Pruefung ist noch im roten Bereich.';
+        }
+
         return [
             'ok'        => true,
-            'msg'       => $compose ? 'Mail geschrieben.' : 'Neu geschrieben.',
+            'msg'       => $msg,
             'subject'   => $newSub !== '' ? $newSub : $subject,
             'body_html' => $newBody,
+            'spam'      => (int)$chk['score'],
         ];
+    }
+
+    /**
+     * Zweiter Anlauf mit den gefundenen Maengeln als Vorgabe.
+     *
+     * Der neue Text wird nur genommen, wenn seine Bewertung besser ist.
+     * Sonst bliebe eine schlechtere Mail stehen, nur weil sie spaeter
+     * entstanden ist.
+     *
+     * @return array{subject:string,body_html:string,check:array}|null
+     */
+    private static function retry(int $wid, string $system, string $user,
+                                  array $chk, string $fallbackSub): ?array
+    {
+        $names = [];
+        foreach (($chk['issues'] ?? []) as $i) {
+            $t = trim((string)($i['title'] ?? ''));
+            if ($t !== '') $names[] = $t;
+        }
+        if (!$names) return null;
+
+        $u = $user . "\n\nDein erster Entwurf wuerde von Spamfiltern aussortiert.\n"
+            . "Beanstandet wurde: " . implode('; ', array_slice($names, 0, 5)) . ".\n"
+            . "Schreibe die Mail erneut und vermeide genau diese Merkmale. "
+            . "Inhalt, Angebot und vorhandene Links bleiben unveraendert.";
+
+        $raw = self::ask($wid, $system, $u, 4000);
+        if ($raw === null || trim($raw) === '') return null;
+
+        $d = self::parseJson($raw);
+        if (!is_array($d)) $d = self::salvage($raw);
+
+        $b = trim(mb_substr((string)($d['body_html'] ?? ''), 0, 18000));
+        if ($b === '') return null;
+        $s = trim(mb_substr((string)($d['subject'] ?? ''), 0, 200));
+        if ($s === '') $s = $fallbackSub;
+
+        $n = MailSpamScoreService::check($s, $b);
+        if ($n['score'] >= $chk['score']) return null;
+
+        return ['subject' => $s, 'body_html' => $b, 'check' => $n];
     }
 
     /**
