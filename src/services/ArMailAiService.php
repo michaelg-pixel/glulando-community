@@ -1,14 +1,25 @@
 <?php
 /**
- * ArMailAiService v1.4 (28.08.2026)
+ * ArMailAiService v1.5 (28.08.2026)
  *
- * v1.4: DIE KI KENNT JETZT DIE SPAM-AMPEL. Bisher schrieb das Modell
- *       einen Text, und erst danach schlug der Tacho unter dem Feld aus —
- *       der Kunde musste selbst raten, welches Wort das Problem war.
- *       Zwei Aenderungen: die Formregeln nennen die Spam-Merkmale, die
- *       MailSpamScoreService bewertet, und der fertige Text laeuft durch
- *       genau diese Pruefung. Faellt er durch (ueber 45), gibt es EINEN
- *       zweiten Anlauf, in dem die gefundenen Maengel woertlich als
+ * v1.5: ZWEI GETRENNTE SCHWELLEN. Seit MailSpamScoreService v1.2 strenger
+ *       bewertet (ein Geld-Wort allein bringt schon 18 Punkte), wurde die
+ *       Grenze von 45 so oft ueberschritten, dass fast jede "Mail
+ *       schreiben"-Anfrage zwei KI-Aufrufe kostete — bei gleichem Ergebnis
+ *       doppelte Wartezeit und doppelter Preis.
+ *       Jetzt:
+ *       - RETRY_LIMIT (55): ab hier lohnt der zweite Anlauf. Darunter ist
+ *         der Text meist nur wegen des Themas gelb, und ein zweiter
+ *         Versuch aendert daran nichts.
+ *       - WARN_LIMIT (45): ab hier sagt der Hinweistext offen, dass die
+ *         Pruefung anschlaegt. Dieselbe Grenze wie im Tacho, damit Anzeige
+ *         und Meldung nicht auseinanderlaufen.
+ *       Der Kunde sieht also weiterhin ab 45 eine Warnung, aber bezahlt
+ *       den zweiten Aufruf erst ab 55.
+ * v1.4: DIE KI KENNT JETZT DIE SPAM-AMPEL. Die Formregeln nennen die
+ *       Spam-Merkmale, die MailSpamScoreService bewertet, und der fertige
+ *       Text laeuft durch genau diese Pruefung. Faellt er durch, gibt es
+ *       EINEN zweiten Anlauf, in dem die gefundenen Maengel woertlich als
  *       Vorgabe mitgehen.
  *       NUR EIN ZWEITER ANLAUF: ein dritter kostet Zeit und Geld, ohne
  *       dass die Regeln neue Hinweise haetten. Und der zweite Text wird
@@ -45,8 +56,15 @@ namespace Glulando\Services;
 
 class ArMailAiService
 {
-    /** Ab hier gilt eine Mail als gefaehrdet — dieselbe Schwelle wie im Tacho. */
-    private const SPAM_LIMIT = 45;
+    /** Ab hier wird gewarnt — dieselbe Grenze wie die rote Zone im Tacho. */
+    private const WARN_LIMIT = 45;
+
+    /**
+     * Ab hier lohnt ein zweiter KI-Aufruf. Bewusst hoeher als die Warnung:
+     * zwischen 45 und 55 liegt meist nur das Thema selbst, und dagegen
+     * hilft kein Umschreiben — nur ein anderes Angebot.
+     */
+    private const RETRY_LIMIT = 55;
 
     /** Gemeinsame Formregeln fuer beide Betriebsarten. */
     private const FORM = "- body_html: einfaches HTML, nur <p>, <strong>, <ul>, <li>, <br>, <a>. "
@@ -55,8 +73,11 @@ class ArMailAiService
         . "- Betreff hoechstens 70 Zeichen, kein CLICKBAIT in Grossbuchstaben.\n"
         . "- SPAMFILTER: keine Reizwoerter wie gratis, kostenlos, garantiert, risikofrei, "
         . "jetzt kaufen, letzte Chance, schnell reich, Sonderangebot, Rabatt, Gewinn. "
-        . "Keine Woerter in GROSSBUCHSTABEN, hoechstens ein Ausrufezeichen, hoechstens "
-        . "ein Emoji, keine Kurzlinks (bit.ly und aehnliche), mindestens 40 Woerter Text.\n"
+        . "Verbinde ein Geld-Thema NIE mit einem Versprechen (garantiert, ohne "
+        . "Vorkenntnisse, automatisch, im Schlaf) und nenne keine Betraege je Zeitraum "
+        . "(\"500 EUR am Tag\"). Keine Woerter in GROSSBUCHSTABEN, hoechstens ein "
+        . "Ausrufezeichen, hoechstens ein Emoji, keine Kurzlinks (bit.ly und aehnliche), "
+        . "mindestens 40 Woerter Text.\n"
         . "- KEIN Abmeldelink und KEIN Impressum — beides haengt der Versand selbst an.\n\n"
         . 'Antworte AUSSCHLIESSLICH mit validem JSON, ohne Markdown: '
         . '{"subject":"","body_html":""}';
@@ -106,10 +127,11 @@ class ArMailAiService
         if ($newSub === '') $newSub = $subject;
 
         // ── Gegenprobe mit derselben Pruefung, die der Tacho anzeigt ──
-        // Ein Text, den die eigene Ampel rot faerbt, darf nicht als
-        // fertiger Vorschlag durchgereicht werden.
+        // Der zweite Anlauf kostet einen weiteren KI-Aufruf und wird
+        // deshalb erst ab RETRY_LIMIT ausgeloest, nicht schon ab der
+        // Warnschwelle.
         $chk = MailSpamScoreService::check($newSub, $newBody);
-        if ($chk['score'] > self::SPAM_LIMIT) {
+        if ($chk['score'] > self::RETRY_LIMIT) {
             $fix = self::retry($wid, $system, $user, $chk, $newSub);
             if ($fix !== null) {
                 $newSub  = $fix['subject'] !== '' ? $fix['subject'] : $newSub;
@@ -126,8 +148,8 @@ class ArMailAiService
         }
 
         $msg = $compose ? 'Mail geschrieben.' : 'Neu geschrieben.';
-        if ($chk['score'] > self::SPAM_LIMIT) {
-            $msg .= ' Achtung: die Spam-Pruefung ist noch im roten Bereich.';
+        if ($chk['score'] > self::WARN_LIMIT) {
+            $msg .= ' Bitte den Spam-Tacho beachten.';
         }
 
         return [
