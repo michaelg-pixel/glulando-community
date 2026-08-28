@@ -1,34 +1,30 @@
 /**
- * wsf-room-chat-hint.js v3.0 (28.08.2026)
+ * wsf-room-chat-hint.js v3.1 (28.08.2026)
  *
- * ROLLE JETZT: Freischaltung des Live-Chats zum Workshop-Start.
+ * ROLLE: Haelt die Chat-Eingabe im Webinarraum dauerhaft offen.
  * Der frueher hier erzeugte Hinweiskasten ("Chat ist stumm / Antwort per
  * E-Mail", davor der Verweis in die Community) ist ersatzlos entfallen.
  *
  * WARUM: Der Chat soll sich wie ein normaler Chat anfuehlen. Jeder Teilnehmer
- * tippt, sieht seine eigene Nachricht sofort im Verlauf — und nur er sieht sie.
- * Das war technisch schon so (webinar-room.js zeigt eigene Nachrichten lokal
- * an und loggt sie serverseitig), nur hat der Hinweiskasten das Gegenteil
- * behauptet und den Chat als Sackgasse markiert. Ein Kasten, der erklaert
- * warum etwas nicht funktioniert, ist schlechter als ein Chat, der einfach
- * funktioniert.
+ * tippt, sieht seine eigene Nachricht sofort im Verlauf — und nur er sieht sie
+ * (webinar-room.js zeigt eigene Nachrichten lokal an und loggt sie
+ * serverseitig). Eine gesperrte Eingabe wirkt wie ein kaputter Chat, obwohl
+ * es keinen Grund gibt zu sperren: die Nachricht geht ohnehin nur an den
+ * Absender und den Server.
  *
- * WAS BLEIBT: Die Eingabe oeffnet erst, wenn der Workshop laeuft. Vorher gibt
- * es nichts zu kommentieren, und eine Nachricht in den leeren Warteraum
- * bekaeme nie eine Reaktion. wsf-room-chat-gate.js gibt die Eingabe schon
- * 15 Minuten vor Start frei (zusammen mit den Warteraum-Chats) — dieses
- * Skript haelt sie bis zum echten Start zurueck und uebernimmt danach.
+ * WAS ES TUT: wsf-room-chat-gate.js sperrt die Eingabe waehrend der langen
+ * Wartephase (Panel-Zustand). Dieses Skript hebt die Sperre laufend wieder
+ * auf, bis der Workshop laeuft — danach macht chat-gate.js das ohnehin selbst
+ * und der Poller haelt an.
  *
- * Startzeitpunkt wird wie ueberall im Raum erkannt: Countdown-Overlay weg
- * UND Join-Overlay weg.
- *
- * v3.0 28.08.2026: Hinweiskasten entfernt, stattdessen Chat-Freischaltung
- *      zum Start. Raeumt zusaetzlich einen eventuell aus dem Browser-Cache
- *      stammenden alten Kasten (#glChatMuteHint) ab.
+ * v3.1 28.08.2026: Eingabe auch VOR dem Start nutzbar (vorher: erst ab
+ *      Workshop-Beginn freigeschaltet — das ausgegraute Feld im Warteraum
+ *      sah nach Fehler aus).
+ * v3.0 28.08.2026: Hinweiskasten entfernt.
  * v2.1 14.08.2026: Hinweis "Chat stumm, Antwort per E-Mail".
  * v2.0 14.08.2026: Deaktiviert (No-Op).
  *
- * Additiv: eigene Datei, kein Eingriff in webinar-room.js oder chat-gate.js.
+ * Additiv: eigene Datei, kein Eingriff in webinar-room.js.
  * Kein MutationObserver — setInterval mit Guard.
  */
 (function () {
@@ -39,10 +35,9 @@
   if (!input && !sendBtn) return;
 
   var cd = document.getElementById('glCountdown');
-  var PLACEHOLDER_WAIT = 'Chat \u00f6ffnet mit dem Start';
-  var PLACEHOLDER_OPEN = 'Schreibe eine Nachricht \u2026';
+  var PLACEHOLDER = 'Schreibe eine Nachricht \u2026';
 
-  var opened = false, iv = null;
+  var iv = null;
 
   function visible(el) {
     if (!el) return false;
@@ -62,31 +57,19 @@
     if (old && old.parentNode) old.parentNode.removeChild(old);
   }
 
-  function lock() {
-    if (input && !input.disabled) {
-      input.disabled = true;
-      input.placeholder = PLACEHOLDER_WAIT;
-    } else if (input && input.placeholder !== PLACEHOLDER_WAIT) {
-      input.placeholder = PLACEHOLDER_WAIT;
-    }
-    if (sendBtn) sendBtn.disabled = true;
-  }
-
-  function open() {
-    if (opened) return;
-    opened = true;
+  function unlock() {
     if (input) {
-      input.disabled = false;
-      input.placeholder = PLACEHOLDER_OPEN;
+      if (input.disabled) input.disabled = false;
+      if (input.placeholder !== PLACEHOLDER) input.placeholder = PLACEHOLDER;
     }
-    if (sendBtn) sendBtn.disabled = false;
-    dropOldHint();
-    if (iv) { clearInterval(iv); iv = null; }
+    if (sendBtn && sendBtn.disabled) sendBtn.disabled = false;
   }
 
   function tick() {
     dropOldHint();
-    if (playing()) open(); else lock();
+    unlock();
+    // Ab Workshop-Start haelt chat-gate.js die Eingabe selbst offen.
+    if (playing() && iv) { clearInterval(iv); iv = null; }
   }
 
   iv = setInterval(tick, 500);
