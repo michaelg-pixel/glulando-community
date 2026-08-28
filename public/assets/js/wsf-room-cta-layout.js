@@ -1,5 +1,5 @@
 /**
- * glulando.de — wsf-room-cta-layout.js v1.3 (28.08.2026)
+ * glulando.de — wsf-room-cta-layout.js v1.4 (28.08.2026)
  *
  * Layout-Umschaltung im Webinarraum, sobald der CTA einblendet:
  *  1) Der CTA-Block (#glCta) wandert in die Chat-Spalte. Nachrichtenliste und
@@ -9,12 +9,13 @@
  *     volle Playerbreite. Bewusst flach gehalten, damit das Video nicht
  *     nennenswert schrumpft.
  *
- * v1.3 28.08.2026: Beide CTAs oeffnen im SELBEN Fenster. Die Leiste bekommt
- *      kein target="_blank" mehr, und ein evtl. in der View gesetztes target
- *      am Box-Link wird entfernt (auch laufend in sync(), falls der Link neu
- *      gerendert wird). Grund: der Kaufabschluss soll den Besucher aus dem
- *      Webinarraum heraus in die Bestellung fuehren, statt einen zweiten Tab
- *      zu oeffnen (mobil bricht das die Session-Wahrnehmung).
+ * v1.4 28.08.2026: Rueckbau von v1.3 — beide CTAs (Leiste unter dem Video und
+ *      Box rechts neben dem Video) oeffnen wieder in einem NEUEN Fenster:
+ *      target="_blank" + rel="noopener noreferrer". Grund: das laufende
+ *      Webinar soll im Tab stehen bleiben, waehrend die Bestellung separat
+ *      geoeffnet wird. Wird laufend in sync() nachgezogen, falls der Link
+ *      neu gerendert wird. Nach Ablauf greift weiter die Sperre (href weg).
+ * v1.3 28.08.2026: Beide CTAs oeffneten im selben Fenster (durch v1.4 ersetzt).
  * v1.2 28.08.2026: Guard-Flag window.__glWsfCtaLayout. Die Datei wird in
  *      webinarraum.php eingebunden; sollte sie zusaetzlich ueber einen
  *      anderen Weg geladen werden, laeuft sie nur einmal (sonst zwei Leisten).
@@ -52,11 +53,13 @@
   var L1 = 'NUR 150 Plätze zur Verfügung.';
   var L2 = 'Hier sichern';
 
-  /** v1.3: im selben Tab oeffnen. */
-  function sameTab(a) {
-    if (!a) return;
-    if (a.hasAttribute('target')) a.removeAttribute('target');
-    if (a.hasAttribute('rel')) a.removeAttribute('rel');
+  /** v1.4: in neuem Fenster oeffnen (nur solange der Link aktiv ist). */
+  function newTab(a) {
+    if (!a || !a.getAttribute('href')) return;
+    if (a.getAttribute('target') !== '_blank') a.setAttribute('target', '_blank');
+    if (a.getAttribute('rel') !== 'noopener noreferrer') {
+      a.setAttribute('rel', 'noopener noreferrer');
+    }
   }
 
   // ── Styles ────────────────────────────────────────────────────
@@ -122,7 +125,7 @@
     bar = document.createElement('a');
     bar.className = 'gl-wr-ctabar';
     if (href) bar.setAttribute('href', href);
-    // v1.3: kein target — gleiches Fenster.
+    newTab(bar); // v1.4: neues Fenster
 
     fillLabel(bar);
     var tm = document.createElement('span');
@@ -161,12 +164,12 @@
 
   // ── Timer spiegeln + Sperre nach Ablauf uebernehmen ───────────
   function sync() {
-    sameTab(link);
+    var dead = link.getAttribute('aria-disabled') === 'true' || !link.getAttribute('href');
+    if (!dead) newTab(link);
     if (!bar) return;
     var exp = box.querySelector('.exp');
     var tm = bar.querySelector('.tm');
     if (exp && tm) tm.textContent = exp.textContent || '';
-    var dead = link.getAttribute('aria-disabled') === 'true' || !link.getAttribute('href');
     if (dead) {
       bar.classList.add('off');
       bar.removeAttribute('href');
@@ -184,7 +187,7 @@
     if (!vis) return;
     done = true;
     clearInterval(watch);
-    sameTab(link);
+    newTab(link);
     fillLabel(link);
     buildBar();
     moveToChat();
