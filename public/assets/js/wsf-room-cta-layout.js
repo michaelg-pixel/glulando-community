@@ -1,5 +1,5 @@
 /**
- * glulando.de — wsf-room-cta-layout.js v1.1 (28.08.2026)
+ * glulando.de — wsf-room-cta-layout.js v1.2 (28.08.2026)
  *
  * Layout-Umschaltung im Webinarraum, sobald der CTA einblendet:
  *  1) Der CTA-Block (#glCta) wandert in die Chat-Spalte. Nachrichtenliste und
@@ -9,6 +9,9 @@
  *     volle Playerbreite. Bewusst flach gehalten, damit das Video nicht
  *     nennenswert schrumpft.
  *
+ * v1.2 28.08.2026: Guard-Flag window.__glWsfCtaLayout. Die Datei wird in
+ *      webinarraum.php eingebunden; sollte sie zusaetzlich ueber einen
+ *      anderen Weg geladen werden, laeuft sie nur einmal (sonst zwei Leisten).
  * v1.1 28.08.2026: Optik. Die Angebotsbox ist nicht mehr gruen, sondern weiss
  *      (Karte mit Rahmen) — das 3D-Cover steht damit auf weissem Grund statt
  *      auf einer gruenen Flaeche. Beide CTAs (Box + Leiste unter dem Video)
@@ -26,6 +29,9 @@
  */
 (function () {
   'use strict';
+
+  if (window.__glWsfCtaLayout) return;
+  window.__glWsfCtaLayout = true;
 
   var box = document.getElementById('glCta');
   if (!box) return;
