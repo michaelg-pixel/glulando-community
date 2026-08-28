@@ -1,5 +1,5 @@
 /**
- * glulando.de — wsf-room-cta-patch.js v1.3.1 (28.08.2026)
+ * glulando.de — wsf-room-cta-patch.js v1.3.2 (28.08.2026)
  *
  * Drei Korrekturen an der CTA-Einblendung im Webinarraum. Additiv, eigene
  * Datei — webinar-room.js bleibt unangetastet.
@@ -40,8 +40,10 @@
  *    laengst abgelaufenen CTA sofort eingeblendet. Ab off > cta.sec +
  *    cta.expires bleibt der Poll still; dort greift wieder das Original.
  *
- * v1.2 28.08.2026: Cache-Bust auf ?v=3 fuer wsf-room-cta-layout.js — dort
- *    oeffnen die CTAs jetzt im selben Fenster statt in einem neuen Tab.
+ * v1.3.2 28.08.2026: Cache-Bust auf ?v=4 fuer wsf-room-cta-layout.js — dort
+ *    oeffnen beide CTAs (Leiste unter dem Video, Box daneben) wieder in einem
+ *    NEUEN Fenster.
+ * v1.2 28.08.2026: Cache-Bust auf ?v=3 fuer wsf-room-cta-layout.js.
  * v1.1 28.08.2026: Laedt am Ende wsf-room-cta-layout.js nach. Diese Datei
  *    steckt den CTA in die Chat-Spalte und setzt eine breite CTA-Leiste unter
  *    den Player. Nachladen statt fester <script>-Zeile in webinarraum.php:
@@ -63,7 +65,7 @@
   // v1.1: Layout-Patch nachladen (laeuft auch ohne konfigurierten Ablauf).
   (function () {
     var s = document.createElement('script');
-    s.src = '/assets/js/wsf-room-cta-layout.js?v=3';
+    s.src = '/assets/js/wsf-room-cta-layout.js?v=4';
     s.defer = true;
     document.body.appendChild(s);
   })();
