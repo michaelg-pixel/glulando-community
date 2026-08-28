@@ -1,21 +1,22 @@
 <?php
 /**
- * MailSpamScoreService v1.1 (28.08.2026)
+ * MailSpamScoreService v1.2 (28.08.2026)
  *
+ * v1.2: STRENGER. Die Gewichte waren zu milde: ein einzelnes Reizwort
+ *       kostete gar nichts, zwei zusammen neun Punkte, und ein reines
+ *       Geld-Thema blieb gruen. In der Praxis reicht Filtern schon EIN
+ *       eindeutiges Wort. Neu:
+ *       - ein Reizwort: +10, zwei bis vier: +22, fuenf und mehr: +32
+ *       - Geld-Thema allein: +18 (gelb, nicht mehr gruen)
+ *       - Geld-Thema mit Versprechen: +38 (rot, sobald irgendetwas
+ *         dazukommt)
+ *       - Betrag je Zeitraum: +20
+ *       Die Zonengrenzen 20 / 45 bleiben, damit der Tacho im Frontend
+ *       nicht angefasst werden muss.
  * v1.1: GELD-THEMA ZWEISTUFIG. "Geld verdienen" schlug bisher gar nicht
  *       an — nur die Wendung "geld verdienen ohne" stand in der Liste.
- *       Es hart als Reizwort zu werten waere aber genauso falsch: die
- *       Nische ist Online-Business, jede zweite legitime Mail handelt
- *       davon. Sie alle gelb zu faerben, wuerde die Anzeige entwerten.
- *       Deshalb jetzt zwei Stufen:
- *       - Geld-Wort allein: +5 und ein Hinweis. Die Mail bleibt gruen,
- *         der Absender weiss aber, dass ab hier die Formulierung zaehlt.
- *       - Geld-Wort ZUSAMMEN mit einem Versprechen (garantiert, ohne
- *         Vorkenntnisse, automatisch, ueber Nacht): +18. Genau diese
- *         Kombination filtern Gmail und Outlook.
- *       - Konkreter Betrag je Zeitraum ("500 EUR am Tag"): +14.
- *       Aus TRIGGER entfernt, weil hier praeziser abgedeckt:
- *       "geld verdienen ohne" und "passives einkommen garantiert".
+ *       Aus TRIGGER entfernt, weil ueber MONEY + PROMISE praeziser
+ *       abgedeckt: "geld verdienen ohne", "passives einkommen garantiert".
  * v1.0: Regelwerk, 0..100.
  *
  * Bewertet eine E-Mail VOR dem Versand auf typische Spam-Merkmale und gibt
@@ -53,8 +54,10 @@ class MailSpamScoreService
     ];
 
     /**
-     * Geld-Thema. Fuer sich genommen voellig in Ordnung — deshalb nur ein
-     * leichter Aufschlag. Gefaehrlich wird es erst mit einem Versprechen.
+     * Geld-Thema. Erlaubt, aber nie unbeobachtet: schon der blosse Bezug
+     * hebt die Mail in die gelbe Zone, weil Filter genau hier genauer
+     * hinsehen. Mit einem Versprechen daneben wird daraus ein harter
+     * Treffer.
      */
     private const MONEY = [
         'geld verdienen', 'geld zu verdienen', 'passives einkommen',
@@ -119,36 +122,41 @@ class MailSpamScoreService
         }
 
         // ── Reizwoerter ────────────────────────────────────────────
+        // EIN Wort reicht. Filter arbeiten nicht mit Mehrheiten — ein
+        // eindeutiges Reizwort im Betreff kann allein den Ausschlag geben.
         $hits = self::find(self::TRIGGER, $all);
         if (count($hits) >= 5) {
-            $score += 20;
+            $score += 32;
             $issues[] = ['Viele Reizwoerter', 'Gefunden: ' . implode(', ', array_slice($hits, 0, 6)) . '. Bitte umformulieren.'];
         } elseif (count($hits) >= 2) {
-            $score += 9;
+            $score += 22;
             $issues[] = ['Reizwoerter', 'Gefunden: ' . implode(', ', $hits) . '.'];
+        } elseif (count($hits) === 1) {
+            $score += 10;
+            $issues[] = ['Reizwort', 'Gefunden: ' . $hits[0] . '. Schon ein einzelnes solches Wort faellt Filtern auf.'];
         }
 
         // ── Geld-Thema ─────────────────────────────────────────────
-        // Das Thema allein ist harmlos. Die Filter reagieren auf das
-        // Versprechen daneben — also wird genau das bewertet.
+        // Geld-Bezug allein reicht schon fuer die gelbe Zone. Kommt ein
+        // Versprechen dazu, ist die Mail praktisch verloren.
         $money = self::find(self::MONEY, $all);
         if ($money) {
             $prom = self::find(self::PROMISE, $all);
             if ($prom) {
-                $score += 18;
+                $score += 38;
                 $issues[] = ['Geld-Versprechen',
                     'Die Verbindung von "' . $money[0] . '" mit "' . $prom[0] . '" ist eines der '
                     . 'am haertesten gefilterten Muster. Nenne lieber, was konkret drinsteckt.'];
             } else {
-                $score += 5;
-                $issues[] = ['Geld-Thema erkannt',
-                    'Das ist erlaubt und oft noetig. Ab hier zaehlt die Formulierung: '
-                    . 'keine Versprechen, keine Betraege, keine Zeitangaben.'];
+                $score += 18;
+                $issues[] = ['Geld-Thema',
+                    'Filter pruefen Mails mit Geld-Bezug deutlich schaerfer. Erlaubt ist '
+                    . 'das, aber jedes weitere Merkmal faellt jetzt doppelt ins Gewicht.'];
             }
         }
 
         if (self::amount($all)) {
-            $score += 14;
+            $score += 20;
             $issues[] = ['Betrag je Zeitraum',
                 'Angaben wie "500 EUR am Tag" sind ein klassisches Spam-Muster '
                 . 'und in der Werbung ausserdem heikel (UWG).'];
