@@ -1,6 +1,22 @@
 <?php
 /**
- * MailSpamScoreService v1.0 (27.08.2026)
+ * MailSpamScoreService v1.1 (28.08.2026)
+ *
+ * v1.1: GELD-THEMA ZWEISTUFIG. "Geld verdienen" schlug bisher gar nicht
+ *       an — nur die Wendung "geld verdienen ohne" stand in der Liste.
+ *       Es hart als Reizwort zu werten waere aber genauso falsch: die
+ *       Nische ist Online-Business, jede zweite legitime Mail handelt
+ *       davon. Sie alle gelb zu faerben, wuerde die Anzeige entwerten.
+ *       Deshalb jetzt zwei Stufen:
+ *       - Geld-Wort allein: +5 und ein Hinweis. Die Mail bleibt gruen,
+ *         der Absender weiss aber, dass ab hier die Formulierung zaehlt.
+ *       - Geld-Wort ZUSAMMEN mit einem Versprechen (garantiert, ohne
+ *         Vorkenntnisse, automatisch, ueber Nacht): +18. Genau diese
+ *         Kombination filtern Gmail und Outlook.
+ *       - Konkreter Betrag je Zeitraum ("500 EUR am Tag"): +14.
+ *       Aus TRIGGER entfernt, weil hier praeziser abgedeckt:
+ *       "geld verdienen ohne" und "passives einkommen garantiert".
+ * v1.0: Regelwerk, 0..100.
  *
  * Bewertet eine E-Mail VOR dem Versand auf typische Spam-Merkmale und gibt
  * einen Wert von 0 (unauffaellig) bis 100 (wird sehr wahrscheinlich
@@ -9,8 +25,7 @@
  * REGELN STATT KI ALS GRUNDLAGE: die Pruefung muss bei jedem Tastendruck
  * bezahlbar und sofort sein. Ein KI-Aufruf je Zeichen waere weder das eine
  * noch das andere. Die Regeln bilden nach, worauf Spamassassin und die
- * Filter von Gmail und Outlook tatsaechlich achten. Eine KI-Zweitmeinung
- * kann derselbe Controller spaeter zusaetzlich anbieten.
+ * Filter von Gmail und Outlook tatsaechlich achten.
  *
  * KEIN URTEIL UEBER DEN INHALT: geprueft wird die Form — Grossschreibung,
  * Ausrufezeichen, Reizwoerter, Verhaeltnis von Text zu Links und Bildern.
@@ -29,12 +44,32 @@ class MailSpamScoreService
     private const TRIGGER = [
         'gratis', 'kostenlos', '100% kostenlos', 'garantiert', 'risikofrei',
         'jetzt kaufen', 'sofort kaufen', 'nur heute', 'letzte chance',
-        'schnell reich', 'reich werden', 'geld verdienen ohne', 'passives einkommen garantiert',
+        'schnell reich', 'reich werden',
         'wundermittel', 'abnehmen ohne', 'klicken sie hier', 'klick hier',
         'sonderangebot', 'rabatt', 'gewinn', 'gewinnspiel', 'bargeld',
         'viagra', 'casino', 'kredit ohne schufa', 'schuldenfrei',
         'free', 'buy now', 'click here', 'act now', 'limited time',
         'make money', 'no risk', 'winner', 'congratulations', 'urgent',
+    ];
+
+    /**
+     * Geld-Thema. Fuer sich genommen voellig in Ordnung — deshalb nur ein
+     * leichter Aufschlag. Gefaehrlich wird es erst mit einem Versprechen.
+     */
+    private const MONEY = [
+        'geld verdienen', 'geld zu verdienen', 'passives einkommen',
+        'nebenverdienst', 'nebeneinkommen', 'zusatzeinkommen',
+        'finanzielle freiheit', 'schnelles geld', 'online einkommen',
+        'verdienen', 'einkommen', 'umsatz machen',
+    ];
+
+    /** Verstaerker. Erst die Verbindung mit einem Geld-Wort zaehlt. */
+    private const PROMISE = [
+        'garantiert', 'ohne aufwand', 'ohne arbeit', 'ohne vorkenntnisse',
+        'ohne erfahrung', 'ohne startkapital', 'ohne risiko', 'automatisch',
+        'ueber nacht', 'über nacht', 'in wenigen tagen', 'in nur',
+        'jeder kann', 'ganz einfach', 'kinderleicht', 'nebenbei',
+        'im schlaf', 'auf autopilot', 'sofort', 'schnell',
     ];
 
     /**
@@ -45,6 +80,7 @@ class MailSpamScoreService
         $subject = trim($subject);
         $text    = self::plain($html);
         $words   = self::wordCount($text);
+        $all     = mb_strtolower($subject . ' ' . $text);
 
         $issues = [];
         $score  = 0;
@@ -83,13 +119,39 @@ class MailSpamScoreService
         }
 
         // ── Reizwoerter ────────────────────────────────────────────
-        $hits = self::triggers($subject . ' ' . $text);
+        $hits = self::find(self::TRIGGER, $all);
         if (count($hits) >= 5) {
             $score += 20;
             $issues[] = ['Viele Reizwoerter', 'Gefunden: ' . implode(', ', array_slice($hits, 0, 6)) . '. Bitte umformulieren.'];
         } elseif (count($hits) >= 2) {
             $score += 9;
             $issues[] = ['Reizwoerter', 'Gefunden: ' . implode(', ', $hits) . '.'];
+        }
+
+        // ── Geld-Thema ─────────────────────────────────────────────
+        // Das Thema allein ist harmlos. Die Filter reagieren auf das
+        // Versprechen daneben — also wird genau das bewertet.
+        $money = self::find(self::MONEY, $all);
+        if ($money) {
+            $prom = self::find(self::PROMISE, $all);
+            if ($prom) {
+                $score += 18;
+                $issues[] = ['Geld-Versprechen',
+                    'Die Verbindung von "' . $money[0] . '" mit "' . $prom[0] . '" ist eines der '
+                    . 'am haertesten gefilterten Muster. Nenne lieber, was konkret drinsteckt.'];
+            } else {
+                $score += 5;
+                $issues[] = ['Geld-Thema erkannt',
+                    'Das ist erlaubt und oft noetig. Ab hier zaehlt die Formulierung: '
+                    . 'keine Versprechen, keine Betraege, keine Zeitangaben.'];
+            }
+        }
+
+        if (self::amount($all)) {
+            $score += 14;
+            $issues[] = ['Betrag je Zeitraum',
+                'Angaben wie "500 EUR am Tag" sind ein klassisches Spam-Muster '
+                . 'und in der Werbung ausserdem heikel (UWG).'];
         }
 
         // ── Grossschreibung und Ausrufezeichen im Text ────────────
@@ -152,6 +214,15 @@ class MailSpamScoreService
         return 'Landet wahrscheinlich im Spam';
     }
 
+    /** Betrag mit Zeitraum, in beiden Reihenfolgen. */
+    private static function amount(string $low): bool
+    {
+        $zeit = '(?:am tag|pro tag|t[äa]glich|pro woche|w[öo]chentlich|im monat|pro monat|monatlich)';
+        $geld = '(?:\d{2,6}\s?(?:€|eur|euro))';
+        if (preg_match('/' . $geld . '.{0,25}' . $zeit . '/u', $low)) return true;
+        return (bool)preg_match('/' . $zeit . '.{0,25}' . $geld . '/u', $low);
+    }
+
     private static function plain(string $html): string
     {
         $t = preg_replace('#<(br|/p|/div|/tr|/li)[^>]*>#i', "\n", $html);
@@ -180,14 +251,14 @@ class MailSpamScoreService
         return mb_strlen($upper) / max(1, mb_strlen($letters));
     }
 
-    private static function triggers(string $s): array
+    /** Treffer aus einer Wortliste. Erwartet bereits kleingeschriebenen Text. */
+    private static function find(array $list, string $low): array
     {
-        $low = mb_strtolower($s);
         $out = [];
-        foreach (self::TRIGGER as $w) {
+        foreach ($list as $w) {
             if (str_contains($low, $w)) $out[] = $w;
         }
-        return array_slice(array_unique($out), 0, 10);
+        return array_slice(array_values(array_unique($out)), 0, 10);
     }
 
     private static function links(string $html): array
