@@ -1,7 +1,16 @@
 <?php
 /**
- * glulando — Standalone Zugangs-Seite v2.7
+ * glulando — Standalone Zugangs-Seite v2.8
  * Keine SPA, kein 500-Script-Overhead. Laedt in Millisekunden.
+ *
+ * v2.8 28.08.2026: EINLADUNG ZEIGT DEN WERBER, NICHT DEN BETREIBER.
+ *   Der Chip im Header war fest auf webapps.logo_url gesetzt — bewarb ein
+ *   Mitglied das Angebot ueber seinen Empfehlungslink, stand ueber
+ *   "{Vorname} hat dich eingeladen" trotzdem das Foto des Community-
+ *   Betreibers. Jetzt wird users.avatar_url des Werbers mitgeladen und
+ *   bevorzugt angezeigt (rund, wie ein Profilbild). Fallback-Kette:
+ *   Avatar -> Community-Logo -> kein Chip. Betrifft ausschliesslich die
+ *   Einladungsansicht; die normale Zugangsansicht bleibt beim Logo.
  *
  * v2.7 22.08.2026: + ZIEL-SPACE. Steht ?openSpace={id} in der URL (z.B. der
  *   Link unter einem YouTube-Video, der in einen bestimmten Space fuehren
@@ -97,7 +106,8 @@ try {
  * v2.5 / v2.5.1: Einladung + Willkommensgeschenk serverseitig aufloesen.
  * Quelle ist AUSSCHLIESSLICH ?ref_code= / ?ref= der aktuellen URL —
  * bewusst NICHT das 30-Tage-Cookie gl_ref (siehe Bug v2.5).
- * Datensparsam: nur Vorname des Werbers + Geschenk-Anzeige, sonst nichts.
+ * Datensparsam: nur Vorname + Profilbild des Werbers und die Geschenk-
+ * Anzeige, sonst nichts (keine E-Mail, keine IDs).
  * Fail-safe: bei jedem Problem bleibt $invite null -> bisheriges Verhalten.
  */
 $invite = null;
@@ -108,7 +118,7 @@ try {
     if ($rawCode !== '' && preg_match('/^[a-zA-Z0-9_\-]{3,100}$/', $rawCode)) {
         $db = $db ?: \Glulando\Core\Database::getInstance();
         $row = $db->queryOne(
-            "SELECT a.webapp_id, a.welcome_gift_ref, u.first_name, u.name
+            "SELECT a.webapp_id, a.welcome_gift_ref, u.first_name, u.name, u.avatar_url
                FROM affiliates a
                JOIN users u ON u.id = a.user_id
               WHERE a.promo_code = ? AND a.status = 'active'
@@ -119,6 +129,11 @@ try {
             $first = trim((string)($row->first_name ?? ''));
             if ($first === '') $first = trim(explode(' ', (string)($row->name ?? ''))[0]);
 
+            // v2.8: Profilbild des Werbers. Nur relative Uploads oder https —
+            // ein manipulierter Wert soll kein fremdes Ziel einbinden koennen.
+            $av = trim((string)($row->avatar_url ?? ''));
+            if ($av !== '' && !preg_match('#^(/uploads/|https://)#i', $av)) $av = '';
+
             $giftWid = (int)($row->webapp_id ?: $wid);
             $inviteWid = $giftWid;
             $gift = \Glulando\Services\ReferralGiftService::sanitizeChoice(
@@ -127,7 +142,8 @@ try {
             );
 
             $invite = [
-                'name' => $first !== '' ? $first : null,
+                'name'   => $first !== '' ? $first : null,
+                'avatar' => $av !== '' ? $av : null,
                 'gift' => $gift ? [
                     'type'  => $gift['type'],
                     'title' => $gift['title'],
@@ -197,7 +213,15 @@ if ($showInvite) {
     }
 
     $badge = $who ? (htmlspecialchars($who) . ' hat dich eingeladen') : 'Du wurdest eingeladen';
-    $chip = $logoUrl ? '<img class="hdr-chip" src="' . htmlspecialchars($logoUrl) . '" alt="">' : '';
+
+    // v2.8: Bild des WERBERS zuerst — er wirbt, nicht der Betreiber.
+    // Fallback-Kette: Avatar (rund) -> Community-Logo (eckig) -> kein Chip.
+    $chipSrc = $invite['avatar'] ?: $logoUrl;
+    $chipCls = $invite['avatar'] ? 'hdr-chip hdr-chip-av' : 'hdr-chip';
+    $chip = $chipSrc
+        ? '<img class="' . $chipCls . '" src="' . htmlspecialchars($chipSrc) . '" alt="" loading="eager">'
+        : '';
+
     $invHdr = $chip .
         '<div class="hdr-badge"><span>&#127881;</span><span>' . $badge . '</span></div>'
       . '<h1>' . htmlspecialchars($h1) . '</h1>'
@@ -274,6 +298,7 @@ body.gl-sticky{padding-bottom:84px}
 .hdr::after{content:'';position:absolute;inset:0;pointer-events:none;background:radial-gradient(85% 70% at 15% -15%,rgba(16,185,129,.42),rgba(16,185,129,0) 62%),radial-gradient(70% 60% at 95% 110%,rgba(99,102,241,.30),rgba(99,102,241,0) 60%)}
 .hdr>*{position:relative;z-index:1}
 .hdr-chip{width:44px;height:44px;border-radius:12px;object-fit:cover;margin:0 auto 10px;display:block;border:1.5px solid rgba(255,255,255,.35);box-shadow:0 4px 14px rgba(0,0,0,.3)}
+.hdr-chip-av{width:52px;height:52px;border-radius:50%;border:2px solid rgba(255,255,255,.55)}
 .hdr-logo{width:56px;height:56px;border-radius:14px;object-fit:cover;margin:0 auto 12px;display:block;border:2px solid rgba(255,255,255,.3)}
 .hdr-ico{font-size:42px;margin-bottom:8px;line-height:1}
 .hdr h1{font-size:25px;font-weight:800;margin:0;line-height:1.2;letter-spacing:-.6px;text-shadow:0 1px 12px rgba(0,0,0,.25)}
