@@ -1,5 +1,16 @@
 /**
- * member-ar-rte.js v1.0 (27.08.2026)
+ * member-ar-rte.js v1.1 (28.08.2026)
+ *
+ * v1.1 — FORMATIEREN AUF DEM HANDY: die Knoepfe blieben auf Android und
+ * iOS wirkungslos. Zwei Gruende, beide behoben:
+ *   1) preventDefault() auf touchstart unterdrueckt in Chrome/Android das
+ *      nachfolgende click-Ereignis komplett — der Knopf loeste nie aus.
+ *      Der Griff liegt jetzt allein auf mousedown (Maus) und click.
+ *   2) Beim Antippen eines Knopfes verliert die Schreibflaeche auf dem
+ *      Handy den Fokus und damit die Markierung. execCommand hatte danach
+ *      nichts mehr zu formatieren und createLink keinen Text. Die letzte
+ *      Markierung wird deshalb gemerkt und vor jedem Befehl wieder
+ *      gesetzt — auch nach einem prompt(), das ebenfalls den Fokus nimmt.
  *
  * Bedien-Editor fuer die Mail-Textfelder des Autoresponders. Statt roher
  * HTML-Zeilen sieht der Kunde seinen Text und eine Leiste mit Fett,
@@ -11,14 +22,7 @@
  * so kann der Rahmen weder zerschrieben noch verschachtelt werden.
  *
  * LINKS WERDEN AUTOMATISCH GEMESSEN. ArTrackingService::decorate schreibt
- * beim Versand jeden http-Link auf die eigene Zaehl-Adresse um. Der Kunde
- * fuegt also normale Links ein; die Messung kommt von allein. Der Hinweis
- * darunter sagt das, sonst sucht man nach einem Schalter, den es nicht
- * braucht.
- *
- * WARUM WAECHTER STATT EINGRIFF: dieselbe Leiste in drei gewachsenen
- * Editoren. Faellt dieses Blatt aus, bleiben alle drei unveraendert
- * benutzbar — dann steht dort wieder das nackte Textfeld.
+ * beim Versand jeden http-Link auf die eigene Zaehl-Adresse um.
  *
  * Kein MutationObserver — Intervall mit Wachflagge am Feld selbst.
  */
@@ -55,9 +59,10 @@
       '.gl-arrte-tb{display:flex;gap:4px;overflow-x:auto;-webkit-overflow-scrolling:touch;' +
         'padding:6px;background:#f8fafc;border-bottom:1px solid #e2e8f0;scrollbar-width:none}' +
       '.gl-arrte-tb::-webkit-scrollbar{display:none}' +
-      '.gl-arrte-tb button{flex-shrink:0;min-width:36px;height:36px;padding:0 10px;' +
+      '.gl-arrte-tb button{flex-shrink:0;min-width:38px;height:38px;padding:0 10px;' +
         'border:1px solid #e2e8f0;border-radius:8px;background:#fff;color:#1e293b;' +
         'font-size:13px;font-family:inherit;line-height:1;cursor:pointer;' +
+        '-webkit-tap-highlight-color:transparent;touch-action:manipulation;' +
         'display:inline-flex;align-items:center;justify-content:center;white-space:nowrap}' +
       '.gl-arrte-tb button:active{transform:scale(.94)}' +
       '.gl-arrte-tb button.on{background:#ECFEFF;border-color:#0891B2;color:#155E75}' +
@@ -81,15 +86,19 @@
     document.head.appendChild(s);
   }
 
+  /**
+   * Kein preventDefault auf touchstart — Chrome/Android verwirft danach
+   * das click-Ereignis, der Knopf bliebe stumm. Auf dem Handy darf die
+   * Flaeche den Fokus also verlieren; die Markierung holt restore()
+   * zurueck.
+   */
   function btn(label, title, fn) {
     var b = document.createElement('button');
     b.type = 'button';
     b.innerHTML = label;
     b.title = title;
     b.setAttribute('aria-label', title);
-    // Fokus im Text halten, sonst geht die Markierung beim Antippen verloren.
     b.addEventListener('mousedown', function (e) { e.preventDefault(); });
-    b.addEventListener('touchstart', function (e) { e.preventDefault(); }, { passive: false });
     b.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); fn(b); });
     return b;
   }
@@ -120,6 +129,31 @@
 
     var frame = { pre: '', post: '' };
     var last = '';
+    var mark = null;   // zuletzt gesehene Markierung innerhalb der Flaeche
+
+    /** Markierung merken, solange sie noch im Editor liegt. */
+    function save() {
+      var s = window.getSelection();
+      if (!s || !s.rangeCount) return;
+      var r = s.getRangeAt(0);
+      if (area.contains(r.commonAncestorContainer)) {
+        try { mark = r.cloneRange(); } catch (e) {}
+      }
+    }
+
+    /** Fokus und Markierung zurueckholen, bevor ein Befehl laeuft. */
+    function restore() {
+      try { area.focus(); } catch (e) {}
+      if (!mark) return;
+      try {
+        var s = window.getSelection();
+        s.removeAllRanges();
+        s.addRange(mark);
+      } catch (e) {}
+    }
+
+    function onSelChange() { save(); }
+    document.addEventListener('selectionchange', onSelChange);
 
     /** Feldinhalt in den Editor holen. */
     function load() {
@@ -128,6 +162,7 @@
       frame.post = p.post;
       area.innerHTML = p.body;
       src.value = p.body;
+      mark = null;
       last = ta.value;
     }
 
@@ -140,21 +175,22 @@
       if (fire) { try { ta.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {} }
     }
 
-    // Im Quelltext-Modus liegt die Wahrheit im Textfeld darunter. Ein
-    // Einfuegen in die versteckte Flaeche waere beim naechsten sync() weg.
+    // Im Quelltext-Modus liegt die Wahrheit im Textfeld darunter.
     function locked() { return wrap.classList.contains('src'); }
 
     function cmd(c, arg) {
       if (locked()) return;
-      area.focus();
+      restore();
       try { document.execCommand(c, false, arg || null); } catch (e) {}
+      save();
       sync(true);
     }
 
     function insert(html) {
       if (locked()) return;
-      area.focus();
+      restore();
       try { document.execCommand('insertHTML', false, html); } catch (e) {}
+      save();
       sync(true);
     }
 
@@ -163,8 +199,9 @@
     tb.appendChild(btn('&bull;', 'Aufz\u00e4hlung', function () { cmd('insertUnorderedList'); }));
 
     tb.appendChild(btn('\uD83D\uDD17 Link', 'Link einf\u00fcgen', function () {
-      var sel = window.getSelection();
-      var hasSel = sel && sel.rangeCount && !sel.isCollapsed;
+      // Auf die gemerkte Markierung schauen, nicht auf die aktuelle: der
+      // Fingertipp auf den Knopf hat sie auf dem Handy schon geloescht.
+      var hasSel = !!(mark && !mark.collapsed);
       var url = normUrl(prompt('Link-Adresse:', 'https://'));
       if (!url) return;
       if (hasSel) { cmd('createLink', url); return; }
@@ -190,7 +227,7 @@
     tb.appendChild(btn('&lt;/&gt;', 'HTML-Quelltext', function (b) {
       var on = wrap.classList.toggle('src');
       if (on) { src.value = area.innerHTML; b.classList.add('on'); }
-      else { area.innerHTML = src.value; b.classList.remove('on'); }
+      else { area.innerHTML = src.value; mark = null; b.classList.remove('on'); }
       sync(false);
     }));
 
@@ -201,10 +238,14 @@
       if (!cb) return;
       e.preventDefault();
       var t = cb.getData('text/plain') || '';
+      save();
       insert(escHtml(t).replace(/\r?\n/g, '<br>'));
     });
 
-    area.addEventListener('input', function () { sync(true); });
+    area.addEventListener('input', function () { save(); sync(true); });
+    area.addEventListener('keyup', function () { save(); });
+    area.addEventListener('mouseup', function () { save(); });
+    area.addEventListener('touchend', function () { setTimeout(save, 0); });
     area.addEventListener('blur', function () { sync(false); });
     src.addEventListener('input', function () { sync(true); });
 
@@ -221,8 +262,9 @@
 
     var note = document.createElement('div');
     note.className = 'gl-arrte-n';
-    note.textContent = 'Klicks auf Links werden automatisch gemessen \u2014 ' +
-      'daf\u00fcr ist nichts einzustellen. {name} wird durch den Vornamen ersetzt.';
+    note.textContent = 'Text markieren, dann Fett, Kursiv oder Link antippen. ' +
+      'Klicks auf Links werden automatisch gemessen. ' +
+      '{name} wird durch den Vornamen ersetzt.';
 
     wrap.appendChild(tb);
     wrap.appendChild(area);
@@ -235,19 +277,19 @@
     }
     load();
 
-    // Vorlagenwechsel und "Neu schreiben" setzen den Feldwert direkt. Ohne
-    // diesen Abgleich zeigte der Editor weiter den alten Stand und wuerde
-    // ihn beim naechsten Tippen zurueckschreiben.
+    // Vorlagenwechsel und "Neu schreiben" setzen den Feldwert direkt.
     var t = setInterval(function () {
-      if (!document.body.contains(ta)) { clearInterval(t); return; }
+      if (!document.body.contains(ta)) {
+        clearInterval(t);
+        document.removeEventListener('selectionchange', onSelChange);
+        return;
+      }
       if (ta.value !== last) {
         if (wrap.classList.contains('src')) { wrap.classList.remove('src'); }
         load();
       }
-      // Die Vorlagenleiste haengt sich unabhaengig an dasselbe Feld. Je
-      // nachdem, wer zuerst dran war, landet sie unter dem Editor. Sie
-      // gehoert darueber — dort waehlt man erst den Rahmen, dann schreibt
-      // man den Text.
+      // Die Vorlagenleiste haengt sich unabhaengig an dasselbe Feld und
+      // gehoert ueber den Editor.
       var box = ta.parentNode && ta.parentNode.querySelector('.gl-armt');
       if (box && (box.compareDocumentPosition(wrap) & 2)) {
         box.parentNode.insertBefore(box, wrap);
