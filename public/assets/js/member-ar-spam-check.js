@@ -1,6 +1,12 @@
 /**
- * member-ar-spam-check.js v2.1 (28.08.2026)
+ * member-ar-spam-check.js v2.2 (28.08.2026)
  *
+ * v2.2: KRAEFTIGERE FARBEN. Die Zonen waren so blass, dass der Tacho auf
+ *       hellem Grund kaum ablesbar war — vor allem auf dem Handy im
+ *       Freien. Die inaktiven Zonen stehen jetzt bei 40 % statt 20 %
+ *       Deckkraft, die Zonenfarben sind gesaettigter (Gruen dunkler,
+ *       Gelb zu Orange), und die Kennzahl sitzt in einem staerker
+ *       eingefaerbten Feld. Kontrast der Hinweistexte ebenfalls erhoeht.
  * v2.1: SCHNELLER. 1,2 Sekunden Wartezeit fuehlten sich an, als passiere
  *       nichts — man tippt ein Reizwort und der Zeiger steht still. Jetzt
  *       450 ms. Kuerzer waere nicht sinnvoll: dann liefe je Tastendruck
@@ -56,35 +62,36 @@
     if (document.getElementById('gl-arsp-styles')) return;
     var css =
       '.gl-arsp{margin-top:9px;padding:14px 12px 12px;border:1px solid #e2e8f0;' +
-        'border-radius:13px;background:#fff;font-size:12.5px;line-height:1.5;color:#64748b}' +
+        'border-radius:13px;background:#fff;font-size:12.5px;line-height:1.5;color:#475569}' +
       '.gl-arsp-t{text-align:center}' +
       '.gl-arsp-svg{display:block;width:100%;max-width:210px;margin:0 auto}' +
-      '.gl-arsp-nd{fill:#94a3b8;transform-box:view-box;transform-origin:100px 100px;' +
+      '.gl-arsp-nd{fill:#475569;transform-box:view-box;transform-origin:100px 100px;' +
         'transition:transform .55s cubic-bezier(.22,1.05,.36,1)}' +
-      '.gl-arsp-e{font-size:9px;fill:#94a3b8;text-anchor:middle;font-weight:700}' +
+      '.gl-arsp-e{font-size:9px;fill:#64748b;text-anchor:middle;font-weight:700}' +
       '.gl-arsp-n{display:inline-flex;align-items:baseline;gap:5px;margin-top:2px;' +
-        'padding:4px 12px;border-radius:99px;background:#f1f5f9;color:#94a3b8;' +
+        'padding:4px 12px;border-radius:99px;background:#e2e8f0;color:#475569;' +
         'transition:background .3s,color .3s}' +
       '.gl-arsp-n b{font-size:22px;font-weight:800;line-height:1}' +
       '.gl-arsp-n i{font-size:10px;font-style:normal;font-weight:700;letter-spacing:.3px;' +
-        'opacity:.85}' +
-      '.gl-arsp-l{font-weight:700;color:#334155;font-size:13.5px;margin-top:7px}' +
-      '.gl-arsp-s{font-size:11px;color:#94a3b8;margin-top:4px;text-align:center}' +
-      '.gl-arsp.good .gl-arsp-n{background:#ECFDF5;color:#047857}' +
-      '.gl-arsp.warn .gl-arsp-n{background:#FFFBEB;color:#B45309}' +
-      '.gl-arsp.bad  .gl-arsp-n{background:#FEF2F2;color:#B91C1C}' +
+        'opacity:.9}' +
+      '.gl-arsp-l{font-weight:800;color:#1e293b;font-size:13.5px;margin-top:7px}' +
+      '.gl-arsp-s{font-size:11px;color:#64748b;margin-top:4px;text-align:center}' +
+      '.gl-arsp.good .gl-arsp-n{background:#A7F3D0;color:#064E3B}' +
+      '.gl-arsp.warn .gl-arsp-n{background:#FED7AA;color:#7C2D12}' +
+      '.gl-arsp.bad  .gl-arsp-n{background:#FECACA;color:#7F1D1D}' +
       '.gl-arsp.good .gl-arsp-l,.gl-arsp.good .gl-arsp-nd{color:#047857;fill:#047857}' +
-      '.gl-arsp.warn .gl-arsp-l,.gl-arsp.warn .gl-arsp-nd{color:#B45309;fill:#B45309}' +
+      '.gl-arsp.warn .gl-arsp-l,.gl-arsp.warn .gl-arsp-nd{color:#C2410C;fill:#C2410C}' +
       '.gl-arsp.bad  .gl-arsp-l,.gl-arsp.bad  .gl-arsp-nd{color:#B91C1C;fill:#B91C1C}' +
       '.gl-arsp-u{list-style:none;margin:12px 0 0;padding:0;text-align:left}' +
-      '.gl-arsp-u li{padding:7px 0;border-top:1px solid #f1f5f9}' +
-      '.gl-arsp-u b{display:block;color:#334155;font-size:12.5px;margin-bottom:2px}' +
-      '.gl-arsp-u span{color:#94a3b8;font-size:11.5px}' +
+      '.gl-arsp-u li{padding:7px 0;border-top:1px solid #e2e8f0}' +
+      '.gl-arsp-u b{display:block;color:#1e293b;font-size:12.5px;margin-bottom:2px}' +
+      '.gl-arsp-u span{color:#64748b;font-size:11.5px}' +
       '@media(max-width:400px){.gl-arsp-svg{max-width:180px}.gl-arsp-n b{font-size:20px}}' +
       '@media(prefers-reduced-motion:reduce){.gl-arsp-nd{transition:none}}' +
-      'body.gl-ar-dark .gl-arsp{background:#111C33;border-color:#1e2d4d;color:#94a3b8}' +
-      'body.gl-ar-dark .gl-arsp-l,body.gl-ar-dark .gl-arsp-u b{color:#e2e8f0}' +
-      'body.gl-ar-dark .gl-arsp-n{background:#0B1220}' +
+      'body.gl-ar-dark .gl-arsp{background:#111C33;border-color:#1e2d4d;color:#cbd5e1}' +
+      'body.gl-ar-dark .gl-arsp-l,body.gl-ar-dark .gl-arsp-u b{color:#f1f5f9}' +
+      'body.gl-ar-dark .gl-arsp-u span,body.gl-ar-dark .gl-arsp-s{color:#94a3b8}' +
+      'body.gl-ar-dark .gl-arsp-n{background:#1e2d4d;color:#cbd5e1}' +
       'body.gl-ar-dark .gl-arsp-u li{border-color:#1e2d4d}';
     var s = document.createElement('style');
     s.id = 'gl-arsp-styles';
@@ -102,16 +109,17 @@
     var p0 = pt(a), p1 = pt(b);
     return '<path d="M' + p0[0].toFixed(1) + ' ' + p0[1].toFixed(1) +
       ' A' + R + ' ' + R + ' 0 0 1 ' + p1[0].toFixed(1) + ' ' + p1[1].toFixed(1) +
-      '" fill="none" stroke="' + color + '" stroke-width="15" stroke-linecap="butt"' +
-      ' opacity="' + (on ? '1' : '.2') + '"/>';
+      '" fill="none" stroke="' + color + '" stroke-width="16" stroke-linecap="butt"' +
+      ' opacity="' + (on ? '1' : '.4') + '"/>';
   }
 
   /**
    * Der Tacho. Die kleinen Luecken zwischen den Zonen liegen genau auf den
    * Schwellen 20 und 45 des Backends — man sieht, wo eine Stufe endet.
+   * Gesaettigte Toene: blasse Zonen waren auf hellem Grund kaum zu sehen.
    */
   function gauge(level) {
-    var z = [[0, 19, '#10B981', 'good'], [21, 44, '#F59E0B', 'warn'], [46, 100, '#DC2626', 'bad']];
+    var z = [[0, 19, '#059669', 'good'], [21, 44, '#EA580C', 'warn'], [46, 100, '#DC2626', 'bad']];
     var h = '<svg class="gl-arsp-svg" viewBox="0 0 200 118" aria-hidden="true">';
     for (var i = 0; i < z.length; i++) h += arc(z[i][0], z[i][1], z[i][2], level === z[i][3]);
     h += '<text class="gl-arsp-e" x="24" y="116">0</text>' +
@@ -171,7 +179,7 @@
     box.className = 'gl-arsp';
     box.innerHTML = '<div class="gl-arsp-t">' + gauge('') +
         '<div class="gl-arsp-n"><b>\u2013</b><i>RISIKO</i></div>' +
-        '<div class="gl-arsp-l" style="font-weight:600;color:#94a3b8">' + esc(text) + '</div>' +
+        '<div class="gl-arsp-l" style="font-weight:700;color:#64748b">' + esc(text) + '</div>' +
       '</div>';
     // Der Zeiger bleibt stehen, wo er war — er soll nicht bei jedem
     // Tastendruck auf Null zurueckfallen.
