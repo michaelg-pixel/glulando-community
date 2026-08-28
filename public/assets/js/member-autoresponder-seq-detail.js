@@ -1,6 +1,17 @@
 /**
- * member-autoresponder-seq-detail.js v2.0 (27.08.2026)
+ * member-autoresponder-seq-detail.js v2.1 (28.08.2026)
  *
+ * v2.1: SPEICHERN BLEIBT AUF DER SEITE. Bisher sprang die Ansicht nach
+ *       jedem Speichern zurueck in die Schrittliste. Wer zwei Saetze
+ *       aendern und dazwischen sichern wollte, musste sich jedes Mal neu
+ *       hineinklicken — und der Spam-Tacho fing von vorn an.
+ *       Jetzt bleibt der Editor stehen; der Knopf meldet kurz
+ *       "Gespeichert" und wird wieder benutzbar. Zurueck geht ueber
+ *       "Zurueck" oder den Pfeil oben, also genau dann, wenn man es will.
+ *       Dafuer merkt sich das Blatt den bearbeiteten Schritt: nach dem
+ *       ersten Speichern eines NEUEN Schrittes wird dessen frische
+ *       Kennung uebernommen. Ohne das haette der zweite Klick einen
+ *       zweiten Schritt angelegt statt den ersten zu aendern.
  * v2.0: VOLLBILD-EBENE STATT POPUP. Die Schritte werden nicht mehr in
  *       einem Bottom-Sheet angelegt, sondern auf einer eigenen Flaeche
  *       mit Zurueck-Knopf oben links. Grund: im Sheet lagen Textfeld,
@@ -132,8 +143,8 @@
 
   /**
    * Die Kennungen sqp-subject / sqp-body_html / sqp-cta_url sind die
-   * Anbindung fuer member-ar-ai-mail.js ("Neu schreiben") und spaeter
-   * fuer Vorlagen und Spam-Pruefung. Nicht umbenennen.
+   * Anbindung fuer member-ar-ai-mail.js ("Neu schreiben") und die
+   * Spam-Pruefung. Nicht umbenennen.
    */
   function editor(s) {
     s = s || {};
@@ -189,6 +200,7 @@
 
     var changed = false;
     var mode = 'list';
+    var editing = null;   // offener Schritt, null = noch nicht angelegt
     var body = w.querySelector('#gl-arse-body');
     var nav = w.querySelector('#gl-arse-nav');
     var sc = w.querySelector('.gl-arse-sc');
@@ -207,6 +219,7 @@
 
     function showOverview() {
       mode = 'list';
+      editing = null;
       body.innerHTML = overview(seq);
       if (sc) sc.scrollTop = 0;
       body.querySelector('#gl-arse-add').onclick = function () { showEditor(null); };
@@ -215,13 +228,35 @@
 
     function showEditor(step) {
       mode = 'edit';
+      editing = step || null;
       body.innerHTML = editor(step);
       if (sc) sc.scrollTop = 0;
       body.querySelector('#gl-arse-back').onclick = showOverview;
-      body.querySelector('#gl-arse-save').onclick = function () { saveStep(step); };
+      body.querySelector('#gl-arse-save').onclick = function () { saveStep(); };
     }
 
-    async function saveStep(step) {
+    /**
+     * Den gespeicherten Schritt in der frischen Liste wiederfinden. Ein
+     * neuer hat noch keine Kennung — dann ist es der mit der hoechsten,
+     * denn die Datenbank vergibt aufsteigend.
+     */
+    function pick(list, prev) {
+      list = list || [];
+      var i;
+      if (prev && prev.id) {
+        for (i = 0; i < list.length; i++) {
+          if (String(list[i].id) === String(prev.id)) return list[i];
+        }
+        return prev;
+      }
+      var best = null;
+      for (i = 0; i < list.length; i++) {
+        if (!best || (+list[i].id) > (+best.id)) best = list[i];
+      }
+      return best;
+    }
+
+    async function saveStep() {
       var btn = body.querySelector('#gl-arse-save');
       var num = parseInt(body.querySelector('#sqp-delay').value, 10);
       if (isNaN(num) || num < 0) num = 0;
@@ -238,7 +273,7 @@
       var res = null;
       try {
         res = await API.post('/member/autoresponder/sequences/' + id + '/steps', {
-          id: step ? step.id : 0,
+          id: editing && editing.id ? editing.id : 0,
           delay_hours: hours,
           subject: subject,
           body_html: text,
@@ -254,10 +289,24 @@
         err('Schritt konnte nicht gespeichert werden');
         return;
       }
-      if (res.sequence) seq = res.sequence;
+      if (res.sequence) {
+        seq = res.sequence;
+        // Ab jetzt hat auch ein neuer Schritt eine Kennung — der naechste
+        // Klick aendert ihn, statt einen zweiten anzulegen.
+        editing = pick(seq.steps_list, editing);
+      }
       changed = true;
       ok('Schritt gespeichert');
-      showOverview();
+
+      // BEWUSST KEIN RUECKSPRUNG: Text und Spam-Tacho bleiben stehen,
+      // damit man weiterschreiben kann. Zurueck geht ueber den Knopf.
+      if (btn) {
+        btn.textContent = 'Gespeichert';
+        setTimeout(function () {
+          var b = body.querySelector('#gl-arse-save');
+          if (b && mode === 'edit') { b.disabled = false; b.textContent = 'Speichern'; }
+        }, 1200);
+      }
     }
 
     async function delStep(stepId) {
