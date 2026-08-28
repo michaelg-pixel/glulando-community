@@ -1,101 +1,93 @@
 /**
- * wsf-room-chat-hint.js v2.1 (14.08.2026)
+ * wsf-room-chat-hint.js v3.0 (28.08.2026)
  *
- * Hinweis im Workshop-Chat: Der Chat ist waehrend des Vortrags stumm.
+ * ROLLE JETZT: Freischaltung des Live-Chats zum Workshop-Start.
+ * Der frueher hier erzeugte Hinweiskasten ("Chat ist stumm / Antwort per
+ * E-Mail", davor der Verweis in die Community) ist ersatzlos entfallen.
  *
- * WARUM: Der Live-Chat sieht aus wie ein normaler Support-Kanal, ist aber
- * keiner — es antwortet waehrend des Workshops niemand. Ohne Hinweis wartet
- * der Teilnehmer auf eine Reaktion, die nicht kommt, und haelt den Workshop
- * fuer unbetreut. Fragen gehen serverseitig per E-Mail an den Veranstalter
- * (WebinarChatController v2.1 + WebinarChatNotifyService), also darf und soll
- * weiter geschrieben werden — das sagt der Hinweis jetzt ausdruecklich.
+ * WARUM: Der Chat soll sich wie ein normaler Chat anfuehlen. Jeder Teilnehmer
+ * tippt, sieht seine eigene Nachricht sofort im Verlauf — und nur er sieht sie.
+ * Das war technisch schon so (webinar-room.js zeigt eigene Nachrichten lokal
+ * an und loggt sie serverseitig), nur hat der Hinweiskasten das Gegenteil
+ * behauptet und den Chat als Sackgasse markiert. Ein Kasten, der erklaert
+ * warum etwas nicht funktioniert, ist schlechter als ein Chat, der einfach
+ * funktioniert.
  *
- * TIMING: Erst ~8 Sekunden nach Video-Start. Frueher wuerde der Hinweis mit
- * dem Einstieg konkurrieren; spaeter haette der Teilnehmer schon vergeblich
- * gewartet. Erkannt wird der Start am verschwundenen Countdown- und
- * Join-Overlay — dieselbe Quelle, die auch wsf-room-chat-gate.js nutzt.
+ * WAS BLEIBT: Die Eingabe oeffnet erst, wenn der Workshop laeuft. Vorher gibt
+ * es nichts zu kommentieren, und eine Nachricht in den leeren Warteraum
+ * bekaeme nie eine Reaktion. wsf-room-chat-gate.js gibt die Eingabe schon
+ * 15 Minuten vor Start frei (zusammen mit den Warteraum-Chats) — dieses
+ * Skript haelt sie bis zum echten Start zurueck und uebernimmt danach.
  *
- * v2.1 14.08.2026: Reaktiviert mit neuem Inhalt (Chat stumm + Antwort per
- *      E-Mail) statt des alten Space-Verweises.
- * v2.0 14.08.2026: Deaktiviert (No-Op) — der alte Hinweis "stell deine Frage
- *      in der Community" war ueberholt, seit Fragen per E-Mail weitergeleitet
- *      werden.
+ * Startzeitpunkt wird wie ueberall im Raum erkannt: Countdown-Overlay weg
+ * UND Join-Overlay weg.
+ *
+ * v3.0 28.08.2026: Hinweiskasten entfernt, stattdessen Chat-Freischaltung
+ *      zum Start. Raeumt zusaetzlich einen eventuell aus dem Browser-Cache
+ *      stammenden alten Kasten (#glChatMuteHint) ab.
+ * v2.1 14.08.2026: Hinweis "Chat stumm, Antwort per E-Mail".
+ * v2.0 14.08.2026: Deaktiviert (No-Op).
  *
  * Additiv: eigene Datei, kein Eingriff in webinar-room.js oder chat-gate.js.
- * Das Panel traegt bewusst NICHT die Klasse .gl-wr-msg, damit der
- * MutationObserver von chat-gate.js es waehrend der Wartephase nicht abraeumt.
+ * Kein MutationObserver — setInterval mit Guard.
  */
 (function () {
   'use strict';
 
-  var msgs = document.getElementById('glMsgs');
-  if (!msgs) return;
+  var input = document.getElementById('glChatInput');
+  var sendBtn = document.getElementById('glChatSend');
+  if (!input && !sendBtn) return;
 
   var cd = document.getElementById('glCountdown');
-  var input = document.getElementById('glChatInput');
-  var DELAY_MS = 8000; // nach erkanntem Video-Start
+  var PLACEHOLDER_WAIT = 'Chat \u00f6ffnet mit dem Start';
+  var PLACEHOLDER_OPEN = 'Schreibe eine Nachricht \u2026';
 
-  var shown = false, armed = false, iv = null;
+  var opened = false, iv = null;
 
   function visible(el) {
     if (!el) return false;
     try { return getComputedStyle(el).display !== 'none'; } catch (e) { return false; }
   }
 
-  /** Laeuft das Video? Countdown weg UND Join-Overlay weg. */
+  /** Laeuft der Workshop? Countdown weg UND Join-Overlay weg. */
   function playing() {
-    if (visible(cd)) return false;                       // noch Wartephase
-    if (visible(document.getElementById('glJoin'))) return false; // noch nicht beigetreten
+    if (visible(cd)) return false;
+    if (visible(document.getElementById('glJoin'))) return false;
     return true;
   }
 
-  function show() {
-    if (shown) return;
-    shown = true;
+  /** Altlast aus dem Browser-Cache: Hinweiskasten frueherer Versionen. */
+  function dropOldHint() {
+    var old = document.getElementById('glChatMuteHint');
+    if (old && old.parentNode) old.parentNode.removeChild(old);
+  }
 
-    var box = document.createElement('div');
-    box.id = 'glChatMuteHint';
-    box.style.cssText = 'background:#fff;border:1px solid #e5e7eb;border-radius:14px;'
-      + 'padding:14px 15px;margin-bottom:2px;animation:glFade .35s ease';
-
-    var h = document.createElement('div');
-    h.style.cssText = 'font-size:13.5px;font-weight:800;color:#111827;margin-bottom:6px;'
-      + 'display:flex;align-items:center;gap:7px';
-    h.textContent = '\uD83D\uDD07 Der Chat ist w\u00e4hrend des Workshops stumm';
-    box.appendChild(h);
-
-    var p = document.createElement('div');
-    p.style.cssText = 'font-size:12.5px;line-height:1.6;color:#6b7280';
-    p.textContent = 'Hier wird gerade nicht live geantwortet \u2014 du verpasst also nichts. '
-      + 'Schreib deine Frage trotzdem gerne rein.';
-    box.appendChild(p);
-
-    var sub = document.createElement('div');
-    sub.style.cssText = 'font-size:12.5px;line-height:1.55;color:#047857;background:#ecfdf5;'
-      + 'border:1px solid #a7f3d0;border-radius:10px;padding:9px 11px;margin-top:10px';
-    sub.textContent = '\u2709\uFE0F Jede Frage wird gelesen und im Anschluss per E-Mail beantwortet.';
-    box.appendChild(sub);
-
-    // Ganz nach oben: bleibt auch dann auffindbar, wenn spaeter Chat-Nachrichten
-    // nachlaufen, und schiebt keine laufende Unterhaltung auseinander.
-    if (msgs.firstChild) msgs.insertBefore(box, msgs.firstChild);
-    else msgs.appendChild(box);
-
-    // Der Platzhalter ist die zweite Stelle, an der der Teilnehmer hinsieht.
+  function lock() {
     if (input && !input.disabled) {
-      input.placeholder = 'Frage stellen \u2014 Antwort per E-Mail';
+      input.disabled = true;
+      input.placeholder = PLACEHOLDER_WAIT;
+    } else if (input && input.placeholder !== PLACEHOLDER_WAIT) {
+      input.placeholder = PLACEHOLDER_WAIT;
     }
+    if (sendBtn) sendBtn.disabled = true;
+  }
+
+  function open() {
+    if (opened) return;
+    opened = true;
+    if (input) {
+      input.disabled = false;
+      input.placeholder = PLACEHOLDER_OPEN;
+    }
+    if (sendBtn) sendBtn.disabled = false;
+    dropOldHint();
+    if (iv) { clearInterval(iv); iv = null; }
   }
 
   function tick() {
-    if (shown) { stop(); return; }
-    if (!playing()) return;
-    if (armed) return;
-    armed = true;
-    setTimeout(function () { show(); stop(); }, DELAY_MS);
+    dropOldHint();
+    if (playing()) open(); else lock();
   }
-
-  function stop() { if (iv) { clearInterval(iv); iv = null; } }
 
   iv = setInterval(tick, 500);
   tick();
