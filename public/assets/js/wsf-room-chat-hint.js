@@ -1,7 +1,8 @@
 /**
- * wsf-room-chat-hint.js v3.1 (28.08.2026)
+ * wsf-room-chat-hint.js v3.2 (28.08.2026)
  *
- * ROLLE: Haelt die Chat-Eingabe im Webinarraum dauerhaft offen.
+ * ROLLE: Haelt die Chat-Eingabe im Webinarraum dauerhaft offen und setzt die
+ * Beschriftung der Chat-Spalte.
  * Der frueher hier erzeugte Hinweiskasten ("Chat ist stumm / Antwort per
  * E-Mail", davor der Verweis in die Community) ist ersatzlos entfallen.
  *
@@ -17,6 +18,10 @@
  * auf, bis der Workshop laeuft — danach macht chat-gate.js das ohnehin selbst
  * und der Poller haelt an.
  *
+ * v3.2 28.08.2026: Ueberschrift "Live-Chat" -> "Chat" (Mobil + Desktop).
+ *      Das Wort "Live" stand doppelt im Raum (Header-Badge + Chat-Titel) und
+ *      versprach beim Chat eine Live-Betreuung, die es nicht gibt. Rein
+ *      kosmetisch im vorhandenen Textknoten, die View bleibt unangetastet.
  * v3.1 28.08.2026: Eingabe auch VOR dem Start nutzbar (vorher: erst ab
  *      Workshop-Beginn freigeschaltet — das ausgegraute Feld im Warteraum
  *      sah nach Fehler aus).
@@ -32,6 +37,22 @@
 
   var input = document.getElementById('glChatInput');
   var sendBtn = document.getElementById('glChatSend');
+
+  // v3.2: Titel der Chat-Spalte umbenennen. Laeuft unabhaengig davon, ob die
+  // Eingabefelder existieren, deshalb VOR dem Early-Return.
+  (function renameHead() {
+    var h = document.querySelector('.gl-wr-chathead');
+    if (!h) return;
+    var nodes = h.childNodes;
+    for (var i = 0; i < nodes.length; i++) {
+      var n = nodes[i];
+      if (n.nodeType === 3 && n.nodeValue.indexOf('Live-Chat') !== -1) {
+        n.nodeValue = n.nodeValue.replace('Live-Chat', 'Chat');
+        return;
+      }
+    }
+  })();
+
   if (!input && !sendBtn) return;
 
   var cd = document.getElementById('glCountdown');
