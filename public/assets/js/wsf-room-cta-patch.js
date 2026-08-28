@@ -1,5 +1,5 @@
 /**
- * glulando.de — wsf-room-cta-patch.js v1.3 (28.08.2026)
+ * glulando.de — wsf-room-cta-patch.js v1.3.1 (28.08.2026)
  *
  * Drei Korrekturen an der CTA-Einblendung im Webinarraum. Additiv, eigene
  * Datei — webinar-room.js bleibt unangetastet.
@@ -33,6 +33,12 @@
  *    Der Original-Timeout bleibt als Backup bestehen; ein zweites show()
  *    setzt nur erneut display:block und ist folgenlos.
  *    Ohne regStart (kein Token) bleibt alles beim Alten.
+ *
+ *    v1.3.1: Guard gegen einen Nebeneffekt — liegt regStart weit in der
+ *    Vergangenheit (Raum ueber einen Schedule-Slot neu gestartet, Video
+ *    laeuft wieder von vorn), waere off riesig und der Poll haette den
+ *    laengst abgelaufenen CTA sofort eingeblendet. Ab off > cta.sec +
+ *    cta.expires bleibt der Poll still; dort greift wieder das Original.
  *
  * v1.2 28.08.2026: Cache-Bust auf ?v=3 fuer wsf-room-cta-layout.js — dort
  *    oeffnen die CTAs jetzt im selben Fenster statt in einem neuen Tab.
@@ -97,6 +103,8 @@
       if (isVisible()) { shown = true; stop(); return; }
       var off = offsetNow();
       if (off === null || off < ctaSec) return;
+      // v1.3.1: Angebot laengst vorbei -> nicht nachtraeglich einblenden.
+      if (expSec > 0 && off > ctaSec + expSec) { shown = true; stop(); return; }
       shown = true;
       box.style.display = 'block';
       stop();
