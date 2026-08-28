@@ -1,7 +1,7 @@
 /**
- * glulando.de — wsf-room-cta-patch.js v1.2 (28.08.2026)
+ * glulando.de — wsf-room-cta-patch.js v1.3 (28.08.2026)
  *
- * Zwei Korrekturen an der CTA-Einblendung im Webinarraum. Additiv, eigene
+ * Drei Korrekturen an der CTA-Einblendung im Webinarraum. Additiv, eigene
  * Datei — webinar-room.js bleibt unangetastet.
  *
  * 1) Ablauf slot-relativ statt ab Einblendung.
@@ -16,6 +16,23 @@
  * 2) Button nach Ablauf gesperrt.
  *    Bisher wurde nur der Text auf "Angebot abgelaufen" getauscht, der Link
  *    blieb klickbar. Jetzt wird href entfernt und der Button ausgegraut.
+ *
+ * 3) v1.3 28.08.2026: FIX "CTA kommt mobil nicht von allein".
+ *    webinar-room.js blendet den CTA ueber EINEN langen setTimeout ein
+ *    (scheduleCta: delay = cta.sec - offset, also bis zu ~56 Minuten).
+ *    Mobile Browser drosseln so lange Timer massiv, sobald das Display
+ *    schlafen geht, der Tab in den Hintergrund rutscht oder der Player in
+ *    den Fullscreen wechselt — der Timeout feuert dann verspaetet oder erst
+ *    beim Reaktivieren. Nach einem Refresh war delay <= 0 und der CTA sofort
+ *    da; genau dieses Symptom trat mobil auf.
+ *    Jetzt laeuft zusaetzlich ein Poll (setInterval 1000 ms) gegen die echte
+ *    Zeitachse: sobald offsetNow() >= cta.sec und der Block noch versteckt
+ *    ist, wird er eingeblendet. Intervalle werden zwar ebenfalls gedrosselt,
+ *    holen aber beim Zurueckkehren sofort einen Tick nach (zusaetzlich
+ *    visibilitychange/focus/pageshow) — Verzug damit 1–2 s statt "gar nicht".
+ *    Der Original-Timeout bleibt als Backup bestehen; ein zweites show()
+ *    setzt nur erneut display:block und ist folgenlos.
+ *    Ohne regStart (kein Token) bleibt alles beim Alten.
  *
  * v1.2 28.08.2026: Cache-Bust auf ?v=3 fuer wsf-room-cta-layout.js — dort
  *    oeffnen die CTAs jetzt im selben Fenster statt in einem neuen Tab.
@@ -47,17 +64,11 @@
 
   var D = {};
   try { D = JSON.parse(root.getAttribute('data-room') || '{}'); } catch (e) { return; }
+  if (!D.cta) return; // kein CTA konfiguriert
 
-  var cta = D.cta || {};
+  var cta = D.cta;
   var ctaSec = parseInt(cta.sec, 10) || 0;
   var expSec = parseInt(cta.expires, 10) || 0;
-  if (expSec <= 0) return; // kein Ablauf konfiguriert -> nichts zu tun
-
-  // Original-Countdown stilllegen (id weg, Klasse als neuer Anker).
-  var el = document.getElementById('glCtaExp');
-  if (!el) return;
-  el.removeAttribute('id');
-  el.className = 'exp gl-cta-exp';
 
   /** Sekunden seit dem gebuchten Webinarstart, oder null. */
   function offsetNow() {
@@ -71,6 +82,47 @@
   }
 
   function pad(n) { return String(n).padStart(2, '0'); }
+
+  function isVisible() {
+    return !!(box.style.display && box.style.display !== 'none');
+  }
+
+  // ── v1.3: Einblendung absichern (Poll statt langem setTimeout) ──
+  (function () {
+    if (offsetNow() === null) return; // ohne Zeitachse: altes Verhalten
+    var shown = false;
+
+    function check() {
+      if (shown) return;
+      if (isVisible()) { shown = true; stop(); return; }
+      var off = offsetNow();
+      if (off === null || off < ctaSec) return;
+      shown = true;
+      box.style.display = 'block';
+      stop();
+    }
+
+    var iv = setInterval(check, 1000);
+    function stop() {
+      clearInterval(iv);
+      document.removeEventListener('visibilitychange', check);
+      window.removeEventListener('focus', check);
+      window.removeEventListener('pageshow', check);
+    }
+
+    document.addEventListener('visibilitychange', check);
+    window.addEventListener('focus', check);
+    window.addEventListener('pageshow', check);
+    check();
+  })();
+
+  if (expSec <= 0) return; // kein Ablauf konfiguriert -> Rest entfaellt
+
+  // Original-Countdown stilllegen (id weg, Klasse als neuer Anker).
+  var el = document.getElementById('glCtaExp');
+  if (!el) return;
+  el.removeAttribute('id');
+  el.className = 'exp gl-cta-exp';
 
   function expire() {
     el.textContent = '⏳ Angebot abgelaufen';
@@ -99,12 +151,11 @@
     upd();
   }
 
-  // Warten, bis webinar-room.js den CTA einblendet (kein MutationObserver).
+  // Warten, bis der CTA eingeblendet ist (kein MutationObserver).
   var guard = false;
   var watch = setInterval(function () {
     if (guard) return;
-    var vis = box.style.display && box.style.display !== 'none';
-    if (!vis) return;
+    if (!isVisible()) return;
     guard = true;
     clearInterval(watch);
     run();
