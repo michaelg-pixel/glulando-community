@@ -1,15 +1,27 @@
 <?php
 /**
- * MailSpamScoreService v1.2 (28.08.2026)
+ * MailSpamScoreService v1.3 (28.08.2026)
  *
+ * v1.3: DAS NACKTE WORT "GELD" UND WIEDERHOLUNGEN. Drei Mal "Geld" in
+ *       einem Newsletter blieb unauffaellig — aus zwei Gruenden:
+ *       In der Liste standen nur zusammengesetzte Begriffe
+ *       ("geld verdienen", "verdienen"), das einzelne Wort fehlte. Und
+ *       find() liefert jeden Treffer genau einmal, Haeufung war also
+ *       gratis. Genau darauf achten Filter aber: nicht welches Wort
+ *       vorkommt, sondern wie dicht es steht.
+ *       Neu:
+ *       - "geld", "einnahmen", "provision", "honorar" in MONEY
+ *       - Haeufigkeitszaehler ueber den ganzen Text: ab 3 Fundstellen
+ *         +12, ab 6 zusaetzlich +12 (also +24)
+ *       Der Zaehler laeuft ueber Wortstaemme, damit "Geld", "Gelder"
+ *       und "Geldanlage" zusammen zaehlen.
  * v1.2: STRENGER. Die Gewichte waren zu milde: ein einzelnes Reizwort
  *       kostete gar nichts, zwei zusammen neun Punkte, und ein reines
  *       Geld-Thema blieb gruen. In der Praxis reicht Filtern schon EIN
  *       eindeutiges Wort. Neu:
  *       - ein Reizwort: +10, zwei bis vier: +22, fuenf und mehr: +32
  *       - Geld-Thema allein: +18 (gelb, nicht mehr gruen)
- *       - Geld-Thema mit Versprechen: +38 (rot, sobald irgendetwas
- *         dazukommt)
+ *       - Geld-Thema mit Versprechen: +38
  *       - Betrag je Zeitraum: +20
  *       Die Zonengrenzen 20 / 45 bleiben, damit der Tacho im Frontend
  *       nicht angefasst werden muss.
@@ -63,8 +75,16 @@ class MailSpamScoreService
         'geld verdienen', 'geld zu verdienen', 'passives einkommen',
         'nebenverdienst', 'nebeneinkommen', 'zusatzeinkommen',
         'finanzielle freiheit', 'schnelles geld', 'online einkommen',
-        'verdienen', 'einkommen', 'umsatz machen',
+        'geld', 'verdienen', 'einkommen', 'einnahmen', 'provision',
+        'honorar', 'umsatz machen',
     ];
+
+    /**
+     * Wortstaemme fuer die Haeufigkeitszaehlung. Bewusst ohne Wortgrenze:
+     * "Geld", "Gelder" und "Geldanlage" sind derselbe Signalgeber, und
+     * genau die Dichte solcher Woerter ist es, worauf Filter reagieren.
+     */
+    private const MONEY_STEM = '(?:geld|verdien|einkommen|einnahme|umsatz|honorar|provision)';
 
     /** Verstaerker. Erst die Verbindung mit einem Geld-Wort zaehlt. */
     private const PROMISE = [
@@ -140,6 +160,7 @@ class MailSpamScoreService
         // Geld-Bezug allein reicht schon fuer die gelbe Zone. Kommt ein
         // Versprechen dazu, ist die Mail praktisch verloren.
         $money = self::find(self::MONEY, $all);
+        $mc    = (int)preg_match_all('/' . self::MONEY_STEM . '/u', $all);
         if ($money) {
             $prom = self::find(self::PROMISE, $all);
             if ($prom) {
@@ -152,6 +173,17 @@ class MailSpamScoreService
                 $issues[] = ['Geld-Thema',
                     'Filter pruefen Mails mit Geld-Bezug deutlich schaerfer. Erlaubt ist '
                     . 'das, aber jedes weitere Merkmal faellt jetzt doppelt ins Gewicht.'];
+            }
+
+            // Nicht das Wort zaehlt, sondern seine Dichte. Wer dreimal
+            // "Geld" schreibt, schreibt ueber Geld — das erkennt jeder
+            // Filter, und jede Wiederholung verstaerkt das Signal.
+            if ($mc >= 3) {
+                $score += ($mc >= 6) ? 24 : 12;
+                $issues[] = ['Geld-Woerter gehaeuft',
+                    $mc . ' Fundstellen (Geld, verdienen, Einkommen und aehnliche). '
+                    . 'Ein Hinweis reicht — nenne beim zweiten Mal lieber das Ergebnis '
+                    . 'statt das Geld.'];
             }
         }
 
