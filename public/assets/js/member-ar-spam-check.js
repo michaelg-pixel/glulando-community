@@ -1,6 +1,14 @@
 /**
- * member-ar-spam-check.js v2.0 (28.08.2026)
+ * member-ar-spam-check.js v2.1 (28.08.2026)
  *
+ * v2.1: SCHNELLER. 1,2 Sekunden Wartezeit fuehlten sich an, als passiere
+ *       nichts — man tippt ein Reizwort und der Zeiger steht still. Jetzt
+ *       450 ms. Kuerzer waere nicht sinnvoll: dann liefe je Tastendruck
+ *       ein eigener Aufruf, und die Antworten kaemen in falscher
+ *       Reihenfolge zurueck.
+ *       Zusaetzlich zaehlt jetzt auch das Verlassen eines Feldes (blur)
+ *       als Anlass zu pruefen — wer den Betreff tippt und weiterspringt,
+ *       sieht das Ergebnis sofort statt erst beim naechsten Zeichen.
  * v2.0: TACHO STATT BALKEN. Der Balken zeigte zwar den Wert, aber nicht,
  *       wie ein Messgeraet: man las eine Zahl. Jetzt ein halbrunder Tacho
  *       mit drei Zonen und einem Zeiger, der sich weich in die neue Lage
@@ -18,8 +26,8 @@
  * `.gl-arsp-n b` und die Gruende aus `.gl-arsp-u b`, um vor dem Speichern
  * zurueckzufragen. Beide Kennungen bleiben deshalb erhalten.
  *
- * NICHT BEI JEDEM TASTENDRUCK: geprueft wird 1,2 Sekunden nach der letzten
- * Eingabe und nur, wenn sich der Inhalt wirklich geaendert hat.
+ * NICHT BEI JEDEM TASTENDRUCK: geprueft wird knapp eine halbe Sekunde nach
+ * der letzten Eingabe und nur, wenn sich der Inhalt wirklich geaendert hat.
  *
  * DER TACHO BLOCKIERT NICHTS. Er ist ein Hinweis.
  *
@@ -35,7 +43,7 @@
     { body: 'sqp-body_html', subject: 'sqp-subject' }
   ];
 
-  var DELAY = 1200;
+  var DELAY = 450;
   var CX = 100, CY = 100, R = 76;
 
   function esc(s) {
@@ -228,9 +236,15 @@
       clearTimeout(t);
       t = setTimeout(function () { run(set, box); }, DELAY);
     };
+    // blur zusaetzlich zu input: beim Feldwechsel soll nicht erst der
+    // naechste Tastendruck die Pruefung ausloesen.
     el.addEventListener('input', kick);
+    el.addEventListener('blur', kick);
     var sub = document.getElementById(set.subject);
-    if (sub) sub.addEventListener('input', kick);
+    if (sub) {
+      sub.addEventListener('input', kick);
+      sub.addEventListener('blur', kick);
+    }
 
     // Erstpruefung, falls das Feld schon Inhalt hat.
     setTimeout(function () { run(set, box); }, 400);
