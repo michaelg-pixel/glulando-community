@@ -1,5 +1,13 @@
 /**
- * glulando.de — Webinar-Room v1.8
+ * glulando.de — Webinar-Room v1.9
+ * v1.9 28.08.2026: Viewer-Counter ist jetzt eine Kurve statt eines festen
+ *      Startwerts. Vorher stand direkt zu Beginn der volle Basiswert (180+)
+ *      im Raum — unglaubwuerdig, weil die Chats zeitgleich erst anlaufen.
+ *      Jetzt: Start 90, ansteigend bis 201 (Minute 50), Plateau bis zum
+ *      Pitch, dort (Minute 56) Abgang um 10 Personen ueber 3 Minuten,
+ *      danach langsames Ausduennen. Der Wert haengt an der echten Video-
+ *      Position (roomOffset + Laufzeit), Spaeteinsteiger sehen also den
+ *      passenden Stand. D.viewers.base steuert weiterhin nur Ein/Aus.
  * v1.8 14.08.2026: FIX Video-Neustart am Ende ("Schleife kurz vor Schluss").
  *      Wenn die eingestellte Dauer laenger ist als das Video (69 Min Slot,
  *      67:21 Video), lief nach dem Videoende Folgendes: YouTube meldet ENDED,
@@ -49,6 +57,7 @@
   var cdClock = document.getElementById('glCdClock');
   var started = false, ytPlayer = null;
   var playStartMs = 0; // Zeitpunkt des Player-Starts (fuer Anlaufzeit)
+  var roomOffset = 0;  // v1.9: Video-Position beim Start (Spaeteinsteiger)
 
   // ── v1.8: Videoende-Zustand + Signale nach aussen ───────────────
   var videoEnded = false, lenSent = false;
@@ -220,6 +229,7 @@
   function startPlayback(offset, synced) {
     started = true;
     playStartMs = Date.now();
+    roomOffset = offset || 0; // v1.9
     if (cdOverlay) cdOverlay.style.display = 'none';
     var sl = document.getElementById('glSlides'); if (sl) sl.classList.remove('on');
     var wrap = document.getElementById('glVideoWrap');
@@ -306,18 +316,47 @@
     initStart();
   }
 
-  // ── Viewer-Counter ──────────────────────────────────────────────
+  // ── Viewer-Counter (v1.9: Kurve statt fixem Startwert) ──────────
+  //   90 → 201 (Minute 50), Plateau bis Pitch, Minute 56 Abgang -10,
+  //   danach langsames Ausduennen. Basis nur noch Ein/Aus-Schalter.
   (function () {
     var el = document.getElementById('glViewerCount');
     if (!el) return;
     var base = (D.viewers && D.viewers.base) || 0;
-    if (base <= 0) { el.parentElement.style.display = 'none'; return; }
-    var c = base + Math.floor(Math.random() * 8);
-    el.textContent = c;
-    setInterval(function () {
-      c += Math.floor(Math.random() * 3) - 1; if (c < 1) c = 1;
-      el.textContent = c;
-    }, 7000);
+    if (base <= 0) { if (el.parentElement) el.parentElement.style.display = 'none'; return; }
+
+    var V_START = 90;    // Minute 0
+    var V_PEAK  = 201;   // Hoechststand
+    var T_PEAK  = 3000;  // Minute 50 → Peak erreicht
+    var T_PITCH = 3360;  // Minute 56 → Pitch
+    var DIP     = 10;    // Abgang beim Pitch
+    var DIP_DUR = 180;   // ueber 3 Minuten verteilt
+    var shown   = V_START;
+
+    function elapsed() {
+      if (!started || !playStartMs) return 0;
+      return roomOffset + (Date.now() - playStartMs) / 1000;
+    }
+    function target(t) {
+      if (t <= 0) return V_START;
+      if (t < T_PEAK) {
+        var p = t / T_PEAK;
+        return V_START + (V_PEAK - V_START) * (1 - Math.pow(1 - p, 1.8));
+      }
+      if (t < T_PITCH) return V_PEAK;
+      var v = V_PEAK - DIP * Math.min(1, (t - T_PITCH) / DIP_DUR);
+      if (t > T_PITCH + DIP_DUR) v -= Math.min(15, (t - T_PITCH - DIP_DUR) / 90);
+      return v;
+    }
+    function tick() {
+      shown += (target(elapsed()) - shown) * 0.5;
+      var out = Math.round(shown) + (Math.floor(Math.random() * 3) - 1);
+      if (out > V_PEAK) out = V_PEAK;
+      if (out < 1) out = 1;
+      el.textContent = out;
+    }
+    tick();
+    setInterval(tick, 7000);
   })();
 
   // ── Chat: Toggle (ein-/ausklappbar) ─────────────────────────────
