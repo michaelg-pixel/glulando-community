@@ -1,45 +1,35 @@
 /**
- * wsf-room-beacon.js v1.6 (26.08.2026)
+ * wsf-room-beacon.js v1.7 (28.08.2026)
  *
  * Workshop-Funnel: Sehquote melden + Rueckweg in die Community.
  *
- * v1.6 26.08.2026: COMMUNITY-PILLE OBEN LINKS ENTFERNT.
- *      Sie war ein Ausstieg mitten im Workshop: Wer waehrend des Videos
- *      klickte, verliess den Funnel, obwohl er am Ende ohnehin automatisch
- *      in die Community geleitet wird (Ende-Overlay, Countdown 12 s, danach
- *      location.href). Entfallen sind damit backLink()/armBackLink() und die
- *      Pulse-Stufe (PCT_PULSE), die nur die Pille betraf. Das Hinweisband
- *      ab 97 % und das Ende-Overlay bleiben unveraendert — die Weiterleitung
- *      wird also weiterhin angekuendigt und ausgefuehrt.
+ * v1.7 28.08.2026: SICHTBARKEITS-DECKEL MIT TOLERANZ.
+ *      v1.5 deckelte die gemeldete Quote hart auf die Zeit, in der der Tab
+ *      im VORDERGRUND war. Gedacht war das gegen Laeufe, die im Hintergrund
+ *      durchliefen. Der Preis war zu hoch: Wer auf einem zweiten Monitor
+ *      mitschreibt, waehrenddessen etwas nachschlaegt oder am Telefon
+ *      danebensitzt, hat den Tab nicht im Vordergrund — sieht aber zu.
+ *      Am 28.08. lag Lauf 174 nach vollstaendigem Zusehen bei 31 %: der
+ *      Teilnehmer landete im Re-Watch-Zweig und bekam das Angebot NIE.
+ *      Neu: visibleSec wird mit VIS_TOLERANCE gewichtet. Der Deckel bleibt
+ *      wirksam (wer gar nicht hinsieht, kommt nicht ueber ~0 %), toleriert
+ *      aber die normalen Unterbrechungen einer echten Teilnahme.
+ *      Der Wert ist bewusst konservativ: die Videoposition bleibt die harte
+ *      Obergrenze, mehr als tatsaechlich gelaufen ist gibt es nie.
+ *      Ergaenzend serverseitig: WsfRunnerController v1.4 holt Schritte nach,
+ *      die nur an einer zu niedrigen Quote gescheitert sind.
  *
- * v1.5 22.08.2026: Sehquote war reine Wanduhrzeit — jetzt gedeckelt durch die
- *      tatsaechlich SICHTBARE Zeit. Zwei getrennte Groessen:
+ * v1.6 26.08.2026: Community-Pille oben links entfernt — sie war ein
+ *      Ausstieg mitten im Workshop. Der Rueckweg liegt jetzt ausschliesslich
+ *      im Ende-Overlay (Countdown 12 s, danach automatisch).
+ * v1.5 22.08.2026: Zwei getrennte Groessen eingefuehrt:
  *        computeTimelinePct() = Position im Video (Wanduhr). Steuert die
- *          Overlays, weil der Live-Stream synchron weiterlaeuft, auch wenn
- *          der Teilnehmer wegklickt.
- *        computeWatchPct() = MIN(Videoposition, sichtbare Zeit). Das ist der
- *          gemeldete Wert. Niemand erreicht mehr eine hoehere Quote, als er
- *          den Tab im Vordergrund hatte.
- *      visibleSec zaehlt nur bei document.visibilityState 'visible' UND
- *      laufendem Video. Hintergrund: Am 22.08. lagen in sequence_id=1 40 von
- *      49 Laeufen bei 80-100 %, aber nur 22 holten das im Video angekuendigte
- *      Geschenk ab — die Quote war nicht auswertbar, Teilnehmer landeten im
- *      Pitch-Zweig (min_watch_pct 40) ohne das Angebot gehoert zu haben.
- *      Alte Werte in wsf_runs bleiben unberuehrt und sind nicht vergleichbar.
- *
- * v1.4 14.08.2026: Community-Pille erst nach Video-Start eingeblendet
- *      (mit v1.6 ganz entfallen).
- * v1.3.1 14.08.2026: Text im Hinweisband konkreter formuliert.
- * v1.3 14.08.2026: An das VIDEO gekoppelt statt an die Slot-Dauer. Die im
- *      SuperAdmin eingetragene Dauer (69 Min) ist laenger als das Video
- *      (67:21) — das Ende-Overlay kam zu spaet, dazwischen lief das Video
- *      sichtbar von vorn. webinar-room.js v1.8 meldet jetzt:
- *        'gl:webinar-videolen' (detail.sec) — echte Videolaenge
- *        'gl:webinar-ended'                 — echtes Videoende
- *      Die Slot-Dauer ist nur noch Fallback fuer iframe-Player ohne API.
- * v1.2 14.08.2026: Vorwarnung vor der automatischen Weiterleitung.
- * v1.1 07.08.2026: FIX Rueckweg ueber Magic-Link /zugang?t={reg}&to=feed
- *      statt hart '/dashboard' (dort landete man ohne Session im Login).
+ *          Overlays, weil der Live-Stream synchron weiterlaeuft.
+ *        computeWatchPct()    = gemeldeter Wert, gedeckelt durch die
+ *          sichtbare Zeit (v1.7: mit Toleranz).
+ * v1.4/v1.3/v1.2/v1.1: Video-gekoppeltes Ende (echte Laenge statt Slot-
+ *      Dauer), Vorwarnung vor der Weiterleitung, Rueckweg ueber Magic-Link
+ *      /zugang?t={reg}&to=feed statt hart '/dashboard'.
  *
  * Laeuft additiv NEBEN webinar-room.js. Bindet sich nur an vorhandene
  * DOM-Elemente (#glRoom, #glVideo, #glVideoWrap) und bricht still ab, wenn
@@ -87,6 +77,12 @@
 
   // v1.5: tatsaechlich im Vordergrund verbrachte Sekunden bei laufendem Video.
   var visibleSec = 0;
+
+  // v1.7: Toleranz auf die sichtbare Zeit. Eine echte Teilnahme hat
+  // Unterbrechungen (Notizen, zweiter Monitor, Blick aufs Handy) — die
+  // duerfen nicht als "nicht zugesehen" zaehlen. Die Videoposition bleibt
+  // harte Obergrenze, deshalb kann daraus keine erfundene Quote entstehen.
+  var VIS_TOLERANCE = 1.3;
 
   // Schwelle der Vorwarnung (v1.6: Pulse-Stufe entfallen mit der Pille)
   var PCT_NOTICE = 97;  // Hinweisband unter dem Player
@@ -141,13 +137,13 @@
   }
 
   /**
-   * v1.5: Der gemeldete Wert. Die Videoposition allein sagt nur, wie weit der
-   * Stream gelaufen ist — nicht, ob jemand hingesehen hat. Deshalb zusaetzlich
-   * durch die sichtbare Zeit gedeckelt.
+   * Der gemeldete Wert. Die Videoposition allein sagt nur, wie weit der
+   * Stream gelaufen ist — nicht, ob jemand hingesehen hat. Deshalb
+   * zusaetzlich durch die sichtbare Zeit gedeckelt, seit v1.7 mit Toleranz.
    */
   function computeWatchPct() {
     var ref = refLen();
-    var visPct = ref > 0 ? (visibleSec / ref) * 100 : 0;
+    var visPct = ref > 0 ? ((visibleSec * VIS_TOLERANCE) / ref) * 100 : 0;
     var posPct = computeTimelinePct();
     return Math.min(posPct, visPct);
   }
