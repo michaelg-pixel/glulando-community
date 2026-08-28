@@ -1,5 +1,5 @@
 /**
- * wsf-room-chat-gate.js v1.2 (28.08.2026)
+ * wsf-room-chat-gate.js v1.3 (28.08.2026)
  *
  * PROBLEM: Wer den Webinarraum lange vor seinem Termin oeffnet (z. B. 17 Std),
  * bekam sofort die Warteraum-Fake-Chats zu sehen ("gleich geht's los!").
@@ -17,6 +17,16 @@
  *     sie korrekt relativ zum echten Start (show_at_second).
  *  4) Startet der Player, raeumt sich das Skript vollstaendig ab.
  *
+ * v1.3 28.08.2026: FIX doppelte Chat-Nachrichten kurz vor dem Start.
+ *      Ursache: Wer den Raum INNERHALB der GATE-Spanne oeffnet, geht sofort in
+ *      den Zustand 'open' — purge() lief bis dahin nur beim Wechsel nach
+ *      'gated'. webinar-room.js haengt seine faelligen Warteraum-Chats
+ *      (delay < 0) aber synchron in #glMsgs, bevor der Countdown sichtbar ist
+ *      und damit bevor der MutationObserver ueberhaupt startet. Diese
+ *      Nachrichten blieben stehen und wurden von openChat() ein zweites Mal
+ *      ausgespielt. Jetzt raeumt openChat() fremde Nachrichten zuerst ab und
+ *      wiederholt das kurz danach einmal (Race mit dem YouTube-Fallback von
+ *      webinar-room.js, der initStart erst nach 4 s ausloest).
  * v1.2 28.08.2026: Das Panel sperrt die EINGABE nicht mehr. Geschrieben werden
  *      darf jederzeit — die Nachricht ist ohnehin nur fuer den Absender
  *      sichtbar, es gibt also nichts zu schuetzen. Ein ausgegrautes Feld im
@@ -145,6 +155,11 @@
     if (opened) return;
     opened = true;
     hidePanel();
+    // v1.3: Zuerst alles abraeumen, was webinar-room.js bereits eingehaengt
+    // hat — sonst stehen dieselben Nachrichten doppelt im Chat.
+    startObserver();
+    purge();
+    timers.push(setTimeout(purge, 1500));
     if (!pre.length) return;
     var startMs = Date.now() + secsLeft * 1000;
     var n = pre.length;
