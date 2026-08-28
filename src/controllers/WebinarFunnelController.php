@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — WebinarFunnelController v1.2
+ * glulando.de — WebinarFunnelController v1.3
  *
  * SSR-Controller fuer den Evergreen-Webinarraum.
  * Routen (Dispatch in public/index.php, host-fest nach Tenant-Resolution):
@@ -12,14 +12,20 @@
  * webapp_id wird aus $GLOBALS gezogen (nach TenantMiddleware gesetzt).
  * Nur status != 'ended' wird ausgeliefert.
  *
+ * v1.3 28.08.2026: FIX Einlassfenster wirkte praktisch nie. Die v1.2-Regel
+ *      "attended=1 → immer offen" hat den Zugang dauerhaft geoeffnet: attended
+ *      wird beim ERSTEN Raumaufruf gesetzt, danach kam derselbe Link auch
+ *      Stunden oder Tage spaeter noch durch. Jetzt ist die Rueckkehr auf die
+ *      Laufzeit des gebuchten Slots begrenzt (Start + duration_minutes).
+ *      Danach greift die Sperrseite wieder. Zusaetzlich wird selected_date
+ *      defensiv auf Y-m-d gekuerzt (DATETIME-Strings aus aelteren Zeilen).
  * v1.2 10.08.2026: Einlassfenster sperrt Rueckkehrer nicht mehr aus. Wer
  *      waehrend des Workshops in die Community klickt und danach zurueck
  *      will, lief nach Ablauf der Grace-Minuten in die Sperrseite — die
  *      Grace ist aber ein Einlassfenster fuer Verspaetete, kein Rauswurf
- *      fuer bereits Eingelassene. Jetzt: attended=1 → immer offen.
- *      Zugleich wird attended erst NACH dem Check gesetzt; vorher markierte
- *      der Aufruf den Verspaeteten als anwesend, obwohl er gesperrt wurde —
- *      beim zweiten Versuch kam er dadurch durch.
+ *      fuer bereits Eingelassene. Zugleich wird attended erst NACH dem Check
+ *      gesetzt; vorher markierte der Aufruf den Verspaeteten als anwesend,
+ *      obwohl er gesperrt wurde — beim zweiten Versuch kam er dadurch durch.
  * v1.1 26.06.2026: Einlassfenster (join_grace_minutes). Kommt jemand spaeter
  *      als Slot-Start + Grace, wird statt des Raums eine Sperrseite mit dem
  *      naechsten verfuegbaren Termin gezeigt. Grace=0 → Feature aus.
@@ -65,7 +71,7 @@ class WebinarFunnelController
         }
 
         // Einlassfenster: zu spaet → Sperrseite mit naechstem Termin.
-        // v1.2: Muss VOR dem attended-Update stehen — sonst gilt der gerade
+        // Muss VOR dem attended-Update stehen — sonst gilt der gerade
         // Abgewiesene beim naechsten Aufruf als Rueckkehrer.
         if ($this->joinClosed($w, $reg)) {
             $this->renderClosed($w, $slug);
@@ -150,6 +156,9 @@ class WebinarFunnelController
      * Einlassfenster = selected_time + join_grace_minutes. 0 = nie schliessen.
      * Ohne gebuchten Slot (kein reg / keine Zeit) bleibt offen — wir sperren
      * nur Teilnehmer aus, deren konkreter Slot-Start + Grace ueberschritten ist.
+     *
+     * v1.3: Rueckkehrer (attended=1) duerfen nur waehrend der Laufzeit des
+     * gebuchten Slots zurueck (Start + duration_minutes), nicht unbegrenzt.
      */
     private function joinClosed(object $w, ?object $reg): bool
     {
@@ -158,18 +167,15 @@ class WebinarFunnelController
         if ($grace <= 0) return false;                 // Feature aus
         if (!$reg || empty($reg->selected_time)) return false; // kein fixer Slot
 
-        // v1.2: Wer den Raum schon betreten hat, darf zurueck. Sonst wuerde
-        // ein Abstecher in die Community den Workshop endgueltig beenden.
-        if ((int)($reg->attended ?? 0) === 1) return false;
-
         $time = trim((string)$reg->selected_time);
         if (!preg_match('/^([01]?\d|2[0-3]):[0-5]\d$/', $time)) return false;
 
         $tz = new \DateTimeZone('Europe/Berlin');
         $now = new \DateTime('now', $tz);
 
-        // Datum: gebuchtes selected_date, sonst heute.
+        // Datum: gebuchtes selected_date, sonst heute. DATETIME-Reste kuerzen.
         $dateStr = trim((string)($reg->selected_date ?? ''));
+        if (strlen($dateStr) > 10) $dateStr = substr($dateStr, 0, 10);
         if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateStr)) {
             $dateStr = $now->format('Y-m-d');
         }
@@ -177,8 +183,19 @@ class WebinarFunnelController
         $start = \DateTime::createFromFormat('Y-m-d H:i', $dateStr . ' ' . sprintf('%02d:%02d', (int)$h, (int)$m), $tz);
         if (!$start) return false;
 
-        $deadline = (clone $start)->modify("+{$grace} minutes");
-        return $now > $deadline;
+        // 1) Innerhalb des Einlassfensters → offen.
+        $deadline = (clone $start)->modify('+' . $grace . ' minutes');
+        if ($now <= $deadline) return false;
+
+        // 2) Rueckkehrer: nur solange das Webinar noch laeuft.
+        if ((int)($reg->attended ?? 0) === 1) {
+            $dur = (int)($w->duration_minutes ?? 0);
+            if ($dur <= 0) $dur = 60;
+            $end = (clone $start)->modify('+' . $dur . ' minutes');
+            if ($now < $end) return false;
+        }
+
+        return true;
     }
 
     /**
