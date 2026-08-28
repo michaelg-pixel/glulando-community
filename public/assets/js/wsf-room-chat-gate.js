@@ -1,5 +1,5 @@
 /**
- * wsf-room-chat-gate.js v1.1 (28.08.2026)
+ * wsf-room-chat-gate.js v1.2 (28.08.2026)
  *
  * PROBLEM: Wer den Webinarraum lange vor seinem Termin oeffnet (z. B. 17 Std),
  * bekam sofort die Warteraum-Fake-Chats zu sehen ("gleich geht's los!").
@@ -9,7 +9,7 @@
  *
  * LOESUNG (additiv, webinar-room.js bleibt unangetastet):
  *  1) Solange mehr als GATE Sekunden bis zum Start fehlen: Chat-Bereich zeigt
- *     ein Hinweis-Panel, Eingabe gesperrt.
+ *     ein Hinweis-Panel statt gestreuter Nachrichten.
  *  2) Ein MutationObserver entfernt waehrend der Wartephase alle fremden
  *     Nachrichten (= die von webinar-room.js gestreuten) — eigene Nachrichten
  *     (.me) bleiben unberuehrt.
@@ -17,12 +17,13 @@
  *     sie korrekt relativ zum echten Start (show_at_second).
  *  4) Startet der Player, raeumt sich das Skript vollstaendig ab.
  *
- * v1.1 28.08.2026: NUR TEXTE. Das Panel versprach "Chat wird 15 Minuten vor
- *      Start freigeschaltet" — das stimmt seit wsf-room-chat-hint.js v3.0
- *      nicht mehr: Die Warteraum-Chats laufen weiterhin ab GATE, die EINGABE
- *      oeffnet aber erst mit dem Workshop selbst. Das Panel sagt jetzt
- *      dasselbe wie der Platzhalter im Eingabefeld. An der Mechanik ist
- *      nichts geaendert.
+ * v1.2 28.08.2026: Das Panel sperrt die EINGABE nicht mehr. Geschrieben werden
+ *      darf jederzeit — die Nachricht ist ohnehin nur fuer den Absender
+ *      sichtbar, es gibt also nichts zu schuetzen. Ein ausgegrautes Feld im
+ *      Warteraum sah dagegen nach Defekt aus. Das Panel erklaert weiterhin,
+ *      warum im Chat noch nichts los ist. Nur Texte und der Wegfall von
+ *      disabled — die Taktung der Warteraum-Chats ist unveraendert.
+ * v1.1 28.08.2026: Panel-Texte an die neue Freischaltung angepasst.
  *
  * Zeitquelle ist der bestehende Countdown (#glCdClock) — damit gilt automatisch
  * dieselbe Start-Logik wie in webinar-room.js (regStart / JIT / Slots).
@@ -88,7 +89,7 @@
     msgs.scrollTop = msgs.scrollHeight;
   }
 
-  // ── Hinweis-Panel statt totem Chat ───────────────────────────────
+  // ── Hinweis-Panel statt gestreuter Warteraum-Chats ───────────────
   function showPanel() {
     if (panel) return;
     panel = document.createElement('div');
@@ -103,7 +104,7 @@
 
     var h = document.createElement('div');
     h.style.cssText = 'font-size:14px;font-weight:800;color:#111827;margin-bottom:6px';
-    h.textContent = 'Der Live-Chat \u00f6ffnet mit dem Workshop';
+    h.textContent = 'Hier wird es kurz vor dem Start lebendig';
     panel.appendChild(h);
 
     panelInfo = document.createElement('div');
@@ -118,9 +119,6 @@
     panel.appendChild(sub);
 
     msgs.appendChild(panel);
-
-    if (input) { input.disabled = true; input.placeholder = 'Chat \u00f6ffnet mit dem Start'; }
-    if (sendBtn) sendBtn.disabled = true;
   }
 
   function hidePanel() {
@@ -139,7 +137,7 @@
   function updatePanel(sec) {
     if (!panelInfo) return;
     panelInfo.textContent = 'Start in ' + human(sec)
-      + '. Sobald der Workshop l\u00e4uft, kannst du hier schreiben.';
+      + '. Schreiben kannst du hier schon jetzt.';
   }
 
   // ── Warteraum-Chats korrekt getaktet ausspielen ───────────────────
