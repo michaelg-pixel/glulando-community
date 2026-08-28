@@ -1,5 +1,5 @@
 /**
- * glulando.de — wsf-room-cta-patch.js v1.0 (28.08.2026)
+ * glulando.de — wsf-room-cta-patch.js v1.1 (28.08.2026)
  *
  * Zwei Korrekturen an der CTA-Einblendung im Webinarraum. Additiv, eigene
  * Datei — webinar-room.js bleibt unangetastet.
@@ -17,6 +17,13 @@
  *    Bisher wurde nur der Text auf "Angebot abgelaufen" getauscht, der Link
  *    blieb klickbar. Jetzt wird href entfernt und der Button ausgegraut.
  *
+ * v1.1 28.08.2026: Laedt am Ende wsf-room-cta-layout.js nach. Diese Datei
+ *    steckt den CTA in die Chat-Spalte und setzt eine breite CTA-Leiste unter
+ *    den Player. Nachladen statt fester <script>-Zeile in webinarraum.php:
+ *    die View ist gross, und ein Vollschreiben dort ist unnoetiges Risiko.
+ *    Die Reihenfolge stimmt so ohnehin — das Layout-Patch muss NACH diesem
+ *    hier laufen (es spiegelt dessen Countdown und Sperre).
+ *
  * Technik: Der Original-Timer wird stillgelegt, indem die id #glCtaExp
  * entfernt wird — startCtaExpiry() steigt dann bei seinem eigenen
  * getElementById aus. Diese Datei laedt NACH webinar-room.js, aber lange
@@ -27,6 +34,14 @@
   var root = document.getElementById('glRoom');
   var box = document.getElementById('glCta');
   if (!root || !box) return;
+
+  // v1.1: Layout-Patch nachladen (laeuft auch ohne konfigurierten Ablauf).
+  (function () {
+    var s = document.createElement('script');
+    s.src = '/assets/js/wsf-room-cta-layout.js?v=1';
+    s.defer = true;
+    document.body.appendChild(s);
+  })();
 
   var D = {};
   try { D = JSON.parse(root.getAttribute('data-room') || '{}'); } catch (e) { return; }
