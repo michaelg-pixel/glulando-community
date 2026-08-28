@@ -1,8 +1,16 @@
 <?php
 /**
- * glulando.de — Webinarraum View v3.3
+ * glulando.de — Webinarraum View v3.4
  * Erwartet: $webinarVar (object), $regVar (object|null), $modeVar ('live'|'replay'),
  *           $scheduleVar (array), $fakeChatsVar (array)
+ * v3.4 28.08.2026: + CTA-Produktbild (webinars.cta_image_url) ueber dem
+ *      Angebotstext, + wsf-room-cta-patch.js. Das Patch legt den Ablauf-Timer
+ *      aus webinar-room.js stumm und rechnet ihn slot-relativ: das Angebot
+ *      endet fuer alle an derselben Videostelle, nicht erst X Minuten nach der
+ *      persoenlichen Einblendung. Ausserdem wird der Button nach Ablauf
+ *      gesperrt (vorher wechselte nur der Text, der Link blieb klickbar).
+ *      Die Bild-Spalte wird defensiv nachgeladen, falls der aufrufende
+ *      Controller nicht SELECT * nutzt — der Raum darf daran nicht scheitern.
  * v3.3 18.08.2026: + wsf-room-push-ask-patch.js. Fragt im Warteraum die
  *      Push-Erinnerung ab, mit dem gebuchten Termin im Text. Grund: die
  *      10-Minuten-Erinnerung laeuft ueber Push (wsf_steps rem_10m_push) und
@@ -103,6 +111,23 @@ $ctaExpires = (int)($w->cta_expires_after ?? 0);
 $fakeViewers = (int)($w->fake_viewer_count ?? 0);
 $viewerGrowth = (float)($w->fake_viewer_growth ?? 0.1);
 $regName = $e($reg->name ?? '');
+
+// v3.4: CTA-Produktbild. Falls der aufrufende Controller die Spalte nicht
+// mitlaedt, einmal defensiv nachlesen — fail-silent.
+$ctaImg = '';
+if (property_exists($w, 'cta_image_url')) {
+    $ctaImg = trim((string)($w->cta_image_url ?? ''));
+} elseif (!empty($w->id) && class_exists('\\Glulando\\Core\\Database')) {
+    try {
+        $ci = \Glulando\Core\Database::getInstance()->queryOne(
+            "SELECT cta_image_url FROM webinars WHERE id = ? LIMIT 1",
+            [(int)$w->id]
+        );
+        $ctaImg = trim((string)($ci->cta_image_url ?? ''));
+    } catch (\Throwable $ex) {
+        $ctaImg = '';
+    }
+}
 
 // v2.4: Gewaehlte Startzeit aus der Anmeldung (hat Vorrang vor Schedule-Slots).
 $regStart = '';
@@ -248,6 +273,8 @@ $roomJson = htmlspecialchars(json_encode($roomData, JSON_UNESCAPED_UNICODE | JSO
   .gl-wr-cta .u{color:#d1fae5;font-size:12.5px;margin-bottom:14px}
   .gl-wr-cta a{display:inline-block;background:#fff;color:var(--gl-green2);padding:14px 32px;border-radius:50px;font-weight:800;text-decoration:none;font-size:16px;box-shadow:0 4px 12px rgba(0,0,0,.12)}
   .gl-wr-cta .exp{color:#fef9c3;font-size:12.5px;margin-top:10px;font-weight:700}
+  /* v3.4: Produktbild im CTA */
+  .gl-wr-ctaimg{display:block;max-width:260px;width:100%;height:auto;margin:0 auto 14px;border-radius:12px;background:rgba(255,255,255,.12);box-shadow:0 8px 20px -8px rgba(0,0,0,.35)}
   /* Chat-Panel */
   .gl-wr-chat{width:340px;flex-shrink:0;background:var(--gl-panel);border-left:1px solid var(--gl-line);display:flex;flex-direction:column;min-height:0;transition:transform .3s ease}
   .gl-wr-chat.collapsed{display:none}
@@ -282,6 +309,7 @@ $roomJson = htmlspecialchars(json_encode($roomData, JSON_UNESCAPED_UNICODE | JSO
     .gl-wr-cta{margin:12px;border-radius:14px;padding:16px}
     .gl-wr-cta .t{font-size:16px}
     .gl-wr-cta a{padding:13px 26px;font-size:15px}
+    .gl-wr-ctaimg{max-width:180px;margin-bottom:10px}
     .gl-wr-cdoverlay{background:linear-gradient(160deg,rgba(0,0,0,.55),rgba(0,0,0,.78))}
     .gl-wr-cdoverlay .lbl{font-size:11px;margin-bottom:6px}
     .gl-wr-cdoverlay .sub{font-size:11px;margin-top:8px}
@@ -349,6 +377,7 @@ $roomJson = htmlspecialchars(json_encode($roomData, JSON_UNESCAPED_UNICODE | JSO
 
       <?php if ($ctaUrl): ?>
       <div class="gl-wr-cta" id="glCta" data-expires="<?= $ctaExpires ?>">
+        <?php if ($ctaImg): ?><img class="gl-wr-ctaimg" src="<?= $e($ctaImg) ?>" alt="" loading="lazy"><?php endif; ?>
         <?php if ($ctaText): ?><div class="t"><?= $ctaText ?></div><?php endif; ?>
         <?php if ($ctaUrgency): ?><div class="u"><?= $ctaUrgency ?></div><?php endif; ?>
         <a href="<?= $ctaUrl ?>" target="_blank" rel="noopener"><?= $ctaBtn ?></a>
@@ -371,6 +400,7 @@ $roomJson = htmlspecialchars(json_encode($roomData, JSON_UNESCAPED_UNICODE | JSO
 </div>
 <script src="<?= $asset('assets/js/wsf-room-resume.js') ?>"></script>
 <script src="<?= $asset('assets/js/webinar-room.js') ?>"></script>
+<script src="<?= $asset('assets/js/wsf-room-cta-patch.js') ?>"></script>
 <script src="<?= $asset('assets/js/wsf-room-beacon.js') ?>"></script>
 <script src="<?= $asset('assets/js/wsf-room-push-ask-patch.js') ?>"></script>
 <?php if ($chatEnabled): ?>
