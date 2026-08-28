@@ -1,0 +1,95 @@
+/**
+ * glulando.de — wsf-room-cta-patch.js v1.0 (28.08.2026)
+ *
+ * Zwei Korrekturen an der CTA-Einblendung im Webinarraum. Additiv, eigene
+ * Datei — webinar-room.js bleibt unangetastet.
+ *
+ * 1) Ablauf slot-relativ statt ab Einblendung.
+ *    Bisher startete startCtaExpiry() den Timer in dem Moment, in dem der CTA
+ *    sichtbar wurde. Wer spaeter in den Raum kam, sah den CTA sofort — und
+ *    bekam die volle Angebotsdauer noch einmal geschenkt. Jetzt endet das
+ *    Angebot fuer alle an derselben Stelle im Video: cta_timestamp +
+ *    cta_expires_after, gerechnet gegen die gebuchte Startzeit (regStart).
+ *    Ohne regStart (Replay/Vorschau ohne Token) bleibt es beim alten
+ *    Verhalten — dort gibt es keine gemeinsame Zeitachse.
+ *
+ * 2) Button nach Ablauf gesperrt.
+ *    Bisher wurde nur der Text auf "Angebot abgelaufen" getauscht, der Link
+ *    blieb klickbar. Jetzt wird href entfernt und der Button ausgegraut.
+ *
+ * Technik: Der Original-Timer wird stillgelegt, indem die id #glCtaExp
+ * entfernt wird — startCtaExpiry() steigt dann bei seinem eigenen
+ * getElementById aus. Diese Datei laedt NACH webinar-room.js, aber lange
+ * bevor der Player startet (Join-Overlay), daher greift das rechtzeitig.
+ */
+(function () {
+  'use strict';
+  var root = document.getElementById('glRoom');
+  var box = document.getElementById('glCta');
+  if (!root || !box) return;
+
+  var D = {};
+  try { D = JSON.parse(root.getAttribute('data-room') || '{}'); } catch (e) { return; }
+
+  var cta = D.cta || {};
+  var ctaSec = parseInt(cta.sec, 10) || 0;
+  var expSec = parseInt(cta.expires, 10) || 0;
+  if (expSec <= 0) return; // kein Ablauf konfiguriert -> nichts zu tun
+
+  // Original-Countdown stilllegen (id weg, Klasse als neuer Anker).
+  var el = document.getElementById('glCtaExp');
+  if (!el) return;
+  el.removeAttribute('id');
+  el.className = 'exp gl-cta-exp';
+
+  /** Sekunden seit dem gebuchten Webinarstart, oder null. */
+  function offsetNow() {
+    var iso = D.regStart;
+    if (!iso || typeof iso !== 'string') return null;
+    var m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})$/.exec(iso);
+    if (!m) return null;
+    var dt = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6], 0);
+    if (isNaN(dt.getTime())) return null;
+    return Math.floor((Date.now() - dt.getTime()) / 1000);
+  }
+
+  function pad(n) { return String(n).padStart(2, '0'); }
+
+  function expire() {
+    el.textContent = '⏳ Angebot abgelaufen';
+    var a = box.querySelector('a');
+    if (!a) return;
+    a.removeAttribute('href');
+    a.setAttribute('aria-disabled', 'true');
+    a.style.opacity = '.55';
+    a.style.pointerEvents = 'none';
+    a.style.cursor = 'default';
+  }
+
+  function run() {
+    var off = offsetNow();
+    var left = (off === null) ? expSec : (ctaSec + expSec - off);
+    if (left > expSec) left = expSec;
+    if (left <= 0) { expire(); return; }
+
+    var end = Date.now() + left * 1000;
+    var t = setInterval(upd, 1000);
+    function upd() {
+      var s = Math.max(0, Math.round((end - Date.now()) / 1000));
+      if (s <= 0) { clearInterval(t); expire(); return; }
+      el.textContent = '⏳ Angebot endet in ' + Math.floor(s / 60) + ':' + pad(s % 60);
+    }
+    upd();
+  }
+
+  // Warten, bis webinar-room.js den CTA einblendet (kein MutationObserver).
+  var guard = false;
+  var watch = setInterval(function () {
+    if (guard) return;
+    var vis = box.style.display && box.style.display !== 'none';
+    if (!vis) return;
+    guard = true;
+    clearInterval(watch);
+    run();
+  }, 600);
+})();
