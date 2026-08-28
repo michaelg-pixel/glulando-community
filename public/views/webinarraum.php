@@ -1,8 +1,14 @@
 <?php
 /**
- * glulando.de — Webinarraum View v3.4
+ * glulando.de — Webinarraum View v3.5
  * Erwartet: $webinarVar (object), $regVar (object|null), $modeVar ('live'|'replay'),
  *           $scheduleVar (array), $fakeChatsVar (array)
+ * v3.5 28.08.2026: + wsf-room-yt-sound.js. YouTube-Videos liefen im Raum ohne
+ *      Ton: webinar-room.js ruft playVideo() auf, aber nie unMute(). Reicht
+ *      die Autoplay-Berechtigung nicht, startet der YT-Player stumm statt gar
+ *      nicht. Das Patch schickt nach dem Join-Klick unMute + setVolume an den
+ *      Iframe und blendet notfalls einen "Ton einschalten"-Button ein. Muss
+ *      NACH webinar-room.js laufen (haengt am Join-Overlay).
  * v3.4 28.08.2026: + CTA-Produktbild (webinars.cta_image_url) ueber dem
  *      Angebotstext, + wsf-room-cta-patch.js. Das Patch legt den Ablauf-Timer
  *      aus webinar-room.js stumm und rechnet ihn slot-relativ: das Angebot
@@ -400,6 +406,7 @@ $roomJson = htmlspecialchars(json_encode($roomData, JSON_UNESCAPED_UNICODE | JSO
 </div>
 <script src="<?= $asset('assets/js/wsf-room-resume.js') ?>"></script>
 <script src="<?= $asset('assets/js/webinar-room.js') ?>"></script>
+<script src="<?= $asset('assets/js/wsf-room-yt-sound.js') ?>"></script>
 <script src="<?= $asset('assets/js/wsf-room-cta-patch.js') ?>"></script>
 <script src="<?= $asset('assets/js/wsf-room-beacon.js') ?>"></script>
 <script src="<?= $asset('assets/js/wsf-room-push-ask-patch.js') ?>"></script>
