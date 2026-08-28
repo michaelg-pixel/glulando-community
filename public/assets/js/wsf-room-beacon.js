@@ -1,35 +1,29 @@
 /**
- * wsf-room-beacon.js v1.7 (28.08.2026)
+ * wsf-room-beacon.js v1.8 (28.08.2026)
  *
- * Workshop-Funnel: Sehquote melden + Rueckweg in die Community.
+ * Workshop-Funnel: Sehquote melden. Ende-Handling ohne Community-Ausstieg.
  *
- * v1.7 28.08.2026: SICHTBARKEITS-DECKEL MIT TOLERANZ.
- *      v1.5 deckelte die gemeldete Quote hart auf die Zeit, in der der Tab
- *      im VORDERGRUND war. Gedacht war das gegen Laeufe, die im Hintergrund
- *      durchliefen. Der Preis war zu hoch: Wer auf einem zweiten Monitor
- *      mitschreibt, waehrenddessen etwas nachschlaegt oder am Telefon
- *      danebensitzt, hat den Tab nicht im Vordergrund — sieht aber zu.
- *      Am 28.08. lag Lauf 174 nach vollstaendigem Zusehen bei 31 %: der
- *      Teilnehmer landete im Re-Watch-Zweig und bekam das Angebot NIE.
- *      Neu: visibleSec wird mit VIS_TOLERANCE gewichtet. Der Deckel bleibt
- *      wirksam (wer gar nicht hinsieht, kommt nicht ueber ~0 %), toleriert
- *      aber die normalen Unterbrechungen einer echten Teilnahme.
- *      Der Wert ist bewusst konservativ: die Videoposition bleibt die harte
- *      Obergrenze, mehr als tatsaechlich gelaufen ist gibt es nie.
- *      Ergaenzend serverseitig: WsfRunnerController v1.4 holt Schritte nach,
- *      die nur an einer zu niedrigen Quote gescheitert sind.
+ * v1.8 28.08.2026: KEINE AUTOMATISCHE WEITERLEITUNG MEHR.
+ *      Bisher lief am Videoende ein 12-Sekunden-Countdown und schob den
+ *      Teilnehmer per Magic-Link in die Community (/zugang?...&to=feed).
+ *      Genau das riss ihn aus dem Raum — und damit weg vom Angebot, das
+ *      nach dem Pitch noch laeuft. Neu: Der Teilnehmer bleibt im
+ *      Webinarraum. Das Ende-Overlay verweist auf das Angebot (Link aus
+ *      #glCta), es gibt keinen Countdown und keinen Community-Link.
+ *      Ist kein CTA (mehr) aktiv, bleibt nur der Hinweis "Workshop
+ *      beendet" stehen. Die Vorwarnung (Stufe 1) entfaellt komplett,
+ *      sie kuendigte ausschliesslich die Weiterleitung an.
+ *      Sehquoten-Tracking bleibt unveraendert.
  *
- * v1.6 26.08.2026: Community-Pille oben links entfernt — sie war ein
- *      Ausstieg mitten im Workshop. Der Rueckweg liegt jetzt ausschliesslich
- *      im Ende-Overlay (Countdown 12 s, danach automatisch).
- * v1.5 22.08.2026: Zwei getrennte Groessen eingefuehrt:
- *        computeTimelinePct() = Position im Video (Wanduhr). Steuert die
- *          Overlays, weil der Live-Stream synchron weiterlaeuft.
+ * v1.7 28.08.2026: Sichtbarkeits-Deckel mit Toleranz (VIS_TOLERANCE).
+ *      Der harte Deckel aus v1.5 bestrafte echte Teilnahme mit
+ *      Unterbrechungen (zweiter Monitor, Notizen) — Lauf 174 landete nach
+ *      vollstaendigem Zusehen bei 31 % im Re-Watch-Zweig.
+ * v1.5 22.08.2026: Zwei getrennte Groessen:
+ *        computeTimelinePct() = Position im Video (steuert Overlays)
  *        computeWatchPct()    = gemeldeter Wert, gedeckelt durch die
- *          sichtbare Zeit (v1.7: mit Toleranz).
- * v1.4/v1.3/v1.2/v1.1: Video-gekoppeltes Ende (echte Laenge statt Slot-
- *      Dauer), Vorwarnung vor der Weiterleitung, Rueckweg ueber Magic-Link
- *      /zugang?t={reg}&to=feed statt hart '/dashboard'.
+ *          sichtbare Zeit (mit Toleranz seit v1.7).
+ * v1.4–v1.1: Video-gekoppeltes Ende (echte Laenge statt Slot-Dauer).
  *
  * Laeuft additiv NEBEN webinar-room.js. Bindet sich nur an vorhandene
  * DOM-Elemente (#glRoom, #glVideo, #glVideoWrap) und bricht still ab, wenn
@@ -72,24 +66,21 @@
   var lastSent = -1;
   var ENDPOINT = '/api/v1/wsf/watch';
 
-  // v1.3: echte Videolaenge, sobald webinar-room.js sie meldet (0 = unbekannt)
+  // echte Videolaenge, sobald webinar-room.js sie meldet (0 = unbekannt)
   var effLen = 0;
 
-  // v1.5: tatsaechlich im Vordergrund verbrachte Sekunden bei laufendem Video.
+  // tatsaechlich im Vordergrund verbrachte Sekunden bei laufendem Video.
   var visibleSec = 0;
 
-  // v1.7: Toleranz auf die sichtbare Zeit. Eine echte Teilnahme hat
+  // Toleranz auf die sichtbare Zeit. Eine echte Teilnahme hat
   // Unterbrechungen (Notizen, zweiter Monitor, Blick aufs Handy) — die
   // duerfen nicht als "nicht zugesehen" zaehlen. Die Videoposition bleibt
   // harte Obergrenze, deshalb kann daraus keine erfundene Quote entstehen.
   var VIS_TOLERANCE = 1.3;
 
-  // Schwelle der Vorwarnung (v1.6: Pulse-Stufe entfallen mit der Pille)
-  var PCT_NOTICE = 97;  // Hinweisband unter dem Player
-
   // Ende-Fallback: Ist die echte Laenge bekannt, warten wir volle 100 % ab —
   // das Ende-Event kommt in aller Regel vorher. Ohne Laenge bleibt es bei
-  // 99 % der Slot-Dauer, sonst wuerde der Teilnehmer nie weitergeleitet.
+  // 99 % der Slot-Dauer.
   function pctEndThreshold() { return effLen > 0 ? 100 : 99; }
 
   // ── Video-Start erkennen ──────────────────────────────────────
@@ -104,7 +95,7 @@
     return true;
   }
 
-  // ── v1.5: sichtbare Zeit mitzaehlen ───────────────────────────
+  // ── sichtbare Zeit mitzaehlen ─────────────────────────────────
   // Bewusst 1s-Takt: Browser drosseln Timer in HINTERGRUND-Tabs stark, was
   // hier aber egal ist — dort wird ohnehin nicht gezaehlt.
   setInterval(function () {
@@ -120,7 +111,7 @@
     return effLen > 0 ? effLen : durationSec;
   }
 
-  // ── Position im Video (Zeitachse, steuert die Overlays) ───────
+  // ── Position im Video (Zeitachse, steuert das Ende-Overlay) ───
   function computeTimelinePct() {
     var video = document.getElementById('glVideo');
     // MP4: echte Abspielposition — genauester Wert.
@@ -139,7 +130,7 @@
   /**
    * Der gemeldete Wert. Die Videoposition allein sagt nur, wie weit der
    * Stream gelaufen ist — nicht, ob jemand hingesehen hat. Deshalb
-   * zusaetzlich durch die sichtbare Zeit gedeckelt, seit v1.7 mit Toleranz.
+   * zusaetzlich durch die sichtbare Zeit gedeckelt, mit Toleranz.
    */
   function computeWatchPct() {
     var ref = refLen();
@@ -186,77 +177,60 @@
   });
   window.addEventListener('pagehide', function () { send(true); });
 
-  // ── Rueckweg in die Community (nur am Ende) ───────────────────
-  // Magic-Link statt SPA-Pfad. WsfJoinController setzt das Refresh-Cookie
-  // und leitet bei to=feed auf /dashboard des richtigen Tenants.
-  // v1.6: KEIN Dauerlink mehr im Raum — nur noch im Ende-Overlay.
-  var COMMUNITY_URL = '/zugang?t=' + encodeURIComponent(token) + '&to=feed';
-
-  function styleOnce() {
-    if (document.getElementById('gl-wsf-end-style')) return;
-    var s = document.createElement('style');
-    s.id = 'gl-wsf-end-style';
-    s.textContent =
-      '@keyframes glWsfUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}'
-      + '.gl-wsf-notice{animation:glWsfUp .35s ease-out both}'
-      + '@media (prefers-reduced-motion:reduce){.gl-wsf-notice{animation:none}}';
-    document.head.appendChild(s);
-  }
-
-  // ── Stufe 1: Hinweisband unter dem Player ─────────────────────
-  var noticeOn = false;
-  function showNotice() {
-    if (noticeOn) return;
-    noticeOn = true;
-    styleOnce();
-
-    var wrap = document.getElementById('glVideoWrap');
-    if (!wrap) return;
-    if (getComputedStyle(wrap).position === 'static') wrap.style.position = 'relative';
-
-    var bar = document.createElement('div');
-    bar.className = 'gl-wsf-notice';
-    bar.id = 'glWsfNotice';
-    bar.style.cssText = 'position:absolute;left:0;right:0;bottom:0;z-index:11;'
-      + 'display:flex;align-items:center;justify-content:center;gap:8px;'
-      + 'padding:10px 14px;box-sizing:border-box;'
-      + 'background:linear-gradient(to top,rgba(6,78,59,.94),rgba(6,78,59,.72));'
-      + 'color:#ecfdf5;font-size:13px;font-weight:600;line-height:1.35;text-align:center';
-    bar.textContent = 'In wenigen Minuten wirst du automatisch in die Community weitergeleitet.';
-    wrap.appendChild(bar);
-  }
-
-  // ── Stufe 2: Ende-Overlay ─────────────────────────────────────
+  // ── Ende-Overlay (v1.8: kein Redirect, kein Community-Link) ───
+  // Der Teilnehmer bleibt im Raum. Gibt es ein aktives Angebot, zeigt das
+  // Overlay dessen Link — sonst nur den Abschlusshinweis.
   var endShown = false;
+
+  /** Href des aktiven CTA, oder null (nicht vorhanden / abgelaufen). */
+  function ctaHref() {
+    var box = document.getElementById('glCta');
+    if (!box) return null;
+    if (getComputedStyle(box).display === 'none') return null;
+    var a = box.querySelector('a[href]');
+    if (!a) return null;
+    if (a.getAttribute('aria-disabled') === 'true') return null;
+    var h = a.getAttribute('href');
+    return (h && h !== '#') ? h : null;
+  }
+
+  function esc(s) {
+    var p = document.createElement('span');
+    p.textContent = String(s == null ? '' : s);
+    return p.innerHTML;
+  }
+
   function showEnd() {
     if (endShown) return;
     endShown = true;
     send(true);
 
     var wrap = document.getElementById('glVideoWrap') || document.body;
-    var box = document.createElement('div');
-    box.style.cssText = 'position:absolute;inset:0;z-index:12;display:flex;flex-direction:column;'
-      + 'align-items:center;justify-content:center;text-align:center;padding:24px;'
-      + 'background:rgba(255,255,255,.96);backdrop-filter:blur(4px)';
-    box.innerHTML =
-      '<h2 style="font-size:20px;font-weight:800;color:#111827;margin:0 0 8px">Workshop beendet</h2>'
-      + '<p style="font-size:14px;color:#6b7280;margin:0 0 20px;max-width:320px">'
-      + 'Deine Zusammenfassung wartet in der Community.</p>'
-      + '<a href="' + COMMUNITY_URL + '" style="display:inline-block;background:#10b981;color:#fff;'
-      + 'padding:14px 30px;border-radius:50px;font-weight:800;text-decoration:none;font-size:16px">'
-      + 'Zur Community</a>'
-      + '<div id="wsfEndCd" style="font-size:12px;color:#9ca3af;margin-top:14px"></div>';
-    if (getComputedStyle(wrap).position === 'static') wrap.style.position = 'relative';
-    wrap.appendChild(box);
+    var href = ctaHref();
 
-    var left = 12;
-    var cd = document.getElementById('wsfEndCd');
-    if (cd) cd.textContent = 'Weiter in ' + left + ' Sekunden \u2026';
-    var tick = setInterval(function () {
-      left--;
-      if (cd) cd.textContent = 'Weiter in ' + left + ' Sekunden \u2026';
-      if (left <= 0) { clearInterval(tick); location.href = COMMUNITY_URL; }
-    }, 1000);
+    var box = document.createElement('div');
+    box.id = 'glWsfEnd';
+    box.style.cssText = 'position:absolute;inset:0;z-index:12;display:flex;flex-direction:column;'
+      + 'align-items:center;justify-content:center;text-align:center;padding:24px;box-sizing:border-box;'
+      + 'background:rgba(255,255,255,.96);backdrop-filter:blur(4px)';
+
+    var html = '<h2 style="font-size:20px;font-weight:800;color:#111827;margin:0 0 8px">Workshop beendet</h2>';
+    if (href) {
+      html += '<p style="font-size:14px;color:#6b7280;margin:0 0 20px;max-width:340px">'
+        + 'Dein Angebot ist noch fuer kurze Zeit verfuegbar.</p>'
+        + '<a href="' + esc(href) + '" style="display:inline-block;background:#10b981;color:#fff;'
+        + 'padding:14px 30px;border-radius:50px;font-weight:800;text-decoration:none;font-size:16px">'
+        + 'Zum Angebot</a>';
+    } else {
+      html += '<p style="font-size:14px;color:#6b7280;margin:0;max-width:340px">'
+        + 'Danke fuers Dabeisein. Alle weiteren Infos bekommst du per E-Mail.</p>';
+    }
+    box.innerHTML = html;
+
+    try {
+      if (getComputedStyle(wrap).position === 'static') wrap.style.position = 'relative';
+    } catch (e) {}
+    wrap.appendChild(box);
   }
 
   function watchEnd() {
@@ -265,23 +239,22 @@
       video.addEventListener('ended', showEnd);
     }
 
-    // v1.3: Signale aus webinar-room.js — echte Laenge und echtes Ende.
+    // Signale aus webinar-room.js — echte Laenge und echtes Ende.
     document.addEventListener('gl:webinar-videolen', function (ev) {
       var sec = ev && ev.detail ? parseFloat(ev.detail.sec) : 0;
       if (sec > 30) effLen = sec;
     });
     document.addEventListener('gl:webinar-ended', function () { showEnd(); });
 
-    // Ein Ticker fuer beide Stufen. Fallback fuer iframe-Player ohne API.
-    // v1.5: bewusst die ZEITACHSE, nicht die Sehquote — der Stream laeuft
-    // synchron weiter, auch wenn der Teilnehmer zwischendurch wegklickt.
-    setInterval(function () {
+    // Fallback fuer iframe-Player ohne API. Bewusst die ZEITACHSE, nicht
+    // die Sehquote — der Stream laeuft synchron weiter, auch wenn der
+    // Teilnehmer zwischendurch wegklickt.
+    var iv = setInterval(function () {
+      if (endShown) { clearInterval(iv); return; }
       // Vor dem Start nichts einblenden — im Warteraum laeuft die Zeitachse
       // sonst gegen einen Start, der noch gar nicht stattfand.
       if (!playing()) return;
-      var pct = clamp(computeTimelinePct());
-      if (pct >= PCT_NOTICE) showNotice();
-      if (pct >= pctEndThreshold()) showEnd();
+      if (clamp(computeTimelinePct()) >= pctEndThreshold()) showEnd();
     }, 5000);
   }
 
