@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — CommunityGuideContextService v1.0 (2026-07-29)
+ * glulando.de — CommunityGuideContextService v1.1 (2026-08-29)
  *
  * Liefert den Prompt-Block mit der ECHTEN Navigation einer Community
  * (Spaces + Kurse + feste Orte in der UI) fuer den KI-Community-Guide.
@@ -9,6 +9,12 @@
  * (intent = platform_meta). Bisher wurden sie bei wid=1 nur an den Admin
  * eskaliert -> Member bekam oeffentlich KEINE Antwort. Andere Experten
  * kennen die Navigation nicht und wuerden halluzinieren.
+ *
+ * v1.1: Der Guide haengte an JEDE Navigationsantwort einen Space-Link, auch
+ * wenn dieser thematisch nichts mit der Frage zu tun hatte (z.B. Link auf
+ * "Community Regeln" bei einer Frage zu Benachrichtigungen). Link ist jetzt
+ * optional und nur erlaubt, wenn der Bereich die Frage wirklich beantwortet.
+ * Zusaetzlich: echte Klickpfad-Anleitung fuer Benachrichtigungen/Push.
  *
  * Analog zu AntiHallucinationGuard: absolute Links ueber die Tenant-Subdomain.
  * Space-Deeplink: /dashboard?openSpace={id}  (community-wa-open-space-from-url.js)
@@ -132,14 +138,29 @@ class CommunityGuideContextService
             $out .= "\n";
         }
 
-        $out .= "WEITERE ORTE (nur beschreiben, KEINEN Link erfinden):\n"
+        $out .= "BENACHRICHTIGUNGEN & PUSH (echter Klickpfad — so und nicht anders erklaeren):\n"
+              . "1. Oben links aus dem aktuellen Bereich zurueck, bis die Uebersicht aller"
+              . " Bereiche sichtbar ist.\n"
+              . "2. Unten rechts auf die drei Punkte tippen.\n"
+              . "3. Dort \"Benachrichtigungen\" bzw. das Glocken-Symbol oeffnen.\n"
+              . "4. Push-Benachrichtigungen aktivieren und die Abfrage des Browsers/Handys"
+              . " bestaetigen.\n"
+              . "Verweise dafuer NICHT auf das Avatar-Menue und NICHT auf einen Bereich.\n\n"
+              . "WEITERE ORTE (nur beschreiben, KEINEN Link erfinden):\n"
               . "- Punkte, Level und Erfolgs-Tagebuch: rechte Seitenleiste im Feed"
               . " (auf dem Handy unterhalb des Feeds).\n"
-              . "- Eigenes Profil, Benachrichtigungen und Einstellungen: ueber das Avatar-Menue.\n"
+              . "- Eigenes Profil und Einstellungen: ueber das Avatar-Menue.\n"
               . "- Persoenliche Hilfe: Support-Bereich im Menue oder direkt beim Team melden.\n\n"
               . "ANTWORT-REGELN FUER NAVIGATIONSFRAGEN:\n"
-              . "- Nenne IMMER den exakten Bereichsnamen von oben plus den passenden Link.\n"
               . "- Kurz halten: 2-5 Saetze oder maximal 3 kurze Schritte. Kein Ratgeber-Text.\n"
+              . "- LINK-REGEL (streng): Setze einen Bereichs- oder Kurs-Link NUR, wenn genau"
+              . " dieser Bereich die gestellte Frage beantwortet. Loest der Klickpfad die Frage"
+              . " (z.B. Benachrichtigungen, Profil, Einstellungen), dann NUR die Schritte"
+              . " nennen und KEINEN Link anhaengen.\n"
+              . "- NIEMALS einen thematisch unpassenden Bereich verlinken, nur um einen Link zu"
+              . " haben. Kein Link ist besser als ein falscher Link.\n"
+              . "- Maximal EIN Link pro Antwort.\n"
+              . "- Wenn du einen Bereich nennst: exakten Namen von oben verwenden.\n"
               . "- Bei kostenpflichtigen oder Punkte-Bereichen: kurz erwaehnen, dass er"
               . " freigeschaltet werden muss.\n"
               . "- Wenn die Frage etwas betrifft, das oben NICHT steht: sag ehrlich, dass du das"
@@ -173,13 +194,21 @@ class CommunityGuideContextService
             $out .= "\n";
         }
 
-        $out .= "OTHER PLACES (describe only, never invent a link):\n"
+        $out .= "NOTIFICATIONS & PUSH (real click path):\n"
+              . "1. Leave the current area via the back arrow at the top left until all areas are visible.\n"
+              . "2. Tap the three dots at the bottom right.\n"
+              . "3. Open \"Notifications\" / the bell icon.\n"
+              . "4. Enable push and confirm the browser prompt.\n"
+              . "Do not point to the avatar menu and do not link an area for this.\n\n"
+              . "OTHER PLACES (describe only, never invent a link):\n"
               . "- Points, level and success diary: right sidebar of the feed (below the feed on mobile).\n"
-              . "- Profile, notifications and settings: via the avatar menu.\n"
+              . "- Profile and settings: via the avatar menu.\n"
               . "- Personal help: support area in the menu.\n\n"
               . "RULES FOR NAVIGATION ANSWERS:\n"
-              . "- Always name the exact area from above plus its link.\n"
               . "- Keep it short: 2-5 sentences or max 3 steps.\n"
+              . "- LINK RULE (strict): only add an area or course link if that exact area answers"
+              . " the question. If the answer is a click path, give the steps and NO link.\n"
+              . "- Never link an unrelated area just to have a link. Max one link per answer.\n"
               . "- If the answer is not listed above: say so honestly and point to the team. Never guess.\n"
               . "- Friendly, plain text, no markdown, no signature.\n";
 
