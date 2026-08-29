@@ -2,11 +2,10 @@
 // /partnerprogramm – öffentliche Affiliate-Seite für alle Software-Produkte.
 // Statisch, kein Framework (gleiches Muster wie /optinpilot).
 //
-// 27.08.2026 (11): Preis 699 EUR netto/Jahr (Provision 314,55 EUR pro Lizenzjahr).
-//   Provisionsrechner (Slider, reines JS), zweiter CTA-Block vor Footer,
-//   FAQPage-JSON-LD, Zuordnung als ID-basiert statt cookie-basiert formuliert.
-// 27.08.2026 (10): Alle Produkte als JAHRESLIZENZ + Ratenzahlung.
-// 19.08.2026 (9): Glulando auf status 'soon' gesetzt.
+// 29.08.2026 (12): Umstellung Jahreslizenz -> EINMALKAUF 499 EUR netto.
+//   Provision 45 % = 224,55 EUR pro Verkauf. Keine Folgeprovision (kein Abo).
+//   Rechner auf "Verkäufe pro Monat" umgebaut, FAQ/JSON-LD/Disclaimer angepasst.
+// 27.08.2026 (11): Provisionsrechner, zweiter CTA-Block, FAQPage-JSON-LD.
 // 13.08.2026 (7): Bunny-Video eingebunden.
 // 13.08.2026 (6): EIN Sammel-Signup-Link ($DS24_SIGNUP).
 // 13.08.2026 (4): Anmeldung ergänzt (POST /api/v1/affiliate/preregister).
@@ -16,9 +15,9 @@
 header('Content-Type: text/html; charset=utf-8');
 
 $VIDEO_ID  = '76a752d2-e422-4c87-b04a-5a194155a7e8';  // Bunny Library 646432
-$PRICE_NET = 699.0;   // Nettopreis pro Lizenzjahr
+$PRICE_NET = 499.0;   // Nettopreis, Einmalzahlung
 $RATE_PCT  = 45;      // Provisionssatz in Prozent
-$PER_SALE  = $PRICE_NET * $RATE_PCT / 100;            // 314,55
+$PER_SALE  = $PRICE_NET * $RATE_PCT / 100;            // 224,55
 
 function money(float $v): string { return number_format($v, 2, ',', '.'); }
 function e(string $s): string { return htmlspecialchars($s, ENT_QUOTES, 'UTF-8'); }
@@ -33,14 +32,14 @@ $PRODUCTS = [
     'claim'  => 'Listenaufbau ohne eigenes Freebie',
     'cover'  => 'https://nebenbei-geld-verdienen.michael-gluska.de/wp-content/uploads/2026/08/Gemini_Generated_Image_8t6ae78t6ae78t6a-removebg-preview.png',
     'desc'   => 'Software für Lead-Generierung: fertige Freebies, Anmeldeseite ohne eigene Domain, automatische Auslieferung und ein Empfehlungssystem für die eingetragenen Kontakte.',
-    'price'  => money($PRICE_NET) . ' € netto / Jahr',
-    'model'  => 'Jahreslizenz &middot; Raten möglich',
+    'price'  => money($PRICE_NET) . ' € netto einmalig',
+    'model'  => 'Einmalzahlung &middot; Raten möglich',
     'rate'   => $RATE_PCT . ' %',
-    'payout' => money($PER_SALE) . ' € pro Lizenzjahr &ndash; auch bei jeder Verlängerung',
+    'payout' => money($PER_SALE) . ' € pro Verkauf',
     'status' => 'live',
     'promo'  => '#material-optinpilot',
     'points' => [
-      'Jahreslizenz: Verlängert der Kunde, entsteht erneut Provision',
+      'Einmalzahlung für den Kunden – kein Abo, keine Kündigung',
       'Kunde kann in Raten zahlen – Provision anteilig je bezahlter Rate',
       'Kalter Traffic läuft über einen kostenlosen 60-Minuten-Workshop',
       'Zielgruppe: Coaches, Affiliates, Online-Selbstständige im DACH-Raum',
@@ -53,14 +52,14 @@ $PRODUCTS = [
     'cover'  => '',
     'desc'   => 'White-Label-Plattform für eigene Communities: KI-Experten posten automatisch, Punkte- und Belohnungssystem, Kurse, Spaces und Mitgliederverwaltung &ndash; unter eigener Marke. Für Partner aktuell noch nicht freigegeben.',
     'price'  => 'in Kürze',
-    'model'  => 'Jahreslizenz &middot; Start folgt',
+    'model'  => 'Einmalkauf &middot; Start folgt',
     'rate'   => $RATE_PCT . ' %',
     'payout' => 'Provisionssatz steht fest, Freigabe folgt',
     'status' => 'soon',
     'promo'  => '',
     'points' => [
       'Vormerken lassen und beim Start als Erster bewerben',
-      'Jahreslizenz – Provision auch bei jeder Verlängerung',
+      'Einmalzahlung – Provision direkt bei Zahlungseingang',
       'Zielgruppe: Coaches, Marketer, Betreiber bestehender Gruppen',
     ],
   ],
@@ -71,14 +70,14 @@ $PRODUCTS = [
     'cover'  => '',
     'desc'   => 'Das dritte Produkt der Reihe. Preis und Starttermin werden hier veröffentlicht, sobald der Verkauf beginnt.',
     'price'  => 'in Kürze',
-    'model'  => 'Jahreslizenz &middot; Start folgt',
+    'model'  => 'Einmalkauf &middot; Start folgt',
     'rate'   => $RATE_PCT . ' %',
     'payout' => 'Provisionssatz steht fest, Preis folgt zum Start',
     'status' => 'soon',
     'promo'  => '',
     'points' => [
       'Vormerken lassen und beim Start als Erster bewerben',
-      'Jahreslizenz – Provision auch bei jeder Verlängerung',
+      'Einmalzahlung – Provision direkt bei Zahlungseingang',
       'Gleiche Zielgruppe wie OptinPilot und Glulando',
     ],
   ],
@@ -88,11 +87,11 @@ $PRODUCTS = [
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Partnerprogramm – Jahreslizenzen bewerben | 45 % Provision, auch bei Verlängerung</title>
-<meta name="description" content="Partnerprogramm von Glulando: Software als Jahreslizenz bewerben. 45 % Provision – auch bei jeder Verlängerung. Ratenzahlung möglich, Zuordnung über feste Partner-ID, Abrechnung über Digistore24.">
+<title>Partnerprogramm – Software bewerben | 45 % Provision, <?= money($PER_SALE) ?> € pro Verkauf</title>
+<meta name="description" content="Partnerprogramm von Glulando: eigene Software bewerben. 45 % Provision auf 499 € netto – <?= money($PER_SALE) ?> € pro Verkauf. Einmalzahlung, Ratenzahlung möglich, Zuordnung über feste Partner-ID, Abrechnung über Digistore24.">
 <meta name="theme-color" content="#070b12">
-<meta property="og:title" content="Partnerprogramm – Jahreslizenzen bewerben, 45 % Provision">
-<meta property="og:description" content="Software als Jahreslizenz bewerben. 45 % Provision, auch bei Verlängerung. Zuordnung über feste Partner-ID statt Cookie.">
+<meta property="og:title" content="Partnerprogramm – 45 % Provision, <?= money($PER_SALE) ?> € pro Verkauf">
+<meta property="og:description" content="Software bewerben, Einmalzahlung 499 € netto, 45 % Provision. Zuordnung über feste Partner-ID statt Cookie.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://glulando.de/partnerprogramm/">
 <link rel="canonical" href="https://glulando.de/partnerprogramm/">
@@ -244,12 +243,12 @@ footer{border-top:1px solid var(--line);padding:26px 0 40px;text-align:center;fo
 <section class="hero">
   <div class="wrap hgrid">
     <div>
-      <div class="badge"><span class="dot"></span> Jahreslizenzen &middot; Abrechnung über Digistore24</div>
-      <h1>Software bewerben &ndash; <span class="hl"><?= $RATE_PCT ?> % Provision</span>, auch bei Verlängerung</h1>
-      <p class="lead">Eigene Software für den deutschsprachigen Markt. Jedes Produkt wird als <span class="hlw">Jahreslizenz</span> verkauft &ndash; verlängert der Kunde, entsteht erneut Provision. Werbematerial, Landingpages und Funnel sind fertig, beworben wird nur der Link.</p>
+      <div class="badge"><span class="dot"></span> Einmalzahlung &middot; Abrechnung über Digistore24</div>
+      <h1>Software bewerben &ndash; <span class="hl"><?= $RATE_PCT ?> % Provision</span>, <?= money($PER_SALE) ?> € pro Verkauf</h1>
+      <p class="lead">Eigene Software für den deutschsprachigen Markt. Der Kunde zahlt <span class="hlw"><?= money($PRICE_NET) ?> € netto einmalig</span> &ndash; kein Abo, keine Kündigung, keine Hürde im Verkaufsgespräch. Werbematerial, Landingpages und Funnel sind fertig, beworben wird nur der Link.</p>
       <ul class="ticks">
         <li><?= $RATE_PCT ?> % Provision auf den Nettopreis des Hauptprodukts</li>
-        <li>Jahreslizenz: bei jeder Verlängerung fällt die Provision erneut an</li>
+        <li><?= money($PER_SALE) ?> € pro Verkauf &ndash; Einmalzahlung statt Abo</li>
         <li>Kunden können in Raten zahlen &ndash; Provision anteilig je bezahlter Rate</li>
         <li>Zuordnung über eine feste Partner-ID am Kontakt &ndash; unabhängig von Cookies</li>
         <li>Abrechnung, Rechnungsstellung und Auszahlung laufen komplett über Digistore24</li>
@@ -272,7 +271,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 40px;text-align:center;fo
 <section id="produkte">
   <div class="wrap">
     <h2>Die Produkte</h2>
-    <p class="lead" style="max-width:680px">Alle Produkte laufen als Jahreslizenz mit jährlicher Verlängerung. Jedes hat eine eigene Verkaufsstrecke und eigenes Werbematerial. Bewerbbar ist derzeit OptinPilot &ndash; für die übrigen kann man sich vormerken lassen.</p>
+    <p class="lead" style="max-width:680px">Alle Produkte werden als Einmalkauf verkauft &ndash; der Kunde zahlt einmal und behält den Zugang. Jedes Produkt hat eine eigene Verkaufsstrecke und eigenes Werbematerial. Bewerbbar ist derzeit OptinPilot &ndash; für die übrigen kann man sich vormerken lassen.</p>
     <div class="prods">
       <?php foreach ($PRODUCTS as $p): ?>
       <div class="prod<?= $p['status'] === 'soon' ? ' soon' : '' ?>">
@@ -309,8 +308,8 @@ footer{border-top:1px solid var(--line);padding:26px 0 40px;text-align:center;fo
     </div>
 
     <div class="kond">
-      <div class="ki"><b>Jahreslizenz statt Einmalkauf</b><span>Jedes Produkt ist eine 12-Monats-Lizenz und verlängert sich anschließend jährlich.</span></div>
-      <div class="ki"><b>Provision bei Verlängerung</b><span>Bleibt der Kunde im Folgejahr, wird die Provision zum gleichen Satz erneut fällig.</span></div>
+      <div class="ki"><b>Einmalkauf statt Abo</b><span>Der Kunde zahlt einmal <?= money($PRICE_NET) ?> € netto und behält den Zugang. Das senkt die Hemmschwelle im Verkauf spürbar.</span></div>
+      <div class="ki"><b><?= money($PER_SALE) ?> € pro Verkauf</b><span><?= $RATE_PCT ?> % vom Nettopreis &ndash; ausgezahlt über Digistore24, nach Ablauf der Widerrufsfrist.</span></div>
       <div class="ki"><b>Ratenzahlung möglich</b><span>Der Kunde kann in Raten zahlen. Die Provision wird dann anteilig je bezahlter Rate ausgezahlt.</span></div>
     </div>
   </div>
@@ -319,37 +318,33 @@ footer{border-top:1px solid var(--line);padding:26px 0 40px;text-align:center;fo
 <section id="rechner" class="trust">
   <div class="wrap">
     <h2 style="text-align:center">Provisionsrechner</h2>
-    <p class="lead" style="text-align:center;max-width:560px;margin:0 auto 24px">Rechenbeispiel auf Basis von <?= money($PRICE_NET) ?> € netto pro Lizenzjahr und <?= $RATE_PCT ?> % Provision.</p>
+    <p class="lead" style="text-align:center;max-width:560px;margin:0 auto 24px">Rechenbeispiel auf Basis von <?= money($PRICE_NET) ?> € netto einmalig und <?= $RATE_PCT ?> % Provision.</p>
 
     <div class="calc">
       <div class="crow">
-        <div class="cl"><span>Verkaufte Lizenzen pro Jahr</span><b id="ca-v">10</b></div>
-        <input type="range" id="ca-sales" min="1" max="50" step="1" value="10" aria-label="Verkaufte Lizenzen pro Jahr">
-      </div>
-      <div class="crow">
-        <div class="cl"><span>Kunde bleibt … Lizenzjahre</span><b id="ca-y">3</b></div>
-        <input type="range" id="ca-years" min="1" max="5" step="1" value="3" aria-label="Anzahl Lizenzjahre">
+        <div class="cl"><span>Verkäufe pro Monat</span><b id="ca-v">5</b></div>
+        <input type="range" id="ca-sales" min="1" max="50" step="1" value="5" aria-label="Verkäufe pro Monat">
       </div>
 
       <div class="cout">
         <div class="cbox">
-          <div class="k">Pro Verkauf &amp; Jahr</div>
+          <div class="k">Pro Verkauf</div>
           <div class="v" id="ca-per">–</div>
           <div class="s"><?= $RATE_PCT ?> % von <?= money($PRICE_NET) ?> € netto</div>
         </div>
         <div class="cbox">
-          <div class="k">Erstes Lizenzjahr</div>
-          <div class="v" id="ca-y1">–</div>
-          <div class="s">nur Neuverkäufe</div>
+          <div class="k">Pro Monat</div>
+          <div class="v" id="ca-m">–</div>
+          <div class="s" id="ca-sub">–</div>
         </div>
         <div class="cbox big" style="grid-column:1/-1">
-          <div class="k">Summe über die Laufzeit</div>
+          <div class="k">Auf 12 Monate</div>
           <div class="v" id="ca-total">–</div>
-          <div class="s" id="ca-sub">–</div>
+          <div class="s">bei gleichbleibender Verkaufszahl</div>
         </div>
       </div>
 
-      <p class="chint">Reines Rechenbeispiel ohne Zusicherung. Es wird angenommen, dass jede Lizenz die eingestellte Laufzeit über verlängert wird. Tatsächliche Verlängerungen, Stornos und Widerrufe sind nicht berücksichtigt. Bei Ratenzahlung verteilt sich derselbe Betrag auf die einzelnen Raten.</p>
+      <p class="chint">Reines Rechenbeispiel ohne Zusicherung. Tatsächliche Verkaufszahlen, Stornos und Widerrufe sind nicht berücksichtigt. Bei Ratenzahlung verteilt sich derselbe Betrag auf die einzelnen Raten.</p>
 
       <a class="btn" href="#anmelden" style="margin-top:20px">Partner werden</a>
     </div>
@@ -373,7 +368,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 40px;text-align:center;fo
       <div class="card">
         <div class="n">SCHRITT 03</div>
         <h3>Bewerben und abrechnen</h3>
-        <p>Der Link führt auf den kostenlosen Workshop. Verkauf, Raten, Verlängerung, Rechnung, Widerruf und Auszahlung wickelt Digistore24 ab &ndash; ohne eigenen Aufwand.</p>
+        <p>Der Link führt auf den kostenlosen Workshop. Verkauf, Raten, Rechnung, Widerruf und Auszahlung wickelt Digistore24 ab &ndash; ohne eigenen Aufwand.</p>
       </div>
     </div>
     <p class="note" style="margin-top:24px">Wichtig zur Zuordnung: Der Promolink muss vollständig genutzt werden. Er übergibt deine Kennung, die bei der Workshop-Anmeldung fest am Kontakt gespeichert wird. Wird die Zieladresse direkt kopiert, fehlt die Kennung &ndash; und damit die Provision.</p>
@@ -455,10 +450,10 @@ footer{border-top:1px solid var(--line);padding:26px 0 40px;text-align:center;fo
 <section style="padding-top:0">
   <div class="wrap" style="max-width:780px">
     <h2>Häufige Fragen</h2>
-    <details><summary>Wie hoch ist die Provision genau?</summary><p><?= $RATE_PCT ?> % auf den Nettoverkaufspreis des Hauptprodukts &ndash; im ersten Lizenzjahr und bei jeder Verlängerung. Bei <?= money($PRICE_NET) ?> € netto sind das <?= money($PER_SALE) ?> € pro Lizenzjahr. Zusatzangebote, die im Bestellprozess oder danach hinzukommen, sind nicht Teil der Provision. Maßgeblich sind immer die im Digistore24-Konto hinterlegten Konditionen.</p></details>
-    <details><summary>Was bedeutet Jahreslizenz für meine Provision?</summary><p>Alle Produkte werden als 12-Monats-Lizenz verkauft und verlängern sich danach jährlich. Verlängert der Kunde, wird die Provision zum gleichen Satz erneut ausgezahlt &ndash; solange die Lizenz läuft und du bei Digistore24 für das Produkt freigeschaltet bist. Kündigt der Kunde, endet die Folgeprovision mit dem laufenden Lizenzjahr.</p></details>
+    <details><summary>Wie hoch ist die Provision genau?</summary><p><?= $RATE_PCT ?> % auf den Nettoverkaufspreis des Hauptprodukts. Bei <?= money($PRICE_NET) ?> € netto sind das <?= money($PER_SALE) ?> € pro Verkauf. Zusatzangebote, die im Bestellprozess oder danach hinzukommen, sind nicht Teil der Provision. Maßgeblich sind immer die im Digistore24-Konto hinterlegten Konditionen.</p></details>
+    <details><summary>Einmalkauf oder Abo?</summary><p>Einmalkauf. Der Kunde zahlt einmal <?= money($PRICE_NET) ?> € netto und behält den Zugang &ndash; ohne Laufzeit, ohne Kündigung, ohne wiederkehrende Abbuchung. Für dich als Partner heißt das: kein Abo-Einwand im Verkauf und die volle Provision direkt beim ersten Kauf. Folgeprovisionen aus Verlängerungen gibt es entsprechend nicht.</p></details>
     <details><summary>Der Kunde zahlt in Raten &ndash; wann bekomme ich mein Geld?</summary><p>Ratenzahlung ist möglich. Die Provision wird dann nicht auf einen Schlag, sondern anteilig mit jeder bezahlten Rate ausgezahlt. Der Gesamtbetrag bleibt gleich. Bricht der Kunde die Ratenzahlung ab, entfallen die noch offenen Anteile. Die Steuerung der Raten läuft vollständig über Digistore24.</p></details>
-    <details><summary>Wie wird der Verkauf mir zugeordnet?</summary><p>Nicht über ein Cookie. Deine Kennung wird beim Klick auf den Promolink übergeben und bei der Workshop-Anmeldung fest am Kontakt gespeichert. Sie bleibt dort dauerhaft hinterlegt und wird beim Kauf sowie bei jeder Verlängerung mitgegeben. Gelöschte Cookies, ein anderer Browser oder ein Gerätewechsel ändern daran nichts.</p></details>
+    <details><summary>Wie wird der Verkauf mir zugeordnet?</summary><p>Nicht über ein Cookie. Deine Kennung wird beim Klick auf den Promolink übergeben und bei der Workshop-Anmeldung fest am Kontakt gespeichert. Sie bleibt dort dauerhaft hinterlegt und wird beim Kauf mitgegeben. Gelöschte Cookies, ein anderer Browser oder ein Gerätewechsel ändern daran nichts.</p></details>
     <details><summary>Welche Produkte kann ich aktuell bewerben?</summary><p>Freigegeben ist derzeit OptinPilot. Glulando und LeadBusiness sind noch nicht für Partner verfügbar &ndash; wer sich vormerken lässt, wird zur Freigabe informiert.</p></details>
     <details><summary>Was passiert, wenn mein Kontakt später noch etwas anderes kauft?</summary><p>Deine Partner-ID bleibt dauerhaft am Kontakt gespeichert und wird beim Checkout weiterer Produkte mitgegeben. Ob daraus eine Provision wird, hängt davon ab, ob du bei Digistore24 für das jeweilige Produkt freigeschaltet bist. Die Höhe je Produkt ergibt sich aus deinem Digistore24-Konto und kann abweichen.</p></details>
     <details><summary>Wann und wie wird ausgezahlt?</summary><p>Auszahlung, Widerrufsfristen und Zahlungsintervalle richten sich nach den Bedingungen von Digistore24. Die Abrechnung erfolgt dort automatisch, ohne Rechnungsstellung an uns.</p></details>
@@ -473,7 +468,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 40px;text-align:center;fo
   <div class="wrap">
     <div class="endcta">
       <h2>Bereit? Dann hol dir deinen Promolink</h2>
-      <p><?= $RATE_PCT ?> % Provision, <?= money($PER_SALE) ?> € pro Lizenzjahr &ndash; und erneut bei jeder Verlängerung. Anmeldung dauert eine Minute, der Link steht sofort bereit.</p>
+      <p><?= $RATE_PCT ?> % Provision, <?= money($PER_SALE) ?> € pro Verkauf &ndash; Einmalzahlung, kein Abo-Einwand im Verkauf. Anmeldung dauert eine Minute, der Link steht sofort bereit.</p>
       <a class="btn" href="#anmelden">Jetzt Partner werden</a>
       <p class="sub">Kostenlos &middot; keine Mindestumsätze &middot; Abrechnung über Digistore24</p>
     </div>
@@ -488,17 +483,17 @@ footer{border-top:1px solid var(--line);padding:26px 0 40px;text-align:center;fo
       <a href="/legal/agb">AGB</a>
       <a href="/legal/widerrufsbelehrung">Widerrufsbelehrung</a>
     </div>
-    <p class="disc">Hinweis: Die genannten Provisionssätze, Preise, Laufzeiten und Ratenmodelle sind unverbindliche Angaben zum Stand dieser Seite. Der Provisionsrechner ist ein reines Rechenbeispiel. Verbindlich sind ausschließlich die im Digistore24-Konto hinterlegten Konditionen. Folgeprovisionen setzen eine laufende Lizenz voraus. Es werden keine Einnahmen, Ergebnisse oder Erfolge zugesichert.</p>
+    <p class="disc">Hinweis: Die genannten Provisionssätze, Preise und Ratenmodelle sind unverbindliche Angaben zum Stand dieser Seite. Der Provisionsrechner ist ein reines Rechenbeispiel. Verbindlich sind ausschließlich die im Digistore24-Konto hinterlegten Konditionen. Es werden keine Einnahmen, Ergebnisse oder Erfolge zugesichert.</p>
     <p style="margin-top:12px">&copy; <?= date('Y') ?> Glulando</p>
   </div>
 </footer>
 
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"FAQPage","mainEntity":[
-{"@type":"Question","name":"Wie hoch ist die Provision genau?","acceptedAnswer":{"@type":"Answer","text":"<?= $RATE_PCT ?> Prozent auf den Nettoverkaufspreis des Hauptprodukts, im ersten Lizenzjahr und bei jeder Verlaengerung. Bei <?= money($PRICE_NET) ?> Euro netto sind das <?= money($PER_SALE) ?> Euro pro Lizenzjahr. Massgeblich sind die im Digistore24-Konto hinterlegten Konditionen."}},
-{"@type":"Question","name":"Was bedeutet Jahreslizenz fuer meine Provision?","acceptedAnswer":{"@type":"Answer","text":"Alle Produkte werden als 12-Monats-Lizenz verkauft und verlaengern sich danach jaehrlich. Verlaengert der Kunde, wird die Provision zum gleichen Satz erneut ausgezahlt, solange die Lizenz laeuft und der Partner bei Digistore24 fuer das Produkt freigeschaltet ist."}},
+{"@type":"Question","name":"Wie hoch ist die Provision genau?","acceptedAnswer":{"@type":"Answer","text":"<?= $RATE_PCT ?> Prozent auf den Nettoverkaufspreis des Hauptprodukts. Bei <?= money($PRICE_NET) ?> Euro netto sind das <?= money($PER_SALE) ?> Euro pro Verkauf. Massgeblich sind die im Digistore24-Konto hinterlegten Konditionen."}},
+{"@type":"Question","name":"Einmalkauf oder Abo?","acceptedAnswer":{"@type":"Answer","text":"Einmalkauf. Der Kunde zahlt einmal <?= money($PRICE_NET) ?> Euro netto und behaelt den Zugang, ohne Laufzeit und ohne Kuendigung. Die Provision faellt vollstaendig beim ersten Kauf an, Folgeprovisionen aus Verlaengerungen gibt es nicht."}},
 {"@type":"Question","name":"Der Kunde zahlt in Raten. Wann wird die Provision ausgezahlt?","acceptedAnswer":{"@type":"Answer","text":"Ratenzahlung ist moeglich. Die Provision wird anteilig mit jeder bezahlten Rate ausgezahlt, der Gesamtbetrag bleibt gleich. Bricht der Kunde die Ratenzahlung ab, entfallen die offenen Anteile. Die Steuerung laeuft ueber Digistore24."}},
-{"@type":"Question","name":"Wie wird der Verkauf zugeordnet?","acceptedAnswer":{"@type":"Answer","text":"Nicht ueber ein Cookie. Die Partner-Kennung wird beim Klick auf den Promolink uebergeben und bei der Workshop-Anmeldung fest am Kontakt gespeichert. Sie wird beim Kauf und bei jeder Verlaengerung mitgegeben. Geloeschte Cookies oder ein Geraetewechsel aendern daran nichts."}},
+{"@type":"Question","name":"Wie wird der Verkauf zugeordnet?","acceptedAnswer":{"@type":"Answer","text":"Nicht ueber ein Cookie. Die Partner-Kennung wird beim Klick auf den Promolink uebergeben und bei der Workshop-Anmeldung fest am Kontakt gespeichert. Sie wird beim Kauf mitgegeben. Geloeschte Cookies oder ein Geraetewechsel aendern daran nichts."}},
 {"@type":"Question","name":"Welche Produkte kann ich aktuell bewerben?","acceptedAnswer":{"@type":"Answer","text":"Freigegeben ist derzeit OptinPilot. Glulando und LeadBusiness sind noch nicht fuer Partner verfuegbar. Wer sich vormerken laesst, wird zur Freigabe informiert."}},
 {"@type":"Question","name":"Wann und wie wird ausgezahlt?","acceptedAnswer":{"@type":"Answer","text":"Auszahlung, Widerrufsfristen und Zahlungsintervalle richten sich nach den Bedingungen von Digistore24. Die Abrechnung erfolgt dort automatisch."}},
 {"@type":"Question","name":"Darf ich mit Einkommensbeispielen werben?","acceptedAnswer":{"@type":"Answer","text":"Nein. Aussagen zu Verdienst, Ergebnissen oder Erfolgen sind weder in Anzeigen noch in E-Mails erlaubt. Beworben werden darf ausschliesslich, was die Software leistet."}}
@@ -512,26 +507,21 @@ footer{border-top:1px solid var(--line);padding:26px 0 40px;text-align:center;fo
   /* ---- Provisionsrechner ---- */
   var PER = <?= json_encode(round($PER_SALE, 2)) ?>;
   var sales = document.getElementById('ca-sales');
-  var years = document.getElementById('ca-years');
-  if (sales && years) {
+  if (sales) {
     var fmt = function (n) {
       return n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
     };
     var calc = function () {
       var s = parseInt(sales.value, 10) || 1;
-      var y = parseInt(years.value, 10) || 1;
-      var y1 = s * PER;
-      var total = y1 * y;
+      var m = s * PER;
       document.getElementById('ca-v').textContent = s;
-      document.getElementById('ca-y').textContent = y;
       document.getElementById('ca-per').textContent = fmt(PER);
-      document.getElementById('ca-y1').textContent = fmt(y1);
-      document.getElementById('ca-total').textContent = fmt(total);
+      document.getElementById('ca-m').textContent = fmt(m);
+      document.getElementById('ca-total').textContent = fmt(m * 12);
       document.getElementById('ca-sub').textContent =
-        s + ' Lizenz' + (s === 1 ? '' : 'en') + ' × ' + y + ' Jahr' + (y === 1 ? '' : 'e');
+        s + ' Verkauf' + (s === 1 ? '' : 'e') + ' × ' + fmt(PER);
     };
     sales.addEventListener('input', calc);
-    years.addEventListener('input', calc);
     calc();
   }
 
