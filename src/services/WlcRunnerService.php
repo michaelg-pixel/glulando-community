@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — WlcRunnerService v1.1 (11.08.2026)
+ * glulando.de — WlcRunnerService v1.2 (30.08.2026)
  *
  * Minuetlicher Runner der Workshop-Lead-Kampagnen (kalte Listen -> Webinar).
  *
@@ -10,6 +10,16 @@
  * Workshop-Funnel (wsf_*) — Erinnerung, Raum, Community, Verkauf. Ohne diesen
  * Abgleich bekaeme ein Teilnehmer parallel zwei Automatismen, einer davon mit
  * "Du warst noch nicht dabei"-Texten.
+ *
+ * v1.2: + stop_on_register (Spalte in wlc_campaigns, Standard 1).
+ *   Der Anmelde-Stopp ist fuer EINLADUNGS-Kampagnen gedacht. Es gibt aber den
+ *   umgekehrten Fall: eine Kampagne, die sich gezielt an Leute richtet, die
+ *   das Webinar bereits gesehen haben — etwa ein Angebot im Nachgang. Fuer die
+ *   ist der Abgleich toedlich: Jeder Empfaenger steht in
+ *   webinar_registrations und wird beim ersten Durchgang auf 'converted'
+ *   gesetzt, bevor eine einzige Mail rausgeht.
+ *   stop_on_register = 0 schaltet den Abgleich fuer genau diese Kampagne ab.
+ *   Standard bleibt 1, bestehende Einladungs-Kampagnen aendern sich nicht.
  *
  * v1.1: + bedingte Schritte (`only_if`).
  *   always   — immer senden
@@ -62,8 +72,8 @@ class WlcRunnerService
 
         try {
             $camps = $this->db->query(
-                "SELECT c.id, c.webapp_id, c.webinar_id, c.steps, c.send_from_hour,
-                        c.send_to_hour, c.hourly_limit, w.slug, w.title
+                "SELECT c.id, c.webapp_id, c.webinar_id, c.stop_on_register, c.steps,
+                        c.send_from_hour, c.send_to_hour, c.hourly_limit, w.slug, w.title
                  FROM wlc_campaigns c
                  JOIN webinars w ON w.id = c.webinar_id
                  WHERE c.status = 'running'
@@ -81,7 +91,11 @@ class WlcRunnerService
             $stats['campaigns']++;
             $cid = (int)$c->id;
 
-            $stats['converted'] += $this->markRegistered($cid, (int)$c->webinar_id);
+            // Fehlt die Spalte (Migration noch nicht durch), gilt der Stopp —
+            // das ist das Verhalten, auf das alle bestehenden Kampagnen bauen.
+            if ((int)($c->stop_on_register ?? 1) === 1) {
+                $stats['converted'] += $this->markRegistered($cid, (int)$c->webinar_id);
+            }
 
             $steps = $this->decodeSteps($c->steps);
             if (empty($steps)) { continue; }
@@ -172,6 +186,8 @@ class WlcRunnerService
      * Auch bereits durchgelaufene Empfaenger ('done') werden markiert — nicht
      * um etwas zu stoppen, sondern damit die Kampagnen-Statistik zeigt, was
      * sie tatsaechlich gebracht hat.
+     *
+     * Wird nur aufgerufen, wenn die Kampagne stop_on_register = 1 hat.
      */
     private function markRegistered(int $campaignId, int $webinarId): int
     {
