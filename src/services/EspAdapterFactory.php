@@ -2,6 +2,7 @@
 /**
  * glulando — ESP Adapter Factory
  * 16.07.2026 — aus EspAdapter.php ausgelagert (PSR-4: Dateiname = Klassenname).
+ * 31.08.2026 — + KlickTipp (Benutzername + Passwort, Management-API).
  *
  * Baut den passenden Adapter aus einer esp_connections-Zeile.
  * Keys werden hier entschluesselt, nirgendwo sonst.
@@ -12,6 +13,7 @@ namespace Glulando\Services;
 class EspAdapterFactory
 {
     public const PROVIDERS = [
+        'klicktipp'   => 'KlickTipp',
         'brevo'       => 'Brevo',
         'quentn'      => 'Quentn',
         'getresponse' => 'GetResponse',
@@ -25,6 +27,8 @@ class EspAdapterFactory
         $secret = self::dec($conn->api_secret_enc ?? null);
 
         switch ((string)($conn->provider ?? '')) {
+            case 'klicktipp':
+                return ($key !== '' && $secret !== '') ? new KlickTippAdapter($key, $secret) : null;
             case 'brevo':
                 return $key !== '' ? new BrevoAdapter($key) : null;
             case 'quentn':
