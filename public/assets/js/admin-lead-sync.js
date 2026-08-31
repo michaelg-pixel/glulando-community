@@ -1,14 +1,19 @@
 /**
- * glulando — Admin Lead-Sync (ESP-Bridge UI) v1.1
- * 16.07.2026
+ * glulando — Admin Lead-Sync (ESP-Bridge UI) v1.2
+ * 16.07.2026 / 31.08.2026
  *
  * Frontend fuer das bestehende ESP-Bridge-Backend (routes-esp.php /
- * EspBridgeController). Verbindet eingehende Lead-Events (DM Champ o.a.)
- * mit dem E-Mail-Tool des Admins: Mailjet, Brevo, Quentn, GetResponse
- * oder generischer Webhook.
+ * EspBridgeController). Verbindet Lead-Events (Webinar-Anmeldungen,
+ * DM Champ o.a.) mit dem E-Mail-Tool des Admins: KlickTipp, Mailjet,
+ * Brevo, Quentn, GetResponse oder generischer Webhook.
  *
  * Route: /admin/lead-sync  (auth + admin)
  *
+ * v1.2 31.08.2026: + KlickTipp (Benutzername + Passwort, Management-API).
+ *      + Tag-Feld fuer Webinar-Anmeldungen (tag_map.webinar_signup) — der
+ *      Cron (EspWebinarSync) reiht jede Anmeldung als Event
+ *      'webinar_signup' ein, dieser Tag loest dann die Automation aus.
+ *      Passwortfelder werden maskiert dargestellt.
  * v1.1 16.07.2026: Zielliste robuster — (a) manuelles Listen-ID-Feld als
  *      Fallback (unabhaengig vom API-Abruf), (b) "Listen laden"-Button,
  *      (c) Fehlermeldung des /lists-Endpoints wird angezeigt statt stumm
@@ -25,15 +30,17 @@
     }
 
     // Welche Felder braucht welcher Anbieter?
-    //  key    = API-Key/Token (immer)
-    //  secret = zweites Geheimnis: Mailjet Secret Key / Quentn API-URL
-    //  list   = Listen-ID (Dropdown, wenn per API abrufbar)
+    //  key    = API-Key/Token/Benutzername (immer)
+    //  secret = zweites Geheimnis: Mailjet Secret / Quentn API-URL / KlickTipp Passwort
+    //  list   = Liste bzw. Opt-In-Prozess (Dropdown, wenn per API abrufbar)
+    //  tags   = Tag-Zuordnung anzeigen (nur Anbieter mit echten Tag-IDs)
     var PROVIDER_FIELDS = {
-        mailjet:     { key: 'API Key',   secret: 'Secret Key',  secretType: 'text', list: true,  hint: 'Mailjet \u2192 Account Settings \u2192 REST API \u2192 Master API Key. Zwei Werte (API Key + Secret Key).' },
-        brevo:       { key: 'API Key',   secret: null,          secretType: 'text', list: true,  hint: 'Brevo \u2192 SMTP & API \u2192 API Keys.' },
-        quentn:      { key: 'API Token', secret: 'API-URL',     secretType: 'url',  list: false, hint: 'Quentn \u2192 Einstellungen \u2192 API. Die API-URL beginnt mit https:// und endet auf /public/api/v1.' },
-        getresponse: { key: 'API Key',   secret: null,          secretType: 'text', list: true,  hint: 'GetResponse \u2192 Integrations & API \u2192 API.' },
-        webhook:     { key: null,        secret: null,          secretType: 'text', list: false, hint: 'Sendet das Roh-JSON an eine beliebige https-URL (Zapier, Make, n8n \u2026).' }
+        klicktipp:   { key: 'API-Benutzername', secret: 'API-Passwort', secretType: 'password', list: true,  tags: true,  hint: 'KlickTipp \u2192 Einstellungen \u2192 API. Benutzername verwenden, NICHT die E-Mail-Adresse. Empfohlen: Unterkonto mit der Rolle \u201eAPI\u201c. Die Zielliste ist dein Opt-In-Prozess.' },
+        mailjet:     { key: 'API Key',   secret: 'Secret Key',  secretType: 'text', list: true,  tags: false, hint: 'Mailjet \u2192 Account Settings \u2192 REST API \u2192 Master API Key. Zwei Werte (API Key + Secret Key).' },
+        brevo:       { key: 'API Key',   secret: null,          secretType: 'text', list: true,  tags: false, hint: 'Brevo \u2192 SMTP & API \u2192 API Keys.' },
+        quentn:      { key: 'API Token', secret: 'API-URL',     secretType: 'url',  list: false, tags: false, hint: 'Quentn \u2192 Einstellungen \u2192 API. Die API-URL beginnt mit https:// und endet auf /public/api/v1.' },
+        getresponse: { key: 'API Key',   secret: null,          secretType: 'text', list: true,  tags: false, hint: 'GetResponse \u2192 Integrations & API \u2192 API.' },
+        webhook:     { key: null,        secret: null,          secretType: 'text', list: false, tags: false, hint: 'Sendet das Roh-JSON an eine beliebige https-URL (Zapier, Make, n8n \u2026).' }
     };
 
     async function PageAdminLeadSync(_, el) {
@@ -42,12 +49,12 @@
         el.innerHTML =
             '<div class="gl-lsync-page" style="max-width:720px;margin:0 auto;padding:20px 14px 48px;">' +
               '<h1 style="font-size:22px;margin:0 0 4px;">\u{1F517} Lead-Sync</h1>' +
-              '<p style="font-size:13px;color:var(--text-muted);margin:0 0 18px;">Leads aus DM Champ (Instagram, WhatsApp, E-Mail) automatisch in dein E-Mail-Tool \u00fcbertragen \u2013 ohne CSV, in Echtzeit.</p>' +
+              '<p style="font-size:13px;color:var(--text-muted);margin:0 0 18px;">Webinar-Anmeldungen und Leads aus DM Champ automatisch in dein E-Mail-Tool \u00fcbertragen \u2013 ohne CSV, in Echtzeit.</p>' +
 
               '<div id="lsync-body"><div class="skeleton" style="height:260px;border-radius:12px;"></div></div>' +
             '</div>';
 
-        var state = { cfg: null };
+        var state = { cfg: null, tags: [] };
 
         function fields() { return PROVIDER_FIELDS[getProvider()] || PROVIDER_FIELDS.mailjet; }
         function getProvider() {
@@ -58,7 +65,7 @@
         function render() {
             var c = state.cfg || {};
             var providers = c.providers || {
-                mailjet: 'Mailjet', brevo: 'Brevo', quentn: 'Quentn',
+                klicktipp: 'KlickTipp', mailjet: 'Mailjet', brevo: 'Brevo', quentn: 'Quentn',
                 getresponse: 'GetResponse', webhook: 'Anderes Tool (Webhook)'
             };
             var current = c.provider || 'mailjet';
@@ -102,9 +109,20 @@
                         '<input class="form-input" id="lsync-list-manual" inputmode="numeric" placeholder="z.B. 10642656" style="flex:1;">' +
                         '<button class="btn btn-secondary btn-sm" id="lsync-list-reload" type="button" style="white-space:nowrap;">Listen laden</button>' +
                       '</div>' +
-                      '<p style="font-size:11px;color:var(--text-muted);margin:6px 0 0;">Die ID steht in Mailjet unter Kontakte \u2192 Kontaktlisten.</p>' +
+                      '<p style="font-size:11px;color:var(--text-muted);margin:6px 0 0;">Bei KlickTipp ist das die ID des Opt-In-Prozesses.</p>' +
                     '</div>' +
                   '</div>' +
+
+                  // Tag fuer Webinar-Anmeldungen
+                  '<div id="lsync-tag-wrap" style="display:none;margin-top:16px;padding-top:14px;border-top:1px solid var(--border,#e5e7eb);">' +
+                    '<label class="form-label">Tag f\u00fcr Webinar-Anmeldungen</label>' +
+                    '<select class="form-input" id="lsync-tag"><option value="">\u2013 kein Tag \u2013</option></select>' +
+                    '<div style="display:flex;gap:8px;margin-top:8px;">' +
+                      '<input class="form-input" id="lsync-tag-manual" inputmode="numeric" placeholder="oder Tag-ID eintragen" style="flex:1;">' +
+                    '</div>' +
+                    '<p style="font-size:11px;color:var(--text-muted);margin:6px 0 0;">Jede Webinar-Anmeldung wird mit diesem Tag \u00fcbertragen \u2013 damit startet deine Automation.</p>' +
+                  '</div>' +
+
                   '<div style="display:flex;gap:10px;margin-top:16px;flex-wrap:wrap;">' +
                     '<button class="btn btn-primary" id="lsync-save" style="flex:1;min-width:130px;">\u{1F4BE} Speichern</button>' +
                     '<button class="btn btn-secondary" id="lsync-test" style="flex:1;min-width:130px;">\u{1F50C} Verbindung testen</button>' +
@@ -121,7 +139,7 @@
                         '<input class="form-input" id="lsync-url" readonly value="' + esc(c.inbound_url) + '" style="flex:1;font-family:ui-monospace,monospace;font-size:12px;">' +
                         '<button class="btn btn-secondary" id="lsync-copy" style="white-space:nowrap;">Kopieren</button>' +
                       '</div>' +
-                      '<p style="font-size:12px;color:var(--text-muted);margin:10px 0 0;">DM Champ \u2192 Einstellungen \u2192 Integrationen \u2192 Webhooks \u2192 <b>+ Webhook hinzuf\u00fcgen</b>. Tag-basiert ausl\u00f6sen und \u201eZusammenfassung generieren\u201c aktivieren. Leads ohne E-Mail (z.B. Instagram) werden automatisch nachgezogen, sobald der Bot sp\u00e4ter eine E-Mail liefert.</p>'
+                      '<p style="font-size:12px;color:var(--text-muted);margin:10px 0 0;">DM Champ \u2192 Einstellungen \u2192 Integrationen \u2192 Webhooks \u2192 <b>+ Webhook hinzuf\u00fcgen</b>. Tag-basiert ausl\u00f6sen und \u201eZusammenfassung generieren\u201c aktivieren. Webinar-Anmeldungen laufen unabh\u00e4ngig davon automatisch \u00fcber diese Verbindung.</p>'
                     : '<p style="font-size:13px;color:var(--text-muted);margin:0;">Sobald du oben gespeichert hast, erscheint hier deine pers\u00f6nliche Webhook-URL zum Kopieren.</p>'
                   ) +
                 '</div></div>' +
@@ -148,9 +166,11 @@
                     '<input class="form-input" id="lsync-key" type="text" autocomplete="off" placeholder="' + (c.has_key ? 'unver\u00e4ndert lassen' : 'eintragen') + '"></div>';
             }
             if (f.secret) {
+                var inpType = (f.secretType === 'password') ? 'password' : 'text';
+                var ph = c.has_api_url ? 'unver\u00e4ndert lassen' : (f.secretType === 'url' ? 'https://\u2026' : 'eintragen');
                 html += '<div class="form-group">' +
                     '<label class="form-label">' + esc(f.secret) + (c.has_api_url ? ' <span style="color:#16a34a;font-size:12px;">(gesetzt \u2713)</span>' : '') + '</label>' +
-                    '<input class="form-input" id="lsync-secret" type="text" autocomplete="off" inputmode="' + (f.secretType === 'url' ? 'url' : 'text') + '" placeholder="' + (c.has_api_url ? 'unver\u00e4ndert lassen' : (f.secretType === 'url' ? 'https://\u2026' : 'eintragen')) + '"></div>';
+                    '<input class="form-input" id="lsync-secret" type="' + inpType + '" autocomplete="new-password" inputmode="' + (f.secretType === 'url' ? 'url' : 'text') + '" placeholder="' + ph + '"></div>';
             }
             if (getProvider() === 'webhook') {
                 html += '<div class="form-group">' +
@@ -165,41 +185,68 @@
             var listWrap = document.getElementById('lsync-list-wrap');
             if (listWrap) listWrap.style.display = f.list ? '' : 'none';
 
+            var tagWrap = document.getElementById('lsync-tag-wrap');
+            if (tagWrap) tagWrap.style.display = f.tags ? '' : 'none';
+
             // Manuelles ID-Feld mit gespeichertem Wert vorbelegen.
             var manual = document.getElementById('lsync-list-manual');
             if (manual && c.list_id) manual.value = c.list_id;
 
+            var savedTag = (c.tag_map && c.tag_map.webinar_signup) ? String(c.tag_map.webinar_signup) : '';
+            var tagManual = document.getElementById('lsync-tag-manual');
+            if (tagManual && savedTag) tagManual.value = savedTag;
+
             // Wenn schon konfiguriert & Liste unterstuetzt -> Listen laden (best effort).
-            if (f.list && c.configured && getProvider() === c.provider) loadLists(c.list_id);
+            if ((f.list || f.tags) && c.configured && getProvider() === c.provider) loadLists(c.list_id, savedTag);
         }
 
-        async function loadLists(selected) {
+        async function loadLists(selected, selectedTag) {
             var sel = document.getElementById('lsync-list');
             var msg = document.getElementById('lsync-list-msg');
-            if (!sel) return;
+            var res = null;
             try {
-                var res = await API.get('/admin/esp/lists');
-                var lists = (res && res.lists) || [];
+                res = await API.get('/admin/esp/lists');
+            } catch (e) {
+                if (sel) sel.innerHTML = '<option value="">\u2013 Listen konnten nicht geladen werden \u2013</option>';
+                if (msg) msg.innerHTML = '<span style="color:#B91C1C;">Abruf fehlgeschlagen \u2013 nutze die manuelle Eingabe unten.</span>';
+                return;
+            }
+
+            var lists = (res && res.lists) || [];
+            if (sel) {
                 if (!lists.length) {
                     sel.innerHTML = '<option value="">\u2013 keine Listen gefunden \u2013</option>';
                     if (msg) {
                         if (res && res.error) {
-                            msg.innerHTML = '<span style="color:#B91C1C;">Mailjet: ' + esc(res.error) + '</span> \u2013 nutze die manuelle Eingabe unten.';
+                            msg.innerHTML = '<span style="color:#B91C1C;">' + esc(res.error) + '</span> \u2013 nutze die manuelle Eingabe unten.';
                         } else {
                             msg.textContent = 'Keine Listen gefunden. Trage die Listen-ID unten manuell ein.';
                         }
                     }
-                    return;
+                } else {
+                    sel.innerHTML = '<option value="">\u2013 Liste w\u00e4hlen \u2013</option>' + lists.map(function (l) {
+                        var s = (String(l.id) === String(selected)) ? ' selected' : '';
+                        return '<option value="' + esc(l.id) + '"' + s + '>' + esc(l.name) + ' (' + esc(l.id) + ')</option>';
+                    }).join('');
+                    if (msg) msg.textContent = lists.length + ' Liste(n) geladen. Neue Leads landen in der gew\u00e4hlten Liste.';
                 }
-                sel.innerHTML = '<option value="">\u2013 Liste w\u00e4hlen \u2013</option>' + lists.map(function (l) {
-                    var s = (String(l.id) === String(selected)) ? ' selected' : '';
-                    return '<option value="' + esc(l.id) + '"' + s + '>' + esc(l.name) + ' (' + esc(l.id) + ')</option>';
-                }).join('');
-                if (msg) msg.textContent = lists.length + ' Liste(n) geladen. Neue Leads landen in der gew\u00e4hlten Liste.';
-            } catch (e) {
-                sel.innerHTML = '<option value="">\u2013 Listen konnten nicht geladen werden \u2013</option>';
-                if (msg) msg.innerHTML = '<span style="color:#B91C1C;">Abruf fehlgeschlagen \u2013 nutze die manuelle Eingabe unten.</span>';
             }
+
+            state.tags = (res && res.tags) || [];
+            renderTagOptions(selectedTag);
+        }
+
+        function renderTagOptions(selectedTag) {
+            var sel = document.getElementById('lsync-tag');
+            if (!sel) return;
+            if (!state.tags.length) {
+                sel.innerHTML = '<option value="">\u2013 keine Tags geladen \u2013</option>';
+                return;
+            }
+            sel.innerHTML = '<option value="">\u2013 kein Tag \u2013</option>' + state.tags.map(function (t) {
+                var s = (String(t.id) === String(selectedTag || '')) ? ' selected' : '';
+                return '<option value="' + esc(t.id) + '"' + s + '>' + esc(t.name) + ' (' + esc(t.id) + ')</option>';
+            }).join('');
         }
 
         // Ermittelt die gewaehlte Listen-ID: Dropdown hat Vorrang, sonst manuelles Feld.
@@ -207,6 +254,14 @@
             var sel = document.getElementById('lsync-list');
             if (sel && sel.value) return sel.value;
             var manual = document.getElementById('lsync-list-manual');
+            if (manual && manual.value.trim() !== '') return manual.value.trim();
+            return '';
+        }
+
+        function selectedTagId() {
+            var sel = document.getElementById('lsync-tag');
+            if (sel && sel.value) return sel.value;
+            var manual = document.getElementById('lsync-tag-manual');
             if (manual && manual.value.trim() !== '') return manual.value.trim();
             return '';
         }
@@ -222,6 +277,17 @@
             if (fallback) payload.fallback_url = fallback.value.trim();
             var lid = selectedListId();
             if (lid) payload.list_id = lid;
+
+            // Bestehende Zuordnungen (z.B. DM-Champ-Events) erhalten.
+            var map = {};
+            var cur = (state.cfg && state.cfg.tag_map) || {};
+            Object.keys(cur).forEach(function (k) { map[k] = cur[k]; });
+            if (fields().tags) {
+                var tid = selectedTagId();
+                if (tid) map.webinar_signup = tid;
+                else delete map.webinar_signup;
+            }
+            payload.tag_map = map;
             return payload;
         }
 
@@ -243,8 +309,8 @@
                 } else if (f.key && !state.cfg.has_key && !payload.api_key) {
                     Toast.error('Bitte ' + f.key + ' eintragen.'); return;
                 }
-                if (getProvider() === 'mailjet' && !state.cfg.has_api_url && !payload.api_url) {
-                    Toast.error('Bitte auch den Secret Key eintragen.'); return;
+                if (f.secret && f.secretType !== 'url' && !state.cfg.has_api_url && !payload.api_url) {
+                    Toast.error('Bitte auch ' + f.secret + ' eintragen.'); return;
                 }
 
                 this.disabled = true; this.textContent = 'Speichere\u2026';
@@ -264,7 +330,7 @@
                 this.disabled = false; this.textContent = '\u{1F50C} Verbindung testen';
                 if (res && res.ok) {
                     msg.innerHTML = '<span style="color:#16a34a;">\u2713 ' + esc(res.message || 'Verbunden') + '</span>';
-                    if (fields().list) loadLists(state.cfg && state.cfg.list_id);
+                    if (fields().list || fields().tags) loadLists(selectedListId(), selectedTagId());
                 } else {
                     msg.innerHTML = '<span style="color:#B91C1C;">\u2717 ' + esc((res && res.message) || 'Verbindung fehlgeschlagen') + '</span>';
                 }
@@ -273,7 +339,7 @@
             var reloadBtn = document.getElementById('lsync-list-reload');
             if (reloadBtn) reloadBtn.addEventListener('click', async function () {
                 this.disabled = true; var old = this.textContent; this.textContent = 'L\u00e4dt\u2026';
-                await loadLists(selectedListId() || (state.cfg && state.cfg.list_id));
+                await loadLists(selectedListId() || (state.cfg && state.cfg.list_id), selectedTagId());
                 this.disabled = false; this.textContent = old;
             });
 
@@ -318,5 +384,5 @@
     }
     register();
 
-    console.log('[Admin-Lead-Sync] v1.1 geladen');
+    console.log('[Admin-Lead-Sync] v1.2 geladen');
 })();
