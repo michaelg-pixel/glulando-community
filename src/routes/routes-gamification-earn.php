@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Gamification Earn Rules Routes v1.6
+ * glulando — Gamification Earn Rules Routes v1.7
+ * v1.7: + /admin/gamification/redemptions (Praemien-Einloesungen je Mitglied)
  * v1.6: + /gamification/achievements-batch (Abzeichen fuer Feed-Autoren)
  * v1.5: + /gamification/points-badges (Batch-Punktestand fuer Avatar-Badge)
  * v1.4: + Onboarding-Checklist (MemberOnboardingChecklistController)
@@ -9,6 +10,7 @@
  */
 
 use Glulando\Controllers\GamificationEarnController;
+use Glulando\Controllers\GamificationRedemptionsController;
 use Glulando\Controllers\MemberOnboardingChecklistController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
@@ -30,6 +32,8 @@ return function ($router) {
 
     // ─── ADMIN ROUTES (Auth + Admin required) ──────────────
     $router->group('/api/v1/admin', function ($r) {
+        // Statische Route VOR evtl. Wildcards
+        $r->get('/gamification/redemptions',        [GamificationRedemptionsController::class, 'index']);
         $r->get('/gamification/earn-rules',          [GamificationEarnController::class, 'adminListRules']);
         $r->post('/gamification/earn-rules',         [GamificationEarnController::class, 'adminCreateRule']);
         $r->patch('/gamification/earn-rules/{id}',   [GamificationEarnController::class, 'adminUpdateRule']);
