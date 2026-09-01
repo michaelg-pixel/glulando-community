@@ -1,40 +1,33 @@
 /**
- * glulando.de — OpenAI Ads Pixel (oaiq) v1.3
+ * glulando.de — OpenAI Ads Pixel (oaiq) v1.4
  *
- * Eine Datei fuer zwei Messpunkte im Workshop-Funnel "optin-pilot":
+ * Messpunkt im Workshop-Funnel "optin-pilot":
+ *   public/views/webinarraum.php -> "registration_completed"
  *
- *   1. public/views/webinar-danke.php  -> "registration_completed"
- *      Die tatsaechliche Anmeldung (Formular abgeschickt). Das ist die
- *      Conversion, auf die die Kampagne optimieren soll.
+ * Warum im Raum und nicht auf einer Danke-Seite: webinar-embed.js leitet nach
+ * erfolgreicher Anmeldung direkt in den Webinarraum weiter (room_url aus der
+ * Register-Antwort). Die Route /w/{slug}/danke existiert zwar, wird in diesem
+ * Funnel aber nie erreicht — ein Pixel dort haette nie ausgeloest. Der erste
+ * Raumaufruf mit gueltigem reg-Token IST damit der Moment nach der Anmeldung.
  *
- *   2. public/views/webinarraum.php    -> "webinar_attended"
- *      Der Teilnehmer betritt den Raum (Show-up). Eigenes Event, weil sonst
- *      jede Anmeldung doppelt gezaehlt wuerde.
- *
- * v1.3 01.09.2026: type auf "anmeldung_abgeschlossen" (Anmeldung) bzw.
- *      "webinar_besucht" (Raum). Ueber data-oai-type ueberschreibbar.
- * v1.2 01.09.2026: Payload auf { type: ... } reduziert. Vorher standen dort
- *      zusaetzlich amount/currency — beides gehoert nur an Umsatz-Events und
- *      haette eine 0-Euro-Conversion gemeldet.
+ * v1.4 01.09.2026: Danke-Seiten-Pfad entfernt, Event wieder einheitlich
+ *      "registration_completed". Vorher lief im Raum "webinar_attended" und
+ *      die eigentliche Conversion haette auf einer Seite gefeuert, die der
+ *      Funnel gar nicht aufruft.
  *
  * Steuerung ueber das Script-Tag:
- *   data-oai-key    Pflicht. Guard-Schluessel.
- *                   Format "reg:<webinarId>"      -> Danke-Seite
- *                   Format "<webinarId>:<regId>"  -> Webinarraum
- *   data-oai-event  Optional. Ueberschreibt den aus dem Key abgeleiteten
- *                   Event-Namen.
+ *   data-oai-key    Pflicht. Guard-Schluessel, Format "<webinarId>:<regId>".
+ *   data-oai-event  Optional. Ueberschreibt den Event-Namen.
  *   data-oai-type   Optional. Ueberschreibt den type im Payload.
- *   data-oai-scope  Optional. "session" oder "local" (Default: aus dem Key).
  *
- * Warum ueberhaupt ein Guard: Der Raum wird pro Teilnehmer mehrfach geoeffnet
+ * Warum ein Guard: Der Raum wird pro Teilnehmer mehrfach geoeffnet
  * (Warteraum, Reload, Rueckweg aus der Community ueber wsf-room-resume.js,
- * Replay). Ohne Guard zaehlte jede Ansicht als neue Conversion.
- * Raum -> localStorage (muss Browser-Neustart ueberleben, der Termin liegt
- * oft Stunden nach der Anmeldung). Danke-Seite -> sessionStorage (wird
- * ohnehin nur einmal pro Anmeldung erreicht, nur Reload abfangen).
+ * Replay). Ohne Guard zaehlte jede Ansicht als neue Conversion. localStorage,
+ * weil der Guard einen Browser-Neustart ueberleben muss — zwischen Anmeldung
+ * und Termin liegen oft Stunden.
  *
  * debug ist standardmaessig aus; zum Pruefen ?oaidebug=1 an die URL haengen.
- * Komplett fail-silent — die Seiten duerfen am Tracking nicht scheitern.
+ * Komplett fail-silent — die Seite darf am Tracking nicht scheitern.
  */
 (function () {
   'use strict';
@@ -43,15 +36,9 @@
 
   var tag = document.currentScript || document.querySelector('script[data-oai-key]');
   var key = (tag && tag.getAttribute('data-oai-key')) || '';
-  var evt = (tag && tag.getAttribute('data-oai-event')) || '';
-  var type = (tag && tag.getAttribute('data-oai-type')) || '';
-  var scope = (tag && tag.getAttribute('data-oai-scope')) || '';
+  var evt = (tag && tag.getAttribute('data-oai-event')) || 'registration_completed';
+  var type = (tag && tag.getAttribute('data-oai-type')) || 'anmeldung_abgeschlossen';
   var debug = /[?&]oaidebug=1/.test(window.location.search);
-
-  var isReg = key.indexOf('reg:') === 0;
-  if (!evt) evt = isReg ? 'registration_completed' : 'webinar_attended';
-  if (!type) type = isReg ? 'anmeldung_abgeschlossen' : 'webinar_besucht';
-  if (!scope) scope = isReg ? 'session' : 'local';
 
   /* 1) SDK-Loader (Snippet von OpenAI) */
   (function (w, d, s, u) {
@@ -73,24 +60,21 @@
     return;
   }
 
-  /* 2) Conversion-Event — einmal pro Anmeldung bzw. pro Raum-Teilnahme */
+  /* 2) Conversion — einmal pro Anmeldung */
   if (!key) return;
 
   var store = null;
-  try {
-    store = (scope === 'session') ? window.sessionStorage : window.localStorage;
-  } catch (e) {
-    store = null; /* Storage gesperrt -> lieber einmal zu viel als gar nicht */
-  }
+  try { store = window.localStorage; } catch (e) { store = null; }
 
   var slot = 'gl_oaiq_' + evt + '_' + key;
   try {
     if (store && store.getItem(slot)) return;
-  } catch (e) { /* ignorieren */ }
+  } catch (e) { /* Storage gesperrt -> lieber einmal zu viel als gar nicht */ }
 
   try {
     window.oaiq('measure', evt, { type: type });
     if (store) store.setItem(slot, '1');
+    if (debug && window.console) console.log('[gl-oaiq]', evt, type, key);
   } catch (e) {
     /* fail-silent */
   }
