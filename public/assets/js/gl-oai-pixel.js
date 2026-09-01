@@ -1,5 +1,5 @@
 /**
- * glulando.de — OpenAI Ads Pixel (oaiq) v1.4
+ * glulando.de — OpenAI Ads Pixel (oaiq) v1.5
  *
  * Messpunkt im Workshop-Funnel "optin-pilot":
  *   public/views/webinarraum.php -> "registration_completed"
@@ -10,10 +10,14 @@
  * Funnel aber nie erreicht — ein Pixel dort haette nie ausgeloest. Der erste
  * Raumaufruf mit gueltigem reg-Token IST damit der Moment nach der Anmeldung.
  *
- * v1.4 01.09.2026: Danke-Seiten-Pfad entfernt, Event wieder einheitlich
- *      "registration_completed". Vorher lief im Raum "webinar_attended" und
- *      die eigentliche Conversion haette auf einer Seite gefeuert, die der
- *      Funnel gar nicht aufruft.
+ * v1.5 01.09.2026: type zurueck auf "customer_action". Mit dem freien Wert
+ *      "anmeldung_abgeschlossen" hat das SDK das Event verworfen
+ *      ("[oaiq] validation failed; event dropped", belegt im Live-Test
+ *      01.09.2026). Das Feld ist kein Freitext — es nimmt nur die vom SDK
+ *      vorgesehenen Konstanten. Was die Conversion inhaltlich ist, steckt im
+ *      Event-Namen, nicht im type.
+ * v1.4 01.09.2026: Danke-Seiten-Pfad entfernt, Event einheitlich
+ *      "registration_completed".
  *
  * Steuerung ueber das Script-Tag:
  *   data-oai-key    Pflicht. Guard-Schluessel, Format "<webinarId>:<regId>".
@@ -24,7 +28,8 @@
  * (Warteraum, Reload, Rueckweg aus der Community ueber wsf-room-resume.js,
  * Replay). Ohne Guard zaehlte jede Ansicht als neue Conversion. localStorage,
  * weil der Guard einen Browser-Neustart ueberleben muss — zwischen Anmeldung
- * und Termin liegen oft Stunden.
+ * und Termin liegen oft Stunden. Gesetzt wird er erst NACH dem Aufruf; wird
+ * das Event verworfen, merkt das die Bibliothek intern, nicht wir.
  *
  * debug ist standardmaessig aus; zum Pruefen ?oaidebug=1 an die URL haengen.
  * Komplett fail-silent — die Seite darf am Tracking nicht scheitern.
@@ -37,7 +42,7 @@
   var tag = document.currentScript || document.querySelector('script[data-oai-key]');
   var key = (tag && tag.getAttribute('data-oai-key')) || '';
   var evt = (tag && tag.getAttribute('data-oai-event')) || 'registration_completed';
-  var type = (tag && tag.getAttribute('data-oai-type')) || 'anmeldung_abgeschlossen';
+  var type = (tag && tag.getAttribute('data-oai-type')) || 'customer_action';
   var debug = /[?&]oaidebug=1/.test(window.location.search);
 
   /* 1) SDK-Loader (Snippet von OpenAI) */
