@@ -1,13 +1,28 @@
 <?php
 /**
- * glulando — KlickTipp ESP-Adapter v1.0 (31.08.2026)
+ * glulando — KlickTipp ESP-Adapter v1.1 (01.09.2026)
  *
- * Management-API (Session-Cookie), Basis https://api.klicktipp.com
- *   POST /account/login.json    username + password (API-Unterkonto!)
- *   GET  /list.json             Opt-In-Prozesse  -> Zielliste
- *   GET  /tag.json              Tags             -> tag_map
- *   POST /subscriber.json       Kontakt anlegen/aktualisieren
- *   POST /subscriber/tag.json   Tag nachtragen, wenn Kontakt schon existiert
+ * v1.1: + freie Datenfelder. Ohne sie kann eine KlickTipp-Automation keinen
+ *       personalisierten Raum-Link, kein Datum und keine Uhrzeit ausgeben —
+ *       die Webinar-Mails muessten dann pro Termin von Hand gebaut werden.
+ *       Genau das soll entfallen: EINE Automation je Tag, alles Variable
+ *       kommt aus Datenfeldern.
+ *       + getFields() (GET /field.json) fuer die spaetere Zuordnung
+ *         logischer Namen -> fieldNNNNN im Admin-UI.
+ *       + Bestandskontakt: Felder werden per Suche + PUT nachgetragen,
+ *         BEVOR getaggt wird. Andere Reihenfolge waere ein Fehler — die
+ *         Automation startet mit dem Tag und wuerde sonst die Werte des
+ *         letzten Webinars ausliefern.
+ * v1.0: Management-API (Session-Cookie), Basis https://api.klicktipp.com
+ *
+ *   POST /account/login.json      username + password (API-Unterkonto!)
+ *   GET  /list.json               Opt-In-Prozesse  -> Zielliste
+ *   GET  /tag.json                Tags             -> tag_map
+ *   GET  /field.json              Datenfelder      -> field_map
+ *   POST /subscriber.json         Kontakt anlegen/aktualisieren
+ *   POST /subscriber/search.json  E-Mail -> Kontakt-ID
+ *   PUT  /subscriber/{id}.json    Felder eines Bestandskontakts setzen
+ *   POST /subscriber/tag.json     Tag nachtragen
  *   POST /account/logout.json
  *
  * esp_connections: api_key_enc = Benutzername, api_secret_enc = Passwort.
@@ -15,8 +30,8 @@
  * Empfohlen ist ein Unterkonto mit der Rolle "API".
  *
  * Bewusst NICHT der Listbuilding-Weg (/subscriber/signin mit apikey): der
- * kann weder Listen noch Tags auslesen — die Dropdowns im Lead-Sync waeren
- * leer und jede Tag-ID muesste von Hand abgetippt werden.
+ * kann weder Listen, Tags noch Felder auslesen — die Dropdowns im Lead-Sync
+ * waeren leer und jede ID muesste von Hand abgetippt werden.
  */
 
 namespace Glulando\Services;
@@ -83,6 +98,9 @@ class KlickTippAdapter extends EspAdapterBase
 
     public function getTags(): array { return $this->kv('/tag.json'); }
 
+    /** v1.1: Datenfelder — Grundlage der Zuordnung logischer Namen -> fieldNNNNN. */
+    public function getFields(): array { return $this->kv('/field.json'); }
+
     /** KlickTipp liefert {"id":"Name"} — auf [{id,name}] normalisieren. */
     private function kv(string $path): array
     {
@@ -99,6 +117,48 @@ class KlickTippAdapter extends EspAdapterBase
         return $out;
     }
 
+    /**
+     * Datenfelder aus dem Payload einsammeln.
+     * Erlaubt sind nur fieldFirstName / fieldLastName und die von KlickTipp
+     * vergebenen fieldNNNNN — alles andere wuerde die API mit 406 abweisen
+     * und den kompletten Kontakt-Push scheitern lassen.
+     */
+    private function fieldsOf(array $c): array
+    {
+        $out = [];
+        if (!empty($c['first_name'])) $out['fieldFirstName'] = (string)$c['first_name'];
+        if (!empty($c['last_name']))  $out['fieldLastName']  = (string)$c['last_name'];
+
+        $extra = $c['fields'] ?? null;
+        if (is_array($extra)) {
+            foreach ($extra as $k => $v) {
+                $k = (string)$k;
+                if (!preg_match('/^field(?:[0-9]{1,12}|FirstName|LastName)$/', $k)) continue;
+                if ($v === null || is_array($v)) continue;
+                $v = trim((string)$v);
+                if ($v === '') continue;
+                $out[$k] = mb_substr($v, 0, 500);
+            }
+        }
+        return $out;
+    }
+
+    /** E-Mail -> Kontakt-ID. '' wenn nicht gefunden. */
+    private function findId(string $email): string
+    {
+        $r = $this->req('POST', '/subscriber/search.json', ['email' => $email]);
+        if (!$this->ok($r['status'])) return '';
+
+        $b = $r['body'];
+        if (is_array($b)) {
+            if ($b === []) return '';
+            $first = reset($b);
+            if (is_array($first)) $first = $first['id'] ?? '';
+            return trim((string)$first);
+        }
+        return trim((string)$b);
+    }
+
     public function upsertContact(array $c, ?string $listId, ?string $tagId): array
     {
         $log = $this->login();
@@ -107,27 +167,36 @@ class KlickTippAdapter extends EspAdapterBase
         $email = trim((string)($c['email'] ?? ''));
         if ($email === '') return ['ok' => false, 'message' => 'Keine E-Mail im Payload.'];
 
+        $fields = $this->fieldsOf($c);
+
         $data = ['email' => $email];
         if ($listId !== null && $listId !== '') $data['listid'] = $listId;
         if ($tagId  !== null && $tagId  !== '') $data['tagid']  = $tagId;
-
-        $fields = [];
-        if (!empty($c['first_name'])) $fields['fieldFirstName'] = (string)$c['first_name'];
-        if (!empty($c['last_name']))  $fields['fieldLastName']  = (string)$c['last_name'];
         if ($fields !== []) $data['fields'] = $fields;
 
         $r = $this->req('POST', '/subscriber.json', $data);
         if ($this->ok($r['status'])) return ['ok' => true, 'message' => 'OK'];
 
-        // 406 = Kontakt existiert bereits. Dann wenigstens den Tag setzen,
-        // sonst laeuft die Automation beim zweiten Webinar nicht mehr an.
+        // 406 = Kontakt existiert bereits. Erst die Felder aktualisieren,
+        // dann taggen: der Tag startet die Automation, die die Felder liest.
+        // Umgekehrte Reihenfolge wuerde Werte des letzten Webinars ausliefern.
+        $id = $this->findId($email);
+        if ($id === '') {
+            return ['ok' => false, 'message' => $this->errText($r['body'], $r['status'])];
+        }
+
+        if ($fields !== []) {
+            $this->req('PUT', '/subscriber/' . rawurlencode($id) . '.json', ['fields' => $fields]);
+        }
+
         if ($tagId !== null && $tagId !== '') {
             $t = $this->req('POST', '/subscriber/tag.json', ['email' => $email, 'tagids' => [$tagId]]);
             if ($this->ok($t['status'])) {
-                return ['ok' => true, 'message' => 'Kontakt vorhanden — Tag gesetzt.'];
+                return ['ok' => true, 'message' => 'Kontakt vorhanden — Felder aktualisiert, Tag gesetzt.'];
             }
+            return ['ok' => false, 'message' => $this->errText($t['body'], $t['status'])];
         }
 
-        return ['ok' => false, 'message' => $this->errText($r['body'], $r['status'])];
+        return ['ok' => true, 'message' => 'Kontakt vorhanden — Felder aktualisiert.'];
     }
 }
