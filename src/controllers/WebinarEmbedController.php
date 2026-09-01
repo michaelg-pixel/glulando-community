@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — WebinarEmbedController v1.7.1
+ * glulando.de — WebinarEmbedController v1.8
  *
  * API fuer das einbettbare Webinar-Anmeldeformular (webinar-embed.js).
  * Erlaubt eigene Anmeldeseiten + Splittest (variant) + WhatsApp-Weg (DMChamp).
@@ -10,6 +10,19 @@
  *   POST /api/v1/webinar-embed/{slug}/register   → register() E-Mail-Anmeldung
  *   POST /api/v1/webinar-embed/{slug}/wa-click   → waClick() WhatsApp-Klick-Tracking
  *
+ * v1.8 01.09.2026: TRIPWIRE ZWISCHEN ANMELDUNG UND RAUM.
+ *   Bisher sprang der Angemeldete unmittelbar in den Webinarraum. Damit war
+ *   der Moment mit der hoechsten Aufmerksamkeit — direkt nach der Zusage —
+ *   ungenutzt. Ist an einem Webinar thank_you_config.tripwire_url gesetzt,
+ *   liefert register() jetzt diese Seite als room_url zurueck; der echte
+ *   Zugangslink haengt url-kodiert als ?r= daran und wird dort als
+ *   "Nein danke"-Weg angeboten — niemand wird ausgesperrt.
+ *   Bewusst PRO WEBINAR konfiguriert und nicht global: fremde Tenants, die
+ *   das Embed nutzen, duerfen davon nichts merken. Ohne Eintrag bleibt das
+ *   Verhalten exakt wie vorher. Nur https-Ziele werden akzeptiert, damit
+ *   ueber die Konfiguration kein unsicheres Ziel eingeschleust werden kann.
+ *   Kein Eingriff in webinar-embed.js noetig — das Feld heisst weiterhin
+ *   room_url, es zeigt nur auf die vorgeschaltete Seite.
  * v1.7.1 13.08.2026: FIX lockReferral() nutzte query() — das ist im
  *   Database-Wrapper der SELECT-Weg (fetchAll auf einem UPDATE). Fuer
  *   schreibende Statements ist execute() vorgesehen.
@@ -409,6 +422,9 @@ class WebinarEmbedController
             ? "https://{$host}/zugang?t={$token}&to=room"
             : $this->roomUrl($wid, $slug, $token);
 
+        // v1.8: Tripwire vorschalten, falls am Webinar hinterlegt.
+        $roomUrl = $this->tripwireUrl($w, $roomUrl);
+
         // 1) Response SOFORT raus + Verbindung schliessen (Browser leitet weiter).
         $this->jsonFlush([
             'success' => true,
@@ -417,6 +433,28 @@ class WebinarEmbedController
 
         // 2) Erst JETZT die langsamen Tasks (Mailjet, Autoresponder).
         $this->afterRegister($w, $wid, $name, $email, $newsletter, $userId);
+    }
+
+    /**
+     * v1.8: Zwischenseite (Tripwire) vor den Webinarraum schalten.
+     * Quelle ist thank_you_config.tripwire_url am jeweiligen Webinar — also
+     * pro Webinar entscheidbar. Ist nichts hinterlegt oder ist das Ziel kein
+     * https, bleibt der urspruengliche Link unveraendert; fremde Tenants
+     * merken von der Aenderung damit nichts.
+     * Der echte Zugangslink haengt als ?r= dran und wird auf der Zielseite
+     * als "Nein danke"-Weg angeboten — niemand wird ausgesperrt.
+     */
+    private function tripwireUrl(object $w, string $roomUrl): string
+    {
+        $cfg = [];
+        if (!empty($w->thank_you_config)) {
+            $d = json_decode((string)$w->thank_you_config, true);
+            if (is_array($d)) $cfg = $d;
+        }
+        $tw = trim((string)($cfg['tripwire_url'] ?? ''));
+        if ($tw === '' || !preg_match('#^https://#i', $tw)) return $roomUrl;
+
+        return $tw . (str_contains($tw, '?') ? '&' : '?') . 'r=' . urlencode($roomUrl);
     }
 
     /**
