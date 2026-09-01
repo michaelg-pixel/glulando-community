@@ -1,8 +1,15 @@
 <?php
 /**
- * glulando.de — Webinarraum View v3.5
+ * glulando.de — Webinarraum View v3.6
  * Erwartet: $webinarVar (object), $regVar (object|null), $modeVar ('live'|'replay'),
  *           $scheduleVar (array), $fakeChatsVar (array)
+ * v3.6 01.09.2026: + gl-oai-pixel.js (OpenAI Ads Pixel, oaiq). Laedt NUR im
+ *      Workshop-Funnel "optin-pilot" (webinar_id 8) und nur, wenn eine
+ *      Anmeldung vorliegt — sonst waere "registration_completed" schlicht
+ *      falsch. Der Guard-Key <webinarId>:<regId> geht als data-Attribut mit;
+ *      das Skript feuert damit einmal pro Anmeldung statt bei jedem
+ *      Raum-Aufruf (Warteraum, Rueckweg aus der Community, Reload, Replay
+ *      oeffnen denselben Raum mehrfach).
  * v3.5 28.08.2026: + wsf-room-yt-sound.js. YouTube-Videos liefen im Raum ohne
  *      Ton: webinar-room.js ruft playVideo() auf, aber nie unMute(). Reicht
  *      die Autoplay-Berechtigung nicht, startet der YT-Player stumm statt gar
@@ -118,6 +125,14 @@ $fakeViewers = (int)($w->fake_viewer_count ?? 0);
 $viewerGrowth = (float)($w->fake_viewer_growth ?? 0.1);
 $regName = $e($reg->name ?? '');
 
+// v3.6: OpenAI-Ads-Pixel nur fuer den Workshop-Funnel "optin-pilot" und nur
+// mit vorliegender Anmeldung. Der Key dient dem Einmal-pro-Anmeldung-Guard.
+$oaiKey = '';
+$wSlug = trim((string)($w->slug ?? ''));
+if (($wSlug === 'optin-pilot' || (int)($w->id ?? 0) === 8) && !empty($reg->id)) {
+    $oaiKey = (int)($w->id ?? 0) . ':' . (int)$reg->id;
+}
+
 // v3.4: CTA-Produktbild. Falls der aufrufende Controller die Spalte nicht
 // mitlaedt, einmal defensiv nachlesen — fail-silent.
 $ctaImg = '';
@@ -222,6 +237,9 @@ $roomJson = htmlspecialchars(json_encode($roomData, JSON_UNESCAPED_UNICODE | JSO
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
 <title><?= $title ?></title>
+<?php if ($oaiKey !== ''): ?>
+<script src="<?= $asset('assets/js/gl-oai-pixel.js') ?>" data-oai-key="<?= $e($oaiKey) ?>" async></script>
+<?php endif; ?>
 <style>
   :root{--gl-bg:#f3f5f1;--gl-panel:#fff;--gl-panel2:#fafaf7;--gl-line:#e5e7eb;--gl-text:#111827;--gl-muted:#6b7280;--gl-green:#10b981;--gl-green2:#1a8c63;--gl-gold:#e8c97a;--gl-gold-ink:#8a6a1f;--gl-live:#dc2626;}
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
