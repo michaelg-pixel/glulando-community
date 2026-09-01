@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de/traffic-kurs/ — Tripwire "Traffic Strategien 2026" v1.0
+ * glulando.de/traffic-kurs/ — Tripwire "Traffic Strategien 2026" v1.1
  *
  * Wird direkt nach der Webinar-Anmeldung ausgeliefert, ANSTELLE des
  * Direkt-Sprungs in den Webinarraum (WebinarEmbedController v1.8 ->
@@ -19,11 +19,16 @@
  * Ausgang kostet auf einer Tripwire-Seite Conversion.
  * noindex — reine Funnel-Seite, kein SEO-Ziel.
  *
- * >>> CTA-ZIEL: Gutschein24-Link hier eintragen (Rabatt 67 -> 19,99 netto).
- *     Fallback bis dahin: DS24-Produkt 702273 (Kurs-ID 126) zum Normalpreis.
+ * v1.1 01.09.2026: CTA auf den Gutschein-Link umgestellt.
+ *   DS24-Produkt 702273 (Kurs-ID 126, Normalpreis 67 EUR) + voucher=traffic25
+ *   -> 19,99 EUR netto. Der Rabatt haengt damit am Gutschein in Digistore24,
+ *   nicht am Kurspreis in der DB — der Kurs bleibt im Shop bei 67 EUR.
+ *   ACHTUNG: Laeuft der Gutschein in DS24 ab oder wird er geloescht, zahlt
+ *   der Besucher hier still den vollen Preis. Gutschein daher unbefristet
+ *   halten oder diesen Link mitpflegen.
  */
 
-const CTA_URL = 'https://www.digistore24.com/product/702273';
+const CTA_URL = 'https://www.digistore24.com/product/702273?voucher=traffic25';
 
 // Weiter-Link in den Workshop-Raum. Nur eigene Hosts zulassen.
 $roomUrl = '';
@@ -120,7 +125,7 @@ footer{border-top:1px solid var(--line);padding:22px 20px 40px;text-align:center
       <span class="new">19,99 €</span>
       <span class="save">− 70 %</span>
     </div>
-    <div class="net">Preis netto, zzgl. gesetzlicher MwSt. &middot; Einmalzahlung, kein Abo</div>
+    <div class="net">Preis netto, zzgl. gesetzlicher MwSt. &middot; Einmalzahlung, kein Abo &middot; Rabatt wird im Bestellformular abgezogen</div>
 
     <a class="btn" href="<?= $e(CTA_URL) ?>" rel="nofollow noopener">Jetzt für 19,99 € sichern →</a>
     <p class="mini">🔒 Sichere Zahlung über Digistore24 &middot; Zugang sofort per E-Mail</p>
