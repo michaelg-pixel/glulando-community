@@ -1,5 +1,5 @@
 /**
- * glulando.de — OpenAI Ads Pixel (oaiq) v1.2
+ * glulando.de — OpenAI Ads Pixel (oaiq) v1.3
  *
  * Eine Datei fuer zwei Messpunkte im Workshop-Funnel "optin-pilot":
  *
@@ -11,9 +11,10 @@
  *      Der Teilnehmer betritt den Raum (Show-up). Eigenes Event, weil sonst
  *      jede Anmeldung doppelt gezaehlt wuerde.
  *
- * v1.2 01.09.2026: Payload auf die von OpenAI dokumentierte Form gebracht:
- *      { type: "customer_action" }. Vorher standen dort ein frei erfundener
- *      type sowie amount/currency — beides gehoert nur an Umsatz-Events und
+ * v1.3 01.09.2026: type auf "anmeldung_abgeschlossen" (Anmeldung) bzw.
+ *      "webinar_besucht" (Raum). Ueber data-oai-type ueberschreibbar.
+ * v1.2 01.09.2026: Payload auf { type: ... } reduziert. Vorher standen dort
+ *      zusaetzlich amount/currency — beides gehoert nur an Umsatz-Events und
  *      haette eine 0-Euro-Conversion gemeldet.
  *
  * Steuerung ueber das Script-Tag:
@@ -22,6 +23,7 @@
  *                   Format "<webinarId>:<regId>"  -> Webinarraum
  *   data-oai-event  Optional. Ueberschreibt den aus dem Key abgeleiteten
  *                   Event-Namen.
+ *   data-oai-type   Optional. Ueberschreibt den type im Payload.
  *   data-oai-scope  Optional. "session" oder "local" (Default: aus dem Key).
  *
  * Warum ueberhaupt ein Guard: Der Raum wird pro Teilnehmer mehrfach geoeffnet
@@ -42,11 +44,13 @@
   var tag = document.currentScript || document.querySelector('script[data-oai-key]');
   var key = (tag && tag.getAttribute('data-oai-key')) || '';
   var evt = (tag && tag.getAttribute('data-oai-event')) || '';
+  var type = (tag && tag.getAttribute('data-oai-type')) || '';
   var scope = (tag && tag.getAttribute('data-oai-scope')) || '';
   var debug = /[?&]oaidebug=1/.test(window.location.search);
 
   var isReg = key.indexOf('reg:') === 0;
   if (!evt) evt = isReg ? 'registration_completed' : 'webinar_attended';
+  if (!type) type = isReg ? 'anmeldung_abgeschlossen' : 'webinar_besucht';
   if (!scope) scope = isReg ? 'session' : 'local';
 
   /* 1) SDK-Loader (Snippet von OpenAI) */
@@ -85,7 +89,7 @@
   } catch (e) { /* ignorieren */ }
 
   try {
-    window.oaiq('measure', evt, { type: 'customer_action' });
+    window.oaiq('measure', evt, { type: type });
     if (store) store.setItem(slot, '1');
   } catch (e) {
     /* fail-silent */
