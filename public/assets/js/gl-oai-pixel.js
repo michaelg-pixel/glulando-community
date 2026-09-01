@@ -1,5 +1,5 @@
 /**
- * glulando.de — OpenAI Ads Pixel (oaiq) v1.1
+ * glulando.de — OpenAI Ads Pixel (oaiq) v1.2
  *
  * Eine Datei fuer zwei Messpunkte im Workshop-Funnel "optin-pilot":
  *
@@ -10,6 +10,11 @@
  *   2. public/views/webinarraum.php    -> "webinar_attended"
  *      Der Teilnehmer betritt den Raum (Show-up). Eigenes Event, weil sonst
  *      jede Anmeldung doppelt gezaehlt wuerde.
+ *
+ * v1.2 01.09.2026: Payload auf die von OpenAI dokumentierte Form gebracht:
+ *      { type: "customer_action" }. Vorher standen dort ein frei erfundener
+ *      type sowie amount/currency — beides gehoert nur an Umsatz-Events und
+ *      haette eine 0-Euro-Conversion gemeldet.
  *
  * Steuerung ueber das Script-Tag:
  *   data-oai-key    Pflicht. Guard-Schluessel.
@@ -80,11 +85,7 @@
   } catch (e) { /* ignorieren */ }
 
   try {
-    window.oaiq('measure', evt, {
-      type: 'webinar_anmeldung',
-      amount: 0,
-      currency: 'USD'
-    });
+    window.oaiq('measure', evt, { type: 'customer_action' });
     if (store) store.setItem(slot, '1');
   } catch (e) {
     /* fail-silent */
