@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de/traffic-kurs/ — Tripwire "Traffic Strategien 2026" v1.2
+ * glulando.de/traffic-kurs/ — Tripwire "Traffic Strategien 2026" v1.3
  *
  * Wird direkt nach der Webinar-Anmeldung ausgeliefert, ANSTELLE des
  * Direkt-Sprungs in den Webinarraum (WebinarEmbedController v1.8 ->
@@ -19,13 +19,19 @@
  * Ausgang kostet auf einer Tripwire-Seite Conversion.
  * noindex — reine Funnel-Seite, kein SEO-Ziel.
  *
+ * v1.3 01.09.2026: FIX — "Nein danke" fuehrte IMMER in den Fallback statt in
+ *   den Webinarraum. Die Subdomain-Pruefung lautete
+ *   substr($h, -13) === '.glulando.de'; der Suffix hat aber 12 Zeichen, der
+ *   Vergleich konnte also nie zutreffen. Der Zugangslink zeigt auf
+ *   community.glulando.de und fiel damit durch -> $roomUrl blieb leer.
+ *   Jetzt str_ends_with(). Der fuehrende Punkt bleibt wichtig, sonst wuerde
+ *   ein fremdes "boeseglulando.de" die Pruefung bestehen.
  * v1.2 01.09.2026: Fallback-Ziel des "Nein danke"-Links korrigiert.
  *   Fehlt oder faellt ?r= durch die Host-Pruefung (Direktaufruf, kaputter
  *   oder abgeschnittener Link), zeigte der Link bisher auf die Community.
  *   Dort landet der Besucher aber ohne Login und ohne Bezug zum Workshop —
  *   eine Sackgasse. Ziel ist jetzt die Workshop-Anmeldeseite, wo er sich
- *   einen neuen Termin holen kann. Im normalen Funnel greift dieser Zweig
- *   ohnehin nie: der Controller haengt ?r= immer an.
+ *   einen neuen Termin holen kann.
  * v1.1 01.09.2026: CTA auf den Gutschein-Link umgestellt.
  *   DS24-Produkt 702273 (Kurs-ID 126, Normalpreis 67 EUR) + voucher=traffic25
  *   -> 19,99 EUR netto. Der Rabatt haengt damit am Gutschein in Digistore24,
@@ -41,11 +47,12 @@ const CTA_URL = 'https://www.digistore24.com/product/702273?voucher=traffic25';
 const FALLBACK_URL = 'https://glulando.de/workshop/';
 
 // Weiter-Link in den Workshop-Raum. Nur eigene Hosts zulassen.
+// v1.3: str_ends_with statt substr-Vergleich mit falscher Laenge.
 $roomUrl = '';
 $r = trim((string)($_GET['r'] ?? ''));
 if ($r !== '' && preg_match('#^https://#i', $r)) {
     $h = strtolower((string)parse_url($r, PHP_URL_HOST));
-    if ($h === 'glulando.de' || substr($h, -13) === '.glulando.de') { $roomUrl = $r; }
+    if ($h === 'glulando.de' || str_ends_with($h, '.glulando.de')) { $roomUrl = $r; }
 }
 
 $e = static function ($s) { return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); };
