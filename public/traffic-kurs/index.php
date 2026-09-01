@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de/traffic-kurs/ — Tripwire "Traffic Strategien 2026" v1.1
+ * glulando.de/traffic-kurs/ — Tripwire "Traffic Strategien 2026" v1.2
  *
  * Wird direkt nach der Webinar-Anmeldung ausgeliefert, ANSTELLE des
  * Direkt-Sprungs in den Webinarraum (WebinarEmbedController v1.8 ->
@@ -19,6 +19,13 @@
  * Ausgang kostet auf einer Tripwire-Seite Conversion.
  * noindex — reine Funnel-Seite, kein SEO-Ziel.
  *
+ * v1.2 01.09.2026: Fallback-Ziel des "Nein danke"-Links korrigiert.
+ *   Fehlt oder faellt ?r= durch die Host-Pruefung (Direktaufruf, kaputter
+ *   oder abgeschnittener Link), zeigte der Link bisher auf die Community.
+ *   Dort landet der Besucher aber ohne Login und ohne Bezug zum Workshop —
+ *   eine Sackgasse. Ziel ist jetzt die Workshop-Anmeldeseite, wo er sich
+ *   einen neuen Termin holen kann. Im normalen Funnel greift dieser Zweig
+ *   ohnehin nie: der Controller haengt ?r= immer an.
  * v1.1 01.09.2026: CTA auf den Gutschein-Link umgestellt.
  *   DS24-Produkt 702273 (Kurs-ID 126, Normalpreis 67 EUR) + voucher=traffic25
  *   -> 19,99 EUR netto. Der Rabatt haengt damit am Gutschein in Digistore24,
@@ -29,6 +36,9 @@
  */
 
 const CTA_URL = 'https://www.digistore24.com/product/702273?voucher=traffic25';
+
+// v1.2: Ziel, wenn kein gueltiger Raum-Link mitkam (siehe Kopf).
+const FALLBACK_URL = 'https://glulando.de/workshop/';
 
 // Weiter-Link in den Workshop-Raum. Nur eigene Hosts zulassen.
 $roomUrl = '';
@@ -136,7 +146,7 @@ footer{border-top:1px solid var(--line);padding:22px 20px 40px;text-align:center
   <?php if ($roomUrl !== ''): ?>
   <a class="skip" href="<?= $e($roomUrl) ?>">Nein danke — direkt zum Workshop-Raum →</a>
   <?php else: ?>
-  <a class="skip" href="https://community.glulando.de/">Nein danke — weiter zur Community →</a>
+  <a class="skip" href="<?= $e(FALLBACK_URL) ?>">Nein danke — zur Workshop-Anmeldung →</a>
   <?php endif; ?>
 </div>
 
