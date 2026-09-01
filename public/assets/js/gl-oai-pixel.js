@@ -1,25 +1,33 @@
 /**
- * glulando.de — OpenAI Ads Pixel (oaiq) v1.0
+ * glulando.de — OpenAI Ads Pixel (oaiq) v1.1
  *
- * Wird ausschliesslich vom Webinarraum geladen
- * (public/views/webinarraum.php, nur Slug "optin-pilot" bzw. webinar_id 8)
- * und nur dann, wenn eine Anmeldung ($reg) vorliegt.
+ * Eine Datei fuer zwei Messpunkte im Workshop-Funnel "optin-pilot":
  *
- * Aufgaben:
- *  1. oaiq-SDK nachladen + init (Original-Loader von OpenAI, unveraendert).
- *  2. Event "registration_completed" GENAU EINMAL pro Anmeldung feuern.
+ *   1. public/views/webinar-danke.php  -> "registration_completed"
+ *      Die tatsaechliche Anmeldung (Formular abgeschickt). Das ist die
+ *      Conversion, auf die die Kampagne optimieren soll.
  *
- * Warum der Guard noetig ist: Der Raum wird pro Teilnehmer mehrfach
- * geoeffnet — Warteraum vor dem Termin, Rueckweg aus der Community
- * (wsf-room-resume.js), Reload, Replay. Ohne Guard zaehlte jede Ansicht
- * als neue Anmeldung und die Kampagnen-Zahlen waeren wertlos.
+ *   2. public/views/webinarraum.php    -> "webinar_attended"
+ *      Der Teilnehmer betritt den Raum (Show-up). Eigenes Event, weil sonst
+ *      jede Anmeldung doppelt gezaehlt wuerde.
  *
- * Guard-Key kommt vom Script-Tag (data-oai-key), Format "<webinarId>:<regId>".
- * Bewusst localStorage statt sessionStorage: der Guard muss auch nach
- * Browser-Neustart halten (Termin liegt oft Stunden nach der Anmeldung).
+ * Steuerung ueber das Script-Tag:
+ *   data-oai-key    Pflicht. Guard-Schluessel.
+ *                   Format "reg:<webinarId>"      -> Danke-Seite
+ *                   Format "<webinarId>:<regId>"  -> Webinarraum
+ *   data-oai-event  Optional. Ueberschreibt den aus dem Key abgeleiteten
+ *                   Event-Namen.
+ *   data-oai-scope  Optional. "session" oder "local" (Default: aus dem Key).
  *
- * debug ist standardmaessig aus; zum Pruefen ?oaidebug=1 an die Raum-URL.
- * Komplett fail-silent — der Raum darf am Tracking nicht scheitern.
+ * Warum ueberhaupt ein Guard: Der Raum wird pro Teilnehmer mehrfach geoeffnet
+ * (Warteraum, Reload, Rueckweg aus der Community ueber wsf-room-resume.js,
+ * Replay). Ohne Guard zaehlte jede Ansicht als neue Conversion.
+ * Raum -> localStorage (muss Browser-Neustart ueberleben, der Termin liegt
+ * oft Stunden nach der Anmeldung). Danke-Seite -> sessionStorage (wird
+ * ohnehin nur einmal pro Anmeldung erreicht, nur Reload abfangen).
+ *
+ * debug ist standardmaessig aus; zum Pruefen ?oaidebug=1 an die URL haengen.
+ * Komplett fail-silent — die Seiten duerfen am Tracking nicht scheitern.
  */
 (function () {
   'use strict';
@@ -28,7 +36,13 @@
 
   var tag = document.currentScript || document.querySelector('script[data-oai-key]');
   var key = (tag && tag.getAttribute('data-oai-key')) || '';
+  var evt = (tag && tag.getAttribute('data-oai-event')) || '';
+  var scope = (tag && tag.getAttribute('data-oai-scope')) || '';
   var debug = /[?&]oaidebug=1/.test(window.location.search);
+
+  var isReg = key.indexOf('reg:') === 0;
+  if (!evt) evt = isReg ? 'registration_completed' : 'webinar_attended';
+  if (!scope) scope = isReg ? 'session' : 'local';
 
   /* 1) SDK-Loader (Snippet von OpenAI) */
   (function (w, d, s, u) {
@@ -50,23 +64,28 @@
     return;
   }
 
-  /* 2) registration_completed — nur einmal pro Anmeldung */
+  /* 2) Conversion-Event — einmal pro Anmeldung bzw. pro Raum-Teilnahme */
   if (!key) return;
-  var store = 'gl_oaiq_reg_' + key;
 
+  var store = null;
   try {
-    if (window.localStorage && window.localStorage.getItem(store)) return;
+    store = (scope === 'session') ? window.sessionStorage : window.localStorage;
   } catch (e) {
-    /* Storage gesperrt (Private Mode) -> lieber einmal zu viel als gar nicht */
+    store = null; /* Storage gesperrt -> lieber einmal zu viel als gar nicht */
   }
 
+  var slot = 'gl_oaiq_' + evt + '_' + key;
   try {
-    window.oaiq('measure', 'registration_completed', {
+    if (store && store.getItem(slot)) return;
+  } catch (e) { /* ignorieren */ }
+
+  try {
+    window.oaiq('measure', evt, {
       type: 'webinar_anmeldung',
       amount: 0,
       currency: 'USD'
     });
-    if (window.localStorage) window.localStorage.setItem(store, '1');
+    if (store) store.setItem(slot, '1');
   } catch (e) {
     /* fail-silent */
   }
