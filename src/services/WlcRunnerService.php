@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — WlcRunnerService v1.2 (30.08.2026)
+ * glulando.de — WlcRunnerService v1.3 (02.09.2026)
  *
  * Minuetlicher Runner der Workshop-Lead-Kampagnen (kalte Listen -> Webinar).
  *
@@ -10,6 +10,19 @@
  * Workshop-Funnel (wsf_*) — Erinnerung, Raum, Community, Verkauf. Ohne diesen
  * Abgleich bekaeme ein Teilnehmer parallel zwei Automatismen, einer davon mit
  * "Du warst noch nicht dabei"-Texten.
+ *
+ * v1.3: + EXPLIZITER TEXTTEIL (MailTextService).
+ *   Bisher wurde send() ohne $textBody aufgerufen. MailService bildet den
+ *   text/plain-Teil dann per strip_tags() — der Ankertext bleibt, die URL
+ *   faellt weg. Wer die Mail im Textmodus liest, sah "Hier kannst du dir
+ *   ansehen, wie das aufgebaut ist" OHNE Link. Genau diese Rueckmeldung kam
+ *   am 01.09.2026 zur Kampagne "Lifestyle Rebell": "kein link gefunden".
+ *   Bei einer Kampagne, deren einziger Zweck der Klick ist, ist das ein
+ *   Totalausfall — nicht fuer die ganze Liste, aber fuer jeden, dessen
+ *   Client den Textteil anzeigt.
+ *   Jetzt wird der Textteil hier gebaut und uebergeben. Der Pflicht-Footer
+ *   (Abmeldelink, Impressum) muss mit: MailService haengt ihn nur an das
+ *   HTML an, ein selbst gelieferter Textteil kennt ihn nicht.
  *
  * v1.2: + stop_on_register (Spalte in wlc_campaigns, Standard 1).
  *   Der Anmelde-Stopp ist fuer EINLADUNGS-Kampagnen gedacht. Es gibt aber den
@@ -38,6 +51,9 @@
  *            Voreinstellung) nichts, obwohl gelesen wurde. "Keine Oeffnung"
  *            heisst also NICHT "nicht gelesen". Deshalb steuert no_open nur
  *            einen Nachfass mit anderem Betreff — nie einen Ausschluss.
+ *            ZUSAETZLICH: Laeuft Werbung ueber ein eigenes Mailjet-Unterkonto
+ *            (MailService v3.4), braucht auch DIESES Konto einen eigenen
+ *            Webhook — sonst bleibt opens dauerhaft bei 0.
  *
  * ZEITBASIS: MySQL laeuft UTC (UTC_TIMESTAMP / gmdate). Das Versandfenster
  * wird dagegen in Europe/Berlin geprueft — 9 bis 20 Uhr meint Ortszeit des
@@ -231,10 +247,25 @@ class WlcRunnerService
         $html    = strtr((string)($step['html'] ?? ''), $vars);
         if ($subject === '' || $html === '') return 'Schritt ohne Betreff oder Inhalt';
 
+        // v1.3: Textteil selbst bauen. Ohne diesen Schritt bildet MailService
+        // ihn per strip_tags() und der Empfaenger im Textmodus bekommt eine
+        // Mail ohne einen einzigen anklickbaren Link.
+        // Ein eigener Textteil traegt seinen Pflicht-Footer selbst — der
+        // Footer von MailService landet nur im HTML.
+        $text = '';
+        try {
+            $text = MailTextService::build($html, UnsubscribeService::makeUrl((string)$r->email));
+        } catch (\Throwable $e) {
+            // Faellt der Textbau aus, lieber die bisherige Notloesung von
+            // MailService als gar keine Mail.
+            error_log('[WlcRunner] Textteil: ' . $e->getMessage());
+            $text = '';
+        }
+
         try {
             // marketing = true: kalte Liste ist Werbung. MailService prueft
             // damit Sperrliste UND Abmeldung und haengt den Pflicht-Footer an.
-            $ok = $mail->send((string)$r->email, $name, $subject, $html, '', true);
+            $ok = $mail->send((string)$r->email, $name, $subject, $html, $text, true);
         } catch (\Throwable $e) {
             return mb_substr($e->getMessage(), 0, 240);
         }
