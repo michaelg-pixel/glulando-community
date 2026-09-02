@@ -1,18 +1,26 @@
 <?php
 /**
- * glulando.de — WsfTestMailController v1.1 (11.08.2026)
+ * glulando.de — WsfTestMailController v1.2 (02.09.2026)
  *
  * Test-Versand aller Workshop-Mails an EINE hinterlegte Adresse.
  *
- * v1.1 FIX: Die Anmelde-URL kommt jetzt aus den Einstellungen
+ * v1.2 FIX: Die Anmeldeseite wird nicht mehr aus der JUENGSTEN Kampagne
+ *   gelesen, sondern aus der aeltesten, deren landing_url KEIN Checkout-Ziel
+ *   ist. Grund: an einem Webinar haengen ausser dem Anmelde-Funnel auch
+ *   Promo-Kampagnen (z.B. Affiliate-Aktionen), deren landing_url auf einen
+ *   Digistore24-Checkout zeigt. Mit "ORDER BY id DESC" gewann ab dem Moment
+ *   der ersten Promo-Kampagne deren Checkout-Link — und damit zeigten
+ *   {{signup_url}}, {{cta_url}} und (ohne Anmeldung) auch {{room_url}} in
+ *   JEDER Testmail auf ein fremdes Verkaufsangebot statt in den Workshop.
+ *   Ein Checkout ist nie eine Anmeldeseite, deshalb der harte Ausschluss.
+ *   Gleiche Regel in WsfStepExecutor::signupUrl() — beide muessen dasselbe
+ *   Ziel liefern, sonst testet man wieder etwas anderes als versendet wird.
+ *   Auch wlcMails() waehlt jetzt dieselbe Kampagne: vorher listete der Test
+ *   die Mails der Promo-Kampagne als "Lead-Mails" des Workshops.
+ * v1.1 FIX: Die Anmelde-URL kommt aus den Einstellungen
  *   (wlc_campaigns.landing_url), nicht mehr automatisch aus dem Webinar-Slug.
- *   v1.0 baute immer https://{sub}.glulando.de/webinarraum/{slug} — bei
- *   OptinPilot laeuft die Anmeldung aber ueber eine eigene Partnerseite. Im
- *   Echtbetrieb war das nie falsch (WlcGoController liest landing_url), nur
- *   der Test zeigte ein anderes Ziel als die versendete Mail — also genau das,
- *   was ein Test ausschliessen soll. Zusaetzlich gibt es {{signup_url}} als
- *   eigenen Platzhalter, damit Funnel-Schritte die Anmeldeseite nicht mehr
- *   fest verdrahten muessen.
+ *   Zusaetzlich gibt es {{signup_url}} als eigenen Platzhalter, damit
+ *   Funnel-Schritte die Anmeldeseite nicht mehr fest verdrahten muessen.
  *
  * Bisher liess sich eine Sequenz nur pruefen, indem man sich selbst als Lead
  * anmeldete (Funnel) bzw. eine CSV mit der eigenen Adresse hochlud
@@ -51,6 +59,16 @@ class WsfTestMailController
     private const SETTING_KEY = 'wsf_test_email';
     /** Obergrenze je Klick — jeder Mailjet-Call laeuft synchron. */
     private const MAX_MAILS = 12;
+
+    /**
+     * v1.2: Kampagnen, deren landing_url auf einen dieser Hosts zeigt, sind
+     * Verkaufs- oder Affiliate-Aktionen und niemals die Anmeldeseite des
+     * Workshops. Als SQL-Bedingung, damit signupUrl() und wlcMails() garantiert
+     * dieselbe Kampagne treffen.
+     */
+    private const NOT_CHECKOUT = "
+               AND COALESCE(landing_url,'') NOT LIKE '%digistore24.com%'
+               AND COALESCE(landing_url,'') NOT LIKE '%checkout-ds24.com%'";
 
     private Database $db;
 
@@ -174,10 +192,19 @@ class WsfTestMailController
         return $out;
     }
 
+    /**
+     * Lead-Mails der ANMELDE-Kampagne. v1.2: dieselbe Auswahl wie
+     * signupUrl() — aelteste Kampagne ohne Checkout-Ziel. Vorher gewann
+     * "ORDER BY id DESC" und der Test zeigte die Mails der zuletzt
+     * angelegten Promo-Kampagne, die inhaltlich nichts mit dem Workshop zu
+     * tun haben.
+     */
     private function wlcMails(object $w): array
     {
         $c = $this->db->queryOne(
-            "SELECT steps FROM wlc_campaigns WHERE webinar_id = ? ORDER BY id DESC LIMIT 1", [(int)$w->id]
+            "SELECT steps FROM wlc_campaigns
+             WHERE webinar_id = ?" . self::NOT_CHECKOUT . "
+             ORDER BY id ASC LIMIT 1", [(int)$w->id]
         );
         if (!$c) return [];
 
@@ -229,12 +256,19 @@ class WsfTestMailController
      * Anmeldeseite des Workshops. Vorrang hat die in den Einstellungen
      * gepflegte Ziel-Seite (wlc_campaigns.landing_url) — dieselbe Quelle, die
      * auch WlcGoController im Echtbetrieb liest. Nur https, wie dort.
-     * Ohne eigenes Ziel gilt der automatisch gebaute Webinarraum-Link.
+     *
+     * v1.2: Checkout-Ziele werden ausgeschlossen und die AELTESTE passende
+     * Kampagne gewinnt. Die Anmeldeseite eines Workshops wird einmal
+     * festgelegt; spaeter angelegte Kampagnen sind Aktionen, keine neuen
+     * Anmeldeseiten. Ohne eigenes Ziel gilt der Webinarraum-Link.
      */
     private function signupUrl(object $w): string
     {
         $c = $this->db->queryOne(
-            "SELECT landing_url FROM wlc_campaigns WHERE webinar_id = ? ORDER BY id DESC LIMIT 1", [(int)$w->id]
+            "SELECT landing_url FROM wlc_campaigns
+             WHERE webinar_id = ?
+               AND landing_url IS NOT NULL AND landing_url <> ''" . self::NOT_CHECKOUT . "
+             ORDER BY id ASC LIMIT 1", [(int)$w->id]
         );
         $u = trim((string)($c->landing_url ?? ''));
         if ($u !== '' && preg_match('#^https://#i', $u)) return $u;
