@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando — ESP Bridge Controller v1.2
- * 13.07.2026 / 16.07.2026
+ * glulando — ESP Bridge Controller v1.3
+ * 13.07.2026 / 16.07.2026 / 02.09.2026
  *
  * Verbindet eingehende Lead-Events (DMChamp o.a.) mit dem
  * Autoresponder des Tenants (Mailjet, Brevo, Quentn, GetResponse, Webhook).
@@ -21,6 +21,20 @@
  *    - CLI:   runEspBridgeQueue() (src/cron/esp-worker-runner.php) ruft
  *             processQueue() direkt auf — bevorzugt im Unified Cron-Runner.
  *
+ * v1.3 02.09.2026: FIX — extractContact() reichte DATENFELDER NICHT DURCH.
+ *       EspWebinarSync v1.1 legt seit heute contact.fields in den Payload
+ *       (Raum-Link, Titel, Datum, Uhrzeit als fieldNNNNN), und
+ *       KlickTippAdapter v1.1 wertet genau dieses Element aus. Dazwischen
+ *       baute extractContact() aber ein neues Array aus E-Mail, Namen und
+ *       Telefon — die Felder fielen still weg. Die Kette waere vollstaendig
+ *       gewesen und haette trotzdem unpersonalisierte Mails ausgeliefert,
+ *       ohne dass irgendwo ein Fehler aufgetaucht waere.
+ *       Neu: 'fields' wird uebernommen, wenn es ein Array ist. Gefiltert
+ *       wird bewusst NICHT hier — die erlaubten Feldnamen kennt der jeweilige
+ *       Adapter, und KlickTippAdapter::fieldsOf() prueft bereits streng.
+ *       + tag_map-Schluessel 'webinar_done' (EspWsfDoneSync) laeuft ohne
+ *       Codeaenderung mit, weil der Tag generisch ueber event_name aufgeloest
+ *       wird. Nur der Vollstaendigkeit halber hier vermerkt.
  * v1.2 16.07.2026: worker() -> processQueue() extrahiert, damit der CLI-Cron
  *       dieselbe Logik ohne Secret/HTTP nutzen kann (kein Verhaltens-Change
  *       am HTTP-Endpoint). + Mailjet als Provider (siehe EspAdapter v1.1).
@@ -102,6 +116,7 @@ class EspBridgeController
             'has_api_url'  => !empty($c->api_secret_enc),
             'list_id'      => $c->list_id,
             'tag_map'      => $c->tag_map ? (json_decode((string)$c->tag_map, true) ?: []) : [],
+            'field_map'    => $c->field_map ? (json_decode((string)$c->field_map, true) ?: []) : [],
             'fallback_url' => $c->fallback_url,
             'status'       => $c->status,
             'last_error'   => $c->last_error,
@@ -127,6 +142,7 @@ class EspBridgeController
         $fallback = trim((string)($in['fallback_url'] ?? ''));
         $listId   = trim((string)($in['list_id'] ?? ''));
         $tagMap   = is_array($in['tag_map'] ?? null) ? $in['tag_map'] : [];
+        $fieldMap = is_array($in['field_map'] ?? null) ? $in['field_map'] : null;
 
         if ($provider === 'webhook') {
             if (!preg_match('#^https://#i', $fallback)
@@ -155,14 +171,22 @@ class EspBridgeController
 
         $tagJson = $tagMap ? json_encode($tagMap, JSON_UNESCAPED_UNICODE) : null;
 
+        // field_map nur anfassen, wenn das UI es mitschickt. Ein Speichern aus
+        // einer aelteren Maske darf ein bestehendes Mapping nicht loeschen.
+        if ($fieldMap === null) {
+            $fieldJson = $cur->field_map ?? null;
+        } else {
+            $fieldJson = $fieldMap ? json_encode($fieldMap, JSON_UNESCAPED_UNICODE) : null;
+        }
+
         if ($cur) {
             $db->execute(
                 "UPDATE esp_connections
                  SET provider = ?, api_key_enc = ?, api_secret_enc = ?, list_id = ?,
-                     tag_map = ?, fallback_url = ?, status = 'active', last_error = NULL
+                     tag_map = ?, field_map = ?, fallback_url = ?, status = 'active', last_error = NULL
                  WHERE id = ?",
                 [$provider, $keyEnc, $secEnc, $listId ?: null,
-                 $tagJson, $fallback ?: null, (int)$cur->id]
+                 $tagJson, $fieldJson, $fallback ?: null, (int)$cur->id]
             );
             $token = (string)$cur->webhook_token;
         } else {
@@ -170,10 +194,10 @@ class EspBridgeController
             $db->insert(
                 "INSERT INTO esp_connections
                    (webapp_id, provider, api_key_enc, api_secret_enc, webhook_token,
-                    list_id, tag_map, fallback_url, status)
-                 VALUES (?,?,?,?,?,?,?,?,'active')",
+                    list_id, tag_map, field_map, fallback_url, status)
+                 VALUES (?,?,?,?,?,?,?,?,?,'active')",
                 [$wid, $provider, $keyEnc, $secEnc, $token,
-                 $listId ?: null, $tagJson, $fallback ?: null]
+                 $listId ?: null, $tagJson, $fieldJson, $fallback ?: null]
             );
         }
 
@@ -209,17 +233,27 @@ class EspBridgeController
         $this->json($res);
     }
 
+    /**
+     * v1.3: liefert zusaetzlich die Datenfelder, sofern der Adapter sie kennt.
+     * Ohne sie liesse sich field_map im UI nicht zuordnen — die fieldNNNNN-IDs
+     * vergibt KlickTipp und sie sind nirgends sonst ablesbar.
+     */
     public function lists(): void
     {
         $wid = $this->webappId();
         $c   = $wid > 0 ? $this->conn($wid) : null;
         $adapter = $c ? EspAdapterFactory::make($c) : null;
-        if (!$adapter) { $this->json(['lists' => [], 'tags' => []]); return; }
+        if (!$adapter) { $this->json(['lists' => [], 'tags' => [], 'fields' => []]); return; }
 
         try {
-            $this->json(['lists' => $adapter->getLists(), 'tags' => $adapter->getTags()]);
+            $fields = method_exists($adapter, 'getFields') ? $adapter->getFields() : [];
+            $this->json([
+                'lists'  => $adapter->getLists(),
+                'tags'   => $adapter->getTags(),
+                'fields' => $fields,
+            ]);
         } catch (\Throwable $e) {
-            $this->json(['lists' => [], 'tags' => [], 'error' => $e->getMessage()]);
+            $this->json(['lists' => [], 'tags' => [], 'fields' => [], 'error' => $e->getMessage()]);
         }
     }
 
@@ -314,13 +348,24 @@ class EspBridgeController
             $last  = $parts[1] ?? $last;
         }
 
-        return [
+        $out = [
             'email'      => (string)($this->extractEmail($d) ?? ''),
             'first_name' => is_string($first) ? mb_substr($first, 0, 80) : '',
             'last_name'  => is_string($last)  ? mb_substr($last, 0, 80)  : '',
             'phone'      => (isset($c['phone']) && is_string($c['phone'])) ? $c['phone'] : '',
             'raw'        => $d,
         ];
+
+        // v1.3: Datenfelder durchreichen. Ohne diese Zeilen verwirft die Bruecke
+        // still, was EspWebinarSync v1.1 mitgibt — die Mail waere leer, obwohl
+        // Sync und Adapter beide korrekt arbeiten. Keine Filterung hier: welche
+        // Feldnamen erlaubt sind, weiss nur der jeweilige Adapter.
+        $fields = $c['fields'] ?? $d['fields'] ?? null;
+        if (is_array($fields) && $fields !== []) {
+            $out['fields'] = $fields;
+        }
+
+        return $out;
     }
 
     // ─────────────────────────── Worker ───────────────────────────
