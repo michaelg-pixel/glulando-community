@@ -1,12 +1,19 @@
 <?php
 /**
- * glulando — Webinar-Abschluss → ESP Sync v1.0 (02.09.2026)
+ * glulando — Webinar-Abschluss → ESP Sync v1.1 (02.09.2026)
  *
  * Gegenstueck zu EspWebinarSync: dort wird die ANMELDUNG gemeldet, hier das
  * DURCHSCHAUEN. Zwei Ereignisse, zwei Tags — sonst laesst sich in KlickTipp
  * die Einladungs-Automation nicht von der Angebots-Automation trennen.
  *
- * event_name = 'webinar_done' → Tag-ID aus esp_connections.tag_map_done.
+ * event_name = 'webinar_done'.
+ *
+ * v1.1: Tag-Zuordnung ueber esp_connections.tag_map['webinar_done'] statt
+ *       ueber eine eigene Spalte. EspBridgeController::processQueue() loest
+ *       den Tag bereits generisch ueber tag_map[event_name] auf — eine
+ *       zweite Spalte waere ein zweiter Weg fuer dieselbe Sache gewesen und
+ *       vom Worker nie gelesen worden. Die in v1.0 angelegte Spalte
+ *       tag_map_done wurde deshalb wieder entfernt.
  *
  * SCHWELLE: watch_pct >= 80 (Default). Die Verteilung bei Webinar 8 ist
  * zweigipflig — wer dabei bleibt, kommt fast immer ueber 90 %, der Rest
@@ -19,12 +26,11 @@
  * nachtraeglich getaggt werden und ein Angebot fuer ein Webinar bekommen,
  * das Wochen zurueckliegt.
  *
- * Reihenfolge ist wichtig: Dieser Sync laeuft NACH EspWebinarSync. Ein
- * Kontakt, der beide Tags im selben Durchlauf bekommt, wird von KlickTipp
- * in der Reihenfolge der Queue abgearbeitet — erst angemeldet, dann fertig.
- * Umgekehrt wuerde die Einladungs-Automation nach der Angebots-Automation
- * starten und dem Teilnehmer eine Einladung zu einem Workshop schicken, den
- * er gerade gesehen hat.
+ * Reihenfolge ist wichtig: Dieser Sync laeuft NACH EspWebinarSync. Die Queue
+ * wird nach id abgearbeitet — erst angemeldet, dann fertig. Umgekehrt wuerde
+ * die Einladungs-Automation nach der Angebots-Automation starten und dem
+ * Teilnehmer eine Einladung zu einem Workshop schicken, den er gerade
+ * gesehen hat.
  *
  * Die Felder aus EspWebinarSync werden bewusst NICHT erneut gesetzt: der
  * Kontakt existiert zu diesem Zeitpunkt bereits mit aktuellen Werten. Ein
@@ -39,6 +45,9 @@ class EspWsfDoneSync
 {
     /** Ab diesem Anteil gilt ein Webinar als durchgeschaut (Prozent). */
     public const DEFAULT_THRESHOLD = 80;
+
+    /** Event-Schluessel in esp_connections.tag_map. */
+    public const EVENT = 'webinar_done';
 
     /**
      * @param int $limit     Zeilen pro Durchlauf.
@@ -55,7 +64,7 @@ class EspWsfDoneSync
             $rows = $db->query(
                 "SELECT wr.id, wr.webapp_id, wr.email, wr.name, wr.watch_pct,
                         w.slug, w.title,
-                        c.id AS conn_id, c.tag_map_done
+                        c.id AS conn_id, c.tag_map
                  FROM webinar_registrations wr
                  JOIN webinars w        ON w.id = wr.webinar_id
                  JOIN esp_connections c ON c.webapp_id = wr.webapp_id AND c.status <> 'paused'
@@ -77,15 +86,14 @@ class EspWsfDoneSync
             // Ohne Ziel-Tag hat der Push keinen Effekt — der Kontakt existiert
             // schon, es gaebe nur einen leeren API-Aufruf. Zeile bleibt offen,
             // damit sie nachlaeuft, sobald das Tag im Lead-Sync gesetzt ist.
-            $tag = trim((string)($r->tag_map_done ?? ''));
-            if ($tag === '') continue;
+            if (!self::hasTag((string)($r->tag_map ?? ''))) continue;
 
             try {
                 $name  = trim((string)($r->name ?? ''));
                 $parts = $name !== '' ? preg_split('/\s+/', $name, 2) : [];
 
                 $payload = [
-                    'event'     => 'webinar_done',
+                    'event'     => self::EVENT,
                     'email'     => (string)$r->email,
                     'webinar'   => (string)($r->slug ?? ''),
                     'watch_pct' => (int)($r->watch_pct ?? 0),
@@ -98,10 +106,11 @@ class EspWsfDoneSync
 
                 $db->insert(
                     "INSERT INTO esp_queue (connection_id, webapp_id, event_name, email, payload)
-                     VALUES (?, ?, 'webinar_done', ?, ?)",
+                     VALUES (?, ?, ?, ?, ?)",
                     [
                         (int)$r->conn_id,
                         (int)$r->webapp_id,
+                        self::EVENT,
                         (string)$r->email,
                         json_encode($payload, JSON_UNESCAPED_UNICODE),
                     ]
@@ -120,9 +129,19 @@ class EspWsfDoneSync
         return $n;
     }
 
+    /** Ist fuer 'webinar_done' ein Tag hinterlegt? */
+    private static function hasTag(string $tagMapJson): bool
+    {
+        $json = trim($tagMapJson);
+        if ($json === '') return false;
+        $map = json_decode($json, true);
+        if (!is_array($map)) return false;
+        return trim((string)($map[self::EVENT] ?? '')) !== '';
+    }
+
     /**
      * Wie viele Abschluesse warten? Fuer die Anzeige im Lead-Sync, damit
-     * sichtbar wird, dass ein fehlendes tag_map_done Zeilen aufstaut.
+     * sichtbar wird, dass ein fehlendes Tag Zeilen aufstaut.
      */
     public static function pending(int $webappId, int $threshold = self::DEFAULT_THRESHOLD): int
     {
