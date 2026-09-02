@@ -1,7 +1,23 @@
 <?php
 /**
- * glulando.de — WsfStepExecutor v1.7 (19.08.2026)
+ * glulando.de — WsfStepExecutor v1.8 (02.09.2026)
  *
+ * v1.8: FIX signupUrl() + neuer Platzhalter {{signup_url}}.
+ *       signupUrl() nahm die JUENGSTE Kampagne des Webinars. An einem Webinar
+ *       haengen aber auch Promo-Kampagnen (Affiliate-Aktionen), deren
+ *       landing_url auf einen Digistore24-Checkout zeigt. Ab dem Anlegen der
+ *       ersten solchen Kampagne gewann deren Link — und der Fallback von
+ *       {{room_url}} (Lauf ohne Registrierung) fuehrte den Teilnehmer damit
+ *       auf ein fremdes Verkaufsangebot statt in den Workshop-Raum.
+ *       Jetzt: Checkout-Ziele werden ausgeschlossen, die AELTESTE passende
+ *       Kampagne gewinnt. Die Anmeldeseite eines Workshops wird einmal
+ *       festgelegt; spaeter angelegte Kampagnen sind Aktionen, keine neuen
+ *       Anmeldeseiten. Identische Regel in WsfTestMailController::signupUrl()
+ *       — laufen die beiden auseinander, testet man etwas anderes als man
+ *       versendet, und genau das soll ein Test ausschliessen.
+ *       Zusaetzlich ersetzt personalize() jetzt {{signup_url}}, damit Mails
+ *       zur Terminwahl (mail_noshow, mail_noshow_24h) die Adresse nicht mehr
+ *       fest im HTML tragen muessen.
  * v1.7: + custom-Kennung an DS24-Checkout-Links (withDs24Custom /
  *       tagCheckoutLinks). Jeder Kauf-Link traegt jetzt
  *       ?custom=wsf{run_id}; Digistore24 spiegelt diesen Wert unveraendert
@@ -267,7 +283,10 @@ class WsfStepExecutor
 
     // ────────────────────────────────────── Personalisierung
 
-    /** Ersetzt {{name}}, {{stop_url}}, {{room_url}}, markiert Geschenk- und Kauf-Links. */
+    /**
+     * Ersetzt {{name}}, {{stop_url}}, {{room_url}}, {{signup_url}} und
+     * markiert Geschenk- und Kauf-Links.
+     */
     private function personalize(string $text, object $run): string
     {
         if ($text === '') return '';
@@ -279,6 +298,13 @@ class WsfStepExecutor
         }
         if (str_contains($text, '{{room_url}}')) {
             $text = str_replace('{{room_url}}', $this->tokenUrl($run, 'room'), $text);
+        }
+        // v1.8: Anmeldeseite als eigener Platzhalter. Mails, die zur
+        // Terminwahl fuehren (mail_noshow, mail_noshow_24h), trugen die
+        // Adresse bisher fest im HTML — nach jeder Umstellung der
+        // Anmeldeseite zeigten sie ins Leere, ohne dass es jemand merkt.
+        if (str_contains($text, '{{signup_url}}')) {
+            $text = str_replace('{{signup_url}}', $this->signupUrl($run), $text);
         }
         return $this->tagCheckoutLinks($this->tagResourceLinks($text, $run), $run);
     }
@@ -398,6 +424,12 @@ class WsfStepExecutor
      * WsfTestMailController lesen. Sonst der Webinarraum-Link aus dem Slug.
      * Nur https, wie dort. Cache je Sequenz: der Runner arbeitet mehrere
      * Laeufe in einem Durchgang ab.
+     *
+     * v1.8: Kampagnen mit Checkout-Ziel (digistore24 / checkout-ds24) sind
+     * Verkaufsaktionen und niemals die Anmeldeseite — sie werden
+     * ausgeschlossen. Und es gewinnt die AELTESTE passende Kampagne: die
+     * Anmeldeseite wird einmal festgelegt, spaeter angelegte Kampagnen
+     * duerfen sie nicht stillschweigend ueberschreiben.
      */
     private function signupUrl(object $run): string
     {
@@ -408,7 +440,11 @@ class WsfStepExecutor
         $row = $this->db->queryOne(
             "SELECT w.slug,
                     (SELECT c.landing_url FROM wlc_campaigns c
-                      WHERE c.webinar_id = w.id ORDER BY c.id DESC LIMIT 1) AS landing_url
+                      WHERE c.webinar_id = w.id
+                        AND c.landing_url IS NOT NULL AND c.landing_url <> ''
+                        AND c.landing_url NOT LIKE '%digistore24.com%'
+                        AND c.landing_url NOT LIKE '%checkout-ds24.com%'
+                      ORDER BY c.id ASC LIMIT 1) AS landing_url
              FROM wsf_sequences s
              JOIN webinars w ON w.id = s.webinar_id
              WHERE s.id = ? LIMIT 1",
