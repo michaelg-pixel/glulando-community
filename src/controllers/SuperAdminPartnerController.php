@@ -1,7 +1,17 @@
 <?php
 /**
- * glulando.de — SuperAdmin Partner Controller v1.6
+ * glulando.de — SuperAdmin Partner Controller v1.7
  *
+ * v1.7: + LEADS je Partner (webinar_registrations.ds24_aff).
+ *       Bisher stand in der Partner-Liste nur "Signups" = Community-Accounts
+ *       mit verankerter Partnerkennung. Ein Partner, der 42 Workshop-Leads
+ *       liefert, von denen nur ein Teil einen Account behaelt (Loeschung,
+ *       Nur-Lead ohne Community-Zugang), stand dort trotzdem nahe 0 — die
+ *       Leistung des Partners war damit nicht sichtbar. Beide Zahlen werden
+ *       jetzt getrennt ausgeliefert:
+ *           total_leads   = Workshop-Anmeldungen mit Partnerkennung
+ *           total_signups = Accounts mit verankerter Partnerkennung
+ *       Betrifft index(), show(), stats() und exportCsv().
  * v1.6: SIGNUPS werden live aus users.referral_digistore_id gezaehlt.
  *       Der Zaehler affiliate_preregistrations.total_signups wurde nur im
  *       Community-Registrierungsweg hochgezaehlt (PartnerReferralService).
@@ -9,8 +19,8 @@
  *       (WebinarEmbedController::lockReferral) und liess den Zaehler stehen —
  *       in der Partner-Liste stand daher 0, obwohl Leads da waren.
  *       Gezaehlt wird jetzt dort, wo die Wahrheit liegt: an den Usern.
- *       Betrifft index(), stats() und exportCsv(). Die Spalte bleibt in der
- *       DB erhalten (Altbestand), wird aber nicht mehr ausgeliefert.
+ *       Die Spalte bleibt in der DB erhalten (Altbestand), wird aber nicht
+ *       mehr ausgeliefert.
  * v1.5: index() liefert pro Partner zusaetzlich Klick-Kennzahlen aus
  *       partner_clicks (clicks_total, unique_ips, clicks_24h).
  * v1.4: Default-Provision 45 % (war 30 %).
@@ -64,7 +74,7 @@ class SuperAdminPartnerController
         );
 
         $this->attachClickMetrics($rows);
-        $this->attachSignups($rows);
+        $this->attachCounts($rows);
 
         $total = $this->db->queryOne(
             "SELECT COUNT(*) AS cnt FROM affiliate_preregistrations {$whereSql}",
@@ -130,15 +140,19 @@ class SuperAdminPartnerController
     }
 
     /**
-     * v1.6: total_signups aus users ersetzen.
-     * Wird der Zaehler nicht gepflegt (Workshop-Weg), zeigt die Liste sonst 0.
+     * v1.7: Leads UND Signups live setzen.
+     * Beide Zaehler in affiliate_preregistrations sind unzuverlaessig, weil
+     * sie nur in einem von mehreren Anmeldewegen erhoeht werden. Gezaehlt
+     * wird deshalb direkt an der Quelle.
      */
-    private function attachSignups(array $rows): void
+    private function attachCounts(array $rows): void
     {
-        $map = $this->signupMap();
+        $signups = $this->signupMap();
+        $leads   = $this->leadMap();
         foreach ($rows as $r) {
             $key = strtolower((string)($r->digistore_id ?? ''));
-            $r->total_signups = $map[$key] ?? 0;
+            $r->total_signups = $signups[$key] ?? 0;
+            $r->total_leads   = $leads[$key] ?? 0;
         }
     }
 
@@ -169,6 +183,59 @@ class SuperAdminPartnerController
         return $map;
     }
 
+    /**
+     * v1.7: Leads je Partner aus den Workshop-Anmeldungen.
+     * Das ist die Zahl, an der die Leistung eines Partners haengt — sie bleibt
+     * auch dann bestehen, wenn spaeter kein Community-Account daraus wird.
+     *
+     * @return array<string,int> digistore_id (lowercase) => Anzahl
+     */
+    private function leadMap(): array
+    {
+        $map = [];
+        try {
+            $rows = $this->db->query(
+                "SELECT LOWER(ds24_aff) AS aff, COUNT(*) AS cnt
+                   FROM webinar_registrations
+                  WHERE ds24_aff IS NOT NULL AND ds24_aff <> ''
+                  GROUP BY LOWER(ds24_aff)"
+            );
+            foreach ($rows as $r) {
+                $map[(string)$r->aff] = (int)$r->cnt;
+            }
+        } catch (\Throwable $e) {
+            error_log('[SuperAdminPartner] Lead-Map: ' . $e->getMessage());
+        }
+        return $map;
+    }
+
+    /**
+     * Summiert eine Map, aber nur fuer IDs, die auch als Partner registriert
+     * sind. Fremde Kennungen (Alt-Traffic, Tippfehler) fliessen nicht ein.
+     */
+    private function sumForKnownPartners(array $map): int
+    {
+        if (!$map) return 0;
+        $known = [];
+        try {
+            $rows = $this->db->query(
+                "SELECT LOWER(digistore_id) AS aff FROM affiliate_preregistrations"
+            );
+            foreach ($rows as $r) {
+                $known[(string)$r->aff] = true;
+            }
+        } catch (\Throwable $e) {
+            error_log('[SuperAdminPartner] Known-Partner: ' . $e->getMessage());
+            return 0;
+        }
+
+        $sum = 0;
+        foreach ($map as $aff => $cnt) {
+            if (isset($known[$aff])) $sum += (int)$cnt;
+        }
+        return $sum;
+    }
+
     public function stats(): void
     {
         $s = $this->db->queryOne(
@@ -180,21 +247,16 @@ class SuperAdminPartnerController
                FROM affiliate_preregistrations"
         );
 
-        // v1.6: Signups live — nur Partner, die auch angemeldet sind.
-        $signups = 0;
-        foreach ($this->signupMap() as $aff => $cnt) {
-            $exists = $this->db->queryOne(
-                "SELECT id FROM affiliate_preregistrations WHERE LOWER(digistore_id) = ? LIMIT 1",
-                [$aff]
-            );
-            if ($exists) $signups += $cnt;
-        }
+        // v1.7: Leads und Signups live — nur fuer registrierte Partner.
+        $signups = $this->sumForKnownPartners($this->signupMap());
+        $leads   = $this->sumForKnownPartners($this->leadMap());
 
         Response::success([
             'total'         => (int)($s->total ?? 0),
             'active'        => (int)($s->active ?? 0),
             'suspended'     => (int)($s->suspended ?? 0),
             'total_clicks'  => (int)($s->total_clicks ?? 0),
+            'total_leads'   => $leads,
             'total_signups' => $signups,
             'avg_rate'      => round((float)($s->avg_rate ?? self::DEFAULT_RATE), 2),
             'default_rate'  => self::DEFAULT_RATE,
@@ -210,9 +272,10 @@ class SuperAdminPartnerController
         );
         if (!$row) { Response::error('Partner nicht gefunden.', 404); return; }
 
-        // v1.6: auch im Detail den echten Wert zeigen.
-        $map = $this->signupMap();
-        $row->total_signups = $map[strtolower((string)$row->digistore_id)] ?? 0;
+        // v1.7: auch im Detail die echten Werte zeigen.
+        $key = strtolower((string)$row->digistore_id);
+        $row->total_signups = $this->signupMap()[$key] ?? 0;
+        $row->total_leads   = $this->leadMap()[$key] ?? 0;
 
         Response::success(['partner' => $row]);
     }
@@ -352,7 +415,8 @@ class SuperAdminPartnerController
             $params
         );
 
-        $map = $this->signupMap();
+        $signups = $this->signupMap();
+        $leads   = $this->leadMap();
 
         $filename = 'glulando-partner-' . date('Y-m-d') . '.csv';
         header('Content-Type: text/csv; charset=utf-8');
@@ -363,17 +427,19 @@ class SuperAdminPartnerController
         fwrite($out, "\xEF\xBB\xBF"); // UTF-8 BOM fuer Excel
         fputcsv($out, [
             'ID', 'Name', 'E-Mail', 'Digistore-ID', 'Promo-Link', 'Commission-%', 'Status',
-            'IP', 'User-Agent', 'Consent', 'Registriert', 'Klicks', 'Signups', 'Notizen',
+            'IP', 'User-Agent', 'Consent', 'Registriert', 'Klicks', 'Leads', 'Mitglieder', 'Notizen',
         ], ';');
 
         foreach ($rows as $r) {
+            $key = strtolower((string)$r->digistore_id);
             fputcsv($out, [
                 $r->id, $r->name, $r->email, $r->digistore_id, $r->promo_link,
                 $r->commission_rate, $r->status,
                 $r->ip_address ?? '', $r->user_agent ?? '',
                 $r->consent_at ?? '', $r->created_at ?? '',
                 $r->total_clicks,
-                $map[strtolower((string)$r->digistore_id)] ?? 0,
+                $leads[$key] ?? 0,
+                $signups[$key] ?? 0,
                 $r->notes ?? '',
             ], ';');
         }
