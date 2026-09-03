@@ -1,6 +1,15 @@
 <?php
 /**
- * ArYearMailService v1.0 (27.08.2026)
+ * ArYearMailService v1.1 (03.09.2026)
+ * v1.1: STIL UND STIMME KOMMEN AUS DER KAMPAGNE. Der Aufbau jeder Mail
+ *       stand fest im Prompt — Mehrwert, dann Angebot. Gut, aber bei
+ *       hundert Mails im Jahr immer dieselbe Melodie. Aufbau und Klang
+ *       liegen jetzt in ArYearStyleCatalog und werden je Kampagne gewaehlt
+ *       (persona.style / persona.voice).
+ *       WAS BEWUSST NICHT WAEHLBAR IST: die Rechtsregeln darunter. Sie
+ *       stehen NACH dem Stilblock im Prompt und gelten unveraendert —
+ *       sonst waere die Wahl einer Stilrichtung ein Weg, die Bremse zu
+ *       loesen.
  *
  * Schreibt die Textbibliothek der Dauer-Kampagne: je Angebot mehrere
  * Mails mit unterschiedlichem Aufhaenger.
@@ -16,11 +25,6 @@
  * sichtbare Wiederholung. Derselbe Link, aber einmal ueber den Nutzen,
  * einmal ueber den typischen Fehler, einmal ueber den Vergleich — das liest
  * sich wie drei verschiedene Mails.
- *
- * WARUM JEDE MAIL MEHRWERT UND ANGEBOT ENTHAELT: reine Verkaufsmails im
- * Wochentakt verbrennen die Liste. Der Aufbau ist deshalb immer derselbe:
- * erst etwas, das auch ohne Kauf nuetzt, dann das Angebot als logische
- * Folge daraus.
  *
  * WARUM IM HINTERGRUND: hundert Angebote sind hundert Texte. Der Cron
  * schreibt fuenf je Lauf; der Versand kann derweil schon mit dem beginnen,
@@ -229,31 +233,32 @@ class ArYearMailService
 
     private static function ask(int $wid, array $jobs, array $persona)
     {
-        $pers = '';
+        $sv = ArYearStyleCatalog::normalize(
+            $persona['style'] ?? '', $persona['voice'] ?? ''
+        );
+
+        $pers = "\n\nDEINE STIMME:\n" . ArYearStyleCatalog::voicePrompt($sv['voice']);
         if (!empty($persona['rolle']) || !empty($persona['ton'])) {
-            $pers = "\n\nDU SCHREIBST ALS:\n"
-                . 'Rolle: ' . (string)($persona['rolle'] ?? '') . "\n"
-                . 'Ton: '   . (string)($persona['ton'] ?? '') . "\n"
-                . 'Hintergrund: ' . (string)($persona['story'] ?? '') . "\n"
-                . 'Bleibe in dieser Figur. Sie schreibt das ganze Jahr dieselbe Liste an.';
+            $pers .= "\nRolle: " . (string)($persona['rolle'] ?? '')
+                . "\nTon: "   . (string)($persona['ton'] ?? '')
+                . "\nHintergrund: " . (string)($persona['story'] ?? '')
+                . "\nBleibe in dieser Figur. Sie schreibt das ganze Jahr dieselbe Liste an.";
         }
 
         $system = "Du bist E-Mail-Texter fuer den deutschen Markt (DACH). Du schreibst "
             . "Mails an eine Liste, die diese Figur seit Monaten kennt. Du-Form, warm, "
-            . "konkret, ohne Werbesprache." . $pers . "\n\n"
+            . "konkret." . $pers . "\n\n"
             . "AUFBAU JEDER MAIL (verbindlich):\n"
-            . "1. Ein Einstieg, der den Leser in seiner Lage abholt.\n"
-            . "2. Echter Mehrwert: etwas, das auch ohne Kauf nuetzt — eine Regel, ein "
-            . "Vorgehen, eine Einordnung. Das ist der laengste Teil.\n"
-            . "3. Das Angebot als logische Folge daraus, nicht als Bruch.\n"
-            . "4. Genau EINMAL der Platzhalter {{LINK}} an der Stelle, an der der Link "
-            . "stehen soll.\n\n"
-            . "REGELN:\n"
+            . ArYearStyleCatalog::stylePrompt($sv['style']) . "\n\n"
+            // Diese Regeln stehen NACH dem Stilblock und sind nicht waehlbar.
+            . "REGELN (gelten immer, unabhaengig vom Stil):\n"
             . "- 150 bis 280 Woerter. body_html nur mit <p>, <strong>, <ul>, <li>, <br>.\n"
             . "- {name} wird beim Versand durch den Vornamen ersetzt. Genau einmal "
             . "verwenden, in der Anrede.\n"
             . "- Betreff ohne Ausrufezeichen, ohne Grossbuchstabenwoerter, ohne Emoji, "
             . "unter 60 Zeichen. Neugier statt Schreierei.\n"
+            . "- Kuendige NICHT an, dass Werbung oder Empfehlungen folgen, und nenne die "
+            . "Mail nicht 'Produktempfehlung'. Der Leser merkt selbst, was es ist.\n"
             . "- ERFINDE NIEMALS Zahlen, Preise, Renditen, Studien, Erfolge oder "
             . "Testimonials. Nur was im Aufhaenger steht, darf genannt werden.\n"
             . "- Keine Heils-, Gesundheits- oder Einkommensversprechen (UWG). Keine "
