@@ -34,6 +34,14 @@ if [ "$MODE" = "minutely" ] || [ "$MODE" = "hourly" ]; then
   $PHP src/cron/ar-flow-cron.php
 fi
 
+# WLC-Purchase-Runner (v1.0, 03.09.2026): DS24-Kauf -> Kampagne stoppen +
+# Uebergabe an Folgekampagne. Standalone-Poller ueber audit_log (faengt
+# member_ds24_ipn UND platform_ds24_ipn). Idempotent via Cursor +
+# UNIQUE(campaign_id,email) — Mehrfachlauf ist safe.
+if [ "$MODE" = "minutely" ] || [ "$MODE" = "hourly" ]; then
+  $PHP src/cron/wlc-purchase-runner.php
+fi
+
 # Tagesrezept-Post (v1.0, 19.07.2026): bewusst standalone NACH run.php —
 # vollständig unabhängig von AutoPost/Experten-Logik. Zeitfenster + 1x/Tag-
 # Grenze liegen im Service selbst.
