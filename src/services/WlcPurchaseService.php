@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — WlcPurchaseService v1.0 (03.09.2026)
+ * glulando.de — WlcPurchaseService v1.0.1 (03.09.2026)
  *
  * Verknuepft DS24-Kaeufe mit den WLC-Lead-Kampagnen:
  *  - Kauft ein Empfaenger das in wlc_campaigns.ds24_product_id hinterlegte
@@ -10,6 +10,11 @@
  *    Empfaenger angelegt (step=0, pending). Startzeitpunkt der ersten Mail:
  *    NOW() + next_campaign_delay_hours (0 = sofort, Versandfenster regelt
  *    weiterhin der WlcRunner).
+ *
+ * v1.0.1: FIX — Einreihung in die Folgekampagne NUR bei tatsaechlicher
+ *   Konversion (pending/done -> converted). Vorher haette auch ein
+ *   'stopped' (= abgemeldeter) oder 'failed' Empfaenger die Folgekampagne
+ *   bekommen — ein Abgemeldeter darf keine neue Sequenz erhalten.
  *
  * ARCHITEKTUR: Laeuft als Cron-Poller ueber audit_log statt als Hook im
  * MemberDigistoreController. Gruende:
@@ -98,22 +103,22 @@ class WlcPurchaseService
             );
             if (!$rec) continue; // Kaeufer war nie in dieser Kampagne
 
-            // Sequenz stoppen (nur pending/done -> converted; stopped/failed unangetastet)
-            if (in_array((string)$rec->status, ['pending', 'done'], true)) {
-                $this->db->execute(
-                    "UPDATE wlc_recipients SET status = 'converted', converted_at = NOW()
-                     WHERE id = ? AND status IN ('pending','done')",
-                    [(int)$rec->id]
-                );
-                $this->db->execute(
-                    "UPDATE wlc_campaigns SET converted_count = converted_count + 1 WHERE id = ?",
-                    [(int)$c->id]
-                );
-                error_log("[WlcPurchase] {$email} in Kampagne {$c->id} converted (Produkt {$productId})");
-                $n++;
-            } elseif ((string)$rec->status === 'converted') {
-                continue; // bereits verarbeitet (Dedup)
-            }
+            // v1.0.1: NUR pending/done -> converted + Folgekampagne.
+            // 'converted' = bereits verarbeitet (Dedup), 'stopped' = abgemeldet
+            // (darf keine neue Sequenz bekommen), 'failed' = unzustellbar.
+            if (!in_array((string)$rec->status, ['pending', 'done'], true)) continue;
+
+            $this->db->execute(
+                "UPDATE wlc_recipients SET status = 'converted', converted_at = NOW()
+                 WHERE id = ? AND status IN ('pending','done')",
+                [(int)$rec->id]
+            );
+            $this->db->execute(
+                "UPDATE wlc_campaigns SET converted_count = converted_count + 1 WHERE id = ?",
+                [(int)$c->id]
+            );
+            error_log("[WlcPurchase] {$email} in Kampagne {$c->id} converted (Produkt {$productId})");
+            $n++;
 
             $this->enrollNext($c, $email, (string)($rec->name ?? ''));
         }
