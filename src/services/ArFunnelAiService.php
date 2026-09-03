@@ -1,34 +1,23 @@
 <?php
 /**
- * ArFunnelAiService v1.6 (27.08.2026)
- * v1.6: NACH DER BEDINGUNG WIRD WIEDER GESENDET. Bei einer Freebie-Seite
- *       lieferte die KI bisher nur seq1 — danach wurden lediglich Tags
- *       gesetzt und die Kampagne war zu Ende. Jetzt kommen zwei Strecken
- *       dazu:
- *         seq3 = fuer alle, die geklickt haben (Interesse gezeigt)
- *         seq2 = fuer alle, die nicht geklickt haben (Reaktivierung)
- *       Bei einer Verkaufsseite bleibt alles wie bisher: seq2 ist die
- *       Nachfass-Strecke, seq3 leer (dort steht die Dankes-Mail).
- * v1.5: MESSGROESSE getrennt vom Funnel-Typ. Bei einem fremden
- *       Affiliate-Produkt kommt kein IPN bei uns an — dort kann nur der
- *       Klick gemessen werden. Der Aufrufer entscheidet ('purchase' oder
- *       'click'); ohne Angabe gilt: Freebie-Seite -> Klick, sonst Kauf.
- * v1.4: FUNNEL-ART WIRD ERKANNT. Eine Freebie- oder Anmeldeseite braucht
- *       eine andere Strecke als eine Verkaufsseite: erst ausliefern, dann
- *       Vertrauen aufbauen, erst am Ende ein Hinweis. Die KI stuft die
- *       Seite ein ("sale" oder "lead"), ArFunnelGraph baut danach.
- * v1.3: Das Geruest (Elemente und Verbindungen) liegt jetzt in
- *       ArFunnelGraph. Hier bleiben Seite lesen, KI und Textreinigung —
- *       zwei Themen in einer Datei waren ueber 400 Zeilen und jede
- *       Aenderung am Ablauf ein Risiko fuer die Textseite.
- *       Neu im Ablauf: die erste Mail geht sofort raus, alle weiteren
- *       laufen ueber ein Zeitfenster (Standard 9 Uhr).
- * v1.2: DIGISTORE24-LINK WIRD ERKANNT. Aus einem Promolink kommen
- *       Produkt-Id, Name und Preis. Zwei Folgen:
- *       • Die KI bekommt den echten Preis als Tatsache und muss ihn nicht
- *         verschweigen (erfinden darf sie ihn ohnehin nie).
- *       • Beim Start "Kauf ueber Digistore24" traegt die Kampagne die echte
- *         Produkt-Id — sonst wuerde JEDER Kauf des Mandanten sie ausloesen.
+ * ArFunnelAiService v1.7 (03.09.2026)
+ * v1.7: BRIDGE-SEITEN BRECHEN NICHT MEHR AB. Ein Digistore24-Promolink
+ *       landet oft auf einer FunnelCockpit-Zwischenseite mit ~200 Zeichen
+ *       Text — der Entwurf scheiterte dann an "Seite konnte nicht gelesen
+ *       werden". Jetzt gilt: reicht der Seitentext nicht, wird bei einem
+ *       echten DS24-Produkt die Produktseite als Textquelle nachgeladen.
+ *       Liegen Produktname oder eine Nutzer-Vorgabe vor, genuegt weniger
+ *       Text. Das Lesen selbst steckt in ArPageReader (folgt zusaetzlich
+ *       <meta refresh>- und JS-Weiterleitungen, prueft den Host gegen SSRF).
+ * v1.6: Nach der Bedingung wird wieder gesendet — seq3 fuer Klicker,
+ *       seq2 fuer Nicht-Klicker. Bei einer Verkaufsseite bleibt seq2 die
+ *       Nachfass-Strecke und seq3 leer (dort steht die Dankes-Mail).
+ * v1.5: Messgroesse getrennt vom Funnel-Typ ('purchase' oder 'click'):
+ *       bei fremden Affiliate-Produkten kommt kein IPN bei uns an.
+ * v1.4: Funnel-Art wird erkannt (sale/lead) — eine Freebie-Seite braucht
+ *       eine andere Strecke als eine Verkaufsseite.
+ * v1.3: Geruest (Elemente/Verbindungen) liegt in ArFunnelGraph.
+ * v1.2: Digistore24-Link wird erkannt (Produkt-Id, Name, Preis).
  * v1.1: Entwurf und Aufbau getrennt (draft/graph).
  *
  * Baut aus einer Angebotsseite (URL) einen kompletten Kampagnen-Graphen
@@ -50,10 +39,6 @@ namespace Glulando\Services;
 
 class ArFunnelAiService
 {
-    private const TIMEOUT = 12;
-    private const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
-        . '(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
-
     /**
      * Schritt 1: Seite lesen und Texte schreiben lassen.
      *
@@ -61,12 +46,27 @@ class ArFunnelAiService
      */
     public static function draft(int $wid, string $url, string $extra = ''): array
     {
-        $page = self::readPage($url);
-        if ($page === '') {
-            return ['ok' => false, 'msg' => 'Die Seite konnte nicht gelesen werden.'];
+        $prod = self::product($url);
+        $page = ArPageReader::text($url);
+
+        // Promolinks landen oft auf duennen Bridge-Seiten. Der echte
+        // Angebotstext steht dann auf der Digistore24-Produktseite.
+        if (mb_strlen($page) < ArPageReader::MIN_TEXT
+            && $prod['source'] === 'ds24' && $prod['id'] !== '') {
+            $alt = ArPageReader::text('https://www.digistore24.com/product/' . rawurlencode($prod['id']));
+            if (mb_strlen($alt) > mb_strlen($page)) $page = $alt;
         }
 
-        $prod = self::product($url);
+        // Mit gesichertem Produktnamen oder eigener Vorgabe traegt auch wenig
+        // Seitentext. Ohne beides waeren die Mails geraten — dann Abbruch.
+        $min = ($prod['name'] !== '' || $extra !== '') ? 80 : ArPageReader::MIN_TEXT;
+        if (mb_strlen($page) < $min) {
+            return ['ok' => false, 'msg' => 'Die Seite liefert zu wenig Text — bei '
+                . 'Weiterleitungs- und Bridge-Seiten ist das normal. Bitte den Link der '
+                . 'eigentlichen Verkaufsseite eintragen oder das Angebot im Wunschfeld '
+                . 'kurz beschreiben.'];
+        }
+
         $data = self::ask($wid, $page, $url, $extra, $prod);
         if (!$data) {
             return ['ok' => false, 'msg' => 'Die KI hat keine verwertbare Antwort geliefert.'];
@@ -271,7 +271,9 @@ class ArFunnelAiService
             . "ERFINDE NIEMALS URLs, Preise, Zahlen, Studien oder Testimonials, die "
             . "nicht im Seitentext oder in den bekannten Angaben stehen.\n"
             . "- Keine Heils-, Gesundheits- oder Einkommensversprechen (UWG). "
-            . "Keine Wortkombinationen wie 'garantiert reich' oder 'sicheres Einkommen'.\n"
+            . "Keine Wortkombinationen wie 'garantiert reich' oder 'sicheres Einkommen'. "
+            . "Auch wenn im Seitentext konkrete Verdienstzahlen stehen: NICHT "
+            . "uebernehmen und nicht umschreiben.\n"
             . "- delay_amount/delay_unit ist der Abstand zur VORHERIGEN Mail. "
             . "Erste Mail je Strecke: 0. Danach 1 bis 2 Tage.\n\n"
             . "Antworte AUSSCHLIESSLICH mit validem JSON, ohne Markdown:\n"
@@ -318,40 +320,5 @@ class ArFunnelAiService
         $e = strrpos($t, '}');
         if ($e !== false && $e > $s) return json_decode(substr($t, $s, $e - $s + 1), true);
         return null;
-    }
-
-    // ────────────────────────────────────────────── Seite lesen
-
-    /** Sichtbaren Text der Seite holen. Leer, wenn es nicht klappt. */
-    private static function readPage(string $url): string
-    {
-        $ch = curl_init($url);
-        curl_setopt_array($ch, [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_FOLLOWLOCATION => true,
-            CURLOPT_MAXREDIRS      => 5,
-            CURLOPT_TIMEOUT        => self::TIMEOUT,
-            CURLOPT_CONNECTTIMEOUT => 6,
-            CURLOPT_USERAGENT      => self::UA,
-            CURLOPT_ENCODING       => '',
-            CURLOPT_SSL_VERIFYPEER => true,
-            CURLOPT_HTTPHEADER     => [
-                'Accept: text/html,application/xhtml+xml,*/*;q=0.8',
-                'Accept-Language: de-DE,de;q=0.9',
-            ],
-        ]);
-        $body = curl_exec($ch);
-        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
-        if ($body === false || $code < 200 || $code >= 400) return '';
-
-        $body = preg_replace('#<(script|style|noscript|svg)[^>]*>.*?</\1>#is', ' ', (string)$body);
-        $body = preg_replace('#<(br|/p|/div|/h[1-6]|/li)[^>]*>#i', "\n", (string)$body);
-        $txt  = html_entity_decode(strip_tags((string)$body), ENT_QUOTES | ENT_HTML5, 'UTF-8');
-        $txt  = preg_replace('/[ \t]+/', ' ', $txt);
-        $txt  = preg_replace('/\n\s*\n+/', "\n", (string)$txt);
-        $txt  = trim((string)$txt);
-
-        return mb_strlen($txt) < 250 ? '' : mb_substr($txt, 0, 7000);
     }
 }
