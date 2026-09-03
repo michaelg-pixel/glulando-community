@@ -1,6 +1,17 @@
 <?php
 /**
- * ArYearMailService v1.1 (03.09.2026)
+ * ArYearMailService v1.2 (03.09.2026)
+ * v1.2: NACHSCHUB FUER DIE BIBLIOTHEK. Bisher entstanden je Angebot genau
+ *       zwei Texte (INITIAL_ANGLES) — und nie mehr. Sechs Aufhaenger sind
+ *       definiert, aber vier davon wurden nie geschrieben: bei drei
+ *       Angeboten und drei Sendungen je Woche war ein Kontakt nach gut
+ *       zwei Wochen durch, und der Motor lief leer.
+ *       Jetzt prueft tick(), wenn kein Auftrag ansteht, ob eine AKTIVE
+ *       Kampagne duenn steht, und legt einen Auffuell-Auftrag an — je
+ *       Woche hoechstens einen Aufhaenger mehr je Angebot, bis alle sechs
+ *       stehen. Entwuerfe bekommen keinen Nachschub: was nicht sendet,
+ *       braucht keine Texte. Das Ziel steht im Auftrag (payload.target),
+ *       weil der Hintergrundlauf den Ausloeser nicht mehr kennt.
  * v1.1: STIL UND STIMME KOMMEN AUS DER KAMPAGNE. Der Aufbau jeder Mail
  *       stand fest im Prompt — Mehrwert, dann Angebot. Gut, aber bei
  *       hundert Mails im Jahr immer dieselbe Melodie. Aufbau und Klang
@@ -53,7 +64,10 @@ class ArYearMailService
     /** So viele Aufhaenger bekommt jedes Angebot beim Aufbau. */
     private const INITIAL_ANGLES = 2;
 
-    public static function queue(int $flowId, int $wid, int $userId): int
+    /** Fruehestens nach so vielen Tagen kommt der naechste Nachschub. */
+    private const TOPUP_DAYS = 7;
+
+    public static function queue(int $flowId, int $wid, int $userId, int $target = 0): int
     {
         if ($flowId <= 0) return 0;
         try {
@@ -64,10 +78,17 @@ class ArYearMailService
                 [$flowId]
             );
             if ($ex) return (int)$ex->id;
+
+            // Das Ziel steht im Auftrag: der Hintergrundlauf kennt den
+            // Ausloeser nicht mehr. Ohne Ziel gilt der Aufbauwert.
+            $payload = null;
+            if ($target > self::INITIAL_ANGLES) {
+                $payload = json_encode(['target' => min($target, count(self::ANGLES))]);
+            }
             return (int)$db->insert(
-                "INSERT INTO ar_year_jobs (flow_id, webapp_id, user_id, kind, status)
-                 VALUES (?, ?, ?, 'mails', 'queued')",
-                [$flowId, $wid, $userId]
+                "INSERT INTO ar_year_jobs (flow_id, webapp_id, user_id, kind, payload, status)
+                 VALUES (?, ?, ?, 'mails', ?, 'queued')",
+                [$flowId, $wid, $userId, $payload]
             );
         } catch (\Throwable $e) {
             error_log('[ArYearMail] queue: ' . $e->getMessage());
@@ -84,11 +105,19 @@ class ArYearMailService
               WHERE kind = 'mails' AND status IN ('queued','running')
               ORDER BY id ASC LIMIT 1"
         );
-        if (!$job) return 0;
+        if (!$job) {
+            // Nichts zu tun — Gelegenheit, eine duenne Bibliothek aufzufuellen.
+            self::topUp();
+            return 0;
+        }
         $db->execute("UPDATE ar_year_jobs SET status = 'running' WHERE id = ?", [(int)$job->id]);
 
+        $p = json_decode((string)($job->payload ?? ''), true) ?: [];
+        $target = max(self::INITIAL_ANGLES,
+            min(count(self::ANGLES), (int)($p['target'] ?? self::INITIAL_ANGLES)));
+
         $flowId = (int)$job->flow_id;
-        $todo = self::pending($flowId, self::STEP);
+        $todo = self::pending($flowId, self::STEP, $target);
         if (!$todo) {
             $db->execute(
                 "UPDATE ar_year_jobs SET status = 'done', message = ? WHERE id = ?",
@@ -112,14 +141,65 @@ class ArYearMailService
         return $n;
     }
 
+    // ────────────────────────────────────────────── Nachschub
+
+    /**
+     * Eine aktive Kampagne mit duenner Bibliothek auffuellen — hoechstens
+     * eine je Aufruf, hoechstens ein Aufhaenger mehr je Woche.
+     *
+     * WARUM SCHRITTWEISE: alle sechs Aufhaenger sofort zu schreiben, hiesse
+     * bei hundert Angeboten vierhundert KI-Aufrufe auf einen Schlag — fuer
+     * Texte, die erst in Monaten gebraucht werden. Ein Aufhaenger je Woche
+     * haelt die Bibliothek dem Versand immer eine Laenge voraus.
+     */
+    private static function topUp(): void
+    {
+        try {
+            $db = Database::getInstance();
+            $flows = $db->query(
+                "SELECT f.id, f.webapp_id, f.owner_user_id FROM ar_flows f
+                  WHERE f.status = 'active'
+                    AND EXISTS (SELECT 1 FROM ar_year_offers o
+                                 WHERE o.flow_id = f.id AND o.status = 'active')
+                    AND NOT EXISTS (SELECT 1 FROM ar_year_jobs j
+                                     WHERE j.flow_id = f.id AND j.kind = 'mails'
+                                       AND (j.status IN ('queued','running')
+                                            OR j.updated_at > DATE_SUB(NOW(), INTERVAL "
+                                            . self::TOPUP_DAYS . " DAY)))
+                  LIMIT 5"
+            ) ?: [];
+
+            foreach ($flows as $f) {
+                $r = $db->queryOne(
+                    "SELECT MIN(c) AS thin FROM (
+                        SELECT COUNT(m.id) AS c
+                          FROM ar_year_offers o
+                          LEFT JOIN ar_year_mails m ON m.offer_id = o.id
+                         WHERE o.flow_id = ? AND o.status = 'active'
+                         GROUP BY o.id) t",
+                    [(int)$f->id]
+                );
+                $thin = (int)($r->thin ?? 0);
+                if ($thin >= count(self::ANGLES)) continue;
+
+                self::queue((int)$f->id, (int)$f->webapp_id,
+                    (int)($f->owner_user_id ?? 0), $thin + 1);
+                return;   // einer je Lauf genuegt — der Cron kommt jede Minute
+            }
+        } catch (\Throwable $e) {
+            error_log('[ArYearMail] topUp: ' . $e->getMessage());
+        }
+    }
+
     // ────────────────────────────────────────────── Auswahl
 
     /**
-     * Angebote, denen noch ein Aufhaenger fehlt — die duennsten zuerst.
-     * So bekommt erst jedes Angebot einen Text, bevor eines zwei hat.
+     * Angebote, denen zum Ziel noch ein Aufhaenger fehlt — die duennsten
+     * zuerst. So bekommt erst jedes Angebot einen Text, bevor eines zwei hat.
      */
-    private static function pending(int $flowId, int $limit): array
+    private static function pending(int $flowId, int $limit, int $target = self::INITIAL_ANGLES): array
     {
+        $target = max(1, min(count(self::ANGLES), $target));
         try {
             return Database::getInstance()->query(
                 "SELECT o.*, COUNT(m.id) AS have
@@ -127,7 +207,7 @@ class ArYearMailService
                    LEFT JOIN ar_year_mails m ON m.offer_id = o.id
                   WHERE o.flow_id = ? AND o.status = 'active'
                   GROUP BY o.id
-                 HAVING have < " . self::INITIAL_ANGLES . "
+                 HAVING have < " . $target . "
                   ORDER BY have ASC, o.strength DESC, o.id ASC
                   LIMIT " . max(1, min(20, $limit)),
                 [$flowId]
