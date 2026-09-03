@@ -1,16 +1,17 @@
 <?php
 /**
- * ArYearFunnelGraph v1.0 (03.09.2026)
+ * ArYearFunnelGraph v1.1 (03.09.2026)
+ * v1.1: BEGRUESSUNGSMAIL NEU. Die erste Fassung kuendigte an, was folgt:
+ *       "ab jetzt bekommst du regelmaessig Empfehlungen von mir". Das ist
+ *       ein Satz, den ein Leser nur braucht, um sich abzumelden — er sagt
+ *       "hier kommt Werbung", noch bevor irgendein Nutzen sichtbar war.
+ *       Die neue Fassung nennt den Nutzen und laesst eine Frage offen, die
+ *       die erste Angebotsmail aufgreift. Kein Wort ueber Empfehlungen,
+ *       keine Aufzaehlung von Produkten.
  *
  * Bauplan der Dauer-Kampagne (Angebotsmotor).
  *
- * WARUM NEU: bis v1.0 des ArYearFunnelController bestand die Dauer-Kampagne
- * aus vier Knoten — Start, Markierung, Motor, Ende. Der Motor konnte zwar
- * ueber Monate senden, aber der Ablauf drumherum war blind: keine Frage, ob
- * geoeffnet wurde, keine Frage, ob geklickt wurde, keine Frage, ob gekauft
- * wurde. Und am Ende war Schluss, auch wenn nie etwas gekauft wurde.
- *
- * DER ABLAUF JETZT — drei Abschnitte:
+ * DER ABLAUF — drei Abschnitte:
  *
  *  1) EINSTIEG UND ERSTE SORTIERUNG
  *     Start -> Tag -> Begruessungsmail -> 2 Tage warten
@@ -127,20 +128,25 @@ class ArYearFunnelGraph
     }
 
     /**
-     * Die Begruessung ist keine Verkaufsmail. Sie sagt, was kommt — das
-     * senkt spaetere Abmeldungen, weil niemand von den Empfehlungen
-     * ueberrascht wird.
+     * Die erste Mail hat genau eine Aufgabe: geoeffnet werden — davon haengt
+     * die erste Sortierung ab. Deshalb kein Wort ueber Empfehlungen oder
+     * Produkte, sondern ein Nutzen und eine offene Frage, die die naechste
+     * Mail aufgreift. Der Platzhalter in Kursiv wird vom Nutzer ersetzt;
+     * die Mails des Motors schreibt danach die KI.
      */
     private static function welcome(): array
     {
         return [
-            'subject'   => "Willkommen, {name} \u{2014} so geht es weiter",
+            'subject'   => 'Kurz vorweg, {name}',
             'body_html' =>
                 "<p>Hallo {name},</p>" .
-                "<p>ab jetzt bekommst du regelm\u{00E4}\u{00DF}ig Empfehlungen von mir " .
-                "\u{2014} immer passend zu dem, was dich interessiert.</p>" .
-                "<p><em>Hier in einem Satz sagen, worum es geht.</em></p>" .
-                "<p>Viele Gr\u{00FC}\u{00DF}e</p>" .
+                "<p>gut, dass du da bist. Damit du gleich etwas davon hast: " .
+                "<em>hier in einem Satz sagen, was der Leser bei dir bekommt.</em></p>" .
+                "<p>Eines vorweg, weil es fast alle falsch machen: " .
+                "<em>hier den haeufigsten Denkfehler in deinem Thema nennen.</em> " .
+                "Warum das so ist und was stattdessen funktioniert, schreibe ich " .
+                "dir in den n\u{00E4}chsten Tagen.</p>" .
+                "<p>Bis dahin</p>" .
                 "<p><small>Entwurf \u{2014} bitte anpassen.</small></p>",
             'cta_url'   => '',
             'cta_text'  => '',
