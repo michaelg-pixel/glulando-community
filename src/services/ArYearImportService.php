@@ -1,20 +1,21 @@
 <?php
 /**
- * ArYearImportService v1.1 (03.09.2026)
+ * ArYearImportService v1.2 (03.09.2026)
+ * v1.2: savePersona ueberschreibt die Kampagnen-Figur nicht mehr komplett.
+ *       Stil und Stimme werden beim Anlegen in ar_flows.persona geschrieben,
+ *       der Import lief kurz danach und hat sie mit seinen drei Feldern
+ *       ueberbuegelt — die Wahl des Nutzers war weg, bevor die erste Mail
+ *       entstand. Jetzt setzt JSON_SET nur rolle/ton/story und laesst alles
+ *       andere im Objekt stehen.
  * v1.1: EHRLICHE ZAEHLUNG UND DUBLETTENSCHUTZ.
  *       • Die Meldung zaehlte bisher die VERSUCHTEN Links ("3 von 3
  *         eingelesen"), obwohl daraus ein einziges Angebot entstanden war.
- *         Der Nutzer hielt die Bibliothek fuer voll und wunderte sich ueber
- *         eine Kampagne, die kaum sendet. Jetzt steht dort, wie viele
- *         Angebote wirklich entstanden sind, wie viele Seiten nicht lesbar
- *         waren und wie viele Links doppelt waren.
+ *         Jetzt steht dort, wie viele Angebote wirklich entstanden sind,
+ *         wie viele Seiten nicht lesbar waren und wie viele doppelt.
  *       • Die nicht lesbaren Adressen landen samt Grund im Auftrag
  *         (payload.fails) — ohne die Liste weiss niemand, WELCHE Links
  *         nachzutragen waeren.
- *       • Dublettenschutz: zwei Promolinks auf dasselbe Produkt ergaben
- *         zwei Angebote. Die Wertung haette sie danach als zwei
- *         unabhaengige Empfehlungen behandelt und denselben Link doppelt
- *         verschickt. Geprueft wird gegen Adresse UND Produktnummer.
+ *       • Dublettenschutz gegen Adresse UND Produktnummer.
  *       • Der Einordnungs-Prompt steht jetzt in ArYearClassifyPrompt.
  *
  * Baut die Angebotsbibliothek einer Dauer-Kampagne auf: Links lesen,
@@ -248,18 +249,31 @@ class ArYearImportService
         return mb_substr($out, 0, 255);
     }
 
+    /**
+     * Absenderfigur festhalten.
+     *
+     * JSON_SET statt Ueberschreiben: in persona stehen bereits Stil und
+     * Stimme, die der Nutzer beim Anlegen gewaehlt hat. Ein vollstaendiges
+     * UPDATE haette sie geloescht, und die Kampagne haette danach still im
+     * Standardstil geschrieben — ohne dass jemand den Grund gesehen haette.
+     */
     private static function savePersona(int $flowId, array $cls): void
     {
         $p = is_array($cls['persona'] ?? null) ? $cls['persona'] : [];
         if (!$p) return;
         try {
             Database::getInstance()->execute(
-                "UPDATE ar_flows SET persona = ? WHERE id = ?",
-                [json_encode([
-                    'rolle' => mb_substr(trim((string)($p['rolle'] ?? '')), 0, 120),
-                    'ton'   => mb_substr(trim((string)($p['ton'] ?? '')), 0, 120),
-                    'story' => mb_substr(trim((string)($p['story'] ?? '')), 0, 400),
-                ], JSON_UNESCAPED_UNICODE), $flowId]
+                "UPDATE ar_flows
+                    SET persona = JSON_SET(
+                          IF(persona IS NULL, JSON_OBJECT(), persona),
+                          '$.rolle', ?, '$.ton', ?, '$.story', ?)
+                  WHERE id = ?",
+                [
+                    mb_substr(trim((string)($p['rolle'] ?? '')), 0, 120),
+                    mb_substr(trim((string)($p['ton'] ?? '')), 0, 120),
+                    mb_substr(trim((string)($p['story'] ?? '')), 0, 400),
+                    $flowId,
+                ]
             );
         } catch (\Throwable $e) {
             error_log('[ArYearImport] persona: ' . $e->getMessage());
