@@ -1,6 +1,17 @@
 <?php
 /**
- * MemberAutoresponderFlowController v1.1 (25.08.2026)
+ * MemberAutoresponderFlowController v1.2 (03.09.2026)
+ * v1.2: STARTGERUEST BEIM ANLEGEN. Bisher entstand genau ein Knoten (das
+ *       Startelement) und die Buehne war leer — keine Mail, keine
+ *       Wartezeit, keine Bedingung, kein Tag. Der Nutzer musste alles von
+ *       Hand zusammensetzen, bevor die Kampagne ueberhaupt etwas tun
+ *       konnte. Jetzt legt ArFlowStarterGraph sofort einen vollstaendigen
+ *       Ablauf an (Tag, drei Mails, Warten, Bedingung, Ende) samt der
+ *       beiden Tags in der Merkmalsverwaltung.
+ *       BEWUSST FAIL-SILENT: schlaegt das Geruest fehl, bleibt der einzelne
+ *       Start-Knoten stehen und die Kampagne existiert trotzdem. Ein
+ *       Abbruch waere die schlechtere Antwort — der Nutzer haette dann gar
+ *       nichts statt einer Buehne, die er selbst fuellen kann.
  * v1.1: show() liefert Kennzahlen je Knoten mit (gesendet / geoeffnet /
  *       geklickt / wartend). Die Buehne zeigt sie als Chips im Kasten an,
  *       sobald sie da sind — ohne Zahlen bleibt die Zeile leer, statt
@@ -18,6 +29,7 @@
 namespace Glulando\Controllers;
 
 use Glulando\Core\Response;
+use Glulando\Services\ArFlowStarterGraph as Starter;
 use Glulando\Services\ArTrackingService;
 use Glulando\Services\AutoresponderAccountService;
 use Glulando\Services\AutoresponderFlowService as Flow;
@@ -61,16 +73,30 @@ class MemberAutoresponderFlowController
         Response::success(['flow' => $this->withStats($id, $flow), 'catalog' => Schema::catalog()]);
     }
 
-    /** POST /member/autoresponder/flows */
+    /**
+     * POST /member/autoresponder/flows
+     *
+     * Legt die Kampagne an und fuellt sie sofort mit einem lauffaehigen
+     * Ablauf. Siehe Kopf v1.2 — der Aufbau ist fail-silent.
+     */
     public function store(array $params): void
     {
         $acc = $this->account();
         if (!$acc) return;
 
-        $id = Flow::create((int)$acc->webapp_id, $this->userId(), $this->json());
+        $d   = $this->json();
+        $wid = (int)$acc->webapp_id;
+
+        $id = Flow::create($wid, $this->userId(), $d);
         if (!$id) { Response::error('Kampagne konnte nicht angelegt werden.', 422); return; }
 
-        Response::success(['id' => $id], 'Kampagne angelegt.', 201);
+        $filled = $this->fill($id, $wid, $d);
+
+        Response::success(
+            ['id' => $id, 'filled' => $filled],
+            $filled ? 'Kampagne mit Vorlage angelegt.' : 'Kampagne angelegt.',
+            201
+        );
     }
 
     /**
@@ -134,6 +160,29 @@ class MemberAutoresponderFlowController
     }
 
     // ────────────────────────────────────────────── intern
+
+    /**
+     * Fuellt die frisch angelegte Kampagne mit dem Startgeruest.
+     *
+     * Der Startknoten aus Flow::create() wird dabei ersetzt — saveGraph
+     * schreibt immer den Gesamtstand. Gibt zurueck, ob es geklappt hat.
+     */
+    private function fill(int $id, int $wid, array $d): bool
+    {
+        try {
+            $start = (string)($d['start'] ?? 'start_manual');
+            if (Schema::ports($start) === null || strncmp($start, 'start_', 6) !== 0) {
+                $start = 'start_manual';
+            }
+            $name = mb_substr(trim((string)($d['name'] ?? '')), 0, 120);
+            $g    = Starter::build($start, $name, $wid);
+            $res  = Flow::saveGraph($id, $wid, $g['nodes'], $g['edges']);
+            return !empty($res['ok']);
+        } catch (\Throwable $e) {
+            error_log('[ArFlow] starter: ' . $e->getMessage());
+            return false;
+        }
+    }
 
     /**
      * Haengt die Kennzahlen an die Knoten. Nur Knoten MIT Zahlen bekommen
