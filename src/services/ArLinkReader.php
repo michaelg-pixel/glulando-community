@@ -1,6 +1,13 @@
 <?php
 /**
- * ArLinkReader v1.2 (03.09.2026)
+ * ArLinkReader v1.3 (03.09.2026)
+ * v1.3: PAUSE BEI DROSSELUNG. Zwei Digistore-Links im selben Buendel:
+ *       der zweite bekam HTTP 429 (zu viele Abrufe kurz nacheinander),
+ *       und der sofortige zweite Anlauf lief in dieselbe Sperre — die
+ *       andere Browserkennung hilft gegen Bot-Sperren, nicht gegen
+ *       Ratenbegrenzung. Jetzt: war eine 429 dabei, wartet der zweite
+ *       Anlauf fuenf Sekunden. Dazu ein eigener Grundtext fuer 429,
+ *       damit im Fortschritt steht, dass Nachtragen sich lohnt.
  * v1.2: ZWEITER ANLAUF UND EHRLICHER GRUND. In der Praxis fiel rund die
  *       Haelfte der Verkaufsseiten durch — und der Aufrufer erfuhr nur,
  *       DASS nichts kam, nie warum. Drei Aenderungen:
@@ -48,6 +55,9 @@ class ArLinkReader
     private const TIMEOUT  = 18;
     private const EXCERPT  = 1200;
 
+    /** So lange ruht der zweite Anlauf, wenn eine Drosselung (429) dabei war. */
+    private const RETRY_PAUSE = 5;
+
     private const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
         . '(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
@@ -80,7 +90,8 @@ class ArLinkReader
      *
      * Zwei Durchgaenge: der zweite holt nur die Ausfaelle nach. Das kostet
      * bei einer sauberen Liste nichts und rettet bei einer gemischten die
-     * Haelfte der Angebote.
+     * Haelfte der Angebote. War eine Drosselung (429) dabei, ruht der
+     * zweite Durchgang kurz — sofort wiederholen liefe in dieselbe Sperre.
      *
      * @return array Liste aus ['url','title','text','product','ok','reason']
      */
@@ -95,10 +106,15 @@ class ArLinkReader
         }
 
         $retry = [];
+        $throttled = false;
         foreach ($out as $k => $r) {
-            if (empty($r['ok'])) $retry[$k] = $r['url'];
+            if (empty($r['ok'])) {
+                $retry[$k] = $r['url'];
+                if (strpos((string)($r['reason'] ?? ''), '429') !== false) $throttled = true;
+            }
         }
         if ($retry) {
+            if ($throttled) sleep(self::RETRY_PAUSE);
             foreach (array_chunk($retry, self::PARALLEL, true) as $chunk) {
                 foreach (self::batch($chunk, self::UA_ALT, true) as $k => $row) {
                     if (!empty($row['ok'])) $out[$k] = $row;
@@ -193,6 +209,7 @@ class ArLinkReader
         if ($cerr !== 0 && $code === 0) return 'Seite nicht erreichbar';
         if ($code === 403 || $code === 401) return 'Abruf gesperrt (HTTP ' . $code . ')';
         if ($code === 404 || $code === 410) return 'Seite gibt es nicht mehr (HTTP ' . $code . ')';
+        if ($code === 429) return 'Zu viele Abrufe kurz nacheinander (HTTP 429)';
         if ($code >= 500) return 'Serverfehler der Seite (HTTP ' . $code . ')';
         if ($code >= 400) return 'HTTP ' . $code;
         return 'Kein lesbarer Text (Seite baut sich per Skript auf)';
