@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Amazon SES Event Webhook v1.0
+ * glulando.de — Amazon SES Event Webhook v1.1
+ * v1.1: TopicArn wird primaer aus platform_settings gelesen
+ *       (Key: ses_sns_topic_arn), ENV SES_SNS_TOPIC_ARN als Fallback.
  *
  * Endpunkt: POST /api/webhooks/ses
  * Nimmt SES-Ereignisse ueber Amazon SNS entgegen (Bounce, Complaint,
@@ -8,9 +10,9 @@
  *
  * Sicherheit:
  *  - SNS-Signatur wird immer geprueft (SnsMessageVerifier).
- *  - TopicArn muss mit SES_SNS_TOPIC_ARN aus der .env uebereinstimmen.
- *    Ohne diese Pruefung koennte jemand ein eigenes SNS-Topic anlegen und
- *    korrekt signierte Fake-Events senden.
+ *  - TopicArn muss mit dem konfigurierten Topic uebereinstimmen. Ohne diese
+ *    Pruefung koennte jemand ein eigenes SNS-Topic anlegen und korrekt
+ *    signierte Fake-Events senden.
  *  - Idempotenz ueber sns_processed_messages, da SNS at-least-once liefert.
  *
  * Setup in AWS:
@@ -200,16 +202,34 @@ class SesWebhookController
         return array_values(array_unique($out));
     }
 
-    /** TopicArn muss exakt dem konfigurierten Topic entsprechen. */
+    /**
+     * TopicArn muss exakt dem konfigurierten Topic entsprechen.
+     * Quelle: platform_settings.ses_sns_topic_arn, sonst ENV SES_SNS_TOPIC_ARN.
+     */
     private function topicAllowed(string $arn): bool
     {
         if ($arn === '' || !preg_match('/^arn:aws(-cn|-us-gov)?:sns:[a-z0-9\-]+:\d{12}:[\w\-]+$/', $arn)) {
             return false;
         }
 
-        $configured = trim((string)getenv('SES_SNS_TOPIC_ARN'));
+        $configured = '';
+        try {
+            $row = Database::getInstance()->queryOne(
+                "SELECT `value` FROM platform_settings WHERE `key` = 'ses_sns_topic_arn' LIMIT 1"
+            );
+            if ($row && !empty($row->value)) {
+                $configured = trim((string)$row->value);
+            }
+        } catch (\Throwable $e) {
+            $this->log('topic_lookup_failed', $e->getMessage());
+        }
+
         if ($configured === '') {
-            $this->log('topic_unconfigured', 'SES_SNS_TOPIC_ARN fehlt in .env');
+            $configured = trim((string)getenv('SES_SNS_TOPIC_ARN'));
+        }
+
+        if ($configured === '') {
+            $this->log('topic_unconfigured', 'ses_sns_topic_arn fehlt in platform_settings und .env');
             return false;
         }
 
