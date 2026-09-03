@@ -1,26 +1,30 @@
 <?php
 /**
- * ArYearImportService v1.0 (27.08.2026)
+ * ArYearImportService v1.1 (03.09.2026)
+ * v1.1: EHRLICHE ZAEHLUNG UND DUBLETTENSCHUTZ.
+ *       • Die Meldung zaehlte bisher die VERSUCHTEN Links ("3 von 3
+ *         eingelesen"), obwohl daraus ein einziges Angebot entstanden war.
+ *         Der Nutzer hielt die Bibliothek fuer voll und wunderte sich ueber
+ *         eine Kampagne, die kaum sendet. Jetzt steht dort, wie viele
+ *         Angebote wirklich entstanden sind, wie viele Seiten nicht lesbar
+ *         waren und wie viele Links doppelt waren.
+ *       • Die nicht lesbaren Adressen landen samt Grund im Auftrag
+ *         (payload.fails) — ohne die Liste weiss niemand, WELCHE Links
+ *         nachzutragen waeren.
+ *       • Dublettenschutz: zwei Promolinks auf dasselbe Produkt ergaben
+ *         zwei Angebote. Die Wertung haette sie danach als zwei
+ *         unabhaengige Empfehlungen behandelt und denselben Link doppelt
+ *         verschickt. Geprueft wird gegen Adresse UND Produktnummer.
+ *       • Der Einordnungs-Prompt steht jetzt in ArYearClassifyPrompt.
  *
  * Baut die Angebotsbibliothek einer Dauer-Kampagne auf: Links lesen,
  * einordnen, nach ar_year_offers schreiben.
  *
  * WARUM IM HINTERGRUND: hundert Seiten zu lesen dauert eine gute Minute,
- * die Einordnung noch einmal so lange. Kein Webserver haelt das durch, und
- * niemand starrt zwei Minuten auf einen Ladebalken. Der Auftrag steht in
- * ar_year_jobs, der Cron arbeitet ihn stueckweise ab — zwanzig Links je
- * Lauf. Faellt ein Lauf aus, geht es beim naechsten am Zeiger weiter statt
- * von vorn.
- *
- * WAS DIE KI JE ANGEBOT LIEFERT:
- *   topics    Schlagworte. Sie sind das Bindeglied zum Klickverhalten —
- *             wer auf "altersvorsorge" klickt, bekommt kuenftig alles mit
- *             diesem Schlagwort bevorzugt. Deshalb bewusst grob und
- *             wiederverwendbar statt fein und einmalig.
- *   months    Monate, in denen der Bedarf von selbst da ist.
- *   strength  Ertragserwartung 1..10. Startwert; Hermes schreibt ihn
- *             spaeter anhand der echten Klickzahlen fort.
- *   hook      Der Aufhaenger in einem Satz, Vorlage fuer die Texte.
+ * die Einordnung noch einmal so lange. Kein Webserver haelt das durch. Der
+ * Auftrag steht in ar_year_jobs, der Cron arbeitet ihn stueckweise ab —
+ * zwanzig Links je Lauf. Faellt ein Lauf aus, geht es beim naechsten am
+ * Zeiger weiter statt von vorn.
  *
  * WARUM BUENDELWEISE EINGEORDNET WIRD: einzeln waeren es hundert Aufrufe.
  * Zwanzig Seitenauszuege passen zusammen ins Fenster, und die KI sieht
@@ -36,6 +40,9 @@ class ArYearImportService
 {
     /** So viele Links je Cron-Lauf. Passt zu ArLinkReader::CHUNK. */
     private const STEP = 20;
+
+    /** So viele Fehlschlaege werden im Auftrag festgehalten. */
+    private const MAX_FAILS = 50;
 
     /**
      * Auftrag anlegen. Die Kampagne existiert zu diesem Zeitpunkt bereits
@@ -98,12 +105,26 @@ class ArYearImportService
         }
 
         $n = 0;
+        $dupes = 0;
+        $fails = [];
         try {
             $pages = ArLinkReader::readMany($slice);
-            $read  = array_values(array_filter($pages, static fn($x) => $x['ok'] && $x['text'] !== ''));
+            $read  = [];
+            foreach ($pages as $pg) {
+                if (!empty($pg['ok']) && (string)$pg['text'] !== '') {
+                    $read[] = $pg;
+                } else {
+                    $fails[] = [
+                        'url'    => mb_substr((string)$pg['url'], 0, 300),
+                        'reason' => mb_substr((string)($pg['reason'] ?? 'nicht lesbar'), 0, 80),
+                    ];
+                }
+            }
             if ($read) {
                 $cls = self::classify((int)$job->webapp_id, $read, (string)($p['extra'] ?? ''));
-                $n = self::store((int)$job->flow_id, (int)$job->webapp_id, $read, $cls);
+                $res = self::store((int)$job->flow_id, (int)$job->webapp_id, $read, $cls);
+                $n     = $res['made'];
+                $dupes = $res['dupes'];
                 // Die Absenderfigur entsteht einmal, beim ersten Buendel.
                 if ($pos === 0) self::savePersona((int)$job->flow_id, $cls);
             }
@@ -113,10 +134,19 @@ class ArYearImportService
 
         $pos += count($slice);
         $done = $pos >= count($urls);
+
+        $p['made']  = (int)($p['made'] ?? 0) + $n;
+        $p['dupes'] = (int)($p['dupes'] ?? 0) + $dupes;
+        $p['fails'] = array_slice(
+            array_merge(is_array($p['fails'] ?? null) ? $p['fails'] : [], $fails),
+            0, self::MAX_FAILS
+        );
+
         $db->execute(
-            "UPDATE ar_year_jobs SET cursor_pos = ?, status = ?, message = ? WHERE id = ?",
-            [$pos, $done ? 'done' : 'queued',
-             $pos . ' von ' . count($urls) . ' eingelesen', (int)$job->id]
+            "UPDATE ar_year_jobs SET cursor_pos = ?, status = ?, message = ?, payload = ?
+              WHERE id = ?",
+            [$pos, $done ? 'done' : 'queued', self::summary($p, $pos),
+             json_encode($p, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), (int)$job->id]
         );
 
         // Sobald Angebote da sind, koennen die Texte entstehen.
@@ -126,7 +156,16 @@ class ArYearImportService
 
     // ────────────────────────────────────────────── Speichern
 
-    private static function store(int $flowId, int $wid, array $pages, array $cls): int
+    /**
+     * Angebote schreiben — ohne Dubletten.
+     *
+     * Der Bestand wird EINMAL vorab geholt und im Speicher fortgeschrieben,
+     * statt je Zeile eine Abfrage zu stellen: bei zwanzig Seiten waeren das
+     * vierzig zusaetzliche Abfragen fuer eine Pruefung, die eine genuegt.
+     *
+     * @return array{made:int,dupes:int}
+     */
+    private static function store(int $flowId, int $wid, array $pages, array $cls): array
     {
         $db = Database::getInstance();
         $items = is_array($cls['offers'] ?? null) ? $cls['offers'] : [];
@@ -135,8 +174,29 @@ class ArYearImportService
             if (is_array($it) && isset($it['i'])) $byIdx[(int)$it['i']] = $it;
         }
 
-        $n = 0;
+        $haveUrl = [];
+        $havePid = [];
+        foreach ($db->query(
+            "SELECT url, product_id FROM ar_year_offers WHERE flow_id = ?", [$flowId]) ?: [] as $r) {
+            $haveUrl[(string)$r->url] = true;
+            $pid = trim((string)($r->product_id ?? ''));
+            if ($pid !== '') $havePid[$pid] = true;
+        }
+
+        $made = 0;
+        $dupes = 0;
         foreach ($pages as $i => $pg) {
+            $url = mb_substr((string)$pg['url'], 0, 500);
+            $pid = mb_substr((string)($pg['product']['id'] ?? ''), 0, 40);
+
+            // Zwei Promolinks auf dasselbe Produkt sind EIN Angebot. Ohne
+            // Produktnummer bleibt nur der Adressvergleich — ein stiller
+            // Ausschluss waere dort schlimmer als ein Angebot zu viel.
+            if (isset($haveUrl[$url]) || ($pid !== '' && isset($havePid[$pid]))) {
+                $dupes++;
+                continue;
+            }
+
             $it = $byIdx[$i] ?? [];
             $topics = [];
             foreach ((is_array($it['topics'] ?? null) ? $it['topics'] : []) as $t) {
@@ -156,23 +216,36 @@ class ArYearImportService
                         product_id, source, status)
                      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')",
                     [
-                        $flowId, $wid,
-                        mb_substr((string)$pg['url'], 0, 500),
+                        $flowId, $wid, $url,
                         mb_substr(trim((string)($it['title'] ?? $pg['title'])), 0, 140),
                         json_encode(array_values(array_unique($topics)), JSON_UNESCAPED_UNICODE),
                         json_encode(array_values(array_unique($months))),
                         max(1, min(10, (int)($it['strength'] ?? 5))),
                         mb_substr(trim((string)($it['hook'] ?? '')), 0, 200),
-                        mb_substr((string)($pg['product']['id'] ?? ''), 0, 40),
+                        $pid,
                         mb_substr((string)($pg['product']['source'] ?? ''), 0, 10),
                     ]
                 );
-                $n++;
+                $haveUrl[$url] = true;
+                if ($pid !== '') $havePid[$pid] = true;
+                $made++;
             } catch (\Throwable $e) {
                 error_log('[ArYearImport] store: ' . $e->getMessage());
             }
         }
-        return $n;
+        return ['made' => $made, 'dupes' => $dupes];
+    }
+
+    /** Was im Fortschritt steht. Zaehlt Angebote, nicht Versuche. */
+    private static function summary(array $p, int $pos): string
+    {
+        $made = (int)($p['made'] ?? 0);
+        $out  = $made . ($made === 1 ? ' Angebot' : ' Angebote') . ' aus ' . $pos . ' Links';
+        $nf = count(is_array($p['fails'] ?? null) ? $p['fails'] : []);
+        if ($nf)  $out .= ', ' . $nf . ' Seite' . ($nf === 1 ? '' : 'n') . ' nicht lesbar';
+        $nd = (int)($p['dupes'] ?? 0);
+        if ($nd)  $out .= ', ' . $nd . ' doppelt';
+        return mb_substr($out, 0, 255);
     }
 
     private static function savePersona(int $flowId, array $cls): void
@@ -209,33 +282,6 @@ class ArYearImportService
 
     private static function classify(int $wid, array $pages, string $extra): array
     {
-        $system = "Du ordnest Affiliate-Angebote fuer eine deutschsprachige "
-            . "E-Mail-Kampagne ein (DACH). Zu jedem Angebot bekommst du einen "
-            . "Auszug der Angebotsseite.\n\n"
-            . "JE ANGEBOT:\n"
-            . "- title: kurzer, sprechender Name (max. 12 Woerter).\n"
-            . "- topics: 2 bis 4 GROBE Schlagworte in Kleinbuchstaben, ein Wort je "
-            . "Eintrag, ohne Umlaute-Sonderzeichen. Verwende fuer verwandte Angebote "
-            . "DIESELBEN Schlagworte — sie messen spaeter das Interesse des Lesers. "
-            . "Beispiele: altersvorsorge, etf, kredit, versicherung, immobilien, "
-            . "steuern, krypto, abnehmen, fitness, ernaehrung, software, weiterbildung.\n"
-            . "- months: Kalendermonate 1..12, in denen der Bedarf von selbst da ist. "
-            . "Leer lassen, wenn das Angebot ganzjaehrig traegt — das ist haeufig "
-            . "richtig und besser als eine erfundene Saison.\n"
-            . "  Anhaltspunkte: Januar Vorsaetze und Finanzordnung, Maerz Steuern, "
-            . "Mai Sommervorbereitung, September zweiter Neuanfang und Weiterbildung, "
-            . "November Black Friday, Dezember Geschenke und Jahresende.\n"
-            . "- strength: 1 bis 10, erwarteter Ertrag (Provision mal Kaufbereitschaft).\n"
-            . "- hook: der staerkste Aufhaenger in EINEM Satz, aus dem Seitentext.\n\n"
-            . "ZUSAETZLICH EINMAL persona: die Absenderfigur, die das ganze Jahr "
-            . "schreibt. rolle wer, ton wie, story zwei bis drei Saetze Hintergrund.\n\n"
-            . "VERBOTEN: erfundene Zahlen, Preise, Renditen, Erfolge oder Testimonials. "
-            . "Keine Heils-, Gesundheits- oder Einkommensversprechen (UWG).\n\n"
-            . "Antworte AUSSCHLIESSLICH mit validem JSON, ohne Markdown:\n"
-            . '{"persona":{"rolle":"","ton":"","story":""},'
-            . '"offers":[{"i":0,"title":"","topics":[""],"months":[],"strength":5,"hook":""}]}'
-            . "\nDas Feld i ist die Nummer aus der Liste. Gib zu JEDEM Angebot einen Eintrag.";
-
         $user = '';
         foreach ($pages as $i => $pg) {
             $user .= "[" . $i . "] " . ($pg['title'] !== '' ? $pg['title'] : $pg['url']) . "\n"
@@ -247,7 +293,8 @@ class ArYearImportService
 
         try {
             $ai  = new AiService();
-            $res = $ai->chat($system, [['role' => 'user', 'content' => $user]],
+            $res = $ai->chat(ArYearClassifyPrompt::system(),
+                [['role' => 'user', 'content' => $user]],
                 $ai->resolveModel($wid), $wid, 0.4, 4000);
         } catch (\Throwable $e) {
             error_log('[ArYearImport] ai: ' . $e->getMessage());
