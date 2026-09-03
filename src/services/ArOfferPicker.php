@@ -1,6 +1,17 @@
 <?php
 /**
- * ArOfferPicker v1.2 (27.08.2026)
+ * ArOfferPicker v1.3 (03.09.2026)
+ * v1.3: NACHFASSEN BEI NICHT GEOEFFNET. Bisher zeigte der Motor jedes
+ *       Angebot genau einmal — wer die Mail nicht geoeffnet hatte, bekam
+ *       beim naechsten Termin ein anderes Thema, und das Angebot war
+ *       verbrannt, ohne je gesehen worden zu sein. Vor der Wertung fragt
+ *       pick() jetzt ArOfferFollowUp, ob die letzte Sendung unbeachtet
+ *       blieb; wenn ja, kommt dasselbe Angebot mit einem anderen
+ *       Aufhaenger noch einmal.
+ *       WARUM VOR DER WERTUNG UND NICHT ALS BONUS DARIN: als Punktzuschlag
+ *       haette die Ermuedung (-70 fuer kuerzlich Gesendetes) ihn sofort
+ *       wieder aufgefressen. Beides im selben Rechenweg unterzubringen
+ *       hiesse, zwei gegenlaeufige Regeln gegeneinander zu justieren.
  * v1.2: Bereits gekaufte Produkte fallen aus der Auswahl. Der Kaeufer
  *       bekommt sonst weiter "letzte Chance" fuer etwas, das er schon
  *       besitzt — der haeufigste Abmeldegrund nach einem Kauf. Gefiltert
@@ -105,6 +116,14 @@ class ArOfferPicker
 
         $month = $month ?: (int)(new \DateTime('now', new \DateTimeZone('Europe/Berlin')))->format('n');
         $hist  = self::history($flowId, $contactId);
+
+        // Letzte Sendung unbeachtet geblieben? Dann dasselbe Angebot noch
+        // einmal, mit einem Aufhaenger, den dieser Kontakt nicht hatte.
+        $again = ArOfferFollowUp::due($hist, $offers);
+        if ($again) {
+            $m = self::mail($again, $contactId);
+            if ($m) return ['offer' => $again, 'mail' => $m, 'score' => 0, 'followup' => true];
+        }
 
         $interest = self::interest($hist, $offers);   // Schlagwort => Gewicht
         $cold     = !$interest;
