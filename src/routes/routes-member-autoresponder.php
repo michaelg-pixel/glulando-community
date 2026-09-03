@@ -1,6 +1,11 @@
 <?php
 /**
- * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.26 (27.08.2026)
+ * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.27 (03.09.2026)
+ * v1.27: + GET/POST /style (MemberArStyleController): Schreibstil des
+ *       Kontos (Copywriting-Framework AIDA/PAS/BAB/HSO/4U + eigene
+ *       Tonalitaet). Gilt fuer alle KI-Texter (Kampagnen-Einzelmails,
+ *       Sequenz-Schritte, ganze Serien). Statischer Pfad, steht bei den
+ *       uebrigen statischen Konto-Routen vor allen Wildcards.
  * v1.26: + /engagement (MemberArEngagementController): Listen-Hygiene.
  *       Zeigt, wer noch reagiert, und bietet zwei Umgangsweisen mit den
  *       kalten Kontakten — merken (Rueckhol-Kampagne) oder ausmustern.
@@ -102,6 +107,7 @@ use Glulando\Controllers\MemberArSendersController;
 use Glulando\Controllers\MemberArFormsController;
 use Glulando\Controllers\MemberArFormFlowsController;
 use Glulando\Controllers\MemberArDoiController;
+use Glulando\Controllers\MemberArStyleController;
 use Glulando\Controllers\MemberArAiKeyController;
 use Glulando\Controllers\MemberArImportController;
 use Glulando\Controllers\MemberArTagsController;
@@ -165,6 +171,10 @@ return function ($router) {
         // ── Bestaetigungsmail (Double-Opt-in) ────────────────────────
         $r->get('/doi',  [MemberArDoiController::class, 'show']);
         $r->post('/doi', [MemberArDoiController::class, 'save']);
+
+        // ── Schreibstil (Framework + Tonalitaet, gilt fuer alle KI-Texter) ──
+        $r->get('/style',  [MemberArStyleController::class, 'show']);
+        $r->post('/style', [MemberArStyleController::class, 'save']);
 
         // ── Formular-Editor (gestaltete Formulare) ───────────────────
         // /forms/flows ist statisch und MUSS vor /forms/{id} stehen.
