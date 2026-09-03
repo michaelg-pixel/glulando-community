@@ -1,6 +1,11 @@
 <?php
 /**
- * ArSequenceAiService v1.0 (27.08.2026)
+ * ArSequenceAiService v1.1 (03.09.2026)
+ *
+ * v1.1: + SCHREIBSTIL DES KONTOS. Der in ArStyleService gespeicherte Stil
+ *       (Framework AIDA/PAS/BAB/HSO/4U + eigene Tonalitaet) wird an das
+ *       System-Prompt der Serien-Erzeugung angehaengt. Kein gesetzter
+ *       Stil = exakt das bisherige Verhalten (promptBlock liefert '').
  *
  * Erzeugt eine KOMPLETTE Sequenz aus einem Thema: Name, mehrere Mails mit
  * Spannungsbogen und die Abstaende dazwischen. Bisher musste jede Mail
@@ -121,6 +126,10 @@ class ArSequenceAiService
                 : "- Es gibt keine Zieladresse. Der naechste Schritt ist eine Antwort auf die Mail.\n")
             . "\nAntworte AUSSCHLIESSLICH mit validem JSON, ohne Markdown:\n"
             . '{"name":"","mails":[{"subject":"","body_html":""}]}';
+
+        // v1.1: Konto-Schreibstil (Framework + Tonalitaet) anhaengen.
+        $style = ArStyleService::promptBlock($wid);
+        if ($style !== '') $system .= "\n\n" . $style;
 
         $user = "Thema der Serie:\n" . $topic
             . "\n\nname: kurzer interner Name der Serie, hoechstens 60 Zeichen.";
