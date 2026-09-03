@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — WlcAdminController v1.4 (11.08.2026)
+ * glulando.de — WlcAdminController v1.5 (03.09.2026)
  *
  * Verwaltung der Workshop-Lead-Kampagnen: kalte Liste hochladen, Sequenz
  * pflegen, starten/pausieren.
@@ -12,6 +12,18 @@
  *   POST   /{id}/leadmail/import   CSV einlesen (Feld "csv" im JSON-Body)
  *   PATCH  /leadmail/{cid}         Status (running/paused)
  *   DELETE /leadmail/{cid}         Kampagne + Empfaenger loeschen
+ *
+ * v1.5: DS24-Kauf-Verknuepfung. Je Kampagne pflegbar:
+ *       - ds24_product_id: kauft ein Empfaenger dieses Digistore24-Produkt,
+ *         setzt der WlcPurchaseService (Cron) ihn auf 'converted' — keine
+ *         weiteren Mails dieser Sequenz.
+ *       - next_campaign_id: Folgekampagne, in die der Kaeufer danach
+ *         automatisch eingereiht wird (step=0, pending).
+ *       - next_campaign_delay_hours: Wartezeit bis zur ersten Mail der
+ *         Folgekampagne (0 = sofort, max. 90 Tage). Versandfenster regelt
+ *         weiterhin der WlcRunner.
+ *       show() liefert zusaetzlich 'campaigns' (alle Kampagnen) fuer das
+ *       Folgekampagnen-Dropdown im Editor.
  *
  * v1.4: Die Ziel-Seite ist je Kampagne pflegbar (`landing_url`). Nicht jeder
  *       Workshop meldet ueber /webinarraum/{slug} an — bei OptinPilot laeuft
@@ -121,6 +133,15 @@ class WlcAdminController
         $fallback = $this->landingUrl($w);
         $custom   = $c ? trim((string)($c->landing_url ?? '')) : '';
 
+        // v1.5: Alle Kampagnen fuer das Folgekampagnen-Dropdown (die eigene
+        // filtert das Frontend heraus).
+        $all = $this->db->query(
+            "SELECT c.id, c.name, c.webinar_id, w2.title AS webinar
+             FROM wlc_campaigns c
+             LEFT JOIN webinars w2 ON w2.id = c.webinar_id
+             ORDER BY c.id DESC LIMIT 200"
+        );
+
         Response::success([
             'webinar'  => [
                 'id'               => (int)$w->id,
@@ -137,12 +158,21 @@ class WlcAdminController
                 'send_to_hour'   => (int)$c->send_to_hour,
                 'hourly_limit'   => (int)$c->hourly_limit,
                 'landing_url'    => $custom,
+                'ds24_product_id'           => (string)($c->ds24_product_id ?? ''),
+                'next_campaign_id'          => (int)($c->next_campaign_id ?? 0),
+                'next_campaign_delay_hours' => (int)($c->next_campaign_delay_hours ?? 0),
                 'total'          => (int)$c->total_recipients,
                 'sent'           => (int)$c->sent_count,
                 'converted'      => (int)$c->converted_count,
                 'failed'         => (int)$c->failed_count,
                 'steps'          => $this->decodeSteps($c->steps),
             ] : null,
+            'campaigns'  => array_map(fn($r) => [
+                'id'         => (int)$r->id,
+                'name'       => (string)$r->name,
+                'webinar_id' => (int)$r->webinar_id,
+                'webinar'    => (string)($r->webinar ?? ''),
+            ], $all ?: []),
             'stats'      => $stats,
             'clicks'     => $clicks,
             'opens'      => $opens,
@@ -168,19 +198,39 @@ class WlcAdminController
             Response::error('Die Ziel-Seite muss mit https:// beginnen.', 422); return;
         }
 
+        // v1.5: DS24-Kauf-Verknuepfung. Produkt-ID: nur ID-taugliche Zeichen,
+        // sonst 422 — ein Tippfehler wuerde die Kauf-Erkennung still lahmlegen.
+        $prod = trim((string)($in['ds24_product_id'] ?? ''));
+        if ($prod !== '' && !preg_match('/^[A-Za-z0-9_\-]{1,64}$/', $prod)) {
+            Response::error('DS24-Produkt-ID darf nur Buchstaben, Zahlen, - und _ enthalten.', 422); return;
+        }
+        $nextId = max(0, (int)($in['next_campaign_id'] ?? 0));
+        $delay  = max(0, min(2160, (int)($in['next_campaign_delay_hours'] ?? 0)));
+
         $steps = $this->cleanSteps($in['steps'] ?? null);
         if (empty($steps)) { Response::error('Mindestens eine Mail mit Betreff und Inhalt noetig.', 422); return; }
 
         $json = json_encode($steps, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         $c = $this->campaign((int)$w->id);
 
+        // v1.5: Folgekampagne muss existieren und darf nicht die eigene sein.
+        if ($nextId > 0) {
+            if ($c && $nextId === (int)$c->id) {
+                Response::error('Folgekampagne darf nicht die Kampagne selbst sein.', 422); return;
+            }
+            $ex = $this->db->queryOne("SELECT id FROM wlc_campaigns WHERE id = ?", [$nextId]);
+            if (!$ex) { Response::error('Folgekampagne nicht gefunden.', 404); return; }
+        }
+
         if ($c) {
             $this->db->execute(
                 "UPDATE wlc_campaigns
                  SET name = ?, steps = ?, send_from_hour = ?, send_to_hour = ?, hourly_limit = ?,
-                     landing_url = ?
+                     landing_url = ?, ds24_product_id = ?, next_campaign_id = ?,
+                     next_campaign_delay_hours = ?
                  WHERE id = ?",
-                [$name, $json, $from, $to, $limit, $land, (int)$c->id]
+                [$name, $json, $from, $to, $limit, $land,
+                 $prod !== '' ? $prod : null, $nextId > 0 ? $nextId : null, $delay, (int)$c->id]
             );
             $id = (int)$c->id;
         } else {
@@ -189,9 +239,11 @@ class WlcAdminController
             $id = (int)$this->db->insert(
                 "INSERT INTO wlc_campaigns
                    (webapp_id, webinar_id, created_by, name, status, source, steps,
-                    send_from_hour, send_to_hour, hourly_limit, landing_url)
-                 VALUES (?,?,?,?,'draft','csv',?,?,?,?,?)",
-                [(int)$w->webapp_id, (int)$w->id, $this->userId(), $name, $json, $from, $to, $limit, $land]
+                    send_from_hour, send_to_hour, hourly_limit, landing_url,
+                    ds24_product_id, next_campaign_id, next_campaign_delay_hours)
+                 VALUES (?,?,?,?,'draft','csv',?,?,?,?,?,?,?,?)",
+                [(int)$w->webapp_id, (int)$w->id, $this->userId(), $name, $json, $from, $to, $limit, $land,
+                 $prod !== '' ? $prod : null, $nextId > 0 ? $nextId : null, $delay]
             );
         }
         Response::success(['campaign_id' => $id, 'steps' => count($steps)], 'Gespeichert.');
@@ -268,6 +320,8 @@ class WlcAdminController
 
         $this->db->execute("DELETE FROM wlc_recipients WHERE campaign_id = ?", [$cid]);
         $this->db->execute("DELETE FROM wlc_campaigns WHERE id = ?", [$cid]);
+        // v1.5: Verweise anderer Kampagnen auf die geloeschte Folgekampagne kappen.
+        $this->db->execute("UPDATE wlc_campaigns SET next_campaign_id = NULL WHERE next_campaign_id = ?", [$cid]);
         Response::success(null, 'Kampagne geloescht.');
     }
 
