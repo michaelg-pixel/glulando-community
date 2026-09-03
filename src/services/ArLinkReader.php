@@ -1,28 +1,34 @@
 <?php
 /**
- * ArLinkReader v1.1 (27.08.2026)
- * v1.1: Grenze von 20 auf 100 Links. Eine Affiliate-Bibliothek mit hundert
- *       Promolinks ist der Regelfall, nicht die Ausnahme. Gelesen wird
- *       dann nicht mehr in einem Rutsch — der Import ruft readMany
- *       stueckweise auf (siehe ar_year_jobs), sonst laeuft ein einzelner
- *       Aufruf in die Zeitgrenze des Webservers.
+ * ArLinkReader v1.2 (03.09.2026)
+ * v1.2: ZWEITER ANLAUF UND EHRLICHER GRUND. In der Praxis fiel rund die
+ *       Haelfte der Verkaufsseiten durch — und der Aufrufer erfuhr nur,
+ *       DASS nichts kam, nie warum. Drei Aenderungen:
+ *       • Zeitgrenze von 10 auf 18 Sekunden. Affiliate-Landingpages haengen
+ *         oft an Weiterleitungsketten ueber Tracker; zehn Sekunden reichen
+ *         dafuer regelmaessig nicht.
+ *       • Fehlgeschlagene Adressen bekommen einen zweiten Versuch mit
+ *         anderer Browserkennung und passendem Referer. Das holt die
+ *         Bot-Sperren zurueck, die auf die Desktop-Kennung reagieren.
+ *       • `reason` je Zeile (HTTP-Code, Zeitueberschreitung, kein Text).
+ *         Ohne Grund kann der Import nicht sagen, was zu tun waere.
+ *       Dazu ein Rueckfall auf die Seitenbeschreibung (og:description bzw.
+ *       meta description), wenn der Fliesstext zu duenn ist: viele Seiten
+ *       bauen ihren Inhalt erst per Skript auf, tragen die Beschreibung
+ *       aber sauber im Kopf. Fuer die Frage "welches Thema, welche Saison"
+ *       genuegt sie.
+ * v1.1: Grenze von 20 auf 100 Links.
  *
  * Liest viele Angebotsseiten auf einmal — Grundlage der Dauer-Kampagne.
  *
  * WARUM PARALLEL: nacheinander braucht ein Dutzend Seiten leicht eine halbe
- * Minute, und der Nutzer sitzt die ganze Zeit vor einem Ladebalken. Mit
- * curl_multi laufen acht Abrufe gleichzeitig; die Gesamtdauer richtet sich
- * dann nach der langsamsten Seite eines Buendels, nicht nach der Summe.
+ * Minute. Mit curl_multi laufen acht Abrufe gleichzeitig; die Gesamtdauer
+ * richtet sich nach der langsamsten Seite eines Buendels, nicht nach der
+ * Summe.
  *
  * WARUM KEIN PREIS-ABRUF: Ds24SalesPageFetcher::fetchByPromolink macht je
- * Link einen weiteren Aufruf ins Haendlersystem. Bei einem einzelnen Funnel
- * ist das richtig, bei hundert Links verdoppelt es die Wartezeit. Die
- * Produkt-Id kommt aus dem Link selbst (ohne Netz), Preis und Produktname
- * stehen ohnehin im Seitentext, den die KI liest.
- *
- * WARUM NUR EIN AUSZUG JE SEITE: die Klassifikation bekommt die Seiten
- * buendelweise. Volle Seitentexte waeren zusammen weit ueber dem Fenster;
- * fuer die Frage "welches Thema, welche Saison" genuegt der Anfang.
+ * Link einen weiteren Aufruf ins Haendlersystem. Bei hundert Links
+ * verdoppelt das die Wartezeit. Die Produkt-Id kommt aus dem Link selbst.
  */
 
 namespace Glulando\Services;
@@ -35,16 +41,24 @@ class ArLinkReader
     /** So viele Seiten holt ein Aufruf von readMany hoechstens. */
     public const CHUNK = 20;
 
+    /** Ab so vielen Zeichen gilt der Fliesstext als brauchbar. */
+    private const MIN_TEXT = 120;
+
     private const PARALLEL = 8;
-    private const TIMEOUT  = 10;
+    private const TIMEOUT  = 18;
     private const EXCERPT  = 1200;
+
     private const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
         . '(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
+    /** Zweiter Anlauf mit Telefon-Kennung — viele Sperren greifen nur bei Desktop. */
+    private const UA_ALT = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) '
+        . 'AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1';
+
     /**
      * Rohe Eingabe in eine saubere Linkliste. Erlaubt ist eine Adresse je
-     * Zeile; alles davor oder dahinter (Nummerierung, Beschriftung) wird
-     * ignoriert, weil aus Tabellen kopierte Listen selten sauber sind.
+     * Zeile; alles davor oder dahinter wird ignoriert, weil aus Tabellen
+     * kopierte Listen selten sauber sind.
      */
     public static function parse(string $raw, int $max = self::MAX_LINKS): array
     {
@@ -62,42 +76,75 @@ class ArLinkReader
     /**
      * Seiten lesen. Mehr als CHUNK Adressen werden abgeschnitten — der
      * Aufrufer arbeitet die Liste in Stuecken ab und haelt seinen Zeiger
-     * selbst. Ohne diese Deckelung liefe ein Import mit hundert Links in
-     * die Zeitgrenze und faenge beim naechsten Versuch wieder von vorn an.
+     * selbst.
      *
-     * @return array Liste aus ['url','title','text','product','ok']
+     * Zwei Durchgaenge: der zweite holt nur die Ausfaelle nach. Das kostet
+     * bei einer sauberen Liste nichts und rettet bei einer gemischten die
+     * Haelfte der Angebote.
+     *
+     * @return array Liste aus ['url','title','text','product','ok','reason']
      */
     public static function readMany(array $urls): array
     {
-        $urls = array_slice(array_values($urls), 0, self::CHUNK);
+        $list = array_slice(array_values($urls), 0, self::CHUNK);
+        if (!$list) return [];
+
         $out = [];
-        foreach (array_chunk($urls, self::PARALLEL) as $chunk) {
-            foreach (self::batch($chunk) as $row) $out[] = $row;
+        foreach (array_chunk($list, self::PARALLEL, true) as $chunk) {
+            foreach (self::batch($chunk, self::UA, false) as $k => $row) $out[$k] = $row;
         }
-        return $out;
+
+        $retry = [];
+        foreach ($out as $k => $r) {
+            if (empty($r['ok'])) $retry[$k] = $r['url'];
+        }
+        if ($retry) {
+            foreach (array_chunk($retry, self::PARALLEL, true) as $chunk) {
+                foreach (self::batch($chunk, self::UA_ALT, true) as $k => $row) {
+                    if (!empty($row['ok'])) $out[$k] = $row;
+                }
+            }
+        }
+
+        ksort($out);
+        return array_values($out);
     }
 
     // ────────────────────────────────────────────── intern
 
-    private static function batch(array $urls): array
+    /**
+     * Ein Buendel holen. Die Schluessel des Eingabefeldes bleiben erhalten,
+     * damit der zweite Anlauf seine Treffer an der richtigen Stelle
+     * einsetzen kann.
+     */
+    private static function batch(array $urls, string $ua, bool $referer): array
     {
         $mh = curl_multi_init();
         $handles = [];
         foreach ($urls as $i => $u) {
             $ch = curl_init($u);
+            $head = [
+                'Accept: text/html,application/xhtml+xml,*/*;q=0.8',
+                'Accept-Language: de-DE,de;q=0.9',
+            ];
+            // Ein passender Referer laesst den Abruf wie einen Klick von der
+            // Seite selbst aussehen — genau das erwarten viele Sperren.
+            if ($referer) {
+                $p = parse_url($u);
+                if (!empty($p['host'])) {
+                    $head[] = 'Referer: ' . ($p['scheme'] ?? 'https') . '://' . $p['host'] . '/';
+                }
+            }
             curl_setopt_array($ch, [
                 CURLOPT_RETURNTRANSFER => true,
                 CURLOPT_FOLLOWLOCATION => true,
-                CURLOPT_MAXREDIRS      => 5,
+                CURLOPT_MAXREDIRS      => 8,
                 CURLOPT_TIMEOUT        => self::TIMEOUT,
-                CURLOPT_CONNECTTIMEOUT => 5,
-                CURLOPT_USERAGENT      => self::UA,
+                CURLOPT_CONNECTTIMEOUT => 8,
+                CURLOPT_USERAGENT      => $ua,
                 CURLOPT_ENCODING       => '',
                 CURLOPT_SSL_VERIFYPEER => true,
-                CURLOPT_HTTPHEADER     => [
-                    'Accept: text/html,application/xhtml+xml,*/*;q=0.8',
-                    'Accept-Language: de-DE,de;q=0.9',
-                ],
+                CURLOPT_HTTPHEADER     => $head,
             ]);
             curl_multi_add_handle($mh, $ch);
             $handles[$i] = $ch;
@@ -114,21 +161,73 @@ class ArLinkReader
             $ch   = $handles[$i];
             $body = curl_multi_getcontent($ch);
             $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            $cerr = curl_errno($ch);
             curl_multi_remove_handle($mh, $ch);
             curl_close($ch);
 
-            $ok   = ($body !== null && $body !== false && $code >= 200 && $code < 400);
-            $html = $ok ? (string)$body : '';
-            $out[] = [
+            $got  = ($body !== null && $body !== false && $code >= 200 && $code < 400);
+            $html = $got ? (string)$body : '';
+            $text = $got ? self::text($html) : '';
+
+            $out[$i] = [
                 'url'     => $u,
-                'ok'      => $ok,
-                'title'   => $ok ? self::title($html) : '',
-                'text'    => $ok ? self::excerpt($html) : '',
+                'ok'      => $got && $text !== '',
+                'title'   => $got ? self::title($html) : '',
+                'text'    => $text,
                 'product' => self::product($u),
+                'reason'  => self::reason($got, $code, $cerr, $text),
             ];
         }
         curl_multi_close($mh);
         return $out;
+    }
+
+    /** Klartext, warum eine Seite nicht verwertbar war. */
+    private static function reason(bool $got, int $code, int $cerr, string $text): string
+    {
+        if ($got && $text !== '') return '';
+        if ($cerr === CURLE_OPERATION_TIMEDOUT) return "Zeit\u{00FC}berschreitung";
+        if ($cerr === CURLE_SSL_CACERT || $cerr === CURLE_SSL_PEER_CERTIFICATE) {
+            return 'Zertifikat nicht pruefbar';
+        }
+        if ($cerr !== 0 && $code === 0) return 'Seite nicht erreichbar';
+        if ($code === 403 || $code === 401) return 'Abruf gesperrt (HTTP ' . $code . ')';
+        if ($code === 404 || $code === 410) return 'Seite gibt es nicht mehr (HTTP ' . $code . ')';
+        if ($code >= 500) return 'Serverfehler der Seite (HTTP ' . $code . ')';
+        if ($code >= 400) return 'HTTP ' . $code;
+        return 'Kein lesbarer Text (Seite baut sich per Skript auf)';
+    }
+
+    /**
+     * Text der Seite. Reicht der Fliesstext nicht, wird die Beschreibung
+     * aus dem Seitenkopf vorangestellt — bei skriptgetriebenen Seiten ist
+     * sie oft das einzige Verwertbare.
+     */
+    private static function text(string $html): string
+    {
+        $body = self::excerpt($html);
+        if (mb_strlen($body) >= self::MIN_TEXT) return $body;
+
+        $meta = self::meta($html);
+        if ($meta === '') return $body;
+        return mb_substr(trim($meta . "\n" . $body), 0, self::EXCERPT);
+    }
+
+    /** og:description, sonst meta description. */
+    private static function meta(string $html): string
+    {
+        $pat = [
+            '#<meta[^>]+property=["\']og:description["\'][^>]+content=["\']([^"\']{20,})["\']#i',
+            '#<meta[^>]+name=["\']description["\'][^>]+content=["\']([^"\']{20,})["\']#i',
+            '#<meta[^>]+content=["\']([^"\']{20,})["\'][^>]+property=["\']og:description["\']#i',
+        ];
+        foreach ($pat as $p) {
+            if (preg_match($p, $html, $m)) {
+                $t = html_entity_decode($m[1], ENT_QUOTES | ENT_HTML5, 'UTF-8');
+                return mb_substr(trim(preg_replace('/\s+/', ' ', $t) ?? ''), 0, 400);
+            }
+        }
+        return '';
     }
 
     private static function title(string $html): string
