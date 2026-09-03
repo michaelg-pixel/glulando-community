@@ -1,6 +1,18 @@
 <?php
 /**
- * glulando.de — Cron: Hourly v2.4
+ * glulando.de — Cron: Hourly v2.5
+ * v2.5 (03.09.2026): + runMailSendSnapshot() — schreibt das tatsaechliche
+ *      Versandvolumen nach mail_send_log. GRUND: die Seite
+ *      "Zustellbarkeit" rechnete gegen ar_mail_sends, eine Tabelle, in
+ *      die kein aktiver Versandweg schreibt (0 Zeilen am 03.09.2026).
+ *      Ohne Nenner sind Bounce- und Beschwerdequote nicht berechenbar —
+ *      die Seite meldete dauerhaft "keine Daten", waehrend ueber WLC und
+ *      WSF taeglich gesendet wurde. Der Runner greift NICHT in den
+ *      Versand ein, er liest nur bereits gefuehrte Zaehler und legt die
+ *      Differenz zum letzten Lauf ab. Definiert in
+ *      src/cron/mail-send-snapshot-runner.php.
+ *      STUENDLICH und nicht taeglich, damit der Wert auf dem richtigen
+ *      Tag landet.
  * v2.4 (21.08.2026): + runMailQuotaAlert() — warnt per Mail, wenn die
  *      Hochrechnung 70/85/95 % des Mailjet-Kontingents erreicht. BEWUSST
  *      warn-only: kein Throttle, kein Blocker im Sendepfad. Ein Zaehl-
@@ -89,3 +101,7 @@ if (function_exists('runWsfHeartbeatCheck')) {
 // v2.4: Mail-Kontingent-Warnung (warn-only, blockiert nichts)
 require_once __DIR__ . '/../src/cron/mail-quota-alert-runner.php';
 runMailQuotaAlert();
+
+// v2.5: Versandvolumen protokollieren (Nenner der Zustellkennzahlen)
+require_once __DIR__ . '/../src/cron/mail-send-snapshot-runner.php';
+runMailSendSnapshot();
