@@ -1,7 +1,14 @@
 <?php
 /**
- * ArMailAiService v1.5 (28.08.2026)
+ * ArMailAiService v1.6 (03.09.2026)
  *
+ * v1.6: + SCHREIBSTIL DES KONTOS. Der in ArStyleService gespeicherte Stil
+ *       (Framework AIDA/PAS/BAB/HSO/4U + eigene Tonalitaet) wird an das
+ *       System-Prompt angehaengt — beim Schreiben, Ueberarbeiten und bei
+ *       den Betreffvarianten. Der zweite Anlauf (retry) erbt das Prompt
+ *       und damit den Stil automatisch. Kein gesetzter Stil = exakt das
+ *       bisherige Verhalten; ein DB-Fehler beim Lookup ebenfalls
+ *       (promptBlock ist fail-silent und liefert dann '').
  * v1.5: ZWEI GETRENNTE SCHWELLEN. Seit MailSpamScoreService v1.2 strenger
  *       bewertet (ein Geld-Wort allein bringt schon 18 Punkte), wurde die
  *       Grenze von 45 so oft ueberschritten, dass fast jede "Mail
@@ -80,7 +87,9 @@ class ArMailAiService
         . "mindestens 40 Woerter Text.\n"
         . "- KEIN Abmeldelink und KEIN Impressum — beides haengt der Versand selbst an.\n\n"
         . 'Antworte AUSSCHLIESSLICH mit validem JSON, ohne Markdown: '
-        . '{"subject":"","body_html":""}';
+        . '{"subject":"","body_html":""}'
+
+    ;
 
     /**
      * @return array{ok:bool,msg:string,subject?:string,body_html?:string,spam?:int}
@@ -103,6 +112,11 @@ class ArMailAiService
         $compose = ($body === '');
 
         $system = $compose ? self::systemWrite() : self::systemRewrite();
+
+        // v1.6: Konto-Schreibstil anhaengen — retry() erbt ihn automatisch.
+        $style = ArStyleService::promptBlock($wid);
+        if ($style !== '') $system .= "\n\n" . $style;
+
         $user   = $compose
             ? self::userWrite($subject !== '' ? $subject : $instruction, $instruction, $ctaUrl)
             : self::userRewrite($subject, $body, $instruction);
@@ -231,6 +245,10 @@ class ArMailAiService
             . "- Keine typischen Spam-Woerter (gratis, garantiert, jetzt kaufen, letzte Chance).\n"
             . "- {name} ist erlaubt und wird durch den Vornamen ersetzt.\n\n"
             . 'Antworte AUSSCHLIESSLICH mit validem JSON, ohne Markdown: {"subjects":["","",""]}';
+
+        // v1.6: Der Konto-Stil praegt auch den Betreff (z.B. 4U-Methode).
+        $style = ArStyleService::promptBlock($wid);
+        if ($style !== '') $system .= "\n\n" . $style;
 
         $user = ($subject !== '' ? "Bisheriger Betreff: " . $subject . "\n\n" : '')
             . "Text der Mail:\n" . $body;
