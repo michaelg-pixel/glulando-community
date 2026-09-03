@@ -1,6 +1,15 @@
 <?php
 /**
- * glulando — Webhook + Zaehl-Routen v2.4 (Digistore24, Mailjet, Postal, SES, Tracking)
+ * glulando — Webhook + Zaehl-Routen v2.5 (Digistore24, Mailjet, Postal, SES, Tracking)
+ *
+ * v2.5 03.09.2026: + Digistore24 fuer EIGENE Produkte des Autoresponder-Kunden
+ *   GET  /api/v1/member/autoresponder/ds24-own           — Status + IPN-Adresse
+ *   POST /api/v1/member/autoresponder/ds24-own           — API-Key / IPN-Passphrase
+ *   GET  /api/v1/member/autoresponder/ds24-own/products  — Produktliste per API
+ *   (MemberArDs24OwnController). Eigener Praefix /ds24-own, damit /ds24
+ *   (Affiliate-Postback, v2.3) unangetastet bleibt. Der tiefere Pfad
+ *   /ds24-own/products steht zuerst. Speicherort ist webapp_api_configs
+ *   des Autoresponder-Webapps — genau dort liest ArDigistoreController.
  *
  * v2.4 27.08.2026: + Postal-Ereignisse (AKTIVER Versandweg)
  *   POST /api/webhooks/postal?secret=…  und  /api/v1/webhooks/postal
@@ -117,7 +126,7 @@
  *   alte /digistore-Pfade bleiben als Alias.
  *
  * Public (kein Auth) — die Anbieter bzw. Mailprogramme rufen direkt auf.
- * Einzige Ausnahme: der /member/-Block am Ende (v2.3).
+ * Einzige Ausnahme: der /member/-Block am Ende (v2.3, v2.5).
  */
 use Glulando\Controllers\SpaceDigistoreController;
 use Glulando\Controllers\TransformationDigistoreController;
@@ -130,6 +139,7 @@ use Glulando\Controllers\ArThanksController;
 use Glulando\Controllers\ArTrackController;
 use Glulando\Controllers\ArUnsubController;
 use Glulando\Controllers\MailjetEventController;
+use Glulando\Controllers\MemberArDs24OwnController;
 use Glulando\Controllers\PostalEventController;
 use Glulando\Controllers\SnsEventController;
 use Glulando\Middleware\AuthMiddleware;
@@ -205,9 +215,15 @@ return function ($router) {
     $router->post('/api/webhooks/ses',    [SnsEventController::class, 'webhook']);
     $router->post('/api/v1/webhooks/ses', [SnsEventController::class, 'webhook']);
 
-    // ── v2.3: Kundenansicht zum Postback (MIT Auth) ─────────────
-    // Tieferer Pfad zuerst.
+    // ── v2.3/v2.5: Kundenansicht (MIT Auth) ─────────────────────
+    // Tiefere Pfade zuerst.
     $router->group('/api/v1/member/autoresponder', function ($r) {
+        // v2.5: eigene Produkte
+        $r->get('/ds24-own/products', [MemberArDs24OwnController::class, 'products']);
+        $r->get('/ds24-own',          [MemberArDs24OwnController::class, 'show']);
+        $r->post('/ds24-own',         [MemberArDs24OwnController::class, 'save']);
+
+        // v2.3: Affiliate-Postback
         $r->get('/ds24/sales', [ArDs24PostbackController::class, 'sales']);
         $r->get('/ds24',       [ArDs24PostbackController::class, 'info']);
     }, [new AuthMiddleware()]);
