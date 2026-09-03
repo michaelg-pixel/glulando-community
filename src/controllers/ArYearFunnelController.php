@@ -1,16 +1,19 @@
 <?php
 /**
- * ArYearFunnelController v1.1 (03.09.2026)
- * v1.1: DER GRAPH IST NICHT MEHR VIER KNOTEN GROSS. Bis v1.0 bestand die
- *       Dauer-Kampagne aus Start, Markierung, Motor und Ende — ohne jede
- *       Weiche. Es wurde nie gefragt, ob geoeffnet, geklickt oder gekauft
- *       wurde, und am Ende war Schluss, auch wenn nie etwas gekauft wurde.
- *       Der Bauplan liegt jetzt in ArYearFunnelGraph: Begruessung, erste
- *       Sortierung nach Oeffnung, Motor, danach Auswertung nach Kauf und
- *       Klick samt Neustart der Strecke bei Nichtkauf.
- *       WARUM AUSGELAGERT: der Controller nimmt den Auftrag entgegen und
- *       gibt Fortschritt zurueck. Der Bauplan ist eigene Arbeit und wird
- *       sich haeufiger aendern als die Schnittstelle.
+ * ArYearFunnelController v1.3 (03.09.2026)
+ * v1.3: DER FORTSCHRITT SAGT JETZT DIE WAHRHEIT UND DIE REICHWEITE.
+ *       • Zu jedem Auftrag kommen `made` (wirklich entstandene Angebote),
+ *         `dupes` und `fails` (nicht lesbare Adressen samt Grund) mit.
+ *         Ohne diese Liste sah der Nutzer "3 von 3 eingelesen" und dahinter
+ *         ein einziges Angebot — er konnte nicht wissen, welche Links
+ *         nachzutragen waeren.
+ *       • Neu `library`: wie viele Angebote und Texte in der Bibliothek
+ *         stehen und fuer wie viele Wochen das bei der eingestellten
+ *         Taktung reicht. Eine Dauer-Kampagne, die in drei Wochen leer
+ *         laeuft, ist keine Dauer-Kampagne — nur sieht man das sonst erst,
+ *         wenn nichts mehr rausgeht.
+ * v1.2: Bauplan in ArYearFunnelGraph (Bedingungen und Neustart).
+ * v1.1: Graph mit Weichen statt vier Knoten.
  *
  * Dauer-Kampagne mit Angebotsmotor.
  *
@@ -24,9 +27,9 @@
  * steht die Kampagne als Entwurf sofort da, der Auftrag laeuft im
  * Hintergrund, und der Fortschritt ist jederzeit abrufbar.
  *
- * WARUM DIE ANGEBOTE TROTZDEM NICHT IM BILD STEHEN: bei hundert Angeboten
- * gibt es zu viele moegliche Reihenfolgen, um sie zu zeichnen. Die Auswahl
- * bleibt Sache des Motors; gezeichnet wird nur der Rahmen darum.
+ * WARUM DIE ANGEBOTE NICHT IM BILD STEHEN: bei hundert Angeboten gibt es
+ * zu viele moegliche Reihenfolgen, um sie zu zeichnen. Die Auswahl bleibt
+ * Sache des Motors; gezeichnet wird nur der Rahmen darum.
  *
  * Die webapp_id kommt aus autoresponder_accounts, nie aus dem Request.
  */
@@ -125,13 +128,18 @@ class ArYearFunnelController
         $db = Database::getInstance();
         $jobs = [];
         foreach ($db->query(
-            "SELECT kind, status, cursor_pos, total, message FROM ar_year_jobs
+            "SELECT kind, status, cursor_pos, total, message, payload FROM ar_year_jobs
               WHERE flow_id = ? ORDER BY id ASC", [$id]) ?: [] as $j) {
+            $p = json_decode((string)($j->payload ?? '{}'), true) ?: [];
             $jobs[(string)$j->kind] = [
                 'status'  => (string)$j->status,
                 'done'    => (int)$j->cursor_pos,
                 'total'   => (int)$j->total,
                 'message' => (string)$j->message,
+                'made'    => (int)($p['made'] ?? 0),
+                'dupes'   => (int)($p['dupes'] ?? 0),
+                // Gedeckelt: die Liste ist ein Hinweis, kein Protokoll.
+                'fails'   => array_slice(is_array($p['fails'] ?? null) ? $p['fails'] : [], 0, 20),
             ];
         }
 
@@ -173,12 +181,51 @@ class ArYearFunnelController
         Response::success([
             'jobs'    => $jobs,
             'offers'  => $offers,
+            'library' => $this->library($id, $offers),
             'active'  => (int)($run->n ?? 0),
             'ready'   => $this->ready($offers),
         ]);
     }
 
     // ────────────────────────────────────────────── intern
+
+    /**
+     * Wie lange die Bibliothek traegt.
+     *
+     * Ein Kontakt bekommt jeden Text hoechstens einmal — die Reichweite ist
+     * also die Zahl der Texte geteilt durch die Versandtage je Woche. Das
+     * ist eine Obergrenze: Ermuedung und Saison strecken sie in der Praxis,
+     * das Nachfassen bei Nichtoeffnern verbraucht sie schneller.
+     */
+    private function library(int $id, array $offers): array
+    {
+        $mails = 0;
+        foreach ($offers as $o) {
+            if ($o['status'] === 'active') $mails += (int)$o['mails'];
+        }
+
+        $perWeek = 4;
+        try {
+            $n = Database::getInstance()->queryOne(
+                "SELECT config FROM ar_flow_nodes
+                  WHERE flow_id = ? AND type = 'offer_engine' LIMIT 1", [$id]
+            );
+            if ($n) {
+                $c = json_decode((string)$n->config, true) ?: [];
+                $d = is_array($c['days'] ?? null) ? count($c['days']) : 0;
+                if ($d > 0) $perWeek = $d;
+            }
+        } catch (\Throwable $e) {
+            // Vorgabe bleibt stehen — eine Schaetzung ist besser als keine.
+        }
+
+        return [
+            'offers'   => count($offers),
+            'mails'    => $mails,
+            'per_week' => $perWeek,
+            'weeks'    => (int)floor($mails / max(1, $perWeek)),
+        ];
+    }
 
     /** Sendebereit, sobald wenigstens ein Angebot einen Text hat. */
     private function ready(array $offers): bool
