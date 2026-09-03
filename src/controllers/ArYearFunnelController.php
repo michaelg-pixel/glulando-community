@@ -1,23 +1,20 @@
 <?php
 /**
- * ArYearFunnelController v1.3 (03.09.2026)
- * v1.3: DER FORTSCHRITT SAGT JETZT DIE WAHRHEIT UND DIE REICHWEITE.
- *       • Zu jedem Auftrag kommen `made` (wirklich entstandene Angebote),
- *         `dupes` und `fails` (nicht lesbare Adressen samt Grund) mit.
- *         Ohne diese Liste sah der Nutzer "3 von 3 eingelesen" und dahinter
- *         ein einziges Angebot — er konnte nicht wissen, welche Links
- *         nachzutragen waeren.
- *       • Neu `library`: wie viele Angebote und Texte in der Bibliothek
- *         stehen und fuer wie viele Wochen das bei der eingestellten
- *         Taktung reicht. Eine Dauer-Kampagne, die in drei Wochen leer
- *         laeuft, ist keine Dauer-Kampagne — nur sieht man das sonst erst,
- *         wenn nichts mehr rausgeht.
+ * ArYearFunnelController v1.4 (03.09.2026)
+ * v1.4: STIL UND STIMME WERDEN MITGEGEBEN. `style` und `voice` kommen aus
+ *       dem Formular, werden gegen ArYearStyleCatalog geprueft und sofort
+ *       in ar_flows.persona geschrieben — bevor der Import laeuft, denn die
+ *       Texte entstehen erst danach und lesen die Wahl von dort.
+ *       WARUM SOFORT UND NICHT ERST BEIM SCHREIBEN: der Textauftrag laeuft
+ *       im Hintergrund, moeglicherweise Stunden spaeter. Er kennt den
+ *       Request nicht mehr — was nicht in der Datenbank steht, ist weg.
+ * v1.3: Fortschritt mit Fehlerliste und Reichweite der Bibliothek.
  * v1.2: Bauplan in ArYearFunnelGraph (Bedingungen und Neustart).
  * v1.1: Graph mit Weichen statt vier Knoten.
  *
  * Dauer-Kampagne mit Angebotsmotor.
  *
- * POST /api/v1/member/autoresponder/flows/year        {links, name, extra, days, hour, start}
+ * POST /api/v1/member/autoresponder/flows/year        {links, name, extra, days, hour, start, style, voice}
  * GET  /api/v1/member/autoresponder/flows/{id}/year   Fortschritt und Bibliothek
  *
  * WARUM DIE KAMPAGNE SOFORT ENTSTEHT, OBWOHL NOCH NICHTS GELESEN IST:
@@ -41,6 +38,7 @@ use Glulando\Core\Response;
 use Glulando\Services\ArLinkReader;
 use Glulando\Services\ArYearFunnelGraph;
 use Glulando\Services\ArYearImportService;
+use Glulando\Services\ArYearStyleCatalog as Style;
 use Glulando\Services\AutoresponderAccountService;
 use Glulando\Services\AutoresponderFlowService as Flow;
 
@@ -75,6 +73,9 @@ class ArYearFunnelController
         if (!$days) $days = [1, 2, 4, 5];
         $hour = max(0, min(23, (int)($in['hour'] ?? 9)));
 
+        // Unbekannte Werte fallen im Katalog auf die Vorgabe zurueck.
+        $sv = Style::normalize($in['style'] ?? '', $in['voice'] ?? '');
+
         $id = Flow::create($ctx['wid'], $ctx['uid'], [
             'name'         => $name,
             'start'        => $start,
@@ -90,6 +91,10 @@ class ArYearFunnelController
             return;
         }
 
+        // Muss VOR dem Import stehen: der schreibt die Absenderfigur in
+        // dasselbe Feld und wuerde eine spaetere Wahl nicht mehr sehen.
+        $this->saveStyle($id, $sv);
+
         $job = ArYearImportService::queue($id, $ctx['wid'], $ctx['uid'], $urls,
             trim((string)($in['extra'] ?? '')));
         if ($job <= 0) {
@@ -104,6 +109,8 @@ class ArYearFunnelController
             'links' => count($urls),
             'nodes' => count($g['nodes']),
             'tags'  => $g['tags'],
+            'style' => $sv['style'],
+            'voice' => $sv['voice'],
         ], count($urls) . ' Links werden im Hintergrund eingelesen.', 201);
     }
 
@@ -182,12 +189,54 @@ class ArYearFunnelController
             'jobs'    => $jobs,
             'offers'  => $offers,
             'library' => $this->library($id, $offers),
+            'style'   => $this->styleOf($id),
             'active'  => (int)($run->n ?? 0),
             'ready'   => $this->ready($offers),
         ]);
     }
 
     // ────────────────────────────────────────────── intern
+
+    /**
+     * Stil und Stimme festhalten. JSON_SET statt Ueberschreiben, damit eine
+     * spaeter erzeugte Absenderfigur (rolle/ton/story) daneben Platz hat.
+     */
+    private function saveStyle(int $id, array $sv): void
+    {
+        try {
+            Database::getInstance()->execute(
+                "UPDATE ar_flows
+                    SET persona = JSON_SET(
+                          IF(persona IS NULL, JSON_OBJECT(), persona),
+                          '$.style', ?, '$.voice', ?)
+                  WHERE id = ?",
+                [$sv['style'], $sv['voice'], $id]
+            );
+        } catch (\Throwable $e) {
+            error_log('[ArYear] saveStyle: ' . $e->getMessage());
+        }
+    }
+
+    /** Gewaehlter Stil samt Beschriftung — fuer die Fortschrittsansicht. */
+    private function styleOf(int $id): array
+    {
+        $p = [];
+        try {
+            $r = Database::getInstance()->queryOne(
+                "SELECT persona FROM ar_flows WHERE id = ? LIMIT 1", [$id]
+            );
+            $d = $r ? json_decode((string)($r->persona ?? ''), true) : null;
+            if (is_array($d)) $p = $d;
+        } catch (\Throwable $e) {
+            // Vorgabe unten greift.
+        }
+        $sv = Style::normalize($p['style'] ?? '', $p['voice'] ?? '');
+        return [
+            'style' => $sv['style'],
+            'voice' => $sv['voice'],
+            'label' => Style::styleLabel($sv['style']),
+        ];
+    }
 
     /**
      * Wie lange die Bibliothek traegt.
