@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Route Loader v8.7
+ * glulando.de — Route Loader v8.8
+ * v8.8: + routes-ses-webhook.php (Amazon SES Events via SNS)
  * v8.7: + routes-wp-plugin.php (WP-Plugin Lizenz + DS24-Webhook + Update-Server)
  * v8.6: + routes-gc-meeting.php (Meeting + RSVP Endpoints für Group Coaching)
  * v8.5: + routes-launches-public.php (Public Unsubscribe-Endpoint fuer Launch-Mails)
@@ -17,6 +18,7 @@ return function (\Glulando\Core\Router $router) {
     $dir = __DIR__;
 
     (require $dir . '/routes-public.php')($router);
+    (require $dir . '/routes-ses-webhook.php')($router);
     (require $dir . '/routes-wp-plugin.php')($router);
     (require $dir . '/routes-launches-public.php')($router);
     (require $dir . '/routes-marketing.php')($router);
