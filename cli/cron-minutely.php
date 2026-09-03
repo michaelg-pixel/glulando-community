@@ -1,6 +1,18 @@
 <?php
 /**
- * glulando.de — Cron: Minutely v2.6
+ * glulando.de — Cron: Minutely v2.7
+ * v2.7 (03.09.2026): + ArFlow / ArYear (ar-flow-runner.php). Der Aufbau der
+ *         Dauer-Kampagnen (Links einlesen -> ar_year_offers, Mailtexte ->
+ *         ar_year_mails, Wochenbericht) lag ausschliesslich in
+ *         src/cron/ar-flow-cron.php — und dieser Aufruf stand NIE in der
+ *         Crontab (cli/setup-crons.sh kennt ihn nicht). Folge: die Auftraege
+ *         in ar_year_jobs blieben auf 'queued' mit cursor_pos 0 stehen, es
+ *         entstanden weder Angebote noch Mails. Die Kampagne zeigte ihre
+ *         Boxen, aber keine einzige E-Mail. Gleiche Ursache und gleiche
+ *         Loesung wie bei den Webinar-Mails in v2.0.
+ *         Ganz am Ende, weil Import und Texte die KI rufen und fremde Seiten
+ *         lesen (bis ~30 Sekunden); der eigene File-Lock im Runner verhindert
+ *         Ueberholen, falls ar-flow-cron.php doch noch eingetragen wird.
  * v2.6 (25.08.2026): + CampaignSalesCleanup (campaign-pin-runner.php v1.1).
  *         Eine Kampagne enthaelt zwei Verkaufs-Posts (Angebot + Last Call).
  *         Erschien der Last Call, stand der Angebots-Post vom Vortag weiter
@@ -162,4 +174,14 @@ try {
     (new \Glulando\Services\PostMailNotifyService())->run();
 } catch (\Throwable $e) {
     error_log('cron-minutely post mail notify error: ' . $e->getMessage());
+}
+
+// v2.7: Autoresponder — Flow-Versand + Aufbau der Dauer-Kampagnen.
+//       Ganz am Schluss: Import und Texte rufen die KI und lesen fremde
+//       Seiten. Eigener File-Lock im Runner.
+try {
+    require_once __DIR__ . '/../src/cron/ar-flow-runner.php';
+    runArFlowYear();
+} catch (\Throwable $e) {
+    error_log('cron-minutely ar-flow error: ' . $e->getMessage());
 }
