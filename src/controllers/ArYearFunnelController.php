@@ -1,6 +1,16 @@
 <?php
 /**
- * ArYearFunnelController v1.0 (27.08.2026)
+ * ArYearFunnelController v1.1 (03.09.2026)
+ * v1.1: DER GRAPH IST NICHT MEHR VIER KNOTEN GROSS. Bis v1.0 bestand die
+ *       Dauer-Kampagne aus Start, Markierung, Motor und Ende — ohne jede
+ *       Weiche. Es wurde nie gefragt, ob geoeffnet, geklickt oder gekauft
+ *       wurde, und am Ende war Schluss, auch wenn nie etwas gekauft wurde.
+ *       Der Bauplan liegt jetzt in ArYearFunnelGraph: Begruessung, erste
+ *       Sortierung nach Oeffnung, Motor, danach Auswertung nach Kauf und
+ *       Klick samt Neustart der Strecke bei Nichtkauf.
+ *       WARUM AUSGELAGERT: der Controller nimmt den Auftrag entgegen und
+ *       gibt Fortschritt zurueck. Der Bauplan ist eigene Arbeit und wird
+ *       sich haeufiger aendern als die Schnittstelle.
  *
  * Dauer-Kampagne mit Angebotsmotor.
  *
@@ -14,10 +24,9 @@
  * steht die Kampagne als Entwurf sofort da, der Auftrag laeuft im
  * Hintergrund, und der Fortschritt ist jederzeit abrufbar.
  *
- * WARUM DER GRAPH SO KLEIN IST: vier Knoten — Start, Markierung, Motor,
- * Ende. Die ganze Klugheit steckt nicht im Bild, sondern im Motor: bei
- * hundert Angeboten gibt es zu viele moegliche Reihenfolgen, um sie zu
- * zeichnen. Was gezeichnet waere, koennte man ohnehin nicht mehr lesen.
+ * WARUM DIE ANGEBOTE TROTZDEM NICHT IM BILD STEHEN: bei hundert Angeboten
+ * gibt es zu viele moegliche Reihenfolgen, um sie zu zeichnen. Die Auswahl
+ * bleibt Sache des Motors; gezeichnet wird nur der Rahmen darum.
  *
  * Die webapp_id kommt aus autoresponder_accounts, nie aus dem Request.
  */
@@ -27,10 +36,10 @@ namespace Glulando\Controllers;
 use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\ArLinkReader;
+use Glulando\Services\ArYearFunnelGraph;
 use Glulando\Services\ArYearImportService;
 use Glulando\Services\AutoresponderAccountService;
 use Glulando\Services\AutoresponderFlowService as Flow;
-use Glulando\Services\TagService;
 
 class ArYearFunnelController
 {
@@ -70,7 +79,7 @@ class ArYearFunnelController
         ]);
         if ($id <= 0) { Response::error('Kampagne konnte nicht angelegt werden.', 500); return; }
 
-        $g = $this->graph($start, $name, $days, $hour);
+        $g = ArYearFunnelGraph::build($start, $name, $days, $hour, $ctx['wid']);
         $save = Flow::saveGraph($id, $ctx['wid'], $g['nodes'], $g['edges']);
         if (!$save['ok']) {
             Flow::delete($id, $ctx['wid']);   // halbe Kampagne stiftet nur Verwirrung
@@ -90,6 +99,8 @@ class ArYearFunnelController
             'id'    => $id,
             'name'  => $name,
             'links' => count($urls),
+            'nodes' => count($g['nodes']),
+            'tags'  => $g['tags'],
         ], count($urls) . ' Links werden im Hintergrund eingelesen.', 201);
     }
 
@@ -168,32 +179,6 @@ class ArYearFunnelController
     }
 
     // ────────────────────────────────────────────── intern
-
-    /**
-     * Vier Knoten. Die Markierung vor dem Motor macht die Teilnehmer
-     * spaeter auffindbar — ohne sie liesse sich nicht filtern, wer in
-     * dieser Kampagne laeuft.
-     */
-    private function graph(string $start, string $name, array $days, int $hour): array
-    {
-        $slug = TagService::normalizeKey($name) ?: 'dauer';
-        $tag  = mb_substr('funnel-' . $slug, 0, 40);
-
-        return [
-            'nodes' => [
-                ['key' => 'n1', 'type' => $start,       'config' => [], 'x' => 300, 'y' => 40],
-                ['key' => 'n2', 'type' => 'tag_add',    'config' => ['tag' => $tag], 'x' => 300, 'y' => 200],
-                ['key' => 'n3', 'type' => 'offer_engine',
-                 'config' => ['days' => $days, 'hour' => $hour], 'x' => 300, 'y' => 360],
-                ['key' => 'n4', 'type' => 'end',        'config' => [], 'x' => 300, 'y' => 540],
-            ],
-            'edges' => [
-                ['from' => 'n1', 'port' => 'out', 'to' => 'n2'],
-                ['from' => 'n2', 'port' => 'out', 'to' => 'n3'],
-                ['from' => 'n3', 'port' => 'out', 'to' => 'n4'],
-            ],
-        ];
-    }
 
     /** Sendebereit, sobald wenigstens ein Angebot einen Text hat. */
     private function ready(array $offers): bool
