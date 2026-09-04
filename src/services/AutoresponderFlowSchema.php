@@ -1,6 +1,19 @@
 <?php
 /**
- * AutoresponderFlowSchema v1.7 (04.09.2026)
+ * AutoresponderFlowSchema v1.8 (04.09.2026)
+ * v1.8: BEDINGUNG "GEKAUFT" AUF EIN BESTIMMTES PRODUKT. Die Weiche fragte
+ *       bisher nur "hat dieser Kontakt ueberhaupt irgendwann etwas
+ *       gekauft". Wer zwei Produkte verkauft, konnte damit nicht trennen:
+ *       ein Kaeufer von Produkt A galt in der Verkaufsstrecke fuer
+ *       Produkt B als Kunde und rutschte in den Ja-Weg — also in die
+ *       Auslieferung eines Produkts, das er nie gekauft hat.
+ *       Neu: `product_id` bei `check = purchased`. Leer bleibt die alte
+ *       Bedeutung (irgendein Kauf), damit bestehende Ablaeufe sich nicht
+ *       stillschweigend aendern.
+ *       Die Angabe wird NICHT erzwungen — anders als bei `clicked_url`,
+ *       wo eine leere Angabe auf alles oder nichts zutraefe. Hier ist
+ *       "irgendein Kauf" eine sinnvolle Frage.
+ *
  * v1.7: SECHS ELEMENTE AUS DER PALETTE GENOMMEN. `push`, `grant`,
  *       `webhook`, `flow_start`, `flow_stop` und `notify_owner` standen im
  *       Katalog, waren aber an keiner Stelle umgesetzt: der Runner kennt
@@ -403,6 +416,11 @@ class AutoresponderFlowSchema
              * Absichtlich ein Teilstueck: an echten Links haengen Kampagnen-,
              * Partner- und Sitzungsparameter, eine exakte Adresse traefe
              * deshalb praktisch nie zu.
+             *
+             * `purchased` traegt optional eine Produkt-Id. Leer = irgendein
+             * Kauf (so war es bis v1.7). Mit Angabe zaehlt nur genau dieses
+             * Produkt — sonst gilt der Kaeufer von Produkt A in der Strecke
+             * fuer Produkt B faelschlich als Kunde.
              */
             case 'condition':
                 $check = in_array(($c['check'] ?? 'opened'), self::CHECKS, true)
@@ -411,6 +429,9 @@ class AutoresponderFlowSchema
                 if ($check === 'has_tag') $out['tag'] = TagService::normalizeKey((string)($c['tag'] ?? ''));
                 if ($check === 'clicked_url') {
                     $out['url_contains'] = mb_substr(trim((string)($c['url_contains'] ?? '')), 0, 120);
+                }
+                if ($check === 'purchased') {
+                    $out['product_id'] = mb_substr(trim((string)($c['product_id'] ?? '')), 0, 40);
                 }
                 return $out;
 
