@@ -1,43 +1,36 @@
 <?php
 /**
- * ArSalesService v1.4 (04.09.2026)
+ * ArSalesService v1.5 (04.09.2026)
+ *
+ * v1.5: PLATZHALTER {amount_gross} ENTFERNT. Digistore24 weist ihn im
+ *       Affiliate-Postback zurueck ("Fehlerhafte Platzhalter in
+ *       Postback-Url") — als Affiliate bekommt man den Bruttoumsatz des
+ *       Verkaeufers nicht, nur die eigene Provision. Die Adresse liess
+ *       sich zwar speichern, aber jeder gemeldete Kauf haette die
+ *       ungeloeste Zeichenkette uebertragen.
+ *       FOLGE: ar_sales.amount bleibt leer, ar_sales.commission traegt
+ *       die Provision. Das ist die ehrliche Darstellung — ein erfundener
+ *       Umsatz waere schlimmer als ein leeres Feld.
  *
  * v1.4: KAUF-TAGS AUCH BEIM AFFILIATE-VERKAUF. Bisher wurde beim
  *       Fremdprodukt zwar gestoppt und `meta.purchased` gesetzt, aber
  *       kein Tag vergeben — mit der Begruendung, ein Tag wuerde jede
  *       Kampagne mit dem Startelement "Tag wird vergeben" ausloesen.
  *       Genau das ist inzwischen der gewollte Weg: Verkaufskampagne endet
- *       beim Kauf, Tag uebergibt an die Folgekampagne. Ohne Tag war der
- *       Affiliate-Weg die einzige Stelle, an der die Uebergabe fehlte —
- *       der Kaeufer fiel am Ende der Strecke ins Leere.
- *
+ *       beim Kauf, Tag uebergibt an die Folgekampagne.
  *       ZWEI TAGS, wie beim eigenen Produkt (ArDigistoreController):
- *       `kaeufer` allgemein und `gekauft-{produktID}` produktgenau. Gleiche
- *       Schluessel auf beiden Wegen, damit EINE Folgekampagne fuer beide
- *       Faelle reicht.
- *
+ *       `kaeufer` allgemein und `gekauft-{produktID}` produktgenau.
  *       BEI RUECKGABE wird `kaeufer` wieder entzogen und
  *       `rueckerstattung` gesetzt. Der Merker `meta.purchased` bleibt
  *       unangetastet (siehe v1.3) — der Tag ist die Steuergroesse, der
  *       Merker die Historie.
- *
- * v1.3: Ein zugeordneter Affiliate-Kauf setzt jetzt zusaetzlich
+ * v1.3: Ein zugeordneter Affiliate-Kauf setzt zusaetzlich
  *       `contacts.meta.purchased`. Ohne das lief die Verzweigung
- *       "Gekauft?" im Ablauf immer auf "Nein": sie liest meta.purchased,
- *       und das schrieb bisher nur der Verkaeufer-IPN (eigene Produkte).
- *       Der Kaufstopp funktionierte davon unabhaengig — hier geht es
- *       allein darum, dass die Kampagne den Kauf auch SEHEN kann.
- *       Bei Ruecker­stattung wird der Merker NICHT entfernt — der eigene
- *       IPN tut das ebenfalls nicht, und ein zurueckgegebenes Fremd-
- *       produkt darf einen echten Kauf nicht ueberschreiben.
+ *       "Gekauft?" im Ablauf immer auf "Nein".
  * v1.2: Nach der Verbuchung wird ArPurchaseStopService angestossen —
  *       ein Kaeufer soll die Verkaufsmails zu diesem Produkt nicht
- *       weiter bekommen. Bewusst NACH dem Speichern und in einem
- *       eigenen try/catch: der Verkauf ist dann schon sicher abgelegt,
- *       ein Problem beim Stoppen darf ihn nicht entwerten.
- * v1.1: Host-Pruefung als Endungsvergleich statt fester Liste — sonst
- *       faellt jede Landes- oder Unterdomain durchs Raster und der Kauf
- *       waere nicht mehr zuzuordnen.
+ *       weiter bekommen.
+ * v1.1: Host-Pruefung als Endungsvergleich statt fester Liste.
  *
  * Affiliate-Verkaeufe aus Kampagnen-Mails messbar machen.
  *
@@ -92,14 +85,21 @@ class ArSalesService
         return $given !== '' && hash_equals(self::key($wid), $given);
     }
 
-    /** Die Adresse, die der Kunde bei Digistore24 hinterlegt. */
+    /**
+     * Die Adresse, die der Kunde bei Digistore24 hinterlegt.
+     *
+     * NUR PLATZHALTER, DIE DAS AFFILIATE-POSTBACK KENNT. {amount_gross}
+     * gehoert nicht dazu (v1.5) — Digistore24 weist die Adresse damit als
+     * fehlerhaft zurueck. Wer hier etwas ergaenzt, prueft es vorher in der
+     * Anbindung mit "Verbindung testen".
+     */
     public static function postbackUrl(int $wid): string
     {
         $host = $_ENV['APP_HOST'] ?? ($_SERVER['HTTP_HOST'] ?? 'glulando.de');
         return 'https://' . $host . '/api/v1/webhooks/ds24-postback/' . $wid
             . '?k=' . self::key($wid)
             . '&cid={cid}&order={order_id}&event={order_type}'
-            . '&amount={amount_affiliate}&gross={amount_gross}&currency={currency}'
+            . '&amount={amount_affiliate}&currency={currency}'
             . '&product={product_id}&pname={product_name}&seq={pay_sequence_no}';
     }
 
@@ -166,8 +166,8 @@ class ArSalesService
     /**
      * Verbucht ein Postback.
      *
-     * @param array $in cid, order, event, amount, gross, currency,
-     *                  product, pname, seq
+     * @param array $in cid, order, event, amount, currency, product,
+     *                  pname, seq
      * @return bool true = gespeichert oder bereits bekannt
      */
     public static function record(int $wid, array $in): bool
@@ -182,6 +182,8 @@ class ArSalesService
         $cid = trim((string)($in['cid'] ?? ''));
         [$sendId, $flowId, $contactId] = self::resolve($wid, $cid);
 
+        // `gross` kommt seit v1.5 nicht mehr mit — bleibt der Vollstaendig-
+        // keit halber lesbar, falls es spaeter wieder einen Weg dafuer gibt.
         $commission = self::money($in['amount'] ?? null);
         $amount     = self::money($in['gross'] ?? null);
         if ($status === 'refund' || $status === 'chargeback') {
@@ -221,8 +223,6 @@ class ArSalesService
         }
 
         // v1.2: Werbung fuer ein gekauftes Produkt beenden.
-        // Beide Wege sind in sich wiederholbar — eine doppelte Zustellung
-        // richtet hier nichts an.
         try {
             if ($status === 'sale') {
                 ArPurchaseStopService::onSale($wid, $contactId, $flowId, $product, $order);
@@ -245,8 +245,7 @@ class ArSalesService
         }
 
         // v1.4: Uebergabe an die Folgekampagne. Nur bei der Erstzahlung —
-        // bei einer Rate oder Abo-Zahlung ist der Tag laengst gesetzt, und
-        // ein erneutes Setzen brauchte niemand.
+        // bei einer Rate oder Abo-Zahlung ist der Tag laengst gesetzt.
         try {
             if ($contactId && $status === 'sale' && $seq <= 1) {
                 self::tagBuyer($wid, (int)$contactId, $product);
