@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando.de — SendingDomainService v1.1 (25.08.2026)
+ * glulando.de — SendingDomainService v1.2 (04.09.2026)
+ * v1.2: glulando.de stand in derselben Liste wie GMX und Gmail. Wer die
+ *       eigene Plattform-Domain eintrug, las "Unter einer Freemail-Adresse
+ *       kann nicht versendet werden" — eine Meldung, die auf die Eingabe
+ *       nicht zutrifft und deshalb wie ein Defekt wirkt. Jetzt zwei
+ *       getrennte Listen mit je eigener Begruendung. Zusaetzlich darf der
+ *       Betreiber (role = superadmin) die Plattform-Domain verwenden; die
+ *       Sperre schuetzt vor fremden Kunden, nicht vor dem Eigentuemer.
  * v1.1: Umlaute direkt als UTF-8. In einfachen Anfuehrungszeichen wird
  *       \u00e4 NICHT ausgewertet — der Kunde haette "bestaetigen" als
  *       "best\u00e4tigen" gelesen. Zusaetzlich Umlautdomains (IDN) ueber
@@ -45,13 +52,21 @@ class SendingDomainService
     /** Bounce-Subdomain liegt bei UNS — der Kunde braucht keinen SPF-Satz. */
     public const MAIL_FROM = 'bounce.glulando.de';
 
-    /** Domains, unter denen niemand senden kann. Frueh abfangen spart Support. */
-    private const BLOCKED = [
+    /**
+     * Freemail-Anbieter. Die Domain gehoert dem Kunden nicht, DKIM ist dort
+     * nicht setzbar — frueh abfangen spart Support.
+     */
+    private const FREEMAIL = [
         'gmail.com', 'googlemail.com', 'web.de', 'gmx.de', 'gmx.net', 'gmx.at',
         't-online.de', 'yahoo.de', 'yahoo.com', 'outlook.de', 'outlook.com',
         'hotmail.de', 'hotmail.com', 'icloud.com', 'aol.com', 'freenet.de',
-        'glulando.de',
     ];
+
+    /**
+     * Eigene Plattform-Domains. Gesperrt aus Reputationsgruenden, NICHT weil
+     * es Freemail waere — der Betreiber selbst darf sie nutzen.
+     */
+    private const PLATFORM = ['glulando.de'];
 
     // ────────────────────────────────────────────── Zustand
 
@@ -117,8 +132,11 @@ class SendingDomainService
         if (!preg_match('/^(?=.{4,190}$)([a-z0-9](-?[a-z0-9])*\.)+[a-z]{2,24}$/', $domain)) {
             return ['ok' => false, 'error' => 'Das sieht nicht wie eine Domain aus. Ohne https:// und ohne Pfad eintragen.'];
         }
-        if (in_array($domain, self::BLOCKED, true)) {
-            return ['ok' => false, 'error' => 'Unter einer Freemail-Adresse kann nicht versendet werden. Du brauchst eine eigene Domain.'];
+        if (in_array($domain, self::FREEMAIL, true)) {
+            return ['ok' => false, 'error' => 'Unter einer Freemail-Adresse (GMX, Web.de, Gmail) kann nicht versendet werden. Du brauchst eine eigene Domain.'];
+        }
+        if (in_array($domain, self::PLATFORM, true) && !self::isOperator($userId)) {
+            return ['ok' => false, 'error' => $domain . ' ist die Domain der Plattform und kann nicht als Absenderdomain genutzt werden. Bitte trage deine eigene Domain ein.'];
         }
 
         try {
@@ -134,6 +152,26 @@ class SendingDomainService
         } catch (\Throwable $e) {
             error_log('[SendingDomain] setDomain: ' . $e->getMessage());
             return ['ok' => false, 'error' => 'Domain konnte nicht gespeichert werden.'];
+        }
+    }
+
+    /**
+     * Nur der Betreiber darf die Plattform-Domain als Absender setzen.
+     * Bewusst eng auf `superadmin` — ein Tenant-Admin ist damit nicht gemeint.
+     * Fehlschlag heisst "kein Betreiber": im Zweifel sperren, nicht oeffnen.
+     */
+    private static function isOperator(int $userId): bool
+    {
+        if ($userId <= 0) return false;
+        try {
+            $row = Database::getInstance()->queryOne(
+                "SELECT role FROM users WHERE id = ? LIMIT 1",
+                [$userId]
+            );
+            return $row !== null && (string)($row->role ?? '') === 'superadmin';
+        } catch (\Throwable $e) {
+            error_log('[SendingDomain] isOperator: ' . $e->getMessage());
+            return false;
         }
     }
 
