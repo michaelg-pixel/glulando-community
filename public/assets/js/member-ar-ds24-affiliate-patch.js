@@ -1,5 +1,12 @@
 /**
- * member-ar-ds24-affiliate-patch.js v1.0 (04.09.2026)
+ * member-ar-ds24-affiliate-patch.js v1.1 (04.09.2026)
+ *
+ * v1.1: KENNZAHL "UMSATZ" ENTFERNT. Digistore24 meldet einem Affiliate
+ *       den Bruttoumsatz des Verkaeufers nicht — der Platzhalter dafuer
+ *       wird sogar abgelehnt (siehe ArSalesService v1.5). Die Kachel haette
+ *       also dauerhaft 0,00 EUR gezeigt und wie ein Fehler ausgesehen.
+ *       Geblieben ist, was messbar ist: Verkaeufe, davon zugeordnet,
+ *       Provision.
  *
  * Menuepunkt "Digistore24" in der Autoresponder-Schiene, dahinter ein
  * Blatt mit der S2S-Postback-Adresse und den verbuchten Verkaeufen.
@@ -84,6 +91,7 @@
       '.gl-arda-note{font-size:11.5px;line-height:1.6;color:#94a3b8;margin-top:9px}' +
       '.gl-arda-kpis{display:grid;grid-template-columns:1fr 1fr;gap:8px}' +
       '.gl-arda-kpi{background:#F8FAFC;border:1px solid #e2e8f0;border-radius:11px;padding:10px 11px}' +
+      '.gl-arda-kpi.wide{grid-column:1 / -1}' +
       '.gl-arda-kpi span{display:block;font-size:10.5px;font-weight:700;text-transform:uppercase;' +
         'letter-spacing:.4px;color:#94a3b8}' +
       '.gl-arda-kpi b{display:block;font-size:16px;margin-top:3px;color:#0f172a}' +
@@ -130,16 +138,21 @@
   }
 
   // ── Bausteine ────────────────────────────────────────────────────
+  /**
+   * Kein "Umsatz" (v1.1): als Affiliate bekommt man nur die eigene
+   * Provision gemeldet. Eine Kachel, die immer 0,00 zeigt, sieht aus wie
+   * ein Fehler und laesst an den uebrigen Zahlen zweifeln.
+   */
   function kpis(t) {
     t = t || {};
-    var box = function (l, v) {
-      return '<div class="gl-arda-kpi"><span>' + esc(l) + '</span><b>' + v + '</b></div>';
+    var box = function (l, v, wide) {
+      return '<div class="gl-arda-kpi' + (wide ? ' wide' : '') + '"><span>' +
+        esc(l) + '</span><b>' + v + '</b></div>';
     };
     return '<div class="gl-arda-kpis">' +
       box('Verk\u00e4ufe', Number(t.count || 0)) +
       box('davon zugeordnet', Number(t.attributed || 0)) +
-      box('Provision', money(t.commission, 'EUR')) +
-      box('Umsatz', money(t.revenue, 'EUR')) + '</div>';
+      box('Provision', money(t.commission, 'EUR'), true) + '</div>';
   }
 
   function saleRow(s) {
@@ -186,7 +199,8 @@
         : '<div class="gl-arda-empty">Noch kein Verkauf eingegangen. Solange hier ' +
           'nichts steht, ist entweder die Adresse in Digistore24 noch nicht ' +
           'hinterlegt \u2014 oder es gab noch keinen Kauf \u00fcber deinen Link. ' +
-          'Digistore24 bietet dort einen Testaufruf an.</div>');
+          'Ein Verbindungstest z\u00e4hlt hier bewusst nicht mit: er wird erkannt ' +
+          'und nicht als Verkauf verbucht.</div>');
   }
 
   // ── Blatt ────────────────────────────────────────────────────────
