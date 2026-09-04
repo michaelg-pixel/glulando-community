@@ -1,6 +1,21 @@
 <?php
 /**
- * ar-flow-cron.php v1.2 (27.08.2026)
+ * ar-flow-cron.php v1.3 (04.09.2026)
+ * v1.3: + kontaktbasierte Sequenzen (ArSequenceRunnerService). Sie hatten
+ *       bisher gar keinen Versand: AutoresponderSequenceService legt
+ *       Schritte und Einschreibungen an, EmailSequenceService bedient nur
+ *       Mitglieder (JOIN users). Zwischen beidem lag eine Luecke, in der
+ *       Sequenzen aussahen, als liefen sie.
+ *
+ *       WARUM HIER UND NICHT IN EINEM EIGENEN CRON: der Lauf ist bereits
+ *       minuetlich, hat dieselbe Sperre und dieselbe Zeitgrenze. Ein
+ *       zweiter Eintrag waere eine zweite Stelle, an der jemand vergisst,
+ *       ihn einzutragen — und genau daran ist der Versand schon einmal
+ *       gescheitert.
+ *
+ *       WARUM NACH DEN KAMPAGNEN: die grafischen Kampagnen sind der
+ *       zeitkritische Teil (Bedingungen mit Fristen). Bricht der Lauf in
+ *       der Zeitgrenze ab, sollen sie bereits durch sein.
  * v1.2: + Wochenauswertung (ArYearCoachService). Sie prueft selbst, ob
  *       eine Kampagne faellig ist — der Zeitstempel in ar_year_jobs ist
  *       zugleich die Sperre. Ein eigener Wochen-Cron waere eine zweite
@@ -66,6 +81,18 @@ try {
     }
 } catch (\Throwable $e) {
     echo date('Y-m-d H:i:s') . '  ArFlow Fehler: ' . $e->getMessage() . "\n";
+}
+
+// ── Kontaktbasierte Sequenzen (v1.3). Eigener Try-Block: faellt der
+//    Sequenzversand aus, sollen die Kampagnen trotzdem gelaufen sein.
+try {
+    $q = \Glulando\Services\ArSequenceRunnerService::tick();
+    if ($q['enrolled'] || $q['sent'] || $q['done']) {
+        echo date('Y-m-d H:i:s') . "  ArSeq: {$q['enrolled']} neu, {$q['sent']} Mails, " .
+             "{$q['done']} beendet\n";
+    }
+} catch (\Throwable $e) {
+    echo date('Y-m-d H:i:s') . '  ArSeq Fehler: ' . $e->getMessage() . "\n";
 }
 
 // ── Aufbau der Dauer-Kampagnen. Jeder Schritt eigenstaendig gekapselt:
