@@ -1,6 +1,29 @@
 <?php
 /**
- * AutoresponderFlowSchema v1.6 (27.08.2026)
+ * AutoresponderFlowSchema v1.7 (04.09.2026)
+ * v1.7: SECHS ELEMENTE AUS DER PALETTE GENOMMEN. `push`, `grant`,
+ *       `webhook`, `flow_start`, `flow_stop` und `notify_owner` standen im
+ *       Katalog, waren aber an keiner Stelle umgesetzt: der Runner kennt
+ *       sie nicht (er schaltet stillschweigend zum naechsten Element
+ *       weiter) und der Node-Editor hat keine Felder dafuer ("Dieses
+ *       Element hat keine Einstellungen"). Wer sie benutzt hat, hat einen
+ *       Ablauf gebaut, der aussieht als funktioniere er.
+ *
+ *       AUSGEBLENDET STATT UMGESETZT: jedes dieser Elemente ist ein
+ *       eigenes Vorhaben (Push braucht ein Nutzerkonto, das ein blosser
+ *       Kontakt nicht hat; Freischalten braucht Kurs- und Space-Rechte;
+ *       Webhook braucht eine Absicherung gegen interne Adressen). Ein
+ *       halb gebautes Element ist schlimmer als keines.
+ *
+ *       DIE REINIGUNGSREGELN DER SECHS BLEIBEN STEHEN — sie kosten
+ *       nichts und die Elemente koennen ohne Suchen wieder eingehaengt
+ *       werden. Bestehende Ablaeufe sind nicht betroffen: kein
+ *       gespeicherter Knoten hat einen dieser Typen.
+ *
+ *       Verkettung von Kampagnen laeuft weiterhin ueber Tags: "Tag setzen"
+ *       am Ende der einen, "Tag wird vergeben" als Start der naechsten.
+ *       Das ist umgesetzt, sichtbar und nachvollziehbar.
+ *
  * v1.6: BEDINGUNG AUF EINEN BESTIMMTEN LINK. Bisher kannte die Bedingung
  *       nur "irgendein Klick in irgendeiner Mail dieser Kampagne". Wer
  *       zwei Angebote in einer Strecke bewirbt, konnte die beiden Gruppen
@@ -79,6 +102,10 @@ class AutoresponderFlowSchema
     /**
      * Katalog der Knoten. Steuert Palette, Ports und Pruefung gleichzeitig —
      * damit Oberflaeche und Backend nicht auseinanderlaufen koennen.
+     *
+     * WAS HIER STEHT, MUSS DER RUNNER KOENNEN. Siehe v1.7: ein Element im
+     * Katalog, das ArFlowRunnerService nicht verarbeitet, wird kommentarlos
+     * uebersprungen — und niemand merkt es.
      */
     public static function catalog(): array
     {
@@ -106,25 +133,14 @@ class AutoresponderFlowSchema
              'hint' => "Ja = im Monat senden, Nein = Block \u{00FC}berspringen.",
              'ports' => ['yes', 'no']],
             ['type' => 'tag_add',    'group' => 'action', 'label' => 'Tag setzen',
-             'hint' => 'Markiert den Kontakt.', 'ports' => ['out']],
+             'hint' => "Markiert den Kontakt \u{2014} startet Kampagnen mit diesem Tag.",
+             'ports' => ['out']],
             ['type' => 'tag_remove', 'group' => 'action', 'label' => 'Tag entfernen',
              'hint' => 'Nimmt eine Markierung zurueck.', 'ports' => ['out']],
             ['type' => 'condition',  'group' => 'action', 'label' => 'Bedingung',
              'hint' => 'Teilt den Weg in Ja und Nein.', 'ports' => ['yes', 'no']],
             ['type' => 'split',      'group' => 'action', 'label' => 'A/B-Split',
              'hint' => 'Teilt den Strom zufaellig in zwei Wege.', 'ports' => ['yes', 'no']],
-            ['type' => 'push',       'group' => 'action', 'label' => 'Push senden',
-             'hint' => 'Nur an Kontakte mit Push-Erlaubnis.', 'ports' => ['out']],
-            ['type' => 'grant',      'group' => 'action', 'label' => 'Zugang freischalten',
-             'hint' => 'Kurs oder Space fuer den Kontakt oeffnen.', 'ports' => ['out']],
-            ['type' => 'webhook',    'group' => 'action', 'label' => 'Webhook senden',
-             'hint' => 'Schickt die Kontaktdaten an eine Adresse.', 'ports' => ['out']],
-            ['type' => 'flow_start', 'group' => 'action', 'label' => 'Kampagne starten',
-             'hint' => 'Bucht den Kontakt in eine andere Kampagne.', 'ports' => ['out']],
-            ['type' => 'flow_stop',  'group' => 'action', 'label' => 'Kampagne stoppen',
-             'hint' => 'Nimmt den Kontakt aus einer Kampagne.', 'ports' => ['out']],
-            ['type' => 'notify_owner', 'group' => 'action', 'label' => 'Dich benachrichtigen',
-             'hint' => 'Meldung an dich, nicht an den Kontakt.', 'ports' => ['out']],
             ['type' => 'end',        'group' => 'action', 'label' => 'Ende',
              'hint' => 'Kontakt verlaesst die Kampagne.', 'ports' => []],
         ];
@@ -223,17 +239,9 @@ class AutoresponderFlowSchema
             if ($n['type'] === 'start_tag' && ($n['config']['tag'] ?? '') === '') {
                 return ['ok' => false, 'msg' => 'Dem Startelement fehlt der Tag.'];
             }
-            if ($n['type'] === 'webhook' && ($n['config']['url'] ?? '') === '') {
-                return ['ok' => false, 'msg' => 'Dem Webhook fehlt eine gueltige https-Adresse.'];
-            }
-            if ($n['type'] === 'push' && trim((string)($n['config']['title'] ?? '')) === '') {
-                return ['ok' => false, 'msg' => 'Der Push-Nachricht fehlt der Titel.'];
-            }
-            if ($n['type'] === 'grant' && (int)($n['config']['ref_id'] ?? 0) <= 0) {
-                return ['ok' => false, 'msg' => 'Beim Freischalten fehlt die Kurs- oder Space-Nummer.'];
-            }
-            if ($n['type'] === 'flow_start' && (int)($n['config']['flow_id'] ?? 0) <= 0) {
-                return ['ok' => false, 'msg' => 'Es fehlt die Nummer der zu startenden Kampagne.'];
+            if (in_array($n['type'], ['tag_add', 'tag_remove'], true)
+                && ($n['config']['tag'] ?? '') === '') {
+                return ['ok' => false, 'msg' => 'Einem Tag-Element fehlt der Tag.'];
             }
             // Ohne Textstueck traefe die Pruefung auf alles oder nichts zu.
             if ($n['type'] === 'condition'
@@ -292,6 +300,13 @@ class AutoresponderFlowSchema
 
     // ────────────────────────────────────────────── intern
 
+    /**
+     * Die Regeln fuer push/grant/webhook/flow_start/flow_stop/notify_owner
+     * bleiben stehen, obwohl die Elemente seit v1.7 nicht mehr im Katalog
+     * sind: sie kosten nichts und ersparen bei einer spaeteren Umsetzung
+     * das Nachbauen. Erreicht werden sie derzeit nicht — sanitize() wirft
+     * unbekannte Typen vorher weg.
+     */
     private static function cleanConfig(string $type, $cfg): array
     {
         $c = is_array($cfg) ? $cfg : [];
