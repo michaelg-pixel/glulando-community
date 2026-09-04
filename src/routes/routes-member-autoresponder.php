@@ -1,6 +1,11 @@
 <?php
 /**
- * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.27 (03.09.2026)
+ * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.28 (04.09.2026)
+ * v1.28: + GET /flows/{id}/year/mails (ArYearMailsController): die Texte
+ *       der Dauer-Kampagne. Bisher standen sie nirgends — die Buehne
+ *       zeichnet nur den Rahmen, die Mails liegen in der Bibliothek.
+ *       Der Pfad ist tiefer als /flows/{id}/year und steht deshalb DAVOR,
+ *       sonst faengt die Wildcard das Wort "mails" nicht mehr richtig ein.
  * v1.27: + GET/POST /style (MemberArStyleController): Schreibstil des
  *       Kontos (Copywriting-Framework AIDA/PAS/BAB/HSO/4U + eigene
  *       Tonalitaet). Gilt fuer alle KI-Texter (Kampagnen-Einzelmails,
@@ -115,6 +120,7 @@ use Glulando\Controllers\MemberArContactsExtController;
 use Glulando\Controllers\MemberArEngagementController;
 use Glulando\Controllers\ArFunnelAiController;
 use Glulando\Controllers\ArYearFunnelController;
+use Glulando\Controllers\ArYearMailsController;
 use Glulando\Middleware\AuthMiddleware;
 
 return function ($router) {
@@ -266,6 +272,9 @@ return function ($router) {
 
         // Dauer-Kampagne mit Angebotsmotor (viele Links, laeuft ueber Monate).
         $r->post('/flows/year', [ArYearFunnelController::class, 'create']);
+
+        // Tiefer als /flows/{id}/year — muss deshalb davor stehen.
+        $r->get('/flows/{id}/year/mails', [ArYearMailsController::class, 'index']);
 
         // Tiefer als /flows/{id} — muss deshalb davor stehen.
         $r->get('/flows/{id}/year', [ArYearFunnelController::class, 'status']);
