@@ -1,5 +1,13 @@
 /**
- * member-ar-testmail.js v1.0 (04.09.2026)
+ * member-ar-testmail.js v1.1 (04.09.2026)
+ *
+ * v1.1: Eine leere Antwort (`null`) gilt als Fehler. Nicht jede Fassung des
+ *       API-Clients wirft bei einem Fehlschlag — manche liefern still
+ *       nichts zurueck. Ohne diese Pruefung haette die Oberflaeche
+ *       "unterwegs" gemeldet, obwohl nichts gesendet wurde. Eine falsche
+ *       Erfolgsmeldung ist hier teurer als gar keine: man haelt die Mail
+ *       fuer geprueft.
+ * v1.0: Erste Fassung.
  *
  * Ein Knopf "Testmail senden" an JEDER Mail — im Kampagnen-Blatt
  * (member-ar-node-editor.js), in der Sequenz-Buehne (member-ar-seq-editor.js)
@@ -115,7 +123,7 @@
         if (!r.ok || (j && j.success === false)) {
           throw new Error((j && (j.message || j.error)) || 'Versand fehlgeschlagen');
         }
-        return j;
+        return j || {};
       });
     });
   }
@@ -170,7 +178,11 @@
         body_html: body,
         cta_url: val(set.url).trim(),
         cta_text: val(set.text).trim()
-      }).then(function () {
+      }).then(function (r) {
+        // Leere Antwort = Fehlschlag, siehe Kopf v1.1.
+        if (r === null || r === undefined || r === false) {
+          throw new Error('Testmail konnte nicht gesendet werden');
+        }
         ok('Testmail unterwegs an ' + to);
         bg.remove();
       }).catch(function (e2) {
