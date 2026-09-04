@@ -1,5 +1,14 @@
 /**
- * member-ar-mail-ds24-cta-patch.js v1.0 (04.09.2026)
+ * member-ar-mail-ds24-cta-patch.js v1.1 (04.09.2026)
+ *
+ * v1.1 — GILT JETZT FUER ALLE DREI MAIL-EDITOREN. Bisher hing die
+ *       Produktwahl allein am Kampagnen-Blatt (#f-cta_url). Auf der
+ *       Sequenzseite und in der Sequenz-Buehne musste der Bestell-Link
+ *       weiter von Hand abgetippt werden — obwohl dort dieselbe Mail
+ *       entsteht. Statt am Blatt (.gl-arne-bg) haengt der Waechter
+ *       deshalb jetzt am Feld selbst, so wie Spam-Ampel, Vorlagen und
+ *       Vorschau es auch tun. Abgedeckt: f-* (Kampagne),
+ *       sq-* (Sequenz-Buehne), sqp-* (Sequenzseite).
  *
  * Eigene Digistore24-Produkte MITTEN im Funnel bewerben.
  *
@@ -9,24 +18,24 @@
  * und abtippen. Jetzt steht die Produktliste des eigenen Kontos direkt im
  * Mail-Element und setzt Link und Beschriftung.
  *
- * WARUM EIN WAECHTER UND KEINE HUELLE UM DEN EDITOR: member-ar-node-editor.js
- * traegt alle Knotentypen in einer Datei. Eine Huelle um open() muesste das
- * ganze Mail-Blatt nachbauen, um ein Feld zu ergaenzen. Der Waechter wartet
- * stattdessen auf ein offenes Blatt mit dem Feld #f-cta_url und haengt sich
- * daran — der Editor selbst bleibt unberuehrt.
- *
- * WAS GESPEICHERT WIRD: nichts Eigenes. Der Link landet in config.cta_url,
- * genau wie eine von Hand eingetippte Adresse. Damit aendert sich am
- * Speicherformat und am Versand nichts.
+ * WAS GESPEICHERT WIRD: nichts Eigenes. Der Link landet im vorhandenen
+ * Feld cta_url, genau wie eine von Hand eingetippte Adresse. Damit aendert
+ * sich am Speicherformat und am Versand nichts.
  *
  * Backend: GET /member/autoresponder/ds24-own/products
- * Kein MutationObserver — Intervall mit Wachflagge.
+ * Kein MutationObserver — Intervall mit Wachflagge am Feld.
  */
 (function () {
   'use strict';
 
   var EP = '/member/autoresponder/ds24-own/products';
   var BUY = 'https://www.digistore24.com/product/';
+
+  var SETS = [
+    { url: 'f-cta_url',   text: 'f-cta_text' },
+    { url: 'sq-cta_url',  text: 'sq-cta_text' },
+    { url: 'sqp-cta_url', text: 'sqp-cta_text' }
+  ];
 
   var esc = function (s) {
     return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
@@ -52,7 +61,7 @@
       '.gl-armd-pick.open{display:block}' +
       '.gl-armd-sel{width:100%;box-sizing:border-box;padding:11px 12px;font-size:16px;' +
         'border:1px solid #e2e8f0;border-radius:9px;background:#fff;color:#1e293b;' +
-        'font-family:inherit}' +
+        'font-family:inherit;min-height:44px}' +
       '.gl-armd-ok{width:100%;margin-top:8px;border:0;background:#0891B2;color:#fff;' +
         'border-radius:9px;padding:11px;font-size:13px;font-weight:700;cursor:pointer;' +
         'font-family:inherit;min-height:44px}' +
@@ -78,16 +87,28 @@
     return h;
   }
 
+  function render(box) {
+    var pick = box.querySelector('.gl-armd-pick');
+    var sel = box.querySelector('.gl-armd-sel');
+    if (!pick || !sel) return;
+    sel.innerHTML = options();
+    pick.classList.add('open');
+    box.querySelector('.gl-armd-note').textContent =
+      'Der Bestell-Link wird als Button unter dem Text eingesetzt.';
+  }
+
   function load(box) {
     var note = box.querySelector('.gl-armd-note');
     if (products) { render(box); return; }
-    if (loading) return;
+    if (loading) { note.textContent = 'Produkte werden geladen\u2026'; return; }
     loading = true;
     note.textContent = 'Produkte werden geladen\u2026';
     Promise.resolve(API.get(EP))
       .then(function (r) {
         loading = false;
         products = (r && r.products) || [];
+        // Das Blatt kann inzwischen geschlossen sein.
+        if (!box.isConnected) return;
         if (!products.length) {
           note.textContent = 'Keine Produkte gefunden. Pr\u00fcfe den API-Schl\u00fcssel ' +
             'im Startelement "Kauf \u00fcber Digistore24".';
@@ -97,48 +118,48 @@
       })
       .catch(function () {
         loading = false;
+        if (!box.isConnected) return;
         // Haeufigster Fall: es ist noch gar kein Zugang hinterlegt. Der
         // Weg dorthin steht dabei, sonst sucht man ihn im ganzen Menue.
         note.textContent = 'Kein Digistore24-Zugang hinterlegt. Du verbindest ihn im ' +
-          'Startelement "Kauf \u00fcber Digistore24".';
+          'Startelement "Kauf \u00fcber Digistore24" einer Kampagne.';
       });
   }
 
-  function render(box) {
-    var pick = box.querySelector('.gl-armd-pick');
-    var sel = box.querySelector('.gl-armd-sel');
-    sel.innerHTML = options();
-    pick.classList.add('open');
-    box.querySelector('.gl-armd-note').textContent =
-      'Der Bestell-Link wird als Button unter dem Text eingesetzt.';
-  }
-
-  function apply(bg, box) {
+  function apply(set, box) {
     var sel = box.querySelector('.gl-armd-sel');
     var pid = sel ? sel.value : '';
     if (!pid) { toast(false, 'Bitte ein Produkt w\u00e4hlen.'); return; }
 
-    var url = bg.querySelector('#f-cta_url');
-    var txt = bg.querySelector('#f-cta_text');
+    var url = document.getElementById(set.url);
+    var txt = document.getElementById(set.text);
     if (!url) return;
     url.value = BUY + pid;
+    try { url.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {}
+
     // Eine vorhandene Beschriftung bleibt: sie ist meist bewusst gewaehlt.
     if (txt && !txt.value.trim()) {
       var opt = sel.options[sel.selectedIndex];
       var name = opt ? (opt.getAttribute('data-name') || '') : '';
       txt.value = name ? ('Jetzt ansehen: ' + name).slice(0, 100) : 'Jetzt ansehen';
+      try { txt.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {}
     }
     toast(true, 'Produkt-Link eingesetzt.');
   }
 
-  function inject(bg) {
-    var url = bg.querySelector('#f-cta_url');
-    if (!url) return;                         // kein Mail-Blatt
-    if (bg.querySelector('.gl-armd')) return; // schon da
-    var row = url.closest ? url.closest('.gl-arne-two') : null;
+  /**
+   * Der Kasten sitzt VOR der Zeile mit Adresse und Beschriftung — also
+   * direkt unter der Ueberschrift "Button (optional)". Dort erklaert er
+   * sich selbst; darunter waere er nur ein Knopf ohne Bezug.
+   */
+  function attach(set) {
+    var url = document.getElementById(set.url);
+    if (!url || url.getAttribute('data-glmd') === '1') return;
+    var row = url.parentNode;
     if (!row || !row.parentNode) return;
-
+    url.setAttribute('data-glmd', '1');
     styles();
+
     var box = document.createElement('div');
     box.className = 'gl-armd';
     box.innerHTML =
@@ -151,21 +172,24 @@
       '<div class="gl-armd-note"></div>';
     row.parentNode.insertBefore(box, row);
 
+    // Die Blaetter horchen auf Klicks im ganzen Fenster und wuerden einen
+    // Klick hier sonst als "Schliessen" oder "Uebernehmen" deuten.
     box.addEventListener('click', function (e) {
+      e.stopPropagation();
       var el = e.target;
+      if (!el.classList) return;
       if (el.classList.contains('gl-armd-btn')) {
         var pick = box.querySelector('.gl-armd-pick');
         if (pick.classList.contains('open')) { pick.classList.remove('open'); return; }
+        if (typeof API === 'undefined') return;
         load(box);
         return;
       }
-      if (el.classList.contains('gl-armd-ok')) apply(bg, box);
+      if (el.classList.contains('gl-armd-ok')) apply(set, box);
     });
   }
 
   setInterval(function () {
-    if (typeof API === 'undefined') return;
-    var sheets = document.querySelectorAll('.gl-arne-bg');
-    for (var i = 0; i < sheets.length; i++) inject(sheets[i]);
+    for (var i = 0; i < SETS.length; i++) attach(SETS[i]);
   }, 800);
 })();
