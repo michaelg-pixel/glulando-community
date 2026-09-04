@@ -1,5 +1,10 @@
 /**
- * member-ar-year-mails-patch.js v1.0 (04.09.2026)
+ * member-ar-year-mails-patch.js v1.1 (04.09.2026)
+ * v1.1: PRUEFUNG AUF DIE ZEICHENFLAECHE EINGEGRENZT. Gesucht wurde das
+ *       Wort "Angebotsmotor" in der ganzen Buehne — die Elementeschiene
+ *       fuehrt es aber als Kachel auf. Der Knopf waere damit in JEDER
+ *       Kampagne erschienen und haette bei gewoehnlichen Abfolgen eine
+ *       leere Liste geladen. Jetzt zaehlt nur #gl-arst-host.
  *
  * Die Texte der Dauer-Kampagne auf der Buehne sichtbar machen.
  *
@@ -210,9 +215,9 @@
   // ────────────────────────────────────────────── Waechter
 
   /**
-   * Der Knopf kommt nur, wenn die Buehne wirklich einen Angebotsmotor
-   * zeigt. Bei einer gewoehnlichen Kampagne gaebe es nichts zu sehen — und
-   * die Abfrage waere ein Ladevorgang fuer eine leere Liste.
+   * Der Knopf kommt nur, wenn auf der Zeichenflaeche wirklich ein
+   * Angebotsmotor steht. Bei einer gewoehnlichen Kampagne gaebe es nichts
+   * zu sehen — und die Abfrage waere ein Ladevorgang fuer eine leere Liste.
    */
   function watch() {
     if (!wrapped && window.GLArStage && window.GLArStage.open) {
@@ -227,8 +232,11 @@
     if (!curId || typeof API === 'undefined') return;
     var foot = document.querySelector('.gl-arst-foot');
     if (!foot || document.getElementById('gl-arym-btn')) return;
-    var stage = document.querySelector('.gl-arst');
-    if (!stage || stage.textContent.indexOf('Angebotsmotor') < 0) return;
+
+    // NUR die Zeichenflaeche: die Elementeschiene (#gl-arp) fuehrt
+    // "Angebotsmotor" als Kachel und traefe deshalb immer zu.
+    var host = document.getElementById('gl-arst-host');
+    if (!host || host.textContent.indexOf('Angebotsmotor') < 0) return;
 
     styles();
     var b = document.createElement('button');
