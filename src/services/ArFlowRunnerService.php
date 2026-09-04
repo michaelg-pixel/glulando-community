@@ -1,32 +1,41 @@
 <?php
 /**
- * ArFlowRunnerService v1.6 (27.08.2026)
+ * ArFlowRunnerService v1.7 (04.09.2026)
+ * v1.7: ZWEI KORREKTUREN.
+ *
+ *       WIEDEREINSTIEG. Ein Kontakt konnte eine Kampagne genau einmal
+ *       durchlaufen — auch Monate spaeter, auch nach einem zweiten Kauf.
+ *       Grund ist UNIQUE(flow_id, contact_id): eine zweite Zeile ist gar
+ *       nicht moeglich. Statt einer neuen Zeile wird der abgeschlossene
+ *       Lauf jetzt zurueckgesetzt, wenn er mindestens RESTART_AFTER_DAYS
+ *       alt ist. Der Zaehlstand (`ctx`) faengt dabei bei null an — ein
+ *       halber alter Zustand waere schlimmer als gar keiner.
+ *
+ *       Die Sperrfrist ist der eigentliche Schutz: ohne sie koennte ein
+ *       Ausloeser, der zweimal kurz hintereinander feuert, dieselbe
+ *       Strecke sofort erneut anwerfen. Die Suche in enrollDue() bleibt
+ *       bewusst unangetastet — sie sperrt weiterhin jeden Kontakt, der
+ *       ueberhaupt schon einen Lauf hat. Sonst wuerde eine Tag-Kampagne
+ *       ihre gesamte Altliste alle 30 Tage erneut anschreiben.
+ *
+ *       NACHTRUHE FUER ALLE MAILS. Das Versandfenster galt bisher nur im
+ *       Angebotsmotor. Eine Sequenzmail mit "2 Tage Abstand" ging deshalb
+ *       zu der Uhrzeit raus, zu der der Kontakt zwei Tage vorher
+ *       eingestiegen war — auch um 3:40 Uhr. Mail- und Sequenz-Knoten
+ *       warten jetzt bis zum naechsten Fenster. Die Minute wird gestreut,
+ *       damit nicht alle Wartenden gleichzeitig um Punkt 6 losschlagen.
+ *
  * v1.6: BEDINGUNG AUF EINEN BESTIMMTEN LINK. Die Pruefung `clicked_url`
  *       fragt nicht mehr nur, OB geklickt wurde, sondern ob die geklickte
- *       Adresse ein bestimmtes Textstueck enthaelt. Damit lassen sich zwei
- *       Angebote in einer Strecke auseinanderhalten. Die Arbeit macht
- *       ArTrackingService::didUrl; hier steht nur die Weiche, weil sonst
- *       eine SQL-Abfrage in der Ablaufsteuerung landen wuerde.
+ *       Adresse ein bestimmtes Textstueck enthaelt. Die Arbeit macht
+ *       ArTrackingService::didUrl; hier steht nur die Weiche.
  * v1.5: ANGEBOTSMOTOR. Der Knoten `offer_engine` sendet nicht einen festen
  *       Text, sondern fragt bei jedem Termin ArOfferPicker, welches Angebot
  *       zu diesem Kontakt passt. Der Kontakt BLEIBT dabei im Knoten stehen
- *       und wird nur mit einem neuen Wartezeitpunkt versehen — anders als
- *       alle uebrigen Knoten, die nach der Arbeit weiterschalten. Ueber den
- *       Ausgang geht es erst, wenn der Motor fertig ist: kein Kontakt mehr
- *       erreichbar (Drosselung auf Stopp) oder nichts Sendbares uebrig.
- * v1.4: SAISON UND JAHRESLAUF.
- *       • Knoten `season` — haengt einen Monatsblock an einen Kalendermonat.
- *         Ja = senden, Nein = ueberspringen. Die Rechnung steht in
- *         ArSeasonNode; hier bleibt nur das Warten und Weiterschalten.
- *       • `end` kann die Kette neu starten (`config.restart`). Ohne das
- *         endet eine Jahres-Kampagne im Dezember endgueltig, und ein
- *         Kontakt, der im Juni eingestiegen ist, saehe nie einen
- *         Januar-Block.
- *       • Der Laufzustand reicht `sn` (gesendete Monatsbloecke) und
- *         `rounds` (Jahresdurchlaeufe) jetzt von Knoten zu Knoten weiter.
+ *       und wird nur mit einem neuen Wartezeitpunkt versehen.
+ * v1.4: SAISON UND JAHRESLAUF. Knoten `season`, Neustart ueber `end`.
  * v1.3: FORMULAR-BINDUNG fuer start_doi (`config.form_id`).
- * v1.2: TRACKING — Zaehlpixel und Zaehl-Weiterleitung, Bedingungen warten
- *       bis zum Ende ihres Zeitfensters.
+ * v1.2: TRACKING — Zaehlpixel und Zaehl-Weiterleitung.
  * v1.1: Tags ueber contact_id statt TagService(user_id).
  *
  * Fuehrt die grafischen Kampagnen aus. Zwei Aufgaben je Lauf:
@@ -45,9 +54,6 @@
  * ZUSTAND: ar_flow_runs.ctx (JSON) haelt den Zeiger in einer Sequenz (`seq`)
  * und den Eintritt in den aktuellen Knoten (`since`). `sn` und `rounds`
  * ueberdauern den Knotenwechsel — siehe carry().
- *
- * VERSAND laeuft ueber MailService (Mailjet). Der SES-Zweig kommt spaeter
- * additiv dazu — siehe AUTORESPONDER_SES_KONZEPT.md.
  */
 
 namespace Glulando\Services;
@@ -65,6 +71,14 @@ class ArFlowRunnerService
     /** Frueheste und spaeteste Versandstunde (Europe/Berlin). */
     private const SEND_FROM = 6;
     private const SEND_TO   = 21;
+
+    /**
+     * So lange muss ein abgeschlossener Lauf ruhen, bevor derselbe Kontakt
+     * dieselbe Kampagne erneut durchlaufen darf. Kuerzer waere gefaehrlich:
+     * ein Ausloeser, der zweimal feuert, wuerde die Strecke sofort wieder
+     * anwerfen und der Kontakt bekaeme dieselben Mails doppelt.
+     */
+    private const RESTART_AFTER_DAYS = 30;
 
     private static array $graphCache = [];
 
@@ -97,6 +111,13 @@ class ArFlowRunnerService
      * WARUM SUCHEN STATT NUR HOOKS: ein Tag kann vergeben worden sein, bevor
      * die Kampagne aktiv war. Die Suche holt diese Kontakte nach; die Hooks
      * bleiben fuer den sofortigen Start.
+     *
+     * WARUM HIER KEIN WIEDEREINSTIEG (v1.7): die Abfrage sperrt jeden
+     * Kontakt, der ueberhaupt schon einen Lauf in dieser Kampagne hat —
+     * unabhaengig vom Zustand. Wuerde sie nur aktive Laeufe sperren,
+     * schriebe eine Tag-Kampagne ihre gesamte Altliste nach Ablauf der
+     * Sperrfrist erneut an. Wiedereinstieg gibt es nur ueber die Hooks,
+     * also ueber ein echtes neues Ereignis (z. B. einen zweiten Kauf).
      */
     private static function enrollDue(): int
     {
@@ -181,6 +202,10 @@ class ArFlowRunnerService
         return self::byStart($contactId, $wid, 'start_purchase', null, $productId);
     }
 
+    /**
+     * Ueber die Hooks eingeschriebene Kontakte duerfen wieder einsteigen
+     * (v1.7): hier steht immer ein echtes neues Ereignis dahinter.
+     */
     private static function byStart(int $cid, int $wid, string $type, ?string $tag, string $product = ''): int
     {
         try {
@@ -211,7 +236,7 @@ class ArFlowRunnerService
                     $fid = max(0, (int)($cfg['form_id'] ?? 0));
                     if ($fid > 0 && $origin !== 'form:' . $fid) continue;
                 }
-                if (self::start((int)$r->flow_id, $cid, $wid, (string)$r->node_key)) $n++;
+                if (self::start((int)$r->flow_id, $cid, $wid, (string)$r->node_key, true)) $n++;
             }
             return $n;
         } catch (\Throwable $e) {
@@ -220,8 +245,15 @@ class ArFlowRunnerService
         }
     }
 
-    /** Legt den Lauf an. Ein Kontakt laeuft je Kampagne nur einmal. */
-    public static function start(int $flowId, int $contactId, int $wid, string $startKey = ''): bool
+    /**
+     * Legt den Lauf an.
+     *
+     * @param bool $repeat Darf ein bereits abgeschlossener Lauf nach Ablauf
+     *                     der Sperrfrist erneut starten? Nur fuer Hooks —
+     *                     die Suche in enrollDue() ruft ohne auf.
+     */
+    public static function start(int $flowId, int $contactId, int $wid, string $startKey = '',
+                                 bool $repeat = false): bool
     {
         if ($flowId <= 0 || $contactId <= 0 || $wid <= 0) return false;
         try {
@@ -239,11 +271,13 @@ class ArFlowRunnerService
                 if (!$s) return false;
                 $startKey = (string)$s->node_key;
             }
+
             $exists = $db->queryOne(
-                "SELECT id FROM ar_flow_runs WHERE flow_id = ? AND contact_id = ? LIMIT 1",
+                "SELECT id, status, updated_at FROM ar_flow_runs
+                  WHERE flow_id = ? AND contact_id = ? LIMIT 1",
                 [$flowId, $contactId]
             );
-            if ($exists) return false;
+            if ($exists) return $repeat ? self::restart($exists, $startKey) : false;
 
             $db->execute(
                 "INSERT INTO ar_flow_runs (flow_id, webapp_id, contact_id, current_key, wait_until, status, ctx)
@@ -253,6 +287,38 @@ class ArFlowRunnerService
             return true;
         } catch (\Throwable $e) {
             error_log('[ArRun] start: ' . $e->getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * Abgeschlossenen Lauf zurueck auf den Start setzen.
+     *
+     * WARUM KEINE ZWEITE ZEILE: UNIQUE(flow_id, contact_id) laesst nur eine
+     * zu. Der Versandverlauf geht dabei nicht verloren — er haengt an
+     * ar_mail_sends, nicht am Lauf.
+     *
+     * Die Bedingung im UPDATE wiederholt die Pruefung absichtlich: zwischen
+     * Lesen und Schreiben kann ein paralleler Cron den Lauf angefasst haben.
+     */
+    private static function restart(object $run, string $startKey): bool
+    {
+        if (!in_array((string)$run->status, ['done', 'stopped'], true)) return false;
+
+        $ended = strtotime((string)($run->updated_at ?? '')) ?: 0;
+        if ($ended === 0 || $ended > time() - self::RESTART_AFTER_DAYS * 86400) return false;
+
+        try {
+            Database::getInstance()->execute(
+                "UPDATE ar_flow_runs
+                    SET current_key = ?, wait_until = NOW(), status = 'active',
+                        ctx = ?, updated_at = NOW()
+                  WHERE id = ? AND status IN ('done', 'stopped')",
+                [$startKey, json_encode(['since' => time()]), (int)$run->id]
+            );
+            return true;
+        } catch (\Throwable $e) {
+            error_log('[ArRun] restart: ' . $e->getMessage());
             return false;
         }
     }
@@ -318,6 +384,17 @@ class ArFlowRunnerService
         $wid   = (int)$run->webapp_id;
         $mail  = 0;
         $force = '';   // von einer Verzweigung erzwungener Ausgang
+
+        /**
+         * Nachtruhe (v1.7). Betrifft nur die Knoten, die tatsaechlich
+         * senden — Warten, Bedingungen und Tags duerfen jederzeit laufen,
+         * sonst verschoebe eine Nachtstunde den ganzen Ablauf.
+         * Der Angebotsmotor bringt seine eigene Fensterlogik mit.
+         */
+        if (($type === 'mail' || $type === 'sequence') && !self::inSendWindow()) {
+            self::wait($run, self::nextSendWindow(), $ctx);
+            return [];
+        }
 
         switch ($type) {
             case 'mail':
@@ -429,6 +506,29 @@ class ArFlowRunnerService
         return ['mail' => $mail];
     }
 
+    // ────────────────────────────────────────────── Versandfenster
+
+    private static function inSendWindow(): bool
+    {
+        $h = (int)(new \DateTime('now', new \DateTimeZone('Europe/Berlin')))->format('G');
+        return $h >= self::SEND_FROM && $h <= self::SEND_TO;
+    }
+
+    /**
+     * Naechster erlaubter Versandzeitpunkt.
+     *
+     * Die gestreute Minute ist kein Schoenheitsfehler: ohne sie stuenden
+     * alle ueber Nacht angesammelten Laeufe um Punkt 6:00 gleichzeitig an
+     * und liefen in dieselbe Drosselung.
+     */
+    private static function nextSendWindow(): int
+    {
+        $d = new \DateTime('now', new \DateTimeZone('Europe/Berlin'));
+        if ((int)$d->format('G') > self::SEND_TO) $d->modify('+1 day');
+        $d->setTime(self::SEND_FROM, random_int(0, 29));
+        return $d->getTimestamp();
+    }
+
     // ────────────────────────────────────────────── Angebotsmotor
 
     /**
@@ -445,8 +545,7 @@ class ArFlowRunnerService
 
         // Nachtruhe. Betrifft in der Praxis nur den Eintritt in den Knoten —
         // danach liegt jeder Termin ohnehin auf der eingestellten Stunde.
-        $now = (int)(new \DateTime('now', new \DateTimeZone('Europe/Berlin')))->format('G');
-        if ($now < self::SEND_FROM || $now > self::SEND_TO) {
+        if (!self::inSendWindow()) {
             self::wait($run, self::nextOfferSlot($days, $hour, 0), $ctx);
             return ['stay' => true, 'mail' => 0];
         }
@@ -534,9 +633,7 @@ class ArFlowRunnerService
      *
      * WARUM `sn` DEN NEUSTART UEBERLEBT: ohne den Merker wuerde der
      * Saison-Knoten jeden bereits verstrichenen Monat als "Einstieg
-     * verpasst" werten und ueberspringen. Am 31. Dezember waeren das alle
-     * zwoelf — die Kette liefe in Sekunden erneut ans Ende. Mit dem Merker
-     * wartet sie stattdessen auf das naechste Vorkommen.
+     * verpasst" werten und ueberspringen.
      */
     private static function atEnd(object $run, array $g, array $cfg, array $ctx): array
     {
