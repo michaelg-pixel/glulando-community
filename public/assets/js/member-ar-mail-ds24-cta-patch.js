@@ -1,14 +1,18 @@
 /**
- * member-ar-mail-ds24-cta-patch.js v1.1 (04.09.2026)
+ * member-ar-mail-ds24-cta-patch.js v1.1.1 (04.09.2026)
  *
- * v1.1 — GILT JETZT FUER ALLE DREI MAIL-EDITOREN. Bisher hing die
- *       Produktwahl allein am Kampagnen-Blatt (#f-cta_url). Auf der
- *       Sequenzseite und in der Sequenz-Buehne musste der Bestell-Link
- *       weiter von Hand abgetippt werden — obwohl dort dieselbe Mail
- *       entsteht. Statt am Blatt (.gl-arne-bg) haengt der Waechter
- *       deshalb jetzt am Feld selbst, so wie Spam-Ampel, Vorlagen und
- *       Vorschau es auch tun. Abgedeckt: f-* (Kampagne),
- *       sq-* (Sequenz-Buehne), sqp-* (Sequenzseite).
+ * v1.1.1 — LEERE LISTE: war der Abruf einmal ohne Produkte zurueckgekommen,
+ *       oeffnete der zweite Klick eine leere Auswahl statt des Hinweises.
+ *       Der Zwischenspeicher gilt jetzt nur als gefuellt, wenn auch
+ *       wirklich Produkte drin sind.
+ * v1.1 — GILT FUER ALLE DREI MAIL-EDITOREN. Bisher hing die Produktwahl
+ *       allein am Kampagnen-Blatt (#f-cta_url). Auf der Sequenzseite und
+ *       in der Sequenz-Buehne musste der Bestell-Link weiter von Hand
+ *       abgetippt werden — obwohl dort dieselbe Mail entsteht. Statt am
+ *       Blatt (.gl-arne-bg) haengt der Waechter deshalb jetzt am Feld
+ *       selbst, so wie Spam-Ampel, Vorlagen und Vorschau es auch tun.
+ *       Abgedeckt: f-* (Kampagne), sq-* (Sequenz-Buehne),
+ *       sqp-* (Sequenzseite).
  *
  * Eigene Digistore24-Produkte MITTEN im Funnel bewerben.
  *
@@ -30,6 +34,8 @@
 
   var EP = '/member/autoresponder/ds24-own/products';
   var BUY = 'https://www.digistore24.com/product/';
+  var NONE = 'Keine Produkte gefunden. Pr\u00fcfe den API-Schl\u00fcssel im Startelement ' +
+    '"Kauf \u00fcber Digistore24".';
 
   var SETS = [
     { url: 'f-cta_url',   text: 'f-cta_text' },
@@ -99,21 +105,20 @@
 
   function load(box) {
     var note = box.querySelector('.gl-armd-note');
-    if (products) { render(box); return; }
+    if (products && products.length) { render(box); return; }
+    // Schon abgerufen, aber es gab nichts: nicht noch einmal fragen, und
+    // vor allem keine leere Auswahl aufklappen.
+    if (products) { note.textContent = NONE; return; }
     if (loading) { note.textContent = 'Produkte werden geladen\u2026'; return; }
+
     loading = true;
     note.textContent = 'Produkte werden geladen\u2026';
     Promise.resolve(API.get(EP))
       .then(function (r) {
         loading = false;
         products = (r && r.products) || [];
-        // Das Blatt kann inzwischen geschlossen sein.
-        if (!box.isConnected) return;
-        if (!products.length) {
-          note.textContent = 'Keine Produkte gefunden. Pr\u00fcfe den API-Schl\u00fcssel ' +
-            'im Startelement "Kauf \u00fcber Digistore24".';
-          return;
-        }
+        if (!box.isConnected) return;   // Blatt inzwischen geschlossen
+        if (!products.length) { note.textContent = NONE; return; }
         render(box);
       })
       .catch(function () {
