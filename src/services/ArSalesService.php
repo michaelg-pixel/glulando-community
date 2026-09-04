@@ -1,41 +1,43 @@
 <?php
 /**
- * ArSalesService v1.6 (04.09.2026)
+ * ArSalesService v1.7 (04.09.2026)
+ *
+ * v1.7: TESTAUFRUF WIRD JETZT AUCH OHNE {is_test} ERKANNT. Der
+ *       Verbindungstest der Anbindung kam mit der alten Adresse durch und
+ *       stand danach als echter Verkauf ueber 1,54 EUR in der Liste:
+ *       {is_test} war nicht Teil der Adresse, und der Ereignisname lautete
+ *       "initial_sale" — nicht "test". Ein erfundener Umsatz ist der
+ *       teuerste Fehler einer Statistik: er wird geglaubt.
+ *       Zweite Absicherung deshalb ueber die Beispieldaten, die
+ *       Digistore24 im Test unveraendert schickt (Bestellnummer ABCD1234,
+ *       Klick-Kennung "some-id"). Eine echte Klick-Kennung hat immer die
+ *       Form g{Zahl} — die Beispieldaten koennen mit nichts Echtem
+ *       kollidieren.
  *
  * v1.6: POSTBACK-ADRESSE GEGEN DIE OFFIZIELLE PLATZHALTER-LISTE GEPRUEFT.
  *       Digistore24 meldet immer nur den ersten fehlerhaften Platzhalter,
  *       deshalb kam der naechste Fehler erst nach dem Fix des vorigen.
- *       Vier Korrekturen auf einmal:
- *
  *       {order_id}      -> {transaction_id}   {order_id} existiert im
  *         S2S-Postback NICHT. Das war der schwerste Fehler: record()
- *         verwirft jedes Postback ohne Bestellnummer — es waere also nie
- *         ein Verkauf verbucht worden, egal wie oft getestet wird.
+ *         verwirft jedes Postback ohne Bestellnummer.
  *       {order_type}    -> {transaction_type} {order_type} liefert
  *         "initial_sale" oder "upsell", nicht "payment"/"refund". Damit
- *         waere JEDE Rueckerstattung als Verkauf durchgegangen und der
- *         Kaufstopp haette bei einem Ruecklauf zugeschlagen statt ihn
- *         zurueckzunehmen.
+ *         waere JEDE Rueckerstattung als Verkauf durchgegangen.
  *       {amount_gross}  -> {amount_brutto}    Den Brutto-Betrag gibt es
- *         doch, er heisst nur anders. Damit ist der Umsatz wieder messbar.
+ *         doch, er heisst nur anders.
  *       {pay_sequence_no} entfaellt ersatzlos — kein Platzhalter dafuer.
  *         Die Eindeutigkeit haengt jetzt allein an der Transaktions-Id,
- *         und die ist je Zahlung ohnehin verschieden (auch bei Raten und
- *         Abo-Folgezahlungen). Der Schluessel UNIQUE(webapp_id,
- *         ds_order_id, ds_event, pay_seq) traegt weiter, pay_seq steht
- *         nur konstant auf 0.
- *
- *       NEU {is_test}: Digistore24 markiert Testzahlungen selbst. Bisher
- *       wurde nur am Ereignisnamen geraten — der Verbindungstest der
- *       Anbindung heisst aber nicht zwingend "test".
+ *         und die ist je Zahlung ohnehin verschieden. Der Schluessel
+ *         UNIQUE(webapp_id, ds_order_id, ds_event, pay_seq) traegt weiter,
+ *         pay_seq steht nur konstant auf 0.
+ *       NEU {is_test}: Digistore24 markiert Testzahlungen selbst.
  *
  *       WER HIER ETWAS ERGAENZT, prueft es vorher gegen die Liste im
  *       Hilfe-Center und danach mit "Verbindung testen". Ein unbekannter
  *       Platzhalter macht die ganze Adresse ungueltig, nicht nur den
  *       einen Parameter.
  *
- * v1.5: {amount_gross} entfernt (siehe v1.6 — der Wert kommt jetzt als
- *       {amount_brutto} zurueck).
+ * v1.5: {amount_gross} entfernt (durch v1.6 ueberholt).
  * v1.4: KAUF-TAGS AUCH BEIM AFFILIATE-VERKAUF: `kaeufer` und
  *       `gekauft-{produktID}`, damit die Folgekampagne uebernehmen kann.
  * v1.3: Setzt zusaetzlich `contacts.meta.purchased` — sonst lief die
@@ -73,6 +75,13 @@ class ArSalesService
 {
     /** Domain-Endungen, an die eine Klick-Kennung angehaengt wird. */
     private const HOST_SUFFIXES = ['digistore24.com', 'digistore24.de', 'digistore24.eu'];
+
+    /**
+     * Beispieldaten aus dem Verbindungstest von Digistore24. Sie kommen
+     * unveraendert an und tauchen in keinem echten Kauf auf.
+     */
+    private const TEST_ORDER = 'ABCD1234';
+    private const TEST_CID   = 'some-id';
 
     // ─────────────────────────────────────────── Adresse + Schluessel
 
@@ -169,6 +178,24 @@ class ArSalesService
     }
 
     /**
+     * Ist das der Verbindungstest der Anbindung?
+     *
+     * Drei Wege, bewusst in dieser Reihenfolge: die Angabe von
+     * Digistore24 selbst, der Ereignisname, und zuletzt die
+     * Beispieldaten. Der letzte Weg deckt aeltere Adressen ab, in denen
+     * {is_test} noch fehlt.
+     */
+    private static function isTest(array $in, string $status): bool
+    {
+        if (trim((string)($in['test'] ?? '')) === '1') return true;
+        if ($status === 'test') return true;
+
+        $order = trim((string)($in['order'] ?? ''));
+        $cid   = trim((string)($in['cid'] ?? ''));
+        return $order === self::TEST_ORDER || $cid === self::TEST_CID;
+    }
+
+    /**
      * Verbucht ein Postback.
      *
      * @param array $in cid, order, event, amount, gross, currency,
@@ -180,14 +207,11 @@ class ArSalesService
         $order = trim((string)($in['order'] ?? ''));
         if ($wid <= 0 || $order === '') return false;
 
-        // Testzahlung: Digistore24 markiert sie selbst (v1.6). Das ist
-        // verlaesslicher als der Blick auf den Ereignisnamen — der
-        // Verbindungstest der Anbindung heisst nicht zwingend "test".
-        if (trim((string)($in['test'] ?? '')) === '1') return true;
-
         $event  = trim((string)($in['event'] ?? 'payment'));
         $status = self::status($event);
-        if ($status === 'test') return true;
+
+        // Ein Testaufruf darf nie in der Statistik landen (v1.7).
+        if (self::isTest($in, $status)) return true;
 
         $cid = trim((string)($in['cid'] ?? ''));
         [$sendId, $flowId, $contactId] = self::resolve($wid, $cid);
