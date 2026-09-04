@@ -1,5 +1,21 @@
 /**
- * member-ar-link-check.js v1.0 (27.08.2026)
+ * member-ar-link-check.js v1.1 (04.09.2026)
+ *
+ * v1.1 — DER BUTTON-LINK WURDE NIE GEPRUEFT. Geschickt wurde allein der
+ *       Inhalt des Textfelds. Die Adresse aus "Button (optional)" — und
+ *       damit auch der eben ausgewaehlte Digistore24-Link — lag in einem
+ *       eigenen Feld und blieb aussen vor. Die Liste zeigte deshalb
+ *       weiterhin nur die alten Links aus dem Text, was aussah, als sei
+ *       der neue Link gar nicht uebernommen worden.
+ *
+ *       Das war die unwichtigere Haelfte: der Button ist der Link, auf
+ *       den geklickt werden SOLL. Ist er tot, ist die Mail wertlos —
+ *       auch wenn jeder Link im Fliesstext lebt.
+ *
+ *       Die Adresse wird als Anhang an den geprueften Text gehaengt, statt
+ *       das Backend zu aendern: /member/mail/linkcheck nimmt HTML entgegen
+ *       und sucht sich die Links selbst. Steht sie bereits im Text, wird
+ *       sie nicht doppelt angehaengt.
  *
  * Prueft auf Knopfdruck, ob die Links einer Mail noch leben.
  *
@@ -22,12 +38,21 @@
 (function () {
   'use strict';
 
-  var SETS = ['f-body', 'sq-body_html', 'sqp-body_html'];
+  var SETS = [
+    { body: 'f-body',        url: 'f-cta_url' },
+    { body: 'sq-body_html',  url: 'sq-cta_url' },
+    { body: 'sqp-body_html', url: 'sqp-cta_url' }
+  ];
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
     });
+  }
+
+  function val(id) {
+    var el = id ? document.getElementById(id) : null;
+    return el ? (el.value || '') : '';
   }
 
   function styles() {
@@ -105,11 +130,22 @@
       (li ? '<ul class="gl-arlc-u">' + li + '</ul>' : '') + note);
   }
 
-  async function run(id, box) {
-    var el = document.getElementById(id);
-    if (!el) return;
+  /**
+   * Text plus Button-Adresse. Der Button ist der wichtigste Link der Mail
+   * und steht in einem eigenen Feld — ohne diesen Anhang bliebe genau er
+   * ungeprueft.
+   */
+  function payload(set) {
+    var html = val(set.body) || '';
+    var cta = String(val(set.url)).trim();
+    if (cta && /^https?:\/\//i.test(cta) && html.indexOf(cta) === -1) {
+      html += '<p><a href="' + esc(cta) + '">Button</a></p>';
+    }
+    return html;
+  }
 
-    var html = el.value || '';
+  async function run(set, box) {
+    var html = payload(set);
     if (!html.trim()) { head(box, 'Kein Text zum Pr\u00fcfen', false); return; }
 
     head(box, 'Wird gepr\u00fcft\u2026', true);
@@ -134,8 +170,8 @@
     render(box, res);
   }
 
-  function attach(id) {
-    var el = document.getElementById(id);
+  function attach(set) {
+    var el = document.getElementById(set.body);
     if (!el || el.getAttribute('data-gllc') === '1') return;
     el.setAttribute('data-gllc', '1');
     styles();
@@ -148,7 +184,7 @@
     // Klicks im Kasten duerfen die Blaetter nicht schliessen.
     box.addEventListener('click', function (e) { e.stopPropagation(); });
     box.querySelector('.gl-arlc-go').addEventListener('click', function () {
-      run(id, box);
+      run(set, box);
     });
 
     // Hinter die Spam-Ampel, falls die schon da ist — sonst direkt hinter
