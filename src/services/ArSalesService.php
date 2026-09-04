@@ -1,6 +1,25 @@
 <?php
 /**
- * ArSalesService v1.3 (27.08.2026)
+ * ArSalesService v1.4 (04.09.2026)
+ *
+ * v1.4: KAUF-TAGS AUCH BEIM AFFILIATE-VERKAUF. Bisher wurde beim
+ *       Fremdprodukt zwar gestoppt und `meta.purchased` gesetzt, aber
+ *       kein Tag vergeben — mit der Begruendung, ein Tag wuerde jede
+ *       Kampagne mit dem Startelement "Tag wird vergeben" ausloesen.
+ *       Genau das ist inzwischen der gewollte Weg: Verkaufskampagne endet
+ *       beim Kauf, Tag uebergibt an die Folgekampagne. Ohne Tag war der
+ *       Affiliate-Weg die einzige Stelle, an der die Uebergabe fehlte —
+ *       der Kaeufer fiel am Ende der Strecke ins Leere.
+ *
+ *       ZWEI TAGS, wie beim eigenen Produkt (ArDigistoreController):
+ *       `kaeufer` allgemein und `gekauft-{produktID}` produktgenau. Gleiche
+ *       Schluessel auf beiden Wegen, damit EINE Folgekampagne fuer beide
+ *       Faelle reicht.
+ *
+ *       BEI RUECKGABE wird `kaeufer` wieder entzogen und
+ *       `rueckerstattung` gesetzt. Der Merker `meta.purchased` bleibt
+ *       unangetastet (siehe v1.3) — der Tag ist die Steuergroesse, der
+ *       Merker die Historie.
  *
  * v1.3: Ein zugeordneter Affiliate-Kauf setzt jetzt zusaetzlich
  *       `contacts.meta.purchased`. Ohne das lief die Verzweigung
@@ -8,12 +27,9 @@
  *       und das schrieb bisher nur der Verkaeufer-IPN (eigene Produkte).
  *       Der Kaufstopp funktionierte davon unabhaengig — hier geht es
  *       allein darum, dass die Kampagne den Kauf auch SEHEN kann.
- *       Gleiche Form wie bei ArDigistoreController (purchased = true),
- *       damit beide Wege dieselbe Bedingung ausloesen.
  *       Bei Ruecker­stattung wird der Merker NICHT entfernt — der eigene
  *       IPN tut das ebenfalls nicht, und ein zurueckgegebenes Fremd-
- *       produkt darf einen echten Kauf nicht ueberschreiben. Zurueck-
- *       genommen wird ueber den Kaufstopp, nicht ueber den Merker.
+ *       produkt darf einen echten Kauf nicht ueberschreiben.
  * v1.2: Nach der Verbuchung wird ArPurchaseStopService angestossen —
  *       ein Kaeufer soll die Verkaufsmails zu diesem Produkt nicht
  *       weiter bekommen. Bewusst NACH dem Speichern und in einem
@@ -21,8 +37,7 @@
  *       ein Problem beim Stoppen darf ihn nicht entwerten.
  * v1.1: Host-Pruefung als Endungsvergleich statt fester Liste — sonst
  *       faellt jede Landes- oder Unterdomain durchs Raster und der Kauf
- *       waere nicht mehr zuzuordnen. Zusaetzlich Klammern um die
- *       Mischung aus `??` und `?:` (PHP 8 ist dort streng).
+ *       waere nicht mehr zuzuordnen.
  *
  * Affiliate-Verkaeufe aus Kampagnen-Mails messbar machen.
  *
@@ -37,13 +52,12 @@
  *   2. Digistore24 merkt sich die Kennung bis zum Kauf.
  *   3. Beim Kauf ruft Digistore24 die Postback-Adresse des Mandanten auf.
  *   4. Hier wird der Kauf auf Sendung, Kampagne und Kontakt zurueckgefuehrt.
- *   5. Der Kontakt bekommt dieses Angebot nicht mehr (v1.2) und gilt im
- *      Ablauf als Kaeufer (v1.3).
+ *   5. Der Kontakt bekommt dieses Angebot nicht mehr (v1.2), gilt im
+ *      Ablauf als Kaeufer (v1.3) und wird getaggt (v1.4).
  *
  * KEINE SIGNATUR: anders als der Verkaeufer-IPN traegt das Affiliate-
  * Postback kein `sha_sign`. Abgesichert wird ueber einen Schluessel in der
- * Adresse, der aus JWT_SECRET je Mandant abgeleitet wird — damit braucht
- * es kein zusaetzliches Feld in der Datenbank und kein Geheimnis im Repo.
+ * Adresse, der aus JWT_SECRET je Mandant abgeleitet wird.
  *
  * KEINE KAEUFERDATEN: als Affiliate liefert Digistore24 weder Name noch
  * E-Mail des Kaeufers. Die Zuordnung laeuft ausschliesslich ueber `cid`.
@@ -180,6 +194,7 @@ class ArSalesService
 
         $product = mb_substr(trim((string)($in['product'] ?? '')), 0, 60);
         $pname   = mb_substr(trim((string)($in['pname'] ?? '')), 0, 190);
+        $seq     = max(0, (int)($in['seq'] ?? 0));
 
         try {
             Database::getInstance()->execute(
@@ -193,7 +208,7 @@ class ArSalesService
                     $cid !== '' ? mb_substr($cid, 0, 64) : null,
                     mb_substr($order, 0, 100),
                     mb_substr($event !== '' ? $event : 'payment', 0, 40),
-                    max(0, (int)($in['seq'] ?? 0)),
+                    $seq,
                     $product !== '' ? $product : null,
                     $pname !== '' ? $pname : null,
                     $amount, $commission, $currency, $status,
@@ -229,17 +244,51 @@ class ArSalesService
             error_log('[ArSales] mark: ' . $e->getMessage());
         }
 
+        // v1.4: Uebergabe an die Folgekampagne. Nur bei der Erstzahlung —
+        // bei einer Rate oder Abo-Zahlung ist der Tag laengst gesetzt, und
+        // ein erneutes Setzen brauchte niemand.
+        try {
+            if ($contactId && $status === 'sale' && $seq <= 1) {
+                self::tagBuyer($wid, (int)$contactId, $product);
+            } elseif ($contactId && ($status === 'refund' || $status === 'chargeback')) {
+                self::untagBuyer($wid, (int)$contactId, $product);
+            }
+        } catch (\Throwable $e) {
+            error_log('[ArSales] tag: ' . $e->getMessage());
+        }
+
         return true;
     }
 
     /**
-     * Setzt den Kauf-Merker am Kontakt.
+     * Kauf-Tags setzen. Gleiche Schluessel wie beim eigenen Produkt, damit
+     * eine einzige Folgekampagne beide Wege bedient.
      *
-     * WARUM `purchased` UND NICHT NUR EIN TAG: die Bedingung im Ablauf
-     * fragt meta.purchased ab. Ein zusaetzlicher Tag wird hier bewusst
-     * NICHT vergeben — er wuerde beim naechsten Cron-Lauf jede Kampagne
-     * mit dem Startelement "Tag wird vergeben" ausloesen, und das hat
-     * niemand angeordnet.
+     * Die Kampagne startet nicht sofort, sondern beim naechsten Cron-Lauf:
+     * ArFlowRunnerService::enrollDue() sucht Kontakte mit dem Tag, die noch
+     * keinen Lauf in dieser Kampagne haben. Das ist Absicht — so greift der
+     * Tag auch dann, wenn die Folgekampagne erst spaeter aktiviert wird.
+     */
+    private static function tagBuyer(int $wid, int $contactId, string $product): void
+    {
+        ContactService::tag($contactId, $wid, 'kaeufer', 'ds24-affiliate', "K\u{00E4}ufer");
+        if ($product !== '') {
+            ContactService::tag($contactId, $wid, 'gekauft-' . $product, 'ds24-affiliate',
+                'Gekauft: ' . $product);
+        }
+    }
+
+    /** Nach Ruecklauf: Kaeufer-Tag weg, Ruecklauf-Tag drauf. */
+    private static function untagBuyer(int $wid, int $contactId, string $product): void
+    {
+        ContactService::untag($contactId, $wid, 'kaeufer');
+        if ($product !== '') ContactService::untag($contactId, $wid, 'gekauft-' . $product);
+        ContactService::tag($contactId, $wid, 'rueckerstattung', 'ds24-affiliate',
+            "R\u{00FC}ckerstattung");
+    }
+
+    /**
+     * Setzt den Kauf-Merker am Kontakt.
      *
      * JSON_SET statt Auslesen und Zurueckschreiben: so bleiben andere
      * Felder in meta erhalten, auch wenn zwei Postbacks gleichzeitig
