@@ -1,6 +1,31 @@
 <?php
 /**
- * ArPurchaseStopService v1.1 (04.09.2026)
+ * ArPurchaseStopService v1.2 (04.09.2026)
+ *
+ * v1.2: DIE BEDINGUNG "GEKAUFT" HAT NIE ZUGETROFFEN. Im grafischen Ablauf
+ *       gibt es eine Weiche "Pruefen ob: Gekauft". Der Runner
+ *       (ArFlowRunnerService::condition) beantwortet sie ueber
+ *       contacts.meta -> $.purchased. Geschrieben hat diesen Merker
+ *       niemand — der Kauf landete ausschliesslich in
+ *       ar_contact_purchases. Die Weiche schickte also JEDEN Kontakt in
+ *       den Nein-Weg, auch den Kaeufer. Wer damit einen Ablauf gebaut hat
+ *       ("gekauft? dann Auslieferung, sonst weiter bewerben"), hat seine
+ *       Kunden weiter beworben.
+ *
+ *       mark() setzt den Merker jetzt mit. Bewusst hier und nicht an den
+ *       Aufrufstellen: mark() ist die eine Stelle, durch die beide
+ *       Kaufwege laufen (Affiliate ueber onSale, eigenes Produkt ueber
+ *       onOwnSale). Ein zweiter Schreibort waere ein zweiter Ort, der
+ *       vergessen werden kann.
+ *
+ *       WARUM ZUSAETZLICH UND NICHT STATTDESSEN: ar_contact_purchases
+ *       haelt Produkt und Bestellung fest und wird fuer die Produktsperre
+ *       gebraucht. Der Merker in meta ist nur eine Ja/Nein-Antwort fuer
+ *       die Weiche. Beides hat seine Aufgabe.
+ *
+ *       Bei Ruecklauf faellt der Merker weg — aber nur, wenn der Kontakt
+ *       gar nichts mehr gekauft hat. Wer zwei Produkte gekauft und eines
+ *       zurueckgegeben hat, bleibt Kunde.
  *
  * v1.1: KAUFSTOPP FUER EIGENE PRODUKTE. Bisher stoppte nur der
  *       Affiliate-Weg (ArSalesService, Postback mit `cid`). Kauft jemand
@@ -148,22 +173,36 @@ class ArPurchaseStopService
         } catch (\Throwable $e) {
             error_log('[ArPurchaseStop] onRefund: ' . $e->getMessage());
         }
+        self::syncFlag($wid, (int)$contactId);
     }
 
     /**
      * Hat dieser Kontakt das Produkt gekauft?
      * Wird von ArOfferPicker nicht einzeln gefragt — der filtert in einer
      * Abfrage. Diese Methode ist fuer Bedingungen im Ablauf gedacht.
+     *
+     * Leere Produkt-Id = irgendein Kauf. Ohne diesen Fall liesse sich
+     * "hat ueberhaupt gekauft" nicht beantworten, und genau das fragt die
+     * Weiche im Ablauf.
      */
-    public static function hasBought(int $wid, int $contactId, string $productId): bool
+    public static function hasBought(int $wid, int $contactId, string $productId = ''): bool
     {
-        if ($wid <= 0 || $contactId <= 0 || $productId === '') return false;
+        if ($wid <= 0 || $contactId <= 0) return false;
+        $p = mb_substr(trim($productId), 0, 60);
         try {
-            $r = Database::getInstance()->queryOne(
-                "SELECT id FROM ar_contact_purchases
-                  WHERE webapp_id = ? AND contact_id = ? AND product_id = ? LIMIT 1",
-                [$wid, $contactId, $productId]
-            );
+            if ($p === '') {
+                $r = Database::getInstance()->queryOne(
+                    "SELECT id FROM ar_contact_purchases
+                      WHERE webapp_id = ? AND contact_id = ? LIMIT 1",
+                    [$wid, $contactId]
+                );
+            } else {
+                $r = Database::getInstance()->queryOne(
+                    "SELECT id FROM ar_contact_purchases
+                      WHERE webapp_id = ? AND contact_id = ? AND product_id = ? LIMIT 1",
+                    [$wid, $contactId, $p]
+                );
+            }
             return (bool)$r;
         } catch (\Throwable $e) {
             return false;
@@ -186,6 +225,52 @@ class ArPurchaseStopService
             );
         } catch (\Throwable $e) {
             error_log('[ArPurchaseStop] mark: ' . $e->getMessage());
+        }
+        self::setFlag($wid, $contactId);
+    }
+
+    /**
+     * Kaufmerker am Kontakt setzen — die Antwort auf die Weiche "Gekauft".
+     *
+     * COALESCE, weil meta bei den meisten Kontakten NULL ist: JSON_SET auf
+     * NULL ergibt wieder NULL, der Merker waere lautlos verschwunden.
+     * Das Datum als Text, nicht als DATETIME: MySQL legt einen DATETIME in
+     * JSON als eigenen Typ ab, den ein PHP-json_decode nicht zurueckliest.
+     */
+    private static function setFlag(int $wid, int $contactId): void
+    {
+        try {
+            Database::getInstance()->execute(
+                "UPDATE contacts
+                    SET meta = JSON_SET(COALESCE(meta, JSON_OBJECT()),
+                                        '$.purchased', 1,
+                                        '$.purchased_at', DATE_FORMAT(NOW(), '%Y-%m-%d %H:%i:%s'))
+                  WHERE id = ? AND webapp_id = ?",
+                [$contactId, $wid]
+            );
+        } catch (\Throwable $e) {
+            error_log('[ArPurchaseStop] setFlag: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Nach einem Ruecklauf: Merker nur entfernen, wenn nichts mehr da ist.
+     * Wer zwei Produkte gekauft und eines zurueckgegeben hat, ist weiterhin
+     * Kunde und darf nicht wieder in die Verkaufsstrecke rutschen.
+     */
+    private static function syncFlag(int $wid, int $contactId): void
+    {
+        if ($wid <= 0 || $contactId <= 0) return;
+        try {
+            if (self::hasBought($wid, $contactId)) return;
+            Database::getInstance()->execute(
+                "UPDATE contacts
+                    SET meta = JSON_REMOVE(meta, '$.purchased', '$.purchased_at')
+                  WHERE id = ? AND webapp_id = ? AND meta IS NOT NULL",
+                [$contactId, $wid]
+            );
+        } catch (\Throwable $e) {
+            error_log('[ArPurchaseStop] syncFlag: ' . $e->getMessage());
         }
     }
 
