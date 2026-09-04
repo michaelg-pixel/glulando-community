@@ -1,5 +1,10 @@
 /**
- * member-ar-flow-live-patch.js v1.0 (04.09.2026)
+ * member-ar-flow-live-patch.js v1.1 (04.09.2026)
+ * v1.1: KEINE DOPPELTE ABFRAGE BEIM OEFFNEN. Die erste Fassung holte den
+ *       Graphen sofort noch einmal, obwohl die Buehne ihn gerade erst
+ *       geladen hatte. Die Zahlen stehen bereits in S.flow — von dort
+ *       kommen sie jetzt, und die erste eigene Abfrage laeuft erst nach
+ *       zwanzig Sekunden.
  *
  * Lebende Zahlen auf der Buehne: wie viele Kontakte gerade in einem Element
  * stehen, wie viele eingestiegen sind, und ob jemand gekauft hat.
@@ -119,7 +124,8 @@
       var sp = foot.querySelector('.sp');
       foot.insertBefore(el, sp || null);
     }
-    el.textContent = barText(S);
+    var txt = barText(S);
+    if (el.textContent !== txt) el.textContent = txt;
     el.classList.toggle('buy', !!(purch && purch.today));
   }
 
@@ -134,7 +140,7 @@
         // Die Buehne kann in der Zwischenzeit geschlossen oder gewechselt
         // worden sein — dann gehoert die Antwort nicht mehr hierher.
         if (!S || !r || !r.flow || !document.querySelector('.gl-arst')) return;
-        purch = r.flow.purchases || purch;
+        if (r.flow.purchases) purch = r.flow.purchases;
         var before = sig(S);
         merge(S, r.flow.nodes);
         bar(S);
@@ -150,7 +156,12 @@
       // Der einzige verlaessliche Zugang zum Zustand der Buehne: sie
       // zeichnet ueber diesen Aufruf, und zwar bei jeder Aenderung.
       window.GLArCanvas.render = function (host, S) {
-        if (S && S.id !== (curS && curS.id)) { purch = null; last = 0; }
+        if (S && S.id !== (curS && curS.id)) {
+          // Die Buehne hat den Graphen gerade geladen — die Zahlen daraus
+          // reichen fuer die naechsten zwanzig Sekunden.
+          purch = (S.flow && S.flow.purchases) || null;
+          last = Date.now();
+        }
         curS = S;
         return orig.apply(this, arguments);
       };
