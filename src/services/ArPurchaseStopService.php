@@ -1,6 +1,19 @@
 <?php
 /**
- * ArPurchaseStopService v1.0 (27.08.2026)
+ * ArPurchaseStopService v1.1 (04.09.2026)
+ *
+ * v1.1: KAUFSTOPP FUER EIGENE PRODUKTE. Bisher stoppte nur der
+ *       Affiliate-Weg (ArSalesService, Postback mit `cid`). Kauft jemand
+ *       ein EIGENES Digistore24-Produkt, kommt der Kauf ueber den
+ *       Verkaeufer-IPN (ArDigistoreController) — dort wurden zwar Tags
+ *       vergeben und Folgekampagnen gestartet, die laufende Verkaufs-
+ *       kampagne lief aber weiter. Der Kaeufer bekam also nach dem Kauf
+ *       noch "letzte Chance". Genau das schliesst onOwnSale().
+ *
+ *       ZUORDNUNG OHNE KLICK: der Verkaeufer-IPN liefert die Kaeufer-Mail,
+ *       also ist der Kontakt bekannt — eine Klick-Kennung braucht es hier
+ *       nicht. Welche Kampagne das Produkt bewirbt, wird am Inhalt der
+ *       Knoten erkannt: ein Digistore24-Link mit dieser Produkt-Id.
  *
  * Wer gekauft hat, bekommt das Angebot nicht weiter geschickt.
  *
@@ -18,11 +31,11 @@
  *     fuer diesen Kontakt gesperrt (ar_contact_purchases), und
  *     ArOfferPicker uebergeht es ab sofort.
  *
- * GRENZE: die Zuordnung braucht die Klick-Kennung `cid`. Kauft jemand
- * ohne vorher in der Mail geklickt zu haben, kennt Digistore24 keinen
- * Kontakt — dann wird der Verkauf verbucht, aber nichts gestoppt. Das
- * laesst sich nicht umgehen: als Affiliate bekommt man keine
- * Kaeuferadresse, ueber die man nachtraeglich zuordnen koennte.
+ * GRENZE (nur Affiliate-Weg): die Zuordnung braucht die Klick-Kennung
+ * `cid`. Kauft jemand ohne vorher in der Mail geklickt zu haben, kennt
+ * Digistore24 keinen Kontakt — dann wird der Verkauf verbucht, aber
+ * nichts gestoppt. Das laesst sich nicht umgehen: als Affiliate bekommt
+ * man keine Kaeuferadresse.
  *
  * RUECKGABE UND RUECKBUCHUNG: die Produktsperre wird aufgehoben — wer
  * zurueckgibt, darf wieder beworben werden. Ein gestoppter Kampagnenlauf
@@ -37,7 +50,7 @@ use Glulando\Core\Database;
 class ArPurchaseStopService
 {
     /**
-     * Nach einem verbuchten Kauf aufrufen.
+     * Nach einem verbuchten Kauf aufrufen (Affiliate-Weg).
      *
      * Bewusst fehlertolerant: der Verkauf ist zu diesem Zeitpunkt bereits
      * gespeichert. Ein Problem hier darf ihn nicht nachtraeglich entwerten.
@@ -52,6 +65,73 @@ class ArPurchaseStopService
         // Dauer-Kampagnen laufen weiter — dort genuegt die Produktsperre.
         if ($flowId && !self::isYearFlow($flowId)) {
             self::stopRun($wid, $flowId, $contactId);
+        }
+    }
+
+    /**
+     * Nach dem Kauf eines EIGENEN Digistore24-Produkts aufrufen.
+     *
+     * Gestoppt wird jeder aktive Lauf des Kontakts, dessen Kampagne genau
+     * dieses Produkt bewirbt. Ausgenommen bleiben:
+     *
+     *   • Kampagnen mit dem Startelement "Kauf ueber Digistore24" — das
+     *     sind die FOLGEkampagnen. Wuerden sie mitgestoppt, haette der
+     *     Kauf den Kunden zwar aus der Verkaufsstrecke geholt, ihn aber
+     *     gleichzeitig aus der Auslieferung geworfen.
+     *   • Dauer-Kampagnen mit Angebotsbibliothek — dort genuegt die
+     *     Produktsperre, sonst verliert der Kontakt alle kuenftigen
+     *     Angebote.
+     *
+     * NUR BEI DER ERSTZAHLUNG AUFRUFEN. Bei einer Abo-Folgezahlung wuerde
+     * sonst Monat fuer Monat erneut gestoppt — und dabei irgendwann eine
+     * Folgekampagne erwischen, die den Produktlink im Auslieferungstext
+     * traegt.
+     *
+     * @return int Anzahl gestoppter Laeufe
+     */
+    public static function onOwnSale(int $wid, int $contactId, string $productId, string $orderId): int
+    {
+        if ($wid <= 0 || $contactId <= 0) return 0;
+
+        self::mark($wid, $contactId, $productId, $orderId);
+
+        $p = mb_substr(trim($productId), 0, 60);
+        if ($p === '' || !preg_match('~^[A-Za-z0-9_-]+$~', $p)) return 0;
+
+        try {
+            // Zwei Bedingungen statt einer: die Produkt-Id allein ist eine
+            // blosse Zahl und stuende sonst auch in einer Kursnummer oder
+            // einem Datum. Erst zusammen mit "digistore24" im selben Knoten
+            // ist es ein Werbelink auf genau dieses Produkt.
+            Database::getInstance()->execute(
+                "UPDATE ar_flow_runs r
+                    SET r.status = 'stopped', r.updated_at = NOW()
+                  WHERE r.webapp_id = ? AND r.contact_id = ? AND r.status = 'active'
+                    AND EXISTS (SELECT 1 FROM ar_flow_nodes n
+                                 WHERE n.flow_id = r.flow_id
+                                   AND n.config LIKE '%digistore24%'
+                                   AND n.config LIKE ?)
+                    AND NOT EXISTS (SELECT 1 FROM ar_flow_nodes s
+                                     WHERE s.flow_id = r.flow_id AND s.type = 'start_purchase')
+                    AND NOT EXISTS (SELECT 1 FROM ar_year_offers o
+                                     WHERE o.flow_id = r.flow_id)",
+                [$wid, $contactId, '%/' . $p . '%']
+            );
+        } catch (\Throwable $e) {
+            error_log('[ArPurchaseStop] onOwnSale: ' . $e->getMessage());
+            return 0;
+        }
+
+        try {
+            $r = Database::getInstance()->queryOne(
+                "SELECT COUNT(*) AS n FROM ar_flow_runs
+                  WHERE webapp_id = ? AND contact_id = ? AND status = 'stopped'
+                    AND updated_at >= DATE_SUB(NOW(), INTERVAL 1 MINUTE)",
+                [$wid, $contactId]
+            );
+            return $r ? (int)$r->n : 0;
+        } catch (\Throwable $e) {
+            return 0;
         }
     }
 
