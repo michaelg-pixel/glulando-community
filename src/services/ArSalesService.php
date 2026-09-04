@@ -1,46 +1,53 @@
 <?php
 /**
- * ArSalesService v1.5 (04.09.2026)
+ * ArSalesService v1.6 (04.09.2026)
  *
- * v1.5: PLATZHALTER {amount_gross} ENTFERNT. Digistore24 weist ihn im
- *       Affiliate-Postback zurueck ("Fehlerhafte Platzhalter in
- *       Postback-Url") — als Affiliate bekommt man den Bruttoumsatz des
- *       Verkaeufers nicht, nur die eigene Provision. Die Adresse liess
- *       sich zwar speichern, aber jeder gemeldete Kauf haette die
- *       ungeloeste Zeichenkette uebertragen.
- *       FOLGE: ar_sales.amount bleibt leer, ar_sales.commission traegt
- *       die Provision. Das ist die ehrliche Darstellung — ein erfundener
- *       Umsatz waere schlimmer als ein leeres Feld.
+ * v1.6: POSTBACK-ADRESSE GEGEN DIE OFFIZIELLE PLATZHALTER-LISTE GEPRUEFT.
+ *       Digistore24 meldet immer nur den ersten fehlerhaften Platzhalter,
+ *       deshalb kam der naechste Fehler erst nach dem Fix des vorigen.
+ *       Vier Korrekturen auf einmal:
  *
- * v1.4: KAUF-TAGS AUCH BEIM AFFILIATE-VERKAUF. Bisher wurde beim
- *       Fremdprodukt zwar gestoppt und `meta.purchased` gesetzt, aber
- *       kein Tag vergeben — mit der Begruendung, ein Tag wuerde jede
- *       Kampagne mit dem Startelement "Tag wird vergeben" ausloesen.
- *       Genau das ist inzwischen der gewollte Weg: Verkaufskampagne endet
- *       beim Kauf, Tag uebergibt an die Folgekampagne.
- *       ZWEI TAGS, wie beim eigenen Produkt (ArDigistoreController):
- *       `kaeufer` allgemein und `gekauft-{produktID}` produktgenau.
- *       BEI RUECKGABE wird `kaeufer` wieder entzogen und
- *       `rueckerstattung` gesetzt. Der Merker `meta.purchased` bleibt
- *       unangetastet (siehe v1.3) — der Tag ist die Steuergroesse, der
- *       Merker die Historie.
- * v1.3: Ein zugeordneter Affiliate-Kauf setzt zusaetzlich
- *       `contacts.meta.purchased`. Ohne das lief die Verzweigung
- *       "Gekauft?" im Ablauf immer auf "Nein".
- * v1.2: Nach der Verbuchung wird ArPurchaseStopService angestossen —
- *       ein Kaeufer soll die Verkaufsmails zu diesem Produkt nicht
- *       weiter bekommen.
+ *       {order_id}      -> {transaction_id}   {order_id} existiert im
+ *         S2S-Postback NICHT. Das war der schwerste Fehler: record()
+ *         verwirft jedes Postback ohne Bestellnummer — es waere also nie
+ *         ein Verkauf verbucht worden, egal wie oft getestet wird.
+ *       {order_type}    -> {transaction_type} {order_type} liefert
+ *         "initial_sale" oder "upsell", nicht "payment"/"refund". Damit
+ *         waere JEDE Rueckerstattung als Verkauf durchgegangen und der
+ *         Kaufstopp haette bei einem Ruecklauf zugeschlagen statt ihn
+ *         zurueckzunehmen.
+ *       {amount_gross}  -> {amount_brutto}    Den Brutto-Betrag gibt es
+ *         doch, er heisst nur anders. Damit ist der Umsatz wieder messbar.
+ *       {pay_sequence_no} entfaellt ersatzlos — kein Platzhalter dafuer.
+ *         Die Eindeutigkeit haengt jetzt allein an der Transaktions-Id,
+ *         und die ist je Zahlung ohnehin verschieden (auch bei Raten und
+ *         Abo-Folgezahlungen). Der Schluessel UNIQUE(webapp_id,
+ *         ds_order_id, ds_event, pay_seq) traegt weiter, pay_seq steht
+ *         nur konstant auf 0.
+ *
+ *       NEU {is_test}: Digistore24 markiert Testzahlungen selbst. Bisher
+ *       wurde nur am Ereignisnamen geraten — der Verbindungstest der
+ *       Anbindung heisst aber nicht zwingend "test".
+ *
+ *       WER HIER ETWAS ERGAENZT, prueft es vorher gegen die Liste im
+ *       Hilfe-Center und danach mit "Verbindung testen". Ein unbekannter
+ *       Platzhalter macht die ganze Adresse ungueltig, nicht nur den
+ *       einen Parameter.
+ *
+ * v1.5: {amount_gross} entfernt (siehe v1.6 — der Wert kommt jetzt als
+ *       {amount_brutto} zurueck).
+ * v1.4: KAUF-TAGS AUCH BEIM AFFILIATE-VERKAUF: `kaeufer` und
+ *       `gekauft-{produktID}`, damit die Folgekampagne uebernehmen kann.
+ * v1.3: Setzt zusaetzlich `contacts.meta.purchased` — sonst lief die
+ *       Verzweigung "Gekauft?" im Ablauf immer auf "Nein".
+ * v1.2: Stoesst ArPurchaseStopService an — ein Kaeufer soll die
+ *       Verkaufsmails zu diesem Produkt nicht weiter bekommen.
  * v1.1: Host-Pruefung als Endungsvergleich statt fester Liste.
  *
  * Affiliate-Verkaeufe aus Kampagnen-Mails messbar machen.
  *
- * WARUM: bisher endet die Messung beim Klick. Ob aus dem Klick ein Kauf
- * wurde, weiss nur Digistore24 — der Checkout laeuft dort, nicht hier.
- * Digistore24 meldet den Kauf per S2S-Postback zurueck, sofern der
- * Werbelink eine Klick-Kennung (Parameter `cid`) mitfuehrt.
- *
  * ABLAUF
- *   1. Klick auf einen Digistore24-Link in der Mail laeuft ohnehin ueber
+ *   1. Klick auf einen Digistore24-Link in der Mail laeuft ueber
  *      /api/v1/t/c/{token}. Dort wird `cid=g{send_id}` angehaengt.
  *   2. Digistore24 merkt sich die Kennung bis zum Kauf.
  *   3. Beim Kauf ruft Digistore24 die Postback-Adresse des Mandanten auf.
@@ -56,10 +63,6 @@
  * E-Mail des Kaeufers. Die Zuordnung laeuft ausschliesslich ueber `cid`.
  * Ohne `cid` wird der Verkauf trotzdem verbucht, nur ohne Kontaktbezug —
  * verloren gehen darf er nie.
- *
- * IDEMPOTENZ: UNIQUE (webapp_id, ds_order_id, ds_event, pay_seq). Eine
- * doppelte Zustellung laeuft in den Schluesselkonflikt und wird verworfen.
- * Ratenzahlungen unterscheiden sich ueber `pay_seq`.
  */
 
 namespace Glulando\Services;
@@ -88,19 +91,18 @@ class ArSalesService
     /**
      * Die Adresse, die der Kunde bei Digistore24 hinterlegt.
      *
-     * NUR PLATZHALTER, DIE DAS AFFILIATE-POSTBACK KENNT. {amount_gross}
-     * gehoert nicht dazu (v1.5) — Digistore24 weist die Adresse damit als
-     * fehlerhaft zurueck. Wer hier etwas ergaenzt, prueft es vorher in der
-     * Anbindung mit "Verbindung testen".
+     * NUR PLATZHALTER AUS DER OFFIZIELLEN LISTE (v1.6). Die Namen links
+     * vom Gleichheitszeichen sind unsere eigenen und frei waehlbar; die
+     * Werte in geschweiften Klammern nicht.
      */
     public static function postbackUrl(int $wid): string
     {
         $host = $_ENV['APP_HOST'] ?? ($_SERVER['HTTP_HOST'] ?? 'glulando.de');
         return 'https://' . $host . '/api/v1/webhooks/ds24-postback/' . $wid
             . '?k=' . self::key($wid)
-            . '&cid={cid}&order={order_id}&event={order_type}'
-            . '&amount={amount_affiliate}&currency={currency}'
-            . '&product={product_id}&pname={product_name}&seq={pay_sequence_no}';
+            . '&cid={cid}&order={transaction_id}&event={transaction_type}'
+            . '&amount={amount_affiliate}&gross={amount_brutto}&currency={currency}'
+            . '&product={product_id}&pname={product_name}&test={is_test}';
     }
 
     // ─────────────────────────────────────────── Klick-Kennung
@@ -151,7 +153,10 @@ class ArSalesService
 
     // ─────────────────────────────────────────── Verbuchung
 
-    /** Ereignisname von Digistore24 auf einen Status abbilden. */
+    /**
+     * Transaktionstyp von Digistore24 auf einen Status abbilden.
+     * Werte laut Hilfe-Center: payment, refund, chargeback, missed_payment.
+     */
     private static function status(string $event): string
     {
         $e = strtolower(trim($event));
@@ -166,24 +171,27 @@ class ArSalesService
     /**
      * Verbucht ein Postback.
      *
-     * @param array $in cid, order, event, amount, currency, product,
-     *                  pname, seq
-     * @return bool true = gespeichert oder bereits bekannt
+     * @param array $in cid, order, event, amount, gross, currency,
+     *                  product, pname, test
+     * @return bool true = gespeichert oder bewusst uebergangen
      */
     public static function record(int $wid, array $in): bool
     {
         $order = trim((string)($in['order'] ?? ''));
         if ($wid <= 0 || $order === '') return false;
 
+        // Testzahlung: Digistore24 markiert sie selbst (v1.6). Das ist
+        // verlaesslicher als der Blick auf den Ereignisnamen — der
+        // Verbindungstest der Anbindung heisst nicht zwingend "test".
+        if (trim((string)($in['test'] ?? '')) === '1') return true;
+
         $event  = trim((string)($in['event'] ?? 'payment'));
         $status = self::status($event);
-        if ($status === 'test') return true;   // Verbindungstest nie verbuchen
+        if ($status === 'test') return true;
 
         $cid = trim((string)($in['cid'] ?? ''));
         [$sendId, $flowId, $contactId] = self::resolve($wid, $cid);
 
-        // `gross` kommt seit v1.5 nicht mehr mit — bleibt der Vollstaendig-
-        // keit halber lesbar, falls es spaeter wieder einen Weg dafuer gibt.
         $commission = self::money($in['amount'] ?? null);
         $amount     = self::money($in['gross'] ?? null);
         if ($status === 'refund' || $status === 'chargeback') {
@@ -196,7 +204,6 @@ class ArSalesService
 
         $product = mb_substr(trim((string)($in['product'] ?? '')), 0, 60);
         $pname   = mb_substr(trim((string)($in['pname'] ?? '')), 0, 190);
-        $seq     = max(0, (int)($in['seq'] ?? 0));
 
         try {
             Database::getInstance()->execute(
@@ -204,13 +211,12 @@ class ArSalesService
                    (webapp_id, send_id, flow_id, contact_id, cid, ds_order_id, ds_event,
                     pay_seq, product_id, product_name, amount, commission, currency,
                     status, raw, created_at)
-                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NOW())",
+                 VALUES (?,?,?,?,?,?,?,0,?,?,?,?,?,?,?,NOW())",
                 [
                     $wid, $sendId, $flowId, $contactId,
                     $cid !== '' ? mb_substr($cid, 0, 64) : null,
                     mb_substr($order, 0, 100),
                     mb_substr($event !== '' ? $event : 'payment', 0, 40),
-                    $seq,
                     $product !== '' ? $product : null,
                     $pname !== '' ? $pname : null,
                     $amount, $commission, $currency, $status,
@@ -244,10 +250,13 @@ class ArSalesService
             error_log('[ArSales] mark: ' . $e->getMessage());
         }
 
-        // v1.4: Uebergabe an die Folgekampagne. Nur bei der Erstzahlung —
-        // bei einer Rate oder Abo-Zahlung ist der Tag laengst gesetzt.
+        // v1.4: Uebergabe an die Folgekampagne.
+        // Ohne Zahlungsnummer (v1.6) laesst sich Erst- von Folgezahlung
+        // nicht unterscheiden. Das ist unkritisch: beide Tag-Aufrufe sind
+        // idempotent (INSERT IGNORE), und ein Kontakt startet eine
+        // Kampagne ohnehin nur einmal.
         try {
-            if ($contactId && $status === 'sale' && $seq <= 1) {
+            if ($contactId && $status === 'sale') {
                 self::tagBuyer($wid, (int)$contactId, $product);
             } elseif ($contactId && ($status === 'refund' || $status === 'chargeback')) {
                 self::untagBuyer($wid, (int)$contactId, $product);
