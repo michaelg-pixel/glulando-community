@@ -1,6 +1,25 @@
 <?php
 /**
- * ArFlowRunnerService v1.7 (04.09.2026)
+ * ArFlowRunnerService v1.8 (04.09.2026)
+ * v1.8: DIE WEICHE "GEKAUFT" HAT NIE ZUGETROFFEN. Sie fragte
+ *       contacts.meta -> $.purchased ab. Diesen Merker hat bis heute
+ *       niemand geschrieben; Kaeufe landen in ar_contact_purchases. Die
+ *       Weiche schickte damit JEDEN Kontakt in den Nein-Weg, auch den
+ *       Kaeufer — wer "gekauft? dann Auslieferung, sonst weiter bewerben"
+ *       gebaut hat, hat seine Kunden weiter beworben.
+ *
+ *       Gefragt wird jetzt ArPurchaseStopService::hasBought, also die
+ *       Tabelle, in der der Kauf tatsaechlich steht. Dazu kommt die
+ *       optionale Produkt-Id aus der Bedingung: leer = irgendein Kauf
+ *       (alte Bedeutung), mit Angabe zaehlt nur dieses Produkt. Ohne die
+ *       Unterscheidung galt der Kaeufer von Produkt A in der Strecke fuer
+ *       Produkt B als Kunde.
+ *
+ *       Der Merker in meta wird seit ArPurchaseStopService v1.2 trotzdem
+ *       gesetzt — er ist als Filter in Kontaktlisten nuetzlich. Fuer die
+ *       Weiche ist er nicht mehr die Quelle: eine Ja/Nein-Angabe kann kein
+ *       Produkt unterscheiden.
+ *
  * v1.7: ZWEI KORREKTUREN.
  *
  *       WIEDEREINSTIEG. Ein Kontakt konnte eine Kampagne genau einmal
@@ -664,7 +683,9 @@ class ArFlowRunnerService
      * WARTEN STATT SOFORT NEIN: trifft die Bedingung noch nicht zu, das
      * Zeitfenster laeuft aber noch, bleibt der Kontakt stehen und wird
      * spaeter erneut geprueft. Sonst landete jeder im Nein-Weg, nur weil er
-     * die Mail nicht in derselben Minute geoeffnet hat.
+     * die Mail nicht in derselben Minute geoeffnet hat. Bei `purchased` ist
+     * genau das der Sinn: der Kontakt bekommt die eingestellte Frist, um
+     * zu kaufen, bevor die Strecke weiterlaeuft.
      *
      * @return string|null 'yes' | 'no' | null (= weiter warten)
      */
@@ -678,16 +699,12 @@ class ArFlowRunnerService
         if ($check === 'has_tag') {
             $hit = self::tagHas((int)$run->webapp_id, $cid, (string)($cfg['tag'] ?? ''));
         } elseif ($check === 'purchased') {
-            try {
-                $r = Database::getInstance()->queryOne(
-                    "SELECT id FROM contacts WHERE id = ?
-                       AND JSON_EXTRACT(meta, '$.purchased') IS NOT NULL LIMIT 1",
-                    [$cid]
-                );
-                $hit = (bool)$r;
-            } catch (\Throwable $e) {
-                $hit = false;
-            }
+            // Quelle ist ar_contact_purchases, nicht der Ja/Nein-Merker am
+            // Kontakt: nur die Tabelle kennt das gekaufte Produkt. Leere
+            // Produkt-Id = irgendein Kauf.
+            $hit = ArPurchaseStopService::hasBought(
+                (int)$run->webapp_id, $cid, (string)($cfg['product_id'] ?? '')
+            );
         } elseif ($check === 'clicked_url') {
             // Nicht nur OB geklickt wurde, sondern WORAUF. Die Abfrage steht
             // in ArTrackingService — hier gehoert nur die Weiche hin.
