@@ -1,5 +1,16 @@
 /**
- * member-ar-mail-preview.js v1.0 (27.08.2026)
+ * member-ar-mail-preview.js v1.1 (04.09.2026)
+ *
+ * v1.1 — BUTTON FEHLTE IN DER VORSCHAU. Bisher wurden nur die Platzhalter
+ *       {cta_url} / {cta_text} im Text ersetzt. Wer den Link stattdessen
+ *       unten in das Feld "Button (optional)" schreibt — und genau das tut
+ *       die Digistore24-Uebernahme — sah in der Vorschau keinen Button,
+ *       obwohl der Versand ihn anhaengt. Die Vorschau zeigte damit etwas
+ *       anderes als die Mail, was ihren Zweck aufhebt.
+ *       Jetzt wird der Button genauso angehaengt wie beim Versand
+ *       (MemberArTestMailController::compose): nur wenn eine http-Adresse
+ *       im Feld steht UND der Text nicht bereits {cta_url} enthaelt —
+ *       sonst stuende er zweimal in der Mail.
  *
  * Vorschau der Mail als Handy- oder Desktop-Ansicht. Vorlagen (Brief,
  * Karte, Newsletter) legen einen Rahmen um den Text — im Editor sieht man
@@ -26,9 +37,9 @@
   'use strict';
 
   var SETS = [
-    { body: 'f-body',        subject: 'f-subject',   text: 'f-cta_text' },
-    { body: 'sq-body_html',  subject: 'sq-subject',  text: 'sq-cta_text' },
-    { body: 'sqp-body_html', subject: 'sqp-subject', text: 'sqp-cta_text' }
+    { body: 'f-body',        subject: 'f-subject',   text: 'f-cta_text',   url: 'f-cta_url' },
+    { body: 'sq-body_html',  subject: 'sq-subject',  text: 'sq-cta_text',  url: 'sq-cta_url' },
+    { body: 'sqp-body_html', subject: 'sqp-subject', text: 'sqp-cta_text', url: 'sqp-cta_url' }
   ];
 
   var A = '<!--glbody-->';
@@ -86,22 +97,39 @@
     document.head.appendChild(s);
   }
 
+  /** Derselbe Button wie beim Versand — gleiche Farbe, gleicher Abstand. */
+  function ctaHtml(url, text) {
+    return "<p style='margin:22px 0'><a href='" + esc(url) +
+      "' style='background:#0891B2;color:#fff;padding:12px 22px;border-radius:8px;" +
+      "text-decoration:none;font-weight:600;display:inline-block'>" +
+      esc(text) + '</a></p>';
+  }
+
   /** Feldwert in versandfertiges HTML uebersetzen. */
   function build(set) {
-    var html = val(set.body);
+    var raw = val(set.body);
     // Die Markierungen der Vorlage sind Kommentare und stoeren nicht,
     // fliegen aber trotzdem raus — sie gehoeren nicht in die Vorschau.
-    html = html.split(A).join('').split(Z).join('');
+    raw = raw.split(A).join('').split(Z).join('');
 
-    var cta = val(set.text).trim() || 'Jetzt ansehen';
-    html = html.split('{name}').join('Max')
-               .split('{cta_text}').join(esc(cta))
-               .split('{cta_url}').join('#');
+    var url = String(val(set.url)).trim();
+    var cta = String(val(set.text)).trim() || 'Jetzt ansehen';
+    // Steht der Platzhalter im Text, setzt der Kunde den Knopf selbst —
+    // dann darf unten keiner zusaetzlich angehaengt werden.
+    var inline = raw.indexOf('{cta_url}') !== -1;
+
+    var html = raw.split('{name}').join('Max')
+                  .split('{cta_text}').join(esc(cta))
+                  .split('{cta_url}').join(url || '#');
 
     if (!html.trim()) {
       html = '<p style="color:#94a3b8;font-family:sans-serif;padding:20px">' +
         'Noch kein Text.</p>';
     }
+    if (!inline && url && /^https?:\/\//i.test(url)) {
+      html += ctaHtml(url, cta);
+    }
+
     return '<!doctype html><html lang="de"><head><meta charset="utf-8">' +
       '<meta name="viewport" content="width=device-width,initial-scale=1">' +
       '<base target="_blank"></head>' +
