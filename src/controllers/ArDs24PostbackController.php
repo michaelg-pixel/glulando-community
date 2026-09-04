@@ -1,6 +1,16 @@
 <?php
 /**
- * ArDs24PostbackController v1.1 (27.08.2026)
+ * ArDs24PostbackController v1.2 (04.09.2026)
+ *
+ * v1.2: MENUEPFAD KORRIGIERT. Die Anleitung nannte "Konto → S2S-Postback".
+ *       So hiess es in der alten Digistore24-Oberflaeche; in der aktuellen
+ *       liegt der Punkt unter "Verkaeufe & Partner → Integrationen". Wer
+ *       nach dem alten Pfad sucht, findet nichts und haelt die Funktion
+ *       fuer kaputt.
+ *       Dazu der Hinweis auf "Verbindung testen": als Affiliate kann man
+ *       keinen Testkauf fuer ein fremdes Produkt ausloesen — der Knopf in
+ *       der Anbindung ist die einzige Moeglichkeit zu pruefen, ob die
+ *       Adresse ueberhaupt erreichbar ist.
  *
  * v1.1: `INTERVAL ? DAY` durch einen direkt eingesetzten, vorher
  *       begrenzten Zahlenwert ersetzt. Als Platzhalter ist das Intervall
@@ -80,12 +90,18 @@ class ArDs24PostbackController
             'totals'       => $this->totals($wid),
             'steps'        => [
                 'Bei Digistore24 oben links auf die Ansicht „Affiliate" wechseln.',
-                'Konto → S2S-Postback → neue Anbindung hinzufügen.',
-                'Adresse unten einfügen, alle Partnerschaften und alle Bestell-Ereignisse wählen.',
-                'Währung EUR wählen, Anbindung auf aktiv stellen, speichern.',
+                'Links im Menü: Verkäufe & Partner → Integrationen.',
+                'Oben links „Neue S2S-Postback-Anbindung hinzufügen".',
+                'Name frei wählen, alle Affiliate-Partnerschaften und alle '
+                    . 'Bestell-Ereignisse auswählen.',
+                'Adresse unten einfügen, Währung EUR, Anbindung auf aktiv, speichern.',
+                'Zum Prüfen: in der Zeile der Anbindung auf den Stift, ganz unten '
+                    . '„Verbindung testen". Das Protokoll steht im Tab „Protokoll".',
             ],
             'hint' => 'Die Klick-Kennung setzt der Autoresponder selbst — '
-                    . 'Digistore24-Links in deinen Mails brauchst du nicht anzupassen.',
+                    . 'Digistore24-Links in deinen Mails brauchst du nicht anzupassen. '
+                    . 'Die Adresse unverändert übernehmen: Digistore24 lehnt Platzhalter '
+                    . 'ab, die es im Affiliate-Postback nicht gibt.',
         ]);
     }
 
@@ -147,6 +163,8 @@ class ArDs24PostbackController
                 'count'      => (int)$r->c,
                 'attributed' => (int)$r->att,
                 'commission' => round((float)$r->com, 2),
+                // Bleibt bei Affiliate-Verkaeufen leer: den Bruttoumsatz des
+                // Verkaeufers meldet Digistore24 einem Affiliate nicht.
                 'revenue'    => round((float)$r->rev, 2),
             ];
         } catch (\Throwable $e) {
