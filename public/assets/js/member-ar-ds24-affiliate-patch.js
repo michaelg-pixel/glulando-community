@@ -1,12 +1,12 @@
 /**
- * member-ar-ds24-affiliate-patch.js v1.1 (04.09.2026)
+ * member-ar-ds24-affiliate-patch.js v1.2 (04.09.2026)
  *
- * v1.1: KENNZAHL "UMSATZ" ENTFERNT. Digistore24 meldet einem Affiliate
- *       den Bruttoumsatz des Verkaeufers nicht — der Platzhalter dafuer
- *       wird sogar abgelehnt (siehe ArSalesService v1.5). Die Kachel haette
- *       also dauerhaft 0,00 EUR gezeigt und wie ein Fehler ausgesehen.
- *       Geblieben ist, was messbar ist: Verkaeufe, davon zugeordnet,
- *       Provision.
+ * v1.2: KENNZAHL "UMSATZ" WIEDER DRIN. In v1.1 war sie entfernt worden,
+ *       weil Digistore24 den Platzhalter {amount_gross} ablehnt. Die
+ *       offizielle Platzhalter-Liste kennt den Brutto-Betrag aber sehr
+ *       wohl — er heisst {amount_brutto} (siehe ArSalesService v1.6).
+ *       Damit ist der Umsatz wieder messbar und die Kachel gehoert zurueck.
+ * v1.1: "Umsatz" entfernt (durch v1.2 ueberholt).
  *
  * Menuepunkt "Digistore24" in der Autoresponder-Schiene, dahinter ein
  * Blatt mit der S2S-Postback-Adresse und den verbuchten Verkaeufen.
@@ -139,20 +139,20 @@
 
   // ── Bausteine ────────────────────────────────────────────────────
   /**
-   * Kein "Umsatz" (v1.1): als Affiliate bekommt man nur die eigene
-   * Provision gemeldet. Eine Kachel, die immer 0,00 zeigt, sieht aus wie
-   * ein Fehler und laesst an den uebrigen Zahlen zweifeln.
+   * "Umsatz" ist der Brutto-Betrag des Produkts, nicht deine Einnahme —
+   * die steht unter "Provision". Beides nebeneinander zeigt, wie viel
+   * Volumen die Kampagne bewegt und was davon bei dir bleibt.
    */
   function kpis(t) {
     t = t || {};
-    var box = function (l, v, wide) {
-      return '<div class="gl-arda-kpi' + (wide ? ' wide' : '') + '"><span>' +
-        esc(l) + '</span><b>' + v + '</b></div>';
+    var box = function (l, v) {
+      return '<div class="gl-arda-kpi"><span>' + esc(l) + '</span><b>' + v + '</b></div>';
     };
     return '<div class="gl-arda-kpis">' +
       box('Verk\u00e4ufe', Number(t.count || 0)) +
       box('davon zugeordnet', Number(t.attributed || 0)) +
-      box('Provision', money(t.commission, 'EUR'), true) + '</div>';
+      box('Provision', money(t.commission, 'EUR')) +
+      box('Umsatz', money(t.revenue, 'EUR')) + '</div>';
   }
 
   function saleRow(s) {
@@ -182,7 +182,9 @@
       '<div class="gl-arda-url"><code id="gl-arda-url">' + esc(url) + '</code>' +
         '<button class="gl-arda-cp" type="button" id="gl-arda-cp">Kopieren</button></div>' +
       '<div class="gl-arda-note">Die Adresse enth\u00e4lt einen Schl\u00fcssel, der nur ' +
-        'zu deinem Konto passt. Nicht weitergeben.</div>' +
+        'zu deinem Konto passt. Nicht weitergeben. Unver\u00e4ndert \u00fcbernehmen \u2014 ' +
+        'ein Platzhalter, den Digistore24 nicht kennt, macht die ganze Adresse ' +
+        'ung\u00fcltig, nicht nur den einen Parameter.</div>' +
 
       '<div class="gl-arda-lbl">So tr\u00e4gst du sie ein</div>' +
       '<ol class="gl-arda-steps">' +
