@@ -1,6 +1,11 @@
 <?php
 /**
- * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.28 (04.09.2026)
+ * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.29 (04.09.2026)
+ * v1.29: + POST /testmail (MemberArTestMailController): eine einzelne Mail
+ *       aus dem Editor an eine frei gewaehlte Adresse schicken, ohne sie
+ *       vorher zu speichern und ohne einen Kontakt anzulegen. Statischer
+ *       Pfad, steht bei den uebrigen statischen Konto-Routen vor allen
+ *       Wildcards.
  * v1.28: + GET /flows/{id}/year/mails (ArYearMailsController): die Texte
  *       der Dauer-Kampagne. Bisher standen sie nirgends — die Buehne
  *       zeichnet nur den Rahmen, die Mails liegen in der Bibliothek.
@@ -116,6 +121,7 @@ use Glulando\Controllers\MemberArStyleController;
 use Glulando\Controllers\MemberArAiKeyController;
 use Glulando\Controllers\MemberArImportController;
 use Glulando\Controllers\MemberArTagsController;
+use Glulando\Controllers\MemberArTestMailController;
 use Glulando\Controllers\MemberArContactsExtController;
 use Glulando\Controllers\MemberArEngagementController;
 use Glulando\Controllers\ArFunnelAiController;
@@ -129,6 +135,11 @@ return function ($router) {
         $r->get('/status',    [MemberAutoresponderController::class, 'status']);
         $r->get('/overview',  [MemberAutoresponderController::class, 'overview']);
         $r->post('/activate', [MemberAutoresponderController::class, 'activate']);
+
+        // ── Testversand einer einzelnen Mail aus dem Editor ──────────
+        // Bewusst ohne Bezug zu Kampagne oder Kontakt: geprueft wird der
+        // Stand im Editor, auch ungespeichert.
+        $r->post('/testmail', [MemberArTestMailController::class, 'send']);
 
         // ── Listen-Hygiene (aktiv / lauwarm / kalt) ──────────────────
         // Die tieferen Pfade zuerst, siehe Kopf v1.26.
