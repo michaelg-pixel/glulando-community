@@ -1,6 +1,15 @@
 <?php
 /**
- * MemberAutoresponderFlowController v1.2 (03.09.2026)
+ * MemberAutoresponderFlowController v1.3 (04.09.2026)
+ * v1.3: LEBENDE KENNZAHLEN. show() und saveGraph() liefern jetzt zusaetzlich
+ *       zu Versand/Oeffnung/Klick (ArTrackingService) auch die Einstiege je
+ *       Startelement und die Kaeufe (ArFlowLiveStats). Ausserdem haengt eine
+ *       Zusammenfassung der Kaeufe am Flow selbst — die Buehne zeigt daran,
+ *       ob ueber Digistore24 ueberhaupt etwas ankommt.
+ *       WARUM ZWEI QUELLEN UND KEINE ZUSAMMENGELEGTE: ArTrackingService
+ *       haengt am Zaehlpixel und damit an jeder versendeten Mail. Eine
+ *       Auswertung, die nur die Buehne braucht, gehoert nicht in denselben
+ *       Dienst.
  * v1.2: STARTGERUEST BEIM ANLEGEN. Bisher entstand genau ein Knoten (das
  *       Startelement) und die Buehne war leer — keine Mail, keine
  *       Wartezeit, keine Bedingung, kein Tag. Der Nutzer musste alles von
@@ -29,6 +38,7 @@
 namespace Glulando\Controllers;
 
 use Glulando\Core\Response;
+use Glulando\Services\ArFlowLiveStats;
 use Glulando\Services\ArFlowStarterGraph as Starter;
 use Glulando\Services\ArTrackingService;
 use Glulando\Services\AutoresponderAccountService;
@@ -188,14 +198,30 @@ class MemberAutoresponderFlowController
      * Haengt die Kennzahlen an die Knoten. Nur Knoten MIT Zahlen bekommen
      * ein stats-Feld — die Buehne zeigt sonst eine Zeile mit Nullen, und
      * eine gemalte Null sieht aus wie ein gemessener Wert.
+     *
+     * Zwei Quellen: Versand/Oeffnung/Klick/Wartend aus der Zustellmessung,
+     * Einstiege und Kaeufe aus ArFlowLiveStats. Beide sind fehlertolerant —
+     * die Buehne muss auch ohne Zahlen aufgehen.
      */
     private function withStats(int $flowId, array $flow): array
     {
         try {
             $stats = ArTrackingService::statsFor($flowId);
         } catch (\Throwable $e) {
-            return $flow;
+            $stats = [];
         }
+
+        try {
+            $live = ArFlowLiveStats::forFlow($flowId);
+        } catch (\Throwable $e) {
+            $live = ['nodes' => [], 'purchases' => []];
+        }
+
+        foreach (($live['nodes'] ?? []) as $k => $v) {
+            $stats[$k] = array_merge($stats[$k] ?? [], $v);
+        }
+        if (!empty($live['purchases'])) $flow['purchases'] = $live['purchases'];
+
         if (!$stats) return $flow;
 
         $flow['nodes'] = array_map(static function ($n) use ($stats) {
