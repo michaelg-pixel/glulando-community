@@ -1,12 +1,23 @@
 <?php
 /**
- * ArDigistoreController v1.0 (25.08.2026)
+ * ArDigistoreController v1.1 (04.09.2026)
+ *
+ * v1.1: KAUF BEENDET DIE VERKAUFSKAMPAGNE. Bisher vergab der Kauf nur Tags
+ *       und startete die Folgekampagne — die laufende Verkaufsstrecke lief
+ *       weiter und schickte dem frischen Kaeufer weiter "letzte Chance".
+ *       Neu: ArPurchaseStopService::onOwnSale() vor dem Start der
+ *       Folgekampagne.
+ *       NUR BEI DER ERSTZAHLUNG: bei einer Abo-Folgezahlung wuerde der
+ *       Stopp Monat fuer Monat erneut laufen und irgendwann eine
+ *       Folgekampagne treffen, die denselben Produktlink im
+ *       Auslieferungstext traegt.
  *
  * IPN-Endpunkt fuer die Kaeufe der Autoresponder-Kunden.
  *
- * ZWECK: aus einem Digistore24-Kauf wird ein Kontakt mit Kauf-Tag, und alle
+ * ZWECK: aus einem Digistore24-Kauf wird ein Kontakt mit Kauf-Tag, alle
  * aktiven Kampagnen mit dem Startelement "Kauf ueber Digistore24" starten
- * fuer diesen Kontakt.
+ * fuer diesen Kontakt, und die Kampagne, die das gekaufte Produkt bewirbt,
+ * endet fuer ihn.
  *
  * WARUM EIGENER ENDPUNKT JE MANDANT: die bestehenden DS24-Webhooks
  * (member/space/features/transformation/hermes) buchen Zugaenge in der
@@ -35,6 +46,7 @@ namespace Glulando\Controllers;
 use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\ArFlowRunnerService;
+use Glulando\Services\ArPurchaseStopService;
 use Glulando\Services\ContactService;
 use Glulando\Services\EncryptionService;
 
@@ -67,6 +79,11 @@ class ArDigistoreController
         $name      = trim((string)($data['address_first_name'] ?? '') . ' ' .
                           (string)($data['address_last_name'] ?? ''));
 
+        // Erstzahlung? DS24 zaehlt Raten und Abo-Zahlungen in
+        // pay_sequence_no hoch. Fehlt das Feld, ist es eine Einmalzahlung.
+        $seq   = (int)($data['pay_sequence_no'] ?? 1);
+        $first = $seq <= 1;
+
         if ($email === '') {
             Response::success(['message' => 'OK']);
             return;
@@ -80,7 +97,7 @@ class ArDigistoreController
 
         try {
             if (in_array($event, ['payment', 'subscription_payment'], true)) {
-                $this->onPayment($wid, $email, $name, $productId, $orderId);
+                $this->onPayment($wid, $email, $name, $productId, $orderId, $first);
             } elseif (in_array($event, ['refund', 'chargeback'], true)) {
                 $this->onRefund($wid, $email, $productId);
             }
@@ -95,7 +112,8 @@ class ArDigistoreController
 
     // ────────────────────────────────────────────── Faelle
 
-    private function onPayment(int $wid, string $email, string $name, string $productId, string $orderId): void
+    private function onPayment(int $wid, string $email, string $name, string $productId,
+                               string $orderId, bool $firstPayment = true): void
     {
         $cid = ContactService::upsert($wid, $email, [
             'name'          => $name !== '' ? $name : null,
@@ -118,6 +136,17 @@ class ArDigistoreController
             ContactService::tag($cid, $wid, 'gekauft-' . $productId, 'ds24', 'Gekauft: ' . $productId);
         }
 
+        // v1.1: Zuerst die Werbung beenden, dann die Folgekampagne starten.
+        // Diese Reihenfolge ist Absicht — sie stellt sicher, dass der Stopp
+        // niemals einen Lauf trifft, der eine Sekunde spaeter erst entsteht.
+        if ($firstPayment && $productId !== '') {
+            try {
+                ArPurchaseStopService::onOwnSale($wid, $cid, $productId, $orderId);
+            } catch (\Throwable $e) {
+                error_log('[ArDS24] Kaufstopp: ' . $e->getMessage());
+            }
+        }
+
         // Kauf-Kampagnen starten. Tag-Kampagnen greifen zusaetzlich beim
         // naechsten Cron-Lauf, weil dort nach vergebenen Tags gesucht wird.
         ArFlowRunnerService::onPurchase($cid, $wid, $productId);
@@ -137,6 +166,15 @@ class ArDigistoreController
         ContactService::untag($cid, $wid, 'kaeufer');
         if ($productId !== '') ContactService::untag($cid, $wid, 'gekauft-' . $productId);
         ContactService::tag($cid, $wid, 'rueckerstattung', 'ds24', 'R\u{00FC}ckerstattung');
+
+        // Produktsperre aufheben: wer zurueckgibt, darf wieder beworben
+        // werden. Der gestoppte Verkaufslauf bleibt gestoppt — er stuende
+        // mitten in einer Abfolge, deren Zeitbezug nicht mehr stimmt.
+        try {
+            ArPurchaseStopService::onRefund($wid, $cid, $productId);
+        } catch (\Throwable $e) {
+            error_log('[ArDS24] Sperre loesen: ' . $e->getMessage());
+        }
 
         try {
             Database::getInstance()->execute(
