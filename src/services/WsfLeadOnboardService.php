@@ -1,9 +1,19 @@
 <?php
 /**
- * glulando.de — WsfLeadOnboardService v1.1 (06.08.2026)
+ * glulando.de — WsfLeadOnboardService v1.2 (07.09.2026)
  *
  * Macht aus einer Webinar-Anmeldung sofort einen Community-Zugang.
  *
+ * v1.2: FIX Zweitanmeldung blieb unverknuepft. webinar_registrations traegt
+ *       UNIQUE (webinar_id, user_id). Meldete sich jemand ein ZWEITES Mal
+ *       zum selben Webinar an, lief linkRegistration() in einen
+ *       Duplicate-Key, der hier fail-silent geschluckt wurde — die neue
+ *       Zeile behielt user_id = NULL. Folgen: der Zugangslink war tot
+ *       (bis WsfJoinController v1.7) und Reporting/Segmente zaehlten diese
+ *       Leads nicht. Jetzt gilt: die AKTUELLSTE Anmeldung gewinnt. Aeltere
+ *       Zeilen desselben Webinars werden entkoppelt, danach wird die neue
+ *       verknuepft. Kein Zugangsverlust — eine Zeile ohne user_id loest
+ *       WsfJoinController ueber die hinterlegte E-Mail auf.
  * v1.1: + Tag 'workshop-angemeldet' (TagService). Der Einstiegspunkt jeder
  *       spaeteren Segmentierung — ohne ihn liesse sich nicht unterscheiden,
  *       wer ueber den Workshop kam und wer regulaer beigetreten ist.
@@ -61,7 +71,7 @@ class WsfLeadOnboardService
         if (!$userId) return null;
 
         $this->ensureMembership($userId, $webappId);
-        $this->linkRegistration($registrationId, $userId);
+        $this->linkRegistration($registrationId, $userId, (int)($webinar->id ?? 0));
         $this->logConsent($userId, $tenantId);
         $this->applyTags($userId, $webappId, $webinar);
         $this->enrollFunnel($webinar, $webappId, $userId, $registrationId, $selectedDate, $selectedTime);
@@ -122,16 +132,65 @@ class WsfLeadOnboardService
         }
     }
 
-    private function linkRegistration(int $registrationId, int $userId): void
+    /**
+     * v1.2: Registrierung verknuepfen — auch bei Zweitanmeldung.
+     *
+     * Erst der direkte Weg. Greift er nicht (Duplicate-Key wegen
+     * UNIQUE (webinar_id, user_id)), wird getauscht: aeltere Zeilen
+     * desselben Webinars verlieren die Verknuepfung, die neue bekommt sie.
+     * NULL kollidiert in InnoDB nicht mit sich selbst — der Index bleibt
+     * unangetastet und muss nicht geaendert werden.
+     *
+     * Beides in einer Transaktion: bricht der zweite Schritt ab, bleibt die
+     * alte Verknuepfung bestehen statt beide Zeilen unverknuepft zu lassen.
+     */
+    private function linkRegistration(int $registrationId, int $userId, int $webinarId): void
     {
-        if ($registrationId <= 0) return;
+        if ($registrationId <= 0 || $userId <= 0) return;
+
         try {
             $this->db->execute(
                 "UPDATE webinar_registrations SET user_id = ? WHERE id = ? AND user_id IS NULL",
                 [$userId, $registrationId]
             );
         } catch (\Throwable $e) {
-            error_log('[WsfLeadOnboard] link registration: ' . $e->getMessage());
+            // Duplicate-Key ist hier der Regelfall bei Zweitanmeldung.
+            error_log('[WsfLeadOnboard] link direkt: ' . $e->getMessage());
+        }
+
+        if ($this->isLinked($registrationId, $userId)) return;
+        if ($webinarId <= 0) return;
+
+        try {
+            $this->db->beginTransaction();
+            $this->db->execute(
+                "UPDATE webinar_registrations SET user_id = NULL
+                 WHERE webinar_id = ? AND user_id = ? AND id <> ?",
+                [$webinarId, $userId, $registrationId]
+            );
+            $this->db->execute(
+                "UPDATE webinar_registrations SET user_id = ? WHERE id = ? AND user_id IS NULL",
+                [$userId, $registrationId]
+            );
+            $this->db->commit();
+        } catch (\Throwable $e) {
+            try { $this->db->rollBack(); } catch (\Throwable $e2) { /* nichts offen */ }
+            error_log('[WsfLeadOnboard] link tausch: ' . $e->getMessage());
+        }
+    }
+
+    /** Prueft, ob die Zeile bereits am erwarteten Konto haengt. */
+    private function isLinked(int $registrationId, int $userId): bool
+    {
+        try {
+            $row = $this->db->queryOne(
+                "SELECT user_id FROM webinar_registrations WHERE id = ? LIMIT 1",
+                [$registrationId]
+            );
+            return $row && (int)($row->user_id ?? 0) === $userId;
+        } catch (\Throwable $e) {
+            error_log('[WsfLeadOnboard] isLinked: ' . $e->getMessage());
+            return false;
         }
     }
 
