@@ -1,11 +1,25 @@
 <?php
 /**
- * glulando.de — WsfJoinController v1.6 (10.08.2026)
+ * glulando.de — WsfJoinController v1.7 (07.09.2026)
  *
  * Magic-Link fuer Workshop-Teilnehmer.
  *
  *   GET /zugang?t={optin_token}[&to=room|replay|feed|space|stop][&s={space_id}]
  *
+ * v1.7: FIX — Wiederholungs-Anmelder landeten auf "Zu diesem Link gibt es
+ *       noch keinen Zugang". Ursache liegt NICHT hier, sondern am UNIQUE-
+ *       Index uniq_reg (webinar_id, user_id) auf webinar_registrations:
+ *       meldet sich jemand ein ZWEITES Mal zum selben Webinar an, laeuft
+ *       WsfLeadOnboardService::linkRegistration() in einen Duplicate-Key,
+ *       der dort fail-silent geschluckt wird — die neue Zeile behaelt
+ *       user_id = NULL, obwohl der Zugang laengst existiert (der Funnel-Lauf
+ *       wird korrekt angelegt, nur der Link war tot). Betraf 28 von 117
+ *       Anmeldungen seit 25.08.
+ *       Statt den Index zu aendern (er verhindert echte Doppel-Zeilen und
+ *       wird vom Runner vorausgesetzt) loest /zugang den User jetzt selbst
+ *       auf: user_id, sonst E-Mail + tenant_id der Webapp. Das repariert
+ *       Alt- und Neufaelle in einem Schritt. Zurueckgeschrieben wird die
+ *       user_id bewusst NICHT — genau daran scheitert der Index ja.
  * v1.6: + Ziel "space" (mit numerischer Space-ID in `s`). Der Hinweis im
  *       Webinarraum-Chat schickt Teilnehmer in den passenden Community-Space
  *       statt nur auf das Dashboard — eine Frage landet damit dort, wo sie
@@ -42,6 +56,11 @@
  *  - Login-Pfad nur fuer Rollen 'free'/'member'.
  *  - Redirect-Ziel auf feste interne Pfade beschraenkt (kein Open Redirect).
  *  - Token an genau eine Anmeldung gebunden, laeuft mit ihr ab.
+ *  - v1.7: Der E-Mail-Fallback bleibt an die Anmeldung gebunden — es wird
+ *    ausschliesslich die in DIESER Registrierung hinterlegte Adresse und
+ *    nur innerhalb des Tenants der zugehoerigen Webapp aufgeloest. Der
+ *    Token bleibt damit das einzige Geheimnis; es wird kein Zugang
+ *    erreichbar, den dieselbe Zeile nicht ohnehin gewaehrt haette.
  *
  * BEKANNTE SCHWAECHE (bewusst): Wer die Mail weiterleitet, verschenkt seinen
  * Zugang. Fuer einen Lead-Account vertretbar.
@@ -73,11 +92,15 @@ class WsfJoinController
         $token = preg_replace('/[^a-f0-9]/i', '', (string)($_GET['t'] ?? ''));
         if ($token === '' || strlen($token) < 16) { $this->fail('Link unvollständig.'); return; }
 
+        // v1.7: email + tenant_id mitladen — Grundlage des Fallbacks unten.
         $reg = $this->db->queryOne(
-            "SELECT r.id, r.user_id, r.webapp_id, r.webinar_id, r.token_expires_at, r.wsf_run_id,
-                    w.slug AS webinar_slug, w.replay_available
+            "SELECT r.id, r.user_id, r.webapp_id, r.webinar_id, r.email,
+                    r.token_expires_at, r.wsf_run_id,
+                    w.slug AS webinar_slug, w.replay_available,
+                    wa.tenant_id AS tenant_id
              FROM webinar_registrations r
              LEFT JOIN webinars w ON w.id = r.webinar_id
+             LEFT JOIN webapps wa ON wa.id = r.webapp_id
              WHERE r.optin_token = ? LIMIT 1",
             [$token]
         );
@@ -93,12 +116,14 @@ class WsfJoinController
             $this->expired($reg);
             return;
         }
-        if (empty($reg->user_id)) {
+
+        $userId = $this->resolveUserId($reg);
+        if ($userId <= 0) {
             $this->fail('Zu diesem Link gibt es noch keinen Zugang.');
             return;
         }
 
-        $user = $this->auth->getUserById((int)$reg->user_id);
+        $user = $this->auth->getUserById($userId);
         if (!$user) { $this->fail('Zugang nicht gefunden.'); return; }
 
         if (!in_array($user->role ?? '', ['free', 'member'], true)) {
@@ -164,6 +189,38 @@ class WsfJoinController
         }
 
         $this->handoff($this->target($reg, $token, $to), $targetHost);
+    }
+
+    /**
+     * v1.7: User zur Anmeldung bestimmen.
+     *
+     * Regelfall ist die verknuepfte user_id. Fehlt sie, liegt fast immer der
+     * im Kopf beschriebene Duplicate-Key-Fall vor: der Zugang EXISTIERT, nur
+     * die Verknuepfung konnte wegen uniq_reg (webinar_id, user_id) nicht
+     * geschrieben werden. Dann wird ueber die in DIESER Zeile gespeicherte
+     * Adresse aufgeloest, streng auf den Tenant der zugehoerigen Webapp
+     * begrenzt. Kein Zurueckschreiben — daran scheitert der Index.
+     */
+    private function resolveUserId(object $reg): int
+    {
+        $uid = (int)($reg->user_id ?? 0);
+        if ($uid > 0) return $uid;
+
+        $email = strtolower(trim((string)($reg->email ?? '')));
+        $tenantId = (int)($reg->tenant_id ?? 0);
+        if ($email === '' || $tenantId <= 0) return 0;
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) return 0;
+
+        try {
+            $row = $this->db->queryOne(
+                "SELECT id FROM users WHERE email = ? AND tenant_id = ? LIMIT 1",
+                [$email, $tenantId]
+            );
+            return $row ? (int)$row->id : 0;
+        } catch (\Throwable $e) {
+            error_log('[WsfJoin] resolveUserId: ' . $e->getMessage());
+            return 0;
+        }
     }
 
     /**
