@@ -1,9 +1,23 @@
 <?php
 /**
- * glulando.de — WsfRunService v1.4 (13.08.2026)
+ * glulando.de — WsfRunService v1.5 (07.09.2026)
  *
  * Workshop-Funnel: Enrollment, Zeitachse, Laufsteuerung.
  *
+ * v1.5: ZWEITANMELDUNG BEKOMMT IHREN EIGENEN LAUF.
+ *       findExistingRun() lieferte jeden noch aktiven Lauf desselben Users
+ *       zurueck — meldete sich jemand waehrend eines laufenden Funnels auf
+ *       einen NEUEN Termin an, haengte sich die neue Anmeldung an den ALTEN
+ *       Lauf mit dem alten T0. Erinnerungen ("in 1 Stunde geht es los")
+ *       waeren damit zum falschen Zeitpunkt oder gar nicht mehr gekommen,
+ *       weil die Vor-Termin-Schritte laengst verschickt waren.
+ *       Jetzt wird unterschieden:
+ *        - Lauf gehoert zu DERSELBEN Registrierung -> wiederverwenden
+ *          (Idempotenz, ein doppelter Aufruf darf nichts verdoppeln).
+ *        - Lauf hat denselben Start -> wiederverwenden (nichts zu tun).
+ *        - Lauf hat einen ANDEREN Start -> er ist gegenstandslos und wird
+ *          beendet; die neue Anmeldung bekommt einen frischen Lauf mit
+ *          korrekter Zeitachse.
  * v1.4: KAUF-STOPP ist nicht mehr ein Rundumschlag.
  *       Zwei Dinge wurden bisher mitgerissen, die mit dem Verkauf nichts zu
  *       tun haben:
@@ -76,6 +90,9 @@ class WsfRunService
     /** v1.4: Marker im error_msg — verhindert wiederholte Kauf-Stopps. */
     private const PURCHASE_MARK = 'Kauf erkannt';
 
+    /** v1.5: Toleranz beim Termin-Vergleich in Sekunden. */
+    private const START_TOLERANCE_SEC = 60;
+
     private Database $db;
 
     public function __construct() { $this->db = Database::getInstance(); }
@@ -120,6 +137,18 @@ class WsfRunService
         return $this->startAtUtc($reg->selected_date ?? null, $reg->selected_time ?? null);
     }
 
+    /** v1.5: Zwei UTC-Zeitpunkte auf Gleichheit pruefen (Minutentoleranz). */
+    private function sameStart(string $a, string $b): bool
+    {
+        $a = trim($a);
+        $b = trim($b);
+        if ($a === '' || $b === '') return false;
+        $ta = strtotime($a . ' UTC');
+        $tb = strtotime($b . ' UTC');
+        if ($ta === false || $tb === false) return false;
+        return abs($ta - $tb) < self::START_TOLERANCE_SEC;
+    }
+
     // ────────────────────────────────────────────── Enrollment
 
     public function enroll(
@@ -133,7 +162,19 @@ class WsfRunService
         if (!preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', $startAtUtc)) return null;
 
         $existing = $this->findExistingRun($sequenceId, $registrationId, $userId);
-        if ($existing) return (int)$existing->id;
+        if ($existing) {
+            // Derselbe Anmelde-Datensatz -> immer wiederverwenden.
+            $sameReg = $registrationId !== null
+                && (int)($existing->registration_id ?? 0) === (int)$registrationId;
+
+            if ($sameReg || $this->sameStart((string)($existing->start_at ?? ''), $startAtUtc)) {
+                return (int)$existing->id;
+            }
+
+            // v1.5: Neuer Termin -> der alte Lauf ist gegenstandslos. Ohne
+            // das haengt die neue Anmeldung am alten T0 (siehe Kopf).
+            $this->cancel((int)$existing->id);
+        }
 
         $steps = $this->loadSteps($sequenceId);
         if (empty($steps)) {
@@ -198,17 +239,25 @@ class WsfRunService
         return $runId;
     }
 
+    /**
+     * v1.5: liefert zusaetzlich registration_id und start_at — enroll()
+     * entscheidet damit, ob der gefundene Lauf noch zum gewaehlten Termin
+     * passt. Beim User-Treffer der juengste aktive Lauf.
+     */
     private function findExistingRun(int $sequenceId, ?int $registrationId, int $userId): ?object
     {
         if ($registrationId) {
             $row = $this->db->queryOne(
-                "SELECT id FROM wsf_runs WHERE sequence_id = ? AND registration_id = ? LIMIT 1",
+                "SELECT id, registration_id, start_at FROM wsf_runs
+                 WHERE sequence_id = ? AND registration_id = ? LIMIT 1",
                 [$sequenceId, $registrationId]
             );
             if ($row) return $row;
         }
         $row = $this->db->queryOne(
-            "SELECT id FROM wsf_runs WHERE sequence_id = ? AND user_id = ? AND status = 'active' LIMIT 1",
+            "SELECT id, registration_id, start_at FROM wsf_runs
+             WHERE sequence_id = ? AND user_id = ? AND status = 'active'
+             ORDER BY id DESC LIMIT 1",
             [$sequenceId, $userId]
         );
         return $row ?: null;
