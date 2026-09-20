@@ -1,7 +1,9 @@
 /**
- * booking-public.js v1.4 — Public Buchungswidget für /termin/{slug}
- * v1.4: + DSGVO-Pflicht-Checkbox vor dem Absenden (Art. 6 Abs. 1 lit. a DSGVO),
- *       Link auf /legal/datenschutz. Ohne Häkchen kein Absenden.
+ * booking-public.js v1.5 — Public Buchungswidget für /termin/{slug}
+ * v1.5: Consent-Link zeigt auf die eigene Datenschutzseite des Buchungstools
+ *       (/termin/{slug}?legal=datenschutz) statt auf die Community-Erklärung.
+ * v1.4: + DSGVO-Pflicht-Checkbox vor dem Absenden,
+ *       ohne Häkchen kein Absenden.
  * v1.3: + Custom-Fragen (text | radio | multi) im Buchungsformular,
  *       Pflichtfragen-Validierung, Antworten werden mitgesendet (answers[]).
  * v1.2: FIX Layout — .bk-skel-Klasse von #bk-app entfernen (Overflow).
@@ -162,7 +164,7 @@
       questionsHtml() +
       '<label class="bk-lbl">Worum geht es? (optional)</label><textarea class="bk-in" id="bk-note" rows="3"></textarea>' +
       '<label class="bk-consent" id="bk-consent-box"><input type="checkbox" id="bk-dsgvo">' +
-      '<span>Ich habe die <a href="/legal/datenschutz" target="_blank" rel="noopener">Datenschutzerkl\u00e4rung</a> gelesen und stimme der Verarbeitung meiner Daten zur Terminabwicklung zu. *</span></label>' +
+      '<span>Ich habe die <a href="/termin/' + encodeURIComponent(slug) + '?legal=datenschutz" target="_blank" rel="noopener">Datenschutzhinweise zur Terminbuchung</a> gelesen und stimme der Verarbeitung meiner Daten zur Terminabwicklung zu. *</span></label>' +
       '<button class="bk-btn" id="bk-go">Termin best\u00e4tigen</button>' +
       '<div class="bk-err" id="bk-err"></div>';
     document.getElementById('bk-b2').onclick = function () {
