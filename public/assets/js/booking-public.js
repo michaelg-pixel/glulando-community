@@ -1,5 +1,7 @@
 /**
- * booking-public.js v1.3 — Public Buchungswidget für /termin/{slug}
+ * booking-public.js v1.4 — Public Buchungswidget für /termin/{slug}
+ * v1.4: + DSGVO-Pflicht-Checkbox vor dem Absenden (Art. 6 Abs. 1 lit. a DSGVO),
+ *       Link auf /legal/datenschutz. Ohne Häkchen kein Absenden.
  * v1.3: + Custom-Fragen (text | radio | multi) im Buchungsformular,
  *       Pflichtfragen-Validierung, Antworten werden mitgesendet (answers[]).
  * v1.2: FIX Layout — .bk-skel-Klasse von #bk-app entfernen (Overflow).
@@ -159,6 +161,8 @@
       '<label class="bk-lbl">Telefon (optional)</label><input class="bk-in" id="bk-phone" type="tel" autocomplete="tel" inputmode="tel">' +
       questionsHtml() +
       '<label class="bk-lbl">Worum geht es? (optional)</label><textarea class="bk-in" id="bk-note" rows="3"></textarea>' +
+      '<label class="bk-consent" id="bk-consent-box"><input type="checkbox" id="bk-dsgvo">' +
+      '<span>Ich habe die <a href="/legal/datenschutz" target="_blank" rel="noopener">Datenschutzerkl\u00e4rung</a> gelesen und stimme der Verarbeitung meiner Daten zur Terminabwicklung zu. *</span></label>' +
       '<button class="bk-btn" id="bk-go">Termin best\u00e4tigen</button>' +
       '<div class="bk-err" id="bk-err"></div>';
     document.getElementById('bk-b2').onclick = function () {
@@ -174,6 +178,14 @@
     var email = document.getElementById('bk-email').value.trim();
     var err = document.getElementById('bk-err');
     if (!name || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { err.textContent = 'Bitte Name und g\u00fcltige E-Mail angeben.'; return; }
+    // v1.4: DSGVO-Einwilligung ist Pflicht
+    var dsgvo = document.getElementById('bk-dsgvo');
+    if (!dsgvo || !dsgvo.checked) {
+      var box = document.getElementById('bk-consent-box');
+      if (box) { box.classList.add('bad'); setTimeout(function () { box.classList.remove('bad'); }, 2500); }
+      err.textContent = 'Bitte stimme der Datenschutzerkl\u00e4rung zu.';
+      return;
+    }
     var answers = collectAnswers();
     if (answers === null) { err.textContent = 'Bitte alle Pflichtfragen (*) beantworten.'; return; }
     var btn = document.getElementById('bk-go');
