@@ -1,6 +1,11 @@
 <?php
 /**
- * routes-booking.php — Terminbuchung (Calendly-Clone) v1.4
+ * routes-booking.php — Terminbuchung (Calendly-Clone) v1.5
+ * v1.5: + Meta-Pixel (Facebook) optional pro Community. Basis-Snippet + PageView
+ *       werden nur ausgeliefert, wenn eine Pixel-ID hinterlegt ist; das
+ *       Conversion-Event feuert booking-pixel.js auf der Bestaetigungsseite.
+ *       Datenschutz-Abschnitt 6 passt sich automatisch an (Pixel aktiv/inaktiv).
+ *       + Admin-Routen /api/v1/admin/booking/pixel [GET|POST].
  * v1.4: + EIGENE Datenschutzseite des Buchungstools unter
  *       /termin/{slug}?legal=datenschutz — unabhaengig von der Community-
  *       Datenschutzerklaerung, damit das Tool auch ausserhalb der Community
@@ -26,9 +31,11 @@
  *   /api/v1/admin/booking/event-types/{id} [PATCH|DELETE]
  *   /api/v1/admin/booking/appointments [GET]
  *   /api/v1/admin/booking/appointments/{id}/cancel [POST]
+ *   /api/v1/admin/booking/pixel [GET|POST]
  */
 
 use Glulando\Controllers\BookingController;
+use Glulando\Controllers\BookingPixelController;
 use Glulando\Middleware\AuthMiddleware;
 
 return function ($router) {
@@ -94,6 +101,23 @@ return function ($router) {
 
         $esc = fn($v) => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
         $slug = $esc($rawSlug);
+
+        // v1.5: Tracking-Abschnitt haengt davon ab, ob ein Meta-Pixel aktiv ist
+        $pxOn = BookingPixelController::forWebapp($wid)['id'] !== '';
+        if ($pxOn) {
+            $tracking = '<p>Auf dieser Buchungsseite ist der Meta-Pixel der Meta Platforms Ireland Ltd., Dublin, '
+                      . 'eingebunden. Damit messen wir, ob &uuml;ber eine Werbeanzeige eine Terminbuchung zustande '
+                      . 'kommt, und optimieren unsere Anzeigen. Dabei werden Ihre IP-Adresse, Angaben zu Browser und '
+                      . 'Endger&auml;t sowie Cookie-Kennungen an Meta &uuml;bermittelt; eine Verarbeitung in den USA '
+                      . 'ist dabei m&ouml;glich. Rechtsgrundlage ist Ihre Einwilligung nach Art. 6 Abs. 1 lit. a '
+                      . 'DSGVO und &sect; 25 Abs. 1 TDDDG. Sie k&ouml;nnen Ihre Einwilligung jederzeit mit Wirkung '
+                      . 'f&uuml;r die Zukunft widerrufen, etwa &uuml;ber die Cookie-Einstellungen Ihres Browsers '
+                      . 'oder die Werbeeinstellungen Ihres Meta-Kontos.</p>'
+                      . '<p>Dar&uuml;ber hinaus werden keine Analyse- oder Social-Media-Dienste eingebunden.</p>';
+        } else {
+            $tracking = '<p>Diese Buchungsseite setzt keine Cookies und bindet keine Analyse-, Werbe- oder '
+                      . 'Social-Media-Dienste ein. Es findet kein Profiling statt.</p>';
+        }
 
         if ($loc === 'jitsi') {
             $meet = '<li><strong>Video-Meeting:</strong> Das Gespr&auml;ch findet in einem Raum von Jitsi Meet '
@@ -170,8 +194,7 @@ return function ($router) {
            . 'absagen.</p>'
 
            . '<h2>6. Cookies und Tracking</h2>'
-           . '<p>Diese Buchungsseite setzt keine Cookies und bindet keine Analyse-, Werbe- oder Social-Media-Dienste '
-           . 'ein. Es findet kein Profiling statt.</p>'
+           . $tracking
 
            . '<h2>7. Ihre Rechte</h2>'
            . '<p>Sie haben das Recht auf Auskunft, Berichtigung, L&ouml;schung, Einschr&auml;nkung der Verarbeitung, '
@@ -196,12 +219,29 @@ return function ($router) {
         if (($_GET['legal'] ?? '') === 'datenschutz') { $bkLegal($rawSlug); return; }
 
         $slug = htmlspecialchars($rawSlug, ENT_QUOTES, 'UTF-8');
+
+        // v1.5: Meta-Pixel nur ausliefern, wenn eine ID hinterlegt ist
+        $pxHead = ''; $pxFoot = '';
+        $px = BookingPixelController::forWebapp((int)($GLOBALS['webapp_id'] ?? 0));
+        if ($px['id'] !== '') {
+            $pxCfg = json_encode($px, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+            $pxHead = '<script>!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?'
+                    . 'n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;'
+                    . 'n.loaded=!0;n.version="2.0";n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;'
+                    . 's=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,"script",'
+                    . '"https://connect.facebook.net/en_US/fbevents.js");window.GL_BK_PIXEL=' . $pxCfg . ';'
+                    . 'fbq("init",window.GL_BK_PIXEL.id);fbq("track","PageView");</script>';
+            $pxFoot = '<script src="/assets/js/booking-pixel.js?v=1"></script>';
+        }
+
         header('Content-Type: text/html; charset=utf-8');
         echo '<!doctype html><html lang="de"><head><meta charset="utf-8">'
            . '<meta name="viewport" content="width=device-width,initial-scale=1">'
            . '<meta name="robots" content="noindex">'
            . '<title>Termin buchen</title>'
-           . '<style>' . $bkCss . '</style></head><body>'
+           . '<style>' . $bkCss . '</style>'
+           . $pxHead
+           . '</head><body>'
            . '<div class="bk-wrap" id="gl-booking" data-slug="' . $slug . '">'
            . '<div class="bk-head" id="bk-head"></div>'
            . '<div class="bk-card"><div id="bk-app"><div class="bk-skel"></div></div></div>'
@@ -212,6 +252,7 @@ return function ($router) {
            . '</div>'
            . '</div>'
            . '<script src="/assets/js/booking-public.js?v=5"></script>'
+           . $pxFoot
            . '</body></html>';
     });
 
@@ -227,6 +268,8 @@ return function ($router) {
         $r->get('/event-types',    [BookingController::class, 'adminList']);
         $r->post('/event-types',   [BookingController::class, 'adminCreate']);
         $r->get('/appointments',   [BookingController::class, 'adminAppointments']);
+        $r->get('/pixel',          [BookingPixelController::class, 'get']);
+        $r->post('/pixel',         [BookingPixelController::class, 'save']);
         $r->patch('/event-types/{id}',  [BookingController::class, 'adminUpdate']);
         $r->delete('/event-types/{id}', [BookingController::class, 'adminDelete']);
         $r->post('/appointments/{id}/cancel', [BookingController::class, 'adminCancelAppointment']);
