@@ -1,0 +1,35 @@
+/**
+ * booking-pixel.js v1.0 — Meta-Pixel Conversion auf der Buchungsseite /termin/{slug}
+ * Das Basis-Snippet + PageView werden serverseitig in der Seiten-Shell geladen
+ * (nur wenn eine Pixel-ID hinterlegt ist). Diese Datei feuert das Conversion-
+ * Event, sobald die Buchungsbestaetigung (.bk-ok) sichtbar wird.
+ * Kein MutationObserver — setInterval mit Guard, Auto-Stop nach 30 Min.
+ */
+(function () {
+  'use strict';
+  var p = window.GL_BK_PIXEL;
+  if (!p || !p.id || typeof window.fbq !== 'function') return;
+  if (window.__glBkPixelFired) return;
+
+  var STD = ['Schedule', 'Lead', 'Contact', 'CompleteRegistration', 'SubmitApplication'];
+  var started = Date.now();
+
+  var iv = setInterval(function () {
+    if (Date.now() - started > 1800000) { clearInterval(iv); return; }
+    var ok = document.querySelector('#bk-app .bk-ok');
+    if (!ok) return;
+    clearInterval(iv);
+    if (window.__glBkPixelFired) return;
+    window.__glBkPixelFired = true;
+
+    var data = {};
+    if (p.value && Number(p.value) > 0) {
+      data.value = Number(p.value);
+      data.currency = p.currency || 'EUR';
+    }
+    try {
+      if (STD.indexOf(p.event) > -1) window.fbq('track', p.event, data);
+      else window.fbq('trackCustom', p.event, data);
+    } catch (e) { /* fail-silent */ }
+  }, 600);
+})();
