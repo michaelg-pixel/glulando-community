@@ -1,6 +1,11 @@
 <?php
 /**
- * routes-booking.php — Terminbuchung (Calendly-Clone) v1.2
+ * routes-booking.php — Terminbuchung (Calendly-Clone) v1.3
+ * v1.3: + Rechts-Footer (Impressum · Datenschutz · AGB) auf der Buchungsseite,
+ *       + CSS fuer die DSGVO-Checkbox (.bk-consent). JS-Cache-Bust v=4
+ *       (booking-public v1.4: DSGVO-Pflicht-Checkbox).
+ *       Legal-Links zeigen auf /legal/{type} — auf Tenant-Subdomains rendert
+ *       LegalPageController die tenant-eigenen Texte (index.php v3.26).
  * v1.2: JS-Cache-Bust v=3 (booking-public v1.3: Custom-Fragen im Formular).
  * v1.1: FIX Layout — Skeleton als inneres Element statt Klasse auf #bk-app.
  *
@@ -54,6 +59,10 @@ return function ($router) {
            . '.bk-slot:hover,.bk-slot.sel{background:var(--p);color:#fff}'
            . '.bk-lbl{font-size:12.5px;font-weight:600;margin:12px 0 4px;display:block}'
            . '.bk-in{width:100%;padding:12px;border:1px solid #e2e8f0;border-radius:10px;font-size:15px;font-family:inherit}'
+           . '.bk-consent{display:flex;align-items:flex-start;gap:10px;margin-top:16px;padding:11px 12px;border:1px solid #e2e8f0;border-radius:10px;font-size:12.5px;line-height:1.5;color:#475569;cursor:pointer;transition:border-color .2s,background .2s}'
+           . '.bk-consent input{width:18px;height:18px;flex-shrink:0;margin-top:1px;accent-color:var(--p);cursor:pointer}'
+           . '.bk-consent a{color:var(--p)}'
+           . '.bk-consent.bad{border-color:#dc2626;background:rgba(220,38,38,.05)}'
            . '.bk-btn{width:100%;padding:14px;margin-top:16px;border:none;border-radius:12px;background:var(--p);color:#fff;font-size:15px;font-weight:700;cursor:pointer}'
            . '.bk-btn:disabled{opacity:.5;cursor:default}'
            . '.bk-back{background:none;border:none;color:#64748b;font-size:13px;cursor:pointer;padding:6px 0;margin-bottom:6px}'
@@ -63,14 +72,20 @@ return function ($router) {
            . '.bk-ics{display:inline-block;margin-top:10px;color:var(--p);font-size:13px;text-decoration:underline;cursor:pointer}'
            . '.bk-skel{height:220px;border-radius:12px;background:linear-gradient(90deg,#f1f5f9,#e2e8f0,#f1f5f9);background-size:200% 100%;animation:bk-sh 1.2s infinite}'
            . '@keyframes bk-sh{0%{background-position:200% 0}100%{background-position:-200% 0}}'
-           . '.bk-foot{text-align:center;font-size:11px;color:#94a3b8;padding:20px 0}'
+           . '.bk-foot{text-align:center;font-size:11.5px;color:#94a3b8;padding:20px 0;line-height:1.9}'
+           . '.bk-foot a{color:#64748b;text-decoration:underline;margin:0 7px;white-space:nowrap}'
            . '</style></head><body>'
            . '<div class="bk-wrap" id="gl-booking" data-slug="' . $slug . '">'
            . '<div class="bk-head" id="bk-head"></div>'
            . '<div class="bk-card"><div id="bk-app"><div class="bk-skel"></div></div></div>'
-           . '<div class="bk-foot">Powered by glulando</div>'
+           . '<div class="bk-foot">'
+           . '<a href="/legal/impressum" target="_blank" rel="noopener">Impressum</a>'
+           . '<a href="/legal/datenschutz" target="_blank" rel="noopener">Datenschutz</a>'
+           . '<a href="/legal/agb" target="_blank" rel="noopener">AGB</a>'
+           . '<div style="margin-top:8px">Powered by glulando</div>'
            . '</div>'
-           . '<script src="/assets/js/booking-public.js?v=3"></script>'
+           . '</div>'
+           . '<script src="/assets/js/booking-public.js?v=4"></script>'
            . '</body></html>';
     });
 
