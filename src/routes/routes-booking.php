@@ -1,16 +1,21 @@
 <?php
 /**
- * routes-booking.php — Terminbuchung (Calendly-Clone) v1.3
- * v1.3: + Rechts-Footer (Impressum · Datenschutz · AGB) auf der Buchungsseite,
- *       + CSS fuer die DSGVO-Checkbox (.bk-consent). JS-Cache-Bust v=4
- *       (booking-public v1.4: DSGVO-Pflicht-Checkbox).
- *       Legal-Links zeigen auf /legal/{type} — auf Tenant-Subdomains rendert
- *       LegalPageController die tenant-eigenen Texte (index.php v3.26).
+ * routes-booking.php — Terminbuchung (Calendly-Clone) v1.4
+ * v1.4: + EIGENE Datenschutzseite des Buchungstools unter
+ *       /termin/{slug}?legal=datenschutz — unabhaengig von der Community-
+ *       Datenschutzerklaerung, damit das Tool auch ausserhalb der Community
+ *       genutzt werden kann. Inhalt wird pro Termin-Typ gerendert (Video-
+ *       Dienst haengt an location_type). Footer: Impressum + diese Seite,
+ *       AGB-Link entfernt (Plattform-AGB gelten fuer die Buchung nicht).
+ *       Query-Parameter statt Unterpfad, weil index.php nur
+ *       ^/termin/[a-z0-9-]*$ dispatcht. JS-Cache-Bust v=5.
+ * v1.3: + Rechts-Footer + CSS fuer die DSGVO-Checkbox (.bk-consent).
  * v1.2: JS-Cache-Bust v=3 (booking-public v1.3: Custom-Fragen im Formular).
  * v1.1: FIX Layout — Skeleton als inneres Element statt Klasse auf #bk-app.
  *
  * Public:
  *   GET  /termin/{slug}                          — Buchungsseite (HTML-Shell, mobil-first)
+ *   GET  /termin/{slug}?legal=datenschutz        — Datenschutz der Buchungsseite
  *   GET  /api/v1/booking/public/{slug}           — Konfig (inkl. questions)
  *   GET  /api/v1/booking/public/{slug}/slots     — freie Slots (?month=YYYY-MM)
  *   POST /api/v1/booking/public/{slug}/book      — buchen (inkl. answers[])
@@ -28,64 +33,185 @@ use Glulando\Middleware\AuthMiddleware;
 
 return function ($router) {
 
+    // ─── Gemeinsames Seiten-CSS (Buchungsseite + Datenschutzseite) ───
+    $bkCss = ':root{--p:#6366f1}*{box-sizing:border-box;margin:0;padding:0}'
+       . 'body{font-family:system-ui,-apple-system,sans-serif;background:#f1f5f9;color:#1e293b;min-height:100vh}'
+       . '.bk-wrap{max-width:520px;margin:0 auto;padding:16px}'
+       . '.bk-card{background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:20px;margin-top:16px;box-shadow:0 1px 3px rgba(0,0,0,.05)}'
+       . '.bk-head{text-align:center;padding-top:20px}.bk-head img{max-height:44px;border-radius:8px}'
+       . '.bk-title{font-size:20px;font-weight:700;margin-top:10px}.bk-sub{font-size:13px;color:#64748b;margin-top:6px;line-height:1.5}'
+       . '.bk-meta{display:flex;gap:12px;justify-content:center;margin-top:10px;font-size:12.5px;color:#475569;flex-wrap:wrap}'
+       . '.bk-cal-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}'
+       . '.bk-cal-head b{font-size:15px}'
+       . '.bk-nav{width:36px;height:36px;border:1px solid #e2e8f0;border-radius:10px;background:#fff;font-size:16px;cursor:pointer}'
+       . '.bk-nav:disabled{opacity:.35;cursor:default}'
+       . '.bk-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}'
+       . '.bk-dow{font-size:11px;color:#94a3b8;font-weight:600;padding:4px 0}'
+       . '.bk-day{aspect-ratio:1;border:none;border-radius:10px;background:transparent;font-size:14px;cursor:default;color:#cbd5e1}'
+       . '.bk-day.on{background:#eef2ff;color:var(--p);font-weight:700;cursor:pointer}'
+       . '.bk-day.on:hover{background:var(--p);color:#fff}'
+       . '.bk-day.sel{background:var(--p);color:#fff;font-weight:700}'
+       . '.bk-slots{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px}'
+       . '.bk-slot{padding:11px 4px;border:1.5px solid var(--p);border-radius:10px;background:#fff;color:var(--p);font-weight:600;font-size:13.5px;cursor:pointer}'
+       . '.bk-slot:hover,.bk-slot.sel{background:var(--p);color:#fff}'
+       . '.bk-lbl{font-size:12.5px;font-weight:600;margin:12px 0 4px;display:block}'
+       . '.bk-in{width:100%;padding:12px;border:1px solid #e2e8f0;border-radius:10px;font-size:15px;font-family:inherit}'
+       . '.bk-consent{display:flex;align-items:flex-start;gap:10px;margin-top:16px;padding:11px 12px;border:1px solid #e2e8f0;border-radius:10px;font-size:12.5px;line-height:1.5;color:#475569;cursor:pointer;transition:border-color .2s,background .2s}'
+       . '.bk-consent input{width:18px;height:18px;flex-shrink:0;margin-top:1px;accent-color:var(--p);cursor:pointer}'
+       . '.bk-consent a{color:var(--p)}'
+       . '.bk-consent.bad{border-color:#dc2626;background:rgba(220,38,38,.05)}'
+       . '.bk-btn{width:100%;padding:14px;margin-top:16px;border:none;border-radius:12px;background:var(--p);color:#fff;font-size:15px;font-weight:700;cursor:pointer}'
+       . '.bk-btn:disabled{opacity:.5;cursor:default}'
+       . '.bk-back{background:none;border:none;color:#64748b;font-size:13px;cursor:pointer;padding:6px 0;margin-bottom:6px}'
+       . '.bk-err{color:#dc2626;font-size:13px;margin-top:10px;text-align:center}'
+       . '.bk-ok{text-align:center;padding:12px 0}.bk-ok .big{font-size:44px}'
+       . '.bk-meet{display:inline-block;margin-top:14px;padding:12px 18px;background:var(--p);color:#fff;border-radius:12px;text-decoration:none;font-weight:700;font-size:14px}'
+       . '.bk-ics{display:inline-block;margin-top:10px;color:var(--p);font-size:13px;text-decoration:underline;cursor:pointer}'
+       . '.bk-skel{height:220px;border-radius:12px;background:linear-gradient(90deg,#f1f5f9,#e2e8f0,#f1f5f9);background-size:200% 100%;animation:bk-sh 1.2s infinite}'
+       . '@keyframes bk-sh{0%{background-position:200% 0}100%{background-position:-200% 0}}'
+       . '.bk-foot{text-align:center;font-size:11.5px;color:#94a3b8;padding:20px 0;line-height:1.9}'
+       . '.bk-foot a{color:#64748b;text-decoration:underline;margin:0 7px;white-space:nowrap}'
+       . '.bk-legal h1{font-size:19px;margin-bottom:4px}'
+       . '.bk-legal h2{font-size:14.5px;margin:18px 0 6px;color:#0f172a}'
+       . '.bk-legal p,.bk-legal li{font-size:13.5px;line-height:1.65;color:#475569}'
+       . '.bk-legal ul{margin:6px 0 0 18px}.bk-legal li{margin-bottom:5px}'
+       . '.bk-legal a{color:var(--p)}';
+
+    // ─── Datenschutz der Buchungsseite (eigenstaendig, ohne Community-Bezug) ───
+    $bkLegal = function (string $rawSlug) use ($bkCss) {
+        $wid = (int)($GLOBALS['webapp_id'] ?? 0);
+        $loc = 'jitsi'; $hostName = '';
+        try {
+            $db = \Glulando\Core\Database::getInstance();
+            $et = $db->queryOne(
+                "SELECT location_type FROM booking_event_types WHERE slug = ? AND webapp_id = ? LIMIT 1",
+                [$rawSlug, $wid]
+            );
+            if ($et) { $loc = (string)$et->location_type; }
+            $w = $db->queryOne("SELECT name FROM webapps WHERE id = ?", [$wid]);
+            if ($w) { $hostName = (string)$w->name; }
+        } catch (\Throwable $e) { error_log('[Booking Legal] ' . $e->getMessage()); }
+
+        $esc = fn($v) => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
+        $slug = $esc($rawSlug);
+
+        if ($loc === 'jitsi') {
+            $meet = '<li><strong>Video-Meeting:</strong> Das Gespr&auml;ch findet in einem Raum von Jitsi Meet '
+                  . '(meet.jit.si) statt, betrieben von 8x8, Inc., USA. Beim Betreten des Raums verarbeitet dieser '
+                  . 'Anbieter Ihre IP-Adresse sowie die von Ihnen &uuml;bertragenen Audio- und Videodaten. Der Raum-Link '
+                  . 'wird zuf&auml;llig erzeugt und enth&auml;lt Ihren Namen nicht. Es findet ein Daten&uuml;bermittlung '
+                  . 'in die USA statt.</li>';
+        } elseif ($loc === 'custom') {
+            $meet = '<li><strong>Video-Meeting:</strong> Das Gespr&auml;ch findet &uuml;ber den in der Best&auml;tigung '
+                  . 'verlinkten Video-Dienst statt. Beim Betreten des Meetings gelten zus&auml;tzlich die '
+                  . 'Datenschutzhinweise dieses Anbieters.</li>';
+        } elseif ($loc === 'phone') {
+            $meet = '<li><strong>Telefon:</strong> Das Gespr&auml;ch findet telefonisch statt. Eine &Uuml;bermittlung '
+                  . 'an einen Video-Dienst erfolgt nicht.</li>';
+        } else {
+            $meet = '<li><strong>Vor Ort:</strong> Das Gespr&auml;ch findet pers&ouml;nlich statt. Eine &Uuml;bermittlung '
+                  . 'an einen Video-Dienst erfolgt nicht.</li>';
+        }
+
+        header('Content-Type: text/html; charset=utf-8');
+        echo '<!doctype html><html lang="de"><head><meta charset="utf-8">'
+           . '<meta name="viewport" content="width=device-width,initial-scale=1">'
+           . '<meta name="robots" content="noindex">'
+           . '<title>Datenschutz &ndash; Terminbuchung</title>'
+           . '<style>' . $bkCss . '</style></head><body>'
+           . '<div class="bk-wrap">'
+           . '<div class="bk-card bk-legal">'
+           . '<h1>Datenschutz bei der Terminbuchung</h1>'
+           . '<p class="bk-sub" style="margin-top:2px">Diese Hinweise gelten ausschlie&szlig;lich f&uuml;r die Buchung '
+           . 'eines Termins &uuml;ber diese Seite.</p>'
+
+           . '<h2>1. Verantwortlicher</h2>'
+           . '<p>Verantwortlich f&uuml;r die Verarbeitung ist der Anbieter dieser Buchungsseite'
+           . ($hostName !== '' ? ' (' . $esc($hostName) . ')' : '')
+           . '. Die vollst&auml;ndigen Kontaktdaten finden Sie im <a href="/legal/impressum" target="_blank" '
+           . 'rel="noopener">Impressum</a>.</p>'
+
+           . '<h2>2. Welche Daten verarbeitet werden</h2>'
+           . '<ul>'
+           . '<li><strong>Pflichtangaben:</strong> Name und E-Mail-Adresse sowie das gew&auml;hlte Datum und die '
+           . 'gew&auml;hlte Uhrzeit.</li>'
+           . '<li><strong>Freiwillige Angaben:</strong> Telefonnummer und Ihre Nachricht.</li>'
+           . '<li><strong>Antworten auf die Fragen im Formular,</strong> soweit auf dieser Buchungsseite Fragen '
+           . 'gestellt werden.</li>'
+           . '<li><strong>Technische Daten:</strong> Beim Aufruf der Seite fallen in den Server-Logfiles IP-Adresse, '
+           . 'Zeitpunkt und Browserkennung an.</li>'
+           . '</ul>'
+
+           . '<h2>3. Zweck und Rechtsgrundlage</h2>'
+           . '<p>Die Angaben aus dem Formular werden ausschlie&szlig;lich verwendet, um den von Ihnen angefragten '
+           . 'Termin zu vereinbaren, durchzuf&uuml;hren und Ihnen die Best&auml;tigung zuzusenden. Rechtsgrundlage ist '
+           . 'Art. 6 Abs. 1 lit. b DSGVO (Durchf&uuml;hrung vorvertraglicher Ma&szlig;nahmen auf Ihre Anfrage). Die '
+           . 'Server-Logfiles werden auf Grundlage berechtigter Interessen an einem sicheren Betrieb verarbeitet '
+           . '(Art. 6 Abs. 1 lit. f DSGVO).</p>'
+           . '<p>Eine Nutzung Ihrer Daten f&uuml;r Werbung oder Newsletter findet nicht statt. Daf&uuml;r w&uuml;rden '
+           . 'wir Sie gesondert um Ihre Einwilligung bitten.</p>'
+
+           . '<h2>4. Empf&auml;nger</h2>'
+           . '<ul>'
+           . '<li><strong>Hosting:</strong> Hostinger International Ltd.; die Server stehen in der EU. Es besteht ein '
+           . 'Auftragsverarbeitungsvertrag.</li>'
+           . '<li><strong>E-Mail-Versand:</strong> Die Best&auml;tigungs- und Benachrichtigungsmails werden &uuml;ber '
+           . 'einen Auftragsverarbeiter mit Servern in der EU versendet.</li>'
+           . $meet
+           . '</ul>'
+           . '<p>Eine dar&uuml;ber hinausgehende Weitergabe an Dritte erfolgt nicht.</p>'
+
+           . '<h2>5. Speicherdauer</h2>'
+           . '<p>Die Termindaten werden gel&ouml;scht, sobald sie f&uuml;r den genannten Zweck nicht mehr '
+           . 'erforderlich sind &mdash; sp&auml;testens sechs Monate nach dem Termin, sofern daraus kein '
+           . 'Vertragsverh&auml;ltnis entsteht. Entsteht ein Vertrag, gelten die gesetzlichen Aufbewahrungsfristen '
+           . '(bis zu zehn Jahre nach &sect; 147 AO). Server-Logfiles werden nach sieben Tagen gel&ouml;scht.</p>'
+           . '<p>Sie k&ouml;nnen Ihren Termin jederzeit selbst &uuml;ber den Storno-Link aus der Best&auml;tigungsmail '
+           . 'absagen.</p>'
+
+           . '<h2>6. Cookies und Tracking</h2>'
+           . '<p>Diese Buchungsseite setzt keine Cookies und bindet keine Analyse-, Werbe- oder Social-Media-Dienste '
+           . 'ein. Es findet kein Profiling statt.</p>'
+
+           . '<h2>7. Ihre Rechte</h2>'
+           . '<p>Sie haben das Recht auf Auskunft, Berichtigung, L&ouml;schung, Einschr&auml;nkung der Verarbeitung, '
+           . 'Daten&uuml;bertragbarkeit sowie das Recht, der Verarbeitung zu widersprechen (Art. 15&ndash;21 DSGVO). '
+           . 'Wenden Sie sich dazu an die im <a href="/legal/impressum" target="_blank" rel="noopener">Impressum</a> '
+           . 'genannten Kontaktdaten.</p>'
+           . '<p>Unabh&auml;ngig davon steht Ihnen ein Beschwerderecht bei einer Datenschutz-Aufsichtsbeh&ouml;rde zu.</p>'
+
+           . '</div>'
+           . '<div class="bk-foot">'
+           . '<a href="/termin/' . $slug . '">&#8249; Zur&uuml;ck zur Terminbuchung</a>'
+           . '<div style="margin-top:8px"><a href="/legal/impressum" target="_blank" rel="noopener">Impressum</a></div>'
+           . '</div>'
+           . '</div></body></html>';
+    };
+
     // ─── Public Buchungsseite (Shell, JS macht den Rest) ───
-    $router->get('/termin/{slug}', function (array $params) {
-        $slug = htmlspecialchars((string)($params['slug'] ?? ''), ENT_QUOTES, 'UTF-8');
+    $router->get('/termin/{slug}', function (array $params) use ($bkCss, $bkLegal) {
+        $rawSlug = (string)($params['slug'] ?? '');
+
+        // v1.4: eigene Datenschutzseite des Buchungstools
+        if (($_GET['legal'] ?? '') === 'datenschutz') { $bkLegal($rawSlug); return; }
+
+        $slug = htmlspecialchars($rawSlug, ENT_QUOTES, 'UTF-8');
         header('Content-Type: text/html; charset=utf-8');
         echo '<!doctype html><html lang="de"><head><meta charset="utf-8">'
            . '<meta name="viewport" content="width=device-width,initial-scale=1">'
            . '<meta name="robots" content="noindex">'
            . '<title>Termin buchen</title>'
-           . '<style>'
-           . ':root{--p:#6366f1}*{box-sizing:border-box;margin:0;padding:0}'
-           . 'body{font-family:system-ui,-apple-system,sans-serif;background:#f1f5f9;color:#1e293b;min-height:100vh}'
-           . '.bk-wrap{max-width:520px;margin:0 auto;padding:16px}'
-           . '.bk-card{background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:20px;margin-top:16px;box-shadow:0 1px 3px rgba(0,0,0,.05)}'
-           . '.bk-head{text-align:center;padding-top:20px}.bk-head img{max-height:44px;border-radius:8px}'
-           . '.bk-title{font-size:20px;font-weight:700;margin-top:10px}.bk-sub{font-size:13px;color:#64748b;margin-top:6px;line-height:1.5}'
-           . '.bk-meta{display:flex;gap:12px;justify-content:center;margin-top:10px;font-size:12.5px;color:#475569;flex-wrap:wrap}'
-           . '.bk-cal-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}'
-           . '.bk-cal-head b{font-size:15px}'
-           . '.bk-nav{width:36px;height:36px;border:1px solid #e2e8f0;border-radius:10px;background:#fff;font-size:16px;cursor:pointer}'
-           . '.bk-nav:disabled{opacity:.35;cursor:default}'
-           . '.bk-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}'
-           . '.bk-dow{font-size:11px;color:#94a3b8;font-weight:600;padding:4px 0}'
-           . '.bk-day{aspect-ratio:1;border:none;border-radius:10px;background:transparent;font-size:14px;cursor:default;color:#cbd5e1}'
-           . '.bk-day.on{background:#eef2ff;color:var(--p);font-weight:700;cursor:pointer}'
-           . '.bk-day.on:hover{background:var(--p);color:#fff}'
-           . '.bk-day.sel{background:var(--p);color:#fff;font-weight:700}'
-           . '.bk-slots{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px}'
-           . '.bk-slot{padding:11px 4px;border:1.5px solid var(--p);border-radius:10px;background:#fff;color:var(--p);font-weight:600;font-size:13.5px;cursor:pointer}'
-           . '.bk-slot:hover,.bk-slot.sel{background:var(--p);color:#fff}'
-           . '.bk-lbl{font-size:12.5px;font-weight:600;margin:12px 0 4px;display:block}'
-           . '.bk-in{width:100%;padding:12px;border:1px solid #e2e8f0;border-radius:10px;font-size:15px;font-family:inherit}'
-           . '.bk-consent{display:flex;align-items:flex-start;gap:10px;margin-top:16px;padding:11px 12px;border:1px solid #e2e8f0;border-radius:10px;font-size:12.5px;line-height:1.5;color:#475569;cursor:pointer;transition:border-color .2s,background .2s}'
-           . '.bk-consent input{width:18px;height:18px;flex-shrink:0;margin-top:1px;accent-color:var(--p);cursor:pointer}'
-           . '.bk-consent a{color:var(--p)}'
-           . '.bk-consent.bad{border-color:#dc2626;background:rgba(220,38,38,.05)}'
-           . '.bk-btn{width:100%;padding:14px;margin-top:16px;border:none;border-radius:12px;background:var(--p);color:#fff;font-size:15px;font-weight:700;cursor:pointer}'
-           . '.bk-btn:disabled{opacity:.5;cursor:default}'
-           . '.bk-back{background:none;border:none;color:#64748b;font-size:13px;cursor:pointer;padding:6px 0;margin-bottom:6px}'
-           . '.bk-err{color:#dc2626;font-size:13px;margin-top:10px;text-align:center}'
-           . '.bk-ok{text-align:center;padding:12px 0}.bk-ok .big{font-size:44px}'
-           . '.bk-meet{display:inline-block;margin-top:14px;padding:12px 18px;background:var(--p);color:#fff;border-radius:12px;text-decoration:none;font-weight:700;font-size:14px}'
-           . '.bk-ics{display:inline-block;margin-top:10px;color:var(--p);font-size:13px;text-decoration:underline;cursor:pointer}'
-           . '.bk-skel{height:220px;border-radius:12px;background:linear-gradient(90deg,#f1f5f9,#e2e8f0,#f1f5f9);background-size:200% 100%;animation:bk-sh 1.2s infinite}'
-           . '@keyframes bk-sh{0%{background-position:200% 0}100%{background-position:-200% 0}}'
-           . '.bk-foot{text-align:center;font-size:11.5px;color:#94a3b8;padding:20px 0;line-height:1.9}'
-           . '.bk-foot a{color:#64748b;text-decoration:underline;margin:0 7px;white-space:nowrap}'
-           . '</style></head><body>'
+           . '<style>' . $bkCss . '</style></head><body>'
            . '<div class="bk-wrap" id="gl-booking" data-slug="' . $slug . '">'
            . '<div class="bk-head" id="bk-head"></div>'
            . '<div class="bk-card"><div id="bk-app"><div class="bk-skel"></div></div></div>'
            . '<div class="bk-foot">'
            . '<a href="/legal/impressum" target="_blank" rel="noopener">Impressum</a>'
-           . '<a href="/legal/datenschutz" target="_blank" rel="noopener">Datenschutz</a>'
-           . '<a href="/legal/agb" target="_blank" rel="noopener">AGB</a>'
+           . '<a href="/termin/' . $slug . '?legal=datenschutz" target="_blank" rel="noopener">Datenschutz</a>'
            . '<div style="margin-top:8px">Powered by glulando</div>'
            . '</div>'
            . '</div>'
-           . '<script src="/assets/js/booking-public.js?v=4"></script>'
+           . '<script src="/assets/js/booking-public.js?v=5"></script>'
            . '</body></html>';
     });
 
