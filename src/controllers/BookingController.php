@@ -4,6 +4,7 @@ namespace Glulando\Controllers;
 use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\MailService;
+use Glulando\Services\EncryptionService;
 
 class BookingController
 {
@@ -12,7 +13,16 @@ class BookingController
 
     public function bookingStats(array $params = []): void { $wid = $GLOBALS['webapp_id']; $total = $this->db->queryOne("SELECT COUNT(*) as c FROM bookings WHERE webapp_id = ?", [$wid])->c ?? 0; $upcoming = $this->db->queryOne("SELECT COUNT(*) as c FROM bookings WHERE webapp_id = ? AND status = 'confirmed' AND booked_date >= CURDATE()", [$wid])->c ?? 0; $completed = $this->db->queryOne("SELECT COUNT(*) as c FROM bookings WHERE webapp_id = ? AND status = 'completed'", [$wid])->c ?? 0; $cancelled = $this->db->queryOne("SELECT COUNT(*) as c FROM bookings WHERE webapp_id = ? AND status = 'cancelled'", [$wid])->c ?? 0; Response::success(['overview' => compact('total', 'upcoming', 'completed', 'cancelled')]); }
 
-    public function bookingSlots(array $params = []): void { Response::success(['slots' => $this->db->query("SELECT * FROM booking_slots WHERE webapp_id = ? ORDER BY created_at DESC", [$GLOBALS['webapp_id']])]); }
+    public function bookingSlots(array $params = []): void
+    {
+        $slots = $this->db->query("SELECT * FROM booking_slots WHERE webapp_id = ? ORDER BY created_at DESC", [$GLOBALS['webapp_id']]) ?: [];
+        // Verschluesselter Meta-Token verlaesst nie den Server, das Frontend sieht nur, ob einer hinterlegt ist.
+        foreach ($slots as $s) {
+            $s->has_meta_capi_token = !empty($s->meta_capi_token_enc ?? null);
+            unset($s->meta_capi_token_enc);
+        }
+        Response::success(['slots' => $slots]);
+    }
 
     public function bookingCreateSlot(array $params = []): void
     {
@@ -52,10 +62,55 @@ class BookingController
         $fields = []; $vals = [];
         $allowed = ['title','description','duration_minutes','buffer_minutes','available_hours_start','available_hours_end','available_days','max_bookings_per_day','meeting_type','meeting_url','color','cover_image_url','video_url','logo_url','text_above','text_below','template','legal_impressum_url','legal_datenschutz_url','cookie_banner','is_free','price_eur','payment_provider','digistore_product_id','booking_page_slug','questions','active'];
         foreach ($allowed as $f) { if (array_key_exists($f, $data)) { $fields[] = "$f = ?"; $vals[] = $data[$f]; } }
+        $metaError = $this->applyMetaFields($data, $fields, $vals);
+        if ($metaError !== null) { Response::error($metaError[0], $metaError[1]); return; }
         if (empty($fields)) { Response::error('Keine Aenderungen', 422); return; }
         $vals[] = $id; $vals[] = $wid;
         $this->db->execute("UPDATE booking_slots SET " . implode(', ', $fields) . " WHERE id = ? AND webapp_id = ?", $vals);
         Response::success(['updated' => true]);
+    }
+
+    /**
+     * Meta-Pixel-ID und Conversions-API-Token pro Terminseite.
+     * meta_pixel_id: leer = Tracking aus, sonst nur Ziffern.
+     * meta_capi_token: wird verschluesselt gespeichert, leerer Wert = unveraendert.
+     * meta_capi_token_clear: true = hinterlegten Token loeschen.
+     * Rueckgabe: null bei Erfolg, sonst [Fehlermeldung, HTTP-Status].
+     */
+    private function applyMetaFields(array $data, array &$fields, array &$vals): ?array
+    {
+        if (array_key_exists('meta_pixel_id', $data)) {
+            $pixel = trim((string)($data['meta_pixel_id'] ?? ''));
+            if ($pixel !== '' && !preg_match('/^\d{5,20}$/', $pixel)) {
+                return ['Meta-Pixel-ID darf nur aus Ziffern bestehen', 422];
+            }
+            $fields[] = "meta_pixel_id = ?";
+            $vals[] = $pixel === '' ? null : $pixel;
+        }
+
+        if (!empty($data['meta_capi_token_clear'])) {
+            $fields[] = "meta_capi_token_enc = ?";
+            $vals[] = null;
+            return null;
+        }
+
+        $token = trim((string)($data['meta_capi_token'] ?? ''));
+        if ($token === '') {
+            return null;
+        }
+        if (strlen($token) < 20 || strlen($token) > 500 || preg_match('/\s/', $token)) {
+            return ['Ungueltiger Conversions-API-Token', 422];
+        }
+
+        try {
+            $encrypted = EncryptionService::getInstance()->encrypt($token);
+        } catch (\Throwable $e) {
+            error_log("BookingController: Meta-Token konnte nicht verschluesselt werden: " . $e->getMessage());
+            return ['Token konnte nicht sicher gespeichert werden', 500];
+        }
+        $fields[] = "meta_capi_token_enc = ?";
+        $vals[] = $encrypted;
+        return null;
     }
 
     public function bookingDeleteSlot(array $params = []): void { $this->db->execute("DELETE FROM booking_slots WHERE id = ? AND webapp_id = ?", [$params['id'] ?? '', $GLOBALS['webapp_id']]); Response::success(['deleted' => true]); }
@@ -98,7 +153,7 @@ class BookingController
             if (!empty($slots)) { $available[] = ['date' => $date, 'slots' => $slots]; }
         }
         $questions = $slot->questions ? (is_string($slot->questions) ? json_decode($slot->questions, true) : $slot->questions) : [];
-        Response::success(['slot_info' => ['title' => $slot->title, 'description' => $slot->description, 'duration' => $duration, 'meeting_type' => $slot->meeting_type, 'is_free' => (bool)$slot->is_free, 'price' => (float)$slot->price_eur, 'payment_provider' => $slot->payment_provider ?? 'stripe', 'color' => $slot->color, 'cover_image_url' => $slot->cover_image_url, 'timezone' => $slot->timezone ?? 'Europe/Berlin', 'questions' => $questions, 'video_url' => $slot->video_url ?? null, 'logo_url' => $slot->logo_url ?? null, 'text_above' => $slot->text_above ?? null, 'text_below' => $slot->text_below ?? null, 'template' => $slot->template ?? 'classic', 'legal_impressum_url' => $slot->legal_impressum_url ?? null, 'legal_datenschutz_url' => $slot->legal_datenschutz_url ?? null, 'cookie_banner' => (bool)($slot->cookie_banner ?? 1)], 'available' => $available]);
+        Response::success(['slot_info' => ['title' => $slot->title, 'description' => $slot->description, 'duration' => $duration, 'meeting_type' => $slot->meeting_type, 'is_free' => (bool)$slot->is_free, 'price' => (float)$slot->price_eur, 'payment_provider' => $slot->payment_provider ?? 'stripe', 'color' => $slot->color, 'cover_image_url' => $slot->cover_image_url, 'timezone' => $slot->timezone ?? 'Europe/Berlin', 'questions' => $questions, 'video_url' => $slot->video_url ?? null, 'logo_url' => $slot->logo_url ?? null, 'text_above' => $slot->text_above ?? null, 'text_below' => $slot->text_below ?? null, 'template' => $slot->template ?? 'classic', 'legal_impressum_url' => $slot->legal_impressum_url ?? null, 'legal_datenschutz_url' => $slot->legal_datenschutz_url ?? null, 'cookie_banner' => (bool)($slot->cookie_banner ?? 1), 'meta_pixel_id' => $slot->meta_pixel_id ?? null], 'available' => $available]);
     }
 
     // ═══════════════════════════════════════════════════════════
