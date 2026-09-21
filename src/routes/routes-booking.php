@@ -1,6 +1,9 @@
 <?php
 /**
- * routes-booking.php — Terminbuchung (Calendly-Clone) v1.6
+ * routes-booking.php — Terminbuchung (Calendly-Clone) v1.7
+ * v1.7: Datenschutz: erweiterter Abgleich (gehashte E-Mail/Telefon an Meta, nur mit
+ *       Einwilligung) in Abschnitt 6 beschrieben; Abschnitte 3 und 4 widersprechen
+ *       bei aktivem Pixel nicht mehr der Uebermittlung an Meta.
  * v1.6: Meta-Pixel erst nach Einwilligung. Die Shell liefert nur noch die
  *       Konfiguration plus Einwilligungsbanner (Akzeptieren/Ablehnen); das
  *       Meta-Snippet laedt erst nach Klick auf "Akzeptieren". Wahl pro Pixel-ID
@@ -109,6 +112,7 @@ return function ($router) {
 
         // v1.5: Tracking-Abschnitt haengt davon ab, ob ein Meta-Pixel aktiv ist
         // v1.6: Pixel laedt nur nach Einwilligung; Widerruf ueber "Cookie-Einstellungen"
+        // v1.7: erweiterter Abgleich beschrieben; Abschnitte 3 und 4 passen sich an
         $pxOn = BookingPixelController::forWebapp($wid)['id'] !== '';
         if ($pxOn) {
             $tracking = '<p>Mit Ihrer Einwilligung binden wir auf dieser Buchungsseite den Meta-Pixel der Meta '
@@ -117,13 +121,25 @@ return function ($router) {
                       . 'Angaben zu Browser und Endger&auml;t sowie Cookie-Kennungen an Meta &uuml;bermittelt; eine '
                       . 'Verarbeitung in den USA ist dabei m&ouml;glich. Ohne Ihre Einwilligung wird der Meta-Pixel '
                       . 'nicht geladen, die Buchung funktioniert trotzdem vollst&auml;ndig.</p>'
+                      . '<p>Wenn Sie eingewilligt haben und einen Termin buchen, werden au&szlig;erdem die im Formular '
+                      . 'angegebene E-Mail-Adresse und, falls angegeben, Ihre Telefonnummer in verschl&uuml;sselter '
+                      . '(gehashter) Form an Meta &uuml;bermittelt. Meta nutzt diese Werte, um die Buchung einem '
+                      . 'Meta-Konto zuzuordnen (erweiterter Abgleich). Der Klartext Ihrer Angaben wird dabei nicht '
+                      . '&uuml;bertragen.</p>'
                       . '<p>Rechtsgrundlage ist Ihre Einwilligung nach Art. 6 Abs. 1 lit. a DSGVO und &sect; 25 Abs. 1 '
                       . 'TDDDG. Sie k&ouml;nnen Ihre Einwilligung jederzeit mit Wirkung f&uuml;r die Zukunft widerrufen '
                       . '&uuml;ber den Link &bdquo;Cookie-Einstellungen&ldquo; am Ende der Buchungsseite.</p>'
                       . '<p>Dar&uuml;ber hinaus werden keine Analyse- oder Social-Media-Dienste eingebunden.</p>';
+            $adsNote = '<p>Eine Nutzung Ihrer Daten f&uuml;r Newsletter findet nicht statt. Zur Messung unserer '
+                     . 'Werbung mit Ihrer Einwilligung siehe Abschnitt 6.</p>';
+            $thirdNote = '<p>Mit Ihrer Einwilligung erfolgt zudem eine &Uuml;bermittlung an Meta (siehe Abschnitt 6). '
+                       . 'Eine dar&uuml;ber hinausgehende Weitergabe an Dritte erfolgt nicht.</p>';
         } else {
             $tracking = '<p>Diese Buchungsseite setzt keine Cookies und bindet keine Analyse-, Werbe- oder '
                       . 'Social-Media-Dienste ein. Es findet kein Profiling statt.</p>';
+            $adsNote = '<p>Eine Nutzung Ihrer Daten f&uuml;r Werbung oder Newsletter findet nicht statt. Daf&uuml;r w&uuml;rden '
+                     . 'wir Sie gesondert um Ihre Einwilligung bitten.</p>';
+            $thirdNote = '<p>Eine dar&uuml;ber hinausgehende Weitergabe an Dritte erfolgt nicht.</p>';
         }
 
         if ($loc === 'jitsi') {
@@ -179,8 +195,7 @@ return function ($router) {
            . 'Art. 6 Abs. 1 lit. b DSGVO (Durchf&uuml;hrung vorvertraglicher Ma&szlig;nahmen auf Ihre Anfrage). Die '
            . 'Server-Logfiles werden auf Grundlage berechtigter Interessen an einem sicheren Betrieb verarbeitet '
            . '(Art. 6 Abs. 1 lit. f DSGVO).</p>'
-           . '<p>Eine Nutzung Ihrer Daten f&uuml;r Werbung oder Newsletter findet nicht statt. Daf&uuml;r w&uuml;rden '
-           . 'wir Sie gesondert um Ihre Einwilligung bitten.</p>'
+           . $adsNote
 
            . '<h2>4. Empf&auml;nger</h2>'
            . '<ul>'
@@ -190,7 +205,7 @@ return function ($router) {
            . 'einen Auftragsverarbeiter mit Servern in der EU versendet.</li>'
            . $meet
            . '</ul>'
-           . '<p>Eine dar&uuml;ber hinausgehende Weitergabe an Dritte erfolgt nicht.</p>'
+           . $thirdNote
 
            . '<h2>5. Speicherdauer</h2>'
            . '<p>Die Termindaten werden gel&ouml;scht, sobald sie f&uuml;r den genannten Zweck nicht mehr '
