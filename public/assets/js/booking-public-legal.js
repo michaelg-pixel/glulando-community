@@ -1,7 +1,8 @@
 /**
- * glulando — Booking Public Legal v1.0
+ * glulando — Booking Public Legal v1.1
  * Footer (Impressum / Datenschutz / AGB) + DSGVO-Checkbox vor dem Absenden
- * Zusatz: /termin/:slug wird auf /booking/:slug gemappt
+ * Zusatz: /termin/:slug wird auf /booking/:slug gemappt (Query-Parameter bleiben erhalten)
+ * v1.1: Meta-Pixel pro Terminseite, laedt nur nach Cookie-Zustimmung (Abschnitt 8)
  */
 (function(){
 if(window.__glBkLegal) return;
@@ -15,7 +16,7 @@ var LEGAL = {
 
 /* ═══ 1. /termin/:slug → /booking/:slug ═══ */
 var tm = location.pathname.match(/^\/termin\/([A-Za-z0-9_-]+)\/?$/);
-if(tm){ try { history.replaceState(null, '', '/booking/' + tm[1]); } catch(e){} }
+if(tm){ try { history.replaceState(null, '', '/booking/' + tm[1] + location.search); } catch(e){} }
 
 function isBookingPage(){
     return /^\/booking\/[A-Za-z0-9_-]+\/?$/.test(location.pathname);
@@ -124,5 +125,99 @@ if(!document.getElementById('gl-bk-legal-css')){
     ].join('\n');
     document.head.appendChild(st);
 }
+
+/* ═══ 8. Meta-Pixel ═══
+ * Aktiv nur, wenn die Terminseite eine Pixel-ID hat UND der Besucher im
+ * Cookie-Banner (admin-booking-design.js, sessionStorage bk_cookie_ok) zugestimmt hat.
+ * Ohne Zustimmung wird kein Meta-Code geladen und nichts an Meta gesendet.
+ */
+var META = { slug: null, pixelId: null, loaded: false, fetching: false };
+
+function metaConsent(){
+    try { return sessionStorage.getItem('bk_cookie_ok') === '1'; } catch(e){ return false; }
+}
+
+function metaCookie(name){
+    var m = document.cookie.match(new RegExp('(?:^|; )' + name + '=([^;]*)'));
+    return m ? decodeURIComponent(m[1]) : null;
+}
+
+function metaFbc(){
+    var c = metaCookie('_fbc');
+    if(c) return c;
+    var id = new URLSearchParams(location.search).get('fbclid');
+    return id ? 'fb.1.' + Date.now() + '.' + id : null;
+}
+
+function metaFetchSlot(slug){
+    if(META.fetching || META.slug === slug || typeof API === 'undefined') return;
+    META.fetching = true;
+    API.get('/booking/' + slug + '/available').then(function(r){
+        var id = r && r.slot_info ? r.slot_info.meta_pixel_id : null;
+        META.pixelId = (id && /^\d{5,20}$/.test(String(id))) ? String(id) : null;
+        META.slug = slug;
+        META.fetching = false;
+    }).catch(function(){ META.slug = slug; META.fetching = false; });
+}
+
+function metaLoadPixel(){
+    if(META.loaded || !META.pixelId || !metaConsent()) return;
+    META.loaded = true;
+    !function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?
+    n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;
+    n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;
+    t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,
+    document,'script','https://connect.facebook.net/en_US/fbevents.js');
+    window.fbq('init', META.pixelId);
+    window.fbq('track', 'PageView');
+}
+
+/* Banner-Text ergaenzen, damit die Einwilligung Meta ausdruecklich nennt */
+function metaPatchBanner(){
+    if(!META.pixelId) return;
+    var b = document.getElementById('bkd-cookie-banner');
+    if(!b || b.dataset.meta) return;
+    var divs = b.querySelectorAll('div');
+    for(var i = 0; i < divs.length; i++){
+        var n = divs[i].firstChild;
+        if(n && n.nodeType === 3 && /Terminbuchung/.test(n.nodeValue)){
+            n.nodeValue = 'Für die Terminbuchung und, nur mit Ihrer Zustimmung, zur Messung unserer Werbung über Meta (Facebook, Instagram). ';
+            b.dataset.meta = '1';
+            return;
+        }
+    }
+}
+
+/* Buchung: Event-ID und Zustimmung an den Server, danach Schedule im Browser */
+function metaPatchApi(){
+    if(typeof API === 'undefined' || API.__glBkMeta) return;
+    API.__glBkMeta = true;
+    var _post = API.post.bind(API);
+    API.post = function(path, body){
+        if(typeof path !== 'string' || !/^\/booking\/[^/]+\/book$/.test(path)) return _post(path, body);
+        body = body || {};
+        var consent = metaConsent() && !!META.pixelId;
+        var eventId = 'bk-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10);
+        body.meta = consent
+            ? { consent: true, event_id: eventId, fbp: metaCookie('_fbp'), fbc: metaFbc(), event_source_url: location.href }
+            : { consent: false };
+        return _post(path, body).then(function(r){
+            if(consent && r && r.booked && typeof window.fbq === 'function'){
+                window.fbq('track', 'Schedule', {}, { eventID: eventId });
+            }
+            return r;
+        });
+    };
+}
+
+setInterval(function(){
+    if(!isBookingPage()) return;
+    if(!document.getElementById('bk-wrap')) return;
+    var slug = location.pathname.replace(/^\/booking\//, '').replace(/\/$/, '');
+    metaFetchSlot(slug);
+    metaPatchApi();
+    metaPatchBanner();
+    metaLoadPixel();
+}, 500);
 
 })();
