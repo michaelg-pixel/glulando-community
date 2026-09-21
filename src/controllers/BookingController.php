@@ -5,6 +5,7 @@ use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\MailService;
 use Glulando\Services\EncryptionService;
+use Glulando\Services\MetaCapiService;
 
 class BookingController
 {
@@ -200,7 +201,34 @@ class BookingController
             if ($admin) { $newBadge = $isNewAccount ? ' (Neuer Account)' : ''; $mail->send($admin->email, $admin->name ?? 'Admin', "Neue Buchung: {$slot->title} - {$dateFmt}" . $newBadge, $this->buildAdminNotifyHtml($name . $newBadge, $email, $slot->title, $dateFmt, $time, $timeEnd)); }
         } catch (\Throwable $e) { error_log("BookingController: Mail-Fehler: " . $e->getMessage()); }
 
+        $this->queueMetaSchedule($slot, $name, $email, $data);
+
         Response::success(['booked' => true, 'booking_id' => $bookingId, 'session_id' => $sessionId, 'is_new_account' => $isNewAccount, 'time' => $time . '-' . $timeEnd, 'meeting_link' => $slot->meeting_url, 'meeting_type' => $slot->meeting_type]);
+    }
+
+    /**
+     * Meta-Conversion fuer die Buchung. Laeuft erst nachdem die Antwort an den Browser
+     * ausgeliefert ist, damit die Buchung nie auf Meta wartet. Nur mit Einwilligung,
+     * Pixel-ID und hinterlegtem Token; Fehler werden geloggt, nie weitergereicht.
+     */
+    private function queueMetaSchedule(object $slot, string $name, string $email, array $data): void
+    {
+        $meta = is_array($data['meta'] ?? null) ? $data['meta'] : [];
+        if (($meta['consent'] ?? false) !== true || empty($slot->meta_pixel_id ?? null) || empty($slot->meta_capi_token_enc ?? null)) {
+            return;
+        }
+        $booker = ['email' => $email, 'name' => $name, 'phone' => (string)($data['phone'] ?? '')];
+
+        register_shutdown_function(static function () use ($slot, $booker, $meta): void {
+            if (function_exists('fastcgi_finish_request')) {
+                fastcgi_finish_request();
+            }
+            try {
+                (new MetaCapiService())->sendSchedule($slot, $booker, $meta);
+            } catch (\Throwable $e) {
+                error_log('BookingController: Meta-CAPI Fehler (Slot ' . (int)$slot->id . '): ' . $e->getMessage());
+            }
+        });
     }
 
     private function sendWelcomeBookingEmail(MailService $mail, string $email, string $name, object $slot, string $date, string $time, string $timeEnd, int $duration, string $password, object $webapp): void
