@@ -1,5 +1,6 @@
 /**
- * glulando — Booking Page Design v2.0
+ * glulando — Booking Page Design v2.1
+ * v2.1: Meta-Tracking (Pixel-ID + Conversions-API-Token) im Bearbeiten-Dialog (Abschnitt 5)
  * v2.0: Upload-Buttons f\u00fcr Logo/Bild/Video mit Credit-Berechnung
  * v1.0: URL-Felder, Templates, Legal, Cookie
  */
@@ -384,5 +385,102 @@ setInterval(function(){
     }
     _lastP = p;
 }, 500);
+
+/* ═══ 5. Meta-Tracking im Bearbeiten-Dialog ═══
+ * Pixel-ID und Conversions-API-Token pro Terminseite. Nur beim Bearbeiten, weil der
+ * Server die Felder ueber PATCH speichert. Gesendet wird nur, was geaendert wurde.
+ * Der Token wird nie angezeigt, nur ob einer hinterlegt ist.
+ */
+var _bkMetaPending = null;
+
+function bkmHandleNode(n){
+    if(n.nodeType !== 1 || !n.classList || !n.classList.contains('modal-overlay')) return;
+    var modal = n.querySelector('.modal');
+    var header = modal ? modal.querySelector('.modal-header h3') : null;
+    if(!header) return;
+    _bkMetaPending = null;
+    if(header.textContent === 'Slot bearbeiten') setTimeout(function(){ injectMetaFields(modal); }, 80);
+    else if(header.textContent === 'Neuer Buchungsslot') setTimeout(function(){ injectMetaHint(modal); }, 80);
+}
+
+new MutationObserver(function(muts){
+    for(var m of muts) for(var n of m.addedNodes) bkmHandleNode(n);
+}).observe(document.body, {childList:true});
+
+function injectMetaHint(modal){
+    var body = modal.querySelector('.modal-body');
+    if(!body || modal.querySelector('#bkm-section')) return;
+    var hint = document.createElement('div');
+    hint.id = 'bkm-section';
+    hint.style.cssText = 'border:1px dashed var(--border);border-radius:10px;padding:10px 12px;font-size:12px;color:var(--text-muted)';
+    hint.textContent = 'Meta-Tracking (Pixel und Conversions API) richtest du nach dem Erstellen \u00fcber \u201eBearbeiten\u201c ein.';
+    body.appendChild(hint);
+}
+
+function injectMetaFields(modal){
+    var body = modal.querySelector('.modal-body');
+    var slugInp = modal.querySelector('#sf-sl');
+    if(!body || !slugInp || modal.querySelector('#bkm-section')) return;
+
+    var sec = document.createElement('div');
+    sec.id = 'bkm-section';
+    sec.style.cssText = 'border:1px solid var(--border);border-radius:10px;padding:12px;margin-top:4px;display:flex;flex-direction:column;gap:8px';
+    sec.innerHTML =
+        '<div style="font-size:13px;font-weight:600;color:var(--text)">&#128202; Meta-Tracking</div>' +
+        '<div><label class="bkd-l">Meta-Pixel-ID</label><input id="bkm-pixel" class="form-input" inputmode="numeric" placeholder="z.B. 1633440674139110"></div>' +
+        '<div><label class="bkd-l">Conversions-API-Zugriffsschl\u00fcssel</label><input id="bkm-token" type="password" class="form-input" autocomplete="new-password" placeholder="Kein Schl\u00fcssel hinterlegt"></div>' +
+        '<label id="bkm-clear-wrap" style="display:none;align-items:center;gap:8px;font-size:12px;color:var(--text)"><input type="checkbox" id="bkm-clear"> Hinterlegten Schl\u00fcssel entfernen</label>' +
+        '<div style="font-size:11px;color:var(--text-muted);line-height:1.5">Der Pixel l\u00e4dt nur, wenn der Cookie-Banner aktiv ist und der Besucher zustimmt. Leere Pixel-ID schaltet das Tracking ab.</div>';
+    body.appendChild(sec);
+
+    var initialPixel = '';
+    API.get('/admin/booking/slots').then(function(r){
+        var s = ((r && r.slots) || []).find(function(x){ return x.booking_page_slug === slugInp.value; });
+        if(!s) return;
+        initialPixel = s.meta_pixel_id || '';
+        sec.querySelector('#bkm-pixel').value = initialPixel;
+        if(s.has_meta_capi_token){
+            sec.querySelector('#bkm-token').placeholder = 'Schl\u00fcssel hinterlegt \u2013 leer lassen zum Beibehalten';
+            sec.querySelector('#bkm-clear-wrap').style.display = 'flex';
+        }
+    }).catch(function(){});
+
+    // Capture-Phase am Dialog: laeuft vor dem Speichern-Handler des Dialogs
+    modal.addEventListener('click', function(e){
+        if(!e.target.closest || !e.target.closest('#ms')) return;
+        var meta = {};
+        var px = sec.querySelector('#bkm-pixel').value.trim();
+        if(px !== '' && !/^\d{5,20}$/.test(px)){
+            e.preventDefault(); e.stopPropagation();
+            Toast.error('Die Meta-Pixel-ID darf nur aus Ziffern bestehen');
+            return;
+        }
+        if(px !== initialPixel) meta.meta_pixel_id = px;
+        var tk = sec.querySelector('#bkm-token').value.trim();
+        if(tk) meta.meta_capi_token = tk;
+        if(sec.querySelector('#bkm-clear').checked) meta.meta_capi_token_clear = true;
+        _bkMetaPending = Object.keys(meta).length ? meta : null;
+    }, true);
+}
+
+function bkmPatchApi(){
+    if(typeof API === 'undefined' || API.__bkMetaAdmin) return false;
+    API.__bkMetaAdmin = true;
+    var _patch = API.patch.bind(API);
+    API.patch = function(url, body){
+        if(_bkMetaPending && typeof url === 'string' && /^\/admin\/booking\/slots\/\d+$/.test(url)){
+            body = Object.assign({}, body || {}, _bkMetaPending);
+            _bkMetaPending = null;
+        }
+        return _patch(url, body);
+    };
+    return true;
+}
+if(!bkmPatchApi()){
+    var _bkmTry = 0;
+    var _bkmInt = setInterval(function(){
+        if(bkmPatchApi() || ++_bkmTry > 40 || (typeof API !== 'undefined' && API.__bkMetaAdmin)) clearInterval(_bkmInt);
+    }, 250);
+}
 
 })();
