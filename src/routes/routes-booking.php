@@ -1,6 +1,11 @@
 <?php
 /**
- * routes-booking.php — Terminbuchung (Calendly-Clone) v1.5
+ * routes-booking.php — Terminbuchung (Calendly-Clone) v1.6
+ * v1.6: Meta-Pixel erst nach Einwilligung. Die Shell liefert nur noch die
+ *       Konfiguration plus Einwilligungsbanner (Akzeptieren/Ablehnen); das
+ *       Meta-Snippet laedt erst nach Klick auf "Akzeptieren". Wahl pro Pixel-ID
+ *       im Browser gespeichert, Widerruf ueber "Cookie-Einstellungen" im Footer.
+ *       Datenschutz-Abschnitt 6 nennt den Widerrufsweg. JS-Cache-Bust booking-pixel v=2.
  * v1.5: + Meta-Pixel (Facebook) optional pro Community. Basis-Snippet + PageView
  *       werden nur ausgeliefert, wenn eine Pixel-ID hinterlegt ist; das
  *       Conversion-Event feuert booking-pixel.js auf der Bestaetigungsseite.
@@ -103,16 +108,18 @@ return function ($router) {
         $slug = $esc($rawSlug);
 
         // v1.5: Tracking-Abschnitt haengt davon ab, ob ein Meta-Pixel aktiv ist
+        // v1.6: Pixel laedt nur nach Einwilligung; Widerruf ueber "Cookie-Einstellungen"
         $pxOn = BookingPixelController::forWebapp($wid)['id'] !== '';
         if ($pxOn) {
-            $tracking = '<p>Auf dieser Buchungsseite ist der Meta-Pixel der Meta Platforms Ireland Ltd., Dublin, '
-                      . 'eingebunden. Damit messen wir, ob &uuml;ber eine Werbeanzeige eine Terminbuchung zustande '
-                      . 'kommt, und optimieren unsere Anzeigen. Dabei werden Ihre IP-Adresse, Angaben zu Browser und '
-                      . 'Endger&auml;t sowie Cookie-Kennungen an Meta &uuml;bermittelt; eine Verarbeitung in den USA '
-                      . 'ist dabei m&ouml;glich. Rechtsgrundlage ist Ihre Einwilligung nach Art. 6 Abs. 1 lit. a '
-                      . 'DSGVO und &sect; 25 Abs. 1 TDDDG. Sie k&ouml;nnen Ihre Einwilligung jederzeit mit Wirkung '
-                      . 'f&uuml;r die Zukunft widerrufen, etwa &uuml;ber die Cookie-Einstellungen Ihres Browsers '
-                      . 'oder die Werbeeinstellungen Ihres Meta-Kontos.</p>'
+            $tracking = '<p>Mit Ihrer Einwilligung binden wir auf dieser Buchungsseite den Meta-Pixel der Meta '
+                      . 'Platforms Ireland Ltd., Dublin, ein. Damit messen wir, ob &uuml;ber eine Werbeanzeige eine '
+                      . 'Terminbuchung zustande kommt, und optimieren unsere Anzeigen. Dabei werden Ihre IP-Adresse, '
+                      . 'Angaben zu Browser und Endger&auml;t sowie Cookie-Kennungen an Meta &uuml;bermittelt; eine '
+                      . 'Verarbeitung in den USA ist dabei m&ouml;glich. Ohne Ihre Einwilligung wird der Meta-Pixel '
+                      . 'nicht geladen, die Buchung funktioniert trotzdem vollst&auml;ndig.</p>'
+                      . '<p>Rechtsgrundlage ist Ihre Einwilligung nach Art. 6 Abs. 1 lit. a DSGVO und &sect; 25 Abs. 1 '
+                      . 'TDDDG. Sie k&ouml;nnen Ihre Einwilligung jederzeit mit Wirkung f&uuml;r die Zukunft widerrufen '
+                      . '&uuml;ber den Link &bdquo;Cookie-Einstellungen&ldquo; am Ende der Buchungsseite.</p>'
                       . '<p>Dar&uuml;ber hinaus werden keine Analyse- oder Social-Media-Dienste eingebunden.</p>';
         } else {
             $tracking = '<p>Diese Buchungsseite setzt keine Cookies und bindet keine Analyse-, Werbe- oder '
@@ -211,8 +218,51 @@ return function ($router) {
            . '</div></body></html>';
     };
 
+    // ─── v1.6: Einwilligungsbanner fuer den Meta-Pixel ───
+    // Liefert [head, banner, footLink, scripts]. Das Meta-Snippet laedt erst nach Klick auf
+    // "Akzeptieren"; die Wahl gilt pro Pixel-ID und liegt im Browser (localStorage).
+    $bkConsent = function (array $px, string $slug): array {
+        $cfg = json_encode($px, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP);
+        $head = '<style>'
+              . '.bk-cc{position:fixed;left:0;right:0;bottom:0;z-index:50;padding:12px}'
+              . '.bk-cc-box{max-width:520px;margin:0 auto;background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:16px;box-shadow:0 -4px 24px rgba(0,0,0,.12)}'
+              . '.bk-cc p{font-size:12.5px;line-height:1.55;color:#475569}.bk-cc a{color:var(--p)}'
+              . '.bk-cc-btns{display:flex;gap:8px;margin-top:12px}'
+              . '.bk-cc-btns button{flex:1;padding:11px;border-radius:10px;font-size:14px;font-weight:700;cursor:pointer;font-family:inherit}'
+              . '.bk-cc-no{background:#fff;color:#1e293b;border:1.5px solid #cbd5e1}'
+              . '.bk-cc-yes{background:var(--p);color:#fff;border:1.5px solid var(--p)}'
+              . '</style>'
+              . '<script>window.GL_BK_PIXEL=' . $cfg . ';</script>';
+        $banner = '<div class="bk-cc" id="bk-cc" style="display:none" role="dialog" aria-label="Einwilligung"><div class="bk-cc-box">'
+                . '<p>Wir m&ouml;chten mit dem Meta-Pixel messen, ob unsere Werbung zu Terminbuchungen f&uuml;hrt. '
+                . 'Dabei werden Daten an Meta &uuml;bermittelt, auch in die USA. Das geschieht nur mit Ihrer '
+                . 'Einwilligung, die Buchung funktioniert auch ohne. '
+                . '<a href="/termin/' . $slug . '?legal=datenschutz" target="_blank" rel="noopener">Mehr erfahren</a></p>'
+                . '<div class="bk-cc-btns"><button type="button" class="bk-cc-no" id="bk-cc-no">Ablehnen</button>'
+                . '<button type="button" class="bk-cc-yes" id="bk-cc-yes">Akzeptieren</button></div>'
+                . '</div></div>';
+        $footLink = '<a href="#" id="bk-cc-open">Cookie-Einstellungen</a>';
+        $js = '<script>(function(){var p=window.GL_BK_PIXEL;if(!p||!p.id)return;var K="gl_bk_px_"+p.id;'
+            . 'function rd(){try{return localStorage.getItem(K)}catch(e){return null}}'
+            . 'function wr(v){try{localStorage.setItem(K,v)}catch(e){}}'
+            . 'function load(){if(window.fbq){try{fbq("consent","grant")}catch(e){}return}'
+            . '!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?'
+            . 'n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;'
+            . 'n.loaded=!0;n.version="2.0";n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;'
+            . 's=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,"script",'
+            . '"https://connect.facebook.net/en_US/fbevents.js");fbq("init",p.id);fbq("track","PageView")}'
+            . 'var el=document.getElementById("bk-cc");if(!el)return;'
+            . 'function show(){el.style.display="block"}function hide(){el.style.display="none"}'
+            . 'document.getElementById("bk-cc-yes").onclick=function(){wr("1");hide();load()};'
+            . 'document.getElementById("bk-cc-no").onclick=function(){wr("0");hide();if(window.fbq){try{fbq("consent","revoke")}catch(e){}}};'
+            . 'var o=document.getElementById("bk-cc-open");if(o)o.onclick=function(e){e.preventDefault();show()};'
+            . 'var c=rd();if(c==="1")load();else if(c!=="0")show()})();</script>'
+            . '<script src="/assets/js/booking-pixel.js?v=2"></script>';
+        return [$head, $banner, $footLink, $js];
+    };
+
     // ─── Public Buchungsseite (Shell, JS macht den Rest) ───
-    $router->get('/termin/{slug}', function (array $params) use ($bkCss, $bkLegal) {
+    $router->get('/termin/{slug}', function (array $params) use ($bkCss, $bkLegal, $bkConsent) {
         $rawSlug = (string)($params['slug'] ?? '');
 
         // v1.4: eigene Datenschutzseite des Buchungstools
@@ -220,18 +270,11 @@ return function ($router) {
 
         $slug = htmlspecialchars($rawSlug, ENT_QUOTES, 'UTF-8');
 
-        // v1.5: Meta-Pixel nur ausliefern, wenn eine ID hinterlegt ist
-        $pxHead = ''; $pxFoot = '';
+        // v1.6: Meta-Pixel nur mit hinterlegter ID, geladen erst nach Einwilligung
+        $pxHead = ''; $pxBanner = ''; $pxLink = ''; $pxFoot = '';
         $px = BookingPixelController::forWebapp((int)($GLOBALS['webapp_id'] ?? 0));
         if ($px['id'] !== '') {
-            $pxCfg = json_encode($px, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-            $pxHead = '<script>!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?'
-                    . 'n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;'
-                    . 'n.loaded=!0;n.version="2.0";n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;'
-                    . 's=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,"script",'
-                    . '"https://connect.facebook.net/en_US/fbevents.js");window.GL_BK_PIXEL=' . $pxCfg . ';'
-                    . 'fbq("init",window.GL_BK_PIXEL.id);fbq("track","PageView");</script>';
-            $pxFoot = '<script src="/assets/js/booking-pixel.js?v=1"></script>';
+            [$pxHead, $pxBanner, $pxLink, $pxFoot] = $bkConsent($px, $slug);
         }
 
         header('Content-Type: text/html; charset=utf-8');
@@ -248,9 +291,11 @@ return function ($router) {
            . '<div class="bk-foot">'
            . '<a href="/legal/impressum" target="_blank" rel="noopener">Impressum</a>'
            . '<a href="/termin/' . $slug . '?legal=datenschutz" target="_blank" rel="noopener">Datenschutz</a>'
+           . $pxLink
            . '<div style="margin-top:8px">Powered by glulando</div>'
            . '</div>'
            . '</div>'
+           . $pxBanner
            . '<script src="/assets/js/booking-public.js?v=5"></script>'
            . $pxFoot
            . '</body></html>';
