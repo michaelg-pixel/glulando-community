@@ -1,5 +1,8 @@
 /**
- * admin-booking.js v1.5 — Terminbuchung (Calendly-Clone) Admin-UI
+ * admin-booking.js v1.6 — Terminbuchung (Calendly-Clone) Admin-UI
+ * v1.6: Buchungen-Tab aufgeraeumt — Filter "Anstehend" / "Archiv" (beendet +
+ *       storniert, nichts wird geloescht). Antworten eingeklappt (<details>).
+ *       Meet/Absagen nur bei aktiven Buchungen.
  * v1.5: FIX Fragen speichern — attribut-sicheres Escaping (H.esc wandelt " NICHT
  *       um -> value="..." zerbrach bei Anfuehrungszeichen, Frage ging verloren).
  *       collectQuestions ueberspringt jetzt nur die fehlerhafte Frage statt den
@@ -111,37 +114,65 @@ async function PageBooking(_, el) {
     var arr = [];
     try { arr = JSON.parse(a.answers_json || '[]') || []; } catch (e) {}
     if (!arr.length) return '';
-    return '<div style="font-size:12px;margin-top:6px;background:var(--bg-secondary,#f8fafc);border-radius:8px;padding:8px 10px">' +
+    return '<details style="margin-top:6px"><summary style="font-size:12px;cursor:pointer;color:var(--primary,#6366f1);user-select:none">Antworten anzeigen (' + arr.length + ')</summary>' +
+      '<div style="font-size:12px;margin-top:6px;background:var(--bg-secondary,#f8fafc);border-radius:8px;padding:8px 10px">' +
       arr.map(function (qa) {
         return '<div style="color:var(--text-muted)">' + H.esc(qa.label || '') + '</div>' +
                '<div style="margin-bottom:4px">' + H.esc(qa.answer || '') + '</div>';
-      }).join('') + '</div>';
+      }).join('') + '</div></details>';
   }
+
+  // v1.6: Anstehend / Archiv (beendet + storniert) — nichts wird geloescht
+  var appScope = 'upcoming', appData = { active: [], archive: [] };
 
   async function loadApps() {
     var body = document.getElementById('bka-body');
     if (!body) return;
     body.innerHTML = '<div class="skeleton" style="height:200px;border-radius:12px"></div>';
-    var r = await API.get('/admin/booking/appointments?scope=upcoming');
-    var list = (r && (r.appointments || (r.data && r.data.appointments))) || [];
-    if (!list.length) {
-      body.innerHTML = '<div class="card"><div class="card-body" style="text-align:center;padding:40px;color:var(--text-muted);font-size:13px">Keine anstehenden Buchungen.</div></div>';
-      return;
-    }
-    body.innerHTML = list.map(function (a) {
-      var cancelled = a.status === 'cancelled';
-      return '<div class="card" style="margin-bottom:8px;' + (cancelled ? 'opacity:.55' : '') + '"><div class="card-body" style="padding:12px 14px">' +
-        '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">' +
-        '<div style="flex:1;min-width:150px"><b style="font-size:14px">' + fmtDT(a.starts_at) + '</b> \u00b7 ' + H.esc(a.event_title) +
-        '<div style="font-size:12px;color:var(--text-muted);margin-top:2px">' + H.esc(a.guest_name) + ' \u00b7 ' + H.esc(a.guest_email) +
-        (a.guest_phone ? ' \u00b7 ' + H.esc(a.guest_phone) : '') + (cancelled ? ' \u00b7 <span style="color:#dc2626">storniert</span>' : '') + '</div>' +
-        (a.guest_note ? '<div style="font-size:12px;margin-top:4px;color:var(--text)">\uD83D\uDCDD ' + H.esc(a.guest_note) + '</div>' : '') +
-        answersHtml(a) + '</div>' +
-        '<div style="display:flex;gap:6px">' +
+    var rs = await Promise.all([
+      API.get('/admin/booking/appointments?scope=upcoming').catch(function () { return null; }),
+      API.get('/admin/booking/appointments?scope=past').catch(function () { return null; })
+    ]);
+    function pick(r) { return (r && (r.appointments || (r.data && r.data.appointments))) || []; }
+    var up = pick(rs[0]), past = pick(rs[1]);
+    appData.active = up.filter(function (a) { return a.status !== 'cancelled'; });
+    appData.archive = up.filter(function (a) { return a.status === 'cancelled'; }).concat(past)
+      .sort(function (x, y) { return x.starts_at < y.starts_at ? 1 : (x.starts_at > y.starts_at ? -1 : 0); });
+    renderApps();
+  }
+
+  function appCard(a, arch) {
+    var cancelled = a.status === 'cancelled';
+    var badge = cancelled ? ' \u00b7 <span style="color:#dc2626">storniert</span>' : (arch ? ' \u00b7 beendet' : '');
+    return '<div class="card" style="margin-bottom:8px;' + (arch ? 'opacity:.7' : '') + '"><div class="card-body" style="padding:12px 14px">' +
+      '<div style="display:flex;align-items:flex-start;gap:10px;flex-wrap:wrap">' +
+      '<div style="flex:1;min-width:180px"><b style="font-size:14px">' + fmtDT(a.starts_at) + '</b> \u00b7 ' + H.esc(a.event_title) +
+      '<div style="font-size:12px;color:var(--text-muted);margin-top:2px;word-break:break-word">' + H.esc(a.guest_name) + ' \u00b7 ' + H.esc(a.guest_email) +
+      (a.guest_phone ? ' \u00b7 ' + H.esc(a.guest_phone) : '') + badge + '</div>' +
+      (a.guest_note ? '<div style="font-size:12px;margin-top:4px;color:var(--text)">\uD83D\uDCDD ' + H.esc(a.guest_note) + '</div>' : '') +
+      answersHtml(a) + '</div>' +
+      (!arch && !cancelled ? '<div style="display:flex;gap:6px">' +
         (a.meet_url ? '<a class="btn btn-secondary btn-sm" href="' + eA(a.meet_url) + '" target="_blank" rel="noopener">\uD83D\uDCF9 Meet</a>' : '') +
-        (!cancelled ? '<button class="btn btn-ghost btn-sm" data-cancel="' + a.id + '" style="color:#dc2626">Absagen</button>' : '') +
-        '</div></div></div></div>';
-    }).join('');
+        '<button class="btn btn-ghost btn-sm" data-cancel="' + a.id + '" style="color:#dc2626">Absagen</button></div>' : '') +
+      '</div></div></div>';
+  }
+
+  function renderApps() {
+    var body = document.getElementById('bka-body');
+    if (!body) return;
+    var arch = appScope === 'archive';
+    var list = arch ? appData.archive : appData.active;
+    function pill(k, lbl, n) {
+      return '<button class="btn btn-sm ' + (appScope === k ? 'btn-secondary' : 'btn-ghost') + '" data-scope="' + k + '">' + lbl + ' (' + n + ')</button>';
+    }
+    body.innerHTML = '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">' +
+      pill('upcoming', 'Anstehend', appData.active.length) + pill('archive', '\uD83D\uDDC4 Archiv', appData.archive.length) + '</div>' +
+      (list.length ? list.map(function (a) { return appCard(a, arch); }).join('') :
+        '<div class="card"><div class="card-body" style="text-align:center;padding:40px 16px;color:var(--text-muted);font-size:13px">' +
+        (arch ? 'Archiv ist leer.' : 'Keine anstehenden Buchungen.') + '</div></div>');
+    body.querySelectorAll('[data-scope]').forEach(function (b) {
+      b.onclick = function () { appScope = b.dataset.scope; renderApps(); };
+    });
     body.querySelectorAll('[data-cancel]').forEach(function (b) {
       b.onclick = async function () {
         if (!confirm('Buchung absagen?')) return;
