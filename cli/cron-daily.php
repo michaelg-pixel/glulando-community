@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Cron: Daily v1.5
+ * glulando.de — Cron: Daily v1.6
+ * v1.6 23.09.2026: + runBookingCleanup — stornierte Buchungen > 90 Tage loeschen.
  * v1.5 28.05.2026: + runReferralRewards — Backfill referral_settings (fehlte bei
  *       auto-provisionierten Tenants) + ReferralFraudService::cronProcessPending()
  *       (48h Anti-Fraud-Grant war nie verdrahtet -> Referral-Punkte kamen nie an).
@@ -46,3 +47,7 @@ runUserAccessExpiry();
 // v1.5: Referral-Settings-Backfill + 48h Anti-Fraud-Reward-Grant
 require_once __DIR__ . '/../src/cron/referral-reward-runner.php';
 runReferralRewards();
+
+// v1.6: Stornierte Buchungen > 90 Tage loeschen (Terminbuchung)
+require_once __DIR__ . '/../src/cron/booking-cleanup-runner.php';
+runBookingCleanup();
