@@ -1,13 +1,9 @@
 /**
- * booking-public.js v1.5 — Public Buchungswidget für /termin/{slug}
- * v1.5: Consent-Link zeigt auf die eigene Datenschutzseite des Buchungstools
- *       (/termin/{slug}?legal=datenschutz) statt auf die Community-Erklärung.
- * v1.4: + DSGVO-Pflicht-Checkbox vor dem Absenden,
- *       ohne Häkchen kein Absenden.
- * v1.3: + Custom-Fragen (text | radio | multi) im Buchungsformular,
- *       Pflichtfragen-Validierung, Antworten werden mitgesendet (answers[]).
- * v1.2: FIX Layout — .bk-skel-Klasse von #bk-app entfernen (Overflow).
- * v1.1: ICS-Timestamp korrigiert + Back-Guard bei leerem Cache.
+ * booking-public.js v1.6 — Public Buchungswidget für /termin/{slug}
+ * v1.6: UX-Validierung: alle fehlenden Pflichtfelder werden rot markiert
+ *       (inkl. Hinweistext direkt am Feld), automatischer Scroll + Fokus
+ *       zum ersten fehlenden Feld, Markierung verschwindet beim Korrigieren.
+ * v1.1–v1.5: ICS-Fix, Layout-Fix, Custom-Fragen, DSGVO-Checkbox, eigene Datenschutzseite.
  * Standalone (kein SPA). Kalender → Slots → Formular → Bestätigung + Meet-Link + ICS.
  */
 (function () {
@@ -154,6 +150,70 @@
     return answers;
   }
 
+  /** v1.6: Validierungs-Styles einmalig injizieren */
+  (function () {
+    if (document.getElementById('gl-bk-val-css')) return;
+    var st = document.createElement('style');
+    st.id = 'gl-bk-val-css';
+    st.textContent =
+      '.bk-in.gl-bk-bad{border-color:#dc2626;background:#fef2f2;box-shadow:0 0 0 3px rgba(220,38,38,.12)}' +
+      '.bk-qgrp.gl-bk-bad label{border-color:#fca5a5!important;background:#fef2f2}' +
+      '.bk-consent.gl-bk-bad{border-color:#dc2626;background:#fef2f2}' +
+      '.gl-bk-bad{animation:glBkShake .35s;scroll-margin:90px}' +
+      '.gl-bk-hint{color:#dc2626;font-size:12.5px;font-weight:600;margin:5px 2px 0}' +
+      '@keyframes glBkShake{0%,100%{transform:none}25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}' +
+      '@media (prefers-reduced-motion:reduce){.gl-bk-bad{animation:none}}' +
+      '@media (max-width:600px){.bk-in{font-size:16px}}';
+    document.head.appendChild(st);
+  })();
+
+  function unmark(el) {
+    if (!el || !el.classList.contains('gl-bk-bad')) return;
+    el.classList.remove('gl-bk-bad');
+    var n = el.nextElementSibling;
+    if (n && n.classList.contains('gl-bk-hint')) n.remove();
+  }
+  function mark(el, msg) {
+    el.classList.add('gl-bk-bad');
+    var h = document.createElement('div');
+    h.className = 'gl-bk-hint';
+    h.textContent = msg;
+    el.insertAdjacentElement('afterend', h);
+  }
+  // Markierung entfernen, sobald der Nutzer das Feld korrigiert
+  function onFix(e) {
+    var t = e.target;
+    if (!t || !t.closest) return;
+    unmark(t.closest('.bk-qgrp, .bk-consent') || t);
+    var err = document.getElementById('bk-err');
+    if (err && !app.querySelector('.gl-bk-bad')) err.textContent = '';
+  }
+  if (app) { app.addEventListener('input', onFix); app.addEventListener('change', onFix); }
+
+  /** v1.6: Alle fehlenden Pflichtfelder in DOM-Reihenfolge ermitteln */
+  function findInvalid() {
+    var bad = [];
+    var nameEl = document.getElementById('bk-name');
+    var emailEl = document.getElementById('bk-email');
+    var em = emailEl.value.trim();
+    if (!nameEl.value.trim()) bad.push([nameEl, 'Bitte gib deinen Namen ein.']);
+    if (!em) bad.push([emailEl, 'Bitte gib deine E-Mail-Adresse ein.']);
+    else if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) bad.push([emailEl, 'Diese E-Mail-Adresse ist ung\u00fcltig.']);
+    var qs = (cfg.event_type && cfg.event_type.questions) || [];
+    qs.forEach(function (q, i) {
+      if (!q.required) return;
+      if (q.type === 'radio' || q.type === 'multi') {
+        if (!app.querySelector('input[name="bkq' + i + '"]:checked'))
+          bad.push([app.querySelector('.bk-qgrp[data-i="' + i + '"]'), 'Bitte w\u00e4hle eine Antwort.']);
+      } else {
+        var inp = app.querySelector('.bk-qtext[data-i="' + i + '"]');
+        if (inp && !inp.value.trim()) bad.push([inp, 'Bitte beantworte diese Frage.']);
+      }
+    });
+    var ds = document.getElementById('bk-dsgvo');
+    if (!ds || !ds.checked) bad.push([document.getElementById('bk-consent-box'), 'Bitte stimme den Datenschutzhinweisen zu.']);
+    return bad.filter(function (b) { return b[0]; });
+  }
   function renderForm() {
     app.innerHTML =
       '<button class="bk-back" id="bk-b2">&#8249; Zur\u00fcck</button>' +
@@ -176,18 +236,22 @@
   }
 
   function submit() {
-    var name = document.getElementById('bk-name').value.trim();
-    var email = document.getElementById('bk-email').value.trim();
     var err = document.getElementById('bk-err');
-    if (!name || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { err.textContent = 'Bitte Name und g\u00fcltige E-Mail angeben.'; return; }
-    // v1.4: DSGVO-Einwilligung ist Pflicht
-    var dsgvo = document.getElementById('bk-dsgvo');
-    if (!dsgvo || !dsgvo.checked) {
-      var box = document.getElementById('bk-consent-box');
-      if (box) { box.classList.add('bad'); setTimeout(function () { box.classList.remove('bad'); }, 2500); }
-      err.textContent = 'Bitte stimme der Datenschutzerkl\u00e4rung zu.';
+    // v1.6: alte Markierungen entfernen, alle Fehler auf einmal zeigen
+    [].slice.call(app.querySelectorAll('.gl-bk-bad')).forEach(unmark);
+    var bad = findInvalid();
+    if (bad.length) {
+      bad.forEach(function (b) { mark(b[0], b[1]); });
+      err.textContent = bad.length === 1 ? 'Bitte erg\u00e4nze das markierte Feld.' : 'Bitte erg\u00e4nze die ' + bad.length + ' markierten Felder.';
+      var first = bad[0][0];
+      first.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (first.tagName === 'INPUT' || first.tagName === 'TEXTAREA') {
+        setTimeout(function () { try { first.focus({ preventScroll: true }); } catch (e) { first.focus(); } }, 400);
+      }
       return;
     }
+    var name = document.getElementById('bk-name').value.trim();
+    var email = document.getElementById('bk-email').value.trim();
     var answers = collectAnswers();
     if (answers === null) { err.textContent = 'Bitte alle Pflichtfragen (*) beantworten.'; return; }
     var btn = document.getElementById('bk-go');
