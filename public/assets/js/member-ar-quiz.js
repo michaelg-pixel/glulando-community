@@ -1,5 +1,9 @@
 /**
- * member-ar-quiz.js v1.0 (25.09.2026)
+ * member-ar-quiz.js v1.1 (25.09.2026)
+ *
+ * v1.1: Karte "Landingpage & Rechtliches": Kurz-URL (/q/{slug}),
+ *       Gewinnspiel verknuepfen, Veranstalter, Impressum, Datenschutz.
+ *       Vorschau oeffnet die Kurz-URL, sobald sie gespeichert ist.
  *
  * Bereich "Quiz": je Anmeldeformular ein Schritt-fuer-Schritt-Quiz.
  * Backend: GET/POST /member/autoresponder/forms/{id}/quiz (MemberArQuizController).
@@ -25,6 +29,7 @@
 
   var _forms = [], _fid = 0, _form = null, _quiz = null, _themes = [], _stats = {};
   var _limits = { questions: 6, answers: 6 };
+  var _raffles = [], _base = '/q/', _savedSlug = '';
   var _busy = false, _root = null, _dirty = false;
 
   // ── Vorlagen ───────────────────────────────────────────────────
@@ -114,7 +119,8 @@
     return { enabled: false, theme: 'neutral',
       intro: { title: '', text: '', button: '', image: '' },
       questions: [{ text: '', answers: [{ emoji: '', text: '', tag: '' }, { emoji: '', text: '', tag: '' }] }],
-      final: { title: '', text: '' } };
+      final: { title: '', text: '' }, slug: '',
+      legal: { raffle_id: 0, organizer: '', address: '', email: '', impressum_url: '', privacy_url: '' } };
   }
 
   // ── Styles ─────────────────────────────────────────────────────
@@ -231,6 +237,7 @@
         '<div class="gl-qz-note">Empfehlung: 3 Fragen mit 3\u20134 Antworten. Jede weitere Frage kostet ' +
           'erfahrungsgem\u00e4\u00df ein paar Prozent Abschl\u00fcsse.</div>' +
       '</div>' +
+      legalView() +
       '<div class="gl-qz-card"><label class="gl-qz-lbl">Abschluss (vor der E-Mail-Abfrage)</label>' +
         inp('final.title', _quiz.final.title, 'Fast geschafft!', 120) +
         '<label class="gl-qz-lbl">Text</label>' + inp('final.text', _quiz.final.text, 'Wohin d\u00fcrfen wir dein Ergebnis schicken?', 300) +
@@ -240,6 +247,35 @@
         '<button type="button" class="gl-qz-b" id="gl-qz-prev"' + (live ? '' : ' disabled title="Formular ist noch Entwurf"') + '>Vorschau</button>' +
       '</div>' +
       (live ? '' : '<div class="gl-qz-note">Die Vorschau funktioniert, sobald das Formular auf \u201elive\u201c steht.</div>');
+  }
+
+  function legalView() {
+    var lg = _quiz.legal;
+    var ro = '<option value="0">\u2013 kein Gewinnspiel \u2013</option>' + _raffles.map(function (r) {
+      return '<option value="' + r.id + '"' + (+lg.raffle_id === r.id ? ' selected' : '') + '>' + esc(r.title) +
+        (r.running ? '' : ' (beendet)') + '</option>';
+    }).join('');
+    var url = _savedSlug ? _base + _savedSlug : '';
+    return '<div class="gl-qz-card"><label class="gl-qz-lbl">Landingpage (Kurz-URL f\u00fcr Anzeigen)</label>' +
+        '<div class="gl-qz-row" style="margin-top:0"><span style="font-size:13px;color:#94a3b8;white-space:nowrap">' +
+          esc(_base.replace(/^https?:\/\//, '')) + '</span>' + inp('slug', _quiz.slug, 'abnehmen-quiz', 60, 'tx') + '</div>' +
+        (url ? '<div class="gl-qz-note">Live unter <a href="' + esc(url) + '" target="_blank" rel="noopener">' + esc(url) + '</a></div>'
+             : '<div class="gl-qz-note">Nach dem Speichern ist die Seite unter dieser Adresse erreichbar.</div>') +
+        '<label class="gl-qz-lbl">Impressum (Link)</label>' + inp('legal.impressum_url', lg.impressum_url, 'https://deine-seite.de/impressum', 500) +
+        '<label class="gl-qz-lbl">Datenschutz (Link)</label>' + inp('legal.privacy_url', lg.privacy_url, 'https://deine-seite.de/datenschutz', 500) +
+        '<div class="gl-qz-note">Pflicht f\u00fcr die Kurz-URL. Der Footer zeigt dazu den Meta-Hinweis.</div>' +
+      '</div>' +
+      '<div class="gl-qz-card"><label class="gl-qz-lbl">Gewinnspiel</label>' +
+        '<select class="gl-qz-sel" data-p="legal.raffle_id">' + ro + '</select>' +
+        '<div class="gl-qz-note">Teilnehmer bekommen automatisch den Tag des Gewinnspiels, solange es l\u00e4uft. ' +
+          'Die Teilnahmebedingungen entstehen daraus unter <b>/teilnahme</b>.</div>' +
+        (+lg.raffle_id ? '<label class="gl-qz-lbl">Veranstalter (Name oder Firma)</label>' + inp('legal.organizer', lg.organizer, 'Max Muster GmbH', 120) +
+          '<label class="gl-qz-lbl">Anschrift</label><textarea class="gl-qz-in" data-p="legal.address" rows="3" maxlength="300" ' +
+            'placeholder="Stra\u00dfe Nr.\nPLZ Ort">' + esc(lg.address) + '</textarea>' +
+          '<label class="gl-qz-lbl">E-Mail f\u00fcr R\u00fcckfragen</label>' + inp('legal.email', lg.email, 'kontakt@deine-seite.de', 190) +
+          '<div class="gl-qz-note">Die Teilnahmebedingungen sind eine Vorlage \u2014 bitte einmal durchlesen, ' +
+            'verantwortlich bleibt der Veranstalter.</div>' : '') +
+      '</div>';
   }
 
   function paint() {
@@ -275,6 +311,8 @@
   function setPath(p, v) {
     var s = p.split('.');
     if (s[0] === 'enabled') { _quiz.enabled = !!v; return; }
+    if (s[0] === 'slug') { _quiz.slug = v; return; }
+    if (s[0] === 'legal') { _quiz.legal[s[1]] = s[1] === 'raffle_id' ? (parseInt(v, 10) || 0) : v; return; }
     if (s[0] === 'intro' || s[0] === 'final') { _quiz[s[0]][s[1]] = v; return; }
     if (s[0] === 'q') {
       var q = _quiz.questions[+s[1]];
@@ -293,8 +331,11 @@
     _form = r.form || null;
     _themes = r.themes || [];
     _stats = r.stats || {};
+    _raffles = r.raffles || [];
+    if (r.base) _base = r.base;
     if (r.limits) _limits = r.limits;
     _quiz = r.quiz ? toEditable(r.quiz) : empty();
+    _savedSlug = _quiz.slug || '';
     paint();
   }
 
@@ -305,6 +346,8 @@
     e.theme = q.theme || 'neutral';
     e.intro = Object.assign(e.intro, q.intro || {});
     e.final = Object.assign(e.final, q.final || {});
+    e.slug = q.slug || '';
+    e.legal = Object.assign(e.legal, q.legal || {});
     if (q.questions && q.questions.length) {
       e.questions = q.questions.map(function (x) {
         return { text: x.text, answers: (x.answers || []).map(function (y) {
@@ -324,7 +367,7 @@
     if (btn) { btn.disabled = false; btn.textContent = 'Speichern'; }
     if (!r) return;
     _dirty = false;
-    if (r.quiz) { _quiz = toEditable(r.quiz); paint(); }
+    if (r.quiz) { _quiz = toEditable(r.quiz); _savedSlug = _quiz.slug || ''; paint(); }
     toast('success', 'Quiz gespeichert.');
   }
 
@@ -340,6 +383,12 @@
     });
 
     root.addEventListener('change', function (e) {
+      var dp = e.target && e.target.getAttribute && e.target.getAttribute('data-p');
+      if (dp && _quiz && e.target.tagName === 'SELECT') {
+        setPath(dp, e.target.value); _dirty = true;
+        if (dp === 'legal.raffle_id') paint();
+        return;
+      }
       if (e.target && e.target.id === 'gl-qz-form') {
         var id = parseInt(e.target.value, 10) || 0;
         if (_dirty && !confirm('Ungespeicherte \u00c4nderungen verwerfen?')) { e.target.value = String(_fid); return; }
@@ -352,7 +401,9 @@
       if (!b || b.disabled || !_quiz) return;
       var v;
       if (b.id === 'gl-qz-save') { save(b); return; }
-      if (b.id === 'gl-qz-prev') { window.open('/api/v1/ar/form/' + _fid, '_blank', 'noopener'); return; }
+      if (b.id === 'gl-qz-prev') {
+        window.open(_savedSlug ? _base + _savedSlug : '/api/v1/ar/form/' + _fid, '_blank', 'noopener'); return;
+      }
       if ((v = b.getAttribute('data-th'))) { _quiz.theme = v; _dirty = true; paint(); return; }
       if ((v = b.getAttribute('data-tpl'))) {
         if (!TPL[v]) return;
