@@ -1,6 +1,13 @@
 <?php
 /**
- * ArFormRenderController v1.5 (25.09.2026)
+ * ArFormRenderController v1.6 (25.09.2026)
+ *
+ * v1.6: LANDINGPAGE. Quiz-Seiten laufen zusaetzlich unter der Kurz-URL
+ *       /q/{slug} (Dispatch in public/index.php v3.56) und bekommen einen
+ *       Footer mit Meta-Hinweis, Impressum, Datenschutz, Teilnahme-
+ *       bedingungen und Cookie-Einstellungen. /q/{slug}/teilnahme liefert
+ *       die erzeugten Teilnahmebedingungen. Titel, Beschreibung und
+ *       Vorschaubild (og:) kommen aus dem Quiz-Start.
  *
  * v1.5: QUIZ-MODUS. Ist am Formular ein Quiz aktiv (ar_forms.quiz), wird
  *       statt des schlichten Formulars ein Schritt-fuer-Schritt-Quiz
@@ -21,9 +28,9 @@
  *         - die einbettende Seite window.glfMarketingConsent = true setzt
  *           (ihr eigenes Consent-Tool weiss, ob der Besucher zugestimmt hat).
  *       Ohne Einwilligung geht nichts an Meta.
- *       PIXEL IM BROWSER nur auf der eigenen Seite (/api/v1/ar/form/{id})
- *       und erst nach Klick auf "Akzeptieren". Auf fremden Seiten laedt das
- *       Formular nie einen Pixel — das ist Sache der einbettenden Seite.
+ *       PIXEL IM BROWSER nur auf der eigenen Seite und erst nach Klick auf
+ *       "Akzeptieren". Auf fremden Seiten laedt das Formular nie einen
+ *       Pixel — das ist Sache der einbettenden Seite.
  *       Beide Knoepfe des Banners sind gleich gross und gleich gestaltet:
  *       ein versteckter "Ablehnen"-Link waere keine freiwillige Einwilligung.
  * v1.3: Einstellung "Spalten" wirkt (siehe member-ar-form-view.js isHalf).
@@ -31,9 +38,10 @@
  * v1.1: Weiterleitung auf die interne Dankeseite (/api/v1/ar/danke/{id}).
  * v1.0: Liefert die im Editor gebauten Anmeldeformulare nach draussen.
  *
- * ZWEI WEGE, EIN AUFBAU:
+ * DREI WEGE, EIN AUFBAU:
  *   GET /api/v1/ar/f/{id}      → JavaScript-Einbettung fuer fremde Seiten
  *   GET /api/v1/ar/form/{id}   → eigenstaendige Seite zum Verlinken
+ *   GET /q/{slug}              → Quiz-Landingpage (Kurz-URL)
  *
  * DIE ANMELDUNG SELBST NIMMT ArOptinController ENTGEGEN.
  * Nur lesend, kein Auth — die Formulare stehen auf oeffentlichen Seiten.
@@ -72,33 +80,91 @@ class ArFormRenderController
     {
         $id = (int)($params['id'] ?? 0);
         $f  = $id > 0 ? ArFormService::live($id) : null;
+        if (!$f) { $this->gone(); return; }
+        $this->render($f);
+    }
+
+    /** /q/{slug} — Quiz-Landingpage (Dispatch in public/index.php). */
+    public function quizPage(string $slug): void
+    {
+        $f = $this->bySlug($slug);
+        if (!$f || !$this->quiz($f)) { $this->gone(); return; }
+        $this->render($f);
+    }
+
+    /** /q/{slug}/teilnahme — erzeugte Teilnahmebedingungen. */
+    public function quizTerms(string $slug): void
+    {
+        $f = $this->bySlug($slug);
+        $q = $f ? ArQuizService::decode($f->quiz ?? null) : null;
+        if (!$f || !$q || (int)($q['legal']['raffle_id'] ?? 0) <= 0) { $this->gone(); return; }
         header('Content-Type: text/html; charset=utf-8');
         header('X-Robots-Tag: noindex');
+        echo ArQuizService::termsPage($f, $q);
+    }
 
-        if (!$f) {
-            echo '<!doctype html><meta charset="utf-8"><title>Nicht verf&uuml;gbar</title>'
-                . '<p style="font:15px/1.6 sans-serif;padding:30px">Dieses Formular ist '
-                . 'nicht mehr verf&uuml;gbar.</p>';
-            return;
+    private function bySlug(string $slug): ?object
+    {
+        if (!preg_match('~^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$~', $slug)) return null;
+        try {
+            return Database::getInstance()->queryOne(
+                "SELECT * FROM ar_forms WHERE quiz_slug = ? AND status = 'live' LIMIT 1", [$slug]
+            ) ?: null;
+        } catch (\Throwable $e) {
+            error_log('[ArFormRender] bySlug: ' . $e->getMessage());
+            return null;
         }
+    }
+
+    private function gone(): void
+    {
+        http_response_code(404);
+        header('Content-Type: text/html; charset=utf-8');
+        echo '<!doctype html><meta charset="utf-8"><meta name="robots" content="noindex">'
+            . '<title>Nicht verf&uuml;gbar</title><p style="font:15px/1.6 sans-serif;padding:30px">'
+            . 'Diese Seite ist nicht mehr verf&uuml;gbar.</p>';
+    }
+
+    /** Eigene Seite fuer ein Formular — mit Quiz randlos, Footer und Einwilligung. */
+    private function render(object $f): void
+    {
+        $id = (int)$f->id;
+        header('Content-Type: text/html; charset=utf-8');
+        header('X-Robots-Tag: noindex');
         ArFormService::countUp($id, 'view');
 
         $pixel = $this->pixelId($id, (int)($f->webapp_id ?? 0));
         $quiz  = $this->quiz($f);
+        $e = static function (string $v): string { return htmlspecialchars($v, ENT_QUOTES, 'UTF-8'); };
 
         // Quiz: randlos in der Themenfarbe, sonst die bisherige graue Buehne.
         $body = $quiz
             ? 'margin:0;padding:0;background:' . ArQuizService::pageBackground($quiz)
             : 'margin:0;padding:22px;background:#f1f5f9;display:flex;justify-content:center';
 
+        $title = $quiz ? $quiz['intro']['title'] : (string)$f->name;
+        $head  = '<title>' . $e($title) . '</title>';
+        if ($quiz) {
+            $head .= '<meta property="og:title" content="' . $e($title) . '">';
+            if ($quiz['intro']['text'] !== '') {
+                $head .= '<meta name="description" content="' . $e($quiz['intro']['text']) . '">'
+                    . '<meta property="og:description" content="' . $e($quiz['intro']['text']) . '">';
+            }
+            if ($quiz['intro']['image'] !== '') {
+                $head .= '<meta property="og:image" content="' . $e($quiz['intro']['image']) . '">';
+            }
+            $url = ArQuizService::publicUrl($quiz);
+            if ($url !== '') $head .= '<meta property="og:url" content="' . $e($url) . '">';
+        }
+
         echo '<!doctype html><html lang="de"><head><meta charset="utf-8">'
             . '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
-            . '<meta name="robots" content="noindex"><title>'
-            . htmlspecialchars((string)$f->name, ENT_QUOTES, 'UTF-8') . '</title></head>'
+            . '<meta name="robots" content="noindex">' . $head . '</head>'
             . '<body style="' . $body . ';font-family:-apple-system,BlinkMacSystemFont,'
             . '\'Segoe UI\',sans-serif">'
             . '<div id="glf-' . $id . '" style="width:100%"></div>'
-            . ($pixel !== '' ? $this->consent($pixel) : '')
+            . ($quiz ? ArQuizService::footer($quiz, $pixel !== '') : '')
+            . ($pixel !== '' ? $this->consent($pixel, !$quiz) : '')
             . '<script>' . $this->js($id, $f, true) . '</script></body></html>';
     }
 
@@ -141,8 +207,10 @@ class ArFormRenderController
      * Die Entscheidung liegt in localStorage (glf_mc = 1|0) auf glulando.de —
      * dieselbe Stelle liest die Bestaetigungsseite, bevor sie den Lead im
      * Browser meldet. Vor der Entscheidung wird NICHTS von Meta geladen.
+     *
+     * @param bool $ownLink Link "Cookie-Einstellungen" selbst setzen (ohne Quiz-Footer).
      */
-    private function consent(string $pixel): string
+    private function consent(string $pixel, bool $ownLink = true): string
     {
         $f = JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT;
         $btn = 'flex:1;padding:11px;border-radius:9px;font-weight:700;font-size:14px;font-family:inherit;cursor:pointer;'
@@ -160,8 +228,8 @@ class ArFormRenderController
             . '<button type="button" data-glf-cb="0" style="' . $btn . '">Ablehnen</button>'
             . '<button type="button" data-glf-cb="1" style="' . $btn . '">Akzeptieren</button>'
             . '</div></div>'
-            . '<p style="position:fixed;bottom:4px;left:0;right:0;text-align:center;margin:0;font-size:11px">'
-            . '<a href="#" id="glf-cb-open" style="color:#94a3b8">Cookie-Einstellungen</a></p>'
+            . ($ownLink ? '<p style="position:fixed;bottom:4px;left:0;right:0;text-align:center;margin:0;font-size:11px">'
+                . '<a href="#" id="glf-cb-open" style="color:#94a3b8">Cookie-Einstellungen</a></p>' : '')
             . '<script>(function(){var P=' . json_encode($pixel, $f) . ';'
             . 'function load(){if(window.fbq)return;'
             . '!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?'
@@ -177,7 +245,7 @@ class ArFormRenderController
             . 'if(!b)return;var ok=b.getAttribute("data-glf-cb")==="1";'
             . 'try{localStorage.setItem("glf_mc",ok?"1":"0");}catch(x){}'
             . 'cb.style.display="none";window.glfMarketingConsent=ok;if(ok)load();});'
-            . 'document.getElementById("glf-cb-open").addEventListener("click",function(e){'
+            . 'var op=document.getElementById("glf-cb-open");if(op)op.addEventListener("click",function(e){'
             . 'e.preventDefault();cb.style.display="block";'
             // Widerruf: bereits geladener Pixel bleibt bis zum Neuladen aktiv —
             // deshalb nach einem "Ablehnen" die Seite neu laden.
