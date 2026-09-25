@@ -1,6 +1,9 @@
 <?php
 /**
- * ar-flow-cron.php v1.4 (25.09.2026)
+ * ar-flow-cron.php v1.5 (25.09.2026)
+ * v1.5: + Gewinnspiel-Start (ArRaffleStartService). Teilnehmer ausgeloster
+ *       Gewinnspiele in Kampagnen mit Startelement "Gewinnspiel ausgelost"
+ *       einschreiben. Ebenfalls vor dem Runner, eigener Try-Block.
  * v1.4: + Klick-Start (ArClickStartService). Schreibt Kontakte in
  *       Kampagnen mit Startelement "Link geklickt" ein. Laeuft VOR dem
  *       Runner, damit neu Eingeschriebene im selben Durchgang ihren
@@ -84,6 +87,14 @@ try {
     if ($n) echo date('Y-m-d H:i:s') . "  ArClick: {$n} per Klick eingeschrieben\n";
 } catch (\Throwable $e) {
     echo date('Y-m-d H:i:s') . '  ArClick Fehler: ' . $e->getMessage() . "\n";
+}
+
+// ── Gewinnspiel-Start (v1.5). Vor dem Runner, eigener Try-Block.
+try {
+    $n = \Glulando\Services\ArRaffleStartService::tick();
+    if ($n) echo date('Y-m-d H:i:s') . "  ArRaffle: {$n} Teilnehmer eingeschrieben\n";
+} catch (\Throwable $e) {
+    echo date('Y-m-d H:i:s') . '  ArRaffle Fehler: ' . $e->getMessage() . "\n";
 }
 
 try {
