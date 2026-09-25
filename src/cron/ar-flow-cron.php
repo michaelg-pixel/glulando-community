@@ -1,6 +1,11 @@
 <?php
 /**
- * ar-flow-cron.php v1.3 (04.09.2026)
+ * ar-flow-cron.php v1.4 (25.09.2026)
+ * v1.4: + Klick-Start (ArClickStartService). Schreibt Kontakte in
+ *       Kampagnen mit Startelement "Link geklickt" ein. Laeuft VOR dem
+ *       Runner, damit neu Eingeschriebene im selben Durchgang ihren
+ *       ersten Schritt machen. Eigener Try-Block: ein Fehler dort darf den
+ *       Versand der uebrigen Kampagnen nicht aufhalten.
  * v1.3: + kontaktbasierte Sequenzen (ArSequenceRunnerService). Sie hatten
  *       bisher gar keinen Versand: AutoresponderSequenceService legt
  *       Schritte und Einschreibungen an, EmailSequenceService bedient nur
@@ -71,6 +76,14 @@ $fp = @fopen($lockFile, 'c');
 if (!$fp || !flock($fp, LOCK_EX | LOCK_NB)) {
     if ($fp) fclose($fp);
     exit(0); // laeuft bereits
+}
+
+// ── Klick-Start (v1.4). Vor dem Runner, siehe Kopfkommentar.
+try {
+    $n = \Glulando\Services\ArClickStartService::tick();
+    if ($n) echo date('Y-m-d H:i:s') . "  ArClick: {$n} per Klick eingeschrieben\n";
+} catch (\Throwable $e) {
+    echo date('Y-m-d H:i:s') . '  ArClick Fehler: ' . $e->getMessage() . "\n";
 }
 
 try {
