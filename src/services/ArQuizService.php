@@ -1,6 +1,14 @@
 <?php
 /**
- * ArQuizService v1.0 (25.09.2026)
+ * ArQuizService v1.1 (25.09.2026)
+ *
+ * v1.1: LANDINGPAGE. Kurz-URL (/q/{slug}, Spalte ar_forms.quiz_slug),
+ *       Rechtliches (Veranstalter, Impressum, Datenschutz, verknuepftes
+ *       Gewinnspiel), Footer mit Meta-Hinweis und automatisch erzeugte
+ *       Teilnahmebedingungen (termsPage). Teilnehmer bekommen den Tag des
+ *       verknuepften Gewinnspiels serverseitig — nur solange es offen ist.
+ *       Im letzten Schritt steht offen, dass die Teilnahme ueber die
+ *       Newsletter-Anmeldung laeuft (Transparenz bei der Kopplung).
  *
  * Quiz-Modus der Anmeldeformulare: Fragen mit Antworten, jede Antwort kann
  * einen Tag setzen. Die E-Mail wird erst am Ende abgefragt.
@@ -130,6 +138,9 @@ class ArQuizService
             $qs[] = ['id' => 'q' . $qn, 'text' => $text, 'answers' => $ans];
         }
 
+        $legal = is_array($in['legal'] ?? null) ? $in['legal'] : [];
+        $mail  = strtolower(trim((string)($legal['email'] ?? '')));
+
         $img = trim((string)($intro['image'] ?? ''));
         $img = (preg_match('~^https://~i', $img) && filter_var($img, FILTER_VALIDATE_URL)) ? mb_substr($img, 0, 500) : '';
 
@@ -148,15 +159,63 @@ class ArQuizService
                 'text'  => self::txt($final['text'] ?? '', 300)
                            ?: 'Wohin dürfen wir dir dein Ergebnis schicken?',
             ],
+            'slug'      => self::slug((string)($in['slug'] ?? '')),
+            'legal'     => [
+                'raffle_id'     => max(0, (int)($legal['raffle_id'] ?? 0)),
+                'organizer'     => self::txt($legal['organizer'] ?? '', 120),
+                'address'       => self::lines((string)($legal['address'] ?? ''), 300),
+                'email'         => filter_var($mail, FILTER_VALIDATE_EMAIL) ? $mail : '',
+                'impressum_url' => self::https($legal['impressum_url'] ?? ''),
+                'privacy_url'   => self::https($legal['privacy_url'] ?? ''),
+            ],
         ];
+    }
+
+    /** Kurz-URL-Teil: klein, Umlaute umschreiben, nur a-z 0-9 und Bindestrich. */
+    public static function slug(string $v): string
+    {
+        $v = mb_strtolower(trim($v));
+        $v = strtr($v, ['ä' => 'ae', 'ö' => 'oe', 'ü' => 'ue', 'ß' => 'ss']);
+        $v = preg_replace('~[^a-z0-9]+~', '-', $v) ?? '';
+        $v = trim(substr($v, 0, 60), '-');
+        return strlen($v) >= 3 ? $v : '';
+    }
+
+    /** Oeffentliche Adresse der Quiz-Seite (oder leer). */
+    public static function publicUrl(array $quiz): string
+    {
+        return ($quiz['slug'] ?? '') !== '' ? self::base() . '/q/' . $quiz['slug'] : '';
+    }
+
+    private static function base(): string
+    {
+        return rtrim((string)(getenv('APP_URL') ?: 'https://glulando.de'), '/');
+    }
+
+    /** Gewinnspiel des Mandanten (oder null). */
+    public static function raffle(int $raffleId, int $wid): ?object
+    {
+        if ($raffleId <= 0 || $wid <= 0) return null;
+        try {
+            return Database::getInstance()->queryOne(
+                "SELECT id, title, prize, tag_key, ends_at, winners, status,
+                        (status = 'open' AND ends_at > UTC_TIMESTAMP()) AS running
+                   FROM ar_raffles WHERE id = ? AND webapp_id = ? LIMIT 1",
+                [$raffleId, $wid]
+            ) ?: null;
+        } catch (\Throwable $e) {
+            error_log('[ArQuiz] raffle: ' . $e->getMessage());
+            return null;
+        }
     }
 
     public static function save(int $formId, int $wid, array $quiz): bool
     {
         try {
             return Database::getInstance()->execute(
-                "UPDATE ar_forms SET quiz = ?, updated_at = NOW() WHERE id = ? AND webapp_id = ?",
-                [json_encode($quiz, JSON_UNESCAPED_UNICODE), $formId, $wid]
+                "UPDATE ar_forms SET quiz = ?, quiz_slug = ?, updated_at = NOW() WHERE id = ? AND webapp_id = ?",
+                [json_encode($quiz, JSON_UNESCAPED_UNICODE),
+                 ($quiz['slug'] ?? '') !== '' ? $quiz['slug'] : null, $formId, $wid]
             ) >= 0;
         } catch (\Throwable $e) {
             error_log('[ArQuiz] save: ' . $e->getMessage());
@@ -198,6 +257,17 @@ class ArQuizService
                     error_log('[ArQuiz] apply: ' . $e->getMessage());
                 }
                 break;
+            }
+        }
+
+        // Gewinnspiel-Los: Tag des verknuepften Gewinnspiels, nur solange es
+        // laeuft. Serverseitig — der Browser kann es weder setzen noch weglassen.
+        $r = self::raffle((int)($quiz['legal']['raffle_id'] ?? 0), $wid);
+        if ($r && (int)$r->running === 1 && (string)$r->tag_key !== '') {
+            try {
+                ContactService::tag($contactId, $wid, (string)$r->tag_key, 'raffle');
+            } catch (\Throwable $e) {
+                error_log('[ArQuiz] raffle tag: ' . $e->getMessage());
             }
         }
         return $n;
@@ -260,12 +330,23 @@ class ArQuizService
             $h .= '</div><button type="button" class="glq-back" data-glq-back>&larr; Zur&uuml;ck</button></section>';
         }
 
-        // Abschluss mit Formular
-        $f = $quiz['final'];
+        // Abschluss mit Formular. Bei Gewinnspiel: Kopplung offen benennen.
+        $f   = $quiz['final'];
+        $rid = (int)($quiz['legal']['raffle_id'] ?? 0);
+        $note = '';
+        if ($rid > 0) {
+            $tu = ($quiz['slug'] ?? '') !== '' ? self::base() . '/q/' . $quiz['slug'] . '/teilnahme' : '';
+            $note = '<p class="glq-legal">Die Teilnahme am Gewinnspiel erfolgt über die Anmeldung zum kostenlosen '
+                . 'E-Mail-Newsletter' . ($quiz['legal']['organizer'] !== '' ? ' von ' . self::e($quiz['legal']['organizer']) : '')
+                . '. Abmeldung jederzeit mit einem Klick.'
+                . ($tu !== '' ? ' Es gelten die <a href="' . self::e($tu) . '" target="_blank" rel="noopener">'
+                    . 'Teilnahmebedingungen</a>.' : '') . '</p>';
+        }
         $h .= '<section class="glq-s glq-final" data-glq-step>'
             . '<div class="glq-check" aria-hidden="true">&#10003;</div>'
             . '<h2 class="glq-h2">' . self::e($f['title']) . '</h2>'
             . ($f['text'] !== '' ? '<p class="glq-p">' . self::e($f['text']) . '</p>' : '')
+            . $note
             . $formHtml
             . '<button type="button" class="glq-back" data-glq-back>&larr; Zur&uuml;ck</button></section>';
 
@@ -345,11 +426,147 @@ class ArQuizService
             . 'background:var(--ac)!important;color:var(--on)!important;font-size:18px!important;font-weight:800!important;'
             . 'box-shadow:0 10px 24px -10px var(--ac)}'
             . $sc . ' [data-glf-msg]{color:var(--tx)!important}'
+            . $sc . ' .glq-legal{font-size:13px;line-height:1.55;color:var(--mu);margin:-6px 0 16px}'
+            . $sc . ' .glq-legal a{color:var(--tx)}'
             . '@media (prefers-reduced-motion:reduce){' . $sc . ' .glq-s.on{animation:none}' . $sc . ' .glq-bar i{transition:none}}'
             . '</style>';
     }
 
+    // ────────────────────────────────────────────── Landingpage
+
+    /**
+     * Footer der Quiz-Seite: Meta-Hinweis + Rechtslinks. Farben aus dem
+     * Thema, damit er auf dunklen und hellen Designs lesbar bleibt.
+     */
+    public static function footer(array $quiz, bool $cookieLink): string
+    {
+        $t  = self::THEMES[$quiz['theme']] ?? self::THEMES['neutral'];
+        $lg = $quiz['legal'] ?? [];
+        $raffle = (int)($lg['raffle_id'] ?? 0) > 0;
+
+        $links = [];
+        if (($lg['impressum_url'] ?? '') !== '') $links[] = '<a href="' . self::e($lg['impressum_url']) . '" target="_blank" rel="noopener">Impressum</a>';
+        if (($lg['privacy_url'] ?? '') !== '')   $links[] = '<a href="' . self::e($lg['privacy_url']) . '" target="_blank" rel="noopener">Datenschutz</a>';
+        if ($raffle && ($quiz['slug'] ?? '') !== '') {
+            $links[] = '<a href="' . self::e(self::base() . '/q/' . $quiz['slug'] . '/teilnahme') . '" target="_blank" rel="noopener">Teilnahmebedingungen</a>';
+        }
+        if ($cookieLink) $links[] = '<a href="#" id="glf-cb-open">Cookie-Einstellungen</a>';
+
+        $meta = $raffle
+            ? 'Dieses Gewinnspiel steht in keiner Verbindung zu Facebook oder Instagram und wird in keiner Weise '
+              . 'von Meta gesponsert, unterstützt oder organisiert. Ansprechpartner ist ausschließlich der Veranstalter.'
+            : 'Diese Seite ist nicht Teil von Facebook oder Instagram und wird nicht von Meta unterstützt. '
+              . 'Facebook und Instagram sind Marken von Meta Platforms, Inc.';
+
+        return '<footer style="background:' . $t['solid'] . ';color:' . $t['muted'] . ';font:12.5px/1.6 -apple-system,'
+            . 'BlinkMacSystemFont,\'Segoe UI\',Roboto,Arial,sans-serif;padding:22px 20px calc(26px + env(safe-area-inset-bottom));'
+            . 'text-align:center"><div style="max-width:560px;margin:0 auto">'
+            . '<p style="margin:0 0 10px">' . self::e($meta) . '</p>'
+            . ($links ? '<p style="margin:0">' . str_replace('<a ', '<a style="color:' . $t['text'] . ';margin:0 8px;text-decoration:underline" ', implode(' ', $links)) . '</p>' : '')
+            . '</div></footer>';
+    }
+
+    /**
+     * Teilnahmebedingungen als eigene Seite — aus Gewinnspiel und
+     * Veranstalterangaben erzeugt. Eine VORLAGE: der Veranstalter traegt
+     * die Verantwortung fuer den Inhalt.
+     */
+    public static function termsPage(object $form, array $quiz): string
+    {
+        $wid = (int)$form->webapp_id;
+        $lg  = $quiz['legal'];
+        $r   = self::raffle((int)$lg['raffle_id'], $wid);
+        $t   = self::THEMES[$quiz['theme']] ?? self::THEMES['neutral'];
+
+        $org  = self::e($lg['organizer'] ?: 'der Veranstalter');
+        $addr = nl2br(self::e($lg['address']));
+        $mail = self::e($lg['email']);
+        $end  = '';
+        $prize = 'einen Sachpreis';
+        $win  = 1;
+        $title = 'Gewinnspiel';
+        if ($r) {
+            try {
+                $d = new \DateTimeImmutable((string)$r->ends_at, new \DateTimeZone('UTC'));
+                $end = $d->setTimezone(new \DateTimeZone('Europe/Berlin'))->format('d.m.Y, H:i') . ' Uhr';
+            } catch (\Throwable $e) {
+                $end = '';
+            }
+            $prize = self::e((string)$r->prize) ?: $prize;
+            $win   = max(1, (int)$r->winners);
+            $title = self::e((string)$r->title) ?: $title;
+        }
+        $priv = $lg['privacy_url'] !== '' ? '<a href="' . self::e($lg['privacy_url']) . '">Datenschutzerklärung</a>' : 'Datenschutzerklärung';
+
+        $sec = [
+            ['1. Veranstalter', 'Veranstalter des Gewinnspiels „' . $title . '“ ist ' . $org
+                . ($addr !== '' ? ',<br>' . $addr : '') . ($mail !== '' ? '<br>E-Mail: ' . $mail : '') . '.'],
+            ['2. Teilnahme', 'Teilnahmeberechtigt sind natürliche Personen ab 18 Jahren mit Wohnsitz in Deutschland, '
+                . 'Österreich oder der Schweiz. Die Teilnahme ist kostenlos und unabhängig vom Kauf einer Ware oder '
+                . 'Dienstleistung. Teilgenommen wird, indem die Fragen auf der Aktionsseite beantwortet, eine eigene '
+                . 'E-Mail-Adresse eingetragen und die Anmeldung über den Link in der Bestätigungsmail bestätigt wird. '
+                . ($end !== '' ? 'Teilnahmeschluss ist der ' . $end . '. ' : '')
+                . 'Jede Person darf nur einmal teilnehmen.'],
+            ['3. Newsletter', 'Die Teilnahme erfolgt über die Anmeldung zum kostenlosen E-Mail-Newsletter von ' . $org
+                . '. Die Abmeldung ist jederzeit über den Link in jeder E-Mail möglich. Wer sich vor der Auslosung '
+                . 'abmeldet, nimmt an der Auslosung nicht mehr teil.'],
+            ['4. Gewinn und Ermittlung', 'Verlost ' . ($win === 1 ? 'wird ' : 'werden ') . $win . '× ' . $prize . '. '
+                . 'Die Gewinner werden nach Teilnahmeschluss unter allen bestätigten Teilnehmern per Zufallsverfahren '
+                . 'ermittelt. Das Verfahren ist kryptografisch gesichert und nachträglich überprüfbar. Die Gewinner '
+                . 'werden per E-Mail benachrichtigt. Meldet sich ein Gewinner nicht innerhalb von 14 Tagen, verfällt '
+                . 'der Gewinn und es wird ein Ersatzgewinner ausgelost. Eine Barauszahlung oder Übertragung des '
+                . 'Gewinns ist ausgeschlossen.'],
+            ['5. Ausschluss', 'Ausgeschlossen werden Teilnehmer, die falsche Angaben machen, mehrfach oder mit '
+                . 'Wegwerf-Adressen teilnehmen, technische Hilfsmittel zur Manipulation einsetzen oder gegen diese '
+                . 'Bedingungen verstoßen. In diesen Fällen kann ein Gewinn auch nachträglich aberkannt werden.'],
+            ['6. Datenschutz', 'Die angegebenen Daten werden ausschließlich zur Durchführung des Gewinnspiels und '
+                . 'für den Newsletter verarbeitet. Einzelheiten stehen in der ' . $priv . '.'],
+            ['7. Keine Verbindung zu Meta', 'Das Gewinnspiel steht in keiner Verbindung zu Facebook oder Instagram '
+                . 'und wird in keiner Weise von Meta gesponsert, unterstützt oder organisiert. Meta ist nicht '
+                . 'Ansprechpartner für das Gewinnspiel. Jeder Teilnehmer stellt Meta von Ansprüchen im Zusammenhang '
+                . 'mit dem Gewinnspiel frei.'],
+            ['8. Schlussbestimmungen', 'Der Veranstalter kann das Gewinnspiel aus wichtigem Grund vorzeitig beenden, '
+                . 'insbesondere wenn eine ordnungsgemäße Durchführung nicht mehr gewährleistet ist. Es gilt deutsches '
+                . 'Recht. Der Rechtsweg ist hinsichtlich der Gewinnermittlung ausgeschlossen.'],
+        ];
+
+        $body = '';
+        foreach ($sec as $x) {
+            $body .= '<h2 style="font-size:17px;margin:26px 0 8px;color:#0f172a">' . $x[0] . '</h2>'
+                . '<p style="margin:0;color:#334155">' . $x[1] . '</p>';
+        }
+
+        return '<!doctype html><html lang="de"><head><meta charset="utf-8">'
+            . '<meta name="viewport" content="width=device-width,initial-scale=1">'
+            . '<meta name="robots" content="noindex"><title>Teilnahmebedingungen – ' . $title . '</title></head>'
+            . '<body style="margin:0;background:#f8fafc;font:15px/1.7 -apple-system,BlinkMacSystemFont,\'Segoe UI\','
+            . 'Roboto,Arial,sans-serif"><main style="max-width:720px;margin:0 auto;padding:32px 20px 60px">'
+            . '<div style="height:5px;width:64px;border-radius:9px;background:' . $t['accent'] . ';margin:0 0 18px"></div>'
+            . '<h1 style="font-size:26px;line-height:1.25;margin:0 0 6px;color:#0f172a">Teilnahmebedingungen</h1>'
+            . '<p style="margin:0;color:#64748b">' . $title . '</p>' . $body
+            . '</main></body></html>';
+    }
+
     // ────────────────────────────────────────────── Helfer
+
+    private static function https($v): string
+    {
+        $v = trim((string)$v);
+        return (preg_match('~^https://~i', $v) && filter_var($v, FILTER_VALIDATE_URL)) ? mb_substr($v, 0, 500) : '';
+    }
+
+    /** Mehrzeiliger Klartext (Anschrift): Zeilen bleiben, hoechstens 5. */
+    private static function lines(string $v, int $max): string
+    {
+        $v = str_replace(["\r\n", "\r"], "\n", strip_tags($v));
+        $rows = [];
+        foreach (explode("\n", $v) as $l) {
+            $l = self::txt($l, 120);
+            if ($l !== '') $rows[] = $l;
+            if (count($rows) >= 5) break;
+        }
+        return mb_substr(implode("\n", $rows), 0, $max);
+    }
 
     private static function txt($v, int $max): string
     {
