@@ -1,6 +1,9 @@
 <?php
 /**
- * ar-flow-cron.php v1.5 (25.09.2026)
+ * ar-flow-cron.php v1.6 (25.09.2026)
+ * v1.6: + Meta-Wiederholung (ArMetaService::retryFailed). Fehlgeschlagene
+ *       Lead-Meldungen an die Conversions API bis zu 3x erneut senden.
+ *       Nach dem Versand — nicht zeitkritisch.
  * v1.5: + Gewinnspiel-Start (ArRaffleStartService). Teilnehmer ausgeloster
  *       Gewinnspiele in Kampagnen mit Startelement "Gewinnspiel ausgelost"
  *       einschreiben. Ebenfalls vor dem Runner, eigener Try-Block.
@@ -117,6 +120,14 @@ try {
     }
 } catch (\Throwable $e) {
     echo date('Y-m-d H:i:s') . '  ArSeq Fehler: ' . $e->getMessage() . "\n";
+}
+
+// ── Meta-Wiederholung (v1.6). Eigener Try-Block, nicht zeitkritisch.
+try {
+    $n = \Glulando\Services\ArMetaService::retryFailed();
+    if ($n) echo date('Y-m-d H:i:s') . "  ArMeta: {$n} Leads nachgemeldet\n";
+} catch (\Throwable $e) {
+    echo date('Y-m-d H:i:s') . '  ArMeta Fehler: ' . $e->getMessage() . "\n";
 }
 
 // ── Aufbau der Dauer-Kampagnen. Jeder Schritt eigenstaendig gekapselt:
