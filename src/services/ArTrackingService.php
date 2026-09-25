@@ -1,57 +1,46 @@
 <?php
 /**
- * ArTrackingService v1.3 (27.08.2026)
+ * ArTrackingService v1.4 (25.09.2026)
  *
- * v1.3: KLICK AUF EINEN BESTIMMTEN LINK (didUrl). Bisher liess sich nur
- *       fragen "hat der Kontakt irgendwo geklickt". Wer zwei Angebote in
- *       einer Strecke bewirbt, konnte die Gruppen damit nicht trennen.
- *       Die Antwort lag laengst in ar_mail_events.url — sie wurde nur nie
- *       ausgewertet. Gesucht wird nach einem Textstueck der Adresse, nicht
- *       nach der ganzen: an echten Links haengen Kampagnen- und
- *       Partnerparameter, exakt gleich waere keine Adresse je.
- * v1.2: Oeffnung und Klick werden zusaetzlich an den Angebotsmotor
- *       gemeldet (ArOfferPicker::markReaction). Ohne diese Meldung saehe
- *       der Motor nichts: das Interesse bliebe leer, jeder Kontakt liefe
- *       dauerhaft im Kaltstart, und die Drosselung fuer Nichtleser griffe
- *       nie. Der Aufruf ist bewusst fehlertolerant — ein Problem in der
- *       Kampagnenlogik darf weder das Zaehlpixel noch die Weiterleitung
- *       zum Angebot kaputtmachen.
- * v1.1: Pixel- und Klick-Adressen liegen jetzt unter /api/v1/t/… statt
- *       unter /t/…. Grund: index.php gibt Nicht-/api/-Pfade nur an den
- *       Router weiter, wenn dort ein eigener Dispatch-Block steht — fuer
- *       /t/o/ und /t/c/ fehlte er. Jede Oeffnung waere im SPA-Fallback
- *       gelandet (kein Bild), jeder Klick haette die App-Huelle statt der
- *       Weiterleitung bekommen. Die kurzen Pfade bleiben registriert und
- *       koennen zurueckgeholt werden, sobald index.php den Block hat
- *       (kurze Pfade werden von Spamfiltern besser bewertet).
+ * v1.4: DREI KORREKTUREN FUER DEN KLICK-START (start_click).
  *
- * Oeffnungen und Klicks fuer die Mails der grafischen Kampagnen.
+ *       BOT-KLICKS. Sicherheitsfilter der Firmenpostfaecher (Microsoft
+ *       Safe Links, Mimecast, Proofpoint …) rufen JEDEN Link einer Mail
+ *       direkt nach der Zustellung auf. Ohne Filter landete jede
+ *       Firmenadresse in jeder Klick-Kampagne. Erkannt werden:
+ *         - HEAD-Anfragen und bekannte Scanner-Kennungen (User-Agent wird
+ *           nur geprueft, nie gespeichert),
+ *         - Klicks weniger als FAST_SECONDS nach dem Versand,
+ *         - mehrere VERSCHIEDENE Links derselben Mail binnen BURST_SECONDS.
+ *           Dann werden auch die kurz zuvor gezaehlten Klicks nachtraeglich
+ *           als Bot markiert.
+ *       Bot-Klicks werden mit bot = 1 protokolliert (Nachvollziehbarkeit),
+ *       setzen aber weder clicked_at noch zaehlen sie fuer Bedingungen,
+ *       Angebotsmotor oder Klick-Start. Die Weiterleitung laeuft trotzdem.
  *
- * WARUM UEBERHAUPT: ohne Messung ist die Bedingung "Mail geoeffnet" oder
- * "Link geklickt" wertlos — sie muesste immer raten. Mit Messung wird aus
- * der Kampagne ein Ablauf, der auf Verhalten reagiert.
+ *       OFFENE WEITERLEITUNG. /t/c/{token}?u=… leitete auf JEDE Adresse
+ *       weiter, auch mit erfundenem Token — ein fertiges Werkzeug fuer
+ *       Phishing unter unserer Domain. Jede Klick-Adresse traegt jetzt
+ *       eine HMAC-Signatur (`s`) ueber Token und Ziel. Ohne gueltige
+ *       Signatur geht es zur Startseite. Altlasten gibt es nicht:
+ *       ar_mail_sends war bei Einfuehrung leer.
+ *
+ *       &amp; IM ZIEL. Links wurden roh aus dem HTML genommen. Die
+ *       CTA-Knoepfe laufen durch htmlspecialchars — aus ?a=1&b=2 wurde
+ *       ?a=1&amp;b=2, und genau das ging in die Weiterleitung. Jeder
+ *       Digistore-Link mit Partnerparameter kam damit verstuemmelt an.
+ *       Die Adresse wird jetzt vor dem Umschreiben entschluesselt.
+ *
+ * v1.3: KLICK AUF EINEN BESTIMMTEN LINK (didUrl).
+ * v1.2: Oeffnung und Klick an den Angebotsmotor (ArOfferPicker::markReaction).
+ * v1.1: Pixel- und Klick-Adressen unter /api/v1/t/….
  *
  * AUFBAU
  *   ar_mail_sends   eine Zeile je versendeter Mail, mit Zufallstoken
- *   ar_mail_events  jede Oeffnung / jeder Klick (mehrfach moeglich)
- * Die erste Oeffnung bzw. der erste Klick stehen zusaetzlich direkt an der
- * Sendung (opened_at / clicked_at) — damit braucht die Bedingung im Runner
- * keinen Join.
+ *   ar_mail_events  jede Oeffnung / jeder Klick (mehrfach moeglich, bot-Flag)
  *
- * KEIN SIGNIERTES TOKEN, sondern ein zufaelliger Schluessel in der
- * Datenbank. Ein signiertes Token muesste einen Geheimschluessel tragen,
- * dessen Wechsel alle bereits versendeten Mails entwerten wuerde.
- *
- * DATENSCHUTZ: gespeichert werden Zeitpunkt und Ziel-URL. Keine IP, kein
- * User-Agent — beides waere fuer den Zweck (Verhalten im eigenen Ablauf)
- * nicht erforderlich, und was nicht erhoben wird, muss auch nicht geschuetzt
- * werden. Das Zaehlpixel ist kein Drittanbieter-Tracking: es liegt auf der
- * eigenen Domain und misst nur die eigene Zustellung.
- *
- * OEFFNUNGEN SIND UNSCHARF. Viele Mailprogramme laden Bilder nicht oder
- * laden sie vorab (Apple Mail Privacy). Eine gemessene Oeffnung ist ein
- * Hinweis, keine Tatsache — deshalb ist die Bedingung "geklickt" die
- * verlaesslichere.
+ * DATENSCHUTZ: gespeichert werden Zeitpunkt, Ziel-URL und das Bot-Flag.
+ * Keine IP, kein User-Agent.
  */
 
 namespace Glulando\Services;
@@ -60,10 +49,27 @@ use Glulando\Core\Database;
 
 class ArTrackingService
 {
-    /** Praefix der Zaehl-Adressen. Siehe Kopfkommentar v1.1. */
+    /** Praefix der Zaehl-Adressen. Siehe v1.1. */
     private const PREFIX = '/api/v1';
 
-    /** Basisadresse fuer Pixel und Klick-Weiterleitung. */
+    /** Klicks so kurz nach dem Versand sind Scanner, kein Mensch. */
+    private const FAST_SECONDS = 10;
+
+    /** Zwei verschiedene Links derselben Mail in diesem Abstand = Scanner. */
+    private const BURST_SECONDS = 3;
+
+    /** Laenge der Klick-Signatur (Hex-Zeichen). 80 Bit reichen gegen Raten. */
+    private const SIG_LEN = 20;
+
+    /**
+     * Kennungen von Scannern, Vorschaudiensten und Skripten. Bewusst grob:
+     * ein Mensch klickt mit einem Browser, dessen Kennung keinen dieser
+     * Begriffe traegt.
+     */
+    private const BOT_UA = '~(bot|crawl|spider|preview|scanner|safelinks|barracuda|mimecast|proofpoint|'
+        . 'messagelabs|symantec|forcepoint|trendmicro|sophos|fortiguard|zscaler|cisco|ironport|'
+        . 'curl/|wget|python|go-http-client|java/|okhttp|headlesschrome|phantomjs|libwww|httpclient|axios)~i';
+
     private static function base(): string
     {
         $host = $_ENV['APP_HOST'] ?? ($_SERVER['HTTP_HOST'] ?? 'glulando.de');
@@ -95,10 +101,8 @@ class ArTrackingService
     /**
      * Schreibt Links auf die Zaehl-Adresse um und haengt das Pixel an.
      *
-     * NUR http/https-Links werden umgeschrieben. mailto:, tel: und Anker
-     * bleiben unangetastet — eine umgeschriebene Telefonnummer waere kaputt.
-     * Der Abmeldelink darf ebenfalls nie ueber die Zaehlung laufen: er muss
-     * auch dann funktionieren, wenn die Zaehlung ausfaellt.
+     * NUR http/https-Links. mailto:, tel: und Anker bleiben unangetastet.
+     * Der Abmeldelink laeuft nie ueber die Zaehlung.
      */
     public static function decorate(string $html, string $token): string
     {
@@ -108,15 +112,17 @@ class ArTrackingService
         $html = preg_replace_callback(
             '~href=(["\'])(https?://[^"\']+)\1~i',
             static function ($m) use ($base, $token) {
-                $url = $m[2];
-                // Abmeldung nie ueber die Zaehlung: /unsubscribe, /abmelden
-                // und der Kurzpfad /ab/ der Kundenkampagnen.
+                // v1.4: &amp; aus dem HTML zurueck in & — sonst kommt das
+                // Ziel mit "&amp;" in den Parametern an.
+                $url = html_entity_decode($m[2], ENT_QUOTES | ENT_HTML5, 'UTF-8');
                 if (stripos($url, '/unsubscribe') !== false
                     || stripos($url, '/abmelden') !== false
                     || stripos($url, '/ab/') !== false) {
                     return $m[0];
                 }
-                return 'href="' . $base . '/t/c/' . $token . '?u=' . urlencode($url) . '"';
+                $sig = self::sig($token, $url);
+                return 'href="' . $base . '/t/c/' . $token . '?u=' . urlencode($url) .
+                    ($sig !== '' ? '&amp;s=' . $sig : '') . '"';
             },
             $html
         ) ?? $html;
@@ -125,7 +131,7 @@ class ArTrackingService
             'alt="" style="display:block;width:1px;height:1px;border:0">';
     }
 
-    /** Oeffnung verbuchen. Mehrfachoeffnungen zaehlen, die erste zaehlt fuer die Bedingung. */
+    /** Oeffnung verbuchen. */
     public static function open(string $token): void
     {
         $s = self::send($token);
@@ -141,44 +147,127 @@ class ArTrackingService
     }
 
     /**
-     * Klick verbuchen und Ziel zurueckgeben. Ein Klick gilt zugleich als
-     * Oeffnung — wer klickt, hat die Mail gesehen, auch wenn das Pixel
-     * blockiert war.
-     *
-     * @return string Ziel-URL, leer wenn unzulaessig
+     * Ist das Ziel fuer diesen Token signiert? Einziger Weg zu einer
+     * Weiterleitung. Oeffentlich, damit der Controller auch im Fehlerfall
+     * noch sicher entscheiden kann.
      */
-    public static function click(string $token, string $url): string
+    public static function verified(string $token, string $url, string $sig): bool
     {
-        if (!preg_match('~^https?://~i', $url)) return '';
-        $s = self::send($token);
-        if (!$s) return $url;   // Ziel trotzdem ausliefern — der Nutzer kann nichts dafuer
-        try {
-            $db = Database::getInstance();
-            $db->execute(
-                "INSERT INTO ar_mail_events (send_id, type, url, created_at) VALUES (?, 'click', ?, NOW())",
-                [(int)$s->id, mb_substr($url, 0, 500)]
-            );
-            $db->execute(
-                "UPDATE ar_mail_sends SET clicked_at = COALESCE(clicked_at, NOW()),
-                        opened_at = COALESCE(opened_at, NOW()) WHERE id = ?",
-                [(int)$s->id]
-            );
-        } catch (\Throwable $e) {
-            error_log('[ArTrack] click: ' . $e->getMessage());
+        if (!preg_match('~^[a-f0-9]{32}$~', $token) || !preg_match('~^https?://~i', $url)) return false;
+        $want = self::sig($token, $url);
+        if ($want === '') {
+            // Ohne Schluessel kann nicht signiert worden sein. Dann gilt
+            // wenigstens: nur echte Sendungen leiten weiter.
+            return self::send($token) !== null;
         }
-        self::toEngine($s, 'clicked');
-        self::toEngine($s, 'opened');
-        return $url;
+        return $sig !== '' && hash_equals($want, $sig);
     }
 
     /**
-     * Meldung an den Angebotsmotor.
+     * Klick verbuchen und Ziel zurueckgeben.
      *
-     * Bewusst fehlertolerant und ganz am Ende: die Weiterleitung zum
-     * Angebot und das Zaehlpixel sind das, was der Empfaenger merkt. Ein
-     * Fehler in der Kampagnenlogik darf beides nicht aufhalten. Betrifft
-     * nur Kampagnen mit Angebotsmotor; sonst trifft das Update keine Zeile.
+     * @param array $client ['method' => 'GET', 'ua' => '…'] — wird nur geprueft, nie gespeichert
+     * @return string Ziel-URL, leer wenn unzulaessig (Signatur fehlt/falsch)
      */
+    public static function click(string $token, string $url, string $sig = '', array $client = []): string
+    {
+        if (!self::verified($token, $url, $sig)) return '';
+        $s = self::send($token);
+        if (!$s) return $url;   // signiert, also echt — Ziel trotzdem ausliefern
+
+        $reason = self::botReason($s, $client);
+        try {
+            $db  = Database::getInstance();
+            $sid = (int)$s->id;
+            $db->execute(
+                "INSERT INTO ar_mail_events (send_id, type, url, bot, created_at) VALUES (?, 'click', ?, ?, NOW())",
+                [$sid, mb_substr($url, 0, 500), $reason !== '' ? 1 : 0]
+            );
+
+            if ($reason === '' && self::burst($sid)) {
+                // Mehrere verschiedene Links in Sekunden: auch die eben noch
+                // als echt gezaehlten Klicks dieser Mail waren der Scanner.
+                $reason = 'burst';
+                $db->execute(
+                    "UPDATE ar_mail_events SET bot = 1
+                      WHERE send_id = ? AND type = 'click'
+                        AND created_at >= DATE_SUB(NOW(), INTERVAL " . self::BURST_SECONDS . " SECOND)",
+                    [$sid]
+                );
+                // clicked_at aus den verbliebenen echten Klicks neu bilden.
+                $db->execute(
+                    "UPDATE ar_mail_sends SET clicked_at =
+                        (SELECT MIN(e.created_at) FROM ar_mail_events e
+                          WHERE e.send_id = ? AND e.type = 'click' AND e.bot = 0)
+                      WHERE id = ?",
+                    [$sid, $sid]
+                );
+            }
+
+            if ($reason === '') {
+                $db->execute(
+                    "UPDATE ar_mail_sends SET clicked_at = COALESCE(clicked_at, NOW()),
+                            opened_at = COALESCE(opened_at, NOW()) WHERE id = ?",
+                    [$sid]
+                );
+            }
+        } catch (\Throwable $e) {
+            error_log('[ArTrack] click: ' . $e->getMessage());
+        }
+
+        if ($reason === '') {
+            self::toEngine($s, 'clicked');
+            self::toEngine($s, 'opened');
+        }
+        return $url;
+    }
+
+    /** Leerer String = Mensch. Sonst der Grund (nur fuer Lesbarkeit). */
+    private static function botReason(object $s, array $client): string
+    {
+        $method = strtoupper((string)($client['method'] ?? 'GET'));
+        if ($method === 'HEAD') return 'head';
+
+        $ua = trim((string)($client['ua'] ?? ''));
+        if ($ua === '') return 'no-ua';
+        if (preg_match(self::BOT_UA, $ua)) return 'ua';
+
+        // Alter in SQL gerechnet (age), damit PHP- und DB-Zeitzone nicht
+        // auseinanderlaufen koennen.
+        if (isset($s->age) && (int)$s->age < self::FAST_SECONDS) return 'fast';
+        return '';
+    }
+
+    /** Wurden binnen BURST_SECONDS mindestens zwei VERSCHIEDENE Links dieser Mail geklickt? */
+    private static function burst(int $sendId): bool
+    {
+        try {
+            $r = Database::getInstance()->queryOne(
+                "SELECT COUNT(DISTINCT url) AS n FROM ar_mail_events
+                  WHERE send_id = ? AND type = 'click'
+                    AND created_at >= DATE_SUB(NOW(), INTERVAL " . self::BURST_SECONDS . " SECOND)",
+                [$sendId]
+            );
+            return $r && (int)$r->n >= 2;
+        } catch (\Throwable $e) {
+            return false;
+        }
+    }
+
+    /**
+     * Signatur ueber Token und Ziel. Abgeleiteter Schluessel statt
+     * ENCRYPTION_KEY direkt — derselbe Schluessel verschluesselt sonst
+     * auch die API-Keys, und die beiden Zwecke sollen sich nie beruehren.
+     */
+    private static function sig(string $token, string $url): string
+    {
+        $root = (string)($_ENV['ENCRYPTION_KEY'] ?? '');
+        if ($root === '') $root = (string)($_ENV['JWT_SECRET'] ?? '');
+        if ($root === '') return '';
+        $key = hash_hmac('sha256', 'ar-track-click-v1', $root);
+        return substr(hash_hmac('sha256', $token . '|' . $url, $key), 0, self::SIG_LEN);
+    }
+
     private static function toEngine(object $s, string $kind): void
     {
         try {
@@ -190,9 +279,7 @@ class ArTrackingService
 
     /**
      * Hat der Kontakt in dieser Kampagne innerhalb des Fensters geoeffnet
-     * bzw. geklickt? Gezaehlt werden alle Mails der Kampagne, nicht nur die
-     * letzte — sonst haenge die Bedingung davon ab, welche Mail zufaellig
-     * zuletzt lief.
+     * bzw. geklickt? clicked_at wird von Bot-Klicks nie gesetzt (v1.4).
      */
     public static function did(string $what, int $flowId, int $contactId, int $hours): bool
     {
@@ -213,38 +300,34 @@ class ArTrackingService
 
     /**
      * Hat der Kontakt einen Link angeklickt, dessen Adresse dieses
-     * Textstueck enthaelt?
-     *
-     * WARUM UEBER ar_mail_events UND NICHT UEBER ar_mail_sends: an der
-     * Sendung steht nur, DASS geklickt wurde. Welche Adresse es war, steht
-     * ausschliesslich am Ereignis.
-     *
-     * Ein leeres Textstueck ergibt bewusst "nein" statt "ja": ein "%%"
-     * traefe auf jeden Klick zu und die Bedingung waere still wirkungslos.
-     * Die Sonderzeichen von LIKE werden maskiert, sonst wuerde ein
-     * Unterstrich in der Adresse zum Platzhalter.
+     * Textstueck enthaelt? Bot-Klicks zaehlen nicht (v1.4).
      */
     public static function didUrl(int $flowId, int $contactId, string $needle, int $hours): bool
     {
         $needle = trim($needle);
         if ($needle === '' || $flowId <= 0 || $contactId <= 0) return false;
-        $like = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $needle) . '%';
-        $h    = max(1, min(720, $hours));
+        $h = max(1, min(720, $hours));
         try {
             $r = Database::getInstance()->queryOne(
                 "SELECT e.id FROM ar_mail_events e
                    JOIN ar_mail_sends s ON s.id = e.send_id
-                  WHERE s.flow_id = ? AND s.contact_id = ? AND e.type = 'click'
+                  WHERE s.flow_id = ? AND s.contact_id = ? AND e.type = 'click' AND e.bot = 0
                     AND e.url LIKE ?
                     AND e.created_at >= DATE_SUB(NOW(), INTERVAL {$h} HOUR)
                   LIMIT 1",
-                [$flowId, $contactId, $like]
+                [$flowId, $contactId, self::like($needle)]
             );
             return (bool)$r;
         } catch (\Throwable $e) {
             error_log('[ArTrack] didUrl: ' . $e->getMessage());
             return false;
         }
+    }
+
+    /** LIKE-Muster mit maskierten Sonderzeichen. Auch vom Klick-Start genutzt. */
+    public static function like(string $needle): string
+    {
+        return '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], trim($needle)) . '%';
     }
 
     /**
@@ -272,7 +355,6 @@ class ArTrackingService
                     'clicked' => (int)$r->clicked,
                 ];
             }
-            // Wer gerade auf dem Knoten wartet — zeigt Staus im Ablauf.
             $wait = $db->query(
                 "SELECT current_key, COUNT(*) AS n FROM ar_flow_runs
                   WHERE flow_id = ? AND status = 'active' GROUP BY current_key",
@@ -294,7 +376,10 @@ class ArTrackingService
         if (!preg_match('~^[a-f0-9]{32}$~', $token)) return null;
         try {
             return Database::getInstance()->queryOne(
-                "SELECT id, flow_id, contact_id FROM ar_mail_sends WHERE token = ? LIMIT 1", [$token]
+                "SELECT id, flow_id, contact_id, webapp_id,
+                        TIMESTAMPDIFF(SECOND, sent_at, NOW()) AS age
+                   FROM ar_mail_sends WHERE token = ? LIMIT 1",
+                [$token]
             ) ?: null;
         } catch (\Throwable $e) {
             return null;
