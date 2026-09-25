@@ -1,6 +1,11 @@
 <?php
 /**
- * MemberArQuizController v1.0 (25.09.2026)
+ * MemberArQuizController v1.1 (25.09.2026)
+ *
+ * v1.1: Landingpage — Kurz-URL (eindeutig ueber alle Konten), Pflichtangaben
+ *       fuer Anzeigen: mit Kurz-URL braucht es Impressum und Datenschutz, mit
+ *       Gewinnspiel zusaetzlich Veranstalter, Anschrift und E-Mail. Ohne sie
+ *       wuerde Meta die Anzeige ablehnen — und eine Abmahnung waere moeglich.
  *
  * Quiz je Anmeldeformular.
  *
@@ -33,6 +38,8 @@ class MemberArQuizController
             'themes' => $this->themes(),
             'stats'  => ArQuizService::stats((int)$form->id, $wid),
             'limits' => ['questions' => ArQuizService::MAX_Q, 'answers' => ArQuizService::MAX_A],
+            'raffles' => $this->raffles($wid),
+            'base'    => rtrim((string)(getenv('APP_URL') ?: 'https://glulando.de'), '/') . '/q/',
         ]);
     }
 
@@ -50,11 +57,58 @@ class MemberArQuizController
             Response::error('Ein Quiz braucht mindestens eine Frage mit zwei Antworten.', 422);
             return;
         }
+        $err = $this->check($quiz, (int)$form->id, $wid);
+        if ($err !== '') { Response::error($err, 422); return; }
+
         if (!ArQuizService::save((int)$form->id, $wid, $quiz)) {
             Response::error('Quiz konnte nicht gespeichert werden.', 500);
             return;
         }
-        Response::success(['quiz' => $quiz], 'Quiz gespeichert.');
+        Response::success(['quiz' => $quiz, 'url' => ArQuizService::publicUrl($quiz)], 'Quiz gespeichert.');
+    }
+
+    /** Pflichtangaben fuer eine oeffentliche Quiz-Seite. Leer = in Ordnung. */
+    private function check(array $q, int $formId, int $wid): string
+    {
+        $lg = $q['legal'];
+        $raw = $this->json();
+        if (trim((string)($raw['slug'] ?? '')) !== '' && $q['slug'] === '') {
+            return 'Die Kurz-URL braucht mindestens 3 Zeichen (a–z, 0–9, Bindestrich).';
+        }
+        if ($q['slug'] !== '') {
+            $taken = Database::getInstance()->queryOne(
+                "SELECT id FROM ar_forms WHERE quiz_slug = ? AND id <> ? LIMIT 1", [$q['slug'], $formId]
+            );
+            if ($taken) return 'Diese Kurz-URL ist schon vergeben. Bitte eine andere wählen.';
+            if ($lg['impressum_url'] === '' || $lg['privacy_url'] === '') {
+                return 'Für die öffentliche Seite braucht es Links zu Impressum und Datenschutz (https://…).';
+            }
+        }
+        if ($lg['raffle_id'] > 0) {
+            if (!ArQuizService::raffle($lg['raffle_id'], $wid)) return 'Das gewählte Gewinnspiel gibt es nicht.';
+            if ($lg['organizer'] === '' || $lg['address'] === '' || $lg['email'] === '') {
+                return 'Für die Teilnahmebedingungen fehlen Veranstalter, Anschrift oder E-Mail.';
+            }
+            if ($q['slug'] === '') return 'Mit Gewinnspiel braucht das Quiz eine Kurz-URL — dort liegen die Teilnahmebedingungen.';
+        }
+        return '';
+    }
+
+    private function raffles(int $wid): array
+    {
+        $out = [];
+        try {
+            $rows = Database::getInstance()->query(
+                "SELECT id, title, status, (status = 'open' AND ends_at > UTC_TIMESTAMP()) AS running
+                   FROM ar_raffles WHERE webapp_id = ? ORDER BY id DESC LIMIT 50", [$wid]
+            );
+            foreach ($rows as $r) {
+                $out[] = ['id' => (int)$r->id, 'title' => (string)$r->title, 'running' => (int)$r->running === 1];
+            }
+        } catch (\Throwable $e) {
+            error_log('[ArQuizCtl] raffles: ' . $e->getMessage());
+        }
+        return $out;
     }
 
     // ────────────────────────────────────────────── intern
