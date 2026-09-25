@@ -1,6 +1,10 @@
 <?php
 /**
- * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.30 (25.09.2026)
+ * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.31 (25.09.2026)
+ * v1.31: + Meta-Pixel je Formular (MemberArFormPixelController).
+ *       GET /forms/pixels ist statisch und steht VOR /forms/{id};
+ *       /forms/{id}/pixel/test und /forms/{id}/pixel sind tiefer als
+ *       /forms/{id} und stehen deshalb ebenfalls davor.
  * v1.30: + /raffles (MemberArRafflesController): Gewinnspiele anlegen,
  *       auslosen, loeschen. /raffles/{id}/draw und /raffles/{id}/delete
  *       sind tiefer als /raffles/{id} und stehen deshalb davor.
@@ -119,6 +123,7 @@ use Glulando\Controllers\MemberAutoresponderFormController;
 use Glulando\Controllers\MemberArSendersController;
 use Glulando\Controllers\MemberArFormsController;
 use Glulando\Controllers\MemberArFormFlowsController;
+use Glulando\Controllers\MemberArFormPixelController;
 use Glulando\Controllers\MemberArDoiController;
 use Glulando\Controllers\MemberArStyleController;
 use Glulando\Controllers\MemberArAiKeyController;
@@ -209,10 +214,16 @@ return function ($router) {
         $r->delete('/raffles/{id}', [MemberArRafflesController::class, 'destroy']);
 
         // ── Formular-Editor (gestaltete Formulare) ───────────────────
-        // /forms/flows ist statisch und MUSS vor /forms/{id} stehen.
-        $r->get('/forms',       [MemberArFormsController::class, 'index']);
-        $r->get('/forms/flows', [MemberArFormFlowsController::class, 'index']);
-        $r->post('/forms',      [MemberArFormsController::class, 'save']);
+        // /forms/flows und /forms/pixels sind statisch und MUESSEN vor
+        // /forms/{id} stehen.
+        $r->get('/forms',        [MemberArFormsController::class, 'index']);
+        $r->get('/forms/flows',  [MemberArFormFlowsController::class, 'index']);
+        $r->get('/forms/pixels', [MemberArFormPixelController::class, 'index']);
+        $r->post('/forms',       [MemberArFormsController::class, 'save']);
+
+        // Meta-Pixel je Formular (v1.31) — tiefer als /forms/{id}, also davor.
+        $r->post('/forms/{id}/pixel/test', [MemberArFormPixelController::class, 'test']);
+        $r->post('/forms/{id}/pixel',      [MemberArFormPixelController::class, 'save']);
 
         $r->get('/forms/{id}',    [MemberArFormsController::class, 'show']);
         $r->delete('/forms/{id}', [MemberArFormsController::class, 'destroy']);
