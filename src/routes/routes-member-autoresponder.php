@@ -1,6 +1,9 @@
 <?php
 /**
- * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.29 (04.09.2026)
+ * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.30 (25.09.2026)
+ * v1.30: + /raffles (MemberArRafflesController): Gewinnspiele anlegen,
+ *       auslosen, loeschen. /raffles/{id}/draw und /raffles/{id}/delete
+ *       sind tiefer als /raffles/{id} und stehen deshalb davor.
  * v1.29: + POST /testmail (MemberArTestMailController): eine einzelne Mail
  *       aus dem Editor an eine frei gewaehlte Adresse schicken, ohne sie
  *       vorher zu speichern und ohne einen Kontakt anzulegen. Statischer
@@ -124,6 +127,7 @@ use Glulando\Controllers\MemberArTagsController;
 use Glulando\Controllers\MemberArTestMailController;
 use Glulando\Controllers\MemberArContactsExtController;
 use Glulando\Controllers\MemberArEngagementController;
+use Glulando\Controllers\MemberArRafflesController;
 use Glulando\Controllers\ArFunnelAiController;
 use Glulando\Controllers\ArYearFunnelController;
 use Glulando\Controllers\ArYearMailsController;
@@ -192,6 +196,17 @@ return function ($router) {
         // ── Schreibstil (Framework + Tonalitaet, gilt fuer alle KI-Texter) ──
         $r->get('/style',  [MemberArStyleController::class, 'show']);
         $r->post('/style', [MemberArStyleController::class, 'save']);
+
+        // ── Gewinnspiele (v1.30) ─────────────────────────────────────
+        // Tiefere Pfade vor /raffles/{id}.
+        $r->get('/raffles',  [MemberArRafflesController::class, 'index']);
+        $r->post('/raffles', [MemberArRafflesController::class, 'store']);
+
+        $r->post('/raffles/{id}/draw',   [MemberArRafflesController::class, 'draw']);
+        $r->post('/raffles/{id}/delete', [MemberArRafflesController::class, 'destroy']);
+
+        $r->get('/raffles/{id}',    [MemberArRafflesController::class, 'show']);
+        $r->delete('/raffles/{id}', [MemberArRafflesController::class, 'destroy']);
 
         // ── Formular-Editor (gestaltete Formulare) ───────────────────
         // /forms/flows ist statisch und MUSS vor /forms/{id} stehen.
