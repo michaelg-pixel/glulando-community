@@ -1,7 +1,16 @@
 <?php
 /**
- * ArOptinController v1.3 (26.08.2026)
+ * ArOptinController v1.4 (25.09.2026)
  *
+ * v1.4: META-ANBINDUNG. Die Anmeldung nimmt zusaetzlich `attr` entgegen
+ *       (fbclid, fbc, fbp, UTM, Seiten-URL, Marketing-Einwilligung,
+ *       event_id) und legt sie ueber ArMetaService::capture ab — auch ohne
+ *       Pixel, denn die Herkunft laesst sich spaeter nicht rekonstruieren.
+ *       Nach dem DOI-Klick meldet ArMetaService::onConfirmed einen "Lead"
+ *       per Conversions API an den Pixel DES FORMULARS. Hat der Besucher
+ *       auf der Formularseite Marketing-Cookies erlaubt, feuert die
+ *       Bestaetigungsseite denselben Lead zusaetzlich im Browser, mit
+ *       derselben event_id — Meta zaehlt ihn einmal.
  * v1.3: HERKUNFT WIRD FESTGEHALTEN. Das Formular schickt seine Nummer als
  *       `form_id` mit (ArFormRenderController v1.2); sie landet in
  *       `contacts.source_detail` als `form:{id}`. Damit kann eine Kampagne
@@ -33,23 +42,15 @@
  *       also nicht. Das ist gewollt: der aeltere Nachweis bleibt gueltig.
  * v1.0: Oeffentliche Anmeldung fuer Autoresponder-Kontakte, mit DOI.
  *
- * DIE LUECKE, DIE DAS SCHLIESST: Kontakte entstanden bisher nur durch
- * Digistore24-Kaeufe oder manuelle Eingabe. Ein Kunde konnte also keine
- * Liste aufbauen — und der Trigger `doi_confirmed` hatte gar keinen
- * Ausloeser. Hier kommt er her.
- *
  * WARUM DOI OHNE AUSNAHME: § 7 UWG verlangt einen nachweisbaren Beleg der
  * Einwilligung. Gespeichert werden Zeitpunkt und IP der Bestaetigung; ohne
  * Bestaetigung bleibt der Kontakt `pending` und wird nie angeschrieben.
  *
  * WARUM DIE BESTAETIGUNGSMAIL UEBER ArMailSender GEHT: sie muss von der
- * Domain des Kunden kommen, nicht von glulando.de. Kommt sie von uns,
- * erkennt der Empfaenger den Absender nicht wieder und beschwert sich —
- * die Beschwerde landet dann auf unserer Reputation.
+ * Domain des Kunden kommen, nicht von glulando.de.
  *
  * KEINE AUSKUNFT UEBER BESTAND: die Antwort ist immer dieselbe, egal ob die
- * Adresse neu, bekannt oder gesperrt ist. Sonst wird das Formular zum
- * Werkzeug, um fremde Mitgliedschaften abzufragen.
+ * Adresse neu, bekannt oder gesperrt ist.
  */
 namespace Glulando\Controllers;
 
@@ -59,6 +60,7 @@ use Glulando\Services\ArDoiMailService;
 use Glulando\Services\ArFlowRunnerService;
 use Glulando\Services\ArFormCatalog;
 use Glulando\Services\ArMailSender;
+use Glulando\Services\ArMetaService;
 use Glulando\Services\AutoresponderAccountService;
 use Glulando\Services\AutoresponderSequenceService;
 use Glulando\Services\ContactService;
@@ -78,7 +80,7 @@ class ArOptinController
 
     /**
      * POST /api/v1/ar/optin/{webappId}
-     * Body: { email, name?, tag?, source?, form_id?, meta?, website? }
+     * Body: { email, name?, tag?, source?, form_id?, meta?, attr?, website? }
      *
      * `website` ist eine Honigfalle: ein im Formular verstecktes Feld, das
      * nur automatische Ausfueller befuellen. Ist es gesetzt, antworten wir
@@ -107,15 +109,11 @@ class ArOptinController
 
         $usage = AutoresponderAccountService::contactUsage($acc);
         if ($usage['exceeded']) {
-            // Nach aussen kein Kontingent-Hinweis — das ist eine interne
-            // Angelegenheit zwischen uns und dem Kunden.
             error_log('[ArOptin] Kontingent voll, webapp ' . $wid);
             $this->ok();
             return;
         }
 
-        // Tote oder beschwerdefuehrende Adressen kommen nie zurueck in die
-        // Liste — auch nicht ueber ein Formular.
         if (MailSuppressionService::isSuppressed($email, 'marketing')) { $this->ok(); return; }
 
         $existing = $this->contact($wid, $email);
@@ -124,24 +122,22 @@ class ArOptinController
             return;
         }
         if ($existing && (string)$existing->status === 'confirmed') {
-            // Schon bestaetigt: keine zweite Bestaetigungsmail. Wer sich
-            // zweimal eintraegt, soll keine Mail bekommen, die wie ein
-            // Fehler aussieht.
             $this->ok();
             return;
         }
+
+        $fid = $this->formId($d, $wid);
 
         $id = ContactService::upsert($wid, $email, [
             'name'          => $d['name'] ?? null,
             'status'        => 'pending',
             'source'        => 'form',
-            'source_detail' => $this->origin($d, $wid),
+            'source_detail' => $this->origin($d, $fid),
             'consent_ip'    => $this->ip(),
             'meta'          => $this->meta($d['meta'] ?? null),
         ]);
         if ($id <= 0) { Response::error('Anmeldung fehlgeschlagen.', 422); return; }
 
-        // Abgemeldete duerfen sich neu eintragen — sie tun es aktiv selbst.
         if ($existing && (string)$existing->status === 'unsubscribed') {
             ContactService::setStatus($wid, $email, 'pending');
         }
@@ -149,15 +145,20 @@ class ArOptinController
         $tag = TagService::normalizeKey((string)($d['tag'] ?? ''));
         if ($tag !== '') ContactService::tag($id, $wid, $tag, 'form');
 
+        // v1.4: Herkunft festhalten. Fehler hier duerfen die Anmeldung nie aufhalten.
+        ArMetaService::capture(
+            $wid, $id, $fid,
+            is_array($d['attr'] ?? null) ? $d['attr'] : [],
+            $this->ip(),
+            (string)($_SERVER['HTTP_USER_AGENT'] ?? '')
+        );
+
         $sent = $this->sendConfirm($acc, $id, $email, (string)($d['name'] ?? ''));
         $this->ok($sent);
     }
 
     /**
      * GET /api/v1/ar/ok/{token} — Bestaetigung aus der Mail.
-     *
-     * Antwortet als schlichte HTML-Seite, nicht als JSON: der Empfaenger
-     * klickt in seinem Mailprogramm und landet im Browser.
      */
     public function confirm(array $params): void
     {
@@ -172,39 +173,60 @@ class ArOptinController
         }
 
         $wid = (int)$c->webapp_id;
+        $px  = null;
         if ((string)$c->status === 'pending') {
             ContactService::confirm($wid, (string)$c->email, $this->ip());
             AutoresponderSequenceService::onConfirmed($id, $wid);
-            // Grafische Kampagnen sofort starten. Der Cron faende den
-            // Kontakt zwar auch — aber erst beim naechsten Durchlauf, und
-            // eine Willkommensmail duldet keine Wartezeit.
             try {
                 ArFlowRunnerService::onConfirmed($id, $wid);
             } catch (\Throwable $e) {
                 error_log('[ArOptin] flowHook: ' . $e->getMessage());
             }
+            // v1.4: Lead an den Pixel des Formulars (Conversions API).
+            $px = ArMetaService::onConfirmed($id, $wid);
         }
 
         $this->page('Anmeldung bestätigt',
-            'Deine E-Mail-Adresse ist bestätigt. Du kannst dieses Fenster schließen.');
+            'Deine E-Mail-Adresse ist bestätigt. Du kannst dieses Fenster schließen.',
+            $px ? $this->pixelLead((string)$px['pixel'], (string)$px['event_id']) : '');
     }
 
     // ────────────────────────────────────────────── intern
 
     /**
+     * Browser-Lead auf der Bestaetigungsseite — NUR wenn auf der
+     * Formularseite Marketing-Cookies erlaubt wurden (glf_mc = 1). Gleiche
+     * event_id wie die Conversions API, damit Meta nicht doppelt zaehlt.
+     */
+    private function pixelLead(string $pixel, string $eventId): string
+    {
+        if (!preg_match('~^\d{10,20}$~', $pixel) || !preg_match('~^[a-f0-9-]{16,36}$~', $eventId)) return '';
+        $f = JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT;
+        return '<script>(function(){try{if(localStorage.getItem("glf_mc")!=="1")return;}catch(e){return;}'
+            . '!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?'
+            . 'n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;'
+            . 'n.push=n;n.loaded=!0;n.version="2.0";n.queue=[];t=b.createElement(e);t.async=!0;'
+            . 't.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}'
+            . '(window,document,"script","https://connect.facebook.net/en_US/fbevents.js");'
+            . 'fbq("init",' . json_encode($pixel, $f) . ');'
+            . 'fbq("track","Lead",{},{eventID:' . json_encode($eventId, $f) . '});})();</script>';
+    }
+
+    /** Gueltige Formular-Nummer dieses Mandanten, sonst 0. */
+    private function formId(array $d, int $wid): int
+    {
+        $fid = max(0, (int)($d['form_id'] ?? 0));
+        return ($fid > 0 && $this->formBelongs($fid, $wid)) ? $fid : 0;
+    }
+
+    /**
      * Herkunft des Kontakts. `form:{id}`, wenn eine gueltige Formular-Nummer
      * mitkam — daran haengt die Bindung der Kampagnen. Sonst der Hostname
      * der Seite, auf der das Formular stand.
-     *
-     * GEPRUEFT WIRD GEGEN DEN MANDANTEN: der Aufruf kommt von einer fremden
-     * Seite und kann jede Zahl behaupten. Ohne Pruefung liesse sich ein Lead
-     * in die Kampagne eines anderen Formulars einschleusen.
      */
-    private function origin(array $d, int $wid): ?string
+    private function origin(array $d, int $fid): ?string
     {
-        $fid = max(0, (int)($d['form_id'] ?? 0));
-        if ($fid > 0 && $this->formBelongs($fid, $wid)) return 'form:' . $fid;
-
+        if ($fid > 0) return 'form:' . $fid;
         $src = mb_substr(trim((string)($d['source'] ?? '')), 0, 190);
         return $src !== '' ? $src : null;
     }
@@ -226,9 +248,7 @@ class ArOptinController
 
     /**
      * Zusatzfelder saeubern. WEISSE LISTE: nur Schluessel, die in
-     * ArFormCatalog mit `store = meta` stehen, werden uebernommen. Alles
-     * andere waere eine offene Tuer, beliebige Daten in `contacts.meta`
-     * abzulegen — der Aufruf kommt von einer fremden Seite.
+     * ArFormCatalog mit `store = meta` stehen, werden uebernommen.
      */
     private function meta($raw): ?array
     {
@@ -252,19 +272,12 @@ class ArOptinController
     }
 
     /**
-     * Bestaetigungsmail. Schlaegt sie fehl (Domain noch nicht bestaetigt,
-     * Kontingent voll), bleibt der Kontakt als `pending` stehen — die
-     * Anmeldung ist damit nicht verloren, nur unbestaetigt.
-     *
-     * Betreff und Text kommen aus dem Konto (ArDoiMailService); fehlen sie,
-     * greift dort die Vorgabe.
+     * Bestaetigungsmail. Schlaegt sie fehl, bleibt der Kontakt als `pending`
+     * stehen — die Anmeldung ist damit nicht verloren, nur unbestaetigt.
      */
     private function sendConfirm(object $acc, int $contactId, string $email, string $name): bool
     {
         $base = rtrim(getenv('APP_URL') ?: 'https://glulando.de', '/');
-        // Bewusst unter /api/v1/: nur dieser Praefix wird in index.php
-        // zuverlaessig an den Router gegeben. Ein kuerzerer Pfad wuerde ohne
-        // eigenen Dispatch-Block in den SPA-Fallback laufen.
         $url  = $base . '/api/v1/ar/ok/' . rawurlencode($this->token($contactId));
         $who  = trim((string)($acc->from_name ?? '')) ?: (string)$acc->sending_domain;
 
@@ -340,7 +353,7 @@ class ArOptinController
             );
             return $r && (int)$r->c >= self::IP_PER_HOUR;
         } catch (\Throwable $e) {
-            return false; // im Zweifel durchlassen
+            return false;
         }
     }
 
@@ -363,7 +376,7 @@ class ArOptinController
         );
     }
 
-    private function page(string $title, string $text): void
+    private function page(string $title, string $text, string $extra = ''): void
     {
         header('Content-Type: text/html; charset=utf-8');
         $t = htmlspecialchars($title, ENT_QUOTES, 'UTF-8');
@@ -378,7 +391,7 @@ class ArOptinController
             . 'padding:26px 22px;text-align:center">'
             . '<h1 style="font-size:19px;margin:0 0 10px">' . $t . '</h1>'
             . '<p style="font-size:14px;line-height:1.65;color:#475569;margin:0">' . $b . '</p>'
-            . '</div></body></html>';
+            . '</div>' . $extra . '</body></html>';
         exit;
     }
 
