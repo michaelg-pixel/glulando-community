@@ -1,7 +1,19 @@
 <?php
 /**
- * ArOptinController v1.4 (25.09.2026)
+ * ArOptinController v1.5 (25.09.2026)
  *
+ * v1.5: FAKE-ADRESSEN UND QUIZ.
+ *       - EmailGuardService prueft jede Adresse vor dem Anlegen: Tippfehler
+ *         (mit Vorschlag), Wegwerfanbieter, Beispieldomains, erfundene
+ *         Namen, Systemadressen, fehlender MX. Die Meldung sagt nie, ob die
+ *         Adresse schon im Bestand ist.
+ *       - Gespeichert wird die kanonische Form (Gmail ohne Punkte/+Zusatz
+ *         usw.) — sonst bringt ein Postfach beliebig viele Gewinnspiel-Lose.
+ *       - Zeitfalle: `t` = Millisekunden zwischen Anzeige und Absenden.
+ *         Unter 2,5 s fuellt kein Mensch ein Formular aus — Antwort wie
+ *         immer, aber es passiert nichts.
+ *       - Quiz: `quiz` = {frage_id: antwort_id}. Tags schlaegt
+ *         ArQuizService serverseitig nach; der Browser kann keine setzen.
  * v1.4: META-ANBINDUNG. Die Anmeldung nimmt zusaetzlich `attr` entgegen
  *       (fbclid, fbc, fbp, UTM, Seiten-URL, Marketing-Einwilligung,
  *       event_id) und legt sie ueber ArMetaService::capture ab — auch ohne
@@ -64,6 +76,8 @@ use Glulando\Services\ArMetaService;
 use Glulando\Services\AutoresponderAccountService;
 use Glulando\Services\AutoresponderSequenceService;
 use Glulando\Services\ContactService;
+use Glulando\Services\EmailGuardService;
+use Glulando\Services\ArQuizService;
 use Glulando\Services\MailSuppressionService;
 use Glulando\Services\TagService;
 
@@ -80,7 +94,7 @@ class ArOptinController
 
     /**
      * POST /api/v1/ar/optin/{webappId}
-     * Body: { email, name?, tag?, source?, form_id?, meta?, attr?, website? }
+     * Body: { email, name?, tag?, source?, form_id?, meta?, attr?, quiz?, t?, website? }
      *
      * `website` ist eine Honigfalle: ein im Formular verstecktes Feld, das
      * nur automatische Ausfueller befuellen. Ist es gesetzt, antworten wir
@@ -92,18 +106,27 @@ class ArOptinController
         $d   = $this->json();
 
         if (trim((string)($d['website'] ?? '')) !== '') { $this->ok(); return; }
-
-        $email = ContactService::normalizeEmail((string)($d['email'] ?? ''));
-        if (!ContactService::isValidEmail($email)) {
-            Response::error('Bitte eine gültige E-Mail-Adresse angeben.', 422);
-            return;
-        }
+        // Zeitfalle (v1.5): nur wenn das Formular sie mitschickt — aeltere
+        // Einbettungen ohne `t` bleiben funktionsfaehig.
+        if (array_key_exists('t', $d) && (int)$d['t'] < 2500) { $this->ok(); return; }
 
         $acc = $this->account($wid);
         if (!$acc) { Response::error('Dieses Formular ist nicht aktiv.', 404); return; }
 
         if ($this->tooMany()) {
             Response::error('Zu viele Anmeldungen. Bitte später erneut versuchen.', 429);
+            return;
+        }
+
+        // Nach der Mengenbremse: die Pruefung kann eine DNS-Abfrage ausloesen.
+        $guard = EmailGuardService::check((string)($d['email'] ?? ''));
+        if (!$guard['ok']) {
+            Response::error($guard['msg'], 422);
+            return;
+        }
+        $email = ContactService::normalizeEmail($guard['email']);
+        if (!ContactService::isValidEmail($email)) {
+            Response::error('Bitte eine gültige E-Mail-Adresse angeben.', 422);
             return;
         }
 
@@ -144,6 +167,11 @@ class ArOptinController
 
         $tag = TagService::normalizeKey((string)($d['tag'] ?? ''));
         if ($tag !== '') ContactService::tag($id, $wid, $tag, 'form');
+
+        // v1.5: Quiz-Antworten -> Tags (nur aus der gespeicherten Konfiguration).
+        if ($fid > 0 && is_array($d['quiz'] ?? null)) {
+            ArQuizService::apply($wid, $id, $fid, $d['quiz']);
+        }
 
         // v1.4: Herkunft festhalten. Fehler hier duerfen die Anmeldung nie aufhalten.
         ArMetaService::capture(
