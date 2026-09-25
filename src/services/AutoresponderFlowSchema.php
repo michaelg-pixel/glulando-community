@@ -1,6 +1,18 @@
 <?php
 /**
- * AutoresponderFlowSchema v1.8 (04.09.2026)
+ * AutoresponderFlowSchema v1.9 (25.09.2026)
+ * v1.9: STARTELEMENT "LINK GEKLICKT" (start_click). Ein Klick auf einen
+ *       bestimmten Link in irgendeiner Kampagnen-Mail des Kontos schreibt
+ *       den Kontakt in diese Kampagne ein — z. B. Interesse an Angebot B
+ *       in der Strecke zu Angebot A. Spaeter starten = "Warten" direkt
+ *       hinter den Start haengen.
+ *       Erkannt wird wie bei `clicked_url` ueber ein Textstueck der
+ *       Adresse. Mindestens 3 Zeichen und kein reines "https"/"www": ein
+ *       zu kurzes Stueck traefe auf fast jeden Klick zu und schriebe die
+ *       halbe Liste ein.
+ *       Eingeschrieben wird von ArClickStartService (Cron), nicht vom
+ *       Runner — Bot-Klicks muessen erst aussortiert sein.
+ *
  * v1.8: BEDINGUNG "GEKAUFT" AUF EIN BESTIMMTES PRODUKT. Die Weiche fragte
  *       bisher nur "hat dieser Kontakt ueberhaupt irgendwann etwas
  *       gekauft". Wer zwei Produkte verkauft, konnte damit nicht trennen:
@@ -107,7 +119,7 @@ class AutoresponderFlowSchema
     public const MAX_SEQ_STEPS = 20;
 
     /** Start-Knoten: genau einer je Kampagne. */
-    private const EVENTS = ['start_doi', 'start_tag', 'start_purchase', 'start_manual'];
+    private const EVENTS = ['start_doi', 'start_tag', 'start_purchase', 'start_click', 'start_manual'];
 
     /** Erlaubte Pruefungen der Bedingung. */
     private const CHECKS = ['opened', 'clicked', 'clicked_url', 'has_tag', 'purchased'];
@@ -119,6 +131,9 @@ class AutoresponderFlowSchema
      * WAS HIER STEHT, MUSS DER RUNNER KOENNEN. Siehe v1.7: ein Element im
      * Katalog, das ArFlowRunnerService nicht verarbeitet, wird kommentarlos
      * uebersprungen — und niemand merkt es.
+     * start_click (v1.9) braucht im Runner keinen eigenen Fall: Start-Knoten
+     * schalten dort ohnehin nur ueber 'out' weiter. Eingeschrieben wird von
+     * ArClickStartService.
      */
     public static function catalog(): array
     {
@@ -129,6 +144,9 @@ class AutoresponderFlowSchema
              'hint' => 'Startet, sobald der Kontakt diesen Tag bekommt.', 'ports' => ['out']],
             ['type' => 'start_purchase', 'group' => 'event',  'label' => "Kauf \u{00FC}ber Digistore24",
              'hint' => 'Startet bei verbuchtem Kauf.', 'ports' => ['out']],
+            ['type' => 'start_click',    'group' => 'event',  'label' => 'Link geklickt',
+             'hint' => 'Startet, wenn ein Kontakt einen bestimmten Link in einer Kampagnen-Mail klickt.',
+             'ports' => ['out']],
             ['type' => 'start_manual',   'group' => 'event',  'label' => 'Nur manuell',
              'hint' => 'Du buchst Kontakte selbst ein.', 'ports' => ['out']],
 
@@ -165,6 +183,17 @@ class AutoresponderFlowSchema
             if ($c['type'] === $type) return $c['ports'];
         }
         return null;
+    }
+
+    /**
+     * Taugt das Textstueck als Klick-Kennung? Zu kurz oder nur ein
+     * Adressbestandteil wie "https" traefe auf nahezu jeden Klick zu.
+     */
+    public static function usableNeedle(string $needle): bool
+    {
+        $n = trim($needle);
+        if (mb_strlen($n) < 3) return false;
+        return !preg_match('~^(https?:?/{0,2}|www\.?|\.?(de|com|net|org))$~i', $n);
     }
 
     /** Formale Reinigung: unbekannte Typen, Ports und Kanten ins Nichts fliegen raus. */
@@ -252,6 +281,12 @@ class AutoresponderFlowSchema
             if ($n['type'] === 'start_tag' && ($n['config']['tag'] ?? '') === '') {
                 return ['ok' => false, 'msg' => 'Dem Startelement fehlt der Tag.'];
             }
+            if ($n['type'] === 'start_click'
+                && !self::usableNeedle((string)($n['config']['url_contains'] ?? ''))) {
+                return ['ok' => false,
+                    'msg' => 'Dem Startelement fehlt ein eindeutiger Textteil des Links '
+                        . '(mind. 3 Zeichen, z. B. ?ref=webinar).'];
+            }
             if (in_array($n['type'], ['tag_add', 'tag_remove'], true)
                 && ($n['config']['tag'] ?? '') === '') {
                 return ['ok' => false, 'msg' => 'Einem Tag-Element fehlt der Tag.'];
@@ -332,6 +367,10 @@ class AutoresponderFlowSchema
 
             case 'start_purchase':
                 return ['product_id' => mb_substr(trim((string)($c['product_id'] ?? '')), 0, 40)];
+
+            // Textstueck der Adresse, wie bei der Bedingung clicked_url.
+            case 'start_click':
+                return ['url_contains' => mb_substr(trim((string)($c['url_contains'] ?? '')), 0, 120)];
 
             // 0 = jede bestaetigte Anmeldung. Eine Nummer bindet die Kampagne
             // an genau EIN Anmeldeformular — sonst bekommt ein Kontakt, der
