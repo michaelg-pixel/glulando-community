@@ -1,5 +1,10 @@
 /**
- * member-ar-quiz.js v1.1 (25.09.2026)
+ * member-ar-quiz.js v1.2 (25.09.2026)
+ *
+ * v1.2: Antworten als Liste oder 2er-Raster, Preisbild (Upload ueber
+ *       POST /upload/image), Warenwert, Auszahlungsart (Sachpreis /
+ *       Ueberweisung / Gutschein), Newsletter-Thema fuer den Einwilligungs-
+ *       text. Alle Vorlagen haben 4 Antworten je Frage (passt ins Raster).
  *
  * v1.1: Karte "Landingpage & Rechtliches": Kurz-URL (/q/{slug}),
  *       Gewinnspiel verknuepfen, Veranstalter, Impressum, Datenschutz.
@@ -36,7 +41,7 @@
   function a(emoji, text, tag) { return { emoji: emoji, text: text, tag: tag }; }
   var TPL = {
     abnehmen: {
-      theme: 'abnehmen',
+      theme: 'abnehmen', layout: 'grid',
       intro: { title: 'Welcher Abnehm-Typ bist du?', text: '3 kurze Fragen \u2013 danach nimmst du automatisch am Gewinnspiel teil.', button: 'Quiz starten' },
       questions: [
         { text: 'Was ist dein Ziel?', answers: [
@@ -52,7 +57,7 @@
       final: { title: 'Dein Ergebnis ist fertig!', text: 'Wohin dürfen wir es dir schicken? Damit bist du auch beim Gewinnspiel dabei.' }
     },
     fitness: {
-      theme: 'fitness',
+      theme: 'fitness', layout: 'grid',
       intro: { title: 'Finde dein perfektes Training', text: '3 Fragen, 30 Sekunden \u2013 und du bist im Gewinnspiel.', button: 'Jetzt starten' },
       questions: [
         { text: 'Was willst du erreichen?', answers: [
@@ -68,7 +73,7 @@
       final: { title: 'Dein Trainingsprofil steht!', text: 'Wohin sollen wir es schicken? Damit nimmst du auch am Gewinnspiel teil.' }
     },
     esoterik: {
-      theme: 'esoterik',
+      theme: 'esoterik', layout: 'grid',
       intro: { title: 'Was sagt deine innere Stimme?', text: '3 Fragen \u2013 danach bist du automatisch im Gewinnspiel.', button: 'Reise beginnen' },
       questions: [
         { text: 'Was zieht dich am meisten an?', answers: [
@@ -76,7 +81,7 @@
           a('\uD83E\uDDD8', 'Meditation und Achtsamkeit', 'eso-thema-meditation'), a('\uD83D\uDD2E', 'Energiearbeit', 'eso-thema-energie')] },
         { text: 'Wie lange beschäftigst du dich schon damit?', answers: [
           a('\uD83C\uDF31', 'Ich bin ganz neu dabei', 'eso-level-neu'), a('\uD83C\uDF3F', 'Seit einiger Zeit', 'eso-level-mittel'),
-          a('\uD83C\uDF33', 'Schon viele Jahre', 'eso-level-erfahren')] },
+          a('\uD83C\uDF33', 'Schon viele Jahre', 'eso-level-erfahren'), a('\uD83D\uDD0D', 'Ich bin einfach neugierig', 'eso-level-neugierig')] },
         { text: 'Was wünschst du dir gerade am meisten?', answers: [
           a('\uD83D\uDCA1', 'Klarheit', 'eso-wunsch-klarheit'), a('\uD83C\uDF0A', 'Innere Ruhe', 'eso-wunsch-ruhe'),
           a('\uD83E\uDDED', 'Orientierung', 'eso-wunsch-orientierung'), a('\uD83C\uDF1F', 'Inspiration', 'eso-wunsch-inspiration')] }
@@ -84,7 +89,7 @@
       final: { title: 'Deine Botschaft wartet auf dich', text: 'Wohin dürfen wir sie senden? Damit bist du auch beim Gewinnspiel dabei.' }
     },
     persoenlichkeit: {
-      theme: 'persoenlichkeit',
+      theme: 'persoenlichkeit', layout: 'grid',
       intro: { title: 'Wo liegt dein größtes Potenzial?', text: '3 kurze Fragen \u2013 danach nimmst du am Gewinnspiel teil.', button: 'Test starten' },
       questions: [
         { text: 'Welcher Bereich ist dir gerade am wichtigsten?', answers: [
@@ -95,7 +100,7 @@
           a('\uD83D\uDC65', 'Im Austausch mit anderen', 'pe-lernen-gruppe'), a('\u270D\uFE0F', 'Mit Übungen', 'pe-lernen-uebung')] },
         { text: 'Wann möchtest du loslegen?', answers: [
           a('\u26A1', 'Sofort', 'pe-start-sofort'), a('\uD83D\uDCC6', 'In den nächsten Wochen', 'pe-start-bald'),
-          a('\uD83D\uDD0D', 'Erst mal informieren', 'pe-start-info')] }
+          a('\uD83D\uDD0D', 'Erst mal informieren', 'pe-start-info'), a('\u23F3', 'Wenn der Zeitpunkt passt', 'pe-start-spaeter')] }
       ],
       final: { title: 'Deine Auswertung ist bereit', text: 'Wohin dürfen wir sie schicken? Damit bist du auch beim Gewinnspiel dabei.' }
     }
@@ -116,11 +121,11 @@
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
 
   function empty() {
-    return { enabled: false, theme: 'neutral',
+    return { enabled: false, theme: 'neutral', layout: 'list', prize: { image: '', value: 0, mode: 'item' },
       intro: { title: '', text: '', button: '', image: '' },
       questions: [{ text: '', answers: [{ emoji: '', text: '', tag: '' }, { emoji: '', text: '', tag: '' }] }],
       final: { title: '', text: '' }, slug: '',
-      legal: { raffle_id: 0, organizer: '', address: '', email: '', impressum_url: '', privacy_url: '' } };
+      legal: { raffle_id: 0, organizer: '', address: '', email: '', impressum_url: '', privacy_url: '', topic: '' } };
   }
 
   // ── Styles ─────────────────────────────────────────────────────
@@ -223,7 +228,12 @@
         '<button type="button" class="gl-qz-b" data-tpl="persoenlichkeit">Pers\u00f6nlichkeit</button></div>' +
         '<div class="gl-qz-note">Ersetzt Fragen und Texte. Die Formulierungen fragen nach Zielen, nicht nach ' +
           'pers\u00f6nlichen Merkmalen \u2014 so bleibt die Seite Meta-konform.</div></div>' +
-      '<div class="gl-qz-card"><label class="gl-qz-lbl">Design</label><div class="gl-qz-themes">' + themes + '</div></div>' +
+      '<div class="gl-qz-card"><label class="gl-qz-lbl">Design</label><div class="gl-qz-themes">' + themes + '</div>' +
+        '<label class="gl-qz-lbl">Antworten</label><div class="gl-qz-tpl">' +
+          '<button type="button" class="gl-qz-b' + (_quiz.layout !== 'grid' ? ' pri' : '') + '" data-lay="list">Liste</button>' +
+          '<button type="button" class="gl-qz-b' + (_quiz.layout === 'grid' ? ' pri' : '') + '" data-lay="grid">2er-Raster (Kacheln)</button></div>' +
+        '<div class="gl-qz-note">Raster: quadratische Kacheln, ideal mit 4 Antworten und Emoji. Bei ungerader Anzahl ' +
+          'geht die letzte Kachel \u00fcber die volle Breite.</div></div>' +
       '<div class="gl-qz-card"><label class="gl-qz-lbl">Startseite</label>' +
         inp('intro.title', _quiz.intro.title, '\u00dcberschrift', 120) +
         '<label class="gl-qz-lbl">Text</label>' + inp('intro.text', _quiz.intro.text, 'Kurzer Einleitungstext', 300) +
@@ -249,6 +259,55 @@
       (live ? '' : '<div class="gl-qz-note">Die Vorschau funktioniert, sobald das Formular auf \u201elive\u201c steht.</div>');
   }
 
+  function prizeView() {
+    var pz = _quiz.prize;
+    var modes = [['item', 'Sachpreis wird verschickt'], ['cash', 'Auszahlung per \u00dcberweisung'], ['voucher', 'Gutschein per E-Mail']];
+    return '<label class="gl-qz-lbl">Preisbild</label>' +
+      (pz.image ? '<img src="' + esc(pz.image) + '" alt="" style="display:block;width:120px;height:120px;object-fit:contain;' +
+        'background:#fff;border-radius:12px;border:1px solid var(--border,#e2e8f0);margin:0 0 8px">' : '') +
+      '<div class="gl-qz-tpl"><button type="button" class="gl-qz-b" id="gl-qz-up">' + (pz.image ? 'Bild ersetzen' : 'Bild hochladen') + '</button>' +
+        (pz.image ? '<button type="button" class="gl-qz-b" data-noimg="1">Entfernen</button>' : '') +
+        '<input type="file" id="gl-qz-file" accept="image/*" style="display:none"></div>' +
+      '<div class="gl-qz-note">Nur eigene oder lizenzierte Bilder \u2014 Herstellerfotos sind meist urheberrechtlich gesch\u00fctzt.</div>' +
+      '<label class="gl-qz-lbl">Wert in Euro</label>' +
+      '<input class="gl-qz-in" data-p="prize.value" type="number" inputmode="numeric" min="0" max="100000" step="1" value="' +
+        (pz.value ? +pz.value : '') + '" placeholder="199">' +
+      '<label class="gl-qz-lbl">Wie bekommt der Gewinner den Preis?</label>' +
+      '<select class="gl-qz-sel" data-p="prize.mode">' + modes.map(function (m) {
+        return '<option value="' + m[0] + '"' + (pz.mode === m[0] ? ' selected' : '') + '>' + m[1] + '</option>'; }).join('') + '</select>' +
+      '<div class="gl-qz-note">Steht so auf der Seite und in den Teilnahmebedingungen. Einen Sachpreis zeigen und ' +
+        'stillschweigend Geld \u00fcberweisen w\u00e4re irref\u00fchrend.</div>';
+  }
+
+  var MAXUP = 5 * 1024 * 1024;
+  async function upload(f, btn) {
+    if (!/^image\//i.test(f.type)) { toast('error', 'Nur Bilddateien.'); return; }
+    if (f.size > MAXUP) { toast('error', 'Bild zu gro\u00df (max. 5 MB).'); return; }
+    var base = (typeof API !== 'undefined' && API.base) ? API.base : '/api/v1';
+    if (btn) { btn.disabled = true; btn.textContent = 'L\u00e4dt hoch\u2026'; }
+    try {
+      var fd = new FormData();
+      fd.append('file', f);
+      fd.append('type', 'image');
+      var h = {};
+      if (typeof State !== 'undefined' && State.token) h['Authorization'] = 'Bearer ' + State.token;
+      var r = await fetch(base + '/upload/image', { method: 'POST', headers: h, body: fd });
+      var d = {};
+      try { d = await r.json(); } catch (x) { d = {}; }
+      var url = (d && d.data && d.data.url) || (d && d.url) || '';
+      if (r.ok && url) {
+        if (url.charAt(0) === '/') url = location.origin + url;
+        _quiz.prize.image = url; _dirty = true; paint();
+        toast('success', 'Bild hochgeladen \u2014 jetzt speichern.');
+        return;
+      }
+      toast('error', (d && d.message) || 'Upload fehlgeschlagen.');
+    } catch (e) {
+      toast('error', 'Netzwerkfehler beim Upload.');
+    }
+    if (btn) { btn.disabled = false; btn.textContent = 'Bild hochladen'; }
+  }
+
   function legalView() {
     var lg = _quiz.legal;
     var ro = '<option value="0">\u2013 kein Gewinnspiel \u2013</option>' + _raffles.map(function (r) {
@@ -269,10 +328,14 @@
         '<select class="gl-qz-sel" data-p="legal.raffle_id">' + ro + '</select>' +
         '<div class="gl-qz-note">Teilnehmer bekommen automatisch den Tag des Gewinnspiels, solange es l\u00e4uft. ' +
           'Die Teilnahmebedingungen entstehen daraus unter <b>/teilnahme</b>.</div>' +
-        (+lg.raffle_id ? '<label class="gl-qz-lbl">Veranstalter (Name oder Firma)</label>' + inp('legal.organizer', lg.organizer, 'Max Muster GmbH', 120) +
+        (+lg.raffle_id ? prizeView() +
+          '<label class="gl-qz-lbl">Veranstalter (Name oder Firma)</label>' + inp('legal.organizer', lg.organizer, 'Max Muster GmbH', 120) +
           '<label class="gl-qz-lbl">Anschrift</label><textarea class="gl-qz-in" data-p="legal.address" rows="3" maxlength="300" ' +
             'placeholder="Stra\u00dfe Nr.\nPLZ Ort">' + esc(lg.address) + '</textarea>' +
           '<label class="gl-qz-lbl">E-Mail f\u00fcr R\u00fcckfragen</label>' + inp('legal.email', lg.email, 'kontakt@deine-seite.de', 190) +
+          '<label class="gl-qz-lbl">Worum geht es im Newsletter?</label>' + inp('legal.topic', lg.topic, 'Fitness-Tipps und passende Angebote', 160) +
+          '<div class="gl-qz-note">Steht im Einwilligungstext. Nenne auch Angebote, wenn du welche verschickst \u2014 ' +
+            'sonst deckt die Einwilligung sie nicht.</div>' +
           '<div class="gl-qz-note">Die Teilnahmebedingungen sind eine Vorlage \u2014 bitte einmal durchlesen, ' +
             'verantwortlich bleibt der Veranstalter.</div>' : '') +
       '</div>';
@@ -312,6 +375,7 @@
     var s = p.split('.');
     if (s[0] === 'enabled') { _quiz.enabled = !!v; return; }
     if (s[0] === 'slug') { _quiz.slug = v; return; }
+    if (s[0] === 'prize') { _quiz.prize[s[1]] = s[1] === 'value' ? (parseInt(v, 10) || 0) : v; return; }
     if (s[0] === 'legal') { _quiz.legal[s[1]] = s[1] === 'raffle_id' ? (parseInt(v, 10) || 0) : v; return; }
     if (s[0] === 'intro' || s[0] === 'final') { _quiz[s[0]][s[1]] = v; return; }
     if (s[0] === 'q') {
@@ -347,6 +411,8 @@
     e.intro = Object.assign(e.intro, q.intro || {});
     e.final = Object.assign(e.final, q.final || {});
     e.slug = q.slug || '';
+    e.layout = q.layout === 'grid' ? 'grid' : 'list';
+    e.prize = Object.assign(e.prize, q.prize || {});
     e.legal = Object.assign(e.legal, q.legal || {});
     if (q.questions && q.questions.length) {
       e.questions = q.questions.map(function (x) {
@@ -389,6 +455,11 @@
         if (dp === 'legal.raffle_id') paint();
         return;
       }
+      if (e.target && e.target.id === 'gl-qz-file') {
+        var fl = e.target.files && e.target.files[0];
+        if (fl) upload(fl, _root.querySelector('#gl-qz-up'));
+        return;
+      }
       if (e.target && e.target.id === 'gl-qz-form') {
         var id = parseInt(e.target.value, 10) || 0;
         if (_dirty && !confirm('Ungespeicherte \u00c4nderungen verwerfen?')) { e.target.value = String(_fid); return; }
@@ -405,10 +476,13 @@
         window.open(_savedSlug ? _base + _savedSlug : '/api/v1/ar/form/' + _fid, '_blank', 'noopener'); return;
       }
       if ((v = b.getAttribute('data-th'))) { _quiz.theme = v; _dirty = true; paint(); return; }
+      if ((v = b.getAttribute('data-lay'))) { _quiz.layout = v === 'grid' ? 'grid' : 'list'; _dirty = true; paint(); return; }
+      if (b.id === 'gl-qz-up') { var fi = _root.querySelector('#gl-qz-file'); if (fi) { fi.value = ''; fi.click(); } return; }
+      if (b.getAttribute('data-noimg')) { _quiz.prize.image = ''; _dirty = true; paint(); return; }
       if ((v = b.getAttribute('data-tpl'))) {
         if (!TPL[v]) return;
         var t = clone(TPL[v]);
-        _quiz.theme = t.theme; _quiz.intro = Object.assign({ image: _quiz.intro.image || '' }, t.intro);
+        _quiz.theme = t.theme; _quiz.layout = t.layout || 'list'; _quiz.intro = Object.assign({ image: _quiz.intro.image || '' }, t.intro);
         _quiz.questions = t.questions; _quiz.final = t.final; _quiz.enabled = true;
         _dirty = true; paint(); return;
       }
