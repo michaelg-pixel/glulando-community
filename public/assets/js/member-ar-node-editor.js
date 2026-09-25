@@ -1,5 +1,8 @@
 /**
- * member-ar-node-editor.js v1.6 (25.09.2026)
+ * member-ar-node-editor.js v1.7 (25.09.2026)
+ * v1.7: STARTELEMENT "GEWINNSPIEL AUSGELOST". Auswahl des Gewinnspiels
+ *       (nachgeladen wie die Formularliste) und der Zielgruppe: nur
+ *       Nicht-Gewinner (Vorgabe) oder alle Teilnehmer.
  * v1.6: STARTELEMENT "LINK GEKLICKT". Feld fuer das Textstueck der
  *       Adresse. Gleiche Mindestregel wie im Backend (3 Zeichen, kein
  *       reines "https"/"www") — hier frueher und ohne verlorene Eingaben.
@@ -234,6 +237,32 @@
     }).catch(function () { /* gespeicherte Auswahl bleibt stehen */ });
   }
 
+  // ── Gewinnspiele nachladen ───────────────────────────────────────
+  /** Gleiches Verhalten wie fillForms: gespeicherte Auswahl bleibt bei Netzfehler stehen. */
+  function fillRaffles(bg) {
+    var sel = bg.querySelector('#f-raffle_id');
+    if (!sel || typeof API === 'undefined') return;
+    var cur = parseInt(sel.getAttribute('data-cur') || '0', 10) || 0;
+
+    Promise.resolve(API.get('/member/autoresponder/raffles')).then(function (r) {
+      var list = (r && r.raffles) || [];
+      if (!bg.parentNode) return;
+      var found = false;
+      var html = '<option value="0"' + (cur ? '' : ' selected') + '>\u2013 Gewinnspiel w\u00e4hlen \u2013</option>';
+      list.forEach(function (x) {
+        var id = parseInt(x.id, 10) || 0;
+        if (id === cur) found = true;
+        html += '<option value="' + id + '"' + (id === cur ? ' selected' : '') + '>' +
+          esc(x.title) + (x.status === 'drawn' ? ' (ausgelost)' : ' (l\u00e4uft)') + '</option>';
+      });
+      if (cur && !found) {
+        html += '<option value="' + cur + '" selected>Gewinnspiel #' + cur +
+          ' (nicht mehr vorhanden)</option>';
+      }
+      sel.innerHTML = html;
+    }).catch(function () { /* gespeicherte Auswahl bleibt stehen */ });
+  }
+
   // ── Felder je Typ ────────────────────────────────────────────────
   function fields(S, n) {
     var c = n.config || {};
@@ -260,6 +289,23 @@
           'Merker am Link, z.\u00a0B. ?ref=webinar \u2014 dann trifft er nur diesen einen Link. ' +
           'Klicks von Spam-Scannern werden aussortiert; der Start erfolgt deshalb ' +
           'nach etwa 2\u20133 Minuten. Sp\u00e4ter starten: "Warten" direkt dahinter h\u00e4ngen.</div>';
+    }
+    if (t === 'start_raffle') {
+      var rid = parseInt(c.raffle_id || 0, 10) || 0;
+      var who = c.who === 'all' ? 'all' : 'losers';
+      return '<div class="gl-arne-lbl">Gewinnspiel</div>' +
+        '<select class="gl-arne-sel" id="f-raffle_id" data-cur="' + rid + '">' +
+          '<option value="0"' + (rid ? '' : ' selected') + '>\u2013 Gewinnspiel w\u00e4hlen \u2013</option>' +
+          (rid ? '<option value="' + rid + '" selected>Gewinnspiel #' + rid + '</option>' : '') +
+        '</select>' +
+        '<div class="gl-arne-lbl">Wer bekommt die Kampagne?</div>' +
+        '<select class="gl-arne-sel" id="f-who">' +
+          '<option value="losers"' + (who === 'losers' ? ' selected' : '') + '>Nur Nicht-Gewinner</option>' +
+          '<option value="all"' + (who === 'all' ? ' selected' : '') + '>Alle Teilnehmer</option>' +
+        '</select>' +
+        '<div class="gl-arne-note">Startet automatisch nach der Ziehung, f\u00fcr alle best\u00e4tigten ' +
+          'Teilnehmer bis zum Teilnahmeschluss. Die Gewinner erreichst du separat \u00fcber den ' +
+          'Tag \u201egewinner-\u2026\u201c.</div>';
     }
     if (t === 'mail') {
       return '<div class="gl-arne-lbl">Betreff</div>' +
@@ -376,6 +422,10 @@
     // nicht wie oben auf 1 hochgezogen werden.
     var fid = v('form_id');
     if (fid !== undefined) c.form_id = parseInt(fid, 10) || 0;
+    var rid = v('raffle_id');
+    if (rid !== undefined) c.raffle_id = parseInt(rid, 10) || 0;
+    var who = v('who');
+    if (who !== undefined) c.who = who === 'all' ? 'all' : 'losers';
     // Ebenso die Stunde: 0 Uhr ist ein echter Zeitpunkt.
     var hr = v('hour');
     if (hr !== undefined) c.hour = Math.max(0, Math.min(23, parseInt(hr, 10) || 0));
@@ -415,6 +465,7 @@
     var bg = sheet(m.label, inner);
 
     if (n.type === 'start_doi') fillForms(bg);
+    if (n.type === 'start_raffle') fillRaffles(bg);
 
     var ch = bg.querySelector('#f-check');
     if (ch) ch.onchange = function () {
@@ -442,6 +493,13 @@
           var sv = bg.querySelector('#f-url_contains');
           if (!sv || !usableNeedle(sv.value)) {
             err('Bitte einen eindeutigen Teil des Links angeben (mind. 3 Zeichen, z.\u00a0B. ?ref=webinar)');
+            return;
+          }
+        }
+        if (n.type === 'start_raffle') {
+          var rv = bg.querySelector('#f-raffle_id');
+          if (!rv || !(parseInt(rv.value, 10) > 0)) {
+            err('Bitte ein Gewinnspiel w\u00e4hlen');
             return;
           }
         }
