@@ -1,6 +1,10 @@
 <?php
 /**
- * ArTrackingService v1.4 (25.09.2026)
+ * ArTrackingService v1.4.1 (25.09.2026)
+ *
+ * v1.4.1: Schluessel fuer die Klick-Signatur auch aus getenv() lesen —
+ *       sonst signiert der Cron mit einem Schluessel, den der Webserver
+ *       nicht sieht, und jeder Klick landet auf der Startseite.
  *
  * v1.4: DREI KORREKTUREN FUER DEN KLICK-START (start_click).
  *
@@ -261,8 +265,11 @@ class ArTrackingService
      */
     private static function sig(string $token, string $url): string
     {
-        $root = (string)($_ENV['ENCRYPTION_KEY'] ?? '');
-        if ($root === '') $root = (string)($_ENV['JWT_SECRET'] ?? '');
+        // $_ENV UND getenv(): der Cron fuellt beides, der Webserver je nach
+        // Setup nur eines davon. Liest der Versand einen anderen Schluessel
+        // als die Weiterleitung, passt keine Signatur mehr.
+        $root = (string)($_ENV['ENCRYPTION_KEY'] ?? getenv('ENCRYPTION_KEY') ?: '');
+        if ($root === '') $root = (string)($_ENV['JWT_SECRET'] ?? getenv('JWT_SECRET') ?: '');
         if ($root === '') return '';
         $key = hash_hmac('sha256', 'ar-track-click-v1', $root);
         return substr(hash_hmac('sha256', $token . '|' . $url, $key), 0, self::SIG_LEN);
