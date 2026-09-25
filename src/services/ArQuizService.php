@@ -1,14 +1,27 @@
 <?php
 /**
- * ArQuizService v1.1 (25.09.2026)
+ * ArQuizService v1.2 (25.09.2026)
+ *
+ * v1.2: GEWINNSPIEL IM VORDERGRUND + RASTER.
+ *       - Antworten wahlweise als Liste oder 2er-Raster (quadratische
+ *         Kacheln). Ungerade Anzahl: die letzte Kachel geht ueber die volle
+ *         Breite, damit kein Loch entsteht.
+ *       - Preis-Karte auf der Startseite (Bild, Preis, Wert, Teilnahmeschluss),
+ *         Preis-Chip ueber jeder Frage, kompakte Karte vor der E-Mail-Abfrage.
+ *       - Auszahlungsart: Sachpreis, Ueberweisung oder Gutschein. Wird auf der
+ *         Seite UND in den Teilnahmebedingungen genannt — einen Fitness-Tracker
+ *         zeigen und stillschweigend Geld ueberweisen waere irrefuehrend
+ *         (§ 5 UWG).
+ *       - Einwilligung bei Gewinnspiel: EIN Pflicht-Haekchen, Text wird hier
+ *         erzeugt (Teilnahme + Newsletter + Veranstalter + Themen + Widerruf +
+ *         Links). Der frei editierbare Text aus dem Formular-Editor wird dann
+ *         ersetzt — sonst koennte er der Kopplung widersprechen.
  *
  * v1.1: LANDINGPAGE. Kurz-URL (/q/{slug}, Spalte ar_forms.quiz_slug),
  *       Rechtliches (Veranstalter, Impressum, Datenschutz, verknuepftes
  *       Gewinnspiel), Footer mit Meta-Hinweis und automatisch erzeugte
  *       Teilnahmebedingungen (termsPage). Teilnehmer bekommen den Tag des
  *       verknuepften Gewinnspiels serverseitig — nur solange es offen ist.
- *       Im letzten Schritt steht offen, dass die Teilnahme ueber die
- *       Newsletter-Anmeldung laeuft (Transparenz bei der Kopplung).
  *
  * Quiz-Modus der Anmeldeformulare: Fragen mit Antworten, jede Antwort kann
  * einen Tag setzen. Die E-Mail wird erst am Ende abgefragt.
@@ -140,6 +153,9 @@ class ArQuizService
 
         $legal = is_array($in['legal'] ?? null) ? $in['legal'] : [];
         $mail  = strtolower(trim((string)($legal['email'] ?? '')));
+        $prize = is_array($in['prize'] ?? null) ? $in['prize'] : [];
+        $mode  = (string)($prize['mode'] ?? 'item');
+        if (!in_array($mode, ['item', 'cash', 'voucher'], true)) $mode = 'item';
 
         $img = trim((string)($intro['image'] ?? ''));
         $img = (preg_match('~^https://~i', $img) && filter_var($img, FILTER_VALIDATE_URL)) ? mb_substr($img, 0, 500) : '';
@@ -147,6 +163,12 @@ class ArQuizService
         return [
             'enabled'   => !empty($in['enabled']) && $qs,
             'theme'     => $theme,
+            'layout'    => ((string)($in['layout'] ?? 'list') === 'grid') ? 'grid' : 'list',
+            'prize'     => [
+                'image' => self::https($prize['image'] ?? ''),
+                'value' => max(0, min(100000, (int)($prize['value'] ?? 0))),
+                'mode'  => $mode,
+            ],
             'intro'     => [
                 'title'  => self::txt($intro['title'] ?? '', 120) ?: 'Finde heraus, was zu dir passt',
                 'text'   => self::txt($intro['text'] ?? '', 300),
@@ -167,6 +189,7 @@ class ArQuizService
                 'email'         => filter_var($mail, FILTER_VALIDATE_EMAIL) ? $mail : '',
                 'impressum_url' => self::https($legal['impressum_url'] ?? ''),
                 'privacy_url'   => self::https($legal['privacy_url'] ?? ''),
+                'topic'         => self::txt($legal['topic'] ?? '', 160),
             ],
         ];
     }
@@ -298,19 +321,22 @@ class ArQuizService
      *
      * @param bool $page true = eigene Seite (volle Hoehe), false = eingebettet
      */
-    public static function html(int $formId, array $quiz, string $formHtml, bool $page): string
+    public static function html(int $formId, array $quiz, string $formHtml, bool $page, int $wid = 0): string
     {
         $t   = self::THEMES[$quiz['theme']] ?? self::THEMES['neutral'];
         $cls = 'glq-' . $formId;
         $n   = count($quiz['questions']);
+        $pz  = self::prizeInfo($quiz, $wid);
+        $grid = ($quiz['layout'] ?? 'list') === 'grid';
 
         $h = '<div class="glq ' . $cls . ($page ? ' glq-page' : '') . '" data-glq>' . self::css($cls, $t)
            . '<div class="glq-in"><div class="glq-bar" aria-hidden="true"><i></i></div>';
 
-        // Start
+        // Start — mit Gewinnspiel steht der Preis oben, das eigene Bild entfaellt.
         $i = $quiz['intro'];
-        $h .= '<section class="glq-s on" data-glq-step>'
-            . ($i['image'] !== '' ? '<img class="glq-img" src="' . self::e($i['image']) . '" alt="">' : '')
+        $h .= '<section class="glq-s on glq-intro" data-glq-step>'
+            . ($pz ? self::prizeCard($pz, false)
+                   : ($i['image'] !== '' ? '<img class="glq-img" src="' . self::e($i['image']) . '" alt="">' : ''))
             . '<h1 class="glq-h1">' . self::e($i['title']) . '</h1>'
             . ($i['text'] !== '' ? '<p class="glq-p">' . self::e($i['text']) . '</p>' : '')
             . '<button type="button" class="glq-cta" data-glq-next>' . self::e($i['button']) . '</button>'
@@ -320,8 +346,9 @@ class ArQuizService
         // Fragen
         foreach ($quiz['questions'] as $k => $q) {
             $h .= '<section class="glq-s" data-glq-step data-q="' . self::e($q['id']) . '">'
+                . ($pz ? self::prizeChip($pz) : '')
                 . '<p class="glq-n">Frage ' . ($k + 1) . ' von ' . $n . '</p>'
-                . '<h2 class="glq-h2">' . self::e($q['text']) . '</h2><div class="glq-ans">';
+                . '<h2 class="glq-h2">' . self::e($q['text']) . '</h2><div class="glq-ans' . ($grid ? ' glq-grid' : '') . '">';
             foreach ($q['answers'] as $a) {
                 $h .= '<button type="button" class="glq-a" data-a="' . self::e($a['id']) . '">'
                     . ($a['emoji'] !== '' ? '<span class="glq-e" aria-hidden="true">' . self::e($a['emoji']) . '</span>' : '')
@@ -330,27 +357,100 @@ class ArQuizService
             $h .= '</div><button type="button" class="glq-back" data-glq-back>&larr; Zur&uuml;ck</button></section>';
         }
 
-        // Abschluss mit Formular. Bei Gewinnspiel: Kopplung offen benennen.
-        $f   = $quiz['final'];
-        $rid = (int)($quiz['legal']['raffle_id'] ?? 0);
-        $note = '';
-        if ($rid > 0) {
-            $tu = ($quiz['slug'] ?? '') !== '' ? self::base() . '/q/' . $quiz['slug'] . '/teilnahme' : '';
-            $note = '<p class="glq-legal">Die Teilnahme am Gewinnspiel erfolgt über die Anmeldung zum kostenlosen '
-                . 'E-Mail-Newsletter' . ($quiz['legal']['organizer'] !== '' ? ' von ' . self::e($quiz['legal']['organizer']) : '')
-                . '. Abmeldung jederzeit mit einem Klick.'
-                . ($tu !== '' ? ' Es gelten die <a href="' . self::e($tu) . '" target="_blank" rel="noopener">'
-                    . 'Teilnahmebedingungen</a>.' : '') . '</p>';
-        }
+        // Abschluss mit Formular. Die Kopplung steht im Einwilligungstext
+        // (consentHtml), der hier das Haekchen des Formulars ersetzt.
+        $f = $quiz['final'];
         $h .= '<section class="glq-s glq-final" data-glq-step>'
-            . '<div class="glq-check" aria-hidden="true">&#10003;</div>'
+            . ($pz ? self::prizeCard($pz, true) : '<div class="glq-check" aria-hidden="true">&#10003;</div>')
             . '<h2 class="glq-h2">' . self::e($f['title']) . '</h2>'
             . ($f['text'] !== '' ? '<p class="glq-p">' . self::e($f['text']) . '</p>' : '')
-            . $note
             . $formHtml
             . '<button type="button" class="glq-back" data-glq-back>&larr; Zur&uuml;ck</button></section>';
 
         return $h . '</div></div>';
+    }
+
+    /**
+     * Preis-Daten fuer die Anzeige, nur mit verknuepftem Gewinnspiel.
+     * @return array|null [title, image, value, mode, winners, until, running]
+     */
+    public static function prizeInfo(array $quiz, int $wid): ?array
+    {
+        $r = self::raffle((int)($quiz['legal']['raffle_id'] ?? 0), $wid);
+        if (!$r) return null;
+        $until = '';
+        try {
+            $d = new \DateTimeImmutable((string)$r->ends_at, new \DateTimeZone('UTC'));
+            $until = $d->setTimezone(new \DateTimeZone('Europe/Berlin'))->format('d.m.Y');
+        } catch (\Throwable $e) {
+            $until = '';
+        }
+        $p = $quiz['prize'] ?? [];
+        return [
+            'title'   => (string)$r->prize ?: (string)$r->title,
+            'image'   => (string)($p['image'] ?? ''),
+            'value'   => (int)($p['value'] ?? 0),
+            'mode'    => (string)($p['mode'] ?? 'item'),
+            'winners' => max(1, (int)$r->winners),
+            'until'   => $until,
+            'running' => (int)$r->running === 1,
+        ];
+    }
+
+    /** "im Wert von 199 € · per Überweisung" — gleiche Aussage wie in den Bedingungen. */
+    public static function payoutLine(array $pz): string
+    {
+        $v = $pz['value'] > 0 ? number_format($pz['value'], 0, ',', '.') . ' €' : '';
+        if ($pz['mode'] === 'cash') {
+            return $v !== '' ? 'Wert ' . $v . ' – du erhältst den Betrag per Überweisung' : 'Auszahlung per Überweisung';
+        }
+        if ($pz['mode'] === 'voucher') {
+            return $v !== '' ? 'als Gutschein im Wert von ' . $v : 'als Gutschein';
+        }
+        return $v !== '' ? 'im Wert von ' . $v : '';
+    }
+
+    private static function prizeCard(array $pz, bool $compact): string
+    {
+        $pay = self::payoutLine($pz);
+        return '<div class="glq-prize' . ($compact ? ' sm' : '') . '">'
+            . '<div class="glq-pl">&#127873; ' . ($pz['winners'] > 1 ? $pz['winners'] . '&times; zu gewinnen' : 'Zu gewinnen') . '</div>'
+            . ($pz['image'] !== '' ? '<div class="glq-pimg"><img src="' . self::e($pz['image']) . '" alt="' . self::e($pz['title']) . '"></div>' : '')
+            . '<div class="glq-pt">' . self::e($pz['title']) . '</div>'
+            . ($pay !== '' ? '<div class="glq-pv">' . self::e($pay) . '</div>' : '')
+            . (!$compact && $pz['until'] !== '' ? '<div class="glq-pu">' . ($pz['running'] ? 'Teilnahme bis ' : 'Beendet am ')
+                . self::e($pz['until']) . '</div>' : '')
+            . '</div>';
+    }
+
+    private static function prizeChip(array $pz): string
+    {
+        return '<div class="glq-chip">'
+            . ($pz['image'] !== '' ? '<img src="' . self::e($pz['image']) . '" alt="">' : '<span aria-hidden="true">&#127873;</span>')
+            . '<span>Gewinne: <b>' . self::e($pz['title']) . '</b></span></div>';
+    }
+
+    /**
+     * Einwilligungstext bei Gewinnspiel (HTML, sicher maskiert). Ersetzt den
+     * Text des Formular-Haekchens. Enthalten sein muss: Teilnahme, Newsletter,
+     * wer schreibt, worueber, Widerruf, Bedingungen, Datenschutz.
+     * Null = kein Gewinnspiel, Formulartext bleibt.
+     */
+    public static function consentHtml(array $quiz): ?string
+    {
+        $lg = $quiz['legal'] ?? [];
+        if ((int)($lg['raffle_id'] ?? 0) <= 0) return null;
+        $org   = ($lg['organizer'] ?? '') !== '' ? self::e($lg['organizer']) : 'dem Veranstalter';
+        $topic = ($lg['topic'] ?? '') !== '' ? self::e($lg['topic']) : 'Tipps, Neuigkeiten und passende Angebote';
+        $terms = ($quiz['slug'] ?? '') !== ''
+            ? '<a href="' . self::e(self::base() . '/q/' . $quiz['slug'] . '/teilnahme') . '" target="_blank" rel="noopener">Teilnahmebedingungen</a>'
+            : 'Teilnahmebedingungen';
+        $priv = ($lg['privacy_url'] ?? '') !== ''
+            ? '<a href="' . self::e($lg['privacy_url']) . '" target="_blank" rel="noopener">Datenschutzerklärung</a>'
+            : 'Datenschutzerklärung';
+        return 'Ich möchte am Gewinnspiel teilnehmen und melde mich dafür zum kostenlosen E-Mail-Newsletter von '
+            . $org . ' an (' . $topic . '). Diese Einwilligung kann ich jederzeit über den Abmeldelink in jeder '
+            . 'E-Mail widerrufen. Es gelten die ' . $terms . ' und die ' . $priv . '.';
     }
 
     /** Hintergrund fuer den <body> der eigenen Seite. */
@@ -426,8 +526,34 @@ class ArQuizService
             . 'background:var(--ac)!important;color:var(--on)!important;font-size:18px!important;font-weight:800!important;'
             . 'box-shadow:0 10px 24px -10px var(--ac)}'
             . $sc . ' [data-glf-msg]{color:var(--tx)!important}'
-            . $sc . ' .glq-legal{font-size:13px;line-height:1.55;color:var(--mu);margin:-6px 0 16px}'
-            . $sc . ' .glq-legal a{color:var(--tx)}'
+            // v1.2: mittig, Preis-Karte, Chip, Raster
+            . $sc . ' .glq-h1,' . $sc . ' .glq-h2,' . $sc . ' .glq-n,' . $sc . ' .glq-p{text-align:center}'
+            . $sc . ' .glq-back{display:block;margin:18px auto 0}'
+            . $sc . ' .glq-check{margin:0 auto 14px}'
+            . $sc . ' .glq-prize{text-align:center;background:var(--card);border:2px solid var(--ac);border-radius:calc(var(--r) + 6px);'
+            . 'padding:16px 16px 18px;margin:0 0 20px;box-shadow:0 14px 34px -18px var(--ac)}'
+            . $sc . ' .glq-prize.sm{padding:12px;margin:0 0 16px}'
+            . $sc . ' .glq-pl{display:inline-block;font-size:12px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;'
+            . 'background:var(--ac);color:var(--on);border-radius:99px;padding:5px 12px;margin:0 0 12px}'
+            . $sc . ' .glq-pimg{background:#fff;border-radius:var(--r);padding:10px;margin:0 auto 12px;max-width:260px}'
+            . $sc . ' .glq-prize.sm .glq-pimg{max-width:120px;padding:6px;margin-bottom:8px}'
+            . $sc . ' .glq-pimg img{display:block;width:100%;aspect-ratio:1/1;object-fit:contain}'
+            . $sc . ' .glq-pt{font-family:' . $t['head'] . ';font-weight:' . (int)$t['weight'] . ';font-size:22px;line-height:1.2;color:var(--tx)}'
+            . $sc . ' .glq-prize.sm .glq-pt{font-size:17px}'
+            . $sc . ' .glq-pv{font-size:14px;color:var(--mu);margin-top:4px}'
+            . $sc . ' .glq-pu{font-size:13px;font-weight:700;color:var(--ac);margin-top:8px}'
+            . $sc . ' .glq-chip{display:flex;align-items:center;justify-content:center;gap:8px;margin:0 auto 14px;'
+            . 'width:max-content;max-width:100%;background:var(--card);border:1px solid var(--ln);border-radius:99px;'
+            . 'padding:5px 12px 5px 5px;font-size:13px;color:var(--mu)}'
+            . $sc . ' .glq-chip img{width:28px;height:28px;border-radius:50%;object-fit:contain;background:#fff}'
+            . $sc . ' .glq-chip span:first-child:not(:last-child){font-size:18px;padding-left:6px}'
+            . $sc . ' .glq-chip b{color:var(--tx)}'
+            . $sc . ' .glq-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}'
+            . $sc . ' .glq-grid .glq-a{flex-direction:column;justify-content:center;text-align:center;aspect-ratio:1/1;'
+            . 'min-height:0;padding:12px 10px;gap:8px;font-size:15px}'
+            . $sc . ' .glq-grid .glq-e{font-size:38px}'
+            . $sc . ' .glq-grid .glq-a:last-child:nth-child(odd){grid-column:1/-1;aspect-ratio:auto;min-height:88px}'
+            . $sc . ' form label span a{color:var(--tx)!important}'
             . '@media (prefers-reduced-motion:reduce){' . $sc . ' .glq-s.on{animation:none}' . $sc . ' .glq-bar i{transition:none}}'
             . '</style>';
     }
@@ -498,6 +624,22 @@ class ArQuizService
         }
         $priv = $lg['privacy_url'] !== '' ? '<a href="' . self::e($lg['privacy_url']) . '">Datenschutzerklärung</a>' : 'Datenschutzerklärung';
 
+        // Auszahlungsart — muss mit der Aussage auf der Seite uebereinstimmen.
+        $pv   = (int)($quiz['prize']['value'] ?? 0);
+        $val  = $pv > 0 ? number_format($pv, 0, ',', '.') . ' €' : '';
+        $mode = (string)($quiz['prize']['mode'] ?? 'item');
+        if ($mode === 'cash') {
+            $pay = 'Der Gewinn wird nicht als Sachpreis versendet, sondern als Geldbetrag'
+                . ($val !== '' ? ' in Höhe von ' . $val : ' in Höhe des genannten Werts')
+                . ' per Überweisung auf ein vom Gewinner angegebenes Konto ausgezahlt.';
+        } elseif ($mode === 'voucher') {
+            $pay = 'Der Gewinn wird als Gutschein' . ($val !== '' ? ' im Wert von ' . $val : '')
+                . ' per E-Mail übermittelt. Eine Barauszahlung ist ausgeschlossen.';
+        } else {
+            $pay = 'Der Gewinn wird als Sachpreis an eine vom Gewinner angegebene Anschrift in Deutschland, '
+                . 'Österreich oder der Schweiz versendet. Eine Barauszahlung ist ausgeschlossen.';
+        }
+
         $sec = [
             ['1. Veranstalter', 'Veranstalter des Gewinnspiels „' . $title . '“ ist ' . $org
                 . ($addr !== '' ? ',<br>' . $addr : '') . ($mail !== '' ? '<br>E-Mail: ' . $mail : '') . '.'],
@@ -507,15 +649,17 @@ class ArQuizService
                 . 'E-Mail-Adresse eingetragen und die Anmeldung über den Link in der Bestätigungsmail bestätigt wird. '
                 . ($end !== '' ? 'Teilnahmeschluss ist der ' . $end . '. ' : '')
                 . 'Jede Person darf nur einmal teilnehmen.'],
-            ['3. Newsletter', 'Die Teilnahme erfolgt über die Anmeldung zum kostenlosen E-Mail-Newsletter von ' . $org
-                . '. Die Abmeldung ist jederzeit über den Link in jeder E-Mail möglich. Wer sich vor der Auslosung '
-                . 'abmeldet, nimmt an der Auslosung nicht mehr teil.'],
-            ['4. Gewinn und Ermittlung', 'Verlost ' . ($win === 1 ? 'wird ' : 'werden ') . $win . '× ' . $prize . '. '
+            ['3. Newsletter', 'Die Teilnahme ist mit der Anmeldung zum kostenlosen E-Mail-Newsletter von ' . $org
+                . ' verbunden' . (($lg['topic'] ?? '') !== '' ? ' (' . self::e($lg['topic']) . ')' : '')
+                . '. Die Anmeldung ist die Voraussetzung für die Teilnahme; darauf wird vor dem Absenden ausdrücklich '
+                . 'hingewiesen. Die Einwilligung kann jederzeit über den Abmeldelink in jeder E-Mail widerrufen werden. '
+                . 'Wer sich vor der Auslosung abmeldet, nimmt an der Auslosung nicht mehr teil.'],
+            ['4. Gewinn und Ermittlung', 'Verlost ' . ($win === 1 ? 'wird ' : 'werden ') . $win . '× ' . $prize
+                . ($val !== '' ? ' im Wert von je ' . $val : '') . '. ' . $pay . ' '
                 . 'Die Gewinner werden nach Teilnahmeschluss unter allen bestätigten Teilnehmern per Zufallsverfahren '
                 . 'ermittelt. Das Verfahren ist kryptografisch gesichert und nachträglich überprüfbar. Die Gewinner '
                 . 'werden per E-Mail benachrichtigt. Meldet sich ein Gewinner nicht innerhalb von 14 Tagen, verfällt '
-                . 'der Gewinn und es wird ein Ersatzgewinner ausgelost. Eine Barauszahlung oder Übertragung des '
-                . 'Gewinns ist ausgeschlossen.'],
+                . 'der Gewinn und es wird ein Ersatzgewinner ausgelost. Der Gewinn ist nicht übertragbar.'],
             ['5. Ausschluss', 'Ausgeschlossen werden Teilnehmer, die falsche Angaben machen, mehrfach oder mit '
                 . 'Wegwerf-Adressen teilnehmen, technische Hilfsmittel zur Manipulation einsetzen oder gegen diese '
                 . 'Bedingungen verstoßen. In diesen Fällen kann ein Gewinn auch nachträglich aberkannt werden.'],
