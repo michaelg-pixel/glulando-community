@@ -1,6 +1,15 @@
 <?php
 /**
- * ArFormRenderController v1.4 (25.09.2026)
+ * ArFormRenderController v1.5 (25.09.2026)
+ *
+ * v1.5: QUIZ-MODUS. Ist am Formular ein Quiz aktiv (ar_forms.quiz), wird
+ *       statt des schlichten Formulars ein Schritt-fuer-Schritt-Quiz
+ *       ausgeliefert (ArQuizService::html); das Formular selbst steckt im
+ *       letzten Schritt. Die Antworten gehen als `quiz` mit, dazu `t`
+ *       (Zeit bis zum Absenden) fuer die Bot-Zeitfalle. Auf der eigenen
+ *       Seite fuellt das Quiz den ganzen Bildschirm in der Themenfarbe.
+ *       Doppeltipp-Sperre: waehrend des Uebergangs werden weitere Tipps
+ *       ignoriert — sonst sprang ein schneller Doppeltipp eine Frage weiter.
  *
  * v1.4: META-ANBINDUNG.
  *       HERKUNFT: das Formular schickt `attr` mit — fbclid und UTM aus der
@@ -34,6 +43,7 @@ namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Services\ArFormService;
+use Glulando\Services\ArQuizService;
 
 class ArFormRenderController
 {
@@ -54,7 +64,7 @@ class ArFormRenderController
             return;
         }
         ArFormService::countUp($id, 'view');
-        echo $this->js($id, $f);
+        echo $this->js($id, $f, false);
     }
 
     /** GET /api/v1/ar/form/{id} — eigenstaendige Seite. */
@@ -74,16 +84,22 @@ class ArFormRenderController
         ArFormService::countUp($id, 'view');
 
         $pixel = $this->pixelId($id, (int)($f->webapp_id ?? 0));
+        $quiz  = $this->quiz($f);
+
+        // Quiz: randlos in der Themenfarbe, sonst die bisherige graue Buehne.
+        $body = $quiz
+            ? 'margin:0;padding:0;background:' . ArQuizService::pageBackground($quiz)
+            : 'margin:0;padding:22px;background:#f1f5f9;display:flex;justify-content:center';
 
         echo '<!doctype html><html lang="de"><head><meta charset="utf-8">'
-            . '<meta name="viewport" content="width=device-width,initial-scale=1">'
+            . '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
             . '<meta name="robots" content="noindex"><title>'
             . htmlspecialchars((string)$f->name, ENT_QUOTES, 'UTF-8') . '</title></head>'
-            . '<body style="margin:0;padding:22px;font-family:-apple-system,BlinkMacSystemFont,'
-            . '\'Segoe UI\',sans-serif;background:#f1f5f9;display:flex;justify-content:center">'
+            . '<body style="' . $body . ';font-family:-apple-system,BlinkMacSystemFont,'
+            . '\'Segoe UI\',sans-serif">'
             . '<div id="glf-' . $id . '" style="width:100%"></div>'
             . ($pixel !== '' ? $this->consent($pixel) : '')
-            . '<script>' . $this->js($id, $f) . '</script></body></html>';
+            . '<script>' . $this->js($id, $f, true) . '</script></body></html>';
     }
 
     /** GET /api/v1/ar/f/{id}/hit — zaehlt eine erfolgreiche Anmeldung. */
@@ -94,6 +110,13 @@ class ArFormRenderController
         header('Content-Type: application/json; charset=utf-8');
         header('Access-Control-Allow-Origin: *');
         echo '{"ok":true}';
+    }
+
+    /** Aktives Quiz des Formulars oder null. */
+    private function quiz(object $f): ?array
+    {
+        $q = ArQuizService::decode($f->quiz ?? null);
+        return ($q && !empty($q['enabled'])) ? $q : null;
     }
 
     // ────────────────────────────────────────────── Pixel und Einwilligung
@@ -166,7 +189,7 @@ class ArFormRenderController
 
     // ────────────────────────────────────────────── Erzeugung
 
-    private function js(int $id, object $f): string
+    private function js(int $id, object $f, bool $page): string
     {
         $p    = ArFormService::present($f, true);
         $wid  = (int)($f->webapp_id ?? 0);
@@ -185,8 +208,12 @@ class ArFormRenderController
 
         $flags = JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES;
 
+        $form = $this->html($id, $p);
+        $quiz = $this->quiz($f);
+        $h    = $quiz ? ArQuizService::html($id, $quiz, $form, $page) : $form;
+
         return '(function(){var C=' . json_encode($cfg, $flags) . ','
-            . 'H=' . json_encode($this->html($id, $p), $flags) . ';' . self::RUNTIME . '})();';
+            . 'H=' . json_encode($h, $flags) . ';' . self::RUNTIME . '})();';
     }
 
     /**
@@ -195,6 +222,7 @@ class ArFormRenderController
      *
      * attr (v1.4): fbclid/UTM aus der Adresse, _fbc/_fbp aus Cookies,
      * Seiten-URL ohne Fragment, event_id, Einwilligung (mc).
+     * quiz/t (v1.5): Antworten {frage: antwort} und Zeit bis zum Absenden.
      */
     private const RUNTIME = <<<'JS'
 var m=document.getElementById('glf-'+C.id);
@@ -205,6 +233,24 @@ m.innerHTML=H;
 var fo=m.querySelector('form');if(!fo){return;}
 var ms=m.querySelector('[data-glf-msg]');
 function say(t){if(ms){ms.textContent=t;}}
+var T0=Date.now(),QA={},Q=m.querySelector('[data-glq]');
+if(Q){(function(){
+ var S=Q.querySelectorAll('[data-glq-step]'),cur=0,lock=false,bar=Q.querySelector('.glq-bar i');
+ function show(i){if(i<0||i>=S.length){return;}
+  S[cur].classList.remove('on');cur=i;S[cur].classList.add('on');
+  if(bar){bar.style.width=Math.round(cur/(S.length-1)*100)+'%';}
+  var r=Q.getBoundingClientRect();if(r.top<0){try{Q.scrollIntoView({behavior:'smooth',block:'start'});}catch(x){Q.scrollIntoView();}}
+  if(cur===S.length-1&&!('ontouchstart' in window)){var em=Q.querySelector('input[type="email"]');
+   if(em){setTimeout(function(){try{em.focus({preventScroll:true});}catch(x){}},350);}}}
+ Q.addEventListener('click',function(e){var t=e.target;if(!t||!t.closest){return;}
+  var a=t.closest('[data-a]');
+  if(a){if(lock){return;}var s=a.closest('[data-q]');if(!s){return;}
+   QA[s.getAttribute('data-q')]=a.getAttribute('data-a');
+   var bs=s.querySelectorAll('[data-a]');for(var k=0;k<bs.length;k++){bs[k].classList.remove('sel');}
+   a.classList.add('sel');lock=true;setTimeout(function(){lock=false;show(cur+1);},220);return;}
+  if(t.closest('[data-glq-next]')){show(cur+1);return;}
+  if(t.closest('[data-glq-back]')){show(cur-1);}});
+})();}
 function qp(k){var r=new RegExp('[?&]'+k+'=([^&#]*)').exec(location.search);
  if(!r){return '';}try{return decodeURIComponent(r[1].replace(/\+/g,' '));}catch(x){return '';}}
 function ck(k){var r=new RegExp('(?:^|; )'+k+'=([^;]*)').exec(document.cookie);return r?r[1]:'';}
@@ -235,6 +281,7 @@ fo.addEventListener('submit',function(e){
  if(!body.name&&meta.first_name){
   body.name=meta.first_name+(meta.last_name?' '+meta.last_name:'');}
  body.meta=meta;
+ body.quiz=QA;body.t=Date.now()-T0;
  var b=fo.querySelector('button[type="submit"]');
  if(b){b.disabled=true;}
  say('Wird gesendet\u2026');
