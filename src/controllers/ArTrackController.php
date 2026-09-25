@@ -1,23 +1,18 @@
 <?php
 /**
- * ArTrackController v1.1 (27.08.2026)
+ * ArTrackController v1.2 (25.09.2026)
  *
- * v1.1: Fuehrt zu Digistore24 weitergeleitete Klicks eine Klick-Kennung
- *       mit (`cid`). Ohne sie kann Digistore24 einen spaeteren Kauf nicht
- *       zurueckmelden — die Messung endet sonst beim Klick.
- *       Bewusst hier und nicht in ArTrackingService: die Zaehlung selbst
- *       bleibt unberuehrt, und faellt die Kennung aus, geht der Klick
- *       trotzdem ans Ziel (siehe ArSalesService::withCid).
+ * v1.2: KEINE OFFENE WEITERLEITUNG MEHR. Bisher sprang /t/c/ auf jede
+ *       Adresse in `u` — auch mit erfundenem Token, und bei einem Fehler
+ *       sogar ganz ohne Pruefung. Jetzt nur noch mit gueltiger Signatur
+ *       (`s`, siehe ArTrackingService v1.4). Alles andere landet auf der
+ *       Startseite: keine Sackgasse, aber auch kein Sprungbrett.
+ *       Methode und User-Agent gehen an den Bot-Filter. Gespeichert wird
+ *       davon nichts.
+ * v1.1: Klick-Kennung (`cid`) fuer Digistore24.
  *
  * Zaehlpixel und Klick-Weiterleitung fuer Kampagnen-Mails.
- *
- * Beide Endpunkte sind oeffentlich und muessen unter allen Umstaenden
- * antworten: das Pixel immer mit einem Bild, die Weiterleitung immer mit
- * einem Sprung ans Ziel. Ein Fehler in der Zaehlung darf einen Klick nie
- * ins Leere laufen lassen — der Empfaenger kann nichts dafuer.
- *
- * KEIN CACHING. Wird das Pixel zwischengespeichert, zaehlt nur die erste
- * Oeffnung und Zwischenspeicher der Anbieter verfaelschen den Rest.
+ * Beide Endpunkte muessen unter allen Umstaenden antworten.
  */
 
 namespace Glulando\Controllers;
@@ -27,7 +22,7 @@ use Glulando\Services\ArSalesService;
 
 class ArTrackController
 {
-    /** 1x1-Pixel, transparent. Bewusst im Code statt als Datei. */
+    /** 1x1-Pixel, transparent. */
     private const GIF = 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 
     /** GET /t/o/{token}.gif */
@@ -44,23 +39,33 @@ class ArTrackController
         exit;
     }
 
-    /** GET /t/c/{token}?u=… */
+    /** GET|HEAD /t/c/{token}?u=…&s=… */
     public function click(array $params = []): void
     {
         $t = (string)($params['token'] ?? '');
         $u = (string)($_GET['u'] ?? '');
+        $s = (string)($_GET['s'] ?? '');
+        $client = [
+            'method' => (string)($_SERVER['REQUEST_METHOD'] ?? 'GET'),
+            'ua'     => (string)($_SERVER['HTTP_USER_AGENT'] ?? ''),
+        ];
+
         $to = '';
-        try { $to = ArTrackingService::click($t, $u); } catch (\Throwable $e) { $to = $u; }
+        try {
+            $to = ArTrackingService::click($t, $u, $s, $client);
+        } catch (\Throwable $e) {
+            // Zaehlung kaputt: weiterleiten nur, wenn das Ziel signiert ist.
+            try { $to = ArTrackingService::verified($t, $u, $s) ? $u : ''; } catch (\Throwable $x) { $to = ''; }
+        }
 
-        // v1.1: Klick-Kennung fuer Digistore24. Fehlertolerant — der
-        // Dienst gibt das Ziel unveraendert zurueck, wenn etwas klemmt.
-        try { $to = ArSalesService::withCid($to, $t); } catch (\Throwable $e) { /* Ziel bleibt */ }
+        if ($to !== '') {
+            try { $to = ArSalesService::withCid($to, $t); } catch (\Throwable $e) { /* Ziel bleibt */ }
+        }
 
-        // Ohne gueltiges Ziel zur Startseite statt auf eine Fehlerseite —
-        // ein Klick in der Mail soll nie in einer Sackgasse enden.
         if (!preg_match('~^https?://~i', $to)) $to = 'https://' . ($_SERVER['HTTP_HOST'] ?? 'glulando.de');
 
         header('Cache-Control: no-store');
+        header('Referrer-Policy: no-referrer');
         header('Location: ' . $to, true, 302);
         exit;
     }
