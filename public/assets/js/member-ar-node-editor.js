@@ -1,5 +1,8 @@
 /**
- * member-ar-node-editor.js v1.5 (27.08.2026)
+ * member-ar-node-editor.js v1.6 (25.09.2026)
+ * v1.6: STARTELEMENT "LINK GEKLICKT". Feld fuer das Textstueck der
+ *       Adresse. Gleiche Mindestregel wie im Backend (3 Zeichen, kein
+ *       reines "https"/"www") — hier frueher und ohne verlorene Eingaben.
  * v1.5: BEDINGUNG AUF EINEN BESTIMMTEN LINK. Neue Auswahl "Bestimmten Link
  *       geklickt" mit einem Feld fuer das Textstueck der Adresse. Ohne das
  *       Feld liesse sich die neue Pruefung nur ueber die Datenbank setzen.
@@ -54,6 +57,13 @@
 
   var MONTHS = ['Januar', 'Februar', 'M\u00e4rz', 'April', 'Mai', 'Juni', 'Juli',
     'August', 'September', 'Oktober', 'November', 'Dezember'];
+
+  /** Spiegel von AutoresponderFlowSchema::usableNeedle(). */
+  function usableNeedle(v) {
+    var n = String(v || '').trim();
+    if (n.length < 3) return false;
+    return !/^(https?:?\/{0,2}|www\.?|\.?(de|com|net|org))$/i.test(n);
+  }
 
   function styles() {
     if (document.getElementById('gl-arne-styles')) return;
@@ -241,6 +251,16 @@
           'geklickt haben. "Alle Anmeldungen" nimmt jede best\u00e4tigte Anmeldung ' +
           'dieses Kontos.</div>';
     }
+    if (t === 'start_click') {
+      return '<div class="gl-arne-lbl">Der geklickte Link enth\u00e4lt</div>' +
+        '<input class="gl-arne-in" id="f-url_contains" maxlength="120" ' +
+          'placeholder="z.\u00a0B. ?ref=webinar" value="' + esc(c.url_contains || '') + '">' +
+        '<div class="gl-arne-note">Z\u00e4hlt f\u00fcr Klicks in allen Kampagnen-Mails ' +
+          'dieses Kontos (au\u00dfer dieser Kampagne selbst). Am sichersten ist ein eigener ' +
+          'Merker am Link, z.\u00a0B. ?ref=webinar \u2014 dann trifft er nur diesen einen Link. ' +
+          'Klicks von Spam-Scannern werden aussortiert; der Start erfolgt deshalb ' +
+          'nach etwa 2\u20133 Minuten. Sp\u00e4ter starten: "Warten" direkt dahinter h\u00e4ngen.</div>';
+    }
     if (t === 'mail') {
       return '<div class="gl-arne-lbl">Betreff</div>' +
         '<input class="gl-arne-in" id="f-subject" maxlength="200" value="' +
@@ -415,6 +435,13 @@
           var uv = bg.querySelector('#f-url_contains');
           if (cv && cv.value === 'clicked_url' && (!uv || !uv.value.trim())) {
             err('Bitte angeben, was der Link enthalten soll');
+            return;
+          }
+        }
+        if (n.type === 'start_click') {
+          var sv = bg.querySelector('#f-url_contains');
+          if (!sv || !usableNeedle(sv.value)) {
+            err('Bitte einen eindeutigen Teil des Links angeben (mind. 3 Zeichen, z.\u00a0B. ?ref=webinar)');
             return;
           }
         }
