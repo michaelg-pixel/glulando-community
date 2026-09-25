@@ -1,6 +1,14 @@
 <?php
 /**
- * AutoresponderFlowSchema v1.9 (25.09.2026)
+ * AutoresponderFlowSchema v2.0 (25.09.2026)
+ * v2.0: STARTELEMENT "GEWINNSPIEL AUSGELOST" (start_raffle). Schreibt nach
+ *       der Ziehung die Teilnehmer eines Gewinnspiels ein — wahlweise alle
+ *       oder nur die Nicht-Gewinner (`who` = all|losers). Typisch: Mail
+ *       "Gewinner steht fest" plus erstes Angebot an alle, die leer
+ *       ausgegangen sind; die Gewinner laufen ueber den Gewinner-Tag.
+ *       Eingeschrieben wird von ArRaffleStartService (Cron) aus der bei der
+ *       Ziehung eingefrorenen Teilnehmerliste — nicht aus dem aktuellen Tag,
+ *       sonst kaemen Nachzuegler nach Teilnahmeschluss mit hinein.
  * v1.9: STARTELEMENT "LINK GEKLICKT" (start_click). Ein Klick auf einen
  *       bestimmten Link in irgendeiner Kampagnen-Mail des Kontos schreibt
  *       den Kontakt in diese Kampagne ein — z. B. Interesse an Angebot B
@@ -119,7 +127,8 @@ class AutoresponderFlowSchema
     public const MAX_SEQ_STEPS = 20;
 
     /** Start-Knoten: genau einer je Kampagne. */
-    private const EVENTS = ['start_doi', 'start_tag', 'start_purchase', 'start_click', 'start_manual'];
+    private const EVENTS = ['start_doi', 'start_tag', 'start_purchase', 'start_click', 'start_raffle',
+                            'start_manual'];
 
     /** Erlaubte Pruefungen der Bedingung. */
     private const CHECKS = ['opened', 'clicked', 'clicked_url', 'has_tag', 'purchased'];
@@ -131,9 +140,10 @@ class AutoresponderFlowSchema
      * WAS HIER STEHT, MUSS DER RUNNER KOENNEN. Siehe v1.7: ein Element im
      * Katalog, das ArFlowRunnerService nicht verarbeitet, wird kommentarlos
      * uebersprungen — und niemand merkt es.
-     * start_click (v1.9) braucht im Runner keinen eigenen Fall: Start-Knoten
-     * schalten dort ohnehin nur ueber 'out' weiter. Eingeschrieben wird von
-     * ArClickStartService.
+     * start_click (v1.9) und start_raffle (v2.0) brauchen im Runner keinen
+     * eigenen Fall: Start-Knoten schalten dort ohnehin nur ueber 'out'
+     * weiter. Eingeschrieben wird von ArClickStartService bzw.
+     * ArRaffleStartService.
      */
     public static function catalog(): array
     {
@@ -146,6 +156,9 @@ class AutoresponderFlowSchema
              'hint' => 'Startet bei verbuchtem Kauf.', 'ports' => ['out']],
             ['type' => 'start_click',    'group' => 'event',  'label' => 'Link geklickt',
              'hint' => 'Startet, wenn ein Kontakt einen bestimmten Link in einer Kampagnen-Mail klickt.',
+             'ports' => ['out']],
+            ['type' => 'start_raffle',   'group' => 'event',  'label' => 'Gewinnspiel ausgelost',
+             'hint' => "Startet nach der Ziehung f\u{00FC}r die Teilnehmer eines Gewinnspiels.",
              'ports' => ['out']],
             ['type' => 'start_manual',   'group' => 'event',  'label' => 'Nur manuell',
              'hint' => 'Du buchst Kontakte selbst ein.', 'ports' => ['out']],
@@ -287,6 +300,9 @@ class AutoresponderFlowSchema
                     'msg' => 'Dem Startelement fehlt ein eindeutiger Textteil des Links '
                         . '(mind. 3 Zeichen, z. B. ?ref=webinar).'];
             }
+            if ($n['type'] === 'start_raffle' && (int)($n['config']['raffle_id'] ?? 0) <= 0) {
+                return ['ok' => false, 'msg' => 'Dem Startelement fehlt das Gewinnspiel.'];
+            }
             if (in_array($n['type'], ['tag_add', 'tag_remove'], true)
                 && ($n['config']['tag'] ?? '') === '') {
                 return ['ok' => false, 'msg' => 'Einem Tag-Element fehlt der Tag.'];
@@ -371,6 +387,14 @@ class AutoresponderFlowSchema
             // Textstueck der Adresse, wie bei der Bedingung clicked_url.
             case 'start_click':
                 return ['url_contains' => mb_substr(trim((string)($c['url_contains'] ?? '')), 0, 120)];
+
+            // Gewinnspiel + Zielgruppe. Unbekannte Zielgruppe faellt auf
+            // "losers" — an die Gewinner geht meist eine eigene Mail.
+            case 'start_raffle':
+                return [
+                    'raffle_id' => max(0, (int)($c['raffle_id'] ?? 0)),
+                    'who'       => ($c['who'] ?? 'losers') === 'all' ? 'all' : 'losers',
+                ];
 
             // 0 = jede bestaetigte Anmeldung. Eine Nummer bindet die Kampagne
             // an genau EIN Anmeldeformular — sonst bekommt ein Kontakt, der
