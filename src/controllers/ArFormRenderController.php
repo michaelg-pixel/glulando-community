@@ -1,6 +1,11 @@
 <?php
 /**
- * ArFormRenderController v1.6 (25.09.2026)
+ * ArFormRenderController v1.7 (25.09.2026)
+ *
+ * v1.7: Quiz mit Gewinnspiel: das Einwilligungs-Haekchen bekommt den Text
+ *       aus ArQuizService::consentHtml (Teilnahme + Newsletter in EINEM
+ *       Pflicht-Haekchen). Mandant geht an ArQuizService::html fuer die
+ *       Preis-Karte.
  *
  * v1.6: LANDINGPAGE. Quiz-Seiten laufen zusaetzlich unter der Kurz-URL
  *       /q/{slug} (Dispatch in public/index.php v3.56) und bekommen einen
@@ -13,26 +18,13 @@
  *       statt des schlichten Formulars ein Schritt-fuer-Schritt-Quiz
  *       ausgeliefert (ArQuizService::html); das Formular selbst steckt im
  *       letzten Schritt. Die Antworten gehen als `quiz` mit, dazu `t`
- *       (Zeit bis zum Absenden) fuer die Bot-Zeitfalle. Auf der eigenen
- *       Seite fuellt das Quiz den ganzen Bildschirm in der Themenfarbe.
+ *       (Zeit bis zum Absenden) fuer die Bot-Zeitfalle.
  *       Doppeltipp-Sperre: waehrend des Uebergangs werden weitere Tipps
  *       ignoriert — sonst sprang ein schneller Doppeltipp eine Frage weiter.
  *
- * v1.4: META-ANBINDUNG.
- *       HERKUNFT: das Formular schickt `attr` mit — fbclid und UTM aus der
- *       Adresse der Seite, _fbc/_fbp aus den Cookies (falls ein Pixel sie
- *       gesetzt hat), die Seiten-URL und eine event_id. Das gilt fuer
- *       Einbettung UND eigene Seite. Ausgewertet in ArMetaService.
- *       EINWILLIGUNG: `mc` (Marketing-Consent) ist nur 1, wenn
- *         - auf der eigenen Formularseite der Banner akzeptiert wurde, oder
- *         - die einbettende Seite window.glfMarketingConsent = true setzt
- *           (ihr eigenes Consent-Tool weiss, ob der Besucher zugestimmt hat).
- *       Ohne Einwilligung geht nichts an Meta.
- *       PIXEL IM BROWSER nur auf der eigenen Seite und erst nach Klick auf
- *       "Akzeptieren". Auf fremden Seiten laedt das Formular nie einen
- *       Pixel — das ist Sache der einbettenden Seite.
- *       Beide Knoepfe des Banners sind gleich gross und gleich gestaltet:
- *       ein versteckter "Ablehnen"-Link waere keine freiwillige Einwilligung.
+ * v1.4: META-ANBINDUNG. `attr` (fbclid, UTM, _fbc/_fbp, URL, event_id,
+ *       Einwilligung). Pixel im Browser nur auf der eigenen Seite und erst
+ *       nach "Akzeptieren"; beide Banner-Knoepfe gleich gestaltet.
  * v1.3: Einstellung "Spalten" wirkt (siehe member-ar-form-view.js isHalf).
  * v1.2: Das Formular schickt seine eigene Nummer als `form_id` mit.
  * v1.1: Weiterleitung auf die interne Dankeseite (/api/v1/ar/danke/{id}).
@@ -150,8 +142,9 @@ class ArFormRenderController
                 $head .= '<meta name="description" content="' . $e($quiz['intro']['text']) . '">'
                     . '<meta property="og:description" content="' . $e($quiz['intro']['text']) . '">';
             }
-            if ($quiz['intro']['image'] !== '') {
-                $head .= '<meta property="og:image" content="' . $e($quiz['intro']['image']) . '">';
+            $ogImg = ($quiz['prize']['image'] ?? '') !== '' ? $quiz['prize']['image'] : $quiz['intro']['image'];
+            if ($ogImg !== '') {
+                $head .= '<meta property="og:image" content="' . $e($ogImg) . '">';
             }
             $url = ArQuizService::publicUrl($quiz);
             if ($url !== '') $head .= '<meta property="og:url" content="' . $e($url) . '">';
@@ -276,9 +269,9 @@ class ArFormRenderController
 
         $flags = JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES;
 
-        $form = $this->html($id, $p);
         $quiz = $this->quiz($f);
-        $h    = $quiz ? ArQuizService::html($id, $quiz, $form, $page) : $form;
+        $form = $this->html($id, $p, $quiz ? ArQuizService::consentHtml($quiz) : null);
+        $h    = $quiz ? ArQuizService::html($id, $quiz, $form, $page, $wid) : $form;
 
         return '(function(){var C=' . json_encode($cfg, $flags) . ','
             . 'H=' . json_encode($h, $flags) . ';' . self::RUNTIME . '})();';
@@ -379,7 +372,8 @@ JS;
 
     // ────────────────────────────────────────────── Markup
 
-    private function html(int $id, array $p): string
+    /** @param string|null $consentHtml fertiges, maskiertes HTML statt des Formulartexts */
+    private function html(int $id, array $p, ?string $consentHtml = null): string
     {
         $d = is_array($p['design'] ?? null) ? $p['design'] : [];
         $s = is_array($p['settings'] ?? null) ? $p['settings'] : [];
@@ -397,8 +391,8 @@ JS;
             if (is_array($el)) $body .= $this->element($el, $ac, $rad, $cols);
         }
 
-        $priv = trim((string)($s['privacy_url'] ?? ''));
-        $cons = $this->e((string)($s['consent_text'] ?? ''));
+        $priv = $consentHtml !== null ? '' : trim((string)($s['privacy_url'] ?? ''));
+        $cons = $consentHtml ?? $this->e((string)($s['consent_text'] ?? ''));
         if ($priv !== '') {
             $cons .= ' <a href="' . $this->e($priv) . '" target="_blank" rel="noopener" '
                 . 'style="color:inherit">Datenschutz</a>';
