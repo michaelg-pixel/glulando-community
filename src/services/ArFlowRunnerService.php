@@ -1,6 +1,15 @@
 <?php
 /**
- * ArFlowRunnerService v1.8 (04.09.2026)
+ * ArFlowRunnerService v1.9 (25.09.2026)
+ * v1.9: DOI-PFLICHT FUER JEDEN LAUF. start() sperrte bisher nur
+ *       abgemeldete, gebouncte und beschwerte Kontakte. Ein Kontakt im
+ *       Status 'pending' (DOI nicht bestaetigt) kam ueber jeden Hook
+ *       durch — setzt ein Formular oder Gewinnspiel Tags VOR der
+ *       Bestaetigung, haette eine Tag-Kampagne Werbung an eine Adresse
+ *       ohne Einwilligung geschickt. Jetzt gilt: eingeschrieben und
+ *       weitergeschaltet wird nur bei status = 'confirmed'. Wer spaeter
+ *       bestaetigt, wird von der Suche in enrollDue() nachgeholt.
+ *       step() prueft dasselbe bei jedem Schritt, nicht nur die Blockliste.
  * v1.8: DIE WEICHE "GEKAUFT" HAT NIE ZUGETROFFEN. Sie fragte
  *       contacts.meta -> $.purchased ab. Diesen Merker hat bis heute
  *       niemand geschrieben; Kaeufe landen in ar_contact_purchases. Die
@@ -84,8 +93,11 @@ class ArFlowRunnerService
     /** Hoechstens so viele Laeufe je Aufruf — der Cron laeuft minuetlich. */
     private const BATCH = 150;
 
-    /** Diese Kontaktzustaende werden nie angeschrieben. */
-    private const BLOCKED = ['unsubscribed', 'bounced', 'complained'];
+    /**
+     * Nur dieser Kontaktstatus darf angeschrieben werden (v1.9). Alles
+     * andere — pending, unsubscribed, bounced, complained — ist gesperrt.
+     */
+    private const SENDABLE = 'confirmed';
 
     /** Frueheste und spaeteste Versandstunde (Europe/Berlin). */
     private const SEND_FROM = 6;
@@ -191,7 +203,9 @@ class ArFlowRunnerService
                     $par
                 );
             } else {
-                continue; // start_purchase und start_manual kommen ueber Hooks
+                // start_purchase und start_manual kommen ueber Hooks,
+                // start_click ueber ArClickStartService.
+                continue;
             }
 
             foreach ($rows ?: [] as $c) {
@@ -267,6 +281,10 @@ class ArFlowRunnerService
     /**
      * Legt den Lauf an.
      *
+     * DOI-PFLICHT (v1.9): nur Kontakte mit status = 'confirmed'. Diese
+     * Pruefung ist die letzte Stelle vor jedem Versand und gilt fuer alle
+     * Wege hierher — Suche, Hooks, Klick-Start, manuelles Einbuchen.
+     *
      * @param bool $repeat Darf ein bereits abgeschlossener Lauf nach Ablauf
      *                     der Sperrfrist erneut starten? Nur fuer Hooks —
      *                     die Suche in enrollDue() ruft ohne auf.
@@ -280,7 +298,7 @@ class ArFlowRunnerService
             $c = $db->queryOne(
                 "SELECT status FROM contacts WHERE id = ? AND webapp_id = ? LIMIT 1", [$contactId, $wid]
             );
-            if (!$c || in_array((string)$c->status, self::BLOCKED, true)) return false;
+            if (!$c || (string)$c->status !== self::SENDABLE) return false;
 
             if ($startKey === '') {
                 $s = $db->queryOne(
@@ -392,7 +410,8 @@ class ArFlowRunnerService
         $c = $db->queryOne(
             "SELECT id, email, name, status FROM contacts WHERE id = ? LIMIT 1", [(int)$run->contact_id]
         );
-        if (!$c || in_array((string)$c->status, self::BLOCKED, true)) {
+        // v1.9: nicht nur die Blockliste — alles ausser 'confirmed' stoppt.
+        if (!$c || (string)$c->status !== self::SENDABLE) {
             self::finish($run, 'stopped');
             return ['done' => 1];
         }
