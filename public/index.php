@@ -1,6 +1,14 @@
 <?php
 /**
- * glulando.de — Application Entry Point v3.55
+ * glulando.de — Application Entry Point v3.56
+ * v3.56 25.09.2026: + Public Dispatch fuer Quiz-Landingpages /q/{slug} und
+ *         /q/{slug}/teilnahme (ArFormRenderController::quizPage/quizTerms).
+ *         Host-agnostisch (Slug ist ueber alle Konten eindeutig, Spalte
+ *         ar_forms.quiz_slug) und VOR dem Wartungsmodus: Anzeigen-Zielseiten
+ *         duerfen bei einer Wartung der Marketing-Seite nicht wegbrechen —
+ *         Meta lehnt Anzeigen mit nicht erreichbarer Zielseite ab.
+ *         Gleiche Bug-Klasse wie v3.25/v3.43/v3.45: ohne diesen Block fiele
+ *         /q/… in den SPA-Fallback (app.php).
  * v3.55 18.08.2026: + Public Dispatch fuer /wlc/go (Klick-Weiterleitung der
  *         Lead-Mail-Kampagnen, WlcGoController::go, routes-wsf.php v1.2).
  *         Die Route war im Router registriert, wurde aber fuer Nicht-/api/-
@@ -320,6 +328,22 @@ if (preg_match('#^/ref/([a-zA-Z0-9_\-]{3,100})$#', $path, $refMatch)) {
         header('Location: https://' . $host . '/register?ref=' . urlencode($refMatch[1]), true, 302);
     }
     exit;
+}
+
+// ══════════════════════════════════════════════════════════════════
+// v3.56 — QUIZ-LANDINGPAGES (host-agnostisch, vor dem Wartungsmodus)
+// /q/{slug}            → Quiz-Seite mit Footer (Meta-Hinweis, Rechtliches)
+// /q/{slug}/teilnahme  → erzeugte Teilnahmebedingungen
+// Der Slug ist ueber alle Konten eindeutig (ar_forms.quiz_slug).
+// ══════════════════════════════════════════════════════════════════
+if (preg_match('#^/q/([a-z0-9][a-z0-9\-]{1,62}[a-z0-9])(/teilnahme)?/?$#', $path, $qMatch)) {
+    try {
+        $qc = new \Glulando\Controllers\ArFormRenderController();
+        if (!empty($qMatch[2])) { $qc->quizTerms($qMatch[1]); } else { $qc->quizPage($qMatch[1]); }
+        exit;
+    } catch (\Throwable $e) {
+        error_log('[QuizPage] ' . $e->getMessage());
+    }
 }
 
 // ══════════════════════════════════════════════════════════════════
