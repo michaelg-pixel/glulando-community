@@ -1,6 +1,8 @@
 <?php
 /**
- * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.31 (25.09.2026)
+ * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.32 (25.09.2026)
+ * v1.32: + Quiz je Formular (MemberArQuizController): GET/POST
+ *       /forms/{id}/quiz. Tiefer als /forms/{id}, steht deshalb davor.
  * v1.31: + Meta-Pixel je Formular (MemberArFormPixelController).
  *       GET /forms/pixels ist statisch und steht VOR /forms/{id};
  *       /forms/{id}/pixel/test und /forms/{id}/pixel sind tiefer als
@@ -14,93 +16,40 @@
  *       Pfad, steht bei den uebrigen statischen Konto-Routen vor allen
  *       Wildcards.
  * v1.28: + GET /flows/{id}/year/mails (ArYearMailsController): die Texte
- *       der Dauer-Kampagne. Bisher standen sie nirgends — die Buehne
- *       zeichnet nur den Rahmen, die Mails liegen in der Bibliothek.
- *       Der Pfad ist tiefer als /flows/{id}/year und steht deshalb DAVOR,
- *       sonst faengt die Wildcard das Wort "mails" nicht mehr richtig ein.
+ *       der Dauer-Kampagne. Der Pfad ist tiefer als /flows/{id}/year und
+ *       steht deshalb DAVOR.
  * v1.27: + GET/POST /style (MemberArStyleController): Schreibstil des
- *       Kontos (Copywriting-Framework AIDA/PAS/BAB/HSO/4U + eigene
- *       Tonalitaet). Gilt fuer alle KI-Texter (Kampagnen-Einzelmails,
- *       Sequenz-Schritte, ganze Serien). Statischer Pfad, steht bei den
- *       uebrigen statischen Konto-Routen vor allen Wildcards.
+ *       Kontos. Statischer Pfad, steht vor allen Wildcards.
  * v1.26: + /engagement (MemberArEngagementController): Listen-Hygiene.
- *       Zeigt, wer noch reagiert, und bietet zwei Umgangsweisen mit den
- *       kalten Kontakten — merken (Rueckhol-Kampagne) oder ausmustern.
- *       Beim eigenen Postal-Server ist das kein Komfort, sondern
- *       Reputationsschutz: dauerhaft an Nie-Oeffner zu senden senkt die
- *       Zustellrate, ohne dass je eine Fehlermeldung kommt.
  *       /engagement/tag und /engagement/retire sind tiefer als
  *       /engagement und stehen deshalb davor.
- * v1.25: + GET /health/export (CSV der Sperrliste). Statischer Pfad, steht
- *       VOR /health — /health hat zwar keinen Wildcard-Nachbarn, aber die
- *       Reihenfolge bleibt damit auch dann richtig, wenn spaeter ein
- *       /health/{id} dazukommt.
- * v1.24: + GET /forms/flows (MemberArFormFlowsController): welche Kampagne
- *       startet fuer welches Anmeldeformular. Statischer Pfad, steht
- *       deshalb VOR /forms/{id} — sonst faengt die Wildcard das Wort
- *       "flows" als Id ein.
+ * v1.25: + GET /health/export (CSV der Sperrliste), steht VOR /health.
+ * v1.24: + GET /forms/flows (MemberArFormFlowsController). Statischer Pfad,
+ *       steht deshalb VOR /forms/{id}.
  * v1.23: + Kontakt-Erweiterungen (MemberArContactsExtController): Export,
  *       Sammelaktionen, endgueltiges Loeschen. /contacts/export und
- *       /contacts/bulk sind statisch und stehen VOR /contacts/{id}, sonst
- *       faengt die Wildcard die Worte "export" und "bulk" als Id ein.
- *       /contacts/{id}/delete ist tiefer als /contacts/{id} und steht
- *       deshalb ebenfalls davor.
- * v1.22: + POST /sender/test (Testmail an die eigene Kontoadresse). Steht
- *       VOR /sender, damit die Reihenfolge auch dann stimmt, wenn der
- *       Router spaeter auf Praefixe umgestellt wird.
+ *       /contacts/bulk stehen VOR /contacts/{id}; /contacts/{id}/delete
+ *       ist tiefer und steht ebenfalls davor.
+ * v1.22: + POST /sender/test, steht VOR /sender.
  * v1.21: + Merkmale verwalten (MemberArTagsController). /tags/manage steht
- *       VOR /tags/{id}, sonst faengt die Wildcard das Wort "manage" als Id
- *       ein. Das bestehende GET /tags (schlanke Liste fuer den Filter im
- *       Kontaktbereich) bleibt unveraendert — es hat andere Aufrufer.
- * v1.20: + /imports (MemberArImportController) — Listenimport in Schritten:
- *       Auftrag anlegen, Zeilen anhaengen, pruefen, uebernehmen. Die tiefen
- *       Pfade /imports/{id}/rows|check|commit|cancel stehen VOR /imports/{id},
- *       sonst faengt die Wildcard die Worte "rows", "check", "commit" und
- *       "cancel" als Id ein.
- * v1.19: + /ai-keys (MemberArAiKeyController) — der Kunde hinterlegt seinen
- *       eigenen KI-Schluessel. Die statischen Pfade /ai-keys/test und
- *       /ai-keys/delete stehen VOR /ai-keys/{provider}, sonst faengt die
- *       Wildcard die Worte "test" und "delete" als Anbieternamen ein.
- * v1.18: + POST /flows/year und GET /flows/{id}/year (ArYearFunnelController)
- *       — Dauer-Kampagne mit Angebotsmotor. /flows/year steht bei den
- *       uebrigen statischen /flows-Pfaden VOR /flows/{id}, sonst faengt die
- *       Wildcard das Wort "year" als Id ein. /flows/{id}/year ist tiefer
- *       als /flows/{id} und steht deshalb ebenfalls davor.
- * v1.17: + GET/POST /doi (MemberArDoiController) — Betreff und Text der
- *       Bestaetigungsmail. Sie ist die erste Nachricht, die ein neuer
- *       Kontakt vom Kunden bekommt; bisher stand sie fest im Quelltext.
- *       Statische Route, steht vor allen Wildcards.
+ *       VOR /tags/{id}.
+ * v1.20: + /imports (MemberArImportController). Die tiefen Pfade
+ *       /imports/{id}/rows|check|commit|cancel stehen VOR /imports/{id}.
+ * v1.19: + /ai-keys (MemberArAiKeyController). /ai-keys/test und
+ *       /ai-keys/delete stehen VOR /ai-keys/{provider}.
+ * v1.18: + POST /flows/year und GET /flows/{id}/year (ArYearFunnelController).
+ * v1.17: + GET/POST /doi (MemberArDoiController).
  * v1.16: + POST /flows/{id}/delete als Zwilling zu DELETE /flows/{id}.
- *       Gleicher Grund wie bei /status: DELETE kommt nicht durch jeden
- *       Proxy, und nicht jede Fassung des API-Clients hat API.delete.
- * v1.15: + POST /flows/ai/rewrite — eine einzelne Mail neu schreiben lassen.
- *       Steht bei den anderen tiefen /flows/ai-Pfaden, also vor /flows/ai.
- * v1.14: + POST /flows/ai/preview — Entwurf der KI-Kampagne ansehen, bevor
- *       etwas angelegt wird. Steht VOR /flows/ai (tiefere Pfade zuerst).
- * v1.13: + POST /flows/ai (ArFunnelAiController). Erzeugt aus dem Link einer
- *       Verkaufsseite eine komplette Kampagne. Die Route steht VOR allen
- *       /flows/{id}-Wildcards, sonst faengt die Wildcard das Wort "ai" als
- *       Id ein.
- * v1.12: + Formular-Editor (MemberArFormsController) auf /forms. Der alte
- *       Pfad /form (Einbettungscode fuer ein schlichtes Standardformular)
- *       bleibt unveraendert — wer nur ein Feld braucht, soll nicht durch
- *       einen Editor muessen. /forms steht davor, /forms/{id} hinter der
- *       statischen Sammelroute.
- * v1.11: + Mehrfach-Absender (MemberArSendersController) auf /senders und
- *       /domains. Die alten Einzahl-Pfade /sender und /domain bleiben
- *       registriert und unveraendert — bestehende Oberflaechen und der
- *       laufende Versand duerfen davon nichts merken.
- * v1.10: + Anmeldeformular (MemberAutoresponderFormController). Nur lesend —
- *       die Seite zeigt den Einbettungscode. Die Anmeldungen selbst nimmt
- *       der oeffentliche ArOptinController entgegen (routes-space-webhook).
- * v1.9: + Zustellbarkeit (MemberAutoresponderHealthController). Nur lesend —
- *       Sperren werden ausschliesslich aus echten Zustellereignissen
- *       gesetzt, nie per Klick aufgehoben. Deshalb bewusst kein DELETE.
+ * v1.15: + POST /flows/ai/rewrite.
+ * v1.14: + POST /flows/ai/preview.
+ * v1.13: + POST /flows/ai (ArFunnelAiController).
+ * v1.12: + Formular-Editor (MemberArFormsController) auf /forms.
+ * v1.11: + Mehrfach-Absender (MemberArSendersController) auf /senders und /domains.
+ * v1.10: + Anmeldeformular (MemberAutoresponderFormController).
+ * v1.9: + Zustellbarkeit (MemberAutoresponderHealthController).
  * v1.8: + Absenderangaben (MemberAutoresponderSenderController).
  * v1.7: + Absenderdomain (MemberAutoresponderDomainController).
  * v1.6: + POST /flows/{id}/status als Zwilling zu PATCH /flows/{id}.
- *       PUT und PATCH kommen nicht ueberall durch (Proxy, WAF, aeltere
- *       Client-Fassungen ohne API.patch).
  * v1.5: Graph-Speichern zusaetzlich per POST.
  * v1.4: + Grafische Kampagnen (MemberAutoresponderFlowController)
  * v1.3: + Sequenzen und Schritte (MemberAutoresponderSequenceController)
@@ -124,6 +73,7 @@ use Glulando\Controllers\MemberArSendersController;
 use Glulando\Controllers\MemberArFormsController;
 use Glulando\Controllers\MemberArFormFlowsController;
 use Glulando\Controllers\MemberArFormPixelController;
+use Glulando\Controllers\MemberArQuizController;
 use Glulando\Controllers\MemberArDoiController;
 use Glulando\Controllers\MemberArStyleController;
 use Glulando\Controllers\MemberArAiKeyController;
@@ -146,33 +96,24 @@ return function ($router) {
         $r->post('/activate', [MemberAutoresponderController::class, 'activate']);
 
         // ── Testversand einer einzelnen Mail aus dem Editor ──────────
-        // Bewusst ohne Bezug zu Kampagne oder Kontakt: geprueft wird der
-        // Stand im Editor, auch ungespeichert.
         $r->post('/testmail', [MemberArTestMailController::class, 'send']);
 
         // ── Listen-Hygiene (aktiv / lauwarm / kalt) ──────────────────
-        // Die tieferen Pfade zuerst, siehe Kopf v1.26.
         $r->post('/engagement/tag',    [MemberArEngagementController::class, 'tag']);
         $r->post('/engagement/retire', [MemberArEngagementController::class, 'retire']);
         $r->get('/engagement',         [MemberArEngagementController::class, 'index']);
 
         // ── Merkmale (Tags) ──────────────────────────────────────────
-        // /tags = schlanke Liste fuer den Filter (Altbestand, unveraendert).
-        // /tags/manage = Verwaltung mit Zaehlern. Beide statisch und VOR
-        // /tags/{id}, sonst faengt die Wildcard das Wort "manage" ein.
         $r->get('/tags',        [MemberAutoresponderController::class, 'tags']);
         $r->get('/tags/manage', [MemberArTagsController::class, 'index']);
         $r->post('/tags',       [MemberArTagsController::class, 'store']);
 
-        // Tiefer als /tags/{id} — muss deshalb davor stehen.
         $r->post('/tags/{id}/delete', [MemberArTagsController::class, 'destroy']);
 
         $r->patch('/tags/{id}',  [MemberArTagsController::class, 'update']);
         $r->delete('/tags/{id}', [MemberArTagsController::class, 'destroy']);
 
         // ── Listenimport (Auftrag, Zeilen, Pruefung, Uebernahme) ─────
-        // Die tieferen Pfade zuerst — sonst faengt /imports/{id} die
-        // Worte "rows", "check", "commit" und "cancel" als Id ein.
         $r->get('/imports',  [MemberArImportController::class, 'index']);
         $r->post('/imports', [MemberArImportController::class, 'store']);
 
@@ -184,8 +125,6 @@ return function ($router) {
         $r->get('/imports/{id}', [MemberArImportController::class, 'show']);
 
         // ── Eigener KI-Zugang (Anthropic, OpenAI, Gemini) ────────────
-        // Die tieferen, statischen Pfade zuerst — sonst faengt
-        // /ai-keys/{provider} die Worte "test" und "delete" ein.
         $r->post('/ai-keys/test',   [MemberArAiKeyController::class, 'test']);
         $r->post('/ai-keys/delete', [MemberArAiKeyController::class, 'destroy']);
 
@@ -203,7 +142,6 @@ return function ($router) {
         $r->post('/style', [MemberArStyleController::class, 'save']);
 
         // ── Gewinnspiele (v1.30) ─────────────────────────────────────
-        // Tiefere Pfade vor /raffles/{id}.
         $r->get('/raffles',  [MemberArRafflesController::class, 'index']);
         $r->post('/raffles', [MemberArRafflesController::class, 'store']);
 
@@ -225,6 +163,10 @@ return function ($router) {
         $r->post('/forms/{id}/pixel/test', [MemberArFormPixelController::class, 'test']);
         $r->post('/forms/{id}/pixel',      [MemberArFormPixelController::class, 'save']);
 
+        // Quiz je Formular (v1.32) — tiefer als /forms/{id}, also davor.
+        $r->get('/forms/{id}/quiz',  [MemberArQuizController::class, 'show']);
+        $r->post('/forms/{id}/quiz', [MemberArQuizController::class, 'save']);
+
         $r->get('/forms/{id}',    [MemberArFormsController::class, 'show']);
         $r->delete('/forms/{id}', [MemberArFormsController::class, 'destroy']);
 
@@ -232,16 +174,13 @@ return function ($router) {
         $r->get('/form', [MemberAutoresponderFormController::class, 'show']);
 
         // ── Zustellbarkeit (Kontingent, Quoten, Sperrliste) ──────────
-        // /health/export ist der tiefere Pfad und steht deshalb zuerst.
         $r->get('/health/export', [MemberAutoresponderHealthController::class, 'export']);
         $r->get('/health',        [MemberAutoresponderHealthController::class, 'show']);
 
         // ── Mehrere Absender und Domains (aktueller Weg) ─────────────
-        // Eine Antwort fuer die ganze Seite: /senders liefert beides.
         $r->get('/senders',  [MemberArSendersController::class, 'index']);
         $r->post('/senders', [MemberArSendersController::class, 'saveSender']);
 
-        // Tiefere Pfade vor den flacheren.
         $r->post('/senders/{id}/default', [MemberArSendersController::class, 'makeDefault']);
         $r->delete('/senders/{id}',       [MemberArSendersController::class, 'deleteSender']);
 
@@ -252,7 +191,6 @@ return function ($router) {
         $r->delete('/domains/{id}',       [MemberArSendersController::class, 'deleteDomain']);
 
         // ── Einzelner Absender (Altbestand, weiter in Betrieb) ───────
-        // /sender/test ist tiefer und steht deshalb zuerst.
         $r->post('/sender/test', [MemberAutoresponderSenderController::class, 'test']);
         $r->get('/sender',       [MemberAutoresponderSenderController::class, 'show']);
         $r->post('/sender',      [MemberAutoresponderSenderController::class, 'save']);
@@ -264,14 +202,11 @@ return function ($router) {
         $r->delete('/domain',     [MemberAutoresponderDomainController::class, 'destroy']);
 
         // ── Kontakte ──────────────────────────────────────────────
-        // /contacts/export und /contacts/bulk sind statisch und MUESSEN
-        // vor /contacts/{id} stehen, sonst werden die Worte als Id gelesen.
         $r->get('/contacts',         [MemberAutoresponderController::class, 'contacts']);
         $r->get('/contacts/export',  [MemberArContactsExtController::class, 'export']);
         $r->post('/contacts/bulk',   [MemberArContactsExtController::class, 'bulk']);
         $r->post('/contacts',        [MemberAutoresponderController::class, 'store']);
 
-        // Tiefer als /contacts/{id} — muss deshalb davor stehen.
         $r->post('/contacts/{id}/delete', [MemberArContactsExtController::class, 'destroy']);
 
         $r->get('/contacts/{id}',    [MemberAutoresponderController::class, 'show']);
@@ -285,8 +220,6 @@ return function ($router) {
         $r->get('/sequences',  [MemberAutoresponderSequenceController::class, 'index']);
         $r->post('/sequences', [MemberAutoresponderSequenceController::class, 'store']);
 
-        // Tiefere Pfade vor den flacheren: /sequences/{id}/steps darf nicht
-        // versehentlich von /sequences/{id} eingefangen werden.
         $r->post('/sequences/{id}/steps',            [MemberAutoresponderSequenceController::class, 'saveStep']);
         $r->delete('/sequences/{id}/steps/{stepId}', [MemberAutoresponderSequenceController::class, 'deleteStep']);
 
@@ -295,34 +228,23 @@ return function ($router) {
         $r->delete('/sequences/{id}', [MemberAutoresponderSequenceController::class, 'destroy']);
 
         // ── Grafische Kampagnen (Buehne) ──────────────────────────
-        // /flows/catalog, /flows/ai und /flows/year MUESSEN vor /flows/{id}
-        // stehen, sonst faengt die Wildcard diese Worte als Id ein.
         $r->get('/flows',         [MemberAutoresponderFlowController::class, 'index']);
         $r->get('/flows/catalog', [MemberAutoresponderFlowController::class, 'catalog']);
         $r->post('/flows',        [MemberAutoresponderFlowController::class, 'store']);
 
-        // Komplette Kampagne aus dem Link einer Verkaufsseite.
-        // Die tieferen Pfade zuerst, sonst faengt /flows/ai sie ein.
         $r->post('/flows/ai/preview', [ArFunnelAiController::class, 'preview']);
         $r->post('/flows/ai/rewrite', [ArFunnelAiController::class, 'rewrite']);
         $r->post('/flows/ai',         [ArFunnelAiController::class, 'generate']);
 
-        // Dauer-Kampagne mit Angebotsmotor (viele Links, laeuft ueber Monate).
         $r->post('/flows/year', [ArYearFunnelController::class, 'create']);
 
-        // Tiefer als /flows/{id}/year — muss deshalb davor stehen.
         $r->get('/flows/{id}/year/mails', [ArYearMailsController::class, 'index']);
-
-        // Tiefer als /flows/{id} — muss deshalb davor stehen.
-        $r->get('/flows/{id}/year', [ArYearFunnelController::class, 'status']);
+        $r->get('/flows/{id}/year',       [ArYearFunnelController::class, 'status']);
 
         $r->put('/flows/{id}/graph',  [MemberAutoresponderFlowController::class, 'saveGraph']);
         $r->post('/flows/{id}/graph', [MemberAutoresponderFlowController::class, 'saveGraph']);
 
-        // Status schalten (Entwurf / aktiv / pausiert) — POST-Zwilling zu PATCH.
         $r->post('/flows/{id}/status', [MemberAutoresponderFlowController::class, 'update']);
-
-        // Loeschen — POST-Zwilling zu DELETE, aus demselben Grund.
         $r->post('/flows/{id}/delete', [MemberAutoresponderFlowController::class, 'destroy']);
 
         $r->get('/flows/{id}',    [MemberAutoresponderFlowController::class, 'show']);
