@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Unsubscribe Service v1.1
+ * glulando.de — Unsubscribe Service v1.2
+ * v1.2 01.10.2026: Abmeldung setzt jetzt auch contacts.status='unsubscribed'
+ *       (Scope 'all'/'marketing'). Bisher blieben abgemeldete Kontakte in
+ *       contacts auf 'confirmed' (113 Faelle) und waeren bei Newslettern
+ *       ueber die Kontaktliste erneut angeschrieben worden. Fail-silent.
+ *
  * v1.1 07.08.2026: Der Widerruf wird jetzt auch im consent_log dokumentiert.
  *       Bisher landete eine Abmeldung ausschliesslich in email_unsubscribes.
  *       Der Einwilligungs-Nachweis (SuperAdminConsentController, Art. 7
@@ -92,6 +97,8 @@ class UnsubscribeService
             );
             // v1.1: Widerruf zusaetzlich im Einwilligungs-Nachweis festhalten.
             self::logRevocation($email, $ip, $ua);
+            // v1.2: Kontaktstatus synchronisieren.
+            self::syncContacts($email, $scope);
             return true;
         } catch (\Throwable $e) {
             error_log('[Unsubscribe] DB error: ' . $e->getMessage());
@@ -128,6 +135,25 @@ class UnsubscribeService
     }
 
     // --- Helpers ---
+
+    /**
+     * v1.2: Setzt alle aktiven Kontakte dieser Adresse auf 'unsubscribed'.
+     * Nur fuer Scope 'all'/'marketing' (Newsletter-relevant). Bounced bleibt
+     * unangetastet. Kein Re-Confirm bei resubscribe (neue Einwilligung noetig).
+     */
+    private static function syncContacts(string $email, string $scope): void
+    {
+        if (!in_array($scope, ['all', 'marketing'], true)) return;
+        try {
+            Database::getInstance()->execute(
+                "UPDATE contacts SET status = 'unsubscribed', updated_at = NOW()
+                  WHERE LOWER(email) = ? AND status IN ('confirmed','pending')",
+                [$email]
+            );
+        } catch (\Throwable $e) {
+            error_log('[Unsubscribe] contacts sync failed for ' . $email . ': ' . $e->getMessage());
+        }
+    }
 
     /**
      * v1.1: Schreibt einen 'revoked'-Eintrag ins consent_log, damit der
