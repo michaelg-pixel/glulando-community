@@ -1,6 +1,9 @@
 <?php
 /**
- * routes-booking.php — Terminbuchung (Calendly-Clone) v1.8
+ * routes-booking.php — Terminbuchung (Calendly-Clone) v1.9
+ * v1.9: Datenschutz Abschnitt 6: Absatz zum erweiterten Abgleich entfernt (war im
+ *       Pixel-Code nie umgesetzt, es gehen keine Formulardaten an Meta). Neuer Absatz
+ *       zur eingebetteten Buchung (kein Pixel/Cookie im iframe, Einbetter misst selbst).
  * v1.8: Embed-Modus /termin/{slug}?embed=1 fuer das iframe aus booking-embed.js
  *       (Einbindung auf fremden Webseiten). Transparenter Hintergrund, kein
  *       eigener Pixel/Einwilligungsbanner (die Conversion feuert die
@@ -120,6 +123,7 @@ return function ($router) {
         // v1.5: Tracking-Abschnitt haengt davon ab, ob ein Meta-Pixel aktiv ist
         // v1.6: Pixel laedt nur nach Einwilligung; Widerruf ueber "Cookie-Einstellungen"
         // v1.7: erweiterter Abgleich beschrieben; Abschnitte 3 und 4 passen sich an
+        // v1.9: erweiterter Abgleich entfernt (nicht implementiert) + Embed-Hinweis
         $pxOn = BookingPixelController::forWebapp($wid)['id'] !== '';
         if ($pxOn) {
             $tracking = '<p>Mit Ihrer Einwilligung binden wir auf dieser Buchungsseite den Meta-Pixel der Meta '
@@ -128,11 +132,9 @@ return function ($router) {
                       . 'Angaben zu Browser und Endger&auml;t sowie Cookie-Kennungen an Meta &uuml;bermittelt; eine '
                       . 'Verarbeitung in den USA ist dabei m&ouml;glich. Ohne Ihre Einwilligung wird der Meta-Pixel '
                       . 'nicht geladen, die Buchung funktioniert trotzdem vollst&auml;ndig.</p>'
-                      . '<p>Wenn Sie eingewilligt haben und einen Termin buchen, werden au&szlig;erdem die im Formular '
-                      . 'angegebene E-Mail-Adresse und, falls angegeben, Ihre Telefonnummer in verschl&uuml;sselter '
-                      . '(gehashter) Form an Meta &uuml;bermittelt. Meta nutzt diese Werte, um die Buchung einem '
-                      . 'Meta-Konto zuzuordnen (erweiterter Abgleich). Der Klartext Ihrer Angaben wird dabei nicht '
-                      . '&uuml;bertragen.</p>'
+                      . '<p>Gemessen wird nur, dass eine Buchung stattgefunden hat (Ereignis und ggf. ein festgelegter '
+                      . 'Wert). Ihre Formularangaben wie Name, E-Mail-Adresse oder Telefonnummer werden nicht an Meta '
+                      . '&uuml;bermittelt.</p>'
                       . '<p>Rechtsgrundlage ist Ihre Einwilligung nach Art. 6 Abs. 1 lit. a DSGVO und &sect; 25 Abs. 1 '
                       . 'TDDDG. Sie k&ouml;nnen Ihre Einwilligung jederzeit mit Wirkung f&uuml;r die Zukunft widerrufen '
                       . '&uuml;ber den Link &bdquo;Cookie-Einstellungen&ldquo; am Ende der Buchungsseite.</p>'
@@ -148,6 +150,13 @@ return function ($router) {
                      . 'wir Sie gesondert um Ihre Einwilligung bitten.</p>';
             $thirdNote = '<p>Eine dar&uuml;ber hinausgehende Weitergabe an Dritte erfolgt nicht.</p>';
         }
+        // v1.9: Hinweis fuer die eingebettete Buchung (booking-embed.js)
+        $tracking .= '<p><strong>Eingebettete Buchung:</strong> Ist diese Buchungsseite in eine andere Webseite '
+                   . 'eingebunden, setzt sie selbst keine Cookies und l&auml;dt keinen Meta-Pixel. Die einbettende '
+                   . 'Webseite erh&auml;lt lediglich die Information, dass eine Buchung abgeschlossen wurde &ndash; ohne '
+                   . 'Ihre Formularangaben. Ob und wie sie diese Information (z.&nbsp;B. f&uuml;r Werbemessung) nutzt, '
+                   . 'richtet sich nach der Datenschutzerkl&auml;rung und Ihrer Einwilligung auf der einbettenden '
+                   . 'Webseite.</p>';
 
         if ($loc === 'jitsi') {
             $meet = '<li><strong>Video-Meeting:</strong> Das Gespr&auml;ch findet in einem Raum von Jitsi Meet '
