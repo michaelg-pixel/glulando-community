@@ -1,6 +1,12 @@
 <?php
 /**
- * routes-booking.php — Terminbuchung (Calendly-Clone) v1.7
+ * routes-booking.php — Terminbuchung (Calendly-Clone) v1.8
+ * v1.8: Embed-Modus /termin/{slug}?embed=1 fuer das iframe aus booking-embed.js
+ *       (Einbindung auf fremden Webseiten). Transparenter Hintergrund, kein
+ *       eigener Pixel/Einwilligungsbanner (die Conversion feuert die
+ *       einbettende Seite per postMessage mit ihrem eigenen Pixel),
+ *       CSP frame-ancestors *, laedt booking-embed-frame.js (Auto-Hoehe +
+ *       Buchungsmeldung). Normale Seite unveraendert.
  * v1.7: Datenschutz: erweiterter Abgleich (gehashte E-Mail/Telefon an Meta, nur mit
  *       Einwilligung) in Abschnitt 6 beschrieben; Abschnitte 3 und 4 widersprechen
  *       bei aktivem Pixel nicht mehr der Uebermittlung an Meta.
@@ -28,6 +34,7 @@
  *
  * Public:
  *   GET  /termin/{slug}                          — Buchungsseite (HTML-Shell, mobil-first)
+ *   GET  /termin/{slug}?embed=1                  — Embed-Modus fuer iframe (v1.8)
  *   GET  /termin/{slug}?legal=datenschutz        — Datenschutz der Buchungsseite
  *   GET  /api/v1/booking/public/{slug}           — Konfig (inkl. questions)
  *   GET  /api/v1/booking/public/{slug}/slots     — freie Slots (?month=YYYY-MM)
@@ -285,11 +292,32 @@ return function ($router) {
 
         $slug = htmlspecialchars($rawSlug, ENT_QUOTES, 'UTF-8');
 
+        // v1.8: Embed-Modus (iframe auf fremder Webseite, booking-embed.js)
+        $embed = (($_GET['embed'] ?? '') === '1');
+
         // v1.6: Meta-Pixel nur mit hinterlegter ID, geladen erst nach Einwilligung
+        // v1.8: im Embed-Modus kein eigener Pixel/Banner — die Conversion feuert
+        //       die einbettende Seite mit ihrem eigenen Pixel (First-Party).
         $pxHead = ''; $pxBanner = ''; $pxLink = ''; $pxFoot = '';
         $px = BookingPixelController::forWebapp((int)($GLOBALS['webapp_id'] ?? 0));
-        if ($px['id'] !== '') {
+        if (!$embed && $px['id'] !== '') {
             [$pxHead, $pxBanner, $pxLink, $pxFoot] = $bkConsent($px, $slug);
+        }
+
+        $embHead = ''; $embFoot = ''; $bodyCls = '';
+        if ($embed) {
+            header('Content-Security-Policy: frame-ancestors *');
+            $embCfg = json_encode(
+                ['event' => $px['event'], 'value' => $px['value'], 'currency' => $px['currency']],
+                JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP
+            );
+            $embHead = '<style>body.gl-bk-embed{background:transparent;min-height:0}'
+                     . '.gl-bk-embed .bk-wrap{padding:4px 4px 0}'
+                     . '.gl-bk-embed .bk-head{padding-top:6px}'
+                     . '.gl-bk-embed .bk-foot{padding:10px 0 4px}</style>'
+                     . '<script>window.GL_BK_EMBED=' . $embCfg . ';</script>';
+            $embFoot = '<script src="/assets/js/booking-embed-frame.js?v=1"></script>';
+            $bodyCls = ' class="gl-bk-embed"';
         }
 
         header('Content-Type: text/html; charset=utf-8');
@@ -298,8 +326,8 @@ return function ($router) {
            . '<meta name="robots" content="noindex">'
            . '<title>Termin buchen</title>'
            . '<style>' . $bkCss . '</style>'
-           . $pxHead
-           . '</head><body>'
+           . $pxHead . $embHead
+           . '</head><body' . $bodyCls . '>'
            . '<div class="bk-wrap" id="gl-booking" data-slug="' . $slug . '">'
            . '<div class="bk-head" id="bk-head"></div>'
            . '<div class="bk-card"><div id="bk-app"><div class="bk-skel"></div></div></div>'
@@ -312,7 +340,7 @@ return function ($router) {
            . '</div>'
            . $pxBanner
            . '<script src="/assets/js/booking-public.js?v=5"></script>'
-           . $pxFoot
+           . $pxFoot . $embFoot
            . '</body></html>';
     });
 
