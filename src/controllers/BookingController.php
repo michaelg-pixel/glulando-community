@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — BookingController v1.3 (Calendly-Clone)
+ * glulando.de — BookingController v1.4 (Calendly-Clone)
+ * v1.4: + Option no_same_day pro Termin-Typ: Neubuchungen fruehestens ab dem
+ *       naechsten Kalendertag (Europe/Berlin). Gilt fuer Slot-Anzeige UND
+ *       serverseitig beim Buchen. Bestehende Buchungen bleiben unberuehrt.
  * v1.3: + Benutzerdefinierte Fragen pro Termin-Typ (text | radio | multi),
  *       Admin konfiguriert questions_json, Gast beantwortet im Formular,
  *       Antworten in booking_appointments.answers_json ([{label,answer}]).
@@ -71,6 +74,17 @@ class BookingController
         try { $fn(new BookingMailService()); } catch (\Throwable $e) { error_log('Booking notify: ' . $e->getMessage()); }
     }
 
+    /** v1.4: Fruehester buchbarer Start (Vorlauf + optional "nicht am selben Tag"). */
+    private function earliestStart(object $et, \DateTimeZone $tz): \DateTime
+    {
+        $min = (new \DateTime('now', $tz))->modify('+' . (int)$et->min_notice_min . ' minutes');
+        if (!empty($et->no_same_day)) {
+            $tomorrow = new \DateTime('tomorrow', $tz);
+            if ($min < $tomorrow) $min = $tomorrow;
+        }
+        return $min;
+    }
+
     /** v1.3: Fragen-Definition bereinigen. Max 10 Fragen, type text|radio|multi. */
     private function cleanQuestions($qs): string
     {
@@ -131,15 +145,16 @@ class BookingController
 
         $this->db->execute(
             "INSERT INTO booking_event_types
-             (webapp_id,user_id,title,slug,description,duration_min,buffer_min,min_notice_min,date_range_days,
+             (webapp_id,user_id,title,slug,description,duration_min,buffer_min,min_notice_min,no_same_day,date_range_days,
               location_type,location_value,availability_json,questions_json,color,is_active)
-             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)",
+             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)",
             [
                 $ctx['wid'], $ctx['uid'], $title, $slug,
                 trim((string)($b['description'] ?? '')),
                 max(5, min(480, (int)($b['duration_min'] ?? 30))),
                 max(0, min(120, (int)($b['buffer_min'] ?? 0))),
                 max(0, min(10080, (int)($b['min_notice_min'] ?? 60))),
+                (int)!empty($b['no_same_day']),
                 max(1, min(365, (int)($b['date_range_days'] ?? 30))),
                 in_array($b['location_type'] ?? '', ['jitsi','phone','custom','in_person'], true) ? $b['location_type'] : 'jitsi',
                 trim((string)($b['location_value'] ?? '')),
@@ -167,6 +182,7 @@ class BookingController
             'duration_min' => fn($v) => max(5, min(480, (int)$v)),
             'buffer_min' => fn($v) => max(0, min(120, (int)$v)),
             'min_notice_min' => fn($v) => max(0, min(10080, (int)$v)),
+            'no_same_day' => fn($v) => (int)!empty($v),
             'date_range_days' => fn($v) => max(1, min(365, (int)$v)),
             'location_value' => fn($v) => trim((string)$v),
             'is_active' => fn($v) => (int)!!$v,
@@ -267,7 +283,7 @@ class BookingController
         $tz = new \DateTimeZone('Europe/Berlin');
         $month = preg_match('/^\d{4}-\d{2}$/', (string)($_GET['month'] ?? '')) ? $_GET['month'] : (new \DateTime('now', $tz))->format('Y-m');
         $now = new \DateTime('now', $tz);
-        $minStart = (clone $now)->modify('+' . (int)$et->min_notice_min . ' minutes');
+        $minStart = $this->earliestStart($et, $tz); // v1.4
         $maxDate = (clone $now)->modify('+' . (int)$et->date_range_days . ' days')->setTime(23, 59, 59);
 
         $avail = json_decode((string)$et->availability_json, true) ?: [];
@@ -348,8 +364,8 @@ class BookingController
         $tz = new \DateTimeZone('Europe/Berlin');
         $start = new \DateTime("$date $time:00", $tz);
         $end = (clone $start)->modify('+' . (int)$et->duration_min . ' minutes');
-        if ($start < (new \DateTime('now', $tz))->modify('+' . (int)$et->min_notice_min . ' minutes')) {
-            Response::error('Dieser Slot liegt zu kurzfristig.', 422); return;
+        if ($start < $this->earliestStart($et, $tz)) { // v1.4
+            Response::error(!empty($et->no_same_day) ? "Termine sind fr\u{00FC}hestens ab morgen buchbar." : 'Dieser Slot liegt zu kurzfristig.', 422); return;
         }
 
         // Doppelbuchung verhindern
