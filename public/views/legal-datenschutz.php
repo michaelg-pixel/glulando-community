@@ -1,5 +1,11 @@
 <?php
 // legal-datenschutz.php — DSGVO-konforme Datenschutzerklaerung fuer Glulando Lite
+// v2.5 (2026-10-03): Abschnitt "Cookies" korrigiert — die Marketing-Seiten setzen
+//   nach Einwilligung den Meta-Pixel (_meta-pixel.php), die alte Aussage "keine
+//   Tracking-Cookies" war falsch. Neu: Meta-Pixel (Einwilligung, gemeinsame
+//   Verantwortlichkeit Art. 26) + Terminbuchung inkl. eingebetteter Buchung
+//   (booking-embed.js: nur Abschluss-Ereignis, keine Formulardaten an Meta).
+//   Einwilligungsliste ergaenzt, Stand Oktober 2026.
 // v2.4.1 (2026-07-31): Sprachkorrektur im Abschnitt Gesundheitsdaten
 //   ("findet vertraglich ausgeschlossen nicht statt" -> "ist vertraglich ausgeschlossen")
 // v2.4 (2026-07-31): + Abschnitt "Erfolgs-Tagebuch und Ernaehrungs-Journal
@@ -55,7 +61,7 @@ footer a{margin:0 4px}
 <div class="hero">
   <div class="badge">Rechtliches</div>
   <h1>Datenschutzerkl&auml;rung</h1>
-  <p style="font-size:14px;color:#888">Gem&auml;&szlig; DSGVO (EU) 2016/679 &mdash; Stand: Juli 2026</p>
+  <p style="font-size:14px;color:#888">Gem&auml;&szlig; DSGVO (EU) 2016/679 &mdash; Stand: Oktober 2026</p>
 </div>
 
 <div class="card">
@@ -85,7 +91,7 @@ footer a{margin:0 4px}
   <ul>
     <li><strong>Vertragsabwicklung</strong> (Art. 6 Abs. 1 lit. b DSGVO): Bereitstellung der Community-Plattform</li>
     <li><strong>Berechtigte Interessen</strong> (Art. 6 Abs. 1 lit. f DSGVO): Sicherheit, Betrugspr&auml;vention</li>
-    <li><strong>Einwilligung</strong> (Art. 6 Abs. 1 lit. a DSGVO): Push-Notifications, Voice-Cloning (falls genutzt)</li>
+    <li><strong>Einwilligung</strong> (Art. 6 Abs. 1 lit. a DSGVO): Push-Notifications, Voice-Cloning (falls genutzt), Meta-Pixel (Marketing-Cookies)</li>
     <li><strong>Ausdr&uuml;ckliche Einwilligung</strong> (Art. 6 Abs. 1 lit. a i.&nbsp;V.&nbsp;m. Art. 9 Abs. 2 lit. a DSGVO): Erfolgs-Tagebuch und Ern&auml;hrungs-Journal</li>
     <li><strong>Gesetzliche Pflicht</strong> (Art. 6 Abs. 1 lit. c DSGVO): Buchf&uuml;hrung, Steuerrecht</li>
   </ul>
@@ -141,7 +147,17 @@ footer a{margin:0 4px}
 
 <div class="card">
   <h2>Cookies</h2>
-  <p>Wir verwenden ausschlie&szlig;lich <strong>technisch notwendige Cookies</strong> (Session-Token, CSRF-Schutz). Es werden keine Tracking- oder Werbe-Cookies gesetzt. Eine Einwilligung ist f&uuml;r den Betrieb der Plattform nicht erforderlich (&sect; 25 Abs. 2 TDDDG).</p>
+  <p><strong>Technisch notwendige Cookies</strong> (Session-Token, CSRF-Schutz) sind f&uuml;r den Betrieb der Plattform erforderlich und ben&ouml;tigen keine Einwilligung (&sect; 25 Abs. 2 TDDDG).</p>
+  <p><strong>Marketing-Cookies</strong> setzen wir ausschlie&szlig;lich auf unseren Webseiten unter glulando.de und nur, wenn du im Cookie-Hinweis &bdquo;Alle akzeptieren&ldquo; w&auml;hlst. Ohne Einwilligung werden keine Tracking- oder Werbe-Cookies gesetzt. Innerhalb der Community-Plattform werden keine Marketing-Cookies eingesetzt.</p>
+</div>
+
+<div class="card">
+  <h2>Meta-Pixel und Terminbuchung</h2>
+  <p><strong>Meta-Pixel:</strong> Mit deiner Einwilligung binden wir den Meta-Pixel der Meta Platforms Ireland Ltd., Merrion Road, Dublin 4, Irland, ein. Damit messen wir, welche Werbeanzeigen auf Facebook und Instagram zu Seitenaufrufen, Klicks auf Terminbuchungs-Links und abgeschlossenen Terminbuchungen f&uuml;hren, und optimieren unsere Anzeigen. Dabei werden insbesondere deine IP-Adresse, Angaben zu Browser und Endger&auml;t, die aufgerufene Seite sowie Cookie-Kennungen (z.&nbsp;B. <code>_fbp</code>, <code>_fbc</code>) an Meta &uuml;bermittelt. Eine Verarbeitung in den USA durch Meta Platforms, Inc. ist m&ouml;glich.</p>
+  <p>F&uuml;r die Erhebung und &Uuml;bermittlung der Daten an Meta sind wir gemeinsam mit Meta verantwortlich (Art. 26 DSGVO); die weitere Verarbeitung erfolgt in alleiniger Verantwortung von Meta. Weitere Informationen: <a href="https://www.facebook.com/privacy/policy/" target="_blank" rel="noopener">facebook.com/privacy/policy</a>.</p>
+  <p><strong>Terminbuchung:</strong> Termine kannst du &uuml;ber unser Buchungstool buchen &mdash; entweder auf einer eigenen Buchungsseite oder direkt eingebettet in eine unserer Webseiten. Ist die Buchung eingebettet, teilt das Buchungstool unserer Webseite nach dem Absenden lediglich mit, <em>dass</em> eine Buchung abgeschlossen wurde. Liegt deine Einwilligung vor, &uuml;bermitteln wir dieses Ereignis (&bdquo;Termin gebucht&ldquo;, ggf. mit einem festgelegten Wert) &uuml;ber den Meta-Pixel an Meta. <strong>Deine Angaben aus dem Buchungsformular</strong> (Name, E-Mail-Adresse, Telefonnummer, Nachricht, Antworten) <strong>werden nicht an Meta &uuml;bermittelt.</strong> Wie wir die Buchungsdaten selbst verarbeiten, erf&auml;hrst du in den Datenschutzhinweisen, die im Buchungsformular verlinkt sind.</p>
+  <p><strong>Rechtsgrundlage:</strong> Einwilligung nach Art. 6 Abs. 1 lit. a DSGVO und &sect; 25 Abs. 1 TDDDG. Du kannst deine Einwilligung jederzeit mit Wirkung f&uuml;r die Zukunft widerrufen, indem du die gespeicherten Website-Daten f&uuml;r glulando.de in deinem Browser l&ouml;schst und beim n&auml;chsten Besuch &bdquo;Nur notwendige&ldquo; w&auml;hlst. Beim Widerruf werden die Meta-Cookies entfernt.</p>
+  <p><strong>Speicherdauer:</strong> Die Cookies <code>_fbp</code> und <code>_fbc</code> werden bis zu 90 Tage in deinem Browser gespeichert, sofern du sie nicht vorher l&ouml;schst.</p>
 </div>
 
 <div class="card">
@@ -155,6 +171,7 @@ footer a{margin:0 4px}
     <li>Tagebuch- und Ern&auml;hrungsdaten: bis zur eigenen L&ouml;schung, zum Widerruf der Einwilligung oder zur Kontol&ouml;schung</li>
     <li>Einwilligungsprotokolle: 3 Jahre nach Ende der Verarbeitung (Nachweispflicht Art. 7 Abs. 1 DSGVO)</li>
     <li>Lizenz-Validierungs-Logs: max. 90 Tage</li>
+    <li>Meta-Pixel-Cookies (<code>_fbp</code>, <code>_fbc</code>): bis zu 90 Tage, nur mit Einwilligung</li>
     <li>OpenAI API-Eingaben: max. 30 Tage bei OpenAI gespeichert (gem&auml;&szlig; OpenAI DPA)</li>
   </ul>
 </div>
