@@ -1,11 +1,12 @@
 <?php
 /**
- * glulando.de — BookingMailService v1.1 (Phase 2 Terminbuchung)
+ * glulando.de — BookingMailService v1.2 (Phase 2 Terminbuchung)
+ * v1.2: guestReminder($et, $a, 'day'|'soon') — 'soon' = Kurz-Erinnerung kurz vor Termin.
  * v1.1: + Antworten auf Custom-Fragen (answers_json) in der Host-Mail.
  * Transaktionale Mails via MailService (Mailjet):
  *  - Gast: Bestaetigung (Meet-Link, Google-Kalender-Link, Storno-Link)
  *  - Host (Admin/Ersteller des Termin-Typs): Neue Buchung / Gast hat storniert
- *  - Gast: Absage durch Host / 24h-Erinnerung (Cron)
+ *  - Gast: Absage durch Host / 24h-Erinnerung + Kurz-Erinnerung (Cron)
  * Alle Methoden werfen nie — Fehler werden geloggt (Buchung darf nie an Mail scheitern).
  */
 
@@ -44,17 +45,26 @@ class BookingMailService
         $this->safe(fn() => $this->guestCancelled($et, $a));
     }
 
-    public function guestReminder(object $et, array $a): void
+    /** $kind: 'day' = Vortag (24h), 'soon' = kurz vor Termin */
+    public function guestReminder(object $et, array $a, string $kind = 'day'): void
     {
-        $this->safe(function () use ($et, $a) {
-            $subject = "Erinnerung: {$et->title} morgen um " . $this->timeOf($a['starts_at']) . ' Uhr';
+        $this->safe(function () use ($et, $a, $kind) {
+            $soon = $kind === 'soon';
+            $time = $this->timeOf($a['starts_at']);
+            $subject = $soon
+                ? "Gleich geht's los: {$et->title} um {$time} Uhr"
+                : "Erinnerung: {$et->title} morgen um {$time} Uhr";
+            $intro = $soon
+                ? "dein Termin <strong>" . $this->esc($et->title) . "</strong> beginnt heute um {$time} Uhr:"
+                : "kurze Erinnerung an deinen Termin <strong>" . $this->esc($et->title) . "</strong>:";
             $body = "<p>Hallo " . $this->esc($a['guest_name']) . ",</p>"
-                  . "<p>kurze Erinnerung an deinen Termin <strong>" . $this->esc($et->title) . "</strong>:</p>"
+                  . "<p>{$intro}</p>"
                   . $this->detailsBox($et, $a)
                   . $this->meetBlock($a)
-                  . "<p style='font-size:13px;color:#64748b;'>Falls du nicht kannst: "
+                  . "<p style='font-size:13px;color:#64748b;'>" . ($soon ? 'Doch verhindert? ' : 'Falls du nicht kannst: ')
                   . "<a href='" . $this->cancelUrl($a) . "'>Termin stornieren</a></p>";
-            $this->mail->send($a['guest_email'], $a['guest_name'], $subject, $this->wrap('Dein Termin morgen', $body));
+            $head = $soon ? 'Dein Termin beginnt gleich' : 'Dein Termin morgen';
+            $this->mail->send($a['guest_email'], $a['guest_name'], $subject, $this->wrap($head, $body));
         });
     }
 
