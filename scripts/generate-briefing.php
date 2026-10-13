@@ -12,6 +12,10 @@
  *   - midday:   IMMER Push (Tagesueberblick zur Mittagszeit ist wichtig, auch wenn Admin arbeitet)
  *   - evening:  IMMER Push (Tages-Zusammenfassung, auch wenn Admin gerade aktiv)
  *
+ * v1.5 (2026-10-13): Briefing-Push respektiert die Admin-Preference
+ *   'admin_pushes' (users.notification_preferences). Ist sie aus, wird kein
+ *   Push gesendet (Briefing wird weiter erzeugt und im Dashboard gezeigt),
+ *   push_sent=1 verhindert Nachsenden.
  * v1.4 (2026-07-31): PUSH-FALLBACK + Selbstheilung. Ursache eines stillen
  *   Totalausfalls: PushService::sendToUser() sucht Abos strikt nach
  *   (user_id, webapp_id). Registriert der Admin sein Abo unter einer anderen
@@ -50,6 +54,7 @@ use Glulando\Core\Database;
 use Glulando\Services\AiService;
 use Glulando\Services\PushService;
 use Glulando\Services\AffiliateGapAnalyzer;
+use Glulando\Controllers\PushPreferencesController;
 
 $db   = Database::getInstance();
 $ai   = new AiService();
@@ -157,6 +162,17 @@ function sendBriefingPush(Database $db, PushService $push, ?object $admin, int $
 {
     if (!$admin || empty($admin->id)) return;
     $adminId = (int) $admin->id;
+
+    // v1.5: Admin hat Briefing-Pushes abgeschaltet (Preference 'admin_pushes').
+    // Briefing bleibt im Dashboard sichtbar; push_sent=1 verhindert Nachsenden.
+    if (!PushPreferencesController::userWants($adminId, 'admin_pushes')) {
+        $db->execute(
+            "UPDATE admin_daily_briefings SET push_sent = 1 WHERE webapp_id = ? AND briefing_date = ? AND briefing_type = ?",
+            [$wid, date('Y-m-d'), $type]
+        );
+        echo "[Push] Admin {$adminId}: Briefing-Push deaktiviert — kein Push.\n";
+        return;
+    }
 
     // FIX v2: Nur bei MORNING den Aktiv-Check machen (30 Min Toleranz),
     // Midday/Evening werden IMMER gepusht — das sind gezielte Tages-Updates
