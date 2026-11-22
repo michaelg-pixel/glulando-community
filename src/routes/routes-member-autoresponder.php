@@ -1,6 +1,7 @@
 <?php
 /**
- * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.32 (25.09.2026)
+ * routes-member-autoresponder.php — Kundenzugang Autoresponder v1.33 (22.11.2026)
+ * v1.33: + /flows/ai/jobs (ArAiJobController): KI-Entwurf im Hintergrund.
  * v1.32: + Quiz je Formular (MemberArQuizController): GET/POST
  *       /forms/{id}/quiz. Tiefer als /forms/{id}, steht deshalb davor.
  * v1.31: + Meta-Pixel je Formular (MemberArFormPixelController).
@@ -65,6 +66,7 @@
 use Glulando\Controllers\MemberAutoresponderController;
 use Glulando\Controllers\MemberAutoresponderSequenceController;
 use Glulando\Controllers\MemberAutoresponderFlowController;
+use Glulando\Controllers\ArAiJobController;
 use Glulando\Controllers\MemberAutoresponderDomainController;
 use Glulando\Controllers\MemberAutoresponderSenderController;
 use Glulando\Controllers\MemberAutoresponderHealthController;
@@ -232,6 +234,8 @@ return function ($router) {
         $r->get('/flows/catalog', [MemberAutoresponderFlowController::class, 'catalog']);
         $r->post('/flows',        [MemberAutoresponderFlowController::class, 'store']);
 
+        $r->post('/flows/ai/jobs',      [ArAiJobController::class, 'start']);
+        $r->get('/flows/ai/jobs/{id}',  [ArAiJobController::class, 'show']);
         $r->post('/flows/ai/preview', [ArFunnelAiController::class, 'preview']);
         $r->post('/flows/ai/rewrite', [ArFunnelAiController::class, 'rewrite']);
         $r->post('/flows/ai',         [ArFunnelAiController::class, 'generate']);

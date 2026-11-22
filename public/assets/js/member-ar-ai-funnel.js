@@ -1,5 +1,7 @@
 /**
- * member-ar-ai-funnel.js v1.7 (22.11.2026)
+ * member-ar-ai-funnel.js v1.8 (22.11.2026)
+ * v1.8: Entwurf als Hintergrund-Auftrag (gl-ar-ai-job.js).
+ * v1.7 (22.11.2026)
  * v1.7: FEHLER BLEIBT STEHEN. Die Ursache (kein Schluessel, Zeitlimit, ...)
  *       stand nur in einem Hinweis, der nach Sekunden verschwand. Jetzt
  *       steht sie im Statusfeld unter dem Knopf, bis neu gestartet wird.
@@ -316,7 +318,13 @@
     btn.textContent = 'Arbeitet\u2026';
     var tick = ticker(box);
 
-    var out = await post('/member/autoresponder/flows/ai/preview', { url: url, extra: extra });
+    var out;
+    if (window.GLArAiJob) {
+      var jr = await window.GLArAiJob.draft(url, extra);
+      out = jr.draft ? { r: { draft: jr.draft, url: jr.url }, m: '' } : { r: null, m: jr.error || '' };
+    } else {
+      out = await post('/member/autoresponder/flows/ai/preview', { url: url, extra: extra });
+    }
 
     clearInterval(tick);
     busy = false;

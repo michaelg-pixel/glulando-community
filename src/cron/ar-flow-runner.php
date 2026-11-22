@@ -1,6 +1,7 @@
 <?php
 /**
- * ar-flow-runner.php v1.0 (03.09.2026)
+ * ar-flow-runner.php v1.1 (22.11.2026)
+ * v1.1: + ArAiJobService::sweep() — KI-Entwuerfe im Hintergrund nachholen.
  *
  * WARUM DIESE DATEI: der Aufbau der Dauer-Kampagnen (Links einlesen,
  * Mailtexte schreiben, Wochenbericht) lag ausschliesslich in
@@ -77,6 +78,16 @@ function runArFlowYear(): void
 
     flock($fp, LOCK_UN);
     fclose($fp);
+
+    // KI-Entwuerfe, die nach der Antwort nicht starten konnten (v1.1).
+    // Hinter der Sperre: ein Entwurf braucht Minuten und darf den
+    // Versand der naechsten Laeufe nicht aufhalten. Doppelte Arbeit
+    // verhindert der atomare Claim in ArAiJobService::run().
+    try {
+        \Glulando\Services\ArAiJobService::sweep();
+    } catch (\Throwable $e) {
+        error_log('ar-flow-runner ai-jobs: ' . $e->getMessage());
+    }
 }
 
 }

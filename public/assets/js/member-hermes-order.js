@@ -1,5 +1,7 @@
 /**
- * member-hermes-order.js v1.0 (22.11.2026)
+ * member-hermes-order.js v1.1 (22.11.2026)
+ * v1.1: Entwurf laeuft als Hintergrund-Auftrag (gl-ar-ai-job.js): das Handy
+ *       darf sich waehrend der Wartezeit sperren.
  *
  * AUFTRAG AN HERMES. Neben der Kugel im Autoresponder sitzt ein Knopf
  * "Auftrag". Dort schreibt man einen Link und optional einen Satz dazu,
@@ -125,15 +127,13 @@
     var go = document.getElementById('gl-hzo-go');
     if (go) { go.disabled = true; go.textContent = 'Arbeitet…'; }
     var st = document.getElementById('gl-hzo-st');
-    if (st) st.innerHTML = '<div class="gl-hzo-st">Ich lese die Seite und schreibe die Mails — das dauert ein bis drei Minuten. Bitte die Seite offen lassen.</div>';
+    if (st) st.innerHTML = '<div class="gl-hzo-st">Ich lese die Seite und schreibe die Mails — das dauert ein bis drei Minuten. Das Handy darf sich sperren, ich arbeite weiter.</div>';
 
-    API.lastError = '';
-    var r = null;
-    try { r = await API.post('/member/autoresponder/flows/ai/preview', job); } catch (e) { r = null; }
+    var r = window.GLArAiJob ? await window.GLArAiJob.draft(job.url, job.extra) : { error: 'Hintergrund-Auftrag nicht verfügbar.' };
     busy = false;
 
     if (!r || !r.draft) {
-      form(API.lastError || 'Der Entwurf konnte nicht erstellt werden.');
+      form((r && r.error) || 'Der Entwurf konnte nicht erstellt werden.');
       var again = document.getElementById('gl-hzo-in');
       if (again) again.value = (job.url + ' ' + job.extra).trim();
       return;
