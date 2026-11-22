@@ -1,6 +1,11 @@
 <?php
 /**
- * ArFlowRunnerService v1.9 (25.09.2026)
+ * ArFlowRunnerService v2.0 (22.11.2026)
+ * v2.0: NUR ANGENOMMENE MAILS ZAEHLEN. MailService::send() liefert false statt
+ *       eine Ausnahme zu werfen; sendMail() hat das ignoriert und jede Mail als
+ *       versendet gebucht (1867 Versaende ohne Zustellung, Kontakte rueckten
+ *       weiter). Jetzt: Buchung wird bei Fehlschlag zurueckgenommen, und bei
+ *       technischen Fehlern wird nach einer Stunde erneut versucht (bis 6-mal).
  * v1.9: DOI-PFLICHT FUER JEDEN LAUF. start() sperrte bisher nur
  *       abgemeldete, gebouncte und beschwerte Kontakte. Ein Kontakt im
  *       Status 'pending' (DOI nicht bestaetigt) kam ueber jeden Hook
@@ -437,6 +442,8 @@ class ArFlowRunnerService
         switch ($type) {
             case 'mail':
                 $mail = self::sendMail($run, $c, $cfg, 0) ? 1 : 0;
+                if (!$mail && self::holdForRetry($run, $ctx)) return [];
+                unset($ctx['retry']);
                 break;
 
             case 'sequence':
@@ -450,6 +457,8 @@ class ArFlowRunnerService
                     if (time() < $since + $due) { self::wait($run, $since + $due, $ctx); return []; }
 
                     $mail = self::sendMail($run, $c, $s, $i) ? 1 : 0;
+                    if (!$mail && self::holdForRetry($run, $ctx)) return [];
+                    unset($ctx['retry']);
                     $ctx['seq']   = $i + 1;
                     $ctx['since'] = time();
                     if ($ctx['seq'] < count($steps)) {
@@ -818,6 +827,8 @@ class ArFlowRunnerService
                 "text-decoration:none;font-weight:600'>" . htmlspecialchars($txt, ENT_QUOTES) . "</a></p>";
         }
 
+        $token = '';
+        self::$mailRetry = false;
         try {
             $token = ArTrackingService::register(
                 (int)$run->webapp_id, (int)$run->flow_id, (string)$run->current_key,
@@ -828,13 +839,50 @@ class ArFlowRunnerService
             error_log('[ArRun] track: ' . $e->getMessage());
         }
 
+        // MailService::send() WIRFT NICHT, es liefert false. Bisher wurde das
+        // ignoriert: jede Mail galt als versendet, auch wenn der Anbieter sie nie
+        // angenommen hat. Folge: gebuchte Versaende ohne Zustellung, Kontakte
+        // rueckten in der Kampagne weiter. Jetzt zaehlt nur eine angenommene Mail.
+        $mailer = new MailService();
+        $ok = false;
         try {
-            (new MailService())->send((string)$c->email, $name, $subject, $html);
-            return true;
+            $ok = (bool)$mailer->send((string)$c->email, $name, $subject, $html);
         } catch (\Throwable $e) {
             error_log('[ArRun] mail: ' . $e->getMessage());
-            return false;
         }
+        if ($ok) return true;
+
+        $why = $mailer->getLastError();
+        error_log('[ArRun] mail nicht versendet (' . (string)$c->email . '): ' . $why);
+        // Gebuchten Versand zurueknehmen: ohne Zustellung keine Zaehlung.
+        if ($token !== '') {
+            try {
+                Database::getInstance()->execute("DELETE FROM ar_mail_sends WHERE token = ?", [$token]);
+            } catch (\Throwable $e) { /* still */ }
+        }
+        // Dauerhafte Gruende (Sperrliste, abbestellt) nicht wiederholen,
+        // technische (Anbieter, Konfiguration) spaeter noch einmal versuchen.
+        self::$mailRetry = !preg_match('/Sperrliste|abbestellt/i', $why);
+        return false;
+    }
+
+    /** Hat der letzte fehlgeschlagene Versand Aussicht auf Erfolg beim Wiederholen? */
+    private static bool $mailRetry = false;
+    private const MAIL_RETRIES = 6;
+
+    /**
+     * Fehlgeschlagene Mail: eine Stunde warten und erneut versuchen, bis zu
+     * MAIL_RETRIES-mal. Danach wird der Kontakt wie bisher weitergeschaltet.
+     * true = der Aufrufer soll NICHT weiterschalten.
+     */
+    private static function holdForRetry(object $run, array $ctx): bool
+    {
+        if (!self::$mailRetry) return false;
+        $n = (int)($ctx['retry'] ?? 0);
+        if ($n >= self::MAIL_RETRIES) return false;
+        $ctx['retry'] = $n + 1;
+        self::wait($run, time() + 3600, $ctx);
+        return true;
     }
 
     private static function delaySeconds(int $amount, string $unit): int
