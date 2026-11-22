@@ -2,9 +2,9 @@
 /**
  * glulando.de — ArTransport v1.2 (22.11.2026)
  *
- * v1.2: + 'mailjet-smtp' (MailjetSmtpClient). Grund: api.mailjet.com bricht vom
- *       Server aus den TLS-Aufbau ab, der SMTP-Port 587 ist erreichbar.
- *       Umschalten je Konto ueber `provider` = 'mailjet-smtp'.
+ * v1.2: + 'smtp' (SmtpMailClient, AR_SMTP_* in der .env: Mailgun, Brevo, eigener
+ *       Server ...). Grund: Mailjet sperrt die Server-IP (API und SMTP).
+ *       Umschalten je Konto ueber `provider` = 'smtp'.
  *
  * v1.1: + Mailjet als dritter Weg (MailjetMailClient). Grund: SES hat den
  *       Produktionszugriff verweigert, der eigene Hetzner-Server folgt erst
@@ -42,7 +42,7 @@ class ArTransport
     public const SES     = 'ses';
     public const POSTAL  = 'postal';
     public const MAILJET = 'mailjet';
-    public const MAILJET_SMTP = 'mailjet-smtp';
+    public const SMTP    = 'smtp';
 
     /** @var array<string,object> Ein Zugang je Weg, pro Anfrage. */
     private static array $cache = [];
@@ -68,7 +68,7 @@ class ArTransport
         return match ($p) {
             self::POSTAL  => self::POSTAL,
             self::MAILJET => self::MAILJET,
-            self::MAILJET_SMTP => self::MAILJET_SMTP,
+            self::SMTP    => self::SMTP,
             default       => self::SES,
         };
     }
@@ -79,7 +79,7 @@ class ArTransport
         return match (self::nameFor($acc)) {
             self::POSTAL  => 'Eigener Mailserver',
             self::MAILJET => 'Mailjet',
-            self::MAILJET_SMTP => 'Mailjet (SMTP)',
+            self::SMTP    => 'SMTP-Relay',
             default       => 'Amazon SES',
         };
     }
@@ -91,7 +91,7 @@ class ArTransport
         $c = match ($name) {
             self::POSTAL  => new PostalMailClient(),
             self::MAILJET => new MailjetMailClient(),
-            self::MAILJET_SMTP => new MailjetSmtpClient(),
+            self::SMTP    => new SmtpMailClient(),
             default       => new AwsSesClient(),
         };
         return self::$cache[$name] = $c;

@@ -1,27 +1,28 @@
 <?php
 /**
- * glulando.de — MailjetSmtpClient v1.0 (22.11.2026)
+ * glulando.de — SmtpMailClient v1.1 (22.11.2026)
  *
- * Mailjet als Versandweg des AUTORESPONDERS ueber SMTP (in-v3.mailjet.com:587,
- * STARTTLS). Gleiche Form wie MailjetMailClient: configured() und send() mit
- * gleicher Rueckgabe, damit ArTransport sie austauschen kann.
+ * Allgemeiner SMTP-Versandweg des AUTORESPONDERS (Mailgun, Brevo, Postmark,
+ * eigener Mailserver ...). Gleiche Form wie MailjetMailClient/PostalMailClient:
+ * configured() und send() mit gleicher Rueckgabe, damit ArTransport sie
+ * austauschen kann. Umschalten je Konto: autoresponder_accounts.provider = 'smtp'.
  *
- * WARUM SMTP STATT API: Mailjets API-Server (api.mailjet.com) bricht vom
- * Hetzner/Hostinger-Server aus den TLS-Aufbau ab ("Connection reset"), der
- * SMTP-Port 587 ist erreichbar. Support war nicht zu erreichen -> SMTP.
+ * WARUM SMTP: Mailjet sperrt die Server-IP (API und SMTP). SMTP funktioniert bei
+ * jedem Anbieter gleich; ein Wechsel ist eine Einstellung in der .env.
  *
- * ZUGANGSDATEN: dieselben wie bei der API (API-Key = Benutzername, Secret-Key =
- * Passwort), Reihenfolge wie MailjetMailClient::credentials(): erst *_AR, dann
- * *_MARKETING. Es wird NICHT auf den Haupt-Account der Zugangsmails
- * ausgewichen.
+ * .env (Pflicht: HOST, USER, PASS):
+ *   AR_SMTP_HOST=smtp.eu.mailgun.org
+ *   AR_SMTP_PORT=587            (587 = STARTTLS, 465 = TLS von Anfang an)
+ *   AR_SMTP_USER=postmaster@mg.deine-domain.de
+ *   AR_SMTP_PASS=...
+ *   AR_SMTP_SECURITY=starttls   (optional: 'starttls' oder 'ssl'; Standard folgt dem Port)
  *
- * ABSENDER: Mailjet nimmt per SMTP nur Mails von bestaetigten Absendern an.
- * Eine nicht bestaetigte Adresse wird mit einem 5xx abgelehnt. Der Fehlertext
- * kommt in `error` zurueck.
+ * ABSENDER: Anbieter nehmen nur Mails von bestaetigten Domains/Absendern an. Eine
+ * Ablehnung (5xx) kommt im Feld `error` zurueck.
  *
- * TRACKING: Klick-Umschreibung AUS (X-Mailjet-TrackClick: 1), damit der
- * Abmeldelink nie umgeschrieben wird. Oeffnungen folgen dem Konto (Wert 0).
- * Mailjet-SMTP-Werte: 0 = Kontoeinstellung, 1 = aus, 2 = an.
+ * TRACKING: Klick-Umschreibung AUS, damit der Abmeldelink nie umgeschrieben wird.
+ * Bei Mailgun per Kopfzeile (X-Mailgun-Track-*), bei anderen Anbietern gilt deren
+ * Kontoeinstellung.
  *
  * FAIL-SILENT: keine Ausnahmen nach aussen. Rueckgabe wie MailjetMailClient:
  * ['ok'=>bool,'status'=>int,'body'=>array,'error'=>string,'message_id'=>string].
@@ -32,39 +33,37 @@
 
 namespace Glulando\Services;
 
-class MailjetSmtpClient
+class SmtpMailClient
 {
-    private const HOST = 'in-v3.mailjet.com';
-    private const PORT = 587;
-
-    private string $key;
-    private string $secret;
+    private string $user;
+    private string $pass;
     private string $host;
     private int $port;
-    /** 'starttls' (Standard). 'none' nur fuer Tests gegen einen lokalen Fake-Server. */
+    /** 'starttls', 'ssl' (TLS von Anfang an) oder 'none' (nur fuer Tests gegen einen lokalen Fake-Server). */
     private string $security;
 
     /** @var resource|null */
     private $fp = null;
     private string $lastReply = '';
 
-    public function __construct(?string $key = null, ?string $secret = null, ?string $host = null, ?int $port = null, string $security = 'starttls')
+    /** Ohne Argumente kommen alle Werte aus der .env (AR_SMTP_*). */
+    public function __construct(?string $user = null, ?string $pass = null, ?string $host = null, ?int $port = null, ?string $security = null)
     {
-        if ($key === null || $secret === null) {
-            $c      = MailjetMailClient::credentials();
-            $key    = $c['key'];
-            $secret = $c['secret'];
-        }
-        $this->key      = trim($key);
-        $this->secret   = trim($secret);
-        $this->host     = $host ?? self::HOST;
-        $this->port     = $port ?? self::PORT;
-        $this->security = $security;
+        $this->user = trim($user ?? (string)(getenv('AR_SMTP_USER') ?: ''));
+        $this->pass = trim($pass ?? (string)(getenv('AR_SMTP_PASS') ?: ''));
+        $this->host = trim($host ?? (string)(getenv('AR_SMTP_HOST') ?: ''));
+        $this->port = $port ?? (int)(getenv('AR_SMTP_PORT') ?: 587);
+        $sec = $security ?? strtolower(trim((string)(getenv('AR_SMTP_SECURITY') ?: '')));
+        $this->security = in_array($sec, ['starttls', 'ssl', 'none'], true) ? $sec : ($this->port === 465 ? 'ssl' : 'starttls');
     }
+
+    public function host(): string { return $this->host; }
+    public function port(): int { return $this->port; }
+    public function user(): string { return $this->user; }
 
     public function configured(): bool
     {
-        return $this->key !== '' && $this->secret !== '';
+        return $this->user !== '' && $this->pass !== '' && $this->host !== '';
     }
 
     /**
@@ -74,7 +73,7 @@ class MailjetSmtpClient
      */
     public function login(): array
     {
-        if (!$this->configured()) return ['ok' => false, 'error' => 'Mailjet ist nicht konfiguriert.'];
+        if (!$this->configured()) return ['ok' => false, 'error' => 'SMTP ist nicht konfiguriert (AR_SMTP_HOST/USER/PASS fehlen).'];
         $r = $this->open();
         $this->close();
         return $r;
@@ -99,7 +98,7 @@ class MailjetSmtpClient
             return self::fail('Absender oder Empfaenger ungueltig.', 0);
         }
         if ($subject === '' || ($html === '' && $text === '')) return self::fail('Betreff oder Inhalt fehlt.', 0);
-        if (!$this->configured()) return self::fail('Mailjet ist nicht konfiguriert (MAILJET_API_KEY_AR fehlt).', 0);
+        if (!$this->configured()) return self::fail('SMTP ist nicht konfiguriert (AR_SMTP_HOST/USER/PASS fehlen).', 0);
 
         $o = $this->open();
         if (!$o['ok']) { $this->close(); return self::fail($o['error'], 0); }
@@ -124,7 +123,7 @@ class MailjetSmtpClient
             return ['ok' => true, 'status' => 250, 'body' => [], 'error' => '', 'message_id' => mb_substr($id, 0, 120)];
         } catch (\Throwable $e) {
             $this->close();
-            error_log('[MailjetSMTP] ' . $e->getMessage());
+            error_log('[SMTP] ' . $e->getMessage());
             return self::fail('SMTP-Fehler: ' . mb_substr($e->getMessage(), 0, 150), 0);
         }
     }
@@ -135,7 +134,8 @@ class MailjetSmtpClient
     private function open(): array
     {
         $ctx = stream_context_create(['ssl' => ['verify_peer' => true, 'verify_peer_name' => true, 'peer_name' => $this->host]]);
-        $fp = @stream_socket_client("tcp://{$this->host}:{$this->port}", $errno, $errstr, 10, STREAM_CLIENT_CONNECT, $ctx);
+        $scheme = $this->security === 'ssl' ? 'ssl' : 'tcp';
+        $fp = @stream_socket_client("{$scheme}://{$this->host}:{$this->port}", $errno, $errstr, 10, STREAM_CLIENT_CONNECT, $ctx);
         if (!$fp) return ['ok' => false, 'error' => "Verbindung zu {$this->host}:{$this->port} fehlgeschlagen ({$errstr})."];
         stream_set_timeout($fp, 20);
         $this->fp = $fp;
@@ -158,10 +158,10 @@ class MailjetSmtpClient
 
         $r = $this->cmd('AUTH LOGIN', [334]);
         if (!$r['ok']) return ['ok' => false, 'error' => 'AUTH LOGIN nicht angeboten: ' . $r['text']];
-        $r = $this->cmd(base64_encode($this->key), [334]);
+        $r = $this->cmd(base64_encode($this->user), [334]);
         if (!$r['ok']) return ['ok' => false, 'error' => 'Anmeldung abgelehnt: ' . $r['text']];
-        $r = $this->cmd(base64_encode($this->secret), [235]);
-        if (!$r['ok']) return ['ok' => false, 'error' => 'Anmeldung abgelehnt (Key/Secret falsch?): ' . $r['text']];
+        $r = $this->cmd(base64_encode($this->pass), [235]);
+        if (!$r['ok']) return ['ok' => false, 'error' => 'Anmeldung abgelehnt (Benutzer/Passwort falsch?): ' . $r['text']];
 
         return ['ok' => true, 'error' => ''];
     }
@@ -222,9 +222,11 @@ class MailjetSmtpClient
             'Subject: ' . $enc($clean((string)$m['subject'])),
             'Message-ID: <' . bin2hex(random_bytes(16)) . '@' . $domain . '>',
             'MIME-Version: 1.0',
-            'X-Mailjet-TrackClick: 1',
-            'X-Mailjet-TrackOpen: 0',
         ];
+        if (stripos($this->host, 'mailgun') !== false) {
+            $h[] = 'X-Mailgun-Track-Clicks: no';
+            $h[] = 'X-Mailgun-Track-Opens: no';
+        }
         $reply = $clean((string)($m['reply_to'] ?? ''));
         if ($reply !== '' && filter_var($reply, FILTER_VALIDATE_EMAIL)) $h[] = 'Reply-To: ' . $reply;
         $unsub = $clean((string)($m['unsub_url'] ?? ''));
@@ -232,8 +234,6 @@ class MailjetSmtpClient
             $h[] = 'List-Unsubscribe: <' . $unsub . '>';
             $h[] = 'List-Unsubscribe-Post: List-Unsubscribe=One-Click';
         }
-        $cid = $clean((string)($m['custom_id'] ?? ''));
-        if ($cid !== '') $h[] = 'X-MJ-CustomID: ' . mb_substr($cid, 0, 120);
 
         $text = (string)($m['text'] ?? '');
         $html = (string)($m['html'] ?? '');
@@ -255,7 +255,7 @@ class MailjetSmtpClient
 
     private static function fail(string $err, int $status): array
     {
-        error_log('[MailjetSMTP] ' . $err);
+        error_log('[SMTP] ' . $err);
         return ['ok' => false, 'status' => $status, 'body' => [], 'error' => $err, 'message_id' => ''];
     }
 }
