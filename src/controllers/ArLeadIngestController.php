@@ -17,7 +17,9 @@
  *                      Einwilligung speichern, Tags setzen, Sequenzen und
  *                      Kampagnen starten, die auf einen NEUEN Tag hoeren.
  *   lead.unsubscribed  Kontakt sofort auf unsubscribed setzen.
- *   newsletter.approved  noch nicht unterstuetzt -> 422 (dauerhaft abgelehnt).
+ *   newsletter.approved  Newsletter speichern; ArNewsletterService::tick() (Cron,
+ *                      jede Minute) verschickt ihn ab send_at an alle bestaetigten
+ *                      Kontakte, optional nur an `audience_tags`.
  *
  * Mandant: kommt ausschliesslich aus dem Token (ar_lead_tokens.webapp_id),
  * nie aus dem Body. Ein Token kann also nie in einen fremden Mandanten
@@ -45,10 +47,11 @@ use Glulando\Services\ContactService;
 use Glulando\Services\TagService;
 use Glulando\Services\AutoresponderSequenceService;
 use Glulando\Services\ArFlowRunnerService;
+use Glulando\Services\ArNewsletterService;
 
 class ArLeadIngestController
 {
-    private const MAX_BODY = 65536;
+    private const MAX_BODY = 262144;
     private const MAX_TAGS = 30;
 
     public function receive(array $params = []): void
@@ -72,6 +75,9 @@ class ArLeadIngestController
                     return;
                 case 'lead.unsubscribed':
                     $this->unsubscribed($webappId, $d);
+                    return;
+                case 'newsletter.approved':
+                    $this->newsletter($webappId, $d);
                     return;
                 default:
                     $this->out(422, ['error' => 'unsupported_event', 'event' => $event]);
@@ -166,6 +172,13 @@ class ArLeadIngestController
         if ($id > 0) ContactService::unsubscribe($wid, $email);
         // Unbekannte Adresse ist kein Fehler: das Ziel (kein Versand) ist erreicht.
         $this->out(200, ['id' => $id > 0 ? (string)$id : null, 'status' => 'unsubscribed']);
+    }
+
+    private function newsletter(int $wid, array $d): void
+    {
+        $r = ArNewsletterService::ingest($wid, $d, $this->dbTime($d['send_at'] ?? null));
+        if (empty($r['ok'])) { $this->out(422, ['error' => (string)($r['error'] ?? 'invalid')]); return; }
+        $this->out(200, $r['body']);
     }
 
     // ────────────────────────────────────────────── intern

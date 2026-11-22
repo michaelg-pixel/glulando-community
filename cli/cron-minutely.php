@@ -185,3 +185,11 @@ try {
 } catch (\Throwable $e) {
     error_log('cron-minutely ar-flow error: ' . $e->getMessage());
 }
+
+// v2.8: Autoresponder — Wochen-Newsletter aus der Social-Media-Software
+//       (ArNewsletterService, 50 Mails pro Minute und Newsletter, eigener File-Lock).
+try {
+    \Glulando\Services\ArNewsletterService::tick();
+} catch (\Throwable $e) {
+    error_log('cron-minutely ar-newsletter error: ' . $e->getMessage());
+}
