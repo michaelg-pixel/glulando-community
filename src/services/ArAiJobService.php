@@ -63,7 +63,7 @@ class ArAiJobService
                AND created_at > DATE_SUB(NOW(), INTERVAL 15 MINUTE)", [$wid]);
         if ($open && (int)$open->n >= self::MAX_OPEN) {
             return ['ok' => false, 'msg' => 'Es laufen schon ' . self::MAX_OPEN
-                . ' Entw\u{00FC}rfe. Bitte warten, bis einer fertig ist.'];
+                . ' Entwürfe. Bitte warten, bis einer fertig ist.'];
         }
         $id = (int)$db->insert(
             "INSERT INTO ar_ai_jobs (webapp_id, user_id, kind, input_json) VALUES (?, ?, 'funnel_draft', ?)",

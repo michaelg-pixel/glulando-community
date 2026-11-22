@@ -27,7 +27,7 @@ class ArInterestController
         $sig   = (string)($post ? ($_POST['s'] ?? '') : ($_GET['s'] ?? ''));
 
         if (!Interest::validRequest($token, $key, $sig)) {
-            $this->html(400, 'Link nicht g\u{00FC}ltig', '<p>Dieser Link ist nicht (mehr) g\u{00FC}ltig.</p>');
+            $this->html(400, 'Link nicht gültig', '<p>Dieser Link ist nicht (mehr) gültig.</p>');
             return;
         }
 
@@ -40,14 +40,14 @@ class ArInterestController
                 return;
             }
             $this->html(200, 'Danke!', '<p>Notiert: <strong>' . $l . '</strong>.</p>'
-                . '<p>Du bekommst ab jetzt vor allem Beitr\u{00E4}ge zu diesem Thema. '
-                . 'Mehrere Themen sind m\u{00F6}glich \u{2014} tippe in der Mail einfach noch ein weiteres an.</p>');
+                . '<p>Du bekommst ab jetzt vor allem Beiträge zu diesem Thema. '
+                . 'Mehrere Themen sind möglich — tippe in der Mail einfach noch ein weiteres an.</p>');
             return;
         }
 
         $already = in_array($key, Interest::chosen($token), true);
         $this->html(200, 'Dein Interesse', '<p>Soll ich dir mehr zu diesem Thema schicken?</p><p class="t">' . $l . '</p>'
-            . ($already ? '<p class="s">Das hast du schon gew\u{00E4}hlt.</p>' : '')
+            . ($already ? '<p class="s">Das hast du schon gewählt.</p>' : '')
             . '<form method="post" action=""><input type="hidden" name="t" value="' . htmlspecialchars($key, ENT_QUOTES) . '">'
             . '<input type="hidden" name="s" value="' . htmlspecialchars($sig, ENT_QUOTES) . '">'
             . '<button type="submit">Ja, das interessiert mich</button></form>');
