@@ -1,5 +1,7 @@
 /**
- * member-hermes-autoresponder.js v1.1 (25.08.2026)
+ * member-hermes-autoresponder.js v1.2 (22.11.2026)
+ * v1.2: Abfrage alle 60 s statt 25 s und nie im Hintergrund-Tab. Status
+ *       und Uebersicht aendern sich nicht im Sekundentakt.
  * v1.1: Zustandsfarbe der Kugel. Rot, wenn etwas schieflaeuft
  *       (Zustellwerte im roten Bereich, Kontingent voll), gruen, wenn
  *       alles eingerichtet ist. Die Farbe bleibt stehen, solange der
@@ -19,8 +21,8 @@
  * Wer "eigene Software" gewaehlt hat, bekommt KEINE Schritt-Hinweise zum
  * Autoresponder. Hermes bleibt trotzdem erreichbar.
  *
- * Kein MutationObserver. Routenwechsel per setInterval, Daten alle 25s
- * und nur, solange die Seite offen ist.
+ * Kein MutationObserver. Routenwechsel per setInterval, Daten alle 60s
+ * und nur, solange die Seite offen UND sichtbar ist.
  */
 (function () {
   'use strict';
@@ -140,7 +142,7 @@
 
   // ── Daten holen ──────────────────────────────────────────────────
   async function check() {
-    if (_busy || !onAr()) return;
+    if (_busy || !onAr() || document.hidden) return;
     if (hz() && hz().choice() !== 'ar') return;
     if (typeof API === 'undefined' || !API.get) return;
     _busy = true;
@@ -191,7 +193,7 @@
         if (!h.choice() && !h.deferred()) h.open();
         else { h.dock(); setTimeout(check, 2500); }
       }, 900);
-      _poll = setInterval(check, 25000);
+      _poll = setInterval(check, 60000);
     } else if (!here && _on) {
       _on = false;
       if (_poll) { clearInterval(_poll); _poll = null; }

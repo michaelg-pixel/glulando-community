@@ -1,5 +1,8 @@
 /**
- * member-ar-ai-funnel.js v1.6 (27.08.2026)
+ * member-ar-ai-funnel.js v1.7 (22.11.2026)
+ * v1.7: FEHLER BLEIBT STEHEN. Die Ursache (kein Schluessel, Zeitlimit, ...)
+ *       stand nur in einem Hinweis, der nach Sekunden verschwand. Jetzt
+ *       steht sie im Statusfeld unter dem Knopf, bis neu gestartet wird.
  * v1.6: KLICKER-STRECKE IN DER VORSCHAU. Der Entwurf enthaelt jetzt eine
  *       dritte Strecke (seq3) fuer alle, die den Angebotslink geklickt
  *       haben. Ohne Anzeige waeren das Mails, die der Nutzer erst auf der
@@ -172,7 +175,8 @@
     var steps = [
       'Seite wird gelesen\u2026',
       'Angebot und Zielgruppe werden erfasst\u2026',
-      'Mails werden geschrieben \u2014 das dauert bis zu einer Minute\u2026',
+      'Hauptstrecke wird geschrieben \u2014 das dauert ein bis zwei Minuten\u2026',
+      'Nachfass-Mails werden geschrieben\u2026',
       'Fast fertig\u2026'
     ];
     var i = 0;
@@ -287,7 +291,9 @@
 
   async function post(path, body) {
     try {
-      return { r: await API.post(path, body), m: '' };
+      API.lastError = '';
+      var r = await API.post(path, body);
+      return { r: r, m: r ? '' : (API.lastError || '') };
     } catch (e) {
       return { r: null, m: (e && e.message) ? e.message : '' };
     }
@@ -321,8 +327,9 @@
     btn.textContent = 'Vorschau erstellen';
 
     if (!out.r || !out.r.draft) {
-      box.innerHTML = '';
-      err(out.m || 'Der Entwurf konnte nicht erstellt werden');
+      var msg = out.m || 'Der Entwurf konnte nicht erstellt werden';
+      box.innerHTML = '<div class="gl-araf-warn" role="alert"><strong>Nicht geklappt:</strong> ' +
+        esc(msg) + '</div>';
       return;
     }
     draft = out.r.draft;

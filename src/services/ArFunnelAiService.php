@@ -1,6 +1,11 @@
 <?php
 /**
- * ArFunnelAiService v1.7 (03.09.2026)
+ * ArFunnelAiService v1.8 (22.11.2026)
+ * v1.8: ZWEI KI-AUFRUFE STATT EINEM, KLARE FEHLER. Bis zu 12 lange Mails
+ *       in einer Antwort liefen ins Zeitlimit oder brachen mitten im JSON
+ *       ab — der Nutzer sah nur "502". Jetzt Hauptstrecke und Rest getrennt
+ *       (Texte in ArFunnelAiPrompt), kuerzere Mails, und die Meldung sagt,
+ *       ob Schluessel, Zeitlimit, Kontingent oder Abbruch die Ursache war.
  * v1.7: BRIDGE-SEITEN BRECHEN NICHT MEHR AB. Ein Digistore24-Promolink
  *       landet oft auf einer FunnelCockpit-Zwischenseite mit ~200 Zeichen
  *       Text — der Entwurf scheiterte dann an "Seite konnte nicht gelesen
@@ -67,10 +72,9 @@ class ArFunnelAiService
                 . 'kurz beschreiben.'];
         }
 
-        $data = self::ask($wid, $page, $url, $extra, $prod);
-        if (!$data) {
-            return ['ok' => false, 'msg' => 'Die KI hat keine verwertbare Antwort geliefert.'];
-        }
+        $ans = self::ask($wid, $page, $url, $extra, $prod);
+        if (isset($ans['msg'])) return ['ok' => false, 'msg' => $ans['msg']];
+        $data = $ans['data'];
 
         $data['product'] = $prod;
         $d = self::clean($data, $url);
@@ -231,84 +235,57 @@ class ArFunnelAiService
 
     // ────────────────────────────────────────────── KI
 
-    private static function ask(int $wid, string $page, string $url, string $extra, array $prod): ?array
+    /**
+     * Zwei Aufrufe: erst Seitenart und Hauptstrecke, dann der Rest (siehe
+     * ArFunnelAiPrompt). Liefert entweder die Daten oder einen Satz, der
+     * dem Nutzer sagt, WAS schiefging — ein pauschales "keine verwertbare
+     * Antwort" liess bisher offen, ob Schluessel, Zeitlimit oder Anbieter.
+     *
+     * @return array{data?:array,msg?:string}
+     */
+    private static function ask(int $wid, string $page, string $url, string $extra, array $prod): array
     {
-        $system = "Du bist E-Mail-Texter fuer den deutschen Markt (DACH). "
-            . "Du bekommst den Text einer Angebotsseite und schreibst daraus eine "
-            . "komplette E-Mail-Strecke in DEUTSCH, Du-Form, warm und konkret.\n\n"
-            . "SCHRITT 1 — Art der Seite bestimmen:\n"
-            . "- sale: die Seite verkauft etwas (Preis, Kaufen-Knopf, Bestellung).\n"
-            . "- lead: die Seite verschenkt etwas gegen die E-Mail-Adresse "
-            . "(Freebie, PDF, Checkliste, Webinar-Anmeldung, Warteliste).\n"
-            . "Im Zweifel sale.\n\n"
-            . "SCHRITT 2 — Mails schreiben. Der Ablauf verzweigt nach seq1 "
-            . "danach, ob der Empfaenger reagiert hat. Beide Wege brauchen Mails.\n\n"
-            . "BEI sale:\n"
-            . "- seq1 = 5 Mails: 1) Einstieg und Nutzen 2) Problem und Loesung "
-            . "3) Beweis/Beispiel 4) Einwaende entkraeften 5) klare Kaufaufforderung.\n"
-            . "- seq2 = 3 Mails fuer alle, die nicht gekauft haben: letzte Einwaende, "
-            . "Zusammenfassung, letzte Erinnerung.\n"
-            . "- seq3 = leeres Array.\n"
-            . "- thanks = 1 kurze Dankes-Mail nach dem Kauf.\n\n"
-            . "BEI lead:\n"
-            . "- seq1 = 4 Mails: 1) das Versprochene ausliefern, Link zuerst, kurz halten "
-            . "2) erster schneller Nutzen daraus 3) haeufigster Fehler oder Missverstaendnis "
-            . "4) weicher Hinweis auf den naechsten Schritt. In seq1 KEINE "
-            . "Kaufaufforderung, kein Preis, keine Dringlichkeit.\n"
-            . "- seq3 = 3 Mails fuer alle, die den Link GEKLICKT haben. Sie haben "
-            . "sich das Angebot bereits angesehen: 1) an das Gesehene anknuepfen und "
-            . "den groessten Nutzen vertiefen 2) ein konkretes Beispiel oder der "
-            . "haeufigste Einwand 3) klare, freundliche Handlungsaufforderung.\n"
-            . "- seq2 = 3 Mails fuer alle, die NICHT geklickt haben: 1) freundlich "
-            . "erinnern und den Nutzen neu formulieren 2) ein anderer Blickwinkel "
-            . "auf dasselbe Problem 3) letzte Erinnerung, ohne Druck.\n"
-            . "- thanks: subject und body_html leer lassen.\n\n"
-            . "IMMER:\n"
-            . "- body_html: einfaches HTML, nur <p>, <strong>, <ul>, <li>, <br>. "
-            . "150 bis 300 Woerter je Mail. {name} wird durch den Vornamen ersetzt.\n"
-            . "- Setze in jede Mail von seq1, seq2 und seq3 genau EINMAL den Platzhalter "
-            . "{{LINK}} an der Stelle, an der der Link zum Angebot stehen soll. "
-            . "ERFINDE NIEMALS URLs, Preise, Zahlen, Studien oder Testimonials, die "
-            . "nicht im Seitentext oder in den bekannten Angaben stehen.\n"
-            . "- Keine Heils-, Gesundheits- oder Einkommensversprechen (UWG). "
-            . "Keine Wortkombinationen wie 'garantiert reich' oder 'sicheres Einkommen'. "
-            . "Auch wenn im Seitentext konkrete Verdienstzahlen stehen: NICHT "
-            . "uebernehmen und nicht umschreiben.\n"
-            . "- delay_amount/delay_unit ist der Abstand zur VORHERIGEN Mail. "
-            . "Erste Mail je Strecke: 0. Danach 1 bis 2 Tage.\n\n"
-            . "Antworte AUSSCHLIESSLICH mit validem JSON, ohne Markdown:\n"
-            . '{"name":"Kampagnenname","type":"sale","tag":"kurz-slug-des-produkts",'
-            . '"seq1":[{"subject":"","body_html":"","delay_amount":0,"delay_unit":"days"}],'
-            . '"seq2":[{"subject":"","body_html":"","delay_amount":1,"delay_unit":"days"}],'
-            . '"seq3":[{"subject":"","body_html":"","delay_amount":1,"delay_unit":"days"}],'
-            . '"thanks":{"subject":"","body_html":""}}';
+        $user = ArFunnelAiPrompt::user($url, $page, $extra, $prod);
 
-        $user = "Seite: " . $url . "\n\nSeitentext:\n" . $page;
-
-        // Gesicherte Angaben aus dem Haendlersystem. Nur was hier steht, darf
-        // als Zahl genannt werden — alles andere waere geraten.
-        $facts = [];
-        if ($prod['name'] !== '')  $facts[] = 'Produktname: ' . $prod['name'];
-        if ($prod['price'] > 0)    $facts[] = 'Preis: ' . number_format($prod['price'], 2, ',', '.') . ' EUR';
-        if ($facts) {
-            $user .= "\n\nBekannte Angaben (gesichert, duerfen genannt werden):\n"
-                . implode("\n", $facts);
+        $a = self::call($wid, ArFunnelAiPrompt::partA(), $user);
+        if (isset($a['msg'])) return $a;
+        $data = $a['data'];
+        if (!is_array($data['seq1'] ?? null) || count($data['seq1']) < 2) {
+            return ['msg' => 'Die KI hat zu wenige Mails fuer die Hauptstrecke geliefert. Bitte erneut versuchen.'];
         }
-        if ($extra !== '') {
-            $user .= "\n\nZusaetzliche Vorgabe des Nutzers:\n" . mb_substr($extra, 0, 600);
-        }
+        $type = ($data['type'] ?? '') === 'lead' ? 'lead' : 'sale';
 
+        $b = self::call($wid, ArFunnelAiPrompt::partB($type),
+            $user . ArFunnelAiPrompt::seq1Subjects($data['seq1']));
+        if (isset($b['msg'])) return $b;
+
+        foreach (['seq2', 'seq3', 'thanks'] as $k) {
+            if (isset($b['data'][$k])) $data[$k] = $b['data'][$k];
+        }
+        return ['data' => $data];
+    }
+
+    /** @return array{data?:array,msg?:string} */
+    private static function call(int $wid, string $system, string $user): array
+    {
         try {
-            $ai  = new AiService();
+            $ai  = (new AiService())->setTimeout(150);
             $res = $ai->chat($system, [['role' => 'user', 'content' => $user]],
-                $ai->resolveModel($wid), $wid, 0.7, 12000);
+                $ai->resolveModel($wid), $wid, 0.7, 7000);
         } catch (\Throwable $e) {
             error_log('[ArFunnelAi] ai: ' . $e->getMessage());
-            return null;
+            return ['msg' => ArFunnelAiPrompt::explain($e->getMessage())];
         }
 
         $d = self::parseJson((string)($res['content'] ?? ''));
-        return is_array($d) ? $d : null;
+        if (is_array($d)) return ['data' => $d];
+
+        error_log('[ArFunnelAi] json: ' . (!empty($res['truncated']) ? 'abgeschnitten ' : '')
+            . mb_substr((string)($res['content'] ?? ''), 0, 300));
+        return ['msg' => !empty($res['truncated'])
+            ? 'Die Antwort der KI war zu lang und wurde abgeschnitten. Bitte erneut versuchen '
+              . 'oder im Wunschfeld kuerzere Mails verlangen.'
+            : 'Die KI hat kein lesbares Ergebnis geliefert. Bitte erneut versuchen.'];
     }
 
     private static function parseJson(string $t)

@@ -1,6 +1,9 @@
 <?php
 /**
  * glulando.de — AiService v2.9
+ * v3.0 (2026-11-22): Zeitlimit je Aufruf einstellbar (setTimeout) und
+ *       'truncated' im Ergebnis, wenn die Antwort am Token-Limit abbrach.
+ *       Lange Texte (KI-Funnel) brauchten mehr als die festen 90 s.
  * v2.9 (2026-06-26): DEFAULT_MODEL von claude-haiku-4-5 auf gpt-4o-mini
  *                  umgestellt. Grund: Calls mit leerem Model-String (z.B.
  *                  WinbackAutomationService, diverse Auto-Runner) fielen auf
@@ -36,6 +39,7 @@ use Glulando\Core\Database;
 class AiService
 {
     private Database $db;
+    private int $timeout = 90;
 
     // Base-URLs fuer OpenAI-kompatible Provider
     private const COMPATIBLE_URLS = [
@@ -49,6 +53,13 @@ class AiService
     // DSGVO-konform (OpenAI Commercial Terms). Vorher claude-haiku, was bei
     // leerem Anthropic-Guthaben jeden Default-Call still scheitern liess.
     private const DEFAULT_MODEL = 'gpt-4o-mini';
+
+    /** Zeitlimit in Sekunden fuer jeden Provider-Aufruf (10 bis 300). */
+    public function setTimeout(int $seconds): self
+    {
+        $this->timeout = max(10, min(300, $seconds));
+        return $this;
+    }
 
     public function __construct()
     {
@@ -236,7 +247,8 @@ class AiService
             throw new \RuntimeException('Gemini: ' . ($data['error']['message'] ?? json_encode($data['candidates'][0]['finishReason'] ?? 'Keine Antwort')));
         }
         $tokens = ($data['usageMetadata']['promptTokenCount'] ?? 0) + ($data['usageMetadata']['candidatesTokenCount'] ?? 0);
-        return ['content' => $data['candidates'][0]['content']['parts'][0]['text'], 'model' => $model, 'tokens_used' => $tokens];
+        return ['content' => $data['candidates'][0]['content']['parts'][0]['text'], 'model' => $model, 'tokens_used' => $tokens,
+                'truncated' => ($data['candidates'][0]['finishReason'] ?? '') === 'MAX_TOKENS'];
     }
 
     private function callClaude(string $system, array $messages, string $model, string $key, float $temp, int $max): array
@@ -258,7 +270,8 @@ class AiService
             throw new \RuntimeException('Claude: ' . ($data['error']['message'] ?? 'Keine Antwort'));
         }
         $tokens = ($data['usage']['input_tokens'] ?? 0) + ($data['usage']['output_tokens'] ?? 0);
-        return ['content' => $text, 'model' => $data['model'] ?? $model, 'tokens_used' => $tokens];
+        return ['content' => $text, 'model' => $data['model'] ?? $model, 'tokens_used' => $tokens,
+                'truncated' => ($data['stop_reason'] ?? '') === 'max_tokens'];
     }
 
     /**
@@ -284,7 +297,8 @@ class AiService
             throw new \RuntimeException(ucfirst($type) . ': ' . ($data['error']['message'] ?? 'Keine Antwort'));
         }
         $tokens = ($data['usage']['prompt_tokens'] ?? 0) + ($data['usage']['completion_tokens'] ?? 0);
-        return ['content' => $text, 'model' => $data['model'] ?? $model, 'tokens_used' => $tokens];
+        return ['content' => $text, 'model' => $data['model'] ?? $model, 'tokens_used' => $tokens,
+                'truncated' => ($data['choices'][0]['finish_reason'] ?? '') === 'length'];
     }
 
     private function curlPost(string $url, array $payload, array $headers = []): string
@@ -294,7 +308,7 @@ class AiService
         curl_setopt_array($ch, [
             CURLOPT_POST => true, CURLOPT_POSTFIELDS => json_encode($payload, JSON_UNESCAPED_UNICODE),
             CURLOPT_HTTPHEADER => $headers, CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT => 90, CURLOPT_CONNECTTIMEOUT => 10,
+            CURLOPT_TIMEOUT => $this->timeout, CURLOPT_CONNECTTIMEOUT => 10,
         ]);
         $body = curl_exec($ch);
         $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);

@@ -1,6 +1,9 @@
 <?php
 /**
- * ArFunnelAiController v1.5 (26.08.2026)
+ * ArFunnelAiController v1.6 (22.11.2026)
+ * v1.6: Fehler beim Entwurf kommen mit 422 statt 502. Ein 502 ersetzt der
+ *       Proxy gern durch eine eigene Fehlerseite — dann kam die Meldung, die
+ *       sagt was fehlt, nie im Browser an. Zeitlimit fuer die zwei KI-Aufrufe.
  * v1.5: measure wird durchgereicht ('purchase' oder 'click'). Ungueltiges
  *       laesst der Service auf die naheliegende Wahl fallen — deshalb hier
  *       keine zweite Pruefung, sonst stehen zwei Wahrheiten im Code.
@@ -49,8 +52,9 @@ class ArFunnelAiController
         $url = $this->url($in);
         if ($url === '') return;
 
+        @set_time_limit(330);
         $res = ArFunnelAiService::draft($ctx['wid'], $url, trim((string)($in['extra'] ?? '')));
-        if (!$res['ok']) { Response::error($res['msg'], 502); return; }
+        if (!$res['ok']) { Response::error($res['msg'], 422); return; }
 
         Response::success(['draft' => $res['draft'], 'url' => $url], 'Entwurf erstellt.');
     }
@@ -101,8 +105,9 @@ class ArFunnelAiController
         // Mit Entwurf: der teure Teil ist schon gelaufen. Ohne: alles in einem Zug.
         $draft = is_array($in['draft'] ?? null) ? $in['draft'] : null;
         if (!$draft) {
+            @set_time_limit(330);
             $d = ArFunnelAiService::draft($ctx['wid'], $url, trim((string)($in['extra'] ?? '')));
-            if (!$d['ok']) { Response::error($d['msg'], 502); return; }
+            if (!$d['ok']) { Response::error($d['msg'], 422); return; }
             $draft = $d['draft'];
         }
 

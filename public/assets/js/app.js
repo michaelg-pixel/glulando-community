@@ -51,6 +51,7 @@ const isMobile = () => window.innerWidth <= 768;
 const API = {
     base: window.__GLULANDO__?.apiBase || '/api/v1',
     _refreshing: null,
+    lastError: '',
 
     async request(method, path, body = null) {
         const headers = { 'Content-Type': 'application/json', 'Accept': 'application/json' };
@@ -59,16 +60,21 @@ const API = {
         if (body && method !== 'GET') opts.body = JSON.stringify(body);
         try {
             const res = await fetch(this.base + path, opts);
-            const data = await res.json();
+            // Eine Proxy-Fehlerseite (502/504) ist kein JSON. Ohne diese
+            // Pruefung hiess es nur "Netzwerkfehler" statt Zeitueberschreitung.
+            let data;
+            try { data = await res.json(); } catch (_) {
+                data = { message: res.status >= 500 ? `Der Server hat nicht rechtzeitig geantwortet (HTTP ${res.status}). Bitte erneut versuchen.` : 'Fehler aufgetreten' };
+            }
             if (res.status === 401 && State.token) {
                 const refreshed = await this.refreshToken();
                 if (refreshed) return this.request(method, path, body);
                 Auth.handleSessionExpired();
                 return null;
             }
-            if (!res.ok) { Toast.error(data.message || 'Fehler aufgetreten'); return null; }
+            if (!res.ok) { this.lastError = data.message || 'Fehler aufgetreten'; Toast.error(this.lastError); return null; }
             return data.data || data;
-        } catch (e) { Toast.error('Netzwerkfehler'); return null; }
+        } catch (e) { this.lastError = 'Netzwerkfehler — keine Verbindung zum Server.'; Toast.error('Netzwerkfehler'); return null; }
     },
 
     get(path) { return this.request('GET', path); },
