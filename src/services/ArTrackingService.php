@@ -121,7 +121,9 @@ class ArTrackingService
                 $url = html_entity_decode($m[2], ENT_QUOTES | ENT_HTML5, 'UTF-8');
                 if (stripos($url, '/unsubscribe') !== false
                     || stripos($url, '/abmelden') !== false
-                    || stripos($url, '/ab/') !== false) {
+                    || stripos($url, '/ab/') !== false
+                    // Interessen-Links tragen eigenen Token und Signatur.
+                    || stripos($url, '/api/v1/i/') !== false) {
                     return $m[0];
                 }
                 $sig = self::sig($token, $url);

@@ -1,5 +1,7 @@
 /**
- * member-hermes-order.js v1.1 (22.11.2026)
+ * member-hermes-order.js v1.2 (22.11.2026)
+ * v1.2: + Knopf "Interessen-Abfrage" (legt die Abfrage-Kampagne als Entwurf an).
+ * v1.1 (22.11.2026)
  * v1.1: Entwurf laeuft als Hintergrund-Auftrag (gl-ar-ai-job.js): das Handy
  *       darf sich waehrend der Wartezeit sperren.
  *
@@ -85,6 +87,8 @@
         'border-radius:9px;padding:9px 11px}' +
       '.gl-hzo-sum ul{margin:6px 0 0;padding-left:18px}' +
       '.gl-hzo-hint{font-size:11.5px;opacity:.7;margin-top:6px}' +
+      '.gl-hzo-lnk{display:block;width:100%;margin-top:12px;min-height:40px;background:none;border:0;' +
+        'color:#0E7490;font-family:inherit;font-size:12.5px;font-weight:600;cursor:pointer;text-decoration:underline}' +
       '@media (max-width:600px){.gl-hzo-sheet{left:12px;right:12px;width:auto;max-width:none}}';
     document.head.appendChild(s);
   }
@@ -112,9 +116,34 @@
       (note ? '<div class="gl-hzo-err" role="alert">' + esc(note) + '</div>' : '') +
       '<div class="gl-hzo-row"><button type="button" id="gl-hzo-x">Schließen</button>' +
       '<button type="button" class="p" id="gl-hzo-go">Entwurf bauen</button></div>' +
+      '<button type="button" class="gl-hzo-lnk" id="gl-hzo-int">Oder: Interessen-Abfrage als Entwurf anlegen</button>' +
       '<div id="gl-hzo-st"></div>';
     s.querySelector('#gl-hzo-x').onclick = close;
     s.querySelector('#gl-hzo-go').onclick = run;
+    s.querySelector('#gl-hzo-int').onclick = interests;
+  }
+
+  /** Mail "Was interessiert dich?" als Entwurf. Gesendet wird nichts. */
+  async function interests() {
+    if (busy) return;
+    busy = true;
+    API.lastError = '';
+    var r = null;
+    try { r = await API.post('/member/autoresponder/flows/interests', {}); } catch (e) { r = null; }
+    busy = false;
+    var st = document.getElementById('gl-hzo-st');
+    if (!r || !r.id) {
+      if (st) st.innerHTML = '<div class="gl-hzo-err" role="alert">' + esc(API.lastError || 'Konnte nicht angelegt werden.') + '</div>';
+      return;
+    }
+    close();
+    var g = window.GLHermes;
+    if (g && g.say) g.say('interests_' + r.id,
+      'Die Interessen-Abfrage liegt als Entwurf bereit. Sie fragt, welches Thema jemand möchte, ' +
+      'und setzt per Tipp das passende Tag. Gesendet wird erst, wenn du sie startest.',
+      { label: 'Öffnen', fn: function () {
+        if (window.GLArStage) window.GLArStage.open(r.id, function () {}); else nav(FLOWS);
+      } });
   }
 
   async function run() {

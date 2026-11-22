@@ -234,6 +234,7 @@ return function ($router) {
         $r->get('/flows/catalog', [MemberAutoresponderFlowController::class, 'catalog']);
         $r->post('/flows',        [MemberAutoresponderFlowController::class, 'store']);
 
+        $r->post('/flows/interests',    [\Glulando\Controllers\ArInterestController::class, 'createFlow']);
         $r->post('/flows/ai/jobs',      [ArAiJobController::class, 'start']);
         $r->get('/flows/ai/jobs/{id}',  [ArAiJobController::class, 'show']);
         $r->post('/flows/ai/preview', [ArFunnelAiController::class, 'preview']);

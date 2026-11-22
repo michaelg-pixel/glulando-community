@@ -839,6 +839,10 @@ class ArFlowRunnerService
             error_log('[ArRun] track: ' . $e->getMessage());
         }
 
+        // {interessen}: Themen-Links mit dem Token dieser Sendung. Nach decorate(), damit
+        // sie nicht ueber die Klickzaehlung laufen; ohne Token bleibt die Stelle leer.
+        $html = str_replace('{interessen}', ArInterestService::linksHtml($token), $html);
+
         // MailService::send() WIRFT NICHT, es liefert false. Bisher wurde das
         // ignoriert: jede Mail galt als versendet, auch wenn der Anbieter sie nie
         // angenommen hat. Folge: gebuchte Versaende ohne Zustellung, Kontakte
