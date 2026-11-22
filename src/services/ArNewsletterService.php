@@ -24,6 +24,11 @@
  *   Anlegen und Senden ab, bleibt die Zeile 'pending' stehen: lieber eine Mail
  *   zu wenig als zwei.
  *
+ * HOECHSTENS EINE MAIL PRO WOCHE: Die Einwilligung nennt "1x pro Woche". Hat ein Kontakt
+ *   mehrere Themen und gibt es mehrere Themen-Newsletter in derselben Kalenderwoche
+ *   (YEARWEEK des send_at), bekommt er nur den, der zuerst an ihn geht. Das gilt fuer
+ *   gesendete UND unklare ('pending') Zeilen.
+ *
  * SPERREN: ArMailSender prueft Absender, Sperrliste, Versandweg, Kontingent und
  *   Aufwaermen und haengt Abmeldelink und Impressum an. Scheitert eine dieser
  *   Kontosperren, haelt der Lauf an und versucht es in der naechsten Minute
@@ -202,7 +207,7 @@ class ArNewsletterService
 
         $tags = json_decode((string)$n->audience_tags, true);
         $tags = is_array($tags) ? $tags : [];
-        [$where, $args] = self::audienceSql($wid, $tags);
+        [$where, $args] = self::audienceSql($wid, $tags, $id, (string)$n->send_at);
 
         $rows = $db->query(
             "SELECT c.id, c.email FROM contacts c
@@ -259,10 +264,19 @@ class ArNewsletterService
     // ────────────────────────────────────────────── Zielgruppe
 
     /** @return array{0:string,1:array} */
-    private static function audienceSql(int $wid, array $tags): array
+    private static function audienceSql(int $wid, array $tags, ?int $newsletterId = null, ?string $sendAt = null): array
     {
         $where = "c.webapp_id = ? AND c.status = 'confirmed'";
         $args  = [$wid];
+        if ($newsletterId !== null && $sendAt !== null) {
+            // Hoechstens eine Newsletter-Mail je Kontakt und Kalenderwoche (siehe Kopfkommentar).
+            $where .= " AND NOT EXISTS (SELECT 1 FROM ar_newsletter_recipients r2
+                                         JOIN ar_newsletters n2 ON n2.id = r2.newsletter_id
+                                        WHERE r2.contact_id = c.id AND r2.newsletter_id <> ?
+                                          AND r2.status IN ('sent','pending')
+                                          AND YEARWEEK(n2.send_at, 3) = YEARWEEK(?, 3))";
+            $args = array_merge($args, [$newsletterId, $sendAt]);
+        }
         if ($tags) {
             $ph = implode(',', array_fill(0, count($tags), '?'));
             $where .= " AND EXISTS (SELECT 1 FROM contact_tag_assignments a JOIN contact_tags t ON t.id = a.tag_id
