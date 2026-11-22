@@ -1,11 +1,18 @@
 <?php
 /**
- * glulando.de — ArTransport v1.0 (26.08.2026)
+ * glulando.de — ArTransport v1.1 (22.11.2026)
+ *
+ * v1.1: + Mailjet als dritter Weg (MailjetMailClient). Grund: SES hat den
+ *       Produktionszugriff verweigert, der eigene Hetzner-Server folgt erst
+ *       spaeter. Mailjet ueberbrueckt. Umschalten je Konto ueber die Spalte
+ *       `provider` ('mailjet'), spaeter auf 'postal' — ohne Umbau.
  *
  * Entscheidet, ueber welchen Weg eine Autoresponder-Mail hinausgeht.
- * NUR fuer den Autoresponder. Mailjet (MailService) und Mailgun bleiben
- * unberuehrt und weiter zustaendig fuer alles Transaktionale — Zugaenge,
- * Passwoerter, Auslieferung. Diese Klasse wird von dort nie aufgerufen.
+ * NUR fuer den Autoresponder. MailService (Mailjet, Haupt-Account) und
+ * Mailgun bleiben unberuehrt und weiter zustaendig fuer alles Transaktionale —
+ * Zugaenge, Passwoerter, Auslieferung. Diese Klasse wird von dort nie
+ * aufgerufen. Auch der Mailjet-Weg hier nutzt NICHT den Haupt-Account,
+ * sondern eigene Zugangsdaten (siehe MailjetMailClient).
  *
  * WARUM EINE WEICHE: der Versandanbieter ist die instabilste Annahme im
  * ganzen Modul. SES verweigert den Produktionszugriff, ein eigener
@@ -28,14 +35,15 @@ namespace Glulando\Services;
 
 class ArTransport
 {
-    public const SES    = 'ses';
-    public const POSTAL = 'postal';
+    public const SES     = 'ses';
+    public const POSTAL  = 'postal';
+    public const MAILJET = 'mailjet';
 
     /** @var array<string,object> Ein Zugang je Weg, pro Anfrage. */
     private static array $cache = [];
 
     /**
-     * Zugang fuer ein Konto. Beide Klassen bieten configured() und send()
+     * Zugang fuer ein Konto. Alle Klassen bieten configured() und send()
      * mit gleicher Rueckgabe, deshalb kann der Aufrufer sie gleich behandeln.
      *
      * @param object|null $acc Zeile aus autoresponder_accounts
@@ -52,20 +60,32 @@ class ArTransport
         if ($p === '') {
             $p = strtolower(trim((string)(getenv('AR_PROVIDER') ?: '')));
         }
-        return $p === self::POSTAL ? self::POSTAL : self::SES;
+        return match ($p) {
+            self::POSTAL  => self::POSTAL,
+            self::MAILJET => self::MAILJET,
+            default       => self::SES,
+        };
     }
 
     /** Menschenlesbar, fuer die Oberflaeche. */
     public static function label(?object $acc = null): string
     {
-        return self::nameFor($acc) === self::POSTAL ? 'Eigener Mailserver' : 'Amazon SES';
+        return match (self::nameFor($acc)) {
+            self::POSTAL  => 'Eigener Mailserver',
+            self::MAILJET => 'Mailjet',
+            default       => 'Amazon SES',
+        };
     }
 
     private static function byName(string $name): object
     {
         if (isset(self::$cache[$name])) return self::$cache[$name];
 
-        $c = $name === self::POSTAL ? new PostalMailClient() : new AwsSesClient();
+        $c = match ($name) {
+            self::POSTAL  => new PostalMailClient(),
+            self::MAILJET => new MailjetMailClient(),
+            default       => new AwsSesClient(),
+        };
         return self::$cache[$name] = $c;
     }
 }
