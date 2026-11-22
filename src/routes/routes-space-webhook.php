@@ -139,6 +139,7 @@ use Glulando\Controllers\ArThanksController;
 use Glulando\Controllers\ArTrackController;
 use Glulando\Controllers\ArUnsubController;
 use Glulando\Controllers\MailjetEventController;
+use Glulando\Controllers\ArLeadIngestController;
 use Glulando\Controllers\MemberArDs24OwnController;
 use Glulando\Controllers\PostalEventController;
 use Glulando\Controllers\SnsEventController;
@@ -203,6 +204,10 @@ return function ($router) {
     // ── v1.3: Mailjet Event-Webhook (Bounce/Blocked/Spam/Unsub) ─
     $router->post('/api/webhooks/mailjet',    [MailjetEventController::class, 'webhook']);
     $router->post('/api/v1/webhooks/mailjet', [MailjetEventController::class, 'webhook']);
+
+    // ── Lead-Empfang aus der Social-Media-Software (Bearer-Token aus ar_lead_tokens) ──
+    $router->post('/api/webhooks/leads',    [ArLeadIngestController::class, 'receive']);
+    $router->post('/api/v1/webhooks/leads', [ArLeadIngestController::class, 'receive']);
 
     // ── v2.4: Postal-Ereignisse (AKTIVER Versandweg) ────────────
     // Diese Adresse in Postal unter Webhooks eintragen, mit ?secret=.

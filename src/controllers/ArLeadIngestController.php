@@ -1,0 +1,232 @@
+<?php
+/**
+ * glulando.de — ArLeadIngestController v1.0 (22.11.2026)
+ *
+ * Empfaengt Leads aus der Social-Media-Software (studio.michael-gluska.de).
+ * Diese Software ist die Quelle der Wahrheit fuer Lead und Einwilligung:
+ * der Double-Opt-In wurde dort schon geklickt, hier wird NICHT erneut
+ * bestaetigt.
+ *
+ *   POST /api/v1/webhooks/leads        (auch /api/webhooks/leads)
+ *   Authorization: Bearer <Token aus ar_lead_tokens>
+ *   Idempotency-Key: lead-<id>-lead.confirmed   (wird nicht gebraucht: alles
+ *                                                 hier ist idempotent)
+ *
+ * Ereignisse (Feld "event"):
+ *   lead.confirmed     Kontakt anlegen/aktualisieren, status confirmed,
+ *                      Einwilligung speichern, Tags setzen, Sequenzen und
+ *                      Kampagnen starten, die auf einen NEUEN Tag hoeren.
+ *   lead.unsubscribed  Kontakt sofort auf unsubscribed setzen.
+ *   newsletter.approved  noch nicht unterstuetzt -> 422 (dauerhaft abgelehnt).
+ *
+ * Mandant: kommt ausschliesslich aus dem Token (ar_lead_tokens.webapp_id),
+ * nie aus dem Body. Ein Token kann also nie in einen fremden Mandanten
+ * schreiben.
+ *
+ * Tags: TagService::normalizeKey macht aus "thema:ki-business" den Key
+ * "thema-ki-business" (nur a-z, 0-9 und Bindestrich). Auf diesen Key hoeren
+ * Sequenzen (Trigger tag_added) und Kampagnen (Startelement "Tag").
+ *
+ * Schutz: Ein Kontakt, der abgemeldet ist oder dessen Adresse gebounct hat,
+ * wird NICHT wiederbelebt und bekommt keine Tags/Sequenzen. Die Antwort sagt
+ * es ("skipped"), damit die Software es sehen kann.
+ *
+ * Antworten (passend zur Schnittstelle der Software):
+ *   200 {"id": "<contact_id>", ...}  angenommen
+ *   401 Token fehlt/falsch           dauerhaft
+ *   422 Daten ungueltig              dauerhaft
+ *   500 unerwarteter Fehler          vorlaeufig (die Software wiederholt)
+ */
+
+namespace Glulando\Controllers;
+
+use Glulando\Core\Database;
+use Glulando\Services\ContactService;
+use Glulando\Services\TagService;
+use Glulando\Services\AutoresponderSequenceService;
+use Glulando\Services\ArFlowRunnerService;
+
+class ArLeadIngestController
+{
+    private const MAX_BODY = 65536;
+    private const MAX_TAGS = 30;
+
+    public function receive(array $params = []): void
+    {
+        $webappId = $this->authenticate();
+        if ($webappId === 0) {
+            $this->out(401, ['error' => 'unauthorized']);
+            return;
+        }
+
+        $raw = (string)file_get_contents('php://input', false, null, 0, self::MAX_BODY + 1);
+        if (strlen($raw) > self::MAX_BODY) { $this->out(422, ['error' => 'body_too_large']); return; }
+        $d = json_decode($raw, true);
+        if (!is_array($d)) { $this->out(422, ['error' => 'invalid_json']); return; }
+
+        $event = (string)($d['event'] ?? '');
+        try {
+            switch ($event) {
+                case 'lead.confirmed':
+                    $this->confirmed($webappId, $d);
+                    return;
+                case 'lead.unsubscribed':
+                    $this->unsubscribed($webappId, $d);
+                    return;
+                default:
+                    $this->out(422, ['error' => 'unsupported_event', 'event' => $event]);
+                    return;
+            }
+        } catch (\Throwable $e) {
+            error_log('[ArLeadIngest] ' . $event . ': ' . $e->getMessage());
+            $this->out(500, ['error' => 'internal']);
+        }
+    }
+
+    // ────────────────────────────────────────────── Ereignisse
+
+    private function confirmed(int $wid, array $d): void
+    {
+        $email = ContactService::normalizeEmail((string)($d['email'] ?? ''));
+        if (!ContactService::isValidEmail($email)) { $this->out(422, ['error' => 'invalid_email']); return; }
+
+        $keys = $this->tagKeys($d['tags'] ?? []);
+        $consent = is_array($d['consent'] ?? null) ? $d['consent'] : [];
+        $source  = is_array($d['source'] ?? null) ? $d['source'] : [];
+        $ext     = mb_substr((string)($d['external_id'] ?? ''), 0, 60);
+
+        $name = trim(trim((string)($d['first_name'] ?? '')) . ' ' . trim((string)($d['last_name'] ?? '')));
+
+        $before   = ContactService::idOf($wid, $email);
+        $existing = $before > 0 ? ContactService::get($before) : null;
+        $oldTags  = $before > 0 ? ContactService::tagsOf($before, $wid) : [];
+
+        $id = ContactService::upsert($wid, $email, [
+            'name'          => $name !== '' ? $name : null,
+            'status'        => 'confirmed',
+            'consent_proof' => 'doi',
+            'consent_at'    => $this->dbTime($consent['confirmed_at'] ?? ($consent['given_at'] ?? null)),
+            'source'        => 'social-media',
+            'source_detail' => $ext !== '' ? $ext : null,
+            'meta'          => [
+                'consent_text'    => isset($consent['text']) ? mb_substr((string)$consent['text'], 0, 1000) : null,
+                'consent_version' => $consent['version'] ?? null,
+                'consent_given'   => $consent['given_at'] ?? null,
+                'consent_ip_hash' => $consent['ip_hash'] ?? null,
+                'origin'          => [
+                    'platform' => $source['platform'] ?? null,
+                    'freebie'  => $source['freebie'] ?? null,
+                    'word'     => $source['word'] ?? null,
+                    'landing'  => $source['landing'] ?? null,
+                ],
+            ],
+        ]);
+        if ($id <= 0) { $this->out(500, ['error' => 'contact_failed']); return; }
+
+        // Bestehender Kontakt: Status nach dem Upsert pruefen. Gesperrte werden nie wiederbelebt.
+        $cur = ContactService::get($id);
+        $status = $cur ? (string)$cur->status : 'confirmed';
+        if (in_array($status, ['unsubscribed', 'bounced', 'complained'], true)) {
+            $this->out(200, ['id' => (string)$id, 'status' => $status, 'skipped' => true]);
+            return;
+        }
+        if ($status !== 'confirmed') ContactService::confirm($wid, $email);
+
+        $added = [];
+        foreach ($keys as $k) {
+            ContactService::tag($id, $wid, $k, 'social-media');
+            if (!in_array($k, $oldTags, true)) $added[] = $k;
+        }
+
+        // Nur fuer wirklich neue Tags etwas starten, sonst wuerde ein
+        // wiederholter Aufruf dieselbe Serie ein zweites Mal anstossen.
+        $started = 0;
+        foreach ($added as $k) {
+            try { $started += (int)AutoresponderSequenceService::onTagAdded($id, $wid, $k); }
+            catch (\Throwable $e) { error_log('[ArLeadIngest] seq: ' . $e->getMessage()); }
+            try { $started += (int)ArFlowRunnerService::onTagAdded($id, $wid, $k); }
+            catch (\Throwable $e) { error_log('[ArLeadIngest] flow: ' . $e->getMessage()); }
+        }
+
+        $this->out(200, [
+            'id'       => (string)$id,
+            'created'  => $existing === null,
+            'tags'     => ContactService::tagsOf($id, $wid),
+            'added'    => $added,
+            'started'  => $started,
+        ]);
+    }
+
+    private function unsubscribed(int $wid, array $d): void
+    {
+        $email = ContactService::normalizeEmail((string)($d['email'] ?? ''));
+        if (!ContactService::isValidEmail($email)) { $this->out(422, ['error' => 'invalid_email']); return; }
+
+        $id = ContactService::idOf($wid, $email);
+        if ($id > 0) ContactService::unsubscribe($wid, $email);
+        // Unbekannte Adresse ist kein Fehler: das Ziel (kein Versand) ist erreicht.
+        $this->out(200, ['id' => $id > 0 ? (string)$id : null, 'status' => 'unsubscribed']);
+    }
+
+    // ────────────────────────────────────────────── intern
+
+    /** Mandant aus dem Bearer-Token. 0 = nicht angemeldet. */
+    private function authenticate(): int
+    {
+        $h = (string)($_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '');
+        if ($h === '' && function_exists('getallheaders')) {
+            foreach (getallheaders() as $k => $v) {
+                if (strcasecmp($k, 'Authorization') === 0) { $h = (string)$v; break; }
+            }
+        }
+        if (!preg_match('/^Bearer\s+([A-Za-z0-9_\-]{32,200})$/', trim($h), $m)) return 0;
+
+        try {
+            $db  = Database::getInstance();
+            $row = $db->queryOne(
+                'SELECT id, webapp_id FROM ar_lead_tokens WHERE token_hash = ? AND active = 1 LIMIT 1',
+                [hash('sha256', $m[1])]
+            );
+            if (!$row) return 0;
+            $db->execute('UPDATE ar_lead_tokens SET last_used_at = NOW() WHERE id = ?', [(int)$row->id]);
+            return (int)$row->webapp_id;
+        } catch (\Throwable $e) {
+            error_log('[ArLeadIngest] auth: ' . $e->getMessage());
+            return 0;
+        }
+    }
+
+    /** @return string[] normalisierte, eindeutige Tag-Keys */
+    private function tagKeys($tags): array
+    {
+        if (!is_array($tags)) return [];
+        $out = [];
+        foreach (array_slice($tags, 0, self::MAX_TAGS) as $t) {
+            if (!is_string($t)) continue;
+            $k = TagService::normalizeKey($t);
+            if ($k !== '') $out[$k] = true;
+        }
+        return array_keys($out);
+    }
+
+    /** ISO-8601 -> Datum/Zeit in der Zeitzone des Servers (wie NOW()). */
+    private function dbTime($iso): ?string
+    {
+        if (!is_string($iso) || $iso === '') return null;
+        try {
+            $dt = new \DateTime($iso);
+            $dt->setTimezone(new \DateTimeZone(date_default_timezone_get()));
+            return $dt->format('Y-m-d H:i:s');
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    private function out(int $status, array $body): void
+    {
+        http_response_code($status);
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store');
+        echo json_encode($body, JSON_UNESCAPED_UNICODE);
+    }
+}
