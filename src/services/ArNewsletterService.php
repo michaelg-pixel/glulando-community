@@ -24,6 +24,17 @@
  *   Anlegen und Senden ab, bleibt die Zeile 'pending' stehen: lieber eine Mail
  *   zu wenig als zwei.
  *
+ * RUECKMELDUNG AN DIE SOFTWARE (Zustellzahlen): tick() meldet die Zahlen der letzten 24 Stunden
+ *   (gesendet, harte Bounces, Beschwerden, Abmeldungen) an die Social-Media-Software
+ *   (POST AR_REPORT_URL, Bearer AR_REPORT_TOKEN = derselbe Schluessel wie AUTORESPONDER_TOKEN
+ *   der Software). Ihr Waechter wertet aus und kann pausieren; die Antwort {"paused": true}
+ *   haelt den Versand hier an, bis eine spaetere Antwort {"paused": false} kommt. Waehrend
+ *   einer Pause wird alle 10 Minuten nachgefragt. Ohne AR_REPORT_URL/TOKEN passiert nichts
+ *   (die Software meldet dann "keine Rueckmeldung").
+ *   Gemeldet wird, wenn in diesem Lauf gesendet wurde, waehrend einer Pause, oder wenn in den
+ *   letzten 48 Stunden versendet wurde und die letzte Meldung aelter als 3 Stunden ist
+ *   (damit spaete Bounces und Beschwerden ankommen). Hoechstens alle 10 Minuten.
+ *
  * HOECHSTENS EINE MAIL PRO WOCHE: Die Einwilligung nennt "1x pro Woche". Hat ein Kontakt
  *   mehrere Themen und gibt es mehrere Themen-Newsletter in derselben Kalenderwoche
  *   (YEARWEEK des send_at), bekommt er nur den, der zuerst an ihn geht. Das gilt fuer
@@ -91,7 +102,28 @@ class ArNewsletterService
                KEY idx_ar_nlr_status (newsletter_id, status)
              ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
         );
+        $db->execute(
+            "CREATE TABLE IF NOT EXISTS ar_state (
+               k          VARCHAR(60)  NOT NULL PRIMARY KEY,
+               v          TEXT         NULL,
+               updated_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP
+             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
+        );
         self::$schemaOk = true;
+    }
+
+    private static function state(string $k): ?string
+    {
+        $r = Database::getInstance()->queryOne('SELECT v FROM ar_state WHERE k = ?', [$k]);
+        return $r && $r->v !== null && $r->v !== '' ? (string)$r->v : null;
+    }
+
+    private static function setState(string $k, ?string $v): void
+    {
+        Database::getInstance()->execute(
+            'INSERT INTO ar_state (k, v) VALUES (?, ?) ON DUPLICATE KEY UPDATE v = VALUES(v), updated_at = CURRENT_TIMESTAMP',
+            [$k, $v]
+        );
     }
 
     // ────────────────────────────────────────────── Annahme
@@ -163,6 +195,7 @@ class ArNewsletterService
             'recipients' => self::countAudience($wid, $tags),
             'ready'      => $ready['ok'],
             'reason'     => $ready['reason'],
+            'paused'     => self::state('paused_reason') !== null,
         ]];
     }
 
@@ -177,17 +210,95 @@ class ArNewsletterService
 
         $sent = 0;
         try {
-            $db  = Database::getInstance();
-            $due = $db->query(
-                "SELECT * FROM ar_newsletters WHERE status IN ('queued','sending') AND send_at <= NOW() ORDER BY send_at, id LIMIT 5"
-            );
-            foreach ($due as $n) $sent += self::sendBatch($n);
+            $db = Database::getInstance();
+            // Pause des Waechters (Software): nichts senden, nur nachfragen, ob sie aufgehoben ist.
+            if (self::state('paused_reason') === null) {
+                $due = $db->query(
+                    "SELECT * FROM ar_newsletters WHERE status IN ('queued','sending') AND send_at <= NOW() ORDER BY send_at, id LIMIT 5"
+                );
+                foreach ($due as $n) $sent += self::sendBatch($n);
+            }
+            self::report($sent);
         } catch (\Throwable $e) {
             error_log('[ArNewsletter] tick: ' . $e->getMessage());
         } finally {
             flock($fp, LOCK_UN); fclose($fp);
         }
         return $sent;
+    }
+
+    // ────────────────────────────────────────────── Rueckmeldung
+
+    /** Zahlen seit $since fuer einen Mandanten. */
+    public static function metrics(int $wid, string $since): array
+    {
+        $db = Database::getInstance();
+        $c = fn(string $sql, array $a) => (int)($db->queryOne($sql, $a)->c ?? 0);
+        return [
+            'sent'         => $c("SELECT COUNT(*) AS c FROM ar_newsletter_recipients r JOIN ar_newsletters n ON n.id = r.newsletter_id
+                                   WHERE n.webapp_id = ? AND r.status = 'sent' AND r.sent_at >= ?", [$wid, $since]),
+            'hard_bounces' => $c("SELECT COUNT(*) AS c FROM contacts WHERE webapp_id = ? AND status = 'bounced' AND updated_at >= ?", [$wid, $since]),
+            'soft_bounces' => 0, // werden nicht einzeln erfasst
+            'complaints'   => $c("SELECT COUNT(*) AS c FROM contacts WHERE webapp_id = ? AND status = 'complained' AND updated_at >= ?", [$wid, $since]),
+            'unsubscribes' => $c("SELECT COUNT(*) AS c FROM contacts WHERE webapp_id = ? AND status = 'unsubscribed' AND updated_at >= ?", [$wid, $since]),
+        ];
+    }
+
+    private static function report(int $sentNow): void
+    {
+        $url   = trim((string)(getenv('AR_REPORT_URL') ?: ''));
+        $token = trim((string)(getenv('AR_REPORT_TOKEN') ?: ''));
+        if ($url === '' || $token === '' || !preg_match('#^https://#i', $url)) return;
+
+        $db     = Database::getInstance();
+        $paused = self::state('paused_reason') !== null;
+        $last   = self::state('last_report_at');
+        $age    = $last ? time() - strtotime($last) : PHP_INT_MAX;
+        if ($age < 600) return; // hoechstens alle 10 Minuten
+
+        $recent = (int)($db->queryOne("SELECT COUNT(*) AS c FROM ar_newsletters WHERE status IN ('sending','sent') AND started_at >= (NOW() - INTERVAL 48 HOUR)")->c ?? 0) > 0;
+        if (!($sentNow > 0 || $paused || ($recent && $age >= 3 * 3600))) return;
+
+        $wids  = $db->query("SELECT DISTINCT webapp_id FROM ar_newsletters WHERE created_at >= (NOW() - INTERVAL 14 DAY) ORDER BY webapp_id");
+        $since = date('Y-m-d H:i:s', time() - 86400);
+        foreach ($wids as $w) {
+            $m = self::metrics((int)$w->webapp_id, $since);
+            $m['period_start'] = gmdate('c', time() - 86400);
+            $m['period_end']   = gmdate('c');
+            $r = self::post($url, $token, $m);
+            self::setState('last_report_at', date('Y-m-d H:i:s'));
+            if ($r === null) continue; // Fehler: naechster Versuch nach 10 Minuten, Zustand bleibt
+            if (!empty($r['paused'])) {
+                $why = trim(implode(' ', array_map('strval', (array)($r['reasons'] ?? []))));
+                self::setState('paused_reason', 'Waechter der Software: ' . ($why !== '' ? $why : 'pausiert'));
+            } else {
+                self::setState('paused_reason', null);
+            }
+        }
+    }
+
+    /** @return array|null Antwort der Software oder null bei Fehler. Keine Umleitungen, der Schluessel geht nie woanders hin. */
+    private static function post(string $url, string $token, array $body): ?array
+    {
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_POST           => true,
+            CURLOPT_POSTFIELDS     => json_encode($body),
+            CURLOPT_HTTPHEADER     => ['Content-Type: application/json', 'Authorization: Bearer ' . $token],
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT        => 10,
+            CURLOPT_CONNECTTIMEOUT => 6,
+            CURLOPT_FOLLOWLOCATION => false,
+        ]);
+        $raw  = curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+        if ($raw === false || $code < 200 || $code >= 300) {
+            error_log('[ArNewsletter] report -> HTTP ' . $code);
+            return null;
+        }
+        $j = json_decode((string)$raw, true);
+        return is_array($j) ? $j : null;
     }
 
     private static function sendBatch(object $n): int
