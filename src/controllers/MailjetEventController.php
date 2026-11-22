@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — MailjetEventController v1.1 (11.08.2026)
+ * glulando.de — MailjetEventController v1.2 (22.11.2026)
  *
  * Empfaengt die Event-Webhooks von Mailjet und pflegt daraus die Sperrliste.
  *
@@ -11,6 +11,15 @@
  * eintragen — seit v1.1 zusaetzlich "open". Mailjet sendet einzelne Objekte
  * ODER — bei aktivierter Gruppierung — ein Array davon. Beides wird hier
  * verarbeitet.
+ *
+ * v1.2: Bounce, Beschwerde und Abmeldung werden zusaetzlich in
+ *   contacts.status gespiegelt (bounced / complained / unsubscribed).
+ *   Grund: Die Sperrliste verhindert den naechsten Versand, aber die
+ *   automatische Aufwaermung des Autoresponders (ArWarmupService::health)
+ *   misst Bounce- und Beschwerdequote an contacts.status. Ohne diese
+ *   Spiegelung bliebe die Quote immer 0 — die Bremse wuerde bei einer
+ *   schlechten Liste nie ausloesen. Nur pending/confirmed werden geaendert;
+ *   ein bereits abgemeldeter oder gesperrter Kontakt wird nie "wiederbelebt".
  *
  * v1.1: + Oeffnungen der Lead-Mail-Kampagnen (wlc_recipients.opens).
  *   Nur dafuer gedacht, die bedingten Nachfass-Schritte (only_if = no_open)
@@ -144,6 +153,7 @@ class MailjetEventController
         if ($ok) {
             error_log("[MailjetEvent] {$type} -> gesperrt: {$email}");
             $this->markMemberUnreachable($email, $reason);
+            $this->markContacts($email, $reason);
         }
         return $ok;
     }
@@ -191,6 +201,37 @@ class MailjetEventController
             );
         } catch (\Throwable $e) {
             error_log('[MailjetEvent] markMemberUnreachable: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * v1.2: Ereignis in contacts.status spiegeln (Autoresponder).
+     *
+     * Nur pending/confirmed werden geaendert. Ein Kontakt, der schon
+     * abgemeldet, gebounced oder beschwerdefuehrend ist, behaelt seinen
+     * Status — die Reihenfolge der Webhooks ist nicht garantiert, und eine
+     * spaete Abmeldung darf einen Bounce nicht ueberschreiben.
+     *
+     * Fail-silent aus demselben Grund wie trackOpen().
+     */
+    private function markContacts(string $email, string $reason): void
+    {
+        $status = match ($reason) {
+            'hard_bounce', 'blocked' => 'bounced',
+            'spam'                   => 'complained',
+            'unsub'                  => 'unsubscribed',
+            default                  => null,
+        };
+        if ($status === null) return;
+
+        try {
+            Database::getInstance()->execute(
+                "UPDATE contacts SET status = ?
+                  WHERE email = ? AND status IN ('pending','confirmed')",
+                [$status, $email]
+            );
+        } catch (\Throwable $e) {
+            error_log('[MailjetEvent] markContacts: ' . $e->getMessage());
         }
     }
 
