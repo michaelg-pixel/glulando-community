@@ -121,7 +121,11 @@ footer a{margin:0 4px}
     <li><strong>Hostinger International Ltd.</strong> &mdash; Hosting; Server in der EU. AVV abgeschlossen.</li>
     <li><strong>Cloudflare Inc.</strong> (USA) &mdash; CDN, DNS, WAF. AVV inkl. SCCs.</li>
     <li><strong>Digistore24 GmbH</strong> &mdash; Zahlungsabwicklung &amp; Affiliate-Tracking; Server in Deutschland. AVV abgeschlossen.</li>
+    <?php if (class_exists('\Glulando\Services\MailSmtpBridge') && \Glulando\Services\MailSmtpBridge::enabled()): ?>
+    <li><strong>Hetzner Online GmbH</strong> &mdash; Betrieb des eigenen E-Mail-Servers f&uuml;r den Versand von System- und Newsletter-E-Mails; Rechenzentrum in der EU.</li>
+    <?php else: ?>
     <li><strong>Mailjet (Sinch Email)</strong> &mdash; transaktionaler E-Mail-Versand; Server in der EU. AVV abgeschlossen.</li>
+    <?php endif; ?>
     <li><strong>Anthropic PBC</strong> (USA) &mdash; KI-Textgenerierung (Claude). DPA inkl. SCCs ist gem&auml;&szlig; Anthropic Commercial Terms of Service automatisch in den Vertrag einbezogen (<a href="https://www.anthropic.com/legal/commercial-terms" target="_blank" rel="noopener">anthropic.com/legal/commercial-terms</a>).</li>
     <li><strong>OpenAI Ireland Ltd.</strong> &mdash; KI-Textgenerierung (Fallback). DPA ist gem&auml;&szlig; OpenAI Business Terms automatisch incorporated (<a href="https://openai.com/policies/data-processing-addendum" target="_blank" rel="noopener">openai.com/policies/data-processing-addendum</a>).</li>
     <li><strong>Google Ireland Ltd.</strong> &mdash; KI-Textgenerierung (Gemini, Paid Tier). Cloud Data Processing Addendum aktiv (<a href="https://cloud.google.com/terms/data-processing-addendum" target="_blank" rel="noopener">cloud.google.com/terms/data-processing-addendum</a>).</li>

@@ -173,6 +173,9 @@ class AdminLegalController
 
     private function renderAvvHtml(string $company, string $subdomain, string $admin, string $email, string $signedAt, string $version, string $today): string
     {
+        // Mail-Dienstleister laut Betriebsart: eigener Server (Hetzner) oder Mailjet.
+        $mailProcessor = \Glulando\Services\MailSmtpBridge::processorName();
+        $mailProcessorSeat = \Glulando\Services\MailSmtpBridge::enabled() ? 'Deutschland (EU)' : 'Frankreich (EU)';
         return <<<HTML
 <!DOCTYPE html>
 <html lang="de">
@@ -339,7 +342,7 @@ class AdminLegalController
     <tr><td>Hostinger Operations UAB</td><td>Hosting, VPS, DB, Backups</td><td>Litauen (EU)</td><td>EU-Transfer</td></tr>
     <tr><td>Cloudflare, Inc.</td><td>CDN, DNS, WAF, DDoS</td><td>USA / EU-Edges</td><td>SCCs + DPA, EU-DC</td></tr>
     <tr><td>BunnyWay d.o.o.</td><td>Video-Streaming, CDN</td><td>Slowenien (EU)</td><td>EU-Transfer</td></tr>
-    <tr><td>Mailjet SAS (Sinch)</td><td>E-Mails, Double Opt-in</td><td>Frankreich (EU)</td><td>EU-Transfer</td></tr>
+    <tr><td>{$mailProcessor}</td><td>E-Mails, Double Opt-in</td><td>{$mailProcessorSeat}</td><td>EU-Transfer</td></tr>
     <tr><td>Qdrant Solutions GmbH</td><td>Vektorsuche (RAG)</td><td>Deutschland (EU)</td><td>EU-Transfer</td></tr>
     <tr><td>Stripe Payments Europe Ltd.</td><td>Zahlungsabwicklung</td><td>Irland (EU) / USA</td><td>SCCs + DPA</td></tr>
     <tr><td>Digistore24 GmbH</td><td>Zahlung, Affiliate</td><td>Deutschland (EU)</td><td>EU-Transfer</td></tr>

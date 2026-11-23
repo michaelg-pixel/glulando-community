@@ -63,6 +63,33 @@ class MailSmtpBridge
         return ['ok' => true, 'error' => '', 'mail' => $mail];
     }
 
+    /**
+     * Eine Mailjet-Nachricht mit MEHREREN Empfaengern (Admin-Hinweise) als einzelne SMTP-Mails senden.
+     * Ein Empfaenger je Mail: so sieht keiner die Adressen der anderen.
+     *
+     * @return array{ok:bool,error:string}  ok = mindestens eine Mail wurde angenommen
+     */
+    public static function deliverMany(array $payload): array
+    {
+        $m = $payload['Messages'][0] ?? null;
+        if (!is_array($m) || empty($m['To']) || !is_array($m['To'])) return ['ok' => false, 'error' => 'Keine Empfaenger.'];
+        $okCount = 0;
+        $errors = [];
+        foreach ($m['To'] as $to) {
+            $one = $payload;
+            $one['Messages'][0]['To'] = [$to];
+            $r = self::deliver($one);
+            if ($r['ok']) $okCount++; else $errors[] = $r['error'];
+        }
+        return ['ok' => $okCount > 0, 'error' => $okCount > 0 ? '' : implode(' | ', array_slice(array_unique($errors), 0, 2))];
+    }
+
+    /** Dienstleister-Zeile fuer die Datenschutzerklaerung: eigener Server (Hetzner) statt Mailjet. */
+    public static function processorName(): string
+    {
+        return self::enabled() ? 'Hetzner Online GmbH (eigener E-Mail-Server)' : 'Mailjet SAS (Sinch)';
+    }
+
     /** @return array{ok:bool,error:string,id:string} */
     public static function deliver(array $payload): array
     {

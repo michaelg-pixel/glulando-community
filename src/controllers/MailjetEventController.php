@@ -88,7 +88,7 @@ class MailjetEventController
     }
 
     /** @return bool true, wenn eine Sperre gesetzt wurde */
-    private function handleEvent(array $ev): bool
+    public function handleEvent(array $ev): bool
     {
         $type  = strtolower(trim((string)($ev['event'] ?? '')));
         $email = strtolower(trim((string)($ev['email'] ?? '')));

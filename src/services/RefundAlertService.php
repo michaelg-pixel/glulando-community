@@ -155,6 +155,12 @@ class RefundAlertService
                 'TextPart' => strip_tags(str_replace(['<br>', '</tr>', '</p>'], "\n", $html)),
             ]],
         ];
+        // Eigener Mailserver statt Mailjet (MAIL_TRANSPORT=smtp).
+        if (MailSmtpBridge::enabled()) {
+            $r = MailSmtpBridge::deliverMany($payload);
+            if (!$r['ok']) error_log('[RefundAlert] SMTP: ' . $r['error']);
+            return;
+        }
         $ch = curl_init('https://api.mailjet.com/v3.1/send');
         curl_setopt_array($ch, [
             CURLOPT_POST => true,

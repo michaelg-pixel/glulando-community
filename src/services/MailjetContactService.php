@@ -39,6 +39,8 @@ class MailjetContactService
 
     public function isConfigured(): bool
     {
+        // Im SMTP-Betrieb (MAIL_TRANSPORT=smtp) gehen keine Personendaten mehr an Mailjet.
+        if (MailSmtpBridge::enabled()) return false;
         return $this->apiKey !== '' && $this->apiSecret !== '';
     }
 
@@ -52,6 +54,7 @@ class MailjetContactService
         ?int $listId = null,
         string $action = 'addnoforce'
     ): bool {
+        if (MailSmtpBridge::enabled()) return false;   // bewusst still: kein Sync mehr
         if (!$this->isConfigured()) {
             error_log('[MailjetContact] API keys nicht konfiguriert - Skip');
             return false;

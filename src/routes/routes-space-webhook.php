@@ -207,6 +207,8 @@ return function ($router) {
     // ── v1.3: Mailjet Event-Webhook (Bounce/Blocked/Spam/Unsub) ─
     $router->post('/api/webhooks/mailjet',    [MailjetEventController::class, 'webhook']);
     $router->post('/api/v1/webhooks/mailjet', [MailjetEventController::class, 'webhook']);
+    // Eigener Mailserver (Hetzner): Bounces, Beschwerden, Abmeldungen im selben Format-Weg.
+    $router->post('/api/v1/webhooks/mailserver', [\Glulando\Controllers\MailserverEventController::class, 'webhook']);
 
     // ── Lead-Empfang aus der Social-Media-Software (Bearer-Token aus ar_lead_tokens) ──
     $router->post('/api/webhooks/leads',    [ArLeadIngestController::class, 'receive']);
