@@ -1,6 +1,9 @@
 <?php
 /**
  * glulando.de — Mail Service v3.5
+ * v3.6 23.11.2026: EIGENER MAILSERVER STATT MAILJET (MailSmtpBridge). Mit
+ *       MAIL_TRANSPORT=smtp gehen alle Mails ueber SMTP (AR_SMTP_*). Ohne die
+ *       Zeile bleibt alles bei Mailjet.
  * v3.5 22.08.2026: PERSOENLICHE SIGNATUR IN JEDER MAIL (MailSignature v1.0).
  *         Bisher endeten die Kampagnen- und Workshop-Mails direkt im
  *         Rechtstext — ohne Gruss, ohne Absender-Gesicht. Bei einer kalten
@@ -171,7 +174,12 @@ class MailService
         $this->db = Database::getInstance();
     }
 
-    public function isConfigured(): bool { return !empty($this->apiKey) && !empty($this->apiSecret); }
+    public function isConfigured(): bool
+    {
+        // v3.6: Mit MAIL_TRANSPORT=smtp zaehlt der eigene Mailserver, nicht Mailjet.
+        if (MailSmtpBridge::enabled()) return MailSmtpBridge::configured();
+        return !empty($this->apiKey) && !empty($this->apiSecret);
+    }
 
     /** v3.1: Grund des letzten Fehlschlags, fuer Diagnose im Aufrufer. */
     public function getLastError(): string { return $this->lastError; }
@@ -630,6 +638,17 @@ class MailService
     {
         $this->lastError = '';
         $this->lastMessageUuid = '';
+
+        // v3.6: Eigener Mailserver statt Mailjet (MAIL_TRANSPORT=smtp). Gleiche Nachricht, anderer Weg.
+        if (MailSmtpBridge::enabled()) {
+            $r = MailSmtpBridge::deliver($data);
+            $this->lastMessageUuid = $r['id'];
+            if (!$r['ok']) {
+                $this->lastError = 'SMTP: ' . $r['error'];
+                error_log('MailService (smtp): ' . $this->lastError);
+            }
+            return $r['ok'];
+        }
 
         $useMarketing = $marketing && $this->mktApiKey !== '' && $this->mktApiSecret !== '';
         $key    = $useMarketing ? $this->mktApiKey    : $this->apiKey;
