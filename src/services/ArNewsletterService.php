@@ -109,6 +109,14 @@ class ArNewsletterService
                updated_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP
              ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
         );
+        // Bild oben im Newsletter (Foto der Figur mit KI-Kennzeichnung); aeltere Tabellen bekommen die Spalten nachtraeglich.
+        foreach (['image_url' => 'VARCHAR(500) NULL', 'image_alt' => 'VARCHAR(200) NULL', 'image_caption' => 'VARCHAR(200) NULL'] as $col => $ddl) {
+            $has = $db->queryOne(
+                "SELECT 1 AS x FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ar_newsletters' AND COLUMN_NAME = ?",
+                [$col]
+            );
+            if (!$has) $db->execute("ALTER TABLE ar_newsletters ADD COLUMN {$col} {$ddl}");
+        }
         self::$schemaOk = true;
     }
 
@@ -159,6 +167,13 @@ class ArNewsletterService
             fn($u) => is_string($u) && preg_match('#^https?://#i', $u)
         ));
 
+        // Optionales Bild: nur https-Adresse, mit Alt-Text und Kennzeichnung ("AI-generated image of ...").
+        $img = is_array($d['image'] ?? null) ? $d['image'] : [];
+        $imgUrl = trim((string)($img['url'] ?? ''));
+        if (!preg_match('#^https://[^\s<>"\']{4,480}$#i', $imgUrl)) $imgUrl = '';
+        $imgAlt = $imgUrl !== '' ? mb_substr(trim((string)($img['alt'] ?? '')), 0, 200) : '';
+        $imgCap = $imgUrl !== '' ? mb_substr(trim((string)($img['caption'] ?? '')), 0, 200) : '';
+
         $db  = Database::getInstance();
         $row = $db->queryOne('SELECT id, status FROM ar_newsletters WHERE webapp_id = ? AND external_id = ?', [$wid, $ext]);
         $sendAt = $sendAtDb ?? date('Y-m-d H:i:s', time() + 900);
@@ -168,17 +183,18 @@ class ArNewsletterService
             // Nach Versandbeginn nichts mehr aendern (Wiederholung der Software).
             if ($row->status === 'queued') {
                 $db->execute(
-                    'UPDATE ar_newsletters SET week=?, subject=?, preheader=?, body_text=?, sources_json=?, audience_tags=?, send_at=GREATEST(?, send_at) WHERE id=?',
+                    'UPDATE ar_newsletters SET week=?, subject=?, preheader=?, body_text=?, sources_json=?, audience_tags=?, send_at=GREATEST(?, send_at), image_url=?, image_alt=?, image_caption=? WHERE id=?',
                     [mb_substr((string)($d['week'] ?? ''), 0, 10) ?: null, mb_substr($subject, 0, 200), mb_substr((string)($d['preheader'] ?? ''), 0, 300),
-                     $body, json_encode($sources), json_encode($tags), $sendAt, $id]
+                     $body, json_encode($sources), json_encode($tags), $sendAt, $imgUrl ?: null, $imgAlt ?: null, $imgCap ?: null, $id]
                 );
             }
         } else {
             $id = (int)$db->insert(
-                'INSERT INTO ar_newsletters (webapp_id, external_id, week, subject, preheader, body_text, sources_json, audience_tags, send_at)
-                 VALUES (?,?,?,?,?,?,?,?,?)',
+                'INSERT INTO ar_newsletters (webapp_id, external_id, week, subject, preheader, body_text, sources_json, audience_tags, send_at, image_url, image_alt, image_caption)
+                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
                 [$wid, $ext, mb_substr((string)($d['week'] ?? ''), 0, 10) ?: null, mb_substr($subject, 0, 200),
-                 mb_substr((string)($d['preheader'] ?? ''), 0, 300), $body, json_encode($sources), json_encode($tags), $sendAt]
+                 mb_substr((string)($d['preheader'] ?? ''), 0, 300), $body, json_encode($sources), json_encode($tags), $sendAt,
+                 $imgUrl ?: null, $imgAlt ?: null, $imgCap ?: null]
             );
             if ($id <= 0) return ['ok' => false, 'error' => 'store_failed'];
         }
@@ -335,7 +351,10 @@ class ArNewsletterService
             return 0;
         }
 
-        $html = self::renderHtml((string)$n->subject, (string)($n->preheader ?? ''), (string)$n->body_text);
+        $html = self::renderHtml(
+            (string)$n->subject, (string)($n->preheader ?? ''), (string)$n->body_text,
+            !empty($n->image_url) ? ['url' => (string)$n->image_url, 'alt' => (string)($n->image_alt ?? ''), 'caption' => (string)($n->image_caption ?? '')] : null
+        );
         $sent = 0;
 
         foreach ($rows as $c) {
@@ -411,7 +430,7 @@ class ArNewsletterService
      * Alles wird zuerst maskiert; nur https-Adressen werden zu Links.
      * Abmeldelink und Impressum haengt ArMailSender an.
      */
-    public static function renderHtml(string $subject, string $preheader, string $text): string
+    public static function renderHtml(string $subject, string $preheader, string $text, ?array $image = null): string
     {
         $e = fn(string $s) => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
         $link = fn(string $s) => preg_replace(
@@ -421,6 +440,12 @@ class ArNewsletterService
         );
 
         $out = '';
+        $url = $image ? (string)($image['url'] ?? '') : '';
+        if ($url !== '' && preg_match('#^https://#i', $url)) {
+            $out .= '<p style="margin:0 0 6px;"><img src="' . $e($url) . '" alt="' . $e((string)($image['alt'] ?? '')) . '" width="544" style="display:block;width:100%;max-width:544px;height:auto;border-radius:8px;"></p>';
+            $cap = trim((string)($image['caption'] ?? ''));
+            if ($cap !== '') $out .= '<p style="margin:0 0 20px;font-size:12px;line-height:1.4;color:#64748b;">' . $e($cap) . '</p>';
+        }
         foreach (preg_split("/\n{2,}/", str_replace("\r", '', trim($text))) as $block) {
             $block = trim($block);
             if ($block === '') continue;
