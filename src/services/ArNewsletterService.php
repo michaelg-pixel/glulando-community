@@ -110,7 +110,8 @@ class ArNewsletterService
              ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
         );
         // Bild oben im Newsletter (Foto der Figur mit KI-Kennzeichnung); aeltere Tabellen bekommen die Spalten nachtraeglich.
-        foreach (['image_url' => 'VARCHAR(500) NULL', 'image_alt' => 'VARCHAR(200) NULL', 'image_caption' => 'VARCHAR(200) NULL'] as $col => $ddl) {
+        foreach (['image_url' => 'VARCHAR(500) NULL', 'image_alt' => 'VARCHAR(200) NULL', 'image_caption' => 'VARCHAR(200) NULL',
+                  'exclude_tags' => 'TEXT NULL', 'is_launch' => 'TINYINT(1) NOT NULL DEFAULT 0'] as $col => $ddl) {
             $has = $db->queryOne(
                 "SELECT 1 AS x FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ar_newsletters' AND COLUMN_NAME = ?",
                 [$col]
@@ -162,6 +163,17 @@ class ArNewsletterService
         }
         $tags = array_keys($tags);
 
+        // Kontakte mit einem dieser Tags bekommen den Brief nicht (z. B. wer das beworbene Produkt schon gekauft hat).
+        $excl = [];
+        foreach (array_slice(is_array($d['exclude_tags'] ?? null) ? $d['exclude_tags'] : [], 0, 10) as $t) {
+            if (!is_string($t)) continue;
+            $k = TagService::normalizeKey($t);
+            if ($k !== '') $excl[$k] = true;
+        }
+        $excl = array_keys($excl);
+        // Launch-Mails duerfen mehrfach pro Woche gehen (sonst waere die Wochenbremse im Weg), alles andere bleibt gleich.
+        $isLaunch = is_array($d['launch'] ?? null) && !empty($d['launch']['id']) ? 1 : 0;
+
         $sources = array_values(array_filter(
             is_array($d['sources'] ?? null) ? $d['sources'] : [],
             fn($u) => is_string($u) && preg_match('#^https?://#i', $u)
@@ -183,18 +195,18 @@ class ArNewsletterService
             // Nach Versandbeginn nichts mehr aendern (Wiederholung der Software).
             if ($row->status === 'queued') {
                 $db->execute(
-                    'UPDATE ar_newsletters SET week=?, subject=?, preheader=?, body_text=?, sources_json=?, audience_tags=?, send_at=GREATEST(?, send_at), image_url=?, image_alt=?, image_caption=? WHERE id=?',
+                    'UPDATE ar_newsletters SET week=?, subject=?, preheader=?, body_text=?, sources_json=?, audience_tags=?, send_at=GREATEST(?, send_at), image_url=?, image_alt=?, image_caption=?, exclude_tags=?, is_launch=? WHERE id=?',
                     [mb_substr((string)($d['week'] ?? ''), 0, 10) ?: null, mb_substr($subject, 0, 200), mb_substr((string)($d['preheader'] ?? ''), 0, 300),
-                     $body, json_encode($sources), json_encode($tags), $sendAt, $imgUrl ?: null, $imgAlt ?: null, $imgCap ?: null, $id]
+                     $body, json_encode($sources), json_encode($tags), $sendAt, $imgUrl ?: null, $imgAlt ?: null, $imgCap ?: null, $excl ? json_encode($excl) : null, $isLaunch, $id]
                 );
             }
         } else {
             $id = (int)$db->insert(
-                'INSERT INTO ar_newsletters (webapp_id, external_id, week, subject, preheader, body_text, sources_json, audience_tags, send_at, image_url, image_alt, image_caption)
-                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+                'INSERT INTO ar_newsletters (webapp_id, external_id, week, subject, preheader, body_text, sources_json, audience_tags, send_at, image_url, image_alt, image_caption, exclude_tags, is_launch)
+                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
                 [$wid, $ext, mb_substr((string)($d['week'] ?? ''), 0, 10) ?: null, mb_substr($subject, 0, 200),
                  mb_substr((string)($d['preheader'] ?? ''), 0, 300), $body, json_encode($sources), json_encode($tags), $sendAt,
-                 $imgUrl ?: null, $imgAlt ?: null, $imgCap ?: null]
+                 $imgUrl ?: null, $imgAlt ?: null, $imgCap ?: null, $excl ? json_encode($excl) : null, $isLaunch]
             );
             if ($id <= 0) return ['ok' => false, 'error' => 'store_failed'];
         }
@@ -208,7 +220,7 @@ class ArNewsletterService
             'status'     => (string)$n->status,
             'send_at'    => (string)$n->send_at,
             'audience'   => $tags ?: 'alle bestaetigten Kontakte',
-            'recipients' => self::countAudience($wid, $tags),
+            'recipients' => self::countAudience($wid, $tags, $excl),
             'ready'      => $ready['ok'],
             'reason'     => $ready['reason'],
             'paused'     => self::state('paused_reason') !== null,
@@ -334,7 +346,8 @@ class ArNewsletterService
 
         $tags = json_decode((string)$n->audience_tags, true);
         $tags = is_array($tags) ? $tags : [];
-        [$where, $args] = self::audienceSql($wid, $tags, $id, (string)$n->send_at);
+        $excl = json_decode((string)($n->exclude_tags ?? ''), true);
+        [$where, $args] = self::audienceSql($wid, $tags, $id, (string)$n->send_at, is_array($excl) ? $excl : [], (int)($n->is_launch ?? 0) === 1);
 
         $rows = $db->query(
             "SELECT c.id, c.email FROM contacts c
@@ -394,11 +407,11 @@ class ArNewsletterService
     // ────────────────────────────────────────────── Zielgruppe
 
     /** @return array{0:string,1:array} */
-    private static function audienceSql(int $wid, array $tags, ?int $newsletterId = null, ?string $sendAt = null): array
+    private static function audienceSql(int $wid, array $tags, ?int $newsletterId = null, ?string $sendAt = null, array $exclude = [], bool $launch = false): array
     {
         $where = "c.webapp_id = ? AND c.status = 'confirmed'";
         $args  = [$wid];
-        if ($newsletterId !== null && $sendAt !== null) {
+        if ($newsletterId !== null && $sendAt !== null && !$launch) {
             // Hoechstens eine Newsletter-Mail je Kontakt und Kalenderwoche (siehe Kopfkommentar).
             $where .= " AND NOT EXISTS (SELECT 1 FROM ar_newsletter_recipients r2
                                          JOIN ar_newsletters n2 ON n2.id = r2.newsletter_id
@@ -413,12 +426,18 @@ class ArNewsletterService
                                      WHERE a.contact_id = c.id AND t.webapp_id = c.webapp_id AND t.tag_key IN ({$ph}))";
             $args = array_merge($args, $tags);
         }
+        if ($exclude) {
+            $ph = implode(',', array_fill(0, count($exclude), '?'));
+            $where .= " AND NOT EXISTS (SELECT 1 FROM contact_tag_assignments ax JOIN contact_tags tx ON tx.id = ax.tag_id
+                                         WHERE ax.contact_id = c.id AND tx.webapp_id = c.webapp_id AND tx.tag_key IN ({$ph}))";
+            $args = array_merge($args, $exclude);
+        }
         return [$where, $args];
     }
 
-    public static function countAudience(int $wid, array $tags): int
+    public static function countAudience(int $wid, array $tags, array $exclude = []): int
     {
-        [$where, $args] = self::audienceSql($wid, $tags);
+        [$where, $args] = self::audienceSql($wid, $tags, null, null, $exclude);
         $r = Database::getInstance()->queryOne("SELECT COUNT(*) AS c FROM contacts c WHERE {$where}", $args);
         return (int)($r->c ?? 0);
     }
