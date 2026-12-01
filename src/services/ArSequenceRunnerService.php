@@ -205,7 +205,7 @@ class ArSequenceRunnerService
         if (!$step) { self::finish((int)$e->id, 'completed'); return ['done' => 1]; }
 
         $c = $db->queryOne(
-            "SELECT id, email, name, status FROM contacts WHERE id = ? AND webapp_id = ? LIMIT 1",
+            "SELECT id, webapp_id, email, name, status FROM contacts WHERE id = ? AND webapp_id = ? LIMIT 1",
             [(int)$e->contact_id, (int)$e->webapp_id]
         );
         if (!$c || in_array((string)$c->status, self::BLOCKED, true)) {
@@ -213,8 +213,15 @@ class ArSequenceRunnerService
             return ['done' => 1];
         }
 
-        $sent = self::sendMail($c, $step);
+        $res  = self::sendMail($c, $step);
+        $sent = !empty($res['ok']);
         if (!$sent) {
+            // Tagesmenge, Monatskontingent oder Pause: das ist KEIN Fehler dieser Mail. Spaeter erneut, ohne den Fehlerzaehler
+            // hochzusetzen — sonst wuerde die Sequenz bei einer vollen Aufwaermmenge nach fuenf Versuchen einfach beendet.
+            if (self::isDeferral((string)($res['reason'] ?? ''))) {
+                self::later((int)$e->id, date('Y-m-d H:i:s', time() + 3 * 3600));
+                return [];
+            }
             // Fehlgeschlagener Versand: in einer Stunde erneut. Aber nicht
             // endlos — eine dauerhaft unzustellbare Adresse wuerde sonst
             // jede Stunde bis in alle Ewigkeit einen Versuch kosten.
@@ -257,16 +264,17 @@ class ArSequenceRunnerService
      * Testmail. Waere der Button hier anders, pruefte die Testmail etwas
      * anderes als das, was ankommt.
      */
-    private static function sendMail(object $c, object $s): bool
+    private static function sendMail(object $c, object $s): array
     {
         $subject = trim((string)($s->subject ?? ''));
         $body    = trim((string)($s->body_html ?? ''));
-        if ($subject === '' || $body === '' || empty($c->email)) return false;
+        if ($subject === '' || $body === '' || empty($c->email)) return ['ok' => false, 'reason' => 'Betreff oder Inhalt fehlt.'];
 
+        $lang = ArMailSender::guessLang($body);
         $name = (string)($c->name ?? '');
         $html = str_replace(
             ['{name}', '{email}'],
-            [$name !== '' ? $name : 'du', (string)$c->email],
+            [$name !== '' ? $name : ($lang === 'en' ? 'there' : 'du'), (string)$c->email],
             $body
         );
 
@@ -278,13 +286,21 @@ class ArSequenceRunnerService
                 "text-decoration:none;font-weight:600'>" . htmlspecialchars($txt, ENT_QUOTES) . "</a></p>";
         }
 
+        // Wie die Kampagnen und Newsletter ueber ArMailSender: Absender und Impressum der eigenen Domain, Abmeldelink je Kontakt,
+        // Sperrliste. MailService haengt das glulando-Impressum und die Signatur des Betreibers an – das passt nicht zu fremden Marken.
         try {
-            (new MailService())->send((string)$c->email, $name, $subject, $html);
-            return true;
+            $r = ArMailSender::send((int)($c->webapp_id ?? 0) ?: (int)($GLOBALS['ar_seq_wid'] ?? 0), ['email' => (string)$c->email, 'contact_id' => (int)$c->id], $subject, $html, null, $lang);
+            return ['ok' => !empty($r['ok']), 'reason' => (string)($r['reason'] ?? '')];
         } catch (\Throwable $e) {
             error_log('[ArSeqRun] mail: ' . $e->getMessage());
-            return false;
+            return ['ok' => false, 'reason' => 'Fehler beim Senden.'];
         }
+    }
+
+    /** Gruende, bei denen nur gewartet werden muss (Menge, Kontingent, Pause, Versandweg). */
+    private static function isDeferral(string $reason): bool
+    {
+        return (bool)preg_match('/Tagesmenge|Monatskontingent|pausiert|nicht verfügbar|Zustellquoten/u', $reason);
     }
 
     // ────────────────────────────────────────────── Bausteine

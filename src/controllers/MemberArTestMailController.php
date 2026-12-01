@@ -28,7 +28,7 @@ namespace Glulando\Controllers;
 
 use Glulando\Core\Response;
 use Glulando\Services\AutoresponderAccountService;
-use Glulando\Services\MailService;
+use Glulando\Services\ArMailSender;
 
 class MemberArTestMailController
 {
@@ -75,11 +75,17 @@ class MemberArTestMailController
             (string)($in['cta_text'] ?? '')
         );
 
+        // Gleicher Weg wie der echte Versand (ArMailSender): Absender und Impressum der eigenen Domain, Abmeldelink im Fuss.
+        // Der Abmeldelink der Testmail meldet niemanden ab.
         try {
-            (new MailService())->send($to, 'Testempfänger', '[TEST] ' . $subject, $html);
+            $r = ArMailSender::send((int)$acc->webapp_id, ['email' => $to, 'contact_id' => 0, 'test' => true], '[TEST] ' . $subject, $html);
         } catch (\Throwable $e) {
             error_log('[ArTestMail] send: ' . $e->getMessage());
             Response::error('Testmail konnte nicht gesendet werden.', 422);
+            return;
+        }
+        if (empty($r['ok'])) {
+            Response::error('Testmail konnte nicht gesendet werden: ' . ((string)($r['reason'] ?? '') ?: 'unbekannter Grund'), 422);
             return;
         }
 

@@ -24,13 +24,20 @@ use Glulando\Services\ArMailSender;
 
 class ArUnsubController
 {
+    /** Sprache der Abmeldeseite (aus ?l=en im Link). */
+    private bool $en = false;
+
     public function handle(array $params = []): void
     {
         $token = (string)($params['token'] ?? '');
         $cid   = ArMailSender::verifyUnsub($token);
+        $en    = (($_GET['l'] ?? '') === 'en');
+        $this->en = $en;
 
         if ($cid <= 0) {
-            $this->page('Link nicht gültig', 'Dieser Abmeldelink ist ungültig oder unvollständig. Antworte einfach auf die E-Mail, dann tragen wir dich von Hand aus.', false);
+            $this->page($en ? 'Link not valid' : 'Link nicht gültig',
+                $en ? 'This unsubscribe link is invalid or incomplete (or it is the link of a test email). Just reply to the email and we will remove you by hand.'
+                    : 'Dieser Abmeldelink ist ungültig oder unvollständig. Antworte einfach auf die E-Mail, dann tragen wir dich von Hand aus.', false);
             return;
         }
 
@@ -58,10 +65,10 @@ class ArUnsubController
         // protokolliert: der Mensch hat seinen Willen erklaert, eine
         // Fehlerseite wuerde ihn nur zur Spam-Taste treiben.
         $this->page(
-            'Du bist abgemeldet',
+            $en ? 'You are unsubscribed' : 'Du bist abgemeldet',
             $ok
-                ? 'Du erhältst ab sofort keine weiteren E-Mails aus dieser Liste.'
-                : 'Deine Abmeldung ist eingegangen und wird gleich verarbeitet.',
+                ? ($en ? 'You will not receive any more emails from this list.' : 'Du erhältst ab sofort keine weiteren E-Mails aus dieser Liste.')
+                : ($en ? 'Your request has been received and is being processed.' : 'Deine Abmeldung ist eingegangen und wird gleich verarbeitet.'),
             true
         );
     }
@@ -77,7 +84,7 @@ class ArUnsubController
         $b = htmlspecialchars($text, ENT_QUOTES, 'UTF-8');
         $c = $ok ? '#0891B2' : '#b45309';
 
-        echo '<!DOCTYPE html><html lang="de"><head><meta charset="utf-8">'
+        echo '<!DOCTYPE html><html lang="' . ($this->en ? 'en' : 'de') . '"><head><meta charset="utf-8">'
            . '<meta name="viewport" content="width=device-width,initial-scale=1">'
            . '<meta name="robots" content="noindex"><title>' . $t . '</title></head>'
            . '<body style="margin:0;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'

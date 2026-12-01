@@ -86,8 +86,11 @@ class ArMailSender
      *                           Sequenz). null = Standard des Kontos.
      * @return array{ok:bool,reason:string,message_id:string}
      */
-    public static function send(int $webappId, array $to, string $subject, string $html, ?int $senderId = null): array
+    public static function send(int $webappId, array $to, string $subject, string $html, ?int $senderId = null, ?string $lang = null): array
     {
+        // Testversand (to['test']): gleicher Weg, gleicher Fuss, gleicher Absender — aber ohne Kontingent- und Aufwaermsperre
+        // und ohne Zaehler, damit eine Vorschau nie an einer Tagesgrenze scheitert oder sie verbraucht.
+        $test = !empty($to['test']);
         $email = strtolower(trim((string)($to['email'] ?? '')));
         $cid   = (int)($to['contact_id'] ?? 0);
 
@@ -101,8 +104,15 @@ class ArMailSender
         $acc = self::account($webappId);
         if (!$acc) return self::out(false, 'Kein Autoresponder-Konto zu diesem Bereich.');
 
-        $ready = self::ready($acc, $senderId);
-        if (!$ready['ok']) return self::out(false, $ready['reason']);
+        if ($test) {
+            $rs = ArSenderService::resolve($acc, $senderId);
+            if (empty($rs['ok'])) return self::out(false, (string)$rs['reason']);
+            if (!ArTransport::client($acc)->configured()) return self::out(false, 'Versand ist derzeit nicht verfügbar.');
+        } else {
+            $ready = self::ready($acc, $senderId);
+            if (!$ready['ok']) return self::out(false, $ready['reason']);
+        }
+        $lang = $lang === 'en' || $lang === 'de' ? $lang : self::guessLang($html);
 
         // Sperrliste: eine tote oder beschwerdefuehrende Adresse wird nie
         // wieder angeschrieben — auch nicht von einem anderen Mandanten.
@@ -117,9 +127,9 @@ class ArMailSender
         // Einmal gebaut, zweimal verwendet: sichtbar im Fuss (Pflicht) und
         // im List-Unsubscribe-Kopf (Zustellbarkeit). Zwei getrennte Links
         // waeren eine Fehlerquelle — abmelden muss ueberall dasselbe tun.
-        $unsubUrl = self::unsubUrl($cid, $email);
+        $unsubUrl = self::unsubUrl($cid, $email, $lang, $test);
 
-        $body = self::withFooter($html, self::imprintFor($acc, $s), $unsubUrl);
+        $body = self::withFooter($html, self::imprintFor($acc, $s), $unsubUrl, $lang);
 
         $res = ArTransport::client($acc)->send([
             'from'      => (string)$s['from'],
@@ -136,8 +146,10 @@ class ArMailSender
             return self::out(false, $res['error'] ?: 'Versand fehlgeschlagen.');
         }
 
-        self::countUp((int)$acc->user_id);
-        ArWarmupService::countUp((int)$acc->webapp_id);
+        if (!$test) {
+            self::countUp((int)$acc->user_id);
+            ArWarmupService::countUp((int)$acc->webapp_id);
+        }
         return self::out(true, '', (string)($res['message_id'] ?? ''));
     }
 
@@ -215,13 +227,25 @@ class ArMailSender
      * den adressbasierten Weg zurueck, damit nie eine Mail ohne Abmeldung
      * hinausgeht.
      */
-    public static function unsubUrl(int $contactId, string $email): string
+    public static function unsubUrl(int $contactId, string $email, string $lang = 'de', bool $test = false): string
     {
         $base  = rtrim(getenv('APP_URL') ?: 'https://glulando.de', '/');
+        $q     = $lang === 'en' ? '?l=en' : '';
+        // Testmail: der Link fuehrt auf die Seite "Link ungueltig" und meldet niemanden ab (auch nicht die eigene Adresse).
+        if ($test) return $base . self::UNSUB_PATH . 'test' . $q;
         $token = self::unsubToken($contactId);
         return $token !== ''
-            ? $base . self::UNSUB_PATH . rawurlencode($token)
+            ? $base . self::UNSUB_PATH . rawurlencode($token) . $q
             : $base . '/unsubscribe?t=' . urlencode(UnsubscribeService::makeToken($email));
+    }
+
+    /** Sprache der Mail grob erkennen (de/en) – fuer Fusszeile und Abmeldeseite. */
+    public static function guessLang(string $html): string
+    {
+        $t = strtolower(strip_tags($html));
+        $de = preg_match_all('/\b(und|der|die|das|nicht|ist|ich|du|mit|für|fuer|wir|ein|eine|dein|deine)\b|[äöüß]/u', $t);
+        $en = preg_match_all('/\b(the|and|you|your|is|with|for|that|this|are|was|have|my|it)\b/', $t);
+        return $en > $de ? 'en' : 'de';
     }
 
     // ────────────────────────────────────────────── intern
@@ -288,19 +312,22 @@ class ArMailSender
      * gesendet — aber mit deutlichem Hinweis im Fuss, damit die Luecke
      * auffaellt und nicht unbemerkt bleibt.
      */
-    private static function withFooter(string $html, string $imprint, string $unsubUrl): string
+    private static function withFooter(string $html, string $imprint, string $unsubUrl, string $lang = 'de'): string
     {
         $url = $unsubUrl !== '' ? htmlspecialchars($unsubUrl, ENT_QUOTES, 'UTF-8') : '#';
+        $en  = $lang === 'en';
 
         $imprint = trim($imprint) !== ''
             ? nl2br(htmlspecialchars($imprint, ENT_QUOTES, 'UTF-8'))
-            : '<em>Impressum noch nicht hinterlegt.</em>';
+            : ($en ? '<em>Imprint not set yet.</em>' : '<em>Impressum noch nicht hinterlegt.</em>');
+        $why  = $en ? 'You are receiving this email because you signed up for our list.' : 'Du erhältst diese E-Mail, weil du dich in unsere Liste eingetragen hast.';
+        $unsub = $en ? 'Unsubscribe in one click' : 'Abmelden';
 
         $footer = '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" '
             . 'style="margin-top:28px;"><tr><td align="center" style="padding:16px;border-top:1px solid #e2e8f0;">'
             . '<p style="margin:0 0 8px;font-size:11px;line-height:1.6;color:#94a3b8;'
-            . 'font-family:-apple-system,BlinkMacSystemFont,sans-serif;">'
-            . '<a href="' . $url . '" style="color:#64748b;text-decoration:underline;">Abmelden</a></p>'
+            . 'font-family:-apple-system,BlinkMacSystemFont,sans-serif;">' . $why . '<br>'
+            . '<a href="' . $url . '" style="color:#64748b;text-decoration:underline;">' . $unsub . '</a></p>'
             . '<p style="margin:0;font-size:11px;line-height:1.6;color:#94a3b8;'
             . 'font-family:-apple-system,BlinkMacSystemFont,sans-serif;">' . $imprint . '</p>'
             . '</td></tr></table>';
