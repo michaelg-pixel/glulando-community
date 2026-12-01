@@ -17,6 +17,12 @@
  *                      Einwilligung speichern, Tags setzen, Sequenzen und
  *                      Kampagnen starten, die auf einen NEUEN Tag hoeren.
  *   lead.unsubscribed  Kontakt sofort auf unsubscribed setzen.
+ *   lead.updated       (01.12.2026) Die Software meldet geaenderte Merkmale eines BESTAETIGTEN Kontakts:
+ *                      Situation (sit-...), Interesse (interesse-...), kein-angebot, gekauft-...
+ *                      Nur diese verwalteten Tags werden angeglichen (fehlende hinzugefuegt, nicht mehr
+ *                      gemeldete entfernt); alle anderen Tags bleiben unberuehrt. Unbekannte, abgemeldete
+ *                      oder gebounce Kontakte werden nicht veraendert ("skipped"). Der Schluessel
+ *                      answer_token wird am Kontakt gespeichert (Platzhalter {{answer_token}} in Briefen).
  *   newsletter.approved  Newsletter speichern; ArNewsletterService::tick() (Cron,
  *                      jede Minute) verschickt ihn ab send_at an alle bestaetigten
  *                      Kontakte, optional nur an `audience_tags`.
@@ -75,6 +81,9 @@ class ArLeadIngestController
                     return;
                 case 'lead.unsubscribed':
                     $this->unsubscribed($webappId, $d);
+                    return;
+                case 'lead.updated':
+                    $this->updated($webappId, $d);
                     return;
                 case 'newsletter.approved':
                     $this->newsletter($webappId, $d);
@@ -137,6 +146,7 @@ class ArLeadIngestController
             return;
         }
         if ($status !== 'confirmed') ContactService::confirm($wid, $email);
+        $this->storeAnswerToken($id, $d['answer_token'] ?? null);
 
         $added = [];
         foreach ($keys as $k) {
@@ -161,6 +171,56 @@ class ArLeadIngestController
             'added'    => $added,
             'started'  => $started,
         ]);
+    }
+
+    /** Tag-Keys, die die Software verwaltet und bei lead.updated angleicht. */
+    private function isManaged(string $key): bool
+    {
+        return $key === 'kein-angebot' || str_starts_with($key, 'sit-') || str_starts_with($key, 'interesse-') || str_starts_with($key, 'gekauft-');
+    }
+
+    /** Persoenlicher Antwort-Schluessel (32 Zeichen, hex) in contacts.meta; wird in Briefen fuer {{answer_token}} eingesetzt. */
+    private function storeAnswerToken(int $contactId, $token): void
+    {
+        if (!is_string($token) || !preg_match('/^[a-f0-9]{32}$/', $token)) return;
+        try {
+            $db  = Database::getInstance();
+            $row = $db->queryOne('SELECT meta FROM contacts WHERE id = ?', [$contactId]);
+            $meta = $row && $row->meta ? json_decode((string)$row->meta, true) : [];
+            if (!is_array($meta)) $meta = [];
+            if (($meta['answer_token'] ?? null) === $token) return;
+            $meta['answer_token'] = $token;
+            $db->execute('UPDATE contacts SET meta = ? WHERE id = ?', [json_encode($meta, JSON_UNESCAPED_UNICODE), $contactId]);
+        } catch (\Throwable $e) {
+            error_log('[ArLeadIngest] token: ' . $e->getMessage());
+        }
+    }
+
+    private function updated(int $wid, array $d): void
+    {
+        $email = ContactService::normalizeEmail((string)($d['email'] ?? ''));
+        if (!ContactService::isValidEmail($email)) { $this->out(422, ['error' => 'invalid_email']); return; }
+
+        $id = ContactService::idOf($wid, $email);
+        $cur = $id > 0 ? ContactService::get($id) : null;
+        if (!$cur) { $this->out(200, ['id' => null, 'skipped' => true, 'reason' => 'unknown_contact']); return; }
+        $status = (string)$cur->status;
+        if ($status !== 'confirmed') { $this->out(200, ['id' => (string)$id, 'status' => $status, 'skipped' => true]); return; }
+
+        $want = [];
+        foreach ($this->tagKeys($d['tags'] ?? []) as $k) if ($this->isManaged($k)) $want[$k] = true;
+        $have = array_flip(array_filter(ContactService::tagsOf($id, $wid), fn($k) => $this->isManaged((string)$k)));
+
+        $added = []; $removed = [];
+        foreach (array_keys($want) as $k) {
+            if (!isset($have[$k])) { ContactService::tag($id, $wid, $k, 'social-media'); $added[] = $k; }
+        }
+        foreach (array_keys($have) as $k) {
+            if (!isset($want[$k])) { ContactService::untag($id, $wid, (string)$k); $removed[] = $k; }
+        }
+        $this->storeAnswerToken($id, $d['answer_token'] ?? null);
+
+        $this->out(200, ['id' => (string)$id, 'added' => $added, 'removed' => $removed]);
     }
 
     private function unsubscribed(int $wid, array $d): void

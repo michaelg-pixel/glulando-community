@@ -47,6 +47,12 @@
  *   EINER Adresse haengen (Sperrliste, ungueltig), werden fuer diesen Kontakt
  *   endgueltig als 'failed' gebucht.
  *
+ * EINZELNE KONTAKTE (01.12.2026): `exclude_emails` schliesst genau diese Adressen aus (wer das Angebot
+ *   eines Briefs nicht bekommen soll), `include_emails` beschraenkt auf genau diese Adressen (die Variante ohne
+ *   Empfehlung fuer die Ausgeschlossenen). Eine vorhandene, auch leere Liste include_emails bedeutet: nur diese.
+ *   Der Platzhalter {{answer_token}} im Text wird je Empfaenger durch seinen Antwort-Schluessel ersetzt
+ *   (contacts.meta); fehlt er, fuehrt der Link auf die Seite mit E-Mail-Feld.
+ *
  * KEINE VERKAUFSMAILS: die Software erlaubt in den ersten 3 Jahren nur Mehrwert.
  *   Das setzt sie vor der Freigabe durch (Verkaufssperre); hier wird nichts
  *   umgedeutet.
@@ -111,7 +117,8 @@ class ArNewsletterService
         );
         // Bild oben im Newsletter (Foto der Figur mit KI-Kennzeichnung); aeltere Tabellen bekommen die Spalten nachtraeglich.
         foreach (['image_url' => 'VARCHAR(500) NULL', 'image_alt' => 'VARCHAR(200) NULL', 'image_caption' => 'VARCHAR(200) NULL',
-                  'exclude_tags' => 'TEXT NULL', 'is_launch' => 'TINYINT(1) NOT NULL DEFAULT 0'] as $col => $ddl) {
+                  'exclude_tags' => 'TEXT NULL', 'is_launch' => 'TINYINT(1) NOT NULL DEFAULT 0',
+                  'exclude_emails' => 'MEDIUMTEXT NULL', 'include_emails' => 'MEDIUMTEXT NULL'] as $col => $ddl) {
             $has = $db->queryOne(
                 "SELECT 1 AS x FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ar_newsletters' AND COLUMN_NAME = ?",
                 [$col]
@@ -174,6 +181,12 @@ class ArNewsletterService
         // Launch-Mails duerfen mehrfach pro Woche gehen (sonst waere die Wochenbremse im Weg), alles andere bleibt gleich.
         $isLaunch = is_array($d['launch'] ?? null) && !empty($d['launch']['id']) ? 1 : 0;
 
+        // Einzelne Adressen ausschliessen / beschraenken (hoechstens 5000 je Liste).
+        $exclEmails = self::emailList($d['exclude_emails'] ?? null);
+        $inclEmails = array_key_exists('include_emails', $d) && is_array($d['include_emails']) ? (self::emailList($d['include_emails']) ?? []) : null;
+        $exclEmailsJson = $exclEmails ? json_encode($exclEmails) : null;
+        $inclEmailsJson = $inclEmails !== null ? json_encode($inclEmails) : null;
+
         $sources = array_values(array_filter(
             is_array($d['sources'] ?? null) ? $d['sources'] : [],
             fn($u) => is_string($u) && preg_match('#^https?://#i', $u)
@@ -195,18 +208,18 @@ class ArNewsletterService
             // Nach Versandbeginn nichts mehr aendern (Wiederholung der Software).
             if ($row->status === 'queued') {
                 $db->execute(
-                    'UPDATE ar_newsletters SET week=?, subject=?, preheader=?, body_text=?, sources_json=?, audience_tags=?, send_at=GREATEST(?, send_at), image_url=?, image_alt=?, image_caption=?, exclude_tags=?, is_launch=? WHERE id=?',
+                    'UPDATE ar_newsletters SET week=?, subject=?, preheader=?, body_text=?, sources_json=?, audience_tags=?, send_at=GREATEST(?, send_at), image_url=?, image_alt=?, image_caption=?, exclude_tags=?, is_launch=?, exclude_emails=?, include_emails=? WHERE id=?',
                     [mb_substr((string)($d['week'] ?? ''), 0, 10) ?: null, mb_substr($subject, 0, 200), mb_substr((string)($d['preheader'] ?? ''), 0, 300),
-                     $body, json_encode($sources), json_encode($tags), $sendAt, $imgUrl ?: null, $imgAlt ?: null, $imgCap ?: null, $excl ? json_encode($excl) : null, $isLaunch, $id]
+                     $body, json_encode($sources), json_encode($tags), $sendAt, $imgUrl ?: null, $imgAlt ?: null, $imgCap ?: null, $excl ? json_encode($excl) : null, $isLaunch, $exclEmailsJson, $inclEmailsJson, $id]
                 );
             }
         } else {
             $id = (int)$db->insert(
-                'INSERT INTO ar_newsletters (webapp_id, external_id, week, subject, preheader, body_text, sources_json, audience_tags, send_at, image_url, image_alt, image_caption, exclude_tags, is_launch)
-                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                'INSERT INTO ar_newsletters (webapp_id, external_id, week, subject, preheader, body_text, sources_json, audience_tags, send_at, image_url, image_alt, image_caption, exclude_tags, is_launch, exclude_emails, include_emails)
+                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
                 [$wid, $ext, mb_substr((string)($d['week'] ?? ''), 0, 10) ?: null, mb_substr($subject, 0, 200),
                  mb_substr((string)($d['preheader'] ?? ''), 0, 300), $body, json_encode($sources), json_encode($tags), $sendAt,
-                 $imgUrl ?: null, $imgAlt ?: null, $imgCap ?: null, $excl ? json_encode($excl) : null, $isLaunch]
+                 $imgUrl ?: null, $imgAlt ?: null, $imgCap ?: null, $excl ? json_encode($excl) : null, $isLaunch, $exclEmailsJson, $inclEmailsJson]
             );
             if ($id <= 0) return ['ok' => false, 'error' => 'store_failed'];
         }
@@ -220,7 +233,7 @@ class ArNewsletterService
             'status'     => (string)$n->status,
             'send_at'    => (string)$n->send_at,
             'audience'   => $tags ?: 'alle bestaetigten Kontakte',
-            'recipients' => self::countAudience($wid, $tags, $excl),
+            'recipients' => self::countAudience($wid, $tags, $excl, $exclEmails ?? [], $inclEmails),
             'ready'      => $ready['ok'],
             'reason'     => $ready['reason'],
             'paused'     => self::state('paused_reason') !== null,
@@ -347,10 +360,12 @@ class ArNewsletterService
         $tags = json_decode((string)$n->audience_tags, true);
         $tags = is_array($tags) ? $tags : [];
         $excl = json_decode((string)($n->exclude_tags ?? ''), true);
-        [$where, $args] = self::audienceSql($wid, $tags, $id, (string)$n->send_at, is_array($excl) ? $excl : [], (int)($n->is_launch ?? 0) === 1);
+        $exE = json_decode((string)($n->exclude_emails ?? ''), true);
+        $inE = isset($n->include_emails) && $n->include_emails !== null ? json_decode((string)$n->include_emails, true) : null;
+        [$where, $args] = self::audienceSql($wid, $tags, $id, (string)$n->send_at, is_array($excl) ? $excl : [], (int)($n->is_launch ?? 0) === 1, is_array($exE) ? $exE : [], is_array($inE) ? $inE : null);
 
         $rows = $db->query(
-            "SELECT c.id, c.email FROM contacts c
+            "SELECT c.id, c.email, c.meta FROM contacts c
               WHERE {$where}
                 AND NOT EXISTS (SELECT 1 FROM ar_newsletter_recipients r WHERE r.newsletter_id = ? AND r.contact_id = c.id)
               ORDER BY c.id LIMIT " . self::BATCH,
@@ -369,6 +384,7 @@ class ArNewsletterService
             !empty($n->image_url) ? ['url' => (string)$n->image_url, 'alt' => (string)($n->image_alt ?? ''), 'caption' => (string)($n->image_caption ?? '')] : null
         );
         $sent = 0;
+        $needsToken = str_contains($html, '{{answer_token}}');
 
         foreach ($rows as $c) {
             $cid = (int)$c->id;
@@ -376,7 +392,7 @@ class ArNewsletterService
             $claimed = $db->execute('INSERT IGNORE INTO ar_newsletter_recipients (newsletter_id, contact_id) VALUES (?, ?)', [$id, $cid]);
             if ((int)$claimed < 1) continue;
 
-            $res = ArMailSender::send($wid, ['email' => (string)$c->email, 'contact_id' => $cid], (string)$n->subject, $html);
+            $res = ArMailSender::send($wid, ['email' => (string)$c->email, 'contact_id' => $cid], (string)$n->subject, $needsToken ? self::mergeToken($html, $c->meta ?? null) : $html);
             if (!empty($res['ok'])) {
                 $db->execute("UPDATE ar_newsletter_recipients SET status='sent', sent_at=NOW() WHERE newsletter_id=? AND contact_id=?", [$id, $cid]);
                 $sent++;
@@ -407,7 +423,7 @@ class ArNewsletterService
     // ────────────────────────────────────────────── Zielgruppe
 
     /** @return array{0:string,1:array} */
-    private static function audienceSql(int $wid, array $tags, ?int $newsletterId = null, ?string $sendAt = null, array $exclude = [], bool $launch = false): array
+    private static function audienceSql(int $wid, array $tags, ?int $newsletterId = null, ?string $sendAt = null, array $exclude = [], bool $launch = false, array $excludeEmails = [], ?array $includeEmails = null): array
     {
         $where = "c.webapp_id = ? AND c.status = 'confirmed'";
         $args  = [$wid];
@@ -432,12 +448,49 @@ class ArNewsletterService
                                          WHERE ax.contact_id = c.id AND tx.webapp_id = c.webapp_id AND tx.tag_key IN ({$ph}))";
             $args = array_merge($args, $exclude);
         }
+        if ($excludeEmails) {
+            $ph = implode(',', array_fill(0, count($excludeEmails), '?'));
+            $where .= " AND c.email NOT IN ({$ph})";
+            $args = array_merge($args, $excludeEmails);
+        }
+        if ($includeEmails !== null) {
+            if (!$includeEmails) { $where .= ' AND 1 = 0'; }
+            else {
+                $ph = implode(',', array_fill(0, count($includeEmails), '?'));
+                $where .= " AND c.email IN ({$ph})";
+                $args = array_merge($args, $includeEmails);
+            }
+        }
         return [$where, $args];
     }
 
-    public static function countAudience(int $wid, array $tags, array $exclude = []): int
+    /** @return string[]|null gueltige, kleingeschriebene, eindeutige Adressen oder null, wenn keine Liste uebergeben wurde. */
+    private static function emailList($v): ?array
     {
-        [$where, $args] = self::audienceSql($wid, $tags, null, null, $exclude);
+        if (!is_array($v)) return null;
+        $out = [];
+        foreach (array_slice($v, 0, 5000) as $e) {
+            if (!is_string($e)) continue;
+            $m = ContactService::normalizeEmail($e);
+            if (ContactService::isValidEmail($m)) $out[$m] = true;
+        }
+        return array_keys($out);
+    }
+
+    /** Ersetzt {{answer_token}} durch den Schluessel des Empfaengers; ohne Schluessel fuehrt der Link auf die Seite mit E-Mail-Feld. */
+    public static function mergeToken(string $html, $meta): string
+    {
+        $m = is_string($meta) && $meta !== '' ? json_decode($meta, true) : (is_array($meta) ? $meta : null);
+        $tok = is_array($m) ? (string)($m['answer_token'] ?? '') : '';
+        if ($tok !== '' && preg_match('/^[a-f0-9]{32}$/', $tok)) return str_replace('{{answer_token}}', $tok, $html);
+        $html = str_replace('/antwort?t={{answer_token}}&amp;s=', '/situation?s=', $html);
+        $html = str_replace('/antwort?t={{answer_token}}&s=', '/situation?s=', $html);
+        return str_replace('{{answer_token}}', '', $html);
+    }
+
+    public static function countAudience(int $wid, array $tags, array $exclude = [], array $excludeEmails = [], ?array $includeEmails = null): int
+    {
+        [$where, $args] = self::audienceSql($wid, $tags, null, null, $exclude, false, $excludeEmails, $includeEmails);
         $r = Database::getInstance()->queryOne("SELECT COUNT(*) AS c FROM contacts c WHERE {$where}", $args);
         return (int)($r->c ?? 0);
     }
