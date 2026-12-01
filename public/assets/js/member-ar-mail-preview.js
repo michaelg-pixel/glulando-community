@@ -197,6 +197,49 @@
     b.onclick = function (e) { e.stopPropagation(); e.preventDefault(); open(set); };
     bar.appendChild(b);
 
+    // Testmail direkt neben der Vorschau (v1.1): derselbe Stand, aber im echten Postfach. Eigenstaendig, weil der separate
+    // Testmail-Knopf (member-ar-testmail.js) auf manchen Seiten nicht erschien.
+    var tb = document.createElement('button');
+    tb.type = 'button';
+    tb.className = 'gl-armv-open gl-armv-test';
+    tb.style.marginTop = '8px';
+    tb.textContent = '✉️ Testmail an mich senden';
+    tb.onclick = function (e) {
+      e.stopPropagation(); e.preventDefault();
+      var subject = String(val(set.subject)).trim();
+      var body = String(val(set.body)).split(A).join('').split(Z).join('').trim();
+      if (!subject || !body) { alert('Betreff und Text ausfüllen, bevor du testest.'); return; }
+      var last = '';
+      try { last = localStorage.getItem('gl_ar_testmail') || ''; } catch (x) {}
+      var to = window.prompt('An welche E-Mail-Adresse soll die Testmail gehen?', last);
+      if (!to) return;
+      to = to.trim();
+      if (to.indexOf('@') < 1) { alert('Bitte eine gültige E-Mail-Adresse eintragen.'); return; }
+      try { localStorage.setItem('gl_ar_testmail', to); } catch (x) {}
+      var old = tb.textContent;
+      tb.disabled = true; tb.textContent = 'Wird gesendet …';
+      var payload = { email: to, subject: subject, body_html: body, cta_url: val(set.url).trim(), cta_text: val(set.text).trim() };
+      var call;
+      if (typeof API !== 'undefined' && API.post) call = Promise.resolve(API.post('/member/autoresponder/testmail', payload));
+      else {
+        var h = { 'Content-Type': 'application/json', 'Accept': 'application/json' };
+        var t = '';
+        try { t = (typeof State !== 'undefined' && State && State.token) ? State.token : (localStorage.getItem('gl_token') || ''); } catch (x) {}
+        if (t) h['Authorization'] = 'Bearer ' + t;
+        call = fetch('/api/v1/member/autoresponder/testmail', { method: 'POST', credentials: 'include', headers: h, body: JSON.stringify(payload) })
+          .then(function (r) { return r.json().then(function (j) { if (!r.ok || (j && j.success === false)) throw new Error((j && (j.message || j.error)) || 'Versand fehlgeschlagen'); return j || {}; }); });
+      }
+      call.then(function (r) {
+        if (r === null || r === undefined || r === false) throw new Error('Testmail konnte nicht gesendet werden');
+        tb.textContent = '✓ Unterwegs an ' + to;
+        setTimeout(function () { tb.textContent = old; tb.disabled = false; }, 4000);
+      }).catch(function (e2) {
+        alert((e2 && e2.message) ? e2.message : 'Testmail konnte nicht gesendet werden.');
+        tb.textContent = old; tb.disabled = false;
+      });
+    };
+    bar.appendChild(tb);
+
     // Vor das (vom Editor versteckte) Textfeld: damit sitzt der Knopf
     // unter dem Editor und ueber KI-Zeile und Spam-Ampel.
     if (el.parentNode) el.parentNode.insertBefore(bar, el);

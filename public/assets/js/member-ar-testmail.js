@@ -212,7 +212,10 @@
     b.onclick = function (e) { e.stopPropagation(); e.preventDefault(); open(set); };
     bar.appendChild(b);
 
-    if (el.parentNode) el.parentNode.insertBefore(bar, el);
+    // v1.2: Der Knopf sitzt jetzt neben "Vorschau ansehen" (member-ar-mail-preview.js); hier nur, wenn dort keiner steht.
+    setTimeout(function () {
+      if (!document.querySelector('.gl-armv-test') && el.parentNode && document.body.contains(el)) el.parentNode.insertBefore(bar, el);
+    }, 3000);
   }
 
   setInterval(function () {
