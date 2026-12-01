@@ -320,11 +320,18 @@ class ArMailSender
         $imprint = trim($imprint) !== ''
             ? nl2br(htmlspecialchars($imprint, ENT_QUOTES, 'UTF-8'))
             : ($en ? '<em>Imprint not set yet.</em>' : '<em>Impressum noch nicht hinterlegt.</em>');
+        // Ein Hinweis der Mail selbst (z. B. "… ist eine KI-Figur …", class="gl-footnote") gehoert in den Fuss, direkt ueber Abmeldung und Impressum.
+        $note = '';
+        if (preg_match('#<p\s+class="gl-footnote"[^>]*>.*?</p>#is', $html, $m)) {
+            $note = $m[0];
+            $html = str_replace($m[0], '', $html);
+        }
         $why  = $en ? 'You are receiving this email because you signed up for our list.' : 'Du erhältst diese E-Mail, weil du dich in unsere Liste eingetragen hast.';
         $unsub = $en ? 'Unsubscribe in one click' : 'Abmelden';
 
         $footer = '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" '
             . 'style="margin-top:28px;"><tr><td align="center" style="padding:16px;border-top:1px solid #e2e8f0;">'
+            . $note
             . '<p style="margin:0 0 8px;font-size:11px;line-height:1.6;color:#94a3b8;'
             . 'font-family:-apple-system,BlinkMacSystemFont,sans-serif;">' . $why . '<br>'
             . '<a href="' . $url . '" style="color:#64748b;text-decoration:underline;">' . $unsub . '</a></p>'
