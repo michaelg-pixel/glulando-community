@@ -62,40 +62,40 @@
   }
 
   function styles() {
-    if (document.getElementById('gl-armt-styles')) return;
+    if (document.getElementById('gl-armtm-styles')) return;
     var css =
-      '.gl-armt-bar{margin-top:8px}' +
-      '.gl-armt-open{width:100%;box-sizing:border-box;min-height:44px;padding:11px;' +
+      '.gl-armtm-bar{margin-top:8px}' +
+      '.gl-armtm-open{width:100%;box-sizing:border-box;min-height:44px;padding:11px;' +
         'border-radius:9px;font-size:12.5px;font-weight:700;cursor:pointer;font-family:inherit;' +
         'border:1px solid #e2e8f0;background:#fff;color:#334155}' +
-      '.gl-armt-bg{position:fixed;inset:0;z-index:10090;background:rgba(15,23,42,.5);' +
+      '.gl-armtm-bg{position:fixed;inset:0;z-index:10090;background:rgba(15,23,42,.5);' +
         'display:flex;align-items:center;justify-content:center;padding:20px 16px;' +
         'font-family:inherit}' +
-      '.gl-armt{background:#fff;width:100%;max-width:420px;border-radius:16px;padding:18px;' +
+      '.gl-armtm{background:#fff;width:100%;max-width:420px;border-radius:16px;padding:18px;' +
         'box-shadow:0 18px 50px rgba(15,23,42,.3);box-sizing:border-box}' +
-      '.gl-armt h3{margin:0 0 4px;font-size:15px;color:#0f172a}' +
-      '.gl-armt-sub{font-size:12px;color:#94a3b8;line-height:1.5;margin:0 0 14px;' +
+      '.gl-armtm h3{margin:0 0 4px;font-size:15px;color:#0f172a}' +
+      '.gl-armtm-sub{font-size:12px;color:#94a3b8;line-height:1.5;margin:0 0 14px;' +
         'overflow-wrap:anywhere}' +
-      '.gl-armt-in{width:100%;box-sizing:border-box;min-height:44px;padding:11px 12px;' +
+      '.gl-armtm-in{width:100%;box-sizing:border-box;min-height:44px;padding:11px 12px;' +
         'font-size:15px;border:1px solid #e2e8f0;border-radius:9px;background:#fff;' +
         'color:#1e293b;font-family:inherit}' +
-      '.gl-armt-n{font-size:11.5px;color:#94a3b8;line-height:1.5;margin:9px 0 0}' +
-      '.gl-armt-row{display:flex;gap:8px;margin-top:15px}' +
-      '.gl-armt-row button{flex:1;min-height:44px;padding:12px;border-radius:9px;font-size:13px;' +
+      '.gl-armtm-n{font-size:11.5px;color:#94a3b8;line-height:1.5;margin:9px 0 0}' +
+      '.gl-armtm-row{display:flex;gap:8px;margin-top:15px}' +
+      '.gl-armtm-row button{flex:1;min-height:44px;padding:12px;border-radius:9px;font-size:13px;' +
         'font-weight:700;cursor:pointer;font-family:inherit;border:1px solid #e2e8f0;' +
         'background:#fff;color:#64748b}' +
-      '.gl-armt-row button.pri{background:#0891B2;color:#fff;border-color:#0891B2}' +
-      '.gl-armt-row button:disabled{opacity:.55;cursor:default}' +
-      '@media(max-width:760px){.gl-armt-bg{align-items:flex-end;padding:0}' +
-        '.gl-armt{border-radius:18px 18px 0 0;max-width:none}}' +
-      'body.gl-ar-dark .gl-armt-open{background:#0B1220;border-color:#1e2d4d;color:#cbd5e1}' +
-      'body.gl-ar-dark .gl-armt{background:#111C33}' +
-      'body.gl-ar-dark .gl-armt h3{color:#f1f5f9}' +
-      'body.gl-ar-dark .gl-armt-in,body.gl-ar-dark .gl-armt-row button{background:#0B1220;' +
+      '.gl-armtm-row button.pri{background:#0891B2;color:#fff;border-color:#0891B2}' +
+      '.gl-armtm-row button:disabled{opacity:.55;cursor:default}' +
+      '@media(max-width:760px){.gl-armtm-bg{align-items:flex-end;padding:0}' +
+        '.gl-armtm{border-radius:18px 18px 0 0;max-width:none}}' +
+      'body.gl-ar-dark .gl-armtm-open{background:#0B1220;border-color:#1e2d4d;color:#cbd5e1}' +
+      'body.gl-ar-dark .gl-armtm{background:#111C33}' +
+      'body.gl-ar-dark .gl-armtm h3{color:#f1f5f9}' +
+      'body.gl-ar-dark .gl-armtm-in,body.gl-ar-dark .gl-armtm-row button{background:#0B1220;' +
         'border-color:#1e2d4d;color:#e2e8f0}' +
-      'body.gl-ar-dark .gl-armt-row button.pri{background:#0891B2;border-color:#0891B2;color:#fff}';
+      'body.gl-ar-dark .gl-armtm-row button.pri{background:#0891B2;border-color:#0891B2;color:#fff}';
     var s = document.createElement('style');
-    s.id = 'gl-armt-styles';
+    s.id = 'gl-armtm-styles';
     s.textContent = css;
     document.head.appendChild(s);
   }
@@ -139,17 +139,17 @@
     }
 
     var bg = document.createElement('div');
-    bg.className = 'gl-armt-bg';
+    bg.className = 'gl-armtm-bg';
     bg.innerHTML =
-      '<div class="gl-armt">' +
+      '<div class="gl-armtm">' +
         '<h3>\u2709\uFE0F Testmail senden</h3>' +
-        '<p class="gl-armt-sub">' + esc(subject) + '</p>' +
-        '<input class="gl-armt-in" id="gl-armt-to" type="email" inputmode="email" ' +
+        '<p class="gl-armtm-sub">' + esc(subject) + '</p>' +
+        '<input class="gl-armtm-in" id="gl-armtm-to" type="email" inputmode="email" ' +
           'autocomplete="email" placeholder="deine@adresse.de" value="' + esc(saved()) + '">' +
-        '<p class="gl-armt-n">Gesendet wird der Stand aus dem Editor \u2014 auch ungespeichert. ' +
+        '<p class="gl-armtm-n">Gesendet wird der Stand aus dem Editor \u2014 auch ungespeichert. ' +
           'Es entsteht kein Kontakt und keine Statistik. {name} steht beispielhaft ' +
           'f\u00fcr "Max".</p>' +
-        '<div class="gl-armt-row">' +
+        '<div class="gl-armtm-row">' +
           '<button type="button" data-x="1">Abbrechen</button>' +
           '<button type="button" class="pri" data-go="1">Senden</button>' +
         '</div>' +
@@ -164,7 +164,7 @@
       if (!b || b.getAttribute('data-x')) { bg.remove(); return; }
       if (!b.getAttribute('data-go')) return;
 
-      var input = bg.querySelector('#gl-armt-to');
+      var input = bg.querySelector('#gl-armtm-to');
       var to = input ? input.value.trim() : '';
       if (!to || to.indexOf('@') < 1) { err('Bitte eine g\u00fcltige E-Mail eintragen'); return; }
       remember(to);
@@ -193,7 +193,7 @@
     });
 
     document.body.appendChild(bg);
-    var f = bg.querySelector('#gl-armt-to');
+    var f = bg.querySelector('#gl-armtm-to');
     if (f && !f.value) f.focus();
   }
 
@@ -204,10 +204,10 @@
     styles();
 
     var bar = document.createElement('div');
-    bar.className = 'gl-armt-bar';
+    bar.className = 'gl-armtm-bar';
     var b = document.createElement('button');
     b.type = 'button';
-    b.className = 'gl-armt-open';
+    b.className = 'gl-armtm-open';
     b.textContent = '\u2709\uFE0F Testmail senden';
     b.onclick = function (e) { e.stopPropagation(); e.preventDefault(); open(set); };
     bar.appendChild(b);
