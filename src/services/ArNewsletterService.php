@@ -461,9 +461,11 @@ class ArNewsletterService
         $out = '';
         $url = $image ? (string)($image['url'] ?? '') : '';
         if ($url !== '' && preg_match('#^https://#i', $url)) {
-            $out .= '<p style="margin:0 0 6px;"><img src="' . $e($url) . '" alt="' . $e((string)($image['alt'] ?? '')) . '" width="544" style="display:block;width:100%;max-width:544px;height:auto;border-radius:8px;"></p>';
+            // Kleines rundes Bild mit Kennzeichnung (KI-Figur), links neben der Zeile; kein grosses Bild ueber der Mail.
             $cap = trim((string)($image['caption'] ?? ''));
-            if ($cap !== '') $out .= '<p style="margin:0 0 20px;font-size:12px;line-height:1.4;color:#64748b;">' . $e($cap) . '</p>';
+            $out .= '<table role="presentation" cellspacing="0" cellpadding="0" style="margin:0 0 22px;"><tr>'
+                . '<td style="padding-right:12px;vertical-align:middle;"><img src="' . $e($url) . '" alt="' . $e((string)($image['alt'] ?? '')) . '" width="52" height="52" style="display:block;width:52px;height:52px;border-radius:50%;"></td>'
+                . '<td style="vertical-align:middle;font-size:12px;line-height:1.4;color:#6b7280;">' . $e($cap !== '' ? $cap : 'AI-generated image') . '</td></tr></table>';
         }
         foreach (preg_split("/\n{2,}/", str_replace("\r", '', trim($text))) as $block) {
             $block = trim($block);
