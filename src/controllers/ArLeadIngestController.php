@@ -23,6 +23,9 @@
  *                      gemeldete entfernt); alle anderen Tags bleiben unberuehrt. Unbekannte, abgemeldete
  *                      oder gebounce Kontakte werden nicht veraendert ("skipped"). Der Schluessel
  *                      answer_token wird am Kontakt gespeichert (Platzhalter {{answer_token}} in Briefen).
+ *   mail.transactional (Dez 2026) Bestaetigungs-/Download-Mail der Software verschicken (reiner Text, Absender
+ *                      `from` wenn es eine Absenderzeile des Kontos ist). Legt KEINEN Kontakt an. 409 = Adresse
+ *                      gesperrt, 503 = Konto/Domain/Versandweg nicht bereit (spaeter erneut), 422 = ungueltig.
  *   newsletter.approved  Newsletter speichern; ArNewsletterService::tick() (Cron,
  *                      jede Minute) verschickt ihn ab send_at an alle bestaetigten
  *                      Kontakte, optional nur an `audience_tags`.
@@ -88,6 +91,9 @@ class ArLeadIngestController
                 case 'newsletter.approved':
                     $this->newsletter($webappId, $d);
                     return;
+                case 'mail.transactional':
+                    $this->transactional($webappId, $d);
+                    return;
                 default:
                     $this->out(422, ['error' => 'unsupported_event', 'event' => $event]);
                     return;
@@ -99,6 +105,19 @@ class ArLeadIngestController
     }
 
     // ────────────────────────────────────────────── Ereignisse
+
+    private function transactional(int $wid, array $d): void
+    {
+        $r = \Glulando\Services\ArMailSender::sendTransactional(
+            $wid,
+            (string)($d['to'] ?? ''),
+            mb_substr((string)($d['subject'] ?? ''), 0, 250),
+            mb_substr((string)($d['body_text'] ?? ''), 0, 20000),
+            isset($d['from']) ? mb_substr((string)$d['from'], 0, 200) : null
+        );
+        if ($r['ok']) { $this->out(200, ['id' => (string)($d['external_id'] ?? ''), 'sent' => true]); return; }
+        $this->out((int)$r['code'], ['error' => $r['reason']]);
+    }
 
     private function confirmed(int $wid, array $d): void
     {

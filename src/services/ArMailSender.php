@@ -154,6 +154,73 @@ class ArMailSender
     }
 
     /**
+     * Transaktionsmail (Bestaetigung, Freebie-Link) der Social-Media-Software, Ereignis `mail.transactional`.
+     * Reiner Text, Links unveraendert, kein Abmeldelink-Zusatz, KEIN Kontakt, keine Kampagne.
+     * Zaehlt nicht zum Kontingent und nicht zum Aufwaermen; laeuft auch bei pausiertem Newsletter.
+     *
+     * @param string|null $from "Name <adresse>" oder "adresse": gilt nur, wenn es eine Absenderzeile des Kontos mit
+     *                          bestaetigter Domain ist; sonst der Standardabsender.
+     * @return array{ok:bool,reason:string,message_id:string,code:int} code = passender HTTP-Status
+     */
+    public static function sendTransactional(int $webappId, string $email, string $subject, string $text, ?string $from = null): array
+    {
+        $fail = static fn(int $code, string $why): array => ['ok' => false, 'reason' => $why, 'message_id' => '', 'code' => $code];
+        $email = strtolower(trim($email));
+        if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) return $fail(422, 'invalid_email');
+        $subject = trim(preg_replace('/[\r\n]+/', ' ', $subject) ?? '');
+        if ($subject === '' || trim($text) === '') return $fail(422, 'subject_or_body_missing');
+
+        $acc = self::account($webappId);
+        if (!$acc || (string)($acc->status ?? '') !== 'active') return $fail(503, 'Konto ist nicht aktiv.');
+
+        $senderId = null;
+        if ($from !== null && preg_match('/<([^<>\s]+@[^<>\s]+)>|^\s*([^<>\s]+@[^<>\s]+)\s*$/', $from, $m)) {
+            $addr = strtolower($m[1] !== '' ? $m[1] : ($m[2] ?? ''));
+            [$local, $domain] = array_pad(explode('@', $addr, 2), 2, '');
+            try {
+                $row = Database::getInstance()->queryOne(
+                    "SELECT s.id FROM ar_senders s JOIN ar_domains d ON d.id = s.domain_id
+                      WHERE s.user_id = ? AND s.webapp_id = ? AND LOWER(s.from_local) = ? AND LOWER(d.domain) = ? LIMIT 1",
+                    [(int)$acc->user_id, $webappId, $local, $domain]
+                );
+                if ($row) $senderId = (int)$row->id;
+            } catch (\Throwable $e) {
+                error_log('[ArMail] transactional sender: ' . $e->getMessage());
+            }
+        }
+
+        $s = ArSenderService::resolve($acc, $senderId);
+        if (empty($s['ok'])) return $fail(503, (string)$s['reason']);
+        if (!ArTransport::client($acc)->configured()) return $fail(503, 'Versand ist derzeit nicht verfügbar.');
+        if (MailSuppressionService::isSuppressed($email, 'transactional') || MailSuppressionService::isSuppressed($email, 'marketing')) {
+            return $fail(409, 'suppressed');
+        }
+
+        $e = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
+        $linked = preg_replace('#(https?://[^\s<]+[^\s<.,;:!?)])#i', '<a href="$1">$1</a>', $e(str_replace("\r", '', $text)));
+        $html = '<!DOCTYPE html><html><head><meta charset="UTF-8"><title>' . $e($subject) . '</title></head>'
+            . '<body style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#0f172a;">'
+            . nl2br((string)$linked) . '</body></html>';
+
+        try {
+            $res = ArTransport::client($acc)->send([
+                'from'      => (string)$s['from'],
+                'from_name' => (string)$s['from_name'],
+                'reply_to'  => (string)($s['reply_to'] ?? ''),
+                'to'        => $email,
+                'subject'   => $subject,
+                'html'      => $html,
+                'text'      => str_replace("\r", '', $text),
+            ]);
+        } catch (\Throwable $ex) {
+            error_log('[ArMail] transactional: ' . $ex->getMessage());
+            return $fail(500, 'send_failed');
+        }
+        if (empty($res['ok'])) return $fail(500, (string)($res['error'] ?? 'send_failed'));
+        return ['ok' => true, 'reason' => '', 'message_id' => (string)($res['message_id'] ?? ''), 'code' => 200];
+    }
+
+    /**
      * Darf dieses Konto gerade senden? Auch fuer die Oberflaeche gedacht —
      * der Kunde soll den Grund VOR dem Start einer Kampagne sehen.
      *
