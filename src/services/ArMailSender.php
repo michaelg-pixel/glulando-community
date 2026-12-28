@@ -162,7 +162,7 @@ class ArMailSender
      *                          bestaetigter Domain ist; sonst der Standardabsender.
      * @return array{ok:bool,reason:string,message_id:string,code:int} code = passender HTTP-Status
      */
-    public static function sendTransactional(int $webappId, string $email, string $subject, string $text, ?string $from = null): array
+    public static function sendTransactional(int $webappId, string $email, string $subject, string $text, ?string $from = null, string $kind = ''): array
     {
         $fail = static fn(int $code, string $why): array => ['ok' => false, 'reason' => $why, 'message_id' => '', 'code' => $code];
         $email = strtolower(trim($email));
@@ -194,6 +194,11 @@ class ArMailSender
         if (!ArTransport::client($acc)->configured()) return $fail(503, 'Versand ist derzeit nicht verfügbar.');
         if (MailSuppressionService::isSuppressed($email, 'transactional') || MailSuppressionService::isSuppressed($email, 'marketing')) {
             return $fail(409, 'suppressed');
+        }
+        // Serien- und Werbemails der Software (Comic, Empfehlungsprogramm) gehen nicht an Abgemeldete.
+        // Bestaetigungs- und Download-Mails bleiben moeglich: die hat die Person gerade selbst angefordert.
+        if (in_array($kind, ['comic', 'friend-joined', 'points-expiry'], true) && UnsubscribeService::isUnsubscribed($email, 'marketing')) {
+            return $fail(409, 'unsubscribed');
         }
 
         $e = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');

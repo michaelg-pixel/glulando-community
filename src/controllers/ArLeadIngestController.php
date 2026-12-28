@@ -113,7 +113,8 @@ class ArLeadIngestController
             (string)($d['to'] ?? ''),
             mb_substr((string)($d['subject'] ?? ''), 0, 250),
             mb_substr((string)($d['body_text'] ?? ''), 0, 20000),
-            isset($d['from']) ? mb_substr((string)$d['from'], 0, 200) : null
+            isset($d['from']) ? mb_substr((string)$d['from'], 0, 200) : null,
+            (string)($d['kind'] ?? '')
         );
         if ($r['ok']) { $this->out(200, ['id' => (string)($d['external_id'] ?? ''), 'sent' => true]); return; }
         $this->out((int)$r['code'], ['error' => $r['reason']]);
