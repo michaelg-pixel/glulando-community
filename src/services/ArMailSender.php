@@ -160,9 +160,10 @@ class ArMailSender
      *
      * @param string|null $from "Name <adresse>" oder "adresse": gilt nur, wenn es eine Absenderzeile des Kontos mit
      *                          bestaetigter Domain ist; sonst der Standardabsender.
+     * @param string|null $bodyHtml Fertige HTML-Fassung, nur bei Meldungen an den Inhaber (kind owner.*). Zu lang = Textfassung.
      * @return array{ok:bool,reason:string,message_id:string,code:int} code = passender HTTP-Status
      */
-    public static function sendTransactional(int $webappId, string $email, string $subject, string $text, ?string $from = null, string $kind = ''): array
+    public static function sendTransactional(int $webappId, string $email, string $subject, string $text, ?string $from = null, string $kind = '', ?string $bodyHtml = null): array
     {
         $fail = static fn(int $code, string $why): array => ['ok' => false, 'reason' => $why, 'message_id' => '', 'code' => $code];
         $email = strtolower(trim($email));
@@ -206,6 +207,9 @@ class ArMailSender
         $html = '<!DOCTYPE html><html><head><meta charset="UTF-8"><title>' . $e($subject) . '</title></head>'
             . '<body style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#0f172a;">'
             . nl2br((string)$linked) . '</body></html>';
+        if ($bodyHtml !== null && trim($bodyHtml) !== '' && strlen($bodyHtml) <= 200000 && str_starts_with($kind, 'owner.')) {
+            $html = $bodyHtml;
+        }
 
         try {
             $res = ArTransport::client($acc)->send([

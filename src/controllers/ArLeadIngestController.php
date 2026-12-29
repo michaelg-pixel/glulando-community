@@ -26,6 +26,7 @@
  *   mail.transactional (Dez 2026) Bestaetigungs-/Download-Mail der Software verschicken (reiner Text, Absender
  *                      `from` wenn es eine Absenderzeile des Kontos ist). Legt KEINEN Kontakt an. 409 = Adresse
  *                      gesperrt, 503 = Konto/Domain/Versandweg nicht bereit (spaeter erneut), 422 = ungueltig.
+ *                      Optional `body_html`: gilt nur bei Meldungen an den Inhaber (kind owner.*).
  *   newsletter.approved  Newsletter speichern; ArNewsletterService::tick() (Cron,
  *                      jede Minute) verschickt ihn ab send_at an alle bestaetigten
  *                      Kontakte, optional nur an `audience_tags`.
@@ -114,7 +115,8 @@ class ArLeadIngestController
             mb_substr((string)($d['subject'] ?? ''), 0, 250),
             mb_substr((string)($d['body_text'] ?? ''), 0, 20000),
             isset($d['from']) ? mb_substr((string)$d['from'], 0, 200) : null,
-            (string)($d['kind'] ?? '')
+            (string)($d['kind'] ?? ''),
+            is_string($d['body_html'] ?? null) ? $d['body_html'] : null
         );
         if ($r['ok']) { $this->out(200, ['id' => (string)($d['external_id'] ?? ''), 'sent' => true]); return; }
         $this->out((int)$r['code'], ['error' => $r['reason']]);
