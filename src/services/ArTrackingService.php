@@ -76,8 +76,40 @@ class ArTrackingService
 
     private static function base(): string
     {
-        $host = $_ENV['APP_HOST'] ?? ($_SERVER['HTTP_HOST'] ?? 'glulando.de');
-        return 'https://' . $host . self::PREFIX;
+        // Cron hat keinen HTTP_HOST: dann APP_URL, wie beim Abmeldelink.
+        $host = (string)($_ENV['APP_HOST'] ?? '');
+        if ($host !== '') return 'https://' . $host . self::PREFIX;
+        return rtrim((string)(getenv('APP_URL') ?: 'https://glulando.de'), '/') . self::PREFIX;
+    }
+
+    /**
+     * Zaehlung fuer Sequenzen und Newsletter (flow_id = 0). Nur wenn fuer den
+     * Mandanten eingeschaltet (ar_state 'tracking_{wid}' = '1'), denn Oeffnungs-
+     * und Klickmessung braucht eine Einwilligung bzw. den Hinweis im Datenschutz.
+     *
+     * @return array{0:string,1:string} [HTML, Token]; Token leer = nicht gezaehlt
+     */
+    public static function track(int $wid, string $key, int $contactId, string $html): array
+    {
+        try {
+            $r = Database::getInstance()->queryOne('SELECT v FROM ar_state WHERE k = ?', ['tracking_' . $wid]);
+            if (!$r || (string)$r->v !== '1') return [$html, ''];
+        } catch (\Throwable $e) {
+            return [$html, ''];
+        }
+        $token = self::register($wid, 0, $key, null, $contactId);
+        return [self::decorate($html, $token), $token];
+    }
+
+    /** Mail ging nicht raus: Sendung wieder entfernen, sonst zaehlt sie als versendet. */
+    public static function discard(string $token): void
+    {
+        if ($token === '') return;
+        try {
+            Database::getInstance()->execute('DELETE FROM ar_mail_sends WHERE token = ?', [$token]);
+        } catch (\Throwable $e) {
+            error_log('[ArTrack] discard: ' . $e->getMessage());
+        }
     }
 
     /**

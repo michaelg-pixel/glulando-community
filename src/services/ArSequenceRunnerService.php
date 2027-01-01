@@ -26,9 +26,9 @@
  * Eine Sequenz mit "nach 2 Tagen" wuerde sonst zu der Uhrzeit zustellen,
  * zu der der Kontakt zwei Tage vorher eingetragen wurde — auch um 3:40.
  *
- * KEIN TRACKING: ArTrackingService haengt an flow_id, node_key und
- * run_id. Eine Sequenz hat davon nichts. Oeffnungen und Klicks werden
- * hier deshalb nicht gezaehlt; lieber keine Zahl als eine falsche.
+ * TRACKING: ueber ArTrackingService::track() mit flow_id = 0 und
+ * node_key 'seq{Sequenz}-{Schritt}'. Aus, solange nicht je Mandant
+ * eingeschaltet.
  *
  * Fail-silent: jeder Fehler bleibt bei einer Einschreibung und stoppt
  * nicht den ganzen Lauf.
@@ -213,7 +213,7 @@ class ArSequenceRunnerService
             return ['done' => 1];
         }
 
-        $res  = self::sendMail($c, $step);
+        $res  = self::sendMail($c, $step, 'seq' . (int)$e->sequence_id . '-' . $next);
         $sent = !empty($res['ok']);
         if (!$sent) {
             // Tagesmenge, Monatskontingent oder Pause: das ist KEIN Fehler dieser Mail. Spaeter erneut, ohne den Fehlerzaehler
@@ -264,7 +264,7 @@ class ArSequenceRunnerService
      * Testmail. Waere der Button hier anders, pruefte die Testmail etwas
      * anderes als das, was ankommt.
      */
-    private static function sendMail(object $c, object $s): array
+    private static function sendMail(object $c, object $s, string $trackKey): array
     {
         $subject = trim((string)($s->subject ?? ''));
         $body    = trim((string)($s->body_html ?? ''));
@@ -288,8 +288,11 @@ class ArSequenceRunnerService
 
         // Wie die Kampagnen und Newsletter ueber ArMailSender: Absender und Impressum der eigenen Domain, Abmeldelink je Kontakt,
         // Sperrliste. MailService haengt das glulando-Impressum und die Signatur des Betreibers an – das passt nicht zu fremden Marken.
+        $wid = (int)($c->webapp_id ?? 0) ?: (int)($GLOBALS['ar_seq_wid'] ?? 0);
+        [$html, $token] = ArTrackingService::track($wid, $trackKey, (int)$c->id, $html);
         try {
-            $r = ArMailSender::send((int)($c->webapp_id ?? 0) ?: (int)($GLOBALS['ar_seq_wid'] ?? 0), ['email' => (string)$c->email, 'contact_id' => (int)$c->id], $subject, $html, null, $lang);
+            $r = ArMailSender::send($wid, ['email' => (string)$c->email, 'contact_id' => (int)$c->id], $subject, $html, null, $lang);
+            if (empty($r['ok'])) ArTrackingService::discard($token);
             return ['ok' => !empty($r['ok']), 'reason' => (string)($r['reason'] ?? '')];
         } catch (\Throwable $e) {
             error_log('[ArSeqRun] mail: ' . $e->getMessage());

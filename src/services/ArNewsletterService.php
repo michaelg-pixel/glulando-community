@@ -392,7 +392,9 @@ class ArNewsletterService
             $claimed = $db->execute('INSERT IGNORE INTO ar_newsletter_recipients (newsletter_id, contact_id) VALUES (?, ?)', [$id, $cid]);
             if ((int)$claimed < 1) continue;
 
-            $res = ArMailSender::send($wid, ['email' => (string)$c->email, 'contact_id' => $cid], (string)$n->subject, $needsToken ? self::mergeToken($html, $c->meta ?? null) : $html);
+            [$mail, $track] = ArTrackingService::track($wid, 'nl' . $id, $cid, $needsToken ? self::mergeToken($html, $c->meta ?? null) : $html);
+            $res = ArMailSender::send($wid, ['email' => (string)$c->email, 'contact_id' => $cid], (string)$n->subject, $mail);
+            if (empty($res['ok'])) ArTrackingService::discard($track);
             if (!empty($res['ok'])) {
                 $db->execute("UPDATE ar_newsletter_recipients SET status='sent', sent_at=NOW() WHERE newsletter_id=? AND contact_id=?", [$id, $cid]);
                 $sent++;
