@@ -65,9 +65,7 @@ runAutopilot();
 require_once __DIR__ . '/../src/cron/premium-space-content-runner.php';
 runPremiumSpaceContent();
 
-// v1.6: Growth Features (Email-Sequenz-Queue)
-require_once __DIR__ . '/../src/cron/growth-features-runner.php';
-runEmailSequenceQueue();
+// v1.6: Email-Sequenz-Queue laeuft im hourly-Block von src/cron/run.php, hier nicht noch einmal.
 
 // v1.7: Cross-Community Discovery Emails (2-6h nach Registration)
 require_once __DIR__ . '/../src/cron/cross-community-runner.php';
@@ -77,9 +75,7 @@ runCrossCommunityEmails();
 require_once __DIR__ . '/../src/cron/launch-mail-runner.php';
 runLaunchMailEngine();
 
-// v1.9: Space Auto-Post (KI-Posts in Spaces inkl. Paid-Spaces)
-require_once __DIR__ . '/../src/cron/space-autopost-runner.php';
-runSpaceAutoPost();
+// v1.9: Space Auto-Post laeuft im hourly-Block von src/cron/run.php, hier nicht noch einmal.
 
 // v2.0: Archive Countdown-Posts (24h nach CTA-Ablauf)
 require_once __DIR__ . '/../src/cron/archive-countdown-runner.php';
@@ -105,3 +101,7 @@ runMailQuotaAlert();
 // v2.5: Versandvolumen protokollieren (Nenner der Zustellkennzahlen)
 require_once __DIR__ . '/../src/cron/mail-send-snapshot-runner.php';
 runMailSendSnapshot();
+
+// v2.6: Waechter fuer die E-Mail-Serien (warnt per Mail, wenn Mails liegen bleiben)
+require_once __DIR__ . '/../src/cron/ar-sequence-watch-runner.php';
+runArSequenceWatch();

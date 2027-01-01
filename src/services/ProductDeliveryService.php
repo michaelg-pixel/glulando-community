@@ -165,7 +165,7 @@ class ProductDeliveryService
             );
             if ($seq) {
                 $this->db->execute(
-                    "UPDATE email_sequence_enrollments SET status = 'cancelled' WHERE sequence_id = ? AND user_id = ?",
+                    "UPDATE email_sequence_enrollments SET status = 'completed', completed_at = NOW() WHERE sequence_id = ? AND user_id = ? AND status = 'active'",
                     [$seq->id, $userId]
                 );
             }

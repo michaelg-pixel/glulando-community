@@ -2,6 +2,7 @@
 /**
  * glulando.de — Email Sequence Service v1.7
  * v1.7 01.01.2027: processQueue() beendet Eintraege geloeschter Nutzer.
+ *   detectTriggers() ueberspringt Sequenzen ohne Schritte.
  * v1.6 18.06.2026: BUGFIX Button ohne Link. renderCtaButton() machte relative
  *   cta_url (z.B. /community, /login) NICHT absolut — relative Links sind in
  *   Email-Clients ungueltig und werden ignoriert (Button ohne href). Jetzt
@@ -49,6 +50,12 @@ class EmailSequenceService
 
         foreach ($sequences as $seq) {
             $wid = (int)$seq->webapp_id;
+
+            // Ohne Schritte nicht einschreiben: der Eintrag wuerde ohne Mail beendet und die
+            // Person bekaeme auch spaeter angelegte Schritte nie.
+            $firstStep = $this->db->queryOne("SELECT delay_hours FROM email_sequence_steps WHERE sequence_id = ? ORDER BY step_number ASC LIMIT 1", [$seq->id]);
+            if (!$firstStep) continue;
+
             $candidates = $this->findCandidates($seq);
 
             foreach ($candidates as $uid) {
@@ -60,7 +67,6 @@ class EmailSequenceService
                 $user = $this->db->queryOne("SELECT email FROM users WHERE id = ? AND email IS NOT NULL AND email != ''", [$uid]);
                 if (!$user) { $stats['skipped']++; continue; }
 
-                $firstStep = $this->db->queryOne("SELECT delay_hours FROM email_sequence_steps WHERE sequence_id = ? ORDER BY step_number ASC LIMIT 1", [$seq->id]);
                 $delayH = (int)($firstStep->delay_hours ?? 24);
 
                 $this->db->insert(
