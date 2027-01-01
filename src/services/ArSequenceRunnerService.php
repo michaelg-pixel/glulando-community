@@ -26,9 +26,8 @@
  * Eine Sequenz mit "nach 2 Tagen" wuerde sonst zu der Uhrzeit zustellen,
  * zu der der Kontakt zwei Tage vorher eingetragen wurde — auch um 3:40.
  *
- * TRACKING: ueber ArTrackingService::track() mit flow_id = 0 und
- * node_key 'seq{Sequenz}-{Schritt}'. Aus, solange nicht je Mandant
- * eingeschaltet.
+ * KLICKZAEHLUNG: anonym ueber ArClickCountService, Schluessel
+ * 'seq{Sequenz}-{Schritt}'. Aus, solange nicht je Mandant eingeschaltet.
  *
  * Fail-silent: jeder Fehler bleibt bei einer Einschreibung und stoppt
  * nicht den ganzen Lauf.
@@ -289,10 +288,9 @@ class ArSequenceRunnerService
         // Wie die Kampagnen und Newsletter ueber ArMailSender: Absender und Impressum der eigenen Domain, Abmeldelink je Kontakt,
         // Sperrliste. MailService haengt das glulando-Impressum und die Signatur des Betreibers an – das passt nicht zu fremden Marken.
         $wid = (int)($c->webapp_id ?? 0) ?: (int)($GLOBALS['ar_seq_wid'] ?? 0);
-        [$html, $token] = ArTrackingService::track($wid, $trackKey, (int)$c->id, $html);
+        $html = ArClickCountService::rewrite($wid, $trackKey, $html);
         try {
             $r = ArMailSender::send($wid, ['email' => (string)$c->email, 'contact_id' => (int)$c->id], $subject, $html, null, $lang);
-            if (empty($r['ok'])) ArTrackingService::discard($token);
             return ['ok' => !empty($r['ok']), 'reason' => (string)($r['reason'] ?? '')];
         } catch (\Throwable $e) {
             error_log('[ArSeqRun] mail: ' . $e->getMessage());

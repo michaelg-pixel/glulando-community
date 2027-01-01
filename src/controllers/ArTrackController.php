@@ -19,6 +19,7 @@ namespace Glulando\Controllers;
 
 use Glulando\Services\ArTrackingService;
 use Glulando\Services\ArSalesService;
+use Glulando\Services\ArClickCountService;
 
 class ArTrackController
 {
@@ -36,6 +37,21 @@ class ArTrackController
         header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
         header('Pragma: no-cache');
         echo base64_decode(self::GIF);
+        exit;
+    }
+
+    /** GET /t/k/{token} — anonyme Klickzaehlung; das Ziel kommt nur aus der Datenbank. */
+    public function count(array $params = []): void
+    {
+        $to = ArClickCountService::hit(
+            (string)($params['token'] ?? ''),
+            (string)($_SERVER['REQUEST_METHOD'] ?? 'GET'),
+            (string)($_SERVER['HTTP_USER_AGENT'] ?? '')
+        );
+        if (!preg_match('~^https?://~i', $to)) $to = 'https://' . ($_SERVER['HTTP_HOST'] ?? 'glulando.de');
+        header('Cache-Control: no-store');
+        header('Referrer-Policy: no-referrer');
+        header('Location: ' . $to, true, 302);
         exit;
     }
 

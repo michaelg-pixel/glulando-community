@@ -192,6 +192,7 @@ return function ($router) {
     // Diese Adressen stehen in den versendeten Mails. Siehe Kopf v2.0.
     $router->get('/api/v1/t/o/{token}', [ArTrackController::class, 'open']);
     $router->get('/api/v1/t/c/{token}', [ArTrackController::class, 'click']);
+    $router->get('/api/v1/t/k/{token}', [ArTrackController::class, 'count']);
     // Interessen-Abfrage: GET zeigt nur die Seite, POST setzt das Tag.
     $router->get('/api/v1/i/{token}',   [\Glulando\Controllers\ArInterestController::class, 'page']);
     $router->post('/api/v1/i/{token}',  [\Glulando\Controllers\ArInterestController::class, 'page']);

@@ -260,6 +260,7 @@ class ArNewsletterService
                 foreach ($due as $n) $sent += self::sendBatch($n);
             }
             self::report($sent);
+            ArClickCountService::report();
         } catch (\Throwable $e) {
             error_log('[ArNewsletter] tick: ' . $e->getMessage());
         } finally {
@@ -319,7 +320,7 @@ class ArNewsletterService
     }
 
     /** @return array|null Antwort der Software oder null bei Fehler. Keine Umleitungen, der Schluessel geht nie woanders hin. */
-    private static function post(string $url, string $token, array $body): ?array
+    public static function post(string $url, string $token, array $body): ?array
     {
         $ch = curl_init($url);
         curl_setopt_array($ch, [
@@ -383,6 +384,7 @@ class ArNewsletterService
             (string)$n->subject, (string)($n->preheader ?? ''), (string)$n->body_text,
             !empty($n->image_url) ? ['url' => (string)$n->image_url, 'alt' => (string)($n->image_alt ?? ''), 'caption' => (string)($n->image_caption ?? '')] : null
         );
+        $html = ArClickCountService::rewrite($wid, 'nl' . $id, $html);
         $sent = 0;
         $needsToken = str_contains($html, '{{answer_token}}');
 
@@ -392,9 +394,8 @@ class ArNewsletterService
             $claimed = $db->execute('INSERT IGNORE INTO ar_newsletter_recipients (newsletter_id, contact_id) VALUES (?, ?)', [$id, $cid]);
             if ((int)$claimed < 1) continue;
 
-            [$mail, $track] = ArTrackingService::track($wid, 'nl' . $id, $cid, $needsToken ? self::mergeToken($html, $c->meta ?? null) : $html);
+            $mail = $needsToken ? self::mergeToken($html, $c->meta ?? null) : $html;
             $res = ArMailSender::send($wid, ['email' => (string)$c->email, 'contact_id' => $cid], (string)$n->subject, $mail);
-            if (empty($res['ok'])) ArTrackingService::discard($track);
             if (!empty($res['ok'])) {
                 $db->execute("UPDATE ar_newsletter_recipients SET status='sent', sent_at=NOW() WHERE newsletter_id=? AND contact_id=?", [$id, $cid]);
                 $sent++;
