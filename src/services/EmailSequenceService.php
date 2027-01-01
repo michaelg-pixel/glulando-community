@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Email Sequence Service v1.6
+ * glulando.de — Email Sequence Service v1.7
+ * v1.7 01.01.2027: processQueue() beendet Eintraege geloeschter Nutzer.
  * v1.6 18.06.2026: BUGFIX Button ohne Link. renderCtaButton() machte relative
  *   cta_url (z.B. /community, /login) NICHT absolut — relative Links sind in
  *   Email-Clients ungueltig und werden ignoriert (Button ohne href). Jetzt
@@ -76,6 +77,14 @@ class EmailSequenceService
     public function processQueue(): array
     {
         $stats = ['sent' => 0, 'completed' => 0, 'failed' => 0];
+
+        // v1.7: Eintraege geloeschter Nutzer beenden. Der JOIN unten liest sie nie,
+        // sie blieben sonst fuer immer 'active'. Kontakt-Eintraege (user_id NULL) bleiben.
+        $this->db->execute(
+            "UPDATE email_sequence_enrollments e LEFT JOIN users u ON u.id = e.user_id
+                SET e.status = 'completed', e.completed_at = NOW()
+              WHERE e.status = 'active' AND e.user_id IS NOT NULL AND u.id IS NULL"
+        );
 
         $due = $this->db->query(
             "SELECT e.*, s.name AS seq_name, u.email, u.first_name, u.name AS user_name
