@@ -1,6 +1,7 @@
 <?php
 /**
- * ar-flow-runner.php v1.1 (22.11.2026)
+ * ar-flow-runner.php v1.2 (01.01.2027)
+ * v1.2: + ArSequenceRunnerService::tick() — Willkommensreihen werden versendet.
  * v1.1: + ArAiJobService::sweep() — KI-Entwuerfe im Hintergrund nachholen.
  *
  * WARUM DIESE DATEI: der Aufbau der Dauer-Kampagnen (Links einlesen,
@@ -53,6 +54,14 @@ function runArFlowYear(): void
         \Glulando\Services\ArFlowRunnerService::tick();
     } catch (\Throwable $e) {
         error_log('ar-flow-runner flow: ' . $e->getMessage());
+    }
+
+    // Kontaktbasierte Sequenzen (Willkommensreihen). v1.2: der Aufruf stand nur in
+    // ar-flow-cron.php, das nicht in der Crontab ist; keine Serienmail ging raus.
+    try {
+        \Glulando\Services\ArSequenceRunnerService::tick();
+    } catch (\Throwable $e) {
+        error_log('ar-flow-runner sequences: ' . $e->getMessage());
     }
 
     // Angebotsbibliothek aufbauen (20 Links je Lauf).
